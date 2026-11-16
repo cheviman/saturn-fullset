@@ -39,8 +39,8 @@ everything is shared.
 — Sebastian Toyos, 16-11-2026
 
 **Status:** founding, 16-11-2026. No code yet. What exists out there and the gaps are in
-[`docs/research.md`](docs/research.md); the work, in the repository's issues; the decisions in force,
-in [`docs/decisions.md`](docs/decisions.md).
+[`docs/research.md`](docs/research.md); the work, in the repository's issues; the map by stages, in
+[`docs/plan.md`](docs/plan.md); the decisions in force, in [`docs/decisions.md`](docs/decisions.md).
 
 ---
 
@@ -109,6 +109,14 @@ Folders appear when their work starts.
 
 Windows, Linux and macOS from day one: each change is built and tested on all three (Windows x64,
 Linux x64, macOS ARM). One left for later never arrives.
+
+## Supporting it
+
+The SDK, the emulator and the tools are free, and stay free. If you want to support bringing the
+Saturn into the 21st century, there is [Patreon](https://www.patreon.com/ChevimanPorts), where
+supporters also have a say in what comes next, and
+[GitHub Sponsors](https://github.com/sponsors/cheviman): entirely optional, nothing is locked behind
+either.
 
 ## License
 
