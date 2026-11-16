@@ -16,6 +16,9 @@ document is the map, and what comes later than the issues.
 6. **Engines on top of the SDK** (below).
 7. **Godot?** (below).
 8. **Our own board** (last): the Wi-Fi cartridge, NetLink modem emulation, the link cable adapter.
+   The board comes last, the cartridge doesn't: it is specified first and emulated (#51), so the
+   SDK and the games use it from the start, and the board later implements the same specification
+   with the emulator as its reference.
 
 ## Engines on top of the SDK
 
