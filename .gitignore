@@ -1,0 +1,25 @@
+# Builds
+build/
+out/
+*.o
+*.elf
+*.bin
+*.iso
+*.cue
+
+# Game data and BIOS never enter the repo
+roms/
+bios/
+*.zip
+
+# Sega material never enters the repo (see docs/cleanroom.md)
+sega/
+*.a
+
+# Local work
+local/
+__pycache__/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

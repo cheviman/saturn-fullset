@@ -1,0 +1,64 @@
+# saturn-fullset — rules
+
+## MAIN RULE: THE HARDWARE IS THE SOURCE OF TRUTH
+
+What the real circuit does wins: not what another emulator does, not what makes a game run, not what
+a manual says when the console disagrees. Taken from htmlsaturn, where the hardware proved the
+manuals and the emulators wrong seven times.
+
+- **What isn't known isn't made up.** It is marked with `//?` at the exact spot, with what is known.
+- **If two descriptions disagree, one is chosen and the comment says why.**
+- **The emulator is LLE.** Nothing is replaced by a high-level version that "behaves the same": the
+  emulator is the judge of the SDK, and a judge with shortcuts judges against an assumption.
+
+## THE CLEAN ROOM IS NOT OPTIONAL
+
+[`docs/cleanroom.md`](docs/cleanroom.md) is in force for everything under `spec/` and `sdk/`.
+
+- **A session works on one side only, and says which at the start.** The spec session never writes
+  in `sdk/`; the implementation session never reads Sega material, not even "to check".
+- **The clean room is local.** Sega material (manuals, headers, `.a` files, disassembly) and the
+  spec side's notes and record never enter the repo; only the reviewed `spec/` does.
+
+## NOTHING TWICE
+
+Before writing something, look for whether it already exists: in libyaul (the base, not redone), in
+htmlsaturn, in the decompilation kit, in the open projects listed in `docs/research.md`. What is
+reused is named in the commit.
+
+## MEASUREMENT METHOD (from htmlsaturn, not optional)
+
+- **No probe reports without a control**: run it also where the answer is already known.
+- **Every optimization speeds up AND leaves the hash identical.** If the hash changes, it is
+  different behavior.
+- **A/B comparisons are interleaved and counterbalanced** (each branch takes every position), and
+  what is read is the sign rep by rep.
+- **A test written against observed behavior fossilizes the bug.** The reference is external: the
+  hardware, the spec, or the oracle.
+
+## THREE PLATFORMS
+
+Windows, Linux and macOS build and pass the tests on every change. Nothing that only works on one:
+paths with `/`, no names that differ only in case, line endings fixed by `.gitattributes`, no build
+step that needs bash or PowerShell.
+
+## WHERE THE STATE IS
+
+- **The work and what is pending: GitHub issues** of the repository, grouped by milestone (one per
+  front: hardware link, emulator, SDK, manuals, OutRunners). Every commit names its issue
+  (`#12`), and the commit that finishes one closes it (`Closes #12`). Nothing pending lives in a
+  file.
+- **`docs/decisions.md`**: the decisions in force and the dead hypotheses with their measurement,
+  so they aren't proposed again. They are the frame, not tasks.
+- **`docs/research.md`**: what exists out there, with sources.
+
+## COMMITS
+
+**Nothing is committed without Sebas's go-ahead**, and one change at a time.
+
+## STYLE
+
+The repository is in **English**: identifiers, comments and documentation. Conversation with Sebas
+is in Spanish. Tabs. A file header with name, description, version, dates and author (Sebastian
+Toyos). Markers `//ok, DD-MM-YYYY`, `//!wip, DD-MM-YYYY` and `//?` for open questions. Comments say
+**why**, with the hardware fact or the measurement that backs it.
