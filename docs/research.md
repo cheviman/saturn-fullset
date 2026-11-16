@@ -1,0 +1,133 @@
+# What already exists (survey, 16-11-2026)
+
+What is out there for each step of the circle, what we have, and the gaps. Collected from web
+searches and from reading libyaul's source; **the SGL/SBL lists are from memory** and get confirmed
+against Sega's manuals by the spec side of the clean room (see `cleanroom.md`).
+
+## What we have
+
+- **htmlsaturn** (`D:\vs-cheviman\htmlsaturn`): Saturn emulator in plain JS. Every chip (both SH-2,
+  SCU with its DSP, VDP1, VDP2, SCSP + 68EC000, CD block, SMPC, cartridges). The ten test games
+  boot, a headless Node harness (`headless.mjs`), a 6,770-case oracle for the SH-2 and the probes in
+  `diag/`. Runs the real BIOS. The CD block is emulated at the command level (64 commands), not as
+  the SH-1 running its firmware.
+- **htmlsaturn/saturn-recomp**: the idea of recompiling Saturn games to native, notes only.
+- **The decompilation kit** from SegaSonic, TMNT and OutRunners, and the experience of the ports.
+- **Hardware:** a US Saturn Model 2 (MK-80000A) and a SAROO with firmware 0.9 (bought, not arrived
+  yet).
+
+## SDK and toolchain
+
+| what | state | note |
+|---|---|---|
+| **libyaul** | Open, MIT, branch `develop`, last change 23-10-2025 | The only one open end to end. Low level |
+| **Jo Engine** | Very active (v2025.1, docs 2026.11.1, serial link cable in 10-2025) | Runs on top of SGL |
+| **SaturnRingLib** | Public since 04-2025, modern C++ | Runs on top of SGL |
+| **SaturnSDK** | Build scripts for GCC sh2-elf | Used by the others |
+| Iapetus, Pseudo Saturn | Abandoned | Worth reading |
+
+**Gap:** no open SDK ships with a debugging emulator, MCP or modern asset tools, and the most used
+ones depend on SGL.
+
+## Decompilation and recompilation
+
+- SH-2 → C++ recompilers: **callumjenkins/saturn-recomp** (with a hardware runtime; Virtual
+  Hydlide), **tmcleroy/satrecomp** (block database built by recording what runs),
+  **sonsegajp/SaturnRecomp** (earlier stage). Ports in progress of DoDonPachi, Deep Fear and Virtual
+  Hydlide.
+- Decompilations: sotn-decomp (matching, covers the Saturn build), Sega Rally (names and notes, not
+  rebuildable), Die Hard Arcade on ST-V (functional, port in progress), TGM2+ (another SH-2 board,
+  matching, built with Hitachi SHC 5.0).
+- **Gap:** each recompiler builds its hardware runtime by hand and none checks it against a
+  reference emulator. Read them before going on with `saturn-recomp`.
+
+## Emulation
+
+- **Ymir** (C++, active, very accurate): debugger in progress (SH-2, stack analysis, VDP2
+  priorities, memory dump). It may have a low-level CD block mode: to confirm.
+- **Mednafen** (basic debugger), **Kronos / Yabause** (older, limited debugger).
+- **Gap:** none can be driven from outside: no API, no MCP, no time travel, no automatic probes.
+
+## Hardware
+
+- **ODEs:** Rhea/Phoebe (2015), Fenrir, MODE and Satiator (2020), **SAROO** (2023). SAROO is the
+  only open one (tpunix, fork deadpahn/SAROO-FW) and the cheapest, but with the worst compatibility,
+  and each firmware breaks games because it has no regression tests.
+- **Wi-Fi:** the **Fenrir carries an ESP32** and, in beta, boots games from a network share (2.4 GHz
+  only, connection problems).
+- **Dev carts:** Antime's USB cart (open, andersm/usbcart, unchanged since 2020) and the Pseudo
+  Saturn Kai one (discontinued). **None with Wi-Fi.** libyaul has a USB cart driver.
+- **NetLink:** played online today with the **original modem** plus a tunnel on a PC or DreamPi.
+  SAROO can't be used with it because both need the cartridge port.
+- **Link cable over the network:** found nothing.
+- **Rear communication port:** used by the Japanese Taisen Cable (HSS-0107) and the third-party
+  Saturn System Link. Jo Engine added serial link cable support in 10-2025, including Saturn ↔ PC.
+  No published pinout found.
+- **Gap:** an open cartridge that combines ODE + Wi-Fi dev link + **NetLink modem emulation**
+  (without the scarce modem), and the link cable over the network.
+- The Saturn is a 5 V system and the ESP32 is not 5 V tolerant: level shifters.
+
+## libyaul inside
+
+| layer | what's there | lines of C |
+|---|---|---|
+| CPU and SMPC | SH-2, interrupts, slave CPU, peripherals (multitap) | ~6,900 |
+| VDP1, VDP2 and SCSP | VDP1, full VDP2 (cells, bitmaps, rotation, CRAM, TV modes) and SCSP | ~7,500 |
+| A-Bus | CD block, RAM carts, flash, Action Replay, USB cart | ~3,000 |
+| kernel | boot, memory, DMA queue, callbacks, debug output, CDFS | ~5,700 |
+| gamemath | fixed point, matrices, color | ~5,100 |
+| **libmic3d** | 3D: camera, perspective, Z sort, lights, Gouraud | ~2,400, **with parts marked "Not yet implemented"** |
+| libfiber, libmenu, libtga, libbcl | cooperative threads, menus, TGA, compression | small |
+| tools | make-iso, make-cue, make-ip, satconv, bin2o | |
+
+**Sound: almost nothing.** The SCSP is 43 lines, init only. No 68k driver, no sequences, no PCM.
+
+## SGL and SBL against libyaul
+
+**SGL**
+
+| module | what it does | in libyaul |
+|---|---|---|
+| system (`slInitSystem`, `slSynch`) | boot, frame sync | covered |
+| events and tasks (`slInitEvent`, `slSetEvent`) | per-frame event list, work memory | **missing** (libfiber is close) |
+| math (`slSin`, `slPushMatrix`, `slTranslate`) | fixed point and matrix stack | gamemath; the SGL-shaped stack is missing |
+| 3D (`slPutPolygon`, `slLight`, `slPerspective`, `slWindow`) | transform, light, clip, sort, on both SH-2 | mic3d, half done |
+| 2D sprites (`slDispSprite`, `slPutSprite`) | sprites into the VDP1 list | raw VDP1; **layer missing** |
+| scroll (`slScrPosNbg0`, `slBitMapNbg1`, rotation) | high-level VDP2 backgrounds | raw VDP2; **layer missing** |
+| slave (`slSlaveFunc`) | work to the second SH-2 | covered |
+| DMA, peripherals | copies, pads | covered |
+| sound (`slSndSeqPlay`, `slPCMOn`, `slBGMOn`) | API over the 68k driver | **all missing** |
+
+**SBL**
+
+| module | what it does | in libyaul |
+|---|---|---|
+| GFS / CDC | CD file system / CD block commands | CDFS / covered |
+| **STM** | streaming from the CD | **missing** |
+| **MPG, CPK** | MPEG (with the card) and Cinepak | **missing** |
+| SCL, SPR | scroll and sprites | partial |
+| PER, INT, TIM, DMA, CSH, BUP | peripherals, interrupts, timers, DMA, cache, backup | covered |
+| **SND + `SDDRVS.TSK`** | the 68k driver (Sega's binary on the disc) | **all missing** |
+
+## Sources
+
+- libyaul: https://github.com/yaul-org/libyaul
+- Jo Engine: https://jo-engine.org/ — serial cable: https://www.segasaturnshiro.com/2025/10/17/serial-link-cable-support-added-to-joengine/
+- SaturnRingLib: https://www.segasaturnshiro.com/2025/04/01/saturn-ring-library-releases-to-the-public/
+- SaturnSDK GCC: https://relatedrepos.com/gh/SaturnSDK/Saturn-SDK-GCC-SH2
+- saturn-recomp: https://github.com/callumjenkins/saturn-recomp
+- satrecomp: https://github.com/tmcleroy/satrecomp
+- SaturnRecomp: https://github.com/sonsegajp/SaturnRecomp
+- segarally-decomp: https://github.com/indieindie7/segarally-decomp
+- diehard-stv-decomp: https://github.com/dnb4ever/diehard-stv-decomp
+- tgm2p-decomp: https://github.com/masonc15/tgm2p-decomp
+- Ymir: https://emulation.gametechwiki.com/index.php/Ymir
+- SAROO-FW: https://github.com/deadpahn/SAROO-FW — review: https://www.timeextension.com/reviews/saroo-a-usd60-sega-saturn-flash-cart-thats-worth-every-penny
+- ODE comparisons: https://retrorgb.com/sega-saturn-ode-comparison.html and https://www.segasaturnshiro.com/2025/06/17/sega-saturn-ode-comparison-chart
+- Fenrir over Wi-Fi: https://www.segasaturnshiro.com/2025/03/13/fenrir-game-streaming-via-wifi-smb-beta-fw/
+- wasca: https://github.com/hitomi2500/wasca/
+- Antime's USB cart: https://antime.kapsi.fi/sega/usbcart/usbcart.html
+- Pseudo Saturn Kai: https://ppcenter.webou.net/pskai/howto
+- NetLink tunnel: https://www.segasaturnshiro.com/2022/05/26/saturn-netlink-tunnels-its-way-online/ and https://segasaturnshiro.com/saturn-community-projects/online-play
+- Taisen Cable: https://chromagi.com/sega/ss/hss-0107/ — Saturn System Link: https://chromagi.com/sega/ss/satlink01/
+- Sega's manuals, translated: https://www.infochunk.com/saturn/segahtml_en/
