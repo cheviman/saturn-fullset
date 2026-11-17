@@ -26,6 +26,20 @@ Before writing something, look for whether it already exists: in libyaul (the ba
 htmlsaturn, in the decompilation kit, in the open projects listed in `docs/research.md`. What is
 reused is named in the commit.
 
+## WHEN SOMETHING IS MISSING, IT BECOMES AN ISSUE
+
+While developing (a port, a sample, the SDK itself), if a function, a library, a tool or an emulator
+feature is missing, it is **not worked around in silence**:
+
+- **If it is missing:** propose it as an issue in its milestone, with what was needed, where it came
+  up (file, port, sample) and its **Done when**. The workaround, if one is needed meanwhile, names
+  that issue in a `//?` comment.
+- **If it exists but fails:** debug it with the emulator (breakpoints, alerts, dumps, the diag
+  probes) until the cause is known, and the fix goes with its issue.
+
+The real programs (OutRunners first) are what tell the SDK what it needs: every gap they hit is
+written down.
+
 ## MEASUREMENT METHOD (from htmlsaturn, not optional)
 
 - **No probe reports without a control**: run it also where the answer is already known.
