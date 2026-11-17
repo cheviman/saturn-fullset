@@ -11,7 +11,8 @@ against Sega's manuals by the spec side of the clean room (see `cleanroom.md`).
   boot, a headless Node harness (`headless.mjs`), a 6,770-case oracle for the SH-2 and the probes in
   `diag/`. Runs the real BIOS. The CD block is emulated at the command level (64 commands), not as
   the SH-1 running its firmware.
-- **htmlsaturn/saturn-recomp**: the idea of recompiling Saturn games to native, notes only.
+- **htmlsaturn/saturn-recomp**: the idea of recompiling Saturn games to native, notes only; moved to
+  [`recomp.md`](recomp.md) on 17-11-2026.
 - **The decompilation kit** from SegaSonic, TMNT and OutRunners, and the experience of the ports.
 - **Hardware:** a US Saturn Model 2 (MK-80000A) and a SAROO with firmware 0.9 (bought, not arrived
   yet).
@@ -39,7 +40,7 @@ ones depend on SGL.
   rebuildable), Die Hard Arcade on ST-V (functional, port in progress), TGM2+ (another SH-2 board,
   matching, built with Hitachi SHC 5.0).
 - **Gap:** each recompiler builds its hardware runtime by hand and none checks it against a
-  reference emulator. Read them before going on with `saturn-recomp`.
+  reference emulator. Read them before writing ours (#53).
 
 ## Emulation
 
