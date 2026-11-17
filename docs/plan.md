@@ -13,9 +13,16 @@ document is the map, and what comes later than the issues.
    from the clean room, and the developer experience.
 4. **The manuals** (milestone Manuals), growing with each of the above.
 5. **OutRunners on the Saturn** (milestone OutRunners), measured first, then ported.
-6. **Engines on top of the SDK** (below).
-7. **Godot?** (below).
-8. **Our own board** (last): the Wi-Fi cartridge, NetLink modem emulation, the link cable adapter.
+6. **Recompilation** (milestone Recompilation, [`recomp.md`](recomp.md)), static and both ways,
+   closing the circle:
+   - **into the Saturn, any2saturn** (#61, #62): a generic tool, so porting a game doesn't require decompiling
+     it first; OutRunners is the special case, decompiled and ported by hand;
+   - **out of the Saturn** (#53–#60): Saturn games to native executables. Its runtime is `emu/`, so
+     it starts once the emulator runs games (#8), and the first thing is to measure whether the code
+     each game runs can be mapped (#54), before a translator is written.
+7. **Engines on top of the SDK** (below).
+8. **Godot?** (below).
+9. **Our own board** (last): the Wi-Fi cartridge, NetLink modem emulation, the link cable adapter.
    The board comes last, the cartridge doesn't: it is specified first and emulated (#51), so the
    SDK and the games use it from the start, and the board later implements the same specification
    with the emulator as its reference.

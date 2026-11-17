@@ -1,7 +1,8 @@
 # saturn-fullset
 
-The full circle for the Sega Saturn: **decompilation → porting → emulation → hardware**, with an SDK
-that is open end to end in the middle.
+The full circle for the Sega Saturn: games come in (**decompilation or static recompilation →
+porting**), run (**emulation → hardware**) and go out again (**recompilation** to native
+executables), with an SDK that is open end to end in the middle.
 
 ## A letter of intent
 
@@ -28,8 +29,8 @@ That means:
   and let a person or an AI ask the console what is happening.
 - **A way back to the real machine**: the same tools speaking to the console on the desk, and one
   day, a cartridge of our own.
-- **Games, old and new**: ports that bring arcade games to the Saturn, and an easy road for anyone
-  who wants to make their first Saturn game.
+- **Games, old and new**: ports that bring arcade games to the Saturn, Saturn games carried to
+  today's machines, and an easy road for anyone who wants to make their first Saturn game.
 - **Knowledge that stays**: every hardware fact written down with how it was verified, so nobody has
   to rediscover it.
 
@@ -104,6 +105,8 @@ Folders appear when their work starts.
 | `hardware/` | the serial cable, the SAROO dev firmware, the Wi-Fi cartridge |
 | `skill/` | the Claude skill |
 | `ports/outrunners/` | the Saturn port of OutRunners |
+| `any2saturn/` | static recompilation into the Saturn: other machines' games without decompiling them ([`docs/recomp.md`](docs/recomp.md)) |
+| `recomp/` | the recompiler: Saturn games to native executables, on the emulator's core ([`docs/recomp.md`](docs/recomp.md)) |
 
 ## Platforms
 
