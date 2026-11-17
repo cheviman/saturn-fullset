@@ -123,4 +123,6 @@ either.
 
 ## License
 
-MIT. See [`LICENSE`](LICENSE).
+MIT. See [`LICENSE`](LICENSE). **Except `emu/`, which is GPL v2 or later** (see
+[`emu/README.md`](emu/README.md)): the emulator is a port of htmlsaturn, which carries GPL code from
+EstyJS, Yabause and Mednafen. It is a separate program; the SDK, the tools and the games stay MIT.
