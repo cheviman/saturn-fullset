@@ -76,3 +76,18 @@ The repository is in **English**: identifiers, comments and documentation. Conve
 is in Spanish. Tabs. A file header with name, description, version, dates and author (Sebastian
 Toyos). Markers `//ok, DD-MM-YYYY`, `//!wip, DD-MM-YYYY` and `//?` for open questions. Comments say
 **why**, with the hardware fact or the measurement that backs it.
+
+## THE LOCAL WORKER: THE BRIEF AND THE FIX ROUNDS
+
+- **The worker's brief is [`.cranker/brief.md`](.cranker/brief.md)**, taken from STYLE: when STYLE
+  changes, the brief changes with it.
+- **Fix rounds go with `--check` compiling the chunk**, not by hand: `check_chunk.py` (beside the
+  round's scripts, in the worker's `out/port-all`) puts the chunk in a copy of its assembled `.cpp`
+  and compiles it with the command the project's build uses, and rejects a chunk that lost code
+  against the one it was given (deleting code also compiles). The worker fixes the chunk until it
+  compiles, and only what still fails comes back (`CHECK FAILED`, its errors in
+  `<out>.check.txt`). A round is not compiled, read and prompted again by hand:
+  `worker.py batch tasks_fix_rN.jsonl --check "py <CRANKER_HOME>/out/port-all/check_chunk.py {out}"`.
+- **What passes is still read in the diff**: the check proves the chunk compiles, not that it is
+  the JS line for line. A header change a chunk asks for (`// HEADER:`) is applied by Claude after
+  the round: the check compiles the header as it is.
