@@ -1,6 +1,6 @@
 /**
  *    Name:         janus.c
- *    Description:  The SDK's command line: janus new makes a project from the installed template.
+ *    Description:  The SDK's command line: janus new makes a project from the installed template, janus add adds an optional library to one.
  *    Version:      0.1.0
  *    Created:      18-11-2026
  *    Modified:     18-11-2026
@@ -583,11 +583,447 @@ static int probe_cb(const char *name, int is_dir, void *user)
 	return 1; /* stop after first entry */
 }
 
+/* ---- root resolution: the folder above the executable's directory ---- */
+
+static char *get_root(void)
+{
+	char *exe = get_exe_path();
+	if (!exe) return NULL;
+
+	char *bin_dir = str_dup(exe);
+	free(exe);
+	if (!bin_dir) return NULL;
+
+	char *s1 = strrchr(bin_dir, '/');
+	if (!s1) s1 = strrchr(bin_dir, '\\');
+	if (s1) *s1 = '\0';
+
+	char *root = str_dup(bin_dir);
+	free(bin_dir);
+	if (!root) return NULL;
+
+	char *s2 = strrchr(root, '/');
+	if (!s2) s2 = strrchr(root, '\\');
+	if (s2) *s2 = '\0';
+
+	for (char *c = root; *c; c++) {
+		if (*c == '\\') *c = '/';
+	}
+	strip_trailing_sep(root);
+	return root;
+}
+
+/* ---- janus add: modify CMakeLists.txt to add a library to saturn_add_disc ---- */
+
+/* Tokenizer for the arguments of a CMake call.
+   A word is a run of non-blank characters, or a double-quoted string (to the next " not escaped by \).
+   # outside quotes starts a comment to the end of the line, which holds no words.
+   A keyword is an unquoted word made only of A-Z, 0-9 and _ that starts with a letter. */
+typedef struct {
+	size_t start; /* offset in the file of the first byte of the word */
+	size_t end;   /* offset in the file of the byte after the last byte of the word */
+	int quoted;   /* 1 if the word is a double-quoted string (including the quotes) */
+} cmake_word;
+
+/* Returns the number of words stored in `words`, or -1 on allocation failure. */
+static int tokenize_cmake_args(const unsigned char *data, size_t arg_start, size_t arg_end,
+	cmake_word **words, size_t *nwords)
+{
+	*words = NULL;
+	*nwords = 0;
+
+	size_t cap = 16;
+	cmake_word *w = (cmake_word *)malloc(cap * sizeof(cmake_word));
+	if (!w) return -1;
+
+	size_t pos = arg_start;
+
+	while (pos < arg_end) {
+		/* skip blanks */
+		while (pos < arg_end && (data[pos] == ' ' || data[pos] == '\t' || data[pos] == '\r' || data[pos] == '\n')) pos++;
+		if (pos >= arg_end) break;
+
+		if (data[pos] == '#') {
+			/* comment: skip to the end of this line */
+			while (pos < arg_end && data[pos] != '\n') pos++;
+			if (pos < arg_end) pos++;
+			continue;
+		}
+
+		if (data[pos] == '"') {
+			/* start of a quoted word */
+			size_t wstart = pos;
+			pos++;
+			while (pos < arg_end) {
+				if (data[pos] == '\\') pos += 2;
+				else if (data[pos] == '"') { pos++; break; }
+				else pos++;
+			}
+			size_t wend = pos;
+			if (*nwords == cap) {
+				cap *= 2;
+				cmake_word *nw = (cmake_word *)realloc(w, cap * sizeof(cmake_word));
+				if (!nw) { free(w); return -1; }
+				w = nw;
+			}
+			w[*nwords].start = wstart;
+			w[*nwords].end = wend;
+			w[*nwords].quoted = 1;
+			(*nwords)++;
+			continue;
+		}
+
+		/* start of an unquoted word */
+		size_t wstart = pos;
+		while (pos < arg_end && data[pos] != ' ' && data[pos] != '\t' && data[pos] != '\r' && data[pos] != '\n') pos++;
+		size_t wend = pos;
+		if (*nwords == cap) {
+			cap *= 2;
+			cmake_word *nw = (cmake_word *)realloc(w, cap * sizeof(cmake_word));
+			if (!nw) { free(w); return -1; }
+			w = nw;
+		}
+		w[*nwords].start = wstart;
+		w[*nwords].end = wend;
+		w[*nwords].quoted = 0;
+		(*nwords)++;
+	}
+
+	*words = w;
+	return 0;
+}
+
+static int is_keyword_word(const unsigned char *data, const cmake_word *w)
+{
+	if (w->quoted) return 0;
+	if (w->start == w->end) return 0;
+	if (!((data[w->start] >= 'A' && data[w->start] <= 'Z'))) return 0;
+	for (size_t i = w->start; i < w->end; i++) {
+		unsigned char c = data[i];
+		if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_')) return 0;
+	}
+	return 1;
+}
+
+static int word_is_keyword_name(const unsigned char *data, const cmake_word *w, const char *name)
+{
+	if (!is_keyword_word(data, w)) return 0;
+	size_t len = strlen(name);
+	if (w->end - w->start != len) return 0;
+	return memcmp(data + w->start, name, len) == 0;
+}
+
+static int cmd_add(const char *root, const char *lib, const char *folder)
+{
+	/* 1. Validate: name must match [a-z0-9_]+, must not be "janus", lib must exist */
+	size_t len = strlen(lib);
+	if (len == 0) {
+		fprintf(stderr, "janus: library name is empty\n");
+		return 1;
+	}
+	for (size_t i = 0; i < len; i++) {
+		unsigned char c = (unsigned char)lib[i];
+		if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_')) {
+			fprintf(stderr, "janus: invalid library name %s\n", lib);
+			return 1;
+		}
+	}
+	if (strcmp(lib, "janus") == 0) {
+		fprintf(stderr, "janus: libjanus is always linked\n");
+		return 1;
+	}
+
+	/* <root>/sh2eb-elf/lib/lib<name>.a must exist */
+	char *libpath = str_join(root, "sh2eb-elf/lib/lib");
+	if (!libpath) return 1;
+	{
+		size_t lp = strlen(libpath);
+		char *tmp = (char *)realloc(libpath, lp + len + 2 + 1);
+		if (!tmp) { free(libpath); return 1; }
+		libpath = tmp;
+		memcpy(libpath + lp, lib, len);
+		libpath[lp + len] = '.';
+		libpath[lp + len + 1] = 'a';
+		libpath[lp + len + 2] = '\0';
+	}
+	if (!path_exists(libpath)) {
+		fprintf(stderr, "janus: library %s not found\n", lib);
+		free(libpath);
+		return 1;
+	}
+	free(libpath);
+
+	/* 2. Read CMakeLists.txt */
+	char *cmake_path = str_join(folder, "CMakeLists.txt");
+	if (!cmake_path) return 1;
+	size_t fsize;
+	unsigned char *data = read_file(cmake_path, &fsize);
+	if (!data) {
+		fprintf(stderr, "janus: cannot read %s\n", cmake_path);
+		free(cmake_path);
+		return 1;
+	}
+
+	/* 3. Find the first saturn_add_disc( ... ) */
+	int found_call = 0;
+	size_t open_paren = 0;
+	size_t close_paren = 0;
+
+	for (size_t i = 0; i + 15 <= fsize; i++) {
+		if (memcmp(data + i, "saturn_add_disc", 15) != 0) continue;
+		if (i > 0) {
+			unsigned char prev = data[i - 1];
+			if ((prev >= 'a' && prev <= 'z') || (prev >= 'A' && prev <= 'Z') ||
+			    (prev >= '0' && prev <= '9') || prev == '_') continue;
+		}
+		size_t j = i + 15;
+		while (j < fsize && (data[j] == ' ' || data[j] == '\t' || data[j] == '\n' || data[j] == '\r')) j++;
+		if (j >= fsize || data[j] != '(') continue;
+		int depth = 1;
+		int in_quote = 0;
+		size_t k = j + 1;
+		while (k < fsize && depth > 0) {
+			if (in_quote) {
+				if (data[k] == '\\') {
+					k++;
+				} else if (data[k] == '"') {
+					in_quote = 0;
+				}
+			} else {
+				if (data[k] == '"') in_quote = 1;
+				else if (data[k] == '(') depth++;
+				else if (data[k] == ')') {
+					depth--;
+					if (depth == 0) close_paren = k;
+				}
+			}
+			k++;
+		}
+		if (depth == 0) {
+			found_call = 1;
+			open_paren = j;
+			break;
+		}
+	}
+
+	if (!found_call) {
+		fprintf(stderr, "janus: no saturn_add_disc call found\n");
+		free(data);
+		free(cmake_path);
+		return 1;
+	}
+
+	/* 4. Tokenize the arguments */
+	size_t arg_start = open_paren + 1;
+	size_t arg_end = close_paren;
+
+	cmake_word *words = NULL;
+	size_t nwords = 0;
+	if (tokenize_cmake_args(data, arg_start, arg_end, &words, &nwords) != 0) {
+		fprintf(stderr, "janus: memory error\n");
+		free(data);
+		free(cmake_path);
+		return 1;
+	}
+
+	/* 5. Find LIBRARIES and SOURCES keywords and their lists */
+	int has_libraries = 0;
+	int lib_already_there = 0;
+	int has_sources = 0;
+	size_t lib_kw_idx = 0;
+	size_t src_kw_idx = 0;
+	size_t src_last_word_idx = 0;
+
+	for (size_t i = 0; i < nwords; i++) {
+		if (!is_keyword_word(data, &words[i])) continue;
+		if (word_is_keyword_name(data, &words[i], "LIBRARIES")) {
+			has_libraries = 1;
+			lib_kw_idx = i;
+			/* Check subsequent words until next keyword for the lib name */
+			for (size_t j = i + 1; j < nwords; j++) {
+				if (is_keyword_word(data, &words[j])) break;
+				if (!words[j].quoted &&
+				    words[j].end - words[j].start == len &&
+				    memcmp(data + words[j].start, lib, len) == 0) {
+					lib_already_there = 1;
+					break;
+				}
+			}
+		} else if (word_is_keyword_name(data, &words[i], "SOURCES")) {
+			has_sources = 1;
+			src_kw_idx = i;
+			/* Find the last word in the SOURCES list */
+			src_last_word_idx = i;
+			for (size_t j = i + 1; j < nwords; j++) {
+				if (is_keyword_word(data, &words[j])) break;
+				src_last_word_idx = j;
+			}
+		}
+	}
+
+	/* 6. Already listed: print and exit 0, write nothing */
+	if (has_libraries && lib_already_there) {
+		printf("%s is already in %s\n", lib, cmake_path);
+		free(words);
+		free(data);
+		free(cmake_path);
+		return 0;
+	}
+
+	/* 7. With no SOURCES keyword, refuse */
+	if (!has_sources) {
+		fprintf(stderr, "janus: no SOURCES keyword in saturn_add_disc\n");
+		free(words);
+		free(data);
+		free(cmake_path);
+		return 1;
+	}
+
+	/* 8. Build the new file content */
+	size_t insert_pos = 0;
+	size_t insert_len = 0;
+	unsigned char *insert_buf = NULL;
+
+	if (has_libraries) {
+		/* Insert " <name>" right after the last word of the LIBRARIES list */
+		size_t last_lib_word_idx = lib_kw_idx;
+		for (size_t j = lib_kw_idx + 1; j < nwords; j++) {
+			if (is_keyword_word(data, &words[j])) break;
+			last_lib_word_idx = j;
+		}
+
+		insert_pos = words[last_lib_word_idx].end;
+
+		insert_len = 1 + len;
+		insert_buf = (unsigned char *)malloc(insert_len);
+		if (!insert_buf) {
+			fprintf(stderr, "janus: memory error\n");
+			free(words);
+			free(data);
+			free(cmake_path);
+			return 1;
+		}
+		insert_buf[0] = ' ';
+		memcpy(insert_buf + 1, lib, len);
+	} else {
+		/* Insert a new line or append to the line of the closing paren */
+		size_t last_src_word_end = words[src_last_word_idx].end;
+
+		int same_line_as_close = 0;
+		{
+			size_t p = last_src_word_end;
+			while (p < close_paren) {
+				if (data[p] == '\n') break;
+				p++;
+			}
+			if (p >= close_paren) same_line_as_close = 1;
+		}
+
+		if (same_line_as_close) {
+			/* Insert " LIBRARIES <name>" right before the closing ) */
+			insert_pos = close_paren;
+			insert_len = 1 + 10 + len;
+			insert_buf = (unsigned char *)malloc(insert_len);
+			if (!insert_buf) {
+				fprintf(stderr, "janus: memory error\n");
+				free(words);
+				free(data);
+				free(cmake_path);
+				return 1;
+			}
+			memcpy(insert_buf, " LIBRARIES ", 11);
+			memcpy(insert_buf + 11, lib, len);
+		} else {
+			/* Find the end of the line holding the last word of SOURCES */
+			size_t nl = last_src_word_end;
+			while (nl < fsize && data[nl] != '\n') nl++;
+			int is_crlf = (nl < fsize && nl > 0 && data[nl - 1] == '\r');
+			size_t after_line = (nl < fsize) ? nl + 1 : fsize;
+
+			/* indent: run of spaces/tabs from line start to the SOURCES keyword */
+			size_t line_start = words[src_kw_idx].start;
+			while (line_start > 0 && data[line_start - 1] != '\n') line_start--;
+			size_t indent_len = 0;
+			while (line_start + indent_len < words[src_kw_idx].start &&
+			       (data[line_start + indent_len] == ' ' || data[line_start + indent_len] == '\t'))
+				indent_len++;
+
+			insert_pos = after_line;
+			insert_len = indent_len + 10 + len + (is_crlf ? 2 : 1);
+			insert_buf = (unsigned char *)malloc(insert_len);
+			if (!insert_buf) {
+				fprintf(stderr, "janus: memory error\n");
+				free(words);
+				free(data);
+				free(cmake_path);
+				return 1;
+			}
+			memcpy(insert_buf, data + line_start, indent_len);
+			memcpy(insert_buf + indent_len, "LIBRARIES ", 10);
+			memcpy(insert_buf + indent_len + 10, lib, len);
+			size_t off = indent_len + 10 + len;
+			if (is_crlf) {
+				insert_buf[off] = '\r';
+				insert_buf[off + 1] = '\n';
+			} else {
+				insert_buf[off] = '\n';
+			}
+		}
+	}
+
+	/* 9. Write back in binary */
+	size_t new_size = fsize + insert_len;
+	unsigned char *new_data = (unsigned char *)malloc(new_size);
+	if (!new_data) {
+		fprintf(stderr, "janus: memory error\n");
+		free(insert_buf);
+		free(words);
+		free(data);
+		free(cmake_path);
+		return 1;
+	}
+	memcpy(new_data, data, insert_pos);
+	memcpy(new_data + insert_pos, insert_buf, insert_len);
+	memcpy(new_data + insert_pos + insert_len, data + insert_pos, fsize - insert_pos);
+
+	FILE *f = open_wb(cmake_path);
+	if (!f) {
+		fprintf(stderr, "janus: cannot write %s\n", cmake_path);
+		free(new_data);
+		free(insert_buf);
+		free(words);
+		free(data);
+		free(cmake_path);
+		return 1;
+	}
+	int write_ok = 1;
+	if (new_size > 0 && fwrite(new_data, 1, new_size, f) != new_size) write_ok = 0;
+	if (fclose(f) != 0) write_ok = 0;
+	if (!write_ok) {
+		fprintf(stderr, "janus: write error %s\n", cmake_path);
+		free(new_data);
+		free(insert_buf);
+		free(words);
+		free(data);
+		free(cmake_path);
+		return 1;
+	}
+
+	printf("Added %s to %s\n", lib, cmake_path);
+	free(new_data);
+	free(insert_buf);
+	free(words);
+	free(data);
+	free(cmake_path);
+	return 0;
+}
+
 /* ---- main ---- */
 
 static void print_usage(FILE *f)
 {
 	fprintf(f, "usage: janus new <folder> [--title <text>]\n");
+	fprintf(f, "       janus add <library> [<project folder>]\n");
 	fprintf(f, "       janus --version\n");
 	fprintf(f, "       janus --help\n");
 }
@@ -649,223 +1085,233 @@ int main(int c_argc, char **c_argv)
 		goto done;
 	}
 
-	if (strcmp(cmd, "new") != 0) {
-		fprintf(stderr, "janus: unknown command %s\n", cmd);
-		rc = 2;
-		goto done;
-	}
+	if (strcmp(cmd, "new") == 0) {
+		/* parse: new <folder> [--title <text>] */
+		const char *folder = NULL;
+		const char *title_arg = NULL;
 
-	/* parse: new <folder> [--title <text>] */
-	const char *folder = NULL;
-	const char *title_arg = NULL;
-
-	for (int i = 2; i < argc; i++) {
-		if (strcmp(argv[i], "--title") == 0) {
-			if (i + 1 >= argc) {
-				fprintf(stderr, "janus: --title requires a value\n");
+		for (int i = 2; i < argc; i++) {
+			if (strcmp(argv[i], "--title") == 0) {
+				if (i + 1 >= argc) {
+					fprintf(stderr, "janus: --title requires a value\n");
+					rc = 2;
+					goto done;
+				}
+				title_arg = argv[++i];
+			} else if (argv[i][0] == '-' && argv[i][1] != '\0') {
+				fprintf(stderr, "janus: unknown option %s\n", argv[i]);
 				rc = 2;
 				goto done;
+			} else {
+				if (folder) {
+					fprintf(stderr, "janus: multiple folders\n");
+					rc = 2;
+					goto done;
+				}
+				folder = argv[i];
 			}
-			title_arg = argv[++i];
-		} else if (argv[i][0] == '-' && argv[i][1] != '\0') {
-			fprintf(stderr, "janus: unknown option %s\n", argv[i]);
+		}
+
+		if (!folder) {
+			fprintf(stderr, "janus: new requires a folder\n");
 			rc = 2;
 			goto done;
+		}
+
+		root = get_root();
+		if (!root) {
+			fprintf(stderr, "janus: cannot determine executable path\n");
+			goto done;
+		}
+
+		tpl_path = str_join(root, "share/janus/template");
+		if (!tpl_path) goto done;
+
+		if (!path_is_dir(tpl_path)) {
+			fprintf(stderr, "janus: no template in %s: is this an installed Janus?\n", tpl_path);
+			goto done;
+		}
+
+		folder_copy = str_dup(folder);
+		if (!folder_copy) goto done;
+		strip_trailing_sep(folder_copy);
+
+		name = last_component(folder_copy);
+		if (!name) goto done;
+
+		size_t nlen = strlen(name);
+		int name_ok = (nlen >= 1 && nlen <= 64) && isalpha((unsigned char)name[0]);
+		if (name_ok) {
+			for (size_t i = 1; i < nlen; i++) {
+				unsigned char c = (unsigned char)name[i];
+				if (!isalnum(c) && c != '_' && c != '-') { name_ok = 0; break; }
+			}
+		}
+		if (!name_ok) {
+			fprintf(stderr, "janus: invalid project name %s\n", name);
+			goto done;
+		}
+
+		if (title_arg) {
+			title = str_dup(title_arg);
 		} else {
-			if (folder) {
-				fprintf(stderr, "janus: multiple folders\n");
-				rc = 2;
+			title = to_upper_ascii(name);
+		}
+		if (!title) goto done;
+
+		size_t tlen = strlen(title);
+		int title_ok = (tlen >= 1 && tlen <= 112);
+		if (title_ok) {
+			for (size_t i = 0; i < tlen; i++) {
+				unsigned char c = (unsigned char)title[i];
+				if (c == '"' || c == '\\' || c < 0x20 || c == 0x7F) { title_ok = 0; break; }
+			}
+		}
+		if (!title_ok) {
+			fprintf(stderr, "janus: invalid title\n");
+			goto done;
+		}
+
+		if (path_exists(folder_copy)) {
+			if (!path_is_dir(folder_copy)) {
+				fprintf(stderr, "janus: %s exists and is not empty\n", folder_copy);
 				goto done;
 			}
-			folder = argv[i];
-		}
-	}
-
-	if (!folder) {
-		fprintf(stderr, "janus: new requires a folder\n");
-		rc = 2;
-		goto done;
-	}
-
-	/* resolve the executable path → root */
-	char *exe = get_exe_path();
-	if (!exe) {
-		fprintf(stderr, "janus: cannot determine executable path\n");
-		goto done;
-	}
-
-	/* strip filename → bin dir → root */
-	char *bin_dir = str_dup(exe);
-	free(exe);
-	if (!bin_dir) goto done;
-
-	char *s1 = strrchr(bin_dir, '/');
-	if (!s1) s1 = strrchr(bin_dir, '\\');
-	if (s1) *s1 = '\0';
-
-	root = str_dup(bin_dir);
-	free(bin_dir);
-	if (!root) goto done;
-
-	char *s2 = strrchr(root, '/');
-	if (!s2) s2 = strrchr(root, '\\');
-	if (s2) *s2 = '\0';
-
-	for (char *c = root; *c; c++) {
-		if (*c == '\\') *c = '/';
-	}
-	strip_trailing_sep(root);
-
-	/* template path */
-	tpl_path = str_join(root, "share/janus/template");
-	if (!tpl_path) goto done;
-
-	if (!path_is_dir(tpl_path)) {
-		fprintf(stderr, "janus: no template in %s: is this an installed Janus?\n", tpl_path);
-		goto done;
-	}
-
-	/* project name */
-	folder_copy = str_dup(folder);
-	if (!folder_copy) goto done;
-	strip_trailing_sep(folder_copy);
-
-	name = last_component(folder_copy);
-	if (!name) goto done;
-
-	size_t nlen = strlen(name);
-	int name_ok = (nlen >= 1 && nlen <= 64) && isalpha((unsigned char)name[0]);
-	if (name_ok) {
-		for (size_t i = 1; i < nlen; i++) {
-			unsigned char c = (unsigned char)name[i];
-			if (!isalnum(c) && c != '_' && c != '-') { name_ok = 0; break; }
-		}
-	}
-	if (!name_ok) {
-		fprintf(stderr, "janus: invalid project name %s\n", name);
-		goto done;
-	}
-
-	/* title */
-	if (title_arg) {
-		title = str_dup(title_arg);
-	} else {
-		title = to_upper_ascii(name);
-	}
-	if (!title) goto done;
-
-	size_t tlen = strlen(title);
-	int title_ok = (tlen >= 1 && tlen <= 112);
-	if (title_ok) {
-		for (size_t i = 0; i < tlen; i++) {
-			unsigned char c = (unsigned char)title[i];
-			if (c == '"' || c == '\\' || c < 0x20 || c == 0x7F) { title_ok = 0; break; }
-		}
-	}
-	if (!title_ok) {
-		fprintf(stderr, "janus: invalid title\n");
-		goto done;
-	}
-
-	/* folder must not exist, or must be an empty directory */
-	if (path_exists(folder_copy)) {
-		if (!path_is_dir(folder_copy)) {
-			fprintf(stderr, "janus: %s exists and is not empty\n", folder_copy);
-			goto done;
-		}
-		probe_ctx pc;
-		pc.found = 0;
-		list_dir(folder_copy, probe_cb, &pc);
-		if (pc.found) {
-			fprintf(stderr, "janus: %s exists and is not empty\n", folder_copy);
-			goto done;
-		}
-	}
-
-	/* collect and render the entire template before writing anything */
-	collect_ctx ctx;
-	memset(&ctx, 0, sizeof(ctx));
-	ctx.template_root = tpl_path;
-	ctx.project_name = name;
-	ctx.title = title;
-	ctx.root_text = root;
-
-	if (list_dir(tpl_path, collect_cb, &ctx) != 0 || ctx.error) {
-		if (!ctx.error)
-			fprintf(stderr, "janus: error reading template\n");
-		free_entries(&ctx);
-		goto done;
-	}
-
-	/* create the target folder (parent must already exist) */
-	if (!path_exists(folder_copy)) {
-		if (make_dir(folder_copy) != 0) {
-			fprintf(stderr, "janus: cannot create %s\n", folder_copy);
-			free_entries(&ctx);
-			goto done;
-		}
-	}
-
-	/* create subdirectories and write files */
-	for (size_t i = 0; i < ctx.nfiles; i++) {
-		char *dest = str_join(folder_copy, ctx.files[i].rel_path);
-		if (!dest) {
-			fprintf(stderr, "janus: memory error\n");
-			free_entries(&ctx);
-			goto done;
-		}
-
-		/* ensure parent subdirs exist (relative to folder_copy) */
-		char *tmp = str_dup(dest);
-		if (!tmp) {
-			free(dest);
-			free_entries(&ctx);
-			goto done;
-		}
-		for (char *p = tmp + 1; *p; p++) {
-			if (*p == '/') {
-				*p = '\0';
-				if (!path_is_dir(tmp)) {
-					if (make_dir(tmp) != 0) {
-						fprintf(stderr, "janus: cannot create directory %s\n", tmp);
-						free(tmp); free(dest);
-						free_entries(&ctx);
-						goto done;
-					}
-				}
-				*p = '/';
+			probe_ctx pc;
+			pc.found = 0;
+			list_dir(folder_copy, probe_cb, &pc);
+			if (pc.found) {
+				fprintf(stderr, "janus: %s exists and is not empty\n", folder_copy);
+				goto done;
 			}
 		}
-		free(tmp);
 
-		FILE *f = open_wb(dest);
-		if (!f) {
-			fprintf(stderr, "janus: cannot write %s\n", dest);
-			free(dest);
+		collect_ctx ctx;
+		memset(&ctx, 0, sizeof(ctx));
+		ctx.template_root = tpl_path;
+		ctx.project_name = name;
+		ctx.title = title;
+		ctx.root_text = root;
+
+		if (list_dir(tpl_path, collect_cb, &ctx) != 0 || ctx.error) {
+			if (!ctx.error)
+				fprintf(stderr, "janus: error reading template\n");
 			free_entries(&ctx);
 			goto done;
 		}
-		int write_ok = 1;
-		if (ctx.files[i].size > 0 &&
-		    fwrite(ctx.files[i].data, 1, ctx.files[i].size, f) != ctx.files[i].size) {
-			write_ok = 0;
+
+		if (!path_exists(folder_copy)) {
+			if (make_dir(folder_copy) != 0) {
+				fprintf(stderr, "janus: cannot create %s\n", folder_copy);
+				free_entries(&ctx);
+				goto done;
+			}
 		}
-		if (fclose(f) != 0) {
-			write_ok = 0;
-		}
-		if (!write_ok) {
-			fprintf(stderr, "janus: write error %s\n", dest);
+
+		for (size_t i = 0; i < ctx.nfiles; i++) {
+			char *dest = str_join(folder_copy, ctx.files[i].rel_path);
+			if (!dest) {
+				fprintf(stderr, "janus: memory error\n");
+				free_entries(&ctx);
+				goto done;
+			}
+
+			char *tmp = str_dup(dest);
+			if (!tmp) {
+				free(dest);
+				free_entries(&ctx);
+				goto done;
+			}
+			for (char *p = tmp + 1; *p; p++) {
+				if (*p == '/') {
+					*p = '\0';
+					if (!path_is_dir(tmp)) {
+						if (make_dir(tmp) != 0) {
+							fprintf(stderr, "janus: cannot create directory %s\n", tmp);
+							free(tmp); free(dest);
+							free_entries(&ctx);
+							goto done;
+						}
+					}
+					*p = '/';
+				}
+			}
+			free(tmp);
+
+			FILE *f = open_wb(dest);
+			if (!f) {
+				fprintf(stderr, "janus: cannot write %s\n", dest);
+				free(dest);
+				free_entries(&ctx);
+				goto done;
+			}
+			int write_ok = 1;
+			if (ctx.files[i].size > 0 &&
+			    fwrite(ctx.files[i].data, 1, ctx.files[i].size, f) != ctx.files[i].size) {
+				write_ok = 0;
+			}
+			if (fclose(f) != 0) {
+				write_ok = 0;
+			}
+			if (!write_ok) {
+				fprintf(stderr, "janus: write error %s\n", dest);
+				free(dest);
+				free_entries(&ctx);
+				goto done;
+			}
 			free(dest);
-			free_entries(&ctx);
-			goto done;
 		}
-		free(dest);
+
+		printf("Created %s in %s\n\n  cd %s\n  cmake --preset saturn\n  cmake --build --preset saturn\n",
+		       name, folder_copy, folder_copy);
+		free_entries(&ctx);
+		rc = 0;
+		goto done;
 	}
 
-	printf("Created %s in %s\n\n  cd %s\n  cmake --preset saturn\n  cmake --build --preset saturn\n",
-	       name, folder_copy, folder_copy);
-	free_entries(&ctx);
-	rc = 0;
+	if (strcmp(cmd, "add") == 0) {
+		/* parse: add <library> [<project folder>] */
+		const char *lib = NULL;
+		const char *folder = NULL;
+
+		for (int i = 2; i < argc; i++) {
+			if (argv[i][0] == '-' && argv[i][1] != '\0') {
+				fprintf(stderr, "janus: unknown option %s\n", argv[i]);
+				rc = 2;
+				goto done;
+			} else {
+				if (!lib) {
+					lib = argv[i];
+				} else if (!folder) {
+					folder = argv[i];
+				} else {
+					fprintf(stderr, "janus: too many arguments\n");
+					rc = 2;
+					goto done;
+				}
+			}
+		}
+
+		if (!lib) {
+			print_usage(stderr);
+			rc = 2;
+			goto done;
+		}
+
+		root = get_root();
+		if (!root) {
+			fprintf(stderr, "janus: cannot determine executable path\n");
+			goto done;
+		}
+
+		if (!folder) folder = ".";
+
+		rc = cmd_add(root, lib, folder);
+		goto done;
+	}
+
+	fprintf(stderr, "janus: unknown command %s\n", cmd);
+	rc = 2;
 
 done:
 	free(name);

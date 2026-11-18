@@ -2,7 +2,8 @@
 """
 Name:         new_project.py
 Description:  A project made by an installed Janus's janus new, outside the repository, builds with its
-              presets alone, and its A.BIN is byte for byte the hello sample's built in the repository.
+              presets alone, and its A.BIN is byte for byte the hello sample's built in the repository;
+              then janus add tga, and it still builds.
 Version:      0.1.0
 Created:      18-11-2026
 Modified:     18-11-2026
@@ -77,6 +78,17 @@ def main():
 			print(f"FAIL: A.BIN differs from {reference}: {len(got)} bytes against {len(want)}, first difference at 0x{first:X}")
 			return 1
 		print(f"new_project: A.BIN identical to the repository's hello ({len(got)} bytes)")
+
+		# An optional library added by janus add (#71): the project still configures, builds and links it.
+		for cmd in ([str(janus), "add", "tga"], [cmake, "--build", "--preset", "saturn"]):
+			r = subprocess.run(cmd, cwd=project, capture_output=True, text=True)
+			if r.returncode:
+				print(f"FAIL: {' '.join(cmd)} (exit {r.returncode})\n{r.stdout[-4000:]}\n{r.stderr[-4000:]}")
+				return 1
+		if "LIBRARIES tga" not in (project / "CMakeLists.txt").read_text(encoding="utf-8"):
+			print("FAIL: janus add tga left no LIBRARIES tga in CMakeLists.txt")
+			return 1
+		print("new_project: janus add tga, and the project still builds")
 		if keep:
 			print(f"the disc: {out / 'newgame.cue'}")
 		return 0

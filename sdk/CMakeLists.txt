@@ -35,6 +35,7 @@ include(cmake/saturn.cmake)
 option(SATURN_BUILD_SAMPLES "Build the samples" ON)
 if(SATURN_BUILD_SAMPLES)
 	add_subdirectory(samples/hello)
+	add_subdirectory(samples/tga)
 endif()
 
 # The install, after the build: Janus for projects outside this repository (janus new, in tools/).
