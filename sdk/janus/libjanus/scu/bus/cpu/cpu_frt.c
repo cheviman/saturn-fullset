@@ -9,12 +9,15 @@
 
 #include <stdio.h>
 
+#include <bios.h>
 #include <bios-internal.h>
 
 #include <cpu/intc.h>
 #include <cpu/dual.h>
 #include <cpu/map.h>
 #include <cpu/frt.h>
+
+#include <vdp2/tvmd.h>
 
 static cpu_frt_ihr_t *_ihr_table_get(void);
 
@@ -85,6 +88,38 @@ cpu_frt_init(uint8_t clock_div)
     }
 
     cpu_frt_count_set(0);
+}
+
+// The FRT counts phi, the CPU clock, through TCR's divisor (CKS1-0), and phi is 26 or 28 MHz by the
+// horizontal resolution (vdp2_tvmd_display_res_set) and a little slower on a PAL console: three things
+// a game must not have to know to wait a millisecond (#37). Indexed [PAL][28 MHz][CKS].
+//ok, 18-11-2026
+uint16_t
+cpu_frt_count_1ms_get(void)
+{
+    static const uint16_t counts_1ms[2][2][3] = {
+        {
+            { CPU_FRT_NTSC_320_8_COUNT_1MS, CPU_FRT_NTSC_320_32_COUNT_1MS, CPU_FRT_NTSC_320_128_COUNT_1MS },
+            { CPU_FRT_NTSC_352_8_COUNT_1MS, CPU_FRT_NTSC_352_32_COUNT_1MS, CPU_FRT_NTSC_352_128_COUNT_1MS }
+        },
+        {
+            { CPU_FRT_PAL_320_8_COUNT_1MS, CPU_FRT_PAL_320_32_COUNT_1MS, CPU_FRT_PAL_320_128_COUNT_1MS },
+            { CPU_FRT_PAL_352_8_COUNT_1MS, CPU_FRT_PAL_352_32_COUNT_1MS, CPU_FRT_PAL_352_128_COUNT_1MS }
+        }
+    };
+
+    volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
+
+    const uint8_t clock_div = cpu_ioregs->tcr & 0x03;
+
+    if (clock_div == CPU_FRT_CLOCK_DIV_RISING_EDGE) {
+        return 0;
+    }
+
+    const uint32_t pal = (vdp2_tvmd_tv_standard_get() == VDP2_TVMD_TV_STANDARD_PAL) ? 1 : 0;
+    const uint32_t clock_28mhz = (bios_clock_speed_get() == CPU_CLOCK_SPEED_28MHZ) ? 1 : 0;
+
+    return counts_1ms[pal][clock_28mhz][clock_div];
 }
 
 void

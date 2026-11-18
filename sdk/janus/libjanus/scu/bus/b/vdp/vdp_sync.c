@@ -346,11 +346,11 @@ vdp1_sync_interval_set(int8_t interval)
 
         /* Normalize the frame rate:
          *  0: no frame rate cap
-         *  1: cap at 30Hz
-         *  2: cap at 20Hz
-         *  3: cap at 15Hz
-         *  4: cap at 12Hz
-         *  6: cap at 10Hz */
+         *  n: at most one frame every n + 1 fields (_vdp1_mode_variable_vblank_in
+         *     changes frame buffers when the count reaches n), so 1 caps at 30 Hz on
+         *     NTSC and 25 Hz on PAL, 2 at 20 and 16.7 Hz, 5 at 10 and 8.3 Hz. The cap
+         *     counts fields, never 60 Hz: vdp2_tvmd_refresh_rate_get() gives the
+         *     rate (#37). */
         _state.vdp1.frame_rate = -interval - 1;
         _state.vdp1.frame_count = 0;
 
@@ -1182,7 +1182,10 @@ _vblank_in_handler(void)
 
     callback_call(&_vblank_in_callback);
 
-    /* VBLANK-IN interrupt runs at scanline #224 */
+    /* VBLANK-IN interrupt runs at the first line after the active display:
+     * #224 with 224 lines (vdp2/tvmd.h's diagram) */
+    //? With 240 or 256 lines it should be #240 or #256, on NTSC and PAL alike:
+    //? inferred from the diagram, not measured (#37).
     if ((state_flags & SYNC_FLAG_VDP2_SYNC) == SYNC_FLAG_VDP2_SYNC) {
         _vdp2_sync_commit();
     }

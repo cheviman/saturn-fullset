@@ -60,6 +60,10 @@ __BEGIN_DECLS
 /// @f$\frac{\phi}{128}@f$ clock divisor.
 #define CPU_FRT_PAL_320_128_COUNT_1MS   0x00D0
 
+//? The three PAL 352-mode counts below are the NTSC 352-mode ones, while the PAL 320-mode counts are
+//? 0.7% under the NTSC ones (0x0D08 against 0x0D1F). A copy from the NTSC row, or the same clock: not
+//? measured. libyaul's values, kept as they are until a PAL console says (#37).
+
 /// Tick count value representing 1ms for a PAL machine in 352-mode with a
 /// @f$\frac{\phi}{8}@f$ clock divisor.
 #define CPU_FRT_PAL_352_8_COUNT_1MS     0x0DFC
@@ -177,6 +181,17 @@ cpu_frt_interrupt_priority_set(uint8_t priority)
 ///
 /// @param clock_div The clock divisor.
 extern void cpu_frt_init(uint8_t clock_div);
+
+/// @brief Obtain the FRT tick count that makes 1ms now.
+///
+/// @details The count depends on the clock divisor set in TCR, on the CPU
+/// clock (26 or 28 MHz, which the horizontal resolution picks) and on the
+/// console's TV standard: the caller asks for a millisecond, never for its
+/// region (#37). The counts are the `CPU_FRT_*_COUNT_1MS` values.
+///
+/// @returns The tick count of 1ms, or `0` when the FRT counts an external
+/// clock (`CPU_FRT_CLOCK_DIV_RISING_EDGE`), which has no millisecond.
+extern uint16_t cpu_frt_count_1ms_get(void);
 
 /// @ingroup CPU_INTC_HELPERS
 /// @brief Set the interrupt handler for the CPU-FRT OCA interrupt.
