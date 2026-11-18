@@ -1,0 +1,9 @@
+# clangd parses this project as the sh2eb-elf GCC compiles it. LLVM has no SuperH target, so it reads the
+# build's compile_commands.json, takes out what only GCC's SH understands, and parses as i386 with a 64-bit
+# long double: the one target whose sizes and alignments are all the SH-2's (measured, Janus #32).
+# janus-clangd.h sets the byte order and the types that still differ; intellisense.h (libjanus's) hides
+# GCC's SH-only attributes and asm. Both come with Janus, on the include path the build already gives.
+CompileFlags:
+  CompilationDatabase: build/saturn
+  Remove: [-m2, -mb, -specs=*, -B*, -save-temps*, -flto*, -ffat-lto-objects, -s, -Wduplicated-branches, -Wduplicated-cond]
+  Add: [--target=i386-unknown-elf, -mlong-double-64, -ffreestanding, -ffast-math, -D__INTELLISENSE__, -include, intellisense.h, -include, janus-clangd.h]

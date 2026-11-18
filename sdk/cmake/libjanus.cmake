@@ -156,3 +156,8 @@ foreach(_entry IN LISTS LIBJANUS_INSTALL_HEADER_FILES)
 	file(COPY_FILE "${_src_path}" "${_dst_path}" ONLY_IF_DIFFERENT)
 	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_src_path}")
 endforeach()
+
+# Janus's own header for clangd (#32), beside libjanus's intellisense.h, which it complements: a
+# project's .clangd includes both by name, so they have to be on the include path the build already gives.
+file(COPY_FILE "${CMAKE_CURRENT_LIST_DIR}/janus-clangd.h" "${SATURN_JANUS_STAGE}/include/janus-clangd.h" ONLY_IF_DIFFERENT)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/janus-clangd.h")
