@@ -1,0 +1,14 @@
+[
+ {
+  "frame": 600,
+  "set": {
+   "peripheral1": "pad3d",
+   "pad1a": 255,
+   "pad1b": 247,
+   "an1x": 32,
+   "an1y": 192,
+   "an1r": 255,
+   "an1l": 16
+  }
+ }
+]

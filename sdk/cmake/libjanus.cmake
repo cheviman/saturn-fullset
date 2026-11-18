@@ -52,6 +52,7 @@ set(_libjanus_include_dirs
 	libc/libc
 	kernel
 	kernel/dbgio
+	kernel/input
 	gamemath
 	scu
 	scu/bus/a/cs0/arp

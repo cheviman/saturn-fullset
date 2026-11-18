@@ -2,12 +2,12 @@
  *    Name:         frame.mjs
  *    Description:  Boots a disc image in htmlsaturn's headless harness, runs it N frames, writes the
  *                  frame as a PNG and checks regions of it against the colours the program draws.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      17-11-2026
- *    Modified:     17-11-2026
+ *    Modified:     18-11-2026
  *    Author:       Sebastian Toyos
  *
- *    Usage: node sdk/tests/frame.mjs <htmlsaturn-dir> <disc.cue> <expected.json> [out.png] [--bios us|eur|jp|<path>] [--scale N]
+ *    Usage: node sdk/tests/frame.mjs <htmlsaturn-dir> <disc.cue> <expected.json> [out.png] [--bios us|eur|jp|<path>] [--scale N] [--input <file.json>]
  *    Exit: 0 every region matches, 1 a region differs or there is no video, 2 a usage or load error.
  *
  *    The expected colours come from the program's own source (what it asks the chips to draw), never
@@ -45,7 +45,7 @@ function png(w, h, rgba)
 function usage(message)
 {
 	if(message) console.error("frame.mjs: " + message);
-	console.error("usage: node sdk/tests/frame.mjs <htmlsaturn-dir> <disc.cue> <expected.json> [out.png] [--bios us|eur|jp|<path>] [--scale N]");
+	console.error("usage: node sdk/tests/frame.mjs <htmlsaturn-dir> <disc.cue> <expected.json> [out.png] [--bios us|eur|jp|<path>] [--scale N] [--input <file.json>]");
 	process.exit(2);
 }
 
@@ -53,6 +53,7 @@ const args = process.argv.slice(2);
 const positional = [];
 let biosArg = "us";
 let scaleArg = null;
+let inputArg = null;
 for(let i = 0; i < args.length; i++)
 {
 	if(args[i] === "--bios") { if(i + 1 >= args.length) usage("--bios needs a value"); biosArg = args[++i]; }
@@ -65,12 +66,20 @@ for(let i = 0; i < args.length; i++)
 		if(n < 2 || n > 8) usage("--scale must be between 2 and 8");
 		scaleArg = n;
 	}
+	// A sample that reads controllers needs the emulator's SMPC to report a given peripheral and its
+	// buttons, and htmlsaturn takes them from its bus fields (peripheral1, pad1a, pad1b, an1x, an1y, an1r,
+	// an1l, wheel1...). The steps go by frame so the BIOS boots with nothing pressed (#36).
+	else if(args[i] === "--input")
+	{
+		if(i + 1 >= args.length) usage("--input needs a value");
+		inputArg = args[++i];
+	}
 	else positional.push(args[i]);
 }
 if(positional.length < 3 || positional.length > 4) usage();
 const [htmlsaturnDir, discCue, expectedPath] = positional;
 
-let expected, mod;
+let expected, mod, inputSteps;
 try
 {
 	expected = JSON.parse(readFileSync(expectedPath, "utf8"));
@@ -95,15 +104,52 @@ try
 			}
 		}
 	}
+	if(inputArg)
+	{
+		inputSteps = JSON.parse(readFileSync(inputArg, "utf8"));
+		if(!Array.isArray(inputSteps) || inputSteps.length === 0) throw new Error(inputArg + ": must be a non-empty list");
+		for(let i = 0; i < inputSteps.length; i++)
+		{
+			const s = inputSteps[i];
+			if(!Number.isInteger(s.frame) || s.frame < 0 || s.frame >= expected.frames) throw new Error(inputArg + ": step " + i + " 'frame' must be an integer between 0 and " + (expected.frames - 1));
+			if(!s.set || typeof s.set !== "object" || Array.isArray(s.set) || Object.keys(s.set).length === 0) throw new Error(inputArg + ": step " + i + " 'set' must be a non-empty object");
+		}
+	}
 	mod = await import(pathToFileURL(join(htmlsaturnDir, "headless.mjs")).href);
 	const biosPath = ["us", "eur", "jp"].includes(biosArg) ? mod.resolveBios(biosArg) : biosArg;
 	mod.applyBios(basename(biosPath), new Uint8Array(readFileSync(biosPath)));
 	mod.loadDiscFromCue(discCue);
+	if(inputArg && inputSteps)
+	{
+		for(let i = 0; i < inputSteps.length; i++)
+		{
+			const s = inputSteps[i];
+			for(const key of Object.keys(s.set))
+			{
+				if(!(key in mod.bus)) throw new Error(inputArg + ": step " + i + " sets " + key + ": not a bus field");
+				if(typeof s.set[key] !== typeof mod.bus[key]) throw new Error(inputArg + ": step " + i + " sets " + key + ": expected " + typeof mod.bus[key] + ", got " + typeof s.set[key]);
+			}
+		}
+	}
 }
 catch(e) { usage(e.message); }
 
 const { vdp1, vdp2, runFrame } = mod;
-for(let f = 0; f < expected.frames; f++) runFrame();
+for(let f = 0; f < expected.frames; f++)
+{
+	if(inputSteps)
+	{
+		for(const s of inputSteps)
+		{
+			if(s.frame === f)
+			{
+				for(const key of Object.keys(s.set)) mod.bus[key] = s.set[key];
+				console.log("input: frame " + f + ", set " + Object.entries(s.set).map(([k, v]) => k + "=" + v).join(" "));
+			}
+		}
+	}
+	runFrame();
+}
 
 // The frame as vc-boot.mjs renders it: VDP2's layers, then VDP1's framebuffer composed by priority.
 const cfg = vdp2.configFromRegisters();

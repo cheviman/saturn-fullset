@@ -22,21 +22,32 @@
 
 #include "smpc-internal.h"
 
-#define OPE     0x02 /* Acquisition Time Optimization */
-#define PEN     0x08 /* Peripheral Data Enable */
-#define P1MD0   0x10 /* 255-byte mode */
-#define P1MD1   0x30 /* 0-byte mode (port is not accessed) */
-#define P2MD0   0x40 /* 255-byte mode */
-#define P2MD1   0xC0 /* 0-byte mode (port is not accessed) */
+/* IREG1 bit layout: P2MD1 P2MD0 P1MD1 P1MD0 PEN 0 OPE 0. A port mode of 00 is 15-byte, 01 is
+ * 255-byte, 11 is 0-byte. PEN 1 returns peripheral data. OPE 1 means acquisition time NOT optimized
+ * (ST-169 figure 3.8). */
+#define IREG1_PEN         0x08
+#define IREG1_OPE_OFF     0x02
+#define IREG1_P1_15BYTE   0x00
+#define IREG1_P1_255BYTE  0x10
+#define IREG1_P2_15BYTE   0x00
+#define IREG1_P2_255BYTE  0x40
+
+/* IREG0 bit 0 asks for the SMPC status too (time, cartridge and area codes), and IREG2 is always F0H
+ * for INTBACK (ST-169 figure 3.9). */
+#define IREG0_STATUS      0x01
+#define IREG2_INTBACK     0xF0
+
+/* SF: 1 while a command runs. The SH-2 sets it before issuing one and the SMPC clears it when the
+ * command ends (ST-169 section 2.2). */
+#define SMPC_SF_BUSY      0x01
 
 /* SR */
-#define NPE     0x20 /* Remaining Peripheral Existence */
-#define PDE     NPE  /* Same as NPE; possibly an error in the documentation? */
-#define PDL     0x40 /* Peripheral Data Location */
+#define NPE               0x20 /* Remaining Peripheral Existence */
+#define PDL               0x40 /* Peripheral Data Location */
 
 /* IREG0 for INTBACK */
-#define BR      0x40
-#define CONT    0x80
+#define BR                0x40
+#define CONT              0x80
 
 #define OREG_SET(x, y) do {                                                    \
         _oreg_buf[(x)] = (y);                                                  \
@@ -63,8 +74,10 @@ smpc_time_t __smpc_time;
 smpc_peripheral_port_t __smpc_peripheral_ports[2];
 
 static volatile bool _collection_complete = false;
+static volatile bool _intback_pending = false;
 static volatile uint32_t _oreg_offset = 0;
 static volatile uint8_t _continue_toggle = 0;
+static bool _initialized = false;
 
 /* OREG buffer that can hold a maximum of 6 peripherals with a data size
  * of 255-bytes (+1 for alignment) as well as an entire buffer for SMPC
@@ -91,9 +104,11 @@ smpc_peripheral_init(void)
 
         __smpc_peripheral_ports[0].peripheral = _peripheral_alloc();
         TAILQ_INIT(&__smpc_peripheral_ports[0].peripherals);
+        __smpc_peripheral_ports[0].status = PORT_STATUS_NOTHING;
 
         __smpc_peripheral_ports[1].peripheral = _peripheral_alloc();
         TAILQ_INIT(&__smpc_peripheral_ports[1].peripherals);
+        __smpc_peripheral_ports[1].status = PORT_STATUS_NOTHING;
 
         /* Set both ports to "SMPC" control mode */
         MEMORY_WRITE(8, SMPC(EXLE1), 0x00);
@@ -104,25 +119,56 @@ smpc_peripheral_init(void)
         scu_ic_mask_chg(SCU_IC_MASK_ALL, SCU_IC_MASK_SYSTEM_MANAGER);
         scu_ic_ihr_set(SCU_IC_INTERRUPT_SYSTEM_MANAGER, &_system_manager_handler);
         scu_ic_mask_chg(~SCU_IC_MASK_SYSTEM_MANAGER, SCU_IC_MASK_NONE);
+
+        _initialized = true;
 }
 
 void
-smpc_peripheral_intback_issue(void)
+__smpc_peripheral_vblank_in(void)
 {
-        /* Send "INTBACK" "SMPC" command */
+        // Without acquisition time optimization the INTBACK must go out between 300 us before
+        // VBLANK-IN and VBLANK-OUT (ST-169); the VBLANK-IN handler is inside that window.
+        if (!_initialized) {
+                return;
+        }
+        if (_intback_pending) {
+                return;
+        }
+        if (_collection_complete) {
+                return;
+        }
+        if (MEMORY_READ(8, SMPC(SF)) & SMPC_SF_BUSY) {
+                return;
+        }
 
-        /* Set to 255-byte mode for both ports; time optimized
-         *
-         * Return peripheral data and time, cartridge code, area code, etc */
-        smpc_smc_intback_call(0x01, P1MD0 | P2MD0 | PEN);
+        uint8_t ireg1 = IREG1_PEN | IREG1_OPE_OFF;
+        for (uint32_t port_idx = 0; port_idx < MAX_PORTS; port_idx++) {
+                if (PORT_STATUS_MULTITAP_ID(__smpc_peripheral_ports[port_idx].status) !=
+                    MULTITAP_ID_6P) {
+                        if (port_idx == 0) {
+                                ireg1 |= IREG1_P1_255BYTE;
+                        } else {
+                                ireg1 |= IREG1_P2_255BYTE;
+                        }
+                }
+        }
+
+        // SF first, then the parameters, then the command (ST-169 section 2.2, as smpc_smc_wait(true)).
+        MEMORY_WRITE(8, SMPC(SF), SMPC_SF_BUSY);
+        MEMORY_WRITE(8, IREG(0), IREG0_STATUS);
+        MEMORY_WRITE(8, IREG(1), ireg1);
+        MEMORY_WRITE(8, IREG(2), IREG2_INTBACK);
+        MEMORY_WRITE(8, SMPC(COMREG), SMPC_SMC_INTBACK);
+
         _continue_toggle = CONT;
+        _intback_pending = true;
 }
 
-void
+bool
 smpc_peripheral_process(void)
 {
         if (!_collection_complete) {
-                return;
+                return false;
         }
 
         _collection_complete = false;
@@ -151,6 +197,8 @@ smpc_peripheral_process(void)
                     &__smpc_peripheral_ports[port_idx];
 
                 int32_t capacity;
+
+                per_port->status = OREG_GET(_oreg_offset);
 
                 /* Update peripheral connected directly to the port */
                 if ((capacity = _peripheral_update(/* parent = */ NULL,
@@ -186,6 +234,8 @@ smpc_peripheral_process(void)
                         }
                 }
         }
+
+        return true;
 }
 
 static void
@@ -234,44 +284,41 @@ _peripheral_update(smpc_peripheral_port_t *per_port_parent,
     smpc_peripheral_t *peripheral, uint8_t port)
 {
         uint8_t multitap_id;
-
-        uint32_t capacity;
-        capacity = 0;
+        uint8_t connectors;
+        uint32_t capacity = 0;
 
         if (per_port_parent == NULL) {
+                /* The port status byte: the multitap ID in the high nibble, the number of
+                 * connectors in the low one (ST-169 figure 3.14, tables 3.5 to 3.7). */
                 multitap_id = PC_GET_MULTITAP_ID(_oreg_offset);
-                switch (multitap_id) {
-                case 0x00:
-                        /* ID: SEGA Tap (4 connectors) */
-                case 0x01:
-                        /* ID: SATURN 6P Multi-Tap (6 connectors) */
-                case 0x02:
-                        /* ID: Clocked serial */
-                case 0x03:
-                case 0x0E:
-                        capacity = PC_GET_NUM_CONNECTIONS(_oreg_offset);
-                        capacity = (capacity > MAX_PERIPHERALS) ? 0 : capacity;
-                        break;
-                case 0x0F:
-                        capacity = PC_GET_NUM_CONNECTIONS(_oreg_offset);
-                        /* Only a single peripheral can be directly connected */
-                        capacity = (capacity > 1) ? 0 : capacity;
-                        break;
-                default:
-                        capacity = 0;
-                }
-
+                connectors = PC_GET_NUM_CONNECTIONS(_oreg_offset);
                 _oreg_offset++;
 
-                if (capacity == 0) {
-                        /* Nothing directly connected to the port */
-                        return -1;
+                if (multitap_id == MULTITAP_ID_NONE) {
+                        if (connectors == 0) {
+                                /* Nothing connected */
+                                return -1;
+                        }
+                        if (connectors == 1) {
+                                /* A peripheral follows directly */
+                                capacity = 1;
+                        } else {
+                                return -1;
+                        }
+                } else {
+                        if (connectors == 0) {
+                                /* A device the SMPC does not recognize puts its Mega Drive peripheral
+                                 * ID where the multitap ID goes, with no connectors (ST-169 figure 3.14),
+                                 * such as the Stunner's PORT_STATUS_STUNNER. Nothing follows. */
+                                return -1;
+                        }
+                        if ((connectors < 2) || (connectors > MAX_PERIPHERALS)) {
+                                /* A multitap has 2 to 6 connectors (ST-169 table 3.7) */
+                                return -1;
+                        }
+                        capacity = connectors;
                 }
         }
-
-        uint8_t type;
-        uint8_t size;
-        uint8_t id;
 
         if (capacity > 1) {
                 peripheral->capacity = capacity;
@@ -283,90 +330,44 @@ _peripheral_update(smpc_peripheral_port_t *per_port_parent,
                 return capacity;
         }
 
-        /* Check if the type is valid */
+        uint8_t type;
+        uint32_t size;
+        uint8_t id;
+
         type = PC_GET_TYPE(_oreg_offset);
-        switch (type) {
-        case TYPE_DIGITAL:
-        case TYPE_ANALOG:
-        case TYPE_POINTER:
-        case TYPE_KEYBOARD:
-        case TYPE_MD:
-                break;
-        case TYPE_UNKNOWN:
-        default:
-                /* Possibly corrupted data */
-                /* Unknown or disconnected peripheral */
+        id = PC_GET_ID(_oreg_offset);
+
+        if (id == ID_UNCONNECTED || type == TYPE_UNKNOWN) {
+                /* A connector with an unknown device or nothing on it (ST-169 figure 3.20). */
+                _oreg_offset++;
                 return -1;
         }
 
         size = PC_GET_SIZE(_oreg_offset);
-        id = PC_GET_ID(_oreg_offset);
-        if (size > 0) {
-                /* Peripheral data collection #1 */
-                /* Check if the ID is valid */
-                switch (id) {
-                case ID_MD3B:
-                case ID_MD6B:
-                case ID_MDMOUSE:
-                case ID_DIGITAL:
-                case ID_RACING:
-                case ID_ANALOG:
-                case ID_MOUSE:
-                case ID_KEYBOARD:
-                case ID_GUN:
-                        break;
-                default:
-                        /* Invalid ID (type and size) */
-                        return -1;
-                }
-        } else if (size == 0) {
-                /* Peripheral data collection #2 is not supported as
-                 * we're always in 255-byte mode.
-                 *
-                 * Peripheral data collection #3 */
-                _oreg_offset++;
-                size = PC_GET_EXT_SIZE(_oreg_offset);
-
-                /* With a multi-tap, it is possible to mix the
-                 * connection of peripherals of 15-bytes or less and
-                 * 16-bytes or more. */
-        }
         _oreg_offset++;
 
-        switch (size) {
-        case 0x06:
-                peripheral->previous_data[5] = peripheral->data[5];
-                peripheral->data[5] = PC_GET_DATA_BYTE(_oreg_offset, 5) ^ 0xFF;
-        case 0x05:
-                peripheral->previous_data[4] = peripheral->data[4];
-                peripheral->data[4] = PC_GET_DATA_BYTE(_oreg_offset, 4) ^ 0xFF;
-        case 0x04:
-                peripheral->previous_data[3] = peripheral->data[3];
-                peripheral->data[3] = PC_GET_DATA_BYTE(_oreg_offset, 3) ^ 0xFF;
-        case 0x03:
-                peripheral->previous_data[2] = peripheral->data[2];
-                peripheral->data[2] = PC_GET_DATA_BYTE(_oreg_offset, 2) ^ 0xFF;
-        case 0x02:
-                peripheral->previous_data[1] = peripheral->data[1];
-                peripheral->data[1] = PC_GET_DATA_BYTE(_oreg_offset, 1) ^ 0xFF;
-        case 0x01:
-                peripheral->previous_data[0] = peripheral->data[0];
-                peripheral->data[0] = PC_GET_DATA_BYTE(_oreg_offset, 0) ^ 0xFF;
-                break;
-        default:
-                /* XXX
-                 * Currently not supporting other sizes */
-                assert(false);
+        if (size == 0) {
+                /* A size nibble of 0 means an extension size byte follows (ST-169 section 3.3). */
+                size = PC_GET_EXT_SIZE(_oreg_offset);
+                _oreg_offset++;
+        }
+
+        /* Copy the data bytes as they are: a pad button is 0 when pressed, a mouse button or a
+         * keyboard flag 1 when set, and an axis is an unsigned value (ST-169 section 3.3). The
+         * *_get functions in the header turn the buttons around; libyaul inverted every byte here,
+         * axes included (#36). */
+        for (uint32_t i = 0; i < size; i++) {
+                peripheral->previous_data[i] = peripheral->data[i];
+                peripheral->data[i] = PC_GET_DATA_BYTE(_oreg_offset, i);
         }
 
         peripheral->connected = 1;
         peripheral->capacity = 0;
         peripheral->port = port;
         peripheral->type = id;
-        peripheral->size = size;
+        peripheral->size = (uint8_t)size;
         peripheral->parent = per_port_parent;
 
-        /* Move onto the next peripheral */
         _oreg_offset += size;
 
         return capacity;
@@ -398,6 +399,7 @@ _system_manager_handler(void)
                         /* Mark that SMPC status and peripheral data collection
                          * is complete */
                         _collection_complete = true;
+                        _intback_pending = false;
 
                         offset = 0;
 

@@ -1,0 +1,11 @@
+[
+ {
+  "frame": 600,
+  "set": {
+   "peripheral1": "mouse",
+   "mouse1btn": 5,
+   "mouse1dx": -20,
+   "mouse1dy": 7
+  }
+ }
+]

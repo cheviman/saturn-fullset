@@ -126,20 +126,30 @@ __BEGIN_DECLS
 #define KEY_Y                   0x35
 #define KEY_Z                   0x1A
 
+// The Arcade Racer's wheel byte: left 0, right 255, centre 127 (Sega's Arcade Racer bulletin, data
+// format). libyaul had the centre at 0x80 (#36).
 #define WHEEL_LEFT      0x00
-#define WHEEL_CENTER    0x80
+#define WHEEL_CENTER    0x7F
 #define WHEEL_RIGHT     0xFF
 
-#define ID_DIGITAL      0x02
-#define ID_RACING       0x13
-#define ID_ANALOG       0x16
-#define ID_MOUSE        0x23
-#define ID_KEYBOARD     0x34
-#define ID_MD3B         0xE1
-#define ID_MD6B         0xE2
-#define ID_MDMOUSE      0xE3
-#define ID_GUN          0xFA
-#define ID_UNCONNECTED  0xFF
+// SATURN peripheral IDs as the SMPC reports them in SMPC control mode: the high nibble is the
+// peripheral type, the low nibble the data size in bytes (ST-169-R1, the SMPC User's Manual, figure
+// 3.15). The sources were read for #36; Sega's text never enters the repository, only these values.
+#define ID_DIGITAL              0x02 /* SATURN standard pad (ST-169 table 3.18) */
+#define ID_RACING               0x13 /* Arcade Racer (Arcade Racer bulletin) */
+#define ID_MISSION_STICK        0x15 /* Mission Stick, three-axis mode (ST-169 table 3.19) */
+#define ID_ANALOG               0x16 /* 3D Control Pad */
+#define ID_MISSION_STICK_6AXIS  0x19 /* Mission Stick, six-axis mode (Mission Stick bulletin) */
+#define ID_POINTER              0x23 /* SATURN pointing device standard format (ST-169 table 3.12) */
+#define ID_KEYBOARD             0x34 /* SATURN keyboard (ST-169 table 3.20) */
+#define ID_MD3B                 0xE1 /* Mega Drive 3-button pad (ST-169 table 3.14) */
+#define ID_MD6B                 0xE2 /* Mega Drive 6-button pad (ST-169 table 3.15) */
+#define ID_MOUSE                0xE3 /* SATURN mouse in SMPC control mode (ST-169 table 3.16) */
+#define ID_UNCONNECTED          0xFF /* A multitap connector with nothing on it (ST-169 figure 3.19) */
+//? ID_ANALOG: the 3D Control Pad is in neither ST-169 nor Sattechs. 0x16 and its six bytes (two of
+//? buttons, X, Y, right trigger, left trigger) are libyaul's and htmlsaturn's, not a manual's.
+// libyaul's ID_MDMOUSE was 0xE3, which the manual gives to the SATURN mouse, and its ID_GUN (0xFA) is in
+// no manual: the Stunner has no INTBACK data, see PORT_STATUS_STUNNER.
 
 #define TYPE_DIGITAL    0x00
 #define TYPE_ANALOG     0x01
@@ -147,6 +157,19 @@ __BEGIN_DECLS
 #define TYPE_KEYBOARD   0x03
 #define TYPE_MD         0x0E
 #define TYPE_UNKNOWN    0x0F
+
+// The port status byte that opens each port's data: the multitap ID in the high nibble, the number of
+// connectors in the low one (ST-169 figure 3.14, tables 3.5 to 3.7).
+#define PORT_STATUS_MULTITAP_ID(status)         (((status) >> 4) & 0x0F)
+#define PORT_STATUS_CONNECTORS(status)          ((status) & 0x0F)
+#define PORT_STATUS_NOTHING                     0xF0 /* Nothing connected */
+#define PORT_STATUS_DIRECT                      0xF1 /* One peripheral, directly */
+#define MULTITAP_ID_SEGA_TAP                    0x0  /* Four connectors */
+#define MULTITAP_ID_6P                          0x1  /* Six connectors, 15-byte port mode (ST-169 table 3.9) */
+#define MULTITAP_ID_NONE                        0xF  /* Direct, or nothing */
+// A device the SMPC does not recognize puts its Mega Drive peripheral ID where the multitap ID goes,
+// with no connectors. The Stunner (Virtua Gun) is one: it is read in SH-2 direct mode (Stunner bulletin).
+#define PORT_STATUS_STUNNER                     0xA0
 
 typedef TAILQ_HEAD(smpc_peripherals, smpc_peripheral) smpc_peripherals_t;
 
@@ -422,7 +445,10 @@ struct smpc_peripheral {
         uint8_t port; /* 1 or 2 */
         uint8_t type;
         uint8_t size;
-        /* Peripheral data table */
+        // Peripheral data table, as the SMPC reports it: a pad button is 0 when pressed, a mouse button
+        // or a keyboard flag 1 when set, and an axis is an unsigned value (ST-169 section 3.3). The
+        // *_get functions below turn the buttons around; libyaul inverted every byte here, axes included
+        // (#36).
         uint8_t data[MAX_PERIPHERAL_DATA_SIZE + 1];
         /* Previous frame peripheral data table */
         uint8_t previous_data[MAX_PERIPHERAL_DATA_SIZE + 1];
@@ -435,10 +461,18 @@ struct smpc_peripheral {
 struct smpc_peripheral_port {
         smpc_peripheral_t *peripheral;
         smpc_peripherals_t peripherals;
+        // The port status byte of the last INTBACK (PORT_STATUS_*): it tells a multitap from a direct
+        // peripheral, and names a device the SMPC does not recognize, such as the Stunner (#36).
+        // Volatile: smpc_peripheral_process() writes it and the VBLANK-IN interrupt reads it.
+        volatile uint8_t status;
 };
 
 extern void smpc_peripheral_init(void);
 
+// Each *_get fills its structure from a peripheral of the matching ID, with buttons at 1 when
+// pressed; each *_port does the same with the peripheral connected directly to port 1 or 2.
+// libyaul's keyboard, mouse and racing *_port returned the port's own structure cast to the device's,
+// and gave garbage (#36).
 extern void smpc_peripheral_analog_get(const smpc_peripheral_t *peripheral,
     smpc_peripheral_analog_t *analog);
 extern void smpc_peripheral_analog_port(uint8_t port,
@@ -447,13 +481,26 @@ extern void smpc_peripheral_digital_get(const smpc_peripheral_t *peripheral,
     smpc_peripheral_digital_t *digital);
 extern void smpc_peripheral_digital_port(uint8_t port,
     smpc_peripheral_digital_t *digital);
-extern const smpc_peripheral_keyboard_t *smpc_peripheral_keyboard_port(uint8_t port);
-extern const smpc_peripheral_mouse_t *smpc_peripheral_mouse_port(uint8_t port);
-extern const smpc_peripheral_racing_t *smpc_peripheral_racing_port(uint8_t port);
+extern void smpc_peripheral_keyboard_get(const smpc_peripheral_t *peripheral,
+    smpc_peripheral_keyboard_t *keyboard);
+extern void smpc_peripheral_keyboard_port(uint8_t port,
+    smpc_peripheral_keyboard_t *keyboard);
+extern void smpc_peripheral_mouse_get(const smpc_peripheral_t *peripheral,
+    smpc_peripheral_mouse_t *mouse);
+extern void smpc_peripheral_mouse_port(uint8_t port,
+    smpc_peripheral_mouse_t *mouse);
+extern void smpc_peripheral_racing_get(const smpc_peripheral_t *peripheral,
+    smpc_peripheral_racing_t *racing);
+extern void smpc_peripheral_racing_port(uint8_t port,
+    smpc_peripheral_racing_t *racing);
 extern const smpc_peripheral_port_t *smpc_peripheral_raw_port(uint8_t port);
 
-extern void smpc_peripheral_intback_issue(void);
-extern void smpc_peripheral_process(void);
+// The INTBACK is issued by VBLANK-IN's handler (vdp_sync.c), inside the window the SMPC asks for
+// without acquisition time optimization: from 300 us before VBLANK-IN to VBLANK-OUT (ST-169, "Operations
+// when Peripheral Data Collection Time Is Not Optimized"). A program calls smpc_peripheral_process() once
+// per frame to parse the last collection; it returns false when no new collection has arrived since the
+// last call (#36).
+extern bool smpc_peripheral_process(void);
 
 __END_DECLS
 

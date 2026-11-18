@@ -1166,10 +1166,20 @@ _vdp1_dma_level_end_handler(void *work __unused)
     _vdp1_dma_call();
 }
 
+// The SMPC's peripheral collection starts here: its INTBACK has to go out between 300 us before
+// VBLANK-IN and VBLANK-OUT (ST-169, without acquisition time optimization), and this handler is the one
+// place a frame always passes through at VBLANK-IN without taking the program's own callback (#36). The
+// reference is weak, so a program that never calls smpc_peripheral_init() links none of it.
+extern void __smpc_peripheral_vblank_in(void) __weak;
+
 static void
 _vblank_in_handler(void)
 {
     DEBUG_PRINTF("%s: Enter L%i\n", __function_name, __LINE__);
+
+    if (__smpc_peripheral_vblank_in != NULL) {
+        __smpc_peripheral_vblank_in();
+    }
 
     DEBUG_PRINTF("_state.vdp1.flags: 0x%02X\n", _state.vdp1.flags);
 
