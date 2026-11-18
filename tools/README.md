@@ -7,6 +7,7 @@ the same on Windows, Linux and macOS, and the build of a game needs no shell.
 |---|---|---|
 | `satdisc iso <cd-dir> <IP.BIN> <out-dir> <name>` | the disc image (ISO 9660 level 1, IP.BIN in the system area) | libyaul's `make-iso` (a shell script around xorriso) |
 | `satdisc cue <audio-dir> <image.iso>` | the cue sheet: the data track, then the audio tracks | libyaul's `make-cue` (a shell script) |
+| `janus new <folder> [--title <text>]` | a project from the installed template, with the presets that point at this Janus | |
 
 `SOURCE_DATE_EPOCH` fixes the image's dates, so two builds of the same game give the same image.
 
@@ -18,3 +19,22 @@ cmake --build build/tools --config Release
 ```
 
 The SDK finds them through `SATURN_HOST_TOOLS` (a CMake variable or an environment variable).
+
+## Installing
+
+Into the same folder as the SDK ([`../sdk/README.md`](../sdk/README.md)), after the build:
+
+```
+cmake --install build/tools --config Release --prefix <folder>
+```
+
+`janus` finds the template from where it sits: `<folder>/bin/janus` reads `<folder>/share/janus/template`.
+
+## Tests
+
+With Python 3 (`py` on Windows, `python3` elsewhere):
+
+```
+python3 tools/tests/satdisc_test.py <satdisc>
+python3 tools/tests/janus_test.py <janus>
+```

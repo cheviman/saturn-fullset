@@ -1,8 +1,9 @@
 # Name:         CMakeLists.txt
-# Description:  The host tools the SDK's build runs on the PC: satdisc (the disc image and its cue).
+# Description:  The host tools the SDK's build runs on the PC: satdisc (the disc image and its cue) and
+#               janus (the SDK's command line).
 # Version:      0.1.0
 # Created:      17-11-2026
-# Modified:     17-11-2026
+# Modified:     18-11-2026
 # Author:       Sebastian Toyos
 
 # Built with the PC's own compiler, apart from the Saturn build (CMake takes one toolchain per
@@ -32,3 +33,13 @@ else()
 endif()
 
 add_executable(satdisc disc/satdisc.c)
+
+add_executable(janus janus/janus.c)
+if(WIN32)
+	# CommandLineToArgvW: the arguments in UTF-16, since argv is in the ANSI code page (janus.c).
+	target_link_libraries(janus PRIVATE shell32)
+endif()
+
+# Into bin/ of the folder the SDK installs into (sdk/CMakeLists.txt), after the build:
+#   cmake --install build/tools --config Release --prefix <folder>
+install(TARGETS satdisc janus RUNTIME DESTINATION bin)

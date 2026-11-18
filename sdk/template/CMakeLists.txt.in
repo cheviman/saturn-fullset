@@ -1,0 +1,15 @@
+# @JANUS_PROJECT@: a Saturn program built with Janus.
+#   cmake --preset saturn
+#   cmake --build --preset saturn
+# The disc is build/saturn/@JANUS_PROJECT@.cue. saturn_add_disc's other arguments (IP_VERSION, IP_AREAS,
+# FILES for more files on the disc...) are in Janus's share/janus/cmake/saturn.cmake.
+
+cmake_minimum_required(VERSION 3.21)
+project(@JANUS_PROJECT@ LANGUAGES C CXX ASM)
+
+find_package(Janus 0.1 REQUIRED)
+
+saturn_add_disc(@JANUS_PROJECT@
+	SOURCES main.c
+	IP_TITLE "@JANUS_TITLE@"
+)

@@ -1,0 +1,24 @@
+{
+	"version": 3,
+	"configurePresets": [
+		{
+			"name": "saturn",
+			"displayName": "Saturn",
+			"description": "With the Janus in @JANUS_ROOT@",
+			"inherits": "janus",
+			"toolchainFile": "@JANUS_ROOT@/share/janus/cmake/sh2eb-elf.cmake"
+		},
+		{
+			"name": "saturn-debug",
+			"displayName": "Saturn (debug)",
+			"inherits": "saturn",
+			"cacheVariables": {
+				"CMAKE_BUILD_TYPE": "Debug"
+			}
+		}
+	],
+	"buildPresets": [
+		{"name": "saturn", "configurePreset": "saturn"},
+		{"name": "saturn-debug", "configurePreset": "saturn-debug"}
+	]
+}

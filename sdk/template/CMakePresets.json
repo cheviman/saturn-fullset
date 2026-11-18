@@ -1,0 +1,16 @@
+{
+	"version": 3,
+	"cmakeMinimumRequired": {"major": 3, "minor": 21, "patch": 0},
+	"configurePresets": [
+		{
+			"name": "janus",
+			"hidden": true,
+			"description": "What the project is: Ninja, one folder per preset. Where this machine's Janus is goes in CMakeUserPresets.json, which janus new writes and git ignores.",
+			"generator": "Ninja",
+			"binaryDir": "${sourceDir}/build/${presetName}",
+			"cacheVariables": {
+				"CMAKE_BUILD_TYPE": "Release"
+			}
+		}
+	]
+}

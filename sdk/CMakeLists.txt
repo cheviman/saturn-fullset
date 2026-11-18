@@ -1,5 +1,6 @@
 # Name:         CMakeLists.txt
-# Description:  Janus, the SDK: libjanus built with CMake (no make, no bash), the disc build, and the samples.
+# Description:  Janus, the SDK: libjanus built with CMake (no make, no bash), the disc build, the samples,
+#               and the install that projects outside the repository build against.
 # Version:      0.1.0
 # Created:      17-11-2026
 # Modified:     18-11-2026
@@ -12,7 +13,7 @@
 # folder, then in the source folder, never in the folder the command runs from.
 
 cmake_minimum_required(VERSION 3.21)
-project(janus LANGUAGES C CXX ASM)
+project(janus VERSION 0.1.0 LANGUAGES C CXX ASM)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 	set(CMAKE_BUILD_TYPE Release CACHE STRING "Release or Debug, as libjanus's release.mk and debug.mk" FORCE)
@@ -27,9 +28,51 @@ set(LIBYAUL_IP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/libyaul/libyaul/ip" CACHE PATH
 set(SATURN_HOST_TOOLS "" CACHE PATH "Where the host tools (satdisc) were built")
 
 include(cmake/libjanus.cmake)
+set(SATURN_IP_SX "${LIBJANUS_DIR}/libjanus/ip/ip.sx")
+set(SATURN_IP_DIR "${LIBYAUL_IP_DIR}")
 include(cmake/saturn.cmake)
 
 option(SATURN_BUILD_SAMPLES "Build the samples" ON)
 if(SATURN_BUILD_SAMPLES)
 	add_subdirectory(samples/hello)
 endif()
+
+# The install, after the build: Janus for projects outside this repository (janus new, in tools/).
+#   cmake --install build/sdk --prefix <folder>
+# The folder takes libyaul's own install layout (env.mk's install rules, make-ip), which a toolchain's
+# folder is meant to hold: libyaul installs itself into the toolchain's (JANUS_PREFIX). There, Janus's
+# toolchain file finds the GCC beside it with nothing to set.
+#   sh2eb-elf/lib, sh2eb-elf/include   libjanus as the stage holds it (libjanus.cmake)
+#   share/janus/ip                     ip.sx and the blobs of build-files.mk's IP_FILES
+#   share/janus/cmake                  the toolchain file, saturn_add_disc and find_package(Janus)
+#   share/janus/template               what janus new copies
+# The host tools (satdisc, janus) install from tools/ into bin/ of the same folder.
+include(CMakePackageConfigHelpers)
+install(DIRECTORY "${SATURN_JANUS_STAGE}/" DESTINATION sh2eb-elf)
+# The blobs come from the libyaul submodule as they are, as the repository's build takes them
+# (docs/decisions.md): libyaul's own install copies them to share/janus/ip the same way.
+foreach(_file IN LISTS LIBJANUS_IP_FILES)
+	string(REGEX REPLACE "^ip/" "" _rel "${_file}")
+	get_filename_component(_rel_dir "${_rel}" DIRECTORY)
+	if(_rel MATCHES "^blobs/")
+		set(_src "${LIBYAUL_IP_DIR}/${_rel}")
+	else()
+		set(_src "${LIBJANUS_DIR}/libjanus/${_file}")
+	endif()
+	install(FILES "${_src}" DESTINATION "share/janus/ip/${_rel_dir}")
+endforeach()
+write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/JanusConfigVersion.cmake"
+	VERSION ${PROJECT_VERSION} COMPATIBILITY SameMinorVersion ARCH_INDEPENDENT)
+install(FILES
+	cmake/package/JanusConfig.cmake
+	"${CMAKE_CURRENT_BINARY_DIR}/JanusConfigVersion.cmake"
+	cmake/sh2eb-elf.cmake
+	cmake/saturn.cmake
+	cmake/saturn_make_ip.cmake
+	cmake/janus_flags.cmake
+	cmake/janus-stage.specs
+	DESTINATION share/janus/cmake)
+# The template's program is the hello sample itself, so a new project starts from what frame.mjs
+# already checks.
+install(DIRECTORY template/ DESTINATION share/janus/template)
+install(FILES samples/hello/main.c DESTINATION share/janus/template)

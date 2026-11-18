@@ -54,6 +54,13 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   The BIOS checks them byte for byte when it boots a disc, so there is nothing to reimplement: it is
   interoperability. Janus's `ip.sx` pulls them in from the libyaul submodule (`LIBYAUL_IP_DIR`); this
   repository never copies them, and the implementation side of the clean room never opens them.
+- **An installed Janus takes libyaul's install layout** (18-11-2026, #31): `sh2eb-elf/lib` and
+  `include`, `share/janus/ip`, `share/janus/cmake`, `share/janus/template` and `bin`, with the
+  toolchain's folder as the prefix, as libyaul installs itself into it (`JANUS_PREFIX`). The install
+  copies the IP.BIN's blobs from the libyaul submodule into `share/janus/ip`, as libyaul's install
+  does: the repository still never holds them. Where a machine's Janus is goes in the project's
+  `CMakeUserPresets.json`, which `janus new` writes and git ignores, not in an environment variable
+  nor in a committed file.
 - **The first port is OutRunners.**
 - **The circle closes with static recompilation, both ways** (Sebas, 17-11-2026, `recomp.md`).
   **Into the Saturn**, porting a game doesn't require decompiling it first: a generic tool
