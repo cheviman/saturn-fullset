@@ -2,15 +2,18 @@
 
 The SDK compiles for the Saturn with **GCC for `sh2eb-elf`** (SH-2, big endian, no libc), built
 from GNU's sources with **libyaul's own crosstool-ng configuration**, not a configuration of ours:
-nothing twice. It comes in as the submodule `libyaul-build-scripts`, pinned to one commit
-(10cc8fb, 22-02-2026), and carries crosstool-ng as its own submodule.
+nothing twice. It is in [`janus-build-scripts`](janus-build-scripts/README.md):
+libyaul-build-scripts at commit 10cc8fb (22-02-2026), renamed for Janus, whose only change to the
+configurations is the bug report URL the tools print
+(https://github.com/cheviman/saturn-fullset/issues). crosstool-ng is a submodule at
+`janus-build-scripts/crosstool-ng`, pinned to the commit libyaul-build-scripts pins (70c2b00).
 
 | piece | version | from |
 |---|---|---|
 | GCC (C, C++ freestanding) | 14.3.0 | `configs/sh2eb-elf/*.config` |
 | binutils | 2.44 | same |
 | gdb | 16.3 | same |
-| libc | none: libyaul brings its own | same |
+| libc | none: Janus brings its own | same |
 
 **Why not the newest GCC:** the configuration is the one libyaul builds and tests with. The SH
 backend is still in GCC 16 and in master (checked 17-11-2026), but it still uses the old `reload`
@@ -35,8 +38,8 @@ toolchains for the three platforms are issue #19.
 2. crosstool-ng, from the submodule:
 
    ```
-   git submodule update --init --recursive sdk/toolchain/libyaul-build-scripts
-   cd sdk/toolchain/libyaul-build-scripts/crosstool-ng
+   git submodule update --init sdk/toolchain/janus-build-scripts/crosstool-ng
+   cd sdk/toolchain/janus-build-scripts/crosstool-ng
    ./bootstrap && ./configure --enable-local && make
    ```
 
@@ -44,8 +47,8 @@ toolchains for the three platforms are issue #19.
 
    ```
    mkdir -p build/toolchain/linux && cd build/toolchain/linux
-   cp ../../../sdk/toolchain/libyaul-build-scripts/configs/sh2eb-elf/native-linux.config .config
-   ../../../sdk/toolchain/libyaul-build-scripts/crosstool-ng/ct-ng build
+   cp ../../../sdk/toolchain/janus-build-scripts/configs/sh2eb-elf/native-linux.config .config
+   ../../../sdk/toolchain/janus-build-scripts/crosstool-ng/ct-ng build
    ```
 
    It installs into `~/.local/x-tools/sh2eb-elf` (the configuration's `CT_PREFIX_DIR`), which is
@@ -82,8 +85,8 @@ binutils 2.44, gdb 16.3, mingw-w64 GCC 13.
 
    ```
    mkdir -p build/toolchain/windows && cd build/toolchain/windows
-   cp ../../../sdk/toolchain/libyaul-build-scripts/configs/sh2eb-elf/host-x86_64-w64-mingw32.config .config
-   ../../../sdk/toolchain/libyaul-build-scripts/crosstool-ng/ct-ng build
+   cp ../../../sdk/toolchain/janus-build-scripts/configs/sh2eb-elf/host-x86_64-w64-mingw32.config .config
+   ../../../sdk/toolchain/janus-build-scripts/crosstool-ng/ct-ng build
    ```
 
 4. The LTO plugin, rebuilt with a 64-bit off_t. binutils is configured with _FILE_OFFSET_BITS=64
@@ -129,5 +132,5 @@ still imported libwinpthread-1.dll). It is in `docs/decisions.md`'s dead hypothe
 
 ## macOS
 
-crosstool-ng runs on macOS with Homebrew's packages; libyaul has no configuration for it yet. It
-comes with #19.
+crosstool-ng runs on macOS with Homebrew's packages; janus-build-scripts has no configuration for
+it yet. It comes with #19.

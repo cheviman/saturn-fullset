@@ -1,0 +1,6 @@
+/build/
+/compile_commands.json
+/janus.env
+.#*
+*~
+.DS_Store

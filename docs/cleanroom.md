@@ -6,8 +6,9 @@ before the first function is written**: a clean room that gets its rules after t
 ## Why
 
 SGL and SBL belong to Sega. Jo Engine and SaturnRingLib run on top of SGL, and a large share of the
-commercial library links it. An SGL-compatible layer of our own, on top of libyaul, makes the
-homebrew stack open end to end and lets the recompiler replace recognized SGL functions with ours.
+commercial library links it. An SGL-compatible layer of our own, on top of Janus (libyaul renamed),
+makes the homebrew stack open end to end and lets the recompiler replace recognized SGL functions
+with ours.
 
 Reimplementing an API for interoperability is the same road taken by the free PC BIOSes and by
 libultra replacements on the N64. This document is not legal advice; it is the process that keeps
@@ -17,7 +18,7 @@ the two sides apart and leaves a record of it.
 
 | | **Spec side** ("dirty") | **Implementation side** ("clean") |
 |---|---|---|
-| Reads | Sega's manuals, headers, sample programs and, if needed, disassembly of the libraries | **Only `spec/`**, the hardware manual and libyaul |
+| Reads | Sega's manuals, headers, sample programs and, if needed, disassembly of the libraries | **Only `spec/`**, the hardware manual and Janus (libyaul) |
 | Writes | `spec/`: signatures, structures, constants, and the observable effect of each function (what it writes to which chip, in which order, what it returns) | `sdk/` |
 | Never | copies code, comments or code structure from Sega into `spec/` | sees any Sega material, not even "just to check" |
 

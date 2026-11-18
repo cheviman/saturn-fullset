@@ -9,8 +9,8 @@ document is the map, and what comes later than the issues.
    the MCP inside. It needs no hardware and unblocks everything else.
 2. **The link to the real console** (milestone Hardware link): the USB serial cable to the rear port
    and a dev firmware for the SAROO.
-3. **The SDK on libyaul** (milestone SDK): the middle layer, the high-level API (#46), the SGL face
-   from the clean room, and the developer experience.
+3. **The SDK, Janus, on libyaul renamed** (milestone SDK): the middle layer, the high-level API
+   (#46), the SGL face from the clean room, and the developer experience.
 4. **The manuals** (milestone Manuals), growing with each of the above.
 5. **OutRunners on the Saturn** (milestone OutRunners), measured first, then ported.
 6. **Recompilation** (milestone Recompilation, [`recomp.md`](recomp.md)), static and both ways,

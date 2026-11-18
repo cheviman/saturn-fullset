@@ -11,6 +11,16 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 - **The work is tracked in GitHub issues**, by milestone; every commit names its issue.
 - **The clean room is local**: only the reviewed `spec/` enters the repo (`cleanroom.md`).
 - **libyaul is the base**: what it covers is not redone.
+- **Janus is libyaul renamed** (Sebas, 18-11-2026: "renombraria todo lo que es *yaul por *janus asi
+  ya tomamos posesion y sabemos que lo vamos a modificar"), and still the base above. `sdk/janus` is
+  libyaul's tree at 6012f79 with every yaul renamed to janus, written by `sdk/rebrand.py`; it keeps
+  libyaul's LICENSE, AUTHORS and CONTRIBUTORS, and its README gives libyaul the credit. Two things
+  are not copied: the IP.BIN's security and area codes, which still come from the libyaul submodule
+  (below), and satconv, which is GPLv3. The price is that upstream fixes no longer arrive with a
+  submodule bump: the script runs on the newer libyaul and the diff is applied by hand. Measured:
+  hello's A.BIN and IP.BIN came out identical byte for byte. The toolchain recipe went the same way:
+  `sdk/toolchain/janus-build-scripts` is libyaul-build-scripts renamed, and both toolchains were
+  rebuilt from it.
 - **The emulator is LLE**, and htmlsaturn (JS) is the reference for the native port.
 - **A model may annotate the emulator's events, never touch the emulated state**, and its queries
   stay off the clock path.
@@ -42,8 +52,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `saturn_add_disc` and the `SATURN_*` options keep naming the Saturn.
 - **The IP.BIN's security code and area codes come from libyaul as they are** (Sebas, 17-11-2026).
   The BIOS checks them byte for byte when it boots a disc, so there is nothing to reimplement: it is
-  interoperability. libyaul's `ip.sx` pulls them in from its submodule; this repository never copies
-  them, and the implementation side of the clean room never opens them.
+  interoperability. Janus's `ip.sx` pulls them in from the libyaul submodule (`LIBYAUL_IP_DIR`); this
+  repository never copies them, and the implementation side of the clean room never opens them.
 - **The first port is OutRunners.**
 - **The circle closes with static recompilation, both ways** (Sebas, 17-11-2026, `recomp.md`).
   **Into the Saturn**, porting a game doesn't require decompiling it first: a generic tool

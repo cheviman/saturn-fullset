@@ -1,5 +1,7 @@
 # Builds
 build/
+# except Janus's own build/ folders, which hold its make fragments (build.janus.mk...), as libyaul's
+!sdk/janus/**/build/
 out/
 *.o
 *.elf

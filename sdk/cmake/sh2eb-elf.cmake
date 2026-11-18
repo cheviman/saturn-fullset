@@ -1,14 +1,14 @@
 # Name:         sh2eb-elf.cmake
 # Description:  CMake toolchain file for the Saturn's SH-2: the sh2eb-elf GCC built from
-#               libyaul's crosstool-ng configuration (sdk/toolchain/README.md).
+#               janus-build-scripts' crosstool-ng configuration (sdk/toolchain/README.md).
 # Version:      0.1.0
 # Created:      17-11-2026
-# Modified:     17-11-2026
+# Modified:     18-11-2026
 # Author:       Sebastian Toyos
 
 # Usage: cmake -B build -G Ninja --toolchain sdk/cmake/sh2eb-elf.cmake
 # The toolchain is looked for in SATURN_TOOLCHAIN (a CMake variable or an environment variable),
-# and by default where libyaul's crosstool-ng configuration installs it (CT_PREFIX_DIR):
+# and by default where janus-build-scripts' crosstool-ng configuration installs it (CT_PREFIX_DIR):
 # ~/.local/x-tools/sh2eb-elf.
 
 set(CMAKE_SYSTEM_NAME Generic)
@@ -44,15 +44,15 @@ set(CMAKE_C_COMPILER   "${_saturn_prefix}gcc${_saturn_exe}")
 set(CMAKE_CXX_COMPILER "${_saturn_prefix}g++${_saturn_exe}")
 # The .sx files are assembly that goes through the C preprocessor: GCC's driver handles them.
 set(CMAKE_ASM_COMPILER "${_saturn_prefix}gcc${_saturn_exe}")
-# gcc-ar and gcc-ranlib, not ar: libyaul's objects carry LTO bytecode (-flto -ffat-lto-objects),
-# and the plain ar can't index it (libyaul's env.mk uses gcc-ar for the same reason).
+# gcc-ar and gcc-ranlib, not ar: libjanus's objects carry LTO bytecode (-flto -ffat-lto-objects),
+# and the plain ar can't index it (libjanus's env.mk uses gcc-ar for the same reason).
 set(CMAKE_AR      "${_saturn_prefix}gcc-ar${_saturn_exe}"     CACHE FILEPATH "")
 set(CMAKE_RANLIB  "${_saturn_prefix}gcc-ranlib${_saturn_exe}" CACHE FILEPATH "")
 set(CMAKE_NM      "${_saturn_prefix}gcc-nm${_saturn_exe}"     CACHE FILEPATH "")
 set(CMAKE_OBJCOPY "${_saturn_prefix}objcopy${_saturn_exe}"    CACHE FILEPATH "")
 set(CMAKE_OBJDUMP "${_saturn_prefix}objdump${_saturn_exe}"    CACHE FILEPATH "")
 
-# There is no crt0 or link script until libyaul is built: CMake's compiler checks build a
+# There is no crt0 or link script until libjanus is built: CMake's compiler checks build a
 # static library instead of linking a program.
 set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
 

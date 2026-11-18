@@ -1,0 +1,111 @@
+# -*- mode: makefile -*-
+
+SUB_BUILD:=$(JANUS_BUILD)/lib$(TARGET)
+
+LIB_FILE_base:= $(JANUS_BUILD_ROOT)/$(SUB_BUILD)/$(TYPE)/lib$(TARGET).a
+
+LIB_SRCS_C:= $(filter %.c,$(LIB_SRCS))
+LIB_SRCS_CXX:= $(filter %.cxx,$(LIB_SRCS))
+LIB_SRCS_S:= $(filter %.sx,$(LIB_SRCS))
+
+LIB_OBJS_C:= $(patsubst %.c,%.o,$(LIB_SRCS_C))
+LIB_OBJS_CXX:= $(patsubst %.cxx,%.o,$(LIB_SRCS_CXX))
+LIB_OBJS_S:= $(patsubst %.sx,%.o,$(LIB_SRCS_S))
+
+LIB_OBJS_C_base:= $(addprefix $(JANUS_BUILD_ROOT)/$(SUB_BUILD)/$(TYPE)/,$(LIB_OBJS_C))
+LIB_OBJS_CXX_base:= $(addprefix $(JANUS_BUILD_ROOT)/$(SUB_BUILD)/$(TYPE)/,$(LIB_OBJS_CXX))
+LIB_OBJS_S_base:= $(addprefix $(JANUS_BUILD_ROOT)/$(SUB_BUILD)/$(TYPE)/,$(LIB_OBJS_S))
+
+LIB_OBJS:= $(LIB_OBJS_C) $(LIB_OBJS_CXX) $(LIB_OBJS_S)
+LIB_DEPS:= $(LIB_OBJS:.o=.d)
+
+LIB_OBJS_base:= $(LIB_OBJS_C_base) $(LIB_OBJS_CXX_base) $(LIB_OBJS_S_base)
+LIB_DEPS_base:= $(LIB_OBJS_base:.o=.d)
+
+SUPPORT_SRCS_C:= $(filter %.c,$(SUPPORT_SRCS))
+SUPPORT_SRCS_CXX:= $(filter %.cxx,$(SUPPORT_SRCS))
+SUPPORT_SRCS_S:= $(filter %.sx,$(SUPPORT_SRCS))
+
+SUPPORT_OBJS_C:= $(patsubst %.c,%.o,$(SUPPORT_SRCS_C))
+SUPPORT_OBJS_CXX:= $(patsubst %.cxx,%.o,$(SUPPORT_SRCS_CXX))
+SUPPORT_OBJS_S:= $(patsubst %.sx,%.o,$(SUPPORT_SRCS_S))
+
+SUPPORT_OBJS_C_base:= $(addprefix $(JANUS_BUILD_ROOT)/$(SUB_BUILD)/$(TYPE)/,$(SUPPORT_OBJS_C))
+SUPPORT_OBJS_CXX_base:= $(addprefix $(JANUS_BUILD_ROOT)/$(SUB_BUILD)/$(TYPE)/,$(SUPPORT_OBJS_CXX))
+SUPPORT_OBJS_S_base:= $(addprefix $(JANUS_BUILD_ROOT)/$(SUB_BUILD)/$(TYPE)/,$(SUPPORT_OBJS_S))
+
+SUPPORT_OBJS:= $(SUPPORT_OBJS_C) $(SUPPORT_OBJS_CXX) $(SUPPORT_OBJS_S)
+SUPPORT_DEPS:= $(SUPPORT_OBJS:.o=.d)
+
+SUPPORT_OBJS_base:= $(SUPPORT_OBJS_C_base) $(SUPPORT_OBJS_CXX_base) $(SUPPORT_OBJS_S_base)
+SUPPORT_DEPS_base:= $(SUPPORT_OBJS_base:.o=.d)
+
+LDSCRIPTS_all:= $(addprefix $(THIS_ROOT)/lib$(TARGET)/,$(LDSCRIPTS))
+SPECS_all := $(addprefix $(THIS_ROOT)/lib$(TARGET)/,$(SPECS))
+IP_FILES_all = $(IP_FILES)
+USER_FILES_all = $(USER_FILES)
+HELPER_FILES_all = $(HELPER_FILES)
+
+.PHONY: all $(TYPE) clean install-$(TYPE) generate-cdb
+
+.SUFFIXES:= .c .cxx .sx .o .x
+
+all: $(TYPE)
+
+$(TYPE): $(JANUS_BUILD_ROOT)/$(SUB_BUILD)/$(TYPE) $(LIB_FILE_base) $(SUPPORT_OBJS_base) $(SPECS_all)
+
+$(JANUS_BUILD_ROOT)/$(SUB_BUILD)/$(TYPE):
+	$(ECHO)mkdir -p $@
+
+$(LIB_FILE_base): $(LIB_OBJS_base)
+	$(call macro-sh-build-library)
+
+$(JANUS_BUILD_ROOT)/$(SUB_BUILD)/$(TYPE)/%.o: %.c
+	$(call macro-sh-build-object,$(TYPE))
+
+$(JANUS_BUILD_ROOT)/$(SUB_BUILD)/$(TYPE)/%.o: %.cxx
+	$(call macro-sh-build-c++-object,$(TYPE))
+
+$(JANUS_BUILD_ROOT)/$(SUB_BUILD)/$(TYPE)/%.o: %.sx
+	$(call macro-sh-build-object,$(TYPE))
+# Install header files
+$(foreach TUPLE,$(INSTALL_HEADER_FILES), \
+	$(eval P1= $(word 1,$(subst :, ,$(TUPLE)))) \
+	$(eval P2= $(word 2,$(subst :, ,$(TUPLE)))) \
+	$(eval P3= $(word 3,$(subst :, ,$(TUPLE)))) \
+	$(eval $(call macro-sh-generate-install-header-rule,$(P1),$(P2),$(P3),$(TYPE))))
+
+# Install support object files
+$(foreach SUPPORT_OBJ,$(SUPPORT_OBJS_base), \
+	$(eval $(call macro-sh-generate-install-lib-rule,$(SUPPORT_OBJ),$(notdir $(SUPPORT_OBJ)),$(TYPE))))
+
+# Install files
+$(foreach SPECS,$(SPECS_all), \
+	$(eval $(call macro-generate-install-file-rule,$(SPECS),$(notdir $(SPECS)),$(JANUS_ARCH_SH_PREFIX)/lib,$(TYPE),444)))
+
+$(foreach LDSCRIPT,$(LDSCRIPTS_all), \
+	$(eval $(call macro-generate-install-file-rule,$(LDSCRIPT),$(notdir $(LDSCRIPT)),$(JANUS_ARCH_SH_PREFIX)/lib/ldscripts,$(TYPE),444)))
+
+$(foreach IP,$(IP_FILES_all), \
+	$(eval $(call macro-generate-install-file-rule,$(IP),$(IP),share/$(TARGET),$(TYPE),444)))
+
+$(foreach USER_FILE,$(USER_FILES_all), \
+	$(eval $(call macro-generate-install-file-rule,$(USER_FILE),$(notdir $(USER_FILE)),share,$(TYPE),444)))
+
+$(foreach HELPER_FILE,$(HELPER_FILES_all), \
+	$(eval $(call macro-generate-install-file-rule,$(HELPER_FILE),$(notdir $(HELPER_FILE)),share,$(TYPE),555)))
+
+# Install library
+$(eval $(call macro-sh-generate-install-lib-rule,$(LIB_FILE_base),$(notdir $(LIB_FILE_base)),$(TYPE)))
+
+$(foreach FILE,$(LIB_SRCS_C),$(eval $(call macro-sh-generate-cdb-rule,$(TYPE),$(FILE))))
+$(foreach FILE,$(LIB_SRCS_CXX),$(eval $(call macro-sh-c++-generate-cdb-rule,$(TYPE),$(FILE))))
+
+clean:
+	$(ECHO)if [ -d $(JANUS_BUILD_ROOT)/$(SUB_BUILD)/$(TYPE) ]; then \
+		$(FIND) $(JANUS_BUILD_ROOT)/$(SUB_BUILD)/$(TYPE) -type f -name "*.[od]" -exec $(RM) {} \;; \
+	fi
+	$(ECHO)$(RM) $(LIB_FILE_base)
+
+-include $(SUPPORT_DEPS_base)
+-include $(LIB_DEPS_base)

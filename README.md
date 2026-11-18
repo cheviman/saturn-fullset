@@ -51,14 +51,14 @@ SGL and SBL belong to Sega. Jo Engine and SaturnRingLib, the most used homebrew 
 of SGL**, and a large share of the commercial games link it. As long as that holds, nothing is open
 for real.
 
-The way out is a **clean-room SGL on top of libyaul**:
+The way out is a **clean-room SGL on top of Janus**, our library, which is libyaul renamed:
 
 ```
 game / Jo Engine / SRL / recompilation runtime
         │  (SGL's API: slInitSystem, slPutPolygon, slPushMatrix...)
   clean SGL       ← ours
         │
-     libyaul      ← already exists: the chips, boot, toolchain, disc
+  Janus (libyaul) ← already exists: the chips, boot, toolchain, disc
         │
   hardware / emulator
 ```
@@ -97,7 +97,7 @@ Folders appear when their work starts.
 | folder | what |
 |---|---|
 | `emu/` | the native LLE debugging emulator, with the MCP server inside |
-| `sdk/` | the middle layer and the SGL face, on top of libyaul (clean side only) |
+| `sdk/` | the middle layer and the SGL face, on top of Janus, libyaul renamed (clean side only) |
 | `spec/` | the clean-room specification of SGL and SBL (spec side only) |
 | `manual/` | the hardware manual (every claim with how it was verified) and the SDK manual |
 | `tests/hw/` | hardware test programs, run on the console and in the emulator |

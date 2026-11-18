@@ -1,14 +1,14 @@
 # Name:         saturn.cmake
-# Description:  saturn_add_disc(): a Saturn program and its bootable disc image, as libyaul's make
+# Description:  saturn_add_disc(): a Saturn program and its bootable disc image, as libjanus's make
 #               files make them (build.pre.mk, build.post.bin.mk, build.post.iso-cue.mk, make-ip),
 #               with no shell.
 # Version:      0.1.0
 # Created:      17-11-2026
-# Modified:     17-11-2026
+# Modified:     18-11-2026
 # Author:       Sebastian Toyos
 
-# Included after libyaul.cmake, which sets LIBYAUL_DIR, SATURN_YAUL_STAGE, the LIBYAUL_FLAGS_* lists
-# and the target yaul_stage.
+# Included after libjanus.cmake, which sets LIBJANUS_DIR, SATURN_JANUS_STAGE, the LIBJANUS_FLAGS_* lists
+# and the target janus_stage.
 #
 #   saturn_add_disc(<name>
 #   	SOURCES <files>...                # required
@@ -35,10 +35,10 @@ set(SATURN_AS "${SATURN_TOOLCHAIN}/bin/sh2eb-elf-as${_saturn_host_exe}")
 
 # What build.pre.mk gives a program's compile: SH_CFLAGS (-std=c11 -Wbad-function-cast and its own
 # SH_CFLAGS_shared, below: not the library's env.mk list) and SH_CXXFLAGS (-std=c++17, the C++ list and
-# the same shared list). yaul.specs at compile adds -m2 -mb -flto -ffunction-sections and the rest, and
+# the same shared list). janus.specs at compile adds -m2 -mb -flto -ffunction-sections and the rest, and
 # the assembler's --isa=sh2 --big; -B is where gcc looks for the specs files. build.pre.mk sets no -O:
-# libyaul's examples add -O2 in their own Makefile, which Release does here (LIBYAUL_FLAGS_RELEASE).
-# yaul-main.specs only changes the link, so it goes on the link line (saturn_add_disc).
+# libjanus's examples add -O2 in their own Makefile, which Release does here (LIBJANUS_FLAGS_RELEASE).
+# janus-main.specs only changes the link, so it goes on the link line (saturn_add_disc).
 set(SATURN_PROGRAM_FLAGS
 	-W
 	-Wall
@@ -65,23 +65,23 @@ set(SATURN_PROGRAM_FLAGS_CXX
 	-fno-use-cxa-atexit)
 if(NOT TARGET saturn_program)
 	add_library(saturn_program INTERFACE)
-	add_dependencies(saturn_program yaul_stage)
-	# The stage's include/ stands for the compiler's own include folder, where libyaul installs yaul.h
-	# and its libc; include/yaul/ is what build.yaul.mk adds for a program (YAUL_CFLAGS_shared, as -I),
-	# since yaul.h includes its headers by their bare names (<bios.h>).
-	target_include_directories(saturn_program SYSTEM INTERFACE "${SATURN_YAUL_STAGE}/include")
-	target_include_directories(saturn_program INTERFACE "${SATURN_YAUL_STAGE}/include/yaul")
+	add_dependencies(saturn_program janus_stage)
+	# The stage's include/ stands for the compiler's own include folder, where libjanus installs janus.h
+	# and its libc; include/janus/ is what build.janus.mk adds for a program (JANUS_CFLAGS_shared, as -I),
+	# since janus.h includes its headers by their bare names (<bios.h>).
+	target_include_directories(saturn_program SYSTEM INTERFACE "${SATURN_JANUS_STAGE}/include")
+	target_include_directories(saturn_program INTERFACE "${SATURN_JANUS_STAGE}/include/janus")
 	target_compile_options(saturn_program INTERFACE
 		"$<$<COMPILE_LANGUAGE:C,ASM>:-std=c11;-Wbad-function-cast>"
 		"$<$<COMPILE_LANGUAGE:CXX>:${SATURN_PROGRAM_FLAGS_CXX}>"
 		${SATURN_PROGRAM_FLAGS}
-		"$<IF:$<CONFIG:Debug>,${LIBYAUL_FLAGS_DEBUG},${LIBYAUL_FLAGS_RELEASE}>"
-		"-B${SATURN_YAUL_STAGE}/lib"
-		"-specs=yaul.specs")
+		"$<IF:$<CONFIG:Debug>,${LIBJANUS_FLAGS_DEBUG},${LIBJANUS_FLAGS_RELEASE}>"
+		"-B${SATURN_JANUS_STAGE}/lib"
+		"-specs=janus.specs")
 	# build.pre.mk's SH_LDFLAGS.
 	target_link_options(saturn_program INTERFACE
-		"-B${SATURN_YAUL_STAGE}/lib"
-		"-L${SATURN_YAUL_STAGE}/lib"
+		"-B${SATURN_JANUS_STAGE}/lib"
+		"-L${SATURN_JANUS_STAGE}/lib"
 		-static
 		-Wl,--gc-sections)
 endif()
@@ -115,17 +115,17 @@ function(saturn_add_disc name)
 	set(_iso "${_out}/${name}.iso")
 	set(_cue "${_out}/${name}.cue")
 
-	# a. The program. The specs in build.post.bin.mk's order: SH_SPECS (yaul.specs, yaul-main.specs),
-	# then SH_CXX_SPECS; yaul-main-c++.specs adds c++-support to the start files yaul-main.specs set
+	# a. The program. The specs in build.post.bin.mk's order: SH_SPECS (janus.specs, janus-main.specs),
+	# then SH_CXX_SPECS; janus-main-c++.specs adds c++-support to the start files janus-main.specs set
 	# (%(old_startfile)), so it has to come last, on the target and not through the interface.
 	add_executable(${name} ${arg_SOURCES})
 	set_target_properties(${name} PROPERTIES SUFFIX ".elf")
 	target_link_libraries(${name} PRIVATE saturn_program)
-	# yaul-stage.specs goes right after yaul.specs, whose link spec it wraps (it says why).
-	set(_specs -specs=yaul.specs "-specs=${_SATURN_CMAKE_DIR}/yaul-stage.specs" -specs=yaul-main.specs)
+	# janus-stage.specs goes right after janus.specs, whose link spec it wraps (it says why).
+	set(_specs -specs=janus.specs "-specs=${_SATURN_CMAKE_DIR}/janus-stage.specs" -specs=janus-main.specs)
 	foreach(_src IN LISTS arg_SOURCES)
 		if(_src MATCHES "\\.(cpp|cxx|cc)$")
-			list(APPEND _specs -specs=yaul-main-c++.specs)
+			list(APPEND _specs -specs=janus-main-c++.specs)
 			break()
 		endif()
 	endforeach()
@@ -142,12 +142,13 @@ function(saturn_add_disc name)
 		COMMENT "Binary ${name}.bin"
 		VERBATIM)
 
-	# c. The IP.BIN: libyaul's ip.sx filled in as make-ip fills it, assembled and linked with ip.specs
-	# (ip.x makes it a raw binary at 0x06002000). The .incbin files are found through -I.
+	# c. The IP.BIN: libjanus's ip.sx filled in as make-ip fills it, assembled and linked with ip.specs
+	# (ip.x makes it a raw binary at 0x06002000). Its .incbin files (blobs/sys_*.bin) are found through
+	# -I in the libyaul submodule: Janus doesn't copy them (docs/decisions.md).
 	add_custom_command(OUTPUT "${_ip_dir}/IP.BIN"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${_ip_dir}"
 		COMMAND "${CMAKE_COMMAND}"
-			"-DIP_SX_IN=${LIBYAUL_DIR}/libyaul/ip/ip.sx"
+			"-DIP_SX_IN=${LIBJANUS_DIR}/libjanus/ip/ip.sx"
 			"-DIP_SX_OUT=${_ip_dir}/ip.sx"
 			"-DFIRST_READ_BINARY=${_bin}"
 			"-DIP_VERSION=${arg_IP_VERSION}"
@@ -160,10 +161,10 @@ function(saturn_add_disc name)
 			"-DIP_1ST_READ_ADDR=${arg_IP_1ST_READ_ADDR}"
 			"-DIP_1ST_READ_SIZE=${arg_IP_1ST_READ_SIZE}"
 			-P "${_SATURN_CMAKE_DIR}/saturn_make_ip.cmake"
-		COMMAND "${SATURN_AS}" --fatal-warnings "-I${LIBYAUL_DIR}/libyaul/ip" -o "${_ip_dir}/ip.o" "${_ip_dir}/ip.sx"
-		COMMAND "${CMAKE_C_COMPILER}" -nostdlib -m2 -mb -nostartfiles "-B${SATURN_YAUL_STAGE}/lib" -specs=ip.specs
+		COMMAND "${SATURN_AS}" --fatal-warnings "-I${LIBYAUL_IP_DIR}" -o "${_ip_dir}/ip.o" "${_ip_dir}/ip.sx"
+		COMMAND "${CMAKE_C_COMPILER}" -nostdlib -m2 -mb -nostartfiles "-B${SATURN_JANUS_STAGE}/lib" -specs=ip.specs
 			"-Wl,-Map,${_ip_dir}/IP.BIN.map" "${_ip_dir}/ip.o" -o "${_ip_dir}/IP.BIN"
-		DEPENDS "${_bin}" "${LIBYAUL_DIR}/libyaul/ip/ip.sx" "${_SATURN_CMAKE_DIR}/saturn_make_ip.cmake"
+		DEPENDS "${_bin}" "${LIBJANUS_DIR}/libjanus/ip/ip.sx" "${_SATURN_CMAKE_DIR}/saturn_make_ip.cmake"
 		COMMENT "IP.BIN of ${name}"
 		VERBATIM)
 
@@ -193,7 +194,7 @@ function(saturn_add_disc name)
 		COMMENT "Disc folder of ${name}"
 		VERBATIM)
 
-	# e. The image and its cue, with the arguments of libyaul's make-iso and make-cue.
+	# e. The image and its cue, with the arguments of libjanus's make-iso and make-cue.
 	find_program(SATURN_SATDISC satdisc HINTS "${SATURN_HOST_TOOLS}" ENV SATURN_HOST_TOOLS)
 	if(NOT SATURN_SATDISC)
 		message(FATAL_ERROR "satdisc not found: build the host tools first (tools/README.md) and pass "
