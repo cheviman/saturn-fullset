@@ -7,16 +7,33 @@
 # Author:       Sebastian Toyos
 
 # Usage: cmake -B build -G Ninja --toolchain sdk/cmake/sh2eb-elf.cmake
-# The toolchain is looked for in SATURN_TOOLCHAIN (a CMake variable or an environment variable),
-# and by default where janus-build-scripts' crosstool-ng configuration installs it (CT_PREFIX_DIR):
-# ~/.local/x-tools/sh2eb-elf.
+# The toolchain is looked for in SATURN_TOOLCHAIN (a CMake variable or an environment variable); in an
+# installed Janus, then in the folder Janus is installed in, as libyaul installs itself into the
+# toolchain's; and by default where janus-build-scripts' crosstool-ng configuration installs it
+# (CT_PREFIX_DIR): ~/.local/x-tools/sh2eb-elf.
 
 set(CMAKE_SYSTEM_NAME Generic)
 set(CMAKE_SYSTEM_PROCESSOR sh2)
 
+# Installed, this file is <prefix>/share/janus/cmake/sh2eb-elf.cmake, beside JanusConfig.cmake; in the
+# repository nothing sits beside it, so the repository's build never picks an install by accident.
+set(_saturn_janus_prefix "")
+if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/JanusConfig.cmake")
+	get_filename_component(_saturn_janus_prefix "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
+	set(Janus_DIR "${CMAKE_CURRENT_LIST_DIR}" CACHE PATH "The installed Janus that this toolchain file belongs to")
+endif()
+
+if(CMAKE_HOST_WIN32)
+	set(_saturn_exe ".exe")
+else()
+	set(_saturn_exe "")
+endif()
+
 if(NOT SATURN_TOOLCHAIN)
 	if(DEFINED ENV{SATURN_TOOLCHAIN})
 		set(SATURN_TOOLCHAIN "$ENV{SATURN_TOOLCHAIN}")
+	elseif(_saturn_janus_prefix AND EXISTS "${_saturn_janus_prefix}/bin/sh2eb-elf-gcc${_saturn_exe}")
+		set(SATURN_TOOLCHAIN "${_saturn_janus_prefix}")
 	elseif(DEFINED ENV{HOME})
 		set(SATURN_TOOLCHAIN "$ENV{HOME}/.local/x-tools/sh2eb-elf")
 	else()
@@ -28,11 +45,6 @@ set(SATURN_TOOLCHAIN "${SATURN_TOOLCHAIN}" CACHE PATH "The sh2eb-elf toolchain's
 # try_compile runs in its own project: it has to see the same toolchain.
 list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES SATURN_TOOLCHAIN)
 
-if(CMAKE_HOST_WIN32)
-	set(_saturn_exe ".exe")
-else()
-	set(_saturn_exe "")
-endif()
 set(_saturn_prefix "${SATURN_TOOLCHAIN}/bin/sh2eb-elf-")
 
 if(NOT EXISTS "${_saturn_prefix}gcc${_saturn_exe}")

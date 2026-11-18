@@ -28,72 +28,10 @@ endif()
 include(${CMAKE_CURRENT_LIST_DIR}/libjanus_lists.cmake)
 libjanus_read_lists("${_libjanus_build_files}" "${LIBJANUS_MALLOC_IMPL}")
 
-# CMake's per-config defaults (e.g. -O3 -DNDEBUG for Release) would conflict with
-# libjanus's own flags; NDEBUG in particular disables libjanus's asserts.
-foreach(_lang C CXX ASM)
-	foreach(_config RELEASE RELWITHDEBINFO MINSIZEREL DEBUG)
-		set(CMAKE_${_lang}_FLAGS_${_config} "" CACHE STRING "" FORCE)
-		set(CMAKE_${_lang}_FLAGS_${_config} "")
-	endforeach()
-endforeach()
-
-# Flags from env.mk.
-set(LIBJANUS_FLAGS_SHARED
-	-flto
-	-ffat-lto-objects
-	-ffunction-sections
-	-fdata-sections
-	-Wall
-	-Wduplicated-branches
-	-Wduplicated-cond
-	-Wextra
-	-Winit-self
-	-Wmissing-include-dirs
-	-Wno-format
-	-Wnull-dereference
-	-Wshadow
-	-Wunused
-	-fdelete-null-pointer-checks
-	-ffast-math
-	-ffreestanding
-	-fmerge-all-constants
-	-fstrict-aliasing
-	-pedantic
-	-s
-)
+include(${CMAKE_CURRENT_LIST_DIR}/janus_flags.cmake)
 if(LIBJANUS_MALLOC_IMPL STREQUAL "tlsf")
 	list(APPEND LIBJANUS_FLAGS_SHARED -DMALLOC_IMPL_TLSF)
 endif()
-
-set(LIBJANUS_FLAGS_C
-	-std=c11
-	-Wbad-function-cast
-	-Wfatal-errors
-)
-
-set(LIBJANUS_FLAGS_CXX
-	-std=c++17
-	-fno-exceptions
-	-fno-rtti
-	-fno-unwind-tables
-	-fno-asynchronous-unwind-tables
-	-fno-threadsafe-statics
-	-fno-use-cxa-atexit
-)
-
-set(LIBJANUS_FLAGS_RELEASE
-	-O2
-	-g
-	-fomit-frame-pointer
-	-fno-unwind-tables
-	-fno-asynchronous-unwind-tables
-)
-
-set(LIBJANUS_FLAGS_DEBUG
-	-Og
-	-g
-	-DDEBUG
-)
 
 # Helper: apply libjanus's flags to a target.
 # env.mk compiles .sx with the C flags, so C and ASM share the same set.

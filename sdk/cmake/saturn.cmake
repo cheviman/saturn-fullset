@@ -7,8 +7,14 @@
 # Modified:     18-11-2026
 # Author:       Sebastian Toyos
 
-# Included after libjanus.cmake, which sets LIBJANUS_DIR, SATURN_JANUS_STAGE, the LIBJANUS_FLAGS_* lists
-# and the target janus_stage.
+# Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
+# libjanus.cmake), in an installed Janus its JanusConfig.cmake.
+#   SATURN_JANUS_STAGE   libjanus as it installs itself: lib/ (libjanus.a, crt0.o..., specs, ldscripts/)
+#                        and include/
+#   SATURN_IP_SX         libjanus's ip.sx
+#   SATURN_IP_DIR        the folder whose blobs/ holds the IP.BIN's security and area codes
+#
+# With no janus_stage target (an installed Janus), the stage is already there to link against.
 #
 #   saturn_add_disc(<name>
 #   	SOURCES <files>...                # required
@@ -25,6 +31,14 @@ include_guard(GLOBAL)
 
 # Inside a function CMAKE_CURRENT_LIST_DIR is the caller's folder, not this one.
 set(_SATURN_CMAKE_DIR "${CMAKE_CURRENT_LIST_DIR}")
+
+foreach(_var IN ITEMS SATURN_JANUS_STAGE SATURN_IP_SX SATURN_IP_DIR)
+	if(NOT ${_var})
+		message(FATAL_ERROR "saturn.cmake: ${_var} is not set")
+	endif()
+endforeach()
+
+include(${CMAKE_CURRENT_LIST_DIR}/janus_flags.cmake)
 
 if(CMAKE_HOST_WIN32)
 	set(_saturn_host_exe ".exe")
@@ -65,7 +79,9 @@ set(SATURN_PROGRAM_FLAGS_CXX
 	-fno-use-cxa-atexit)
 if(NOT TARGET saturn_program)
 	add_library(saturn_program INTERFACE)
-	add_dependencies(saturn_program janus_stage)
+	if(TARGET janus_stage)
+		add_dependencies(saturn_program janus_stage)
+	endif()
 	# The stage's include/ stands for the compiler's own include folder, where libjanus installs janus.h
 	# and its libc; include/janus/ is what build.janus.mk adds for a program (JANUS_CFLAGS_shared, as -I),
 	# since janus.h includes its headers by their bare names (<bios.h>).
@@ -144,11 +160,12 @@ function(saturn_add_disc name)
 
 	# c. The IP.BIN: libjanus's ip.sx filled in as make-ip fills it, assembled and linked with ip.specs
 	# (ip.x makes it a raw binary at 0x06002000). Its .incbin files (blobs/sys_*.bin) are found through
-	# -I in the libyaul submodule: Janus doesn't copy them (docs/decisions.md).
+	# -I in SATURN_IP_DIR: in the repository the libyaul submodule, which Janus doesn't copy
+	# (docs/decisions.md); in an installed Janus share/janus/ip, where libyaul's own install puts them.
 	add_custom_command(OUTPUT "${_ip_dir}/IP.BIN"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${_ip_dir}"
 		COMMAND "${CMAKE_COMMAND}"
-			"-DIP_SX_IN=${LIBJANUS_DIR}/libjanus/ip/ip.sx"
+			"-DIP_SX_IN=${SATURN_IP_SX}"
 			"-DIP_SX_OUT=${_ip_dir}/ip.sx"
 			"-DFIRST_READ_BINARY=${_bin}"
 			"-DIP_VERSION=${arg_IP_VERSION}"
@@ -161,10 +178,10 @@ function(saturn_add_disc name)
 			"-DIP_1ST_READ_ADDR=${arg_IP_1ST_READ_ADDR}"
 			"-DIP_1ST_READ_SIZE=${arg_IP_1ST_READ_SIZE}"
 			-P "${_SATURN_CMAKE_DIR}/saturn_make_ip.cmake"
-		COMMAND "${SATURN_AS}" --fatal-warnings "-I${LIBYAUL_IP_DIR}" -o "${_ip_dir}/ip.o" "${_ip_dir}/ip.sx"
+		COMMAND "${SATURN_AS}" --fatal-warnings "-I${SATURN_IP_DIR}" -o "${_ip_dir}/ip.o" "${_ip_dir}/ip.sx"
 		COMMAND "${CMAKE_C_COMPILER}" -nostdlib -m2 -mb -nostartfiles "-B${SATURN_JANUS_STAGE}/lib" -specs=ip.specs
 			"-Wl,-Map,${_ip_dir}/IP.BIN.map" "${_ip_dir}/ip.o" -o "${_ip_dir}/IP.BIN"
-		DEPENDS "${_bin}" "${LIBJANUS_DIR}/libjanus/ip/ip.sx" "${_SATURN_CMAKE_DIR}/saturn_make_ip.cmake"
+		DEPENDS "${_bin}" "${SATURN_IP_SX}" "${_SATURN_CMAKE_DIR}/saturn_make_ip.cmake"
 		COMMENT "IP.BIN of ${name}"
 		VERBATIM)
 

@@ -12,6 +12,7 @@ come on top of this (the SDK milestone's issues).
 | `toolchain/` | how the sh2eb-elf GCC is built, with `janus-build-scripts` (libyaul-build-scripts renamed) |
 | `cmake/` | the toolchain file, libjanus's build in CMake, and `saturn_add_disc` |
 | `samples/` | the samples, each one with the `expected.json` its frame is checked against |
+| `template/` | what `janus new` copies into a new project (`.in` files get the project's name, title and Janus's folder) |
 | `tests/` | the checks: `frame.mjs` boots a disc in htmlsaturn's headless and checks its frame |
 
 ## From nothing to a disc
@@ -35,9 +36,28 @@ come on top of this (the SDK milestone's issues).
    node sdk/tests/frame.mjs <path to htmlsaturn> build/sdk/samples/hello/hello.cue sdk/samples/hello/expected.json
    ```
 
-## A program of your own
+## Installing, and a project of your own
+
+After the build, Janus installs into a folder, and projects outside this repository build against it.
+The toolchain's own folder is the one to use: libyaul installs itself there too, and Janus's toolchain
+file then finds the GCC beside it with nothing to set (elsewhere, `SATURN_TOOLCHAIN` says where it is).
+
+```
+cmake --install build/sdk --prefix <folder>
+cmake --install build/tools --config Release --prefix <folder>
+<folder>/bin/janus new mygame
+cd mygame
+cmake --preset saturn
+cmake --build --preset saturn
+```
+
+The disc is `mygame/build/saturn/mygame.cue`, and `saturn-debug` is the debug build. `janus new` copies
+[`template/`](template/) with hello's `main.c`: a `CMakeLists.txt` that calls `find_package(Janus)`, the
+`CMakePresets.json` that says what the project is, and a `CMakeUserPresets.json` that says where this
+machine's Janus is (git ignores it).
 
 ```cmake
+find_package(Janus 0.1 REQUIRED)
 saturn_add_disc(mygame
 	SOURCES main.c
 	IP_TITLE "MY GAME"
@@ -47,14 +67,23 @@ saturn_add_disc(mygame
 A program includes `<janus.h>`. `saturn_add_disc` does what libjanus's make files do: it compiles
 with libjanus's flags and specs, links with its crt0 and linker script, makes the IP.BIN from its
 `ip.sx`, and writes the `.iso` and `.cue`. Its other arguments (`IP_VERSION`, `IP_AREAS`,
-`FILES`...) are in [`cmake/saturn.cmake`](cmake/saturn.cmake).
+`FILES`...) are in [`cmake/saturn.cmake`](cmake/saturn.cmake). Inside the repository, the samples
+call it with no `find_package`: `sdk/CMakeLists.txt` has already included it.
+
+The check that an install builds what the repository builds:
+
+```
+python3 sdk/tests/new_project.py <folder> build/sdk/samples/hello
+```
 
 ## The IP.BIN
 
 libjanus's `ip.sx` pulls in the binaries the BIOS checks byte for byte when it boots a disc: the
 security code and the area codes. They come from the libyaul submodule as they are
 (`LIBYAUL_IP_DIR`): this repository never copies them, and the implementation side of the clean
-room ([`../docs/cleanroom.md`](../docs/cleanroom.md)) never opens them.
+room ([`../docs/cleanroom.md`](../docs/cleanroom.md)) never opens them. The install copies them from
+there into `share/janus/ip`, as libyaul's own install does, so that a project builds its disc without
+the repository.
 
 ## Credits
 
