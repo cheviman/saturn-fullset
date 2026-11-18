@@ -19,6 +19,7 @@
 #   saturn_add_disc(<name>
 #   	SOURCES <files>...                # required
 #   	[FILES <files>...]                # more files for the disc's root (8.3 names)
+#   	[LIBRARIES <names>...]            # Janus's optional libraries: tga bcl mic3d fiber menu
 #   	[IP_TITLE <text>]                 # default: <name>
 #   	[IP_VERSION V1.000] [IP_RELEASE_DATE 19940101] [IP_AREAS JTUBKAEL] [IP_PERIPHERALS JAMKST]
 #   	[IP_MASTER_STACK_ADDR 0x06004000] [IP_SLAVE_STACK_ADDR 0x06001E00]
@@ -105,7 +106,7 @@ endif()
 function(saturn_add_disc name)
 	cmake_parse_arguments(PARSE_ARGV 1 arg ""
 		"IP_TITLE;IP_VERSION;IP_RELEASE_DATE;IP_AREAS;IP_PERIPHERALS;IP_MASTER_STACK_ADDR;IP_SLAVE_STACK_ADDR;IP_1ST_READ_ADDR;IP_1ST_READ_SIZE"
-		"SOURCES;FILES")
+		"SOURCES;FILES;LIBRARIES")
 	if(NOT arg_SOURCES)
 		message(FATAL_ERROR "saturn_add_disc(${name}): SOURCES is required")
 	endif()
@@ -150,6 +151,22 @@ function(saturn_add_disc name)
 	target_link_options(${name} PRIVATE ${_specs} "-Wl,-Map,${_out}/${name}.map"
 		"-Wl,--defsym=___master_stack=${arg_IP_MASTER_STACK_ADDR}"
 		"-Wl,--defsym=___slave_stack=${arg_IP_SLAVE_STACK_ADDR}")
+
+	# The optional libraries (#71), as each one's build.<name>.mk gives it to a program: -l<name>, and
+	# -I include/<name> when the library installs its headers in a folder of its own (tga, bcl, mic3d).
+	# The -l goes on the link line ahead of the -ljanus janus-main.specs adds, which the libraries need.
+	foreach(_lib IN LISTS arg_LIBRARIES)
+		if(TARGET janus_${_lib})
+			add_dependencies(${name} janus_${_lib})
+		elseif(NOT EXISTS "${SATURN_JANUS_STAGE}/lib/lib${_lib}.a")
+			message(FATAL_ERROR "saturn_add_disc(${name}): Janus has no library '${_lib}' "
+				"(no lib${_lib}.a in ${SATURN_JANUS_STAGE}/lib)")
+		endif()
+		if(IS_DIRECTORY "${SATURN_JANUS_STAGE}/include/${_lib}")
+			target_include_directories(${name} PRIVATE "${SATURN_JANUS_STAGE}/include/${_lib}")
+		endif()
+		target_link_libraries(${name} PRIVATE "-l${_lib}")
+	endforeach()
 
 	# b. The binary the IP.BIN's loader reads to 0x06004000.
 	add_custom_command(OUTPUT "${_bin}"

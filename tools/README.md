@@ -8,6 +8,7 @@ the same on Windows, Linux and macOS, and the build of a game needs no shell.
 | `satdisc iso <cd-dir> <IP.BIN> <out-dir> <name>` | the disc image (ISO 9660 level 1, IP.BIN in the system area) | libyaul's `make-iso` (a shell script around xorriso) |
 | `satdisc cue <audio-dir> <image.iso>` | the cue sheet: the data track, then the audio tracks | libyaul's `make-cue` (a shell script) |
 | `janus new <folder> [--title <text>]` | a project from the installed template, with the presets that point at this Janus | |
+| `janus add <library> [<project folder>]` | one of Janus's optional libraries into the project's `saturn_add_disc(... LIBRARIES ...)` | |
 
 `SOURCE_DATE_EPOCH` fixes the image's dates, so two builds of the same game give the same image.
 

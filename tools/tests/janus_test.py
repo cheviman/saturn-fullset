@@ -37,7 +37,11 @@ TEMPLATE = {
 
 
 def run(janus, *args):
-	return subprocess.run([str(janus), *args], capture_output=True)
+	"""janus with these arguments. A run that hangs is a failure of its own, not a stuck test."""
+	try:
+		return subprocess.run([str(janus), *args], capture_output=True, timeout=20)
+	except subprocess.TimeoutExpired:
+		return subprocess.CompletedProcess(args, -1, b"", b"timed out after 20 s")
 
 
 def make_root(base, template=TEMPLATE):
@@ -152,7 +156,117 @@ def main():
 		check(r.returncode != 0, "a janus with no template: exit 0")
 		check(not (work / "orphan").exists(), "a janus with no template: the folder was created")
 
-		# 9. The command line itself.
+		# 9. janus add: a library goes into saturn_add_disc's LIBRARIES; libraries are the installed
+		# sh2eb-elf/lib/lib<name>.a, and libjanus is always linked, so it can't be added.
+		lib = root / "sh2eb-elf" / "lib"
+		lib.mkdir(parents=True)
+		for name in ("janus", "tga", "bcl", "menu"):
+			(lib / f"lib{name}.a").write_bytes(b"")
+		game = work / "addgame"
+		game.mkdir()
+		cml = game / "CMakeLists.txt"
+		head = b"cmake_minimum_required(VERSION 3.21)\nproject(addgame C)\nfind_package(Janus REQUIRED)\n\n"
+		call = b"saturn_add_disc(addgame\n\tSOURCES main.c\n\tIP_TITLE \"ADD GAME\"\n)\n"
+		cml.write_bytes(head + call)
+
+		# The first library adds a LIBRARIES line right after the SOURCES line, indented as it is.
+		r = run(janus, "add", "tga", str(game))
+		check(r.returncode == 0, f"add tga: exit {r.returncode}: {r.stderr!r}")
+		want = head + b"saturn_add_disc(addgame\n\tSOURCES main.c\n\tLIBRARIES tga\n\tIP_TITLE \"ADD GAME\"\n)\n"
+		check(cml.read_bytes() == want, f"add tga: CMakeLists.txt is {cml.read_bytes()!r}")
+
+		# The next one goes at the end of that line; with no folder given, the project is the current one.
+		r = subprocess.run([str(janus), "add", "bcl"], cwd=game, capture_output=True)
+		check(r.returncode == 0, f"add bcl (current folder): exit {r.returncode}: {r.stderr!r}")
+		want = head + b"saturn_add_disc(addgame\n\tSOURCES main.c\n\tLIBRARIES tga bcl\n\tIP_TITLE \"ADD GAME\"\n)\n"
+		check(cml.read_bytes() == want, f"add bcl: CMakeLists.txt is {cml.read_bytes()!r}")
+
+		# A library already there is not added twice, and that is not an error.
+		r = run(janus, "add", "tga", str(game))
+		check(r.returncode == 0 and cml.read_bytes() == want, f"add tga again: exit {r.returncode}, file {cml.read_bytes()!r}")
+
+		# Refused, with the file left as it was: a library Janus doesn't have, libjanus itself, a name
+		# that isn't one.
+		for name in ("nope", "janus", "../tga", "TGA"):
+			r = run(janus, "add", name, str(game))
+			check(r.returncode != 0, f"add {name!r}: exit 0")
+			check(cml.read_bytes() == want, f"add {name!r}: CMakeLists.txt changed")
+
+		# LIBRARIES' words may go on to the next lines: a library listed there is already there.
+		cml.write_bytes(head + b"saturn_add_disc(addgame\n\tSOURCES main.c\n\tLIBRARIES tga\n\t\tmenu\n)\n")
+		r = run(janus, "add", "menu", str(game))
+		check(r.returncode == 0, f"add menu (listed on the next line): exit {r.returncode}: {r.stderr!r}")
+		check(cml.read_bytes() == head + b"saturn_add_disc(addgame\n\tSOURCES main.c\n\tLIBRARIES tga\n\t\tmenu\n)\n",
+			f"add menu (listed on the next line): CMakeLists.txt is {cml.read_bytes()!r}")
+
+		# CRLF stays CRLF, and the new line takes it too.
+		crlf = (head + call).replace(b"\n", b"\r\n")
+		cml.write_bytes(crlf)
+		r = run(janus, "add", "menu", str(game))
+		want = (head + b"saturn_add_disc(addgame\n\tSOURCES main.c\n\tLIBRARIES menu\n\tIP_TITLE \"ADD GAME\"\n)\n").replace(b"\n", b"\r\n")
+		check(r.returncode == 0 and cml.read_bytes() == want, f"add menu (CRLF): exit {r.returncode}, file {cml.read_bytes()!r}")
+
+		# SOURCES' words may go on to the next lines: LIBRARIES goes after the last of them, not inside
+		# the list (where it would turn the rest of the sources into libraries).
+		cml.write_bytes(head + b"saturn_add_disc(addgame\n\tSOURCES main.c\n\t\tother.c\n\tIP_TITLE \"ADD GAME\"\n)\n")
+		r = run(janus, "add", "tga", str(game))
+		want = head + b"saturn_add_disc(addgame\n\tSOURCES main.c\n\t\tother.c\n\tLIBRARIES tga\n\tIP_TITLE \"ADD GAME\"\n)\n"
+		check(r.returncode == 0 and cml.read_bytes() == want, f"add tga (SOURCES on two lines): exit {r.returncode}, file {cml.read_bytes()!r}")
+
+		# A call on one line: LIBRARIES goes in before the closing parenthesis.
+		cml.write_bytes(head + b"saturn_add_disc(addgame SOURCES main.c)\n")
+		r = run(janus, "add", "tga", str(game))
+		want = head + b"saturn_add_disc(addgame SOURCES main.c LIBRARIES tga)\n"
+		check(r.returncode == 0 and cml.read_bytes() == want, f"add tga (one line): exit {r.returncode}, file {cml.read_bytes()!r}")
+
+		# A LIBRARIES inside a quoted string or a comment is not the keyword.
+		text = head + b"saturn_add_disc(addgame\n\t# LIBRARIES go here\n\tSOURCES main.c\n\tIP_TITLE \"MY LIBRARIES\"\n)\n"
+		cml.write_bytes(text)
+		r = run(janus, "add", "tga", str(game))
+		want = head + b"saturn_add_disc(addgame\n\t# LIBRARIES go here\n\tSOURCES main.c\n\tLIBRARIES tga\n\tIP_TITLE \"MY LIBRARIES\"\n)\n"
+		check(r.returncode == 0 and cml.read_bytes() == want, f"add tga (LIBRARIES quoted and in a comment): exit {r.returncode}, file {cml.read_bytes()!r}")
+
+		# Words that aren't library names (a variable, a path) are kept, and don't stop janus.
+		cml.write_bytes(head + b"saturn_add_disc(addgame\n\tSOURCES main.c\n\tLIBRARIES ${EXTRA} -x\n)\n")
+		r = run(janus, "add", "tga", str(game))
+		want = head + b"saturn_add_disc(addgame\n\tSOURCES main.c\n\tLIBRARIES ${EXTRA} -x tga\n)\n"
+		check(r.returncode == 0 and cml.read_bytes() == want, f"add tga (LIBRARIES with other words): exit {r.returncode}: {r.stderr!r}, file {cml.read_bytes()!r}")
+
+		# A comment after LIBRARIES' words stays a comment: the library goes after the last word, not at
+		# the end of the line. And a long indent is copied whole (the new line's size isn't a guess).
+		cml.write_bytes(head + b"saturn_add_disc(addgame\n\tSOURCES main.c\n\tLIBRARIES tga # images\n)\n")
+		r = run(janus, "add", "bcl", str(game))
+		want = head + b"saturn_add_disc(addgame\n\tSOURCES main.c\n\tLIBRARIES tga bcl # images\n)\n"
+		check(r.returncode == 0 and cml.read_bytes() == want, f"add bcl (comment after LIBRARIES): exit {r.returncode}, file {cml.read_bytes()!r}")
+		indent = b" " * 3000
+		cml.write_bytes(head + b"saturn_add_disc(addgame\n" + indent + b"SOURCES main.c\n)\n")
+		r = run(janus, "add", "tga", str(game))
+		want = head + b"saturn_add_disc(addgame\n" + indent + b"SOURCES main.c\n" + indent + b"LIBRARIES tga\n)\n"
+		check(r.returncode == 0 and cml.read_bytes() == want, f"add tga (3000-space indent): exit {r.returncode}: {r.stderr[-200:]!r}")
+
+		# A comment ends at its own line: a bare # doesn't swallow the line after it.
+		cml.write_bytes(head + b"saturn_add_disc(addgame\n\t#\n\tSOURCES main.c\n)\n")
+		r = run(janus, "add", "tga", str(game))
+		want = head + b"saturn_add_disc(addgame\n\t#\n\tSOURCES main.c\n\tLIBRARIES tga\n)\n"
+		check(r.returncode == 0 and cml.read_bytes() == want, f"add tga (a bare # line): exit {r.returncode}: {r.stderr!r}, file {cml.read_bytes()!r}")
+
+		# saturn_add_disc requires SOURCES: with none there is no place to put LIBRARIES, and it is refused.
+		text = head + b"saturn_add_disc(addgame\n\tIP_TITLE \"ADD GAME\"\n)\n"
+		cml.write_bytes(text)
+		r = run(janus, "add", "tga", str(game))
+		check(r.returncode != 0 and cml.read_bytes() == text, f"add tga (no SOURCES): exit {r.returncode}, file {cml.read_bytes()!r}")
+
+		# A project with no saturn_add_disc, or no CMakeLists.txt at all, is refused.
+		cml.write_bytes(head)
+		r = run(janus, "add", "tga", str(game))
+		check(r.returncode != 0 and cml.read_bytes() == head, f"add to a file with no saturn_add_disc: exit {r.returncode}")
+		cml.unlink()
+		r = run(janus, "add", "tga", str(game))
+		check(r.returncode != 0 and not cml.exists(), f"add to a folder with no CMakeLists.txt: exit {r.returncode}")
+		r = run(janus, "add")
+		check(r.returncode != 0, "add with no library: exit 0")
+
+		# 11. The command line itself.
 		r = run(janus, "--version")
 		check(r.returncode == 0 and r.stdout.strip() == b"janus 0.1.0", f"--version: {r.returncode} {r.stdout!r}")
 		r = run(janus)

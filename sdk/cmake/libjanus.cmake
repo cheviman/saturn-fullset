@@ -138,26 +138,73 @@ foreach(_spec IN LISTS LIBJANUS_SPECS)
 	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_libjanus_src_root}/${_spec}")
 endforeach()
 
-foreach(_entry IN LISTS LIBJANUS_INSTALL_HEADER_FILES)
-	string(REPLACE ":" ";" _fields "${_entry}")
-	list(LENGTH _fields _nfields)
-	if(NOT _nfields EQUAL 3)
-		message(FATAL_ERROR "libjanus: invalid INSTALL_HEADER_FILES entry '${_entry}': expected three ':'-separated fields")
-	endif()
-	list(GET _fields 0 _srcdir)
-	list(GET _fields 1 _file)
-	list(GET _fields 2 _destdir)
-	set(_src_path "${_libjanus_src_root}/${_srcdir}${_file}")
-	set(_dst_path "${SATURN_JANUS_STAGE}/include/${_destdir}${_file}")
-	# env.mk installs to include/$3/$2 after mkdir -p "$(@D)": the file field may carry a folder
-	# (dram-cart/map.h), so the folder made is the destination file's, not destdir.
-	get_filename_component(_dst_dir "${_dst_path}" DIRECTORY)
-	file(MAKE_DIRECTORY "${_dst_dir}")
-	file(COPY_FILE "${_src_path}" "${_dst_path}" ONLY_IF_DIFFERENT)
-	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_src_path}")
-endforeach()
+# A library's INSTALL_HEADER_FILES into the stage's include/, as env.mk's install rule puts them.
+function(_libjanus_stage_headers src_root entries)
+	foreach(_entry IN LISTS entries)
+		string(REPLACE ":" ";" _fields "${_entry}")
+		list(LENGTH _fields _nfields)
+		if(NOT _nfields EQUAL 3)
+			message(FATAL_ERROR "libjanus: invalid INSTALL_HEADER_FILES entry '${_entry}': expected three ':'-separated fields")
+		endif()
+		list(GET _fields 0 _srcdir)
+		list(GET _fields 1 _file)
+		list(GET _fields 2 _destdir)
+		set(_src_path "${src_root}/${_srcdir}${_file}")
+		set(_dst_path "${SATURN_JANUS_STAGE}/include/${_destdir}${_file}")
+		# env.mk installs to include/$3/$2 after mkdir -p "$(@D)": the file field may carry a folder
+		# (dram-cart/map.h), so the folder made is the destination file's, not destdir.
+		get_filename_component(_dst_dir "${_dst_path}" DIRECTORY)
+		file(MAKE_DIRECTORY "${_dst_dir}")
+		file(COPY_FILE "${_src_path}" "${_dst_path}" ONLY_IF_DIFFERENT)
+		set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_src_path}")
+	endforeach()
+endfunction()
+_libjanus_stage_headers("${_libjanus_src_root}" "${LIBJANUS_INSTALL_HEADER_FILES}")
 
 # Janus's own header for clangd (#32), beside libjanus's intellisense.h, which it complements: a
 # project's .clangd includes both by name, so they have to be on the include path the build already gives.
 file(COPY_FILE "${CMAKE_CURRENT_LIST_DIR}/janus-clangd.h" "${SATURN_JANUS_STAGE}/include/janus-clangd.h" ONLY_IF_DIFFERENT)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/janus-clangd.h")
+
+# The optional libraries (#71): libyaul's PROJECTS (sdk/janus/Makefile) after libjanus, read from the
+# Makefile itself so the list is never copied by hand. Each one is built as library_base.mk builds it:
+# its own build-files.mk, libjanus's flags (env.mk's, the same macro), its own folder and then libjanus's
+# include folders (env.mk's SHARED_INCLUDE_DIRS); its archive and headers go to the stage, where
+# library_base.mk's install puts them. A program asks for them by name: saturn_add_disc's LIBRARIES.
+set(_janus_makefile "${LIBJANUS_DIR}/Makefile")
+file(READ "${_janus_makefile}" _janus_makefile_text)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_janus_makefile}")
+if(NOT _janus_makefile_text MATCHES "PROJECTS:=[ \t]*\\\\\n(([ \t]+[A-Za-z0-9_]+[ \t]*\\\\\n)*[ \t]+[A-Za-z0-9_]+)\n")
+	message(FATAL_ERROR "libjanus: no PROJECTS list in ${_janus_makefile}: libyaul's Makefile changed")
+endif()
+string(REGEX MATCHALL "[A-Za-z0-9_]+" _janus_projects "${CMAKE_MATCH_1}")
+list(REMOVE_ITEM _janus_projects libjanus)
+# A function, so each library's lists stay its own: libjanus_read_lists sets the LIBJANUS_* lists of its
+# caller, and libjanus's (LIBJANUS_IP_FILES among them) are still read after this file.
+function(_janus_optional_library project)
+	string(REGEX REPLACE "^lib" "" _name "${project}")
+	set(_dir "${LIBJANUS_DIR}/${project}")
+	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_dir}/build-files.mk")
+	libjanus_read_lists("${_dir}/build-files.mk" "${LIBJANUS_MALLOC_IMPL}")
+	list(TRANSFORM LIBJANUS_LIB_SRCS PREPEND "${_dir}/" OUTPUT_VARIABLE _srcs)
+	foreach(_src IN LISTS _srcs)
+		if(_src MATCHES "\\.sx$")
+			set_source_files_properties("${_src}" PROPERTIES LANGUAGE ASM)
+		endif()
+	endforeach()
+	# janus_<name>: a program named tga or menu can't clash with the library's target.
+	add_library(janus_${_name} STATIC ${_srcs})
+	set_target_properties(janus_${_name} PROPERTIES
+		ARCHIVE_OUTPUT_DIRECTORY "${SATURN_JANUS_STAGE}/lib"
+		OUTPUT_NAME "${_name}")
+	_libjanus_flags(janus_${_name})
+	target_include_directories(janus_${_name} PRIVATE "${_dir}")
+	foreach(_inc IN LISTS _libjanus_include_dirs)
+		target_include_directories(janus_${_name} PRIVATE "${_libjanus_src_root}/${_inc}")
+	endforeach()
+	_libjanus_stage_headers("${_dir}" "${LIBJANUS_INSTALL_HEADER_FILES}")
+	add_dependencies(janus_stage janus_${_name})
+endfunction()
+foreach(_project IN LISTS _janus_projects)
+	_janus_optional_library(${_project})
+endforeach()

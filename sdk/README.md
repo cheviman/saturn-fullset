@@ -64,6 +64,15 @@ saturn_add_disc(mygame
 )
 ```
 
+Janus's optional libraries (libtga, libbcl, libmic3d, libfiber, libmenu: libyaul's own, built from
+their own `build-files.mk`) go in by name, `LIBRARIES tga` in `saturn_add_disc`, and
+`janus add <library>` writes them there:
+
+```
+cd mygame
+<folder>/bin/janus add tga
+```
+
 A program includes `<janus.h>`. `saturn_add_disc` does what libjanus's make files do: it compiles
 with libjanus's flags and specs, links with its crt0 and linker script, makes the IP.BIN from its
 `ip.sx`, and writes the `.iso` and `.cue`. Its other arguments (`IP_VERSION`, `IP_AREAS`,
