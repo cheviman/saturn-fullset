@@ -1,14 +1,14 @@
 /**
  *    Name:         main.c
- *    Description:  The SDK's first sample: a hello world that prints two lines of text with libyaul's
- *                  debug console. Taken from libyaul's example cpu-divu.c.
+ *    Description:  The SDK's first sample: a hello world that prints two lines of text with libjanus's
+ *                  debug console. Taken from libyaul's example cpu-divu.c (libyaul-examples).
  *    Version:      0.1.0
  *    Created:      17-11-2026
- *    Modified:     17-11-2026
+ *    Modified:     18-11-2026
  *    Author:       Sebastian Toyos
  */
 
-#include <yaul.h>
+#include <janus.h>
 
 // What expected.json checks: change one, change the other. The text is in the default font's colour,
 // palette entry 11 of default_font.c, 0x83FF: yellow; the glyphs' background is transparent, so the
@@ -22,7 +22,7 @@
 #define TEXT2_COL		8
 #define TEXT2			"patreon.com/ChevimanPorts"
 
-// The console's cursor escape, ESC [ row ; col H, counts from 1 (libyaul's cons.c:374 subtracts 1).
+// The console's cursor escape, ESC [ row ; col H, counts from 1 (libjanus's cons.c:374 subtracts 1).
 // The escape is its own literal, so \x1b can't swallow the next character.
 #define STRINGIFY_(x)		#x
 #define STRINGIFY(x)		STRINGIFY_(x)

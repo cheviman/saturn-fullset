@@ -1,0 +1,8 @@
+TGA:= tga
+
+TGA_CFLAGS_shared:= -I$(JANUS_INSTALL_ROOT)/$(JANUS_ARCH_SH_PREFIX)/include/tga
+
+TGA_CFLAGS:= $(TGA_CFLAGS_shared)
+TGA_CXXFLAGS:= $(TGA_CFLAGS_shared)
+
+TGA_LDFLAGS:= -ltga

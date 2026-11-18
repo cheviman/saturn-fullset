@@ -1,0 +1,8 @@
+BCL:= bcl
+
+BCL_CFLAGS_shared:= -I$(JANUS_INSTALL_ROOT)/$(JANUS_ARCH_SH_PREFIX)/include/bcl
+
+BCL_CFLAGS:= $(BCL_CFLAGS_shared)
+BCL_CXXFLAGS:= $(BCL_CFLAGS_shared)
+
+BCL_LDFLAGS:= -lbcl

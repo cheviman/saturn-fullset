@@ -1,0 +1,65 @@
+/*
+ * Copyright (c) Israel Jacquez
+ * See LICENSE for details.
+ *
+ * Israel Jacquez <mrkotfw@gmail.com>
+ */
+
+#ifndef _JANUS_VDP2_CRAM_H_
+#define _JANUS_VDP2_CRAM_H_
+
+#include <sys/cdefs.h>
+
+#include <stdint.h>
+
+#include <vdp2/map.h>
+#include <vdp2/scrn.h>
+
+__BEGIN_DECLS
+
+/* Color RAM (CRAM) holds the color data for sprites and scroll screens.
+ *
+ * The CPU and DMA controller(s) can perform R/W access, though the image may
+ * be corrupted by the access timing. Transfers are permitted only in word and
+ * long word units; byte access is not
+ * allowed */
+
+#define VDP2_CRAM_ADDR(address) (0x25F00000UL + ((address) << 1))
+
+#define VDP2_CRAM_MODE_0_OFFSET(_256_bank, _16_bank, color_index)              \
+    (0x25F00000UL + ((_256_bank) << 9) +                                       \
+                    ((_16_bank) << 5) +                                        \
+                    ((color_index) << 1))
+#define VDP2_CRAM_MODE_1_OFFSET(_256_bank, _16_bank, color_index)              \
+    VDP2_CRAM_MODE_0_OFFSET(_256_bank, _16_bank, color_index)
+#define VDP2_CRAM_MODE_2_OFFSET(_256_bank, _16_bank, color_index)              \
+     (0x25F00000UL + ((_256_bank) << 10) +                                     \
+                     ((_16_bank) << 6) +                                       \
+                     ((color_index) << 2))
+
+/*-
+ * CRAM Modes
+ *
+ * Mode 0: RGB 555 1,024 colors mirrored
+ * Mode 1: RGB 555 2,048 colors
+ * Mode 2: RGB 888 1,024 colors
+ */
+
+#define VDP2_CRAM_MODE_0_SIZE   0x0800
+#define VDP2_CRAM_MODE_1_SIZE   0x1000
+#define VDP2_CRAM_MODE_2_SIZE   0x1000
+
+#define VDP2_CRAM_SIZE          0x1000
+
+#define COLOR_PALETTE_DATA      0x0000
+#define COLOR_RGB_DATA          0x8000
+
+typedef uint32_t vdp2_cram_mode_t;
+
+extern vdp2_cram_mode_t vdp2_cram_mode_get(void);
+extern void vdp2_cram_mode_set(vdp2_cram_mode_t mode);
+extern void vdp2_cram_offset_set(vdp2_scrn_t scroll_screen, vdp2_cram_t cram);
+
+__END_DECLS
+
+#endif /* !_JANUS_VDP2_CRAM_H_ */

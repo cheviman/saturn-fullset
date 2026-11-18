@@ -1,0 +1,133 @@
+Janus build scripts
+===
+
+The crosstool-ng configurations that build Janus's `sh2eb-elf` toolchain (GCC 14.3.0, binutils 2.44,
+gdb 16.3).
+
+They are [libyaul-build-scripts](https://github.com/yaul-org/libyaul-build-scripts) at commit
+10cc8fb by Israel Jacquez, renamed for Janus (`docs/decisions.md`): the only change to the
+configurations is the bug report URL (`CT_TOOLCHAIN_BUGURL`), which the tools print with `--help`.
+`crosstool-ng` is a submodule of this repository at the same commit libyaul-build-scripts pins.
+
+How it is built on Linux and on Windows, with what was measured: [`../README.md`](../README.md).
+
+## List of configurations
+
+### SH-2
+
+| Platform        | Configuration file                         | Build type | Working? |
+|-----------------|--------------------------------------------|------------|----------|
+| Linux           | `sh2eb-elf/native-linux.config`            | Native     | Yes      |
+| Linux           | `sh2eb-elf/host-i686-pc-linux-gnu.config`  | Canadian   | Yes      |
+| Windows (MinGW) | `sh2eb-elf/host-x86_64-w64-mingw32.config` | Canadian   | Yes      |
+| Windows (WSL2)  | `sh2eb-elf/host-x86_64-w64-mingw32.config` | Canadian   | Yes      |
+
+### M68k
+
+_Currently unavailable._
+
+## Building
+
+### Build requirements
+
+<details>
+  <summary>Debian based and WSL2 Ubuntu</summary>
+
+```
+apt install \
+  texinfo \
+  help2man \
+  curl \
+  lzip \
+  meson \
+  ninja-build \
+  gawk \
+  libtool-bin \
+  ncurses-dev \
+  flex \
+  bison
+```
+
+</details>
+
+<details>
+  <summary>FreeBSD</summary>
+
+```
+pkg install \
+  autotools \
+  gsed \
+  texinfo \
+  help2man \
+  gawk \
+  lzma \
+  wget \
+  bison \
+  coreutils \
+  gmake \
+  unix2dos \
+  patch \
+  gcc \
+  lzip
+```
+
+</details>
+
+### Build `crosstool-ng`
+
+<details>
+  <summary>Linux</summary>
+
+```
+git submodule update --init sdk/toolchain/janus-build-scripts/crosstool-ng
+
+cd sdk/toolchain/janus-build-scripts/crosstool-ng
+./bootstrap
+./configure --enable-local
+make
+```
+
+</details>
+
+<details>
+  <summary>Windows (WSL2)</summary>
+
+```
+git submodule update --init sdk/toolchain/janus-build-scripts/crosstool-ng
+
+cd sdk/toolchain/janus-build-scripts/crosstool-ng
+./bootstrap
+./configure --enable-local
+make
+sudo bash -c "echo 0 > /proc/sys/fs/binfmt_misc/status"
+```
+
+</details>
+
+<details>
+  <summary>FreeBSD</summary>
+
+```
+git submodule update --init sdk/toolchain/janus-build-scripts/crosstool-ng
+
+cd sdk/toolchain/janus-build-scripts/crosstool-ng
+./bootstrap
+
+MAKE=/usr/local/bin/gmake \
+INSTALL=/usr/local/bin/ginstall \
+SED=/usr/local/bin/gsed \
+PATCH=/usr/local/bin/gpatch \
+./configure --enable-local
+
+gmake
+```
+
+</details>
+
+### Build the `sh2eb-elf-` tool-chain
+
+```
+cd ..
+cp configs/sh2eb-elf/<file>.config .config
+crosstool-ng/ct-ng build
+```

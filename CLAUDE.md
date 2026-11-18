@@ -22,9 +22,9 @@ manuals and the emulators wrong seven times.
 
 ## NOTHING TWICE
 
-Before writing something, look for whether it already exists: in libyaul (the base, not redone), in
-htmlsaturn, in the decompilation kit, in the open projects listed in `docs/research.md`. What is
-reused is named in the commit.
+Before writing something, look for whether it already exists: in Janus (libyaul renamed: the base,
+not redone), in htmlsaturn, in the decompilation kit, in the open projects listed in
+`docs/research.md`. What is reused is named in the commit.
 
 ## WHEN SOMETHING IS MISSING, IT BECOMES AN ISSUE
 

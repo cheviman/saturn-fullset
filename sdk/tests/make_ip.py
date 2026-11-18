@@ -1,11 +1,16 @@
 """
 Name:         make_ip.py
-Description:  Control test proving that saturn_make_ip.cmake fills libyaul's ip.sx
-              exactly as libyaul's own make-ip does. Runs on Windows, Linux and macOS.
-Version:      0.1.0
+Description:  Control test proving that saturn_make_ip.cmake fills Janus's ip.sx exactly as
+              libyaul's own make-ip fills libyaul's. Runs on Windows, Linux and macOS.
+Version:      0.1.1
 Created:      17-11-2026
-Modified:     17-11-2026
+Modified:     18-11-2026
 Author:       Sebastian Toyos
+
+The reference stays the original: libyaul's make-ip and ip.sx from the libyaul submodule, so a slip in
+Janus's copy (sdk/rebrand.py) shows up here instead of agreeing with itself.
+
+Usage: python make_ip.py [libyaul-dir] [janus-dir]   (defaults: sdk/libyaul and sdk/janus)
 """
 
 import os
@@ -222,8 +227,8 @@ def compute_expected_size(ip_1st_read_size, binary_size):
 	return ip_1st_read_size
 
 
-def run_case(case_name, values, binary_size, libyaul_dir, awk_program_template):
-	"""Run a single test case and compare results."""
+def run_case(case_name, values, binary_size, libyaul_dir, janus_ip_sx, awk_program_template):
+	"""Run a single test case: libyaul's make-ip on libyaul's ip.sx against ours on Janus's."""
 	tmp_dir = tempfile.mkdtemp()
 	try:
 		# Create the binary file
@@ -254,7 +259,7 @@ def run_case(case_name, values, binary_size, libyaul_dir, awk_program_template):
 
 		# Run ours (cmake)
 		our_output_path = os.path.join(tmp_dir, 'our.sx')
-		run_cmake_make_ip(ip_sx_path, our_output_path, binary_path, values)
+		run_cmake_make_ip(janus_ip_sx, our_output_path, binary_path, values)
 
 		# Read both outputs
 		with open(expected_output_path, 'r', encoding='utf-8') as f:
@@ -285,16 +290,16 @@ def run_case(case_name, values, binary_size, libyaul_dir, awk_program_template):
 
 
 def main():
-	# Determine libyaul directory
-	if len(sys.argv) > 1:
-		libyaul_dir = sys.argv[1]
-	else:
-		# Default: sdk/libyaul, relative to repository root (two folders above this file)
-		script_dir = os.path.dirname(os.path.abspath(__file__))
-		repo_root = os.path.normpath(os.path.join(script_dir, '..', '..'))
-		libyaul_dir = os.path.join(repo_root, 'sdk', 'libyaul')
-
+	# The reference's libyaul and the copy under test, by default sdk/libyaul and sdk/janus (relative
+	# to the repository root, two folders above this file)
+	repo_root = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
+	libyaul_dir = sys.argv[1] if len(sys.argv) > 1 else os.path.join(repo_root, 'sdk', 'libyaul')
+	janus_dir = sys.argv[2] if len(sys.argv) > 2 else os.path.join(repo_root, 'sdk', 'janus')
 	libyaul_dir = os.path.normpath(os.path.abspath(libyaul_dir))
+	janus_ip_sx = os.path.join(os.path.normpath(os.path.abspath(janus_dir)), 'libjanus', 'ip', 'ip.sx')
+	if not os.path.isfile(janus_ip_sx):
+		print(f"FAIL: Janus's ip.sx not found at {janus_ip_sx}")
+		sys.exit(1)
 
 	# Extract the awk program from make-ip
 	make_ip_path = os.path.join(libyaul_dir, 'tools', 'make-ip', 'make-ip')
@@ -527,7 +532,7 @@ def main():
 	all_passed = True
 	for case_name, values, binary_size in cases:
 		try:
-			result = run_case(case_name, values, binary_size, libyaul_dir, awk_program_template)
+			result = run_case(case_name, values, binary_size, libyaul_dir, janus_ip_sx, awk_program_template)
 			if not result:
 				all_passed = False
 		except Exception as e:

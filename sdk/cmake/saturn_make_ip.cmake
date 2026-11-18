@@ -1,9 +1,9 @@
 # Name:         saturn_make_ip.cmake
-# Description:  Fills in libyaul's ip.sx as libyaul's make-ip does (its awk script), with no shell.
+# Description:  Fills in Janus's ip.sx as libyaul's make-ip does (its awk script), with no shell.
 #               Run by saturn_add_disc with cmake -P.
 # Version:      0.1.0
 # Created:      17-11-2026
-# Modified:     17-11-2026
+# Modified:     18-11-2026
 # Author:       Sebastian Toyos
 
 # In:  IP_SX_IN, IP_SX_OUT, FIRST_READ_BINARY, IP_VERSION, IP_RELEASE_DATE, IP_AREAS, IP_PERIPHERALS,
@@ -93,7 +93,7 @@ foreach(_pair IN ITEMS
 	string(SUBSTRING "${_pair}" ${_bar} -1 _value)
 	string(FIND "${_sx}" "${_token}" _at)
 	if(_at EQUAL -1)
-		message(FATAL_ERROR "saturn_make_ip.cmake: ${_token} is not in ${IP_SX_IN}: libyaul's ip.sx changed")
+		message(FATAL_ERROR "saturn_make_ip.cmake: ${_token} is not in ${IP_SX_IN}: libjanus's ip.sx changed")
 	endif()
 	string(REPLACE "${_token}" "${_value}" _sx "${_sx}")
 endforeach()
@@ -101,7 +101,7 @@ endforeach()
 # The title line is replaced whole, as make-ip's awk does (it prints seven lines and skips the original).
 string(FIND "${_sx}" ".ascii \"$TITLE\"" _at)
 if(_at EQUAL -1)
-	message(FATAL_ERROR "saturn_make_ip.cmake: the $TITLE line is not in ${IP_SX_IN}: libyaul's ip.sx changed")
+	message(FATAL_ERROR "saturn_make_ip.cmake: the $TITLE line is not in ${IP_SX_IN}: libjanus's ip.sx changed")
 endif()
 string(REGEX REPLACE "\\.ascii \"\\$TITLE\"[^\n]*" "${_title_lines}" _sx "${_sx}")
 
