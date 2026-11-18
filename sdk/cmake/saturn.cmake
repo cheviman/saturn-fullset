@@ -1,8 +1,8 @@
 # Name:         saturn.cmake
 # Description:  saturn_add_disc(): a Saturn program and its bootable disc image, as libjanus's make
 #               files make them (build.pre.mk, build.post.bin.mk, build.post.iso-cue.mk, make-ip),
-#               with no shell.
-# Version:      0.1.0
+#               with no shell; saturn_add_asset(): a source asset the build converts into the program.
+# Version:      0.2.0
 # Created:      17-11-2026
 # Modified:     18-11-2026
 # Author:       Sebastian Toyos
@@ -27,6 +27,13 @@
 #
 # The IP defaults are those of libyaul's example template (libyaul-examples/_template/Makefile).
 # Writes <name>.elf, <name>.bin, <name>.map, <name>.iso and <name>.cue in the current binary folder.
+#
+#   saturn_add_asset(<name> <source>      # a program saturn_add_disc made, and the asset's file
+#   	FORMAT rgb555                     # what satasset turns it into (tools/asset/satasset.c)
+#   	[NAME <symbol>])                  # default: the file's name without its extension
+#
+# The program includes "<symbol>.h": <SYMBOL>_WIDTH, <SYMBOL>_HEIGHT and const uint16_t <symbol>[].
+# The source is a dependency of the conversion, so changing it and building converts it again (#33).
 
 include_guard(GLOBAL)
 
@@ -247,4 +254,42 @@ function(saturn_add_disc name)
 		COMMENT "Disc image ${name}.iso"
 		VERBATIM)
 	add_custom_target(${name}_disc ALL DEPENDS "${_iso}" "${_cue}")
+endfunction()
+
+function(saturn_add_asset name source)
+	cmake_parse_arguments(PARSE_ARGV 2 arg "" "FORMAT;NAME" "")
+	if(NOT TARGET ${name})
+		message(FATAL_ERROR "saturn_add_asset(${name}): no program '${name}'; call saturn_add_disc first")
+	endif()
+	if(NOT arg_FORMAT)
+		message(FATAL_ERROR "saturn_add_asset(${name}): FORMAT is required")
+	endif()
+	if(arg_UNPARSED_ARGUMENTS)
+		message(FATAL_ERROR "saturn_add_asset(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
+	endif()
+	get_filename_component(_src "${source}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+	if(NOT arg_NAME)
+		get_filename_component(arg_NAME "${_src}" NAME_WE)
+	endif()
+	if(NOT arg_NAME MATCHES "^[A-Za-z_][A-Za-z0-9_]*$")
+		message(FATAL_ERROR "saturn_add_asset(${name}): '${arg_NAME}' is not a C identifier; pass NAME")
+	endif()
+
+	find_program(SATURN_SATASSET satasset HINTS "${SATURN_HOST_TOOLS}" ENV SATURN_HOST_TOOLS)
+	if(NOT SATURN_SATASSET)
+		message(FATAL_ERROR "satasset not found: build the host tools first (tools/README.md) and pass "
+			"-DSATURN_HOST_TOOLS=<their build folder>")
+	endif()
+
+	# The generated files live in the program's own folder of the build, never beside the source.
+	set(_dir "${CMAKE_CURRENT_BINARY_DIR}/${name}.assets")
+	add_custom_command(OUTPUT "${_dir}/${arg_NAME}.c" "${_dir}/${arg_NAME}.h"
+		COMMAND "${CMAKE_COMMAND}" -E make_directory "${_dir}"
+		COMMAND "${SATURN_SATASSET}" ${arg_FORMAT} "${_src}" "${_dir}/${arg_NAME}.c" "${_dir}/${arg_NAME}.h"
+			${arg_NAME}
+		DEPENDS "${_src}" "${SATURN_SATASSET}"
+		COMMENT "Asset ${arg_NAME} (${arg_FORMAT}) of ${name}"
+		VERBATIM)
+	target_sources(${name} PRIVATE "${_dir}/${arg_NAME}.c")
+	target_include_directories(${name} PRIVATE "${_dir}")
 endfunction()
