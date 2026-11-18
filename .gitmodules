@@ -1,0 +1,6 @@
+[submodule "sdk/libyaul"]
+	path = sdk/libyaul
+	url = https://github.com/yaul-org/libyaul.git
+[submodule "sdk/toolchain/libyaul-build-scripts"]
+	path = sdk/toolchain/libyaul-build-scripts
+	url = https://github.com/yaul-org/libyaul-build-scripts.git

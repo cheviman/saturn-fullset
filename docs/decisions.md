@@ -24,12 +24,26 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   workers only take the VDPs off the browser's page thread, and the reference for the frame and
   state hashes is `headless.mjs`, which runs without them. A native drawing thread, if it is ever
   needed, is designed in C++ and keeps the frames deterministic.
-- **The emulator first, up to a milestone; then the library** (Sebas, 17-11-2026: "cerremos con
-  algo corriendo, y dps pasamos"). The milestone: the 68000 differential test at 100%; the BIOS
-  and Sega Rally, X-Men and Sonic 3D identical to htmlsaturn's headless frame by frame for the
-  frames measured; and the native emulator writing the image of a game frame (PNG) that matches
-  the JS one. From there the emulator is the library's test bench, and each library milestone is
-  also checked on Mednafen and on the console, because the emulator inherits htmlsaturn's bugs.
+- **The SDK starts now, in parallel with the emulator** (Sebas, 17-11-2026: "Arrancar el SDK ya").
+  It replaces the decision of the same day, "the emulator first, up to a milestone; then the
+  library". The emulator keeps that milestone: the 68000 differential test at 100%; the BIOS and
+  Sega Rally, X-Men and Sonic 3D identical to htmlsaturn's headless frame by frame for the frames
+  measured; and the native emulator writing the image of a game frame (PNG) that matches the JS
+  one. Until it reaches it, the SDK's samples are checked on htmlsaturn's headless, which already
+  boots a disc image and writes the frame's image; from then on, on the native emulator. Each
+  library milestone is also checked on Mednafen and on the console, because the emulators inherit
+  htmlsaturn's bugs.
+- **The SDK's codename is Janus** (Sebas, 17-11-2026: "la ai y el esfuerzo humano para realizar lo
+  mismo"). Saturn's moon Janus shares its orbit with Epimetheus and every four years they swap
+  places: two sides, the AI and the human effort, on the same orbit toward the same result. The god
+  Janus kept the doors and looked both ways, and an SDK is the door to the hardware. Names already
+  taken in the Saturn scene were left out: Ymir and Kronos (emulators), Titan (the ST-V board), the
+  ring (SRL, Saturn Ring Library). The name is the SDK's, not the console's: `sdk/`,
+  `saturn_add_disc` and the `SATURN_*` options keep naming the Saturn.
+- **The IP.BIN's security code and area codes come from libyaul as they are** (Sebas, 17-11-2026).
+  The BIOS checks them byte for byte when it boots a disc, so there is nothing to reimplement: it is
+  interoperability. libyaul's `ip.sx` pulls them in from its submodule; this repository never copies
+  them, and the implementation side of the clean room never opens them.
 - **The first port is OutRunners.**
 - **The circle closes with static recompilation, both ways** (Sebas, 17-11-2026, `recomp.md`).
   **Into the Saturn**, porting a game doesn't require decompiling it first: a generic tool
@@ -51,4 +65,10 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 
 ## Dead hypotheses
 
-None yet.
+- **The Windows toolchain's off_t fix in crosstool-ng's own host flags** (18-11-2026, #68).
+  GCC's lto-plugin is built with a 32-bit off_t on Windows and binutils with a 64-bit one, so the
+  plugin claims nothing; rebuilding only the plugin with `-D_FILE_OFFSET_BITS=64` fixes it, and hello's
+  A.BIN comes out identical to Linux's. Passing `-D_FILE_OFFSET_BITS=64` and `-static` to all the host
+  code instead (`CT_EXTRA_CFLAGS_FOR_HOST`, `CT_EXTRA_LDFLAGS_FOR_HOST`) fixed single objects but not
+  archive members: A.BIN 73924 bytes instead of 70796, 27 LTO partitions instead of 210, libyaul.a's
+  members linked as regular code. Which of the two flags does it was not isolated.

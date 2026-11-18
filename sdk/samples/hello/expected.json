@@ -1,0 +1,14 @@
+{
+	"frames": 900,
+	"regions": [
+		{"name": "background-above", "x": 0, "y": 0, "w": 320, "h": 96, "rgb555": [0, 0, 16]},
+		{"name": "background-between", "x": 0, "y": 104, "w": 320, "h": 16, "rgb555": [0, 0, 16]},
+		{"name": "background-below", "x": 0, "y": 128, "w": 320, "h": 96, "rgb555": [0, 0, 16]},
+		{"name": "hello-left", "x": 0, "y": 96, "w": 104, "h": 8, "rgb555": [0, 0, 16]},
+		{"name": "hello-right", "x": 208, "y": 96, "w": 112, "h": 8, "rgb555": [0, 0, 16]},
+		{"name": "hello-text", "x": 104, "y": 96, "w": 104, "h": 8, "allowed": [[31, 31, 0], [0, 0, 16]], "atLeast": {"rgb555": [31, 31, 0], "count": 12}},
+		{"name": "link-left", "x": 0, "y": 120, "w": 56, "h": 8, "rgb555": [0, 0, 16]},
+		{"name": "link-right", "x": 256, "y": 120, "w": 64, "h": 8, "rgb555": [0, 0, 16]},
+		{"name": "link-text", "x": 56, "y": 120, "w": 200, "h": 8, "allowed": [[31, 31, 0], [0, 0, 16]], "atLeast": {"rgb555": [31, 31, 0], "count": 25}}
+	]
+}
