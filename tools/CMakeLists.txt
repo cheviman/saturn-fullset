@@ -1,7 +1,7 @@
 # Name:         CMakeLists.txt
-# Description:  The host tools the SDK's build runs on the PC: satdisc (the disc image and its cue) and
-#               janus (the SDK's command line).
-# Version:      0.1.0
+# Description:  The host tools the SDK's build runs on the PC: satdisc (the disc image and its cue),
+#               satasset (a source asset into C) and janus (the SDK's command line).
+# Version:      0.2.0
 # Created:      17-11-2026
 # Modified:     18-11-2026
 # Author:       Sebastian Toyos
@@ -25,6 +25,15 @@ foreach(_config IN ITEMS DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
 	set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_${_config} "${CMAKE_BINARY_DIR}")
 endforeach()
 
+# stb_image is a third party's code (#33): created before the warning options below, so it takes none
+# of ours (MSVC warns when one warning level overrides another, D9025) and builds with its own off.
+add_library(stb_image OBJECT third_party/stb/stb_image.c)
+if(MSVC)
+	target_compile_options(stb_image PRIVATE /W0 /utf-8)
+else()
+	target_compile_options(stb_image PRIVATE -w)
+endif()
+
 if(MSVC)
 	add_compile_options(/W4 /utf-8)
 	add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
@@ -34,6 +43,14 @@ endif()
 
 add_executable(satdisc disc/satdisc.c)
 
+# satasset converts a source asset into what a program compiles in (#33).
+add_executable(satasset asset/satasset.c $<TARGET_OBJECTS:stb_image>)
+target_include_directories(satasset PRIVATE third_party/stb)
+if(NOT WIN32)
+	# stb_image calls pow(): libm on Linux, part of libSystem on macOS (where -lm still links).
+	target_link_libraries(satasset PRIVATE m)
+endif()
+
 add_executable(janus janus/janus.c)
 if(WIN32)
 	# CommandLineToArgvW: the arguments in UTF-16, since argv is in the ANSI code page (janus.c).
@@ -42,4 +59,4 @@ endif()
 
 # Into bin/ of the folder the SDK installs into (sdk/CMakeLists.txt), after the build:
 #   cmake --install build/tools --config Release --prefix <folder>
-install(TARGETS satdisc janus RUNTIME DESTINATION bin)
+install(TARGETS satdisc satasset janus RUNTIME DESTINATION bin)

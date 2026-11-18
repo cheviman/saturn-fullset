@@ -53,6 +53,15 @@ come on top of this (the SDK milestone's issues).
    node sdk/tests/frame.mjs <path to htmlsaturn> build/sdk/samples/input/input.cue sdk/samples/input/expected-pad.json --input sdk/samples/input/input-pad.json
    ```
 
+   The asset sample shows `picture.png`, converted by the build. Its `expected.json` is written from the
+   PNG itself by `make_expected.py`, with a PNG reader of its own; `asset_rebuild.py` checks that changing
+   an asset and building converts it again:
+
+   ```
+   node sdk/tests/frame.mjs <path to htmlsaturn> build/sdk/samples/asset/asset.cue sdk/samples/asset/expected.json
+   py sdk/tests/asset_rebuild.py <installed Janus>
+   ```
+
 ## Installing, and a project of your own
 
 After the build, Janus installs into a folder, and projects outside this repository build against it.
@@ -93,7 +102,9 @@ cd mygame
 A program includes `<janus.h>`. `saturn_add_disc` does what libjanus's make files do: it compiles
 with libjanus's flags and specs, links with its crt0 and linker script, makes the IP.BIN from its
 `ip.sx`, and writes the `.iso` and `.cue`. Its other arguments (`IP_VERSION`, `IP_AREAS`,
-`FILES`...) are in [`cmake/saturn.cmake`](cmake/saturn.cmake). Inside the repository, the samples
+`FILES`...) are in [`cmake/saturn.cmake`](cmake/saturn.cmake). `saturn_add_asset(<program> <file.png> FORMAT rgb555)`
+converts a PNG with satasset into a `<name>.h` the program includes, and converts it again whenever the
+PNG changes. Inside the repository, the samples
 call it with no `find_package`: `sdk/CMakeLists.txt` has already included it.
 
 ### clangd
