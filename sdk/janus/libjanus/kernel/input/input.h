@@ -1,0 +1,206 @@
+/**
+ *    Name:         input.h
+ *    Description:  Unified input layer for all Saturn controllers, built on the SMPC peripheral driver.
+ *    Version:      0.1.0
+ *    Created:      18-11-2026
+ *    Modified:     18-11-2026
+ *    Author:       Sebastian Toyos
+ */
+
+#ifndef _JANUS_INPUT_H_
+#define _JANUS_INPUT_H_
+
+#include <sys/cdefs.h>
+
+#include <stdbool.h>
+#include <stdint.h>
+#include <smpc/peripheral.h>
+
+__BEGIN_DECLS
+
+/**
+ * Maximum number of devices that can be connected simultaneously (2 ports * 6 peripherals per port).
+ */
+#define INPUT_DEVICES_MAX (MAX_PORTS * MAX_PERIPHERALS)
+
+/**
+ * Type of the connected input device.
+ *
+ * - INPUT_KIND_PAD: SATURN standard pad (ID_DIGITAL).
+ * - INPUT_KIND_MD_PAD: Mega Drive 3-button or 6-button pad (ID_MD3B, ID_MD6B).
+ * - INPUT_KIND_ANALOG: Mission Stick (3 or 6 axis), 3D Control Pad (ID_MISSION_STICK, ID_ANALOG, ID_MISSION_STICK_6AXIS).
+ * - INPUT_KIND_WHEEL: Arcade Racer (ID_RACING).
+ * - INPUT_KIND_MOUSE: SATURN mouse or pointing device (ID_MOUSE, ID_POINTER).
+ * - INPUT_KIND_KEYBOARD: SATURN keyboard (ID_KEYBOARD).
+ * - INPUT_KIND_UNKNOWN: Any other connected peripheral.
+ */
+typedef enum input_kind {
+	INPUT_KIND_NONE,
+	INPUT_KIND_PAD,
+	INPUT_KIND_MD_PAD,
+	INPUT_KIND_ANALOG,
+	INPUT_KIND_WHEEL,
+	INPUT_KIND_MOUSE,
+	INPUT_KIND_KEYBOARD,
+	INPUT_KIND_UNKNOWN
+} input_kind_t;
+
+/**
+ * Button state bitmask. 1 = pressed.
+ *
+ * Bits 15-3 correspond to the SATURN pad's two button bytes (ST-169 table 3.10).
+ * Bits 19-16 hold what the SATURN pad has no bit for: the Mega Drive 6-button pad's MODE and the
+ * mouse's left, right and middle buttons (the mouse's Start is INPUT_START).
+ */
+typedef uint32_t input_buttons_t;
+
+/** SATURN Pad: Right button (ST-169 table 3.10). */
+#define INPUT_RIGHT 0x8000U
+/** SATURN Pad: Left button (ST-169 table 3.10). */
+#define INPUT_LEFT 0x4000U
+/** SATURN Pad: Down button (ST-169 table 3.10). */
+#define INPUT_DOWN 0x2000U
+/** SATURN Pad: Up button (ST-169 table 3.10). */
+#define INPUT_UP 0x1000U
+/** SATURN Pad: Start button (ST-169 table 3.10). */
+#define INPUT_START 0x0800U
+/** SATURN Pad: A button (ST-169 table 3.10). */
+#define INPUT_A 0x0400U
+/** SATURN Pad: C button (ST-169 table 3.10). */
+#define INPUT_C 0x0200U
+/** SATURN Pad: B button (ST-169 table 3.10). */
+#define INPUT_B 0x0100U
+/** SATURN Pad: R trigger (ST-169 table 3.10). */
+#define INPUT_R 0x0080U
+/** SATURN Pad: X trigger (ST-169 table 3.10). */
+#define INPUT_X 0x0040U
+/** SATURN Pad: Y trigger (ST-169 table 3.10). */
+#define INPUT_Y 0x0020U
+/** SATURN Pad: Z trigger (ST-169 table 3.10). */
+#define INPUT_Z 0x0010U
+/** SATURN Pad: L trigger (ST-169 table 3.10). */
+#define INPUT_L 0x0008U
+/** Mega Drive 6-button Pad: MODE button. */
+#define INPUT_MD_MODE 0x00010000U
+/** Mouse: Left button. */
+#define INPUT_MOUSE_LEFT 0x00020000U
+/** Mouse: Right button. */
+#define INPUT_MOUSE_RIGHT 0x00040000U
+/** Mouse: Middle button. */
+#define INPUT_MOUSE_MIDDLE 0x00080000U
+
+/**
+ * Analog axis identifiers.
+ *
+ * Values are unsigned 0-255 as reported by the device.
+ * - X: 0 (left) to 255 (right).
+ * - Y: 0 (top) to 255 (bottom).
+ * - Z: 0 (bottom) to 255 (top) (ST-169 table 3.11).
+ *
+ * Axis usage per device:
+ * - Mission Stick: X, Y, Z (and X2, Y2, Z2 in 6-axis mode).
+ * - 3D Control Pad: X, Y, R, L.
+ * - Arcade Racer: X (0 left, 127 center, 255 right).
+ */
+typedef enum input_axis {
+	INPUT_AXIS_X,
+	INPUT_AXIS_Y,
+	INPUT_AXIS_Z,
+	INPUT_AXIS_R,
+	INPUT_AXIS_L,
+	INPUT_AXIS_X2,
+	INPUT_AXIS_Y2,
+	INPUT_AXIS_Z2,
+	INPUT_AXIS_COUNT
+} input_axis_t;
+
+/** Keyboard: Caps Lock is active. */
+#define INPUT_LOCK_CAPS 0x01
+/** Keyboard: Num Lock is active. */
+#define INPUT_LOCK_NUM 0x02
+/** Keyboard: Scroll Lock is active. */
+#define INPUT_LOCK_SCROLL 0x04
+
+/**
+ * Represents a single connected input device.
+ */
+typedef struct input_device {
+	/** Type of the device. */
+	input_kind_t kind;
+	/** SATURN peripheral ID reported by SMPC. */
+	uint8_t id;
+	/** Port number (1 or 2). */
+	uint8_t port;
+	/** Connector index (0 for direct, 1-6 for multitap). */
+	uint8_t connector;
+	/** Buttons held down in the last collection. */
+	input_buttons_t held;
+	/** Buttons pressed in the last collection (down now, up before). */
+	input_buttons_t pressed;
+	/** Buttons released in the last collection (up now, down before). */
+	input_buttons_t released;
+	/** Analog axis values (0-255). */
+	uint8_t axis[INPUT_AXIS_COUNT];
+	/** Mouse X movement since the last report, from the sign bit and the magnitude (ST-169 table 3.16).
+	 *  //? Which way is positive on the screen is not stated. */
+	int16_t mouse_x;
+	/** Mouse Y movement since the last report, as mouse_x. */
+	int16_t mouse_y;
+	/** True if mouse X movement exceeded 255. */
+	bool mouse_x_over;
+	/** True if mouse Y movement exceeded 255. */
+	bool mouse_y_over;
+	/** Keyboard key number (KEY_* macros). */
+	uint8_t key;
+	/** True if key was pressed (make). */
+	bool key_make;
+	/** True if key was released (break). */
+	bool key_break;
+	/** Keyboard lock states (INPUT_LOCK_*). */
+	uint8_t locks;
+} input_device_t;
+
+/**
+ * Initializes the input layer.
+ *
+ * Calls smpc_peripheral_init() and clears the internal device list.
+ */
+void input_init(void);
+
+/**
+ * Updates the input state.
+ *
+ * Must be called once per frame.
+ *
+ * @return true if a new collection arrived and the device list was rebuilt.
+ * @return false if no new collection arrived (pressed/released edges are cleared).
+ */
+bool input_update(void);
+
+/**
+ * Returns the number of currently connected input devices.
+ *
+ * @return Number of connected devices.
+ */
+uint8_t input_count(void);
+
+/**
+ * Gets a device by its index in the internal list.
+ *
+ * @param index Index of the device (0 to input_count()-1).
+ * @return Pointer to the device, or NULL if index is out of range.
+ */
+const input_device_t *input_get(uint8_t index);
+
+/**
+ * Finds a device by its port and connector.
+ *
+ * @param port Port number (1 or 2).
+ * @param connector Connector index (0 for direct, 1-6 for multitap).
+ * @return Pointer to the device, or NULL if not found.
+ */
+const input_device_t *input_find(uint8_t port, uint8_t connector);
+
+__END_DECLS
+
+#endif /* !_JANUS_INPUT_H_ */

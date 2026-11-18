@@ -37,6 +37,7 @@
 
 /* Kernel */
 #include <dbgio.h>
+#include <input.h>
 
 #include <gamemath.h>
 

@@ -1,0 +1,11 @@
+[
+ {
+  "frame": 600,
+  "set": {
+   "peripheral1": "wheel",
+   "pad1a": 239,
+   "pad1b": 191,
+   "wheel1": 48
+  }
+ }
+]

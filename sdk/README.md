@@ -46,6 +46,13 @@ come on top of this (the SDK milestone's issues).
    Both fail until #73: htmlsaturn's FRT counts one cycle per instruction, so the sample measures too
    many fields in its second.
 
+   The input sample is checked once per device htmlsaturn emulates, with the input `frame.mjs` injects
+   (`none` takes no `--input`): `none`, `pad`, `pad3d`, `wheel` and `mouse`.
+
+   ```
+   node sdk/tests/frame.mjs <path to htmlsaturn> build/sdk/samples/input/input.cue sdk/samples/input/expected-pad.json --input sdk/samples/input/input-pad.json
+   ```
+
 ## Installing, and a project of your own
 
 After the build, Janus installs into a folder, and projects outside this repository build against it.

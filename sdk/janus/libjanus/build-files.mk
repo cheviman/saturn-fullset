@@ -59,6 +59,9 @@ LIB_SRCS+= \
 	kernel/dbgio/font/font.c
 
 LIB_SRCS+= \
+	kernel/input/input.c
+
+LIB_SRCS+= \
 	kernel/sys/dma-queue.c \
 	kernel/sys/dma-queue-internal.c \
 	kernel/sys/callback-list.c \
@@ -360,6 +363,9 @@ INSTALL_HEADER_FILES+= \
 
 INSTALL_HEADER_FILES+= \
 	./kernel/dbgio/:dbgio.h:janus/
+
+INSTALL_HEADER_FILES+= \
+	./kernel/input/:input.h:janus/
 
 INSTALL_HEADER_FILES+= \
 	./kernel/mm/:arena.h:janus/mm/ \

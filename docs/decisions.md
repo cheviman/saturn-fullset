@@ -73,6 +73,11 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `L""` and `U""` literals itself, and another type would make every wide string a mismatch. libyaul
   had already picked i386 (`-m32` in its compile database); `long double` and the macros were what it
   missed.
+- **The implementation side reads Sega's hardware manuals for hardware facts** (Sebas, 18-11-2026,
+  #36: "para saber las macros, rompela"). The SMPC User's Manual (ST-169-R1) and Sega's peripheral
+  bulletins (Sattechs) were read to get the controller ports' IDs, byte layouts and INTBACK timing; only
+  the values, in our own words and with the table they come from, enter the repository. SGL and SBL stay
+  on the spec side, and a session that read these manuals does not write their layer (#18).
 - **The first port is OutRunners.**
 - **The circle closes with static recompilation, both ways** (Sebas, 17-11-2026, `recomp.md`).
   **Into the Saturn**, porting a game doesn't require decompiling it first: a generic tool
