@@ -11,7 +11,7 @@ come on top of this (the SDK milestone's issues).
 | `libyaul/` | libyaul, a submodule pinned to one commit, kept for the IP.BIN's codes and as the tests' reference |
 | `toolchain/` | how the sh2eb-elf GCC is built, with `janus-build-scripts` (libyaul-build-scripts renamed) |
 | `cmake/` | the toolchain file, libjanus's build in CMake, and `saturn_add_disc` |
-| `samples/` | the samples, each one with the `expected.json` its frame is checked against |
+| `samples/` | the samples, each one with the `expected*.json` its frame is checked against |
 | `template/` | what `janus new` copies into a new project (`.in` files get the project's name, title and Janus's folder) |
 | `tests/` | the checks: `frame.mjs` boots a disc in htmlsaturn's headless and checks its frame |
 
@@ -35,6 +35,16 @@ come on top of this (the SDK milestone's issues).
    ```
    node sdk/tests/frame.mjs <path to htmlsaturn> build/sdk/samples/hello/hello.cue sdk/samples/hello/expected.json
    ```
+
+   The timing sample is one disc checked twice, as an NTSC and as a PAL console, by the BIOS it boots:
+
+   ```
+   node sdk/tests/frame.mjs <path to htmlsaturn> build/sdk/samples/timing/timing.cue sdk/samples/timing/expected-ntsc.json --bios us
+   node sdk/tests/frame.mjs <path to htmlsaturn> build/sdk/samples/timing/timing.cue sdk/samples/timing/expected-pal.json --bios eur
+   ```
+
+   Both fail until #73: htmlsaturn's FRT counts one cycle per instruction, so the sample measures too
+   many fields in its second.
 
 ## Installing, and a project of your own
 

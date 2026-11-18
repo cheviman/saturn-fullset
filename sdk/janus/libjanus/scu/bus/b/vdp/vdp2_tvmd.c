@@ -55,6 +55,10 @@ vdp2_tvmd_display_res_set(vdp2_tvmd_interlace_t interlace, vdp2_tvmd_horz_t hori
         _state_vdp2()->shadow_regs.tvmd |= 0x0010;
         break;
     case VDP2_TVMD_VERT_256:
+        // 256 lines exist only on a PAL console: VRESO 10 is "256 (PAL only)" in htmlsaturn's VDP2
+        // (vdp2.js:56-57). A game that wants the most lines asks the standard first (#37).
+        //? What an NTSC console shows with VRESO 10 is not measured.
+        assert(vdp2_tvmd_tv_standard_get() == VDP2_TVMD_TV_STANDARD_PAL);
         height = 256;
         _state_vdp2()->shadow_regs.tvmd |= 0x0020;
         break;

@@ -31,6 +31,9 @@ __BEGIN_DECLS
  * VBLANK=1 | Vertical sync   |
  *          +-----------------+ */
 
+//? The diagram's last line, #262, makes an NTSC frame 263 lines long; htmlsaturn counts 262 (bus.js:689,
+//? linesPerFrame) and 313 on PAL. Not measured on a console, so no API gives the line count yet.
+
 typedef enum vdp2_tvmd_tv_field {
     VDP2_TVMD_TV_FIELD_SCAN_EVEN = 0,
     VDP2_TVMD_TV_FIELD_SCAN_ODD  = 1
@@ -151,6 +154,18 @@ vdp2_tvmd_tv_standard_get(void)
     volatile vdp2_ioregs_t * const vdp2_ioregs = (volatile vdp2_ioregs_t *)VDP2_IOREG_BASE;
 
     return (vdp2_tvmd_tv_standard_t)(vdp2_ioregs->tvstat & 0x0001);
+}
+
+// Fields per second the console scans: 50 on a PAL console, 60 on an NTSC one, from the PAL bit of
+// TVSTAT, so a game asks for its timing and never for its region (#37). Without interlace a field is a
+// whole frame.
+//? Nominal rates. The exact ones come from the console's crystals and are not measured here: htmlsaturn
+//? runs NTSC at 60000/1001 fields per second and PAL at 50 (bus.js:645).
+//ok, 18-11-2026
+static inline uint8_t __always_inline
+vdp2_tvmd_refresh_rate_get(void)
+{
+    return (vdp2_tvmd_tv_standard_get() == VDP2_TVMD_TV_STANDARD_PAL) ? 50 : 60;
 }
 
 static inline vdp2_tvmd_tv_field_t __always_inline
