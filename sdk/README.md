@@ -70,6 +70,20 @@ with libjanus's flags and specs, links with its crt0 and linker script, makes th
 `FILES`...) are in [`cmake/saturn.cmake`](cmake/saturn.cmake). Inside the repository, the samples
 call it with no `find_package`: `sdk/CMakeLists.txt` has already included it.
 
+### clangd
+
+A new project works in any editor that speaks clangd, with nothing to set in the editor: the preset
+writes `build/saturn/compile_commands.json`, and the project's `.clangd` tells clangd how to read it.
+LLVM has no SuperH target, so clangd parses the code as i386 with a 64-bit long double, the one target
+whose sizes and alignments are all the SH-2's, and [`cmake/janus-clangd.h`](cmake/janus-clangd.h) sets
+what still differs (the byte order, the `<stdint.h>` types GCC makes `long`, the SH-2's macros). The
+measurement is in [`../docs/decisions.md`](../docs/decisions.md). Build once (`cmake --preset saturn`)
+before opening the project, so the compile database exists. The check, on a configured project:
+
+```
+python3 sdk/tests/clangd_test.py <clangd> <folder> <project>
+```
+
 The check that an install builds what the repository builds:
 
 ```

@@ -61,6 +61,18 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   does: the repository still never holds them. Where a machine's Janus is goes in the project's
   `CMakeUserPresets.json`, which `janus new` writes and git ignores, not in an environment variable
   nor in a committed file.
+- **clangd parses Janus's code as i386 with a 64-bit long double** (18-11-2026, #32), the closest of
+  clang's targets to sh2eb-elf-gcc, measured against GCC 14.3.0 with `janus.specs`. Of ten 32-bit
+  targets (i386, mips, arm and armeb, m68k, powerpc, sparc, lanai, riscv32), only i386 aligns
+  `long long` and `double` to 4 as the SH-2 does: every other one aligns them to 8, which changes the
+  size of any struct holding one (`struct { char c; long long x; }` is 12 bytes on the SH-2, 16 there),
+  and no macro can fix that. With `-mlong-double-64`, i386 matches every size and alignment measured.
+  What still differs is set in `janus-clangd.h`: the byte order, `int32_t`/`uint32_t` and the least
+  types (`long` on the SH, `int` on i386), the fast 8- and 16-bit types (`int`), `wint_t`, and the
+  SH-2's own macros in place of i386's. `wchar_t` and `char32_t` stay `int` (same size): clang types
+  `L""` and `U""` literals itself, and another type would make every wide string a mismatch. libyaul
+  had already picked i386 (`-m32` in its compile database); `long double` and the macros were what it
+  missed.
 - **The first port is OutRunners.**
 - **The circle closes with static recompilation, both ways** (Sebas, 17-11-2026, `recomp.md`).
   **Into the Saturn**, porting a game doesn't require decompiling it first: a generic tool
