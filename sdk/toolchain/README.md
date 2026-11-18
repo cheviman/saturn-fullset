@@ -1,0 +1,133 @@
+# The toolchain
+
+The SDK compiles for the Saturn with **GCC for `sh2eb-elf`** (SH-2, big endian, no libc), built
+from GNU's sources with **libyaul's own crosstool-ng configuration**, not a configuration of ours:
+nothing twice. It comes in as the submodule `libyaul-build-scripts`, pinned to one commit
+(10cc8fb, 22-02-2026), and carries crosstool-ng as its own submodule.
+
+| piece | version | from |
+|---|---|---|
+| GCC (C, C++ freestanding) | 14.3.0 | `configs/sh2eb-elf/*.config` |
+| binutils | 2.44 | same |
+| gdb | 16.3 | same |
+| libc | none: libyaul brings its own | same |
+
+**Why not the newest GCC:** the configuration is the one libyaul builds and tests with. The SH
+backend is still in GCC 16 and in master (checked 17-11-2026), but it still uses the old `reload`
+(`-mlra` is off by default in `sh.opt`), and GCC 15's notes say `reload` goes away and takes with it
+the targets that don't use LRA. A newer GCC comes in when it is measured, not before.
+
+Building the toolchain needs a POSIX shell: crosstool-ng and GCC's `configure` are shell scripts.
+That's the toolchain's own build, not the SDK's. Building a game needs no shell. Prebuilt
+toolchains for the three platforms are issue #19.
+
+## Linux (and WSL on Windows)
+
+1. The packages crosstool-ng asks for (Ubuntu 24.04):
+
+   ```
+   sudo apt install autoconf automake bison flex gawk gperf help2man libtool-bin lzip meson \
+       ncurses-dev python3-dev texinfo unzip xz-utils mingw-w64
+   ```
+
+   `mingw-w64` is only for the Windows-hosted toolchain below.
+
+2. crosstool-ng, from the submodule:
+
+   ```
+   git submodule update --init --recursive sdk/toolchain/libyaul-build-scripts
+   cd sdk/toolchain/libyaul-build-scripts/crosstool-ng
+   ./bootstrap && ./configure --enable-local && make
+   ```
+
+3. The toolchain, built outside the repository (crosstool-ng works in the current folder):
+
+   ```
+   mkdir -p build/toolchain/linux && cd build/toolchain/linux
+   cp ../../../sdk/toolchain/libyaul-build-scripts/configs/sh2eb-elf/native-linux.config .config
+   ../../../sdk/toolchain/libyaul-build-scripts/crosstool-ng/ct-ng build
+   ```
+
+   It installs into `~/.local/x-tools/sh2eb-elf` (the configuration's `CT_PREFIX_DIR`), which is
+   where `sdk/cmake/sh2eb-elf.cmake` looks by default. The source tarballs stay in `~/src`.
+
+## Windows
+
+All measured on 18-11-2026 in WSL Ubuntu 24.04, crosstool-ng from the submodule, GCC 14.3.0,
+binutils 2.44, gdb 16.3, mingw-w64 GCC 13.
+
+1. It is a Canadian build: built on Linux (WSL), runs on Windows, compiles for the SH-2. The Linux
+   toolchain from the section above goes first on the PATH: it was there when this was measured, and
+   whether crosstool-ng needs it is still not confirmed.
+
+   ```
+   export PATH="$HOME/.local/x-tools/sh2eb-elf/bin:$PATH"
+   ```
+
+2. mingw-w64's posix threads variant, without sudo: Ubuntu's `x86_64-w64-mingw32-g++` is the win32
+   variant, which has no std::mutex or std::condition_variable; gdb 16 doesn't compile with it. A
+   folder of links named without the -posix suffix goes first on the PATH:
+
+   ```
+   mkdir -p ~/mingw-posix-shim
+   for f in /usr/bin/x86_64-w64-mingw32-*-posix; do ln -sf "$f" ~/mingw-posix-shim/"$(basename "$f" -posix)"; done
+   export PATH="$HOME/mingw-posix-shim:$PATH"
+   ```
+
+   `x86_64-w64-mingw32-g++ -v` then says "Thread model: posix".
+
+3. The build: the same as Linux with `configs/sh2eb-elf/host-x86_64-w64-mingw32.config` copied to
+   `.config` in its own folder (for example build/toolchain/windows), then `ct-ng build`. About 20
+   minutes. It installs into `~/.local/x-tools/HOST-x86_64-w64-mingw32/sh2eb-elf`.
+
+   ```
+   mkdir -p build/toolchain/windows && cd build/toolchain/windows
+   cp ../../../sdk/toolchain/libyaul-build-scripts/configs/sh2eb-elf/host-x86_64-w64-mingw32.config .config
+   ../../../sdk/toolchain/libyaul-build-scripts/crosstool-ng/ct-ng build
+   ```
+
+4. The LTO plugin, rebuilt with a 64-bit off_t. binutils is configured with _FILE_OFFSET_BITS=64
+   and GCC's lto-plugin is not; on Windows `long` is 32 bits, so the two read the struct they share
+   (ld_plugin_input_file: its offset and filesize are off_t) differently, and the plugin claims
+   nothing: gcc-ar/gcc-nm say "plugin needed to handle lto object", and ld links an LTO object into
+   an empty program with exit 0. (On Linux off_t is always 64 bits, which is why it never shows
+   there.) The commands, from the build folder:
+
+   ```
+   B=.build/HOST-x86_64-w64-mingw32/sh2eb-elf
+   export PATH="$PWD/$B/buildtools/bin:$PATH"
+   make -C $B/build/build-cc-gcc-final/lto-plugin clean
+   make -C $B/build/build-cc-gcc-final/lto-plugin CFLAGS="-O2 -g -pipe -I$PWD/$B/buildtools/complibs-host/include -D_FILE_OFFSET_BITS=64"
+   T=~/.local/x-tools/HOST-x86_64-w64-mingw32/sh2eb-elf
+   for d in libexec/gcc/sh2eb-elf/14.3.0 lib/bfd-plugins; do cp $B/build/build-cc-gcc-final/lto-plugin/.libs/liblto_plugin.dll $T/$d/; x86_64-w64-mingw32-strip $T/$d/liblto_plugin.dll; done
+   ```
+
+5. libwinpthread-1.dll beside the programs that import it: with the posix variant, the tools link
+   it dynamically. Copy /usr/x86_64-w64-mingw32/lib/libwinpthread-1.dll into `bin`,
+   `sh2eb-elf/bin` and `libexec/gcc/sh2eb-elf/14.3.0` of the toolchain (the folders whose .exe
+   import it; `x86_64-w64-mingw32-objdump -p <exe> | grep "DLL Name"` lists them). Without it, on
+   a clean PATH, ar.exe doesn't start and CMake's compiler check fails.
+
+   ```
+   T=~/.local/x-tools/HOST-x86_64-w64-mingw32/sh2eb-elf
+   for d in bin sh2eb-elf/bin libexec/gcc/sh2eb-elf/14.3.0; do cp /usr/x86_64-w64-mingw32/lib/libwinpthread-1.dll $T/$d/; done
+   ```
+
+6. Copy the toolchain to Windows, to `%USERPROFILE%\.local\x-tools\sh2eb-elf`, where
+   sdk/cmake/sh2eb-elf.cmake looks by default (or point SATURN_TOOLCHAIN at it). About 175 MB.
+
+7. The check it passed: hello built on Windows with only CMake and Ninja
+   (`cmake -S sdk -B build/sdk -G Ninja --toolchain cmake/sh2eb-elf.cmake -DSATURN_HOST_TOOLS=build/tools`)
+   gives an A.BIN and IP.BIN identical byte for byte to Linux's, and passes sdk/tests/frame.mjs.
+
+Tried and discarded: putting the flags in crosstool-ng's own host flags instead of step 4 and 5
+(CT_EXTRA_CFLAGS_FOR_HOST="-D_FILE_OFFSET_BITS=64", CT_EXTRA_LDFLAGS_FOR_HOST="-static") fixes LTO
+for single objects but not for archive members: hello's A.BIN came out 73924 bytes instead of
+70796, with 27 LTO partitions instead of 210 and libyaul.a's members linked as regular code. Which
+of the two flags does it is not isolated. And -static didn't reach binutils (ar.exe and ld.exe
+still imported libwinpthread-1.dll). It is in `docs/decisions.md`'s dead hypotheses.
+
+## macOS
+
+crosstool-ng runs on macOS with Homebrew's packages; libyaul has no configuration for it yet. It
+comes with #19.

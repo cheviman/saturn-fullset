@@ -1,0 +1,215 @@
+# Name:         saturn.cmake
+# Description:  saturn_add_disc(): a Saturn program and its bootable disc image, as libyaul's make
+#               files make them (build.pre.mk, build.post.bin.mk, build.post.iso-cue.mk, make-ip),
+#               with no shell.
+# Version:      0.1.0
+# Created:      17-11-2026
+# Modified:     17-11-2026
+# Author:       Sebastian Toyos
+
+# Included after libyaul.cmake, which sets LIBYAUL_DIR, SATURN_YAUL_STAGE, the LIBYAUL_FLAGS_* lists
+# and the target yaul_stage.
+#
+#   saturn_add_disc(<name>
+#   	SOURCES <files>...                # required
+#   	[FILES <files>...]                # more files for the disc's root (8.3 names)
+#   	[IP_TITLE <text>]                 # default: <name>
+#   	[IP_VERSION V1.000] [IP_RELEASE_DATE 19940101] [IP_AREAS JTUBKAEL] [IP_PERIPHERALS JAMKST]
+#   	[IP_MASTER_STACK_ADDR 0x06004000] [IP_SLAVE_STACK_ADDR 0x06001E00]
+#   	[IP_1ST_READ_ADDR 0x06004000] [IP_1ST_READ_SIZE 0])
+#
+# The IP defaults are those of libyaul's example template (libyaul-examples/_template/Makefile).
+# Writes <name>.elf, <name>.bin, <name>.map, <name>.iso and <name>.cue in the current binary folder.
+
+include_guard(GLOBAL)
+
+# Inside a function CMAKE_CURRENT_LIST_DIR is the caller's folder, not this one.
+set(_SATURN_CMAKE_DIR "${CMAKE_CURRENT_LIST_DIR}")
+
+if(CMAKE_HOST_WIN32)
+	set(_saturn_host_exe ".exe")
+else()
+	set(_saturn_host_exe "")
+endif()
+set(SATURN_AS "${SATURN_TOOLCHAIN}/bin/sh2eb-elf-as${_saturn_host_exe}")
+
+# What build.pre.mk gives a program's compile: SH_CFLAGS (-std=c11 -Wbad-function-cast and its own
+# SH_CFLAGS_shared, below: not the library's env.mk list) and SH_CXXFLAGS (-std=c++17, the C++ list and
+# the same shared list). yaul.specs at compile adds -m2 -mb -flto -ffunction-sections and the rest, and
+# the assembler's --isa=sh2 --big; -B is where gcc looks for the specs files. build.pre.mk sets no -O:
+# libyaul's examples add -O2 in their own Makefile, which Release does here (LIBYAUL_FLAGS_RELEASE).
+# yaul-main.specs only changes the link, so it goes on the link line (saturn_add_disc).
+set(SATURN_PROGRAM_FLAGS
+	-W
+	-Wall
+	-Wduplicated-branches
+	-Wduplicated-cond
+	-Wextra
+	-Winit-self
+	-Wmissing-include-dirs
+	-Wno-format
+	-Wno-main
+	-Wnull-dereference
+	-Wshadow
+	-Wstrict-aliasing
+	-Wunused
+	-Wunused-parameter
+	-save-temps=obj)
+set(SATURN_PROGRAM_FLAGS_CXX
+	-std=c++17
+	-fno-exceptions
+	-fno-rtti
+	-fno-unwind-tables
+	-fno-asynchronous-unwind-tables
+	-fno-threadsafe-statics
+	-fno-use-cxa-atexit)
+if(NOT TARGET saturn_program)
+	add_library(saturn_program INTERFACE)
+	add_dependencies(saturn_program yaul_stage)
+	# The stage's include/ stands for the compiler's own include folder, where libyaul installs yaul.h
+	# and its libc; include/yaul/ is what build.yaul.mk adds for a program (YAUL_CFLAGS_shared, as -I),
+	# since yaul.h includes its headers by their bare names (<bios.h>).
+	target_include_directories(saturn_program SYSTEM INTERFACE "${SATURN_YAUL_STAGE}/include")
+	target_include_directories(saturn_program INTERFACE "${SATURN_YAUL_STAGE}/include/yaul")
+	target_compile_options(saturn_program INTERFACE
+		"$<$<COMPILE_LANGUAGE:C,ASM>:-std=c11;-Wbad-function-cast>"
+		"$<$<COMPILE_LANGUAGE:CXX>:${SATURN_PROGRAM_FLAGS_CXX}>"
+		${SATURN_PROGRAM_FLAGS}
+		"$<IF:$<CONFIG:Debug>,${LIBYAUL_FLAGS_DEBUG},${LIBYAUL_FLAGS_RELEASE}>"
+		"-B${SATURN_YAUL_STAGE}/lib"
+		"-specs=yaul.specs")
+	# build.pre.mk's SH_LDFLAGS.
+	target_link_options(saturn_program INTERFACE
+		"-B${SATURN_YAUL_STAGE}/lib"
+		"-L${SATURN_YAUL_STAGE}/lib"
+		-static
+		-Wl,--gc-sections)
+endif()
+
+function(saturn_add_disc name)
+	cmake_parse_arguments(PARSE_ARGV 1 arg ""
+		"IP_TITLE;IP_VERSION;IP_RELEASE_DATE;IP_AREAS;IP_PERIPHERALS;IP_MASTER_STACK_ADDR;IP_SLAVE_STACK_ADDR;IP_1ST_READ_ADDR;IP_1ST_READ_SIZE"
+		"SOURCES;FILES")
+	if(NOT arg_SOURCES)
+		message(FATAL_ERROR "saturn_add_disc(${name}): SOURCES is required")
+	endif()
+	if(arg_UNPARSED_ARGUMENTS)
+		message(FATAL_ERROR "saturn_add_disc(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
+	endif()
+	foreach(_pair IN ITEMS "IP_TITLE=${name}" "IP_VERSION=V1.000" "IP_RELEASE_DATE=19940101"
+			"IP_AREAS=JTUBKAEL" "IP_PERIPHERALS=JAMKST" "IP_MASTER_STACK_ADDR=0x06004000"
+			"IP_SLAVE_STACK_ADDR=0x06001E00" "IP_1ST_READ_ADDR=0x06004000" "IP_1ST_READ_SIZE=0")
+		string(FIND "${_pair}" "=" _eq)
+		string(SUBSTRING "${_pair}" 0 ${_eq} _key)
+		math(EXPR _eq "${_eq} + 1")
+		string(SUBSTRING "${_pair}" ${_eq} -1 _default)
+		if(NOT DEFINED arg_${_key})
+			set(arg_${_key} "${_default}")
+		endif()
+	endforeach()
+
+	set(_out "${CMAKE_CURRENT_BINARY_DIR}")
+	set(_bin "${_out}/${name}.bin")
+	set(_ip_dir "${_out}/${name}.ip")
+	set(_cd_dir "${_out}/${name}.cd")
+	set(_iso "${_out}/${name}.iso")
+	set(_cue "${_out}/${name}.cue")
+
+	# a. The program. The specs in build.post.bin.mk's order: SH_SPECS (yaul.specs, yaul-main.specs),
+	# then SH_CXX_SPECS; yaul-main-c++.specs adds c++-support to the start files yaul-main.specs set
+	# (%(old_startfile)), so it has to come last, on the target and not through the interface.
+	add_executable(${name} ${arg_SOURCES})
+	set_target_properties(${name} PROPERTIES SUFFIX ".elf")
+	target_link_libraries(${name} PRIVATE saturn_program)
+	# yaul-stage.specs goes right after yaul.specs, whose link spec it wraps (it says why).
+	set(_specs -specs=yaul.specs "-specs=${_SATURN_CMAKE_DIR}/yaul-stage.specs" -specs=yaul-main.specs)
+	foreach(_src IN LISTS arg_SOURCES)
+		if(_src MATCHES "\\.(cpp|cxx|cc)$")
+			list(APPEND _specs -specs=yaul-main-c++.specs)
+			break()
+		endif()
+	endforeach()
+	# The stacks' tops are the IP.BIN's (ip.bin.mk's SH_DEFSYMS): crt0.sx loads ___master_stack and the
+	# slave's entry ___slave_stack, and nothing else defines them.
+	target_link_options(${name} PRIVATE ${_specs} "-Wl,-Map,${_out}/${name}.map"
+		"-Wl,--defsym=___master_stack=${arg_IP_MASTER_STACK_ADDR}"
+		"-Wl,--defsym=___slave_stack=${arg_IP_SLAVE_STACK_ADDR}")
+
+	# b. The binary the IP.BIN's loader reads to 0x06004000.
+	add_custom_command(OUTPUT "${_bin}"
+		COMMAND "${CMAKE_OBJCOPY}" -O binary "$<TARGET_FILE:${name}>" "${_bin}"
+		DEPENDS ${name}
+		COMMENT "Binary ${name}.bin"
+		VERBATIM)
+
+	# c. The IP.BIN: libyaul's ip.sx filled in as make-ip fills it, assembled and linked with ip.specs
+	# (ip.x makes it a raw binary at 0x06002000). The .incbin files are found through -I.
+	add_custom_command(OUTPUT "${_ip_dir}/IP.BIN"
+		COMMAND "${CMAKE_COMMAND}" -E make_directory "${_ip_dir}"
+		COMMAND "${CMAKE_COMMAND}"
+			"-DIP_SX_IN=${LIBYAUL_DIR}/libyaul/ip/ip.sx"
+			"-DIP_SX_OUT=${_ip_dir}/ip.sx"
+			"-DFIRST_READ_BINARY=${_bin}"
+			"-DIP_VERSION=${arg_IP_VERSION}"
+			"-DIP_RELEASE_DATE=${arg_IP_RELEASE_DATE}"
+			"-DIP_AREAS=${arg_IP_AREAS}"
+			"-DIP_PERIPHERALS=${arg_IP_PERIPHERALS}"
+			"-DIP_TITLE=${arg_IP_TITLE}"
+			"-DIP_MASTER_STACK_ADDR=${arg_IP_MASTER_STACK_ADDR}"
+			"-DIP_SLAVE_STACK_ADDR=${arg_IP_SLAVE_STACK_ADDR}"
+			"-DIP_1ST_READ_ADDR=${arg_IP_1ST_READ_ADDR}"
+			"-DIP_1ST_READ_SIZE=${arg_IP_1ST_READ_SIZE}"
+			-P "${_SATURN_CMAKE_DIR}/saturn_make_ip.cmake"
+		COMMAND "${SATURN_AS}" --fatal-warnings "-I${LIBYAUL_DIR}/libyaul/ip" -o "${_ip_dir}/ip.o" "${_ip_dir}/ip.sx"
+		COMMAND "${CMAKE_C_COMPILER}" -nostdlib -m2 -mb -nostartfiles "-B${SATURN_YAUL_STAGE}/lib" -specs=ip.specs
+			"-Wl,-Map,${_ip_dir}/IP.BIN.map" "${_ip_dir}/ip.o" -o "${_ip_dir}/IP.BIN"
+		DEPENDS "${_bin}" "${LIBYAUL_DIR}/libyaul/ip/ip.sx" "${_SATURN_CMAKE_DIR}/saturn_make_ip.cmake"
+		COMMENT "IP.BIN of ${name}"
+		VERBATIM)
+
+	# d. The disc's root (build.post.iso-cue.mk): the binary as A.BIN, the program's files, and ABS.TXT,
+	# BIB.TXT and CPY.TXT holding "empty" when the program brings none (the PVD names them).
+	set(_files "")
+	set(_names "")
+	foreach(_file IN LISTS arg_FILES)
+		get_filename_component(_file "${_file}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+		get_filename_component(_fname "${_file}" NAME)
+		list(APPEND _files "${_file}")
+		list(APPEND _names "${_fname}")
+	endforeach()
+	foreach(_txt IN ITEMS ABS.TXT BIB.TXT CPY.TXT)
+		if(NOT _txt IN_LIST _names)
+			set(_default "${_out}/${name}.default/${_txt}")
+			file(WRITE "${_default}" "empty\n")
+			list(APPEND _files "${_default}")
+		endif()
+	endforeach()
+	add_custom_command(OUTPUT "${_cd_dir}/A.BIN"
+		COMMAND "${CMAKE_COMMAND}" -E rm -rf "${_cd_dir}"
+		COMMAND "${CMAKE_COMMAND}" -E make_directory "${_cd_dir}"
+		COMMAND "${CMAKE_COMMAND}" -E copy "${_bin}" "${_cd_dir}/A.BIN"
+		COMMAND "${CMAKE_COMMAND}" -E copy ${_files} "${_cd_dir}"
+		DEPENDS "${_bin}" ${_files}
+		COMMENT "Disc folder of ${name}"
+		VERBATIM)
+
+	# e. The image and its cue, with the arguments of libyaul's make-iso and make-cue.
+	find_program(SATURN_SATDISC satdisc HINTS "${SATURN_HOST_TOOLS}" ENV SATURN_HOST_TOOLS)
+	if(NOT SATURN_SATDISC)
+		message(FATAL_ERROR "satdisc not found: build the host tools first (tools/README.md) and pass "
+			"-DSATURN_HOST_TOOLS=<their build folder>")
+	endif()
+	if(IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/audio-tracks")
+		set(_audio "${CMAKE_CURRENT_SOURCE_DIR}/audio-tracks")
+	else()
+		set(_audio "${_out}/${name}.audio")
+		file(MAKE_DIRECTORY "${_audio}")
+	endif()
+	add_custom_command(OUTPUT "${_iso}" "${_cue}"
+		COMMAND "${SATURN_SATDISC}" iso "${_cd_dir}" "${_ip_dir}/IP.BIN" "${_out}" "${name}"
+		COMMAND "${SATURN_SATDISC}" cue "${_audio}" "${_iso}"
+		DEPENDS "${_cd_dir}/A.BIN" "${_ip_dir}/IP.BIN" "${SATURN_SATDISC}"
+		COMMENT "Disc image ${name}.iso"
+		VERBATIM)
+	add_custom_target(${name}_disc ALL DEPENDS "${_iso}" "${_cue}")
+endfunction()
