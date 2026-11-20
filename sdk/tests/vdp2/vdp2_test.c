@@ -3,8 +3,9 @@
  *    Description:  Host-side test for Janus's VDP2 scroll screen setters: checks that a scroll screen
  *                  set as cells after being set as a bitmap leaves the same register shadow as a screen
  *                  set as cells from the start, catching issue #78 (a scroll screen not reset going
- *                  from bitmap to cell format).
- *    Version:      0.1.0
+ *                  from bitmap to cell format) and #93 (RBG0's plane size written into PLSZ's
+ *                  screen-over bits).
+ *    Version:      0.2.0
  *    Created:      20-11-2026
  *    Modified:     20-11-2026
  *    Author:       Sebastian Toyos
@@ -79,11 +80,9 @@ static void fill_cells_b(vdp2_scrn_cell_format_t *fmt, vdp2_scrn_normal_map_t *m
 	map->plane_d = VDP2_VRAM_ADDR(2, 0x01800);
 }
 
-// The three ways RBG0 is named to the setters.
-#define SCRN_RBG0_ANY	(VDP2_SCRN_RBG0 | VDP2_SCRN_RBG0_PA | VDP2_SCRN_RBG0_PB)
-
 // Cells A: a different cell format, used to verify that re-setting cells from a different cell format
-// also produces the correct shadow.
+// also produces the correct shadow. 2x2 planes on every screen: a plane size written outside the bits
+// cells B's 1x1 clears stays behind (#93, RBG0's size landing in PLSZ's screen-over bits).
 static void fill_cells_a(vdp2_scrn_cell_format_t *fmt, vdp2_scrn_normal_map_t *map, vdp2_scrn_t scrn) {
 	memset(fmt, 0, sizeof *fmt);
 	memset(map, 0, sizeof *map);
@@ -92,10 +91,7 @@ static void fill_cells_a(vdp2_scrn_cell_format_t *fmt, vdp2_scrn_normal_map_t *m
 	fmt->char_size = VDP2_SCRN_CHAR_SIZE_2X2;
 	fmt->pnd_size = 2;
 	fmt->aux_mode = VDP2_SCRN_AUX_MODE_1;
-	//? #93: vdp2_scrn_plane_size_set writes RBG0's plane size into PLSZ's screen-over bits (10-11,
-	//  14-15), which the 1x1 planes of cells B never clear. Until it is fixed RBG0 keeps cells B's 1x1
-	//  planes here, so its 'cells after cells' measures what the other fields leave and not #93.
-	fmt->plane_size = ((scrn & SCRN_RBG0_ANY) != 0) ? VDP2_SCRN_PLANE_SIZE_1X1 : VDP2_SCRN_PLANE_SIZE_2X2;
+	fmt->plane_size = VDP2_SCRN_PLANE_SIZE_2X2;
 	fmt->cpd_base = VDP2_VRAM_ADDR(3, 0x04000);
 	fmt->palette_base = VDP2_CRAM_ADDR(0x0300);
 	map->plane_a = VDP2_VRAM_ADDR(1, 0x08000);
