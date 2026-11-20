@@ -73,6 +73,12 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `L""` and `U""` literals itself, and another type would make every wide string a mismatch. libyaul
   had already picked i386 (`-m32` in its compile database); `long double` and the macros were what it
   missed.
+- **memb_free refuses a block inside a run that is not its first** (Sebas, 19-11-2026, #87): it returns
+  -1 and changes nothing, as for an address outside the pool, instead of freeing the whole run from its
+  head, which would hide the caller's mistake. Either choice needed the refs to change: libyaul writes
+  the run's length into every block of a run, so with two adjacent runs of the same length a block
+  inside one reads exactly like a head. Now only the head holds the length and the blocks after it hold
+  `MEMB_REF_TAIL`; `memb_alloc` only asks whether a ref is 0, so it is unaffected.
 - **The implementation side reads Sega's hardware manuals for hardware facts** (Sebas, 18-11-2026,
   #36: "para saber las macros, rompela"). The SMPC User's Manual (ST-169-R1) and Sega's peripheral
   bulletins (Sattechs) were read to get the controller ports' IDs, byte layouts and INTBACK timing; only
