@@ -24,6 +24,8 @@ against Sega's manuals by the spec side of the clean room (see `cleanroom.md`).
 | **libyaul** | Open, MIT, branch `develop`, last change 23-10-2025 | The only one open end to end. Low level |
 | **libyaul-examples** | 48 examples, branch `develop`, last change 05-03-2025; **no LICENSE file**, though its sources point to one | Janus's compile test (#88). 16 need builtin assets (#89), 2 their own specs (#90) |
 | **libyaul-gdbstub** | MIT, last change 22-10-2022 | gdb stub for the SH-2, transport left to the program; software breakpoints only, UBC not done (#91) |
+| **libgimbal** | MIT, C17, last change 25-10-2026 | Extended standard library for consoles (Dreamcast, GameCube, PSP): containers, strings, allocators, a GObject-style type system and a unit-test framework. Janus's GCC 14.3 defines `__sh__` and no `__DREAMCAST__`, so it lands on the bare SuperH path with no platform; its core takes threads (tinycthread) in the type registry, the quarks and the logger, and the Saturn has no OS: it needs a Saturn platform, threadless or on libfiber. RAM it takes out of the 2 MB: not measured (#95) |
+| **sh4zam** | MIT, last change 20-11-2026 | Float linear algebra built on the Dreamcast SH-4's FPU (`fsca`, `fsrra`, `fipr`, `ftrv`, the XMTRX back bank). **The SH-2 has no FPU**: Janus's GCC defines `__sh__`, which sh4zam reads as SH4, and without `__SH4_SINGLE__` it falls to its C backend on `float`, that is libgcc soft float. What carries over is the API shape and its tests, on libgimbal's test framework with cglm as the reference; a Saturn backend is fixed point, over gamemath (fix16 vec, mat33, mat43, quat) and the DIVU (#96) |
 | **Jo Engine** | Very active (v2025.1, docs 2026.11.1, serial link cable in 10-2025) | Runs on top of SGL |
 | **SaturnRingLib** | Public since 04-2025, modern C++ | Runs on top of SGL |
 | **SaturnSDK** | Build scripts for GCC sh2-elf | Used by the others |
@@ -124,6 +126,8 @@ ones depend on SGL.
 - libyaul-gdbstub: https://github.com/yaul-org/libyaul-gdbstub — fork: https://github.com/cheviman/libyaul-gdbstub
 - libssusb: https://github.com/yaul-org/libssusb — fork: https://github.com/cheviman/libssusb
 - ssshell: https://github.com/yaul-org/ssshell — fork: https://github.com/cheviman/ssshell
+- libgimbal: https://github.com/gyrovorbis/libgimbal — fork: https://github.com/cheviman/libgimbal
+- sh4zam: https://github.com/gyrovorbis/sh4zam — fork: https://github.com/cheviman/sh4zam
 - Jo Engine: https://jo-engine.org/ — serial cable: https://www.segasaturnshiro.com/2025/10/17/serial-link-cable-support-added-to-joengine/
 - SaturnRingLib: https://www.segasaturnshiro.com/2025/04/01/saturn-ring-library-releases-to-the-public/
 - SaturnSDK GCC: https://relatedrepos.com/gh/SaturnSDK/Saturn-SDK-GCC-SH2
