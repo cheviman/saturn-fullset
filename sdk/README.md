@@ -105,7 +105,9 @@ with libjanus's flags and specs, links with its crt0 and linker script, makes th
 `FILES`...) are in [`cmake/saturn.cmake`](cmake/saturn.cmake). Options a program adds with
 `target_compile_options` after `saturn_add_disc` come after libjanus's on its compile line, so its own
 `-O` is the one in effect; a program that sets none is built with libjanus's Release flags (`-O2`), or
-Debug's (`-Og`). `saturn_add_asset(<program> <file.png> FORMAT rgb555)`
+Debug's (`-Og`). A C++ program (`.cpp`, `.cxx`, `.cc` or `.C` sources) is linked with gcc, as
+libjanus's make files link it, with c++-support in place of a libstdc++ the toolchain doesn't have.
+`saturn_add_asset(<program> <file.png> FORMAT rgb555)`
 converts a PNG with satasset into a `<name>.h` the program includes, and converts it again whenever the
 PNG changes. Inside the repository, the samples
 call it with no `find_package`: `sdk/CMakeLists.txt` has already included it.
@@ -156,6 +158,13 @@ line, while a program that sets none keeps libjanus's:
 
 ```
 python3 sdk/tests/program_flags.py build/sdk
+```
+
+And that a C++ program links with gcc, the specs in libjanus's order and no library g++ adds, beside a C
+one as the control:
+
+```
+python3 sdk/tests/cxx_link.py build/sdk
 ```
 
 The check of libjanus's arena and memb allocators, built with the PC's own compiler apart from the

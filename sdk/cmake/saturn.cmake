@@ -2,7 +2,7 @@
 # Description:  saturn_add_disc(): a Saturn program and its bootable disc image, as libjanus's make
 #               files make them (build.pre.mk, build.post.bin.mk, build.post.iso-cue.mk, make-ip),
 #               with no shell; saturn_add_asset(): a source asset the build converts into the program.
-# Version:      0.2.2
+# Version:      0.2.3
 # Created:      17-11-2026
 # Modified:     20-11-2026
 # Author:       Sebastian Toyos
@@ -159,7 +159,13 @@ function(saturn_add_disc name)
 	# then SH_CXX_SPECS; janus-main-c++.specs adds c++-support to the start files janus-main.specs set
 	# (%(old_startfile)), so it has to come last, on the target and not through the interface.
 	add_executable(${name} ${arg_SOURCES})
-	set_target_properties(${name} PROPERTIES SUFFIX ".elf")
+	# Linked with gcc, C++ or not: build.post.bin.mk links every program with SH_LD, which build.pre.mk
+	# sets to gcc. CMake would link a program with C++ sources with g++, which adds -lstdc++ and -lm, and
+	# the toolchain has neither (#98); what a C++ program needs of them (operator new and delete,
+	# __cxa_pure_virtual) c++-support gives it. A C link of C++ sources still gets CMake's
+	# CMAKE_CXX_IMPLICIT_LINK_LIBRARIES, empty here: the compiler checks build a static library
+	# (sh2eb-elf.cmake), so CMake sees no link to read them from. sdk/tests/cxx_link.py fails if one shows up.
+	set_target_properties(${name} PROPERTIES SUFFIX ".elf" LINKER_LANGUAGE C)
 	target_link_libraries(${name} PRIVATE saturn_program)
 	# Janus's compile options as the program's first own ones: what the caller adds to it after this call
 	# comes after them on the compile line, so its own -O wins (#100).
@@ -168,8 +174,10 @@ function(saturn_add_disc name)
 	# janus-stage.specs goes right after janus.specs, whose link spec it wraps (it says why).
 	set(_specs -specs=janus.specs "-specs=${CMAKE_CURRENT_FUNCTION_LIST_DIR}/janus-stage.specs"
 		-specs=janus-main.specs)
+	# build.post.bin.mk's SH_SRCS_CXX: .cxx, .cpp, .cc and .C, which CMake compiles as C++ too. MATCHES is
+	# case-sensitive, so .c stays C.
 	foreach(_src IN LISTS arg_SOURCES)
-		if(_src MATCHES "\\.(cpp|cxx|cc)$")
+		if(_src MATCHES "\\.(cxx|cpp|cc|C)$")
 			list(APPEND _specs -specs=janus-main-c++.specs)
 			break()
 		endif()
