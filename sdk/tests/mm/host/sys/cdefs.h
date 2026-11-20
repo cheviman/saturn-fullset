@@ -1,0 +1,63 @@
+/**
+ *    Name:         cdefs.h
+ *    Description:  The few of Janus's sys/cdefs.h macros that arena.c, memb.c and their headers use, for
+ *                  building them on the PC (mm_test): Janus's own cdefs.h is written for GCC on the SH-2,
+ *                  and MSVC knows none of its attributes.
+ *    Version:      0.1.1
+ *    Created:      19-11-2026
+ *    Modified:     19-11-2026
+ *    Author:       Sebastian Toyos
+ */
+
+#ifndef MM_TEST_SYS_CDEFS_H
+#define MM_TEST_SYS_CDEFS_H
+
+// This file stands first on the include path, so the host's own headers find it too: glibc's stdio.h
+// and string.h need glibc's sys/cdefs.h (__THROW, __nonnull...), and without it they don't parse. Where
+// the host has one (glibc, macOS), it comes first and only Janus's missing macros are added on top.
+// MSVC has none.
+#if defined(__GNUC__) && defined(__has_include_next)
+#if __has_include_next(<sys/cdefs.h>)
+#include_next <sys/cdefs.h>
+#endif
+#endif
+
+#ifndef __BEGIN_DECLS
+#ifdef __cplusplus
+#define __BEGIN_DECLS	extern "C" {
+#define __END_DECLS	}
+#else
+#define __BEGIN_DECLS
+#define __END_DECLS
+#endif
+#endif
+
+#ifndef __CONCAT1
+#define __CONCAT1(x, y)	x ## y
+#endif
+#ifndef __CONCAT
+#define __CONCAT(x, y)	__CONCAT1(x, y)
+#endif
+
+// Attributes that change nothing the test measures: memb_ref_t is one uint16_t, so packing it is a
+// no-op, and the test builds its pools itself (MEMB, the only user of __aligned, is not used).
+#if defined(__GNUC__)
+#ifndef __packed
+#define __packed	__attribute__((__packed__))
+#endif
+#ifndef __aligned
+#define __aligned(x)	__attribute__((__aligned__(x)))
+#endif
+// Janus writes it after the declarator (memb.c's _block_index_wrap), where glibc's form, which starts
+// with __inline, is a syntax error. glibc's C headers use it only in their _FORTIFY_SOURCE wrappers,
+// which the test's CMakeLists.txt turns off.
+#undef __always_inline
+#define __always_inline	__attribute__((__always_inline__))
+#else
+#define __packed
+#define __aligned(x)
+// Inlining is a hint the host compiler may take or not.
+#define __always_inline
+#endif
+
+#endif

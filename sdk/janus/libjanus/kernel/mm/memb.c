@@ -164,48 +164,45 @@ memb_contiguous_alloc(memb_t *memb, uint32_t count)
         return memb_alloc(memb);
     }
 
-    /* Are we full? */
-    if (memb->alloc_count == memb->count) {
+    /* Not enough free blocks left */
+    if (count > (memb->count - memb->alloc_count)) {
         return NULL;
     }
 
-    uint32_t prev_index;
-    prev_index = 0;
-    uint32_t next_index;
-    next_index = memb->next_index;
+    /*
+     * Start where the last allocation or free left off, as memb_alloc does,
+     * then look before it.
+     */
+    for (uint32_t pass = 0; pass < 2; pass++) {
+        const uint32_t first = (pass == 0) ? memb->next_index : 0;
+        uint32_t contiguous_count = 0;
 
-    for (uint32_t contiguous_count = 0; ; ) {
-        if (memb->refs[next_index].count == 0) {
-            contiguous_count++;
-        }
+        for (uint32_t index = first; index < memb->count; index++) {
+            if (memb->refs[index].count != 0) {
+                contiguous_count = 0;
+            } else {
+                contiguous_count++;
+            }
 
-        if (contiguous_count == count) {
-            break;
-        }
+            if (contiguous_count == count) {
+                const uint32_t start_index = index - (count - 1);
 
-        prev_index = next_index;
-        next_index = _block_index_wrap(memb, next_index + 1);
+                for (uint32_t i = start_index; i <= index; i++) {
+                    memb->refs[i].count = count;
+                }
 
-        /* Case for when the next index is wrapped to the beginning
-         * array */
-        if ((contiguous_count > 0) && (next_index < prev_index)) {
-            return NULL;
+                memb->next_index = _block_index_wrap(memb, index + 1);
+                memb->alloc_count += count;
+
+                void * const block = (void *)((uintptr_t)memb->pool +
+                  (start_index * memb->size));
+
+                return block;
+            }
         }
     }
 
-    const uint32_t start_index = next_index - (count - 1);
-
-    for (uint32_t i = start_index; i <= next_index; i++) {
-        memb->refs[i].count = count;
-    }
-
-    memb->next_index = _block_index_wrap(memb, next_index + 1);
-    memb->alloc_count += count;
-
-    void * const block = (void *)((uintptr_t)memb->pool +
-      (start_index * memb->size));
-
-    return block;
+    return NULL;
 }
 
 /*

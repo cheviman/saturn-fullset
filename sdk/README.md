@@ -13,7 +13,7 @@ come on top of this (the SDK milestone's issues).
 | `cmake/` | the toolchain file, libjanus's build in CMake, and `saturn_add_disc` |
 | `samples/` | the samples, each one with the `expected*.json` its frame is checked against |
 | `template/` | what `janus new` copies into a new project (`.in` files get the project's name, title and Janus's folder) |
-| `tests/` | the checks: `frame.mjs` boots a disc in htmlsaturn's headless and checks its frame |
+| `tests/` | the checks: `frame.mjs` boots a disc in htmlsaturn's headless and checks its frame; `mm/` builds Janus's allocators on the PC and checks their contract |
 
 ## From nothing to a disc
 
@@ -125,6 +125,16 @@ The check that an install builds what the repository builds:
 
 ```
 python3 sdk/tests/new_project.py <folder> build/sdk/samples/hello
+```
+
+The check of libjanus's arena and memb allocators, built with the PC's own compiler apart from the
+Saturn build: every block they hand out lies inside its buffer, is aligned, and never overlaps another
+live one ([`tests/mm/mm_test.c`](tests/mm/mm_test.c)):
+
+```
+cmake -S sdk/tests/mm -B build/mm
+cmake --build build/mm --config Release
+ctest --test-dir build/mm -C Release --output-on-failure
 ```
 
 ## The IP.BIN
