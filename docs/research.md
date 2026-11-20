@@ -22,6 +22,8 @@ against Sega's manuals by the spec side of the clean room (see `cleanroom.md`).
 | what | state | note |
 |---|---|---|
 | **libyaul** | Open, MIT, branch `develop`, last change 23-10-2025 | The only one open end to end. Low level |
+| **libyaul-examples** | 48 examples, branch `develop`, last change 05-03-2025; **no LICENSE file**, though its sources point to one | Janus's compile test (#88). 16 need builtin assets (#89), 2 their own specs (#90) |
+| **libyaul-gdbstub** | MIT, last change 22-10-2022 | gdb stub for the SH-2, transport left to the program; software breakpoints only, UBC not done (#91) |
 | **Jo Engine** | Very active (v2025.1, docs 2026.11.1, serial link cable in 10-2025) | Runs on top of SGL |
 | **SaturnRingLib** | Public since 04-2025, modern C++ | Runs on top of SGL |
 | **SaturnSDK** | Build scripts for GCC sh2-elf | Used by the others |
@@ -58,6 +60,11 @@ ones depend on SGL.
   only, connection problems).
 - **Dev carts:** Antime's USB cart (open, andersm/usbcart, unchanged since 2020) and the Pseudo
   Saturn Kai one (discontinued). **None with Wi-Fi.** libyaul has a USB cart driver.
+- **The PC side of the carts:** **libssusb** (MIT, last change 16-03-2023) drives the USB cart and
+  the DataLink (two revisions, red at 375000 baud and green at 288000), both FTDI 0403:6001 through
+  libftdi1; **ssshell** (MIT, 12-11-2023) is a shell on top: upload, download, exec. Built with
+  meson, which reads the version with `cat`. Where the DataLink plugs into the console: not found
+  yet. Reused for our link (#92).
 - **NetLink:** played online today with the **original modem** plus a tunnel on a PC or DreamPi.
   SAROO can't be used with it because both need the cartridge port.
 - **Link cable over the network:** found nothing.
@@ -113,6 +120,10 @@ ones depend on SGL.
 ## Sources
 
 - libyaul: https://github.com/yaul-org/libyaul
+- libyaul-examples: https://github.com/yaul-org/libyaul-examples — fork: https://github.com/cheviman/libyaul-examples
+- libyaul-gdbstub: https://github.com/yaul-org/libyaul-gdbstub — fork: https://github.com/cheviman/libyaul-gdbstub
+- libssusb: https://github.com/yaul-org/libssusb — fork: https://github.com/cheviman/libssusb
+- ssshell: https://github.com/yaul-org/ssshell — fork: https://github.com/cheviman/ssshell
 - Jo Engine: https://jo-engine.org/ — serial cable: https://www.segasaturnshiro.com/2025/10/17/serial-link-cable-support-added-to-joengine/
 - SaturnRingLib: https://www.segasaturnshiro.com/2025/04/01/saturn-ring-library-releases-to-the-public/
 - SaturnSDK GCC: https://relatedrepos.com/gh/SaturnSDK/Saturn-SDK-GCC-SH2
