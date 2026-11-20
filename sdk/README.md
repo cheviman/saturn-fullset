@@ -107,6 +107,20 @@ converts a PNG with satasset into a `<name>.h` the program includes, and convert
 PNG changes. Inside the repository, the samples
 call it with no `find_package`: `sdk/CMakeLists.txt` has already included it.
 
+A project can also keep this repository as a submodule and add `sdk/` to its own build, with no install.
+It configures with the repository's toolchain file and `SATURN_HOST_TOOLS`, as the repository's own build
+does, and `-DSATURN_BUILD_SAMPLES=OFF` leaves the samples out:
+
+```cmake
+cmake_minimum_required(VERSION 3.21)
+project(mygame LANGUAGES C CXX ASM)
+add_subdirectory(saturn-fullset/sdk janus)
+saturn_add_disc(mygame
+	SOURCES main.c
+	IP_TITLE "MY GAME"
+)
+```
+
 ### clangd
 
 A new project works in any editor that speaks clangd, with nothing to set in the editor: the preset
@@ -125,6 +139,13 @@ The check that an install builds what the repository builds:
 
 ```
 python3 sdk/tests/new_project.py <folder> build/sdk/samples/hello
+```
+
+And that a project outside `sdk/` that adds it with `add_subdirectory` builds it too, configured as the
+repository's build was:
+
+```
+python3 sdk/tests/subdir_project.py build/sdk
 ```
 
 The check of libjanus's arena and memb allocators, built with the PC's own compiler apart from the

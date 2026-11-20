@@ -2,9 +2,9 @@
 # Description:  saturn_add_disc(): a Saturn program and its bootable disc image, as libjanus's make
 #               files make them (build.pre.mk, build.post.bin.mk, build.post.iso-cue.mk, make-ip),
 #               with no shell; saturn_add_asset(): a source asset the build converts into the program.
-# Version:      0.2.0
+# Version:      0.2.1
 # Created:      17-11-2026
-# Modified:     18-11-2026
+# Modified:     20-11-2026
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -37,9 +37,6 @@
 
 include_guard(GLOBAL)
 
-# Inside a function CMAKE_CURRENT_LIST_DIR is the caller's folder, not this one.
-set(_SATURN_CMAKE_DIR "${CMAKE_CURRENT_LIST_DIR}")
-
 foreach(_var IN ITEMS SATURN_JANUS_STAGE SATURN_IP_SX SATURN_IP_DIR)
 	if(NOT ${_var})
 		message(FATAL_ERROR "saturn.cmake: ${_var} is not set")
@@ -54,6 +51,15 @@ else()
 	set(_saturn_host_exe "")
 endif()
 set(SATURN_AS "${SATURN_TOOLCHAIN}/bin/sh2eb-elf-as${_saturn_host_exe}")
+
+# A function sees the variables of the folder that calls it, not those of the folder that included this
+# file. A project that adds sdk/ with add_subdirectory calls saturn_add_disc from a folder of its own, where
+# these three are empty (#99): they go in global properties, which every folder sees, and saturn_add_disc
+# reads them back under the same names. SATURN_JANUS_STAGE, SATURN_TOOLCHAIN and SATURN_HOST_TOOLS are cache
+# variables, global already; this file's own folder is CMAKE_CURRENT_FUNCTION_LIST_DIR.
+foreach(_var IN ITEMS SATURN_IP_SX SATURN_IP_DIR SATURN_AS)
+	set_property(GLOBAL PROPERTY ${_var} "${${_var}}")
+endforeach()
 
 # What build.pre.mk gives a program's compile: SH_CFLAGS (-std=c11 -Wbad-function-cast and its own
 # SH_CFLAGS_shared, below: not the library's env.mk list) and SH_CXXFLAGS (-std=c++17, the C++ list and
@@ -131,6 +137,10 @@ function(saturn_add_disc name)
 			set(arg_${_key} "${_default}")
 		endif()
 	endforeach()
+	# What the folder that included saturn.cmake set, which the caller's folder may not have (#99).
+	foreach(_var IN ITEMS SATURN_IP_SX SATURN_IP_DIR SATURN_AS)
+		get_property(${_var} GLOBAL PROPERTY ${_var})
+	endforeach()
 
 	set(_out "${CMAKE_CURRENT_BINARY_DIR}")
 	set(_bin "${_out}/${name}.bin")
@@ -146,7 +156,8 @@ function(saturn_add_disc name)
 	set_target_properties(${name} PROPERTIES SUFFIX ".elf")
 	target_link_libraries(${name} PRIVATE saturn_program)
 	# janus-stage.specs goes right after janus.specs, whose link spec it wraps (it says why).
-	set(_specs -specs=janus.specs "-specs=${_SATURN_CMAKE_DIR}/janus-stage.specs" -specs=janus-main.specs)
+	set(_specs -specs=janus.specs "-specs=${CMAKE_CURRENT_FUNCTION_LIST_DIR}/janus-stage.specs"
+		-specs=janus-main.specs)
 	foreach(_src IN LISTS arg_SOURCES)
 		if(_src MATCHES "\\.(cpp|cxx|cc)$")
 			list(APPEND _specs -specs=janus-main-c++.specs)
@@ -201,11 +212,11 @@ function(saturn_add_disc name)
 			"-DIP_SLAVE_STACK_ADDR=${arg_IP_SLAVE_STACK_ADDR}"
 			"-DIP_1ST_READ_ADDR=${arg_IP_1ST_READ_ADDR}"
 			"-DIP_1ST_READ_SIZE=${arg_IP_1ST_READ_SIZE}"
-			-P "${_SATURN_CMAKE_DIR}/saturn_make_ip.cmake"
+			-P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/saturn_make_ip.cmake"
 		COMMAND "${SATURN_AS}" --fatal-warnings "-I${SATURN_IP_DIR}" -o "${_ip_dir}/ip.o" "${_ip_dir}/ip.sx"
 		COMMAND "${CMAKE_C_COMPILER}" -nostdlib -m2 -mb -nostartfiles "-B${SATURN_JANUS_STAGE}/lib" -specs=ip.specs
 			"-Wl,-Map,${_ip_dir}/IP.BIN.map" "${_ip_dir}/ip.o" -o "${_ip_dir}/IP.BIN"
-		DEPENDS "${_bin}" "${SATURN_IP_SX}" "${_SATURN_CMAKE_DIR}/saturn_make_ip.cmake"
+		DEPENDS "${_bin}" "${SATURN_IP_SX}" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/saturn_make_ip.cmake"
 		COMMENT "IP.BIN of ${name}"
 		VERBATIM)
 
