@@ -10,6 +10,7 @@ the same on Windows, Linux and macOS, and the build of a game needs no shell.
 | `satasset rgb555 <in.png> <out.c> <out.h> <symbol>` | a PNG as the RGB1555 words the VDP draws, in a C array and its header (#33); `saturn_add_asset` runs it | libyaul's `satconv` (GPLv3, not copied); PNG read by stb_image (public domain, `third_party/stb`) |
 | `janus new <folder> [--title <text>]` | a project from the installed template, with the presets that point at this Janus | |
 | `janus add <library> [<project folder>]` | one of Janus's optional libraries into the project's `saturn_add_disc(... LIBRARIES ...)` | |
+| `satsym build <program.elf> <table> [--root <dir>]` | the symbol table a program carries for its crash screen (#25): its functions, their source lines and how to unwind them, from the ELF's symbols and DWARF; `verify` checks a table against its ELF and `lookup` reads one the way the console does | |
 
 `SOURCE_DATE_EPOCH` fixes the image's dates, so two builds of the same game give the same image.
 
@@ -40,4 +41,8 @@ With Python 3 (`py` on Windows, `python3` elsewhere):
 python3 tools/tests/satdisc_test.py <satdisc>
 python3 tools/tests/satasset_test.py <satasset>
 python3 tools/tests/janus_test.py <janus>
+python3 tools/tests/satsym_test.py <satsym> <toolchain prefix, e.g. .../bin/sh2eb-elf-> [<elf>...]
 ```
+
+`satsym_test.py` compares satsym, at every address of every function, with binutils' `addr2line` and
+`readelf` from the SH-2 toolchain, and skips (exit 77) without it.

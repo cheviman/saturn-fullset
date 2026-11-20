@@ -1,9 +1,10 @@
 # Name:         CMakeLists.txt
 # Description:  The host tools the SDK's build runs on the PC: satdisc (the disc image and its cue),
-#               satasset (a source asset into C) and janus (the SDK's command line).
-# Version:      0.2.0
+#               satasset (a source asset into C), satsym (a program's symbol table for its crash
+#               screen) and janus (the SDK's command line).
+# Version:      0.3.0
 # Created:      17-11-2026
-# Modified:     18-11-2026
+# Modified:     19-11-2026
 # Author:       Sebastian Toyos
 
 # Built with the PC's own compiler, apart from the Saturn build (CMake takes one toolchain per
@@ -57,6 +58,20 @@ if(WIN32)
 	target_link_libraries(janus PRIVATE shell32)
 endif()
 
+# satsym writes the symbol table a program carries for its crash screen (#25). jsym.c is the console's
+# own reader of that table, compiled here too: lookup answers with the code the crash screen runs.
+set(JSYM_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/janus/libjanus/kernel/crash")
+add_executable(satsym
+	sym/satsym.c
+	sym/elf.c
+	sym/functions.c
+	sym/dwarf_line.c
+	sym/dwarf_frame.c
+	sym/rows.c
+	sym/jsym_write.c
+	"${JSYM_DIR}/jsym.c")
+target_include_directories(satsym PRIVATE "${JSYM_DIR}")
+
 # Into bin/ of the folder the SDK installs into (sdk/CMakeLists.txt), after the build:
 #   cmake --install build/tools --config Release --prefix <folder>
-install(TARGETS satdisc satasset janus RUNTIME DESTINATION bin)
+install(TARGETS satdisc satasset satsym janus RUNTIME DESTINATION bin)
