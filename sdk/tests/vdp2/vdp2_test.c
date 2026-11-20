@@ -6,7 +6,7 @@
  *                  from bitmap to cell format) and #93 (RBG0's plane size written into PLSZ's
  *                  screen-over bits), and that a screen set as a bitmap gets the size and colour count
  *                  bits the VDP2 reads (#94).
- *    Version:      0.3.0
+ *    Version:      0.3.1
  *    Created:      20-11-2026
  *    Modified:     20-11-2026
  *    Author:       Sebastian Toyos
@@ -85,9 +85,10 @@ typedef struct {
 } screen_info_t;
 
 // Each screen's bitmap enable bit (the one vdp2_scrn_bitmap_ccc_set() sets), bitmap size and colour
-// count fields, in CHCTLA or CHCTLB.
-//? RBG0 with a 16M-colour bitmap: the emulator reads R0CHCN's three bits and draws code 4 as RGB 8-8-8;
-//  the VDP2 manual is still to confirm that RBG0 displays it (#94).
+// count fields, in CHCTLA or CHCTLB. The VDP2 User's Manual (ST-058-R2) gives the same bits (CHCTLA and
+// CHCTLB, pp. 60-61), and says the colour count field also counts a bitmap's colours. Its table 1.4 gives
+// NBG0 and RBG0 16 to 16,770,000 colours, and NBG1 16 to 32,768; 16,770,000 colours only in the normal
+// TV screen modes, not in hi-res (#94).
 static const screen_info_t screens[] = {
 	{ VDP2_SCRN_NBG0,    "NBG0",    false, N0BMEN, N0BMSZ_SHIFT, N0BMSZ_MASK, N0CHCN_SHIFT, N0CHCN_MASK, CCC_COUNT_ALL },
 	{ VDP2_SCRN_NBG1,    "NBG1",    false, N1BMEN, N1BMSZ_SHIFT, N1BMSZ_MASK, N1CHCN_SHIFT, N1CHCN_MASK, CCC_COUNT_NO_16M },
