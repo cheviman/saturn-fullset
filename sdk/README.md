@@ -137,6 +137,18 @@ cmake --build build/mm --config Release
 ctest --test-dir build/mm -C Release --output-on-failure
 ```
 
+The check of libjanus's SMPC peripheral parser, built the same way: INTBACK results laid out as the
+SMPC manual gives them go through the parser's own interrupt handler, and every pad straight on a port
+or behind a SEGA Tap or a 6P must be in the peripheral list, empty connectors included
+([`tests/smpc/smpc_test.c`](tests/smpc/smpc_test.c)). `SMPC_DIR` points it at another parser, such as
+libyaul's, without touching the tree:
+
+```
+cmake -S sdk/tests/smpc -B build/smpc
+cmake --build build/smpc --config Release
+ctest --test-dir build/smpc -C Release --output-on-failure
+```
+
 ## The IP.BIN
 
 libjanus's `ip.sx` pulls in the binaries the BIOS checks byte for byte when it boots a disc: the
