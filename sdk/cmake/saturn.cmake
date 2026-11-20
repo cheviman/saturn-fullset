@@ -2,7 +2,7 @@
 # Description:  saturn_add_disc(): a Saturn program and its bootable disc image, as libjanus's make
 #               files make them (build.pre.mk, build.post.bin.mk, build.post.iso-cue.mk, make-ip),
 #               with no shell; saturn_add_asset(): a source asset the build converts into the program.
-# Version:      0.2.1
+# Version:      0.2.2
 # Created:      17-11-2026
 # Modified:     20-11-2026
 # Author:       Sebastian Toyos
@@ -64,8 +64,10 @@ endforeach()
 # What build.pre.mk gives a program's compile: SH_CFLAGS (-std=c11 -Wbad-function-cast and its own
 # SH_CFLAGS_shared, below: not the library's env.mk list) and SH_CXXFLAGS (-std=c++17, the C++ list and
 # the same shared list). janus.specs at compile adds -m2 -mb -flto -ffunction-sections and the rest, and
-# the assembler's --isa=sh2 --big; -B is where gcc looks for the specs files. build.pre.mk sets no -O:
-# libjanus's examples add -O2 in their own Makefile, which Release does here (LIBJANUS_FLAGS_RELEASE).
+# the assembler's --isa=sh2 --big; -B is where gcc looks for the specs files. build.pre.mk sets no -O, so
+# there a program's own flags are the only ones. Here a program that sets none keeps libjanus's Release (or
+# Debug) flags, as it had before #100, so its binary doesn't change; one that sets its own gets them after
+# all of these (SATURN_PROGRAM_COMPILE_OPTIONS, below), so its own -O is the one in effect.
 # janus-main.specs only changes the link, so it goes on the link line (saturn_add_disc).
 set(SATURN_PROGRAM_FLAGS
 	-W
@@ -91,6 +93,17 @@ set(SATURN_PROGRAM_FLAGS_CXX
 	-fno-asynchronous-unwind-tables
 	-fno-threadsafe-statics
 	-fno-use-cxa-atexit)
+# Not on saturn_program's interface: CMake writes a dependency's interface options after the target's own,
+# so there a program's -Os came before Janus's -O2, and the last -O wins (#100). saturn_add_disc puts these
+# on the program as its first own options, and what the program adds after that call comes after them. A
+# global property, as the three above (#99).
+set_property(GLOBAL PROPERTY SATURN_PROGRAM_COMPILE_OPTIONS
+	"$<$<COMPILE_LANGUAGE:C,ASM>:-std=c11;-Wbad-function-cast>"
+	"$<$<COMPILE_LANGUAGE:CXX>:${SATURN_PROGRAM_FLAGS_CXX}>"
+	${SATURN_PROGRAM_FLAGS}
+	"$<IF:$<CONFIG:Debug>,${LIBJANUS_FLAGS_DEBUG},${LIBJANUS_FLAGS_RELEASE}>"
+	"-B${SATURN_JANUS_STAGE}/lib"
+	"-specs=janus.specs")
 if(NOT TARGET saturn_program)
 	add_library(saturn_program INTERFACE)
 	if(TARGET janus_stage)
@@ -101,13 +114,6 @@ if(NOT TARGET saturn_program)
 	# since janus.h includes its headers by their bare names (<bios.h>).
 	target_include_directories(saturn_program SYSTEM INTERFACE "${SATURN_JANUS_STAGE}/include")
 	target_include_directories(saturn_program INTERFACE "${SATURN_JANUS_STAGE}/include/janus")
-	target_compile_options(saturn_program INTERFACE
-		"$<$<COMPILE_LANGUAGE:C,ASM>:-std=c11;-Wbad-function-cast>"
-		"$<$<COMPILE_LANGUAGE:CXX>:${SATURN_PROGRAM_FLAGS_CXX}>"
-		${SATURN_PROGRAM_FLAGS}
-		"$<IF:$<CONFIG:Debug>,${LIBJANUS_FLAGS_DEBUG},${LIBJANUS_FLAGS_RELEASE}>"
-		"-B${SATURN_JANUS_STAGE}/lib"
-		"-specs=janus.specs")
 	# build.pre.mk's SH_LDFLAGS.
 	target_link_options(saturn_program INTERFACE
 		"-B${SATURN_JANUS_STAGE}/lib"
@@ -155,6 +161,10 @@ function(saturn_add_disc name)
 	add_executable(${name} ${arg_SOURCES})
 	set_target_properties(${name} PROPERTIES SUFFIX ".elf")
 	target_link_libraries(${name} PRIVATE saturn_program)
+	# Janus's compile options as the program's first own ones: what the caller adds to it after this call
+	# comes after them on the compile line, so its own -O wins (#100).
+	get_property(_options GLOBAL PROPERTY SATURN_PROGRAM_COMPILE_OPTIONS)
+	target_compile_options(${name} PRIVATE "${_options}")
 	# janus-stage.specs goes right after janus.specs, whose link spec it wraps (it says why).
 	set(_specs -specs=janus.specs "-specs=${CMAKE_CURRENT_FUNCTION_LIST_DIR}/janus-stage.specs"
 		-specs=janus-main.specs)
