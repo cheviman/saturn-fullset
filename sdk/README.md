@@ -151,7 +151,8 @@ ctest --test-dir build/smpc -C Release --output-on-failure
 
 The check of libjanus's VDP2 scroll screen setters, built the same way: a screen set as cells after
 being a bitmap, or after other cells, must be left with the same VDP2 registers as the same screen set
-as cells from the start ([`tests/vdp2/vdp2_test.c`](tests/vdp2/vdp2_test.c)). `VDP_DIR` points it at
+as cells from the start, and a screen set as a bitmap must get its size and colour count in the bits
+the VDP2 reads ([`tests/vdp2/vdp2_test.c`](tests/vdp2/vdp2_test.c)). `VDP_DIR` points it at
 another copy of the setters, such as libyaul's:
 
 ```

@@ -4,8 +4,9 @@
  *                  set as cells after being set as a bitmap leaves the same register shadow as a screen
  *                  set as cells from the start, catching issue #78 (a scroll screen not reset going
  *                  from bitmap to cell format) and #93 (RBG0's plane size written into PLSZ's
- *                  screen-over bits).
- *    Version:      0.2.0
+ *                  screen-over bits), and that a screen set as a bitmap gets the size and colour count
+ *                  bits the VDP2 reads (#94).
+ *    Version:      0.3.0
  *    Created:      20-11-2026
  *    Modified:     20-11-2026
  *    Author:       Sebastian Toyos
@@ -37,22 +38,62 @@ vdp2_cram_mode_t vdp2_cram_mode_get(void) {
 // CRAM mode 1 in RAMCTL bits 12-13, the mode Janus's __vdp2_cram_init() sets at start.
 #define RAMCTL_CRAM_MODE_1 0x1000
 
+// The bitmap fields as the VDP2 reads them (emu/src/vdp2/vdp2.cpp: _configNBG0, _configNBG1,
+// _configRBG0, _readSizeBitmap, _fetchPixelCell). The expected values come from the register, not from
+// Janus's enums.
+#define N0BMEN		0x0002	// CHCTLA bit 1: NBG0 is a bitmap
+#define N0BMSZ_SHIFT	2	// CHCTLA bits 2-3: NBG0's bitmap size
+#define N0BMSZ_MASK	0x3
+#define N0CHCN_SHIFT	4	// CHCTLA bits 4-6: NBG0's colour count
+#define N0CHCN_MASK	0x7
+#define N1BMEN		0x0200	// CHCTLA bit 9: NBG1 is a bitmap
+#define N1BMSZ_SHIFT	10	// CHCTLA bits 10-11: NBG1's bitmap size
+#define N1BMSZ_MASK	0x3
+#define N1CHCN_SHIFT	12	// CHCTLA bits 12-13: NBG1's colour count
+#define N1CHCN_MASK	0x3
+#define R0BMEN		0x0200	// CHCTLB bit 9: RBG0 is a bitmap
+#define R0BMSZ_SHIFT	10	// CHCTLB bit 10: RBG0's bitmap size
+#define R0BMSZ_MASK	0x1
+#define R0CHCN_SHIFT	12	// CHCTLB bits 12-14: RBG0's colour count
+#define R0CHCN_MASK	0x7
+
+// Codes of the bitmap size field (_readSizeBitmap).
+#define BMSZ_512X256	0
+#define BMSZ_512X512	1
+
+// Codes of the colour count field (_fetchPixelCell).
+#define CHCN_16		0
+#define CHCN_256	1
+#define CHCN_2048	2
+#define CHCN_32K	3	// RGB 5-5-5
+#define CHCN_16M	4	// RGB 8-8-8
+
+// How many entries of bitmap_cccs[] a screen takes, from the first.
+#define CCC_COUNT_ALL		5	// 16 to 16M colours
+#define CCC_COUNT_NO_16M	4	// 16 to 32K colours: NBG1's colour count has two bits
+
 typedef struct {
 	vdp2_scrn_t screen;
 	const char *name;
 	bool in_chctlb;
 	uint16_t bitmap_enable;
+	unsigned bmsz_shift;
+	uint16_t bmsz_mask;
+	unsigned chcn_shift;
+	uint16_t chcn_mask;
+	size_t ccc_count;
 } screen_info_t;
 
-// The bit vdp2_scrn_bitmap_ccc_set() sets for the screen (0x0002 in CHCTLA for NBG0, 0x0200 in CHCTLA
-// for NBG1, 0x0200 in CHCTLB for RBG0), which the emulator reads as the screen's bitmap enable
-// (emu/src/vdp2/vdp2.cpp: N0BMEN, N1BMEN, R0BMEN).
+// Each screen's bitmap enable bit (the one vdp2_scrn_bitmap_ccc_set() sets), bitmap size and colour
+// count fields, in CHCTLA or CHCTLB.
+//? RBG0 with a 16M-colour bitmap: the emulator reads R0CHCN's three bits and draws code 4 as RGB 8-8-8;
+//  the VDP2 manual is still to confirm that RBG0 displays it (#94).
 static const screen_info_t screens[] = {
-	{ VDP2_SCRN_NBG0,    "NBG0",    false, 0x0002 },
-	{ VDP2_SCRN_NBG1,    "NBG1",    false, 0x0200 },
-	{ VDP2_SCRN_RBG0,    "RBG0",    true,  0x0200 },
-	{ VDP2_SCRN_RBG0_PA, "RBG0_PA", true,  0x0200 },
-	{ VDP2_SCRN_RBG0_PB, "RBG0_PB", true,  0x0200 },
+	{ VDP2_SCRN_NBG0,    "NBG0",    false, N0BMEN, N0BMSZ_SHIFT, N0BMSZ_MASK, N0CHCN_SHIFT, N0CHCN_MASK, CCC_COUNT_ALL },
+	{ VDP2_SCRN_NBG1,    "NBG1",    false, N1BMEN, N1BMSZ_SHIFT, N1BMSZ_MASK, N1CHCN_SHIFT, N1CHCN_MASK, CCC_COUNT_NO_16M },
+	{ VDP2_SCRN_RBG0,    "RBG0",    true,  R0BMEN, R0BMSZ_SHIFT, R0BMSZ_MASK, R0CHCN_SHIFT, R0CHCN_MASK, CCC_COUNT_ALL },
+	{ VDP2_SCRN_RBG0_PA, "RBG0_PA", true,  R0BMEN, R0BMSZ_SHIFT, R0BMSZ_MASK, R0CHCN_SHIFT, R0CHCN_MASK, CCC_COUNT_ALL },
+	{ VDP2_SCRN_RBG0_PB, "RBG0_PB", true,  R0BMEN, R0BMSZ_SHIFT, R0BMSZ_MASK, R0CHCN_SHIFT, R0CHCN_MASK, CCC_COUNT_ALL },
 };
 
 static const size_t SCREEN_COUNT = sizeof screens / sizeof screens[0];
@@ -111,6 +152,34 @@ static void fill_bitmap(vdp2_scrn_bitmap_format_t *fmt, vdp2_scrn_t scrn) {
 	fmt->bitmap_base = VDP2_VRAM_ADDR(2, 0x00000);
 }
 
+typedef struct {
+	vdp2_scrn_bitmap_size_t size;
+	uint16_t code;
+	const char *name;
+} bitmap_size_case_t;
+
+// 512x256 and 512x512 are the sizes all five screens have.
+static const bitmap_size_case_t bitmap_sizes[] = {
+	{ VDP2_SCRN_BITMAP_SIZE_512X256, BMSZ_512X256, "512x256" },
+	{ VDP2_SCRN_BITMAP_SIZE_512X512, BMSZ_512X512, "512x512" }
+};
+
+static const size_t BITMAP_SIZE_COUNT = sizeof bitmap_sizes / sizeof bitmap_sizes[0];
+
+typedef struct {
+	vdp2_scrn_ccc_t ccc;
+	uint16_t code;
+	const char *name;
+} ccc_case_t;
+
+static const ccc_case_t bitmap_cccs[] = {
+	{ VDP2_SCRN_CCC_PALETTE_16,   CHCN_16,   "16 colours" },
+	{ VDP2_SCRN_CCC_PALETTE_256,  CHCN_256,  "256 colours" },
+	{ VDP2_SCRN_CCC_PALETTE_2048, CHCN_2048, "2048 colours" },
+	{ VDP2_SCRN_CCC_RGB_32768,    CHCN_32K,  "32K colours" },
+	{ VDP2_SCRN_CCC_RGB_16770000, CHCN_16M,  "16M colours" }
+};
+
 // Copies made with memcpy, not by assignment: regs_equal() compares the whole structures with memcmp,
 // and assignment may leave their padding (MSVC pads vdp2_ioregs_t to 296 bytes) with any value.
 static void cells_from_start(vdp2_scrn_t scrn, vdp2_ioregs_t *out) {
@@ -151,6 +220,43 @@ static void cells_after_bitmap(vdp2_scrn_t scrn, vdp2_ioregs_t *out) {
 	fill_cells_b(&cfmt, &cmap, scrn);
 	vdp2_scrn_cell_format_set(&cfmt, &cmap);
 	memcpy(out, &__state_vdp2.shadow_regs, sizeof *out);
+}
+
+// Sets the screen as a bitmap of each size and colour count it takes and compares the register's fields
+// with the codes the VDP2 reads, so a setter writing a field into the wrong bits fails. Returns how many
+// cases differ; with print, prints each one.
+static int bitmap_field_mismatches(const screen_info_t *info, bool print) {
+	int mismatches = 0;
+	for (size_t i = 0; i < BITMAP_SIZE_COUNT; i++) {
+		for (size_t j = 0; j < info->ccc_count; j++) {
+			vdp2_scrn_bitmap_format_t fmt;
+			reset_state();
+			fill_bitmap(&fmt, info->screen);
+			fmt.bitmap_size = bitmap_sizes[i].size;
+			fmt.ccc = bitmap_cccs[j].ccc;
+			vdp2_scrn_bitmap_format_set(&fmt);
+			uint16_t reg = info->in_chctlb ? __state_vdp2.shadow_regs.chctlb : __state_vdp2.shadow_regs.chctla;
+			uint16_t size = (reg >> info->bmsz_shift) & info->bmsz_mask;
+			uint16_t colours = (reg >> info->chcn_shift) & info->chcn_mask;
+			bool enabled = (reg & info->bitmap_enable) != 0;
+			if (!enabled || size != bitmap_sizes[i].code || colours != bitmap_cccs[j].code) {
+				mismatches++;
+				if (print) {
+					printf("     %s, %s: %s 0x%04X, enable %d, size %u (want %u), colours %u (want %u)\n",
+						bitmap_sizes[i].name,
+						bitmap_cccs[j].name,
+						info->in_chctlb ? "CHCTLB" : "CHCTLA",
+						reg,
+						enabled,
+						(unsigned)size,
+						(unsigned)bitmap_sizes[i].code,
+						(unsigned)colours,
+						(unsigned)bitmap_cccs[j].code);
+				}
+			}
+		}
+	}
+	return mismatches;
 }
 
 typedef struct {
@@ -281,6 +387,13 @@ int main(void) {
 		check(info->name, "cells after bitmap = cells from the start", passed3);
 		if (!passed3) {
 			print_reg_diffs(&from_start, &after_bmap);
+		}
+
+		// Check 4: a bitmap's size and colour count land where the VDP2 reads them
+		int mismatches = bitmap_field_mismatches(info, false);
+		check(info->name, "bitmap size and colour count as the VDP2 reads them", mismatches == 0);
+		if (mismatches != 0) {
+			bitmap_field_mismatches(info, true);
 		}
 	}
 
