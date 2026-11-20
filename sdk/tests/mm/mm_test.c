@@ -525,6 +525,228 @@ static int check_memb_run_before_next(void) {
 	return ok("memb-run-before-next");
 }
 
+// --- memb_free inside a run (#87) ---
+
+#define MEMB_GUARD_COUNT	4
+#define MEMB_GUARD		0x5A5A
+
+static memb_ref_t memb_refs_guarded[MEMB_BLOCK_COUNT + MEMB_GUARD_COUNT];
+
+// refs[] lives in a bigger array, so memb.c writing past its MEMB_BLOCK_COUNT entries lands on the
+// guards instead of on other memory.
+static void memb_setup_guarded(memb_t *memb) {
+	memb->type = MEMB_TYPE_STATIC;
+	memb->size = MEMB_BLOCK_SIZE;
+	memb->count = MEMB_BLOCK_COUNT;
+	memb->refs = memb_refs_guarded;
+	memb->next_index = 0;
+	memb->alloc_count = 0;
+	memb->pool = memb_pool;
+	memb->free = NULL;
+	memb_init(memb);
+	for (int i = 0; i < MEMB_GUARD_COUNT; i++) {
+		memb_refs_guarded[MEMB_BLOCK_COUNT + i].count = MEMB_GUARD;
+	}
+}
+
+static int memb_guards_intact(const char *name) {
+	for (int i = 0; i < MEMB_GUARD_COUNT; i++) {
+		if (memb_refs_guarded[MEMB_BLOCK_COUNT + i].count != MEMB_GUARD) {
+			return failf(name, "refs[%d] past the pool was written (0x%04X)", MEMB_BLOCK_COUNT + i, (unsigned)memb_refs_guarded[MEMB_BLOCK_COUNT + i].count);
+		}
+	}
+	return 0;
+}
+
+static int memb_expect_count(const char *name, const memb_t *memb, uint32_t expected) {
+	if (memb_allocated_count_get(memb) != expected) {
+		return failf(name, "memb_allocated_count_get is %u, expected %u", memb_allocated_count_get(memb), expected);
+	}
+	return 0;
+}
+
+static int check_memb_free_head(void) {
+	memb_t memb;
+	memb_setup_guarded(&memb);
+	bool used[MEMB_BLOCK_COUNT] = {false};
+
+	void *p = memb_contiguous_alloc(&memb, 3);
+	int idx = 0;
+	if (memb_take("memb-free-head", used, p, 3, &idx)) {
+		return 1;
+	}
+	if (idx != 0) {
+		return failf("memb-free-head", "expected run at blocks 0-2, got starting at block %d", idx);
+	}
+
+	void *q = memb_alloc(&memb);
+	int qidx = 0;
+	if (memb_take("memb-free-head", used, q, 1, &qidx)) {
+		return 1;
+	}
+	if (qidx != 3) {
+		return failf("memb-free-head", "expected block 3, got block %d", qidx);
+	}
+
+	int rc = memb_free(&memb, p);
+	if (rc != 0) {
+		return failf("memb-free-head", "memb_free on run head returned %d, expected 0", rc);
+	}
+	for (int i = 0; i < 3; i++) {
+		used[i] = false;
+	}
+	if (memb_expect_count("memb-free-head", &memb, 1)) {
+		return 1;
+	}
+	if (memb_guards_intact("memb-free-head")) {
+		return 1;
+	}
+
+	void *r = memb_contiguous_alloc(&memb, 3);
+	int ridx = 0;
+	if (memb_take("memb-free-head", used, r, 3, &ridx)) {
+		return 1;
+	}
+	if (ridx != 0) {
+		return failf("memb-free-head", "expected freed run at blocks 0-2, got starting at block %d", ridx);
+	}
+	return ok("memb-free-head");
+}
+
+static int check_memb_free_inside_run(void) {
+	memb_t memb;
+	memb_setup_guarded(&memb);
+	bool used[MEMB_BLOCK_COUNT] = {false};
+
+	void *p = memb_contiguous_alloc(&memb, 3);
+	int idx = 0;
+	if (memb_take("memb-free-inside-run", used, p, 3, &idx)) {
+		return 1;
+	}
+	if (idx != 0) {
+		return failf("memb-free-inside-run", "expected run at blocks 0-2, got starting at block %d", idx);
+	}
+
+	void *q = memb_alloc(&memb);
+	int qidx = 0;
+	if (memb_take("memb-free-inside-run", used, q, 1, &qidx)) {
+		return 1;
+	}
+	if (qidx != 3) {
+		return failf("memb-free-inside-run", "expected block 3, got block %d", qidx);
+	}
+
+	int rc = memb_free(&memb, (void *)(memb_pool + MEMB_BLOCK_SIZE * 1));
+	if (rc != -1) {
+		return failf("memb-free-inside-run", "memb_free on block 1, inside the run 0-2, returned %d, expected -1", rc);
+	}
+	if (memb_expect_count("memb-free-inside-run", &memb, 4)) {
+		return 1;
+	}
+	if (memb_guards_intact("memb-free-inside-run")) {
+		return 1;
+	}
+
+	int count = 0;
+	for (int i = 0; i < MEMB_BLOCK_COUNT; i++) {
+		void *ptr = memb_alloc(&memb);
+		if (ptr == NULL) break;
+		int tidx = 0;
+		if (memb_take("memb-free-inside-run", used, ptr, 1, &tidx)) {
+			return 1;
+		}
+		count++;
+	}
+	if (count != 4) {
+		return failf("memb-free-inside-run", "expected 4 free blocks, got %d", count);
+	}
+	return ok("memb-free-inside-run");
+}
+
+static int check_memb_free_run_end(void) {
+	memb_t memb;
+	memb_setup_guarded(&memb);
+	bool used[MEMB_BLOCK_COUNT] = {false};
+
+	for (int i = 0; i < 5; i++) {
+		void *ptr = memb_alloc(&memb);
+		int idx = 0;
+		if (memb_take("memb-free-run-end", used, ptr, 1, &idx)) {
+			return 1;
+		}
+	}
+
+	void *p = memb_contiguous_alloc(&memb, 3);
+	int idx = 0;
+	if (memb_take("memb-free-run-end", used, p, 3, &idx)) {
+		return 1;
+	}
+	if (idx != 5) {
+		return failf("memb-free-run-end", "expected run at blocks 5-7, got starting at block %d", idx);
+	}
+
+	int rc = memb_free(&memb, (void *)(memb_pool + MEMB_BLOCK_SIZE * 7));
+	if (rc != -1) {
+		return failf("memb-free-run-end", "memb_free on block 7, inside the run 5-7, returned %d, expected -1", rc);
+	}
+	if (memb_expect_count("memb-free-run-end", &memb, 8)) {
+		return 1;
+	}
+	if (memb_guards_intact("memb-free-run-end")) {
+		return 1;
+	}
+	return ok("memb-free-run-end");
+}
+
+static int check_memb_free_adjacent_runs(void) {
+	memb_t memb;
+	memb_setup_guarded(&memb);
+	bool used[MEMB_BLOCK_COUNT] = {false};
+
+	void *p1 = memb_contiguous_alloc(&memb, 2);
+	int idx1 = 0;
+	if (memb_take("memb-free-adjacent-runs", used, p1, 2, &idx1)) {
+		return 1;
+	}
+	if (idx1 != 0) {
+		return failf("memb-free-adjacent-runs", "expected first run at blocks 0-1, got starting at block %d", idx1);
+	}
+
+	void *p2 = memb_contiguous_alloc(&memb, 2);
+	int idx2 = 0;
+	if (memb_take("memb-free-adjacent-runs", used, p2, 2, &idx2)) {
+		return 1;
+	}
+	if (idx2 != 2) {
+		return failf("memb-free-adjacent-runs", "expected second run at blocks 2-3, got starting at block %d", idx2);
+	}
+
+	int rc = memb_free(&memb, (void *)(memb_pool + MEMB_BLOCK_SIZE * 1));
+	if (rc != -1) {
+		return failf("memb-free-adjacent-runs", "memb_free on block 1, inside the run 0-1, returned %d, expected -1", rc);
+	}
+	if (memb_expect_count("memb-free-adjacent-runs", &memb, 4)) {
+		return 1;
+	}
+	if (memb_guards_intact("memb-free-adjacent-runs")) {
+		return 1;
+	}
+
+	rc = memb_free(&memb, (void *)(memb_pool + MEMB_BLOCK_SIZE * 2));
+	if (rc != 0) {
+		return failf("memb-free-adjacent-runs", "memb_free on block 2, head of run 2-3, returned %d, expected 0", rc);
+	}
+	used[2] = false;
+	used[3] = false;
+	if (memb_expect_count("memb-free-adjacent-runs", &memb, 2)) {
+		return 1;
+	}
+	if (memb_guards_intact("memb-free-adjacent-runs")) {
+		return 1;
+	}
+	return ok("memb-free-adjacent-runs");
+}
+
 int main(void) {
 	check_arena_single();
 	check_arena_small_aligned();
@@ -540,6 +762,11 @@ int main(void) {
 	check_memb_free_contiguous();
 	check_memb_skip_used();
 	check_memb_run_before_next();
+
+	check_memb_free_head();
+	check_memb_free_inside_run();
+	check_memb_free_run_end();
+	check_memb_free_adjacent_runs();
 
 	return g_failed;
 }
