@@ -303,12 +303,10 @@
  * appeared, where function-name is the name of the lexically-enclosing
  * function. This name is the unadorned name of the function. As an extension,
  * at file (or, in C++, namespace scope), __func__ evaluates to the empty
- * string. */
-/// @private
-#ifndef __func__
-#define __func__ ((const char *)0)
-#endif
-
+ * string.
+ *
+ * It is not a macro, so it is not defined here: a fallback behind #ifndef __func__ always defined it,
+ * as a null pointer, and a failed assert in C never named its function (#76; libyaul PR 112). */
 /// @private
 #ifndef __function_name
 /* Use g++'s demangled names in C++ */
