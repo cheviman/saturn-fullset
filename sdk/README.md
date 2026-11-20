@@ -13,7 +13,7 @@ come on top of this (the SDK milestone's issues).
 | `cmake/` | the toolchain file, libjanus's build in CMake, and `saturn_add_disc` |
 | `samples/` | the samples, each one with the `expected*.json` its frame is checked against |
 | `template/` | what `janus new` copies into a new project (`.in` files get the project's name, title and Janus's folder) |
-| `tests/` | the checks: `frame.mjs` boots a disc in htmlsaturn's headless and checks its frame; `mm/` builds Janus's allocators on the PC and checks their contract |
+| `tests/` | the checks: `frame.mjs` boots a disc in htmlsaturn's headless and checks its frame; `mm/`, `smpc/` and `vdp2/` build parts of Janus on the PC and check them |
 
 ## From nothing to a disc
 
@@ -147,6 +147,17 @@ libyaul's, without touching the tree:
 cmake -S sdk/tests/smpc -B build/smpc
 cmake --build build/smpc --config Release
 ctest --test-dir build/smpc -C Release --output-on-failure
+```
+
+The check of libjanus's VDP2 scroll screen setters, built the same way: a screen set as cells after
+being a bitmap, or after other cells, must be left with the same VDP2 registers as the same screen set
+as cells from the start ([`tests/vdp2/vdp2_test.c`](tests/vdp2/vdp2_test.c)). `VDP_DIR` points it at
+another copy of the setters, such as libyaul's:
+
+```
+cmake -S sdk/tests/vdp2 -B build/vdp2
+cmake --build build/vdp2 --config Release
+ctest --test-dir build/vdp2 -C Release --output-on-failure
 ```
 
 ## The IP.BIN
