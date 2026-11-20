@@ -1,11 +1,11 @@
 /**
  *    Name:         cdefs.h
  *    Description:  The few of Janus's sys/cdefs.h macros that arena.c, memb.c and their headers use, for
- *                  building them on the PC (mm_test): Janus's own cdefs.h is written for GCC on the SH-2,
- *                  and MSVC knows none of its attributes.
- *    Version:      0.1.1
+ *                  building them on the PC (mm_test, and smpc_test for the SMPC parser): Janus's own
+ *                  cdefs.h is written for GCC on the SH-2, and MSVC knows none of its attributes.
+ *    Version:      0.2.0
  *    Created:      19-11-2026
- *    Modified:     19-11-2026
+ *    Modified:     20-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -39,14 +39,26 @@
 #define __CONCAT(x, y)	__CONCAT1(x, y)
 #endif
 
-// Attributes that change nothing the test measures: memb_ref_t is one uint16_t, so packing it is a
-// no-op, and the test builds its pools itself (MEMB, the only user of __aligned, is not used).
+// Attributes that change nothing the tests measure: memb_ref_t is one uint16_t, so packing it is a
+// no-op, and mm_test builds its pools itself (MEMB, the only user of __aligned, is not used).
+// smpc_test reads the parser's smpc_peripheral_t byte by byte, never through smpc/peripheral.h's packed
+// and may_alias button structures, and its MEMB pool's alignment only matters to the SH-2.
 #if defined(__GNUC__)
 #ifndef __packed
 #define __packed	__attribute__((__packed__))
 #endif
 #ifndef __aligned
 #define __aligned(x)	__attribute__((__aligned__(x)))
+#endif
+#ifndef __may_alias
+#define __may_alias	__attribute__((__may_alias__))
+#endif
+#ifndef __unused
+#define __unused	__attribute__((__unused__))
+#endif
+// smpc/smc.h's smpc_smc_sysres_call, which smpc_test never calls.
+#ifndef __noreturn
+#define __noreturn	__attribute__((__noreturn__))
 #endif
 // Janus writes it after the declarator (memb.c's _block_index_wrap), where glibc's form, which starts
 // with __inline, is a syntax error. glibc's C headers use it only in their _FORTIFY_SOURCE wrappers,
@@ -56,6 +68,9 @@
 #else
 #define __packed
 #define __aligned(x)
+#define __may_alias
+#define __unused
+#define __noreturn
 // Inlining is a hint the host compiler may take or not.
 #define __always_inline
 #endif
