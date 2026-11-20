@@ -102,7 +102,10 @@ cd mygame
 A program includes `<janus.h>`. `saturn_add_disc` does what libjanus's make files do: it compiles
 with libjanus's flags and specs, links with its crt0 and linker script, makes the IP.BIN from its
 `ip.sx`, and writes the `.iso` and `.cue`. Its other arguments (`IP_VERSION`, `IP_AREAS`,
-`FILES`...) are in [`cmake/saturn.cmake`](cmake/saturn.cmake). `saturn_add_asset(<program> <file.png> FORMAT rgb555)`
+`FILES`...) are in [`cmake/saturn.cmake`](cmake/saturn.cmake). Options a program adds with
+`target_compile_options` after `saturn_add_disc` come after libjanus's on its compile line, so its own
+`-O` is the one in effect; a program that sets none is built with libjanus's Release flags (`-O2`), or
+Debug's (`-Og`). `saturn_add_asset(<program> <file.png> FORMAT rgb555)`
 converts a PNG with satasset into a `<name>.h` the program includes, and converts it again whenever the
 PNG changes. Inside the repository, the samples
 call it with no `find_package`: `sdk/CMakeLists.txt` has already included it.
@@ -146,6 +149,13 @@ repository's build was:
 
 ```
 python3 sdk/tests/subdir_project.py build/sdk
+```
+
+And that a program's own `-O` is the one in effect, with nothing of libjanus's after it on its compile
+line, while a program that sets none keeps libjanus's:
+
+```
+python3 sdk/tests/program_flags.py build/sdk
 ```
 
 The check of libjanus's arena and memb allocators, built with the PC's own compiler apart from the
