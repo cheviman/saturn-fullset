@@ -1,0 +1,57 @@
+# Name:         CMakeLists.txt
+# Description:  vdp2_test: Janus's VDP2 scroll screen setters (vdp2_scrn_cell.c, vdp2_scrn_bitmap.c)
+#               built for the PC, to compare the VDP2 registers a screen set as bitmap and then as
+#               cells is left with against the same screen set as cells from the start (#78).
+# Version:      0.1.0
+# Created:      20-11-2026
+# Modified:     20-11-2026
+# Author:       Sebastian Toyos
+
+# With the PC's own compiler, apart from the Saturn build:
+#   cmake -S sdk/tests/vdp2 -B build/vdp2
+#   cmake --build build/vdp2 --config Release
+#   ctest --test-dir build/vdp2 -C Release --output-on-failure
+
+cmake_minimum_required(VERSION 3.21)
+project(vdp2_test LANGUAGES C)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+
+set(LIBJANUS "${CMAKE_CURRENT_SOURCE_DIR}/../../janus/libjanus" CACHE PATH "libjanus folder the test builds")
+# The folder that holds vdp2_scrn_cell.c, vdp2_scrn_bitmap.c and the vdp2/ headers. A cache variable so
+# the same test measures another copy of the setters (libyaul's) without touching the tree.
+set(VDP_DIR "${LIBJANUS}/scu/bus/b/vdp" CACHE PATH "folder with the vdp2_scrn_cell.c the test builds")
+
+# The setters include "vdp-internal.h" in quotes, which the compiler looks for first beside the source
+# file, where Janus's real one sits and brings in VDP1, the SCU's DMA and the SH-2's headers. Built
+# from a byte-for-byte copy in the build folder, they find host/vdp-internal.h instead. configure_file
+# copies again whenever the source changes.
+set(MEASURED_SOURCES "")
+foreach(source vdp2_scrn_cell.c vdp2_scrn_bitmap.c)
+	configure_file("${VDP_DIR}/${source}" "${CMAKE_CURRENT_BINARY_DIR}/measured/${source}" COPYONLY)
+	list(APPEND MEASURED_SOURCES "${CMAKE_CURRENT_BINARY_DIR}/measured/${source}")
+endforeach()
+
+add_executable(vdp2_test vdp2_test.c ${MEASURED_SOURCES})
+# host/ first: its vdp-internal.h and gamemath/fix16*.h stand in for the SH-2 ones, and its assert.h
+# leaves out the Saturn size checks. ../mm/host gives the sys/cdefs.h every Janus header needs. Janus's
+# libc folder is never on the path, so stdio.h, stdlib.h and string.h are the host's.
+target_include_directories(vdp2_test PRIVATE
+	"${CMAKE_CURRENT_SOURCE_DIR}/host"
+	"${CMAKE_CURRENT_SOURCE_DIR}/../mm/host"
+	"${VDP_DIR}"
+	"${LIBJANUS}/gamemath")
+if(MSVC)
+	target_compile_definitions(vdp2_test PRIVATE _CRT_SECURE_NO_WARNINGS)
+	set_source_files_properties(vdp2_test.c PROPERTIES COMPILE_OPTIONS "/W4;/WX;/utf-8")
+else()
+	set_source_files_properties(vdp2_test.c PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-pedantic;-Werror")
+	# As in mm_test: glibc's _FORTIFY_SOURCE wrappers are its only C use of __always_inline, which
+	# ../mm/host/sys/cdefs.h gives Janus's meaning.
+	target_compile_options(vdp2_test PRIVATE -U_FORTIFY_SOURCE)
+endif()
+
+enable_testing()
+add_test(NAME vdp2_test COMMAND vdp2_test)
