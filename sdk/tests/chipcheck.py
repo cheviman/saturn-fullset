@@ -3,7 +3,7 @@
 #               mic3d, and #85 and #86 after them): the scene.h reader, the PNG writer, the frame.mjs run, the
 #               masked memory compare, the walk of a VDP1 command list in VDP1 VRAM and the text Janus's
 #               dbgio leaves on the VDP2 (an assert's message, #120).
-# Version:      0.2.0
+# Version:      0.3.0
 # Created:      21-11-2026
 # Modified:     21-11-2026
 # Author:       Sebastian Toyos
@@ -102,9 +102,10 @@ def write_png(path, rows):
 		f.write(png)
 
 
-def run_frame_mjs(who, htmlsaturn, cue, out_dir, bios, mjs):
-	"""Runs frame.mjs on the disc with out_dir/expected.json and --dump out_dir/dump: its stdout goes out
-	as it is and its FAIL lines come back for a control run."""
+def run_frame_mjs(who, htmlsaturn, cue, out_dir, bios, mjs, input_path=None):
+	"""Runs frame.mjs on the disc with out_dir/expected.json and --dump out_dir/dump, and with --input
+	input_path when given (#86's pad presses): its stdout goes out as it is and its FAIL lines come back for
+	a control run."""
 	node = shutil.which("node")
 	if node is None:
 		sys.stderr.write("%s: node is not on PATH\n" % who)
@@ -113,6 +114,8 @@ def run_frame_mjs(who, htmlsaturn, cue, out_dir, bios, mjs):
 		str(out_dir / "frame.png"), "--dump", str(out_dir / "dump")]
 	if bios:
 		cmd += ["--bios", bios]
+	if input_path:
+		cmd += ["--input", str(input_path)]
 	proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 	fail_lines = []
 	for line in proc.stdout.splitlines():

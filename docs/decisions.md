@@ -398,6 +398,21 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   it too, "1 asked, 0 held" (`__light_init` sets an empty pool), where it used to write through a null
   pointer.
 
+- **The model viewer turns the model, not the camera, and a press is one step** (21-11-2026, #86). The
+  D-pad turns the model about Y and X by whole angle_t steps, kept as integers and the world matrix built
+  again each frame (identity, X then Y, as `fix16_mat33_*_rotate` multiply on the right), so nothing
+  drifts; the camera only moves along X, Y and Z and always looks down -Z at a target 100 in front, so
+  `camera_lookat` stays exact and under the 181 where it overflows (#136). Orbiting the camera instead
+  would put fix16 sines in its position and its look-at. A press is one step and a hold repeats after 20
+  frames, so a check reaches a known angle with short presses whatever the frame rate; the edges are
+  worked out from `held`. The viewer starts with its front face 176 units away (the screen's distance at
+  90 degrees), 63 units across and with its corners on half pixels, so the VDP1 draws its 64-texel
+  picture one texel a pixel: measured in htmlsaturn, all 64x64 pixels are the PNG's. In htmlsaturn the
+  viewer reads no press before about frame 650 (its 199 KB A.BIN is still loading; from 660 on every
+  press counts), so `viewer.py` presses from frame 720, not the input sample's 600. Most views of a box
+  have a corner within 0.1 of a whole pixel, where fix16 and floating point could floor apart, so the
+  check's five views were chosen among those the presses reach with every corner at least 0.16 away.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

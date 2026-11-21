@@ -70,6 +70,25 @@ come on top of this (the SDK milestone's issues).
    node sdk/tests/frame.mjs <path to htmlsaturn> build/sdk/samples/tiles/tiles.cue sdk/samples/tiles/expected.json
    ```
 
+   The model viewer (#86) draws `samples/viewer/model.obj`, with its `model.mtl` and `model.png`, as the
+   build converts them (`saturn_add_asset FORMAT mesh`), and the pad turns the model (the D-pad), moves the
+   camera (B with the D-pad) and zooms (L and R); START goes back to the first view, where the front is
+   drawn one texel a pixel. Replace the three files with your own model to view it; `view.h` holds the
+   camera and the steps. `viewer.py` presses the pad in htmlsaturn with `frame.mjs --input` to five known
+   views and checks each against its own projection of the OBJ, as `model.py` does, and the front's
+   pixels against the PNG; `--control` takes model.py's five, `press_dropped` (a press the program never
+   gets) and `picture_shifted`. `rebuild.py` changes a vertex of the OBJ and a colour of the PNG in a copy,
+   builds, and checks the disc and the frame follow them; its control skips the builds:
+
+   ```
+   py sdk/samples/viewer/viewer.py <path to htmlsaturn> build/sdk/samples/viewer/viewer.cue
+   py sdk/samples/viewer/viewer.py <path to htmlsaturn> build/sdk/samples/viewer/viewer.cue --case turned --control texel_changed --out build/sdk/samples/viewer/texel_changed
+   py sdk/samples/viewer/viewer.py <path to htmlsaturn> build/sdk/samples/viewer/viewer.cue --control press_dropped --out build/sdk/samples/viewer/press_dropped
+   py sdk/samples/viewer/viewer.py <path to htmlsaturn> build/sdk/samples/viewer/viewer.cue --case start --control picture_shifted --out build/sdk/samples/viewer/picture_shifted
+   py sdk/samples/viewer/rebuild.py build/sdk --htmlsaturn <path to htmlsaturn>
+   py sdk/samples/viewer/rebuild.py build/sdk --control stale
+   ```
+
    The pcm sample (#84) converts two WAVs with satasset, 16 bits at 22050 Hz and 8 bits at 11025 Hz
    (`make_tones.py` writes them), copies them into sound RAM and plays them on SCSP slots 0 and 1, from
    the SH-2 alone. `pcm_sample.py` reads the WAVs with Python's `wave` module and checks that sound RAM
