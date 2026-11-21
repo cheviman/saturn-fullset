@@ -3,8 +3,9 @@
     Description:  The test of satasset's mesh format (#85), which satasset_test.py runs: an independent
                   reader of a Wavefront OBJ model and its MTL materials, a writer of the .c, the .h and the
                   depfile satasset's `mesh` command must produce from them, and the cases: two models compared
-                  byte for byte, every malformed input the format refuses, and the usage errors.
-    Version:      0.1.0
+                  byte for byte, every malformed input the format refuses, and the usage errors; the textured
+                  faces (#140) through satasset_mesh_texture.py's reference.
+    Version:      0.2.0
     Created:      21-11-2026
     Modified:     21-11-2026
     Author:       Sebastian Toyos
@@ -43,6 +44,12 @@ DRAW_MODE_RAW = 0x00C0
 TEXTURE_SLOT = 0
 SHADING_SLOT = 0
 
+# VDP1 VRAM's size (ST-013-R3 Figure 2.1, p. 18: 000000-07FFFFH, 4 Mbit): the most characters a model takes.
+VDP1_VRAM_SIZE = 0x80000
+
+# The characters' words on a line of the C file: satasset's arrays' (satasset.c VALUES_PER_LINE).
+CHARACTER_WORDS_PER_LINE = 8
+
 # model.c's header: the MTL statements that carry nothing the VDP1 can take, read past.
 MTL_SKIPPED = ("Ka", "Ks", "Ke", "Ns", "Ni", "d", "Tr", "Tf", "illum")
 
@@ -52,6 +59,10 @@ INT_RE = re.compile(r"^-?[0-9]+$")
 
 class Refused(Exception):
 	"""The input is one satasset must refuse with exit 1."""
+
+
+# The textured faces' reference imports Refused from here, so it comes after it.
+import satasset_mesh_texture  # noqa: E402
 
 
 def _read_text(path):
@@ -121,19 +132,17 @@ def _index(text, count, lineno):
 
 
 def _corner(text, vertex_count, coord_count, normal_count, lineno):
-	"""model.c's header: a corner is v, v/vt, v//vn or v/vt/vn; the vt is checked but not kept (#140)."""
+	"""model.c's header: a corner is v, v/vt, v//vn or v/vt/vn: (vertex, normal or None, vt or None)."""
 	parts = text.split("/")
 	if len(parts) == 1:
-		return _index(parts[0], vertex_count, lineno), None
+		return _index(parts[0], vertex_count, lineno), None, None
 	if len(parts) == 2:
 		vertex = _index(parts[0], vertex_count, lineno)
-		_index(parts[1], coord_count, lineno)
-		return vertex, None
+		return vertex, None, _index(parts[1], coord_count, lineno)
 	if len(parts) == 3:
 		vertex = _index(parts[0], vertex_count, lineno)
-		if parts[1] != "":
-			_index(parts[1], coord_count, lineno)
-		return vertex, _index(parts[2], normal_count, lineno)
+		coord = _index(parts[1], coord_count, lineno) if parts[1] != "" else None
+		return vertex, _index(parts[2], normal_count, lineno), coord
 	raise Refused("line %d: not a corner: %r" % (lineno, text))
 
 
@@ -159,8 +168,11 @@ def _basename(path):
 
 
 def _read_mtl(path, materials):
-	"""Reads one MTL file into materials (name -> palette word); model.c's header gives the statements."""
+	"""Reads one MTL file into materials (name -> [palette word, its map_Kd's path or None]); model.c's header
+	gives the statements. Returns the map_Kd paths in the order the file names them."""
 	text = _read_text(path)
+	base = _dirname(path)
+	maps = []
 	current = None
 	for lineno, raw in enumerate(text.split("\n"), 1):
 		line = raw.split("#", 1)[0]
@@ -172,7 +184,7 @@ def _read_mtl(path, materials):
 			if len(fields) < 2:
 				raise Refused("line %d: newmtl names no material" % lineno)
 			current = fields[1]
-			materials[current] = NO_COLOR
+			materials[current] = [NO_COLOR, None]
 		elif keyword == "Kd":
 			if current is None:
 				raise Refused("line %d: Kd before any newmtl" % lineno)
@@ -182,31 +194,42 @@ def _read_mtl(path, materials):
 			for channel in channels:
 				if not 0.0 <= channel <= 1.0:
 					raise Refused("line %d: a Kd channel is not 0 to 1" % lineno)
-			materials[current] = _color(channels[0], channels[1], channels[2])
+			materials[current][0] = _color(channels[0], channels[1], channels[2])
 		elif keyword == "map_Kd":
-			raise Refused("line %d: map_Kd is not converted (#140)" % lineno)
+			if current is None:
+				raise Refused("line %d: map_Kd before any newmtl" % lineno)
+			if len(fields) != 2 or fields[1].startswith("-"):
+				raise Refused("line %d: map_Kd takes one file name and no options" % lineno)
+			materials[current][1] = _resolve(base, fields[1])
+			maps.append(materials[current][1])
 		elif keyword in MTL_SKIPPED:
 			continue
 		else:
 			raise Refused("line %d: not an MTL statement: %s" % (lineno, keyword))
+	return maps
 
 
-def read_model(obj_path):
-	"""Reads the OBJ at obj_path and returns its points, normals, polygons, colours and deps, or Refused."""
+def read_model(obj_path, pictures=None):
+	"""Reads the OBJ at obj_path and returns its points, normals, polygons, attributes, characters and deps,
+	or Refused. pictures: {path: rows of (r, g, b, a), the top row first}, the map_Kd pictures this test
+	wrote (normalized paths); one a material names that is not there cannot be read."""
+	pictures = {os.path.normpath(k): v for k, v in (pictures or {}).items()}
 	text = _read_text(obj_path)
 	base = _dirname(obj_path)
 	deps = [obj_path]
 	materials = {}
 	vertices = []
 	normals = []
-	coords = 0
+	coords = []
 	points = []
 	point_index = {}
 	polygons = []
-	colors = []
+	attributes = []
+	textured = []
+	characters = []
 	has_normal = False
 	has_plain = False
-	current_color = NO_COLOR
+	current = [NO_COLOR, None]
 
 	for lineno, raw in enumerate(text.split("\n"), 1):
 		line = raw.split("#", 1)[0]
@@ -223,7 +246,11 @@ def read_model(obj_path):
 				raise Refused("line %d: vn takes three numbers" % lineno)
 			normals.append(tuple(_number(field, lineno) for field in fields[1:]))
 		elif keyword == "vt":
-			coords += 1
+			# model.c's header: vt u [v [w]], v 0 when not given, w read past.
+			if not 2 <= len(fields) <= 4:
+				raise Refused("line %d: vt takes one to three numbers" % lineno)
+			numbers = [_number(field, lineno) for field in fields[1:]]
+			coords.append((numbers[0], numbers[1] if len(numbers) > 1 else 0.0))
 		elif keyword in ("o", "g", "s"):
 			continue
 		elif keyword == "f":
@@ -231,8 +258,10 @@ def read_model(obj_path):
 			if len(corners) not in (3, 4):
 				raise Refused("line %d: f takes three or four corners" % lineno)
 			face = []
+			uvs = []
 			for corner in corners:
-				vertex, normal = _corner(corner, len(vertices), coords, len(normals), lineno)
+				vertex, normal, coord = _corner(corner, len(vertices), len(coords), len(normals), lineno)
+				uvs.append(None if coord is None else coords[coord])
 				if normal is None:
 					has_plain = True
 				else:
@@ -246,27 +275,56 @@ def read_model(obj_path):
 				polygon.append(point_index[key])
 			if len(polygon) == 3:
 				polygon.append(polygon[2])
-			polygons.append(tuple(polygon))
-			colors.append(current_color)
+			polygon = tuple(polygon)
+			if current[1] is None:
+				attributes.append((CONTROL_RAW, DRAW_MODE_RAW, current[0], TEXTURE_SLOT))
+				textured.append(False)
+			else:
+				if len(corners) == 3:
+					raise Refused("line %d: a textured triangle" % lineno)
+				if None in uvs:
+					raise Refused("line %d: a textured face with a corner without vt" % lineno)
+				rows = pictures.get(os.path.normpath(current[1]))
+				if rows is None:
+					raise Refused("line %d: cannot read %s" % (lineno, current[1]))
+				turn, flip, rect = satasset_mesh_texture.texture_face(uvs, len(rows[0]), len(rows))
+				polygon = satasset_mesh_texture.turn_corners(polygon, turn)
+				key = (os.path.normpath(current[1]), rect)
+				if key not in characters:
+					characters.append(key)
+				attributes.append((satasset_mesh_texture.ctrl_of(flip), satasset_mesh_texture.PMOD_TEXTURED,
+					satasset_mesh_texture.COLR_TEXTURED, characters.index(key)))
+				textured.append(True)
+			polygons.append(polygon)
 		elif keyword == "mtllib":
 			if len(fields) < 2:
 				raise Refused("line %d: mtllib names no file" % lineno)
 			for name in fields[1:]:
 				path = _resolve(base, name)
-				_read_mtl(path, materials)
+				maps = _read_mtl(path, materials)
 				deps.append(path)
+				# model.c's header: the pictures go in the depfile after their MTL, each once.
+				for picture in maps:
+					if picture not in deps:
+						if os.path.normpath(picture) not in pictures:
+							raise Refused("line %d: cannot read %s" % (lineno, picture))
+						deps.append(picture)
 		elif keyword == "usemtl":
 			if len(fields) < 2:
 				raise Refused("line %d: usemtl names no material" % lineno)
 			name = fields[1]
 			if name not in materials:
 				raise Refused("line %d: no material named %s" % (lineno, name))
-			current_color = materials[name]
+			current = materials[name]
 		else:
 			raise Refused("line %d: not an OBJ statement: %s" % (lineno, keyword))
 
 	if not polygons:
 		raise Refused("no faces")
+	# model.c's header: the characters must fit in VDP1 VRAM (ST-013-R3 Figure 2.1: 000000-07FFFFH, 4 Mbit).
+	size = sum(len(satasset_mesh_texture.character_words(pictures[path], *rect)) * 2 for path, rect in characters)
+	if size > VDP1_VRAM_SIZE:
+		raise Refused("the characters take %d bytes, more than VDP1 VRAM" % size)
 	if has_normal and has_plain:
 		raise Refused("some corners name a normal and some do not")
 
@@ -283,7 +341,9 @@ def read_model(obj_path):
 		"points": point_coords,
 		"normals": normal_coords,
 		"polygons": polygons,
-		"colors": colors,
+		"attributes": attributes,
+		"textured": textured,
+		"characters": [(pictures[path], rect) for path, rect in characters],
 		"deps": deps,
 	}
 
@@ -305,7 +365,8 @@ def expected_files(model, obj_arg, out_c_arg, out_h_arg, symbol):
 	points = model["points"]
 	normals = model["normals"]
 	polygons = model["polygons"]
-	colors = model["colors"]
+	attributes = model["attributes"]
+	characters = model["characters"]
 
 	c = []
 	c.append("/* Generated by satasset from %s (mesh): the build writes it again, do not edit. */" % obj_name)
@@ -326,13 +387,13 @@ def expected_files(model, obj_arg, out_c_arg, out_h_arg, symbol):
 		c.append("};")
 	c.append("")
 	c.append("const polygon_t %s_polygons[%s_POLYGONS] __attribute__((aligned(4))) = {" % (symbol, upper))
-	for polygon in polygons:
-		c.append("\t{ .flags = { .sort_type = SORT_TYPE_CENTER, .plane_type = PLANE_TYPE_SINGLE, .use_texture = false }, .indices = { .p = { %d, %d, %d, %d } } }," % polygon)
+	for polygon, textured in zip(polygons, model["textured"]):
+		c.append("\t{ .flags = { .sort_type = SORT_TYPE_CENTER, .plane_type = PLANE_TYPE_SINGLE, .use_texture = %s }, .indices = { .p = { %d, %d, %d, %d } } }," % (("true" if textured else "false",) + polygon))
 	c.append("};")
 	c.append("")
 	c.append("const attribute_t %s_attributes[%s_POLYGONS] __attribute__((aligned(4))) = {" % (symbol, upper))
-	for color in colors:
-		c.append("\t{ .control = { .raw = 0x%04X }, .draw_mode = { .raw = 0x%04X }, .palette_data = { .raw = 0x%04X }, .texture_slot = %d, .shading_slot = %d }," % (CONTROL_RAW, DRAW_MODE_RAW, color, TEXTURE_SLOT, SHADING_SLOT))
+	for ctrl, pmod, colr, slot in attributes:
+		c.append("\t{ .control = { .raw = 0x%04X }, .draw_mode = { .raw = 0x%04X }, .palette_data = { .raw = 0x%04X }, .texture_slot = %d, .shading_slot = %d }," % (ctrl, pmod, colr, slot, SHADING_SLOT))
 	c.append("};")
 	c.append("")
 	c.append("const mesh_t %s = {" % symbol)
@@ -343,6 +404,23 @@ def expected_files(model, obj_arg, out_c_arg, out_h_arg, symbol):
 	c.append("\t.attributes = %s_attributes," % symbol)
 	c.append("\t.polygons_count = %s_POLYGONS," % upper)
 	c.append("};")
+	# model.c's header: the characters, then their textures, only when a face is textured.
+	words = []
+	entries = []
+	for rows, (x0, y0, w, h) in characters:
+		entries.append(satasset_mesh_texture.texture_entry(len(words), w, h))
+		words += satasset_mesh_texture.character_words(rows, x0, y0, w, h)
+	if characters:
+		c.append("")
+		c.append("const uint16_t %s_characters[%s_CHARACTERS_SIZE / 2] __attribute__((aligned(4))) = {" % (symbol, upper))
+		for i in range(0, len(words), CHARACTER_WORDS_PER_LINE):
+			c.append("\t" + ", ".join("0x%04X" % w for w in words[i:i + CHARACTER_WORDS_PER_LINE]) + ",")
+		c.append("};")
+		c.append("")
+		c.append("texture_t %s_textures[%s_TEXTURES] = {" % (symbol, upper))
+		for index, size in entries:
+			c.append("\t{ .vram_index = 0x%04X, .size = 0x%04X }," % (index, size))
+		c.append("};")
 	c_text = "\n".join(c) + "\n"
 
 	h = []
@@ -361,6 +439,16 @@ def expected_files(model, obj_arg, out_c_arg, out_h_arg, symbol):
 	h.append("extern const polygon_t %s_polygons[%s_POLYGONS];" % (symbol, upper))
 	h.append("extern const attribute_t %s_attributes[%s_POLYGONS];" % (symbol, upper))
 	h.append("extern const mesh_t %s;" % symbol)
+	if characters:
+		h.append("")
+		h.append("/* The characters of the textured faces, and their textures: each vram_index counts from the start of")
+		h.append(" * %s_characters, so the program copies them to VDP1 VRAM and adds TEXTURE_VRAM_INDEX of where it" % symbol)
+		h.append(" * put them before tlist_set. */")
+		h.append("#define %s_TEXTURES %d" % (upper, len(characters)))
+		h.append("#define %s_CHARACTERS_SIZE %d" % (upper, 2 * len(words)))
+		h.append("")
+		h.append("extern const uint16_t %s_characters[%s_CHARACTERS_SIZE / 2];" % (symbol, upper))
+		h.append("extern texture_t %s_textures[%s_TEXTURES];" % (symbol, upper))
 	h.append("")
 	h.append("#endif")
 	h_text = "\n".join(h) + "\n"
@@ -396,16 +484,31 @@ def _relative(tmp, path):
 	return path.replace("\\", "/")
 
 
+def _put_extra(tmp, extra):
+	"""Writes a case's other files: text, or a picture (a list of rows of (r, g, b, a)) as a PNG. Returns the
+	pictures by path, for the reference."""
+	import satasset_test
+	pictures = {}
+	for path, value in extra.items():
+		full = os.path.join(tmp, path)
+		if isinstance(value, list):
+			os.makedirs(os.path.dirname(full), exist_ok=True)
+			satasset_test.write_png(full, value)
+			pictures[full] = value
+		else:
+			_put(full, value)
+	return pictures
+
+
 def _convert(run, tmp, name, obj, extra, fails):
 	"""Runs one converting case and compares the three files satasset writes."""
 	_put(os.path.join(tmp, name + ".obj"), obj)
-	for path, text in extra.items():
-		_put(os.path.join(tmp, path), text)
+	pictures = _put_extra(tmp, extra)
 	r = run("mesh", name + ".obj", name + ".c", name + ".h", name, "--depfile", name + ".d")
 	if r.returncode:
 		fails.append(f"{name} (mesh): exit {r.returncode}: {r.stderr.strip()}")
 		return
-	model = read_model(os.path.join(tmp, name + ".obj"))
+	model = read_model(os.path.join(tmp, name + ".obj"), pictures)
 	model["deps"] = [_relative(tmp, dep) for dep in model["deps"]]
 	for ext, want in zip((".c", ".h", ".d"),
 			expected_files(model, name + ".obj", name + ".c", name + ".h", name)):
@@ -417,18 +520,224 @@ def _convert(run, tmp, name, obj, extra, fails):
 def _refuse(run, tmp, name, what, obj, extra, fails, reference=True):
 	"""Runs one refusing case: satasset must exit 1, and the reference must refuse it too."""
 	_put(os.path.join(tmp, name + ".obj"), obj)
-	for path, text in extra.items():
-		_put(os.path.join(tmp, path), text)
+	pictures = _put_extra(tmp, extra)
 	r = run("mesh", name + ".obj", name + ".c", name + ".h", name)
 	if r.returncode != 1:
 		fails.append(f"mesh {what}: exit {r.returncode}, expected 1")
 	if reference:
 		try:
-			read_model(os.path.join(tmp, name + ".obj"))
+			read_model(os.path.join(tmp, name + ".obj"), pictures)
 		except Refused:
 			pass
 		else:
 			fails.append(f"mesh {what}: this test's reference accepts it")
+
+
+def _textured_cases(run, tmp, fails):
+	"""The textured faces (#140): one model of every way a face's four texture coordinates can go round a
+	character's rectangle (the four flips, and the four orders that need the corners turned), two faces on
+	one rectangle sharing its character, a rectangle whose character is padded to MESH_CHAR_ALIGN, the
+	untextured faces of a textured model, one model with normals and two MTL files naming one picture, and
+	every input a textured face must be refused for."""
+
+	def picture(width, height):
+		"""A picture of distinct pixels: r from x, g from y, b from both, all opaque."""
+		return [[(x * 4 % 256, y * 16 % 256, (x + y) * 2 % 256, 255) for x in range(width)]
+			for y in range(height)]
+
+	def alpha(rows, x, y, a):
+		"""The pixel at (x, y) with its alpha replaced: 0 and below 128 are the RGB mode's transparent code."""
+		r, g, b, _ = rows[y][x]
+		rows[y][x] = (r, g, b, a)
+
+	# tfull: the picture is 64 wide and 16 high, so u = x / 64 and v = 1 - y / 16; a few pixels sit on the
+	# transparent code's boundary (pixel.h: under 128 the word is 0x0000).
+	tex = picture(64, 16)
+	for x, y, a in ((0, 0, 0), (1, 0, 127), (2, 0, 128), (5, 3, 0), (24, 4, 127), (25, 4, 128)):
+		alpha(tex, x, y, a)
+
+	# The three rectangles the faces use, as their corners' OBJ corners: A is 16x8 at (0, 0), B is 24x12 at
+	# (24, 4), C is 24x11 at (32, 0) - an odd height, so C's character is padded to MESH_CHAR_ALIGN bytes.
+	rect_a = {"UL": "1/1", "UR": "2/2", "LR": "3/3", "LL": "4/4"}
+	rect_b = {"UL": "1/5", "UR": "2/6", "LR": "3/7", "LL": "4/8"}
+	rect_c = {"UL": "1/9", "UR": "2/10", "LR": "3/11", "LL": "4/12"}
+
+	# The eight ways a rectangle's corners can go round a face: the four flips with the corners as the
+	# character's, then four that need the corners turned (the reference's search finds them).
+	orders = [
+		["UL", "UR", "LR", "LL"],
+		["UR", "UL", "LL", "LR"],
+		["LL", "LR", "UR", "UL"],
+		["LR", "LL", "UL", "UR"],
+		["LL", "UL", "UR", "LR"],
+		["LR", "UR", "UL", "LL"],
+		["UL", "LL", "LR", "UR"],
+		["UR", "LR", "LL", "UL"],
+	]
+
+	lines = [
+		"# every order a rectangle's corners can go round a textured face",
+		"o tfull",
+		"v 0 0 0",
+		"v 1 0 0",
+		"v 1 1 0",
+		"v 0 1 0",
+		"v 2 2 0",
+		"vt 0 1",
+		"vt 0.25 1",
+		"vt 0.25 0.5",
+		"vt 0 0.5",
+		"vt 0.375 0.75",
+		"vt 0.75 0.75",
+		"vt 0.75 0",
+		"vt 0.375 0",
+		"vt 0.5 1",
+		"vt 0.875 1",
+		"vt 0.875 0.3125",
+		"vt 0.5 0.3125",
+		"mtllib mats/tfull.mtl",
+		"f 1/1 2/2 3/3 4/4",
+		"usemtl tex",
+	]
+	for order in orders:
+		lines.append("f " + " ".join(rect_a[label] for label in order))
+	lines.append("f " + " ".join(rect_b[label] for label in orders[0]))
+	lines.append("f " + " ".join(rect_b[label] for label in orders[4]))
+	lines.append("f " + " ".join(rect_c[label] for label in orders[6]))
+	lines.append("usemtl plain")
+	lines.append("f 1/1 2/2 3/3 4/4")
+	lines.append("f 1/1 2/2 5/1")
+	lines.append("")
+	obj_full = "\n".join(lines) + "\n"
+
+	mtl_full = (
+		"newmtl tex\n"
+		"Kd 0.8 0.6 0.4\n"
+		"map_Kd tfull.png\n"
+		"\n"
+		"newmtl plain\n"
+		"Kd 0.2 0.4 0.6\n"
+	)
+	_convert(run, tmp, "tfull", obj_full,
+		{"mats/tfull.mtl": mtl_full, "mats/tfull.png": tex}, fails)
+
+	# tnorm: v/vt/vn corners, two MTL files on one mtllib line both naming the same picture (one dep), a vt
+	# of one number (v is 0) and a vt of three (w read past), making the rectangle x 16..32, y 0..16.
+	obj_norm = (
+		"o tnorm\n"
+		"v 0 0 0\n"
+		"v 1 0 0\n"
+		"v 1 1 0\n"
+		"v 0 1 0\n"
+		"vt 0.25\n"
+		"vt 0.5 1 0\n"
+		"vt 0.25 1\n"
+		"vt 0.5 0\n"
+		"vn 0 0 1\n"
+		"mtllib tna.mtl tnb.mtl\n"
+		"usemtl texa\n"
+		"f 1/3/1 2/2/1 3/4/1 4/1/1\n"
+	)
+	_convert(run, tmp, "tnorm", obj_norm, {
+		"tna.mtl": "newmtl texa\nKd 0.5 0.5 0.5\nmap_Kd tnorm.png\n",
+		"tnb.mtl": "newmtl texb\nKd 0.1 0.2 0.3\nmap_Kd tnorm.png\n",
+		"tnorm.png": picture(64, 16),
+	}, fails)
+
+	def textured_case(name, vts, face="1/1 2/2 3/3 4/4", mtl=None, texture=None):
+		"""The OBJ of a case with a textured material: four vertices, the vt lines, one face, and the extra
+		files (the MTL and its picture)."""
+		obj = ["v 0 0 0", "v 1 0 0", "v 1 1 0", "v 0 1 0"]
+		for vt in vts:
+			obj.append("vt " + vt)
+		obj.append("mtllib %s.mtl" % name)
+		obj.append("usemtl tex")
+		obj.append("f " + face)
+		extra = {
+			name + ".mtl": mtl if mtl is not None else "newmtl tex\nKd 1 1 1\nmap_Kd %s.png\n" % name,
+			name + ".png": texture if texture is not None else picture(64, 16),
+		}
+		return "\n".join(obj) + "\n", extra
+
+	# The corners of the 16x8 rectangle at (0, 0): upper left, upper right, lower right, lower left.
+	vts = ["0 1", "0.25 1", "0.25 0.5", "0 0.5"]
+
+	# A textured triangle: the VDP1 would squash the character's bottom edge into one point.
+	obj, extra = textured_case("tr_tri", vts, face="1/1 2/2 3/3")
+	_refuse(run, tmp, "tr_tri", "a textured triangle", obj, extra, fails)
+
+	# A textured quad with a corner that names no vt.
+	obj, extra = textured_case("tr_novt", vts, face="1/1 2/2 3/3 4")
+	_refuse(run, tmp, "tr_novt", "a textured quad with a corner without vt", obj, extra, fails)
+
+	# A corner moved 8 pixels sideways: the four corners no longer name a rectangle.
+	obj, extra = textured_case("tr_notrect", ["0 1", "0.375 1", "0.25 0.5", "0 0.5"])
+	_refuse(run, tmp, "tr_notrect", "corners that are not a rectangle", obj, extra, fails)
+
+	# A rectangle 12 pixels wide: CMDSIZE holds a multiple of 8 (ST-013-R3 p. 124).
+	obj, extra = textured_case("tr_w12", ["0 1", "0.1875 1", "0.1875 0.5", "0 0.5"])
+	_refuse(run, tmp, "tr_w12", "a rectangle 12 pixels wide", obj, extra, fails)
+
+	# A vt a quarter of a pixel inside a pixel (x = 10.25): past MESH_TEXEL_SLACK, so no whole pixel it
+	# names, even though the rounded corners would still be the 8x8 rectangle at (10, 0) and the check that
+	# only asks whether a coordinate is within half a pixel of a whole number would take it.
+	obj, extra = textured_case("tr_pix", ["0.16015625 1", "0.28125 1", "0.28125 0.5", "0.15625 0.5"])
+	_refuse(run, tmp, "tr_pix", "a vt inside a pixel", obj, extra, fails)
+
+	# A vt outside its picture, sideways and upwards.
+	obj, extra = textured_case("tr_u", ["1.25 1", "0.25 1", "0.25 0.5", "0 0.5"])
+	_refuse(run, tmp, "tr_u", "a vt with u above 1", obj, extra, fails)
+	obj, extra = textured_case("tr_v", ["0 -0.5", "0.25 1", "0.25 0.5", "0 0.5"])
+	_refuse(run, tmp, "tr_v", "a vt with v below 0", obj, extra, fails)
+
+	# The corners crossed: upper left, lower right, upper right, lower left.
+	obj, extra = textured_case("tr_cross", vts, face="1/1 2/3 3/2 4/4")
+	_refuse(run, tmp, "tr_cross", "corners in a crossed order", obj, extra, fails)
+
+	# All four corners the same vt: no rectangle at all.
+	obj, extra = textured_case("tr_same", vts, face="1/1 2/1 3/1 4/1")
+	_refuse(run, tmp, "tr_same", "all four corners the same vt", obj, extra, fails)
+
+	# A rectangle 256 pixels high, over CMDSIZE's 255 (ST-013-R3 p. 104): a picture 8x300, y 0..256.
+	vlow = "%.17g" % (1.0 - 256.0 / 300.0)
+	obj, extra = textured_case("tr_h256", ["0 1", "1 1", "1 " + vlow, "0 " + vlow],
+		texture=picture(8, 300))
+	_refuse(run, tmp, "tr_h256", "a rectangle 256 pixels high", obj, extra, fails)
+
+	# map_Kd with an option: the format takes one file name and no options.
+	obj, extra = textured_case("tr_opt", vts,
+		mtl="newmtl tex\nKd 1 1 1\nmap_Kd -s 1 1 1 tr_opt.png\n")
+	_refuse(run, tmp, "tr_opt", "map_Kd with an option", obj, extra, fails)
+
+	# map_Kd before any newmtl: no material to give it to.
+	obj, extra = textured_case("tr_pre", vts, mtl="map_Kd tr_pre.png\n")
+	_refuse(run, tmp, "tr_pre", "map_Kd before any newmtl", obj, extra, fails)
+
+	# vt lines that are not a coordinate: a non-number, no number, and four numbers.
+	obj, extra = textured_case("tr_nan", ["0 x", "0.25 1", "0.25 0.5", "0 0.5"])
+	_refuse(run, tmp, "tr_nan", "a vt with a non-number", obj, extra, fails)
+	obj, extra = textured_case("tr_empty", ["", "0.25 1", "0.25 0.5", "0 0.5"])
+	_refuse(run, tmp, "tr_empty", "a vt with no number", obj, extra, fails)
+	obj, extra = textured_case("tr_four", ["0 0 0 0", "0.25 1", "0.25 0.5", "0 0.5"])
+	_refuse(run, tmp, "tr_four", "a vt with four numbers", obj, extra, fails)
+
+	# Corners with an empty part, in an untextured model (a textured face without vt is refused anyway):
+	# v/ and v// are none of the four forms a corner takes.
+	_refuse(run, tmp, "tr_slash", "corners v/ with no vt",
+		"v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nf 1/ 2/ 3/\n", {}, fails)
+	_refuse(run, tmp, "tr_slash2", "corners v// with no normal",
+		"v 0 0 0\nv 1 0 0\nv 0 1 0\nvn 0 0 1\nf 1// 2// 3//\n", {}, fails)
+
+	# Three 504x255 characters (257,040 bytes each) take more than VDP1 VRAM's 512 KB.
+	big = [[(x % 256, y % 256, 0, 255) for x in range(504)] for y in range(765)]
+	third = ("0.666666666666666667", "0.333333333333333333")
+	obj = ["v 0 0 0", "v 1 0 0", "v 1 1 0", "v 0 1 0"]
+	for top, bottom in (("1", third[0]), (third[0], third[1]), (third[1], "0")):
+		obj += ["vt 0 " + top, "vt 1 " + top, "vt 1 " + bottom, "vt 0 " + bottom]
+	obj += ["mtllib tr_vram.mtl", "usemtl tex"]
+	obj += ["f 1/%d 2/%d 3/%d 4/%d" % (k + 1, k + 2, k + 3, k + 4) for k in (0, 4, 8)]
+	_refuse(run, tmp, "tr_vram", "characters larger than VDP1 VRAM", "\n".join(obj) + "\n",
+		{"tr_vram.mtl": "newmtl tex\nmap_Kd tr_vram.png\n", "tr_vram.png": big}, fails)
 
 
 def check(run, tmp):
@@ -532,7 +841,7 @@ def check(run, tmp):
 		"v 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl red\nf 1 2 3\n", {}, fails)
 	_refuse(run, tmp, "rml", "mtllib of a file that is not there",
 		"v 0 0 0\nv 1 0 0\nv 0 1 0\nmtllib missing.mtl\nf 1 2 3\n", {}, fails)
-	_refuse(run, tmp, "rmap", "map_Kd in the MTL",
+	_refuse(run, tmp, "rmap", "map_Kd of a picture that is not there",
 		"v 0 0 0\nv 1 0 0\nv 0 1 0\nmtllib rmap.mtl\nusemtl red\nf 1 2 3\n",
 		{"rmap.mtl": "newmtl red\nKd 1 1 1\nmap_Kd tex.png\n"}, fails)
 	_refuse(run, tmp, "rkd1", "a Kd channel above 1",
@@ -549,6 +858,9 @@ def check(run, tmp):
 		"v 0 0 0\nv 1 0 0\nv 0 1 0\nvn 0 0 0\nf 1//1 2//1 3//1\n", {}, fails)
 	_refuse(run, tmp, "rnof", "vertices and no faces",
 		"v 0 0 0\nv 1 0 0\nv 0 1 0\n", {}, fails)
+
+	# The textured faces (#140).
+	_textured_cases(run, tmp, fails)
 
 	# An input that is not there: exit 1, the reference need not be asked.
 	r = run("mesh", "nope.obj", "nope.c", "nope.h", "nope")

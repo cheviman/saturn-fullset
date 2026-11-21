@@ -2,30 +2,46 @@
  *    Name:         model.c
  *    Description:  satasset's mesh format (#85): a Wavefront OBJ model, coloured by the materials of its MTL
  *                  files, into the mesh libmic3d draws: its points, polygons, one attribute a polygon and, when
- *                  the model has them, a normal a point.
- *    Version:      0.1.0
+ *                  the model has them, a normal a point; a face whose material has a picture (map_Kd) is
+ *                  drawn with a VDP1 character cut from it (#140).
+ *    Version:      0.2.0
  *    Created:      21-11-2026
  *    Modified:     21-11-2026
  *    Author:       Sebastian Toyos
  *
  *    Usage: satasset mesh <input.obj> <output.c> <output.h> <symbol> [--depfile <path>]
- *           --depfile writes the files the conversion read (the OBJ and its MTL files) as a make rule for
+ *           --depfile writes the files the conversion read (the OBJ, its MTL files and their pictures) as a
+ *           make rule for
  *           <output.c>, so the build converts again when a material changes (saturn_add_asset).
  *
  *    What it reads (OBJ, one statement a line, "#" to the end of the line a comment):
  *      v x y z          a vertex; exactly three numbers.
  *      vn x y z         a normal.
- *      vt ...           a texture coordinate: only counted, since no texture is converted yet (#140); a
- *                       corner's vt index must still name one.
+ *      vt u [v [w]]     a texture coordinate: u across the picture from its left, v up from its bottom
+ *                       (0 when not given); w is read past.
  *      f c c c [c]      a face of three or four corners, each v, v/vt, v//vn or v/vt/vn, the indices from 1
  *                       or, negative, counted back from the last one read. Either every corner of the file
  *                       names a normal or none does.
  *      mtllib a [b ...] the material files, beside the OBJ unless the name is absolute.
  *      usemtl name      the material of the faces that follow.
  *      o, g, s          read past: one file is one mesh, and the normals come from vn, not smoothing groups.
- *    and from MTL files: newmtl name, Kd r g b (each 0..1); map_Kd is refused (#140); Ka, Ks, Ke, Ns, Ni, d,
- *    Tr, Tf and illum are read past, since the VDP1 has nothing that takes them. Any other statement is
- *    refused naming its line, so a model is never drawn with part of it silently gone.
+ *    and from MTL files: newmtl name, Kd r g b (each 0..1), map_Kd file (a picture stb_image reads, beside the
+ *    MTL unless the name is absolute, with no options); Ka, Ks, Ke, Ns, Ni, d, Tr, Tf and illum are read past,
+ *    since the VDP1 has nothing that takes them. Any other statement is refused naming its line, so a model is
+ *    never drawn with part of it silently gone.
+ *
+ *    A face of a material with map_Kd is textured (#140): the VDP1 draws it as a distorted sprite, which maps
+ *    a whole character onto the four vertices, its upper left at A, upper right at B, lower right at C and
+ *    lower left at D, flipped horizontally, vertically or both (ST-013-R3 7.6, p. 124). So the face has four
+ *    corners, each with a vt, and the vt's are the corners of a rectangle of whole pixels (x = u * width,
+ *    y = (1 - v) * height, each within MESH_TEXEL_SLACK of a whole number, u and v 0..1), going round it as a
+ *    character's corners do in one of the four flips, from corner A or, turning the face's corners, from B,
+ *    C or D (the first that fits, A first, and unflipped, H, V, HV). The rectangle is its character: RGB
+ *    words (pixel.h), a multiple of 8 wide, at most 504x255 (CMDSIZE); one for each distinct rectangle of a
+ *    picture. A textured triangle is refused: the VDP1 draws a triangle as a quad with C and D at one point,
+ *    which squashes the character's whole bottom edge into it, so no triangle of a picture comes out as the
+ *    picture has it. A textured face's Kd is not used: the RGB colour mode takes its colours from the
+ *    character alone.
  *
  *    What it writes (the header declares, the C file defines; <SYMBOL> the symbol uppercased):
  *      <SYMBOL>_POINTS, <SYMBOL>_POLYGONS
@@ -34,8 +50,18 @@
  *      const fix16_vec3_t <symbol>_normals[]    only when the model has normals: the vn of each point,
  *                                               normalized;
  *      const polygon_t <symbol>_polygons[]      one a face, in the file's order;
- *      const attribute_t <symbol>_attributes[]  one a face: a VDP1 polygon in its material's colour;
- *      const mesh_t <symbol>                    the mesh render_mesh_xform takes.
+ *      const attribute_t <symbol>_attributes[]  one a face: a VDP1 polygon in its material's colour, or a
+ *                                               distorted sprite of its character;
+ *      const mesh_t <symbol>                    the mesh render_mesh_xform takes;
+ *    and only when a face is textured:
+ *      <SYMBOL>_TEXTURES, <SYMBOL>_CHARACTERS_SIZE (bytes)
+ *      const uint16_t <symbol>_characters[]     the characters in the order the faces first use them, each
+ *                                               from a multiple of MESH_CHAR_ALIGN bytes;
+ *      texture_t <symbol>_textures[]            one a character, the texture slot its faces name: its CMDSIZE
+ *                                               and its vram_index counted from the start of
+ *                                               <symbol>_characters in CMDSRCA's 8 bytes. The program copies
+ *                                               the characters to VDP1 VRAM and adds TEXTURE_VRAM_INDEX of
+ *                                               where it put them before tlist_set.
  *
  *    Written from the statements above, as the OBJ and MTL files of the modelling tools write them; no other
  *    converter's code was read.
@@ -48,6 +74,8 @@
 #include <string.h>
 
 #include "model.h"
+#include "pixel.h"
+#include "stb_image.h"
 
 // The coordinates go to fix16 through sums of products: the C file and satasset_test.py must round the
 // same doubles, and a fused multiply-add (clang contracts by default on arm64) rounds once where the test
@@ -106,6 +134,52 @@
 // A face with no material: the file names no colour, so white is this tool's choice, so the model shows.
 #define MESH_DEFAULT_COLOR 0xFFFF
 
+// A textured face (#140) is a distorted sprite: Comm bits 3-0 = 0010 (Table 6.1 p. 71), with the
+// character's flips in Dir bits 5-4, bit 4 horizontal and bit 5 vertical (VDP1_CMDT_CHAR_FLIP_H and _V of
+// Janus's vdp1/cmdt.h, the bits libmic3d's _pipeline_polygon_orient turns).
+#define MESH_CTRL_DISTORTED 0x0002
+#define MESH_CTRL_FLIP_H 0x0010
+#define MESH_CTRL_FLIP_V 0x0020
+// CMDPMOD of a textured face: ECD 1, as the polygon's; SPD 0, so the RGB mode's transparent code, the word
+// 0x0000 that pixel.h gives a pixel under ALPHA_OPAQUE, is not drawn and the face shows what is behind it
+// (the code is #119's measurement, docs/decisions.md); colour mode bits 5-3 = 101, RGB, 16 bits a dot
+// (Mode 5, p. 91); colour calculation 000, replace.
+#define MESH_PMOD_RGB 0x0028
+#define MESH_PMOD_TEXTURED (MESH_PMOD_ECD | MESH_PMOD_RGB)
+// CMDCOLR of a textured face: the RGB mode reads neither a colour bank nor a lookup table, so 0, as #109's
+// textured quad has it (sdk/tests/mic3d/scene.h).
+#define MESH_COLR_TEXTURED 0x0000
+// CMDSIZE (6.6, p. 104): the width / 8 in bits 13-8, the height in bits 7-0. The width is a multiple of 8
+// dots (p. 124), so at most 63 * 8; the height at most 255.
+#define MESH_CHAR_WIDTH_STEP 8
+#define MESH_CHAR_WIDTH_MAX 504
+#define MESH_CHAR_HEIGHT_MAX 255
+#define MESH_SIZE_WIDTH_SHIFT 8
+// CMDSRCA is the character's address / 8 (p. 124), and a character starts on 20H bytes (6.5, p. 103):
+// each is padded to the next with transparent words, which no face reads.
+#define MESH_SRCA_UNIT 8
+#define MESH_CHAR_ALIGN 0x20
+// A character's word is two bytes: the RGB mode's 16 bits a dot.
+#define MESH_CHAR_WORD 2
+// A texture coordinate within this much of a pixel's edge is on it: the rounding of the six decimals a
+// tool writes (1e-6 of a 4096-pixel picture is 0.004 of a pixel). Farther, it falls inside a pixel, where a
+// character can't start or end. This tool's choice.
+#define MESH_TEXEL_SLACK (1.0 / 64.0)
+// A picture's side: satasset.c's sanity bound (MAX_SIDE); no Saturn VRAM holds more.
+#define MESH_PICTURE_SIDE_MAX 4096
+// VDP1 VRAM is 512 KB (ST-013-R3, Figure 2.1 Address Map, p. 18): characters that take more can't all be
+// there at once, and a texture's vram_index (CMDSRCA's 16 bits of 8 bytes) reaches no further.
+#define MESH_VDP1_VRAM_SIZE 0x80000
+// The corners of a character, numbered as the unflipped distorted sprite's vertices A to D take them.
+#define MESH_CHAR_UPPER_LEFT 0
+#define MESH_CHAR_UPPER_RIGHT 1
+#define MESH_CHAR_LOWER_RIGHT 2
+#define MESH_CHAR_LOWER_LEFT 3
+// The four flips a character is drawn with, tried in this order: none, H, V, HV.
+#define MESH_FLIPS 4
+// The characters' words on each line of the C file, as satasset.c's arrays (VALUES_PER_LINE).
+#define MESH_VALUES_PER_LINE 8
+
 // A line, a token and a name: sanity bounds of this tool, not of the format.
 #define MESH_TOKENS_MAX 64
 #define MESH_PATH_MAX 4096
@@ -115,9 +189,28 @@ typedef struct {
 } Vec3;
 
 typedef struct {
+	double u, v;
+} Vec2;
+
+typedef struct {
 	char *name;
 	uint16_t color;
+	int picture;          // its map_Kd among the model's pictures, -1 none
 } Material;
+
+// A map_Kd's picture, one RGB word a pixel (pixel.h), rows from the top.
+typedef struct {
+	char *path;
+	int w, h;
+	uint16_t *words;
+} Picture;
+
+// A character: a rectangle of a picture, and where its words start in <symbol>_characters.
+typedef struct {
+	int picture;
+	int x, y, w, h;
+	int offset;           // in words
+} Character;
 
 // A point of the mesh: the OBJ vertex and normal it is made of (the normal -1 when the model has none),
 // and the next point made from the same vertex.
@@ -127,9 +220,12 @@ typedef struct {
 	int next;
 } Point;
 
+// A face: its points, A to D, and the command table fields it is drawn with.
 typedef struct {
 	uint16_t corners[MESH_CORNERS];
-	uint16_t color;
+	uint16_t ctrl, pmod, colr;
+	int textured;
+	int slot;             // its character, when textured
 } Face;
 
 typedef struct {
@@ -137,7 +233,8 @@ typedef struct {
 	int v_count, v_cap;
 	Vec3 *vn;
 	int vn_count, vn_cap;
-	int vt_count;         // the texture coordinates are only counted, for the corners' indices (#140)
+	Vec2 *vt;
+	int vt_count, vt_cap;
 	int *first;           // each vertex's first point, -1 none
 	int first_cap;
 	Point *points;
@@ -146,6 +243,11 @@ typedef struct {
 	int face_count, face_cap;
 	Material *materials;
 	int material_count, material_cap;
+	Picture *pictures;
+	int picture_count, picture_cap;
+	Character *chars;
+	int char_count, char_cap;
+	int char_words;       // the words of every character, padding included
 	int normals;          // -1 not known yet, 0 no corner names a normal, 1 every one does
 	char **deps;          // the files read, the OBJ first
 	int dep_count, dep_cap;
@@ -339,9 +441,9 @@ point_of(Model *m, int v, int vn)
 	return m->point_count++;
 }
 
-// One corner, v, v/vt, v//vn or v/vt/vn, into its point.
+// One corner, v, v/vt, v//vn or v/vt/vn, into its point and its texture coordinate (-1 none).
 static int
-parse_corner(Model *m, const Where *at, char *s, int *point)
+parse_corner(Model *m, const Where *at, char *s, int *point, int *vt)
 {
 	char *slash = strchr(s, '/');
 	char *vt_text = NULL;
@@ -359,9 +461,16 @@ parse_corner(Model *m, const Where *at, char *s, int *point)
 	if (v < 0) {
 		return fail(at, "a corner names a vertex that is not there");
 	}
-	// The texture coordinate is not converted (#140), but one that is not there makes the file malformed.
-	if (vt_text && *vt_text != '\0' && parse_index(vt_text, m->vt_count) < 0) {
-		return fail(at, "a corner names a texture coordinate that is not there");
+	// Only v//vn leaves a part empty: v/, v/vt/ and v// are none of the four forms.
+	if ((vt_text && !vn_text && *vt_text == '\0') || (vn_text && *vn_text == '\0')) {
+		return fail(at, "a corner is v, v/vt, v//vn or v/vt/vn");
+	}
+	*vt = -1;
+	if (vt_text && *vt_text != '\0') {
+		*vt = parse_index(vt_text, m->vt_count);
+		if (*vt < 0) {
+			return fail(at, "a corner names a texture coordinate that is not there");
+		}
 	}
 	int vn = -1;
 	if (vn_text && *vn_text != '\0') {
@@ -383,8 +492,121 @@ parse_corner(Model *m, const Where *at, char *s, int *point)
 	return 0;
 }
 
+// The character of a rectangle of a picture: the one a face already cut from it, or a new one after the last.
 static int
-parse_face(Model *m, const Where *at, char **tokens, int count, uint16_t color)
+character_of(Model *m, int picture, int x, int y, int w, int h)
+{
+	for (int i = 0; i < m->char_count; i++) {
+		const Character *c = &m->chars[i];
+		if (c->picture == picture && c->x == x && c->y == y && c->w == w && c->h == h) {
+			return i;
+		}
+	}
+	grow((void **)&m->chars, &m->char_cap, m->char_count, sizeof(Character));
+	Character *c = &m->chars[m->char_count];
+	c->picture = picture;
+	c->x = x;
+	c->y = y;
+	c->w = w;
+	c->h = h;
+	c->offset = m->char_words;
+	int bytes = w * h * MESH_CHAR_WORD;
+	bytes = (bytes + MESH_CHAR_ALIGN - 1) / MESH_CHAR_ALIGN * MESH_CHAR_ALIGN;
+	m->char_words += bytes / MESH_CHAR_WORD;
+	return m->char_count++;
+}
+
+// A textured face: its four texture coordinates into the rectangle of whole pixels they are the corners of,
+// the turn of its corners and the flip that draw the rectangle as the coordinates have it, and its character.
+static int
+texture_face(Model *m, const Where *at, Face *face, const int *vts, int picture)
+{
+	// The corner of the character each vertex shows, A to D, under each flip (CMDCTRL Dir).
+	static const int shows[MESH_FLIPS][MESH_CORNERS] = {
+		{ MESH_CHAR_UPPER_LEFT, MESH_CHAR_UPPER_RIGHT, MESH_CHAR_LOWER_RIGHT, MESH_CHAR_LOWER_LEFT },
+		{ MESH_CHAR_UPPER_RIGHT, MESH_CHAR_UPPER_LEFT, MESH_CHAR_LOWER_LEFT, MESH_CHAR_LOWER_RIGHT },
+		{ MESH_CHAR_LOWER_LEFT, MESH_CHAR_LOWER_RIGHT, MESH_CHAR_UPPER_RIGHT, MESH_CHAR_UPPER_LEFT },
+		{ MESH_CHAR_LOWER_RIGHT, MESH_CHAR_LOWER_LEFT, MESH_CHAR_UPPER_LEFT, MESH_CHAR_UPPER_RIGHT }
+	};
+	static const uint16_t flips[MESH_FLIPS] = {
+		0, MESH_CTRL_FLIP_H, MESH_CTRL_FLIP_V, MESH_CTRL_FLIP_H | MESH_CTRL_FLIP_V
+	};
+	const Picture *pic = &m->pictures[picture];
+	int x[MESH_CORNERS], y[MESH_CORNERS];
+	for (int i = 0; i < MESH_CORNERS; i++) {
+		const Vec2 *t = &m->vt[vts[i]];
+		if (t->u < 0.0 || t->u > 1.0 || t->v < 0.0 || t->v > 1.0) {
+			return fail(at, "a texture coordinate is outside its picture (0 to 1): the VDP1 does not repeat a character");
+		}
+		// OBJ's v counts up from the picture's bottom row, a picture's rows down from its top.
+		double px = t->u * pic->w;
+		double py = (1.0 - t->v) * pic->h;
+		x[i] = (int)floor(px + 0.5);
+		y[i] = (int)floor(py + 0.5);
+		if (fabs(px - x[i]) > MESH_TEXEL_SLACK || fabs(py - y[i]) > MESH_TEXEL_SLACK) {
+			return fail(at, "a texture coordinate falls inside a pixel: a character starts and ends on a pixel's edge");
+		}
+	}
+	int x0 = x[0], x1 = x[0], y0 = y[0], y1 = y[0];
+	for (int i = 1; i < MESH_CORNERS; i++) {
+		x0 = x[i] < x0 ? x[i] : x0;
+		x1 = x[i] > x1 ? x[i] : x1;
+		y0 = y[i] < y0 ? y[i] : y0;
+		y1 = y[i] > y1 ? y[i] : y1;
+	}
+	// Each corner's place in the rectangle, numbered as a character's corners; -1 off its corners.
+	int at_corner[MESH_CORNERS];
+	for (int i = 0; i < MESH_CORNERS; i++) {
+		at_corner[i] = -1;
+		if (x[i] == x0 && y[i] == y0) {
+			at_corner[i] = MESH_CHAR_UPPER_LEFT;
+		} else if (x[i] == x1 && y[i] == y0) {
+			at_corner[i] = MESH_CHAR_UPPER_RIGHT;
+		} else if (x[i] == x1 && y[i] == y1) {
+			at_corner[i] = MESH_CHAR_LOWER_RIGHT;
+		} else if (x[i] == x0 && y[i] == y1) {
+			at_corner[i] = MESH_CHAR_LOWER_LEFT;
+		}
+	}
+	int turn = -1, flip = -1;
+	for (int s = 0; turn < 0 && x1 > x0 && y1 > y0 && s < MESH_CORNERS; s++) {
+		for (int f = 0; turn < 0 && f < MESH_FLIPS; f++) {
+			int fits = 1;
+			for (int i = 0; i < MESH_CORNERS; i++) {
+				fits = fits && at_corner[(i + s) % MESH_CORNERS] == shows[f][i];
+			}
+			if (fits) {
+				turn = s;
+				flip = f;
+			}
+		}
+	}
+	if (turn < 0) {
+		return fail(at, "the texture coordinates map no rectangle the VDP1 draws: they must be a rectangle's corners going round it as a character's do (A upper left, B upper right, C lower right, D lower left), flipped or turned");
+	}
+	int w = x1 - x0, h = y1 - y0;
+	if (w % MESH_CHAR_WIDTH_STEP != 0 || w > MESH_CHAR_WIDTH_MAX || h > MESH_CHAR_HEIGHT_MAX) {
+		fprintf(stderr, "satasset: %s:%d: the texture's rectangle is %dx%d pixels: CMDSIZE takes a width that is a multiple of %d up to %d, and a height up to %d\n",
+			at->path, at->line, w, h, MESH_CHAR_WIDTH_STEP, MESH_CHAR_WIDTH_MAX, MESH_CHAR_HEIGHT_MAX);
+		return 1;
+	}
+	// Turning the corners keeps the face's winding, so the back face cull still takes it as it did.
+	uint16_t corners[MESH_CORNERS];
+	for (int i = 0; i < MESH_CORNERS; i++) {
+		corners[i] = face->corners[(i + turn) % MESH_CORNERS];
+	}
+	memcpy(face->corners, corners, sizeof(corners));
+	face->ctrl = (uint16_t)(MESH_CTRL_JUMP_ASSIGN | MESH_CTRL_DISTORTED | flips[flip]);
+	face->pmod = MESH_PMOD_TEXTURED;
+	face->colr = MESH_COLR_TEXTURED;
+	face->textured = 1;
+	face->slot = character_of(m, picture, x0, y0, w, h);
+	return 0;
+}
+
+// A face of the material (-1 none) into its points and its command table fields.
+static int
+parse_face(Model *m, const Where *at, char **tokens, int count, int material)
 {
 	int corners = count - 1;
 	if (corners < MESH_TRIANGLE || corners > MESH_CORNERS) {
@@ -392,9 +614,10 @@ parse_face(Model *m, const Where *at, char **tokens, int count, uint16_t color)
 	}
 	grow((void **)&m->faces, &m->face_cap, m->face_count, sizeof(Face));
 	Face *face = &m->faces[m->face_count];
+	int vts[MESH_CORNERS];
 	for (int i = 0; i < corners; i++) {
 		int p;
-		if (parse_corner(m, at, tokens[1 + i], &p)) {
+		if (parse_corner(m, at, tokens[1 + i], &p, &vts[i])) {
 			return 1;
 		}
 		face->corners[i] = (uint16_t)p;
@@ -402,7 +625,25 @@ parse_face(Model *m, const Where *at, char **tokens, int count, uint16_t color)
 	if (corners == MESH_TRIANGLE) {
 		face->corners[3] = face->corners[2];
 	}
-	face->color = color;
+	face->ctrl = MESH_CTRL;
+	face->pmod = MESH_PMOD;
+	face->colr = material >= 0 ? m->materials[material].color : MESH_DEFAULT_COLOR;
+	face->textured = 0;
+	face->slot = 0;
+	int picture = material >= 0 ? m->materials[material].picture : -1;
+	if (picture >= 0) {
+		if (corners == MESH_TRIANGLE) {
+			return fail(at, "a textured face has four corners: the VDP1 draws a triangle as a quad with C and D at one point, which squashes the character's bottom edge into it");
+		}
+		for (int i = 0; i < corners; i++) {
+			if (vts[i] < 0) {
+				return fail(at, "a face of a material with map_Kd names a texture coordinate on every corner");
+			}
+		}
+		if (texture_face(m, at, face, vts, picture)) {
+			return 1;
+		}
+	}
 	m->face_count++;
 	return 0;
 }
@@ -438,6 +679,46 @@ add_dep(Model *m, const char *path)
 	m->deps[m->dep_count++] = copy_string(path);
 }
 
+// A map_Kd's picture into RGB words, once however many materials name it; *picture its index.
+static int
+read_picture(Model *m, const Where *at, const char *path, int *picture)
+{
+	for (int i = 0; i < m->picture_count; i++) {
+		if (strcmp(m->pictures[i].path, path) == 0) {
+			*picture = i;
+			return 0;
+		}
+	}
+	int w, h, ch;
+	unsigned char *pixels = stbi_load(path, &w, &h, &ch, RGBA_CHANNELS);
+	if (!pixels) {
+		fprintf(stderr, "satasset: %s:%d: %s: %s\n", at->path, at->line, path, stbi_failure_reason());
+		return 1;
+	}
+	if (w > MESH_PICTURE_SIDE_MAX || h > MESH_PICTURE_SIDE_MAX) {
+		stbi_image_free(pixels);
+		fprintf(stderr, "satasset: %s:%d: %s: larger than %d pixels a side\n", at->path, at->line, path, MESH_PICTURE_SIDE_MAX);
+		return 1;
+	}
+	add_dep(m, path);
+	grow((void **)&m->pictures, &m->picture_cap, m->picture_count, sizeof(Picture));
+	Picture *pic = &m->pictures[m->picture_count];
+	pic->path = copy_string(path);
+	pic->w = w;
+	pic->h = h;
+	pic->words = (uint16_t *)malloc((size_t)w * (size_t)h * sizeof(uint16_t));
+	if (!pic->words) {
+		die_memory();
+	}
+	for (size_t i = 0; i < (size_t)w * (size_t)h; i++) {
+		pic->words[i] = rgb1555_word(pixels[i * RGBA_CHANNELS + 0], pixels[i * RGBA_CHANNELS + 1],
+			pixels[i * RGBA_CHANNELS + 2], pixels[i * RGBA_CHANNELS + 3]);
+	}
+	stbi_image_free(pixels);
+	*picture = m->picture_count++;
+	return 0;
+}
+
 // The MTL statements the VDP1 has nothing for.
 static int
 mtl_ignored(const char *s)
@@ -450,6 +731,8 @@ mtl_ignored(const char *s)
 	}
 	return 0;
 }
+
+static int mtl_path(const char *obj, const char *name, char *out);
 
 static int
 read_mtl(Model *m, const char *path)
@@ -481,6 +764,7 @@ read_mtl(Model *m, const char *path)
 			current = &m->materials[m->material_count++];
 			current->name = copy_string(tokens[1]);
 			current->color = MESH_DEFAULT_COLOR;
+			current->picture = -1;
 		} else if (strcmp(tokens[0], "Kd") == 0) {
 			if (!current) {
 				failed = fail(&at, "Kd before any newmtl");
@@ -488,7 +772,16 @@ read_mtl(Model *m, const char *path)
 				failed = parse_color(&at, tokens, count, &current->color);
 			}
 		} else if (strcmp(tokens[0], "map_Kd") == 0) {
-			failed = fail(&at, "textures are not converted yet (#140)");
+			char picture[MESH_PATH_MAX];
+			if (!current) {
+				failed = fail(&at, "map_Kd before any newmtl");
+			} else if (count != 2 || tokens[1][0] == '-') {
+				failed = fail(&at, "map_Kd takes one file name and no options: the VDP1 draws a character as it is");
+			} else if (mtl_path(path, tokens[1], picture)) {
+				failed = fail(&at, "the picture's path is too long");
+			} else {
+				failed = read_picture(m, &at, picture, &current->picture);
+			}
 		} else {
 			fprintf(stderr, "satasset: %s:%d: '%s' is not a statement this converter reads\n", path, at.line, tokens[0]);
 			failed = 1;
@@ -498,7 +791,7 @@ read_mtl(Model *m, const char *path)
 	return failed;
 }
 
-// The material file's path: beside the OBJ unless the name is absolute.
+// The path of a file a model's file names (an OBJ's MTL, an MTL's picture): beside it unless absolute.
 static int
 mtl_path(const char *obj, const char *name, char *out)
 {
@@ -531,7 +824,7 @@ read_obj(Model *m, const char *path)
 	add_dep(m, path);
 	char *cursor = text;
 	char *tokens[MESH_TOKENS_MAX];
-	uint16_t color = MESH_DEFAULT_COLOR;
+	int material = -1;
 	int count;
 	int failed = 0;
 	while (!failed && (count = next_line(&cursor, tokens)) != -1) {
@@ -542,7 +835,14 @@ read_obj(Model *m, const char *path)
 			|| strcmp(tokens[0], "s") == 0) {
 			continue;
 		} else if (strcmp(tokens[0], "vt") == 0) {
-			m->vt_count++;
+			grow((void **)&m->vt, &m->vt_cap, m->vt_count, sizeof(Vec2));
+			Vec2 *t = &m->vt[m->vt_count++];
+			double w;
+			t->v = 0.0;
+			if (count < 2 || count > 4 || parse_number(tokens[1], &t->u) || (count > 2 && parse_number(tokens[2], &t->v))
+				|| (count > 3 && parse_number(tokens[3], &w))) {
+				failed = fail(&at, "vt is one to three numbers");
+			}
 		} else if (strcmp(tokens[0], "v") == 0) {
 			grow((void **)&m->v, &m->v_cap, m->v_count, sizeof(Vec3));
 			grow((void **)&m->first, &m->first_cap, m->v_count, sizeof(int));
@@ -552,7 +852,7 @@ read_obj(Model *m, const char *path)
 			grow((void **)&m->vn, &m->vn_cap, m->vn_count, sizeof(Vec3));
 			failed = parse_vec3(&at, tokens, count, &m->vn[m->vn_count++]);
 		} else if (strcmp(tokens[0], "f") == 0) {
-			failed = parse_face(m, &at, tokens, count, color);
+			failed = parse_face(m, &at, tokens, count, material);
 		} else if (strcmp(tokens[0], "mtllib") == 0) {
 			if (count < 2) {
 				failed = fail(&at, "mtllib names a file");
@@ -580,7 +880,7 @@ read_obj(Model *m, const char *path)
 				fprintf(stderr, "satasset: %s:%d: no material '%s' in the mtllib files read before it\n", path, at.line, tokens[1]);
 				failed = 1;
 			} else {
-				color = m->materials[found].color;
+				material = found;
 			}
 		} else {
 			fprintf(stderr, "satasset: %s:%d: '%s' is not a statement this converter reads\n", path, at.line, tokens[0]);
@@ -707,9 +1007,54 @@ write_header(const Model *m, const char *out_h, const char *in_base, const char 
 	fprintf(f, "extern const polygon_t %s_polygons[%s_POLYGONS];\n", symbol, upper);
 	fprintf(f, "extern const attribute_t %s_attributes[%s_POLYGONS];\n", symbol, upper);
 	fprintf(f, "extern const mesh_t %s;\n", symbol);
+	if (m->char_count > 0) {
+		fprintf(f, "\n");
+		fprintf(f, "/* The characters of the textured faces, and their textures: each vram_index counts from the start of\n");
+		fprintf(f, " * %s_characters, so the program copies them to VDP1 VRAM and adds TEXTURE_VRAM_INDEX of where it\n", symbol);
+		fprintf(f, " * put them before tlist_set. */\n");
+		fprintf(f, "#define %s_TEXTURES %d\n", upper, m->char_count);
+		fprintf(f, "#define %s_CHARACTERS_SIZE %d\n", upper, m->char_words * MESH_CHAR_WORD);
+		fprintf(f, "\n");
+		fprintf(f, "extern const uint16_t %s_characters[%s_CHARACTERS_SIZE / 2];\n", symbol, upper);
+		fprintf(f, "extern texture_t %s_textures[%s_TEXTURES];\n", symbol, upper);
+	}
 	fprintf(f, "\n");
 	fprintf(f, "#endif\n");
 	return close_or_fail(f, out_h);
+}
+
+// The characters, each its rectangle's rows of picture words then the transparent code to its next
+// MESH_CHAR_ALIGN bytes, MESH_VALUES_PER_LINE words a line; then their textures.
+static void
+write_characters(const Model *m, FILE *f, const char *symbol, const char *upper)
+{
+	fprintf(f, "\n");
+	fprintf(f, "const uint16_t %s_characters[%s_CHARACTERS_SIZE / 2] __attribute__((aligned(4))) = {\n", symbol, upper);
+	int n = 0;
+	for (int i = 0; i < m->char_count; i++) {
+		const Character *c = &m->chars[i];
+		const Picture *pic = &m->pictures[c->picture];
+		int end = i + 1 < m->char_count ? m->chars[i + 1].offset : m->char_words;
+		for (int k = c->offset; k < end; k++, n++) {
+			int dot = k - c->offset;
+			uint16_t word = RGB1555_TRANS;
+			if (dot < c->w * c->h) {
+				word = pic->words[(size_t)(c->y + dot / c->w) * (size_t)pic->w + (size_t)(c->x + dot % c->w)];
+			}
+			fprintf(f, "%s0x%04X", n % MESH_VALUES_PER_LINE == 0 ? (n > 0 ? ",\n\t" : "\t") : ", ", (unsigned)word);
+		}
+	}
+	fprintf(f, ",\n");
+	fprintf(f, "};\n");
+	fprintf(f, "\n");
+	fprintf(f, "texture_t %s_textures[%s_TEXTURES] = {\n", symbol, upper);
+	for (int i = 0; i < m->char_count; i++) {
+		const Character *c = &m->chars[i];
+		unsigned index = (unsigned)(c->offset * MESH_CHAR_WORD / MESH_SRCA_UNIT);
+		unsigned size = (unsigned)((c->w / MESH_CHAR_WIDTH_STEP) << MESH_SIZE_WIDTH_SHIFT | c->h);
+		fprintf(f, "\t{ .vram_index = 0x%04X, .size = 0x%04X },\n", index, size);
+	}
+	fprintf(f, "};\n");
 }
 
 static int
@@ -735,15 +1080,17 @@ write_source(const Model *m, const char *out_c, const char *in_base, const char 
 	fprintf(f, "const polygon_t %s_polygons[%s_POLYGONS] __attribute__((aligned(4))) = {\n", symbol, upper);
 	for (int i = 0; i < m->face_count; i++) {
 		const uint16_t *c = m->faces[i].corners;
-		fprintf(f, "\t{ .flags = { .sort_type = %s, .plane_type = %s, .use_texture = false }, .indices = { .p = { %u, %u, %u, %u } } },\n",
-			MESH_SORT_TYPE, MESH_PLANE_TYPE, (unsigned)c[0], (unsigned)c[1], (unsigned)c[2], (unsigned)c[3]);
+		fprintf(f, "\t{ .flags = { .sort_type = %s, .plane_type = %s, .use_texture = %s }, .indices = { .p = { %u, %u, %u, %u } } },\n",
+			MESH_SORT_TYPE, MESH_PLANE_TYPE, m->faces[i].textured ? "true" : "false",
+			(unsigned)c[0], (unsigned)c[1], (unsigned)c[2], (unsigned)c[3]);
 	}
 	fprintf(f, "};\n");
 	fprintf(f, "\n");
 	fprintf(f, "const attribute_t %s_attributes[%s_POLYGONS] __attribute__((aligned(4))) = {\n", symbol, upper);
 	for (int i = 0; i < m->face_count; i++) {
-		fprintf(f, "\t{ .control = { .raw = 0x%04X }, .draw_mode = { .raw = 0x%04X }, .palette_data = { .raw = 0x%04X }, .texture_slot = 0, .shading_slot = 0 },\n",
-			(unsigned)MESH_CTRL, (unsigned)MESH_PMOD, (unsigned)m->faces[i].color);
+		const Face *face = &m->faces[i];
+		fprintf(f, "\t{ .control = { .raw = 0x%04X }, .draw_mode = { .raw = 0x%04X }, .palette_data = { .raw = 0x%04X }, .texture_slot = %d, .shading_slot = 0 },\n",
+			(unsigned)face->ctrl, (unsigned)face->pmod, (unsigned)face->colr, face->slot);
 	}
 	fprintf(f, "};\n");
 	fprintf(f, "\n");
@@ -759,6 +1106,9 @@ write_source(const Model *m, const char *out_c, const char *in_base, const char 
 	fprintf(f, "\t.attributes = %s_attributes,\n", symbol);
 	fprintf(f, "\t.polygons_count = %s_POLYGONS,\n", upper);
 	fprintf(f, "};\n");
+	if (m->char_count > 0) {
+		write_characters(m, f, symbol, upper);
+	}
 	return close_or_fail(f, out_c);
 }
 
@@ -817,6 +1167,13 @@ model_free(Model *m)
 {
 	free(m->v);
 	free(m->vn);
+	free(m->vt);
+	for (int i = 0; i < m->picture_count; i++) {
+		free(m->pictures[i].path);
+		free(m->pictures[i].words);
+	}
+	free(m->pictures);
+	free(m->chars);
 	free(m->first);
 	free(m->points);
 	free(m->faces);
@@ -874,6 +1231,11 @@ model_main(int argc, char **argv)
 			die_memory();
 		}
 		failed = points_fix16(&m, input, points, normals);
+	}
+	if (!failed && (long)m.char_words * MESH_CHAR_WORD > MESH_VDP1_VRAM_SIZE) {
+		fprintf(stderr, "satasset: %s: the characters take %ld bytes, more than VDP1 VRAM's %d\n", input,
+			(long)m.char_words * MESH_CHAR_WORD, MESH_VDP1_VRAM_SIZE);
+		failed = 1;
 	}
 	if (!failed) {
 		failed = write_header(&m, out_h, base_name(input), symbol, upper)

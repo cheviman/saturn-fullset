@@ -5,7 +5,7 @@
  *                  bank they read (#83), into a VDP2 tile set and its map, or a sprite sheet into VDP1
  *                  characters (#129); a 3D model into libmic3d's mesh, in model.c (#85); a WAV into the
  *                  SCSP's PCM samples, in pcm.c (#84).
- *    Version:      0.4.1
+ *    Version:      0.4.2
  *    Created:      18-11-2026
  *    Modified:     21-11-2026
  *    Author:       Sebastian Toyos
@@ -28,29 +28,14 @@
 #include <string.h>
 #include <stdint.h>
 #include "stb_image.h"
+#include "pixel.h"
 #include "model.h"
 #include "pcm.h"
 
 // A sanity bound of this tool, not of the hardware: no Saturn screen or VRAM holds more.
 #define MAX_SIDE 4096
-// Alpha from here up is opaque; below it the pixel is the transparent code.
-#define ALPHA_OPAQUE 128
-// With the VDP's RGB colour mode a word with bit 15 clear is transparent; an opaque pixel sets it.
-#define RGB1555_TRANS 0x0000
-#define RGB1555_ALPHA 0x8000
-// Janus's rgb1555 layout from bit 14 down: blue, green, red, five bits each.
-#define RGB1555_BLUE_SHIFT 10
-#define RGB1555_GREEN_SHIFT 5
-#define RGB1555_RED_SHIFT 0
-#define RGB1555_BLUE_MASK 0x7C00
-#define RGB1555_GREEN_MASK 0x03E0
-#define RGB1555_RED_MASK 0x001F
-// 8 bits a channel in, 5 out.
-#define CHANNEL_DROP 3
 // Values on each line of the generated array.
 #define VALUES_PER_LINE 8
-// stb_image hands back RGBA: four bytes a pixel.
-#define RGBA_CHANNELS 4
 // The palette formats' index 0 is the transparent code: the VDP2 draws no pixel for dot 0 while the layer's
 // transparency is on (htmlsaturn vdp2.js, _fetchPixelCell) and the VDP1 none while SPD is off (vdp1.js), so a
 // bank holds one fewer usable colour.
@@ -248,20 +233,6 @@ parse_count(const char *s)
 		}
 	}
 	return v > 0 ? (int)v : -1;
-}
-
-// The one word a pixel becomes: the transparent code, or the opaque RGB1555 the VDP draws. rgb555 writes it
-// as the pixel and the palette formats use it to tell colours apart, so both paths share it.
-static uint16_t
-rgb1555_word(unsigned char r, unsigned char g, unsigned char b, unsigned char a)
-{
-	if (a < ALPHA_OPAQUE) {
-		return RGB1555_TRANS;
-	}
-	return (uint16_t)(RGB1555_ALPHA |
-		(((b >> CHANNEL_DROP) << RGB1555_BLUE_SHIFT) & RGB1555_BLUE_MASK) |
-		(((g >> CHANNEL_DROP) << RGB1555_GREEN_SHIFT) & RGB1555_GREEN_MASK) |
-		(((r >> CHANNEL_DROP) << RGB1555_RED_SHIFT) & RGB1555_RED_MASK));
 }
 
 // Index 0 is the transparent code; opaque words take indices from 1 in the order they first appear in

@@ -335,6 +335,30 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   z 199 and 201). On the 2x2 checkerboard a random colour scores about half, so the measure separates
   drawn from not drawn, not one mapping from another; what would show the near texture right is
   subdividing the face before the VDP1, which is not #112's.
+- **A textured face of a model is one character drawn as a distorted sprite** (21-11-2026, #140). The
+  VDP1 takes no texture coordinates: a distorted sprite maps its whole character onto the four vertices,
+  the character's upper left at A, upper right at B, lower right at C and lower left at D, flipped
+  horizontally, vertically or both by CMDCTRL's Dir bits (ST-013-R3 7.6, p. 124). So satasset's mesh
+  format takes a textured face (a material with `map_Kd`) only when its `vt`'s are the corners of a
+  rectangle of whole pixels of the picture (x = u * width, y = (1 - v) * height, OBJ's v counting up from
+  the bottom row; within 1/64 of a pixel, the rounding of a tool's decimals), going round it as a
+  character's corners go round in one of the four flips, from the face's corner A or, turning its corners
+  (which keeps the winding the back face cull reads), from B, C or D: the eight ways a rectangle sits on a
+  quad. That rectangle is the face's character, cut from the picture as `sprite16`'s RGB words (the
+  shared `pixel.h`), so the faces draw in colour mode 5, CMDCOLR 0, SPD 0 (the transparent code, alpha
+  under 128, shows what is behind) and ECD 1; its width a multiple of 8 and at most 504x255 (CMDSIZE,
+  6.6 p. 104), each character from 20H bytes (6.5, p. 103). Faces on the same rectangle share a character.
+  A `vt` that is no such rectangle, falls inside a pixel or leaves 0..1 is refused, as is `map_Kd` with
+  options: the VDP1 repeats, clamps and scales nothing. A **textured triangle is refused**: the VDP1 draws
+  a triangle as a quad with C and D at one point (p. 124), which squashes the character's whole bottom
+  edge into that point, so no triangle of a picture comes out as the picture has it; the modelling tool
+  makes it a quad. A textured face's `Kd` is not used, since the RGB mode takes its colours from the
+  character alone. The characters come out as `<symbol>_characters` with `<symbol>_textures` counted from
+  their start, and the program puts them where its VRAM has room and adds that before `tlist_set`
+  (`sdk/tests/model/main.c`): a model doesn't fix its program's VRAM layout. This replaces #85's refusal
+  of `map_Kd`. Turning a face's corners changes which diagonal libmic3d's centre sort reads (A and C);
+  the model test's projection turns them the same way. Every other case (UV maps of a whole model on one
+  picture, tiling, triangles) is the modelling tool's to bake into one rectangle a face.
 
 ## Hardware on the bench
 
