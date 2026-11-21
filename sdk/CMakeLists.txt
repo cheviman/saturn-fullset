@@ -48,6 +48,7 @@ option(SATURN_BUILD_TESTS "Build the test discs" ON)
 if(SATURN_BUILD_TESTS)
 	add_subdirectory(tests/layer2d)
 	add_subdirectory(tests/mic3d)
+	add_subdirectory(tests/model)
 endif()
 
 # The install, after the build: Janus for projects outside this repository (janus new, in tools/).

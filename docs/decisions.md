@@ -248,6 +248,29 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   1994), 2.1 DMA Transfer, page 17, Figure 2.2: a DMA started from the main CPU reaches Work RAM-H,
   the A-Bus and the B-Bus. `__gst_put` already sent tables in low work RAM with the CPU's DMAC;
   `__light_gst_put` now goes through it too instead of always using SCU DMA level 0.
+- **satasset's models come from Wavefront OBJ and MTL first, glTF next** (Sebas, 21-11-2026, #85). OBJ is
+  plain text that every modelling tool writes, so its reader is a page of our own (`tools/asset/model.c`)
+  and no third party's code comes in; glTF carries normals, materials and textures in one file at the price
+  of a JSON and binary reader, and comes after through the same writer (#141). The reader takes `v`, `vn`,
+  `f` (three or four corners), `mtllib`, `usemtl` and the MTL's `newmtl` and `Kd`; it reads past what
+  changes nothing the VDP1 draws (`vt`, `o`, `g`, `s`, the MTL's lighting terms) and refuses every other
+  statement, a face of five corners and an MTL `map_Kd` (textures are #140), so a model is never drawn
+  with part of it silently gone. The coordinates go as they are, rounded to fix16: with #109's camera
+  (up (0, -1, 0)) a model's +Y is drawn up the screen, so a Y-up model from a tool stands without a turn,
+  and OBJ's counter-clockwise faces are the ones libmic3d's back face cull keeps (`sdk/tests/model`
+  checks both on htmlsaturn). A point is a distinct (vertex, normal) pair the faces use, so a vertex
+  with two normals (a hard edge) becomes two points, as libmic3d keeps one normal a point; the normals
+  are normalized, since libmic3d's light takes the dot product as the intensity (`light.c`). A triangle
+  repeats C as D (VDP1 User's Manual ST-013-R3 p. 127: two vertices at the same coordinates draw a
+  triangle). A material's `Kd` goes to 8 bits a channel and then to 5, the step a PNG's pixel takes, so a
+  colour picked in a tool is the same in a model and a picture; a face with no material is white, the
+  tool's choice. The MTL files a model reads go in a depfile, so changing a material converts it again.
+- **A model's polygons take colour mode 000, as the VDP1 manual says** (21-11-2026, #85). The polygon
+  draw command's figure (ST-013-R3 p. 126) has CMDPMOD's colour mode bits 5-3 at 000, and the colour mode
+  section says to set 000B for non-textured commands (p. 89); the colour is CMDCOLR, an RGB code with its
+  MSB set (p. 91). #109's test scene gives its polygons mode 5 (0x00E8) and htmlsaturn draws them; what
+  the hardware does with 5 on a polygon is not known, so satasset's mesh writes the manual's 0x00C0
+  (ECD and SPD at 1, as the figure has them, and replace).
 
 ## Hardware on the bench
 

@@ -3,14 +3,15 @@
  *    Description:  Converts a source asset into the C the Saturn program compiles in: a PNG into RGB1555
  *                  pixels as the VDP draws them (#33), into pal4/pal8 indexed pixels and the palette
  *                  bank they read (#83), into a VDP2 tile set and its map, or a sprite sheet into VDP1
- *                  characters (#129).
- *    Version:      0.3.0
+ *                  characters (#129); a 3D model into libmic3d's mesh, in model.c (#85).
+ *    Version:      0.4.0
  *    Created:      18-11-2026
  *    Modified:     21-11-2026
  *    Author:       Sebastian Toyos
  *
  *    Usage: satasset <format> <input.png> <output.c> <output.h> <symbol> [options]
- *           <format> is rgb555, pal4, pal8, tile4, tile8, sprite4, sprite8 or sprite16.
+ *           <format> is rgb555, pal4, pal8, tile4, tile8, sprite4, sprite8 or sprite16, or mesh with an OBJ
+ *           model as the input (model.c).
  *           tile4, tile8:  --cell 8|16   the tile's side in dots (default 8)
  *                          --no-flip     equal tiles only, never equal under a flip
  *           sprite*:       --frame WxH   the sheet's frames, left to right, top to bottom (default: the
@@ -26,6 +27,7 @@
 #include <string.h>
 #include <stdint.h>
 #include "stb_image.h"
+#include "model.h"
 
 // A sanity bound of this tool, not of the hardware: no Saturn screen or VRAM holds more.
 #define MAX_SIDE 4096
@@ -948,6 +950,11 @@ main(int argc, char **argv)
 	const char *fmt = argv[1];
 	const char *input = argv[2];
 	const char *symbol = argv[5];
+
+	// A model is not a picture: model.c reads and writes it, with the same arguments (#85).
+	if (strcmp(fmt, MODEL_FORMAT) == 0) {
+		return model_main(argc, argv);
+	}
 
 	const Format *format = NULL;
 	for (size_t i = 0; i < sizeof(FORMATS) / sizeof(FORMATS[0]); i++) {
