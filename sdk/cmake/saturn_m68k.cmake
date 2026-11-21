@@ -2,7 +2,7 @@
 # Description:  saturn_add_m68k_program(): a program for the SCSP's 68EC000, built with m68k-elf-gcc into a
 #               flat binary that starts at sound RAM 0, vectors first; saturn_embed_m68k_program(): that
 #               binary inside an SH-2 program, which copies it into sound RAM. No shell.
-# Version:      0.1.0
+# Version:      0.2.0
 # Created:      21-11-2026
 # Modified:     21-11-2026
 # Author:       Sebastian Toyos
@@ -18,9 +18,10 @@
 #
 #   saturn_embed_m68k_program(<program> <name>)
 #
-# <program> is a target saturn_add_disc made, <name> one saturn_add_m68k_program made. The binary goes in
-# the program's .rodata between the symbols <name>_m68k and <name>_m68k_end (extern const uint8_t[] in C),
-# and the program copies it into sound RAM before SMPC's SNDON.
+# <program> is a target saturn_add_disc (or saturn_add_program) made, <name> one saturn_add_m68k_program made,
+# and it is called from the folder that made <program>. The binary goes in the program's .rodata as a builtin
+# asset, between the symbols <name>_m68k and <name>_m68k_end (extern const uint8_t[] in C), and the program
+# copies it into sound RAM before SMPC's SNDON.
 #
 # The 68k toolchain is looked for in SATURN_M68K_TOOLCHAIN (a CMake variable or an environment variable),
 # and by default where janus-build-scripts' crosstool-ng configuration installs it (CT_PREFIX_DIR):
@@ -151,27 +152,11 @@ function(saturn_embed_m68k_program program name)
 		message(FATAL_ERROR "saturn_embed_m68k_program: '${name}' is not a 68k program")
 	endif()
 
-	#? A file linked into a program is #89's (saturn_add_disc's own way to link a file in, bin2o style):
-	#? until it is there, the binary goes in through an assembly file of its own with .incbin, which the
-	#? SH-2's assembler reads at assembly time. When #89 lands, this becomes a call to it.
-	# The SH-2's C symbols carry a leading underscore (sh-elf's USER_LABEL_PREFIX), so <name>_m68k in C
-	# is _<name>_m68k here. Aligned to 4 so the program can copy it in longs or words.
-	set(_sx "${CMAKE_CURRENT_BINARY_DIR}/${name}.m68k/${name}_m68k.sx")
-	file(CONFIGURE OUTPUT "${_sx}" CONTENT "\
-/* Written by saturn_embed_m68k_program (sdk/cmake/saturn_m68k.cmake): ${name}.bin, the 68000 program. */
-	.section .rodata.${name}_m68k, \"a\"
-	.balign 4
-	.global _${name}_m68k
-_${name}_m68k:
-	.incbin \"${_bin}\"
-	.global _${name}_m68k_end
-_${name}_m68k_end:
-" @ONLY)
-	target_sources(${program} PRIVATE "${_sx}")
-	# .incbin is no dependency the compiler reports, so the binary is named as one: a changed 68k program
-	# assembles the file again. CMake's ASM takes .s and .S, not .sx (libjanus's own .sx files go through
-	# custom commands), so the language is said; gcc reads .sx as assembly through the preprocessor.
-	set_source_files_properties("${_sx}" TARGET_DIRECTORY ${program} PROPERTIES LANGUAGE ASM
-		OBJECT_DEPENDS "${_bin}")
+	# The binary goes in as a builtin asset (#89): bin2o's object, whose symbols are <symbol> and <symbol>_end
+	# with the SH-2's leading underscore, 4-aligned in .rodata, so <name>_m68k and <name>_m68k_end are what
+	# the C side declares. saturn_add_disc's BUILTIN_ASSETS can't take it, since the program exists before
+	# this is called; _saturn_builtin_asset is the same steps for a program saturn_add_disc already made. The
+	# object depends on the binary, so a changed 68k program is linked in again.
+	_saturn_builtin_asset(saturn_embed_m68k_program ${program} "${_bin}" ${name}_m68k)
 	add_dependencies(${program} ${name})
 endfunction()
