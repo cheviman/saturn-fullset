@@ -1,10 +1,11 @@
 /**
  *    Name:         main.c
- *    Description:  The 2D layer's test program (#119): draws scene.h, one sprite through the VDP1 command
- *                  tables and two cell planes on the VDP2. The sprite's character is placed and loaded by the
- *                  layer (#121); the rest is still by hand, as a program does it today with Janus.
- *                  layer2d.py checks what it leaves in the chips against what it works out from scene.h.
- *    Version:      0.2.0
+ *    Description:  The 2D layer's test program (#119): draws scene.h, its sprites and shapes through the layer's
+ *                  command list (#120) and two cell planes on the VDP2. The characters, lookup tables and
+ *                  Gouraud tables are placed and loaded by the layer (#121); the planes are still by hand, as
+ *                  a program does it today with Janus. layer2d.py checks what it leaves in the chips against
+ *                  what it works out from scene.h.
+ *    Version:      0.3.0
  *    Created:      21-11-2026
  *    Modified:     21-11-2026
  *    Author:       Sebastian Toyos
@@ -12,24 +13,37 @@
 
 #include <janus.h>
 #include <sprite_vram.h>
+#include <draw_list.h>
 #include "scene.h"
 
 // The controls: the same program with one thing changed, built by CMakeLists.txt, so layer2d.py is seen
-// failing on each (#119's Done when). scene.h, and so what layer2d.py expects, never changes with them.
+// failing on each (#119's and #120's Done when). scene.h, and so what layer2d.py expects, never changes with
+// them; the two list controls (OVERFLOW, FILL) add tables layer2d.py is told about.
 #define LAYER2D_CONTROL_NONE 0
 #define LAYER2D_CONTROL_SPRITE_MOVED 1
 #define LAYER2D_CONTROL_PLANE_SCROLLED 2
 #define LAYER2D_CONTROL_PRIORITIES_SWAPPED 3
+// P1 and P2 take each other's depth: the other one is drawn on top.
+#define LAYER2D_CONTROL_DEPTHS_SWAPPED 4
+// Q2 is added before Q1, at the same depth: the program's order decides, so Q1 is on top.
+#define LAYER2D_CONTROL_ORDER_SWAPPED 5
+// Tables up to one more than the command table region holds: the layer's assert stops the program.
+#define LAYER2D_CONTROL_OVERFLOW 6
+// Tables up to exactly what the region holds: the list passes.
+#define LAYER2D_CONTROL_FILL 7
 
 #ifndef LAYER2D_CONTROL
 #define LAYER2D_CONTROL LAYER2D_CONTROL_NONE
 #endif
 
-// What the program draws: scene.h's values, but for the one a control moves.
+// What the program draws: scene.h's values, but for the one a control moves. SPRITE_MOVED moves #119's
+// sprite 0 (row SCENE_ROW_S0) one dot right.
 #if LAYER2D_CONTROL == LAYER2D_CONTROL_SPRITE_MOVED
-#define DRAWN_SPRITE0_X (SCENE_SPRITE0_X + 1)
+#define DRAWN_ROW_MOVED SCENE_ROW_S0
+#define DRAWN_MOVED_DX 1
 #else
-#define DRAWN_SPRITE0_X SCENE_SPRITE0_X
+#define DRAWN_ROW_MOVED (-1)
+#define DRAWN_MOVED_DX 0
 #endif
 
 #if LAYER2D_CONTROL == LAYER2D_CONTROL_PLANE_SCROLLED
@@ -59,21 +73,28 @@
 // A 16-colour palette is 16 colour RAM words.
 #define PALETTE_WORDS 16
 
-// The command list: the preamble's system clip, user clip and local coordinates, sprite 0, the end.
-#define CMDT_SYSTEM_CLIP 0
-#define CMDT_SPRITE0 3
-#define CMDT_END 4
-#define CMDT_COUNT 5
+// scene_items' rows, and scene_sprite_palette's pairs.
+#define SCENE_ITEM_COUNT (sizeof(scene_items) / sizeof(scene_items[0]) / SCENE_ITEM_FIELDS)
+#define SCENE_SPRITE_PALETTE_COUNT (sizeof(scene_sprite_palette) / sizeof(scene_sprite_palette[0]) / 2)
 
-static vdp1_cmdt_t _cmdts[CMDT_COUNT];
+// The filler the two list controls add: a line at a point left of and above the system clip, so it draws
+// nothing and the frame stays scene.h's; at depth 0, after every row of the scene.
+#define FILLER_POINT (-1000)
+#define FILLER_DEPTH 0
+#define FILLER_COLOR 0x8000
 
-// VDP1 VRAM's command tables: one is reserved at 0 and the program's come after it, then the texture region
-// (vdp1_vram_partitions_set). With this many, the texture region starts at scene.h's sprite 0 character, so
-// the layer's first character lands where the script expects it: one table fewer than Janus's 2048.
-#define SCENE_VDP1_CMDT_COUNT ((SCENE_SPRITE0_CHAR_VRAM - sizeof(vdp1_cmdt_t)) / sizeof(vdp1_cmdt_t))
+// Where the layer placed each character, lookup table and Gouraud table.
+static vdp1_vram_t _chars[SCENE_CHAR_COUNT];
+static vdp1_vram_t _luts[SCENE_LUT_COUNT];
+static vdp1_vram_t _gouraud[SCENE_GOURAUD_COUNT];
 
 static void _scene_vdp2_set(void);
 static void _scene_vdp1_set(void);
+static void _scene_draw(void);
+static void _row_add(uint32_t row);
+#if (LAYER2D_CONTROL == LAYER2D_CONTROL_OVERFLOW) || (LAYER2D_CONTROL == LAYER2D_CONTROL_FILL)
+static void _filler_add(void);
+#endif
 static void _page_fill(uint32_t page, const uint16_t *map, uint32_t map_width,
     uint32_t map_height, uint32_t palette, uint32_t char_vram);
 
@@ -98,8 +119,7 @@ main(void)
 
 	// The list goes to VDP1 VRAM every frame: vdp1_sync_render draws nothing unless a list was put.
 	while (true) {
-		vdp1_sync_cmdt_put(_cmdts, CMDT_COUNT, CMDT_SYSTEM_CLIP);
-		vdp1_sync_render();
+		_scene_draw();
 		vdp1_sync();
 		vdp1_sync_wait();
 	}
@@ -129,6 +149,13 @@ _scene_vdp2_set(void)
 	    (volatile uint16_t *)VDP2_CRAM_ADDR(SCENE_NBG1_PALETTE * PALETTE_WORDS);
 	for (uint32_t i = 0; i < PALETTE_WORDS; i++) {
 		cram_nbg1[i] = scene_nbg1_palette[i];
+	}
+
+	// The sprites' palette colours: each at the colour RAM entry its palette code names (sprite type 0, the
+	// sprite's colour RAM offset 0).
+	volatile uint16_t * const cram = (volatile uint16_t *)VDP2_CRAM_ADDR(0);
+	for (uint32_t i = 0; i < SCENE_SPRITE_PALETTE_COUNT; i++) {
+		cram[scene_sprite_palette[2 * i]] = scene_sprite_palette[2 * i + 1];
 	}
 
 	// The characters, CELL_WORDS words a cell, where the cell format's cpd_base points.
@@ -236,58 +263,190 @@ _scene_vdp2_set(void)
 	};
 	vdp2_vram_cycp_bank_set(VDP2_VRAM_BANK_B1, &cycp_b1);
 
-	// The sprite layer: sprite 0's character is RGB, so the environment is mixed (RGB_PALETTE) — a
-	// sprite pixel with its MSB set shows as RGB, which that character needs (SPCTL SPCLMD 1).
+	// The sprite layer: the scene has RGB and palette sprites, so the environment is mixed (RGB_PALETTE): a
+	// sprite pixel with its MSB set shows as RGB, one with it clear as a palette code (SPCTL SPCLMD 1).
 	vdp1_env_t env;
 	vdp1_env_default_init(&env);
 	env.color_mode = VDP1_ENV_COLOR_MODE_RGB_PALETTE;
 	vdp1_env_set(&env);
 
-	// An RGB sprite pixel takes its priority from sprite register 0 (PRISA S0PRIN): above both planes.
+	// A sprite pixel with PR 0, every one of the scene, takes its priority from sprite register 0 (PRISA
+	// S0PRIN): above both planes.
 	vdp2_sprite_priority_set(0, SCENE_SPRITE_PRIORITY);
 }
 
 static void
 _scene_vdp1_set(void)
 {
-	// The sprite's character, placed by the layer and loaded at the next VBLANK-IN (#121): the first
-	// one of a fresh texture region is at its start.
-	vdp1_vram_partitions_set(SCENE_VDP1_CMDT_COUNT, VDP1_VRAM_DEFAULT_TEXTURE_SIZE,
+	// The regions: SCENE_CMDT_COUNT tables, so the texture region starts at SCENE_TEXTURE_VRAM, and Janus's
+	// default sizes after it.
+	vdp1_vram_partitions_set(SCENE_CMDT_COUNT, VDP1_VRAM_DEFAULT_TEXTURE_SIZE,
 	    VDP1_VRAM_DEFAULT_GOURAUD_COUNT, VDP1_VRAM_DEFAULT_CLUT_COUNT);
-	sprite_vram_init(SPRITE_VRAM_CHAR_BLOCK_DEFAULT);
-	void * const char0 = sprite_vram_alloc(SPRITE_VRAM_CHAR, sizeof(scene_sprite0_char), NULL);
-	assert(char0 != NULL);
-	sprite_vram_load(char0, scene_sprite0_char, sizeof(scene_sprite0_char));
+	sprite_vram_init(SCENE_CHAR_BLOCK);
+	draw_list_init();
 
-	const vdp1_env_coords_t coords = {
-		.system_clip = INT16_VEC2_INITIALIZER(SCENE_SYSTEM_CLIP_X, SCENE_SYSTEM_CLIP_Y),
-		.user_clip_ul = INT16_VEC2_INITIALIZER(SCENE_USER_CLIP_X0, SCENE_USER_CLIP_Y0),
-		.user_clip_lr = INT16_VEC2_INITIALIZER(SCENE_USER_CLIP_X1, SCENE_USER_CLIP_Y1),
-		.local = INT16_VEC2_INITIALIZER(SCENE_LOCAL_X, SCENE_LOCAL_Y)
+	// The characters, lookup tables and Gouraud tables, placed by the layer in scene order and loaded at
+	// the next VBLANK-IN (#121): eight loads, within Janus's queue of DMA_QUEUE_REQUESTS_MAX_COUNT. A program's
+	// asserts are compiled out (no DEBUG, #103); the loads are outside them.
+	const void * const chars[SCENE_CHAR_COUNT] = {
+		scene_char0, scene_char1, scene_char2, scene_char3
 	};
-	vdp1_env_preamble_populate(_cmdts, &coords);
-
-	vdp1_cmdt_t * const sprite = &_cmdts[CMDT_SPRITE0];
-	vdp1_cmdt_normal_sprite_set(sprite);
-	// End codes off: an RGB word that happens to be the end code must still be drawn. Transparent
-	// pixels on: 0x0000 lets the planes through.
-	const vdp1_cmdt_draw_mode_t draw_mode = {
-		.end_code_disable = true,
-		.trans_pixel_disable = false,
-		.color_mode = VDP1_CMDT_CM_RGB_32768,
-		.cc_mode = VDP1_CMDT_CC_REPLACE
+	const uint32_t char_sizes[SCENE_CHAR_COUNT] = {
+		sizeof(scene_char0), sizeof(scene_char1), sizeof(scene_char2), sizeof(scene_char3)
 	};
-	vdp1_cmdt_draw_mode_set(sprite, draw_mode);
-	vdp1_cmdt_char_base_set(sprite, (vdp1_vram_t)char0);
-	vdp1_cmdt_char_size_set(sprite, SCENE_SPRITE0_WIDTH, SCENE_SPRITE0_HEIGHT);
-	vdp1_cmdt_char_flip_set(sprite,
-	    (SCENE_SPRITE0_HFLIP ? VDP1_CMDT_CHAR_FLIP_H : VDP1_CMDT_CHAR_FLIP_NONE) |
-	    (SCENE_SPRITE0_VFLIP ? VDP1_CMDT_CHAR_FLIP_V : VDP1_CMDT_CHAR_FLIP_NONE));
-	sprite->cmd_xa = DRAWN_SPRITE0_X;
-	sprite->cmd_ya = SCENE_SPRITE0_Y;
-
-	vdp1_cmdt_end_set(&_cmdts[CMDT_END]);
+	for (uint32_t i = 0; i < SCENE_CHAR_COUNT; i++) {
+		void * const vram = sprite_vram_alloc(SPRITE_VRAM_CHAR, char_sizes[i], NULL);
+		assert(vram != NULL);
+		const bool queued = sprite_vram_load(vram, chars[i], char_sizes[i]);
+		assert(queued);
+		(void)queued;
+		_chars[i] = (vdp1_vram_t)vram;
+	}
+	for (uint32_t i = 0; i < SCENE_LUT_COUNT; i++) {
+		void * const vram = sprite_vram_alloc(SPRITE_VRAM_LUT, SPRITE_VRAM_LUT_SIZE, NULL);
+		assert(vram != NULL);
+		const bool queued = sprite_vram_load(vram,
+		    &scene_lut0[i * SPRITE_VRAM_LUT_SIZE / sizeof(uint16_t)], SPRITE_VRAM_LUT_SIZE);
+		assert(queued);
+		(void)queued;
+		_luts[i] = (vdp1_vram_t)vram;
+	}
+	for (uint32_t i = 0; i < SCENE_GOURAUD_COUNT; i++) {
+		void * const vram = sprite_vram_alloc(SPRITE_VRAM_GOURAUD, SPRITE_VRAM_GOURAUD_SIZE, NULL);
+		assert(vram != NULL);
+		const bool queued = sprite_vram_load(vram,
+		    &scene_gouraud[i * SPRITE_VRAM_GOURAUD_SIZE / sizeof(uint16_t)], SPRITE_VRAM_GOURAUD_SIZE);
+		assert(queued);
+		(void)queued;
+		_gouraud[i] = (vdp1_vram_t)vram;
+	}
 }
+
+// One frame's list: scene.h's rows in their order (but for what a control changes), then the fillers of
+// the list controls.
+static void
+_scene_draw(void)
+{
+	draw_list_begin(NULL);
+
+	for (uint32_t row = 0; row < SCENE_ITEM_COUNT; row++) {
+#if LAYER2D_CONTROL == LAYER2D_CONTROL_ORDER_SWAPPED
+		if (row == SCENE_ROW_Q1) {
+			_row_add(SCENE_ROW_Q2);
+			continue;
+		}
+		if (row == SCENE_ROW_Q2) {
+			_row_add(SCENE_ROW_Q1);
+			continue;
+		}
+#endif
+		_row_add(row);
+	}
+
+#if LAYER2D_CONTROL == LAYER2D_CONTROL_OVERFLOW
+	// Up to the last table the region holds with the end, then one more: the layer stops there.
+	while ((draw_list_count_get() + DRAW_LIST_END_COUNT) <= draw_list_capacity_get()) {
+		_filler_add();
+	}
+#elif LAYER2D_CONTROL == LAYER2D_CONTROL_FILL
+	while ((draw_list_count_get() + DRAW_LIST_END_COUNT) < draw_list_capacity_get()) {
+		_filler_add();
+	}
+#endif
+
+	draw_list_submit();
+}
+
+// A scene row as the layer takes it.
+static void
+_row_add(uint32_t row)
+{
+	const int32_t * const f = &scene_items[row * SCENE_ITEM_FIELDS];
+	const int32_t flags = f[SCENE_F_FLAGS];
+
+	uint16_t depth = f[SCENE_F_DEPTH];
+#if LAYER2D_CONTROL == LAYER2D_CONTROL_DEPTHS_SWAPPED
+	if (row == SCENE_ROW_P1) {
+		depth = scene_items[SCENE_ROW_P2 * SCENE_ITEM_FIELDS + SCENE_F_DEPTH];
+	} else if (row == SCENE_ROW_P2) {
+		depth = scene_items[SCENE_ROW_P1 * SCENE_ITEM_FIELDS + SCENE_F_DEPTH];
+	}
+#endif
+
+	int16_vec2_t points[4];
+	for (uint32_t i = 0; i < 4; i++) {
+		points[i].x = f[SCENE_F_X0 + 2 * i];
+		points[i].y = f[SCENE_F_X0 + 2 * i + 1];
+	}
+	if ((int32_t)row == DRAWN_ROW_MOVED) {
+		points[0].x += DRAWN_MOVED_DX;
+	}
+
+	const vdp1_cmdt_draw_mode_t draw_mode = {
+		.msb_enable = ((flags & SCENE_FLAG_MON) != 0),
+		.pre_clipping_disable = ((flags & SCENE_FLAG_PCLP) != 0),
+		.mesh_enable = ((flags & SCENE_FLAG_MESH) != 0),
+		.end_code_disable = ((flags & SCENE_FLAG_ECD) != 0),
+		.trans_pixel_disable = ((flags & SCENE_FLAG_SPD) != 0),
+		.color_mode = (vdp1_cmdt_cm_t)f[SCENE_F_CM],
+		.cc_mode = (vdp1_cmdt_cc_t)f[SCENE_F_CC]
+	};
+	const vdp1_vram_t gouraud = (f[SCENE_F_GOURAUD] < 0) ? 0 : _gouraud[f[SCENE_F_GOURAUD]];
+
+	const int32_t kind = f[SCENE_F_KIND];
+	if (kind >= SCENE_KIND_POLYGON) {
+		draw_list_shape_t shape = {
+			.kind = (draw_list_shape_kind_t)(kind - SCENE_KIND_POLYGON),
+			.color = f[SCENE_F_COLOR],
+			.draw_mode = draw_mode,
+			.gouraud_base = gouraud
+		};
+		memcpy(shape.points, points, sizeof(points));
+		draw_list_shape_add(&shape, depth);
+		return;
+	}
+
+	const int32_t c = f[SCENE_F_CHAR];
+	const uint16_t widths[SCENE_CHAR_COUNT] = {
+		SCENE_CHAR0_WIDTH, SCENE_CHAR1_WIDTH, SCENE_CHAR2_WIDTH, SCENE_CHAR3_WIDTH
+	};
+	const uint16_t heights[SCENE_CHAR_COUNT] = {
+		SCENE_CHAR0_HEIGHT, SCENE_CHAR1_HEIGHT, SCENE_CHAR2_HEIGHT, SCENE_CHAR3_HEIGHT
+	};
+	const bool lut = (f[SCENE_F_CM] == VDP1_CMDT_CM_CLUT_16);
+	draw_list_sprite_t sprite = {
+		.form = (draw_list_form_t)kind,
+		.zoom_point = (vdp1_cmdt_zoom_point_t)f[SCENE_F_ZOOM],
+		.char_base = _chars[c],
+		.width = widths[c],
+		.height = heights[c],
+		.flip = (vdp1_cmdt_char_flip_t)(((f[SCENE_F_FLIP] & 1) ? VDP1_CMDT_CHAR_FLIP_H : 0) |
+		    ((f[SCENE_F_FLIP] & 2) ? VDP1_CMDT_CHAR_FLIP_V : 0)),
+		.draw_mode = draw_mode,
+		.color_bank = lut ? 0 : f[SCENE_F_COLOR],
+		.lut_base = lut ? _luts[f[SCENE_F_COLOR]] : 0,
+		.gouraud_base = gouraud
+	};
+	memcpy(sprite.points, points, sizeof(points));
+	draw_list_sprite_add(&sprite, depth);
+}
+
+#if (LAYER2D_CONTROL == LAYER2D_CONTROL_OVERFLOW) || (LAYER2D_CONTROL == LAYER2D_CONTROL_FILL)
+static void
+_filler_add(void)
+{
+	const draw_list_shape_t filler = {
+		.kind = DRAW_LIST_SHAPE_LINE,
+		.points = {
+			INT16_VEC2_INITIALIZER(FILLER_POINT, FILLER_POINT),
+			INT16_VEC2_INITIALIZER(FILLER_POINT, FILLER_POINT)
+		},
+		.color = FILLER_COLOR,
+		.draw_mode = { .cc_mode = VDP1_CMDT_CC_REPLACE }
+	};
+	draw_list_shape_add(&filler, FILLER_DEPTH);
+}
+#endif
 
 // Writes a page's 64x64 pattern name entries: two-word entries, the high word the palette number in its
 // bits 6-0, the low word the character number counted in CHAR_BYTES characters from the character base.

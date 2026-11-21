@@ -2,9 +2,10 @@
  *    Name:         frame.mjs
  *    Description:  Boots a disc image in htmlsaturn's headless harness, runs it N frames, writes the
  *                  frame as a PNG and checks it against the colours the program draws: the whole frame
- *                  against a reference PNG and/or named regions of it. --dump writes the chips'
+ *                  against a reference PNG (its pixels of alpha 0 left undecided, #120) and/or named
+ *                  regions of it. --dump writes the chips'
  *                  memories so another test can read them without booting the disc again.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      17-11-2026
  *    Modified:     21-11-2026
  *    Author:       Sebastian Toyos
@@ -334,12 +335,16 @@ if(expectedFrame)
 	else
 	{
 		const ref = expectedFrame.rgba;
-		let diff = 0;
+		let diff = 0, decided = 0;
 		const first = [];
 		for(let y = 0; y < h; y++)
 			for(let x = 0; x < w; x++)
 			{
 				const i = (y * w + x) * 4;
+				// A reference pixel of alpha 0 is one the rules leave undecided (a scaled sprite's edge,
+				// #120): the regions say what is known there.
+				if(ref[i + 3] === 0) continue;
+				decided++;
 				const got = [vis[i] >> 3, vis[i + 1] >> 3, vis[i + 2] >> 3];
 				const want = [ref[i] >> 3, ref[i + 1] >> 3, ref[i + 2] >> 3];
 				if(got[0] !== want[0] || got[1] !== want[1] || got[2] !== want[2])
@@ -348,10 +353,11 @@ if(expectedFrame)
 					diff++;
 				}
 			}
-		if(diff === 0) console.log("ok   frame (" + expectedPngPath + ")");
+		const undecided = (decided < w * h) ? ", " + (w * h - decided) + " undecided" : "";
+		if(diff === 0) console.log("ok   frame (" + expectedPngPath + undecided + ")");
 		else
 		{
-			console.log("FAIL frame: " + diff + " of " + (w * h) + " pixels differ from " + expectedPngPath);
+			console.log("FAIL frame: " + diff + " of " + decided + " pixels differ from " + expectedPngPath + undecided);
 			for(const line of first) console.log(line);
 			allOk = false;
 		}

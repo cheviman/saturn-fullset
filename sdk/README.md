@@ -70,17 +70,25 @@ come on top of this (the SDK milestone's issues).
    node sdk/tests/frame.mjs <path to htmlsaturn> build/sdk/samples/tiles/tiles.cue sdk/samples/tiles/expected.json
    ```
 
-   The 2D layer's test (#119) draws `tests/layer2d/scene.h` by hand, one sprite through the VDP1 and two
-   cell planes. `layer2d.py` works out from `scene.h` alone, by the VDP1 and VDP2 manuals' rules, the
-   VDP1 command list, the VDP2 registers, VRAM, colour RAM and the whole frame; it runs `frame.mjs` with
-   `--dump` and compares, naming each table, register or pixel that differs. The three control discs
-   change one thing each, and the script must fail naming it:
+   The 2D layer's test (#119) draws `tests/layer2d/scene.h`: sprites and shapes through the layer's
+   command list (#120: every colour mode, flip, zoom point, form, shape and colour calculation) and two
+   cell planes by hand. `layer2d.py` works out from `scene.h` alone, by the VDP1 and VDP2 manuals' rules
+   (`rules.py`, `sprites.py`), the VDP1 command list, the VDP2 registers, VRAM, colour RAM and the frame,
+   exact where the rules are and by regions inside scaled and distorted sprites, slanted edges and
+   Gouraud gradients; it runs `frame.mjs` with `--dump` and compares, naming each table, register or
+   pixel that differs, and fails on an assert's message on the screen. The control discs change one
+   thing each, and the script must fail naming it; the last one, one table fewer than the overflow, must
+   pass:
 
    ```
    py sdk/tests/layer2d/layer2d.py <path to htmlsaturn> build/sdk/tests/layer2d/layer2d.cue
-   py sdk/tests/layer2d/layer2d.py <path to htmlsaturn> build/sdk/tests/layer2d/layer2d_sprite_moved.cue --expect-fail "VDP1 table 3 (sprite 0) CMDXA" --expect-fail frame:
+   py sdk/tests/layer2d/layer2d.py <path to htmlsaturn> build/sdk/tests/layer2d/layer2d_sprite_moved.cue --expect-fail "VDP1 table 9 (item 6) CMDXA" --expect-fail frame:
    py sdk/tests/layer2d/layer2d.py <path to htmlsaturn> build/sdk/tests/layer2d/layer2d_plane_scrolled.cue --expect-fail "VDP2 SCXIN0" --expect-fail frame:
    py sdk/tests/layer2d/layer2d.py <path to htmlsaturn> build/sdk/tests/layer2d/layer2d_priorities_swapped.cue --expect-fail "VDP2 PRINA" --expect-fail frame:
+   py sdk/tests/layer2d/layer2d.py <path to htmlsaturn> build/sdk/tests/layer2d/layer2d_depths_swapped.cue --expect-fail "VDP1 table 42 (item 18) CMDXA" --expect-fail frame:
+   py sdk/tests/layer2d/layer2d.py <path to htmlsaturn> build/sdk/tests/layer2d/layer2d_order_swapped.cue --expect-fail "VDP1 table 43 (item 20) CMDXA" --expect-fail frame:
+   py sdk/tests/layer2d/layer2d.py <path to htmlsaturn> build/sdk/tests/layer2d/layer2d_overflow.cue --expect-fail "draw_list: more tables than the command table region holds"
+   py sdk/tests/layer2d/layer2d.py <path to htmlsaturn> build/sdk/tests/layer2d/layer2d_fill.cue --fill 2001
    ```
 
    libmic3d's test (#109) draws `tests/mic3d/scene.h` with libmic3d: six meshes (untextured, textured,
