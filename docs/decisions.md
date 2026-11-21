@@ -185,6 +185,22 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   the same frame; a `deprecated` one would keep the old API alive. libyaul's programs are changed the way
   a port to Janus would change them: the compile test of libyaul-examples (`sdk/tests/examples.py`,
   `JANUS_API`) removes the call from their sources and names the difference in its table.
+- **libjanus's CMake Release keeps its asserts, as make's default environment** (Sebas, 21-11-2026,
+  #103). `janus.env.in` sets `DEBUG_RELEASE=1` and `env.mk` then adds `-DDEBUG` to the Release flags;
+  `assert.h` defines `assert` only under `DEBUG`. The SDK's layers stop with an assert on what the
+  hardware won't take (#120, #122, #126, #128), and a Release without them would draw something else
+  instead of stopping and saying why. `LIBJANUS_DEBUG_RELEASE` (libjanus.cmake, beside
+  `LIBJANUS_MALLOC_IMPL`) stands for `DEBUG_RELEASE`, default 1; a finished game that wants the asserts
+  out builds Janus with 0. It reaches libjanus's own compile and its tree's libraries only: make gives a
+  program no `-DDEBUG` (build.pre.mk), so `LIBJANUS_FLAGS_RELEASE`, which programs also take, has none.
+  An assert keeps `__FILE__`, which make leaves as the absolute path the tree was built from: the tree's
+  folder is taken off with `-fmacro-prefix-map`, so the binary doesn't depend on where the SDK sits,
+  and Windows and Linux give the same one (they gave 78188 and 78252 bytes without it). Hello's A.BIN,
+  the same on both, is 77228 bytes with 1
+  (sha256 `55f515a1189cbabc1ed8f67c81a0064f703ce1e38ad0325c2ba97339891bf2a4`) and the old 70828 with 0
+  (`0fac968c6440c8c07386c41c7f6d9f4d1c0c23159fa1714314e9037246c5528c`); libyaul-examples' `gamemath`
+  pulls in `libjanus.a(assert.o)` and with it the 72 archive members of the make reference's map, 71
+  with 0.
 
 ## Hardware on the bench
 
