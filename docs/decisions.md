@@ -304,6 +304,37 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   linker depfile (`CMAKE_LINK_DEPENDS_USE_LINKER`, `ld --dependency-file`), which would also
   catch what a linker script INCLUDEs; ld would name `libjanus.a` by the absolute `-L` path and
   Ninja's rule by one relative to the build folder, two nodes to Ninja. Not measured.
+- **libmic3d cuts a face at the near plane and at guard planes, and sends what is left as quads**
+  (21-11-2026, #112). A face with a corner before the near plane is cut in view space, before its back face
+  test (a corner behind the eye has no screen point), and the faces entirely in front of it go the way they
+  went: the VDP1 VRAM of every earlier mic3d run, and of a near floor entirely in front and entirely behind,
+  is byte for byte what libmic3d left before #112. The near plane alone is not enough: a corner on it
+  projects at d / near = 2^(level + 1) times its x and y, 256 at the default level, so a floor four units
+  from the eye's axis already lands past the 11-bit vertex coordinates the VDP1 takes, -1024..1023 (VDP1
+  User's Manual ST-013-R3, §6.7, page 105). So the face is cut by four guard planes too, |x| and |y| <=
+  (1022 / d) w, which keep every corner inside that range by one pixel; what is left, three to nine corners,
+  goes out as a fan of quads from its first corner, a triangle repeating its last corner. Each quad is a face
+  of its own from the far cull on (far, off screen, sort, orientation). A cut corner's colour is taken at the
+  cut: with lighting, from the vertices' light in fix16 before the floor (`__light_vertex_channels`), so it
+  is one floor from the float colour and not two; without lighting, a Gouraud face's own table, read from
+  VDP1 VRAM where the VDP1 reads it (a word read the CPU may do, §2.1, page 19), after `gst_put`'s transfer.
+  The quads' tables are libmic3d's own, `light_gst_set`'s pool, which a program with Gouraud faces that
+  can cross the plane must give even with lighting off: a pool too small stops on a named assert. An
+  orthographic camera keeps the whole-face cull (`//?` in render.c: its guard planes differ).
+- **A cut textured face takes the whole character on each of its quads** (21-11-2026, #112), as an
+  untextured one is cut. The VDP1 maps a whole character onto a quad and takes no texture coordinates, so
+  no cut quad shows exactly its part of the character. `sdk/tests/mic3d/near_texture.py` measured the near
+  floor's textured quad against the perspective-correct picture, pixel by pixel, with the VDP1 modelled as
+  the bilinear map of the character onto the quad (its control: the scene's own textured quad, far and
+  facing the camera, 87.9 % right, and 12.1 % with a flip lost). Culled, as before #112, the face loses
+  every pixel it covers (6672 to 11081 at the three depths). The whole character on each quad covers
+  exactly what is left, no pixel missing and none outside, with 34.1 to 59.2 % of the pixels the right
+  colour; the same face uncut, where it can be drawn whole, scores the same (34.1 % at z 197, 57.9 % at
+  z 194): this close to the eye the bilinear map is as far from perspective on the whole face as on its
+  pieces, and drawing the face whole is possible only until a corner is behind the eye (0 pixels at
+  z 199 and 201). On the 2x2 checkerboard a random colour scores about half, so the measure separates
+  drawn from not drawn, not one mapping from another; what would show the near texture right is
+  subdividing the face before the VDP1, which is not #112's.
 
 ## Hardware on the bench
 

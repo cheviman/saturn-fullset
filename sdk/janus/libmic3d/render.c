@@ -40,6 +40,57 @@
 #define MATRIX_INDEX_CAMERA 0
 #define MATRIX_INDEX_VIEW   1
 
+/* The near clip (#112). A face with a corner before the near plane is cut
+ * in view space, where z is negative in front and w = -z is the distance in
+ * front of the eye, by the near plane w >= near and by four guard planes
+ * that keep every corner it projects inside the coordinates the VDP1 takes:
+ * a corner on the near plane projects at d / near = 2^(level + 1) times its
+ * x and y (render_near_level_set), 256 at the default level, so a floor four
+ * units from the eye's axis would already be past them. What is left, three
+ * to nine corners, goes out as a fan of quads from its first corner */
+
+/* A vertex coordinate is 11 bits of two's complement, -1024..1023 (VDP1
+ * User's Manual ST-013-R3, §6.7 CMDXA~CMDYD, page 105, the note under Table
+ * 6.6). The guard planes keep |d x / w| and |d y / w| within one pixel of
+ * it: the corner's coordinate is floored from fix16 */
+/*? Whether the VDP1 reads more bits than the manual's 11 is not measured on
+ *? the console */
+#define VDP1_VERTEX_MAX    1023
+#define CLIP_GUARD         (VDP1_VERTEX_MAX - 1)
+
+/* The planes in the order the face is cut by them; the projection of the
+ * test (sdk/tests/projection.py, view_planes) cuts in the same order, so its
+ * corners come out in the same order */
+#define CLIP_PLANE_NEAR    0
+#define CLIP_PLANE_X_MAX   1 /* x <= k w */
+#define CLIP_PLANE_X_MIN   2 /* x >= -k w */
+#define CLIP_PLANE_Y_MAX   3 /* y <= k w */
+#define CLIP_PLANE_Y_MIN   4 /* y >= -k w */
+#define CLIP_PLANE_COUNT   5
+
+#define POLYGON_CORNERS    4
+/* Each plane adds at most one corner to a convex polygon */
+#define CLIP_CORNERS_MAX   (POLYGON_CORNERS + CLIP_PLANE_COUNT)
+
+/* A Gouraud table's entry: 5 bits a channel, red in bits 4-0, green 9-5,
+ * blue 14-10 (VDP1 User's Manual ST-013-R3, Gouraud Shading Processing,
+ * page 64, Table 5.3); bit 15 set as light.c sets it */
+#define COLOR_CHANNELS     3
+#define COLOR_CHANNEL_BITS 5
+#define COLOR_CHANNEL_MASK 0x1F
+#define COLOR_MSB          0x8000
+
+/* CMDPMOD colour calculation bit 2: Gouraud shading on (VDP1 User's Manual
+ * ST-013-R3, §6.4 Color Calculation, page 93) */
+#define PMOD_GOURAUD       0x0004
+
+/* A corner of a face being cut: its point in view space and its colour,
+ * each channel 0..31 in fix16, carried to the corners the cut makes */
+typedef struct {
+    fix16_vec3_t point;
+    fix16_t channels[COLOR_CHANNELS];
+} clip_corner_t;
+
 static void _render_reset(void);
 
 static void _vdp1_init(void);
@@ -54,6 +105,21 @@ static int16_t _depth_max_calculate(const int16_t *z_values);
 static int16_t _depth_center_calculate(const int16_t *z_values);
 
 static bool _pipeline_backface_cull_test(void);
+static int32_t _pipeline_depth_calculate(int16_t min_depth_z,
+    int16_t max_depth_z);
+
+static void _pipeline_near_clip(uint32_t polygon_index);
+static void _clip_corners_load(uint32_t polygon_index,
+    clip_corner_t *corners);
+static uint32_t _clip_corners_cut(clip_corner_t *corners, uint32_t count,
+    clip_corner_t *buffer);
+static fix16_t _clip_distance(uint32_t plane, const fix16_vec3_t *point,
+    fix16_t guard_slope);
+static void _clip_corner_lerp(const clip_corner_t *a, const clip_corner_t *b,
+    fix16_t t, clip_corner_t *out);
+static void _clip_piece_emit(uint32_t polygon_index,
+    const clip_corner_t *corners, const int16_vec2_t *screen_points,
+    const int16_t *z_values, const uint32_t *piece);
 
 static void _clip_flags_calculate(const int16_vec2_t *screen_point,
     clip_flags_t *clip_flags, clip_flags_t *and_flags, clip_flags_t *or_flags);
@@ -323,6 +389,21 @@ render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
     for (uint32_t i = 0; i < render->mesh->polygons_count; i++) {
         pipeline->polygon = polygons[i];
 
+        pipeline->z_values[0] = z_values[pipeline->polygon.indices.p0];
+        pipeline->z_values[1] = z_values[pipeline->polygon.indices.p1];
+        pipeline->z_values[2] = z_values[pipeline->polygon.indices.p2];
+        pipeline->z_values[3] = z_values[pipeline->polygon.indices.p3];
+
+        const int16_t min_depth_z = _depth_min_calculate(pipeline->z_values);
+
+        /* A face with a corner before the near plane is cut there, before
+         * its back face test: a corner behind the eye has no screen point
+         * (#112) */
+        if (min_depth_z < 0) {
+            _pipeline_near_clip(i);
+            continue;
+        }
+
         pipeline->screen_points[0] =
             screen_points[pipeline->polygon.indices.p0];
         pipeline->screen_points[1] =
@@ -336,18 +417,6 @@ render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
             if ((_pipeline_backface_cull_test())) {
                 continue;
             }
-        }
-
-        pipeline->z_values[0] = z_values[pipeline->polygon.indices.p0];
-        pipeline->z_values[1] = z_values[pipeline->polygon.indices.p1];
-        pipeline->z_values[2] = z_values[pipeline->polygon.indices.p2];
-        pipeline->z_values[3] = z_values[pipeline->polygon.indices.p3];
-
-        const int16_t min_depth_z = _depth_min_calculate(pipeline->z_values);
-
-        /* Cull polygons intersecting with the near plane */
-        if (min_depth_z < 0) {
-            continue;
         }
 
         const int16_t max_depth_z = _depth_max_calculate(pipeline->z_values);
@@ -365,22 +434,7 @@ render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
             continue;
         }
 
-        int32_t depth_z;
-
-        switch (pipeline->polygon.flags.sort_type) {
-        default:
-        case SORT_TYPE_CENTER:
-            depth_z = _depth_center_calculate(pipeline->z_values);
-            break;
-        case SORT_TYPE_MIN:
-            depth_z = min_depth_z;
-            break;
-        case SORT_TYPE_MAX:
-            depth_z = max_depth_z;
-            break;
-        }
-
-        __sort_insert(depth_z);
+        __sort_insert(_pipeline_depth_calculate(min_depth_z, max_depth_z));
 
         pipeline->attribute = render->mesh->attributes[i];
 
@@ -812,6 +866,370 @@ _pipeline_backface_cull_test(void)
     const int32_t z = (a.x * b.y) - (a.y * b.x);
 
     return (z <= 0);
+}
+
+/* The depth the face in the pipeline is sorted by, by its sort type, from
+ * the depths of its corners in pipeline->z_values */
+static int32_t
+_pipeline_depth_calculate(int16_t min_depth_z, int16_t max_depth_z)
+{
+    render_t * const render = __state.render;
+    pipeline_t * const pipeline = render->pipeline;
+
+    switch (pipeline->polygon.flags.sort_type) {
+    default:
+    case SORT_TYPE_CENTER:
+        return _depth_center_calculate(pipeline->z_values);
+    case SORT_TYPE_MIN:
+        return min_depth_z;
+    case SORT_TYPE_MAX:
+        return max_depth_z;
+    }
+}
+
+/* Face polygon_index of the mesh, in the pipeline, has a corner before the
+ * near plane: it is cut by the clip planes and what is left goes to the
+ * command list as a fan of quads, each a face of its own from the far cull
+ * on (#112) */
+static void
+_pipeline_near_clip(uint32_t polygon_index)
+{
+    render_t * const render = __state.render;
+    pipeline_t * const pipeline = render->pipeline;
+
+    /*? An orthographic camera projects without the divide, so its guard
+     *? planes are not these: a face of it that crosses the near plane is
+     *? still culled whole, as before #112 */
+    if (render->camera_type != CAMERA_TYPE_PERSPECTIVE) {
+        return;
+    }
+
+    clip_corner_t corners[CLIP_CORNERS_MAX];
+    clip_corner_t buffer[CLIP_CORNERS_MAX];
+
+    _clip_corners_load(polygon_index, corners);
+
+    const uint32_t count = _clip_corners_cut(corners, POLYGON_CORNERS, buffer);
+
+    /* Nothing is left: the face is entirely before the near plane, or past
+     * a guard plane, so off screen */
+    if (count == 0) {
+        return;
+    }
+
+    int16_vec2_t screen_points[CLIP_CORNERS_MAX];
+    int16_t z_values[CLIP_CORNERS_MAX];
+
+    for (uint32_t i = 0; i < count; i++) {
+        const fix16_vec3_t * const point = &corners[i].point;
+
+        /* As _perspective_transform projects a point */
+        cpu_divu_fix16_set(render->view_distance, point->z);
+
+        const fix16_t depth_value = cpu_divu_quotient_get();
+
+        screen_points[i].x = fix16_high_mul( depth_value, point->x);
+        screen_points[i].y = fix16_high_mul(-depth_value, point->y);
+
+        /* A corner the cut put on the near plane is at the first sort list,
+         * (-z - near) / (far - near) = 0, which the fix16 rounding of the
+         * depth scale can floor to -1 */
+        z_values[i] = max(_depth_normalize(point->z), 0);
+    }
+
+    if (pipeline->polygon.flags.plane_type != PLANE_TYPE_DOUBLE) {
+        /* _pipeline_backface_cull_test on what is left of the face, which
+         * lies in its plane and so faces the way it does: twice its signed
+         * area, the sum of x_i y_(i+1) - x_(i+1) y_i, is (B - A) x (C - A)
+         * for a triangle, -z of that test, so the face is culled when the
+         * sum is >= 0 */
+        int32_t area = 0;
+
+        for (uint32_t i = 0; i < count; i++) {
+            const uint32_t next = ((i + 1) == count) ? 0 : (i + 1);
+
+            area += (screen_points[i].x * screen_points[next].y) -
+                    (screen_points[next].x * screen_points[i].y);
+        }
+
+        if (area >= 0) {
+            return;
+        }
+    }
+
+    /* A fan from corner 0, each quad two triangles of it; the last is a
+     * triangle that repeats its last corner when the count is odd */
+    for (uint32_t first = 1; (first + 1) < count; first += 2) {
+        const uint32_t piece[POLYGON_CORNERS] = {
+            0, first, first + 1, min(first + 2, count - 1)
+        };
+
+        _clip_piece_emit(polygon_index, corners, screen_points, z_values,
+            piece);
+    }
+}
+
+/* The corners of face polygon_index in view space, as _perspective_transform
+ * works them out, each with the colour libmic3d gives it: with lighting, its
+ * vertex's light before the floor; without, the face's own Gouraud table
+ * when its draw mode shades it */
+static void
+_clip_corners_load(uint32_t polygon_index, clip_corner_t *corners)
+{
+    render_t * const render = __state.render;
+    pipeline_t * const pipeline = render->pipeline;
+
+    const mesh_t * const mesh = render->mesh;
+    const fix16_mat43_t * const view_matrix = render->view_matrix;
+
+    const fix16_vec3_t * const m0 = &view_matrix->rotation.row[0];
+    const fix16_vec3_t * const m1 = &view_matrix->rotation.row[1];
+    const fix16_vec3_t * const m2 = &view_matrix->rotation.row[2];
+
+    const attribute_t * const attribute = &mesh->attributes[polygon_index];
+
+    const bool lit = __light_enabled();
+    const bool gouraud = ((attribute->draw_mode.raw & PMOD_GOURAUD) != 0);
+
+    const volatile uint16_t *table = NULL;
+
+    if (!lit && gouraud) {
+        const gst_t * const gst = __state.gst;
+
+        /* The table is read where the VDP1 reads it, in VRAM, which the CPU
+         * reads a word at a time (VDP1 User's Manual ST-013-R3, §2.1 Address
+         * Map, page 19), after gst_put's transfer, if one is running */
+        /*? A read while the VDP1 draws waits for its turn at VRAM (same
+         *? page); what that costs a cut face is #114's to measure */
+        gst_put_wait();
+
+        table = (const volatile uint16_t *)(gst->vram_base +
+            (attribute->shading_slot * sizeof(vdp1_gouraud_table_t)));
+    }
+
+    for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
+        const uint16_t index = pipeline->polygon.indices.p[k];
+        const fix16_vec3_t * const point = &mesh->points[index];
+
+        corners[k].point.x = fix16_vec3_dot(m0, point) + view_matrix->translation.x;
+        corners[k].point.y = fix16_vec3_dot(m1, point) + view_matrix->translation.y;
+        corners[k].point.z = fix16_vec3_dot(m2, point) + view_matrix->translation.z;
+
+        if (lit) {
+            __light_vertex_channels(&mesh->normals[index], corners[k].channels);
+        } else if (gouraud) {
+            const uint16_t color = table[k];
+
+            for (uint32_t c = 0; c < COLOR_CHANNELS; c++) {
+                corners[k].channels[c] = fix16_int32_from(
+                    (color >> (c * COLOR_CHANNEL_BITS)) & COLOR_CHANNEL_MASK);
+            }
+        } else {
+            for (uint32_t c = 0; c < COLOR_CHANNELS; c++) {
+                corners[k].channels[c] = 0;
+            }
+        }
+    }
+}
+
+/* Sutherland-Hodgman: the convex polygon of count corners is cut by each
+ * clip plane in turn, keeping a corner inside it (distance >= 0) and making
+ * one where an edge crosses it. Returns how many corners are left, 0 when
+ * none, in corners; buffer holds the corners between planes */
+static uint32_t
+_clip_corners_cut(clip_corner_t *corners, uint32_t count,
+    clip_corner_t *buffer)
+{
+    render_t * const render = __state.render;
+
+    /* A point at w projects at d x / w, inside the guard while
+     * |x| <= (G / d) w */
+    const fix16_t guard_slope =
+        fix16_div(fix16_int32_from(CLIP_GUARD), render->view_distance);
+
+    clip_corner_t *in = corners;
+    clip_corner_t *out = buffer;
+
+    for (uint32_t plane = 0; plane < CLIP_PLANE_COUNT; plane++) {
+        fix16_t distances[CLIP_CORNERS_MAX];
+
+        for (uint32_t i = 0; i < count; i++) {
+            distances[i] = _clip_distance(plane, &in[i].point, guard_slope);
+        }
+
+        uint32_t out_count = 0;
+
+        for (uint32_t i = 0; i < count; i++) {
+            const uint32_t next = ((i + 1) == count) ? 0 : (i + 1);
+
+            const fix16_t dc = distances[i];
+            const fix16_t dn = distances[next];
+
+            if (dc >= 0) {
+                out[out_count] = in[i];
+                out_count++;
+            }
+
+            if ((dc >= 0) != (dn >= 0)) {
+                _clip_corner_lerp(&in[i], &in[next], fix16_div(dc, dc - dn),
+                    &out[out_count]);
+                out_count++;
+            }
+        }
+
+        count = out_count;
+
+        if (count == 0) {
+            return 0;
+        }
+
+        clip_corner_t * const swap = in;
+
+        in = out;
+        out = swap;
+    }
+
+    if (in != corners) {
+        for (uint32_t i = 0; i < count; i++) {
+            corners[i] = in[i];
+        }
+    }
+
+    return count;
+}
+
+/* A point's signed distance to a clip plane, >= 0 inside; w = -z */
+static fix16_t
+_clip_distance(uint32_t plane, const fix16_vec3_t *point,
+    fix16_t guard_slope)
+{
+    render_t * const render = __state.render;
+
+    const fix16_t w = -point->z;
+
+    switch (plane) {
+    default:
+    case CLIP_PLANE_NEAR:
+        return (w - render->near);
+    case CLIP_PLANE_X_MAX:
+        return (fix16_mul(guard_slope, w) - point->x);
+    case CLIP_PLANE_X_MIN:
+        return (fix16_mul(guard_slope, w) + point->x);
+    case CLIP_PLANE_Y_MAX:
+        return (fix16_mul(guard_slope, w) - point->y);
+    case CLIP_PLANE_Y_MIN:
+        return (fix16_mul(guard_slope, w) + point->y);
+    }
+}
+
+/* The corner at t along the edge from a to b, its colour too */
+static void
+_clip_corner_lerp(const clip_corner_t *a, const clip_corner_t *b, fix16_t t,
+    clip_corner_t *out)
+{
+    out->point.x = a->point.x + fix16_mul(t, b->point.x - a->point.x);
+    out->point.y = a->point.y + fix16_mul(t, b->point.y - a->point.y);
+    out->point.z = a->point.z + fix16_mul(t, b->point.z - a->point.z);
+
+    for (uint32_t c = 0; c < COLOR_CHANNELS; c++) {
+        out->channels[c] =
+            a->channels[c] + fix16_mul(t, b->channels[c] - a->channels[c]);
+    }
+}
+
+/* One quad of a cut face: corners piece[0..3] of what is left, with their
+ * screen points and depths, goes through what a whole face goes through
+ * after the near test: the far and off screen culls, the sort, the
+ * orientation, its Gouraud table and its command table */
+static void
+_clip_piece_emit(uint32_t polygon_index, const clip_corner_t *corners,
+    const int16_vec2_t *screen_points, const int16_t *z_values,
+    const uint32_t *piece)
+{
+    render_t * const render = __state.render;
+    pipeline_t * const pipeline = render->pipeline;
+
+    for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
+        pipeline->screen_points[k] = screen_points[piece[k]];
+        pipeline->z_values[k] = z_values[piece[k]];
+        /* Which corner of what is left each corner of the quad is:
+         * _pipeline_polygon_orient swaps these as it swaps the corners, so
+         * the colours follow */
+        pipeline->polygon.indices.p[k] = piece[k];
+    }
+
+    const int16_t min_depth_z = _depth_min_calculate(pipeline->z_values);
+    const int16_t max_depth_z = _depth_max_calculate(pipeline->z_values);
+
+    if (max_depth_z > _sort_last_list()) {
+        return;
+    }
+
+    _clip_flags_calculate(pipeline->screen_points, pipeline->clip_flags,
+        &pipeline->and_flags, &pipeline->or_flags);
+
+    if (pipeline->and_flags != CLIP_FLAGS_NONE) {
+        return;
+    }
+
+    __sort_insert(_pipeline_depth_calculate(min_depth_z, max_depth_z));
+
+    pipeline->attribute = render->mesh->attributes[polygon_index];
+
+    if (pipeline->or_flags == CLIP_FLAGS_NONE) {
+        pipeline->attribute.draw_mode.pre_clipping_disable = true;
+    } else {
+        _pipeline_polygon_orient();
+    }
+
+    /* A quad whose colours are not its face's corners' needs a table of its
+     * own: with lighting every face has one; without, a shaded face's
+     * table holds its whole corners' colours. The tables are libmic3d's
+     * own, light_gst_set's, put with the lit ones */
+    if (__light_enabled() ||
+        ((pipeline->attribute.draw_mode.raw & PMOD_GOURAUD) != 0)) {
+        light_t * const light = __state.light;
+
+        assert((light->gst_count < light->count) &&
+            "render: a cut Gouraud face needs a table of light_gst_set's");
+
+        const gst_slot_t gst_slot = __light_gst_alloc();
+        vdp1_gouraud_table_t * const gst = __light_gst_get(gst_slot);
+
+        for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
+            const clip_corner_t * const corner =
+                &corners[pipeline->polygon.indices.p[k]];
+
+            uint16_t color = COLOR_MSB;
+
+            for (uint32_t c = 0; c < COLOR_CHANNELS; c++) {
+                /* The cut of two channels in 0..31 is in 0..31, but for
+                 * the rounding of fix16_mul, which can leave it a step
+                 * below 0 */
+                const int32_t channel =
+                    max(fix16_int32_to(corner->channels[c]), 0);
+
+                color |= channel << (c * COLOR_CHANNEL_BITS);
+            }
+
+            gst->colors[k].raw = color;
+        }
+
+        pipeline->attribute.shading_slot =
+            __light_shading_slot_calculate(gst_slot);
+    } else {
+        pipeline->attribute.shading_slot =
+            __gst_slot_calculate(pipeline->attribute.shading_slot);
+    }
+
+    /* A textured face's quads each take the whole character, as the VDP1
+     * maps it onto any quad: they cover what is left of the face, and near
+     * the eye the character is as far from the perspective-correct picture
+     * on the whole face (docs/decisions.md, #112's measurement,
+     * sdk/tests/mic3d/near_texture.py) */
+    vdp1_cmdt_t * const cmdt = _cmdts_alloc();
+
+    _cmdt_process(cmdt);
 }
 
 static void

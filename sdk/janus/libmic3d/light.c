@@ -23,13 +23,16 @@
 #define COLOR_GREEN_SHIFT   5
 #define COLOR_BLUE_SHIFT    10
 #define COLOR_MSB           0x8000
+#define COLOR_CHANNELS      3
 
 static void _polygon_process(void);
 static void _polygon_passthrough_process(void);
 
 static void _light_row_update(light_id_t id);
 static fix16_t *_vec3_component(fix16_vec3_t *v, light_id_t id);
-static uint16_t _channel_saturate(fix16_t intensity);
+static fix16_t _channel_saturate(fix16_t intensity);
+static inline void __always_inline _vertex_channels(
+    const fix16_vec3_t *vertex_normal, fix16_t *channels);
 
 void
 __light_init(void)
@@ -144,22 +147,30 @@ _vec3_component(fix16_vec3_t *v, light_id_t id)
     }
 }
 
-/* A channel in fix16 to 0..31: the whole part, kept at 0 and 31 instead of
- * wrapping around the 5 bits */
-static uint16_t
+/* A channel in fix16 kept in 0..31 instead of wrapping around the 5 bits:
+ * its whole part is the entry's channel */
+static fix16_t
 _channel_saturate(fix16_t intensity)
 {
-    const int32_t channel = intensity >> 16;
-
-    if (channel < 0) {
+    if (intensity < 0) {
         return 0;
     }
 
-    if (channel > COLOR_CHANNEL_MAX) {
-        return COLOR_CHANNEL_MAX;
+    if (intensity > fix16_int32_from(COLOR_CHANNEL_MAX)) {
+        return fix16_int32_from(COLOR_CHANNEL_MAX);
     }
 
-    return channel;
+    return intensity;
+}
+
+/* Whether libmic3d lights the faces, each with a Gouraud table of its own:
+ * lighting on and a light on */
+bool
+__light_enabled(void)
+{
+    const light_t * const light = __state.light;
+
+    return (RENDER_FLAG_TEST(LIGHTING) && (light->light_count != 0));
 }
 
 void
@@ -167,7 +178,7 @@ __light_transform(light_polygon_processor_t *processor)
 {
     light_t * const light = __state.light;
 
-    if (!RENDER_FLAG_TEST(LIGHTING) || (light->light_count == 0)) {
+    if (!__light_enabled()) {
         *processor = _polygon_passthrough_process;
         return;
     }
@@ -178,7 +189,6 @@ __light_transform(light_polygon_processor_t *processor)
 
     const fix16_mat33_t * const world_rotation = &render->world_matrix->rotation;
     fix16_mat33_t * const world_light_matrix = light->world_light_matrix;
-    const fix16_mat33_t * const color_matrix = light->color_matrix;
 
     /* A vertex's normal n turns as its points do, to R n (R the rotation of
      * the world matrix, its rows dotted with the vector). Light l reaches it
@@ -194,34 +204,61 @@ __light_transform(light_polygon_processor_t *processor)
     colors_ptr = light->colors_pool;
 
     for (uint32_t i = 0; i < mesh->points_count; i++) {
-        const fix16_vec3_t * const vertex_normal = &mesh->normals[i];
+        fix16_t channels[COLOR_CHANNELS];
 
-        /* Each light on its own (Lambert): how much of it reaches the
-         * vertex, kept at 0 when the vertex is turned away from it, so a
-         * light behind the vertex takes nothing away from the others. An
-         * off light's row is zero, so it gives 0 */
-        fix16_vec3_t reach;
+        _vertex_channels(&mesh->normals[i], channels);
 
-        reach.x = -fix16_vec3_dot(&world_light_matrix->row[0], vertex_normal);
-        reach.y = -fix16_vec3_dot(&world_light_matrix->row[1], vertex_normal);
-        reach.z = -fix16_vec3_dot(&world_light_matrix->row[2], vertex_normal);
-
-        reach.x = (reach.x < 0) ? 0 : reach.x;
-        reach.y = (reach.y < 0) ? 0 : reach.y;
-        reach.z = (reach.z < 0) ? 0 : reach.z;
-
-        /* Each channel: the lights' colours in that channel, each times its
-         * reach, kept at 0..31 */
+        /* Each channel's whole part, the 5 bits of the entry */
         uint16_t color;
         color = COLOR_MSB;
 
-        color |= _channel_saturate(fix16_vec3_dot(&color_matrix->row[0], &reach));
-        color |= _channel_saturate(fix16_vec3_dot(&color_matrix->row[1], &reach)) << COLOR_GREEN_SHIFT;
-        color |= _channel_saturate(fix16_vec3_dot(&color_matrix->row[2], &reach)) << COLOR_BLUE_SHIFT;
+        color |= fix16_int32_to(channels[0]);
+        color |= fix16_int32_to(channels[1]) << COLOR_GREEN_SHIFT;
+        color |= fix16_int32_to(channels[2]) << COLOR_BLUE_SHIFT;
 
         colors_ptr->raw = color;
         colors_ptr++;
     }
+}
+
+/* A vertex's colour before its channels are cut to whole numbers: a corner
+ * the near clip makes on an edge of a lit face (#112) takes its colour from
+ * the edge's ends, and from these the cut corner is one floor away from the
+ * colour in floating point instead of two. The world light matrix must be
+ * the mesh's: __light_transform works it out */
+void
+__light_vertex_channels(const fix16_vec3_t *vertex_normal, fix16_t *channels)
+{
+    _vertex_channels(vertex_normal, channels);
+}
+
+static inline void __always_inline
+_vertex_channels(const fix16_vec3_t *vertex_normal, fix16_t *channels)
+{
+    light_t * const light = __state.light;
+
+    const fix16_mat33_t * const world_light_matrix = light->world_light_matrix;
+    const fix16_mat33_t * const color_matrix = light->color_matrix;
+
+    /* Each light on its own (Lambert): how much of it reaches the vertex,
+     * kept at 0 when the vertex is turned away from it, so a light behind
+     * the vertex takes nothing away from the others. An off light's row is
+     * zero, so it gives 0 */
+    fix16_vec3_t reach;
+
+    reach.x = -fix16_vec3_dot(&world_light_matrix->row[0], vertex_normal);
+    reach.y = -fix16_vec3_dot(&world_light_matrix->row[1], vertex_normal);
+    reach.z = -fix16_vec3_dot(&world_light_matrix->row[2], vertex_normal);
+
+    reach.x = (reach.x < 0) ? 0 : reach.x;
+    reach.y = (reach.y < 0) ? 0 : reach.y;
+    reach.z = (reach.z < 0) ? 0 : reach.z;
+
+    /* Each channel: the lights' colours in that channel, each times its
+     * reach, kept at 0..31 */
+    channels[0] = _channel_saturate(fix16_vec3_dot(&color_matrix->row[0], &reach));
+    channels[1] = _channel_saturate(fix16_vec3_dot(&color_matrix->row[1], &reach));
+    channels[2] = _channel_saturate(fix16_vec3_dot(&color_matrix->row[2], &reach));
 }
 
 static void

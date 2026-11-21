@@ -3,9 +3,11 @@
  *    Description:  libmic3d's test program (#109): draws scene.h's six meshes with libmic3d, one frame
  *                  a step from frame 0 to the frame scene_frames[MIC3D_FRAME_INDEX] names, as a game
  *                  does it; a lit disc (#110, MIC3D_LIGHT_CASE) also lights it with libmic3d's lights.
- *                  mic3d.py works out in floating point the command list and the Gouraud tables each
- *                  frame must leave in VDP1 VRAM, and checks what this leaves there against it.
- *    Version:      0.2.0
+ *                  A near disc (#112, MIC3D_NEAR_CASE) also draws scene.h's near floor at the z of its
+ *                  row of scene_near_cases, lit by that row's light case or unlit. mic3d.py works out in
+ *                  floating point the command list and the Gouraud tables each frame must leave in VDP1
+ *                  VRAM, and checks what this leaves there against it.
+ *    Version:      0.3.0
  *    Created:      21-11-2026
  *    Modified:     21-11-2026
  *    Author:       Sebastian Toyos
@@ -16,9 +18,12 @@
 #include "scene.h"
 
 // A lit disc (#110) holds scene_frames[SCENE_LIGHT_FRAME_INDEX] and lights the scene as its row of
-// scene_light_cases says; the others hold scene_frames[MIC3D_FRAME_INDEX] with lighting off.
-#ifdef MIC3D_LIGHT_CASE
+// scene_light_cases says; a near disc (#112) holds scene_frames[SCENE_NEAR_FRAME_INDEX] and draws the
+// near floor too; the others hold scene_frames[MIC3D_FRAME_INDEX] with lighting off.
+#if defined(MIC3D_LIGHT_CASE)
 #define FRAME_INDEX SCENE_LIGHT_FRAME_INDEX
+#elif defined(MIC3D_NEAR_CASE)
+#define FRAME_INDEX SCENE_NEAR_FRAME_INDEX
 #else
 #define FRAME_INDEX MIC3D_FRAME_INDEX
 #endif
@@ -72,6 +77,23 @@
 #define LIGHT_CASE_LIGHTING 0
 #define LIGHT_CASE_MASK 1
 
+// scene_near_cases's columns: the near floor's z translation, the row of scene_light_cases that lights
+// the disc or SCENE_NEAR_UNLIT for none.
+#define NEAR_CASE_Z 0
+#define NEAR_CASE_LIGHT_CASE 1
+
+// scene_meshes holds a row a mesh, so the tables _meshes and _worlds take are one entry a row, not one a
+// drawn mesh: the near floor's row is in the table whether or not this disc draws it.
+#define MESH_ROWS (sizeof(scene_meshes) / sizeof(scene_meshes[0]) / SCENE_MESH_FIELDS)
+
+// The rows the frame loop builds a world for and draws: the scene's own six, plus the near floor's row
+// when this is a near disc.
+#ifdef MIC3D_NEAR_CASE
+#define MESH_DRAWN (SCENE_NEAR_MESH + 1)
+#else
+#define MESH_DRAWN SCENE_MESH_COUNT
+#endif
+
 // The work area: one pool per field of workarea_mic3d_t, each of the type mic3d/workarea.h sizes for it.
 // Static, because libmic3d holds them for the whole run.
 static workarea_mic3d_depth_values_t _depth_values;
@@ -116,8 +138,13 @@ static fix16_vec3_t _points[POINT_COUNT];
 static fix16_vec3_t _normals[POINT_COUNT];
 static polygon_t _polygons[POLYGON_COUNT];
 static attribute_t _attributes[POLYGON_COUNT];
-static mesh_t _meshes[SCENE_MESH_COUNT];
-static fix16_mat43_t _worlds[SCENE_MESH_COUNT];
+static mesh_t _meshes[MESH_ROWS];
+static fix16_mat43_t _worlds[MESH_ROWS];
+
+// Only the lit and near discs light the scene.
+#if defined(MIC3D_LIGHT_CASE) || defined(MIC3D_NEAR_CASE)
+static void _lights_set(const uint16_t *light_case);
+#endif
 
 void
 user_init(void)
@@ -205,23 +232,14 @@ main(void)
 	}
 	light_gst_set(_light_gouraud, SCENE_LIGHT_GST_COUNT, VDP1_VRAM(SCENE_LIGHT_GST_VRAM));
 
-#ifdef MIC3D_LIGHT_CASE
-	// The lights: every one's direction and colour, then on or off as the case's row says.
-	const uint16_t * const light_case = &scene_light_cases[MIC3D_LIGHT_CASE * SCENE_LIGHT_CASE_FIELDS];
-	for (light_id_t l = 0; l < LIGHT_COUNT; l++) {
-		const fix16_vec3_t dir = {
-			.x = scene_light_dirs[l * POINT_FIELDS + 0],
-			.y = scene_light_dirs[l * POINT_FIELDS + 1],
-			.z = scene_light_dirs[l * POINT_FIELDS + 2]
-		};
-		const rgb1555_t color = { .raw = scene_light_colors[l] };
-
-		light_dir_set(l, &dir);
-		light_color_set(l, color);
-		light_toggle(l, (light_case[LIGHT_CASE_MASK] & (1U << l)) != 0);
-	}
-	if (light_case[LIGHT_CASE_LIGHTING] != 0) {
-		render_enable(RENDER_FLAGS_LIGHTING);
+#if defined(MIC3D_LIGHT_CASE)
+	_lights_set(&scene_light_cases[MIC3D_LIGHT_CASE * SCENE_LIGHT_CASE_FIELDS]);
+#elif defined(MIC3D_NEAR_CASE)
+	// A near disc is lit by the row of scene_light_cases its row of scene_near_cases names, or unlit.
+	const uint16_t near_light_case =
+	    scene_near_cases[MIC3D_NEAR_CASE * SCENE_NEAR_CASE_FIELDS + NEAR_CASE_LIGHT_CASE];
+	if (near_light_case != SCENE_NEAR_UNLIT) {
+		_lights_set(&scene_light_cases[near_light_case * SCENE_LIGHT_CASE_FIELDS]);
 	}
 #endif
 
@@ -257,8 +275,8 @@ main(void)
 	}
 
 	// The meshes: each one points into the tables above; libmic3d reads the normals only when it lights
-	// the mesh.
-	for (uint32_t i = 0; i < SCENE_MESH_COUNT; i++) {
+	// the mesh. Every row of scene_meshes gets a mesh, the near floor's too, drawn or not.
+	for (uint32_t i = 0; i < MESH_ROWS; i++) {
 		const int16_t * const row = &scene_meshes[i * SCENE_MESH_FIELDS];
 
 		_meshes[i].points = &_points[(uint32_t)row[MESH_FIRST_POINT]];
@@ -274,7 +292,7 @@ main(void)
 	// frame): both rotations are products on the right, so the identity starts each one.
 	uint32_t frame = 0;
 	while (true) {
-		for (uint32_t m = 0; m < SCENE_MESH_COUNT; m++) {
+		for (uint32_t m = 0; m < MESH_DRAWN; m++) {
 			const int16_t * const row = &scene_meshes[m * SCENE_MESH_FIELDS];
 			fix16_mat43_t * const world = &_worlds[m];
 
@@ -286,10 +304,18 @@ main(void)
 			world->translation.x = fix16_int32_from(row[MESH_TX]);
 			world->translation.y = fix16_int32_from(row[MESH_TY]);
 			world->translation.z = fix16_int32_from(row[MESH_TZ]);
+#ifdef MIC3D_NEAR_CASE
+			// The near disc's z comes from its row of scene_near_cases, not the row's MESH_TZ: moving
+			// the floor along z is what pushes its quads through the near plane.
+			if (m == SCENE_NEAR_MESH) {
+				world->translation.z = fix16_int32_from(
+				    scene_near_cases[MIC3D_NEAR_CASE * SCENE_NEAR_CASE_FIELDS + NEAR_CASE_Z]);
+			}
+#endif
 		}
 
 		render_start();
-		for (uint32_t m = 0; m < SCENE_MESH_COUNT; m++) {
+		for (uint32_t m = 0; m < MESH_DRAWN; m++) {
 			render_mesh_xform(&_meshes[m], &_worlds[m]);
 		}
 		render_end();
@@ -304,3 +330,27 @@ main(void)
 		}
 	}
 }
+
+#if defined(MIC3D_LIGHT_CASE) || defined(MIC3D_NEAR_CASE)
+// The lights: every one's direction and colour, then on or off as the light case's row says, and
+// lighting on when the row turns it on.
+static void
+_lights_set(const uint16_t *light_case)
+{
+	for (light_id_t l = 0; l < LIGHT_COUNT; l++) {
+		const fix16_vec3_t dir = {
+			.x = scene_light_dirs[l * POINT_FIELDS + 0],
+			.y = scene_light_dirs[l * POINT_FIELDS + 1],
+			.z = scene_light_dirs[l * POINT_FIELDS + 2]
+		};
+		const rgb1555_t color = { .raw = scene_light_colors[l] };
+
+		light_dir_set(l, &dir);
+		light_color_set(l, color);
+		light_toggle(l, (light_case[LIGHT_CASE_MASK] & (1U << l)) != 0);
+	}
+	if (light_case[LIGHT_CASE_LIGHTING] != 0) {
+		render_enable(RENDER_FLAGS_LIGHTING);
+	}
+}
+#endif
