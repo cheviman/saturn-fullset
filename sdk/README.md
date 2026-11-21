@@ -176,6 +176,19 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/model/model.py <path to htmlsaturn> build/sdk/tests/model/model_house.cue --control faces_swapped --out build/sdk/tests/model/faces_swapped
    ```
 
+   The textured disc (#140) draws `tests/model/house_textured.obj`, whose walls and sides take characters
+   from `house_textured.png`, with the same program. `model.py --obj` reads it with the picture, works out
+   each textured face's character, flip and turn itself, and checks the faces' CMDSRCA and CMDSIZE, the
+   characters in VDP1 VRAM and a region of each textured face's colour in the frame; three more controls
+   move a CMDSRCA, flip a face and change a texel:
+
+   ```
+   py sdk/tests/model/model.py <path to htmlsaturn> build/sdk/tests/model/model_house_textured.cue --obj sdk/tests/model/house_textured.obj
+   py sdk/tests/model/model.py <path to htmlsaturn> build/sdk/tests/model/model_house_textured.cue --obj sdk/tests/model/house_textured.obj --control srca_moved --out build/sdk/tests/model/srca_moved
+   py sdk/tests/model/model.py <path to htmlsaturn> build/sdk/tests/model/model_house_textured.cue --obj sdk/tests/model/house_textured.obj --control flip_toggled --out build/sdk/tests/model/flip_toggled
+   py sdk/tests/model/model.py <path to htmlsaturn> build/sdk/tests/model/model_house_textured.cue --obj sdk/tests/model/house_textured.obj --control texel_changed --out build/sdk/tests/model/texel_changed
+   ```
+
 ## Installing, and a project of your own
 
 After the build, Janus installs into a folder, and projects outside this repository build against it.

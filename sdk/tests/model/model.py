@@ -6,7 +6,11 @@
 #               CMDCTRL, CMDPMOD, CMDCOLR and CMDGRDA, the vertices within one pixel, and the inside of each
 #               untextured face in the frame. It says which faces each cull removed. --control moves one
 #               vertex or swaps two faces in the dumped list, and the check must fail naming the table.
-# Version:      0.1.0
+#               #140's disc model_house_textured draws house_textured.obj the same way, and this script
+#               checks its textured faces too: the character each face's picture gives (CMDSRCA and CMDSIZE
+#               against satasset's own reference), the words in VDP1 VRAM, and a region of the character's
+#               colour inside the face.
+# Version:      0.2.0
 # Created:      21-11-2026
 # Modified:     21-11-2026
 # Author:       Sebastian Toyos
@@ -26,10 +30,16 @@ _HERE = pathlib.Path(__file__).resolve().parent
 _TESTS = _HERE.parent
 sys.path.insert(0, str(_TESTS))
 sys.path.insert(0, str(_TESTS / "mic3d"))
+# satasset's own textured-face reference (tools/tests/satasset_mesh_texture.py) and the picture reader the
+# asset samples use; satasset_mesh_texture imports Refused from satasset_mesh, which sits beside it.
+sys.path.insert(0, str(_TESTS.parent.parent / "tools" / "tests"))
+sys.path.insert(0, str(_TESTS.parent / "samples" / "asset"))
 
 import chipcheck
 import projection
 import mic3d
+import satasset_mesh_texture
+import make_expected
 
 # The VDP1 words satasset's mesh format gives a polygon (tools/asset/model.c: one attribute a face, "a VDP1
 # polygon in its material's colour"). CMDCTRL and CMDPMOD are the VDP1 User's Manual ST-013-R3 words
@@ -49,6 +59,17 @@ TEXTURED_NONE = 0
 # A face's CMDCOLR when it has no material or its material has no Kd: white, satasset's mesh format's own
 # choice (tools/asset/model.c, MESH_DEFAULT_COLOR), since the file names no colour.
 NO_COLOR = 0xFFFF
+
+# --control's own faults: one step of CMDSRCA (a whole 8-byte unit, the smallest the field counts), the
+# horizontal flip bit of CMDCTRL, and the lowest bit of a character's first word (a colour change of one
+# step in red).
+CONTROL_SRCA_STEP = 1
+CONTROL_TEXEL_BIT = 0x0001
+
+# textured_regions: how far in from each side of the character a face's region is read. A quarter leaves
+# the picture's border and its upper-left corner marker out of the region, and is symmetric, so a face's
+# flips do not move it.
+FILL_INSET = 4
 
 
 def _statements(path):
@@ -73,6 +94,16 @@ def _vertex_index(token, count):
 	return count + index if index < 0 else index - 1
 
 
+def _texture_index(token, count):
+	"""The 0-based texture coordinate index of an OBJ corner reference, or None when it names none: the
+	part between the first and second "/", 1-based, negative counts back from the last vt read."""
+	parts = token.split("/")
+	if len(parts) < 2 or parts[1] == "":
+		return None
+	index = int(parts[1])
+	return count + index if index < 0 else index - 1
+
+
 def _color_word(kd):
 	"""The CMDCOLR word of a material's Kd: each channel to 8 bits (floor(c * 255 + 0.5)) then to 5 (>> 3),
 	packed RGB1555 with the MSB set; no Kd is 0xFFFF."""
@@ -86,74 +117,125 @@ def _color_word(kd):
 
 
 def _read_mtl(path, materials):
-	"""The Kd of every material of an MTL file, into materials (name -> (r, g, b) or None)."""
+	"""The Kd and the map_Kd picture of every material of an MTL file, into materials
+	(name -> {"kd": (r, g, b) or None, "picture": pathlib.Path or None})."""
 	material = None
 	for parts in _statements(path):
 		kind = parts[0]
 		if kind == "newmtl":
 			material = parts[1]
-			materials.setdefault(material, None)
+			materials.setdefault(material, {"kd": None, "picture": None})
 		elif kind == "Kd" and material is not None:
-			materials[material] = (float(parts[1]), float(parts[2]), float(parts[3]))
+			materials[material]["kd"] = (float(parts[1]), float(parts[2]), float(parts[3]))
+		elif kind == "map_Kd" and material is not None:
+			# model.c: the picture is beside the MTL unless the name is absolute.
+			name = pathlib.Path(parts[1])
+			materials[material]["picture"] = name if name.is_absolute() else path.parent / parts[1]
 
 
 def read_model(obj_path):
-	"""house.obj and its materials, read independently of satasset (which is what the test checks): the
-	points (every v, in file order) and the faces (every f, in file order), each face {"indices": four
-	0-based vertex indices, a triangle repeating its third, "colr": its material's CMDCOLR}.
+	"""house.obj or house_textured.obj and its materials, read independently of satasset (which is what the
+	test checks): the points (every v, in file order), the faces (every f, in file order), each face
+	{"indices": four 0-based vertex indices, a triangle repeating its third, "colr": its CMDCOLR, "ctrl",
+	"pmod", "textured" and "texture_slot"}, and the characters the textured faces' pictures give, in the
+	order the faces first use them, each {"words", "rect", "offset"}.
 
-	Reads v, f, mtllib and usemtl of the OBJ, newmtl and Kd of the MTL files; every other statement is
-	skipped, since none of them reaches the VDP1.
+	A face of a material with map_Kd is textured: its four corners' vt must name the corners of a rectangle
+	of whole pixels (satasset_mesh_texture.texture_face), whose words are its character, and the face's
+	corners are turned to the character's (turn_corners). Reads v, vt, f, mtllib and usemtl of the OBJ,
+	newmtl, Kd and map_Kd of the MTL files and the pictures map_Kd names; every other statement is skipped,
+	since none of them reaches the VDP1.
 	"""
 	obj_path = pathlib.Path(obj_path)
 	materials = {}
 	points = []
+	texcoords = []
 	faces = []
+	characters = []
+	character_slots = {}
+	pictures = {}
+	offset = 0
 	material = None
 	for parts in _statements(obj_path):
 		kind = parts[0]
 		if kind == "v":
 			points.append((float(parts[1]), float(parts[2]), float(parts[3])))
+		elif kind == "vt":
+			u = float(parts[1])
+			v = float(parts[2]) if len(parts) > 2 else 0.0
+			texcoords.append((u, v))
 		elif kind == "f":
 			indices = [_vertex_index(t, len(points)) for t in parts[1:]]
-			if len(indices) == 3:
-				indices.append(indices[2])
-			elif len(indices) != 4:
-				raise ValueError("%s: a face of %d corners" % (obj_path, len(indices)))
-			faces.append({"indices": indices, "colr": _color_word(materials.get(material))})
+			uvs = [_texture_index(t, len(texcoords)) for t in parts[1:]]
+			mat = materials.get(material)
+			picture = mat["picture"] if mat else None
+			if picture is not None:
+				# model.c: a textured face has four corners, each with a vt; a textured triangle would
+				# squash the character's whole bottom edge, so it is refused.
+				if len(indices) != 4 or any(u is None for u in uvs):
+					raise ValueError("%s: a textured face of %d corners" % (obj_path, len(indices)))
+				if picture not in pictures:
+					pictures[picture] = make_expected.read_png(str(picture))
+				width, height, rows = pictures[picture]
+				turn, flip, rect = satasset_mesh_texture.texture_face(
+					[texcoords[i] for i in uvs], width, height)
+				indices = list(satasset_mesh_texture.turn_corners(indices, turn))
+				key = (str(picture), rect)
+				slot = character_slots.get(key)
+				if slot is None:
+					slot = len(characters)
+					character_slots[key] = slot
+					words = satasset_mesh_texture.character_words(rows, *rect)
+					characters.append({"words": words, "rect": rect, "offset": offset})
+					offset += 2 * len(words)
+				faces.append({"indices": indices, "colr": satasset_mesh_texture.COLR_TEXTURED,
+					"textured": 1, "ctrl": satasset_mesh_texture.ctrl_of(flip),
+					"pmod": satasset_mesh_texture.PMOD_TEXTURED, "texture_slot": slot})
+			else:
+				if len(indices) == 3:
+					indices.append(indices[2])
+				elif len(indices) != 4:
+					raise ValueError("%s: a face of %d corners" % (obj_path, len(indices)))
+				faces.append({"indices": indices, "colr": _color_word(mat["kd"] if mat else None),
+					"textured": TEXTURED_NONE, "ctrl": CMDCTRL_POLYGON, "pmod": CMDPMOD_POLYGON,
+					"texture_slot": 0})
 		elif kind == "mtllib":
 			for name in parts[1:]:
 				path = pathlib.Path(name)
 				_read_mtl(path if path.is_absolute() else obj_path.parent / name, materials)
 		elif kind == "usemtl":
 			material = parts[1]
-	return points, faces
+	return points, faces, characters
 
 
-def scene_of(view, points, faces):
+def scene_of(view, points, faces, characters):
 	"""projection.project's scene (its docstring) from view.h's values and the model: one mesh "house", its
-	points, the turn about Y and the translation, and a polygon a face, named "face N" in the OBJ's order."""
+	points, the turn about Y and the translation, and a polygon a face, named "face N" in the OBJ's order,
+	taking the face's own textured flag, CMDCTRL, CMDPMOD, CMDCOLR and texture slot; the characters are the
+	scene's textures, each at its VRAM byte address, so projection.project fills every textured face's
+	"srca" and "size"."""
 	polygons = []
 	for i, face in enumerate(faces):
 		polygons.append({"name": "face %d" % i, "indices": face["indices"],
-			"sort": SORT_CENTER, "plane": PLANE_SINGLE, "textured": TEXTURED_NONE,
-			"ctrl": CMDCTRL_POLYGON, "pmod": CMDPMOD_POLYGON, "colr": face["colr"],
-			"texture_slot": 0, "shading_slot": 0})
+			"sort": SORT_CENTER, "plane": PLANE_SINGLE, "textured": face["textured"],
+			"ctrl": face["ctrl"], "pmod": face["pmod"], "colr": face["colr"],
+			"texture_slot": face["texture_slot"], "shading_slot": 0})
 	mesh = {"name": "house", "points": points, "rotation": projection.rot_y(view["TURN"]),
 		"translation": (view["TRANSLATION_X"], view["TRANSLATION_Y"], view["TRANSLATION_Z"]),
 		"polygons": polygons}
 	camera = ((view["CAMERA_X"], view["CAMERA_Y"], view["CAMERA_Z"]),
 		(view["TARGET_X"], view["TARGET_Y"], view["TARGET_Z"]),
 		(view["UP_X"], view["UP_Y"], view["UP_Z"]))
+	textures = [(view["TEXTURE_VRAM"] + c["offset"], c["rect"][2], c["rect"][3]) for c in characters]
 	return {"fov": view["FOV_ANGLE"], "near_level": view["NEAR_LEVEL"], "far_level": view["FAR_LEVEL"],
 		"sort_count": view["SORT_LIST_COUNT"], "camera": camera, "gst_vram": view["GST_VRAM"],
-		"textures": [], "meshes": [mesh]}
+		"textures": textures, "meshes": [mesh]}
 
 
-def memory_checks(proj):
-	"""The words of VDP1 VRAM that hold one value: the preamble's tables and every drawn face's fields but
-	its vertices. mic3d.py's memory_checks without the texture and the Gouraud tables, which this disc
-	loads neither of."""
+def memory_checks(proj, view, characters):
+	"""The words of VDP1 VRAM that hold one value: the preamble's tables, every drawn face's fields but its
+	vertices (CMDSRCA and CMDSIZE too when the face is textured) and every character's words.
+	mic3d.py's memory_checks without the Gouraud tables, which this disc doesn't load."""
 	out = []
 	t = projection.TABLE_SYSTEM_CLIP
 	out.append(mic3d._chk("VDP1 table %d (system clip) CMDCTRL" % t, mic3d._field(t, "CTRL"),
@@ -184,11 +266,110 @@ def memory_checks(proj):
 		for field in ("CTRL", "PMOD", "COLR", "GRDA"):
 			out.append(mic3d._chk("VDP1 table %d (%s) CMD%s" % (t, n, field), mic3d._field(t, field),
 				f[field.lower()]))
+		if f["srca"] is not None:
+			out.append(mic3d._chk("VDP1 table %d (%s) CMDSRCA" % (t, n), mic3d._field(t, "SRCA"),
+				f["srca"]))
+			out.append(mic3d._chk("VDP1 table %d (%s) CMDSIZE" % (t, n), mic3d._field(t, "SIZE"),
+				f["size"]))
 		if f["link"] is not None:
 			# The last face returns (jump return), so its CMDLINK is not read and not checked.
 			out.append(mic3d._chk("VDP1 table %d (%s) CMDLINK" % (t, n), mic3d._field(t, "LINK"),
 				f["link"] * mic3d.LINK_UNIT_TABLES))
+	for i, c in enumerate(characters):
+		out.append({"name": "VDP1 VRAM character %d" % i, "space": "vdp1-vram",
+			"offset": view["TEXTURE_VRAM"] + c["offset"],
+			"expected": b"".join(w.to_bytes(2, "big") for w in c["words"]),
+			"mask": b"\xff" * (2 * len(c["words"]))})
 	return out
+
+
+def _sub_quad(vertices):
+	"""The sub-quad of a face's screen vertices A, B, C, D at the parameters a = 1/FILL_INSET and
+	b = 1 - a, its corners in the order P(a, a), P(b, a), P(b, b), P(a, b), where P(s, t) is the bilinear
+	point (1-s)(1-t)A + s(1-t)B + s t C + (1-s) t D."""
+	a = 1.0 / FILL_INSET
+	b = 1.0 - a
+	ax, ay = vertices[0]
+	bx, by = vertices[1]
+	cx, cy = vertices[2]
+	dx, dy = vertices[3]
+
+	def point(s, t):
+		return ((1 - s) * (1 - t) * ax + s * (1 - t) * bx + s * t * cx + (1 - s) * t * dx,
+			(1 - s) * (1 - t) * ay + s * (1 - t) * by + s * t * cy + (1 - s) * t * dy)
+
+	return [point(a, a), point(b, a), point(b, b), point(a, b)]
+
+
+def textured_regions(faces, characters, view):
+	"""Regions of the frame whose colour a textured face's own character gives, one per such face that can
+	pin one down.
+
+	A textured face shows its whole character (a distorted sprite), so the inner FILL_INSET-th of the face
+	in each direction shows the inner quarter of the character, which the flips do not move. When that
+	quarter is one word, the region is that word's RGB555, inside the sub-quad of the face's screen
+	vertices; mic3d._find_box then finds a box clear of the face's edges and of the faces drawn later, as
+	mic3d.frame_regions does for an untextured face.
+	"""
+	srca_chars = {}
+	for c in characters:
+		srca_chars[(view["TEXTURE_VRAM"] + c["offset"]) // satasset_mesh_texture.SRCA_UNIT] = c
+	regions = []
+	for index, face in enumerate(faces):
+		if face["srca"] is None:
+			continue
+		c = srca_chars.get(face["srca"])
+		if c is None:
+			continue
+		w, h = c["rect"][2], c["rect"][3]
+		word = None
+		uniform = True
+		for y in range(h // FILL_INSET, h - h // FILL_INSET):
+			for x in range(w // FILL_INSET, w - w // FILL_INSET):
+				value = c["words"][y * w + x]
+				if word is None:
+					word = value
+				elif value != word:
+					uniform = False
+		if not uniform or word is None:
+			continue
+		topleft = mic3d._find_box(_sub_quad(face["vertices"]), faces[index + 1:])
+		if topleft is None:
+			continue
+		px, py = topleft
+		regions.append({"name": "frame: " + face["name"], "x": px, "y": py,
+			"w": mic3d.REGION_SIZE, "h": mic3d.REGION_SIZE,
+			"rgb555": [word & 31, (word >> 5) & 31, (word >> 10) & 31]})
+	return regions
+
+
+def apply_texture_control(vram, proj, view, characters, control):
+	"""Put one fault in the dumped list for a textured face: the first drawn face with a character is the
+	one moved. Returns the changed VRAM and the text a FAIL line must hold. A fault with no textured face
+	drawn is refused, since it would check nothing."""
+	face = None
+	for f in proj["faces"]:
+		if f["srca"] is not None:
+			face = f
+			break
+	if face is None:
+		raise SystemExit("model: --control %s needs a textured face drawn" % control)
+	t, n = face["table"], face["name"]
+	if control == "srca_moved":
+		offset = mic3d._field(t, "SRCA")
+		word = int.from_bytes(vram[offset:offset + 2], "big") + CONTROL_SRCA_STEP
+		name = "VDP1 table %d (%s) CMDSRCA" % (t, n)
+	elif control == "flip_toggled":
+		offset = mic3d._field(t, "CTRL")
+		word = int.from_bytes(vram[offset:offset + 2], "big") ^ projection.CTRL_FLIP_H
+		name = "VDP1 table %d (%s) CMDCTRL" % (t, n)
+	else:
+		offset = view["TEXTURE_VRAM"] + characters[0]["offset"]
+		word = int.from_bytes(vram[offset:offset + 2], "big") ^ CONTROL_TEXEL_BIT
+		name = "VDP1 VRAM character 0"
+	out = bytearray(vram)
+	out[offset:offset + 2] = (word & 0xFFFF).to_bytes(2, "big")
+	return bytes(out), name
 
 
 def main(argv):
@@ -198,17 +379,18 @@ def main(argv):
 	parser.add_argument("cue", help="the disc image (.cue)")
 	parser.add_argument("--bios", help="us, eur, jp or a BIOS path")
 	parser.add_argument("--out", help="output directory (default: <disc folder>/<disc stem>.model)")
-	parser.add_argument("--control", choices=mic3d.CONTROLS,
+	parser.add_argument("--control",
+		choices=tuple(mic3d.CONTROLS) + ("srca_moved", "flip_toggled", "texel_changed"),
 		help="put a fault in the dumped list; the check must fail and name the table")
-	parser.add_argument("--obj", help="house.obj (default: beside this script)")
+	parser.add_argument("--obj", help="house.obj or house_textured.obj (default: beside this script)")
 	parser.add_argument("--view", help="view.h (default: beside this script)")
 	args = parser.parse_args(argv)
 
 	here = pathlib.Path(__file__).resolve().parent
 	view = chipcheck.read_scene(str(pathlib.Path(args.view) if args.view else here / "view.h"))
-	points, faces = read_model(pathlib.Path(args.obj) if args.obj else here / "house.obj")
+	points, faces, characters = read_model(pathlib.Path(args.obj) if args.obj else here / "house.obj")
 	try:
-		proj = projection.project(scene_of(view, points, faces))
+		proj = projection.project(scene_of(view, points, faces, characters))
 	except projection.Undecidable as e:
 		print("model: the house can't be decided: %s" % e)
 		return 2
@@ -243,6 +425,11 @@ def main(argv):
 	out = pathlib.Path(args.out) if args.out else disc.resolve().parent / (disc.stem + ".model")
 	out.mkdir(parents=True, exist_ok=True)
 	regions = mic3d.frame_regions(proj["faces"])
+	textured = textured_regions(proj["faces"], characters, view)
+	if characters and not textured:
+		print("model: no textured face shows a region of its character's colour")
+		return 2
+	regions += textured
 	if not regions:
 		print("model: no untextured face shows a region of its own colour")
 		return 2
@@ -253,9 +440,13 @@ def main(argv):
 	dump = chipcheck.read_dump("model", out, stderr)
 	must_name = None
 	if args.control:
-		dump["vdp1-vram"], must_name = mic3d.apply_control(dump["vdp1-vram"], proj, args.control)
+		if args.control in mic3d.CONTROLS:
+			dump["vdp1-vram"], must_name = mic3d.apply_control(dump["vdp1-vram"], proj, args.control)
+		else:
+			dump["vdp1-vram"], must_name = apply_texture_control(dump["vdp1-vram"], proj, view, characters,
+				args.control)
 		print("control %s: %s" % (args.control, must_name))
-	failed, lines = chipcheck.compare_memory(dump, memory_checks(proj))
+	failed, lines = chipcheck.compare_memory(dump, memory_checks(proj, view, characters))
 	fail_lines += lines
 	for line in mic3d.check_order(dump["vdp1-vram"], proj) + mic3d.check_vertices(dump["vdp1-vram"], proj):
 		print(line)

@@ -1,0 +1,63 @@
+# Name:         house_textured.obj
+# Description:  #140's test model: #85's house.obj with its walls and sides textured from
+#               house_textured.png (house_textured.mtl). Each textured face takes a different way of drawing
+#               its rectangle: the front and the back the wall's flipped vertically (OBJ's corners start at
+#               the bottom left, a character's at the top left), so they share one character; the right side
+#               the side's flipped vertically; the left side the side's turned a quarter, which satasset
+#               draws from the face's corner B, flipped horizontally. The floor and the roof are untextured.
+# Version:      0.1.0
+# Created:      21-11-2026
+# Modified:     21-11-2026
+# Author:       Sebastian Toyos
+
+mtllib house_textured.mtl
+o house
+
+# the box: 1-4 the front (z+), 5-8 the back
+v -45 0 37.5
+v 45 0 37.5
+v 45 60 37.5
+v -45 60 37.5
+v -45 0 -37.5
+v 45 0 -37.5
+v 45 60 -37.5
+v -45 60 -37.5
+# the roof's apex
+v 0 97.5 0
+
+# the wall's rectangle: 1 bottom left, 2 bottom right, 3 top right, 4 top left
+vt 0 0
+vt 0.5 0
+vt 0.5 1
+vt 0 1
+# the side's rectangle, in the same order
+vt 0.5 0
+vt 1 0
+vt 1 1
+vt 0.5 1
+
+# one normal a face: front, back, right, left, bottom, then the roof's four
+vn 0 0 1
+vn 0 0 -1
+vn 1 0 0
+vn -1 0 0
+vn 0 -1 0
+vn 0 37.5 37.5
+vn 37.5 45 0
+vn 0 37.5 -37.5
+vn -37.5 45 0
+
+s off
+usemtl wall
+f 1/1/1 2/2/1 3/3/1 4/4/1
+f 6/1/2 5/2/2 8/3/2 7/4/2
+usemtl side
+f 2/5/3 6/6/3 7/7/3 3/8/3
+f 5/6/4 1/7/4 4/8/4 8/5/4
+usemtl floor
+f 5//5 6//5 2//5 1//5
+usemtl roof
+f 4//6 3//6 9//6
+f 3//7 7//7 9//7
+f 7//8 8//8 9//8
+f 8//9 4//9 9//9

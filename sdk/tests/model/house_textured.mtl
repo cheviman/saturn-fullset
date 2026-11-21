@@ -1,0 +1,22 @@
+# Name:         house_textured.mtl
+# Description:  The materials of house_textured.obj, #140's test model: the walls and the sides take their
+#               colours from house_textured.png (64x24: the wall's rectangle on the left, the side's on the
+#               right, each a fill with a border and a marker at its upper left corner); the floor and the roof
+#               keep #85's Kd. The walls' Kd is there to show that a textured face doesn't use it.
+# Version:      0.1.0
+# Created:      21-11-2026
+# Modified:     21-11-2026
+# Author:       Sebastian Toyos
+
+newmtl wall
+Kd 0.9 0.8 0.6
+map_Kd house_textured.png
+
+newmtl side
+map_Kd house_textured.png
+
+newmtl roof
+Kd 0.75 0.15 0.1
+
+newmtl floor
+Kd 0.3 0.3 0.3

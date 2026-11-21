@@ -1,9 +1,10 @@
 /**
  *    Name:         view.h
- *    Description:  How #85's test draws house.obj: the projection, the camera and where the house stands.
+ *    Description:  How #85's test draws house.obj (and #140's house_textured.obj): the projection, the camera,
+ *                  where the house stands and where the characters go.
  *                  main.c draws with these values; model.py reads this file and house.obj to work out in
  *                  floating point the command list libmic3d must leave in VDP1 VRAM.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      21-11-2026
  *    Modified:     21-11-2026
  *    Author:       Sebastian Toyos
@@ -39,6 +40,10 @@
 // Janus's default Gouraud partition (vdp1/vram.h), set with gst_set: libmic3d writes CMDGRDA from it even
 // for a face with no Gouraud shading, so the check knows the word.
 #define SCENE_GST_VRAM 0x7BFE0
+
+// Where model_house_textured puts its characters (#140): the start of Janus's default texture partition,
+// where #109's test puts its texture (sdk/tests/mic3d/scene.h, SCENE_TEXTURE_VRAM).
+#define SCENE_TEXTURE_VRAM 0x10000
 
 // The house: turned about Y (fix16_mat33_y_rotate on the identity) and moved, so the camera sees its
 // front, its left side and two faces of the roof, and every corner, cull and depth falls clear of what

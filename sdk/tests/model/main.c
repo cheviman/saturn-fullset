@@ -3,8 +3,9 @@
  *    Description:  #85's test program: draws house.obj, converted by satasset's mesh format
  *                  (saturn_add_asset FORMAT mesh), with libmic3d, the same every frame. model.py works
  *                  out in floating point the command list it must leave in VDP1 VRAM from house.obj and
- *                  view.h.
- *    Version:      0.1.0
+ *                  view.h. The disc model_house_textured (#140) builds it with house_textured.obj under
+ *                  the same symbol, house: its textured faces' characters go to VDP1 VRAM first.
+ *    Version:      0.2.0
  *    Created:      21-11-2026
  *    Modified:     21-11-2026
  *    Author:       Sebastian Toyos
@@ -83,6 +84,20 @@ main(void)
 
 	// libmic3d keeps its transformed points, depths, sort entries and command tables in the pools above.
 	mic3d_init(&_workarea);
+
+#ifdef HOUSE_TEXTURES
+	// The textured faces' characters (#140): word by word into VDP1 VRAM at SCENE_TEXTURE_VRAM, the start
+	// of Janus's default texture partition, as #109's texture. satasset counts each texture's vram_index
+	// from the characters' start, so the list takes where they went before tlist_set hands it to libmic3d.
+	volatile uint16_t * const characters = (volatile uint16_t *)VDP1_VRAM(SCENE_TEXTURE_VRAM);
+	for (uint32_t i = 0; i < HOUSE_CHARACTERS_SIZE / sizeof(uint16_t); i++) {
+		characters[i] = house_characters[i];
+	}
+	for (uint32_t i = 0; i < HOUSE_TEXTURES; i++) {
+		house_textures[i].vram_index += TEXTURE_VRAM_INDEX(VDP1_VRAM(SCENE_TEXTURE_VRAM));
+	}
+	tlist_set(house_textures, HOUSE_TEXTURES);
+#endif
 
 	// The projection: the near and far levels are worked out from the view distance the perspective
 	// sets, so the perspective goes first; the sort lists come last of all, because

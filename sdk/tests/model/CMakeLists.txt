@@ -2,7 +2,7 @@
 # Description:  #85's test: satasset's mesh format converts house.obj, main.c draws it with libmic3d, and
 #               model.py checks the command list it leaves in VDP1 VRAM, and its frame, against its own
 #               projection of house.obj.
-# Version:      0.1.0
+# Version:      0.2.0
 # Created:      21-11-2026
 # Modified:     21-11-2026
 # Author:       Sebastian Toyos
@@ -13,3 +13,12 @@ saturn_add_disc(model_house
 	IP_TITLE "SATURN-FULLSET MODEL"
 )
 saturn_add_asset(model_house house.obj FORMAT mesh)
+
+# #140's test: the same program draws house_textured.obj, whose walls and sides take characters from
+# house_textured.png; NAME house keeps main.c's symbol.
+saturn_add_disc(model_house_textured
+	SOURCES main.c
+	LIBRARIES mic3d
+	IP_TITLE "SATURN-FULLSET MODEL TEXTURED"
+)
+saturn_add_asset(model_house_textured house_textured.obj FORMAT mesh NAME house)
