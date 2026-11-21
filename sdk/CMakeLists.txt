@@ -1,9 +1,9 @@
 # Name:         CMakeLists.txt
 # Description:  Janus, the SDK: libjanus built with CMake (no make, no bash), the disc build, the samples,
-#               and the install that projects outside the repository build against.
+#               the test discs, and the install that projects outside the repository build against.
 # Version:      0.1.0
 # Created:      17-11-2026
-# Modified:     18-11-2026
+# Modified:     21-11-2026
 # Author:       Sebastian Toyos
 
 # Configure with the Saturn toolchain, and the host tools (tools/) already built:
@@ -40,6 +40,12 @@ if(SATURN_BUILD_SAMPLES)
 	add_subdirectory(samples/input)
 	add_subdirectory(samples/asset)
 	add_subdirectory(samples/palette)
+endif()
+
+# The tests that build a disc; the frame check of each is run with node and Python (sdk/README.md).
+option(SATURN_BUILD_TESTS "Build the test discs" ON)
+if(SATURN_BUILD_TESTS)
+	add_subdirectory(tests/layer2d)
 endif()
 
 # The install, after the build: Janus for projects outside this repository (janus new, in tools/).
