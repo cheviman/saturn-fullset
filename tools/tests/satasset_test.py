@@ -4,8 +4,9 @@ Name:         satasset_test.py
 Description:  Test satasset against pixels this script writes: the C and header it generates for a PNG, byte
               for byte, in every format (rgb555 #33; pal4 and pal8 #83, from an RGBA or an indexed PNG; tile4,
               tile8 and the sprite formats #129), and its usage and conversion errors; the mesh format, an OBJ
-              model into libmic3d's mesh (#85), in satasset_mesh.py.
-Version:      0.4.0
+              model into libmic3d's mesh (#85), in satasset_mesh.py; and for a WAV, the samples as the SCSP
+              reads them and the pitch that plays them (pcm, #84).
+Version:      0.4.1
 Created:      18-11-2026
 Modified:     21-11-2026
 Author:       Sebastian Toyos
@@ -20,6 +21,10 @@ one more is refused.
 The tile sets and sprite sheets are worked out here from the spec (docs/decisions.md) by a model of this script's
 own, which is first checked against a picture whose tiles and map are known by hand (repeated, flipped, in two
 banks); the control is one pixel changed in a repeated cell, which must give one tile more.
+
+The WAVs are written here too, most by Python's own wave module, and the samples they must become are worked out
+from the bytes wave reads back; the pitch model is first checked against rates worked out by hand, among them
+the one whose FNS rounds up to the next octave. Sound memory's size is checked on both sides, as the palettes'.
 
     python3 tools/tests/satasset_test.py <satasset>
 """
@@ -347,6 +352,171 @@ def distinct(count, width):
 	return [px[i:i + width] for i in range(0, count, width)]
 
 
+# The pcm format (#84). The SCSP plays its samples at 44.1 kHz, and a slot reads them at the source's own rate
+# when OCT and FNS are 0 (SCSP User's Manual ST-077-R2, p. 10, LSI overview; p. 73, Figure 4.51); OCT moves an
+# octave a step from -8 to 7 and FNS adds (1024 + FNS) / 1024 within it (p. 73-74, the cent equation), so the
+# lowest rate is 44100 / 256 and the source is at most 44.1 kHz (p. 10). Sound memory is 4 Mbit (p. 4).
+SCSP_RATE = 44100
+OCT_MIN = -8
+FNS_ONE = 1024
+SOUND_RAM_BYTES = 0x80000
+# WAVE_FORMAT_PCM, and WAVE_FORMAT_EXTENSIBLE with the PCM sub-format GUID (the RIFF/WAVE format tags).
+WAVE_PCM = 1
+WAVE_EXTENSIBLE = 0xFFFE
+PCM_GUID = bytes.fromhex("0100000000001000800000aa00389b71")
+FLOAT_GUID = bytes.fromhex("0300000000001000800000aa00389b71")
+
+
+def pitch(rate):
+	"""The OCT and FNS that play a source of this rate at its rate: the octave s below 44.1 kHz where the rate
+	reaches 44.1 kHz again, and FNS the rest rounded half up; FNS 1024 is the next octave's 0. OCT is the
+	register's 4-bit two's complement."""
+	s = 0
+	while (rate << s) < SCSP_RATE:
+		s += 1
+	fns = (FNS_ONE * ((rate << s) - SCSP_RATE) * 2 + SCSP_RATE) // (2 * SCSP_RATE)
+	if fns == FNS_ONE:
+		s -= 1
+		fns = 0
+	return (-s) & 0xF, fns
+
+
+def write_wav(path, rate, width, frames, channels=1):
+	"""A WAV written by Python's own wave module: the reference for what a PCM WAV is."""
+	import wave
+	with wave.open(path, "wb") as w:
+		w.setnchannels(channels)
+		w.setsampwidth(width)
+		w.setframerate(rate)
+		w.writeframes(frames)
+
+
+def write_riff(path, fmt_chunk, data, before_data=b""):
+	"""A WAV put together by hand, for what the wave module doesn't write: chunk by chunk, each padded to an
+	even size as RIFF lays them out."""
+	def chunk(kind, body):
+		return kind + struct.pack("<I", len(body)) + body + (b"\x00" if len(body) & 1 else b"")
+	body = b"WAVE" + chunk(b"fmt ", fmt_chunk) + before_data + chunk(b"data", data)
+	with open(path, "wb") as f:
+		f.write(b"RIFF" + struct.pack("<I", len(body)) + body)
+
+
+def fmt_pcm(rate, width, channels=1, tag=WAVE_PCM, guid=None):
+	block = channels * width
+	head = struct.pack("<HHIIHH", tag, channels, rate, rate * block, block, width * 8)
+	if guid is None:
+		return head
+	return head + struct.pack("<HHI", 22, width * 8, 0) + guid
+
+
+def expected_pcm(name, symbol, rate, width, frames):
+	"""The files satasset must write for these samples, as the SCSP reads them: two's complement 8 or 16 bits
+	(ST-077-R2 p. 37, Table 4.13). A 16-bit sample is its value as a word, which the big-endian SH-2 lays out
+	high byte first; an 8-bit WAV sample is unsigned around 128, so its top bit flips."""
+	upper = symbol.upper()
+	if width == 2:
+		ctype = "uint16_t"
+		values = ["0x%04X" % (v & 0xFFFF) for (v,) in struct.iter_unpack("<h", frames)]
+	else:
+		ctype = "uint8_t"
+		values = ["0x%02X" % (b ^ 0x80) for b in frames]
+	oct_, fns = pitch(rate)
+	gen = GENERATED.format(name=name, fmt="pcm")
+	h = (gen + f"#ifndef SATASSET_{upper}_H\n#define SATASSET_{upper}_H\n\n#include <stdint.h>\n\n"
+		f"#define {upper}_RATE {rate}\n#define {upper}_BITS {width * 8}\n#define {upper}_SAMPLES {len(values)}\n"
+		f"#define {upper}_OCT 0x{oct_:X}\n#define {upper}_FNS {fns}\n\n"
+		f"extern const {ctype} {symbol}[{upper}_SAMPLES];\n\n#endif\n")
+	c = gen + f"#include \"{symbol}.h\"\n\n" + array(ctype, symbol, f"{upper}_SAMPLES", values)
+	return c, h
+
+
+def pcm_checks(run, tmp, fails):
+	import wave
+
+	# This script's own arithmetic, against values worked out by hand: OCT and FNS (32000 Hz is half of
+	# 44100 * (1 + 462 / 1024) to 0.005%; 22049 rounds to FNS 1024, which is the octave above) and the samples.
+	known = {SCSP_RATE: (0x0, 0), 22050: (0xF, 0), 11025: (0xE, 0), 32000: (0xF, 462), 22049: (0xF, 0),
+		173: (0x8, 4)}
+	got = {rate: pitch(rate) for rate in known}
+	if got != known:
+		fails.append(f"this test's own pitch is wrong: {got}")
+	c, _ = expected_pcm("k.wav", "k", SCSP_RATE, 2, struct.pack("<hhh", 0x1234, -1, -32768))
+	if "0x1234, 0xFFFF, 0x8000," not in c:
+		fails.append("this test's own 16-bit samples are wrong")
+	c, _ = expected_pcm("k.wav", "k", SCSP_RATE, 1, bytes([0x00, 0x80, 0xFF, 0x7F]))
+	if "0x80, 0x00, 0x7F, 0xFF," not in c:
+		fails.append("this test's own 8-bit samples are wrong")
+
+	def compare(symbol, want):
+		r = run("pcm", symbol + ".wav", symbol + ".c", symbol + ".h", symbol)
+		if r.returncode:
+			fails.append(f"{symbol} (pcm): exit {r.returncode}: {r.stderr.strip()}")
+			return
+		for ext, text in zip((".c", ".h"), want):
+			with open(os.path.join(tmp, symbol + ext), "rb") as f:
+				text_got = f.read().decode()
+			if text_got != text:
+				fails.append(f"{symbol}{ext} (pcm) differs:\n--- got\n{text_got[:2000]}--- want\n{text[:2000]}")
+
+	def reference(symbol):
+		"""The WAV as Python's wave module reads it: rate, bytes a sample and the samples' bytes."""
+		with wave.open(os.path.join(tmp, symbol + ".wav"), "rb") as w:
+			return w.getframerate(), w.getsampwidth(), w.readframes(w.getnframes())
+
+	# 16 and 8 bits, the extremes and a ramp, a count that leaves a line of the array half full; each at a
+	# rate of its own, so OCT and FNS are checked too.
+	s16 = [0, 1, -1, 0x1234, -0x1234, 32767, -32768] + [i * 997 - 15000 for i in range(30)]
+	s8 = bytes([0, 1, 127, 128, 129, 255] + [(i * 37) & 0xFF for i in range(31)])
+	for symbol, rate, width, frames in (("tone16", 22050, 2, struct.pack(f"<{len(s16)}h", *s16)),
+			("tone8", 11025, 1, s8),
+			("full16", SCSP_RATE, 2, struct.pack("<hh", 5, -5)),
+			("odd16", 32000, 2, struct.pack("<h", 7)),
+			("edge8", 22049, 1, bytes([1, 2, 3])),
+			("low8", 173, 1, bytes([200]))):
+		write_wav(os.path.join(tmp, symbol + ".wav"), rate, width, frames)
+		compare(symbol, expected_pcm(symbol + ".wav", symbol, *reference(symbol)))
+
+	# Chunks the converter reads past: a LIST of odd size (one pad byte after it) before the data, and the
+	# fmt chunk of WAVE_FORMAT_EXTENSIBLE with the PCM sub-format; both give the samples of a plain WAV.
+	frames = struct.pack("<4h", 100, -100, 200, -200)
+	write_riff(os.path.join(tmp, "list16.wav"), fmt_pcm(22050, 2), frames, b"LIST" + struct.pack("<I", 3) + b"abc\x00")
+	compare("list16", expected_pcm("list16.wav", "list16", 22050, 2, frames))
+	write_riff(os.path.join(tmp, "ext16.wav"), fmt_pcm(22050, 2, tag=WAVE_EXTENSIBLE, guid=PCM_GUID), frames)
+	compare("ext16", expected_pcm("ext16.wav", "ext16", 22050, 2, frames))
+
+	# Sound memory's size: the most 16-bit samples it holds converts (the control), one more is refused.
+	most = SOUND_RAM_BYTES // 2
+	write_wav(os.path.join(tmp, "most16.wav"), 22050, 2, bytes(SOUND_RAM_BYTES))
+	r = run("pcm", "most16.wav", "most16.c", "most16.h", "most16")
+	if r.returncode:
+		fails.append(f"{most} 16-bit samples, sound memory's size: exit {r.returncode}, expected 0")
+	refusals = [("over16.wav", lambda p: write_wav(p, 22050, 2, bytes(SOUND_RAM_BYTES + 2)), 1, "a WAV larger than sound memory"),
+		("stereo.wav", lambda p: write_wav(p, 22050, 2, bytes(8), channels=2), 1, "a stereo WAV"),
+		("w24.wav", lambda p: write_wav(p, 22050, 3, bytes(9)), 1, "a 24-bit WAV"),
+		("fast.wav", lambda p: write_wav(p, SCSP_RATE + 1, 2, bytes(4)), 1, "a rate above 44.1 kHz"),
+		("slow.wav", lambda p: write_wav(p, 172, 1, bytes(4)), 1, "a rate below 44100 / 256"),
+		("empty.wav", lambda p: write_wav(p, 22050, 2, b""), 1, "a WAV with no samples"),
+		("float.wav", lambda p: write_riff(p, fmt_pcm(22050, 4, tag=3), bytes(8)), 1, "a float WAV"),
+		("extfloat.wav", lambda p: write_riff(p, fmt_pcm(22050, 2, tag=WAVE_EXTENSIBLE, guid=FLOAT_GUID), bytes(4)), 1,
+			"WAVE_FORMAT_EXTENSIBLE with a sub-format other than PCM"),
+		("half.wav", lambda p: write_riff(p, fmt_pcm(22050, 2), bytes(3)), 1, "16-bit data of an odd size"),
+		("nodata.wav", lambda p: open(p, "wb").write(b"RIFF\x10\x00\x00\x00WAVEfmt \x10\x00\x00\x00" + fmt_pcm(22050, 2)[:4]), 1,
+			"a WAV cut inside its fmt chunk"),
+		("nofmt.wav", lambda p: open(p, "wb").write(b"RIFF\x0c\x00\x00\x00WAVEdata\x00\x00\x00\x00"), 1, "a WAV with no fmt chunk"),
+		("notwav.wav", lambda p: open(p, "wb").write(b"not a wav file at all"), 1, "an input that is not a WAV")]
+	for name, make, code, what in refusals:
+		make(os.path.join(tmp, name))
+		r = run("pcm", name, "x.c", "x.h", "x")
+		if r.returncode != code:
+			fails.append(f"{what}: exit {r.returncode}, expected {code}")
+	for args, code, what in ((("pcm", "missing.wav", "x.c", "x.h", "x"), 1, "a missing WAV"),
+			(("pcm", "tone16.wav", "x.c", "x.h", "1x"), 2, "a pcm symbol that is not a C identifier"),
+			(("pcm", "tone16.wav", "x.c", "x.h", "x", "--cell", "8"), 2, "an option pcm doesn't take")):
+		r = run(*args)
+		if r.returncode != code:
+			fails.append(f"{what}: exit {r.returncode}, expected {code}")
+
+
 def main():
 	if len(sys.argv) != 2:
 		print(f"usage: {sys.argv[0]} <satasset>")
@@ -530,6 +700,7 @@ def main():
 				fails.append(f"{what}: exit {r.returncode}, expected {code}")
 
 		fails += satasset_mesh.check(run, tmp)
+		pcm_checks(run, tmp, fails)
 	finally:
 		shutil.rmtree(tmp, ignore_errors=True)
 	for f in fails:

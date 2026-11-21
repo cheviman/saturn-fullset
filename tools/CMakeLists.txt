@@ -44,8 +44,9 @@ endif()
 
 add_executable(satdisc disc/satdisc.c)
 
-# satasset converts a source asset into what a program compiles in (#33); model.c its 3D models (#85).
-add_executable(satasset asset/satasset.c asset/model.c $<TARGET_OBJECTS:stb_image>)
+# satasset converts a source asset into what a program compiles in (#33); model.c its 3D models (#85),
+# pcm.c its sounds (#84).
+add_executable(satasset asset/satasset.c asset/model.c asset/pcm.c $<TARGET_OBJECTS:stb_image>)
 target_include_directories(satasset PRIVATE third_party/stb)
 if(NOT WIN32)
 	# stb_image calls pow(): libm on Linux, part of libSystem on macOS (where -lm still links).
