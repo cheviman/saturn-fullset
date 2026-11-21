@@ -21,6 +21,9 @@ __memb_memb_request_init(memb_t *memb, void *pool,
     memb->count = request->block_count;
     memb->refs = refs;
     memb->pool = pool;
+    /* memb_memb_free frees a set's refs with it (#121): libyaul left it unset, so freeing a pool
+     * set over the caller's memory called whatever the field held */
+    memb->free = request->free_func;
 
     memb_init(memb);
 

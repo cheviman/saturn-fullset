@@ -115,6 +115,25 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   for every 68k and ColdFire), C only (the sound driver is C and assembly, #106; C++ comes when a 68k
   program needs it) and no gdb (nothing asked for it yet; it is also the piece of the Windows build
   that needs mingw-w64's posix threads).
+- **The 2D layer is a Janus library, `liblayer2d`** (21-11-2026, #121), in `sdk/janus` beside libtga
+  and libmic3d: listed in Janus's `Makefile` `PROJECTS` with its own `build-files.mk`, so
+  `libjanus.cmake` builds it as it builds theirs (`janus_layer2d`), a program takes it with
+  `LIBRARIES layer2d`, and the install puts its headers in `include/layer2d`. Janus is ours to change
+  (above), the layer stands on it as libmic3d does, and a separate tree would have needed its own
+  build and install for the same thing. Its names are ours, from the hardware and Janus, in Janus's
+  style: one part a file, named for what it manages (`sprite_vram_*`, VDP1 VRAM for sprites;
+  `vram_pool_*`, a region of video memory in blocks), and no SGL name (#18 puts those over it). Its
+  host tests go in `sdk/tests/<part>`, as `mm` does (`sprite_vram`); `layer2d/` stays the disc test.
+- **VDP1 VRAM is placed with memb** (21-11-2026, #121): one pool for each region
+  `vdp1_vram_partitions_set` cuts (textures, lookup tables, Gouraud tables), its references in work
+  RAM and the region itself as the pool, so nothing of the bookkeeping is written where the VDP1
+  reads. TLSF (libjanus's malloc) keeps a header in front of every block, inside the memory it
+  manages; pagep is memb with power-of-two pages and the SH-2's divider. Everything starts on 8 bytes,
+  as CMDSRCA, CMDCOLR and CMDGRDA count. A lookup table (32 bytes) and a Gouraud table (8) are one
+  block each; the characters' block is the program's choice, 32 by default (an 8x8 cell at 4 bits a
+  dot; the references cost 1/16 of the region) or 8 (1/4). Loads go on Janus's VBLANK-IN DMA queue;
+  whether one can land under a frame the VDP1 is still drawing is `//?` until the console says
+  (#1-#3).
 
 ## Hardware on the bench
 

@@ -34,6 +34,7 @@
 #include <sys/cdefs.h>
 
 #include <assert.h>
+#include <stddef.h> /* size_t, for memb_t's size: memb-internal.c includes this header first (#121) */
 #include <stdint.h>
 #include <stdbool.h>
 

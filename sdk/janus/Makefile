@@ -4,7 +4,8 @@ PROJECTS:= \
 	libbcl \
 	libmic3d \
 	libfiber \
-	libmenu
+	libmenu \
+	liblayer2d
 
 include env.mk
 
