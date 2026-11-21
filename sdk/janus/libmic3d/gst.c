@@ -63,6 +63,10 @@ __gst_put(const vdp1_gouraud_table_t *gouraud_tables, vdp1_vram_t vram_base, uin
 
     const uint32_t address_space = ADDRESS_SPACE_REGION(gouraud_tables);
 
+    /* The SCU's DMA, started from the main CPU, reaches Work RAM-H, the
+     * A-Bus and the B-Bus, not Work RAM-L (SCU User's Manual, third version,
+     * 1994, 2.1 DMA Transfer, page 17, Figure 2.2): tables in low work RAM go
+     * with the CPU's DMAC */
     if (address_space == ADDRESS_SPACE_REGION(HWRAM(0))) {
         gst->dma_level = max(0, (int32_t)scu_dma_level_unused_get());
         gst->dma_channel = -1;

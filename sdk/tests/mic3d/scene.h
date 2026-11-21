@@ -2,8 +2,9 @@
  *    Name:         scene.h
  *    Description:  libmic3d's test scene (#109): six meshes, a camera and the three frames the test checks.
  *                  main.c draws it with libmic3d; mic3d.py reads this file, and only this file, to work out
- *                  in floating point the command list libmic3d must leave in VDP1 VRAM at each frame.
- *    Version:      0.1.0
+ *                  in floating point the command list libmic3d must leave in VDP1 VRAM at each frame,
+ *                  and with its lights (#110) the Gouraud tables.
+ *    Version:      0.2.0
  *    Created:      21-11-2026
  *    Modified:     21-11-2026
  *    Author:       Sebastian Toyos
@@ -102,6 +103,63 @@ static const int16_t scene_points[] = {
 	// across the screen's side
 	-40, 30, 0,  40, 30, 0,  40, -30, 0,  -40, -30, 0,
 };
+
+// The normals, one a point in the order of scene_points, x y z in the mesh's own space as fix16
+// (65536 is 1.0): libmic3d's lighting reads them (mesh_t normals) and turns nothing but the lights. The
+// cube's are its corners' diagonals, (+-1, +-1, +-1) / sqrt(3), 37837 (0.57735); the floor's point up
+// at the camera, +Y; the four flat quads' along +Z.
+static const int32_t scene_normals[] = {
+	// cube
+	-37837, 37837, 37837,    37837, 37837, 37837,    37837, -37837, 37837,    -37837, -37837, 37837,
+	-37837, 37837, -37837,   37837, 37837, -37837,   37837, -37837, -37837,   -37837, -37837, -37837,
+	// textured quad
+	0, 0, 65536,  0, 0, 65536,  0, 0, 65536,  0, 0, 65536,
+	// Gouraud floor
+	0, 65536, 0,  0, 65536, 0,  0, 65536, 0,  0, 65536, 0,  0, 65536, 0,  0, 65536, 0,
+	// past the far level
+	0, 0, 65536,  0, 0, 65536,  0, 0, 65536,  0, 0, 65536,
+	// off screen
+	0, 0, 65536,  0, 0, 65536,  0, 0, 65536,  0, 0, 65536,
+	// across the screen's side
+	0, 0, 65536,  0, 0, 65536,  0, 0, 65536,  0, 0, 65536,
+};
+
+// The lights (#110), libmic3d's three (light_dir_set, light_color_set): each one's direction, the way
+// its light travels in world space as a unit fix16 vector, and its colour, an RGB1555 word. All three
+// travel up (+Y), from under the floor, so the floor and the cube's top face away from every one of
+// them, which is where a wrapped channel would show; 39322 and 52429 are 0.6 and 0.8.
+static const int32_t scene_light_dirs[] = {
+	0, 39322, -52429,
+	39322, 52429, 0,
+	-39322, 52429, 0,
+};
+static const uint16_t scene_light_colors[] = {
+	0xFFFF,  // white, 31 31 31
+	0x801F,  // red, 31 0 0
+	0x83E0,  // green, 0 31 0
+};
+
+// The lit discs (CMakeLists.txt, MIC3D_LIGHT_CASE), one row each: lighting on (render_enable
+// RENDER_FLAGS_LIGHTING) or off, then which lights are on, bit N light N. The first three light the
+// scene with one, two and three lights; the last two are the controls, lighting on with no light on and
+// lighting off with every light on, where libmic3d must write no table.
+#define SCENE_LIGHT_CASE_FIELDS 2
+static const uint16_t scene_light_cases[] = {
+	1, 0x1,
+	1, 0x3,
+	1, 0x7,
+	1, 0x0,
+	0, 0x7,
+};
+// The frame the lit discs hold, a row of scene_frames: the cube turned 38 degrees about Y, where turning
+// the lights by the world matrix or by its transpose give different colours.
+#define SCENE_LIGHT_FRAME_INDEX 1
+// Where libmic3d puts the tables it works out (light_gst_set): right after the scene's own two in the
+// Gouraud partition, room for one a polygon of the scene (12). The program fills them with FILL first,
+// so a table libmic3d did not write still holds it.
+#define SCENE_LIGHT_GST_VRAM 0x7BFF0
+#define SCENE_LIGHT_GST_COUNT 12
+#define SCENE_LIGHT_GST_FILL 0x5A5A
 
 // The polygons, one row each: the four corners (indices into the mesh's own points), then libmic3d's
 // flags (sort type: 0 BFR, 1 MIN, 2 MAX, 3 CENTER; plane type: 0 single, 1 double; textured: 0 or 1),

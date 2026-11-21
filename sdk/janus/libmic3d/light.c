@@ -9,14 +9,27 @@
 
 #include "internal.h"
 
-#define MATRIX_INDEX_INVERSE_WORLD 0
-#define MATRIX_INDEX_WORLD_LIGHT   1
-#define MATRIX_INDEX_LIGHT         2
-#define MATRIX_INDEX_COLOR         3
-#define MATRIX_INDEX_INTENSITY     4
+#define MATRIX_INDEX_LIGHT       0
+#define MATRIX_INDEX_WORLD_LIGHT 1
+#define MATRIX_INDEX_COLOR       2
+
+/* A vertex's colour is a Gouraud table's entry: 5 bits a channel, red in
+ * bits 4-0, green 9-5, blue 14-10, each 00H..1FH added to the part's colour
+ * less 10H, so 0 darkens by 10H and 31 brightens by 0FH (VDP1 User's Manual
+ * ST-013-R3, Gouraud Shading Processing, page 64, Table 5.3) */
+/*? Bit 15 is set as libmic3d always set it: Table 5.2, the entry's layout,
+ *? is a picture our copy of the manual does not hold as text */
+#define COLOR_CHANNEL_MAX   31
+#define COLOR_GREEN_SHIFT   5
+#define COLOR_BLUE_SHIFT    10
+#define COLOR_MSB           0x8000
 
 static void _polygon_process(void);
 static void _polygon_passthrough_process(void);
+
+static void _light_row_update(light_id_t id);
+static fix16_t *_vec3_component(fix16_vec3_t *v, light_id_t id);
+static uint16_t _channel_saturate(fix16_t intensity);
 
 void
 __light_init(void)
@@ -28,76 +41,126 @@ __light_init(void)
 
     fix16_mat33_t * const light_matrices = (void *)workarea->light_matrices;
 
-    light->inv_world_matrix = &light_matrices[MATRIX_INDEX_INVERSE_WORLD];
-    light->world_light_matrix = &light_matrices[MATRIX_INDEX_WORLD_LIGHT];
     light->light_matrix = &light_matrices[MATRIX_INDEX_LIGHT];
+    light->world_light_matrix = &light_matrices[MATRIX_INDEX_WORLD_LIGHT];
     light->color_matrix = &light_matrices[MATRIX_INDEX_COLOR];
-    light->intensity_matrix = &light_matrices[MATRIX_INDEX_INTENSITY];
 
     light_gst_set(NULL, 0, VDP1_VRAM(0x00000000));
 
-    fix16_mat33_identity(light->inv_world_matrix);
-    fix16_mat33_identity(light->world_light_matrix);
-    fix16_mat33_zero(light->color_matrix);
     fix16_mat33_zero(light->light_matrix);
-    fix16_mat33_zero(light->intensity_matrix);
+    fix16_mat33_zero(light->world_light_matrix);
+    fix16_mat33_zero(light->color_matrix);
+
+    /* Every light starts off, black, with no direction: a program that
+     * turns lighting on lights nothing until it sets a light and turns it
+     * on */
+    for (light_id_t id = 0; id < LIGHT_COUNT; id++) {
+        fix16_vec3_zero(&light->dirs[id]);
+    }
+
+    light->enabled_mask = 0;
+    light->light_count = 0;
+}
+
+/* The direction light id travels, in world space, as a unit vector: a
+ * vertex whose normal (turned by its world matrix) points against it is lit
+ * fully, one at a right angle or turned away is not lit by it. The vector
+ * is not normalized here */
+void
+light_dir_set(light_id_t id, const fix16_vec3_t *dir)
+{
+    assert(id < LIGHT_COUNT);
+    assert(dir != NULL);
+
+    light_t * const light = __state.light;
+
+    light->dirs[id] = *dir;
+
+    _light_row_update(id);
+}
+
+/* Light id's colour: column id of the color matrix, each channel 0..31 */
+void
+light_color_set(light_id_t id, rgb1555_t color)
+{
+    assert(id < LIGHT_COUNT);
+
+    light_t * const light = __state.light;
+    fix16_mat33_t * const color_matrix = light->color_matrix;
+
+    *_vec3_component(&color_matrix->row[0], id) = fix16_int32_from(color.r);
+    *_vec3_component(&color_matrix->row[1], id) = fix16_int32_from(color.g);
+    *_vec3_component(&color_matrix->row[2], id) = fix16_int32_from(color.b);
+}
+
+/* Turns light id on or off; an off light keeps its direction and colour */
+void
+light_toggle(light_id_t id, bool enabled)
+{
+    assert(id < LIGHT_COUNT);
+
+    light_t * const light = __state.light;
+
+    if (enabled) {
+        light->enabled_mask |= (1U << id);
+    } else {
+        light->enabled_mask &= ~(1U << id);
+    }
 
     light->light_count = 0;
-
-    /* XXX: Testing */
-    light->color_matrix->row[0].x = FIX16(31);
-    light->color_matrix->row[1].x = FIX16(31);
-    light->color_matrix->row[2].x = FIX16(31);
 
-    light->color_matrix->row[0].y = FIX16(31);
-    light->color_matrix->row[1].y = FIX16( 0);
-    light->color_matrix->row[2].y = FIX16( 0);
+    for (light_id_t i = 0; i < LIGHT_COUNT; i++) {
+        if ((light->enabled_mask & (1U << i)) != 0) {
+            light->light_count++;
+        }
+    }
 
-    light->color_matrix->row[0].z = FIX16(31);
-    light->color_matrix->row[1].z = FIX16( 0);
-    light->color_matrix->row[2].z = FIX16( 0);
-
-    light->light_matrix->row[0].x = FIX16(0.0);
-    light->light_matrix->row[0].y = FIX16(0.0);
-    light->light_matrix->row[0].z = FIX16(1.0);
-
-    light->light_count = 1;
-
+    _light_row_update(id);
 }
 
 static void
-_world_matrix_invert(void)
+_light_row_update(light_id_t id)
 {
-    render_t * const render = __state.render;
     light_t * const light = __state.light;
+    fix16_vec3_t * const row = &light->light_matrix->row[id];
 
-    const fix16_mat43_t * const world_matrix = render->world_matrix;
-    fix16_mat33_t * const inv_world_matrix = light->inv_world_matrix;
-
-    /* Invert here directly to a 3x3 matrix. If we use fix16_mat43_invert,
-     * the translation vector is also inverted.
-     *
-     * The transpose also bakes the negation of the directional light
-     * vector: f=dot(vn,-dir) */
-    inv_world_matrix->row[0].x = -world_matrix->rotation.row[0].x;
-    inv_world_matrix->row[0].y = -world_matrix->rotation.row[1].x;
-    inv_world_matrix->row[0].z = -world_matrix->rotation.row[2].x;
-
-    inv_world_matrix->row[1].x = -world_matrix->rotation.row[0].y;
-    inv_world_matrix->row[1].y = -world_matrix->rotation.row[1].y;
-    inv_world_matrix->row[1].z = -world_matrix->rotation.row[2].y;
-
-    inv_world_matrix->row[2].x = -world_matrix->rotation.row[0].z;
-    inv_world_matrix->row[2].y = -world_matrix->rotation.row[1].z;
-    inv_world_matrix->row[2].z = -world_matrix->rotation.row[2].z;
+    if ((light->enabled_mask & (1U << id)) != 0) {
+        *row = light->dirs[id];
+    } else {
+        fix16_vec3_zero(row);
+    }
 }
 
-/* void light_color_set(light_id_t id, rgb1555_t color) */
-/* void light_color_comp_set(light_id_t id, uint8_t r, uint8_t g, uint8_t b) */
+static fix16_t *
+_vec3_component(fix16_vec3_t *v, light_id_t id)
+{
+    switch (id) {
+    case 0:
+        return &v->x;
+    case 1:
+        return &v->y;
+    default:
+        return &v->z;
+    }
+}
 
-/* void light_dir_set(light_id_t id, const fix16_vec3_t *dir) */
+/* A channel in fix16 to 0..31: the whole part, kept at 0 and 31 instead of
+ * wrapping around the 5 bits */
+static uint16_t
+_channel_saturate(fix16_t intensity)
+{
+    const int32_t channel = intensity >> 16;
 
-/* void light_toggle(light_id_t id, bool toggle) */
+    if (channel < 0) {
+        return 0;
+    }
+
+    if (channel > COLOR_CHANNEL_MAX) {
+        return COLOR_CHANNEL_MAX;
+    }
+
+    return channel;
+}
 
 void
 __light_transform(light_polygon_processor_t *processor)
@@ -113,16 +176,17 @@ __light_transform(light_polygon_processor_t *processor)
 
     render_t * const render = __state.render;
 
-    _world_matrix_invert();
-
-    fix16_mat33_t * const inv_world_matrix = light->inv_world_matrix;
+    const fix16_mat33_t * const world_rotation = &render->world_matrix->rotation;
     fix16_mat33_t * const world_light_matrix = light->world_light_matrix;
-    fix16_mat33_t * const intensity_matrix = light->intensity_matrix;
-    fix16_mat33_t * const light_matrix = light->light_matrix;
-    fix16_mat33_t * const color_matrix = light->color_matrix;
+    const fix16_mat33_t * const color_matrix = light->color_matrix;
 
-    fix16_mat33_mul(light_matrix, inv_world_matrix, world_light_matrix);
-    fix16_mat33_mul(color_matrix, world_light_matrix, intensity_matrix);
+    /* A vertex's normal n turns as its points do, to R n (R the rotation of
+     * the world matrix, its rows dotted with the vector). Light l reaches it
+     * by -dir_l . (R n) = -(dir_l R) . n, so row l of L R is light l's
+     * direction in the mesh's own space, and the normals are never turned */
+    /*? R n is the turned normal only when R is a rotation: a world matrix
+     *? that scales turns normals by the inverse transpose, which is not done */
+    fix16_mat33_mul(light->light_matrix, world_rotation, world_light_matrix);
 
     const mesh_t * const mesh = render->mesh;
 
@@ -132,22 +196,28 @@ __light_transform(light_polygon_processor_t *processor)
     for (uint32_t i = 0; i < mesh->points_count; i++) {
         const fix16_vec3_t * const vertex_normal = &mesh->normals[i];
 
-        /* Avoid shifting to the right by 16, then back up by 5
-         * (green) and 10 (blue) */
+        /* Each light on its own (Lambert): how much of it reaches the
+         * vertex, kept at 0 when the vertex is turned away from it, so a
+         * light behind the vertex takes nothing away from the others. An
+         * off light's row is zero, so it gives 0 */
+        fix16_vec3_t reach;
 
+        reach.x = -fix16_vec3_dot(&world_light_matrix->row[0], vertex_normal);
+        reach.y = -fix16_vec3_dot(&world_light_matrix->row[1], vertex_normal);
+        reach.z = -fix16_vec3_dot(&world_light_matrix->row[2], vertex_normal);
+
+        reach.x = (reach.x < 0) ? 0 : reach.x;
+        reach.y = (reach.y < 0) ? 0 : reach.y;
+        reach.z = (reach.z < 0) ? 0 : reach.z;
+
+        /* Each channel: the lights' colours in that channel, each times its
+         * reach, kept at 0..31 */
         uint16_t color;
-        color = 0x8000;
+        color = COLOR_MSB;
 
-        fix16_t intensity;
-
-        intensity = fix16_vec3_dot(&intensity_matrix->row[0], vertex_normal);
-        color |= ((uint32_t)intensity >> 16) & 0x001F;
-
-        intensity = fix16_vec3_dot(&intensity_matrix->row[1], vertex_normal);
-        color |= ((uint32_t)intensity >> 11) & 0x03E0;
-
-        intensity = fix16_vec3_dot(&intensity_matrix->row[2], vertex_normal);
-        color |= ((uint32_t)intensity >>  6) & 0x7C00;
+        color |= _channel_saturate(fix16_vec3_dot(&color_matrix->row[0], &reach));
+        color |= _channel_saturate(fix16_vec3_dot(&color_matrix->row[1], &reach)) << COLOR_GREEN_SHIFT;
+        color |= _channel_saturate(fix16_vec3_dot(&color_matrix->row[2], &reach)) << COLOR_BLUE_SHIFT;
 
         colors_ptr->raw = color;
         colors_ptr++;
@@ -194,8 +264,13 @@ __light_gst_put(void)
         return;
     }
 
-    scu_dma_transfer(0, (void *)light->vram_base, light->gouraud_tables, light->gst_count * sizeof(vdp1_gouraud_table_t));
-    scu_dma_transfer_wait(0);
+    /* The SCU's DMA reaches only high work RAM of the CPU bus (SCU User's
+     * Manual, third version, 1994, 2.1 DMA Transfer, page 17, Figure 2.2:
+     * the area a DMA started from the main CPU reaches is Work RAM-H, the
+     * A-Bus and the B-Bus), so tables in low work RAM go with the CPU's
+     * DMAC: __gst_put picks by where the tables are */
+    __gst_put(light->gouraud_tables, light->vram_base, light->gst_count);
+    gst_put_wait();
 
     light->gst_count = 0;
 }

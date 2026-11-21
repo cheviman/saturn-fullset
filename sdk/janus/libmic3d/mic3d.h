@@ -58,6 +58,9 @@ extern const texture_t *tlist_get(void);
 
 extern void light_gst_set(vdp1_gouraud_table_t *gouraud_tables, uint32_t count,
   vdp1_vram_t vram_base);
+extern void light_dir_set(light_id_t id, const fix16_vec3_t *dir);
+extern void light_color_set(light_id_t id, rgb1555_t color);
+extern void light_toggle(light_id_t id, bool enabled);
 
 extern void gst_set(vdp1_vram_t vram_base);
 extern void gst_unset(void);

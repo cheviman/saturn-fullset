@@ -12,8 +12,6 @@
 
 #include "state.h"
 
-#define LIGHT_COUNT (3)
-
 typedef void (*light_polygon_processor_t)(void);
 
 typedef struct light {
@@ -29,15 +27,20 @@ typedef struct light {
 
     /* Matrices */
     struct {
-        fix16_mat33_t *inv_world_matrix;
-        fix16_mat33_t *world_light_matrix;
-        /* Light matrix represents the direction of each light */
+        /* Light matrix: row N is light N's direction when it is on, zero
+         * when it is off */
         fix16_mat33_t *light_matrix;
-        /* Color matrix represents each light color (column vectors) */
+        /* The light matrix turned into the space of the mesh being drawn */
+        fix16_mat33_t *world_light_matrix;
+        /* Color matrix: column N is light N's color, row 0 red, row 1
+         * green, row 2 blue */
         fix16_mat33_t *color_matrix;
-        fix16_mat33_t *intensity_matrix;
     };
 
+    /* Each light's direction, kept while it is off */
+    fix16_vec3_t dirs[LIGHT_COUNT];
+    /* Bit N set: light N is on */
+    uint32_t enabled_mask;
     /* Count of enabled lights */
     uint32_t light_count;
     /* Count of used GSTs */

@@ -29,6 +29,12 @@ typedef enum render_flags {
 typedef uint16_t texture_slot_t;
 typedef uint16_t gst_slot_t;
 
+/* The lights libmic3d holds: three, because each is a row of its 3x3 light
+ * matrix and a column of its 3x3 colour matrix (light.c) */
+#define LIGHT_COUNT (3)
+
+typedef uint8_t light_id_t;
+
 typedef struct {
     uint16_t head;
 } __aligned(2) sort_list_t;
