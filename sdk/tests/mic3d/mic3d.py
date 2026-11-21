@@ -1,0 +1,560 @@
+# Name:         mic3d.py
+# Description:  libmic3d's test (#109). Reads the scene from scene.h, projects it in floating point
+#               (projection.py) at the frame the disc holds, runs the disc in htmlsaturn through frame.mjs and
+#               checks the command list libmic3d left in VDP1 VRAM: the link order, each table's CMDCTRL,
+#               CMDPMOD, CMDCOLR, CMDSRCA, CMDSIZE, CMDGRDA and CMDLINK, the vertices within one pixel, and
+#               the inside of each untextured face in the frame. It says which faces each cull removed.
+#               --control moves one vertex or swaps two faces in the dumped list, and the check must fail
+#               naming the table.
+# Version:      0.1.0
+# Created:      21-11-2026
+# Modified:     21-11-2026
+# Author:       Sebastian Toyos
+
+import argparse
+import json
+import math
+import os
+import pathlib
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import chipcheck
+import projection
+
+# The samples' count; the BIOS boot takes most of it, and the program reaches its frame long before.
+FRAMES = 900
+# The issue's tolerance: a vertex within one pixel of the float projection (fix16 against float).
+VERTEX_TOLERANCE = 1.0
+# A control's move of one vertex: two pixels, past the tolerance.
+CONTROL_MOVE = 2
+
+# libmic3d's preamble (render.c _vdp1_init): system clip at (SCREEN_WIDTH - 1, SCREEN_HEIGHT - 1), local
+# coordinates at the screen's centre. CMDCTRL Comm bits 3-0 (VDP1 User's Manual): 0x9 system clip, 0xA
+# local coordinates, 0x4 polygon; END bit 15.
+COMM_SYSTEM_CLIP = 0x9
+COMM_LOCAL = 0xA
+COMM_POLYGON = 0x4
+CTRL_COMM_JP_MASK = 0xF00F
+CTRL_END = 0x8000
+LINK_UNIT_TABLES = projection.TABLE_SIZE // projection.ADDRESS_UNIT
+
+# scene.h's table columns (its comments name them).
+MESH_FIRST_POINT, MESH_POINT_COUNT, MESH_FIRST_POLYGON, MESH_POLYGON_COUNT = 0, 1, 2, 3
+MESH_TX, MESH_TY, MESH_TZ, MESH_TILT, MESH_TURN = 4, 5, 6, 7, 8
+POLYGON_P0, POLYGON_SORT, POLYGON_PLANE, POLYGON_TEXTURED = 0, 4, 5, 6
+POLYGON_CTRL, POLYGON_PMOD, POLYGON_COLR, POLYGON_TEXTURE_SLOT, POLYGON_SHADING_SLOT = 7, 8, 9, 10, 11
+POINT_FIELDS = 3
+CORNERS = 4
+GST_TABLE_WORDS = 4
+
+CONTROLS = ("vertex_moved", "faces_swapped")
+
+
+def scene_at(s, frame):
+	"""projection.project's scene from scene.h's values at one frame."""
+	meshes = []
+	for m in range(s["MESH_COUNT"]):
+		row = s["meshes"][m * s["MESH_FIELDS"]:(m + 1) * s["MESH_FIELDS"]]
+		first = row[MESH_FIRST_POINT]
+		points = [tuple(s["points"][(first + i) * POINT_FIELDS:(first + i + 1) * POINT_FIELDS])
+			for i in range(row[MESH_POINT_COUNT])]
+		polygons = []
+		for p in range(row[MESH_POLYGON_COUNT]):
+			k = row[MESH_FIRST_POLYGON] + p
+			r = s["polygons"][k * s["POLYGON_FIELDS"]:(k + 1) * s["POLYGON_FIELDS"]]
+			polygons.append({"name": "polygon %d" % p, "indices": r[POLYGON_P0:POLYGON_P0 + CORNERS],
+				"sort": r[POLYGON_SORT], "plane": r[POLYGON_PLANE], "textured": r[POLYGON_TEXTURED],
+				"ctrl": r[POLYGON_CTRL], "pmod": r[POLYGON_PMOD], "colr": r[POLYGON_COLR],
+				"texture_slot": r[POLYGON_TEXTURE_SLOT], "shading_slot": r[POLYGON_SHADING_SLOT]})
+		# main.c: fix16_mat33_x_rotate(tilt) then fix16_mat33_y_rotate(turn * frame) on the identity, each
+		# a product on the right; the angle is an angle_t, so the turn wraps at a whole turn.
+		rotation = projection.mat_mul(projection.rot_x(row[MESH_TILT]), projection.rot_y(row[MESH_TURN] * frame))
+		meshes.append({"name": "mesh %d" % m, "points": points, "rotation": rotation,
+			"translation": (row[MESH_TX], row[MESH_TY], row[MESH_TZ]), "polygons": polygons})
+	camera = ((s["CAMERA_X"], s["CAMERA_Y"], s["CAMERA_Z"]), (s["TARGET_X"], s["TARGET_Y"], s["TARGET_Z"]),
+		(s["UP_X"], s["UP_Y"], s["UP_Z"]))
+	return {"fov": s["FOV_ANGLE"], "near_level": s["NEAR_LEVEL"], "far_level": s["FAR_LEVEL"],
+		"sort_count": s["SORT_LIST_COUNT"], "camera": camera, "gst_vram": s["GST_VRAM"],
+		"textures": [(s["TEXTURE_VRAM"], s["TEXTURE_WIDTH"], s["TEXTURE_HEIGHT"])], "meshes": meshes}
+
+
+def _chk(name, offset, value, mask=0xFFFF):
+	return {"name": name, "space": "vdp1-vram", "offset": offset,
+		"expected": (value & mask).to_bytes(2, "big"), "mask": mask.to_bytes(2, "big")}
+
+
+def _field(table, field):
+	return table * projection.TABLE_SIZE + chipcheck.CMD[field]
+
+
+def memory_checks(s, proj):
+	"""The words of VDP1 VRAM that hold one value: the preamble's tables, every drawn face's fields but its
+	vertices, the texture and the Gouraud tables."""
+	out = []
+	t = projection.TABLE_SYSTEM_CLIP
+	out.append(_chk("VDP1 table %d (system clip) CMDCTRL" % t, _field(t, "CTRL"), COMM_SYSTEM_CLIP, CTRL_COMM_JP_MASK))
+	out.append(_chk("VDP1 table %d (system clip) CMDXC" % t, _field(t, "XC"), projection.SCREEN_WIDTH - 1))
+	out.append(_chk("VDP1 table %d (system clip) CMDYC" % t, _field(t, "YC"), projection.SCREEN_HEIGHT - 1))
+	t = projection.TABLE_LOCAL
+	out.append(_chk("VDP1 table %d (local coordinates) CMDCTRL" % t, _field(t, "CTRL"), COMM_LOCAL, CTRL_COMM_JP_MASK))
+	out.append(_chk("VDP1 table %d (local coordinates) CMDXA" % t, _field(t, "XA"), projection.SCREEN_WIDTH // 2))
+	out.append(_chk("VDP1 table %d (local coordinates) CMDYA" % t, _field(t, "YA"), projection.SCREEN_HEIGHT // 2))
+	t = projection.TABLE_SUBR
+	if proj["faces"]:
+		# render_end: the clear polygon calls the sorted list (jump call), its link the first face.
+		out.append(_chk("VDP1 table %d (clear polygon) CMDCTRL" % t, _field(t, "CTRL"),
+			projection.CTRL_JP_CALL | COMM_POLYGON, CTRL_COMM_JP_MASK))
+		out.append(_chk("VDP1 table %d (clear polygon) CMDLINK" % t, _field(t, "LINK"),
+			proj["subr_link"] * LINK_UNIT_TABLES))
+	t = projection.TABLE_END
+	out.append(_chk("VDP1 table %d (end) CMDCTRL" % t, _field(t, "CTRL"), CTRL_END, CTRL_END))
+	for f in proj["faces"]:
+		t, n = f["table"], f["name"]
+		for field in ("CTRL", "PMOD", "COLR", "GRDA"):
+			out.append(_chk("VDP1 table %d (%s) CMD%s" % (t, n, field), _field(t, field), f[field.lower()]))
+		if f["srca"] is not None:
+			out.append(_chk("VDP1 table %d (%s) CMDSRCA" % (t, n), _field(t, "SRCA"), f["srca"]))
+			out.append(_chk("VDP1 table %d (%s) CMDSIZE" % (t, n), _field(t, "SIZE"), f["size"]))
+		if f["link"] is not None:
+			# The last face returns (jump return), so its CMDLINK is not read and not checked.
+			out.append(_chk("VDP1 table %d (%s) CMDLINK" % (t, n), _field(t, "LINK"), f["link"] * LINK_UNIT_TABLES))
+	out.append({"name": "VDP1 VRAM texture", "space": "vdp1-vram", "offset": s["TEXTURE_VRAM"],
+		"expected": b"".join(w.to_bytes(2, "big") for w in s["texture"]),
+		"mask": b"\xff" * (2 * len(s["texture"]))})
+	out.append({"name": "VDP1 VRAM Gouraud tables", "space": "vdp1-vram", "offset": s["GST_VRAM"],
+		"expected": b"".join(w.to_bytes(2, "big") for w in s["gouraud"][:s["GST_COUNT"] * GST_TABLE_WORDS]),
+		"mask": b"\xff" * (2 * s["GST_COUNT"] * GST_TABLE_WORDS)})
+	return out
+
+
+def check_order(vram, proj):
+	"""The tables the VDP1 reads, from table 0, against the expected list: the preamble, the faces in the
+	sort's order, the end. Returns FAIL lines."""
+	fails = []
+	walked, broken = chipcheck.walk_list(vram)
+	if broken:
+		fails.append("FAIL VDP1 list: %s (read so far: tables %s)" % (broken, " ".join(str(t) for t, _ in walked)))
+	got = [t for t, _ in walked if t not in (projection.TABLE_SYSTEM_CLIP, projection.TABLE_LOCAL,
+		projection.TABLE_SUBR, projection.TABLE_END)]
+	exp = [f["table"] for f in proj["faces"]]
+	names = {f["table"]: f["name"] for f in proj["faces"]}
+	for i in range(max(len(got), len(exp))):
+		g = got[i] if i < len(got) else None
+		e = exp[i] if i < len(exp) else None
+		if g == e:
+			continue
+		if e is None:
+			fails.append("FAIL VDP1 link order: position %d is table %d (CMDCOLR 0x%04X), past the %d faces "
+				"expected" % (i, g, chipcheck.table_word(vram, g, "COLR"), len(exp)))
+		elif g is None:
+			fails.append("FAIL VDP1 link order: position %d: the list ends, expected table %d (%s)" % (i, e, names[e]))
+		elif g in names:
+			fails.append("FAIL VDP1 link order: position %d is table %d, expected table %d (%s)" % (i, g, e, names[e]))
+		else:
+			# A table the projection has no face for: its colour says which face of scene.h it holds.
+			fails.append("FAIL VDP1 link order: position %d is table %d (CMDCOLR 0x%04X), no face expected there; "
+				"expected table %d (%s)" % (i, g, chipcheck.table_word(vram, g, "COLR"), e, names[e]))
+	if not fails:
+		print("ok   VDP1 link order: %s" % " ".join(str(t) for t in exp))
+	return fails
+
+
+def check_vertices(vram, proj):
+	"""Each face's four corners within VERTEX_TOLERANCE of the projection. Returns FAIL lines."""
+	fails = []
+	for f in proj["faces"]:
+		bad = []
+		for k, (x, y) in enumerate(f["vertices"]):
+			c = "ABCD"[k]
+			gx, gy = chipcheck.table_sword(vram, f["table"], "X" + c), chipcheck.table_sword(vram, f["table"], "Y" + c)
+			if abs(gx - x) > VERTEX_TOLERANCE or abs(gy - y) > VERTEX_TOLERANCE:
+				bad.append("CMDX%s/CMDY%s got (%d, %d), expected (%.2f, %.2f)" % (c, c, gx, gy, x, y))
+		if bad:
+			fails.append("FAIL VDP1 table %d (%s) vertices: %s" % (f["table"], f["name"], "; ".join(bad)))
+		else:
+			print("ok   VDP1 table %d (%s) vertices" % (f["table"], f["name"]))
+	return fails
+
+
+def apply_control(vram, proj, control):
+	"""The dumped list with one fault put in, and the text a FAIL line must hold to have caught it."""
+	vram = bytearray(vram)
+	faces = proj["faces"]
+	if control == "vertex_moved":
+		t = faces[0]["table"]
+		off = _field(t, "XA")
+		x = (int.from_bytes(vram[off:off + 2], "big") + CONTROL_MOVE) & 0xFFFF
+		vram[off:off + 2] = x.to_bytes(2, "big")
+		return bytes(vram), "VDP1 table %d (%s) vertices" % (t, faces[0]["name"])
+	# faces_swapped: the first two faces read in the other order, by their links: the clear polygon calls
+	# the second, the second links to the first, the first to the third.
+	if len(faces) < 3:
+		raise SystemExit("mic3d: --control faces_swapped needs three faces drawn, the scene has %d" % len(faces))
+	a, b, c = faces[0]["table"], faces[1]["table"], faces[2]["table"]
+	for table, to in ((projection.TABLE_SUBR, b), (b, a), (a, c)):
+		off = _field(table, "LINK")
+		vram[off:off + 2] = (to * LINK_UNIT_TABLES).to_bytes(2, "big")
+	return bytes(vram), "VDP1 link order: position 0 is table %d, expected table %d" % (b, a)
+
+
+# The frame regions (frame.mjs): a REGION_SIZE box inside each untextured, unshaded face, REGION_MARGIN pixels
+# from its edges and from every face drawn after it, whose every pixel is the face's CMDCOLR. The VDP1 draws
+# the pixels whose centre is inside the quad; the margin keeps the box clear of where fix16 and float
+# could disagree on an edge (#109's one pixel).
+SCREEN_WIDTH = projection.SCREEN_WIDTH
+SCREEN_HEIGHT = projection.SCREEN_HEIGHT
+REGION_SIZE = 3
+REGION_MARGIN = 2
+# CMDPMOD colour calculation bits 2-0 (VDP1 User's Manual): 4 is Gouraud.
+PMOD_CC_MASK = 0x0007
+PMOD_CC_GOURAUD = 4
+# RGB1555: red bits 4-0, green 9-5, blue 14-10.
+MASK_5BIT = 0x1F
+GREEN_SHIFT = 5
+BLUE_SHIFT = 10
+# A quad below one pixel of area may cover no pixel centre at all.
+MIN_QUAD_AREA = 1.0
+EPSILON = 1e-9
+
+
+def frame_regions(faces):
+	"""Regions of the frame whose colour is known from the face alone.
+
+	Why: sdk/tests/frame.mjs asserts that every pixel of a named region has one
+	RGB555 colour. A face only guarantees that colour when nothing modulates it
+	(srca is None: untextured) and no Gouraud shading blends it (the pmod colour
+	calculation is not PMOD_CC_GOURAUD), and when the pixels it covers are far
+	enough from its own edges and from every face drawn later. This function
+	finds, per face, a REGION_SIZE x REGION_SIZE pixel box with REGION_MARGIN
+	pixels of clearance, so the frame can be checked without knowing the whole
+	command list.
+
+	faces is in the order the VDP1 draws them: a later face is drawn over an
+	earlier one. The result holds at most one region per face, in that order;
+	faces that cannot be pinned down are skipped.
+	"""
+	regions = []
+	for index, face in enumerate(faces):
+		region = _face_region(face, faces[index + 1:])
+		if region is not None:
+			regions.append(region)
+	return regions
+
+
+def _face_region(face, later_faces):
+	"""The region for one face, or None when the face cannot pin a colour down.
+
+	An untextured, non-Gouraud face has one known colour, but only where no later
+	face is drawn over it and where the rasteriser cannot reach in from its edges.
+	"""
+	if face["srca"] is not None:
+		return None
+	if (face["pmod"] & PMOD_CC_MASK) == PMOD_CC_GOURAUD:
+		return None
+
+	vertices = face["vertices"]
+	if abs(_quad_signed_area(vertices)) < MIN_QUAD_AREA:
+		# Below one pixel of area the face may not cover a pixel centre at all.
+		return None
+
+	topleft = _find_box(vertices, later_faces)
+	if topleft is None:
+		return None
+
+	px, py = topleft
+	colr = face["colr"]
+	return {
+		"name": "frame: " + face["name"],
+		"x": px,
+		"y": py,
+		"w": REGION_SIZE,
+		"h": REGION_SIZE,
+		"rgb555": [
+			colr & MASK_5BIT,
+			(colr >> GREEN_SHIFT) & MASK_5BIT,
+			(colr >> BLUE_SHIFT) & MASK_5BIT,
+		],
+	}
+
+
+def _find_box(vertices, later_faces):
+	"""The first acceptable box, nearest the quad's centroid, or None.
+
+	Candidates are the integer top-left pixels of the quad's bounding box that are
+	also on screen, ordered by the distance from the box's centre to the quad's
+	centroid. Taking the nearest first keeps the box as far from the quad's edges
+	as the search can, which is what the margin test wants.
+	"""
+	centroid = _quad_centroid(vertices)
+	candidates = _candidate_toplefts(vertices)
+	candidates.sort(key=lambda point: (
+		_centre_distance(point, centroid),
+		point[1],
+		point[0],
+	))
+
+	for px, py in candidates:
+		corners = _box_corners(px, py)
+		if not _box_inside_quad(corners, vertices, REGION_MARGIN):
+			continue
+		if not _clear_of_later_faces(corners, later_faces):
+			continue
+		return (px, py)
+	return None
+
+
+def _candidate_toplefts(vertices):
+	"""Integer top-left pixels inside the quad's bounding box and inside the screen.
+
+	The bounding box is widened to whole pixels; the tests reject anything that
+	does not really fit, so a superset here only costs a little search time.
+	"""
+	xs = [vertex[0] for vertex in vertices]
+	ys = [vertex[1] for vertex in vertices]
+
+	first_px = max(0, math.floor(min(xs) + SCREEN_WIDTH / 2))
+	last_px = min(
+		SCREEN_WIDTH - REGION_SIZE,
+		math.ceil(max(xs) + SCREEN_WIDTH / 2),
+	)
+	first_py = max(0, math.floor(min(ys) + SCREEN_HEIGHT / 2))
+	last_py = min(
+		SCREEN_HEIGHT - REGION_SIZE,
+		math.ceil(max(ys) + SCREEN_HEIGHT / 2),
+	)
+
+	candidates = []
+	for px in range(first_px, last_px + 1):
+		for py in range(first_py, last_py + 1):
+			candidates.append((px, py))
+	return candidates
+
+
+def _centre_distance(topleft, centroid):
+	"""Squared distance from the box's centre to the centroid; squared is enough to sort."""
+	px, py = topleft
+	centre_x = px + REGION_SIZE / 2 - SCREEN_WIDTH / 2
+	centre_y = py + REGION_SIZE / 2 - SCREEN_HEIGHT / 2
+	dx = centre_x - centroid[0]
+	dy = centre_y - centroid[1]
+	return dx * dx + dy * dy
+
+
+def _box_corners(px, py):
+	"""Outer corners of the box, in screen-centred coordinates.
+
+	Pixel (px, py) is the unit square [px, px + 1) x [py, py + 1), so its centre is
+	(px + 0.5 - SCREEN_WIDTH / 2, py + 0.5 - SCREEN_HEIGHT / 2). The box covers
+	REGION_SIZE pixels, hence its outer edges at px and px + REGION_SIZE.
+	"""
+	left = px - SCREEN_WIDTH / 2
+	top = py - SCREEN_HEIGHT / 2
+	right = left + REGION_SIZE
+	bottom = top + REGION_SIZE
+	return ((left, top), (right, top), (right, bottom), (left, bottom))
+
+
+def _expanded_corners(corners, margin):
+	"""The box grown by margin on every side; still axis-aligned, so still a box."""
+	xs = [corner[0] for corner in corners]
+	ys = [corner[1] for corner in corners]
+	left = min(xs) - margin
+	right = max(xs) + margin
+	top = min(ys) - margin
+	bottom = max(ys) + margin
+	return ((left, top), (right, top), (right, bottom), (left, bottom))
+
+
+def _box_inside_quad(corners, quad_vertices, margin):
+	"""True when every box corner is at least margin inside every edge of the quad.
+
+	The quad is convex, so its inset by margin is convex too, and a convex set that
+	holds all four corners holds the whole box. That is the margin test: the
+	rasteriser can only reach a pixel whose centre is inside the quad, and the box
+	is REGION_SIZE x REGION_SIZE of them.
+	"""
+	orientation = _orientation(_quad_signed_area(quad_vertices))
+	for edge in _quad_edges(quad_vertices):
+		for corner in corners:
+			if _inward_distance(corner, edge, orientation) < margin:
+				return False
+	return True
+
+
+def _clear_of_later_faces(corners, later_faces):
+	"""True when the box grown by REGION_MARGIN misses every later face's quad.
+
+	Every later face counts, textured or not: any of them drawn over the box would
+	change the pixel colour the region asserts.
+	"""
+	for face in later_faces:
+		if not _clear_of_quad(corners, face["vertices"], REGION_MARGIN):
+			return False
+	return True
+
+
+def _clear_of_quad(corners, quad_vertices, margin):
+	"""True when the box grown by margin does not intersect the quad.
+
+	Both shapes are convex, so the separating axis theorem is exact: project them
+	on the normals of every edge of both, and if any axis leaves a gap they do not
+	overlap. Growing the box first is what turns "does not intersect" into "at
+	least margin pixels away".
+	"""
+	expanded = _expanded_corners(corners, margin)
+	axes = _edge_normals(quad_vertices)
+	axes += [(1, 0), (0, 1)]  # the box's own edges: the screen axes
+	return _separated(expanded, quad_vertices, axes)
+
+
+def _separated(poly_a, poly_b, axes):
+	"""True when some axis separates the two convex polygons."""
+	for axis in axes:
+		min_a, max_a = _project(poly_a, axis)
+		min_b, max_b = _project(poly_b, axis)
+		if max_a <= min_b + EPSILON or max_b <= min_a + EPSILON:
+			return True
+	return False
+
+
+def _project(polygon, axis):
+	"""The polygon's projection interval on the axis."""
+	values = [point[0] * axis[0] + point[1] * axis[1] for point in polygon]
+	return (min(values), max(values))
+
+
+def _quad_edges(vertices):
+	"""The quad's directed edges, in order; the quad may be wound either way."""
+	edges = []
+	count = len(vertices)
+	for index in range(count):
+		edges.append((vertices[index], vertices[(index + 1) % count]))
+	return edges
+
+
+def _edge_normals(vertices):
+	"""One perpendicular per edge; these are the separating axes a quad contributes."""
+	normals = []
+	for start, end in _quad_edges(vertices):
+		ex = end[0] - start[0]
+		ey = end[1] - start[1]
+		normals.append((-ey, ex))
+	return normals
+
+
+def _quad_signed_area(vertices):
+	"""Signed area of the quad (shoelace); its sign is the winding."""
+	total = 0.0
+	count = len(vertices)
+	for index in range(count):
+		x1, y1 = vertices[index]
+		x2, y2 = vertices[(index + 1) % count]
+		total += x1 * y2 - x2 * y1
+	return total / 2
+
+
+def _orientation(signed_area):
+	"""+1 for counter-clockwise winding, -1 for clockwise."""
+	return 1 if signed_area > 0 else -1
+
+
+def _quad_centroid(vertices):
+	"""Vertex centroid; for a convex quad it lies inside, so it is a safe search origin."""
+	total_x = 0.0
+	total_y = 0.0
+	for vertex in vertices:
+		total_x += vertex[0]
+		total_y += vertex[1]
+	count = len(vertices)
+	return (total_x / count, total_y / count)
+
+
+def _inward_distance(point, edge, orientation):
+	"""Distance from point to the edge's line, positive on the quad's inside.
+
+	The edge is directed; the quad's orientation says which side is the inside. A
+	zero-length edge has no inside, so the quad is degenerate and the caller's
+	margin test fails, which is what a degenerate quad deserves.
+	"""
+	start, end = edge
+	ex = end[0] - start[0]
+	ey = end[1] - start[1]
+	length = math.hypot(ex, ey)
+	if length <= EPSILON:
+		return -math.inf
+	cross = ex * (point[1] - start[1]) - ey * (point[0] - start[0])
+	return orientation * cross / length
+
+
+def main(argv):
+	parser = argparse.ArgumentParser(description="Check the mic3d disc's VDP1 command list and frame against "
+		"a float projection of scene.h.")
+	parser.add_argument("htmlsaturn", help="htmlsaturn checkout directory")
+	parser.add_argument("cue", help="the disc image (.cue)")
+	parser.add_argument("--frame-index", type=int, required=True,
+		help="the row of scene_frames the disc was built with (its MIC3D_FRAME_INDEX)")
+	parser.add_argument("--bios", help="us, eur, jp or a BIOS path")
+	parser.add_argument("--out", help="output directory (default: <disc folder>/<disc stem>.mic3d)")
+	parser.add_argument("--scene", help="scene.h (default: beside this script)")
+	parser.add_argument("--control", choices=CONTROLS,
+		help="put a fault in the dumped list; the check must fail and name the table")
+	args = parser.parse_args(argv)
+
+	here = pathlib.Path(__file__).resolve().parent
+	s = chipcheck.read_scene(str(pathlib.Path(args.scene) if args.scene else here / "scene.h"))
+	frame = s["frames"][args.frame_index]
+	try:
+		proj = projection.project(scene_at(s, frame))
+	except projection.Undecidable as e:
+		print("mic3d: the scene can't be decided at frame %d: %s" % (frame, e))
+		return 2
+
+	print("frame %d (scene_frames[%d])" % (frame, args.frame_index))
+	for cull in ("back face", "near", "far", "off screen"):
+		print("cull %-10s %s" % (cull + ":", ", ".join(proj["culled"][cull]) or "none"))
+	print("drawn: %s" % ", ".join("%s (table %d, depth %s)" % (f["name"], f["table"], "/".join(map(str, f["depth"])))
+		for f in proj["faces"]))
+	# The scene must hit every cull it can be asked about, and no face may reach the near plane (#112).
+	missing = [c for c in ("back face", "far", "off screen") if not proj["culled"][c]]
+	if missing or proj["culled"]["near"]:
+		print("mic3d: the scene does not test the culls at frame %d: %s" % (frame, "; ".join(
+			["no face goes to the %s cull" % c for c in missing]
+			+ ["%s crosses the near plane (#112)" % n for n in proj["culled"]["near"]])))
+		return 2
+
+	disc = pathlib.Path(args.cue)
+	out = pathlib.Path(args.out) if args.out else disc.resolve().parent / (disc.stem + ".mic3d")
+	out.mkdir(parents=True, exist_ok=True)
+	regions = frame_regions(proj["faces"])
+	if not regions:
+		print("mic3d: no untextured face shows a region of its own colour at frame %d" % frame)
+		return 2
+	(out / "expected.json").write_text(json.dumps({"frames": FRAMES, "regions": regions}, indent=1))
+
+	code, fail_lines, stderr = chipcheck.run_frame_mjs("mic3d", args.htmlsaturn, str(disc), out, args.bios,
+		here.parent / "frame.mjs")
+	dump = chipcheck.read_dump("mic3d", out, stderr)
+	must_name = None
+	if args.control:
+		dump["vdp1-vram"], must_name = apply_control(dump["vdp1-vram"], proj, args.control)
+		print("control %s: %s" % (args.control, must_name))
+	failed, lines = chipcheck.compare_memory(dump, memory_checks(s, proj))
+	fail_lines += lines
+	for line in check_order(dump["vdp1-vram"], proj) + check_vertices(dump["vdp1-vram"], proj):
+		print(line)
+		fail_lines.append(line)
+	failed = failed or code != 0 or bool(fail_lines)
+
+	if must_name:
+		if not any(must_name in line for line in fail_lines):
+			print("control: no FAIL line names %s" % must_name)
+			return 1
+		print("control: failed as it must, naming %s" % must_name)
+		return 0
+	print("mic3d: passed" if not failed else "mic3d: failed")
+	return 1 if failed else 0
+
+
+if __name__ == "__main__":
+	sys.exit(main(sys.argv[1:]))

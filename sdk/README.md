@@ -75,6 +75,26 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/layer2d/layer2d.py <path to htmlsaturn> build/sdk/tests/layer2d/layer2d_priorities_swapped.cue --expect-fail "VDP2 PRINA" --expect-fail frame:
    ```
 
+   libmic3d's test (#109) draws `tests/mic3d/scene.h` with libmic3d: six meshes (untextured, textured,
+   Gouraud, one past the far level, one off screen, one across the screen's side), one disc for each of
+   the three frames in `scene_frames`. `mic3d.py` projects the scene in floating point
+   (`tests/projection.py`, by libmic3d's rules: the culls, the sort lists, the vertex order) and checks the
+   command list in VDP1 VRAM: the link order, each table's fields, the vertices within one pixel and the
+   inside of each untextured face in the frame; it prints which faces each cull removed, and refuses a
+   scene where fix16 and float could decide differently. `--control` puts a fault in the dumped list
+   (one vertex moved two pixels, two faces swapped) and the script must fail naming it:
+
+   ```
+   py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_f0.cue --frame-index 0
+   py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_f1.cue --frame-index 1
+   py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_f2.cue --frame-index 2
+   py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_f1.cue --frame-index 1 --control vertex_moved --out build/sdk/tests/mic3d/vertex_moved
+   py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_f1.cue --frame-index 1 --control faces_swapped --out build/sdk/tests/mic3d/faces_swapped
+   ```
+
+   `tests/chipcheck.py` holds what both scripts share: the `scene.h` reader, the `frame.mjs` run, the
+   masked memory compare and the walk of a VDP1 command list.
+
 ## Installing, and a project of your own
 
 After the build, Janus installs into a folder, and projects outside this repository build against it.

@@ -2,7 +2,7 @@
 # Description:  Checks what the layer2d disc leaves in the chips (VDP1 VRAM, VDP2 VRAM, colour RAM and the
 #               VDP2 registers) and its frame against what rules.py works out from scene.h alone; the
 #               control discs must fail it. No expectation here comes from a frame that was looked at.
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      21-11-2026
 # Modified:     21-11-2026
 # Author:       Sebastian Toyos
@@ -11,103 +11,22 @@ import argparse
 import json
 import os
 import pathlib
-import shutil
-import struct
-import subprocess
 import sys
-import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import chipcheck
 import rules
 
 # The samples' count; the BIOS boot takes most of it.
 FRAMES = 900
 
-# The dump files frame.mjs writes, one per check's "space".
-SPACES = ("vdp1-vram", "vdp2-vram", "cram", "vdp2-regs")
-
-
-def _chunk(tag, data):
-	return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
-
-
-def write_png(path, rows):
-	"""8-bit RGB (bit depth 8, colour type 2), filter 0 on every row: a 5-bit channel becomes value << 3;
-	frame.mjs compares in 5 bits (value >> 3), so the three low bits never decide anything."""
-	raw = bytearray()
-	for row in rows:
-		raw.append(0)  # filter 0: the row is the pixels themselves, no per-row prediction
-		for r, g, b in row:
-			raw += bytes((r << 3, g << 3, b << 3))
-	header = struct.pack(">IIBBBBB", len(rows[0]), len(rows), 8, 2, 0, 0, 0)
-	png = (b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", header)
-		+ _chunk(b"IDAT", zlib.compress(bytes(raw))) + _chunk(b"IEND", b""))
-	with open(path, "wb") as f:
-		f.write(png)
-
-
-def run_frame_mjs(htmlsaturn, cue, out_dir, bios, mjs):
-	"""Runs frame.mjs on the disc: its stdout goes out as it is and its FAIL lines come back for the
-	control run."""
-	node = shutil.which("node")
-	if node is None:
-		sys.stderr.write("layer2d: node is not on PATH\n")
-		sys.exit(2)
-	cmd = [node, str(mjs), htmlsaturn, cue, str(out_dir / "expected.json"),
-		str(out_dir / "frame.png"), "--dump", str(out_dir / "dump")]
-	if bios:
-		cmd += ["--bios", bios]
-	proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-	fail_lines = []
-	for line in proc.stdout.splitlines():
-		print(line)
-		if line.startswith("FAIL"):
-			fail_lines.append(line)
-	if proc.returncode == 2:
-		sys.stderr.write(proc.stderr)
-		sys.exit(2)
-	return proc.returncode, fail_lines, proc.stderr
-
 
 def compare(out_dir, scene, stderr):
 	"""Runs every check rules.py names against the dumps frame.mjs wrote. Returns (failed, FAIL lines),
 	the lines the control run has to name."""
-	dump = {}
-	for space in SPACES:
-		path = out_dir / "dump" / (space + ".bin")
-		if not path.is_file():
-			sys.stderr.write(stderr)
-			sys.stderr.write("layer2d: %s is missing\n" % path)
-			sys.exit(2)
-		dump[space] = path.read_bytes()
-	failed, fail_lines = False, []
-	for chk in rules.memory_checks(scene):
-		exp, mask = chk["expected"], chk["mask"]
-		off = chk["offset"]
-		got = dump[chk["space"]][off:off + len(exp)].ljust(len(exp), b"\x00")
-		if len(exp) == 2:
-			wm = int.from_bytes(mask, "big")
-			g, e = int.from_bytes(got, "big") & wm, int.from_bytes(exp, "big") & wm
-			if g == e:
-				print("ok   %s" % chk["name"])
-				continue
-			line = "FAIL %s: got 0x%04X, expected 0x%04X" % (chk["name"], g, e)
-		else:
-			diffs = []
-			for i in range(0, len(exp), 2):
-				wm = int.from_bytes(mask[i:i + 2], "big")
-				wg = int.from_bytes(got[i:i + 2], "big") & wm
-				we = int.from_bytes(exp[i:i + 2], "big") & wm
-				if wg != we:
-					diffs.append((off + i, wg, we))
-			if not diffs:
-				print("ok   %s" % chk["name"])
-				continue
-			line = ("FAIL %s: %d of %d words differ; first at offset 0x%05X: got 0x%04X, expected 0x%04X"
-				% (chk["name"], len(diffs), len(exp) // 2, diffs[0][0], diffs[0][1], diffs[0][2]))
-		print(line)
-		fail_lines.append(line)
-		failed = True
+	dump = chipcheck.read_dump("layer2d", out_dir, stderr)
+	failed, fail_lines = chipcheck.compare_memory(dump, rules.memory_checks(scene))
 	for name, err in rules.cycle_pattern_checks(scene, dump["vdp2-regs"]):
 		if err is None:
 			print("ok   %s" % name)
@@ -138,9 +57,9 @@ def main(argv):
 
 	scene = rules.parse_scene(str(scene_path))
 	(out / "expected.json").write_text(json.dumps({"frames": FRAMES, "png": "expected.png"}))
-	write_png(out / "expected.png", rules.frame(scene))
+	chipcheck.write_png(out / "expected.png", rules.frame(scene))
 
-	code, fail_lines, stderr = run_frame_mjs(args.htmlsaturn, str(disc), out, args.bios,
+	code, fail_lines, stderr = chipcheck.run_frame_mjs("layer2d", args.htmlsaturn, str(disc), out, args.bios,
 		here.parent / "frame.mjs")
 	checks_failed, lines = compare(out, scene, stderr)
 	fail_lines += lines

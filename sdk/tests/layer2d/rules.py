@@ -2,17 +2,17 @@
 # Description:  The 2D layer test's rules (#119). Reads the scene from scene.h and works out, from the
 #               VDP1 and VDP2 rules alone, the VDP1 command list, the VDP2 registers, VRAM, colour RAM and
 #               the frame a program drawing that scene must leave. It never looks at any emulator output.
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      21-11-2026
 # Modified:     21-11-2026
 # Author:       Sebastian Toyos
 
-import re
+import os
+import sys
 
-# VDP1 User's Manual (ST-013-R3), command table: field offsets inside a 0x20-byte table.
-CMD = {"CTRL": 0x00, "LINK": 0x02, "PMOD": 0x04, "COLR": 0x06, "SRCA": 0x08, "SIZE": 0x0A,
-	"XA": 0x0C, "YA": 0x0E, "XB": 0x10, "YB": 0x12, "XC": 0x14, "YC": 0x16, "XD": 0x18,
-	"YD": 0x1A, "GRDA": 0x1C}
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from chipcheck import CMD, TABLE_SIZE
+import chipcheck
 
 # VDP2 User's Manual (ST-058-R2), register map: byte offsets in the 0x200-byte register area.
 REG = {
@@ -41,8 +41,6 @@ CYC = {"A0": ("CYCA0L", "CYCA0U"), "A1": ("CYCA1L", "CYCA1U"),
 CODE_NAMES = lambda n: n
 CODE_CHARS = lambda n: 4 + n
 
-# VDP1 User's Manual (ST-013-R3), command table: one table is 0x20 bytes.
-TABLE_SIZE = 0x20
 # VDP2 User's Manual (ST-058-R2), pattern name table: a page is 64x64 cells, so a 1x1-page plane of 8x8-dot
 # cells is 512x512 dots.
 PAGE_CELLS = 64
@@ -50,41 +48,10 @@ PLANE_DOTS = 512
 PAGE_SIZE = 0x4000  # two-word pattern names, 1x1 cells: 64x64 cells * 4 bytes
 CHAR_SIZE = 0x20   # a character number counts in 0x20 bytes
 
-_DEFINE = re.compile(r"^\s*#define\s+SCENE_(\w+)\s+(0[xX][0-9A-Fa-f]+|\d+)\s*$")
-_GUARD = re.compile(r"^\s*#define\s+SCENE_\w+\s*$")
-_ANY_DEFINE = re.compile(r"^\s*#define\s+SCENE_")
-_TABLE = re.compile(r"static\s+const\s+uint(?:16|32)_t\s+scene_(\w+)\s*\[\s*\]\s*=\s*\{([^}]*)\}\s*;", re.S)
-_NUM = re.compile(r"0[xX][0-9A-Fa-f]+|\d+")
-_TABLE_NAME = re.compile(r"scene_(\w+)\s*\[")
-
-
-def _strip_comments(text):
-	text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
-	return re.sub(r"//[^\n]*", "", text)
-
-
 def parse_scene(path):
-	"""The SCENE_ defines and the scene_ tables of scene.h, after the scene's own consistency checks."""
-	with open(path, "r", encoding="utf-8") as f:
-		text = _strip_comments(f.read())
-	scene = {}
-	for no, line in enumerate(text.splitlines(), 1):
-		if not _ANY_DEFINE.match(line):
-			continue
-		m = _DEFINE.match(line)
-		if m:
-			scene[m.group(1)] = int(m.group(2), 0)
-		elif _GUARD.match(line):
-			continue  # the include guard: a name and no value, not a scene value
-		else:
-			raise ValueError("%s line %d: cannot parse define: %s" % (path, no, line.strip()))
-	for m in _TABLE.finditer(text):
-		scene[m.group(1)] = [int(t, 0) for t in _NUM.findall(m.group(2))]
-	for no, line in enumerate(text.splitlines(), 1):
-		if "static" in line and "scene_" in line and "[" in line:
-			m = _TABLE_NAME.search(line)
-			if not m or m.group(1) not in scene:
-				raise ValueError("%s line %d: cannot parse table: %s" % (path, no, line.strip()))
+	"""The SCENE_ defines and the scene_ tables of scene.h (chipcheck.read_scene), after the scene's own
+	consistency checks."""
+	scene = chipcheck.read_scene(path)
 	_consistency(scene)
 	return scene
 

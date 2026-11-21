@@ -1,0 +1,211 @@
+# Name:         chipcheck.py
+# Description:  What the tests that read the chips through frame.mjs --dump share (#119's layer2d, #109's
+#               mic3d, and #85 and #86 after them): the scene.h reader, the PNG writer, the frame.mjs run, the
+#               masked memory compare and the walk of a VDP1 command list in VDP1 VRAM.
+# Version:      0.1.0
+# Created:      21-11-2026
+# Modified:     21-11-2026
+# Author:       Sebastian Toyos
+
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import zlib
+
+# VDP1 User's Manual (ST-013-R3), command table: field offsets inside a 0x20-byte table.
+CMD = {"CTRL": 0x00, "LINK": 0x02, "PMOD": 0x04, "COLR": 0x06, "SRCA": 0x08, "SIZE": 0x0A,
+	"XA": 0x0C, "YA": 0x0E, "XB": 0x10, "YB": 0x12, "XC": 0x14, "YC": 0x16, "XD": 0x18,
+	"YD": 0x1A, "GRDA": 0x1C}
+# VDP1 User's Manual (ST-013-R3), command table: one table is 0x20 bytes.
+TABLE_SIZE = 0x20
+# VDP1 User's Manual (ST-013-R3), CMDLINK: the address of the next table divided by 8.
+LINK_UNIT = 8
+# VDP1 User's Manual (ST-013-R3), CMDCTRL: END bit 15, JP bits 14-12 (bit 14 skips this table's drawing,
+# bits 13-12 pick next, assign, call or return), Comm bits 3-0.
+CTRL_END = 0x8000
+CTRL_JP_SHIFT = 12
+CTRL_JP_SKIP = 0x4
+CTRL_JP_MODE = 0x3
+JP_NEXT, JP_ASSIGN, JP_CALL, JP_RETURN = 0, 1, 2, 3
+CTRL_COMM = 0x000F
+# The VDP1 VRAM is 512 KB (VDP1 User's Manual): a walk longer than its tables is a loop.
+VDP1_VRAM_SIZE = 0x80000
+
+# The dump files frame.mjs writes, one per memory.
+SPACES = ("vdp1-vram", "vdp2-vram", "cram", "vdp2-regs")
+
+_DEFINE = re.compile(r"^\s*#define\s+SCENE_(\w+)\s+(-?(?:0[xX][0-9A-Fa-f]+|\d+))\s*$")
+_GUARD = re.compile(r"^\s*#define\s+SCENE_\w+\s*$")
+_ANY_DEFINE = re.compile(r"^\s*#define\s+SCENE_")
+_TABLE = re.compile(r"static\s+const\s+u?int(?:8|16|32)_t\s+scene_(\w+)\s*\[\s*\]\s*=\s*\{([^}]*)\}\s*;", re.S)
+_NUM = re.compile(r"-?(?:0[xX][0-9A-Fa-f]+|\d+)")
+_TABLE_NAME = re.compile(r"scene_(\w+)\s*\[")
+
+
+def _strip_comments(text):
+	text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+	return re.sub(r"//[^\n]*", "", text)
+
+
+def read_scene(path):
+	"""The SCENE_ defines and the scene_ tables of a scene.h, as integers: the form layer2d's scene.h
+	describes, one "#define SCENE_<NAME> <integer>" a value and one "static const <type> scene_<name>[] =
+	{ ... };" a table. A line that looks like either and can't be read stops the test."""
+	with open(path, "r", encoding="utf-8") as f:
+		text = _strip_comments(f.read())
+	scene = {}
+	for no, line in enumerate(text.splitlines(), 1):
+		if not _ANY_DEFINE.match(line):
+			continue
+		m = _DEFINE.match(line)
+		if m:
+			scene[m.group(1)] = int(m.group(2), 0)
+		elif _GUARD.match(line):
+			continue  # the include guard: a name and no value, not a scene value
+		else:
+			raise ValueError("%s line %d: cannot parse define: %s" % (path, no, line.strip()))
+	for m in _TABLE.finditer(text):
+		scene[m.group(1)] = [int(t, 0) for t in _NUM.findall(m.group(2))]
+	for no, line in enumerate(text.splitlines(), 1):
+		if "static" in line and "scene_" in line and "[" in line:
+			m = _TABLE_NAME.search(line)
+			if not m or m.group(1) not in scene:
+				raise ValueError("%s line %d: cannot parse table: %s" % (path, no, line.strip()))
+	return scene
+
+
+def _chunk(tag, data):
+	return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+
+def write_png(path, rows):
+	"""8-bit RGB (bit depth 8, colour type 2), filter 0 on every row: a 5-bit channel becomes value << 3;
+	frame.mjs compares in 5 bits (value >> 3), so the three low bits never decide anything."""
+	raw = bytearray()
+	for row in rows:
+		raw.append(0)  # filter 0: the row is the pixels themselves, no per-row prediction
+		for r, g, b in row:
+			raw += bytes((r << 3, g << 3, b << 3))
+	header = struct.pack(">IIBBBBB", len(rows[0]), len(rows), 8, 2, 0, 0, 0)
+	png = (b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", header)
+		+ _chunk(b"IDAT", zlib.compress(bytes(raw))) + _chunk(b"IEND", b""))
+	with open(path, "wb") as f:
+		f.write(png)
+
+
+def run_frame_mjs(who, htmlsaturn, cue, out_dir, bios, mjs):
+	"""Runs frame.mjs on the disc with out_dir/expected.json and --dump out_dir/dump: its stdout goes out
+	as it is and its FAIL lines come back for a control run."""
+	node = shutil.which("node")
+	if node is None:
+		sys.stderr.write("%s: node is not on PATH\n" % who)
+		sys.exit(2)
+	cmd = [node, str(mjs), htmlsaturn, cue, str(out_dir / "expected.json"),
+		str(out_dir / "frame.png"), "--dump", str(out_dir / "dump")]
+	if bios:
+		cmd += ["--bios", bios]
+	proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+	fail_lines = []
+	for line in proc.stdout.splitlines():
+		print(line)
+		if line.startswith("FAIL"):
+			fail_lines.append(line)
+	if proc.returncode == 2:
+		sys.stderr.write(proc.stderr)
+		sys.exit(2)
+	return proc.returncode, fail_lines, proc.stderr
+
+
+def read_dump(who, out_dir, stderr):
+	"""The four memories frame.mjs --dump wrote, by space name; a missing one stops the test."""
+	dump = {}
+	for space in SPACES:
+		path = out_dir / "dump" / (space + ".bin")
+		if not path.is_file():
+			sys.stderr.write(stderr)
+			sys.stderr.write("%s: %s is missing\n" % (who, path))
+			sys.exit(2)
+		dump[space] = path.read_bytes()
+	return dump
+
+
+def compare_memory(dump, checks):
+	"""Each check is {name, space, offset, expected, mask}: the bytes at offset in that space, under the
+	mask, word by word. Returns (failed, FAIL lines); prints an ok or FAIL line for each check."""
+	failed, fail_lines = False, []
+	for chk in checks:
+		exp, mask = chk["expected"], chk["mask"]
+		off = chk["offset"]
+		got = dump[chk["space"]][off:off + len(exp)].ljust(len(exp), b"\x00")
+		if len(exp) == 2:
+			wm = int.from_bytes(mask, "big")
+			g, e = int.from_bytes(got, "big") & wm, int.from_bytes(exp, "big") & wm
+			if g == e:
+				print("ok   %s" % chk["name"])
+				continue
+			line = "FAIL %s: got 0x%04X, expected 0x%04X" % (chk["name"], g, e)
+		else:
+			diffs = []
+			for i in range(0, len(exp), 2):
+				wm = int.from_bytes(mask[i:i + 2], "big")
+				wg = int.from_bytes(got[i:i + 2], "big") & wm
+				we = int.from_bytes(exp[i:i + 2], "big") & wm
+				if wg != we:
+					diffs.append((off + i, wg, we))
+			if not diffs:
+				print("ok   %s" % chk["name"])
+				continue
+			line = ("FAIL %s: %d of %d words differ; first at offset 0x%05X: got 0x%04X, expected 0x%04X"
+				% (chk["name"], len(diffs), len(exp) // 2, diffs[0][0], diffs[0][1], diffs[0][2]))
+		print(line)
+		fail_lines.append(line)
+		failed = True
+	return failed, fail_lines
+
+
+def table_word(vram, index, field):
+	"""A command table's field, an unsigned 16-bit word."""
+	off = index * TABLE_SIZE + CMD[field]
+	return int.from_bytes(vram[off:off + 2], "big")
+
+
+def table_sword(vram, index, field):
+	"""A command table's field as a 16-bit two's complement number (the vertex coordinates)."""
+	w = table_word(vram, index, field)
+	return w - 0x10000 if w & 0x8000 else w
+
+
+def walk_list(vram, start=0):
+	"""Follows the command list the VDP1 reads from table `start`, by each CMDCTRL's END and JP bits and
+	CMDLINK, as the VDP1 User's Manual (ST-013-R3) describes the jumps: next, assign, call (one return
+	address, no nesting) and return; the skip forms (JP bit 14) jump the same way and draw nothing.
+	Returns ([(table index, drawn), ...] in the order the VDP1 reads them, the end table included, None)
+	or (that list so far, the reason it stopped when the list is broken)."""
+	order = []
+	index, ret = start, None
+	for _ in range(VDP1_VRAM_SIZE // TABLE_SIZE):
+		if (index + 1) * TABLE_SIZE > len(vram):
+			return order, "table %d is past VDP1 VRAM" % index
+		ctrl = table_word(vram, index, "CTRL")
+		if ctrl & CTRL_END:
+			order.append((index, False))
+			return order, None
+		jp = (ctrl >> CTRL_JP_SHIFT) & (CTRL_JP_SKIP | CTRL_JP_MODE)
+		order.append((index, not jp & CTRL_JP_SKIP))
+		mode = jp & CTRL_JP_MODE
+		link = table_word(vram, index, "LINK") * LINK_UNIT // TABLE_SIZE
+		if mode == JP_NEXT:
+			index += 1
+		elif mode == JP_ASSIGN:
+			index = link
+		elif mode == JP_CALL:
+			if ret is not None:
+				return order, "table %d calls inside a call" % index
+			ret, index = index + 1, link
+		else:
+			if ret is None:
+				return order, "table %d returns outside a call" % index
+			index, ret = ret, None
+	return order, "the list does not end within VDP1 VRAM's tables: a loop"
