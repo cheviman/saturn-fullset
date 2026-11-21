@@ -9,8 +9,11 @@
 #               worked out, against the lights and normals of scene.h; --control gouraud_wrapped puts a
 #               wrapped channel where a vertex faces away from every light. --near-case (#112) checks a near
 #               disc: the near floor of scene.h cut by the near plane, each cut face's quads, and the Gouraud
-#               tables libmic3d works out for a cut Gouraud face.
-# Version:      0.3.0
+#               tables libmic3d works out for a cut Gouraud face. --pool-case (#144) checks a pool disc: a pool
+#               of Gouraud tables one short of the lit faces must stop libmic3d on its pool's assert, naming
+#               the pool's size and what was asked, with nothing written past the pool; a pool of exactly
+#               their count must pass as a lit disc does, with no assert.
+# Version:      0.4.0
 # Created:      21-11-2026
 # Modified:     21-11-2026
 # Author:       Sebastian Toyos
@@ -57,6 +60,8 @@ CONTROLS = ("vertex_moved", "faces_swapped", "gouraud_wrapped")
 LIGHT_CASE_LIGHTING, LIGHT_CASE_MASK = 0, 1
 # scene.h's scene_near_cases columns (#112): the near floor's z, the light case or SCENE_NEAR_UNLIT.
 NEAR_CASE_Z, NEAR_CASE_LIGHT_CASE = 0, 1
+# scene.h's scene_pool_cases columns (#144): the light case, the size of light_gst_set's pool in tables.
+POOL_CASE_LIGHT_CASE, POOL_CASE_COUNT = 0, 1
 FIX16_ONE = 65536
 
 
@@ -634,6 +639,53 @@ def apply_gouraud_control(vram, s, proj):
 		" whose wrapped channels are not 0")
 
 
+# The pool discs (#144): light_gst_set's pool one short of the lit faces' tables, or exactly their count.
+POOL_ASSERTION = "Assertion"  # what Janus's _assert writes first (libc/exit/assert.c)
+
+
+def pool_message(pool):
+	"""The message libmic3d's light.c puts in its pool's assert when a pool of `pool` tables is asked for
+	one more."""
+	return "light_gst_set's pool: %d Gouraud tables asked, %d held" % (pool + 1, pool)
+
+
+def pool_checks(vdp1_vram, vdp2_vram, s, pool, tables):
+	"""A pool disc: a pool of `pool` Gouraud tables (light_gst_set) for lit faces that take `tables`. A short
+	pool must stop libmic3d on its pool's assert and leave nothing past the pool; the control, a pool of
+	exactly `tables`, must leave no assert. Prints the ok lines, returns the FAIL lines."""
+	def squeezed(text):
+		# The assert's message wraps at the screen's width, so spaces carry nothing.
+		return text.replace(" ", "")
+
+	screen = " ".join(line.strip() for line in chipcheck.dbgio_text(vdp2_vram) if line.strip())
+	fails = []
+	if pool < tables:
+		message = pool_message(pool)
+		if squeezed(message) in squeezed(screen):
+			print("ok   libmic3d stopped on its pool's assert: %s" % message)
+		else:
+			fails.append('FAIL no assert naming the pool: expected "%s", the screen holds: %s'
+				% (message, screen or "nothing"))
+		written = []
+		# The program filled every table of SCENE_LIGHT_GST_COUNT, the pool's and those past it, so a table
+		# past the pool that changed is libmic3d writing past it.
+		for slot in range(pool, s["LIGHT_GST_COUNT"]):
+			base = s["LIGHT_GST_VRAM"] + slot * GOURAUD_TABLE_BYTES
+			words = [int.from_bytes(vdp1_vram[base + 2 * i:base + 2 * i + 2], "big") for i in range(4)]
+			if any(word != s["LIGHT_GST_FILL"] for word in words):
+				written.append("FAIL VDP1 Gouraud table %d: libmic3d wrote %s past its pool of %d"
+					% (slot, " ".join("0x%04X" % word for word in words), pool))
+		if written:
+			fails += written
+		else:
+			print("ok   nothing written past the pool of %d" % pool)
+	elif POOL_ASSERTION in screen:
+		fails.append("FAIL assertion on the screen: %s" % screen)
+	else:
+		print("ok   no assertion on the screen")
+	return fails
+
+
 def main(argv):
 	parser = argparse.ArgumentParser(description="Check the mic3d disc's VDP1 command list and frame against "
 		"a float projection of scene.h.")
@@ -648,6 +700,9 @@ def main(argv):
 	which.add_argument("--near-case", type=int,
 		help="a near disc (#112): the row of scene_near_cases it was built with (its MIC3D_NEAR_CASE); the "
 		"frame is scene.h's SCENE_NEAR_FRAME_INDEX, the light case the row's")
+	which.add_argument("--pool-case", type=int,
+		help="a pool disc (#144): the row of scene_pool_cases it was built with (its MIC3D_POOL_CASE); the "
+		"frame is scene.h's SCENE_LIGHT_FRAME_INDEX, the light case and the pool's size the row's")
 	parser.add_argument("--bios", help="us, eur, jp or a BIOS path")
 	parser.add_argument("--out", help="output directory (default: <disc folder>/<disc stem>.mic3d)")
 	parser.add_argument("--scene", help="scene.h (default: beside this script)")
@@ -658,7 +713,12 @@ def main(argv):
 	here = pathlib.Path(__file__).resolve().parent
 	s = chipcheck.read_scene(str(pathlib.Path(args.scene) if args.scene else here / "scene.h"))
 	light_case = args.light_case
-	if args.near_case is not None:
+	pool = None
+	if args.pool_case is not None:
+		row = s["pool_cases"][args.pool_case * s["POOL_CASE_FIELDS"]:(args.pool_case + 1) * s["POOL_CASE_FIELDS"]]
+		light_case, pool = row[POOL_CASE_LIGHT_CASE], row[POOL_CASE_COUNT]
+		frame_index = s["LIGHT_FRAME_INDEX"]
+	elif args.near_case is not None:
 		frame_index = s["NEAR_FRAME_INDEX"]
 		light_case = s["near_cases"][args.near_case * s["NEAR_CASE_FIELDS"] + NEAR_CASE_LIGHT_CASE]
 		if light_case == s["NEAR_UNLIT"]:
@@ -699,6 +759,18 @@ def main(argv):
 		if refused:
 			print("mic3d: light case %d does not test the lighting: %s" % (light_case, refused))
 			return 2
+	tables = sum(1 for f in proj["faces"] if f["light_slot"] is not None)
+	if pool is not None:
+		# A pool case tests the bound: one short of the lit faces' tables, or exactly their count.
+		if not proj["lit"] or pool not in (tables - 1, tables):
+			print("mic3d: pool case %d does not test the pool's bound: a pool of %d for %d tables (it must be"
+				" one short or exactly their count, with a light on)" % (args.pool_case, pool, tables))
+			return 2
+		if args.control:
+			print("mic3d: --control does not go with --pool-case")
+			return 2
+		print("pool: %d Gouraud tables for %d lit faces%s" % (pool, tables,
+			" (one short: libmic3d must stop on its assert)" if pool < tables else " (the control)"))
 	if args.control == "gouraud_wrapped" and not proj["lit"]:
 		print("mic3d: --control gouraud_wrapped needs a lit disc (--light-case with lighting and a light on)")
 		return 2
@@ -711,6 +783,16 @@ def main(argv):
 	code, fail_lines, stderr = chipcheck.run_frame_mjs("mic3d", args.htmlsaturn, str(disc), out, args.bios,
 		here.parent / "frame.mjs")
 	dump = chipcheck.read_dump("mic3d", out, stderr)
+	if pool is not None and pool < tables:
+		# A short pool stops the program on its first frame, before it draws: there is no command list or
+		# frame to check (frame.mjs needs a region all the same, and its lines for them don't count), only
+		# the assert and the tables past the pool.
+		print("pool: the frame's lines above don't count, a short pool stops the program before it draws")
+		lines = pool_checks(dump["vdp1-vram"], dump["vdp2-vram"], s, pool, tables)
+		for line in lines:
+			print(line)
+		print("mic3d: passed" if not lines else "mic3d: failed")
+		return 1 if lines else 0
 	must_name = None
 	if args.control == "gouraud_wrapped":
 		dump["vdp1-vram"], must_name = apply_gouraud_control(dump["vdp1-vram"], s, proj)
@@ -721,7 +803,8 @@ def main(argv):
 	failed, lines = chipcheck.compare_memory(dump, memory_checks(s, proj))
 	fail_lines += lines
 	for line in (check_order(dump["vdp1-vram"], proj) + check_vertices(dump["vdp1-vram"], proj)
-			+ light_checks(dump["vdp1-vram"], s, proj)):
+			+ light_checks(dump["vdp1-vram"], s, proj)
+			+ (pool_checks(dump["vdp1-vram"], dump["vdp2-vram"], s, pool, tables) if pool is not None else [])):
 		print(line)
 		fail_lines.append(line)
 	failed = failed or code != 0 or bool(fail_lines)

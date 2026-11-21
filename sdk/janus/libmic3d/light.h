@@ -55,10 +55,23 @@ __light_shading_slot_calculate(gst_slot_t gst_slot)
     return (light->slot_base + gst_slot);
 }
 
+void __light_gst_pool_overrun(void) __noreturn;
+
 static inline gst_slot_t __always_inline
 __light_gst_alloc(void)
 {
     light_t * const light = __state.light;
+
+    /* Every table libmic3d works out, a lit face's and a cut face's quad's
+     * (#112), comes from light_gst_set's pool: one past its count lands in
+     * the program's memory after the pool and, put, in VDP1 VRAM after the
+     * pool's (#144). An assert's, so only under DEBUG, which libmic3d keeps
+     * in Release (#103) */
+#ifdef DEBUG
+    if (light->gst_count >= light->count) {
+        __light_gst_pool_overrun();
+    }
+#endif /* DEBUG */
 
     const gst_slot_t gst_slot = light->gst_count++;
 

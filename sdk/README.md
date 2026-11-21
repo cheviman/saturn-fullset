@@ -155,6 +155,17 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_near5.cue --near-case 5
    ```
 
+   The pool discs (#144), `mic3d_pool0` and `mic3d_pool1`, light the scene as `mic3d_light2` does but
+   hand `light_gst_set` a pool of the size their row of `scene_pool_cases` says: one table short of the
+   seven lit faces, where libmic3d must stop on its pool's assert, naming the pool's size and how many
+   tables were asked, with nothing written past the pool; then the control, a pool of exactly seven,
+   which must pass as a lit disc does, with no assert on the screen:
+
+   ```
+   py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_pool0.cue --pool-case 0
+   py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_pool1.cue --pool-case 1
+   ```
+
    `near_texture.py` measures, with no disc, what a cut textured face can draw, since the VDP1 takes no
    texture coordinates: the choice it backs is in `docs/decisions.md`.
 

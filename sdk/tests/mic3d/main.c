@@ -4,10 +4,12 @@
  *                  a step from frame 0 to the frame scene_frames[MIC3D_FRAME_INDEX] names, as a game
  *                  does it; a lit disc (#110, MIC3D_LIGHT_CASE) also lights it with libmic3d's lights.
  *                  A near disc (#112, MIC3D_NEAR_CASE) also draws scene.h's near floor at the z of its
- *                  row of scene_near_cases, lit by that row's light case or unlit. mic3d.py works out in
+ *                  row of scene_near_cases, lit by that row's light case or unlit. A pool disc (#144,
+ *                  MIC3D_POOL_CASE) lights the scene as a lit disc does with a pool of Gouraud tables
+ *                  of its row of scene_pool_cases's size. mic3d.py works out in
  *                  floating point the command list and the Gouraud tables each frame must leave in VDP1
  *                  VRAM, and checks what this leaves there against it.
- *    Version:      0.3.1
+ *    Version:      0.4.1
  *    Created:      21-11-2026
  *    Modified:     21-11-2026
  *    Author:       Sebastian Toyos
@@ -19,8 +21,9 @@
 
 // A lit disc (#110) holds scene_frames[SCENE_LIGHT_FRAME_INDEX] and lights the scene as its row of
 // scene_light_cases says; a near disc (#112) holds scene_frames[SCENE_NEAR_FRAME_INDEX] and draws the
-// near floor too; the others hold scene_frames[MIC3D_FRAME_INDEX] with lighting off.
-#if defined(MIC3D_LIGHT_CASE)
+// near floor too; a pool disc (#144) holds the lit discs' frame; the others hold
+// scene_frames[MIC3D_FRAME_INDEX] with lighting off.
+#if defined(MIC3D_LIGHT_CASE) || defined(MIC3D_POOL_CASE)
 #define FRAME_INDEX SCENE_LIGHT_FRAME_INDEX
 #elif defined(MIC3D_NEAR_CASE)
 #define FRAME_INDEX SCENE_NEAR_FRAME_INDEX
@@ -82,6 +85,19 @@
 #define NEAR_CASE_Z 0
 #define NEAR_CASE_LIGHT_CASE 1
 
+// scene_pool_cases's columns (#144): the row of scene_light_cases that lights the disc, the pool's size in
+// Gouraud tables.
+#define POOL_CASE_LIGHT_CASE 0
+#define POOL_CASE_COUNT 1
+
+// The pool light_gst_set is handed: a pool disc's row's size, every other disc's the whole of
+// SCENE_LIGHT_GST_COUNT.
+#ifdef MIC3D_POOL_CASE
+#define LIGHT_POOL_COUNT scene_pool_cases[MIC3D_POOL_CASE * SCENE_POOL_CASE_FIELDS + POOL_CASE_COUNT]
+#else
+#define LIGHT_POOL_COUNT SCENE_LIGHT_GST_COUNT
+#endif
+
 // scene_meshes holds a row a mesh, so the tables _meshes and _worlds take are one entry a row, not one a
 // drawn mesh: the near floor's row is in the table whether or not this disc draws it.
 #define MESH_ROWS (sizeof(scene_meshes) / sizeof(scene_meshes[0]) / SCENE_MESH_FIELDS)
@@ -141,8 +157,8 @@ static attribute_t _attributes[POLYGON_COUNT];
 static mesh_t _meshes[MESH_ROWS];
 static fix16_mat43_t _worlds[MESH_ROWS];
 
-// Only the lit and near discs light the scene.
-#if defined(MIC3D_LIGHT_CASE) || defined(MIC3D_NEAR_CASE)
+// Only the lit, near and pool discs light the scene.
+#if defined(MIC3D_LIGHT_CASE) || defined(MIC3D_NEAR_CASE) || defined(MIC3D_POOL_CASE)
 static void _lights_set(const uint16_t *light_case);
 #endif
 
@@ -230,7 +246,7 @@ main(void)
 	for (uint32_t i = 0; i < SCENE_LIGHT_GST_COUNT * GST_TABLE_WORDS; i++) {
 		light_gst_dst[i] = SCENE_LIGHT_GST_FILL;
 	}
-	light_gst_set(_light_gouraud, SCENE_LIGHT_GST_COUNT, VDP1_VRAM(SCENE_LIGHT_GST_VRAM));
+	light_gst_set(_light_gouraud, LIGHT_POOL_COUNT, VDP1_VRAM(SCENE_LIGHT_GST_VRAM));
 
 #if defined(MIC3D_LIGHT_CASE)
 	_lights_set(&scene_light_cases[MIC3D_LIGHT_CASE * SCENE_LIGHT_CASE_FIELDS]);
@@ -241,6 +257,10 @@ main(void)
 	if (near_light_case != SCENE_NEAR_UNLIT) {
 		_lights_set(&scene_light_cases[near_light_case * SCENE_LIGHT_CASE_FIELDS]);
 	}
+#elif defined(MIC3D_POOL_CASE)
+	_lights_set(&scene_light_cases[
+	    scene_pool_cases[MIC3D_POOL_CASE * SCENE_POOL_CASE_FIELDS + POOL_CASE_LIGHT_CASE] *
+	    SCENE_LIGHT_CASE_FIELDS]);
 #endif
 
 	// The points: three coordinates a point, each a whole unit of libmic3d's world.
@@ -330,7 +350,7 @@ main(void)
 	}
 }
 
-#if defined(MIC3D_LIGHT_CASE) || defined(MIC3D_NEAR_CASE)
+#if defined(MIC3D_LIGHT_CASE) || defined(MIC3D_NEAR_CASE) || defined(MIC3D_POOL_CASE)
 // The lights: every one's direction and colour, then on or off as the light case's row says, and
 // lighting on when the row turns it on.
 static void
