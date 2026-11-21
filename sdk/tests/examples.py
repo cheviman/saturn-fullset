@@ -1,0 +1,329 @@
+#!/usr/bin/env python3
+"""
+Name:         examples.py
+Description:  A compile test: takes libyaul-examples, rebrands them to Janus, writes a CMakeLists.txt
+              for each from its Makefile, and builds each one against an installed Janus, one at a time,
+              reporting a table.
+Version:      0.1.0
+Created:      20-11-2026
+Modified:     20-11-2026
+Author:       Sebastian Toyos
+
+The examples are 47 Saturn programs written for libyaul; Janus is libyaul renamed in this repository
+(#88). They are built against an installed Janus, as upstream builds them against an installed libyaul
+(`$(YAUL_INSTALL_ROOT)/share/build.pre.mk`); `new_project.py` builds against an installed Janus the same way.
+Each Makefile maps onto one saturn_add_disc as #88's spike, yex.py, mapped it.
+
+What the table says of each example:
+    built               it built, down to its disc image
+    fails: #NN          it fails, and KNOWN names the issue that explains it
+    FAILED: <error>     it fails for a reason no issue explains yet: the check fails
+    builds now: #NN     KNOWN expects it to fail and it built: the check fails until KNOWN is updated
+    waiting: #89 #90    its Makefile sets BUILTIN_ASSETS (#89) or SH_SPECS (#90), which saturn_add_disc
+                        doesn't take yet; never worked around here
+    disabled upstream   its Makefile stops make on its first line, so libyaul doesn't build it either
+
+    py sdk/tests/examples.py <installed Janus> <libyaul-examples> <work folder> [--only <name>[,<name>...]] [--configure-only]
+
+<work folder> gets src/ (the rebranded examples and their CMakeLists), out/ (the build), logs/ (one log
+per step) and examples.md (the table). CMAKE in the environment picks the cmake to run (default: the one
+on PATH).
+"""
+
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ASSIGN = re.compile(r"^([A-Z_0-9]+)\s*(:=|\+=|\?=|=)\s*(.*)$")
+LIBS = {"TGA": "tga", "BCL": "bcl", "MIC3D": "mic3d", "MENU": "menu", "FIBER": "fiber"}
+IP_KEYS = ["IP_VERSION", "IP_RELEASE_DATE", "IP_AREAS", "IP_PERIPHERALS", "IP_TITLE",
+	"IP_MASTER_STACK_ADDR", "IP_SLAVE_STACK_ADDR", "IP_1ST_READ_ADDR", "IP_1ST_READ_SIZE"]
+SRC_EXT = (".c", ".cxx", ".cpp", ".cc", ".C", ".sx", ".S", ".s")
+
+# Each entry is a failure whose cause is understood and has its own issue, with a piece of text its log
+# has. libyaul's own make build of the same examples (libyaul 6012f79, Linux, 20-11-2026) builds nine of
+# them: the fault is Janus's. The tenth, c++, doesn't compile there (libyaul's smpc/peripheral.h is not
+# valid C++; Janus's, rewritten in #36, is), and on Janus it stops at the same link as gamemath.
+_INTBACK = ("#97", "implicit declaration of function 'smpc_peripheral_intback_issue'")
+_CXX_LINK = ("#98", "cannot find -lstdc++")
+KNOWN = {
+	"c++": _CXX_LINK,
+	"cd-block": _INTBACK,
+	"dbgio-menu": _INTBACK,
+	"gamemath": _CXX_LINK,
+	"smpc-rtc": _INTBACK,
+	"vdp1-drawing": _INTBACK,
+	"vdp1-interlace": _INTBACK,
+	"vdp1-mesh": _INTBACK,
+	"vdp1-software-blending": _INTBACK,
+	"vdp2-back-screen": _INTBACK,
+}
+
+# A Makefile that stops make on its first line, outside any ifeq: upstream turned the example off
+# (fileserver and scu-timers, whose APIs libyaul no longer has), and libyaul's own build stops there too.
+# Every example also has an $(error) indented inside the ifeq that checks the install root: not this one.
+DISABLED = re.compile(r"^\$\(error\s+([^)]*)\)", re.M)
+
+
+def logical_lines(text):
+	buf = ""
+	for raw in text.splitlines():
+		line = raw.rstrip()
+		if line.endswith("\\"):
+			buf += line[:-1] + " "
+			continue
+		yield buf + line
+		buf = ""
+	if buf:
+		yield buf
+
+
+def parse(path):
+	vars_ = {}
+	rules = 0
+	with open(path, encoding="utf-8") as f:
+		text = f.read()
+	for line in logical_lines(text):
+		if line.startswith("\t") or not line.strip() or line.lstrip().startswith("#"):
+			continue
+		m = ASSIGN.match(line)
+		if m:
+			name, op, value = m.groups()
+			value = value.split("#")[0].strip() if name != "IP_TITLE" else value.strip()
+			if op == "+=" and name in vars_:
+				vars_[name] = (vars_[name] + " " + value).strip()
+			else:
+				vars_[name] = value
+		elif re.match(r"^[^=\s][^=]*:", line) and not line.startswith(("ifeq", "include", "endif", "else")):
+			rules += 1
+	return vars_, rules
+
+
+def cmake_quote(s):
+	return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def convert(root, name):
+	d = os.path.join(root, name)
+	v, rules = parse(os.path.join(d, "Makefile"))
+	notes = []
+	srcs = [s for s in v.get("SH_SRCS", "").split() if s]
+	odd = [s for s in srcs if not s.endswith(SRC_EXT)]
+	if odd:
+		notes.append("sources of no known kind: " + " ".join(odd))
+	libs = []
+	opts = []
+	incs = []
+	for flags in (v.get("SH_CFLAGS", ""), v.get("SH_LDFLAGS", ""), v.get("SH_CXXFLAGS", "")):
+		for tok in flags.split():
+			m = re.match(r"^\$\((\w+)_(CFLAGS|LDFLAGS)\)$", tok)
+			if m:
+				lib = LIBS.get(m.group(1))
+				if lib is None:
+					notes.append("unknown flag variable " + tok)
+				elif lib not in libs:
+					libs.append(lib)
+				continue
+			if tok.startswith("-I"):
+				p = tok[2:].replace("$(THIS_ROOT)", ".")
+				incs.append("${CMAKE_CURRENT_SOURCE_DIR}/" + p if p != "." else "${CMAKE_CURRENT_SOURCE_DIR}")
+				continue
+			if tok.startswith("$("):
+				notes.append("unknown flag " + tok)
+				continue
+			if tok not in opts and tok != "-std=c++17":
+				opts.append(tok)
+	assets = [a for a in v.get("BUILTIN_ASSETS", "").split() if a]
+	if assets:
+		notes.append("BUILTIN_ASSETS (%d): saturn_add_disc has no way to embed them" % len(assets))
+	if "SH_SPECS" in v:
+		notes.append("SH_SPECS " + v["SH_SPECS"] + ": saturn_add_disc takes no specs of its own")
+	if rules:
+		notes.append("%d make rules of its own (asset generation)" % rules)
+	files = []
+	cd = os.path.join(d, "cd")
+	if os.path.isdir(cd):
+		files = ["cd/" + f for f in sorted(os.listdir(cd)) if os.path.isfile(os.path.join(cd, f))]
+
+	out = ["# Written by examples.py from %s/Makefile" % name, "saturn_add_disc(%s" % name,
+		"\tSOURCES " + " ".join(srcs)]
+	if files:
+		out.append("\tFILES " + " ".join(files))
+	if libs:
+		out.append("\tLIBRARIES " + " ".join(libs))
+	for k in IP_KEYS:
+		if k in v and v[k]:
+			out.append("\t%s %s" % (k, cmake_quote(v[k])))
+	out.append(")")
+	if incs:
+		out.append("target_include_directories(%s PRIVATE %s)" % (name, " ".join(incs)))
+	if opts:
+		out.append("target_compile_options(%s PRIVATE %s)" % (name, " ".join(opts)))
+	with open(os.path.join(d, "CMakeLists.txt"), "w", encoding="utf-8", newline="\n") as f:
+		f.write("\n".join(out) + "\n")
+	return {"name": name, "program": v.get("SH_PROGRAM"), "notes": notes, "libs": libs}
+
+
+def first_error_line(text):
+	lines = [l for l in text.splitlines() if l.strip()]
+	for l in lines:
+		# collect2's "ld returned 1 exit status" comes after the line that says what ld missed.
+		if "ld returned" in l:
+			continue
+		if "error:" in l or "undefined reference" in l or "cannot find" in l:
+			return l.strip()[:160]
+	return lines[-1].strip() if lines else ""
+
+
+def main():
+	args = sys.argv[1:]
+	only = None
+	configure_only = False
+	if "--only" in args:
+		i = args.index("--only")
+		if i + 1 >= len(args):
+			print("--only needs a list of names")
+			return 2
+		only = [n for n in args[i + 1].split(",") if n]
+		del args[i:i + 2]
+	if "--configure-only" in args:
+		configure_only = True
+		del args[args.index("--configure-only")]
+	if len(args) != 3:
+		print(f"usage: {sys.argv[0]} <installed Janus> <libyaul-examples> <work folder> [--only <name>[,<name>...]] [--configure-only]")
+		return 2
+
+	prefix = Path(args[0]).resolve()
+	examples = Path(args[1]).resolve()
+	work = Path(args[2]).resolve()
+	cmake = os.environ.get("CMAKE", "cmake")
+	rebrand = Path(__file__).resolve().parents[1] / "rebrand.py"
+	toolchain = prefix / "share" / "janus" / "cmake" / "sh2eb-elf.cmake"
+	if not toolchain.is_file():
+		print(f"not found: {toolchain}")
+		return 1
+
+	src = work / "src"
+	out = work / "out"
+	logs = work / "logs"
+	logs.mkdir(parents=True, exist_ok=True)
+
+	# 1. Rebrand
+	r = subprocess.run([sys.executable, "-I", str(rebrand), str(examples), str(src), "--force"],
+		capture_output=True, text=True)
+	(logs / "rebrand.log").write_text(r.stdout + r.stderr, encoding="utf-8")
+	if r.returncode:
+		print("FAIL: rebrand.py\n" + (r.stdout + r.stderr)[-4000:])
+		return 1
+
+	# 2. Parse and classify
+	names = sorted(n for n in os.listdir(src)
+		if not n.startswith(("_", ".")) and os.path.isfile(os.path.join(src, n, "Makefile")))
+	ready = []
+	waiting = {}
+	disabled = {}
+	for n in names:
+		m = DISABLED.search((src / n / "Makefile").read_text(encoding="utf-8"))
+		if m:
+			disabled[n] = m.group(1).strip()
+			continue
+		v, _ = parse(os.path.join(src, n, "Makefile"))
+		issues = []
+		if v.get("BUILTIN_ASSETS", "").split():
+			issues.append("#89")
+		if "SH_SPECS" in v:
+			issues.append("#90")
+		if issues:
+			waiting[n] = " ".join(issues)
+		else:
+			ready.append(n)
+			res = convert(str(src), n)
+			if res["notes"]:
+				print(f"{n}: " + "; ".join(res["notes"]))
+
+	# 3. Top CMakeLists.txt
+	top = ["cmake_minimum_required(VERSION 3.21)",
+		"project(janus_examples LANGUAGES C CXX ASM)",
+		"find_package(Janus 0.1 REQUIRED)"]
+	top += ["add_subdirectory(%s)" % n for n in ready]
+	(src / "CMakeLists.txt").write_text("\n".join(top) + "\n", encoding="utf-8", newline="\n")
+
+	# 4. Configure
+	cmd = [cmake, "-S", str(src), "-B", str(out), "-G", "Ninja", "--toolchain", str(toolchain)]
+	r = subprocess.run(cmd, capture_output=True, text=True)
+	(logs / "configure.log").write_text(r.stdout + r.stderr, encoding="utf-8")
+	if r.returncode:
+		print("FAIL: configure\n" + "\n".join((r.stdout + r.stderr).splitlines()[-40:]))
+		return 1
+
+	if configure_only:
+		print_table(names, waiting, disabled, {}, work)
+		return 0
+
+	# 5. Build each ready example
+	targets = [n for n in ready if only is None or n in only]
+	results = {}
+	for n in targets:
+		r = subprocess.run([cmake, "--build", str(out), "--target", n + "_disc"], capture_output=True, text=True)
+		log_text = r.stdout + r.stderr
+		(logs / (n + ".log")).write_text(log_text, encoding="utf-8")
+		if r.returncode == 0 and (out / n / (n + ".iso")).is_file():
+			results[n] = "built"
+			print(f"{n}: built")
+		else:
+			results[n] = "failed"
+			print(f"{n}: FAILED (logs/{n}.log)")
+
+	# 6. Known failures
+	for n in list(results):
+		if results[n] == "built" and n in KNOWN:
+			results[n] = "builds now: " + KNOWN[n][0]
+		elif results[n] == "failed":
+			if n in KNOWN and KNOWN[n][1] in (logs / (n + ".log")).read_text(encoding="utf-8"):
+				results[n] = "fails: " + KNOWN[n][0]
+			else:
+				# Paths relative to src/, so the table says which file without the work folder's prefix.
+				log_text = (logs / (n + ".log")).read_text(encoding="utf-8").replace(src.as_posix() + "/", "")
+				results[n] = "FAILED: " + first_error_line(log_text)
+
+	# 7. Table
+	print_table(names, waiting, disabled, results, work)
+	# 8. Exit code
+	bad = any(v.startswith("FAILED") or v.startswith("builds now") for v in results.values())
+	return 1 if bad else 0
+
+
+def print_table(names, waiting, disabled, results, work):
+	lines = ["| Example | Result |", "|---|---|"]
+	counts = {"built": 0, "known": 0, "builds_now": 0, "FAILED": 0, "waiting": 0, "disabled": 0, "skipped": 0}
+	for n in names:
+		if n in disabled:
+			res = "disabled upstream: " + disabled[n]
+			counts["disabled"] += 1
+		elif n in waiting:
+			res = "waiting: " + waiting[n]
+			counts["waiting"] += 1
+		elif n in results:
+			res = results[n]
+			if res == "built":
+				counts["built"] += 1
+			elif res.startswith("fails:"):
+				counts["known"] += 1
+			elif res.startswith("builds now"):
+				counts["builds_now"] += 1
+			else:
+				counts["FAILED"] += 1
+		else:
+			res = "skipped"
+			counts["skipped"] += 1
+		lines.append(f"| {n} | {res} |")
+	lines.append(f"built {counts['built']}, known failures {counts['known']}, builds now {counts['builds_now']}, FAILED {counts['FAILED']}, waiting {counts['waiting']}, disabled {counts['disabled']}, skipped {counts['skipped']}")
+	text = "\n".join(lines) + "\n"
+	print(text)
+	(work / "examples.md").write_text(text, encoding="utf-8", newline="\n")
+
+
+if __name__ == "__main__":
+	sys.exit(main())
