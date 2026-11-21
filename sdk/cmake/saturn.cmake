@@ -2,9 +2,10 @@
 # Description:  saturn_add_disc(): a Saturn program and its bootable disc image, as libjanus's make
 #               files make them (build.pre.mk, build.post.bin.mk, build.post.iso-cue.mk, make-ip),
 #               with no shell, and it links a program's files as they are, as libjanus's
-#               BUILTIN_ASSETS (bin2o) links them; saturn_add_asset(): a source asset the build
-#               converts into the program.
-# Version:      0.3.2
+#               BUILTIN_ASSETS (bin2o) links them; saturn_add_program(): the same program stopped at
+#               its binary, as build.post.bin.mk stops; both take a program's own specs and linker
+#               script (SH_SPECS); saturn_add_asset(): a source asset the build converts into the program.
+# Version:      0.4.0
 # Created:      17-11-2026
 # Modified:     21-11-2026
 # Author:       Sebastian Toyos
@@ -23,6 +24,8 @@
 #   	[FILES <files>...]                # more files for the disc's root (8.3 names)
 #   	[BUILTIN_ASSETS <file> <symbol>...]   # files linked as they are, between <symbol> and <symbol>_end (#89)
 #   	[LIBRARIES <names>...]            # Janus's optional libraries: tga bcl mic3d fiber menu
+#   	[SPECS <files>...]                # in place of janus.specs and janus-main.specs (#90)
+#   	[LINKER_SCRIPT <file>]            # the program's own linker script (#90)
 #   	[IP_TITLE <text>]                 # default: <name>
 #   	[IP_VERSION V1.000] [IP_RELEASE_DATE 19940101] [IP_AREAS JTUBKAEL] [IP_PERIPHERALS JAMKST]
 #   	[IP_MASTER_STACK_ADDR 0x06004000] [IP_SLAVE_STACK_ADDR 0x06001E00]
@@ -36,7 +39,30 @@
 # `_binary_<path>_start`, `_end` and `_size` symbols after the path (as bin2o run by make, from the
 # program's folder).
 #
-#   saturn_add_asset(<name> <source>      # a program saturn_add_disc made, and the asset's file
+#   saturn_add_program(<name>
+#   	SOURCES <files>...                # required
+#   	[BUILTIN_ASSETS <file> <symbol>...] [LIBRARIES <names>...]
+#   	[SPECS <files>...] [LINKER_SCRIPT <file>])
+#
+# The program alone, as build.post.bin.mk builds it: writes <name>.elf, <name>.map and <name>.bin in the
+# current binary folder, and makes the target <name>_bin that builds them; no IP.BIN and no disc. The stacks'
+# symbols are the IP.BIN's (ip.bin.mk's SH_DEFSYMS), so here nothing defines them: a program that links
+# Janus's crt0 gives them itself, -Wl,--defsym=___master_stack=<address> and ___slave_stack, as a make
+# program would in SH_DEFSYMS.
+#
+# SPECS are build.post.bin.mk's SH_SPECS: they replace janus.specs and janus-main.specs on the program's
+# compile and link, and janus-main-c++.specs still follows them when a source is C++ (SH_CXX_SPECS). A file
+# that exists relative to the program's folder is passed by its full path; any other name goes to gcc as
+# written, which looks for it in the stage's lib/ (-B), so `SPECS janus.specs my-main.specs` keeps Janus's
+# compile. A program with its own specs doesn't get libjanus's Release (or Debug) flags either
+# (docs/decisions.md): its specs say how it compiles, as SH_SPECS do in make, where a program has no other.
+#
+# LINKER_SCRIPT is the script the program links with. With SPECS, the specs name it (`-T ./<file>`, as
+# libyaul-examples' and libyaul-gdbstub's specs do), and LINKER_SCRIPT puts its folder first in ld's search,
+# so that name, and the files the script INCLUDEs, resolve there. With no SPECS, it replaces janus.specs'
+# `-T ldscripts/janus.x`. Either way, changing the script, or a specs file, links the program again.
+#
+#   saturn_add_asset(<name> <source>      # a program saturn_add_disc or saturn_add_program made, and the asset's file
 #   	FORMAT rgb555|pal4|pal8|tile4|tile8|sprite4|sprite8|sprite16
 #   	                                  # what satasset turns it into (tools/asset/satasset.c)
 #   	[NAME <symbol>]                   # default: the file's name without its extension
@@ -115,14 +141,14 @@ set(SATURN_PROGRAM_FLAGS_CXX
 # Not on saturn_program's interface: CMake writes a dependency's interface options after the target's own,
 # so there a program's -Os came before Janus's -O2, and the last -O wins (#100). saturn_add_disc puts these
 # on the program as its first own options, and what the program adds after that call comes after them. A
-# global property, as the three above (#99).
+# global property, as the three above (#99). libjanus's own flags are a property of their own: a program with
+# its own SPECS doesn't get them (#90), and one without gets them where it always had them.
 set_property(GLOBAL PROPERTY SATURN_PROGRAM_COMPILE_OPTIONS
 	"$<$<COMPILE_LANGUAGE:C,ASM>:-std=c11;-Wbad-function-cast>"
 	"$<$<COMPILE_LANGUAGE:CXX>:${SATURN_PROGRAM_FLAGS_CXX}>"
-	${SATURN_PROGRAM_FLAGS}
-	"$<IF:$<CONFIG:Debug>,${LIBJANUS_FLAGS_DEBUG},${LIBJANUS_FLAGS_RELEASE}>"
-	"-B${SATURN_JANUS_STAGE}/lib"
-	"-specs=janus.specs")
+	${SATURN_PROGRAM_FLAGS})
+set_property(GLOBAL PROPERTY SATURN_PROGRAM_JANUS_FLAGS
+	"$<IF:$<CONFIG:Debug>,${LIBJANUS_FLAGS_DEBUG},${LIBJANUS_FLAGS_RELEASE}>")
 if(NOT TARGET saturn_program)
 	add_library(saturn_program INTERFACE)
 	if(TARGET janus_stage)
@@ -141,20 +167,245 @@ if(NOT TARGET saturn_program)
 		-Wl,--gc-sections)
 endif()
 
-function(saturn_add_disc name)
-	cmake_parse_arguments(PARSE_ARGV 1 arg ""
-		"IP_TITLE;IP_VERSION;IP_RELEASE_DATE;IP_AREAS;IP_PERIPHERALS;IP_MASTER_STACK_ADDR;IP_SLAVE_STACK_ADDR;IP_1ST_READ_ADDR;IP_1ST_READ_SIZE"
-		"SOURCES;FILES;LIBRARIES;BUILTIN_ASSETS")
-	if(NOT arg_SOURCES)
-		message(FATAL_ERROR "saturn_add_disc(${name}): SOURCES is required")
+# A file linked into <program> as it is, between <symbol> and <symbol>_end: libjanus's BUILTIN_ASSETS (#89),
+# bin2o's three steps, with the toolchain's own programs, because the build runs no shell on any of Windows,
+# Linux and macOS. bin2o assembles a section header, links the file with ld --format binary through a linker
+# script that names the symbol, and sets the section's flags with objcopy. A function of its own so that a
+# file can also go into a program after saturn_add_disc made it (saturn_embed_m68k_program, #104). <caller>
+# names the public function in the errors.
+function(_saturn_builtin_asset caller program file symbol)
+	# bin2o's fixed values (sdk/janus/tools/bin2o/bin2o), set here and not at this file's top (#99).
+	set(_bin2o_aflags --fatal-warnings --isa=sh2 --big --reduce-memory-overheads) # bin2o's AFLAGS
+	set(_bin2o_arch elf32-sh) # bin2o's ARCH
+	set(_bin2o_section rodata) # bin2o's DATA_SECTION
+	set(_bin2o_section_flags alloc,load,data,readonly) # bin2o's objcopy flags
+	get_property(SATURN_AS GLOBAL PROPERTY SATURN_AS)
+	get_property(SATURN_LD GLOBAL PROPERTY SATURN_LD)
+
+	# The object is a custom command's output and a source of the program, and CMake gives the command's rule
+	# only to a target of the folder that adds it: so it is added from the program's own folder.
+	get_target_property(_source_dir ${program} SOURCE_DIR)
+	get_target_property(_binary_dir ${program} BINARY_DIR)
+	if(NOT CMAKE_CURRENT_SOURCE_DIR STREQUAL _source_dir)
+		message(FATAL_ERROR "${caller}(${program}): called from ${CMAKE_CURRENT_SOURCE_DIR}, and '${program}' "
+			"is made in ${_source_dir}: call it from the folder that makes the program")
 	endif()
-	if(arg_UNPARSED_ARGUMENTS)
-		message(FATAL_ERROR "saturn_add_disc(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
+	if(NOT symbol MATCHES "^[A-Za-z_][A-Za-z0-9_]*$")
+		message(FATAL_ERROR "${caller}(${program}): BUILTIN_ASSETS: '${symbol}' is not a C identifier")
+	endif()
+	get_target_property(_symbols ${program} SATURN_BUILTIN_SYMBOLS)
+	if(_symbols AND symbol IN_LIST _symbols)
+		message(FATAL_ERROR "${caller}(${program}): BUILTIN_ASSETS: '${symbol}' twice")
+	endif()
+	set_property(TARGET ${program} APPEND PROPERTY SATURN_BUILTIN_SYMBOLS "${symbol}")
+
+	set(_builtin "${_binary_dir}/${program}.builtin")
+	# .ALIGN 2 is SH gas's power of two, 4 bytes, so the section is 4-aligned and its size rounded up to 4, as
+	# bin2o's. file(CONFIGURE) rewrites it only when it changes, so the objects aren't rebuilt at every configure.
+	file(CONFIGURE OUTPUT "${_builtin}/align.s"
+		CONTENT ".SECTION \".${_bin2o_section}\"\n.ALIGN 2\n" @ONLY)
+	get_filename_component(_abs "${file}" ABSOLUTE BASE_DIR "${_source_dir}")
+	# bin2o's own linker script text.
+	file(CONFIGURE OUTPUT "${_builtin}/${symbol}.x"
+		CONTENT "SECTIONS\n{\n  .${_bin2o_section} :\n  {\n     _${symbol} = .;\n     *(.data);\n     _${symbol}_end = .;\n  }\n}\n" @ONLY)
+	add_custom_command(OUTPUT "${_builtin}/${symbol}.o"
+		COMMAND "${SATURN_AS}" ${_bin2o_aflags} -o "${_builtin}/${symbol}.align.o" "${_builtin}/align.s"
+		COMMAND "${SATURN_LD}" --no-warn-mismatch --format binary --oformat ${_bin2o_arch} "${file}"
+			--format ${_bin2o_arch} "${_builtin}/${symbol}.align.o" -o "${_builtin}/${symbol}.r.o"
+			-r -T "${_builtin}/${symbol}.x"
+		COMMAND "${CMAKE_OBJCOPY}" --set-section-flags ".${_bin2o_section}=${_bin2o_section_flags}"
+			"${_builtin}/${symbol}.r.o" "${_builtin}/${symbol}.o"
+		# ld is given the file as written, from the program's folder, as make gives it to bin2o, so ld's own
+		# _binary_ symbols get the same names.
+		WORKING_DIRECTORY "${_source_dir}"
+		DEPENDS "${_abs}" "${_builtin}/align.s" "${_builtin}/${symbol}.x"
+		COMMENT "Builtin asset ${symbol} of ${program}"
+		VERBATIM)
+	set_source_files_properties("${_builtin}/${symbol}.o" PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
+	# build.post.bin.mk adds each object to SH_SRCS, the program's link.
+	target_sources(${program} PRIVATE "${_builtin}/${symbol}.o")
+endfunction()
+
+# What saturn_add_disc and saturn_add_program share: the program, its files linked in, and its binary
+# (build.pre.mk and build.post.bin.mk). <caller> names the public function in the errors; the rest are its
+# arguments.
+function(_saturn_program caller name)
+	cmake_parse_arguments(PARSE_ARGV 2 arg "" "LINKER_SCRIPT" "SOURCES;LIBRARIES;BUILTIN_ASSETS;SPECS")
+	if(NOT arg_SOURCES)
+		message(FATAL_ERROR "${caller}(${name}): SOURCES is required")
 	endif()
 	list(LENGTH arg_BUILTIN_ASSETS _builtin_count)
 	math(EXPR _builtin_odd "${_builtin_count} % 2")
 	if(_builtin_odd)
-		message(FATAL_ERROR "saturn_add_disc(${name}): BUILTIN_ASSETS takes pairs: <file> <symbol>")
+		message(FATAL_ERROR "${caller}(${name}): BUILTIN_ASSETS takes pairs: <file> <symbol>")
+	endif()
+
+	set(_out "${CMAKE_CURRENT_BINARY_DIR}")
+	set(_bin "${_out}/${name}.bin")
+
+	# a. The program. The specs in build.post.bin.mk's order: SH_SPECS (janus.specs, janus-main.specs, or the
+	# program's own), then SH_CXX_SPECS; janus-main-c++.specs adds c++-support to the start files the specs
+	# before it set (%(old_startfile)), so it has to come last, on the target and not through the interface.
+	add_executable(${name} ${arg_SOURCES})
+	# build.post.bin.mk's SH_SRCS_S: .sx is assembly through the C preprocessor, which gcc's driver handles,
+	# and CMake's ASM takes .s and .S but not .sx, so the language is said (as libjanus.cmake does for its own).
+	foreach(_src IN LISTS arg_SOURCES)
+		if(_src MATCHES "\\.sx$")
+			set_source_files_properties("${_src}" PROPERTIES LANGUAGE ASM)
+		endif()
+	endforeach()
+	# Linked with gcc, C++ or not: build.post.bin.mk links every program with SH_LD, which build.pre.mk
+	# sets to gcc. CMake would link a program with C++ sources with g++, which adds -lstdc++ and -lm, and
+	# the toolchain has neither (#98); what a C++ program needs of them (operator new and delete,
+	# __cxa_pure_virtual) c++-support gives it. A C link of C++ sources still gets CMake's
+	# CMAKE_CXX_IMPLICIT_LINK_LIBRARIES, empty here: the compiler checks build a static library
+	# (sh2eb-elf.cmake), so CMake sees no link to read them from. sdk/tests/cxx_link.py fails if one shows up.
+	set_target_properties(${name} PROPERTIES SUFFIX ".elf" LINKER_LANGUAGE C)
+	target_link_libraries(${name} PRIVATE saturn_program)
+
+	# The program's own specs (#90): build.post.bin.mk passes SH_SPECS to every compile and to the link. A file
+	# that exists goes by its full path, since the compile and the link don't run in the program's folder; any
+	# other name is gcc's to find in the -B folders (the stage's lib/).
+	set(_specs "")
+	set(_spec_files "")
+	foreach(_spec IN LISTS arg_SPECS)
+		get_filename_component(_abs "${_spec}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+		if(EXISTS "${_abs}" AND NOT IS_DIRECTORY "${_abs}")
+			set(_spec "${_abs}")
+			list(APPEND _spec_files "${_abs}")
+		endif()
+		list(APPEND _specs "-specs=${_spec}")
+	endforeach()
+	# Janus's compile options as the program's first own ones: what the caller adds to it after this call
+	# comes after them on the compile line, so its own -O wins (#100). With its own specs, the specs are its
+	# compile, as in make, and libjanus's flags stay out (docs/decisions.md).
+	get_property(_options GLOBAL PROPERTY SATURN_PROGRAM_COMPILE_OPTIONS)
+	if(arg_SPECS)
+		target_compile_options(${name} PRIVATE "${_options}" "-B${SATURN_JANUS_STAGE}/lib" ${_specs})
+		if(_spec_files)
+			# A changed specs file compiles the program again, and links it again.
+			set_property(SOURCE ${arg_SOURCES} APPEND PROPERTY OBJECT_DEPENDS ${_spec_files})
+			set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS ${_spec_files})
+		endif()
+	else()
+		get_property(_janus_flags GLOBAL PROPERTY SATURN_PROGRAM_JANUS_FLAGS)
+		target_compile_options(${name} PRIVATE "${_options}" "${_janus_flags}" "-B${SATURN_JANUS_STAGE}/lib"
+			-specs=janus.specs)
+		set(_specs -specs=janus.specs)
+	endif()
+
+	# The program's own linker script (#90). gcc puts the link spec, and so its -T, ahead of every -L on ld's
+	# command line, and ld looks for a -T script, and for what it INCLUDEs, in the current folder and then
+	# only in the -L folders given before it (janus-stage.specs says the same of Janus's own scripts). A specs
+	# file of the program's own puts the script's folder there: in front of the program's specs' link spec,
+	# which names the script; with none, in place of janus.specs' -T ldscripts/janus.x.
+	if(arg_LINKER_SCRIPT)
+		get_filename_component(_ld "${arg_LINKER_SCRIPT}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+		if(NOT EXISTS "${_ld}" OR IS_DIRECTORY "${_ld}")
+			message(FATAL_ERROR "${caller}(${name}): LINKER_SCRIPT: no file ${_ld}")
+		endif()
+		get_filename_component(_ld_dir "${_ld}" DIRECTORY)
+		# In gcc's spec language a space ends an argument and % starts a directive; a backslash makes the
+		# character after it an ordinary one (gcc.cc's do_spec_1), so a folder with spaces stays one argument.
+		foreach(_var IN ITEMS _ld _ld_dir)
+			string(REPLACE "\\" "\\\\" _escaped "${${_var}}")
+			string(REPLACE "%" "\\%" _escaped "${_escaped}")
+			string(REPLACE " " "\\ " ${_var}_spec "${_escaped}")
+		endforeach()
+		if(arg_SPECS)
+			set(_link "%rename link saturn_program_link\n\n*link:\n-L${_ld_dir_spec} %(saturn_program_link)\n")
+		else()
+			set(_link "*link:\n-L${_ld_dir_spec} -T ${_ld_spec}\n")
+		endif()
+		# Written as it is (file(CONFIGURE) would read an @NAME@ in the path as a variable), and only when it
+		# changes, so the program isn't linked again at every configure.
+		set(_ld_specs "${_out}/${name}.ld.specs")
+		set(_content "# Written by saturn.cmake for ${name}: its LINKER_SCRIPT, ${_ld} (#90).\n\n${_link}")
+		set(_old "")
+		if(EXISTS "${_ld_specs}")
+			file(READ "${_ld_specs}" _old)
+		endif()
+		if(NOT _old STREQUAL _content)
+			file(WRITE "${_ld_specs}" "${_content}")
+		endif()
+		list(APPEND _specs "-specs=${_ld_specs}")
+		#? A file the script INCLUDEs is no dependency of the link: changing it alone doesn't link again.
+		#? ld's --dependency-file would name them; not used yet. Meanwhile a program names them in LINK_DEPENDS.
+		set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS "${_ld}" "${_ld_specs}")
+	endif()
+	# janus-stage.specs wraps the link spec of the specs before it (it says why): Janus's scripts, which a
+	# program's own may INCLUDE (ldscripts/janus-c++.x), resolve in the stage.
+	list(APPEND _specs "-specs=${CMAKE_CURRENT_FUNCTION_LIST_DIR}/janus-stage.specs")
+	if(NOT arg_SPECS)
+		list(APPEND _specs -specs=janus-main.specs)
+	endif()
+	# build.post.bin.mk's SH_SRCS_CXX: .cxx, .cpp, .cc and .C, which CMake compiles as C++ too. MATCHES is
+	# case-sensitive, so .c stays C.
+	foreach(_src IN LISTS arg_SOURCES)
+		if(_src MATCHES "\\.(cxx|cpp|cc|C)$")
+			list(APPEND _specs -specs=janus-main-c++.specs)
+			break()
+		endif()
+	endforeach()
+	target_link_options(${name} PRIVATE ${_specs} "-Wl,-Map,${_out}/${name}.map")
+
+	# The optional libraries (#71), as each one's build.<name>.mk gives it to a program: -l<name>, and
+	# -I include/<name> when the library installs its headers in a folder of its own (tga, bcl, mic3d).
+	# The -l goes on the link line ahead of the -ljanus janus-main.specs adds, which the libraries need.
+	foreach(_lib IN LISTS arg_LIBRARIES)
+		if(TARGET janus_${_lib})
+			add_dependencies(${name} janus_${_lib})
+		elseif(NOT EXISTS "${SATURN_JANUS_STAGE}/lib/lib${_lib}.a")
+			message(FATAL_ERROR "${caller}(${name}): Janus has no library '${_lib}' "
+				"(no lib${_lib}.a in ${SATURN_JANUS_STAGE}/lib)")
+		endif()
+		if(IS_DIRECTORY "${SATURN_JANUS_STAGE}/include/${_lib}")
+			target_include_directories(${name} PRIVATE "${SATURN_JANUS_STAGE}/include/${_lib}")
+		endif()
+		target_link_libraries(${name} PRIVATE "-l${_lib}")
+	endforeach()
+
+	# a2. The program's files linked as they are (#89).
+	if(arg_BUILTIN_ASSETS)
+		math(EXPR _builtin_last "${_builtin_count} - 1")
+		foreach(_i RANGE 0 ${_builtin_last} 2)
+			list(GET arg_BUILTIN_ASSETS ${_i} _file)
+			math(EXPR _j "${_i} + 1")
+			list(GET arg_BUILTIN_ASSETS ${_j} _symbol)
+			_saturn_builtin_asset(${caller} ${name} "${_file}" "${_symbol}")
+		endforeach()
+	endif()
+
+	# b. The binary: the program's sections from the lowest address its linker script gives them; on a disc,
+	# what the IP.BIN's loader reads to IP_1ST_READ_ADDR.
+	add_custom_command(OUTPUT "${_bin}"
+		COMMAND "${CMAKE_OBJCOPY}" -O binary "$<TARGET_FILE:${name}>" "${_bin}"
+		DEPENDS ${name}
+		COMMENT "Binary ${name}.bin"
+		VERBATIM)
+endfunction()
+
+function(saturn_add_program name)
+	cmake_parse_arguments(PARSE_ARGV 1 arg "" "LINKER_SCRIPT" "SOURCES;LIBRARIES;BUILTIN_ASSETS;SPECS")
+	if(arg_UNPARSED_ARGUMENTS)
+		message(FATAL_ERROR "saturn_add_program(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
+	endif()
+	set(_args SOURCES ${arg_SOURCES} LIBRARIES ${arg_LIBRARIES} BUILTIN_ASSETS ${arg_BUILTIN_ASSETS} SPECS ${arg_SPECS})
+	# A one-value keyword with nothing after it is a warning (CMP0174), so LINKER_SCRIPT goes only when given.
+	if(arg_LINKER_SCRIPT)
+		list(APPEND _args LINKER_SCRIPT "${arg_LINKER_SCRIPT}")
+	endif()
+	_saturn_program(saturn_add_program ${name} ${_args})
+	# build.post.bin.mk's last step: the binary, and nothing after it.
+	add_custom_target(${name}_bin ALL DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/${name}.bin")
+endfunction()
+
+function(saturn_add_disc name)
+	cmake_parse_arguments(PARSE_ARGV 1 arg ""
+		"LINKER_SCRIPT;IP_TITLE;IP_VERSION;IP_RELEASE_DATE;IP_AREAS;IP_PERIPHERALS;IP_MASTER_STACK_ADDR;IP_SLAVE_STACK_ADDR;IP_1ST_READ_ADDR;IP_1ST_READ_SIZE"
+		"SOURCES;FILES;LIBRARIES;BUILTIN_ASSETS;SPECS")
+	if(arg_UNPARSED_ARGUMENTS)
+		message(FATAL_ERROR "saturn_add_disc(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
 	endif()
 	foreach(_pair IN ITEMS "IP_TITLE=${name}" "IP_VERSION=V1.000" "IP_RELEASE_DATE=19940101"
 			"IP_AREAS=JTUBKAEL" "IP_PERIPHERALS=JAMKST" "IP_MASTER_STACK_ADDR=0x06004000"
@@ -179,113 +430,18 @@ function(saturn_add_disc name)
 	set(_iso "${_out}/${name}.iso")
 	set(_cue "${_out}/${name}.cue")
 
-	# a. The program. The specs in build.post.bin.mk's order: SH_SPECS (janus.specs, janus-main.specs),
-	# then SH_CXX_SPECS; janus-main-c++.specs adds c++-support to the start files janus-main.specs set
-	# (%(old_startfile)), so it has to come last, on the target and not through the interface.
-	add_executable(${name} ${arg_SOURCES})
-	# Linked with gcc, C++ or not: build.post.bin.mk links every program with SH_LD, which build.pre.mk
-	# sets to gcc. CMake would link a program with C++ sources with g++, which adds -lstdc++ and -lm, and
-	# the toolchain has neither (#98); what a C++ program needs of them (operator new and delete,
-	# __cxa_pure_virtual) c++-support gives it. A C link of C++ sources still gets CMake's
-	# CMAKE_CXX_IMPLICIT_LINK_LIBRARIES, empty here: the compiler checks build a static library
-	# (sh2eb-elf.cmake), so CMake sees no link to read them from. sdk/tests/cxx_link.py fails if one shows up.
-	set_target_properties(${name} PROPERTIES SUFFIX ".elf" LINKER_LANGUAGE C)
-	target_link_libraries(${name} PRIVATE saturn_program)
-	# Janus's compile options as the program's first own ones: what the caller adds to it after this call
-	# comes after them on the compile line, so its own -O wins (#100).
-	get_property(_options GLOBAL PROPERTY SATURN_PROGRAM_COMPILE_OPTIONS)
-	target_compile_options(${name} PRIVATE "${_options}")
-	# janus-stage.specs goes right after janus.specs, whose link spec it wraps (it says why).
-	set(_specs -specs=janus.specs "-specs=${CMAKE_CURRENT_FUNCTION_LIST_DIR}/janus-stage.specs"
-		-specs=janus-main.specs)
-	# build.post.bin.mk's SH_SRCS_CXX: .cxx, .cpp, .cc and .C, which CMake compiles as C++ too. MATCHES is
-	# case-sensitive, so .c stays C.
-	foreach(_src IN LISTS arg_SOURCES)
-		if(_src MATCHES "\\.(cxx|cpp|cc|C)$")
-			list(APPEND _specs -specs=janus-main-c++.specs)
-			break()
-		endif()
-	endforeach()
+	# a, a2 and b: the program and its binary.
+	set(_args SOURCES ${arg_SOURCES} LIBRARIES ${arg_LIBRARIES} BUILTIN_ASSETS ${arg_BUILTIN_ASSETS} SPECS ${arg_SPECS})
+	# A one-value keyword with nothing after it is a warning (CMP0174), so LINKER_SCRIPT goes only when given.
+	if(arg_LINKER_SCRIPT)
+		list(APPEND _args LINKER_SCRIPT "${arg_LINKER_SCRIPT}")
+	endif()
+	_saturn_program(saturn_add_disc ${name} ${_args})
 	# The stacks' tops are the IP.BIN's (ip.bin.mk's SH_DEFSYMS): crt0.sx loads ___master_stack and the
 	# slave's entry ___slave_stack, and nothing else defines them.
-	target_link_options(${name} PRIVATE ${_specs} "-Wl,-Map,${_out}/${name}.map"
+	target_link_options(${name} PRIVATE
 		"-Wl,--defsym=___master_stack=${arg_IP_MASTER_STACK_ADDR}"
 		"-Wl,--defsym=___slave_stack=${arg_IP_SLAVE_STACK_ADDR}")
-
-	# The optional libraries (#71), as each one's build.<name>.mk gives it to a program: -l<name>, and
-	# -I include/<name> when the library installs its headers in a folder of its own (tga, bcl, mic3d).
-	# The -l goes on the link line ahead of the -ljanus janus-main.specs adds, which the libraries need.
-	foreach(_lib IN LISTS arg_LIBRARIES)
-		if(TARGET janus_${_lib})
-			add_dependencies(${name} janus_${_lib})
-		elseif(NOT EXISTS "${SATURN_JANUS_STAGE}/lib/lib${_lib}.a")
-			message(FATAL_ERROR "saturn_add_disc(${name}): Janus has no library '${_lib}' "
-				"(no lib${_lib}.a in ${SATURN_JANUS_STAGE}/lib)")
-		endif()
-		if(IS_DIRECTORY "${SATURN_JANUS_STAGE}/include/${_lib}")
-			target_include_directories(${name} PRIVATE "${SATURN_JANUS_STAGE}/include/${_lib}")
-		endif()
-		target_link_libraries(${name} PRIVATE "-l${_lib}")
-	endforeach()
-
-	# a2. The program's files linked as they are (#89): bin2o's three steps, with the toolchain's own
-	# programs, because the build runs no shell on any of Windows, Linux and macOS. bin2o assembles a
-	# section header, links the file with ld --format binary through a linker script that names the
-	# symbol, and sets the section's flags with objcopy.
-	if(arg_BUILTIN_ASSETS)
-		# bin2o's fixed values (sdk/janus/tools/bin2o/bin2o).
-		set(_bin2o_aflags --fatal-warnings --isa=sh2 --big --reduce-memory-overheads) # bin2o's AFLAGS
-		set(_bin2o_arch elf32-sh) # bin2o's ARCH
-		set(_bin2o_section rodata) # bin2o's DATA_SECTION
-		set(_bin2o_section_flags alloc,load,data,readonly) # bin2o's objcopy flags
-		set(_builtin "${_out}/${name}.builtin")
-		# .ALIGN 2 is SH gas's power of two, 4 bytes, so the section is 4-aligned and its size rounded up
-		# to 4, as bin2o's. file(CONFIGURE) rewrites it only when it changes, so the objects aren't
-		# rebuilt at every configure.
-		file(CONFIGURE OUTPUT "${_builtin}/align.s"
-			CONTENT ".SECTION \".${_bin2o_section}\"\n.ALIGN 2\n" @ONLY)
-		set(_symbols "")
-		math(EXPR _builtin_last "${_builtin_count} - 1")
-		foreach(_i RANGE 0 ${_builtin_last} 2)
-			list(GET arg_BUILTIN_ASSETS ${_i} _file)
-			math(EXPR _j "${_i} + 1")
-			list(GET arg_BUILTIN_ASSETS ${_j} _symbol)
-			if(NOT _symbol MATCHES "^[A-Za-z_][A-Za-z0-9_]*$")
-				message(FATAL_ERROR "saturn_add_disc(${name}): BUILTIN_ASSETS: '${_symbol}' is not a C identifier")
-			endif()
-			if(_symbol IN_LIST _symbols)
-				message(FATAL_ERROR "saturn_add_disc(${name}): BUILTIN_ASSETS: '${_symbol}' twice")
-			endif()
-			list(APPEND _symbols "${_symbol}")
-			get_filename_component(_abs "${_file}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
-			# bin2o's own linker script text.
-			file(CONFIGURE OUTPUT "${_builtin}/${_symbol}.x"
-				CONTENT "SECTIONS\n{\n  .${_bin2o_section} :\n  {\n     _${_symbol} = .;\n     *(.data);\n     _${_symbol}_end = .;\n  }\n}\n" @ONLY)
-			add_custom_command(OUTPUT "${_builtin}/${_symbol}.o"
-				COMMAND "${SATURN_AS}" ${_bin2o_aflags} -o "${_builtin}/${_symbol}.align.o" "${_builtin}/align.s"
-				COMMAND "${SATURN_LD}" --no-warn-mismatch --format binary --oformat ${_bin2o_arch} "${_file}"
-					--format ${_bin2o_arch} "${_builtin}/${_symbol}.align.o" -o "${_builtin}/${_symbol}.r.o"
-					-r -T "${_builtin}/${_symbol}.x"
-				COMMAND "${CMAKE_OBJCOPY}" --set-section-flags ".${_bin2o_section}=${_bin2o_section_flags}"
-					"${_builtin}/${_symbol}.r.o" "${_builtin}/${_symbol}.o"
-				# ld is given the file as written, from the program's folder, as make gives it to bin2o,
-				# so ld's own _binary_ symbols get the same names.
-				WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-				DEPENDS "${_abs}" "${_builtin}/align.s" "${_builtin}/${_symbol}.x"
-				COMMENT "Builtin asset ${_symbol} of ${name}"
-				VERBATIM)
-			set_source_files_properties("${_builtin}/${_symbol}.o" PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
-			# build.post.bin.mk adds each object to SH_SRCS, the program's link.
-			target_sources(${name} PRIVATE "${_builtin}/${_symbol}.o")
-		endforeach()
-	endif()
-
-	# b. The binary the IP.BIN's loader reads to 0x06004000.
-	add_custom_command(OUTPUT "${_bin}"
-		COMMAND "${CMAKE_OBJCOPY}" -O binary "$<TARGET_FILE:${name}>" "${_bin}"
-		DEPENDS ${name}
-		COMMENT "Binary ${name}.bin"
-		VERBATIM)
 
 	# c. The IP.BIN: libjanus's ip.sx filled in as make-ip fills it, assembled and linked with ip.specs
 	# (ip.x makes it a raw binary at 0x06002000). Its .incbin files (blobs/sys_*.bin) are found through
@@ -364,7 +520,7 @@ endfunction()
 function(saturn_add_asset name source)
 	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_FLIP" "FORMAT;NAME;CELL;FRAME" "")
 	if(NOT TARGET ${name})
-		message(FATAL_ERROR "saturn_add_asset(${name}): no program '${name}'; call saturn_add_disc first")
+		message(FATAL_ERROR "saturn_add_asset(${name}): no program '${name}'; call saturn_add_disc or saturn_add_program first")
 	endif()
 	if(NOT arg_FORMAT)
 		message(FATAL_ERROR "saturn_add_asset(${name}): FORMAT is required")

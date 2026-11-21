@@ -161,6 +161,20 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   opaque word carries bit 15, which the VDP1's lookup table mode passes on as an RGB pixel (htmlsaturn
   vdp1.js). The end codes (dot 15 at 4 bits, 255 at 8) are colours like any other: a program that draws a
   sheet using them turns the end codes off (ECD).
+- **A program with its own specs gets no libjanus flags** (21-11-2026, #90). `saturn_add_disc` gives
+  every program libjanus's Release (or Debug) flags before its own (#100), so that a program that sets
+  none keeps the binary it had. A program with `SPECS` is new, and in make its specs are its whole
+  compile: `build.post.bin.mk` passes `SH_SPECS` and the program's `SH_CFLAGS`, nothing of libjanus's
+  `env.mk`. So `SPECS` replaces `janus.specs` and the libjanus flags both; build.pre.mk's warnings and
+  `-std` stay, as for every program. `-flto` is not one of those flags: `janus.specs` adds it, so a
+  program whose specs don't (libyaul-examples' `overlay.specs`, libyaul-gdbstub's `gdbstub.specs`)
+  compiles without it, as in make, and its linker script can place sections by object file.
+- **A program's linker script reaches ld through a specs file of its own** (21-11-2026, #90). gcc
+  writes the link spec, and so its `-T`, ahead of every `-L`, and ld looks for a `-T` script and its
+  INCLUDEs only in the current folder and the `-L` folders before it (`janus-stage.specs` hit the same
+  for Janus's scripts). `LINKER_SCRIPT` writes `<program>.ld.specs`, which puts the script's folder in a
+  `-L` in front of the link spec (with `SPECS`, which name the script) or replaces janus.specs' `-T`
+  (without). Spaces are kept in one argument with gcc's own escape, a backslash.
 
 ## Hardware on the bench
 

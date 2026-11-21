@@ -1,0 +1,37 @@
+# Name:         own.specs
+# Description:  sdk/tests/program_specs.py's own specs, in libyaul-gdbstub's gdbstub.specs' shape: the SH-2's
+#               compile, no start files and no libraries, and a link spec that names the program's linker
+#               script by a relative name, as libyaul-examples' and libyaul-gdbstub's do.
+# Version:      0.1.0
+# Created:      21-11-2026
+# Modified:     21-11-2026
+# Author:       Sebastian Toyos
+
+%rename asm old_asm
+*asm:
+%(old_asm) \
+--isa=sh2 \
+--big \
+--reduce-memory-overheads
+
+%rename cc1 old_cc1
+*cc1:
+%(old_cc1) \
+-m2 \
+-mb \
+-ffreestanding \
+-ffunction-sections \
+-fdata-sections
+
+*startfile:
+
+
+*endfile:
+
+
+*lib:
+
+
+%rename link old_link
+*link:
+-T ./own.x
