@@ -495,11 +495,20 @@ extern void smpc_peripheral_racing_port(uint8_t port,
     smpc_peripheral_racing_t *racing);
 extern const smpc_peripheral_port_t *smpc_peripheral_raw_port(uint8_t port);
 
-// The INTBACK is issued by VBLANK-IN's handler (vdp_sync.c), inside the window the SMPC asks for
-// without acquisition time optimization: from 300 us before VBLANK-IN to VBLANK-OUT (ST-169, "Operations
-// when Peripheral Data Collection Time Is Not Optimized"). A program calls smpc_peripheral_process() once
-// per frame to parse the last collection; it returns false when no new collection has arrived since the
-// last call (#36).
+// libyaul declared smpc_peripheral_intback_issue() here, and a program called it from its own
+// VBLANK-OUT handler before smpc_peripheral_process(); it asked for both ports in 255-byte mode with
+// acquisition time optimized. Janus has no such call (#97): the INTBACK is Janus's own job (#36).
+// VBLANK-IN's handler (vdp_sync.c) calls __smpc_peripheral_vblank_in(), which issues it every frame once
+// the last collection has been processed and SF says the SMPC is free, setting SF before the command
+// (ST-169 section 2.2). It asks for peripheral data and the SMPC status, each port in 255-byte mode
+// (15-byte behind a 6-player multitap, ST-169 table 3.9), acquisition time not optimized. Not optimized,
+// the INTBACK may go out anywhere from 300 us before VBLANK-IN to VBLANK-OUT (ST-169, "Operations when
+// Peripheral Data Collection Time Is Not Optimized"), and VBLANK-IN's handler runs inside that window
+// every frame, so no program has to place it. A call kept for libyaul's programs would either do nothing,
+// hiding that the request moved, or send a second INTBACK in the same frame.
+//
+// A program calls smpc_peripheral_process() once per frame to parse the last collection; it returns false
+// when no new collection has arrived since the last call (#36).
 extern bool smpc_peripheral_process(void);
 
 __END_DECLS

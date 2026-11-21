@@ -178,6 +178,13 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   for Janus's scripts). `LINKER_SCRIPT` writes `<program>.ld.specs`, which puts the script's folder in a
   `-L` in front of the link spec (with `SPECS`, which name the script) or replaces janus.specs' `-T`
   (without). Spaces are kept in one argument with gcc's own escape, a backslash.
+- **No legacy API: libyaul's `smpc_peripheral_intback_issue()` is not in Janus** (Sebas, 21-11-2026,
+  #97). Since #36, Janus sends the SMPC's INTBACK itself from VBLANK-IN's handler, every frame, with
+  acquisition time not optimized, and a program only calls `smpc_peripheral_process()`. A call kept for
+  libyaul's programs would either do nothing, hiding that the request moved, or send a second INTBACK in
+  the same frame; a `deprecated` one would keep the old API alive. libyaul's programs are changed the way
+  a port to Janus would change them: the compile test of libyaul-examples (`sdk/tests/examples.py`,
+  `JANUS_API`) removes the call from their sources and names the difference in its table.
 
 ## Hardware on the bench
 
