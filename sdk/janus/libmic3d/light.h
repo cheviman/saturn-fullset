@@ -74,7 +74,10 @@ __light_gst_get(gst_slot_t gst_slot)
 }
 
 void __light_init(void);
+bool __light_enabled(void);
 void __light_transform(light_polygon_processor_t *processor);
+void __light_vertex_channels(const fix16_vec3_t *vertex_normal,
+    fix16_t *channels);
 void __light_gst_put(void);
 
 #endif /* _MIC3D_LIGHT_H_ */

@@ -7,8 +7,10 @@
 #               --control moves one vertex or swaps two faces in the dumped list, and the check must fail
 #               naming the table. --light-case (#110) checks a lit disc: each face's Gouraud table libmic3d
 #               worked out, against the lights and normals of scene.h; --control gouraud_wrapped puts a
-#               wrapped channel where a vertex faces away from every light.
-# Version:      0.2.0
+#               wrapped channel where a vertex faces away from every light. --near-case (#112) checks a near
+#               disc: the near floor of scene.h cut by the near plane, each cut face's quads, and the Gouraud
+#               tables libmic3d works out for a cut Gouraud face.
+# Version:      0.3.0
 # Created:      21-11-2026
 # Modified:     21-11-2026
 # Author:       Sebastian Toyos
@@ -53,15 +55,21 @@ GST_TABLE_WORDS = 4
 CONTROLS = ("vertex_moved", "faces_swapped", "gouraud_wrapped")
 # scene.h's scene_light_cases columns, and its directions as fix16 (65536 is 1.0).
 LIGHT_CASE_LIGHTING, LIGHT_CASE_MASK = 0, 1
+# scene.h's scene_near_cases columns (#112): the near floor's z, the light case or SCENE_NEAR_UNLIT.
+NEAR_CASE_Z, NEAR_CASE_LIGHT_CASE = 0, 1
 FIX16_ONE = 65536
 
 
-def scene_at(s, frame, light_case=None):
+def scene_at(s, frame, light_case=None, near_case=None):
 	"""projection.project's scene from scene.h's values at one frame; with light_case, a row of
-	scene_light_cases, its lighting too."""
+	scene_light_cases, its lighting too; with near_case, a row of scene_near_cases (#112), the near floor
+	too, at the row's z, as main.c draws it after the scene's own meshes."""
 	meshes = []
-	for m in range(s["MESH_COUNT"]):
-		row = s["meshes"][m * s["MESH_FIELDS"]:(m + 1) * s["MESH_FIELDS"]]
+	rows = list(range(s["MESH_COUNT"])) + ([s["NEAR_MESH"]] if near_case is not None else [])
+	for m in rows:
+		row = list(s["meshes"][m * s["MESH_FIELDS"]:(m + 1) * s["MESH_FIELDS"]])
+		if m == s["NEAR_MESH"]:
+			row[MESH_TZ] = s["near_cases"][near_case * s["NEAR_CASE_FIELDS"] + NEAR_CASE_Z]
 		first = row[MESH_FIRST_POINT]
 		points = [tuple(s["points"][(first + i) * POINT_FIELDS:(first + i + 1) * POINT_FIELDS])
 			for i in range(row[MESH_POINT_COUNT])]
@@ -84,7 +92,10 @@ def scene_at(s, frame, light_case=None):
 	return {"fov": s["FOV_ANGLE"], "near_level": s["NEAR_LEVEL"], "far_level": s["FAR_LEVEL"],
 		"sort_count": s["SORT_LIST_COUNT"], "camera": camera, "gst_vram": s["GST_VRAM"],
 		"textures": [(s["TEXTURE_VRAM"], s["TEXTURE_WIDTH"], s["TEXTURE_HEIGHT"])], "meshes": meshes,
-		"lighting": scene_lighting(s, light_case)}
+		"lighting": scene_lighting(s, light_case),
+		"gouraud_tables": [tuple(s["gouraud"][t * GST_TABLE_WORDS:(t + 1) * GST_TABLE_WORDS])
+			for t in range(s["GST_COUNT"])],
+		"light_vram": s["LIGHT_GST_VRAM"]}
 
 
 def _chk(name, offset, value, mask=0xFFFF):
@@ -384,6 +395,10 @@ def _box_inside_quad(corners, quad_vertices, margin):
 	"""
 	orientation = _orientation(_quad_signed_area(quad_vertices))
 	for edge in _quad_edges(quad_vertices):
+		# A triangle's repeated corner (a near cut's quad, #112) is an edge of no length and no side:
+		# its other three edges bound it. A quad with no area is refused before (MIN_QUAD_AREA).
+		if edge[0] == edge[1]:
+			continue
 		for corner in corners:
 			if _inward_distance(corner, edge, orientation) < margin:
 				return False
@@ -442,11 +457,15 @@ def _quad_edges(vertices):
 
 
 def _edge_normals(vertices):
-	"""One perpendicular per edge; these are the separating axes a quad contributes."""
+	"""One perpendicular per edge; these are the separating axes a quad contributes. An edge of no
+	length, the repeated corner of a triangle (a near cut's quad, #112), gives none: its axis (0, 0)
+	puts both shapes on one point, which _separated would take for a gap."""
 	normals = []
 	for start, end in _quad_edges(vertices):
 		ex = end[0] - start[0]
 		ey = end[1] - start[1]
+		if ex == 0 and ey == 0:
+			continue
 		normals.append((-ey, ex))
 	return normals
 
@@ -538,8 +557,9 @@ def light_case_refusal(s, proj, light_case):
 	mask = s["light_cases"][light_case * s["LIGHT_CASE_FIELDS"] + LIGHT_CASE_MASK]
 	if bin(mask).count("1") >= 2 and not any(max(e["sum"]) > projection.CHANNEL_MAX for e in entries):
 		missing.append("no drawn corner is lit past 31")
-	if len(proj["faces"]) > s["LIGHT_GST_COUNT"]:
-		missing.append("%d drawn faces, the Gouraud partition holds %d" % (len(proj["faces"]), s["LIGHT_GST_COUNT"]))
+	tables = sum(1 for f in proj["faces"] if f["light_slot"] is not None)
+	if tables > s["LIGHT_GST_COUNT"]:
+		missing.append("%d tables of libmic3d's own, the Gouraud partition holds %d" % (tables, s["LIGHT_GST_COUNT"]))
 	return "; ".join(missing) if missing else None
 
 
@@ -554,9 +574,12 @@ def light_checks(vram, s, proj):
 		words = [word(base, k) for k in range(4)]
 		return None if all(w == s["LIGHT_GST_FILL"] for w in words) else words
 	fails = []
-	if proj["lit"]:
-		for f in proj["faces"]:
-			slot = f["table"] - projection.FIRST_TABLE
+	# The faces with a table of libmic3d's own: with lights on every drawn face, with lights off the quads
+	# of a cut Gouraud face (#112).
+	tabled = [f for f in proj["faces"] if f["light_slot"] is not None]
+	if tabled:
+		for f in tabled:
+			slot = f["light_slot"]
 			base = s["LIGHT_GST_VRAM"] + slot * GOURAUD_TABLE_BYTES
 			bad = []
 			for k, letter in enumerate("ABCD"):
@@ -573,8 +596,9 @@ def light_checks(vram, s, proj):
 				fails.append("FAIL VDP1 Gouraud table %d (%s) %s" % (slot, f["name"], "; ".join(bad)))
 			else:
 				print("ok   VDP1 Gouraud table %d (%s)" % (slot, f["name"]))
-		for slot in range(len(proj["faces"]), s["LIGHT_GST_COUNT"]):
-			words = fill_fail(slot)
+		used = set(f["light_slot"] for f in tabled)
+		for slot in range(s["LIGHT_GST_COUNT"]):
+			words = None if slot in used else fill_fail(slot)
 			if words:
 				fails.append("FAIL VDP1 Gouraud table %d: libmic3d wrote %s where no face is drawn"
 					% (slot, " ".join("0x%04X" % w for w in words)))
@@ -587,14 +611,16 @@ def light_checks(vram, s, proj):
 				fails.append("FAIL VDP1 Gouraud table %d: libmic3d wrote %s where it lights nothing"
 					% (slot, " ".join("0x%04X" % w for w in words)))
 		if not written:
-			print("ok   VDP1 Gouraud tables: libmic3d wrote none (lighting off or no light on)")
+			print("ok   VDP1 Gouraud tables: libmic3d wrote none (lighting off or no light on, no cut Gouraud face)")
 	return fails
 
 
 def apply_gouraud_control(vram, s, proj):
 	"""vram with a wrapped colour put in a corner that faces away, and the FAIL text it must trigger."""
 	for f in proj["faces"]:
-		slot = f["table"] - projection.FIRST_TABLE
+		if f["light_slot"] is None:
+			continue
+		slot = f["light_slot"]
 		base = s["LIGHT_GST_VRAM"] + slot * GOURAUD_TABLE_BYTES
 		for k, letter in enumerate("ABCD"):
 			e = f["gouraud"][k]
@@ -619,6 +645,9 @@ def main(argv):
 	which.add_argument("--light-case", type=int,
 		help="a lit disc (#110): the row of scene_light_cases it was built with (its MIC3D_LIGHT_CASE); "
 		"the frame is scene.h's SCENE_LIGHT_FRAME_INDEX")
+	which.add_argument("--near-case", type=int,
+		help="a near disc (#112): the row of scene_near_cases it was built with (its MIC3D_NEAR_CASE); the "
+		"frame is scene.h's SCENE_NEAR_FRAME_INDEX, the light case the row's")
 	parser.add_argument("--bios", help="us, eur, jp or a BIOS path")
 	parser.add_argument("--out", help="output directory (default: <disc folder>/<disc stem>.mic3d)")
 	parser.add_argument("--scene", help="scene.h (default: beside this script)")
@@ -628,10 +657,19 @@ def main(argv):
 
 	here = pathlib.Path(__file__).resolve().parent
 	s = chipcheck.read_scene(str(pathlib.Path(args.scene) if args.scene else here / "scene.h"))
-	frame_index = s["LIGHT_FRAME_INDEX"] if args.light_case is not None else args.frame_index
+	light_case = args.light_case
+	if args.near_case is not None:
+		frame_index = s["NEAR_FRAME_INDEX"]
+		light_case = s["near_cases"][args.near_case * s["NEAR_CASE_FIELDS"] + NEAR_CASE_LIGHT_CASE]
+		if light_case == s["NEAR_UNLIT"]:
+			light_case = None
+	elif light_case is not None:
+		frame_index = s["LIGHT_FRAME_INDEX"]
+	else:
+		frame_index = args.frame_index
 	frame = s["frames"][frame_index]
 	try:
-		proj = projection.project(scene_at(s, frame, args.light_case))
+		proj = projection.project(scene_at(s, frame, light_case, args.near_case))
 	except projection.Undecidable as e:
 		print("mic3d: the scene can't be decided at frame %d: %s" % (frame, e))
 		return 2
@@ -641,21 +679,25 @@ def main(argv):
 		print("cull %-10s %s" % (cull + ":", ", ".join(proj["culled"][cull]) or "none"))
 	print("drawn: %s" % ", ".join("%s (table %d, depth %s)" % (f["name"], f["table"], "/".join(map(str, f["depth"])))
 		for f in proj["faces"]))
-	# The scene must hit every cull it can be asked about, and no face may reach the near plane (#112).
+	cut = sorted(set(f["name"].rsplit(" piece ", 1)[0] for f in proj["faces"] if f["piece"] is not None))
+	print("cut by the near plane: %s" % (", ".join(cut) or "none"))
+	# The scene must hit every cull it can be asked about, and outside a near disc no face may reach the
+	# near plane: the near floor is what tests the cut (#112).
 	missing = [c for c in ("back face", "far", "off screen") if not proj["culled"][c]]
-	if missing or proj["culled"]["near"]:
+	reaching = [] if args.near_case is not None else proj["culled"]["near"] + cut
+	if missing or reaching:
 		print("mic3d: the scene does not test the culls at frame %d: %s" % (frame, "; ".join(
 			["no face goes to the %s cull" % c for c in missing]
-			+ ["%s crosses the near plane (#112)" % n for n in proj["culled"]["near"]])))
+			+ ["%s crosses the near plane, which only the near discs test (#112)" % n for n in reaching])))
 		return 2
 
 	disc = pathlib.Path(args.cue)
 	out = pathlib.Path(args.out) if args.out else disc.resolve().parent / (disc.stem + ".mic3d")
 	out.mkdir(parents=True, exist_ok=True)
-	if args.light_case is not None:
-		refused = light_case_refusal(s, proj, args.light_case)
+	if light_case is not None:
+		refused = light_case_refusal(s, proj, light_case)
 		if refused:
-			print("mic3d: light case %d does not test the lighting: %s" % (args.light_case, refused))
+			print("mic3d: light case %d does not test the lighting: %s" % (light_case, refused))
 			return 2
 	if args.control == "gouraud_wrapped" and not proj["lit"]:
 		print("mic3d: --control gouraud_wrapped needs a lit disc (--light-case with lighting and a light on)")

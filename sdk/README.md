@@ -137,6 +137,31 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_light2.cue --light-case 2 --control gouraud_wrapped --out build/sdk/tests/mic3d/gouraud_wrapped
    ```
 
+   The near discs (#112), `mic3d_near0` to `mic3d_near5`, add a floor of three quads (untextured, Gouraud,
+   textured) just under the camera, one row of `scene_near_cases` each: at three depths the near plane
+   cuts its quads, and libmic3d must send what is left of each, cut by the near plane and by the guard
+   planes that keep it inside the VDP1's coordinates, as quads of their own; then lit by light case 0;
+   then the two controls, the floor entirely in front of the plane, which comes out as before #112, and
+   entirely behind it, culled. `--near-case` checks the cut quads as every other face (`projection.py`
+   cuts in floating point) and the Gouraud tables libmic3d works out for a cut Gouraud face within one
+   step:
+
+   ```
+   py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_near0.cue --near-case 0
+   py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_near1.cue --near-case 1
+   py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_near2.cue --near-case 2
+   py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_near3.cue --near-case 3
+   py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_near4.cue --near-case 4
+   py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_near5.cue --near-case 5
+   ```
+
+   `near_texture.py` measures, with no disc, what a cut textured face can draw, since the VDP1 takes no
+   texture coordinates: the choice it backs is in `docs/decisions.md`.
+
+   ```
+   py sdk/tests/mic3d/near_texture.py
+   ```
+
    `tests/chipcheck.py` holds what both scripts share: the `scene.h` reader, the `frame.mjs` run, the
    masked memory compare and the walk of a VDP1 command list.
 

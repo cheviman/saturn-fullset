@@ -1,10 +1,11 @@
 /**
  *    Name:         scene.h
- *    Description:  libmic3d's test scene (#109): six meshes, a camera and the three frames the test checks.
+ *    Description:  libmic3d's test scene (#109): six meshes, a camera and the three frames the test checks;
  *                  main.c draws it with libmic3d; mic3d.py reads this file, and only this file, to work out
  *                  in floating point the command list libmic3d must leave in VDP1 VRAM at each frame,
- *                  and with its lights (#110) the Gouraud tables.
- *    Version:      0.2.0
+ *                  and with its lights (#110) the Gouraud tables; and the near floor (#112), a seventh mesh
+ *                  the near discs push through the near plane.
+ *    Version:      0.3.0
  *    Created:      21-11-2026
  *    Modified:     21-11-2026
  *    Author:       Sebastian Toyos
@@ -84,6 +85,36 @@ static const int16_t scene_meshes[] = {
 	22, 4, 10, 1, 420, 0, 0, 0, 0,
 	// across the screen's side: corner A off screen, the others on it, so libmic3d turns it around
 	26, 4, 11, 1, -150, 60, 60, 0, 0,
+	// the near floor (#112), drawn only by the near discs: three quads 2 below the camera, turned 25
+	// degrees at the near frame, its z the near case's (scene_near_cases)
+	30, 8, 12, 3, 0, 98, 0, 0, 0x0100,
+};
+
+// The near discs (#112, CMakeLists.txt, MIC3D_NEAR_CASE) draw the scene and the near floor, row
+// SCENE_NEAR_MESH of scene_meshes, after the SCENE_MESH_COUNT rows every disc draws. The camera looks down
+// at it from 2 above, and the near plane is 176 / 256 = 0.69 in front of the eye (SCENE_NEAR_LEVEL), so
+// moving the floor along z pushes its quads through the plane, a corner at a time; the plane cuts the
+// floor 484 pixels below the centre, off screen and inside the VDP1's -1024..1023, and the outer quads
+// reach past 1023 to the sides, where the guard planes cut them too. One row a disc: the floor's z, then
+// the row of scene_light_cases that lights it, 0xFFFF (SCENE_NEAR_UNLIT) for none. Corners before the
+// plane, quads left to right (untextured, Gouraud, textured), and corners left after the near plane and
+// the guard planes (projection.py):
+//   z 197: 2 1 0 behind, 5 5 4 left (the textured one whole);
+//   z 199: 2 2 1 behind, 5 4 6 left, the untextured one's first quad off screen; lit too, by light case 0;
+//   z 201: 3 2 2 behind, 4 4 5 left.
+// At 194 every corner is in front (the control: the floor comes out as it did before #112); at 206
+// every corner is behind (the control: all three culled).
+#define SCENE_NEAR_MESH 6
+#define SCENE_NEAR_FRAME_INDEX 1
+#define SCENE_NEAR_UNLIT 0xFFFF
+#define SCENE_NEAR_CASE_FIELDS 2
+static const uint16_t scene_near_cases[] = {
+	197, 0xFFFF,
+	199, 0xFFFF,
+	201, 0xFFFF,
+	199, 0,
+	194, 0xFFFF,
+	206, 0xFFFF,
 };
 
 // The points, x y z in each mesh's own space.
@@ -102,6 +133,10 @@ static const int16_t scene_points[] = {
 	-30, 30, 0,  30, 30, 0,  30, -30, 0,  -30, -30, 0,
 	// across the screen's side
 	-40, 30, 0,  40, 30, 0,  40, -30, 0,  -40, -30, 0,
+	// the near floor: 0-3 at z = -3, 4-7 at z = +3, the nearer row; x -5 -2 2 5, so a cut at x = 5 on
+	// the near plane is 5 * 256 = 1280 pixels out, past the VDP1's 1023, and the guard planes cut it too
+	-5, 0, -3,  -2, 0, -3,  2, 0, -3,  5, 0, -3,
+	-5, 0, 3,   -2, 0, 3,   2, 0, 3,   5, 0, 3,
 };
 
 // The normals, one a point in the order of scene_points, x y z in the mesh's own space as fix16
@@ -122,6 +157,10 @@ static const int32_t scene_normals[] = {
 	0, 0, 65536,  0, 0, 65536,  0, 0, 65536,  0, 0, 65536,
 	// across the screen's side
 	0, 0, 65536,  0, 0, 65536,  0, 0, 65536,  0, 0, 65536,
+	// the near floor: the farther row (0.6, -0.8 turned to face light 0, 0.94 of it reaches them), the
+	// nearer row up, away from every light, so the cut corners of the lit disc fall between 0 and 29
+	0, -39322, 52429,  0, -39322, 52429,  0, -39322, 52429,  0, -39322, 52429,
+	0, 65536, 0,  0, 65536, 0,  0, 65536, 0,  0, 65536, 0,
 };
 
 // The lights (#110), libmic3d's three (light_dir_set, light_color_set): each one's direction, the way
@@ -155,10 +194,11 @@ static const uint16_t scene_light_cases[] = {
 // the lights by the world matrix or by its transpose give different colours.
 #define SCENE_LIGHT_FRAME_INDEX 1
 // Where libmic3d puts the tables it works out (light_gst_set): right after the scene's own two in the
-// Gouraud partition, room for one a polygon of the scene (12). The program fills them with FILL first,
-// so a table libmic3d did not write still holds it.
+// Gouraud partition, room for one a polygon of the scene (15) and for the quads its near cut adds (#112:
+// up to four a cut face). The program fills them with FILL first, so a table libmic3d did not write still
+// holds it.
 #define SCENE_LIGHT_GST_VRAM 0x7BFF0
-#define SCENE_LIGHT_GST_COUNT 12
+#define SCENE_LIGHT_GST_COUNT 24
 #define SCENE_LIGHT_GST_FILL 0x5A5A
 
 // The polygons, one row each: the four corners (indices into the mesh's own points), then libmic3d's
@@ -193,6 +233,11 @@ static const uint16_t scene_polygons[] = {
 	0, 3, 2, 1,  3, 0, 0,  0x1004, 0x00E8, 0xFFFF, 0, 0,
 	// across the screen's side
 	0, 3, 2, 1,  3, 0, 0,  0x1004, 0x00E8, 0xC210, 0, 0,
+	// the near floor: untextured, Gouraud with table 0 (a cut corner takes its colour from the table's,
+	// libmic3d's own table), and textured
+	0, 4, 5, 1,  3, 0, 0,  0x1004, 0x00E8, 0xA9BF, 0, 0,
+	1, 5, 6, 2,  2, 0, 0,  0x1004, 0x00EC, 0xC210, 0, 0,
+	2, 6, 7, 3,  1, 0, 1,  0x1002, 0x00E8, 0x0000, 0, 0,
 };
 
 // The texture: 8x8 RGB1555 words, bit 15 set on every one, a checkerboard of 2x2 squares in two colours.
