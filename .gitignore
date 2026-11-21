@@ -4,6 +4,8 @@ build/
 !sdk/janus/**/build/
 out/
 *.o
+# except the reference objects tests compare against (bin2o's own output, #89)
+!sdk/tests/builtin_assets/*.o
 *.elf
 *.bin
 *.iso
