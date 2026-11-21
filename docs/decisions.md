@@ -359,6 +359,33 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   of `map_Kd`. Turning a face's corners changes which diagonal libmic3d's centre sort reads (A and C);
   the model test's projection turns them the same way. Every other case (UV maps of a whole model on one
   picture, tiling, triangles) is the modelling tool's to bake into one rectangle a face.
+- **libmic3d's unfinished pieces: `gst_put_wait` finished, the other five removed** (21-11-2026, #113).
+  What a function is for is not guessed from its name: a program that needs it is the reason to write
+  it. `gst_put_wait` has those: libmic3d calls it itself (`render.c`, before it reads back the table of a
+  cut unlit face; `light.c`, after the lights' tables), and a program that puts tables with `gst_put`
+  waits with it before it touches them again. Its state started at zero, which is CPU DMAC channel 0 and
+  SCU DMA level 0, so before any `gst_put` it waited on whatever channel 0 was doing. It now starts with
+  no transfer (`GST_TRANSFER_NONE`), keeps the DMAC channel and the SCU level apart (tables from both work
+  RAMs are both waited on; before, the later `gst_put` forgot the earlier) and forgets a transfer once it
+  has waited for it. `sdk/tests/mic3d/gst_wait.c` holds channel 0 armed with a transfer that never ends
+  (AR = 0, its request from DREQ: SH7604 Hardware Manual 9.2.4 p. 241 and Table 9.3 p. 247) and calls
+  it: before any `gst_put` it returns, which the old `gst.c` doesn't; the control, after a `gst_put` from
+  low work RAM, waits on that channel, which a `gst_put_wait` that waits for nothing doesn't. htmlsaturn
+  runs a DMAC transfer whole inside the CHCR write, so "it waits for that transfer" is measured on the
+  channel the transfer used, not on a transfer still running; that DREQ0 is never asserted on the Saturn
+  is htmlsaturn's reading, not a measurement. Removed, since nothing calls them (not the repository,
+  libyaul-examples or a port): `render_cmdts_reserve` and `render_cmdts_relinquish` (empty, and nothing
+  says what they reserve; `__render_single` takes a command table's link from its sort single's index,
+  which holds while libmic3d allocates both in step), `render_debug_log` (empty, under a
+  `CONFIG_MIC3D_LOGGING` nothing defines), `render_start` (empty: `render_end` resets the frame; the mic3d
+  and model tests' calls go with it) and `render_pool_transform.sx` (built by nothing, called by nothing,
+  and older than the C: it stores the raw Z in 32 bits where `_perspective_transform` stores
+  `_depth_normalize(z)` in 16, and doesn't negate Y). Keeping the assembly would take rewriting it from
+  today's C and showing it faster with #114's counters, interleaved and counterbalanced, with #109's
+  command list byte for byte the same; htmlsaturn's FRT counts one cycle an instruction (#73), so a
+  schedule around the DIVU's latency can't show there, and no program has asked for a faster transform.
+  When one does, the assembly is written again from the C and measured; git keeps this one. A program that
+  needs one of the others brings it back with its own test.
 
 ## Hardware on the bench
 
