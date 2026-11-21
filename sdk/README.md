@@ -13,7 +13,7 @@ come on top of this (the SDK milestone's issues).
 | `cmake/` | the toolchain file, libjanus's build in CMake, and `saturn_add_disc` |
 | `samples/` | the samples, each one with the `expected*.json` its frame is checked against |
 | `template/` | what `janus new` copies into a new project (`.in` files get the project's name, title and Janus's folder) |
-| `tests/` | the checks: `frame.mjs` boots a disc in htmlsaturn's headless, checks its frame and can dump the VDP memories; `layer2d/` is the 2D layer's test disc and its script; `mm/`, `smpc/` and `vdp2/` build parts of Janus on the PC and check them |
+| `tests/` | the checks: `frame.mjs` boots a disc in htmlsaturn's headless, checks its frame and can dump the VDP memories; `layer2d/` is the 2D layer's test disc and its script; `mm/`, `smpc/`, `vdp2/` and `sprite_vram/` build parts of Janus on the PC and check them |
 
 ## From nothing to a disc
 
@@ -123,8 +123,8 @@ saturn_add_disc(mygame
 )
 ```
 
-Janus's optional libraries (libtga, libbcl, libmic3d, libfiber, libmenu: libyaul's own, built from
-their own `build-files.mk`) go in by name, `LIBRARIES tga` in `saturn_add_disc`, and
+Janus's optional libraries (libtga, libbcl, libmic3d, libfiber, libmenu: libyaul's own; liblayer2d,
+the 2D layer, ours; each built from its own `build-files.mk`) go in by name, `LIBRARIES tga` in `saturn_add_disc`, and
 `janus add <library>` writes them there:
 
 ```
@@ -259,6 +259,20 @@ another copy of the setters, such as libyaul's:
 cmake -S sdk/tests/vdp2 -B build/vdp2
 cmake --build build/vdp2 --config Release
 ctest --test-dir build/vdp2 -C Release --output-on-failure
+```
+
+The check of the 2D layer's VDP1 VRAM placement (liblayer2d, built with libjanus's memb the same way):
+characters, lookup tables and Gouraud tables placed and freed in random order must each start on the 8
+bytes their command table field counts in, stay inside their region and lie over no other, a full or
+fragmented region must say what was asked and what is free, and the loads must wait in Janus's queue for
+VBLANK-IN; its control forces a placement over another, off the 8 bytes and past its region's end, and
+each must be caught ([`tests/sprite_vram/sprite_vram_test.c`](tests/sprite_vram/sprite_vram_test.c)).
+`LIBLAYER2D` points it at another copy of the layer:
+
+```
+cmake -S sdk/tests/sprite_vram -B build/sprite_vram
+cmake --build build/sprite_vram --config Release
+ctest --test-dir build/sprite_vram -C Release --output-on-failure
 ```
 
 ## The IP.BIN

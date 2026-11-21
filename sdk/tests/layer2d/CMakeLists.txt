@@ -3,13 +3,14 @@
 #               list, the VDP2 registers, VRAM, colour RAM and the frame it leaves against what it works out
 #               from scene.h. The three control discs build the same main.c with one thing changed, and
 #               layer2d.py must fail on each, naming what moved.
-# Version:      0.1.0
+# Version:      0.2.0
 # Created:      21-11-2026
 # Modified:     21-11-2026
 # Author:       Sebastian Toyos
 
 saturn_add_disc(layer2d
 	SOURCES main.c
+	LIBRARIES layer2d
 	IP_TITLE "SATURN-FULLSET LAYER2D"
 )
 
@@ -21,6 +22,7 @@ foreach(_control IN ITEMS "sprite_moved=1" "plane_scrolled=2" "priorities_swappe
 	list(GET _pair 1 _control_value)
 	saturn_add_disc(layer2d_${_control_name}
 		SOURCES main.c
+		LIBRARIES layer2d
 		IP_TITLE "SATURN-FULLSET LAYER2D CONTROL"
 	)
 	target_compile_definitions(layer2d_${_control_name} PRIVATE LAYER2D_CONTROL=${_control_value})

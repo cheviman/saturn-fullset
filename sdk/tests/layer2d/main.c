@@ -1,15 +1,17 @@
 /**
  *    Name:         main.c
- *    Description:  The 2D layer's test program (#119): draws scene.h by hand, one sprite through the VDP1
- *                  command tables and two cell planes on the VDP2, as a program does it today with Janus.
+ *    Description:  The 2D layer's test program (#119): draws scene.h, one sprite through the VDP1 command
+ *                  tables and two cell planes on the VDP2. The sprite's character is placed and loaded by the
+ *                  layer (#121); the rest is still by hand, as a program does it today with Janus.
  *                  layer2d.py checks what it leaves in the chips against what it works out from scene.h.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      21-11-2026
  *    Modified:     21-11-2026
  *    Author:       Sebastian Toyos
  */
 
 #include <janus.h>
+#include <sprite_vram.h>
 #include "scene.h"
 
 // The controls: the same program with one thing changed, built by CMakeLists.txt, so layer2d.py is seen
@@ -64,6 +66,11 @@
 #define CMDT_COUNT 5
 
 static vdp1_cmdt_t _cmdts[CMDT_COUNT];
+
+// VDP1 VRAM's command tables: one is reserved at 0 and the program's come after it, then the texture region
+// (vdp1_vram_partitions_set). With this many, the texture region starts at scene.h's sprite 0 character, so
+// the layer's first character lands where the script expects it: one table fewer than Janus's 2048.
+#define SCENE_VDP1_CMDT_COUNT ((SCENE_SPRITE0_CHAR_VRAM - sizeof(vdp1_cmdt_t)) / sizeof(vdp1_cmdt_t))
 
 static void _scene_vdp2_set(void);
 static void _scene_vdp1_set(void);
@@ -243,11 +250,14 @@ _scene_vdp2_set(void)
 static void
 _scene_vdp1_set(void)
 {
-	// The sprite's character, copied word by word into VDP1 VRAM where CMDSRCA points.
-	volatile uint16_t * const char_dst = (volatile uint16_t *)VDP1_VRAM(SCENE_SPRITE0_CHAR_VRAM);
-	for (uint32_t i = 0; i < SCENE_SPRITE0_WIDTH * SCENE_SPRITE0_HEIGHT; i++) {
-		char_dst[i] = scene_sprite0_char[i];
-	}
+	// The sprite's character, placed by the layer and loaded at the next VBLANK-IN (#121): the first
+	// one of a fresh texture region is at its start.
+	vdp1_vram_partitions_set(SCENE_VDP1_CMDT_COUNT, VDP1_VRAM_DEFAULT_TEXTURE_SIZE,
+	    VDP1_VRAM_DEFAULT_GOURAUD_COUNT, VDP1_VRAM_DEFAULT_CLUT_COUNT);
+	sprite_vram_init(SPRITE_VRAM_CHAR_BLOCK_DEFAULT);
+	void * const char0 = sprite_vram_alloc(SPRITE_VRAM_CHAR, sizeof(scene_sprite0_char), NULL);
+	assert(char0 != NULL);
+	sprite_vram_load(char0, scene_sprite0_char, sizeof(scene_sprite0_char));
 
 	const vdp1_env_coords_t coords = {
 		.system_clip = INT16_VEC2_INITIALIZER(SCENE_SYSTEM_CLIP_X, SCENE_SYSTEM_CLIP_Y),
@@ -268,7 +278,7 @@ _scene_vdp1_set(void)
 		.cc_mode = VDP1_CMDT_CC_REPLACE
 	};
 	vdp1_cmdt_draw_mode_set(sprite, draw_mode);
-	vdp1_cmdt_char_base_set(sprite, VDP1_VRAM(SCENE_SPRITE0_CHAR_VRAM));
+	vdp1_cmdt_char_base_set(sprite, (vdp1_vram_t)char0);
 	vdp1_cmdt_char_size_set(sprite, SCENE_SPRITE0_WIDTH, SCENE_SPRITE0_HEIGHT);
 	vdp1_cmdt_char_flip_set(sprite,
 	    (SCENE_SPRITE0_HFLIP ? VDP1_CMDT_CHAR_FLIP_H : VDP1_CMDT_CHAR_FLIP_NONE) |
