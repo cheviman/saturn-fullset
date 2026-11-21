@@ -1,0 +1,256 @@
+/**
+ *    Name:         main.c
+ *    Description:  libmic3d's test program (#109): draws scene.h's six meshes with libmic3d, one frame
+ *                  a step from frame 0 to the frame scene_frames[MIC3D_FRAME_INDEX] names, as a game
+ *                  does it. mic3d.py works out in floating point the command list each frame must leave
+ *                  in VDP1 VRAM, and checks what this leaves there against it.
+ *    Version:      0.1.0
+ *    Created:      21-11-2026
+ *    Modified:     21-11-2026
+ *    Author:       Sebastian Toyos
+ */
+
+#include <janus.h>
+#include <mic3d.h>
+#include "scene.h"
+
+// The back screen's colour word, the last word of bank B1 (layer2d's scene.h puts it there too): the
+// scene keeps all its data in VDP1 VRAM, so nothing else uses the VDP2's.
+#define BACK_VRAM VDP2_VRAM_ADDR(3, 0x1FFFE)
+
+// The sprite priority: libmic3d draws a polygon as a sprite pixel with its MSB set (RGB), and such a
+// pixel takes its priority from sprite register 0 (PRISA S0PRIN). 6 is above the back screen, the only
+// other layer this program draws.
+#define SPRITE_PRIORITY 6
+
+// scene_meshes's columns: the mesh's first point and point count in scene_points, its first polygon and
+// polygon count in scene_polygons, the world translation, the tilt about X and the turn about Y a frame.
+#define MESH_FIRST_POINT 0
+#define MESH_POINT_COUNT 1
+#define MESH_FIRST_POLYGON 2
+#define MESH_POLYGON_COUNT 3
+#define MESH_TX 4
+#define MESH_TY 5
+#define MESH_TZ 6
+#define MESH_TILT 7
+#define MESH_TURN 8
+
+// scene_polygons's columns: the four corners, libmic3d's flags, then the attribute's CMDCTRL, CMDPMOD
+// and CMDCOLR, the texture slot and the Gouraud slot.
+#define POLYGON_P0 0
+#define POLYGON_P1 1
+#define POLYGON_P2 2
+#define POLYGON_P3 3
+#define POLYGON_SORT 4
+#define POLYGON_PLANE 5
+#define POLYGON_TEXTURED 6
+#define POLYGON_CTRL 7
+#define POLYGON_PMOD 8
+#define POLYGON_COLR 9
+#define POLYGON_TEXTURE_SLOT 10
+#define POLYGON_SHADING_SLOT 11
+
+// A point is x y z in scene_points; a polygon has four corners (libmic3d's indices_t).
+#define POINT_FIELDS 3
+#define POLYGON_CORNERS 4
+#define POINT_COUNT (sizeof(scene_points) / sizeof(scene_points[0]) / POINT_FIELDS)
+#define POLYGON_COUNT (sizeof(scene_polygons) / sizeof(scene_polygons[0]) / SCENE_POLYGON_FIELDS)
+
+// A Gouraud table is four RGB1555 words, one a corner (VDP1 User's Manual, Gouraud shading table).
+#define GST_TABLE_WORDS 4
+
+// The work area: one pool per field of workarea_mic3d_t, each of the type mic3d/workarea.h sizes for it.
+// Static, because libmic3d holds them for the whole run.
+static workarea_mic3d_depth_values_t _depth_values;
+static workarea_mic3d_z_values_t _z_values;
+static workarea_mic3d_screen_points_t _screen_points;
+static workarea_mic3d_sort_singles_t _sort_singles;
+static workarea_mic3d_cmdts_t _cmdts;
+static workarea_mic3d_render_matrices_t _render_matrices;
+static workarea_mic3d_light_matrices_t _light_matrices;
+static workarea_mic3d_colors_t _colors;
+static workarea_mic3d_work_t _work;
+
+static workarea_mic3d_t _workarea = {
+	.depth_values = &_depth_values,
+	.z_values = &_z_values,
+	.screen_points = &_screen_points,
+	.sort_singles = &_sort_singles,
+	.cmdts = &_cmdts,
+	.render_matrices = &_render_matrices,
+	.light_matrices = &_light_matrices,
+	.colors = &_colors,
+	.work = &_work
+};
+
+// The sort lists render_sort_depth_set is handed: a face's depth goes into 0..COUNT-1, COUNT a power of
+// two, and a face past the far level is culled before it gets one (#135).
+static sort_list_t _sort_lists[SCENE_SORT_LIST_COUNT];
+
+// The texture list: one entry, the textured mesh's texture.
+static texture_t _textures[1];
+
+// The Gouraud tables, in the VDP1's own form: four RGB1555 words a table.
+static vdp1_gouraud_table_t _gouraud[SCENE_GST_COUNT];
+
+// The meshes and the world matrix each one is drawn with. The world matrices are static because
+// render_mesh_xform keeps the pointer until render_end.
+static fix16_vec3_t _points[POINT_COUNT];
+static polygon_t _polygons[POLYGON_COUNT];
+static attribute_t _attributes[POLYGON_COUNT];
+static mesh_t _meshes[SCENE_MESH_COUNT];
+static fix16_mat43_t _worlds[SCENE_MESH_COUNT];
+
+void
+user_init(void)
+{
+	// libmic3d draws 352x224 (mic3d.h SCREEN_WIDTH, SCREEN_HEIGHT), which is the VDP2's normal B
+	// horizontal mode.
+	vdp2_tvmd_display_res_set(VDP2_TVMD_INTERLACE_NONE, VDP2_TVMD_HORZ_NORMAL_B,
+	    VDP2_TVMD_VERT_224);
+	vdp2_scrn_back_color_set(BACK_VRAM, RGB1555(1, 0, 0, 0));
+	vdp2_tvmd_display_set();
+}
+
+void
+main(void)
+{
+	// The sprite layer: libmic3d's polygons are RGB sprite pixels, so the environment is mixed
+	// (RGB_PALETTE) — a pixel with its MSB set shows as RGB, which is what the command tables ask for.
+	vdp1_env_t env;
+	vdp1_env_default_init(&env);
+	env.color_mode = VDP1_ENV_COLOR_MODE_RGB_PALETTE;
+	vdp1_env_set(&env);
+
+	vdp2_sprite_priority_set(0, SPRITE_PRIORITY);
+	vdp2_sync();
+	vdp2_sync_wait();
+
+	// libmic3d keeps its transformed points, depths, sort entries and command tables in the pools above.
+	mic3d_init(&_workarea);
+
+	// The projection: the near and far levels are worked out from the view distance the perspective
+	// sets, so the perspective goes first; the sort lists come last of all, because
+	// render_sort_depth_set reads both levels.
+	render_perspective_set(SCENE_FOV_ANGLE);
+	render_near_level_set(SCENE_NEAR_LEVEL);
+	render_far_level_set(SCENE_FAR_LEVEL);
+	render_sort_depth_set(_sort_lists, SCENE_SORT_LIST_COUNT);
+
+	// The camera: camera_lookat builds the rotation from the three vectors, camera_moveto then sets the
+	// translation that takes the position to the origin; together, the textbook look-at matrix.
+	const camera_t camera = {
+		.position = {
+			.x = fix16_int32_from(SCENE_CAMERA_X),
+			.y = fix16_int32_from(SCENE_CAMERA_Y),
+			.z = fix16_int32_from(SCENE_CAMERA_Z)
+		},
+		.target = {
+			.x = fix16_int32_from(SCENE_TARGET_X),
+			.y = fix16_int32_from(SCENE_TARGET_Y),
+			.z = fix16_int32_from(SCENE_TARGET_Z)
+		},
+		.up = {
+			.x = fix16_int32_from(SCENE_UP_X),
+			.y = fix16_int32_from(SCENE_UP_Y),
+			.z = fix16_int32_from(SCENE_UP_Z)
+		}
+	};
+	camera_lookat(&camera);
+	camera_moveto(&camera);
+
+	// The texture: word by word into VDP1 VRAM at the start of Janus's default texture partition, where
+	// the texture list's vram_index points.
+	volatile uint16_t * const texture_dst = (volatile uint16_t *)VDP1_VRAM(SCENE_TEXTURE_VRAM);
+	for (uint32_t i = 0; i < SCENE_TEXTURE_WIDTH * SCENE_TEXTURE_HEIGHT; i++) {
+		texture_dst[i] = scene_texture[i];
+	}
+	// TEXTURE_VRAM_INDEX counts 8-byte units: the unit a command table's texture address takes.
+	_textures[0].vram_index = TEXTURE_VRAM_INDEX(VDP1_VRAM(SCENE_TEXTURE_VRAM));
+	_textures[0].size = TEXTURE_SIZE(SCENE_TEXTURE_WIDTH, SCENE_TEXTURE_HEIGHT);
+	tlist_set(_textures, 1);
+
+	// The Gouraud tables, put at Janus's default Gouraud partition (vdp1/vram.h).
+	for (uint32_t i = 0; i < SCENE_GST_COUNT; i++) {
+		for (uint32_t j = 0; j < GST_TABLE_WORDS; j++) {
+			_gouraud[i].colors[j].raw = scene_gouraud[i * GST_TABLE_WORDS + j];
+		}
+	}
+	gst_set(VDP1_VRAM(SCENE_GST_VRAM));
+	gst_put(_gouraud, SCENE_GST_COUNT);
+
+	// The points: three coordinates a point, each a whole unit of libmic3d's world.
+	for (uint32_t i = 0; i < POINT_COUNT; i++) {
+		_points[i].x = fix16_int32_from(scene_points[i * POINT_FIELDS + 0]);
+		_points[i].y = fix16_int32_from(scene_points[i * POINT_FIELDS + 1]);
+		_points[i].z = fix16_int32_from(scene_points[i * POINT_FIELDS + 2]);
+	}
+
+	// The polygons and their attributes: one row a polygon.
+	for (uint32_t i = 0; i < POLYGON_COUNT; i++) {
+		const uint16_t * const row = &scene_polygons[i * SCENE_POLYGON_FIELDS];
+
+		_polygons[i].flags.sort_type = (sort_type_t)row[POLYGON_SORT];
+		_polygons[i].flags.plane_type = (plane_type_t)row[POLYGON_PLANE];
+		_polygons[i].flags.use_texture = (row[POLYGON_TEXTURED] != 0);
+		for (uint32_t p = 0; p < POLYGON_CORNERS; p++) {
+			_polygons[i].indices.p[p] = row[POLYGON_P0 + p];
+		}
+
+		// The attribute is what libmic3d writes into the command table, so the scene's values go in
+		// as they are.
+		_attributes[i].control.raw = row[POLYGON_CTRL];
+		_attributes[i].draw_mode.raw = row[POLYGON_PMOD];
+		_attributes[i].palette_data.raw = row[POLYGON_COLR];
+		_attributes[i].texture_slot = row[POLYGON_TEXTURE_SLOT];
+		_attributes[i].shading_slot = row[POLYGON_SHADING_SLOT];
+	}
+
+	// The meshes: each one points into the three tables above. No normals — lighting stays off (render
+	// flags RENDER_FLAGS_NONE), so libmic3d never reads them.
+	for (uint32_t i = 0; i < SCENE_MESH_COUNT; i++) {
+		const int16_t * const row = &scene_meshes[i * SCENE_MESH_FIELDS];
+
+		_meshes[i].points = &_points[(uint32_t)row[MESH_FIRST_POINT]];
+		_meshes[i].points_count = (uint32_t)row[MESH_POINT_COUNT];
+		_meshes[i].normals = NULL;
+		_meshes[i].polygons = &_polygons[(uint32_t)row[MESH_FIRST_POLYGON]];
+		_meshes[i].attributes = &_attributes[(uint32_t)row[MESH_FIRST_POLYGON]];
+		_meshes[i].polygons_count = (uint32_t)row[MESH_POLYGON_COUNT];
+	}
+
+	// The frame loop: the frames are drawn one step at a time — frame 0, frame 1, ... — up to
+	// scene_frames[MIC3D_FRAME_INDEX], which is then held. The world matrix is Rx(tilt) * Ry(turn *
+	// frame): both rotations are products on the right, so the identity starts each one.
+	uint32_t frame = 0;
+	while (true) {
+		for (uint32_t m = 0; m < SCENE_MESH_COUNT; m++) {
+			const int16_t * const row = &scene_meshes[m * SCENE_MESH_FIELDS];
+			fix16_mat43_t * const world = &_worlds[m];
+
+			fix16_mat43_identity(world);
+			fix16_mat33_x_rotate(&world->rotation, (angle_t)row[MESH_TILT],
+			    &world->rotation);
+			fix16_mat33_y_rotate(&world->rotation, (angle_t)(row[MESH_TURN] * frame),
+			    &world->rotation);
+			world->translation.x = fix16_int32_from(row[MESH_TX]);
+			world->translation.y = fix16_int32_from(row[MESH_TY]);
+			world->translation.z = fix16_int32_from(row[MESH_TZ]);
+		}
+
+		render_start();
+		for (uint32_t m = 0; m < SCENE_MESH_COUNT; m++) {
+			render_mesh_xform(&_meshes[m], &_worlds[m]);
+		}
+		render_end();
+
+		// The list goes to VDP1 VRAM every frame: vdp1_sync_render draws nothing unless a list was put.
+		vdp1_sync_render();
+		vdp1_sync();
+		vdp1_sync_wait();
+
+		if (frame < (uint32_t)scene_frames[MIC3D_FRAME_INDEX]) {
+			frame++;
+		}
+	}
+}

@@ -131,3 +131,11 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   code instead (`CT_EXTRA_CFLAGS_FOR_HOST`, `CT_EXTRA_LDFLAGS_FOR_HOST`) fixed single objects but not
   archive members: A.BIN 73924 bytes instead of 70796, 27 LTO partitions instead of 210, libyaul.a's
   members linked as regular code. Which of the two flags does it was not isolated.
+- **libmic3d's x off by 0.59 on htmlsaturn as an emulation fault of the SH-2** (21-11-2026, #109).
+  In #109's first runs every screen x libmic3d left in VDP1 VRAM was about 0.59 of the float
+  projection's and every y was right. A fault in the emulated DIVU or MAC would have hit both, since x
+  and y share the division and the dot product. The ratio is 1 / |forward| instead: `camera_lookat`
+  normalizes `position - target` with `fix16_vec3_normalize`, whose squared length overflows fix16
+  (32767) from a length of 181 on; with the camera 223.6 from its target the forward row came out
+  about 1.7 long, which scales x and leaves y. With the target 111.8 away on the same line, every
+  vertex fell within one pixel. The hardware would compute the same.
