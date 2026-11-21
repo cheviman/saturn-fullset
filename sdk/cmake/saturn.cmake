@@ -4,7 +4,7 @@
 #               with no shell, and it links a program's files as they are, as libjanus's
 #               BUILTIN_ASSETS (bin2o) links them; saturn_add_asset(): a source asset the build
 #               converts into the program.
-# Version:      0.3.0
+# Version:      0.3.1
 # Created:      17-11-2026
 # Modified:     21-11-2026
 # Author:       Sebastian Toyos
@@ -37,10 +37,12 @@
 # program's folder).
 #
 #   saturn_add_asset(<name> <source>      # a program saturn_add_disc made, and the asset's file
-#   	FORMAT rgb555                     # what satasset turns it into (tools/asset/satasset.c)
+#   	FORMAT rgb555|pal4|pal8           # what satasset turns it into (tools/asset/satasset.c)
 #   	[NAME <symbol>])                  # default: the file's name without its extension
 #
-# The program includes "<symbol>.h": <SYMBOL>_WIDTH, <SYMBOL>_HEIGHT and const uint16_t <symbol>[].
+# The program includes "<symbol>.h": <SYMBOL>_WIDTH, <SYMBOL>_HEIGHT and const uint16_t <symbol>[];
+# with pal4 and pal8 (#83), <SYMBOL>_BPP, <SYMBOL>_COLORS, the indices in const uint8_t <symbol>[] and
+# the bank's colours in const uint16_t <symbol>_palette[].
 # The source is a dependency of the conversion, so changing it and building converts it again (#33).
 
 include_guard(GLOBAL)

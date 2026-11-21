@@ -109,7 +109,9 @@ Debug's (`-Og`). A C++ program (`.cpp`, `.cxx`, `.cc` or `.C` sources) is linked
 libjanus's make files link it, with c++-support in place of a libstdc++ the toolchain doesn't have.
 `saturn_add_asset(<program> <file.png> FORMAT rgb555)`
 converts a PNG with satasset into a `<name>.h` the program includes, and converts it again whenever the
-PNG changes. Inside the repository, the samples
+PNG changes. `FORMAT pal4` and `FORMAT pal8` give a 16- or 256-colour bank instead: the pixels' indices
+and the palette words to copy into colour RAM, index 0 the transparent code (the palette sample shows both
+as VDP2 cells). Inside the repository, the samples
 call it with no `find_package`: `sdk/CMakeLists.txt` has already included it.
 
 A project can also keep this repository as a submodule and add `sdk/` to its own build, with no install.
