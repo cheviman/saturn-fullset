@@ -162,6 +162,16 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/near_texture.py
    ```
 
+   `gst_wait.c` (#113) holds CPU DMAC channel 0 armed with a transfer that never ends and calls
+   `gst_put_wait`: on `mic3d_gst_wait0`, before any `gst_put`, it must return; on `mic3d_gst_wait1`, the
+   control, after a `gst_put` from low work RAM, it must wait on that channel, and the tables must be in
+   VDP1 VRAM. The back screen says which: `gst_wait.py` checks it.
+
+   ```
+   py sdk/tests/mic3d/gst_wait.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_gst_wait0.cue --case 0
+   py sdk/tests/mic3d/gst_wait.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_gst_wait1.cue --case 1
+   ```
+
    `tests/chipcheck.py` holds what both scripts share: the `scene.h` reader, the `frame.mjs` run, the
    masked memory compare and the walk of a VDP1 command list.
 

@@ -354,11 +354,6 @@ render_points_xform(const fix16_mat43_t *world_matrix, const fix16_vec3_t *point
 }
 
 void
-render_start(void)
-{
-}
-
-void
 render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
 {
     assert(mesh != NULL);
@@ -564,16 +559,6 @@ render_cmdt_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z)
 }
 
 void
-render_cmdts_reserve(uint32_t cmdt_count __unused)
-{
-}
-
-void
-render_cmdts_relinquish(void)
-{
-}
-
-void
 render_end(void)
 {
     render_t * const render = __state.render;
@@ -622,14 +607,6 @@ render_end(void)
     __light_gst_put();
 
     _render_reset();
-}
-
-void
-render_debug_log(char *buffer __unused, size_t len __unused)
-{
-#if CONFIG_MIC3D_LOGGING == 1
-/* TODO: Implement */
-#endif
 }
 
 void

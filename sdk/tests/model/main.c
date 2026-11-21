@@ -5,7 +5,7 @@
  *                  out in floating point the command list it must leave in VDP1 VRAM from house.obj and
  *                  view.h. The disc model_house_textured (#140) builds it with house_textured.obj under
  *                  the same symbol, house: its textured faces' characters go to VDP1 VRAM first.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      21-11-2026
  *    Modified:     21-11-2026
  *    Author:       Sebastian Toyos
@@ -144,7 +144,6 @@ main(void)
 
 	// The frame loop: every frame draws the house the same way, forever.
 	while (true) {
-		render_start();
 		render_mesh_xform(&house, &_world);
 		render_end();
 

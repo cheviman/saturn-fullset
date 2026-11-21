@@ -7,7 +7,7 @@
  *                  row of scene_near_cases, lit by that row's light case or unlit. mic3d.py works out in
  *                  floating point the command list and the Gouraud tables each frame must leave in VDP1
  *                  VRAM, and checks what this leaves there against it.
- *    Version:      0.3.0
+ *    Version:      0.3.1
  *    Created:      21-11-2026
  *    Modified:     21-11-2026
  *    Author:       Sebastian Toyos
@@ -314,7 +314,6 @@ main(void)
 #endif
 		}
 
-		render_start();
 		for (uint32_t m = 0; m < MESH_DRAWN; m++) {
 			render_mesh_xform(&_meshes[m], &_worlds[m]);
 		}

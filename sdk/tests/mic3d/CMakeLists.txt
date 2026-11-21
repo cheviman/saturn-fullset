@@ -3,8 +3,9 @@
 #               scene.h's scene_frames, and mic3d.py checks the command list each leaves in VDP1 VRAM, and
 #               its frame, against its own projection of scene.h. The lit discs (#110) light the scene, one
 #               for each row of scene.h's scene_light_cases. The near discs (#112) add a floor cut by the near
-#               plane, one for each row of scene_near_cases.
-# Version:      0.3.0
+#               plane, one for each row of scene_near_cases. The gst_wait discs (#113) are gst_put_wait's
+#               test, gst_wait.c, before any gst_put and after one.
+# Version:      0.4.0
 # Created:      21-11-2026
 # Modified:     21-11-2026
 # Author:       Sebastian Toyos
@@ -40,4 +41,15 @@ foreach(_case IN ITEMS 0 1 2 3 4 5)
 		IP_TITLE "SATURN-FULLSET MIC3D"
 	)
 	target_compile_definitions(mic3d_near${_case} PRIVATE MIC3D_NEAR_CASE=${_case})
+endforeach()
+
+# gst_put_wait's test (#113): GST_WAIT_CASE picks gst_wait.h's case, before any gst_put (it must return) or
+# after one from low work RAM (it must wait on CPU DMAC channel 0); gst_wait.py --case takes the same.
+foreach(_case IN ITEMS 0 1)
+	saturn_add_disc(mic3d_gst_wait${_case}
+		SOURCES gst_wait.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D"
+	)
+	target_compile_definitions(mic3d_gst_wait${_case} PRIVATE GST_WAIT_CASE=${_case})
 endforeach()
