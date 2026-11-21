@@ -3,9 +3,9 @@
 Name:         subdir_project.py
 Description:  A project outside sdk/ that adds sdk/ with add_subdirectory and calls saturn_add_disc from a
               folder of its own builds, and its A.BIN is byte for byte the hello sample's built in the repository.
-Version:      0.1.0
+Version:      0.1.1
 Created:      20-11-2026
-Modified:     20-11-2026
+Modified:     21-11-2026
 Author:       Sebastian Toyos
 
 Why the reference is the repository's hello: the project's program is hello's main.c, so the two builds differ
@@ -102,7 +102,10 @@ def main():
 			"-G", entries["CMAKE_GENERATOR"],
 			"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],
 			"-DSATURN_BUILD_SAMPLES=OFF"]
-		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN"):
+		# LIBJANUS_DEBUG_RELEASE changes libjanus.a and so hello's A.BIN (#103): the project's sdk is built
+		# with the reference's, not with the option's default.
+		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN",
+				"LIBJANUS_DEBUG_RELEASE"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
 

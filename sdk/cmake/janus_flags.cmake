@@ -3,7 +3,7 @@
 #               repository's build and in an installed Janus.
 # Version:      0.1.0
 # Created:      18-11-2026
-# Modified:     18-11-2026
+# Modified:     21-11-2026
 # Author:       Sebastian Toyos
 
 # One file for both builds because a program built against an installed Janus has to come out byte for
@@ -61,6 +61,9 @@ set(LIBJANUS_FLAGS_CXX
 	-fno-use-cxa-atexit
 )
 
+# env.mk's SH_CFLAGS_shared_release. Its -DDEBUG under DEBUG_RELEASE=1 is not here: programs take this list
+# too (saturn.cmake) and make gives a program none; libjanus.cmake adds it to libjanus's own compile
+# (LIBJANUS_DEBUG_RELEASE, #103).
 set(LIBJANUS_FLAGS_RELEASE
 	-O2
 	-g
