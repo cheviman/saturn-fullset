@@ -129,6 +129,17 @@ come on top of this (the SDK milestone's issues).
    `tests/chipcheck.py` holds what both scripts share: the `scene.h` reader, the `frame.mjs` run, the
    masked memory compare and the walk of a VDP1 command list.
 
+   The model test (#85) converts `tests/model/house.obj` with satasset's mesh format (`saturn_add_asset
+   FORMAT mesh`) and draws it with libmic3d. `model.py` reads the OBJ and its MTL itself, never satasset's
+   output, projects them with `tests/projection.py` from `view.h`'s camera, and checks the command list as
+   `mic3d.py` does, with the same controls:
+
+   ```
+   py sdk/tests/model/model.py <path to htmlsaturn> build/sdk/tests/model/model_house.cue
+   py sdk/tests/model/model.py <path to htmlsaturn> build/sdk/tests/model/model_house.cue --control vertex_moved --out build/sdk/tests/model/vertex_moved
+   py sdk/tests/model/model.py <path to htmlsaturn> build/sdk/tests/model/model_house.cue --control faces_swapped --out build/sdk/tests/model/faces_swapped
+   ```
+
 ## Installing, and a project of your own
 
 After the build, Janus installs into a folder, and projects outside this repository build against it.

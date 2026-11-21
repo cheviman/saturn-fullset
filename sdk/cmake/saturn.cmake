@@ -5,7 +5,7 @@
 #               BUILTIN_ASSETS (bin2o) links them; saturn_add_program(): the same program stopped at
 #               its binary, as build.post.bin.mk stops; both take a program's own specs and linker
 #               script (SH_SPECS); saturn_add_asset(): a source asset the build converts into the program.
-# Version:      0.4.0
+# Version:      0.5.0
 # Created:      17-11-2026
 # Modified:     21-11-2026
 # Author:       Sebastian Toyos
@@ -63,7 +63,7 @@
 # `-T ldscripts/janus.x`. Either way, changing the script, or a specs file, links the program again.
 #
 #   saturn_add_asset(<name> <source>      # a program saturn_add_disc or saturn_add_program made, and the asset's file
-#   	FORMAT rgb555|pal4|pal8|tile4|tile8|sprite4|sprite8|sprite16
+#   	FORMAT rgb555|pal4|pal8|tile4|tile8|sprite4|sprite8|sprite16|mesh
 #   	                                  # what satasset turns it into (tools/asset/satasset.c)
 #   	[NAME <symbol>]                   # default: the file's name without its extension
 #   	[CELL 8|16] [NO_FLIP]             # tile4, tile8: the tile's side; equal tiles only, never flipped
@@ -75,7 +75,11 @@
 # const uint8_t <symbol>[<SYMBOL>_TILES * <SYMBOL>_TILE_SIZE], the map's two-word pattern names in
 # const uint32_t <symbol>_map[] and every bank in <symbol>_palette[<SYMBOL>_PALETTES * <SYMBOL>_COLORS];
 # sprite4, sprite8 and sprite16 the frames, <SYMBOL>_FRAME_SIZE bytes each, and the bank (docs/decisions.md).
-# The source is a dependency of the conversion, so changing it and building converts it again (#33).
+# mesh (#85) takes a Wavefront OBJ model and gives libmic3d's mesh: const mesh_t <symbol>, which
+# render_mesh_xform draws, and its <symbol>_points, _normals (when the model has them), _polygons and
+# _attributes, <SYMBOL>_POINTS and <SYMBOL>_POLYGONS (tools/asset/model.c); the program links mic3d.
+# The source is a dependency of the conversion, so changing it and building converts it again (#33); a
+# model's material files too, which only satasset knows from the OBJ: it writes them in a depfile (#85).
 
 include_guard(GLOBAL)
 
@@ -556,11 +560,20 @@ function(saturn_add_asset name source)
 
 	# The generated files live in the program's own folder of the build, never beside the source.
 	set(_dir "${CMAKE_CURRENT_BINARY_DIR}/${name}.assets")
+
+	# A model reads files its OBJ names (mtllib): satasset lists them in a depfile, so changing a material
+	# converts the model again, as changing the OBJ does.
+	set(_depfile "")
+	if(arg_FORMAT STREQUAL "mesh")
+		list(APPEND _options --depfile "${_dir}/${arg_NAME}.d")
+		set(_depfile DEPFILE "${_dir}/${arg_NAME}.d")
+	endif()
 	add_custom_command(OUTPUT "${_dir}/${arg_NAME}.c" "${_dir}/${arg_NAME}.h"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${_dir}"
 		COMMAND "${SATURN_SATASSET}" ${arg_FORMAT} "${_src}" "${_dir}/${arg_NAME}.c" "${_dir}/${arg_NAME}.h"
 			${arg_NAME} ${_options}
 		DEPENDS "${_src}" "${SATURN_SATASSET}"
+		${_depfile}
 		COMMENT "Asset ${arg_NAME} (${arg_FORMAT}) of ${name}"
 		VERBATIM)
 	target_sources(${name} PRIVATE "${_dir}/${arg_NAME}.c")

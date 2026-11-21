@@ -1,0 +1,20 @@
+# Name:         house.mtl
+# Description:  The materials of house.obj, #85's test model: Kd is the colour each face is drawn in.
+# Version:      0.1.0
+# Created:      21-11-2026
+# Modified:     21-11-2026
+# Author:       Sebastian Toyos
+
+newmtl wall
+Kd 0.9 0.8 0.6
+Ns 10
+illum 1
+
+newmtl side
+Kd 0.7 0.55 0.4
+
+newmtl roof
+Kd 0.75 0.15 0.1
+
+newmtl floor
+Kd 0.3 0.3 0.3
