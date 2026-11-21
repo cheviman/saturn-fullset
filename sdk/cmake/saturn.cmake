@@ -1,10 +1,12 @@
 # Name:         saturn.cmake
 # Description:  saturn_add_disc(): a Saturn program and its bootable disc image, as libjanus's make
 #               files make them (build.pre.mk, build.post.bin.mk, build.post.iso-cue.mk, make-ip),
-#               with no shell; saturn_add_asset(): a source asset the build converts into the program.
-# Version:      0.2.3
+#               with no shell, and it links a program's files as they are, as libjanus's
+#               BUILTIN_ASSETS (bin2o) links them; saturn_add_asset(): a source asset the build
+#               converts into the program.
+# Version:      0.3.0
 # Created:      17-11-2026
-# Modified:     20-11-2026
+# Modified:     21-11-2026
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -19,6 +21,7 @@
 #   saturn_add_disc(<name>
 #   	SOURCES <files>...                # required
 #   	[FILES <files>...]                # more files for the disc's root (8.3 names)
+#   	[BUILTIN_ASSETS <file> <symbol>...]   # files linked as they are, between <symbol> and <symbol>_end (#89)
 #   	[LIBRARIES <names>...]            # Janus's optional libraries: tga bcl mic3d fiber menu
 #   	[IP_TITLE <text>]                 # default: <name>
 #   	[IP_VERSION V1.000] [IP_RELEASE_DATE 19940101] [IP_AREAS JTUBKAEL] [IP_PERIPHERALS JAMKST]
@@ -27,6 +30,11 @@
 #
 # The IP defaults are those of libyaul's example template (libyaul-examples/_template/Makefile).
 # Writes <name>.elf, <name>.bin, <name>.map, <name>.iso and <name>.cue in the current binary folder.
+#
+# The C side declares `extern const uint8_t <symbol>[]` and `<symbol>_end[]`. A relative file is
+# relative to the program's folder and is given to ld as written, because ld names its own
+# `_binary_<path>_start`, `_end` and `_size` symbols after the path (as bin2o run by make, from the
+# program's folder).
 #
 #   saturn_add_asset(<name> <source>      # a program saturn_add_disc made, and the asset's file
 #   	FORMAT rgb555                     # what satasset turns it into (tools/asset/satasset.c)
@@ -51,13 +59,14 @@ else()
 	set(_saturn_host_exe "")
 endif()
 set(SATURN_AS "${SATURN_TOOLCHAIN}/bin/sh2eb-elf-as${_saturn_host_exe}")
+set(SATURN_LD "${SATURN_TOOLCHAIN}/bin/sh2eb-elf-ld${_saturn_host_exe}")
 
 # A function sees the variables of the folder that calls it, not those of the folder that included this
 # file. A project that adds sdk/ with add_subdirectory calls saturn_add_disc from a folder of its own, where
-# these three are empty (#99): they go in global properties, which every folder sees, and saturn_add_disc
+# these are empty (#99): they go in global properties, which every folder sees, and saturn_add_disc
 # reads them back under the same names. SATURN_JANUS_STAGE, SATURN_TOOLCHAIN and SATURN_HOST_TOOLS are cache
 # variables, global already; this file's own folder is CMAKE_CURRENT_FUNCTION_LIST_DIR.
-foreach(_var IN ITEMS SATURN_IP_SX SATURN_IP_DIR SATURN_AS)
+foreach(_var IN ITEMS SATURN_IP_SX SATURN_IP_DIR SATURN_AS SATURN_LD)
 	set_property(GLOBAL PROPERTY ${_var} "${${_var}}")
 endforeach()
 
@@ -125,12 +134,17 @@ endif()
 function(saturn_add_disc name)
 	cmake_parse_arguments(PARSE_ARGV 1 arg ""
 		"IP_TITLE;IP_VERSION;IP_RELEASE_DATE;IP_AREAS;IP_PERIPHERALS;IP_MASTER_STACK_ADDR;IP_SLAVE_STACK_ADDR;IP_1ST_READ_ADDR;IP_1ST_READ_SIZE"
-		"SOURCES;FILES;LIBRARIES")
+		"SOURCES;FILES;LIBRARIES;BUILTIN_ASSETS")
 	if(NOT arg_SOURCES)
 		message(FATAL_ERROR "saturn_add_disc(${name}): SOURCES is required")
 	endif()
 	if(arg_UNPARSED_ARGUMENTS)
 		message(FATAL_ERROR "saturn_add_disc(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
+	endif()
+	list(LENGTH arg_BUILTIN_ASSETS _builtin_count)
+	math(EXPR _builtin_odd "${_builtin_count} % 2")
+	if(_builtin_odd)
+		message(FATAL_ERROR "saturn_add_disc(${name}): BUILTIN_ASSETS takes pairs: <file> <symbol>")
 	endif()
 	foreach(_pair IN ITEMS "IP_TITLE=${name}" "IP_VERSION=V1.000" "IP_RELEASE_DATE=19940101"
 			"IP_AREAS=JTUBKAEL" "IP_PERIPHERALS=JAMKST" "IP_MASTER_STACK_ADDR=0x06004000"
@@ -144,7 +158,7 @@ function(saturn_add_disc name)
 		endif()
 	endforeach()
 	# What the folder that included saturn.cmake set, which the caller's folder may not have (#99).
-	foreach(_var IN ITEMS SATURN_IP_SX SATURN_IP_DIR SATURN_AS)
+	foreach(_var IN ITEMS SATURN_IP_SX SATURN_IP_DIR SATURN_AS SATURN_LD)
 		get_property(${_var} GLOBAL PROPERTY ${_var})
 	endforeach()
 
@@ -203,6 +217,58 @@ function(saturn_add_disc name)
 		endif()
 		target_link_libraries(${name} PRIVATE "-l${_lib}")
 	endforeach()
+
+	# a2. The program's files linked as they are (#89): bin2o's three steps, with the toolchain's own
+	# programs, because the build runs no shell on any of Windows, Linux and macOS. bin2o assembles a
+	# section header, links the file with ld --format binary through a linker script that names the
+	# symbol, and sets the section's flags with objcopy.
+	if(arg_BUILTIN_ASSETS)
+		# bin2o's fixed values (sdk/janus/tools/bin2o/bin2o).
+		set(_bin2o_aflags --fatal-warnings --isa=sh2 --big --reduce-memory-overheads) # bin2o's AFLAGS
+		set(_bin2o_arch elf32-sh) # bin2o's ARCH
+		set(_bin2o_section rodata) # bin2o's DATA_SECTION
+		set(_bin2o_section_flags alloc,load,data,readonly) # bin2o's objcopy flags
+		set(_builtin "${_out}/${name}.builtin")
+		# .ALIGN 2 is SH gas's power of two, 4 bytes, so the section is 4-aligned and its size rounded up
+		# to 4, as bin2o's. file(CONFIGURE) rewrites it only when it changes, so the objects aren't
+		# rebuilt at every configure.
+		file(CONFIGURE OUTPUT "${_builtin}/align.s"
+			CONTENT ".SECTION \".${_bin2o_section}\"\n.ALIGN 2\n" @ONLY)
+		set(_symbols "")
+		math(EXPR _builtin_last "${_builtin_count} - 1")
+		foreach(_i RANGE 0 ${_builtin_last} 2)
+			list(GET arg_BUILTIN_ASSETS ${_i} _file)
+			math(EXPR _j "${_i} + 1")
+			list(GET arg_BUILTIN_ASSETS ${_j} _symbol)
+			if(NOT _symbol MATCHES "^[A-Za-z_][A-Za-z0-9_]*$")
+				message(FATAL_ERROR "saturn_add_disc(${name}): BUILTIN_ASSETS: '${_symbol}' is not a C identifier")
+			endif()
+			if(_symbol IN_LIST _symbols)
+				message(FATAL_ERROR "saturn_add_disc(${name}): BUILTIN_ASSETS: '${_symbol}' twice")
+			endif()
+			list(APPEND _symbols "${_symbol}")
+			get_filename_component(_abs "${_file}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+			# bin2o's own linker script text.
+			file(CONFIGURE OUTPUT "${_builtin}/${_symbol}.x"
+				CONTENT "SECTIONS\n{\n  .${_bin2o_section} :\n  {\n     _${_symbol} = .;\n     *(.data);\n     _${_symbol}_end = .;\n  }\n}\n" @ONLY)
+			add_custom_command(OUTPUT "${_builtin}/${_symbol}.o"
+				COMMAND "${SATURN_AS}" ${_bin2o_aflags} -o "${_builtin}/${_symbol}.align.o" "${_builtin}/align.s"
+				COMMAND "${SATURN_LD}" --no-warn-mismatch --format binary --oformat ${_bin2o_arch} "${_file}"
+					--format ${_bin2o_arch} "${_builtin}/${_symbol}.align.o" -o "${_builtin}/${_symbol}.r.o"
+					-r -T "${_builtin}/${_symbol}.x"
+				COMMAND "${CMAKE_OBJCOPY}" --set-section-flags ".${_bin2o_section}=${_bin2o_section_flags}"
+					"${_builtin}/${_symbol}.r.o" "${_builtin}/${_symbol}.o"
+				# ld is given the file as written, from the program's folder, as make gives it to bin2o,
+				# so ld's own _binary_ symbols get the same names.
+				WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+				DEPENDS "${_abs}" "${_builtin}/align.s" "${_builtin}/${_symbol}.x"
+				COMMENT "Builtin asset ${_symbol} of ${name}"
+				VERBATIM)
+			set_source_files_properties("${_builtin}/${_symbol}.o" PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
+			# build.post.bin.mk adds each object to SH_SRCS, the program's link.
+			target_sources(${name} PRIVATE "${_builtin}/${_symbol}.o")
+		endforeach()
+	endif()
 
 	# b. The binary the IP.BIN's loader reads to 0x06004000.
 	add_custom_command(OUTPUT "${_bin}"

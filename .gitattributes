@@ -8,3 +8,4 @@
 *.jpg binary
 *.pdf binary
 *.bin binary
+*.o binary
