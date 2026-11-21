@@ -108,6 +108,24 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_f1.cue --frame-index 1 --control faces_swapped --out build/sdk/tests/mic3d/faces_swapped
    ```
 
+   The lit discs (#110), `mic3d_light0` to `mic3d_light4`, light the same scene with libmic3d's lights
+   (`light_dir_set`, `light_color_set`, `light_toggle`), one row of `scene_light_cases` each: one, two and
+   three lights, then the two controls, lighting on with no light on and lighting off, where libmic3d
+   must write no Gouraud table of its own. `--light-case` checks each face's table against the
+   projection's (the normals turned by the world matrix, each light's reach and colour, each channel
+   kept in 0..31) within one step, and a corner turned away from every light must be 0;
+   `--control gouraud_wrapped` puts a wrapped channel at such a corner and the script must fail naming
+   the table:
+
+   ```
+   py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_light0.cue --light-case 0
+   py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_light1.cue --light-case 1
+   py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_light2.cue --light-case 2
+   py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_light3.cue --light-case 3
+   py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_light4.cue --light-case 4
+   py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_light2.cue --light-case 2 --control gouraud_wrapped --out build/sdk/tests/mic3d/gouraud_wrapped
+   ```
+
    `tests/chipcheck.py` holds what both scripts share: the `scene.h` reader, the `frame.mjs` run, the
    masked memory compare and the walk of a VDP1 command list.
 

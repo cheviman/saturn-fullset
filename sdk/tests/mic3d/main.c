@@ -2,9 +2,10 @@
  *    Name:         main.c
  *    Description:  libmic3d's test program (#109): draws scene.h's six meshes with libmic3d, one frame
  *                  a step from frame 0 to the frame scene_frames[MIC3D_FRAME_INDEX] names, as a game
- *                  does it. mic3d.py works out in floating point the command list each frame must leave
- *                  in VDP1 VRAM, and checks what this leaves there against it.
- *    Version:      0.1.0
+ *                  does it; a lit disc (#110, MIC3D_LIGHT_CASE) also lights it with libmic3d's lights.
+ *                  mic3d.py works out in floating point the command list and the Gouraud tables each
+ *                  frame must leave in VDP1 VRAM, and checks what this leaves there against it.
+ *    Version:      0.2.0
  *    Created:      21-11-2026
  *    Modified:     21-11-2026
  *    Author:       Sebastian Toyos
@@ -13,6 +14,14 @@
 #include <janus.h>
 #include <mic3d.h>
 #include "scene.h"
+
+// A lit disc (#110) holds scene_frames[SCENE_LIGHT_FRAME_INDEX] and lights the scene as its row of
+// scene_light_cases says; the others hold scene_frames[MIC3D_FRAME_INDEX] with lighting off.
+#ifdef MIC3D_LIGHT_CASE
+#define FRAME_INDEX SCENE_LIGHT_FRAME_INDEX
+#else
+#define FRAME_INDEX MIC3D_FRAME_INDEX
+#endif
 
 // The back screen's colour word, the last word of bank B1 (layer2d's scene.h puts it there too): the
 // scene keeps all its data in VDP1 VRAM, so nothing else uses the VDP2's.
@@ -59,6 +68,10 @@
 // A Gouraud table is four RGB1555 words, one a corner (VDP1 User's Manual, Gouraud shading table).
 #define GST_TABLE_WORDS 4
 
+// scene_light_cases's columns: lighting on or off, the lights on (bit N light N).
+#define LIGHT_CASE_LIGHTING 0
+#define LIGHT_CASE_MASK 1
+
 // The work area: one pool per field of workarea_mic3d_t, each of the type mic3d/workarea.h sizes for it.
 // Static, because libmic3d holds them for the whole run.
 static workarea_mic3d_depth_values_t _depth_values;
@@ -93,9 +106,14 @@ static texture_t _textures[1];
 // The Gouraud tables, in the VDP1's own form: four RGB1555 words a table.
 static vdp1_gouraud_table_t _gouraud[SCENE_GST_COUNT];
 
+// The Gouraud tables libmic3d works out when it lights the scene, one a drawn polygon, before it puts
+// them at SCENE_LIGHT_GST_VRAM.
+static vdp1_gouraud_table_t _light_gouraud[SCENE_LIGHT_GST_COUNT];
+
 // The meshes and the world matrix each one is drawn with. The world matrices are static because
 // render_mesh_xform keeps the pointer until render_end.
 static fix16_vec3_t _points[POINT_COUNT];
+static fix16_vec3_t _normals[POINT_COUNT];
 static polygon_t _polygons[POLYGON_COUNT];
 static attribute_t _attributes[POLYGON_COUNT];
 static mesh_t _meshes[SCENE_MESH_COUNT];
@@ -179,11 +197,43 @@ main(void)
 	gst_set(VDP1_VRAM(SCENE_GST_VRAM));
 	gst_put(_gouraud, SCENE_GST_COUNT);
 
+	// libmic3d's own Gouraud tables: FILL in every word first, so mic3d.py tells a table libmic3d wrote
+	// from one it did not.
+	volatile uint16_t * const light_gst_dst = (volatile uint16_t *)VDP1_VRAM(SCENE_LIGHT_GST_VRAM);
+	for (uint32_t i = 0; i < SCENE_LIGHT_GST_COUNT * GST_TABLE_WORDS; i++) {
+		light_gst_dst[i] = SCENE_LIGHT_GST_FILL;
+	}
+	light_gst_set(_light_gouraud, SCENE_LIGHT_GST_COUNT, VDP1_VRAM(SCENE_LIGHT_GST_VRAM));
+
+#ifdef MIC3D_LIGHT_CASE
+	// The lights: every one's direction and colour, then on or off as the case's row says.
+	const uint16_t * const light_case = &scene_light_cases[MIC3D_LIGHT_CASE * SCENE_LIGHT_CASE_FIELDS];
+	for (light_id_t l = 0; l < LIGHT_COUNT; l++) {
+		const fix16_vec3_t dir = {
+			.x = scene_light_dirs[l * POINT_FIELDS + 0],
+			.y = scene_light_dirs[l * POINT_FIELDS + 1],
+			.z = scene_light_dirs[l * POINT_FIELDS + 2]
+		};
+		const rgb1555_t color = { .raw = scene_light_colors[l] };
+
+		light_dir_set(l, &dir);
+		light_color_set(l, color);
+		light_toggle(l, (light_case[LIGHT_CASE_MASK] & (1U << l)) != 0);
+	}
+	if (light_case[LIGHT_CASE_LIGHTING] != 0) {
+		render_enable(RENDER_FLAGS_LIGHTING);
+	}
+#endif
+
 	// The points: three coordinates a point, each a whole unit of libmic3d's world.
 	for (uint32_t i = 0; i < POINT_COUNT; i++) {
 		_points[i].x = fix16_int32_from(scene_points[i * POINT_FIELDS + 0]);
 		_points[i].y = fix16_int32_from(scene_points[i * POINT_FIELDS + 1]);
 		_points[i].z = fix16_int32_from(scene_points[i * POINT_FIELDS + 2]);
+		// The normals are fix16 already in scene.h.
+		_normals[i].x = scene_normals[i * POINT_FIELDS + 0];
+		_normals[i].y = scene_normals[i * POINT_FIELDS + 1];
+		_normals[i].z = scene_normals[i * POINT_FIELDS + 2];
 	}
 
 	// The polygons and their attributes: one row a polygon.
@@ -206,21 +256,21 @@ main(void)
 		_attributes[i].shading_slot = row[POLYGON_SHADING_SLOT];
 	}
 
-	// The meshes: each one points into the three tables above. No normals — lighting stays off (render
-	// flags RENDER_FLAGS_NONE), so libmic3d never reads them.
+	// The meshes: each one points into the tables above; libmic3d reads the normals only when it lights
+	// the mesh.
 	for (uint32_t i = 0; i < SCENE_MESH_COUNT; i++) {
 		const int16_t * const row = &scene_meshes[i * SCENE_MESH_FIELDS];
 
 		_meshes[i].points = &_points[(uint32_t)row[MESH_FIRST_POINT]];
 		_meshes[i].points_count = (uint32_t)row[MESH_POINT_COUNT];
-		_meshes[i].normals = NULL;
+		_meshes[i].normals = &_normals[(uint32_t)row[MESH_FIRST_POINT]];
 		_meshes[i].polygons = &_polygons[(uint32_t)row[MESH_FIRST_POLYGON]];
 		_meshes[i].attributes = &_attributes[(uint32_t)row[MESH_FIRST_POLYGON]];
 		_meshes[i].polygons_count = (uint32_t)row[MESH_POLYGON_COUNT];
 	}
 
 	// The frame loop: the frames are drawn one step at a time — frame 0, frame 1, ... — up to
-	// scene_frames[MIC3D_FRAME_INDEX], which is then held. The world matrix is Rx(tilt) * Ry(turn *
+	// scene_frames[FRAME_INDEX], which is then held. The world matrix is Rx(tilt) * Ry(turn *
 	// frame): both rotations are products on the right, so the identity starts each one.
 	uint32_t frame = 0;
 	while (true) {
@@ -249,7 +299,7 @@ main(void)
 		vdp1_sync();
 		vdp1_sync_wait();
 
-		if (frame < (uint32_t)scene_frames[MIC3D_FRAME_INDEX]) {
+		if (frame < (uint32_t)scene_frames[FRAME_INDEX]) {
 			frame++;
 		}
 	}

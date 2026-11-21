@@ -226,6 +226,28 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   or near each corner. The expected PNG holds the undecided pixels at alpha 0 and `frame.mjs` skips them.
   A half the manual doesn't say how to round (half-luminance, shadow, half-transparency of odd channels,
   p. 95) is undecided too, so the scene's colours are even.
+- **libmic3d's lights: Lambert per light, the direction turned by L R, each channel kept in 0..31**
+  (21-11-2026, #110). The three lights are the rows of the light matrix (directions) and the columns
+  of the colour matrix (colours); `light_dir_set`, `light_color_set` and `light_toggle` set them, and
+  they start off. Two descriptions disagreed and one was chosen each time:
+  - *Each light's reach is kept at 0 before the lights are summed*, not the colour matrix times the
+    signed products as `__light_transform` did: with the signed sum, a light behind a vertex takes its
+    share away from the lights in front of it (a red light from one side darkens the red a white light
+    gives the other). Then each channel is floored and kept in 0..31 instead of masked to 5 bits.
+  - *The light turns into the mesh's space by L R*, not L (-R^T): render.c turns a point by R p, so a
+    normal turns to R n, and -d . (R n) = -(d R) . n. The old product was right only for a symmetric
+    R. Measured on htmlsaturn with libmic3d's original maths behind the new API (`mic3d_light0..2`,
+    frame 18, the cube turned 38 degrees about Y): the floor, turned away from every light, wrapped
+    to 13 instead of 0 (20 20 13 with three lights), and the cube's corners came out turned the wrong
+    way (22 where 8.26, 13 where 30.84); with the new maths every table of the three cases is within
+    one step and the floor is 0.
+  - A table's entry of 0 *darkens* the part by 10H and 31 brightens it by 0FH (VDP1 User's Manual
+    ST-013-R3, Gouraud Shading Processing, page 64, Table 5.3): a vertex no light reaches is darker
+    than the part's colour, not black.
+- **The SCU's DMA does not reach low work RAM** (21-11-2026, #110). SCU User's Manual (third version,
+  1994), 2.1 DMA Transfer, page 17, Figure 2.2: a DMA started from the main CPU reaches Work RAM-H,
+  the A-Bus and the B-Bus. `__gst_put` already sent tables in low work RAM with the CPU's DMAC;
+  `__light_gst_put` now goes through it too instead of always using SCU DMA level 0.
 
 ## Hardware on the bench
 

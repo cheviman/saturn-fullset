@@ -5,8 +5,10 @@
 #               CMDPMOD, CMDCOLR, CMDSRCA, CMDSIZE, CMDGRDA and CMDLINK, the vertices within one pixel, and
 #               the inside of each untextured face in the frame. It says which faces each cull removed.
 #               --control moves one vertex or swaps two faces in the dumped list, and the check must fail
-#               naming the table.
-# Version:      0.1.0
+#               naming the table. --light-case (#110) checks a lit disc: each face's Gouraud table libmic3d
+#               worked out, against the lights and normals of scene.h; --control gouraud_wrapped puts a
+#               wrapped channel where a vertex faces away from every light.
+# Version:      0.2.0
 # Created:      21-11-2026
 # Modified:     21-11-2026
 # Author:       Sebastian Toyos
@@ -48,11 +50,15 @@ POINT_FIELDS = 3
 CORNERS = 4
 GST_TABLE_WORDS = 4
 
-CONTROLS = ("vertex_moved", "faces_swapped")
+CONTROLS = ("vertex_moved", "faces_swapped", "gouraud_wrapped")
+# scene.h's scene_light_cases columns, and its directions as fix16 (65536 is 1.0).
+LIGHT_CASE_LIGHTING, LIGHT_CASE_MASK = 0, 1
+FIX16_ONE = 65536
 
 
-def scene_at(s, frame):
-	"""projection.project's scene from scene.h's values at one frame."""
+def scene_at(s, frame, light_case=None):
+	"""projection.project's scene from scene.h's values at one frame; with light_case, a row of
+	scene_light_cases, its lighting too."""
 	meshes = []
 	for m in range(s["MESH_COUNT"]):
 		row = s["meshes"][m * s["MESH_FIELDS"]:(m + 1) * s["MESH_FIELDS"]]
@@ -71,12 +77,14 @@ def scene_at(s, frame):
 		# a product on the right; the angle is an angle_t, so the turn wraps at a whole turn.
 		rotation = projection.mat_mul(projection.rot_x(row[MESH_TILT]), projection.rot_y(row[MESH_TURN] * frame))
 		meshes.append({"name": "mesh %d" % m, "points": points, "rotation": rotation,
-			"translation": (row[MESH_TX], row[MESH_TY], row[MESH_TZ]), "polygons": polygons})
+			"translation": (row[MESH_TX], row[MESH_TY], row[MESH_TZ]), "polygons": polygons,
+			"normals": mesh_normals(s, row)})
 	camera = ((s["CAMERA_X"], s["CAMERA_Y"], s["CAMERA_Z"]), (s["TARGET_X"], s["TARGET_Y"], s["TARGET_Z"]),
 		(s["UP_X"], s["UP_Y"], s["UP_Z"]))
 	return {"fov": s["FOV_ANGLE"], "near_level": s["NEAR_LEVEL"], "far_level": s["FAR_LEVEL"],
 		"sort_count": s["SORT_LIST_COUNT"], "camera": camera, "gst_vram": s["GST_VRAM"],
-		"textures": [(s["TEXTURE_VRAM"], s["TEXTURE_WIDTH"], s["TEXTURE_HEIGHT"])], "meshes": meshes}
+		"textures": [(s["TEXTURE_VRAM"], s["TEXTURE_WIDTH"], s["TEXTURE_HEIGHT"])], "meshes": meshes,
+		"lighting": scene_lighting(s, light_case)}
 
 
 def _chk(name, offset, value, mask=0xFFFF):
@@ -487,13 +495,130 @@ def _inward_distance(point, edge, orientation):
 	return orientation * cross / length
 
 
+# The Gouraud tables libmic3d works out when it lights the scene (#110): read from VDP1 VRAM at
+# SCENE_LIGHT_GST_VRAM and checked against projection.vertex_colors.
+GOURAUD_TOLERANCE = 1.0  # one step of a 5-bit channel, fix16 floored against float
+GOURAUD_TABLE_BYTES = 8  # a Gouraud table is four 16-bit words, VDP1 User's Manual
+
+
+def mesh_normals(s, row):
+	"""The mesh's normals, [(x, y, z)] floats, from s["normals"] at the row's first point and count."""
+	first = row[MESH_FIRST_POINT]
+	return [tuple(v / FIX16_ONE for v in
+		s["normals"][(first + i) * POINT_FIELDS:(first + i + 1) * POINT_FIELDS])
+		for i in range(row[MESH_POINT_COUNT])]
+
+
+def scene_lighting(s, light_case):
+	"""None when the case lights nothing, else {"vram", "lights": [{"dir", "color"}]} for the bits set."""
+	if light_case is None:
+		return None
+	row = s["light_cases"][light_case * s["LIGHT_CASE_FIELDS"]:(light_case + 1) * s["LIGHT_CASE_FIELDS"]]
+	if row[LIGHT_CASE_LIGHTING] == 0:
+		return None
+	lights = []
+	for l in range(3):
+		if not (row[LIGHT_CASE_MASK] & (1 << l)):
+			continue
+		w = s["light_colors"][l]
+		lights.append({"dir": tuple(v / FIX16_ONE for v in
+				s["light_dirs"][l * POINT_FIELDS:(l + 1) * POINT_FIELDS]),
+			"color": (w & MASK_5BIT, (w >> GREEN_SHIFT) & MASK_5BIT, (w >> BLUE_SHIFT) & MASK_5BIT)})
+	return {"vram": s["LIGHT_GST_VRAM"], "lights": lights}
+
+
+def light_case_refusal(s, proj, light_case):
+	"""None when the scene exercises the lighting, else what the case does not test, "; "-joined."""
+	if not proj["lit"]:
+		return None
+	entries = [e for f in proj["faces"] for e in f["gouraud"]]
+	missing = []
+	if not any(e["away"] for e in entries):
+		missing.append("no drawn corner faces away from every light")
+	mask = s["light_cases"][light_case * s["LIGHT_CASE_FIELDS"] + LIGHT_CASE_MASK]
+	if bin(mask).count("1") >= 2 and not any(max(e["sum"]) > projection.CHANNEL_MAX for e in entries):
+		missing.append("no drawn corner is lit past 31")
+	if len(proj["faces"]) > s["LIGHT_GST_COUNT"]:
+		missing.append("%d drawn faces, the Gouraud partition holds %d" % (len(proj["faces"]), s["LIGHT_GST_COUNT"]))
+	return "; ".join(missing) if missing else None
+
+
+def light_checks(vram, s, proj):
+	"""The Gouraud tables libmic3d left in VDP1 VRAM against the projection. Returns FAIL lines."""
+	def channels(w):
+		return (w & MASK_5BIT, (w >> GREEN_SHIFT) & MASK_5BIT, (w >> BLUE_SHIFT) & MASK_5BIT)
+	def word(base, k):
+		return int.from_bytes(vram[base + 2 * k:base + 2 * k + 2], "big")
+	def fill_fail(slot):
+		base = s["LIGHT_GST_VRAM"] + slot * GOURAUD_TABLE_BYTES
+		words = [word(base, k) for k in range(4)]
+		return None if all(w == s["LIGHT_GST_FILL"] for w in words) else words
+	fails = []
+	if proj["lit"]:
+		for f in proj["faces"]:
+			slot = f["table"] - projection.FIRST_TABLE
+			base = s["LIGHT_GST_VRAM"] + slot * GOURAUD_TABLE_BYTES
+			bad = []
+			for k, letter in enumerate("ABCD"):
+				e = f["gouraud"][k]
+				got = channels(word(base, k))
+				if e["away"]:
+					if any(c != 0 for c in got):
+						bad.append("corner %s got (%d, %d, %d), expected (%.2f, %.2f, %.2f)"
+							" (faces away from every light: 0)" % ((letter,) + got + e["rgb"]))
+				elif any(abs(g - x) > GOURAUD_TOLERANCE for g, x in zip(got, e["rgb"])):
+					bad.append("corner %s got (%d, %d, %d), expected (%.2f, %.2f, %.2f)"
+						% ((letter,) + got + e["rgb"]))
+			if bad:
+				fails.append("FAIL VDP1 Gouraud table %d (%s) %s" % (slot, f["name"], "; ".join(bad)))
+			else:
+				print("ok   VDP1 Gouraud table %d (%s)" % (slot, f["name"]))
+		for slot in range(len(proj["faces"]), s["LIGHT_GST_COUNT"]):
+			words = fill_fail(slot)
+			if words:
+				fails.append("FAIL VDP1 Gouraud table %d: libmic3d wrote %s where no face is drawn"
+					% (slot, " ".join("0x%04X" % w for w in words)))
+	else:
+		written = False
+		for slot in range(s["LIGHT_GST_COUNT"]):
+			words = fill_fail(slot)
+			if words:
+				written = True
+				fails.append("FAIL VDP1 Gouraud table %d: libmic3d wrote %s where it lights nothing"
+					% (slot, " ".join("0x%04X" % w for w in words)))
+		if not written:
+			print("ok   VDP1 Gouraud tables: libmic3d wrote none (lighting off or no light on)")
+	return fails
+
+
+def apply_gouraud_control(vram, s, proj):
+	"""vram with a wrapped colour put in a corner that faces away, and the FAIL text it must trigger."""
+	for f in proj["faces"]:
+		slot = f["table"] - projection.FIRST_TABLE
+		base = s["LIGHT_GST_VRAM"] + slot * GOURAUD_TABLE_BYTES
+		for k, letter in enumerate("ABCD"):
+			e = f["gouraud"][k]
+			if e["away"] and e["wrapped"] != (0, 0, 0):
+				r, g, b = e["wrapped"]
+				w = 0x8000 | r | (g << GREEN_SHIFT) | (b << BLUE_SHIFT)
+				vram = bytearray(vram)
+				vram[base + 2 * k:base + 2 * k + 2] = w.to_bytes(2, "big")
+				return bytes(vram), "VDP1 Gouraud table %d (%s) corner %s" % (slot, f["name"], letter)
+	raise SystemExit("mic3d: --control gouraud_wrapped needs a drawn corner facing away from every light"
+		" whose wrapped channels are not 0")
+
+
 def main(argv):
 	parser = argparse.ArgumentParser(description="Check the mic3d disc's VDP1 command list and frame against "
 		"a float projection of scene.h.")
 	parser.add_argument("htmlsaturn", help="htmlsaturn checkout directory")
 	parser.add_argument("cue", help="the disc image (.cue)")
-	parser.add_argument("--frame-index", type=int, required=True,
+	which = parser.add_mutually_exclusive_group(required=True)
+	which.add_argument("--frame-index", type=int,
 		help="the row of scene_frames the disc was built with (its MIC3D_FRAME_INDEX)")
+	which.add_argument("--light-case", type=int,
+		help="a lit disc (#110): the row of scene_light_cases it was built with (its MIC3D_LIGHT_CASE); "
+		"the frame is scene.h's SCENE_LIGHT_FRAME_INDEX")
 	parser.add_argument("--bios", help="us, eur, jp or a BIOS path")
 	parser.add_argument("--out", help="output directory (default: <disc folder>/<disc stem>.mic3d)")
 	parser.add_argument("--scene", help="scene.h (default: beside this script)")
@@ -503,14 +628,15 @@ def main(argv):
 
 	here = pathlib.Path(__file__).resolve().parent
 	s = chipcheck.read_scene(str(pathlib.Path(args.scene) if args.scene else here / "scene.h"))
-	frame = s["frames"][args.frame_index]
+	frame_index = s["LIGHT_FRAME_INDEX"] if args.light_case is not None else args.frame_index
+	frame = s["frames"][frame_index]
 	try:
-		proj = projection.project(scene_at(s, frame))
+		proj = projection.project(scene_at(s, frame, args.light_case))
 	except projection.Undecidable as e:
 		print("mic3d: the scene can't be decided at frame %d: %s" % (frame, e))
 		return 2
 
-	print("frame %d (scene_frames[%d])" % (frame, args.frame_index))
+	print("frame %d (scene_frames[%d])" % (frame, frame_index))
 	for cull in ("back face", "near", "far", "off screen"):
 		print("cull %-10s %s" % (cull + ":", ", ".join(proj["culled"][cull]) or "none"))
 	print("drawn: %s" % ", ".join("%s (table %d, depth %s)" % (f["name"], f["table"], "/".join(map(str, f["depth"])))
@@ -526,6 +652,14 @@ def main(argv):
 	disc = pathlib.Path(args.cue)
 	out = pathlib.Path(args.out) if args.out else disc.resolve().parent / (disc.stem + ".mic3d")
 	out.mkdir(parents=True, exist_ok=True)
+	if args.light_case is not None:
+		refused = light_case_refusal(s, proj, args.light_case)
+		if refused:
+			print("mic3d: light case %d does not test the lighting: %s" % (args.light_case, refused))
+			return 2
+	if args.control == "gouraud_wrapped" and not proj["lit"]:
+		print("mic3d: --control gouraud_wrapped needs a lit disc (--light-case with lighting and a light on)")
+		return 2
 	regions = frame_regions(proj["faces"])
 	if not regions:
 		print("mic3d: no untextured face shows a region of its own colour at frame %d" % frame)
@@ -536,12 +670,16 @@ def main(argv):
 		here.parent / "frame.mjs")
 	dump = chipcheck.read_dump("mic3d", out, stderr)
 	must_name = None
-	if args.control:
+	if args.control == "gouraud_wrapped":
+		dump["vdp1-vram"], must_name = apply_gouraud_control(dump["vdp1-vram"], s, proj)
+		print("control %s: %s" % (args.control, must_name))
+	elif args.control:
 		dump["vdp1-vram"], must_name = apply_control(dump["vdp1-vram"], proj, args.control)
 		print("control %s: %s" % (args.control, must_name))
 	failed, lines = chipcheck.compare_memory(dump, memory_checks(s, proj))
 	fail_lines += lines
-	for line in check_order(dump["vdp1-vram"], proj) + check_vertices(dump["vdp1-vram"], proj):
+	for line in (check_order(dump["vdp1-vram"], proj) + check_vertices(dump["vdp1-vram"], proj)
+			+ light_checks(dump["vdp1-vram"], s, proj)):
 		print(line)
 		fail_lines.append(line)
 	failed = failed or code != 0 or bool(fail_lines)
