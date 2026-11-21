@@ -48,6 +48,7 @@ static void _orthographic_transform(void);
 static void _perspective_transform(void);
 
 static inline int32_t _depth_normalize(fix16_t z);
+static inline int32_t _sort_last_list(void);
 static int16_t _depth_min_calculate(const int16_t *z_values);
 static int16_t _depth_max_calculate(const int16_t *z_values);
 static int16_t _depth_center_calculate(const int16_t *z_values);
@@ -351,7 +352,8 @@ render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
 
         const int16_t max_depth_z = _depth_max_calculate(pipeline->z_values);
 
-        if (max_depth_z > render->sort_scale) {
+        /* Cull polygons past the far level */
+        if (max_depth_z > _sort_last_list()) {
             continue;
         }
 
@@ -409,15 +411,13 @@ render_cmdt_nocheck_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z)
         return;
     }
 
-    render_t * const render = __state.render;
-
     const int32_t normalized_z = _depth_normalize(depth_z);
 
     if (normalized_z < 0) {
         return;
     }
 
-    if (normalized_z > render->sort_scale) {
+    if (normalized_z > _sort_last_list()) {
         return;
     }
 
@@ -441,15 +441,13 @@ render_cmdt_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z)
         return;
     }
 
-    render_t * const render = __state.render;
-
     const int32_t normalized_z = _depth_normalize(depth_z);
 
     if (normalized_z < 0) {
         return;
     }
 
-    if (normalized_z > render->sort_scale) {
+    if (normalized_z > _sort_last_list()) {
         return;
     }
 
@@ -750,6 +748,17 @@ _depth_normalize(fix16_t z)
       fix16_mul(render->depth_scale, z) + render->depth_offset;
 
     return fix16_high_mul(render->sort_scale, scaled_z);
+}
+
+/* The last sort list, a whole index: sort_scale holds it as fix16, and a depth
+ * (a sort list index) compared against the fix16 itself is never past it, so
+ * nothing was culled past the far level (#135) */
+static inline int32_t
+_sort_last_list(void)
+{
+    render_t * const render = __state.render;
+
+    return fix16_int32_to(render->sort_scale);
 }
 
 static int16_t
