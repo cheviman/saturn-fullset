@@ -16,7 +16,11 @@ manuals and the emulators wrong seven times.
 [`docs/cleanroom.md`](docs/cleanroom.md) is in force for everything under `spec/` and `sdk/`.
 
 - **A session works on one side only, and says which at the start.** The spec session never writes
-  in `sdk/`; the implementation session never reads Sega material, not even "to check".
+  in `sdk/`; the implementation session never reads Sega material, not even "to check". **One
+  exception:** Sega's hardware manuals (SMPC ST-169-R1, VDP1 ST-013-R3, VDP2 ST-058-R2 and the
+  peripheral bulletins, as htmlsaturn's `docs/` holds them) are read for hardware facts, so every
+  constant names its manual, page and table (`docs/decisions.md`). Only the values, in our own words,
+  enter the repo; SGL and SBL stay on the spec side.
 - **The clean room is local.** Sega material (manuals, headers, `.a` files, disassembly) and the
   spec side's notes and record never enter the repo; only the reviewed `spec/` does.
 

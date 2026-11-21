@@ -84,6 +84,9 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   bulletins (Sattechs) were read to get the controller ports' IDs, byte layouts and INTBACK timing; only
   the values, in our own words and with the table they come from, enter the repository. SGL and SBL stay
   on the spec side, and a session that read these manuals does not write their layer (#18).
+  Extended on 21-11-2026 (Sebas: "si, autorizalo"): the VDP1 (ST-013-R3) and VDP2 (ST-058-R2) manuals
+  too, so each constant names the page and table it comes from (#119's `rules.py` named only the manual,
+  because the read was refused while CLAUDE.md still said "never").
 - **The first port is OutRunners.**
 - **The circle closes with static recompilation, both ways** (Sebas, 17-11-2026, `recomp.md`).
   **Into the Saturn**, porting a game doesn't require decompiling it first: a generic tool

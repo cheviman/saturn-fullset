@@ -20,7 +20,7 @@ the two sides apart and leaves a record of it.
 |---|---|---|
 | Reads | Sega's manuals, headers, sample programs and, if needed, disassembly of the libraries | **Only `spec/`**, the hardware manual and Janus (libyaul) |
 | Writes | `spec/`: signatures, structures, constants, and the observable effect of each function (what it writes to which chip, in which order, what it returns) | `sdk/` |
-| Never | copies code, comments or code structure from Sega into `spec/` | sees any Sega material, not even "just to check" |
+| Never | copies code, comments or code structure from Sega into `spec/` | sees any Sega material, not even "just to check", except the hardware manuals for hardware facts (`decisions.md`) |
 
 - **The spec describes behavior, not code.** "Writes a VDP1 command table with these fields, linked
   after the previous one" is behavior. A transcription of Sega's loop is code, and doesn't go in.
