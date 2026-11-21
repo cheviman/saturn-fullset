@@ -37,12 +37,18 @@
 # program's folder).
 #
 #   saturn_add_asset(<name> <source>      # a program saturn_add_disc made, and the asset's file
-#   	FORMAT rgb555|pal4|pal8           # what satasset turns it into (tools/asset/satasset.c)
-#   	[NAME <symbol>])                  # default: the file's name without its extension
+#   	FORMAT rgb555|pal4|pal8|tile4|tile8|sprite4|sprite8|sprite16
+#   	                                  # what satasset turns it into (tools/asset/satasset.c)
+#   	[NAME <symbol>]                   # default: the file's name without its extension
+#   	[CELL 8|16] [NO_FLIP]             # tile4, tile8: the tile's side; equal tiles only, never flipped
+#   	[FRAME <w>x<h>])                  # sprite*: the sheet's frames (default: the whole sheet)
 #
 # The program includes "<symbol>.h": <SYMBOL>_WIDTH, <SYMBOL>_HEIGHT and const uint16_t <symbol>[];
 # with pal4 and pal8 (#83), <SYMBOL>_BPP, <SYMBOL>_COLORS, the indices in const uint8_t <symbol>[] and
-# the bank's colours in const uint16_t <symbol>_palette[].
+# the bank's colours in const uint16_t <symbol>_palette[]. tile4 and tile8 (#129) give the tiles in
+# const uint8_t <symbol>[<SYMBOL>_TILES * <SYMBOL>_TILE_SIZE], the map's two-word pattern names in
+# const uint32_t <symbol>_map[] and every bank in <symbol>_palette[<SYMBOL>_PALETTES * <SYMBOL>_COLORS];
+# sprite4, sprite8 and sprite16 the frames, <SYMBOL>_FRAME_SIZE bytes each, and the bank (docs/decisions.md).
 # The source is a dependency of the conversion, so changing it and building converts it again (#33).
 
 include_guard(GLOBAL)
@@ -356,7 +362,7 @@ function(saturn_add_disc name)
 endfunction()
 
 function(saturn_add_asset name source)
-	cmake_parse_arguments(PARSE_ARGV 2 arg "" "FORMAT;NAME" "")
+	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_FLIP" "FORMAT;NAME;CELL;FRAME" "")
 	if(NOT TARGET ${name})
 		message(FATAL_ERROR "saturn_add_asset(${name}): no program '${name}'; call saturn_add_disc first")
 	endif()
@@ -380,12 +386,24 @@ function(saturn_add_asset name source)
 			"-DSATURN_HOST_TOOLS=<their build folder>")
 	endif()
 
+	# satasset's options; it refuses one its format doesn't take, so a wrong pairing fails the build.
+	set(_options "")
+	if(arg_CELL)
+		list(APPEND _options --cell ${arg_CELL})
+	endif()
+	if(arg_NO_FLIP)
+		list(APPEND _options --no-flip)
+	endif()
+	if(arg_FRAME)
+		list(APPEND _options --frame ${arg_FRAME})
+	endif()
+
 	# The generated files live in the program's own folder of the build, never beside the source.
 	set(_dir "${CMAKE_CURRENT_BINARY_DIR}/${name}.assets")
 	add_custom_command(OUTPUT "${_dir}/${arg_NAME}.c" "${_dir}/${arg_NAME}.h"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${_dir}"
 		COMMAND "${SATURN_SATASSET}" ${arg_FORMAT} "${_src}" "${_dir}/${arg_NAME}.c" "${_dir}/${arg_NAME}.h"
-			${arg_NAME}
+			${arg_NAME} ${_options}
 		DEPENDS "${_src}" "${SATURN_SATASSET}"
 		COMMENT "Asset ${arg_NAME} (${arg_FORMAT}) of ${name}"
 		VERBATIM)
