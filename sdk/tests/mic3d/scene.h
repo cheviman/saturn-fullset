@@ -23,7 +23,7 @@
 // (SCREEN_WIDTH / 2) * tan(fov / 2) (math3d.c, math3d_view_distance_calc), is the textbook
 // (SCREEN_WIDTH / 2) / tan(fov / 2): both are 176.
 //? At any other angle the two part: libmic3d's grows with the angle, so a wider field of view draws
-//? the scene bigger. Kept at 90 here so the test does not take a side; the formula is its own issue.
+//? the scene bigger. Kept at 90 here so the test does not take a side; the formula is #137.
 #define SCENE_FOV_ANGLE 0x4000
 // The near level: libmic3d's default (render.c, __render_init), near = view distance / 2^(level + 1).
 #define SCENE_NEAR_LEVEL 7
@@ -37,7 +37,7 @@
 //? The target is not the origin because camera_lookat normalizes position - target with
 //? fix16_vec3_normalize, whose squared length overflows fix16 (32767) from a length of 181 on: with the
 //? origin as target (223.6 away) the forward row came out 1.7 long and every x on the screen 0.59 of the
-//? projection's, the y right (htmlsaturn, 21-11-2026). The issue is still to be opened.
+//? projection's, the y right (htmlsaturn, 21-11-2026): #136.
 // libmic3d's screen has -Y up (render.c negates y), so the up vector is (0, -1, 0).
 #define SCENE_CAMERA_X 0
 #define SCENE_CAMERA_Y 100

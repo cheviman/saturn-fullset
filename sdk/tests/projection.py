@@ -116,7 +116,7 @@ def view_distance(fov_angle, screen_width=SCREEN_WIDTH):
 	"""The textbook distance from the eye to the screen for a horizontal field of view: half the width
 	over the tangent of half the angle."""
 	#? libmic3d multiplies by the tangent instead (math3d.c, math3d_view_distance_calc); the two agree at
-	#? 90 degrees only, and a scene at any other angle is refused here until that is settled.
+	#? 90 degrees only, and a scene at any other angle is refused here until #137 settles it.
 	if fov_angle != ANGLE_TURN // 4:
 		raise Undecidable("field of view 0x%04X: libmic3d's view distance and the textbook one agree "
 			"only at 90 degrees (0x4000)" % fov_angle)
