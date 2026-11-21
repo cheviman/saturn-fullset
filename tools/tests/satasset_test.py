@@ -2,9 +2,9 @@
 """
 Name:         satasset_test.py
 Description:  Test satasset against pixels this script writes: the C and header it generates for a PNG, byte
-              for byte, in every format (rgb555 #33; pal4 and pal8 #83, from an RGBA or an indexed PNG), and its
-              usage and conversion errors.
-Version:      0.2.0
+              for byte, in every format (rgb555 #33; pal4 and pal8 #83, from an RGBA or an indexed PNG; tile4,
+              tile8 and the sprite formats #129), and its usage and conversion errors.
+Version:      0.3.0
 Created:      18-11-2026
 Modified:     21-11-2026
 Author:       Sebastian Toyos
@@ -15,6 +15,10 @@ line of the generated array holds, so the line breaks are checked too.
 
 The palette formats' limits are checked on both sides: the most colours a format holds converts (the control),
 one more is refused.
+
+The tile sets and sprite sheets are worked out here from the spec (docs/decisions.md) by a model of this script's
+own, which is first checked against a picture whose tiles and map are known by hand (repeated, flipped, in two
+banks); the control is one pixel changed in a repeated cell, which must give one tile more.
 
     python3 tools/tests/satasset_test.py <satasset>
 """
@@ -133,6 +137,207 @@ def expected_pal(fmt, name, symbol, rows):
 	return c, h
 
 
+# The VDP2's two-word pattern name (VDP2 User's Manual, pattern name data; Janus VDP2_SCRN_PND_CONFIG_8): the
+# flips, the palette number in banks of 16 colours from bit 16, the character number in 32 bytes of VRAM.
+PND_VFLIP = 0x80000000
+PND_HFLIP = 0x40000000
+PND_PALETTE_SHIFT = 16
+PND_PALETTE_MAX = 0x7F
+PND_CHAR_MAX = 0x7FFF
+PND_CHAR_BYTES = 32
+PND_PALETTE_COLORS = 16
+CELL_SIDE = 8
+# The VDP1 character: 8 dots a width step up to 63 of them, 255 rows, and its address in 8 bytes.
+VDP1_WIDTH_STEP = 8
+VDP1_WIDTH_MAX = 0x3F * VDP1_WIDTH_STEP
+VDP1_HEIGHT_MAX = 0xFF
+VDP1_CHAR_ALIGN = 8
+TILE_BPP = {"tile4": 4, "tile8": 8}
+SPRITE_BPP = {"sprite4": 4, "sprite8": 8, "sprite16": 16}
+
+
+def pack(values, bpp):
+	"""Indices into bytes: one a byte at 8 bits, two at 4 bits, the left one in the high nibble."""
+	if bpp == 4:
+		return [(values[i] << 4) | values[i + 1] for i in range(0, len(values), 2)]
+	return list(values)
+
+
+def tile_set(rows, bpp, side, flip):
+	"""
+	The tile set the spec (docs/decisions.md, #129) gives for a picture, worked out here from its pixels:
+	(tiles as index grids, map of pattern names, palette words), or None when it cannot be written.
+
+	Tiles are visited left to right, top to bottom, and each one's pixels row by row. A tile takes the first
+	bank its opaque colours fit in with the bank's (colours - 1 at most, index 0 the transparent code), else a
+	new bank; the colours the bank lacks are added in the order they appear in the tile. A tile equal to one
+	kept already, index for index, is that one; with flip on, equal to one kept already once flipped
+	horizontally, then vertically, then both, is that one with those flip bits.
+	"""
+	colors = 1 << bpp
+	units = colors // PND_PALETTE_COLORS
+	most_banks = (PND_PALETTE_MAX + 1) // units
+	chars = side * side * bpp // 8 // PND_CHAR_BYTES
+	if len(rows) % side or len(rows[0]) % side:
+		return None
+	banks, tiles, pnds = [], [], []
+	for ty in range(0, len(rows), side):
+		for tx in range(0, len(rows[0]), side):
+			words = [word(*rows[ty + y][tx + x]) for y in range(side) for x in range(side)]
+			seen = []
+			for w in words:
+				if w and w not in seen:
+					seen.append(w)
+			if len(seen) > colors - 1:
+				return None
+			for b, bank in enumerate(banks):
+				if len(set(bank) | set(seen)) <= colors - 1:
+					break
+			else:
+				banks.append([])
+				b = len(banks) - 1
+			if b >= most_banks:
+				return None
+			banks[b] += [w for w in seen if w not in banks[b]]
+			grid = [banks[b].index(w) + 1 if w else TRANSPARENT_INDEX for w in words]
+			h = [grid[y * side + side - 1 - x] for y in range(side) for x in range(side)]
+			v = [grid[(side - 1 - y) * side + x] for y in range(side) for x in range(side)]
+			hv = [h[(side - 1 - y) * side + x] for y in range(side) for x in range(side)]
+			tries = [(0, grid), (PND_HFLIP, h), (PND_VFLIP, v), (PND_HFLIP | PND_VFLIP, hv)] if flip else [(0, grid)]
+			for flags, g in tries:
+				if g in tiles:
+					t = tiles.index(g)
+					break
+			else:
+				tiles.append(grid)
+				flags, t = 0, len(tiles) - 1
+			pnds.append(flags | ((b * units) << PND_PALETTE_SHIFT) | (t * chars))
+	if len(tiles) * chars - 1 > PND_CHAR_MAX:
+		return None
+	palette = []
+	for bank in banks:
+		palette += [0x0000] + bank + [0x0000] * (colors - 1 - len(bank))
+	return tiles, pnds, palette
+
+
+def tile_bytes(grid, side, bpp):
+	"""A tile as VRAM holds it: its 8x8 cells upper left, upper right, lower left, lower right, row by row."""
+	out = []
+	for cy in range(0, side, CELL_SIDE):
+		for cx in range(0, side, CELL_SIDE):
+			for y in range(CELL_SIDE):
+				out += pack(grid[(cy + y) * side + cx:(cy + y) * side + cx + CELL_SIDE], bpp)
+	return out
+
+
+def expected_tiles(fmt, name, symbol, rows, side=CELL_SIDE, flip=True):
+	upper = symbol.upper()
+	bpp = TILE_BPP[fmt]
+	colors = 1 << bpp
+	tiles, pnds, palette = tile_set(rows, bpp, side, flip)
+	data = [v for grid in tiles for v in tile_bytes(grid, side, bpp)]
+	gen = GENERATED.format(name=name, fmt=fmt)
+	h = (gen + f"#ifndef SATASSET_{upper}_H\n#define SATASSET_{upper}_H\n\n#include <stdint.h>\n\n"
+		f"#define {upper}_WIDTH {len(rows[0])}\n#define {upper}_HEIGHT {len(rows)}\n"
+		f"#define {upper}_BPP {bpp}\n#define {upper}_COLORS {colors}\n"
+		f"#define {upper}_TILE_SIDE {side}\n#define {upper}_TILE_SIZE {side * side * bpp // 8}\n"
+		f"#define {upper}_TILES {len(tiles)}\n#define {upper}_PALETTES {len(palette) // colors}\n"
+		f"#define {upper}_MAP_WIDTH {len(rows[0]) // side}\n#define {upper}_MAP_HEIGHT {len(rows) // side}\n\n"
+		f"extern const uint8_t {symbol}[{upper}_TILES * {upper}_TILE_SIZE];\n"
+		f"extern const uint32_t {symbol}_map[{upper}_MAP_WIDTH * {upper}_MAP_HEIGHT];\n"
+		f"extern const uint16_t {symbol}_palette[{upper}_PALETTES * {upper}_COLORS];\n\n#endif\n")
+	c = (gen + f"#include \"{symbol}.h\"\n\n"
+		+ array("uint8_t", symbol, f"{upper}_TILES * {upper}_TILE_SIZE", ["0x%02X" % v for v in data]) + "\n"
+		+ array("uint32_t", symbol + "_map", f"{upper}_MAP_WIDTH * {upper}_MAP_HEIGHT", ["0x%08X" % v for v in pnds])
+		+ "\n" + array("uint16_t", symbol + "_palette", f"{upper}_PALETTES * {upper}_COLORS",
+			["0x%04X" % v for v in palette]))
+	return c, h
+
+
+def sprite_sheet(rows, bpp, fw, fh):
+	"""
+	The frames the spec gives for a sheet: (frame width padded, frame size in bytes, the data values, the bank),
+	or None when it cannot be written. Frames go left to right, top to bottom; each is padded on the right with
+	the transparent code up to VDP1_WIDTH_STEP dots and at its end with zero bytes up to VDP1_CHAR_ALIGN. The
+	bank's indices are numbered by first appearance in the frames' order, each frame row by row.
+	"""
+	if len(rows[0]) % fw or len(rows) % fh:
+		return None
+	pw = -(-fw // VDP1_WIDTH_STEP) * VDP1_WIDTH_STEP
+	if pw > VDP1_WIDTH_MAX or fh > VDP1_HEIGHT_MAX:
+		return None
+	frames = []
+	for y0 in range(0, len(rows), fh):
+		for x0 in range(0, len(rows[0]), fw):
+			frames.append([word(*rows[y0 + y][x0 + x]) if x < fw else 0x0000
+				for y in range(fh) for x in range(pw)])
+	size = -(-(pw * fh * bpp // 8) // VDP1_CHAR_ALIGN) * VDP1_CHAR_ALIGN
+	if bpp == 16:
+		data = []
+		for f in frames:
+			data += f + [0x0000] * (size // 2 - len(f))
+		return pw, size, data, None
+	colors = 1 << bpp
+	flat = [w for f in frames for w in f]
+	bank = [w for i, w in enumerate(flat) if w and w not in flat[:i]]
+	if len(bank) > colors - 1:
+		return None
+	palette = [0x0000] + bank + [0x0000] * (colors - 1 - len(bank))
+	data = []
+	for f in frames:
+		packed = pack([palette.index(w, 1) if w else TRANSPARENT_INDEX for w in f], bpp)
+		data += packed + [0] * (size - len(packed))
+	return pw, size, data, palette
+
+
+def expected_sprites(fmt, name, symbol, rows, fw=None, fh=None):
+	upper = symbol.upper()
+	bpp = SPRITE_BPP[fmt]
+	fw, fh = fw or len(rows[0]), fh or len(rows)
+	pw, size, data, palette = sprite_sheet(rows, bpp, fw, fh)
+	frames = (len(rows[0]) // fw) * (len(rows) // fh)
+	gen = GENERATED.format(name=name, fmt=fmt)
+	h = (gen + f"#ifndef SATASSET_{upper}_H\n#define SATASSET_{upper}_H\n\n#include <stdint.h>\n\n"
+		f"#define {upper}_FRAME_WIDTH {pw}\n#define {upper}_FRAME_HEIGHT {fh}\n#define {upper}_FRAMES {frames}\n"
+		f"#define {upper}_FRAME_SIZE {size}\n#define {upper}_BPP {bpp}\n")
+	if palette is None:
+		h += (f"\nextern const uint16_t {symbol}[{upper}_FRAMES * {upper}_FRAME_SIZE / 2];\n\n#endif\n")
+		c = (gen + f"#include \"{symbol}.h\"\n\n"
+			+ array("uint16_t", symbol, f"{upper}_FRAMES * {upper}_FRAME_SIZE / 2", ["0x%04X" % v for v in data]))
+		return c, h
+	h += (f"#define {upper}_COLORS {1 << bpp}\n\n"
+		f"extern const uint8_t {symbol}[{upper}_FRAMES * {upper}_FRAME_SIZE];\n"
+		f"extern const uint16_t {symbol}_palette[{upper}_COLORS];\n\n#endif\n")
+	c = (gen + f"#include \"{symbol}.h\"\n\n"
+		+ array("uint8_t", symbol, f"{upper}_FRAMES * {upper}_FRAME_SIZE", ["0x%02X" % v for v in data]) + "\n"
+		+ array("uint16_t", symbol + "_palette", f"{upper}_COLORS", ["0x%04X" % v for v in palette]))
+	return c, h
+
+
+def picture(cells, side):
+	"""Rows of RGBA from a grid of cells, each a side x side list of rows."""
+	return [[px for cell in cell_row for px in cell[y]] for cell_row in cells for y in range(side)]
+
+
+def hflip(cell):
+	return [list(reversed(row)) for row in cell]
+
+
+def vflip(cell):
+	return [list(row) for row in reversed(cell)]
+
+
+def opaque(start, count):
+	"""count opaque pixels, each its own RGB1555 word, numbered from start."""
+	return [((i & 0x1F) << 3, ((i >> 5) & 0x1F) << 3, ((i >> 10) & 0x1F) << 3, 255) for i in range(start, start + count)]
+
+
+def cell(pixels):
+	"""An 8x8 cell holding pixels row by row, transparent after them."""
+	flat = pixels + [(0, 0, 0, 0)] * (CELL_SIDE * CELL_SIDE - len(pixels))
+	return [flat[y * CELL_SIDE:(y + 1) * CELL_SIDE] for y in range(CELL_SIDE)]
+
+
 def distinct(count, width):
 	"""count opaque pixels, each its own RGB1555 word, in rows of width."""
 	px = [((i & 0x1F) << 3, ((i >> 5) & 0x1F) << 3, ((i >> 10) & 0x1F) << 3, 255) for i in range(count)]
@@ -204,6 +409,108 @@ def main():
 			r = run(fmt, "over" + fmt[3:] + ".png", "x.c", "x.h", "x")
 			if r.returncode != 1:
 				fails.append(f"{most + 1} colours in {fmt}: exit {r.returncode}, expected 1")
+
+		def refused(fmt, rows, what, *options, code=1):
+			write_png(os.path.join(tmp, "refused.png"), rows)
+			r = run(fmt, "refused.png", "x.c", "x.h", "x", *options)
+			if r.returncode != code:
+				fails.append(f"{what}: exit {r.returncode}, expected {code}")
+
+		def tiles(fmt, symbol, rows, side=CELL_SIDE, flip=True):
+			options = (["--cell", str(side)] if side != CELL_SIDE else []) + ([] if flip else ["--no-flip"])
+			write_png(os.path.join(tmp, symbol + ".png"), rows)
+			r = run(fmt, symbol + ".png", symbol + ".c", symbol + ".h", symbol, *options)
+			if r.returncode:
+				fails.append(f"{symbol} ({fmt}): exit {r.returncode}: {r.stderr.strip()}")
+				return
+			want = expected_tiles(fmt, symbol + ".png", symbol, rows, side, flip)
+			for ext, text in zip((".c", ".h"), want):
+				with open(os.path.join(tmp, symbol + ext), "rb") as f:
+					got = f.read().decode()
+				if got != text:
+					fails.append(f"{symbol}{ext} ({fmt}) differs:\n--- got\n{got}--- want\n{text}")
+
+		# Tile sets. Three cells, A and B asymmetric both ways so no flip of one is itself or the other, and C;
+		# the picture repeats and flips them: the map is worked out here by hand, and the model must give it.
+		Y, M, K = (255, 255, 0, 255), (255, 0, 255, 255), (0, 0, 0, 0)
+		CA = [[R if (x + 2 * y) % 7 == 0 else (G if x > y else K) for x in range(8)] for y in range(8)]
+		CB = [[B if x == 0 or y == 7 - x // 2 else K for x in range(8)] for y in range(8)]
+		CC = [[Y if (x ^ y) & 4 else M for x in range(8)] for y in range(8)]
+		known = picture([[CA, CB, hflip(CA), vflip(CB)], [hflip(vflip(CA)), CA, CC, CB]], 8)
+		model = tile_set(known, 4, 8, True)
+		if (model is None or len(model[0]) != 3 or model[1] != [0, 1, PND_HFLIP, PND_VFLIP | 1,
+				PND_HFLIP | PND_VFLIP, 0, 2, 1]
+				or model[2][:6] != [0x0000, 0x801F, 0x83E0, 0xFC00, 0xFC1F, 0x83FF]):
+			fails.append("this test's own tile set is wrong: " + repr(model and (len(model[0]), model[1], model[2][:6])))
+		tiles("tile4", "known4", known)
+		tiles("tile8", "known8", known)
+		# The control: one pixel changed in the second A (map cell 5) gives one cell more.
+		changed = [list(row) for row in known]
+		changed[8 + 3][8 + 5] = W
+		model = tile_set(changed, 4, 8, True)
+		# The changed cell is kept before C (map cell 6), so it is tile 2 and C tile 3.
+		if model is None or len(model[0]) != 4 or model[1][5] != 2 or model[1][6] != 3:
+			fails.append("this test's own control is wrong: one changed pixel must give a fourth tile")
+		tiles("tile4", "changed4", changed)
+		# Without flips the flipped cells are tiles of their own: A, B, A|H, B|V, A|HV, C.
+		if len(tile_set(known, 4, 8, False)[0]) != 6:
+			fails.append("this test's own no-flip tile set is wrong")
+		tiles("tile4", "noflip4", known, flip=False)
+		# 16x16 tiles: the 2x2 character, its four cells in order; the picture's 16x16 blocks repeat flipped.
+		big = picture([[CA, CB], [CC, CA]], 8)
+		known16 = picture([[big, hflip(big), vflip(big)], [hflip(vflip(big)), big, picture([[CC, CC], [CC, CC]], 8)]], 16)
+		model = tile_set(known16, 8, 16, True)
+		if (model is None or len(model[0]) != 2
+				or model[1] != [0, PND_HFLIP, PND_VFLIP, PND_HFLIP | PND_VFLIP, 0, 8]):
+			fails.append("this test's own 16x16 tile set is wrong: " + repr(model and model[1]))
+		tiles("tile4", "big4", known16, side=16)
+		tiles("tile8", "big8", known16, side=16)
+		# Banks: two cells of 15 colours each, none shared, take two 16-colour banks; the second draws the first
+		# one's pattern in its own colours, so it is the first tile with palette 1.
+		first = cell(opaque(0, 15))
+		second = cell(opaque(15, 15))
+		model = tile_set(picture([[first, second, first]], 8), 4, 8, True)
+		if model is None or model[1] != [0, 1 << PND_PALETTE_SHIFT, 0] or len(model[2]) != 32:
+			fails.append("this test's own banks are wrong: " + repr(model and model[1]))
+		tiles("tile4", "banks4", picture([[first, second, first]], 8))
+		# tile8's bank holds 255 colours: 64-colour cells, three to a bank, so 24 cells take 8 banks (the most a
+		# 256-colour palette number holds, bits 22-20) and 25 a ninth, refused.
+		cells64 = [cell(opaque(64 * i, 64)) for i in range(25)]
+		tiles("tile8", "banks8", picture([cells64[:24]], 8))
+		refused("tile8", picture([cells64], 8), "tile8 with nine banks")
+		refused("tile4", [[R] * 12] * 8, "a picture 12 dots wide in 8-dot tiles")
+		refused("tile4", cell(opaque(0, 16)), "a tile of 16 colours in tile4")
+		refused("tile4", known, "--cell 12", "--cell", "12", code=2)
+		refused("pal4", known, "--cell on pal4", "--cell", "16", code=2)
+		refused("tile4", known, "--frame on tile4", "--frame", "8x8", code=2)
+
+		# Sprite sheets: three frames of 6x5 dots, so each is padded to 8 dots and sprite4's 20 bytes to 24.
+		frame = lambda i: [[[R, G, B, W, Y, M][(x + y + i) % 6] if (x * y + i) % 4 else K for x in range(6)] for y in range(5)]
+		sheet = [sum((frame(i)[y] for i in range(3)), []) for y in range(5)]
+		model = sprite_sheet(sheet, 4, 6, 5)
+		if model is None or model[0] != 8 or model[1] != 24 or len(model[2]) != 72:
+			fails.append("this test's own sprite sheet is wrong")
+		for fmt in SPRITE_BPP:
+			symbol = "sheet" + fmt[6:]
+			write_png(os.path.join(tmp, symbol + ".png"), sheet)
+			r = run(fmt, symbol + ".png", symbol + ".c", symbol + ".h", symbol, "--frame", "6x5")
+			if r.returncode:
+				fails.append(f"{symbol} ({fmt}): exit {r.returncode}: {r.stderr.strip()}")
+				continue
+			want = expected_sprites(fmt, symbol + ".png", symbol, sheet, 6, 5)
+			for ext, text in zip((".c", ".h"), want):
+				with open(os.path.join(tmp, symbol + ext), "rb") as f:
+					got = f.read().decode()
+				if got != text:
+					fails.append(f"{symbol}{ext} ({fmt}) differs:\n--- got\n{got}--- want\n{text}")
+		# With no --frame the whole sheet is one frame (18 dots, padded to 24).
+		compare("sprite4", "whole4", sheet, expected_sprites("sprite4", "whole4.png", "whole4", sheet))
+		# The VDP1's limits: 504 dots wide converts (the control), 505 (padded to 512) and 256 rows are refused.
+		compare("sprite8", "wide8", [[R] * VDP1_WIDTH_MAX], expected_sprites("sprite8", "wide8.png", "wide8", [[R] * VDP1_WIDTH_MAX]))
+		refused("sprite8", [[R] * (VDP1_WIDTH_MAX + 1)], "a frame 505 dots wide")
+		refused("sprite8", [[R]] * (VDP1_HEIGHT_MAX + 1), "a frame 256 rows high")
+		refused("sprite4", sheet, "a sheet 18 dots wide in 4-dot frames", "--frame", "4x5")
+		refused("sprite4", sheet, "--frame without a height", "--frame", "6", code=2)
 
 		write_png(os.path.join(tmp, "odd.png"), [[R, G, B]])
 		with open(os.path.join(tmp, "bad.png"), "wb") as f:

@@ -40,6 +40,7 @@ if(SATURN_BUILD_SAMPLES)
 	add_subdirectory(samples/input)
 	add_subdirectory(samples/asset)
 	add_subdirectory(samples/palette)
+	add_subdirectory(samples/tiles)
 endif()
 
 # The tests that build a disc; the frame check of each is run with node and Python (sdk/README.md).

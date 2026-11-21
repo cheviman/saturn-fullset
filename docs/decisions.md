@@ -134,6 +134,33 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   dot; the references cost 1/16 of the region) or 8 (1/4). Loads go on Janus's VBLANK-IN DMA queue;
   whether one can land under a frame the VDP1 is still drawing is `//?` until the console says
   (#1-#3).
+- **Tile sets and sprite sheets are our own code, not satconv** (Sebas, 20-11-2026, #129). libyaul's satconv
+  (Nathan Misner) already converts BMP sprites, tiles and maps, but it is GPLv3 and the SDK is MIT, and Janus
+  leaves it out for that (`sdk/janus/README.md`). satasset writes the formats from the hardware's own (the VDP
+  manuals, htmlsaturn, Janus's macros), and satconv's code was not read for it.
+- **satasset's tile map is the two-word pattern name, relative** (21-11-2026, #129). The 2D layer (#122)
+  doesn't exist yet, so the map takes the form the VDP2 reads: one long word a cell, vertical flip bit 31,
+  horizontal flip bit 30, the palette number in bits 22-16 (banks of 16 colours: a 256-colour bank is 16 of
+  them) and the character number in bits 14-0 (32 bytes of VRAM), as Janus's `VDP2_SCRN_PND_CONFIG_8` and
+  htmlsaturn's `_pixelTile` read it. The two-word form is the one with every field: the one-word forms drop
+  the flips or bits of the character number, and the layer can narrow a long word to one, never widen it.
+  Both numbers count from 0, the tile set's first character and the asset's first bank, so the layer adds
+  where it put them. A tile is 8x8 or 16x16 dots (`CELL`), the 16x16 one the 2x2 character, its cells upper
+  left, upper right, lower left, lower right. Tiles are visited left to right, top to bottom; each takes the
+  first bank its colours fit in with the bank's (15 or 255 with index 0, the transparent code), else a new
+  one, and the colours a bank lacks are added in the order they appear. A tile equal to one kept, index for
+  index, is that one; with flips on (the default; `NO_FLIP` turns them off), equal once flipped horizontally,
+  then vertically, then both, is that one with those bits. Two tiles that differ only in their bank are one
+  tile with two palette numbers, as the VDP2 allows. At most 128 banks of 16 or 8 of 256 (the palette
+  number's 7 bits) and 32768 characters.
+- **satasset's sprite frames are VDP1 characters** (21-11-2026, #129). A sheet is cut into `FRAME`s, left to
+  right, top to bottom; each is padded on the right with the transparent code to a multiple of 8 dots, the
+  width step CMDSIZE holds (width / 8 in bits 13-8, height in bits 7-0: at most 504x255), and with zero bytes
+  at its end to a multiple of 8 bytes, CMDSRCA's unit. One bank serves the whole sheet, numbered by first
+  appearance frame by frame; at 4 bits the same 16 words are the colour bank and the lookup table, as an
+  opaque word carries bit 15, which the VDP1's lookup table mode passes on as an RGB pixel (htmlsaturn
+  vdp1.js). The end codes (dot 15 at 4 bits, 255 at 8) are colours like any other: a program that draws a
+  sheet using them turns the end codes off (ECD).
 
 ## Hardware on the bench
 

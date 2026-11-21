@@ -1,16 +1,24 @@
 /**
  *    Name:         satasset.c
  *    Description:  Converts a source asset into the C the Saturn program compiles in: a PNG into RGB1555
- *                  pixels as the VDP draws them (#33), or into pal4/pal8 indexed pixels and the palette
- *                  bank they read (#83).
- *    Version:      0.2.0
+ *                  pixels as the VDP draws them (#33), into pal4/pal8 indexed pixels and the palette
+ *                  bank they read (#83), into a VDP2 tile set and its map, or a sprite sheet into VDP1
+ *                  characters (#129).
+ *    Version:      0.3.0
  *    Created:      18-11-2026
  *    Modified:     21-11-2026
  *    Author:       Sebastian Toyos
  *
- *    Usage: satasset <format> <input.png> <output.c> <output.h> <symbol>
- *           <format> is rgb555, pal4 or pal8.
+ *    Usage: satasset <format> <input.png> <output.c> <output.h> <symbol> [options]
+ *           <format> is rgb555, pal4, pal8, tile4, tile8, sprite4, sprite8 or sprite16.
+ *           tile4, tile8:  --cell 8|16   the tile's side in dots (default 8)
+ *                          --no-flip     equal tiles only, never equal under a flip
+ *           sprite*:       --frame WxH   the sheet's frames, left to right, top to bottom (default: the
+ *                                        whole sheet is one frame)
  *    Exit: 0 written, 1 the input could not be converted, 2 a usage error.
+ *
+ *    Written from the hardware's formats, not from libyaul's satconv (GPLv3), whose code was not read
+ *    (Sebas, 20-11-2026; docs/decisions.md).
  */
 
 #include <stdio.h>
@@ -50,31 +58,102 @@
 // pal8: 8 bits a pixel, 256 colours a bank, one pixel a byte.
 #define PAL8_BPP 8
 #define PAL8_COLORS 256
+// sprite16: the VDP1's RGB colour mode, one RGB1555 word a pixel.
+#define RGB_BPP 16
 // A pal4 pixel sits in a nibble; the left (even x) pixel in the high one, which is where the VDP2 reads it.
 #define NIBBLE_BITS 4
+#define BYTE_BITS 8
 // The largest symbol_upper this tool accepts.
 #define SYMBOL_MAX 256
-// The two ways a generated array prints a value.
+// The ways a generated array prints a value.
 #define FMT_BYTE "0x%02X"
 #define FMT_WORD "0x%04X"
+#define FMT_LONG "0x%08lX"
 
-// A format the tool writes: its name, its bits a pixel (0 for rgb555) and the colours of its bank.
+// The VDP2 cell: 8x8 dots. A 16x16 tile is the 2x2 character: four cells, upper left, upper right, lower
+// left, lower right, one after another in VRAM (htmlsaturn vdp2.js, _pixelTile, 16x16: the right half adds 8
+// rows, the lower half 16).
+#define CELL_SIDE 8
+#define TILE_SIDE_2X2 16
+
+// The map is the VDP2's two-word pattern name data, one long word a cell (VDP2 User's Manual, pattern name
+// data; Janus's VDP2_SCRN_PND_CONFIG_8; htmlsaturn vdp2.js, _pixelTile, two words): vertical flip bit 31,
+// horizontal flip bit 30, the palette number in bits 22-16 and the character number in bits 14-0. The
+// character number counts 32 bytes of VRAM, the palette number banks of 16 colours (a 256-colour bank is 16
+// of them: the VDP2 reads bits 22-20 only). satasset writes both relative to the tile set's first character
+// and the asset's first palette; the layer adds where it puts them (docs/decisions.md, #129).
+#define PND_VFLIP 0x80000000UL
+#define PND_HFLIP 0x40000000UL
+#define PND_PALETTE_SHIFT 16
+#define PND_PALETTE_MAX 0x7F
+#define PND_CHAR_MAX 0x7FFF
+#define PND_CHAR_BYTES 32
+#define PND_PALETTE_COLORS 16
+
+// The VDP1 character: CMDSIZE holds the width divided by 8 in bits 13-8 and the height in bits 7-0 (VDP1
+// User's Manual, character size; htmlsaturn vdp1.js, _commandCost), so a character is a multiple of 8 dots
+// wide, at most 63 * 8, and at most 255 rows. CMDSRCA holds the character's address divided by 8, so each
+// frame starts on 8 bytes (VDP1 User's Manual, character address; Janus's vdp1_cmdt_char_base_set).
+#define VDP1_WIDTH_STEP 8
+#define VDP1_WIDTH_MAX (0x3F * VDP1_WIDTH_STEP)
+#define VDP1_HEIGHT_MAX 0xFF
+#define VDP1_CHAR_ALIGN 8
+
+// What a format turns the picture into.
+typedef enum {
+	KIND_RGB,
+	KIND_PAL,
+	KIND_TILE,
+	KIND_SPRITE
+} Kind;
+
+// A format the tool writes: its name, what it makes, its bits a pixel (0 for rgb555) and the colours of its
+// bank (0 for the RGB ones).
 typedef struct {
 	const char *name;
+	Kind kind;
 	int bpp;
 	int colors;
 } Format;
 
 static const Format FORMATS[] = {
-	{ "rgb555", 0, 0 },
-	{ "pal4", PAL4_BPP, PAL4_COLORS },
-	{ "pal8", PAL8_BPP, PAL8_COLORS },
+	{ "rgb555", KIND_RGB, 0, 0 },
+	{ "pal4", KIND_PAL, PAL4_BPP, PAL4_COLORS },
+	{ "pal8", KIND_PAL, PAL8_BPP, PAL8_COLORS },
+	{ "tile4", KIND_TILE, PAL4_BPP, PAL4_COLORS },
+	{ "tile8", KIND_TILE, PAL8_BPP, PAL8_COLORS },
+	{ "sprite4", KIND_SPRITE, PAL4_BPP, PAL4_COLORS },
+	{ "sprite8", KIND_SPRITE, PAL8_BPP, PAL8_COLORS },
+	{ "sprite16", KIND_SPRITE, RGB_BPP, 0 },
 };
+
+// A tile set and its map (tile4, tile8).
+typedef struct {
+	int tiles;           // distinct tiles kept
+	int tile_size;       // bytes a tile: side * side * bpp / 8
+	uint16_t *data;      // tiles * tile_size bytes, one byte a value, the tiles in the order they were kept
+	int map_w;           // cells across: picture width / side
+	int map_h;           // cells down: picture height / side
+	uint32_t *map;       // map_w * map_h pattern names, rows top to bottom
+	int palettes;        // banks used
+	uint16_t *palette;   // palettes * colors words, every bank whole
+} TileSet;
+
+// A sprite sheet cut into VDP1 characters (sprite4, sprite8, sprite16).
+typedef struct {
+	int frame_w;         // the frame's width padded up to VDP1_WIDTH_STEP
+	int frame_h;
+	int frames;
+	int frame_size;      // bytes a frame takes, padded up to VDP1_CHAR_ALIGN
+	int data_len;        // values in data: frames * frame_size bytes, or half as many words for sprite16
+	uint16_t *data;      // one byte a value (sprite4, sprite8) or one RGB1555 word a value (sprite16)
+	uint16_t *palette;   // colors words, the whole bank (sprite4, sprite8; NULL for sprite16)
+} SpriteSheet;
 
 static void
 die_usage(void)
 {
-	fprintf(stderr, "usage: satasset <format> <input.png> <output.c> <output.h> <symbol>\n");
+	fprintf(stderr, "usage: satasset <format> <input.png> <output.c> <output.h> <symbol> [--cell 8|16] [--no-flip] [--frame WxH]\n");
 	exit(2);
 }
 
@@ -83,6 +162,23 @@ die_write(const char *path)
 {
 	fprintf(stderr, "satasset: %s: cannot write\n", path);
 	exit(1);
+}
+
+static void
+die_memory(void)
+{
+	fprintf(stderr, "satasset: out of memory\n");
+	exit(1);
+}
+
+static void *
+alloc_or_die(size_t count, size_t size)
+{
+	void *p = calloc(count ? count : 1, size);
+	if (!p) {
+		die_memory();
+	}
+	return p;
 }
 
 static const char *
@@ -130,6 +226,26 @@ to_upper(char *s)
 	}
 }
 
+// A positive decimal number and nothing else; -1 otherwise.
+static int
+parse_count(const char *s)
+{
+	if (!s || !*s) {
+		return -1;
+	}
+	long v = 0;
+	for (const char *p = s; *p; p++) {
+		if (*p < '0' || *p > '9') {
+			return -1;
+		}
+		v = v * 10 + (*p - '0');
+		if (v > MAX_SIDE) {
+			return -1;
+		}
+	}
+	return v > 0 ? (int)v : -1;
+}
+
 // The one word a pixel becomes: the transparent code, or the opaque RGB1555 the VDP draws. rgb555 writes it
 // as the pixel and the palette formats use it to tell colours apart, so both paths share it.
 static uint16_t
@@ -144,6 +260,417 @@ rgb1555_word(unsigned char r, unsigned char g, unsigned char b, unsigned char a)
 		(((r >> CHANNEL_DROP) << RGB1555_RED_SHIFT) & RGB1555_RED_MASK));
 }
 
+// Index 0 is the transparent code; opaque words take indices from 1 in the order they first appear in
+// words[], and two pixels with the same word share one index. palette gets colors entries, the unused ones
+// the transparent code, so a program copies the bank whole. Returns 0, or 1 when more than colors - 1
+// opaque words appear.
+static int
+index_words(const uint16_t *words, int count, int colors, uint16_t *indices, uint16_t *palette)
+{
+	int palette_len = 1;
+	palette[0] = RGB1555_TRANS;
+	for (int i = 0; i < count; i++) {
+		uint16_t word = words[i];
+		if (word == RGB1555_TRANS) {
+			indices[i] = TRANSPARENT_INDEX;
+			continue;
+		}
+		int idx = -1;
+		for (int j = 1; j < palette_len; j++) {
+			if (palette[j] == word) {
+				idx = j;
+				break;
+			}
+		}
+		if (idx < 0) {
+			if (palette_len >= colors) {
+				return 1;
+			}
+			palette[palette_len] = word;
+			idx = palette_len;
+			palette_len++;
+		}
+		indices[i] = (uint16_t)idx;
+	}
+	for (int j = palette_len; j < colors; j++) {
+		palette[j] = RGB1555_TRANS;
+	}
+	return 0;
+}
+
+// Indices into bytes: pal8 one a byte; pal4 two a byte, the left (even) one in the high nibble, which is
+// where the VDP2 reads an even x from (htmlsaturn vdp2.js, _fetchPixelCell, 16 colours) and the VDP1 too
+// (vdp1.js, _readPattern16). count is even for 4 bits. Returns the bytes written.
+static int
+pack_indices(const uint16_t *indices, int count, int bpp, uint16_t *bytes)
+{
+	if (bpp == PAL4_BPP) {
+		for (int i = 0; i < count / PAL4_PIXELS_PER_BYTE; i++) {
+			bytes[i] = (uint16_t)((indices[i * PAL4_PIXELS_PER_BYTE] << NIBBLE_BITS) |
+				indices[i * PAL4_PIXELS_PER_BYTE + 1]);
+		}
+		return count / PAL4_PIXELS_PER_BYTE;
+	}
+	for (int i = 0; i < count; i++) {
+		bytes[i] = indices[i];
+	}
+	return count;
+}
+
+// The first tile kept that the grid equals once flipped as asked (hflip mirrors x, vflip mirrors y), or -1
+// when none does; which flip bits the map gets is the caller's, this only finds the tile.
+static int
+tile_find(const uint16_t *tiles, int count, int dots, const uint16_t *grid, int side, int hflip, int vflip)
+{
+	for (int i = 0; i < count; i++) {
+		const uint16_t *kept = tiles + (size_t)i * dots;
+		int same = 1;
+		for (int y = 0; y < side && same; y++) {
+			for (int x = 0; x < side; x++) {
+				int sx = hflip ? side - 1 - x : x;
+				int sy = vflip ? side - 1 - y : y;
+				if (grid[sy * side + sx] != kept[y * side + x]) {
+					same = 0;
+					break;
+				}
+			}
+		}
+		if (same) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+// The place of a word in a bank, or -1 when the bank does not hold it.
+static int
+bank_index(const uint16_t *bank, int count, uint16_t word)
+{
+	for (int i = 0; i < count; i++) {
+		if (bank[i] == word) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+// Whether a bank of count words and a tile's colours (seen, distinct) together fit in the colors - 1 a bank
+// holds: the tile's colours the bank lacks are the ones it would have to take.
+static int
+bank_fits(const uint16_t *bank, int count, const uint16_t *seen, int seen_count, int colors)
+{
+	int need = count;
+	for (int i = 0; i < seen_count; i++) {
+		if (bank_index(bank, count, seen[i]) < 0) {
+			need++;
+		}
+	}
+	return need <= colors - 1;
+}
+
+// Cuts the picture (w x h RGB1555 words, rows top to bottom) into side x side tiles (side is CELL_SIDE or
+// TILE_SIDE_2X2), fills ts and returns 0; prints why to stderr and returns 1 when it cannot.
+static int
+tile_set_build(TileSet *ts, const Format *format, const uint16_t *rgb, int w, int h, int side, int flip,
+    const char *input)
+{
+	// A tile straddling the picture's edge would need dots the picture does not have.
+	if (w % side != 0 || h % side != 0) {
+		fprintf(stderr, "satasset: %s: %dx%d is not a whole number of %d-dot tiles\n", input, w, h, side);
+		return 1;
+	}
+
+	int colors = format->colors;
+	int bpp = format->bpp;
+	// A pattern name's palette number counts 16-colour banks: a 256-colour bank is 16 of them, so a bank of
+	// this format takes colors / PND_PALETTE_COLORS numbers and only (PND_PALETTE_MAX + 1) of them fit (the
+	// VDP2 reads bits 22-20 only).
+	int units = colors / PND_PALETTE_COLORS;
+	int most_banks = (PND_PALETTE_MAX + 1) / units;
+	// The character number counts 32 bytes of VRAM, so a tile takes this many of them.
+	int chars = side * side * bpp / BYTE_BITS / PND_CHAR_BYTES;
+	int map_w = w / side;
+	int map_h = h / side;
+	int dots = side * side;
+	int max_tiles = map_w * map_h;   // each cell adds at most one tile and one bank
+
+	uint16_t *tiles = (uint16_t *)alloc_or_die((size_t)max_tiles * dots, sizeof(uint16_t));
+	uint16_t *bank_words = (uint16_t *)alloc_or_die((size_t)max_tiles * (colors - 1), sizeof(uint16_t));
+	int *bank_counts = (int *)alloc_or_die((size_t)max_tiles, sizeof(int));
+	uint32_t *map = (uint32_t *)alloc_or_die((size_t)max_tiles, sizeof(uint32_t));
+	// A tile is at most the 16x16 one, so its words, its indices and its colours are local.
+	uint16_t words[TILE_SIDE_2X2 * TILE_SIDE_2X2];
+	uint16_t grid[TILE_SIDE_2X2 * TILE_SIDE_2X2];
+	uint16_t seen[PAL8_COLORS];
+	int tiles_kept = 0;
+	int banks = 0;
+	int failed = 0;
+
+	for (int ty = 0; ty < h && !failed; ty += side) {
+		for (int tx = 0; tx < w; tx += side) {
+			// The tile's words, row by row.
+			for (int y = 0; y < side; y++) {
+				for (int x = 0; x < side; x++) {
+					words[y * side + x] = rgb[(ty + y) * w + tx + x];
+				}
+			}
+			// Its colours: the words other than the transparent code, once each, in the order they first
+			// appear in the tile.
+			int seen_count = 0;
+			for (int i = 0; i < dots; i++) {
+				uint16_t word = words[i];
+				if (word == RGB1555_TRANS) {
+					continue;
+				}
+				int dup = 0;
+				for (int j = 0; j < seen_count; j++) {
+					if (seen[j] == word) {
+						dup = 1;
+						break;
+					}
+				}
+				if (!dup) {
+					if (seen_count >= colors - 1) {
+						fprintf(stderr, "satasset: %s: a tile with more than %d colours (index 0 is the transparent code)\n",
+							input, colors - 1);
+						failed = 1;
+						break;
+					}
+					seen[seen_count++] = word;
+				}
+			}
+			if (failed) {
+				break;
+			}
+			// The first bank already made whose colours and the tile's fit in a bank, else a new one.
+			int b = -1;
+			for (int i = 0; i < banks; i++) {
+				if (bank_fits(bank_words + (size_t)i * (colors - 1), bank_counts[i], seen, seen_count, colors)) {
+					b = i;
+					break;
+				}
+			}
+			if (b < 0) {
+				if (banks >= most_banks) {
+					fprintf(stderr, "satasset: %s: more than %d palettes\n", input, most_banks);
+					failed = 1;
+					break;
+				}
+				b = banks++;
+				bank_counts[b] = 0;
+			}
+			uint16_t *bank = bank_words + (size_t)b * (colors - 1);
+			// The colours the bank lacks join it in the order they appear in the tile.
+			for (int i = 0; i < seen_count; i++) {
+				if (bank_index(bank, bank_counts[b], seen[i]) < 0) {
+					bank[bank_counts[b]++] = seen[i];
+				}
+			}
+			// The tile's indices: the transparent code, or 1 + the colour's place in its bank.
+			for (int i = 0; i < dots; i++) {
+				grid[i] = (words[i] == RGB1555_TRANS) ? TRANSPARENT_INDEX
+					: (uint16_t)(bank_index(bank, bank_counts[b], words[i]) + 1);
+			}
+			// Equal to a tile kept already, as it is or, with flip on, once flipped horizontally, then
+			// vertically, then both: that tile with those flip bits. The first match wins.
+			int t = tile_find(tiles, tiles_kept, dots, grid, side, 0, 0);
+			uint32_t flags = 0;
+			if (t < 0 && flip) {
+				t = tile_find(tiles, tiles_kept, dots, grid, side, 1, 0);
+				if (t >= 0) {
+					flags = PND_HFLIP;
+				}
+			}
+			if (t < 0 && flip) {
+				t = tile_find(tiles, tiles_kept, dots, grid, side, 0, 1);
+				if (t >= 0) {
+					flags = PND_VFLIP;
+				}
+			}
+			if (t < 0 && flip) {
+				t = tile_find(tiles, tiles_kept, dots, grid, side, 1, 1);
+				if (t >= 0) {
+					flags = PND_HFLIP | PND_VFLIP;
+				}
+			}
+			if (t < 0) {
+				// A new tile is kept as it is drawn, so its own flip bits are clear (flags is 0 here).
+				memcpy(tiles + (size_t)tiles_kept * dots, grid, (size_t)dots * sizeof(uint16_t));
+				t = tiles_kept++;
+			}
+			map[(ty / side) * map_w + (tx / side)] = flags |
+				((uint32_t)(b * units) << PND_PALETTE_SHIFT) | (uint32_t)(t * chars);
+			// A pattern name holds PND_CHAR_MAX + 1 character numbers, so a tile past them has none.
+			if (tiles_kept * chars - 1 > PND_CHAR_MAX) {
+				fprintf(stderr, "satasset: %s: %d tiles take more character numbers than the %d a pattern name holds\n",
+					input, tiles_kept, PND_CHAR_MAX + 1);
+				failed = 1;
+				break;
+			}
+		}
+	}
+	if (failed) {
+		free(tiles);
+		free(bank_words);
+		free(bank_counts);
+		free(map);
+		return 1;
+	}
+
+	ts->tiles = tiles_kept;
+	ts->tile_size = dots * bpp / BYTE_BITS;
+	ts->data = (uint16_t *)alloc_or_die((size_t)tiles_kept * ts->tile_size, sizeof(uint16_t));
+	int o = 0;
+	for (int t = 0; t < tiles_kept; t++) {
+		const uint16_t *kept = tiles + (size_t)t * dots;
+		// A tile is its 8x8 cells upper left, upper right, lower left, lower right, each row by row, which
+		// is the order the VDP2 reads its characters in (htmlsaturn vdp2.js, _pixelTile).
+		for (int cy = 0; cy < side; cy += CELL_SIDE) {
+			for (int cx = 0; cx < side; cx += CELL_SIDE) {
+				for (int y = 0; y < CELL_SIDE; y++) {
+					uint16_t row[CELL_SIDE];
+					for (int x = 0; x < CELL_SIDE; x++) {
+						row[x] = kept[(cy + y) * side + cx + x];
+					}
+					o += pack_indices(row, CELL_SIDE, bpp, ts->data + o);
+				}
+			}
+		}
+	}
+	ts->map_w = map_w;
+	ts->map_h = map_h;
+	ts->map = map;
+	ts->palettes = banks;
+	ts->palette = (uint16_t *)alloc_or_die((size_t)banks * colors, sizeof(uint16_t));
+	for (int i = 0; i < banks; i++) {
+		// Every bank whole: the transparent code, its colours, then the transparent code up to the bank.
+		uint16_t *p = ts->palette + (size_t)i * colors;
+		int n = 0;
+		p[n++] = RGB1555_TRANS;
+		for (int j = 0; j < bank_counts[i]; j++) {
+			p[n++] = bank_words[(size_t)i * (colors - 1) + j];
+		}
+		while (n < colors) {
+			p[n++] = RGB1555_TRANS;
+		}
+	}
+
+	free(tiles);
+	free(bank_words);
+	free(bank_counts);
+	return 0;
+}
+
+// The VDP1 finds a character at an address divided by 8 (CMDSRCA; Janus's vdp1_cmdt_char_base_set), so a
+// frame's bytes are rounded up to a multiple of 8.
+static int
+char_align(int bytes)
+{
+	return (bytes + VDP1_CHAR_ALIGN - 1) / VDP1_CHAR_ALIGN * VDP1_CHAR_ALIGN;
+}
+
+// A frame's words: fh rows of pw. Dot x < fw of row y is the picture's at (x0, y0); the dots after it are the
+// transparent code, the width being padded on the right up to VDP1_WIDTH_STEP so CMDSIZE can hold it.
+static void
+frame_words_fill(uint16_t *out, const uint16_t *rgb, int w, int x0, int y0, int fw, int fh, int pw)
+{
+	int o = 0;
+	for (int y = 0; y < fh; y++) {
+		for (int x = 0; x < pw; x++) {
+			out[o++] = (x < fw) ? rgb[(y0 + y) * w + x0 + x] : RGB1555_TRANS;
+		}
+	}
+}
+
+// Cuts the sheet (w x h RGB1555 words, rows top to bottom) into frames of fw x fh dots, fills ss and returns
+// 0; prints why to stderr and returns 1 when it cannot.
+static int
+sprite_sheet_build(SpriteSheet *ss, const Format *format, const uint16_t *rgb, int w, int h, int fw, int fh,
+    const char *input)
+{
+	// A frame straddling the sheet's edge would need dots the picture does not have.
+	if (w % fw != 0 || h % fh != 0) {
+		fprintf(stderr, "satasset: %s: a %dx%d sheet is not a whole number of %dx%d frames\n",
+			input, w, h, fw, fh);
+		return 1;
+	}
+	// CMDSIZE holds the width divided by 8 in bits 13-8 and the height in bits 7-0 (VDP1 User's Manual,
+	// character size; htmlsaturn vdp1.js, _commandCost).
+	int pw = (fw + VDP1_WIDTH_STEP - 1) / VDP1_WIDTH_STEP * VDP1_WIDTH_STEP;
+	if (pw > VDP1_WIDTH_MAX || fh > VDP1_HEIGHT_MAX) {
+		fprintf(stderr, "satasset: %s: a %dx%d frame is larger than the VDP1's %dx%d character\n",
+			input, pw, fh, VDP1_WIDTH_MAX, VDP1_HEIGHT_MAX);
+		return 1;
+	}
+
+	int frames = (w / fw) * (h / fh);
+	int words = pw * fh;             // the words a frame takes once padded on the right
+	int frame_size = char_align(words * format->bpp / BYTE_BITS);
+	int data_len;
+	uint16_t *data;
+	uint16_t *palette = NULL;
+
+	if (format->bpp == RGB_BPP) {
+		// The RGB mode's word is the pixel, so a frame is its words and the transparent code up to its size.
+		data_len = frames * frame_size / 2;
+		data = (uint16_t *)alloc_or_die((size_t)data_len, sizeof(uint16_t));
+		int o = 0;
+		for (int y0 = 0; y0 < h; y0 += fh) {
+			for (int x0 = 0; x0 < w; x0 += fw) {
+				frame_words_fill(data + o, rgb, w, x0, y0, fw, fh, pw);
+				o += words;
+				for (int i = words; i < frame_size / 2; i++) {
+					data[o++] = RGB1555_TRANS;
+				}
+			}
+		}
+	} else {
+		// 4 and 8 bits: one bank for the whole sheet, numbered over the frames in order, so two frames that
+		// draw the same colour share its index.
+		int count = frames * words;
+		uint16_t *sheet = (uint16_t *)alloc_or_die((size_t)count, sizeof(uint16_t));
+		uint16_t *indices = (uint16_t *)alloc_or_die((size_t)count, sizeof(uint16_t));
+		palette = (uint16_t *)alloc_or_die((size_t)format->colors, sizeof(uint16_t));
+		int o = 0;
+		for (int y0 = 0; y0 < h; y0 += fh) {
+			for (int x0 = 0; x0 < w; x0 += fw) {
+				frame_words_fill(sheet + o, rgb, w, x0, y0, fw, fh, pw);
+				o += words;
+			}
+		}
+		if (index_words(sheet, count, format->colors, indices, palette)) {
+			fprintf(stderr, "satasset: %s: more than %d colours for %s (index 0 is the transparent code)\n",
+				input, format->colors - 1, format->name);
+			free(sheet);
+			free(indices);
+			free(palette);
+			return 1;
+		}
+		data_len = frames * frame_size;
+		data = (uint16_t *)alloc_or_die((size_t)data_len, sizeof(uint16_t));
+		o = 0;
+		for (int f = 0; f < frames; f++) {
+			int n = pack_indices(indices + f * words, words, format->bpp, data + o);
+			o += n;
+			// The tail bytes only align the next frame for CMDSRCA: the VDP1 reads no further than CMDSIZE.
+			for (int i = n; i < frame_size; i++) {
+				data[o++] = 0;
+			}
+		}
+		free(sheet);
+		free(indices);
+	}
+
+	ss->frame_w = pw;
+	ss->frame_h = fh;
+	ss->frames = frames;
+	ss->frame_size = frame_size;
+	ss->data_len = data_len;
+	ss->data = data;
+	ss->palette = palette;
+	return 0;
+}
+
 // What every format's header starts with: the generated-file line, the include guard and <stdint.h>.
 static void
 print_header_start(FILE *f, const char *in_base, const char *fmt, const char *symbol_upper)
@@ -156,37 +683,270 @@ print_header_start(FILE *f, const char *in_base, const char *fmt, const char *sy
 	fprintf(f, "\n");
 }
 
-// The body of a generated array: VALUES_PER_LINE values a line, each line starting with a tab, values
-// separated by ", ", every line ending with ",", then the closing "};".
+// What every format's C file starts with: the generated-file line and the include of its header.
+static void
+print_source_start(FILE *f, const char *in_base, const char *fmt, const char *h_base)
+{
+	fprintf(f, "/* Generated by satasset from %s (%s): the build writes it again, do not edit. */\n", in_base, fmt);
+	fprintf(f, "#include \"%s\"\n", h_base);
+	fprintf(f, "\n");
+}
+
+// Where a value starts on its line: VALUES_PER_LINE values a line, each line starting with a tab, values
+// separated by ", ".
+static void
+print_value_lead(FILE *f, int i)
+{
+	if (i % VALUES_PER_LINE == 0) {
+		if (i > 0) {
+			fprintf(f, ",\n");
+		}
+		fprintf(f, "\t");
+	} else {
+		fprintf(f, ", ");
+	}
+}
+
+// The body of a generated array: every line ending with ",", then the closing "};".
 static void
 print_values(FILE *f, const char *fmt, const uint16_t *values, int count)
 {
 	for (int i = 0; i < count; i++) {
-		if (i % VALUES_PER_LINE == 0) {
-			if (i > 0) {
-				fprintf(f, ",\n");
-			}
-			fprintf(f, "\t");
-		} else {
-			fprintf(f, ", ");
-		}
+		print_value_lead(f, i);
 		fprintf(f, fmt, (unsigned)values[i]);
 	}
 	fprintf(f, ",\n");
 	fprintf(f, "};\n");
 }
 
+// The same for long words (the map).
+static void
+print_longs(FILE *f, const uint32_t *values, int count)
+{
+	for (int i = 0; i < count; i++) {
+		print_value_lead(f, i);
+		fprintf(f, FMT_LONG, (unsigned long)values[i]);
+	}
+	fprintf(f, ",\n");
+	fprintf(f, "};\n");
+}
+
+static FILE *
+open_or_die(const char *path)
+{
+	FILE *f = fopen(path, "wb");
+	if (!f) {
+		die_write(path);
+	}
+	return f;
+}
+
+static void
+close_or_die(FILE *f, const char *path)
+{
+	if (fclose(f) != 0) {
+		die_write(path);
+	}
+}
+
+// The names every writer takes: the files, the input's and header's names, the symbol in both cases.
+typedef struct {
+	const char *out_c;
+	const char *out_h;
+	const char *in_base;
+	const char *h_base;
+	const char *fmt;
+	const char *symbol;
+	const char *upper;
+} Names;
+
+// rgb555: the words are the picture, written as the VDP reads them.
+static void
+write_rgb555(const Names *n, const uint16_t *rgb, int w, int h)
+{
+	FILE *fh = open_or_die(n->out_h);
+	print_header_start(fh, n->in_base, n->fmt, n->upper);
+	fprintf(fh, "#define %s_WIDTH %d\n", n->upper, w);
+	fprintf(fh, "#define %s_HEIGHT %d\n", n->upper, h);
+	fprintf(fh, "\n");
+	fprintf(fh, "extern const uint16_t %s[%s_WIDTH * %s_HEIGHT];\n", n->symbol, n->upper, n->upper);
+	fprintf(fh, "\n");
+	fprintf(fh, "#endif\n");
+	close_or_die(fh, n->out_h);
+
+	FILE *fc = open_or_die(n->out_c);
+	print_source_start(fc, n->in_base, n->fmt, n->h_base);
+	fprintf(fc, "const uint16_t %s[%s_WIDTH * %s_HEIGHT] __attribute__((aligned(4))) = {\n", n->symbol, n->upper, n->upper);
+	print_values(fc, FMT_WORD, rgb, w * h);
+	close_or_die(fc, n->out_c);
+}
+
+// pal4/pal8: the words become indices into one bank, entry 0 the transparent code, rows in order.
+static int
+write_pal(const Names *n, const Format *format, const uint16_t *rgb, int w, int h, const char *input)
+{
+	// pal4 packs two pixels a byte, so an odd width would leave half a byte; the picture cannot be written.
+	if (format->bpp == PAL4_BPP && (w % PAL4_PIXELS_PER_BYTE) != 0) {
+		fprintf(stderr, "satasset: %s: pal4 needs an even width (two pixels a byte)\n", input);
+		return 1;
+	}
+	int total = w * h;
+	uint16_t *palette = (uint16_t *)alloc_or_die((size_t)format->colors, sizeof(uint16_t));
+	uint16_t *indices = (uint16_t *)alloc_or_die((size_t)total, sizeof(uint16_t));
+	if (index_words(rgb, total, format->colors, indices, palette)) {
+		fprintf(stderr, "satasset: %s: more than %d colours for %s (index 0 is the transparent code)\n",
+			input, format->colors - 1, n->fmt);
+		free(indices);
+		free(palette);
+		return 1;
+	}
+	uint16_t *data = (uint16_t *)alloc_or_die((size_t)total, sizeof(uint16_t));
+	int data_len = pack_indices(indices, total, format->bpp, data);
+	free(indices);
+
+	FILE *fh = open_or_die(n->out_h);
+	print_header_start(fh, n->in_base, n->fmt, n->upper);
+	fprintf(fh, "#define %s_WIDTH %d\n", n->upper, w);
+	fprintf(fh, "#define %s_HEIGHT %d\n", n->upper, h);
+	fprintf(fh, "#define %s_BPP %d\n", n->upper, format->bpp);
+	fprintf(fh, "#define %s_COLORS %d\n", n->upper, format->colors);
+	fprintf(fh, "\n");
+	fprintf(fh, "extern const uint8_t %s[%s_WIDTH * %s_HEIGHT * %s_BPP / 8];\n", n->symbol, n->upper, n->upper, n->upper);
+	fprintf(fh, "extern const uint16_t %s_palette[%s_COLORS];\n", n->symbol, n->upper);
+	fprintf(fh, "\n");
+	fprintf(fh, "#endif\n");
+	close_or_die(fh, n->out_h);
+
+	FILE *fc = open_or_die(n->out_c);
+	print_source_start(fc, n->in_base, n->fmt, n->h_base);
+	fprintf(fc, "const uint8_t %s[%s_WIDTH * %s_HEIGHT * %s_BPP / 8] __attribute__((aligned(4))) = {\n",
+		n->symbol, n->upper, n->upper, n->upper);
+	print_values(fc, FMT_BYTE, data, data_len);
+	fprintf(fc, "\n");
+	fprintf(fc, "const uint16_t %s_palette[%s_COLORS] __attribute__((aligned(4))) = {\n", n->symbol, n->upper);
+	print_values(fc, FMT_WORD, palette, format->colors);
+	close_or_die(fc, n->out_c);
+
+	free(data);
+	free(palette);
+	return 0;
+}
+
+// tile4/tile8: the tiles, the map of pattern names and every bank the map's palette numbers count.
+static int
+write_tiles(const Names *n, const Format *format, const uint16_t *rgb, int w, int h, int side, int flip,
+    const char *input)
+{
+	TileSet ts;
+	memset(&ts, 0, sizeof(ts));
+	if (tile_set_build(&ts, format, rgb, w, h, side, flip, input)) {
+		return 1;
+	}
+
+	FILE *fh = open_or_die(n->out_h);
+	print_header_start(fh, n->in_base, n->fmt, n->upper);
+	fprintf(fh, "#define %s_WIDTH %d\n", n->upper, w);
+	fprintf(fh, "#define %s_HEIGHT %d\n", n->upper, h);
+	fprintf(fh, "#define %s_BPP %d\n", n->upper, format->bpp);
+	fprintf(fh, "#define %s_COLORS %d\n", n->upper, format->colors);
+	fprintf(fh, "#define %s_TILE_SIDE %d\n", n->upper, side);
+	fprintf(fh, "#define %s_TILE_SIZE %d\n", n->upper, ts.tile_size);
+	fprintf(fh, "#define %s_TILES %d\n", n->upper, ts.tiles);
+	fprintf(fh, "#define %s_PALETTES %d\n", n->upper, ts.palettes);
+	fprintf(fh, "#define %s_MAP_WIDTH %d\n", n->upper, ts.map_w);
+	fprintf(fh, "#define %s_MAP_HEIGHT %d\n", n->upper, ts.map_h);
+	fprintf(fh, "\n");
+	fprintf(fh, "extern const uint8_t %s[%s_TILES * %s_TILE_SIZE];\n", n->symbol, n->upper, n->upper);
+	fprintf(fh, "extern const uint32_t %s_map[%s_MAP_WIDTH * %s_MAP_HEIGHT];\n", n->symbol, n->upper, n->upper);
+	fprintf(fh, "extern const uint16_t %s_palette[%s_PALETTES * %s_COLORS];\n", n->symbol, n->upper, n->upper);
+	fprintf(fh, "\n");
+	fprintf(fh, "#endif\n");
+	close_or_die(fh, n->out_h);
+
+	FILE *fc = open_or_die(n->out_c);
+	print_source_start(fc, n->in_base, n->fmt, n->h_base);
+	fprintf(fc, "const uint8_t %s[%s_TILES * %s_TILE_SIZE] __attribute__((aligned(4))) = {\n",
+		n->symbol, n->upper, n->upper);
+	print_values(fc, FMT_BYTE, ts.data, ts.tiles * ts.tile_size);
+	fprintf(fc, "\n");
+	fprintf(fc, "const uint32_t %s_map[%s_MAP_WIDTH * %s_MAP_HEIGHT] __attribute__((aligned(4))) = {\n",
+		n->symbol, n->upper, n->upper);
+	print_longs(fc, ts.map, ts.map_w * ts.map_h);
+	fprintf(fc, "\n");
+	fprintf(fc, "const uint16_t %s_palette[%s_PALETTES * %s_COLORS] __attribute__((aligned(4))) = {\n",
+		n->symbol, n->upper, n->upper);
+	print_values(fc, FMT_WORD, ts.palette, ts.palettes * format->colors);
+	close_or_die(fc, n->out_c);
+
+	free(ts.data);
+	free(ts.map);
+	free(ts.palette);
+	return 0;
+}
+
+// sprite4/sprite8/sprite16: the frames one after another, each frame_size bytes, and the bank (4 and 8 bits).
+static int
+write_sprites(const Names *n, const Format *format, const uint16_t *rgb, int w, int h, int fw, int fh_dots,
+    const char *input)
+{
+	SpriteSheet ss;
+	memset(&ss, 0, sizeof(ss));
+	if (sprite_sheet_build(&ss, format, rgb, w, h, fw, fh_dots, input)) {
+		return 1;
+	}
+	int rgb_mode = (format->bpp == RGB_BPP);
+
+	FILE *fh = open_or_die(n->out_h);
+	print_header_start(fh, n->in_base, n->fmt, n->upper);
+	fprintf(fh, "#define %s_FRAME_WIDTH %d\n", n->upper, ss.frame_w);
+	fprintf(fh, "#define %s_FRAME_HEIGHT %d\n", n->upper, ss.frame_h);
+	fprintf(fh, "#define %s_FRAMES %d\n", n->upper, ss.frames);
+	fprintf(fh, "#define %s_FRAME_SIZE %d\n", n->upper, ss.frame_size);
+	fprintf(fh, "#define %s_BPP %d\n", n->upper, format->bpp);
+	if (!rgb_mode) {
+		fprintf(fh, "#define %s_COLORS %d\n", n->upper, format->colors);
+	}
+	fprintf(fh, "\n");
+	if (rgb_mode) {
+		fprintf(fh, "extern const uint16_t %s[%s_FRAMES * %s_FRAME_SIZE / 2];\n", n->symbol, n->upper, n->upper);
+	} else {
+		fprintf(fh, "extern const uint8_t %s[%s_FRAMES * %s_FRAME_SIZE];\n", n->symbol, n->upper, n->upper);
+		fprintf(fh, "extern const uint16_t %s_palette[%s_COLORS];\n", n->symbol, n->upper);
+	}
+	fprintf(fh, "\n");
+	fprintf(fh, "#endif\n");
+	close_or_die(fh, n->out_h);
+
+	FILE *fc = open_or_die(n->out_c);
+	print_source_start(fc, n->in_base, n->fmt, n->h_base);
+	if (rgb_mode) {
+		fprintf(fc, "const uint16_t %s[%s_FRAMES * %s_FRAME_SIZE / 2] __attribute__((aligned(4))) = {\n",
+			n->symbol, n->upper, n->upper);
+		print_values(fc, FMT_WORD, ss.data, ss.data_len);
+	} else {
+		fprintf(fc, "const uint8_t %s[%s_FRAMES * %s_FRAME_SIZE] __attribute__((aligned(4))) = {\n",
+			n->symbol, n->upper, n->upper);
+		print_values(fc, FMT_BYTE, ss.data, ss.data_len);
+		fprintf(fc, "\n");
+		fprintf(fc, "const uint16_t %s_palette[%s_COLORS] __attribute__((aligned(4))) = {\n", n->symbol, n->upper);
+		print_values(fc, FMT_WORD, ss.palette, format->colors);
+	}
+	close_or_die(fc, n->out_c);
+
+	free(ss.data);
+	free(ss.palette);
+	return 0;
+}
+
 int
 main(int argc, char **argv)
 {
-	if (argc != 6) {
+	if (argc < 6) {
 		die_usage();
 	}
 
 	const char *fmt = argv[1];
 	const char *input = argv[2];
-	const char *out_c = argv[3];
-	const char *out_h = argv[4];
 	const char *symbol = argv[5];
 
 	const Format *format = NULL;
@@ -206,6 +966,42 @@ main(int argc, char **argv)
 		exit(2);
 	}
 
+	// The options, each only for the formats it applies to.
+	int side = CELL_SIDE;
+	int flip = 1;
+	int frame_w = 0;
+	int frame_h = 0;
+	for (int i = 6; i < argc; i++) {
+		if (strcmp(argv[i], "--cell") == 0 && format->kind == KIND_TILE && i + 1 < argc) {
+			side = parse_count(argv[++i]);
+			if (side != CELL_SIDE && side != TILE_SIDE_2X2) {
+				fprintf(stderr, "satasset: --cell is %d or %d\n", CELL_SIDE, TILE_SIDE_2X2);
+				exit(2);
+			}
+		} else if (strcmp(argv[i], "--no-flip") == 0 && format->kind == KIND_TILE) {
+			flip = 0;
+		} else if (strcmp(argv[i], "--frame") == 0 && format->kind == KIND_SPRITE && i + 1 < argc) {
+			const char *v = argv[++i];
+			const char *x = strchr(v, 'x');
+			char wtext[16];
+			if (!x || (size_t)(x - v) >= sizeof(wtext)) {
+				fprintf(stderr, "satasset: --frame is <width>x<height>\n");
+				exit(2);
+			}
+			memcpy(wtext, v, (size_t)(x - v));
+			wtext[x - v] = '\0';
+			frame_w = parse_count(wtext);
+			frame_h = parse_count(x + 1);
+			if (frame_w < 0 || frame_h < 0) {
+				fprintf(stderr, "satasset: --frame is <width>x<height>\n");
+				exit(2);
+			}
+		} else {
+			fprintf(stderr, "satasset: '%s' is not an option of %s\n", argv[i], fmt);
+			die_usage();
+		}
+	}
+
 	int w = 0;
 	int h = 0;
 	int ch = 0;
@@ -221,28 +1017,14 @@ main(int argc, char **argv)
 		exit(1);
 	}
 
-	// pal4 packs two pixels a byte, so an odd width would leave half a byte; the picture cannot be written.
-	if (format->bpp == PAL4_BPP && (w % PAL4_PIXELS_PER_BYTE) != 0) {
-		fprintf(stderr, "satasset: %s: pal4 needs an even width (two pixels a byte)\n", input);
-		stbi_image_free(pixels);
-		exit(1);
-	}
-
 	int total = w * h;
-	uint16_t *rgb = (uint16_t *)malloc((size_t)total * sizeof(uint16_t));
-	if (!rgb) {
-		fprintf(stderr, "satasset: out of memory\n");
-		stbi_image_free(pixels);
-		exit(1);
-	}
-
+	uint16_t *rgb = (uint16_t *)alloc_or_die((size_t)total, sizeof(uint16_t));
 	for (int i = 0; i < total; i++) {
 		rgb[i] = rgb1555_word(pixels[i * RGBA_CHANNELS + 0],
 			pixels[i * RGBA_CHANNELS + 1],
 			pixels[i * RGBA_CHANNELS + 2],
 			pixels[i * RGBA_CHANNELS + 3]);
 	}
-
 	stbi_image_free(pixels);
 
 	char symbol_upper[SYMBOL_MAX];
@@ -254,169 +1036,24 @@ main(int argc, char **argv)
 	strcpy(symbol_upper, symbol);
 	to_upper(symbol_upper);
 
-	const char *in_base = basename_of(input);
-	const char *h_base = basename_of(out_h);
-
-	if (format->bpp == 0) {
-		// rgb555: the words are the picture, written as the VDP reads them.
-		FILE *fh = fopen(out_h, "wb");
-		if (!fh) {
-			die_write(out_h);
-		}
-
-		print_header_start(fh, in_base, fmt, symbol_upper);
-		fprintf(fh, "#define %s_WIDTH %d\n", symbol_upper, w);
-		fprintf(fh, "#define %s_HEIGHT %d\n", symbol_upper, h);
-		fprintf(fh, "\n");
-		fprintf(fh, "extern const uint16_t %s[%s_WIDTH * %s_HEIGHT];\n", symbol, symbol_upper, symbol_upper);
-		fprintf(fh, "\n");
-		fprintf(fh, "#endif\n");
-
-		if (fclose(fh) != 0) {
-			die_write(out_h);
-		}
-
-		FILE *fc = fopen(out_c, "wb");
-		if (!fc) {
-			die_write(out_c);
-		}
-
-		fprintf(fc, "/* Generated by satasset from %s (%s): the build writes it again, do not edit. */\n", in_base, fmt);
-		fprintf(fc, "#include \"%s\"\n", h_base);
-		fprintf(fc, "\n");
-		fprintf(fc, "const uint16_t %s[%s_WIDTH * %s_HEIGHT] __attribute__((aligned(4))) = {\n", symbol, symbol_upper, symbol_upper);
-		print_values(fc, FMT_WORD, rgb, total);
-
-		if (fclose(fc) != 0) {
-			die_write(out_c);
-		}
-	} else {
-		// pal4/pal8: the words become indices into a bank, entry 0 the transparent code.
-		int colors = format->colors;
-
-		uint16_t *palette = (uint16_t *)malloc((size_t)colors * sizeof(uint16_t));
-		if (!palette) {
-			fprintf(stderr, "satasset: out of memory\n");
-			free(rgb);
-			exit(1);
-		}
-		uint16_t *indices = (uint16_t *)malloc((size_t)total * sizeof(uint16_t));
-		if (!indices) {
-			fprintf(stderr, "satasset: out of memory\n");
-			free(palette);
-			free(rgb);
-			exit(1);
-		}
-
-		// Index 0 is the transparent code; opaque words take indices from 1 in the order they first appear,
-		// rows top to bottom, each row left to right, and two pixels with the same word share one index.
-		int palette_len = 1;
-		palette[0] = RGB1555_TRANS;
-		int too_many = 0;
-		for (int i = 0; i < total; i++) {
-			uint16_t word = rgb[i];
-			if (word == RGB1555_TRANS) {
-				indices[i] = TRANSPARENT_INDEX;
-				continue;
-			}
-			int idx = -1;
-			for (int j = 1; j < palette_len; j++) {
-				if (palette[j] == word) {
-					idx = j;
-					break;
-				}
-			}
-			if (idx < 0) {
-				if (palette_len >= colors) {
-					too_many = 1;
-					break;
-				}
-				palette[palette_len] = word;
-				idx = palette_len;
-				palette_len++;
-			}
-			indices[i] = (uint16_t)idx;
-		}
-		if (too_many) {
-			fprintf(stderr, "satasset: %s: more than %d colours for %s (index 0 is the transparent code)\n",
-				input, colors - 1, fmt);
-			free(indices);
-			free(palette);
-			free(rgb);
-			exit(1);
-		}
-		// The bank is always the format's full size, so a program copies it whole into colour RAM.
-		for (int j = palette_len; j < colors; j++) {
-			palette[j] = RGB1555_TRANS;
-		}
-
-		// pal8 is one byte a pixel; pal4 packs two pixels a byte, the left (even x) in the high nibble,
-		// which is where the VDP2 reads an even x from (htmlsaturn vdp2.js, _fetchPixelCell, 16 colours).
-		int data_len = (format->bpp == PAL4_BPP) ? total / PAL4_PIXELS_PER_BYTE : total;
-		uint16_t *data = (uint16_t *)malloc((size_t)data_len * sizeof(uint16_t));
-		if (!data) {
-			fprintf(stderr, "satasset: out of memory\n");
-			free(indices);
-			free(palette);
-			free(rgb);
-			exit(1);
-		}
-		if (format->bpp == PAL4_BPP) {
-			for (int i = 0; i < data_len; i++) {
-				data[i] = (uint16_t)((indices[i * PAL4_PIXELS_PER_BYTE] << NIBBLE_BITS) |
-					indices[i * PAL4_PIXELS_PER_BYTE + 1]);
-			}
-		} else {
-			for (int i = 0; i < total; i++) {
-				data[i] = indices[i];
-			}
-		}
-		free(indices);
-
-		FILE *fh = fopen(out_h, "wb");
-		if (!fh) {
-			die_write(out_h);
-		}
-
-		print_header_start(fh, in_base, fmt, symbol_upper);
-		fprintf(fh, "#define %s_WIDTH %d\n", symbol_upper, w);
-		fprintf(fh, "#define %s_HEIGHT %d\n", symbol_upper, h);
-		fprintf(fh, "#define %s_BPP %d\n", symbol_upper, format->bpp);
-		fprintf(fh, "#define %s_COLORS %d\n", symbol_upper, colors);
-		fprintf(fh, "\n");
-		fprintf(fh, "extern const uint8_t %s[%s_WIDTH * %s_HEIGHT * %s_BPP / 8];\n",
-			symbol, symbol_upper, symbol_upper, symbol_upper);
-		fprintf(fh, "extern const uint16_t %s_palette[%s_COLORS];\n", symbol, symbol_upper);
-		fprintf(fh, "\n");
-		fprintf(fh, "#endif\n");
-
-		if (fclose(fh) != 0) {
-			die_write(out_h);
-		}
-
-		FILE *fc = fopen(out_c, "wb");
-		if (!fc) {
-			die_write(out_c);
-		}
-
-		fprintf(fc, "/* Generated by satasset from %s (%s): the build writes it again, do not edit. */\n", in_base, fmt);
-		fprintf(fc, "#include \"%s\"\n", h_base);
-		fprintf(fc, "\n");
-		fprintf(fc, "const uint8_t %s[%s_WIDTH * %s_HEIGHT * %s_BPP / 8] __attribute__((aligned(4))) = {\n",
-			symbol, symbol_upper, symbol_upper, symbol_upper);
-		print_values(fc, FMT_BYTE, data, data_len);
-		fprintf(fc, "\n");
-		fprintf(fc, "const uint16_t %s_palette[%s_COLORS] __attribute__((aligned(4))) = {\n", symbol, symbol_upper);
-		print_values(fc, FMT_WORD, palette, colors);
-
-		if (fclose(fc) != 0) {
-			die_write(out_c);
-		}
-
-		free(data);
-		free(palette);
+	Names names = { argv[3], argv[4], basename_of(input), basename_of(argv[4]), fmt, symbol, symbol_upper };
+	int failed = 0;
+	switch (format->kind) {
+	case KIND_RGB:
+		write_rgb555(&names, rgb, w, h);
+		break;
+	case KIND_PAL:
+		failed = write_pal(&names, format, rgb, w, h, input);
+		break;
+	case KIND_TILE:
+		failed = write_tiles(&names, format, rgb, w, h, side, flip, input);
+		break;
+	case KIND_SPRITE:
+		// With no --frame the whole sheet is one frame.
+		failed = write_sprites(&names, format, rgb, w, h, frame_w ? frame_w : w, frame_h ? frame_h : h, input);
+		break;
 	}
 
 	free(rgb);
-	return 0;
+	return failed;
 }

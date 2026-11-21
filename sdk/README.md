@@ -62,6 +62,14 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/asset_rebuild.py <installed Janus>
    ```
 
+   The tiles sample (#129) shows two pictures cut into tile sets and their maps, one of 8x8 16-colour
+   tiles and one of 16x16 256-colour tiles, both with repeated and flipped cells, and a sprite sheet cut
+   into three VDP1 characters. Its `expected.json` is written from the three PNGs by `make_expected.py`:
+
+   ```
+   node sdk/tests/frame.mjs <path to htmlsaturn> build/sdk/samples/tiles/tiles.cue sdk/samples/tiles/expected.json
+   ```
+
    The 2D layer's test (#119) draws `tests/layer2d/scene.h` by hand, one sprite through the VDP1 and two
    cell planes. `layer2d.py` works out from `scene.h` alone, by the VDP1 and VDP2 manuals' rules, the
    VDP1 command list, the VDP2 registers, VRAM, colour RAM and the whole frame; it runs `frame.mjs` with
@@ -144,7 +152,11 @@ libjanus's make files link it, with c++-support in place of a libstdc++ the tool
 converts a PNG with satasset into a `<name>.h` the program includes, and converts it again whenever the
 PNG changes. `FORMAT pal4` and `FORMAT pal8` give a 16- or 256-colour bank instead: the pixels' indices
 and the palette words to copy into colour RAM, index 0 the transparent code (the palette sample shows both
-as VDP2 cells). Inside the repository, the samples
+as VDP2 cells). `FORMAT tile4` and `FORMAT tile8` cut the PNG into a tile set of 8x8 tiles (or 16x16 with
+`CELL 16`), each kept once and, unless `NO_FLIP`, once for its flips too, and give the map as two-word
+pattern names; `FORMAT sprite4`, `sprite8` and `sprite16` cut a sheet into `FRAME <w>x<h>` VDP1 characters,
+each padded to the 8-dot width step, with its bank or lookup table (the tiles sample shows both; the
+formats are in `docs/decisions.md`). Inside the repository, the samples
 call it with no `find_package`: `sdk/CMakeLists.txt` has already included it.
 
 A project can also keep this repository as a submodule and add `sdk/` to its own build, with no install.
