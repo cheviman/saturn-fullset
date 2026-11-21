@@ -1,0 +1,20 @@
+# Name:         model.mtl
+# Description:  The materials of model.obj, the model viewer's crate (#86): the front and back take the left
+#               half of model.png (128x64), the sides its right half, each a fill with a border and a marker
+#               at its upper left corner, so a flip or a turn shows; the top and the bottom are flat colours.
+# Version:      0.1.0
+# Created:      21-11-2026
+# Modified:     21-11-2026
+# Author:       Sebastian Toyos
+
+newmtl front
+map_Kd model.png
+
+newmtl side
+map_Kd model.png
+
+newmtl top
+Kd 0.2 0.6 0.25
+
+newmtl bottom
+Kd 0.35 0.3 0.25
