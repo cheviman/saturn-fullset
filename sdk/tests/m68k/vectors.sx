@@ -1,0 +1,27 @@
+/**
+ *    Name:         vectors.sx
+ *    Description:  The 68000 test program's vector table, at sound RAM 0: the stack pointer and the program
+ *                  counter the 68000 reads at reset, and every other vector on a loop that stops it there.
+ *    Version:      0.1.0
+ *    Created:      21-11-2026
+ *    Modified:     21-11-2026
+ *    Author:       Sebastian Toyos
+ */
+
+/* The 68000's table: 256 longword vectors, 1 KB (vector 0 the reset stack pointer, 1 the reset program
+ * counter, 2 to 255 the exceptions and interrupts). The SCSP interrupts the 68000 with autovectors
+ * (emu/src/m68k/m68k.cpp); this program enables none, so any vector past 1 taken is a fault, and it stops
+ * at unexpected, where a debugger finds it. */
+#define VECTOR_COUNT	256
+
+	.section .vectors, "a"
+	.long	__sound_ram_end		/* 0: the stack pointer at reset, the top of sound RAM (the link script) */
+	.long	start			/* 1: the program counter at reset (counter.c) */
+	.rept	VECTOR_COUNT - 2
+	.long	unexpected
+	.endr
+
+	.text
+	.global	unexpected
+unexpected:
+	bra.s	unexpected

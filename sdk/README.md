@@ -141,6 +141,31 @@ saturn_add_disc(mygame
 )
 ```
 
+### The 68000
+
+The sound CPU's programs are built with `m68k-elf-gcc` ([`toolchain/README.md`](toolchain/README.md)),
+looked for in `SATURN_M68K_TOOLCHAIN` or `~/.local/x-tools/m68k-elf`, only by a project that has one.
+`saturn_add_m68k_program` compiles them into a flat binary that starts at sound RAM 0, the vector table
+first ([`cmake/m68k-sound-ram.ld`](cmake/m68k-sound-ram.ld): a source defines the `.vectors` section),
+and `saturn_embed_m68k_program` puts that binary inside an SH-2 program, which copies it into sound RAM
+and starts the 68000 with SMPC's SNDON:
+
+```cmake
+saturn_add_m68k_program(driver SOURCES vectors.sx driver.c)
+saturn_add_disc(mygame SOURCES main.c)
+saturn_embed_m68k_program(mygame driver)   # extern const uint8_t driver_m68k[], driver_m68k_end[]
+```
+
+The check, [`tests/m68k`](tests/m68k): a 68000 program that counts in sound RAM, loaded by an SH-2
+program and started with SNDON, runs and the counter advances frame after frame; the control, the same
+disc without SNDON, leaves it still. It runs against htmlsaturn or the native emulator; the native one
+doesn't boot a Janus disc yet (#134), so today it passes against htmlsaturn:
+
+```
+python3 sdk/tests/m68k_counter.py build/sdk <bios> --htmlsaturn <path to htmlsaturn>
+python3 sdk/tests/m68k_counter.py build/sdk <bios> --headless <saturn_headless>
+```
+
 ### clangd
 
 A new project works in any editor that speaks clangd, with nothing to set in the editor: the preset

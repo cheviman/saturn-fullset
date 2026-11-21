@@ -4,7 +4,7 @@
 #               with no shell, and it links a program's files as they are, as libjanus's
 #               BUILTIN_ASSETS (bin2o) links them; saturn_add_asset(): a source asset the build
 #               converts into the program.
-# Version:      0.3.1
+# Version:      0.3.2
 # Created:      17-11-2026
 # Modified:     21-11-2026
 # Author:       Sebastian Toyos
@@ -54,6 +54,8 @@ foreach(_var IN ITEMS SATURN_JANUS_STAGE SATURN_IP_SX SATURN_IP_DIR)
 endforeach()
 
 include(${CMAKE_CURRENT_LIST_DIR}/janus_flags.cmake)
+# The 68000's programs (saturn_add_m68k_program, saturn_embed_m68k_program), in a file of their own.
+include(${CMAKE_CURRENT_LIST_DIR}/saturn_m68k.cmake)
 
 if(CMAKE_HOST_WIN32)
 	set(_saturn_host_exe ".exe")

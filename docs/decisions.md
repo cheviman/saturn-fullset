@@ -104,6 +104,17 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   bank, 16 or 256 words. Rows in order are what a VDP1 character and a VDP2 bitmap take, and an
   8-pixel-wide picture's rows are already a column of cells; cutting a wider picture into cells is #129's
   tile set.
+- **The 68000's toolchain is `m68k-elf`** (21-11-2026, #104). libyaul's `janus.env.in` said
+  `m68keb-elf`, #19 said `m68k-elf`: GNU's `config.sub` (binutils 2.44's and GCC 14.3.0's, the
+  versions it is built with) rejects the first, "machine 'm68keb-unknown' not recognized", and takes
+  the second as `m68k-unknown-elf` (crosstool-ng's `CT_OMIT_TARGET_VENDOR` drops the vendor, as for
+  `sh2eb-elf`). The m68k has one byte order, big endian, so there is no `eb` to say. `janus.env.in`
+  says `m68k-elf` now. Its configurations (`configs/m68k-elf`) are the `sh2eb-elf` ones with the same
+  GCC 14.3.0 and binutils 2.44, and four changes: the 68000 (`CT_ARCH_CPU="68000"`, GCC's
+  `--with-cpu`), no multilib (the 68EC000 is the only CPU it compiles for; multilib would build libgcc
+  for every 68k and ColdFire), C only (the sound driver is C and assembly, #106; C++ comes when a 68k
+  program needs it) and no gdb (nothing asked for it yet; it is also the piece of the Windows build
+  that needs mingw-w64's posix threads).
 
 ## Hardware on the bench
 
