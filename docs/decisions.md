@@ -271,6 +271,24 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   MSB set (p. 91). #109's test scene gives its polygons mode 5 (0x00E8) and htmlsaturn draws them; what
   the hardware does with 5 on a polygon is not known, so satasset's mesh writes the manual's 0x00C0
   (ECD and SPD at 1, as the figure has them, and replace).
+- **satasset's pcm format keeps the WAV's samples as they are, mono, 44.1 kHz or less** (Sebas,
+  21-11-2026, #84). A slot plays 8- or 16-bit two's complement (SCSP User's Manual ST-077-R2 p. 37, Table
+  4.13), so `pcm` keeps the WAV's depth, flipping the top bit of 8-bit samples (unsigned around 128 in a WAV)
+  and giving 16-bit ones as words. A slot plays one channel, so a stereo WAV is refused: two mono files, one
+  slot each, panned by the program. Nothing is resampled: the slot steps the samples at the source's own rate
+  with OCT and FNS (p. 73-74), which satasset works out (`<SYMBOL>_OCT`, `_FNS`, rounded half up, integers
+  only), and that reaches 44100 / 256 Hz to 44.1 kHz, the source rates the manual gives (p. 10); outside it
+  the WAV is refused, for the sound tool to resample. A WAV larger than sound memory (4 Mbit, p. 4) is
+  refused; a longer sound than one slot's 16-bit LEA reaches converts, for the driver to play in parts
+  (#106). The byte order of a 16-bit sample in sound memory is not in the manual's words: the word goes
+  through the big-endian SH-2's compiler, high byte first, the order the 68000 and htmlsaturn's engine read
+  it (`//?` in `tools/asset/pcm.c`). The pcm sample writes the SCSP's registers from the SH-2 with bit
+  positions from htmlsaturn's scsp.js, since the manual's Figure 4.2 is a drawing whose columns don't
+  survive its text; its check therefore reads the slots as htmlsaturn's engine decodes them, against the
+  WAVs read by Python's `wave` module, never the words back with the same positions. The BIOS leaves the
+  68000 running its own driver, which writes the slots too: in htmlsaturn it rewrote slot 0's OCT/FNS after
+  the sample had set them, so a program that drives the SCSP from the SH-2 stops it first with SMPC's SNDOFF,
+  as `sdk/tests/m68k` does before loading its program. The SH-2's sound API is #106's.
 
 ## Hardware on the bench
 

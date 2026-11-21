@@ -70,6 +70,17 @@ come on top of this (the SDK milestone's issues).
    node sdk/tests/frame.mjs <path to htmlsaturn> build/sdk/samples/tiles/tiles.cue sdk/samples/tiles/expected.json
    ```
 
+   The pcm sample (#84) converts two WAVs with satasset, 16 bits at 22050 Hz and 8 bits at 11025 Hz
+   (`make_tones.py` writes them), copies them into sound RAM and plays them on SCSP slots 0 and 1, from
+   the SH-2 alone. `pcm_sample.py` reads the WAVs with Python's `wave` module and checks that sound RAM
+   holds them in the SCSP's format and that each slot, as htmlsaturn's engine decodes it, points at them,
+   steps them at the WAV's rate and is sounding; the control disc touches nothing, and must fail:
+
+   ```
+   py sdk/tests/pcm_sample.py <path to htmlsaturn> build/sdk/samples/pcm/pcm.cue
+   py sdk/tests/pcm_sample.py <path to htmlsaturn> build/sdk/samples/pcm/pcm_control.cue --expect-fail "slot 0" --expect-fail "slot 1"
+   ```
+
    The 2D layer's test (#119) draws `tests/layer2d/scene.h`: sprites and shapes through the layer's
    command list (#120: every colour mode, flip, zoom point, form, shape and colour calculation) and two
    cell planes by hand. `layer2d.py` works out from `scene.h` alone, by the VDP1 and VDP2 manuals' rules
@@ -193,7 +204,9 @@ as VDP2 cells). `FORMAT tile4` and `FORMAT tile8` cut the PNG into a tile set of
 `CELL 16`), each kept once and, unless `NO_FLIP`, once for its flips too, and give the map as two-word
 pattern names; `FORMAT sprite4`, `sprite8` and `sprite16` cut a sheet into `FRAME <w>x<h>` VDP1 characters,
 each padded to the 8-dot width step, with its bank or lookup table (the tiles sample shows both; the
-formats are in `docs/decisions.md`). Inside the repository, the samples
+formats are in `docs/decisions.md`). `FORMAT pcm` takes a mono 8- or 16-bit WAV of 44.1 kHz or less and
+gives its samples as the SCSP reads them, with the OCT and FNS that play them at their rate; the program
+copies them into sound RAM (the pcm sample). Inside the repository, the samples
 call it with no `find_package`: `sdk/CMakeLists.txt` has already included it.
 
 A program can bring its own specs and linker script, as a make program's `SH_SPECS` does, and stop at its

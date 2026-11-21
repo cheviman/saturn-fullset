@@ -5,7 +5,7 @@
 #               BUILTIN_ASSETS (bin2o) links them; saturn_add_program(): the same program stopped at
 #               its binary, as build.post.bin.mk stops; both take a program's own specs and linker
 #               script (SH_SPECS); saturn_add_asset(): a source asset the build converts into the program.
-# Version:      0.5.0
+# Version:      0.5.1
 # Created:      17-11-2026
 # Modified:     21-11-2026
 # Author:       Sebastian Toyos
@@ -63,8 +63,8 @@
 # `-T ldscripts/janus.x`. Either way, changing the script, or a specs file, links the program again.
 #
 #   saturn_add_asset(<name> <source>      # a program saturn_add_disc or saturn_add_program made, and the asset's file
-#   	FORMAT rgb555|pal4|pal8|tile4|tile8|sprite4|sprite8|sprite16|mesh
-#   	                                  # what satasset turns it into (tools/asset/satasset.c)
+#   	FORMAT rgb555|pal4|pal8|tile4|tile8|sprite4|sprite8|sprite16|mesh|pcm
+#   	                                  # what satasset turns it into (tools/asset/satasset.c, model.c, pcm.c)
 #   	[NAME <symbol>]                   # default: the file's name without its extension
 #   	[CELL 8|16] [NO_FLIP]             # tile4, tile8: the tile's side; equal tiles only, never flipped
 #   	[FRAME <w>x<h>])                  # sprite*: the sheet's frames (default: the whole sheet)
@@ -78,6 +78,9 @@
 # mesh (#85) takes a Wavefront OBJ model and gives libmic3d's mesh: const mesh_t <symbol>, which
 # render_mesh_xform draws, and its <symbol>_points, _normals (when the model has them), _polygons and
 # _attributes, <SYMBOL>_POINTS and <SYMBOL>_POLYGONS (tools/asset/model.c); the program links mic3d.
+# pcm (#84) takes a mono 8- or 16-bit WAV and gives the samples as the SCSP reads them from sound RAM, in
+# const uint8_t or uint16_t <symbol>[<SYMBOL>_SAMPLES], with <SYMBOL>_RATE, _BITS, and the _OCT and _FNS that
+# play them at their rate (tools/asset/pcm.c; the pcm sample copies and plays two).
 # The source is a dependency of the conversion, so changing it and building converts it again (#33); a
 # model's material files too, which only satasset knows from the OBJ: it writes them in a depfile (#85).
 

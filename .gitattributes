@@ -7,5 +7,6 @@
 *.png binary
 *.jpg binary
 *.pdf binary
+*.wav binary
 *.bin binary
 *.o binary

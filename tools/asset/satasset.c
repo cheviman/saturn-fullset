@@ -3,15 +3,16 @@
  *    Description:  Converts a source asset into the C the Saturn program compiles in: a PNG into RGB1555
  *                  pixels as the VDP draws them (#33), into pal4/pal8 indexed pixels and the palette
  *                  bank they read (#83), into a VDP2 tile set and its map, or a sprite sheet into VDP1
- *                  characters (#129); a 3D model into libmic3d's mesh, in model.c (#85).
- *    Version:      0.4.0
+ *                  characters (#129); a 3D model into libmic3d's mesh, in model.c (#85); a WAV into the
+ *                  SCSP's PCM samples, in pcm.c (#84).
+ *    Version:      0.4.1
  *    Created:      18-11-2026
  *    Modified:     21-11-2026
  *    Author:       Sebastian Toyos
  *
  *    Usage: satasset <format> <input.png> <output.c> <output.h> <symbol> [options]
- *           <format> is rgb555, pal4, pal8, tile4, tile8, sprite4, sprite8 or sprite16, or mesh with an OBJ
- *           model as the input (model.c).
+ *           <format> is rgb555, pal4, pal8, tile4, tile8, sprite4, sprite8 or sprite16, mesh with an OBJ
+ *           model as the input (model.c), or pcm with a WAV as the input (pcm.c).
  *           tile4, tile8:  --cell 8|16   the tile's side in dots (default 8)
  *                          --no-flip     equal tiles only, never equal under a flip
  *           sprite*:       --frame WxH   the sheet's frames, left to right, top to bottom (default: the
@@ -28,6 +29,7 @@
 #include <stdint.h>
 #include "stb_image.h"
 #include "model.h"
+#include "pcm.h"
 
 // A sanity bound of this tool, not of the hardware: no Saturn screen or VRAM holds more.
 #define MAX_SIDE 4096
@@ -954,6 +956,11 @@ main(int argc, char **argv)
 	// A model is not a picture: model.c reads and writes it, with the same arguments (#85).
 	if (strcmp(fmt, MODEL_FORMAT) == 0) {
 		return model_main(argc, argv);
+	}
+
+	// A sound is not a picture: pcm.c reads the WAV and writes it, with the same arguments (#84).
+	if (strcmp(fmt, PCM_FORMAT) == 0) {
+		return pcm_main(argc, argv);
 	}
 
 	const Format *format = NULL;

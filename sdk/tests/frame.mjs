@@ -3,9 +3,10 @@
  *    Description:  Boots a disc image in htmlsaturn's headless harness, runs it N frames, writes the
  *                  frame as a PNG and checks it against the colours the program draws: the whole frame
  *                  against a reference PNG (its pixels of alpha 0 left undecided, #120) and/or named
- *                  regions of it. --dump writes the chips'
- *                  memories so another test can read them without booting the disc again.
- *    Version:      0.4.0
+ *                  regions of it. --dump writes the chips' memories so another test can read them
+ *                  without booting the disc again: sound RAM, the SCSP's registers and its slots as
+ *                  htmlsaturn decodes them too (#84).
+ *    Version:      0.4.1
  *    Created:      17-11-2026
  *    Modified:     21-11-2026
  *    Author:       Sebastian Toyos
@@ -130,8 +131,23 @@ function readMemories(bus)
 		"vdp1-vram": Buffer.from(bus.vdp1Vram),
 		"vdp2-vram": Buffer.from(bus.vdp2Vram),
 		"cram": Buffer.from(bus.cram),
-		"vdp2-regs": Buffer.from(bus.vdp2Regs)
+		"vdp2-regs": Buffer.from(bus.vdp2Regs),
+		// #84: what the SCSP plays from, and its registers as the program wrote them.
+		"sound-ram": Buffer.from(bus.soundRam),
+		"scsp-regs": Buffer.from(bus.scspRam)
 	};
+}
+
+// The SCSP's slots as htmlsaturn's engine decoded the registers and is playing them (scsp.js, _newSlot), in
+// its own units (the addresses and the phase counter in fixed point, scsp.js's SCSP_FREQ_LB), so a test reads
+// what the emulator does with the registers and not only the words the program wrote (#84). Null when the
+// harness runs without the engine.
+function readSlots(bus)
+{
+	const engine = bus.scspEngine;
+	if(!engine) return null;
+	return engine.slots.map(s => ({ num: s.num, key: s.key, pcm8b: s.pcm8b, lpctl: s.lpctl, sa: s.sa,
+		lsa: s.lsa, lea: s.lea, fsft: s.fsft, finc: s.finc, fcnt: s.fcnt, ecurp: s.ecurp, ecnt: s.ecnt }));
 }
 
 function usage(message)
@@ -269,7 +285,9 @@ if(dumpArg)
 	const memories = readMemories(mod.bus);
 	const names = Object.keys(memories);
 	for(const name of names) writeFileSync(join(dumpArg, name + ".bin"), memories[name]);
-	console.log("dump " + dumpArg + ": " + names.map(n => n + ".bin").join(" "));
+	const slots = readSlots(mod.bus);
+	if(slots) writeFileSync(join(dumpArg, "scsp-slots.json"), JSON.stringify(slots, null, 1));
+	console.log("dump " + dumpArg + ": " + names.map(n => n + ".bin").join(" ") + (slots ? " scsp-slots.json" : ""));
 }
 
 // The frame as htmlsaturn's page shows it (index.html, drawTv): VDP2's layers, then VDP1's framebuffer
