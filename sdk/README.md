@@ -13,7 +13,7 @@ come on top of this (the SDK milestone's issues).
 | `cmake/` | the toolchain file, libjanus's build in CMake, and `saturn_add_disc` |
 | `samples/` | the samples, each one with the `expected*.json` its frame is checked against |
 | `template/` | what `janus new` copies into a new project (`.in` files get the project's name, title and Janus's folder) |
-| `tests/` | the checks: `frame.mjs` boots a disc in htmlsaturn's headless and checks its frame; `mm/`, `smpc/` and `vdp2/` build parts of Janus on the PC and check them |
+| `tests/` | the checks: `frame.mjs` boots a disc in htmlsaturn's headless, checks its frame and can dump the VDP memories; `layer2d/` is the 2D layer's test disc and its script; `mm/`, `smpc/` and `vdp2/` build parts of Janus on the PC and check them |
 
 ## From nothing to a disc
 
@@ -60,6 +60,19 @@ come on top of this (the SDK milestone's issues).
    ```
    node sdk/tests/frame.mjs <path to htmlsaturn> build/sdk/samples/asset/asset.cue sdk/samples/asset/expected.json
    py sdk/tests/asset_rebuild.py <installed Janus>
+   ```
+
+   The 2D layer's test (#119) draws `tests/layer2d/scene.h` by hand, one sprite through the VDP1 and two
+   cell planes. `layer2d.py` works out from `scene.h` alone, by the VDP1 and VDP2 manuals' rules, the
+   VDP1 command list, the VDP2 registers, VRAM, colour RAM and the whole frame; it runs `frame.mjs` with
+   `--dump` and compares, naming each table, register or pixel that differs. The three control discs
+   change one thing each, and the script must fail naming it:
+
+   ```
+   py sdk/tests/layer2d/layer2d.py <path to htmlsaturn> build/sdk/tests/layer2d/layer2d.cue
+   py sdk/tests/layer2d/layer2d.py <path to htmlsaturn> build/sdk/tests/layer2d/layer2d_sprite_moved.cue --expect-fail "VDP1 table 3 (sprite 0) CMDXA" --expect-fail frame:
+   py sdk/tests/layer2d/layer2d.py <path to htmlsaturn> build/sdk/tests/layer2d/layer2d_plane_scrolled.cue --expect-fail "VDP2 SCXIN0" --expect-fail frame:
+   py sdk/tests/layer2d/layer2d.py <path to htmlsaturn> build/sdk/tests/layer2d/layer2d_priorities_swapped.cue --expect-fail "VDP2 PRINA" --expect-fail frame:
    ```
 
 ## Installing, and a project of your own
