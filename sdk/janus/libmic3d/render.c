@@ -1162,14 +1162,10 @@ _clip_piece_emit(uint32_t polygon_index, const clip_corner_t *corners,
     /* A quad whose colours are not its face's corners' needs a table of its
      * own: with lighting every face has one; without, a shaded face's
      * table holds its whole corners' colours. The tables are libmic3d's
-     * own, light_gst_set's, put with the lit ones */
+     * own, light_gst_set's, put with the lit ones; __light_gst_alloc stops
+     * on the pool's assert past its count (#144) */
     if (__light_enabled() ||
         ((pipeline->attribute.draw_mode.raw & PMOD_GOURAUD) != 0)) {
-        light_t * const light = __state.light;
-
-        assert((light->gst_count < light->count) &&
-            "render: a cut Gouraud face needs a table of light_gst_set's");
-
         const gst_slot_t gst_slot = __light_gst_alloc();
         vdp1_gouraud_table_t * const gst = __light_gst_get(gst_slot);
 

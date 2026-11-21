@@ -5,6 +5,9 @@
  * Israel Jacquez <mrkotfw@gmail.com>
  */
 
+#include <assert.h>
+#include <stdio.h>
+
 #include <gamemath/fix16.h>
 
 #include "internal.h"
@@ -24,6 +27,11 @@
 #define COLOR_BLUE_SHIFT    10
 #define COLOR_MSB           0x8000
 #define COLOR_CHANNELS      3
+
+/* The pool's assert's message (#144): "light_gst_set's pool: N Gouraud
+ * tables asked, M held", 50 characters and two counts of up to 10 digits
+ * (a uint32_t), and the terminator */
+#define GST_POOL_MESSAGE_SIZE 72
 
 static void _polygon_process(void);
 static void _polygon_passthrough_process(void);
@@ -311,6 +319,26 @@ __light_gst_put(void)
 
     light->gst_count = 0;
 }
+
+#ifdef DEBUG
+/* __light_gst_alloc asked for a table past light_gst_set's pool: libmic3d
+ * stops on an assert that names the pool's size and how many tables were
+ * asked of it, where assert's own message could only name the test. One for
+ * every caller of __light_gst_alloc, the lit faces' and the cut quads' */
+void __noreturn
+__light_gst_pool_overrun(void)
+{
+    const light_t * const light = __state.light;
+
+    char message[GST_POOL_MESSAGE_SIZE];
+
+    (void)snprintf(message, sizeof(message),
+        "light_gst_set's pool: %lu Gouraud tables asked, %lu held",
+        (unsigned long)light->gst_count + 1, (unsigned long)light->count);
+
+    _assert(__FILE__, __XSTRING(__LINE__), __function_name, message);
+}
+#endif /* DEBUG */
 
 void
 light_gst_set(vdp1_gouraud_table_t *gouraud_tables, uint32_t count, vdp1_vram_t vram_base)

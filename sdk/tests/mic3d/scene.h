@@ -4,8 +4,9 @@
  *                  main.c draws it with libmic3d; mic3d.py reads this file, and only this file, to work out
  *                  in floating point the command list libmic3d must leave in VDP1 VRAM at each frame,
  *                  and with its lights (#110) the Gouraud tables; and the near floor (#112), a seventh mesh
- *                  the near discs push through the near plane.
- *    Version:      0.3.0
+ *                  the near discs push through the near plane; the pool discs (#144) light it with a pool of
+ *                  Gouraud tables of their row's size.
+ *    Version:      0.4.0
  *    Created:      21-11-2026
  *    Modified:     21-11-2026
  *    Author:       Sebastian Toyos
@@ -200,6 +201,19 @@ static const uint16_t scene_light_cases[] = {
 #define SCENE_LIGHT_GST_VRAM 0x7BFF0
 #define SCENE_LIGHT_GST_COUNT 24
 #define SCENE_LIGHT_GST_FILL 0x5A5A
+
+// The pool discs (#144, CMakeLists.txt, MIC3D_POOL_CASE) light the scene as a lit disc does, at
+// SCENE_LIGHT_FRAME_INDEX, but hand light_gst_set a pool of their row's size instead of
+// SCENE_LIGHT_GST_COUNT; the program still fills all SCENE_LIGHT_GST_COUNT tables, so a table libmic3d
+// writes past its pool shows. One row a disc: the row of scene_light_cases, then the pool's size in
+// tables. Light case 2 draws 7 faces, every one lit and with a table of its own (projection.py): a pool of
+// 6 is one short, and libmic3d must stop on its pool's assert before it writes a seventh; a pool of 7 (the
+// control) is exactly what the scene asks, and its tables must be the lit disc's.
+#define SCENE_POOL_CASE_FIELDS 2
+static const uint16_t scene_pool_cases[] = {
+	2, 6,
+	2, 7,
+};
 
 // The polygons, one row each: the four corners (indices into the mesh's own points), then libmic3d's
 // flags (sort type: 0 BFR, 1 MIN, 2 MAX, 3 CENTER; plane type: 0 single, 1 double; textured: 0 or 1),

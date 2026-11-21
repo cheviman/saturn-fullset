@@ -386,6 +386,17 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   schedule around the DIVU's latency can't show there, and no program has asked for a faster transform.
   When one does, the assembly is written again from the C and measured; git keeps this one. A program that
   needs one of the others brings it back with its own test.
+- **light_gst_set's pool has one bound, in `__light_gst_alloc`, and its assert names the numbers**
+  (21-11-2026, #144). Every Gouraud table libmic3d works out, a lit face's and a cut face's quad's (#112),
+  is taken there, so the bound is there and #112's assert in `render.c` went with it: two asserts on one
+  pool would be two messages for one fault. Measured on htmlsaturn before the bound: a pool of 6 for the
+  7 lit faces of light case 2 let libmic3d write a seventh table past the pool, into the program's memory
+  after it and into VDP1 VRAM after the pool's tables, and draw on. `assert` can only print its
+  expression, so `__light_gst_pool_overrun` (`light.c`) formats "light_gst_set's pool: N Gouraud tables
+  asked, M held" and calls `_assert` itself, under `DEBUG` as an assert is (libmic3d keeps it in
+  Release, #103). Read from the code, not run (#148): lighting turned on before any `light_gst_set` stops on
+  it too, "1 asked, 0 held" (`__light_init` sets an empty pool), where it used to write through a null
+  pointer.
 
 ## Hardware on the bench
 

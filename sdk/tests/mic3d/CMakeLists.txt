@@ -4,7 +4,9 @@
 #               its frame, against its own projection of scene.h. The lit discs (#110) light the scene, one
 #               for each row of scene.h's scene_light_cases. The near discs (#112) add a floor cut by the near
 #               plane, one for each row of scene_near_cases. The gst_wait discs (#113) are gst_put_wait's
-#               test, gst_wait.c, before any gst_put and after one.
+#               test, gst_wait.c, before any gst_put and after one. The pool discs (#144) light the scene with
+#               a pool of Gouraud tables one short of what it needs, and exactly what it needs, one for each row
+#               of scene_pool_cases.
 # Version:      0.4.0
 # Created:      21-11-2026
 # Modified:     21-11-2026
@@ -52,4 +54,16 @@ foreach(_case IN ITEMS 0 1)
 		IP_TITLE "SATURN-FULLSET MIC3D"
 	)
 	target_compile_definitions(mic3d_gst_wait${_case} PRIVATE GST_WAIT_CASE=${_case})
+endforeach()
+
+# MIC3D_POOL_CASE picks the row of scene_pool_cases (#144): the light case and the size of the pool of
+# Gouraud tables light_gst_set is handed; mic3d.py --pool-case takes the same. The frame is scene.h's
+# SCENE_LIGHT_FRAME_INDEX.
+foreach(_case IN ITEMS 0 1)
+	saturn_add_disc(mic3d_pool${_case}
+		SOURCES main.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D"
+	)
+	target_compile_definitions(mic3d_pool${_case} PRIVATE MIC3D_POOL_CASE=${_case})
 endforeach()
