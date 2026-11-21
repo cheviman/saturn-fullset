@@ -96,6 +96,14 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   modem emulation and the link cable adapter wait until the software is done. Until then the
   console is reached with what can be bought or wired: the USB serial cable to the rear port and a
   dev firmware for the SAROO.
+- **satasset's palette formats keep the picture's rows in order** (21-11-2026, #83). `pal4` and `pal8`
+  give index 0, the transparent code, to every pixel under alpha 128, and number the opaque colours from
+  1 in the order they first appear, after reducing them to RGB1555: two 8-bit colours with the same word
+  share an index, and a PNG's own palette order is not kept. pal4 holds two pixels a byte, the left one in
+  the high nibble, as the VDP2 reads it (htmlsaturn's `_fetchPixelCell`); the palette is always the whole
+  bank, 16 or 256 words. Rows in order are what a VDP1 character and a VDP2 bitmap take, and an
+  8-pixel-wide picture's rows are already a column of cells; cutting a wider picture into cells is #129's
+  tile set.
 
 ## Hardware on the bench
 

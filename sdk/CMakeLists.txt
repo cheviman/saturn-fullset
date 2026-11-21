@@ -39,6 +39,7 @@ if(SATURN_BUILD_SAMPLES)
 	add_subdirectory(samples/timing)
 	add_subdirectory(samples/input)
 	add_subdirectory(samples/asset)
+	add_subdirectory(samples/palette)
 endif()
 
 # The install, after the build: Janus for projects outside this repository (janus new, in tools/).
