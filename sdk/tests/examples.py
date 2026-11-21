@@ -4,7 +4,7 @@ Name:         examples.py
 Description:  A compile test: takes libyaul-examples, rebrands them to Janus, writes a CMakeLists.txt
               for each from its Makefile, and builds each one against an installed Janus, one at a time,
               reporting a table.
-Version:      0.2.0
+Version:      0.3.0
 Created:      20-11-2026
 Modified:     21-11-2026
 Author:       Sebastian Toyos
@@ -14,16 +14,20 @@ The examples are 47 Saturn programs written for libyaul; Janus is libyaul rename
 (`$(YAUL_INSTALL_ROOT)/share/build.pre.mk`); `new_project.py` builds against an installed Janus the same way.
 Each Makefile maps onto one saturn_add_disc as #88's spike, yex.py, mapped it.
 SH_SPECS becomes its SPECS, and the linker script its specs name (`-T ./<file>`) its
-LINKER_SCRIPT (#90). An example's own make rules are not run, except what its link needs: overlay's
-overlays.x (OWN_RULES).
+LINKER_SCRIPT (#90), and BUILTIN_ASSETS its BUILTIN_ASSETS (#89). An example's own make rules are not
+run, except what its link needs: overlay's overlays.x (OWN_RULES).
+
+Where Janus's API differs from libyaul's by decision, the rebrand step changes the examples' sources as a
+program ported to Janus would be changed (JANUS_API), and the table names the difference in its Janus API
+column:
+    #97                 smpc_peripheral_intback_issue() dropped: Janus sends the SMPC's INTBACK itself
+                        from VBLANK-IN's handler, so a program only calls smpc_peripheral_process()
 
 What the table says of each example:
     built               it built, down to its disc image
     fails: #NN          it fails, and KNOWN names the issue that explains it
     FAILED: <error>     it fails for a reason no issue explains yet: the check fails
     builds now: #NN     KNOWN expects it to fail and it built: the check fails until KNOWN is updated
-    waiting: #89        its Makefile sets BUILTIN_ASSETS (#89), which this test doesn't pass on yet;
-                        never worked around here
     disabled upstream   its Makefile stops make on its first line, so libyaul doesn't build it either
 
     py sdk/tests/examples.py <installed Janus> <libyaul-examples> <work folder> [--only <name>[,<name>...]] [--configure-only]
@@ -46,24 +50,25 @@ LIBS = {"TGA": "tga", "BCL": "bcl", "MIC3D": "mic3d", "MENU": "menu", "FIBER": "
 IP_KEYS = ["IP_VERSION", "IP_RELEASE_DATE", "IP_AREAS", "IP_PERIPHERALS", "IP_TITLE",
 	"IP_MASTER_STACK_ADDR", "IP_SLAVE_STACK_ADDR", "IP_1ST_READ_ADDR", "IP_1ST_READ_SIZE"]
 SRC_EXT = (".c", ".cxx", ".cpp", ".cc", ".C", ".sx", ".S", ".s")
+HDR_EXT = (".h", ".hpp", ".hxx")
+
+# libyaul programs call these functions and Janus does not have them by decision, not by omission; the
+# rebrand step adapts the sources the way a program ported to Janus would be changed, and only a line
+# that is exactly the call is removed, so any other form of the call still fails to compile and gets seen.
+# Each entry is (issue, pattern over the file's bytes, what was dropped).
+JANUS_API = [
+	("#97", re.compile(rb"^[ \t]*smpc_peripheral_intback_issue\(\);[ \t]*\r?\n", re.M),
+		"smpc_peripheral_intback_issue() dropped: Janus sends the INTBACK itself in VBLANK-IN"),
+]
 
 # Each entry is a failure whose cause is understood and has its own issue, with a piece of text its log
-# has. libyaul's own make build of the same examples (libyaul 6012f79, Linux, 20-11-2026) builds nine of
-# them: the fault is Janus's. The tenth, c++, doesn't compile there (libyaul's smpc/peripheral.h is not
-# valid C++; Janus's, rewritten in #36, is), and on Janus it stops at the same link as gamemath.
-_INTBACK = ("#97", "implicit declaration of function 'smpc_peripheral_intback_issue'")
+# has. libyaul's own make build of the same examples (libyaul 6012f79, Linux, 20-11-2026) builds gamemath:
+# the fault is Janus's. c++ doesn't compile there (libyaul's smpc/peripheral.h is not valid C++; Janus's,
+# rewritten in #36, is), and on Janus it stops at the same link as gamemath.
 _CXX_LINK = ("#98", "cannot find -lstdc++")
 KNOWN = {
 	"c++": _CXX_LINK,
-	"cd-block": _INTBACK,
-	"dbgio-menu": _INTBACK,
 	"gamemath": _CXX_LINK,
-	"smpc-rtc": _INTBACK,
-	"vdp1-drawing": _INTBACK,
-	"vdp1-interlace": _INTBACK,
-	"vdp1-mesh": _INTBACK,
-	"vdp1-software-blending": _INTBACK,
-	"vdp2-back-screen": _INTBACK,
 }
 
 # A Makefile that stops make on its first line, outside any ifeq: upstream turned the example off
@@ -199,6 +204,30 @@ def cmake_quote(s):
 	return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+# Rewrites each example under src in place for the API Janus dropped (JANUS_API); returns example -> the
+# sorted issues applied in it, for the table's Janus API column. Files are read and written as bytes, so no
+# line ending and no byte that isn't a removed line changes.
+def adapt_janus_api(src):
+	src = Path(src)
+	applied = {}
+	for example in sorted(p for p in src.iterdir() if p.is_dir()):
+		issues = set()
+		for path in sorted(example.rglob("*")):
+			if not path.is_file() or not path.name.endswith(SRC_EXT + HDR_EXT):
+				continue
+			data = path.read_bytes()
+			adapted = data
+			for issue, pattern, _ in JANUS_API:
+				adapted, count = pattern.subn(b"", adapted)
+				if count:
+					issues.add(issue)
+			if adapted != data:
+				path.write_bytes(adapted)
+		if issues:
+			applied[example.name] = sorted(issues)
+	return applied
+
+
 def convert(root, name):
 	d = os.path.join(root, name)
 	v, rules = parse(os.path.join(d, "Makefile"))
@@ -229,9 +258,8 @@ def convert(root, name):
 				continue
 			if tok not in opts and tok != "-std=c++17":
 				opts.append(tok)
-	assets = [a for a in v.get("BUILTIN_ASSETS", "").split() if a]
-	if assets:
-		notes.append("BUILTIN_ASSETS (%d): saturn_add_disc has no way to embed them" % len(assets))
+	# A Makefile names each asset as <file>;<symbol>, saturn_add_disc as <file> <symbol> (#89).
+	assets = [a.replace(";", " ") for a in v.get("BUILTIN_ASSETS", "").split() if a]
 	# SH_SPECS names its files from the example's folder ($(THIS_ROOT)), and so does SPECS (#90).
 	specs = [s.replace("$(THIS_ROOT)/", "") for s in v.get("SH_SPECS", "").split() if s]
 	script = None
@@ -259,6 +287,8 @@ def convert(root, name):
 		out.append("\tFILES " + " ".join(files))
 	if libs:
 		out.append("\tLIBRARIES " + " ".join(libs))
+	if assets:
+		out.append("\tBUILTIN_ASSETS " + " ".join(assets))
 	if specs:
 		out.append("\tSPECS " + " ".join(specs))
 	if script:
@@ -327,29 +357,22 @@ def main():
 	if r.returncode:
 		print("FAIL: rebrand.py\n" + (r.stdout + r.stderr)[-4000:])
 		return 1
+	api = adapt_janus_api(src)
 
 	# 2. Parse and classify
 	names = sorted(n for n in os.listdir(src)
 		if not n.startswith(("_", ".")) and os.path.isfile(os.path.join(src, n, "Makefile")))
 	ready = []
-	waiting = {}
 	disabled = {}
 	for n in names:
 		m = DISABLED.search((src / n / "Makefile").read_text(encoding="utf-8"))
 		if m:
 			disabled[n] = m.group(1).strip()
 			continue
-		v, _ = parse(os.path.join(src, n, "Makefile"))
-		issues = []
-		if v.get("BUILTIN_ASSETS", "").split():
-			issues.append("#89")
-		if issues:
-			waiting[n] = " ".join(issues)
-		else:
-			ready.append(n)
-			res = convert(str(src), n)
-			if res["notes"]:
-				print(f"{n}: " + "; ".join(res["notes"]))
+		ready.append(n)
+		res = convert(str(src), n)
+		if res["notes"]:
+			print(f"{n}: " + "; ".join(res["notes"]))
 
 	# 3. Top CMakeLists.txt
 	top = ["cmake_minimum_required(VERSION 3.21)",
@@ -367,7 +390,7 @@ def main():
 		return 1
 
 	if configure_only:
-		print_table(names, waiting, disabled, {}, work)
+		print_table(names, disabled, {}, api, work)
 		return 0
 
 	# 5. Build each ready example
@@ -397,22 +420,19 @@ def main():
 				results[n] = "FAILED: " + first_error_line(log_text)
 
 	# 7. Table
-	print_table(names, waiting, disabled, results, work)
+	print_table(names, disabled, results, api, work)
 	# 8. Exit code
 	bad = any(v.startswith("FAILED") or v.startswith("builds now") for v in results.values())
 	return 1 if bad else 0
 
 
-def print_table(names, waiting, disabled, results, work):
-	lines = ["| Example | Result |", "|---|---|"]
-	counts = {"built": 0, "known": 0, "builds_now": 0, "FAILED": 0, "waiting": 0, "disabled": 0, "skipped": 0}
+def print_table(names, disabled, results, api, work):
+	lines = ["| Example | Result | Janus API |", "|---|---|---|"]
+	counts = {"built": 0, "known": 0, "builds_now": 0, "FAILED": 0, "disabled": 0, "skipped": 0}
 	for n in names:
 		if n in disabled:
 			res = "disabled upstream: " + disabled[n]
 			counts["disabled"] += 1
-		elif n in waiting:
-			res = "waiting: " + waiting[n]
-			counts["waiting"] += 1
 		elif n in results:
 			res = results[n]
 			if res == "built":
@@ -426,8 +446,8 @@ def print_table(names, waiting, disabled, results, work):
 		else:
 			res = "skipped"
 			counts["skipped"] += 1
-		lines.append(f"| {n} | {res} |")
-	lines.append(f"built {counts['built']}, known failures {counts['known']}, builds now {counts['builds_now']}, FAILED {counts['FAILED']}, waiting {counts['waiting']}, disabled {counts['disabled']}, skipped {counts['skipped']}")
+		lines.append(f"| {n} | {res} | {' '.join(api.get(n, []))} |")
+	lines.append(f"built {counts['built']}, known failures {counts['known']}, builds now {counts['builds_now']}, FAILED {counts['FAILED']}, disabled {counts['disabled']}, skipped {counts['skipped']}")
 	text = "\n".join(lines) + "\n"
 	print(text)
 	(work / "examples.md").write_text(text, encoding="utf-8", newline="\n")
