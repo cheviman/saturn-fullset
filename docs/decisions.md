@@ -289,6 +289,21 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   68000 running its own driver, which writes the slots too: in htmlsaturn it rewrote slot 0's OCT/FNS after
   the sample had set them, so a program that drives the SCSP from the SH-2 stops it first with SMPC's SNDOFF,
   as `sdk/tests/m68k` does before loading its program. The SH-2's sound API is #106's.
+- **A program's link depends on the stage's files it reads, by name** (21-11-2026, #139). gcc
+  reaches libjanus through the specs (`crt0.o` and `init.o` as start files, `-ljanus` as the lib,
+  `c++-support.o` for C++) and the optional libraries through a bare `-l`, so CMake saw no file:
+  `janus_stage` only ordered the builds, and a rebuilt `libjanus.a` left every program stale until
+  a build from scratch. `saturn.cmake` puts the four stage files on every program's `LINK_DEPENDS`,
+  and each `LIBRARIES` archive on its own; the specs keep `-ljanus` where make's link order has it.
+  Every program gets the four, its own `SPECS` too: CMake can't read a specs file to see what it
+  names, and an extra link gives the same bytes, while a missing one is this bug. The same names
+  work against an installed Janus (its `sh2eb-elf/lib`): installing it again links again.
+  `sdk/tests/relink.py` checks it (libjanus.a, init.o and libtga.a each changed in a built folder),
+  with three controls, each failing at its own step: both lines taken out, the start files taken
+  out of the list, the `LIBRARIES` line taken out. Not used: CMake's
+  linker depfile (`CMAKE_LINK_DEPENDS_USE_LINKER`, `ld --dependency-file`), which would also
+  catch what a linker script INCLUDEs; ld would name `libjanus.a` by the absolute `-L` path and
+  Ninja's rule by one relative to the build folder, two nodes to Ninja. Not measured.
 
 ## Hardware on the bench
 

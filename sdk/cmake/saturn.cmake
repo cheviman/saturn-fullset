@@ -5,7 +5,7 @@
 #               BUILTIN_ASSETS (bin2o) links them; saturn_add_program(): the same program stopped at
 #               its binary, as build.post.bin.mk stops; both take a program's own specs and linker
 #               script (SH_SPECS); saturn_add_asset(): a source asset the build converts into the program.
-# Version:      0.5.1
+# Version:      0.5.2
 # Created:      17-11-2026
 # Modified:     21-11-2026
 # Author:       Sebastian Toyos
@@ -356,6 +356,21 @@ function(_saturn_program caller name)
 	endforeach()
 	target_link_options(${name} PRIVATE ${_specs} "-Wl,-Map,${_out}/${name}.map")
 
+	# The stage's files the link reads (#139), as libjanus's specs name them: janus-main.specs' startfile
+	# (crt0%O, init%O) and lib (-ljanus), janus-main-c++.specs' startfile (c++-support%O). gcc finds them in the
+	# -B and -L folders, so CMake sees none of them as an input of the link, and janus_stage only orders the
+	# builds: a changed libjanus.a was built again and the programs kept the old one. As files, a newer one links
+	# the program again, in this tree (where janus and janus_stage make them) and against an installed Janus
+	# (where they are its sh2eb-elf/lib, and installing it again over the same prefix links again). Every
+	# program gets all four: its own SPECS may still name them (SPECS janus.specs janus-main.specs) and CMake
+	# can't read a specs file, a C program doesn't link c++-support.o; a link more gives the same bytes, a link
+	# less leaves the program stale.
+	set(_stage_files "")
+	foreach(_file IN ITEMS crt0.o init.o c++-support.o libjanus.a)
+		list(APPEND _stage_files "${SATURN_JANUS_STAGE}/lib/${_file}")
+	endforeach()
+	set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS ${_stage_files})
+
 	# The optional libraries (#71), as each one's build.<name>.mk gives it to a program: -l<name>, and
 	# -I include/<name> when the library installs its headers in a folder of its own (tga, bcl, mic3d).
 	# The -l goes on the link line ahead of the -ljanus janus-main.specs adds, which the libraries need.
@@ -370,6 +385,8 @@ function(_saturn_program caller name)
 			target_include_directories(${name} PRIVATE "${SATURN_JANUS_STAGE}/include/${_lib}")
 		endif()
 		target_link_libraries(${name} PRIVATE "-l${_lib}")
+		# A bare -l is no file to CMake either (#139): the archive is, so a changed one links again.
+		set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS "${SATURN_JANUS_STAGE}/lib/lib${_lib}.a")
 	endforeach()
 
 	# a2. The program's files linked as they are (#89).
