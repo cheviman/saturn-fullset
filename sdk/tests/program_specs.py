@@ -1,0 +1,347 @@
+#!/usr/bin/env python3
+"""
+Name:         program_specs.py
+Description:  saturn_add_program builds a program to its .elf, .map and .bin alone, with no IP.BIN and
+              no disc (#90); a program's own SPECS and LINKER_SCRIPT are what it links with, and with
+              LINKER_SCRIPT alone Janus's specs link with that script. The reference is the linker
+              scripts: each map must put the sections where its script says.
+Version:      0.1.0
+Created:      21-11-2026
+Modified:     21-11-2026
+Author:       Sebastian Toyos
+
+Why the maps and not a golden binary: the scripts say where the sections go, and a golden binary would
+pin the toolchain's version instead. The fixture beside this file, program_specs/, holds own.c,
+own.specs, main.c, and "ld dir"/own.x with own-marker.x. Three programs, one thing each: own takes SPECS
+and LINKER_SCRIPT, so its compile line carries own.specs and not Janus's, and its link uses own.x, which
+INCLUDEs own-marker.x (ld finds an included file only in the folders searched before own.x's -T, so own's
+.marker says the script's folder was put there; "ld dir" has a space in its name, which the build has to
+keep as one argument). moved takes LINKER_SCRIPT alone, so Janus's specs link with moved.x (janus.x with
+one ORIGIN moved) and their Release flags then show in its compile line; its link also needs the two
+stack symbols an IP.BIN would define, which a program with no disc has no IP.BIN to give it. ctl, a disc
+built with saturn_add_disc, is the control: its .text at janus.x's ORIGIN is the answer known before the
+two under test, so a map read wrongly fails on ctl instead of passing on own and moved.
+
+With --gdbstub, a checkout of libyaul-gdbstub (#91's stub; not in this repository) is built too, as its
+Makefile builds it with build.post.bin.mk: rebranded to Janus (sdk/rebrand.py, as examples.py does),
+SPECS gdbstub.specs and LINKER_SCRIPT gdbstub.x, to gdbstub.bin alone. Its .header must be at its
+script's ORIGIN, the binary must start with the script's first LONG (the stub's version) and fit in the
+script's LENGTH. gdbstub.specs adds include folders through %:getenv(JANUS_INSTALL_ROOT ...) and
+%:getenv(JANUS_ARCH_SH_PREFIX ...), which gcc can't expand when they are not set: the build gets them,
+the installed Janus and sh2eb-elf, as a make build gets them from the environment.
+
+    py sdk/tests/program_specs.py <installed Janus> [--gdbstub <libyaul-gdbstub>] [--keep <folder>]
+
+CMAKE in the environment picks the cmake to run (default: the one on PATH). SATURN_HOST_TOOLS in the
+environment, when set, is passed to the configure as -DSATURN_HOST_TOOLS.
+"""
+
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+# The map line that names an output section: the name at column 0, then its address and size in hex.
+SECTION_LINE = re.compile(r"^(\.[\w.]+)\s+0x([0-9a-fA-F]+)\s+0x([0-9a-fA-F]+)")
+# The fixture, beside this file.
+FIXTURE = Path(__file__).resolve().parent / "program_specs"
+# rebrand.py, which turns libyaul's names into Janus's (sdk/rebrand.py).
+REBRAND = Path(__file__).resolve().parents[1] / "rebrand.py"
+# The architecture folder of an installed Janus, which gdbstub.specs reads from JANUS_ARCH_SH_PREFIX.
+ARCH_SH_PREFIX = "sh2eb-elf"
+# gdbstub.x's MEMORY origin and length, its .header's first LONG: read from the script, the reference.
+SCRIPT_ORIGIN = re.compile(r"ORIGIN\s*=\s*(0x[0-9A-Fa-f]+)")
+SCRIPT_LENGTH = re.compile(r"LENGTH\s*=\s*(0x[0-9A-Fa-f]+)")
+SCRIPT_LONG = re.compile(r"LONG\s*\(\s*(0x[0-9A-Fa-f]+)\s*\)")
+# The stub's sources and flags, from its Makefile (SH_SRCS, SH_CFLAGS: -g -Os -I.).
+GDBSTUB_CMAKELISTS = """\
+cmake_minimum_required(VERSION 3.21)
+project(gdbstub LANGUAGES C CXX ASM)
+find_package(Janus REQUIRED)
+saturn_add_program(gdbstub SOURCES gdbstub.c sh2.c helpers.c exceptions.sx
+	SPECS gdbstub.specs LINKER_SCRIPT gdbstub.x)
+target_include_directories(gdbstub PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(gdbstub PRIVATE -g -Os)
+"""
+
+# janus.x's ORIGIN (the toolchain's ldscripts/janus.x), where a default program's .text starts.
+JANUS_ORIGIN = 0x06004000
+# moved.x's ORIGIN: janus.x's, moved by this test, so .text there can only come from moved.x.
+MOVED_ORIGIN = 0x06008000
+# own.x's ORIGIN, in the fixture's "ld dir", which is not Janus's.
+OWN_TEXT = 0x06010000
+# own-marker.x's address, which own.x INCLUDEs; its distance from OWN_TEXT is own.bin's size.
+OWN_MARKER = 0x06018000
+# own.c's PROGRAM_SPECS_MARKER, the last bytes of own.bin.
+MARKER = 0x5A7A0090
+# One uint32_t, what own.c's .marker holds, so the marker is own.bin's last MARKER_SIZE bytes.
+MARKER_SIZE = 4
+# The two stacks janus's IP.BIN defines (___master_stack and ___slave_stack): moved links Janus's crt0,
+# which a disc's IP.BIN would give them to, and a program has no disc, so the test passes them itself.
+MASTER_STACK = 0x06004000
+SLAVE_STACK = 0x06001E00
+# The fixture's own.specs, which saturn_add_program passes as -specs=<...>/own.specs.
+OWN_SPECS = "own.specs"
+# Janus's specs and one of libjanus's Release flags (janus_flags.cmake's LIBJANUS_FLAGS_RELEASE): a
+# program with Janus's specs gets them, one with its own specs doesn't.
+JANUS_SPECS = "-specs=janus.specs"
+JANUS_FLAG = "-fomit-frame-pointer"
+
+# The project: own with its own specs and script, moved with Janus's specs and a moved script, ctl the
+# disc control. moved links Janus's crt0, whose stacks the IP.BIN's defsyms give on a disc; a program
+# with no disc gives them itself, as saturn.cmake says, so the test passes them to the link.
+CMAKELISTS = f"""\
+cmake_minimum_required(VERSION 3.21)
+project(program_specs LANGUAGES C CXX ASM)
+find_package(Janus REQUIRED)
+saturn_add_program(own SOURCES own.c SPECS own.specs LINKER_SCRIPT "ld dir/own.x")
+saturn_add_program(moved SOURCES main.c LINKER_SCRIPT moved.x)
+target_link_options(moved PRIVATE -Wl,--defsym=___master_stack={MASTER_STACK:#010x} -Wl,--defsym=___slave_stack={SLAVE_STACK:#010x})
+saturn_add_disc(ctl SOURCES main.c)
+"""
+
+
+def read_map(path):
+	"""An ld map's output sections: name -> (address, size), keeping the first occurrence of a name."""
+	sections = {}
+	for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+		match = SECTION_LINE.match(line)
+		if match and match.group(1) not in sections:
+			sections[match.group(1)] = (int(match.group(2), 16), int(match.group(3), 16))
+	return sections
+
+
+def build_gdbstub(checkout, prefix, toolchain, work, cmake, host_tools):
+	"""libyaul-gdbstub to its gdbstub.bin, and its map and binary against gdbstub.x. 0 when it holds."""
+	src = work / "gdbstub"
+	r = subprocess.run([sys.executable, "-I", str(REBRAND), str(checkout), str(src), "--force"],
+		capture_output=True, text=True)
+	if r.returncode:
+		print(f"FAIL: rebrand.py {checkout}\n{(r.stdout + r.stderr)[-4000:]}")
+		return 1
+	(src / "CMakeLists.txt").write_text(GDBSTUB_CMAKELISTS, encoding="utf-8")
+	out = work / "gdbstub-build"
+	configure = [cmake, "-S", str(src), "-B", str(out), "-G", "Ninja", "--toolchain", str(toolchain)]
+	if host_tools:
+		configure.append(f"-DSATURN_HOST_TOOLS={host_tools}")
+	env = dict(os.environ, JANUS_INSTALL_ROOT=prefix.as_posix(), JANUS_ARCH_SH_PREFIX=ARCH_SH_PREFIX)
+	for cmd in (configure, [cmake, "--build", str(out)]):
+		r = subprocess.run(cmd, capture_output=True, text=True, env=env)
+		if r.returncode:
+			print(f"FAIL: {' '.join(cmd)} (exit {r.returncode})\n{r.stdout[-4000:]}\n{r.stderr[-4000:]}")
+			return 1
+	for name in ("gdbstub.iso", "gdbstub.cue", "gdbstub.ip"):
+		if (out / name).exists():
+			print(f"FAIL: {name} was built; saturn_add_program stops at the binary")
+			return 1
+	script = (src / "gdbstub.x").read_text(encoding="utf-8")
+	values = [rx.search(script) for rx in (SCRIPT_ORIGIN, SCRIPT_LENGTH, SCRIPT_LONG)]
+	if not all(values):
+		print("FAIL: gdbstub.x has no ORIGIN, LENGTH or LONG to check against")
+		return 1
+	origin, length, version = (int(m.group(1), 16) for m in values)
+	header = read_map(out / "gdbstub.map").get(".header")
+	if header is None or header[0] != origin:
+		print(f"FAIL: gdbstub's .header is at {header and hex(header[0])}, gdbstub.x's ORIGIN {origin:#010x}")
+		return 1
+	print(f"ok: gdbstub's .header at {origin:#010x}")
+	binary = (out / "gdbstub.bin").read_bytes()
+	if binary[:4] != version.to_bytes(4, "big") or len(binary) > length:
+		print(f"FAIL: gdbstub.bin starts {binary[:4].hex()} and is {len(binary)} bytes; gdbstub.x's first "
+			f"LONG is {version:#010x} and its LENGTH {length:#x}")
+		return 1
+	print(f"ok: gdbstub.bin starts {version:#010x} and is {len(binary)} bytes, within {length:#x}")
+	return 0
+
+
+def entry_arguments(entry):
+	"""One compile_commands.json entry's arguments: its list, or its command line split."""
+	if "arguments" in entry:
+		return [str(argument) for argument in entry["arguments"]]
+	return shlex.split(entry["command"])
+
+
+def entry_line(entry):
+	"""One compile_commands.json entry's command line, as the one string the checks look in."""
+	if "command" in entry:
+		return entry["command"]
+	return " ".join(str(argument) for argument in entry["arguments"])
+
+
+def entry_output(entry):
+	"""Where one entry's object goes: its output key, or the argument after -o."""
+	if "output" in entry:
+		return entry["output"]
+	arguments = entry_arguments(entry)
+	for i, argument in enumerate(arguments):
+		if argument == "-o" and i + 1 < len(arguments):
+			return arguments[i + 1]
+	return ""
+
+
+def main():
+	args = sys.argv[1:]
+	keep = None
+	if "--keep" in args:
+		i = args.index("--keep")
+		if i + 1 >= len(args):
+			print("--keep needs a folder")
+			return 2
+		keep = Path(args[i + 1]).resolve()
+		del args[i:i + 2]
+	gdbstub = None
+	if "--gdbstub" in args:
+		i = args.index("--gdbstub")
+		if i + 1 >= len(args):
+			print("--gdbstub needs a libyaul-gdbstub checkout")
+			return 2
+		gdbstub = Path(args[i + 1]).resolve()
+		del args[i:i + 2]
+	if len(args) != 1:
+		print(f"usage: {sys.argv[0]} <installed Janus> [--gdbstub <libyaul-gdbstub>] [--keep <folder>]")
+		return 2
+
+	prefix = Path(args[0]).resolve()
+	toolchain = prefix / "share" / "janus" / "cmake" / "sh2eb-elf.cmake"
+	janus_x = prefix / "sh2eb-elf" / "lib" / "ldscripts" / "janus.x"
+	cmake = os.environ.get("CMAKE", "cmake")
+	host_tools = os.environ.get("SATURN_HOST_TOOLS")
+	for path in (toolchain, janus_x):
+		if not path.is_file():
+			print(f"not found: {path}")
+			return 1
+	fixture = FIXTURE
+	if not (fixture / "own.c").is_file():
+		print(f"not found: {fixture}")
+		return 1
+	if gdbstub and not (gdbstub / "gdbstub.specs").is_file():
+		print(f"not found: {gdbstub / 'gdbstub.specs'}")
+		return 1
+
+	work = keep if keep else Path(tempfile.mkdtemp(prefix="janus-program-specs-"))
+	work.mkdir(parents=True, exist_ok=True)
+	src = work / "src"
+	if src.exists():
+		print(f"{src} already exists")
+		return 1
+	out = work / "build"
+	try:
+		shutil.copytree(fixture, src)
+
+		# moved.x: janus.x's text with its one ORIGIN moved, so .text at MOVED_ORIGIN can only come from it.
+		janus_text = janus_x.read_text(encoding="utf-8", errors="replace")
+		origin = f"ORIGIN = {JANUS_ORIGIN:#010x}"
+		found = janus_text.count(origin)
+		if found != 1:
+			print(f"FAIL: {janus_x} has {found} occurrences of {origin!r}, expected 1")
+			return 1
+		(src / "moved.x").write_text(
+			janus_text.replace(origin, f"ORIGIN = {MOVED_ORIGIN:#010x}"), encoding="utf-8")
+		(src / "CMakeLists.txt").write_text(CMAKELISTS, encoding="utf-8")
+
+		configure = [cmake, "-S", str(src), "-B", str(out), "-G", "Ninja",
+			"--toolchain", str(toolchain), "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"]
+		if host_tools:
+			configure.append(f"-DSATURN_HOST_TOOLS={host_tools}")
+		for cmd in (configure, [cmake, "--build", str(out)]):
+			r = subprocess.run(cmd, capture_output=True, text=True)
+			if r.returncode:
+				print(f"FAIL: {' '.join(cmd)} (exit {r.returncode})\n{r.stdout[-4000:]}\n{r.stderr[-4000:]}")
+				return 1
+
+		# a. saturn_add_program stops at the binary: no IP.BIN and no disc, while the disc control has both.
+		for name in ("own.elf", "own.map", "own.bin", "moved.elf", "moved.map", "moved.bin",
+				"ctl.iso", "ctl.cue"):
+			if not (out / name).is_file():
+				print(f"FAIL: {name} was not built in {out}")
+				return 1
+		for name in ("own.iso", "own.cue", "own.ip", "moved.iso", "moved.cue", "moved.ip"):
+			if (out / name).exists():
+				print(f"FAIL: {name} was built; saturn_add_program stops at the binary")
+				return 1
+		print("ok: own and moved have .elf, .map and .bin and ctl has .iso and .cue, "
+			"while no program has .iso, .cue or .ip")
+
+		# b. The maps: ctl, the control, at janus.x's ORIGIN, then the two under test where their scripts say.
+		maps = {}
+		for label in ("ctl", "own", "moved"):
+			path = out / f"{label}.map"
+			if not path.is_file():
+				print(f"FAIL: {path} was not built")
+				return 1
+			maps[label] = read_map(path)
+		for label, section, expected in (("ctl", ".text", JANUS_ORIGIN), ("own", ".text", OWN_TEXT),
+				("own", ".marker", OWN_MARKER), ("moved", ".text", MOVED_ORIGIN)):
+			found = maps[label].get(section)
+			if found is None:
+				print(f"FAIL: {label}.map has no output section {section}")
+				return 1
+			address, _ = found
+			if address != expected:
+				print(f"FAIL: {label}'s {section} is at {address:#010x}, expected {expected:#010x}")
+				return 1
+			print(f"ok: {label}'s {section} at {address:#010x}")
+
+		# c. own.bin is the image from own.x's .text to the end of own-marker.x's .marker, marker last.
+		own_bin = (out / "own.bin").read_bytes()
+		size = OWN_MARKER + MARKER_SIZE - OWN_TEXT
+		if len(own_bin) != size:
+			print(f"FAIL: own.bin is {len(own_bin)} bytes, expected {size} "
+				f"({OWN_MARKER:#010x} + {MARKER_SIZE} - {OWN_TEXT:#010x})")
+			return 1
+		print(f"ok: own.bin is {size} bytes")
+		marker = MARKER.to_bytes(MARKER_SIZE, "big")
+		if own_bin[-MARKER_SIZE:] != marker:
+			print(f"FAIL: own.bin ends {own_bin[-MARKER_SIZE:].hex()}, expected {marker.hex()}")
+			return 1
+		print(f"ok: own.bin ends {marker.hex()}")
+
+		# d. The compile lines: own.c with its own specs, ctl's main.c with Janus's and their Release flags.
+		compile_commands_path = out / "compile_commands.json"
+		if not compile_commands_path.is_file():
+			print(f"FAIL: {compile_commands_path} was not written")
+			return 1
+		compile_commands = json.loads(compile_commands_path.read_text(encoding="utf-8"))
+		own_entries = [entry for entry in compile_commands if entry.get("file", "").endswith("own.c")]
+		if len(own_entries) != 1:
+			print(f"FAIL: compile_commands.json has {len(own_entries)} entries for own.c, expected 1")
+			return 1
+		own_line = entry_line(own_entries[0])
+		if OWN_SPECS not in own_line:
+			print(f"FAIL: own.c's compile line has no {OWN_SPECS}: {own_line}")
+			return 1
+		for flag in (JANUS_SPECS, JANUS_FLAG):
+			if flag in own_line:
+				print(f"FAIL: own.c's compile line has {flag}: {own_line}")
+				return 1
+		print(f"ok: own.c compiles with {OWN_SPECS} and without {JANUS_SPECS} or {JANUS_FLAG}")
+		ctl_entries = [entry for entry in compile_commands
+			if entry.get("file", "").endswith("main.c") and "ctl.dir" in entry_output(entry)]
+		if len(ctl_entries) != 1:
+			print(f"FAIL: compile_commands.json has {len(ctl_entries)} entries for main.c under "
+				"ctl.dir, expected 1")
+			return 1
+		ctl_line = entry_line(ctl_entries[0])
+		for flag in (JANUS_SPECS, JANUS_FLAG):
+			if flag not in ctl_line:
+				print(f"FAIL: ctl's main.c compile line has no {flag}: {ctl_line}")
+				return 1
+		print(f"ok: ctl's main.c compiles with {JANUS_SPECS} and {JANUS_FLAG}")
+
+		if gdbstub and build_gdbstub(gdbstub, prefix, toolchain, work, cmake, host_tools):
+			return 1
+
+		print("program_specs: ok")
+		return 0
+	finally:
+		if not keep:
+			shutil.rmtree(work, ignore_errors=True)
+
+
+if __name__ == "__main__":
+	sys.exit(main())

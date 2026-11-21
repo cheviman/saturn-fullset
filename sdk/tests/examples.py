@@ -4,23 +4,26 @@ Name:         examples.py
 Description:  A compile test: takes libyaul-examples, rebrands them to Janus, writes a CMakeLists.txt
               for each from its Makefile, and builds each one against an installed Janus, one at a time,
               reporting a table.
-Version:      0.1.0
+Version:      0.2.0
 Created:      20-11-2026
-Modified:     20-11-2026
+Modified:     21-11-2026
 Author:       Sebastian Toyos
 
 The examples are 47 Saturn programs written for libyaul; Janus is libyaul renamed in this repository
 (#88). They are built against an installed Janus, as upstream builds them against an installed libyaul
 (`$(YAUL_INSTALL_ROOT)/share/build.pre.mk`); `new_project.py` builds against an installed Janus the same way.
 Each Makefile maps onto one saturn_add_disc as #88's spike, yex.py, mapped it.
+SH_SPECS becomes its SPECS, and the linker script its specs name (`-T ./<file>`) its
+LINKER_SCRIPT (#90). An example's own make rules are not run, except what its link needs: overlay's
+overlays.x (OWN_RULES).
 
 What the table says of each example:
     built               it built, down to its disc image
     fails: #NN          it fails, and KNOWN names the issue that explains it
     FAILED: <error>     it fails for a reason no issue explains yet: the check fails
     builds now: #NN     KNOWN expects it to fail and it built: the check fails until KNOWN is updated
-    waiting: #89 #90    its Makefile sets BUILTIN_ASSETS (#89) or SH_SPECS (#90), which saturn_add_disc
-                        doesn't take yet; never worked around here
+    waiting: #89        its Makefile sets BUILTIN_ASSETS (#89), which this test doesn't pass on yet;
+                        never worked around here
     disabled upstream   its Makefile stops make on its first line, so libyaul doesn't build it either
 
     py sdk/tests/examples.py <installed Janus> <libyaul-examples> <work folder> [--only <name>[,<name>...]] [--configure-only]
@@ -36,6 +39,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+# The linker script a specs file's link spec names: `-T ./yaul-netlink.x` in libyaul-examples' specs.
+SPECS_SCRIPT = re.compile(r"-T\s+(?:\./)?(\S+)")
 ASSIGN = re.compile(r"^([A-Z_0-9]+)\s*(:=|\+=|\?=|=)\s*(.*)$")
 LIBS = {"TGA": "tga", "BCL": "bcl", "MIC3D": "mic3d", "MENU": "menu", "FIBER": "fiber"}
 IP_KEYS = ["IP_VERSION", "IP_RELEASE_DATE", "IP_AREAS", "IP_PERIPHERALS", "IP_TITLE",
@@ -65,6 +70,95 @@ KNOWN = {
 # (fileserver and scu-timers, whose APIs libyaul no longer has), and libyaul's own build stops there too.
 # Every example also has an $(error) indented inside the ifeq that checks the install root: not this one.
 DISABLED = re.compile(r"^\$\(error\s+([^)]*)\)", re.M)
+
+
+def overlay_ldscript(text):
+	"""overlay's tools/generate-ldscript.awk in Python, since the build runs no shell: the overlays.x the
+	awk prints from overlays.lst, character for character (checked against the awk's own output in WSL,
+	21-11-2026). A line the awk rejects raises ValueError with the awk's message."""
+	entry_re = re.compile(r"^\s*.*\s*,\s*[_a-zA-Z][_a-zA-Z0-9]{0,30}\s*$")
+	comment_re = re.compile(r"\s*#.*$")
+	entries = []
+	# The awk's L counts every record, the blank and comment ones it skips included.
+	for lineno, raw in enumerate(text.split("\n"), 1):
+		line = raw.lstrip()
+		if line == "" or line.startswith("#"):
+			continue
+		line = comment_re.sub("", line)
+		if not entry_re.match(line):
+			raise ValueError(f'generate-ldscript: Syntax error: L{lineno}: "{line}"')
+		fields = line.split(",")
+		entries.append((fields[0].strip(), fields[1].strip() if len(fields) > 1 else ""))
+	lines = []
+	for dir_, sym in entries:
+		lines += ["",
+			f"   .{sym}.uncached (0x20000000 | __{sym}_end) : AT (__{sym}_load_end)",
+			"   {",
+			"      . = ALIGN (4);",
+			f'      "{dir_}"(.uncached .uncached.*)',
+			"      . = ALIGN (4);",
+			"   }",
+			f"   __{sym}_uncached_start = LOADADDR (.{sym}.uncached);",
+			f"   __{sym}_uncached_end = LOADADDR (.{sym}.uncached) + SIZEOF (.{sym}.uncached);",
+			f"   __{sym}_uncached_size = SIZEOF (.{sym}.uncached);"]
+	lines += ["", "   __overlay_load_offset = __lma_end;"]
+	for dir_, sym in entries:
+		lines += ["",
+			f"   .{sym} ___overlay_start : AT (__overlay_load_offset)",
+			"   {",
+			"      . = ALIGN (4);",
+			"",
+			f'      KEEP ("*{dir_}*"(.text.{sym}))',
+			f'      "*{dir_}*"(.text .text.* .gnu.linkonce.t.*)',
+			f'      "*{dir_}*"(.rdata .rodata .rodata.* .gnu.linkonce.r.*)',
+			f'      "*{dir_}*"(.data .data.* .gnu.linkonce.d.* .sdata .sdata.* .gnu.linkonce.s.*)',
+			f'      "*{dir_}*"(.bss .bss.* .gnu.linkonce.b.* .sbss .sbss.* .gnu.linkonce.sb.* .scommon COMMON)',
+			"",
+			f"      *(.{sym}.uncached)",
+			"",
+			"      . = ALIGN (4);",
+			"   }",
+			f"   __{sym}_start = ADDR (.{sym});",
+			f"   __{sym}_end = ADDR (.{sym}) + SIZEOF (.{sym});",
+			f"   __{sym}_size = SIZEOF (.{sym}) + __{sym}_uncached_size;",
+			f"   __{sym}_load_end = LOADADDR (.{sym}) + SIZEOF (.{sym});",
+			f"   __overlay_load_offset += __{sym}_size;"]
+	lines += ["", "   __overlay_load_size = __overlay_load_offset - __lma_end;"]
+	return "\n".join(lines) + "\n"
+
+
+# libyaul's make names an object after its source's full path with each / turned into @ (build.pre.mk's
+# macro-convert-build-path: build/@home@...@overlay1@foo.o), and overlay's scripts pick objects by that
+# name ("*@overlay1@*.o"). CMake names it <target>.dir/overlay1/foo.c.obj (or .c.o): each @ becomes ?,
+# which matches the folder separator, and .o takes what follows it.
+MAKE_OBJECT = re.compile(r'(\*@[^"\s,]*?)\.o\b')
+
+
+def cmake_object_patterns(text):
+	return MAKE_OBJECT.sub(lambda m: m.group(1).replace("@", "?") + ".o*", text)
+
+
+def overlay_rules(d):
+	"""overlay's make rule for $(SH_BUILD_PATH)/overlays.x, which overlay_fixed.x INCLUDEs as
+	./build/overlays.x: written to build/ in the example's folder, where ld finds it through the folder
+	LINKER_SCRIPT puts in its search. Its other rules (the overlays' OVL1-3.BIN and an A.BIN without them)
+	make the disc's files, not the link, and are not run."""
+	for f in ("overlays.lst", "overlay_fixed.x", "overlay_variable.x"):
+		path = os.path.join(d, f)
+		with open(path, encoding="utf-8") as h:
+			text = h.read()
+		with open(path, "w", encoding="utf-8", newline="\n") as h:
+			h.write(cmake_object_patterns(text))
+	with open(os.path.join(d, "overlays.lst"), encoding="utf-8") as h:
+		lst = h.read()
+	os.makedirs(os.path.join(d, "build"), exist_ok=True)
+	with open(os.path.join(d, "build", "overlays.x"), "w", encoding="utf-8", newline="\n") as h:
+		h.write(overlay_ldscript(lst))
+	return "overlays.x written from overlays.lst; OVL1-3.BIN and the A.BIN without overlays not made"
+
+
+# An example's own make rules that its link needs, by name: each takes the example's folder and returns a note.
+OWN_RULES = {"overlay": overlay_rules}
 
 
 def logical_lines(text):
@@ -138,8 +232,20 @@ def convert(root, name):
 	assets = [a for a in v.get("BUILTIN_ASSETS", "").split() if a]
 	if assets:
 		notes.append("BUILTIN_ASSETS (%d): saturn_add_disc has no way to embed them" % len(assets))
-	if "SH_SPECS" in v:
-		notes.append("SH_SPECS " + v["SH_SPECS"] + ": saturn_add_disc takes no specs of its own")
+	# SH_SPECS names its files from the example's folder ($(THIS_ROOT)), and so does SPECS (#90).
+	specs = [s.replace("$(THIS_ROOT)/", "") for s in v.get("SH_SPECS", "").split() if s]
+	script = None
+	for spec in specs:
+		path = os.path.join(d, spec)
+		if os.path.isfile(path):
+			with open(path, encoding="utf-8") as f:
+				m = SPECS_SCRIPT.search(f.read())
+			if m and os.path.isfile(os.path.join(d, m.group(1))):
+				script = m.group(1)
+	if specs and not script:
+		notes.append("SH_SPECS " + " ".join(specs) + ": no linker script of its own found in them")
+	if name in OWN_RULES:
+		notes.append(OWN_RULES[name](d))
 	if rules:
 		notes.append("%d make rules of its own (asset generation)" % rules)
 	files = []
@@ -153,6 +259,10 @@ def convert(root, name):
 		out.append("\tFILES " + " ".join(files))
 	if libs:
 		out.append("\tLIBRARIES " + " ".join(libs))
+	if specs:
+		out.append("\tSPECS " + " ".join(specs))
+	if script:
+		out.append("\tLINKER_SCRIPT " + script)
 	for k in IP_KEYS:
 		if k in v and v[k]:
 			out.append("\t%s %s" % (k, cmake_quote(v[k])))
@@ -233,8 +343,6 @@ def main():
 		issues = []
 		if v.get("BUILTIN_ASSETS", "").split():
 			issues.append("#89")
-		if "SH_SPECS" in v:
-			issues.append("#90")
 		if issues:
 			waiting[n] = " ".join(issues)
 		else:

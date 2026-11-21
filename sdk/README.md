@@ -159,6 +159,19 @@ each padded to the 8-dot width step, with its bank or lookup table (the tiles sa
 formats are in `docs/decisions.md`). Inside the repository, the samples
 call it with no `find_package`: `sdk/CMakeLists.txt` has already included it.
 
+A program can bring its own specs and linker script, as a make program's `SH_SPECS` does, and stop at its
+binary, as `build.post.bin.mk` does: `saturn_add_program` takes the same `SOURCES`, `LIBRARIES` and
+`BUILTIN_ASSETS` and writes `<name>.elf`, `.map` and `.bin`, with no IP.BIN and no disc. `SPECS` replaces
+`janus.specs` and `janus-main.specs` (and libjanus's flags with them), and `LINKER_SCRIPT` is the script
+those specs name, or, with no `SPECS`, the one in place of Janus's; both work in `saturn_add_disc` too.
+The check, [`tests/program_specs.py`](tests/program_specs.py), reads each map against its script; with
+`--gdbstub` it also builds libyaul-gdbstub to its `gdbstub.bin`:
+
+```cmake
+saturn_add_program(gdbstub SOURCES gdbstub.c sh2.c helpers.c exceptions.sx
+	SPECS gdbstub.specs LINKER_SCRIPT gdbstub.x)
+```
+
 A project can also keep this repository as a submodule and add `sdk/` to its own build, with no install.
 It configures with the repository's toolchain file and `SATURN_HOST_TOOLS`, as the repository's own build
 does, and `-DSATURN_BUILD_SAMPLES=OFF` leaves the samples out:
