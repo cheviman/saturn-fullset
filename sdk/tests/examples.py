@@ -4,7 +4,7 @@ Name:         examples.py
 Description:  A compile test: takes libyaul-examples, rebrands them to Janus, writes a CMakeLists.txt
               for each from its Makefile, and builds each one against an installed Janus, one at a time,
               reporting a table.
-Version:      0.3.0
+Version:      0.3.1
 Created:      20-11-2026
 Modified:     21-11-2026
 Author:       Sebastian Toyos
@@ -61,14 +61,9 @@ JANUS_API = [
 		"smpc_peripheral_intback_issue() dropped: Janus sends the INTBACK itself in VBLANK-IN"),
 ]
 
-# Each entry is a failure whose cause is understood and has its own issue, with a piece of text its log
-# has. libyaul's own make build of the same examples (libyaul 6012f79, Linux, 20-11-2026) builds gamemath:
-# the fault is Janus's. c++ doesn't compile there (libyaul's smpc/peripheral.h is not valid C++; Janus's,
-# rewritten in #36, is), and on Janus it stops at the same link as gamemath.
-_CXX_LINK = ("#98", "cannot find -lstdc++")
+# Each entry is a failure whose cause is understood and has its own issue: name -> (issue, a piece of text
+# its log has). Empty since #98 (a C++ program links with gcc) let c++ and gamemath build, 21-11-2026.
 KNOWN = {
-	"c++": _CXX_LINK,
-	"gamemath": _CXX_LINK,
 }
 
 # A Makefile that stops make on its first line, outside any ifeq: upstream turned the example off
