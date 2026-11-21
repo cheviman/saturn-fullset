@@ -1,8 +1,9 @@
 # Name:         chipcheck.py
 # Description:  What the tests that read the chips through frame.mjs --dump share (#119's layer2d, #109's
 #               mic3d, and #85 and #86 after them): the scene.h reader, the PNG writer, the frame.mjs run, the
-#               masked memory compare and the walk of a VDP1 command list in VDP1 VRAM.
-# Version:      0.1.0
+#               masked memory compare, the walk of a VDP1 command list in VDP1 VRAM and the text Janus's
+#               dbgio leaves on the VDP2 (an assert's message, #120).
+# Version:      0.2.0
 # Created:      21-11-2026
 # Modified:     21-11-2026
 # Author:       Sebastian Toyos
@@ -82,13 +83,19 @@ def _chunk(tag, data):
 
 def write_png(path, rows):
 	"""8-bit RGB (bit depth 8, colour type 2), filter 0 on every row: a 5-bit channel becomes value << 3;
-	frame.mjs compares in 5 bits (value >> 3), so the three low bits never decide anything."""
+	frame.mjs compares in 5 bits (value >> 3), so the three low bits never decide anything. A pixel None is
+	one the rules leave undecided: the PNG is then RGBA (colour type 6) with those pixels at alpha 0, which
+	frame.mjs skips (#120)."""
+	rgba = any(p is None for row in rows for p in row)
 	raw = bytearray()
 	for row in rows:
 		raw.append(0)  # filter 0: the row is the pixels themselves, no per-row prediction
-		for r, g, b in row:
-			raw += bytes((r << 3, g << 3, b << 3))
-	header = struct.pack(">IIBBBBB", len(rows[0]), len(rows), 8, 2, 0, 0, 0)
+		for p in row:
+			if rgba:
+				raw += bytes((0, 0, 0, 0)) if p is None else bytes((p[0] << 3, p[1] << 3, p[2] << 3, 255))
+			else:
+				raw += bytes((p[0] << 3, p[1] << 3, p[2] << 3))
+	header = struct.pack(">IIBBBBB", len(rows[0]), len(rows), 8, 6 if rgba else 2, 0, 0, 0)
 	png = (b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", header)
 		+ _chunk(b"IDAT", zlib.compress(bytes(raw))) + _chunk(b"IEND", b""))
 	with open(path, "wb") as f:
@@ -209,3 +216,29 @@ def walk_list(vram, start=0):
 				return order, "table %d returns outside a call" % index
 			index, ret = ret, None
 	return order, "the list does not end within VDP1 VRAM's tables: a loop"
+
+
+# Janus's dbgio on the VDP2 (kernel/dbgio/devices/vdp2.c:40-50, 260-264): NBG3, one-word pattern names in a
+# page at VDP2 VRAM 0x7E000 kept to 64x32 cells, the font's characters from 0x7C000, one 32-byte character a
+# code. A one-word pattern name holds the character number's low 12 bits (VDP2_SCRN_PND_CONFIG_1), so a
+# cell's 12 bits less those of 0x7C000 / 32 are the character's code. _assert (libc/exit/assert.c) writes
+# its message there before it stops the program.
+DBGIO_PAGE = 0x7E000
+DBGIO_COLUMNS = 64
+DBGIO_ROWS = 32
+DBGIO_CHAR_MASK = 0x0FFF
+DBGIO_CHAR_BASE = (0x7C000 // 32) & DBGIO_CHAR_MASK
+
+
+def dbgio_text(vdp2_vram):
+	"""The lines dbgio's page holds, trailing blanks dropped; a cell outside printable ASCII reads as a
+	space."""
+	lines = []
+	for row in range(DBGIO_ROWS):
+		chars = []
+		for col in range(DBGIO_COLUMNS):
+			off = DBGIO_PAGE + 2 * (row * DBGIO_COLUMNS + col)
+			code = (int.from_bytes(vdp2_vram[off:off + 2], "big") & DBGIO_CHAR_MASK) - DBGIO_CHAR_BASE
+			chars.append(chr(code) if 0x20 <= code < 0x7F else " ")
+		lines.append("".join(chars).rstrip())
+	return lines

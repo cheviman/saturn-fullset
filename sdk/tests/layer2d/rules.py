@@ -1,8 +1,9 @@
 # Name:         rules.py
 # Description:  The 2D layer test's rules (#119). Reads the scene from scene.h and works out, from the
 #               VDP1 and VDP2 rules alone, the VDP1 command list, the VDP2 registers, VRAM, colour RAM and
-#               the frame a program drawing that scene must leave. It never looks at any emulator output.
-# Version:      0.1.1
+#               the frame a program drawing that scene must leave; sprites.py has the VDP1's part (#120). It
+#               never looks at any emulator output.
+# Version:      0.2.0
 # Created:      21-11-2026
 # Modified:     21-11-2026
 # Author:       Sebastian Toyos
@@ -13,6 +14,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from chipcheck import CMD, TABLE_SIZE
 import chipcheck
+import sprites
 
 # VDP2 User's Manual (ST-058-R2), register map: byte offsets in the 0x200-byte register area.
 REG = {
@@ -56,16 +58,34 @@ def parse_scene(path):
 	return scene
 
 
+# Words and dots that could be an end code: the manual's figures of them (pp. 86-87) are lost in our copy, so
+# no character of the scene may hold one, and the end codes on or off draw the same (sprites._sprite_word).
+#? The candidates are the all-ones dot of each width (0xF; 0xFF, and 0x7F for mode 3's 7 bits; 0x7FFF and
+#? 0xFFFF in RGB); which of them the VDP1 takes is the manual's, unread here.
+END_CODE_CANDIDATES = {4: (0xF,), 8: (0x7F, 0xFF), 16: (0x7FFF, 0xFFFF)}
+
+
 def _consistency(s):
-	w, h = s["SPRITE0_WIDTH"], s["SPRITE0_HEIGHT"]
-	if w % 8:
-		raise ValueError("SPRITE0_WIDTH %d is not a multiple of 8" % w)
-	if len(s["sprite0_char"]) != w * h:
-		raise ValueError("sprite0_char has %d words, expected WIDTH*HEIGHT = %d" % (len(s["sprite0_char"]), w * h))
-	for i, word in enumerate(s["sprite0_char"]):
-		if word and not word & 0x8000:
-			# a sprite pixel shows as RGB in mixed mode only with bit 15 set (SPCTL SPCLMD 1)
-			raise ValueError("sprite0_char word %d is 0x%04X: bit 15 clear" % (i, word))
+	for c in range(s["CHAR_COUNT"]):
+		w, h, bits = s["CHAR%d_WIDTH" % c], s["CHAR%d_HEIGHT" % c], s["CHAR%d_BITS" % c]
+		if w % sprites.SIZE_X_UNIT:
+			raise ValueError("CHAR%d_WIDTH %d is not a multiple of 8" % (c, w))
+		data = s["char%d" % c]
+		want = w * h if bits in (8, 16) else w * h // 2
+		if len(data) != want:
+			raise ValueError("char%d has %d entries, expected %d" % (c, len(data), want))
+		for u in range(w):
+			for v in range(h):
+				dot = sprites._dot(s, c, u, v)
+				if dot in END_CODE_CANDIDATES[bits]:
+					raise ValueError("char%d dot (%d, %d) is 0x%X, a possible end code" % (c, u, v, dot))
+				if bits == 16 and dot and not dot & sprites.RGB_MSB:
+					# a sprite pixel shows as RGB in mixed mode only with bit 15 set (SPCTL SPCLMD 1)
+					raise ValueError("char%d dot (%d, %d) is 0x%04X: bit 15 clear" % (c, u, v, dot))
+	if len(s["items"]) % s["ITEM_FIELDS"]:
+		raise ValueError("scene_items is not whole rows of %d" % s["ITEM_FIELDS"])
+	if len(s["lut0"]) != 16 * s["LUT_COUNT"] or len(s["gouraud"]) != 4 * s["GOURAUD_COUNT"]:
+		raise ValueError("scene_lut0 or scene_gouraud does not hold LUT_COUNT or GOURAUD_COUNT tables")
 	for n in (0, 1):
 		cells = s["nbg%d_cells" % n]
 		if len(cells) != s["NBG%d_CELL_COUNT" % n] * 8:
@@ -103,7 +123,8 @@ def _page_fields(page_vram):
 	return page & low, low | low << 8  # bits 5-0 and 13-8 of MPABN/MPCDN
 
 
-def memory_checks(scene):
+def memory_checks(scene, fill=0):
+	"""fill: the filler tables the FILL control adds before the end (main.c)."""
 	out = []
 
 	def v1(n, what, field, value, mask=0xFFFF):
@@ -128,17 +149,20 @@ def memory_checks(scene):
 	v1(2, "local coordinates", "XA", scene["LOCAL_X"])
 	v1(2, "local coordinates", "YA", scene["LOCAL_Y"])
 	# the remaining fields are not read
-	w, h = scene["SPRITE0_WIDTH"], scene["SPRITE0_HEIGHT"]
-	v1(3, "sprite 0", "CTRL", scene["SPRITE0_HFLIP"] << 4 | scene["SPRITE0_VFLIP"] << 5, 0xF03F)  # Dir bits 5-4, Comm = 0
-	v1(3, "sprite 0", "PMOD", 0x0080 | 5 << 3, 0x9FFF)  # ECD bit 7 = 1, SPD bit 6 = 0, colour mode bits 5-3 = 5, CC bits 2-0 = 0
-	v1(3, "sprite 0", "SRCA", scene["SPRITE0_CHAR_VRAM"] // 8)  # CMDSRCA counts in 8 bytes
-	v1(3, "sprite 0", "SIZE", (w // 8) << 8 | h, 0x3FFF)  # horizontal bits 13-8, vertical bits 7-0, in dots
-	v1(3, "sprite 0", "XA", scene["SPRITE0_X"])  # 16-bit two's complement
-	v1(3, "sprite 0", "YA", scene["SPRITE0_Y"])
-	# CMDCOLR is not read in colour mode 5, CMDGRDA not without Gouraud
-	v1(4, "end", "CTRL", 0x8000, 0x8000)  # END bit 15 = 1
-	out.append(_blk("VDP1 VRAM sprite 0 character", "vdp1-vram", scene["SPRITE0_CHAR_VRAM"],
-		b"".join(word.to_bytes(2, "big") for word in scene["sprite0_char"])))
+	# The tables the layer writes after the preamble, in depth order, and the end (sprites.py).
+	sprites.table_checks(scene, v1, fill)
+	lay = sprites.layout(scene)
+	for c in range(scene["CHAR_COUNT"]):
+		bits = scene["CHAR%d_BITS" % c]
+		size = 2 if bits == 16 else 1
+		out.append(_blk("VDP1 VRAM character %d" % c, "vdp1-vram", lay["chars"][c],
+			b"".join(x.to_bytes(size, "big") for x in scene["char%d" % c])))
+	for i in range(scene["LUT_COUNT"]):
+		out.append(_blk("VDP1 VRAM lookup table %d" % i, "vdp1-vram", lay["luts"][i],
+			b"".join(x.to_bytes(2, "big") for x in scene["lut0"][16 * i:16 * i + 16])))
+	for i in range(scene["GOURAUD_COUNT"]):
+		out.append(_blk("VDP1 VRAM Gouraud table %d" % i, "vdp1-vram", lay["gouraud"][i],
+			b"".join(x.to_bytes(2, "big") for x in scene["gouraud"][4 * i:4 * i + 4])))
 
 	# B. VDP2 registers, each under the mask of the bits the scene decides.
 	vreso = {224: 0, 240: 1, 256: 2}[scene["TV_HEIGHT"]]
@@ -197,6 +221,11 @@ def memory_checks(scene):
 		data = b"".join((word & 0x7FFF).to_bytes(2, "big") for word in scene["nbg%d_palette" % n])
 		out.append(_blk("colour RAM NBG%d palette" % n, "cram", scene["NBG%d_PALETTE" % n] * 16 * 2,
 			data, b"\x7f\xff" * 16))
+	# The sprites' palette colours, each at its entry.
+	pal = scene["sprite_palette"]
+	for i in range(0, len(pal), 2):
+		out.append(_blk("colour RAM sprite entry 0x%03X" % pal[i], "cram", pal[i] * 2,
+			(pal[i + 1] & 0x7FFF).to_bytes(2, "big"), b"\x7f\xff"))
 	return out
 
 
@@ -234,22 +263,27 @@ def cycle_pattern_checks(scene, regs):
 	return out
 
 
-def _sprite_pixel(scene, x, y):
-	w, h = scene["SPRITE0_WIDTH"], scene["SPRITE0_HEIGHT"]
-	sx = x - (scene["LOCAL_X"] + scene["SPRITE0_X"])
-	sy = y - (scene["LOCAL_Y"] + scene["SPRITE0_Y"])
-	if not (0 <= sx < w and 0 <= sy < h):
+# VDP2 User's Manual (ST-058-R2), sprite type 0 (Figure 9.1, p. 201): DC bits 10-0; in colour RAM mode 0 the
+# colour RAM address's MSB is ignored (Figure 10.2, p. 215), so a 1024-entry colour RAM takes bits 9-0. The
+# sprite's colour RAM offset (CRAOFB SPCAOS) is 0.
+SPRITE_DC_MASK = 0x3FF
+
+
+def sprite_colour(scene, word):
+	"""A sprite pixel's 5-bit RGB as the VDP2 shows it (SPCLMD 1: MSB 1 an RGB word, MSB 0 a palette code;
+	Figure 9.2, p. 203), None for a transparent one. Raises for a palette code the scene puts in no entry.
+	//? That the word 0x0000 is transparent is #119's measurement, not a sentence read in the manual."""
+	if word == 0:
 		return None
-	if x > scene["SYSTEM_CLIP_X"] or y > scene["SYSTEM_CLIP_Y"]:
-		return None  # user clipping is off (CLIP 0)
-	if scene["SPRITE0_HFLIP"]:
-		sx = w - 1 - sx
-	if scene["SPRITE0_VFLIP"]:
-		sy = h - 1 - sy
-	word = scene["sprite0_char"][sy * w + sx]
-	if word == 0x0000:
-		return None  # SPD 0: 0x0000 is the transparent code
-	return (word & 0x1F, (word >> 5) & 0x1F, (word >> 10) & 0x1F)
+	if word & sprites.RGB_MSB:
+		return (word & 0x1F, (word >> 5) & 0x1F, (word >> 10) & 0x1F)
+	pal = scene["sprite_palette"]
+	dc = word & SPRITE_DC_MASK
+	for i in range(0, len(pal), 2):
+		if pal[i] == dc:
+			c = pal[i + 1]
+			return (c & 0x1F, (c >> 5) & 0x1F, (c >> 10) & 0x1F)
+	raise ValueError("palette code 0x%03X has no colour in scene_sprite_palette" % dc)
 
 
 def _nbg_pixel(scene, n, x, y):
@@ -266,25 +300,53 @@ def _nbg_pixel(scene, n, x, y):
 	return (c & 0x1F, (c >> 5) & 0x1F, (c >> 10) & 0x1F)
 
 
-def frame(scene):
-	"""TV_WIDTH x TV_HEIGHT pixels of 5-bit RGB: the highest priority opaque layer, else the back colour."""
+def _under(scene, x, y):
+	"""The highest-priority opaque plane pixel at (x, y), else the back colour, and its priority."""
 	back = (scene["BACK_R"], scene["BACK_G"], scene["BACK_B"])
-	#? The order for equal priorities (sprite, then NBG0, then NBG1, from the VDP2 manual's priority
-	#? section) is unchecked by this scene, which has no ties.
-	layers = ((0, scene["SPRITE_PRIORITY"]), (1, scene["NBG0_PRIORITY"]), (2, scene["NBG1_PRIORITY"]))
+	best, best_prio = back, -1
+	#? The order for equal priorities (sprite, then NBG0, then NBG1, VDP2 User's Manual, Table 11.1, p. 225)
+	#? is unchecked by this scene, which has no ties.
+	for n in (0, 1):
+		prio = scene["NBG%d_PRIORITY" % n]
+		if prio == 0 or prio <= best_prio:
+			continue  # a layer at priority 0 is not shown
+		p = _nbg_pixel(scene, n, x, y)
+		if p is not None:
+			best, best_prio = p, prio
+	return best, best_prio
+
+
+def frame(scene, fill=0):
+	"""(rows, regions): TV_WIDTH x TV_HEIGHT pixels of 5-bit RGB, None where sprites.py leaves the frame
+	buffer undecided; the regions in frame.mjs's form (rgb555, or allowed with atLeast)."""
+	fb, fb_regions = sprites.framebuffer(scene, fill)
+	sprite_prio = scene["SPRITE_PRIORITY"]
 	rows = []
 	for y in range(scene["TV_HEIGHT"]):
 		row = []
 		for x in range(scene["TV_WIDTH"]):
-			best, best_prio = back, -1
-			for order, prio in layers:
-				if prio == 0:
-					continue  # a layer at priority 0 is not shown
-				if prio <= best_prio:
-					continue
-				p = _sprite_pixel(scene, x, y) if order == 0 else _nbg_pixel(scene, order - 1, x, y)
-				if p is not None:
-					best, best_prio = p, prio
-			row.append(best)
+			under, under_prio = _under(scene, x, y)
+			word = fb[y][x] if y < len(fb) and x < len(fb[y]) else 0
+			if word is None:
+				row.append(None)
+				continue
+			p = sprite_colour(scene, word) if sprite_prio else None
+			row.append(p if p is not None and sprite_prio > under_prio else under)
 		rows.append(row)
-	return rows
+	regions = []
+	for r in fb_regions:
+		out = {"name": r["name"], "x": r["x"], "y": r["y"], "w": r["w"], "h": r["h"]}
+		if "word" in r:
+			out["rgb555"] = list(sprite_colour(scene, r["word"]))
+		else:
+			allowed = {sprite_colour(scene, w) for w in r["words"]}
+			if r.get("under"):
+				for yy in range(r["y"], r["y"] + r["h"]):
+					for xx in range(r["x"], r["x"] + r["w"]):
+						allowed.add(_under(scene, xx, yy)[0])
+			allowed.discard(None)
+			out["allowed"] = [list(c) for c in sorted(allowed)]
+			if "at_least" in r:
+				out["atLeast"] = {"rgb555": list(sprite_colour(scene, r["at_least"][0])), "count": r["at_least"][1]}
+		regions.append(out)
+	return rows, regions

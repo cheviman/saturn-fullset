@@ -201,6 +201,31 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   (`0fac968c6440c8c07386c41c7f6d9f4d1c0c23159fa1714314e9037246c5528c`); libyaul-examples' `gamemath`
   pulls in `libjanus.a(assert.o)` and with it the 72 archive members of the make reference's map, 71
   with 0.
+- **A frame's VDP1 list is liblayer2d's `draw_list`, put at table 0** (21-11-2026, #120). The program
+  adds sprites and shapes with a depth; `draw_list_submit` sorts them (a larger depth first, under a
+  nearer one; equal depths in the order added: a stable merge sort of indices, then the tables permuted in
+  place), opens the list with Janus's preamble (from the display mode in force unless the program gives
+  the coordinates) and closes it with the end, and puts it with `vdp1_sync_cmdt_put` at table 0, where
+  the VDP1 starts reading every frame (VDP1 User's Manual, §5.4, p. 66). Janus keeps table 0 out of
+  `vdp1_vram_partitions_set`'s region for that start (`vdp1_vram.c`), so the list holds table 0 and the
+  region: 2049 tables with the defaults. One more stops with
+  `draw_list: more tables than the command table region holds`, an assert in the layer, which keeps them
+  in Release (above); so do a character not on 20H bytes (§6.5, p. 103), a size CMDSIZE can't hold
+  (Table 8.5, p. 149), a vertex outside -1024..1023 (§6.7, p. 105), colour calculation 5 or any but
+  replace and shadow on a colour bank code (§6.3, p. 93), MSB on with a colour calculation (p. 97), Clip 0
+  with Cmod 1 (p. 84), high-speed shrink (#133). Janus's `vdp1_cmdt_cc_t` gets the manual's 6 and 7,
+  `GOURAUD_HALF_LUMINANCE` and `GOURAUD_HALF_TRANSPARENT` (pp. 93-95). The manual's pages on end codes
+  and the transparent pixel (pp. 86-88) are figures our copy lost: the test's characters hold no word
+  that could be an end code, and dot 0 as the transparent code is #119's measurement (`//?` in
+  `sprites.py`).
+- **The layer2d test decides the frame where the manual does, and by regions elsewhere** (21-11-2026,
+  #120). `sprites.py` draws the list into a model of the frame buffer: an unscaled sprite, a mesh, the
+  colour calculations on RGB words and axis-aligned shape edges pixel for pixel; a scaled or distorted
+  sprite, a slanted edge and a Gouraud gradient are left undecided (the manual gives the drawing area,
+  §6.1, p. 75, not which dot each pixel takes), with a region where each quadrant of the character lands
+  or near each corner. The expected PNG holds the undecided pixels at alpha 0 and `frame.mjs` skips them.
+  A half the manual doesn't say how to round (half-luminance, shadow, half-transparency of odd channels,
+  p. 95) is undecided too, so the scene's colours are even.
 
 ## Hardware on the bench
 

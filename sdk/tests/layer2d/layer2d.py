@@ -1,8 +1,9 @@
 # Name:         layer2d.py
 # Description:  Checks what the layer2d disc leaves in the chips (VDP1 VRAM, VDP2 VRAM, colour RAM and the
 #               VDP2 registers) and its frame against what rules.py works out from scene.h alone; the
-#               control discs must fail it. No expectation here comes from a frame that was looked at.
-# Version:      0.1.1
+#               control discs must fail it. No expectation here comes from a frame that was looked at. The
+#               screen must hold no assert's message (#120: the overflow control must, naming the layer's).
+# Version:      0.2.0
 # Created:      21-11-2026
 # Modified:     21-11-2026
 # Author:       Sebastian Toyos
@@ -22,11 +23,25 @@ import rules
 FRAMES = 900
 
 
-def compare(out_dir, scene, stderr):
+# What Janus's _assert writes first (libc/exit/assert.c).
+ASSERTION = "Assertion"
+
+
+def compare(out_dir, scene, stderr, fill):
 	"""Runs every check rules.py names against the dumps frame.mjs wrote. Returns (failed, FAIL lines),
 	the lines the control run has to name."""
 	dump = chipcheck.read_dump("layer2d", out_dir, stderr)
-	failed, fail_lines = chipcheck.compare_memory(dump, rules.memory_checks(scene))
+	failed, fail_lines = chipcheck.compare_memory(dump, rules.memory_checks(scene, fill))
+	# An assert stops the program with its message on dbgio's page (chipcheck.dbgio_text); the message wraps
+	# at the screen's width, so it is read as one line.
+	screen = " ".join(line.strip() for line in chipcheck.dbgio_text(dump["vdp2-vram"]) if line.strip())
+	if ASSERTION in screen:
+		line = "FAIL assertion on the screen: %s" % screen
+		print(line)
+		fail_lines.append(line)
+		failed = True
+	else:
+		print("ok   no assertion on the screen")
 	for name, err in rules.cycle_pattern_checks(scene, dump["vdp2-regs"]):
 		if err is None:
 			print("ok   %s" % name)
@@ -46,7 +61,10 @@ def main(argv):
 	parser.add_argument("--out", help="output directory (default: <disc folder>/<disc stem>.layer2d)")
 	parser.add_argument("--scene", help="scene.h (default: beside this script)")
 	parser.add_argument("--expect-fail", action="append", default=[], metavar="TEXT",
-		help="a control disc: the run must fail and a FAIL line must name TEXT")
+		help="a control disc: the run must fail and a FAIL line must name TEXT (spaces in it and in the line "
+			"don't count: an assert's message wraps on the screen)")
+	parser.add_argument("--fill", type=int, default=0, metavar="N",
+		help="the FILL control's disc: N filler tables before the end")
 	args = parser.parse_args(argv)
 
 	here = pathlib.Path(__file__).resolve().parent
@@ -56,12 +74,16 @@ def main(argv):
 	out.mkdir(parents=True, exist_ok=True)
 
 	scene = rules.parse_scene(str(scene_path))
-	(out / "expected.json").write_text(json.dumps({"frames": FRAMES, "png": "expected.png"}))
-	chipcheck.write_png(out / "expected.png", rules.frame(scene))
+	rows, regions = rules.frame(scene, args.fill)
+	expected = {"frames": FRAMES, "png": "expected.png"}
+	if regions:
+		expected["regions"] = regions
+	(out / "expected.json").write_text(json.dumps(expected))
+	chipcheck.write_png(out / "expected.png", rows)
 
 	code, fail_lines, stderr = chipcheck.run_frame_mjs("layer2d", args.htmlsaturn, str(disc), out, args.bios,
 		here.parent / "frame.mjs")
-	checks_failed, lines = compare(out, scene, stderr)
+	checks_failed, lines = compare(out, scene, stderr, args.fill)
 	fail_lines += lines
 	failed = code == 1 or checks_failed
 
@@ -69,7 +91,8 @@ def main(argv):
 		if not failed:
 			print("control: the run passed, it must fail")
 			return 1
-		missing = [t for t in args.expect_fail if not any(t in line for line in fail_lines)]
+		squeeze = lambda text: "".join(text.split())
+		missing = [t for t in args.expect_fail if not any(squeeze(t) in squeeze(line) for line in fail_lines)]
 		if missing:
 			print("control: no FAIL line names %s" % ", ".join(missing))
 			return 1

@@ -66,7 +66,12 @@ typedef enum vdp1_cmdt_cc {
     VDP1_CMDT_CC_SHADOW           = 1,
     VDP1_CMDT_CC_HALF_LUMINANCE   = 2,
     VDP1_CMDT_CC_HALF_TRANSPARENT = 3,
-    VDP1_CMDT_CC_GOURAUD          = 4
+    VDP1_CMDT_CC_GOURAUD          = 4,
+    /* 5 is prohibited; 6 and 7 are Gouraud shading followed by half-luminance,
+     * and Gouraud shading with half-transparency where the frame buffer's MSB
+     * is 1 (VDP1 User's Manual ST-013-R3, §6.3 Color Calculation, pp. 93-95) */
+    VDP1_CMDT_CC_GOURAUD_HALF_LUMINANCE   = 6,
+    VDP1_CMDT_CC_GOURAUD_HALF_TRANSPARENT = 7
 } vdp1_cmdt_cc_t;
 
 typedef enum vdp1_cmdt_cm {
