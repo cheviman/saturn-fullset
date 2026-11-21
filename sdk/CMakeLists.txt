@@ -80,6 +80,8 @@ install(FILES
 	cmake/sh2eb-elf.cmake
 	cmake/saturn.cmake
 	cmake/saturn_make_ip.cmake
+	cmake/saturn_m68k.cmake
+	cmake/m68k-sound-ram.ld
 	cmake/janus_flags.cmake
 	cmake/janus-stage.specs
 	DESTINATION share/janus/cmake)

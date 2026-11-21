@@ -2,7 +2,7 @@ Janus build scripts
 ===
 
 The crosstool-ng configurations that build Janus's `sh2eb-elf` toolchain (GCC 14.3.0, binutils 2.44,
-gdb 16.3).
+gdb 16.3) and its `m68k-elf` toolchain for the sound CPU (GCC 14.3.0, binutils 2.44).
 
 They are [libyaul-build-scripts](https://github.com/yaul-org/libyaul-build-scripts) at commit
 10cc8fb by Israel Jacquez, renamed for Janus (`docs/decisions.md`): the only change to the
@@ -24,7 +24,13 @@ How it is built on Linux and on Windows, with what was measured: [`../README.md`
 
 ### M68k
 
-_Currently unavailable._
+Added for Janus (#104): the `sh2eb-elf` configurations with the 68000 as the target, no multilib, C
+only and no gdb (`docs/decisions.md` says why, and why the prefix is `m68k-elf`, not `m68keb-elf`).
+
+| Platform        | Configuration file                         | Build type | Working? |
+|-----------------|--------------------------------------------|------------|----------|
+| Linux           | `m68k-elf/native-linux.config`             | Native     | Yes      |
+| Windows (WSL2)  | `m68k-elf/host-x86_64-w64-mingw32.config`  | Canadian   | Yes      |
 
 ## Building
 
@@ -124,10 +130,12 @@ gmake
 
 </details>
 
-### Build the `sh2eb-elf-` tool-chain
+### Build the `sh2eb-elf-` or `m68k-elf-` tool-chain
 
 ```
 cd ..
 cp configs/sh2eb-elf/<file>.config .config
 crosstool-ng/ct-ng build
 ```
+
+The same with `configs/m68k-elf/<file>.config` for the 68000.

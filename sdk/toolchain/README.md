@@ -130,6 +130,63 @@ for single objects but not for archive members: hello's A.BIN came out 73924 byt
 of the two flags does it is not isolated. And -static didn't reach binutils (ar.exe and ld.exe
 still imported libwinpthread-1.dll). It is in `docs/decisions.md`'s dead hypotheses.
 
+## The 68000's toolchain: `m68k-elf`
+
+The SCSP's 68EC000 runs the sound driver from sound RAM, and it is compiled with **GCC for `m68k-elf`**:
+the same GCC 14.3.0 and binutils 2.44, from `janus-build-scripts/configs/m68k-elf`. Those are the
+`sh2eb-elf` configurations with four changes: the 68000 as the CPU (`CT_ARCH_CPU="68000"`, GCC's
+`--with-cpu`), no multilib, C only, no gdb. `docs/decisions.md` says why, and why the prefix is `m68k-elf`
+and not the `m68keb-elf` libyaul's `janus.env.in` had.
+
+| piece | version | from |
+|---|---|---|
+| GCC (C freestanding) | 14.3.0 | `configs/m68k-elf/*.config` |
+| binutils | 2.44 | same |
+| libc | none | same |
+
+It is built as `sh2eb-elf` is, with its configuration in place of the SH-2's, in a folder of its own:
+
+```
+mkdir -p build/toolchain/m68k-linux && cd build/toolchain/m68k-linux
+cp ../../../sdk/toolchain/janus-build-scripts/configs/m68k-elf/native-linux.config .config
+../../../sdk/toolchain/janus-build-scripts/crosstool-ng/ct-ng build
+```
+
+It installs into `~/.local/x-tools/m68k-elf`, which is where `sdk/cmake/saturn_m68k.cmake` looks by default
+(or SATURN_M68K_TOOLCHAIN). For Windows, the steps of the section above with `m68k-elf` for `sh2eb-elf`:
+the Linux `m68k-elf` first on the PATH, mingw-w64's posix variant, `host-x86_64-w64-mingw32.config`, then
+the LTO plugin and `libwinpthread-1.dll`:
+
+```
+B=.build/HOST-x86_64-w64-mingw32/m68k-elf
+export PATH="$PWD/$B/buildtools/bin:$PATH"
+make -C $B/build/build-cc-gcc-final/lto-plugin clean
+make -C $B/build/build-cc-gcc-final/lto-plugin CFLAGS="-O2 -g -pipe -I$PWD/$B/buildtools/complibs-host/include -D_FILE_OFFSET_BITS=64"
+T=~/.local/x-tools/HOST-x86_64-w64-mingw32/m68k-elf
+for d in libexec/gcc/m68k-elf/14.3.0 lib/bfd-plugins; do cp $B/build/build-cc-gcc-final/lto-plugin/.libs/liblto_plugin.dll $T/$d/; x86_64-w64-mingw32-strip $T/$d/liblto_plugin.dll; done
+for d in bin m68k-elf/bin libexec/gcc/m68k-elf/14.3.0; do cp /usr/x86_64-w64-mingw32/lib/libwinpthread-1.dll $T/$d/; done
+```
+
+Measured on 21-11-2026 as the `sh2eb-elf` one was (WSL Ubuntu 24.04, mingw-w64 GCC 13, posix variant):
+the Linux toolchain took 8 minutes and the Windows one 20, on 32 threads. The folders whose programs import
+`libwinpthread-1.dll` are the same three as `sh2eb-elf`'s (`x86_64-w64-mingw32-objdump -p` over every .exe
+and .dll of the toolchain). The Windows toolchain is about 108 MB.
+
+Then the toolchain goes to `%USERPROFILE%\.local\x-tools\m68k-elf`.
+
+**Don't regenerate these configurations with `ct-ng olddefconfig` or `menuconfig`.** The crosstool-ng the
+submodule pins (70c2b00, 1.27.0) has neither GCC 14.3.0 nor binutils 2.44 among its versions: the
+configurations carry them as text (libyaul-build-scripts wrote them with a newer crosstool-ng,
+1.27.0.68_b286f6b), and `ct-ng build` uses them as they are, which is how `sh2eb-elf` 14.3.0 was built. Run
+through `olddefconfig`, they come back as GCC 14.2.0 and binutils 2.43.1 (tried, 21-11-2026). A change to
+them is made in the text, as the four above were.
+
+The check it passed (21-11-2026): on Windows with only CMake and Ninja, `sdk/tests/m68k_counter.py` builds
+the 68000 test program with it and the program runs in htmlsaturn (sdk/README.md). An LTO object of it
+is read by `m68k-elf-gcc-nm` (`T start`), and by `m68k-elf-nm` only as "plugin needed to handle lto object":
+the same as `sh2eb-elf-nm` on Windows, which doesn't load lib/bfd-plugins either; gcc-nm and gcc-ar are what
+CMake uses.
+
 ## macOS
 
 crosstool-ng runs on macOS with Homebrew's packages; janus-build-scripts has no configuration for
