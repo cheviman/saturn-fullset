@@ -335,12 +335,12 @@ saturn_embed_m68k_program(mygame driver)   # extern const uint8_t driver_m68k[],
 
 The check, [`tests/m68k`](tests/m68k): a 68000 program that counts in sound RAM, loaded by an SH-2
 program and started with SNDON, runs and the counter advances frame after frame; the control, the same
-disc without SNDON, leaves it still. It runs against htmlsaturn or the native emulator; the native one
-doesn't boot a Janus disc yet (#134), so today it passes against htmlsaturn:
+disc without SNDON, leaves it still. It runs on the emulator `sdk/tests/emulator.ini` chooses, as the
+frame checks do, and passes on both with the same counters (#154):
 
 ```
-python3 sdk/tests/m68k_counter.py build/sdk <bios> --htmlsaturn <path to htmlsaturn>
-python3 sdk/tests/m68k_counter.py build/sdk <bios> --headless <saturn_headless>
+python3 sdk/tests/m68k_counter.py build/sdk
+python3 sdk/tests/m68k_counter.py build/sdk --emulator htmlsaturn
 ```
 
 ### clangd

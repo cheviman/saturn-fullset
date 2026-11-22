@@ -425,6 +425,9 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   their controls and eight controls of the checker itself) give the same lines and exit codes on the
   native emulator as `frame.mjs` gave on htmlsaturn, and the native's 287 dump files and 58 frames are
   identical to htmlsaturn's, on Windows and on Linux (WSL), each emulator on each system.
+  `sdk/tests/m68k_counter.py` (#104) runs the same way: it reads sound RAM from the `--dump` of a run
+  of F + 1 frames, which is what `--trace F` dumped, and its counters are the ones the old
+  `--trace` path gave, on both emulators.
 
 ## Hardware on the bench
 
