@@ -6,9 +6,9 @@
 #               again when it changes, and a no-op build converts nothing. The project is configured and
 #               built the way sdk/tests/relink.py does, against the repository's own build of the sdk read
 #               from its CMakeCache.txt, so the sample is tested as the repository's sdk builds it.
-# Version:      0.1.0
+# Version:      0.2.0
 # Created:      21-11-2026
-# Modified:     21-11-2026
+# Modified:     22-11-2026
 # Author:       Sebastian Toyos
 #
 #               The reference is this script's own: the vertex it writes into model.obj and the colour it
@@ -16,7 +16,7 @@
 #               from those bytes here, so a change in the conversion or in the packing is caught.
 #
 # Usage: py sdk/samples/viewer/rebuild.py <repository's build of the sdk> [--keep <folder>] [--control stale]
-#        [--htmlsaturn <dir>] [--bios us|eur|jp|path]
+#        [--frame [--emulator native|htmlsaturn|<path>] [--bios us|eur|jp|path] [--bios-dir <dir>] [--config <ini>]]
 
 import argparse
 import os
@@ -110,8 +110,11 @@ def main():
 	parser.add_argument("--keep", type=Path, default=None, help="keep the project in this folder")
 	parser.add_argument("--control", choices=("stale",), default=None,
 		help="stale: change the sources but skip the builds, so the test must fail at the A.BIN check")
-	parser.add_argument("--htmlsaturn", default=None, help="check the frame with viewer.py in this htmlsaturn")
-	parser.add_argument("--bios", default=None, help="the BIOS viewer.py runs (us, eur, jp or a path)")
+	parser.add_argument("--frame", action="store_true",
+		help="also check the frame with viewer.py, on the emulator these options and emulator.ini choose")
+	sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "tests"))
+	import chipcheck
+	chipcheck.add_emulator_args(parser)
 	args = parser.parse_args()
 
 	build = Path(args.build).resolve()
@@ -289,15 +292,16 @@ def main():
 			return 1
 		print("rebuild: no-op build does not re-convert")
 
-		if args.htmlsaturn:
-			cmd = [sys.executable, str(sample / "viewer.py"), args.htmlsaturn,
-				str(game / "build" / "viewer.cue"),
+		if args.frame:
+			cmd = [sys.executable, str(sample / "viewer.py"), str(game / "build" / "viewer.cue"),
 				"--obj", str(game / "model.obj"),
 				"--view", str(game / "view.h"),
 				"--case", "start", "--case", "around",
 				"--out", str(base / "viewer")]
-			if args.bios:
-				cmd += ["--bios", args.bios]
+			for option, value in (("--emulator", args.emulator), ("--config", args.config), ("--bios", args.bios),
+					("--bios-dir", args.bios_dir)):
+				if value:
+					cmd += [option, value]
 			# viewer.py checks the start case's front face pixel by pixel against the picture and around
 			# draws the moved vertex, so a 0 means the frame shows both changes.
 			out = run(cmd, base)
@@ -307,7 +311,7 @@ def main():
 			print(out)
 			print("rebuild: the viewer shows the changed model and picture")
 		else:
-			print("rebuild: the frame check skipped (no --htmlsaturn)")
+			print("rebuild: the frame check skipped (no --frame)")
 
 		if args.keep:
 			print(f"the project: {game}")

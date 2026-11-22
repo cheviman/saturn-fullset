@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
 """
 Name:         gst_wait.py
-Description:  Checks gst_put_wait (#113) in htmlsaturn's headless: the back screen colour says whether
+Description:  Checks gst_put_wait (#113) on the emulator: the back screen colour says whether
               gst_put_wait returned (gst_wait.c sets it to RETURNED only after the call returns), and, in the
               "after" case, VDP1 VRAM holds the Gouraud tables gst_put moved from low work RAM.
 Version:      0.1.0
 Created:      21-11-2026
-Modified:     21-11-2026
+Modified:     22-11-2026
 Author:       Sebastian Toyos
 
-    py sdk/tests/mic3d/gst_wait.py <htmlsaturn folder> <build>/tests/mic3d/mic3d_gst_wait0.cue --case 0
+    py sdk/tests/mic3d/gst_wait.py <build>/tests/mic3d/mic3d_gst_wait0.cue --case 0
         [--bios us|eur|jp|<path>] [--out DIR]
-    py sdk/tests/mic3d/gst_wait.py <htmlsaturn folder> <build>/tests/mic3d/mic3d_gst_wait1.cue --case 1
+    py sdk/tests/mic3d/gst_wait.py <build>/tests/mic3d/mic3d_gst_wait1.cue --case 1
         [--bios us|eur|jp|<path>] [--out DIR]
 
-Why it reads the back screen colour: frame.mjs --dump gives the chips' memories, not work RAM or the SH-2's
+Why it reads the back screen colour: the emulator's --dump gives the chips' memories, not work RAM or the SH-2's
 registers, so gst_wait.c says with the colour how far it got. WAITING is set before the call and RETURNED only
 after it returns; a black frame means the program never reached the call. In the "after" case VDP1 VRAM holds
 the tables too, which says gst_put's transfer ran before gst_put_wait was called.
@@ -41,22 +41,17 @@ SCREEN_W, SCREEN_H = 320, 224
 
 # The scene values and the Gouraud tables, shared with gst_wait.c: beside this file.
 SCENE_H = pathlib.Path(__file__).resolve().parent / "gst_wait.h"
-# frame.mjs is shared by the tests and lives in sdk/tests/, the parent of this file's folder, as in
-# pcm_sample.py.
-FRAME_MJS = pathlib.Path(__file__).resolve().parent.parent / "frame.mjs"
-
 
 def main(argv):
 	scene = chipcheck.read_scene(SCENE_H)
 
 	parser = argparse.ArgumentParser(description="Check gst_put_wait's test (#113).")
-	parser.add_argument("htmlsaturn", help="htmlsaturn checkout directory")
 	parser.add_argument("cue", help="the disc image (.cue)")
 	parser.add_argument("--case", type=int, required=True,
 		choices=[scene["CASE_BEFORE"], scene["CASE_AFTER"]],
 		help="which case the disc runs: %d before any gst_put, %d after a gst_put from low work RAM"
 			% (scene["CASE_BEFORE"], scene["CASE_AFTER"]))
-	parser.add_argument("--bios", help="us, eur, jp or a BIOS path")
+	chipcheck.add_emulator_args(parser)
 	parser.add_argument("--out", help="output directory (default: <disc folder>/<disc stem>.gst_wait)")
 	args = parser.parse_args(argv)
 
@@ -65,7 +60,7 @@ def main(argv):
 	out.mkdir(parents=True, exist_ok=True)
 
 	# What the case expects, as gst_wait.h writes it: BEFORE must return (RETURNED), AFTER must wait
-	# (WAITING). The colour is the whole check frame.mjs runs on the frame.
+	# (WAITING). The colour is the whole check framecheck.py runs on the frame.
 	if args.case == scene["CASE_AFTER"]:
 		rgb555 = [scene["WAITING_R"], scene["WAITING_G"], scene["WAITING_B"]]
 		print("case %d (after a gst_put from low work RAM): gst_put_wait must wait on CPU DMAC channel 0, "
@@ -77,8 +72,7 @@ def main(argv):
 	region = {"name": "back", "x": 0, "y": 0, "w": SCREEN_W, "h": SCREEN_H, "rgb555": rgb555}
 	(out / "expected.json").write_text(json.dumps({"frames": FRAMES, "regions": [region]}))
 
-	code, frame_fail_lines, stderr = chipcheck.run_frame_mjs("gst_wait", args.htmlsaturn, str(disc), out,
-		args.bios, FRAME_MJS)
+	code, frame_fail_lines, stderr = chipcheck.run_frame("gst_wait", args, str(disc), out)
 
 	fail_lines = list(frame_fail_lines)
 	# A frame that is not the expected colour is the answer to the question the case asks, so say what it

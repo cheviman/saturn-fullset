@@ -22,6 +22,8 @@ sega/
 
 # Local work
 local/
+# each machine's emulator and BIOS paths for the frame checks (#154); the repo has emulator.example.ini
+sdk/tests/emulator.ini
 __pycache__/
 .vscode/
 .idea/

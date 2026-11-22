@@ -223,7 +223,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   colour calculations on RGB words and axis-aligned shape edges pixel for pixel; a scaled or distorted
   sprite, a slanted edge and a Gouraud gradient are left undecided (the manual gives the drawing area,
   §6.1, p. 75, not which dot each pixel takes), with a region where each quadrant of the character lands
-  or near each corner. The expected PNG holds the undecided pixels at alpha 0 and `frame.mjs` skips them.
+  or near each corner. The expected PNG holds the undecided pixels at alpha 0 and the frame check skips them.
   A half the manual doesn't say how to round (half-luminance, shadow, half-transparency of odd channels,
   p. 95) is undecided too, so the scene's colours are even.
 - **libmic3d's lights: Lambert per light, the direction turned by L R, each channel kept in 0..31**
@@ -412,6 +412,19 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   press counts), so `viewer.py` presses from frame 720, not the input sample's 600. Most views of a box
   have a corner within 0.1 of a whole pixel, where fix16 and floating point could floor apart, so the
   check's five views were chosen among those the presses reach with every corner at least 0.16 away.
+- **The frame checks: one checker, either emulator, the machine's parameters in an INI** (22-11-2026,
+  #154). `sdk/tests/framecheck.py` reads `expected.json` and checks the frame (a port of what
+  `frame.mjs` checked, its lines character for character); the emulators only run the disc and write
+  the frame, the dump and the input steps, with the same arguments after their own (`saturn_headless`,
+  and `frame.mjs` as htmlsaturn's runner). So the check is written once and judges both emulators
+  alike. The emulator, its path and the BIOS folder are in `sdk/tests/emulator.ini` (git ignores it;
+  the repo has `emulator.example.ini`), and an option on the command line overrides it. INI and not
+  YAML or JSON (Sebas: YAML first; then "json no soporta comentarios", "vamos con ini"): comments for
+  the paths, `configparser` in Python's standard library on every platform, a dozen lines to read in
+  C++, and what emulators keep their settings in. Measured: the 63 frame checks of the README (with
+  their controls and eight controls of the checker itself) give the same lines and exit codes on the
+  native emulator as `frame.mjs` gave on htmlsaturn, and the native's 287 dump files and 58 frames are
+  identical to htmlsaturn's, on Windows and on Linux (WSL), each emulator on each system.
 
 ## Hardware on the bench
 

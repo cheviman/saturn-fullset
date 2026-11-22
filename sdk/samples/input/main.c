@@ -1,11 +1,11 @@
 /**
  *    Name:         main.c
  *    Description:  The input sample (#36): draws what Janus's input layer reads from the device on port 1, as a
- *                  grid of cells that frame.mjs checks: kind, buttons, axes, peripheral ID and the mouse's
+ *                  grid of cells that framecheck.py checks: kind, buttons, axes, peripheral ID and the mouse's
  *                  movement.
  *    Version:      0.1.0
  *    Created:      18-11-2026
- *    Modified:     18-11-2026
+ *    Modified:     22-11-2026
  *    Author:       Sebastian Toyos
  */
 

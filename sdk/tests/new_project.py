@@ -6,13 +6,13 @@ Description:  A project made by an installed Janus's janus new, outside the repo
               then janus add tga, and it still builds.
 Version:      0.1.0
 Created:      18-11-2026
-Modified:     18-11-2026
+Modified:     22-11-2026
 Author:       Sebastian Toyos
 
 Why the reference is the repository's hello: the template's program is hello's main.c, so the two builds
 differ only in where Janus comes from (the repository's stage or an install). Any byte that changes is a
-flag, a specs file or a library that the install doesn't carry over. The frame itself is frame.mjs's job:
-with --keep the project stays, and its .cue goes to frame.mjs.
+flag, a specs file or a library that the install doesn't carry over. The frame itself is framecheck.py's job:
+with --keep the project stays, and its .cue goes to framecheck.py.
 
     py sdk/tests/new_project.py <installed Janus> <repository's build of hello> [--keep <folder>]
 

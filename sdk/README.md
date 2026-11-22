@@ -13,7 +13,7 @@ come on top of this (the SDK milestone's issues).
 | `cmake/` | the toolchain file, libjanus's build in CMake, and `saturn_add_disc` |
 | `samples/` | the samples, each one with the `expected*.json` its frame is checked against |
 | `template/` | what `janus new` copies into a new project (`.in` files get the project's name, title and Janus's folder) |
-| `tests/` | the checks: `frame.mjs` boots a disc in htmlsaturn's headless, checks its frame and can dump the VDP memories; `layer2d/` is the 2D layer's test disc and its script; `mm/`, `smpc/`, `vdp2/` and `sprite_vram/` build parts of Janus on the PC and check them |
+| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`saturn_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script; `mm/`, `smpc/`, `vdp2/` and `sprite_vram/` build parts of Janus on the PC and check them |
 
 ## From nothing to a disc
 
@@ -30,27 +30,31 @@ come on top of this (the SDK milestone's issues).
 
    The disc is `build/sdk/samples/hello/hello.cue`.
 
-4. The check, with [htmlsaturn](https://github.com/cheviman/htmlsaturn) and its BIOS:
+4. The check, on the native emulator (`emu/`, built as its README says) or on
+   [htmlsaturn](https://github.com/cheviman/htmlsaturn), with a Saturn BIOS. Which one, where it is and where
+   the BIOS files are go in `sdk/tests/emulator.ini`, once per machine: copy
+   [`tests/emulator.example.ini`](tests/emulator.example.ini) beside it and set its paths. Every check
+   takes `--emulator native|htmlsaturn|<path>`, `--bios us|eur|jp|<path>`, `--bios-dir` and `--config`, which
+   override the file. Both emulators give the same lines for every check below (#154):
 
    ```
-   node sdk/tests/frame.mjs <path to htmlsaturn> build/sdk/samples/hello/hello.cue sdk/samples/hello/expected.json
+   py sdk/tests/framecheck.py build/sdk/samples/hello/hello.cue sdk/samples/hello/expected.json
    ```
 
    The timing sample is one disc checked twice, as an NTSC and as a PAL console, by the BIOS it boots:
 
    ```
-   node sdk/tests/frame.mjs <path to htmlsaturn> build/sdk/samples/timing/timing.cue sdk/samples/timing/expected-ntsc.json --bios us
-   node sdk/tests/frame.mjs <path to htmlsaturn> build/sdk/samples/timing/timing.cue sdk/samples/timing/expected-pal.json --bios eur
+   py sdk/tests/framecheck.py build/sdk/samples/timing/timing.cue sdk/samples/timing/expected-ntsc.json --bios us
+   py sdk/tests/framecheck.py build/sdk/samples/timing/timing.cue sdk/samples/timing/expected-pal.json --bios eur
    ```
 
-   Both fail until #73: htmlsaturn's FRT counts one cycle per instruction, so the sample measures too
-   many fields in its second.
+   Both pass since #73: the SH-2's FRT counts the cycles each instruction takes, on both emulators.
 
-   The input sample is checked once per device htmlsaturn emulates, with the input `frame.mjs` injects
+   The input sample is checked once per device the emulators emulate, with the input `--input` injects
    (`none` takes no `--input`): `none`, `pad`, `pad3d`, `wheel` and `mouse`.
 
    ```
-   node sdk/tests/frame.mjs <path to htmlsaturn> build/sdk/samples/input/input.cue sdk/samples/input/expected-pad.json --input sdk/samples/input/input-pad.json
+   py sdk/tests/framecheck.py build/sdk/samples/input/input.cue sdk/samples/input/expected-pad.json --input sdk/samples/input/input-pad.json
    ```
 
    The asset sample shows `picture.png`, converted by the build. Its `expected.json` is written from the
@@ -58,7 +62,7 @@ come on top of this (the SDK milestone's issues).
    an asset and building converts it again:
 
    ```
-   node sdk/tests/frame.mjs <path to htmlsaturn> build/sdk/samples/asset/asset.cue sdk/samples/asset/expected.json
+   py sdk/tests/framecheck.py build/sdk/samples/asset/asset.cue sdk/samples/asset/expected.json
    py sdk/tests/asset_rebuild.py <installed Janus>
    ```
 
@@ -67,25 +71,25 @@ come on top of this (the SDK milestone's issues).
    into three VDP1 characters. Its `expected.json` is written from the three PNGs by `make_expected.py`:
 
    ```
-   node sdk/tests/frame.mjs <path to htmlsaturn> build/sdk/samples/tiles/tiles.cue sdk/samples/tiles/expected.json
+   py sdk/tests/framecheck.py build/sdk/samples/tiles/tiles.cue sdk/samples/tiles/expected.json
    ```
 
    The model viewer (#86) draws `samples/viewer/model.obj`, with its `model.mtl` and `model.png`, as the
    build converts them (`saturn_add_asset FORMAT mesh`), and the pad turns the model (the D-pad), moves the
    camera (B with the D-pad) and zooms (L and R); START goes back to the first view, where the front is
    drawn one texel a pixel. Replace the three files with your own model to view it; `view.h` holds the
-   camera and the steps. `viewer.py` presses the pad in htmlsaturn with `frame.mjs --input` to five known
+   camera and the steps. `viewer.py` presses the pad on the emulator with `--input` to five known
    views and checks each against its own projection of the OBJ, as `model.py` does, and the front's
    pixels against the PNG; `--control` takes model.py's five, `press_dropped` (a press the program never
    gets) and `picture_shifted`. `rebuild.py` changes a vertex of the OBJ and a colour of the PNG in a copy,
    builds, and checks the disc and the frame follow them; its control skips the builds:
 
    ```
-   py sdk/samples/viewer/viewer.py <path to htmlsaturn> build/sdk/samples/viewer/viewer.cue
-   py sdk/samples/viewer/viewer.py <path to htmlsaturn> build/sdk/samples/viewer/viewer.cue --case turned --control texel_changed --out build/sdk/samples/viewer/texel_changed
-   py sdk/samples/viewer/viewer.py <path to htmlsaturn> build/sdk/samples/viewer/viewer.cue --control press_dropped --out build/sdk/samples/viewer/press_dropped
-   py sdk/samples/viewer/viewer.py <path to htmlsaturn> build/sdk/samples/viewer/viewer.cue --case start --control picture_shifted --out build/sdk/samples/viewer/picture_shifted
-   py sdk/samples/viewer/rebuild.py build/sdk --htmlsaturn <path to htmlsaturn>
+   py sdk/samples/viewer/viewer.py build/sdk/samples/viewer/viewer.cue
+   py sdk/samples/viewer/viewer.py build/sdk/samples/viewer/viewer.cue --case turned --control texel_changed --out build/sdk/samples/viewer/texel_changed
+   py sdk/samples/viewer/viewer.py build/sdk/samples/viewer/viewer.cue --control press_dropped --out build/sdk/samples/viewer/press_dropped
+   py sdk/samples/viewer/viewer.py build/sdk/samples/viewer/viewer.cue --case start --control picture_shifted --out build/sdk/samples/viewer/picture_shifted
+   py sdk/samples/viewer/rebuild.py build/sdk --frame
    py sdk/samples/viewer/rebuild.py build/sdk --control stale
    ```
 
@@ -96,8 +100,8 @@ come on top of this (the SDK milestone's issues).
    steps them at the WAV's rate and is sounding; the control disc touches nothing, and must fail:
 
    ```
-   py sdk/tests/pcm_sample.py <path to htmlsaturn> build/sdk/samples/pcm/pcm.cue
-   py sdk/tests/pcm_sample.py <path to htmlsaturn> build/sdk/samples/pcm/pcm_control.cue --expect-fail "slot 0" --expect-fail "slot 1"
+   py sdk/tests/pcm_sample.py build/sdk/samples/pcm/pcm.cue
+   py sdk/tests/pcm_sample.py build/sdk/samples/pcm/pcm_control.cue --expect-fail "slot 0" --expect-fail "slot 1"
    ```
 
    The 2D layer's test (#119) draws `tests/layer2d/scene.h`: sprites and shapes through the layer's
@@ -105,20 +109,20 @@ come on top of this (the SDK milestone's issues).
    cell planes by hand. `layer2d.py` works out from `scene.h` alone, by the VDP1 and VDP2 manuals' rules
    (`rules.py`, `sprites.py`), the VDP1 command list, the VDP2 registers, VRAM, colour RAM and the frame,
    exact where the rules are and by regions inside scaled and distorted sprites, slanted edges and
-   Gouraud gradients; it runs `frame.mjs` with `--dump` and compares, naming each table, register or
+   Gouraud gradients; it runs the disc with `--dump` and compares, naming each table, register or
    pixel that differs, and fails on an assert's message on the screen. The control discs change one
    thing each, and the script must fail naming it; the last one, one table fewer than the overflow, must
    pass:
 
    ```
-   py sdk/tests/layer2d/layer2d.py <path to htmlsaturn> build/sdk/tests/layer2d/layer2d.cue
-   py sdk/tests/layer2d/layer2d.py <path to htmlsaturn> build/sdk/tests/layer2d/layer2d_sprite_moved.cue --expect-fail "VDP1 table 9 (item 6) CMDXA" --expect-fail frame:
-   py sdk/tests/layer2d/layer2d.py <path to htmlsaturn> build/sdk/tests/layer2d/layer2d_plane_scrolled.cue --expect-fail "VDP2 SCXIN0" --expect-fail frame:
-   py sdk/tests/layer2d/layer2d.py <path to htmlsaturn> build/sdk/tests/layer2d/layer2d_priorities_swapped.cue --expect-fail "VDP2 PRINA" --expect-fail frame:
-   py sdk/tests/layer2d/layer2d.py <path to htmlsaturn> build/sdk/tests/layer2d/layer2d_depths_swapped.cue --expect-fail "VDP1 table 42 (item 18) CMDXA" --expect-fail frame:
-   py sdk/tests/layer2d/layer2d.py <path to htmlsaturn> build/sdk/tests/layer2d/layer2d_order_swapped.cue --expect-fail "VDP1 table 43 (item 20) CMDXA" --expect-fail frame:
-   py sdk/tests/layer2d/layer2d.py <path to htmlsaturn> build/sdk/tests/layer2d/layer2d_overflow.cue --expect-fail "draw_list: more tables than the command table region holds"
-   py sdk/tests/layer2d/layer2d.py <path to htmlsaturn> build/sdk/tests/layer2d/layer2d_fill.cue --fill 2001
+   py sdk/tests/layer2d/layer2d.py build/sdk/tests/layer2d/layer2d.cue
+   py sdk/tests/layer2d/layer2d.py build/sdk/tests/layer2d/layer2d_sprite_moved.cue --expect-fail "VDP1 table 9 (item 6) CMDXA" --expect-fail frame:
+   py sdk/tests/layer2d/layer2d.py build/sdk/tests/layer2d/layer2d_plane_scrolled.cue --expect-fail "VDP2 SCXIN0" --expect-fail frame:
+   py sdk/tests/layer2d/layer2d.py build/sdk/tests/layer2d/layer2d_priorities_swapped.cue --expect-fail "VDP2 PRINA" --expect-fail frame:
+   py sdk/tests/layer2d/layer2d.py build/sdk/tests/layer2d/layer2d_depths_swapped.cue --expect-fail "VDP1 table 42 (item 18) CMDXA" --expect-fail frame:
+   py sdk/tests/layer2d/layer2d.py build/sdk/tests/layer2d/layer2d_order_swapped.cue --expect-fail "VDP1 table 43 (item 20) CMDXA" --expect-fail frame:
+   py sdk/tests/layer2d/layer2d.py build/sdk/tests/layer2d/layer2d_overflow.cue --expect-fail "draw_list: more tables than the command table region holds"
+   py sdk/tests/layer2d/layer2d.py build/sdk/tests/layer2d/layer2d_fill.cue --fill 2001
    ```
 
    libmic3d's test (#109) draws `tests/mic3d/scene.h` with libmic3d: six meshes (untextured, textured,
@@ -131,11 +135,11 @@ come on top of this (the SDK milestone's issues).
    (one vertex moved two pixels, two faces swapped) and the script must fail naming it:
 
    ```
-   py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_f0.cue --frame-index 0
-   py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_f1.cue --frame-index 1
-   py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_f2.cue --frame-index 2
-   py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_f1.cue --frame-index 1 --control vertex_moved --out build/sdk/tests/mic3d/vertex_moved
-   py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_f1.cue --frame-index 1 --control faces_swapped --out build/sdk/tests/mic3d/faces_swapped
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_f0.cue --frame-index 0
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_f1.cue --frame-index 1
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_f2.cue --frame-index 2
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_f1.cue --frame-index 1 --control vertex_moved --out build/sdk/tests/mic3d/vertex_moved
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_f1.cue --frame-index 1 --control faces_swapped --out build/sdk/tests/mic3d/faces_swapped
    ```
 
    The lit discs (#110), `mic3d_light0` to `mic3d_light4`, light the same scene with libmic3d's lights
@@ -148,12 +152,12 @@ come on top of this (the SDK milestone's issues).
    the table:
 
    ```
-   py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_light0.cue --light-case 0
-   py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_light1.cue --light-case 1
-   py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_light2.cue --light-case 2
-   py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_light3.cue --light-case 3
-   py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_light4.cue --light-case 4
-   py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_light2.cue --light-case 2 --control gouraud_wrapped --out build/sdk/tests/mic3d/gouraud_wrapped
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_light0.cue --light-case 0
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_light1.cue --light-case 1
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_light2.cue --light-case 2
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_light3.cue --light-case 3
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_light4.cue --light-case 4
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_light2.cue --light-case 2 --control gouraud_wrapped --out build/sdk/tests/mic3d/gouraud_wrapped
    ```
 
    The near discs (#112), `mic3d_near0` to `mic3d_near5`, add a floor of three quads (untextured, Gouraud,
@@ -166,12 +170,12 @@ come on top of this (the SDK milestone's issues).
    step:
 
    ```
-   py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_near0.cue --near-case 0
-   py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_near1.cue --near-case 1
-   py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_near2.cue --near-case 2
-   py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_near3.cue --near-case 3
-   py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_near4.cue --near-case 4
-   py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_near5.cue --near-case 5
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_near0.cue --near-case 0
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_near1.cue --near-case 1
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_near2.cue --near-case 2
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_near3.cue --near-case 3
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_near4.cue --near-case 4
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_near5.cue --near-case 5
    ```
 
    The pool discs (#144), `mic3d_pool0` and `mic3d_pool1`, light the scene as `mic3d_light2` does but
@@ -181,8 +185,8 @@ come on top of this (the SDK milestone's issues).
    which must pass as a lit disc does, with no assert on the screen:
 
    ```
-   py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_pool0.cue --pool-case 0
-   py sdk/tests/mic3d/mic3d.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_pool1.cue --pool-case 1
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_pool0.cue --pool-case 0
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_pool1.cue --pool-case 1
    ```
 
    `near_texture.py` measures, with no disc, what a cut textured face can draw, since the VDP1 takes no
@@ -198,11 +202,11 @@ come on top of this (the SDK milestone's issues).
    VDP1 VRAM. The back screen says which: `gst_wait.py` checks it.
 
    ```
-   py sdk/tests/mic3d/gst_wait.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_gst_wait0.cue --case 0
-   py sdk/tests/mic3d/gst_wait.py <path to htmlsaturn> build/sdk/tests/mic3d/mic3d_gst_wait1.cue --case 1
+   py sdk/tests/mic3d/gst_wait.py build/sdk/tests/mic3d/mic3d_gst_wait0.cue --case 0
+   py sdk/tests/mic3d/gst_wait.py build/sdk/tests/mic3d/mic3d_gst_wait1.cue --case 1
    ```
 
-   `tests/chipcheck.py` holds what both scripts share: the `scene.h` reader, the `frame.mjs` run, the
+   `tests/chipcheck.py` holds what both scripts share: the `scene.h` reader, the frame check's run, the
    masked memory compare and the walk of a VDP1 command list.
 
    The model test (#85) converts `tests/model/house.obj` with satasset's mesh format (`saturn_add_asset
@@ -211,9 +215,9 @@ come on top of this (the SDK milestone's issues).
    `mic3d.py` does, with the same controls:
 
    ```
-   py sdk/tests/model/model.py <path to htmlsaturn> build/sdk/tests/model/model_house.cue
-   py sdk/tests/model/model.py <path to htmlsaturn> build/sdk/tests/model/model_house.cue --control vertex_moved --out build/sdk/tests/model/vertex_moved
-   py sdk/tests/model/model.py <path to htmlsaturn> build/sdk/tests/model/model_house.cue --control faces_swapped --out build/sdk/tests/model/faces_swapped
+   py sdk/tests/model/model.py build/sdk/tests/model/model_house.cue
+   py sdk/tests/model/model.py build/sdk/tests/model/model_house.cue --control vertex_moved --out build/sdk/tests/model/vertex_moved
+   py sdk/tests/model/model.py build/sdk/tests/model/model_house.cue --control faces_swapped --out build/sdk/tests/model/faces_swapped
    ```
 
    The textured disc (#140) draws `tests/model/house_textured.obj`, whose walls and sides take characters
@@ -223,10 +227,10 @@ come on top of this (the SDK milestone's issues).
    move a CMDSRCA, flip a face and change a texel:
 
    ```
-   py sdk/tests/model/model.py <path to htmlsaturn> build/sdk/tests/model/model_house_textured.cue --obj sdk/tests/model/house_textured.obj
-   py sdk/tests/model/model.py <path to htmlsaturn> build/sdk/tests/model/model_house_textured.cue --obj sdk/tests/model/house_textured.obj --control srca_moved --out build/sdk/tests/model/srca_moved
-   py sdk/tests/model/model.py <path to htmlsaturn> build/sdk/tests/model/model_house_textured.cue --obj sdk/tests/model/house_textured.obj --control flip_toggled --out build/sdk/tests/model/flip_toggled
-   py sdk/tests/model/model.py <path to htmlsaturn> build/sdk/tests/model/model_house_textured.cue --obj sdk/tests/model/house_textured.obj --control texel_changed --out build/sdk/tests/model/texel_changed
+   py sdk/tests/model/model.py build/sdk/tests/model/model_house_textured.cue --obj sdk/tests/model/house_textured.obj
+   py sdk/tests/model/model.py build/sdk/tests/model/model_house_textured.cue --obj sdk/tests/model/house_textured.obj --control srca_moved --out build/sdk/tests/model/srca_moved
+   py sdk/tests/model/model.py build/sdk/tests/model/model_house_textured.cue --obj sdk/tests/model/house_textured.obj --control flip_toggled --out build/sdk/tests/model/flip_toggled
+   py sdk/tests/model/model.py build/sdk/tests/model/model_house_textured.cue --obj sdk/tests/model/house_textured.obj --control texel_changed --out build/sdk/tests/model/texel_changed
    ```
 
 ## Installing, and a project of your own

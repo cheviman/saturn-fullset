@@ -5,7 +5,7 @@
 #               once or flipped it.
 # Version:      0.1.0
 # Created:      21-11-2026
-# Modified:     21-11-2026
+# Modified:     22-11-2026
 # Author:       Sebastian Toyos
 
 import importlib.util
@@ -41,7 +41,7 @@ ALPHA_OPAQUE = 128
 
 def screen_pixel(r, g, b, a):
 	"""
-	What the screen shows for a picture pixel, in the 5 bits per channel frame.mjs compares, or None where the
+	What the screen shows for a picture pixel, in the 5 bits per channel framecheck.py compares, or None where the
 	picture is transparent (alpha below ALPHA_OPAQUE: index 0, the transparent code) and what is under shows.
 	"""
 	if a < ALPHA_OPAQUE:

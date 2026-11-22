@@ -3,7 +3,7 @@
 #               with a PNG reader of its own: the reference is the PNG, not satasset's output (#33).
 # Version:      0.1.0
 # Created:      18-11-2026
-# Modified:     18-11-2026
+# Modified:     22-11-2026
 # Author:       Sebastian Toyos
 
 import json
@@ -157,7 +157,7 @@ ALPHA_OPAQUE = 128
 
 def screen_pixel(r, g, b, a):
 	"""
-	Return what the screen shows for a pixel, in the 5 bits per channel frame.mjs compares.
+	Return what the screen shows for a pixel, in the 5 bits per channel framecheck.py compares.
 	Alpha below ALPHA_OPAQUE shows the back screen, BACK_COLOR (satasset writes 0x0000, the transparent code);
 	otherwise [r >> 3, g >> 3, b >> 3].
 	"""
