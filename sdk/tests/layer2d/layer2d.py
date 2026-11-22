@@ -5,7 +5,7 @@
 #               screen must hold no assert's message (#120: the overflow control must, naming the layer's).
 # Version:      0.2.0
 # Created:      21-11-2026
-# Modified:     21-11-2026
+# Modified:     22-11-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -28,7 +28,7 @@ ASSERTION = "Assertion"
 
 
 def compare(out_dir, scene, stderr, fill):
-	"""Runs every check rules.py names against the dumps frame.mjs wrote. Returns (failed, FAIL lines),
+	"""Runs every check rules.py names against the dumps the emulator wrote. Returns (failed, FAIL lines),
 	the lines the control run has to name."""
 	dump = chipcheck.read_dump("layer2d", out_dir, stderr)
 	failed, fail_lines = chipcheck.compare_memory(dump, rules.memory_checks(scene, fill))
@@ -55,9 +55,8 @@ def compare(out_dir, scene, stderr, fill):
 
 def main(argv):
 	parser = argparse.ArgumentParser(description="Check the layer2d disc's chips and frame against rules.py.")
-	parser.add_argument("htmlsaturn", help="htmlsaturn checkout directory")
 	parser.add_argument("cue", help="the disc image (.cue)")
-	parser.add_argument("--bios", help="us, eur, jp or a BIOS path")
+	chipcheck.add_emulator_args(parser)
 	parser.add_argument("--out", help="output directory (default: <disc folder>/<disc stem>.layer2d)")
 	parser.add_argument("--scene", help="scene.h (default: beside this script)")
 	parser.add_argument("--expect-fail", action="append", default=[], metavar="TEXT",
@@ -81,8 +80,7 @@ def main(argv):
 	(out / "expected.json").write_text(json.dumps(expected))
 	chipcheck.write_png(out / "expected.png", rows)
 
-	code, fail_lines, stderr = chipcheck.run_frame_mjs("layer2d", args.htmlsaturn, str(disc), out, args.bios,
-		here.parent / "frame.mjs")
+	code, fail_lines, stderr = chipcheck.run_frame("layer2d", args, str(disc), out)
 	checks_failed, lines = compare(out, scene, stderr, args.fill)
 	fail_lines += lines
 	failed = code == 1 or checks_failed

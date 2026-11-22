@@ -5,7 +5,7 @@
 #               never looks at any emulator output.
 # Version:      0.2.0
 # Created:      21-11-2026
-# Modified:     21-11-2026
+# Modified:     22-11-2026
 # Author:       Sebastian Toyos
 
 import os
@@ -318,7 +318,7 @@ def _under(scene, x, y):
 
 def frame(scene, fill=0):
 	"""(rows, regions): TV_WIDTH x TV_HEIGHT pixels of 5-bit RGB, None where sprites.py leaves the frame
-	buffer undecided; the regions in frame.mjs's form (rgb555, or allowed with atLeast)."""
+	buffer undecided; the regions in framecheck.py's form (rgb555, or allowed with atLeast)."""
 	fb, fb_regions = sprites.framebuffer(scene, fill)
 	sprite_prio = scene["SPRITE_PRIORITY"]
 	rows = []

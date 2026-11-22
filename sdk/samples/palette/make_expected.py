@@ -4,7 +4,7 @@
 #               satasset's output (#83).
 # Version:      0.1.0
 # Created:      21-11-2026
-# Modified:     21-11-2026
+# Modified:     22-11-2026
 # Author:       Sebastian Toyos
 
 import importlib.util
@@ -35,7 +35,7 @@ ALPHA_OPAQUE = 128
 
 def screen_pixel(r, g, b, a):
 	"""
-	Return what the screen shows for a picture pixel, in the 5 bits per channel frame.mjs compares.
+	Return what the screen shows for a picture pixel, in the 5 bits per channel framecheck.py compares.
 	Alpha below ALPHA_OPAQUE is index 0, the transparent code, so the back screen shows; otherwise
 	its palette word holds [r >> 3, g >> 3, b >> 3].
 	"""

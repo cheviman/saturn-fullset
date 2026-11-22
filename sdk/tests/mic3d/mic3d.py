@@ -1,6 +1,6 @@
 # Name:         mic3d.py
 # Description:  libmic3d's test (#109). Reads the scene from scene.h, projects it in floating point
-#               (projection.py) at the frame the disc holds, runs the disc in htmlsaturn through frame.mjs and
+#               (projection.py) at the frame the disc holds, runs the disc on the emulator and
 #               checks the command list libmic3d left in VDP1 VRAM: the link order, each table's CMDCTRL,
 #               CMDPMOD, CMDCOLR, CMDSRCA, CMDSIZE, CMDGRDA and CMDLINK, the vertices within one pixel, and
 #               the inside of each untextured face in the frame. It says which faces each cull removed.
@@ -15,7 +15,7 @@
 #               their count must pass as a lit disc does, with no assert.
 # Version:      0.4.0
 # Created:      21-11-2026
-# Modified:     21-11-2026
+# Modified:     22-11-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -222,7 +222,7 @@ def apply_control(vram, proj, control):
 	return bytes(vram), "VDP1 link order: position 0 is table %d, expected table %d" % (b, a)
 
 
-# The frame regions (frame.mjs): a REGION_SIZE box inside each untextured, unshaded face, REGION_MARGIN pixels
+# The frame regions (framecheck.py): a REGION_SIZE box inside each untextured, unshaded face, REGION_MARGIN pixels
 # from its edges and from every face drawn after it, whose every pixel is the face's CMDCOLR. The VDP1 draws
 # the pixels whose centre is inside the quad; the margin keeps the box clear of where fix16 and float
 # could disagree on an edge (#109's one pixel).
@@ -245,7 +245,7 @@ EPSILON = 1e-9
 def frame_regions(faces):
 	"""Regions of the frame whose colour is known from the face alone.
 
-	Why: sdk/tests/frame.mjs asserts that every pixel of a named region has one
+	Why: sdk/tests/framecheck.py asserts that every pixel of a named region has one
 	RGB555 colour. A face only guarantees that colour when nothing modulates it
 	(srca is None: untextured) and no Gouraud shading blends it (the pmod colour
 	calculation is not PMOD_CC_GOURAUD), and when the pixels it covers are far
@@ -689,7 +689,6 @@ def pool_checks(vdp1_vram, vdp2_vram, s, pool, tables):
 def main(argv):
 	parser = argparse.ArgumentParser(description="Check the mic3d disc's VDP1 command list and frame against "
 		"a float projection of scene.h.")
-	parser.add_argument("htmlsaturn", help="htmlsaturn checkout directory")
 	parser.add_argument("cue", help="the disc image (.cue)")
 	which = parser.add_mutually_exclusive_group(required=True)
 	which.add_argument("--frame-index", type=int,
@@ -703,7 +702,7 @@ def main(argv):
 	which.add_argument("--pool-case", type=int,
 		help="a pool disc (#144): the row of scene_pool_cases it was built with (its MIC3D_POOL_CASE); the "
 		"frame is scene.h's SCENE_LIGHT_FRAME_INDEX, the light case and the pool's size the row's")
-	parser.add_argument("--bios", help="us, eur, jp or a BIOS path")
+	chipcheck.add_emulator_args(parser)
 	parser.add_argument("--out", help="output directory (default: <disc folder>/<disc stem>.mic3d)")
 	parser.add_argument("--scene", help="scene.h (default: beside this script)")
 	parser.add_argument("--control", choices=CONTROLS,
@@ -780,12 +779,11 @@ def main(argv):
 		return 2
 	(out / "expected.json").write_text(json.dumps({"frames": FRAMES, "regions": regions}, indent=1))
 
-	code, fail_lines, stderr = chipcheck.run_frame_mjs("mic3d", args.htmlsaturn, str(disc), out, args.bios,
-		here.parent / "frame.mjs")
+	code, fail_lines, stderr = chipcheck.run_frame("mic3d", args, str(disc), out)
 	dump = chipcheck.read_dump("mic3d", out, stderr)
 	if pool is not None and pool < tables:
 		# A short pool stops the program on its first frame, before it draws: there is no command list or
-		# frame to check (frame.mjs needs a region all the same, and its lines for them don't count), only
+		# frame to check (framecheck.py needs a region all the same, and its lines for them don't count), only
 		# the assert and the tables past the pool.
 		print("pool: the frame's lines above don't count, a short pool stops the program before it draws")
 		lines = pool_checks(dump["vdp1-vram"], dump["vdp2-vram"], s, pool, tables)

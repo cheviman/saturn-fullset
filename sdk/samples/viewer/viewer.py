@@ -1,5 +1,5 @@
 # Name:         viewer.py
-# Description:  #86's check of the model viewer: frame.mjs presses the pad in htmlsaturn (--input) to reach a
+# Description:  #86's check of the model viewer: the emulator presses the pad (--input) to reach a
 #               known view, and this script, reading model.obj, model.mtl and view.h itself, projects the
 #               model at that view in floating point (projection.py) and checks the command list libmic3d
 #               left in VDP1 VRAM the way #85's model.py does: the link order, each table's words, the
@@ -10,7 +10,7 @@
 #               expected view or the expected picture, and the check must fail naming it.
 # Version:      0.1.0
 # Created:      21-11-2026
-# Modified:     21-11-2026
+# Modified:     22-11-2026
 # Author:       Sebastian Toyos
 #
 #               The reference is this script's own: the source files and the pad presses, never satasset's
@@ -85,7 +85,7 @@ CASES = {
 }
 
 # The controls: model.py's on the dumped list, and two of this test's own. press_dropped leaves the case's
-# last press out of what frame.mjs presses, and expects the view with it: the program never sees that press,
+# last press out of what the emulator presses, and expects the view with it: the program never sees that press,
 # so the vertices must fail (the view drawn need not be decidable, only the expected one; expecting the view
 # without a press instead found no case where that view could be decided). picture_shifted expects the
 # undistorted face's picture one texel to the left: its regions in the frame must fail.
@@ -145,7 +145,7 @@ def view_after(view, presses):
 
 
 def input_steps(presses):
-	"""frame.mjs --input's list: the pad on port 1, every button up, then each press and its release."""
+	"""The emulator's --input list: the pad on port 1, every button up, then each press and its release."""
 	def pad(buttons):
 		mask = 0
 		for b in buttons:
@@ -217,7 +217,7 @@ def picture_regions(proj, pictures, shift=0):
 	picture's rectangle's, and no face drawn after it near it. The VDP1 draws such a face's character
 	one texel a pixel, so pixel (i, j) from the drawn top left corner is texel (i, j) from the picture's
 	corner there, counted the way the corners run. One region a run of equal colours in a row, in the
-	five bits a channel frame.mjs compares (make_expected.screen_pixel). shift moves the texels read to
+	five bits a channel framecheck.py compares (make_expected.screen_pixel). shift moves the texels read to
 	the right (picture_shifted)."""
 	regions = []
 	drawn = proj["faces"]
@@ -317,8 +317,7 @@ def check_case(args, name, view, points, faces, characters, pictures):
 	out.mkdir(parents=True, exist_ok=True)
 	(out / "expected.json").write_text(json.dumps({"frames": FRAMES, "regions": regions}, indent=1))
 	(out / "input.json").write_text(json.dumps(input_steps(pressed), indent=1))
-	code, fail_lines, stderr = chipcheck.run_frame_mjs("viewer", args.htmlsaturn, str(disc), out, args.bios,
-		_SDK / "tests" / "frame.mjs", out / "input.json")
+	code, fail_lines, stderr = chipcheck.run_frame("viewer", args, str(disc), out, out / "input.json")
 	dump = chipcheck.read_dump("viewer", out, stderr)
 	must_name = None
 	if args.control in mic3d.CONTROLS:
@@ -351,9 +350,8 @@ def check_case(args, name, view, points, faces, characters, pictures):
 def main(argv):
 	parser = argparse.ArgumentParser(description="Check the model viewer's VDP1 command list and frame "
 		"after pad presses against a float projection of model.obj.")
-	parser.add_argument("htmlsaturn", help="htmlsaturn checkout directory")
 	parser.add_argument("cue", help="the viewer's disc image (.cue)")
-	parser.add_argument("--bios", help="us, eur, jp or a BIOS path")
+	chipcheck.add_emulator_args(parser)
 	parser.add_argument("--out", help="output directory (default: <disc folder>/<disc stem>.viewer)")
 	parser.add_argument("--case", choices=tuple(CASES), action="append",
 		help="the case to run (repeatable; default: all)")

@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
 """
 Name:         pcm_sample.py
-Description:  Checks the pcm sample (#84) in htmlsaturn's headless: sound RAM holds each WAV's samples as the
+Description:  Checks the pcm sample (#84) on the emulator: sound RAM holds each WAV's samples as the
               SCSP reads them, worked out here from the WAV as Python's wave module reads it (not satasset), and
               the slot that plays it points at them, steps them at the WAV's rate and is sounding.
 Version:      0.1.0
 Created:      21-11-2026
-Modified:     21-11-2026
+Modified:     22-11-2026
 Author:       Sebastian Toyos
 
-    py sdk/tests/pcm_sample.py <htmlsaturn folder> <build>/samples/pcm/pcm.cue [--bios us|eur|jp|<path>]
-    py sdk/tests/pcm_sample.py <htmlsaturn folder> <build>/samples/pcm/pcm_control.cue --expect-fail "slot 0"
+    py sdk/tests/pcm_sample.py <build>/samples/pcm/pcm.cue [--emulator native|htmlsaturn|<path>]
+        [--bios us|eur|jp|<path>]
+    py sdk/tests/pcm_sample.py <build>/samples/pcm/pcm_control.cue --expect-fail "slot 0"
 
-Why it reads the slots as htmlsaturn decodes them (frame.mjs --dump's scsp-slots.json) and not the register
+Why it reads the slots as htmlsaturn decodes them (the emulator's --dump scsp-slots.json) and not the register
 words: the words are what main.c wrote, from bit positions main.c took from htmlsaturn itself (the manual's
 Figure 4.2 is a drawing whose columns don't survive its text), so reading them back with the same positions
 would check main.c against main.c. What the engine does with them (which address it reads, how fast it steps,
@@ -50,7 +51,7 @@ LPCTL_NORMAL = 1
 FNS_ONE = 1024
 # 8-bit WAV samples are unsigned around 128 (the RIFF/WAVE format); the SCSP's are two's complement.
 PCM8_SIGN = 0x80
-# The back screen colour main.c sets (RGB1555 channels), so frame.mjs has something to check: the program ran.
+# The back screen colour main.c sets (RGB1555 channels), so framecheck.py has something to check: the program ran.
 BACK_RGB555 = [0, 0, 16]
 SCREEN_W, SCREEN_H = 320, 224
 
@@ -108,9 +109,8 @@ def check_slot(num, wav_name, slot, sound_ram):
 
 def main(argv):
 	parser = argparse.ArgumentParser(description="Check the pcm sample's sound RAM and SCSP slots.")
-	parser.add_argument("htmlsaturn", help="htmlsaturn checkout directory")
 	parser.add_argument("cue", help="the disc image (.cue)")
-	parser.add_argument("--bios", help="us, eur, jp or a BIOS path")
+	chipcheck.add_emulator_args(parser)
 	parser.add_argument("--out", help="output directory (default: <disc folder>/<disc stem>.pcm)")
 	parser.add_argument("--expect-fail", action="append", default=[], metavar="TEXT",
 		help="a control disc: the run must fail and a FAIL line must name TEXT")
@@ -122,8 +122,7 @@ def main(argv):
 	region = {"name": "back", "x": 0, "y": 0, "w": SCREEN_W, "h": SCREEN_H, "rgb555": BACK_RGB555}
 	(out / "expected.json").write_text(json.dumps({"frames": FRAMES, "regions": [region]}))
 
-	code, fail_lines, stderr = chipcheck.run_frame_mjs("pcm_sample", args.htmlsaturn, str(disc), out, args.bios,
-		pathlib.Path(__file__).resolve().parent / "frame.mjs")
+	code, fail_lines, stderr = chipcheck.run_frame("pcm_sample", args, str(disc), out)
 	dump = out / "dump"
 	slots_path = dump / "scsp-slots.json"
 	ram_path = dump / "sound-ram.bin"

@@ -1,9 +1,9 @@
 # Name:         make_expected.py
-# Description:  Writes the input sample's frame checks: for each case, the input frame.mjs injects into
-#               htmlsaturn (input-<case>.json) and the cells the sample must draw (expected-<case>.json).
+# Description:  Writes the input sample's frame checks: for each case, the input the emulator injects
+#               (input-<case>.json) and the cells the sample must draw (expected-<case>.json).
 # Version:      0.1.0
 # Created:      18-11-2026
-# Modified:     18-11-2026
+# Modified:     22-11-2026
 # Author:       Sebastian Toyos
 
 import json
@@ -53,7 +53,7 @@ ROW_RL = 3
 ROW_Z_ID = 4
 ROW_MOUSE = 5
 
-# 5-bit RGB, what frame.mjs compares.
+# 5-bit RGB, what framecheck.py compares.
 COLOR_ON = [31, 31, 31]
 COLOR_OFF = [0, 0, 12]
 

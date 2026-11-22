@@ -3,7 +3,7 @@
 #               the test discs, and the install that projects outside the repository build against.
 # Version:      0.1.0
 # Created:      17-11-2026
-# Modified:     21-11-2026
+# Modified:     22-11-2026
 # Author:       Sebastian Toyos
 
 # Configure with the Saturn toolchain, and the host tools (tools/) already built:
@@ -90,7 +90,7 @@ install(FILES
 	cmake/janus_flags.cmake
 	cmake/janus-stage.specs
 	DESTINATION share/janus/cmake)
-# The template's program is the hello sample itself, so a new project starts from what frame.mjs
+# The template's program is the hello sample itself, so a new project starts from what framecheck.py
 # already checks.
 install(DIRECTORY template/ DESTINATION share/janus/template)
 install(FILES samples/hello/main.c DESTINATION share/janus/template)

@@ -1,17 +1,15 @@
 # Name:         chipcheck.py
-# Description:  What the tests that read the chips through frame.mjs --dump share (#119's layer2d, #109's
-#               mic3d, and #85 and #86 after them): the scene.h reader, the PNG writer, the frame.mjs run, the
+# Description:  What the tests that read the chips through the emulator's --dump share (#119's layer2d, #109's
+#               mic3d, and #85 and #86 after them): the scene.h reader, the PNG writer, the frame check's run, the
 #               masked memory compare, the walk of a VDP1 command list in VDP1 VRAM and the text Janus's
 #               dbgio leaves on the VDP2 (an assert's message, #120).
-# Version:      0.3.0
+# Version:      0.4.0
 # Created:      21-11-2026
-# Modified:     21-11-2026
+# Modified:     22-11-2026
 # Author:       Sebastian Toyos
 
 import re
-import shutil
 import struct
-import subprocess
 import sys
 import zlib
 
@@ -34,7 +32,7 @@ CTRL_COMM = 0x000F
 # The VDP1 VRAM is 512 KB (VDP1 User's Manual): a walk longer than its tables is a loop.
 VDP1_VRAM_SIZE = 0x80000
 
-# The dump files frame.mjs writes, one per memory.
+# The dump files both emulators write (--dump), one per memory.
 SPACES = ("vdp1-vram", "vdp2-vram", "cram", "vdp2-regs")
 
 _DEFINE = re.compile(r"^\s*#define\s+SCENE_(\w+)\s+(-?(?:0[xX][0-9A-Fa-f]+|\d+))\s*$")
@@ -83,9 +81,9 @@ def _chunk(tag, data):
 
 def write_png(path, rows):
 	"""8-bit RGB (bit depth 8, colour type 2), filter 0 on every row: a 5-bit channel becomes value << 3;
-	frame.mjs compares in 5 bits (value >> 3), so the three low bits never decide anything. A pixel None is
+	framecheck.py compares in 5 bits (value >> 3), so the three low bits never decide anything. A pixel None is
 	one the rules leave undecided: the PNG is then RGBA (colour type 6) with those pixels at alpha 0, which
-	frame.mjs skips (#120)."""
+	framecheck.py skips (#120)."""
 	rgba = any(p is None for row in rows for p in row)
 	raw = bytearray()
 	for row in rows:
@@ -102,34 +100,33 @@ def write_png(path, rows):
 		f.write(png)
 
 
-def run_frame_mjs(who, htmlsaturn, cue, out_dir, bios, mjs, input_path=None):
-	"""Runs frame.mjs on the disc with out_dir/expected.json and --dump out_dir/dump, and with --input
-	input_path when given (#86's pad presses): its stdout goes out as it is and its FAIL lines come back for
-	a control run."""
-	node = shutil.which("node")
-	if node is None:
-		sys.stderr.write("%s: node is not on PATH\n" % who)
+def add_emulator_args(parser):
+	"""The options that choose the emulator and the BIOS (framecheck.py's, over emulator.ini)."""
+	import framecheck
+	framecheck.add_emulator_args(parser)
+
+
+def run_frame(who, args, cue, out_dir, input_path=None):
+	"""Runs the disc on the emulator args and emulator.ini choose (#154) and checks its frame against
+	out_dir/expected.json (framecheck.py), with --dump out_dir/dump and, when given, the input steps input_path
+	(#86's pad presses): the lines go out as they are and the FAIL lines come back for a control run."""
+	import framecheck
+	try:
+		run = framecheck.resolve_run(args)
+	except ValueError as e:
+		sys.stderr.write("%s: %s\n" % (who, e))
 		sys.exit(2)
-	cmd = [node, str(mjs), htmlsaturn, cue, str(out_dir / "expected.json"),
-		str(out_dir / "frame.png"), "--dump", str(out_dir / "dump")]
-	if bios:
-		cmd += ["--bios", bios]
-	if input_path:
-		cmd += ["--input", str(input_path)]
-	proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-	fail_lines = []
-	for line in proc.stdout.splitlines():
-		print(line)
-		if line.startswith("FAIL"):
-			fail_lines.append(line)
-	if proc.returncode == 2:
-		sys.stderr.write(proc.stderr)
+	print("emulator: %s" % run)
+	code, fail_lines, stderr = framecheck.check_disc(run, cue, str(out_dir / "expected.json"),
+		str(out_dir / "frame.png"), None, input_path and str(input_path), str(out_dir / "dump"))
+	if code == 2:
+		sys.stderr.write(stderr)
 		sys.exit(2)
-	return proc.returncode, fail_lines, proc.stderr
+	return code, fail_lines, stderr
 
 
 def read_dump(who, out_dir, stderr):
-	"""The four memories frame.mjs --dump wrote, by space name; a missing one stops the test."""
+	"""The four memories the emulator's --dump wrote, by space name; a missing one stops the test."""
 	dump = {}
 	for space in SPACES:
 		path = out_dir / "dump" / (space + ".bin")

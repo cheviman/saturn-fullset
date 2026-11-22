@@ -12,7 +12,7 @@
 #               colour inside the face.
 # Version:      0.2.0
 # Created:      21-11-2026
-# Modified:     21-11-2026
+# Modified:     22-11-2026
 # Author:       Sebastian Toyos
 #
 #               The reference is this script's own: it reads the source files (house.obj, house.mtl,
@@ -375,9 +375,8 @@ def apply_texture_control(vram, proj, view, characters, control):
 def main(argv):
 	parser = argparse.ArgumentParser(description="Check the model_house disc's VDP1 command list and frame "
 		"against a float projection of house.obj.")
-	parser.add_argument("htmlsaturn", help="htmlsaturn checkout directory")
 	parser.add_argument("cue", help="the disc image (.cue)")
-	parser.add_argument("--bios", help="us, eur, jp or a BIOS path")
+	chipcheck.add_emulator_args(parser)
 	parser.add_argument("--out", help="output directory (default: <disc folder>/<disc stem>.model)")
 	parser.add_argument("--control",
 		choices=tuple(mic3d.CONTROLS) + ("srca_moved", "flip_toggled", "texel_changed"),
@@ -435,8 +434,7 @@ def main(argv):
 		return 2
 	(out / "expected.json").write_text(json.dumps({"frames": mic3d.FRAMES, "regions": regions}, indent=1))
 
-	code, fail_lines, stderr = chipcheck.run_frame_mjs("model", args.htmlsaturn, str(disc), out, args.bios,
-		here.parent / "frame.mjs")
+	code, fail_lines, stderr = chipcheck.run_frame("model", args, str(disc), out)
 	dump = chipcheck.read_dump("model", out, stderr)
 	must_name = None
 	if args.control:
