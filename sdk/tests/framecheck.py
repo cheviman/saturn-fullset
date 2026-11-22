@@ -343,11 +343,12 @@ def resolve_run(args):
 # ============================================================================
 #   RUN AND CHECK
 # ============================================================================
-def run_emulator(run, cue, frames, out_png, input_path=None, dump_dir=None):
+def run_emulator(run, cue, frames, out_png, input_path=None, dump_dir=None, extra_args=None):
 	"""Runs the disc `frames` frames and writes the frame, the dump and the input steps. Both emulators take the
 	same arguments after their own: <disc.cue> <frames> <bios> --png <file> [--input <file>] [--dump <dir>], print
 	the input and dump lines and, with no frame to check, a FAIL line on stdout, and exit 0 (the frame written), 1
-	(no frame) or 2 (a usage or load error). Returns (code, stdout lines, stderr)."""
+	(no frame) or 2 (a usage or load error). extra_args go after those, for an option one emulator has and the
+	other doesn't (the native's --smem and --smem-file, #151). Returns (code, stdout lines, stderr)."""
 	if run.kind == "native":
 		cmd = [str(run.path)]
 	else:
@@ -360,6 +361,8 @@ def run_emulator(run, cue, frames, out_png, input_path=None, dump_dir=None):
 		cmd += ["--input", str(input_path)]
 	if dump_dir:
 		cmd += ["--dump", str(dump_dir)]
+	if extra_args:
+		cmd += [str(a) for a in extra_args]
 	proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 	return proc.returncode, proc.stdout.splitlines(), proc.stderr
 

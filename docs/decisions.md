@@ -442,6 +442,28 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   to 85 are zeros on both emulators (the SMPC turns the sound on at frame 43, the first sample sounds at
   86), and a native with the DSP's rounding before 7235930 parts in `au=` at frame 86, one frame before
   the sound RAM.
+- **The native headless starts with the console's SMEM, and keeps it in a file written once, after the
+  last frame** (22-11-2026, #151). The SMPC's SMEM is 4 bytes of battery-backed memory (ST-169-R1 p.44),
+  written all four at once by SETSMEM (17H, IREG0-3, Table 2.2) and read back in INTBACK's status, OREG12-15
+  (p.41); a cold reset, which is the main power coming on with no battery, clears it to 0 (p.44). The bus
+  has no battery, so the headless is the battery: `--smem <8 hex digits>` (SMEM1 first) gives the bytes at
+  power-on, and `--smem-file <file>` reads them from the file at power-on (a missing file is 0: "cleared to
+  0 when a battery is installed while the power is off", p.44) and writes SMEM back after the last frame.
+  Written once at the end, not at each SETSMEM: SETSMEM already keeps the bytes in the bus for the rest of
+  the run, the battery only matters at the next power-on, and one write after the run leaves the run itself
+  untouched. `--smem` beats the file at power-on, so a run can start from given bytes and still keep what
+  it writes. **Native only**: since 22-11-2026 htmlsaturn stays fixed as the reference (Sebas), so the
+  issue's "the headlesses" is the native one. Where the BIOS keeps the language inside SMEM is not in
+  ST-169-R1 (Mednafen puts it in SMEM4's low nibble) and is left `//?` in `system_bus.cpp`. Measured with
+  BIOS 1.00a (U) on `sdk/tests/smem` (a disc that reads SMEM through a status-only INTBACK, writes `5ac30f81`
+  with SETSMEM and reads it back): without the option it reads `00000000`, with `--smem 1234abcd` it reads
+  `1234abcd`, a missing `--smem-file` reads 0 and leaves `5ac30f81` in the file, the next run reads
+  `5ac30f81` from it, and `--smem` over a file holding `01020304` reads its own bytes; OREG31 echoes 10H,
+  17H and 10H. The BIOS wrote no SETSMEM while booting that disc. The control: without the option the
+  traces of Sega Rally Championship Plus and Sonic 3D Blast are identical to htmlsaturn's for 1200 frames,
+  and `--smem 00000000` gives Rally's trace byte for byte; htmlsaturn's control reads 0 too, and
+  `sdk/tests/smem_intback.py` fails every case but the control on a `saturn_headless` from before this
+  change. The same on Windows and Linux (WSL); macOS is not measured.
 
 ## Hardware on the bench
 
