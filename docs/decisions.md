@@ -428,6 +428,20 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `sdk/tests/m68k_counter.py` (#104) runs the same way: it reads sound RAM from the `--dump` of a run
   of F + 1 frames, which is what `--trace F` dumped, and its counters are the ones the old
   `--trace` path gave, on both emulators.
+- **The native headless's audio goes out as a 32-bit float WAV, not 16-bit PCM** (22-11-2026, #105).
+  `saturn_headless --audio <file.wav>` writes every sample the SCSP engine pushed (format 3, IEEE float,
+  stereo, 44,100 Hz, the rate `runFrame` generates at). The file is evidence before it is sound: with the
+  engine's bits it reproduces htmlsaturn's `diag/audio-hash.mjs` and tells two emulators apart, where a
+  16-bit rounding would hide a difference below the last bit; players read it all the same (ffprobe:
+  `pcm_f32le`). The ring is drained after every frame, so its 16,384 samples never overwrite themselves.
+  `--trace` hashes each frame's samples with `audio-hash.mjs`'s mix (FNV-1a over each float's 32 bits, left
+  then right, not byte by byte). Measured on Sega Rally Championship Plus, 1200 frames: the native's
+  `an=` and `au=` are htmlsaturn's every frame (BIOS 1.00a (U)), and with BIOS 1.01a (U) the native's WAV
+  read by `emu/tests/compare/audio_hash.py` gives `audio-hash.mjs`'s own line (`e57599c5`, 882,688
+  samples); the traces and WAVs are byte for byte the same on Windows and Linux (WSL). Controls: frames 0
+  to 85 are zeros on both emulators (the SMPC turns the sound on at frame 43, the first sample sounds at
+  86), and a native with the DSP's rounding before 7235930 parts in `au=` at frame 86, one frame before
+  the sound RAM.
 
 ## Hardware on the bench
 
