@@ -343,6 +343,21 @@ python3 sdk/tests/m68k_counter.py build/sdk
 python3 sdk/tests/m68k_counter.py build/sdk --emulator htmlsaturn
 ```
 
+### What the SCI sends
+
+The native emulator writes every character the SH-2s' serial port (SCI) sends: `saturn_headless
+--sci-out <file>`, one line `<frame> <master|slave> <cycle> <byte>` each, the cycle the character's last
+stop bit ended on that CPU's counter (#149). A program's serial output, the SDK's own included (#26),
+is checked against that file. The check of the emulator itself, [`tests/sci`](tests/sci): the master sends
+a known text at 9600 bit/s and then at 600, the slave another at 9600, and the file holds both texts once,
+each character exactly one character time after the one before, the time the SH7604 manual's bit-rate
+formula gives; the control, the same disc with the transmitter never enabled (TE), sends nothing. The
+native emulator only: htmlsaturn stays as it is.
+
+```
+python3 sdk/tests/sci_out.py build/sdk --emulator native
+```
+
 ### clangd
 
 A new project works in any editor that speaks clangd, with nothing to set in the editor: the preset

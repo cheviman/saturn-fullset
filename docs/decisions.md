@@ -494,6 +494,30 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     Sonic 3D Blast stay htmlsaturn's for 1200 frames on both systems. macOS is not measured.
   - Found on the way, not changed here: OREG8 returns the whole cartridge ID (0x21 for a 4 Mbit backup
     cart) where the manual has bits 7-2 at 0 (`system_bus.cpp`, ported from bus.js).
+- **The native SH-2's SCI transmits on the manual's clock, not on the program's polling** (22-11-2026,
+  #149). htmlsaturn loads the next character into TSR at the SSR read that notices the end of the last
+  one, and its idle skip jumps over that end; the SH7604 manual has the SCI load TDR into TSR when the
+  last one ends and send the next frame at once (13.3.2 step 3, p. 359; 13.3.4, p. 371: double buffered,
+  continuous). The native now dates every load at the end of the character before, so its state depends
+  only on the cycle (`Sh2::_sciPutToDay`), and `runDry` stops on the cycle before a character ends, as it
+  does for the timers. htmlsaturn stays as it is (it is the reference, 22-11-2026), so the native departs
+  from it wherever a program sends on the SCI. Measured, BIOS 1.00a (U): the BIOS sends 8-byte packets
+  in clocked synchronous mode at BRR 16 (16 x 17 x 8 = 2176 cycles a character) when it boots Sega
+  Rally Championship Plus (frames 864, 865, 1062...) and Daytona USA (frame 1104); with htmlsaturn's
+  model they leave 2187, 2178 and up to 3466 cycles apart, the native's now every 2176. Rally's trace is
+  htmlsaturn's to frame 863 and parts at 864 (4 cycles of the master); Sonic 3D Blast, which sends
+  nothing, stays identical for 1200 frames. The A/B that pins it to the SCI: with the load at the poll
+  and no `runDry` stop, the native (with everything else of #149) is htmlsaturn's again for 1200 frames;
+  either correction alone parts at 864. Over the nine test discs, against the native at f596032: the five
+  the BIOS sends for (Daytona USA, its C.C.E. Net Link Edition, Rally, Sega Touring Car, Virtua Cop) part
+  in the frame of their first character or the next, and the four it sends nothing for (Sonic 3D Blast,
+  Street Fighter Alpha, Virtua Fighter 2, X-Men: Children of the Atom) are identical for 1200 frames.
+- **`saturn_headless --sci-out <file>` writes text, one line per character** (22-11-2026, #149):
+  `<frame> <master|slave> <cycle> <byte>`, the cycle on that CPU's own counter (the `mc=`/`sc=` of
+  `--trace`) at which its last stop bit ended, the byte in hex as it left TxD (7-bit data without TDR's
+  MSB). Text and not a binary stream: a diff or a grep reads it, a test parses it in one line, and naming
+  the CPU on each line keeps master and slave apart in one file. A character TE cut short is not
+  written: it never left whole. The native only: htmlsaturn stays as it is.
 
 ## Hardware on the bench
 
