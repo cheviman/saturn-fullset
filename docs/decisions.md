@@ -464,6 +464,36 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   and `--smem 00000000` gives Rally's trace byte for byte; htmlsaturn's control reads 0 too, and
   `sdk/tests/smem_intback.py` fails every case but the control on a `saturn_headless` from before this
   change. The same on Windows and Linux (WSL); macOS is not measured.
+- **The backup memories go in and out of the native headless as images, and only there** (22-11-2026,
+  #150). `saturn_headless --cart backup-4m|backup-8m|backup-16m|backup-32m` puts that cartridge in the slot
+  instead of the one the disc's serial asks for; `--backup <file>` and `--cart-backup <file>` load the
+  internal and the cartridge's memory from the image at power-on when the file exists, and write it back
+  after the last frame; `--unformatted` starts both as nothing has formatted them, so the format is the
+  BIOS's (or the program's) own work; `--dump` adds `backup.bin` and, with a backup cartridge,
+  `cart-backup.bin`. The images are the bus's bytes as they are: the internal 64 KB, and the cartridge's
+  whole buffer, its bytes at odd addresses with the even ones between them. htmlsaturn and
+  `sdk/tests/frame.mjs` are not changed (htmlsaturn stays fixed since 22-11-2026 and is only the reference),
+  so these options are the native's and their measurement too.
+  - What the manuals give: the internal memory is the 256 Kbit battery backup RAM a SYSRES keeps (SMPC
+    User's Manual ST-169-R1, p. 29), in the 64 Kbyte region at 0x00180000 (SCU User's Manual, third
+    version, Figure 1.3, p. 4); the cartridge sits in the A-bus CS0 and CS1 regions (the same figure), and
+    the SMPC reports a two-bit cartridge code, CTG1 and CTG0, in bits 1-0 of OREG8 (ST-169-R1, p. 39). The
+    backup carts' sizes and the byte their ID register returns are in none of them: they stay Yabause's and
+    Mednafen's, which agree, marked `//?` in `cart.h` and `cart.cpp`. So does what a memory holds before its
+    first format (zeros in the internal one; 0x00 in the cartridge's odd bytes, 0xFF in the even ones as
+    `formatBackup()` leaves them), and whether a console's internal memory comes up formatted after its
+    battery dies.
+  - Measured with BIOS 1.00a (U): Daytona USA saves to the internal memory by itself (file `DAYTONA__00`)
+    and Daytona USA C.C.E. to a 4 Mbit cartridge (`DAYTONA97_0`, comment `RECORDS`) within 3000 frames;
+    with `--unformatted` the Daytona run formats the internal memory itself (the four signatures appear),
+    while in 1200 frames of Sonic 3D Blast nothing formats either memory. Run 2 from run 1's image sees
+    the same bytes; without `--backup` it sees the emulator's formatted memory, and with `--unformatted` the
+    blank one (`emu/tests/compare/backup_images.py`, the expected images computed, not read from a run: 16
+    of 16 checks on Windows and Linux (WSL), and run 1's images byte for byte the same on both; the build
+    before #150 fails all 16). Without the new options the traces of Sega Rally Championship Plus and
+    Sonic 3D Blast stay htmlsaturn's for 1200 frames on both systems. macOS is not measured.
+  - Found on the way, not changed here: OREG8 returns the whole cartridge ID (0x21 for a 4 Mbit backup
+    cart) where the manual has bits 7-2 at 0 (`system_bus.cpp`, ported from bus.js).
 
 ## Hardware on the bench
 
