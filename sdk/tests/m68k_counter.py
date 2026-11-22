@@ -4,25 +4,28 @@ Name:         m68k_counter.py
 Description:  Builds sdk/tests/m68k, runs the two discs it makes (one starts the 68000 with SMPC's SNDON,
               the other is the control) in one of two emulators, and checks the counter the 68000 writes in
               sound RAM: it advances with SNDON and stays still without it.
-Version:      0.1.0
+Version:      0.2.0
 Created:      21-11-2026
-Modified:     21-11-2026
+Modified:     22-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #104): the same 68000 program is embedded in two SH-2 discs that differ only
 in the SMPC call that starts the sound CPU, so a counter that advances in one and stands still in the other is
 the 68000 running and the 68000 stopped, and nothing else. The counter is read from the raw sound RAM dump the
-emulator writes for each frame: every frame from FIRST_FRAME to LAST_FRAME is dumped by a run of its own, so
-the counter is read frame after frame and not only at the ends. The program's copy is checked in every dump, so
+emulator writes after the frames it runs (--dump, as the frame checks take it, #154): every frame from
+FIRST_FRAME to LAST_FRAME is dumped by a run of its own, so the counter is read frame after frame and not only
+at the ends. The program's copy is checked in every dump, so
 a still counter in the control means the 68000 did not run, not that nothing was loaded. The program is built
 by saturn_add_m68k_program into a flat binary, so its first longword is the reset stack pointer and the second
 the reset program counter: both are checked before the emulator is run.
 
-The test is the same against either emulator: the native saturn_headless doesn't boot a Janus disc yet (#134),
-and htmlsaturn is the reference the native emulator is ported from, so the same check against both says whether
-the 68000 runs and whether the two emulators agree.
+The test is the same against either emulator, run as the frame checks run them (framecheck.py): the emulator
+and the BIOS come from sdk/tests/emulator.ini, and --emulator, --config, --bios and --bios-dir override it.
+htmlsaturn is the reference the native emulator is ported from, so the same check against both says whether the
+68000 runs and whether the two emulators agree.
 
-    py sdk/tests/m68k_counter.py <repository's build of the sdk> <bios file> (--headless <saturn_headless> | --htmlsaturn <htmlsaturn folder>) [--keep <folder>]
+    py sdk/tests/m68k_counter.py <repository's build of the sdk> [--emulator native|htmlsaturn|PATH]
+        [--config INI] [--bios us|eur|jp|PATH] [--bios-dir DIR] [--keep <folder>]
 
 The sdk, the toolchain and the other settings come from the reference's CMakeCache.txt, so the project is built
 as the reference was. The cmake to run is the one that configured the reference (its CMAKE_COMMAND): the first
@@ -30,6 +33,7 @@ cmake on PATH may be another one, such as an MSYS2 cmake that can't read Windows
 environment overrides it.
 """
 
+import argparse
 import os
 import re
 import shutil
@@ -37,6 +41,8 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+import framecheck
 
 
 # Sound RAM, 512 KB, as the emulator gives it (emu/src/m68k/m68k.cpp's mask 0x7FFFF) and the link script
@@ -64,39 +70,20 @@ def read_cache(cache):
 
 
 def main():
-	args = sys.argv[1:]
-	keep = None
-	if "--keep" in args:
-		i = args.index("--keep")
-		if i + 1 >= len(args):
-			print("--keep needs a folder")
-			return 2
-		keep = Path(args[i + 1]).resolve()
-		del args[i:i + 2]
-
-	# Exactly one emulator: the native saturn_headless or htmlsaturn's JS one.
-	headless = None
-	htmlsaturn = None
-	for option in ("--headless", "--htmlsaturn"):
-		if option not in args:
-			continue
-		i = args.index(option)
-		if i + 1 >= len(args):
-			print(f"{option} needs a path")
-			return 2
-		value = Path(args[i + 1]).resolve()
-		if option == "--headless":
-			headless = value
-		else:
-			htmlsaturn = value
-		del args[i:i + 2]
-
-	if len(args) != 2 or (headless is None) == (htmlsaturn is None):
-		print(f"usage: {sys.argv[0]} <repository's build of the sdk> <bios file> (--headless <saturn_headless> | --htmlsaturn <htmlsaturn folder>) [--keep <folder>]")
+	parser = argparse.ArgumentParser(description="The 68000 counter test (issue #104) on either emulator.")
+	parser.add_argument("build", help="the repository's build of the sdk (its CMakeCache.txt)")
+	parser.add_argument("--keep", metavar="FOLDER", help="build and run in this folder and keep it")
+	framecheck.add_emulator_args(parser)
+	args = parser.parse_args()
+	keep = Path(args.keep).resolve() if args.keep else None
+	try:
+		run = framecheck.resolve_run(args)
+	except ValueError as e:
+		print(f"m68k_counter: {e}")
 		return 2
+	print(f"emulator: {run}")
 
-	build = Path(args[0]).resolve()
-	bios = Path(args[1]).resolve()
+	build = Path(args.build).resolve()
 
 	cache = build / "CMakeCache.txt"
 	if not cache.is_file():
@@ -111,16 +98,6 @@ def main():
 			return 1
 	sdk = Path(entries["CMAKE_HOME_DIRECTORY"])
 	project = sdk / "tests" / "m68k"
-	if headless is not None:
-		if not headless.is_file():
-			print(f"not found: {headless}")
-			return 1
-	elif not htmlsaturn.is_dir():
-		print(f"not found: {htmlsaturn}")
-		return 1
-	if not bios.is_file():
-		print(f"not found: {bios}")
-		return 1
 
 	# The counter's address, where the program writes and this script reads: counter.h is its one source.
 	header = project / "counter.h"
@@ -192,34 +169,24 @@ def main():
 				failed = True
 				continue
 
-			# One emulator run per frame, each in an empty folder of its own: the emulator writes its
-			# sound RAM dump in its cwd, and this way each dump is that frame's.
+			# One emulator run per frame, each with a folder of its own for its frame and its dump. Frames
+			# are counted from 0, as --trace counts them: frame F is the state after F + 1 frames, the ones
+			# a run of F + 1 frames dumps.
 			frames = list(range(FIRST_FRAME, LAST_FRAME + 1))
 			counters = {}
 			ran = True
 			for frame in frames:
-				cwd = base / f"run-{disc}-{frame}"
-				cwd.mkdir(parents=True, exist_ok=True)
-				if headless is not None:
-					cmd = [str(headless), str(cue), str(LAST_FRAME + 1), str(bios), "--trace", str(frame)]
-					dump_name = f"sr_cpp_{frame}.bin"
-				else:
-					cmd = ["node", str(sdk.parent / "emu" / "tests" / "compare" / "trace.mjs"),
-						str(htmlsaturn), str(cue), str(LAST_FRAME + 1), str(bios), str(frame)]
-					dump_name = f"sr_js_{frame}.bin"
-				try:
-					r = subprocess.run(cmd, capture_output=True, text=True, timeout=600, cwd=str(cwd))
-				except subprocess.TimeoutExpired:
-					print(f"FAIL: {' '.join(cmd)} timed out after 600 s")
+				out = base / f"run-{disc}-{frame}"
+				out.mkdir(parents=True, exist_ok=True)
+				code, lines, stderr = framecheck.run_emulator(run, cue, frame + 1, out / "frame.png", None, out / "dump")
+				# The frame itself is not checked here: exit 1 (no frame) still wrote the dump, which is
+				# read below; 2 is a usage or load error.
+				if code not in (0, 1):
+					print(f"FAIL: {run.kind} on {cue.name}, {frame + 1} frames (exit {code})\n" + "\n".join(lines) + f"\n{stderr[-2000:]}")
 					failed = True
 					ran = False
 					break
-				if r.returncode:
-					print(f"FAIL: {' '.join(cmd)} (exit {r.returncode})\n{r.stderr[-2000:]}")
-					failed = True
-					ran = False
-					break
-				dump_path = cwd / dump_name
+				dump_path = out / "dump" / "sound-ram.bin"
 				if not dump_path.is_file():
 					print(f"FAIL: {dump_path} was not written")
 					failed = True
