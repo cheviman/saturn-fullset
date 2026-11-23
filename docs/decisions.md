@@ -600,6 +600,34 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 - **Screen-over 1 decodes OVPNRA/OVPNRB as a 1-word pattern name** with PNCR's supplement bits and the
   plane's character size and colours (p.115), outside the plane's map, as mode 2 tests it. In bitmap
   format the manual says only that mode 1 cannot be used; the native repeats the bitmap, as before (`//?`).
+- **The native VDP2 follows ST-058-R2 in three places where `vdp2.js` doesn't** (22-11-2026, #132). The
+  native only: htmlsaturn stays as it is.
+  - **Color offset after color calculation, with the top image's enable bits** (CLOFEN's note, p.251).
+    `_putPixelLayer` records the offset of the layer it writes, the last one written is the top image's,
+    and `render()` adds it to the finished image; the back screen's (BKCOEN) counts only where it is the
+    top image. Before, each layer added its own before the blend, so the second image's offset entered
+    the result and saturated inside it. Still out: the sprite, composed afterwards by `vdp1.cpp`, adds its
+    own before its blend and blends against the VDP2 image with the layer's offset in it (#157). Also open:
+    the window's vertical coordinates in double-density interlace (Table 8.2, #158) and the sprite layer,
+    which no window reaches (#159).
+  - **The sprite window** (p.187): the MSB of the sprite data, inside at 1, when SPWINEN is on, every
+    sprite pixel is palette data (SPCLMD 0) and the type is 2-7. `Vdp1::publishSpriteWindow` writes the
+    display bank's MSB under each screen pixel to `bus.vdp2SpriteWin` before the VDP2 renders; the SPCTL
+    conditions are read by the VDP2. Without them nothing is inside (not measured: the manual says when
+    the window is obtained, not what an enabled sprite window is when it isn't).
+  - **A normal window whose WPEYx is 1FCH-1FFH in interlaced hi-res is invalid** (the restriction on the
+    window position register, p.181), read as its enable bit at 0, so every combination of W0, W1 and the
+    sprite window sees the same. "Hi-res" is HRESO 010B/011B (the exclusive monitor has no interlace,
+    Table 8.2, p.183); "interlaced" is both modes, single- and double-density, since the text names
+    neither (not measured on a console).
+  - Measured: `emu/tests/vdp2/window_offset.cpp`, 20 frames worked out by hand (11 with the features, 9
+    controls without): 20 of 20, and the build before fails the 11. Over 3000 frames of the ten test
+    discs (BIOS 1.00a (U)) no game turns on a sprite window or an invalid window end; the offset with
+    color calculation is on in the BIOS's boot animation (frames 324-561, every disc), Daytona USA C.C.E.
+    (1131-1950) and Sonic 3D Blast (761-1615). Of 79 frames compared, two change, both the BIOS's:
+    Sonic 3D Blast's 326 (8,219 pixels: translucent NBG1, without offset, over NBG0 with offset B at -61,
+    which no longer darkens the result) and 340 (9,613: both with +153, which no longer saturates before
+    the blend). With the old order put back both are htmlsaturn's again, pixel by pixel.
 
 ## Hardware on the bench
 
