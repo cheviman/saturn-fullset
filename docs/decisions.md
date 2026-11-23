@@ -1166,6 +1166,21 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   1.00a (U) and 1.01 (J): not this change's; on Linux (WSL) it runs its 1200 frames with it (1.01 (J)). The
   native tests as before (`m68k_differential` the same 3632 cases) on Windows and Linux, and Sega Rally's,
   Sonic 3D Blast's and Daytona USA C.C.E.'s traces the same on both.
+- **The native SCSP's CD-DA input waits 16 samples before it reads a stream that starts** (23-11-2026, #180).
+  Native only. The CD block's sectors reach the SCSP from `cdTick`, which the headless runs once per scheduler
+  segment; a segment ends at the next event, a line's HBlank-IN at the latest while the CPU runs (2.8 samples),
+  so a sector lands up to that much after its time. The ring read EXTS from a stream's first sample, with no
+  slack: a sector later than the one before left the input empty. Measured on #108's discs: the repeat's second
+  pass and a play after a pause had 2 samples of zeros between their first and second sectors (the first play
+  of each disc came out whole, by its phase). A sector that finds the ring empty now starts a pre-roll of 16
+  samples, more than a segment's lateness and less than a sector: a first try with a sector's pre-roll (588)
+  left the repeat with a sector of silence in its middle, since the drive's repeat costs it a sector (the step
+  that finds the range's end delivers none) and the slack was gone after it. `//?` The console's delay from
+  the drive to the DAC isn't known; this one is the emulator's.
+  - Measured: #108's six discs pass, every sample of each stretch in order (BIOS 1.01a and 1.00a (U)); the
+    build before fails the repeat and the pause. Nine test discs' traces for 1200 frames are byte for byte the
+    build before's (their audio hash included: none plays CD-DA in its first 1200 frames); X-Men vs. Street
+    Fighter as in #178's entry. Linux (WSL) gives the same.
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
