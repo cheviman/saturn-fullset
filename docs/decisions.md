@@ -763,8 +763,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   its rows, with HSS off and on, follow two rules: reduced, dot k takes `floor((2k + 1) * W / (2n))`, the
   centre of its share; enlarged, the dot nearest `k * (W - 1) / (n - 1)`, a half going down
   (`emu/tests/vdp1/hss.py` checks them against every row before it writes the test's cases). The native
-  uses them only where HSS reduces a line; elsewhere it keeps `floor(k * W / n)`, which isn't the figure's
-  (#165). Choices, each a `//?` for the console (#1-#3):
+  used them only where HSS reduces a line and kept `floor(k * W / n)` elsewhere, which isn't the figure's,
+  until #165 (below). Choices, each a `//?` for the console (#1-#3):
   - **End codes with HSS on are ignored, enlarged or reduced**, read as ECD 1: p.81 and the command notes
     (p.158) say so; the end code table (p.145) says an enlarged sprite with ECD 0 keeps them. Two texts
     against one row.
@@ -808,6 +808,30 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     none changes pixel by pixel (three more show no video in both builds), and the ten discs' traces (1200
     frames) are the build before's byte for byte. Windows and Linux (WSL) the same: the tests, Daytona USA
     C.C.E.'s frame 1500, Touring Car's 2000 and Rally's trace; macOS not measured.
+- **A scaled or distorted sprite's dots follow Figure 6.5's rules with HSS off too** (23-11-2026, #165). Native
+  only. Every line `_drawQuad` draws picks its character's dots by the figure's two rules over the whole
+  character (`Vdp1::_figureDot`; `_hssColumn` uses it over the W/2 dots of EOS's parity), not by
+  `floor(k * W / n)`: an 8-dot character drawn 3 wide shows columns 1, 4, 6 (before 0, 2, 5), 9 wide
+  0, 1, 2, 3, 3, 4, 5, 6, 7 (before 0, 0, 1, 2, ...). Lines and polylines have no character and keep their
+  step (`_lineGouraud` sets `_drawTexLength` to 0); a normal sprite and a sprite as wide as its character
+  get dot k from both rules. Each a `//?` for the console (#1-#3):
+  - Other widths than the figure's 8 follow the same rules; under horizontal flip the column picked in drawing
+    order is mirrored, as before (the figure has no flipped rows, and the reduced rule isn't symmetric);
+    the rows of a sprite drawn taller or shorter than its character stay `floor(i * H / total)` (the
+    figure shows X only).
+  - Measured: `emu/tests/vdp1/hss.cpp` checks 1480 sprites of `hss.py`'s case file against its columns: 536
+    reduced with HSS on (#133's), 120 with HSS on not reduced and 824 with HSS off (8 to 64-dot characters,
+    reduced and enlarged up to three times, scaled and distorted, both EOS, flip and not), and #133's 74
+    checks; the build before passes the 536 and the 74 and fails 728 of the 824 and 72 of the 120. A hash
+    of control scenes the change mustn't touch (polygons, lines and polylines with and without gouraud,
+    normal sprites, sprites as wide as their character) is the same in both builds (cfe49d4c6693c413). On the
+    ten test discs (BIOS 1.00a (U)) the 1200-frame traces are the build before's; of 37 frames compared (600,
+    1200, 2000 and 3000 of each; three show no video in both builds) 16 change: Daytona USA, its C.C.E. Net
+    Link Edition, Sega Rally Championship Plus and Virtua Cop in their textured polygons (1,594 to 10,378
+    pixels), and Virtua Fighter 2, X-Men: Children of the Atom and X-Men vs. Street Fighter, Japanese discs
+    that show the US BIOS's "Game disc unsuitable" screen, in its sparkles (91 to 111 pixels). The fix with
+    the old rule put back gives the build before's frames, all 18 of those discs' frames, pixel by pixel, and
+    their traces byte for byte.
 
 ## Hardware on the bench
 
