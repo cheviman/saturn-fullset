@@ -924,6 +924,27 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     control, scene 9 with W0 one dot wider, fails as it must: "28 dots differ, columns 200, lines 32-59" (lines
     60-143 of that column are the sprite's, above NBG0). The layer2d test passes as before. Windows and Linux
     (WSL) the same, and the fx discs' A.BIN and IP.BIN byte for byte the same on both; macOS not measured.
+- **SNDON resets the 68000 when the command ends** (23-11-2026, #173). Native only. Before,
+  `emu/src/headless/headless.cpp` applied the reset only at the start of the next frame, while `smpcSoundOn` went
+  true at once: until then the 68000 ran on from the PC and registers SNDOFF had stopped it with, over what the
+  SH-2 had loaded meanwhile. Now `reset68kIfPending()` runs right after `bus.smpcTick()` in `advancePeripherals`,
+  before the 68000 runs the segment's cycles. ST-169-R1 p. 3, Table 1.1: the sound CPU is held in reset at power on
+  and starts when the SNDON command delivers a power-on vector; p. 25: SNDON takes 30 us at least.
+  - Found in #106's `sound_pcm16` disc (BIOS 1.00a (U)): the driver's image in sound RAM had words written at
+    0x501-0x551 and 0x700, 0x770 already at the first frame after the copy; the driver refused the first command or
+    took none. With the fix the image is the built binary byte for byte and every command is executed.
+  - `htmlsaturn` does what the native did (the native was ported from it); `htmlsaturn` stays as it is, so the
+    native now parts from it at frame 43.
+  - Ten test discs, BIOS 1.00a (U), before and after: the 10 traces (1200 frames) differ from frame 43 on, first in
+    `sr=` only (sound RAM's hash). Frame 43 is the BIOS's own SNDON (#105), and the 68000 now starts within that
+    frame instead of at frame 44.
+  - Of 37 frames (600, 1200, 2000, 3000; 3 give no image on either build) 30 are identical and 7 differ: Daytona
+    USA C.C.E. 1200, Daytona USA 2000 and 3000, Sonic 3D Blast 3000, Street Fighter Alpha 3000, Virtua Cop 2000 and
+    3000. Looked at, Virtua Cop 3000 and Sonic 3D Blast 3000 are the same attract scenes a few frames apart,
+    nothing broken.
+  - Every disc sounds from frame 86 as before; frames with sound in the 1200: within 4 of before for 9 discs,
+    Daytona USA C.C.E. 1009 against 928.
+  - Native tests as before (`m68k_differential` the same 3632 cases). Windows and Linux (WSL) the same.
 
 ## Hardware on the bench
 
