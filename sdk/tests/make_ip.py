@@ -1,10 +1,11 @@
 """
 Name:         make_ip.py
 Description:  Control test proving that saturn_make_ip.cmake fills Janus's ip.sx exactly as
-              libyaul's own make-ip fills libyaul's. Runs on Windows, Linux and macOS.
-Version:      0.1.1
+              libyaul's own make-ip fills libyaul's, and that it checks and pads the product ID
+              (#167), which libyaul's ip.sx fixes. Runs on Windows, Linux and macOS.
+Version:      0.2.0
 Created:      17-11-2026
-Modified:     18-11-2026
+Modified:     23-11-2026
 Author:       Sebastian Toyos
 
 The reference stays the original: libyaul's make-ip and ip.sx from the libyaul submodule, so a slip in
@@ -19,6 +20,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
+
+# libyaul's ip.sx fixes the product ID (its line '.ascii "T-99901G  "'); Janus's takes it from
+# saturn_add_disc (#167), so the cases compared with libyaul give saturn_make_ip.cmake the same one.
+LIBYAUL_PRODUCT_ID = 'T-99901G'
 
 
 def extract_awk_program(make_ip_path):
@@ -153,6 +158,7 @@ def run_cmake_make_ip(ip_sx_in, ip_sx_out, first_read_binary, values):
 	cmd.append(f'-DIP_SX_IN={ip_sx_in}')
 	cmd.append(f'-DIP_SX_OUT={ip_sx_out}')
 	cmd.append(f'-DFIRST_READ_BINARY={first_read_binary}')
+	cmd.append(f'-DIP_PRODUCT_ID={values.get("IP_PRODUCT_ID", LIBYAUL_PRODUCT_ID)}')
 	cmd.append(f'-DIP_VERSION={values["IP_VERSION"]}')
 	cmd.append(f'-DIP_RELEASE_DATE={values["IP_RELEASE_DATE"]}')
 	cmd.append(f'-DIP_AREAS={values["IP_AREAS"]}')
@@ -287,6 +293,124 @@ def run_case(case_name, values, binary_size, libyaul_dir, janus_ip_sx, awk_progr
 		for f in os.listdir(tmp_dir):
 			os.unlink(os.path.join(tmp_dir, f))
 		os.rmdir(tmp_dir)
+
+
+# The product ID cases (#167): the IP header's product ID field, 10 bytes at 0x20-0x29 in ip.sx.
+PRODUCT_ID_WIDTH = 10
+
+
+def _run_product_id_case(case_name, product_id, expected_field, libyaul_dir, janus_ip_sx, awk_program_template):
+	"""Run one product ID case: compare Janus's cmake output against the reference, or check the refusal."""
+	tmp_dir = tempfile.mkdtemp()
+	try:
+		binary_path = os.path.join(tmp_dir, 'first_read.bin')
+		create_binary_file(binary_path, 1000)
+
+		values = {
+			'IP_VERSION': 'V1.000',
+			'IP_RELEASE_DATE': '19940101',
+			'IP_AREAS': 'JTUBKAEL',
+			'IP_PERIPHERALS': 'JAMKST',
+			'IP_TITLE': 'Template',
+			'IP_MASTER_STACK_ADDR': '0x06004000',
+			'IP_SLAVE_STACK_ADDR': '0x06001E00',
+			'IP_1ST_READ_ADDR': '0x06004000',
+			'IP_1ST_READ_SIZE': '0',
+			'IP_PRODUCT_ID': product_id,
+		}
+
+		if expected_field is None:
+			# Refused: cmake must fail with a message naming IP_PRODUCT_ID.
+			our_output_path = os.path.join(tmp_dir, 'our.sx')
+			try:
+				run_cmake_make_ip(janus_ip_sx, our_output_path, binary_path, values)
+			except subprocess.CalledProcessError as e:
+				if 'IP_PRODUCT_ID' in e.stderr:
+					print(f"ok   {case_name}")
+					return True
+				print(f"FAIL {case_name}: cmake failed but stderr does not name IP_PRODUCT_ID: {e.stderr.strip()}")
+				return False
+			except Exception as e:
+				print(f"FAIL {case_name}: expected CalledProcessError, got {type(e).__name__}: {e}")
+				return False
+			print(f"FAIL {case_name}: cmake did not fail for product ID {product_id!r}")
+			return False
+
+		# Accepted: build the reference with gawk on libyaul's ip.sx, then swap in the expected field.
+		awk_values = dict(values)
+		awk_program = substitute_awk_values(awk_program_template, awk_values)
+
+		ip_sx_path = os.path.join(libyaul_dir, 'libyaul', 'ip', 'ip.sx')
+		if not os.path.isfile(ip_sx_path):
+			alt_path = os.path.join(libyaul_dir, 'share', 'yaul', 'ip', 'ip.sx')
+			if os.path.isfile(alt_path):
+				ip_sx_path = alt_path
+			else:
+				raise FileNotFoundError(f"ip.sx not found in {libyaul_dir}")
+
+		expected_output_path = os.path.join(tmp_dir, 'expected.sx')
+		run_gawk(awk_program, ip_sx_path, expected_output_path)
+
+		with open(expected_output_path, 'r', encoding='utf-8') as f:
+			expected_text = f.read()
+		expected_lines = strip_assembler_comments_and_whitespace(expected_text)
+
+		# Find the product ID line in the reference and replace it with the expected field.
+		padded_libyaul_id = LIBYAUL_PRODUCT_ID.ljust(PRODUCT_ID_WIDTH)
+		ref_line = '.ascii "' + padded_libyaul_id + '"'
+		count = sum(1 for l in expected_lines if l == ref_line)
+		if count != 1:
+			print(f"FAIL {case_name}: expected exactly one line {ref_line!r} in the reference, found {count}")
+			return False
+		expected_lines = [('.ascii "' + expected_field + '"') if l == ref_line else l for l in expected_lines]
+
+		our_output_path = os.path.join(tmp_dir, 'our.sx')
+		run_cmake_make_ip(janus_ip_sx, our_output_path, binary_path, values)
+
+		with open(our_output_path, 'r', encoding='utf-8') as f:
+			our_text = f.read()
+		our_lines = strip_assembler_comments_and_whitespace(our_text)
+
+		max_len = max(len(expected_lines), len(our_lines))
+		for i in range(max_len):
+			exp_line = expected_lines[i] if i < len(expected_lines) else None
+			our_line = our_lines[i] if i < len(our_lines) else None
+			if exp_line != our_line:
+				print(f"FAIL {case_name}: line {i + 1}: expected {exp_line!r} got {our_line!r}")
+				return False
+
+		print(f"ok   {case_name}")
+		return True
+	finally:
+		for f in os.listdir(tmp_dir):
+			os.unlink(os.path.join(tmp_dir, f))
+		os.rmdir(tmp_dir)
+
+
+def run_product_id_cases(libyaul_dir, janus_ip_sx, awk_program_template):
+	"""Run the product ID cases; returns True when every case passed."""
+	cases = [
+		("product-id-janus", "JANUS", "JANUS     "),
+		("product-id-ten", "ABCDEFGHIJ", "ABCDEFGHIJ"),
+		("product-id-eleven", "ABCDEFGHIJK", None),
+		("product-id-empty", "", None),
+		("product-id-spaces", "   ", None),
+		("product-id-quote", 'A"B', None),
+		("product-id-backslash", 'A\\B', None),
+		("product-id-non-ascii", 'T-\u00c9', None),
+		("product-id-tab", 'A\tB', None),
+	]
+
+	all_passed = True
+	for case_name, product_id, expected_field in cases:
+		try:
+			if not _run_product_id_case(case_name, product_id, expected_field, libyaul_dir, janus_ip_sx, awk_program_template):
+				all_passed = False
+		except Exception as e:
+			print(f"FAIL {case_name}: {e}")
+			all_passed = False
+
+	return all_passed
 
 
 def main():
@@ -538,6 +662,9 @@ def main():
 		except Exception as e:
 			print(f"FAIL {case_name}: {e}")
 			all_passed = False
+
+	if not run_product_id_cases(libyaul_dir, janus_ip_sx, awk_program_template):
+		all_passed = False
 
 	sys.exit(0 if all_passed else 1)
 

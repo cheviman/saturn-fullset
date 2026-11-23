@@ -23,8 +23,8 @@ panic() {
     exit "${2}"
 }
 
-if [ ${#} != 10 ]; then
-    printf -- "Usage: %s %s\\n" "${PROGNAME}" "1st-ready-binary version release-date areas peripherals title master-stack-addr slave-stack-addr 1st-read-addr 1st-read-size" >&2
+if [ ${#} != 10 ] && [ ${#} != 11 ]; then
+    printf -- "Usage: %s %s\\n" "${PROGNAME}" "1st-ready-binary version release-date areas peripherals title master-stack-addr slave-stack-addr 1st-read-addr 1st-read-size [product-id]" >&2
     exit 2
 fi
 
@@ -67,6 +67,21 @@ IP_SLAVE_STACK_ADDR=${8}
 IP_1ST_READ_ADDR=${9}
 # Sanitize for integer value
 IP_1ST_READ_SIZE="${10}"
+# Sanitize for string: the product ID (#167), padded or cut to its 10 bytes. JANUS, no game's, when
+# not given: libyaul's ip.sx fixed T-99901G, a real disc's (sdk/cmake/saturn.cmake says why it matters)
+IP_PRODUCT_ID="${11:-JANUS}"
+# Checked as saturn_make_ip.cmake checks it, not cut: 1 to 10 printable ASCII characters, not all
+# spaces, no quote or backslash (they would end or escape the awk string below)
+case "${IP_PRODUCT_ID}" in
+    *[!" "-~]*|*\"*|*\\*|"")
+        panic "Invalid product ID \`${IP_PRODUCT_ID}' (1 to 10 printable ASCII characters, no quote or backslash)" 1
+        ;;
+esac
+case "${IP_PRODUCT_ID}" in
+    *[!" "]*) ;;
+    *) panic "Invalid product ID: all spaces" 1 ;;
+esac
+[ ${#IP_PRODUCT_ID} -le 10 ] || panic "Invalid product ID \`${IP_PRODUCT_ID}' (${#IP_PRODUCT_ID} characters, the field holds 10)" 1
 
 OUTPUT_PATH=$(dirname "${1}")
 
@@ -85,7 +100,8 @@ if [ ${IP_1ST_READ_SIZE} -lt 0 ]; then
     fi
 fi
 
-(awk '/\.ascii \"\$VERSION\"/ { sub(/\$VERSION/, "'"${IP_VERSION}"'"); }
+(awk '/\.ascii \"\$PRODUCT_ID\"/ { printf ".ascii \"%-10.10s\"\n", "'"${IP_PRODUCT_ID}"'"; next; }
+      /\.ascii \"\$VERSION\"/ { sub(/\$VERSION/, "'"${IP_VERSION}"'"); }
       /\.ascii \"\$RELEASE_DATE\"/ { sub(/\$RELEASE_DATE/, "'"${IP_RELEASE_DATE}"'"); }
       /\.ascii \"\$AREAS\"/ { printf ".ascii \"%-10.10s\"\n", "'"${IP_AREAS}"'"; next; }
       /\.ascii \"\$PERIPHERALS\"/ { printf ".ascii \"%-16.16s\"\n", "'"${IP_PERIPHERALS}"'"; next; }

@@ -1,3 +1,6 @@
+# The product ID is optional (#167): JANUS, no game's, as saturn_add_disc's default.
+IP_PRODUCT_ID?= JANUS
+
 ifeq ($(strip $(IP_VERSION)),)
   $(error Undefined IP_VERSION)
 endif

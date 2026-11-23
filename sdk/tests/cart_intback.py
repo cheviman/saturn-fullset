@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
 Name:         cart_intback.py
-Description:  Builds sdk/tests/cartcode and runs its disc on the native emulator with no cartridge and with each
-              --cart backup cartridge (issue #156): the program reads OREG8 through INTBACK and the cartridge's ID
-              register on the A-bus, and this script checks OREG8 is the two-bit cartridge code and the ID is the
-              cartridge's own byte.
-Version:      0.1.0
+Description:  Builds sdk/tests/cartcode and runs its disc on the native emulator with no cartridge, with each
+              --cart backup cartridge, and with the slot the disc's own product ID leaves (issue #156, #167): the
+              program reads OREG8 through INTBACK and the cartridge's ID register on the A-bus, and this script
+              checks OREG8 is the two-bit cartridge code and the ID is the cartridge's own byte.
+Version:      0.2.0
 Created:      23-11-2026
 Modified:     23-11-2026
 Author:       Sebastian Toyos
@@ -19,8 +19,8 @@ never against a run's. The marker is checked first: a record without it is a pro
 
 The test runs as the SMEM test does (smem_intback.py): the emulator and the BIOS come from sdk/tests/emulator.ini, and
 --emulator, --config, --bios and --bios-dir override it. htmlsaturn has no --cart (it stays fixed as the reference
-since 22-11-2026) and puts in the slot what the disc's serial asks for, the 1 MB RAM cart here, so against it no case
-runs.
+since 22-11-2026) and puts in the slot what the disc's serial asks for, which for a Janus disc is now nothing (#167),
+but it still has no --cart, so no case runs there.
 
     py sdk/tests/cart_intback.py <repository's build of the sdk> [--emulator native|htmlsaturn|PATH] [--config INI]
         [--bios us|eur|jp|PATH] [--bios-dir DIR] [--keep <folder>]
@@ -59,13 +59,22 @@ CTG_BITS = 0x03       # OREG8: CTG1 and CTG0 in bits 1-0, bits 7-2 at 0 (ST-169-
 #? CART_CTG_UNMEASURED): 0, what Ymir, Mednafen and Yabause report. A console with each cartridge settles it.
 CTG_UNMEASURED = 0x00
 
-# Each case: its name, the --cart option, the OREG8 the program must read, and the ID register's byte (None: not
-# checked, the empty slot's open bus has no source). The empty slot is --cart none, not the slot the disc's serial
-# leaves: every Janus disc carries the product ID T-99901G (libjanus/ip/ip.sx), which the native's table of games
-# gives the 1 MB RAM cart.
+#? The 1 MB RAM cart's ID register byte, emu/src/cart/cart.cpp's CART_SPECS (Yabause's and Mednafen's, which agree;
+#? cart.h), not a manual Sebas allows.
+RAM_1M_ID = 0x5A
+
+# The name of the case whose ID reading the disc-serial case must equal.
+SAME_AS_EMPTY_SLOT = "empty-slot"
+
+# Each case: its name, the --cart option (None: pass no --cart argument), the OREG8 the program must read, and the ID
+# register's byte (None: not checked, the empty slot's open bus has no source; SAME_AS_EMPTY_SLOT: must equal the
+# ID byte the empty-slot case read and must not be RAM_1M_ID). The empty slot is --cart none, not the slot the disc's
+# serial leaves: since #167, Janus discs carry IP_PRODUCT_ID (JANUS), an ID no game uses, so the native's table of
+# games (CART_GAMES) puts no cartridge in the slot for a Janus disc.
 #? The IDs are Yabause's and Mednafen's, which agree (cart.h, #150), not a manual Sebas allows.
 CASES = [
 	("empty-slot", "none", CTG_UNMEASURED, None),
+	("disc-serial", None, CTG_UNMEASURED, SAME_AS_EMPTY_SLOT),
 	("backup-4m", "backup-4m", CTG_UNMEASURED, 0x21),
 	("backup-8m", "backup-8m", CTG_UNMEASURED, 0x22),
 	("backup-16m", "backup-16m", CTG_UNMEASURED, 0x23),
@@ -179,10 +188,11 @@ def main():
 				"serial, so no case runs")
 
 		failed = False
+		read_ids = {}
 		for name, cart, expect_ctg, expect_id in cases:
 			out = base / f"run-{name}"
 			out.mkdir(parents=True, exist_ok=True)
-			extra = ["--cart", cart]
+			extra = ["--cart", cart] if cart is not None else []
 			code, lines, stderr = framecheck.run_emulator(run, cue, FRAMES, out / "frame.png", None, out / "dump",
 				extra_args=extra)
 			if code not in (0, 1):
@@ -196,7 +206,22 @@ def main():
 				print(f"FAIL: {name}: no vdp2-vram.bin of {VDP2_VRAM_SIZE} bytes in the dump")
 				failed = True
 				continue
-			fails, shown = check_record(name, dump[offset:offset + RECORD_SIZE], expect_ctg, expect_id, done_marker)
+			record = dump[offset:offset + RECORD_SIZE]
+			fails, shown = check_record(name, record, expect_ctg, None, done_marker)
+			done = int.from_bytes(record[4:8], "big")
+			if done == done_marker:
+				read_ids[name] = record[2]
+			if isinstance(expect_id, str):
+				ref_name = expect_id
+				cart_id = record[2]
+				if ref_name not in read_ids:
+					fails.append(f"FAIL: {name}: the {ref_name} case read no ID to compare with")
+				elif cart_id == RAM_1M_ID:
+					fails.append(f"FAIL: {name}: the ID register gives 0x{cart_id:02X}, the 1 MB RAM cart's: the "
+						"disc's product ID still asks for it")
+				elif cart_id != read_ids[ref_name]:
+					fails.append(f"FAIL: {name}: the ID register gives 0x{cart_id:02X}, not 0x{read_ids[ref_name]:02X} "
+						f"as with the slot empty")
 			for line in fails:
 				print(line)
 			if shown:
@@ -207,7 +232,8 @@ def main():
 			return 1
 		if not cases:
 			return 0
-		print("cart_intback: OREG8 carries only the cartridge code, the ID register the cartridge's byte")
+		print("cart_intback: OREG8 carries only the cartridge code, the ID register the cartridge's byte, and a "
+			"Janus disc's own product ID leaves the slot empty (#167)")
 		return 0
 	finally:
 		if not keep:

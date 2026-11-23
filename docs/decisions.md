@@ -851,6 +851,25 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     since it read DIE once at the start of the frame. On the ten test discs (BIOS 1.00a (U)) the 1200-frame
     traces and the 37 frames are #165's; a probe (not in the repo, no control of its own) found no plot of
     those 1200 frames where the register's three bits differ from the latch.
+- **A Janus disc's product ID is `saturn_add_disc`'s `IP_PRODUCT_ID`, `JANUS` by default** (23-11-2026, #167).
+  libyaul's `ip.sx` fixed `T-99901G`, Real Bout Garou Densetsu's demo, which the native's table of games
+  (`cart.cpp`'s `CART_GAMES`, from Mednafen's database) gives the 1 MB RAM cart: every Janus disc ran with a
+  cartridge in the slot that a console with nothing in it doesn't have (#156 found it).
+  - `ip.sx` holds `$PRODUCT_ID`; `saturn_make_ip.cmake` fills it padded with spaces to the field's 10 bytes (0x20,
+    between the manufacturer ID and the version, as `ip.sx` lays the header out) and stops the build for an ID
+    that is not 1 to 10 printable ASCII characters (0x20-0x7E), is all spaces, or holds a quote or a backslash.
+    It is checked, not cut as make-ip cuts the areas and peripherals: a cut ID names another product in silence.
+    What the console itself takes in the field is in no manual Sebas allows (`#?` in the script).
+  - `JANUS` is no game's: not in `CART_GAMES`, and with no digit it has the form of no retail ID (`T-nnnnnX`,
+    `MK-nnnnn`, `GS-nnnn`, digits only). libyaul's old Makefile route (make-ip, `ip.bin.mk`) takes it as an
+    optional eleventh argument with the same default and refuses the same IDs (dash and bash, measured), so
+    `ip.sx` doesn't reach the assembler with the token in it. The make files still pass every IP field inside
+    double quotes unescaped, as libyaul's did: a quote in the Makefile's value breaks the command before make-ip.
+  - With `T-99901G` given, `saturn_make_ip.cmake` still writes libyaul's `ip.sx` line for line
+    (`sdk/tests/make_ip.py`, its 12 cases); 9 new cases check the field and the refusals, and fail against the
+    tree before the change, where the 12 pass.
+  - `sdk/tests/cart_intback.py` runs the cartcode disc also with no `--cart`: its ID register reads 0x00, the
+    empty slot's; against the build before it reads 0x5A, the 1 MB RAM cart's, and the case fails.
 
 ## Hardware on the bench
 

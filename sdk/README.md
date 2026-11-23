@@ -273,7 +273,10 @@ cd mygame
 A program includes `<janus.h>`. `saturn_add_disc` does what libjanus's make files do: it compiles
 with libjanus's flags and specs, links with its crt0 and linker script, makes the IP.BIN from its
 `ip.sx`, and writes the `.iso` and `.cue`. Its other arguments (`IP_VERSION`, `IP_AREAS`,
-`FILES`...) are in [`cmake/saturn.cmake`](cmake/saturn.cmake). Options a program adds with
+`FILES`...) are in [`cmake/saturn.cmake`](cmake/saturn.cmake). `IP_PRODUCT_ID` is the disc's product
+ID, 1 to 10 printable ASCII characters (anything else stops the build); without it a disc carries `JANUS`,
+which no game uses, so an emulator that picks a cartridge by the product ID, as the native does, leaves the
+slot empty (#167). Options a program adds with
 `target_compile_options` after `saturn_add_disc` come after libjanus's on its compile line, so its own
 `-O` is the one in effect; a program that sets none is built with libjanus's Release flags (`-O2`), or
 Debug's (`-Og`). A C++ program (`.cpp`, `.cxx`, `.cc` or `.C` sources) is linked with gcc, as
