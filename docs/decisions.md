@@ -1010,6 +1010,20 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     `m68k_counter.py`'s structure. libyaul's PR #110 (an SCSP register map) was looked at: closed, SH-2 only (it
     includes `assert.h` and `sys/cdefs.h`), not taken.
 
+- **A delayed branch costs its own states and its slot instruction's** (23-11-2026, #172). Native only. The SH7604
+  manual gives every instruction its execution states, a delay slot's included (tables 2.12-2.17, pp. 35-41): BRA
+  is 2 and the NOP in its slot 1 more. `Sh2::jumpDelayed` ran the slot without charging it, so every BRA, BSR,
+  BRAF, BSRF, JMP, JSR, RTS, RTE and taken BT/S or BF/S cost the native the slot's states less than the console;
+  the CPU's clock, which the frame, the scheduler, the FRT and the WDT run on, fell behind by about one cycle a
+  delayed branch. #114's calibrated loops found it: DT; NOP x4; BF/S; NOP is 8 cycles an iteration by the tables
+  and DT; BRA; NOP; BRA; NOP; BF/S; NOP 10, and the native's FRT measured 7.00 for both, on the master and the
+  slave. `jumpDelayed` now adds `SH2_CYCLES[slot]`; undefined code in a slot is charged as `step()` charges it
+  outside one. htmlsaturn keeps the old count (it stays fixed), so `emu/tests/sh2/differential.cpp`, whose cases
+  htmlsaturn exports, expects the slot NOP's state on top of htmlsaturn's for a delayed branch that runs its slot
+  (`slotRuns`): 215,008 of 215,008 pass, and against the core before 34,026 fail, all of them delayed branches.
+  Every disc's timing moves: on the ten test discs (BIOS 1.00a (U)) the ten 1200-frame traces differ, and 22 of
+  the 37 frames show the same scene at another moment (none breaks; the three runs with no image are the same
+  three).
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
