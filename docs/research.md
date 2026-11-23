@@ -58,6 +58,24 @@ ones depend on SGL.
 - **ODEs:** Rhea/Phoebe (2015), Fenrir, MODE and Satiator (2020), **SAROO** (2023). SAROO is the
   only open one (tpunix, fork deadpahn/SAROO-FW) and the cheapest, but with the worst compatibility,
   and each firmware breaks games because it has no regression tests.
+- **SAROO, the whole of it** (tpunix/SAROO, read 23-11-2026): GPL-3.0 (the notice is from 08-11-2026),
+  last change 08-11-2026, releases up to v0.9 (12-02-2026). It holds everything: the board (`HW/`,
+  Altium Designer 14: schematics, PCB and PDFs; v1.2, v1.1 in `old/`), the FPGA (`FPGA/`, Quartus 14,
+  an EP4CE6 that is the CD block's bus interface), the MCU firmware (`Firm_MCU/`, Keil MDK5, an
+  STM32H750 at 400 MHz that answers the CD block's commands from the SD card), the SH-2 side's menu
+  and loader (`Firm_Saturn/`) and tools. It sits in the cartridge slot, replaces the console's CD
+  block and is also a 1 MB / 4 MB RAM cart. `doc/SAROO技术点滴.txt` has the card's registers (ID
+  0x5253 "SR" at 0x25807000, the STM32 side at 0x60000000), the A-bus timing it measured and the SDRAM
+  map. **`Firm_Saturn/sega/` holds Sega's IP.BIN pieces** (`sys_sec.bin`, the area codes,
+  `sys_init.bin`): Sega material, which never enters this repo; the rest is tpunix's own.
+  - **Multi-sector reads, checked in the code** (the claim came from a tweet, 21-11-2026): the
+    FPGA's FIFO is 2048 words of 16 bits (`FPGA/cdcfifo.v`, two 2048-byte sectors, underflow
+    checking on); `trans_start` loads one sector and `trans_handle`, on the FIFO's interrupt, the
+    next (`Firm_MCU/Saturn/saturn_cdc.c`), so a Get Then Delete Sector Data (0x63) of N sectors
+    depends on the MCU keeping ahead of the SH-2's reads; End Data Transfer (0x06) deletes all N
+    sectors asked for, read or not. SAROO's own `cdc_read_sector` (`Firm_Saturn/cdblock.c`) asks
+    0x63 for one sector at a time. That the SH-2 outruns the MCU is not measured: it waits for the
+    board.
 - **Wi-Fi:** the **Fenrir carries an ESP32** and, in beta, boots games from a network share (2.4 GHz
   only, connection problems).
 - **Dev carts:** Antime's USB cart (open, andersm/usbcart, unchanged since 2020) and the Pseudo
@@ -138,6 +156,7 @@ ones depend on SGL.
 - diehard-stv-decomp: https://github.com/dnb4ever/diehard-stv-decomp
 - tgm2p-decomp: https://github.com/masonc15/tgm2p-decomp
 - Ymir: https://emulation.gametechwiki.com/index.php/Ymir
+- SAROO: https://github.com/tpunix/SAROO (board, FPGA and both firmwares, GPL-3.0)
 - SAROO-FW: https://github.com/deadpahn/SAROO-FW — review: https://www.timeextension.com/reviews/saroo-a-usd60-sega-saturn-flash-cart-thats-worth-every-penny
 - ODE comparisons: https://retrorgb.com/sega-saturn-ode-comparison.html and https://www.segasaturnshiro.com/2025/06/17/sega-saturn-ode-comparison-chart
 - Fenrir over Wi-Fi: https://www.segasaturnshiro.com/2025/03/13/fenrir-game-streaming-via-wifi-smb-beta-fw/
