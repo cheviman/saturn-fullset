@@ -531,7 +531,9 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   address; the "on-chip I/O space" of the PC-relative and TAS.B rows is the I/O partition (A31-A29 = 111,
   table 8.2, p. 216); a misaligned access is still made with the bytes at its address (the manual: its data
   "cannot be guaranteed", 2.2.2, p. 18); the exception costs TRAPA's 8 states, the only exception time the
-  manual gives; PREF @Rn, not an SH7604 code, stays a no-op until the console says. Measured, BIOS 1.00a (U):
+  manual gives; PREF @Rn, not an SH7604 code, stayed a no-op until the console said: it is undefined code (vector
+  4, its own address; #161's disc, below) and the native takes it so since #163, so the differential no longer
+  compares the 64 cases sh2.js ran as a no-op (it counts them apart). Measured, BIOS 1.00a (U):
   no address error and no undefined code in 1200 frames of the nine test discs; Sonic 3D Blast stays
   htmlsaturn's for 1200 frames, Sega Rally Championship Plus is byte for byte the build before (htmlsaturn's to
   frame 863, #149's departure at 864), and the other seven discs too. The 11,768 codes sh2.js halts on, the
@@ -564,7 +566,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     Row 15 (byte write to H'FFFFFFF0) and row 17 (word read at an odd address in BRA's delay slot): R6 = 2, two
     instructions late, the PC after them. TAS.B is on time (R6 = 0). The native takes all of them at once.
   - **PREF @Rn (0x0n83) is undefined code**: vector 4, its own address (H'060043BE in 0.1.0, H'0600446E in
-    0.2.0). The native runs it as a no-op.
+    0.2.0). The native ran it as a no-op; since #163 it takes it as the console does.
   - **TAS.B to H'E0003000, in the I/O partition outside the on-chip modules, hangs the console**: 0.1.0 stopped
     at "40>", no handler ran. TAS.B to a module register (H'FFFFFE03) takes vector 9. So table 4.6's "on-chip I/O
     space" includes the modules, and the rest of the partition is not an address error on the console; the
