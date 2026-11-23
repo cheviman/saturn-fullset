@@ -235,6 +235,7 @@ LIB_SRCS+= \
 	scu/bus/a/cs2/cd-block/cd-block_init.c \
 	\
 	scu/bus/b/scsp/scsp_init.c \
+	scu/bus/b/scsp/scsp_sound.c \
 	\
 	scu/bus/b/vdp/vdp-internal.c \
 	scu/bus/b/vdp/vdp1_cmdt.c \
@@ -416,7 +417,8 @@ INSTALL_HEADER_FILES+= \
 	./scu/bus/a/cs0/usb-cart/usb-cart/:map.h:janus/usb-cart/
 
 INSTALL_HEADER_FILES+= \
-	./scu/bus/b/scsp/:scsp.h:janus/
+	./scu/bus/b/scsp/:scsp.h:janus/ \
+	./scu/bus/b/scsp/scsp/:sound.h:janus/scsp/
 
 INSTALL_HEADER_FILES+= \
 	./scu/bus/b/vdp/:vdp.h:janus/ \

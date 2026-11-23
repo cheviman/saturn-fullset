@@ -1,10 +1,12 @@
 # Name:         saturn_m68k.cmake
 # Description:  saturn_add_m68k_program(): a program for the SCSP's 68EC000, built with m68k-elf-gcc into a
 #               flat binary that starts at sound RAM 0, vectors first; saturn_embed_m68k_program(): that
-#               binary inside an SH-2 program, which copies it into sound RAM. No shell.
-# Version:      0.2.0
+#               binary inside an SH-2 program, which copies it into sound RAM; saturn_add_sound_driver():
+#               Janus's 68000 sound driver (sdk/sound) inside an SH-2 program, for libjanus's scsp_sound_*
+#               API (#106). No shell.
+# Version:      0.3.0
 # Created:      21-11-2026
-# Modified:     21-11-2026
+# Modified:     23-11-2026
 # Author:       Sebastian Toyos
 
 #   saturn_add_m68k_program(<name>
@@ -22,6 +24,12 @@
 # and it is called from the folder that made <program>. The binary goes in the program's .rodata as a builtin
 # asset, between the symbols <name>_m68k and <name>_m68k_end (extern const uint8_t[] in C), and the program
 # copies it into sound RAM before SMPC's SNDON.
+#
+#   saturn_add_sound_driver(<program>)
+#
+# Builds Janus's sound driver (sdk/sound, installed in share/janus/sound) for <program> and puts it in the
+# program's .rodata between janus_sound_driver_m68k and janus_sound_driver_m68k_end, which scsp_sound_init()
+# copies into sound RAM. Called from the folder that made <program>, as saturn_embed_m68k_program.
 #
 # The 68k toolchain is looked for in SATURN_M68K_TOOLCHAIN (a CMake variable or an environment variable),
 # and by default where janus-build-scripts' crosstool-ng configuration installs it (CT_PREFIX_DIR):
@@ -159,4 +167,31 @@ function(saturn_embed_m68k_program program name)
 	# object depends on the binary, so a changed 68k program is linked in again.
 	_saturn_builtin_asset(saturn_embed_m68k_program ${program} "${_bin}" ${name}_m68k)
 	add_dependencies(${program} ${name})
+endfunction()
+
+function(saturn_add_sound_driver program)
+	if(NOT TARGET ${program})
+		message(FATAL_ERROR "saturn_add_sound_driver: no program '${program}' (saturn_add_disc makes it)")
+	endif()
+	if(NOT SATURN_JANUS_STAGE)
+		message(FATAL_ERROR "saturn_add_sound_driver(${program}): SATURN_JANUS_STAGE is not set: the driver "
+			"reads the mailbox's layout from Janus's scsp/sound.h")
+	endif()
+	# The driver's sources: sdk/sound in the repository, share/janus/sound in an installed Janus, both beside
+	# this file's folder.
+	get_filename_component(_sound "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../sound" ABSOLUTE)
+	# One driver per program, built in the program's folder: a custom command's output reaches a target of
+	# another folder only through Ninja, and a 1.5 KB program costs nothing to build twice.
+	set(_driver ${program}_sound_driver)
+	saturn_add_m68k_program(${_driver}
+		SOURCES "${_sound}/vectors.sx" "${_sound}/driver.c"
+		INCLUDE_DIRECTORIES "${_sound}" "${SATURN_JANUS_STAGE}/include/janus")
+	# scsp/sound.h is read from the stage, which janus_stage fills; an installed Janus has no such target.
+	if(TARGET janus_stage)
+		add_dependencies(${_driver} janus_stage)
+	endif()
+	get_target_property(_bin ${_driver} SATURN_M68K_BINARY)
+	# The symbols scsp_sound_init() copies from (libjanus's scsp_sound.c): one name for every program.
+	_saturn_builtin_asset(saturn_add_sound_driver ${program} "${_bin}" janus_sound_driver_m68k)
+	add_dependencies(${program} ${_driver})
 endfunction()

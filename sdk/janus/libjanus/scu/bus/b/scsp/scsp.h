@@ -5,10 +5,82 @@
  * Israel Jacquez <mrkotfw@gmail.com>
  */
 
+/**
+ *    The sound API (#106): Sebastian Toyos, 23-11-2026. The SH-2's side of Janus's 68000 sound driver
+ *    (sdk/sound): it loads the driver into sound RAM and starts the 68000, copies samples after it, and
+ *    sends it commands through the mailbox in sound RAM (scsp/sound.h). The SH-2 writes no slot register:
+ *    the driver does.
+ *
+ *    A program that calls scsp_sound_init() embeds the driver with saturn_add_sound_driver(<program>)
+ *    (sdk/cmake/saturn_m68k.cmake); without it the link stops at janus_sound_driver_m68k.
+ */
+
 #ifndef _JANUS_SCSP_H_
 #define _JANUS_SCSP_H_
 
+#include <sys/cdefs.h>
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include <scsp/sound.h>
+
 __BEGIN_DECLS
+
+/* What the scsp_sound_* calls return: 0, or one of these. */
+#define SCSP_SOUND_OK			0
+#define SCSP_SOUND_ERROR_NO_ROOM	(-1)	/* the sample doesn't fit in the sound RAM left */
+#define SCSP_SOUND_ERROR_ARGUMENT	(-2)	/* a value out of its range, or a sample the call can't take */
+#define SCSP_SOUND_ERROR_QUEUE_FULL	(-3)	/* SCSP_SOUND_QUEUE_LENGTH - 1 commands wait already */
+#define SCSP_SOUND_ERROR_NOT_LOADED	(-4)	/* scsp_sound_init() was not called */
+
+/* The most samples one slot plays: LSA and LEA are 16-bit counts of samples from SA (ST-077-R2 p. 37). A longer
+ * sample is refused by scsp_sound_play(); playing one in parts is #175. */
+#define SCSP_SOUND_SAMPLES_MAX		0x10000
+
+/* A sample in sound RAM, as scsp_sound_sample_load() left it. */
+typedef struct scsp_sound_sample {
+	uint32_t address;	/* byte address in sound RAM, even */
+	uint32_t length;	/* in samples */
+	bool pcm8b;		/* 8-bit samples; 16-bit if false */
+} scsp_sound_sample_t;
+
+/* How a slot plays a sample. */
+typedef struct scsp_sound_play {
+	int8_t oct;		/* -8 to 7: the octave (ST-077-R2 p. 73) */
+	uint16_t fns;		/* 0 to 1023: with oct, the rate is 2^oct * (1024 + fns) / 1024 of the
+				 * sample's own; 0 and 0 play it as it was sampled */
+	uint8_t level;		/* TL: 0 the loudest, each step about 0.4 dB down (p. 72, Table 4.18) */
+	uint8_t pan;		/* DIPAN: 0 the centre, 0x01-0x0F the right (the left down 3 dB a step, 0x0F
+				 * none of it), 0x11-0x1F the left (p. 86, Table 4.28) */
+	bool loop;		/* loop from loop_start to the end; one pass if false */
+	uint16_t loop_start;	/* in samples from the sample's start; with loop, the sample's last sample is
+				 * the loop's first again (p. 38: the data at LSA and at LEA are the same) */
+} scsp_sound_play_t;
+
+/* Stops the 68000 (SMPC's SNDOFF), sets MEM4MB and MVOL, copies the driver into sound RAM from address 0 and
+ * starts the 68000 (SNDON). Every sample loaded before is forgotten: sound RAM after the driver is free again. */
+void scsp_sound_init(void);
+
+/* Bytes of sound RAM left for samples. 0 before scsp_sound_init(). */
+uint32_t scsp_sound_free_get(void);
+
+/* Copies length samples from data (8-bit: bytes; 16-bit: words, as the SCSP reads them, data 2-aligned)
+ * into sound RAM after the driver and what was loaded before, and fills sample. A sample that doesn't fit
+ * returns SCSP_SOUND_ERROR_NO_ROOM, and nothing is copied or taken. */
+int32_t scsp_sound_sample_load(scsp_sound_sample_t *sample, const void *data, uint32_t length, bool pcm8b);
+
+/* Queues a command for the driver: play sample on slot (0 to 31), stop slot, or set slot's level and pan.
+ * They return before the driver executes them; SCSP_SOUND_ERROR_QUEUE_FULL if the queue has no room. */
+int32_t scsp_sound_play(uint8_t slot, const scsp_sound_sample_t *sample, const scsp_sound_play_t *play);
+int32_t scsp_sound_stop(uint8_t slot);
+int32_t scsp_sound_level_set(uint8_t slot, uint8_t level, uint8_t pan);
+
+/* The commands the driver has executed since scsp_sound_init(), modulo 65536 (the mailbox's DONE). */
+uint16_t scsp_sound_done_get(void);
+
+/* Waits until the driver has taken every queued command off the queue. */
+void scsp_sound_sync(void);
 
 __END_DECLS
 
