@@ -125,6 +125,19 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/layer2d/layer2d.py build/sdk/tests/layer2d/layer2d_fill.cue --fill 2001
    ```
 
+   The fades and windows test (#127) draws one scene of `tests/fx/scenes.h` a disc, `fx_0` to `fx_28`: a
+   striped cell plane with a sprite over it, and in each scene a step of a fade to black or to white
+   (`fade.h`), W0, W1, the sprite window or the line window hiding the plane or the sprite, inside or
+   outside, joined by OR or AND (`window.h`), or the back screen a colour a line (`back_lines.h`).
+   `fx.py` works out each frame from `scenes.h` alone, by the VDP2 manual's rules, and compares it dot by
+   dot, 8 bits a channel. The control disc draws scene 9 with W0 one dot wider, and the script must fail
+   on that column only:
+
+   ```
+   py sdk/tests/fx/fx.py build/sdk/tests/fx
+   py sdk/tests/fx/fx.py build/sdk/tests/fx --control wider --expect-fail "columns 200, lines"
+   ```
+
    libmic3d's test (#109) draws `tests/mic3d/scene.h` with libmic3d: six meshes (untextured, textured,
    Gouraud, one past the far level, one off screen, one across the screen's side), one disc for each of
    the three frames in `scene_frames`. `mic3d.py` projects the scene in floating point
