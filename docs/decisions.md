@@ -518,26 +518,25 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   MSB). Text and not a binary stream: a diff or a grep reads it, a test parses it in one line, and naming
   the CPU on each line keeps master and slave apart in one file. A character TE cut short is not
   written: it never left whole. The native only: htmlsaturn stays as it is.
-- **The native SH-2 takes the exceptions of a program's error, as the SH7604 manual's section 4 says**
-  (22-11-2026, #72). htmlsaturn reads and writes misaligned words and longwords as they come and halts the
-  CPU on undefined code; the native now takes vector 9 for the CPU's accesses of table 4.6 (p. 71), vector
-  10 for the DMAC's (with AE set, both channels stopped and the faulty transfer counted, 9.2.7, p. 243 and
-  p. 283), vector 4 for undefined code and vector 6 for undefined code or a PC-rewriting instruction in a
-  delay slot (4.5.3 and 4.5.4, pp. 74-75), stacking SR and the PC of table 4.11 (p. 76) and leaving IMASK as
-  it is (4.1.2, p. 66). An address error waits for the instruction's end and, in a delay slot, for the
-  branch's (table 4.10, 4.6.1, p. 75); one raised while an address error stacks is not accepted (4.8.3,
-  p. 77). htmlsaturn stays as it is, so the native departs from it wherever a program errs. Choices the
-  manual leaves open, each marked `//?` in `sh2.cpp`: the PC stacked for a fetch at an odd address is that
-  address; the "on-chip I/O space" of the PC-relative and TAS.B rows is the I/O partition (A31-A29 = 111,
-  table 8.2, p. 216); a misaligned access is still made with the bytes at its address (the manual: its data
-  "cannot be guaranteed", 2.2.2, p. 18); the exception costs TRAPA's 8 states, the only exception time the
-  manual gives; PREF @Rn, not an SH7604 code, stayed a no-op until the console said: it is undefined code (vector
-  4, its own address; #161's disc, below) and the native takes it so since #163, so the differential no longer
-  compares the 64 cases sh2.js ran as a no-op (it counts them apart). Measured, BIOS 1.00a (U):
-  no address error and no undefined code in 1200 frames of the nine test discs; Sonic 3D Blast stays
-  htmlsaturn's for 1200 frames, Sega Rally Championship Plus is byte for byte the build before (htmlsaturn's to
-  frame 863, #149's departure at 864), and the other seven discs too. The 11,768 codes sh2.js halts on, the
-  ones `export-differential.mjs` leaves out, are exactly the codes outside tables 2.12-2.17 less PREF's 16:
+- **The native SH-2 takes the exceptions of a program's error, as the SH7604 manual's section 4 says** (22-11-2026,
+  #72). htmlsaturn reads and writes misaligned words and longwords as they come and halts the CPU on undefined code;
+  the native now takes vector 9 for the CPU's accesses of table 4.6 (p. 71), vector 10 for the DMAC's (with AE set,
+  both channels stopped and the faulty transfer counted, 9.2.7, p. 243 and p. 283), vector 4 for undefined code and
+  vector 6 for undefined code or a PC-rewriting instruction in a delay slot (4.5.3 and 4.5.4, pp. 74-75), stacking SR
+  and the PC of table 4.11 (p. 76) and leaving IMASK as it is (4.1.2, p. 66). An address error waits for the
+  instruction's end and, in a delay slot, for the branch's (table 4.10, 4.6.1, p. 75); one raised while an address
+  error stacks is not accepted (4.8.3, p. 77). htmlsaturn stays as it is, so the native departs from it wherever a
+  program errs. Choices the manual leaves open, each marked `//?` in `sh2.cpp`: the PC stacked for a fetch at an odd
+  address is that address; the "on-chip I/O space" of the PC-relative and TAS.B rows was the I/O partition (A31-A29 =
+  111, table 8.2, p. 216), and since #164 it is the on-chip modules, as the console says (below); a misaligned access
+  is still made with the bytes at its address (the manual: its data "cannot be guaranteed", 2.2.2, p. 18); the
+  exception costs TRAPA's 8 states, the only exception time the manual gives; PREF @Rn, not an SH7604 code, stayed a
+  no-op until the console said: it is undefined code (vector 4, its own address; #161's disc, below) and the native
+  takes it so since #163, so the differential no longer compares the 64 cases sh2.js ran as a no-op (it counts them
+  apart). Measured, BIOS 1.00a (U): no address error and no undefined code in 1200 frames of the nine test discs;
+  Sonic 3D Blast stays htmlsaturn's for 1200 frames, Sega Rally Championship Plus is byte for byte the build before
+  (htmlsaturn's to frame 863, #149's departure at 864), and the other seven discs too. The 11,768 codes sh2.js halts
+  on, the ones `export-differential.mjs` leaves out, are exactly the codes outside tables 2.12-2.17 less PREF's 16:
   the decoder has no loose code, and the differential, whose registers are aligned, passes as before.
 - **The SH-2 exceptions disc judges a TAS.B that errs without its T bit** (22-11-2026, #161). An address error
   waits for "completion of the executing instruction" (4.3.2, p. 72), so TAS.B still sets T from the byte it
@@ -571,8 +570,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - **TAS.B to H'E0003000, in the I/O partition outside the on-chip modules, hangs the console**: 0.1.0 stopped
     at "40>", no handler ran. TAS.B to a module register (H'FFFFFE03) takes vector 9. So table 4.6's "on-chip I/O
     space" includes the modules, and the rest of the partition is not an address error on the console; the
-    native takes vector 9 for the whole partition. Why it hangs is not measured (//?: a locked bus cycle no
-    device answers, a guess).
+    native took vector 9 for the whole partition; since #164 it takes it for the modules only, and halts on
+    TAS.B to the rest (below). Why it hangs is not measured (//?: a locked bus cycle no device answers, a guess).
   - **T after TAS.B to the data array partition is 0** (the byte read was not 0); the native reads 0 there.
   - **The DMAC's address error comes later**: 0.2.0's row 36 stacks H'0600450C (one NOP after the DMAOR store),
     the native H'06004504 (after the CHCR0 store, as DME was already 1). Not yet a finding: the disc doesn't set
@@ -601,6 +600,18 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   PCs (its former expectation of table 4.11 alone was the native's mistake), adds the two-late write, the slot
   read's two and a second error while one waits, and its controls now run three steps, so an error taken even two
   late would show (they ran one, which could not see one taken at the next boundary).
+- **TAS.B's and the PC-relative reads' "on-chip I/O space" is the on-chip modules, and TAS.B to the rest of the
+  I/O partition halts the CPU** (23-11-2026, #164). Table 4.6 (p. 71) names the space and #72 read it as the
+  whole I/O partition (A31-A29 = 111); the console takes vector 9 for TAS.B to the SCI's TDR (H'FFFFFE03) and
+  hangs on TAS.B to H'E0003000 (#161's disc 0.1.0, no handler ran). So the address error covers H'FFFFFE00 up,
+  and TAS.B to H'E0000000-H'FFFFFDFF stops the CPU with its PC on the TAS.B and the address-error alert's log,
+  as on a bus that never answers. Table 7.3 (p. 135) calls that range reserved, "do not access". Not measured,
+  `//?` in `sh2.cpp`: why it hangs (a guess: the locked read-modify-write of 8.4.4, p. 220, that no device
+  answers); whether the other SH-2 and the DMAC stop too (the native stops only this CPU); the SDRAM mode space
+  (taken with the rest of the partition); what a plain read or write there does. 0.3.0's row 52, the last case
+  of the disc, reads a byte at H'E0003000: a console that hangs there shows "RUN 52>" on the summary line; the
+  native reads the bus as before (H'A0 there) and takes no exception. A PC-relative read outside the modules
+  can't be made on the Saturn (the code would sit in the partition) and is let through as a plain read.
 - **The native VDP2 leaves out a screen its VRAM reads don't feed** (22-11-2026, #130). Every frame,
   `Vdp2::_checkCycles` counts the reads each displayed NBG needs against what the cycle pattern registers
   give it, as ST-058-R2 states them: pattern name reads by reduction (Table 3.2, p. 33), character or
