@@ -6,7 +6,7 @@
  *                  when every judged row is the manual's, red when one is not.
  *    Version:      0.2.0
  *    Created:      22-11-2026
- *    Modified:     22-11-2026
+ *    Modified:     23-11-2026
  *    Author:       Sebastian Toyos
  *
  *    0.2.0, after the console's first photo (US Model 2, SAROO 0.9; docs/decisions.md): case 40 hung the console, so
@@ -195,9 +195,9 @@ static const exc_case_t _cases[] = {
 	// 26-33: undefined code after BSR, JMP, JSR, RTS, BRAF, BSRF, BT/S taken (T = 1) and BF/S taken (after CLRT).
 	SLOT(26), SLOT(27), SLOT(28), SLOT(29), SLOT(30), SLOT(31), SLOT(32),
 	{33, case_33, VEC_SLOT_ILLEGAL, case_33_pc, SR_CASE_T_CLEAR, 0, 0, 0},
-	//? 34: PREF @R1 (0x0183) is not among the SH7604's codes (tables 2.12-2.17); the native takes it as a no-op
-	//? (docs/decisions.md, #72). The console says which: '--' a no-op, '04' with its own address undefined code.
-	//? 0.1.0's photo: 04 at its own address. Left open here, as no manual says it: docs/decisions.md has the photo.
+	//? 34: PREF @R1 (0x0183) is not among the SH7604's codes (tables 2.12-2.17). The console says which: '--' a no-op,
+	//? '04' with its own address undefined code. 0.1.0's and 0.2.0's photos: 04 at its own address, and the native
+	//? follows since #163. Left open here, as no manual says it: docs/decisions.md has the photo.
 	{34, case_34, VEC_NONE, case_34_pc, SR_CASE, 0, 0, F_OPEN},
 	// 35: an aligned DMA transfer ends with TE and no exception (the wait loop's TST leaves T = 0 on TE = 1).
 	{35, case_35, VEC_NONE, NULL, SR_CASE_T_CLEAR, DMA_OBS(0, 0, CHCR_TE), DMA_OBS_MASK, F_NONE | F_OBS | F_DMA},
