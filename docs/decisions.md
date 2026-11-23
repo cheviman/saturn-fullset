@@ -1153,6 +1153,19 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   devices) and tga samples are written on the layer and their frames pass. `sdk/tests/vdp2`: 27 checks, the six
   new ones failing against Janus before.
 
+- **A cue's FILE is read from its path relative to the cue** (23-11-2026, #178). Native only. `filesOfCue`
+  dropped every name's folder and the headless looked the base name up in the cue's folder, as htmlsaturn's
+  `cd.js` does with the flat list of files a browser hands it; a cue that names its tracks in a folder beside it
+  (`FILE "<disc>.audio/01.bin"`, as libyaul's `make-cue` and `satdisc cue` write them) didn't mount. Now the
+  path as written, relative to the cue's folder, first; only when that isn't a file, the base name in the
+  cue's folder in any case, as before; `resolveBin` takes the exact name before the base name, so two files of
+  one base name in two folders are two files. Measured: #108's discs mount (the build before stops with "The
+  .bin the cue asks for is missing: 01.bin"); the traces of nine test discs for 1200 frames (BIOS 1.00a (U))
+  are byte for byte the build before's; the tenth, X-Men vs. Street Fighter, stops on Windows with 0xC0000409
+  before any frame with every build, the one before this change and the main checkout's included, with BIOS
+  1.00a (U) and 1.01 (J): not this change's; on Linux (WSL) it runs its 1200 frames with it (1.01 (J)). The
+  native tests as before (`m68k_differential` the same 3632 cases) on Windows and Linux, and Sega Rally's,
+  Sonic 3D Blast's and Daytona USA C.C.E.'s traces the same on both.
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
