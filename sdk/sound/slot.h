@@ -2,7 +2,7 @@
  *    Name:         slot.h
  *    Description:  The SCSP registers Janus's 68000 sound driver writes, as the 68000 addresses them: the
  *                  slots' words and bits it uses, and the common control register.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      23-11-2026
  *    Modified:     23-11-2026
  *    Author:       Sebastian Toyos
@@ -72,6 +72,14 @@
 #define SCSP_DISDL_FULL			7
 #define SCSP_DIPAN_SHIFT		8
 #define SCSP_DIPAN_MASK			0x001F
+/* The same word's low byte (ST-077-R2 p. 86-87, Tables 4.29 and 4.30): EFSDL, the level of the slot's EFREG or
+ * external input to the DAC (7 at 0 dB, 0 nothing), and EFPAN, where it goes (as DIPAN). Its high byte,
+ * DISDL and DIPAN, is the slot's own (#108). */
+#define SCSP_DIRECT_SLOT_MASK		0xFF00
+#define SCSP_DIRECT_EFFECT_MASK		0x00FF
+#define SCSP_EFSDL_SHIFT		5
+#define SCSP_EFSDL_MASK			0x0007
+#define SCSP_EFPAN_MASK			0x001F
 
 /* The common control register at $400 (ST-077-R2 p. 28-29, Figure 4.3): MEM4MB and MVOL. The SH-2 API writes
  * it before it loads the driver (MEM4MB must be 1 before anything goes into sound memory, p. 5). */

@@ -1194,6 +1194,52 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   checks that need xorriso (passed on Windows, and on Linux (WSL) with xorriso's checks too). `//?` The data track has no postgap before the audio: the CD standards' 2-second
   rule between tracks of two kinds isn't in our documents, and the emulator doesn't need it; to see on a
   burned disc on the console (#1-#3).
+- **Janus plays the disc's audio tracks through the CD block, and the SCSP lets them through by its EFSDL and
+  EFPAN** (23-11-2026, #108). `cd-block.h`: `cd_block_cdda_play(first, last, repeat)`, `cd_block_cdda_pause()`,
+  `cd_block_cdda_stop()` (`cd-block_cdda.c`); `scsp.h`: `scsp_sound_cdda_level_set(channel, level, pan)`.
+  - The CD block plays by itself; its samples go to the SCSP's external input with no CPU and no sound RAM.
+    Play Disc is sent by track and index: from the first track's index 1 to the last's index 99, so the range
+    ends where the subcode says the next track starts, not at its index 1 from the TOC (which would play its
+    pregap). Pause is Seek Disc to 0xFFFFFF, stop is Seek Disc to 0. `//?` No manual in our set describes the
+    CD block's commands: the fields are those Janus's own `cd_block_cmd_disk_play`/`disk_seek` send (libyaul's)
+    and the emulator's CD block reads (after Mednafen's `cdb.c`); repeat 15 forever is the emulator's rule.
+  - No resume: the CD block has no command our sources describe to go on with a range from where it paused,
+    and a play from the paused FAD would repeat from there; the header says pause holds the pickup and the next
+    play starts over.
+  - The level goes through the sound driver (#106), which writes every slot register: a new command, `EFFECT`
+    (mailbox version 2), sets a slot's EFSDL and EFPAN (ST-077-R2 p. 86-87, Tables 4.29 and 4.30), and the
+    driver keeps a shadow of each slot's $16 word so PLAY and LEVEL (its high byte, DISDL and DIPAN) and EFFECT
+    (its low byte) don't clear each other. EXTS0 and EXTS1 are slots 16 and 17's, the CD's left and right:
+    `//?` Table 4.31, which gives them, is a picture our copy lost; the slots are the emulator's, as EFREG 0-15
+    take slots 0-15, and which input is the left is the sector's order (left first) as the emulator reads it.
+    The driver starts with every slot's $16 at 0, so the CD is silent until the program sets its level.
+  - One pickup: a data read while a track plays (`cd_block_sector_read`) stops the track, reads the sector,
+    and leaves the drive paused; the track doesn't come back.
+  - The test: `sdk/tests/cdda` (the program, six discs), `sdk/tests/cdda.py` (builds and runs them),
+    `sdk/tests/cdda_analysis.py` (the analysis). Each disc has a data track and a 4-second audio track of
+    random samples (a seeded LCG, a quarter of full scale). The reference is the track's bytes read back from
+    the image the build wrote (its cue and its file), and the ISO's sector 16 for the read: the output must be
+    those samples, one output sample for each, in order, times a gain fitted block by block (the emulator's mix
+    scale is no value of the manual's), so a dropped, repeated or shifted sample, or the channels swapped, break
+    the stretch. What the manual fixes is checked: a level a step down is 6 dB (10^(-6/20) = 0.501, Table 4.29)
+    and each channel on its own side (Table 4.30). The times are no document's: measured and printed, and held
+    to loose bounds that a command doing nothing breaks.
+  - Measured (native, BIOS 1.01a and 1.00a (U), the same numbers): the play, every one of the 176,400 samples of
+    each channel in order, the gain 1/32768 and steady, the audio 0.94 frames after the command, PLAY for 240
+    frames (the track's 239.76) with the FAD from 367 to 666 (track 2 is 366 to 666), then PAUSE; the repeat,
+    the track twice whole, the second 0.8 frames after the first (a sector's time and the pre-roll, #180), the
+    level a step down 0.50119 of before on both channels; the pause, the audio stopped 0.45 frames after the
+    command, PAUSE until the next play, which starts from the track's first sample, then the stop silences it
+    within a frame and the drive is in STANDBY; the read, the audio stopped with it, the sector the ISO's, the
+    drive in PAUSE after and the track silent; the controls silent (the CD played its 240 frames with no level
+    set; with the levels and no play, never PLAY). The driver executed exactly the level commands sent.
+  - The check's own controls, each a real run checked as what it isn't, all fail: the channels swapped; the
+    track one sample on; the play's audio where the silent control must be silent and the reverse; the play as
+    the repeat and the repeat as the play; the read's audio as the play and the play's as the read; the pause's
+    run with a frame after the stop in PAUSE. Before #180 the repeat and the pause failed (2 samples of zeros).
+  - Windows and Linux (WSL) the same: the six WAVs and the six A.BIN byte for byte, the same lines. Not run on
+    the console (#1-#3); macOS not measured.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

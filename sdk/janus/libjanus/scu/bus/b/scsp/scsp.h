@@ -76,6 +76,19 @@ int32_t scsp_sound_play(uint8_t slot, const scsp_sound_sample_t *sample, const s
 int32_t scsp_sound_stop(uint8_t slot);
 int32_t scsp_sound_level_set(uint8_t slot, uint8_t level, uint8_t pan);
 
+/* The CD's audio (#108): the CD block sends a playing audio track's samples straight to the SCSP's external
+ * input, with no CPU and no sound RAM (cd_block_cdda_play()); this sets how loud each of its two channels
+ * reaches the DAC and where. channel is SCSP_SOUND_CDDA_LEFT or SCSP_SOUND_CDDA_RIGHT; level is EFSDL, 0
+ * (nothing) to 7 (0 dB), a step 6 dB (ST-077-R2 p. 86, Table 4.29); pan is EFPAN, as play's pan (p. 87,
+ * Table 4.30): SCSP_SOUND_CDDA_PAN_LEFT and SCSP_SOUND_CDDA_PAN_RIGHT put a channel on its own side only. The
+ * driver starts with both at 0: the CD is silent until this is called. Queued, as the calls above. */
+#define SCSP_SOUND_CDDA_LEFT		0
+#define SCSP_SOUND_CDDA_RIGHT		1
+#define SCSP_SOUND_CDDA_LEVEL_MAX	7	/* EFSDL 7: 0 dB */
+#define SCSP_SOUND_CDDA_PAN_LEFT	0x1F	/* the left at 0 dB, nothing on the right (Table 4.30) */
+#define SCSP_SOUND_CDDA_PAN_RIGHT	0x0F	/* the right at 0 dB, nothing on the left (Table 4.30) */
+int32_t scsp_sound_cdda_level_set(uint8_t channel, uint8_t level, uint8_t pan);
+
 /* The commands the driver has executed since scsp_sound_init(), modulo 65536 (the mailbox's DONE). */
 uint16_t scsp_sound_done_get(void);
 

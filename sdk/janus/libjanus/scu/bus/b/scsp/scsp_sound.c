@@ -9,7 +9,7 @@
  *    Name:         scsp_sound.c
  *    Description:  The SH-2 side of Janus's sound driver (scsp.h): it loads the 68000 driver into sound
  *                  RAM, copies samples after it, and sends commands through the mailbox (scsp/sound.h).
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      23-11-2026
  *    Modified:     23-11-2026
  *    Author:       Sebastian Toyos
@@ -278,6 +278,19 @@ scsp_sound_level_set(uint8_t slot, uint8_t level, uint8_t pan)
 	}
 
 	return scsp_sound_queue_entry(SCSP_SOUND_OP_LEVEL, slot, 0, 0, 0, 0, 0, 0, 0, level, pan);
+}
+
+int32_t
+scsp_sound_cdda_level_set(uint8_t channel, uint8_t level, uint8_t pan)
+{
+	if (channel > SCSP_SOUND_CDDA_RIGHT || level > SCSP_SOUND_CDDA_LEVEL_MAX || pan > SCSP_SOUND_PAN_MAX) {
+		return SCSP_SOUND_ERROR_ARGUMENT;
+	}
+
+	// EXTS0 carries the left, EXTS1 the right (scsp/sound.h); EFFECT takes EFSDL in LEVEL and EFPAN in PAN.
+	const uint16_t slot = (channel == SCSP_SOUND_CDDA_LEFT) ? SCSP_SOUND_EXTS0_SLOT : SCSP_SOUND_EXTS1_SLOT;
+
+	return scsp_sound_queue_entry(SCSP_SOUND_OP_EFFECT, slot, 0, 0, 0, 0, 0, 0, 0, level, pan);
 }
 
 uint16_t
