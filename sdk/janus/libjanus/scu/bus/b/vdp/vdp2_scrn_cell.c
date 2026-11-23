@@ -8,6 +8,7 @@
 #include <vdp2/cram.h>
 #include <vdp2/scrn.h>
 #include <vdp2/vram.h>
+#include <assert.h>
 
 #include "vdp-internal.h"
 
@@ -49,10 +50,12 @@ vdp2_scrn_cell_ccc_set(const vdp2_scrn_cell_format_t *cell_format)
         _state_vdp2()->shadow_regs.bmpna &= 0xC8FF;
         break;
     case VDP2_SCRN_NBG2:
+        assert((cell_format->ccc <= VDP2_SCRN_CCC_PALETTE_256) && "vdp2_scrn_cell_ccc_set: NBG2 and NBG3 take 16 or 256 colours (ST-058-R2 p. 61)");
         _state_vdp2()->shadow_regs.chctlb &= 0xFFFD;
         _state_vdp2()->shadow_regs.chctlb |= cell_format->ccc << 1;
         break;
     case VDP2_SCRN_NBG3:
+        assert((cell_format->ccc <= VDP2_SCRN_CCC_PALETTE_256) && "vdp2_scrn_cell_ccc_set: NBG2 and NBG3 take 16 or 256 colours (ST-058-R2 p. 61)");
         _state_vdp2()->shadow_regs.chctlb &= 0xFFDF;
         _state_vdp2()->shadow_regs.chctlb |= cell_format->ccc << 5;
         break;
@@ -66,6 +69,7 @@ vdp2_scrn_cell_ccc_set(const vdp2_scrn_cell_format_t *cell_format)
         _state_vdp2()->shadow_regs.bmpnb &= 0xFFC8;
         break;
     default:
+        assert(!"vdp2_scrn_cell_ccc_set: a scroll screen it doesn't take");
         break;
     }
 }
@@ -97,6 +101,7 @@ vdp2_scrn_char_size_set(const vdp2_scrn_cell_format_t *cell_format)
         _state_vdp2()->shadow_regs.chctlb |= cell_format->char_size << 8;
         break;
     default:
+        assert(!"vdp2_scrn_char_size_set: a scroll screen it doesn't take");
         break;
     }
 }
@@ -136,6 +141,7 @@ vdp2_scrn_plane_size_set(const vdp2_scrn_cell_format_t *cell_format)
         _state_vdp2()->shadow_regs.plsz |= plane_size << 10;
         break;
     default:
+        assert(!"vdp2_scrn_plane_size_set: a scroll screen it doesn't take");
         break;
     }
 }
@@ -147,6 +153,29 @@ vdp2_scrn_map_set(const vdp2_scrn_cell_format_t *cell_format,
     vdp2_scrn_map_plane_set(cell_format, plane, normal_map->base_addr[plane]);
 }
 
+static uint16_t
+_map_offset_get(vdp2_scrn_t scroll_screen)
+{
+    switch (scroll_screen) {
+    case VDP2_SCRN_NBG0:
+        return _state_vdp2()->shadow_regs.mpofn & 0x07;
+    case VDP2_SCRN_NBG1:
+        return (_state_vdp2()->shadow_regs.mpofn >> 4) & 0x07;
+    case VDP2_SCRN_NBG2:
+        return (_state_vdp2()->shadow_regs.mpofn >> 8) & 0x07;
+    case VDP2_SCRN_NBG3:
+        return (_state_vdp2()->shadow_regs.mpofn >> 12) & 0x07;
+    case VDP2_SCRN_RBG0:
+    case VDP2_SCRN_RBG0_PA:
+        return _state_vdp2()->shadow_regs.mpofr & 0x07;
+    case VDP2_SCRN_RBG0_PB:
+        return (_state_vdp2()->shadow_regs.mpofr >> 4) & 0x07;
+    default:
+        assert(!"vdp2_scrn_map_plane_set: a scroll screen it doesn't take");
+        return 0;
+    }
+}
+
 void
 vdp2_scrn_map_plane_set(const vdp2_scrn_cell_format_t *cell_format,
   vdp2_scrn_plane_t plane, vdp2_vram_t plane_base)
@@ -154,7 +183,10 @@ vdp2_scrn_map_plane_set(const vdp2_scrn_cell_format_t *cell_format,
     /* A bit less clear than just dividing the plane address by the page
      * size to get the map bits */
     uint16_t map_bits;
-    map_bits = plane_base >> 11;
+    /* The offset in VRAM, not the CPU's address: the VDP2 base's bits
+     * (25E00000H) would land in the map number's bits above what the 512 KB
+     * VRAM uses (Table 4.8's note, ST-058-R2 p. 84) */
+    map_bits = (plane_base & (VDP2_VRAM_SIZE - 1)) >> 11;
 
     const uint8_t page_config =
       (cell_format->char_size << 2) | cell_format->pnd_size;
@@ -171,16 +203,23 @@ vdp2_scrn_map_plane_set(const vdp2_scrn_cell_format_t *cell_format,
     case ((VDP2_SCRN_CHAR_SIZE_1X1 << 2) | 2):
         map_bits >>= 3;
         break;
+    default:
+        assert(!"vdp2_scrn_map_plane_set: a character size and pattern name size it doesn't take");
+        break;
     }
 
     map_bits &= 0x03FF;
 
-    /* Calculate the upper 3-bits of the 9-bits "map register", but only for
-     * the first plane.
-     *
-     * Does this then imply that the all pattern name data for all planes
-     * must be stored on the same VRAM bank? */
+    /* The upper 3 bits of the 9-bit map number are the screen's map offset
+     * (MPOFN/MPOFR), one per screen for its planes A to D (ST-058-R2 p. 87,
+     * Table 4.8 p. 84): the four planes' pattern name tables lie in the same
+     * 64 pages, so a plane after plane A must have plane A's offset bits */
     const uint16_t map_offset_bits = (map_bits >> 6) & 0x07;
+
+    if (plane != VDP2_SCRN_PLANE_A) {
+        assert((_map_offset_get(cell_format->scroll_screen) == map_offset_bits) &&
+          "vdp2_scrn_map_plane_set: a plane outside plane A's 64 pages (the map offset is one a screen)");
+    }
 
     switch (cell_format->scroll_screen) {
     case VDP2_SCRN_NBG0:
@@ -209,6 +248,7 @@ vdp2_scrn_map_plane_set(const vdp2_scrn_cell_format_t *cell_format,
         _state_vdp2()->shadow_regs.mpofr |= map_offset_bits << 4;
         break;
     default:
+        assert(!"vdp2_scrn_map_plane_set: a scroll screen it doesn't take");
         break;
     }
 
@@ -235,6 +275,7 @@ vdp2_scrn_map_plane_set(const vdp2_scrn_cell_format_t *cell_format,
         mp_reg += 16;
         break;
     default:
+        assert(!"vdp2_scrn_map_plane_set: a scroll screen it doesn't take");
         break;
     }
 
@@ -281,6 +322,7 @@ vdp2_scrn_pnd_set(const vdp2_scrn_cell_format_t *cell_format)
         palette_number = VDP2_SCRN_PND_MODE_2_PAL_NUM(cell_format->palette_base);
         break;
     default:
+        assert(!"vdp2_scrn_pnd_set: a colour RAM mode it doesn't take");
         break;
     }
 
@@ -305,6 +347,7 @@ vdp2_scrn_pnd_set(const vdp2_scrn_cell_format_t *cell_format)
         pnc_reg += 4;
         break;
     default:
+        assert(!"vdp2_scrn_pnd_set: a scroll screen it doesn't take");
         break;
     }
 
@@ -329,6 +372,7 @@ vdp2_scrn_pnd_set(const vdp2_scrn_cell_format_t *cell_format)
         case VDP2_SCRN_CCC_RGB_32768:
         case VDP2_SCRN_CCC_RGB_16770000:
         default:
+            /* Only 16 colours have supplement palette bits (Figure 4.10) */
             spn_bits = 0x0000;
             break;
         }
@@ -350,6 +394,9 @@ vdp2_scrn_pnd_set(const vdp2_scrn_cell_format_t *cell_format)
                 scn_bits = ((((character_number >> 12) & 0x7) << 2) |
                   (character_number & 0x03));
                 break;
+            default:
+                assert(!"vdp2_scrn_pnd_set: a character size it doesn't take");
+                break;
             }
             break;
         case 1:
@@ -367,14 +414,24 @@ vdp2_scrn_pnd_set(const vdp2_scrn_cell_format_t *cell_format)
                 scn_bits = ((((character_number >> 12) & 0x7) << 2) |
                   (character_number & 0x03));
                 break;
+            default:
+                assert(!"vdp2_scrn_pnd_set: a character size it doesn't take");
+                break;
             }
 
             auxiliary_mode_bits = 0x4000;
+            break;
+        default:
+            assert(!"vdp2_scrn_pnd_set: a character number supplement mode it doesn't take");
+            break;
         }
 
         *pnc_reg |= 0x8000 | auxiliary_mode_bits | scn_bits | spn_bits;
         break;
     case 2: /* Pattern name data size: 2-words */
+        break;
+    default:
+        assert(!"vdp2_scrn_pnd_set: a pattern name data size it doesn't take");
         break;
     }
 }

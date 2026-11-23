@@ -1102,6 +1102,57 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   start about frame 664), so it measured nothing. The native does not take p. 61's screens off (NBG0 at 2048
   or 32,768 colours takes NBG2 off): the layer refuses them, the emulator would draw them.
 
+- **The 2D layer's scroll planes take a plane as a game has it, and place it by fixed rules** (23-11-2026, #122).
+  liblayer2d's `scroll_plane.h` (not `plane.h`: an asset named `plane`, the tiles sample's, writes a header of
+  that name, and on Linux the layer's include folder came first): a `plane_t` is a screen (NBG0-NBG3), its
+  colours, a tile set (8x8 or 16x16), a map of `plane_cell_t` (tile, palette index, flips, the special priority and colour calculation bits) and its
+  palettes, or a picture (a bit map on NBG0 and NBG1); `plane_layer_set` places them, writes VRAM and colour RAM
+  and the registers through Janus's setters, and `plane_scroll_set` scrolls one, streaming the map. The rules
+  (ST-058-R2), each where the layer applies it: the colours each screen takes (pp. 59-61), bit maps on NBG0 and
+  NBG1 (CHCTLA NxBMEN, p. 59), fractions on NBG0 and NBG1 only (p. 123; Janus rounds NBG2's and NBG3's, the
+  layer asserts on one), pattern name words (Figure 4.9 p. 69, Table 4.6 p. 70, Figure 4.10 pp. 71-73), the map
+  number (Table 4.8 p. 84), the bit map's 20000H boundary (Table 4.11 p. 97), the dot colour code (Figure 4.18
+  p. 111) plus the colour RAM offset (CRAOFA, p. 217). Chosen where the manual leaves room:
+  - **Banks by `plane_banks` (#123); in a bank, a bit map alone, else the pattern name tables by page size, larger
+    first, then the tile sets.** Every size is a multiple of the alignment it needs and the alignments fall, so a
+    bank holds exactly the bytes `plane_banks` counted (a bit map counts as whole banks).
+  - **A cell plane is one page and its four planes A-D that page**: the screen repeats every 512 dots and the
+    page holds a window of the map, margin tiles around the screen's span, map tile (x, y) at page tile (x, y)
+    mod the page; the map repeats past its edges. Scrolling writes the columns and rows that enter the window,
+    so a map of any size scrolls past the plane's edge both ways, and a scroll of less than the margin a frame
+    never writes a tile on screen.
+  - **One word (supplement mode 0) when the map allows it, else two**: no special priority or colour
+    calculation bit, at 16 colours one value of the palette number's bits 6-4, and the characters, where they
+    land, sharing the supplement's bits; a plane whose characters don't goes to two words and the plan is made
+    again. Mode 1 (12-bit characters, no flips) is never chosen.
+  - **Each plane's palettes in a region of colour RAM from a 256-entry boundary, its CRAOFA offset pointing
+    there**, so palette numbers are the map's indices (16 colours) or index << 4 (256).
+  - **16,770,000 colours is a bit map**: as cells, its 8 character reads a cycle (Table 3.3) fit in no range of
+    Table 3.4 beside a pattern name read, so `plane_banks` refuses it; a 512 x 256 bit map at 32 bits a dot is
+    all of VRAM, dbgio's pages and the back screen table included (the scene keeps nothing, and the back screen
+    shows the word the bit map leaves at the table).
+  - **The VRAM a program keeps** (dbgio, the back screen table) is `plane_layer_config_t.reserved`, checked after
+    the plan; `plane_banks` doesn't plan around it yet (#179).
+  - Figures 10.3 and 10.4 (the scroll dot's colour RAM address) are pictures our copy lost; the address is
+    Figure 4.18's for bit maps, which Table 4.6's palette bits give cells too, `//?` where it is used.
+
+  Janus, on the way: every switch of `vdp2_scrn_cell.c` and `vdp2_scrn_bitmap.c` that passed over a screen, size
+  or mode it doesn't list asserts; NBG2/NBG3 above 256 colours and an NBG1 bit map at 16,770,000 assert (their
+  fields have one and two bits, so the value landed in other bits); `vdp2_scrn_map_plane_set`'s question is
+  answered by the manual (MPOFN is one map offset a screen, so planes B-D assert outside plane A's 64 pages); and
+  the map number is taken from the VRAM offset, not the CPU's address, whose 25E00000H put bits in MPOFN that a
+  512 KB VRAM doesn't have (harmless on screen, wrong in the register).
+
+  Measured. `sdk/tests/planes`: seven scenes, one disc each (every NBG at every colour count it takes, 8x8 and
+  16x16 tiles, one- and two-word names, flips, two maps larger than the plane scrolled past its edge both ways
+  along a path, bit maps on NBG0 and NBG1, a fractional scroll on NBG0 and NBG1); `planes.py` works out from
+  `scenes.h` alone, by `planes_rules.py`, the registers, VRAM, colour RAM, the cycle patterns (`plane_banks.py`)
+  and the frame, exact at whole dots and decided where the fraction can't change a dot. All seven pass on the
+  native and on htmlsaturn. Controls: one map entry's palette changed fails on 48 dots, all inside that entry's
+  tiles, and on that one page word; NBG2 at 2048 colours stops on the layer's assert. The asset, input (its five
+  devices) and tga samples are written on the layer and their frames pass. `sdk/tests/vdp2`: 27 checks, the six
+  new ones failing against Janus before.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

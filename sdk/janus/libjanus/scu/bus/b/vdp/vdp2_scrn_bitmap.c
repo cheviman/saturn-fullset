@@ -5,6 +5,7 @@
  * Israel Jacquez <mrkotfw@gmail.com>
  */
 
+#include <assert.h>
 #include <vdp2/cram.h>
 #include <vdp2/scrn.h>
 #include <vdp2/vram.h>
@@ -44,6 +45,7 @@ vdp2_scrn_bitmap_ccc_set(const vdp2_scrn_bitmap_format_t *bitmap_format)
         *bmp_reg &= 0xFFC8; /* Bits 0, 1, 2, 4, 5 */
         break;
     case VDP2_SCRN_NBG1:
+        assert((bitmap_format->ccc <= VDP2_SCRN_CCC_RGB_32768) && "vdp2_scrn_bitmap_ccc_set: NBG1 takes up to 32,768 colours (ST-058-R2 p. 60)");
         _state_vdp2()->shadow_regs.chctla &= 0xCCFF; /* Bits 8, 9, 12, 13 */
         _state_vdp2()->shadow_regs.chctla |= ((bitmap_format->ccc & 0x03) << 12) | 0x0200;
 
@@ -66,6 +68,7 @@ vdp2_scrn_bitmap_ccc_set(const vdp2_scrn_bitmap_format_t *bitmap_format)
         *bmp_reg &= 0xFFC8; /* Bits 0, 1, 2, 4, 5 */
         break;
     default:
+        assert(!"vdp2_scrn_bitmap_ccc_set: a scroll screen it doesn't take");
         break;
     }
 
@@ -82,6 +85,7 @@ vdp2_scrn_bitmap_ccc_set(const vdp2_scrn_bitmap_format_t *bitmap_format)
         *bmp_reg |= bmpna_bits;
         break;
     default:
+        /* 2048 colours and RGB take no bit map palette number (ST-058-R2 p. 111) */
         break;
     }
 }
@@ -110,6 +114,7 @@ vdp2_scrn_bitmap_base_set(const vdp2_scrn_bitmap_format_t *bitmap_format)
         _state_vdp2()->shadow_regs.mpofr |= bank << 4;
         break;
     default:
+        assert(!"vdp2_scrn_bitmap_base_set: a scroll screen it doesn't take");
         break;
     }
 }
@@ -136,6 +141,7 @@ vdp2_scrn_bitmap_size_set(const vdp2_scrn_bitmap_format_t *bitmap_format)
         _state_vdp2()->shadow_regs.chctlb |= (bitmap_format->bitmap_size & 0x0004) << 8;
         break;
     default:
+        assert(!"vdp2_scrn_bitmap_size_set: a scroll screen it doesn't take");
         break;
     }
 }
