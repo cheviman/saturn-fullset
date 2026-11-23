@@ -4,9 +4,9 @@ Name:         examples.py
 Description:  A compile test: takes libyaul-examples, rebrands them to Janus, writes a CMakeLists.txt
               for each from its Makefile, and builds each one against an installed Janus, one at a time,
               reporting a table.
-Version:      0.3.1
+Version:      0.3.2
 Created:      20-11-2026
-Modified:     21-11-2026
+Modified:     23-11-2026
 Author:       Sebastian Toyos
 
 The examples are 47 Saturn programs written for libyaul; Janus is libyaul renamed in this repository
@@ -22,6 +22,8 @@ program ported to Janus would be changed (JANUS_API), and the table names the di
 column:
     #97                 smpc_peripheral_intback_issue() dropped: Janus sends the SMPC's INTBACK itself
                         from VBLANK-IN's handler, so a program only calls smpc_peripheral_process()
+    #171                render_start() dropped: it was empty, render_end() resets the frame, and Janus
+                        keeps no empty libyaul functions (#113)
 
 What the table says of each example:
     built               it built, down to its disc image
@@ -59,6 +61,8 @@ HDR_EXT = (".h", ".hpp", ".hxx")
 JANUS_API = [
 	("#97", re.compile(rb"^[ \t]*smpc_peripheral_intback_issue\(\);[ \t]*\r?\n", re.M),
 		"smpc_peripheral_intback_issue() dropped: Janus sends the INTBACK itself in VBLANK-IN"),
+	("#171", re.compile(rb"^[ \t]*render_start\(\);[ \t]*\r?\n", re.M),
+		"render_start() dropped: libmic3d has none since #113, render_end() resets the frame"),
 ]
 
 # Each entry is a failure whose cause is understood and has its own issue: name -> (issue, a piece of text
