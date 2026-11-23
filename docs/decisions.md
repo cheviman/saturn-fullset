@@ -564,7 +564,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     run; so table 4.11's "instruction after executed instruction" holds, and what moves is when the error is
     accepted (4.3.2 says after the executing instruction completes; the console completes the next one too).
     Row 15 (byte write to H'FFFFFFF0) and row 17 (word read at an odd address in BRA's delay slot): R6 = 2, two
-    instructions late, the PC after them. TAS.B is on time (R6 = 0). The native takes all of them at once.
+    instructions late, the PC after them. TAS.B is on time (R6 = 0). The native took all of them at once; since
+    #162 it takes them as the console does (below).
   - **PREF @Rn (0x0n83) is undefined code**: vector 4, its own address (H'060043BE in 0.1.0, H'0600446E in
     0.2.0). The native ran it as a no-op; since #163 it takes it as the console does.
   - **TAS.B to H'E0003000, in the I/O partition outside the on-chip modules, hangs the console**: 0.1.0 stopped
@@ -576,6 +577,30 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - **The DMAC's address error comes later**: 0.2.0's row 36 stacks H'0600450C (one NOP after the DMAOR store),
     the native H'06004504 (after the CHCR0 store, as DME was already 1). Not yet a finding: the disc doesn't set
     DME to 0 before the channel, so the two may start the transfer at different writes.
+- **The native SH-2 takes a CPU address error as late as the console does** (23-11-2026, #162). An instruction's
+  access that errs leaves the error waiting for more instructions to complete (`Sh2::aeLate`, set by `_aeLate`):
+  one after a MOV's read or write (rows 08-14 and 16 of #161's disc 0.2.0), two after a write to the on-chip
+  modules (row 15, a byte to RTCSR), one more when the access is in a delay slot (row 17, a read: two), none
+  after TAS.B (rows 39, 41, 42, 44) and none for exception handling's own accesses (the stacking, 4.8.3, p. 77)
+  or a fetch. A delay slot counts as an instruction of its own. The PC stacked is still table 4.11's, the first
+  instruction that did not run; what moved is when 4.3.2's "completion of the executing instruction" comes. While
+  the error waits no NMI, interrupt or DMA error is taken (the address error ranks above them, table 4.1, p. 65,
+  and is under way); in SLEEP it is taken at once, since no instruction completes. Not measured, each a `//?` in
+  `sh2.cpp`: the rule behind one and two (one fits the pipeline, the error seen at the access while the next
+  instruction executes, figure 5.7, p. 100; why a module write adds one and TAS.B none is not known); whether
+  every module write is two or only row 15's kind; a second error while one waits (not accepted); a branch
+  after the faulting instruction; an interrupt during the wait; a PC-relative read (taken as the MOV it is). Disc
+  0.3.0 of `sdk/tests/sh2_exceptions` asks the console the open ones, rows 45-52 on its page 3 with R6 beside
+  each: 45 a word write at an odd address in the modules (SAR0 + 1), 46 a byte write to SAR0 (another module than
+  row 15's), 47 a longword write to the SCI's four bytes (the lower half), 48 a second error right after the
+  first, 49 and 50 a BRA with an ADD in its slot after a faulting read and after a module write, 51 a module write
+  in a slot. The native answers 45-47 two (the write rule), 48 one exception at the second MOV's next PC with R6 =
+  0, 49 the target with R6 = 1, 50 the target with R6 = 1 (branch and slot two instructions), 51 R6 = 3: where the
+  console differs, the rule changes. 0.3.0 judges rows 08-17 by the console (PC and R6) and is green on the
+  native: 52 rows, OK 36, BAD 0, OPEN 15; its control fails. `emu/tests/sh2/exceptions.cpp` expects the console's
+  PCs (its former expectation of table 4.11 alone was the native's mistake), adds the two-late write, the slot
+  read's two and a second error while one waits, and its controls now run three steps, so an error taken even two
+  late would show (they ran one, which could not see one taken at the next boundary).
 - **The native VDP2 leaves out a screen its VRAM reads don't feed** (22-11-2026, #130). Every frame,
   `Vdp2::_checkCycles` counts the reads each displayed NBG needs against what the cycle pattern registers
   give it, as ST-058-R2 states them: pattern name reads by reduction (Table 3.2, p. 33), character or
