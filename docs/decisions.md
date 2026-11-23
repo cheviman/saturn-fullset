@@ -703,6 +703,19 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     Sonic 3D Blast's 326 (8,219 pixels: translucent NBG1, without offset, over NBG0 with offset B at -61,
     which no longer darkens the result) and 340 (9,613: both with +153, which no longer saturates before
     the blend). With the old order put back both are htmlsaturn's again, pixel by pixel.
+- **The sprite's color offset goes after its color calculation, and only the top image's counts**
+  (23-11-2026, #157; CLOFEN's note, p.251). The native only, as #132. The VDP2 keeps its finished image before
+  its offset (`fbBeforeOffset`); where a sprite is the top image, `Vdp1::_composeOutput` blends it with that
+  image and then adds its own offset (SPCOEN/SPCOSL), so a layer under it no longer brings its offset into the
+  result, and the sprite's is no longer blended. Where a layer is above the sprite, the VDP2's image with that
+  layer's offset stands. Left as it was, `//?`: the shadow halves the VDP2's image with its offset in it, since
+  chapters 13 and 14 do not order the shadow against the color offset.
+  - Measured: `emu/tests/vdp2/sprite_layer.cpp`, 5 frames worked out by hand (2 with the feature, 3 controls
+    without), 5 of 5; the core before fails the 2 and passes the 3. The scenes are all black, so the blend is 0
+    whatever the ratio's rounding and the frames depend only on where the offsets go. With #159's change on top
+    (measured together): of 75 frames of the ten test discs (BIOS 1.00a (U)) none changes pixel by pixel, and
+    the traces of Sonic 3D Blast and Rally (1200 frames) are byte for byte the build before's. Windows and Linux
+    (WSL) the same; macOS not measured.
 
 - **INTBACK's OREG8 carries only the cartridge code, CTG1 and CTG0 in bits 1-0, with bits 7-2 at 0** (23-11-2026,
   #156). `bus.js`, and the native port of it (`system_bus.cpp`), put the cartridge's whole ID byte there: 0x5C for the
