@@ -668,6 +668,35 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     which no longer darkens the result) and 340 (9,613: both with +153, which no longer saturates before
     the blend). With the old order put back both are htmlsaturn's again, pixel by pixel.
 
+- **INTBACK's OREG8 carries only the cartridge code, CTG1 and CTG0 in bits 1-0, with bits 7-2 at 0** (23-11-2026,
+  #156). `bus.js`, and the native port of it (`system_bus.cpp`), put the cartridge's whole ID byte there: 0x5C for the
+  4 MB RAM cart, 0x21-0x24 for the backup carts. That byte is the ID register's, read on the A-bus at the last byte of
+  CS1 (`CART_ADDR_ID`), not the SMPC's. Native only: htmlsaturn stays fixed.
+  - What the manuals give: the SMPC User's Manual ST-169-R1 (OREG8 20100031H, p. 39) and the Technical Bulletin's
+    INTBACK table name bits 1-0 CTG1 and CTG0, and no value for any cartridge or for the empty slot. Each row of
+    `cart.cpp`'s `CART_SPECS` now has a `ctg` field, all `CART_CTG_UNMEASURED` (0), marked `//?` in `cart.h`: 0 is
+    what Ymir (`smpc.cpp`, "TODO: read cartridge code from cartridge"), Mednafen (`smpc.cpp`, "TODO FIXME: Cartridge
+    code?") and Yabause (`smpc.c`, "FIXME : random value") report for any cartridge. Settling it needs a console with
+    each cartridge in the slot; the SAROO sits in that slot itself, so the empty slot needs another way to boot a disc.
+  - `saturn_headless --cart none` leaves the slot empty whatever the disc's serial asks for. Found on the way: every
+    Janus disc carries the product ID T-99901G (`libjanus/ip/ip.sx`), which the native's table of games (`cart.cpp`
+    `CART_GAMES`, from `cart.js`) gives the 1 MB RAM cart (it is Real Bout Garou Densetsu's demo), so without `--cart`
+    every Janus disc runs with that cartridge in the slot. Not changed here.
+  - The test: `sdk/tests/cartcode` (a Janus disc) reads OREG8 through INTBACK and the ID register's byte, and
+    `sdk/tests/cart_intback.py` runs it with `--cart none` and the four backup carts: OREG8 0x00 in all five, the ID
+    0x00 in the empty slot and 0x21-0x24 with the backup carts. The control, the build before the change, fails the
+    four backup carts (OREG8 0x21-0x24, bits 7-2 not 0) and has no `--cart none`. The same on Windows and Linux
+    (WSL), with the disc's A.BIN byte for byte the same.
+  - Measured with BIOS 1.00a (U) (1.01 (J) for the Japanese discs), 1200-frame traces against the build before:
+    Daytona USA C.C.E. (which saves to a 4 Mbit backup cart), Daytona USA, Sega Rally Championship Plus, Sega Touring
+    Car Championship, Sonic 3D Blast, Street Fighter Alpha, Virtua Cop, Virtua Fighter 2 and X-Men: Children of the
+    Atom are byte for byte identical. X-Men vs. Street Fighter (4 MB RAM cart) differs only in the hash of the high
+    work RAM, from frame 654 on: the game reads OREG8 once (master PC 0x0600C102, frame 653) and stores it; to frame
+    4000 the PCs, cycles, VDP1/VDP2, audio and the frame (its title screen, PRESS START BUTTON) are the same as
+    before, and it reads the ID register at 0x04FFFFFF (0x5C) during boot. `bus.js`'s comment that the game finds its
+    cartridge through OREG8 is not borne out: it finds it as before with OREG8 at 0. The native tests pass as before
+    (m68k_differential the same 3632 cases). Windows and Linux (WSL) give the same traces; macOS is not measured.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
