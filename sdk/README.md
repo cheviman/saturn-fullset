@@ -13,7 +13,7 @@ come on top of this (the SDK milestone's issues).
 | `cmake/` | the toolchain file, libjanus's build in CMake, and `saturn_add_disc` |
 | `samples/` | the samples, each one with the `expected*.json` its frame is checked against |
 | `template/` | what `janus new` copies into a new project (`.in` files get the project's name, title and Janus's folder) |
-| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`saturn_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script; `mm/`, `smpc/`, `vdp2/`, `sprite_vram/` and `plane_banks/` build parts of Janus on the PC and check them |
+| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`saturn_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/` and `planes/` its fades and windows and its scroll planes; `mm/`, `smpc/`, `vdp2/`, `sprite_vram/` and `plane_banks/` build parts of Janus on the PC and check them |
 
 ## From nothing to a disc
 
@@ -137,6 +137,22 @@ come on top of this (the SDK milestone's issues).
    ```
    py sdk/tests/fx/fx.py build/sdk/tests/fx
    py sdk/tests/fx/fx.py build/sdk/tests/fx --control wider --expect-fail "columns 200, lines"
+   ```
+
+   The scroll planes test (#122) draws one scene of `tests/planes/scenes.h` a disc, `planes_0` to
+   `planes_6`, through the layer's planes (`liblayer2d/scroll_plane.h`): every NBG at every colour count it
+   takes, 8x8 and 16x16 tiles, one- and two-word pattern names, flips, two maps larger than the plane
+   scrolled past its edge both ways, bit maps on NBG0 and NBG1, a fractional scroll on NBG0 and NBG1.
+   `scenes.h` is written by `make_scenes.py`. `planes.py` works out from `scenes.h` alone, by the VDP2
+   manual's rules (`planes_rules.py`, `layer2d/plane_banks.py` for the cycle patterns), the registers, VRAM,
+   colour RAM and the frame, exact at whole dots and decided where a fraction can't change a dot, and
+   compares. The palette control changes one map entry's palette, and the script must fail on that
+   entry's dots and page word only; the assert control gives NBG2 2048 colours, which the layer refuses:
+
+   ```
+   py sdk/tests/planes/planes.py build/sdk/tests/planes
+   py sdk/tests/planes/planes.py build/sdk/tests/planes --control palette
+   py sdk/tests/planes/planes.py build/sdk/tests/planes --control assert --expect-fail "plane: NBG2"
    ```
 
    libmic3d's test (#109) draws `tests/mic3d/scene.h` with libmic3d: six meshes (untextured, textured,
@@ -514,7 +530,9 @@ ctest --test-dir build/smpc -C Release --output-on-failure
 The check of libjanus's VDP2 scroll screen setters, built the same way: a screen set as cells after
 being a bitmap, or after other cells, must be left with the same VDP2 registers as the same screen set
 as cells from the start, and a screen set as a bitmap must get its size and colour count in the bits
-the VDP2 reads ([`tests/vdp2/vdp2_test.c`](tests/vdp2/vdp2_test.c)). `VDP_DIR` points it at
+the VDP2 reads, and the setters must stop with an assert on what they can't set (a screen they don't
+list, NBG2 above 256 colours, an NBG1 bit map at 16,770,000, a screen's planes in two map offsets, #122)
+and give a page at VRAM 0 map offset 0 ([`tests/vdp2/vdp2_test.c`](tests/vdp2/vdp2_test.c)). `VDP_DIR` points it at
 another copy of the setters, such as libyaul's:
 
 ```

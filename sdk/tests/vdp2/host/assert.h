@@ -5,9 +5,10 @@
  *                  vdp2_vram_t and vdp2_cram_t are uintptr_t (8 bytes on a 64-bit PC, 4 on the SH-2),
  *                  and MSVC can't pack an enum to a byte (__packed after the closing brace). The test
  *                  reaches every field by name, never by its offset, so the size checks are left out.
- *    Version:      0.1.0
+ *                  A failed assert goes to vdp2_test_assert_failed, so the test can expect one (#122).
+ *    Version:      0.2.0
  *    Created:      20-11-2026
- *    Modified:     20-11-2026
+ *    Modified:     23-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -21,8 +22,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#define assert(e)	\
-	((e) ? (void)0 : (fprintf(stderr, "%s:%d: assert failed: %s\n", __FILE__, __LINE__, #e), abort()))
+// vdp2_test.c: jumps back to a case that expects the assert, or prints it and aborts.
+void vdp2_test_assert_failed(const char *file, int line, const char *expression);
+
+#define assert(e)	((e) ? (void)0 : vdp2_test_assert_failed(__FILE__, __LINE__, #e))
 
 // A declaration, so the ';' after each static_assert(...) at file scope still closes one.
 #define static_assert(...)	extern int vdp2_test_static_assert_skipped

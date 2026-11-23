@@ -2,7 +2,7 @@
  *    Name:         main.c
  *    Description:  The input sample (#36): draws what Janus's input layer reads from the device on port 1, as a
  *                  grid of cells that framecheck.py checks: kind, buttons, axes, peripheral ID and the mouse's
- *                  movement.
+ *                  movement; the bit map is a plane of the 2D layer (#122).
  *    Version:      0.1.0
  *    Created:      18-11-2026
  *    Modified:     23-11-2026
@@ -10,7 +10,7 @@
  */
 
 #include <janus.h>
-#include <plane_banks.h>
+#include <scroll_plane.h>
 
 // make_expected.py holds the same layout; change one, change the other.
 #define CELL_SIZE 12
@@ -39,6 +39,8 @@
 #define COLOR_ON RGB1555(1, 31, 31, 31)
 #define COLOR_OFF RGB1555(1, 0, 0, 12)
 #define BACK_COLOR RGB1555(1, 4, 4, 4)
+
+static plane_layer_t layer;
 
 static void
 draw_cell(volatile uint16_t *bitmap, uint32_t column, uint32_t row, rgb1555_t color)
@@ -88,46 +90,26 @@ user_init(void)
 void
 main(void)
 {
-	vdp2_scrn_bitmap_format_t nbg0 = {
-		.scroll_screen = VDP2_SCRN_NBG0,
-		.ccc = VDP2_SCRN_CCC_RGB_32768,
-		.bitmap_size = VDP2_SCRN_BITMAP_SIZE_512X256,
-		.palette_base = 0,
-		.bitmap_base = VDP2_VRAM_ADDR(0, 0x00000)
+	static const plane_t planes[] = {
+		{
+			.screen = VDP2_SCRN_NBG0,
+			.colours = PLANE_BANKS_COLOURS_32768,
+			.bitmap = true,
+			.picture = NULL,
+			.picture_width = BITMAP_WIDTH,
+			.picture_height = BITMAP_HEIGHT,
+			.priority = 1,
+			.opaque = false,
+			.pn_bank = PLANE_BANKS_ANY,
+			.cg_bank = VDP2_VRAM_BANK_A0
+		}
 	};
-	vdp2_scrn_bitmap_format_set(&nbg0);
 
-	// The banks and cycle patterns, worked out by the 2D layer from the screen in use (#123): NBG0, a 512x256
-	// bit map at 32,768 colours from the start of VRAM-A0, takes A0 and A1 and its reads in each.
-	plane_banks_screens_t screens;
-	memset(&screens, 0, sizeof(screens));
-	screens.nbg[0] = (plane_banks_screen_t){
-		.on = true,
-		.bitmap = true,
-		.colours = PLANE_BANKS_COLOURS_32768,
-		.reduction = 1,
-		.cg_size = BITMAP_WIDTH * BITMAP_HEIGHT * sizeof(uint16_t),
-		.pn_bank = PLANE_BANKS_ANY,
-		.cg_bank = VDP2_VRAM_BANK_A0
-	};
-	screens.vcs_bank = PLANE_BANKS_ANY;
-	plane_banks_plan_t plan;
-	plane_banks_set(&screens, &plan);
-
-	vdp2_scrn_priority_set(VDP2_SCRN_NBG0, 1);
-	// DISPTP, not DISP: VDP2_SCRN_DISP_NBG0 (0x0101) also sets BGON's N0TPON, which turns the
-	// transparent code off and draws the cleared pixels black instead of letting the back screen through.
-	vdp2_scrn_display_set(VDP2_SCRN_DISPTP_NBG0);
-
-	// Clear the bitmap to 0 so the back screen shows through transparent pixels.
-	volatile uint32_t *bitmap_base = (volatile uint32_t *)VDP2_VRAM_ADDR(0, 0x00000);
-	for (uint32_t i = 0; i < (BITMAP_WIDTH * BITMAP_HEIGHT) / 2; i++) {
-		bitmap_base[i] = 0;
-	}
+	plane_layer_set(&layer, planes, 1, &PLANE_LAYER_CONFIG_DEFAULT);
 
 	input_init();
 
-	volatile uint16_t *bitmap = (volatile uint16_t *)VDP2_VRAM_ADDR(0, 0x00000);
+	volatile uint16_t *bitmap = (volatile uint16_t *)(uintptr_t)plane_vram_get(&layer, VDP2_SCRN_NBG0);
 
 	static const input_device_t neutral_device = {
 		.kind = INPUT_KIND_NONE,

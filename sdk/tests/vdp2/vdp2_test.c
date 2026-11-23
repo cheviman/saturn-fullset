@@ -5,13 +5,15 @@
  *                  set as cells from the start, catching issue #78 (a scroll screen not reset going
  *                  from bitmap to cell format) and #93 (RBG0's plane size written into PLSZ's
  *                  screen-over bits), and that a screen set as a bitmap gets the size and colour count
- *                  bits the VDP2 reads (#94).
- *    Version:      0.3.1
+ *                  bits the VDP2 reads (#94), and that the setters stop with an assert on what they can't
+ *                  set (#122).
+ *    Version:      0.4.0
  *    Created:      20-11-2026
- *    Modified:     20-11-2026
+ *    Modified:     23-11-2026
  *    Author:       Sebastian Toyos
  */
 
+#include <setjmp.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -341,6 +343,106 @@ static void print_reg_diffs(const vdp2_ioregs_t *control, const vdp2_ioregs_t *g
 static int g_checks = 0;
 static int g_failures = 0;
 
+// A case that expects a setter's assert (#122): host/assert.h calls vdp2_test_assert_failed, which jumps back
+// here while a case is armed, and aborts otherwise.
+static jmp_buf g_assert_jump;
+static volatile bool g_assert_armed = false;
+static const char *volatile g_assert_text = NULL;
+
+void vdp2_test_assert_failed(const char *file, int line, const char *expression) {
+	if (g_assert_armed) {
+		g_assert_text = expression;
+		longjmp(g_assert_jump, 1);
+	}
+	fprintf(stderr, "%s:%d: assert failed: %s\n", file, line, expression);
+	abort();
+}
+
+// Whether fn stops on an assert whose text holds text.
+static bool asserts(void (*fn)(void), const char *text) {
+	g_assert_text = NULL;
+	g_assert_armed = true;
+	if (setjmp(g_assert_jump) == 0) {
+		fn();
+		g_assert_armed = false;
+		return false;
+	}
+	g_assert_armed = false;
+	return (g_assert_text != NULL) && (strstr(g_assert_text, text) != NULL);
+}
+
+// The cases: a screen a setter doesn't list, colours a screen doesn't take, and a screen's planes in two
+// map offsets, which the VDP2 can't show (one MPOFN field a screen, ST-058-R2 p. 87, Table 4.8 p. 84).
+static void char_size_on_sprite(void) {
+	vdp2_scrn_cell_format_t fmt;
+	vdp2_scrn_normal_map_t map;
+	reset_state();
+	fill_cells_b(&fmt, &map, VDP2_SCRN_NBG0);
+	fmt.scroll_screen = VDP2_SCRN_SPRITE;
+	vdp2_scrn_char_size_set(&fmt);
+}
+
+static void nbg2_at_2048(void) {
+	vdp2_scrn_cell_format_t fmt;
+	vdp2_scrn_normal_map_t map;
+	reset_state();
+	fill_cells_b(&fmt, &map, VDP2_SCRN_NBG2);
+	fmt.ccc = VDP2_SCRN_CCC_PALETTE_2048;
+	vdp2_scrn_cell_ccc_set(&fmt);
+}
+
+// One-word names, 2x2 cells: 800H-byte pages, so a map offset spans 64 x 800H = 20000H bytes, one bank.
+static void planes_in(vdp2_vram_t plane_b) {
+	vdp2_scrn_cell_format_t fmt;
+	vdp2_scrn_normal_map_t map;
+	reset_state();
+	fill_cells_b(&fmt, &map, VDP2_SCRN_NBG0);
+	fmt.char_size = VDP2_SCRN_CHAR_SIZE_2X2;
+	map.plane_a = VDP2_VRAM_ADDR(0, 0x00000);
+	map.plane_b = plane_b;
+	map.plane_c = VDP2_VRAM_ADDR(0, 0x00000);
+	map.plane_d = VDP2_VRAM_ADDR(0, 0x00000);
+	vdp2_scrn_cell_format_set(&fmt, &map);
+}
+
+static void planes_apart(void) {
+	planes_in(VDP2_VRAM_ADDR(1, 0x00000));
+}
+
+static void planes_together(void) {
+	planes_in(VDP2_VRAM_ADDR(0, 0x1F800));
+}
+
+// One-word names, 1x1 cells, the page at VRAM 0: map number 0, so MPOFN's NBG0 field is 0. The CPU's address
+// of VRAM (25E00000H) holds bits a map number above the 512 KB doesn't have (Table 4.8's note, p. 84).
+static uint16_t mpofn_of_page_at_0(void) {
+	vdp2_scrn_cell_format_t fmt;
+	vdp2_scrn_normal_map_t map;
+	reset_state();
+	fill_cells_b(&fmt, &map, VDP2_SCRN_NBG0);
+	map.plane_a = VDP2_VRAM_ADDR(0, 0x00000);
+	map.plane_b = VDP2_VRAM_ADDR(0, 0x00000);
+	map.plane_c = VDP2_VRAM_ADDR(0, 0x00000);
+	map.plane_d = VDP2_VRAM_ADDR(0, 0x00000);
+	vdp2_scrn_cell_format_set(&fmt, &map);
+	return __state_vdp2.shadow_regs.mpofn & 0x0007;
+}
+
+static void nbg1_bitmap_at_16m(void) {
+	vdp2_scrn_bitmap_format_t fmt;
+	reset_state();
+	fill_bitmap(&fmt, VDP2_SCRN_NBG1);
+	fmt.ccc = VDP2_SCRN_CCC_RGB_16770000;
+	vdp2_scrn_bitmap_ccc_set(&fmt);
+}
+
+static void bitmap_size_on_nbg2(void) {
+	vdp2_scrn_bitmap_format_t fmt;
+	reset_state();
+	fill_bitmap(&fmt, VDP2_SCRN_NBG2);
+	vdp2_scrn_bitmap_size_set(&fmt);
+}
+
 static void check(const char *screen_name, const char *what, bool passed) {
 	g_checks++;
 	if (passed) {
@@ -397,6 +499,19 @@ int main(void) {
 			bitmap_field_mismatches(info, true);
 		}
 	}
+
+	// What a setter can't do stops with an assert (#122).
+	check("SPRITE", "vdp2_scrn_char_size_set asserts on a screen it doesn't list",
+	    asserts(char_size_on_sprite, "vdp2_scrn_char_size_set: a scroll screen it doesn't take"));
+	check("NBG2", "2048 colours assert", asserts(nbg2_at_2048, "NBG2 and NBG3 take 16 or 256 colours"));
+	check("NBG0", "planes A and B in two map offsets assert",
+	    asserts(planes_apart, "a plane outside plane A's 64 pages"));
+	check("NBG0", "planes A and B in one map offset don't", !asserts(planes_together, ""));
+	check("NBG0", "a page at VRAM 0 has map offset 0", mpofn_of_page_at_0() == 0);
+	check("NBG1", "a 16,770,000-colour bit map asserts",
+	    asserts(nbg1_bitmap_at_16m, "NBG1 takes up to 32,768 colours"));
+	check("NBG2", "vdp2_scrn_bitmap_size_set asserts on a screen it doesn't list",
+	    asserts(bitmap_size_on_nbg2, "vdp2_scrn_bitmap_size_set: a scroll screen it doesn't take"));
 
 	if (g_failures == 0) {
 		printf("all %d checks ok\n", g_checks);
