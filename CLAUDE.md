@@ -72,7 +72,9 @@ step that needs bash or PowerShell.
 
 ## COMMITS
 
-**Nothing is committed without Sebas's go-ahead**, and one change at a time.
+**Commits and pushes don't wait for Sebas's go-ahead** (since 23-11-2026, he asked not to be asked in
+this project): a change is committed and pushed once it is verified (build, tests and the measurements
+its commit message states), one change at a time. What wasn't measured is said in the commit message.
 
 ## STYLE
 
