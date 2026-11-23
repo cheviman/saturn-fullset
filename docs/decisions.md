@@ -537,6 +537,49 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   frame 863, #149's departure at 864), and the other seven discs too. The 11,768 codes sh2.js halts on, the
   ones `export-differential.mjs` leaves out, are exactly the codes outside tables 2.12-2.17 less PREF's 16:
   the decoder has no loose code, and the differential, whose registers are aligned, passes as before.
+- **The native VDP2 leaves out a screen its VRAM reads don't feed** (22-11-2026, #130). Every frame,
+  `Vdp2::_checkCycles` counts the reads each displayed NBG needs against what the cycle pattern registers
+  give it, as ST-058-R2 states them: pattern name reads by reduction (Table 3.2, p. 33), character or
+  bitmap reads by colours and reduction (Table 3.3, p. 34), one vertical cell scroll table read (p. 35),
+  the reduction being ZMCTL's designation (p. 129) and not the zoom register. Only the registers the chip
+  obeys count: the A1 and B1 registers are ignored when that VRAM is not split (p. 40), a bank RAMCTL gives
+  to RBG0 while RBG0 is displayed (p. 31, p. 149) and B0 and B1 while RBG1 is (p. 31), T4-T7 in hi-res and
+  exclusive monitor modes (p. 31). A short count leaves the screen out of the frame, and so does Table
+  5.2 (p. 130: NBG0 at 16 colours up to 1/4 or 256 colours up to 1/2 takes NBG2 off the screen, NBG1
+  NBG3). What the console shows instead is not in the manual and not measured (`//?`, the link's work):
+  the choice is to leave the screen out, because the image asked for cannot reach the chip and the
+  emulator, as the SDK's judge, must not draw it anyway. Reported and drawn as before, since the
+  manual does not say what they do: a reduction ZMCTL does not allow with those colours, a zoom past
+  ZMCTL's range (p. 129), too few character reads in Table 3.4's range after a pattern name read, and a
+  vertical cell scroll read outside Figure 3.5's timings. Two readings, each chosen against a source:
+  - **The reads are counted over all the obeyed banks, not bank by bank**: the tables count "accesses
+    required during 1 cycle", and the manual's own example (Figure 3.8, p. 38) feeds NBG3's 256 colours
+    with one character read in VRAM-A1 and one in VRAM-B0, which a per-bank rule would call short.
+    Whether a read in a bank that holds none of the screen's data is of use is `//?`.
+  - **Table 3.4 asks for the needed number of reads in each range, not every read**: the text says that
+    every character pattern data read must respect the selection limits; Sonic 3D Blast feeds its
+    256-colour NBG2 six character reads, two in the range of its pattern name read (T4) and four outside,
+    and draws on the console. The first rule, every read in range, reported it on 438 frames: a fault in
+    the rule, fixed. Figure 3.4's note counts the same way ("must be selected twice in each selectable
+    range").
+
+  Measured, 1200 frames of the ten test games (BIOS 1.00a (U); Virtua Fighter 2, X-Men: Children of
+  the Atom and X-Men vs. Street Fighter with 1.01 (J), their region): the only screen left out is Virtua
+  Fighter 2's NBG1 in frames 653-658, a real fault of the game: it switches to 704x448 double-density
+  interlace with NBG1's two character reads in VRAM-B1's T4 and T5, which a hi-res cycle does not have.
+  The frame is black there (a transition), so it is pixel for pixel the same as before #130. Every other
+  frame of the ten has no screen left out, so its picture cannot change (`_checkCycles` only takes
+  screens out of `cfg->layers`); the sampled frames are the same before and after (the last one of the
+  seven with a picture there, 799 or 999 of the rest but Daytona USA, which is loading in all three), VF2's
+  656 is htmlsaturn's, and the traces are untouched (the VDP2's config is not in them). The 38 discs `build/sdk` makes report nothing for
+  600 frames: Janus's programs feed their screens. `emu/tests/vdp2/cells.cpp`'s scenes had every cycle
+  pattern at 0 (all NBG0 pattern name reads, no character read): `export-cells.mjs` now writes T0 pattern
+  name and T1-T2 character reads in VRAM-A, which htmlsaturn's frames don't depend on.
+- **`saturn_headless --vdp2-reads <file>` writes text, one line per fault and frame** (22-11-2026, #130):
+  `<frame> <screen> <read> <drawn|left-out> <detail>`, the detail as `needed 2 reserved 1`. A file of its
+  own and not lines in `--trace`: the trace is compared line by line with htmlsaturn's `trace.mjs`, which
+  has no such check, and htmlsaturn stays as it is. The native only, and the native has no debugger yet:
+  one would read the same `cfg->cycleFaults`.
 
 ## Hardware on the bench
 
