@@ -19,8 +19,6 @@ typedef struct light light_t;
 typedef struct gst gst_t;
 typedef struct mstack mstack_t;
 
-typedef struct perf perf_t;
-
 typedef struct {
     workarea_mic3d_t *workarea;
     render_t *render;
@@ -29,7 +27,6 @@ typedef struct {
     mstack_t *mstack;
     light_t *light;
     gst_t *gst;
-    perf_t *perf;
 } state_t;
 
 extern state_t __state;

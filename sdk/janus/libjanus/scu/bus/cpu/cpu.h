@@ -18,6 +18,7 @@
 #include <cpu/frt.h>
 #include <cpu/instructions.h>
 #include <cpu/intc.h>
+#include <cpu/perf.h>
 #include <cpu/registers.h>
 #include <cpu/sci.h>
 #include <cpu/sync.h>

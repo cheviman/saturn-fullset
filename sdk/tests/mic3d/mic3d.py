@@ -12,10 +12,11 @@
 #               tables libmic3d works out for a cut Gouraud face. --pool-case (#144) checks a pool disc: a pool
 #               of Gouraud tables one short of the lit faces must stop libmic3d on its pool's assert, naming
 #               the pool's size and what was asked, with nothing written past the pool; a pool of exactly
-#               their count must pass as a lit disc does, with no assert.
-# Version:      0.4.0
+#               their count must pass as a lit disc does, with no assert. It reports the master's and the
+#               slave's time for the held frame, which the disc leaves in VDP2 VRAM (frame_time.h, #114).
+# Version:      0.5.0
 # Created:      21-11-2026
-# Modified:     22-11-2026
+# Modified:     23-11-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -23,6 +24,7 @@ import json
 import math
 import os
 import pathlib
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -686,6 +688,22 @@ def pool_checks(vdp1_vram, vdp2_vram, s, pool, tables):
 	return fails
 
 
+def frame_time(vdp2_vram):
+	"""The master's and the slave's time for the held frame, as the disc left them (frame_time.h): a line to
+	print, and a FAIL line when the record isn't there (a program that never reached its frame loop)."""
+	d = {m.group(1): int(m.group(2), 0) for m in re.finditer(r"^#define\s+(FRAME_TIME_\w+)\s+(0x[0-9A-Fa-f]+|\d+)",
+		(pathlib.Path(__file__).parent / "frame_time.h").read_text(), re.M)}
+	off = d["FRAME_TIME_RECORD_OFFSET"]
+	w = [int.from_bytes(vdp2_vram[off + 4 * i:off + 4 * i + 4], "big") for i in range(d["FRAME_TIME_WORDS"])]
+	if w[d["FRAME_TIME_W_DONE"]] != d["FRAME_TIME_DONE"]:
+		return None, "FAIL frame time: no record in VDP2 VRAM at 0x%X" % off
+	# The time is reported, not checked: nothing outside libmic3d says what its frame should cost. The counters
+	# themselves are checked against the SH7604 manual's cycles by sdk/tests/frt_perf.py.
+	return ("time per frame: master %d us (%d FRT ticks), slave %d us (%d ticks: no work on the slave in this "
+		"scene, #115)" % (w[d["FRAME_TIME_W_MASTER_US"]], w[d["FRAME_TIME_W_MASTER_TICKS"]],
+		w[d["FRAME_TIME_W_SLAVE_US"]], w[d["FRAME_TIME_W_SLAVE_TICKS"]])), None
+
+
 def main(argv):
 	parser = argparse.ArgumentParser(description="Check the mic3d disc's VDP1 command list and frame against "
 		"a float projection of scene.h.")
@@ -800,6 +818,12 @@ def main(argv):
 		print("control %s: %s" % (args.control, must_name))
 	failed, lines = chipcheck.compare_memory(dump, memory_checks(s, proj))
 	fail_lines += lines
+	time_line, time_fail = frame_time(dump["vdp2-vram"])
+	if time_line:
+		print(time_line)
+	if time_fail:
+		print(time_fail)
+		fail_lines.append(time_fail)
 	for line in (check_order(dump["vdp1-vram"], proj) + check_vertices(dump["vdp1-vram"], proj)
 			+ light_checks(dump["vdp1-vram"], s, proj)
 			+ (pool_checks(dump["vdp1-vram"], dump["vdp2-vram"], s, pool, tables) if pool is not None else [])):

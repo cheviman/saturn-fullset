@@ -1024,6 +1024,37 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   Every disc's timing moves: on the ten test discs (BIOS 1.00a (U)) the ten 1200-frame traces differ, and 22 of
   the 37 frames show the same scene at another moment (none breaks; the three runs with no image are the same
   three).
+- **Janus measures each SH-2's time with that CPU's own FRT** (23-11-2026, #114). `cpu/perf.h`: `cpu_perf_init`,
+  `cpu_perf_start`, `cpu_perf_stop`, `cpu_perf_clear`, `cpu_perf_ticks_get`, `cpu_perf_us_get`,
+  `cpu_perf_ticks_us`, `cpu_perf_clock_get`.
+  - Each SH-2 has its FRT on chip (section 11, p.295), so a counter started and stopped on a CPU measures that CPU.
+    FRC is 16 bits; `cpu_perf_init` gives this CPU's OVI a count of the wraps, and `cpu_perf_count_get` joins the
+    two at interrupt mask 15, with a wrap whose OVI has not run yet taken from OVF (FTCSR bit 1, p.301), FRC read
+    again after the flag. FRC is never written. What is lost, and said in the header: a CPU that stays at mask 15
+    (an FRT interrupt handler, cpu_dual's ICI entries) across more than one wrap loses the wraps after the first;
+    the test shows the one-wrap case right at mask 15.
+  - A counter is in memory, and every access goes through the cache-through partition (p.216): the SH-2's cache is
+    write-through (p.219) but does not see the other CPU's writes, so the master reads the slave's counter as
+    memory holds it. The native emulates no data cache (#116), so it can't show the difference: the test records
+    the master's cached read beside the through read, as information.
+  - Microseconds are the ticks times the divisor (TCR's CKS1-0 at the counter's start) over the clock in force: the
+    SMPC manual's four (ST-169-R1 p.3, table 1.1: 26.8741 and 28.6364 MHz NTSC, 26.6875 and 28.4375 MHz PAL, in
+    320 and 352 mode), chosen by VDP2's TV standard and the BIOS's clock, rounded, saturated at 32 bits. `frt.h`'s
+    twelve 1 ms counts are now those clocks rounded: nine are libyaul's literals, and the three of PAL 352 mode,
+    libyaul's copy of NTSC 352 mode's, are now 0x0DE3, 0x0379 and 0x00DE (the `//?` of #37 is settled by the
+    manual's clock).
+  - The reference is external (`sdk/tests/frt_perf.py`): two loops whose cycles come from the manual's tables run
+    from the cache on each CPU, at phi/8 and phi/32, with and without the OVI, one across a wrap at mask 15. On the
+    native after #172 the 13 cases measure within 0.04% of the tables, twice the iterations measure 20,000 and
+    25,000 ticks more exactly (the counter's own cost, 7-9 ticks, cancels), and the 32 conversions are exact.
+    Before #172 every case fails by 12.5% or 30%, as on htmlsaturn; `--control slot`, the expectations without
+    the slots, fails every case on the native after it. The console's run waits for the link (#1-#3): what the
+    tables don't count, such as a branch target off a longword, is a `//?` in `loops.sx`.
+  - libmic3d's counters are `cpu_perf_t`: its own counted wraps with an OVI of its own, set FRC to 0 whenever no
+    counter ran, and turned ticks into time by NTSC 320 mode's clock in any mode. #109's scene reports the master's
+    and the slave's time per frame (`sdk/tests/mic3d/frame_time.h`): about 383-396 us on the master at 352 mode's
+    clock, and the slave's empty part (5 ticks, the counter's cost) until #115 gives it work.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

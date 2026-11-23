@@ -271,6 +271,7 @@ LIB_SRCS+= \
 	scu/bus/cpu/cpu_exceptions.sx \
 	scu/bus/cpu/cpu_frt.c \
 	scu/bus/cpu/cpu_init.c \
+	scu/bus/cpu/cpu_perf.c \
 	scu/bus/cpu/cpu_sci.c \
 	scu/bus/cpu/cpu_ubc.c \
 	scu/bus/cpu/cpu_wdt.c \
@@ -452,6 +453,7 @@ INSTALL_HEADER_FILES+= \
 	./scu/bus/cpu/cpu/:instructions.h:janus/cpu/ \
 	./scu/bus/cpu/cpu/:intc.h:janus/cpu/ \
 	./scu/bus/cpu/cpu/:map.h:janus/cpu/ \
+	./scu/bus/cpu/cpu/:perf.h:janus/cpu/ \
 	./scu/bus/cpu/cpu/:registers.h:janus/cpu/ \
 	./scu/bus/cpu/cpu/:sci.h:janus/cpu/ \
 	./scu/bus/cpu/cpu/:sync.h:janus/cpu/ \

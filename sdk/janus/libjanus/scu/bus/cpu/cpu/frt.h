@@ -30,49 +30,61 @@ __BEGIN_DECLS
 /// Not yet documented.
 #define CPU_FRT_CLOCK_DIV_RISING_EDGE   0x03
 
+/// The clock phi the SH-2s and their FRT run at, in Hz: the SMPC's PLL, by the TV standard and the
+/// horizontal resolution's mode (ST-169-R1 p.3, table 1.1, "DOT SEL OFF Status": 26.8741 MHz NTSC and
+/// 26.6875 MHz PAL in 320 mode, 28.6364 MHz and 28.4375 MHz in 352 mode). The manual gives four
+/// decimals, so these are exact to 100 Hz and no more.
+#define CPU_CLOCK_NTSC_320_HZ           26874100UL
+#define CPU_CLOCK_NTSC_352_HZ           28636400UL
+#define CPU_CLOCK_PAL_320_HZ            26687500UL
+#define CPU_CLOCK_PAL_352_HZ            28437500UL
+
+/// FRT ticks in 1 ms at clock @p hz counting phi/@p div, rounded to the nearest.
+#define CPU_FRT_COUNT_1MS(hz, div)      (((hz) + (div) * 500UL) / ((div) * 1000UL))
+
+// libyaul had these twelve as literals. The nine of NTSC and of PAL 320 mode are the manual's clocks
+// rounded (0x0D1F, 0x0348, 0x00D2; 0x0DFC, 0x037F, 0x00E0; 0x0D08, 0x0342, 0x00D0); the three of PAL
+// 352 mode were NTSC 352 mode's, 0.7% fast for 28.4375 MHz, and are now 0x0DE3, 0x0379 and 0x00DE (#114).
+
 /// Tick count value representing 1ms for a NTSC machine in 320-mode with a
-/// @f$\frac{\phi}{8}@f$ clock divisor.
-#define CPU_FRT_NTSC_320_8_COUNT_1MS    0x0D1F
+/// @f$rac{\phi}{8}@f$ clock divisor.
+#define CPU_FRT_NTSC_320_8_COUNT_1MS    CPU_FRT_COUNT_1MS(CPU_CLOCK_NTSC_320_HZ, 8)
 /// Tick count value representing 1ms for a NTSC machine in 320-mode with a
-/// @f$\frac{\phi}{32}@f$ clock divisor.
-#define CPU_FRT_NTSC_320_32_COUNT_1MS   0x0348
+/// @f$rac{\phi}{32}@f$ clock divisor.
+#define CPU_FRT_NTSC_320_32_COUNT_1MS   CPU_FRT_COUNT_1MS(CPU_CLOCK_NTSC_320_HZ, 32)
 /// Tick count value representing 1ms for a NTSC machine in 320-mode with a
-/// @f$\frac{\phi}{128}@f$ clock divisor.
-#define CPU_FRT_NTSC_320_128_COUNT_1MS  0x00D2
+/// @f$rac{\phi}{128}@f$ clock divisor.
+#define CPU_FRT_NTSC_320_128_COUNT_1MS  CPU_FRT_COUNT_1MS(CPU_CLOCK_NTSC_320_HZ, 128)
 
 /// Tick count value representing 1ms for a NTSC machine in 352-mode with a
-/// @f$\frac{\phi}{8}@f$ clock divisor.
-#define CPU_FRT_NTSC_352_8_COUNT_1MS    0x0DFC
+/// @f$rac{\phi}{8}@f$ clock divisor.
+#define CPU_FRT_NTSC_352_8_COUNT_1MS    CPU_FRT_COUNT_1MS(CPU_CLOCK_NTSC_352_HZ, 8)
 /// Tick count value representing 1ms for a NTSC machine in 352-mode with a
-/// @f$\frac{\phi}{32}@f$ clock divisor.
-#define CPU_FRT_NTSC_352_32_COUNT_1MS   0x037F
+/// @f$rac{\phi}{32}@f$ clock divisor.
+#define CPU_FRT_NTSC_352_32_COUNT_1MS   CPU_FRT_COUNT_1MS(CPU_CLOCK_NTSC_352_HZ, 32)
 /// Tick count value representing 1ms for a NTSC machine in 352-mode with a
-/// @f$\frac{\phi}{128}@f$ clock divisor.
-#define CPU_FRT_NTSC_352_128_COUNT_1MS  0x00E0
+/// @f$rac{\phi}{128}@f$ clock divisor.
+#define CPU_FRT_NTSC_352_128_COUNT_1MS  CPU_FRT_COUNT_1MS(CPU_CLOCK_NTSC_352_HZ, 128)
 
 /// Tick count value representing 1ms for a PAL machine in 320-mode with a
-/// @f$\frac{\phi}{8}@f$ clock divisor.
-#define CPU_FRT_PAL_320_8_COUNT_1MS     0x0D08
+/// @f$rac{\phi}{8}@f$ clock divisor.
+#define CPU_FRT_PAL_320_8_COUNT_1MS     CPU_FRT_COUNT_1MS(CPU_CLOCK_PAL_320_HZ, 8)
 /// Tick count value representing 1ms for a PAL machine in 320-mode with a
-/// @f$\frac{\phi}{32}@f$ clock divisor.
-#define CPU_FRT_PAL_320_32_COUNT_1MS    0x0342
+/// @f$rac{\phi}{32}@f$ clock divisor.
+#define CPU_FRT_PAL_320_32_COUNT_1MS    CPU_FRT_COUNT_1MS(CPU_CLOCK_PAL_320_HZ, 32)
 /// Tick count value representing 1ms for a PAL machine in 320-mode with a
-/// @f$\frac{\phi}{128}@f$ clock divisor.
-#define CPU_FRT_PAL_320_128_COUNT_1MS   0x00D0
-
-//? The three PAL 352-mode counts below are the NTSC 352-mode ones, while the PAL 320-mode counts are
-//? 0.7% under the NTSC ones (0x0D08 against 0x0D1F). A copy from the NTSC row, or the same clock: not
-//? measured. libyaul's values, kept as they are until a PAL console says (#37).
+/// @f$rac{\phi}{128}@f$ clock divisor.
+#define CPU_FRT_PAL_320_128_COUNT_1MS   CPU_FRT_COUNT_1MS(CPU_CLOCK_PAL_320_HZ, 128)
 
 /// Tick count value representing 1ms for a PAL machine in 352-mode with a
-/// @f$\frac{\phi}{8}@f$ clock divisor.
-#define CPU_FRT_PAL_352_8_COUNT_1MS     0x0DFC
+/// @f$rac{\phi}{8}@f$ clock divisor.
+#define CPU_FRT_PAL_352_8_COUNT_1MS     CPU_FRT_COUNT_1MS(CPU_CLOCK_PAL_352_HZ, 8)
 /// Tick count value representing 1ms for a PAL machine in 352-mode with a
-/// @f$\frac{\phi}{32}@f$ clock divisor.
-#define CPU_FRT_PAL_352_32_COUNT_1MS    0x037F
+/// @f$rac{\phi}{32}@f$ clock divisor.
+#define CPU_FRT_PAL_352_32_COUNT_1MS    CPU_FRT_COUNT_1MS(CPU_CLOCK_PAL_352_HZ, 32)
 /// Tick count value representing 1ms for a PAL machine in 352-mode with a
-/// @f$\frac{\phi}{128}@f$ clock divisor.
-#define CPU_FRT_PAL_352_128_COUNT_1MS   0x00E0
+/// @f$rac{\phi}{128}@f$ clock divisor.
+#define CPU_FRT_PAL_352_128_COUNT_1MS   CPU_FRT_COUNT_1MS(CPU_CLOCK_PAL_352_HZ, 128)
 
 /// @brief Callback type.
 /// @see cpu_frt_oca_set

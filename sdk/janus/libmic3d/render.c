@@ -595,7 +595,7 @@ render_end(void)
     __perf_counter_start(&_sort_pc);
     __sort_iterate();
     __perf_counter_end(&_sort_pc);
-    /* __perf_str(_sort_pc.ticks, (void *)lwram); */
+    /* __perf_str(&_sort_pc, (void *)lwram); */
 
     vdp1_cmdt_t * const last_cmdt = render->sort_cmdt;
 
