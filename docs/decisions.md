@@ -518,6 +518,25 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   MSB). Text and not a binary stream: a diff or a grep reads it, a test parses it in one line, and naming
   the CPU on each line keeps master and slave apart in one file. A character TE cut short is not
   written: it never left whole. The native only: htmlsaturn stays as it is.
+- **The native SH-2 takes the exceptions of a program's error, as the SH7604 manual's section 4 says**
+  (22-11-2026, #72). htmlsaturn reads and writes misaligned words and longwords as they come and halts the
+  CPU on undefined code; the native now takes vector 9 for the CPU's accesses of table 4.6 (p. 71), vector
+  10 for the DMAC's (with AE set, both channels stopped and the faulty transfer counted, 9.2.7, p. 243 and
+  p. 283), vector 4 for undefined code and vector 6 for undefined code or a PC-rewriting instruction in a
+  delay slot (4.5.3 and 4.5.4, pp. 74-75), stacking SR and the PC of table 4.11 (p. 76) and leaving IMASK as
+  it is (4.1.2, p. 66). An address error waits for the instruction's end and, in a delay slot, for the
+  branch's (table 4.10, 4.6.1, p. 75); one raised while an address error stacks is not accepted (4.8.3,
+  p. 77). htmlsaturn stays as it is, so the native departs from it wherever a program errs. Choices the
+  manual leaves open, each marked `//?` in `sh2.cpp`: the PC stacked for a fetch at an odd address is that
+  address; the "on-chip I/O space" of the PC-relative and TAS.B rows is the I/O partition (A31-A29 = 111,
+  table 8.2, p. 216); a misaligned access is still made with the bytes at its address (the manual: its data
+  "cannot be guaranteed", 2.2.2, p. 18); the exception costs TRAPA's 8 states, the only exception time the
+  manual gives; PREF @Rn, not an SH7604 code, stays a no-op until the console says. Measured, BIOS 1.00a (U):
+  no address error and no undefined code in 1200 frames of the nine test discs; Sonic 3D Blast stays
+  htmlsaturn's for 1200 frames, Sega Rally Championship Plus is byte for byte the build before (htmlsaturn's to
+  frame 863, #149's departure at 864), and the other seven discs too. The 11,768 codes sh2.js halts on, the
+  ones `export-differential.mjs` leaves out, are exactly the codes outside tables 2.12-2.17 less PREF's 16:
+  the decoder has no loose code, and the differential, whose registers are aligned, passes as before.
 
 ## Hardware on the bench
 
