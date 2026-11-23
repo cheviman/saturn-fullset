@@ -1,0 +1,108 @@
+/**
+ *    Name:         window.h
+ *    Description:  Windows (#127): the VDP2's two normal windows, W0 and W1, each a rectangle or one span a line
+ *                  (the line window), the sprite window (the sprites whose MSB is set, drawn as a mask), and
+ *                  which of them each scroll screen and the sprite layer is hidden by: inside or outside each
+ *                  one, the areas joined by OR or AND. Janus had only the registers (vdp2/map.h).
+ *    Version:      0.1.0
+ *    Created:      23-11-2026
+ *    Modified:     23-11-2026
+ *    Author:       Sebastian Toyos
+ *
+ *    The facts are from the VDP2 User's Manual (ST-058-R2), chapter 8 (pp. 179-197); each names its page.
+ *    Coordinates are the display's dots and lines in the display mode set (vdp2_tvmd_display_res_set), start
+ *    and end both inside. NBG0 hidden inside a rectangle:
+ *
+ *        window_rect_set(WINDOW_W0, 40, 30, 119, 89);
+ *        const window_use_t use = { .w0 = true, .w0_area = WINDOW_AREA_INSIDE };
+ *        window_screen_set(WINDOW_SCREEN_NBG0, &use);
+ *        vdp2_sync();
+ */
+
+#ifndef _LAYER2D_WINDOW_H_
+#define _LAYER2D_WINDOW_H_
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include <sys/cdefs.h>
+
+#include <vdp2/vram.h>
+
+__BEGIN_DECLS
+
+typedef enum window {
+	WINDOW_W0,
+	WINDOW_W1,
+	WINDOW_COUNT
+} window_t;
+
+// The screens with a transparent process window (WCTLA to WCTLC, p. 193): each has a byte of its own.
+typedef enum window_screen {
+	WINDOW_SCREEN_NBG0,
+	WINDOW_SCREEN_NBG1,
+	WINDOW_SCREEN_NBG2,
+	WINDOW_SCREEN_NBG3,
+	WINDOW_SCREEN_RBG0,
+	WINDOW_SCREEN_SPRITE,
+	WINDOW_SCREEN_COUNT
+} window_screen_t;
+
+// Which side of a window is its area (xxW0A, xxW1A, xxSWA, pp. 195-197: 0 the inside, 1 the outside). For a
+// transparent process window the area is where the screen is hidden.
+typedef enum window_area {
+	WINDOW_AREA_INSIDE = 0,
+	WINDOW_AREA_OUTSIDE = 1
+} window_area_t;
+
+// How the areas of the windows a screen uses are joined (xxLOG, p. 193): OR hides the screen in any of them,
+// AND only where they all are.
+typedef enum window_logic {
+	WINDOW_LOGIC_OR = 0,
+	WINDOW_LOGIC_AND = 1
+} window_logic_t;
+
+// What hides one screen.
+typedef struct window_use {
+	bool w0;
+	bool w1;
+	bool sprite;
+	window_area_t w0_area;
+	window_area_t w1_area;
+	window_area_t sprite_area;
+	window_logic_t logic;
+} window_use_t;
+
+// One line of a line window: its first and last dot.
+typedef struct window_span {
+	int16_t x0;
+	int16_t x1;
+} window_span_t;
+
+// A rectangle, the corners included: (x0, y0) the upper left, (x1, y1) the lower right. Turns the window's line
+// table off.
+void window_rect_set(window_t window, int16_t x0, int16_t y0, int16_t x1, int16_t y1);
+
+// A line window over lines y0 to y0 + count - 1: spans[i] is line y0 + i's. The table is written in the VDP2's
+// form into table (2 * count words, the program's, kept until window_lines_sync has sent it) and goes to VRAM at
+// vram, a multiple of 4, with window_lines_sync. The VDP2 reads the table from the display's line 0 (Figure 8.4,
+// p. 185), so its lead address is vram - 4 * y0, which must still be in VRAM.
+void window_lines_set(window_t window, vdp2_vram_t vram, uint16_t *table, const window_span_t *spans, int16_t y0,
+    uint16_t count);
+
+// Queues the line tables set since the last call on Janus's VBLANK-IN DMA queue.
+void window_lines_sync(void);
+
+// Which windows hide screen; NULL, or a use with no window, shows it whole (the screen's byte at 0).
+void window_screen_set(window_screen_t screen, const window_use_t *use);
+
+// The sprite window on or off (SPCTL SPWINEN, p. 188). It is obtained only when the sprite data is all palette
+// (SPCLMD 0) and the sprite type is 2 to 7 (p. 187): SPCTL must already say so, and since Janus's vdp1_env_set
+// rewrites SPCTL's bits 5-0, SPWINEN among them, this goes after it. Each sprite dot with its MSB
+// (SD) set is inside the window; to keep a mask dot from showing, give it a priority number of 0, read as
+// transparent (p. 224).
+void window_sprite_mask_set(bool on);
+
+__END_DECLS
+
+#endif /* !_LAYER2D_WINDOW_H_ */

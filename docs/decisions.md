@@ -887,6 +887,43 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     tree before the change, where the 12 pass.
   - `sdk/tests/cart_intback.py` runs the cartcode disc also with no `--cart`: its ID register reads 0x00, the
     empty slot's; against the build before it reads 0x5A, the 1 MB RAM cart's, and the case fails.
+- **The 2D layer's fades, windows and back colour a line follow ST-058-R2's registers** (23-11-2026, #127). SDK
+  (liblayer2d): `fade.h` steps the colour offset through Janus's `vdp2_scrn_coff_*`, `window.h` writes the window
+  registers Janus had only in `vdp2/map.h`, `back_lines.h` fills the table Janus's `vdp2_scrn_back_buffer_set`
+  sends.
+  - **Fades**: step k of N is `from + (to - from) * k / N`, truncated toward 0, so the last step is `to`. Black
+    and white are -255 and +255, inside the offset's 9-bit two's complement (p. 253), and enough to take any 8-bit
+    channel to 0 or FFH: colour RAM's 5 bits become 8 with three 0 bits below (p. 43). The offset goes after the
+    colour calculation, on the top image (CLOFEN's note, p. 251, #132). The result kept in 0..FFH is `#?` in
+    `fx.py`: p. 250, where the chapter would say it, is a figure our copy lost.
+  - **Window coordinates** are the display's dots and lines, written by Table 8.1 (p. 182; its copy on p. 369:
+    the normal modes take x in bits 9-1) and Table 8.2 (p. 183: in double-density interlace bit 0 is invalid, so
+    a frame line goes in with bit 0 clear). Start and end are both inside the window, the reading of "start and
+    end point coordinates" the native has; not measured on a console.
+  - **A screen's byte**: area 0 is a window's inside and 1 its outside (pp. 195-197), and the area is where the
+    screen is hidden; LOG 0 is OR, 1 AND (p. 193). A screen with no window gets its byte at 0: what LOG at 1 does
+    with no window enabled is in no page (the native hides the screen whole), so the layer never writes it.
+  - **The line window**: one start and end a line (Figure 8.4, p. 185), read from the display's line 0, so
+    `window_lines_set` puts the table's lead address 4 bytes a line before the first line it is given; LWTA's
+    bit 15 turns it on and the address is the register's value times 4 (p. 186). The vertical extent is still
+    WPSY/WPEY, since the table holds only horizontal coordinates; p. 184, which describes the line window, is a
+    figure our copy lost, so the table's lines the layer leaves unwritten (outside the lines given) being never
+    used is `//?`.
+  - **The sprite window**: SPWINEN (SPCTL bit 4, p. 188) only with SPCLMD 0 and a sprite type from 2 to 7 (p. 187),
+    which `window_sprite_mask_set` asserts; Janus's `vdp1_env_set` rewrites SPCTL's bits 5-0, so it goes after.
+    The mask's dots take priority 0, read as transparent (p. 224). Whether a dot with SD set and a priority above
+    0 shows is in no page (`//?`): no scene draws one, so "the sprite hidden inside the sprite window" changes no
+    dot against the plain scene (its window holds only transparent mask dots), and the sprite layer's sprite
+    window is seen at work in the outside case.
+  - Measured: `sdk/tests/fx`, 29 discs, one scene of `scenes.h` each: a striped NBG0 with a sprite over it, the
+    plain scene, a fade to black and one to white in four steps (each step a disc), W0, W1, the sprite window and
+    the line window hiding NBG0 or the sprite, inside and outside, joined by OR and AND, and the back screen a
+    colour a line. `fx.py` works out each frame from `scenes.h` by the rules above (74 dots of them worked out by
+    hand from the manual first) and compares it dot by dot, 8 bits a channel: 29 of 29 on the native (BIOS us,
+    1.01a (U)), and every scene's frame but that one differs from the plain scene's (1440 to 71680 dots). The
+    control, scene 9 with W0 one dot wider, fails as it must: "28 dots differ, columns 200, lines 32-59" (lines
+    60-143 of that column are the sprite's, above NBG0). The layer2d test passes as before. Windows and Linux
+    (WSL) the same, and the fx discs' A.BIN and IP.BIN byte for byte the same on both; macOS not measured.
 
 ## Hardware on the bench
 
