@@ -373,12 +373,14 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   low work RAM, waits on that channel, which a `gst_put_wait` that waits for nothing doesn't. htmlsaturn
   runs a DMAC transfer whole inside the CHCR write, so "it waits for that transfer" is measured on the
   channel the transfer used, not on a transfer still running; that DREQ0 is never asserted on the Saturn
-  is htmlsaturn's reading, not a measurement. Removed, since nothing calls them (not the repository,
-  libyaul-examples or a port): `render_cmdts_reserve` and `render_cmdts_relinquish` (empty, and nothing
+  is htmlsaturn's reading, not a measurement. Removed, since nothing calls them (not the repository or a
+  port; of libyaul-examples only `render_start`, below): `render_cmdts_reserve` and `render_cmdts_relinquish` (empty, and nothing
   says what they reserve; `__render_single` takes a command table's link from its sort single's index,
   which holds while libmic3d allocates both in step), `render_debug_log` (empty, under a
   `CONFIG_MIC3D_LOGGING` nothing defines), `render_start` (empty: `render_end` resets the frame; the mic3d
-  and model tests' calls go with it) and `render_pool_transform.sx` (built by nothing, called by nothing,
+  and model tests' calls go with it; libyaul-examples' `vdp1-mic3d` called it, so no empty stub comes
+  back: a program ported to Janus drops the call, and `sdk/tests/examples.py` drops it from that example
+  as it does `smpc_peripheral_intback_issue()` (#97), its Janus API column naming #171) and `render_pool_transform.sx` (built by nothing, called by nothing,
   and older than the C: it stores the raw Z in 32 bits where `_perspective_transform` stores
   `_depth_normalize(z)` in 16, and doesn't negate Y). Keeping the assembly would take rewriting it from
   today's C and showing it faster with #114's counters, interleaved and counterbalanced, with #109's
