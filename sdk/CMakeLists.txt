@@ -51,6 +51,7 @@ if(SATURN_BUILD_TESTS)
 	add_subdirectory(tests/layer2d)
 	add_subdirectory(tests/mic3d)
 	add_subdirectory(tests/model)
+	add_subdirectory(tests/sh2_exceptions)
 endif()
 
 # The install, after the build: Janus for projects outside this repository (janus new, in tools/).
