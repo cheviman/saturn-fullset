@@ -7,93 +7,54 @@
 
 #include <stdio.h>
 
-#include <cpu/frt.h>
-#include <cpu/intc.h>
+#include <cpu/perf.h>
 
 #include <gamemath/defs.h>
 
 #include "internal.h"
 
 #if MIC3D_PERF == 1
-static void _frt_ovi_handler(void);
+// Microseconds in a millisecond, for __perf_str's milliseconds.
+#define US_PER_MS	1000
+// fix16_t's fraction bits (gamemath/fix16.h: 16.16).
+#define FIX16_FRAC_BITS	16
 
-static uint32_t _absolute_ticks_get(void);
-
+// libmic3d runs on the master, whose FRT Janus's start-up sets to phi/8 (cpu_init.c); cpu_perf_init counts its
+// wraps there. It no longer calls cpu_frt_init itself, which set FRC to 0 under any other reader of it.
 void
 __perf_init(void)
 {
-    cpu_frt_init(CPU_FRT_CLOCK_DIV_8);
-    cpu_frt_ovi_set(_frt_ovi_handler);
-
-    cpu_frt_interrupt_priority_set(15);
-
-    cpu_frt_count_set(0);
-
-    __state.perf->overflow_count = 0;
-    __state.perf->active_counters = 0;
+    cpu_perf_init();
 }
 
 void
 __perf_counter_init(perf_counter_t *perf_counter)
 {
-    perf_counter->ticks = 0;
-    perf_counter->start_tick = 0;
-    perf_counter->end_tick = 0;
-    perf_counter->max_ticks = 0;
+    cpu_perf_clear(perf_counter);
 }
 
 void
 __perf_counter_start(perf_counter_t *perf_counter)
 {
-    if (__state.perf->active_counters == 0) {
-        const uint32_t sr_mask = cpu_intc_mask_get();
-
-        cpu_intc_mask_set(15);
-
-        cpu_frt_count_set(0);
-        __state.perf->overflow_count = 0;
-
-        cpu_intc_mask_set(sr_mask);
-    }
-
-    perf_counter->start_tick = _absolute_ticks_get();
-
-    __state.perf->active_counters++;
+    // The counter holds the last interval, as libmic3d's own did, not a sum.
+    cpu_perf_clear(perf_counter);
+    cpu_perf_start(perf_counter);
 }
 
 void
 __perf_counter_end(perf_counter_t *perf_counter)
 {
-    perf_counter->end_tick = _absolute_ticks_get();
-    perf_counter->ticks = perf_counter->end_tick - perf_counter->start_tick;
-    perf_counter->max_ticks = max(perf_counter->ticks, perf_counter->max_ticks);
-
-    __state.perf->active_counters--;
+    cpu_perf_stop(perf_counter);
 }
 
 size_t
-__perf_str(uint32_t ticks, char *buffer)
+__perf_str(const perf_counter_t *perf_counter, char *buffer)
 {
-    /* Check clock: 320 or 352 */
-    const fix16_t time = fix16_div(ticks << 8, CPU_FRT_NTSC_320_8_COUNT_1MS << 8);
+    // Milliseconds by the clock in force (cpu_perf_us_get), with one decimal: fix16's 16 fraction bits hold
+    // the microseconds' part of a millisecond, and its integer part up to 32767 ms.
+    const uint64_t us = cpu_perf_us_get(perf_counter);
+    const fix16_t time = (fix16_t)((us << FIX16_FRAC_BITS) / US_PER_MS);
 
     return fix16_str(time, buffer, 1);
-}
-
-static uint32_t
-_absolute_ticks_get(void)
-{
-    const uint32_t ticks_remaining = cpu_frt_count_get();
-    const uint32_t overflow_ticks = __state.perf->overflow_count * 65536;
-
-    const uint32_t ticks = (ticks_remaining + overflow_ticks);
-
-    return ticks;
-}
-
-static void
-_frt_ovi_handler(void)
-{
-    __state.perf->overflow_count++;
 }
 #endif /* MIC3D_PERF */

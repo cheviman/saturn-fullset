@@ -430,6 +430,23 @@ python3 sdk/tests/framecheck.py build/sdk/tests/sh2_exceptions/sh2_exceptions.cu
 python3 sdk/tests/framecheck.py build/sdk/tests/sh2_exceptions/sh2_exceptions_control.cue sdk/tests/sh2_exceptions/expected.json
 ```
 
+### Each SH-2's time
+
+`cpu/perf.h` counts time on either CPU with that CPU's own FRT: `cpu_perf_init` once on each CPU that measures,
+then `cpu_perf_start` and `cpu_perf_stop` around the work, and `cpu_perf_ticks_get` or `cpu_perf_us_get` from either
+CPU (they read the counter through the cache-through partition, so the master reads what the slave stopped). The
+microseconds are by the clock in force, NTSC or PAL, 320 or 352 mode (#114). The check,
+[`tests/frt_perf`](tests/frt_perf): two loops whose cycles come from the SH7604 manual's tables run on the master and
+the slave between the counters, and the ticks must be within 1% of the tables, twice the iterations twice the ticks,
+and the conversions exact; `--control slot` expects the loops without their delay slots' states and must fail every
+case. It needs the native emulator (#172); htmlsaturn counts no slot's states and fails it. libmic3d's test (#109)
+prints the master's and the slave's time for its frame with the same counters.
+
+```
+python3 sdk/tests/frt_perf.py build/sdk
+python3 sdk/tests/frt_perf.py build/sdk --control slot
+```
+
 ### clangd
 
 A new project works in any editor that speaks clangd, with nothing to set in the editor: the preset

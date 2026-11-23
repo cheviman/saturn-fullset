@@ -8,16 +8,18 @@
  *                  MIC3D_POOL_CASE) lights the scene as a lit disc does with a pool of Gouraud tables
  *                  of its row of scene_pool_cases's size. mic3d.py works out in
  *                  floating point the command list and the Gouraud tables each frame must leave in VDP1
- *                  VRAM, and checks what this leaves there against it.
- *    Version:      0.4.1
+ *                  VRAM, and checks what this leaves there against it. Every frame it leaves the master's
+ *                  and the slave's time for it in VDP2 VRAM (frame_time.h, #114), which mic3d.py reports.
+ *    Version:      0.5.0
  *    Created:      21-11-2026
- *    Modified:     21-11-2026
+ *    Modified:     23-11-2026
  *    Author:       Sebastian Toyos
  */
 
 #include <janus.h>
 #include <mic3d.h>
 #include "scene.h"
+#include "frame_time.h"
 
 // A lit disc (#110) holds scene_frames[SCENE_LIGHT_FRAME_INDEX] and lights the scene as its row of
 // scene_light_cases says; a near disc (#112) holds scene_frames[SCENE_NEAR_FRAME_INDEX] and draws the
@@ -34,6 +36,17 @@
 // The back screen's colour word, the last word of bank B1 (layer2d's scene.h puts it there too): the
 // scene keeps all its data in VDP1 VRAM, so nothing else uses the VDP2's.
 #define BACK_VRAM VDP2_VRAM_ADDR(3, 0x1FFFE)
+
+#define FRAME_TIME ((volatile uint32_t *)(VDP2_VRAM_ADDR(0, 0) + FRAME_TIME_RECORD_OFFSET))
+
+// The time of each frame on each CPU (#114). The slave's counter is the master's to read: cpu_perf reads it
+// through the cache-through partition.
+static cpu_perf_t _master_time;
+static cpu_perf_t _slave_time;
+// Written and read by the slave only.
+static bool _slave_perf_ready;
+
+static void _slave_frame(void);
 
 // The sprite priority: libmic3d draws a polygon as a sprite pixel with its MSB set (RGB), and such a
 // pixel takes its priority from sprite register 0 (PRISA S0PRIN). 6 is above the back screen, the only
@@ -310,8 +323,16 @@ main(void)
 	// The frame loop: the frames are drawn one step at a time — frame 0, frame 1, ... — up to
 	// scene_frames[FRAME_INDEX], which is then held. The world matrix is Rx(tilt) * Ry(turn *
 	// frame): both rotations are products on the right, so the identity starts each one.
+	// The master's FRT runs at phi/8 from Janus's start-up (cpu_init.c); the slave's from its own (_slave_init).
+	cpu_perf_init();
+	cpu_dual_slave_set(_slave_frame);
+
 	uint32_t frame = 0;
 	while (true) {
+		cpu_dual_slave_notify();
+		cpu_perf_clear(&_master_time);
+		cpu_perf_start(&_master_time);
+
 		for (uint32_t m = 0; m < MESH_DRAWN; m++) {
 			const int16_t * const row = &scene_meshes[m * SCENE_MESH_FIELDS];
 			fix16_mat43_t * const world = &_worlds[m];
@@ -338,6 +359,14 @@ main(void)
 			render_mesh_xform(&_meshes[m], &_worlds[m]);
 		}
 		render_end();
+		cpu_perf_stop(&_master_time);
+
+		// The slave's part ended long before this: it is notified at the frame's start and has no work yet.
+		FRAME_TIME[FRAME_TIME_W_MASTER_TICKS] = cpu_perf_ticks_get(&_master_time);
+		FRAME_TIME[FRAME_TIME_W_MASTER_US] = cpu_perf_us_get(&_master_time);
+		FRAME_TIME[FRAME_TIME_W_SLAVE_TICKS] = cpu_perf_ticks_get(&_slave_time);
+		FRAME_TIME[FRAME_TIME_W_SLAVE_US] = cpu_perf_us_get(&_slave_time);
+		FRAME_TIME[FRAME_TIME_W_DONE] = FRAME_TIME_DONE;
 
 		// The list goes to VDP1 VRAM every frame: vdp1_sync_render draws nothing unless a list was put.
 		vdp1_sync_render();
@@ -348,6 +377,22 @@ main(void)
 			frame++;
 		}
 	}
+}
+
+// The slave's part of a frame. This scene gives the slave none: #115 splits libmic3d's work onto it. The
+// interval is measured all the same, so the report has the slave's line and the path it takes, and what it reads
+// now is the counter's own cost.
+static void
+_slave_frame(void)
+{
+	if (!_slave_perf_ready) {
+		cpu_perf_init();
+		_slave_perf_ready = true;
+	}
+
+	cpu_perf_clear(&_slave_time);
+	cpu_perf_start(&_slave_time);
+	cpu_perf_stop(&_slave_time);
 }
 
 #if defined(MIC3D_LIGHT_CASE) || defined(MIC3D_NEAR_CASE) || defined(MIC3D_POOL_CASE)

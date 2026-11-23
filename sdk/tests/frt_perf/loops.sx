@@ -1,0 +1,46 @@
+/**
+ *    Name:         loops.sx
+ *    Description:  The FRT counters' calibrated loops (#114): code whose cycles come from the SH7604 hardware
+ *                  manual's execution states, so a counter around it has a reference that is not the emulator.
+ *    Version:      0.1.0
+ *    Created:      23-11-2026
+ *    Modified:     23-11-2026
+ *    Author:       Sebastian Toyos
+ */
+
+#include "frt_perf_test.h"
+
+/* Both take the iteration count in R4 (at least 1) and touch no memory. The cycles per iteration are
+ * frt_perf_test.h's FRT_PERF_NOPS_CYCLES and FRT_PERF_BRANCHES_CYCLES, with the tables and pages they come from.
+ *
+ * //? The tables give an instruction's states with no contention. Running from the cache, neither loop has a data
+ * access to contend with a fetch, but whether a branch target that is not on a longword (2: and 3: below) costs
+ * the console a fetch cycle the tables don't count is not known: the console's measurement says (#1-#3). */
+
+	.text
+
+	.align	2
+	.global	_frt_perf_loop_nops
+_frt_perf_loop_nops:
+1:	dt	r4
+	nop
+	nop
+	nop
+	nop
+	bf/s	1b
+	nop
+	rts
+	nop
+
+	.align	2
+	.global	_frt_perf_loop_branches
+_frt_perf_loop_branches:
+1:	dt	r4
+	bra	2f
+	nop
+2:	bra	3f
+	nop
+3:	bf/s	1b
+	nop
+	rts
+	nop
