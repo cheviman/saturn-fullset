@@ -1,0 +1,55 @@
+/**
+ *    Name:         vectors.sx
+ *    Description:  Janus's 68000 sound driver: its vector table at sound RAM 0, the mailbox right after it
+ *                  (scsp/sound.h), and its stack.
+ *    Version:      0.1.0
+ *    Created:      23-11-2026
+ *    Modified:     23-11-2026
+ *    Author:       Sebastian Toyos
+ */
+
+#include <scsp/sound.h>
+
+/* The 68000's table: 256 longword vectors, 1 KB (vector 0 the reset stack pointer, 1 the reset program
+ * counter). The driver enables no interrupt, so any vector past 1 taken is a fault, and it stops at
+ * unexpected, where a debugger finds it (as sdk/tests/m68k's table). */
+#define VECTOR_COUNT	256
+
+/* The driver's stack, in its image rather than past it: the image's end is then where samples may start,
+ * with nothing else to work out. A few calls deep, no recursion. */
+#define STACK_SIZE	0x400
+
+	.section .vectors, "a"
+vectors:
+	.long	stack_top		/* 0: the stack pointer at reset */
+	.long	start			/* 1: the program counter at reset (driver.c) */
+	.rept	VECTOR_COUNT - 2
+	.long	unexpected
+	.endr
+
+	/* The mailbox, at SCSP_SOUND_MAILBOX: the SH-2 reads DRIVER_END from the image it embeds, and the
+	 * rest starts at zero, so a fresh copy is an empty queue. driver.c reaches it by this symbol, not by
+	 * the number: GCC takes a constant pointer below 4 KB for an offset from NULL and refuses the access
+	 * (-Warray-bounds, "source object is likely at address zero"). */
+	.global	mailbox
+mailbox:
+	.ifne	(mailbox - vectors) - SCSP_SOUND_MAILBOX
+	.error	"the mailbox is not at SCSP_SOUND_MAILBOX"
+	.endif
+	.long	__bss_end		/* MB_DRIVER_END: the link script's end of .bss, the driver's last byte */
+	.word	SCSP_SOUND_VERSION	/* MB_VERSION */
+	.space	SCSP_SOUND_MAILBOX_SIZE - (SCSP_SOUND_MB_VERSION + 2)
+	.ifne	(. - mailbox) - SCSP_SOUND_MAILBOX_SIZE
+	.error	"the mailbox's words don't add up to SCSP_SOUND_MAILBOX_SIZE"
+	.endif
+
+	/* .data, not .bss: the driver clears its .bss with this stack in use. */
+	.section .data.stack, "aw"
+	.balign	4
+	.space	STACK_SIZE
+stack_top:
+
+	.text
+	.global	unexpected
+unexpected:
+	bra.s	unexpected

@@ -359,6 +359,43 @@ python3 sdk/tests/m68k_counter.py build/sdk
 python3 sdk/tests/m68k_counter.py build/sdk --emulator htmlsaturn
 ```
 
+### Sound
+
+Janus's own sound driver ([`sound`](sound)) is a 68000 program the SH-2 loads into sound RAM and commands
+through a mailbox there ([`scsp/sound.h`](janus/libjanus/scu/bus/b/scsp/scsp/sound.h)); the SH-2 writes no
+slot register. `saturn_add_sound_driver` builds it for a program and embeds it, and libjanus's `scsp_sound_*`
+([`scsp.h`](janus/libjanus/scu/bus/b/scsp/scsp.h)) loads it, copies samples after it and sends it commands
+(#106). Samples are 8- or 16-bit PCM as the SCSP reads them, what satasset's `pcm` format gives (#84), up to
+65,536 samples a play (#175 for longer ones):
+
+```cmake
+saturn_add_disc(mygame SOURCES main.c)
+saturn_add_sound_driver(mygame)   # needs the 68000's toolchain, as saturn_add_m68k_program
+```
+
+```c
+scsp_sound_sample_t shot;
+const scsp_sound_play_t play = { .oct = 0, .fns = 0, .level = 0, .pan = 0, .loop = false };
+
+scsp_sound_init();   // SNDOFF, the DSP's program cleared, the driver copied, SNDON
+if (scsp_sound_sample_load(&shot, shot_pcm, SHOT_SAMPLES, false) == SCSP_SOUND_ERROR_NO_ROOM) {
+	// it doesn't fit in the sound RAM left: scsp_sound_free_get() says how much is
+}
+scsp_sound_play(0, &shot, &play);          // slot 0, at the sample's own rate, full level, centre
+scsp_sound_level_set(0, 0x10, 0x0F);       // TL 6 dB down; only the right channel
+scsp_sound_stop(0);
+```
+
+The check, [`tests/sound`](tests/sound), native only (it reads the audio of `saturn_headless --audio`):
+five discs from one program, a 16-bit and an 8-bit sample each played, changed in level and pan and stopped,
+both mixed, and two controls (no play; the 68000 stopped, so the commands wait in the queue). The output is
+compared against the samples the program generated and the manual's rate, TL and pan, never against an
+earlier output; and every run also checks the check, with real runs given the wrong expectations:
+
+```
+python3 sdk/tests/sound_pcm.py build/sdk
+```
+
 ### What the SCI sends
 
 The native emulator writes every character the SH-2s' serial port (SCI) sends: `saturn_headless

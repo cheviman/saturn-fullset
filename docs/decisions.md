@@ -945,6 +945,70 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - Every disc sounds from frame 86 as before; frames with sound in the 1200: within 4 of before for 9 discs,
     Daytona USA C.C.E. 1009 against 928.
   - Native tests as before (`m68k_differential` the same 3632 cases). Windows and Linux (WSL) the same.
+- **Janus plays sound through its own 68000 driver, which the SH-2 commands through a mailbox in sound RAM**
+  (23-11-2026, #106). `sdk/sound` is a 68000 program in sound RAM from address 0, built for each program by
+  `saturn_add_sound_driver(<program>)` and embedded between `janus_sound_driver_m68k` and
+  `janus_sound_driver_m68k_end`. Its image is 3,144 bytes (vectors, mailbox, code, its 1 KB stack in .data). The
+  mailbox is at sound RAM 0x400, right after the 68000's vector table, inside the driver's image so the copy that
+  loads the driver clears it.
+  - The mailbox (`scsp/sound.h`) is read by both compilers, only numbers. Words: `DRIVER_END` (a long: the first
+    byte samples may use), `VERSION`, `READY`, `HEAD` (written by the SH-2), `TAIL`, `DONE`, `REFUSED` (written by
+    the 68000), then 16 entries of 0x20 bytes (15 can wait). One writer per word; the SH-2 fills the entry, then
+    moves `HEAD`; the 68000 executes it, counts it in `DONE` or `REFUSED`, then moves `TAIL`. Commands: `PLAY`,
+    `STOP`, `LEVEL` (TL and DIPAN). Offsets, not a struct, so the two compilers can't lay it out differently.
+  - The SH-2 writes no slot register: the driver does. The driver keys a playing slot off before keying it on again
+    (ST-077-R2 p. 35, Figure 4.8: a key on while on is ignored) and keeps a shadow of each slot's $00 word.
+  - The API (`libjanus` `scsp_sound.c`, declared in `scsp.h`): `scsp_sound_init` (SNDOFF, the DSP's program
+    cleared, MEM4MB and MVOL, the driver copied, SNDON), `scsp_sound_free_get`, `scsp_sound_sample_load` (copies
+    after the driver; what doesn't fit is refused with `SCSP_SOUND_ERROR_NO_ROOM`, -1, before anything is copied;
+    samples 4-aligned), `scsp_sound_play`, `scsp_sound_stop`, `scsp_sound_level_set` (queued;
+    `SCSP_SOUND_ERROR_QUEUE_FULL` when 15 wait), `scsp_sound_done_get`, `scsp_sound_sync`. Errors: -1 NO_ROOM, -2
+    ARGUMENT, -3 QUEUE_FULL, -4 NOT_LOADED.
+  - A play: one pass or the normal loop; `LEA = length - 1` (marked `//?`: the manual doesn't say in words whether
+    the sample at `LEA` plays; with a loop the data at `LSA` and at `LEA` are the same, p. 38); up to 65,536
+    samples (`LSA` and `LEA` are 16 bits, p. 37; a longer one in parts is #175, which #84's decision had left to
+    #106); AR and RR the fastest, D1R and D2R 0, DISDL 7.
+  - The DSP: the BIOS leaves a 100-step program in the DSP with RBP at 0x30000; between frames 400 and 600, 65,375
+    bytes of 0x30000-0x3FFFF changed. `scsp_sound_init` clears the program after SNDOFF, before anything is loaded
+    (not the driver: that would leave samples loaded with the 68000 stopped under the DSP's writes); after it none
+    changed in 700 frames. The test's fill covers it at every run; its control (the clear left out) overwrote
+    64,954 bytes of 0x30000-0x3FFFF and the check failed at 0x30000.
+  - GCC (m68k-elf 14.3) refuses an access through a constant pointer below 4 KB (-Warray-bounds, "source object is
+    likely at address zero"): the driver reaches the mailbox by the symbol `vectors.sx` exports.
+  - The test: `sdk/tests/sound` (the program), `sdk/tests/sound_pcm.py` (builds and runs it),
+    `sdk/tests/sound_analysis.py` (the analysis). One SH-2 program, five discs (SOUND_TEST 1-5): 1, a 16-bit sample
+    (60,000 samples, a period of 200, rising for 150 and falling for 50) at OCT -1 FNS 512 (0.75) on slot 0, TL 0
+    DIPAN 0x13, then TL 0x10, then DIPAN 0x0F, then stopped; 2, the same with an 8-bit sample (50,000, a period of
+    128) at OCT -1 FNS 256 (0.625); 3, both at once on slots 0 and 1, TL 0x10 DIPAN 0, slot 1 stopped first; 4, the
+    control: test 1 without the play call; 5, the control: test 1 with the 68000 stopped (SNDOFF) right after
+    `scsp_sound_init`. Every disc also refuses one sample more than the room in each width and then fills the room
+    left exactly with a known pattern (351,080 bytes from 0x2A498). The program's results are in VDP2 VRAM (bank
+    2), read from `--dump`; the audio from `--audio` (#105).
+  - The reference is external: the samples' formulas, worked out again in Python, and the manual: the rate 2^OCT *
+    (1024 + FNS) / 1024 (p. 73), TL bit 4 is half the amplitude (p. 72, Table 4.18), DIPAN 0x13 takes the right 9
+    dB down and 0x0F leaves the left nothing (p. 86, Table 4.28).
+  - Measured with BIOS 1.01a (U) (the test's default) and 1.00a (U), the same numbers: the output is the sample
+    stepped at OCT/FNS's rate times a gain, a relative residual under 1 % (the floor model fits: the native's slot
+    doesn't interpolate); a period of 266.667 samples for 266.667 (16-bit) and 204.789 for 204.8 (8-bit); right /
+    left 0.3548 in the first part; the second / the first 0.5; in the third the left silent and the right the
+    second's left; silence after the stop; the mix fits a * s16 + b * s8 with a and b the gains of tests 1 and 2
+    within 2 %, and slot 0 goes on as it was after slot 1's stop; the controls silent; the mailbox's `DONE` the
+    commands sent (4; 3 for the silent control), `REFUSED` 0; the stopped control `DONE` 0, `TAIL` 0, `HEAD` 4
+    (queued, never taken), `READY` 0; the oversize loads refused (-1) with the free bytes unchanged; the fill taken
+    whole, 0 bytes left, intact at the end.
+  - The check's own controls (`sound_pcm.py`), each a real run checked against what it isn't, all fail as they
+    must: the 16-bit audio where the 8-bit should sound and the reverse; the channels swapped; the 16-bit audio
+    where the silent control must be silent; the silent control's audio where the 16-bit should sound; the 16-bit
+    audio where the mix should sound; the 16-bit run expected one FNS step higher (residual 0.103); the sample's
+    bytes swapped in sound RAM; the mix against twice the gain.
+  - The manual says the SCSP interpolates ("primary interpolation", ST-077-R2 p. 11); the native doesn't (the floor
+    model fits): #174.
+  - Not run on the console (the hardware link, #1-#3, isn't there); macOS not measured. Windows and Linux (WSL)
+    give the same numbers.
+  - Reused: the 68000's toolchain, `saturn_add_m68k_program` and `_saturn_builtin_asset` (#104, #89); the pcm
+    sample's slot register layout, from `htmlsaturn`'s `_decodeSlot` (#84); `audio_hash.py`'s `parse_wav` (#105);
+    `m68k_counter.py`'s structure. libyaul's PR #110 (an SCSP register map) was looked at: closed, SH-2 only (it
+    includes `assert.h` and `sys/cdefs.h`), not taken.
 
 ## Hardware on the bench
 
