@@ -1,0 +1,863 @@
+/**
+ *    Name:         cases.sx
+ *    Description:  The SH-2 exceptions test's cases (#161): the harness that runs each case with its own VBR and SR,
+ *                  the handlers that record what the CPU stacked, and one block of code per case.
+ *    Version:      0.2.0
+ *    Created:      22-11-2026
+ *    Modified:     22-11-2026
+ *    Author:       Sebastian Toyos
+ *
+ *    0.2.0, after the console's first photo (docs/decisions.md): every case's end (NONE) starts with three
+ *    ADD #1,R6, and the handlers record R6, so a row says how many instructions ran after the faulting one before
+ *    the exception was taken (the console stacked a later PC than the manual's in rows 08-17). Case 44, TAS.B to an
+ *    on-chip module register, asks what table 4.6's "on-chip I/O space" is: case 40's H'E0003000 hung the console.
+ */
+
+/* SR_CASE: M=1, Q=1, I3-I0=1111, S=1, T=1 (SR layout, SH7604 manual 2.1.3): every bit a case can stack is set,
+ * and IMASK 15 holds off every interrupt but NMI while a case runs. */
+#define SR_CASE	0x000003F3
+/* VEC_NONE: what _exc_none records as the vector. */
+#define VEC_NONE	0xFFFFFFFF
+/* TRAPA_IMM: the TRAPA control's vector (vectors 32-255 are TRAPA's, table 4.3). */
+#define TRAPA_IMM	32
+/* OP_UNDEFINED: row 1111 of the code map holds no instruction. */
+#define OP_UNDEFINED	0xFFFF
+/* OP_PREF_R1: PREF @R1 (0000nnnn10000011): not among the SH7604's codes, tables 2.12-2.17. */
+#define OP_PREF_R1	0x0183
+/* DMAC registers (table 9.2). */
+#define SAR0	0xFFFFFF80
+#define DAR0	0xFFFFFF84
+#define TCR0	0xFFFFFF88
+#define CHCR0	0xFFFFFF8C
+#define DMAOR	0xFFFFFFB0
+/* CHCR_WORD_AUTO: DM=01, SM=01, TS=01 word, AR=1, DE=1. */
+#define CHCR_WORD_AUTO	0x5601
+/* DMAOR_DME: DMA master enable. */
+#define DMAOR_DME	1
+/* DMA_COUNT: TCR0 transfer count. */
+#define DMA_COUNT	4
+/* DMA_WAIT_READS: case 35 reads CHCR0 at most this many times waiting for TE; 4 words take far fewer. */
+#define DMA_WAIT_READS	256
+/* On-chip and external addresses used by the address-error cases. */
+#define ONCHIP_LOW	0xFFFFFE00
+#define ONCHIP_LOW_LONG	0xFFFFFE10
+/* ONCHIP_SCI_TDR: the SCI's transmit data register (table 7.3, p. 135), a byte of the on-chip modules that nothing
+ * sends while TE is 0, so TAS.B's write, if the console makes it, has no effect. */
+#define ONCHIP_SCI_TDR	0xFFFFFE03
+/* NONE_ADDS: the ADD #1,R6 at the start of every case's end; R6 counts the ones that ran. */
+#define NONE_ADDS	3
+#define ONCHIP_HIGH	0xFFFFFF00
+#define ONCHIP_HIGH_BYTE	0xFFFFFFF0
+#define ONCHIP_HIGH_LONG	0xFFFFFF80
+#define IN_PURGE	0x40003000
+#define IN_ADDRESS_ARRAY	0x60003000
+#define IN_DATA_ARRAY	0xC0000100
+#define IN_IO	0xE0003000
+/* CACHE_THROUGH: OR'd into an address, A31-A29 = 001 (table 8.2). */
+#define CACHE_THROUGH	0x20000000
+
+	.data
+
+	.align	2
+	.global	_exc_rec
+_exc_rec:
+	.long	0			/* vector */
+	.long	0			/* pc */
+	.long	0			/* sr */
+	.long	0			/* sp_drop */
+	.long	0			/* obs */
+	.long	0			/* count: R6, the NONE_ADDS that ran */
+
+	.align	4
+	.global	_exc_data
+_exc_data:
+	.byte	0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07
+	.byte	0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F
+	.byte	0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17
+	.byte	0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F
+
+	.align	2
+	.global	_exc_dma_dst
+_exc_dma_dst:
+	.zero	16
+
+	.align	2
+	.global	_exc_saved_sp
+_exc_saved_sp:
+	.long	0
+
+	.global	_exc_saved_sr
+_exc_saved_sr:
+	.long	0
+
+	.global	_exc_saved_vbr
+_exc_saved_vbr:
+	.long	0
+
+	.text
+	.align	2
+
+/* void exc_run(void (*entry)(void)): entry in r4. Saves the caller's SR/VBR/SP, points VBR at the C table and SR at
+ * SR_CASE, then jumps into the case. The case never returns here: its end jumps to _exc_resume. */
+	.global	_exc_run
+	.type	_exc_run, @function
+_exc_run:
+	mov.l	r14,@-r15
+	mov.l	r13,@-r15
+	mov.l	r12,@-r15
+	mov.l	r11,@-r15
+	mov.l	r10,@-r15
+	mov.l	r9,@-r15
+	mov.l	r8,@-r15
+	sts.l	pr,@-r15
+
+	stc	sr,r0
+	mov.l	1f,r1
+	mov.l	r0,@r1
+	stc	vbr,r0
+	mov.l	2f,r1
+	mov.l	r0,@r1
+	mov	r15,r0
+	mov.l	3f,r1
+	mov.l	r0,@r1
+
+	mov.l	4f,r1
+	ldc	r1,vbr
+	mov.l	5f,r1
+	ldc	r1,sr
+
+	jmp	@r4
+	mov	#0,r6			/* the count of NONE's ADDs starts at 0 */
+	.align	2
+1:	.long	_exc_saved_sr
+2:	.long	_exc_saved_vbr
+3:	.long	_exc_saved_sp
+4:	.long	_exc_vbr_table
+5:	.long	SR_CASE
+
+/* _exc_resume: reached by a jump from _exc_common and _exc_none, never called. Restores SP first (the exception
+ * stack is discarded), then VBR and SR, then the registers _exc_run pushed, and returns to _exc_run's caller. */
+	.global	_exc_resume
+	.type	_exc_resume, @function
+_exc_resume:
+	mov.l	1f,r15
+	mov.l	@r15,r15
+	mov.l	2f,r1
+	mov.l	@r1,r1
+	ldc	r1,vbr
+	mov.l	3f,r1
+	mov.l	@r1,r1
+	ldc	r1,sr
+	lds.l	@r15+,pr		/* the reverse of _exc_run's pushes: r8 was pushed last */
+	mov.l	@r15+,r8
+	mov.l	@r15+,r9
+	mov.l	@r15+,r10
+	mov.l	@r15+,r11
+	mov.l	@r15+,r12
+	mov.l	@r15+,r13
+	mov.l	@r15+,r14
+	rts
+	nop
+	.align	2
+1:	.long	_exc_saved_sp
+2:	.long	_exc_saved_vbr
+3:	.long	_exc_saved_sr
+
+/* Handlers: C puts their addresses in _exc_vbr_table. Each passes its vector in r0 to _exc_common. */
+	.global	_exc_vec4
+	.type	_exc_vec4, @function
+_exc_vec4:
+	bra	_exc_common
+	mov	#4,r0
+
+	.global	_exc_vec6
+	.type	_exc_vec6, @function
+_exc_vec6:
+	bra	_exc_common
+	mov	#6,r0
+
+	.global	_exc_vec9
+	.type	_exc_vec9, @function
+_exc_vec9:
+	bra	_exc_common
+	mov	#9,r0
+
+	.global	_exc_vec10
+	.type	_exc_vec10, @function
+_exc_vec10:
+	bra	_exc_common
+	mov	#10,r0
+
+	.global	_exc_vec32
+	.type	_exc_vec32, @function
+_exc_vec32:
+	bra	_exc_common
+	mov	#32,r0
+
+/* _exc_common: r0 = vector, r15 points at the stacked PC, r15+4 at the stacked SR. */
+	.global	_exc_common
+	.type	_exc_common, @function
+_exc_common:
+	mov.l	1f,r1
+	mov.l	r0,@r1
+	mov.l	@r15,r0
+	mov.l	r0,@(4,r1)
+	mov.l	@(4,r15),r0
+	mov.l	r0,@(8,r1)
+	mov.l	2f,r0
+	mov.l	@r0,r0
+	sub	r15,r0
+	mov.l	r0,@(12,r1)
+	mov	#0,r0
+	mov.l	r0,@(16,r1)
+	mov.l	r6,@(20,r1)
+	mov.l	3f,r2
+	jmp	@r2
+	nop
+	.align	2
+1:	.long	_exc_rec
+2:	.long	_exc_saved_sp
+3:	.long	_exc_resume
+
+/* _exc_none: a case jumps here when its trigger took no exception; r0 = the case's observation. */
+	.global	_exc_none
+	.type	_exc_none, @function
+_exc_none:
+	mov.l	1f,r1
+	mov.l	r0,@(16,r1)
+	mov.l	r6,@(20,r1)
+	mov.l	2f,r0
+	mov.l	r0,@r1
+	mov	#0,r0
+	mov.l	r0,@(4,r1)
+	stc	sr,r0
+	mov.l	r0,@(8,r1)
+	mov.l	3f,r0
+	mov.l	@r0,r0
+	sub	r15,r0
+	mov.l	r0,@(12,r1)
+	mov.l	4f,r2
+	jmp	@r2
+	nop
+	.align	2
+1:	.long	_exc_rec
+2:	.long	VEC_NONE
+3:	.long	_exc_saved_sp
+4:	.long	_exc_resume
+
+/* NONE: the end of every case: NONE_ADDS ADD #1,R6 (what ran after the trigger), then a jump to _exc_none, keeping
+ * r0 untouched. */
+	.macro	NONE
+	.rept	NONE_ADDS
+	add	#1,r6
+	.endr
+	mov.l	.Lnone\@,r2
+	jmp	@r2
+	nop
+	.align	2
+.Lnone\@:
+	.long	_exc_none
+	.endm
+
+/* Case 01: TRAPA #32. Vector 32 (TRAPA control, table 4.3). */
+	.global	_case_01
+_case_01:
+	trapa	#TRAPA_IMM
+	.global	_case_01_pc
+_case_01_pc:
+	NONE
+
+/* Case 02: word read at an even address. Table 4.6 (p. 71): no exception. */
+	.global	_case_02
+_case_02:
+	mov.l	1f,r1
+	mov.w	@r1,r0
+	NONE
+	.align	2
+1:	.long	_exc_data
+
+/* Case 03: longword read on a 4-byte boundary. Table 4.6: no exception. */
+	.global	_case_03
+_case_03:
+	mov.l	1f,r1
+	mov.l	@r1,r0
+	NONE
+	.align	2
+1:	.long	_exc_data+4
+
+/* Case 04: byte read in H'FFFFFE00-H'FFFFFEFF, where the on-chip modules take bytes. Table 4.6: no exception. */
+	.global	_case_04
+_case_04:
+	mov.l	1f,r1
+	mov.b	@r1,r0
+	NONE
+	.align	2
+1:	.long	ONCHIP_LOW
+
+/* Case 05: longword read in H'FFFFFF00-H'FFFFFFFF, where the on-chip modules take longwords. Table 4.6: no exception. */
+	.global	_case_05
+_case_05:
+	mov.l	1f,r1
+	mov.l	@r1,r0
+	NONE
+	.align	2
+1:	.long	ONCHIP_HIGH_LONG
+
+/* Case 06: TAS.B in the cache-through partition. Table 4.6: no exception. The byte read is 0x08, so T ends at 0. */
+	.global	_case_06
+_case_06:
+	mov.l	1f,r1
+	mov.l	2f,r2
+	or	r2,r1
+	tas.b	@r1
+	NONE
+	.align	2
+1:	.long	_exc_data+8
+2:	.long	CACHE_THROUGH
+
+/* Case 07: a defined instruction in BRA's delay slot runs: ADD #1 leaves r0, the observation, at 1. */
+	.global	_case_07
+_case_07:
+	mov	#0,r0
+	.global	_case_07_br
+_case_07_br:
+	bra	_case_07_pc
+	add	#1,r0
+	nop
+	nop
+	.global	_case_07_pc
+_case_07_pc:
+	NONE
+
+/* Case 08: word read at an odd address. CPU address error, vector 9. */
+	.global	_case_08
+_case_08:
+	mov.l	1f,r1
+	mov.w	@r1,r0
+	.global	_case_08_pc
+_case_08_pc:
+	NONE
+	.align	2
+1:	.long	_exc_data+1
+
+/* Case 09: word write at an odd address. CPU address error, vector 9. */
+	.global	_case_09
+_case_09:
+	mov.l	1f,r1
+	mov.w	r0,@r1
+	.global	_case_09_pc
+_case_09_pc:
+	NONE
+	.align	2
+1:	.long	_exc_data+1
+
+/* Case 10: longword read at an address that is not 4-byte aligned. CPU address error, vector 9. */
+	.global	_case_10
+_case_10:
+	mov.l	1f,r1
+	mov.l	@r1,r0
+	.global	_case_10_pc
+_case_10_pc:
+	NONE
+	.align	2
+1:	.long	_exc_data+1
+
+/* Case 11: longword read at an address that is not 4-byte aligned. CPU address error, vector 9. */
+	.global	_case_11
+_case_11:
+	mov.l	1f,r1
+	mov.l	@r1,r0
+	.global	_case_11_pc
+_case_11_pc:
+	NONE
+	.align	2
+1:	.long	_exc_data+2
+
+/* Case 12: longword read at an address that is not 4-byte aligned. CPU address error, vector 9. */
+	.global	_case_12
+_case_12:
+	mov.l	1f,r1
+	mov.l	@r1,r0
+	.global	_case_12_pc
+_case_12_pc:
+	NONE
+	.align	2
+1:	.long	_exc_data+3
+
+/* Case 13: longword write at an address that is not 4-byte aligned. CPU address error, vector 9. */
+	.global	_case_13
+_case_13:
+	mov.l	1f,r1
+	mov.l	r0,@r1
+	.global	_case_13_pc
+_case_13_pc:
+	NONE
+	.align	2
+1:	.long	_exc_data+2
+
+/* Case 14: byte read in H'FFFFFF00-H'FFFFFFFF. CPU address error, vector 9 (table 4.6). */
+	.global	_case_14
+_case_14:
+	mov.l	1f,r1
+	mov.b	@r1,r0
+	.global	_case_14_pc
+_case_14_pc:
+	NONE
+	.align	2
+1:	.long	ONCHIP_HIGH
+
+/* Case 15: byte write in H'FFFFFF00-H'FFFFFFFF. CPU address error, vector 9 (table 4.6). */
+	.global	_case_15
+_case_15:
+	mov.l	1f,r1
+	mov.b	r0,@r1
+	.global	_case_15_pc
+_case_15_pc:
+	NONE
+	.align	2
+1:	.long	ONCHIP_HIGH_BYTE
+
+/* Case 16: longword read in H'FFFFFE00-H'FFFFFEFF. CPU address error, vector 9 (table 4.6). */
+	.global	_case_16
+_case_16:
+	mov.l	1f,r1
+	mov.l	@r1,r0
+	.global	_case_16_pc
+_case_16_pc:
+	NONE
+	.align	2
+1:	.long	ONCHIP_LOW_LONG
+
+/* Case 17: BRA with a word read at an odd address in its delay slot. CPU address error, vector 9, taken after
+ * the branch (table 4.10, 4.6.1, p. 75), so the target is stacked. */
+	.global	_case_17
+_case_17:
+	mov.l	1f,r1
+	.global	_case_17_br
+_case_17_br:
+	bra	_case_17_pc
+	mov.w	@r1,r0
+	nop
+	nop
+	.global	_case_17_pc
+_case_17_pc:
+	NONE
+	.align	2
+1:	.long	_exc_data+1
+
+/* Case 18: an undefined code (row 1111 of the code map). Illegal instruction, vector 4. */
+	.global	_case_18
+_case_18:
+	.global	_case_18_pc
+_case_18_pc:
+	.word	OP_UNDEFINED
+	NONE
+
+/* Case 19: an undefined code in a BRA delay slot. Illegal slot instruction, vector 6. */
+	.global	_case_19
+_case_19:
+	.global	_case_19_br
+_case_19_br:
+	bra	_case_19_pc
+	.word	OP_UNDEFINED
+	nop
+	nop
+	.global	_case_19_pc
+_case_19_pc:
+	NONE
+
+/* Case 20: a BRA in a BRA delay slot. Illegal slot instruction, vector 6. */
+	.global	_case_20
+_case_20:
+	.global	_case_20_br
+_case_20_br:
+	bra	_case_20_pc
+	bra	_case_20_pc
+	nop
+	nop
+	.global	_case_20_pc
+_case_20_pc:
+	NONE
+
+/* Case 21: an RTS in a BRA delay slot. Illegal slot instruction, vector 6. */
+	.global	_case_21
+_case_21:
+	mov.l	1f,r3
+	lds	r3,pr
+	.global	_case_21_br
+_case_21_br:
+	bra	_case_21_pc
+	rts
+	nop
+	nop
+	.global	_case_21_pc
+_case_21_pc:
+	NONE
+	.align	2
+1:	.long	_case_21_pc
+
+/* Case 22: a BT in a BRA delay slot (T = 1). Illegal slot instruction, vector 6. */
+	.global	_case_22
+_case_22:
+	.global	_case_22_br
+_case_22_br:
+	bra	_case_22_pc
+	bt	_case_22_pc
+	nop
+	nop
+	.global	_case_22_pc
+_case_22_pc:
+	NONE
+
+/* Case 23: a TRAPA in a BRA delay slot. Illegal slot instruction, vector 6. */
+	.global	_case_23
+_case_23:
+	.global	_case_23_br
+_case_23_br:
+	bra	_case_23_pc
+	trapa	#TRAPA_IMM
+	nop
+	nop
+	.global	_case_23_pc
+_case_23_pc:
+	NONE
+
+/* Case 24: a JMP in a BRA delay slot. Illegal slot instruction, vector 6. */
+	.global	_case_24
+_case_24:
+	mov.l	1f,r1
+	.global	_case_24_br
+_case_24_br:
+	bra	_case_24_pc
+	jmp	@r1
+	nop
+	nop
+	.global	_case_24_pc
+_case_24_pc:
+	NONE
+	.align	2
+1:	.long	_case_24_pc
+
+/* Case 25: a BRAF in a BRA delay slot. Illegal slot instruction, vector 6. */
+	.global	_case_25
+_case_25:
+	mov.l	1f,r3
+	.global	_case_25_br
+_case_25_br:
+	bra	_case_25_pc
+.L25braf:
+	braf	r3
+	nop
+	nop
+	.global	_case_25_pc
+_case_25_pc:
+	NONE
+	.align	2
+1:	.long	_case_25_pc - .L25braf - 4
+
+/* Case 26: an undefined code in a BSR delay slot. Illegal slot instruction, vector 6. */
+	.global	_case_26
+_case_26:
+	.global	_case_26_br
+_case_26_br:
+	bsr	_case_26_pc
+	.word	OP_UNDEFINED
+	nop
+	nop
+	.global	_case_26_pc
+_case_26_pc:
+	NONE
+
+/* Case 27: an undefined code in a JMP delay slot. Illegal slot instruction, vector 6. */
+	.global	_case_27
+_case_27:
+	mov.l	1f,r1
+	.global	_case_27_br
+_case_27_br:
+	jmp	@r1
+	.word	OP_UNDEFINED
+	nop
+	nop
+	.global	_case_27_pc
+_case_27_pc:
+	NONE
+	.align	2
+1:	.long	_case_27_pc
+
+/* Case 28: an undefined code in a JSR delay slot. Illegal slot instruction, vector 6. */
+	.global	_case_28
+_case_28:
+	mov.l	1f,r1
+	.global	_case_28_br
+_case_28_br:
+	jsr	@r1
+	.word	OP_UNDEFINED
+	nop
+	nop
+	.global	_case_28_pc
+_case_28_pc:
+	NONE
+	.align	2
+1:	.long	_case_28_pc
+
+/* Case 29: an undefined code in an RTS delay slot. Illegal slot instruction, vector 6. */
+	.global	_case_29
+_case_29:
+	mov.l	1f,r3
+	lds	r3,pr
+	.global	_case_29_br
+_case_29_br:
+	rts
+	.word	OP_UNDEFINED
+	nop
+	nop
+	.global	_case_29_pc
+_case_29_pc:
+	NONE
+	.align	2
+1:	.long	_case_29_pc
+
+/* Case 30: an undefined code in a BRAF delay slot. Illegal slot instruction, vector 6. */
+	.global	_case_30
+_case_30:
+	mov.l	1f,r1
+	.global	_case_30_br
+_case_30_br:
+.L30braf:
+	braf	r1
+	.word	OP_UNDEFINED
+	nop
+	nop
+	.global	_case_30_pc
+_case_30_pc:
+	NONE
+	.align	2
+1:	.long	_case_30_pc - .L30braf - 4
+
+/* Case 31: an undefined code in a BSRF delay slot. Illegal slot instruction, vector 6. */
+	.global	_case_31
+_case_31:
+	mov.l	1f,r1
+	.global	_case_31_br
+_case_31_br:
+.L31bsrf:
+	bsrf	r1
+	.word	OP_UNDEFINED
+	nop
+	nop
+	.global	_case_31_pc
+_case_31_pc:
+	NONE
+	.align	2
+1:	.long	_case_31_pc - .L31bsrf - 4
+
+/* Case 32: an undefined code in a BT/S delay slot (T = 1). Illegal slot instruction, vector 6. */
+	.global	_case_32
+_case_32:
+	.global	_case_32_br
+_case_32_br:
+	bt/s	_case_32_pc
+	.word	OP_UNDEFINED
+	nop
+	nop
+	.global	_case_32_pc
+_case_32_pc:
+	NONE
+
+/* Case 33: an undefined code in a BF/S delay slot (T = 0 after CLRT). Illegal slot instruction, vector 6. */
+	.global	_case_33
+_case_33:
+	clrt
+	.global	_case_33_br
+_case_33_br:
+	bf/s	_case_33_pc
+	.word	OP_UNDEFINED
+	nop
+	nop
+	.global	_case_33_pc
+_case_33_pc:
+	NONE
+
+/* Case 34: PREF @R1. The console decides whether it is a no-op or an undefined code (vector 4). */
+	.global	_case_34
+_case_34:
+	mov.l	1f,r1
+	.global	_case_34_pc
+_case_34_pc:
+	.word	OP_PREF_R1
+	NONE
+	.align	2
+1:	.long	_exc_data
+
+/* Case 35: an aligned DMA transfer, SAR0 = _exc_data. The DMAOR store starts it; then wait for TE (9.2.4, p. 240).
+ * Leaving on TE, T is 0 (TST); leaving on the count, T is 1 (DT): the row's SR tells which. */
+	.global	_case_35
+_case_35:
+	mov.l	1f,r1
+	mov.l	2f,r0
+	mov.l	r0,@r1
+	mov.l	3f,r1
+	mov.l	4f,r0
+	mov.l	r0,@r1
+	mov.l	5f,r1
+	mov.l	6f,r0
+	mov.l	r0,@r1
+	mov.l	7f,r1
+	mov.l	8f,r0
+	mov.l	r0,@r1
+	mov.l	9f,r1
+	mov.l	10f,r0
+	mov.l	r0,@r1
+	mov.l	7f,r1
+	mov.l	11f,r5
+.L35_wait:
+	mov.l	@r1,r0
+	tst	#2,r0			/* CHCR0's TE: T = 0 once the transfer has ended */
+	bf	.L35_done
+	dt	r5
+	bf	.L35_wait
+.L35_done:
+	NONE
+	.align	2
+1:	.long	SAR0
+2:	.long	_exc_data
+3:	.long	DAR0
+4:	.long	_exc_dma_dst
+5:	.long	TCR0
+6:	.long	DMA_COUNT
+7:	.long	CHCR0
+8:	.long	CHCR_WORD_AUTO
+9:	.long	DMAOR
+10:	.long	DMAOR_DME
+11:	.long	DMA_WAIT_READS
+
+/* Case 36: DMA transfer with SAR0 = _exc_data+1, a word at an odd address: DMA address error, vector 10 (9.2.7,
+ * p. 243). The DMAOR store is the trigger; 16 NOPs give the DMAC time to err; the C side reads its registers after. */
+	.global	_case_36
+_case_36:
+	mov.l	1f,r1
+	mov.l	2f,r0
+	mov.l	r0,@r1
+	mov.l	3f,r1
+	mov.l	4f,r0
+	mov.l	r0,@r1
+	mov.l	5f,r1
+	mov.l	6f,r0
+	mov.l	r0,@r1
+	mov.l	7f,r1
+	mov.l	8f,r0
+	mov.l	r0,@r1
+	mov.l	9f,r1
+	mov.l	10f,r0
+	mov.l	r0,@r1
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	NONE
+	.align	2
+1:	.long	SAR0
+2:	.long	_exc_data+1
+3:	.long	DAR0
+4:	.long	_exc_dma_dst
+5:	.long	TCR0
+6:	.long	DMA_COUNT
+7:	.long	CHCR0
+8:	.long	CHCR_WORD_AUTO
+9:	.long	DMAOR
+10:	.long	DMAOR_DME
+
+/* Case 38: jump to _case_38_land + 1, a fetch at an odd address. CPU address error, vector 9 (table 4.6). Had the
+ * console fetched at the even address below instead, it runs _case_38_land's NONE and the row says so. */
+	.global	_case_38
+_case_38:
+	mov.l	1f,r1
+	jmp	@r1
+	nop
+	.align	2
+1:	.long	_case_38_land+1
+	.align	2
+	.global	_case_38_land
+_case_38_land:
+	NONE
+
+/* Case 39: TAS.B in the purge area. CPU address error, vector 9. */
+	.global	_case_39
+_case_39:
+	mov.l	1f,r1
+	tas.b	@r1
+	.global	_case_39_pc
+_case_39_pc:
+	NONE
+	.align	2
+1:	.long	IN_PURGE
+
+/* Case 40: TAS.B in the I/O partition (A31-A29 = 111). CPU address error, vector 9, if the manual's "on-chip I/O
+ * space" is the partition, as the native takes it (docs/decisions.md, #72). */
+	.global	_case_40
+_case_40:
+	mov.l	1f,r1
+	tas.b	@r1
+	.global	_case_40_pc
+_case_40_pc:
+	NONE
+	.align	2
+1:	.long	IN_IO
+
+/* Case 41: TAS.B in the address array. CPU address error, vector 9. */
+	.global	_case_41
+_case_41:
+	mov.l	1f,r1
+	tas.b	@r1
+	.global	_case_41_pc
+_case_41_pc:
+	NONE
+	.align	2
+1:	.long	IN_ADDRESS_ARRAY
+
+/* Case 42: TAS.B in the data array. CPU address error, vector 9. */
+	.global	_case_42
+_case_42:
+	mov.l	1f,r1
+	tas.b	@r1
+	.global	_case_42_pc
+_case_42_pc:
+	NONE
+	.align	2
+1:	.long	IN_DATA_ARRAY
+
+/* Case 43: jump to ONCHIP_LOW, an address the CPU cannot fetch from. CPU address error, vector 9. The NONE is
+ * reached only if the jump took no exception and came back, which it cannot; it is there so the case has an end. */
+	.global	_case_43
+_case_43:
+	mov.l	1f,r1
+	jmp	@r1
+	nop
+	NONE
+	.align	2
+1:	.long	ONCHIP_LOW
+
+/* Case 44: TAS.B to the SCI's TDR, a byte of the on-chip modules. Table 4.6 (p. 71) gives TAS.B to the on-chip I/O
+ * space an address error, vector 9; case 40's TAS.B to H'E0003000, in the I/O partition but outside the modules,
+ * hung the console (v1 photo), so this one asks whether the modules are what the table means. */
+	.global	_case_44
+_case_44:
+	mov.l	1f,r1
+	tas.b	@r1
+	.global	_case_44_pc
+_case_44_pc:
+	NONE
+	.align	2
+1:	.long	ONCHIP_SCI_TDR

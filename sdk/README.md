@@ -358,6 +358,24 @@ native emulator only: htmlsaturn stays as it is.
 python3 sdk/tests/sci_out.py build/sdk --emulator native
 ```
 
+### The SH-2's exceptions, on the console
+
+[`tests/sh2_exceptions`](tests/sh2_exceptions) is a disc for the console as much as for the emulator (#161): it
+runs the cases of `emu/tests/sh2/exceptions.cpp` (table 4.6's address errors, the DMAC's, undefined code alone, in
+a delay slot and after each delayed branch) with its own handlers, plus a TRAPA control and the two the SH7604
+manual leaves open (the PC stacked for a fetch at an odd address, PREF @Rn), and prints one row per case: vector,
+stacked PC, stacked SR and how far R15 dropped, in hex at 352 x 224, with a checksum; a second page, every 8
+seconds, shows how many instructions ran after each case's trigger before its exception. It judges each row against
+the manual (`*` not the manual's, `?` a part the manual leaves open) and paints the back screen green when every
+judged row is the manual's, red otherwise; the frame check looks at that colour. The control,
+`sh2_exceptions_control`, expects TRAPA's vector one off, and must fail. The whole program is the first read file,
+so it makes no CD reads after boot. On the console, a photo of the screen is read against the native's frame.
+
+```
+python3 sdk/tests/framecheck.py build/sdk/tests/sh2_exceptions/sh2_exceptions.cue sdk/tests/sh2_exceptions/expected.json
+python3 sdk/tests/framecheck.py build/sdk/tests/sh2_exceptions/sh2_exceptions_control.cue sdk/tests/sh2_exceptions/expected.json
+```
+
 ### clangd
 
 A new project works in any editor that speaks clangd, with nothing to set in the editor: the preset

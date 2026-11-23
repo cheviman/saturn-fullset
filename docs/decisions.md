@@ -537,6 +537,43 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   frame 863, #149's departure at 864), and the other seven discs too. The 11,768 codes sh2.js halts on, the
   ones `export-differential.mjs` leaves out, are exactly the codes outside tables 2.12-2.17 less PREF's 16:
   the decoder has no loose code, and the differential, whose registers are aligned, passes as before.
+- **The SH-2 exceptions disc judges a TAS.B that errs without its T bit** (22-11-2026, #161). An address error
+  waits for "completion of the executing instruction" (4.3.2, p. 72), so TAS.B still sets T from the byte it
+  read (table 2.14), and the manual gives no byte for an access to the purge, address array, data array or I/O
+  partition. The disc's first expectation (T kept as before) was wrong: the native read non-zero bytes in three
+  of the four rows and stacked T = 0. The rows show T and judge the rest; the console's photo says what those
+  reads return. Left out of the disc: the PC-relative reads into the purge and address array partitions (the code
+  would have to sit within 1,020 bytes below H'40000000 or H'60000000, the top of the master's stack or the purge
+  area on the Saturn), the writes to the synchronous DRAM mode space (they would reprogram the work RAM's SDRAM),
+  and the stacking with R15 off a multiple of four (4.8.3 leaves the stacked values undefined).
+- **The console answers the SH-2 exceptions disc** (22-11-2026, #161). US Model 2 (MK-80000A), SAROO firmware
+  0.9, BIOS of the console; the boot control (hello) is the native's screen. Disc 0.1.0 and 0.2.0, photos of the
+  TV; 0.2.0 counts in R6 the three ADD #1,R6 that follow every case's trigger, so a row says how many
+  instructions ran after it before the exception. Equal to the native: the TRAPA control (vector 32, the PC after
+  TRAPA), the seven "None (normal)" rows, undefined code (vector 4, its own address), the fifteen slot illegal
+  instructions (vector 6, the branch's target, R6 = 0), the aligned DMA transfer, the DMAC's state after its
+  address error (AE set, TCR0 = 3, TE clear), the fetch at an odd address (vector 9, the odd address itself
+  stacked: the native's choice holds), the fetch from the on-chip modules (H'FFFFFE00 stacked), TAS.B in the
+  purge, address array and data array partitions and to the SCI's TDR (vector 9, the instruction after, R6 = 0),
+  and SR and R15 (down 8) in every row. Different, the console's values:
+  - **A MOV whose access errs takes the address error one instruction late.** Rows 08-14 and 16 (word and
+    longword at odd or misaligned addresses, byte read in H'FFFFFF00-H'FFFFFFFF, longword read in
+    H'FFFFFE00-H'FFFFFEFF): R6 = 1 and the PC stacked is the trigger's + 4, the first instruction that did not
+    run; so table 4.11's "instruction after executed instruction" holds, and what moves is when the error is
+    accepted (4.3.2 says after the executing instruction completes; the console completes the next one too).
+    Row 15 (byte write to H'FFFFFFF0) and row 17 (word read at an odd address in BRA's delay slot): R6 = 2, two
+    instructions late, the PC after them. TAS.B is on time (R6 = 0). The native takes all of them at once.
+  - **PREF @Rn (0x0n83) is undefined code**: vector 4, its own address (H'060043BE in 0.1.0, H'0600446E in
+    0.2.0). The native runs it as a no-op.
+  - **TAS.B to H'E0003000, in the I/O partition outside the on-chip modules, hangs the console**: 0.1.0 stopped
+    at "40>", no handler ran. TAS.B to a module register (H'FFFFFE03) takes vector 9. So table 4.6's "on-chip I/O
+    space" includes the modules, and the rest of the partition is not an address error on the console; the
+    native takes vector 9 for the whole partition. Why it hangs is not measured (//?: a locked bus cycle no
+    device answers, a guess).
+  - **T after TAS.B to the data array partition is 0** (the byte read was not 0); the native reads 0 there.
+  - **The DMAC's address error comes later**: 0.2.0's row 36 stacks H'0600450C (one NOP after the DMAOR store),
+    the native H'06004504 (after the CHCR0 store, as DME was already 1). Not yet a finding: the disc doesn't set
+    DME to 0 before the channel, so the two may start the transfer at different writes.
 - **The native VDP2 leaves out a screen its VRAM reads don't feed** (22-11-2026, #130). Every frame,
   `Vdp2::_checkCycles` counts the reads each displayed NBG needs against what the cycle pattern registers
   give it, as ST-058-R2 states them: pattern name reads by reduction (Table 3.2, p. 33), character or
