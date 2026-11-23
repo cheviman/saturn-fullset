@@ -10,5 +10,6 @@
 
 saturn_add_disc(input
 	SOURCES main.c
+	LIBRARIES layer2d
 	IP_TITLE "SATURN-FULLSET INPUT"
 )

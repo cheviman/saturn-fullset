@@ -6,7 +6,8 @@ LIB_SRCS:= \
 	draw_list.c \
 	fade.c \
 	window.c \
-	back_lines.c
+	back_lines.c \
+	plane_banks.c
 
 INSTALL_HEADER_FILES:= \
 	./:vram_pool.h:./layer2d/ \
@@ -14,7 +15,8 @@ INSTALL_HEADER_FILES:= \
 	./:draw_list.h:./layer2d/ \
 	./:fade.h:./layer2d/ \
 	./:window.h:./layer2d/ \
-	./:back_lines.h:./layer2d/
+	./:back_lines.h:./layer2d/ \
+	./:plane_banks.h:./layer2d/
 
 USER_FILES:= \
 	build/build.layer2d.mk

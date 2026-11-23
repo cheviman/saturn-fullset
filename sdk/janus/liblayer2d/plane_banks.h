@@ -1,0 +1,130 @@
+/**
+ *    Name:         plane_banks.h
+ *    Description:  The VDP2's VRAM banks and cycle patterns worked out from the normal scroll screens in use
+ *                  (#123): which bank holds each screen's pattern names, characters (or bit map) and the
+ *                  vertical cell scroll tables, and which timing of each bank reads what, every rule from the
+ *                  VDP2 manual (ST-058-R2), cited in plane_banks.c. sdk/tests/layer2d/plane_banks.py is the
+ *                  same rules written apart, and judges this file's plans.
+ *    Version:      0.1.0
+ *    Created:      23-11-2026
+ *    Modified:     23-11-2026
+ *    Author:       Sebastian Toyos
+ */
+
+#ifndef _LAYER2D_PLANE_BANKS_H_
+#define _LAYER2D_PLANE_BANKS_H_
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include <sys/cdefs.h>
+
+#include <vdp2/vram.h>
+
+__BEGIN_DECLS
+
+// NBG0 to NBG3. The rotation screens are not planned here: a bank RAMCTL gives to RBG0, and B0 and B1 while
+// RBG1 is displayed, take no cycle pattern (p. 31), and #124 adds them.
+#define PLANE_BANKS_SCREENS	4
+// Both VRAM-A and VRAM-B split in two (RAMCTL VRAMD and VRBMD, p. 45), as Janus's __vdp2_vram_init leaves
+// them (vdp2_vram.c): four banks of 20000H bytes (Figure 3.1, p. 27). The plan is made for that only.
+#define PLANE_BANKS_BANKS	4
+#define PLANE_BANKS_BANK_SIZE	0x20000UL
+// A bank the plan chooses, in plane_banks_screen_t and plane_banks_screens_t.
+#define PLANE_BANKS_ANY		0xFF
+// No bank: in plane_banks_plan_t, a screen that is off, a bit map's pattern names, unused vertical cell
+// scroll tables.
+#define PLANE_BANKS_NONE	0xFE
+
+// The character (or bit map) colour counts (CHCTLA/CHCTLB, pp. 59-61).
+typedef enum plane_banks_colours {
+	PLANE_BANKS_COLOURS_16,
+	PLANE_BANKS_COLOURS_256,
+	PLANE_BANKS_COLOURS_2048,
+	PLANE_BANKS_COLOURS_32768,
+	PLANE_BANKS_COLOURS_16770000,
+	PLANE_BANKS_COLOURS_COUNT
+} plane_banks_colours_t;
+
+// One normal scroll screen as it will be displayed.
+typedef struct plane_banks_screen {
+	bool on;
+	// Bit map format (NBG0 and NBG1 only, CHCTLA p. 59); cell format when false.
+	bool bitmap;
+	plane_banks_colours_t colours;
+	// ZMCTL's designation (p. 129): 1, 2 (up to 1/2) or 4 (up to 1/4); NBG0 and NBG1 only.
+	uint8_t reduction;
+	// Vertical cell scroll (p. 35): NBG0 and NBG1 in cell format only.
+	bool vcs;
+	// Bytes of the pattern name tables (cell format) and of the characters or the bit map, each placed from
+	// the start of its first bank; data larger than a bank takes the banks after it.
+	uint32_t pn_size;
+	uint32_t cg_size;
+	// The data's first bank (vdp2_vram_bank_t) where the program has placed it, or PLANE_BANKS_ANY.
+	uint8_t pn_bank;
+	uint8_t cg_bank;
+} plane_banks_screen_t;
+
+typedef struct plane_banks_screens {
+	plane_banks_screen_t nbg[PLANE_BANKS_SCREENS];
+	// Hi-res or exclusive monitor mode (TVMD HRESO 010B to 111B): four timings a cycle, not eight (p. 31).
+	bool hires;
+	// The vertical cell scroll tables of NBG0 and NBG1, which share a bank (Figure 3.5, p. 35).
+	uint32_t vcs_size;
+	uint8_t vcs_bank;
+	// Bit n: the CPU reads or writes bank n (vdp2_vram_bank_t) during the display, so it needs timings
+	// there (p. 35). Every timing of such a bank that no screen reads goes to the CPU.
+	uint8_t cpu_banks;
+} plane_banks_screens_t;
+
+typedef struct plane_banks_plan {
+	// The first bank of each screen's pattern names and characters (or bit map), PLANE_BANKS_NONE for none.
+	uint8_t pn_bank[PLANE_BANKS_SCREENS];
+	uint8_t cg_bank[PLANE_BANKS_SCREENS];
+	uint8_t vcs_bank;
+	// The four banks' cycle pattern words, as Janus writes them (vdp2_vram_cycp_set).
+	vdp2_vram_cycp_t cycp;
+} plane_banks_plan_t;
+
+// What keeps a set of screens from being fed, in the order the plan looks.
+typedef enum plane_banks_lack {
+	// Nothing: the plan is made.
+	PLANE_BANKS_FED,
+	// The screen asks what its registers can't name: its colours, a bit map, a reduction, the vertical
+	// cell scroll (CHCTLA/CHCTLB pp. 59-61, ZMCTL p. 129, Table 3.3 p. 34, p. 35).
+	PLANE_BANKS_LACK_SETTING,
+	// Another screen's colours (p. 61) or reduction (Table 5.2, p. 130) take this one off the display.
+	PLANE_BANKS_LACK_DISPLAY,
+	// This screen's data fits in no bank beside the screens before it.
+	PLANE_BANKS_LACK_SPACE,
+	// The banks have no timings left for this screen's reads beside the screens before it (Tables 3.2 to
+	// 3.4, Figures 3.3 and 3.5).
+	PLANE_BANKS_LACK_READS,
+	// The screens are fed, but this CPU bank has no timing left for the CPU.
+	PLANE_BANKS_LACK_CPU
+} plane_banks_lack_t;
+
+typedef struct plane_banks_fail {
+	plane_banks_lack_t lack;
+	// The screen (0 for NBG0 to 3 for NBG3), or the bank for PLANE_BANKS_LACK_CPU.
+	uint8_t which;
+} plane_banks_fail_t;
+
+// Works out the plan for the screens. The first fault in screen order names the screen: a setting, then a
+// screen taken off the display, then the first screen that can't be fed with the ones before it (space or
+// reads), then the first CPU bank that leaves no plan. The plan is filled only when nothing lacks.
+extern plane_banks_fail_t plane_banks_work_out(const plane_banks_screens_t *screens,
+    plane_banks_plan_t *plan);
+
+// Checks a plan, made here or not, against every rule: true when the VDP2 can display the screens with it.
+extern bool plane_banks_check(const plane_banks_screens_t *screens, const plane_banks_plan_t *plan);
+
+// Works out the plan and writes its cycle patterns into Janus's VDP2 registers (vdp2_vram_cycp_set; the
+// VDP2 gets them at the next vdp2_sync). A set of screens the banks can't feed stops with an assert naming
+// the screen, or the CPU bank, and what it lacks; without asserts (a release build) nothing is written and
+// the fault is returned.
+extern plane_banks_fail_t plane_banks_set(const plane_banks_screens_t *screens, plane_banks_plan_t *plan);
+
+__END_DECLS
+
+#endif /* !_LAYER2D_PLANE_BANKS_H_ */

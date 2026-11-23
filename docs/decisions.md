@@ -1054,6 +1054,51 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     counter ran, and turned ticks into time by NTSC 320 mode's clock in any mode. #109's scene reports the master's
     and the slave's time per frame (`sdk/tests/mic3d/frame_time.h`): about 383-396 us on the master at 352 mode's
     clock, and the slave's empty part (5 ticks, the counter's cost) until #115 gives it work.
+- **The 2D layer works out the VDP2's banks and cycle patterns from the screens in use** (23-11-2026, #123).
+  liblayer2d's `plane_banks` takes NBG0-NBG3 as they will be displayed (cells or bit map, colours, ZMCTL's
+  reduction, vertical cell scroll, the size of each one's pattern names and characters, a bank where the
+  program has already put them), the mode (hi-res or exclusive monitor: four timings) and the banks the CPU
+  touches during the display; it places each piece of data in a bank and each read in a timing, or stops with
+  an assert naming the screen (or CPU bank) and what it lacks. `sdk/tests/layer2d/plane_banks.py` is the same
+  rules written apart from the layer, and judges it. The rules, all ST-058-R2: the colours each screen's CHCN
+  bits name, 16,770,000 not in hi-res (pp. 59-61); bit maps on NBG0 and NBG1 (NxBMEN, p. 59); reductions on
+  NBG0 and NBG1 only (ZMCTL, p. 129) and only where Table 3.3 has a column; vertical cell scroll on NBG0 and
+  NBG1 (p. 35); the screens p. 61's colours and Table 5.2's reductions take off the display; Table 3.2's and
+  3.3's read counts; Table 3.4's ranges, read as #130 reads them; Figure 3.5's vertical cell scroll timings;
+  nothing past T3 in hi-res (Figure 3.3); CPU read/write timings where the CPU accesses VRAM (p. 35). Chosen
+  where the manual leaves room:
+  - **The full count in each bank that holds the data, and none elsewhere.** The tables count "accesses
+    required during 1 cycle" and p. 33 says "the access number must be the same as the number as determined
+    by conditions"; whether reads in two banks add up is what #130 left `//?`, and Figure 3.8 has both kinds
+    (NBG0's four in B0 and four in B1, NBG3's one in A1 and one in B0). A plan that gives each bank of the data
+    the whole count passes the emulator's reading (over all banks) and the per-bank one, so it is fed
+    whichever the console does; the cost is slots, and Figure 3.8's NBG3 is the one case of the manual it
+    refuses. The same goes for Table 3.4: its ranges are met in each bank of the characters.
+  - **One bank for each screen's pattern names**, where Figure 3.3 allows two (one of A0/B0, one of A1/B1);
+    data larger than a bank (a bit map) takes the banks after its first, from a bank's start.
+  - **Exact counts**, not more: the same p. 33 sentence. The native draws a screen with more (Sonic 3D
+    Blast's NBG2 has six character reads), so this is the layer's choice, not a fault the emulator judges.
+  - **Every free timing of a CPU bank goes to the CPU.** Figures 3.6 and 3.7, the limits of the CPU's timings
+    in each bank split, are pictures our copy lost (only their legend is left), so no limit is applied, `//?`.
+  - The plan is for both VRAMs split, as Janus's `__vdp2_vram_init` leaves them; the rotation screens' banks
+    (RAMCTL RDBS, p. 31) are #124's.
+  - The search tries every placement (banks that nothing tells apart once) and every choice of timings, so a
+    refusal means no plan exists under these rules; the screen it names is the first that, with the ones
+    before it and no CPU access, has no plan (space when no placement of their data fits, reads otherwise).
+
+  Measured. `sdk/tests/plane_banks` runs the layer, built for the PC, over every set of screens #122 sets
+  (35,620 with both cycle lengths and 16 sets with fixed banks, settings no plan gives and CPU banks): 8,851
+  plans that the script's rules pass, 26,769 refusals that its own search can't beat and that name what it
+  names, and 4,072 controls, a plan with one character read moved out of Table 3.4's range or a vertical cell
+  scroll read out of Figure 3.5's, refused by the layer's check and by the script. Against a layer with Table
+  3.4's T0 range widened to T3, 1,736 answers fail. The five samples that wrote patterns by hand (asset,
+  input, tga, palette, tiles) and the layer2d test take the layer's: on the native, at 1200 frames, palette
+  and tiles had their 256-colour NBG1 out of Table 3.4's range on all 536 frames they run (pattern name in T7
+  or T6, characters in T6-T7 or T5-T6 of the bank), reported and drawn; with the layer's none of the SDK's
+  40 discs reports anything, and every frame check passes on both emulators. #130's "the 38 discs of
+  build/sdk report nothing for 600 frames" was measured while they were still in the BIOS (the programs
+  start about frame 664), so it measured nothing. The native does not take p. 61's screens off (NBG0 at 2048
+  or 32,768 colours takes NBG2 off): the layer refuses them, the emulator would draw them.
 
 ## Hardware on the bench
 

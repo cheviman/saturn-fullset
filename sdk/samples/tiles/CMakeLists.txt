@@ -10,6 +10,7 @@
 
 saturn_add_disc(tiles
 	SOURCES main.c
+	LIBRARIES layer2d
 	IP_TITLE "SATURN-FULLSET TILES"
 )
 saturn_add_asset(tiles plane.png FORMAT tile4)

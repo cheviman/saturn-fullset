@@ -9,6 +9,7 @@
 
 saturn_add_disc(asset
 	SOURCES main.c
+	LIBRARIES layer2d
 	IP_TITLE "SATURN-FULLSET ASSET"
 )
 saturn_add_asset(asset picture.png FORMAT rgb555)

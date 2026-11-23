@@ -8,6 +8,6 @@
 
 saturn_add_disc(tga
 	SOURCES main.c
-	LIBRARIES tga
+	LIBRARIES tga layer2d
 	IP_TITLE "SATURN-FULLSET TGA"
 )

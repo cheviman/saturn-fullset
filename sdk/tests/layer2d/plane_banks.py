@@ -1,0 +1,701 @@
+# Name:         plane_banks.py
+# Description:  The VDP2's VRAM banks and cycle patterns by the VDP2 manual's rules (#123): for a set of
+#               normal scroll screens, whether the four VRAM banks can feed them, which reads each slot may
+#               take, and the check of a plan (the bank of each screen's data and the eight cycle pattern
+#               words) against those rules. The reference liblayer2d's plane_banks.c is judged by: written
+#               from ST-058-R2 alone, never from the layer's code. Run as a script it checks the layer's
+#               plans (plane_banks_test's output) or prints a plan for one set of screens.
+# Version:      0.1.0
+# Created:      23-11-2026
+# Modified:     23-11-2026
+# Author:       Sebastian Toyos
+
+import argparse
+import itertools
+import subprocess
+import sys
+
+# VDP2 User's Manual (ST-058-R2), Figure 3.1 (p. 27): 4 Mbit of VRAM, both VRAM-A and VRAM-B split in two by
+# RAMCTL VRAMD/VRBMD (p. 45), four banks of 20000H bytes. Janus splits both (vdp2_vram.c) and the plan is made
+# for that: with a VRAM not split the A1 and B1 registers are ignored (p. 40) and the rules below change.
+BANK_NAMES = ("A0", "A1", "B0", "B1")
+BANKS = len(BANK_NAMES)
+BANK_SIZE = 0x20000
+
+# p. 31 (3.3): a cycle is eight accesses in the normal modes, four in hi-res and exclusive monitor modes,
+# where the registers' T4-T7 are out of the enabled range (Figure 3.3, p. 33). The plan writes no access
+# there.
+TIMINGS_NORMAL = 8
+TIMINGS_HIRES = 4
+
+# Table 3.5 (p. 40): the access commands. 8-BH are not commands (the emulator's CYC_ILLEGAL_*); the plan never
+# writes them.
+CMD_PN = 0x0		# + screen: pattern name data read
+CMD_CG = 0x4		# + screen: character pattern (or bitmap pattern) data read
+CMD_VCS = 0xC		# + screen (NBG0, NBG1): vertical cell scroll table data read
+CMD_CPU = 0xE		# CPU read/write
+CMD_NA = 0xF		# no access
+
+SCREENS = 4
+SCREEN_NAMES = ("NBG0", "NBG1", "NBG2", "NBG3")
+
+# The colour counts, as the plan names them.
+COLOURS = (16, 256, 2048, 32768, 16770000)
+
+# CHCTLA/CHCTLB (pp. 59-61): the colour counts each screen's NxCHCN bits can name. NBG0's 16,770,000 colours
+# are "setting not allowed" in hi-res and exclusive monitor modes (p. 60).
+SCREEN_COLOURS = ((16, 256, 2048, 32768, 16770000), (16, 256, 2048, 32768), (16, 256), (16, 256))
+# CHCTLA (p. 59): only NBG0 and NBG1 have a bit map enable bit (NxBMEN).
+SCREEN_BITMAP = (True, True, False, False)
+# ZMCTL (p. 129): only NBG0 and NBG1 reduce. The plan names a reduction by its denominator: 1, 2 (up to 1/2,
+# NxZMHF) or 4 (up to 1/4, NxZMQT).
+SCREEN_REDUCES = (True, True, False, False)
+REDUCTIONS = (1, 2, 4)
+# p. 35 and SCRCTL (5.3): vertical cell scroll is NBG0's and NBG1's. It scrolls cell columns, so the plan
+# takes it for a cell screen only.
+SCREEN_VCS = (True, True, False, False)
+
+# Table 3.2 (p. 33): pattern name data reads a cycle, by reduction.
+PN_READS = {1: 1, 2: 2, 4: 4}
+# Table 3.3 (p. 34): character (or bit map) pattern data reads a cycle, by colours and reduction. A pair the
+# table has no column for is a reduction those colours can't take.
+CG_READS = {(16, 1): 1, (16, 2): 2, (16, 4): 4, (256, 1): 2, (256, 2): 4,
+	(2048, 1): 4, (32768, 1): 4, (16770000, 1): 8}
+
+# Table 3.4 (p. 34): the timings a character pattern data read may take, given the timing of the screen's
+# pattern name data read.
+CG_RANGE_NORMAL = ({0, 1, 2, 4, 5, 6, 7}, {0, 1, 2, 3, 5, 6, 7}, {0, 1, 2, 3, 6, 7}, {0, 1, 2, 3, 7},
+	{0, 1, 2, 3}, {1, 2, 3}, {2, 3}, {3})
+CG_RANGE_HIRES = ({0, 1, 2}, {1, 2, 3}, {0, 2, 3}, {0, 1, 3})
+# p. 34, under Table 3.4: at x1 the limits bind "if the character pattern data read access is to be two or
+# greater"; reduced, the x1 number of reads (one for 16 colours, two for 256) must observe them "through one
+# time pattern name data read access". Read as the emulator reads it (docs/decisions.md, #130): each pattern
+# name read's range holds that many of the screen's character reads, not every read; Figure 3.4's note counts
+# the same way ("must be selected twice in each selectable range").
+CG_LIMITED_FROM = 2
+
+# Figure 3.5 (p. 35): the timings a vertical cell scroll table read may take, NBG0 T0-T1 and NBG1 T0-T2; both
+# in the same bank, NBG0's first. One read a screen ("for one surface during 1 cycle").
+VCS_RANGE = ({0, 1}, {0, 1, 2})
+
+
+def timings(hires):
+	return TIMINGS_HIRES if hires else TIMINGS_NORMAL
+
+
+def cg_range(hires, t):
+	return (CG_RANGE_HIRES if hires else CG_RANGE_NORMAL)[t]
+
+
+def screen(on=True, bitmap=False, colours=16, reduction=1, vcs=False, pn_size=0, cg_size=0,
+		pn_bank=None, cg_bank=None):
+	"""One normal scroll screen as the plan takes it; a bank of None is the plan's to choose."""
+	return {"on": on, "bitmap": bitmap, "colours": colours, "reduction": reduction, "vcs": vcs,
+		"pn_size": pn_size, "cg_size": cg_size, "pn_bank": pn_bank, "cg_bank": cg_bank}
+
+
+OFF = screen(on=False)
+
+
+def screens(nbg, hires=False, vcs_size=0, vcs_bank=None, cpu_banks=()):
+	"""A set of four screens (OFF where a screen is not displayed), the mode, the vertical cell scroll
+	tables' size and bank, and the banks the CPU reads or writes during the display."""
+	assert len(nbg) == SCREENS
+	return {"nbg": list(nbg), "hires": hires, "vcs_size": vcs_size, "vcs_bank": vcs_bank,
+		"cpu_banks": set(cpu_banks)}
+
+
+def needs(s):
+	"""(pattern name reads, character reads, x1 character reads, Table 3.4 binds) of a valid screen."""
+	pn = 0 if s["bitmap"] else PN_READS[s["reduction"]]
+	cg = CG_READS[(s["colours"], s["reduction"])]
+	cg1 = CG_READS[(s["colours"], 1)]
+	limited = (not s["bitmap"]) and (s["reduction"] > 1 or cg1 >= CG_LIMITED_FROM)
+	return pn, cg, cg1, limited
+
+
+def span(size):
+	"""The banks a piece of data takes, from the start of its first bank."""
+	return max(1, -(-size // BANK_SIZE))
+
+
+def screen_faults(sc):
+	"""What the screens ask that no plan can give: (screen, kind, what) for each fault, kind "setting" (the
+	screen's registers can't name it) or "display" (another screen's colours or reduction take it off). The
+	setting faults come first, by screen, then the display faults, by screen: the first one is what a refusal
+	names."""
+	out = []
+	hires = sc["hires"]
+	nbg = sc["nbg"]
+	for n, s in enumerate(nbg):
+		if not s["on"]:
+			continue
+		name = SCREEN_NAMES[n]
+		if s["colours"] not in SCREEN_COLOURS[n] or (hires and s["colours"] == 16770000):
+			out.append((n, "setting", "%s can't take %d colours%s (CHCTLA/CHCTLB, pp. 59-61)"
+				% (name, s["colours"], " in hi-res" if hires else "")))
+			continue
+		if s["bitmap"] and not SCREEN_BITMAP[n]:
+			out.append((n, "setting", "%s has no bit map format (CHCTLB, p. 59)" % name))
+		if s["reduction"] not in REDUCTIONS or (s["reduction"] > 1 and not SCREEN_REDUCES[n]):
+			out.append((n, "setting", "%s can't be reduced (ZMCTL, p. 129)" % name))
+		elif (s["colours"], s["reduction"]) not in CG_READS:
+			out.append((n, "setting", "%s at %d colours can't be reduced to 1/%d (Table 3.3, p. 34)"
+				% (name, s["colours"], s["reduction"])))
+		if s["vcs"] and (not SCREEN_VCS[n] or s["bitmap"]):
+			out.append((n, "setting", "%s has no vertical cell scroll (p. 35)" % name))
+	if out:
+		return out
+	# p. 61: NBG0 at 2048 or 32,768 colours takes NBG2 off, at 16,770,000 NBG1 to NBG3, NBG1 at 2048 or
+	# 32,768 NBG3. Table 5.2 (p. 130): NBG0 reduced up to 1/4 at 16 colours or up to 1/2 at 256 takes NBG2
+	# off, NBG1 the same NBG3.
+	def reduces_off(s):
+		return (s["colours"], s["reduction"]) in ((16, 4), (256, 2))
+
+	takers = {1: ((0, lambda s: s["colours"] == 16770000),),
+		2: ((0, lambda s: s["colours"] in (2048, 32768, 16770000)), (0, reduces_off)),
+		3: ((0, lambda s: s["colours"] == 16770000), (1, lambda s: s["colours"] in (2048, 32768)),
+			(1, reduces_off))}
+	for m in range(SCREENS):
+		if not nbg[m]["on"]:
+			continue
+		for n, takes in takers.get(m, ()):
+			if nbg[n]["on"] and takes(nbg[n]):
+				out.append((m, "display", "%s can't be displayed with %s at %d colours, 1/%d (p. 61, Table 5.2"
+					" p. 130)" % (SCREEN_NAMES[m], SCREEN_NAMES[n], nbg[n]["colours"], nbg[n]["reduction"])))
+				break
+	return out
+
+
+def _items(sc):
+	"""The pieces of data a plan places: (key, size, banks it spans, fixed first bank or None)."""
+	out = []
+	for n, s in enumerate(sc["nbg"]):
+		if not s["on"]:
+			continue
+		if not s["bitmap"]:
+			out.append((("pn", n), s["pn_size"], span(s["pn_size"]), s["pn_bank"]))
+		out.append((("cg", n), s["cg_size"], span(s["cg_size"]), s["cg_bank"]))
+	if any(s["on"] and s["vcs"] for s in sc["nbg"]):
+		out.append((("vcs", None), sc["vcs_size"], span(sc["vcs_size"]), sc["vcs_bank"]))
+	return out
+
+
+def check(sc, plan):
+	"""Every rule the plan breaks, as text; an empty list is a plan the VDP2 can display."""
+	out = [what for _, _, what in screen_faults(sc)]
+	if out:
+		return out
+	hires = sc["hires"]
+	nt = timings(hires)
+	slots = plan["slots"]
+	if len(slots) != BANKS or any(len(b) != TIMINGS_NORMAL for b in slots):
+		return ["the plan has not four banks of eight timings"]
+	# Where each piece of data is, and that it fits.
+	used = [0] * BANKS
+	where = {}
+	for key, size, k, fixed in _items(sc):
+		first = plan["bank"].get(key)
+		label = "%s %s" % (key[0], SCREEN_NAMES[key[1]] if key[1] is not None else "NBG0/NBG1")
+		if first is None or first < 0 or first + k > BANKS:
+			out.append("%s: no bank, or it runs past VRAM-B1 (%d banks)" % (label, k))
+			continue
+		if fixed is not None and first != fixed:
+			out.append("%s: in %s, asked for %s" % (label, BANK_NAMES[first], BANK_NAMES[fixed]))
+		where[key] = set(range(first, first + k))
+		left = size
+		for b in range(first, first + k):
+			used[b] += min(left, BANK_SIZE)
+			left -= BANK_SIZE
+	for b in range(BANKS):
+		if used[b] > BANK_SIZE:
+			out.append("%s holds 0x%X bytes, more than its 0x%X" % (BANK_NAMES[b], used[b], BANK_SIZE))
+	# Every command, where it is.
+	for b in range(BANKS):
+		for t in range(TIMINGS_NORMAL):
+			c = slots[b][t]
+			if t >= nt and c != CMD_NA:
+				out.append("%s T%d: %X past T%d in hi-res (Figure 3.3, p. 33)" % (BANK_NAMES[b], t, c, nt - 1))
+			if 0x8 <= c <= 0xB or not 0 <= c <= 0xF:
+				out.append("%s T%d: %X is no access command (Table 3.5, p. 40)" % (BANK_NAMES[b], t, c))
+
+	def at(cmd):
+		return [(b, t) for b in range(BANKS) for t in range(nt) if slots[b][t] == cmd]
+
+	vcs_at = {}
+	for n, s in enumerate(sc["nbg"]):
+		name = SCREEN_NAMES[n]
+		pn_at, cg_at = at(CMD_PN + n), at(CMD_CG + n)
+		v_at = at(CMD_VCS + n) if n < 2 else []
+		if not s["on"]:
+			for kind, reads in (("pattern name", pn_at), ("character", cg_at), ("vertical cell scroll", v_at)):
+				if reads:
+					out.append("%s is not displayed and has %s reads" % (name, kind))
+			continue
+		pn, cg, cg1, limited = needs(s)
+		# Tables 3.2 and 3.3: "the access number must be the same as the number as determined by
+		# conditions" (p. 33), in each bank that holds the data and nowhere else.
+		for kind, key, want, reads in (("pattern name", "pn", pn, pn_at), ("character", "cg", cg, cg_at)):
+			banks = where.get((key, n), set()) if want else set()
+			for b in range(BANKS):
+				got = sum(1 for bb, _ in reads if bb == b)
+				if b in banks and got != want:
+					out.append("%s: %d %s reads in %s, Table 3.%d asks %d"
+						% (name, got, kind, BANK_NAMES[b], 2 if key == "pn" else 3, want))
+				elif b not in banks and got:
+					out.append("%s: %d %s reads in %s, which holds none of its data"
+						% (name, got, kind, BANK_NAMES[b]))
+		if limited:
+			for _, t in pn_at:
+				rng = cg_range(hires, t)
+				for b in sorted(where.get(("cg", n), ())):
+					got = sum(1 for bb, tt in cg_at if bb == b and tt in rng)
+					if got < cg1:
+						out.append("%s: %d character reads in %s within the range of its pattern name read at"
+							" T%d, Table 3.4 asks %d" % (name, got, BANK_NAMES[b], t, cg1))
+		if s["vcs"]:
+			banks = where.get(("vcs", None), set())
+			if len(v_at) != 1 or v_at[0][0] not in banks:
+				out.append("%s: %d vertical cell scroll reads, one in its table's bank asked (p. 35)"
+					% (name, len(v_at)))
+			elif v_at[0][1] not in VCS_RANGE[n]:
+				out.append("%s: vertical cell scroll read at T%d, outside Figure 3.5's T0-T%d"
+					% (name, v_at[0][1], max(VCS_RANGE[n])))
+			else:
+				vcs_at[n] = v_at[0]
+		elif v_at:
+			out.append("%s: vertical cell scroll reads without the function" % name)
+	if 0 in vcs_at and 1 in vcs_at and not vcs_at[0][1] < vcs_at[1][1]:
+		out.append("NBG0's vertical cell scroll read is not before NBG1's (Figure 3.5, p. 35)")
+	# p. 35: the CPU reads or writes VRAM during the display only in the timings set for it.
+	cpu = {b for b, _ in at(CMD_CPU)}
+	for b in sorted(sc["cpu_banks"] - cpu):
+		out.append("%s: no CPU read/write timing, and the CPU accesses it during the display (p. 35)"
+			% BANK_NAMES[b])
+	for b in sorted(cpu - sc["cpu_banks"]):
+		out.append("%s: CPU read/write timings nobody asked for" % BANK_NAMES[b])
+	return out
+
+
+def _placements(sc):
+	"""Every placement of the data that fits, as {key: first bank}, banks that nothing tells apart tried once."""
+	items = _items(sc)
+	# Data spanning banks first: it breaks the banks' symmetry; then the rest in the screens' order.
+	items.sort(key=lambda it: -it[2])
+	marked = {it[3] for it in items if it[3] is not None} | set(sc["cpu_banks"])
+	used = [0] * BANKS
+	# Pieces in each bank: a bank that holds none is told apart from another such only by being marked.
+	held = [0] * BANKS
+
+	def walk(i, placed):
+		if i == len(items):
+			yield dict(placed)
+			return
+		key, size, k, fixed = items[i]
+		tried_empty = False
+		for first in ([fixed] if fixed is not None and fixed + k <= BANKS else [] if fixed is not None
+				else range(BANKS - k + 1)):
+			banks = range(first, first + k)
+			if k == 1 and fixed is None and held[first] == 0 and first not in marked:
+				if tried_empty:
+					continue
+				tried_empty = True
+			left, fits = size, True
+			for b in banks:
+				if used[b] + min(left, BANK_SIZE) > BANK_SIZE:
+					fits = False
+				left -= BANK_SIZE
+			if not fits:
+				continue
+			left = size
+			for b in banks:
+				used[b] += min(left, BANK_SIZE)
+				held[b] += 1
+				left -= BANK_SIZE
+			placed[key] = first
+			yield from walk(i + 1, placed)
+			del placed[key]
+			left = size
+			for b in banks:
+				used[b] -= min(left, BANK_SIZE)
+				held[b] -= 1
+				left -= BANK_SIZE
+
+	yield from walk(0, {})
+
+
+def _fill(sc, place):
+	"""The cycle patterns for one placement, or None: pattern name timings first, then the vertical cell
+	scroll reads, then each bank's character reads against Table 3.4."""
+	hires = sc["hires"]
+	nt = timings(hires)
+	nbg = sc["nbg"]
+	slots = [[CMD_NA] * TIMINGS_NORMAL for _ in range(BANKS)]
+	free = [set(range(nt)) for _ in range(BANKS)]
+	# How many reads each bank must hold, and one slot more for a CPU bank.
+	load = [1 if b in sc["cpu_banks"] else 0 for b in range(BANKS)]
+	cg_banks = {}
+	for n, s in enumerate(nbg):
+		if not s["on"]:
+			continue
+		pn, cg, _, _ = needs(s)
+		if pn:
+			load[place[("pn", n)]] += pn
+		first = place[("cg", n)]
+		cg_banks[n] = list(range(first, first + span(s["cg_size"])))
+		for b in cg_banks[n]:
+			load[b] += cg
+		if s["vcs"]:
+			load[place[("vcs", None)]] += 1
+	if any(x > nt for x in load):
+		return None
+	cells = [n for n, s in enumerate(nbg) if s["on"] and not s["bitmap"]]
+	pn_at = {}
+
+	def cg_fill(banks_left):
+		# Each bank on its own: its screens' character reads into its free timings.
+		if not banks_left:
+			return True
+		b = banks_left[0]
+		want = [n for n in sorted(cg_banks) if b in cg_banks[n]]
+
+		def one(i):
+			if i == len(want):
+				return cg_fill(banks_left[1:])
+			n = want[i]
+			_, cg, cg1, limited = needs(nbg[n])
+			for pick in itertools.combinations(sorted(free[b]), cg):
+				if limited and any(len(set(pick) & cg_range(hires, t)) < cg1 for t in pn_at[n]):
+					continue
+				for t in pick:
+					slots[b][t] = CMD_CG + n
+				free[b] -= set(pick)
+				if one(i + 1):
+					return True
+				free[b] |= set(pick)
+				for t in pick:
+					slots[b][t] = CMD_NA
+			return False
+
+		return one(0)
+
+	def vcs_fill():
+		users = [n for n in (0, 1) if nbg[n]["on"] and nbg[n]["vcs"]]
+		if not users:
+			return cg_fill(list(range(BANKS)))
+		b = place[("vcs", None)]
+		for pick in itertools.product(*[sorted(VCS_RANGE[n] & free[b]) for n in users]):
+			if len(set(pick)) != len(pick) or (len(pick) == 2 and not pick[0] < pick[1]):
+				continue
+			for n, t in zip(users, pick):
+				slots[b][t] = CMD_VCS + n
+			free[b] -= set(pick)
+			if cg_fill(list(range(BANKS))):
+				return True
+			free[b] |= set(pick)
+			for t in pick:
+				slots[b][t] = CMD_NA
+		return False
+
+	def pn_fill(i):
+		if i == len(cells):
+			return vcs_fill()
+		n = cells[i]
+		b = place[("pn", n)]
+		pn, _, _, _ = needs(nbg[n])
+		for pick in itertools.combinations(sorted(free[b]), pn):
+			for t in pick:
+				slots[b][t] = CMD_PN + n
+			free[b] -= set(pick)
+			pn_at[n] = pick
+			if pn_fill(i + 1):
+				return True
+			free[b] |= set(pick)
+			for t in pick:
+				slots[b][t] = CMD_NA
+		return False
+
+	if not pn_fill(0):
+		return None
+	for b in sc["cpu_banks"]:
+		for t in free[b]:
+			slots[b][t] = CMD_CPU
+	return slots
+
+
+def plan_for(sc):
+	"""A plan that check() passes, or None when no placement and no pattern can feed the screens."""
+	if screen_faults(sc):
+		return None
+	for place in _placements(sc):
+		slots = _fill(sc, place)
+		if slots is not None:
+			return {"bank": place, "slots": slots}
+	return None
+
+
+def refusal(sc):
+	"""What a refusal names, as (who, lack): the first fault of screen_faults() (who a screen, lack "setting"
+	or "display"); else the first screen that, displayed with the screens before it and no CPU access, can't
+	be fed (lack "space" when no placement of their data fits, "reads" when none has the timings); else the
+	first CPU bank that, asked with the ones before it, leaves no plan (who the bank, lack "cpu"). None when
+	the screens can be fed."""
+	faults = screen_faults(sc)
+	if faults:
+		return faults[0][0], faults[0][1]
+	if plan_for(sc) is not None:
+		return None
+	for k in range(SCREENS):
+		if not sc["nbg"][k]["on"]:
+			continue
+		sub = dict(sc, nbg=[s if m <= k else OFF for m, s in enumerate(sc["nbg"])], cpu_banks=set())
+		if plan_for(sub) is None:
+			return k, ("reads" if any(True for _ in _placements(sub)) else "space")
+	asked = set()
+	for b in sorted(sc["cpu_banks"]):
+		asked.add(b)
+		if plan_for(dict(sc, cpu_banks=set(asked))) is None:
+			return b, "cpu"
+	raise AssertionError("no plan, and no screen or bank to name")
+
+
+def ranges(sc):
+	"""Which reads each slot may take, as text: the manual's limits for these screens, plan or not."""
+	hires = sc["hires"]
+	nt = timings(hires)
+	lines = []
+	for n, s in enumerate(sc["nbg"]):
+		if not s["on"]:
+			continue
+		pn, cg, cg1, limited = needs(s)
+		name = SCREEN_NAMES[n]
+		if pn:
+			lines.append("%s: %d pattern name reads, any of T0-T%d of its bank (Table 3.2, Figure 3.3)"
+				% (name, pn, nt - 1))
+		if limited:
+			lines.append("%s: %d character reads in each bank of its characters, %d of them within each"
+				" pattern name read's range (Table 3.3, 3.4): %s" % (name, cg, cg1, "; ".join(
+					"PN T%d -> %s" % (t, ",".join("T%d" % x for x in sorted(cg_range(hires, t))))
+					for t in range(nt))))
+		else:
+			lines.append("%s: %d character reads in each bank of its %s, any timing (Table 3.3)"
+				% (name, cg, "bit map" if s["bitmap"] else "characters"))
+		if s["vcs"]:
+			lines.append("%s: 1 vertical cell scroll read, %s (Figure 3.5)"
+				% (name, ",".join("T%d" % t for t in sorted(VCS_RANGE[n]))))
+	return lines
+
+
+# The words the registers hold: each bank's T0-T3 in its L register, T0 in bits 15-12 (p. 38).
+def words(slots):
+	out = []
+	for b in range(BANKS):
+		word = 0
+		for t in range(TIMINGS_NORMAL):
+			word = (word << 4) | slots[b][t]
+		out.append(word)
+	return out
+
+
+def slots_of(words_):
+	return [[(w >> (28 - 4 * t)) & 0xF for t in range(TIMINGS_NORMAL)] for w in words_]
+
+
+# The combinations plane_banks_test runs: every screen #122 sets (cells or bit map, each colour count the
+# screen takes, each reduction its colours take, vertical cell scroll or not), in both cycle lengths. Sizes:
+# a two-word, one-page plane for the pattern names (64x64 cells, 4000H bytes, Table 4.4 p. 64), 512 cells
+# for the characters (Table 4.2, p. 53: 20H, 40H, 80H, 80H, 100H bytes a cell) and each bit map size (Table
+# 4.9, p. 93) at its colours' bits a dot (Table 4.10, p. 94: 4, 8, 16, 16, 32).
+PN_SIZE = 0x4000
+CELLS = 512
+CELL_BYTES = {16: 0x20, 256: 0x40, 2048: 0x80, 32768: 0x80, 16770000: 0x100}
+DOT_BITS = {16: 4, 256: 8, 2048: 16, 32768: 16, 16770000: 32}
+BITMAP_SIZES = ((512, 256), (512, 512), (1024, 256), (1024, 512))
+VCS_SIZE = 0x400
+
+
+def screen_options(n, hires):
+	out = [OFF]
+	for colours in SCREEN_COLOURS[n]:
+		if hires and colours == 16770000:
+			continue
+		for reduction in REDUCTIONS:
+			if (colours, reduction) not in CG_READS or (reduction > 1 and not SCREEN_REDUCES[n]):
+				continue
+			for vcs in ((False, True) if SCREEN_VCS[n] else (False,)):
+				out.append(screen(colours=colours, reduction=reduction, vcs=vcs, pn_size=PN_SIZE,
+					cg_size=CELLS * CELL_BYTES[colours]))
+			if SCREEN_BITMAP[n]:
+				for w, h in BITMAP_SIZES:
+					out.append(screen(bitmap=True, colours=colours, reduction=reduction,
+						cg_size=w * h * DOT_BITS[colours] // 8))
+	return out
+
+
+def combinations():
+	for hires in (False, True):
+		opts = [screen_options(n, hires) for n in range(SCREENS)]
+		for nbg in itertools.product(*opts):
+			yield screens(nbg, hires=hires, vcs_size=VCS_SIZE)
+
+
+# A few sets the combinations don't hold: settings no plan can give (Table 3.3, CHCTLA/CHCTLB, ZMCTL, p. 35),
+# banks the program fixed, as the samples and the layer2d scene fix theirs, and CPU access during the display.
+def extra_cases():
+	cell = lambda **kw: screen(pn_size=PN_SIZE, cg_size=CELLS * CELL_BYTES[kw.get("colours", 16)], **kw)
+	bm = lambda colours, w=512, h=256, **kw: screen(bitmap=True, colours=colours,
+		cg_size=w * h * DOT_BITS[colours] // 8, **kw)
+	yield screens([cell(colours=256, reduction=4), OFF, OFF, OFF])
+	yield screens([cell(colours=2048, reduction=2), OFF, OFF, OFF])
+	yield screens([OFF, cell(colours=16770000), OFF, OFF])
+	yield screens([cell(colours=16770000), OFF, OFF, OFF], hires=True)
+	yield screens([OFF, OFF, bm(16), OFF])
+	yield screens([OFF, OFF, OFF, cell(reduction=2)])
+	yield screens([OFF, OFF, cell(vcs=True), OFF], vcs_size=VCS_SIZE)
+	yield screens([bm(256, vcs=True), OFF, OFF, OFF], vcs_size=VCS_SIZE)
+	# The layer2d scene (scene.h): NBG0 and NBG1, 16 colours, characters in A0 and A1, pages in B0 and B1.
+	yield screens([cell(pn_bank=2, cg_bank=0), cell(pn_bank=3, cg_bank=1), OFF, OFF])
+	# The asset, input and tga samples: NBG0, a 512x256 bit map at 32,768 colours from A0 (A0 and A1).
+	yield screens([bm(32768, cg_bank=0), OFF, OFF, OFF])
+	# Fixed banks that collide: two bit maps of two banks each from A1.
+	yield screens([bm(32768, cg_bank=1), bm(32768, cg_bank=1), OFF, OFF])
+	# Four 256-colour screens with the CPU in every bank, in hi-res and not; one CPU bank too many in hi-res.
+	four = [cell(colours=256), cell(colours=256), cell(colours=256), cell(colours=256)]
+	yield screens(four, cpu_banks=(0, 1, 2, 3))
+	yield screens(four, hires=True, cpu_banks=(0, 1, 2, 3))
+	yield screens([cell(colours=256), cell(colours=256), cell(colours=256), OFF], hires=True, cpu_banks=(1,))
+	# The vertical cell scroll on both screens, the table in a fixed bank, NBG0 reduced.
+	yield screens([cell(colours=16, reduction=2, vcs=True), cell(colours=256, vcs=True), OFF, OFF],
+		vcs_size=VCS_SIZE, vcs_bank=3)
+	yield screens([cell(colours=16, reduction=2, vcs=True), cell(colours=256, vcs=True), OFF, OFF],
+		hires=True, vcs_size=VCS_SIZE, vcs_bank=3)
+
+
+# One line a set of screens, as plane_banks_test reads it: <hires>, then per screen <on> <bitmap> <colours>
+# <reduction> <vcs> <pn_size> <cg_size> <pn_bank> <cg_bank> (sizes in hex, a bank 0-3 or "-" for the plan's
+# choice), then <vcs_size> <vcs_bank> <cpu banks, a mask in hex>. The test writes the line back with its
+# answer after it:
+#   plan <pn bank> <cg bank> (x4, "-" for none) <vcs bank|-> <A0> <A1> <B0> <B1>   (the words in hex, T0 first)
+#   refused <screen or bank> <setting|display|space|reads|cpu>
+#   control <the same as a plan>: a plan of the layer's with one read moved where the rules forbid it, which
+#   the layer's own check refused and the rules must refuse too.
+FIELDS_SCREEN = 9
+FIELDS = 1 + SCREENS * FIELDS_SCREEN + 3
+
+
+def _bank_field(b):
+	return "-" if b is None else str(b)
+
+
+def encode(sc):
+	fields = [str(int(sc["hires"]))]
+	for s in sc["nbg"]:
+		fields += [str(int(s["on"])), str(int(s["bitmap"])), str(s["colours"]), str(s["reduction"]),
+			str(int(s["vcs"])), "%X" % s["pn_size"], "%X" % s["cg_size"], _bank_field(s["pn_bank"]),
+			_bank_field(s["cg_bank"])]
+	fields += ["%X" % sc["vcs_size"], _bank_field(sc["vcs_bank"]), "%X" % sum(1 << b for b in sc["cpu_banks"])]
+	return " ".join(fields)
+
+
+def decode(fields):
+	bank = lambda f: None if f == "-" else int(f)
+	nbg = []
+	for n in range(SCREENS):
+		f = fields[1 + FIELDS_SCREEN * n:1 + FIELDS_SCREEN * (n + 1)]
+		nbg.append(screen(on=f[0] == "1", bitmap=f[1] == "1", colours=int(f[2]), reduction=int(f[3]),
+			vcs=f[4] == "1", pn_size=int(f[5], 16), cg_size=int(f[6], 16), pn_bank=bank(f[7]),
+			cg_bank=bank(f[8])))
+	tail = fields[FIELDS - 3:FIELDS]
+	mask = int(tail[2], 16)
+	sc = screens(nbg, hires=fields[0] == "1", vcs_size=int(tail[0], 16), vcs_bank=bank(tail[1]),
+		cpu_banks=[b for b in range(BANKS) if mask & (1 << b)])
+	return sc, fields[FIELDS:]
+
+
+def main():
+	ap = argparse.ArgumentParser(description=__doc__)
+	ap.add_argument("--list", action="store_true", help="write every combination, one a line")
+	ap.add_argument("--check", metavar="FILE", help="check plane_banks_test's answers ('-': stdin) against the rules")
+	ap.add_argument("--run", metavar="TEST", help="list the sets, run plane_banks_test on them and check its answers")
+	args = ap.parse_args()
+	if args.run:
+		listed = "".join(encode(sc) + "\n" for sc in itertools.chain(combinations(), extra_cases()))
+		run = subprocess.run([args.run], input=listed, capture_output=True, text=True)
+		sys.stderr.write(run.stderr)
+		if run.returncode != 0:
+			print("FAIL plane_banks_test exited %d" % run.returncode)
+		answers = run.stdout.splitlines()
+		if len(answers) < len(listed.splitlines()):
+			print("FAIL plane_banks_test answered %d of %d sets" % (len(answers), len(listed.splitlines())))
+			return 1
+		return check_lines(answers) or (1 if run.returncode != 0 else 0)
+	if args.list:
+		for sc in itertools.chain(combinations(), extra_cases()):
+			print(encode(sc))
+		return 0
+	if args.check:
+		return check_file(args.check)
+	ap.print_help()
+	return 2
+
+
+def _plan_of(answer):
+	banks = answer[:9]
+	plan = {"bank": {}, "slots": slots_of([int(w, 16) for w in answer[9:13]])}
+	for n in range(SCREENS):
+		if banks[2 * n] != "-":
+			plan["bank"][("pn", n)] = int(banks[2 * n])
+		if banks[2 * n + 1] != "-":
+			plan["bank"][("cg", n)] = int(banks[2 * n + 1])
+	if banks[8] != "-":
+		plan["bank"][("vcs", None)] = int(banks[8])
+	return plan
+
+
+def check_file(path):
+	with (sys.stdin if path == "-" else open(path)) as f:
+		return check_lines(f.read().splitlines())
+
+
+def check_lines(lines):
+	"""Each line: a set of screens and the layer's answer. A plan must pass check(); a refusal must be one
+	plan_for() can't beat, naming what refusal() names; a control must fail check(). The test's own FAIL
+	lines count as faults."""
+	bad = 0
+	count = {"plan": 0, "refused": 0, "control": 0}
+	for line in lines:
+		fields = line.split()
+		if not fields:
+			continue
+		if fields[0] == "FAIL":
+			bad += 1
+			print(line)
+			continue
+		sc, answer = decode(fields)
+		kind = answer[0]
+		count[kind] += 1
+		if kind in ("plan", "control"):
+			faults = check(sc, _plan_of(answer[1:]))
+			if kind == "plan" and faults:
+				bad += 1
+				print("FAIL %s: %s" % (line.strip(), "; ".join(faults)))
+			elif kind == "control" and not faults:
+				bad += 1
+				print("FAIL %s: a control the rules let through" % line.strip())
+		else:
+			want = refusal(sc)
+			got = (int(answer[1]), answer[2])
+			if want is None:
+				bad += 1
+				plan = plan_for(sc)
+				print("FAIL %s: refused, and the rules have a plan %s"
+					% (line.strip(), " ".join("%08X" % w for w in words(plan["slots"]))))
+			elif got != want:
+				bad += 1
+				print("FAIL %s: names %s %s, the rules name %s %s" % (line.strip(), got[0], got[1], want[0], want[1]))
+	print("%d plans, %d refused, %d controls, %d wrong" % (count["plan"], count["refused"], count["control"], bad))
+	return 1 if bad or not count["plan"] or not count["control"] else 0
+
+
+if __name__ == "__main__":
+	sys.exit(main())

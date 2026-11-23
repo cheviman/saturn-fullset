@@ -7,13 +7,14 @@
  *                  what it works out from scene.h.
  *    Version:      0.3.0
  *    Created:      21-11-2026
- *    Modified:     21-11-2026
+ *    Modified:     23-11-2026
  *    Author:       Sebastian Toyos
  */
 
 #include <janus.h>
 #include <sprite_vram.h>
 #include <draw_list.h>
+#include <plane_banks.h>
 #include "scene.h"
 
 // The controls: the same program with one thing changed, built by CMakeLists.txt, so layer2d.py is seen
@@ -70,6 +71,8 @@
 #define CHAR_BYTES 32
 // A cell is 8x8 dots: one 32-bit word a row in the character pattern data.
 #define CELL_WORDS 8
+// The planes' pattern names are two words (PNCN0/PNCN1 N0PNB 0, p. 68): four bytes a cell.
+#define PND_BYTES 4
 // A 16-colour palette is 16 colour RAM words.
 #define PALETTE_WORDS 16
 
@@ -227,41 +230,33 @@ _scene_vdp2_set(void)
 	// plane leaves at dot 0 (asset/main.c says the same).
 	vdp2_scrn_display_set(VDP2_SCRN_DISPTP_NBG0 | VDP2_SCRN_DISPTP_NBG1);
 
-	// The cycle patterns: every slot the scene doesn't read is no access, and the character and page
-	// banks take the read their plane needs on slot T0.
-	//? The patterns are unproven on hardware: htmlsaturn does not emulate VRAM access timing, so only
-	//  the console can tell whether one access a slot is enough for what the scene reads.
-	const vdp2_vram_cycp_bank_t cycp_a0 = {
-		.raw = (VDP2_VRAM_CYCP_CHPNDR_NBG0 << 0) | (VDP2_VRAM_CYCP_NO_ACCESS << 4) |
-		    (VDP2_VRAM_CYCP_NO_ACCESS << 8) | (VDP2_VRAM_CYCP_NO_ACCESS << 12) |
-		    (VDP2_VRAM_CYCP_NO_ACCESS << 16) | (VDP2_VRAM_CYCP_NO_ACCESS << 20) |
-		    (VDP2_VRAM_CYCP_NO_ACCESS << 24) | (VDP2_VRAM_CYCP_NO_ACCESS << 28)
+	// The banks and cycle patterns, worked out by the layer from the two planes (#123): scene.h fixes
+	// where each one's characters and page are, so the layer is given those banks and works out the reads.
+	// layer2d.py checks the words against plane_banks.py's rules, and the native emulator (#130) leaves out
+	// a plane its reads don't feed.
+	plane_banks_screens_t screens;
+	memset(&screens, 0, sizeof(screens));
+	screens.nbg[0] = (plane_banks_screen_t){
+		.on = true,
+		.colours = PLANE_BANKS_COLOURS_16,
+		.reduction = 1,
+		.pn_size = PAGE_CELLS * PAGE_CELLS * PND_BYTES,
+		.cg_size = SCENE_NBG0_CELL_COUNT * CELL_WORDS * sizeof(uint32_t),
+		.pn_bank = SCENE_NBG0_PAGE_VRAM / VDP2_BANK_SIZE,
+		.cg_bank = SCENE_NBG0_CHAR_VRAM / VDP2_BANK_SIZE
 	};
-	vdp2_vram_cycp_bank_set(VDP2_VRAM_BANK_A0, &cycp_a0);
-
-	const vdp2_vram_cycp_bank_t cycp_a1 = {
-		.raw = (VDP2_VRAM_CYCP_CHPNDR_NBG1 << 0) | (VDP2_VRAM_CYCP_NO_ACCESS << 4) |
-		    (VDP2_VRAM_CYCP_NO_ACCESS << 8) | (VDP2_VRAM_CYCP_NO_ACCESS << 12) |
-		    (VDP2_VRAM_CYCP_NO_ACCESS << 16) | (VDP2_VRAM_CYCP_NO_ACCESS << 20) |
-		    (VDP2_VRAM_CYCP_NO_ACCESS << 24) | (VDP2_VRAM_CYCP_NO_ACCESS << 28)
+	screens.nbg[1] = (plane_banks_screen_t){
+		.on = true,
+		.colours = PLANE_BANKS_COLOURS_16,
+		.reduction = 1,
+		.pn_size = PAGE_CELLS * PAGE_CELLS * PND_BYTES,
+		.cg_size = SCENE_NBG1_CELL_COUNT * CELL_WORDS * sizeof(uint32_t),
+		.pn_bank = SCENE_NBG1_PAGE_VRAM / VDP2_BANK_SIZE,
+		.cg_bank = SCENE_NBG1_CHAR_VRAM / VDP2_BANK_SIZE
 	};
-	vdp2_vram_cycp_bank_set(VDP2_VRAM_BANK_A1, &cycp_a1);
-
-	const vdp2_vram_cycp_bank_t cycp_b0 = {
-		.raw = (VDP2_VRAM_CYCP_PNDR_NBG0 << 0) | (VDP2_VRAM_CYCP_NO_ACCESS << 4) |
-		    (VDP2_VRAM_CYCP_NO_ACCESS << 8) | (VDP2_VRAM_CYCP_NO_ACCESS << 12) |
-		    (VDP2_VRAM_CYCP_NO_ACCESS << 16) | (VDP2_VRAM_CYCP_NO_ACCESS << 20) |
-		    (VDP2_VRAM_CYCP_NO_ACCESS << 24) | (VDP2_VRAM_CYCP_NO_ACCESS << 28)
-	};
-	vdp2_vram_cycp_bank_set(VDP2_VRAM_BANK_B0, &cycp_b0);
-
-	const vdp2_vram_cycp_bank_t cycp_b1 = {
-		.raw = (VDP2_VRAM_CYCP_PNDR_NBG1 << 0) | (VDP2_VRAM_CYCP_NO_ACCESS << 4) |
-		    (VDP2_VRAM_CYCP_NO_ACCESS << 8) | (VDP2_VRAM_CYCP_NO_ACCESS << 12) |
-		    (VDP2_VRAM_CYCP_NO_ACCESS << 16) | (VDP2_VRAM_CYCP_NO_ACCESS << 20) |
-		    (VDP2_VRAM_CYCP_NO_ACCESS << 24) | (VDP2_VRAM_CYCP_NO_ACCESS << 28)
-	};
-	vdp2_vram_cycp_bank_set(VDP2_VRAM_BANK_B1, &cycp_b1);
+	screens.vcs_bank = PLANE_BANKS_ANY;
+	plane_banks_plan_t plan;
+	plane_banks_set(&screens, &plan);
 
 	// The sprite layer: the scene has RGB and palette sprites, so the environment is mixed (RGB_PALETTE): a
 	// sprite pixel with its MSB set shows as RGB, one with it clear as a palette code (SPCTL SPCLMD 1).
