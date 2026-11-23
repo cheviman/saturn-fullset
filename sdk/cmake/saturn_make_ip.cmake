@@ -1,18 +1,20 @@
 # Name:         saturn_make_ip.cmake
 # Description:  Fills in Janus's ip.sx as libyaul's make-ip does (its awk script), with no shell.
 #               Run by saturn_add_disc with cmake -P.
-# Version:      0.1.0
+# Version:      0.2.0
 # Created:      17-11-2026
-# Modified:     18-11-2026
+# Modified:     23-11-2026
 # Author:       Sebastian Toyos
 
-# In:  IP_SX_IN, IP_SX_OUT, FIRST_READ_BINARY, IP_VERSION, IP_RELEASE_DATE, IP_AREAS, IP_PERIPHERALS,
-#      IP_TITLE, IP_MASTER_STACK_ADDR, IP_SLAVE_STACK_ADDR, IP_1ST_READ_ADDR, IP_1ST_READ_SIZE.
+# In:  IP_SX_IN, IP_SX_OUT, FIRST_READ_BINARY, IP_PRODUCT_ID, IP_VERSION, IP_RELEASE_DATE, IP_AREAS,
+#      IP_PERIPHERALS, IP_TITLE, IP_MASTER_STACK_ADDR, IP_SLAVE_STACK_ADDR, IP_1ST_READ_ADDR,
+#      IP_1ST_READ_SIZE.
 # The values go into the text the same as make-ip puts them: the version, the date and the addresses
 # verbatim, the areas and the peripherals padded or cut to their field. The goal is the same IP.BIN
-# as libyaul's, byte for byte.
+# as libyaul's, byte for byte, given libyaul's product ID (T-99901G, fixed in its ip.sx).
+# The product ID (#167) is checked instead of cut: a cut ID would name another product in silence.
 
-foreach(_var IN ITEMS IP_SX_IN IP_SX_OUT FIRST_READ_BINARY IP_VERSION IP_RELEASE_DATE IP_AREAS
+foreach(_var IN ITEMS IP_SX_IN IP_SX_OUT FIRST_READ_BINARY IP_PRODUCT_ID IP_VERSION IP_RELEASE_DATE IP_AREAS
 		IP_PERIPHERALS IP_MASTER_STACK_ADDR IP_SLAVE_STACK_ADDR IP_1ST_READ_ADDR IP_1ST_READ_SIZE)
 	if(NOT DEFINED ${_var})
 		message(FATAL_ERROR "saturn_make_ip.cmake: ${_var} is not set")
@@ -32,11 +34,29 @@ endfunction()
 
 # A quote or a backslash would end the .ascii string early or escape a character: make-ip lets them
 # through and the assembler fails or the field shifts; here they are refused.
-foreach(_var IN ITEMS IP_VERSION IP_RELEASE_DATE IP_AREAS IP_PERIPHERALS IP_TITLE)
+foreach(_var IN ITEMS IP_PRODUCT_ID IP_VERSION IP_RELEASE_DATE IP_AREAS IP_PERIPHERALS IP_TITLE)
 	if("${${_var}}" MATCHES "[\"\\\\]")
 		message(FATAL_ERROR "saturn_make_ip.cmake: ${_var} can't hold a quote or a backslash: ${${_var}}")
 	endif()
 endforeach()
+
+# The product ID's field: 10 bytes at 0x20, between the manufacturer ID (16 bytes at 0x10) and the
+# version (0x2A), as ip.sx lays the header out; the native reads it there (cart.cpp's typeForSerial,
+# its offset 0x20). Text of 1 to 10 printable ASCII characters (0x20-0x7E), padded with spaces.
+#? What the console does with the field, and which characters it takes, is in no manual Sebas allows:
+#? printable ASCII is what the field can hold as .ascii text, and what every retail ID uses.
+set(_IP_PRODUCT_ID_WIDTH 10)
+# ASCII first, so the length counted next is in characters (CMake counts bytes).
+if(NOT "${IP_PRODUCT_ID}" MATCHES "^[ -~]*$")
+	message(FATAL_ERROR "saturn_make_ip.cmake: IP_PRODUCT_ID can only hold printable ASCII (0x20-0x7E): ${IP_PRODUCT_ID}")
+endif()
+string(LENGTH "${IP_PRODUCT_ID}" _len)
+if(_len GREATER _IP_PRODUCT_ID_WIDTH)
+	message(FATAL_ERROR "saturn_make_ip.cmake: IP_PRODUCT_ID is ${_len} characters, the field holds ${_IP_PRODUCT_ID_WIDTH}: ${IP_PRODUCT_ID}")
+endif()
+if(NOT "${IP_PRODUCT_ID}" MATCHES "[^ ]")
+	message(FATAL_ERROR "saturn_make_ip.cmake: IP_PRODUCT_ID is empty")
+endif()
 
 # make-ip: only a negative size is replaced, by the binary's size, never under 0x00020000 ("As
 # reported by hitomi2500, there is a minimum size required when 1st read size is specified").
@@ -49,6 +69,7 @@ if(_size_value LESS 0)
 	endif()
 endif()
 
+_saturn_field("${IP_PRODUCT_ID}" ${_IP_PRODUCT_ID_WIDTH} _product_id)
 _saturn_field("${IP_AREAS}" 10 _areas)
 _saturn_field("${IP_PERIPHERALS}" 16 _peripherals)
 
@@ -79,6 +100,7 @@ endforeach()
 
 file(READ "${IP_SX_IN}" _sx)
 foreach(_pair IN ITEMS
+		"\"$PRODUCT_ID\"|\"${_product_id}\""
 		"\"$VERSION\"|\"${IP_VERSION}\""
 		"\"$RELEASE_DATE\"|\"${IP_RELEASE_DATE}\""
 		"\"$AREAS\"|\"${_areas}\""

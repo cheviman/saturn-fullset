@@ -5,9 +5,9 @@
 #               BUILTIN_ASSETS (bin2o) links them; saturn_add_program(): the same program stopped at
 #               its binary, as build.post.bin.mk stops; both take a program's own specs and linker
 #               script (SH_SPECS); saturn_add_asset(): a source asset the build converts into the program.
-# Version:      0.5.2
+# Version:      0.6.0
 # Created:      17-11-2026
-# Modified:     21-11-2026
+# Modified:     23-11-2026
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -27,11 +27,16 @@
 #   	[SPECS <files>...]                # in place of janus.specs and janus-main.specs (#90)
 #   	[LINKER_SCRIPT <file>]            # the program's own linker script (#90)
 #   	[IP_TITLE <text>]                 # default: <name>
+#   	[IP_PRODUCT_ID <id>]              # 1-10 printable ASCII characters; default: JANUS (#167)
 #   	[IP_VERSION V1.000] [IP_RELEASE_DATE 19940101] [IP_AREAS JTUBKAEL] [IP_PERIPHERALS JAMKST]
 #   	[IP_MASTER_STACK_ADDR 0x06004000] [IP_SLAVE_STACK_ADDR 0x06001E00]
 #   	[IP_1ST_READ_ADDR 0x06004000] [IP_1ST_READ_SIZE 0])
 #
-# The IP defaults are those of libyaul's example template (libyaul-examples/_template/Makefile).
+# The IP defaults are those of libyaul's example template (libyaul-examples/_template/Makefile),
+# but the product ID's: libyaul's ip.sx fixes T-99901G, a real disc's (Real Bout Garou Densetsu's
+# demo), which the native's table of games (emu/src/cart/cart.cpp, CART_GAMES) gives the 1 MB RAM
+# cart, so every disc ran with a cartridge an empty slot doesn't have (#167). JANUS is no game's:
+# not in CART_GAMES, and unlike every retail ID (T-nnnnnX, MK-nnnnn, GS-nnnn, digits) it has no digit.
 # Writes <name>.elf, <name>.bin, <name>.map, <name>.iso and <name>.cue in the current binary folder.
 #
 # The C side declares `extern const uint8_t <symbol>[]` and `<symbol>_end[]`. A relative file is
@@ -426,12 +431,12 @@ endfunction()
 
 function(saturn_add_disc name)
 	cmake_parse_arguments(PARSE_ARGV 1 arg ""
-		"LINKER_SCRIPT;IP_TITLE;IP_VERSION;IP_RELEASE_DATE;IP_AREAS;IP_PERIPHERALS;IP_MASTER_STACK_ADDR;IP_SLAVE_STACK_ADDR;IP_1ST_READ_ADDR;IP_1ST_READ_SIZE"
+		"LINKER_SCRIPT;IP_TITLE;IP_PRODUCT_ID;IP_VERSION;IP_RELEASE_DATE;IP_AREAS;IP_PERIPHERALS;IP_MASTER_STACK_ADDR;IP_SLAVE_STACK_ADDR;IP_1ST_READ_ADDR;IP_1ST_READ_SIZE"
 		"SOURCES;FILES;LIBRARIES;BUILTIN_ASSETS;SPECS")
 	if(arg_UNPARSED_ARGUMENTS)
 		message(FATAL_ERROR "saturn_add_disc(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
 	endif()
-	foreach(_pair IN ITEMS "IP_TITLE=${name}" "IP_VERSION=V1.000" "IP_RELEASE_DATE=19940101"
+	foreach(_pair IN ITEMS "IP_TITLE=${name}" "IP_PRODUCT_ID=JANUS" "IP_VERSION=V1.000" "IP_RELEASE_DATE=19940101"
 			"IP_AREAS=JTUBKAEL" "IP_PERIPHERALS=JAMKST" "IP_MASTER_STACK_ADDR=0x06004000"
 			"IP_SLAVE_STACK_ADDR=0x06001E00" "IP_1ST_READ_ADDR=0x06004000" "IP_1ST_READ_SIZE=0")
 		string(FIND "${_pair}" "=" _eq)
@@ -477,6 +482,7 @@ function(saturn_add_disc name)
 			"-DIP_SX_IN=${SATURN_IP_SX}"
 			"-DIP_SX_OUT=${_ip_dir}/ip.sx"
 			"-DFIRST_READ_BINARY=${_bin}"
+			"-DIP_PRODUCT_ID=${arg_IP_PRODUCT_ID}"
 			"-DIP_VERSION=${arg_IP_VERSION}"
 			"-DIP_RELEASE_DATE=${arg_IP_RELEASE_DATE}"
 			"-DIP_AREAS=${arg_IP_AREAS}"
