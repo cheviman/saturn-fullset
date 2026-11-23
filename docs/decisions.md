@@ -756,6 +756,33 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     before, and it reads the ID register at 0x04FFFFFF (0x5C) during boot. `bus.js`'s comment that the game finds its
     cartridge through OREG8 is not borne out: it finds it as before with OREG8 at 0. The native tests pass as before
     (m68k_differential the same 3632 cases). Windows and Linux (WSL) give the same traces; macOS is not measured.
+- **The native VDP1 draws high-speed shrink as ST-013-R3's Figure 6.5 shows it** (23-11-2026, #133). Native
+  only. HSS (CMDPMOD bit 12, p.81) on a scaled or distorted sprite: a line drawn with fewer dots than the
+  character is wide keeps only the character's dots of FBCR's EOS parity (bit 4, p.44) and draws those
+  W/2 as a W/2-dot line. Figure 6.5 (p.82) gives the dots of an 8-dot character drawn 3 to 10 wide, and all
+  its rows, with HSS off and on, follow two rules: reduced, dot k takes `floor((2k + 1) * W / (2n))`, the
+  centre of its share; enlarged, the dot nearest `k * (W - 1) / (n - 1)`, a half going down
+  (`emu/tests/vdp1/hss.py` checks them against every row before it writes the test's cases). The native
+  uses them only where HSS reduces a line; elsewhere it keeps `floor(k * W / n)`, which isn't the figure's
+  (#165). Choices, each a `//?` for the console (#1-#3):
+  - **End codes with HSS on are ignored, enlarged or reduced**, read as ECD 1: p.81 and the command notes
+    (p.158) say so; the end code table (p.145) says an enlarged sprite with ECD 0 keeps them. Two texts
+    against one row.
+  - The parity is the character's own under horizontal flip ("coordinates of the original picture data");
+    other widths follow the same rules; rows of a sprite reduced vertically are sampled as without HSS (the
+    figure shows X only); HSS on another command is read as off (the manual forbids it).
+  - EOS is read as the register stands, as DIE and DIL are, though p.35 says the three change at the frame
+    buffer switch (#166).
+  - Measured: `emu/tests/vdp1/hss.cpp`, 536 reduced sprites (8 to 64-dot characters, every width below,
+    scaled and distorted, both EOS, flip and not) against `hss.py`'s columns, and 74 checks of what HSS
+    leaves alone against the same sprite without it; the build before fails 520 of the 536 and the 6 HSS
+    end code checks, and its HSS-off sprites hash the same. Over 3000 frames of the ten test discs (BIOS
+    1.00a (U)), four set HSS, always on distorted sprites with ECD 1 and EOS 0: Daytona USA, its C.C.E.
+    Net Link Edition, Sega Rally Championship Plus and Virtua Cop (2,450,948 commands). Of 37 frames
+    compared (600, 1200, 2000 and 3000 of each disc; three show no video), seven change, all theirs, in
+    their distant textured polygons (2,138 to 33,580 pixels); their traces are the build before's to
+    frame 3000, the fix with its sampling turned off gives the seven frames before pixel by pixel, and EOS
+    forced to 1 changes them again.
 
 ## Hardware on the bench
 
