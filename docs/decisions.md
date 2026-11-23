@@ -580,6 +580,26 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   own and not lines in `--trace`: the trace is compared line by line with htmlsaturn's `trace.mjs`, which
   has no such check, and htmlsaturn stays as it is. The native only, and the native has no debugger yet:
   one would read the same `cfg->cycleFaults`.
+- **The native VDP2 reads the rotation parameter tables on every display line** (22-11-2026, #131), as
+  the VDP2 manual says (ST-058-R2 section 6.1, p.146-147, and 6.3, p.151). The frame is still drawn at
+  its end, so `Vdp2::latchRotationLine()` keeps what each line read: the headless calls it at the line's
+  HBlank-IN, before `hblankIn()`, so what an HBlank interrupt or DMA writes lands on the next line (the
+  exact point of the read is not in the manual, `//?`). Every field is the line's own read except the
+  starts RPRCTL governs: the lines add delta Xst, delta Yst and delta KAst to the Xst, Yst and KAst last
+  read, and a line with RxXSTRE, RxYSTRE or RxKASTRE at 1 reads them again (p.157). RPRCTL is read on
+  every line, as a setting (p.157: it is cleared only at power-on or reset); Mednafen (`ss/vdp2.c`,
+  `FetchRotParams`) clears it after each line's read instead, so a write reaches one line only. That one
+  is for the console to settle. Without latches (a bare `render()`, double-density interlace) the lines
+  take the frame-end read, as before.
+- **A rotation pixel's line colour from its coefficient: bits 10-7 from the line colour table, 6-0 from
+  the coefficient** (22-11-2026, #131). The coefficient's 7-bit field is in Figure 6.7 (p.165) and the
+  table's 11-bit address in Figure 7.3 (p.173), but p.164 ("Line Color Screen Data", Figure 6.6), which
+  says how they make the address, is missing from our copy of the manual. The split is Mednafen's
+  (`ss/vdp2_render.c`) and fits both figures; `//?` until the page or the console says. A 1-word
+  coefficient has no field (Figure 6.7) and leaves the line's own colour (Mednafen reads it as 0).
+- **Screen-over 1 decodes OVPNRA/OVPNRB as a 1-word pattern name** with PNCR's supplement bits and the
+  plane's character size and colours (p.115), outside the plane's map, as mode 2 tests it. In bitmap
+  format the manual says only that mode 1 cannot be used; the native repeats the bitmap, as before (`//?`).
 
 ## Hardware on the bench
 
