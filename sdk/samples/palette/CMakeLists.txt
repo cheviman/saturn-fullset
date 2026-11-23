@@ -9,6 +9,7 @@
 
 saturn_add_disc(palette
 	SOURCES main.c
+	LIBRARIES layer2d
 	IP_TITLE "SATURN-FULLSET PALETTE"
 )
 saturn_add_asset(palette cells16.png FORMAT pal4)

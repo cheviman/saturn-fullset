@@ -13,7 +13,7 @@ come on top of this (the SDK milestone's issues).
 | `cmake/` | the toolchain file, libjanus's build in CMake, and `saturn_add_disc` |
 | `samples/` | the samples, each one with the `expected*.json` its frame is checked against |
 | `template/` | what `janus new` copies into a new project (`.in` files get the project's name, title and Janus's folder) |
-| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`saturn_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script; `mm/`, `smpc/`, `vdp2/` and `sprite_vram/` build parts of Janus on the PC and check them |
+| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`saturn_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script; `mm/`, `smpc/`, `vdp2/`, `sprite_vram/` and `plane_banks/` build parts of Janus on the PC and check them |
 
 ## From nothing to a disc
 
@@ -106,8 +106,9 @@ come on top of this (the SDK milestone's issues).
 
    The 2D layer's test (#119) draws `tests/layer2d/scene.h`: sprites and shapes through the layer's
    command list (#120: every colour mode, flip, zoom point, form, shape and colour calculation) and two
-   cell planes by hand. `layer2d.py` works out from `scene.h` alone, by the VDP1 and VDP2 manuals' rules
-   (`rules.py`, `sprites.py`), the VDP1 command list, the VDP2 registers, VRAM, colour RAM and the frame,
+   cell planes by hand, their cycle patterns worked out by the layer (#123). `layer2d.py` works out from
+   `scene.h` alone, by the VDP1 and VDP2 manuals' rules (`rules.py`, `sprites.py`, `plane_banks.py` for the
+   cycle patterns), the VDP1 command list, the VDP2 registers, VRAM, colour RAM and the frame,
    exact where the rules are and by regions inside scaled and distorted sprites, slanted edges and
    Gouraud gradients; it runs the disc with `--dump` and compares, naming each table, register or
    pixel that differs, and fails on an assert's message on the screen. The control discs change one
@@ -534,6 +535,22 @@ each must be caught ([`tests/sprite_vram/sprite_vram_test.c`](tests/sprite_vram/
 cmake -S sdk/tests/sprite_vram -B build/sprite_vram
 cmake --build build/sprite_vram --config Release
 ctest --test-dir build/sprite_vram -C Release --output-on-failure
+```
+
+The check of the 2D layer's VDP2 banks and cycle patterns (liblayer2d's `plane_banks`, #123): for every
+set of NBG0-NBG3 a program can display (cells or bit map, each colour count, reduction and vertical cell
+scroll the VDP2 manual allows each screen, in normal and in hi-res cycles, and a few sets with fixed banks
+or CPU access), `tests/layer2d/plane_banks.py` lists the set, the layer answers with a plan or the screen
+and what it lacks, and the same script judges the answer by the manual's rules, written apart from the
+layer: every plan must pass them, every refusal must be one the script's own search can't beat and name
+what it names. The controls, one read moved where Table 3.4 or Figure 3.5 forbids it, must be refused by
+the layer's check and by the script ([`tests/plane_banks/plane_banks_test.c`](tests/plane_banks/plane_banks_test.c)).
+It needs Python 3; `LIBLAYER2D` points it at another copy of the layer:
+
+```
+cmake -S sdk/tests/plane_banks -B build/plane_banks
+cmake --build build/plane_banks --config Release
+ctest --test-dir build/plane_banks -C Release --output-on-failure
 ```
 
 ## The IP.BIN

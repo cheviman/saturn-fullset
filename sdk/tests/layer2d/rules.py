@@ -1,11 +1,11 @@
 # Name:         rules.py
 # Description:  The 2D layer test's rules (#119). Reads the scene from scene.h and works out, from the
 #               VDP1 and VDP2 rules alone, the VDP1 command list, the VDP2 registers, VRAM, colour RAM and
-#               the frame a program drawing that scene must leave; sprites.py has the VDP1's part (#120). It
-#               never looks at any emulator output.
-# Version:      0.2.0
+#               the frame a program drawing that scene must leave; sprites.py has the VDP1's part (#120) and
+#               plane_banks.py the cycle patterns' rules (#123). It never looks at any emulator output.
+# Version:      0.3.0
 # Created:      21-11-2026
-# Modified:     22-11-2026
+# Modified:     23-11-2026
 # Author:       Sebastian Toyos
 
 import os
@@ -14,6 +14,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from chipcheck import CMD, TABLE_SIZE
 import chipcheck
+import plane_banks
 import sprites
 
 # VDP2 User's Manual (ST-058-R2), register map: byte offsets in the 0x200-byte register area.
@@ -30,18 +31,12 @@ REG = {
 	"BKTAU": 0xAC, "BKTAL": 0xAE, "SPCTL": 0xE0, "CRAOFA": 0xE4, "PRISA": 0xF0, "PRINA": 0xF8,
 }
 
-# VDP2 User's Manual (ST-058-R2), VRAM map: the four banks of the 512 KB, split by RAMCTL VRAMD/VRBMD.
-BANKS = (("A0", 0x00000, 0x1FFFF), ("A1", 0x20000, 0x3FFFF),
-	("B0", 0x40000, 0x5FFFF), ("B1", 0x60000, 0x7FFFF))
 VDP2_VRAM_SIZE = 0x80000
 
 # VDP2 User's Manual (ST-058-R2), cycle pattern registers: lower and upper half of each bank's 8 slots.
 CYC = {"A0": ("CYCA0L", "CYCA0U"), "A1": ("CYCA1L", "CYCA1U"),
 	"B0": ("CYCB0L", "CYCB0U"), "B1": ("CYCB1L", "CYCB1U")}
 
-# VDP2 User's Manual (ST-058-R2), cycle pattern codes: NBGn pattern name read = n, character read = 4 + n.
-CODE_NAMES = lambda n: n
-CODE_CHARS = lambda n: 4 + n
 
 # VDP2 User's Manual (ST-058-R2), pattern name table: a page is 64x64 cells, so a 1x1-page plane of 8x8-dot
 # cells is 512x512 dots.
@@ -229,37 +224,26 @@ def memory_checks(scene, fill=0):
 	return out
 
 
-def _bank_of(offset):
-	for name, lo, hi in BANKS:
-		if lo <= offset <= hi:
-			return name
-	raise ValueError("offset 0x%05X is outside the VDP2 VRAM" % offset)
-
-
-def _bank_slots(regs, bank):
-	lo, hi = (REG[k] for k in CYC[bank])
-	wlo = int.from_bytes(regs[lo:lo + 2], "big")
-	whi = int.from_bytes(regs[hi:hi + 2], "big")
-	return [(wlo >> (4 * i)) & 0xF for i in range(4)] + [(whi >> (4 * i)) & 0xF for i in range(4)]
-
-
 def cycle_pattern_checks(scene, regs):
-	"""For each NBGn, a slot of code n in its page's bank and a slot of code 4+n in its characters' bank."""
-	#? The timing limits between a pattern name read and its character read are not checked (htmlsaturn does
-	#? not emulate access timing).
-	out = []
+	"""The cycle pattern words against plane_banks.py's rules (#123): the two planes, 16-colour cells with
+	two-word pattern names, their characters and pages in the banks scene.h puts them in. One check, named
+	by the first rule broken, and RAMCTL's split (VRAMD, VRBMD, p. 45), which those rules are made for."""
+	ramctl = int.from_bytes(regs[REG["RAMCTL"]:REG["RAMCTL"] + 2], "big")
+	out = [("VDP2 RAMCTL both VRAMs split", None if (ramctl & 0x0300) == 0x0300 else
+		"RAMCTL 0x%04X: VRAMD/VRBMD not both 1" % ramctl)]
+	nbg = []
+	bank = {}
 	for n in (0, 1):
-		for what, key, code in (("pattern names", "PAGE_VRAM", CODE_NAMES(n)),
-				("characters", "CHAR_VRAM", CODE_CHARS(n))):
-			name = "VDP2 cycle patterns NBG%d %s" % (n, what)
-			bank = _bank_of(scene["NBG%d_%s" % (n, key)])
-			err = None
-			if code not in _bank_slots(regs, bank):
-				lo, hi = (REG[k] for k in CYC[bank])
-				err = ("bank %s has no access slot with code %d (%s 0x%02X = 0x%04X, %s 0x%02X = 0x%04X)"
-					% (bank, code, CYC[bank][0], lo, int.from_bytes(regs[lo:lo + 2], "big"),
-						CYC[bank][1], hi, int.from_bytes(regs[hi:hi + 2], "big")))
-			out.append((name, err))
+		nbg.append(plane_banks.screen(colours=16, pn_size=PAGE_SIZE, cg_size=scene["NBG%d_CELL_COUNT" % n] * CHAR_SIZE,
+			pn_bank=scene["NBG%d_PAGE_VRAM" % n] // plane_banks.BANK_SIZE,
+			cg_bank=scene["NBG%d_CHAR_VRAM" % n] // plane_banks.BANK_SIZE))
+		bank[("pn", n)] = nbg[n]["pn_bank"]
+		bank[("cg", n)] = nbg[n]["cg_bank"]
+	sc = plane_banks.screens(nbg + [plane_banks.OFF, plane_banks.OFF])
+	words = [int.from_bytes(regs[REG[CYC[b][0]]:REG[CYC[b][0]] + 4], "big") for b in plane_banks.BANK_NAMES]
+	faults = plane_banks.check(sc, {"bank": bank, "slots": plane_banks.slots_of(words)})
+	out.append(("VDP2 cycle patterns (%s)" % " ".join("%08X" % w for w in words),
+		"; ".join(faults) if faults else None))
 	return out
 
 

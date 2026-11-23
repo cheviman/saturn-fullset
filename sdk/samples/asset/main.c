@@ -4,11 +4,12 @@
  *                  VDP2 bitmap. Its frame is checked against the PNG's own pixels.
  *    Version:      0.1.0
  *    Created:      18-11-2026
- *    Modified:     18-11-2026
+ *    Modified:     23-11-2026
  *    Author:       Sebastian Toyos
  */
 
 #include <janus.h>
+#include <plane_banks.h>
 #include "picture.h"
 
 // The 512x256 bitmap's stride in pixels, used for row addressing.
@@ -42,24 +43,22 @@ main(void)
 	};
 	vdp2_scrn_bitmap_format_set(&nbg0);
 
-	//? This sample's frame is checked in htmlsaturn and not yet on the console, so the cycle
-	//   pattern is unproven on hardware.
-	// NBG0 reads its bitmap from banks A0 and A1; the other slots are no access.
-	vdp2_vram_cycp_bank_t cycp_a0 = {
-		.raw = (VDP2_VRAM_CYCP_CHPNDR_NBG0 << 0) | (VDP2_VRAM_CYCP_NO_ACCESS << 4) |
-		    (VDP2_VRAM_CYCP_CHPNDR_NBG0 << 8) | (VDP2_VRAM_CYCP_NO_ACCESS << 12) |
-		    (VDP2_VRAM_CYCP_CHPNDR_NBG0 << 16) | (VDP2_VRAM_CYCP_NO_ACCESS << 20) |
-		    (VDP2_VRAM_CYCP_CHPNDR_NBG0 << 24) | (VDP2_VRAM_CYCP_NO_ACCESS << 28)
+	// The banks and cycle patterns, worked out by the 2D layer from the screen in use (#123): NBG0, a 512x256
+	// bit map at 32,768 colours from the start of VRAM-A0, takes A0 and A1 and its reads in each.
+	plane_banks_screens_t screens;
+	memset(&screens, 0, sizeof(screens));
+	screens.nbg[0] = (plane_banks_screen_t){
+		.on = true,
+		.bitmap = true,
+		.colours = PLANE_BANKS_COLOURS_32768,
+		.reduction = 1,
+		.cg_size = BITMAP_WIDTH * BITMAP_HEIGHT * sizeof(uint16_t),
+		.pn_bank = PLANE_BANKS_ANY,
+		.cg_bank = VDP2_VRAM_BANK_A0
 	};
-	vdp2_vram_cycp_bank_set(VDP2_VRAM_BANK_A0, &cycp_a0);
-
-	vdp2_vram_cycp_bank_t cycp_a1 = {
-		.raw = (VDP2_VRAM_CYCP_CHPNDR_NBG0 << 0) | (VDP2_VRAM_CYCP_NO_ACCESS << 4) |
-		    (VDP2_VRAM_CYCP_CHPNDR_NBG0 << 8) | (VDP2_VRAM_CYCP_NO_ACCESS << 12) |
-		    (VDP2_VRAM_CYCP_CHPNDR_NBG0 << 16) | (VDP2_VRAM_CYCP_NO_ACCESS << 20) |
-		    (VDP2_VRAM_CYCP_CHPNDR_NBG0 << 24) | (VDP2_VRAM_CYCP_NO_ACCESS << 28)
-	};
-	vdp2_vram_cycp_bank_set(VDP2_VRAM_BANK_A1, &cycp_a1);
+	screens.vcs_bank = PLANE_BANKS_ANY;
+	plane_banks_plan_t plan;
+	plane_banks_set(&screens, &plan);
 
 	vdp2_scrn_priority_set(VDP2_SCRN_NBG0, 1);
 	// DISPTP, not DISP: VDP2_SCRN_DISP_NBG0 (0x0101) also sets BGON's N0TPON, which turns the

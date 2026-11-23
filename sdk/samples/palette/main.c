@@ -5,11 +5,12 @@
  *                  checked against the PNGs' own pixels.
  *    Version:      0.1.0
  *    Created:      21-11-2026
- *    Modified:     21-11-2026
+ *    Modified:     23-11-2026
  *    Author:       Sebastian Toyos
  */
 
 #include <janus.h>
+#include <plane_banks.h>
 #include "cells16.h"
 #include "cells256.h"
 
@@ -167,45 +168,33 @@ main(void)
 		    VDP2_SCRN_PND_CONFIG_5(1, CELLS256_CPD_ADDR + i * CELLS256_CELL_SIZE, CELLS256_PALETTE_ADDR);
 	}
 
-	//? These cycle patterns are checked in htmlsaturn and not yet on the console, so the slot choice is
-	//   unproven on hardware.
-	// A0 holds the character pattern data: NBG0's 16-colour reads take one slot and NBG1's 256-colour
-	// reads two, as a 256-colour cell holds twice the bytes of a 16-colour one; the rest are no access.
-	vdp2_vram_cycp_bank_t cycp_a0 = {
-		.raw = (VDP2_VRAM_CYCP_CHPNDR_NBG0 << 0) | (VDP2_VRAM_CYCP_CHPNDR_NBG1 << 4) |
-		    (VDP2_VRAM_CYCP_CHPNDR_NBG1 << 8) | (VDP2_VRAM_CYCP_NO_ACCESS << 12) |
-		    (VDP2_VRAM_CYCP_NO_ACCESS << 16) | (VDP2_VRAM_CYCP_NO_ACCESS << 20) |
-		    (VDP2_VRAM_CYCP_NO_ACCESS << 24) | (VDP2_VRAM_CYCP_NO_ACCESS << 28)
+	// The banks and cycle patterns, worked out by the 2D layer from the screens in use (#123): both layers'
+	// characters from the start of VRAM-A0 (the blank cell, then each picture's cells) and both pages in
+	// VRAM-B0. NBG1's 256 colours need two character reads within the range of its pattern name read
+	// (Table 3.4), which the layer keeps.
+	plane_banks_screens_t screens;
+	memset(&screens, 0, sizeof(screens));
+	screens.nbg[0] = (plane_banks_screen_t){
+		.on = true,
+		.colours = PLANE_BANKS_COLOURS_16,
+		.reduction = 1,
+		.pn_size = MAP_PAGE_SIZE,
+		.cg_size = (CELLS16_CPD_ADDR - BLANK_CELL_ADDR) + CELLS16_CPD_SIZE,
+		.pn_bank = VDP2_VRAM_BANK_B0,
+		.cg_bank = VDP2_VRAM_BANK_A0
 	};
-	vdp2_vram_cycp_bank_set(VDP2_VRAM_BANK_A0, &cycp_a0);
-
-	// A1 holds nothing: the whole bank is no access.
-	vdp2_vram_cycp_bank_t cycp_a1 = {
-		.raw = (VDP2_VRAM_CYCP_NO_ACCESS << 0) | (VDP2_VRAM_CYCP_NO_ACCESS << 4) |
-		    (VDP2_VRAM_CYCP_NO_ACCESS << 8) | (VDP2_VRAM_CYCP_NO_ACCESS << 12) |
-		    (VDP2_VRAM_CYCP_NO_ACCESS << 16) | (VDP2_VRAM_CYCP_NO_ACCESS << 20) |
-		    (VDP2_VRAM_CYCP_NO_ACCESS << 24) | (VDP2_VRAM_CYCP_NO_ACCESS << 28)
+	screens.nbg[1] = (plane_banks_screen_t){
+		.on = true,
+		.colours = PLANE_BANKS_COLOURS_256,
+		.reduction = 1,
+		.pn_size = MAP_PAGE_SIZE,
+		.cg_size = (CELLS256_CPD_ADDR - BLANK_CELL_ADDR) + CELLS256_CPD_SIZE,
+		.pn_bank = VDP2_VRAM_BANK_B0,
+		.cg_bank = VDP2_VRAM_BANK_A0
 	};
-	vdp2_vram_cycp_bank_set(VDP2_VRAM_BANK_A1, &cycp_a1);
-
-	// B0 holds the two pattern name pages: one read slot each.
-	vdp2_vram_cycp_bank_t cycp_b0 = {
-		.raw = (VDP2_VRAM_CYCP_PNDR_NBG0 << 0) | (VDP2_VRAM_CYCP_PNDR_NBG1 << 4) |
-		    (VDP2_VRAM_CYCP_NO_ACCESS << 8) | (VDP2_VRAM_CYCP_NO_ACCESS << 12) |
-		    (VDP2_VRAM_CYCP_NO_ACCESS << 16) | (VDP2_VRAM_CYCP_NO_ACCESS << 20) |
-		    (VDP2_VRAM_CYCP_NO_ACCESS << 24) | (VDP2_VRAM_CYCP_NO_ACCESS << 28)
-	};
-	vdp2_vram_cycp_bank_set(VDP2_VRAM_BANK_B0, &cycp_b0);
-
-	// B1 holds nothing but the back screen's colour word, which is not read through these slots: the
-	// whole bank is no access.
-	vdp2_vram_cycp_bank_t cycp_b1 = {
-		.raw = (VDP2_VRAM_CYCP_NO_ACCESS << 0) | (VDP2_VRAM_CYCP_NO_ACCESS << 4) |
-		    (VDP2_VRAM_CYCP_NO_ACCESS << 8) | (VDP2_VRAM_CYCP_NO_ACCESS << 12) |
-		    (VDP2_VRAM_CYCP_NO_ACCESS << 16) | (VDP2_VRAM_CYCP_NO_ACCESS << 20) |
-		    (VDP2_VRAM_CYCP_NO_ACCESS << 24) | (VDP2_VRAM_CYCP_NO_ACCESS << 28)
-	};
-	vdp2_vram_cycp_bank_set(VDP2_VRAM_BANK_B1, &cycp_b1);
+	screens.vcs_bank = PLANE_BANKS_ANY;
+	plane_banks_plan_t plan;
+	plane_banks_set(&screens, &plan);
 
 	vdp2_scrn_priority_set(VDP2_SCRN_NBG0, 1);
 	vdp2_scrn_priority_set(VDP2_SCRN_NBG1, 1);

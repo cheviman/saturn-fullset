@@ -7,11 +7,12 @@
  *                  is drawn wrong.
  *    Version:      0.1.0
  *    Created:      21-11-2026
- *    Modified:     21-11-2026
+ *    Modified:     23-11-2026
  *    Author:       Sebastian Toyos
  */
 
 #include <janus.h>
+#include <plane_banks.h>
 #include "plane.h"
 #include "big.h"
 #include "sheet.h"
@@ -242,41 +243,32 @@ _planes_set(void)
 	// leaves at index 0 (the palette sample says the same).
 	vdp2_scrn_display_set(VDP2_SCRN_DISPTP_NBG0 | VDP2_SCRN_DISPTP_NBG1);
 
-	// The cycle patterns: every slot the sample doesn't read is no access; NBG1's 256-colour characters
-	// hold twice the bytes of a 16-colour one, so A1 gives it two character reads (as the palette sample).
-	//? The patterns are unproven on hardware: htmlsaturn does not emulate VRAM access timing, so only
-	//  the console can tell whether these slots are enough for what the sample reads.
-	const vdp2_vram_cycp_bank_t cycp_a0 = {
-		.raw = (VDP2_VRAM_CYCP_CHPNDR_NBG0 << 0) | (VDP2_VRAM_CYCP_NO_ACCESS << 4) |
-		    (VDP2_VRAM_CYCP_NO_ACCESS << 8) | (VDP2_VRAM_CYCP_NO_ACCESS << 12) |
-		    (VDP2_VRAM_CYCP_NO_ACCESS << 16) | (VDP2_VRAM_CYCP_NO_ACCESS << 20) |
-		    (VDP2_VRAM_CYCP_NO_ACCESS << 24) | (VDP2_VRAM_CYCP_NO_ACCESS << 28)
+	// The banks and cycle patterns, worked out by the 2D layer from the screens in use (#123): NBG0's
+	// characters in VRAM-A0 and its page in B0, NBG1's characters in A1 and its page in B1. NBG1's 256 colours
+	// need two character reads within the range of its pattern name read (Table 3.4), which the layer keeps.
+	plane_banks_screens_t screens;
+	memset(&screens, 0, sizeof(screens));
+	screens.nbg[0] = (plane_banks_screen_t){
+		.on = true,
+		.colours = PLANE_BANKS_COLOURS_16,
+		.reduction = 1,
+		.pn_size = NBG0_PAGE_CELLS * NBG0_PAGE_CELLS * sizeof(uint32_t),
+		.cg_size = NBG0_BLANK_SIZE + (PLANE_TILES * PLANE_TILE_SIZE),
+		.pn_bank = NBG0_PAGE_VRAM / VDP2_BANK_SIZE,
+		.cg_bank = NBG0_CHAR_VRAM / VDP2_BANK_SIZE
 	};
-	vdp2_vram_cycp_bank_set(VDP2_VRAM_BANK_A0, &cycp_a0);
-
-	const vdp2_vram_cycp_bank_t cycp_a1 = {
-		.raw = (VDP2_VRAM_CYCP_CHPNDR_NBG1 << 0) | (VDP2_VRAM_CYCP_CHPNDR_NBG1 << 4) |
-		    (VDP2_VRAM_CYCP_NO_ACCESS << 8) | (VDP2_VRAM_CYCP_NO_ACCESS << 12) |
-		    (VDP2_VRAM_CYCP_NO_ACCESS << 16) | (VDP2_VRAM_CYCP_NO_ACCESS << 20) |
-		    (VDP2_VRAM_CYCP_NO_ACCESS << 24) | (VDP2_VRAM_CYCP_NO_ACCESS << 28)
+	screens.nbg[1] = (plane_banks_screen_t){
+		.on = true,
+		.colours = PLANE_BANKS_COLOURS_256,
+		.reduction = 1,
+		.pn_size = NBG1_PAGE_CELLS * NBG1_PAGE_CELLS * sizeof(uint32_t),
+		.cg_size = NBG1_BLANK_SIZE + (BIG_TILES * BIG_TILE_SIZE),
+		.pn_bank = NBG1_PAGE_VRAM / VDP2_BANK_SIZE,
+		.cg_bank = NBG1_CHAR_VRAM / VDP2_BANK_SIZE
 	};
-	vdp2_vram_cycp_bank_set(VDP2_VRAM_BANK_A1, &cycp_a1);
-
-	const vdp2_vram_cycp_bank_t cycp_b0 = {
-		.raw = (VDP2_VRAM_CYCP_PNDR_NBG0 << 0) | (VDP2_VRAM_CYCP_NO_ACCESS << 4) |
-		    (VDP2_VRAM_CYCP_NO_ACCESS << 8) | (VDP2_VRAM_CYCP_NO_ACCESS << 12) |
-		    (VDP2_VRAM_CYCP_NO_ACCESS << 16) | (VDP2_VRAM_CYCP_NO_ACCESS << 20) |
-		    (VDP2_VRAM_CYCP_NO_ACCESS << 24) | (VDP2_VRAM_CYCP_NO_ACCESS << 28)
-	};
-	vdp2_vram_cycp_bank_set(VDP2_VRAM_BANK_B0, &cycp_b0);
-
-	const vdp2_vram_cycp_bank_t cycp_b1 = {
-		.raw = (VDP2_VRAM_CYCP_PNDR_NBG1 << 0) | (VDP2_VRAM_CYCP_NO_ACCESS << 4) |
-		    (VDP2_VRAM_CYCP_NO_ACCESS << 8) | (VDP2_VRAM_CYCP_NO_ACCESS << 12) |
-		    (VDP2_VRAM_CYCP_NO_ACCESS << 16) | (VDP2_VRAM_CYCP_NO_ACCESS << 20) |
-		    (VDP2_VRAM_CYCP_NO_ACCESS << 24) | (VDP2_VRAM_CYCP_NO_ACCESS << 28)
-	};
-	vdp2_vram_cycp_bank_set(VDP2_VRAM_BANK_B1, &cycp_b1);
+	screens.vcs_bank = PLANE_BANKS_ANY;
+	plane_banks_plan_t plan;
+	plane_banks_set(&screens, &plan);
 }
 
 static void
