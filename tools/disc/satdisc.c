@@ -1,9 +1,9 @@
 /**
  *    Name:         satdisc.c
  *    Description:  Portable Sega Saturn disc image builder (ISO 9660 + CUE).
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      17-11-2026
- *    Modified:     17-11-2026
+ *    Modified:     23-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -262,11 +262,63 @@ static void safe_snprintf(char *buf, size_t size, const char *fmt, ...) {
 	if (ret < 0 || (size_t)ret >= size) die("path too long");
 }
 
+/* An audio track's sector: 588 stereo samples of 16 bits, 2352 bytes (#177). */
+#define AUDIO_SECTOR_SIZE 2352
+/* A stereo sample of 16 bits: the unit an audio file is made of (#177). */
+#define AUDIO_FRAME_SIZE 4
+/* The pregap the cue gives every audio track: INDEX 00 at 00:00:00 and INDEX 01 at 00:02:00 of its file,
+ * 2 seconds of 75 sectors (the cue's lines below, as libyaul's make-cue writes them) (#177). */
+#define AUDIO_PREGAP_SECTORS 150
+
+/* Write an audio track's file for the cue: the pregap's silence, the audio as it is, and its last sector
+ * padded with silence (#177). */
+static void write_track(const char *in_path, const char *out_path) {
+	FILE *f_in = fopen(in_path, "rb");
+	if (!f_in) die_fmt("cannot open %s", in_path);
+	fseek(f_in, 0, SEEK_END);
+	long size = ftell(f_in);
+	fseek(f_in, 0, SEEK_SET);
+	if (size < 0) { fclose(f_in); die_fmt("cannot read %s", in_path); }
+	if (size == 0) { fclose(f_in); die_fmt("%s: an audio track can't be empty", in_path); }
+	if (size % AUDIO_FRAME_SIZE) { fclose(f_in); die_fmt("%s: not whole stereo samples of 16 bits", in_path); }
+	FILE *f_out = fopen(out_path, "wb");
+	if (!f_out) { fclose(f_in); die_fmt("cannot create %s", out_path); }
+	unsigned char buf[AUDIO_SECTOR_SIZE];
+	int failed = 0;
+	memset(buf, 0, sizeof(buf));
+	for (int i = 0; i < AUDIO_PREGAP_SECTORS; i++)
+		failed |= fwrite(buf, 1, sizeof(buf), f_out) != sizeof(buf);
+	size_t n;
+	long total = 0;
+	while ((n = fread(buf, 1, sizeof(buf), f_in)) > 0) {
+		failed |= fwrite(buf, 1, n, f_out) != n;
+		total += (long)n;
+	}
+	failed |= ferror(f_in) || total != size;
+	memset(buf, 0, sizeof(buf));
+	long pad = (AUDIO_SECTOR_SIZE - total % AUDIO_SECTOR_SIZE) % AUDIO_SECTOR_SIZE;
+	if (pad) failed |= fwrite(buf, 1, (size_t)pad, f_out) != (size_t)pad;
+	fclose(f_in);
+	failed |= fclose(f_out) != 0;
+	/* A track cut short would play as a shorter one: nothing is left behind. */
+	if (failed) { remove(out_path); die_fmt("cannot write %s", out_path); }
+}
+
 int main(int argc, char *argv[]) {
 	if (argc < 2) {
 		fprintf(stderr, "Usage: satdisc iso <cd-directory> <IP.BIN> <output-directory> <name>\n");
 		fprintf(stderr, "       satdisc cue <audio-tracks-directory> <image.iso>\n");
+		fprintf(stderr, "       satdisc track <audio> <track.bin>\n");
 		return 1;
+	}
+
+	if (strcmp(argv[1], "track") == 0) {
+		if (argc != 4) {
+			fprintf(stderr, "Usage: satdisc track <audio> <track.bin>\n");
+			return 1;
+		}
+		write_track(argv[2], argv[3]);
+		return 0;
 	}
 
 	if (strcmp(argv[1], "iso") == 0) {

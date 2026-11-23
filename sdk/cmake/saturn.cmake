@@ -5,7 +5,7 @@
 #               BUILTIN_ASSETS (bin2o) links them; saturn_add_program(): the same program stopped at
 #               its binary, as build.post.bin.mk stops; both take a program's own specs and linker
 #               script (SH_SPECS); saturn_add_asset(): a source asset the build converts into the program.
-# Version:      0.6.0
+# Version:      0.7.0
 # Created:      17-11-2026
 # Modified:     23-11-2026
 # Author:       Sebastian Toyos
@@ -22,6 +22,7 @@
 #   saturn_add_disc(<name>
 #   	SOURCES <files>...                # required
 #   	[FILES <files>...]                # more files for the disc's root (8.3 names)
+#   	[AUDIO_TRACKS <files>...]         # the audio tracks, 2 on, in this order (#177)
 #   	[BUILTIN_ASSETS <file> <symbol>...]   # files linked as they are, between <symbol> and <symbol>_end (#89)
 #   	[LIBRARIES <names>...]            # Janus's optional libraries: tga bcl mic3d fiber menu
 #   	[SPECS <files>...]                # in place of janus.specs and janus-main.specs (#90)
@@ -38,6 +39,11 @@
 # cart, so every disc ran with a cartridge an empty slot doesn't have (#167). JANUS is no game's:
 # not in CART_GAMES, and unlike every retail ID (T-nnnnnX, MK-nnnnn, GS-nnnn, digits) it has no digit.
 # Writes <name>.elf, <name>.bin, <name>.map, <name>.iso and <name>.cue in the current binary folder.
+#
+# An audio track's file is its audio from the track's first sample (INDEX 01): 16-bit stereo samples at
+# 44,100 Hz, little-endian, left first, as a CD's audio sector holds them, with no header (a WAV's data
+# without its RIFF header). satdisc track adds the 2-second pregap of silence and pads the last sector,
+# into <name>.audio/NN.bin beside the cue, which names them (#177).
 #
 # The C side declares `extern const uint8_t <symbol>[]` and `<symbol>_end[]`. A relative file is
 # relative to the program's folder and is given to ld as written, because ld names its own
@@ -432,7 +438,7 @@ endfunction()
 function(saturn_add_disc name)
 	cmake_parse_arguments(PARSE_ARGV 1 arg ""
 		"LINKER_SCRIPT;IP_TITLE;IP_PRODUCT_ID;IP_VERSION;IP_RELEASE_DATE;IP_AREAS;IP_PERIPHERALS;IP_MASTER_STACK_ADDR;IP_SLAVE_STACK_ADDR;IP_1ST_READ_ADDR;IP_1ST_READ_SIZE"
-		"SOURCES;FILES;LIBRARIES;BUILTIN_ASSETS;SPECS")
+		"SOURCES;FILES;LIBRARIES;BUILTIN_ASSETS;SPECS;AUDIO_TRACKS")
 	if(arg_UNPARSED_ARGUMENTS)
 		message(FATAL_ERROR "saturn_add_disc(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
 	endif()
@@ -532,16 +538,33 @@ function(saturn_add_disc name)
 		message(FATAL_ERROR "satdisc not found: build the host tools first (tools/README.md) and pass "
 			"-DSATURN_HOST_TOOLS=<their build folder>")
 	endif()
-	if(IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/audio-tracks")
-		set(_audio "${CMAKE_CURRENT_SOURCE_DIR}/audio-tracks")
-	else()
-		set(_audio "${_out}/${name}.audio")
-		file(MAKE_DIRECTORY "${_audio}")
+	# The audio tracks go beside the cue, in a folder of this disc's own, because the cue names them by a
+	# path relative to itself; a folder of the sources' would be named from the build's (#177). Their names
+	# are their tracks' order: satdisc cue sorts by the leading number. Tracks 2 to 99 (a cue's TRACK 99).
+	set(_audio "${_out}/${name}.audio")
+	list(LENGTH arg_AUDIO_TRACKS _tracks)
+	if(_tracks GREATER 98)
+		message(FATAL_ERROR "saturn_add_disc(${name}): ${_tracks} audio tracks; a disc holds tracks 1 to 99, so 98 at most")
 	endif()
+	set(_track_commands COMMAND "${CMAKE_COMMAND}" -E rm -rf "${_audio}" COMMAND "${CMAKE_COMMAND}" -E make_directory "${_audio}")
+	set(_track_sources)
+	set(_n 1)
+	foreach(_track IN LISTS arg_AUDIO_TRACKS)
+		get_filename_component(_track "${_track}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+		if(_n LESS 10)
+			set(_nn "0${_n}")
+		else()
+			set(_nn "${_n}")
+		endif()
+		list(APPEND _track_commands COMMAND "${SATURN_SATDISC}" track "${_track}" "${_audio}/${_nn}.bin")
+		list(APPEND _track_sources "${_track}")
+		math(EXPR _n "${_n} + 1")
+	endforeach()
 	add_custom_command(OUTPUT "${_iso}" "${_cue}"
 		COMMAND "${SATURN_SATDISC}" iso "${_cd_dir}" "${_ip_dir}/IP.BIN" "${_out}" "${name}"
+		${_track_commands}
 		COMMAND "${SATURN_SATDISC}" cue "${_audio}" "${_iso}"
-		DEPENDS "${_cd_dir}/A.BIN" "${_ip_dir}/IP.BIN" "${SATURN_SATDISC}"
+		DEPENDS "${_cd_dir}/A.BIN" "${_ip_dir}/IP.BIN" "${SATURN_SATDISC}" ${_track_sources}
 		COMMENT "Disc image ${name}.iso"
 		VERBATIM)
 	add_custom_target(${name}_disc ALL DEPENDS "${_iso}" "${_cue}")

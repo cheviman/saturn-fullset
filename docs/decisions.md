@@ -1181,6 +1181,19 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     build before fails the repeat and the pause. Nine test discs' traces for 1200 frames are byte for byte the
     build before's (their audio hash included: none plays CD-DA in its first 1200 frames); X-Men vs. Street
     Fighter as in #178's entry. Linux (WSL) gives the same.
+- **`saturn_add_disc` puts audio tracks on the disc from `AUDIO_TRACKS`** (23-11-2026, #177). Each file is the
+  track's audio from its first sample: 16-bit stereo, little-endian, left first, with no header (a CD audio
+  sector's layout). `satdisc track` writes the track's file: 150 sectors of silence (the 2-second pregap the cue
+  gives every audio track, INDEX 00 at 00:00:00 and INDEX 01 at 00:02:00, as libyaul's `make-cue` writes it),
+  the audio, and its last sector padded with silence; it refuses an empty file and one that isn't whole stereo
+  samples, and leaves nothing behind when it can't write. The files go in `<name>.audio/NN.bin` beside the cue,
+  which names them by a path relative to itself (#178). Before, `saturn_add_disc` gave `satdisc cue` an
+  `audio-tracks` folder of the sources, which the cue in the build folder named from there: no out-of-source
+  build had its audio tracks, and a track lost its first 2 seconds to the pregap; that folder is gone.
+  `tools/tests/satdisc_test.py` checks the bytes and the cue's lines; it runs on every system, before the ISO
+  checks that need xorriso (passed on Windows, and on Linux (WSL) with xorriso's checks too). `//?` The data track has no postgap before the audio: the CD standards' 2-second
+  rule between tracks of two kinds isn't in our documents, and the emulator doesn't need it; to see on a
+  burned disc on the console (#1-#3).
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
