@@ -771,8 +771,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - The parity is the character's own under horizontal flip ("coordinates of the original picture data");
     other widths follow the same rules; rows of a sprite reduced vertically are sampled as without HSS (the
     figure shows X only); HSS on another command is read as off (the manual forbids it).
-  - EOS is read as the register stands, as DIE and DIL are, though p.35 says the three change at the frame
-    buffer switch (#166).
+  - EOS was read as the register stood, as DIE and DIL were, though p.35 says the three change at the frame
+    buffer switch, until #166 (below).
   - Measured: `emu/tests/vdp1/hss.cpp`, 536 reduced sprites (8 to 64-dot characters, every width below,
     scaled and distorted, both EOS, flip and not) against `hss.py`'s columns, and 74 checks of what HSS
     leaves alone against the same sprite without it; the build before fails 520 of the 536 and the 6 HSS
@@ -832,6 +832,25 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     that show the US BIOS's "Game disc unsuitable" screen, in its sparkles (91 to 111 pixels). The fix with
     the old rule put back gives the build before's frames, all 18 of those discs' frames, pixel by pixel, and
     their traces byte for byte.
+- **FBCR's EOS, DIE and DIL take effect at the frame buffer switch** (23-11-2026, #166). Native only. ST-013-R3
+  p.35 lists them among the settings that are affected when the frame buffer switches: `Vdp1::_swapBanks`
+  latches them (`_fbcrSwitch`) when it switches, every frame with FCM 0 and on the program's request with
+  FCM 1, and the drawing reads the latch: `_configureGeometry` (DIE), `_checkDil` (DIL), `_precomputeCommand`
+  (EOS). A write between two commands of a frame, or after the switch, waits for the next one. The same list
+  names PTM (written as 00B or 10B) and the erase/write data and coordinates, which the native still
+  reads as they stand.
+  - `//?` (#1-#3): the native switches at the end of `plot()`, after the frame's drawing and one frame before
+    the console (see `plot()`), so a write in the V blank is latched before the next drawing as at the
+    console's switch, but a write during the display, before the console's switch, reaches the drawing one
+    frame later here.
+  - Measured: `emu/tests/vdp1/fbcr_latch.cpp` writes FBCR between two commands (the drawing stopped by
+    `_drawCommands`' pixel budget and resumed) and after the switch, for EOS (two HSS sprites), DIL and DIE
+    (two normal sprites, field by field), and with FCM 1 with and without a change request: 14 of 14; the
+    build before passes the 3 controls (the write before the switch) and the next frames, and fails 6 of the
+    7 checks where the frame must keep the old value: DIE written between two commands it already kept,
+    since it read DIE once at the start of the frame. On the ten test discs (BIOS 1.00a (U)) the 1200-frame
+    traces and the 37 frames are #165's; a probe (not in the repo, no control of its own) found no plot of
+    those 1200 frames where the register's three bits differ from the latch.
 
 ## Hardware on the bench
 
