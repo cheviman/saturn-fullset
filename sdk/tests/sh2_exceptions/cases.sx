@@ -2,15 +2,18 @@
  *    Name:         cases.sx
  *    Description:  The SH-2 exceptions test's cases (#161): the harness that runs each case with its own VBR and SR,
  *                  the handlers that record what the CPU stacked, and one block of code per case.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      22-11-2026
- *    Modified:     22-11-2026
+ *    Modified:     23-11-2026
  *    Author:       Sebastian Toyos
  *
  *    0.2.0, after the console's first photo (docs/decisions.md): every case's end (NONE) starts with three
  *    ADD #1,R6, and the handlers record R6, so a row says how many instructions ran after the faulting one before
  *    the exception was taken (the console stacked a later PC than the manual's in rows 08-17). Case 44, TAS.B to an
  *    on-chip module register, asks what table 4.6's "on-chip I/O space" is: case 40's H'E0003000 hung the console.
+ *
+ *    0.3.0, after 0.2.0's photo: cases 45-52 ask what that photo left open about the late address error (#162) and
+ *    the I/O partition outside the modules (#164); main.c's header says which question each one asks.
  */
 
 /* SR_CASE: M=1, Q=1, I3-I0=1111, S=1, T=1 (SR layout, SH7604 manual 2.1.3): every bit a case can stack is set,
@@ -53,6 +56,11 @@
 #define IN_ADDRESS_ARRAY	0x60003000
 #define IN_DATA_ARRAY	0xC0000100
 #define IN_IO	0xE0003000
+/* ONCHIP_SAR0: the DMAC's SAR0, a longword register in the upper half of the on-chip modules (table 9.2); channel 0
+ * is idle while cases 45-46 run. */
+#define ONCHIP_SAR0	0xFFFFFF80
+/* ONCHIP_SAR0_ODD: SAR0 + 1, an odd address in the same register. */
+#define ONCHIP_SAR0_ODD	0xFFFFFF81
 /* CACHE_THROUGH: OR'd into an address, A31-A29 = 001 (table 8.2). */
 #define CACHE_THROUGH	0x20000000
 
@@ -861,3 +869,135 @@ _case_44_pc:
 	NONE
 	.align	2
 1:	.long	ONCHIP_SCI_TDR
+
+/* Case 45: word write at an odd address inside the on-chip modules. Asks whether a write the modules take is two
+ * instructions late (as row 15's byte write) or one (as row 09's word write to RAM). */
+	.global	_case_45
+_case_45:
+	mov.l	1f,r1
+	mov.w	r0,@r1
+	.global	_case_45_pc
+_case_45_pc:
+	NONE
+	.align	2
+1:	.long	ONCHIP_SAR0_ODD
+
+/* Case 46: byte write in H'FFFFFF00-H'FFFFFFFF to a module other than row 15's (RTCSR, the bus state controller).
+ * Asks whether row 15's two belongs to every module write or to that register. */
+	.global	_case_46
+_case_46:
+	mov.l	1f,r1
+	mov.b	r0,@r1
+	.global	_case_46_pc
+_case_46_pc:
+	NONE
+	.align	2
+1:	.long	ONCHIP_SAR0
+
+/* Case 47: longword write in H'FFFFFE00-H'FFFFFEFF to the SCI's SMR, BRR, SCR and TDR. Reads the four bytes and
+ * writes them back as one longword, which errs; the same value goes back, so if the console makes the write the
+ * SCI is unchanged. Asks the same as 45 for a longword write in the modules' lower half. */
+	.global	_case_47
+_case_47:
+	mov.l	1f,r1
+	mov.b	@r1,r2
+	extu.b	r2,r2
+	shll8	r2
+	mov.b	@(1,r1),r0
+	extu.b	r0,r0
+	or	r0,r2
+	shll8	r2
+	mov.b	@(2,r1),r0
+	extu.b	r0,r0
+	or	r0,r2
+	shll8	r2
+	mov.b	@(3,r1),r0
+	extu.b	r0,r0
+	or	r0,r2
+	mov	r2,r0
+	mov.l	r2,@r1
+	.global	_case_47_pc
+_case_47_pc:
+	NONE
+	.align	2
+1:	.long	ONCHIP_LOW
+
+/* Case 48: two word reads at an odd address in a row. Asks what the console does when the instruction completed
+ * after the faulting one errs too: one exception, and at which PC. */
+	.global	_case_48
+_case_48:
+	mov.l	1f,r1
+	mov.w	@r1,r0
+	.global	_case_48_pc
+_case_48_pc:
+	mov.w	@r1,r0
+	NONE
+	.align	2
+1:	.long	_exc_data+1
+
+/* Case 49: word read at an odd address, then a BRA with add #1,r6 in its delay slot. Asks whether, when the
+ * instruction after the faulting one is a delayed branch, the error waits for the slot (4.6.1, p. 75) and is taken
+ * at the target (R6 = 1 from the slot, PC = _case_49_pc). */
+	.global	_case_49
+_case_49:
+	mov.l	1f,r1
+	mov.w	@r1,r0
+	.global	_case_49_br
+_case_49_br:
+	bra	_case_49_pc
+	add	#1,r6
+	nop
+	nop
+	.global	_case_49_pc
+_case_49_pc:
+	NONE
+	.align	2
+1:	.long	_exc_data+1
+
+/* Case 50: byte write in H'FFFFFF00-H'FFFFFFFF (two late in row 15), then a BRA with add #1,r6 in its delay slot.
+ * Asks whether the branch and its slot count as one instruction or two for the two-late write. */
+	.global	_case_50
+_case_50:
+	mov.l	1f,r1
+	mov.b	r0,@r1
+	.global	_case_50_br
+_case_50_br:
+	bra	_case_50_pc
+	add	#1,r6
+	nop
+	nop
+	.global	_case_50_pc
+_case_50_pc:
+	NONE
+	.align	2
+1:	.long	ONCHIP_HIGH_BYTE
+
+/* Case 51: byte write in H'FFFFFF00-H'FFFFFFFF in a BRA's delay slot. Asks whether the slot's extra one (row 17, a
+ * read) adds to the module write's two. */
+	.global	_case_51
+_case_51:
+	mov.l	1f,r1
+	.global	_case_51_br
+_case_51_br:
+	bra	_case_51_pc
+	mov.b	r0,@r1
+	nop
+	nop
+	.global	_case_51_pc
+_case_51_pc:
+	NONE
+	.align	2
+1:	.long	ONCHIP_HIGH_BYTE
+
+/* Case 52: byte read in the I/O partition outside the on-chip modules. The console hung on TAS.B there (case 40,
+ * disc 0.1.0); this one asks whether a plain read hangs too or only TAS.B (#164). It runs last: if it hangs,
+ * nothing after it is drawn. */
+	.global	_case_52
+_case_52:
+	mov.l	1f,r1
+	mov.b	@r1,r0
+	.global	_case_52_pc
+_case_52_pc:
+	NONE
+	.align	2
+1:	.long	IN_IO
