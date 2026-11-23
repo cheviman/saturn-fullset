@@ -3,7 +3,7 @@
  *    Description:  Janus's 68000 sound driver: the program the SCSP's 68EC000 runs from sound RAM. It
  *                  keys off the SCSP's slots and cuts them from the outputs, then executes the commands the SH-2's sound API puts
  *                  in the mailbox (scsp/sound.h) until the power is cut.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      23-11-2026
  *    Modified:     23-11-2026
  *    Author:       Sebastian Toyos
@@ -31,6 +31,20 @@ extern volatile uint16_t mailbox[];
  * A key on while the slot is already on is ignored (p. 35), so a playing slot is keyed off before it is
  * keyed on again: the shadow holds the bits that must survive the key off. */
 static uint16_t shadow[SCSP_SLOT_COUNT];
+
+/* The last word written to each slot's SCSP_SLOT_DIRECT: its high byte (DISDL, DIPAN) is the slot's own sound,
+ * its low byte (EFSDL, EFPAN) the level of the EFREG or the external input of the slot's number (ST-077-R2 p.
+ * 86-87), so a command that sets one half writes the other half as it was (#108: the CD's audio goes through
+ * slots 16 and 17's low byte, which PLAY and LEVEL on those slots must not clear). */
+static uint16_t direct[SCSP_SLOT_COUNT];
+
+/* Write the slot's SCSP_SLOT_DIRECT with the half in mask from value and the other half as it was. */
+static void
+direct_set(uint16_t slot, uint16_t mask, uint16_t value)
+{
+	direct[slot] = (direct[slot] & ~mask) | (value & mask);
+	SCSP_SLOT_REG(slot, SCSP_SLOT_DIRECT) = direct[slot];
+}
 
 /* Execute one entry of the queue (scsp/sound.h): true if it was executed, false if it was refused. */
 static bool
@@ -68,8 +82,8 @@ execute(const volatile uint16_t *entry)
 		SCSP_SLOT_REG(slot, SCSP_SLOT_DSP_SEND) = 0;
 		SCSP_SLOT_REG(slot, SCSP_SLOT_PITCH) = ((entry[SCSP_SOUND_E_OCT / 2] & SCSP_OCT_MASK) << SCSP_OCT_SHIFT)
 			| (entry[SCSP_SOUND_E_FNS / 2] & SCSP_FNS_MASK);
-		SCSP_SLOT_REG(slot, SCSP_SLOT_DIRECT) = (SCSP_DISDL_FULL << SCSP_DISDL_SHIFT)
-			| ((entry[SCSP_SOUND_E_PAN / 2] & SCSP_DIPAN_MASK) << SCSP_DIPAN_SHIFT);
+		direct_set(slot, SCSP_DIRECT_SLOT_MASK, (SCSP_DISDL_FULL << SCSP_DISDL_SHIFT)
+			| ((entry[SCSP_SOUND_E_PAN / 2] & SCSP_DIPAN_MASK) << SCSP_DIPAN_SHIFT));
 
 		/* The control word: KYONB, LPCTL, PCM8B, and the sample's high bits (ST-077-R2 p. 35-38). */
 		uint16_t lpctl = (flags & SCSP_SOUND_F_LOOP) ? SCSP_LPCTL_NORMAL : SCSP_LPCTL_OFF;
@@ -92,8 +106,15 @@ execute(const volatile uint16_t *entry)
 	case SCSP_SOUND_OP_LEVEL:
 		/* The slot's TL and DIPAN, while it plays or not (ST-077-R2 p. 72, 86). */
 		SCSP_SLOT_REG(slot, SCSP_SLOT_LEVEL) = entry[SCSP_SOUND_E_LEVEL / 2] & SCSP_TL_MASK;
-		SCSP_SLOT_REG(slot, SCSP_SLOT_DIRECT) = (SCSP_DISDL_FULL << SCSP_DISDL_SHIFT)
-			| ((entry[SCSP_SOUND_E_PAN / 2] & SCSP_DIPAN_MASK) << SCSP_DIPAN_SHIFT);
+		direct_set(slot, SCSP_DIRECT_SLOT_MASK, (SCSP_DISDL_FULL << SCSP_DISDL_SHIFT)
+			| ((entry[SCSP_SOUND_E_PAN / 2] & SCSP_DIPAN_MASK) << SCSP_DIPAN_SHIFT));
+		return true;
+
+	case SCSP_SOUND_OP_EFFECT:
+		/* The slot's EFSDL and EFPAN: the level of its EFREG or external input to the DAC, and where it goes
+		 * (ST-077-R2 p. 86-87, Tables 4.29 and 4.30); the slot's own DISDL and DIPAN as they were (#108). */
+		direct_set(slot, SCSP_DIRECT_EFFECT_MASK, ((entry[SCSP_SOUND_E_LEVEL / 2] & SCSP_EFSDL_MASK) << SCSP_EFSDL_SHIFT)
+			| (entry[SCSP_SOUND_E_PAN / 2] & SCSP_EFPAN_MASK));
 		return true;
 
 	default:
@@ -122,9 +143,11 @@ start(void)
 	/* The DSP's program is already cleared: the SH-2 does it before it copies this driver, since the DSP
 	 * writes into sound RAM while the 68000 is stopped (scsp_sound_init()). */
 
-	/* The shadow is all 0: no slot is keyed on. */
-	for (uint16_t slot = 0; slot < SCSP_SLOT_COUNT; slot++)
+	/* The shadows are all 0: no slot is keyed on, none reaches the DAC, and neither does the CD's audio. */
+	for (uint16_t slot = 0; slot < SCSP_SLOT_COUNT; slot++) {
 		shadow[slot] = 0;
+		direct[slot] = 0;
+	}
 
 	/* Tell the SH-2 the driver is ready (scsp/sound.h). */
 	mailbox[SCSP_SOUND_MB_READY / 2] = SCSP_SOUND_READY;

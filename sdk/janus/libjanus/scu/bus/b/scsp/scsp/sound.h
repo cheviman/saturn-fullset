@@ -3,7 +3,7 @@
  *    Description:  The mailbox between the SH-2's sound API (scsp_sound_*, scsp.h) and Janus's 68000 sound
  *                  driver (sdk/sound): where it is in sound RAM, its words, and the commands it carries.
  *                  Read by both compilers, so it holds only numbers: no types, no libc.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      23-11-2026
  *    Modified:     23-11-2026
  *    Author:       Sebastian Toyos
@@ -47,7 +47,7 @@
 #define SCSP_SOUND_ENTRY_SIZE		0x20	/* 16 words an entry */
 #define SCSP_SOUND_MAILBOX_SIZE		(SCSP_SOUND_MB_QUEUE + SCSP_SOUND_QUEUE_LENGTH * SCSP_SOUND_ENTRY_SIZE)
 
-#define SCSP_SOUND_VERSION		0x0001
+#define SCSP_SOUND_VERSION		0x0002	/* 2: EFFECT (#108) */
 #define SCSP_SOUND_READY		0x5244	/* "RD" */
 
 /* An entry's words, from the entry's first byte. A command uses the ones it names; the driver reads no
@@ -61,13 +61,28 @@
 #define SCSP_SOUND_E_LEA		0x0C	/* PLAY: the loop end (or the end), in samples from SA */
 #define SCSP_SOUND_E_OCT		0x0E	/* PLAY: the octave, -8 to 7, as a 16-bit two's complement */
 #define SCSP_SOUND_E_FNS		0x10	/* PLAY: the frequency number, 0 to 1023 */
-#define SCSP_SOUND_E_LEVEL		0x12	/* PLAY, LEVEL: the slot's TL, 0 (loudest) to 255 */
-#define SCSP_SOUND_E_PAN		0x14	/* PLAY, LEVEL: the slot's DIPAN, 0 to 31 */
+#define SCSP_SOUND_E_LEVEL		0x12	/* PLAY, LEVEL: the slot's TL, 0 (loudest) to 255; EFFECT: its
+						 * EFSDL, 0 (nothing) to 7 */
+#define SCSP_SOUND_E_PAN		0x14	/* PLAY, LEVEL: the slot's DIPAN, 0 to 31; EFFECT: its EFPAN, 0 to
+						 * 31 */
 
 /* The commands. 0 is no command, so a cleared entry is never taken for one. */
 #define SCSP_SOUND_OP_PLAY		0x0001	/* key the slot on with the sample (keyed off first if it plays) */
 #define SCSP_SOUND_OP_STOP		0x0002	/* key the slot off: its envelope releases */
 #define SCSP_SOUND_OP_LEVEL		0x0003	/* the slot's TL and DIPAN, while it plays or not */
+#define SCSP_SOUND_OP_EFFECT		0x0004	/* the slot's EFSDL and EFPAN: the level and place in the DAC's
+						 * mix of the DSP's output EFREG of the slot's number, or of an
+						 * external input (ST-077-R2 p. 86-87); the slot's own sound and
+						 * DISDL/DIPAN untouched (#108) */
+
+/* The slots whose EFSDL and EFPAN carry the SCSP's external digital input, the CD's audio: EXTS0 and EXTS1
+ * (ST-077-R2 p. 80, p. 87: "EFSDL" and "EFPAN" set each EFREG and each EXTS). //? Which slots: Table 4.31,
+ * which gives them, is a picture lost in our copy of the manual; 16 and 17 are the emulator's (the effects
+ * bus in emu/src/scsp/scsp.cpp's advance(), from htmlsaturn), as EFREG 0-15 take slots 0-15. Which input is
+ * the left: the CD's sector holds each stereo sample left first, and the emulator puts the first in EXTS0;
+ * not measured on the console (#1-#3). */
+#define SCSP_SOUND_EXTS0_SLOT		16	/* the CD's left channel */
+#define SCSP_SOUND_EXTS1_SLOT		17	/* the CD's right channel */
 
 /* PLAY's flags. */
 #define SCSP_SOUND_F_PCM8B		0x0001	/* 8-bit samples; 16-bit without it */

@@ -230,6 +230,7 @@ LIB_SRCS+= \
 	gamemath/uint32.c \
 	gamemath/math3d.c \
 \
+	scu/bus/a/cs2/cd-block/cd-block_cdda.c \
 	scu/bus/a/cs2/cd-block/cd-block_cmds.c \
 	scu/bus/a/cs2/cd-block/cd-block_execute.c \
 	scu/bus/a/cs2/cd-block/cd-block_init.c \

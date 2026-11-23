@@ -78,6 +78,50 @@ extern int cd_block_sector_read(fad_t fad, void *output_buffer);
  */
 extern int cd_block_sectors_read(fad_t fad, void *output_buffer, uint32_t length);
 
+/**
+ * The CD's audio (#108): Sebastian Toyos, 23-11-2026.
+ *
+ * The CD block plays the disc's audio tracks by itself: their samples go straight to the SCSP's external
+ * input, with no CPU work and no sound RAM. They are silent until the SCSP lets them through:
+ * scsp_sound_cdda_level_set() (scsp.h), with Janus's sound driver running (scsp_sound_init()).
+ *
+ * There is one pickup: while a track plays the drive reads no data. A data read meanwhile
+ * (cd_block_sector_read(), cd_block_sectors_read(), the file system) takes the pickup: the track stops, the
+ * data is read, and the drive pauses after it; the track does not come back by itself, the program plays it
+ * again. Measured in the emulator (sdk/tests/cdda); the console waits on #1-#3.
+ *
+ * What these return: 0, a negative CD block status (as cd_block_cmd_*), or one of these.
+ */
+#define CD_BLOCK_CDDA_ERROR_ARGUMENT	(-0x100)	/* a track out of 2-99, last before first, or a repeat over 15 */
+#define CD_BLOCK_CDDA_ERROR_REJECTED	(-0x101)	/* the CD block refused the command (status 0xFF) */
+
+/* The tracks an audio range may span: track 1 is the program's data. */
+#define CD_BLOCK_CDDA_TRACK_FIRST	2
+#define CD_BLOCK_CDDA_TRACK_LAST	99
+
+/* repeat: 0 plays the range once, 1 to 14 that many times more, CD_BLOCK_CDDA_REPEAT_FOREVER until the program
+ * stops it. //? The emulator's rule (its CD block counts repeats up to 14 and never reaches 15); not measured
+ * on the console. */
+#define CD_BLOCK_CDDA_REPEAT_FOREVER	15
+
+/**
+ * Plays tracks first to last (both included) from the first's start to the last's end, then again repeat
+ * times. When it ends the drive pauses and the CD block raises PEND in HIRQ (cleared here first).
+ */
+extern int cd_block_cdda_play(uint8_t first, uint8_t last, uint8_t repeat);
+
+/**
+ * Holds the pickup where it is: the audio stops at once and the drive keeps spinning (status PAUSE). The CD
+ * block has no command that our sources describe to go on with a range from where it paused: the next
+ * cd_block_cdda_play() starts from its first track's start.
+ */
+extern int cd_block_cdda_pause(void);
+
+/**
+ * Stops the drive's motor: the audio stops (status STANDBY). The next play or read spins it up first.
+ */
+extern int cd_block_cdda_stop(void);
+
 __END_DECLS
 
 #endif /* !_JANUS_CD_BLOCK_H_ */

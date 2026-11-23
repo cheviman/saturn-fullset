@@ -1,0 +1,496 @@
+#!/usr/bin/env python3
+"""
+Name:         cdda.py
+Description:  Builds sdk/tests/cdda with a 4-second audio track of known samples, runs the six discs it
+              makes in the native emulator, and checks the audio it writes against the track's own bytes in
+              the disc image, and the CD block's status the program recorded every frame: the track plays
+              whole and in order, twice with its repeat, at half the amplitude a level step down, stops at a
+              pause, a stop and a data read, and the controls are silent.
+Version:      0.1.0
+Created:      23-11-2026
+Modified:     23-11-2026
+Author:       Sebastian Toyos
+
+Why it is built this way (issue #108): the CD block sends an audio track's samples straight to the SCSP, so
+the reference is the track itself, read back from the image the build wrote (its cue and its file), never
+the program nor an earlier output: the output must be those samples, one for one, in order, times a gain.
+The gain is fitted, since the emulator's mix scale is no value of the manual's; what the manual fixes is the
+ratio between two levels (EFSDL a step down is 6 dB, ST-077-R2 p. 86, Table 4.29) and that each channel goes
+to its own side (EFPAN, Table 4.30). The times (when the audio starts after a play, how long a repeat's seek
+takes) come from no document: they are measured and printed, and checked only against loose bounds that a
+wrong behaviour breaks (a pause that doesn't stop the audio within a frame or two). Two controls: the CD plays
+with no level set (silent: the SCSP lets nothing through by itself), and the levels set with no play (silent:
+nothing else sounds). Then the check's own controls: real runs checked against what they are not, each of
+which must fail.
+
+The test is native only: the native headless's --audio is the only one that writes the WAV. The emulator and
+the BIOS come from sdk/tests/emulator.ini, and --emulator, --config, --bios and --bios-dir override it.
+
+    py sdk/tests/cdda.py <repository's build of the sdk> [--emulator native|PATH] [--config INI]
+        [--bios us|eur|jp|PATH] [--bios-dir DIR] [--keep <folder>] [--frames N]
+
+The sdk, the toolchain and the other settings come from the reference's CMakeCache.txt, as sound_pcm.py takes
+them; the host tools too, so they must be a build with satdisc's track command (#177).
+"""
+
+import argparse
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import cdda_analysis
+import framecheck
+from sound_pcm import read_cache
+
+# The WAV's reader is emu/tests/compare/audio_hash.py's (#105).
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "emu" / "tests" / "compare"))
+from audio_hash import parse_wav  # noqa: E402
+
+# The frames the emulator runs: a Janus disc's program starts about frame 664 to 1100 with BIOS 1.01a (U), and
+# test 2 needs 570 frames of its loop.
+RUN_FRAMES = 1800
+
+# The track: 4 seconds, 300 sectors of 588 stereo samples, from a seeded LCG (the C library's constants), each
+# sample a quarter of full scale so no gain the mix applies can clip it. Random samples make any shift, drop or
+# repeat of one sample show (cdda_analysis.segments).
+TRACK_SECTORS = 300
+SECTOR_SAMPLES = 588
+TRACK_SAMPLES = TRACK_SECTORS * SECTOR_SAMPLES
+LCG_SEED = 0x1080
+LCG_MUL = 1103515245
+LCG_ADD = 12345
+LCG_MASK = 0xFFFFFFFF
+SAMPLE_CENTRE = 0x8000
+SAMPLE_SHIFT = 2
+
+# The disc: track 2 is the audio, after the data track and its 2-second pregap (#177).
+TRACK_AUDIO = 2
+FAD_BASE = 150
+PREGAP_SECTORS = 150
+ISO_SECTOR = 2048
+# The data sector the read test reads: the ISO's sector 16, its primary volume descriptor (main.c's READ_FAD).
+READ_LBA = 16
+
+# The results, as main.c lays them out in VDP2 VRAM at VDP2_VRAM_ADDR(2, 0): vdp2-vram.bin's offset 0x40000.
+RESULTS_OFFSET = 0x40000
+RES_MAGIC, RES_TEST, RES_PHASE, RES_FRAME_NOW, RES_DONE_AT_END, RES_INIT = 0, 1, 2, 3, 4, 5
+RES_READ_RET, RES_READ_FNV, RES_READ_HEAD0, RES_READ_HEAD1 = 6, 7, 8, 9
+RES_EVENTS, RES_SENT, RES_FAILED = 10, 11, 12
+RES_EVENT_BASE = 16
+EVENT_WORDS = 4
+RES_FRAMES_BASE = 48
+FRAMES_MAX = 640
+RESULTS_COUNT = RES_FRAMES_BASE + FRAMES_MAX
+MAGIC = 0x43444131
+PHASE_DONE = 0x00D0D0D0
+NONE = 0xFFFFFFFF
+
+# The CD block's status codes (cd-block/cmd.h).
+CD_STATUS_PAUSE = 0x01
+CD_STATUS_STANDBY = 0x02
+CD_STATUS_PLAY = 0x03
+STATUS_SHIFT = 24
+FAD_MASK = 0xFFFFFF
+
+# main.c's frames (loop frames), the commands each test sends and the level commands it queues.
+FRAME_PLAY = 10
+FRAME_LEVEL_CHANGE = 130
+FRAME_PAUSE = 100
+FRAME_PLAY_AGAIN = 160
+FRAME_STOP = 250
+FRAME_READ = 100
+TESTS = {
+	1: {"disc": "cdda_play", "events": 3, "levels": 2},
+	2: {"disc": "cdda_repeat", "events": 5, "levels": 4},
+	3: {"disc": "cdda_pause", "events": 6, "levels": 2},
+	4: {"disc": "cdda_read", "events": 4, "levels": 2},
+	5: {"disc": "cdda_silent", "events": 1, "levels": 0},
+	6: {"disc": "cdda_idle", "events": 2, "levels": 2},
+}
+
+# A CD plays 75 sectors a second (the Red Book's rate: 44,100 stereo samples a second, 588 a sector); an NTSC
+# frame is 1/59.94 s, so the track lasts 239.76 frames.
+SECTORS_PER_SECOND = 75
+FRAMES_PER_SECOND = 60000 / 1001
+
+# The bounds of what no document gives (see the docstring): the audio starts within START_MAX frames of the
+# play, a pause, a stop or a read silences it within STOP_MAX frames, a level change takes effect within
+# LEVEL_MAX frames of its command, and a repeat's second pass comes within REPEAT_GAP_MAX frames of the first's
+# end. Generous on purpose: they catch a command that does nothing, not a cycle more or less.
+START_MAX = 30
+STOP_MAX = 3
+LEVEL_MAX = 3
+REPEAT_GAP_MAX = 30
+# A segment's gain may vary this much between blocks (the samples are integers: the fit is exact but for the
+# mix's rounding).
+GAIN_SPREAD = 1e-3
+# EFSDL a step down: 6 dB, an amplitude of 10^(-6/20) = 0.501 (Table 4.29); the emulator's shift gives 0.5.
+LEVEL_STEP_RATIO = 10 ** (-6 / 20)
+LEVEL_STEP_TOLERANCE = 0.01
+RESIDUAL_MAX = 1e-3
+# Where the loop's frame 0 falls in the audio is worked out from the run's last frame and FRAME_NOW, so a frame
+# the loop loses (the read test's cd_block_sector_read() blocks through one) puts the anchor up to a frame late,
+# and a command seems to act up to that much early.
+ANCHOR_SLACK = 1.5
+
+
+def track_samples():
+	"""The track's samples, left and right, as the test's track file holds them."""
+	x = LCG_SEED
+	values = []
+	for _ in range(TRACK_SAMPLES * 2):
+		x = (x * LCG_MUL + LCG_ADD) & LCG_MASK
+		values.append(((x >> 16) - SAMPLE_CENTRE) >> SAMPLE_SHIFT)
+	return values
+
+
+def write_track(path):
+	values = track_samples()
+	path.write_bytes(struct.pack(f"<{len(values)}h", *values))
+
+
+def fnv1a(data):
+	h = 0x811C9DC5
+	for b in data:
+		h = ((h ^ b) * 0x01000193) & 0xFFFFFFFF
+	return h
+
+
+def status_frames(results):
+	"""The loop frames' (status, fad), None for a frame not reached or whose status read failed."""
+	out = []
+	for word in results[RES_FRAMES_BASE:RES_FRAMES_BASE + FRAMES_MAX]:
+		out.append(None if word == NONE else (word >> STATUS_SHIFT, word & FAD_MASK))
+	return out
+
+
+def frames_with(frames, status):
+	return [i for i, f in enumerate(frames) if f and f[0] == status]
+
+
+def check(test, left, right, results, ctx):
+	"""(failures, info) for one disc's run: its results and its audio against the track and the image."""
+	failures = []
+	info = {}
+	spec = TESTS[test]
+	fail = failures.append
+
+	if results[RES_MAGIC] != MAGIC:
+		return [f"MAGIC is {results[RES_MAGIC]:#x}: the program didn't run or didn't write its results"], info
+	if results[RES_TEST] != test:
+		fail(f"TEST is {results[RES_TEST]}, not {test}")
+	if results[RES_PHASE] != PHASE_DONE:
+		fail(f"PHASE is {results[RES_PHASE]:#x}: not done by the run's last frame (loop frame {results[RES_FRAME_NOW]})")
+	if results[RES_INIT] != 0:
+		fail(f"cd_block_init() returned {results[RES_INIT]:#x}")
+	if (results[RES_EVENTS], results[RES_SENT], results[RES_FAILED]) != (spec["events"], spec["events"], 0):
+		fail(f"EVENTS {results[RES_EVENTS]}, SENT {results[RES_SENT]}, FAILED {results[RES_FAILED]}: "
+			f"want {spec['events']} commands, all returning 0")
+	if results[RES_DONE_AT_END] != spec["levels"]:
+		fail(f"the driver executed {results[RES_DONE_AT_END]} commands, not the {spec['levels']} level commands sent")
+
+	# Where the program's loop starts in the audio: the run's last frame is loop frame FRAME_NOW.
+	spf = ctx["samples_per_frame"]
+	loop0 = (ctx["frames"] - 1 - results[RES_FRAME_NOW]) * spf
+	info["loop0"] = loop0
+
+	def at(frame):
+		return round(loop0 + frame * spf)
+
+	frames = status_frames(results)
+	plays = frames_with(frames, CD_STATUS_PLAY)
+	info["play_frames"] = len(plays)
+	track_fads = TRACK_SECTORS / SECTORS_PER_SECOND * FRAMES_PER_SECOND
+
+	segs = cdda_analysis.segments(left, right, ctx["track_left"], ctx["track_right"])
+	# Only what the program played: the BIOS's own sounds come before its loop.
+	segs = [s for s in segs if s["start"] >= loop0]
+	window_left = left[round(loop0):]
+	window_right = right[round(loop0):]
+	shifted = [dict(s, start=s["start"] - round(loop0)) for s in segs]
+	stray = cdda_analysis.stray_samples(window_left, window_right, shifted)
+	info["segments"] = [(round((s["start"] - loop0) / spf, 1), s["track_start"], s["length"]) for s in segs]
+	info["stray"] = stray
+	if stray:
+		fail(f"{stray} samples sound in the program's run outside the track's stretches")
+
+	def whole(s, name):
+		if s["track_start"] != 0 or s["length"] != TRACK_SAMPLES:
+			fail(f"{name}: the track's samples {s['track_start']} to {s['track_start'] + s['length']}, not 0 to {TRACK_SAMPLES}")
+
+	def steady(s, name):
+		for side in ("gains_left", "gains_right"):
+			g = s[side]
+			if not g or min(g) <= 0 or (max(g) - min(g)) / max(g) > GAIN_SPREAD:
+				fail(f"{name}: the {side[6:]} gain varies from {min(g, default=0):.6g} to {max(g, default=0):.6g}")
+		if s["max_residual"] > RESIDUAL_MAX:
+			fail(f"{name}: residual {s['max_residual']:.3g}, over {RESIDUAL_MAX}")
+
+	def starts_after(s, frame, name):
+		delay = (s["start"] - at(frame)) / spf
+		info[f"{name}_delay"] = round(delay, 2)
+		if not -ANCHOR_SLACK <= delay <= START_MAX:
+			fail(f"{name}: the audio starts {delay:.1f} frames after the command, not within 0-{START_MAX}")
+
+	def ends_at(s, frame, name):
+		late = (s["start"] + s["length"] - at(frame)) / spf
+		info[f"{name}_end"] = round(late, 2)
+		if not -ANCHOR_SLACK <= late <= STOP_MAX:
+			fail(f"{name}: the audio ends {late:.1f} frames after the command, not within {STOP_MAX}")
+
+	if test in (5, 6):
+		if segs:
+			fail(f"a control sounds: {len(segs)} stretches of the track")
+		if test == 5 and abs(len(plays) - track_fads) > 2:
+			fail(f"the CD played {len(plays)} frames, not the track's {track_fads:.1f}: the control shows nothing")
+		if test == 6 and plays:
+			fail(f"the CD reports PLAY on {len(plays)} frames with no play sent")
+		return failures, info
+
+	if test == 1:
+		if len(segs) != 1:
+			fail(f"{len(segs)} stretches of the track, not 1")
+		if segs:
+			whole(segs[0], "the play")
+			steady(segs[0], "the play")
+			starts_after(segs[0], FRAME_PLAY, "the play")
+			info["gain_left"] = cdda_analysis.median(segs[0]["gains_left"])
+		if abs(len(plays) - track_fads) > 2:
+			fail(f"PLAY on {len(plays)} frames, not the track's {track_fads:.1f}")
+		if plays:
+			after = frames[plays[-1] + 1:]
+			if not after or any(f is None or f[0] != CD_STATUS_PAUSE for f in after[2:]):
+				fail("the drive doesn't pause after the track")
+			start_fad, end_fad = ctx["track_fad"], ctx["track_fad"] + TRACK_SECTORS
+			first, last = frames[plays[0]][1], frames[plays[-1]][1]
+			info["fads"] = (first, last, start_fad, end_fad)
+			if not (start_fad <= first <= start_fad + SECTORS_PER_SECOND // 10 and end_fad - SECTORS_PER_SECOND // 10 <= last <= end_fad):
+				fail(f"the FAD goes {first} to {last} while it plays, not track 2's {start_fad} to {end_fad}")
+
+	if test == 2:
+		if len(segs) != 2:
+			fail(f"{len(segs)} stretches of the track, not 2 (the track and its repeat)")
+		else:
+			whole(segs[0], "the first pass")
+			whole(segs[1], "the repeat")
+			starts_after(segs[0], FRAME_PLAY, "the first pass")
+			gap = (segs[1]["start"] - segs[0]["start"] - segs[0]["length"]) / spf
+			info["repeat_gap"] = round(gap, 2)
+			if not 0 <= gap <= REPEAT_GAP_MAX:
+				fail(f"the repeat starts {gap:.1f} frames after the first pass, not within 0-{REPEAT_GAP_MAX}")
+			# The level step: the blocks before the change at their gain, after it at 0.501 of it.
+			change = at(FRAME_LEVEL_CHANGE)
+			for side in ("gains_left", "gains_right"):
+				g = segs[0][side]
+				starts = [segs[0]["start"] + i * SECTOR_SAMPLES for i in range(len(g))]
+				before = [x for x, b in zip(g, starts) if b + SECTOR_SAMPLES <= change]
+				after = [x for x, b in zip(g, starts) if b >= change + LEVEL_MAX * spf]
+				full = cdda_analysis.median(before) if before else 0
+				half = cdda_analysis.median(after + segs[1][side]) if after else 0
+				ratio = half / full if full else 0
+				info[f"step_{side[6:]}"] = round(ratio, 5)
+				if abs(ratio - LEVEL_STEP_RATIO) > LEVEL_STEP_TOLERANCE:
+					fail(f"the {side[6:]} level a step down is {ratio:.4f} of before, not {LEVEL_STEP_RATIO:.4f}")
+				if before and after and (max(g[len(before):len(g) - len(after)] or [0]) > full * (1 + GAIN_SPREAD)):
+					fail(f"the {side[6:]} gain rises at the level change")
+				if any(abs(x - half) / half > GAIN_SPREAD for x in segs[1][side]):
+					fail(f"the {side[6:]} gain varies in the repeat")
+		if abs(len(plays) - 2 * track_fads) > 2 + REPEAT_GAP_MAX:
+			fail(f"PLAY on {len(plays)} frames, not about the two passes' {2 * track_fads:.1f}")
+
+	if test == 3:
+		if len(segs) != 2:
+			fail(f"{len(segs)} stretches of the track, not 2 (before the pause, and the play after it)")
+		else:
+			for s, name, frame_start, frame_end in ((segs[0], "before the pause", FRAME_PLAY, FRAME_PAUSE),
+					(segs[1], "the play after it", FRAME_PLAY_AGAIN, FRAME_STOP)):
+				steady(s, name)
+				starts_after(s, frame_start, name)
+				ends_at(s, frame_end, name)
+				if s["track_start"] != 0:
+					fail(f"{name}: starts at the track's sample {s['track_start']}, not 0 (a play starts over)")
+		paused = [f for f in frames[FRAME_PAUSE + 1:FRAME_PLAY_AGAIN] if f]
+		if any(f[0] != CD_STATUS_PAUSE for f in paused):
+			fail("the drive leaves PAUSE before the next play")
+		stopped = [f for f in frames[FRAME_STOP + STOP_MAX:] if f]
+		if not stopped or any(f[0] != CD_STATUS_STANDBY for f in stopped):
+			fail("the drive isn't in STANDBY after the stop")
+
+	if test == 4:
+		if len(segs) != 1:
+			fail(f"{len(segs)} stretches of the track, not 1 (before the read; it doesn't come back)")
+		else:
+			steady(segs[0], "before the read")
+			starts_after(segs[0], FRAME_PLAY, "before the read")
+			ends_at(segs[0], FRAME_READ, "before the read")
+			if segs[0]["track_start"] != 0:
+				fail(f"starts at the track's sample {segs[0]['track_start']}, not 0")
+		if results[RES_READ_RET] != 0:
+			fail(f"cd_block_sector_read() returned {results[RES_READ_RET]:#x}")
+		sector = ctx["read_sector"]
+		head = struct.unpack(">2I", sector[:8])
+		if (results[RES_READ_FNV], results[RES_READ_HEAD0], results[RES_READ_HEAD1]) != (fnv1a(sector),) + head:
+			fail(f"the sector read isn't the ISO's sector {READ_LBA}: FNV {results[RES_READ_FNV]:#x} against "
+				f"{fnv1a(sector):#x}, head {results[RES_READ_HEAD0]:#x} {results[RES_READ_HEAD1]:#x}")
+		after = [f for f in frames[FRAME_READ + 1:] if f]
+		info["status_after_read"] = sorted({f[0] for f in after})
+		if not after or any(f[0] != CD_STATUS_PAUSE for f in after):
+			fail(f"after the read the status isn't PAUSE throughout: {info['status_after_read']}")
+		if any(f[0] == CD_STATUS_PLAY for f in after):
+			fail("the track comes back after the read")
+
+	return failures, info
+
+
+def checker_controls(runs, ctx):
+	"""(name, failures) for each control of the check: a real run checked as what it is not."""
+	controls = []
+	if 1 in runs:
+		left, right, results = runs[1]
+		controls.append(("test 1's audio with its channels swapped", check(1, right, left, results, ctx)[0]))
+		shifted = dict(ctx, track_left=ctx["track_left"][1:] + [0], track_right=ctx["track_right"][1:] + [0])
+		controls.append(("test 1 against the track one sample on", check(1, left, right, results, shifted)[0]))
+		if 5 in runs:
+			controls.append(("test 1's audio where the silent control should be", check(5, left, right, runs[5][2], ctx)[0]))
+			controls.append(("the silent control's audio where test 1 should sound", check(1, runs[5][0], runs[5][1], results, ctx)[0]))
+		if 2 in runs:
+			controls.append(("test 1's audio as the repeat", check(2, left, right, runs[2][2], ctx)[0]))
+	if 2 in runs and 1 in runs:
+		controls.append(("the repeat's audio as test 1", check(1, runs[2][0], runs[2][1], runs[1][2], ctx)[0]))
+	if 4 in runs and 1 in runs:
+		controls.append(("the read's audio as test 1", check(1, runs[4][0], runs[4][1], runs[1][2], ctx)[0]))
+	if 1 in runs and 4 in runs:
+		controls.append(("test 1's audio as the read (the track goes on)", check(4, runs[1][0], runs[1][1], runs[4][2], ctx)[0]))
+	if 3 in runs:
+		left, right, results = runs[3]
+		r = list(results)
+		r[RES_FRAMES_BASE + FRAME_STOP + STOP_MAX + 5] = (CD_STATUS_PAUSE << STATUS_SHIFT)
+		controls.append(("the pause test with a frame after the stop in PAUSE", check(3, left, right, r, ctx)[0]))
+	return controls
+
+
+def main():
+	parser = argparse.ArgumentParser(description="The CD-DA test (issue #108) on the native emulator.")
+	parser.add_argument("build", help="the repository's build of the sdk (its CMakeCache.txt)")
+	parser.add_argument("--keep", metavar="FOLDER", help="build and run in this folder and keep it")
+	parser.add_argument("--frames", type=int, default=RUN_FRAMES, help=f"the frames to run (default {RUN_FRAMES})")
+	framecheck.add_emulator_args(parser)
+	args = parser.parse_args()
+	keep = Path(args.keep).resolve() if args.keep else None
+	try:
+		run = framecheck.resolve_run(args)
+	except ValueError as e:
+		print(f"cdda: {e}")
+		return 2
+	if run.kind != "native":
+		print("cdda: --audio needs the native emulator")
+		return 2
+	print(f"emulator: {run}")
+
+	build = Path(args.build).resolve()
+	cache = build / "CMakeCache.txt"
+	if not cache.is_file():
+		print(f"not found: {cache}")
+		return 1
+	entries = read_cache(cache)
+	for name in ("CMAKE_HOME_DIRECTORY", "CMAKE_TOOLCHAIN_FILE", "CMAKE_GENERATOR"):
+		if not entries.get(name):
+			print(f"FAIL: {name} not in CMakeCache.txt")
+			return 1
+	sdk = Path(entries["CMAKE_HOME_DIRECTORY"])
+	project = sdk / "tests" / "cdda"
+	cmake = os.environ.get("CMAKE") or entries.get("CMAKE_COMMAND") or "cmake"
+
+	base = keep if keep else Path(tempfile.mkdtemp(prefix="janus-cdda-"))
+	base.mkdir(parents=True, exist_ok=True)
+	try:
+		track = base / "track.raw"
+		write_track(track)
+		configure = [cmake, "-S", str(project), "-B", str(base / "build"),
+			"-G", entries["CMAKE_GENERATOR"],
+			"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],
+			f"-DSATURN_SDK={sdk.as_posix()}", f"-DCDDA_TRACK={track.as_posix()}",
+			"-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF"]
+		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
+			if entries.get(name):
+				configure.append(f"-D{name}={entries[name]}")
+		for cmd in (configure, [cmake, "--build", str(base / "build")]):
+			r = subprocess.run(cmd, capture_output=True, text=True)
+			if r.returncode:
+				print(f"FAIL: {' '.join(cmd)} (exit {r.returncode})\n{r.stdout[-4000:]}\n{r.stderr[-4000:]}")
+				return 1
+
+		failed = False
+		runs = {}
+		ctx = None
+		for test, spec in TESTS.items():
+			cue = base / "build" / f"{spec['disc']}.cue"
+			if not cue.is_file():
+				print(f"FAIL: {cue} was not built")
+				failed = True
+				continue
+			if ctx is None:
+				# The reference, from the image the build wrote: track 2's samples as its cue and its file give
+				# them, and the data sector the read test reads, from the ISO.
+				track_left, track_right = cdda_analysis.read_track(cue, TRACK_AUDIO)
+				written = track_samples()
+				if list(track_left) != written[0::2] or list(track_right) != written[1::2]:
+					print("FAIL: the image's track 2 isn't the track the build was given")
+					failed = True
+				iso = (base / "build" / f"{spec['disc']}.iso").read_bytes()
+				ctx = {"track_left": list(track_left), "track_right": list(track_right), "frames": args.frames,
+					"track_fad": FAD_BASE + len(iso) // ISO_SECTOR + PREGAP_SECTORS,
+					"read_sector": iso[READ_LBA * ISO_SECTOR:(READ_LBA + 1) * ISO_SECTOR]}
+
+			out = base / f"run-{spec['disc']}"
+			out.mkdir(parents=True, exist_ok=True)
+			code, lines, stderr = framecheck.run_emulator(run, cue, args.frames, out / "frame.png", None, out / "dump",
+				extra_args=["--audio", str(out / "audio.wav")])
+			if code not in (0, 1):
+				print(f"FAIL: {run.kind} on {cue.name}, {args.frames} frames (exit {code})\n" + "\n".join(lines) + f"\n{stderr[-2000:]}")
+				failed = True
+				continue
+			try:
+				data = parse_wav(out / "audio.wav")
+			except (OSError, ValueError) as e:
+				print(f"FAIL: {spec['disc']}: the audio: {e}")
+				failed = True
+				continue
+			values = struct.unpack(f"<{len(data) // 4}f", data)
+			left, right = list(values[0::2]), list(values[1::2])
+			ctx["samples_per_frame"] = len(left) / args.frames
+			vram = (out / "dump" / "vdp2-vram.bin").read_bytes()
+			results = list(struct.unpack(f">{RESULTS_COUNT}I", vram[RESULTS_OFFSET:RESULTS_OFFSET + RESULTS_COUNT * 4]))
+			failures, info = check(test, left, right, results, ctx)
+			runs[test] = (left, right, results)
+			print(f"{spec['disc']}: " + ", ".join(f"{k} {v:.6g}" if isinstance(v, float) else f"{k} {v}" for k, v in info.items()))
+			for failure in failures:
+				print(f"FAIL: {spec['disc']}: {failure}")
+			failed = failed or bool(failures)
+
+		if len(runs) == len(TESTS):
+			for name, failures in checker_controls(runs, ctx):
+				if failures:
+					print(f"control: {name}: fails as it must: {failures[0]}")
+				else:
+					print(f"FAIL: control: {name}: the check passed it")
+					failed = True
+		else:
+			print("FAIL: the check's controls need every test's run")
+			failed = True
+
+		if failed:
+			return 1
+		print("cdda: the CD block plays the track's own samples, the API's commands do what it says, and the controls are silent")
+		return 0
+	finally:
+		if not keep:
+			shutil.rmtree(base, ignore_errors=True)
+
+
+if __name__ == "__main__":
+	sys.exit(main())

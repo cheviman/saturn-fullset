@@ -413,6 +413,42 @@ earlier output; and every run also checks the check, with real runs given the wr
 python3 sdk/tests/sound_pcm.py build/sdk
 ```
 
+### The CD's audio
+
+A disc's audio tracks play by themselves: the CD block sends their samples straight to the SCSP's external
+input, with no CPU work and no sound RAM (#108). `saturn_add_disc`'s `AUDIO_TRACKS` puts them on the disc, as
+tracks 2 on, in order; each file is the track's audio from its first sample, 16-bit stereo at 44,100 Hz,
+little-endian, left first, with no header (a WAV's data without its RIFF header), and `satdisc track` adds the
+2-second pregap and pads the last sector (#177). `cd_block_cdda_*` ([`cd-block.h`](janus/libjanus/scu/bus/a/cs2/cd-block/cd-block.h))
+plays a range of tracks, pauses and stops it; the SCSP lets it through only once `scsp_sound_cdda_level_set`
+sets each channel's level and side, through the sound driver above:
+
+```cmake
+saturn_add_disc(mygame SOURCES main.c AUDIO_TRACKS music/title.raw music/stage1.raw)   # tracks 2 and 3
+saturn_add_sound_driver(mygame)
+```
+
+```c
+scsp_sound_init();
+scsp_sound_cdda_level_set(SCSP_SOUND_CDDA_LEFT, SCSP_SOUND_CDDA_LEVEL_MAX, SCSP_SOUND_CDDA_PAN_LEFT);
+scsp_sound_cdda_level_set(SCSP_SOUND_CDDA_RIGHT, SCSP_SOUND_CDDA_LEVEL_MAX, SCSP_SOUND_CDDA_PAN_RIGHT);
+cd_block_cdda_play(3, 3, CD_BLOCK_CDDA_REPEAT_FOREVER);   // stage 1's music, until stopped
+cd_block_cdda_pause();                                    // holds the pickup; the next play starts over
+cd_block_cdda_stop();                                     // the motor stops
+```
+
+One pickup: a data read while a track plays stops the track, and it doesn't come back by itself.
+
+The check, [`tests/cdda`](tests/cdda), native only (it reads `saturn_headless --audio`): six discs from one
+program, each with a data track and a 4-second audio track of known samples (a played track, played twice
+with its level halved, paused and stopped, a data read while it plays, and two controls: no level, no play).
+The output is compared against the track's own bytes in the image, sample by sample, never against an earlier
+output; and every run also checks the check, with real runs given the wrong expectations:
+
+```
+python3 sdk/tests/cdda.py build/sdk
+```
+
 ### What the SCI sends
 
 The native emulator writes every character the SH-2s' serial port (SCI) sends: `saturn_headless
