@@ -716,6 +716,17 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     (measured together): of 75 frames of the ten test discs (BIOS 1.00a (U)) none changes pixel by pixel, and
     the traces of Sonic 3D Blast and Rally (1200 frames) are byte for byte the build before's. Windows and Linux
     (WSL) the same; macOS not measured.
+- **The sprite layer is windowed** (23-11-2026, #159) by WCTLC's upper byte (SPW0E/A, SPW1E/A, SPSWE/A, SPLOG,
+  p.193), laid out as a scroll screen's byte. The native only, as #132. The window is evaluated in one place:
+  the VDP2 runs the same `_prepareWindows`/`_testBothWindows` over it and leaves the answer per pixel in
+  `spriteShown`, which `Vdp1::_composeOutput` reads; a pixel it hides is transparent, a shadow sprite's too
+  (`//?`, not measured). Area bit 0 makes the inside transparent and 1 the outside, OR joins the transparent
+  areas and AND keeps their common part (p.193), the reading the scroll screens already had.
+  - Measured: `emu/tests/vdp2/sprite_layer.cpp`, 11 more frames worked out by hand (9 with the feature, 2
+    controls: no sprite window bits, and NBG0 windowed beside the sprite), 16 of 16 with #157's; the core before
+    fails the 9 and passes the 2. Of 75 frames of the ten test discs (BIOS 1.00a (U)) none changes pixel by
+    pixel; the traces of Sonic 3D Blast and Rally (1200 frames) are byte for byte the build before's. Windows
+    and Linux (WSL) the same; macOS not measured.
 
 - **INTBACK's OREG8 carries only the cartridge code, CTG1 and CTG0 in bits 1-0, with bits 7-2 at 0** (23-11-2026,
   #156). `bus.js`, and the native port of it (`system_bus.cpp`), put the cartridge's whole ID byte there: 0x5C for the
