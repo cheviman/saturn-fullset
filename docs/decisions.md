@@ -727,6 +727,23 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     fails the 9 and passes the 2. Of 75 frames of the ten test discs (BIOS 1.00a (U)) none changes pixel by
     pixel; the traces of Sonic 3D Blast and Rally (1200 frames) are byte for byte the build before's. Windows
     and Linux (WSL) the same; macOS not measured.
+- **A sprite that is the top image blends by CCCTL's mode, the VDP2's rule** (23-11-2026, #168; p.235). The native
+  only, as #132. CCMD (bit 8) adds the top and second images and saturates at FFH; CCRTMD (bit 9) takes the second
+  image's screen's ratio: the layer's, the back screen's (BKCCRT) or the line color's (LCCCRT); with both at 0 the
+  sprite's own ratio, as before. The rule is written once, `Vdp2::colorCalc`/`ccModeOf`, and both
+  `_putPixelLayer` and `Vdp1::_composeOutput` call it; the second image's ratio is the VDP2's `_alpha` per pixel.
+  LNCLEN's SPLCEN (bit 5, p.231) now inserts the line color screen under a sprite that is the top image: the VDP2
+  leaves its colour and ratio per line in `spriteLineColor`, and the compositor takes it as the second image.
+  Still open: a layer above a sprite blends with the VDP2's image under it, not with the sprite; how the console
+  rounds its 32 ratio steps is #169.
+  - Measured: `emu/tests/vdp2/sprite_layer.cpp`, 11 more frames worked out by hand (6 with the feature: CCMD with
+    NBG0 and with the line color, CCRTMD with NBG0's, the back screen's and the line color's ratio, and the line
+    color under the sprite's own ratio; 5 controls: both bits at 0 over NBG0 and the back screen, NBG0 above the
+    sprite with CCMD and with SPLCEN, CCMD without SPCCEN), 27 of 27; built with `-DSPRITE_LAYER_BEFORE_168`
+    against the core before, it fails the 6, with the old values (209, 16, 127) and (201, 32, 103), and passes
+    the 5 and the 16 before them. Of 37 frames of the ten test discs (600, 1200, 2000 and 3000; BIOS 1.00a (U);
+    three more give no image on either build) none changes pixel by pixel, and the ten traces (1200 frames) are
+    byte for byte the build before's. Windows and Linux (WSL) the same; macOS not measured.
 
 - **INTBACK's OREG8 carries only the cartridge code, CTG1 and CTG0 in bits 1-0, with bits 7-2 at 0** (23-11-2026,
   #156). `bus.js`, and the native port of it (`system_bus.cpp`), put the cartridge's whole ID byte there: 0x5C for the
