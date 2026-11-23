@@ -4,7 +4,7 @@ Name:         satdisc_test.py
 Description:  Test satdisc against an independent ISO 9660 reader (xorriso/osirrox).
 Version:      0.1.0
 Created:      17-11-2026
-Modified:     18-11-2026
+Modified:     23-11-2026
 Author:       Sebastian Toyos
 
 Why the reference is xorriso: an independent reader. A test written against satdisc's own output
@@ -30,8 +30,79 @@ def windows_stack():
 
 SATDISC_PREEXEC = windows_stack if os.name == "posix" else None
 
+# An audio track's sector: 2352 bytes, 588 stereo samples of 16 bits (#177).
+AUDIO_SECTOR = 2352
+# The pregap satdisc's cue gives every audio track: INDEX 00 at 00:00:00 and INDEX 01 at 00:02:00 of its
+# file, 2 seconds of 75 sectors (#177).
+PREGAP_SECTORS = 150
+
+
+def run_satdisc(satdisc_path, *args):
+	return subprocess.run([satdisc_path, *args], preexec_fn=SATDISC_PREEXEC, capture_output=True, text=True)
+
+
+def check_tracks(satdisc_path, tmp):
+	"""satdisc track and the cue of its files (#177): no ISO reader needed, so it runs everywhere. The
+	reference is the rule written here: the pregap's silence, the file as it is, the last sector padded
+	with silence; and the cue's lines for each track, in its files' order."""
+	failures = []
+	tracks = tmp / "tracks"
+	tracks.mkdir()
+	# A file with a partial last sector, and one of whole sectors; the bytes are random so a shift shows.
+	cases = [("01.bin", os.urandom(AUDIO_SECTOR * 3 + 100)), ("02.bin", os.urandom(AUDIO_SECTOR * 2))]
+	for name, data in cases:
+		source = tmp / (name + ".raw")
+		source.write_bytes(data)
+		res = run_satdisc(satdisc_path, "track", str(source), str(tracks / name))
+		if res.returncode != 0:
+			failures.append(f"satdisc track {name} exited {res.returncode}: {res.stderr.strip()}")
+			continue
+		padding = (-len(data)) % AUDIO_SECTOR
+		want = bytes(PREGAP_SECTORS * AUDIO_SECTOR) + data + bytes(padding)
+		got = (tracks / name).read_bytes()
+		if got != want:
+			failures.append(f"satdisc track {name}: {len(got)} bytes, want {len(want)} (the pregap, the file, "
+				f"{padding} bytes of padding), first difference at {next((i for i, (a, b) in enumerate(zip(got, want)) if a != b), min(len(got), len(want)))}")
+
+	# What a track can't be: an empty file, and one that isn't whole stereo samples of 16 bits (4 bytes).
+	for name, data in [("empty.raw", b""), ("odd.raw", bytes(AUDIO_SECTOR + 2))]:
+		source = tmp / name
+		source.write_bytes(data)
+		out = tmp / (name + ".bin")
+		res = run_satdisc(satdisc_path, "track", str(source), str(out))
+		if res.returncode == 0:
+			failures.append(f"satdisc track {name} ({len(data)} bytes) must be refused (exit 1)")
+		if out.exists():
+			failures.append(f"satdisc track {name}: refused, but it left {out.name} behind")
+
+	# The cue of the two tracks: the data track, then each file of the folder in order, with its pregap.
+	iso = tmp / "tracks.iso"
+	iso.write_bytes(bytes(2048 * 16))
+	res = run_satdisc(satdisc_path, "cue", str(tracks), str(iso))
+	if res.returncode != 0:
+		failures.append(f"satdisc cue of the tracks exited {res.returncode}: {res.stderr.strip()}")
+	else:
+		want_cue = (b'FILE "tracks.iso" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\n'
+			b'FILE "tracks/01.bin" BINARY\n  TRACK 02 AUDIO\n    INDEX 00 00:00:00\n    INDEX 01 00:02:00\n'
+			b'FILE "tracks/02.bin" BINARY\n  TRACK 03 AUDIO\n    INDEX 00 00:00:00\n    INDEX 01 00:02:00\n')
+		got_cue = (tmp / "tracks.cue").read_bytes()
+		if got_cue != want_cue:
+			failures.append(f"the cue of the tracks is not the expected text: got [{got_cue!r}]")
+	return failures
+
 
 def main():
+	# The audio tracks first: they need no ISO reader, so they are checked on every system (#177).
+	if len(sys.argv) == 2 and os.path.isfile(sys.argv[1]):
+		with tempfile.TemporaryDirectory() as tmpdir:
+			# Absolute: Windows' CreateProcess doesn't find a relative path written with '/'.
+			failures = check_tracks(str(Path(sys.argv[1]).resolve()), Path(tmpdir))
+		if failures:
+			for f in failures:
+				print(f)
+			return 1
+		print("ok: satdisc track writes the pregap, the file and its padding; the cue lists the tracks in order")
+
 	# Check for xorriso/osirrox first: on Windows CI there is no ISO reader,
 	# and 77 is ctest's SKIP_RETURN_CODE regardless of the satdisc path.
 	if shutil.which("xorriso") is None or shutil.which("osirrox") is None:
