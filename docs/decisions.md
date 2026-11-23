@@ -783,6 +783,31 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     their distant textured polygons (2,138 to 33,580 pixels); their traces are the build before's to
     frame 3000, the fix with its sampling turned off gives the seven frames before pixel by pixel, and EOS
     forced to 1 changes them again.
+- **In double-density interlace the window's vertical coordinates give the field's line** (23-11-2026,
+  #158; Table 8.2, ST-058-R2 p.183). Native only. In the normal and hi-res modes with LSMD 11B, bit 0 of
+  WPSYx/WPEYx is invalid and bits 8-1 (V7-V0) are the V counter's value in the field; the frame is 448
+  lines, line y of field y & 1 is its line y >> 1, so `_readCoordWindow` shifts the coordinates right by one
+  and `_testWindow` the y it tests (`WindowClip::yShift`): a window from sy to ey covers frame lines
+  (sy >> 1) * 2 to (ey >> 1) * 2 + 1, an odd value reading as the even one below it. Before, the 9 bits were
+  compared with the 448-line y as written. Not interlaced, single-density interlace and the exclusive
+  monitor keep V8-V0 (the table's other two rows). The Yabause note on a window running past the screen
+  compares in the same units, field lines against 224. Read as `//?` for the console (#1-#3): the table's
+  one V7-V0 is the same field line in the even and the odd field ("in various fields"), and the odd
+  field's V counter does not start a line apart. The line window table is still read per frame line, as
+  Figure 8.4 (p.185) asks in double density ("store line data of both even and odd fields").
+  - Measured: `emu/tests/vdp2/window_offset.cpp`, 11 more frames worked out by hand: 6 in double density
+    (W0 inside and outside, W1, a start equal to its end, hi-res; odd and even starts and ends), 5 controls
+    with the same values not interlaced and in single-density interlace; 31 of 31 with #132's. The core
+    before fails 5 of the 6, one line of each field apiece (the sixth, an even start and odd end, is the
+    same either way), and passes the controls. Over 3000 frames of the ten test discs (BIOS 1.00a (U)), read
+    from the registers at the end of every frame by a probe outside the repo: Sega Touring Car
+    Championship (860-2999) and Daytona USA C.C.E. (1131-1950) use double density, four games windows,
+    and only Daytona USA C.C.E. both: W0 and W1 enabled on NBG1-NBG3 at 704x448 from line 0 to 480, which
+    covers every line before (480 > 447) and after (240 > 223). Of 43 frames compared with `--png` (600,
+    1200, 2000 and 3000 of each disc, and Daytona USA C.C.E.'s 1132, 1500 and 1900, inside that stretch)
+    none changes pixel by pixel (three more show no video in both builds), and the ten discs' traces (1200
+    frames) are the build before's byte for byte. Windows and Linux (WSL) the same: the tests, Daytona USA
+    C.C.E.'s frame 1500, Touring Car's 2000 and Rally's trace; macOS not measured.
 
 ## Hardware on the bench
 
