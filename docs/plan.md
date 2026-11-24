@@ -10,7 +10,10 @@ document is the map, and what comes later than the issues.
 2. **The link to the real console** (milestone Hardware link): the USB serial cable to the rear port
    and a dev firmware for the SAROO.
 3. **The SDK, Janus, on libyaul renamed** (milestone SDK): the middle layer, the high-level API
-   (#46), the SGL face from the clean room, and the developer experience.
+   (#46), the SGL face from the clean room, and the developer experience. Its core first, in this order
+   (Sebas, 24-11-2026), and what turns up on the way becomes an issue that waits: #48 (libc and C++
+   runtime), #37 (PAL and NTSC), #38 (text and fonts), #39 (memory zones and disc region), #40 (stable
+   API), #13 (the 68k sound driver), #15 (2D middle layer), #34 (file system), #35 (save API).
 4. **The manuals** (milestone Manuals), growing with each of the above.
 5. **OutRunners on the Saturn** (milestone OutRunners), measured first, then ported.
 6. **Recompilation** (milestone Recompilation, [`recomp.md`](recomp.md)), static and both ways,
