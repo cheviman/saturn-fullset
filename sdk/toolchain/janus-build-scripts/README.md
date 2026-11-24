@@ -5,8 +5,9 @@ The crosstool-ng configurations that build Janus's `sh2eb-elf` toolchain (GCC 14
 gdb 16.3) and its `m68k-elf` toolchain for the sound CPU (GCC 14.3.0, binutils 2.44).
 
 They are [libyaul-build-scripts](https://github.com/yaul-org/libyaul-build-scripts) at commit
-10cc8fb by Israel Jacquez, renamed for Janus (`docs/decisions.md`): the only change to the
-configurations is the bug report URL (`CT_TOOLCHAIN_BUGURL`), which the tools print with `--help`.
+10cc8fb by Israel Jacquez, renamed for Janus (`docs/decisions.md`): the changes to the
+configurations are the bug report URL (`CT_TOOLCHAIN_BUGURL`), which the tools print with `--help`, and,
+in the `sh2eb-elf` ones, picolibc as the C library with libstdc++ against it (#48, `../README.md`).
 `crosstool-ng` is a submodule of this repository at its release 1.29.0 (d7a90ff1), ahead of the commit
 libyaul-build-scripts pins (70c2b00): picolibc 1.8.10 and later need it (#48, `docs/decisions.md`).
 
