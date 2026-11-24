@@ -4,7 +4,7 @@ Name:         sound_analysis.py
 Description:  The analysis of #106's sound test: it reads the WAV, the sound RAM, the VDP2 VRAM results and
               the mailbox the emulator left, and checks them against the samples the program generated and
               the manual's numbers (ST-077-R2).
-Version:      0.1.0
+Version:      0.1.1
 Created:      23-11-2026
 Modified:     23-11-2026
 Author:       Sebastian Toyos
@@ -64,6 +64,10 @@ IDX_EVENTS = 24
 IDX_ERR_FILL = 25
 IDX_ADDR_FILL = 26
 IDX_FREE_FULL = 27
+# Test 3: how far after the first sound slot 1's onset is searched (output samples): the driver executes the two
+# plays one after the other, and a PLAY takes it a few samples (6 measured with #175's driver).
+MIX_SECOND_SEARCH = 12
+
 # The fill (main.c): an 8-bit sample over all the sound RAM left, byte i = (i * 7 + 3) & 0xFF.
 FILL_MUL = 7
 FILL_ADD = 3
@@ -280,13 +284,16 @@ def check(test, left, right, frames_run, results, sound_ram, consts, baseline=No
 	if results[IDX_FREE_END] != free_end_expected:
 		failures.append(f"FREE_END is {results[IDX_FREE_END]}, expected {free_end_expected}")
 
-	# The fill: taken whole, at the first byte S8 left, leaving nothing free.
+	# The fill: taken whole, at the first byte S8 left, with the ring a sample longer than a slot reaches takes
+	# after it (#175: two blocks of SCSP_SOUND_RING_BLOCK samples and one more, scsp/sound.h, 4-aligned), leaving
+	# nothing free.
 	fill_addr = results[IDX_ADDR_FILL]
-	fill_length = results[IDX_FREE_END]
+	fill_ring = round_up(2 * consts["SCSP_SOUND_RING_BLOCK"] + 1, 4)
+	fill_length = results[IDX_FREE_END] - fill_ring
 	if results[IDX_ERR_FILL] != 0:
 		failures.append(f"ERR_FILL is {results[IDX_ERR_FILL]}, expected 0: a sample that fits exactly is taken")
-	if fill_addr != ram_size - fill_length:
-		failures.append(f"ADDR_FILL is {fill_addr}, expected {ram_size - fill_length}")
+	if fill_addr != ram_size - results[IDX_FREE_END]:
+		failures.append(f"ADDR_FILL is {fill_addr}, expected {ram_size - results[IDX_FREE_END]}")
 	if results[IDX_FREE_FULL] != 0:
 		failures.append(f"FREE_FULL is {results[IDX_FREE_FULL]}, expected 0")
 	# Every byte of it as the program wrote it at the end of the run: nothing else (the DSP the BIOS left
@@ -468,11 +475,13 @@ def check(test, left, right, frames_run, results, sound_ram, consts, baseline=No
 			failures.append("test 3: no onset found")
 		else:
 			# Search n0_16 and n0_8 and the model for slot 1 and slot 0 separately, but the same model kind
-			# for both.
+			# for both. The two plays are queued together and the driver keys slot 1 on after it has executed
+			# slot 0's PLAY, so slot 1 starts later by the time a PLAY takes the 68000: 6 samples with #175's
+			# driver (measured on this test), which the search for slot 1 reaches with MIX_SECOND_SEARCH.
 			best = None
 			for model in ("floor", "linear"):
 				for n0_16 in range(nz - 4, nz + 5):
-					for n0_8 in range(nz - 4, nz + 5):
+					for n0_8 in range(nz - 4, nz + MIX_SECOND_SEARCH + 1):
 						m16_l = [model_sample(S16, (n - n0_16) * STEP16, model) for n in range(wA[0], wA[1])]
 						m8_l = [model_sample(S8, (n - n0_8) * STEP8, model) for n in range(wA[0], wA[1])]
 						a_l, b_l, res_l = fit_two(left[wA[0]:wA[1]], m16_l, m8_l)

@@ -8,8 +8,9 @@
 /**
  *    Name:         scsp_sound.c
  *    Description:  The SH-2 side of Janus's sound driver (scsp.h): it loads the 68000 driver into sound
- *                  RAM, copies samples after it, and sends commands through the mailbox (scsp/sound.h).
- *    Version:      0.2.0
+ *                  RAM, copies samples after it (a long one with its ring, #175), and sends commands through
+ *                  the mailbox (scsp/sound.h).
+ *    Version:      0.3.0
  *    Created:      23-11-2026
  *    Modified:     23-11-2026
  *    Author:       Sebastian Toyos
@@ -63,15 +64,17 @@ extern const uint8_t janus_sound_driver_m68k_end[];
 #define WORD_SHIFT 16
 #define BYTE_SHIFT 8
 
-// An entry is 16 words (0x20 bytes). The command uses the first 11 words (OP to PAN).
+// An entry is 16 words (0x20 bytes).
 #define SCSP_SOUND_ENTRY_WORDS (SCSP_SOUND_ENTRY_SIZE / 2)
-#define SCSP_SOUND_ENTRY_USED_WORDS 11
+
+// A word of an entry, by its byte offset in scsp/sound.h.
+#define E(off) ((off) / 2)
 
 static uint32_t _next;
 
+// Queues one entry: its 16 words as the command gives them, 0 in the words it doesn't use.
 static int32_t
-scsp_sound_queue_entry(uint16_t op, uint16_t slot, uint16_t flags, uint16_t sa_hi, uint16_t sa_lo,
-    uint16_t lsa, uint16_t lea, int16_t oct, uint16_t fns, uint16_t level, uint16_t pan)
+scsp_sound_queue_entry(const uint16_t *words)
 {
 	if (_next == 0) {
 		return SCSP_SOUND_ERROR_NOT_LOADED;
@@ -91,22 +94,9 @@ scsp_sound_queue_entry(uint16_t op, uint16_t slot, uint16_t flags, uint16_t sa_h
 	volatile uint16_t *entry = (volatile uint16_t *)SOUND_RAM(SCSP_SOUND_MAILBOX + SCSP_SOUND_MB_QUEUE +
 	    head * SCSP_SOUND_ENTRY_SIZE);
 
-	// Fill all 16 words: the ones the command uses, 0 in the others.
-	entry[SCSP_SOUND_E_OP / 2] = op;
-	entry[SCSP_SOUND_E_SLOT / 2] = slot;
-	entry[SCSP_SOUND_E_FLAGS / 2] = flags;
-	entry[SCSP_SOUND_E_SA_HI / 2] = sa_hi;
-	entry[SCSP_SOUND_E_SA_LO / 2] = sa_lo;
-	entry[SCSP_SOUND_E_LSA / 2] = lsa;
-	entry[SCSP_SOUND_E_LEA / 2] = lea;
-	entry[SCSP_SOUND_E_OCT / 2] = (uint16_t)oct;
-	entry[SCSP_SOUND_E_FNS / 2] = fns;
-	entry[SCSP_SOUND_E_LEVEL / 2] = level;
-	entry[SCSP_SOUND_E_PAN / 2] = pan;
-
-	// The remaining words (after PAN) are zeroed.
-	for (uint16_t i = SCSP_SOUND_ENTRY_USED_WORDS; i < SCSP_SOUND_ENTRY_WORDS; i++) {
-		entry[i] = 0;
+	// All 16 words: the driver reads only the ones its command names, and a stale word stays out of the entry.
+	for (uint16_t i = 0; i < SCSP_SOUND_ENTRY_WORDS; i++) {
+		entry[i] = words[i];
 	}
 
 	// Only then move HEAD on.
@@ -189,6 +179,18 @@ scsp_sound_sample_load(scsp_sound_sample_t *sample, const void *data, uint32_t l
 	}
 	const uint32_t bytes = pcm8b ? length : length * 2;
 
+	// A sample longer than a slot reaches takes its ring right after it (scsp.h, #175). free_bytes is a multiple
+	// of SAMPLE_ALIGN (so is _next), so the sample's room, bytes rounded up, fits in it.
+	const uint32_t sample_room = (bytes + (SAMPLE_ALIGN - 1)) & ~(SAMPLE_ALIGN - 1);
+	uint32_t ring_room = 0;
+	if (length > SCSP_SOUND_SAMPLES_MAX) {
+		const uint32_t ring_bytes = pcm8b ? SCSP_SOUND_RING_SAMPLES : SCSP_SOUND_RING_SAMPLES * 2;
+		ring_room = (ring_bytes + (SAMPLE_ALIGN - 1)) & ~(SAMPLE_ALIGN - 1);
+		if (ring_room > free_bytes - sample_room) {
+			return SCSP_SOUND_ERROR_NO_ROOM;
+		}
+	}
+
 	volatile uint16_t *dst = (volatile uint16_t *)SOUND_RAM(_next);
 
 	if (pcm8b) {
@@ -210,8 +212,10 @@ scsp_sound_sample_load(scsp_sound_sample_t *sample, const void *data, uint32_t l
 	sample->address = _next;
 	sample->length = length;
 	sample->pcm8b = pcm8b;
+	// The driver fills the ring when the sample plays: nothing to copy into it now.
+	sample->ring = (ring_room != 0) ? _next + sample_room : 0;
 
-	_next += (bytes + (SAMPLE_ALIGN - 1)) & ~(SAMPLE_ALIGN - 1);
+	_next += sample_room + ring_room;
 
 	return SCSP_SOUND_OK;
 }
@@ -235,11 +239,23 @@ scsp_sound_play(uint8_t slot, const scsp_sound_sample_t *sample, const scsp_soun
 		return SCSP_SOUND_ERROR_ARGUMENT;
 	}
 
-	if (sample->length == 0 || sample->length > SCSP_SOUND_SAMPLES_MAX) {
+	if (sample->length == 0) {
+		return SCSP_SOUND_ERROR_ARGUMENT;
+	}
+
+	// A sample longer than a slot reaches plays through its ring: one without a ring wasn't loaded as one.
+	const bool stream = (sample->length > SCSP_SOUND_SAMPLES_MAX);
+	if (stream && sample->ring == 0) {
 		return SCSP_SOUND_ERROR_ARGUMENT;
 	}
 
 	if (play->loop && play->loop_start >= sample->length) {
+		return SCSP_SOUND_ERROR_ARGUMENT;
+	}
+
+	// A long sample's loop from its last sample has no length: the last sample is the loop's first again, so
+	// nothing is left between them for the ring to go round (the driver refuses it too, sdk/sound/driver.c).
+	if (stream && play->loop && play->loop_start >= sample->length - 1) {
 		return SCSP_SOUND_ERROR_ARGUMENT;
 	}
 
@@ -251,13 +267,45 @@ scsp_sound_play(uint8_t slot, const scsp_sound_sample_t *sample, const scsp_soun
 		flags |= SCSP_SOUND_F_LOOP;
 	}
 
-	uint16_t sa_hi = (uint16_t)(sample->address >> SCSP_SOUND_SA_HI_SHIFT);
-	uint16_t sa_lo = (uint16_t)(sample->address & SCSP_SOUND_SA_LO_MASK);
-	uint16_t lsa = play->loop ? play->loop_start : 0;
-	uint16_t lea = (uint16_t)(sample->length - 1);
+	const uint32_t loop_start = play->loop ? play->loop_start : 0;
+	uint16_t e[SCSP_SOUND_ENTRY_WORDS] = { 0 };
 
-	return scsp_sound_queue_entry(SCSP_SOUND_OP_PLAY, slot, flags, sa_hi, sa_lo, lsa, lea,
-	    play->oct, play->fns, play->level, play->pan);
+	e[E(SCSP_SOUND_E_OP)] = stream ? SCSP_SOUND_OP_STREAM : SCSP_SOUND_OP_PLAY;
+	e[E(SCSP_SOUND_E_SLOT)] = slot;
+	e[E(SCSP_SOUND_E_FLAGS)] = flags;
+	e[E(SCSP_SOUND_E_SA_HI)] = (uint16_t)(sample->address >> SCSP_SOUND_SA_HI_SHIFT);
+	e[E(SCSP_SOUND_E_SA_LO)] = (uint16_t)(sample->address & SCSP_SOUND_SA_LO_MASK);
+	e[E(SCSP_SOUND_E_LSA)] = (uint16_t)(loop_start & SCSP_SOUND_SA_LO_MASK);
+	e[E(SCSP_SOUND_E_OCT)] = (uint16_t)play->oct;
+	e[E(SCSP_SOUND_E_FNS)] = play->fns;
+	e[E(SCSP_SOUND_E_LEVEL)] = play->level;
+	e[E(SCSP_SOUND_E_PAN)] = play->pan;
+
+	if (stream) {
+		e[E(SCSP_SOUND_E_LENGTH_HI)] = (uint16_t)(sample->length >> SCSP_SOUND_SA_HI_SHIFT);
+		e[E(SCSP_SOUND_E_LENGTH_LO)] = (uint16_t)(sample->length & SCSP_SOUND_SA_LO_MASK);
+		e[E(SCSP_SOUND_E_LOOP_HI)] = (uint16_t)(loop_start >> SCSP_SOUND_SA_HI_SHIFT);
+		e[E(SCSP_SOUND_E_RING_HI)] = (uint16_t)(sample->ring >> SCSP_SOUND_SA_HI_SHIFT);
+		e[E(SCSP_SOUND_E_RING_LO)] = (uint16_t)(sample->ring & SCSP_SOUND_SA_LO_MASK);
+	} else {
+		e[E(SCSP_SOUND_E_LEA)] = (uint16_t)(sample->length - 1);
+	}
+
+	return scsp_sound_queue_entry(e);
+}
+
+// Queues a command of an opcode, a slot, a level and a pan: STOP, LEVEL and EFFECT.
+static int32_t
+scsp_sound_queue_slot(uint16_t op, uint16_t slot, uint16_t level, uint16_t pan)
+{
+	uint16_t e[SCSP_SOUND_ENTRY_WORDS] = { 0 };
+
+	e[E(SCSP_SOUND_E_OP)] = op;
+	e[E(SCSP_SOUND_E_SLOT)] = slot;
+	e[E(SCSP_SOUND_E_LEVEL)] = level;
+	e[E(SCSP_SOUND_E_PAN)] = pan;
+
+	return scsp_sound_queue_entry(e);
 }
 
 int32_t
@@ -267,7 +315,7 @@ scsp_sound_stop(uint8_t slot)
 		return SCSP_SOUND_ERROR_ARGUMENT;
 	}
 
-	return scsp_sound_queue_entry(SCSP_SOUND_OP_STOP, slot, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+	return scsp_sound_queue_slot(SCSP_SOUND_OP_STOP, slot, 0, 0);
 }
 
 int32_t
@@ -277,7 +325,7 @@ scsp_sound_level_set(uint8_t slot, uint8_t level, uint8_t pan)
 		return SCSP_SOUND_ERROR_ARGUMENT;
 	}
 
-	return scsp_sound_queue_entry(SCSP_SOUND_OP_LEVEL, slot, 0, 0, 0, 0, 0, 0, 0, level, pan);
+	return scsp_sound_queue_slot(SCSP_SOUND_OP_LEVEL, slot, level, pan);
 }
 
 int32_t
@@ -290,7 +338,7 @@ scsp_sound_cdda_level_set(uint8_t channel, uint8_t level, uint8_t pan)
 	// EXTS0 carries the left, EXTS1 the right (scsp/sound.h); EFFECT takes EFSDL in LEVEL and EFPAN in PAN.
 	const uint16_t slot = (channel == SCSP_SOUND_CDDA_LEFT) ? SCSP_SOUND_EXTS0_SLOT : SCSP_SOUND_EXTS1_SLOT;
 
-	return scsp_sound_queue_entry(SCSP_SOUND_OP_EFFECT, slot, 0, 0, 0, 0, 0, 0, 0, level, pan);
+	return scsp_sound_queue_slot(SCSP_SOUND_OP_EFFECT, slot, level, pan);
 }
 
 uint16_t

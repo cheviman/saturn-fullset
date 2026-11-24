@@ -9,7 +9,7 @@
  *    The sound API (#106): Sebastian Toyos, 23-11-2026. The SH-2's side of Janus's 68000 sound driver
  *    (sdk/sound): it loads the driver into sound RAM and starts the 68000, copies samples after it, and
  *    sends it commands through the mailbox in sound RAM (scsp/sound.h). The SH-2 writes no slot register:
- *    the driver does.
+ *    the driver does. A sample longer than a slot reaches plays through a ring (#175, 23-11-2026).
  *
  *    A program that calls scsp_sound_init() embeds the driver with saturn_add_sound_driver(<program>)
  *    (sdk/cmake/saturn_m68k.cmake); without it the link stops at janus_sound_driver_m68k.
@@ -34,8 +34,9 @@ __BEGIN_DECLS
 #define SCSP_SOUND_ERROR_QUEUE_FULL	(-3)	/* SCSP_SOUND_QUEUE_LENGTH - 1 commands wait already */
 #define SCSP_SOUND_ERROR_NOT_LOADED	(-4)	/* scsp_sound_init() was not called */
 
-/* The most samples one slot plays: LSA and LEA are 16-bit counts of samples from SA (ST-077-R2 p. 37). A longer
- * sample is refused by scsp_sound_play(); playing one in parts is #175. */
+/* The most samples a slot plays straight from the sample: LSA and LEA are 16-bit counts of samples from SA
+ * (ST-077-R2 p. 37). A longer sample plays through a ring that scsp_sound_sample_load() reserves after it, which
+ * the driver keeps filling from the sample while the slot plays the ring (scsp/sound.h, #175). */
 #define SCSP_SOUND_SAMPLES_MAX		0x10000
 
 /* A sample in sound RAM, as scsp_sound_sample_load() left it. */
@@ -43,6 +44,8 @@ typedef struct scsp_sound_sample {
 	uint32_t address;	/* byte address in sound RAM, even */
 	uint32_t length;	/* in samples */
 	bool pcm8b;		/* 8-bit samples; 16-bit if false */
+	uint32_t ring;		/* a longer sample than SCSP_SOUND_SAMPLES_MAX: its ring's byte address in sound
+				 * RAM (SCSP_SOUND_RING_SAMPLES samples); 0 for a shorter one */
 } scsp_sound_sample_t;
 
 /* How a slot plays a sample. */
@@ -54,7 +57,7 @@ typedef struct scsp_sound_play {
 	uint8_t pan;		/* DIPAN: 0 the centre, 0x01-0x0F the right (the left down 3 dB a step, 0x0F
 				 * none of it), 0x11-0x1F the left (p. 86, Table 4.28) */
 	bool loop;		/* loop from loop_start to the end; one pass if false */
-	uint16_t loop_start;	/* in samples from the sample's start; with loop, the sample's last sample is
+	uint32_t loop_start;	/* in samples from the sample's start; with loop, the sample's last sample is
 				 * the loop's first again (p. 38: the data at LSA and at LEA are the same) */
 } scsp_sound_play_t;
 
@@ -66,12 +69,20 @@ void scsp_sound_init(void);
 uint32_t scsp_sound_free_get(void);
 
 /* Copies length samples from data (8-bit: bytes; 16-bit: words, as the SCSP reads them, data 2-aligned)
- * into sound RAM after the driver and what was loaded before, and fills sample. A sample that doesn't fit
- * returns SCSP_SOUND_ERROR_NO_ROOM, and nothing is copied or taken. */
+ * into sound RAM after the driver and what was loaded before, and fills sample. A sample longer than
+ * SCSP_SOUND_SAMPLES_MAX takes its ring too, right after it (SCSP_SOUND_RING_SAMPLES samples of its width). A
+ * sample that doesn't fit, with its ring, returns SCSP_SOUND_ERROR_NO_ROOM, and nothing is copied or taken. */
 int32_t scsp_sound_sample_load(scsp_sound_sample_t *sample, const void *data, uint32_t length, bool pcm8b);
 
 /* Queues a command for the driver: play sample on slot (0 to 31), stop slot, or set slot's level and pan.
- * They return before the driver executes them; SCSP_SOUND_ERROR_QUEUE_FULL if the queue has no room. */
+ * They return before the driver executes them; SCSP_SOUND_ERROR_QUEUE_FULL if the queue has no room.
+ *
+ * A sample longer than SCSP_SOUND_SAMPLES_MAX plays through its ring (#175): the driver fills the ring before it
+ * keys the slot on (a play of one starts later than a short one's by that copy), and copies the next part into each
+ * half of the ring the slot leaves, so the 68000 must copy SCSP_SOUND_RING_BLOCK samples in less time than the slot
+ * plays them. //? How fast the 68000 copies in sound RAM against the slots' reads on the console isn't measured
+ * (#1-#3). A long sample plays on one slot at a time: playing it on another stops it on the first. One pass ends with
+ * the sample's last sample, then silence, and the slot keyed off. */
 int32_t scsp_sound_play(uint8_t slot, const scsp_sound_sample_t *sample, const scsp_sound_play_t *play);
 int32_t scsp_sound_stop(uint8_t slot);
 int32_t scsp_sound_level_set(uint8_t slot, uint8_t level, uint8_t pan);

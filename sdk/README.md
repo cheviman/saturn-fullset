@@ -104,6 +104,16 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/pcm_sample.py build/sdk/samples/pcm/pcm_control.cue --expect-fail "slot 0" --expect-fail "slot 1"
    ```
 
+   The stream sample (#175) plays `long8.wav` (`make_long.py` writes it), 80,641 samples at 11025 Hz, longer than
+   a slot reaches, looped through the sound driver; the SDK's build adds it when the 68k toolchain is there, which
+   the driver needs. `stream_sample.py` runs it on the native emulator and checks the audio against the WAV's
+   samples read with Python's `wave` module; the control disc plays the first 65,536 samples only, and must fail:
+
+   ```
+   py sdk/tests/stream_sample.py build/sdk/samples/stream/stream.cue
+   py sdk/tests/stream_sample.py build/sdk/samples/stream/stream_control.cue --expect-fail "block at output"
+   ```
+
    The 2D layer's test (#119) draws `tests/layer2d/scene.h`: sprites and shapes through the layer's
    command list (#120: every colour mode, flip, zoom point, form, shape and colour calculation) and two
    cell planes by hand, their cycle patterns worked out by the layer (#123). `layer2d.py` works out from
@@ -411,6 +421,23 @@ earlier output; and every run also checks the check, with real runs given the wr
 
 ```
 python3 sdk/tests/sound_pcm.py build/sdk
+```
+
+### A sample longer than a slot reaches
+
+A slot reaches 65,536 samples of a sample (`LSA` and `LEA` are 16-bit counts from `SA`, ST-077-R2 p. 37). A longer
+one loads and plays as any other (#175): `scsp_sound_sample_load` reserves a ring after it, `SCSP_SOUND_RING_SAMPLES`
+samples of its width (16 KB for 16 bits, 8 KB for 8), and the driver plays the slot over the ring, copying the
+sample into each half of it the slot has left. A loop goes from `loop_start` to the sample's end, as a short
+sample's. A long sample plays on one slot at a time: playing it on another stops it on the first.
+
+The check, [`tests/sound_stream`](tests/sound_stream), native only: four discs from one program, a 16-bit sample of
+100,000 samples in one pass, an 8-bit one of 150,000 looped, both at once, and the control (the first 65,536
+samples only, played straight). The output must be the generated samples one for one, in order, through every lap
+of the ring; and every run also checks the check, with real runs given the wrong expectations:
+
+```
+python3 sdk/tests/sound_stream.py build/sdk
 ```
 
 ### The CD's audio

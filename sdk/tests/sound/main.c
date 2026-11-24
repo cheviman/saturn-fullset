@@ -3,7 +3,7 @@
  *    Description:  The sound test (#106): generates two samples, loads them into sound RAM after Janus's
  *                  68000 driver and plays them through it with the scsp_sound_* API, recording what the
  *                  calls returned in VDP2 VRAM for sound_pcm.py.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      23-11-2026
  *    Modified:     23-11-2026
  *    Author:       Sebastian Toyos
@@ -154,12 +154,18 @@ static const struct command _commands[] = {
 
 #define COMMAND_COUNT (sizeof(_commands) / sizeof(_commands[0]))
 
-// The fill: one more 8-bit sample, as long as all the sound RAM left after S16 and S8, so that it fits
-// exactly (the API takes it and leaves 0 bytes free) and covers every byte the DSP's ring buffer can reach:
+// The fill: one more 8-bit sample, as long as all the sound RAM left after S16 and S8 less the ring the API
+// reserves after a sample longer than a slot reaches (scsp.h, #175), so that it fits exactly (the API takes it
+// with its ring and leaves 0 bytes free) and covers every byte the DSP's ring buffer can reach:
 // the BIOS leaves its DSP program writing at RBP 0x30000 (scsp_sound_init()), which a fill that comes through
 // unchanged shows stopped. FILL_MAX is more than the room left after the driver and the two samples (sound
 // RAM's 512 KB less 120,000 and 50,000 bytes), and the pattern is sound_analysis.py's.
 #define FILL_MAX 0x56000
+// The fill's ring: SCSP_SOUND_RING_SAMPLES bytes for an 8-bit sample, rounded up to the 4 bytes the API aligns
+// every sample and ring to (scsp_sound_sample_load(), docs/decisions.md #106). It lies past the fill's end, beyond
+// the DSP's ring buffer at 0x30000-0x3FFFF.
+#define SAMPLE_ALIGN 4
+#define FILL_RING_ROOM ((SCSP_SOUND_RING_SAMPLES + (SAMPLE_ALIGN - 1)) & ~(SAMPLE_ALIGN - 1))
 #define FILL_MUL 7
 #define FILL_ADD 3
 
@@ -276,9 +282,10 @@ main(void)
 	results[RES_ADDR8] = _sample8.address;
 	results[RES_FREE_END] = scsp_sound_free_get();
 
-	// The fill, exactly the room left (FILL_MAX more than it: the load of all of it is refused, and the
-	// results show it).
-	const uint32_t fill_length = (results[RES_FREE_END] < FILL_MAX) ? results[RES_FREE_END] : FILL_MAX;
+	// The fill, exactly the room left with its ring (FILL_MAX more than it: the load of all of it is refused,
+	// and the results show it).
+	const uint32_t fill_room = results[RES_FREE_END] - FILL_RING_ROOM;
+	const uint32_t fill_length = (fill_room < FILL_MAX) ? fill_room : FILL_MAX;
 
 	for (uint32_t i = 0; i < fill_length; i++) {
 		_fill[i] = (uint8_t)(i * FILL_MUL + FILL_ADD);

@@ -1257,6 +1257,49 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     the game waits on its sound. htmlsaturn keeps the old loop, so the native's audio no longer matches it where a
     sample loops. The native tests as before (m68k_differential the same 3632 cases); #106's `sound_pcm.py` and
     #108's `cdda.py` pass with the SDK as it was.
+- **A sample longer than a slot reaches plays through a ring the driver keeps filling** (24-11-2026, #175). A slot
+  reaches 65,536 samples of a sample (LSA and LEA are 16-bit counts from SA, ST-077-R2 p. 37).
+  `scsp_sound_sample_load` reserves a ring after a longer one (two blocks of 4096 samples and one more, of its
+  width, 4-aligned: `scsp/sound.h`), `scsp_sound_play` sends it as `STREAM` (mailbox version 3, the entry's 16 words
+  carry the length, the loop start's high bits and the ring), and the driver keys the slot on over the ring (SA the
+  ring, LSA 0, LEA 8192, the normal loop) and copies the sample into each block the slot has left.
+  - A ring, not SA moved on: the manual doesn't say when a slot reads SA (the native reads it at every sample), and
+    the 68000 can't time a write to a sample, so a moved SA jumps the sound by however far the slot is into its
+    part. With SA, LSA and LEA fixed nothing of the slot changes while it plays; the lap is LEA - LSA (#185). Where
+    the slot reads comes from CA (p. 88), whose unit, 4096 samples, is the ring's block. `//?` CA's and MSLC's bits
+    in $408 are the native's (`_scspRefreshCa`): Figure 4.3's columns didn't survive our copy's text.
+  - The refill goes in steps of 256 samples between two reads of the mailbox, so a command waits a step, not a
+    block; the first block is filled before the key on, the second while the slot plays the first. A copy that
+    tested the sample's end at every sample kept up with one stream but not with two at once (measured on the test:
+    the slots read the last lap's samples where the refill hadn't reached yet); it copies in runs now, 7
+    instructions a sample. With no stream playing the driver's loop reads the mailbox and nothing else. `//?` How
+    fast the 68000 copies in sound RAM against the slots' reads on the console isn't measured (#1-#3).
+  - A loop goes back to `loop_start` when the copy reaches the sample's last sample, which is the loop's first again
+    (as a slot's own loop plays it); a loop from the last sample has no length and is refused (`SCSP_SOUND_ERROR_ARGUMENT`,
+    and by the driver). One pass ends with the last sample, then silence, and the slot is keyed off two blocks later.
+    A long sample plays on one slot at a time: playing it on another stops it on the first.
+  - The test: `sdk/tests/sound_stream` (the program), `sound_stream.py` (builds and runs it), `sound_stream_analysis.py`
+    (the analysis). Four discs from one program: a 16-bit sample of 100,000 samples from a seeded LCG in one pass at
+    0.75 (OCT -1, FNS 512), an 8-bit one of 150,000 looped from 100,000 at 0.625, both at once (one on each side),
+    and the control, the 16-bit one's first 65,536 samples played straight. The reference is the LCG worked out again
+    in Python and the manual's rate: the output must be the samples one for one, in order, times a gain, block by
+    block of 4096 outputs (a relative residual under 1 %, each block's gain within 1 % of the whole play's), silent
+    before and after. The key on's first output is silent in the native (the attack's start; //? the console's at
+    AR 0x1F), so the blocks start 8 outputs in.
+  - Measured on the native (BIOS 1.01a (U)): the 16-bit pass 33 blocks, the 8-bit loop 200 (its pass and four laps of
+    its loop), both at once the same, the worst residual 3.1e-5; the control matches the first part to its last
+    sample but one (a straight play's last sample ends as the phase passes LEA, #106's `//?`) and fails the whole
+    sample. The check's controls, real runs given the wrong expectations, all fail: a sample played twice at a ring
+    block's edge, one lost where a slot's reach ends, the wrong rate, the channels swapped, the loop one sample on,
+    the loop as one pass. Before #185 the 16-bit pass and the loop fail from the first lap.
+  - #106's test: a sample of all the room left is long now, so its fill leaves room for its ring; and its mix searches
+    the second slot's onset up to 12 samples after the first sound, since the driver executes the two plays one after
+    the other (6 samples apart with this driver, measured).
+  - The stream sample, `sdk/samples/stream`: `long8.wav` (`make_long.py`), 80,641 samples at 11025 Hz, played looped;
+    `stream_sample.py` checks it against the WAV read with Python's `wave` module, and its control (the first part,
+    straight) fails. The SDK's build adds it only when the 68k toolchain is there (`saturn_m68k_found`): the build
+    needs that toolchain for nothing else.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

@@ -2,7 +2,7 @@
  *    Name:         slot.h
  *    Description:  The SCSP registers Janus's 68000 sound driver writes, as the 68000 addresses them: the
  *                  slots' words and bits it uses, and the common control register.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      23-11-2026
  *    Modified:     23-11-2026
  *    Author:       Sebastian Toyos
@@ -80,6 +80,17 @@
 #define SCSP_EFSDL_SHIFT		5
 #define SCSP_EFSDL_MASK			0x0007
 #define SCSP_EFPAN_MASK			0x001F
+
+/* The monitor at $408 (ST-077-R2 p. 88): MSLC (written), the slot whose position CA reads, and CA (read), that
+ * slot's read address in samples from SA, in units of 4096 samples. //? Figure 4.3 (p. 28-29), which places them in
+ * the word, is a drawing whose bit columns don't survive our copy's text ("MSLC[4:0] CA[3:0]" on the word at $408);
+ * MSLC in bits 15-11 and CA in bits 10-7 are the positions the native emulator's SystemBus::_scspRefreshCa reads and
+ * writes (emu/src/system_bus/system_bus.cpp, from htmlsaturn). The stream (#175) checks them: a CA read from the
+ * wrong bits leaves the ring's blocks unfilled and the sound wrong. */
+#define SCSP_MONITOR			0x408
+#define SCSP_MSLC_SHIFT			11
+#define SCSP_CA_SHIFT			7
+#define SCSP_CA_MASK			0x000F
 
 /* The common control register at $400 (ST-077-R2 p. 28-29, Figure 4.3): MEM4MB and MVOL. The SH-2 API writes
  * it before it loads the driver (MEM4MB must be 1 before anything goes into sound memory, p. 5). */
