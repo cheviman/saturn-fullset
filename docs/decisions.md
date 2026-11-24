@@ -129,6 +129,19 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   every `.bin`) came out identical byte for byte with either crosstool-ng, Linux, for `sh2eb-elf` (built in 643 s)
   and for `m68k-elf` (442 s; the sound driver and the programs that embed it among them). The Windows
   toolchains with 1.29.0 come with the picolibc configurations.
+- **The toolchain's C library is picolibc 1.8.12, with libstdc++ built against it** (24-11-2026, #48), not
+  newlib and not libyaul's own libc: libyaul's is strings, a `printf` that goes nowhere and an empty `math.h`,
+  and the toolchain had no C++ header at all. picolibc and not newlib: SuperH is among the architectures picolibc
+  tests on every change (sh1 and sh2 on binutils' simulator), its sources are under BSD-like licenses, its stdio
+  needs no malloc, and crosstool-ng, which already builds the toolchain, takes it as a C library and builds
+  libstdc++ against it (newlib's stdio allocates and carries a reentrancy structure per thread). In the toolchain
+  and not in the SDK's build: libstdc++ needs a C library when GCC is built, and GCC's own libsupc++ is then the
+  C++ runtime (new and delete in all their forms, the guards of local statics, `__cxa_atexit`), not a runtime of
+  our own. picolibc's malloc is left out (`-Denable-malloc=false`): Janus's TLSF is the allocator, and two would
+  each take the heap for its own. Its state (`errno` among it) is thread-local, at GBR on the SH: each CPU gets
+  its own, and a program sets GBR before the first call. Measured: with picolibc in the toolchain and libjanus
+  still on its own libc, the SDK's 245 program binaries came out identical byte for byte (Linux, and Windows with
+  the Windows-hosted toolchain).
 - **The 2D layer is a Janus library, `liblayer2d`** (21-11-2026, #121), in `sdk/janus` beside libtga
   and libmic3d: listed in Janus's `Makefile` `PROJECTS` with its own `build-files.mk`, so
   `libjanus.cmake` builds it as it builds theirs (`janus_layer2d`), a program takes it with

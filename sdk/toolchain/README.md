@@ -1,11 +1,11 @@
 # The toolchain
 
-The SDK compiles for the Saturn with **GCC for `sh2eb-elf`** (SH-2, big endian, no libc), built
-from GNU's sources with **libyaul's own crosstool-ng configuration**, not a configuration of ours:
-nothing twice. It is in [`janus-build-scripts`](janus-build-scripts/README.md):
-libyaul-build-scripts at commit 10cc8fb (22-02-2026), renamed for Janus, whose only change to the
-configurations is the bug report URL the tools print
-(https://github.com/cheviman/saturn-fullset/issues). crosstool-ng is a submodule at
+The SDK compiles for the Saturn with **GCC for `sh2eb-elf`** (SH-2, big endian), with **picolibc** as
+its C library and libstdc++ built against it (#48), from GNU's sources with **libyaul's own crosstool-ng
+configuration**, not a configuration of ours: nothing twice. It is in
+[`janus-build-scripts`](janus-build-scripts/README.md): libyaul-build-scripts at commit 10cc8fb
+(22-02-2026), renamed for Janus, whose changes to the configurations are the bug report URL the tools
+print (https://github.com/cheviman/saturn-fullset/issues) and the C library below. crosstool-ng is a submodule at
 `janus-build-scripts/crosstool-ng`, pinned to its release 1.29.0 (d7a90ff1), not to the commit
 libyaul-build-scripts pins (70c2b00): picolibc 1.8.10 and later need it (#48). With the
 configurations unchanged, the SDK's 245 program binaries (81 discs' A.BIN and IP.BIN, and every `.bin`)
@@ -13,10 +13,25 @@ came out identical byte for byte with either, `sh2eb-elf` and `m68k-elf` (24-11-
 
 | piece | version | from |
 |---|---|---|
-| GCC (C, C++ freestanding) | 14.3.0 | `configs/sh2eb-elf/*.config` |
+| GCC (C, C++) | 14.3.0 | `configs/sh2eb-elf/*.config` |
 | binutils | 2.44 | same |
 | gdb | 16.3 | same |
-| libc | none: Janus brings its own | same |
+| libc | picolibc 1.8.12 (libc, libm), libstdc++ and libsupc++ against it | same |
+
+**The C library** (#48) is picolibc, crosstool-ng's `CT_LIBC_PICOLIBC`, with the symbols `ct-ng olddefconfig`
+gives it copied into the configurations as text, and two changes of ours. `-Denable-malloc=false`
+(`CT_LIBC_PICOLIBC_EXTRA_CONFIG_ARRAY`): the allocator is Janus's TLSF, so picolibc's own, over `sbrk`,
+is left out rather than linked beside it. And `--enable-cxx-flags` goes from `CT_CC_GCC_EXTRA_CONFIG_ARRAY`:
+it came without its value, which mattered to nothing while libstdc++ wasn't built, and libstdc++'s
+configure stops on it ("--enable-cxx-flags needs compiler flags as arguments"). The rest is picolibc's
+default: tinystdio (no malloc in `printf`), `double` the default `printf` format, and `errno` and the
+rest of its state thread-local, which on the SH is at GBR, so a program sets GBR on each CPU before its
+first call. The multilib `-m2 -mb` takes is the default folder (`.`). libstdc++ is the hosted one: its
+headers refuse `-ffreestanding` ("This header is not available in freestanding mode."). Until Janus
+links it, the SDK builds as before with it: its 245 program binaries came out the same byte for byte
+with and without picolibc in the toolchain (24-11-2026, Linux), and the same on Windows with the
+Windows-hosted one. It took 874 s to build on Linux and 1631 s for Windows (32 threads), and the Windows
+one is 236 MB.
 
 **Why not the newest GCC:** the configuration is the one libyaul builds and tests with. The SH
 backend is still in GCC 16 and in master (checked 17-11-2026), but it still uses the old `reload`
@@ -120,7 +135,14 @@ binutils 2.44, gdb 16.3, mingw-w64 GCC 13.
    ```
 
 6. Copy the toolchain to Windows, to `%USERPROFILE%\.local\x-tools\sh2eb-elf`, where
-   sdk/cmake/sh2eb-elf.cmake looks by default (or point SATURN_TOOLCHAIN at it). About 175 MB.
+   sdk/cmake/sh2eb-elf.cmake looks by default (or point SATURN_TOOLCHAIN at it). About 175 MB without
+   picolibc, 236 MB with it. Copy it from inside WSL, following the links: the toolchain has three Linux
+   symbolic links (`bin/sh2eb-elf-cc.exe`, `lib/bfd-plugins/liblto_plugin.dll` and a licence), which a
+   copy through `\\wsl.localhost` can't read ("Input/output error", 24-11-2026).
+
+   ```
+   cp -rL ~/.local/x-tools/HOST-x86_64-w64-mingw32/sh2eb-elf /mnt/c/Users/<you>/.local/x-tools/sh2eb-elf
+   ```
 
 7. The check it passed: hello built on Windows with only CMake and Ninja
    (`cmake -S sdk -B build/sdk -G Ninja --toolchain cmake/sh2eb-elf.cmake -DSATURN_HOST_TOOLS=build/tools`)
