@@ -6,6 +6,7 @@
  */
 
 #include <stdio.h>
+#include <malloc.h>
 #include <stdlib.h>
 
 #include <gamemath/defs.h>

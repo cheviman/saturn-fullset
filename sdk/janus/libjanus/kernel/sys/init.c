@@ -8,6 +8,7 @@
 
 #include <sys/cdefs.h>
 
+#include <picotls.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,6 +27,7 @@ void user_init(void) __weak;
 void user_early_init(void) __weak;
 
 static void _bss_clear(void);
+static void _tls_init(void);
 
 void __noreturn
 __sys_init(void)
@@ -36,12 +38,11 @@ __sys_init(void)
     void __global_dtors(void) __weak;
 
     _bss_clear();
+    _tls_init();
 
     if (user_early_init != NULL) {
         user_early_init();
     }
-
-    __atexit_init();
 
     __mm_init();
 
@@ -88,4 +89,15 @@ _bss_clear(void)
         *bss_ptr++ = 0x00000000;
         *bss_ptr++ = 0x00000000;
     }
+}
+
+/* The master's thread-local block (janus.x), filled from .tdata and .tbss, and GBR at it before anything
+ * can touch picolibc's state (errno among it), user_early_init included (#48) */
+static void
+_tls_init(void)
+{
+    extern char __master_tls[];
+
+    _init_tls(__master_tls);
+    _set_tls(__master_tls);
 }

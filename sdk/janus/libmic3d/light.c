@@ -336,7 +336,8 @@ __light_gst_pool_overrun(void)
         "light_gst_set's pool: %lu Gouraud tables asked, %lu held",
         (unsigned long)light->gst_count + 1, (unsigned long)light->count);
 
-    _assert(__FILE__, __XSTRING(__LINE__), __function_name, message);
+    /* What assert calls, picolibc's name for it (#48) */
+    __assert_func(__FILE__, __LINE__, __function_name, message);
 }
 #endif /* DEBUG */
 

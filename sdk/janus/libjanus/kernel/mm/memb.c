@@ -30,6 +30,7 @@
  */
 
 #include <string.h>
+#include <malloc.h>
 #include <stdlib.h>
 
 #include <internal.h>

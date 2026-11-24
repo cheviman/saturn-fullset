@@ -86,7 +86,7 @@ __free(void *addr)
     tlsf_free(handle, addr);
 }
 
-void *
+void * __used /* malloc.c says why */
 __user_malloc(size_t n __unused) /* Keep as __unused */
 {
 #if defined(MALLOC_IMPL_TLSF)
@@ -96,7 +96,7 @@ __user_malloc(size_t n __unused) /* Keep as __unused */
 #endif /* MALLOC_IMPL_TLSF */
 }
 
-void *
+void * __used
 __user_realloc(void *old __unused, size_t new_len __unused) /* Keep as __unused */
 {
 #if defined(MALLOC_IMPL_TLSF)
@@ -106,7 +106,7 @@ __user_realloc(void *old __unused, size_t new_len __unused) /* Keep as __unused 
 #endif /* MALLOC_IMPL_TLSF */
 }
 
-void *
+void * __used
 __user_memalign(size_t align __unused, size_t n __unused) /* Keep as __unused */
 {
 #if defined(MALLOC_IMPL_TLSF)
@@ -116,7 +116,7 @@ __user_memalign(size_t align __unused, size_t n __unused) /* Keep as __unused */
 #endif /* MALLOC_IMPL_TLSF */
 }
 
-void
+void __used
 __user_free(void *addr __unused) /* Keep as __unused */
 {
 #if defined(MALLOC_IMPL_TLSF)

@@ -38,21 +38,20 @@ const dbgio_dev_ops_t __dbgio_dev_ops_mednafen_debug = {
     .flush          = NULL
 };
 
-static size_t
-_file_write(FILE *f __unused, const uint8_t *s, size_t l)
+/* picolibc's stdio writes a stream a character at a time (#48) */
+static int
+_file_put(char ch, FILE *f __unused)
 {
-    for (uint32_t i = 0; i < l; i++) {
-        MEMORY_WRITE(8, WRITE_ADDRESS, s[i]);
-    }
+    MEMORY_WRITE(8, WRITE_ADDRESS, ch);
 
-    return l;
+    return (unsigned char)ch;
 }
 
 static void
 _init(const void *params __unused)
 {
     /* Nothing else is needed. Use a FILE to direct all writes via vfprintf() */
-    _cookie.file.write = _file_write;
+    _cookie.file = (FILE)FDEV_SETUP_STREAM(_file_put, NULL, NULL, _FDEV_SETUP_WRITE);
 }
 
 static void

@@ -80,7 +80,9 @@ SH_NM:=      $(JANUS_INSTALL_ROOT)/bin/$(JANUS_PROG_SH_PREFIX)-gcc-nm$(EXE_EXT)
 SH_OBJCOPY:= $(JANUS_INSTALL_ROOT)/bin/$(JANUS_PROG_SH_PREFIX)-objcopy$(EXE_EXT)
 SH_OBJDUMP:= $(JANUS_INSTALL_ROOT)/bin/$(JANUS_PROG_SH_PREFIX)-objdump$(EXE_EXT)
 
+# No -ffreestanding and -D_DEFAULT_SOURCE: the C library is picolibc's, and janus_flags.cmake says why (#48).
 SH_CFLAGS_shared:= \
+	-D_DEFAULT_SOURCE \
 	-flto \
 	-ffat-lto-objects \
 	-ffunction-sections \
@@ -97,7 +99,6 @@ SH_CFLAGS_shared:= \
 	-Wunused \
 	-fdelete-null-pointer-checks \
 	-ffast-math \
-	-ffreestanding \
 	-fmerge-all-constants \
 	-fstrict-aliasing \
 	-pedantic \
@@ -134,6 +135,9 @@ SH_CFLAGS_shared_debug:= -Og -g -DDEBUG
 
 ifeq ($(strip $(DEBUG_RELEASE)),1)
   SH_CFLAGS_shared_release+= -DDEBUG
+else
+  # picolibc's assert.h asserts unless NDEBUG (#48)
+  SH_CFLAGS_shared_release+= -DNDEBUG
 endif
 
 SH_CFLAGS_release:= $(SH_CFLAGS_shared_release) $(SH_CFLAGS)

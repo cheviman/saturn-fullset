@@ -12,7 +12,6 @@
 %(old_c11) \
 -m2 \
 -mb \
--ffreestanding \
 -fomit-frame-pointer \
 -ffast-math \
 -fstrict-aliasing \

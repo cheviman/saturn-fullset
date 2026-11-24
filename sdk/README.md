@@ -339,6 +339,9 @@ binary, as `build.post.bin.mk` does: `saturn_add_program` takes the same `SOURCE
 `BUILTIN_ASSETS` and writes `<name>.elf`, `.map` and `.bin`, with no IP.BIN and no disc. `SPECS` replaces
 `janus.specs` and `janus-main.specs` (and libjanus's flags with them), and `LINKER_SCRIPT` is the script
 those specs name, or, with no `SPECS`, the one in place of Janus's; both work in `saturn_add_disc` too.
+Since #48 a program's own specs must link picolibc with libjanus (`--start-group -ljanus -lc -lm -lgcc
+--end-group`, as `janus-main.specs` does), and its own script must place the thread-local template and each
+CPU's block as `janus.x` does; Janus gives no fragment for that yet (#188).
 The check, [`tests/program_specs.py`](tests/program_specs.py), reads each map against its script; with
 `--gdbstub` it also builds libyaul-gdbstub to its `gdbstub.bin`:
 
@@ -525,6 +528,24 @@ prints the master's and the slave's time for its frame with the same counters.
 ```
 python3 sdk/tests/frt_perf.py build/sdk
 python3 sdk/tests/frt_perf.py build/sdk --control slot
+```
+
+### The C library, and each SH-2's thread-local storage
+
+Janus's C library is picolibc's (#48): `<stdio.h>`, `<string.h>`, `<stdlib.h>`, `<math.h>` and the rest are
+the standard ones, and libjanus adds what picolibc leaves to the system: the malloc family over TLSF, `_exit`,
+`__assert_func` (a failed assert's message on the screen) and `stdin`, `stdout` and `stderr` (output dropped for
+now). `memalign` is in `<malloc.h>`, as in picolibc. picolibc keeps `errno` and the rest of its state
+thread-local, through GBR, and each CPU has a block of its own, filled from the program's `.tdata` and `.tbss`
+before anything else runs on it (`janus.x`, `__sys_init`, `_slave_init`). The check,
+[`tests/tls`](tests/tls): the master and the slave read and write a `__thread` variable of each section and
+`errno` (set by `strtol`), and each must see the initial values in its own block and keep its own values,
+whatever the other wrote; `--control shared` points the slave at the master's block and its checks must all
+fail.
+
+```
+python3 sdk/tests/tls.py build/sdk
+python3 sdk/tests/tls.py build/sdk --control shared
 ```
 
 ### clangd

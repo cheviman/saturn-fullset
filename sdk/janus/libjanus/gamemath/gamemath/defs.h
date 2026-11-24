@@ -9,6 +9,11 @@
 #define _JANUS_GAMEMATH_DEFS_H_
 
 #include <stdint.h>
+/* Before abs below (#48). libyaul's stdlib.h declared no abs, so the order didn't matter; picolibc's declares
+ * int abs(int), which in C a later <stdlib.h> had turned into the macro's _Generic, which doesn't compile, and in
+ * C++ libstdc++'s <stdlib.h> declares ::abs for int, long and long long, which this file's own overloads for
+ * them made a second time ("'int abs(int)' was declared 'extern' and later 'static'", libyaul-examples' c++). */
+#include <stdlib.h>
 
 /* pi */
 #define M_PI       (3.14159265358979323846f)
@@ -211,11 +216,7 @@ static inline signed char abs(signed char _a) { return (_a < 0) ? -_a : _a; }
 
 static inline short abs(short _a) { return (_a < 0) ? -_a : _a; }
 
-static inline int abs(int _a) { return (_a < 0) ? -_a : _a; }
-
-static inline long abs(long _a) { return __builtin_labs(_a); }
-
-static inline long long abs(long long _a) { return __builtin_llabs(_a); }
+/* int, long and long long: libstdc++'s, from <stdlib.h> above, the same results (#48) */
 #endif
 #endif /* !abs */
 

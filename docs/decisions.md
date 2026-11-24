@@ -142,6 +142,48 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   its own, and a program sets GBR before the first call. Measured: with picolibc in the toolchain and libjanus
   still on its own libc, the SDK's 245 program binaries came out identical byte for byte (Linux, and Windows with
   the Windows-hosted toolchain).
+- **libjanus's C library is picolibc; `libjanus/libc` is what Janus adds to it** (24-11-2026, #48). Gone: its
+  ctype, errno, stdio, string, `atoi`/`atol`/`strtol`, `exit`/`atexit`, `rand`, `sys/queue.h` (picolibc's
+  is FreeBSD's, and the 16 macros Janus uses are the same, whitespace aside) and every header but three. Kept:
+  `crc`, `prng`, `abort`, and the malloc family over TLSF, with `calloc` and `posix_memalign`, which went
+  with picolibc's malloc. New: `_exit` (where picolibc's `exit` ends: mask 15 and stop, what libyaul's
+  `exit` did after the atexit calls), `__assert_func` (libyaul's `_assert`, the same message on the
+  screen, the line an int), and `stdin`/`stdout`/`stderr`, weak, which take output and drop it as
+  libyaul's `printf` did until step 3 sends it over the SCI. `sys/cdefs.h` is picolibc's (`#include_next`)
+  and the 13 macros of libyaul's that Janus's sources use and picolibc's lacks, each as libyaul defined
+  it, installed in `include/janus/sys`, where a program finds it first (`-I include/janus`): in
+  `include/sys` an install into the toolchain's own folder, as the README says to, would overwrite
+  picolibc's (`crt0.o` still does, #191); and `__always_inline` redefined as libyaul's, the attribute alone, since picolibc's carries an
+  `__inline` that made Janus's `static inline ... __always_inline` say inline twice and its uses after a
+  declarator not compile. The dbgio devices write through picolibc's `FILE` a character at a time;
+  the USB cartridge's keeps its buffer in its own state, where libyaul's took it with `malloc` and gave
+  it back with `__free`, to another heap. Thread-local storage: `janus.x` keeps `.tdata`/`.tbss` as the
+  template, which nothing writes, and each CPU gets a copy in `.bss` (`__master_tls`, `__slave_tls`)
+  filled by picolibc's `_init_tls` and pointed at by `_set_tls` (GBR is the block less
+  `MAX(8, alignment)`, bfd's SH TLS offset): `__sys_init` right after `.bss` is cleared, before
+  `user_early_init`, and `_slave_init` first thing. Not the master's block in place: a slave started late
+  would copy what the master's variables hold by then, not their initial values. Measured with
+  `sdk/tests/tls` on the native emulator: each CPU's `__thread` variables and `errno` (set by picolibc's
+  `strtol`) sit in its own block, GBR is the block less 8, each starts from the template whatever the other
+  wrote, and keeps its own values; with the slave pointed at the master's block (the control) the ten
+  checks that must fail do. No `-ffreestanding` (libstdc++'s headers refuse it), and `-D_DEFAULT_SOURCE`
+  beside every `-std`, which hides what isn't ISO C from picolibc's headers. `memalign` is in picolibc's
+  `<malloc.h>`. `gamemath/defs.h` includes `<stdlib.h>` before its `abs` macro (C only), which turned
+  picolibc's `int abs(int)` in a later `<stdlib.h>` into a `_Generic` that doesn't compile.
+  clangd (#32) parses as i386 and knows no folder of GCC's, and the C library's headers are now the
+  toolchain's, not Janus's: a program's compile takes `-idirafter <toolchain>/sh2eb-elf/include`, which GCC
+  drops as a copy of a folder it searches already (`gcc -v`: the same list in C and C++; the SDK's 247
+  binaries the same), and which CMake leaves on the line where it takes Janus's `-isystem` off when Janus is
+  installed into the toolchain's own folder (an implicit folder of the compiler).
+  The link is a group, `-ljanus -lc -lm -lgcc`, as each calls the other (`janus-main.specs`, and
+  `janus-main-c++.specs`, whose own lib spec replaced it on a C++ program's link). A program with specs or a
+  linker script of its own does neither yet (#188), and one that set libyaul's stdout's write function has
+  no such field in picolibc's `FILE` (#189).
+  Without `-ffreestanding` GCC takes `malloc` and the others for builtins, whose calls the symbol table of
+  an LTO object doesn't list, so a call can surface only in LTO's output, after LTO has dropped what
+  nothing listed (`undefined reference to ___user_malloc`, liblayer2d): the family and its `__user_*` are
+  `__used`, as `abort` already was. And `calloc` is compiled without `-foptimize-strlen`, which turned
+  its `malloc` and `memset` into a call to `calloc`, itself.
 - **The 2D layer is a Janus library, `liblayer2d`** (21-11-2026, #121), in `sdk/janus` beside libtga
   and libmic3d: listed in Janus's `Makefile` `PROJECTS` with its own `build-files.mk`, so
   `libjanus.cmake` builds it as it builds theirs (`janus_layer2d`), a program takes it with
@@ -224,7 +266,12 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   (sha256 `55f515a1189cbabc1ed8f67c81a0064f703ce1e38ad0325c2ba97339891bf2a4`) and the old 70828 with 0
   (`0fac968c6440c8c07386c41c7f6d9f4d1c0c23159fa1714314e9037246c5528c`); libyaul-examples' `gamemath`
   pulls in `libjanus.a(assert.o)` and with it the 72 archive members of the make reference's map, 71
-  with 0.
+  with 0. Since #48 the assert is picolibc's, the standard one, which asserts unless `NDEBUG`: what is on
+  and off stays so with `NDEBUG` wherever `DEBUG` isn't. libjanus's Release takes `-DDEBUG` under
+  `LIBJANUS_DEBUG_RELEASE` and `-DNDEBUG` without it; a program's compile, own specs or not, ends with
+  `cmake/janus-assert.specs`, where gcc adds `-DNDEBUG` unless the command line defines `DEBUG`, since a
+  program may add `-DDEBUG` itself after `saturn_add_disc`, where CMake doesn't see it (libyaul-examples'
+  `c++`, and `overlay`, which has its own specs).
 - **A frame's VDP1 list is liblayer2d's `draw_list`, put at table 0** (21-11-2026, #120). The program
   adds sprites and shapes with a depth; `draw_list_submit` sorts them (a larger depth first, under a
   nearer one; equal depths in the order added: a stable merge sort of indices, then the tables permuted in

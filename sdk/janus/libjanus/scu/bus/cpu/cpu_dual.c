@@ -7,6 +7,8 @@
 
 #include <sys/cdefs.h>
 
+#include <picotls.h>
+
 #include <cpu/cache.h>
 #include <cpu/divu.h>
 #include <cpu/dmac.h>
@@ -122,7 +124,14 @@ void __noreturn __aligned(16) __used
 static void
 _slave_init(void)
 {
+    extern char __slave_tls[];
+
     cpu_intc_mask_set(15);
+
+    /* The slave's own thread-local block (janus.x), so picolibc's state (errno among it) on the slave isn't
+     * the master's: .tdata copied, .tbss zeroed, and GBR at it, before anything else runs here (#48) */
+    _init_tls(__slave_tls);
+    _set_tls(__slave_tls);
 
     __cpu_divu_init();
     cpu_frt_init(CPU_FRT_CLOCK_DIV_8);

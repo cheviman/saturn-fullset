@@ -2,7 +2,7 @@
 # Description:  Builds libjanus with CMake alone, as its GNU make build does, and stages it as libjanus installs itself.
 # Version:      0.1.0
 # Created:      17-11-2026
-# Modified:     21-11-2026
+# Modified:     24-11-2026
 # Author:       Sebastian Toyos
 
 if(NOT LIBJANUS_DIR)
@@ -35,8 +35,9 @@ endif()
 
 # DEBUG_RELEASE is 1 in libjanus's default environment (janus.env.in: export DEBUG_RELEASE=1), and env.mk
 # then adds -DDEBUG to its Release flags (SH_CFLAGS_shared_release): libjanus built in Release keeps its
-# asserts (assert.h defines assert only under DEBUG), the layers' stops on what the hardware won't take
-# among them (docs/decisions.md, #103). 0 takes it out, as DEBUG_RELEASE empty does.
+# asserts (Janus's own checks are under DEBUG, and its asserts under not NDEBUG, below), the layers' stops
+# on what the hardware won't take among them (docs/decisions.md, #103). 0 takes it out, as DEBUG_RELEASE
+# empty does.
 # Only libjanus's own compile gets it, the libraries of its tree included (liblayer2d, libtga...), as each
 # of their make builds reads env.mk: a program's compile gets no -DDEBUG from make (build.pre.mk's
 # SH_CFLAGS have none), so it isn't added to janus_flags.cmake's LIBJANUS_FLAGS_RELEASE, which programs
@@ -45,6 +46,9 @@ set(LIBJANUS_DEBUG_RELEASE 1 CACHE BOOL "DEBUG_RELEASE of janus.env.in: libjanus
 set(_libjanus_flags_release ${LIBJANUS_FLAGS_RELEASE})
 if(LIBJANUS_DEBUG_RELEASE)
 	list(APPEND _libjanus_flags_release -DDEBUG)
+else()
+	# picolibc's assert.h, the standard one, asserts unless NDEBUG (#48)
+	list(APPEND _libjanus_flags_release -DNDEBUG)
 endif()
 
 # An assert keeps its file's name, __FILE__, in the binary. make's is the absolute path the library was

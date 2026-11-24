@@ -128,12 +128,14 @@ static const cons_ops_t _cons_ops = {
 
 static void _shared_display_set(bool display);
 
-static size_t
-_file_write(FILE *f __unused, const uint8_t *s, size_t l)
+/* picolibc's stdio writes a stream a character at a time (#48); the console's parser keeps its escape
+ * sequence state between characters */
+static int
+_file_put(char ch, FILE *f __unused)
 {
-    __cons_write((const char *)s, l);
+    __cons_putc(ch);
 
-    return l;
+    return (unsigned char)ch;
 }
 
 static void
@@ -252,7 +254,7 @@ _dev_state_init(const dbgio_vdp2_t *params)
     _dev_state->font_charmap = params->font_charmap;
 
     /* Nothing else is needed. Use a FILE to direct all writes via vfprintf() */
-    _dev_state->file.write = _file_write;
+    _dev_state->file = (FILE)FDEV_SETUP_STREAM(_file_put, NULL, NULL, _FDEV_SETUP_WRITE);
 
     const vdp2_scrn_cell_format_t * const cell_format =
       params->cell_format;

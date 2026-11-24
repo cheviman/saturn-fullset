@@ -6,6 +6,7 @@
  */
 
 #include <assert.h>
+#include <malloc.h>
 #include <stdlib.h>
 
 #include <cpu/cache.h>
