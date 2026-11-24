@@ -137,6 +137,8 @@ _slave_init(void)
     cpu_frt_init(CPU_FRT_CLOCK_DIV_8);
     cpu_wdt_init(CPU_WDT_CLOCK_DIV_2);
     __cpu_dmac_init();
+    /* The slave's own SCI, so its stdout goes out too (#48) */
+    __cpu_sci_stdio_init();
 
     /* SCU interrupts 0x41 (H-BLANK-IN, IRL2) and 0x41 (V-BLANK-IN, IRL6)
      * can only be masked is by setting the priority level to 14.

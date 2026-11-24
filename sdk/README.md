@@ -534,8 +534,8 @@ python3 sdk/tests/frt_perf.py build/sdk --control slot
 
 Janus's C library is picolibc's (#48): `<stdio.h>`, `<string.h>`, `<stdlib.h>`, `<math.h>` and the rest are
 the standard ones, and libjanus adds what picolibc leaves to the system: the malloc family over TLSF, `_exit`,
-`__assert_func` (a failed assert's message on the screen) and `stdin`, `stdout` and `stderr` (output dropped for
-now). `memalign` is in `<malloc.h>`, as in picolibc. picolibc keeps `errno` and the rest of its state
+`__assert_func` (a failed assert's message on the screen) and `stdin`, `stdout` and `stderr` (below).
+`memalign` is in `<malloc.h>`, as in picolibc. picolibc keeps `errno` and the rest of its state
 thread-local, through GBR, and each CPU has a block of its own, filled from the program's `.tdata` and `.tbss`
 before anything else runs on it (`janus.x`, `__sys_init`, `_slave_init`). The check,
 [`tests/tls`](tests/tls): the master and the slave read and write a `__thread` variable of each section and
@@ -546,6 +546,20 @@ fail.
 ```
 python3 sdk/tests/tls.py build/sdk
 python3 sdk/tests/tls.py build/sdk --control shared
+```
+
+`printf`, `puts`, `fprintf(stderr, ...)` and the rest go out through the serial port (SCI) of the CPU that
+writes them, the master's or the slave's, at 9600 bit/s, 8 data bits, no parity, one stop bit: each CPU sets
+its SCI so at its start, and a program may change it (stdout follows) or clear TE to silence it. stdout and
+stderr are the same line, unbuffered, with no newline translation; stdin reads nothing yet. `%f` takes a
+`double` (libyaul's took a fix16). On the native emulator, `--sci-out` holds what each CPU sent (above). The
+check, [`tests/stdio`](tests/stdio): the master writes known texts with `%d %s %f` and others through `printf`,
+`fprintf(stderr, ...)` and `puts`, the slave one with `printf`, and the file must hold each CPU's bytes, every
+character at least one character time at 9600 bit/s after the one before, the closest exactly one; the control,
+each CPU clearing its SCI's TE first, sends nothing.
+
+```
+python3 sdk/tests/stdio.py build/sdk
 ```
 
 ### clangd

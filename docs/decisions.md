@@ -184,6 +184,27 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   nothing listed (`undefined reference to ___user_malloc`, liblayer2d): the family and its `__user_*` are
   `__used`, as `abort` already was. And `calloc` is compiled without `-foptimize-strlen`, which turned
   its `malloc` and `memset` into a call to `calloc`, itself.
+- **`stdout` and `stderr` go out through the SCI of the CPU that writes them** (24-11-2026, #48 step 3),
+  `libc/stdio/stdio.c`: a character at a time, the SH7604 manual's transmit loop (figure 13.5: wait for
+  TDRE, write TDR, clear TDRE), with TDRE read again under mask 15 before the write, so an interrupt
+  handler that prints between the wait and the write doesn't have its character overwritten; the wait
+  itself runs with interrupts on (a character is about a millisecond). Each CPU sets its SCI up at its start
+  (`__cpu_sci_stdio_init`, from `__cpu_init` and `_slave_init`), the manual's initialization (13.3.2):
+  asynchronous, 8 data bits, no parity, one stop bit, 9600 bit/s (n = 0, N = 22, table 13.3's 28.7 MHz
+  column, 1.55% off), the internal clock with SCK unused (SCR written whole: `cpu_sci_config_set` clears
+  only TE and RE, and would leave whatever else the BIOS set), one bit time, then TE alone (stdin has no
+  source: the receiver stays off). 9600 and
+  not the column's 19200 or 38400: those are 2.68% off, which leaves a receiver little room for its own
+  error, and 9600 is the rate the emulator's SCI test measured (#149). stdout and stderr are the same line,
+  in the order written, with no newline translation. A program that clears TE silences them without
+  hanging: with TE at 0, TDRE stays at 1 (13.2.6). `stdin`/`stdout`/`stderr` are `__used`: a program that
+  names `stderr` brings `stdio.c` in before LTO, which then kept `stderr` alone, and picolibc's `printf`,
+  brought in by LTO's output (`printf` is a builtin), asked for `stdout` (`undefined reference to
+  _stdout`). Measured with `sdk/tests/stdio` on the native emulator: the master's 75 characters
+  (`printf` with `%d %s %f %.2f %5d %-5s %c`, `fprintf` to `stderr` with `%u %x`, `puts`) and the slave's 17
+  (`printf` with `%d %f`) in `--sci-out`, byte for byte, every character 29,440 cycles after the one before;
+  the control, each CPU clearing TE first, sends nothing. //? Which SH-2's TxD reaches a connector on the
+  Saturn's board isn't known here: the emulator shows both.
 - **The 2D layer is a Janus library, `liblayer2d`** (21-11-2026, #121), in `sdk/janus` beside libtga
   and libmic3d: listed in Janus's `Makefile` `PROJECTS` with its own `build-files.mk`, so
   `libjanus.cmake` builds it as it builds theirs (`janus_layer2d`), a program takes it with

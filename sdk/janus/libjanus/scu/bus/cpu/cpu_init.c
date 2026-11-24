@@ -60,6 +60,7 @@ __cpu_init(void)
     cpu_frt_init(CPU_FRT_CLOCK_DIV_8);
     cpu_wdt_init(CPU_WDT_CLOCK_DIV_2);
     __cpu_sci_init();
+    __cpu_sci_stdio_init();
     __cpu_dmac_init();
 
     cpu_dual_comm_mode_set(CPU_DUAL_ENTRY_POLLING);
