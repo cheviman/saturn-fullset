@@ -1,0 +1,218 @@
+#!/usr/bin/env python3
+"""
+Name:         stdio.py
+Description:  The stdout test (#48, step 3) on the native emulator: runs the two discs (the test and the control)
+              with --sci-out and checks the characters the SCI sent: the master writes known texts with printf,
+              fprintf to stderr and puts, the slave one with printf, all at 9600 bit/s. The control sends nothing.
+Version:      0.1.0
+Created:      24-11-2026
+Modified:     24-11-2026
+Author:       Sebastian Toyos
+
+Why it is built this way (issue #48, step 3): libjanus's stdout and stderr go out through the SCI of the CPU
+that writes them. The emulator's --sci-out file is the only record of what left TxD: one line per character,
+with the frame, the CPU, the cycle and the byte. The expected bytes come from main.c and the timing from the
+SH7604 manual's formulas, never from the emulator: sci_out.py checked the emulator's SCI against them (#149),
+so a pass here says the streams wrote what main.c printed, through each CPU's SCI, at the rate libjanus set.
+The control disc runs the same program with TE cleared: TDRE stays at 1 (SH7604 manual, 13.2.6, TE) and
+nothing may leave TxD, so its file must be empty.
+The first draft of this script was the local worker's, reviewed.
+
+The discs are either built from sdk/tests/stdio (the reference build of the sdk gives the toolchain and the
+settings, as sci_out.py does) or taken from --discs. The emulator is the native one (saturn_headless),
+as --sci-out is its option; htmlsaturn has no such option and stays as it is.
+
+    py sdk/tests/stdio.py [reference] [--discs DIR] [--emulator native|htmlsaturn|PATH]
+        [--config INI] [--bios us|eur|jp|PATH] [--bios-dir DIR] [--keep <folder>]
+"""
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import framecheck
+from sci_out import BITS_8N1, cycles_per_char, parse_sci_out, read_cache
+
+
+# The program starts around frame 667 with the US BIOS, its last character at frame 671
+# (measured 24-11-2026).
+FRAMES = 1000
+
+# These must match main.c and cpu_sci.c.
+MASTER_TEXT = b"stdout -42 janus -12.375000\n" b"3.14     7|ab   |z\n" b"stderr 4000000000 beef\n" b"puts\n"
+SLAVE_TEXT = b"slave 2 0.500000\n"
+RATE_9600 = (0, 22)	# table 13.3's 28.7 MHz column, p. 348
+CHAR_CYCLES = cycles_per_char(*RATE_9600, BITS_8N1)
+
+assert CHAR_CYCLES == 29440
+
+
+def check_cpu(lines, cpu, expected):
+	"""The lines for a CPU: bytes, timing, and the rate. True when one failed."""
+	cpu_lines = [(f, c, b) for (f, c_cpu, c, b) in lines if c_cpu == cpu]
+	if not cpu_lines:
+		print(f"FAIL {cpu}: no {cpu} lines")
+		return True
+
+	# 1. bytes
+	got = bytes(b for (_, _, b) in cpu_lines)
+	if got != expected:
+		print(f"FAIL {cpu}: bytes: expected {expected!r}, got {got!r}")
+		return True
+	print(f"ok {cpu}: bytes")
+
+	# 2. frames never decrease, cycles strictly increase
+	for i in range(1, len(cpu_lines)):
+		if cpu_lines[i][0] < cpu_lines[i - 1][0]:
+			print(f"FAIL {cpu}: frame decreased at index {i}: {cpu_lines[i - 1][0]} to {cpu_lines[i][0]}")
+			return True
+		if cpu_lines[i][1] <= cpu_lines[i - 1][1]:
+			print(f"FAIL {cpu}: cycle not increasing at index {i}: {cpu_lines[i - 1][1]} to {cpu_lines[i][1]}")
+			return True
+	print(f"ok {cpu}: frames and cycles")
+
+	# 3. timing
+	cycles = [c for (_, c, _) in cpu_lines]
+	if len(cycles) > 1:
+		gaps = [cycles[i] - cycles[i - 1] for i in range(1, len(cycles))]
+		# The SCI can't send faster than its rate, so every gap must be >= CHAR_CYCLES.
+		for i, gap in enumerate(gaps, 1):
+			if gap < CHAR_CYCLES:
+				print(f"FAIL {cpu}: char {i}: gap {gap} < {CHAR_CYCLES} (cycles {cycles[i - 1]} to {cycles[i]})")
+				return True
+		# Characters written back to back leave exactly one character time between them: TDR takes the next
+		# while the shift register sends this one (SH7604 manual, 13.3.2, figure 13.5).
+		m = min(gaps)
+		if m != CHAR_CYCLES:
+			print(f"FAIL {cpu}: smallest gap {m}, expected {CHAR_CYCLES} (9600 bit/s)")
+			return True
+	print(f"ok {cpu}: timing")
+
+	return False
+
+
+def main():
+	parser = argparse.ArgumentParser(description="The stdout test (#48, step 3) on the native emulator.")
+	parser.add_argument("reference", nargs="?", help="the reference build of the sdk (its CMakeCache.txt)")
+	parser.add_argument("--discs", metavar="DIR", help="take stdio_out.cue and stdio_out_control.cue from DIR and build nothing")
+	parser.add_argument("--keep", metavar="FOLDER", help="run in this folder and keep it")
+	framecheck.add_emulator_args(parser)
+	args = parser.parse_args()
+
+	if not args.reference and not args.discs:
+		parser.print_usage(sys.stderr)
+		print("stdio.py: error: one of reference or --discs is required", file=sys.stderr)
+		return 2
+
+	keep = Path(args.keep).resolve() if args.keep else None
+	try:
+		run = framecheck.resolve_run(args)
+	except ValueError as e:
+		print(f"stdio.py: {e}")
+		return 2
+	print(f"emulator: {run}")
+
+	if run.kind != "native":
+		print("stdio.py: --sci-out is the native emulator's (saturn_headless, #149); htmlsaturn stays as it is", file=sys.stderr)
+		return 2
+
+	base = keep if keep else Path(tempfile.mkdtemp(prefix="janus-stdio-"))
+	base.mkdir(parents=True, exist_ok=True)
+	try:
+		discs = {}
+		if args.discs:
+			dirs = Path(args.discs).resolve()
+			for name in ("stdio_out.cue", "stdio_out_control.cue"):
+				p = dirs / name
+				if not p.is_file():
+					print(f"FAIL: {p} not found")
+					return 1
+				discs[name] = p
+		else:
+			build = Path(args.reference).resolve()
+			cache = build / "CMakeCache.txt"
+			if not cache.is_file():
+				print(f"not found: {cache}")
+				return 1
+			entries = read_cache(cache)
+
+			for name in ("CMAKE_HOME_DIRECTORY", "CMAKE_TOOLCHAIN_FILE", "CMAKE_GENERATOR"):
+				if not entries.get(name):
+					print(f"FAIL: {name} not in CMakeCache.txt")
+					return 1
+			sdk = Path(entries["CMAKE_HOME_DIRECTORY"])
+			project = Path(__file__).resolve().parent / "stdio"
+
+			cmake = os.environ.get("CMAKE") or entries.get("CMAKE_COMMAND") or "cmake"
+
+			configure = [cmake, "-S", str(project), "-B", str(base / "build"),
+				"-G", entries["CMAKE_GENERATOR"],
+				"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],
+				f"-DSATURN_SDK={sdk.as_posix()}",
+				"-DSATURN_BUILD_SAMPLES=OFF"]
+			for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
+				if entries.get(name):
+					configure.append(f"-D{name}={entries[name]}")
+
+			for cmd in (configure, [cmake, "--build", str(base / "build")]):
+				r = subprocess.run(cmd, capture_output=True, text=True)
+				if r.returncode:
+					print(f"FAIL: {' '.join(cmd)} (exit {r.returncode})\n{r.stdout[-4000:]}\n{r.stderr[-4000:]}")
+					return 1
+
+			for name in ("stdio_out.cue", "stdio_out_control.cue"):
+				p = base / "build" / name
+				if not p.is_file():
+					print(f"FAIL: {p} was not built")
+					return 1
+				discs[name] = p
+
+		failed = False
+		for name, cue in discs.items():
+			out_file = base / f"{Path(name).stem}-sci-out.txt"
+			cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file)]
+			r = subprocess.run(cmd, capture_output=True, text=True)
+			if r.returncode != 0:
+				print(f"FAIL: {name}: exit {r.returncode}\n{r.stderr[-2000:]}")
+				failed = True
+				continue
+			if not out_file.is_file():
+				print(f"FAIL: {name}: {out_file} was not written")
+				failed = True
+				continue
+
+			if name == "stdio_out_control.cue":
+				lines = out_file.read_text(encoding="utf-8", errors="replace").splitlines()
+				lines = [l for l in lines if l]
+				if lines:
+					print(f"FAIL control: expected no lines, got {len(lines)}")
+					failed = True
+				else:
+					print("ok control: nothing sent with TE off")
+			else:
+				try:
+					lines = parse_sci_out(out_file)
+				except ValueError as e:
+					print(f"FAIL {name}: {e}")
+					failed = True
+					continue
+				if check_cpu(lines, "master", MASTER_TEXT):
+					failed = True
+				if check_cpu(lines, "slave", SLAVE_TEXT):
+					failed = True
+
+		if failed:
+			return 1
+		print("stdio: stdout and stderr go out through each CPU's SCI at 9600 bit/s, and nothing without TE")
+		return 0
+	finally:
+		if not keep:
+			shutil.rmtree(base, ignore_errors=True)
+
+
+if __name__ == "__main__":
+	sys.exit(main())

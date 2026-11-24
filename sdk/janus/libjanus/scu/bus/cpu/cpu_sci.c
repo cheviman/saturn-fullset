@@ -28,6 +28,22 @@ static void _tei_ihr_handler(void);
 #define IHR_INDEX_TXI 2
 #define IHR_INDEX_TEI 3
 
+/* stdout's line (#48): 9600 bit/s, 8 data bits, no parity, one stop bit. n = 0 and N = 22 are table 13.3's
+ * pair for a 28.7 MHz operating frequency, error 1.55% (SH7604 manual, p. 348), the rate the emulator's SCI
+ * test measured (#149). The column's faster rates, 19200 and 38400, are 2.68% off, which leaves a receiver
+ * little room for its own error */
+#define STDIO_SCI_CLOCK_DIV     CPU_SCI_CLOCK_DIV_4
+#define STDIO_SCI_BRR           22
+
+/* A bit is 128 x 4^n x (N + 1) cycles: 2,944 at 9600 bit/s (sdk/tests/sci). The manual's initialization
+ * waits at least one bit time between setting BRR and setting TE (13.3.2, figure 13.4, step 4); a pass of the
+ * wait's loop is a few instructions, at least two cycles */
+#define STDIO_SCI_BIT_CYCLES    (128 * (STDIO_SCI_BRR + 1))
+#define STDIO_SCI_WAIT_PASSES   (STDIO_SCI_BIT_CYCLES / 2)
+
+/* SCR's TE (13.2.6, p. 339) */
+#define SCR_TE                  0x20
+
 static callback_t _master_ihr_callbacks[4];
 static callback_t _slave_ihr_callbacks[4];
 
@@ -70,6 +86,45 @@ __cpu_sci_init(void)
         callback_init(&_master_ihr_callbacks[i]);
         callback_init(&_slave_ihr_callbacks[i]);
     }
+}
+
+/* stdout and stderr go out through the SCI of the CPU that writes them (libc/stdio/stdio.c, #48); this sets
+ * that CPU's SCI up for them, run by each CPU at its start: the manual's initialization (13.3.2, figure
+ * 13.4), TE and RE off, the format and the rate, the clock source, one bit time, and TE alone: stdin has
+ * no source, so the receiver stays off.
+ *
+ * //? Which of the two SH-2s' TxD pins reach a connector on the Saturn's board isn't known here: the
+ * emulator's --sci-out shows both */
+void
+__cpu_sci_stdio_init(void)
+{
+    volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
+
+    const cpu_sci_cfg_t cfg = {
+        .mode        = CPU_SCI_MODE_ASYNC,
+        .length      = CPU_SCI_LENGTH_8_BITS,
+        .parity      = CPU_SCI_PARITY_OFF,
+        .parity_mode = CPU_SCI_PARITY_EVEN,
+        .stop_bit    = CPU_SCI_1_STOP_BIT,
+        .mp          = CPU_SCI_MP_OFF,
+        .clock_div   = STDIO_SCI_CLOCK_DIV,
+        .sck_config  = CPU_SCI_SCK_DONTCARE,
+        .baudrate    = STDIO_SCI_BRR
+    };
+
+    /* TE and RE off first, then steps 1 and 2: SMR and BRR */
+    cpu_sci_config_set(&cfg);
+
+    /* Step 3: the clock source, the internal clock with SCK unused (CKE1 and CKE0 at 0), with RIE, TIE,
+     * TEIE, MPIE, TE and RE at 0: cpu_sci_config_set clears TE and RE alone, and whatever else the BIOS left
+     * in SCR would stay */
+    cpu_ioregs->scr = 0x00;
+
+    /* Step 4: one bit time, then TE */
+    for (volatile uint32_t i = 0; i < STDIO_SCI_WAIT_PASSES; i++) {
+    }
+
+    cpu_ioregs->scr = SCR_TE;
 }
 
 void
