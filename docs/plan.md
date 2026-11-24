@@ -5,6 +5,10 @@ document is the map, and what comes later than the issues.
 
 ## Stages
 
+**Now, ahead of every stage: the SDK's core** (Sebas, 24-11-2026: "quiero primero el sdk, los cimientos para
+poder trabajar"), in the order stage 3 gives. The other stages, the emulator included, get work only where the
+core needs it; anything else found on the way becomes an issue that waits.
+
 1. **The debugging emulator** (milestone Emulator): native, LLE, with htmlsaturn as the reference,
    the MCP inside. It needs no hardware and unblocks everything else.
 2. **The link to the real console** (milestone Hardware link): the USB serial cable to the rear port
