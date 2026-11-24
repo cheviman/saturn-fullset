@@ -4,7 +4,7 @@
 #               binary inside an SH-2 program, which copies it into sound RAM; saturn_add_sound_driver():
 #               Janus's 68000 sound driver (sdk/sound) inside an SH-2 program, for libjanus's scsp_sound_*
 #               API (#106). No shell.
-# Version:      0.3.0
+# Version:      0.4.0
 # Created:      21-11-2026
 # Modified:     23-11-2026
 # Author:       Sebastian Toyos
@@ -30,6 +30,12 @@
 # Builds Janus's sound driver (sdk/sound, installed in share/janus/sound) for <program> and puts it in the
 # program's .rodata between janus_sound_driver_m68k and janus_sound_driver_m68k_end, which scsp_sound_init()
 # copies into sound RAM. Called from the folder that made <program>, as saturn_embed_m68k_program.
+#
+#   saturn_m68k_found(<var>)
+#
+# Sets <var> to TRUE when the 68k toolchain is where saturn_add_m68k_program looks for it, FALSE otherwise, and
+# never stops the configure: for a folder of the SDK's own build that has a 68k program only when the toolchain is
+# there (the stream sample, #175), since a project with no 68k program doesn't need it.
 #
 # The 68k toolchain is looked for in SATURN_M68K_TOOLCHAIN (a CMake variable or an environment variable),
 # and by default where janus-build-scripts' crosstool-ng configuration installs it (CT_PREFIX_DIR):
@@ -57,6 +63,20 @@ function(_saturn_m68k_tools)
 	# readable, writable and executable: binutils 2.44 warns about that ("LOAD segment with RWX permissions"),
 	# and here it is the hardware, not a mistake.
 	set(SATURN_M68K_LINK_FLAGS -m68000 -nostdlib -nostartfiles -Wl,--gc-sections -Wl,--no-warn-rwx-segments)
+	_saturn_m68k_lookup()
+	if(NOT EXISTS "${_prefix}gcc${_exe}")
+		message(FATAL_ERROR "No ${SATURN_M68K_PREFIX}-gcc in ${SATURN_M68K_TOOLCHAIN}/bin. Build the toolchain "
+			"(sdk/toolchain/README.md) or point SATURN_M68K_TOOLCHAIN at it.")
+	endif()
+	set(SATURN_M68K_COMPILE_FLAGS ${SATURN_M68K_COMPILE_FLAGS} PARENT_SCOPE)
+	set(SATURN_M68K_LINK_FLAGS ${SATURN_M68K_LINK_FLAGS} PARENT_SCOPE)
+	set(_saturn_m68k_gcc "${_prefix}gcc${_exe}" PARENT_SCOPE)
+	set(_saturn_m68k_objcopy "${_prefix}objcopy${_exe}" PARENT_SCOPE)
+endfunction()
+
+# The toolchain's root in SATURN_M68K_TOOLCHAIN (cached), and in the caller's scope _prefix (its tools' path less
+# the tool's name) and _exe: a macro, so _saturn_m68k_tools and saturn_m68k_found look in the same place.
+macro(_saturn_m68k_lookup)
 	if(CMAKE_HOST_WIN32)
 		set(_exe ".exe")
 	else()
@@ -75,14 +95,17 @@ function(_saturn_m68k_tools)
 	set(SATURN_M68K_TOOLCHAIN "${SATURN_M68K_TOOLCHAIN}" CACHE PATH
 		"The m68k-elf toolchain's root: its bin/ holds m68k-elf-gcc")
 	set(_prefix "${SATURN_M68K_TOOLCHAIN}/bin/${SATURN_M68K_PREFIX}-")
-	if(NOT EXISTS "${_prefix}gcc${_exe}")
-		message(FATAL_ERROR "No ${SATURN_M68K_PREFIX}-gcc in ${SATURN_M68K_TOOLCHAIN}/bin. Build the toolchain "
-			"(sdk/toolchain/README.md) or point SATURN_M68K_TOOLCHAIN at it.")
+endmacro()
+
+function(saturn_m68k_found var)
+	# The prefix as _saturn_m68k_tools sets it (config.sub's name, docs/decisions.md).
+	set(SATURN_M68K_PREFIX "m68k-elf")
+	_saturn_m68k_lookup()
+	if(EXISTS "${_prefix}gcc${_exe}")
+		set(${var} TRUE PARENT_SCOPE)
+	else()
+		set(${var} FALSE PARENT_SCOPE)
 	endif()
-	set(SATURN_M68K_COMPILE_FLAGS ${SATURN_M68K_COMPILE_FLAGS} PARENT_SCOPE)
-	set(SATURN_M68K_LINK_FLAGS ${SATURN_M68K_LINK_FLAGS} PARENT_SCOPE)
-	set(_saturn_m68k_gcc "${_prefix}gcc${_exe}" PARENT_SCOPE)
-	set(_saturn_m68k_objcopy "${_prefix}objcopy${_exe}" PARENT_SCOPE)
 endfunction()
 
 function(saturn_add_m68k_program name)

@@ -43,6 +43,14 @@ if(SATURN_BUILD_SAMPLES)
 	add_subdirectory(samples/tiles)
 	add_subdirectory(samples/pcm)
 	add_subdirectory(samples/viewer)
+	# The stream sample (#175) plays through Janus's 68000 sound driver, which needs the 68k toolchain: built when
+	# it is there, as the SDK's build needs that toolchain for nothing else (saturn_m68k.cmake).
+	saturn_m68k_found(_saturn_m68k_found)
+	if(_saturn_m68k_found)
+		add_subdirectory(samples/stream)
+	else()
+		message(STATUS "samples/stream not built: no m68k-elf toolchain (SATURN_M68K_TOOLCHAIN, sdk/toolchain/README.md)")
+	endif()
 endif()
 
 # The tests that build a disc; the frame check of each is run with node and Python (sdk/README.md).

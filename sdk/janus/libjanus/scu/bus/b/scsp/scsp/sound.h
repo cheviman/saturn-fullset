@@ -3,7 +3,7 @@
  *    Description:  The mailbox between the SH-2's sound API (scsp_sound_*, scsp.h) and Janus's 68000 sound
  *                  driver (sdk/sound): where it is in sound RAM, its words, and the commands it carries.
  *                  Read by both compilers, so it holds only numbers: no types, no libc.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      23-11-2026
  *    Modified:     23-11-2026
  *    Author:       Sebastian Toyos
@@ -47,7 +47,7 @@
 #define SCSP_SOUND_ENTRY_SIZE		0x20	/* 16 words an entry */
 #define SCSP_SOUND_MAILBOX_SIZE		(SCSP_SOUND_MB_QUEUE + SCSP_SOUND_QUEUE_LENGTH * SCSP_SOUND_ENTRY_SIZE)
 
-#define SCSP_SOUND_VERSION		0x0002	/* 2: EFFECT (#108) */
+#define SCSP_SOUND_VERSION		0x0003	/* 2: EFFECT (#108); 3: STREAM (#175) */
 #define SCSP_SOUND_READY		0x5244	/* "RD" */
 
 /* An entry's words, from the entry's first byte. A command uses the ones it names; the driver reads no
@@ -55,9 +55,9 @@
 #define SCSP_SOUND_E_OP			0x00	/* SCSP_SOUND_OP_* */
 #define SCSP_SOUND_E_SLOT		0x02	/* 0 to 31 */
 #define SCSP_SOUND_E_FLAGS		0x04	/* PLAY: SCSP_SOUND_F_* */
-#define SCSP_SOUND_E_SA_HI		0x06	/* PLAY: the sample's byte address in sound RAM, bits 19-16 */
-#define SCSP_SOUND_E_SA_LO		0x08	/* PLAY: bits 15-0 */
-#define SCSP_SOUND_E_LSA		0x0A	/* PLAY: the loop start, in samples from SA */
+#define SCSP_SOUND_E_SA_HI		0x06	/* PLAY, STREAM: the sample's byte address in sound RAM, bits 19-16 */
+#define SCSP_SOUND_E_SA_LO		0x08	/* PLAY, STREAM: bits 15-0 */
+#define SCSP_SOUND_E_LSA		0x0A	/* PLAY: the loop start, in samples from SA; STREAM: its bits 15-0 */
 #define SCSP_SOUND_E_LEA		0x0C	/* PLAY: the loop end (or the end), in samples from SA */
 #define SCSP_SOUND_E_OCT		0x0E	/* PLAY: the octave, -8 to 7, as a 16-bit two's complement */
 #define SCSP_SOUND_E_FNS		0x10	/* PLAY: the frequency number, 0 to 1023 */
@@ -65,6 +65,11 @@
 						 * EFSDL, 0 (nothing) to 7 */
 #define SCSP_SOUND_E_PAN		0x14	/* PLAY, LEVEL: the slot's DIPAN, 0 to 31; EFFECT: its EFPAN, 0 to
 						 * 31 */
+#define SCSP_SOUND_E_LENGTH_HI		0x16	/* STREAM: the sample's length in samples, bits 31-16 */
+#define SCSP_SOUND_E_LENGTH_LO		0x18	/* STREAM: bits 15-0 */
+#define SCSP_SOUND_E_LOOP_HI		0x1A	/* STREAM: the loop start's bits 31-16 (bits 15-0 in LSA) */
+#define SCSP_SOUND_E_RING_HI		0x1C	/* STREAM: the ring's byte address in sound RAM, bits 19-16 */
+#define SCSP_SOUND_E_RING_LO		0x1E	/* STREAM: bits 15-0 */
 
 /* The commands. 0 is no command, so a cleared entry is never taken for one. */
 #define SCSP_SOUND_OP_PLAY		0x0001	/* key the slot on with the sample (keyed off first if it plays) */
@@ -74,6 +79,20 @@
 						 * mix of the DSP's output EFREG of the slot's number, or of an
 						 * external input (ST-077-R2 p. 86-87); the slot's own sound and
 						 * DISDL/DIPAN untouched (#108) */
+#define SCSP_SOUND_OP_STREAM		0x0005	/* PLAY's, for a sample longer than a slot reaches: the slot plays
+						 * the sample's ring, which the driver keeps filling from the sample
+						 * (#175) */
+
+/* The ring a long sample plays through (#175). LSA and LEA are 16-bit counts of samples from SA (ST-077-R2 p. 37),
+ * so a slot reaches 65,536 samples of a sample. Moving SA on while the slot plays can't be done at a sample: the
+ * manual doesn't say when a slot reads SA (the native reads it at every sample), and the 68000 can't time a write
+ * to one. So the slot loops over a ring with SA, LSA and LEA fixed, and the driver copies the sample into the half
+ * the slot has left. Two blocks of 4096 samples, the unit in which CA tells where a slot reads (p. 88), so the
+ * driver sees which block the slot is in; LSA 0 and LEA at the end of the second block, and one sample more there,
+ * the same as the ring's first (p. 38: the data at SA+LSA and at SA+LEA are the same). */
+#define SCSP_SOUND_RING_BLOCK		4096	/* samples: CA's unit (ST-077-R2 p. 88) */
+#define SCSP_SOUND_RING_LEA		(2 * SCSP_SOUND_RING_BLOCK)
+#define SCSP_SOUND_RING_SAMPLES		(SCSP_SOUND_RING_LEA + 1)
 
 /* The slots whose EFSDL and EFPAN carry the SCSP's external digital input, the CD's audio: EXTS0 and EXTS1
  * (ST-077-R2 p. 80, p. 87: "EFSDL" and "EFPAN" set each EFREG and each EXTS). //? Which slots: Table 4.31,
@@ -86,6 +105,7 @@
 
 /* PLAY's flags. */
 #define SCSP_SOUND_F_PCM8B		0x0001	/* 8-bit samples; 16-bit without it */
-#define SCSP_SOUND_F_LOOP		0x0002	/* the normal loop from LSA to LEA; one pass without it */
+#define SCSP_SOUND_F_LOOP		0x0002	/* the normal loop from LSA to LEA; one pass without it (STREAM: from
+						 * the loop start to the sample's end) */
 
 #endif /* !_JANUS_SCSP_SOUND_H_ */
