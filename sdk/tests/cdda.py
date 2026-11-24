@@ -6,9 +6,9 @@ Description:  Builds sdk/tests/cdda with a 4-second audio track of known samples
               the disc image, and the CD block's status the program recorded every frame: the track plays
               whole and in order, twice with its repeat, at half the amplitude a level step down, stops at a
               pause, a stop and a data read, and the controls are silent.
-Version:      0.1.0
+Version:      0.1.1
 Created:      23-11-2026
-Modified:     23-11-2026
+Modified:     24-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #108): the CD block sends an audio track's samples straight to the SCSP, so
@@ -103,6 +103,11 @@ FRAME_PAUSE = 100
 FRAME_PLAY_AGAIN = 160
 FRAME_STOP = 250
 FRAME_READ = 100
+# The test whose disc reads a data sector (main.c's READ_FAD): its reference is its own image's sector (#186).
+READ_TEST = 4
+# The silent control's disc, whose image the read's control takes its sector 16 from.
+SILENT_TEST = 5
+
 TESTS = {
 	1: {"disc": "cdda_play", "events": 3, "levels": 2},
 	2: {"disc": "cdda_repeat", "events": 5, "levels": 4},
@@ -370,6 +375,10 @@ def checker_controls(runs, ctx):
 		r = list(results)
 		r[RES_FRAMES_BASE + FRAME_STOP + STOP_MAX + 5] = (CD_STATUS_PAUSE << STATUS_SHIFT)
 		controls.append(("the pause test with a frame after the stop in PAUSE", check(3, left, right, r, ctx)[0]))
+	if READ_TEST in runs and ctx.get("other_sector") is not None:
+		left, right, results = runs[READ_TEST]
+		controls.append(("the read against another image's sector 16 (the silent disc's)",
+			check(READ_TEST, left, right, results, dict(ctx, read_sector=ctx["other_sector"]))[0]))
 	return controls
 
 
@@ -442,9 +451,20 @@ def main():
 					print("FAIL: the image's track 2 isn't the track the build was given")
 					failed = True
 				iso = (base / "build" / f"{spec['disc']}.iso").read_bytes()
+				# The sector the read test reads comes from that test's own image: sector 16 is the primary
+				# volume descriptor, which holds the image's creation time (ECMA-119, byte 813), so two discs
+				# built a second apart differ there (#186: the read test failed on Linux against the first disc's).
+				read_iso = (base / "build" / f"{TESTS[READ_TEST]['disc']}.iso").read_bytes()
 				ctx = {"track_left": list(track_left), "track_right": list(track_right), "frames": args.frames,
 					"track_fad": FAD_BASE + len(iso) // ISO_SECTOR + PREGAP_SECTORS,
-					"read_sector": iso[READ_LBA * ISO_SECTOR:(READ_LBA + 1) * ISO_SECTOR]}
+					"read_sector": read_iso[READ_LBA * ISO_SECTOR:(READ_LBA + 1) * ISO_SECTOR]}
+				# The control's: another image's sector 16, the silent disc's: its program is smaller (it plays
+				# nothing), so its volume is 66 sectors to the others' 68 and the descriptor's volume size differs
+				# whatever the times (measured on Linux).
+				other = base / "build" / f"{TESTS[SILENT_TEST]['disc']}.iso"
+				if other.is_file():
+					other_sector = other.read_bytes()[READ_LBA * ISO_SECTOR:(READ_LBA + 1) * ISO_SECTOR]
+					ctx["other_sector"] = other_sector if other_sector != ctx["read_sector"] else None
 
 			out = base / f"run-{spec['disc']}"
 			out.mkdir(parents=True, exist_ok=True)
