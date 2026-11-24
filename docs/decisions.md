@@ -118,6 +118,17 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   for every 68k and ColdFire), C only (the sound driver is C and assembly, #106; C++ comes when a 68k
   program needs it) and no gdb (nothing asked for it yet; it is also the piece of the Windows build
   that needs mingw-w64's posix threads).
+- **crosstool-ng is at its release 1.29.0** (24-11-2026, #48), d7a90ff1, not at 70c2b00, the commit
+  libyaul-build-scripts pins. The toolchain's C library is picolibc from 1.8.10 on, the release where picolibc
+  started testing sh1 and sh2 on binutils' simulator (its README), and 70c2b00 can't build those: its picolibc
+  step passes meson options 1.8.10 dropped (`lite-exit`, `newlib-multithread`, `newlib-retargetable-locking`) and
+  1.8.11 the rest (`newlib-nano-malloc`, `newlib-register-fini`...), and copies the headers from
+  `newlib/libc/include`, which 1.8.11 moved to `libc/include` (checked in each release's `meson_options.txt` and
+  tarball). 1.29.0 has the fixes (2fb4cf18, 16cdea88, d7a90ff1) and lists picolibc 1.8.10 to 1.8.12. Measured
+  with the configurations unchanged (libc none): the SDK's 245 program binaries (81 discs' A.BIN and IP.BIN, and
+  every `.bin`) came out identical byte for byte with either crosstool-ng, Linux, for `sh2eb-elf` (built in 643 s)
+  and for `m68k-elf` (442 s; the sound driver and the programs that embed it among them). The Windows
+  toolchains with 1.29.0 come with the picolibc configurations.
 - **The 2D layer is a Janus library, `liblayer2d`** (21-11-2026, #121), in `sdk/janus` beside libtga
   and libmic3d: listed in Janus's `Makefile` `PROJECTS` with its own `build-files.mk`, so
   `libjanus.cmake` builds it as it builds theirs (`janus_layer2d`), a program takes it with
