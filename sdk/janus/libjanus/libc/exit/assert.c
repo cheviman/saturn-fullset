@@ -6,6 +6,7 @@
  */
 
 #include <stdbool.h>
+#include <assert.h>
 #include <stdlib.h>
 
 #include <cpu/intc.h>
@@ -17,11 +18,15 @@
 
 #define ASSERTION_MAX_COUNT 3
 
+/*
+ * picolibc's assert.h calls __assert_func with the line as an int (#48),
+ * where libyaul's entry point took it as a string; the message is the
+ * same, on the screen as before.
+ */
 void __noreturn
-_assert(const char * restrict file, const char * restrict line,
-  const char * restrict func, const char * restrict failed_expr)
+__assert_func(const char *file, int line, const char *func, const char *failed_expr)
 {
-    /* In the case where we fail an assertion within _assert() */
+    /* In the case where we fail an assertion within this function */
     static int32_t assertion_count = -1;
 
     if (assertion_count >= ASSERTION_MAX_COUNT) {
@@ -53,7 +58,23 @@ _assert(const char * restrict file, const char * restrict line,
     dbgio_puts("\"");
 
     dbgio_puts(", line ");
-    dbgio_puts(line);
+    {
+        char line_buf[12];
+        char *ptr = line_buf + 11;
+        *ptr = '\0';
+
+        if (line < 0) {
+            line = -line;
+            *--ptr = '-';
+        }
+
+        do {
+            *--ptr = '0' + (line % 10);
+            line /= 10;
+        } while (line > 0);
+
+        dbgio_puts(ptr);
+    }
 
     if ((func != NULL) && (*func != '\0')) {
         dbgio_puts(", function: ");

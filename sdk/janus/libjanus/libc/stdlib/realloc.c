@@ -2,7 +2,7 @@
 
 #include <internal.h>
 
-void * __weak
+void * __weak __used
 realloc(void *old, size_t new_len)
 {
     extern void *__user_realloc(void *old, size_t new_len);

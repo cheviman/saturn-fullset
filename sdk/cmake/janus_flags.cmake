@@ -3,7 +3,7 @@
 #               repository's build and in an installed Janus.
 # Version:      0.1.0
 # Created:      18-11-2026
-# Modified:     21-11-2026
+# Modified:     24-11-2026
 # Author:       Sebastian Toyos
 
 # One file for both builds because a program built against an installed Janus has to come out byte for
@@ -12,7 +12,8 @@
 include_guard(GLOBAL)
 
 # CMake's per-config defaults (e.g. -O3 -DNDEBUG for Release) would conflict with
-# libjanus's own flags; NDEBUG in particular disables libjanus's asserts.
+# libjanus's own flags; NDEBUG in particular disables libjanus's asserts, so it goes only where DEBUG
+# doesn't (libjanus.cmake, janus-assert.specs).
 foreach(_lang C CXX ASM)
 	foreach(_config RELEASE RELWITHDEBINFO MINSIZEREL DEBUG)
 		set(CMAKE_${_lang}_FLAGS_${_config} "" CACHE STRING "" FORCE)
@@ -20,8 +21,12 @@ foreach(_lang C CXX ASM)
 	endforeach()
 endforeach()
 
-# Flags from env.mk.
+# Flags from env.mk. No -ffreestanding: the C library is picolibc's, a hosted one, and libstdc++'s headers
+# refuse a freestanding compile ("This header is not available in freestanding mode", #48). -std=c11 and
+# -std=c++17 define __STRICT_ANSI__, under which picolibc's headers hide what isn't ISO C (strdup, strlcpy,
+# strtok_r, memalign...), all of which libyaul's own headers gave: _DEFAULT_SOURCE shows them again.
 set(LIBJANUS_FLAGS_SHARED
+	-D_DEFAULT_SOURCE
 	-flto
 	-ffat-lto-objects
 	-ffunction-sections
@@ -38,7 +43,6 @@ set(LIBJANUS_FLAGS_SHARED
 	-Wunused
 	-fdelete-null-pointer-checks
 	-ffast-math
-	-ffreestanding
 	-fmerge-all-constants
 	-fstrict-aliasing
 	-pedantic
@@ -62,8 +66,8 @@ set(LIBJANUS_FLAGS_CXX
 )
 
 # env.mk's SH_CFLAGS_shared_release. Its -DDEBUG under DEBUG_RELEASE=1 is not here: programs take this list
-# too (saturn.cmake) and make gives a program none; libjanus.cmake adds it to libjanus's own compile
-# (LIBJANUS_DEBUG_RELEASE, #103).
+# too (saturn.cmake) and make gives a program none; libjanus.cmake adds it, or -DNDEBUG, to libjanus's own
+# compile (LIBJANUS_DEBUG_RELEASE, #103). A program's NDEBUG is janus-assert.specs': unless it defines DEBUG (#48).
 set(LIBJANUS_FLAGS_RELEASE
 	-O2
 	-g

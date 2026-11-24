@@ -33,6 +33,8 @@ static void _flush(void);
 
 static struct {
     FILE file;
+    uint8_t buffer[USB_CART_OUT_EP_SIZE];
+    size_t count;
 } _cookie;
 
 const dbgio_dev_ops_t __dbgio_dev_ops_usb_cart = {
@@ -47,29 +49,40 @@ const dbgio_dev_ops_t __dbgio_dev_ops_usb_cart = {
     .flush          = _flush
 };
 
-static size_t
-_file_write(FILE *f __unused, const uint8_t *s, size_t l)
+static void
+_buffer_send(void)
 {
-    if (l == 0) {
-        return 0;
+    if (_cookie.count == 0) {
+        return;
     }
 
     /* XXX: Needs to be reworked */
     /* usb_cart_byte_send(SSLOAD_COMM_CMD_LOG); */
-    usb_cart_long_send(l);
+    usb_cart_long_send(_cookie.count);
 
-    for (uint32_t i = 0; i < l; i++) {
-        usb_cart_byte_send(*s);
-        s++;
+    for (size_t i = 0; i < _cookie.count; i++) {
+        usb_cart_byte_send(_cookie.buffer[i]);
     }
 
-    return l;
+    _cookie.count = 0;
 }
 
 static int
-_file_close(FILE *file)
+_file_put(char ch, FILE *f __unused)
 {
-    __free(file->buf);
+    _cookie.buffer[_cookie.count++] = ch;
+
+    if (_cookie.count == USB_CART_OUT_EP_SIZE) {
+        _buffer_send();
+    }
+
+    return (unsigned char)ch;
+}
+
+static int
+_file_flush(FILE *f __unused)
+{
+    _buffer_send();
 
     return 0;
 }
@@ -77,19 +90,16 @@ _file_close(FILE *file)
 static void
 _init(const void *params __unused)
 {
-    void * const buffer = malloc(USB_CART_OUT_EP_SIZE);
-    assert(buffer != NULL);
-
-    _cookie.file.write = _file_write;
-    _cookie.file.close = _file_close;
-    _cookie.file.buf = buffer;
-    _cookie.file.buf_size = USB_CART_OUT_EP_SIZE;
+    /* libyaul's buffer was taken from the program's heap and given back to Janus's own, and picolibc's FILE
+     * has no buffer field (#48) */
+    _cookie.count = 0;
+    _cookie.file = (FILE)FDEV_SETUP_STREAM(_file_put, NULL, _file_flush, _FDEV_SETUP_WRITE);
 }
 
 static void
 _deinit(void)
 {
-    fclose(&_cookie.file);
+    fflush(&_cookie.file);
 }
 
 static void

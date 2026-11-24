@@ -100,6 +100,7 @@ install(FILES
 	cmake/m68k-sound-ram.ld
 	cmake/janus_flags.cmake
 	cmake/janus-stage.specs
+	cmake/janus-assert.specs
 	DESTINATION share/janus/cmake)
 # Janus's 68000 sound driver's sources, beside cmake/ as in the repository, so saturn_add_sound_driver
 # finds them the same way in both (#106).

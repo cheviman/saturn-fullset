@@ -1,0 +1,21 @@
+# Name:         janus-assert.specs
+# Description:  NDEBUG on a program's compile unless it defines DEBUG (#48): saturn_add_disc passes it to every
+#               program's C and C++ compile, after the program's own specs or janus.specs, which it wraps.
+# Version:      0.1.0
+# Created:      24-11-2026
+# Modified:     24-11-2026
+# Author:       Sebastian Toyos
+#
+# libyaul's assert.h asserted only under DEBUG; picolibc's, the standard one, asserts unless NDEBUG. A
+# program that defines DEBUG (Janus's Debug flags, or its own -DDEBUG, as libyaul-examples' c++ and overlay
+# do) keeps its asserts, and one that doesn't keeps them out, as before. gcc decides it from the command line,
+# where the program's own flags are, which CMake can't see when it writes the compile: -DDEBUG, -D DEBUG and
+# -DDEBUG=<value> each leave NDEBUG out (measured with GCC 14.3).
+
+%rename cc1 janus_assert_old_cc1
+*cc1:
+%(janus_assert_old_cc1) %{!DDEBUG:%{!DDEBUG=*:-DNDEBUG}}
+
+%rename cc1plus janus_assert_old_cc1plus
+*cc1plus:
+%(janus_assert_old_cc1plus) %{!DDEBUG:%{!DDEBUG=*:-DNDEBUG}}

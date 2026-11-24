@@ -4,9 +4,9 @@ Name:         examples.py
 Description:  A compile test: takes libyaul-examples, rebrands them to Janus, writes a CMakeLists.txt
               for each from its Makefile, and builds each one against an installed Janus, one at a time,
               reporting a table.
-Version:      0.3.2
+Version:      0.4.0
 Created:      20-11-2026
-Modified:     23-11-2026
+Modified:     24-11-2026
 Author:       Sebastian Toyos
 
 The examples are 47 Saturn programs written for libyaul; Janus is libyaul renamed in this repository
@@ -24,6 +24,8 @@ column:
                         from VBLANK-IN's handler, so a program only calls smpc_peripheral_process()
     #171                render_start() dropped: it was empty, render_end() resets the frame, and Janus
                         keeps no empty libyaul functions (#113)
+    #48                 <malloc.h> included where memalign is called: Janus's C library is picolibc's,
+                        which declares memalign there, not in <stdlib.h> as libyaul's did
 
 What the table says of each example:
     built               it built, down to its disc image
@@ -57,17 +59,25 @@ HDR_EXT = (".h", ".hpp", ".hxx")
 # libyaul programs call these functions and Janus does not have them by decision, not by omission; the
 # rebrand step adapts the sources the way a program ported to Janus would be changed, and only a line
 # that is exactly the call is removed, so any other form of the call still fails to compile and gets seen.
-# Each entry is (issue, pattern over the file's bytes, what was dropped).
+# Each entry is (issue, pattern over the file's bytes, what replaces it, what was changed). #48's adds a line
+# instead: <malloc.h> before the <stdlib.h> of a file that calls memalign after it (fibers).
 JANUS_API = [
-	("#97", re.compile(rb"^[ \t]*smpc_peripheral_intback_issue\(\);[ \t]*\r?\n", re.M),
+	("#97", re.compile(rb"^[ \t]*smpc_peripheral_intback_issue\(\);[ \t]*\r?\n", re.M), b"",
 		"smpc_peripheral_intback_issue() dropped: Janus sends the INTBACK itself in VBLANK-IN"),
-	("#171", re.compile(rb"^[ \t]*render_start\(\);[ \t]*\r?\n", re.M),
+	("#171", re.compile(rb"^[ \t]*render_start\(\);[ \t]*\r?\n", re.M), b"",
 		"render_start() dropped: libmic3d has none since #113, render_end() resets the frame"),
+	("#48", re.compile(rb"^(#include <stdlib\.h>[ \t]*(\r?\n))(?=[\s\S]*\bmemalign\b)", re.M), rb"#include <malloc.h>\2\1",
+		"<malloc.h> included for memalign: picolibc declares it there, libyaul's <stdlib.h> did"),
 ]
 
 # Each entry is a failure whose cause is understood and has its own issue: name -> (issue, a piece of text
-# its log has). Empty since #98 (a C++ program links with gcc) let c++ and gamemath build, 21-11-2026.
+# its log has). Empty from #98 (a C++ program links with gcc, 21-11-2026) to #48's picolibc (24-11-2026): a
+# program with its own specs or linker script links no libc and has no thread-local blocks (#188), and
+# gamemath sets libyaul's own stdout's write function, which picolibc's FILE doesn't have (#189).
 KNOWN = {
+	"netlink-template": ("#188", "undefined reference to `___master_tls'"),
+	"overlay": ("#188", "undefined reference to `___master_tls'"),
+	"gamemath": ("#189", "'__stdout_FILE' was not declared in this scope"),
 }
 
 # A Makefile that stops make on its first line, outside any ifeq: upstream turned the example off
@@ -203,9 +213,9 @@ def cmake_quote(s):
 	return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-# Rewrites each example under src in place for the API Janus dropped (JANUS_API); returns example -> the
+# Rewrites each example under src in place for the API Janus changed (JANUS_API); returns example -> the
 # sorted issues applied in it, for the table's Janus API column. Files are read and written as bytes, so no
-# line ending and no byte that isn't a removed line changes.
+# line ending and no byte but the lines an entry matches changes.
 def adapt_janus_api(src):
 	src = Path(src)
 	applied = {}
@@ -216,8 +226,8 @@ def adapt_janus_api(src):
 				continue
 			data = path.read_bytes()
 			adapted = data
-			for issue, pattern, _ in JANUS_API:
-				adapted, count = pattern.subn(b"", adapted)
+			for issue, pattern, replacement, _ in JANUS_API:
+				adapted, count = pattern.subn(replacement, adapted)
 				if count:
 					issues.add(issue)
 			if adapted != data:

@@ -7,7 +7,7 @@
 #               script (SH_SPECS); saturn_add_asset(): a source asset the build converts into the program.
 # Version:      0.7.0
 # Created:      17-11-2026
-# Modified:     23-11-2026
+# Modified:     24-11-2026
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -161,7 +161,16 @@ set(SATURN_PROGRAM_FLAGS_CXX
 # on the program as its first own options, and what the program adds after that call comes after them. A
 # global property, as the three above (#99). libjanus's own flags are a property of their own: a program with
 # its own SPECS doesn't get them (#90), and one without gets them where it always had them.
+# -D_DEFAULT_SOURCE goes with -std: -std=c11 and -std=c++17 define __STRICT_ANSI__, under which picolibc's
+# headers hide what isn't ISO C (strdup, strlcpy...), which libyaul's headers gave a program (#48).
+# -idirafter the toolchain's include folder is for clangd, not GCC (#48): the C library's headers are picolibc's
+# there now, not Janus's in its stage or install, and clangd, parsing as i386, knows no folder of GCC's.
+# GCC already searches it and drops the copy (gcc -v: the same search list in C and C++), and CMake leaves a
+# compile option on the line where it takes an implicit include folder off it (Janus installed into the
+# toolchain's own folder: its -isystem was gone, and with it janus.h, for clangd).
 set_property(GLOBAL PROPERTY SATURN_PROGRAM_COMPILE_OPTIONS
+	-D_DEFAULT_SOURCE
+	"-idirafter${SATURN_TOOLCHAIN}/sh2eb-elf/include"
 	"$<$<COMPILE_LANGUAGE:C,ASM>:-std=c11;-Wbad-function-cast>"
 	"$<$<COMPILE_LANGUAGE:CXX>:${SATURN_PROGRAM_FLAGS_CXX}>"
 	${SATURN_PROGRAM_FLAGS})
@@ -296,10 +305,13 @@ function(_saturn_program caller name)
 	endforeach()
 	# Janus's compile options as the program's first own ones: what the caller adds to it after this call
 	# comes after them on the compile line, so its own -O wins (#100). With its own specs, the specs are its
-	# compile, as in make, and libjanus's flags stay out (docs/decisions.md).
+	# compile, as in make, and libjanus's flags stay out (docs/decisions.md). Either way janus-assert.specs comes
+	# last: NDEBUG unless the program defines DEBUG, which keeps its asserts on and off as libyaul's assert.h did
+	# (#48, the file says why).
 	get_property(_options GLOBAL PROPERTY SATURN_PROGRAM_COMPILE_OPTIONS)
+	set(_assert_specs "-specs=${CMAKE_CURRENT_FUNCTION_LIST_DIR}/janus-assert.specs")
 	if(arg_SPECS)
-		target_compile_options(${name} PRIVATE "${_options}" "-B${SATURN_JANUS_STAGE}/lib" ${_specs})
+		target_compile_options(${name} PRIVATE "${_options}" "-B${SATURN_JANUS_STAGE}/lib" ${_specs} ${_assert_specs})
 		if(_spec_files)
 			# A changed specs file compiles the program again, and links it again.
 			set_property(SOURCE ${arg_SOURCES} APPEND PROPERTY OBJECT_DEPENDS ${_spec_files})
@@ -308,7 +320,7 @@ function(_saturn_program caller name)
 	else()
 		get_property(_janus_flags GLOBAL PROPERTY SATURN_PROGRAM_JANUS_FLAGS)
 		target_compile_options(${name} PRIVATE "${_options}" "${_janus_flags}" "-B${SATURN_JANUS_STAGE}/lib"
-			-specs=janus.specs)
+			-specs=janus.specs ${_assert_specs})
 		set(_specs -specs=janus.specs)
 	endif()
 

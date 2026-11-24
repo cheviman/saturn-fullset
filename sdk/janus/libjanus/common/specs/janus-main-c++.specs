@@ -5,5 +5,7 @@
 *endfile:
 
 
+# The same group as janus-main.specs' (#48): this file comes after it on a C++ program's link, and a lib spec
+# here replaces that one, so `-ljanus -lgcc` alone left picolibc out ("undefined reference to `__init_tls'").
 *lib:
--ljanus -lgcc
+--start-group -ljanus -lc -lm -lgcc --end-group

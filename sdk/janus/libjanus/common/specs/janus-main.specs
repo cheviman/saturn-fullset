@@ -4,5 +4,7 @@ crt0%O%s init%O%s
 *endfile:
 
 
+# A group (#48): picolibc's libc calls Janus's malloc, _exit and __assert_func, and Janus calls picolibc's
+# memcpy, printf and the rest, so neither archive can come wholly before the other.
 *lib:
--ljanus -lgcc
+--start-group -ljanus -lc -lm -lgcc --end-group
