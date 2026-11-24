@@ -6,7 +6,10 @@ nothing twice. It is in [`janus-build-scripts`](janus-build-scripts/README.md):
 libyaul-build-scripts at commit 10cc8fb (22-02-2026), renamed for Janus, whose only change to the
 configurations is the bug report URL the tools print
 (https://github.com/cheviman/saturn-fullset/issues). crosstool-ng is a submodule at
-`janus-build-scripts/crosstool-ng`, pinned to the commit libyaul-build-scripts pins (70c2b00).
+`janus-build-scripts/crosstool-ng`, pinned to its release 1.29.0 (d7a90ff1), not to the commit
+libyaul-build-scripts pins (70c2b00): picolibc 1.8.10 and later need it (#48). With the
+configurations unchanged, the SDK's 245 program binaries (81 discs' A.BIN and IP.BIN, and every `.bin`)
+came out identical byte for byte with either, `sh2eb-elf` and `m68k-elf` (24-11-2026, Linux).
 
 | piece | version | from |
 |---|---|---|
@@ -175,11 +178,12 @@ and .dll of the toolchain). The Windows toolchain is about 108 MB.
 Then the toolchain goes to `%USERPROFILE%\.local\x-tools\m68k-elf`.
 
 **Don't regenerate these configurations with `ct-ng olddefconfig` or `menuconfig`.** The crosstool-ng the
-submodule pins (70c2b00, 1.27.0) has neither GCC 14.3.0 nor binutils 2.44 among its versions: the
-configurations carry them as text (libyaul-build-scripts wrote them with a newer crosstool-ng,
-1.27.0.68_b286f6b), and `ct-ng build` uses them as they are, which is how `sh2eb-elf` 14.3.0 was built. Run
-through `olddefconfig`, they come back as GCC 14.2.0 and binutils 2.43.1 (tried, 21-11-2026). A change to
-them is made in the text, as the four above were.
+submodule pins (1.29.0) doesn't have GCC 14.3.0 among its versions (it has 14.4.0): the configurations carry
+it as text (libyaul-build-scripts wrote them with crosstool-ng 1.27.0.68_b286f6b), and `ct-ng build` uses
+them as they are, which is how `sh2eb-elf` 14.3.0 was built. Run through `olddefconfig`, they come back as
+GCC 14.4.0 (tried, 24-11-2026; with the 1.27.0 pinned before, GCC 14.2.0 and binutils 2.43.1, 21-11-2026).
+A change to them is made in the text, as the four above were; `olddefconfig` on a copy is how to see which
+symbols a change brings, to copy over by hand.
 
 The check it passed (21-11-2026): on Windows with only CMake and Ninja, `sdk/tests/m68k_counter.py` builds
 the 68000 test program with it and the program runs in htmlsaturn (sdk/README.md). An LTO object of it
