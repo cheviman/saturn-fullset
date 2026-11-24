@@ -583,6 +583,23 @@ three checks must fail.
 python3 sdk/tests/cxx_runtime.py build/sdk
 ```
 
+An existing C library builds against Janus as it is and its own tests pass (#48): cJSON (MIT), at the commit the
+submodule [`tests/cjson/cJSON`](tests/cjson) pins (v1.7.19; `git submodule update --init sdk/tests/cjson/cJSON`).
+Its Unity suite is one disc per test program, as cJSON's own CMake makes one executable per test, with Janus's
+flags, and Unity's report goes out through `printf` and `--sci-out`. It exercises `strtod`, `sprintf`'s `%1.15g`
+and `%1.17g`, `sscanf`, `localeconv`, libm and `malloc`. Every test passes but one, which the check expects:
+`print_number_should_print_positive_reals` wants glibc's `3.1415926535897931` for `%1.17g`, and picolibc prints
+the shortest digits that read back as the same double, `3.141592653589793`
+([`../docs/decisions.md`](../docs/decisions.md)). `parse_examples` and `json_patch_tests` read their inputs with
+`fopen` and are left out until a program can open a file on the disc (#195). The discs put the master's stack at
+the top of low work RAM, because `misc_tests` nests calls 10,000 deep, more than the default stack holds (#194).
+The control wraps `strtod` so that every number cJSON reads comes back one more, and must fail `parse_number` as
+the same control fails it on the host.
+
+```
+python3 sdk/tests/cjson.py build/sdk
+```
+
 ### clangd
 
 A new project works in any editor that speaks clangd, with nothing to set in the editor: the preset

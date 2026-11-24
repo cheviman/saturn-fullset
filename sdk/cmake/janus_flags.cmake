@@ -25,6 +25,9 @@ endforeach()
 # refuse a freestanding compile ("This header is not available in freestanding mode", #48). -std=c11 and
 # -std=c++17 define __STRICT_ANSI__, under which picolibc's headers hide what isn't ISO C (strdup, strlcpy,
 # strtok_r, memalign...), all of which libyaul's own headers gave: _DEFAULT_SOURCE shows them again.
+# No -ffast-math (env.mk's, and janus.specs' cc1, had it): under -ffinite-math-only GCC folds isnan() and
+# isinf() to 0, and cJSON's own suite failed on it (#48, step 5); the SH-2 has no FPU, so every float is a
+# libgcc call either way, and no program the SDK builds changed without it (docs/decisions.md).
 set(LIBJANUS_FLAGS_SHARED
 	-D_DEFAULT_SOURCE
 	-flto
@@ -42,7 +45,6 @@ set(LIBJANUS_FLAGS_SHARED
 	-Wshadow
 	-Wunused
 	-fdelete-null-pointer-checks
-	-ffast-math
 	-fmerge-all-constants
 	-fstrict-aliasing
 	-pedantic

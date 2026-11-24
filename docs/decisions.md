@@ -239,6 +239,41 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   function-local static safe when both CPUs reach it first at once. Not a runtime fault but worth knowing:
   calling a pure virtual function is undefined, and GCC is free to turn a call it can see through into
   anything (with LTO and no `__cxa_pure_virtual` it wrote 0 in the slot).
+- **Programs and libjanus compile without `-ffast-math`** (Sebas, 24-11-2026, #48 step 5), which libyaul's
+  `env.mk` and `yaul.specs` gave both, and `janus_flags.cmake`, `env.mk` and `janus.specs`' cc1 still had. Under
+  `-ffinite-math-only` GCC takes every value as finite and folds `isnan()` and `isinf()` to 0: cJSON's
+  `cjson_get_number_value_should_get_a_number` failed on the native emulator (`Expected NaN Was 0`, Unity's
+  `TEST_ASSERT_DOUBLE_IS_NAN` on the `NAN` cJSON returns) and passed with `-fno-fast-math`. The SH-2 has no FPU,
+  so every `float` and `double` operation is a libgcc call with or without it. Measured on Linux: the SDK built
+  twice from one tree (samples and tests on), with and without it in both `janus_flags.cmake` and `janus.specs`,
+  gives the same 85 `.bin` files byte for byte; only the 7 libraries differ, whose LTO objects carry the options,
+  which shows the change reached the compile. A program that wants it adds `-ffast-math` to its own compile options.
+- **`printf`'s floating point is picolibc's, which prints the shortest digits that read back as the same value,
+  then zeros** (Sebas, 24-11-2026, #48 step 5), not the exact decimal expansion glibc prints. picolibc's
+  `io-float-exact` (on in our build: `__IO_FLOAT_EXACT` in `picolibc.h`) is Ryu's shortest conversion limited to
+  the precision asked for; its documentation promises that 17 digits read back exactly, and its own suite expects
+  `%.18f` of pi to be `3.141592653589793000` under `__PICOLIBC__` and `3.141592653589793116` elsewhere
+  (`test/libc-testsuite/snprintf.c`). C11 7.21.6.1p13 only recommends ("should") a correctly rounded result up to
+  `DECIMAL_DIG` digits. So cJSON's `print_number_should_print_positive_reals`, written against glibc, fails:
+  `%1.17g` of pi is `3.141592653589793`, not `3.1415926535897931`; cJSON prints that only after `%1.15g` didn't
+  read back, and the text still reads back as the same double, which is what cJSON's printing is for. The
+  alternatives were worse: `io-float-exact=false` gives digits from floating-point arithmetic with no
+  round-trip at all, and an exact engine (Ryu's `d2fixed`) is not in picolibc. `sdk/tests/cjson.py` expects that
+  line.
+- **cJSON's own suite is the C library's test** (24-11-2026, #48 step 5): cJSON v1.7.19 (c859b25), a submodule in
+  `sdk/tests/cjson/cJSON`, unchanged, its Unity suite one disc per test program as its CMake makes one executable
+  per test, with Janus's flags and the definitions cJSON's CMake gives by default (`ENABLE_LOCALES` among them:
+  `localeconv`). On the Linux host (gcc, cJSON's own CMake) all 21 programs pass, one test ignored
+  (`TEST_IGNORE`). `parse_examples` and `json_patch_tests` read their inputs with `fopen`, which Janus can't serve
+  (satdisc's ISO 9660 Level 1 names, and no `open`/`read`), and are left out (#195). The discs put the master's
+  stack at the top of low work RAM (`0x00300000`): `misc_tests` nests `parse_value` 1,000 deep and
+  `cJSON_Duplicate_rec` 10,000 deep, about 280 KB, and on the default 8.5 KB stack it wrote over the vector table
+  (#194). The expected text is built from each test's `RUN_TEST` lines (a test that passes prints the line of its
+  `RUN_TEST`), the host's `IGNORE` line and the `%1.17g` line above; only Unity's lines are compared, as some
+  tests print text of their own. The control wraps `strtod` (`--wrap=strtod`) to give back one more than it
+  read, and fails `parse_number`'s five value checks with exactly the lines the same control prints on the host.
+  `parse_hex4` runs through all 65,536 values before it prints, so its last line leaves at frame 1464; the
+  others are done by frame 961.
 - **The 2D layer is a Janus library, `liblayer2d`** (21-11-2026, #121), in `sdk/janus` beside libtga
   and libmic3d: listed in Janus's `Makefile` `PROJECTS` with its own `build-files.mk`, so
   `libjanus.cmake` builds it as it builds theirs (`janus_layer2d`), a program takes it with
