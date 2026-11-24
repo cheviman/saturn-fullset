@@ -1,0 +1,219 @@
+#!/usr/bin/env python3
+"""
+Name:         cxx_runtime.py
+Description:  The C++ runtime test (#48, step 4) on the native emulator: runs the test disc and its control with
+              --sci-out and compares what each CPU wrote with what main.cxx must write.
+Version:      0.1.0
+Created:      24-11-2026
+Modified:     24-11-2026
+Author:       Sebastian Toyos
+
+Why it is built this way (issue #48, step 4): the expected text comes from the standard and GCC's manual as
+main.cxx's comments say, never from the emulator. The control proves the checks of the constructors fail when
+the constructors don't run: the -1 in .ctors.00000 stops crtend's walk before the default-priority constructors,
+so the first three checks must fail and ~Global prints 0.
+The first draft of this script was the local worker's, reviewed.
+
+The discs are either built from sdk/tests/cxx_runtime (the reference build of the sdk gives the toolchain and the
+settings, as stdio.py does) or taken from --discs. The emulator is the native one (saturn_headless),
+as --sci-out is its option; htmlsaturn has no such option and stays as it is.
+
+    py sdk/tests/cxx_runtime.py [reference] [--discs DIR] [--emulator native|htmlsaturn|PATH]
+        [--config INI] [--bios us|eur|jp|PATH] [--bios-dir DIR] [--keep <folder>]
+"""
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import framecheck
+from sci_out import parse_sci_out, read_cache
+
+
+# SDK discs reach the program around frame 664 with the US BIOS, so 1000 leaves little room; the output ends a few
+# frames after.
+FRAMES = 1200
+
+# These must match main.cxx.
+MASTER = (
+	b"ok ctor priority\n"
+	b"ok static object\n"
+	b"ok constructor attribute\n"
+	b"ok local static\n"
+	b"ok new delete\n"
+	b"ok sized array delete\n"
+	b"ok aligned new\n"
+	b"ok nothrow new\n"
+	b"ok vector\n"
+	b"ok string\n"
+	b"main returns\n"
+	b"~Global 42\n"
+	b"destructor\n"
+)
+
+MASTER_CONTROL = (
+	b"FAIL ctor priority: 1 of 3 ran, first 1\n"
+	b"FAIL static object: value 0\n"
+	b"FAIL constructor attribute\n"
+	b"ok local static\n"
+	b"ok new delete\n"
+	b"ok sized array delete\n"
+	b"ok aligned new\n"
+	b"ok nothrow new\n"
+	b"ok vector\n"
+	b"ok string\n"
+	b"main returns\n"
+	b"~Global 0\n"
+	b"destructor\n"
+)
+
+SLAVE = b"pure virtual: calling\nterminate\n"
+
+EXPECTED = {
+	"cxx_runtime.cue": (MASTER, SLAVE),
+	"cxx_runtime_control.cue": (MASTER_CONTROL, SLAVE),
+}
+
+
+def check_cpu(lines, disc, cpu, expected):
+	"""The lines for a CPU in a disc: the bytes must match expected. True when it failed."""
+	cpu_lines = [(f, c, b) for (f, c_cpu, c, b) in lines if c_cpu == cpu]
+	if not cpu_lines:
+		print(f"FAIL {disc} {cpu}: no {cpu} lines")
+		return True
+
+	got = bytes(b for (_, _, b) in cpu_lines)
+	if got != expected:
+		print(f"FAIL {disc} {cpu}")
+		exp_lines = expected.decode("latin-1").split("\n")
+		got_lines = got.decode("latin-1").split("\n")
+		for n in range(max(len(exp_lines), len(got_lines))):
+			e = exp_lines[n] if n < len(exp_lines) else None
+			g = got_lines[n] if n < len(got_lines) else None
+			if e != g:
+				print(f"  line {n + 1}: expected {e!r}, got {g!r}")
+		return True
+
+	print(f"ok {disc} {cpu}")
+	return False
+
+
+def main():
+	parser = argparse.ArgumentParser(description="The C++ runtime test (#48, step 4) on the native emulator.")
+	parser.add_argument("reference", nargs="?", help="the reference build of the sdk (its CMakeCache.txt)")
+	parser.add_argument("--discs", metavar="DIR", help="take cxx_runtime.cue and cxx_runtime_control.cue from DIR and build nothing")
+	parser.add_argument("--keep", metavar="FOLDER", help="run in this folder and keep it")
+	framecheck.add_emulator_args(parser)
+	args = parser.parse_args()
+
+	if not args.reference and not args.discs:
+		parser.print_usage(sys.stderr)
+		print("cxx_runtime.py: error: one of reference or --discs is required", file=sys.stderr)
+		return 2
+
+	keep = Path(args.keep).resolve() if args.keep else None
+	try:
+		run = framecheck.resolve_run(args)
+	except ValueError as e:
+		print(f"cxx_runtime.py: {e}")
+		return 2
+	print(f"emulator: {run}")
+
+	if run.kind != "native":
+		print("cxx_runtime.py: --sci-out is the native emulator's (saturn_headless, #149); htmlsaturn stays as it is", file=sys.stderr)
+		return 2
+
+	base = keep if keep else Path(tempfile.mkdtemp(prefix="janus-cxx_runtime-"))
+	base.mkdir(parents=True, exist_ok=True)
+	try:
+		discs = {}
+		if args.discs:
+			dirs = Path(args.discs).resolve()
+			for name in ("cxx_runtime.cue", "cxx_runtime_control.cue"):
+				p = dirs / name
+				if not p.is_file():
+					print(f"FAIL: {p} not found")
+					return 1
+				discs[name] = p
+		else:
+			build = Path(args.reference).resolve()
+			cache = build / "CMakeCache.txt"
+			if not cache.is_file():
+				print(f"not found: {cache}")
+				return 1
+			entries = read_cache(cache)
+
+			for name in ("CMAKE_HOME_DIRECTORY", "CMAKE_TOOLCHAIN_FILE", "CMAKE_GENERATOR"):
+				if not entries.get(name):
+					print(f"FAIL: {name} not in CMakeCache.txt")
+					return 1
+			sdk = Path(entries["CMAKE_HOME_DIRECTORY"])
+			project = Path(__file__).resolve().parent / "cxx_runtime"
+
+			cmake = os.environ.get("CMAKE") or entries.get("CMAKE_COMMAND") or "cmake"
+
+			configure = [cmake, "-S", str(project), "-B", str(base / "build"),
+				"-G", entries["CMAKE_GENERATOR"],
+				"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],
+				f"-DSATURN_SDK={sdk.as_posix()}",
+				"-DSATURN_BUILD_SAMPLES=OFF"]
+			for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
+				if entries.get(name):
+					configure.append(f"-D{name}={entries[name]}")
+
+			for cmd in (configure, [cmake, "--build", str(base / "build")]):
+				r = subprocess.run(cmd, capture_output=True, text=True)
+				if r.returncode:
+					print(f"FAIL: {' '.join(cmd)} (exit {r.returncode})\n{r.stdout[-4000:]}\n{r.stderr[-4000:]}")
+					return 1
+
+			for name in ("cxx_runtime.cue", "cxx_runtime_control.cue"):
+				p = base / "build" / name
+				if not p.is_file():
+					print(f"FAIL: {p} was not built")
+					return 1
+				discs[name] = p
+
+		failed = False
+		for name, cue in discs.items():
+			out_file = base / f"{Path(name).stem}-sci-out.txt"
+			cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file)]
+			r = subprocess.run(cmd, capture_output=True, text=True)
+			if r.returncode != 0:
+				print(f"FAIL: {name}: exit {r.returncode}\n{r.stderr[-2000:]}")
+				failed = True
+				continue
+			if not out_file.is_file():
+				print(f"FAIL: {name}: {out_file} was not written")
+				failed = True
+				continue
+
+			try:
+				lines = parse_sci_out(out_file)
+			except ValueError as e:
+				print(f"FAIL {name}: {e}")
+				failed = True
+				continue
+
+			disc = Path(name).stem
+			master_exp, slave_exp = EXPECTED[name]
+			if check_cpu(lines, disc, "master", master_exp):
+				failed = True
+			if check_cpu(lines, disc, "slave", slave_exp):
+				failed = True
+
+		if failed:
+			return 1
+		print("cxx_runtime: the constructors, new and delete, <vector>, <string>, the destructors and terminate behave as the standard says, and the control's constructors don't run")
+		return 0
+	finally:
+		if not keep:
+			shutil.rmtree(base, ignore_errors=True)
+
+
+if __name__ == "__main__":
+	sys.exit(main())

@@ -6,9 +6,9 @@ Description:  A program is linked again when libjanus.a, one of libjanus's start
               inputs of the link, which they are not by default: gcc finds them through -B and -L folders, so
               CMake knows none of them, and the program keeps its old bytes while the archive it was linked
               against has changed. sdk/cmake/saturn.cmake ties the link to them with LINK_DEPENDS.
-Version:      0.3.0
+Version:      0.3.1
 Created:      21-11-2026
-Modified:     21-11-2026
+Modified:     24-11-2026
 Author:       Sebastian Toyos
 
 Why both directions: a test that only checks that a changed libjanus.a links the program again passes when
@@ -27,8 +27,8 @@ ninja's own "no work to do." line to know nothing was rebuilt.
 
 --control unlinked removes the LINK_DEPENDS lines from the sdk copy, so the test builds without the fix and
 must FAIL at the libjanus step: the run would pass on a tree where something else was linking the programs.
---control startfiles leaves libjanus.a in LINK_DEPENDS but removes the start files (crt0.o, init.o,
-c++-support.o), so the libjanus steps still pass and only the init.o step must FAIL.
+--control startfiles leaves libjanus.a in LINK_DEPENDS but removes the start files (crt0.o, init.o),
+so the libjanus steps still pass and only the init.o step must FAIL.
 --control libraries removes only the LIBRARIES archive's LINK_DEPENDS line, so the libjanus steps still pass
 and the libtga step must FAIL.
 """
@@ -42,7 +42,7 @@ from pathlib import Path
 
 
 # sdk/cmake/saturn.cmake: the two LINK_DEPENDS lines the fix adds, one for libjanus's stage files
-# (crt0.o, init.o, c++-support.o, libjanus.a) and one per LIBRARIES archive. Removing both from the sdk copy
+# (crt0.o, init.o, libjanus.a) and one per LIBRARIES archive. Removing both from the sdk copy
 # builds the program as CMake saw it before the fix, so the libjanus step must then fail.
 CONTROL_LINES = (
 	"\tset_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS ${_stage_files})\n",
@@ -50,10 +50,10 @@ CONTROL_LINES = (
 )
 
 # sdk/cmake/saturn.cmake: the line that lists the stage files LINK_DEPENDS ties the link to, and what
-# --control startfiles puts in its place: the start files (crt0.o, init.o, c++-support.o) left out and
+# --control startfiles puts in its place: the start files (crt0.o, init.o) left out and
 # libjanus.a kept, so the libjanus steps still pass and the init.o step must FAIL.
 CONTROL_START = (
-	"\tforeach(_file IN ITEMS crt0.o init.o c++-support.o libjanus.a)\n",
+	"\tforeach(_file IN ITEMS crt0.o init.o libjanus.a)\n",
 	"\tforeach(_file IN ITEMS libjanus.a)\n",
 )
 

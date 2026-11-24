@@ -205,6 +205,40 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   (`printf` with `%d %f`) in `--sci-out`, byte for byte, every character 29,440 cycles after the one before;
   the control, each CPU clearing TE first, sends nothing. //? Which SH-2's TxD reaches a connector on the
   Saturn's board isn't known here: the emulator shows both.
+- **A program starts and ends through GCC's start files, and its C++ runtime is libsupc++ and libstdc++**
+  (24-11-2026, #48 step 4); `c++-support.cxx` is gone. The toolchain's GCC is built with
+  `--disable-initfini-array` (`gcc -v`): constructors and destructors go in `.ctors` and `.dtors` (`.ctors.N`
+  with a priority, N = 65535 less it), and GCC's own runtime for them is crtstuff, so `janus-main.specs`
+  links `crt0 crti crtbegin init ... crtend crtn` (crt0 first: the BIOS jumps to the program's first byte),
+  `janus-c++.x` lays the lists out as GNU ld's default script does (crtbegin's -1, the default `.ctors`, the
+  sorted `.ctors.*`, crtend's 0), and `__sys_init` calls `atexit(_fini)` and then `_init`, as newlib's crt0
+  does. c++-support's own walk had `.ctors.*` before `.ctors`, so a `constructor(101)` ran after the default
+  ones, and it was linked into C++ programs only, so a C program's `constructor` functions never ran.
+  crtbegin's `frame_dummy` registers `.eh_frame` with libgcc's unwinder: libsupc++ throws inside itself
+  (operator new's `bad_alloc`, which the `std::nothrow` form catches, new_opnt.cc) though programs compile
+  with `-fno-exceptions`. `janus.x` keeps `.eh_frame` (`KEEP`, as GNU's script does: nothing points at an
+  FDE, and `--gc-sections` had dropped them all, so the nothrow `new` that failed never returned) and places
+  `.gcc_except_table` and the `.got.plt` crti's `_init` asks for (it loads r12 from
+  `_GLOBAL_OFFSET_TABLE_`). picolibc, though, is built with `__INIT_FINI_ARRAY`: its `exit` runs
+  `__libc_fini_array` alone, and the `atexit` functions are one entry of that array (`.fini_array_onexit`),
+  which `janus.x` didn't lay out, so since step 2 `exit` ran no `atexit` function at all; `janus.x` now
+  gives it `__fini_array_start`/`__fini_array_end` around that section, and the link stops on any
+  `.init_array` or `.fini_array`, which nothing here would run. GCC refers to `__cxa_pure_virtual`
+  weakly from every vtable with a pure slot ("if no definition is available, resolve references to NULL",
+  gcc/cp/decl.cc), which takes no object out of an archive: `janus-main-c++.specs` passes
+  `-u ___cxa_pure_virtual`, or a pure virtual call jumps to address 0, the BIOS (measured). libsupc++'s
+  emergency pool for exceptions is `malloc`ed by a constructor: 4 objects without threads (`Thread model:
+  single`), about a kilobyte. Measured with `sdk/tests/cxx_runtime` on the native emulator: priorities in
+  order, a global object and a `constructor` function run, a function-local static made once, `new`/`delete`,
+  1,000 sized `delete[]` of 1,000 objects (4 MB, more than work RAM: c++-support's sized `delete[]` freed
+  nothing), a 64-byte-aligned `new`, a failing nothrow `new` that returns `nullptr`, `<vector>`, `<string>`,
+  `~Global` and then `destructor(101)` after `main` returns, and on the slave a pure virtual call that reaches
+  the `std::set_terminate` handler; the control, a -1 in `.ctors.00000` that stops crtend's walk before the
+  default constructors, fails the three checks of them. Programs keep libyaul's `-fno-threadsafe-statics`
+  and `-fno-use-cxa-atexit`: with one thread model the guards would lock nothing anyway, and neither makes a
+  function-local static safe when both CPUs reach it first at once. Not a runtime fault but worth knowing:
+  calling a pure virtual function is undefined, and GCC is free to turn a call it can see through into
+  anything (with LTO and no `__cxa_pure_virtual` it wrote 0 in the slot).
 - **The 2D layer is a Janus library, `liblayer2d`** (21-11-2026, #121), in `sdk/janus` beside libtga
   and libmic3d: listed in Janus's `Makefile` `PROJECTS` with its own `build-files.mk`, so
   `libjanus.cmake` builds it as it builds theirs (`janus_layer2d`), a program takes it with

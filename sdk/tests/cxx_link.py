@@ -3,15 +3,17 @@
 Name:         cxx_link.py
 Description:  A C++ program links with sh2eb-elf-gcc, the specs in build.post.bin.mk's order, and no library
               g++ adds; a C program links the same way it always did.
-Version:      0.1.0
+Version:      0.2.0
 Created:      20-11-2026
-Modified:     20-11-2026
+Modified:     24-11-2026
 Author:       Sebastian Toyos
 
 Why it checks the link line: CMake links a target with the compiler of the language with the highest linker
 preference among its sources, so a program with a C++ source was linked with g++, which adds -lstdc++ and -lm,
-and the toolchain has neither (#98). libjanus's build.pre.mk and build.post.bin.mk link every program with gcc,
-and take the C++ start file from janus-main-c++.specs for .cxx, .cpp, .cc and .C sources. The C program is the
+and the toolchain had neither (#98). It has both since #48, and libstdc++ goes in janus-main-c++.specs' group
+with libjanus and picolibc, which it calls and which call it back: one g++ adds after everything is outside it.
+libjanus's build.pre.mk and build.post.bin.mk link every program with gcc, and take janus-main-c++.specs for
+.cxx, .cpp, .cc and .C sources. The C program is the
 control, whose link line was right before the fix, so a failure on the C++ ones is not the test reading the
 line wrong.
 
@@ -37,8 +39,8 @@ from pathlib import Path
 C_SPECS = ["janus.specs", "janus-stage.specs", "janus-main.specs"]
 CXX_SPECS = C_SPECS + ["janus-main-c++.specs"]
 
-# new and delete need c++-support's operator new and delete, the pure virtual function its __cxa_pure_virtual,
-# and the global object a constructor; there is no libstdc++ to give them.
+# new and delete need operator new and delete, the pure virtual function __cxa_pure_virtual, both libsupc++'s
+# (in libstdc++, janus-main-c++.specs), and the global object a constructor, which crtend.o's walk of .ctors runs.
 CXX_PROGRAM = """\
 struct shape {
 \tvirtual ~shape() {}
@@ -196,7 +198,7 @@ def main():
 
 				libraries = re.findall(r'(?<!\S)-l(?:stdc\+\+|supc\+\+|m)(?!\S)', line)
 				if libraries:
-					problems.append(f"FAIL: {program}: the link line asks for {' '.join(libraries)}, which the toolchain doesn't have")
+					problems.append(f"FAIL: {program}: the link line asks for {' '.join(libraries)}, outside janus-main-c++.specs' group")
 
 				if problems:
 					failed = True

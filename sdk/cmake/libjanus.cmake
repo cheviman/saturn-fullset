@@ -130,8 +130,8 @@ foreach(_dir IN LISTS _libjanus_include_dirs)
 	target_include_directories(janus_support PRIVATE "${_libjanus_src_root}/${_dir}")
 endforeach()
 
-# Stage objects: copy each support object to its stem name (crt0.o, init.o, c++-support.o),
-# as libjanus's specs files expect.
+# Stage objects: copy each support object to its stem name (crt0.o, init.o), as libjanus's specs
+# files expect.
 set(_stage_outputs "")
 foreach(_src IN LISTS LIBJANUS_SUPPORT_SRCS_FULL)
 	get_filename_component(_stem "${_src}" NAME_WE)
@@ -146,7 +146,7 @@ add_custom_command(
 		-P "${CMAKE_CURRENT_LIST_DIR}/libjanus_stage_objects.cmake"
 	DEPENDS $<TARGET_OBJECTS:janus_support>
 	# No COMMAND_EXPAND_LISTS: it would split "-DOBJECTS=a;b;c" into three arguments, and cmake -P would
-	# get only the first object (crt0), leaving init.o and c++-support.o out of the stage.
+	# get only the first object (crt0), leaving init.o out of the stage.
 	VERBATIM
 )
 add_custom_target(janus_stage ALL DEPENDS ${_stage_outputs})

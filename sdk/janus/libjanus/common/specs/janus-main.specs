@@ -1,8 +1,13 @@
 *startfile:
-crt0%O%s init%O%s
+crt0%O%s crti%O%s crtbegin%O%s init%O%s
 
+# GCC's own start-up (#48): crti and crtn open and close _init and _fini (.init and .fini), crtbegin and crtend
+# put the ends on the .ctors and .dtors lists (-1 and 0) and their walks into _init and _fini, crtbegin
+# registers the .eh_frame tables with libgcc's unwinder (frame_dummy), whose search libsupc++'s throws need
+# (nothrow new catches its own bad_alloc), and defines __dso_handle. __sys_init calls _init and leaves _fini
+# to exit (init.c). crt0 stays first: the BIOS jumps to the program's first byte.
 *endfile:
-
+crtend%O%s crtn%O%s
 
 # A group (#48): picolibc's libc calls Janus's malloc, _exit and __assert_func, and Janus calls picolibc's
 # memcpy, printf and the rest, so neither archive can come wholly before the other.
