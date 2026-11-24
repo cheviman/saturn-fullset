@@ -98,7 +98,6 @@ SH_CFLAGS_shared:= \
 	-Wshadow \
 	-Wunused \
 	-fdelete-null-pointer-checks \
-	-ffast-math \
 	-fmerge-all-constants \
 	-fstrict-aliasing \
 	-pedantic \

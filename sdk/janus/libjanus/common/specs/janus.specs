@@ -13,7 +13,6 @@
 -m2 \
 -mb \
 -fomit-frame-pointer \
--ffast-math \
 -fstrict-aliasing \
 -flto \
 -ffat-lto-objects \

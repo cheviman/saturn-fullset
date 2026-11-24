@@ -4,3 +4,6 @@
 [submodule "sdk/toolchain/janus-build-scripts/crosstool-ng"]
 	path = sdk/toolchain/janus-build-scripts/crosstool-ng
 	url = https://github.com/crosstool-ng/crosstool-ng
+[submodule "sdk/tests/cjson/cJSON"]
+	path = sdk/tests/cjson/cJSON
+	url = https://github.com/DaveGamble/cJSON.git
