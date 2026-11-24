@@ -1240,6 +1240,23 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - Windows and Linux (WSL) the same: the six WAVs and the six A.BIN byte for byte, the same lines. Not run on
     the console (#1-#3); macOS not measured.
 
+- **The native SCSP's normal loop goes back by LEA - LSA and keeps the phase's fraction** (24-11-2026, #185).
+  Native only. The manual makes LEA the same point as LSA ("set the data corresponding to SA+LSA and SA+LEA to the
+  same value", ST-077-R2 p. 38) and takes the address pointer back through an adder/subtractor driven by
+  comparators with LSA and LEA (p. 48, Figure 4.19), not by loading LSA. The native, from Yabause, set the phase to
+  LSA once it passed LEA: the sample at LEA played (LSA's data twice in a row) and the fraction was lost, a lap of
+  LEA - LSA + 1 samples at a step of 1.0 and a slip at any other step, so a looped wave's pitch depended on where
+  the step landed. Now a lap is LEA - LSA samples at any step. `//?` The console's lap isn't measured (#1-#3); LEA
+  at or before LSA, a loop of no length, isn't in the manual and goes to LSA as before. The reverse and alternative
+  loops are as they were.
+  - Measured: #175's discs (rings looped at 0.75 and 0.625) come out sample for sample, and fail from the first lap
+    with the build before. The nine test discs' traces for 1200 frames (BIOS 1.00a (U)): the audio and sound RAM
+    change (the BIOS's DSP writes the mix into sound RAM) from frame 158, the start-up jingle; Sonic 3D Blast's audio
+    keeps its level (the RMS of every 30 frames the same to 4 decimals) with its loops' phase moved. Street Fighter
+    Alpha's master SH-2 runs 47 cycles apart from frame 1098 on and two frames of VDP2 RAM differ, then match again:
+    the game waits on its sound. htmlsaturn keeps the old loop, so the native's audio no longer matches it where a
+    sample loops. The native tests as before (m68k_differential the same 3632 cases); #106's `sound_pcm.py` and
+    #108's `cdda.py` pass with the SDK as it was.
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
