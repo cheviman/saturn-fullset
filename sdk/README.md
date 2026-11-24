@@ -320,7 +320,7 @@ slot empty (#167). Options a program adds with
 `target_compile_options` after `saturn_add_disc` come after libjanus's on its compile line, so its own
 `-O` is the one in effect; a program that sets none is built with libjanus's Release flags (`-O2`), or
 Debug's (`-Og`). A C++ program (`.cpp`, `.cxx`, `.cc` or `.C` sources) is linked with gcc, as
-libjanus's make files link it, with c++-support in place of a libstdc++ the toolchain doesn't have.
+libjanus's make files link it, and gets libstdc++ through `janus-main-c++.specs` (below).
 `saturn_add_asset(<program> <file.png> FORMAT rgb555)`
 converts a PNG with satasset into a `<name>.h` the program includes, and converts it again whenever the
 PNG changes. `FORMAT pal4` and `FORMAT pal8` give a 16- or 256-colour bank instead: the pixels' indices
@@ -560,6 +560,27 @@ each CPU clearing its SCI's TE first, sends nothing.
 
 ```
 python3 sdk/tests/stdio.py build/sdk
+```
+
+A program starts and ends through GCC's own start files (#48): `crti.o`, `crtbegin.o`, `crtend.o` and `crtn.o`
+around Janus's `crt0.o` and `init.o` (`janus-main.specs`). `__sys_init` calls `_init`, which registers the
+unwinder's tables and runs the constructors, C's `constructor` functions and C++'s static objects alike, in
+GCC's order (by priority, then the default ones); `exit`, or returning from `main`, runs the `atexit`
+functions and then `_fini`, the `.dtors` (C++'s global objects' destructors, with `-fno-use-cxa-atexit`, and
+C's `destructor` functions). The C++ runtime is GCC's: libsupc++ and libstdc++ (`janus-main-c++.specs`
+links them with libjanus and picolibc), so `new` and `delete` in all their forms, `std::nothrow`,
+over-aligned types, `std::terminate`, `<vector>`, `<string>` and the rest of the library are the standard
+ones, with `-fno-exceptions -fno-rtti` in the program: an exception the program can't catch ends in
+`std::terminate`, which calls the handler `std::set_terminate` gave, or `abort`. A pure virtual call reaches
+`__cxa_pure_virtual` and `std::terminate`. The check, [`tests/cxx_runtime`](tests/cxx_runtime): constructors
+with and without a priority, a global object, a function-local static, `new`/`delete`, a sized `delete[]`
+a thousand times, an over-aligned `new`, a `std::nothrow` `new` that fails, `<vector>`, `<string>`, the
+destructors after `main` returns, and a pure virtual call on the slave, each against the standard or GCC's
+manual, through `printf` and `--sci-out`; the control stops the constructors of default priority, and their
+three checks must fail.
+
+```
+python3 sdk/tests/cxx_runtime.py build/sdk
 ```
 
 ### clangd

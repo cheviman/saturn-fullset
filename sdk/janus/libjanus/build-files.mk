@@ -33,7 +33,6 @@ SPECS:= \
 
 SUPPORT_SRCS:= \
 	common/crt0.sx \
-	common/c++-support.cxx \
 
 # Keep this in SUPPORT_SRCS as the object file is copied to the tool-chain
 SUPPORT_SRCS+= \

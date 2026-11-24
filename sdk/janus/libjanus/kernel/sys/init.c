@@ -34,8 +34,9 @@ __sys_init(void)
 {
     extern int main(void);
 
-    void __global_ctors(void) __weak;
-    void __global_dtors(void) __weak;
+    /* crti.o's and crtn.o's, with crtbegin.o's and crtend.o's parts between (janus-main.specs, #48) */
+    extern void _init(void);
+    extern void _fini(void);
 
     _bss_clear();
     _tls_init();
@@ -54,9 +55,12 @@ __sys_init(void)
 
     cpu_cache_purge();
 
-    if (__global_ctors != NULL) {
-        __global_ctors();
-    }
+    /* _fini goes to atexit before _init runs, as newlib's crt0 does: exit runs the atexit functions last in
+     * first, so the static objects' destructors, which their constructors register (__cxa_atexit), run before
+     * _fini's .dtors, and a program that calls exit runs both, not only one that returns from main. Then
+     * _init: the .eh_frame tables registered, and the .ctors list (#48) */
+    atexit(_fini);
+    _init();
 
     cpu_intc_mask_set(0);
 
@@ -69,10 +73,6 @@ __sys_init(void)
     const int ret = main();
 
     cpu_intc_mask_set(15);
-
-    if (__global_dtors != NULL) {
-        __global_dtors();
-    }
 
     exit(ret);
 }

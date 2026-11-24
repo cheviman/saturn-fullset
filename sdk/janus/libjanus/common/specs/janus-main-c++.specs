@@ -1,11 +1,12 @@
-%rename startfile old_startfile
-*startfile:
-%(old_startfile) c++-support%O%s
-
-*endfile:
-
-
-# The same group as janus-main.specs' (#48): this file comes after it on a C++ program's link, and a lib spec
-# here replaces that one, so `-ljanus -lgcc` alone left picolibc out ("undefined reference to `__init_tls'").
+# The C++ runtime is GCC's (#48): operator new and delete in all their forms, __cxa_pure_virtual, the guards of
+# function-local statics and the rest are libsupc++'s, and what <string> and <vector> call (__throw_length_error
+# and the like) libstdc++'s, so the group of janus-main.specs takes -lstdc++, which holds libsupc++'s objects too.
+# This file comes after janus-main.specs on a C++ program's link, and a lib spec here replaces that one.
+#
+# -u ___cxa_pure_virtual: GCC refers to it weakly from every vtable with a pure slot ("if no definition is
+# available, resolve references to NULL", gcc/cp/decl.cc), and a weak reference takes no object out of an
+# archive, so libsupc++'s pure.o stayed out and a pure virtual call jumped to address 0, the BIOS (measured,
+# sdk/tests/cxx_runtime). With it the slot is __cxa_pure_virtual, which calls std::terminate, as the Itanium
+# C++ ABI says (3.2.6).
 *lib:
---start-group -ljanus -lc -lm -lgcc --end-group
+-u ___cxa_pure_virtual --start-group -ljanus -lstdc++ -lc -lm -lgcc --end-group

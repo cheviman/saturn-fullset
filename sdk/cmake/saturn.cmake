@@ -271,8 +271,8 @@ function(_saturn_program caller name)
 	set(_bin "${_out}/${name}.bin")
 
 	# a. The program. The specs in build.post.bin.mk's order: SH_SPECS (janus.specs, janus-main.specs, or the
-	# program's own), then SH_CXX_SPECS; janus-main-c++.specs adds c++-support to the start files the specs
-	# before it set (%(old_startfile)), so it has to come last, on the target and not through the interface.
+	# program's own), then SH_CXX_SPECS; janus-main-c++.specs replaces the lib spec of the specs before it (the
+	# group with -lstdc++ in it), so it has to come last, on the target and not through the interface.
 	add_executable(${name} ${arg_SOURCES})
 	# build.post.bin.mk's SH_SRCS_S: .sx is assembly through the C preprocessor, which gcc's driver handles,
 	# and CMake's ASM takes .s and .S but not .sx, so the language is said (as libjanus.cmake does for its own).
@@ -282,9 +282,9 @@ function(_saturn_program caller name)
 		endif()
 	endforeach()
 	# Linked with gcc, C++ or not: build.post.bin.mk links every program with SH_LD, which build.pre.mk
-	# sets to gcc. CMake would link a program with C++ sources with g++, which adds -lstdc++ and -lm, and
-	# the toolchain has neither (#98); what a C++ program needs of them (operator new and delete,
-	# __cxa_pure_virtual) c++-support gives it. A C link of C++ sources still gets CMake's
+	# sets to gcc. CMake would link a program with C++ sources with g++, which adds -lstdc++ and -lm after
+	# everything (#98); libstdc++ goes in janus-main-c++.specs' group instead, with libjanus and picolibc,
+	# which it calls (malloc, abort) and which call it back (#48). A C link of C++ sources still gets CMake's
 	# CMAKE_CXX_IMPLICIT_LINK_LIBRARIES, empty here: the compiler checks build a static library
 	# (sh2eb-elf.cmake), so CMake sees no link to read them from. sdk/tests/cxx_link.py fails if one shows up.
 	set_target_properties(${name} PROPERTIES SUFFIX ".elf" LINKER_LANGUAGE C)
@@ -380,16 +380,15 @@ function(_saturn_program caller name)
 	target_link_options(${name} PRIVATE ${_specs} "-Wl,-Map,${_out}/${name}.map")
 
 	# The stage's files the link reads (#139), as libjanus's specs name them: janus-main.specs' startfile
-	# (crt0%O, init%O) and lib (-ljanus), janus-main-c++.specs' startfile (c++-support%O). gcc finds them in the
+	# (crt0%O, init%O) and lib (-ljanus); crti, crtbegin, crtend and crtn are the toolchain's. gcc finds them in the
 	# -B and -L folders, so CMake sees none of them as an input of the link, and janus_stage only orders the
 	# builds: a changed libjanus.a was built again and the programs kept the old one. As files, a newer one links
 	# the program again, in this tree (where janus and janus_stage make them) and against an installed Janus
 	# (where they are its sh2eb-elf/lib, and installing it again over the same prefix links again). Every
-	# program gets all four: its own SPECS may still name them (SPECS janus.specs janus-main.specs) and CMake
-	# can't read a specs file, a C program doesn't link c++-support.o; a link more gives the same bytes, a link
-	# less leaves the program stale.
+	# program gets all three: its own SPECS may still name them (SPECS janus.specs janus-main.specs) and CMake
+	# can't read a specs file; a link more gives the same bytes, a link less leaves the program stale.
 	set(_stage_files "")
-	foreach(_file IN ITEMS crt0.o init.o c++-support.o libjanus.a)
+	foreach(_file IN ITEMS crt0.o init.o libjanus.a)
 		list(APPEND _stage_files "${SATURN_JANUS_STAGE}/lib/${_file}")
 	endforeach()
 	set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS ${_stage_files})
