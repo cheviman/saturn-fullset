@@ -28,6 +28,17 @@ extern void vdp_sync_vblank_in_set(callback_handler_t callback_handler,
 extern void vdp_sync_vblank_out_set(callback_handler_t callback_handler,
   void *work);
 
+/* The queue runs on SCU DMA level 1, whose transfer byte count is 12 bits: one
+ * transfer moves at most 4 KB, a count of 0 being the 4 KB, and a longer count
+ * keeps its low 12 bits (the native emulator's SystemBus::_scuDmaCount, which
+ * Sega Rally's palette DMAs measured; Yabause and Mednafen do the same).
+ * vdp_dma_enqueue queues a longer copy as transfers of at most VDP_DMA_XFER_MAX
+ * bytes, each a request of the queue (#198). */
+#define VDP_DMA_XFER_MAX (0x1000)
+
+/* The queue's requests a copy of len bytes takes. */
+#define VDP_DMA_XFER_COUNT(len) (((len) + VDP_DMA_XFER_MAX - 1) / VDP_DMA_XFER_MAX)
+
 extern void vdp_dma_enqueue(void *dst, const void *src, size_t len);
 extern uint32_t vdp_dma_count_get(void);
 
