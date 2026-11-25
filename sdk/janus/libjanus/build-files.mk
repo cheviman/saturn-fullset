@@ -74,7 +74,8 @@ LIB_SRCS+= \
 
 # TLSF is required
 LIB_SRCS+= \
-	kernel/mm/tlsf.c
+	kernel/mm/tlsf.c \
+	kernel/mm/lwram.c
 
 LIB_SRCS+= \
 	libc/prng/prng_xorshift32.c \
@@ -266,7 +267,8 @@ INSTALL_HEADER_FILES+= \
 	./kernel/mm/:arena.h:janus/mm/ \
 	./kernel/mm/:memb.h:janus/mm/ \
 	./kernel/mm/:pagep.h:janus/mm/ \
-	./kernel/mm/:mm_stats.h:janus/mm/
+	./kernel/mm/:mm_stats.h:janus/mm/ \
+	./kernel/mm/:lwram.h:janus/mm/
 
 ifeq ($(strip $(JANUS_OPTION_MALLOC_IMPL)),tlsf)
 INSTALL_HEADER_FILES+= \

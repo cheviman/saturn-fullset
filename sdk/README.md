@@ -690,6 +690,22 @@ cmake --build build/mm --config Release
 ctest --test-dir build/mm -C Release --output-on-failure
 ```
 
+Low work RAM's heap (`mm/lwram.h`, #39): `lwram_malloc`, `lwram_memalign`, `lwram_realloc` and `lwram_free` give
+blocks from the second MB of work RAM, a TLSF pool of its own made on the first call, while `malloc` stays in high
+work RAM; with a CPU's stack top in low work RAM there is no heap and every call gives NULL. The check,
+[`tests/lwram`](tests/lwram): a disc takes twelve blocks of odd sizes, two aligned and a realloc'd one, writes a
+pattern into each, walks the heap with `mm_stats_walk`, waits 60 frames and reads every byte back through the
+cache-through partition, then fills the MB with 64 KB blocks twice. `lwram.py` works out TLSF's layout from
+`tlsf.c` (its control block, the pool, 15 blocks of 64 KB) and checks the record against it; the disc with its
+master's stack at the top of low work RAM must get no heap and still finish. `--control malloc` runs the same
+program on `malloc`, whose blocks are in high work RAM: the six checks that need low work RAM must fail and the
+other six pass.
+
+```
+python3 sdk/tests/lwram.py build/sdk
+python3 sdk/tests/lwram.py build/sdk --control malloc
+```
+
 The check of libjanus's SMPC peripheral parser, built the same way: INTBACK results laid out as the
 SMPC manual gives them go through the parser's own interrupt handler, and every pad straight on a port
 or behind a SEGA Tap or a 6P must be in the peripheral list, empty connectors included
