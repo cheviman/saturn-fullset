@@ -1544,6 +1544,15 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     takes `game_text_console[smpc_smem_language_get()]` as its default.
   - Not measured: the console itself (#1-#3), and the BIOS writing the language with SETSMEM when it is changed in
     its menu (the emulator shows only that it reads it).
+- **`saturn_headless --scsp-keys <file>` records the SCSP's key ons and offs as text, with the slot's register
+  words** (25-11-2026, #200): one line per slot that keys on or off, `<frame> <sample> <on|off> <slot> <w0> ...
+  <w15>`, `sample` being the index in `--audio`'s WAV of the first sample generated after it (the engine counts every
+  sample it pushes, `ScspEngine::pushed`) and the words the slot's 16 as written, KYONEX included when it was this
+  slot's write that fired it. The words and not the engine's decoded fields: a test decodes them from the manual,
+  not from the engine it checks. Only what the circuit does is written: a key on while the slot is on and a key off
+  while it is released are ignored (ST-077-R2 p. 35, Figure 4.8) and write nothing, so a KYONEX that keys one slot
+  doesn't write 32 lines. A note of a sequence (#107) is its key on: a mix of many voices can't be taken apart into
+  notes reliably, and this is the chip's record, not the driver's. The native only: htmlsaturn stays as it is.
 
 ## Hardware on the bench
 
