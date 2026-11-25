@@ -165,6 +165,18 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/planes/planes.py build/sdk/tests/planes --control assert --expect-fail "plane: NBG2"
    ```
 
+   The debug console's text test (#38) prints the cases of `tests/dbgio_utf8/cases.h`, one a console row:
+   accents written in UTF-8, characters code page 437 lacks, and bytes that are not UTF-8 (overlong forms,
+   a surrogate, a broken sequence, a lead byte cut short by a flush). `dbgio_utf8.py` reads the cells back
+   from VDP2 VRAM and works out each glyph from the case's bytes alone, with Python's UTF-8 decoder and its
+   code page 437 codec (Unicode's `CP437.TXT`). The control disc prints `ä` where the case says `ã`, and the
+   script must fail on that cell only:
+
+   ```
+   py sdk/tests/dbgio_utf8/dbgio_utf8.py build/sdk/tests/dbgio_utf8
+   py sdk/tests/dbgio_utf8/dbgio_utf8.py build/sdk/tests/dbgio_utf8 --control --expect-fail "missing: column 0: glyph 0x84, expected 0x3F"
+   ```
+
    libmic3d's test (#109) draws `tests/mic3d/scene.h` with libmic3d: six meshes (untextured, textured,
    Gouraud, one past the far level, one off screen, one across the screen's side), one disc for each of
    the three frames in `scene_frames`. `mic3d.py` projects the scene in floating point

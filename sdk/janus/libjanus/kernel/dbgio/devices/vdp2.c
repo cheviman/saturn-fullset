@@ -51,6 +51,13 @@ typedef enum state_flags {
 
 #define DEFAULT_NBGX_PAL         VDP2_CRAM_MODE_0_OFFSET(0, 127, 0)
 
+/* The default font's glyphs, one a byte: FONT_1BPP_CPD_SIZE (2048) bytes of
+ * 8 bytes a glyph (font/default_font.c) */
+#define DEFAULT_FONT_GLYPH_COUNT 256
+
+/* A glyph's VRAM: 8x8 dots at 4 bits a dot, 32 bytes */
+#define DEFAULT_NBGX_CHAR_SIZE   0x20
+
 /* T0: NBG3 pattern name data read on
  * T4: NBG3 character pattern name data read */
 #define DEFAULT_NBGX_CYCP_MASK   0xFFF0FFF0
@@ -117,6 +124,8 @@ static void _buffer_area_clear(int16_t col_start, int16_t col_end, int16_t row_s
 static void _buffer_line_clear(int16_t row);
 static void _buffer_line_partial_clear(int16_t col_start, int16_t col_end, int16_t row);
 static void _buffer_write(int16_t col, int16_t row, uint8_t ch);
+
+static dbgio_vdp2_charmap_t *_default_charmap_make(const dbgio_vdp2_t *params);
 
 static const cons_ops_t _cons_ops = {
     .clear              = _buffer_clear,
@@ -253,6 +262,16 @@ _dev_state_init(const dbgio_vdp2_t *params)
 
     _dev_state->font_charmap = params->font_charmap;
 
+    // The default font's charmap is made here, before _shared_init's __cons_init clears the page with
+    // glyph '\0''s PND (#38). It was made in _scroll_screen_init, after that clear, which read a NULL
+    // charmap, the halfword at address 0 (the BIOS ROM), and left every empty cell on VRAM's character 0
+    // instead of the font's blank glyph: measured by sdk/tests/dbgio_utf8, the cells past each case read
+    // character number 0.
+    //ok, 24-11-2026
+    if (_dev_state->default_params) {
+        _dev_state->font_charmap = _default_charmap_make(params);
+    }
+
     /* Nothing else is needed. Use a FILE to direct all writes via vfprintf() */
     _dev_state->file = (FILE)FDEV_SETUP_STREAM(_file_put, NULL, NULL, _FDEV_SETUP_WRITE);
 
@@ -298,26 +317,34 @@ _scroll_screen_init(const dbgio_vdp2_t *params)
 
         cycp_bank->raw &= DEFAULT_NBGX_CYCP_MASK;
         cycp_bank->raw |= DEFAULT_NBGX_CYCP;
-
-        /* If default params, generate the charmap */
-        dbgio_vdp2_charmap_t * const font_charmap =
-          __malloc(UINT8_MAX * sizeof(dbgio_vdp2_charmap_t));
-
-        assert(font_charmap != NULL);
-
-        vdp2_vram_t vram;
-        vram = params->cell_format->cpd_base;
-
-        const vdp2_cram_t cram = params->cell_format->palette_base;
-
-        for (uint32_t i = 0; i < UINT8_MAX; i++) {
-            font_charmap[i].pnd = DEFAULT_NBGX_PND(vram, cram);
-
-            vram += 0x20;
-        }
-
-        _dev_state->font_charmap = font_charmap;
     }
+}
+
+// The default font's charmap: one PND a glyph, all DEFAULT_FONT_GLYPH_COUNT of them, the glyphs one
+// after another from the cell format's character base. It had UINT8_MAX (255) entries, so glyph 0xFF,
+// code page 437's no-break space, read past the block (#38: sdk/tests/dbgio_utf8's nbsp case drew
+// character 0xD80 of the page's numbering instead of the font's 0xFF).
+//ok, 24-11-2026
+static dbgio_vdp2_charmap_t *
+_default_charmap_make(const dbgio_vdp2_t *params)
+{
+    dbgio_vdp2_charmap_t * const font_charmap =
+      __malloc(DEFAULT_FONT_GLYPH_COUNT * sizeof(dbgio_vdp2_charmap_t));
+
+    assert(font_charmap != NULL);
+
+    vdp2_vram_t vram;
+    vram = params->cell_format->cpd_base;
+
+    const vdp2_cram_t cram = params->cell_format->palette_base;
+
+    for (uint32_t i = 0; i < DEFAULT_FONT_GLYPH_COUNT; i++) {
+        font_charmap[i].pnd = DEFAULT_NBGX_PND(vram, cram);
+
+        vram += DEFAULT_NBGX_CHAR_SIZE;
+    }
+
+    return font_charmap;
 }
 
 static void

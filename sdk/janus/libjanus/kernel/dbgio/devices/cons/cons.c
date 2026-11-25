@@ -18,6 +18,7 @@
 #include "cons-internal.h"
 
 #include "vt_parse.inc"
+#include "utf8.inc"
 
 static void _action_character_print(char ch);
 static void _action_escape_character_print(char ch);
@@ -46,6 +47,8 @@ typedef struct {
     cons_ops_t ops;
 
     vt_parse_t vt_parser;
+
+    utf8_t utf8;
 } cons_t;
 
 static cons_t _cons;
@@ -76,6 +79,8 @@ __cons_init(const cons_ops_t *ops, uint16_t cols, uint16_t rows)
     ops->clear();
 
     _vt_parse_init(&_cons.vt_parser, _vt_parser_callback);
+
+    _utf8_init(&_cons.utf8);
 }
 
 void
@@ -91,10 +96,26 @@ __cons_resize(uint16_t cols, uint16_t rows)
     _cons.cursor.row = clamp(_cons.cursor.row, 0, rows - 1);
 }
 
+// The text comes in as UTF-8 (#38): every byte goes through utf8.inc's decoder, which hands ASCII to the
+// VT100 parser and draws the rest. The parser no longer sees a byte from 0x80: in UTF-8 those are parts
+// of characters, so its 8-bit C1 controls (0x80-0x9F) are not taken; ESC's 7-bit forms are.
+//ok, 24-11-2026
+static void
+_utf8_ascii(uint8_t ch)
+{
+    _vt_char_parse(&_cons.vt_parser, (char)ch);
+}
+
+static void
+_utf8_glyph(uint8_t glyph)
+{
+    _action_character_print((char)glyph);
+}
+
 void
 __cons_putc(char ch)
 {
-    _vt_char_parse(&_cons.vt_parser, ch);
+    _utf8_byte(&_cons.utf8, (uint8_t)ch, _utf8_ascii, _utf8_glyph);
 }
 
 void
@@ -102,17 +123,27 @@ __cons_puts(const char *buffer)
 {
     assert(buffer != NULL);
 
-    _vt_string_parse(&_cons.vt_parser, buffer);
+    for (const char *p = buffer; *p != '\0'; p++) {
+        _utf8_byte(&_cons.utf8, (uint8_t)*p, _utf8_ascii, _utf8_glyph);
+    }
 }
 
 void
 __cons_write(const char *buffer, size_t len)
 {
     for (uint32_t i = 0; i < len; i++) {
-        const char ch = buffer[i];
-
-        _vt_char_parse(&_cons.vt_parser, ch);
+        _utf8_byte(&_cons.utf8, (uint8_t)buffer[i], _utf8_ascii, _utf8_glyph);
     }
+}
+
+// A flush draws what a sequence still holds: a program that ends its text on a lead byte ("\xC3", code
+// page 437's ├) sees it, as it would any byte that is not UTF-8. A character split across a flush is drawn
+// as its bytes.
+//ok, 24-11-2026
+void
+__cons_flush(void)
+{
+    _utf8_held_draw(&_cons.utf8, _utf8_glyph);
 }
 
 static void
