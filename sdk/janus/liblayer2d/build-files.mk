@@ -8,7 +8,8 @@ LIB_SRCS:= \
 	window.c \
 	back_lines.c \
 	plane_banks.c \
-	scroll_plane.c
+	scroll_plane.c \
+	text.c
 
 INSTALL_HEADER_FILES:= \
 	./:vram_pool.h:./layer2d/ \
@@ -18,7 +19,8 @@ INSTALL_HEADER_FILES:= \
 	./:window.h:./layer2d/ \
 	./:back_lines.h:./layer2d/ \
 	./:plane_banks.h:./layer2d/ \
-	./:scroll_plane.h:./layer2d/
+	./:scroll_plane.h:./layer2d/ \
+	./:text.h:./layer2d/
 
 USER_FILES:= \
 	build/build.layer2d.mk

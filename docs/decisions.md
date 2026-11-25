@@ -1517,6 +1517,15 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     yet); a name twice; two names equal in capitals; a header that names another charset.
   - **In the C file**, a string is written as it is, but for `\"`, `\\`, `\n`, and `\?` after a `?` (no trigraph
     can form in C11's standard mode).
+- **Text is drawn by liblayer2d's text.c** (25-11-2026, #38). A string, from the PO files or built at run time, is
+  decoded as UTF-8 (a byte that starts no well-formed sequence is U+FFFD, one byte); each character draws its glyph,
+  found by a binary search of the font's table; one the font lacks draws its '?', and with no '?' nothing.
+  - **VDP1**: one normal sprite a glyph through the draw list (#120), the glyphs and the 16 colours placed in VDP1
+    VRAM as characters and a lookup table (#121), colour mode 1, so the font needs no colour RAM; end codes off,
+    as dot 15 is a colour (#129). The pen moves by the glyph's width and the spacing (`--widths`), or by the whole
+    glyph; LF takes it back to the string's x, a glyph's height down.
+  - **VDP2**: the string written into a plane's map (#122), a whole cell a glyph across and its height in cells
+    down; the plane's tiles are the font's glyphs themselves. A glyph whose cells don't all fit is not written.
 - **Janus's VDP DMA queue moves at most 4 KB a transfer** (25-11-2026, #198). The queue runs on SCU DMA level 1,
   whose byte count is 12 bits: a longer count keeps its low 12 bits, a count of 0 is the 4 KB (the native emulator's
   `SystemBus::_scuDmaCount`, which Sega Rally's palette DMAs measured). libyaul's comment said level 0, its code

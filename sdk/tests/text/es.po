@@ -1,0 +1,18 @@
+# The text test's strings in Spanish (#38).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: es\n"
+
+msgid "title"
+msgstr "Prueba de texto"
+
+msgid "start"
+msgstr "¡Pulsá Start!"
+
+msgid "options"
+msgstr "Opciones: ÁRBOL, ÍNDICE"
+
+msgid "greeting"
+msgstr "¿Qué tal? Ñandú, ÓPERA\n"
+"y ÚNICO: así, señor."
