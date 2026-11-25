@@ -10,7 +10,9 @@ __BEGIN_DECLS
 
 typedef enum mm_stats_type {
     MM_STATS_TYPE_JANUS,
-    MM_STATS_TYPE_USER
+    MM_STATS_TYPE_USER,
+    /* Low work RAM's heap, mm/lwram.h (#39) */
+    MM_STATS_TYPE_LWRAM
 } mm_stats_type_t;
 
 typedef struct mm_stats_walk_entry {

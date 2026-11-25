@@ -1,0 +1,62 @@
+/**
+ *    Name:         lwram.h
+ *    Description:  Low work RAM's allocator (#39): malloc's four calls for the 1 MB at 0x00200000, a heap of its
+ *                  own beside malloc's in high work RAM.
+ *    Version:      0.1.0
+ *    Created:      25-11-2026
+ *    Modified:     25-11-2026
+ *    Author:       Sebastian Toyos
+ */
+
+#ifndef _JANUS_KERNEL_MM_LWRAM_H_
+#define _JANUS_KERNEL_MM_LWRAM_H_
+
+#include <stdbool.h>
+#include <stddef.h>
+
+#include <sys/cdefs.h>
+
+__BEGIN_DECLS
+
+/// @defgroup MM_LWRAM Low work RAM's allocator
+/// @{
+
+// Low work RAM is the console's second MB of work RAM (map.h's LWRAM and LWRAM_SIZE). Nothing of Janus uses it,
+// and malloc stays in high work RAM: memory comes from here only when a program asks for it with these calls.
+// The SCU's DMA doesn't reach low work RAM (#110): a block that a DMA reads or writes comes from malloc.
+//
+// The heap is a TLSF pool over the whole MB, as malloc's is over high work RAM from the program's end, made on
+// the first call. So a program that calls them gives low work RAM to the heap and places nothing there by
+// address; one that never calls them finds low work RAM as the BIOS left it.
+//
+// When a CPU's stack top is in low work RAM (IP_MASTER_STACK_ADDR or IP_SLAVE_STACK_ADDR there, as the cJSON
+// discs put the master's, #194), there is no heap: the pool's headers would be written over the stack, so every
+// call gives NULL and lwram_heap_present gives false. //? How much of low work RAM such a stack takes, and so
+// whether a heap could share it, is #194's.
+//
+// Like malloc's, the heap has no lock: one CPU calls it at a time. A block's address is in the cached partition;
+// the other CPU reads what this one wrote through LWRAM_UNCACHED's, since an SH-2's cache doesn't see the other
+// CPU's writes (SH7604 hardware manual, p.219).
+
+/// @brief A block of @p n bytes from low work RAM, 4-aligned (TLSF's alignment on a 32-bit CPU), or NULL when
+/// no block that big is free or there is no heap.
+extern void *lwram_malloc(size_t n);
+
+/// @brief A block of @p n bytes from low work RAM whose address is a multiple of @p align (a power of 2), or NULL.
+extern void *lwram_memalign(size_t align, size_t n);
+
+/// @brief @p old resized to @p n bytes, its bytes kept up to the smaller size, maybe moved; NULL leaves @p old as
+/// it was. @p old NULL is lwram_malloc.
+extern void *lwram_realloc(void *old, size_t n);
+
+/// @brief Gives back a block from lwram_malloc, lwram_memalign or lwram_realloc. NULL does nothing.
+extern void lwram_free(void *addr);
+
+/// @brief Whether low work RAM has a heap: false when a CPU's stack top is in it. Makes the heap when it can.
+extern bool lwram_heap_present(void);
+
+/// @}
+
+__END_DECLS
+
+#endif /* _JANUS_KERNEL_MM_LWRAM_H_ */
