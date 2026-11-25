@@ -265,7 +265,17 @@ __vdp_sync_init(void)
 void
 vdp_dma_enqueue(void *dst, const void *src, size_t len)
 {
-    dma_queue_enqueue(&_state.dma_queue, dst, src, len);
+    /* A transfer of SCU_DMA_LEVEL_QUEUE moves at most VDP_DMA_XFER_MAX bytes
+     * (vdp.h): one of 7104 bytes moved 3008, the count's low 12 bits (#198). */
+    while (len > 0) {
+        const size_t part = (len > VDP_DMA_XFER_MAX) ? VDP_DMA_XFER_MAX : len;
+
+        dma_queue_enqueue(&_state.dma_queue, dst, src, part);
+
+        dst = (uint8_t *)dst + part;
+        src = (const uint8_t *)src + part;
+        len -= part;
+    }
 }
 
 uint32_t

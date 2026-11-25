@@ -84,9 +84,10 @@ bool
 sprite_vram_load(void *dst, const void *src, uint32_t size)
 {
 	// vdp_dma_enqueue drops a request the queue has no room for without saying so (dma_queue_enqueue's -1
-	// is not returned, vdp_sync.c:266-269), so the room is asked first. The VBLANK-IN handler only empties
-	// the queue, so the room can't shrink between the two calls.
-	if (vdp_dma_count_get() >= DMA_QUEUE_REQUESTS_MAX_COUNT) {
+	// is not returned), so the room is asked first, for every transfer of at most VDP_DMA_XFER_MAX bytes
+	// the copy becomes (vdp.h, #198). The VBLANK-IN handler only empties the queue, so the room can't shrink
+	// between the two calls.
+	if (vdp_dma_count_get() + VDP_DMA_XFER_COUNT(size) > DMA_QUEUE_REQUESTS_MAX_COUNT) {
 		return false;
 	}
 

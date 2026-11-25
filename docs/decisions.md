@@ -1498,6 +1498,11 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - Refused too: more characters than the sheet has glyphs; a dot in a glyph after the last character (the
     characters file and the sheet have come apart, so the font would come out shifted); more glyph cells than
     the pattern name's 32768 characters (bits 14-0).
+- **Janus's VDP DMA queue moves at most 4 KB a transfer** (25-11-2026, #198). The queue runs on SCU DMA level 1,
+  whose byte count is 12 bits: a longer count keeps its low 12 bits, a count of 0 is the 4 KB (the native emulator's
+  `SystemBus::_scuDmaCount`, which Sega Rally's palette DMAs measured). libyaul's comment said level 0, its code
+  used 1. `vdp_dma_enqueue` queues a longer copy as transfers of at most `VDP_DMA_XFER_MAX` (4 KB), a request each,
+  and `sprite_vram_load` asks for room for all of them. Found by #38's font: 7104 bytes, of which 3008 arrived.
 
 ## Hardware on the bench
 
