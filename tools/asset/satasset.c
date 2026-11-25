@@ -4,7 +4,8 @@
  *                  pixels as the VDP draws them (#33), into pal4/pal8 indexed pixels and the palette
  *                  bank they read (#83), into a VDP2 tile set and its map, or a sprite sheet into VDP1
  *                  characters (#129); a sheet of glyphs and its characters file into a font: 4-bit glyphs,
- *                  a sorted table from code point to glyph and optional widths (#38); a 3D model into
+ *                  a sorted table from code point to glyph and optional widths, and a game's strings from
+ *                  PO files into a table, in po.c (#38); a 3D model into
  *                  libmic3d's mesh, in model.c (#85); a WAV into the SCSP's PCM samples, in pcm.c (#84).
  *    Version:      0.5.0
  *    Created:      18-11-2026
@@ -13,6 +14,7 @@
  *
  *    Usage: satasset <format> <input.png> <output.c> <output.h> <symbol> [options]
  *           satasset font <sheet.png> <chars.txt> <output.c> <output.h> <symbol> [--glyph 8x8|8x16] [--widths]
+ *           satasset strings <chars.txt> <output.c> <output.h> <symbol> <language.po>... (po.c)
  *           <format> is rgb555, pal4, pal8, tile4, tile8, sprite4, sprite8 or sprite16, mesh with an OBJ
  *           model as the input (model.c), or pcm with a WAV as the input (pcm.c).
  *           tile4, tile8:  --cell 8|16   the tile's side in dots (default 8)
@@ -36,6 +38,7 @@
 #include "model.h"
 #include "pcm.h"
 #include "chars.h"
+#include "po.h"
 
 // A sanity bound of this tool, not of the hardware: no Saturn screen or VRAM holds more.
 #define MAX_SIDE 4096
@@ -165,6 +168,7 @@ die_usage(void)
 {
 	fprintf(stderr, "usage: satasset <format> <input.png> <output.c> <output.h> <symbol> [--cell 8|16] [--no-flip] [--frame WxH]\n");
 	fprintf(stderr, "       satasset font <sheet.png> <chars.txt> <output.c> <output.h> <symbol> [--glyph 8x8|8x16] [--widths]\n");
+	fprintf(stderr, "       satasset strings <chars.txt> <output.c> <output.h> <symbol> <language.po>...\n");
 	exit(2);
 }
 
@@ -1209,6 +1213,11 @@ main(int argc, char **argv)
 	// A font is a picture and its characters file, one argument more than the others (#38).
 	if (strcmp(fmt, FONT_FORMAT) == 0) {
 		return font_main(argc, argv);
+	}
+
+	// Strings are not a picture: po.c reads the PO files and the font's characters (#38).
+	if (strcmp(fmt, PO_FORMAT) == 0) {
+		return po_main(argc, argv);
 	}
 
 	// A model is not a picture: model.c reads and writes it, with the same arguments (#85).

@@ -1498,6 +1498,25 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - Refused too: more characters than the sheet has glyphs; a dot in a glyph after the last character (the
     characters file and the sheet have come apart, so the font would come out shifted); more glyph cells than
     the pattern name's 32768 characters (bits 14-0).
+- **A game's strings are one PO file per language, each msgid the string's name** (25-11-2026, #38).
+  `satasset strings <chars.txt> <out.c> <out.h> <symbol> <language.po>...` (`tools/asset/po.c`; in the build,
+  `saturn_add_asset(<program> en.po FORMAT strings CHARS font.txt LANGUAGES es.po NAME game_text)`) gives
+  `game_text[<SYM>_LANGUAGES][<SYM>_STRINGS]`, UTF-8 strings, with `<SYM>_LANG_<NAME>` for each language (its
+  file's name: `en.po` is `EN`) and `<SYM>_STR_<KEY>` for each string, in the first file's order.
+  - **Monolingual PO** (Weblate's name for it): the msgid is a C identifier that names the string, and every
+    language, the first one included, has its text in msgstr. gettext's other use, the English text as the msgid,
+    would need a lookup by text at run time or names made up from it; a name keeps the program's code apart from
+    every language's text, and Poedit and Weblate edit such files as they are.
+  - **What is read**: GNU gettext's PO format as its manual gives it, the subset the tools write: comments (`#`,
+    `#.`, `#:`, `#|`) and obsolete entries (`#~`) are skipped; strings run over lines; the escapes are `\n`, `\t`,
+    `\"` and `\\`; the header (msgid "") must say UTF-8 if it names a charset. Our own reader, no third party's.
+  - **Refused, naming the file and line**: a string whose text has a character the font's characters file lacks
+    (LF aside, which the drawing takes as a new line), naming the character and its code point; a string marked
+    `fuzzy` or with an empty msgstr (not translated yet: the build does not ship one language's text as another's);
+    a name missing from a language, or one the first file doesn't have; `msgctxt` and plural forms (none needed
+    yet); a name twice; two names equal in capitals; a header that names another charset.
+  - **In the C file**, a string is written as it is, but for `\"`, `\\`, `\n`, and `\?` after a `?` (no trigraph
+    can form in C11's standard mode).
 - **Janus's VDP DMA queue moves at most 4 KB a transfer** (25-11-2026, #198). The queue runs on SCU DMA level 1,
   whose byte count is 12 bits: a longer count keeps its low 12 bits, a count of 0 is the 4 KB (the native emulator's
   `SystemBus::_scuDmaCount`, which Sega Rally's palette DMAs measured). libyaul's comment said level 0, its code
