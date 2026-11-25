@@ -1,0 +1,127 @@
+/**
+ *    Name:         text.h
+ *    Description:  Text in a game's own font (#38): a UTF-8 string drawn with the glyphs satasset's font format
+ *                  cuts from a sheet and its characters file, as VDP1 sprites through the draw list (#120) or
+ *                  as cells of a VDP2 plane's map (#122). Strings come from the game's PO files (satasset's
+ *                  strings format) or are built at run time; both go through the same decoding.
+ *    Version:      0.1.0
+ *    Created:      25-11-2026
+ *    Modified:     25-11-2026
+ *    Author:       Sebastian Toyos
+ *
+ *    A font and the game's strings converted with
+ *        saturn_add_asset(<program> font.png FORMAT font CHARS font.txt GLYPH 8x16 WIDTHS NAME font)
+ *        saturn_add_asset(<program> en.po FORMAT strings CHARS font.txt LANGUAGES es.po NAME game_text)
+ *    and one drawn (sdk/tests/text is a whole program):
+ *
+ *        #include "font.h"
+ *        #include "game_text.h"
+ *        static const text_font_t font_desc = TEXT_FONT(font, FONT, font_widths);
+ *        text_vdp1_t text;
+ *        text_vdp1_load(&text, &font_desc, font_palette, 1);
+ *        const uint8_t language = GAME_TEXT_LANG_ES;
+ *        ...
+ *        draw_list_begin(NULL);
+ *        text_vdp1_draw(&text, game_text[language][GAME_TEXT_STR_TITLE], 16, 16, 0);
+ *        draw_list_submit();
+ *
+ *    The pen: a glyph's top-left dot is drawn at the pen, which then moves right by the glyph's width plus the
+ *    spacing (with widths), or by the glyph's whole width (without). LF moves it back to the string's x and down
+ *    a glyph's height. A character the font lacks draws the font's '?' when it has one, else nothing, and moves
+ *    the pen as a glyph of the whole width would (docs/decisions.md).
+ */
+
+#ifndef _LAYER2D_TEXT_H_
+#define _LAYER2D_TEXT_H_
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include <sys/cdefs.h>
+
+#include "draw_list.h"
+#include "scroll_plane.h"
+
+__BEGIN_DECLS
+
+// A font as satasset's font format writes it (tools/asset/satasset.c, write_font; docs/decisions.md): 4 bits a
+// dot, rows of glyph_width dots, the left dot in the high nibble; an 8-dot-wide glyph is a VDP1 character and,
+// 8 rows at a time, VDP2 cells.
+typedef struct text_font {
+	// glyph_count glyphs of glyph_size bytes, in the sheet's order.
+	const uint8_t *glyphs;
+	// The code points ascending, and the glyph of each: glyph_count entries.
+	const uint32_t *chars;
+	const uint16_t *char_glyphs;
+	// Each glyph's width in dots, or NULL: every glyph glyph_width wide.
+	const uint8_t *widths;
+	uint16_t glyph_count;
+	uint8_t glyph_width;
+	uint8_t glyph_height;
+	uint16_t glyph_size;
+} text_font_t;
+
+// The text_font_t of the font satasset wrote as <sym>, its header included: TEXT_FONT(font, FONT, font_widths),
+// or NULL for widths.
+#define TEXT_FONT(sym, SYM, widths_)                                                                       \
+	{ .glyphs = (sym), .chars = sym##_chars, .char_glyphs = sym##_char_glyphs, .widths = (widths_),           \
+	  .glyph_count = SYM##_GLYPHS, .glyph_width = SYM##_GLYPH_WIDTH, .glyph_height = SYM##_GLYPH_HEIGHT,     \
+	  .glyph_size = SYM##_GLYPH_SIZE }
+
+// What text_glyph_find gives for a character the font lacks.
+#define TEXT_NO_GLYPH (-1)
+
+// What a byte that starts no well-formed UTF-8 sequence decodes to: U+FFFD, REPLACEMENT CHARACTER (The Unicode
+// Standard, 3.9, U+FFFD substitution), which a font rarely has, so it draws the font's '?'.
+#define TEXT_REPLACEMENT_CHARACTER 0xFFFD
+// The glyph a character the font lacks draws, when the font has it.
+#define TEXT_MISSING_CHARACTER '?'
+
+// Decodes the UTF-8 sequence at s, which is not the string's end: sets *point and returns the byte after it. A
+// byte that starts no well-formed sequence (The Unicode Standard, 3.9, Table 3-7) is TEXT_REPLACEMENT_CHARACTER,
+// one byte long.
+const char *text_utf8_next(const char *s, uint32_t *point);
+
+// The character's glyph (a binary search of font->chars), or TEXT_NO_GLYPH.
+int32_t text_glyph_find(const text_font_t *font, uint32_t point);
+
+// The glyph a character draws: its own, else the font's TEXT_MISSING_CHARACTER, else TEXT_NO_GLYPH (nothing
+// drawn).
+int32_t text_glyph_get(const text_font_t *font, uint32_t point);
+
+// How far the pen moves past a glyph: its width plus spacing with widths, else the glyph's whole width.
+// TEXT_NO_GLYPH moves it as a glyph of the whole width would: glyph_width, plus spacing with widths.
+uint16_t text_glyph_advance(const text_font_t *font, int32_t glyph, uint8_t spacing);
+
+// A font placed in VDP1 VRAM.
+typedef struct text_vdp1 {
+	const text_font_t *font;
+	// Glyph g's character is at glyph_base + g * glyph_size.
+	vdp1_vram_t glyph_base;
+	// The font's 16 colours as a lookup table (colour mode 1): the sprite's dots are RGB words, so the font
+	// needs no colour RAM.
+	vdp1_vram_t lut_base;
+	// Dots between two glyphs of a font with widths.
+	uint8_t spacing;
+} text_vdp1_t;
+
+// Places the font's glyphs and its 16-word palette in VDP1 VRAM (sprite_vram_alloc) and queues their load for
+// the next VBLANK-IN (sprite_vram_load). False, with nothing kept, when VRAM or the queue has no room.
+bool text_vdp1_load(text_vdp1_t *text, const text_font_t *font, const uint16_t *palette, uint8_t spacing);
+
+// Adds the string to the frame's list as one normal sprite a glyph (draw_list_sprite_add), the pen starting
+// at (x, y), every sprite at depth: colour mode 1, the transparent code not drawn, end codes off (dot 15 is a
+// colour, docs/decisions.md #129). Returns the sprites added.
+uint16_t text_vdp1_draw(const text_vdp1_t *text, const char *utf8, int16_t x, int16_t y, uint16_t depth);
+
+// Writes the string into a plane's map, one glyph a column of cells: glyph g of an 8 x 8h font is tiles
+// g * h to g * h + h - 1 of the plane's tile set, one under the other from row. The plane's tiles are the
+// font's glyphs (plane_t.tiles = font->glyphs, tile_count = glyph_count * h, 8x8 cells, 16 colours) and its
+// palette `palette`. A font with widths is drawn a whole cell a glyph all the same. The pen starts at cell
+// (column, row); cells off the map are not written. Returns the glyphs written.
+uint16_t text_vdp2_write(const text_font_t *font, plane_cell_t *map, uint16_t map_width, uint16_t map_height,
+    uint16_t column, uint16_t row, uint8_t palette, const char *utf8);
+
+__END_DECLS
+
+#endif /* !_LAYER2D_TEXT_H_ */

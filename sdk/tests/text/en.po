@@ -1,0 +1,18 @@
+# The text test's strings in English (#38): each msgid is the string's name, its msgstr the text.
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+
+msgid "title"
+msgstr "Saturn text test"
+
+msgid "start"
+msgstr "Press Start"
+
+msgid "options"
+msgstr "Options: sound, music"
+
+msgid "greeting"
+msgstr "Hello! What's new?\n"
+"Fine, thanks."

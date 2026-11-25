@@ -63,6 +63,7 @@ if(SATURN_BUILD_TESTS)
 	add_subdirectory(tests/model)
 	add_subdirectory(tests/sh2_exceptions)
 	add_subdirectory(tests/dbgio_utf8)
+	add_subdirectory(tests/text)
 endif()
 
 # The install, after the build: Janus for projects outside this repository (janus new, in tools/).

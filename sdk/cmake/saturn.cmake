@@ -98,7 +98,7 @@
 # font (#38) takes a sheet of 8x8 or 8x16 glyphs and its characters file (CHARS) and gives the glyphs in
 # const uint8_t <symbol>[<SYMBOL>_GLYPHS * <SYMBOL>_GLYPH_SIZE], their bank in <symbol>_palette, the code points
 # ascending in <symbol>_chars with each one's glyph in <symbol>_char_glyphs, and with WIDTHS <symbol>_widths;
-# strings (#38) takes the first language's PO file as the source and the others in
+# liblayer2d's text.h draws it. strings (#38) takes the first language's PO file as the source and the others in
 # LANGUAGES, each msgid a string's name, and gives const char *const <symbol>[<SYMBOL>_LANGUAGES][<SYMBOL>_STRINGS],
 # <SYMBOL>_LANG_<NAME> for each language (en.po is EN) and <SYMBOL>_STR_<KEY> for each string; a string with a
 # character CHARS lacks fails the build, naming it (docs/decisions.md). Name the strings yourself: "strings.h"

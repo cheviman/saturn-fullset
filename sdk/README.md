@@ -177,6 +177,22 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/dbgio_utf8/dbgio_utf8.py build/sdk/tests/dbgio_utf8 --control --expect-fail "missing: column 0: glyph 0x84, expected 0x3F"
    ```
 
+   The text test (#38) draws the strings of `tests/text/en.po` or `es.po` in `font.png`'s 8x16 glyphs
+   (`make_font.py` writes the sheet from dbgio's default font, with Á, Í, Ó and Ú made), as VDP1 sprites at
+   whole pixels with each glyph's width, a line built at run time among them, and one string as cells of
+   NBG0's map (liblayer2d's `text.h`). `text.py` draws the frame from the sheet, `font.txt`, the PO files and
+   `scene.h` alone and compares it pixel for pixel. The controls: `text_moved`, built from `font_moved.png`
+   (one dot of 'A' moved), differs in those two pixels; each disc fails in the other language. `po_build.py` builds the test as a project: a string with a character the
+   font lacks fails the build naming it, and with the string fixed the build passes:
+
+   ```
+   py sdk/tests/text/text.py build/sdk/tests/text/text_en.cue --language en
+   py sdk/tests/text/text.py build/sdk/tests/text/text_es.cue --language es
+   py sdk/tests/text/text.py build/sdk/tests/text/text_moved.cue --language en --expect-fail "FAIL frame: 2 of 71680 pixels differ"
+   py sdk/tests/text/text.py build/sdk/tests/text/text_es.cue --language en --expect-fail "pixels differ from"
+   py sdk/tests/text/po_build.py build/sdk
+   ```
+
    libmic3d's test (#109) draws `tests/mic3d/scene.h` with libmic3d: six meshes (untextured, textured,
    Gouraud, one past the far level, one off screen, one across the screen's side), one disc for each of
    the three frames in `scene_frames`. `mic3d.py` projects the scene in floating point
@@ -347,7 +363,8 @@ copies them into sound RAM (the pcm sample). `FORMAT font` takes a sheet of 8x8 
 8x16`) and the UTF-8 file of its characters (`CHARS font.txt`), and gives the glyphs, their bank, the code points
 with each one's glyph and, with `WIDTHS`, each glyph's width; `FORMAT strings` takes the first language's PO file
 and the others (`LANGUAGES es.po`), each msgid a string's name, with the font's `CHARS`, and gives one table of
-UTF-8 strings, a string with a character the font lacks failing the build (#38).. Inside the repository, the samples
+UTF-8 strings, a string with a character the font lacks failing the build (#38). liblayer2d's `text.h` draws
+them, as VDP1 sprites or VDP2 cells,. Inside the repository, the samples
 call it with no `find_package`: `sdk/CMakeLists.txt` has already included it.
 
 A program can bring its own specs and linker script, as a make program's `SH_SPECS` does, and stop at its
