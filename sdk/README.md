@@ -771,6 +771,17 @@ room ([`../docs/cleanroom.md`](../docs/cleanroom.md)) never opens them. The inst
 there into `share/janus/ip`, as libyaul's own install does, so that a project builds its disc without
 the repository.
 
+## The assets
+
+The samples' and the tests' pictures, sounds, models, fonts and strings are CC0 (#42), so an example can be copied
+into a game with its assets: [`ASSETS.md`](ASSETS.md) lists each one, where it came from and its licence. The check
+compares that list with the files git tracks, and its control adds a file nobody listed, which it must report:
+
+```
+python3 sdk/tests/assets_cc0.py
+python3 sdk/tests/assets_cc0.py --control
+```
+
 ## Credits
 
 Janus starts from [libyaul](https://github.com/yaul-org/libyaul), by Israel Jacquez and its
