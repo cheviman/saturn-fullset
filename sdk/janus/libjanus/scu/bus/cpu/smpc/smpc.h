@@ -10,6 +10,7 @@
 
 #include <smpc/peripheral.h>
 #include <smpc/rtc.h>
+#include <smpc/smem.h>
 #include <smpc/smc.h>
 
 __BEGIN_DECLS

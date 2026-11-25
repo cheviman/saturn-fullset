@@ -22,7 +22,9 @@
 #include "game_text.h"
 #include "scene.h"
 
-// The language this disc draws: its index among the PO files the build converted (CMakeLists.txt).
+// The language this disc draws: its index among the PO files the build converted (CMakeLists.txt), or the
+// console's, as the BIOS keeps it in SMEM (TEXT_LANGUAGE_CONSOLE: smpc_smem_language_get and game_text_console).
+#define TEXT_LANGUAGE_CONSOLE 0xFF
 #ifndef TEXT_LANGUAGE
 #define TEXT_LANGUAGE GAME_TEXT_LANG_EN
 #endif
@@ -44,6 +46,7 @@ static plane_cell_t _map[SCENE_PLANE_MAP_WIDTH * SCENE_PLANE_MAP_HEIGHT];
 static plane_layer_t _layer;
 static text_vdp1_t _text;
 static char _runtime[RUNTIME_SIZE];
+static uint8_t _language = TEXT_LANGUAGE;
 
 void
 user_init(void)
@@ -64,7 +67,7 @@ _plane_set(void)
 		_map[i] = PLANE_CELL((uint32_t)space * GLYPH_CELLS, 0, 0);
 	}
 	text_vdp2_write(&_font, _map, SCENE_PLANE_MAP_WIDTH, SCENE_PLANE_MAP_HEIGHT, SCENE_PLANE_COLUMN,
-	    SCENE_PLANE_ROW, 0, game_text[TEXT_LANGUAGE][SCENE_PLANE_STRING]);
+	    SCENE_PLANE_ROW, 0, game_text[_language][SCENE_PLANE_STRING]);
 
 	const plane_t planes[] = {
 		{
@@ -109,17 +112,34 @@ _frame_draw(void)
 {
 	draw_list_begin(NULL);
 	for (uint32_t i = 0; i < SCENE_LINES; i++) {
-		text_vdp1_draw(&_text, game_text[TEXT_LANGUAGE][scene_line_string[i]], scene_line_x[i],
+		text_vdp1_draw(&_text, game_text[_language][scene_line_string[i]], scene_line_x[i],
 		    scene_line_y[i], 0);
 	}
 	text_vdp1_draw(&_text, _runtime, SCENE_RUNTIME_X, SCENE_RUNTIME_Y, 0);
 	draw_list_submit();
 }
 
+// The console's language: Janus's INTBACK, once input_init() has run, reads SMEM at a VBLANK-IN, and
+// input_update() takes in what it read.
+static void
+_console_language_set(void)
+{
+	input_init();
+	while (smpc_smem_get() == NULL) {
+		vdp2_sync();
+		vdp2_sync_wait();
+		input_update();
+	}
+	_language = game_text_console[smpc_smem_language_get()];
+}
+
 void
 main(void)
 {
 	snprintf(_runtime, sizeof(_runtime), RUNTIME_FORMAT, RUNTIME_NUMBER);
+	if (_language == TEXT_LANGUAGE_CONSOLE) {
+		_console_language_set();
+	}
 	_plane_set();
 	_sprites_set();
 

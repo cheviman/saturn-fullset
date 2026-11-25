@@ -106,10 +106,11 @@ def add_emulator_args(parser):
 	framecheck.add_emulator_args(parser)
 
 
-def run_frame(who, args, cue, out_dir, input_path=None):
+def run_frame(who, args, cue, out_dir, input_path=None, extra_args=None):
 	"""Runs the disc on the emulator args and emulator.ini choose (#154) and checks its frame against
 	out_dir/expected.json (framecheck.py), with --dump out_dir/dump and, when given, the input steps input_path
-	(#86's pad presses): the lines go out as they are and the FAIL lines come back for a control run."""
+	(#86's pad presses) and the emulator's extra_args (the native's --smem, #38): the lines go out as they are and
+	the FAIL lines come back for a control run."""
 	import framecheck
 	try:
 		run = framecheck.resolve_run(args)
@@ -118,7 +119,7 @@ def run_frame(who, args, cue, out_dir, input_path=None):
 		sys.exit(2)
 	print("emulator: %s" % run)
 	code, fail_lines, stderr = framecheck.check_disc(run, cue, str(out_dir / "expected.json"),
-		str(out_dir / "frame.png"), None, input_path and str(input_path), str(out_dir / "dump"))
+		str(out_dir / "frame.png"), None, input_path and str(input_path), str(out_dir / "dump"), extra_args)
 	if code == 2:
 		sys.stderr.write(stderr)
 		sys.exit(2)

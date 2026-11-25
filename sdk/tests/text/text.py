@@ -199,6 +199,8 @@ def main(argv):
 	parser.add_argument("--expect-fail", action="append", default=[], metavar="TEXT",
 		help="a control disc: the run must fail and a FAIL line must name TEXT")
 	parser.add_argument("--out", help="output directory (default: <disc folder>/<disc stem>.text)")
+	parser.add_argument("--smem", metavar="HEX", help="the SMPC's SMEM at power-on, 8 hex digits, SMEM1 first (the native's --smem, #151): "
+		"text_console takes its language from SMEM4's low nibble")
 	chipcheck.add_emulator_args(parser)
 	args = parser.parse_args(argv)
 
@@ -230,7 +232,8 @@ def main(argv):
 	(out / "expected.json").write_text(json.dumps(expected))
 
 	# Run the disc
-	code, fail_lines, stderr = chipcheck.run_frame("text", args, str(disc), out)
+	code, fail_lines, stderr = chipcheck.run_frame("text", args, str(disc), out,
+		extra_args=["--smem", args.smem] if args.smem else None)
 	failed = code != 0
 
 	if args.expect_fail:

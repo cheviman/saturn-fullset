@@ -12,14 +12,15 @@
  *    A font and the game's strings converted with
  *        saturn_add_asset(<program> font.png FORMAT font CHARS font.txt GLYPH 8x16 WIDTHS NAME font)
  *        saturn_add_asset(<program> en.po FORMAT strings CHARS font.txt LANGUAGES es.po NAME game_text)
- *    and one drawn (sdk/tests/text is a whole program):
+ *    and one drawn in the console's language (sdk/tests/text is a whole program):
  *
  *        #include "font.h"
  *        #include "game_text.h"
  *        static const text_font_t font_desc = TEXT_FONT(font, FONT, font_widths);
  *        text_vdp1_t text;
  *        text_vdp1_load(&text, &font_desc, font_palette, 1);
- *        const uint8_t language = GAME_TEXT_LANG_ES;
+ *        // after input_init() and a frame's input_update(), SMEM has been read (smpc/smem.h)
+ *        const uint8_t language = game_text_console[smpc_smem_language_get()];
  *        ...
  *        draw_list_begin(NULL);
  *        text_vdp1_draw(&text, game_text[language][GAME_TEXT_STR_TITLE], 16, 16, 0);

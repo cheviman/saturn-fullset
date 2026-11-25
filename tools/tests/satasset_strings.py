@@ -75,6 +75,7 @@ WANT_H = GENERATED + """#ifndef SATASSET_TEXT_H
 
 #define TEXT_LANGUAGES 2
 #define TEXT_STRINGS 4
+#define TEXT_CONSOLE_LANGUAGES 6
 
 #define TEXT_LANG_EN 0
 #define TEXT_LANG_ES 1
@@ -85,6 +86,7 @@ WANT_H = GENERATED + """#ifndef SATASSET_TEXT_H
 #define TEXT_STR_QUOTE 3
 
 extern const char *const text[TEXT_LANGUAGES][TEXT_STRINGS];
+extern const uint8_t text_console[TEXT_CONSOLE_LANGUAGES];
 
 #endif
 """
@@ -106,6 +108,15 @@ const char *const text[TEXT_LANGUAGES][TEXT_STRINGS] = {
 		"Puntos:\nRécord",
 		"Decí \"hola\" \\ ¿sí?\?",
 	},
+};
+
+const uint8_t text_console[TEXT_CONSOLE_LANGUAGES] = {
+	TEXT_LANG_EN, /* English */
+	TEXT_LANG_EN, /* German */
+	TEXT_LANG_EN, /* French */
+	TEXT_LANG_ES, /* Spanish */
+	TEXT_LANG_EN, /* Italian */
+	TEXT_LANG_EN, /* Japanese */
 };
 '''
 
@@ -209,6 +220,22 @@ def check(run, tmp):
 		d, r = _case(run, tmp, name, args=args)
 		if r.returncode != 2:
 			fails.append(f"strings {name}: a usage error must exit 2; got {r.returncode}, stderr {r.stderr.strip()!r}")
+
+	# The console's languages follow the files' names, a region after the code and any case: with fr_CA.po and DE.po
+	# first, French and German are theirs and the rest the first file's.
+	d = os.path.join(tmp, "strings-console")
+	os.makedirs(d, exist_ok=True)
+	_write(os.path.join(d, "chars.txt"), CHARS)
+	_write(os.path.join(d, "fr_CA.po"), EN)
+	_write(os.path.join(d, "DE.po"), EN)
+	r = run("strings", *[os.path.join("strings-console", f) for f in ("chars.txt", "text.c", "text.h")], "text",
+		*[os.path.join("strings-console", f) for f in ("fr_CA.po", "DE.po")])
+	want = ("const uint8_t text_console[TEXT_CONSOLE_LANGUAGES] = {\n\tTEXT_LANG_FR_CA, /* English */\n"
+		"\tTEXT_LANG_DE, /* German */\n\tTEXT_LANG_FR_CA, /* French */\n\tTEXT_LANG_FR_CA, /* Spanish */\n"
+		"\tTEXT_LANG_FR_CA, /* Italian */\n\tTEXT_LANG_FR_CA, /* Japanese */\n};\n")
+	got = _read(os.path.join(d, "text.c"))
+	if r.returncode or not got.endswith(want):
+		fails.append(f"strings console: exit {r.returncode}, {r.stderr.strip()!r}; the table must end the file as\n{want}--- got\n{got}")
 
 	# One language alone converts: the counts follow the files given.
 	d, r = _case(run, tmp, "one-language", args=["chars.txt", "text.c", "text.h", "text", "en.po"])
