@@ -39,6 +39,10 @@ _sync_flush(void)
         return;
     }
 
+    /* What a UTF-8 sequence still holds is drawn before the buffer goes out
+     * (#38, cons.c) */
+    __cons_flush();
+
     if ((_dev_state->state & STATE_BUFFER_DIRTY) != STATE_BUFFER_DIRTY) {
         return;
     }

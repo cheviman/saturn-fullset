@@ -48,6 +48,7 @@ extern void __cons_resize(uint16_t cols, uint16_t rows);
 extern void __cons_putc(char ch);
 extern void __cons_puts(const char *buffer);
 extern void __cons_write(const char *buffer, size_t len);
+extern void __cons_flush(void);
 
 __END_DECLS
 

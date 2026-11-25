@@ -41,11 +41,16 @@ _async_flush(void)
         return;
     }
 
-    if ((_dev_state->state & STATE_BUFFER_DIRTY) != STATE_BUFFER_DIRTY) {
+    /* Ahead of the dirty test, which it used to follow: both only return.
+     * While a flush is under way the buffer drops writes, so what a UTF-8
+     * sequence still holds waits for the next flush (#38, cons.c) */
+    if ((_dev_state->state & STATE_BUFFER_FLUSHING) == STATE_BUFFER_FLUSHING) {
         return;
     }
 
-    if ((_dev_state->state & STATE_BUFFER_FLUSHING) == STATE_BUFFER_FLUSHING) {
+    __cons_flush();
+
+    if ((_dev_state->state & STATE_BUFFER_DIRTY) != STATE_BUFFER_DIRTY) {
         return;
     }
 

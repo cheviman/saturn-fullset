@@ -1460,6 +1460,21 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     `stream_sample.py` checks it against the WAV read with Python's `wave` module, and its control (the first part,
     straight) fails. The SDK's build adds it only when the 68k toolchain is there (`saturn_m68k_found`): the build
     needs that toolchain for nothing else.
+- **The debug console takes UTF-8 and draws it in code page 437** (24-11-2026, #38). dbgio's console decodes the
+  bytes ahead of its VT100 parser (`kernel/dbgio/devices/cons/utf8.inc`): ASCII goes to the parser as before; a
+  well-formed sequence (The Unicode Standard, 3.9, Table 3-7) draws the default font's glyph for its character by
+  Unicode's mapping of code page 437 (`VENDORS/MICSFT/PC/CP437.TXT`), or `?` when the code page lacks it (Á, Í, Ó
+  and Ú among them: a game's own font is the way to them); a byte that starts or continues no well-formed sequence
+  draws its own glyph, and so does each byte of a broken one, split where Python's UTF-8 decoder splits it
+  (maximal subparts), so `"\x82"` is é. A flush draws what a sequence cut short still holds. The parser no longer
+  gets 8-bit C1 controls: 0x80-0x9F are UTF-8's continuation bytes; ESC's 7-bit forms stay.
+  - Before, measured with the same test against libjanus at c69543b: every byte from 0x80 indexed the parser's
+    table with a sign-extended `char` (128 bytes before its row); 0x80-0x9F ran as C1 controls, so `"\x82"` drew
+    nothing and UTF-8's capital letters (Á is C3 81) broke; the default charmap had 255 entries, so glyph 0xFF read
+    past it; and it was made after the page's first clear, which read a NULL charmap (the BIOS ROM's halfword at
+    address 0), so every empty cell pointed at VRAM's character 0 instead of the font's blank glyph. All 17 cases
+    of `sdk/tests/dbgio_utf8` failed; they pass now, and the control (`ä` printed where the case says `ã`) fails on
+    that one cell.
 
 ## Hardware on the bench
 

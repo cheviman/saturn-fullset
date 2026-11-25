@@ -90,7 +90,11 @@ _vt_char_parse(vt_parse_t *parser, char ch)
     /* If a transition is defined from the "anywhere" state, always use
      * that. Otherwise use the transition from the current state */
 
-    const uint32_t index = ch;
+    /* char is signed on the SH-2's GCC: without the cast a byte from 0x80
+     * indexed the table 128 bytes before its row. Since #38 only ASCII
+     * reaches here (cons.c's UTF-8 decoder), so the cast just keeps the
+     * index in the row (Sebastian Toyos, 24-11-2026) */
+    const uint32_t index = (uint8_t)ch;
 
     state_change_t change;
     change = _vt_parse_state_table[VT_PARSE_STATE_ANYWHERE][index];
@@ -100,26 +104,6 @@ _vt_char_parse(vt_parse_t *parser, char ch)
     }
 
     _do_state_change(parser, change, ch);
-}
-
-static void
-_vt_string_parse(vt_parse_t *parser, const char *buffer)
-{
-    if (buffer == NULL) {
-        return;
-    }
-
-    while (true) {
-        const uint8_t ch = *buffer;
-
-        if (ch == '\0') {
-            return;
-        }
-
-        _vt_char_parse(parser, ch);
-
-        buffer++;
-    }
 }
 
 static void
