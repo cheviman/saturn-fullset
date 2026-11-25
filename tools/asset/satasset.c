@@ -3,20 +3,24 @@
  *    Description:  Converts a source asset into the C the Saturn program compiles in: a PNG into RGB1555
  *                  pixels as the VDP draws them (#33), into pal4/pal8 indexed pixels and the palette
  *                  bank they read (#83), into a VDP2 tile set and its map, or a sprite sheet into VDP1
- *                  characters (#129); a 3D model into libmic3d's mesh, in model.c (#85); a WAV into the
- *                  SCSP's PCM samples, in pcm.c (#84).
- *    Version:      0.4.2
+ *                  characters (#129); a sheet of glyphs and its characters file into a font: 4-bit glyphs,
+ *                  a sorted table from code point to glyph and optional widths (#38); a 3D model into
+ *                  libmic3d's mesh, in model.c (#85); a WAV into the SCSP's PCM samples, in pcm.c (#84).
+ *    Version:      0.5.0
  *    Created:      18-11-2026
- *    Modified:     21-11-2026
+ *    Modified:     25-11-2026
  *    Author:       Sebastian Toyos
  *
  *    Usage: satasset <format> <input.png> <output.c> <output.h> <symbol> [options]
+ *           satasset font <sheet.png> <chars.txt> <output.c> <output.h> <symbol> [--glyph 8x8|8x16] [--widths]
  *           <format> is rgb555, pal4, pal8, tile4, tile8, sprite4, sprite8 or sprite16, mesh with an OBJ
  *           model as the input (model.c), or pcm with a WAV as the input (pcm.c).
  *           tile4, tile8:  --cell 8|16   the tile's side in dots (default 8)
  *                          --no-flip     equal tiles only, never equal under a flip
  *           sprite*:       --frame WxH   the sheet's frames, left to right, top to bottom (default: the
  *                                        whole sheet is one frame)
+ *           font:          --glyph WxH   the glyph's size, 8x8 (default) or 8x16
+ *                          --widths      each glyph's width too, from the columns it uses
  *    Exit: 0 written, 1 the input could not be converted, 2 a usage error.
  *
  *    Written from the hardware's formats, not from libyaul's satconv (GPLv3), whose code was not read
@@ -31,6 +35,7 @@
 #include "pixel.h"
 #include "model.h"
 #include "pcm.h"
+#include "chars.h"
 
 // A sanity bound of this tool, not of the hardware: no Saturn screen or VRAM holds more.
 #define MAX_SIDE 4096
@@ -51,6 +56,7 @@
 #define RGB_BPP 16
 // A pal4 pixel sits in a nibble; the left (even x) pixel in the high one, which is where the VDP2 reads it.
 #define NIBBLE_BITS 4
+#define NIBBLE_MASK 0xF
 #define BYTE_BITS 8
 // The largest symbol_upper this tool accepts.
 #define SYMBOL_MAX 256
@@ -87,6 +93,21 @@
 #define VDP1_WIDTH_MAX (0x3F * VDP1_WIDTH_STEP)
 #define VDP1_HEIGHT_MAX 0xFF
 #define VDP1_CHAR_ALIGN 8
+
+// A font's glyph is 8 dots wide and 8 or 16 high, 4 bits a dot (#38). At 8 dots across, a VDP1 character's
+// rows (row after row, 4 bytes each) are the VDP2's cells stacked: an 8x16 glyph is the upper cell's 32 bytes,
+// then the lower one's, so the same bytes are a VDP1 sprite and two VDP2 characters. A wider glyph would be a
+// VDP2 2x2 character, whose cells go upper left, upper right (CELL_SIDE above), not row after row, and the
+// two would need two copies (docs/decisions.md).
+#define FONT_FORMAT "font"
+#define FONT_GLYPH_WIDTH CELL_SIDE
+#define FONT_GLYPH_HEIGHT_SHORT CELL_SIDE
+#define FONT_GLYPH_HEIGHT_TALL (2 * CELL_SIDE)
+// A glyph is one VDP2 character per 8 rows, and the pattern name numbers at most PND_CHAR_MAX + 1 of them, so
+// a font larger than that can't be put in a plane whole.
+#define FONT_CELLS_MAX (PND_CHAR_MAX + 1)
+// The arguments of font: the format, the sheet, the characters file, the two outputs and the symbol.
+#define FONT_ARGS 7
 
 // What a format turns the picture into.
 typedef enum {
@@ -143,6 +164,7 @@ static void
 die_usage(void)
 {
 	fprintf(stderr, "usage: satasset <format> <input.png> <output.c> <output.h> <symbol> [--cell 8|16] [--no-flip] [--frame WxH]\n");
+	fprintf(stderr, "       satasset font <sheet.png> <chars.txt> <output.c> <output.h> <symbol> [--glyph 8x8|8x16] [--widths]\n");
 	exit(2);
 }
 
@@ -694,7 +716,7 @@ print_values(FILE *f, const char *fmt, const uint16_t *values, int count)
 	fprintf(f, "};\n");
 }
 
-// The same for long words (the map).
+// The same for long words (the map, a font's code points).
 static void
 print_longs(FILE *f, const uint32_t *values, int count)
 {
@@ -704,6 +726,45 @@ print_longs(FILE *f, const uint32_t *values, int count)
 	}
 	fprintf(f, ",\n");
 	fprintf(f, "};\n");
+}
+
+// The picture as RGB1555 words, rows top to bottom; prints why and exits 1 when it can't be read.
+static uint16_t *
+rgb_load(const char *input, int *w, int *h)
+{
+	int ch = 0;
+	unsigned char *pixels = stbi_load(input, w, h, &ch, RGBA_CHANNELS);
+	if (!pixels) {
+		fprintf(stderr, "satasset: %s: %s\n", input, stbi_failure_reason());
+		exit(1);
+	}
+	if (*w > MAX_SIDE || *h > MAX_SIDE) {
+		fprintf(stderr, "satasset: %s: %dx%d is larger than %dx%d\n", input, *w, *h, MAX_SIDE, MAX_SIDE);
+		stbi_image_free(pixels);
+		exit(1);
+	}
+	int total = *w * *h;
+	uint16_t *rgb = (uint16_t *)alloc_or_die((size_t)total, sizeof(uint16_t));
+	for (int i = 0; i < total; i++) {
+		rgb[i] = rgb1555_word(pixels[i * RGBA_CHANNELS + 0],
+			pixels[i * RGBA_CHANNELS + 1],
+			pixels[i * RGBA_CHANNELS + 2],
+			pixels[i * RGBA_CHANNELS + 3]);
+	}
+	stbi_image_free(pixels);
+	return rgb;
+}
+
+// The symbol in capitals, for the header's macros; exits 1 when it is longer than the tool takes.
+static void
+symbol_upper_of(const char *symbol, char *upper, size_t size)
+{
+	if (strlen(symbol) >= size) {
+		fprintf(stderr, "satasset: symbol too long\n");
+		exit(1);
+	}
+	strcpy(upper, symbol);
+	to_upper(upper);
 }
 
 static FILE *
@@ -913,6 +974,227 @@ write_sprites(const Names *n, const Format *format, const uint16_t *rgb, int w, 
 	return 0;
 }
 
+// A font's glyphs are cut as sprite4 cuts a sheet (#129), under the font's name so a refusal names it.
+static const Format FONT_CUT = { FONT_FORMAT, KIND_SPRITE, PAL4_BPP, PAL4_COLORS };
+
+// An entry of a font's table: a character and its glyph.
+typedef struct {
+	uint32_t point;
+	uint16_t glyph;
+} FontChar;
+
+static int
+font_char_compare(const void *a, const void *b)
+{
+	uint32_t pa = ((const FontChar *)a)->point;
+	uint32_t pb = ((const FontChar *)b)->point;
+	return (pa > pb) - (pa < pb);
+}
+
+// The dot at (x, y) of a 4-bit glyph, rows of FONT_GLYPH_WIDTH dots, the left dot in the high nibble.
+static int
+font_dot(const uint16_t *glyph, int x, int y)
+{
+	uint16_t byte = glyph[(y * FONT_GLYPH_WIDTH + x) / PAL4_PIXELS_PER_BYTE];
+	return (x % PAL4_PIXELS_PER_BYTE) ? (byte & NIBBLE_MASK) : (byte >> NIBBLE_BITS);
+}
+
+// A glyph's width: its columns from the left edge to the rightmost dot that isn't the transparent code. A
+// glyph with no dot (a space) gives nothing to measure, so it keeps the whole glyph's width, the room its
+// author drew (docs/decisions.md, #38).
+static int
+font_width(const uint16_t *glyph, int glyph_h)
+{
+	int width = 0;
+	for (int y = 0; y < glyph_h; y++) {
+		for (int x = width; x < FONT_GLYPH_WIDTH; x++) {
+			if (font_dot(glyph, x, y) != TRANSPARENT_INDEX) {
+				width = x + 1;
+			}
+		}
+	}
+	return width ? width : FONT_GLYPH_WIDTH;
+}
+
+// font: the sheet's glyphs, left to right, top to bottom, as sprite4 cuts them (one bank for the whole font),
+// the first chars->count of them, glyph i the character at the characters file's place i; the table from
+// code point to glyph, ascending, for a binary search; with widths, each glyph's width (font_width).
+static int
+write_font(const Names *n, const char *chars_path, const Chars *chars, const uint16_t *rgb, int w, int h,
+    int glyph_h, int widths, const char *input)
+{
+	SpriteSheet ss;
+	memset(&ss, 0, sizeof(ss));
+	if (sprite_sheet_build(&ss, &FONT_CUT, rgb, w, h, FONT_GLYPH_WIDTH, glyph_h, input)) {
+		return 1;
+	}
+	int glyphs = chars->count;
+	int failed = 1;
+	FontChar *table = NULL;
+	uint16_t *glyph_of = NULL;
+	uint32_t *points = NULL;
+	uint16_t *width_of = NULL;
+
+	if (glyphs > ss.frames) {
+		fprintf(stderr, "satasset: %s: %d characters for a sheet of %d glyphs (%s)\n", chars_path, glyphs,
+			ss.frames, input);
+		goto done;
+	}
+	if (glyphs * (glyph_h / CELL_SIDE) > FONT_CELLS_MAX) {
+		fprintf(stderr, "satasset: %s: %d glyphs of %dx%d are more than the %d VDP2 characters a pattern name numbers\n",
+			input, glyphs, FONT_GLYPH_WIDTH, glyph_h, FONT_CELLS_MAX);
+		goto done;
+	}
+	// A glyph after the last character is drawn by none: a dot there means the characters file and the sheet
+	// have come apart (a character left out), so the font is refused rather than written shifted.
+	for (int g = glyphs; g < ss.frames; g++) {
+		for (int i = 0; i < ss.frame_size; i++) {
+			if (ss.data[g * ss.frame_size + i] != 0) {
+				int across = w / FONT_GLYPH_WIDTH;
+				fprintf(stderr, "satasset: %s: glyph %d (row %d, column %d of the sheet) has dots, but %s names %d characters\n",
+					input, g + 1, g / across + 1, g % across + 1, chars_path, glyphs);
+				goto done;
+			}
+		}
+	}
+
+	table = (FontChar *)alloc_or_die((size_t)glyphs, sizeof(FontChar));
+	for (int i = 0; i < glyphs; i++) {
+		table[i].point = chars->points[i];
+		table[i].glyph = (uint16_t)i;
+	}
+	// chars_read refused a character twice, so the order is total.
+	qsort(table, (size_t)glyphs, sizeof(FontChar), font_char_compare);
+	points = (uint32_t *)alloc_or_die((size_t)glyphs, sizeof(uint32_t));
+	glyph_of = (uint16_t *)alloc_or_die((size_t)glyphs, sizeof(uint16_t));
+	for (int i = 0; i < glyphs; i++) {
+		points[i] = table[i].point;
+		glyph_of[i] = table[i].glyph;
+	}
+	if (widths) {
+		width_of = (uint16_t *)alloc_or_die((size_t)glyphs, sizeof(uint16_t));
+		for (int g = 0; g < glyphs; g++) {
+			width_of[g] = (uint16_t)font_width(ss.data + g * ss.frame_size, glyph_h);
+		}
+	}
+
+	FILE *fh = open_or_die(n->out_h);
+	print_header_start(fh, n->in_base, n->fmt, n->upper);
+	fprintf(fh, "#define %s_GLYPH_WIDTH %d\n", n->upper, FONT_GLYPH_WIDTH);
+	fprintf(fh, "#define %s_GLYPH_HEIGHT %d\n", n->upper, glyph_h);
+	fprintf(fh, "#define %s_GLYPHS %d\n", n->upper, glyphs);
+	fprintf(fh, "#define %s_GLYPH_SIZE %d\n", n->upper, ss.frame_size);
+	fprintf(fh, "#define %s_BPP %d\n", n->upper, FONT_CUT.bpp);
+	fprintf(fh, "#define %s_COLORS %d\n", n->upper, FONT_CUT.colors);
+	fprintf(fh, "\n");
+	fprintf(fh, "extern const uint8_t %s[%s_GLYPHS * %s_GLYPH_SIZE];\n", n->symbol, n->upper, n->upper);
+	fprintf(fh, "extern const uint16_t %s_palette[%s_COLORS];\n", n->symbol, n->upper);
+	fprintf(fh, "extern const uint32_t %s_chars[%s_GLYPHS];\n", n->symbol, n->upper);
+	fprintf(fh, "extern const uint16_t %s_char_glyphs[%s_GLYPHS];\n", n->symbol, n->upper);
+	if (widths) {
+		fprintf(fh, "extern const uint8_t %s_widths[%s_GLYPHS];\n", n->symbol, n->upper);
+	}
+	fprintf(fh, "\n");
+	fprintf(fh, "#endif\n");
+	close_or_die(fh, n->out_h);
+
+	FILE *fc = open_or_die(n->out_c);
+	print_source_start(fc, n->in_base, n->fmt, n->h_base);
+	fprintf(fc, "const uint8_t %s[%s_GLYPHS * %s_GLYPH_SIZE] __attribute__((aligned(4))) = {\n",
+		n->symbol, n->upper, n->upper);
+	print_values(fc, FMT_BYTE, ss.data, glyphs * ss.frame_size);
+	fprintf(fc, "\n");
+	fprintf(fc, "const uint16_t %s_palette[%s_COLORS] __attribute__((aligned(4))) = {\n", n->symbol, n->upper);
+	print_values(fc, FMT_WORD, ss.palette, FONT_CUT.colors);
+	fprintf(fc, "\n");
+	fprintf(fc, "const uint32_t %s_chars[%s_GLYPHS] __attribute__((aligned(4))) = {\n", n->symbol, n->upper);
+	print_longs(fc, points, glyphs);
+	fprintf(fc, "\n");
+	fprintf(fc, "const uint16_t %s_char_glyphs[%s_GLYPHS] __attribute__((aligned(4))) = {\n", n->symbol, n->upper);
+	print_values(fc, FMT_WORD, glyph_of, glyphs);
+	if (widths) {
+		fprintf(fc, "\n");
+		fprintf(fc, "const uint8_t %s_widths[%s_GLYPHS] __attribute__((aligned(4))) = {\n", n->symbol, n->upper);
+		print_values(fc, FMT_BYTE, width_of, glyphs);
+	}
+	close_or_die(fc, n->out_c);
+	failed = 0;
+
+done:
+	free(table);
+	free(points);
+	free(glyph_of);
+	free(width_of);
+	free(ss.data);
+	free(ss.palette);
+	return failed;
+}
+
+// satasset font <sheet.png> <chars.txt> <output.c> <output.h> <symbol> [--glyph 8x8|8x16] [--widths] (#38).
+static int
+font_main(int argc, char **argv)
+{
+	if (argc < FONT_ARGS) {
+		die_usage();
+	}
+	const char *input = argv[2];
+	const char *chars_path = argv[3];
+	const char *symbol = argv[6];
+	if (!is_c_ident(symbol)) {
+		fprintf(stderr, "satasset: '%s' is not a C identifier\n", symbol);
+		exit(2);
+	}
+
+	char short_glyph[16];
+	char tall_glyph[16];
+	snprintf(short_glyph, sizeof(short_glyph), "%dx%d", FONT_GLYPH_WIDTH, FONT_GLYPH_HEIGHT_SHORT);
+	snprintf(tall_glyph, sizeof(tall_glyph), "%dx%d", FONT_GLYPH_WIDTH, FONT_GLYPH_HEIGHT_TALL);
+	int glyph_h = FONT_GLYPH_HEIGHT_SHORT;
+	int widths = 0;
+	for (int i = FONT_ARGS; i < argc; i++) {
+		if (strcmp(argv[i], "--glyph") == 0 && i + 1 < argc) {
+			const char *v = argv[++i];
+			if (strcmp(v, short_glyph) == 0) {
+				glyph_h = FONT_GLYPH_HEIGHT_SHORT;
+			} else if (strcmp(v, tall_glyph) == 0) {
+				glyph_h = FONT_GLYPH_HEIGHT_TALL;
+			} else {
+				fprintf(stderr, "satasset: --glyph is %s or %s\n", short_glyph, tall_glyph);
+				exit(2);
+			}
+		} else if (strcmp(argv[i], "--widths") == 0) {
+			widths = 1;
+		} else {
+			fprintf(stderr, "satasset: '%s' is not an option of %s\n", argv[i], FONT_FORMAT);
+			die_usage();
+		}
+	}
+
+	Chars chars;
+	if (chars_read(chars_path, &chars)) {
+		return 1;
+	}
+	int w = 0;
+	int h = 0;
+	uint16_t *rgb = rgb_load(input, &w, &h);
+	char symbol_upper[SYMBOL_MAX];
+	symbol_upper_of(symbol, symbol_upper, sizeof(symbol_upper));
+
+	// The generated files name both sources.
+	const char *sheet_base = basename_of(input);
+	const char *chars_base = basename_of(chars_path);
+	size_t from_len = strlen(sheet_base) + strlen(chars_base) + sizeof(" and ");
+	char *from = (char *)alloc_or_die(from_len, 1);
+	snprintf(from, from_len, "%s and %s", sheet_base, chars_base);
+
+	Names names = { argv[4], argv[5], from, basename_of(argv[5]), FONT_FORMAT, symbol, symbol_upper };
+	int failed = write_font(&names, chars_path, &chars, rgb, w, h, glyph_h, widths, input);
+	free(from);
+	free(rgb);
+	chars_free(&chars);
+	return failed;
+}
+
 int
 main(int argc, char **argv)
 {
@@ -923,6 +1205,11 @@ main(int argc, char **argv)
 	const char *fmt = argv[1];
 	const char *input = argv[2];
 	const char *symbol = argv[5];
+
+	// A font is a picture and its characters file, one argument more than the others (#38).
+	if (strcmp(fmt, FONT_FORMAT) == 0) {
+		return font_main(argc, argv);
+	}
 
 	// A model is not a picture: model.c reads and writes it, with the same arguments (#85).
 	if (strcmp(fmt, MODEL_FORMAT) == 0) {
@@ -989,37 +1276,10 @@ main(int argc, char **argv)
 
 	int w = 0;
 	int h = 0;
-	int ch = 0;
-	unsigned char *pixels = stbi_load(input, &w, &h, &ch, RGBA_CHANNELS);
-	if (!pixels) {
-		fprintf(stderr, "satasset: %s: %s\n", input, stbi_failure_reason());
-		exit(1);
-	}
-
-	if (w > MAX_SIDE || h > MAX_SIDE) {
-		fprintf(stderr, "satasset: %s: %dx%d is larger than %dx%d\n", input, w, h, MAX_SIDE, MAX_SIDE);
-		stbi_image_free(pixels);
-		exit(1);
-	}
-
-	int total = w * h;
-	uint16_t *rgb = (uint16_t *)alloc_or_die((size_t)total, sizeof(uint16_t));
-	for (int i = 0; i < total; i++) {
-		rgb[i] = rgb1555_word(pixels[i * RGBA_CHANNELS + 0],
-			pixels[i * RGBA_CHANNELS + 1],
-			pixels[i * RGBA_CHANNELS + 2],
-			pixels[i * RGBA_CHANNELS + 3]);
-	}
-	stbi_image_free(pixels);
+	uint16_t *rgb = rgb_load(input, &w, &h);
 
 	char symbol_upper[SYMBOL_MAX];
-	if (strlen(symbol) >= sizeof(symbol_upper)) {
-		fprintf(stderr, "satasset: symbol too long\n");
-		free(rgb);
-		exit(1);
-	}
-	strcpy(symbol_upper, symbol);
-	to_upper(symbol_upper);
+	symbol_upper_of(symbol, symbol_upper, sizeof(symbol_upper));
 
 	Names names = { argv[3], argv[4], basename_of(input), basename_of(argv[4]), fmt, symbol, symbol_upper };
 	int failed = 0;

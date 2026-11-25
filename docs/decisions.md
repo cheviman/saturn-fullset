@@ -1475,6 +1475,29 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     address 0), so every empty cell pointed at VRAM's character 0 instead of the font's blank glyph. All 17 cases
     of `sdk/tests/dbgio_utf8` failed; they pass now, and the control (`ä` printed where the case says `ã`) fails on
     that one cell.
+- **A game's font is a sheet of 8x8 or 8x16 glyphs and a UTF-8 file of its characters** (25-11-2026, #38).
+  `satasset font <sheet.png> <chars.txt>` cuts the sheet as sprite4 cuts one (#129): left to right, top to bottom,
+  4 bits a dot, the left dot in the high nibble, one bank of 15 colours and the transparent code for the whole font.
+  Glyph i is the character at place i of `chars.txt`.
+  - **8 dots wide and no wider.** An 8-dot-wide VDP1 character's rows are the VDP2's 8x8 cells stacked, so an 8x16
+    glyph's 64 bytes are a VDP1 sprite and two VDP2 characters, the upper one first, with no second copy. A 16-dot
+    glyph would be a VDP2 2x2 character, upper left, upper right, lower left, lower right (#129), which is not a VDP1
+    character's row order. Wider glyphs (kanji) wait until a game needs them.
+  - **`chars.txt`**: UTF-8 (The Unicode Standard, 3.9, Table 3-7), so it can be laid out like the sheet. A byte
+    order mark at the start is skipped (Windows' Notepad writes one). LF and CR LF end lines and are no characters.
+    A space is a character, so a space at a line's end is a glyph. Refused, naming the line and column: bytes that
+    are not well-formed UTF-8, a control character (C0 but LF, DEL, C1, a lone CR), a character already in the file
+    (naming where), and a file with no characters. The reader is `tools/asset/chars.c`, which the strings (step 3)
+    share.
+  - **The table** is the code points ascending (`<sym>_chars`, `uint32_t`, past U+FFFF included) with each one's
+    glyph (`<sym>_char_glyphs`), for a binary search: a game's font has a few hundred characters scattered from
+    U+0020 to U+20AC and beyond, so neither a 64K table nor the file's order serves.
+  - **Widths** (`--widths`, `<sym>_widths` in glyph order): the columns from the glyph's left edge to its rightmost
+    dot that isn't the transparent code. A glyph with no dot (a space) gives nothing to measure, so it keeps the
+    whole 8, the room its author drew. Spacing between glyphs is the drawing's, not the font's.
+  - Refused too: more characters than the sheet has glyphs; a dot in a glyph after the last character (the
+    characters file and the sheet have come apart, so the font would come out shifted); more glyph cells than
+    the pattern name's 32768 characters (bits 14-0).
 
 ## Hardware on the bench
 
