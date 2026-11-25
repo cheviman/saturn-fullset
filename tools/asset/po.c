@@ -40,6 +40,15 @@
 #define FLAG_FUZZY "fuzzy"
 // A buffer's first size; it doubles from there.
 #define BUF_FIRST 64
+// The console's languages in the order the BIOS numbers them in SMEM4's low nibble (Janus's smpc/smem.h, measured
+// on the native emulator running the BIOS, docs/decisions.md), each by the ISO 639-1 code a language's file is
+// named with, and its name for the generated file's comments.
+#define CONSOLE_LANGUAGES 6
+static const char *const CONSOLE_CODES[CONSOLE_LANGUAGES] = { "en", "de", "fr", "es", "it", "ja" };
+static const char *const CONSOLE_NAMES[CONSOLE_LANGUAGES] = { "English", "German", "French", "Spanish", "Italian",
+	"Japanese" };
+// A file's name may say its region after the code: es_AR.po is Spanish.
+#define REGION_SEPARATOR '_'
 
 // A growing byte string, always NUL-terminated.
 typedef struct {
@@ -222,6 +231,25 @@ language_name(const char *path, char *name, size_t size)
 	return 1;
 }
 
+// The game's language for the console's language c: the first file named by its code (any case, a region after a
+// '_' allowed), else the first file, the base language.
+static int
+console_language(char *const *names, int languages, int c)
+{
+	size_t n = strlen(CONSOLE_CODES[c]);
+	for (int l = 0; l < languages; l++) {
+		int same = 1;
+		for (size_t k = 0; k < n && same; k++) {
+			char a = names[l][k];
+			same = a != '\0' && ((a >= 'A' && a <= 'Z') ? (char)(a - 'A' + 'a') : a) == CONSOLE_CODES[c][k];
+		}
+		if (same && (names[l][n] == '\0' || names[l][n] == REGION_SEPARATOR)) {
+			return l;
+		}
+	}
+	return 0;
+}
+
 // One file's own rules: the header's charset, then every string's name, uniqueness, fuzzy flag, text and
 // characters. Returns 0 or 1 (refused, the reason printed).
 static int
@@ -377,7 +405,8 @@ po_main(int argc, char **argv)
 		fprintf(f, " (%s): the build writes it again, do not edit. */\n", PO_FORMAT);
 	}
 	fprintf(fh, "#ifndef SATASSET_%s_H\n#define SATASSET_%s_H\n\n#include <stdint.h>\n\n", sym_upper, sym_upper);
-	fprintf(fh, "#define %s_LANGUAGES %d\n#define %s_STRINGS %d\n\n", sym_upper, languages, sym_upper, strings);
+	fprintf(fh, "#define %s_LANGUAGES %d\n#define %s_STRINGS %d\n#define %s_CONSOLE_LANGUAGES %d\n\n", sym_upper,
+		languages, sym_upper, strings, sym_upper, CONSOLE_LANGUAGES);
 	for (int l = 0; l < languages; l++) {
 		upper_into(upper, names[l]);
 		fprintf(fh, "#define %s_LANG_%s %d\n", sym_upper, upper, l);
@@ -389,7 +418,8 @@ po_main(int argc, char **argv)
 			fprintf(fh, "#define %s_STR_%s %d\n", sym_upper, upper, s++);
 		}
 	}
-	fprintf(fh, "\nextern const char *const %s[%s_LANGUAGES][%s_STRINGS];\n\n#endif\n", symbol, sym_upper, sym_upper);
+	fprintf(fh, "\nextern const char *const %s[%s_LANGUAGES][%s_STRINGS];\n", symbol, sym_upper, sym_upper);
+	fprintf(fh, "extern const uint8_t %s_console[%s_CONSOLE_LANGUAGES];\n\n#endif\n", symbol, sym_upper);
 
 	fprintf(fc, "#include \"%s\"\n\nconst char *const %s[%s_LANGUAGES][%s_STRINGS] = {\n", basename_of(argv[ARG_OUT_H]),
 		symbol, sym_upper, sym_upper);
@@ -403,6 +433,13 @@ po_main(int argc, char **argv)
 			}
 		}
 		fprintf(fc, "\t},\n");
+	}
+	fprintf(fc, "};\n");
+	// The game's language for each of the console's (smpc_smem_language_get), by the files' names.
+	fprintf(fc, "\nconst uint8_t %s_console[%s_CONSOLE_LANGUAGES] = {\n", symbol, sym_upper);
+	for (int c = 0; c < CONSOLE_LANGUAGES; c++) {
+		upper_into(upper, names[console_language(names, languages, c)]);
+		fprintf(fc, "\t%s_LANG_%s, /* %s */\n", sym_upper, upper, CONSOLE_NAMES[c]);
 	}
 	fprintf(fc, "};\n");
 	free(sym_upper);

@@ -1,0 +1,55 @@
+/**
+ *    Name:         smem.h
+ *    Description:  The SMPC's battery-backed memory (SMEM) as the last INTBACK read it, and the console's
+ *                  language the BIOS keeps there (#38).
+ *    Version:      0.1.0
+ *    Created:      25-11-2026
+ *    Modified:     25-11-2026
+ *    Author:       Sebastian Toyos
+ *
+ *    SMEM is 4 bytes, SMEM1 to SMEM4: INTBACK's status returns them in OREG12-15 (ST-169-R1 p.41) and SETSMEM
+ *    writes them (p.44). Janus's own INTBACK, every VBLANK-IN once input_init() has run, asks for the status
+ *    (smpc_peripheral.c), so a program that reads the pads has SMEM a frame later.
+ */
+
+#ifndef _JANUS_SMPC_SMEM_H_
+#define _JANUS_SMPC_SMEM_H_
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include <sys/cdefs.h>
+
+__BEGIN_DECLS
+
+/// The SMPC's battery-backed memory: SMEM1 to SMEM4 (ST-169-R1 p.44).
+#define SMPC_SMEM_SIZE 4
+
+/// The console's language, as the BIOS keeps it: the low nibble of SMEM4. Measured on the native emulator
+/// running the US 1.01a, Japanese 1.01 and European BIOS with an audio CD (the CD player names its buttons in
+/// it): 0 English, 1 German, 2 French, 3 Spanish, 4 Italian, 5 Japanese; 6 and 15 show English; the same value
+/// in SMEM1 or in SMEM4's high nibble changes nothing (docs/decisions.md, #38).
+//? On the console: not measured yet (the hardware link, #1-#3).
+#define SMPC_SMEM_LANGUAGE_BYTE 3
+#define SMPC_SMEM_LANGUAGE_MASK 0x0F
+
+typedef enum smpc_smem_language {
+        SMPC_SMEM_LANGUAGE_ENGLISH  = 0,
+        SMPC_SMEM_LANGUAGE_GERMAN   = 1,
+        SMPC_SMEM_LANGUAGE_FRENCH   = 2,
+        SMPC_SMEM_LANGUAGE_SPANISH  = 3,
+        SMPC_SMEM_LANGUAGE_ITALIAN  = 4,
+        SMPC_SMEM_LANGUAGE_JAPANESE = 5,
+        SMPC_SMEM_LANGUAGE_COUNT
+} smpc_smem_language_t;
+
+/// SMEM as Janus's last INTBACK read it, or NULL before the first one (no input_init(), or no VBLANK-IN yet).
+extern const uint8_t *smpc_smem_get(void);
+
+/// The console's language from SMEM's last read: SMEM4's low nibble, a value past Japanese being English as the
+/// BIOS shows it. Before the first read, English: what the BIOS shows with SMEM at 0, a console with no battery.
+extern smpc_smem_language_t smpc_smem_language_get(void);
+
+__END_DECLS
+
+#endif /* !_JANUS_SMPC_SMEM_H_ */

@@ -54,6 +54,8 @@
 } while(0)
 
 #define OREG_GET(x)     (_oreg_buf[(x)])
+/* SMEM1 in INTBACK's status (ST-169-R1 p.41) */
+#define OREG_SMEM1      12
 #define OREG_OFFSET(x)  (&_oreg_buf[(x)])
 
 /* 1st data byte */
@@ -70,6 +72,10 @@
 #define PC_GET_DATA_BYTE(x, y)  (((uint8_t *)OREG_OFFSET((x)))[(y)])
 
 smpc_time_t __smpc_time;
+
+/* SMEM as the last INTBACK read it, beside the time (smpc/smem.h's getters, #38) */
+uint8_t __smpc_smem[SMPC_SMEM_SIZE];
+bool __smpc_smem_read = false;
 
 smpc_peripheral_port_t __smpc_peripheral_ports[2];
 
@@ -183,11 +189,13 @@ smpc_peripheral_process(void)
         __smpc_time.minutes = OREG_GET(6);
         __smpc_time.seconds = OREG_GET(7);
 
-        /* Ignore OREG8
-         * Ignore OREG9
-         * Ignore OREG10
-         * Ignore OREG11
-         * ... */
+        /* Ignore OREG8 to OREG11 */
+
+        /* OREG12-15 are SMEM1-4 (ST-169-R1 p.41): kept for smpc_smem_get (#38) */
+        for (uint32_t i = 0; i < SMPC_SMEM_SIZE; i++) {
+                __smpc_smem[i] = OREG_GET(OREG_SMEM1 + i);
+        }
+        __smpc_smem_read = true;
 
         /* Peripheral data starts at offset 32 (OREG0) in the OREG buffer */
         _oreg_offset = SMPC_OREGS;

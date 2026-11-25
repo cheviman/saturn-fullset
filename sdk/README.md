@@ -182,7 +182,9 @@ come on top of this (the SDK milestone's issues).
    whole pixels with each glyph's width, a line built at run time among them, and one string as cells of
    NBG0's map (liblayer2d's `text.h`). `text.py` draws the frame from the sheet, `font.txt`, the PO files and
    `scene.h` alone and compares it pixel for pixel. The controls: `text_moved`, built from `font_moved.png`
-   (one dot of 'A' moved), differs in those two pixels; each disc fails in the other language. `po_build.py` builds the test as a project: a string with a character the
+   (one dot of 'A' moved), differs in those two pixels; each disc fails in the other language. `text_console`
+   takes the console's language from SMEM (`--smem`, the native's): Spanish with 3, English with 0 and with 1
+   (German, which the test lacks). `po_build.py` builds the test as a project: a string with a character the
    font lacks fails the build naming it, and with the string fixed the build passes:
 
    ```
@@ -190,6 +192,9 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/text/text.py build/sdk/tests/text/text_es.cue --language es
    py sdk/tests/text/text.py build/sdk/tests/text/text_moved.cue --language en --expect-fail "FAIL frame: 2 of 71680 pixels differ"
    py sdk/tests/text/text.py build/sdk/tests/text/text_es.cue --language en --expect-fail "pixels differ from"
+   py sdk/tests/text/text.py build/sdk/tests/text/text_console.cue --language es --smem 00000003
+   py sdk/tests/text/text.py build/sdk/tests/text/text_console.cue --language en --smem 00000001
+   py sdk/tests/text/text.py build/sdk/tests/text/text_console.cue --language en --smem 00000003 --expect-fail "pixels differ from"
    py sdk/tests/text/po_build.py build/sdk
    ```
 
@@ -364,7 +369,8 @@ copies them into sound RAM (the pcm sample). `FORMAT font` takes a sheet of 8x8 
 with each one's glyph and, with `WIDTHS`, each glyph's width; `FORMAT strings` takes the first language's PO file
 and the others (`LANGUAGES es.po`), each msgid a string's name, with the font's `CHARS`, and gives one table of
 UTF-8 strings, a string with a character the font lacks failing the build (#38). liblayer2d's `text.h` draws
-them, as VDP1 sprites or VDP2 cells,. Inside the repository, the samples
+them, as VDP1 sprites or VDP2 cells, and `smpc_smem_language_get` with `<name>_console` picks the console's
+language. Inside the repository, the samples
 call it with no `find_package`: `sdk/CMakeLists.txt` has already included it.
 
 A program can bring its own specs and linker script, as a make program's `SH_SPECS` does, and stop at its

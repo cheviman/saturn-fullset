@@ -367,10 +367,11 @@ def run_emulator(run, cue, frames, out_png, input_path=None, dump_dir=None, extr
 	return proc.returncode, proc.stdout.splitlines(), proc.stderr
 
 
-def check_disc(run, cue, expected_path, out_png=None, scale=None, input_path=None, dump_dir=None):
+def check_disc(run, cue, expected_path, out_png=None, scale=None, input_path=None, dump_dir=None, extra_args=None):
 	"""frame.mjs's whole job on either emulator: reads expected.json (and the input file), runs the disc, checks
 	the frame. Prints every line as frame.mjs did; returns (code, FAIL lines, stderr), code 0 everything matches, 1
-	the frame or a region differs or there is no frame, 2 a usage or load error."""
+	the frame or a region differs or there is no frame, 2 a usage or load error. extra_args go to the emulator as
+	run_emulator takes them (the native's --smem, #38)."""
 	try:
 		expected, regions, ref = load_expected(expected_path)
 		if input_path:
@@ -380,7 +381,7 @@ def check_disc(run, cue, expected_path, out_png=None, scale=None, input_path=Non
 	frames = expected["frames"]
 	if out_png is None:
 		out_png = os.path.join(os.path.dirname(cue), pathlib.Path(cue).stem + ".f%d.png" % frames)
-	code, lines, stderr = run_emulator(run, cue, frames, out_png, input_path, dump_dir)
+	code, lines, stderr = run_emulator(run, cue, frames, out_png, input_path, dump_dir, extra_args)
 	for line in lines:
 		print(line)
 	fail_lines = [l for l in lines if l.startswith("FAIL")]

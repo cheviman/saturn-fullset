@@ -1531,6 +1531,19 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `SystemBus::_scuDmaCount`, which Sega Rally's palette DMAs measured). libyaul's comment said level 0, its code
   used 1. `vdp_dma_enqueue` queues a longer copy as transfers of at most `VDP_DMA_XFER_MAX` (4 KB), a request each,
   and `sprite_vram_load` asks for room for all of them. Found by #38's font: 7104 bytes, of which 3008 arrived.
+- **The console's language is the low nibble of SMEM4** (25-11-2026, #38). Measured on the native emulator running
+  the US 1.01a, Japanese 1.01 and European BIOS with an audio CD in (the CD player names its buttons in the BIOS's
+  language), `--smem` at power-on: 0 English, 1 German, 2 French, 3 Spanish, 4 Italian, 5 Japanese; 6 and 15 show
+  English; 3 in SMEM1 shows English and 13H in SMEM4 Spanish, so only SMEM4's low nibble counts. That is not
+  `bup_language_t`'s order (Japanese first), which numbers a save's language for the backup library.
+  - Janus keeps SMEM from its own INTBACK, which already asks for the SMPC's status (`smpc_smem_get`,
+    `smpc_smem_language_get`, `smpc/smem.h`); a program that calls `input_init()` has it a frame later. Before the
+    first read the language is English, what the BIOS shows with SMEM at 0.
+  - satasset's strings format writes `<sym>_console`, the game's language for each of the console's, by the PO
+    files' names (ISO 639-1: `es.po`, or `es_AR.po`, is Spanish), the first file where the game lacks one. A program
+    takes `game_text_console[smpc_smem_language_get()]` as its default.
+  - Not measured: the console itself (#1-#3), and the BIOS writing the language with SETSMEM when it is changed in
+    its menu (the emulator shows only that it reads it).
 
 ## Hardware on the bench
 
