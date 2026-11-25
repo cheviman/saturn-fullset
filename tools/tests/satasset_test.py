@@ -4,11 +4,12 @@ Name:         satasset_test.py
 Description:  Test satasset against pixels this script writes: the C and header it generates for a PNG, byte
               for byte, in every format (rgb555 #33; pal4 and pal8 #83, from an RGBA or an indexed PNG; tile4,
               tile8 and the sprite formats #129), and its usage and conversion errors; the mesh format, an OBJ
-              model into libmic3d's mesh (#85), in satasset_mesh.py; and for a WAV, the samples as the SCSP
-              reads them and the pitch that plays them (pcm, #84).
-Version:      0.4.1
+              model into libmic3d's mesh (#85), in satasset_mesh.py; a sheet of glyphs and its characters file
+              into a font (#38), in satasset_font.py; and for a WAV, the samples as the SCSP reads them and the
+              pitch that plays them (pcm, #84).
+Version:      0.5.0
 Created:      18-11-2026
-Modified:     21-11-2026
+Modified:     25-11-2026
 Author:       Sebastian Toyos
 
 Why the reference is this script's own pixels: the PNGs are written here, so the words and indices they must
@@ -37,6 +38,7 @@ import sys
 import tempfile
 import zlib
 
+import satasset_font
 import satasset_mesh
 
 # What satasset's files say first, for an input of this name and format.
@@ -700,6 +702,7 @@ def main():
 				fails.append(f"{what}: exit {r.returncode}, expected {code}")
 
 		fails += satasset_mesh.check(run, tmp)
+		fails += satasset_font.check(run, tmp, write_png)
 		pcm_checks(run, tmp, fails)
 	finally:
 		shutil.rmtree(tmp, ignore_errors=True)
