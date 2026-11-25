@@ -343,7 +343,11 @@ pattern names; `FORMAT sprite4`, `sprite8` and `sprite16` cut a sheet into `FRAM
 each padded to the 8-dot width step, with its bank or lookup table (the tiles sample shows both; the
 formats are in `docs/decisions.md`). `FORMAT pcm` takes a mono 8- or 16-bit WAV of 44.1 kHz or less and
 gives its samples as the SCSP reads them, with the OCT and FNS that play them at their rate; the program
-copies them into sound RAM (the pcm sample). Inside the repository, the samples
+copies them into sound RAM (the pcm sample). `FORMAT font` takes a sheet of 8x8 or 8x16 glyphs (`GLYPH
+8x16`) and the UTF-8 file of its characters (`CHARS font.txt`), and gives the glyphs, their bank, the code points
+with each one's glyph and, with `WIDTHS`, each glyph's width; `FORMAT strings` takes the first language's PO file
+and the others (`LANGUAGES es.po`), each msgid a string's name, with the font's `CHARS`, and gives one table of
+UTF-8 strings, a string with a character the font lacks failing the build (#38).. Inside the repository, the samples
 call it with no `find_package`: `sdk/CMakeLists.txt` has already included it.
 
 A program can bring its own specs and linker script, as a make program's `SH_SPECS` does, and stop at its

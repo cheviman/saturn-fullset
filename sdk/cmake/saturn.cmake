@@ -74,11 +74,14 @@
 # `-T ldscripts/janus.x`. Either way, changing the script, or a specs file, links the program again.
 #
 #   saturn_add_asset(<name> <source>      # a program saturn_add_disc or saturn_add_program made, and the asset's file
-#   	FORMAT rgb555|pal4|pal8|tile4|tile8|sprite4|sprite8|sprite16|mesh|pcm
-#   	                                  # what satasset turns it into (tools/asset/satasset.c, model.c, pcm.c)
+#   	FORMAT rgb555|pal4|pal8|tile4|tile8|sprite4|sprite8|sprite16|mesh|pcm|font|strings
+#   	                                  # what satasset turns it into (tools/asset/satasset.c, model.c, pcm.c, po.c)
 #   	[NAME <symbol>]                   # default: the file's name without its extension
 #   	[CELL 8|16] [NO_FLIP]             # tile4, tile8: the tile's side; equal tiles only, never flipped
-#   	[FRAME <w>x<h>])                  # sprite*: the sheet's frames (default: the whole sheet)
+#   	[FRAME <w>x<h>]                   # sprite*: the sheet's frames (default: the whole sheet)
+#   	[CHARS <chars.txt>]               # font, strings: the font's characters, in its sheet's order (#38)
+#   	[GLYPH 8x8|8x16] [WIDTHS]         # font: the glyph's size (default 8x8); each glyph's width too
+#   	[LANGUAGES <file.po>...])         # strings: the other languages; the source is the first one's PO file
 #
 # The program includes "<symbol>.h": <SYMBOL>_WIDTH, <SYMBOL>_HEIGHT and const uint16_t <symbol>[];
 # with pal4 and pal8 (#83), <SYMBOL>_BPP, <SYMBOL>_COLORS, the indices in const uint8_t <symbol>[] and
@@ -92,6 +95,14 @@
 # pcm (#84) takes a mono 8- or 16-bit WAV and gives the samples as the SCSP reads them from sound RAM, in
 # const uint8_t or uint16_t <symbol>[<SYMBOL>_SAMPLES], with <SYMBOL>_RATE, _BITS, and the _OCT and _FNS that
 # play them at their rate (tools/asset/pcm.c; the pcm sample copies and plays two).
+# font (#38) takes a sheet of 8x8 or 8x16 glyphs and its characters file (CHARS) and gives the glyphs in
+# const uint8_t <symbol>[<SYMBOL>_GLYPHS * <SYMBOL>_GLYPH_SIZE], their bank in <symbol>_palette, the code points
+# ascending in <symbol>_chars with each one's glyph in <symbol>_char_glyphs, and with WIDTHS <symbol>_widths;
+# strings (#38) takes the first language's PO file as the source and the others in
+# LANGUAGES, each msgid a string's name, and gives const char *const <symbol>[<SYMBOL>_LANGUAGES][<SYMBOL>_STRINGS],
+# <SYMBOL>_LANG_<NAME> for each language (en.po is EN) and <SYMBOL>_STR_<KEY> for each string; a string with a
+# character CHARS lacks fails the build, naming it (docs/decisions.md). Name the strings yourself: "strings.h"
+# would hide the C library's <strings.h>.
 # The source is a dependency of the conversion, so changing it and building converts it again (#33); a
 # model's material files too, which only satasset knows from the OBJ: it writes them in a depfile (#85).
 
@@ -582,7 +593,7 @@ function(saturn_add_disc name)
 endfunction()
 
 function(saturn_add_asset name source)
-	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_FLIP" "FORMAT;NAME;CELL;FRAME" "")
+	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_FLIP;WIDTHS" "FORMAT;NAME;CELL;FRAME;CHARS;GLYPH" "LANGUAGES")
 	if(NOT TARGET ${name})
 		message(FATAL_ERROR "saturn_add_asset(${name}): no program '${name}'; call saturn_add_disc or saturn_add_program first")
 	endif()
@@ -617,6 +628,31 @@ function(saturn_add_asset name source)
 	if(arg_FRAME)
 		list(APPEND _options --frame ${arg_FRAME})
 	endif()
+	if(arg_GLYPH)
+		list(APPEND _options --glyph ${arg_GLYPH})
+	endif()
+	if(arg_WIDTHS)
+		list(APPEND _options --widths)
+	endif()
+	# A font and strings read the font's characters too; strings, every language's PO file. satasset refuses an
+	# option its format doesn't take, but not a file, so these are checked here.
+	set(_chars "")
+	if(arg_FORMAT STREQUAL "font" OR arg_FORMAT STREQUAL "strings")
+		if(NOT arg_CHARS)
+			message(FATAL_ERROR "saturn_add_asset(${name}): FORMAT ${arg_FORMAT} needs CHARS <characters file>")
+		endif()
+		get_filename_component(_chars "${arg_CHARS}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+	elseif(arg_CHARS)
+		message(FATAL_ERROR "saturn_add_asset(${name}): CHARS is for FORMAT font and strings")
+	endif()
+	set(_languages "")
+	foreach(_po IN LISTS arg_LANGUAGES)
+		get_filename_component(_po "${_po}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+		list(APPEND _languages "${_po}")
+	endforeach()
+	if(_languages AND NOT arg_FORMAT STREQUAL "strings")
+		message(FATAL_ERROR "saturn_add_asset(${name}): LANGUAGES is for FORMAT strings")
+	endif()
 
 	# The generated files live in the program's own folder of the build, never beside the source.
 	set(_dir "${CMAKE_CURRENT_BINARY_DIR}/${name}.assets")
@@ -628,11 +664,22 @@ function(saturn_add_asset name source)
 		list(APPEND _options --depfile "${_dir}/${arg_NAME}.d")
 		set(_depfile DEPFILE "${_dir}/${arg_NAME}.d")
 	endif()
+	# satasset's command: font has the characters file after the sheet; strings has it first and the PO files
+	# after the symbol, the source among them first.
+	if(arg_FORMAT STREQUAL "font")
+		set(_command "${SATURN_SATASSET}" font "${_src}" "${_chars}" "${_dir}/${arg_NAME}.c" "${_dir}/${arg_NAME}.h"
+			${arg_NAME} ${_options})
+	elseif(arg_FORMAT STREQUAL "strings")
+		set(_command "${SATURN_SATASSET}" strings "${_chars}" "${_dir}/${arg_NAME}.c" "${_dir}/${arg_NAME}.h"
+			${arg_NAME} "${_src}" ${_languages} ${_options})
+	else()
+		set(_command "${SATURN_SATASSET}" ${arg_FORMAT} "${_src}" "${_dir}/${arg_NAME}.c" "${_dir}/${arg_NAME}.h"
+			${arg_NAME} ${_options})
+	endif()
 	add_custom_command(OUTPUT "${_dir}/${arg_NAME}.c" "${_dir}/${arg_NAME}.h"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${_dir}"
-		COMMAND "${SATURN_SATASSET}" ${arg_FORMAT} "${_src}" "${_dir}/${arg_NAME}.c" "${_dir}/${arg_NAME}.h"
-			${arg_NAME} ${_options}
-		DEPENDS "${_src}" "${SATURN_SATASSET}"
+		COMMAND ${_command}
+		DEPENDS "${_src}" ${_chars} ${_languages} "${SATURN_SATASSET}"
 		${_depfile}
 		COMMENT "Asset ${arg_NAME} (${arg_FORMAT}) of ${name}"
 		VERBATIM)
