@@ -2,9 +2,9 @@
  *    Name:         main.c
  *    Description:  The timing sample (#37): asks Janus for the refresh rate, measures one second of fields
  *                  with the CPU's free-running timer, and paints the back screen with the verdict.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      18-11-2026
- *    Modified:     18-11-2026
+ *    Modified:     24-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -31,9 +31,13 @@
 #define STRINGIFY(x)		STRINGIFY_(x)
 #define AT(row, col)		"\x1b[" STRINGIFY(row) ";" STRINGIFY(col) "H"
 
-//? Until #73 the emulators read 97 fields (US BIOS) and 79 (European BIOS) here, and both checks fail:
-//? their FRT counts one cycle per instruction instead of the instruction's cycles. With the FRT counting
-//? cycles the same disc reads 61 and 50 (measured, 18-11-2026).
+// Measured on the native emulator, 24-11-2026, Windows and Linux the same frames: 61 fields with the US
+// BIOS (60 Hz) and 50 with the European one (50 Hz). Before #73 both emulators' FRT counted one cycle per
+// instruction and read 97 and 79.
+//? 61, not 60: the native runs an NTSC field in 447,443 cycles, so the second (26,880,000 cycles at 840
+//? counts a millisecond) ends on the 61st field; a field of 448,351 cycles (ST-169-R1's 26.8741 MHz at
+//? NTSC's 59.94 Hz) would end it on the 60th. The console's field length is not measured (#197);
+//? FIELD_WINDOW takes either.
 static uint32_t
 fields_in_one_second(void)
 {
