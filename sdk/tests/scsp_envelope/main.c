@@ -1,28 +1,26 @@
 /**
  *    Name:         main.c
  *    Description:  The SCSP's envelope rates on a console (#202): slot 0 plays a square wave through every AR, D1R,
- *                  D2R and RR value, 0 to 1FH, one at a time, and the master SH-2 reads its level two ways while it
- *                  sounds: the DSP's mix stack MIXS 0, where the slot sends its output, and the monitor word's low
- *                  bits ($408 bits 6-0). The results go on the screen, a page each 8 s, for a photo, and through
- *                  stdout (the master's SCI).
- *    Version:      0.2.0
+ *                  D2R and RR value, 0 to 1FH, one at a time, and the master SH-2 times every change of the slot's
+ *                  envelope in the monitor word ($408 bits 6-0: its segment and the top 5 bits of its attenuation).
+ *                  The results go on the screen, a page each 8 s, for a photo, and through stdout (the master's SCI).
+ *    Version:      0.3.0
  *    Created:      26-11-2026
  *    Modified:     26-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The SCSP User's Manual (ST-077-R2 p. 40-43) says only that rate 00H changes the level by nothing and 1FH by the
- *    most; the time of each rate is what this disc is for. Two readings of the level, on the console itself:
+ *    most; the time of each rate is what this disc is for. What the console answered to 0.2.0 (26-11-2026, US Model 2,
+ *    SAROO 0.9, photos of its pages):
  *
- *    - MIXS: a slot's ISEL picks the mix stack entry its output goes to and IMXL its level, 7H being 0 dB (p. 84,
- *      Table 4.25), and MIXS is in the CPU's map at $E80, its bits 19-4 in the first word (p. 33, Figure 4.7). The
- *      test wave is a square, so every sample's magnitude is the wave's level times the envelope's gain: a read of
- *      MIXS 0 is the envelope. //? That the CPU reads the slots' sum there while the DSP's program is empty (it is
- *      cleared here) is what the first run says: the summary page's reference level is 0 if not. The native emulator
- *      feeds MIXS whether a program is loaded or not (scsp.cpp, #202).
  *    - The monitor word at $408: the manual places MSLC (the slot monitored, written) and CA (its read address) in
- *      it and says nothing of the bits under CA. //? MAME reads the slot's envelope state there (bits 6-5) and its
- *      level's top 5 bits (bits 4-0); nothing of ours confirms it, and the native emulator returns 0 there. The disc
- *      counts the changes of those bits, so a run on the console says whether they move at all.
+ *      it and nothing under CA. On the console bits 6-5 are the slot's segment (0 attack, 1 decay 1, 2 decay 2,
+ *      3 release) and bits 4-0 the top 5 bits of its attenuation (0 the loudest, 1FH silence), the layout MAME reads:
+ *      7FH at rest, and they moved in all 128 tests (release 10H: 40H at full level in decay 2, 60H at the key off,
+ *      61H 1005 samples later, 62H at 2030). So the rates are timed there, a step of the level at a time.
+ *    - MIXS 0, where slot 0 sends its output at IMXL 7H (0 dB, p. 84 Table 4.25), read 0 through the whole 0.5 s
+ *      reference with the DSP's program cleared: the CPU doesn't see the slot's output there. The reference is still
+ *      read, and shown, so a later program can tell.
  *
  *    Time is the SCSP's: timer A counts every sample and requests each 256 (p. 92-94, Tables 4.33 and 4.36), and the
  *    master polls its request in MCIPD and clears it in MCIRE (p. 96-97), so the schedule is in 256-sample ticks
@@ -47,7 +45,6 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <stdbool.h>
-#include <math.h>
 
 #include <janus.h>
 
@@ -145,41 +142,31 @@
 #define MARK_TICKS			172		// the start mark: 1.0 s
 #define MARK_GAP_TICKS			172		// silence after it
 #define REF_TICKS			86		// the reference's key on to its key off: 0.5 s
-#define REF_LEVEL_TICKS			43		// its level: the largest MIXS of its last 0.25 s
+#define REF_LEVEL_TICKS			43		// MIXS 0's largest magnitude over its last 0.25 s (0 on the console)
 #define GAP_TICKS			43		// silence before each test's burst: 0.25 s
 #define BURST_TICKS			2		// the burst: 11.6 ms
 #define BURST_LEAD_TICKS		9		// burst key on to test key on: 52.2 ms
 #define HOLD_TICKS			9		// a release test's key on to its key off
-// The windows. //? Sized from the native emulator's table (scsp.cpp: a whole attack takes 10.7 s at AR 01H, 8 s at
-// 02H, halving every two values; a whole decay twelve times as long), which is no reference: an attack window
-// longer than the native's attack, a decay window of 2 s whatever its rate, where the level reached says the rate.
+// The windows, the same for every segment. A whole attack fits the slow windows on the console (0.2.0: attack 01H
+// made all its 22 changes in 14 s); a slow decay doesn't fit any window that keeps the disc short, and doesn't need
+// to: it falls a step of the level in equal times, so two steps give its rate. 0.2.0's 2 s windows saw at most one
+// step of decay 1 at 01H-02H (7 changes, the attack's 6 among them): the longer ones see a few.
 #ifndef SCSP_ENVELOPE_QUICK
 #define WINDOW_ZERO			172		// rate 00H: nothing must change, 1 s
 #define WINDOW_DEFAULT			345		// 2.0 s
-#define WINDOW_ATTACK_SLOW		2412		// AR 01H-02H: 14.0 s
-#define WINDOW_ATTACK_MID		1206		// AR 03H-04H: 7.0 s
-#define WINDOW_ATTACK_FAST		689		// AR 05H-08H: 4.0 s
+#define WINDOW_SLOW			2412		// 01H-02H: 14.0 s
+#define WINDOW_MID			1206		// 03H-04H: 7.0 s
+#define WINDOW_FAST			689		// 05H-08H: 4.0 s
 #else
 // The scsp_envelope_quick disc: every window 4 ticks, so the native emulator reaches the result pages in about
 // a minute, to see them laid out; its numbers measure nothing.
 #define WINDOW_ZERO			4
 #define WINDOW_DEFAULT			4
-#define WINDOW_ATTACK_SLOW		4
-#define WINDOW_ATTACK_MID		4
-#define WINDOW_ATTACK_FAST		4
+#define WINDOW_SLOW			4
+#define WINDOW_MID			4
+#define WINDOW_FAST			4
 #endif
 
-// --- The level read from MIXS: a decay's crossing is judged on the largest magnitude of POLL_GROUP reads, so one
-// read that lands between the stack's clearing and the slot's send can't end it early.
-#define POLL_GROUP			8
-#define THRESHOLDS			4
-// Below the reference, in dB: an attack crosses them going up, the decays and the release going down.
-static const int8_t _attack_db[THRESHOLDS] = { -40, -20, -6, -1 };
-static const int8_t _decay_db[THRESHOLDS] = { -1, -6, -20, -40 };
-#define LEVEL_NONE			INT16_MIN	// no level: MIXS read 0 at the end, or never live
-// MIXS counts as live from this reference up: -40 dB of it is still a magnitude of 1, so no threshold is 0 and a
-// read of 0 can't pass for an attack's crossing.
-#define REF_LEVEL_MIN			100
 
 // --- What is kept.
 enum {
@@ -192,8 +179,16 @@ enum {
 
 static const char *const _seg_names[SEG_COUNT] = { "attack", "decay1", "decay2", "release" };
 
+// The monitor's bits: the segment (the SEG_* order is the console's, 0.2.0) and the level's top 5 bits.
+#define MONITOR_SEGMENT(v)		(((v) >> 5) & 0x03)
+#define MONITOR_LEVEL(v)		((v) & 0x1F)
+// The middle point of a segment: the first change past half the level's range, going up in an attack (the level
+// falls to 0) and down in the rest.
+#define LEVEL_HALF			0x10
+
+// An attack's 22 changes and a decay's 32 steps after its attack's few fit (0.2.0: 39 at most).
 #define CHANGES_MAX			48
-#define CROSS_NONE			UINT32_MAX
+#define POINT_NONE			(-1)
 
 typedef struct {
 	uint32_t frt;		// FRT ticks (phi/8) from the window's start
@@ -201,21 +196,16 @@ typedef struct {
 } change_t;
 
 typedef struct {
-	uint32_t window;			// ticks
-	uint32_t frt;				// FRT ticks over the window
-	uint16_t start;				// the monitor's bits 6-0 at the window's start
-	uint16_t changes;			// changes seen, those past CHANGES_MAX included
-	uint32_t cross[THRESHOLDS];		// FRT ticks from the start to each crossing, CROSS_NONE if none
-	uint16_t level_end;			// the largest MIXS magnitude of the window's last group
+	uint32_t window;	// ticks
+	uint32_t frt;		// FRT ticks over the window
+	uint16_t start;		// the monitor's bits 6-0 at the window's start
+	uint16_t changes;	// changes seen, those past CHANGES_MAX included
 	change_t change[CHANGES_MAX];
 } result_t;
 
 static result_t _results[SEG_COUNT][RATE_COUNT];
 
-// The reference: slot 0's MIXS magnitude at full level, and the thresholds below it.
 static uint16_t _ref_level;
-static uint16_t _thr_attack[THRESHOLDS];
-static uint16_t _thr_decay[THRESHOLDS];
 
 // The FRT summed while polling (a 16-bit count at phi/8 wraps every 19.5 ms; the loop reads it every few us).
 static uint32_t _frt;
@@ -224,17 +214,35 @@ static uint16_t _frt_last;
 // Each slot's $00 without KYONB and KYONEX.
 static uint16_t _slot_control[SLOT_COUNT];
 
-// The console's cursor escape, ESC [ row ; col H, as in the hello sample.
+// The console's cursor escape, ESC [ row ; col H, as in the hello sample. AT() takes numbers only: a computed place
+// goes through the escape's own format.
 #define STRINGIFY_(x)			#x
 #define STRINGIFY(x)			STRINGIFY_(x)
 #define AT(row, col)			"\x1b[" STRINGIFY(row) ";" STRINGIFY(col) "H"
 #define CLEAR				"\x1b[2J"
-#define VERSION				"scsp_envelope 0.2.0 (#202)"
+#define VERSION				"scsp_envelope 0.3.0 (#202)"
 
 #define PAGE_FIELDS			480	// 8 s at 60 Hz
 #define CYCLES_SCALE			1000	// cycles a sample are shown to 3 decimals
 #define FRT_CYCLES_PER_TICK		8
 #define RATES_A_PAGE			16
+#define CELL_SIZE			12	// "ssssss:vv" and its terminator
+#define CURVE_CELLS_A_ROW		4
+#define CURVE_ROWS			12	// CHANGES_MAX / CURVE_CELLS_A_ROW
+
+// The curves shown whole, two a page: an attack's shape at two rates, and a decay's and a release's steps.
+typedef struct {
+	uint8_t seg;
+	uint8_t rate;
+} curve_t;
+
+static const curve_t _curves[] = {
+	{ SEG_ATTACK, 0x08 }, { SEG_ATTACK, 0x10 },
+	{ SEG_DECAY1, 0x08 }, { SEG_RELEASE, 0x10 }
+};
+
+#define CURVE_COUNT			(sizeof(_curves) / sizeof(_curves[0]))
+#define CURVES_A_PAGE			2
 
 static inline void __always_inline
 _frt_poll(void)
@@ -354,31 +362,28 @@ _scsp_init(void)
 }
 
 static uint32_t
-_window(uint32_t seg, uint32_t rate)
+_window(uint32_t rate)
 {
 	if (rate == 0) {
 		return WINDOW_ZERO;
 	}
 
-	if (seg == SEG_ATTACK) {
-		if (rate <= 2) {
-			return WINDOW_ATTACK_SLOW;
-		}
+	if (rate <= 2) {
+		return WINDOW_SLOW;
+	}
 
-		if (rate <= 4) {
-			return WINDOW_ATTACK_MID;
-		}
+	if (rate <= 4) {
+		return WINDOW_MID;
+	}
 
-		if (rate <= 8) {
-			return WINDOW_ATTACK_FAST;
-		}
+	if (rate <= 8) {
+		return WINDOW_FAST;
 	}
 
 	return WINDOW_DEFAULT;
 }
 
-// The reference: slot 0 at full level, its largest MIXS magnitude over the last REF_LEVEL_TICKS, and the levels
-// REF * 10^(dB / 20) the tests' crossings are judged against.
+// The reference: slot 0 at full level, its largest MIXS magnitude over the last REF_LEVEL_TICKS.
 static void
 _reference(void)
 {
@@ -399,35 +404,17 @@ _reference(void)
 	_slot_key(TEST_SLOT, false);
 
 	_ref_level = level;
-
-	for (uint32_t i = 0; i < THRESHOLDS; i++) {
-		_thr_attack[i] = (uint16_t)lroundf((float)level * powf(10.0f, (float)_attack_db[i] / 20.0f));
-		_thr_decay[i] = (uint16_t)lroundf((float)level * powf(10.0f, (float)_decay_db[i] / 20.0f));
-	}
 }
 
-// A window: the monitor's changes, and MIXS's crossings of the thresholds (going up for an attack, down for the
-// rest), with the FRT's time from the window's start. A decay's window starts at its key on, before the attack has
-// lifted the level: its crossings down count once a group has reached the first threshold (armed false); a
-// release's starts at its key off, from the full level (armed true).
+// A window: every change of the monitor's bits, with the FRT's time from the window's start.
 static void
-_measure(result_t *result, uint32_t window, bool rising, bool armed)
+_measure(result_t *result, uint32_t window)
 {
-	const uint16_t *const thr = rising ? _thr_attack : _thr_decay;
-	const bool mixs_live = (_ref_level >= REF_LEVEL_MIN);
-	uint32_t next = 0;
-	uint16_t group = 0;
-	uint32_t group_reads = 0;
 	uint16_t last = SCSP_REG(SCSP_MONITOR) & MONITOR_BITS;
 
 	result->window = window;
 	result->start = last;
 	result->changes = 0;
-	result->level_end = 0;
-
-	for (uint32_t i = 0; i < THRESHOLDS; i++) {
-		result->cross[i] = CROSS_NONE;
-	}
 
 	_frt_poll();
 
@@ -447,30 +434,6 @@ _measure(result_t *result, uint32_t window, bool rising, bool armed)
 			result->changes++;
 			last = value;
 		}
-
-		const uint16_t m = _mixs_magnitude();
-
-		group = (m > group) ? m : group;
-		group_reads++;
-
-		if (group_reads < POLL_GROUP) {
-			continue;
-		}
-
-		// A group's largest magnitude: the level, judged against the next threshold not yet crossed.
-		if (!armed && (group >= thr[0])) {
-			armed = true;
-		}
-
-		while (mixs_live && armed && (next < THRESHOLDS) &&
-		    (rising ? (group >= thr[next]) : (group <= thr[next]))) {
-			result->cross[next] = _frt - frt_start;
-			next++;
-		}
-
-		result->level_end = group;
-		group = 0;
-		group_reads = 0;
 	}
 
 	result->frt = _frt - frt_start;
@@ -519,8 +482,7 @@ _test(uint32_t seg, uint32_t rate)
 		_slot_key(TEST_SLOT, false);
 	}
 
-	_measure(&_results[seg][rate], _window(seg, rate), seg == SEG_ATTACK,
-	    (seg == SEG_ATTACK) || (seg == SEG_RELEASE));
+	_measure(&_results[seg][rate], _window(rate));
 
 	SLOT_REG(TEST_SLOT, SLOT_EG_RELEASE) = _eg_release(DL_LOUDEST, RATE_FASTEST);
 	_slot_key(TEST_SLOT, false);
@@ -563,8 +525,8 @@ _run(void)
 	for (uint32_t seg = 0; seg < SEG_COUNT; seg++) {
 		for (uint32_t rate = 0; rate < RATE_COUNT; rate++) {
 			cpu_intc_mask_set(mask);
-			dbgio_printf(CLEAR AT(2, 2) VERSION AT(4, 2) "measuring: %s %02lX" AT(6, 2) "MIXS reference: %u",
-			    _seg_names[seg], (unsigned long)rate, (unsigned int)_ref_level);
+			dbgio_printf(CLEAR AT(2, 2) VERSION AT(4, 2) "measuring: %s %02lX", _seg_names[seg],
+			    (unsigned long)rate);
 			_screen_show();
 			cpu_intc_mask_set(15);
 
@@ -598,17 +560,6 @@ _cycles_x1000(const result_t *result)
 	return (uint32_t)(((uint64_t)result->frt * FRT_CYCLES_PER_TICK * CYCLES_SCALE + samples / 2) / samples);
 }
 
-// A level against the reference, in hundredths of a dB.
-static int32_t
-_level_cdb(uint16_t level)
-{
-	if ((level == 0) || (_ref_level == 0)) {
-		return LEVEL_NONE;
-	}
-
-	return (int32_t)lroundf(2000.0f * log10f((float)level / (float)_ref_level));
-}
-
 static void
 _cycles_range(uint32_t *low, uint32_t *high)
 {
@@ -623,6 +574,59 @@ _cycles_range(uint32_t *low, uint32_t *high)
 			*high = (c > *high) ? c : *high;
 		}
 	}
+}
+
+static uint32_t
+_kept(const result_t *result)
+{
+	return (result->changes < CHANGES_MAX) ? result->changes : CHANGES_MAX;
+}
+
+// The three points a row shows, as indexes in the changes kept (POINT_NONE if none): the first change into the
+// test's segment, the first past half the level's range in it, and its end: for an attack the first change out of
+// it (the attack's end), for the rest the last change in it.
+static void
+_points(const result_t *result, uint32_t seg, int32_t points[3])
+{
+	const uint32_t kept = _kept(result);
+
+	points[0] = POINT_NONE;
+	points[1] = POINT_NONE;
+	points[2] = POINT_NONE;
+
+	for (uint32_t i = 0; i < kept; i++) {
+		const uint16_t v = result->change[i].value;
+		const bool in = (MONITOR_SEGMENT(v) == seg);
+
+		if (in && (points[0] == POINT_NONE)) {
+			points[0] = (int32_t)i;
+		}
+
+		if (in && (points[1] == POINT_NONE) &&
+		    ((seg == SEG_ATTACK) ? (MONITOR_LEVEL(v) < LEVEL_HALF) : (MONITOR_LEVEL(v) >= LEVEL_HALF))) {
+			points[1] = (int32_t)i;
+		}
+
+		if (seg == SEG_ATTACK) {
+			if (!in && (points[0] != POINT_NONE) && (points[2] == POINT_NONE)) {
+				points[2] = (int32_t)i;
+			}
+		} else if (in) {
+			points[2] = (int32_t)i;
+		}
+	}
+}
+
+static void
+_cell(char *cell, const result_t *result, int32_t point)
+{
+	if (point == POINT_NONE) {
+		snprintf(cell, CELL_SIZE, "     -:--");
+		return;
+	}
+
+	snprintf(cell, CELL_SIZE, "%6lu:%02X", (unsigned long)_samples(result, result->change[point].frt),
+	    (unsigned int)result->change[point].value);
 }
 
 static void
@@ -642,111 +646,90 @@ _page_summary(void)
 	_cycles_range(&low, &high);
 
 	dbgio_printf(CLEAR AT(1, 1) VERSION);
-	dbgio_printf(AT(3, 1) "MIXS 0 reference level: %u", (unsigned int)_ref_level);
-	dbgio_printf(AT(4, 1) "cycles a sample: %lu.%03lu to %lu.%03lu", (unsigned long)(low / CYCLES_SCALE),
+	dbgio_printf(AT(3, 1) "cycles a sample: %lu.%03lu to %lu.%03lu", (unsigned long)(low / CYCLES_SCALE),
 	    (unsigned long)(low % CYCLES_SCALE), (unsigned long)(high / CYCLES_SCALE),
 	    (unsigned long)(high % CYCLES_SCALE));
-	dbgio_printf(AT(6, 1) "$408 bits 6-0 at the first test: %02X", (unsigned int)_results[0][0].start);
-	dbgio_printf(AT(7, 1) "tests where they moved: %lu of %u", (unsigned long)moved,
+	dbgio_printf(AT(4, 1) "$408 bits 6-0 at the first test: %02X", (unsigned int)_results[0][0].start);
+	dbgio_printf(AT(5, 1) "tests where they moved: %lu of %u", (unsigned long)moved,
 	    (unsigned int)(SEG_COUNT * RATE_COUNT));
-	dbgio_printf(AT(8, 1) "rate 10H, first changes (sample:bits):");
+	dbgio_printf(AT(6, 1) "MIXS 0 reference level: %u", (unsigned int)_ref_level);
 
-	for (uint32_t seg = 0; seg < SEG_COUNT; seg++) {
-		const result_t *result = &_results[seg][0x10];
-
-		// AT() takes numbers only: a computed place goes through the escape's own format.
-		dbgio_printf("\x1b[%lu;1H%s from %02X, %u changes", (unsigned long)(9 + 2 * seg), _seg_names[seg],
-		    (unsigned int)result->start, (unsigned int)result->changes);
-
-		for (uint32_t i = 0; (i < 3) && (i < result->changes) && (i < CHANGES_MAX); i++) {
-			dbgio_printf("\x1b[%lu;%luH%lu:%02X", (unsigned long)(10 + 2 * seg), (unsigned long)(1 + 13 * i),
-			    (unsigned long)_samples(result, result->change[i].frt), (unsigned int)result->change[i].value);
-		}
-	}
-
-	dbgio_printf(AT(18, 1) "pages: this, then each segment in two");
-	dbgio_printf(AT(19, 1) "(rates 00-0F, 10-1F), 8 s each. A row:");
-	dbgio_printf(AT(20, 1) "rate, $408 changes, the samples from");
-	dbgio_printf(AT(21, 1) "the window's start to MIXS crossing");
-	dbgio_printf(AT(22, 1) "4 levels below the reference (dB on");
-	dbgio_printf(AT(23, 1) "the page), and the level at the end");
-	dbgio_printf(AT(24, 1) "in hundredths of a dB.");
+	dbgio_printf(AT(8, 1) "$408 bits 6-5: the segment (0 attack,");
+	dbgio_printf(AT(9, 1) "1 decay1, 2 decay2, 3 release), 4-0:");
+	dbgio_printf(AT(10, 1) "the level's top 5 bits (1F silent).");
+	dbgio_printf(AT(12, 1) "pages: this, each segment in two");
+	dbgio_printf(AT(13, 1) "(rates 00-0F, 10-1F), then the whole");
+	dbgio_printf(AT(14, 1) "curves of 4 tests, 8 s each. A row:");
+	dbgio_printf(AT(15, 1) "rate, changes, and sample:bits of the");
+	dbgio_printf(AT(16, 1) "first change into the segment, the");
+	dbgio_printf(AT(17, 1) "first past half the levels, and its");
+	dbgio_printf(AT(18, 1) "end (attack: the change out of it;");
+	dbgio_printf(AT(19, 1) "the rest: the last change in it), in");
+	dbgio_printf(AT(20, 1) "samples from the key on (release:");
+	dbgio_printf(AT(21, 1) "from the key off).");
 }
 
 static void
 _page_segment(uint32_t seg, uint32_t first)
 {
-	const int8_t *const db = (seg == SEG_ATTACK) ? _attack_db : _decay_db;
-
-	dbgio_printf(CLEAR AT(1, 1) "%s %02lX-%02lX: %d %d %d %d dB", _seg_names[seg], (unsigned long)first,
-	    (unsigned long)(first + RATES_A_PAGE - 1), (int)db[0], (int)db[1], (int)db[2], (int)db[3]);
+	dbgio_printf(CLEAR AT(1, 1) "%s %02lX-%02lX: start, half, end", _seg_names[seg], (unsigned long)first,
+	    (unsigned long)(first + RATES_A_PAGE - 1));
 
 	for (uint32_t i = 0; i < RATES_A_PAGE; i++) {
 		const uint32_t rate = first + i;
 		const result_t *result = &_results[seg][rate];
-		char cells[THRESHOLDS][8];
+		int32_t points[3];
+		char cells[3][CELL_SIZE];
 
-		for (uint32_t t = 0; t < THRESHOLDS; t++) {
-			if (result->cross[t] == CROSS_NONE) {
-				snprintf(cells[t], sizeof(cells[t]), "     -");
-			} else {
-				snprintf(cells[t], sizeof(cells[t]), "%6lu", (unsigned long)_samples(result,
-				    result->cross[t]));
-			}
+		_points(result, seg, points);
+
+		for (uint32_t p = 0; p < 3; p++) {
+			_cell(cells[p], result, points[p]);
 		}
 
-		const int32_t end = _level_cdb(result->level_end);
-		char end_cell[8];
+		dbgio_printf("\x1b[%lu;1H%02lX %2u %s %s %s", (unsigned long)(3 + i), (unsigned long)rate,
+		    (unsigned int)((result->changes > 99) ? 99 : result->changes), cells[0], cells[1], cells[2]);
+	}
+}
 
-		if (end == LEVEL_NONE) {
-			snprintf(end_cell, sizeof(end_cell), "     -");
-		} else {
-			snprintf(end_cell, sizeof(end_cell), "%6ld", (long)end);
+static void
+_page_curves(uint32_t first)
+{
+	dbgio_printf(CLEAR);
+
+	for (uint32_t c = 0; c < CURVES_A_PAGE; c++) {
+		const curve_t *curve = &_curves[first + c];
+		const result_t *result = &_results[curve->seg][curve->rate];
+		const uint32_t row = 1 + c * (CURVE_ROWS + 1);
+		const uint32_t kept = _kept(result);
+
+		dbgio_printf("\x1b[%lu;1H%s %02X from %02X, %u changes:", (unsigned long)row, _seg_names[curve->seg],
+		    (unsigned int)curve->rate, (unsigned int)result->start, (unsigned int)result->changes);
+
+		for (uint32_t i = 0; i < kept; i++) {
+			char cell[CELL_SIZE];
+
+			_cell(cell, result, (int32_t)i);
+			dbgio_printf("\x1b[%lu;%luH%s", (unsigned long)(row + 1 + i / CURVE_CELLS_A_ROW),
+			    (unsigned long)(1 + 10 * (i % CURVE_CELLS_A_ROW)), cell);
 		}
-
-		dbgio_printf("\x1b[%lu;1H%02lX %2u %s %s %s %s %s", (unsigned long)(3 + i), (unsigned long)rate,
-		    (unsigned int)((result->changes > 99) ? 99 : result->changes), cells[0], cells[1], cells[2], cells[3],
-		    end_cell);
 	}
 }
 
 static void
 _print_results(void)
 {
-	printf("scsp_envelope: reference %u thresholds_attack", (unsigned int)_ref_level);
-
-	for (uint32_t i = 0; i < THRESHOLDS; i++) {
-		printf(" %d:%u", (int)_attack_db[i], (unsigned int)_thr_attack[i]);
-	}
-
-	printf(" thresholds_decay");
-
-	for (uint32_t i = 0; i < THRESHOLDS; i++) {
-		printf(" %d:%u", (int)_decay_db[i], (unsigned int)_thr_decay[i]);
-	}
-
-	printf("\n");
+	printf("scsp_envelope: mixs_reference %u\n", (unsigned int)_ref_level);
 
 	for (uint32_t seg = 0; seg < SEG_COUNT; seg++) {
 		for (uint32_t rate = 0; rate < RATE_COUNT; rate++) {
 			const result_t *result = &_results[seg][rate];
-			const int8_t *const db = (seg == SEG_ATTACK) ? _attack_db : _decay_db;
 
-			printf("scsp_envelope: %s %02lX ticks %lu frt %lu cross", _seg_names[seg], (unsigned long)rate,
-			    (unsigned long)result->window, (unsigned long)result->frt);
+			printf("scsp_envelope: %s %02lX ticks %lu frt %lu start %02X changes %u", _seg_names[seg],
+			    (unsigned long)rate, (unsigned long)result->window, (unsigned long)result->frt,
+			    (unsigned int)result->start, (unsigned int)result->changes);
 
-			for (uint32_t t = 0; t < THRESHOLDS; t++) {
-				if (result->cross[t] == CROSS_NONE) {
-					printf(" %d:-", (int)db[t]);
-				} else {
-					printf(" %d:%lu", (int)db[t], (unsigned long)_samples(result, result->cross[t]));
-				}
-			}
-
-			printf(" end %u start %02X changes %u", (unsigned int)result->level_end, (unsigned int)result->start,
-			    (unsigned int)result->changes);
-
-			for (uint32_t i = 0; (i < result->changes) && (i < CHANGES_MAX); i++) {
+			for (uint32_t i = 0; i < _kept(result); i++) {
 				printf(" %lu:%02X", (unsigned long)_samples(result, result->change[i].frt),
 				    (unsigned int)result->change[i].value);
 			}
@@ -775,13 +758,16 @@ main(void)
 	_run();
 	_print_results();
 
-	const uint32_t pages = 1 + SEG_COUNT * (RATE_COUNT / RATES_A_PAGE);
+	const uint32_t segment_pages = SEG_COUNT * (RATE_COUNT / RATES_A_PAGE);
+	const uint32_t pages = 1 + segment_pages + CURVE_COUNT / CURVES_A_PAGE;
 
 	for (uint32_t page = 0; true; page = (page + 1) % pages) {
 		if (page == 0) {
 			_page_summary();
-		} else {
+		} else if (page <= segment_pages) {
 			_page_segment((page - 1) / 2, ((page - 1) % 2) * RATES_A_PAGE);
+		} else {
+			_page_curves((page - 1 - segment_pages) * CURVES_A_PAGE);
 		}
 
 		// The schedule is over: said on every page, with its number, so a photo says which page it is.
