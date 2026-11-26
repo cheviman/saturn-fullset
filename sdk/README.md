@@ -385,11 +385,29 @@ binary, as `build.post.bin.mk` does: `saturn_add_program` takes the same `SOURCE
 `BUILTIN_ASSETS` and writes `<name>.elf`, `.map` and `.bin`, with no IP.BIN and no disc. `SPECS` replaces
 `janus.specs` and `janus-main.specs` (and libjanus's flags with them), and `LINKER_SCRIPT` is the script
 those specs name, or, with no `SPECS`, the one in place of Janus's; both work in `saturn_add_disc` too.
-Since #48 a program's own specs must link picolibc with libjanus (`--start-group -ljanus -lc -lm -lgcc
---end-group`, as `janus-main.specs` does), and its own script must place the thread-local template and each
-CPU's block as `janus.x` does; Janus gives no fragment for that yet (#188).
-The check, [`tests/program_specs.py`](tests/program_specs.py), reads each map against its script; with
-`--gdbstub` it also builds libyaul-gdbstub to its `gdbstub.bin`:
+Since #48 a program's own specs and script need what Janus's give a program (#188):
+
+- **The libraries**, picolibc with libjanus: `--start-group -ljanus -lc -lm -lgcc --end-group`, as
+  `janus-main.specs`' `*lib:` has it, in the specs' `*lib:` (or a script's `GROUP`).
+- **GCC's start files** around Janus's: `crt0 crti crtbegin init` first and `crtend crtn` last, as
+  `janus-main.specs`' `*startfile:` and `*endfile:` have them (`init` calls `_init` and `_fini`, which `crti`
+  gives). `crti`'s `_init` makes ld build a GOT: the script places `*(.got.plt) *(.got)` with its data, as
+  `janus.x` does, or ld places it as an orphan where its memory region starts.
+- **The thread-local layout**, from two fragments in `ldscripts/`, as `janus.x` takes it: `INCLUDE
+  ldscripts/janus-tls.x` after the data and before the output section that holds `.bss` (picolibc's template,
+  `.tdata` and `.tbss`, and its symbols), and `INCLUDE ldscripts/janus-tls-blocks.x` inside that section, after
+  its input sections (each CPU's block, which `__sys_init` and the slave's start fill). The template goes at
+  the location counter and loads where it runs; a script whose program loads elsewhere than it runs (its
+  sections have `AT`) sets `___janus_tdata_load` to where the template loads before the INCLUDE, and a script
+  that gives its `.bss` an explicit address gives it `ADDR (.tdata) + SIZEOF (.tdata)`. Without the fragments
+  the link fails, ld naming `___master_tls`, `___slave_tls` and `___tdata_source`.
+
+What else `janus.x` places for picolibc and the C++ runtime (exit's atexit array, the unwinder's tables) has
+no fragment yet (#206). `tests/examples.py` ports libyaul-examples' netlink-template and overlay this way.
+The check, [`tests/program_specs.py`](tests/program_specs.py), reads each map against its script, the
+thread-local blocks of a script of the program's own inside its `.bss`, and links a control without the two
+INCLUDEs, which must fail naming those symbols; with `--gdbstub` it also builds libyaul-gdbstub to its
+`gdbstub.bin`:
 
 ```cmake
 saturn_add_program(gdbstub SOURCES gdbstub.c sh2.c helpers.c exceptions.sx
