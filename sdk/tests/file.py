@@ -1,0 +1,189 @@
+#!/usr/bin/env python3
+"""
+Name:         file.py
+Description:  The disc's files test (#195) on the native emulator: runs the two discs (the test and the control)
+              with --sci-out and checks the lines the program prints: 19 checks of fopen, fread, fseek, ftell,
+              and the errors for missing files, folders, writes, and too many files, plus a summary.
+Version:      0.1.0
+Created:      26-11-2026
+Modified:     26-11-2026
+Author:       Sebastian Toyos
+
+Why it is built this way (issue #195): the judge is main.c's own checks, the long file's reference is the
+program's linked copy, the control proves a wrong byte on the disc is seen and that only the check that reads
+it fails.
+The first draft of this script was the local worker's, reviewed.
+"""
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import framecheck
+from sci_out import parse_sci_out, read_cache
+
+
+# The program prints its 20 lines a few hundred frames after the BIOS hands over at about frame 664; 1800
+# leaves room, measured 26-11-2026.
+FRAMES = 1800
+
+CHECKS = ["hello", "long size", "long bytes", "across a sector", "past the end", "an 8.3 name", "a leading slash",
+	"case", "missing file", "missing folder", "a file as a folder", "a folder", "write", "read and write", "append",
+	"files at once", "one too many", "after a close", "two at once"]
+
+
+def expected_lines(control):
+	"""The 20 lines the program must print, as a list of bytes."""
+	lines = []
+	for i, name in enumerate(CHECKS, 1):
+		if control and i == 3:
+			lines.append(b"FAIL 3 long bytes: fread gave 5000 bytes; the first that differs from the build's is at 3000\n")
+		else:
+			lines.append(f"ok {i} {name}\n".encode())
+	lines.append(b"file: 18 of 19\n" if control else b"file: 19 of 19\n")
+	return lines
+
+
+def check_disc(name, lines, control):
+	"""Check one disc's lines against the expected. True when it failed."""
+	want = expected_lines(control)
+	got = lines
+	if len(got) != len(want):
+		print(f"FAIL {name}: expected {len(want)} lines, got {len(got)}")
+		return True
+
+	for i, (g, w) in enumerate(zip(got, want), 1):
+		if g != w:
+			print(f"FAIL {name}: line {i}: got {g!r}, want {w!r}")
+			return True
+
+	print(f"PASS {name}")
+	return False
+
+
+def main():
+	parser = argparse.ArgumentParser(description="The disc's files test (#195) on the native emulator.")
+	parser.add_argument("reference", nargs="?", help="the reference build of the sdk (its CMakeCache.txt)")
+	parser.add_argument("--discs", metavar="DIR", help="take file_read.cue and file_read_control.cue from DIR and build nothing")
+	parser.add_argument("--keep", metavar="FOLDER", help="run in this folder and keep it")
+	framecheck.add_emulator_args(parser)
+	args = parser.parse_args()
+
+	if not args.reference and not args.discs:
+		parser.print_usage(sys.stderr)
+		print("file.py: error: one of reference or --discs is required", file=sys.stderr)
+		return 2
+
+	keep = Path(args.keep).resolve() if args.keep else None
+	try:
+		run = framecheck.resolve_run(args)
+	except ValueError as e:
+		print(f"file.py: {e}")
+		return 2
+	print(f"emulator: {run}")
+
+	if run.kind != "native":
+		print("file.py: --sci-out is the native emulator's (saturn_headless, #149); htmlsaturn stays as it is", file=sys.stderr)
+		return 2
+
+	base = keep if keep else Path(tempfile.mkdtemp(prefix="janus-file-"))
+	base.mkdir(parents=True, exist_ok=True)
+	try:
+		discs = {}
+		if args.discs:
+			dirs = Path(args.discs).resolve()
+			for name in ("file_read.cue", "file_read_control.cue"):
+				p = dirs / name
+				if not p.is_file():
+					print(f"FAIL: {p} not found")
+					return 1
+				discs[name] = p
+		else:
+			build = Path(args.reference).resolve()
+			cache = build / "CMakeCache.txt"
+			if not cache.is_file():
+				print(f"not found: {cache}")
+				return 1
+			entries = read_cache(cache)
+
+			for name in ("CMAKE_HOME_DIRECTORY", "CMAKE_TOOLCHAIN_FILE", "CMAKE_GENERATOR"):
+				if not entries.get(name):
+					print(f"FAIL: {name} not in CMakeCache.txt")
+					return 1
+			sdk = Path(entries["CMAKE_HOME_DIRECTORY"])
+			project = Path(__file__).resolve().parent / "file"
+
+			cmake = os.environ.get("CMAKE") or entries.get("CMAKE_COMMAND") or "cmake"
+
+			configure = [cmake, "-S", str(project), "-B", str(base / "build"),
+				"-G", entries["CMAKE_GENERATOR"],
+				"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],
+				f"-DSATURN_SDK={sdk.as_posix()}",
+				"-DSATURN_BUILD_SAMPLES=OFF"]
+			for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
+				if entries.get(name):
+					configure.append(f"-D{name}={entries[name]}")
+
+			for cmd in (configure, [cmake, "--build", str(base / "build")]):
+				r = subprocess.run(cmd, capture_output=True, text=True)
+				if r.returncode:
+					print(f"FAIL: {' '.join(cmd)} (exit {r.returncode})\n{r.stdout[-4000:]}\n{r.stderr[-4000:]}")
+					return 1
+
+			for name in ("file_read.cue", "file_read_control.cue"):
+				p = base / "build" / name
+				if not p.is_file():
+					print(f"FAIL: {p} was not built")
+					return 1
+				discs[name] = p
+
+		failed = False
+		for name, cue in discs.items():
+			control = name == "file_read_control.cue"
+			out_file = base / f"{Path(name).stem}-sci-out.txt"
+			cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file)]
+			r = subprocess.run(cmd, capture_output=True, text=True)
+			if r.returncode != 0:
+				print(f"FAIL {name}: exit {r.returncode}\n{r.stderr[-4096:]}")
+				failed = True
+				continue
+			if not out_file.is_file():
+				print(f"FAIL {name}: {out_file} was not written")
+				failed = True
+				continue
+
+			try:
+				lines = parse_sci_out(out_file)
+			except ValueError as e:
+				print(f"FAIL {name}: {e}")
+				failed = True
+				continue
+
+			# The master's text is the bytes of the --sci-out lines whose CPU is master, in order.
+			master_lines = [(f, c, b) for (f, c_cpu, c, b) in lines if c_cpu == "master"]
+			text = bytes(b for (_, _, b) in master_lines)
+			# Split into lines, keeping the newlines.
+			text_lines = text.split(b"\n")
+			if text_lines and text_lines[-1] == b"":
+				text_lines = [l + b"\n" for l in text_lines[:-1]]
+			else:
+				text_lines = [l + b"\n" for l in text_lines]
+
+			if check_disc(name, text_lines, control):
+				failed = True
+
+		if failed:
+			return 1
+		print("file: the disc's files read back as the build's, and the control's wrong byte is seen")
+		return 0
+	finally:
+		if not keep:
+			shutil.rmtree(base, ignore_errors=True)
+
+
+if __name__ == "__main__":
+	sys.exit(main())

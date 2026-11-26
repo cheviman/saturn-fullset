@@ -1,0 +1,232 @@
+/**
+ *    Name:         file.c
+ *    Description:  open, read, write, lseek and close for files on the disc, read only (#195): what picolibc's
+ *                  fopen and fdopen call, which libjanus didn't give.
+ *    Version:      0.1.0
+ *    Created:      26-11-2026
+ *    Modified:     26-11-2026
+ *    Author:       Sebastian Toyos
+ */
+
+#include <errno.h>
+#include <fcntl.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <string.h>
+#include <sys/types.h>
+#include <unistd.h>
+
+#include <cd-block.h>
+#include "fs/cd/cdfs.h"
+
+// The number of files open at once: ours, not a hardware limit.
+#define FILE_OPEN_MAX 8
+
+// Descriptors start at 3: 0, 1 and 2 are stdin, stdout and stderr, which libjanus's stdio.c gives without
+// descriptors.
+#define FILE_FD_FIRST 3
+
+// A sector's bytes: ECMA-119's logical block, CDFS_SECTOR_SIZE (cd-block.h).
+#define FILE_SECTOR_SIZE CDFS_SECTOR_SIZE
+
+struct _file_slot {
+	bool in_use;
+	fad_t starting_fad;
+	uint32_t size;
+	uint32_t position;
+	int32_t buffer_sector; // -1 if the buffer holds no sector
+	// Aligned: the CD block's transfer writes it 16 bits at a time, and sector_buffer_t is packed.
+	_Alignas(4) sector_buffer_t buffer;
+};
+
+static struct _file_slot _files[FILE_OPEN_MAX];
+static bool _cd_block_initialized = false;
+
+// Returns the slot for fd, or -1 if fd is not an open file.
+static int
+_slot_get(int fd)
+{
+	if (fd < FILE_FD_FIRST || fd >= FILE_FD_FIRST + FILE_OPEN_MAX) {
+		return -1;
+	}
+
+	const int slot = fd - FILE_FD_FIRST;
+
+	if (!_files[slot].in_use) {
+		return -1;
+	}
+
+	return slot;
+}
+
+int
+open(const char *path, int flags, ...)
+{
+	// Refuse write access: the disc is read only.
+	if ((flags & O_ACCMODE) != O_RDONLY || (flags & (O_CREAT | O_TRUNC | O_APPEND)) != 0) {
+		errno = EROFS;
+		return -1;
+	}
+
+	// Initialize the CD block driver on the first open.
+	if (!_cd_block_initialized) {
+		if (cd_block_init() != 0) {
+			errno = EIO;
+			return -1;
+		}
+		_cd_block_initialized = true;
+	}
+
+	// Find the file on the disc.
+	cdfs_path_entry_t entry;
+	const int r = cdfs_path_find(path, &entry);
+
+	if (r < 0) {
+		errno = -r;
+		return -1;
+	}
+
+	if (entry.type == CDFS_ENTRY_TYPE_DIRECTORY) {
+		errno = EISDIR;
+		return -1;
+	}
+
+	// Find a free slot.
+	for (int i = 0; i < FILE_OPEN_MAX; i++) {
+		if (!_files[i].in_use) {
+			_files[i].in_use = true;
+			_files[i].starting_fad = entry.starting_fad;
+			_files[i].size = entry.size;
+			_files[i].position = 0;
+			_files[i].buffer_sector = -1;
+
+			return i + FILE_FD_FIRST;
+		}
+	}
+
+	errno = EMFILE;
+	return -1;
+}
+
+ssize_t
+read(int fd, void *buf, size_t count)
+{
+	const int slot = _slot_get(fd);
+
+	if (slot < 0) {
+		errno = EBADF;
+		return -1;
+	}
+
+	struct _file_slot * const f = &_files[slot];
+
+	// Read at most the bytes left in the file.
+	const uint32_t remaining = f->position < f->size ? f->size - f->position : 0;
+	const size_t to_read = count < remaining ? count : remaining;
+
+	if (to_read == 0) {
+		return 0;
+	}
+
+	uint8_t * const dst = (uint8_t *)buf;
+	size_t offset = 0;
+
+	while (offset < to_read) {
+		const uint32_t sector = f->position / FILE_SECTOR_SIZE;
+
+		// Read the sector into the buffer if it doesn't already hold it.
+		if (f->buffer_sector != (int32_t)sector) {
+			const fad_t fad = f->starting_fad + sector;
+
+			if (cd_block_sector_read(fad, &f->buffer) != 0) {
+				f->buffer_sector = -1;
+				errno = EIO;
+				return -1;
+			}
+
+			f->buffer_sector = (int32_t)sector;
+		}
+
+		// Copy the bytes from the buffer.
+		const uint32_t byte_in_sector = f->position % FILE_SECTOR_SIZE;
+		const size_t bytes_in_sector = FILE_SECTOR_SIZE - byte_in_sector;
+		const size_t chunk = bytes_in_sector < (to_read - offset) ? bytes_in_sector : (to_read - offset);
+
+		memcpy(dst + offset, f->buffer.buffer8 + byte_in_sector, chunk);
+
+		f->position += chunk;
+		offset += chunk;
+	}
+
+	return (ssize_t)to_read;
+}
+
+ssize_t
+write(int fd, const void *buf, size_t count)
+{
+	// fd 0 to 2 are stdio, which libjanus gives without descriptors; the open slots are read only.
+	// POSIX's error for a write to a descriptor not open for writing is EBADF.
+	(void)fd;
+	(void)buf;
+	(void)count;
+
+	errno = EBADF;
+	return -1;
+}
+
+off_t
+lseek(int fd, off_t offset, int whence)
+{
+	const int slot = _slot_get(fd);
+
+	if (slot < 0) {
+		errno = EBADF;
+		return -1;
+	}
+
+	struct _file_slot * const f = &_files[slot];
+	off_t new_position;
+
+	switch (whence) {
+	case SEEK_SET:
+		new_position = offset;
+		break;
+
+	case SEEK_CUR:
+		new_position = (off_t)f->position + offset;
+		break;
+
+	case SEEK_END:
+		new_position = (off_t)f->size + offset;
+		break;
+
+	default:
+		errno = EINVAL;
+		return -1;
+	}
+
+	if (new_position < 0) {
+		errno = EINVAL;
+		return -1;
+	}
+
+	// The sector the buffer holds is still that sector: a seek moves the place, not the data.
+	f->position = (uint32_t)new_position;
+
+	return new_position;
+}
+
+int
+close(int fd)
+{
+	const int slot = _slot_get(fd);
+
+	if (slot < 0) {
+		errno = EBADF;
+		return -1;
+	}
+
+	_files[slot].in_use = false;
+
+	return 0;
+}

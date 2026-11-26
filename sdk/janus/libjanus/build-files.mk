@@ -85,6 +85,9 @@ LIB_SRCS+= \
 	libc/stdio/stdio.c
 
 LIB_SRCS+= \
+	libc/sys/file.c
+
+LIB_SRCS+= \
 	libc/exit/abort.c \
 	libc/exit/assert.c \
 	libc/exit/_exit.c
@@ -102,6 +105,7 @@ LIB_SRCS+= \
 
 LIB_SRCS+= \
 	kernel/fs/cd/cdfs.c \
+	kernel/fs/cd/cdfs_path.c \
 	kernel/fs/cd/cdfs_sector_read.c
 
 LIB_SRCS+= \

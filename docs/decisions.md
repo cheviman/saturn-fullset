@@ -279,8 +279,9 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `sdk/tests/cjson/cJSON`, unchanged, its Unity suite one disc per test program as its CMake makes one executable
   per test, with Janus's flags and the definitions cJSON's CMake gives by default (`ENABLE_LOCALES` among them:
   `localeconv`). On the Linux host (gcc, cJSON's own CMake) all 21 programs pass, one test ignored
-  (`TEST_IGNORE`). `parse_examples` and `json_patch_tests` read their inputs with `fopen`, which Janus can't serve
-  (satdisc's ISO 9660 Level 1 names, and no `open`/`read`), and are left out (#195). The discs put the master's
+  (`TEST_IGNORE`). `parse_examples` and `json_patch_tests` read their inputs with `fopen`, which Janus couldn't
+  serve then (satdisc's ISO 9660 Level 1 names, and no `open`/`read`); since #195 their discs hold `inputs/` and
+  `json-patch-tests/` and they run too, with a second control (one byte of `inputs/test9.expected`). The discs put the master's
   stack at the top of low work RAM (`0x00300000`): `misc_tests` nests `parse_value` 1,000 deep and
   `cJSON_Duplicate_rec` 10,000 deep, about 280 KB, and on the default 8.5 KB stack it wrote over the vector table
   (#194). The expected text is built from each test's `RUN_TEST` lines (a test that passes prints the line of its
@@ -1404,6 +1405,21 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   ours written from ECMA-119 and the Joliet specification (every system) and with xorriso (`-read_fs norock` and
   `ecma119`, Linux); and refused: two names that are one in Level 1, a root folder first, a ninth level, a name of
   65 characters and, where the file system allows one, a `?`. HEAD's satdisc fails it (subfolders refused).
+- **A program reads the disc's files through stdio: picolibc's `fopen` over libjanus's `open`, `read`, `lseek` and
+  `close`, read only** (26-11-2026, #195). picolibc's `fopen` and `fdopen` call `open`, `read`, `write`, `lseek`
+  and `close` (`nm` of the toolchain's `libc.a`), which libjanus now gives (`libc/sys/file.c`): `open` finds the
+  path with `cdfs_path_find` (`kernel/fs/cd/cdfs_path.c`), in the Joliet tree when the disc has one, by the
+  build's names exactly (case included), else in the primary tree by its Level 1 names; a mode that writes is
+  `EROFS`, a folder `EISDIR`, and `FILE_OPEN_MAX` (8, ours) files are open at once, the next `EMFILE`. The first
+  `open` runs `cd_block_init()`, so a portable program needs no Saturn call before `fopen`. `read` takes a sector
+  at a time into the file's own buffer (`cd_block_sector_read`): `//?` how slow that is against one read of
+  several sectors is not measured (the native's CD block is high level, #9). Both sector buffers are aligned to 4:
+  `sector_buffer_t` is packed, the CD block's transfer writes it 16 bits at a time, and the first run put one at
+  an odd address (an address error in `cd_block_transfer_data`, 0x06011FA1). `cdfs_path_find`'s first draft (the
+  local worker's) stopped at the primary descriptor and never used Joliet, which a host harness over satdisc's
+  images caught (lookups through both trees, a directory of more than a sector, a non-ASCII name, the errors).
+  Checked by `sdk/tests/file.py` on the native emulator, and by cJSON's `parse_examples` and `json_patch_tests`
+  (`sdk/tests/cjson.py`), which read their inputs with `fopen`.
 - **Janus plays the disc's audio tracks through the CD block, and the SCSP lets them through by its EFSDL and
   EFPAN** (23-11-2026, #108). `cd-block.h`: `cd_block_cdda_play(first, last, repeat)`, `cd_block_cdda_pause()`,
   `cd_block_cdda_stop()` (`cd-block_cdda.c`); `scsp.h`: `scsp_sound_cdda_level_set(channel, level, pan)`.

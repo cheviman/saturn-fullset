@@ -4,9 +4,11 @@ Name:         cjson.py
 Description:  The C library test (#48, step 5) on the native emulator: runs cJSON's own Unity suite, one disc per
               test program, with --sci-out, and checks each Unity report: every test passes but the one
               docs/decisions.md expects to fail, and the control fails as the same control fails on the host.
-Version:      0.1.0
+              parse_examples and json_patch_tests read their inputs from the disc with fopen, and a second control
+              changes one of them there (#195).
+Version:      0.2.0
 Created:      24-11-2026
-Modified:     24-11-2026
+Modified:     26-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #48, step 5): the judge is cJSON's suite itself, never the emulator. The expected
@@ -41,12 +43,15 @@ import framecheck
 from sci_out import parse_sci_out, read_cache
 
 # The programs start about frame 667; parse_hex4 runs through all 65,536 values before it prints, so its first line
-# leaves at frame 1445 and its last at 1464 (the others are done by frame 961).
+# leaves at frame 1445 and its last at 1464 (the others are done by frame 961). json_patch_tests prints about 12 KB of
+# its own lines besides Unity's, at 9600 bit/s about 12 s, 750 frames (#195): FRAMES_LONG for it.
 FRAMES = 1800
+FRAMES_LONG = {"cjson_json_patch_tests": 3000}
 
 TESTS_DIR = Path(__file__).resolve().parent / "cjson" / "cJSON" / "tests"
 
 DISCS = [
+	("cjson_parse_examples", "parse_examples"),
 	("cjson_parse_number", "parse_number"),
 	("cjson_parse_hex4", "parse_hex4"),
 	("cjson_parse_string", "parse_string"),
@@ -64,12 +69,20 @@ DISCS = [
 	("cjson_cjson_add", "cjson_add"),
 	("cjson_readme_examples", "readme_examples"),
 	("cjson_minify_tests", "minify_tests"),
+	("cjson_json_patch_tests", "json_patch_tests"),
 	("cjson_old_utils_tests", "old_utils_tests"),
 	("cjson_misc_utils_tests", "misc_utils_tests"),
 	("cjson_control", "parse_number"),
+	("cjson_files_control", "parse_examples"),
 ]
 
 CONTROL_DISC = "cjson_control"
+# The files' control (#195): parse_examples with inputs/test9.expected's byte 6 made '2' (CMakeLists.txt); the line is
+# what cJSON's own build of parse_examples printed on the Linux host with that same file (26-11-2026).
+FILES_CONTROL_DISC = "cjson_files_control"
+FILES_CONTROL = {
+	"file_test9_should_be_parsed_and_printed": "parse_examples.c:84:file_test9_should_be_parsed_and_printed:FAIL: Expected '[[0, -2, 0], [1, 0, 0], [0, 0, 1]]' Was '[[0, -1, 0], [1, 0, 0], [0, 0, 1]]'",
+}
 
 # The line cJSON's TEST_IGNORE prints on the host: Unity gives the line of the TEST_IGNORE, not of the RUN_TEST.
 IGNORED = {"print_number_should_print_non_number": "print_number.c:105:print_number_should_print_non_number:IGNORE"}
@@ -86,6 +99,8 @@ CONTROL = {
 	"parse_number_should_parse_positive_reals": "parse_number.c:55:parse_number_should_parse_positive_reals:FAIL: Expected 0 Was 1",
 	"parse_number_should_parse_negative_reals": "parse_number.c:56:parse_number_should_parse_negative_reals:FAIL: Expected -0.001 Was 0.999",
 }
+# Each control disc's failures.
+CONTROLS = {CONTROL_DISC: CONTROL, FILES_CONTROL_DISC: FILES_CONTROL}
 
 
 def expected_text(test, failures):
@@ -154,7 +169,7 @@ def unity_lines(text):
 def run_disc(run, disc, cue, base):
 	"""Run a disc with --sci-out and compare the master's text with the expected one. Returns (failed, report)."""
 	out_file = base / f"{disc}-sci-out.txt"
-	cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file)]
+	cmd = [str(run.path), str(cue), str(FRAMES_LONG.get(disc, FRAMES)), run.bios, "--sci-out", str(out_file)]
 
 	# A program that crashes into an exception loop makes the emulator log every instruction it can't execute, and on
 	# 24-11-2026 such a run filled 11 GB of a script's memory through capture_output (#196): only the last 4096
@@ -202,10 +217,7 @@ def run_disc(run, disc, cue, base):
 	got_unity = unity_lines(got)
 
 	test = dict(DISCS).get(disc)
-	if disc == CONTROL_DISC:
-		failures = CONTROL
-	else:
-		failures = KNOWN.get(test, {})
+	failures = CONTROLS.get(disc, KNOWN.get(test, {}))
 	# expected_text() is Unity's lines alone, so unity_lines() gives it back as it is.
 	exp_unity, _ = expected_text(test, failures)
 
@@ -320,7 +332,7 @@ def main():
 			print(report)
 			if f:
 				failed = True
-			elif disc != CONTROL_DISC:
+			elif disc not in CONTROLS:
 				test = dict(DISCS)[disc]
 				_, t = expected_text(test, KNOWN.get(test, {}))
 				n_programs += 1
@@ -328,7 +340,7 @@ def main():
 
 		if failed:
 			return 1
-		print(f"cjson: cJSON v1.7.19's Unity suite runs on Janus as expected, {n_programs} programs, {n_tests} tests, and the control fails as on the host")
+		print(f"cjson: cJSON v1.7.19's Unity suite runs on Janus as expected, {n_programs} programs, {n_tests} tests, and the two controls fail as on the host")
 		return 0
 	finally:
 		if not keep:
