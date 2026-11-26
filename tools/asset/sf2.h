@@ -38,6 +38,9 @@
 #define SF2_GEN_SCALE_TUNING		56
 #define SF2_GEN_OVERRIDING_ROOT_KEY	58
 #define SF2_GEN_COUNT			61	// endOper: the first number past the last generator
+// The most generators a zone holds: one of each at most (the specification has a zone set a generator once), with
+// room to spare; a file with a zone of more is refused, as no right zone has them.
+#define SF2_ZONE_GENS_MAX		64
 
 // A sample's header (shdr), its points absolute in the smpl chunk.
 typedef struct {

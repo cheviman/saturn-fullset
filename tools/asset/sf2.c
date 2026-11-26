@@ -211,6 +211,11 @@ read_pdta(const uint8_t *data, uint32_t size, const char *path, Sf2 *sf2)
 			fprintf(stderr, "satasset: %s: preset generator index out of range\n", path);
 			return 1;
 		}
+		if (i > 0 && gen - prev_gen > SF2_ZONE_GENS_MAX) {
+			fprintf(stderr, "satasset: %s: a preset zone of %u generators; a zone sets each at most once (%d)\n", path,
+				(unsigned)(gen - prev_gen), SF2_ZONE_GENS_MAX);
+			return 1;
+		}
 		prev_gen = gen;
 	}
 	prev_gen = 0;
@@ -218,6 +223,11 @@ read_pdta(const uint8_t *data, uint32_t size, const char *path, Sf2 *sf2)
 		uint32_t gen = le16(ibag + i * IBAG_RECORD_SIZE);
 		if (gen < prev_gen || gen >= sf2->igen_count) {
 			fprintf(stderr, "satasset: %s: instrument generator index out of range\n", path);
+			return 1;
+		}
+		if (i > 0 && gen - prev_gen > SF2_ZONE_GENS_MAX) {
+			fprintf(stderr, "satasset: %s: an instrument zone of %u generators; a zone sets each at most once (%d)\n",
+				path, (unsigned)(gen - prev_gen), SF2_ZONE_GENS_MAX);
 			return 1;
 		}
 		prev_gen = gen;
@@ -324,7 +334,9 @@ sf2_read(const char *path, const uint8_t *buf, size_t size, Sf2 *sf2)
 	return 0;
 }
 
-// The zone's generators, as the SoundFont 2.01 specification has them (section 8.1.2).
+// The zone's generators, as the SoundFont 2.01 specification has them (section 8.1.2), at most SF2_ZONE_GENS_MAX:
+// sf2_read refuses a file with a zone of more, and the copy stops there all the same, so a file can't write past the
+// callers' arrays.
 static void
 zone_gens(const uint8_t *bag, const uint8_t *gen, uint32_t bag_count, uint32_t bag_ndx, uint32_t gen_count,
           uint16_t *opers, int32_t *amounts, uint32_t *count)
@@ -335,7 +347,7 @@ zone_gens(const uint8_t *bag, const uint8_t *gen, uint32_t bag_count, uint32_t b
 	}
 	uint32_t start = le16(bag + bag_ndx * 4);
 	uint32_t stop = bag_ndx + 1 < bag_count ? le16(bag + (bag_ndx + 1) * 4) : gen_count;
-	for (uint32_t i = start; i < stop && i < gen_count; i++) {
+	for (uint32_t i = start; i < stop && i < gen_count && *count < SF2_ZONE_GENS_MAX; i++) {
 		uint32_t oper = le16(gen + i * 4);
 		int32_t amount;
 		if (oper == SF2_GEN_KEY_RANGE || oper == SF2_GEN_VEL_RANGE) {
@@ -387,14 +399,14 @@ sf2_zones(const Sf2 *sf2, int bank, int program, int key, int velocity, Sf2Zone 
 	uint32_t pbag_stop = le16(sf2->phdr + (preset_ndx + 1) * PHDR_RECORD_SIZE + 24);
 	// The preset's global zone: the first zone without an instrument generator (the SoundFont 2.01 specification,
 	// section 8.1.2).
-	uint16_t p_global_opers[64];
-	int32_t p_global_amounts[64];
+	uint16_t p_global_opers[SF2_ZONE_GENS_MAX];
+	int32_t p_global_amounts[SF2_ZONE_GENS_MAX];
 	uint32_t p_global_count = 0;
 	// Only the first zone can be the global one.
 	if (pbag_start < pbag_stop) {
 		const uint32_t i = pbag_start;
-		uint16_t opers[64];
-		int32_t amounts[64];
+		uint16_t opers[SF2_ZONE_GENS_MAX];
+		int32_t amounts[SF2_ZONE_GENS_MAX];
 		uint32_t count = 0;
 		zone_gens(sf2->pbag, sf2->pgen, sf2->pbag_count, i, sf2->pgen_count, opers, amounts, &count);
 		int has_instr = 0;
@@ -414,8 +426,8 @@ sf2_zones(const Sf2 *sf2, int bank, int program, int key, int velocity, Sf2Zone 
 	zone_ranges(p_global_opers, p_global_amounts, p_global_count, &p_key_lo, &p_key_hi, &p_vel_lo, &p_vel_hi);
 	int count = 0;
 	for (uint32_t i = pbag_start; i < pbag_stop; i++) {
-		uint16_t opers[64];
-		int32_t amounts[64];
+		uint16_t opers[SF2_ZONE_GENS_MAX];
+		int32_t amounts[SF2_ZONE_GENS_MAX];
 		uint32_t count_g = 0;
 		zone_gens(sf2->pbag, sf2->pgen, sf2->pbag_count, i, sf2->pgen_count, opers, amounts, &count_g);
 		int has_instr = 0;
@@ -439,13 +451,13 @@ sf2_zones(const Sf2 *sf2, int bank, int program, int key, int velocity, Sf2Zone 
 		// The next record's bag index closes this instrument's: the terminal EOI record's after the last one.
 		uint32_t ibag_stop = le16(sf2->inst + (instr + 1) * INST_RECORD_SIZE + 20);
 		// The instrument's global zone (the SoundFont 2.01 specification, section 8.1.2).
-		uint16_t i_global_opers[64];
-		int32_t i_global_amounts[64];
+		uint16_t i_global_opers[SF2_ZONE_GENS_MAX];
+		int32_t i_global_amounts[SF2_ZONE_GENS_MAX];
 		uint32_t i_global_count = 0;
 		if (ibag_start < ibag_stop) {
 			const uint32_t j = ibag_start;
-			uint16_t opers2[64];
-			int32_t amounts2[64];
+			uint16_t opers2[SF2_ZONE_GENS_MAX];
+			int32_t amounts2[SF2_ZONE_GENS_MAX];
 			uint32_t count2 = 0;
 			zone_gens(sf2->ibag, sf2->igen, sf2->ibag_count, j, sf2->igen_count, opers2, amounts2, &count2);
 			int has_sample = 0;
@@ -464,8 +476,8 @@ sf2_zones(const Sf2 *sf2, int bank, int program, int key, int velocity, Sf2Zone 
 		int i_key_lo = 0, i_key_hi = 127, i_vel_lo = 0, i_vel_hi = 127;
 		zone_ranges(i_global_opers, i_global_amounts, i_global_count, &i_key_lo, &i_key_hi, &i_vel_lo, &i_vel_hi);
 		for (uint32_t j = ibag_start; j < ibag_stop; j++) {
-			uint16_t opers2[64];
-			int32_t amounts2[64];
+			uint16_t opers2[SF2_ZONE_GENS_MAX];
+			int32_t amounts2[SF2_ZONE_GENS_MAX];
 			uint32_t count2 = 0;
 			zone_gens(sf2->ibag, sf2->igen, sf2->ibag_count, j, sf2->igen_count, opers2, amounts2, &count2);
 			int has_sample = 0;
