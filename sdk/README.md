@@ -771,6 +771,21 @@ room ([`../docs/cleanroom.md`](../docs/cleanroom.md)) never opens them. The inst
 there into `share/janus/ip`, as libyaul's own install does, so that a project builds its disc without
 the repository.
 
+The disc's region is `saturn_add_disc`'s `IP_AREAS` (#39): the area symbols of the consoles it is for, upper case,
+each once, out of `JTUBKAEL`, `JTUBKAEL` by default. J is Japan, U North America and E Europe; T, B, K, A and L are
+the other areas the symbols name, unmeasured. A console boots the disc when the areas field holds its symbol and its
+area code is among the IP.BIN's first N area codes, N the field's symbols, in any order (measured with the BIOS on
+the native emulator, [`../docs/decisions.md`](../docs/decisions.md)). So the build writes one code per symbol, in
+the field's order: J, T, U and E have one, B, K, A and L none, and a field with none of the four stops the build,
+as does an unknown symbol or one named twice. `make-ip`, on the make route, does the same. The check,
+[`tests/region`](tests/region): discs for J, U, E and JUE each boot with the JP, US and European BIOS exactly
+where their field says, and the control, the IP.BIN `IP_AREAS U` gave before (field U, the four codes), boots
+nowhere. `make_ip.py` checks the field and the codes against libyaul's own `make-ip`.
+
+```
+python3 sdk/tests/region.py build/sdk
+```
+
 ## The assets
 
 The samples' and the tests' pictures, sounds, models, fonts and strings are CC0 (#42), so an example can be copied

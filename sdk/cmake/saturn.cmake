@@ -29,7 +29,8 @@
 #   	[LINKER_SCRIPT <file>]            # the program's own linker script (#90)
 #   	[IP_TITLE <text>]                 # default: <name>
 #   	[IP_PRODUCT_ID <id>]              # 1-10 printable ASCII characters; default: JANUS (#167)
-#   	[IP_VERSION V1.000] [IP_RELEASE_DATE 19940101] [IP_AREAS JTUBKAEL] [IP_PERIPHERALS JAMKST]
+#   	[IP_AREAS JTUBKAEL]               # the region: the area symbols, each once; the codes follow (#39)
+#   	[IP_VERSION V1.000] [IP_RELEASE_DATE 19940101] [IP_PERIPHERALS JAMKST]
 #   	[IP_MASTER_STACK_ADDR 0x06004000] [IP_SLAVE_STACK_ADDR 0x06001E00]
 #   	[IP_1ST_READ_ADDR 0x06004000] [IP_1ST_READ_SIZE 0])
 #

@@ -413,6 +413,172 @@ def run_product_id_cases(libyaul_dir, janus_ip_sx, awk_program_template):
 	return all_passed
 
 
+# The region cases (#39): a console boots a disc when the field holds its symbol and its area code is among the
+# first N codes, N the field's symbols (measured, docs/decisions.md), so the codes follow the field.
+# The areas field: 10 bytes at 0x40, padded with spaces (ip.sx's $AREAS, as saturn_make_ip.cmake fills it).
+AREAS_WIDTH = 10
+AREAS_CASES = [
+	("areas-default", "JTUBKAEL", "jtue"),
+	("areas-j", "J", "j"),
+	("areas-u", "U", "u"),
+	("areas-e", "E", "e"),
+	("areas-uj", "UJ", "uj"),
+	("areas-euj", "EUJ", "euj"),
+	("areas-jb", "JB", "j"),
+	("areas-lakbuetj", "LAKBUETJ", "uetj"),
+]
+AREAS_REFUSED = [
+	("areas-jtubkaelxyz", "JTUBKAELXYZ"),
+	("areas-lower", "j"),
+	("areas-twice", "JUJ"),
+	("areas-space", "J U"),
+	("areas-empty", ""),
+	("areas-no-code", "BKAL"),
+]
+
+
+def _run_areas_case(case_name, areas, codes, libyaul_dir, janus_ip_sx, awk_program_template):
+	"""Run one area case: compare Janus's cmake output against the reference, or check the refusal."""
+	tmp_dir = tempfile.mkdtemp()
+	try:
+		binary_path = os.path.join(tmp_dir, 'first_read.bin')
+		create_binary_file(binary_path, 1000)
+
+		values = {
+			'IP_VERSION': 'V1.000',
+			'IP_RELEASE_DATE': '19940101',
+			'IP_AREAS': areas,
+			'IP_PERIPHERALS': 'JAMKST',
+			'IP_TITLE': 'Template',
+			'IP_MASTER_STACK_ADDR': '0x06004000',
+			'IP_SLAVE_STACK_ADDR': '0x06001E00',
+			'IP_1ST_READ_ADDR': '0x06004000',
+			'IP_1ST_READ_SIZE': '0',
+			'IP_PRODUCT_ID': LIBYAUL_PRODUCT_ID,
+		}
+
+		if codes is None:
+			# Refused: cmake must fail with a message naming IP_AREAS.
+			our_output_path = os.path.join(tmp_dir, 'our.sx')
+			try:
+				run_cmake_make_ip(janus_ip_sx, our_output_path, binary_path, values)
+			except subprocess.CalledProcessError as e:
+				if 'IP_AREAS' in e.stderr:
+					print(f"ok   {case_name}")
+					return True
+				print(f"FAIL {case_name}: cmake failed but stderr does not name IP_AREAS: {e.stderr.strip()}")
+				return False
+			except Exception as e:
+				print(f"FAIL {case_name}: expected CalledProcessError, got {type(e).__name__}: {e}")
+				return False
+			print(f"FAIL {case_name}: cmake did not fail for areas {areas!r}")
+			return False
+
+		# Accepted: build the reference with gawk on libyaul's ip.sx, then swap in the expected field and codes.
+		awk_values = dict(values)
+		awk_values['IP_AREAS'] = 'JTUBKAEL'
+		awk_program = substitute_awk_values(awk_program_template, awk_values)
+
+		ip_sx_path = os.path.join(libyaul_dir, 'libyaul', 'ip', 'ip.sx')
+		if not os.path.isfile(ip_sx_path):
+			alt_path = os.path.join(libyaul_dir, 'share', 'yaul', 'ip', 'ip.sx')
+			if os.path.isfile(alt_path):
+				ip_sx_path = alt_path
+			else:
+				raise FileNotFoundError(f"ip.sx not found in {libyaul_dir}")
+
+		expected_output_path = os.path.join(tmp_dir, 'expected.sx')
+		run_gawk(awk_program, ip_sx_path, expected_output_path)
+
+		with open(expected_output_path, 'r', encoding='utf-8') as f:
+			expected_text = f.read()
+		expected_lines = strip_assembler_comments_and_whitespace(expected_text)
+
+		# Find the areas line in the reference and replace it with the expected field.
+		padded_libyaul_areas = 'JTUBKAEL'.ljust(AREAS_WIDTH)
+		ref_areas_line = '.ascii "' + padded_libyaul_areas + '"'
+		count = sum(1 for l in expected_lines if l == ref_areas_line)
+		if count != 1:
+			print(f"FAIL {case_name}: expected exactly one line {ref_areas_line!r} in the reference, found {count}")
+			return False
+		expected_areas_field = areas.ljust(AREAS_WIDTH)
+		expected_lines = [('.ascii "' + expected_areas_field + '"') if l == ref_areas_line else l for l in expected_lines]
+
+		# Find the four area code lines and replace them with the expected codes.
+		ref_code_lines = [
+			'.incbin "blobs/sys_arej.bin"',
+			'.incbin "blobs/sys_aret.bin"',
+			'.incbin "blobs/sys_areu.bin"',
+			'.incbin "blobs/sys_aree.bin"',
+		]
+		# Find the first occurrence of the first code line
+		start_idx = -1
+		for i, l in enumerate(expected_lines):
+			if l == ref_code_lines[0]:
+				start_idx = i
+				break
+		if start_idx == -1:
+			print(f"FAIL {case_name}: expected {ref_code_lines[0]!r} in the reference, not found")
+			return False
+		# Check that the next three lines match the rest of the reference code lines
+		if start_idx + 3 >= len(expected_lines):
+			print(f"FAIL {case_name}: expected four consecutive area code lines starting at line {start_idx + 1}, not enough lines")
+			return False
+		for j in range(1, 4):
+			if expected_lines[start_idx + j] != ref_code_lines[j]:
+				print(f"FAIL {case_name}: expected {ref_code_lines[j]!r} at line {start_idx + j + 1}, got {expected_lines[start_idx + j]!r}")
+				return False
+
+		# Build the expected code lines from the codes string
+		expected_code_lines = [f'.incbin "blobs/sys_are{c}.bin"' for c in codes]
+
+		# Replace the four reference lines with the expected lines
+		new_lines = expected_lines[:start_idx] + expected_code_lines + expected_lines[start_idx + 4:]
+		expected_lines = new_lines
+
+		our_output_path = os.path.join(tmp_dir, 'our.sx')
+		run_cmake_make_ip(janus_ip_sx, our_output_path, binary_path, values)
+
+		with open(our_output_path, 'r', encoding='utf-8') as f:
+			our_text = f.read()
+		our_lines = strip_assembler_comments_and_whitespace(our_text)
+
+		max_len = max(len(expected_lines), len(our_lines))
+		for i in range(max_len):
+			exp_line = expected_lines[i] if i < len(expected_lines) else None
+			our_line = our_lines[i] if i < len(our_lines) else None
+			if exp_line != our_line:
+				print(f"FAIL {case_name}: line {i + 1}: expected {exp_line!r} got {our_line!r}")
+				return False
+
+		print(f"ok   {case_name}")
+		return True
+	finally:
+		for f in os.listdir(tmp_dir):
+			os.unlink(os.path.join(tmp_dir, f))
+		os.rmdir(tmp_dir)
+
+
+def run_areas_cases(libyaul_dir, janus_ip_sx, awk_program_template):
+	"""Run the area cases; returns True when every case passed."""
+	all_passed = True
+	for case_name, areas, codes in AREAS_CASES:
+		try:
+			if not _run_areas_case(case_name, areas, codes, libyaul_dir, janus_ip_sx, awk_program_template):
+				all_passed = False
+		except Exception as e:
+			print(f"FAIL {case_name}: {e}")
+			all_passed = False
+	for case_name, areas in AREAS_REFUSED:
+		try:
+			if not _run_areas_case(case_name, areas, None, libyaul_dir, janus_ip_sx, awk_program_template):
+				all_passed = False
+		except Exception as e:
+			print(f"FAIL {case_name}: {e}")
+			all_passed = False
+	return all_passed
+
+
 def main():
 	# The reference's libyaul and the copy under test, by default sdk/libyaul and sdk/janus (relative
 	# to the repository root, two folders above this file)
@@ -584,23 +750,6 @@ def main():
 		1000
 	))
 
-	# Case 9: areas longer than 10 characters
-	cases.append((
-		"areas-long",
-		{
-			'IP_VERSION': 'V1.000',
-			'IP_RELEASE_DATE': '19940101',
-			'IP_AREAS': 'JTUBKAELXYZ',
-			'IP_PERIPHERALS': 'JAMKST',
-			'IP_TITLE': 'Template',
-			'IP_MASTER_STACK_ADDR': '0x06004000',
-			'IP_SLAVE_STACK_ADDR': '0x06001E00',
-			'IP_1ST_READ_ADDR': '0x06004000',
-			'IP_1ST_READ_SIZE': '0',
-		},
-		1000
-	))
-
 	# Case 10: peripherals longer than 16 characters
 	cases.append((
 		"peripherals-long",
@@ -664,6 +813,8 @@ def main():
 			all_passed = False
 
 	if not run_product_id_cases(libyaul_dir, janus_ip_sx, awk_program_template):
+		all_passed = False
+	if not run_areas_cases(libyaul_dir, janus_ip_sx, awk_program_template):
 		all_passed = False
 
 	sys.exit(0 if all_passed else 1)
