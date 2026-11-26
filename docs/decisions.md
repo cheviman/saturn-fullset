@@ -768,6 +768,63 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - **The DMAC's address error comes later**: 0.2.0's row 36 stacks H'0600450C (one NOP after the DMAOR store),
     the native H'06004504 (after the CHCR0 store, as DME was already 1). Not yet a finding: the disc doesn't set
     DME to 0 before the channel, so the two may start the transfer at different writes.
+- **A field is 263 lines of 1708 master cycles in 320 mode, 1820 in 352** (26-11-2026, #197). Measured with US Model
+  2, SAROO 0.9 and the console's BIOS. The `field_length` and `field_length_352` discs sum the FRT at phi/32 over 600
+  VBLANK-INs (photos of the TV):
+  - 320 mode: 8,422,575 ticks, 449,204.00 cycles a field (263 × 1708).
+  - 352 mode: 8,974,874 ticks, 478,659.95 cycles a field (263 × 1820).
+
+  1820 / 1708 is ST-169-R1's clock ratio (p. 3). 263 lines settle `tvmd.h`'s `//?`: libyaul's count is right and
+  htmlsaturn's 262 is wrong. The native runs 447,523 cycles a field in both modes: the native's change is #197's next
+  step. PAL is not measured (no PAL console at hand).
+- **The SCSP's envelope: 1 step of attenuation each T(R) samples, the attack from 280H by att -= (att >> 4) + 1**
+  (26-11-2026, #202). Measured with US Model 2, SAROO 0.9 and `sdk/tests/scsp_envelope` 0.2.0 and 0.3.0 (photos of
+  their pages; KRS 0FH, OCT 0).
+
+  **The monitor word.** `$408`'s bits 6-0 are the monitored slot's envelope, MAME's layout: bits 6-5 are the segment
+  (0 attack, 1 decay 1, 2 decay 2, 3 release) and bits 4-0 are the attenuation's top 5 bits (7FH at rest). The disc
+  times every change with timer A's ticks and the FRT. The master SH-2 runs 609.40 cycles a sample in NTSC 320 mode,
+  the same over all 128 windows (609.398 to 609.405). MIXS, read by the CPU with the DSP's program cleared, is 0.
+
+  **The rate's period.** At rate R (KRS off, so R's effective rate is 2R) the 10-bit attenuation moves one step
+  every T(R) samples:
+  - T(R) = 2^(13 - R/2) for even R: 02H takes 4,096, 10H 32, 1EH 0.25;
+  - T(R) = 2/3 of the even rate below it for odd R: 01H takes 5,461.3, 0DH 85.3;
+  - 1FH is as fast as 1EH;
+  - 00H never moves.
+
+  Decay 1, decay 2 and the release fall one step a tick in a straight line. Release 10H changes level every 1,024
+  samples to the sample (61H at 1,019, 62H at 2,043, ... 7EH at 30,715). Decay 1 08H changes level every 16,384. Over
+  rates 0BH-1EH, the release's 16th level comes at 16 × 32 × T(R), within a tick's phase (0BH: 87,339 against
+  87,381; 1AH: 513 against 512). The slow rates' few levels agree as well: decay 1 01H, 3 levels in 524,288; 04H,
+  4 in 262,144.
+
+  **The attack.** At the key on the attenuation jumps to 280H (level 14H). Each tick then takes away (att >> 4) + 1
+  until it reaches 0, which is 66 ticks; at the next sample the slot goes to decay 1. That rule gives the whole
+  curve of attack 10H (T = 32: 19 level changes at 27, 59, ..., 1,403, the end at 2,108) and of attack 08H (T = 512:
+  43, 555, ..., 22,059, the end at 33,324) to the sample.
+
+  The attack's ends at AR 01H-18H agree with about 65 ticks plus a tick's phase:
+
+  | AR | samples | AR | samples | AR | samples | AR | samples |
+  |---|---|---|---|---|---|---|---|
+  | 01H | 359,468 | 07H | 44,076 | 0DH | 5,612 | 13H | 700 |
+  | 02H | 267,052 | 08H | 33,324 | 0EH | 4,172 | 14H | 528 |
+  | 03H | 178,476 | 09H | 22,316 | 0FH | 2,796 | 15H | 352 |
+  | 04H | 133,676 | 0AH | 16,812 | 10H | 2,108 | 16H | 266 |
+  | 05H | 89,900 | 0BH | 11,180 | 11H | 1,404 | 17H | 178 |
+  | 06H | 67,372 | 0CH | 8,428 | 12H | 1,044 | 18H | 134 |
+
+  //? From 19H up the attack takes longer than 66 ticks: 96, 76, 52, 40, 26, 20 and 20 samples at 19H-1FH, where
+  66 ticks would be 88 down to 11. How a tick shorter than a sample steps the attack is not known. Not measured
+  either:
+  - KRS;
+  - the odd rates' pattern of steps within their 2/3 (their averages are measured);
+  - EGHOLD and LPSLNK.
+
+  The native's tables are off: the attack starts at 3FFH with Yabause's exponential shape, and an integer step a
+  sample makes many slow rates the same (decay 01H-07H all a level every 32,768 samples, where the console takes
+  174,763 at 01H, 87,381 at 03H and 21,845 at 07H). Replacing them is #202's next step.
 - **The native SH-2 takes a CPU address error as late as the console does** (23-11-2026, #162). An instruction's
   access that errs leaves the error waiting for more instructions to complete (`Sh2::aeLate`, set by `_aeLate`):
   one after a MOV's read or write (rows 08-14 and 16 of #161's disc 0.2.0), two after a write to the on-chip
