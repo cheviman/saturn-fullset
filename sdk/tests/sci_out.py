@@ -6,7 +6,7 @@ Description:  The SCI test (#149) on the native emulator: runs the two discs (th
               at 600 bit/s, the slave sends SLAVE_TEXT at 9600, and the control sends nothing.
 Version:      0.1.0
 Created:      22-11-2026
-Modified:     22-11-2026
+Modified:     26-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #149): the SH-2's SCI is the hardware, and the emulator's --sci-out file is
@@ -32,6 +32,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+import buildlog
 import framecheck
 
 
@@ -252,7 +253,7 @@ def main():
 			for cmd in (configure, [cmake, "--build", str(base / "build")]):
 				r = subprocess.run(cmd, capture_output=True, text=True)
 				if r.returncode:
-					print(f"FAIL: {' '.join(cmd)} (exit {r.returncode})\n{r.stdout[-4000:]}\n{r.stderr[-4000:]}")
+					print(buildlog.command_failure(cmd, r))
 					return 1
 
 			for name in ("sci_out.cue", "sci_out_control.cue"):

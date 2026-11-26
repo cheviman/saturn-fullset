@@ -5,7 +5,7 @@ Description:  A program's own -O is the one in effect, with nothing of Janus's a
               and a program that sets none still gets Janus's Release (or Debug) flags.
 Version:      0.1.0
 Created:      20-11-2026
-Modified:     20-11-2026
+Modified:     26-11-2026
 Author:       Sebastian Toyos
 
 Why it checks the compile line: CMake writes a target's own compile options before those its dependencies'
@@ -29,6 +29,8 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+import buildlog
 
 # sdk/cmake/janus_flags.cmake, LIBJANUS_FLAGS_DEBUG
 JANUS_DEBUG_O = "-Og"
@@ -153,7 +155,7 @@ def main():
 
 		r = subprocess.run(configure, capture_output=True, text=True)
 		if r.returncode:
-			print(f"FAIL: {' '.join(configure)} (exit {r.returncode})\n{r.stdout[-4000:]}\n{r.stderr[-4000:]}")
+			print(buildlog.command_failure(configure, r))
 			return 1
 
 		compile_commands = game / "build" / "compile_commands.json"

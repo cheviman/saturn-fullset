@@ -7,7 +7,7 @@ Description:  saturn_add_program builds a program to its .elf, .map and .bin alo
               scripts: each map must put the sections where its script says.
 Version:      0.1.0
 Created:      21-11-2026
-Modified:     21-11-2026
+Modified:     26-11-2026
 Author:       Sebastian Toyos
 
 Why the maps and not a golden binary: the scripts say where the sections go, and a golden binary would
@@ -45,6 +45,8 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+import buildlog
 
 # The map line that names an output section: the name at column 0, then its address and size in hex.
 SECTION_LINE = re.compile(r"^(\.[\w.]+)\s+0x([0-9a-fA-F]+)\s+0x([0-9a-fA-F]+)")
@@ -133,7 +135,7 @@ def build_gdbstub(checkout, prefix, toolchain, work, cmake, host_tools):
 	for cmd in (configure, [cmake, "--build", str(out)]):
 		r = subprocess.run(cmd, capture_output=True, text=True, env=env)
 		if r.returncode:
-			print(f"FAIL: {' '.join(cmd)} (exit {r.returncode})\n{r.stdout[-4000:]}\n{r.stderr[-4000:]}")
+			print(buildlog.command_failure(cmd, r))
 			return 1
 	for name in ("gdbstub.iso", "gdbstub.cue", "gdbstub.ip"):
 		if (out / name).exists():
@@ -251,7 +253,7 @@ def main():
 		for cmd in (configure, [cmake, "--build", str(out)]):
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode:
-				print(f"FAIL: {' '.join(cmd)} (exit {r.returncode})\n{r.stdout[-4000:]}\n{r.stderr[-4000:]}")
+				print(buildlog.command_failure(cmd, r))
 				return 1
 
 		# a. saturn_add_program stops at the binary: no IP.BIN and no disc, while the disc control has both.

@@ -9,7 +9,7 @@ Description:  The build-level control of #38's strings: a PO string with a chara
               again with the string fixed.
 Version:      0.1.0
 Created:      25-11-2026
-Modified:     25-11-2026
+Modified:     26-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way: the strings are built into the disc by satasset at build time, so a string with a
@@ -34,6 +34,10 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+# buildlog.py is in sdk/tests, this script's parent folder.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import buildlog  # noqa: E402
 
 
 # The string in es.po that the test changes: "Prueba de texto" becomes "Prueba de texto ç" (U+00E7).
@@ -126,11 +130,13 @@ def main():
 		# The control: the fixture builds.
 		r = subprocess.run(configure, capture_output=True, text=True)
 		if r.returncode:
-			print(f"FAIL: configure (exit {r.returncode})\n{r.stdout[-3000:]}\n{r.stderr[-3000:]}")
+			print(buildlog.command_failure(configure, r))
 			return 1
-		r = subprocess.run([cmake, "--build", str(base / "build")], capture_output=True, text=True)
+		build = [cmake, "--build", str(base / "build")]
+		r = subprocess.run(build, capture_output=True, text=True)
 		if r.returncode:
-			print(f"FAIL: the fixture build failed (exit {r.returncode})\n{r.stdout[-3000:]}\n{r.stderr[-3000:]}")
+			print("the fixture build failed:")
+			print(buildlog.command_failure(build, r))
 			return 1
 		print("ok   the strings as they are build")
 
@@ -142,7 +148,7 @@ def main():
 			return 1
 		es_po.write_text(original.replace(GOOD_STRING, BAD_STRING, 1), encoding="utf-8", newline="")
 
-		r = subprocess.run([cmake, "--build", str(base / "build")], capture_output=True, text=True)
+		r = subprocess.run(build, capture_output=True, text=True)
 		if not r.returncode:
 			print(f"FAIL: the build with {BAD_CHAR} passed; it must fail")
 			return 1
@@ -156,10 +162,10 @@ def main():
 
 		# The fixed string: es.po back as it was, the build passes again.
 		es_po.write_text(original, encoding="utf-8", newline="")
-		r = subprocess.run([cmake, "--build", str(base / "build")], capture_output=True, text=True)
+		r = subprocess.run(build, capture_output=True, text=True)
 		if r.returncode:
-			print(f"FAIL: the build with the string fixed failed (exit {r.returncode})\n{r.stdout[-3000:]}"
-				f"\n{r.stderr[-3000:]}")
+			print("the build with the string fixed failed:")
+			print(buildlog.command_failure(build, r))
 			return 1
 		print("ok   with the string fixed the build passes")
 

@@ -8,7 +8,7 @@
 #               from its CMakeCache.txt, so the sample is tested as the repository's sdk builds it.
 # Version:      0.2.0
 # Created:      21-11-2026
-# Modified:     22-11-2026
+# Modified:     26-11-2026
 # Author:       Sebastian Toyos
 #
 #               The reference is this script's own: the vertex it writes into model.obj and the colour it
@@ -76,7 +76,8 @@ def run(cmd, cwd):
 	"""Runs cmd in cwd and returns its output, or None after printing the failure."""
 	r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
 	if r.returncode:
-		print(f"FAIL: {' '.join(cmd)} (exit {r.returncode})\n{r.stdout[-4000:]}\n{r.stderr[-4000:]}")
+		import buildlog  # sdk/tests, which main() puts on sys.path before anything runs
+		print(buildlog.command_failure(cmd, r))
 		return None
 	return r.stdout
 
