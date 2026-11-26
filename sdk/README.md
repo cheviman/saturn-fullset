@@ -680,13 +680,32 @@ and `%1.17g`, `sscanf`, `localeconv`, libm and `malloc`. Every test passes but o
 `print_number_should_print_positive_reals` wants glibc's `3.1415926535897931` for `%1.17g`, and picolibc prints
 the shortest digits that read back as the same double, `3.141592653589793`
 ([`../docs/decisions.md`](../docs/decisions.md)). `parse_examples` and `json_patch_tests` read their inputs with
-`fopen` and are left out until a program can open a file on the disc (#195). The discs put the master's stack at
-the top of low work RAM, because `misc_tests` nests calls 10,000 deep, more than the default stack holds (#194).
-The control wraps `strtod` so that every number cJSON reads comes back one more, and must fail `parse_number` as
-the same control fails it on the host.
+`fopen`, from `inputs/` and `json-patch-tests/`, which their discs hold (`FOLDERS`, below). The discs put the
+master's stack at the top of low work RAM, because `misc_tests` nests calls 10,000 deep, more than the default
+stack holds (#194). The control wraps `strtod` so that every number cJSON reads comes back one more, and must fail
+`parse_number` as the same control fails it on the host; the files' control changes one byte of
+`inputs/test9.expected` on its disc, and must fail `parse_examples`' test9 as the same file fails it on the host.
 
 ```
 python3 sdk/tests/cjson.py build/sdk
+```
+
+A program reads the disc's files with stdio (#195): `fopen(path, "rb")`, `fread`, `fseek`, `ftell` and `fclose`
+are picolibc's, over libjanus's `open`, `read`, `lseek` and `close`, which find the path with `cdfs_path_find`
+(`kernel/fs/cd/cdfs.h`) and read the file a sector at a time through the CD block (the first `open` initializes
+it). `saturn_add_disc(... FOLDERS <folder>...)` puts each folder in the disc's root under its own name with all it
+holds, and `FILES` puts files there; any name goes: satdisc gives the BIOS's ISO 9660 tree an 8.3 name for each
+and keeps the names as they are in a Joliet tree, which is where `fopen` looks, so a program opens
+`"<folder>/<path>"` exactly as the build's folder names it (case included). Read only: a mode that writes
+(`"w"`, `"a"`, `"r+"`) gives `NULL` with `errno` `EROFS`; a missing file `ENOENT`, a folder `EISDIR`, a file in
+the middle of a path `ENOTDIR`, and a ninth file open at once `EMFILE` (`FILE_OPEN_MAX`, `libc/sys/file.c`). The
+check, [`tests/file`](tests/file): the program opens and reads files of [`tests/file/data`](tests/file/data) (lower
+case, a space, a long name, a file of three sectors read whole, across a sector's end and past its end, two read in
+turns) against the same file linked into the program, and every error above; the control's disc has one byte of the
+long file changed, and only the check that reads it must fail.
+
+```
+python3 sdk/tests/file.py build/sdk
 ```
 
 ### Memory zones

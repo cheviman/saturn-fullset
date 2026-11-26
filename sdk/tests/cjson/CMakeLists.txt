@@ -3,9 +3,9 @@
 #               cJSON/ pins them (v1.7.19) and unchanged, one disc per test program as cJSON's tests/CMakeLists.txt
 #               makes one executable per test, and the control, parse_number with every number strtod reads one
 #               more. sdk/tests/cjson.py configures it, runs every disc with --sci-out and reads Unity's report.
-# Version:      0.1.0
+# Version:      0.2.0
 # Created:      24-11-2026
-# Modified:     24-11-2026
+# Modified:     26-11-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -25,12 +25,11 @@ if(NOT EXISTS "${CJSON_DIR}/tests/unity/src/unity.c")
 	message(FATAL_ERROR "cJSON/ is empty: git submodule update --init sdk/tests/cjson/cJSON")
 endif()
 
-# cJSON's tests/CMakeLists.txt's unity_tests, in its order, less parse_examples, and two of its three
-# cjson_utils_tests, less json_patch_tests: both read their inputs with fopen (tests/common.h's read_file), and
-# Janus has no file to open yet: satdisc writes ISO 9660 Level 1 (8.3) names, not inputs/test1.expected or
-# json-patch-tests/*.json, and picolibc's fopen needs open, read, lseek and close, which libjanus doesn't give
-# (#195).
+# cJSON's tests/CMakeLists.txt's unity_tests and cjson_utils_tests, in its order. parse_examples and json_patch_tests
+# read their inputs with fopen (tests/common.h's read_file), from inputs/ and json-patch-tests/ beside them: their
+# discs hold those folders (CJSON_FOLDERS_<test>), which libjanus's fopen reads (#195).
 set(CJSON_TESTS
+	parse_examples
 	parse_number
 	parse_hex4
 	parse_string
@@ -50,6 +49,7 @@ set(CJSON_TESTS
 	minify_tests
 )
 set(CJSON_UTILS_TESTS
+	json_patch_tests
 	old_utils_tests
 	misc_utils_tests
 )
@@ -69,10 +69,19 @@ set(CJSON_DEFINITIONS CJSON_API_VISIBILITY CJSON_EXPORT_SYMBOLS ENABLE_LOCALES)
 #  BIOS's vectors at 0x06000000 (VBR) and never printed again (24-11-2026). Until #194 decides the stacks.
 set(CJSON_MASTER_STACK 0x00300000)
 
+set(CJSON_FOLDERS_parse_examples "${CJSON_DIR}/tests/inputs")
+set(CJSON_FOLDERS_json_patch_tests "${CJSON_DIR}/tests/json-patch-tests")
+
+# cjson_test_disc(<disc> <test> [<more sources>...] [FOLDERS <folders>...]): FOLDERS defaults to the test's own.
 function(cjson_test_disc disc test)
-	set(_sources "${CJSON_DIR}/tests/${test}.c" "${CJSON_DIR}/tests/unity/src/unity.c" ${ARGN})
+	cmake_parse_arguments(PARSE_ARGV 2 arg "" "" "FOLDERS")
+	if(NOT DEFINED arg_FOLDERS)
+		set(arg_FOLDERS ${CJSON_FOLDERS_${test}})
+	endif()
+	set(_sources "${CJSON_DIR}/tests/${test}.c" "${CJSON_DIR}/tests/unity/src/unity.c" ${arg_UNPARSED_ARGUMENTS})
 	saturn_add_disc(${disc}
 		SOURCES ${_sources}
+		FOLDERS ${arg_FOLDERS}
 		IP_TITLE "SATURN-FULLSET CJSON"
 		IP_MASTER_STACK_ADDR ${CJSON_MASTER_STACK}
 	)
@@ -90,3 +99,19 @@ endforeach()
 # (control_strtod.c). cjson.py expects the failures the same control gives on the host.
 cjson_test_disc(cjson_control parse_number "${CMAKE_CURRENT_SOURCE_DIR}/control_strtod.c")
 target_link_options(cjson_control PRIVATE "-Wl,--wrap=strtod")
+
+# The files' control (#195): parse_examples with inputs/test9.expected's byte 6 ('1') made '2', so test9's comparison
+# fails as the same change makes it fail on the host, and only that one. test9.expected has no line end, so
+# file(WRITE) writes its bytes as they are on every system (it ends lines with CR LF on Windows, and file(CONFIGURE)
+# adds a line end at the end).
+set(_inputs_control "${CMAKE_CURRENT_BINARY_DIR}/control/inputs")
+file(REMOVE_RECURSE "${CMAKE_CURRENT_BINARY_DIR}/control")
+file(COPY "${CJSON_DIR}/tests/inputs" DESTINATION "${CMAKE_CURRENT_BINARY_DIR}/control")
+file(READ "${CJSON_DIR}/tests/inputs/test9.expected" _test9)
+if(NOT _test9 MATCHES "^\\[\\[0, -1, ")
+	message(FATAL_ERROR "inputs/test9.expected doesn't start as the control expects: [[0, -1, ")
+endif()
+string(SUBSTRING "${_test9}" 7 -1 _rest)
+file(WRITE "${_inputs_control}/test9.expected" "[[0, -2${_rest}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CJSON_DIR}/tests/inputs/test9.expected")
+cjson_test_disc(cjson_files_control parse_examples FOLDERS "${_inputs_control}")
