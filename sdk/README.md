@@ -620,10 +620,12 @@ case. It needs the native emulator (#172); htmlsaturn counts no slot's states an
 prints the master's and the slave's time for its frame with the same counters.
 
 A field's length in master SH-2 cycles, for the console (#197): [`tests/field_length`](tests/field_length) sums the
-FRT at phi/32 over 600 VBLANK-INs in 320 mode and shows the cycles a field takes on the screen (and sends them
-through stdout). Built as a project (`cmake -S sdk/tests/field_length ...`, its CMakeLists.txt says how), its disc is
-for a console, NTSC or PAL by its BIOS; there is no check against the native yet, whose field is a constant it was
-given and whose CPU runs a little past each of its segments (#197).
+FRT at phi/32 over 600 VBLANK-INs and shows the cycles a field takes on the screen (and sends them through stdout):
+`field_length` in 320 mode, `field_length_352` in 352 mode, the clock the BIOS's clock change routine sets. Built as a
+project (`cmake -S sdk/tests/field_length ...`, its CMakeLists.txt says how), its discs are for a console, NTSC or PAL
+by its BIOS; there is no check against the native yet, whose field is a constant it was given (the same 447,523
+cycles in both modes, where a faster clock must give more) and whose CPU runs a little past each of its segments
+(#197).
 
 ```
 python3 sdk/tests/frt_perf.py build/sdk
