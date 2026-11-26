@@ -516,17 +516,22 @@ scsp_sound_song_tracks_set(1 << 2);                  // the .mid's track 2 off
 scsp_sound_song_stop();
 ```
 
-satasset warns, and the build goes on, when the song needs more than 32 voices at once (it gives the newest note the
-voice of the oldest) and when it doesn't fit in the sound RAM the driver leaves, with the numbers; it says what of the
-.mid and the .sf2 it doesn't carry (envelopes, filters, LFOs, pitch bends, controllers other than bank select,
-volume, pan and expression; docs/decisions.md).
+What changes a note while it sounds is worked out by satasset too (#203): a pitch bend (its range set by RPN 0,
+General MIDI's 2 semitones until then) bends every note of its channel then sounding, and volume, expression and pan
+changes fade and move them, each as an event the driver writes into the note's slot; the sustain pedal holds a
+released note until the pedal comes up. satasset warns, and the build goes on, when the song needs more than 32
+voices at once (it gives the newest note the voice of the oldest) and when it doesn't fit in the sound RAM the driver
+leaves, with the numbers; it says what of the .mid and the .sf2 it doesn't carry (envelopes, filters, LFOs, modulation
+and the other controllers, pressure; docs/decisions.md).
 
 The check, [`tests/song`](tests/song), native only (it reads `saturn_headless --scsp-keys`, #200): four discs from
-one program play [`make_song.py`](tests/song/make_song.py)'s song (five tracks, three tempos, layered and stereo
-instruments, drums) as written, with its tempo changed while it plays, with a track turned off and on again, and the
-control that never plays it. [`song_reference.py`](tests/song_reference.py) reads the .mid and the .sf2 itself, never
-satasset's output, and every note must key its slot on in the driver's tick it is due in, with the pitch, level,
-place and sample the files ask for; and every run also checks the check, with real runs given the wrong expectations:
+one program play [`make_song.py`](tests/song/make_song.py)'s song (six tracks, three tempos, layered and stereo
+instruments, drums, and a track of pitch bends, the sustain pedal, a fade and a pan) as written, with its tempo
+changed while it plays, with a track turned off and on again, and the control that never plays it.
+[`song_reference.py`](tests/song_reference.py) reads the .mid and the .sf2 itself, never satasset's output, and every
+note must key its slot on in the driver's tick it is due in, with the pitch, level, place and sample the files ask
+for, every bend, fade and pan must reach its notes' slots in its tick (the record's `set` lines, #203) and nothing else
+may change them; and every run also checks the check, with real runs given the wrong expectations:
 
 ```
 python3 sdk/tests/song.py build/sdk
