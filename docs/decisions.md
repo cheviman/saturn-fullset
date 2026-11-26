@@ -1383,6 +1383,27 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   checks that need xorriso (passed on Windows, and on Linux (WSL) with xorriso's checks too). `//?` The data track has no postgap before the audio: the CD standards' 2-second
   rule between tracks of two kinds isn't in our documents, and the emulator doesn't need it; to see on a
   burned disc on the console (#1-#3).
+- **A disc holds folders and any file name through a Joliet tree; the primary tree stays ISO 9660 Level 1**
+  (26-11-2026, #195). `satdisc iso` takes the disc folder's subfolders (8 levels, the root's included, ECMA-119
+  6.8.2.1) and names that aren't 8.3. The primary volume keeps Level 1, the tree the BIOS reads: a name that isn't
+  one is given one made from it (lower case to capitals, any other byte to `_`, the name cut to 8 and the
+  extension to 3; `test1.expected` is `TEST1.EXP`, `json-patch-tests` is `JSON_PAT`), and two entries of a folder
+  that would share one are refused, naming both. The names as they are go in a Joliet tree (UCS-2, up to 64
+  characters, escape `%/E`): a supplementary volume descriptor at sector 17 with its own path tables and
+  directories, pointing at the same files. It is written only when some name needs it, so a disc of 8.3 names in
+  one folder keeps its layout and its files their sectors. Chosen over the other two ways to longer names:
+  **Level 2** is still `A-Z 0-9 _` (no lower case, no `-`), so cJSON's `cjson-utils-tests.json` can't be one;
+  **Rock Ridge** puts its names in the System Use field of the primary tree's own records, the ones the BIOS walks,
+  where Joliet leaves those records as they were. A root folder that would sort before every file is refused:
+  `//?` the BIOS boots the root's first file record (A.BIN) as libyaul's `make-iso` and the emulators' CD blocks
+  take it; the console's rule is not measured. The path tables (ECMA-119 9.4) were malformed until then: their
+  one entry began with the root's sector where the identifier's length goes; no reader we had used them, and the
+  fix changes sectors 18 and 19 of every disc and nothing else (hello's image, before and after). Checked by
+  `tools/tests/satdisc_test.py`: a tree with folders 8 deep, lower case, `-`, a non-ASCII letter, an empty file
+  and one of a whole sector reads back as its sources through both trees, path tables included, with a reader of
+  ours written from ECMA-119 and the Joliet specification (every system) and with xorriso (`-read_fs norock` and
+  `ecma119`, Linux); and refused: two names that are one in Level 1, a root folder first, a ninth level, a name of
+  65 characters and, where the file system allows one, a `?`. HEAD's satdisc fails it (subfolders refused).
 - **Janus plays the disc's audio tracks through the CD block, and the SCSP lets them through by its EFSDL and
   EFPAN** (23-11-2026, #108). `cd-block.h`: `cd_block_cdda_play(first, last, repeat)`, `cd_block_cdda_pause()`,
   `cd_block_cdda_stop()` (`cd-block_cdda.c`); `scsp.h`: `scsp_sound_cdda_level_set(channel, level, pan)`.
