@@ -82,6 +82,34 @@ case "${IP_PRODUCT_ID}" in
     *) panic "Invalid product ID: all spaces" 1 ;;
 esac
 [ ${#IP_PRODUCT_ID} -le 10 ] || panic "Invalid product ID \`${IP_PRODUCT_ID}' (${#IP_PRODUCT_ID} characters, the field holds 10)" 1
+# The region (#39), checked and written as saturn_make_ip.cmake does: the area symbols JTUBKAEL, upper case,
+# each once, at least one with an area code; then one area code per symbol that has one (J, T, U, E), in the
+# field's order, in place of ip.sx's four. A console boots the disc when the field holds its symbol and its code
+# is among the first N codes, N the field's symbols (measured, docs/decisions.md): with ip.sx's four always
+# there, areas U booted nowhere
+case "${IP_AREAS}" in
+    ""|*[!JTUBKAEL]*)
+        panic "Invalid areas \`${IP_AREAS}' (the area symbols JTUBKAEL, upper case, no spaces)" 1
+        ;;
+esac
+IP_AREA_CODES=""
+_areas_rest="${IP_AREAS}"
+_areas_seen=""
+while [ -n "${_areas_rest}" ]; do
+    _area_symbol="${_areas_rest%"${_areas_rest#?}"}"
+    _areas_rest="${_areas_rest#?}"
+    case "${_areas_seen}" in
+        *"${_area_symbol}"*) panic "Invalid areas \`${IP_AREAS}' (${_area_symbol} twice)" 1 ;;
+    esac
+    _areas_seen="${_areas_seen}${_area_symbol}"
+    case "${_area_symbol}" in
+        J) IP_AREA_CODES="${IP_AREA_CODES}j" ;;
+        T) IP_AREA_CODES="${IP_AREA_CODES}t" ;;
+        U) IP_AREA_CODES="${IP_AREA_CODES}u" ;;
+        E) IP_AREA_CODES="${IP_AREA_CODES}e" ;;
+    esac
+done
+[ -n "${IP_AREA_CODES}" ] || panic "Invalid areas \`${IP_AREAS}' (no symbol with an area code: J, T, U or E)" 1
 
 OUTPUT_PATH=$(dirname "${1}")
 
@@ -125,6 +153,16 @@ fi
           while (L > 0) {
               printf ".ascii \"                \"\n";
               L--;
+          }
+          next;
+      }
+      /^\.incbin \"blobs\/sys_are[a-z]\.bin\"/ {
+          if (!area_codes_done) {
+              c = "'"${IP_AREA_CODES}"'";
+              for (i = 1; i <= length(c); i++) {
+                  printf ".incbin \"blobs/sys_are%s.bin\"\n", substr(c, i, 1);
+              }
+              area_codes_done = 1;
           }
           next;
       }

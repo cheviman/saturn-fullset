@@ -1,9 +1,9 @@
 # Name:         saturn_make_ip.cmake
 # Description:  Fills in Janus's ip.sx as libyaul's make-ip does (its awk script), with no shell.
 #               Run by saturn_add_disc with cmake -P.
-# Version:      0.2.0
+# Version:      0.3.0
 # Created:      17-11-2026
-# Modified:     23-11-2026
+# Modified:     25-11-2026
 # Author:       Sebastian Toyos
 
 # In:  IP_SX_IN, IP_SX_OUT, FIRST_READ_BINARY, IP_PRODUCT_ID, IP_VERSION, IP_RELEASE_DATE, IP_AREAS,
@@ -57,6 +57,44 @@ endif()
 if(NOT "${IP_PRODUCT_ID}" MATCHES "[^ ]")
 	message(FATAL_ERROR "saturn_make_ip.cmake: IP_PRODUCT_ID is empty")
 endif()
+
+# The region (#39): IP_AREAS is the areas field, the area symbols of the consoles the disc is for, each once.
+# Measured on the native emulator running the JP 1.00 and 1.01, US 1.01a and EUR BIOSes (docs/decisions.md):
+# a console boots the disc when the field holds its symbol and its area code is among the IP.BIN's first N area
+# codes, N the field's symbols, in any order. ip.sx's four lines carry libyaul's codes for J, T, U and E in that
+# order, which serves JTUBKAEL; for any other field they are replaced by one code per symbol, in the field's
+# order. With the four always there, as make-ip left them, IP_AREAS U booted nowhere (u is the third code).
+#? The symbols are libyaul's default field's. J, U and E are measured; T, B, K, A and L are not (the emulator
+#? takes the area from the BIOS: J, North America, Europe PAL), nor is the console itself (#1-#3). libyaul has a
+#? code for T and none for B, K, A or L, so those four get none, as they had none before.
+set(_IP_AREA_SYMBOLS "JTUBKAEL")
+# Each symbol's area code, a file in libyaul's blobs/ that only reaches the assembler (the clean room: never opened).
+set(_IP_AREA_CODE_J "sys_arej.bin")
+set(_IP_AREA_CODE_T "sys_aret.bin")
+set(_IP_AREA_CODE_U "sys_areu.bin")
+set(_IP_AREA_CODE_E "sys_aree.bin")
+if(NOT "${IP_AREAS}" MATCHES "^[${_IP_AREA_SYMBOLS}]+$")
+	message(FATAL_ERROR "saturn_make_ip.cmake: IP_AREAS takes the area symbols ${_IP_AREA_SYMBOLS}, upper case, no spaces: ${IP_AREAS}")
+endif()
+string(LENGTH "${IP_AREAS}" _len)
+math(EXPR _last "${_len} - 1")
+set(_area_codes "")
+foreach(_i RANGE 0 ${_last})
+	string(SUBSTRING "${IP_AREAS}" ${_i} 1 _symbol)
+	string(SUBSTRING "${IP_AREAS}" 0 ${_i} _before)
+	string(FIND "${_before}" "${_symbol}" _seen)
+	if(NOT _seen EQUAL -1)
+		message(FATAL_ERROR "saturn_make_ip.cmake: IP_AREAS names ${_symbol} twice: ${IP_AREAS}")
+	endif()
+	if(DEFINED _IP_AREA_CODE_${_symbol})
+		list(APPEND _area_codes ".incbin \"blobs/${_IP_AREA_CODE_${_symbol}}\"")
+	endif()
+endforeach()
+if(NOT _area_codes)
+	message(FATAL_ERROR "saturn_make_ip.cmake: IP_AREAS ${IP_AREAS} has no symbol with an area code (J, T, U or E): "
+		"with none the disc booted on none of the consoles measured")
+endif()
+list(JOIN _area_codes "\n" _area_codes)
 
 # make-ip: only a negative size is replaced, by the binary's size, never under 0x00020000 ("As
 # reported by hitomi2500, there is a minimum size required when 1st read size is specified").
@@ -119,6 +157,14 @@ foreach(_pair IN ITEMS
 	endif()
 	string(REPLACE "${_token}" "${_value}" _sx "${_sx}")
 endforeach()
+
+# The area codes: ip.sx's four lines, which must be there as libyaul wrote them, give way to the field's.
+set(_ip_area_lines ".incbin \"blobs/sys_arej.bin\"\n.incbin \"blobs/sys_aret.bin\"\n.incbin \"blobs/sys_areu.bin\"\n.incbin \"blobs/sys_aree.bin\"")
+string(FIND "${_sx}" "${_ip_area_lines}" _at)
+if(_at EQUAL -1)
+	message(FATAL_ERROR "saturn_make_ip.cmake: the four area code lines are not in ${IP_SX_IN}: libjanus's ip.sx changed")
+endif()
+string(REPLACE "${_ip_area_lines}" "${_area_codes}" _sx "${_sx}")
 
 # The title line is replaced whole, as make-ip's awk does (it prints seven lines and skips the original).
 string(FIND "${_sx}" ".ascii \"$TITLE\"" _at)

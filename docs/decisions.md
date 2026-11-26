@@ -54,6 +54,21 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   The BIOS checks them byte for byte when it boots a disc, so there is nothing to reimplement: it is
   interoperability. Janus's `ip.sx` pulls them in from the libyaul submodule (`LIBYAUL_IP_DIR`); this
   repository never copies them, and the implementation side of the clean room never opens them.
+- **The disc's region is `IP_AREAS`, and the build writes one area code per symbol, in the field's order**
+  (25-11-2026, #39). Measured with the BIOS on the native emulator (the BIOS is the console's own code; the
+  emulator gives it the area from the dump: Japan for the JP dumps, North America or Europe PAL for the US/EU one):
+  17 IP.BINs built from the stdio disc that differ only in the areas field and in which of libyaul's four area
+  codes they carry (chosen by file name, never opened), on JP 1.00, JP 1.01, US 1.01a and EUR, 68 runs. All of
+  them fit one rule: **a console boots the disc when the field holds its symbol and its area code is among the
+  first N area codes, N the field's symbols; the order doesn't matter.** Field `U` with the four codes (j, t, u, e)
+  booted nowhere, the US console included (u is the third code): that is what `IP_AREAS U` built before, as
+  `make-ip` copied ip.sx's four lines whatever the field said. `JTUBKAEL` with only j: J only. `J` with only u:
+  nowhere. `JUE` with e, u, j: all three. `UJ` with j, u or u, j: J and US. So `saturn_make_ip.cmake` and
+  `make-ip` write one code per symbol, in the field's order, which for `JTUBKAEL` is ip.sx's four, byte for byte;
+  they refuse an unknown symbol, one named twice, and a field with no symbol that has a code (with none, the disc
+  booted on none of the consoles measured). libyaul has codes for J, T, U and E and none for B, K, A or L. //? T,
+  B, K, A and L are not measured: the emulator can't be one of those consoles. //? The console itself is not
+  measured (#1-#3). The symbols are libyaul's default field's.
 - **An installed Janus takes libyaul's install layout** (18-11-2026, #31): `sh2eb-elf/lib` and
   `include`, `share/janus/ip`, `share/janus/cmake`, `share/janus/template` and `bin`, with the
   toolchain's folder as the prefix, as libyaul installs itself into it (`JANUS_PREFIX`). The install
