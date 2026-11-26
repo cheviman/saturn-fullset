@@ -810,6 +810,17 @@ cmake --build build/gamemath --config Release
 ctest --test-dir build/gamemath -C Release --output-on-failure
 ```
 
+The check of the Action Replay's `arp_function_callback_set`, built the same way: it must clear the whole
+callback from its start and no byte after it, where libyaul's started 4 bytes in and cleared 4 past its
+end (#187). `_callback` is static, so the test includes `arp.c` itself, and checks the range the clear writes
+([`tests/arp/arp_test.c`](tests/arp/arp_test.c)). `LIBJANUS` points it at another copy of libjanus:
+
+```
+cmake -S sdk/tests/arp -B build/arp
+cmake --build build/arp --config Release
+ctest --test-dir build/arp -C Release --output-on-failure
+```
+
 The check of the 2D layer's VDP1 VRAM placement (liblayer2d, built with libjanus's memb the same way):
 characters, lookup tables and Gouraud tables placed and freed in random order must each start on the 8
 bytes their command table field counts in, stay inside their region and lie over no other, a full or
