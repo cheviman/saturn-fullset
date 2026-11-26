@@ -424,6 +424,19 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   1994), 2.1 DMA Transfer, page 17, Figure 2.2: a DMA started from the main CPU reaches Work RAM-H,
   the A-Bus and the B-Bus. `__gst_put` already sent tables in low work RAM with the CPU's DMAC;
   `__light_gst_put` now goes through it too instead of always using SCU DMA level 0.
+- **Low work RAM is a TLSF heap of its own, apart from malloc's, made on the first call** (25-11-2026, #39).
+  `lwram_malloc`, `lwram_memalign`, `lwram_realloc` and `lwram_free` (`mm/lwram.h`, `kernel/mm/lwram.c`) over the
+  whole MB at `0x00200000` (`map.h`'s `LWRAM`, `LWRAM_SIZE`). Not one heap over both RAMs (TLSF takes several
+  pools): malloc would then hand out low work RAM once high work RAM is full, and a block the SCU's DMA must move
+  (the VDP DMA queue, `gst_put`) would land where that DMA doesn't reach (above). TLSF and not memb: blocks of any
+  size, and its control block and headers live in the zone itself, which the CPU alone reads (memb is for VRAM,
+  where nothing of the bookkeeping may go). Made on the first call, not at start: a program that never calls it
+  finds low work RAM as the BIOS left it, and the SDK's programs didn't change by a byte. When a CPU's stack top is
+  in low work RAM (the cJSON discs, #194) there is no heap: TLSF writes its control block at the pool's start and a
+  header at its end, where the stack already is. How much a stack there takes, and so a heap beside it, is #194's.
+  Measured on the native emulator with `sdk/tests/lwram` (576058c). Left aside: the same heap made at start in
+  `__mm_init`, which measured the same layout (3,188 bytes of control block, 15 blocks of 64 KB) but changed every
+  program's binary and wrote into low work RAM whether the program used it or not.
 - **satasset's models come from Wavefront OBJ and MTL first, glTF next** (Sebas, 21-11-2026, #85). OBJ is
   plain text that every modelling tool writes, so its reader is a page of our own (`tools/asset/model.c`)
   and no third party's code comes in; glTF carries normals, materials and textures in one file at the price

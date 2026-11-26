@@ -639,6 +639,37 @@ the same control fails it on the host.
 python3 sdk/tests/cjson.py build/sdk
 ```
 
+### Memory zones
+
+The console has several memories, and each has its own allocator (#39), so a program asks for memory in the zone it
+needs and never places it by address:
+
+| Zone | Where and how much | What Janus puts there | Allocator |
+|---|---|---|---|
+| High work RAM | 1 MB at `0x06000000` (`HWRAM`) | the program from `0x06004000`, the stacks below it (`IP_MASTER_STACK_ADDR`, `IP_SLAVE_STACK_ADDR`), its own 40 KB pool | `malloc` and its family, from the program's end to the RAM's |
+| Low work RAM | 1 MB at `0x00200000` (`LWRAM`) | nothing | `lwram_malloc`, `lwram_memalign`, `lwram_realloc`, `lwram_free` (`<mm/lwram.h>`) |
+| VDP1 VRAM | 512 KB | the command tables, from `vdp1_vram_partitions_set` | `sprite_vram` (liblayer2d), `vram_pool` over any region |
+| VDP2 VRAM | 512 KB in four banks | dbgio's top 16 KB of bank B1 | liblayer2d's planes with `plane_banks`; `vram_pool` over a bank |
+
+Nothing the SCU's DMA moves can be in low work RAM, which that DMA doesn't reach (#110): what Janus's VDP DMA queue
+or `gst_put` loads comes from malloc.
+
+Low work RAM's heap (`mm/lwram.h`, #39): `lwram_malloc`, `lwram_memalign`, `lwram_realloc` and `lwram_free` give
+blocks from the second MB of work RAM, a TLSF pool of its own made on the first call, while `malloc` stays in high
+work RAM; with a CPU's stack top in low work RAM there is no heap and every call gives NULL. The check,
+[`tests/lwram`](tests/lwram): a disc takes twelve blocks of odd sizes, two aligned and a realloc'd one, writes a
+pattern into each, walks the heap with `mm_stats_walk`, waits 60 frames and reads every byte back through the
+cache-through partition, then fills the MB with 64 KB blocks twice. `lwram.py` works out TLSF's layout from
+`tlsf.c` (its control block, the pool, 15 blocks of 64 KB) and checks the record against it; the disc with its
+master's stack at the top of low work RAM must get no heap and still finish. `--control malloc` runs the same
+program on `malloc`, whose blocks are in high work RAM: the six checks that need low work RAM must fail and the
+other six pass.
+
+```
+python3 sdk/tests/lwram.py build/sdk
+python3 sdk/tests/lwram.py build/sdk --control malloc
+```
+
 ### clangd
 
 A new project works in any editor that speaks clangd, with nothing to set in the editor: the preset
@@ -688,22 +719,6 @@ live one ([`tests/mm/mm_test.c`](tests/mm/mm_test.c)):
 cmake -S sdk/tests/mm -B build/mm
 cmake --build build/mm --config Release
 ctest --test-dir build/mm -C Release --output-on-failure
-```
-
-Low work RAM's heap (`mm/lwram.h`, #39): `lwram_malloc`, `lwram_memalign`, `lwram_realloc` and `lwram_free` give
-blocks from the second MB of work RAM, a TLSF pool of its own made on the first call, while `malloc` stays in high
-work RAM; with a CPU's stack top in low work RAM there is no heap and every call gives NULL. The check,
-[`tests/lwram`](tests/lwram): a disc takes twelve blocks of odd sizes, two aligned and a realloc'd one, writes a
-pattern into each, walks the heap with `mm_stats_walk`, waits 60 frames and reads every byte back through the
-cache-through partition, then fills the MB with 64 KB blocks twice. `lwram.py` works out TLSF's layout from
-`tlsf.c` (its control block, the pool, 15 blocks of 64 KB) and checks the record against it; the disc with its
-master's stack at the top of low work RAM must get no heap and still finish. `--control malloc` runs the same
-program on `malloc`, whose blocks are in high work RAM: the six checks that need low work RAM must fail and the
-other six pass.
-
-```
-python3 sdk/tests/lwram.py build/sdk
-python3 sdk/tests/lwram.py build/sdk --control malloc
 ```
 
 The check of libjanus's SMPC peripheral parser, built the same way: INTBACK results laid out as the
