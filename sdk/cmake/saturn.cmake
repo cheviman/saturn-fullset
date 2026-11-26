@@ -406,8 +406,12 @@ function(_saturn_program caller name)
 	# (where they are its sh2eb-elf/lib, and installing it again over the same prefix links again). Every
 	# program gets all three: its own SPECS may still name them (SPECS janus.specs janus-main.specs) and CMake
 	# can't read a specs file; a link more gives the same bytes, a link less leaves the program stale.
+	# Janus's linker scripts too (#188): janus.specs' -T ldscripts/janus.x and the fragments janus.x and a
+	# program's own script INCLUDE. Without them a changed janus.x or janus-tls.x linked nothing again (measured:
+	# every .elf older than the scripts after a build).
 	set(_stage_files "")
-	foreach(_file IN ITEMS crt0.o init.o libjanus.a)
+	foreach(_file IN ITEMS crt0.o init.o libjanus.a ldscripts/janus.x ldscripts/janus-c++.x ldscripts/janus-tls.x
+			ldscripts/janus-tls-blocks.x)
 		list(APPEND _stage_files "${SATURN_JANUS_STAGE}/lib/${_file}")
 	endforeach()
 	set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS ${_stage_files})

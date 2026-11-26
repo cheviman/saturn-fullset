@@ -5,7 +5,7 @@ Description:  saturn_add_program builds a program to its .elf, .map and .bin alo
               no disc (#90); a program's own SPECS and LINKER_SCRIPT are what it links with, and with
               LINKER_SCRIPT alone Janus's specs link with that script. The reference is the linker
               scripts: each map must put the sections where its script says.
-Version:      0.1.0
+Version:      0.2.0
 Created:      21-11-2026
 Modified:     26-11-2026
 Author:       Sebastian Toyos
@@ -21,6 +21,11 @@ one ORIGIN moved) and their Release flags then show in its compile line; its lin
 stack symbols an IP.BIN would define, which a program with no disc has no IP.BIN to give it. ctl, a disc
 built with saturn_add_disc, is the control: its .text at janus.x's ORIGIN is the answer known before the
 two under test, so a map read wrongly fails on ctl instead of passing on own and moved.
+
+moved.x, janus.x's text, INCLUDEs Janus's thread-local fragments (ldscripts/janus-tls.x and
+janus-tls-blocks.x) as a program's own script does (#188): both CPUs' blocks must lie in its .bss. notls, in
+a project of its own, is that check's control: janus.x's text without the two INCLUDEs must fail to link, ld
+naming the symbols they give.
 
 With --gdbstub, a checkout of libyaul-gdbstub (#91's stub; not in this repository) is built too, as its
 Makefile builds it with build.post.bin.mk: rebranded to Janus (sdk/rebrand.py, as examples.py does),
@@ -106,6 +111,23 @@ saturn_add_program(moved SOURCES main.c LINKER_SCRIPT moved.x)
 target_link_options(moved PRIVATE -Wl,--defsym=___master_stack={MASTER_STACK:#010x} -Wl,--defsym=___slave_stack={SLAVE_STACK:#010x})
 saturn_add_disc(ctl SOURCES main.c)
 """
+
+# #188: the lines of janus.x that give a script the thread-local template and each CPU's block. notls.x is
+# janus.x without them, linked in a project of its own because its link must fail.
+TLS_INCLUDES = ("INCLUDE ldscripts/janus-tls.x", "INCLUDE ldscripts/janus-tls-blocks.x")
+NOTLS_CMAKELISTS = f"""\
+cmake_minimum_required(VERSION 3.21)
+project(program_specs_notls LANGUAGES C CXX ASM)
+find_package(Janus REQUIRED)
+saturn_add_program(notls SOURCES main.c LINKER_SCRIPT notls.x)
+target_link_options(notls PRIVATE -Wl,--defsym=___master_stack={MASTER_STACK:#010x} -Wl,--defsym=___slave_stack={SLAVE_STACK:#010x})
+"""
+# What ld must name when they are missing: the CPUs' blocks (init.c's and cpu_dual.c's), set by
+# janus-tls-blocks.x, and where the template is, set by janus-tls.x, which picolibc's _init_tls reads (measured
+# 26-11-2026: it names these and ___tdata_size, ___tbss_offset, ___tbss_size and ___sh32_tls_tcb_offset).
+NOTLS_UNDEFINED = ("___master_tls", "___slave_tls", "___tdata_source")
+# A symbol the map gives with its value: `                0x0600f5c0                ___master_tls = .`.
+MAP_SYMBOL = re.compile(r"^\s+0x([0-9a-fA-F]+)\s+(\w+) = ")
 
 
 def read_map(path):
@@ -334,6 +356,62 @@ def main():
 				print(f"FAIL: ctl's main.c compile line has no {flag}: {ctl_line}")
 				return 1
 		print(f"ok: ctl's main.c compiles with {JANUS_SPECS} and {JANUS_FLAG}")
+
+		# e. #188: a program's own script takes the thread-local layout by INCLUDE. moved.x, janus.x's text in
+		# the program's folder, INCLUDEs janus-tls.x and janus-tls-blocks.x from the stage: both CPUs' blocks
+		# must lie in its .bss. The control, notls.x without the two INCLUDEs, must not link, and ld must name
+		# the symbols the fragments give.
+		symbols = {}
+		for line in (out / "moved.map").read_text(encoding="utf-8", errors="replace").splitlines():
+			match = MAP_SYMBOL.match(line)
+			if match:
+				symbols.setdefault(match.group(2), int(match.group(1), 16))
+		bss_address, bss_size = maps["moved"].get(".bss", (None, 0))
+		# Each block is ___tls_size bytes from its symbol: 0 when nothing in the program is thread-local, as
+		# in main.c, and the blocks then sit at .bss's end.
+		tls_size = symbols.get("___tls_size")
+		for name in ("___master_tls", "___slave_tls"):
+			address = symbols.get(name)
+			if (address is None or bss_address is None or tls_size is None
+					or not bss_address <= address <= address + tls_size <= bss_address + bss_size):
+				print(f"FAIL: moved's {name} is {address if address is None else hex(address)}, "
+					f"___tls_size {tls_size}, not in its .bss "
+					f"({bss_address if bss_address is None else hex(bss_address)}, {bss_size:#x} bytes)")
+				return 1
+		print(f"ok: moved's ___master_tls and ___slave_tls ({tls_size} bytes each) in its .bss, from the "
+			"fragments its script INCLUDEs")
+		notls_text = janus_text
+		for include in TLS_INCLUDES:
+			found = notls_text.count(include)
+			if found != 1:
+				print(f"FAIL: {janus_x} has {found} occurrences of {include!r}, expected 1")
+				return 1
+			notls_text = notls_text.replace(include, "")
+		notls_src = work / "notls-src"
+		notls_out = work / "notls-build"
+		notls_src.mkdir()
+		shutil.copy(fixture / "main.c", notls_src / "main.c")
+		(notls_src / "notls.x").write_text(notls_text, encoding="utf-8")
+		(notls_src / "CMakeLists.txt").write_text(NOTLS_CMAKELISTS, encoding="utf-8")
+		notls_configure = [cmake, "-S", str(notls_src), "-B", str(notls_out), "-G", "Ninja", "--toolchain", str(toolchain)]
+		if host_tools:
+			notls_configure.append(f"-DSATURN_HOST_TOOLS={host_tools}")
+		r = subprocess.run(notls_configure, capture_output=True, text=True)
+		if r.returncode:
+			print(buildlog.command_failure(notls_configure, r))
+			return 1
+		notls_build = [cmake, "--build", str(notls_out)]
+		r = subprocess.run(notls_build, capture_output=True, text=True)
+		if r.returncode == 0:
+			print("FAIL: notls linked: a script without janus-tls.x and janus-tls-blocks.x should not")
+			return 1
+		log = r.stdout + r.stderr
+		missing = [name for name in NOTLS_UNDEFINED if f"undefined reference to `{name}'" not in log]
+		if missing:
+			print(f"FAIL: notls's link failed without naming {', '.join(missing)}:")
+			print(buildlog.command_failure(notls_build, r))
+			return 1
+		print(f"ok: notls, without the two INCLUDEs, doesn't link: ld names {', '.join(NOTLS_UNDEFINED)}")
 
 		if gdbstub and build_gdbstub(gdbstub, prefix, toolchain, work, cmake, host_tools):
 			return 1
