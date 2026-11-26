@@ -13,6 +13,9 @@
 
 #include "vdp-internal.h"
 
+volatile uint16_t __vdp2_tvstat_latched = 0;
+volatile uint16_t __vdp2_exten = 0;
+
 void
 vdp2_tvmd_display_clear(void)
 {
@@ -166,4 +169,34 @@ vdp2_tvmd_border_set(bool enable)
     if (enable) {
         _state_vdp2()->shadow_regs.tvmd |= 0x0100;
     }
+}
+
+void
+vdp2_tvmd_external_latch_set(bool enable)
+{
+    volatile vdp2_ioregs_t * const vdp2_ioregs = (volatile vdp2_ioregs_t *)VDP2_IOREG_BASE;
+
+    __vdp2_exten = enable ? VDP2_EXTEN_EXLTEN : 0x0000;
+
+    /* vdp2_sync()'s commit copies every register from the shadow, EXTEN included */
+    _state_vdp2()->shadow_regs.exten = __vdp2_exten;
+
+    vdp2_ioregs->exten = __vdp2_exten;
+}
+
+bool
+vdp2_tvmd_external_latch_get(uint16_t *hcnt, uint16_t *vcnt)
+{
+    (void)vdp2_tvmd_tvstat_get();
+
+    if ((__vdp2_tvstat_latched & VDP2_TVSTAT_EXLTFG) == 0) {
+        return false;
+    }
+
+    __vdp2_tvstat_latched &= ~VDP2_TVSTAT_EXLTFG;
+
+    *hcnt = vdp2_tvmd_hcount_get();
+    *vcnt = vdp2_tvmd_vcount_get();
+
+    return true;
 }

@@ -1,9 +1,9 @@
 /**
  *    Name:         input.c
  *    Description:  Unified input layer for all Saturn controllers, built on the SMPC peripheral driver.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      18-11-2026
- *    Modified:     18-11-2026
+ *    Modified:     25-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -12,6 +12,8 @@
 #include <assert.h>
 #include <string.h>
 #include <sys/queue.h>
+
+#include <cpu/intc.h>
 
 /* Byte indices in smpc_peripheral_t::data, per device type. */
 #define BYTE_BUTTONS_HI   0 /* High byte of pad buttons (ST-169 table 3.10). */
@@ -207,6 +209,31 @@ _decode_device(input_device_t *device, const smpc_peripheral_t *peripheral, uint
 	}
 }
 
+// The Stunner on a port, from what the SMPC driver read at VBLANK-IN (#36).
+static void
+_decode_gun(input_device_t *device, const smpc_peripheral_gun_t *gun, uint8_t port)
+{
+	memset(device, 0, sizeof(*device));
+	device->kind = INPUT_KIND_GUN;
+	device->id = PORT_STATUS_STUNNER;
+	device->port = port;
+	device->held = (gun->trigger ? INPUT_TRIGGER : 0) | (gun->start ? INPUT_START : 0);
+	device->gun_latched = gun->latched;
+	device->gun_h = gun->hcnt;
+	device->gun_v = gun->vcnt;
+}
+
+static void
+_edges(input_device_t *device, uint8_t port, uint8_t connector,
+	input_buttons_t next_held[MAX_PORTS][MAX_PERIPHERALS + 1])
+{
+	input_buttons_t prev = _previous_held[port - 1][connector];
+	device->pressed  = device->held & ~prev;
+	device->released = prev & ~device->held;
+	next_held[port - 1][connector] = device->held;
+	_count++;
+}
+
 static void
 _append_device(input_device_t *device, const smpc_peripheral_t *peripheral, uint8_t port,
 	uint8_t connector, input_buttons_t next_held[MAX_PORTS][MAX_PERIPHERALS + 1])
@@ -215,11 +242,7 @@ _append_device(input_device_t *device, const smpc_peripheral_t *peripheral, uint
 	assert(_count < INPUT_DEVICES_MAX);
 
 	_decode_device(device, peripheral, port, connector);
-	input_buttons_t prev = _previous_held[port - 1][connector];
-	device->pressed  = device->held & ~prev;
-	device->released = prev & ~device->held;
-	next_held[port - 1][connector] = device->held;
-	_count++;
+	_edges(device, port, connector, next_held);
 }
 
 void
@@ -253,8 +276,21 @@ input_update(void)
 		}
 
 		const smpc_peripheral_t *peripheral = port_info->peripheral;
+		const smpc_peripheral_gun_t *gun = smpc_peripheral_gun_get(port);
 
-		if (peripheral->connected > 0 && peripheral->capacity == 0) {
+		if (gun != NULL) {
+			// A port in SH-2 direct mode has no INTBACK data: its gun is the only device on it. VBLANK-IN's
+			// handler rewrites the gun's state, so it is copied with that interrupt masked: the latch and
+			// its counters come from one frame.
+			const uint8_t level = cpu_intc_mask_get();
+			cpu_intc_mask_set(CPU_INTC_PRIORITY_VBLANK_IN);
+			const smpc_peripheral_gun_t snapshot = *gun;
+			cpu_intc_mask_set(level);
+
+			assert(_count < INPUT_DEVICES_MAX);
+			_decode_gun(&_devices[_count], &snapshot, port);
+			_edges(&_devices[_count], port, 0, next_held);
+		} else if (peripheral->connected > 0 && peripheral->capacity == 0) {
 			_append_device(&_devices[_count], peripheral, port, 0, next_held);
 		} else if (peripheral->capacity > 1) {
 			const smpc_peripheral_t *child;

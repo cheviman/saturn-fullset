@@ -20,6 +20,8 @@
 
 #include <mm/memb.h>
 
+#include <vdp2/tvmd.h>
+
 #include "smpc-internal.h"
 
 /* IREG1 bit layout: P2MD1 P2MD0 P1MD1 P1MD0 PEN 0 OPE 0. A port mode of 00 is 15-byte, 01 is
@@ -31,6 +33,8 @@
 #define IREG1_P1_255BYTE  0x10
 #define IREG1_P2_15BYTE   0x00
 #define IREG1_P2_255BYTE  0x40
+#define IREG1_P1_0BYTE    0x30 /* the port is not accessed and left out of the result (figure 3.11) */
+#define IREG1_P2_0BYTE    0xC0
 
 /* IREG0 bit 0 asks for the SMPC status too (time, cartridge and area codes), and IREG2 is always F0H
  * for INTBACK (ST-169 figure 3.9). */
@@ -98,6 +102,37 @@ static int32_t _peripheral_update(smpc_peripheral_port_t *per_port_parent,
 
 static void _system_manager_handler(void);
 
+/* The Stunner (Virtua Gun), read in SH-2 direct mode as its bulletin says (#36): "Initialization", "Reading
+ * Coordinates", "Reading Buttons", "Reading the Stunner ID in SH2 Direct Mode" and "2 Player Mode". */
+#define PORT_LINES          0x7F /* PDR and DDR bits 6-0 (ST-169 p.7) */
+#define PORT_PINS_INPUT     0x00 /* DDR: every pin an input */
+#define PORT_PINS_LOW       0x00 /* PDR back to its value in SMPC control mode (smpc_peripheral_init) */
+#define GUN_LINE_START      0x20 /* PDR bit 5 */
+#define GUN_LINE_TRIGGER    0x10 /* PDR bit 4 */
+#define MD_ID_TH            0x40 /* the ID check drives bit 6 (TH) as an output */
+#define MD_ID_TH_LOW        0x00
+#define MD_ID_BITS_32       0x0C /* ID3 and ID1 are bit 3 or bit 2 */
+#define MD_ID_BITS_10       0x03 /* ID2 and ID0 are bit 1 or bit 0 */
+#define MD_ID_3             0x08
+#define MD_ID_2             0x04
+#define MD_ID_1             0x02
+#define MD_ID_0             0x01
+#define MD_ID_STUNNER       0x0A
+#define GUN_PORTS_BOTH      ((1 << MAX_PORTS) - 1)
+
+/* The guns as the last V-blank read them; IOSEL and EXLE are write-only (ST-169 p.7), so their bits are kept. */
+static smpc_peripheral_gun_t _guns[MAX_PORTS];
+static uint8_t _iosel = 0;
+static uint8_t _exle = 0;
+/* Ports whose status said Stunner: the next VBLANK-IN switches them to SH-2 direct mode */
+static volatile uint8_t _guns_found = 0;
+/* The port whose EXLE is on this frame (one at a time with a gun on each port) */
+static uint8_t _gun_turn = 0;
+/* IREG1 of the INTBACK in progress: a port in 0-byte mode has no data in its result */
+static uint8_t _ireg1 = 0;
+
+static void _guns_vblank_in(void);
+
 /* A memory pool that holds two peripherals directly connected to each port that
  * also hold MAX_PERIPHERALS (6) each making a total of 14 possible peripherals
  * connected at one time */
@@ -137,6 +172,10 @@ __smpc_peripheral_vblank_in(void)
         if (!_initialized) {
                 return;
         }
+
+        /* The guns first: their latch and buttons belong to the frame that just ended */
+        _guns_vblank_in();
+
         if (_intback_pending) {
                 return;
         }
@@ -149,7 +188,10 @@ __smpc_peripheral_vblank_in(void)
 
         uint8_t ireg1 = IREG1_PEN | IREG1_OPE_OFF;
         for (uint32_t port_idx = 0; port_idx < MAX_PORTS; port_idx++) {
-                if (PORT_STATUS_MULTITAP_ID(__smpc_peripheral_ports[port_idx].status) !=
+                if ((_iosel & (1 << port_idx)) != 0) {
+                        /* A port in SH-2 direct mode goes in 0-byte mode (ST-169 figure 3.8's note) */
+                        ireg1 |= (port_idx == 0) ? IREG1_P1_0BYTE : IREG1_P2_0BYTE;
+                } else if (PORT_STATUS_MULTITAP_ID(__smpc_peripheral_ports[port_idx].status) !=
                     MULTITAP_ID_6P) {
                         if (port_idx == 0) {
                                 ireg1 |= IREG1_P1_255BYTE;
@@ -158,6 +200,7 @@ __smpc_peripheral_vblank_in(void)
                         }
                 }
         }
+        _ireg1 = ireg1;
 
         // SF first, then the parameters, then the command (ST-169 section 2.2, as smpc_smc_wait(true)).
         MEMORY_WRITE(8, SMPC(SF), SMPC_SF_BUSY);
@@ -206,7 +249,20 @@ smpc_peripheral_process(void)
 
                 int32_t capacity;
 
+                const uint8_t port_0byte = (port_idx == 0) ? IREG1_P1_0BYTE : IREG1_P2_0BYTE;
+                if ((_ireg1 & port_0byte) == port_0byte) {
+                        /* Left out of the result (ST-169 figure 3.11): its Stunner is read at VBLANK-IN */
+                        per_port->peripheral->connected = 0;
+                        per_port->peripheral->capacity = 0;
+                        _port_peripherals_free(per_port);
+                        continue;
+                }
+
                 per_port->status = OREG_GET(_oreg_offset);
+
+                if (per_port->status == PORT_STATUS_STUNNER) {
+                        _guns_found |= 1 << port_idx;
+                }
 
                 /* Update peripheral connected directly to the port */
                 if ((capacity = _peripheral_update(/* parent = */ NULL,
@@ -420,4 +476,139 @@ _system_manager_handler(void)
         /* Issue a "CONTINUE" for the "INTBACK" command */
         MEMORY_WRITE(8, IREG(0), _continue_toggle);
         _continue_toggle = (_continue_toggle & CONT) ? 0 : CONT;
+}
+
+const smpc_peripheral_gun_t *
+smpc_peripheral_gun_get(uint8_t port)
+{
+        if ((port < 1) || (port > MAX_PORTS) || !_guns[port - 1].connected) {
+                return NULL;
+        }
+
+        return &_guns[port - 1];
+}
+
+/* The Stunner's ID in SH-2 direct mode: bit 6 (TH) an output, the four ID bits from bits 3-0 with TH high and
+ * low (Stunner bulletin; its formula repeats "BIT6=1" for ID0, read here as TH low, as for ID1). The pins go
+ * back to inputs at 1 after.
+ * //? The bulletin gives no wait between writing TH and reading the port. */
+static uint8_t
+_gun_id(uint32_t port_idx)
+{
+        const uint32_t pdr = (port_idx == 0) ? SMPC(PDR1) : SMPC(PDR2);
+        const uint32_t ddr = (port_idx == 0) ? SMPC(DDR1) : SMPC(DDR2);
+
+        MEMORY_WRITE(8, ddr, MD_ID_TH);
+        MEMORY_WRITE(8, pdr, MD_ID_TH);
+        const uint8_t th_high = MEMORY_READ(8, pdr);
+        MEMORY_WRITE(8, pdr, MD_ID_TH_LOW);
+        const uint8_t th_low = MEMORY_READ(8, pdr);
+
+        MEMORY_WRITE(8, ddr, PORT_PINS_INPUT);
+        MEMORY_WRITE(8, pdr, PORT_LINES);
+
+        uint8_t id = 0;
+        id |= ((th_high & MD_ID_BITS_32) != 0) ? MD_ID_3 : 0;
+        id |= ((th_high & MD_ID_BITS_10) != 0) ? MD_ID_2 : 0;
+        id |= ((th_low & MD_ID_BITS_32) != 0) ? MD_ID_1 : 0;
+        id |= ((th_low & MD_ID_BITS_10) != 0) ? MD_ID_0 : 0;
+
+        return id;
+}
+
+/* Switches a port whose status said Stunner to SH-2 direct mode, in the bulletin's order: EXTEN's EXLTEN, IOSEL,
+ * the port's pins as inputs with PDR at 1; EXLE follows each frame in _guns_vblank_in(). */
+static void
+_gun_enter(uint32_t port_idx)
+{
+        vdp2_tvmd_external_latch_set(true);
+
+        _iosel |= 1 << port_idx;
+        MEMORY_WRITE(8, SMPC(IOSEL1), _iosel);
+        MEMORY_WRITE(8, (port_idx == 0) ? SMPC(DDR1) : SMPC(DDR2), PORT_PINS_INPUT);
+        MEMORY_WRITE(8, (port_idx == 0) ? SMPC(PDR1) : SMPC(PDR2), PORT_LINES);
+
+        memset(&_guns[port_idx], 0, sizeof(_guns[port_idx]));
+        _guns[port_idx].connected = true;
+}
+
+/* Back to SMPC control mode, so the next INTBACK reports what the port has now */
+static void
+_gun_leave(uint32_t port_idx)
+{
+        _guns[port_idx].connected = false;
+
+        _iosel &= ~(1 << port_idx);
+        MEMORY_WRITE(8, SMPC(IOSEL1), _iosel);
+        MEMORY_WRITE(8, (port_idx == 0) ? SMPC(DDR1) : SMPC(DDR2), PORT_PINS_INPUT);
+        MEMORY_WRITE(8, (port_idx == 0) ? SMPC(PDR1) : SMPC(PDR2), PORT_PINS_LOW);
+
+        if (_iosel == 0) {
+                vdp2_tvmd_external_latch_set(false);
+        }
+}
+
+/* Each V-blank: the shot of the frame that ended (one latch for both ports, so it is the port whose EXLE was on),
+ * the buttons, and the ID check, which the bulletin asks for in the V-blank; then EXLE for the next frame, one
+ * port at a time when both have a gun ("2 Player Mode": odd and even frames). */
+static void
+_guns_vblank_in(void)
+{
+        const uint8_t found = _guns_found;
+        _guns_found = 0;
+
+        for (uint32_t port_idx = 0; port_idx < MAX_PORTS; port_idx++) {
+                if (((found & (1 << port_idx)) != 0) && ((_iosel & (1 << port_idx)) == 0)) {
+                        _gun_enter(port_idx);
+                }
+        }
+
+        if (_iosel == 0) {
+                return;
+        }
+
+        uint16_t hcnt;
+        uint16_t vcnt;
+        const bool latched = vdp2_tvmd_external_latch_get(&hcnt, &vcnt);
+        const uint8_t exle_was = _exle;
+
+        /* Driving TH low for the ID check would pulse the latch input */
+        _exle = 0;
+        MEMORY_WRITE(8, SMPC(EXLE1), _exle);
+
+        for (uint32_t port_idx = 0; port_idx < MAX_PORTS; port_idx++) {
+                if ((_iosel & (1 << port_idx)) == 0) {
+                        continue;
+                }
+
+                smpc_peripheral_gun_t * const gun = &_guns[port_idx];
+                const uint8_t pdr = MEMORY_READ(8, (port_idx == 0) ? SMPC(PDR1) : SMPC(PDR2));
+
+                //? Neither button's level is stated in the bulletin: 0 when pressed, as every pad on this port.
+                gun->trigger = (pdr & GUN_LINE_TRIGGER) == 0;
+                gun->start = (pdr & GUN_LINE_START) == 0;
+                gun->latched = latched && ((exle_was & (1 << port_idx)) != 0);
+
+                if (gun->latched) {
+                        gun->hcnt = hcnt;
+                        gun->vcnt = vcnt;
+                }
+
+                if (_gun_id(port_idx) != MD_ID_STUNNER) {
+                        _gun_leave(port_idx);
+                }
+        }
+
+        if (_iosel == 0) {
+                return;
+        }
+
+        if (_iosel == GUN_PORTS_BOTH) {
+                _gun_turn ^= 1;
+        } else {
+                _gun_turn = ((_iosel & 1) != 0) ? 0 : 1;
+        }
+
+        _exle = 1 << _gun_turn;
+        MEMORY_WRITE(8, SMPC(EXLE1), _exle);
 }

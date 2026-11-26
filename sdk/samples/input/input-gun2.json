@@ -1,0 +1,15 @@
+[
+ {
+  "frame": 600,
+  "set": {
+   "peripheral1": "pad",
+   "pad1a": 251,
+   "pad1b": 127,
+   "peripheral2": "gun",
+   "gun2x": 100,
+   "gun2y": 120,
+   "gun2trigger": true,
+   "gun2light": true
+  }
+ }
+]

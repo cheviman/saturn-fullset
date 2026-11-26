@@ -4,7 +4,10 @@
   "set": {
    "peripheral1": "pad",
    "pad1a": 251,
-   "pad1b": 127
+   "pad1b": 127,
+   "peripheral2": "md6",
+   "pad2a": 255,
+   "pad2b": 63
   }
  }
 ]

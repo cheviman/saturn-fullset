@@ -1,0 +1,16 @@
+[
+ {
+  "frame": 600,
+  "set": {
+   "peripheral1": "keyboard",
+   "pad1a": 247,
+   "pad1b": 255,
+   "key1": 90,
+   "key1make": true,
+   "key1caps": true,
+   "key1scroll": true,
+   "peripheral2": "md3",
+   "pad2a": 254
+  }
+ }
+]

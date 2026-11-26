@@ -1,0 +1,16 @@
+[
+ {
+  "frame": 600,
+  "set": {
+   "peripheral1": "mission",
+   "pad1a": 127,
+   "pad1b": 255,
+   "an1x": 200,
+   "an1y": 100,
+   "an1z": 30,
+   "peripheral2": "pad",
+   "pad2a": 251,
+   "pad2b": 127
+  }
+ }
+]

@@ -1,0 +1,33 @@
+[
+ {
+  "frame": 600,
+  "set": {
+   "peripheral1": "6p",
+   "peripheral1_1": "pad",
+   "pad1_1a": 251,
+   "pad1_1b": 127,
+   "peripheral1_2": "pad3d",
+   "pad1_2a": 255,
+   "pad1_2b": 247,
+   "an1_2x": 32,
+   "an1_2y": 192,
+   "an1_2r": 255,
+   "an1_2l": 16,
+   "peripheral1_3": "wheel",
+   "pad1_3a": 239,
+   "pad1_3b": 191,
+   "wheel1_3": 48,
+   "peripheral1_4": "mouse",
+   "mouse1_4btn": 5,
+   "mouse1_4dx": -20,
+   "mouse1_4dy": 7,
+   "peripheral1_5": "keyboard",
+   "pad1_5a": 247,
+   "pad1_5b": 255,
+   "key1_5": 90,
+   "key1_5make": true,
+   "key1_5caps": true,
+   "key1_5scroll": true
+  }
+ }
+]

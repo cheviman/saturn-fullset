@@ -1,0 +1,20 @@
+[
+ {
+  "frame": 600,
+  "set": {
+   "peripheral1": "mission6",
+   "pad1a": 253,
+   "pad1b": 239,
+   "an1x": 17,
+   "an1y": 34,
+   "an1z": 51,
+   "an1x2": 68,
+   "an1y2": 85,
+   "an1z2": 102,
+   "peripheral2": "mouse",
+   "mouse2btn": 5,
+   "mouse2dx": -20,
+   "mouse2dy": 7
+  }
+ }
+]

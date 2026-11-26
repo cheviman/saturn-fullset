@@ -1,0 +1,12 @@
+[
+ {
+  "frame": 600,
+  "set": {
+   "peripheral1": "gun",
+   "gun1x": 100,
+   "gun1y": 120,
+   "gun1trigger": true,
+   "gun1light": true
+  }
+ }
+]
