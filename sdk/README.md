@@ -821,6 +821,18 @@ cmake --build build/arp --config Release
 ctest --test-dir build/arp -C Release --output-on-failure
 ```
 
+The check of the CD file system's primary volume descriptor, built the same way: `cdfs.c`, with `DEBUG` as
+libjanus builds it, reads a disc the test serves through its `sector_read` and must stop on its assert when
+the identifier is not "CD001", which libyaul's never did (#187). Not a disc image: one with the identifier
+altered doesn't start, since the CD block reads the same five bytes and the BIOS stops at its CD player
+([`tests/cdfs/cdfs_test.c`](tests/cdfs/cdfs_test.c)). `LIBJANUS` points it at another copy of libjanus:
+
+```
+cmake -S sdk/tests/cdfs -B build/cdfs
+cmake --build build/cdfs --config Release
+ctest --test-dir build/cdfs -C Release --output-on-failure
+```
+
 The check of the 2D layer's VDP1 VRAM placement (liblayer2d, built with libjanus's memb the same way):
 characters, lookup tables and Gouraud tables placed and freed in random order must each start on the 8
 bytes their command table field counts in, stay inside their region and lie over no other, a full or
