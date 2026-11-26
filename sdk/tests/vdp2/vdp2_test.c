@@ -5,11 +5,12 @@
  *                  set as cells from the start, catching issue #78 (a scroll screen not reset going
  *                  from bitmap to cell format) and #93 (RBG0's plane size written into PLSZ's
  *                  screen-over bits), and that a screen set as a bitmap gets the size and colour count
- *                  bits the VDP2 reads (#94), and that the setters stop with an assert on what they can't
- *                  set (#122).
- *    Version:      0.4.0
+ *                  bits the VDP2 reads (#94), that the setters stop with an assert on what they can't
+ *                  set (#122), and that the VRAM control vdp2_vram_control_set keeps is the one it was
+ *                  given (#187).
+ *    Version:      0.5.0
  *    Created:      20-11-2026
- *    Modified:     23-11-2026
+ *    Modified:     26-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -25,11 +26,28 @@
 #include <vdp2/scrn.h>
 #include <vdp2/vram.h>
 
+#include <cpu/dmac.h>
+
 #include "vdp-internal.h"
 
 // Defined here so the setters (linked from vdp2_scrn_cell.c and vdp2_scrn_bitmap.c) find it through
 // _state_vdp2().
 struct state_vdp2 __state_vdp2;
+
+// The VDP2's register block as host/scu/map.h places it: vdp2_vram_control_set writes VRSIZE and RAMCTL here.
+// (host/assert.h leaves static_assert out, so vram_control_kept checks that it holds one at run time.)
+uint64_t vdp2_test_ioregs[VDP2_TEST_IOREGS_WORDS];
+
+// vdp2_vram.c's start, which no header declares: Janus's vdp2 init calls it.
+void __vdp2_vram_init(void);
+
+// __vdp2_vram_init clears VRAM with the SH-2's DMAC; the test has neither, and reads no VRAM.
+void cpu_dmac_memset(cpu_dmac_channel_t ch, void *dst, uint32_t value, size_t size) {
+	(void)ch;
+	(void)dst;
+	(void)value;
+	(void)size;
+}
 
 // Same body as Janus's vdp2_cram.c; that file is not built because its other functions write the
 // VDP2's ports and the CPU's DMAC.
@@ -443,6 +461,36 @@ static void bitmap_size_on_nbg2(void) {
 	vdp2_scrn_bitmap_size_set(&fmt);
 }
 
+// The control vdp2_vram_control_set keeps in the state is the one the program gave (#187). libyaul copied
+// from the address of its parameter, a pointer, so the state held the pointer's bytes (and, on the SH-2, 4
+// of the stack). __vdp2_vram_init hands it the state's own control: that one keeps Janus's defaults.
+static bool vram_control_after_init(void) {
+	reset_state();
+	__vdp2_vram_init();
+	const vdp2_vram_ctl_t *kept = __state_vdp2.vram_ctl;
+	return (kept != NULL) && (kept->coeff_table == VDP2_VRAM_CTL_COEFF_TABLE_VRAM) &&
+	    (kept->vram_mode == VDP2_VRAM_CTL_MODE_PART_BANK_BOTH);
+}
+
+static bool vram_control_kept(void) {
+	if (sizeof(vdp2_ioregs_t) > sizeof(vdp2_test_ioregs)) {
+		printf("     vdp2_test_ioregs (%u bytes) can't hold vdp2_ioregs_t (%u)\n",
+		    (unsigned)sizeof(vdp2_test_ioregs), (unsigned)sizeof(vdp2_ioregs_t));
+		return false;
+	}
+	reset_state();
+	__vdp2_vram_init();
+	// Neither field at its default, so a state left as init set it doesn't pass.
+	const vdp2_vram_ctl_t given = {
+		.coeff_table = VDP2_VRAM_CTL_COEFF_TABLE_CRAM,
+		.vram_mode = VDP2_VRAM_CTL_MODE_PART_BANK_A
+	};
+	vdp2_vram_control_set(&given);
+	const vdp2_vram_ctl_t *kept = __state_vdp2.vram_ctl;
+	return (kept != NULL) && (kept != &given) && (kept->coeff_table == given.coeff_table) &&
+	    (kept->vram_mode == given.vram_mode);
+}
+
 static void check(const char *screen_name, const char *what, bool passed) {
 	g_checks++;
 	if (passed) {
@@ -512,6 +560,10 @@ int main(void) {
 	    asserts(nbg1_bitmap_at_16m, "NBG1 takes up to 32,768 colours"));
 	check("NBG2", "vdp2_scrn_bitmap_size_set asserts on a screen it doesn't list",
 	    asserts(bitmap_size_on_nbg2, "vdp2_scrn_bitmap_size_set: a scroll screen it doesn't take"));
+
+	// The VRAM control the state keeps (#187).
+	check("VRAM", "__vdp2_vram_init keeps the default control", vram_control_after_init());
+	check("VRAM", "vdp2_vram_control_set keeps the control it is given", vram_control_kept());
 
 	if (g_failures == 0) {
 		printf("all %d checks ok\n", g_checks);

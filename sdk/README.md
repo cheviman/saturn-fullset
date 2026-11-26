@@ -788,8 +788,10 @@ being a bitmap, or after other cells, must be left with the same VDP2 registers 
 as cells from the start, and a screen set as a bitmap must get its size and colour count in the bits
 the VDP2 reads, and the setters must stop with an assert on what they can't set (a screen they don't
 list, NBG2 above 256 colours, an NBG1 bit map at 16,770,000, a screen's planes in two map offsets, #122)
-and give a page at VRAM 0 map offset 0 ([`tests/vdp2/vdp2_test.c`](tests/vdp2/vdp2_test.c)). `VDP_DIR` points it at
-another copy of the setters, such as libyaul's:
+and give a page at VRAM 0 map offset 0, and `vdp2_vram_control_set` must keep the VRAM control it is given,
+which libyaul's kept as the bytes of the pointer to it (#187;
+[`tests/vdp2/vdp2_test.c`](tests/vdp2/vdp2_test.c)). `VDP_DIR` points it at another copy of the setters, such
+as libyaul's:
 
 ```
 cmake -S sdk/tests/vdp2 -B build/vdp2
