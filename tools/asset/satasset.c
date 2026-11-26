@@ -6,8 +6,9 @@
  *                  characters (#129); a sheet of glyphs and its characters file into a font: 4-bit glyphs,
  *                  a sorted table from code point to glyph and optional widths, and a game's strings from
  *                  PO files into a table, in po.c (#38); a 3D model into
- *                  libmic3d's mesh, in model.c (#85); a WAV into the SCSP's PCM samples, in pcm.c (#84).
- *    Version:      0.5.0
+ *                  libmic3d's mesh, in model.c (#85); a WAV into the SCSP's PCM samples, in pcm.c (#84); a .mid
+ *                  and its .sf2 into a song for Janus's sound driver, in song.c (#107).
+ *    Version:      0.6.0
  *    Created:      18-11-2026
  *    Modified:     25-11-2026
  *    Author:       Sebastian Toyos
@@ -15,6 +16,8 @@
  *    Usage: satasset <format> <input.png> <output.c> <output.h> <symbol> [options]
  *           satasset font <sheet.png> <chars.txt> <output.c> <output.h> <symbol> [--glyph 8x8|8x16] [--widths]
  *           satasset strings <chars.txt> <output.c> <output.h> <symbol> <language.po>... (po.c)
+ *           satasset song <input.mid> <output.c> <output.h> <symbol> --soundfont <file.sf2> --driver <driver.bin>
+ *           (song.c)
  *           <format> is rgb555, pal4, pal8, tile4, tile8, sprite4, sprite8 or sprite16, mesh with an OBJ
  *           model as the input (model.c), or pcm with a WAV as the input (pcm.c).
  *           tile4, tile8:  --cell 8|16   the tile's side in dots (default 8)
@@ -39,6 +42,7 @@
 #include "pcm.h"
 #include "chars.h"
 #include "po.h"
+#include "song.h"
 
 // A sanity bound of this tool, not of the hardware: no Saturn screen or VRAM holds more.
 #define MAX_SIDE 4096
@@ -169,6 +173,7 @@ die_usage(void)
 	fprintf(stderr, "usage: satasset <format> <input.png> <output.c> <output.h> <symbol> [--cell 8|16] [--no-flip] [--frame WxH]\n");
 	fprintf(stderr, "       satasset font <sheet.png> <chars.txt> <output.c> <output.h> <symbol> [--glyph 8x8|8x16] [--widths]\n");
 	fprintf(stderr, "       satasset strings <chars.txt> <output.c> <output.h> <symbol> <language.po>...\n");
+	fprintf(stderr, "       satasset song <input.mid> <output.c> <output.h> <symbol> --soundfont <file.sf2> --driver <driver.bin>\n");
 	exit(2);
 }
 
@@ -1228,6 +1233,11 @@ main(int argc, char **argv)
 	// A sound is not a picture: pcm.c reads the WAV and writes it, with the same arguments (#84).
 	if (strcmp(fmt, PCM_FORMAT) == 0) {
 		return pcm_main(argc, argv);
+	}
+
+	// A song is a .mid and its .sf2: song.c reads both and the driver's image, and writes the song image (#107).
+	if (strcmp(fmt, SONG_FORMAT) == 0) {
+		return song_main(argc, argv);
 	}
 
 	const Format *format = NULL;

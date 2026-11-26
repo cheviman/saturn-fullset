@@ -489,6 +489,49 @@ of the ring; and every run also checks the check, with real runs given the wrong
 python3 sdk/tests/sound_stream.py build/sdk
 ```
 
+### A song from a .mid and its .sf2
+
+Sequenced music, the way most of the Saturn's music that isn't CD audio was made (#107): a Standard MIDI File and its
+instruments in a SoundFont 2. The build converts them (satasset's `song` format, `tools/asset/song.c`) into a song
+image with every note worked out (its sample, pitch, level, place and voice, the tempo map in samples), and the
+68000 driver keys the SCSP's slots on and off at the notes' times, on the SCSP's timer A (a tick every 256 samples,
+5.8 ms). The game changes the tempo and turns tracks off and on while it plays:
+
+```cmake
+saturn_add_disc(mygame SOURCES main.c)
+saturn_add_sound_driver(mygame)                                           # first: the song needs its image
+saturn_add_asset(mygame music/stage1.mid FORMAT song NAME stage1 SOUNDFONT music/stage1.sf2)
+```
+
+```c
+#include "stage1.h"
+
+scsp_sound_song_t song;
+
+scsp_sound_init();
+scsp_sound_song_load(&song, stage1, STAGE1_SIZE);   // SCSP_SOUND_ERROR_NO_ROOM if it doesn't fit
+scsp_sound_song_play(&song, 0, true);                // its voices on slots 0 to STAGE1_VOICES - 1, looped
+scsp_sound_song_tempo_set(0x0180);                   // 1.5 times as fast (8.8; 0x0100 as written)
+scsp_sound_song_tracks_set(1 << 2);                  // the .mid's track 2 off
+scsp_sound_song_stop();
+```
+
+satasset warns, and the build goes on, when the song needs more than 32 voices at once (it gives the newest note the
+voice of the oldest) and when it doesn't fit in the sound RAM the driver leaves, with the numbers; it says what of the
+.mid and the .sf2 it doesn't carry (envelopes, filters, LFOs, pitch bends, controllers other than bank select,
+volume, pan and expression; docs/decisions.md).
+
+The check, [`tests/song`](tests/song), native only (it reads `saturn_headless --scsp-keys`, #200): four discs from
+one program play [`make_song.py`](tests/song/make_song.py)'s song (five tracks, three tempos, layered and stereo
+instruments, drums) as written, with its tempo changed while it plays, with a track turned off and on again, and the
+control that never plays it. [`song_reference.py`](tests/song_reference.py) reads the .mid and the .sf2 itself, never
+satasset's output, and every note must key its slot on in the driver's tick it is due in, with the pitch, level,
+place and sample the files ask for; and every run also checks the check, with real runs given the wrong expectations:
+
+```
+python3 sdk/tests/song.py build/sdk
+```
+
 ### The CD's audio
 
 A disc's audio tracks play by themselves: the CD block sends their samples straight to the SCSP's external

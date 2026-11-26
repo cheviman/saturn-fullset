@@ -75,14 +75,16 @@
 # `-T ldscripts/janus.x`. Either way, changing the script, or a specs file, links the program again.
 #
 #   saturn_add_asset(<name> <source>      # a program saturn_add_disc or saturn_add_program made, and the asset's file
-#   	FORMAT rgb555|pal4|pal8|tile4|tile8|sprite4|sprite8|sprite16|mesh|pcm|font|strings
-#   	                                  # what satasset turns it into (tools/asset/satasset.c, model.c, pcm.c, po.c)
+#   	FORMAT rgb555|pal4|pal8|tile4|tile8|sprite4|sprite8|sprite16|mesh|pcm|font|strings|song
+#   	                                  # what satasset turns it into (tools/asset/satasset.c, model.c, pcm.c, po.c,
+#   	                                  # song.c)
 #   	[NAME <symbol>]                   # default: the file's name without its extension
 #   	[CELL 8|16] [NO_FLIP]             # tile4, tile8: the tile's side; equal tiles only, never flipped
 #   	[FRAME <w>x<h>]                   # sprite*: the sheet's frames (default: the whole sheet)
 #   	[CHARS <chars.txt>]               # font, strings: the font's characters, in its sheet's order (#38)
 #   	[GLYPH 8x8|8x16] [WIDTHS]         # font: the glyph's size (default 8x8); each glyph's width too
-#   	[LANGUAGES <file.po>...])         # strings: the other languages; the source is the first one's PO file
+#   	[LANGUAGES <file.po>...]          # strings: the other languages; the source is the first one's PO file
+#   	[SOUNDFONT <file.sf2>])           # song: the .mid's instruments (#107)
 #
 # The program includes "<symbol>.h": <SYMBOL>_WIDTH, <SYMBOL>_HEIGHT and const uint16_t <symbol>[];
 # with pal4 and pal8 (#83), <SYMBOL>_BPP, <SYMBOL>_COLORS, the indices in const uint8_t <symbol>[] and
@@ -104,6 +106,11 @@
 # <SYMBOL>_LANG_<NAME> for each language (en.po is EN) and <SYMBOL>_STR_<KEY> for each string; a string with a
 # character CHARS lacks fails the build, naming it (docs/decisions.md). Name the strings yourself: "strings.h"
 # would hide the C library's <strings.h>.
+# song (#107) takes a Standard MIDI File and its instruments in a SoundFont 2 (SOUNDFONT), after
+# saturn_add_sound_driver(<name>), and gives the song image Janus's sound driver plays (scsp/song.h) in
+# const uint8_t <symbol>[<SYMBOL>_SIZE], with <SYMBOL>_VOICES, _TRACKS and _LENGTH (samples at 44,100 Hz); the program
+# loads it with scsp_sound_song_load() and plays it with scsp_sound_song_play(). satasset warns, and the build goes
+# on, when the song needs more than 32 voices at once or doesn't fit in the sound RAM the driver leaves.
 # The source is a dependency of the conversion, so changing it and building converts it again (#33); a
 # model's material files too, which only satasset knows from the OBJ: it writes them in a depfile (#85).
 
@@ -594,7 +601,7 @@ function(saturn_add_disc name)
 endfunction()
 
 function(saturn_add_asset name source)
-	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_FLIP;WIDTHS" "FORMAT;NAME;CELL;FRAME;CHARS;GLYPH" "LANGUAGES")
+	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_FLIP;WIDTHS" "FORMAT;NAME;CELL;FRAME;CHARS;GLYPH;SOUNDFONT" "LANGUAGES")
 	if(NOT TARGET ${name})
 		message(FATAL_ERROR "saturn_add_asset(${name}): no program '${name}'; call saturn_add_disc or saturn_add_program first")
 	endif()
@@ -654,6 +661,26 @@ function(saturn_add_asset name source)
 	if(_languages AND NOT arg_FORMAT STREQUAL "strings")
 		message(FATAL_ERROR "saturn_add_asset(${name}): LANGUAGES is for FORMAT strings")
 	endif()
+	# A song reads its instruments from a SoundFont, and the program's sound driver's image: the tool warns when the
+	# song doesn't fit in the sound RAM the driver leaves (#107), so the driver is made first.
+	set(_soundfont "")
+	set(_driver_bin "")
+	set(_driver_target "")
+	if(arg_FORMAT STREQUAL "song")
+		if(NOT arg_SOUNDFONT)
+			message(FATAL_ERROR "saturn_add_asset(${name}): FORMAT song needs SOUNDFONT <file.sf2>")
+		endif()
+		if(NOT TARGET ${name}_sound_driver)
+			message(FATAL_ERROR "saturn_add_asset(${name}): FORMAT song needs the program's sound driver: call "
+				"saturn_add_sound_driver(${name}) first")
+		endif()
+		get_filename_component(_soundfont "${arg_SOUNDFONT}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+		set(_driver_target ${name}_sound_driver)
+		get_target_property(_driver_bin ${_driver_target} SATURN_M68K_BINARY)
+		list(APPEND _options --soundfont "${_soundfont}" --driver "${_driver_bin}")
+	elseif(arg_SOUNDFONT)
+		message(FATAL_ERROR "saturn_add_asset(${name}): SOUNDFONT is for FORMAT song")
+	endif()
 
 	# The generated files live in the program's own folder of the build, never beside the source.
 	set(_dir "${CMAKE_CURRENT_BINARY_DIR}/${name}.assets")
@@ -680,7 +707,7 @@ function(saturn_add_asset name source)
 	add_custom_command(OUTPUT "${_dir}/${arg_NAME}.c" "${_dir}/${arg_NAME}.h"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${_dir}"
 		COMMAND ${_command}
-		DEPENDS "${_src}" ${_chars} ${_languages} "${SATURN_SATASSET}"
+		DEPENDS "${_src}" ${_chars} ${_languages} ${_soundfont} ${_driver_bin} ${_driver_target} "${SATURN_SATASSET}"
 		${_depfile}
 		COMMENT "Asset ${arg_NAME} (${arg_FORMAT}) of ${name}"
 		VERBATIM)

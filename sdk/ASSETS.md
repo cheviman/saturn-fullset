@@ -29,6 +29,8 @@ against the files git tracks: a file with no row, a row with no file, or a licen
 | `sdk/tests/model/house_textured.mtl` | made for this repository (99131c2, #140) | CC0-1.0 |
 | `sdk/tests/model/house_textured.obj` | made for this repository (99131c2, #140) | CC0-1.0 |
 | `sdk/tests/model/house_textured.png` | made for this repository (99131c2, #140) | CC0-1.0 |
+| `sdk/tests/song/song.mid` | made for this repository by `make_song.py` (#107) | CC0-1.0 |
+| `sdk/tests/song/song.sf2` | made for this repository by `make_song.py` (#107) | CC0-1.0 |
 | `sdk/tests/text/en.po` | made for this repository (5a75fcf, #38) | CC0-1.0 |
 | `sdk/tests/text/es.po` | made for this repository (5a75fcf, #38) | CC0-1.0 |
 | `sdk/tests/text/font.png` | made for this repository by `make_font.py` (5a75fcf, #38) | CC0-1.0 |

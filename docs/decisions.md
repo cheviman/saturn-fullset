@@ -1581,6 +1581,39 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   while it is released are ignored (ST-077-R2 p. 35, Figure 4.8) and write nothing, so a KYONEX that keys one slot
   doesn't write 32 lines. A note of a sequence (#107) is its key on: a mix of many voices can't be taken apart into
   notes reliably, and this is the chip's record, not the driver's. The native only: htmlsaturn stays as it is.
+- **A song is resolved by the tool: the 68000 only keys voices on and off at their times** (25-11-2026, #107).
+  satasset's song format reads a .mid and its .sf2 and writes the song image (scsp/song.h) with everything a note
+  needs worked out: its zones by the channel's bank and program, the key and the velocity (the SoundFont 2.01
+  generator model: global zones, preset generators added to the instrument's), its pitch as OCT/FNS from the key, the
+  root key, the tunings and the sample's rate against 44,100 Hz (ST-077-R2 p. 73), its level as TL and its place as
+  DIPAN, its time in samples through the tempo map, and its voice. The driver reads events (KEY_ON with a zone, a pitch
+  and a level; KEY_OFF; WAIT; END) and keys slots. What the game changes while the song plays is all the driver
+  works out: the tempo, a factor on the times (8.8), and which tracks sound (a bit each, the .mid's tracks: a track
+  turned off has its sounding notes keyed off and its notes skipped; turned on, it plays from its next note). Why
+  not a driver that reads MIDI: the 68000 would do at every note what the host does once, with no float and 16-bit
+  divides, and the song's voices and sound RAM are known exactly at build time, which is where the tool warns.
+  - Voices: the tool gives each (note, zone) a voice, the free one released longest ago among those used, a new one
+    when none is free; past 32 it takes the voice of the note that started first and warns with the count. The
+    header's VOICES is the most at once, so a song takes only the slots it needs, from the play's first.
+  - Times: samples at 44,100 Hz at the tempo as written, each event a delta (WAIT for gaps over 65,535). The driver's
+    clock is timer A counting every sample, never reloaded, so its request comes every 256 samples (Table 4.37's
+    longest time, 5.805 ms); the driver polls SCIPD's bit 6 (Table 4.38) and clears it through SCIRE, and an event
+    is due at the first tick at or after its time: up to a tick late, never early. At a tick the driver executes the
+    events due one after the other: measured on the native (the test song, BIOS 1.01a (U)), the first line of the
+    record comes 6 samples after its tick and a busy tick (16 key ons and offs, the song's MIDI tick 3840) ends 80
+    to 86 samples into it, about 5.4 samples a key on or off; so a tick of about 47 of them would run into the next
+    (32 voices changing at once is 64). //? The 68000's time on the console isn't measured (#1-#3).
+  - Level and place, the song format's rule (no reference synthesizer was compared): gain = (velocity/127)^2 *
+    (volume/127)^2 * (expression/127)^2 * 10^(-attenuation/200), TL = round(-16 log2 gain) (Table 4.18: TL bit 4
+    halves the amplitude); pan p = the zone's pan / 500 + (CC10 - 64) / 64, DIPAN the other side down round(-20
+    log10(1 - |p|) / 3) steps of 3 dB (Table 4.28). Channel 9 is bank 128 (General MIDI's percussion, as SoundFont
+    players take it).
+  - A zone with a loop keeps its points to the loop end, the point at LEA replaced by the loop start's (p. 38: the
+    data at LSA and LEA are the same); sampleModes 3 (loop, then the rest after the key off) plays as a loop (//?).
+  - Not carried, and said by the tool: the .sf2's envelopes, filters, LFOs and effects (AR and RR stay the fastest,
+    as a PCM play's: the manual gives no time for the SCSP's rates, #202), pitch bends, controllers other than bank
+    select, volume, pan and expression, and pressure; a controller changes the notes keyed on after it, not the
+    sounding ones (#203).
 
 - **The emulator's controller ports are the SMPC manual's and the peripheral bulletins', and Janus reads the
   Stunner in SH-2 direct mode** (25-11-2026, #74, #36). Only the native emulator: htmlsaturn stays as it is.

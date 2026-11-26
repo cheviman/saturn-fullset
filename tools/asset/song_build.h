@@ -1,0 +1,78 @@
+/**
+ *    Name:         song_build.h
+ *    Description:  satasset's song format, its conversion (#107): a .mid read by smf.c and its .sf2 read by sf2.c
+ *                  into the key ons and key offs the 68000's driver plays, each note's zone, pitch, level and place
+ *                  worked out, and each a voice (song_build.c). song.c lays the result out as the song image
+ *                  (scsp/song.h).
+ *    Version:      0.1.0
+ *    Created:      25-11-2026
+ *    Modified:     25-11-2026
+ *    Author:       Sebastian Toyos
+ */
+
+#ifndef SATASSET_SONG_BUILD_H
+#define SATASSET_SONG_BUILD_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "smf.h"
+#include "sf2.h"
+
+// No loop copy: the zone plays its points as they are.
+#define SONG_NO_LOOP_COPY	UINT32_MAX
+
+// A zone as a slot plays it: its points from the .sf2, and the slot's words for them. Two notes that play the same
+// points the same way share one.
+typedef struct {
+	uint32_t start;		// the first point, in sf2->data
+	uint32_t count;		// points: the zone's data is sf2->data[start .. start + count)
+	uint32_t loop_copy;	// with the loop, the index in sf2->data of the loop start: the zone's last point is
+				// that one, so the data at LEA is the data at LSA (ST-077-R2 p. 38); else
+				// SONG_NO_LOOP_COPY
+	uint16_t lsa, lea;	// the slot's LSA and LEA, in points from the zone's first
+	uint16_t control;	// the slot's $00 bits the zone sets: LPCTL (bits 6-5) and PCM8B (bit 4, 0: the .sf2's
+				// points are 16-bit)
+} SongZone;
+
+// A key on or off, in time order.
+typedef struct {
+	uint32_t time;		// samples at 44,100 Hz from the song's start, at the tempo as written
+	uint8_t op;		// SCSP_SONG_OP_KEY_ON or SCSP_SONG_OP_KEY_OFF
+	uint8_t voice;		// 0 to SCSP_SONG_VOICES_MAX - 1
+	uint16_t track;		// the .mid's track
+	uint16_t zone;		// KEY_ON: the index in Song.zones
+	uint16_t pitch;		// KEY_ON: the slot's $10 word, OCT and FNS
+	uint16_t level;		// KEY_ON: TL << SCSP_SONG_TL_SHIFT | DIPAN
+} SongEvent;
+
+typedef struct {
+	SongZone *zones;
+	size_t zone_count;
+	SongEvent *events;
+	size_t event_count;
+	uint32_t length;		// the song's end: the .mid's last end of track, in samples
+	uint16_t tracks;		// the .mid's tracks
+	uint16_t voices;		// the most voices the events use at once, at most SCSP_SONG_VOICES_MAX
+	uint16_t voices_needed;		// the most (note, zone) pairs sounding at once: more than SCSP_SONG_VOICES_MAX
+					// means some key ons took a sounding voice
+	uint32_t voices_needed_at;	// when (samples) the most were first sounding
+	uint32_t stolen;		// key ons that took a sounding voice
+	uint32_t unplayed;		// note-ons that play no zone
+	uint32_t no_preset;		// of those, the ones whose bank and program have no preset
+	uint32_t pitch_clamped;		// (note, zone) pairs whose rate is past OCT's range, played at its end
+	uint64_t ignored_generators;	// bit n: a zone a note plays sets generator n, which the format doesn't carry
+	uint32_t pitch_bends;		// pitch bend events, not carried
+	uint32_t controllers;		// control events other than bank select (0), volume (7), pan (10) and
+					// expression (11), not carried
+	uint32_t pressures;		// polyphonic and channel pressure events, not carried
+} Song;
+
+// Builds song from the .mid and the .sf2. Returns 0, or 1 after printing "satasset: <mid_path>: <why>" on stderr:
+// more tracks than SCSP_SONG_TRACKS_MAX, or a zone longer than a slot reaches (65,536 points: LSA and LEA are 16-bit,
+// ST-077-R2 p. 37).
+int song_build(const char *mid_path, const Smf *smf, const Sf2 *sf2, Song *song);
+
+void song_free(Song *song);
+
+#endif

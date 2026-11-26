@@ -23,7 +23,7 @@ import sys
 from pathlib import Path
 
 # The extensions that make a tracked file an asset, and the names among them that are build files, not assets.
-ASSET_EXTENSIONS = (".png", ".wav", ".obj", ".mtl", ".po", ".txt", ".tga", ".bmp", ".pcm", ".raw")
+ASSET_EXTENSIONS = (".png", ".wav", ".obj", ".mtl", ".po", ".txt", ".tga", ".bmp", ".pcm", ".raw", ".mid", ".sf2")
 NOT_ASSETS = ("CMakeLists.txt",)
 
 

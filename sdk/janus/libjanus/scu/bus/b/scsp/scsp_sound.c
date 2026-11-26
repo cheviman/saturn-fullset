@@ -9,10 +9,10 @@
  *    Name:         scsp_sound.c
  *    Description:  The SH-2 side of Janus's sound driver (scsp.h): it loads the 68000 driver into sound
  *                  RAM, copies samples after it (a long one with its ring, #175), and sends commands through
- *                  the mailbox (scsp/sound.h).
- *    Version:      0.3.0
+ *                  the mailbox (scsp/sound.h); a song's image (scsp/song.h, #107) loads as a sample does.
+ *    Version:      0.4.0
  *    Created:      23-11-2026
- *    Modified:     23-11-2026
+ *    Modified:     25-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -69,6 +69,9 @@ extern const uint8_t janus_sound_driver_m68k_end[];
 
 // A word of an entry, by its byte offset in scsp/sound.h.
 #define E(off) ((off) / 2)
+
+// A word of a song's header, by its byte offset in scsp/song.h; a long is two, high first.
+#define H(off) ((off) / 2)
 
 static uint32_t _next;
 
@@ -364,4 +367,105 @@ scsp_sound_sync(void)
 	while (tail != head) {
 		tail = mb[SCSP_SOUND_MB_TAIL / 2];
 	}
+}
+
+// A long of a song image's header (scsp/song.h): two big-endian words, high first.
+static uint32_t
+scsp_sound_song_long(const uint16_t *header, uint32_t off)
+{
+	return ((uint32_t)header[H(off)] << WORD_SHIFT) | header[H(off) + 1];
+}
+
+int32_t
+scsp_sound_song_load(scsp_sound_song_t *song, const void *image, uint32_t size)
+{
+	if (_next == 0) {
+		return SCSP_SOUND_ERROR_NOT_LOADED;
+	}
+
+	// The image is read and copied in words: satasset writes it 4-aligned, its fields big-endian as the SH-2 reads
+	// them.
+	if (song == NULL || image == NULL || ((uintptr_t)image & 1) != 0 || size < SCSP_SONG_HEADER_SIZE ||
+	    (size & 1) != 0) {
+		return SCSP_SOUND_ERROR_ARGUMENT;
+	}
+
+	const uint16_t *header = (const uint16_t *)image;
+	const uint16_t voices = header[H(SCSP_SONG_H_VOICES)];
+	const uint16_t tracks = header[H(SCSP_SONG_H_TRACKS)];
+
+	if (header[H(SCSP_SONG_H_MAGIC)] != SCSP_SONG_MAGIC || header[H(SCSP_SONG_H_FORMAT)] != SCSP_SONG_FORMAT ||
+	    scsp_sound_song_long(header, SCSP_SONG_H_SIZE) != size || voices == 0 || voices > SCSP_SONG_VOICES_MAX ||
+	    tracks == 0 || tracks > SCSP_SONG_TRACKS_MAX) {
+		return SCSP_SOUND_ERROR_ARGUMENT;
+	}
+
+	if (size > scsp_sound_free_get()) {
+		return SCSP_SOUND_ERROR_NO_ROOM;
+	}
+
+	volatile uint16_t *dst = (volatile uint16_t *)SOUND_RAM(_next);
+	for (uint32_t i = 0; i < size / 2; i++) {
+		dst[i] = header[i];
+	}
+
+	song->address = _next;
+	song->size = size;
+	song->voices = voices;
+	song->tracks = tracks;
+
+	_next += (size + (SAMPLE_ALIGN - 1)) & ~(SAMPLE_ALIGN - 1);
+
+	return SCSP_SOUND_OK;
+}
+
+int32_t
+scsp_sound_song_play(const scsp_sound_song_t *song, uint8_t first_slot, bool loop)
+{
+	if (song == NULL || song->voices == 0 || first_slot + song->voices > SCSP_SLOT_COUNT) {
+		return SCSP_SOUND_ERROR_ARGUMENT;
+	}
+
+	uint16_t e[SCSP_SOUND_ENTRY_WORDS] = { 0 };
+
+	e[E(SCSP_SOUND_E_OP)] = SCSP_SOUND_OP_SONG_PLAY;
+	e[E(SCSP_SOUND_E_SLOT)] = first_slot;
+	e[E(SCSP_SOUND_E_FLAGS)] = loop ? SCSP_SOUND_F_LOOP : 0;
+	e[E(SCSP_SOUND_E_SA_HI)] = (uint16_t)(song->address >> SCSP_SOUND_SA_HI_SHIFT);
+	e[E(SCSP_SOUND_E_SA_LO)] = (uint16_t)(song->address & SCSP_SOUND_SA_LO_MASK);
+
+	return scsp_sound_queue_entry(e);
+}
+
+int32_t
+scsp_sound_song_stop(void)
+{
+	return scsp_sound_queue_slot(SCSP_SOUND_OP_SONG_STOP, 0, 0, 0);
+}
+
+int32_t
+scsp_sound_song_tempo_set(uint16_t tempo)
+{
+	if (tempo == 0) {
+		return SCSP_SOUND_ERROR_ARGUMENT;
+	}
+
+	uint16_t e[SCSP_SOUND_ENTRY_WORDS] = { 0 };
+
+	e[E(SCSP_SOUND_E_OP)] = SCSP_SOUND_OP_SONG_TEMPO;
+	e[E(SCSP_SOUND_E_TEMPO)] = tempo;
+
+	return scsp_sound_queue_entry(e);
+}
+
+int32_t
+scsp_sound_song_tracks_set(uint32_t off)
+{
+	uint16_t e[SCSP_SOUND_ENTRY_WORDS] = { 0 };
+
+	e[E(SCSP_SOUND_E_OP)] = SCSP_SOUND_OP_SONG_TRACKS;
+	e[E(SCSP_SOUND_E_TRACKS_HI)] = (uint16_t)(off >> WORD_SHIFT);
+	e[E(SCSP_SOUND_E_TRACKS_LO)] = (uint16_t)off;
+
+	return scsp_sound_queue_entry(e);
 }

@@ -1,0 +1,174 @@
+"""
+    Name:         satasset_song.py
+    Description:  The test of satasset's song format (#107), which satasset_test.py runs: a SoundFont and a MIDI
+                  written here with make_song.py's writers, the numbers the conversion must give worked out from
+                  the files and the format's rules, and every input the format refuses or warns on.
+    Version:      0.1.0
+    Created:      25-11-2026
+    Modified:     25-11-2026
+    Author:       Sebastian Toyos
+
+    The reference is the files and the numbers below, worked out from the MIDI and SoundFont files written here and
+    the song format's rules, never satasset's output or source.
+"""
+
+import importlib.util
+import math
+import os
+import re
+
+# The writers are in the repository's sdk/tests/song, two folders above this file.
+_REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_spec = importlib.util.spec_from_file_location("make_song", os.path.join(_REPO, "sdk", "tests", "song", "make_song.py"))
+make_song = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(make_song)
+
+# The driver image: the 68000's vector table (0x400 bytes), then scsp/sound.h's mailbox (0x210 bytes).
+DRIVER_IMAGE_SIZE = 0x400 + 0x210
+DRIVER_END = 0x2000
+SOUND_VERSION = 4
+# Sound RAM is 512 KB; the driver's end marker sits at the top, leaving the rest for samples.
+FREE = 0x80000 - DRIVER_END
+
+# The one-instrument SoundFont: a 2000-point sine wave, 44100 Hz, root 60, no loop.
+TONE_POINTS = 2000
+TONE_RATE = 44100
+TONE_ROOT = 60
+TONE_DATA = [round(10000 * math.sin(2 * math.pi * i / 40)) for i in range(TONE_POINTS)]
+
+# The over-ram SoundFont: nine 30000-point samples, each a different sawtooth.
+BIG_SAMPLES = 9
+BIG_POINTS = 30000
+BIG_DATA = [[((j * (i + 3)) % 2000) - 1000 for j in range(BIG_POINTS)] for i in range(BIG_SAMPLES)]
+
+# A sample longer than a slot reaches: LSA and LEA are 16-bit, 65,536 points at most (ST-077-R2 p. 37).
+LONG_POINTS = 70000
+
+# A mono sample's sfSampleType (the SoundFont 2.01 specification, 7.10).
+SAMPLE_MONO = 1
+
+# The MIDI: one track, PPQ 480, program change 0 at 0, notes on channel 0.
+PPQ = 480
+PROG_CHANGE = (0, bytes([0xC0, 0x00]))
+
+
+def _driver(version):
+	"""The driver image: zeros, DRIVER_END at 0x400, the version word at 0x404."""
+	buf = bytearray(DRIVER_IMAGE_SIZE)
+	buf[0x400:0x404] = DRIVER_END.to_bytes(4, "big")
+	buf[0x404:0x406] = version.to_bytes(2, "big")
+	return bytes(buf)
+
+
+def _tone_sf2():
+	samples = [{"name": "tone", "data": TONE_DATA, "rate": TONE_RATE, "root": TONE_ROOT,
+		"correction": 0, "loop_start": 0, "loop_end": 0, "link": 0, "type": SAMPLE_MONO}]
+	instruments = [{"name": "tone", "zones": [[(54, 0), (53, 0)]]}]
+	presets = [{"name": "Tone", "preset": 0, "bank": 0, "zones": [[(41, 0)]]}]
+	return make_song.sf2_bytes(samples, instruments, presets)
+
+
+def _big_sf2(n):
+	samples = [{"name": f"s{i}", "data": BIG_DATA[i], "rate": TONE_RATE, "root": TONE_ROOT,
+		"correction": 0, "loop_start": 0, "loop_end": 0, "link": 0, "type": SAMPLE_MONO} for i in range(n)]
+	instruments = [{"name": "big", "zones": [[(43, (40 + k, 40 + k)), (54, 0), (53, k)] for k in range(n)]}]
+	presets = [{"name": "Big", "preset": 0, "bank": 0, "zones": [[(41, 0)]]}]
+	return make_song.sf2_bytes(samples, instruments, presets)
+
+
+def _mid(notes):
+	"""A one-track MIDI: the program change, then the notes as (key, tick, length)."""
+	events = [PROG_CHANGE]
+	for key, tick, length in notes:
+		events.append((tick, bytes([0x90, key, 100])))
+		events.append((tick + length, bytes([0x80, key, 0])))
+	events.sort(key=lambda e: e[0])
+	return make_song.smf_bytes([events], PPQ)
+
+
+def _case(run, tmp, name, mid, sf2, symbol, driver_version=SOUND_VERSION, driver_path="driver.bin"):
+	"""Writes the case's folder and runs satasset there; returns the folder and the run."""
+	d = os.path.join(tmp, "song-" + name)
+	os.makedirs(d, exist_ok=True)
+	with open(os.path.join(d, "in.mid"), "wb") as f:
+		f.write(mid)
+	with open(os.path.join(d, "in.sf2"), "wb") as f:
+		f.write(sf2)
+	with open(os.path.join(d, driver_path), "wb") as f:
+		f.write(_driver(driver_version))
+	rel = lambda f: os.path.join("song-" + name, f)
+	return d, run("song", rel("in.mid"), rel("out.c"), rel("out.h"), symbol,
+		"--soundfont", rel("in.sf2"), "--driver", rel(driver_path))
+
+
+def _read(path):
+	if not os.path.exists(path):
+		return ""
+	with open(path, "r", encoding="utf-8") as f:
+		return f.read()
+
+
+def _define(h, symbol, name):
+	m = re.search(r"#define " + symbol.upper() + r"_" + name + r" (\d+)", h)	# the macros are the symbol uppercased
+	return int(m.group(1)) if m else None
+
+
+def check(run, tmp):
+	fails = []
+	SYMBOL = "song"
+	# 1. within: three notes, one instrument, no warning.
+	d, r = _case(run, tmp, "within", _mid([(60, 0, 480), (64, 480, 480), (67, 960, 480)]), _tone_sf2(), SYMBOL)
+	h = _read(os.path.join(d, "out.h"))
+	if r.returncode or r.stderr or _define(h, SYMBOL, "VOICES") != 1 or _define(h, SYMBOL, "TRACKS") != 1 \
+			or not os.path.exists(os.path.join(d, "out.c")):
+		fails.append(f"song within: exit {r.returncode}, stderr {r.stderr!r}, header {h!r}")
+	# 2. 33-voices: 33 notes at once, the SCSP has 32 slots.
+	d, r = _case(run, tmp, "33-voices", _mid([(40 + i, 0, 480) for i in range(33)]), _tone_sf2(), SYMBOL)
+	h = _read(os.path.join(d, "out.h"))
+	want = "satasset: %s: warning: 33 voices at once at 0.000 s; the SCSP has 32 slots: 1 notes took the voice of an " \
+		"older one" % os.path.join("song-33-voices", "in.mid")
+	if r.returncode or want not in r.stderr or _define(h, SYMBOL, "VOICES") != 32:
+		fails.append(f"song 33-voices: exit {r.returncode}, stderr {r.stderr!r}, header {h!r}")
+	# 3. 32-voices: the control of 2, no warning.
+	d, r = _case(run, tmp, "32-voices", _mid([(40 + i, 0, 480) for i in range(32)]), _tone_sf2(), SYMBOL)
+	h = _read(os.path.join(d, "out.h"))
+	if r.returncode or "voices at once" in r.stderr or _define(h, SYMBOL, "VOICES") != 32:
+		fails.append(f"song 32-voices: exit {r.returncode}, stderr {r.stderr!r}, header {h!r}")
+	# 4. over-ram: nine big samples, the song takes more than the free RAM.
+	d, r = _case(run, tmp, "over-ram", _mid([(40 + i, 480 * i, 240) for i in range(9)]), _big_sf2(9), SYMBOL)
+	h = _read(os.path.join(d, "out.h"))
+	S = _define(h, SYMBOL, "SIZE")
+	want = "satasset: %s: warning: the song takes %s bytes of sound RAM; %d are free after the driver (%s): %s bytes " \
+		"over" % (os.path.join("song-over-ram", "in.mid"), S, FREE, os.path.join("song-over-ram", "driver.bin"),
+		None if S is None else S - FREE)
+	if r.returncode or S is None or S < 9 * BIG_POINTS * 2 or want not in r.stderr:
+		fails.append(f"song over-ram: exit {r.returncode}, SIZE {S}, stderr {r.stderr!r}")
+	# 5. fits: the control of 4, eight samples, no warning.
+	d, r = _case(run, tmp, "fits", _mid([(40 + i, 480 * i, 240) for i in range(8)]), _big_sf2(8), SYMBOL)
+	if r.returncode or "bytes over" in r.stderr:
+		fails.append(f"song fits: exit {r.returncode}, stderr {r.stderr!r}")
+	# 6. long-zone: a sample of 70000 points does not fit a zone.
+	long_samples = [{"name": "long", "data": [0] * LONG_POINTS, "rate": TONE_RATE, "root": TONE_ROOT,
+		"correction": 0, "loop_start": 0, "loop_end": 0, "link": 0, "type": SAMPLE_MONO}]
+	long_sf2 = make_song.sf2_bytes(long_samples,
+		[{"name": "long", "zones": [[(54, 0), (53, 0)]]}],
+		[{"name": "Long", "preset": 0, "bank": 0, "zones": [[(41, 0)]]}])
+	d, r = _case(run, tmp, "long-zone", _mid([(60, 0, 480)]), long_sf2, SYMBOL)
+	if r.returncode != 1 or "65,536" not in r.stderr:
+		fails.append(f"song long-zone: exit {r.returncode}, stderr {r.stderr!r}")
+	# 7. driver-version: the driver's version is not 4.
+	d, r = _case(run, tmp, "driver-version", _mid([(60, 0, 480)]), _tone_sf2(), SYMBOL, driver_version=3)
+	if r.returncode != 1 or "version" not in r.stderr:
+		fails.append(f"song driver-version: exit {r.returncode}, stderr {r.stderr!r}")
+	# 8. usage: the command without --driver.
+	d = os.path.join(tmp, "song-usage")
+	os.makedirs(d, exist_ok=True)
+	with open(os.path.join(d, "in.mid"), "wb") as f:
+		f.write(_mid([(60, 0, 480)]))
+	with open(os.path.join(d, "in.sf2"), "wb") as f:
+		f.write(_tone_sf2())
+	rel = lambda f: os.path.join("song-usage", f)
+	r = run("song", rel("in.mid"), rel("out.c"), rel("out.h"), SYMBOL, "--soundfont", rel("in.sf2"))
+	if r.returncode != 2:
+		fails.append(f"song usage: exit {r.returncode}, stderr {r.stderr!r}")
+	return fails

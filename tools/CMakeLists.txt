@@ -46,8 +46,11 @@ add_executable(satdisc disc/satdisc.c)
 
 # satasset converts a source asset into what a program compiles in (#33); model.c its 3D models (#85),
 # pcm.c its sounds (#84), chars.c the characters file of a font and po.c a game's strings (#38).
-add_executable(satasset asset/satasset.c asset/model.c asset/pcm.c asset/chars.c asset/po.c $<TARGET_OBJECTS:stb_image>)
-target_include_directories(satasset PRIVATE third_party/stb)
+add_executable(satasset asset/satasset.c asset/model.c asset/pcm.c asset/chars.c asset/po.c asset/song.c
+	asset/song_build.c asset/smf.c asset/sf2.c $<TARGET_OBJECTS:stb_image>)
+# The song format (#107) writes the image Janus's driver reads, so it reads the layout from the headers the driver and
+# libjanus read (scsp/song.h, scsp/sound.h): numbers only, the same for the host's compiler.
+target_include_directories(satasset PRIVATE third_party/stb "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/janus/libjanus/scu/bus/b/scsp")
 if(NOT WIN32)
 	# stb_image calls pow(): libm on Linux, part of libSystem on macOS (where -lm still links).
 	target_link_libraries(satasset PRIVATE m)
