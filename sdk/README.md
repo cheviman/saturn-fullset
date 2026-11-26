@@ -797,6 +797,17 @@ cmake --build build/vdp2 --config Release
 ctest --test-dir build/vdp2 -C Release --output-on-failure
 ```
 
+The check of gamemath's `abs` in C, built the same way: the macro `gamemath/defs.h` defines after the C
+library's `stdlib.h` must give each type's magnitude, which libyaul's gave as 0 for every number not
+negative (#187; [`tests/gamemath/gamemath_test.c`](tests/gamemath/gamemath_test.c)). `LIBJANUS` points it
+at another copy of libjanus, such as libyaul's:
+
+```
+cmake -S sdk/tests/gamemath -B build/gamemath
+cmake --build build/gamemath --config Release
+ctest --test-dir build/gamemath -C Release --output-on-failure
+```
+
 The check of the 2D layer's VDP1 VRAM placement (liblayer2d, built with libjanus's memb the same way):
 characters, lookup tables and Gouraud tables placed and freed in random order must each start on the 8
 bytes their command table field counts in, stay inside their region and lie over no other, a full or
