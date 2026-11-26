@@ -1,7 +1,7 @@
 # Name:         CMakeLists.txt
 # Description:  The field length's project (#197): an SH-2 program that sums the FRT over 600 VBLANK-INs and prints
-#               the cycles a field takes, for a console's screen and for sdk/tests/field_length.py.
-# Version:      0.1.0
+#               the cycles a field takes, for a console's screen: field_length in 320 mode, field_length_352 in 352.
+# Version:      0.2.0
 # Created:      26-11-2026
 # Modified:     26-11-2026
 # Author:       Sebastian Toyos
@@ -22,3 +22,10 @@ saturn_add_disc(field_length
 	SOURCES main.c
 	IP_TITLE "SATURN-FULLSET FIELD LENGTH"
 )
+
+# The same program in 352 mode: the clock the BIOS's clock change routine sets (main.c).
+saturn_add_disc(field_length_352
+	SOURCES main.c
+	IP_TITLE "SATURN-FULLSET FIELD LENGTH 352"
+)
+target_compile_definitions(field_length_352 PRIVATE FIELD_LENGTH_352)

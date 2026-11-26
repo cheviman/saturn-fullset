@@ -1,19 +1,19 @@
 /**
  *    Name:         main.c
  *    Description:  The field's length in master SH-2 cycles (#197), measured as the timing sample measures time:
- *                  the FRT at phi/32 summed over FIELDS VBLANK-INs, in the 320 mode the BIOS leaves. The result goes
- *                  on the screen, for a person at a console, and through stdout (the master's SCI), for
- *                  field_length.py on the native emulator.
- *    Version:      0.1.0
+ *                  the FRT at phi/32 summed over FIELDS VBLANK-INs, in the 320 mode the BIOS leaves, or in 352 mode
+ *                  when FIELD_LENGTH_352 is defined (the field_length_352 disc). The result goes on the screen, for a
+ *                  person at a console, and through stdout (the master's SCI).
+ *    Version:      0.2.0
  *    Created:      26-11-2026
  *    Modified:     26-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The control is the native emulator, whose field is a constant it was given (headless.cpp: 447,443 cycles in
- *    NTSC, 537,482 in PAL): field_length.py checks that the program reads it there, so a reading on the console is
- *    the console's field. //? The 352 mode needs CKCHG352 (the SMPC changes the CPU's clock), issued 300 us after
- *    a VBLANK-IN with interrupts masked and 100 ms before the next command, as libyaul's vdp1-interlace example does;
- *    not done here yet (#197).
+ *    NTSC, 537,482 in PAL), so a reading on the console is the console's field. The 352 mode is the clock the BIOS's
+ *    clock change routine sets (SMPC User's Manual ST-169-R1 p. 30: CKCHG352 is issued through the boot ROM, and
+ *    leaves VDP1, VDP2, SCU and SCSP as at power on): vdp2_tvmd_display_res_set calls it in user_init, before the
+ *    display is set up, as sh2_exceptions does, the disc the console already ran in 352 mode (#161).
  */
 
 #include <stdio.h>
@@ -30,6 +30,15 @@
 
 // Fields waited before measuring, so the BIOS's hand-over and the first sync are past.
 #define SETTLE_FIELDS		10
+
+// The mode measured: its horizontal resolution, which picks the clock (VDP2 manual ST-058-R2: 320 and 352 dots).
+#ifdef FIELD_LENGTH_352
+#define FIELD_HORZ		VDP2_TVMD_HORZ_NORMAL_B
+#define FIELD_MODE		352
+#else
+#define FIELD_HORZ		VDP2_TVMD_HORZ_NORMAL_A
+#define FIELD_MODE		320
+#endif
 
 // The console's cursor escape, ESC [ row ; col H, as in the hello sample.
 #define STRINGIFY_(x)		#x
@@ -77,7 +86,7 @@ main(void)
 	// Cycles a field, times 100, rounded: ticks * 32 * 100 / FIELDS fits in 32 bits (ticks under 9 million at PAL).
 	const uint64_t cycles_x100 = ((uint64_t)ticks * FRT_CYCLES_PER_TICK * 100 + FIELDS / 2) / FIELDS;
 
-	dbgio_printf(AT(2, 2) "field length, %u Hz, 320 mode", (unsigned int)rate);
+	dbgio_printf(AT(2, 2) "field length, %u Hz, %u mode", (unsigned int)rate, (unsigned int)FIELD_MODE);
 	dbgio_printf(AT(4, 2) "%u fields: %lu FRT ticks (phi/32)", (unsigned int)FIELDS, (unsigned long)ticks);
 	dbgio_printf(AT(6, 2) "%lu.%02lu cycles a field", (unsigned long)(cycles_x100 / 100),
 	    (unsigned long)(cycles_x100 % 100));
@@ -85,8 +94,8 @@ main(void)
 	vdp2_sync();
 	vdp2_sync_wait();
 
-	printf("field_length: rate %u mode 320 fields %u ticks %lu cycles_x100 %lu\n", (unsigned int)rate,
-	    (unsigned int)FIELDS, (unsigned long)ticks, (unsigned long)cycles_x100);
+	printf("field_length: rate %u mode %u fields %u ticks %lu cycles_x100 %lu\n", (unsigned int)rate,
+	    (unsigned int)FIELD_MODE, (unsigned int)FIELDS, (unsigned long)ticks, (unsigned long)cycles_x100);
 
 	while (true) {
 	}
@@ -95,7 +104,7 @@ main(void)
 void
 user_init(void)
 {
-	vdp2_tvmd_display_res_set(VDP2_TVMD_INTERLACE_NONE, VDP2_TVMD_HORZ_NORMAL_A, VDP2_TVMD_VERT_224);
+	vdp2_tvmd_display_res_set(VDP2_TVMD_INTERLACE_NONE, FIELD_HORZ, VDP2_TVMD_VERT_224);
 	vdp2_scrn_back_color_set(VDP2_VRAM_ADDR(3, 0x01FFFE), RGB1555(1, 0, 0, 0));
 	vdp2_tvmd_display_set();
 }
