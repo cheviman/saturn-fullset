@@ -5,7 +5,13 @@
    "peripheral1": "wheel",
    "pad1a": 239,
    "pad1b": 191,
-   "wheel1": 48
+   "wheel1": 48,
+   "peripheral2": "mission",
+   "pad2a": 127,
+   "pad2b": 255,
+   "an2x": 200,
+   "an2y": 100,
+   "an2z": 30
   }
  }
 ]

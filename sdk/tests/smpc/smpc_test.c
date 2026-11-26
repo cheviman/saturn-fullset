@@ -4,9 +4,9 @@
  *                  System Manager handler and checks that __smpc_peripheral_ports[0] and [1] list the
  *                  correct devices, catching issue #77 (peripherals behind a multitap missing from the
  *                  list).
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      20-11-2026
- *    Modified:     20-11-2026
+ *    Modified:     25-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -20,6 +20,7 @@
 #include <sys/queue.h>
 
 #include <scu/ic.h>
+#include <vdp2/tvmd.h>
 #include <smpc/map.h>
 #include <smpc/peripheral.h>
 
@@ -116,6 +117,18 @@ void scu_ic_mask_chg(uint32_t and_mask, uint32_t or_mask) {
 	// No interrupt controller on the PC; the test invokes g_handler directly.
 	(void)and_mask;
 	(void)or_mask;
+}
+
+// The Stunner's VDP2 latch (host/vdp2/tvmd.h): no VDP2 on the PC, and the test never runs the VBLANK-IN path
+// that uses it.
+void vdp2_tvmd_external_latch_set(bool enable) {
+	(void)enable;
+}
+
+bool vdp2_tvmd_external_latch_get(uint16_t *hcnt, uint16_t *vcnt) {
+	(void)hcnt;
+	(void)vcnt;
+	return false;
 }
 
 static void reg_set(unsigned long address, uint8_t value) {

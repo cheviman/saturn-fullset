@@ -67,20 +67,44 @@ typedef enum vdp2_tvmd_horz {
     VDP2_TVMD_HORZ_HIRESO_BE = 7  /* 704x480 */
 } vdp2_tvmd_horz_t;
 
-static inline bool __always_inline
-vdp2_tvmd_vblank_in(void)
+// TVSTAT's EXLTFG (bit 9) and EXSYFG (bit 8) clear when TVSTAT is read (ST-058-R2, TVSTAT; Stunner bulletin,
+// "Reading Coordinates": it is available only a single time within each V-blank). So Janus reads TVSTAT in one place,
+// vdp2_tvmd_tvstat_get(), which keeps those two flags in __vdp2_tvstat_latched until whoever waits for them
+// takes them: a V-blank wait or a PAL check in the middle of a frame no longer eats the Stunner's shot (#36).
+//? A read interrupted between its load of TVSTAT and the OR, by a handler that reads TVSTAT too, hands the flag
+//? to that handler one frame late; Janus's only such handler is the Stunner's, at VBLANK-IN.
+#define VDP2_TVSTAT_EXLTFG 0x0200
+#define VDP2_TVSTAT_EXSYFG 0x0100
+// EXTEN's EXLTEN (bit 9): 1 latches the H/V counters on the external signal, 0 when EXTEN is read (ST-058-R2,
+// EXTEN).
+#define VDP2_EXTEN_EXLTEN  0x0200
+
+extern volatile uint16_t __vdp2_tvstat_latched;
+// The EXTEN Janus keeps during the display: EXLTEN while a Stunner is read (vdp2_tvmd_external_latch_set()).
+extern volatile uint16_t __vdp2_exten;
+
+static inline uint16_t __always_inline
+vdp2_tvmd_tvstat_get(void)
 {
     volatile vdp2_ioregs_t * const vdp2_ioregs = (volatile vdp2_ioregs_t *)VDP2_IOREG_BASE;
 
-    return ((vdp2_ioregs->tvstat & 0x0008) == 0x0008);
+    const uint16_t tvstat = vdp2_ioregs->tvstat;
+
+    __vdp2_tvstat_latched |= tvstat & (VDP2_TVSTAT_EXLTFG | VDP2_TVSTAT_EXSYFG);
+
+    return tvstat;
+}
+
+static inline bool __always_inline
+vdp2_tvmd_vblank_in(void)
+{
+    return ((vdp2_tvmd_tvstat_get() & 0x0008) == 0x0008);
 }
 
 static inline bool __always_inline
 vdp2_tvmd_vblank_out(void)
 {
-    volatile vdp2_ioregs_t * const vdp2_ioregs = (volatile vdp2_ioregs_t *)VDP2_IOREG_BASE;
-
-    return ((vdp2_ioregs->tvstat & 0x0008) == 0x0000);
+    return ((vdp2_tvmd_tvstat_get() & 0x0008) == 0x0000);
 }
 
 static inline void __always_inline
@@ -107,14 +131,25 @@ vdp2_tvmd_extern_wait(void)
     for (; ((vdp2_ioregs->exten & 0x0200) == 0x0200); );
 }
 
+// Latches the H/V counters by reading EXTEN, which latches them while EXLTEN is 0 (ST-058-R2, EXTEN). libyaul
+// cleared EXLTEN for good; with a Stunner Janus needs it at 1 during the display (#36), so it goes to 0 for this
+// read and back to __vdp2_exten after. The latch overwrites the counters, so a shot not yet taken is dropped, and
+// with it the EXLTFG an emulator sets on this path (Yabause does, Mednafen and the manual's "latched through
+// external signals" don't); libyaul polled TVSTAT until that flag read 0.
 static inline void __always_inline
 vdp2_tvmd_extern_latch(void)
 {
     volatile vdp2_ioregs_t * const vdp2_ioregs = (volatile vdp2_ioregs_t *)VDP2_IOREG_BASE;
 
-    vdp2_ioregs->exten &= ~0x0200;
+    vdp2_ioregs->exten = __vdp2_exten & ~VDP2_EXTEN_EXLTEN;
 
-    for (; ((vdp2_ioregs->tvstat & 0x0200) == 0x0200); );
+    (void)vdp2_ioregs->exten;
+
+    vdp2_ioregs->exten = __vdp2_exten;
+
+    (void)vdp2_tvmd_tvstat_get();
+
+    __vdp2_tvstat_latched &= ~VDP2_TVSTAT_EXLTFG;
 }
 
 static inline uint16_t __always_inline
@@ -151,9 +186,7 @@ vdp2_tvmd_vcount_wait(uint16_t scanline)
 static inline vdp2_tvmd_tv_standard_t __always_inline
 vdp2_tvmd_tv_standard_get(void)
 {
-    volatile vdp2_ioregs_t * const vdp2_ioregs = (volatile vdp2_ioregs_t *)VDP2_IOREG_BASE;
-
-    return (vdp2_tvmd_tv_standard_t)(vdp2_ioregs->tvstat & 0x0001);
+    return (vdp2_tvmd_tv_standard_t)(vdp2_tvmd_tvstat_get() & 0x0001);
 }
 
 // Fields per second the console scans: 50 on a PAL console, 60 on an NTSC one, from the PAL bit of
@@ -171,9 +204,7 @@ vdp2_tvmd_refresh_rate_get(void)
 static inline vdp2_tvmd_tv_field_t __always_inline
 vdp2_tvmd_field_scan_get(void)
 {
-    volatile vdp2_ioregs_t * const vdp2_ioregs = (volatile vdp2_ioregs_t *)VDP2_IOREG_BASE;
-
-    return (vdp2_tvmd_tv_field_t)((vdp2_ioregs->tvstat >> 1) & 0x0001);
+    return (vdp2_tvmd_tv_field_t)((vdp2_tvmd_tvstat_get() >> 1) & 0x0001);
 }
 
 static inline bool __always_inline
@@ -192,6 +223,15 @@ extern void vdp2_tvmd_display_res_set(vdp2_tvmd_interlace_t interlace, vdp2_tvmd
 extern void vdp2_tvmd_border_set(bool enable);
 
 extern void vdp2_tvmd_vblank_in_next_wait(uint32_t count);
+
+// The Stunner's latch (#36, Stunner bulletin "Initialization" and "Reading Coordinates"): with enable, EXTEN's
+// EXLTEN goes to 1 in the register and in vdp2_sync()'s copy, so the H/V counters latch on port bit 6 (SMPC EXLE)
+// instead of on reads of EXTEN.
+extern void vdp2_tvmd_external_latch_set(bool enable);
+
+// Whether the counters latched on the external signal since the last call (TVSTAT's EXLTFG, kept by
+// vdp2_tvmd_tvstat_get()); if so, HCNT and VCNT as latched, 10 bits each (ST-058-R2, HCNT and VCNT).
+extern bool vdp2_tvmd_external_latch_get(uint16_t *hcnt, uint16_t *vcnt);
 
 __END_DECLS
 

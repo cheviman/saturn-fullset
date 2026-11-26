@@ -1,9 +1,9 @@
 /**
  *    Name:         input.h
  *    Description:  Unified input layer for all Saturn controllers, built on the SMPC peripheral driver.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      18-11-2026
- *    Modified:     18-11-2026
+ *    Modified:     25-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -32,6 +32,7 @@ __BEGIN_DECLS
  * - INPUT_KIND_WHEEL: Arcade Racer (ID_RACING).
  * - INPUT_KIND_MOUSE: SATURN mouse or pointing device (ID_MOUSE, ID_POINTER).
  * - INPUT_KIND_KEYBOARD: SATURN keyboard (ID_KEYBOARD).
+ * - INPUT_KIND_GUN: Stunner / Virtua Gun, read in SH-2 direct mode (smpc_peripheral_gun_get()).
  * - INPUT_KIND_UNKNOWN: Any other connected peripheral.
  */
 typedef enum input_kind {
@@ -42,6 +43,7 @@ typedef enum input_kind {
 	INPUT_KIND_WHEEL,
 	INPUT_KIND_MOUSE,
 	INPUT_KIND_KEYBOARD,
+	INPUT_KIND_GUN,
 	INPUT_KIND_UNKNOWN
 } input_kind_t;
 
@@ -49,8 +51,9 @@ typedef enum input_kind {
  * Button state bitmask. 1 = pressed.
  *
  * Bits 15-3 correspond to the SATURN pad's two button bytes (ST-169 table 3.10).
- * Bits 19-16 hold what the SATURN pad has no bit for: the Mega Drive 6-button pad's MODE and the
- * mouse's left, right and middle buttons (the mouse's Start is INPUT_START).
+ * Bits 20-16 hold what the SATURN pad has no bit for: the Mega Drive 6-button pad's MODE, the
+ * mouse's left, right and middle buttons (the mouse's Start is INPUT_START) and the Stunner's trigger
+ * (its start is INPUT_START).
  */
 typedef uint32_t input_buttons_t;
 
@@ -88,6 +91,8 @@ typedef uint32_t input_buttons_t;
 #define INPUT_MOUSE_RIGHT 0x00040000U
 /** Mouse: Middle button. */
 #define INPUT_MOUSE_MIDDLE 0x00080000U
+/** Stunner: trigger. */
+#define INPUT_TRIGGER 0x00100000U
 
 /**
  * Analog axis identifiers.
@@ -158,6 +163,13 @@ typedef struct input_device {
 	bool key_break;
 	/** Keyboard lock states (INPUT_LOCK_*). */
 	uint8_t locks;
+	/** Stunner: true when it saw the beam in the frame before this collection. */
+	bool gun_latched;
+	/** Stunner: VDP2's H counter latched at its last shot, 10 bits (in normal resolution the dot is
+	 *  gun_h >> 1). The aim and the counters differ by the television: each game calibrates (bulletin). */
+	uint16_t gun_h;
+	/** Stunner: VDP2's V counter latched at its last shot, 10 bits. */
+	uint16_t gun_v;
 } input_device_t;
 
 /**

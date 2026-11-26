@@ -50,11 +50,18 @@ come on top of this (the SDK milestone's issues).
 
    Both pass since #73: the SH-2's FRT counts the cycles each instruction takes, on both emulators.
 
-   The input sample is checked once per device the emulators emulate, with the input `--input` injects
-   (`none` takes no `--input`): `none`, `pad`, `pad3d`, `wheel` and `mouse`.
+   The input sample draws a panel for each device Janus's input layer reads, on both ports and through a
+   6P multitap (#36). It is checked once per case, with the input `--input` injects (`none` takes no
+   `--input`): `none`, `pad`, `pad3d`, `wheel`, `mouse`, `keyboard`, `mission`, `mission6`, `md3`, `md6`,
+   `gun`, `gun2`, `tap1` and `tap2`. Each device is on port 1 in its own case, on port 2 in another (`pad`
+   has the 6-button Mega Drive pad there, `pad3d` the keyboard, `wheel` the Mission Stick, `mouse` the
+   six-axis one, `keyboard` the 3-button pad, `mission` the pad, `mission6` the mouse, `md3` the wheel, `md6`
+   the 3D pad, and `gun2` has the Stunner on port 2), and through a 6P multitap in `tap1` or `tap2`.
+   `make_expected.py` writes each case's `input-<case>.json` and `expected-<case>.json` from the manual's
+   formats. The cases run on the native emulator: htmlsaturn's bus has no port 2 or multitap (#74).
 
    ```
-   py sdk/tests/framecheck.py build/sdk/samples/input/input.cue sdk/samples/input/expected-pad.json --input sdk/samples/input/input-pad.json
+   py sdk/tests/framecheck.py build/sdk/samples/input/input.cue sdk/samples/input/expected-tap2.json --input sdk/samples/input/input-tap2.json
    ```
 
    The asset sample shows `picture.png`, converted by the build. Its `expected.json` is written from the

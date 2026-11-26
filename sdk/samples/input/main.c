@@ -1,11 +1,14 @@
 /**
  *    Name:         main.c
- *    Description:  The input sample (#36): draws what Janus's input layer reads from the device on port 1, as a
- *                  grid of cells that framecheck.py checks: kind, buttons, axes, peripheral ID and the mouse's
- *                  movement; the bit map is a plane of the 2D layer (#122).
- *    Version:      0.1.0
+ *    Description:  The input sample (#36): draws one panel per device Janus's input layer reports, on both ports
+ *                  and through a SATURN 6P multitap, the Stunner included: port, connector, kind, ID, buttons,
+ *                  axes, the keyboard's key and locks, the mouse's movement and the Stunner's latched H/V
+ *                  counters, as a grid of cells framecheck.py checks; the bit map is a plane of the 2D layer
+ *                  (#122). The back screen goes white while a Stunner's trigger is held: the gun only sees a
+ *                  bright screen (Stunner bulletin, "Reading Coordinates").
+ *    Version:      0.2.0
  *    Created:      18-11-2026
- *    Modified:     23-11-2026
+ *    Modified:     25-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -13,40 +16,98 @@
 #include <scroll_plane.h>
 
 // make_expected.py holds the same layout; change one, change the other.
-#define CELL_SIZE 12
-#define CELL_PITCH 16
-#define GRID_TOP 16
-#define ROW_PITCH 32
+#define CELL_SIZE 4
+#define CELL_PITCH 6
+#define GRID_TOP 6
+#define PANELS 7
+#define PANEL_PITCH 5   // grid rows from one panel to the next: its four rows and a blank one
 
 #define BITMAP_WIDTH 512
 #define BITMAP_HEIGHT 256
 
-#define KIND_COUNT (INPUT_KIND_UNKNOWN + 1)
-#define BUTTON_BITS 20
 #define AXIS_BITS 8
-#define HALF_COLUMN 10
 #define MOUSE_MAX 255
+
+// Each field of a panel: the panel's row it is on, its first column and its cells, most significant bit first.
+#define FIELD_PORT_ROW 0
+#define FIELD_PORT_COLUMN 0
+#define FIELD_PORT_BITS 2
+#define FIELD_CONNECTOR_ROW 0
+#define FIELD_CONNECTOR_COLUMN 3
+#define FIELD_CONNECTOR_BITS 3
+#define FIELD_KIND_ROW 0
+#define FIELD_KIND_COLUMN 7
+#define FIELD_KIND_BITS 4
+#define FIELD_ID_ROW 0
+#define FIELD_ID_COLUMN 12
+#define FIELD_ID_BITS 8
+#define FIELD_HELD_ROW 0
+#define FIELD_HELD_COLUMN 21
+#define FIELD_HELD_BITS 21
+#define FIELD_LOCKS_ROW 0
+#define FIELD_LOCKS_COLUMN 43
+#define FIELD_LOCKS_BITS 3
+#define FIELD_MAKE_ROW 0
+#define FIELD_MAKE_COLUMN 47
+#define FIELD_BREAK_ROW 0
+#define FIELD_BREAK_COLUMN 49
+#define FIELD_FLAG_BITS 1   // make, break, the overflows and the Stunner's latch: one cell each
+
+#define FIELD_X_ROW 1
+#define FIELD_X_COLUMN 0
+#define FIELD_Y_ROW 1
+#define FIELD_Y_COLUMN 9
+#define FIELD_Z_ROW 1
+#define FIELD_Z_COLUMN 18
+#define FIELD_R_ROW 1
+#define FIELD_R_COLUMN 27
+#define FIELD_L_ROW 1
+#define FIELD_L_COLUMN 36
+#define FIELD_KEY_ROW 1
+#define FIELD_KEY_COLUMN 45
+#define FIELD_KEY_BITS 8
+
+#define FIELD_X2_ROW 2
+#define FIELD_X2_COLUMN 0
+#define FIELD_Y2_ROW 2
+#define FIELD_Y2_COLUMN 9
+#define FIELD_Z2_ROW 2
+#define FIELD_Z2_COLUMN 18
+#define FIELD_MOUSE_X_ROW 2
+#define FIELD_MOUSE_X_COLUMN 27
+#define FIELD_MOUSE_Y_ROW 2
+#define FIELD_MOUSE_Y_COLUMN 37
+#define FIELD_X_OVER_ROW 2
+#define FIELD_X_OVER_COLUMN 47
+#define FIELD_Y_OVER_ROW 2
+#define FIELD_Y_OVER_COLUMN 49
+
+#define FIELD_GUN_LATCHED_ROW 3
+#define FIELD_GUN_LATCHED_COLUMN 0
+#define FIELD_GUN_H_ROW 3
+#define FIELD_GUN_H_COLUMN 2
+#define FIELD_GUN_H_BITS 10
+#define FIELD_GUN_V_ROW 3
+#define FIELD_GUN_V_COLUMN 13
+#define FIELD_GUN_V_BITS 10
+
+// A mouse movement: its sign's cell, then the magnitude's cells.
 #define MOUSE_SIGN_COLUMN 0
 #define MOUSE_BITS_COLUMN 1
-
-#define ROW_KIND 0
-#define ROW_BUTTONS 1
-#define ROW_AXES_XY 2
-#define ROW_AXES_RL 3
-#define ROW_AXIS_Z_ID 4
-#define ROW_MOUSE 5
 
 #define COLOR_ON RGB1555(1, 31, 31, 31)
 #define COLOR_OFF RGB1555(1, 0, 0, 12)
 #define BACK_COLOR RGB1555(1, 4, 4, 4)
+#define GUN_FLASH_COLOR RGB1555(1, 31, 31, 31)
+#define BACK_SCREEN_ADDR VDP2_VRAM_ADDR(3, 0x01FFFE)
 
 static plane_layer_t layer;
 
 static void
-draw_cell(volatile uint16_t *bitmap, uint32_t column, uint32_t row, rgb1555_t color)
+draw_cell(volatile uint16_t *bitmap, uint32_t column, uint32_t grid_row, rgb1555_t color)
 {
 	uint32_t x = column * CELL_PITCH;
-	uint32_t y = GRID_TOP + row * ROW_PITCH;
+	uint32_t y = GRID_TOP + grid_row * CELL_PITCH;
 
 	for (uint32_t dy = 0; dy < CELL_SIZE; dy++) {
 		for (uint32_t dx = 0; dx < CELL_SIZE; dx++) {
@@ -56,17 +117,17 @@ draw_cell(volatile uint16_t *bitmap, uint32_t column, uint32_t row, rgb1555_t co
 }
 
 static void
-draw_bits(volatile uint16_t *bitmap, uint32_t column, uint32_t row, uint32_t value, uint32_t count)
+draw_bits(volatile uint16_t *bitmap, uint32_t column, uint32_t grid_row, uint32_t value, uint32_t count)
 {
 	for (uint32_t i = 0; i < count; i++) {
 		uint32_t bit = (count - 1) - i;
 		rgb1555_t color = (value & (1U << bit)) ? COLOR_ON : COLOR_OFF;
-		draw_cell(bitmap, column + i, row, color);
+		draw_cell(bitmap, column + i, grid_row, color);
 	}
 }
 
 static void
-draw_sign_magnitude(volatile uint16_t *bitmap, uint32_t column, uint32_t row, int32_t value)
+draw_sign_magnitude(volatile uint16_t *bitmap, uint32_t column, uint32_t grid_row, int32_t value)
 {
 	uint32_t abs_val = value < 0 ? (uint32_t)(-value) : (uint32_t)value;
 	if (abs_val > MOUSE_MAX) {
@@ -74,8 +135,46 @@ draw_sign_magnitude(volatile uint16_t *bitmap, uint32_t column, uint32_t row, in
 	}
 
 	rgb1555_t sign_color = (value < 0) ? COLOR_ON : COLOR_OFF;
-	draw_cell(bitmap, column + MOUSE_SIGN_COLUMN, row, sign_color);
-	draw_bits(bitmap, column + MOUSE_BITS_COLUMN, row, abs_val, AXIS_BITS);
+	draw_cell(bitmap, column + MOUSE_SIGN_COLUMN, grid_row, sign_color);
+	draw_bits(bitmap, column + MOUSE_BITS_COLUMN, grid_row, abs_val, AXIS_BITS);
+}
+
+// One device's panel, its rows from grid row panel * PANEL_PITCH.
+static void
+draw_panel(volatile uint16_t *bitmap, uint32_t panel, const input_device_t *dev)
+{
+	const uint32_t top = panel * PANEL_PITCH;
+
+	draw_bits(bitmap, FIELD_PORT_COLUMN, top + FIELD_PORT_ROW, dev->port, FIELD_PORT_BITS);
+	draw_bits(bitmap, FIELD_CONNECTOR_COLUMN, top + FIELD_CONNECTOR_ROW, dev->connector, FIELD_CONNECTOR_BITS);
+	draw_bits(bitmap, FIELD_KIND_COLUMN, top + FIELD_KIND_ROW, dev->kind, FIELD_KIND_BITS);
+	draw_bits(bitmap, FIELD_ID_COLUMN, top + FIELD_ID_ROW, dev->id, FIELD_ID_BITS);
+	draw_bits(bitmap, FIELD_HELD_COLUMN, top + FIELD_HELD_ROW, dev->held, FIELD_HELD_BITS);
+	draw_bits(bitmap, FIELD_LOCKS_COLUMN, top + FIELD_LOCKS_ROW, dev->locks, FIELD_LOCKS_BITS);
+	draw_bits(bitmap, FIELD_MAKE_COLUMN, top + FIELD_MAKE_ROW, dev->key_make, FIELD_FLAG_BITS);
+	draw_bits(bitmap, FIELD_BREAK_COLUMN, top + FIELD_BREAK_ROW, dev->key_break, FIELD_FLAG_BITS);
+
+	draw_bits(bitmap, FIELD_X_COLUMN, top + FIELD_X_ROW, dev->axis[INPUT_AXIS_X], AXIS_BITS);
+	draw_bits(bitmap, FIELD_Y_COLUMN, top + FIELD_Y_ROW, dev->axis[INPUT_AXIS_Y], AXIS_BITS);
+	draw_bits(bitmap, FIELD_Z_COLUMN, top + FIELD_Z_ROW, dev->axis[INPUT_AXIS_Z], AXIS_BITS);
+	draw_bits(bitmap, FIELD_R_COLUMN, top + FIELD_R_ROW, dev->axis[INPUT_AXIS_R], AXIS_BITS);
+	draw_bits(bitmap, FIELD_L_COLUMN, top + FIELD_L_ROW, dev->axis[INPUT_AXIS_L], AXIS_BITS);
+	draw_bits(bitmap, FIELD_KEY_COLUMN, top + FIELD_KEY_ROW, dev->key, FIELD_KEY_BITS);
+
+	draw_bits(bitmap, FIELD_X2_COLUMN, top + FIELD_X2_ROW, dev->axis[INPUT_AXIS_X2], AXIS_BITS);
+	draw_bits(bitmap, FIELD_Y2_COLUMN, top + FIELD_Y2_ROW, dev->axis[INPUT_AXIS_Y2], AXIS_BITS);
+	draw_bits(bitmap, FIELD_Z2_COLUMN, top + FIELD_Z2_ROW, dev->axis[INPUT_AXIS_Z2], AXIS_BITS);
+	// The movement of the last report as the device carries it. Not a sum: the emulator repeats the
+	// injected movement in every report while its field is set (system_bus.cpp _reportMouse), a mouse
+	// moving at a steady speed, so a sum would only show how many reports went by.
+	draw_sign_magnitude(bitmap, FIELD_MOUSE_X_COLUMN, top + FIELD_MOUSE_X_ROW, dev->mouse_x);
+	draw_sign_magnitude(bitmap, FIELD_MOUSE_Y_COLUMN, top + FIELD_MOUSE_Y_ROW, dev->mouse_y);
+	draw_bits(bitmap, FIELD_X_OVER_COLUMN, top + FIELD_X_OVER_ROW, dev->mouse_x_over, FIELD_FLAG_BITS);
+	draw_bits(bitmap, FIELD_Y_OVER_COLUMN, top + FIELD_Y_OVER_ROW, dev->mouse_y_over, FIELD_FLAG_BITS);
+
+	draw_bits(bitmap, FIELD_GUN_LATCHED_COLUMN, top + FIELD_GUN_LATCHED_ROW, dev->gun_latched, FIELD_FLAG_BITS);
+	draw_bits(bitmap, FIELD_GUN_H_COLUMN, top + FIELD_GUN_H_ROW, dev->gun_h, FIELD_GUN_H_BITS);
+	draw_bits(bitmap, FIELD_GUN_V_COLUMN, top + FIELD_GUN_V_ROW, dev->gun_v, FIELD_GUN_V_BITS);
 }
 
 void
@@ -83,7 +182,7 @@ user_init(void)
 {
 	vdp2_tvmd_display_res_set(VDP2_TVMD_INTERLACE_NONE, VDP2_TVMD_HORZ_NORMAL_A,
 	    VDP2_TVMD_VERT_224);
-	vdp2_scrn_back_color_set(VDP2_VRAM_ADDR(3, 0x01FFFE), BACK_COLOR);
+	vdp2_scrn_back_color_set(BACK_SCREEN_ADDR, BACK_COLOR);
 	vdp2_tvmd_display_set();
 }
 
@@ -111,9 +210,12 @@ main(void)
 
 	volatile uint16_t *bitmap = (volatile uint16_t *)(uintptr_t)plane_vram_get(&layer, VDP2_SCRN_NBG0);
 
+	// A panel after the last device: all its cells off, so a device that went away leaves nothing behind.
 	static const input_device_t neutral_device = {
 		.kind = INPUT_KIND_NONE,
 	};
+
+	uint16_t back_color = BACK_COLOR.raw;
 
 	while (true) {
 		// Janus issues the INTBACK at VBLANK-IN and the SMPC collects after VBLANK-OUT (ST-169, without
@@ -121,37 +223,24 @@ main(void)
 		// once per frame.
 		input_update();
 
-		const input_device_t *dev = input_find(1, 0);
-		if (dev == NULL) {
-			dev = &neutral_device;
+		const uint8_t count = input_count();
+		bool flash = false;
+
+		for (uint32_t panel = 0; panel < PANELS; panel++) {
+			const input_device_t *dev = (panel < count) ? input_get(panel) : &neutral_device;
+
+			draw_panel(bitmap, panel, dev);
+
+			if ((dev->kind == INPUT_KIND_GUN) && ((dev->held & INPUT_TRIGGER) != 0)) {
+				flash = true;
+			}
 		}
 
-		// Row 0: KIND
-		for (uint32_t k = 0; k < KIND_COUNT; k++) {
-			rgb1555_t color = (dev->kind == k) ? COLOR_ON : COLOR_OFF;
-			draw_cell(bitmap, k, ROW_KIND, color);
+		const rgb1555_t color = flash ? GUN_FLASH_COLOR : BACK_COLOR;
+		if (color.raw != back_color) {
+			vdp2_scrn_back_color_set(BACK_SCREEN_ADDR, color);
+			back_color = color.raw;
 		}
-
-		// Row 1: BUTTONS
-		draw_bits(bitmap, 0, ROW_BUTTONS, dev->held, BUTTON_BITS);
-
-		// Row 2: AXES X and Y
-		draw_bits(bitmap, 0, ROW_AXES_XY, dev->axis[INPUT_AXIS_X], AXIS_BITS);
-		draw_bits(bitmap, HALF_COLUMN, ROW_AXES_XY, dev->axis[INPUT_AXIS_Y], AXIS_BITS);
-
-		// Row 3: AXES R and L
-		draw_bits(bitmap, 0, ROW_AXES_RL, dev->axis[INPUT_AXIS_R], AXIS_BITS);
-		draw_bits(bitmap, HALF_COLUMN, ROW_AXES_RL, dev->axis[INPUT_AXIS_L], AXIS_BITS);
-
-		// Row 4: AXIS Z and ID
-		draw_bits(bitmap, 0, ROW_AXIS_Z_ID, dev->axis[INPUT_AXIS_Z], AXIS_BITS);
-		draw_bits(bitmap, HALF_COLUMN, ROW_AXIS_Z_ID, dev->id, AXIS_BITS);
-
-		// Row 5: MOUSE, the movement of the last report as the device carries it. Not a sum: htmlsaturn
-		// repeats the injected movement in every report while its field is set (bus.js _reportMouse1),
-		// a mouse moving at a steady speed, so a sum would only show how many reports went by.
-		draw_sign_magnitude(bitmap, 0, ROW_MOUSE, dev->mouse_x);
-		draw_sign_magnitude(bitmap, HALF_COLUMN, ROW_MOUSE, dev->mouse_y);
 
 		vdp2_sync();
 		vdp2_sync_wait();

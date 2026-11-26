@@ -511,6 +511,28 @@ extern const smpc_peripheral_port_t *smpc_peripheral_raw_port(uint8_t port);
 // when no new collection has arrived since the last call (#36).
 extern bool smpc_peripheral_process(void);
 
+// The Stunner (Virtua Gun) has no INTBACK data: in SMPC control mode its port status is PORT_STATUS_STUNNER
+// and nothing follows (Stunner bulletin). When a collection shows one, Janus switches that port to SH-2
+// direct mode at the next VBLANK-IN, in the bulletin's order (EXTEN's EXLTEN, IOSEL, DDR at 0 and PDR at 1,
+// EXLE), and asks the INTBACKs after for that port in 0-byte mode (ST-169 figure 3.8's note). Each VBLANK-IN
+// it then reads the gun: the H/V counters VDP2 latched when the gun saw the beam (TVSTAT's EXLTFG), the
+// buttons from PDR, and the bulletin's ID check; a port whose ID is no longer the Stunner's goes back to SMPC
+// control mode. With a gun on each port, EXLE goes to one port per frame ("2 Player Mode"), so each gun's
+// shot is read every other frame. Reading TVSTAT clears EXLTFG: Janus reads it through
+// vdp2_tvmd_tvstat_get(), which keeps it; a program that reads TVSTAT on its own may take a shot away.
+typedef struct smpc_peripheral_gun {
+        bool connected;
+        bool trigger;   /* held */
+        bool start;     /* held; "differs from the control pad start button" in its signal only */
+        bool latched;   /* the gun saw the beam in the frame the last VBLANK-IN closed */
+        uint16_t hcnt;  /* HCNT and VCNT of the last shot, 10 bits each (ST-058-R2): in normal */
+        uint16_t vcnt;  /* resolution the dot is hcnt >> 1. Each game calibrates them (bulletin) */
+} smpc_peripheral_gun_t;
+
+// The gun on port 1 or 2 as the last VBLANK-IN read it, or NULL when the port has none. VBLANK-IN's handler
+// rewrites it: copy it with that interrupt masked, as input_update() does, to have one frame's fields.
+extern const smpc_peripheral_gun_t *smpc_peripheral_gun_get(uint8_t port);
+
 __END_DECLS
 
 #endif /* !_JANUS_SMPC_PERIPHERAL_H_ */

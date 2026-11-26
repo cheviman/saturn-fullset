@@ -1582,6 +1582,45 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   doesn't write 32 lines. A note of a sequence (#107) is its key on: a mix of many voices can't be taken apart into
   notes reliably, and this is the chip's record, not the driver's. The native only: htmlsaturn stays as it is.
 
+- **The emulator's controller ports are the SMPC manual's and the peripheral bulletins', and Janus reads the
+  Stunner in SH-2 direct mode** (25-11-2026, #74, #36). Only the native emulator: htmlsaturn stays as it is.
+  - Each port and each connector of a SATURN 6P multitap holds a controller (`system_bus.h`): none, pad, pad3d,
+    wheel, mouse, keyboard, mission, mission6, md3, md6, gun, and 6p on a port. Port 1 starts with a pad and port
+    2 empty, as bus.js. Each kind's INTBACK bytes follow ST-169-R1 section 3.3 and the bulletins: pad 02H (table
+    3.10), wheel 13H with its 2nd byte 1 X Y Z 1 1 1 1 and its centre at 127 (Arcade Racer bulletin, table 1;
+    bus.js has 80H), mouse E3H (table 3.16), keyboard 34H with KBTYPE 000 and its 3rd byte 0 Caps Num Scroll
+    Make 1 1 Break (table 3.20), Mission Stick 15H and 19H (bulletin tables 1.1 and 2.1), Mega Drive pads E1H and
+    E2H (tables 3.14 and 3.15), the 3D pad 16H as bus.js (in no manual read). A 6P reports 16H, then its six
+    connectors, FFH when empty (table 3.21, figure 3.19). The Stunner's port reports A0H, its Mega Drive ID A with
+    no connectors, and nothing else (Stunner bulletin). //? The six-axis Mission Stick's expansion data is not
+    described and goes as 1s.
+  - The peripheral data is one stream given in batches of OREG0-31: the SMPC stops when the OREGs are full and
+    goes on at the next CONTINUE (p.49); the SR has PDL on the first batch and NPE while data remains (figure
+    3.13). A port in 0-byte mode is left out (figure 3.11). Before, port 1 and an empty port 2 went in one batch:
+    with what bus.js emulates the bytes and the SR (C0H) are the same.
+  - The Stunner in SH-2 direct mode (IOSEL): its PDR lines are bit 6 the latch input, bit 5 start, bit 4 trigger,
+    and bits 3-0 give ID A in the bulletin's ID check. When the beam reaches the line the harness aims it at
+    (`gun<port>light`), with IOSEL and EXLE set for its port, the SCU's PAD interrupt fires and, with EXTEN's
+    EXLTEN set, HCNT and VCNT latch the dot (shifted one bit) and the line and TVSTAT's EXLTFG goes to 1. //? The
+    buttons' level is not stated: 0 when pressed, as every pad on that port. //? The latch is taken at the line's
+    HBlank-IN, and the active level of bit 6 is Mednafen's.
+  - `--input` takes port 2's and the connectors' fields: prefix + slot + suffix, the slot "1", "2" or
+    "<port>_<connector>" (`pad2a`, `an1_3x`, `key2_6caps`); port 1's are bus.js's.
+  - Janus switches a port whose status is A0H to SH-2 direct mode at the next VBLANK-IN, in the bulletin's order
+    (EXTEN's EXLTEN, IOSEL, DDR 0 and PDR at 1, EXLE), and asks the INTBACKs after for that port in 0-byte mode
+    (ST-169 figure 3.8's note). Each VBLANK-IN it reads the latch, the buttons and the bulletin's ID check; a port
+    whose ID is no longer A goes back to SMPC control mode. Two guns: EXLE alternates per frame ("2 Player Mode").
+  - TVSTAT's EXLTFG clears when TVSTAT is read, so every read of it in Janus goes through
+    `vdp2_tvmd_tvstat_get()`, which keeps the flag until the gun takes it; `vdp2_tvmd_extern_latch()` (the line
+    waits of `vdp_sync`) clears EXLTEN only for its own read and puts it back, where libyaul cleared it for good.
+  - Measured: `emu/tests/smpc/peripherals.cpp`, 37 checks whose expected bytes are written from the manual's
+    tables, pass on Windows (MSVC) and Linux (g++). The traces of Sonic 3D Blast, Sega Rally Championship Plus,
+    Virtua Cop, Daytona USA and Street Fighter Alpha (1200 frames, BIOS 1.00a (U)) are byte for byte the ones of
+    the emulator before (9d3cfb5). The input sample's 14 cases pass on the native emulator on Windows and Linux;
+    each case's frame against another case's expected fails (tap2's against tap1's: 113 cells; md3 against md6: 25;
+    gun against gun2: 31), and the Stunner with its light off fails its latch's 8 cells, aimed one line lower VCNT's
+    lowest bit. input's, hello's and timing's A.BIN are the same bytes on Windows and Linux.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

@@ -1,0 +1,33 @@
+[
+ {
+  "frame": 600,
+  "set": {
+   "peripheral1": "md3",
+   "pad1a": 254,
+   "peripheral2": "6p",
+   "peripheral2_1": "mission",
+   "pad2_1a": 127,
+   "pad2_1b": 255,
+   "an2_1x": 200,
+   "an2_1y": 100,
+   "an2_1z": 30,
+   "peripheral2_2": "mission6",
+   "pad2_2a": 253,
+   "pad2_2b": 239,
+   "an2_2x": 17,
+   "an2_2y": 34,
+   "an2_2z": 51,
+   "an2_2x2": 68,
+   "an2_2y2": 85,
+   "an2_2z2": 102,
+   "peripheral2_3": "md3",
+   "pad2_3a": 254,
+   "peripheral2_4": "md6",
+   "pad2_4a": 255,
+   "pad2_4b": 63,
+   "peripheral2_6": "pad",
+   "pad2_6a": 251,
+   "pad2_6b": 127
+  }
+ }
+]

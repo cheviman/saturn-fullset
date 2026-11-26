@@ -1,0 +1,17 @@
+[
+ {
+  "frame": 600,
+  "set": {
+   "peripheral1": "md6",
+   "pad1a": 255,
+   "pad1b": 63,
+   "peripheral2": "pad3d",
+   "pad2a": 255,
+   "pad2b": 247,
+   "an2x": 32,
+   "an2y": 192,
+   "an2r": 255,
+   "an2l": 16
+  }
+ }
+]

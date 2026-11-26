@@ -8,7 +8,14 @@
    "an1x": 32,
    "an1y": 192,
    "an1r": 255,
-   "an1l": 16
+   "an1l": 16,
+   "peripheral2": "keyboard",
+   "pad2a": 247,
+   "pad2b": 255,
+   "key2": 90,
+   "key2make": true,
+   "key2caps": true,
+   "key2scroll": true
   }
  }
 ]
