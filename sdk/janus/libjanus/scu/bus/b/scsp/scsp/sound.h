@@ -3,9 +3,9 @@
  *    Description:  The mailbox between the SH-2's sound API (scsp_sound_*, scsp.h) and Janus's 68000 sound
  *                  driver (sdk/sound): where it is in sound RAM, its words, and the commands it carries.
  *                  Read by both compilers, so it holds only numbers: no types, no libc.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      23-11-2026
- *    Modified:     23-11-2026
+ *    Modified:     25-11-2026
  *    Author:       Sebastian Toyos
  *
  *    Every offset is in bytes and every field is a 16-bit word (a long where it says so), big endian as both
@@ -47,7 +47,7 @@
 #define SCSP_SOUND_ENTRY_SIZE		0x20	/* 16 words an entry */
 #define SCSP_SOUND_MAILBOX_SIZE		(SCSP_SOUND_MB_QUEUE + SCSP_SOUND_QUEUE_LENGTH * SCSP_SOUND_ENTRY_SIZE)
 
-#define SCSP_SOUND_VERSION		0x0003	/* 2: EFFECT (#108); 3: STREAM (#175) */
+#define SCSP_SOUND_VERSION		0x0004	/* 2: EFFECT (#108); 3: STREAM (#175); 4: the SONG_* commands (#107) */
 #define SCSP_SOUND_READY		0x5244	/* "RD" */
 
 /* An entry's words, from the entry's first byte. A command uses the ones it names; the driver reads no
@@ -70,6 +70,11 @@
 #define SCSP_SOUND_E_LOOP_HI		0x1A	/* STREAM: the loop start's bits 31-16 (bits 15-0 in LSA) */
 #define SCSP_SOUND_E_RING_HI		0x1C	/* STREAM: the ring's byte address in sound RAM, bits 19-16 */
 #define SCSP_SOUND_E_RING_LO		0x1E	/* STREAM: bits 15-0 */
+/* The song's commands (#107) use SA_HI and SA_LO for the song image's byte address in sound RAM (SONG_PLAY), SLOT for
+ * the slot its voice 0 plays on (SONG_PLAY), FLAGS for SCSP_SOUND_F_LOOP (SONG_PLAY), and these: */
+#define SCSP_SOUND_E_TEMPO		0x0A	/* SONG_TEMPO: the tempo, 8.8 fixed point (scsp/song.h) */
+#define SCSP_SOUND_E_TRACKS_HI		0x0A	/* SONG_TRACKS: the tracks off, a bit each, bits 31-16 */
+#define SCSP_SOUND_E_TRACKS_LO		0x0C	/* SONG_TRACKS: bits 15-0 */
 
 /* The commands. 0 is no command, so a cleared entry is never taken for one. */
 #define SCSP_SOUND_OP_PLAY		0x0001	/* key the slot on with the sample (keyed off first if it plays) */
@@ -82,6 +87,12 @@
 #define SCSP_SOUND_OP_STREAM		0x0005	/* PLAY's, for a sample longer than a slot reaches: the slot plays
 						 * the sample's ring, which the driver keeps filling from the sample
 						 * (#175) */
+#define SCSP_SOUND_OP_SONG_PLAY		0x0006	/* play a song image loaded in sound RAM (scsp/song.h): its voices
+						 * on the slots from SLOT up; a song playing stops first (#107) */
+#define SCSP_SOUND_OP_SONG_STOP		0x0007	/* stop the song: its sounding voices keyed off */
+#define SCSP_SOUND_OP_SONG_TEMPO	0x0008	/* the song's tempo, from the next tick on */
+#define SCSP_SOUND_OP_SONG_TRACKS	0x0009	/* the tracks off: their sounding voices keyed off, their notes not
+						 * keyed on until the track is on again */
 
 /* The ring a long sample plays through (#175). LSA and LEA are 16-bit counts of samples from SA (ST-077-R2 p. 37),
  * so a slot reaches 65,536 samples of a sample. Moving SA on while the slot plays can't be done at a sample: the

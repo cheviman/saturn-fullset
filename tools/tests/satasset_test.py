@@ -6,9 +6,10 @@ Description:  Test satasset against pixels this script writes: the C and header 
               tile8 and the sprite formats #129), and its usage and conversion errors; the mesh format, an OBJ
               model into libmic3d's mesh (#85), in satasset_mesh.py; a sheet of glyphs and its characters file
               into a font (#38), in satasset_font.py; a game's PO files into its strings (#38), in
-              satasset_strings.py; and for a WAV, the samples as the SCSP reads them and the pitch that plays them
-              (pcm, #84).
-Version:      0.5.0
+              satasset_strings.py; for a WAV, the samples as the SCSP reads them and the pitch that plays them
+              (pcm, #84); and a .mid with its .sf2 into a song for Janus's sound driver, its warnings for more than
+              32 voices at once and for more than the sound RAM the driver leaves (#107), in satasset_song.py.
+Version:      0.6.0
 Created:      18-11-2026
 Modified:     25-11-2026
 Author:       Sebastian Toyos
@@ -41,6 +42,7 @@ import zlib
 
 import satasset_font
 import satasset_mesh
+import satasset_song
 import satasset_strings
 
 # What satasset's files say first, for an input of this name and format.
@@ -706,6 +708,7 @@ def main():
 		fails += satasset_mesh.check(run, tmp)
 		fails += satasset_font.check(run, tmp, write_png)
 		fails += satasset_strings.check(run, tmp)
+		fails += satasset_song.check(run, tmp)
 		pcm_checks(run, tmp, fails)
 	finally:
 		shutil.rmtree(tmp, ignore_errors=True)

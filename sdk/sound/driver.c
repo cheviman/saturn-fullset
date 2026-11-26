@@ -2,11 +2,11 @@
  *    Name:         driver.c
  *    Description:  Janus's 68000 sound driver: the program the SCSP's 68EC000 runs from sound RAM. It
  *                  keys off the SCSP's slots and cuts them from the outputs, then executes the commands the SH-2's sound API puts
- *                  in the mailbox (scsp/sound.h) until the power is cut, and keeps the rings of the long samples
- *                  it streams filled (#175).
- *    Version:      0.3.0
+ *                  in the mailbox (scsp/sound.h) until the power is cut, keeps the rings of the long samples
+ *                  it streams filled (#175), and plays a song's key ons and offs on the SCSP's timer A (#107).
+ *    Version:      0.4.0
  *    Created:      23-11-2026
- *    Modified:     23-11-2026
+ *    Modified:     25-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -15,6 +15,7 @@
 
 #include "slot.h"
 #include <scsp/sound.h>
+#include <scsp/song.h>
 
 void start(void) __attribute__((noreturn));
 
@@ -206,40 +207,48 @@ stream_fill_finish(stream_t *s)
 		stream_fill_step(s);
 }
 
-/* Key the slot on with SA, LSA, LEA and LPCTL as given, and the rest from the entry (PLAY's and STREAM's). */
+/* Key the slot on with its registers as given, its control word last: the key on starts the slot from what they
+ * hold then (ST-077-R2 p. 25, Figure 4.2, for the words). control holds LPCTL and PCM8B; SA's high bits and KYONB are
+ * added here. PLAY's, STREAM's and the song's (#107). */
 static void
-slot_start(uint16_t slot, const volatile uint16_t *entry, uint32_t sa, uint16_t lsa, uint16_t lea, uint16_t lpctl)
+slot_key_on(uint16_t slot, uint32_t sa, uint16_t control, uint16_t lsa, uint16_t lea, uint16_t eg_attack,
+	uint16_t eg_release, uint16_t tl, uint16_t pitch, uint16_t dipan)
 {
 	/* Key the slot off first if it plays (ST-077-R2 p. 35: a key on while the slot is already on is
 	 * ignored). */
 	if (shadow[slot] & SCSP_KYONB)
 		key_off(slot);
 
-	/* The slot's registers, and its control word last: the key on starts the slot from what they hold
-	 * then (ST-077-R2 p. 25, Figure 4.2, for the words). */
 	SCSP_SLOT_REG(slot, SCSP_SLOT_SA_LO) = sa & SA_LO_MASK;
 	SCSP_SLOT_REG(slot, SCSP_SLOT_LSA) = lsa;
 	SCSP_SLOT_REG(slot, SCSP_SLOT_LEA) = lea;
-	SCSP_SLOT_REG(slot, SCSP_SLOT_EG_ATTACK) = SCSP_EG_FASTEST & SCSP_AR_MASK;
-	SCSP_SLOT_REG(slot, SCSP_SLOT_EG_RELEASE) = SCSP_EG_FASTEST & SCSP_RR_MASK;
-	SCSP_SLOT_REG(slot, SCSP_SLOT_LEVEL) = entry[SCSP_SOUND_E_LEVEL / 2] & SCSP_TL_MASK;
+	SCSP_SLOT_REG(slot, SCSP_SLOT_EG_ATTACK) = eg_attack;
+	SCSP_SLOT_REG(slot, SCSP_SLOT_EG_RELEASE) = eg_release;
+	SCSP_SLOT_REG(slot, SCSP_SLOT_LEVEL) = tl & SCSP_TL_MASK;
 	SCSP_SLOT_REG(slot, SCSP_SLOT_MOD) = 0;
 	SCSP_SLOT_REG(slot, SCSP_SLOT_LFO) = 0;
 	SCSP_SLOT_REG(slot, SCSP_SLOT_DSP_SEND) = 0;
-	SCSP_SLOT_REG(slot, SCSP_SLOT_PITCH) = ((entry[SCSP_SOUND_E_OCT / 2] & SCSP_OCT_MASK) << SCSP_OCT_SHIFT)
-		| (entry[SCSP_SOUND_E_FNS / 2] & SCSP_FNS_MASK);
+	SCSP_SLOT_REG(slot, SCSP_SLOT_PITCH) = pitch;
 	direct_set(slot, SCSP_DIRECT_SLOT_MASK, (SCSP_DISDL_FULL << SCSP_DISDL_SHIFT)
-		| ((entry[SCSP_SOUND_E_PAN / 2] & SCSP_DIPAN_MASK) << SCSP_DIPAN_SHIFT));
+		| ((dipan & SCSP_DIPAN_MASK) << SCSP_DIPAN_SHIFT));
 
 	/* The control word: KYONB, LPCTL, PCM8B, and the sample's high bits (ST-077-R2 p. 35-38). */
-	const uint16_t flags = entry[SCSP_SOUND_E_FLAGS / 2];
-	uint16_t sa_hi = (sa >> SA_HI_SHIFT) & SCSP_SA_HI_MASK;
-	shadow[slot] = SCSP_KYONB
-		| (lpctl << SCSP_LPCTL_SHIFT)
-		| ((flags & SCSP_SOUND_F_PCM8B) ? SCSP_PCM8B : 0)
-		| sa_hi;
+	shadow[slot] = SCSP_KYONB | control | ((sa >> SA_HI_SHIFT) & SCSP_SA_HI_MASK);
 	SCSP_SLOT_REG(slot, SCSP_SLOT_CONTROL) = shadow[slot];
 	SCSP_SLOT_REG(slot, SCSP_SLOT_CONTROL) = shadow[slot] | SCSP_KYONEX;
+}
+
+/* Key the slot on with SA, LSA, LEA and LPCTL as given, and the rest from the entry (PLAY's and STREAM's): the
+ * fastest attack and release, so a sample sounds at its TL until it is keyed off or ends (slot.h). */
+static void
+slot_start(uint16_t slot, const volatile uint16_t *entry, uint32_t sa, uint16_t lsa, uint16_t lea, uint16_t lpctl)
+{
+	const uint16_t flags = entry[SCSP_SOUND_E_FLAGS / 2];
+
+	slot_key_on(slot, sa, (lpctl << SCSP_LPCTL_SHIFT) | ((flags & SCSP_SOUND_F_PCM8B) ? SCSP_PCM8B : 0), lsa, lea,
+		SCSP_EG_FASTEST & SCSP_AR_MASK, SCSP_EG_FASTEST & SCSP_RR_MASK, entry[SCSP_SOUND_E_LEVEL / 2],
+		((entry[SCSP_SOUND_E_OCT / 2] & SCSP_OCT_MASK) << SCSP_OCT_SHIFT) | (entry[SCSP_SOUND_E_FNS / 2] & SCSP_FNS_MASK),
+		entry[SCSP_SOUND_E_PAN / 2]);
 }
 
 /* The slot's stream ends: the driver stops filling its ring. The slot itself is left as it is. */
@@ -277,6 +286,214 @@ stream_service(uint16_t slot)
 		key_off(slot);
 		stream_stop(slot);
 	}
+}
+
+/* The song (#107): the image (scsp/song.h) the SH-2 copied into sound RAM, its events executed at the ticks of timer A
+ * (start()). One song at a time; its voices are the slots from the play's first up.
+ *
+ * A word at a sound RAM byte address: the 68000 addresses sound RAM from 0 (scsp/sound.h). */
+static inline uint16_t
+song_word(uint32_t a)
+{
+	return *(const volatile uint16_t *)(uintptr_t)a;
+}
+
+/* A long at a sound RAM byte address: two words, the high one first, as the mailbox's (scsp/song.h). */
+static inline uint32_t
+song_long(uint32_t a)
+{
+	return ((uint32_t)song_word(a) << SA_HI_SHIFT) | song_word(a + 2);
+}
+
+/* Each voice's owner is the track whose note it plays: a KEY_OFF keys the voice off only for that track, so a track
+ * turned off and on again doesn't cut a note another track started since. SONG_OWNER_NONE: it plays no note. */
+#define SONG_OWNER_NONE		0xFF
+
+static uint32_t song_base;
+static uint32_t song_events;
+static uint32_t song_next;
+static int32_t song_wait;	/* 1/256 of a sample at the tempo as written: the time left before the event at song_next */
+static uint32_t song_tracks_off;
+static uint16_t song_first;
+static uint16_t song_voices;
+static uint16_t song_tempo;
+static uint16_t song_loop;
+static uint16_t song_active;
+static uint8_t song_owner[SCSP_SONG_VOICES_MAX];
+
+static void
+song_init(void)
+{
+	song_active = 0;
+	song_tempo = SCSP_SONG_TEMPO_AS_WRITTEN;
+	song_tracks_off = 0;
+	for (uint16_t v = 0; v < SCSP_SONG_VOICES_MAX; v++)
+		song_owner[v] = SONG_OWNER_NONE;
+}
+
+/* Key off every voice that plays a note: the song stops or another starts. */
+static void
+song_key_off_voices(void)
+{
+	for (uint16_t v = 0; v < song_voices; v++) {
+		if (song_owner[v] != SONG_OWNER_NONE) {
+			key_off(song_first + v);
+			song_owner[v] = SONG_OWNER_NONE;
+		}
+	}
+}
+
+/* Execute every event due: those whose time the ticks have reached. */
+static void
+song_execute(void)
+{
+	while (song_active && song_wait <= 0) {
+		const uint16_t w = song_word(song_next + SCSP_SONG_E_OP);
+		const uint16_t op = (w >> SCSP_SONG_OP_SHIFT) & SCSP_SONG_OP_MASK;
+		const uint16_t track = (w >> SCSP_SONG_TRACK_SHIFT) & SCSP_SONG_TRACK_MASK;
+		const uint16_t voice = w & SCSP_SONG_VOICE_MASK;
+
+		switch (op) {
+		case SCSP_SONG_OP_KEY_ON: {
+			if (voice < song_voices && !(song_tracks_off & ((uint32_t)1 << track))) {
+				const uint32_t zone = song_base + song_long(song_base + SCSP_SONG_H_ZONES)
+					+ (uint32_t)song_word(song_next + SCSP_SONG_E_ZONE) * SCSP_SONG_ZONE_SIZE;
+				const uint32_t sa = song_base + song_long(zone + SCSP_SONG_Z_SA);
+				const uint16_t control = song_word(zone + SCSP_SONG_Z_CONTROL);
+				const uint16_t lsa = song_word(zone + SCSP_SONG_Z_LSA);
+				const uint16_t lea = song_word(zone + SCSP_SONG_Z_LEA);
+				const uint16_t eg_attack = song_word(zone + SCSP_SONG_Z_EG_ATTACK);
+				const uint16_t eg_release = song_word(zone + SCSP_SONG_Z_EG_RELEASE);
+				const uint16_t level = song_word(song_next + SCSP_SONG_E_LEVEL);
+				const uint16_t pitch = song_word(song_next + SCSP_SONG_E_PITCH);
+				const uint16_t slot = song_first + voice;
+
+				/* A stream on the slot ends: the song takes it (scsp.h: the song's slots are its own). */
+				stream_stop(slot);
+				slot_key_on(slot, sa, control, lsa, lea, eg_attack, eg_release,
+					level >> SCSP_SONG_TL_SHIFT, pitch, level & SCSP_SONG_DIPAN_MASK);
+				song_owner[voice] = track;
+			}
+			song_next += SCSP_SONG_KEY_ON_SIZE;
+			break;
+		}
+
+		case SCSP_SONG_OP_KEY_OFF:
+			if (voice < song_voices && song_owner[voice] == track) {
+				key_off(song_first + voice);
+				song_owner[voice] = SONG_OWNER_NONE;
+			}
+			song_next += SCSP_SONG_EVENT_SIZE;
+			break;
+
+		case SCSP_SONG_OP_WAIT:
+			song_next += SCSP_SONG_EVENT_SIZE;
+			break;
+
+		case SCSP_SONG_OP_END:
+			if (song_loop) {
+				song_next = song_events;
+			} else {
+				song_key_off_voices();
+				song_active = 0;
+				return;
+			}
+			break;
+
+		default:
+			/* The image is not one this driver plays: stop it as without loop. */
+			song_key_off_voices();
+			song_active = 0;
+			return;
+		}
+
+		song_wait += (int32_t)song_word(song_next + SCSP_SONG_E_DELTA) << SCSP_SONG_TEMPO_SHIFT;
+	}
+}
+
+static bool
+song_command(uint16_t op, const volatile uint16_t *entry)
+{
+	switch (op) {
+	case SCSP_SOUND_OP_SONG_PLAY: {
+		const uint32_t base = ((uint32_t)entry[SCSP_SOUND_E_SA_HI / 2] << SA_HI_SHIFT)
+			| entry[SCSP_SOUND_E_SA_LO / 2];
+		const uint16_t first = entry[SCSP_SOUND_E_SLOT / 2];
+		const uint16_t voices = song_word(base + SCSP_SONG_H_VOICES);
+		const uint16_t tracks = song_word(base + SCSP_SONG_H_TRACKS);
+
+		if (base & 1 || song_word(base + SCSP_SONG_H_MAGIC) != SCSP_SONG_MAGIC
+			|| song_word(base + SCSP_SONG_H_FORMAT) != SCSP_SONG_FORMAT
+			|| voices == 0 || voices > SCSP_SONG_VOICES_MAX
+			|| tracks == 0 || tracks > SCSP_SONG_TRACKS_MAX
+			|| first + voices > SCSP_SLOT_COUNT)
+			return false;
+
+		song_key_off_voices();
+
+		song_base = base;
+		song_events = base + song_long(base + SCSP_SONG_H_EVENTS);
+		song_next = song_events;
+		song_first = first;
+		song_voices = voices;
+		song_loop = entry[SCSP_SOUND_E_FLAGS / 2] & SCSP_SOUND_F_LOOP;
+		song_tempo = SCSP_SONG_TEMPO_AS_WRITTEN;
+		song_tracks_off = 0;
+		for (uint16_t v = 0; v < SCSP_SONG_VOICES_MAX; v++)
+			song_owner[v] = SONG_OWNER_NONE;
+		song_wait = (int32_t)song_word(song_next + SCSP_SONG_E_DELTA) << SCSP_SONG_TEMPO_SHIFT;
+		/* Clear timer A's request so the first tick is one that comes after the play (ST-077-R2 p. 96). */
+		SCSP_REG(SCSP_SCIRE) = SCSP_INT_TIMER_A;
+		song_active = 1;
+		return true;
+	}
+
+	case SCSP_SOUND_OP_SONG_STOP:
+		song_key_off_voices();
+		song_active = 0;
+		return true;
+
+	case SCSP_SOUND_OP_SONG_TEMPO: {
+		const uint16_t tempo = entry[SCSP_SOUND_E_TEMPO / 2];
+		if (tempo == 0)
+			return false;
+		song_tempo = tempo;
+		return true;
+	}
+
+	case SCSP_SOUND_OP_SONG_TRACKS: {
+		const uint32_t off = ((uint32_t)entry[SCSP_SOUND_E_TRACKS_HI / 2] << SA_HI_SHIFT)
+			| entry[SCSP_SOUND_E_TRACKS_LO / 2];
+		song_tracks_off = off;
+		for (uint16_t v = 0; v < song_voices; v++) {
+			if (song_owner[v] != SONG_OWNER_NONE && (off & ((uint32_t)1 << song_owner[v]))) {
+				key_off(song_first + v);
+				song_owner[v] = SONG_OWNER_NONE;
+			}
+		}
+		return true;
+	}
+
+	default:
+		return false;
+	}
+}
+
+/* At a tick of timer A, every 256 samples (scsp/song.h): the events due, then the tick's time off the wait, scaled by
+ * the tempo. The request is polled, so a tick is lost if the loop takes longer than a tick to come back here;
+ * //? the 68000's loop time with streams and many key ons at once isn't measured on the console (#1-#3). */
+static void
+song_service(void)
+{
+	if (!song_active)
+		return;
+	if (!(SCSP_REG(SCSP_SCIPD) & SCSP_INT_TIMER_A))
+		return;
+
+	SCSP_REG(SCSP_SCIRE) = SCSP_INT_TIMER_A;
+	song_execute();
+	if (song_active)
+		song_wait -= (int32_t)SCSP_SONG_TICK_SAMPLES * song_tempo;
 }
 
 /* Execute one entry of the queue (scsp/sound.h): true if it was executed, false if it was refused. */
@@ -377,6 +594,12 @@ execute(const volatile uint16_t *entry)
 		return true;
 	}
 
+	case SCSP_SOUND_OP_SONG_PLAY:
+	case SCSP_SOUND_OP_SONG_STOP:
+	case SCSP_SOUND_OP_SONG_TEMPO:
+	case SCSP_SOUND_OP_SONG_TRACKS:
+		return song_command(op, entry);
+
 	default:
 		return false;
 	}
@@ -415,6 +638,12 @@ start(void)
 		streams[slot].fill = FILL_NONE;
 	}
 	active_mask = 0;
+
+	/* The song's clock (#107): timer A counting every sample from 0, never reloaded, so its interrupt request comes
+	 * every 256 samples (scsp/song.h). Its request in SCIPD is polled, not taken: SCIEB is left as it is and the
+	 * 68000 keeps the interrupt mask its reset set. */
+	SCSP_REG(SCSP_TIMER_A) = 0 << SCSP_TACTL_SHIFT;
+	song_init();
 
 	/* Tell the SH-2 the driver is ready (scsp/sound.h). */
 	mailbox[SCSP_SOUND_MB_READY / 2] = SCSP_SOUND_READY;
@@ -455,5 +684,8 @@ start(void)
 					stream_service(slot);
 			}
 		}
+
+		/* The song: its events due at a tick of timer A. */
+		song_service();
 	}
 }

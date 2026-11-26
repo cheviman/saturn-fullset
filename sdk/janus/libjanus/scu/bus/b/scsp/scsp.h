@@ -9,7 +9,8 @@
  *    The sound API (#106): Sebastian Toyos, 23-11-2026. The SH-2's side of Janus's 68000 sound driver
  *    (sdk/sound): it loads the driver into sound RAM and starts the 68000, copies samples after it, and
  *    sends it commands through the mailbox in sound RAM (scsp/sound.h). The SH-2 writes no slot register:
- *    the driver does. A sample longer than a slot reaches plays through a ring (#175, 23-11-2026).
+ *    the driver does. A sample longer than a slot reaches plays through a ring (#175, 23-11-2026). A song, a .mid and
+ *    its .sf2 that satasset's song format converted, plays on the driver's clock (#107, 25-11-2026).
  *
  *    A program that calls scsp_sound_init() embeds the driver with saturn_add_sound_driver(<program>)
  *    (sdk/cmake/saturn_m68k.cmake); without it the link stops at janus_sound_driver_m68k.
@@ -24,6 +25,7 @@
 #include <stdint.h>
 
 #include <scsp/sound.h>
+#include <scsp/song.h>
 
 __BEGIN_DECLS
 
@@ -99,6 +101,39 @@ int32_t scsp_sound_level_set(uint8_t slot, uint8_t level, uint8_t pan);
 #define SCSP_SOUND_CDDA_PAN_LEFT	0x1F	/* the left at 0 dB, nothing on the right (Table 4.30) */
 #define SCSP_SOUND_CDDA_PAN_RIGHT	0x0F	/* the right at 0 dB, nothing on the left (Table 4.30) */
 int32_t scsp_sound_cdda_level_set(uint8_t channel, uint8_t level, uint8_t pan);
+
+/* A song (#107): the image satasset's song format writes from a .mid and its .sf2 (saturn_add_asset(<program> <file.mid>
+ * FORMAT song SOUNDFONT <file.sf2>), copied into sound RAM, the samples its notes play inside it. The tool resolved
+ * every note (its sample, pitch, level, place and voice); the driver keys the voices on and off at the notes' times on
+ * the SCSP's timer A, up to a tick (SCSP_SONG_TICK_SAMPLES samples, 5.8 ms) late. One song plays at a time. */
+typedef struct scsp_sound_song {
+	uint32_t address;	/* byte address in sound RAM, even */
+	uint32_t size;		/* bytes */
+	uint16_t voices;	/* the slots it plays on at once: voice v on the play's first slot + v */
+	uint16_t tracks;	/* the .mid's tracks: bit t of scsp_sound_song_tracks_set()'s mask is track t */
+} scsp_sound_song_t;
+
+/* Copies the image (size bytes, 2-aligned, as satasset writes it) into sound RAM after what was loaded before, and
+ * fills song. SCSP_SOUND_ERROR_ARGUMENT for an image that is not a song this driver plays (its magic, format, size or
+ * voices), SCSP_SOUND_ERROR_NO_ROOM when it doesn't fit: nothing is copied or taken. */
+int32_t scsp_sound_song_load(scsp_sound_song_t *song, const void *image, uint32_t size);
+
+/* Queues the song's play on the slots from first_slot up (first_slot + voices at most 32: SCSP_SOUND_ERROR_ARGUMENT
+ * otherwise): the song playing stops, and this one starts at the driver's next tick, at the tempo as written and with
+ * every track on. With loop it starts over at its end (the .mid's last end of track); without, it stops there. The
+ * song's slots are its own while it plays: a PLAY, a STREAM or another command on them cuts its notes. */
+int32_t scsp_sound_song_play(const scsp_sound_song_t *song, uint8_t first_slot, bool loop);
+
+/* Queues the song's stop: its sounding notes keyed off (their envelopes release). */
+int32_t scsp_sound_song_stop(void);
+
+/* Queues the song's tempo, a factor on its times, 8.8 fixed point: SCSP_SONG_TEMPO_AS_WRITTEN (0x0100) the .mid's own,
+ * 0x0200 twice as fast, 0x0080 half; from the driver's next tick on. 0 is SCSP_SOUND_ERROR_ARGUMENT. */
+int32_t scsp_sound_song_tempo_set(uint16_t tempo);
+
+/* Queues which tracks are off, a bit each (bit t, the .mid's track t): their sounding notes are keyed off and their
+ * notes don't key on until the track is on again; a track turned on plays from its next note. */
+int32_t scsp_sound_song_tracks_set(uint32_t off);
 
 /* The commands the driver has executed since scsp_sound_init(), modulo 65536 (the mailbox's DONE). */
 uint16_t scsp_sound_done_get(void);

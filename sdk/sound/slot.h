@@ -2,9 +2,9 @@
  *    Name:         slot.h
  *    Description:  The SCSP registers Janus's 68000 sound driver writes, as the 68000 addresses them: the
  *                  slots' words and bits it uses, and the common control register.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      23-11-2026
- *    Modified:     23-11-2026
+ *    Modified:     25-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The names are the manual's (SCSP User's Manual ST-077-R2). Its Figure 4.2 (p. 25), the slot registers'
@@ -91,6 +91,22 @@
 #define SCSP_MSLC_SHIFT			11
 #define SCSP_CA_SHIFT			7
 #define SCSP_CA_MASK			0x000F
+
+/* Timer A at $418 (ST-077-R2 p. 92-94, Tables 4.33 and 4.36-4.37): TACTL in bits 10-8, the prescaler (0: the count
+ * goes up every sample), and TIMA in bits 7-0, the count, an 8-bit up counter that requests its interrupt each time it
+ * reaches FFH. //? The bit positions: the register map (p. 28-29, Figure 4.3) is a drawing whose columns our copy lost
+ * ("TACTL[2:0] TIMA[7:0]" on the word at $418); TACTL in the high byte's low bits and TIMA in the low byte are the
+ * native emulator's (SystemBus::scspTick, from htmlsaturn). The song (#107) checks them: a timer that ticks at
+ * another rate moves every note. */
+#define SCSP_TIMER_A			0x418
+#define SCSP_TACTL_SHIFT		8
+
+/* The sound CPU's interrupt requests (ST-077-R2 p. 96-97, Figure 4.63 and Table 4.38): SCIPD at $420 shows them
+ * whether SCIEB enables them or not, and writing a 1 to a bit of SCIRE at $422 clears it. The driver enables no
+ * interrupt (the 68000 keeps the mask its reset set) and polls SCIPD. */
+#define SCSP_SCIPD			0x420
+#define SCSP_SCIRE			0x422
+#define SCSP_INT_TIMER_A		(1 << 6)	/* Table 4.38: bit 6, timer A */
 
 /* The common control register at $400 (ST-077-R2 p. 28-29, Figure 4.3): MEM4MB and MVOL. The SH-2 API writes
  * it before it loads the driver (MEM4MB must be 1 before anything goes into sound memory, p. 5). */
