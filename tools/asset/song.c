@@ -175,8 +175,13 @@ be32_read(const uint8_t *p)
 static uint32_t
 event_bytes(uint32_t delta, uint8_t op)
 {
-	return (delta / (SCSP_SONG_DELTA_MAX + 1)) * SCSP_SONG_EVENT_SIZE
-		+ (op == SCSP_SONG_OP_KEY_ON ? SCSP_SONG_KEY_ON_SIZE : SCSP_SONG_EVENT_SIZE);
+	uint32_t size = SCSP_SONG_EVENT_SIZE;
+	if (op == SCSP_SONG_OP_KEY_ON) {
+		size = SCSP_SONG_KEY_ON_SIZE;
+	} else if (op == SCSP_SONG_OP_PITCH || op == SCSP_SONG_OP_LEVEL) {
+		size = SCSP_SONG_CHANGE_SIZE;
+	}
+	return (delta / (SCSP_SONG_DELTA_MAX + 1)) * SCSP_SONG_EVENT_SIZE + size;
 }
 
 // Writes an event's delta, with a WAIT before it for each SCSP_SONG_DELTA_MAX it holds past the first, and its op
@@ -276,6 +281,9 @@ song_image(const Song *song, const Sf2 *sf2, uint8_t **image, uint32_t *size)
 			be16(ep + SCSP_SONG_E_PITCH, e->pitch);
 			be16(ep + SCSP_SONG_E_LEVEL, e->level);
 			ep += SCSP_SONG_KEY_ON_SIZE;
+		} else if (e->op == SCSP_SONG_OP_PITCH || e->op == SCSP_SONG_OP_LEVEL) {
+			be16(ep + SCSP_SONG_E_VALUE, e->op == SCSP_SONG_OP_PITCH ? e->pitch : e->level);
+			ep += SCSP_SONG_CHANGE_SIZE;
 		} else {
 			ep += SCSP_SONG_EVENT_SIZE;
 		}
@@ -487,10 +495,10 @@ song_main(int argc, char **argv)
 		}
 		fprintf(stderr, "\n");
 	}
-	if (song.pitch_bends + song.controllers + song.pressures > 0) {
-		fprintf(stderr, "satasset: %s: warning: the .mid's %u pitch bends, %u controller changes (other "
-			"than 0, 7, 10 and 11) and %u pressure events are not carried\n", mid_path,
-			(unsigned)song.pitch_bends, (unsigned)song.controllers, (unsigned)song.pressures);
+	if (song.controllers + song.pressures > 0) {
+		fprintf(stderr, "satasset: %s: warning: the .mid's %u controller changes (other than 0, 6, 7, 10, 11, 38, "
+			"64, 100 and 101) and %u pressure events are not carried\n", mid_path, (unsigned)song.controllers,
+			(unsigned)song.pressures);
 	}
 
 	// The generated files.

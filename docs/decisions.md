@@ -1618,6 +1618,11 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   while it is released are ignored (ST-077-R2 p. 35, Figure 4.8) and write nothing, so a KYONEX that keys one slot
   doesn't write 32 lines. A note of a sequence (#107) is its key on: a mix of many voices can't be taken apart into
   notes reliably, and this is the chip's record, not the driver's. The native only: htmlsaturn stays as it is.
+  Since #203 (26-11-2026) the record has a third kind, `set`: a write of a sounding slot's (keyed on, not released)
+  $0C (TL), $10 (OCT, FNS) or $16 (DISDL, DIPAN) word, the words as they are after it, so a pitch bend or a fade is
+  seen on the notes it reaches. A key on's own writes come before its KYONEX, while the slot is released, and write
+  none. The BIOS writes one at boot (slot 0's $16, frame 90, its sound's level right after its key on), so every
+  run's record has it.
 - **A song is resolved by the tool: the 68000 only keys voices on and off at their times** (25-11-2026, #107).
   satasset's song format reads a .mid and its .sf2 and writes the song image (scsp/song.h) with everything a note
   needs worked out: its zones by the channel's bank and program, the key and the velocity (the SoundFont 2.01
@@ -1648,9 +1653,20 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - A zone with a loop keeps its points to the loop end, the point at LEA replaced by the loop start's (p. 38: the
     data at LSA and LEA are the same); sampleModes 3 (loop, then the rest after the key off) plays as a loop (//?).
   - Not carried, and said by the tool: the .sf2's envelopes, filters, LFOs and effects (AR and RR stay the fastest,
-    as a PCM play's: the manual gives no time for the SCSP's rates, #202), pitch bends, controllers other than bank
-    select, volume, pan and expression, and pressure; a controller changes the notes keyed on after it, not the
-    sounding ones (#203).
+    as a PCM play's: the manual gives no time for the SCSP's rates, #202), controllers other than bank select, data
+    entry (6, 38), volume, pan, expression, the sustain pedal and RPN select (100, 101), and pressure; modulation
+    (CC 1) among them, which would need the slot's LFO.
+  - What changes a sounding note is worked out by the tool too (26-11-2026, #203), as events the driver writes into
+    the voice's slot (format 2, PITCH and LEVEL): a pitch bend gives every voice sounding a note of that channel its
+    new OCT/FNS, the note's pitch plus (bend - 8192) / 8192 of the channel's range in cents (General MIDI's 2
+    semitones until RPN 0 sets one: RPN MSB and LSB 0, then data entry, its MSB the semitones and its LSB the
+    cents); a volume, expression or pan change gives them their new TL and DIPAN by the rule above. A change is
+    written only when the word differs from the voice's, and reaches a voice only while it still sounds that note:
+    at one time the key offs go first, then the key ons, then the changes, so a voice another note takes at that
+    time is not changed, and a change at the time its note ends doesn't reach it (the release is the fastest, #202,
+    so it would not be heard; the test song has two, a pan and a volume on the tick their chord and note end). The sustain pedal (CC 64, down from 64) moves the key off of a note released while it is
+    down to the pedal's release. The driver writes a PITCH's word to $10 and a LEVEL's TL to $0C and DIPAN to $16 (as
+    a key on does), for a voice its track still owns, so a track turned off changes nothing.
 
 - **The emulator's controller ports are the SMPC manual's and the peripheral bulletins', and Janus reads the
   Stunner in SH-2 direct mode** (25-11-2026, #74, #36). Only the native emulator: htmlsaturn stays as it is.
