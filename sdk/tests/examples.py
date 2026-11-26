@@ -30,6 +30,8 @@ difference in its Janus API column:
                         link picolibc with libjanus between GCC's start files, as janus-main.specs does,
                         and the script INCLUDEs Janus's thread-local fragments (ldscripts/janus-tls.x
                         before .bss, janus-tls-blocks.x in it), as sdk/README.md says
+    #189                gamemath's stdout: its own, a picolibc FILE whose put writes Mednafen's debug
+                        port, in place of libyaul's stdout's write function, which picolibc's FILE lacks
 
 What the table says of each example:
     built               it built, down to its disc image
@@ -67,8 +69,8 @@ LINK_EXT = (".specs", ".x")
 # that is exactly the call is removed, so any other form of the call still fails to compile and gets seen.
 # Each entry is (issue, pattern over the file's bytes, what replaces it, what was changed). #48's adds a line
 # instead: <malloc.h> before the <stdlib.h> of a file that calls memalign after it (fibers). #188's change a
-# program's own specs and linker scripts, each matched exactly as upstream has it, so another form fails to
-# build and gets seen.
+# program's own specs and linker scripts, and #189's replaces a whole function, each matched exactly as
+# upstream has it, so another form fails to build and gets seen.
 JANUS_API = [
 	("#97", re.compile(rb"^[ \t]*smpc_peripheral_intback_issue\(\);[ \t]*\r?\n", re.M), b"",
 		"smpc_peripheral_intback_issue() dropped: Janus sends the INTBACK itself in VBLANK-IN"),
@@ -109,15 +111,35 @@ JANUS_API = [
 	("#188", re.compile(rb"^(      libgcc\.a\(\.data \.data\.\* \.gnu\.linkonce\.d\.\* \.sdata \.sdata\.\* "
 		rb"\.gnu\.linkonce\.s\.\*\)\r?\n)", re.M), rb"\1      *(.got.plt .got)\n",
 		"own script places crti's GOT with its data, as janus.x does"),
+	# #189: gamemath sends printf to Mednafen's debug port through libyaul's stdout's write function; picolibc's
+	# FILE writes a character at a time (put), and a program gives its own stdout, as Janus's weak one allows
+	# (libc/stdio/stdio.c) and as libjanus's mednafen-debug dbgio device writes the port. The function is
+	# replaced whole, matched exactly, so any other form of it still fails to compile and gets seen.
+	("#189", re.compile(rb"^static size_t _file_write\(FILE\*, const uint8_t\* s, size_t l\) \{\r?\n"
+		rb"  for \(uint32_t i = 0; i < l; i\+\+\) \{\r?\n"
+		rb"    MEMORY_WRITE\(8, CS0\(0x00100001\), s\[i\]\);\r?\n"
+		rb"  \}\r?\n\r?\n"
+		rb"  return l;\r?\n"
+		rb"\}\r?\n", re.M),
+		b"static int _file_put(char ch, FILE*) {\n"
+		b"  MEMORY_WRITE(8, CS0(0x00100001), ch);\n"
+		b"\n"
+		b"  return (unsigned char)ch;\n"
+		b"}\n"
+		b"\n"
+		b"static FILE _file = FDEV_SETUP_STREAM(_file_put, NULL, NULL, _FDEV_SETUP_WRITE);\n"
+		b"\n"
+		b"extern \"C\" FILE* const stdout = &_file;\n",
+		"its own stdout, a picolibc FILE whose put writes Mednafen's debug port"),
+	("#189", re.compile(rb"^[ \t]*__stdout_FILE\.write = _file_write;[ \t]*\r?\n", re.M), b"",
+		"libyaul's stdout's write function no longer set: picolibc's FILE has none"),
 ]
 
 # Each entry is a failure whose cause is understood and has its own issue: name -> (issue, a piece of text
-# its log has). Empty from #98 (a C++ program links with gcc, 21-11-2026) to #48's picolibc (24-11-2026), when a
-# program with its own specs or linker script linked no libc and had no thread-local blocks (#188, ported since)
-# and gamemath set libyaul's own stdout's write function, which picolibc's FILE doesn't have (#189).
-KNOWN = {
-	"gamemath": ("#189", "'__stdout_FILE' was not declared in this scope"),
-}
+# its log has). Empty from #98 (a C++ program links with gcc, 21-11-2026) to #48's picolibc (24-11-2026), and
+# again since 26-11-2026, when the port gave the programs with their own specs and scripts picolibc and the
+# thread-local blocks (#188) and gamemath its own stdout (#189).
+KNOWN = {}
 
 # A Makefile that stops make on its first line, outside any ifeq: upstream turned the example off
 # (fileserver and scu-timers, whose APIs libyaul no longer has), and libyaul's own build stops there too.
