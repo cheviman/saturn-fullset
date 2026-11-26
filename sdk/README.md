@@ -619,6 +619,12 @@ and the conversions exact; `--control slot` expects the loops without their dela
 case. It needs the native emulator (#172); htmlsaturn counts no slot's states and fails it. libmic3d's test (#109)
 prints the master's and the slave's time for its frame with the same counters.
 
+A field's length in master SH-2 cycles, for the console (#197): [`tests/field_length`](tests/field_length) sums the
+FRT at phi/32 over 600 VBLANK-INs in 320 mode and shows the cycles a field takes on the screen (and sends them
+through stdout). Built as a project (`cmake -S sdk/tests/field_length ...`, its CMakeLists.txt says how), its disc is
+for a console, NTSC or PAL by its BIOS; there is no check against the native yet, whose field is a constant it was
+given and whose CPU runs a little past each of its segments (#197).
+
 ```
 python3 sdk/tests/frt_perf.py build/sdk
 python3 sdk/tests/frt_perf.py build/sdk --control slot
