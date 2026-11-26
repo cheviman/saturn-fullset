@@ -5,7 +5,7 @@ the same on Windows, Linux and macOS, and the build of a game needs no shell.
 
 | tool | what | replaces |
 |---|---|---|
-| `satdisc iso <cd-dir> <IP.BIN> <out-dir> <name>` | the disc image (ISO 9660 level 1, IP.BIN in the system area) | libyaul's `make-iso` (a shell script around xorriso) |
+| `satdisc iso <cd-dir> <IP.BIN> <out-dir> <name>` | the disc image (ISO 9660 level 1, IP.BIN in the system area; folders, and names that aren't 8.3 in a Joliet tree, #195) | libyaul's `make-iso` (a shell script around xorriso) |
 | `satdisc cue <audio-dir> <image.iso>` | the cue sheet: the data track, then the audio tracks | libyaul's `make-cue` (a shell script) |
 | `satdisc track <audio> <track.bin>` | an audio track's file for the cue: 2 seconds of silence (the pregap the cue gives it), the audio as it is (16-bit stereo, little-endian, left first, no header), its last sector padded with silence; `saturn_add_disc`'s `AUDIO_TRACKS` runs it (#177) | |
 | `satasset rgb555\|pal4\|pal8\|tile4\|tile8\|sprite4\|sprite8\|sprite16 <in.png> <out.c> <out.h> <symbol> [--cell 8\|16] [--no-flip] [--frame WxH]` | a PNG as the RGB1555 words the VDP draws (#33), or as a 16- or 256-colour bank: 4- or 8-bit indices, rows in order, the left pixel in the high nibble, and the palette words, index 0 the transparent code (#83); a VDP2 tile set, each tile kept once, and its map as two-word pattern names, or a sheet's frames as VDP1 characters padded to 8 dots, with their bank (#129); in a C array and its header; `saturn_add_asset` runs it | libyaul's `satconv` (GPLv3, not copied); PNG read by stb_image (public domain, `third_party/stb`) |
