@@ -628,13 +628,14 @@ cycles in both modes, where a faster clock must give more) and whose CPU runs a 
 (#197).
 
 The SCSP's envelope rates, for the console (#202): [`tests/scsp_envelope`](tests/scsp_envelope) plays every AR, D1R,
-D2R and RR value on slot 0 with the 68000 stopped, and the master reads the slot's level from the DSP's mix stack
-(MIXS 0, where the slot sends its output) and the monitor word's low bits ($408), timing them with the SCSP's timer A
-and the FRT. It shows, a page each 8 s once its 6 minutes are over ("complete! page N of 9"), the samples each rate
-takes to cross four levels below a reference and the level it ends at, for a photo. Built as a project like
-field_length; `scsp_envelope_quick` is the same program with 4-tick windows, to see its pages on the native in a
-minute. On the native the slow rates come out within about 3 % of its own tables; the fast ones don't, because the
-native's SCSP runs a block of samples a line and a loop of SCSP reads stretches its FRT (#197).
+D2R and RR value on slot 0 with the 68000 stopped, and the master times every change of the slot's envelope in the
+monitor word's low bits ($408 bits 6-0: the segment and the level's top 5 bits, as the console showed), with the
+SCSP's timer A and the FRT. It shows, a page each 8 s once its 8 minutes are over ("complete! page N of 11"), for each
+rate the sample and bits of the first change into the segment, the first past half the levels and the segment's end,
+then four whole curves, for a photo. Built as a project like field_length; `scsp_envelope_quick` is the same program
+with 4-tick windows, to see its pages on the native in a minute. On the native it reads the native's own tables
+(decay 1 03H: a level every 32,750 samples, the table's 32,768); its fast rates are blurred there, because the native's
+SCSP runs a block of samples a line and a loop of SCSP reads stretches its FRT (#197).
 
 ```
 python3 sdk/tests/frt_perf.py build/sdk
