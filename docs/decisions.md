@@ -1677,3 +1677,17 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   (32767) from a length of 181 on; with the camera 223.6 from its target the forward row came out
   about 1.7 long, which scales x and leaves y. With the target 111.8 away on the same line, every
   vertex fell within one pixel. The hardware would compute the same.
+- **Two project builds from the same `sdk/` at once stopping each other** (26-11-2026, #204). On
+  25-11 a test's own project build stopped with `ninja: build stopped: subcommand failed` while
+  another heavy build ran, and passed alone; memory and files the builds share were the guesses. On
+  Windows (32 threads, 64 GB), four builds of the tls test's project at once, eight rounds, and then
+  lwram's, region's and tls's at once beside the SDK built from nothing in WSL again and again (10
+  times), each with ninja's default jobs: 0 of 56 stopped, and Windows never had less than 10 GB of
+  physical memory or 52 GB of commit free. No configure or build of a project writes outside its own
+  binary folder (`saturn.cmake`, `libjanus.cmake`): the SDK sources, the host tools and the toolchain
+  are only read. The build that stopped on 25-11 at 19:27 compiled the main tree's `sdk/`, which held
+  #39's lwram sources before they were committed (lwram.py stops earlier without its project; they
+  were committed at 20:03 in a worktree and reached the main tree at 20:18), while two sessions
+  worked on #39 at once. //? A tree another session edits during the build is the guess left, not
+  measured. The tests print the failed step now (`sdk/tests/buildlog.py`), so the next stop says
+  which.

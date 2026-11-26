@@ -6,7 +6,7 @@ Description:  Builds sdk/tests/lwram and runs its discs on the native emulator (
               that the control on malloc fails exactly the checks that need low work RAM.
 Version:      0.1.0
 Created:      25-11-2026
-Modified:     25-11-2026
+Modified:     26-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (#39): the reference is external: TLSF's own layout read from tlsf.c and the block sizes
@@ -32,6 +32,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+import buildlog
 import framecheck
 
 
@@ -241,7 +242,7 @@ def main():
 		for cmd in (configure, [cmake, "--build", str(base / "build")]):
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode:
-				print(f"FAIL: {' '.join(cmd)} (exit {r.returncode})\n{r.stdout[-4000:]}\n{r.stderr[-4000:]}")
+				print(buildlog.command_failure(cmd, r))
 				return 1
 
 		offset = h["LWRAM_RECORD_OFFSET"]

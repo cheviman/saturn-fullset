@@ -5,7 +5,7 @@ Description:  A C++ program links with sh2eb-elf-gcc, the specs in build.post.bi
               g++ adds; a C program links the same way it always did.
 Version:      0.2.0
 Created:      20-11-2026
-Modified:     24-11-2026
+Modified:     26-11-2026
 Author:       Sebastian Toyos
 
 Why it checks the link line: CMake links a target with the compiler of the language with the highest linker
@@ -33,6 +33,8 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+import buildlog
 
 # build.post.bin.mk's SH_SPECS, then SH_CXX_SPECS when the program has C++ sources; janus-stage.specs is the
 # repository's, right after janus.specs (sdk/cmake/saturn.cmake says why).
@@ -169,7 +171,7 @@ def main():
 
 		r = subprocess.run(configure, capture_output=True, text=True)
 		if r.returncode:
-			print(f"FAIL: configure (exit {r.returncode})\n{r.stdout[-4000:]}\n{r.stderr[-4000:]}")
+			print(buildlog.command_failure(configure, r))
 			return 1
 
 		failed = False
@@ -207,17 +209,12 @@ def main():
 					print(f"  {line}")
 
 			# c. The build, which only passes when the link really finds everything.
-			r = subprocess.run([cmake, "--build", str(game / "build"), "--target", program],
-				capture_output=True, text=True)
+			cmd = [cmake, "--build", str(game / "build"), "--target", program]
+			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode:
-				print(f"FAIL: {program}: the build failed")
-				reported = 0
-				for output_line in (r.stdout + "\n" + r.stderr).splitlines():
-					if reported >= 20:
-						break
-					if "error" in output_line or "cannot find" in output_line or "undefined reference" in output_line:
-						print(f"  {output_line}")
-						reported += 1
+				# The failed step whole (#204): its FAILED: line names the program, and the linker's output under it
+				# says what it could not find.
+				print(buildlog.command_failure(cmd, r))
 				failed = True
 
 		if failed:

@@ -6,7 +6,7 @@ Description:  Changing a source asset and building converts it again with no man
               PNG.
 Version:      0.1.0
 Created:      18-11-2026
-Modified:     18-11-2026
+Modified:     26-11-2026
 Author:       Sebastian Toyos
 
 Why the pixels are written by this script: the expected bytes are computed from the RGBA values here, not from
@@ -27,6 +27,8 @@ import tempfile
 import zlib
 from pathlib import Path
 
+import buildlog
+
 
 INCLUDE_ANCHOR = "#include <janus.h>"
 MAIN_ANCHOR = "void\nmain(void)\n{\n"
@@ -36,7 +38,7 @@ def run(cmd, cwd):
 	"""Runs cmd in cwd and returns its output, or None after printing the failure."""
 	r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
 	if r.returncode:
-		print(f"FAIL: {' '.join(cmd)} (exit {r.returncode})\n{r.stdout[-4000:]}\n{r.stderr[-4000:]}")
+		print(buildlog.command_failure(cmd, r))
 		return None
 	return r.stdout
 
