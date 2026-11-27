@@ -6,11 +6,12 @@
 #               with the layer's assert on the screen.
 # Version:      0.1.0
 # Created:      23-11-2026
-# Modified:     23-11-2026
+# Modified:     26-11-2026
 # Author:       Sebastian Toyos
 
 import argparse
 import json
+import math
 import os
 import pathlib
 import sys
@@ -26,6 +27,8 @@ import planes_rules
 FRAMES = 1200
 # What Janus's _assert writes first (libc/exit/assert.c).
 ASSERTION = "Assertion"
+# The scene the #125 assert controls draw (main.c's PLANES_CONTROL_REDUCTION_SCENE).
+REDUCTION_SCENE = 9
 # fix16_t's one dot (gamemath/fix16.h).
 FIX16_ONE = 0x10000
 # ST-058-R2 Figure 4.18 (p. 111): an 11-bit colour RAM address; colour RAM mode 1 holds 2048 entries (p. 43).
@@ -102,9 +105,75 @@ def _floor_dots(raw):
 	return raw // FIX16_ONE
 
 
+# #125: a dot whose plane coordinate is a fraction is decided only this far from a dot's edge: the chip's own
+# rounding of the increments and the table's fractions is not in the manual ("by regions", the issue).
+EDGE = 1.0 / 64
+
+
+def _effects(scene, n, ps):
+	return (any(p is not None and (p["lines"] is not None or p["columns"] is not None or
+		p["zoom_x"] != FIX16_ONE or p["zoom_y"] != FIX16_ONE) for p in ps) or
+		scene.get("S%d_MOSAIC_MASK" % n, 0) or planes_rules.interlace(scene, n))
+
+
+def _coordinate(scene, n, p, k, H, V):
+	"""The plane point screen dot (H, V) shows, from the manual's rules (section 5, pp. 122-139): the scroll, the
+	increments, the line scroll table (relative to the scroll registers, p. 131; read every period lines, the vertical
+	coordinate going on by ZMYIN between, p. 137) and the vertical cell scroll value of the dot's column, added."""
+	cut = lambda raw: (raw >> 8) / 256.0  # 8 bits of fraction (SCXDN, ZMXDN, Figure 5.4)
+	sx, sy = cut(p["scroll_x"]), cut(p["scroll_y"])
+	zx, zy = cut(p["zoom_x"]), cut(p["zoom_y"])
+	X0, Y = sx, sy + zy * V
+	ls = p["lines"]
+	if ls is not None:
+		per = planes_rules.line_period(scene, n, p)
+		i = V // per
+		if ls["x"] is not None:
+			X0 += cut(ls["x"][i])
+		if ls["zoom"] is not None:
+			zx = cut(ls["zoom"][i])
+		if ls["y"] is not None:
+			Y = sy + cut(ls["y"][i]) + zy * (V - i * per)
+	if p["columns"] is not None:
+		#? The column is the screen's (scroll_plane.h): the test's horizontal scrolls are whole columns.
+		Y += cut(p["columns"][H // planes_rules.COLUMN_DOTS])
+	return X0 + zx * H, Y
+
+
+def frame_effects(scene, n):
+	"""The frame of a #125 scene: each dot's plane point by _coordinate, the mosaic's blocks taking their top-left
+	dot (p. 117); None where a fraction leaves a dot within EDGE of a dot's edge."""
+	ps = planes_rules.planes(scene, n)
+	lay = planes_rules.layout(scene, n)["nbg"]
+	order = sorted((k for k in range(4) if ps[k] is not None), key=lambda k: -ps[k]["priority"])
+	back = (scene["BACK_R"], scene["BACK_G"], scene["BACK_B"])
+	mask = scene.get("S%d_MOSAIC_MASK" % n, 0)
+	mh, mv = scene.get("S%d_MOSAIC_H" % n, 1), scene.get("S%d_MOSAIC_V" % n, 1)
+	rows = []
+	for V in range(planes_rules.tv_height(scene, n)):
+		row = []
+		for H in range(scene["TV_WIDTH"]):
+			colour = back
+			for k in order:
+				h, v = (H - H % mh, V - V % mv) if mask & (1 << k) else (H, V)
+				X, Y = _coordinate(scene, n, ps[k], k, h, v)
+				if any(EDGE > (c - math.floor(c)) > 0 or (c - math.floor(c)) > 1 - EDGE for c in (X, Y)):
+					colour = None
+					break
+				c = dot(ps[k], lay[k], int(math.floor(X)), int(math.floor(Y)))
+				if c is not None:
+					colour = c
+					break
+			row.append(colour)
+		rows.append(row)
+	return rows, []
+
+
 def frame(scene, n):
 	"""(rows, regions): the frame, 5-bit RGB, None where a fractional scroll leaves the dot undecided."""
 	ps = planes_rules.planes(scene, n)
+	if _effects(scene, n, ps):
+		return frame_effects(scene, n)
 	lay = planes_rules.layout(scene, n)["nbg"]
 	order = sorted((k for k in range(4) if ps[k] is not None), key=lambda k: -ps[k]["priority"])
 	back = (scene["BACK_R"], scene["BACK_G"], scene["BACK_B"])
@@ -226,12 +295,41 @@ def control_palette(scene, out, rows, fail_lines):
 	return 0
 
 
+def control_line(scene, out, rows, fail_lines):
+	"""The line control's verdict (#125): the run failed, every dot that differs is on row CONTROL_LINE_ROW, at least
+	one is, and the memory that differs is that screen's line scroll table only."""
+	row = scene["CONTROL_LINE_ROW"]
+	k = scene["CONTROL_LINE_NBG"]
+	w, h, rgba = framecheck.read_rgba(str(out / "frame.png"))
+	differ, rows_seen = 0, set()
+	for y in range(len(rows)):
+		for x in range(len(rows[0])):
+			want = rows[y][x]
+			if want is None:
+				continue
+			i = (y * w + x) * 4
+			if (rgba[i] >> 3, rgba[i + 1] >> 3, rgba[i + 2] >> 3) != tuple(want):
+				differ += 1
+				rows_seen.add(y)
+	memory = [l for l in fail_lines if l.startswith("FAIL VDP2") or l.startswith("FAIL colour RAM")]
+	others = [l for l in memory if "NBG%d line scroll table" % k not in l]
+	if differ == 0 or rows_seen != {row}:
+		print("control line: the dots that differ are on rows %s, not on row %d alone" % (sorted(rows_seen)[:10], row))
+		return 1
+	if others or not memory:
+		print("control line: the memory that differs is not NBG%d's line scroll table only: %s" % (k, others or "none"))
+		return 1
+	print("control line: %d dots differ, all on row %d; only NBG%d's line scroll table differs" % (differ, row, k))
+	return 0
+
+
 def main(argv):
 	parser = argparse.ArgumentParser(description="The scroll planes test (#122).")
 	parser.add_argument("build", help="the folder with the discs (build/<sdk>/tests/planes)")
 	parser.add_argument("--scene", type=int, action="append", default=None, metavar="N",
 		help="only these scenes (default: all)")
-	parser.add_argument("--control", choices=["palette", "assert"], default=None, help="run that control disc only")
+	parser.add_argument("--control", choices=["palette", "assert", "line", "zoom_past", "screen_off"], default=None,
+		help="run that control disc only")
 	parser.add_argument("--expect-fail", action="append", default=[], metavar="TEXT",
 		help="the run must fail and a FAIL line must name each TEXT (spaces don't count)")
 	parser.add_argument("--out", default=None, help="output folder (default: <build>/planes_out)")
@@ -251,7 +349,17 @@ def main(argv):
 			print("control palette: the run passed, it must fail")
 			return 1
 		return control_palette(scene, out_dir / "control_palette", rows, lines)
-	if args.control == "assert":
+	if args.control == "line":
+		n = scene["CONTROL_LINE_SCENE"]
+		failed, lines, rows = run_scene(args, scene, n, build / "planes_control_line.cue", out_dir / "control_line")
+		if not failed:
+			print("control line: the run passed, it must fail")
+			return 1
+		return control_line(scene, out_dir / "control_line", rows, lines)
+	if args.control in ("zoom_past", "screen_off"):
+		failed, lines, _ = run_scene(args, scene, REDUCTION_SCENE, build / ("planes_control_%s.cue" % args.control),
+			out_dir / ("control_" + args.control))
+	elif args.control == "assert":
 		failed, lines, _ = run_scene(args, scene, 0, build / "planes_control_assert.cue", out_dir / "control_assert")
 	else:
 		failed, lines = False, []

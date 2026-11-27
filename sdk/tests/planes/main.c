@@ -5,10 +5,13 @@
  *                  still. planes.py works out each scene's registers, VRAM, colour RAM and frame from scenes.h
  *                  alone and checks the ones this program leaves. PLANES_CONTROL_PALETTE draws scene
  *                  SCENE_CONTROL_SCENE with one map entry's palette changed; PLANES_CONTROL_ASSERT draws
- *                  scene 0 with NBG2's colours set to 2048, which the layer must refuse.
+ *                  scene 0 with NBG2's colours set to 2048, which the layer must refuse. #125's: PLANES_CONTROL_LINE
+ *                  draws scene SCENE_CONTROL_LINE_SCENE with one line scroll entry one dot further;
+ *                  PLANES_CONTROL_ZOOM_PAST scene 9 with NBG0's increment past its ZMCTL designation;
+ *                  PLANES_CONTROL_SCREEN_OFF scene 9 with NBG2 on beside NBG0 reduced at 256 colours (Table 5.2).
  *    Version:      0.1.0
  *    Created:      23-11-2026
- *    Modified:     23-11-2026
+ *    Modified:     26-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -19,6 +22,11 @@
 #define PLANES_CONTROL_NONE 0
 #define PLANES_CONTROL_PALETTE 1
 #define PLANES_CONTROL_ASSERT 2
+#define PLANES_CONTROL_LINE 3
+#define PLANES_CONTROL_ZOOM_PAST 4
+#define PLANES_CONTROL_SCREEN_OFF 5
+// The scene the #125 assert controls draw.
+#define PLANES_CONTROL_REDUCTION_SCENE 9
 #ifndef PLANES_CONTROL
 #define PLANES_CONTROL PLANES_CONTROL_NONE
 #endif
@@ -27,6 +35,10 @@
 #define PLANES_DRAWN SCENE_CONTROL_SCENE
 #elif PLANES_CONTROL == PLANES_CONTROL_ASSERT
 #define PLANES_DRAWN 0
+#elif PLANES_CONTROL == PLANES_CONTROL_LINE
+#define PLANES_DRAWN SCENE_CONTROL_LINE_SCENE
+#elif (PLANES_CONTROL == PLANES_CONTROL_ZOOM_PAST) || (PLANES_CONTROL == PLANES_CONTROL_SCREEN_OFF)
+#define PLANES_DRAWN PLANES_CONTROL_REDUCTION_SCENE
 #else
 #ifndef PLANES_SCENE
 #error "PLANES_SCENE: the scene of scenes.h this disc draws"
@@ -63,6 +75,35 @@ static plane_cell_t _map_3[S(3, MAP_WIDTH) * S(3, MAP_HEIGHT)];
 #endif
 
 static plane_t _planes[4];
+
+// #125: NBG0's or NBG1's fixed increments, on a plane of the scene (the zoom control's past ZMCTL's designation).
+static __unused void
+_effects(plane_layer_t *layer, vdp2_scrn_t screen, fix16_t x, fix16_t y)
+{
+#if PLANES_CONTROL == PLANES_CONTROL_ZOOM_PAST
+	if (screen == VDP2_SCRN_NBG0) {
+		x = FIX16(2.5);
+	}
+#endif
+	plane_zoom_set(layer, screen, x, y);
+}
+
+// #125: a line scroll table's horizontal values, copied so the line control can move one entry a dot.
+static __unused const fix16_t *
+_line_x(fix16_t *to, const int32_t *from, uint32_t count, uint32_t nbg)
+{
+	for (uint32_t i = 0; i < count; i++) {
+		to[i] = from[i];
+	}
+#if PLANES_CONTROL == PLANES_CONTROL_LINE
+	if (nbg == SCENE_CONTROL_LINE_NBG) {
+		to[SCENE_CONTROL_LINE_ROW] += FIX16(1.0);
+	}
+#else
+	(void)nbg;
+#endif
+	return to;
+}
 static uint8_t _plane_count;
 
 // The scroll path: each plane's screens and fix16 raw path and scroll points, built from the scene's defines.
@@ -75,11 +116,15 @@ static struct {
 } _path[4];
 static uint8_t _path_count;
 
+// #125: the scene's interlace (0 none, 1 single-density, 2 double-density), Janus's names in the same order.
+static const vdp2_tvmd_interlace_t _INTERLACE[] = {
+	VDP2_TVMD_INTERLACE_NONE, VDP2_TVMD_INTERLACE_SINGLE, VDP2_TVMD_INTERLACE_DOUBLE
+};
+
 void
 user_init(void)
 {
-	vdp2_tvmd_display_res_set(VDP2_TVMD_INTERLACE_NONE, VDP2_TVMD_HORZ_NORMAL_A,
-	    VDP2_TVMD_VERT_224);
+	vdp2_tvmd_display_res_set(_INTERLACE[SCENE(INTERLACE)], VDP2_TVMD_HORZ_NORMAL_A, VDP2_TVMD_VERT_224);
 	vdp2_scrn_back_color_set(SCENE_VDP2_ADDR(SCENE_BACK_VRAM),
 	    RGB1555(1, SCENE_BACK_R, SCENE_BACK_G, SCENE_BACK_B));
 	vdp2_tvmd_display_set();
@@ -177,6 +222,9 @@ main(void)
 	_planes[_plane_count].opaque = S(0, OPAQUE);
 	_planes[_plane_count].pn_bank = (S(0, PN_BANK) == 255) ? PLANE_BANKS_ANY : S(0, PN_BANK);
 	_planes[_plane_count].cg_bank = (S(0, CG_BANK) == 255) ? PLANE_BANKS_ANY : S(0, CG_BANK);
+	_planes[_plane_count].reduction = S(0, REDUCTION);
+	_planes[_plane_count].line_scroll = S(0, LINES);
+	_planes[_plane_count].column_scroll = S(0, COLUMNS);
 	_path[_path_count].screen = VDP2_SCRN_NBG0;
 	_path[_path_count].path_x = S(0, PATH_X);
 	_path[_path_count].path_y = S(0, PATH_Y);
@@ -212,6 +260,9 @@ main(void)
 	_planes[_plane_count].opaque = S(1, OPAQUE);
 	_planes[_plane_count].pn_bank = (S(1, PN_BANK) == 255) ? PLANE_BANKS_ANY : S(1, PN_BANK);
 	_planes[_plane_count].cg_bank = (S(1, CG_BANK) == 255) ? PLANE_BANKS_ANY : S(1, CG_BANK);
+	_planes[_plane_count].reduction = S(1, REDUCTION);
+	_planes[_plane_count].line_scroll = S(1, LINES);
+	_planes[_plane_count].column_scroll = S(1, COLUMNS);
 	_path[_path_count].screen = VDP2_SCRN_NBG1;
 	_path[_path_count].path_x = S(1, PATH_X);
 	_path[_path_count].path_y = S(1, PATH_Y);
@@ -305,9 +356,74 @@ main(void)
 		.cram_first = 0,
 		.cram_count = 2048,
 		.reserved = { 0, 0, 0, SCENE(RESERVED_B1) },
-		.cpu_banks = 0
+		.cpu_banks = 0,
+		.lines_bank = 3
 	};
+#if PLANES_CONTROL == PLANES_CONTROL_SCREEN_OFF
+	// NBG2 on beside NBG0 reduced up to 1/2 at 256 colours: Table 5.2 takes it off, and the layer must refuse it.
+	_planes[_plane_count] = _planes[_plane_count - 1];
+	_planes[_plane_count].screen = VDP2_SCRN_NBG2;
+	_planes[_plane_count].priority = 2;
+	_plane_count++;
+#endif
 	plane_layer_set(&layer, _planes, _plane_count, &config);
+
+	// #125: the increments, the line scroll tables, the vertical cell scroll and the mosaic.
+#if S(0, KIND) != 0
+	_effects(&layer, VDP2_SCRN_NBG0, S(0, ZOOM_X), S(0, ZOOM_Y));
+#endif
+#if S(1, KIND) != 0
+	_effects(&layer, VDP2_SCRN_NBG1, S(1, ZOOM_X), S(1, ZOOM_Y));
+#endif
+#if S(0, KIND) == 1 && S(0, LINES)
+	{
+		static fix16_t x[S(0, LINES_COUNT)];
+
+		const plane_lines_t lines = {
+			.interval = S(0, LINES_INTERVAL),
+#if S(0, LINES_X)
+			.x = _line_x(x, T(0, lines_x), S(0, LINES_COUNT), 0),
+#endif
+#if S(0, LINES_Y)
+			.y = (const fix16_t *)T(0, lines_y),
+#endif
+#if S(0, LINES_ZOOM)
+			.zoom = (const fix16_t *)T(0, lines_zoom),
+#endif
+		};
+		(void)x;
+		plane_lines_set(&layer, VDP2_SCRN_NBG0, &lines);
+	}
+#endif
+#if S(1, KIND) == 1 && S(1, LINES)
+	{
+		static fix16_t x[S(1, LINES_COUNT)];
+
+		const plane_lines_t lines = {
+			.interval = S(1, LINES_INTERVAL),
+#if S(1, LINES_X)
+			.x = _line_x(x, T(1, lines_x), S(1, LINES_COUNT), 1),
+#endif
+#if S(1, LINES_Y)
+			.y = (const fix16_t *)T(1, lines_y),
+#endif
+#if S(1, LINES_ZOOM)
+			.zoom = (const fix16_t *)T(1, lines_zoom),
+#endif
+		};
+		(void)x;
+		plane_lines_set(&layer, VDP2_SCRN_NBG1, &lines);
+	}
+#endif
+#if S(0, KIND) == 1 && S(0, COLUMNS)
+	plane_columns_set(&layer, VDP2_SCRN_NBG0, (const fix16_t *)T(0, columns));
+#endif
+#if S(1, KIND) == 1 && S(1, COLUMNS)
+	plane_columns_set(&layer, VDP2_SCRN_NBG1, (const fix16_t *)T(1, columns));
+#endif
+#if SCENE(MOSAIC_MASK) != 0
+	plane_mosaic_set(&layer, SCENE(MOSAIC_MASK), SCENE(MOSAIC_H), SCENE(MOSAIC_V));
+#endif
 
 	// The path: leg 0 from (0, 0) to PATH, leg 1 from PATH to SCROLL, SCENE_PATH_STEPS frames a leg.
 	for (int32_t f = 1; f <= SCENE_PATH_STEPS; f++) {

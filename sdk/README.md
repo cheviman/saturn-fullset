@@ -157,19 +157,29 @@ come on top of this (the SDK milestone's issues).
    ```
 
    The scroll planes test (#122) draws one scene of `tests/planes/scenes.h` a disc, `planes_0` to
-   `planes_6`, through the layer's planes (`liblayer2d/scroll_plane.h`): every NBG at every colour count it
+   `planes_14`, through the layer's planes (`liblayer2d/scroll_plane.h`): every NBG at every colour count it
    takes, 8x8 and 16x16 tiles, one- and two-word pattern names, flips, two maps larger than the plane
-   scrolled past its edge both ways, bit maps on NBG0 and NBG1, a fractional scroll on NBG0 and NBG1.
-   `scenes.h` is written by `make_scenes.py`. `planes.py` works out from `scenes.h` alone, by the VDP2
-   manual's rules (`planes_rules.py`, `layer2d/plane_banks.py` for the cycle patterns), the registers, VRAM,
-   colour RAM and the frame, exact at whole dots and decided where a fraction can't change a dot, and
-   compares. The palette control changes one map entry's palette, and the script must fail on that
-   entry's dots and page word only; the assert control gives NBG2 2048 colours, which the layer refuses:
+   scrolled past its edge both ways, bit maps on NBG0 and NBG1, a fractional scroll on NBG0 and NBG1; and
+   #125's per-line effects, `planes_7` to `planes_14`: line scroll tables of each field and interval (the
+   vertical increment between read lines), a horizontal increment a line, the vertical cell scroll, fixed
+   increments up to 1/4 reduction (with the screens Table 5.2 takes off left out), the mosaic at 3 x 5 and 16 x 16,
+   and single- and double-density interlace. `scenes.h` is written by `make_scenes.py`. `planes.py` works out
+   from `scenes.h` alone, by the VDP2 manual's rules (`planes_rules.py`, `layer2d/plane_banks.py` for the cycle
+   patterns), the registers, VRAM (with the line scroll and vertical cell scroll tables), colour RAM and the
+   frame, exact at whole dots and decided where a fraction can't change a dot, and compares. The palette
+   control changes one map entry's palette, and the script must fail on that entry's dots and page word only;
+   the assert control gives NBG2 2048 colours, which the layer refuses. #125's: the line control moves one line
+   scroll entry a dot, and the script must fail on that row and that table only; the zoom control asks NBG0 a
+   reduction past its ZMCTL designation, the screen control NBG2 beside NBG0 reduced at 256 colours, and the
+   layer refuses both:
 
    ```
    py sdk/tests/planes/planes.py build/sdk/tests/planes
    py sdk/tests/planes/planes.py build/sdk/tests/planes --control palette
    py sdk/tests/planes/planes.py build/sdk/tests/planes --control assert --expect-fail "plane: NBG2"
+   py sdk/tests/planes/planes.py build/sdk/tests/planes --control line
+   py sdk/tests/planes/planes.py build/sdk/tests/planes --control zoom_past --expect-fail "plane: a horizontal reduction past"
+   py sdk/tests/planes/planes.py build/sdk/tests/planes --control screen_off --expect-fail "NBG2 is taken off the display by NBG0"
    ```
 
    The rotation planes test (#124) draws one scene of `tests/rotation/scenes.h` a disc, `rotation_0` to
