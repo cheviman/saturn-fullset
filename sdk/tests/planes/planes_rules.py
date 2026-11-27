@@ -92,6 +92,20 @@ def parse_scenes(path):
 	return scene
 
 
+def lines_users(pls):
+	"""The screens with a line scroll table (#125): NBG0 and NBG1 alone take one."""
+	return [k for k in (0, 1) if pls[k] is not None and pls[k]["lines"] is not None]
+
+
+def kept(scene, n, pls):
+	"""The bytes the plan of scene n leaves at each bank's end (#179): the ones main.c gives the layer as
+	kept, B1's alone, and under them, in the lines bank, the line scroll tables (#125)."""
+	out = [0] * plane_banks.BANKS
+	out[plane_banks.BANKS - 1] = scene.get("S%d_RESERVED_B1" % n, 0)
+	out[LINES_BANK] += len(lines_users(pls)) * tv_height(scene, n) * LINE_ROOM
+	return tuple(out)
+
+
 def _scene_count(scene):
 	"""The number of scenes: SCENE_COUNT if present, else the highest S<n> with a KIND plus one."""
 	if "COUNT" in scene:
@@ -343,7 +357,7 @@ def layout(scene, n):
 					on=True, bitmap=True, colours=p["colours"], reduction=p["reduction"],
 					pn_size=0, cg_size=cg_size,
 					pn_bank=p["pn_bank"], cg_bank=p["cg_bank"]))
-		sc = plane_banks.screens(sc_screens, vcs_size=columns_bytes(scene, pls))
+		sc = plane_banks.screens(sc_screens, vcs_size=columns_bytes(scene, pls), reserved=kept(scene, n, pls))
 		plan = plane_banks.plan_for(sc)
 		if plan is None:
 			raise ValueError("scene S%d: no bank plan for the planes" % n)
@@ -447,7 +461,7 @@ def layout(scene, n):
 				b = plan["bank"][("vcs", None)]
 				columns_vram = b * plane_banks.BANK_SIZE + bank_off[b]
 			lines_vram = [None, None]
-			users = [k for k in (0, 1) if pls[k] is not None and pls[k]["lines"] is not None]
+			users = lines_users(pls)
 			at = (LINES_BANK + 1) * plane_banks.BANK_SIZE - scene.get("S%d_RESERVED_B1" % n, 0) - \
 				len(users) * tv_height(scene, n) * LINE_ROOM
 			for k in users:
@@ -907,7 +921,7 @@ def cycle_check(scene, n, regs):
 				on=True, bitmap=True, colours=p["colours"], reduction=p["reduction"],
 				pn_size=0, cg_size=cg_size,
 				pn_bank=p["pn_bank"], cg_bank=p["cg_bank"]))
-	sc = plane_banks.screens(sc_screens, vcs_size=columns_bytes(scene, pls))
+	sc = plane_banks.screens(sc_screens, vcs_size=columns_bytes(scene, pls), reserved=kept(scene, n, pls))
 	words = [int.from_bytes(regs[REG[CYC[b][0]]:REG[CYC[b][0]] + 4], "big") for b in plane_banks.BANK_NAMES]
 	faults = plane_banks.check(sc, {"bank": lay["plan"]["bank"], "slots": plane_banks.slots_of(words)})
 	return ("VDP2 cycle patterns (%s)" % " ".join("%08X" % w for w in words),

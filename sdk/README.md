@@ -708,9 +708,16 @@ A field's length in master SH-2 cycles, for the console (#197): [`tests/field_le
 FRT at phi/32 over 600 VBLANK-INs and shows the cycles a field takes on the screen (and sends them through stdout):
 `field_length` in 320 mode, `field_length_352` in 352 mode, the clock the BIOS's clock change routine sets. Built as a
 project (`cmake -S sdk/tests/field_length ...`, its CMakeLists.txt says how), its discs are for a console, NTSC or PAL
-by its BIOS; there is no check against the native yet, whose field is a constant it was given (the same 447,523
-cycles in both modes, where a faster clock must give more) and whose CPU runs a little past each of its segments
-(#197).
+by its BIOS. The check, `tests/field_length.py`, builds the project from the SDK's build and runs both discs on the
+native emulator with `--sci-out` (the discs print through the SCI): their ticks must be within one of the console's
+(a US Model 2, 26-11-2026: 449,204.00 and 478,659.95 cycles a field, 263 lines of 1708 and of 1820), and
+`--control swapped` compares each disc with the other mode's ticks and must see both fail. The native before #197
+(447,523 cycles a field in both modes) fails it.
+
+```
+python3 sdk/tests/field_length.py build/sdk
+python3 sdk/tests/field_length.py build/sdk --control swapped
+```
 
 The SCSP's envelope rates, for the console (#202): [`tests/scsp_envelope`](tests/scsp_envelope) plays every AR, D1R,
 D2R and RR value on slot 0 with the 68000 stopped, and the master times every change of the slot's envelope in the
@@ -828,7 +835,7 @@ needs and never places it by address:
 | High work RAM | 1 MB at `0x06000000` (`HWRAM`) | the program from `0x06004000`, the stacks below it (the master's 8,704 bytes down from `0x06004000`, the slave's 4,096 down from `0x06001E00`: "The stacks and their guard"), its own 40 KB pool | `malloc` and its family, from the program's end to the RAM's |
 | Low work RAM | 1 MB at `0x00200000` (`LWRAM`) | nothing | `lwram_malloc`, `lwram_memalign`, `lwram_realloc`, `lwram_free` (`<mm/lwram.h>`) |
 | VDP1 VRAM | 512 KB | the command tables, from `vdp1_vram_partitions_set` | `sprite_vram` (liblayer2d), `vram_pool` over any region |
-| VDP2 VRAM | 512 KB in four banks | dbgio's top 16 KB of bank B1 | liblayer2d's planes with `plane_banks`; `vram_pool` over a bank |
+| VDP2 VRAM | 512 KB in four banks | dbgio's top 16 KB of bank B1 | liblayer2d's planes with `plane_banks`, which plans around the bytes a program keeps at a bank's end; `vram_pool` over a bank |
 
 Nothing the SCU's DMA moves can be in low work RAM, which that DMA doesn't reach (#110): what Janus's VDP DMA queue
 or `gst_put` loads comes from malloc.
@@ -1047,7 +1054,14 @@ and what it lacks, and the same script judges the answer by the manual's rules, 
 layer: every plan must pass them, every refusal must be one the script's own search can't beat and name
 what it names. The controls, one read moved where Table 3.4 or Figure 3.5 forbids it, must be refused by
 the layer's check and by the script ([`tests/plane_banks/plane_banks_test.c`](tests/plane_banks/plane_banks_test.c)).
-It needs Python 3; `LIBLAYER2D` points it at another copy of the layer:
+A set the layer refuses must also stop `plane_banks_set` with the assert that names the screen (or the CPU
+bank) and what it lacks; any other assert of the layer ends the test, and the script makes one fire to see
+the test fail by it. The sets also hold the bytes a program keeps at a bank's end
+(`plane_banks_screens_t.reserved`, #179: dbgio's last 16 KB of B1, the back screen table's word): one
+combination in seven again with dbgio's bytes kept, and sets made for them (data that fills what is left
+to the byte and one byte more, a bank kept whole). For every plan, the bytes past one bank's data are kept,
+which the layer's check and the script must pass, and then one byte more, which both must refuse. It needs
+Python 3; `LIBLAYER2D` points it at another copy of the layer:
 
 ```
 cmake -S sdk/tests/plane_banks -B build/plane_banks

@@ -775,8 +775,29 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - 352 mode: 8,974,874 ticks, 478,659.95 cycles a field (263 × 1820).
 
   1820 / 1708 is ST-169-R1's clock ratio (p. 3). 263 lines settle `tvmd.h`'s `//?`: libyaul's count is right and
-  htmlsaturn's 262 is wrong. The native runs 447,523 cycles a field in both modes: the native's change is #197's next
-  step. PAL is not measured (no PAL console at hand).
+  htmlsaturn's 262 is wrong. PAL is not measured (no PAL console at hand).
+- **The native's field and line come from that measurement** (27-11-2026, #197). Before, its field was a constant
+  per region from htmlsaturn (447,443 and 537,482 cycles), agreeing with neither its bus's 1708 × 262 nor the
+  console, and its CPU ran past each segment's end without that being charged: 447,522.99 cycles a field in both
+  modes. Now:
+  - **The field is the bus's**: `latchFieldTiming` gives 263 lines (313 in PAL, `//?`) of 4 cycles a dot of the
+    line HRESO gives, 427 dots (1708) or 455 (1820), and the frame takes it as it starts. The line follows HRESO and
+    not CKCHG's clock: both run on that clock, and a program with one family's HRESO and the other's clock is not
+    measured (`//?`).
+  - **The SCSP, the sound CPU and the CD run by the clock** (`clockHz`, ST-169-R1 p. 3, Table 1.1, by region and
+    CKCHG), not by a field's share of 60000/1001 or 50 Hz: 737 samples a field in 320 mode.
+  - **The CPU's overshoot is carried**: each SH-2 runs the next segment less what it ran past the last one, so its
+    cycles and the clock's are one count; the scheduler's interpolation starts from the segment's start.
+
+  Measured (Windows, US BIOS 1.01a and the European one): `field_length` reads 8,422,574 ticks (449,203.95 cycles a
+  field) and `field_length_352` 8,974,875 (478,660.00), one tick from the console each; before, 8,391,056 in both.
+  PAL reads 313 × 1708 and 313 × 1820. The timing sample reads 60 fields a second (61 before; 26,880,000 /
+  449,204 = 59.84) and 50 in PAL. Against htmlsaturn (Sega Rally, 300 frames) the native already parted at frame 0
+  (its cycles and PC) and its memories at the same frames before and after (WRAM-H 4, VDP1 36, sound RAM 42, VDP2
+  53); the change adds the audio, 737 samples a field from frame 0.
+  - ✖ **The SCSP envelope disc's ratio is not this overshoot**, as #197's comment of 26-11 took it: with the carry
+    its FRT ticks a timer A request moved 0.25% (268,123 to 268,798, about 8,400 cycles a sample against 609.4).
+    It is #221.
 - **The SCSP's envelope: 1 step of attenuation each T(R) samples, the attack from 280H by att -= (att >> 4) + 1**
   (26-11-2026, #202). Measured with US Model 2, SAROO 0.9 and `sdk/tests/scsp_envelope` 0.2.0 and 0.3.0 (photos of
   their pages; KRS 0FH, OCT 0).
@@ -1390,8 +1411,10 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     Table 3.4 beside a pattern name read, so `plane_banks` refuses it; a 512 x 256 bit map at 32 bits a dot is
     all of VRAM, dbgio's pages and the back screen table included (the scene keeps nothing, and the back screen
     shows the word the bit map leaves at the table).
-  - **The VRAM a program keeps** (dbgio, the back screen table) is `plane_layer_config_t.reserved`, checked after
-    the plan; `plane_banks` doesn't plan around it yet (#179).
+  - **The VRAM a program keeps** (dbgio, the back screen table) is `plane_layer_config_t.reserved`, which goes to
+    `plane_banks_screens_t.reserved`: a bank holds its 20000H less the bytes kept at its end, so the plan goes
+    around them or refuses the screen whose data has no room (#179). A bit map is planned as whole banks, so it
+    takes no bank with bytes kept, even one it would not fill (#214).
   - Figures 10.3 and 10.4 (the scroll dot's colour RAM address) are pictures our copy lost; the address is
     Figure 4.18's for bit maps, which Table 4.6's palette bits give cells too, `//?` where it is used.
 
@@ -1509,7 +1532,12 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     take slots 0-15, and which input is the left is the sector's order (left first) as the emulator reads it.
     The driver starts with every slot's $16 at 0, so the CD is silent until the program sets its level.
   - One pickup: a data read while a track plays (`cd_block_sector_read`) stops the track, reads the sector,
-    and leaves the drive paused; the track doesn't come back.
+    and leaves the drive paused; the track doesn't come back. The read's one-sector range ends at the FAD after
+    the sector's, and the drive reports PLAY there until its next sector step, a sector time (1/150 s, 105 of
+    the field's 263 lines) after the sector, so the check lets the first frame after the read show PLAY at that
+    FAD and asks PAUSE from then on; the track coming back is a PLAY at its own FADs (27-11-2026, #223: the
+    check asked PAUSE on that first frame, and passed only while the sector came in the field's first 158 lines;
+    with #197's field it came at line 202).
   - The test: `sdk/tests/cdda` (the program, six discs), `sdk/tests/cdda.py` (builds and runs them),
     `sdk/tests/cdda_analysis.py` (the analysis). Each disc has a data track and a 4-second audio track of
     random samples (a seeded LCG, a quarter of full scale). The reference is the track's bytes read back from
@@ -1531,7 +1559,9 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - The check's own controls, each a real run checked as what it isn't, all fail: the channels swapped; the
     track one sample on; the play's audio where the silent control must be silent and the reverse; the play as
     the repeat and the repeat as the play; the read's audio as the play and the play's as the read; the pause's
-    run with a frame after the stop in PAUSE. Before #180 the repeat and the pause failed (2 samples of zeros).
+    run with a frame after the stop in PAUSE; the read's run with the track in PLAY the frame after the read,
+    and with PLAY at the read's end a frame past the bound (#223). Before #180 the repeat and the pause failed
+    (2 samples of zeros).
   - Windows and Linux (WSL) the same: the six WAVs and the six A.BIN byte for byte, the same lines. Not run on
     the console (#1-#3); macOS not measured.
 
@@ -1951,6 +1981,64 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     writes nothing near its top steps over it. `-fstack-check` style probes were not tried.
   - **The cJSON discs' stack is the whole of low work RAM** (top `0x00300000`, size 1 MB): their 280 KB of
     recursion would trip the default guard. A heap in low work RAM below a stack that is there is #218.
+- **What the three SH-2 recompilers give us** (26-11-2026, #53; what each one does: `research.md`):
+  - **Taken, as an idea: satrecomp's "exact" blocks.** An instruction of a translated block is a call to the
+    interpreter's own handler with its opcode as a constant, and the block makes the interpreter's checks after
+    it. It is what `recomp.md` asks of the fallback ("the same semantics as the translator, so a difference is
+    a translator bug and never a difference between two models"), taken one step further: there is one model,
+    and a translated block can't disagree with the interpreter about an instruction, only about where a block
+    starts and stops, which the differential checks (#56). Its code is not taken: GPL-3.0-only can't go into
+    `recomp/`'s GPL v2 or later, and it calls Ymir, not `emu/`.
+  - **Not taken: translating each instruction to C statements of its own** (saturn-recomp's `emit.py`,
+    satrecomp's "native"). A second model of the SH-2 beside `emu/`'s, which the oracle and the differential
+    would have to bring back to the first one instruction by instruction (DIV1, MAC, the T bit, the address
+    errors and their late completion, #162). If a measurement shows the handlers too slow, specialising one is
+    an optimisation, checked as any other (the hash identical).
+  - **Not taken: literal pools read at translation time** (saturn-recomp). On the console the literal is read
+    when the instruction runs, and Sonic 3D reads one that a CD load has just overwritten (#54); the handler
+    reads it through the bus as the interpreter does.
+  - **Not taken: their runtimes.** HLE boot and BIOS, the slave as a coroutine, interrupts at safe points with
+    no cycle counts (saturn-recomp), a machine that models only its games (satrecomp): the runtime here is the
+    circuit, `emu/` (#55).
+  - **To read again for #54 and #60:** saturn-recomp's function discovery (recursive descent, constant
+    propagation for register calls, the four switch forms; MIT, so it may be taken with its notice) and
+    satrecomp's recorded block database, with every fallback counted: the two ways of knowing which code exists.
+  - **Nothing from SaturnRecomp**: no emitter yet, and no license.
+- **The SH-2 translator emits blocks of the interpreter's own handlers** (26-11-2026, #56; `recomp/README.md`):
+  - **One table of the instructions, `emu/src/sh2/sh2-ops.def`**: the manual's 142 codes (tables 2.12-2.17), each
+    with its handler, its states by table 2.17 and its mnemonic. `sh2.h` declares the handlers from it, `sh2.cpp`
+    builds SH2_CYCLES from it (before, a list of its own: the same states, checked code by code when the table was
+    made), sh2c decodes with it. `tests/sh2/sh7604_codes.h` stays the manual's list, apart, to check against.
+  - **The handlers are execute()'s cases, moved** into `sh2-ops.h` as inline members, word for word with their
+    comments; `execute()` and the groups keep their switches and only dispatch. The interpreter is the same code.
+  - **A translated instruction is step() with the handler known**: step() is cut in `stepBegin` (the timers' first
+    cycle, the waiting address errors, NMI and interrupts, halted, sleeping, idle, a fetch that errs), `stepFetch`
+    and `stepEnd` (late address errors, the states, the timers' rest, the idle loop), and a block runs the three
+    with its handler between (`sh2-block.h`). The fetch still goes through the instruction cache, so its state
+    stays the interpreter's, and a fetch that brings another code than the one translated (written over, or an
+    interrupt's handler) runs it through `execute()`: what SF Alpha's slave does through its cache (#54) is the
+    interpreter's behaviour in a block too.
+  - **C++, not C**, as the issue said: the handlers are `emu/`'s C++ members, and calling them is the point
+    (Sebas's call, 27-11-2026; the issue's title says C++ since).
+  - **Literal pools at run time**, through the handler (#53's third point).
+  - **Cycles stay per instruction**, charged where the interpreter charges them; the translator writes each
+    block's states by table 2.17 (no branch taken, no slot run) in its entry, which is what #55's scheduler needs
+    to know whether a block fits before the next event. Charging them once per block is an optimisation for when
+    #55 shows that nothing inside a block reads the counter (the FRT, the WDT and the SCI tick on it), with the
+    hash identical (Sebas's call, 27-11-2026: #56 closes with them per instruction, the per-block charge is #55's).
+  - **A block per program of the input** for now (`name base words`): what the tests need. Where a game's blocks
+    start comes from its code map (#54).
+  - **Measured** (26-11-2026, Windows with MSVC and Linux with g++ in WSL; macOS not measured). The interpreter with
+    its handlers: the oracle 6,770 / 6,770, the differential against htmlsaturn 215,008 / 215,008 (the 64 undefined
+    codes not compared, as before), `emu/`'s 11 tests; 1,200-frame traces of six test discs (BIOS 1.00a (U), 1.01 (J)
+    for VF2: Sonic 3D Blast, Sega Rally, Street Fighter Alpha, Virtua Fighter 2, Daytona USA, Virtua Cop) byte for
+    byte the build before's, and its CPU time 1-5% less in 11 of 12 interleaved ABBA pairs, 1.4% more in one: no
+    loss. The blocks (`recomp/tests/translated.cpp`): the oracle's 6,770 cases through them; the 65,536 opcodes on
+    4 states for 1 step and 2, 524,288 runs, against `step()` with the whole CPU and every write; 1,024 sequences on 4
+    states for 16 steps, where the blocks ran 28,817 of the 65,536 steps and the interpreter the rest, and 1,546 of
+    the 2,048 straight runs went whole through their block. The controls, each made from the right blocks and each
+    failing the test: a block calling MOV #imm's handler for ADD #imm's code, one saying it ran a step more than it
+    did, one stopping before an instruction it holds.
 
 ## Hardware on the bench
 

@@ -29,8 +29,9 @@ set(PLANE_BANKS_SOURCE "${LIBLAYER2D}/plane_banks.c" CACHE FILEPATH "The layer's
 set(PLANE_BANKS_RULES "${CMAKE_CURRENT_SOURCE_DIR}/../layer2d/plane_banks.py" CACHE FILEPATH "The rules")
 
 add_executable(plane_banks_test plane_banks_test.c "${PLANE_BANKS_SOURCE}")
-# ../vdp2/host first: its assert.h leaves out the Saturn size checks Janus's vdp2/vram.h makes; ../mm/host
-# gives the sys/cdefs.h every Janus header needs. Janus's libc folder is never on the path.
+# ../vdp2/host first: its assert.h leaves out the Saturn size checks Janus's vdp2/vram.h makes, and sends a
+# failed assert to vdp2_test_assert_failed, which plane_banks_test.c defines as vdp2_test.c does (#190);
+# ../mm/host gives the sys/cdefs.h every Janus header needs. Janus's libc folder is never on the path.
 target_include_directories(plane_banks_test PRIVATE
 	"${CMAKE_CURRENT_SOURCE_DIR}/../vdp2/host"
 	"${CMAKE_CURRENT_SOURCE_DIR}/../mm/host"
