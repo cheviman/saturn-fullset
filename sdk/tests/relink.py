@@ -9,7 +9,7 @@ Description:  A program is linked again when libjanus.a, one of libjanus's start
               CMake knows none of them, and the program keeps its old bytes while the archive it was linked
               against has changed. sdk/cmake/saturn.cmake ties the link to them with LINK_DEPENDS, the
               compile with OBJECT_DEPENDS, the IP.BIN with its command's DEPENDS.
-Version:      0.4.0
+Version:      0.4.1
 Created:      21-11-2026
 Modified:     27-11-2026
 Author:       Sebastian Toyos
@@ -30,7 +30,7 @@ ninja's own "no work to do." line to know nothing was rebuilt.
 
 --control unlinked removes the LINK_DEPENDS lines from the sdk copy, so the test builds without the fix and
 must FAIL at the libjanus step: the run would pass on a tree where something else was linking the programs.
---control startfiles leaves libjanus.a in LINK_DEPENDS but removes the start files (crt0.o, init.o),
+--control startfiles leaves libjanus.a in LINK_DEPENDS but removes the start files (janus-crt0.o, init.o),
 so the libjanus steps still pass and only the init.o step must FAIL.
 --control libraries removes only the LIBRARIES archive's LINK_DEPENDS line, so the libjanus steps still pass
 and the libtga step must FAIL.
@@ -55,7 +55,7 @@ import buildlog
 
 
 # sdk/cmake/saturn.cmake: the two LINK_DEPENDS lines the fix adds, one for libjanus's stage files
-# (crt0.o, init.o, libjanus.a) and one per LIBRARIES archive. Removing both from the sdk copy
+# (janus-crt0.o, init.o, libjanus.a) and one per LIBRARIES archive. Removing both from the sdk copy
 # builds the program as CMake saw it before the fix, so the libjanus step must then fail.
 CONTROL_LINES = (
 	"\tset_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS ${_stage_files})\n",
@@ -63,10 +63,10 @@ CONTROL_LINES = (
 )
 
 # sdk/cmake/saturn.cmake: the line that lists the stage files LINK_DEPENDS ties the link to, and what
-# --control startfiles puts in its place: the start files (crt0.o, init.o) left out and
+# --control startfiles puts in its place: the start files (janus-crt0.o, init.o) left out and
 # libjanus.a kept, so the libjanus steps still pass and the init.o step must FAIL.
 CONTROL_START = (
-	"\tforeach(_file IN ITEMS crt0.o init.o libjanus.a)\n",
+	"\tforeach(_file IN ITEMS janus-crt0.o init.o libjanus.a)\n",
 	"\tforeach(_file IN ITEMS libjanus.a)\n",
 )
 
