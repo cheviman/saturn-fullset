@@ -6,9 +6,9 @@ Description:  Builds sdk/tests/cdda with a 4-second audio track of known samples
               the disc image, and the CD block's status the program recorded every frame: the track plays
               whole and in order, twice with its repeat, at half the amplitude a level step down, stops at a
               pause, a stop and a data read, and the controls are silent.
-Version:      0.1.1
+Version:      0.1.2
 Created:      23-11-2026
-Modified:     26-11-2026
+Modified:     27-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #108): the CD block sends an audio track's samples straight to the SCSP, so
@@ -106,6 +106,13 @@ FRAME_STOP = 250
 FRAME_READ = 100
 # The test whose disc reads a data sector (main.c's READ_FAD): its reference is its own image's sector (#186).
 READ_TEST = 4
+# The read's Play Disc is one sector, so its range ends at the FAD after the sector's, and the drive reports PLAY
+# there until its next sector step, a sector time after the sector (1/150 s, 105 of a field's 263 lines): the
+# first frame after the read sees it when the sector came in the field's last 105 lines (#223: measured on the
+# native, the sector at line 202, the next frame's status at line 6, PAUSE at line 44). No document gives that
+# time, so the bound is the frame after the read, and PAUSE from then on.
+READ_END_PLAY_MAX = 1
+READ_END_FAD = FAD_BASE + READ_LBA + 1
 # The silent control's disc, whose image the read's control takes its sector 16 from.
 SILENT_TEST = 5
 
@@ -344,9 +351,14 @@ def check(test, left, right, results, ctx):
 				f"{fnv1a(sector):#x}, head {results[RES_READ_HEAD0]:#x} {results[RES_READ_HEAD1]:#x}")
 		after = [f for f in frames[FRAME_READ + 1:] if f]
 		info["status_after_read"] = sorted({f[0] for f in after})
-		if not after or any(f[0] != CD_STATUS_PAUSE for f in after):
+		# The frames still in PLAY at the read's end, up to READ_END_PLAY_MAX: the one-sector range ending.
+		ending = 0
+		while ending < min(READ_END_PLAY_MAX, len(after)) and after[ending] == (CD_STATUS_PLAY, READ_END_FAD):
+			ending += 1
+		info["play_at_read_end"] = ending
+		if not after or any(f[0] != CD_STATUS_PAUSE for f in after[ending:]):
 			fail(f"after the read the status isn't PAUSE throughout: {info['status_after_read']}")
-		if any(f[0] == CD_STATUS_PLAY for f in after):
+		if any(f[0] == CD_STATUS_PLAY and f[1] >= ctx["track_fad"] for f in after):
 			fail("the track comes back after the read")
 
 	return failures, info
@@ -376,6 +388,16 @@ def checker_controls(runs, ctx):
 		r = list(results)
 		r[RES_FRAMES_BASE + FRAME_STOP + STOP_MAX + 5] = (CD_STATUS_PAUSE << STATUS_SHIFT)
 		controls.append(("the pause test with a frame after the stop in PAUSE", check(3, left, right, r, ctx)[0]))
+	if READ_TEST in runs:
+		left, right, results = runs[READ_TEST]
+		r = list(results)
+		r[RES_FRAMES_BASE + FRAME_READ + 1] = (CD_STATUS_PLAY << STATUS_SHIFT) | ctx["track_fad"]
+		controls.append(("the read test with the track playing the frame after the read", check(READ_TEST, left, right, r, ctx)[0]))
+		r = list(results)
+		for frame in range(FRAME_READ + 1, FRAME_READ + 2 + READ_END_PLAY_MAX):
+			r[RES_FRAMES_BASE + frame] = (CD_STATUS_PLAY << STATUS_SHIFT) | READ_END_FAD
+		controls.append(("the read test in PLAY at the read's end a frame past the bound",
+			check(READ_TEST, left, right, r, ctx)[0]))
 	if READ_TEST in runs and ctx.get("other_sector") is not None:
 		left, right, results = runs[READ_TEST]
 		controls.append(("the read against another image's sector 16 (the silent disc's)",
