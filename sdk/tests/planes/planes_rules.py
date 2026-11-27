@@ -2,9 +2,9 @@
 # Description:  The scroll planes test's rules (#122). Reads the scene from scenes.h and works out, from the
 #               VDP2 manual's rules alone, the VDP2 registers, VRAM, colour RAM and the frame a program
 #               placing that scene's planes must leave; it never looks at any emulator output.
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      23-11-2026
-# Modified:     26-11-2026
+# Modified:     27-11-2026
 # Author:       Sebastian Toyos
 
 import os
@@ -352,7 +352,8 @@ def layout(scene, n):
 					pn_bank=p["pn_bank"], cg_bank=p["cg_bank"]))
 			else:
 				bw, bh = bitmap_size(p)
-				cg_size = -(-bw * bh * p["bits"] // 8 // BITMAP_BANK_SIZE) * BITMAP_BANK_SIZE
+				# Its own bytes: plane_banks starts a bit map at its bank's start, one a bank (#214).
+				cg_size = bw * bh * p["bits"] // 8
 				sc_screens.append(plane_banks.screen(
 					on=True, bitmap=True, colours=p["colours"], reduction=p["reduction"],
 					pn_size=0, cg_size=cg_size,
@@ -369,7 +370,8 @@ def layout(scene, n):
 		pn_addr = [None] * 4
 		cg_addr = [None] * 4
 
-		# Bit maps: alone, from the bank's start.
+		# Bit maps first, each from its bank's start (Table 4.11, p. 97); the rest of its last bank follows it,
+		# and one larger than a bank takes each bank after it from that bank's start.
 		for k in range(4):
 			p = pls[k]
 			if p is None or p["kind"] != "bitmap":
@@ -378,7 +380,12 @@ def layout(scene, n):
 			bm_bytes = bw * bh * p["bits"] // 8
 			b = plan["bank"][("cg", k)]
 			cg_addr[k] = b * plane_banks.BANK_SIZE + bank_off[b]
-			bank_off[b] += bm_bytes
+			left = bm_bytes
+			while left > 0:
+				part = min(left, plane_banks.BANK_SIZE)
+				bank_off[b] += part
+				left -= part
+				b += 1
 
 		# Pattern name tables: by page bytes, larger first, then by screen.
 		pn_items = []
@@ -916,7 +923,8 @@ def cycle_check(scene, n, regs):
 				pn_bank=p["pn_bank"], cg_bank=p["cg_bank"]))
 		else:
 			bw, bh = bitmap_size(p)
-			cg_size = -(-bw * bh * p["bits"] // 8 // BITMAP_BANK_SIZE) * BITMAP_BANK_SIZE
+			# Its own bytes, as layout() gives plane_banks (#214).
+			cg_size = bw * bh * p["bits"] // 8
 			sc_screens.append(plane_banks.screen(
 				on=True, bitmap=True, colours=p["colours"], reduction=p["reduction"],
 				pn_size=0, cg_size=cg_size,

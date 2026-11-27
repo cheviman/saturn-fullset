@@ -5,9 +5,9 @@
  *                  works out their cycle patterns (plane_banks, #123) and streams a map into its page as the
  *                  plane scrolls. The pattern name rules are pattern_name.c's since #124. scroll_plane.h says where everything goes; sdk/tests/planes/planes_rules.py works
  *                  the same out apart.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      23-11-2026
- *    Modified:     26-11-2026
+ *    Modified:     27-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2); each names its page, table or figure.
@@ -378,12 +378,10 @@ _plan(plane_layer_t *layer, plane_banks_screens_t *screens, bool set, const plan
 		s->pn_bank = plane->pn_bank;
 		s->cg_bank = plane->cg_bank;
 		if (plane->bitmap) {
-			// Whole banks: a bit map's boundary is 20000H (Table 4.11, p. 97), so no other data shares them.
-			//? Nor do the bytes a program keeps: a bit map that would stop short of them is planned out of
-			//? that bank all the same, until plane_banks places a bit map by its own rule (#214).
-			const uint32_t bytes = _bitmap_bytes(plane);
-
-			s->cg_size = ((bytes + PLANE_BANKS_BANK_SIZE - 1) / PLANE_BANKS_BANK_SIZE) * PLANE_BANKS_BANK_SIZE;
+			// Its own bytes: plane_banks starts a bit map at its bank's start, one a bank (Table 4.11, p. 97's
+			// 20000H boundary), and plans other data, or the bytes a program keeps, after it in its last bank
+			// (#214). _place() puts it there first.
+			s->cg_size = _bitmap_bytes(plane);
 		} else {
 			s->pn_size = _page_bytes(plane, state->two_words);
 			s->cg_size = (uint32_t)plane->tile_count * _tile_bytes(plane);
@@ -417,7 +415,7 @@ static void
 _place(plane_layer_t *layer, uint32_t used[PLANE_BANKS_BANKS])
 {
 	memset(used, 0, sizeof(uint32_t) * PLANE_BANKS_BANKS);
-	// Bit maps, alone in their banks.
+	// Bit maps first, each from its bank's start (Table 4.11, p. 97); the rest of its last bank follows it.
 	for (int k = 0; k < PLANE_SCREENS; k++) {
 		plane_state_t * const state = &layer->nbg[k];
 
