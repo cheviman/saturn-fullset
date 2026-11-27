@@ -2142,8 +2142,10 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     answers its reads from `Results[]`; the command is taken from `CData[]` and the periodic report writes
     `Results[]` only. SAROO's FPGA, which takes the CD block's place on the console, has at each CR address a CRn
     register the Saturn writes and a RESPn register it reads (its `tech.txt`, MCU side +0x18-0x26). The two agree.
-    `//?` The console's own CD block can't be measured while SAROO is in the cartridge slot (it replaces the block),
-    so the YGR019's latches are taken from these two, not from the console.
+    `//?` Not measured on the console yet. SAROO doesn't keep the console's own CD block out of reach: its firmware
+    turns it on and itself off (SMPC CDON, and SAROO_EN cleared in its control register: `cdblock_on` in
+    `Firm_Saturn/cdblock.c`), so a disc started from SAROO can ask the YGR019 itself; until it does, the latches are
+    taken from these two.
   - The fix: `cdHostCr` keeps the host's writes to 0x18-0x27, `_cdCommandRequest` takes the command from it, and the
     request is no longer put back into the response registers before it runs (the host read back its own request
     until the response came). Native only: htmlsaturn stays as it is. An access goes to a set of latches only when it
