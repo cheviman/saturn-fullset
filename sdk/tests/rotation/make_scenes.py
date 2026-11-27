@@ -50,6 +50,20 @@ for t in range(TILES1):
 	code = 16 + 9 * t
 	tiles1 += [code * 0x01010101] * (4 * 64 // 4)
 pal1 = [rgb555(i, 7) for i in range(256)]
+# Tile set 2 (#131): tile set 0's tiles with two dim palettes, every channel 1 to 15, and the line colours' palette
+# (128 entries, channels 0 to 15): a dot and its line colour added as they are stay under 32.
+
+
+def dim(i, salt):
+	return (((i * 5 + salt) % 15) + 1) | ((((i * 11 + salt) % 15) + 1) << 5) | ((((i * 7 + salt) % 15) + 1) << 10)
+
+
+pal2 = [dim(i, 2) for i in range(16)] + [dim(i, 9) for i in range(16)]
+pal_lines = [((i * 3) % 16) | (((i * 7) % 16) << 5) | (((i * 13) % 16) << 10) for i in range(128)]
+# Where the line colours' palette goes in colour RAM (past both tile sets' palettes of a 16-colour plane), and the
+# line colour screen's one table entry (bits 10-7 of the colour RAM address, the coefficient giving 6-0).
+LINE_CRAM = 128
+LINE_TABLE_VRAM = 0x7FFFC
 
 # Cell tables: map entry (x, y) is table[(x * STEP_X + y * STEP_Y) mod its length].
 cells = {
@@ -126,7 +140,19 @@ SCENES = [
 	# 9: RBG0's bit map (256 colours, 512 x 256) turned and scaled, repeated.
 	{"R0": {"TILESET": 1, "MODE": MODE_A, "PRIORITY": 3, "BITMAP": 1}, "A": image("plain", 0, 0, 0, 0),
 		"VA": view(az=-35, k=(1.5, 1.5), m=(5.0, 3.0))},
+	# 10 (#131): parameter A reads Xst again on every line (RPRCTL RAXSTRE), and an interrupt at line 112 moves Xst:
+	# the lines below move.
+	{"R0": {"TILESET": 0, "MODE": MODE_A, "PRIORITY": 3}, "A": image("plain", 64, 64, 3, 7), "VA": view(az=25),
+		"REREAD": {"LINE": 112, "XST": 37.0}},
+	# 11 (#131): a floor whose coefficients carry a line colour a line (KTCTL RAKLCE), added as it is to the plane
+	# (the line colour screen inserted under RBG0, colour calculation mode 1).
+	{"R0": {"TILESET": 2, "MODE": MODE_A, "PRIORITY": 3}, "A": image("plain", 64, 64, 2, 5),
+		"VA": floor(yaw=10, height=30.0, horizon=70, focal=180, centre=160, x=200.0, y=300.0),
+		"LINES": {"STEP": 5}},
 ]
+# The #131 controls: scene 10 without RAXSTRE, scene 11 without RAKLCE.
+CONTROL_REREAD_SCENE = 10
+CONTROL_LINES_SCENE = 11
 # The control disc: scene CONTROL_SCENE with the matrix's B and D swapped in VRAM (the transposed matrix of a turn
 # about Z alone).
 CONTROL_SCENE = 0
@@ -160,7 +186,9 @@ def main():
 
 #include <stdint.h>
 """)
-	defs = [("COUNT", len(SCENES)), ("CONTROL_SCENE", CONTROL_SCENE), ("BACK_R", 4), ("BACK_G", 6), ("BACK_B", 10),
+	defs = [("COUNT", len(SCENES)), ("CONTROL_SCENE", CONTROL_SCENE), ("CONTROL_REREAD_SCENE", CONTROL_REREAD_SCENE),
+		("CONTROL_LINES_SCENE", CONTROL_LINES_SCENE), ("LINE_CRAM", LINE_CRAM), ("LINE_TABLE_VRAM", LINE_TABLE_VRAM),
+		("TILES2_COUNT", TILES0), ("PAL2_COUNT", 2), ("LINE_COLOURS", len(pal_lines)), ("BACK_R", 4), ("BACK_G", 6), ("BACK_B", 10),
 		("BACK_VRAM", 0x7FFFE), ("TILES0_COUNT", TILES0), ("TILES1_COUNT", TILES1), ("PAL0_COUNT", 2),
 		("PAL1_COUNT", 1), ("CELLS_COUNT", len(CELLS_ORDER))]
 	defs += [("BITMAP_" + k, v) for k, v in BITMAP.items()]
@@ -184,6 +212,11 @@ def main():
 			for k in ("AX", "AY", "AZ", "KX", "KY", "CX", "CY", "CZ", "PX", "PY", "PZ", "MX", "MY",
 				"YAW", "HEIGHT", "HORIZON", "FOCAL", "FCENTRE", "FX", "FY"):
 				defs.append((pre + "V" + p + "_" + k, (v or {}).get(k, 0)))
+		rr = s.get("REREAD")
+		defs += [(pre + "REREAD_X", 1 if rr else 0), (pre + "CHANGE_LINE", rr["LINE"] if rr else 0),
+			(pre + "CHANGE_XST", fix(rr["XST"]) if rr else 0)]
+		ln = s.get("LINES")
+		defs += [(pre + "LINES_ON", 1 if ln else 0), (pre + "LINES_STEP", ln["STEP"] if ln else 0)]
 		w = s.get("WINDOW")
 		defs += [(pre + "WIN_ON", 1 if w else 0)] + [(pre + "WIN_" + k, (w[i] if w else 0)) for i, k in
 			enumerate(("X0", "Y0", "X1", "Y1"))]
@@ -194,6 +227,8 @@ def main():
 	out.append(table("tiles1", "uint32_t", tiles1))
 	out.append(table("pal0", "uint16_t", pal0, 16))
 	out.append(table("pal1", "uint16_t", pal1, 16))
+	out.append(table("pal2", "uint16_t", pal2, 16))
+	out.append(table("pal_lines", "uint16_t", pal_lines, 16))
 	for i, name in enumerate(CELLS_ORDER):
 		out.append("// %s" % name)
 		out.append(table("cells%d" % i, "uint32_t", cells[name]))
