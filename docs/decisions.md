@@ -490,7 +490,16 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   work against an installed Janus (its `sh2eb-elf/lib`): installing it again links again.
   `sdk/tests/relink.py` checks it (libjanus.a, init.o and libtga.a each changed in a built folder),
   with three controls, each failing at its own step: both lines taken out, the start files taken
-  out of the list, the `LIBRARIES` line taken out. Not used: CMake's
+  out of the list, the `LIBRARIES` line taken out. Janus's linker scripts (#188) and specs files
+  (27-11-2026, #192) are named the same way, since gcc and ld find them by name too: `janus.x`, the
+  `janus-c++.x` and TLS fragments it INCLUDEs, `janus.specs`, `janus-main.specs`, `janus-main-c++.specs`
+  and `janus-stage.specs` on every program's `LINK_DEPENDS`; `janus.specs` and `janus-assert.specs`,
+  which the compile reads too, on its sources' `OBJECT_DEPENDS`, so a change there compiles the program
+  again (not only links it: its cc1 spec is half of a program's flags), and libjanus, which compiles
+  without them, is left alone; a stage specs file a program's own `SPECS` names by name the same; and
+  `ip.specs` and `ip.x` on the IP.BIN's command. relink.py changes each one by a comment and must see
+  what reads it done again, nothing more, the same bytes; four more controls (`scripts`, `specs`,
+  `compile`, `ip`) take one line each out. Not used: CMake's
   linker depfile (`CMAKE_LINK_DEPENDS_USE_LINKER`, `ld --dependency-file`), which would also
   catch what a linker script INCLUDEs; ld would name `libjanus.a` by the absolute `-L` path and
   Ninja's rule by one relative to the build folder, two nodes to Ninja. Not measured.

@@ -970,6 +970,24 @@ one as the control:
 python3 sdk/tests/cxx_link.py build/sdk
 ```
 
+And that a program is linked again when a file of Janus its link reads changes, and only then: `libjanus.a`,
+a start file, a `LIBRARIES` archive, Janus's linker scripts and specs files; a change to `janus.specs` or
+`janus-assert.specs`, which the compile reads too, compiles the program again, and one to `ip.specs` or `ip.x`
+makes the IP.BIN again. It changes them in a copy of `sdk/` and builds hello and a program with `LIBRARIES tga`
+over it. Each control takes a line out of the copy of `saturn.cmake`, and must fail at its own step (its first
+FAIL line names it):
+
+```
+python3 sdk/tests/relink.py build/sdk
+python3 sdk/tests/relink.py build/sdk --control unlinked
+python3 sdk/tests/relink.py build/sdk --control startfiles
+python3 sdk/tests/relink.py build/sdk --control libraries
+python3 sdk/tests/relink.py build/sdk --control scripts
+python3 sdk/tests/relink.py build/sdk --control specs
+python3 sdk/tests/relink.py build/sdk --control compile
+python3 sdk/tests/relink.py build/sdk --control ip
+```
+
 The check of libjanus's arena and memb allocators, built with the PC's own compiler apart from the
 Saturn build: every block they hand out lies inside its buffer, is aligned, and never overlaps another
 live one ([`tests/mm/mm_test.c`](tests/mm/mm_test.c)):

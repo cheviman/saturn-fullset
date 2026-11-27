@@ -5,9 +5,9 @@
 #               BUILTIN_ASSETS (bin2o) links them; saturn_add_program(): the same program stopped at
 #               its binary, as build.post.bin.mk stops; both take a program's own specs and linker
 #               script (SH_SPECS); saturn_add_asset(): a source asset the build converts into the program.
-# Version:      0.8.0
+# Version:      0.8.1
 # Created:      17-11-2026
-# Modified:     26-11-2026
+# Modified:     27-11-2026
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -321,6 +321,10 @@ function(_saturn_program caller name)
 		if(EXISTS "${_abs}" AND NOT IS_DIRECTORY "${_abs}")
 			set(_spec "${_abs}")
 			list(APPEND _spec_files "${_abs}")
+		elseif(EXISTS "${SATURN_JANUS_STAGE}/lib/${_spec}" AND NOT IS_DIRECTORY "${SATURN_JANUS_STAGE}/lib/${_spec}")
+			# A name gcc finds in the -B folder, the stage's lib/ (`SPECS janus.specs ...`): the compile and the
+			# link read that file, so it is theirs as a program's own is (#192).
+			list(APPEND _spec_files "${SATURN_JANUS_STAGE}/lib/${_spec}")
 		endif()
 		list(APPEND _specs "-specs=${_spec}")
 	endforeach()
@@ -344,6 +348,14 @@ function(_saturn_program caller name)
 			-specs=janus.specs ${_assert_specs})
 		set(_specs -specs=janus.specs)
 	endif()
+	# The specs the compile reads, which gcc finds as it finds the link's, so CMake sees neither (#192):
+	# janus-assert.specs, and janus.specs (its cc1 and asm specs) when the program has no SPECS of its own, whose
+	# files the lines above give. A changed one compiles the program again, and the link follows.
+	set(_compile_specs "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/janus-assert.specs")
+	if(NOT arg_SPECS)
+		list(APPEND _compile_specs "${SATURN_JANUS_STAGE}/lib/janus.specs")
+	endif()
+	set_property(SOURCE ${arg_SOURCES} APPEND PROPERTY OBJECT_DEPENDS ${_compile_specs})
 
 	# The program's own linker script (#90). gcc puts the link spec, and so its -T, ahead of every -L on ld's
 	# command line, and ld looks for a -T script, and for what it INCLUDEs, in the current folder and then
@@ -408,15 +420,24 @@ function(_saturn_program caller name)
 	# (where they are its sh2eb-elf/lib, and installing it again over the same prefix links again). Every
 	# program gets all three: its own SPECS may still name them (SPECS janus.specs janus-main.specs) and CMake
 	# can't read a specs file; a link more gives the same bytes, a link less leaves the program stale.
-	# Janus's linker scripts too (#188): janus.specs' -T ldscripts/janus.x and the fragments janus.x and a
-	# program's own script INCLUDE. Without them a changed janus.x or janus-tls.x linked nothing again (measured:
-	# every .elf older than the scripts after a build).
 	set(_stage_files "")
-	foreach(_file IN ITEMS crt0.o init.o libjanus.a ldscripts/janus.x ldscripts/janus-c++.x ldscripts/janus-tls.x
-			ldscripts/janus-tls-blocks.x)
+	foreach(_file IN ITEMS crt0.o init.o libjanus.a)
 		list(APPEND _stage_files "${SATURN_JANUS_STAGE}/lib/${_file}")
 	endforeach()
 	set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS ${_stage_files})
+	# Janus's linker scripts too (#188): janus.specs' -T ldscripts/janus.x and the fragments janus.x and a
+	# program's own script INCLUDE. Without them a changed janus.x or janus-tls.x linked nothing again (measured:
+	# every .elf older than the scripts after a build).
+	set(_stage_scripts janus.x janus-c++.x janus-tls.x janus-tls-blocks.x)
+	list(TRANSFORM _stage_scripts PREPEND "${SATURN_JANUS_STAGE}/lib/ldscripts/")
+	set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS ${_stage_scripts})
+	# And the specs the link reads (#192): janus.specs (its link spec names janus.x), janus-main.specs (the start
+	# files and the libraries), janus-main-c++.specs (a C++ program's libraries), which gcc finds by name in the
+	# -B folder, and janus-stage.specs, beside this file. Every program gets them all, as it gets the start files.
+	set(_stage_specs janus.specs janus-main.specs janus-main-c++.specs)
+	list(TRANSFORM _stage_specs PREPEND "${SATURN_JANUS_STAGE}/lib/")
+	list(APPEND _stage_specs "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/janus-stage.specs")
+	set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS ${_stage_specs})
 
 	# The optional libraries (#71), as each one's build.<name>.mk gives it to a program: -l<name>, and
 	# -I include/<name> when the library installs its headers in a folder of its own (tga, bcl, mic3d).
@@ -548,6 +569,9 @@ function(saturn_add_disc name)
 	# (ip.x makes it a raw binary at 0x06002000). Its .incbin files (blobs/sys_*.bin) are found through
 	# -I in SATURN_IP_DIR: in the repository the libyaul submodule, which Janus doesn't copy
 	# (docs/decisions.md); in an installed Janus share/janus/ip, where libyaul's own install puts them.
+	# ip.specs and the ip.x it names are the stage's, found through -B as a program's specs are: inputs of the
+	# link CMake can't see, so they are named (#192).
+	set(_ip_link_files "${SATURN_JANUS_STAGE}/lib/ip.specs" "${SATURN_JANUS_STAGE}/lib/ldscripts/ip.x")
 	add_custom_command(OUTPUT "${_ip_dir}/IP.BIN"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${_ip_dir}"
 		COMMAND "${CMAKE_COMMAND}"
@@ -569,6 +593,7 @@ function(saturn_add_disc name)
 		COMMAND "${CMAKE_C_COMPILER}" -nostdlib -m2 -mb -nostartfiles "-B${SATURN_JANUS_STAGE}/lib" -specs=ip.specs
 			"-Wl,-Map,${_ip_dir}/IP.BIN.map" "${_ip_dir}/ip.o" -o "${_ip_dir}/IP.BIN"
 		DEPENDS "${_bin}" "${SATURN_IP_SX}" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/saturn_make_ip.cmake"
+			${_ip_link_files}
 		COMMENT "IP.BIN of ${name}"
 		VERBATIM)
 
