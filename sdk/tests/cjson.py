@@ -6,9 +6,9 @@ Description:  The C library test (#48, step 5) on the native emulator: runs cJSO
               docs/decisions.md expects to fail, and the control fails as the same control fails on the host.
               parse_examples and json_patch_tests read their inputs from the disc with fopen, and a second control
               changes one of them there (#195).
-Version:      0.2.0
+Version:      0.2.1
 Created:      24-11-2026
-Modified:     26-11-2026
+Modified:     27-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #48, step 5): the judge is cJSON's suite itself, never the emulator. The expected
@@ -46,8 +46,10 @@ from sci_out import parse_sci_out, read_cache
 # The programs start about frame 667; parse_hex4 runs through all 65,536 values before it prints, so its first line
 # leaves at frame 1445 and its last at 1464 (the others are done by frame 961). json_patch_tests prints about 12 KB of
 # its own lines besides Unity's, at 9600 bit/s about 12 s, 750 frames (#195): FRAMES_LONG for it.
+# With the bus's waits the SH-2 runs at the console's speed (#117), and parse_hex4's lines leave at frames 1870 to
+# 1893 (the rest by 1043, json_patch_tests by 1530): FRAMES_LONG for it too, with the same margin of some 500 frames.
 FRAMES = 1800
-FRAMES_LONG = {"cjson_json_patch_tests": 3000}
+FRAMES_LONG = {"cjson_json_patch_tests": 3000, "cjson_parse_hex4": 2400}
 
 TESTS_DIR = Path(__file__).resolve().parent / "cjson" / "cJSON" / "tests"
 
