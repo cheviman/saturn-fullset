@@ -414,8 +414,8 @@ def layout(scene, n):
 				first_char = cg_addr[k] // CHAR_SIZE
 				screen_tiles_x = scene["TV_WIDTH"] // tile_dots + 1
 				screen_tiles_y = tv_height(scene, n) // tile_dots + 1
-				margin_x = (page_tiles - screen_tiles_x) // 2
-				margin_y = (page_tiles - screen_tiles_y) // 2
+				margin_x = max(0, (page_tiles - screen_tiles_x) // 2)
+				margin_y = max(0, (page_tiles - screen_tiles_y) // 2)
 				cram_region = _cram_region(pls, k)
 				d = {
 					"pn_vram": pn_addr[k], "cg_vram": cg_addr[k], "cram_region": cram_region,

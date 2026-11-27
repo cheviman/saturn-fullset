@@ -1836,6 +1836,19 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     entries (#212); before, each line took its own and a block's lines shifted apart.
   - **The headless's `--png` in double-density interlace holds both fields** (#211): `render()` draws one field a
     call, and the headless called it once, so the other field was black.
+- **The 2D layer's sprite type is picked from what the program asks** (26-11-2026, #126): `sprite_format.h` takes the
+  first type of 0 to 7 (or 8 to F with 8-bit dots) whose priority, ratio and dot colour bits and shadow bit hold
+  the request (Figure 9.1, pp. 200-202), with RGB beside palette taking away the field that holds the word's top
+  bit (Figure 9.2, p. 203); types C to F, whose priority and ratio bits are also the colour RAM address's, are taken
+  only when asked for by number (`sprite_format_force`). It writes SPCTL's type and colour mode after Janus's
+  `vdp1_env_set`, the priority numbers through Janus's `vdp2_sprite_priority_set`, and SPCAOS. Readings:
+  - **A normal shadow halves each channel of what is under it** in the screens SDCTL names (p. 259): p. 256's text,
+    which would say how much, is a picture our copy lost; the emulators halve. `//?`
+  - **An RGB sprite dot takes priority register 0**: its priority bits read as 0. `//?` (p. 204's text is lost).
+  - **The MSB shadow is left out of the test**: whether a transparent shadow's priority bits (all 0, Figure 14.5)
+    decide which screens it darkens is not in our copy of p. 258.
+  - **A plane whose map fills its page may sit on a screen wider or taller than a page** (640 and 704 dots): the
+    page holds the whole map whatever the scroll, and repeats over the plane.
 
 ## Hardware on the bench
 
