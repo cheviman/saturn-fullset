@@ -157,6 +157,7 @@ LIB_SRCS+= \
 	scu/bus/b/vdp/vdp2_regs.c \
 	scu/bus/b/vdp/vdp2_scrn_back.c \
 	scu/bus/b/vdp/vdp2_scrn_bitmap.c \
+	scu/bus/b/vdp/vdp2_scrn_cc.c \
 	scu/bus/b/vdp/vdp2_scrn_cell.c \
 	scu/bus/b/vdp/vdp2_scrn_color_offset.c \
 	scu/bus/b/vdp/vdp2_scrn_display.c \

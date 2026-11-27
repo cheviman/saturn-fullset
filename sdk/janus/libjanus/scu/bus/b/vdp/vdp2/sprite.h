@@ -182,6 +182,27 @@ typedef struct vdp2_sprite_type_f {
 extern void vdp2_sprite_priority_set(vdp2_sprite_register_t sprite_register,
   uint8_t priority);
 
+/// Which sprite dots the colour calculation takes, SPCTL's SPCCCS (bits 13-12), against the condition
+/// number SPCCN (bits 10-8), ST-058-R2 p. 205 and p. 207 (#69). The priority compared is the one the dot's
+/// priority bits select (PRISA to PRISD), not the bits themselves.
+typedef enum vdp2_sprite_cc_condition {
+    /// Priority number <= the condition number.
+    VDP2_SPRITE_CC_PRIORITY_LE = 0,
+    /// Priority number == the condition number.
+    VDP2_SPRITE_CC_PRIORITY_EQ = 1,
+    /// Priority number >= the condition number.
+    VDP2_SPRITE_CC_PRIORITY_GE = 2,
+    /// The colour data's MSB is 1; an RGB dot always is. The condition number is ignored.
+    VDP2_SPRITE_CC_MSB         = 3
+} vdp2_sprite_cc_condition_t;
+
+// The ratio (0 to 31) of sprite colour calculation ratio register 0 to 7 (CCRSA to CCRSD, p. 210), which a
+// dot's colour calculation bits select (vdp2_scrn_cc.c); the condition and its number.
+extern void vdp2_sprite_cc_ratio_set(vdp2_sprite_register_t sprite_register,
+  uint8_t ratio);
+extern void vdp2_sprite_cc_condition_set(vdp2_sprite_cc_condition_t condition,
+  uint8_t number);
+
 __END_DECLS
 
 #endif /* !_JANUS_VDP2_SPRITE_H_ */

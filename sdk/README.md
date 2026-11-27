@@ -111,6 +111,22 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/pcm_sample.py build/sdk/samples/pcm/pcm_control.cue --expect-fail "slot 0" --expect-fail "slot 1"
    ```
 
+   The fade sample (#69) blends eight VDP1 quads with an NBG by the VDP2's colour calculation, each at its
+   own ratio, 28 down to 0, from mostly the NBG to the quad: the effect Sonic R fades its far track in with.
+   A quad's colour word carries the colour calculation bits that pick one of the eight sprite ratio
+   registers, and the program sets them, the condition and the mode with Janus's setters alone
+   (`vdp2_sprite_cc_ratio_set`, `vdp2_sprite_cc_condition_set`, `vdp2_scrn_cc_mode_set`,
+   `vdp2_scrn_cc_set`; `vdp2/scrn_funcs.h` and `vdp2/sprite.h`). `make_expected.py` writes `expected.json`
+   from `fade.h` and the manual's rule; the manual doesn't say which end of the 32 steps a ratio of 0 is,
+   nor how the blend rounds (#169), so a quad's colour may lie anywhere between those readings, a range
+   narrower than a step. The control leaves the sprite's colour calculation off and must fail; the
+   blend is NBG0 under a sprite only, as the VDP2 blends the top image with the second and nothing more:
+
+   ```
+   py sdk/tests/framecheck.py build/sdk/samples/fade/fade.cue sdk/samples/fade/expected.json
+   py sdk/tests/framecheck.py build/sdk/samples/fade/fade_control.cue sdk/samples/fade/expected.json
+   ```
+
    The stream sample (#175) plays `long8.wav` (`make_long.py` writes it), 80,641 samples at 11025 Hz, longer than
    a slot reaches, looped through the sound driver; the SDK's build adds it when the 68k toolchain is there, which
    the driver needs. `stream_sample.py` runs it on the native emulator and checks the audio against the WAV's
@@ -1016,9 +1032,10 @@ as cells from the start, and a screen set as a bitmap must get its size and colo
 the VDP2 reads, and the setters must stop with an assert on what they can't set (a screen they don't
 list, NBG2 above 256 colours, an NBG1 bit map at 16,770,000, a screen's planes in two map offsets, #122)
 and give a page at VRAM 0 map offset 0, and `vdp2_vram_control_set` must keep the VRAM control it is given,
-which libyaul's kept as the bytes of the pointer to it (#187;
+which libyaul's kept as the bytes of the pointer to it (#187), and the colour calculation setters must write
+each field where ST-058-R2 puts it and nothing else, and stop on what the VDP2 has no bits for (#69;
 [`tests/vdp2/vdp2_test.c`](tests/vdp2/vdp2_test.c)). `VDP_DIR` points it at another copy of the setters, such
-as libyaul's:
+as libyaul's (which has no `vdp2_scrn_cc.c`: the test then skips those checks, and says so):
 
 ```
 cmake -S sdk/tests/vdp2 -B build/vdp2

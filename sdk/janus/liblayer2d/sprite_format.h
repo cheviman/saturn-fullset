@@ -6,9 +6,9 @@
  *                  sprites' palettes placed in colour RAM with the sprite colour RAM offset, and each sprite's
  *                  colour word (CMDCOLR) with its priority, ratio and shadow bits where the type puts them. What
  *                  no type can carry stops with an assert that names it.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      26-11-2026
- *    Modified:     26-11-2026
+ *    Modified:     27-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2), chapter 9 (pp. 199-210) and chapter 14 (pp. 255-259);
@@ -48,7 +48,7 @@ typedef struct sprite_format_request {
 	uint8_t priorities;
 	// The colours of a sprite's palette dot: 16, 64, 128, 256, 512, 1024 or 2048 (the dot colour data's bits).
 	uint16_t colours;
-	// The colour calculation ratios the sprites need: 1 to 8 (#69 sets the ratios themselves).
+	// The colour calculation ratios the sprites need: 1 to 8 (vdp2_sprite_cc_ratio_set sets the ratios themselves, #69).
 	uint8_t ratios;
 	// A shadow or sprite window bit a dot (SD, types 2 to 7).
 	bool shadow;

@@ -6,11 +6,12 @@
  *                  from bitmap to cell format) and #93 (RBG0's plane size written into PLSZ's
  *                  screen-over bits), and that a screen set as a bitmap gets the size and colour count
  *                  bits the VDP2 reads (#94), that the setters stop with an assert on what they can't
- *                  set (#122), and that the VRAM control vdp2_vram_control_set keeps is the one it was
- *                  given (#187).
- *    Version:      0.5.0
+ *                  set (#122), that the VRAM control vdp2_vram_control_set keeps is the one it was
+ *                  given (#187), and that the colour calculation setters write their bits where ST-058-R2
+ *                  puts them, nothing else, and stop on what the VDP2 has no bits for (#69).
+ *    Version:      0.6.0
  *    Created:      20-11-2026
- *    Modified:     26-11-2026
+ *    Modified:     27-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -24,6 +25,7 @@
 #include <vdp2/cram.h>
 #include <vdp2/map.h>
 #include <vdp2/scrn.h>
+#include <vdp2/sprite.h>
 #include <vdp2/vram.h>
 
 #include <cpu/dmac.h>
@@ -501,6 +503,293 @@ static void check(const char *screen_name, const char *what, bool passed) {
 	}
 }
 
+#ifdef VDP2_TEST_CC
+// Colour calculation (#69): each setter's bits where ST-058-R2 puts them, and nothing else of the register file
+// changed. CCCTL (1800ECH, pp. 240-241, appendix p. 311): N0CCEN bit 0 to N3CCEN bit 3, R0CCEN bit 4, LCCCEN
+// bit 5, SPCCEN bit 6, CCMD bit 8, CCRTMD bit 9, EXCCEN bit 10; no bit for the back screen. CCRNA, CCRNB, CCRR,
+// CCRLB (180108H to 18010EH, p. 243): NBG0 bits 4-0 and NBG1 12-8 of CCRNA, NBG2 and NBG3 the same of CCRNB,
+// RBG0 bits 4-0 of CCRR, the line colour screen bits 4-0 and the back screen 12-8 of CCRLB. CCRSA to CCRSD
+// (180100H to 180106H, p. 210): sprite register 2n in bits 4-0, 2n + 1 in bits 12-8. SPCTL (1800E0H, p. 207):
+// SPCCCS bits 13-12, SPCCN bits 10-8. TVMD's HRESO (bits 2-0): 0 and 1 the normal resolutions, the only ones
+// the extended calculation takes (p. 240).
+#define CC_RATIO_MASK 0x1F
+#define CC_CCCTL_KNOWN 0x077F
+#define CC_CCCTL_LCCCEN 0x0020
+#define CC_CCCTL_EXCCEN 0x0400
+#define CC_CCCTL_MODE 0x0300
+#define CC_SPCTL_CC 0x3700
+#define CC_SPCTL_OTHERS 0x003F
+// Any start value: the setters must replace their own field and keep the rest.
+#define CC_START 0x1515
+
+typedef struct cc_bit_case {
+	vdp2_scrn_t screen;
+	const char *name;
+	uint16_t bit;
+} cc_bit_case_t;
+
+static const cc_bit_case_t cc_enables[] = {
+	{ VDP2_SCRN_NBG0, "NBG0", 0x0001 },
+	{ VDP2_SCRN_NBG1, "NBG1", 0x0002 },
+	{ VDP2_SCRN_NBG2, "NBG2", 0x0004 },
+	{ VDP2_SCRN_NBG3, "NBG3", 0x0008 },
+	{ VDP2_SCRN_RBG0, "RBG0", 0x0010 },
+	{ VDP2_SCRN_RBG0_PA, "RBG0_PA", 0x0010 },
+	{ VDP2_SCRN_RBG0_PB, "RBG0_PB", 0x0010 },
+	{ VDP2_SCRN_SPRITE, "SPRITE", 0x0040 },
+};
+
+typedef struct cc_field_case {
+	vdp2_scrn_t screen;
+	const char *name;
+	size_t offset;
+	unsigned shift;
+} cc_field_case_t;
+
+static const cc_field_case_t cc_ratios[] = {
+	{ VDP2_SCRN_NBG0, "NBG0", offsetof(vdp2_ioregs_t, ccrna), 0 },
+	{ VDP2_SCRN_NBG1, "NBG1", offsetof(vdp2_ioregs_t, ccrna), 8 },
+	{ VDP2_SCRN_NBG2, "NBG2", offsetof(vdp2_ioregs_t, ccrnb), 0 },
+	{ VDP2_SCRN_NBG3, "NBG3", offsetof(vdp2_ioregs_t, ccrnb), 8 },
+	{ VDP2_SCRN_RBG0, "RBG0", offsetof(vdp2_ioregs_t, ccrr), 0 },
+	{ VDP2_SCRN_RBG0_PA, "RBG0_PA", offsetof(vdp2_ioregs_t, ccrr), 0 },
+	{ VDP2_SCRN_RBG0_PB, "RBG0_PB", offsetof(vdp2_ioregs_t, ccrr), 0 },
+	{ VDP2_SCRN_BACK, "BACK", offsetof(vdp2_ioregs_t, ccrlb), 8 },
+};
+
+static const uint8_t cc_ratio_values[] = { 0, 1, 17, 30, 31 };
+
+static void write_reg(vdp2_ioregs_t *regs, size_t offset, uint16_t value) {
+	memcpy((uint8_t *)regs + offset, &value, sizeof value);
+}
+
+// The register file with every colour calculation register at CC_START (CCCTL at its known bits less the case's,
+// SPCTL at its other fields), so a setter that writes a whole register, or the wrong one, shows.
+static void cc_reset(void) {
+	reset_state();
+	__state_vdp2.shadow_regs.ccctl = CC_CCCTL_KNOWN;
+	__state_vdp2.shadow_regs.spctl = CC_SPCTL_OTHERS | 0x2500;
+	__state_vdp2.shadow_regs.ccrsa = CC_START;
+	__state_vdp2.shadow_regs.ccrsb = CC_START;
+	__state_vdp2.shadow_regs.ccrsc = CC_START;
+	__state_vdp2.shadow_regs.ccrsd = CC_START;
+	__state_vdp2.shadow_regs.ccrna = CC_START;
+	__state_vdp2.shadow_regs.ccrnb = CC_START;
+	__state_vdp2.shadow_regs.ccrr = CC_START;
+	__state_vdp2.shadow_regs.ccrlb = CC_START;
+}
+
+// Whether the register file is before with one register changed to value.
+static bool cc_only(const vdp2_ioregs_t *before, size_t offset, uint16_t value) {
+	vdp2_ioregs_t expected;
+	memcpy(&expected, before, sizeof expected);
+	write_reg(&expected, offset, value);
+	bool same = regs_equal(&expected, &__state_vdp2.shadow_regs);
+	if (!same) {
+		print_reg_diffs(&expected, &__state_vdp2.shadow_regs);
+	}
+	return same;
+}
+
+static bool cc_enable_case(const cc_bit_case_t *c) {
+	const size_t ccctl = offsetof(vdp2_ioregs_t, ccctl);
+	vdp2_ioregs_t before;
+	cc_reset();
+	__state_vdp2.shadow_regs.ccctl = CC_CCCTL_KNOWN & ~c->bit;
+	memcpy(&before, &__state_vdp2.shadow_regs, sizeof before);
+	vdp2_scrn_cc_set(c->screen);
+	bool set = cc_only(&before, ccctl, CC_CCCTL_KNOWN);
+	memcpy(&before, &__state_vdp2.shadow_regs, sizeof before);
+	vdp2_scrn_cc_unset(c->screen);
+	bool unset = cc_only(&before, ccctl, CC_CCCTL_KNOWN & ~c->bit);
+	return set && unset;
+}
+
+static bool cc_ratio_case(const cc_field_case_t *c) {
+	bool ok = true;
+	for (size_t i = 0; i < sizeof cc_ratio_values; i++) {
+		const uint8_t ratio = cc_ratio_values[i];
+		vdp2_ioregs_t before;
+		cc_reset();
+		memcpy(&before, &__state_vdp2.shadow_regs, sizeof before);
+		vdp2_scrn_cc_ratio_set(c->screen, ratio);
+		const uint16_t value = (uint16_t)((CC_START & ~(CC_RATIO_MASK << c->shift)) | (ratio << c->shift));
+		ok = cc_only(&before, c->offset, value) && ok;
+	}
+	return ok;
+}
+
+static bool cc_sprite_ratios(void) {
+	static const size_t regs[] = {
+		offsetof(vdp2_ioregs_t, ccrsa), offsetof(vdp2_ioregs_t, ccrsb),
+		offsetof(vdp2_ioregs_t, ccrsc), offsetof(vdp2_ioregs_t, ccrsd)
+	};
+	bool ok = true;
+	for (vdp2_sprite_register_t r = 0; r < 8; r++) {
+		for (size_t i = 0; i < sizeof cc_ratio_values; i++) {
+			const uint8_t ratio = cc_ratio_values[i];
+			const unsigned shift = (r & 1) ? 8 : 0;
+			vdp2_ioregs_t before;
+			cc_reset();
+			memcpy(&before, &__state_vdp2.shadow_regs, sizeof before);
+			vdp2_sprite_cc_ratio_set(r, ratio);
+			const uint16_t value = (uint16_t)((CC_START & ~(CC_RATIO_MASK << shift)) | (ratio << shift));
+			if (!cc_only(&before, regs[r >> 1], value)) {
+				printf("     sprite register %u, ratio %u\n", (unsigned)r, ratio);
+				ok = false;
+			}
+		}
+	}
+	return ok;
+}
+
+static bool cc_sprite_conditions(void) {
+	bool ok = true;
+	for (unsigned condition = 0; condition < 4; condition++) {
+		for (uint8_t number = 0; number < 8; number++) {
+			vdp2_ioregs_t before;
+			cc_reset();
+			memcpy(&before, &__state_vdp2.shadow_regs, sizeof before);
+			vdp2_sprite_cc_condition_set((vdp2_sprite_cc_condition_t)condition, number);
+			const uint16_t value = (uint16_t)(CC_SPCTL_OTHERS | (condition << 12) | ((unsigned)number << 8));
+			if (!cc_only(&before, offsetof(vdp2_ioregs_t, spctl), value)) {
+				printf("     condition %u, number %u\n", condition, number);
+				ok = false;
+			}
+		}
+	}
+	return ok;
+}
+
+static bool cc_modes(void) {
+	static const struct {
+		vdp2_scrn_cc_mode_t mode;
+		uint16_t bits;
+	} modes[] = {
+		{ VDP2_SCRN_CC_RATIO_TOP, 0x0000 },
+		{ VDP2_SCRN_CC_RATIO_SECOND, 0x0200 },
+		{ VDP2_SCRN_CC_ADD, 0x0100 },
+	};
+	bool ok = true;
+	for (size_t i = 0; i < sizeof modes / sizeof modes[0]; i++) {
+		// From each of the other modes, so a setter that ORs without clearing shows.
+		for (size_t from = 0; from < sizeof modes / sizeof modes[0]; from++) {
+			vdp2_ioregs_t before;
+			cc_reset();
+			__state_vdp2.shadow_regs.ccctl = (uint16_t)((CC_CCCTL_KNOWN & ~CC_CCCTL_MODE) | modes[from].bits);
+			memcpy(&before, &__state_vdp2.shadow_regs, sizeof before);
+			vdp2_scrn_cc_mode_set(modes[i].mode);
+			const uint16_t value = (uint16_t)((CC_CCCTL_KNOWN & ~CC_CCCTL_MODE) | modes[i].bits);
+			ok = cc_only(&before, offsetof(vdp2_ioregs_t, ccctl), value) && ok;
+		}
+	}
+	return ok;
+}
+
+// The extended calculation on and off in each horizontal resolution: on only in 0 and 1.
+static bool cc_extended_in(uint16_t hreso) {
+	const size_t ccctl = offsetof(vdp2_ioregs_t, ccctl);
+	vdp2_ioregs_t before;
+	cc_reset();
+	__state_vdp2.shadow_regs.tvmd = hreso;
+	__state_vdp2.shadow_regs.ccctl = CC_CCCTL_KNOWN & ~CC_CCCTL_EXCCEN;
+	memcpy(&before, &__state_vdp2.shadow_regs, sizeof before);
+	vdp2_scrn_cc_extended_set(true);
+	bool on = cc_only(&before, ccctl, CC_CCCTL_KNOWN);
+	memcpy(&before, &__state_vdp2.shadow_regs, sizeof before);
+	vdp2_scrn_cc_extended_set(false);
+	return on && cc_only(&before, ccctl, CC_CCCTL_KNOWN & ~CC_CCCTL_EXCCEN);
+}
+
+static uint16_t g_cc_hreso = 0;
+
+static void cc_extended_on(void) {
+	cc_reset();
+	__state_vdp2.shadow_regs.tvmd = g_cc_hreso;
+	vdp2_scrn_cc_extended_set(true);
+}
+
+static void cc_extended_off(void) {
+	cc_reset();
+	__state_vdp2.shadow_regs.tvmd = g_cc_hreso;
+	vdp2_scrn_cc_extended_set(false);
+}
+
+static bool cc_lncl(void) {
+	const size_t ccctl = offsetof(vdp2_ioregs_t, ccctl);
+	vdp2_ioregs_t before;
+	cc_reset();
+	__state_vdp2.shadow_regs.ccctl = CC_CCCTL_KNOWN & ~CC_CCCTL_LCCCEN;
+	memcpy(&before, &__state_vdp2.shadow_regs, sizeof before);
+	vdp2_scrn_lncl_cc_set(true);
+	bool ok = cc_only(&before, ccctl, CC_CCCTL_KNOWN);
+	memcpy(&before, &__state_vdp2.shadow_regs, sizeof before);
+	vdp2_scrn_lncl_cc_set(false);
+	ok = cc_only(&before, ccctl, CC_CCCTL_KNOWN & ~CC_CCCTL_LCCCEN) && ok;
+	for (size_t i = 0; i < sizeof cc_ratio_values; i++) {
+		const uint8_t ratio = cc_ratio_values[i];
+		cc_reset();
+		memcpy(&before, &__state_vdp2.shadow_regs, sizeof before);
+		vdp2_scrn_lncl_cc_ratio_set(ratio);
+		ok = cc_only(&before, offsetof(vdp2_ioregs_t, ccrlb), (uint16_t)((CC_START & ~CC_RATIO_MASK) | ratio)) && ok;
+	}
+	return ok;
+}
+
+// What the setters refuse.
+static void cc_set_back(void) { cc_reset(); vdp2_scrn_cc_set(VDP2_SCRN_BACK); }
+static void cc_unset_back(void) { cc_reset(); vdp2_scrn_cc_unset(VDP2_SCRN_BACK); }
+static void cc_set_none(void) { cc_reset(); vdp2_scrn_cc_set(VDP2_SCRN_NONE); }
+static void cc_set_two(void) { cc_reset(); vdp2_scrn_cc_set(VDP2_SCRN_NBG0 | VDP2_SCRN_NBG1); }
+static void cc_ratio_none(void) { cc_reset(); vdp2_scrn_cc_ratio_set(VDP2_SCRN_NONE, 0); }
+static void cc_ratio_sprite(void) { cc_reset(); vdp2_scrn_cc_ratio_set(VDP2_SCRN_SPRITE, 0); }
+static void cc_ratio_32(void) { cc_reset(); vdp2_scrn_cc_ratio_set(VDP2_SCRN_NBG0, 32); }
+static void cc_lncl_ratio_32(void) { cc_reset(); vdp2_scrn_lncl_cc_ratio_set(32); }
+static void cc_sprite_ratio_32(void) { cc_reset(); vdp2_sprite_cc_ratio_set(0, 32); }
+static void cc_sprite_register_8(void) { cc_reset(); vdp2_sprite_cc_ratio_set(8, 0); }
+static void cc_condition_4(void) { cc_reset(); vdp2_sprite_cc_condition_set((vdp2_sprite_cc_condition_t)4, 0); }
+static void cc_number_8(void) { cc_reset(); vdp2_sprite_cc_condition_set(VDP2_SPRITE_CC_PRIORITY_LE, 8); }
+static void cc_mode_both(void) { cc_reset(); vdp2_scrn_cc_mode_set((vdp2_scrn_cc_mode_t)0x0300); }
+
+static void cc_checks(void) {
+	for (size_t i = 0; i < sizeof cc_enables / sizeof cc_enables[0]; i++) {
+		check(cc_enables[i].name, "vdp2_scrn_cc_set and _unset write its CCCTL bit alone", cc_enable_case(&cc_enables[i]));
+	}
+	for (size_t i = 0; i < sizeof cc_ratios / sizeof cc_ratios[0]; i++) {
+		check(cc_ratios[i].name, "vdp2_scrn_cc_ratio_set writes its ratio field alone", cc_ratio_case(&cc_ratios[i]));
+	}
+	check("LNCL", "vdp2_scrn_lncl_cc_set and _ratio_set write LCCCEN and CCRLB bits 4-0 alone", cc_lncl());
+	check("SPRITE", "vdp2_sprite_cc_ratio_set writes registers 0 to 7 in CCRSA to CCRSD", cc_sprite_ratios());
+	check("SPRITE", "vdp2_sprite_cc_condition_set writes SPCCCS and SPCCN alone", cc_sprite_conditions());
+	check("CCCTL", "vdp2_scrn_cc_mode_set writes CCMD and CCRTMD alone, from every mode", cc_modes());
+	for (uint16_t hreso = 0; hreso < 8; hreso++) {
+		char name[16];
+		snprintf(name, sizeof name, "HRESO %u", (unsigned)hreso);
+		g_cc_hreso = hreso;
+		if (hreso <= 1) {
+			check(name, "the extended calculation goes on and off", cc_extended_in(hreso));
+		} else {
+			check(name, "the extended calculation asserts", asserts(cc_extended_on, "normal resolution only"));
+			check(name, "turning it off doesn't", !asserts(cc_extended_off, ""));
+		}
+	}
+	check("BACK", "vdp2_scrn_cc_set asserts", asserts(cc_set_back, "the back screen has no enable bit"));
+	check("BACK", "vdp2_scrn_cc_unset asserts", asserts(cc_unset_back, "the back screen has no enable bit"));
+	check("NONE", "vdp2_scrn_cc_set asserts", asserts(cc_set_none, "a screen it doesn't take"));
+	check("NBG0|NBG1", "vdp2_scrn_cc_set asserts", asserts(cc_set_two, "a screen it doesn't take"));
+	check("NONE", "vdp2_scrn_cc_ratio_set asserts", asserts(cc_ratio_none, "a screen it doesn't take"));
+	check("SPRITE", "vdp2_scrn_cc_ratio_set asserts",
+	    asserts(cc_ratio_sprite, "the sprite's ratios are vdp2_sprite_cc_ratio_set's"));
+	check("NBG0", "a ratio of 32 asserts", asserts(cc_ratio_32, "a ratio is 0 to 31"));
+	check("LNCL", "a ratio of 32 asserts", asserts(cc_lncl_ratio_32, "a ratio is 0 to 31"));
+	check("SPRITE", "a ratio of 32 asserts", asserts(cc_sprite_ratio_32, "a ratio is 0 to 31"));
+	check("SPRITE", "register 8 asserts", asserts(cc_sprite_register_8, "sprite registers are 0 to 7"));
+	check("SPRITE", "condition 4 asserts", asserts(cc_condition_4, "a condition vdp2_sprite_cc_condition_t doesn't name"));
+	check("SPRITE", "condition number 8 asserts", asserts(cc_number_8, "a condition number is 0 to 7"));
+	check("CCCTL", "CCMD and CCRTMD both set asserts", asserts(cc_mode_both, "a mode vdp2_scrn_cc_mode_t doesn't name"));
+}
+#endif
+
 int main(void) {
 	for (size_t s = 0; s < SCREEN_COUNT; s++) {
 		const screen_info_t *info = &screens[s];
@@ -564,6 +853,13 @@ int main(void) {
 	// The VRAM control the state keeps (#187).
 	check("VRAM", "__vdp2_vram_init keeps the default control", vram_control_after_init());
 	check("VRAM", "vdp2_vram_control_set keeps the control it is given", vram_control_kept());
+
+	// Colour calculation (#69), when the setters measured have it.
+#ifdef VDP2_TEST_CC
+	cc_checks();
+#else
+	printf("skipped: the colour calculation checks (no vdp2_scrn_cc.c in VDP_DIR)\n");
+#endif
 
 	if (g_failures == 0) {
 		printf("all %d checks ok\n", g_checks);

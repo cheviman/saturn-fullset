@@ -43,6 +43,7 @@ if(SATURN_BUILD_SAMPLES)
 	add_subdirectory(samples/tiles)
 	add_subdirectory(samples/pcm)
 	add_subdirectory(samples/viewer)
+	add_subdirectory(samples/fade)
 	# The stream sample (#175) plays through Janus's 68000 sound driver, which needs the 68k toolchain: built when
 	# it is there, as the SDK's build needs that toolchain for nothing else (saturn_m68k.cmake).
 	saturn_m68k_found(_saturn_m68k_found)

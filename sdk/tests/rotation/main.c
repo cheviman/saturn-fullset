@@ -7,9 +7,9 @@
  *                  A's B and D swapped in VRAM after the layer wrote them. The #131 controls draw scene
  *                  SCENE_CONTROL_REREAD_SCENE without RAXSTRE (ROTATION_CONTROL_REREAD_OFF) and scene
  *                  SCENE_CONTROL_LINES_SCENE without RAKLCE (ROTATION_CONTROL_LINES_OFF).
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      24-11-2026
- *    Modified:     26-11-2026
+ *    Modified:     27-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -45,11 +45,6 @@
 // The parameter table's matrix fields B and D (Figure 6.3, p. 156).
 #define TABLE_B 0x20
 #define TABLE_D 0x28
-// CCCTL (1800ECH, pp. 240-241): R0CCEN bit 4, colour calculation for RBG0; CCMD bit 8, mode 1, the second image added
-// as it is.
-//? The layer has no colour calculation yet (#69): the test writes CCCTL itself.
-#define CCCTL_R0CCEN 0x0010
-#define CCCTL_CCMD_ADD 0x0100
 
 // The scene's defines, reached by token pasting: two levels so ROTATION_DRAWN expands first.
 #define _F(n, field) __CONCAT(__CONCAT(SCENE_S, n), __CONCAT(_, field))
@@ -262,7 +257,10 @@ main(void)
 		}
 		vdp2_scrn_lncl_color_set(SCENE_VDP2_ADDR(SCENE_LINE_TABLE_VRAM), SCENE_LINE_CRAM);
 		vdp2_scrn_lncl_set(VDP2_SCRN_RBG0);
-		vdp2_regs_get()->ccctl = CCCTL_R0CCEN | CCCTL_CCMD_ADD;
+		// RBG0's colour calculation, the second image (the line colour screen) added as it is (CCCTL R0CCEN
+		// and CCMD, ST-058-R2 pp. 240-241), through Janus's setters (#69).
+		vdp2_scrn_cc_set(VDP2_SCRN_RBG0);
+		vdp2_scrn_cc_mode_set(VDP2_SCRN_CC_ADD);
 	}
 #endif
 #if F(REREAD_X)

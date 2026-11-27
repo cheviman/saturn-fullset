@@ -1888,6 +1888,24 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     decide which screens it darkens is not in our copy of p. 258.
   - **A plane whose map fills its page may sit on a screen wider or taller than a page** (640 and 704 dots): the
     page holds the whole map whatever the scroll, and repeats over the plane.
+- **Colour calculation goes through Janus's setters, one register field each** (27-11-2026, #69): `vdp2_scrn_cc.c`
+  sets a screen's enable bit (CCCTL), its ratio (CCRNA, CCRNB, CCRR, CCRLB), the mode (CCMD and CCRTMD as one enum),
+  the extended calculation (EXCCEN), the line colour screen's two, and the sprite's eight ratio registers (CCRSA to
+  CCRSD) and condition (SPCTL's SPCCCS and SPCCN), each a read-modify-write of its own bits (pp. 205-210, 240-243,
+  appendix p. 311); `sdk/tests/vdp2`'s host test checks every field against those pages, and the whole register
+  file left alone. libyaul upstream (develop, 21-11-2026) has none of it, only `vdp2_sprite_priority_set`.
+  Readings:
+  - **The back screen has no enable bit**: CCCTL has none (p. 311), its ratio counts only as a second image's
+    under CCRTMD, so `vdp2_scrn_cc_set(VDP2_SCRN_BACK)` stops with an assert rather than do nothing.
+  - **The extended calculation is refused by the TV mode in force when it is set** (p. 240: normal resolution
+    only): a program that sets it and then goes to hi-res is not stopped. `//?` whether the VDP2 ignores the bit
+    there or blends wrongly is not in the manual.
+  - **Which end of the 32 steps a ratio of 0 is, and how the blend rounds, are #169's**: p. 234 gives "top image :
+    second image = 31 : 1 to 0 : 32" without the register value of either end. The fade sample's expected admits
+    the range between both readings (and both widenings of a 5-bit channel), narrower than a step, so a quad at the
+    wrong ratio still fails; the native's blend (titan's arithmetic) lands inside it.
+  - **Not set by Janus yet**: the special colour calculation modes (SFCCMD) and the gradation (CCCTL BOKEN), which
+    no program has asked for.
 - **The 2D layer in every display mode, and what it refuses** (26-11-2026, #128). Its test is `sdk/tests/modes`, a
   scene made for every mode, not #119's scene: that one has RGB sprites, Gouraud and colour calculation, which the
   VDP1 manual forbids with 8 bits a dot (§6.3: colour calculation is not possible at 8 bits/pixel;
