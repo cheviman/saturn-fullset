@@ -166,3 +166,9 @@ ones depend on SGL.
 - NetLink tunnel: https://www.segasaturnshiro.com/2022/05/26/saturn-netlink-tunnels-its-way-online/ and https://segasaturnshiro.com/saturn-community-projects/online-play
 - Taisen Cable: https://chromagi.com/sega/ss/hss-0107/ — Saturn System Link: https://chromagi.com/sega/ss/satlink01/
 - Sega's manuals, translated: https://www.infochunk.com/saturn/segahtml_en/
+- The Action Replay and its Comms Link card (#205), Charles MacDonald's hardware notes: "EMS Action Replay Plus
+  notes" (the cartridge's memory map, the link's three registers, the table of the card's two flags by access,
+  the firmware's exchange routine) http://dreamjam.co.uk/emuviews/txt/satar.txt and "Comms Link hardware notes"
+  (the handshake with STB and ACK) http://dreamjam.co.uk/emuviews/txt/comlink.txt. They may not be
+  redistributed: only what they say, in our words, is in the repository. The same link from the Saturn's side
+  in code: iapetus's `src/ar/commlink.c` https://github.com/cyberwarriorx/iapetus

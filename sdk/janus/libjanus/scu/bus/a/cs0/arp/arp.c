@@ -22,6 +22,11 @@
 
 #define VERSION_STRING_LEN (255)
 
+/* STATUS's bit 0, the state of the Comms Link card's STB line: the PC wrote a
+ * byte the Saturn has not answered yet. The other seven bits read 1 (Charles
+ * MacDonald's "EMS Action Replay Plus notes", the Comms Link's registers) */
+#define ARP_STATUS_BYTE_READY (0x01)
+
 typedef void (*arp_function_t)(void);
 
 static arp_callback_t _callback;
@@ -65,14 +70,27 @@ _invoke_callback(void)
 bool
 arp_busy_status(void)
 {
-    const uint8_t status = MEMORY_READ(8, ARP(STATUS)) & 0x01;
-    const bool busy = (status == 0x00);
+    /* Bit 0 is the Comms Link card's flag: 1 once the PC has written a byte
+     * for the Saturn, 0 while there is none. Nothing is written here: the
+     * flag goes back to 0 when the Saturn writes its byte to OUTPUT (the
+     * cartridge raises ACK, and on that edge the card latches the byte and
+     * clears the flag), which arp_byte_read and arp_byte_xchg do after they
+     * read INPUT. libyaul wrote 0x00 to ARP(status), the local variable, 1
+     * on that path: 0x22000001, a byte of the cartridge's flash (#205).
+     *
+     * Source: Charles MacDonald's "EMS Action Replay Plus notes" (Comms Link
+     * details: the table of the two flags by access, where a Saturn read of
+     * the data port changes nothing and its write clears them, and the
+     * Saturn's routine: read the status bit until it is 1, read the byte,
+     * write the byte) and his "Comms Link hardware notes" (the sequence with
+     * STB and ACK). Neither has a write to the status port. */
+    //? iapetus (src/ar/commlink.c) writes 0 to the status port after its write
+    //? to OUTPUT since 2014, "fixed commlink communication bug", with no
+    //? hardware reason given, and the notes say nothing of a write there: not
+    //? done until a cartridge says it is needed.
+    const uint8_t status = MEMORY_READ(8, ARP(STATUS)) & ARP_STATUS_BYTE_READY;
 
-    if (!busy) {
-        MEMORY_WRITE(8, ARP(status), 0x00);
-    }
-
-    return busy;
+    return (status == 0x00);
 }
 
 uint8_t

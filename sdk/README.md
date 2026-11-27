@@ -464,8 +464,9 @@ Since #48 a program's own specs and script need what Janus's give a program (#18
   `.tdata` and `.tbss`, and its symbols), and `INCLUDE ldscripts/janus-tls-blocks.x` inside that section, after
   its input sections (each CPU's block, which `__sys_init` and the slave's start fill). The template goes at
   the location counter and loads where it runs; a script whose program loads elsewhere than it runs (its
-  sections have `AT`) sets `___janus_tdata_load` to where the template loads before the INCLUDE, and a script
-  that gives its `.bss` an explicit address gives it `ADDR (.tdata) + SIZEOF (.tdata)`. Without the fragments
+  sections have `AT`) sets `___janus_tdata_load` to where the template loads before the INCLUDE. The script's
+  `.bss` goes at an explicit address after the template, `ADDR (.tdata) + SIZEOF (.tdata)`, as `janus.x`'s
+  does: one with no address is placed by ld without counting `.tdata`, and can land on the template (#220). Without the fragments
   the link fails, ld naming `___master_tls`, `___slave_tls` and `___tdata_source`.
 
 What else `janus.x` places for picolibc and the C++ runtime (exit's atexit array, the unwinder's tables) has
@@ -824,7 +825,7 @@ needs and never places it by address:
 
 | Zone | Where and how much | What Janus puts there | Allocator |
 |---|---|---|---|
-| High work RAM | 1 MB at `0x06000000` (`HWRAM`) | the program from `0x06004000`, the stacks below it (`IP_MASTER_STACK_ADDR`, `IP_SLAVE_STACK_ADDR`), its own 40 KB pool | `malloc` and its family, from the program's end to the RAM's |
+| High work RAM | 1 MB at `0x06000000` (`HWRAM`) | the program from `0x06004000`, the stacks below it (the master's 8,704 bytes down from `0x06004000`, the slave's 4,096 down from `0x06001E00`: "The stacks and their guard"), its own 40 KB pool | `malloc` and its family, from the program's end to the RAM's |
 | Low work RAM | 1 MB at `0x00200000` (`LWRAM`) | nothing | `lwram_malloc`, `lwram_memalign`, `lwram_realloc`, `lwram_free` (`<mm/lwram.h>`) |
 | VDP1 VRAM | 512 KB | the command tables, from `vdp1_vram_partitions_set` | `sprite_vram` (liblayer2d), `vram_pool` over any region |
 | VDP2 VRAM | 512 KB in four banks | dbgio's top 16 KB of bank B1 | liblayer2d's planes with `plane_banks`; `vram_pool` over a bank |
@@ -846,6 +847,63 @@ other six pass.
 ```
 python3 sdk/tests/lwram.py build/sdk
 python3 sdk/tests/lwram.py build/sdk --control malloc
+```
+
+### The stacks and their guard
+
+Each SH-2 has a stack of its own, and `saturn_add_disc` says where each one's top is and how many bytes it has
+below it (#194):
+
+| | Top | Size | So it runs |
+|---|---|---|---|
+| Master | `IP_MASTER_STACK_ADDR`, default `0x06004000` | `IP_MASTER_STACK_SIZE`, default `0x2200` (8,704 bytes) | `0x06001E00` to `0x06003FFF` |
+| Slave | `IP_SLAVE_STACK_ADDR`, default `0x06001E00` | `IP_SLAVE_STACK_SIZE`, default `0x1000` (4,096 bytes) | `0x06000E00` to `0x06001DFF` |
+
+The defaults fill what the console leaves for stacks under the program: Sega's Technical Bulletin 35 gives
+`0x06000000`-`0x06001FFF` to the system and lets `0x06000E00`-`0x06001FFF` be used for stacks, and the disc's
+initial program at `0x06002000`-`0x06003FFF` is done once it jumps to the program at `0x06004000`. Measured on the
+native emulator with the US BIOS on six of the SDK's discs, the BIOS's resident routines write nothing above
+`0x06000AFF` once the program runs, except on the running stack (an interrupt's dispatch pushes there); the deepest
+those discs go is 1,168 bytes on the master and 80 on the slave (`docs/decisions.md`). The BIOS's interrupt
+dispatch runs on the program's stack, so a stack's size includes it.
+
+**A stack that runs past its size stops the program with a message.** The last 256 bytes of each stack
+(`CPU_UBC_STACK_GUARD_SIZE`, `<cpu/ubc.h>`) are watched by that CPU's user break controller, channel A: the
+first write there is taken as vector 12, and the handler writes through the CPU's SCI (`--sci-out` on the native)
+
+```
+Exception occurred: Stack overflow (master)
+stack 0x06001E00-0x06004000, sp = 0x06001EEC, pc = 0x06005D7A
+```
+
+and, on the master, shows the exception screen and stops. The slave's overflow says `(slave)` and stops the slave
+alone. Before, the master's stack ran into the slave's and then into the BIOS's vectors at `0x06000000` without a
+word (cJSON's `misc_tests` did, #48). What the guard can't catch is in `<cpu/ubc.h>`: a user break waits while
+interrupts are masked at level 15, and a function with a frame bigger than the guard that writes none of it near
+its top steps over it. Channel B is the program's.
+
+A program that needs a deeper stack moves it and says its size; top and size are multiples of 256, as the guard is
+a block the controller's address mask names. The cJSON discs put the master's in low work RAM, all of it:
+
+```cmake
+saturn_add_disc(game
+	SOURCES main.c
+	IP_MASTER_STACK_ADDR 0x00300000
+	IP_MASTER_STACK_SIZE 0x00100000)
+```
+
+`cpu_dual_master_stack_end_get` and `cpu_dual_slave_stack_end_get` give each stack's lowest address;
+`cpu_ubc_stack_guard_set` puts the calling CPU's guard somewhere else, for a program that switches stacks by
+hand, and `cpu_ubc_stack_guard_clear` takes it away.
+
+The check, [`tests/stack`](tests/stack): four discs from one `main.c`. A recursion without end on the master must
+write `Stack overflow (master)` with the stack's bounds, the stack pointer within the guard and the PC in the
+program; the same on the slave, while the master goes on; the same recursion 100 levels deep must finish and
+print the sum it got back; and with the guard taken away (the test's own control) nothing may report the
+overflow. On an emulator without the user break controller the two overflow discs fail.
+
+```
+python3 sdk/tests/stack.py build/sdk
 ```
 
 ### clangd
@@ -941,7 +999,13 @@ ctest --test-dir build/gamemath -C Release --output-on-failure
 The check of the Action Replay's `arp_function_callback_set`, built the same way: it must clear the whole
 callback from its start and no byte after it, where libyaul's started 4 bytes in and cleared 4 past its
 end (#187). `_callback` is static, so the test includes `arp.c` itself, and checks the range the clear writes
-([`tests/arp/arp_test.c`](tests/arp/arp_test.c)). `LIBJANUS` points it at another copy of libjanus:
+([`tests/arp/arp_test.c`](tests/arp/arp_test.c)). It also checks the link's handshake (#205): the bus `arp.c`
+sees there is a model of the PC's Comms Link card, written from Charles MacDonald's hardware notes, that records
+every access, and `arp_busy_status`, `arp_byte_read` and `arp_byte_xchg` must reach only the card's three
+registers (`0x22080001` output, `0x22100001` status, `0x22180001` input), with the write to the output as their
+one write: it is the acknowledge that clears the card's flag. libyaul's `arp_busy_status` wrote `0x00` to
+`0x22000001`, a byte of the cartridge's flash, and fails there. `LIBJANUS` points it at another copy of
+libjanus, `ARP_DIR` at another copy of `arp.c`:
 
 ```
 cmake -S sdk/tests/arp -B build/arp
