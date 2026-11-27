@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """
 Name:         cdda.py
-Description:  Builds sdk/tests/cdda with a 4-second audio track of known samples, runs the six discs it
+Description:  Builds sdk/tests/cdda with a 4-second audio track of known samples, runs the seven discs it
               makes in the native emulator, and checks the audio it writes against the track's own bytes in
               the disc image, and the CD block's status the program recorded every frame: the track plays
               whole and in order, twice with its repeat, at half the amplitude a level step down, stops at a
-              pause, a stop and a data read, and the controls are silent.
-Version:      0.1.2
+              pause, a stop and a data read, and the controls are silent; and a command whose reply goes through the
+              status check returns 0 when the CD block's reports carry the repeat count in CR1's low byte (#236).
+Version:      0.2.0
 Created:      23-11-2026
 Modified:     27-11-2026
 Author:       Sebastian Toyos
@@ -81,6 +82,8 @@ RESULTS_OFFSET = 0x40000
 RES_MAGIC, RES_TEST, RES_PHASE, RES_FRAME_NOW, RES_DONE_AT_END, RES_INIT = 0, 1, 2, 3, 4, 5
 RES_READ_RET, RES_READ_FNV, RES_READ_HEAD0, RES_READ_HEAD1 = 6, 7, 8, 9
 RES_EVENTS, RES_SENT, RES_FAILED = 10, 11, 12
+# The CD block's report's low byte just before test 7's Reset Selector (main.c's RES_FLAGS_BEFORE_RESET, #236).
+RES_FLAGS_BEFORE_RESET = 13
 RES_EVENT_BASE = 16
 EVENT_WORDS = 4
 RES_FRAMES_BASE = 48
@@ -104,6 +107,19 @@ FRAME_PAUSE = 100
 FRAME_PLAY_AGAIN = 160
 FRAME_STOP = 250
 FRAME_READ = 100
+# The status test (#236): the track played with two repeats, and in its third pass (main.c's FRAME_PAUSE_THIRD), when
+# the reports carry the repeat count 2 in CR1's low byte (flags and repeat count: the native's MakeReport, from
+# Mednafen's cdb.c, and SAROO's firmware put it there), a Reset Selector, whose reply goes through cd-block_cmds.c's
+# status check, then the pause. The check took that byte for the status and tested it against CD_STATUS_FATAL's bits
+# (0x0A) as a mask, so the reset returned -10; the status is CR1's high byte. (cd_block_cdda_*'s own commands don't go
+# through that check.)
+STATUS_TEST = 7
+FRAME_PAUSE_THIRD = 590
+STATUS_REPEATS = 2
+REPEAT_COUNT_MASK = 0x0F
+OLD_FATAL_BITS = 0x0A
+# The reset is test 7's fourth command (main.c: the two levels, the play, the reset, the pause).
+STATUS_RESET_EVENT = 3
 # The test whose disc reads a data sector (main.c's READ_FAD): its reference is its own image's sector (#186).
 READ_TEST = 4
 # The read's Play Disc is one sector, so its range ends at the FAD after the sector's, and the drive reports PLAY
@@ -123,6 +139,7 @@ TESTS = {
 	4: {"disc": "cdda_read", "events": 4, "levels": 2},
 	5: {"disc": "cdda_silent", "events": 1, "levels": 0},
 	6: {"disc": "cdda_idle", "events": 2, "levels": 2},
+	7: {"disc": "cdda_status", "events": 5, "levels": 2},
 }
 
 # A CD plays 75 sectors a second (the Red Book's rate: 44,100 stereo samples a second, 588 a sector); an NTSC
@@ -333,6 +350,29 @@ def check(test, left, right, results, ctx):
 		if not stopped or any(f[0] != CD_STATUS_STANDBY for f in stopped):
 			fail("the drive isn't in STANDBY after the stop")
 
+	if test == STATUS_TEST:
+		flags = results[RES_FLAGS_BEFORE_RESET]
+		info["flags_before_reset"] = f"{flags:#x}"
+		reset_ret = results[RES_EVENT_BASE + STATUS_RESET_EVENT * EVENT_WORDS + 1]
+		info["reset_returned"] = reset_ret - (1 << 32) if reset_ret & (1 << 31) else reset_ret
+		# What makes the test: the reset's reply carries bits the old check misread. Without them it proves nothing.
+		if flags == NONE or (flags & REPEAT_COUNT_MASK) != STATUS_REPEATS or not (flags & OLD_FATAL_BITS):
+			fail(f"the report before the reset has {flags:#x} in CR1's low byte, not the repeat count {STATUS_REPEATS}")
+		if len(segs) != 3:
+			fail(f"{len(segs)} stretches of the track, not 3 (two whole passes and the third up to the pause)")
+		else:
+			whole(segs[0], "the first pass")
+			whole(segs[1], "the first repeat")
+			starts_after(segs[0], FRAME_PLAY, "the first pass")
+			for s, name in ((segs[0], "the first pass"), (segs[1], "the first repeat"), (segs[2], "the third pass")):
+				steady(s, name)
+			if segs[2]["track_start"] != 0:
+				fail(f"the third pass starts at the track's sample {segs[2]['track_start']}, not 0")
+			ends_at(segs[2], FRAME_PAUSE_THIRD, "the third pass")
+		paused = [f for f in frames[FRAME_PAUSE_THIRD + STOP_MAX:] if f]
+		if not paused or any(f[0] != CD_STATUS_PAUSE for f in paused):
+			fail("the drive isn't in PAUSE after the pause")
+
 	if test == 4:
 		if len(segs) != 1:
 			fail(f"{len(segs)} stretches of the track, not 1 (before the read; it doesn't come back)")
@@ -398,6 +438,16 @@ def checker_controls(runs, ctx):
 			r[RES_FRAMES_BASE + frame] = (CD_STATUS_PLAY << STATUS_SHIFT) | READ_END_FAD
 		controls.append(("the read test in PLAY at the read's end a frame past the bound",
 			check(READ_TEST, left, right, r, ctx)[0]))
+	if STATUS_TEST in runs:
+		left, right, results = runs[STATUS_TEST]
+		r = list(results)
+		r[RES_FLAGS_BEFORE_RESET] = 0
+		controls.append(("the status test with no repeat count in the report before the reset",
+			check(STATUS_TEST, left, right, r, ctx)[0]))
+		r = list(results)
+		r[RES_FAILED], r[RES_SENT] = 1, results[RES_SENT] - 1
+		controls.append(("the status test with the reset failing, as the old check made it",
+			check(STATUS_TEST, left, right, r, ctx)[0]))
 	if READ_TEST in runs and ctx.get("other_sector") is not None:
 		left, right, results = runs[READ_TEST]
 		controls.append(("the read against another image's sector 16 (the silent disc's)",
