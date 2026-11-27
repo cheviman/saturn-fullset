@@ -38,7 +38,8 @@ target_compile_definitions(cxx_runtime_control PRIVATE CXX_RUNTIME_CONTROL)
 # #206: the same program linked with a script of its own, as a game's can be: janus.x's text, which takes what Janus
 # places for picolibc and the C++ runtime from its fragments (janus-exit.x, janus-eh.x, janus-got.x, the
 # thread-local ones). It must write what cxx_runtime writes: ~Global and the priority 101 destructor run from _fini,
-# which __sys_init registers with atexit, and nothrow new catches its bad_alloc through the unwinder's tables.
+# which __sys_init registers with atexit, and janus-eh.x places the unwinder's tables <string>'s members bring
+# from libstdc++ (#193).
 # Its control, cxx_runtime_noexit, is that script without janus-exit.x: exit runs no atexit function, _fini among
 # them, and the master stops after "main returns".
 set(_janus_x "${SATURN_SDK}/janus/libjanus/common/ldscripts/janus.x")

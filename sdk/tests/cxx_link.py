@@ -41,8 +41,8 @@ import buildlog
 C_SPECS = ["janus.specs", "janus-stage.specs", "janus-main.specs"]
 CXX_SPECS = C_SPECS + ["janus-main-c++.specs"]
 
-# new and delete need operator new and delete, the pure virtual function __cxa_pure_virtual, both libsupc++'s
-# (in libstdc++, janus-main-c++.specs), and the global object a constructor, which crtend.o's walk of .ctors runs.
+# new and delete need operator new and delete, the pure virtual function __cxa_pure_virtual, both libjanus's
+# (c++-runtime.cxx, #193), and the global object a constructor, which crtend.o's walk of .ctors runs.
 CXX_PROGRAM = """\
 struct shape {
 \tvirtual ~shape() {}
