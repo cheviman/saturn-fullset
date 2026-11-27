@@ -168,16 +168,32 @@ vdp2_tvmd_vcount_get(void)
     return (vdp2_ioregs->vcnt & 0x03FF);
 }
 
+// TVMD's LSMD (bits 7-6) and its double-density interlace (11B), ST-058-R2 TVMD.
+#define VDP2_TVMD_LSMD_SHIFT  6
+#define VDP2_TVMD_LSMD_MASK   0x0003
+#define VDP2_TVMD_LSMD_DOUBLE 0x0003
+
+// Waits for the field's line scanline. In double-density interlace VCNT holds the line in VCT9-VCT1 and the
+// field in VCT0 (0 odd, 1 even; the VCNT bit table, double-density row, which the 1996 correction leaves as it
+// was): the line is the counter shifted down a bit, the field left out. Compared whole, a wait for line 0 in an
+// even field never saw VCNT 0 and ran a whole field more, inside the VBLANK-OUT handler: the next VBLANK-OUT
+// waited behind it and that field wrote no FBCR (#128).
+//ok, 27-11-2026
 static inline void __always_inline
 vdp2_tvmd_vcount_wait(uint16_t scanline)
 {
+    volatile vdp2_ioregs_t * const vdp2_ioregs = (volatile vdp2_ioregs_t *)VDP2_IOREG_BASE;
+
     /* There are 1024 maximum counter values */
     scanline &= 0x03FF;
+
+    const uint16_t shift =
+      (((vdp2_ioregs->tvmd >> VDP2_TVMD_LSMD_SHIFT) & VDP2_TVMD_LSMD_MASK) == VDP2_TVMD_LSMD_DOUBLE) ? 1 : 0;
 
     while (true) {
         vdp2_tvmd_extern_latch();
 
-        if ((vdp2_tvmd_vcount_get()) == scanline) {
+        if ((vdp2_tvmd_vcount_get() >> shift) == scanline) {
             break;
         }
     }

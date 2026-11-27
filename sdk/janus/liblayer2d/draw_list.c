@@ -15,6 +15,8 @@
 #include <string.h>
 
 #include <vdp.h>
+#include <vdp1/env.h>
+#include <vdp2/map.h>
 
 #include "draw_list.h"
 
@@ -36,6 +38,11 @@ static uint16_t _count;
 static uint16_t *_depths;
 static uint16_t *_order;
 static uint16_t *_scratch;
+
+// TVMD HRESO (ST-058-R2 p. 16): bits 2-0; bit 1 the high resolution (640, 704), 4 and up the exclusive monitor.
+#define _TVMD_HRESO_MASK	0x0007U
+#define _HRESO_HIGH		0x0002U
+#define _HRESO_EXCLUSIVE	4U
 
 // A vertex the command reads is in [-1024, 1023] (§6.7, p. 105).
 static void
@@ -67,6 +74,11 @@ _draw_mode_check(vdp1_cmdt_draw_mode_t draw_mode)
 	// p. 97).
 	assert(((draw_mode.msb_enable == 0) || (draw_mode.cc_mode == VDP1_CMDT_CC_REPLACE)) &&
 	    "draw_list: MSB ON needs colour calculation replace");
+
+	// #128: Color calculation is unavailable at 8 bits per pixel (hi-res or rotation 8)
+	// (§6.3, Colour Calculation).
+	assert(((vdp1_env_get()->bpp != VDP1_ENV_BPP_8) || (draw_mode.cc_mode == VDP1_CMDT_CC_REPLACE)) &&
+	    "draw_list: colour calculation in an 8-bit frame buffer");
 }
 
 // A Gouraud colour calculation (4, 6 or 7) needs its table: 8 bytes on 8-byte boundaries (§3.3, p. 31)
@@ -308,6 +320,21 @@ draw_list_begin(const vdp1_env_coords_t *coords)
 	assert((_capacity >= DRAW_LIST_PREAMBLE_COUNT + DRAW_LIST_END_COUNT) &&
 	    "draw_list: the command table region cannot hold the preamble and the end");
 
+	// #128: the VDP1's TV modes (VDP1 User's Manual, Table 4.2): 320 and 352 dots with the 16-bit frame buffer
+	// (normal), 640 and 704 with the 8-bit one (high resolution), and none for the exclusive monitor's 480 lines
+	// (HDTV gives 240 lines at 31 kHz; how those meet a 480-line VDP2 screen is in neither manual), so the layer
+	// draws no list there. A rotated frame buffer is the program's to judge.
+	{
+		const uint16_t hreso = vdp2_regs_get()->tvmd & _TVMD_HRESO_MASK;
+		const vdp1_env_t * const env = vdp1_env_get();
+
+		assert((hreso < _HRESO_EXCLUSIVE) &&
+		    "draw_list: no VDP1 TV mode for the exclusive monitor's 480 lines (VDP1 Table 4.2)");
+		assert(((env->rotation != VDP1_ENV_ROTATION_0) ||
+		    (((hreso & _HRESO_HIGH) != 0) == (env->bpp == VDP1_ENV_BPP_8))) &&
+		    "draw_list: 640 and 704 dots take the 8-bit frame buffer, 320 and 352 the 16-bit one (VDP1 Table 4.2)");
+	}
+
 	vdp1_env_preamble_populate(_tables, coords);
 
 	_count = DRAW_LIST_PREAMBLE_COUNT;
@@ -339,6 +366,9 @@ draw_list_sprite_add(const draw_list_sprite_t *sprite, uint16_t depth)
 
 	// Colour mode: others than 0..5 are prohibited (§6.3, Colour Mode, p. 89).
 	assert((sprite->draw_mode.color_mode <= 5) && "draw_list: colour mode beyond 5");
+	// #128: RGB "cannot be used" with 8 bits/pixel (§6.4, RGB Code).
+	assert(((vdp1_env_get()->bpp != VDP1_ENV_BPP_8) || (sprite->draw_mode.color_mode != VDP1_CMDT_CM_RGB_32768)) &&
+	    "draw_list: RGB colour mode in an 8-bit frame buffer");
 
 	assert(((sprite->color_bank & _color_bank_mask[sprite->draw_mode.color_mode]) == 0) &&
 	    "draw_list: colour bank bits where the dot goes are not 0");

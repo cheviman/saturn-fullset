@@ -148,12 +148,35 @@ static callback_t _vblank_in_callback;
 static callback_t _vblank_out_callback;
 static callback_list_t *_dma_callback_list;
 
-static const uint16_t _fbcr_bits[] __unused = {
+static const uint16_t _fbcr_bits[] = {
     /* Render even-numbered lines */
     0x0008,
     /* Render odd-numbered lines */
     0x000C
 };
+
+/* #128. In double-density interlace the VDP1's frame buffer holds one field:
+ * FBCR's DIE draws every other line and DIL picks which (VDP1 User's Manual,
+ * 4.2, FBCR bits 3 and 2). They are latched at the next frame buffer
+ * switch (Table 4.1 lists them among the parameters that change on a frame
+ * buffer switch), the drawing after that change is displayed after the change that
+ * follows, two fields from now, in a field of the parity scanned now: DIL is
+ * the field now (VDP2 TVSTAT ODD, ST-058-R2 p. 22). Every FBCR write a field
+ * makes carries them; outside double-density interlace, nothing.
+ *
+ *? Which field TVSTAT's ODD names at VBLANK-OUT and VBLANK-IN, and so whether
+ *? the phase is this one or the other, is not in the manuals; the native
+ *? emulator's capture takes each field from the bank drawn for it (#215), so
+ *? either phase passes the tests. The console can say. */
+static uint16_t
+_fbcr_field(void)
+{
+    if ((_state.flags & SYNC_FLAG_INTERLACE_DOUBLE) != SYNC_FLAG_INTERLACE_DOUBLE) {
+        return VDP1_FBCR_NONE;
+    }
+
+    return _fbcr_bits[vdp2_tvmd_field_scan_get() & 0x1];
+}
 
 static void _vdp1_mode_auto_dma(void);
 static void _vdp1_mode_auto_sync_render(void);
@@ -842,14 +865,14 @@ _vdp1_mode_auto_vblank_out(void)
      *
      * However, VDP1(FBCR) must not be entirely cleared. This caused a lot
      * of glitching when in double-density interlace mode */
-    vdp1_ioregs->fbcr = VDP1_FBCR_NONE;
+    vdp1_ioregs->fbcr = VDP1_FBCR_NONE | _fbcr_field();
 
     switch (_state.vdp1.fb_mode) {
     case VDP1_FB_MODE_ERASE_CHANGE:
-        vdp1_ioregs->fbcr = VDP1_FBCR_NONE;
+        vdp1_ioregs->fbcr = VDP1_FBCR_NONE | _fbcr_field();
         break;
     case VDP1_FB_MODE_CHANGE_ONLY:
-        vdp1_ioregs->fbcr = VDP1_FBCR_FCM_FCT;
+        vdp1_ioregs->fbcr = VDP1_FBCR_FCM_FCT | _fbcr_field();
         break;
     }
 
@@ -926,7 +949,7 @@ _vdp1_mode_fixed_vblank_in(void)
             _state_vdp1()->shadow_ioregs.tvmr &= ~VDP1_TVMR_VBE;
 
             vdp1_ioregs->tvmr = _state_vdp1()->shadow_ioregs.tvmr;
-            vdp1_ioregs->fbcr = VDP1_FBCR_FCM;
+            vdp1_ioregs->fbcr = VDP1_FBCR_FCM | _fbcr_field();
         }
     } else if (_state.vdp1.frame_count == _state.vdp1.frame_rate) {
         /* Undo the increment at the end of function */
@@ -941,7 +964,7 @@ _vdp1_mode_fixed_vblank_in(void)
 
         state_vdp1_flags |= VDP1_FLAG_REQUEST_CHANGE;
 
-        vdp1_ioregs->fbcr = VDP1_FBCR_FCM_FCT;
+        vdp1_ioregs->fbcr = VDP1_FBCR_FCM_FCT | _fbcr_field();
     }
 
     _state.vdp1.flags = state_vdp1_flags;
@@ -1041,7 +1064,7 @@ _vdp1_mode_variable_vblank_in(void)
                 _state_vdp1()->shadow_ioregs.tvmr &= ~VDP1_TVMR_VBE;
 
                 vdp1_ioregs->tvmr = _state_vdp1()->shadow_ioregs.tvmr;
-                vdp1_ioregs->fbcr = VDP1_FBCR_FCM;
+                vdp1_ioregs->fbcr = VDP1_FBCR_FCM | _fbcr_field();
             }
             /* Resetting (-1 for undoing the increment at the end of
              * function) the frame count only when the list has been
@@ -1059,7 +1082,7 @@ _vdp1_mode_variable_vblank_in(void)
             }
 
             vdp1_ioregs->tvmr = _state_vdp1()->shadow_ioregs.tvmr;
-            vdp1_ioregs->fbcr = VDP1_FBCR_FCM_FCT;
+            vdp1_ioregs->fbcr = VDP1_FBCR_FCM_FCT | _fbcr_field();
         }
     }
 
@@ -1227,6 +1250,18 @@ _vblank_out_handler(void)
     DEBUG_PRINTF("%s: Enter L%i\n", __function_name, __LINE__);
 
     /* VBLANK-OUT interrupt runs at scanline #511 */
+
+    /* #128: in the automatic change (FCM 0) the frame buffers change every
+     * field whether or not the program synced this one, so DIE and the
+     * field's DIL go to FBCR every field, not only when a list was synced: a
+     * program whose loop takes two fields would otherwise draw one field
+     * only. */
+    if (((_state.flags & SYNC_FLAG_INTERLACE_DOUBLE) == SYNC_FLAG_INTERLACE_DOUBLE) &&
+        (_state.vdp1.interval_mode == VDP1_INTERVAL_MODE_AUTO)) {
+        volatile vdp1_ioregs_t * const vdp1_ioregs = (volatile vdp1_ioregs_t *)VDP1_IOREG_BASE;
+
+        vdp1_ioregs->fbcr = VDP1_FBCR_NONE | _fbcr_field();
+    }
 
     if ((_state.flags & SYNC_FLAG_MASK_V1SVBO) == SYNC_FLAG_MASK_V1SVBO) {
         _vdp1_vblank_out_call();

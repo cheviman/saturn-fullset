@@ -1849,6 +1849,32 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     decide which screens it darkens is not in our copy of p. 258.
   - **A plane whose map fills its page may sit on a screen wider or taller than a page** (640 and 704 dots): the
     page holds the whole map whatever the scroll, and repeats over the plane.
+- **The 2D layer in every display mode, and what it refuses** (26-11-2026, #128). Its test is `sdk/tests/modes`, a
+  scene made for every mode, not #119's scene: that one has RGB sprites, Gouraud and colour calculation, which the
+  VDP1 manual forbids with 8 bits a dot (§6.3: colour calculation is not possible at 8 bits/pixel;
+  §6.4: RGB "cannot be used"), so it can't pass at 640 and 704 (Sebas chose the new test, 26-11-2026). Readings:
+  - **The VDP1's frame buffer by the width** (VDP1 User's Manual Table 4.2): 16 bits at 320 and 352, 8 at 640 and
+    704; the layer's draw list asserts the other pairing, and in an 8-bit buffer a colour calculation or the RGB
+    colour mode.
+  - **The rotated frame buffer is the program's**: Table 4.2's rotation mode is an 8-bit buffer that the VDP2 turns
+    through a rotation parameter (`//?`: how it reads it wasn't checked for #128), not the plain sprite screen the
+    2D layer composes over its planes. The list draws into it what it's asked (the 8-bit asserts hold: no colour
+    calculation, no RGB) and the width pairing isn't asserted; the modes test leaves it out, since no layer module
+    sets the VDP2 side.
+  - **No list on the exclusive monitor**: Table 4.2 has no mode for its 480 lines (HDTV gives 240 at 31 kHz, and how
+    they meet a 480-line VDP2 screen is in neither manual), so `draw_list_begin` asserts there; the planes work.
+  - **256 lines are a PAL TV's** (TVMD VRESO, p. 17) and the exclusive monitor takes no interlace (LSMD, p. 17):
+    Janus's `vdp2_tvmd_display_res_set` asserts both. 256 lines with the VDP1, which Table 4.2 doesn't list, are taken as allowed: its
+    frame buffer is 256 lines (`//?`).
+  - **Double-density interlace draws a field a frame**: Janus's `vdp_sync` now writes FBCR's DIE and the field's DIL
+    (TVSTAT ODD) with every write it makes a field, the bits its `_fbcr_bits` held unused (VDP1 manual 4.2: the
+    frame buffer holds one field, DIL picks its lines, latched at the change). Which phase is right is `//?`: the
+    native's capture takes each field from the bank drawn for it (#215), so either passes.
+  - **A wait for a line in double-density interlace compares the line, not VCNT**: there VCNT holds the line in
+    VCT9-VCT1 and the field in VCT0 (the VCNT bit table's double-density row). Janus's `vdp2_tvmd_vcount_wait(0)`
+    compared the whole counter, so in an even field it never matched and ran a field more inside the VBLANK-OUT
+    handler, and that field wrote no FBCR: measured once the native's ODD alternated (#217), every swap latched
+    DIE with DIL 0. It now shifts the field out when TVMD's LSMD is 11B.
 
 ## Hardware on the bench
 

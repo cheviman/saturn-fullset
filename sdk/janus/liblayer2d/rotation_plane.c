@@ -91,6 +91,9 @@ static const uint16_t _PALETTE_SIZE[PLANE_BANKS_COLOURS_COUNT] = { 16, 256, 2048
 // 5-0, the second in 13-8.
 #define _MP_REGS		8
 #define _MP_HIGH_SHIFT		8
+// TVMD HRESO (p. 16): bits 2-0, 4 and up the exclusive monitor (#128).
+#define _TVMD_HRESO_MASK	0x7U
+#define _TVMD_HRESO_EXCLUSIVE	4U
 // RPMD (p. 162) bits 1-0.
 #define _RPMD_MASK		0x3U
 // KTCTL (p. 168), A's bits 4-0 and B's 12-8: RxKTE bit 0, RxKDBS bit 1 (0: 2 words), RxKMD bits 3-2 (0: kx and ky),
@@ -448,6 +451,9 @@ rotation_layer_set(rotation_layer_t *layer, const rotation_plane_t *planes, uint
 	}
 	// R1ON must not be set to 1 while R0ON is 0 (p. 49).
 	assert(!rbg1_on || (layer->rbg[ROTATION_SCREEN_RBG0].plane != NULL) || !"rotation: RBG1 on without RBG0 (p. 49)");
+	// #128: the exclusive monitor modes do not show RBG1 (CHCTLA's note, p. 59): TVMD HRESO 4 and up.
+	assert(!rbg1_on || ((vdp2_regs_get()->tvmd & _TVMD_HRESO_MASK) < _TVMD_HRESO_EXCLUSIVE) ||
+	    !"rotation: RBG1 on the exclusive monitor (p. 59)");
 	for (uint32_t s = 0; s < ROTATION_SCREENS; s++) {
 		if (layer->rbg[s].plane != NULL) {
 			_check(layer->rbg[s].plane, rbg1_on);

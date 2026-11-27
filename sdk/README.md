@@ -13,7 +13,7 @@ come on top of this (the SDK milestone's issues).
 | `cmake/` | the toolchain file, libjanus's build in CMake, and `saturn_add_disc` |
 | `samples/` | the samples, each one with the `expected*.json` its frame is checked against |
 | `template/` | what `janus new` copies into a new project (`.in` files get the project's name, title and Janus's folder) |
-| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`saturn_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/` and `sprite_types/` its fades and windows, its scroll planes, its rotation planes and its sprites over planes; `mm/`, `smpc/`, `vdp2/`, `sprite_vram/` and `plane_banks/` build parts of Janus on the PC and check them |
+| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`saturn_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/`, `sprite_types/` and `modes/` its fades and windows, its scroll planes, its rotation planes, its sprites over planes and its display modes; `mm/`, `smpc/`, `vdp2/`, `sprite_vram/` and `plane_banks/` build parts of Janus on the PC and check them |
 
 ## From nothing to a disc
 
@@ -196,6 +196,24 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/sprite_types/sprite_types.py build/sdk/tests/sprite_types
    py sdk/tests/sprite_types/sprite_types.py build/sdk/tests/sprite_types --control level
    py sdk/tests/sprite_types/sprite_types.py build/sdk/tests/sprite_types --control none_fits --expect-fail "no sprite type holds"
+   ```
+
+   The display modes test (#128) draws one scene of `tests/modes/scenes.h` a disc, `modes_0` to `modes_63`, one a
+   display mode the VDP2 manual allows (TVMD, pp. 16-17): 320, 352, 640 and 704 dots by 224 and 240 lines on an
+   NTSC console and by 224, 240 and 256 on a PAL one, each non-interlaced, single- and double-density interlaced,
+   and the exclusive monitor's four 480-line modes. Each has two planes with holes and, but on the exclusive
+   monitor (no VDP1 mode for it, VDP1 Table 4.2), sprites, a polygon and a line at the display's corners, edges and
+   centre, with an RGB sprite where the frame buffer is 16 bits. `modes.py` runs the PAL scenes with `--bios eur`
+   and works out each frame from `scenes.h` alone (`modes_rules.py`: the size from TVMD, the frame buffer the width
+   takes, the sprite type sprite_format picks), dot for dot, both fields in double-density interlace. The controls
+   must stop with the layer's assert: an RGB sprite in an 8-bit frame buffer, the list on the exclusive monitor, 256
+   lines on an NTSC console:
+
+   ```
+   py sdk/tests/modes/modes.py build/sdk/tests/modes
+   py sdk/tests/modes/modes.py build/sdk/tests/modes --control rgb
+   py sdk/tests/modes/modes.py build/sdk/tests/modes --control exclusive
+   py sdk/tests/modes/modes.py build/sdk/tests/modes --control pal256
    ```
 
    The rotation planes test (#124) draws one scene of `tests/rotation/scenes.h` a disc, `rotation_0` to

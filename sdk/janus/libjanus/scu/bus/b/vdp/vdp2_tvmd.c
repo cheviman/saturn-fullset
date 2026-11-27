@@ -86,6 +86,10 @@ vdp2_tvmd_display_res_set(vdp2_tvmd_interlace_t interlace, vdp2_tvmd_horz_t hori
         break;
     }
 
+    // Exclusive monitor mode, set via horizontal resolution (HRESO2 to HRESO0), requires noninterlaced mode (00B) to be
+    // selected (ST-058-R2, TVMD LSMD, p. 17; #128).
+    assert((horizontal < VDP2_TVMD_HORZ_NORMAL_AE) || (interlace == VDP2_TVMD_INTERLACE_NONE));
+
     uint16_t clock_speed;
     clock_speed = CPU_CLOCK_SPEED_26MHZ;
 

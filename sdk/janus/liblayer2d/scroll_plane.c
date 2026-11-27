@@ -52,8 +52,10 @@ static const vdp2_scrn_bitmap_size_t _BITMAP_SIZE[] = {
 };
 #define _BITMAP_SIZES		(sizeof(_BITMAP_W) / sizeof(_BITMAP_W[0]))
 
-// Hi-res and exclusive monitor modes are 640 dots wide or more (TVMD HRESO, p. 16).
-#define _HIRES_WIDTH		640
+
+// #128. TVMD HRESO (p. 16): bits 2-0, 010B and up the high resolution and the exclusive monitor.
+#define _TVMD_HRESO_MASK	0x0007U
+#define _TVMD_HRESO_HIGH	2U
 
 // #125. A line scroll table's fields (Figure 5.4, p. 132): a scroll, 11 integer bits and 8 of fraction; a
 // horizontal coordinate increment, 3 and 8; each a 32-bit word, as 16.16. A vertical cell scroll value is a
@@ -385,7 +387,9 @@ _plan(plane_layer_t *layer, plane_banks_screens_t *screens, bool set, const plan
 			s->cg_size = (uint32_t)plane->tile_count * _tile_bytes(plane);
 		}
 	}
-	screens->hires = (layer->width >= _HIRES_WIDTH);
+	// Four timings a cycle in high resolution and on the exclusive monitor, HRESO 010B to 111B (p. 31: "the
+	// high-resolution or special monitor mode"; #128: the exclusive 320 and 352 were planned with eight).
+	screens->hires = ((vdp2_regs_get()->tvmd & _TVMD_HRESO_MASK) >= _TVMD_HRESO_HIGH);
 	screens->vcs_bank = PLANE_BANKS_ANY;
 	screens->vcs_size = _columns_bytes(layer);
 	screens->cpu_banks = config->cpu_banks;
