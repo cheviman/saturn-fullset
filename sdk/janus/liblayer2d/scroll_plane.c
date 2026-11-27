@@ -3,11 +3,11 @@
  *    Description:  Scroll planes (#122): places NBG0 to NBG3's tiles, maps, pictures and palettes in VDP2 VRAM
  *                  and colour RAM, builds their pattern names, writes their registers through Janus's setters,
  *                  works out their cycle patterns (plane_banks, #123) and streams a map into its page as the
- *                  plane scrolls. scroll_plane.h says where everything goes; sdk/tests/planes/planes_rules.py works
+ *                  plane scrolls. The pattern name rules are pattern_name.c's since #124. scroll_plane.h says where everything goes; sdk/tests/planes/planes_rules.py works
  *                  the same out apart.
  *    Version:      0.1.0
  *    Created:      23-11-2026
- *    Modified:     23-11-2026
+ *    Modified:     24-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2); each names its page, table or figure.
@@ -22,14 +22,17 @@
 #include <vdp2/tvmd.h>
 #include <vdp2/vram.h>
 
+#include "pattern_name.h"
 #include "scroll_plane.h"
 
 // fix16_t is 16.16 (gamemath/fix16.h): one dot.
 #define _FIX16_ONE		0x10000
 
 // A character number counts in 20H bytes (Table 4.2, p. 53), 15 bits of it (Figure 4.9, p. 69).
-#define _CHAR_UNIT		0x20U
-#define _CHAR_MASK		0x7FFFU
+#define _CHAR_UNIT		PATTERN_NAME_CHAR_UNIT
+#define _CHAR_MASK		PATTERN_NAME_CHAR_MASK
+// At 16 colours, the palette number bits the one-word names' supplement holds: 6-4 (Figure 4.10, pp. 71-73).
+#define _SUPPLEMENT_PALETTE	0x70U
 // Bits a dot by colour count (Table 4.1, p. 53): 16, 256, 2048, 32,768, 16,770,000.
 static const uint8_t _BITS[PLANE_BANKS_COLOURS_COUNT] = { 4, 8, 16, 16, 32 };
 // Entries a palette: 16 and 256 colours a palette, and 2048 the 11-bit dot (Figure 4.18, p. 111); none in RGB.
@@ -38,27 +41,6 @@ static const uint16_t _PALETTE_SIZE[PLANE_BANKS_COLOURS_COUNT] = { 16, 256, 2048
 // plane_banks_colours_t, and the screens that take a bit map (NxBMEN, CHCTLA p. 59).
 static const uint8_t _SCREEN_COLOURS[PLANE_SCREENS] = { 0x1F, 0x0F, 0x03, 0x03 };
 static const bool _SCREEN_BITMAP[PLANE_SCREENS] = { true, true, false, false };
-
-// Two-word pattern name data (Figure 4.9, p. 69): vertical flip bit 31, horizontal 30, special priority 29,
-// special colour calculation 28, palette number bits 22-16, character number bits 14-0.
-#define _PN2_FLIP_V		31
-#define _PN2_FLIP_H		30
-#define _PN2_PR			29
-#define _PN2_CC			28
-#define _PN2_PALETTE		16
-#define _PN2_PALETTE_MASK	0x7FU
-// One-word pattern name data, supplement mode 0 (Table 4.6, p. 70; Figure 4.10 (1), (3), (5), (7), pp. 71-73):
-// palette bits 15-12 (bits 3-0 of the number at 16 colours, bits 6-4 otherwise, in 14-12), vertical flip 11,
-// horizontal 10, character number bits 9-0 (bits 9-0 of the number for 1x1 cells, bits 11-2 for 2x2).
-#define _PN1_PALETTE		12
-#define _PN1_FLIP_V		11
-#define _PN1_FLIP_H		10
-#define _PN1_CHAR_MASK		0x3FFU
-// The character number bits the supplement holds (Figure 4.10): 14-10 for 1x1 cells, 14-12 and 1-0 for 2x2.
-#define _SUPPLEMENT_CHARS_1X1	0x7C00U
-#define _SUPPLEMENT_CHARS_2X2	0x7003U
-// At 16 colours, the palette number bits the supplement holds: 6-4.
-#define _SUPPLEMENT_PALETTE	0x70U
 
 // Bit map sizes (Table 4.9, p. 93), smallest first, and Janus's names for them.
 static const uint16_t _BITMAP_W[] = { 512, 512, 1024, 1024 };
@@ -163,80 +145,33 @@ _bitmap_bytes(const plane_t *plane)
 	return (uint32_t)_BITMAP_W[size] * _BITMAP_H[size] * _BITS[plane->colours] / 8;
 }
 
-// A palette number of the map's palette index (scroll_plane.h: i at 16 colours, i << 4 at 256, Figure 4.18).
-//? Figure 4.18 gives the bit map's dot colour code; Figures 10.3 and 10.4, a scroll dot's colour RAM address,
-//? are pictures our copy lost. Cells take it as Table 4.6's palette bits say (7 at 16 colours, 6-4 otherwise).
+// The pattern name rules are pattern_name.c's (#124 shares them with the rotation planes).
 static uint32_t
 _palette_number(const plane_t *plane, uint8_t palette)
 {
-	switch (plane->colours) {
-	case PLANE_BANKS_COLOURS_16:
-		return palette;
-	case PLANE_BANKS_COLOURS_256:
-		return (uint32_t)palette << 4;
-	default:
-		return 0;
-	}
+	return pattern_name_palette_number(plane->colours, palette);
 }
 
-// The map's part of the one-word test: no special priority or colour calculation bit and, at 16 colours,
-// one value of the palette number's bits 6-4.
 static bool
 _one_word_allowed(const plane_t *plane)
 {
-	const uint32_t entries = (uint32_t)plane->map_width * plane->map_height;
-	const uint32_t high = _palette_number(plane, PLANE_CELL_PALETTE(plane->map[0])) & _SUPPLEMENT_PALETTE;
-
-	for (uint32_t i = 0; i < entries; i++) {
-		const plane_cell_t cell = plane->map[i];
-
-		if ((PLANE_CELL_FLAGS(cell) & (PLANE_SPECIAL_PRIORITY | PLANE_SPECIAL_COLOR)) != 0) {
-			return false;
-		}
-		if ((plane->colours == PLANE_BANKS_COLOURS_16) &&
-		    ((_palette_number(plane, PLANE_CELL_PALETTE(cell)) & _SUPPLEMENT_PALETTE) != high)) {
-			return false;
-		}
-	}
-	return true;
+	return pattern_name_one_word_allowed(plane->colours, plane->map,
+	    (uint32_t)plane->map_width * plane->map_height);
 }
 
-// The character part: every tile's character number has the supplement's bits of the first one.
 static bool
 _chars_share(const plane_t *plane, uint32_t first_char, uint32_t tile_chars)
 {
-	const uint32_t bits = plane->big ? _SUPPLEMENT_CHARS_2X2 : _SUPPLEMENT_CHARS_1X1;
-	const uint32_t last = first_char + (uint32_t)(plane->tile_count - 1) * tile_chars;
-
-	for (uint32_t c = first_char; c <= last; c += tile_chars) {
-		if ((c & bits) != (first_char & bits)) {
-			return false;
-		}
-	}
-	return true;
+	return pattern_name_chars_share(plane->big, plane->tile_count, first_char, tile_chars);
 }
 
 static uint32_t
 _pattern_name(const plane_state_t *state, plane_cell_t cell)
 {
 	const plane_t * const plane = state->plane;
-	const uint32_t flags = PLANE_CELL_FLAGS(cell);
-	const uint32_t flip_h = ((flags & PLANE_FLIP_H) != 0) ? 1 : 0;
-	const uint32_t flip_v = ((flags & PLANE_FLIP_V) != 0) ? 1 : 0;
-	const uint32_t palette = _palette_number(plane, PLANE_CELL_PALETTE(cell));
-	const uint32_t chr = (state->first_char + (uint32_t)PLANE_CELL_TILE(cell) * state->tile_chars) & _CHAR_MASK;
 
-	if (state->two_words) {
-		return (flip_v << _PN2_FLIP_V) | (flip_h << _PN2_FLIP_H) |
-		    ((((flags & PLANE_SPECIAL_PRIORITY) != 0) ? 1U : 0U) << _PN2_PR) |
-		    ((((flags & PLANE_SPECIAL_COLOR) != 0) ? 1U : 0U) << _PN2_CC) |
-		    ((palette & _PN2_PALETTE_MASK) << _PN2_PALETTE) | chr;
-	}
-	const uint32_t pal_field = (plane->colours == PLANE_BANKS_COLOURS_16) ? (palette & 0x0F) :
-	    ((palette >> 4) & 0x07);
-	const uint32_t chr_field = plane->big ? ((chr >> 2) & _PN1_CHAR_MASK) : (chr & _PN1_CHAR_MASK);
-
-	return (pal_field << _PN1_PALETTE) | (flip_v << _PN1_FLIP_V) | (flip_h << _PN1_FLIP_H) | chr_field;
+	return pattern_name_word(plane->colours, plane->big, state->two_words, state->first_char, state->tile_chars,
+	    cell);
 }
 
 // Writes map tiles [x0, x0 + w) x [y0, y0 + h) into the page, each at its page tile.
