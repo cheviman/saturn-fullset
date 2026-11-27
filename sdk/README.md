@@ -13,7 +13,7 @@ come on top of this (the SDK milestone's issues).
 | `cmake/` | the toolchain file, libjanus's build in CMake, and `saturn_add_disc` |
 | `samples/` | the samples, each one with the `expected*.json` its frame is checked against |
 | `template/` | what `janus new` copies into a new project (`.in` files get the project's name, title and Janus's folder) |
-| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`saturn_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/` and `rotation/` its fades and windows, its scroll planes and its rotation planes; `mm/`, `smpc/`, `vdp2/`, `sprite_vram/` and `plane_banks/` build parts of Janus on the PC and check them |
+| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`saturn_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/` and `sprite_types/` its fades and windows, its scroll planes, its rotation planes and its sprites over planes; `mm/`, `smpc/`, `vdp2/`, `sprite_vram/` and `plane_banks/` build parts of Janus on the PC and check them |
 
 ## From nothing to a disc
 
@@ -180,6 +180,22 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/planes/planes.py build/sdk/tests/planes --control line
    py sdk/tests/planes/planes.py build/sdk/tests/planes --control zoom_past --expect-fail "plane: a horizontal reduction past"
    py sdk/tests/planes/planes.py build/sdk/tests/planes --control screen_off --expect-fail "NBG2 is taken off the display by NBG0"
+   ```
+
+   The sprites-over-planes test (#126) draws one scene of `tests/sprite_types/scenes.h` a disc, `sprite_types_0` to
+   `sprite_types_17`: two planes with holes (NBG0 at priority 3, NBG1 at 5) and a sprite at each priority level a
+   sprite type holds, with the type, priority numbers and palette of `liblayer2d/sprite_format.h`: types 0 to 7 at
+   320 x 224 with a 16-bit frame buffer, 8 to F at 640 x 224 with an 8-bit one, RGB beside palette, colour RAM
+   mode 0, and a normal shadow on each. `sprite_types.py` works out from `scenes.h` alone, by the VDP2 manual's
+   sprite types (`sprite_types_rules.py`; the planes by `planes_rules.py`), SPCTL, the priority registers, CRAOFB,
+   SDCTL, each sprite's colour word in its command table, the sprites' palette and the frame dot for dot. The
+   controls: one sprite a level higher must fail on its own dots and colour word only; a request no type holds
+   stops with the layer's assert:
+
+   ```
+   py sdk/tests/sprite_types/sprite_types.py build/sdk/tests/sprite_types
+   py sdk/tests/sprite_types/sprite_types.py build/sdk/tests/sprite_types --control level
+   py sdk/tests/sprite_types/sprite_types.py build/sdk/tests/sprite_types --control none_fits --expect-fail "no sprite type holds"
    ```
 
    The rotation planes test (#124) draws one scene of `tests/rotation/scenes.h` a disc, `rotation_0` to
