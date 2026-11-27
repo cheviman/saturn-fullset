@@ -1864,6 +1864,26 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     until a cartridge on the bench says it is needed.
   - **The test** (`sdk/tests/arp`) checks every access's address against the notes' three registers, on a model
     of the card: libyaul's code fails four of its five cases there, with the write to `0x22000001` printed.
+- **The native SH-2 has the user break controller, from section 6 of the SH7604 hardware manual** (27-11-2026,
+  #213; htmlsaturn's `sh2.js` has none, so nothing was ported). Both channels, on the CPU's instruction fetches
+  (before or after execution) and data accesses, the stacking and vector read of exception handling among them,
+  and on the on-chip DMAC's cycles; channel B's data compare, the sequential condition, the four flags, the
+  reserved bits and the mode compatible with the SH7000 series. The break is an interrupt of level 15, vector 12,
+  held while SR's mask is 15 and served ahead of IRL15 (table 5.4). `emu/tests/sh2/ubc.cpp` runs the manual's own
+  examples (6.3.6) with their register values as printed, 255 checks; on the core before the change every case that
+  expects a break fails. Nine games' 1,200-frame traces are the ones before the change. Choices the manual
+  leaves open, each `//?` in `sh2.cpp`:
+  - **An external bus master's cycles (EBBE) are not compared**: what each SH-2 sees of the other's and the SCU's
+    cycles on the Saturn's bus is not known. A program that sets the bit is told.
+  - **A register write is valid for the next bus cycle**, not "after three cycles" (6.3.7 item 4).
+  - **A byte's data is compared with BDRB's bits 7-0**: the manual asks for the value in both bytes, which a
+    program that follows it does.
+  - **In the sequence each channel's flag is set by its own match** and only channel B's match after channel A's
+    asks for the interrupt. A match with its flag already at 1 asks again; one request is kept.
+  - **A break on a delay slot's fetch is taken at the branch's target with the target's address stacked**
+    (6.3.5 item 1's "the address of the break" read as where it is taken). The instructions after which the chip
+    accepts no interrupt (LDC and its like) are not told apart by the core, for this or any interrupt.
+  - **A longword access to BBRA, BBRB or BRCR** takes the register as its upper half.
 
 ## Hardware on the bench
 
