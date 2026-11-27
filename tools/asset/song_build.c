@@ -2,10 +2,12 @@
  *    Name:         song_build.c
  *    Description:  satasset's song format, its conversion (#107): a .mid and its .sf2 into the key ons and key offs
  *                  Janus's 68000 driver plays, each note's zones, pitch, level and place worked out and each (note,
- *                  zone) a voice. song.c lays the result out as the song image (scsp/song.h).
- *    Version:      0.1.0
+ *                  zone) a voice; and what changes a note while it sounds (#203): pitch bends, volume, expression
+ *                  and pan as PITCH and LEVEL events, the sustain pedal as a later key off. song.c lays the result
+ *                  out as the song image (scsp/song.h).
+ *    Version:      0.3.0
  *    Created:      25-11-2026
- *    Modified:     25-11-2026
+ *    Modified:     26-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The rules are the song format's (docs/decisions.md), and sdk/tests/song_reference.py states them again from the
@@ -41,6 +43,21 @@
 #define VOLUME_DEFAULT			100
 #define EXPRESSION_DEFAULT		127
 #define PAN_CENTRE			64
+// What changes a sounding note (#203, MIDI 1.0): the sustain pedal, down from 64 on; and the pitch bend's range,
+// RPN 0 (pitch bend sensitivity) selected by RPN MSB and LSB and set by data entry, its MSB the semitones and its LSB
+// the cents. General MIDI's range until RPN 0 sets one is 2 semitones; the bend is 14 bits, 8192 the centre.
+#define CC_DATA_ENTRY_MSB		6
+#define CC_DATA_ENTRY_LSB		38
+#define CC_SUSTAIN			64
+#define CC_RPN_LSB			100
+#define CC_RPN_MSB			101
+#define SUSTAIN_DOWN			64
+#define RPN_BITS			7
+#define RPN_PITCH_BEND_RANGE		0
+#define RPN_NONE			0x3FFF
+#define BEND_CENTRE			8192
+#define BEND_SEMITONES_DEFAULT		2
+#define CENTS_SEMITONE			100
 // The most zones one note plays: a layered, stereo preset has a few; past this they are not played.
 #define ZONES_MAX			32
 // The SoundFont's pan: -500 the left, 500 the right, in 0.1 % (the SoundFont 2.01 specification, 8.1.2).
@@ -69,6 +86,32 @@
 // A slot reaches LEA, a 16-bit count of samples from SA (ST-077-R2 p. 37).
 #define SLOT_POINTS_MAX			0x10000
 
+// The volume envelope (#202), as the console runs it (docs/decisions.md, 26-11-2026): at rate R, with KRS FH (off,
+// as satasset writes it) the attenuation moves a step every 2^(13 - R/2) samples for even R and 2/3 of the even rate
+// below for odd R, 1FH as fast as 1EH; a whole fall, its 1024 steps, takes 1024 times that. A zone's attack, decay and
+// release go to the rate whose length is nearest by ratio; the attack's lengths, from the key on to decay 1, are the
+// console's (they aren't the steps' rule above 18H). Rate 00H never moves, so it is never chosen.
+#define EG_RATE_FASTEST			0x1F
+#define EG_RATE_FASTEST_FALL		0x1E
+#define EG_STEPS			1024
+#define EG_SLOWEST_SHIFT		13
+#define EG_ODD_RATE			(2.0 / 3.0)
+static const uint32_t eg_attack_samples[EG_RATE_FASTEST + 1] = {
+	0, 359468, 267052, 178476, 133676, 89900, 67372, 44076, 33324, 22316, 16812, 11180, 8428, 5612, 4172, 2796,
+	2108, 1404, 1044, 700, 528, 352, 266, 178, 134, 96, 76, 52, 40, 26, 20, 20
+};
+// The slot's $08 and $0A fields (ST-077-R2 p. 40-43; their places as sdk/sound/slot.h's): D1R in $08 bits 10-6 (D2R
+// stays 0: the sustain holds, as the SoundFont's does), KRS in $0A bits 13-10, DL in bits 9-5.
+#define EG_D1R_SHIFT			6
+#define EG_KRS_SHIFT			10
+#define EG_KRS_OFF			0xF
+#define EG_DL_SHIFT			5
+#define EG_DL_MAX			0x1F
+// DL is the attenuation's top 5 bits: a step of it is 32 of the attenuation's. //? The attenuation's dB a step isn't
+// measured: it is taken as a quarter of TL's (TL's 8 bits over the attenuation's 10, as one scale), so a DL step is
+// 8 TL steps, 8 * 6.02 / 16 = 3.01 dB, 30.1 centibels.
+#define EG_DL_CENTIBELS			(8.0 * 10.0 * 20.0 * log10(2.0) / TL_STEPS_PER_HALVING)
+
 typedef struct {
 	uint32_t tick;
 	uint64_t elapsed;	// sum of ticks * tempo before this segment, in tick-microseconds
@@ -78,24 +121,44 @@ typedef struct {
 typedef struct {
 	uint32_t on, off;	// samples
 	uint16_t track;
+	uint8_t channel;
 	uint16_t zone;
-	uint16_t pitch, level;
+	uint16_t pitch, level;	// at the key on
+	uint16_t pitch_now, level_now;	// after the changes so far (#203)
+	Sf2Zone src;		// the .sf2's zone, which a change works the pitch and level out from again
 	uint32_t note;		// the note it belongs to
-	int ended;
+	int ended;		// its note ended: released, and the pedal up
 	int stolen;
 } Entry;
 
 typedef struct {
 	uint16_t track;
 	uint8_t channel, key;
-	int sounding;
+	int sounding;		// its key is down
+	int held;		// its key is up and the sustain pedal holds it (#203)
 } Note;
+
+// A change of a sounding entry's pitch or level (#203).
+typedef struct {
+	uint32_t time;
+	uint32_t entry;
+	uint8_t op;		// SCSP_SONG_OP_PITCH or SCSP_SONG_OP_LEVEL
+	uint16_t value;
+} Change;
+
+// An edge's kind, in the order edges at the same time are taken: the key offs, then the key ons, then the changes,
+// which reach only an entry still keyed on then. So a change at the time its note ends doesn't reach it: the release
+// is the fastest (#202), so it would not be heard, and a voice another note takes then is not changed.
+enum { EDGE_OFF, EDGE_ON, EDGE_CHANGE };
 
 typedef struct {
 	uint32_t time;
-	uint8_t off;		// 1 a key off, 0 a key on: offs first at the same time
-	uint32_t entry;
+	uint8_t kind;		// EDGE_OFF, EDGE_ON or EDGE_CHANGE
+	uint32_t index;		// the entry, or for EDGE_CHANGE the change
 } Edge;
+
+// No voice: an entry not keyed on yet.
+#define VOICE_NONE			UINT32_MAX
 
 // A growable array of fixed-size items, doubled when full.
 static int
@@ -128,12 +191,12 @@ tick_time(const Segment *map, size_t segments, uint32_t ppq, uint32_t tick)
 	return (uint32_t)((elapsed * SCSP_RATE + den / 2) / den);
 }
 
-// The slot's $10 word for a zone and a key: the rate is 2^OCT * (1024 + FNS) / 1024 of the sample's own at 44,100 Hz
-// (ST-077-R2 p. 73).
+// The slot's $10 word for a zone and a key, bent by bend cents: the rate is 2^OCT * (1024 + FNS) / 1024 of the
+// sample's own at 44,100 Hz (ST-077-R2 p. 73).
 static uint16_t
-pitch_word(const Sf2Zone *z, uint32_t *clamped)
+pitch_word(const Sf2Zone *z, double bend, uint32_t *clamped)
 {
-	const double cents = (double)z->scale_tuning * (z->key - z->root_key) + z->tune;
+	const double cents = (double)z->scale_tuning * (z->key - z->root_key) + z->tune + bend;
 	const double ratio = pow(2.0, cents / CENTS_OCTAVE) * z->rate / SCSP_RATE;
 	int oct = (int)floor(log2(ratio));
 	int fns = (int)rint((ratio / ldexp(1.0, oct) - 1.0) * FNS_ONE);
@@ -188,6 +251,57 @@ level_word(const Sf2Zone *z, int volume, int expression, int pan)
 	return (uint16_t)((unsigned)tl << SCSP_SONG_TL_SHIFT | (unsigned)dipan);
 }
 
+// A SoundFont time, in timecents, as samples at the SCSP's rate: 2^(timecents / 1200) seconds (the SoundFont 2.01
+// specification, 8.1.3).
+static double
+timecents_samples(int timecents)
+{
+	return SCSP_RATE * pow(2.0, timecents / CENTS_OCTAVE);
+}
+
+// The samples one step of the attenuation takes at rate r (1 to 1FH), as the console runs it.
+static double
+eg_step_samples(unsigned r)
+{
+	if (r > EG_RATE_FASTEST_FALL) {
+		r = EG_RATE_FASTEST_FALL;
+	}
+	if (r & 1) {
+		return EG_ODD_RATE * ldexp(1.0, EG_SLOWEST_SHIFT - (int)(r - 1) / 2);
+	}
+	return ldexp(1.0, EG_SLOWEST_SHIFT - (int)r / 2);
+}
+
+// The rate, 1 to 1FH, whose length is nearest `samples` by ratio: the attack's measured length, or a whole fall's.
+static unsigned
+eg_rate(double samples, int attack)
+{
+	unsigned best = EG_RATE_FASTEST;
+	double best_distance = HUGE_VAL;
+	for (unsigned r = 1; r <= EG_RATE_FASTEST; r++) {
+		const double length = attack ? (double)eg_attack_samples[r] : EG_STEPS * eg_step_samples(r);
+		const double distance = fabs(log(length / samples));
+		if (distance < best_distance) {
+			best_distance = distance;
+			best = r;
+		}
+	}
+	return best;
+}
+
+// A zone's $08 and $0A words: its attack, decay and release as the nearest rates, its sustain as DL (#202).
+static void
+eg_words(const Sf2Zone *z, uint16_t *eg_attack, uint16_t *eg_release)
+{
+	const unsigned ar = eg_rate(timecents_samples(z->attack_tc), 1);
+	const unsigned d1r = eg_rate(timecents_samples(z->decay_tc), 0);
+	const unsigned rr = eg_rate(timecents_samples(z->release_tc), 0);
+	long dl = lround(z->sustain_cb / EG_DL_CENTIBELS);
+	dl = dl < 0 ? 0 : (dl > EG_DL_MAX ? EG_DL_MAX : dl);
+	*eg_attack = (uint16_t)(d1r << EG_D1R_SHIFT | ar);
+	*eg_release = (uint16_t)(EG_KRS_OFF << EG_KRS_SHIFT | (unsigned)dl << EG_DL_SHIFT | rr);
+}
+
 // The song's zone of an Sf2Zone, found among those already made or added; -1 after printing why when the zone can't
 // be played by a slot.
 static long
@@ -216,10 +330,12 @@ zone_index(const char *mid_path, const Sf2 *sf2, const Sf2Zone *z, Song *song, s
 	n.lsa = (uint16_t)(loop ? z->loop_start - z->start : 0);
 	n.lea = (uint16_t)(loop ? z->loop_end - z->start : n.count - 1);
 	n.control = loop ? CONTROL_LOOP : 0;
+	eg_words(z, &n.eg_attack, &n.eg_release);
 	for (size_t i = 0; i < song->zone_count; i++) {
 		const SongZone *o = &song->zones[i];
 		if (o->start == n.start && o->count == n.count && o->loop_copy == n.loop_copy && o->lsa == n.lsa &&
-		    o->lea == n.lea && o->control == n.control) {
+		    o->lea == n.lea && o->control == n.control && o->eg_attack == n.eg_attack &&
+		    o->eg_release == n.eg_release) {
 			return (long)i;
 		}
 	}
@@ -237,10 +353,50 @@ edge_compare(const void *a, const void *b)
 	if (x->time != y->time) {
 		return x->time < y->time ? -1 : 1;
 	}
-	if (x->off != y->off) {
-		return x->off ? -1 : 1;
+	if (x->kind != y->kind) {
+		return x->kind < y->kind ? -1 : 1;
 	}
-	return x->entry < y->entry ? -1 : (x->entry > y->entry ? 1 : 0);
+	return x->index < y->index ? -1 : (x->index > y->index ? 1 : 0);
+}
+
+// A channel's bend in cents (#203, the song format's rule): (bend - 8192) / 8192 of its range, so 0 is the range
+// down and 16383 a step of the 8192 short of it up.
+static double
+bend_cents(int bend, int semitones, int cents)
+{
+	return (double)(bend - BEND_CENTRE) * (semitones * CENTS_SEMITONE + cents) / BEND_CENTRE;
+}
+
+// The channel's change at time t (#203): every entry of it still sounding gets the pitch (op SCSP_SONG_OP_PITCH, with
+// bend cents) or the level (SCSP_SONG_OP_LEVEL, with volume, expression and pan) the channel gives it now, as a
+// change when that differs from the entry's own. Returns 1 when out of memory.
+static int
+changes_add(Entry *entries, size_t entry_n, uint8_t channel, uint32_t t, uint8_t op, double bend, int volume,
+	int expression, int pan, Change **changes, size_t *change_n, size_t *change_cap)
+{
+	uint32_t clamped = 0;	// counted at the key on: a bend past OCT's range plays at its end too
+	for (size_t i = 0; i < entry_n; i++) {
+		Entry *en = &entries[i];
+		if (en->ended || en->channel != channel) {
+			continue;
+		}
+		const uint16_t now = (op == SCSP_SONG_OP_PITCH) ? pitch_word(&en->src, bend, &clamped)
+			: level_word(&en->src, volume, expression, pan);
+		uint16_t *mine = (op == SCSP_SONG_OP_PITCH) ? &en->pitch_now : &en->level_now;
+		if (now == *mine) {
+			continue;
+		}
+		if (grow((void **)changes, change_cap, *change_n, sizeof(Change)) != 0) {
+			return 1;
+		}
+		(*changes)[*change_n].time = t;
+		(*changes)[*change_n].entry = (uint32_t)i;
+		(*changes)[*change_n].op = op;
+		(*changes)[*change_n].value = now;
+		(*change_n)++;
+		*mine = now;
+	}
+	return 0;
 }
 
 int
@@ -259,7 +415,10 @@ song_build(const char *mid_path, const Smf *smf, const Sf2 *sf2, Song *song)
 	Entry *entries = NULL;
 	Note *notes = NULL;
 	Edge *edges = NULL;
+	Change *changes = NULL;
+	uint32_t *entry_voice = NULL;
 	size_t map_n = 0, map_cap = 0, entry_n = 0, entry_cap = 0, note_n = 0, note_cap = 0, zone_cap = 0;
+	size_t change_n = 0, change_cap = 0;
 
 	// The tempo map: a segment from each tempo event, with the tick-microseconds before it.
 	if (grow((void **)&map, &map_cap, 0, sizeof(Segment)) != 0) {
@@ -290,41 +449,97 @@ song_build(const char *mid_path, const Smf *smf, const Sf2 *sf2, Song *song)
 	}
 
 	int bank[MIDI_CHANNELS], program[MIDI_CHANNELS], volume[MIDI_CHANNELS], expression[MIDI_CHANNELS],
-		pan[MIDI_CHANNELS];
+		pan[MIDI_CHANNELS], bend[MIDI_CHANNELS], bend_semitones[MIDI_CHANNELS], bend_cents_[MIDI_CHANNELS],
+		rpn[MIDI_CHANNELS], sustain[MIDI_CHANNELS];
 	for (int c = 0; c < MIDI_CHANNELS; c++) {
 		bank[c] = 0;
 		program[c] = 0;
 		volume[c] = VOLUME_DEFAULT;
 		expression[c] = EXPRESSION_DEFAULT;
 		pan[c] = PAN_CENTRE;
+		bend[c] = BEND_CENTRE;
+		bend_semitones[c] = BEND_SEMITONES_DEFAULT;
+		bend_cents_[c] = 0;
+		rpn[c] = RPN_NONE;
+		sustain[c] = 0;
 	}
 
 	for (size_t i = 0; i < smf->count; i++) {
 		const SmfEvent *e = &smf->events[i];
 		const uint32_t t = tick_time(map, map_n, smf->ppq, e->tick);
+		const uint8_t c = e->channel;
 		switch (e->kind) {
 		case SMF_PITCH_BEND:
-			song->pitch_bends++;
+			bend[c] = (int)e->value;
+			if (changes_add(entries, entry_n, c, t, SCSP_SONG_OP_PITCH, bend_cents(bend[c], bend_semitones[c],
+			    bend_cents_[c]), 0, 0, 0, &changes, &change_n, &change_cap) != 0) {
+				goto out;
+			}
 			break;
 		case SMF_OTHER_CHANNEL:
 			song->pressures++;
 			break;
 		case SMF_PROGRAM:
-			program[e->channel] = e->data1;
+			program[c] = e->data1;
 			break;
-		case SMF_CONTROL:
+		case SMF_CONTROL: {
+			int level = 0, pitch = 0;
 			if (e->data1 == CC_BANK_SELECT) {
-				bank[e->channel] = e->data2;
+				bank[c] = e->data2;
 			} else if (e->data1 == CC_VOLUME) {
-				volume[e->channel] = e->data2;
+				volume[c] = e->data2;
+				level = 1;
 			} else if (e->data1 == CC_EXPRESSION) {
-				expression[e->channel] = e->data2;
+				expression[c] = e->data2;
+				level = 1;
 			} else if (e->data1 == CC_PAN) {
-				pan[e->channel] = e->data2;
+				pan[c] = e->data2;
+				level = 1;
+			} else if (e->data1 == CC_RPN_MSB) {
+				rpn[c] = (rpn[c] & ((1 << RPN_BITS) - 1)) | e->data2 << RPN_BITS;
+			} else if (e->data1 == CC_RPN_LSB) {
+				rpn[c] = (rpn[c] & ~((1 << RPN_BITS) - 1)) | e->data2;
+			} else if (e->data1 == CC_DATA_ENTRY_MSB || e->data1 == CC_DATA_ENTRY_LSB) {
+				// Data entry sets the selected parameter: only RPN 0 is carried; another goes uncounted
+				// with its selection, which is counted below.
+				if (rpn[c] == RPN_PITCH_BEND_RANGE) {
+					if (e->data1 == CC_DATA_ENTRY_MSB) {
+						bend_semitones[c] = e->data2;
+					} else {
+						bend_cents_[c] = e->data2;
+					}
+					pitch = 1;
+				} else {
+					song->controllers++;
+				}
+			} else if (e->data1 == CC_SUSTAIN) {
+				const int down = e->data2 >= SUSTAIN_DOWN;
+				if (sustain[c] && !down) {
+					// The pedal's release ends the notes it held.
+					for (size_t k = 0; k < note_n; k++) {
+						if (notes[k].held && notes[k].channel == c) {
+							notes[k].held = 0;
+							for (size_t en = 0; en < entry_n; en++) {
+								if (entries[en].note == k) {
+									entries[en].off = t;
+									entries[en].ended = 1;
+								}
+							}
+						}
+					}
+				}
+				sustain[c] = down;
 			} else {
 				song->controllers++;
 			}
+			if ((level && changes_add(entries, entry_n, c, t, SCSP_SONG_OP_LEVEL, 0.0, volume[c], expression[c],
+			    pan[c], &changes, &change_n, &change_cap) != 0) || (pitch && changes_add(entries, entry_n, c, t,
+			    SCSP_SONG_OP_PITCH, bend_cents(bend[c], bend_semitones[c], bend_cents_[c]), 0, 0, 0, &changes,
+			    &change_n, &change_cap) != 0)) {
+				goto out;
+			}
 			break;
+		}
 		case SMF_END_OF_TRACK:
 			if (t > song->length) {
 				song->length = t;
@@ -342,6 +557,7 @@ song_build(const char *mid_path, const Smf *smf, const Sf2 *sf2, Song *song)
 			notes[note_n].channel = e->channel;
 			notes[note_n].key = e->data1;
 			notes[note_n].sounding = 1;
+			notes[note_n].held = 0;
 			if (n <= 0) {
 				song->unplayed++;
 				if (n < 0) {
@@ -363,20 +579,30 @@ song_build(const char *mid_path, const Smf *smf, const Sf2 *sf2, Song *song)
 				en->ended = 0;
 				en->stolen = 0;
 				en->track = e->track;
+				en->channel = c;
 				en->zone = (uint16_t)zi;
 				en->note = (uint32_t)note_n;
-				en->pitch = pitch_word(&zones[z], &song->pitch_clamped);
-				en->level = level_word(&zones[z], volume[e->channel], expression[e->channel], pan[e->channel]);
+				en->src = zones[z];
+				en->pitch = pitch_word(&zones[z], bend_cents(bend[c], bend_semitones[c], bend_cents_[c]),
+					&song->pitch_clamped);
+				en->level = level_word(&zones[z], volume[c], expression[c], pan[c]);
+				en->pitch_now = en->pitch;
+				en->level_now = en->level;
 			}
 			note_n++;
 			break;
 		}
 		case SMF_NOTE_OFF:
-			// The earliest started note of the same track, channel and key still sounding ends.
+			// The earliest started note of the same track, channel and key still down ends, or with the sustain
+			// pedal down goes on until the pedal's release (#203).
 			for (size_t k = 0; k < note_n; k++) {
 				Note *nt = &notes[k];
-				if (nt->sounding && nt->track == e->track && nt->channel == e->channel && nt->key == e->data1) {
+				if (nt->sounding && nt->track == e->track && nt->channel == c && nt->key == e->data1) {
 					nt->sounding = 0;
+					if (sustain[c]) {
+						nt->held = 1;
+						break;
+					}
 					for (size_t en = 0; en < entry_n; en++) {
 						if (entries[en].note == k) {
 							entries[en].off = t;
@@ -400,42 +626,71 @@ song_build(const char *mid_path, const Smf *smf, const Sf2 *sf2, Song *song)
 		}
 	}
 
-	// Every entry's key on and key off, in time order, offs first at the same time, then as the entries came.
-	edges = malloc((entry_n ? entry_n : 1) * 2 * sizeof(Edge));
-	song->events = malloc((entry_n ? entry_n : 1) * 2 * sizeof(SongEvent));
+	// Every entry's key on and key off and every change, in time order: at the same time the offs, then the ons, then
+	// the changes, each kind as the entries and changes came.
+	const size_t edge_n = entry_n * 2 + change_n;
+	edges = malloc((edge_n ? edge_n : 1) * sizeof(Edge));
+	song->events = malloc((edge_n ? edge_n : 1) * sizeof(SongEvent));
 	if (!edges || !song->events) {
 		fprintf(stderr, "satasset: out of memory\n");
 		goto out;
 	}
 	for (size_t en = 0; en < entry_n; en++) {
 		edges[2 * en].time = entries[en].on;
-		edges[2 * en].off = 0;
-		edges[2 * en].entry = (uint32_t)en;
+		edges[2 * en].kind = EDGE_ON;
+		edges[2 * en].index = (uint32_t)en;
 		edges[2 * en + 1].time = entries[en].off;
-		edges[2 * en + 1].off = 1;
-		edges[2 * en + 1].entry = (uint32_t)en;
+		edges[2 * en + 1].kind = EDGE_OFF;
+		edges[2 * en + 1].index = (uint32_t)en;
 	}
-	qsort(edges, entry_n * 2, sizeof(Edge), edge_compare);
+	for (size_t ch = 0; ch < change_n; ch++) {
+		edges[entry_n * 2 + ch].time = changes[ch].time;
+		edges[entry_n * 2 + ch].kind = EDGE_CHANGE;
+		edges[entry_n * 2 + ch].index = (uint32_t)ch;
+	}
+	qsort(edges, edge_n, sizeof(Edge), edge_compare);
 
 	// The voices: a key on takes the free voice released longest ago, a new voice when none is free, and past
 	// SCSP_SONG_VOICES_MAX the voice whose key on came first (its note's key off is then dropped).
 	long holder[SCSP_SONG_VOICES_MAX];	// the entry a voice sounds, or -1
 	uint32_t keyed[SCSP_SONG_VOICES_MAX], released[SCSP_SONG_VOICES_MAX];
-	uint32_t *entry_voice = malloc((entry_n ? entry_n : 1) * sizeof(uint32_t));
+	entry_voice = malloc((entry_n ? entry_n : 1) * sizeof(uint32_t));
 	if (!entry_voice) {
 		fprintf(stderr, "satasset: out of memory\n");
 		goto out;
 	}
+	for (size_t en = 0; en < entry_n; en++) {
+		entry_voice[en] = VOICE_NONE;
+	}
 	uint32_t used = 0, sounding = 0, order = 0;
-	for (size_t i = 0; i < entry_n * 2; i++) {
+	for (size_t i = 0; i < edge_n; i++) {
 		const Edge *ed = &edges[i];
-		Entry *en = &entries[ed->entry];
 		SongEvent *ev = &song->events[song->event_count];
-		if (ed->off) {
+		if (ed->kind == EDGE_CHANGE) {
+			// A change reaches the voice only while it still sounds the change's entry: not after its key off,
+			// nor once another note took the voice (#203).
+			const Change *chg = &changes[ed->index];
+			const uint32_t v = entry_voice[chg->entry];
+			if (v == VOICE_NONE || holder[v] != (long)chg->entry) {
+				continue;
+			}
+			ev->time = ed->time;
+			ev->op = chg->op;
+			ev->voice = (uint8_t)v;
+			ev->track = entries[chg->entry].track;
+			ev->zone = 0;
+			ev->pitch = (chg->op == SCSP_SONG_OP_PITCH) ? chg->value : 0;
+			ev->level = (chg->op == SCSP_SONG_OP_LEVEL) ? chg->value : 0;
+			song->event_count++;
+			song->changes++;
+			continue;
+		}
+		Entry *en = &entries[ed->index];
+		if (ed->kind == EDGE_OFF) {
 			if (en->stolen) {
 				continue;
 			}
-			const uint32_t v = entry_voice[ed->entry];
+			const uint32_t v = entry_voice[ed->index];
 			holder[v] = -1;
 			released[v] = order++;
 			sounding--;
@@ -473,9 +728,9 @@ song_build(const char *mid_path, const Smf *smf, const Sf2 *sf2, Song *song)
 			song->stolen++;
 			sounding--;
 		}
-		holder[pick] = (long)ed->entry;
+		holder[pick] = (long)ed->index;
 		keyed[pick] = order++;
-		entry_voice[ed->entry] = (uint32_t)pick;
+		entry_voice[ed->index] = (uint32_t)pick;
 		ev->time = ed->time;
 		ev->op = SCSP_SONG_OP_KEY_ON;
 		ev->voice = (uint8_t)pick;
@@ -486,7 +741,6 @@ song_build(const char *mid_path, const Smf *smf, const Sf2 *sf2, Song *song)
 		song->event_count++;
 	}
 	song->voices = (uint16_t)used;
-	free(entry_voice);
 	failed = 0;
 
 out:
@@ -494,6 +748,8 @@ out:
 	free(entries);
 	free(notes);
 	free(edges);
+	free(changes);
+	free(entry_voice);
 	if (failed) {
 		song_free(song);
 	}

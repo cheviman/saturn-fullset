@@ -3,9 +3,9 @@
  *    Description:  satasset's song format (#107): a .mid and its .sf2 into a song image for Janus's 68000 sound
  *                  driver (scsp/song.h), as a C array a program loads with scsp_sound_song_load(); song_build.c
  *                  works the notes out, smf.c and sf2.c read the files.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      25-11-2026
- *    Modified:     25-11-2026
+ *    Modified:     26-11-2026
  *    Author:       Sebastian Toyos
  *
  *    Usage: satasset song <input.mid> <output.c> <output.h> <symbol> --soundfont <file.sf2> --driver <driver.bin>
@@ -35,11 +35,6 @@
 
 // The SCSP's output rate (ST-077-R2 p. 10, p. 73 Figure 4.51).
 #define SCSP_RATE 44100
-// The envelope's attack and release: AR and RR 0x1F, the fastest, as Janus's driver plays a sample
-// (ST-077-R2 p. 40-42). //? The .sf2's volume envelope isn't carried: the manual gives no time for the SCSP's rates
-// (#202).
-#define SONG_EG_ATTACK 0x001F
-#define SONG_EG_RELEASE 0x001F
 #define VALUES_PER_LINE 16
 #define SYMBOL_MAX 256
 
@@ -175,8 +170,13 @@ be32_read(const uint8_t *p)
 static uint32_t
 event_bytes(uint32_t delta, uint8_t op)
 {
-	return (delta / (SCSP_SONG_DELTA_MAX + 1)) * SCSP_SONG_EVENT_SIZE
-		+ (op == SCSP_SONG_OP_KEY_ON ? SCSP_SONG_KEY_ON_SIZE : SCSP_SONG_EVENT_SIZE);
+	uint32_t size = SCSP_SONG_EVENT_SIZE;
+	if (op == SCSP_SONG_OP_KEY_ON) {
+		size = SCSP_SONG_KEY_ON_SIZE;
+	} else if (op == SCSP_SONG_OP_PITCH || op == SCSP_SONG_OP_LEVEL) {
+		size = SCSP_SONG_CHANGE_SIZE;
+	}
+	return (delta / (SCSP_SONG_DELTA_MAX + 1)) * SCSP_SONG_EVENT_SIZE + size;
 }
 
 // Writes an event's delta, with a WAIT before it for each SCSP_SONG_DELTA_MAX it holds past the first, and its op
@@ -261,8 +261,8 @@ song_image(const Song *song, const Sf2 *sf2, uint8_t **image, uint32_t *size)
 		be16(zp + SCSP_SONG_Z_CONTROL, z->control);
 		be16(zp + SCSP_SONG_Z_LSA, z->lsa);
 		be16(zp + SCSP_SONG_Z_LEA, z->lea);
-		be16(zp + SCSP_SONG_Z_EG_ATTACK, SONG_EG_ATTACK);
-		be16(zp + SCSP_SONG_Z_EG_RELEASE, SONG_EG_RELEASE);
+		be16(zp + SCSP_SONG_Z_EG_ATTACK, z->eg_attack);
+		be16(zp + SCSP_SONG_Z_EG_RELEASE, z->eg_release);
 	}
 
 	uint8_t *ep = img + events_off;
@@ -276,6 +276,9 @@ song_image(const Song *song, const Sf2 *sf2, uint8_t **image, uint32_t *size)
 			be16(ep + SCSP_SONG_E_PITCH, e->pitch);
 			be16(ep + SCSP_SONG_E_LEVEL, e->level);
 			ep += SCSP_SONG_KEY_ON_SIZE;
+		} else if (e->op == SCSP_SONG_OP_PITCH || e->op == SCSP_SONG_OP_LEVEL) {
+			be16(ep + SCSP_SONG_E_VALUE, e->op == SCSP_SONG_OP_PITCH ? e->pitch : e->level);
+			ep += SCSP_SONG_CHANGE_SIZE;
 		} else {
 			ep += SCSP_SONG_EVENT_SIZE;
 		}
@@ -487,10 +490,10 @@ song_main(int argc, char **argv)
 		}
 		fprintf(stderr, "\n");
 	}
-	if (song.pitch_bends + song.controllers + song.pressures > 0) {
-		fprintf(stderr, "satasset: %s: warning: the .mid's %u pitch bends, %u controller changes (other "
-			"than 0, 7, 10 and 11) and %u pressure events are not carried\n", mid_path,
-			(unsigned)song.pitch_bends, (unsigned)song.controllers, (unsigned)song.pressures);
+	if (song.controllers + song.pressures > 0) {
+		fprintf(stderr, "satasset: %s: warning: the .mid's %u controller changes (other than 0, 6, 7, 10, 11, 38, "
+			"64, 100 and 101) and %u pressure events are not carried\n", mid_path, (unsigned)song.controllers,
+			(unsigned)song.pressures);
 	}
 
 	// The generated files.

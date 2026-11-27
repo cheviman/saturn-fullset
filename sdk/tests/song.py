@@ -4,8 +4,10 @@ Name:         song.py
 Description:  Builds sdk/tests/song, runs the four discs it makes in the native emulator, and checks the SCSP's
               key ons and offs against the song the files ask for, the sound RAM, the VDP2 VRAM results, and the
               audio: the notes come out at their times, pitches, levels, places, loops and samples, the tempo set
-              while the song plays scales the times after it, and the tracks turned off have their notes keyed off.
-Version:      0.1.0
+              while the song plays scales the times after it, and the tracks turned off have their notes keyed off;
+              and what changes a sounding note (#203): track 5's pitch bends, sustain pedal, fade and pan reach the
+              slots of the notes they change, and nothing else does.
+Version:      0.2.0
 Created:      25-11-2026
 Modified:     26-11-2026
 Author:       Sebastian Toyos
@@ -257,6 +259,27 @@ def main():
 					note["data"] = [-x for x in note["data"]]
 			controls.append(("as-written against negated-sample-0 reference",
 				song_analysis.analyse(1, ref8, song_analysis.parse_keys(runs[1][0]), runs[1][1], runs[1][2], (runs[1][3], runs[1][4]))))
+
+			# What changes a sounding note (#203): the as-written run against a reference whose bends are a semitone
+			# higher, one with no changes at all (the run's become changes nobody asked for), and one where the pedal
+			# holds nothing: track 5's keys 67 and 71 end at their note-offs, MIDI ticks 4080 and 4320, 185220 and
+			# 194040 samples (make_song.py's track 5, at 400,000 us a quarter from tick 3840's 176400 samples).
+			ref9 = copy.deepcopy(ref)
+			for change in ref9["changes"]:
+				if change["kind"] == "pitch":
+					change["ratio"] = change["ratio"] * (2 ** (1 / 12))
+			controls.append(("as-written against semitone-higher bends",
+				song_analysis.analyse(1, ref9, song_analysis.parse_keys(runs[1][0]), runs[1][1], runs[1][2], (runs[1][3], runs[1][4]))))
+			ref10 = copy.deepcopy(ref)
+			ref10["changes"] = []
+			controls.append(("as-written against a reference with no changes",
+				song_analysis.analyse(1, ref10, song_analysis.parse_keys(runs[1][0]), runs[1][1], runs[1][2], (runs[1][3], runs[1][4]))))
+			ref11 = copy.deepcopy(ref)
+			for note in ref11["notes"]:
+				if note["track"] == 5 and note["key"] in (67, 71):
+					note["off_time"] = {67: 185220, 71: 194040}[note["key"]]
+			controls.append(("as-written against a reference without the pedal",
+				song_analysis.analyse(1, ref11, song_analysis.parse_keys(runs[1][0]), runs[1][1], runs[1][2], (runs[1][3], runs[1][4]))))
 
 			for name, fails in controls:
 				if fails:

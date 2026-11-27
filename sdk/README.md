@@ -566,17 +566,22 @@ scsp_sound_song_tracks_set(1 << 2);                  // the .mid's track 2 off
 scsp_sound_song_stop();
 ```
 
-satasset warns, and the build goes on, when the song needs more than 32 voices at once (it gives the newest note the
-voice of the oldest) and when it doesn't fit in the sound RAM the driver leaves, with the numbers; it says what of the
-.mid and the .sf2 it doesn't carry (envelopes, filters, LFOs, pitch bends, controllers other than bank select,
-volume, pan and expression; docs/decisions.md).
+What changes a note while it sounds is worked out by satasset too (#203): a pitch bend (its range set by RPN 0,
+General MIDI's 2 semitones until then) bends every note of its channel then sounding, and volume, expression and pan
+changes fade and move them, each as an event the driver writes into the note's slot; the sustain pedal holds a
+released note until the pedal comes up. satasset warns, and the build goes on, when the song needs more than 32
+voices at once (it gives the newest note the voice of the oldest) and when it doesn't fit in the sound RAM the driver
+leaves, with the numbers; it says what of the .mid and the .sf2 it doesn't carry (envelopes, filters, LFOs, modulation
+and the other controllers, pressure; docs/decisions.md).
 
 The check, [`tests/song`](tests/song), native only (it reads `saturn_headless --scsp-keys`, #200): four discs from
-one program play [`make_song.py`](tests/song/make_song.py)'s song (five tracks, three tempos, layered and stereo
-instruments, drums) as written, with its tempo changed while it plays, with a track turned off and on again, and the
-control that never plays it. [`song_reference.py`](tests/song_reference.py) reads the .mid and the .sf2 itself, never
-satasset's output, and every note must key its slot on in the driver's tick it is due in, with the pitch, level,
-place and sample the files ask for; and every run also checks the check, with real runs given the wrong expectations:
+one program play [`make_song.py`](tests/song/make_song.py)'s song (six tracks, three tempos, layered and stereo
+instruments, drums, and a track of pitch bends, the sustain pedal, a fade and a pan) as written, with its tempo
+changed while it plays, with a track turned off and on again, and the control that never plays it.
+[`song_reference.py`](tests/song_reference.py) reads the .mid and the .sf2 itself, never satasset's output, and every
+note must key its slot on in the driver's tick it is due in, with the pitch, level, place and sample the files ask
+for, every bend, fade and pan must reach its notes' slots in its tick (the record's `set` lines, #203) and nothing else
+may change them; and every run also checks the check, with real runs given the wrong expectations:
 
 ```
 python3 sdk/tests/song.py build/sdk
@@ -664,6 +669,26 @@ and the conversions exact; `--control slot` expects the loops without their dela
 case. It needs the native emulator (#172); htmlsaturn counts no slot's states and fails it. libmic3d's test (#109)
 prints the master's and the slave's time for its frame with the same counters.
 
+A field's length in master SH-2 cycles, for the console (#197): [`tests/field_length`](tests/field_length) sums the
+FRT at phi/32 over 600 VBLANK-INs and shows the cycles a field takes on the screen (and sends them through stdout):
+`field_length` in 320 mode, `field_length_352` in 352 mode, the clock the BIOS's clock change routine sets. Built as a
+project (`cmake -S sdk/tests/field_length ...`, its CMakeLists.txt says how), its discs are for a console, NTSC or PAL
+by its BIOS; there is no check against the native yet, whose field is a constant it was given (the same 447,523
+cycles in both modes, where a faster clock must give more) and whose CPU runs a little past each of its segments
+(#197).
+
+The SCSP's envelope rates, for the console (#202): [`tests/scsp_envelope`](tests/scsp_envelope) plays every AR, D1R,
+D2R and RR value on slot 0 with the 68000 stopped, and the master times every change of the slot's envelope in the
+monitor word's low bits ($408 bits 6-0: the segment and the level's top 5 bits, as the console showed), with the
+SCSP's timer A and the FRT. It shows, a page each 8 s once its 8 minutes are over ("complete! page N of 11"), for each
+rate the sample and bits of the first change into the segment, the first past half the levels and the segment's end,
+then four whole curves, for a photo. Built as a project like field_length; `scsp_envelope_quick` is the same program
+with 4-tick windows, to see its pages on the native in a minute; `scsp_envelope_krs` measures key rate scaling (a
+release at RR 08H for seven KRS values at every OCT, FNS's top bit 0 and 1: 8 pages). What the console gave is in
+docs/decisions.md, and the native's envelope follows it, checked by `emu/tests/scsp/envelope.cpp` against the console's
+numbers. On the native the disc reads the native's envelope; its fast rates are blurred there, because the native's
+SCSP runs a block of samples a line and a loop of SCSP reads stretches its FRT (#197).
+
 ```
 python3 sdk/tests/frt_perf.py build/sdk
 python3 sdk/tests/frt_perf.py build/sdk --control slot
@@ -730,13 +755,32 @@ and `%1.17g`, `sscanf`, `localeconv`, libm and `malloc`. Every test passes but o
 `print_number_should_print_positive_reals` wants glibc's `3.1415926535897931` for `%1.17g`, and picolibc prints
 the shortest digits that read back as the same double, `3.141592653589793`
 ([`../docs/decisions.md`](../docs/decisions.md)). `parse_examples` and `json_patch_tests` read their inputs with
-`fopen` and are left out until a program can open a file on the disc (#195). The discs put the master's stack at
-the top of low work RAM, because `misc_tests` nests calls 10,000 deep, more than the default stack holds (#194).
-The control wraps `strtod` so that every number cJSON reads comes back one more, and must fail `parse_number` as
-the same control fails it on the host.
+`fopen`, from `inputs/` and `json-patch-tests/`, which their discs hold (`FOLDERS`, below). The discs put the
+master's stack at the top of low work RAM, because `misc_tests` nests calls 10,000 deep, more than the default
+stack holds (#194). The control wraps `strtod` so that every number cJSON reads comes back one more, and must fail
+`parse_number` as the same control fails it on the host; the files' control changes one byte of
+`inputs/test9.expected` on its disc, and must fail `parse_examples`' test9 as the same file fails it on the host.
 
 ```
 python3 sdk/tests/cjson.py build/sdk
+```
+
+A program reads the disc's files with stdio (#195): `fopen(path, "rb")`, `fread`, `fseek`, `ftell` and `fclose`
+are picolibc's, over libjanus's `open`, `read`, `lseek` and `close`, which find the path with `cdfs_path_find`
+(`kernel/fs/cd/cdfs.h`) and read the file a sector at a time through the CD block (the first `open` initializes
+it). `saturn_add_disc(... FOLDERS <folder>...)` puts each folder in the disc's root under its own name with all it
+holds, and `FILES` puts files there; any name goes: satdisc gives the BIOS's ISO 9660 tree an 8.3 name for each
+and keeps the names as they are in a Joliet tree, which is where `fopen` looks, so a program opens
+`"<folder>/<path>"` exactly as the build's folder names it (case included). Read only: a mode that writes
+(`"w"`, `"a"`, `"r+"`) gives `NULL` with `errno` `EROFS`; a missing file `ENOENT`, a folder `EISDIR`, a file in
+the middle of a path `ENOTDIR`, and a ninth file open at once `EMFILE` (`FILE_OPEN_MAX`, `libc/sys/file.c`). The
+check, [`tests/file`](tests/file): the program opens and reads files of [`tests/file/data`](tests/file/data) (lower
+case, a space, a long name, a file of three sectors read whole, across a sector's end and past its end, two read in
+turns) against the same file linked into the program, and every error above; the control's disc has one byte of the
+long file changed, and only the check that reads it must fail.
+
+```
+python3 sdk/tests/file.py build/sdk
 ```
 
 ### Memory zones

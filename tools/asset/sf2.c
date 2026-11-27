@@ -2,9 +2,9 @@
  *    Name:         sf2.c
  *    Description:  A SoundFont 2 file read, and the zones a note plays found in it (#107), for satasset's song
  *                  format (song.c).
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      25-11-2026
- *    Modified:     25-11-2026
+ *    Modified:     26-11-2026
  *    Author:       Sebastian Toyos
  *
  *    Written from the SoundFont 2.01 specification; no other reader's code was read.
@@ -43,10 +43,16 @@
 #define SF2_GEN_SAMPLE_MODES 54
 #define SF2_GEN_SCALE_TUNING 56
 #define SF2_GEN_OVERRIDING_ROOT_KEY 58
+#define SF2_GEN_ATTACK_VOL_ENV 34
+#define SF2_GEN_DECAY_VOL_ENV 36
+#define SF2_GEN_SUSTAIN_VOL_ENV 37
+#define SF2_GEN_RELEASE_VOL_ENV 38
+// A time generator's default: -12000 timecents, 2^(-12000/1200) s, 1 ms (section 8.1.3).
+#define SF2_TIMECENTS_DEFAULT (-12000)
 // The generators the song format does not carry, so a zone's ignored bit is set when one is present.
 static const int sf2_ignored_gens[] = {
-	5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35,
-	36, 37, 38, 39, 40, 42, 49, 55, 57, 59, 60
+	5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 35,
+	39, 40, 42, 49, 55, 57, 59, 60
 };
 
 // A little-endian 16-bit number from the file's bytes (the SoundFont 2.01 specification, section 3.1).
@@ -503,6 +509,9 @@ sf2_zones(const Sf2 *sf2, int bank, int program, int key, int velocity, Sf2Zone 
 			const Sf2Sample *s = &sf2->samples[sample];
 			int g0 = 0, g1 = 0, g2 = 0, g3 = 0, g4 = 0, g12 = 0, g45 = 0, g50 = 0, g17 = 0, g46 = -1, g47 = -1, g48 = 0,
 			    g51 = 0, g52 = 0, g54 = 0, g56 = 100, g58 = -1;
+			// The volume envelope (#202): attackVolEnv, decayVolEnv and releaseVolEnv in timecents, -12000 (1 ms) by
+			// default, and sustainVolEnv in centibels, 0 by default (section 8.1.3).
+			int g34 = SF2_TIMECENTS_DEFAULT, g36 = SF2_TIMECENTS_DEFAULT, g37 = 0, g38 = SF2_TIMECENTS_DEFAULT;
 			for (uint32_t k = 0; k < i_global_count; k++) {
 				switch (i_global_opers[k]) {
 				case 0: g0 = (int)i_global_amounts[k]; break;
@@ -512,6 +521,10 @@ sf2_zones(const Sf2 *sf2, int bank, int program, int key, int velocity, Sf2Zone 
 				case 4: g4 = (int)i_global_amounts[k]; break;
 				case 12: g12 = (int)i_global_amounts[k]; break;
 				case 17: g17 = (int)i_global_amounts[k]; break;
+				case SF2_GEN_ATTACK_VOL_ENV: g34 = (int)i_global_amounts[k]; break;
+				case SF2_GEN_DECAY_VOL_ENV: g36 = (int)i_global_amounts[k]; break;
+				case SF2_GEN_SUSTAIN_VOL_ENV: g37 = (int)i_global_amounts[k]; break;
+				case SF2_GEN_RELEASE_VOL_ENV: g38 = (int)i_global_amounts[k]; break;
 				case 45: g45 = (int)i_global_amounts[k]; break;
 				case 46: g46 = (int)i_global_amounts[k]; break;
 				case 47: g47 = (int)i_global_amounts[k]; break;
@@ -533,6 +546,10 @@ sf2_zones(const Sf2 *sf2, int bank, int program, int key, int velocity, Sf2Zone 
 				case 4: g4 = (int)amounts2[k]; break;
 				case 12: g12 = (int)amounts2[k]; break;
 				case 17: g17 = (int)amounts2[k]; break;
+				case SF2_GEN_ATTACK_VOL_ENV: g34 = (int)amounts2[k]; break;
+				case SF2_GEN_DECAY_VOL_ENV: g36 = (int)amounts2[k]; break;
+				case SF2_GEN_SUSTAIN_VOL_ENV: g37 = (int)amounts2[k]; break;
+				case SF2_GEN_RELEASE_VOL_ENV: g38 = (int)amounts2[k]; break;
 				case 45: g45 = (int)amounts2[k]; break;
 				case 46: g46 = (int)amounts2[k]; break;
 				case 47: g47 = (int)amounts2[k]; break;
@@ -546,9 +563,14 @@ sf2_zones(const Sf2 *sf2, int bank, int program, int key, int velocity, Sf2Zone 
 				}
 			}
 			int p_g17 = 0, p_g48 = 0, p_g51 = 0, p_g52 = 0, p_g56 = 0;
+			int p_g34 = 0, p_g36 = 0, p_g37 = 0, p_g38 = 0;
 			for (uint32_t k = 0; k < p_global_count; k++) {
 				switch (p_global_opers[k]) {
 				case 17: p_g17 = (int)p_global_amounts[k]; break;
+				case SF2_GEN_ATTACK_VOL_ENV: p_g34 = (int)p_global_amounts[k]; break;
+				case SF2_GEN_DECAY_VOL_ENV: p_g36 = (int)p_global_amounts[k]; break;
+				case SF2_GEN_SUSTAIN_VOL_ENV: p_g37 = (int)p_global_amounts[k]; break;
+				case SF2_GEN_RELEASE_VOL_ENV: p_g38 = (int)p_global_amounts[k]; break;
 				case 48: p_g48 = (int)p_global_amounts[k]; break;
 				case 51: p_g51 = (int)p_global_amounts[k]; break;
 				case 52: p_g52 = (int)p_global_amounts[k]; break;
@@ -558,6 +580,10 @@ sf2_zones(const Sf2 *sf2, int bank, int program, int key, int velocity, Sf2Zone 
 			for (uint32_t k = 0; k < count_g; k++) {
 				switch (opers[k]) {
 				case 17: p_g17 = (int)amounts[k]; break;
+				case SF2_GEN_ATTACK_VOL_ENV: p_g34 = (int)amounts[k]; break;
+				case SF2_GEN_DECAY_VOL_ENV: p_g36 = (int)amounts[k]; break;
+				case SF2_GEN_SUSTAIN_VOL_ENV: p_g37 = (int)amounts[k]; break;
+				case SF2_GEN_RELEASE_VOL_ENV: p_g38 = (int)amounts[k]; break;
 				case 48: p_g48 = (int)amounts[k]; break;
 				case 51: p_g51 = (int)amounts[k]; break;
 				case 52: p_g52 = (int)amounts[k]; break;
@@ -569,6 +595,11 @@ sf2_zones(const Sf2 *sf2, int bank, int program, int key, int velocity, Sf2Zone 
 			g51 += p_g51;
 			g52 += p_g52;
 			g56 += p_g56;
+			// A preset zone's envelope generators are added to the instrument's (section 9.4).
+			g34 += p_g34;
+			g36 += p_g36;
+			g37 += p_g37;
+			g38 += p_g38;
 			zone.start = s->start + (uint32_t)g0 + 32768u * (uint32_t)g4;
 			zone.end = s->end + (uint32_t)g1 + 32768u * (uint32_t)g12;
 			zone.loop_start = s->loop_start + (uint32_t)g2 + 32768u * (uint32_t)g45;
@@ -587,6 +618,10 @@ sf2_zones(const Sf2 *sf2, int bank, int program, int key, int velocity, Sf2Zone 
 			zone.attenuation = (g48 < 0) ? 0 : ((g48 > 1440) ? 1440 : g48);
 			zone.pan = (g17 < -500) ? -500 : ((g17 > 500) ? 500 : g17);
 			zone.rate = s->rate;
+			zone.attack_tc = g34;
+			zone.decay_tc = g36;
+			zone.sustain_cb = g37;
+			zone.release_tc = g38;
 			zone.ignored = 0;
 			for (uint32_t k = 0; k < i_global_count; k++) {
 				if (i_global_opers[k] < SF2_GEN_COUNT) {
