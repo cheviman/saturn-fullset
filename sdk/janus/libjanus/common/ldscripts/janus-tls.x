@@ -13,11 +13,14 @@
  * .tdata goes at the location counter, 16-aligned, as an explicit address: a section with none takes the
  * next free address of its memory region, and a script that places its sections at explicit addresses (as
  * libyaul-examples' overlay does) leaves its region's start free, where .tdata then landed, over the program
- * (measured, #188). It loads where it runs, unless the including script sets ___janus_tdata_load before the
- * INCLUDE: a script whose program loads elsewhere than it runs (its sections have AT) sets it to where the
- * template loads, after the data before it. A script that places its .bss at an explicit address places it
- * after .tdata (ADDR (.tdata) + SIZEOF (.tdata)): .tbss takes no room. */
-.tdata ALIGN (., 16) : AT (DEFINED (___janus_tdata_load) ? ___janus_tdata_load : ALIGN (., 16))
+ * (measured, #188). The same rule put a non-empty template 8-aligned after .data in janus.x before the
+ * fragments, though a `. = ALIGN (16)` came before it (tests/tls: 0600ED88H): it is 16-aligned now, as that
+ * line meant. It loads where it runs (ADDR: `.` inside AT is not the location counter, and gave the template
+ * the load address 0, measured), unless the including script sets ___janus_tdata_load before the INCLUDE: a
+ * script whose program loads elsewhere than it runs (its sections have AT) sets it to where the template
+ * loads, after the data before it. A script that places its .bss at an explicit address places it after
+ * .tdata (ADDR (.tdata) + SIZEOF (.tdata)): .tbss takes no room. */
+.tdata ALIGN (., 16) : AT (DEFINED (___janus_tdata_load) ? ___janus_tdata_load : ADDR (.tdata))
 {
    ___tdata_start = .;
    *(.tdata .tdata.* .gnu.linkonce.td.*)
