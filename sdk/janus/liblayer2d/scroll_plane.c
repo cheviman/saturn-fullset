@@ -304,8 +304,10 @@ _check(const plane_t *plane, uint16_t width, uint16_t height)
 	const uint32_t dots = plane->big ? PLANE_TILE_DOTS_BIG : PLANE_CELL_DOTS;
 	const uint32_t page = plane->big ? PLANE_PAGE_TILES_BIG : PLANE_PAGE_CELLS;
 
-	assert(((width / dots + 1) <= page) || !"plane: the screen is wider than a page's window");
-	assert(((height / dots + 1) <= page) || !"plane: the screen is taller than a page's window");
+	// A map that fills its page whole is in the page whatever the scroll, so the screen may be wider or taller than
+	// a page (640 and 704 dots, #126): the page repeats over the plane's four planes (scroll_plane.h).
+	assert(_page_whole(plane) || ((width / dots + 1) <= page) || !"plane: the screen is wider than a page's window");
+	assert(_page_whole(plane) || ((height / dots + 1) <= page) || !"plane: the screen is taller than a page's window");
 	const uint32_t entries = (uint32_t)plane->map_width * plane->map_height;
 
 	for (uint32_t i = 0; i < entries; i++) {
@@ -526,8 +528,12 @@ plane_layer_set(plane_layer_t *layer, const plane_t *planes, uint8_t count, cons
 
 			state->two_words = !_one_word_allowed(state->plane);
 			state->page_tiles = (uint8_t)(state->plane->big ? PLANE_PAGE_TILES_BIG : PLANE_PAGE_CELLS);
-			state->margin_x = (uint8_t)((state->page_tiles - (layer->width / dots + 1)) / 2);
-			state->margin_y = (uint8_t)((state->page_tiles - (layer->height / dots + 1)) / 2);
+			const uint32_t span_x = layer->width / dots + 1;
+			const uint32_t span_y = layer->height / dots + 1;
+
+			// A screen wider or taller than the page (#126, a page-whole map only) takes no margin.
+			state->margin_x = (uint8_t)((state->page_tiles > span_x) ? ((state->page_tiles - span_x) / 2) : 0);
+			state->margin_y = (uint8_t)((state->page_tiles > span_y) ? ((state->page_tiles - span_y) / 2) : 0);
 		}
 	}
 
