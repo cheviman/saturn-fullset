@@ -2146,7 +2146,11 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     so the YGR019's latches are taken from these two, not from the console.
   - The fix: `cdHostCr` keeps the host's writes to 0x18-0x27, `_cdCommandRequest` takes the command from it, and the
     request is no longer put back into the response registers before it runs (the host read back its own request
-    until the response came). Native only: htmlsaturn stays as it is.
+    until the response came). Native only: htmlsaturn stays as it is. An access goes to a set of latches only when it
+    fits in it whole: the bus doesn't align a misaligned word or longword (the SH-2's address error lets the access
+    go on), and one at 0x25890027 wrote past the host's latches, as one at 0x2589003D did past the responses since
+    the port. `//?` What the block does with such an access is not known: a write past the last register is
+    dropped and a read there gives 0.
   - The test, `emu/tests/cd/cr_latches.cpp` (ctest `cd_cr_latches`): a host write to CR1 is not read back (the
     "CDBLOCK" signature stays), and a periodic report between CR3 and CR4 doesn't change the command (`cdCmdCr` is
     what the host wrote, and Get Hardware Info is not rejected). Against the native before the fix both fail, the
