@@ -1734,7 +1734,10 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   Since #203 (26-11-2026) the record has a third kind, `set`: a write of a sounding slot's (keyed on, not released)
   $0C (TL), $10 (OCT, FNS) or $16 (DISDL, DIPAN) word, the words as they are after it, so a pitch bend or a fade is
   seen on the notes it reaches. A key on's own writes come before its KYONEX, while the slot is released, and write
-  none. The BIOS writes one at boot (slot 0's $16, frame 90, its sound's level right after its key on), so every
+  none. Since #208 (27-11-2026) a slot sounds in its release too, until it ends, and a fourth kind, `end`, marks
+  that: the release reaches 3FFH, a one-pass sample passes LEA while released, or a key off finds it already past
+  (then right after the `off`). So a key on of a slot still in its release writes its three words as `set` lines
+  right before its `on`, which the song test sets apart as the key on's (`song_analysis.py`'s KEY_ON_SETS). The BIOS writes one at boot (slot 0's $16, frame 90, its sound's level right after its key on), so every
   run's record has it.
 - **A song is resolved by the tool: the 68000 only keys voices on and off at their times** (25-11-2026, #107).
   satasset's song format reads a .mid and its .sf2 and writes the song image (scsp/song.h) with everything a note
@@ -1783,11 +1786,25 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     cents); a volume, expression or pan change gives them their new TL and DIPAN by the rule above. A change is
     written only when the word differs from the voice's, and reaches a voice only while it still sounds that note:
     at one time the key offs go first, then the key ons, then the changes, so a voice another note takes at that
-    time is not changed, and a change at the time its note ends doesn't reach it (stated when the release was always
-    the fastest; since #202 it is the zone's, and a change in a note's release not reaching it is #208; the test
-    song has two, a pan and a volume on the tick their chord and note end). The sustain pedal (CC 64, down from 64) moves the key off of a note released while it is
+    time is not changed. The sustain pedal (CC 64, down from 64) moves the key off of a note released while it is
     down to the pedal's release. The driver writes a PITCH's word to $10 and a LEVEL's TL to $0C and DIPAN to $16 (as
-    a key on does), for a voice its track still owns, so a track turned off changes nothing.
+    a key on does), for a voice its track still sounds, so a track turned off changes nothing.
+  - A note sounds in its release too (27-11-2026, #208, format 3): since #202 a release is the zone's and can ring
+    for seconds, where a SoundFont player still bends and fades it. A change reaches every voice of its channel
+    still sounding its note, keyed on or released, until the release ends or another note's key on takes the voice;
+    so a change at the time its note ends reaches its release. The tool takes the release to end a whole fall (1024
+    steps at the zone's RR, the console's rates above) after the key off: the longest it takes, from the loudest,
+    as a key off past a sustain at DL 0 finds it. Why the longest and not the release as the key off finds it: in
+    the attack the attenuation isn't known from 19H up (above), and a change after the true end writes a silent
+    slot, which costs an event and nothing else. The driver keeps each voice's sounder, the track of the last note
+    keyed on it, past its KEY_OFF; a track turned off clears it on its voices, and a KEY_ON its track being off
+    skips clears it too (that note took the voice). Format 3, so a driver of format 2, which drops the changes after
+    a KEY_OFF, refuses the image. Before #208 a change reached a voice only while keyed on (stated when the release
+    was always the fastest, 6 ms): ✖, the test song has 12 changes at or after their note's end, and in the run 9
+    reach their releases (the bell's five, in its 2 s, among them; the pad chord's three at MIDI tick 3840 go to
+    the voices the next chord takes); a reference without them fails it. The tool's test (`tools/tests/satasset_song.py`) has a slow release's
+    bends at its key off, in it and past it (2 of 3 reach it; the tool before #208 wrote none) and the voice taken
+    by a second note (its own release gets the later two).
 
 - **Janus's sound driver plays on the console as the native plays it, by ear** (27-11-2026, #13). The disc
   `sdk/tests/sound_console` 0.1.0 (154e419) on a US Model 2 with SAROO 0.9: twelve parts, each with what to hear on the

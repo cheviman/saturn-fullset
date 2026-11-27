@@ -4,11 +4,12 @@ Description:  The reference of the sequence test (#107): reads a Standard MIDI F
               works out what each note asks the SCSP for: its time through the tempo map, the zones its channel's
               bank and program, its key and its velocity play, and for each zone the rate the slot plays the sample
               at, its TL, its DIPAN, its loop and the points it plays; and what changes a note while it sounds
-              (#203): the pitch bends (their range by RPN 0), volume, expression and pan changes it gets, and the
-              sustain pedal's release as its end. song_analysis.py checks the emulator's record against it.
-Version:      0.2.0
+              (#203): the pitch bends (their range by RPN 0), volume, expression and pan changes it gets, its
+              release included (#208), and the sustain pedal's release as its end. song_analysis.py checks the
+              emulator's record against it.
+Version:      0.3.0
 Created:      25-11-2026
-Modified:     26-11-2026
+Modified:     27-11-2026
 Author:       Sebastian Toyos
 
 It reads the files itself and never satasset's output: the tool (tools/asset/song_build.c) and this module state the
@@ -171,11 +172,14 @@ G_STARTLOOPADDENS = 45
 G_ENDLOOPADDENS = 50
 G_SAMPLEMODES = 54
 G_SAMPLEID = 53
+G_RELEASE_VOL_ENV = 38
 
 DEF_SCALE_TUNING = 100
 DEF_ROOT_KEY = -1
 DEF_KEYNUM = -1
 DEF_VELOCITY = -1
+# A time generator's default (SoundFont 2.01, section 8.1.3): -12000 timecents, 1 ms.
+DEF_TIMECENTS = -12000
 
 PRESET_ADD = (G_PAN, G_INITIAL_ATTENUATION, G_COARSE_TUNE, G_FINE_TUNE, G_SCALE_TUNING)
 TERMINAL_U16 = 0xFFFF
@@ -368,6 +372,8 @@ def _inst_val(zone, gz, oper):
 		return DEF_KEYNUM
 	if oper == G_VELOCITY:
 		return DEF_VELOCITY
+	if oper == G_RELEASE_VOL_ENV:
+		return DEF_TIMECENTS
 	return 0
 
 
@@ -435,6 +441,7 @@ def zones(sf2, bank, program, key, velocity):
 			g56 = _inst_val(iz, igz, G_SCALE_TUNING)
 			g48 = _inst_val(iz, igz, G_INITIAL_ATTENUATION)
 			g17 = _inst_val(iz, igz, G_PAN)
+			g38 = _inst_val(iz, igz, G_RELEASE_VOL_ENV) + _preset_val(pz, pgz, G_RELEASE_VOL_ENV)
 			for op in PRESET_ADD:
 				g17 += _preset_val(pz, pgz, G_PAN) if op == G_PAN else 0
 				g48 += _preset_val(pz, pgz, G_INITIAL_ATTENUATION) if op == G_INITIAL_ATTENUATION else 0
@@ -464,6 +471,7 @@ def zones(sf2, bank, program, key, velocity):
 				'tune': tune, 'scale_tuning': g56,
 				'attenuation': max(0, min(1440, g48)),
 				'pan': max(-500, min(500, g17)), 'rate': smp['rate'],
+				'release': _release_samples(g38),
 			})
 	return result
 
@@ -491,6 +499,35 @@ DIPAN_STEPS_MAX = 15
 DIPAN_LEFT = 0x10
 SF2_PAN_RANGE = 500
 CENTS_OCTAVE = 1200
+
+
+# The SCSP's envelope as the console runs it (docs/decisions.md, 26-11-2026, #202), with KRS off as satasset writes it:
+# at rate R the attenuation moves a step every 2^(13 - R/2) samples for even R, 2/3 of the even rate below for odd R,
+# 1FH as fast as 1EH, 00H never; a whole fall is its 1024 steps. A zone's release (releaseVolEnv, timecents, the time
+# of a whole fall) is the RR whose whole fall is nearest by ratio (the song format's rule, #202).
+EG_STEPS = 1024
+EG_SLOWEST_SHIFT = 13
+EG_RATE_FASTEST_FALL = 0x1E
+EG_RATE_MAX = 0x1F
+
+
+def _step_samples(r):
+	r = min(r, EG_RATE_FASTEST_FALL)
+	if r & 1:
+		return Fraction(2, 3) * _step_samples(r - 1)
+	return Fraction(2) ** (EG_SLOWEST_SHIFT - r // 2)
+
+
+def _release_samples(timecents):
+	"""The samples a zone's release takes to end after its key off (#208): a whole fall at its RR, the longest the
+	release takes (from the loudest, as a key off past a sustain at DL 0 finds it)."""
+	want = SCSP_RATE * 2 ** (timecents / CENTS_OCTAVE)
+	best = None
+	for r in range(1, EG_RATE_MAX + 1):
+		d = abs(math.log(float(EG_STEPS * _step_samples(r)) / want))
+		if best is None or d < best[0]:
+			best = (d, r)
+	return EG_STEPS * _step_samples(best[1])
 
 
 def _tl(gain):
@@ -604,12 +641,16 @@ def expected(mid_path, sf2_path):
 		n[5] = tick
 		n[7] = False
 
-	def sounding(ch):
-		"""The entries of channel ch's notes still sounding: their key down or the pedal holding them."""
-		return [en for n in notes if n[1] == ch and n[5] is None for en in n[6]]
+	def sounding(ch, tick):
+		"""The entries of channel ch's notes still sounding at tick: their key down, the pedal holding them, or in their
+		release until it ends (#208). Which of them another note's key on takes the voice from is the record's to say
+		(song_analysis.py): the reference doesn't give voices."""
+		t = time(tick)
+		return [en for n in notes if n[1] == ch for en in n[6]
+			if n[5] is None or t < time(n[5]) + en["zone"]["release"]]
 
 	def pitch_changes(ch, tick):
-		for en in sounding(ch):
+		for en in sounding(ch, tick):
 			r = ratio_of(en["zone"], ch)
 			w = _slot_word(r)
 			if w != en["_word"]:
@@ -617,7 +658,7 @@ def expected(mid_path, sf2_path):
 				changes.append({"note": en, "tick": tick, "time": time(tick), "kind": "pitch", "ratio": r})
 
 	def level_changes(ch, tick):
-		for en in sounding(ch):
+		for en in sounding(ch, tick):
 			tl, dipan = _tl(gain_of(en["zone"], ch)), place_of(en["zone"], ch)
 			if (tl, dipan) != en["_level"]:
 				en["_level"] = (tl, dipan)
@@ -699,9 +740,7 @@ def expected(mid_path, sf2_path):
 			del en["_word"], en["_level"]
 			out.append(en)
 	out.sort(key=lambda n: (n["on_time"], n["track"], n["key"]))
-	# A change at the time its note ends doesn't reach it (the song format's rule, #203): at one time the key offs go
-	# first, so a voice another note takes then isn't changed, and the release is the fastest (#202), so a change
-	# then would not be heard.
-	changes = [c for c in changes if c["note"]["off_tick"] != c["tick"]]
+	# A change reaches a note in its release too (#208), a change at the time it ends included: at one time the key
+	# offs go first, then the key ons, then the changes.
 	return {"ppq": ppq, "tracks": len(smf["tracks"]), "notes": out, "length": time(end_tick), "unplayed": unplayed,
 		"changes": changes}

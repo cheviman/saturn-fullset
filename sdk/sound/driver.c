@@ -4,9 +4,9 @@
  *                  keys off the SCSP's slots and cuts them from the outputs, then executes the commands the SH-2's sound API puts
  *                  in the mailbox (scsp/sound.h) until the power is cut, keeps the rings of the long samples
  *                  it streams filled (#175), and plays a song's key ons and offs on the SCSP's timer A (#107).
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      23-11-2026
- *    Modified:     25-11-2026
+ *    Modified:     27-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -306,7 +306,12 @@ song_long(uint32_t a)
 }
 
 /* Each voice's owner is the track whose note it plays: a KEY_OFF keys the voice off only for that track, so a track
- * turned off and on again doesn't cut a note another track started since. SONG_OWNER_NONE: it plays no note. */
+ * turned off and on again doesn't cut a note another track started since. SONG_OWNER_NONE: it plays no note.
+ *
+ * Each voice's sounder is the track whose note it sounds, its release included (#208): the key on sets it, and it
+ * stays after the KEY_OFF, until another key on takes the voice. A PITCH or a LEVEL reaches the voice only for its
+ * sounder: satasset sends a note's changes until its release ends or another note takes its voice, so the driver
+ * only has to keep a track turned off from changing anything. SONG_OWNER_NONE: it sounds no note of the song. */
 #define SONG_OWNER_NONE		0xFF
 
 static uint32_t song_base;
@@ -320,6 +325,7 @@ static uint16_t song_tempo;
 static uint16_t song_loop;
 static uint16_t song_active;
 static uint8_t song_owner[SCSP_SONG_VOICES_MAX];
+static uint8_t song_sounder[SCSP_SONG_VOICES_MAX];
 
 static void
 song_init(void)
@@ -327,11 +333,13 @@ song_init(void)
 	song_active = 0;
 	song_tempo = SCSP_SONG_TEMPO_AS_WRITTEN;
 	song_tracks_off = 0;
-	for (uint16_t v = 0; v < SCSP_SONG_VOICES_MAX; v++)
+	for (uint16_t v = 0; v < SCSP_SONG_VOICES_MAX; v++) {
 		song_owner[v] = SONG_OWNER_NONE;
+		song_sounder[v] = SONG_OWNER_NONE;
+	}
 }
 
-/* Key off every voice that plays a note: the song stops or another starts. */
+/* Key off every voice that plays a note: the song stops or another starts, and no change reaches its releases. */
 static void
 song_key_off_voices(void)
 {
@@ -340,6 +348,7 @@ song_key_off_voices(void)
 			key_off(song_first + v);
 			song_owner[v] = SONG_OWNER_NONE;
 		}
+		song_sounder[v] = SONG_OWNER_NONE;
 	}
 }
 
@@ -355,7 +364,11 @@ song_execute(void)
 
 		switch (op) {
 		case SCSP_SONG_OP_KEY_ON: {
-			if (voice < song_voices && !(song_tracks_off & ((uint32_t)1 << track))) {
+			if (voice < song_voices && (song_tracks_off & ((uint32_t)1 << track))) {
+				/* The note isn't keyed on, but it takes the voice: the note releasing there gets no more
+				 * changes (satasset sends it none from here). */
+				song_sounder[voice] = SONG_OWNER_NONE;
+			} else if (voice < song_voices) {
 				const uint32_t zone = song_base + song_long(song_base + SCSP_SONG_H_ZONES)
 					+ (uint32_t)song_word(song_next + SCSP_SONG_E_ZONE) * SCSP_SONG_ZONE_SIZE;
 				const uint32_t sa = song_base + song_long(zone + SCSP_SONG_Z_SA);
@@ -373,6 +386,7 @@ song_execute(void)
 				slot_key_on(slot, sa, control, lsa, lea, eg_attack, eg_release,
 					level >> SCSP_SONG_TL_SHIFT, pitch, level & SCSP_SONG_DIPAN_MASK);
 				song_owner[voice] = track;
+				song_sounder[voice] = track;
 			}
 			song_next += SCSP_SONG_KEY_ON_SIZE;
 			break;
@@ -387,14 +401,15 @@ song_execute(void)
 			break;
 
 		case SCSP_SONG_OP_PITCH:
-			/* Only a voice that still plays this track's note (#203): a track turned off keyed nothing on. */
-			if (voice < song_voices && song_owner[voice] == track)
+			/* Only a voice that still sounds this track's note, its release included (#203, #208): a track
+			 * turned off keyed nothing on. */
+			if (voice < song_voices && song_sounder[voice] == track)
 				SCSP_SLOT_REG(song_first + voice, SCSP_SLOT_PITCH) = song_word(song_next + SCSP_SONG_E_VALUE);
 			song_next += SCSP_SONG_CHANGE_SIZE;
 			break;
 
 		case SCSP_SONG_OP_LEVEL:
-			if (voice < song_voices && song_owner[voice] == track) {
+			if (voice < song_voices && song_sounder[voice] == track) {
 				const uint16_t level = song_word(song_next + SCSP_SONG_E_VALUE);
 				const uint16_t slot = song_first + voice;
 
@@ -459,8 +474,10 @@ song_command(uint16_t op, const volatile uint16_t *entry)
 		song_loop = entry[SCSP_SOUND_E_FLAGS / 2] & SCSP_SOUND_F_LOOP;
 		song_tempo = SCSP_SONG_TEMPO_AS_WRITTEN;
 		song_tracks_off = 0;
-		for (uint16_t v = 0; v < SCSP_SONG_VOICES_MAX; v++)
+		for (uint16_t v = 0; v < SCSP_SONG_VOICES_MAX; v++) {
 			song_owner[v] = SONG_OWNER_NONE;
+			song_sounder[v] = SONG_OWNER_NONE;
+		}
 		song_wait = (int32_t)song_word(song_next + SCSP_SONG_E_DELTA) << SCSP_SONG_TEMPO_SHIFT;
 		/* Clear timer A's request so the first tick is one that comes after the play (ST-077-R2 p. 96). */
 		SCSP_REG(SCSP_SCIRE) = SCSP_INT_TIMER_A;
@@ -485,11 +502,15 @@ song_command(uint16_t op, const volatile uint16_t *entry)
 		const uint32_t off = ((uint32_t)entry[SCSP_SOUND_E_TRACKS_HI / 2] << SA_HI_SHIFT)
 			| entry[SCSP_SOUND_E_TRACKS_LO / 2];
 		song_tracks_off = off;
+		/* A track turned off: its sounding notes keyed off, and none of its changes reach their releases or the
+		 * releases its notes left (#208), as nothing of a track turned off is heard changing. */
 		for (uint16_t v = 0; v < song_voices; v++) {
 			if (song_owner[v] != SONG_OWNER_NONE && (off & ((uint32_t)1 << song_owner[v]))) {
 				key_off(song_first + v);
 				song_owner[v] = SONG_OWNER_NONE;
 			}
+			if (song_sounder[v] != SONG_OWNER_NONE && (off & ((uint32_t)1 << song_sounder[v])))
+				song_sounder[v] = SONG_OWNER_NONE;
 		}
 		return true;
 	}
