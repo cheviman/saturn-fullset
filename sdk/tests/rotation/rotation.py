@@ -3,10 +3,11 @@
 #               pattern names, the rotation parameter tables within one step of each field's last bit, the
 #               coefficient tables), colour RAM and the frame (by regions) it leaves against what rotation_rules.py
 #               works out from scenes.h alone. The control: the transposed matrix's disc must fail on parameter A's
-#               B and D and on the frame.
+#               B and D and on the frame; #131's, scene 10 without RAXSTRE and scene 11 without RAKLCE, on their
+#               register and the frame.
 # Version:      0.1.0
 # Created:      24-11-2026
-# Modified:     24-11-2026
+# Modified:     26-11-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -56,7 +57,8 @@ def main(argv):
 	parser.add_argument("build", help="the folder with the discs (build/<sdk>/tests/rotation)")
 	parser.add_argument("--scene", type=int, action="append", default=None, metavar="N",
 		help="only these scenes (default: all)")
-	parser.add_argument("--control", choices=["transposed"], default=None, help="run that control disc only")
+	parser.add_argument("--control", choices=["transposed", "reread_off", "lines_off"], default=None,
+		help="run that control disc only")
 	parser.add_argument("--expect-fail", action="append", default=[], metavar="TEXT",
 		help="the run must fail and a FAIL line must name each TEXT (spaces don't count)")
 	parser.add_argument("--out", default=None, help="output folder (default: <build>/rotation_out)")
@@ -69,9 +71,11 @@ def main(argv):
 	build = pathlib.Path(args.build)
 	out_dir = pathlib.Path(args.out) if args.out else build / "rotation_out"
 
-	if args.control == "transposed":
-		n = scene["CONTROL_SCENE"]
-		failed, lines = run_scene(args, scene, n, build / "rotation_control_transposed.cue", out_dir / "control_transposed")
+	if args.control is not None:
+		n = scene[{"transposed": "CONTROL_SCENE", "reread_off": "CONTROL_REREAD_SCENE",
+			"lines_off": "CONTROL_LINES_SCENE"}[args.control]]
+		failed, lines = run_scene(args, scene, n, build / ("rotation_control_%s.cue" % args.control),
+			out_dir / ("control_" + args.control))
 	else:
 		failed, lines = False, []
 		for n in (args.scene if args.scene is not None else range(scene["COUNT"])):

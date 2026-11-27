@@ -834,6 +834,35 @@ rotation_floor_set(rotation_layer_t *layer, rotation_param_t param, const rotati
 	    (((number / _KTAOS_UNIT) & _KTAOF_FIELD_MASK) << shift));
 }
 
+// RPRCTL (p. 157): RAXSTRE bit 0, RAYSTRE bit 1, RAKASTRE bit 2; parameter B's eight bits up.
+#define _RPRCTL_B_SHIFT		8
+#define _RPRCTL_FIELD_MASK	0x7U
+#define _RPRCTL_XSTRE		0x1U
+#define _RPRCTL_YSTRE		0x2U
+#define _RPRCTL_KASTRE		0x4U
+
+void
+rotation_reread_set(rotation_param_t param, bool xst, bool yst, bool kast)
+{
+	assert((param == ROTATION_PARAM_A) || (param == ROTATION_PARAM_B));
+	vdp2_ioregs_t * const regs = vdp2_regs_get();
+	const uint32_t shift = (param == ROTATION_PARAM_B) ? _RPRCTL_B_SHIFT : 0;
+	const uint32_t bits = (xst ? _RPRCTL_XSTRE : 0) | (yst ? _RPRCTL_YSTRE : 0) | (kast ? _RPRCTL_KASTRE : 0);
+
+	regs->rprctl = (uint16_t)((regs->rprctl & ~(_RPRCTL_FIELD_MASK << shift)) | (bits << shift));
+}
+
+void
+rotation_start_set(const rotation_layer_t *layer, rotation_param_t param, fix16_t xst, fix16_t yst)
+{
+	assert(layer != NULL);
+	assert((param == ROTATION_PARAM_A) || (param == ROTATION_PARAM_B));
+	const uint32_t t = layer->table_vram + ((param == ROTATION_PARAM_B) ? ROTATION_TABLE_B : 0);
+
+	_vram_write32(t + _T_XST, _field(xst, _XST_MASK));
+	_vram_write32(t + _T_YST, _field(yst, _XST_MASK));
+}
+
 vdp2_vram_t
 rotation_vram_get(const rotation_layer_t *layer, rotation_screen_t screen)
 {

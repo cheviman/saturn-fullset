@@ -279,8 +279,9 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `sdk/tests/cjson/cJSON`, unchanged, its Unity suite one disc per test program as its CMake makes one executable
   per test, with Janus's flags and the definitions cJSON's CMake gives by default (`ENABLE_LOCALES` among them:
   `localeconv`). On the Linux host (gcc, cJSON's own CMake) all 21 programs pass, one test ignored
-  (`TEST_IGNORE`). `parse_examples` and `json_patch_tests` read their inputs with `fopen`, which Janus can't serve
-  (satdisc's ISO 9660 Level 1 names, and no `open`/`read`), and are left out (#195). The discs put the master's
+  (`TEST_IGNORE`). `parse_examples` and `json_patch_tests` read their inputs with `fopen`, which Janus couldn't
+  serve then (satdisc's ISO 9660 Level 1 names, and no `open`/`read`); since #195 their discs hold `inputs/` and
+  `json-patch-tests/` and they run too, with a second control (one byte of `inputs/test9.expected`). The discs put the master's
   stack at the top of low work RAM (`0x00300000`): `misc_tests` nests `parse_value` 1,000 deep and
   `cJSON_Duplicate_rec` 10,000 deep, about 280 KB, and on the default 8.5 KB stack it wrote over the vector table
   (#194). The expected text is built from each test's `RUN_TEST` lines (a test that passes prints the line of its
@@ -767,6 +768,75 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - **The DMAC's address error comes later**: 0.2.0's row 36 stacks H'0600450C (one NOP after the DMAOR store),
     the native H'06004504 (after the CHCR0 store, as DME was already 1). Not yet a finding: the disc doesn't set
     DME to 0 before the channel, so the two may start the transfer at different writes.
+- **A field is 263 lines of 1708 master cycles in 320 mode, 1820 in 352** (26-11-2026, #197). Measured with US Model
+  2, SAROO 0.9 and the console's BIOS. The `field_length` and `field_length_352` discs sum the FRT at phi/32 over 600
+  VBLANK-INs (photos of the TV):
+  - 320 mode: 8,422,575 ticks, 449,204.00 cycles a field (263 × 1708).
+  - 352 mode: 8,974,874 ticks, 478,659.95 cycles a field (263 × 1820).
+
+  1820 / 1708 is ST-169-R1's clock ratio (p. 3). 263 lines settle `tvmd.h`'s `//?`: libyaul's count is right and
+  htmlsaturn's 262 is wrong. The native runs 447,523 cycles a field in both modes: the native's change is #197's next
+  step. PAL is not measured (no PAL console at hand).
+- **The SCSP's envelope: 1 step of attenuation each T(R) samples, the attack from 280H by att -= (att >> 4) + 1**
+  (26-11-2026, #202). Measured with US Model 2, SAROO 0.9 and `sdk/tests/scsp_envelope` 0.2.0 and 0.3.0 (photos of
+  their pages; KRS 0FH, OCT 0).
+
+  **The monitor word.** `$408`'s bits 6-0 are the monitored slot's envelope, MAME's layout: bits 6-5 are the segment
+  (0 attack, 1 decay 1, 2 decay 2, 3 release) and bits 4-0 are the attenuation's top 5 bits (7FH at rest). The disc
+  times every change with timer A's ticks and the FRT. The master SH-2 runs 609.40 cycles a sample in NTSC 320 mode,
+  the same over all 128 windows (609.398 to 609.405). MIXS, read by the CPU with the DSP's program cleared, is 0.
+
+  **The rate's period.** At rate R (KRS off, so R's effective rate is 2R) the 10-bit attenuation moves one step
+  every T(R) samples:
+  - T(R) = 2^(13 - R/2) for even R: 02H takes 4,096, 10H 32, 1EH 0.25;
+  - T(R) = 2/3 of the even rate below it for odd R: 01H takes 5,461.3, 0DH 85.3;
+  - 1FH is as fast as 1EH;
+  - 00H never moves.
+
+  Decay 1, decay 2 and the release fall one step a tick in a straight line. Release 10H changes level every 1,024
+  samples to the sample (61H at 1,019, 62H at 2,043, ... 7EH at 30,715). Decay 1 08H changes level every 16,384. Over
+  rates 0BH-1EH, the release's 16th level comes at 16 × 32 × T(R), within a tick's phase (0BH: 87,339 against
+  87,381; 1AH: 513 against 512). The slow rates' few levels agree as well: decay 1 01H, 3 levels in 524,288; 04H,
+  4 in 262,144.
+
+  **The attack.** At the key on the attenuation jumps to 280H (level 14H). Each tick then takes away (att >> 4) + 1
+  until it reaches 0, which is 66 ticks; at the next sample the slot goes to decay 1. That rule gives the whole
+  curve of attack 10H (T = 32: 19 level changes at 27, 59, ..., 1,403, the end at 2,108) and of attack 08H (T = 512:
+  43, 555, ..., 22,059, the end at 33,324) to the sample.
+
+  The attack's ends at AR 01H-18H agree with about 65 ticks plus a tick's phase:
+
+  | AR | samples | AR | samples | AR | samples | AR | samples |
+  |---|---|---|---|---|---|---|---|
+  | 01H | 359,468 | 07H | 44,076 | 0DH | 5,612 | 13H | 700 |
+  | 02H | 267,052 | 08H | 33,324 | 0EH | 4,172 | 14H | 528 |
+  | 03H | 178,476 | 09H | 22,316 | 0FH | 2,796 | 15H | 352 |
+  | 04H | 133,676 | 0AH | 16,812 | 10H | 2,108 | 16H | 266 |
+  | 05H | 89,900 | 0BH | 11,180 | 11H | 1,404 | 17H | 178 |
+  | 06H | 67,372 | 0CH | 8,428 | 12H | 1,044 | 18H | 134 |
+
+  //? From 19H up the attack takes longer than 66 ticks: 96, 76, 52, 40, 26, 20 and 20 samples at 19H-1FH, where
+  66 ticks would be 88 down to 11. How a tick shorter than a sample steps the attack is not known.
+
+  **KRS** (`scsp_envelope_krs` 0.4.1: a release at RR 08H for KRS 0, 1, 2, 4, 8, EH and FH at every OCT, with
+  FNS's top bit 0 and 1, 224 tests). The rate's effective value is 2R plus 2 × (KRS + OCT) plus FNS's top bit:
+  - KRS + OCT is at most 15;
+  - nothing at all is added (FNS's bit included) when KRS + OCT is under 0, or when KRS is FH.
+
+  The effective value 2R + scale gives a step every 2^(13 - eff / 4) samples, and 1.25, 1.5 and 1.75 times as many
+  steps for eff 1, 2 and 3 more. Examples:
+  - KRS 0 at OCT 0 with FNS 200H: 13,141 samples a level against 16,384;
+  - KRS 0 at OCT 7: 1,365 and 1,163;
+  - KRS EH from OCT 1 up: 86 and 73, the top.
+
+  Not measured: the odd effective values' step pattern within their four ticks (their averages are), EGHOLD and
+  LPSLNK.
+
+  **The native follows it since then.** Before, the attack started at 3FFH with Yabause's exponential shape, and an
+  integer step a sample made many slow rates the same: decay 01H-07H were all a level every 32,768 samples, where
+  the console takes 174,763 at 01H, 87,381 at 03H and 21,845 at 07H. Now `scsp.cpp`'s `_egSteps`, `_egKeyScale` and
+  `_egAdvance` count every slot's ticks on one sample counter, and the fast attacks take the measured lengths.
+  `emu/tests/scsp/envelope.cpp` checks the native against these values.
 - **The native SH-2 takes a CPU address error as late as the console does** (23-11-2026, #162). An instruction's
   access that errs leaves the error waiting for more instructions to complete (`Sh2::aeLate`, set by `_aeLate`):
   one after a MOV's read or write (rows 08-14 and 16 of #161's disc 0.2.0), two after a write to the on-chip
@@ -1320,8 +1390,10 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     Table 3.4 beside a pattern name read, so `plane_banks` refuses it; a 512 x 256 bit map at 32 bits a dot is
     all of VRAM, dbgio's pages and the back screen table included (the scene keeps nothing, and the back screen
     shows the word the bit map leaves at the table).
-  - **The VRAM a program keeps** (dbgio, the back screen table) is `plane_layer_config_t.reserved`, checked after
-    the plan; `plane_banks` doesn't plan around it yet (#179).
+  - **The VRAM a program keeps** (dbgio, the back screen table) is `plane_layer_config_t.reserved`, which goes to
+    `plane_banks_screens_t.reserved`: a bank holds its 20000H less the bytes kept at its end, so the plan goes
+    around them or refuses the screen whose data has no room (#179). A bit map is planned as whole banks, so it
+    takes no bank with bytes kept, even one it would not fill (#214).
   - Figures 10.3 and 10.4 (the scroll dot's colour RAM address) are pictures our copy lost; the address is
     Figure 4.18's for bit maps, which Table 4.6's palette bits give cells too, `//?` where it is used.
 
@@ -1383,6 +1455,42 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   checks that need xorriso (passed on Windows, and on Linux (WSL) with xorriso's checks too). `//?` The data track has no postgap before the audio: the CD standards' 2-second
   rule between tracks of two kinds isn't in our documents, and the emulator doesn't need it; to see on a
   burned disc on the console (#1-#3).
+- **A disc holds folders and any file name through a Joliet tree; the primary tree stays ISO 9660 Level 1**
+  (26-11-2026, #195). `satdisc iso` takes the disc folder's subfolders (8 levels, the root's included, ECMA-119
+  6.8.2.1) and names that aren't 8.3. The primary volume keeps Level 1, the tree the BIOS reads: a name that isn't
+  one is given one made from it (lower case to capitals, any other byte to `_`, the name cut to 8 and the
+  extension to 3; `test1.expected` is `TEST1.EXP`, `json-patch-tests` is `JSON_PAT`), and two entries of a folder
+  that would share one are refused, naming both. The names as they are go in a Joliet tree (UCS-2, up to 64
+  characters, escape `%/E`): a supplementary volume descriptor at sector 17 with its own path tables and
+  directories, pointing at the same files. It is written only when some name needs it, so a disc of 8.3 names in
+  one folder keeps its layout and its files their sectors. Chosen over the other two ways to longer names:
+  **Level 2** is still `A-Z 0-9 _` (no lower case, no `-`), so cJSON's `cjson-utils-tests.json` can't be one;
+  **Rock Ridge** puts its names in the System Use field of the primary tree's own records, the ones the BIOS walks,
+  where Joliet leaves those records as they were. A root folder that would sort before every file is refused:
+  `//?` the BIOS boots the root's first file record (A.BIN) as libyaul's `make-iso` and the emulators' CD blocks
+  take it; the console's rule is not measured. The path tables (ECMA-119 9.4) were malformed until then: their
+  one entry began with the root's sector where the identifier's length goes; no reader we had used them, and the
+  fix changes sectors 18 and 19 of every disc and nothing else (hello's image, before and after). Checked by
+  `tools/tests/satdisc_test.py`: a tree with folders 8 deep, lower case, `-`, a non-ASCII letter, an empty file
+  and one of a whole sector reads back as its sources through both trees, path tables included, with a reader of
+  ours written from ECMA-119 and the Joliet specification (every system) and with xorriso (`-read_fs norock` and
+  `ecma119`, Linux); and refused: two names that are one in Level 1, a root folder first, a ninth level, a name of
+  65 characters and, where the file system allows one, a `?`. HEAD's satdisc fails it (subfolders refused).
+- **A program reads the disc's files through stdio: picolibc's `fopen` over libjanus's `open`, `read`, `lseek` and
+  `close`, read only** (26-11-2026, #195). picolibc's `fopen` and `fdopen` call `open`, `read`, `write`, `lseek`
+  and `close` (`nm` of the toolchain's `libc.a`), which libjanus now gives (`libc/sys/file.c`): `open` finds the
+  path with `cdfs_path_find` (`kernel/fs/cd/cdfs_path.c`), in the Joliet tree when the disc has one, by the
+  build's names exactly (case included), else in the primary tree by its Level 1 names; a mode that writes is
+  `EROFS`, a folder `EISDIR`, and `FILE_OPEN_MAX` (8, ours) files are open at once, the next `EMFILE`. The first
+  `open` runs `cd_block_init()`, so a portable program needs no Saturn call before `fopen`. `read` takes a sector
+  at a time into the file's own buffer (`cd_block_sector_read`): `//?` how slow that is against one read of
+  several sectors is not measured (the native's CD block is high level, #9). Both sector buffers are aligned to 4:
+  `sector_buffer_t` is packed, the CD block's transfer writes it 16 bits at a time, and the first run put one at
+  an odd address (an address error in `cd_block_transfer_data`, 0x06011FA1). `cdfs_path_find`'s first draft (the
+  local worker's) stopped at the primary descriptor and never used Joliet, which a host harness over satdisc's
+  images caught (lookups through both trees, a directory of more than a sector, a non-ASCII name, the errors).
+  Checked by `sdk/tests/file.py` on the native emulator, and by cJSON's `parse_examples` and `json_patch_tests`
+  (`sdk/tests/cjson.py`), which read their inputs with `fopen`.
 - **Janus plays the disc's audio tracks through the CD block, and the SCSP lets them through by its EFSDL and
   EFPAN** (23-11-2026, #108). `cd-block.h`: `cd_block_cdda_play(first, last, repeat)`, `cd_block_cdda_pause()`,
   `cd_block_cdda_stop()` (`cd-block_cdda.c`); `scsp.h`: `scsp_sound_cdda_level_set(channel, level, pan)`.
@@ -1581,6 +1689,11 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   while it is released are ignored (ST-077-R2 p. 35, Figure 4.8) and write nothing, so a KYONEX that keys one slot
   doesn't write 32 lines. A note of a sequence (#107) is its key on: a mix of many voices can't be taken apart into
   notes reliably, and this is the chip's record, not the driver's. The native only: htmlsaturn stays as it is.
+  Since #203 (26-11-2026) the record has a third kind, `set`: a write of a sounding slot's (keyed on, not released)
+  $0C (TL), $10 (OCT, FNS) or $16 (DISDL, DIPAN) word, the words as they are after it, so a pitch bend or a fade is
+  seen on the notes it reaches. A key on's own writes come before its KYONEX, while the slot is released, and write
+  none. The BIOS writes one at boot (slot 0's $16, frame 90, its sound's level right after its key on), so every
+  run's record has it.
 - **A song is resolved by the tool: the 68000 only keys voices on and off at their times** (25-11-2026, #107).
   satasset's song format reads a .mid and its .sf2 and writes the song image (scsp/song.h) with everything a note
   needs worked out: its zones by the channel's bank and program, the key and the velocity (the SoundFont 2.01
@@ -1610,10 +1723,29 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     players take it).
   - A zone with a loop keeps its points to the loop end, the point at LEA replaced by the loop start's (p. 38: the
     data at LSA and LEA are the same); sampleModes 3 (loop, then the rest after the key off) plays as a loop (//?).
-  - Not carried, and said by the tool: the .sf2's envelopes, filters, LFOs and effects (AR and RR stay the fastest,
-    as a PCM play's: the manual gives no time for the SCSP's rates, #202), pitch bends, controllers other than bank
-    select, volume, pan and expression, and pressure; a controller changes the notes keyed on after it, not the
-    sounding ones (#203).
+  - The volume envelope (26-11-2026, #202), from the console's rates above. A zone's attackVolEnv, decayVolEnv and
+    releaseVolEnv (timecents, a preset zone's added) become the AR, D1R and RR whose lengths are nearest by ratio:
+    the attack's measured length, and a whole fall's 1024 steps for the others (the SoundFont's decay and release are
+    times for a whole fall). sustainVolEnv becomes DL in steps of 30.1 centibels (//? a DL step is 32 of the
+    attenuation's, taken as 8 of TL's 0.376 dB: not measured). D2R is 0 (the sustain holds) and KRS is FH (off).
+    Nothing set gives AR 1CH, D1R and RR 1EH, DL 0. The slot's $08 and $0A words are the zone's (song.h's zone table:
+    no format change, the driver already wrote them).
+  - Not carried, and said by the tool: the .sf2's delay and hold, the key-number scalings of the envelope, the
+    modulation envelope, filters, LFOs and effects, the controllers but bank select, volume, pan, expression, the
+    sustain pedal, RPN select and data entry (these from #203, below), and pressure; modulation (CC 1) among them,
+    which would need the slot's LFO.
+  - What changes a sounding note is worked out by the tool too (26-11-2026, #203), as events the driver writes into
+    the voice's slot (format 2, PITCH and LEVEL): a pitch bend gives every voice sounding a note of that channel its
+    new OCT/FNS, the note's pitch plus (bend - 8192) / 8192 of the channel's range in cents (General MIDI's 2
+    semitones until RPN 0 sets one: RPN MSB and LSB 0, then data entry, its MSB the semitones and its LSB the
+    cents); a volume, expression or pan change gives them their new TL and DIPAN by the rule above. A change is
+    written only when the word differs from the voice's, and reaches a voice only while it still sounds that note:
+    at one time the key offs go first, then the key ons, then the changes, so a voice another note takes at that
+    time is not changed, and a change at the time its note ends doesn't reach it (stated when the release was always
+    the fastest; since #202 it is the zone's, and a change in a note's release not reaching it is #208; the test
+    song has two, a pan and a volume on the tick their chord and note end). The sustain pedal (CC 64, down from 64) moves the key off of a note released while it is
+    down to the pedal's release. The driver writes a PITCH's word to $10 and a LEVEL's TL to $0C and DIPAN to $16 (as
+    a key on does), for a voice its track still owns, so a track turned off changes nothing.
 
 - **The emulator's controller ports are the SMPC manual's and the peripheral bulletins', and Janus reads the
   Stunner in SH-2 direct mode** (25-11-2026, #74, #36). Only the native emulator: htmlsaturn stays as it is.
@@ -1679,6 +1811,46 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   and view points off the screen's centre, parameter A and B, the four screen-over processes, one- and two-word
   names, 8x8 at 16 colours and 16x16 at 256, a floor in mode 0, floor and sky in mode 2, the window in mode 3, RBG0
   over RBG1, RBG0's bit map) passes on the native emulator, the frame by regions; the transposed matrix fails.
+- **The 2D layer's per-line effects on NBG0 and NBG1, and how the native VDP2 draws them** (26-11-2026, #125,
+  #209-#212). `scroll_plane.h` gains the reduction designation (ZMCTL, p. 129), the line scroll table
+  (`plane_lines_set`), the vertical cell scroll (`plane_columns_set`), the increments (`plane_zoom_set`) and the
+  mosaic (`plane_mosaic_set`), through Janus's setters (`vdp2_scrn_ls_set`, `vcs_set`, `reduction_*`,
+  `mosaic_*`, which do what ST-058-R2 says). Readings:
+  - **The line scroll tables go in any bank** (config `lines_bank`, at its end under the reserved bytes): the
+    accesses of section 3.3 (p. 31) don't include them, so no cycle pattern feeds them. `//?` for the console.
+  - **A vertical cell scroll column is the screen's**, 8 dots from its left edge, and NBG0's and NBG1's values
+    sit side by side in a column when both take it: Figures 5.6 and 5.8 (pp. 134-136) are pictures our copy
+    lost, and this is the native emulator's reading. `//?`: the test keeps its horizontal scrolls on whole columns,
+    where either reading gives the same frame.
+  - **A plane with a line scroll, a cell scroll or a reduction has its whole map in its page**: the page's window
+    follows one scroll a frame (#122) and these show rows and columns outside it. The layer asserts.
+  - **The manual's line scroll, which the native now draws** (#209, #210): between two read lines the vertical
+    coordinate goes on by ZMYIN (p. 137's note, p. 133's); the vertical scroll's fraction counts (Figure 5.4); in
+    single-density interlace the interval counts twice the lines (p. 137's table).
+  - **The table's horizontal scroll stays whole, added after the plane's mask and wrapped at 1024**, as the native
+    had it (from Yabause), against Figure 5.4's fraction and Table 4.12's wrap at a bit map's width: Street
+    Fighter Alpha's CAPCOM logo (frame 1200: NBG0 a 512 x 256 bit map of 16,770,000 colours, a line scroll every
+    line with offsets of 64 k) is drawn whole only this way, and taking the manual broke 2,964 of its dots. The
+    console shows the logo whole, so the game wins; `//?` until the link measures what the chip does past a bit
+    map's width. The SDK's tests keep their horizontal line scrolls whole and on cell planes of 1024, where both
+    readings agree.
+  - **A mosaic block is its top-left dot's colour** (p. 117), so its lines take the top line's line scroll
+    entries (#212); before, each line took its own and a block's lines shifted apart.
+  - **The headless's `--png` in double-density interlace holds both fields** (#211): `render()` draws one field a
+    call, and the headless called it once, so the other field was black.
+- **The 2D layer's sprite type is picked from what the program asks** (26-11-2026, #126): `sprite_format.h` takes the
+  first type of 0 to 7 (or 8 to F with 8-bit dots) whose priority, ratio and dot colour bits and shadow bit hold
+  the request (Figure 9.1, pp. 200-202), with RGB beside palette taking away the field that holds the word's top
+  bit (Figure 9.2, p. 203); types C to F, whose priority and ratio bits are also the colour RAM address's, are taken
+  only when asked for by number (`sprite_format_force`). It writes SPCTL's type and colour mode after Janus's
+  `vdp1_env_set`, the priority numbers through Janus's `vdp2_sprite_priority_set`, and SPCAOS. Readings:
+  - **A normal shadow halves each channel of what is under it** in the screens SDCTL names (p. 259): p. 256's text,
+    which would say how much, is a picture our copy lost; the emulators halve. `//?`
+  - **An RGB sprite dot takes priority register 0**: its priority bits read as 0. `//?` (p. 204's text is lost).
+  - **The MSB shadow is left out of the test**: whether a transparent shadow's priority bits (all 0, Figure 14.5)
+    decide which screens it darkens is not in our copy of p. 258.
+  - **A plane whose map fills its page may sit on a screen wider or taller than a page** (640 and 704 dots): the
+    page holds the whole map whatever the scroll, and repeats over the plane.
 - **What the three SH-2 recompilers give us** (26-11-2026, #53; what each one does: `research.md`):
   - **Taken, as an idea: satrecomp's "exact" blocks.** An instruction of a translated block is a call to the
     interpreter's own handler with its opcode as a constant, and the block makes the interpreter's checks after

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """
 Name:         satdisc_test.py
-Description:  Test satdisc against an independent ISO 9660 reader (xorriso/osirrox).
-Version:      0.1.0
+Description:  Test satdisc against independent ISO 9660 readers: xorriso/osirrox, and for the folders and Joliet
+              names of #195 a reader of our own written from ECMA-119 and the Joliet specification.
+Version:      0.2.0
 Created:      17-11-2026
-Modified:     23-11-2026
+Modified:     26-11-2026
 Author:       Sebastian Toyos
 
 Why the reference is xorriso: an independent reader. A test written against satdisc's own output
@@ -91,6 +92,185 @@ def check_tracks(satdisc_path, tmp):
 	return failures
 
 
+# The tree of #195: folders, names that aren't 8.3 (lower case, long, '-', a non-ASCII letter), a file of no
+# bytes and one of exactly a sector, and folders down to ISO 9660's eighth level (the root is the first).
+TREE = {
+	"A.BIN": 3000, "ABS.TXT": 6, "BIB.TXT": 6, "CPY.TXT": 6,
+	"inputs/test1": 700, "inputs/test1.expected": 900, "inputs/test10.expected": 2048,
+	"json-patch-tests/cjson-utils-tests.json": 5000, "json-patch-tests/spec_tests.json": 0,
+	"Ñandú.txt": 10, "deep/a/b/c/d/e/f/leaf.bin": 1,
+}
+
+
+def level1(name, is_dir):
+	"""A name's ISO 9660 Level 1 identifier by #195's rule, written here from docs/decisions.md: capitals for
+	lower case, '_' for every other byte that isn't A-Z, 0-9 or _, the name cut to 8 and the extension to 3,
+	and a file's "NAME.EXT;1" with the '.' even when there is no extension."""
+	def d(s, n):
+		out = ""
+		for b in s.encode("utf-8"):
+			c = chr(b).upper() if chr(b).isascii() and chr(b).isalpha() else chr(b)
+			out += c if c.isascii() and (c.isupper() or c.isdigit() or c == "_") else "_"
+		return out[:n]
+	if is_dir:
+		return d(name, 8)
+	base, dot, ext = name.rpartition(".") if "." in name else (name, "", "")
+	return f"{d(base, 8)}.{d(ext, 3)};1"
+
+
+def read_tree(image, joliet):
+	"""Our own reader of a volume's tree, written from ECMA-119 (9.1 directory records, 9.4 path tables) and the
+	Joliet specification, independent of satdisc's code: {path: bytes} for files and the set of folders, from
+	the directory records; and the path tables' folders, (L, M), each {path: extent}, checked to agree."""
+	vd = None
+	for sector in range(16, 32):
+		d = image[sector * 2048:(sector + 1) * 2048]
+		if d[1:6] != b"CD001" or d[0] == 255:
+			break
+		if (d[0] == 1 and not joliet) or (d[0] == 2 and joliet and d[88:91] == b"%/E"):
+			vd = d
+	if vd is None:
+		return None
+	decode = (lambda b: b.decode("utf-16-be")) if joliet else (lambda b: b.decode("ascii"))
+	files, folders = {}, {}
+
+	def walk(extent, length, path):
+		folders[path] = extent
+		data = image[extent * 2048:extent * 2048 + length]
+		off = 0
+		while off < len(data):
+			n = data[off]
+			if n == 0:
+				off = (off // 2048 + 1) * 2048
+				continue
+			rec = data[off:off + n]
+			ext, size, flags, idl = struct.unpack("<I", rec[2:6])[0], struct.unpack("<I", rec[10:14])[0], rec[25], rec[32]
+			ident = rec[33:33 + idl]
+			if ident not in (b"\x00", b"\x01"):
+				name = decode(ident)
+				full = f"{path}/{name}" if path else name
+				if flags & 2:
+					walk(ext, size, full)
+				else:
+					files[full] = image[ext * 2048:ext * 2048 + size]
+			off += n
+
+	root = vd[156:190]
+	walk(struct.unpack("<I", root[2:6])[0], struct.unpack("<I", root[10:14])[0], "")
+	size = struct.unpack("<I", vd[132:136])[0]
+	tables = []
+	for big, where in ((False, 140), (True, 148)):
+		loc = struct.unpack(">I" if big else "<I", vd[where:where + 4])[0]
+		pt = image[loc * 2048:loc * 2048 + size]
+		entries, off = [], 0
+		while off < len(pt):
+			idl = pt[off]
+			ext = struct.unpack(">I" if big else "<I", pt[off + 2:off + 6])[0]
+			parent = struct.unpack(">H" if big else "<H", pt[off + 6:off + 8])[0]
+			ident = pt[off + 8:off + 8 + idl]
+			entries.append((ident, ext, parent))
+			off += 8 + idl + (idl & 1)
+		paths = {}
+		for i, (ident, ext, parent) in enumerate(entries):
+			if i == 0:
+				paths[i + 1] = ""
+				continue
+			pp = paths.get(parent)
+			paths[i + 1] = decode(ident) if pp == "" else f"{pp}/{decode(ident)}"
+		tables.append({paths[i + 1]: e[1] for i, e in enumerate(entries)})
+	return files, folders, tables
+
+
+def check_tree(satdisc_path, tmp, env):
+	"""#195's tree: satdisc writes it, and both its trees read back with our reader and, where it is installed,
+	with xorriso; the names satdisc refuses, each one change from a tree it takes."""
+	failures = []
+	ip = tmp / "IP.BIN"
+	ip.write_bytes(os.urandom(4352))
+	src = tmp / "tree"
+	want = {}
+	for rel, size in TREE.items():
+		p = src / rel
+		p.parent.mkdir(parents=True, exist_ok=True)
+		data = os.urandom(size)
+		p.write_bytes(data)
+		want[rel] = data
+	(src / ".hidden").write_bytes(b"x")
+	out = tmp / "tree-out"
+	out.mkdir()
+	res = run_satdisc(satdisc_path, "iso", str(src), str(ip), str(out), "tree")
+	if res.returncode != 0:
+		return [f"satdisc iso of #195's tree exited {res.returncode}: {res.stderr.strip()}"]
+	image = (out / "tree.iso").read_bytes()
+	if len(image) // 2048 != struct.unpack("<I", image[16 * 2048 + 80:16 * 2048 + 84])[0]:
+		failures.append("the tree's volume space size is not its image's sectors")
+
+	want_folders = {""} | {"/".join(rel.split("/")[:i]) for rel in TREE for i in range(1, rel.count("/") + 1)}
+	got = read_tree(image, True)
+	if got is None:
+		failures.append("the tree has no Joliet SVD (type 2, escape %/E)")
+	else:
+		files, folders, tables = got
+		strip = {k[:-2] if k.endswith(";1") else k: v for k, v in files.items()}
+		if strip != want:
+			failures.append(f"the Joliet tree's files: {sorted(strip)} with their bytes; want {sorted(want)}")
+		for name, table in zip(("L", "M"), tables):
+			if table != folders or set(table) != want_folders:
+				failures.append(f"the Joliet {name} path table {table} doesn't give the directories' folders {folders}")
+
+	got = read_tree(image, False)
+	want_iso = {}
+	for rel, data in want.items():
+		parts = rel.split("/")
+		want_iso["/".join([level1(p, True) for p in parts[:-1]] + [level1(parts[-1], False)])] = data
+	if got is None:
+		failures.append("the tree has no PVD")
+	else:
+		files, folders, tables = got
+		if files != want_iso:
+			failures.append(f"the primary tree's files: {sorted(files)} with their bytes; want {sorted(want_iso)}")
+		for name, table in zip(("L", "M"), tables):
+			if table != folders:
+				failures.append(f"the primary {name} path table {table} doesn't give the directories' folders {folders}")
+		root = sorted(k for k in files if "/" not in k) + sorted(k for k in folders if k and "/" not in k)
+		if min(root) != "A.BIN;1":
+			failures.append(f"the root's first entry is {min(root)}, not A.BIN")
+
+	if shutil.which("xorriso") and shutil.which("osirrox"):
+		# -read_fs before -indev picks the tree xorriso loads: norock the Joliet one, ecma119 the primary one.
+		# xorriso shows "NAME.;1" as NAME, as readers do: no version, no '.' before an empty extension.
+		for joliet, expect in ((True, want), (False, {k[:-2].rstrip("."): v for k, v in want_iso.items()})):
+			x = tmp / ("x-joliet" if joliet else "x-iso")
+			res = subprocess.run(["osirrox", "-read_fs", "norock" if joliet else "ecma119", "-indev", str(out / "tree.iso"),
+				"-extract", "/", str(x)], capture_output=True, text=True)
+			if res.returncode != 0:
+				failures.append(f"osirrox {'(Joliet) ' if joliet else '(primary) '}failed: {res.stderr.strip()[-500:]}")
+				continue
+			read = {p.relative_to(x).as_posix(): p.read_bytes() for p in x.rglob("*") if p.is_file()}
+			if read != expect:
+				failures.append(f"osirrox {'(Joliet)' if joliet else '(primary)'} extracts {sorted(read)}; want {sorted(expect)}")
+
+	# Refused, exit 1, naming what: each tree is the one above with one thing added.
+	refused = {
+		"collision": ({"a-b.bin": 1, "a_b.bin": 1}, "A_B.BIN"),
+		"folder-first": ({"0data/x.bin": 1}, "0data"),
+		"too-deep": ({"deep/a/b/c/d/e/f/g/leaf.bin": 1}, "g"),
+		"joliet-long": ({"x" * 61 + ".bin": 1}, "x" * 61),
+	}
+	if os.name == "posix":
+		refused["joliet-char"] = ({"what?.txt": 1}, "what?.txt")
+	for case, (extra, holds) in refused.items():
+		d = tmp / f"refused-{case}"
+		shutil.copytree(src, d)
+		for rel, size in extra.items():
+			(d / rel).parent.mkdir(parents=True, exist_ok=True)
+			(d / rel).write_bytes(bytes(size))
+		res = run_satdisc(satdisc_path, "iso", str(d), str(ip), str(out), case)
+		if res.returncode != 1 or holds not in res.stderr:
+			failures.append(f"satdisc iso must refuse {case} (exit 1, naming {holds!r}); exit {res.returncode}, {res.stderr.strip()!r}")
+	return failures
+
+
 def main():
 	# The audio tracks first: they need no ISO reader, so they are checked on every system (#177).
 	if len(sys.argv) == 2 and os.path.isfile(sys.argv[1]):
@@ -102,6 +282,17 @@ def main():
 				print(f)
 			return 1
 		print("ok: satdisc track writes the pregap, the file and its padding; the cue lists the tracks in order")
+		# The folders and names of #195: our reader everywhere, xorriso's where it is installed.
+		with tempfile.TemporaryDirectory() as tmpdir:
+			env = os.environ.copy()
+			env["SOURCE_DATE_EPOCH"] = "820497600"
+			failures = check_tree(str(Path(sys.argv[1]).resolve()), Path(tmpdir), env)
+		if failures:
+			for f in failures:
+				print(f)
+			return 1
+		print("ok: satdisc writes folders and names that aren't 8.3 (#195): the Joliet tree and the primary one read "
+			"back as their sources, path tables included" + ("" if shutil.which("xorriso") else " (xorriso not installed)"))
 
 	# Check for xorriso/osirrox first: on Windows CI there is no ISO reader,
 	# and 77 is ctest's SKIP_RETURN_CODE regardless of the satdisc path.
@@ -316,8 +507,17 @@ def main():
 				if got_cue != want_cue:
 					fail(f"test.cue is not make-cue's text: got [{got_cue!r}]")
 
-		# bad name check
-		(bad_dir / "TOOLONGNAME.BIN").touch()
+		# The path tables' one entry, the root (ECMA-119 9.4): its identifier's length (1), 0, its sector, its
+		# parent's number (itself, 1) and the identifier (0), padded to even; little-endian at sector 18, big-endian
+		# at 19. Before #195 they began with the sector.
+		want_l = bytes([1, 0]) + struct.pack("<IH", root_ext_le, 1) + b"\x00\x00"
+		want_m = bytes([1, 0]) + struct.pack(">IH", root_ext_le, 1) + b"\x00\x00"
+		if image[18 * 2048:18 * 2048 + 10] != want_l or image[19 * 2048:19 * 2048 + 10] != want_m:
+			fail(f"the path tables at sectors 18 and 19 are {image[18 * 2048:18 * 2048 + 10].hex()} and "
+				f"{image[19 * 2048:19 * 2048 + 10].hex()}; want {want_l.hex()} and {want_m.hex()}")
+
+		# A disc folder with no ABS.TXT, BIB.TXT or CPY.TXT, which the PVD names, is refused.
+		(bad_dir / "A.BIN").touch()
 		res = subprocess.run(
 			[satdisc_path, "iso", str(bad_dir), str(ip_bin_path), str(out_dir), "bad"],
 			preexec_fn=SATDISC_PREEXEC,
@@ -326,7 +526,7 @@ def main():
 			text=True
 		)
 		if res.returncode == 0:
-			fail("a name that is not 8.3 must be an error (exit 1)")
+			fail("a disc folder without ABS.TXT must be an error (exit 1)")
 
 	if failures:
 		for f in failures:

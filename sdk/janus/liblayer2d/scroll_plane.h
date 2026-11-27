@@ -7,7 +7,7 @@
  *                  screen can't take stops with an assert naming the screen and what it lacks.
  *    Version:      0.1.0
  *    Created:      23-11-2026
- *    Modified:     23-11-2026
+ *    Modified:     26-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2); each names its page, table or figure. Two
@@ -55,6 +55,13 @@
  *      characters share the bits the supplement holds (14-10 for 8x8 tiles, 14-12 and 1-0 for 16x16; Figure
  *      4.10, pp. 71-73) and, at 16 colours, the palette numbers share bits 6-4. Otherwise two words
  *      (Figure 4.9, p. 69).
+ *    - The per-line effects (#125, NBG0 and NBG1, section 5.3, pp. 131-141): the vertical cell scroll table in the
+ *      bank plane_banks plans for it, after the tile sets there: one 32-bit entry a column of 8 dots, width / 8 +
+ *      1 columns, NBG0's and NBG1's side by side in each column when both take it (Figure 5.8 is a picture our copy
+ *      lost: the native emulator's reading, //?). The line scroll tables at the end of config->lines_bank, under its
+ *      reserved bytes, NBG0's then NBG1's, each room for a table line a display line (12 bytes, Figure 5.5). A
+ *      plane with a line scroll, a cell scroll or a reduction shows other rows and columns than its scroll's window,
+ *      so its map must fill its page whole (a side a divisor of the page's tiles): the page then holds all of it.
  */
 
 #ifndef _LAYER2D_SCROLL_PLANE_H_
@@ -145,6 +152,14 @@ typedef struct plane {
 	// PLANE_BANKS_ANY (plane_banks_screen_t).
 	uint8_t pn_bank;
 	uint8_t cg_bank;
+
+	// NBG0 and NBG1 only (#125). The furthest horizontal reduction (ZMCTL, p. 129): 0 or 1 none (a coordinate
+	// increment up to 1), 2 up to 1/2 (16 or 256 colours), 4 up to 1/4 (16 colours); it takes reads (Tables 3.2
+	// and 3.3) and may take NBG2 or NBG3 off the display (Table 5.2, p. 130), which the layer refuses.
+	uint8_t reduction;
+	// A line scroll table (plane_lines_set) and the vertical cell scroll (plane_columns_set).
+	bool line_scroll;
+	bool column_scroll;
 } plane_t;
 
 typedef struct plane_layer_config {
@@ -152,12 +167,17 @@ typedef struct plane_layer_config {
 	// cram_first a multiple of PLANE_CRAM_BLOCK.
 	uint16_t cram_first;
 	uint16_t cram_count;
-	// Bytes at the end of each bank no plane data takes (dbgio's pages, the back screen's table).
-	//? plane_banks plans without these bytes, so a plan that puts data there is refused here rather than
-	//? planned around (#179).
+	// Bytes at the end of each bank no plane data takes (dbgio's pages, the back screen's table):
+	// plane_banks_screens_t.reserved, which the plan goes around (#179), with the line scroll tables under
+	// them in lines_bank. Planes that fit in no bank beside them stop plane_layer_set with
+	// plane_banks_set's assert. //? A bit map is planned as whole banks, so it takes no bank with bytes
+	// kept, even one it would not fill (#214).
 	uint32_t reserved[PLANE_BANKS_BANKS];
 	// The banks the CPU reads or writes during the display (plane_banks_screens_t.cpu_banks).
 	uint8_t cpu_banks;
+	// The bank of the line scroll tables (#125): read in the horizontal blank, not in the cycle patterns (the
+	// accesses of section 3.3, p. 31, don't name them), so any bank, //?.
+	uint8_t lines_bank;
 } plane_layer_config_t;
 
 // Colour RAM from entry 0, all of it in mode 1 (Janus's), the top 16 KB of VRAM-B1 kept for dbgio
@@ -186,6 +206,10 @@ typedef struct plane_state {
 	int32_t window_y;
 	fix16_t scroll_x;
 	fix16_t scroll_y;
+	// #125: the line scroll table's address, and the coordinate increments (ZMXIN, ZMYIN, p. 127).
+	uint32_t lines_vram;
+	fix16_t zoom_x;
+	fix16_t zoom_y;
 } plane_state_t;
 
 typedef struct plane_layer {
@@ -193,7 +217,22 @@ typedef struct plane_layer {
 	plane_banks_plan_t plan;
 	uint16_t width;
 	uint16_t height;
+	// The vertical cell scroll table (#125), and the screens it holds a column for (bit k for NBGk).
+	uint32_t columns_vram;
+	uint8_t columns_screens;
 } plane_layer_t;
+
+// A line scroll table (SCRCTL, p. 138; Figure 5.5, p. 133): which fields a table line holds, every how many display
+// lines (NxLSS, p. 137: 1 << interval lines in non-interlace and double-density interlace, 2 << interval in
+// single-density interlace), and their values, count = the display lines over that, rounded up. x and y are added
+// to the scroll registers (p. 131), the horizontal coordinate increment takes ZMXIN's place; between two read lines
+// the vertical coordinate goes on by ZMYIN (p. 137's note).
+typedef struct plane_lines {
+	uint8_t interval;
+	const fix16_t *x;
+	const fix16_t *y;
+	const fix16_t *zoom;
+} plane_lines_t;
 
 // Places the planes, writes their tiles, the window of each map at scroll (0, 0), the pictures and the
 // palettes into VRAM and colour RAM (the CPU writes them now), and puts in Janus's VDP2 register shadow their
@@ -209,6 +248,26 @@ extern void plane_layer_set(plane_layer_t *layer, const plane_t *planes, uint8_t
 // the CPU now. The margin keeps a write off the tiles on screen for a scroll of less than margin tiles a
 // frame; a program calls it in the vertical blank, or gives the pattern names' bank to the CPU (cpu_banks).
 extern void plane_scroll_set(plane_layer_t *layer, vdp2_scrn_t screen, fix16_t x, fix16_t y);
+
+// #125. The coordinate increments of NBG0 or NBG1 (ZMXIN, ZMXDN, ZMYIN, ZMYDN, p. 127): plane dots a screen dot,
+// in steps of 1/256. Above 1 is a reduction: x must stay within the plane's ZMCTL designation (p. 129), and both
+// under 8 (three integer bits); an assert names what is past.
+extern void plane_zoom_set(plane_layer_t *layer, vdp2_scrn_t screen, fix16_t x, fix16_t y);
+
+// #125. Writes the plane's line scroll table (the CPU, now) and turns it on: a program calls it in the vertical
+// blank. NULL takes the line scroll off.
+extern void plane_lines_set(plane_layer_t *layer, vdp2_scrn_t screen, const plane_lines_t *lines);
+
+// #125. Writes the plane's vertical cell scroll values (the CPU, now): width / 8 + 1 of them, a column of 8 dots
+// each, added to the vertical scroll.
+//? Whether a column is the screen's or the plane's (moved by the horizontal scroll) is on p. 134's figure, which
+//? our copy lost; the native emulator takes the screen's. The test keeps its horizontal scrolls on whole columns.
+extern void plane_columns_set(plane_layer_t *layer, vdp2_scrn_t screen, const fix16_t *values);
+
+// #125. The mosaic (MZCTL, p. 118): the screens of the mask (NBG0 to NBG3, RBG0; vdp2_scrn_t bits) drawn in
+// blocks of h x v dots, each its top-left dot. 1 to 16 each way; RBG0 horizontally only (p. 117); on NBG0 or NBG1
+// it can't go with the vertical cell scroll (p. 117), which the layer refuses.
+extern void plane_mosaic_set(plane_layer_t *layer, uint8_t screens, uint8_t h, uint8_t v);
 
 // The VDP2 address of the screen's characters, or of its bit map's top-left dot (a row is the bit map's width).
 extern vdp2_vram_t plane_vram_get(const plane_layer_t *layer, vdp2_scrn_t screen);

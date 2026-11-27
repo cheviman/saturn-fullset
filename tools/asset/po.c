@@ -3,9 +3,9 @@
  *    Description:  satasset's strings format (#38): a game's strings, one gettext PO file per language (each
  *                  msgid the string's name, its msgstr the text), into one table of UTF-8 strings, refused
  *                  when a string has a character the font's characters file lacks.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      25-11-2026
- *    Modified:     25-11-2026
+ *    Modified:     26-11-2026
  *    Author:       Sebastian Toyos
  *
  *    Written from the PO format as GNU gettext's manual gives it ("The Format of PO Files"), the subset
@@ -343,6 +343,16 @@ po_main(int argc, char **argv)
 			goto done;
 		}
 	}
+
+	// The names are upper-cased too (their macros, and the check below), so the buffers take the longest of the
+	// first file's names as well as the paths and the symbol: a name longer than every argument wrote past them
+	// (#199). Only the first file's names are upper-cased; the others are compared to them as they are.
+	for (int i = 0; i < first->count; i++) {
+		size_t n = strlen(first->entries[i].key) + 1;
+		name_size = n > name_size ? n : name_size;
+	}
+	upper = (char *)xrealloc(upper, name_size);
+	other = (char *)xrealloc(other, name_size);
 
 	// The strings are the first file's, in its order; two names one once upper-cased would be one macro.
 	for (int i = 0; i < first->count; i++) {

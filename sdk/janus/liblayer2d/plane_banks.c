@@ -4,9 +4,9 @@
  *                  NBG0 to NBG3, the check of a plan against them, and the search that places each screen's
  *                  data in a bank and its reads in the cycle patterns. The same rules and the same search as
  *                  sdk/tests/layer2d/plane_banks.py, which judges this file's plans in plane_banks_test.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      23-11-2026
- *    Modified:     23-11-2026
+ *    Modified:     26-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -126,7 +126,7 @@ typedef struct _search {
 	uint8_t first[_ITEMS_MAX];
 	uint32_t used[PLANE_BANKS_BANKS];
 	uint8_t held[PLANE_BANKS_BANKS];
-	uint8_t marked;			// banks a piece is fixed in, and the CPU banks
+	uint8_t marked;			// banks a piece is fixed in, the CPU banks, and the ones with bytes kept
 	bool fits;			// some placement of the data fits
 	uint8_t timings;
 	uint8_t pn_bank[PLANE_BANKS_SCREENS];
@@ -321,6 +321,14 @@ _use(_search_t *search, const _item_t *item, int first, int sign)
 	}
 }
 
+// The bytes of bank b the screens' data may take: all but the ones the program keeps at its end (#179). A
+// piece that goes on into the next bank takes its whole 20000H, so it fits only where nothing is kept.
+static uint32_t
+_room(const plane_banks_screens_t *screens, int b)
+{
+	return (screens->reserved[b] < PLANE_BANKS_BANK_SIZE) ? (PLANE_BANKS_BANK_SIZE - screens->reserved[b]) : 0;
+}
+
 static bool
 _fits(const _search_t *search, const _item_t *item, int first)
 {
@@ -329,7 +337,7 @@ _fits(const _search_t *search, const _item_t *item, int first)
 	for (int b = first; b < first + item->span; b++) {
 		uint32_t part = (left < PLANE_BANKS_BANK_SIZE) ? left : PLANE_BANKS_BANK_SIZE;
 
-		if (search->used[b] + part > PLANE_BANKS_BANK_SIZE) {
+		if (search->used[b] + part > _room(search->screens, b)) {
 			return false;
 		}
 		left -= part;
@@ -589,6 +597,12 @@ _plan_for(const plane_banks_screens_t *screens, plane_banks_plan_t *plan, bool *
 			search.marked |= (uint8_t)_BIT(search.items[i].fixed);
 		}
 	}
+	// A bank with bytes kept holds less than the others: it is told apart too (#179).
+	for (int b = 0; b < PLANE_BANKS_BANKS; b++) {
+		if (screens->reserved[b] != 0) {
+			search.marked |= (uint8_t)_BIT(b);
+		}
+	}
 	bool found = _place(&search, 0);
 	if (fits != NULL) {
 		*fits = search.fits;
@@ -715,7 +729,7 @@ plane_banks_check(const plane_banks_screens_t *screens, const plane_banks_plan_t
 		}
 	}
 	for (int b = 0; b < PLANE_BANKS_BANKS; b++) {
-		if (used[b] > PLANE_BANKS_BANK_SIZE) {
+		if (used[b] > _room(screens, b)) {
 			return false;
 		}
 	}

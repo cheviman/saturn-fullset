@@ -13,7 +13,7 @@ come on top of this (the SDK milestone's issues).
 | `cmake/` | the toolchain file, libjanus's build in CMake, and `saturn_add_disc` |
 | `samples/` | the samples, each one with the `expected*.json` its frame is checked against |
 | `template/` | what `janus new` copies into a new project (`.in` files get the project's name, title and Janus's folder) |
-| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`saturn_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/` and `rotation/` its fades and windows, its scroll planes and its rotation planes; `mm/`, `smpc/`, `vdp2/`, `sprite_vram/` and `plane_banks/` build parts of Janus on the PC and check them |
+| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`saturn_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/` and `sprite_types/` its fades and windows, its scroll planes, its rotation planes and its sprites over planes; `mm/`, `smpc/`, `vdp2/`, `sprite_vram/` and `plane_banks/` build parts of Janus on the PC and check them |
 
 ## From nothing to a disc
 
@@ -157,35 +157,67 @@ come on top of this (the SDK milestone's issues).
    ```
 
    The scroll planes test (#122) draws one scene of `tests/planes/scenes.h` a disc, `planes_0` to
-   `planes_6`, through the layer's planes (`liblayer2d/scroll_plane.h`): every NBG at every colour count it
+   `planes_14`, through the layer's planes (`liblayer2d/scroll_plane.h`): every NBG at every colour count it
    takes, 8x8 and 16x16 tiles, one- and two-word pattern names, flips, two maps larger than the plane
-   scrolled past its edge both ways, bit maps on NBG0 and NBG1, a fractional scroll on NBG0 and NBG1.
-   `scenes.h` is written by `make_scenes.py`. `planes.py` works out from `scenes.h` alone, by the VDP2
-   manual's rules (`planes_rules.py`, `layer2d/plane_banks.py` for the cycle patterns), the registers, VRAM,
-   colour RAM and the frame, exact at whole dots and decided where a fraction can't change a dot, and
-   compares. The palette control changes one map entry's palette, and the script must fail on that
-   entry's dots and page word only; the assert control gives NBG2 2048 colours, which the layer refuses:
+   scrolled past its edge both ways, bit maps on NBG0 and NBG1, a fractional scroll on NBG0 and NBG1; and
+   #125's per-line effects, `planes_7` to `planes_14`: line scroll tables of each field and interval (the
+   vertical increment between read lines), a horizontal increment a line, the vertical cell scroll, fixed
+   increments up to 1/4 reduction (with the screens Table 5.2 takes off left out), the mosaic at 3 x 5 and 16 x 16,
+   and single- and double-density interlace. `scenes.h` is written by `make_scenes.py`. `planes.py` works out
+   from `scenes.h` alone, by the VDP2 manual's rules (`planes_rules.py`, `layer2d/plane_banks.py` for the cycle
+   patterns), the registers, VRAM (with the line scroll and vertical cell scroll tables), colour RAM and the
+   frame, exact at whole dots and decided where a fraction can't change a dot, and compares. The palette
+   control changes one map entry's palette, and the script must fail on that entry's dots and page word only;
+   the assert control gives NBG2 2048 colours, which the layer refuses. #125's: the line control moves one line
+   scroll entry a dot, and the script must fail on that row and that table only; the zoom control asks NBG0 a
+   reduction past its ZMCTL designation, the screen control NBG2 beside NBG0 reduced at 256 colours, and the
+   layer refuses both:
 
    ```
    py sdk/tests/planes/planes.py build/sdk/tests/planes
    py sdk/tests/planes/planes.py build/sdk/tests/planes --control palette
    py sdk/tests/planes/planes.py build/sdk/tests/planes --control assert --expect-fail "plane: NBG2"
+   py sdk/tests/planes/planes.py build/sdk/tests/planes --control line
+   py sdk/tests/planes/planes.py build/sdk/tests/planes --control zoom_past --expect-fail "plane: a horizontal reduction past"
+   py sdk/tests/planes/planes.py build/sdk/tests/planes --control screen_off --expect-fail "NBG2 is taken off the display by NBG0"
+   ```
+
+   The sprites-over-planes test (#126) draws one scene of `tests/sprite_types/scenes.h` a disc, `sprite_types_0` to
+   `sprite_types_17`: two planes with holes (NBG0 at priority 3, NBG1 at 5) and a sprite at each priority level a
+   sprite type holds, with the type, priority numbers and palette of `liblayer2d/sprite_format.h`: types 0 to 7 at
+   320 x 224 with a 16-bit frame buffer, 8 to F at 640 x 224 with an 8-bit one, RGB beside palette, colour RAM
+   mode 0, and a normal shadow on each. `sprite_types.py` works out from `scenes.h` alone, by the VDP2 manual's
+   sprite types (`sprite_types_rules.py`; the planes by `planes_rules.py`), SPCTL, the priority registers, CRAOFB,
+   SDCTL, each sprite's colour word in its command table, the sprites' palette and the frame dot for dot. The
+   controls: one sprite a level higher must fail on its own dots and colour word only; a request no type holds
+   stops with the layer's assert:
+
+   ```
+   py sdk/tests/sprite_types/sprite_types.py build/sdk/tests/sprite_types
+   py sdk/tests/sprite_types/sprite_types.py build/sdk/tests/sprite_types --control level
+   py sdk/tests/sprite_types/sprite_types.py build/sdk/tests/sprite_types --control none_fits --expect-fail "no sprite type holds"
    ```
 
    The rotation planes test (#124) draws one scene of `tests/rotation/scenes.h` a disc, `rotation_0` to
-   `rotation_9`, through the layer's rotation planes (`liblayer2d/rotation_plane.h`): RBG0 turned about all three
+   `rotation_11`, through the layer's rotation planes (`liblayer2d/rotation_plane.h`): RBG0 turned about all three
    axes at several angles, scales and centres, parameter A and B, the four screen-over processes, one- and two-word
    names, a floor in perspective from a coefficient a line, floor and sky by the coefficient's MSB, A and B by the
-   rotation parameter window, RBG0 over RBG1 and RBG0's bit map. `scenes.h` is written by `make_scenes.py`.
+   rotation parameter window, RBG0 over RBG1 and RBG0's bit map; and #131's two, `rotation_10`, where parameter A
+   reads Xst again every line (RPRCTL) and the SCU's timer 0 moves it at line 112, and `rotation_11`, a floor whose
+   coefficients carry a line colour a line (KTCTL RAKLCE), added as it is to the plane. `scenes.h` is written by
+   `make_scenes.py`.
    `rotation.py` works out from `scenes.h` alone, by the VDP2 manual's rules (`rotation_rules.py`), the registers,
    the tiles, pattern names and palettes, the rotation parameter tables and coefficients within one step of each
    field's last bit, and the frame by regions (inside tiles and bit map blocks, away from their edges by what the
-   fields' last bits can move a dot). The control transposes parameter A's matrix, and must fail on B, D and the
-   frame:
+   fields' last bits can move a dot; the rows next to the line where Xst moves are left undecided). The controls:
+   parameter A's matrix transposed must fail on B, D and the frame; scene 10 without RAXSTRE and scene 11 without
+   RAKLCE on their register and the frame:
 
    ```
    py sdk/tests/rotation/rotation.py build/sdk/tests/rotation
    py sdk/tests/rotation/rotation.py build/sdk/tests/rotation --control transposed --expect-fail "rotation table A B" --expect-fail "rotation table A D" --expect-fail frame:
+   py sdk/tests/rotation/rotation.py build/sdk/tests/rotation --control reread_off --expect-fail "VDP2 RPRCTL" --expect-fail frame:
+   py sdk/tests/rotation/rotation.py build/sdk/tests/rotation --control lines_off --expect-fail "VDP2 KTCTL" --expect-fail frame:
    ```
 
    The debug console's text test (#38) prints the cases of `tests/dbgio_utf8/cases.h`, one a console row:
@@ -550,17 +582,22 @@ scsp_sound_song_tracks_set(1 << 2);                  // the .mid's track 2 off
 scsp_sound_song_stop();
 ```
 
-satasset warns, and the build goes on, when the song needs more than 32 voices at once (it gives the newest note the
-voice of the oldest) and when it doesn't fit in the sound RAM the driver leaves, with the numbers; it says what of the
-.mid and the .sf2 it doesn't carry (envelopes, filters, LFOs, pitch bends, controllers other than bank select,
-volume, pan and expression; docs/decisions.md).
+What changes a note while it sounds is worked out by satasset too (#203): a pitch bend (its range set by RPN 0,
+General MIDI's 2 semitones until then) bends every note of its channel then sounding, and volume, expression and pan
+changes fade and move them, each as an event the driver writes into the note's slot; the sustain pedal holds a
+released note until the pedal comes up. satasset warns, and the build goes on, when the song needs more than 32
+voices at once (it gives the newest note the voice of the oldest) and when it doesn't fit in the sound RAM the driver
+leaves, with the numbers; it says what of the .mid and the .sf2 it doesn't carry (envelopes, filters, LFOs, modulation
+and the other controllers, pressure; docs/decisions.md).
 
 The check, [`tests/song`](tests/song), native only (it reads `saturn_headless --scsp-keys`, #200): four discs from
-one program play [`make_song.py`](tests/song/make_song.py)'s song (five tracks, three tempos, layered and stereo
-instruments, drums) as written, with its tempo changed while it plays, with a track turned off and on again, and the
-control that never plays it. [`song_reference.py`](tests/song_reference.py) reads the .mid and the .sf2 itself, never
-satasset's output, and every note must key its slot on in the driver's tick it is due in, with the pitch, level,
-place and sample the files ask for; and every run also checks the check, with real runs given the wrong expectations:
+one program play [`make_song.py`](tests/song/make_song.py)'s song (six tracks, three tempos, layered and stereo
+instruments, drums, and a track of pitch bends, the sustain pedal, a fade and a pan) as written, with its tempo
+changed while it plays, with a track turned off and on again, and the control that never plays it.
+[`song_reference.py`](tests/song_reference.py) reads the .mid and the .sf2 itself, never satasset's output, and every
+note must key its slot on in the driver's tick it is due in, with the pitch, level, place and sample the files ask
+for, every bend, fade and pan must reach its notes' slots in its tick (the record's `set` lines, #203) and nothing else
+may change them; and every run also checks the check, with real runs given the wrong expectations:
 
 ```
 python3 sdk/tests/song.py build/sdk
@@ -648,6 +685,26 @@ and the conversions exact; `--control slot` expects the loops without their dela
 case. It needs the native emulator (#172); htmlsaturn counts no slot's states and fails it. libmic3d's test (#109)
 prints the master's and the slave's time for its frame with the same counters.
 
+A field's length in master SH-2 cycles, for the console (#197): [`tests/field_length`](tests/field_length) sums the
+FRT at phi/32 over 600 VBLANK-INs and shows the cycles a field takes on the screen (and sends them through stdout):
+`field_length` in 320 mode, `field_length_352` in 352 mode, the clock the BIOS's clock change routine sets. Built as a
+project (`cmake -S sdk/tests/field_length ...`, its CMakeLists.txt says how), its discs are for a console, NTSC or PAL
+by its BIOS; there is no check against the native yet, whose field is a constant it was given (the same 447,523
+cycles in both modes, where a faster clock must give more) and whose CPU runs a little past each of its segments
+(#197).
+
+The SCSP's envelope rates, for the console (#202): [`tests/scsp_envelope`](tests/scsp_envelope) plays every AR, D1R,
+D2R and RR value on slot 0 with the 68000 stopped, and the master times every change of the slot's envelope in the
+monitor word's low bits ($408 bits 6-0: the segment and the level's top 5 bits, as the console showed), with the
+SCSP's timer A and the FRT. It shows, a page each 8 s once its 8 minutes are over ("complete! page N of 11"), for each
+rate the sample and bits of the first change into the segment, the first past half the levels and the segment's end,
+then four whole curves, for a photo. Built as a project like field_length; `scsp_envelope_quick` is the same program
+with 4-tick windows, to see its pages on the native in a minute; `scsp_envelope_krs` measures key rate scaling (a
+release at RR 08H for seven KRS values at every OCT, FNS's top bit 0 and 1: 8 pages). What the console gave is in
+docs/decisions.md, and the native's envelope follows it, checked by `emu/tests/scsp/envelope.cpp` against the console's
+numbers. On the native the disc reads the native's envelope; its fast rates are blurred there, because the native's
+SCSP runs a block of samples a line and a loop of SCSP reads stretches its FRT (#197).
+
 ```
 python3 sdk/tests/frt_perf.py build/sdk
 python3 sdk/tests/frt_perf.py build/sdk --control slot
@@ -714,13 +771,32 @@ and `%1.17g`, `sscanf`, `localeconv`, libm and `malloc`. Every test passes but o
 `print_number_should_print_positive_reals` wants glibc's `3.1415926535897931` for `%1.17g`, and picolibc prints
 the shortest digits that read back as the same double, `3.141592653589793`
 ([`../docs/decisions.md`](../docs/decisions.md)). `parse_examples` and `json_patch_tests` read their inputs with
-`fopen` and are left out until a program can open a file on the disc (#195). The discs put the master's stack at
-the top of low work RAM, because `misc_tests` nests calls 10,000 deep, more than the default stack holds (#194).
-The control wraps `strtod` so that every number cJSON reads comes back one more, and must fail `parse_number` as
-the same control fails it on the host.
+`fopen`, from `inputs/` and `json-patch-tests/`, which their discs hold (`FOLDERS`, below). The discs put the
+master's stack at the top of low work RAM, because `misc_tests` nests calls 10,000 deep, more than the default
+stack holds (#194). The control wraps `strtod` so that every number cJSON reads comes back one more, and must fail
+`parse_number` as the same control fails it on the host; the files' control changes one byte of
+`inputs/test9.expected` on its disc, and must fail `parse_examples`' test9 as the same file fails it on the host.
 
 ```
 python3 sdk/tests/cjson.py build/sdk
+```
+
+A program reads the disc's files with stdio (#195): `fopen(path, "rb")`, `fread`, `fseek`, `ftell` and `fclose`
+are picolibc's, over libjanus's `open`, `read`, `lseek` and `close`, which find the path with `cdfs_path_find`
+(`kernel/fs/cd/cdfs.h`) and read the file a sector at a time through the CD block (the first `open` initializes
+it). `saturn_add_disc(... FOLDERS <folder>...)` puts each folder in the disc's root under its own name with all it
+holds, and `FILES` puts files there; any name goes: satdisc gives the BIOS's ISO 9660 tree an 8.3 name for each
+and keeps the names as they are in a Joliet tree, which is where `fopen` looks, so a program opens
+`"<folder>/<path>"` exactly as the build's folder names it (case included). Read only: a mode that writes
+(`"w"`, `"a"`, `"r+"`) gives `NULL` with `errno` `EROFS`; a missing file `ENOENT`, a folder `EISDIR`, a file in
+the middle of a path `ENOTDIR`, and a ninth file open at once `EMFILE` (`FILE_OPEN_MAX`, `libc/sys/file.c`). The
+check, [`tests/file`](tests/file): the program opens and reads files of [`tests/file/data`](tests/file/data) (lower
+case, a space, a long name, a file of three sectors read whole, across a sector's end and past its end, two read in
+turns) against the same file linked into the program, and every error above; the control's disc has one byte of the
+long file changed, and only the check that reads it must fail.
+
+```
+python3 sdk/tests/file.py build/sdk
 ```
 
 ### Memory zones
@@ -733,7 +809,7 @@ needs and never places it by address:
 | High work RAM | 1 MB at `0x06000000` (`HWRAM`) | the program from `0x06004000`, the stacks below it (`IP_MASTER_STACK_ADDR`, `IP_SLAVE_STACK_ADDR`), its own 40 KB pool | `malloc` and its family, from the program's end to the RAM's |
 | Low work RAM | 1 MB at `0x00200000` (`LWRAM`) | nothing | `lwram_malloc`, `lwram_memalign`, `lwram_realloc`, `lwram_free` (`<mm/lwram.h>`) |
 | VDP1 VRAM | 512 KB | the command tables, from `vdp1_vram_partitions_set` | `sprite_vram` (liblayer2d), `vram_pool` over any region |
-| VDP2 VRAM | 512 KB in four banks | dbgio's top 16 KB of bank B1 | liblayer2d's planes with `plane_banks`; `vram_pool` over a bank |
+| VDP2 VRAM | 512 KB in four banks | dbgio's top 16 KB of bank B1 | liblayer2d's planes with `plane_banks`, which plans around the bytes a program keeps at a bank's end; `vram_pool` over a bank |
 
 Nothing the SCU's DMA moves can be in low work RAM, which that DMA doesn't reach (#110): what Janus's VDP DMA queue
 or `gst_put` loads comes from malloc.
@@ -889,7 +965,14 @@ and what it lacks, and the same script judges the answer by the manual's rules, 
 layer: every plan must pass them, every refusal must be one the script's own search can't beat and name
 what it names. The controls, one read moved where Table 3.4 or Figure 3.5 forbids it, must be refused by
 the layer's check and by the script ([`tests/plane_banks/plane_banks_test.c`](tests/plane_banks/plane_banks_test.c)).
-It needs Python 3; `LIBLAYER2D` points it at another copy of the layer:
+A set the layer refuses must also stop `plane_banks_set` with the assert that names the screen (or the CPU
+bank) and what it lacks; any other assert of the layer ends the test, and the script makes one fire to see
+the test fail by it. The sets also hold the bytes a program keeps at a bank's end
+(`plane_banks_screens_t.reserved`, #179: dbgio's last 16 KB of B1, the back screen table's word): one
+combination in seven again with dbgio's bytes kept, and sets made for them (data that fills what is left
+to the byte and one byte more, a bank kept whole). For every plan, the bytes past one bank's data are kept,
+which the layer's check and the script must pass, and then one byte more, which both must refuse. It needs
+Python 3; `LIBLAYER2D` points it at another copy of the layer:
 
 ```
 cmake -S sdk/tests/plane_banks -B build/plane_banks

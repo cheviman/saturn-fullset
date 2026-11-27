@@ -9,6 +9,7 @@
 # Author:       Sebastian Toyos
 
 import argparse
+import math
 import os
 import sys
 
@@ -81,7 +82,120 @@ SCENES = [
 			{"kind": 0},
 		]
 	},
+	# #125: the per-line effects. Every map fills its page (64 x 64 8x8 tiles, 32 x 32 16x16 ones), as the layer asks
+	# of a plane with a line scroll, a cell scroll or a reduction.
+	{
+		"covers": "line scroll: NBG0 horizontal every line, NBG1 horizontal and vertical every 2 lines (the vertical increment between, p. 137), whole dots",
+		"nbg": [
+			{"kind": 1, "colours": 0, "big": 0, "tile_count": 6, "palette_count": 2, "cells_len": 23, "flags": "FLIPS", "map_w": 64, "map_h": 64, "map_step_x": 1, "map_step_y": 5, "priority": 5, "scroll": (40, 16),
+				"lines": {"interval": 0, "x": ("wave", 24, 0.11, 0)}},
+			{"kind": 1, "colours": 1, "big": 1, "tile_count": 4, "palette_count": 2, "cells_len": 19, "flags": "FLIPS", "map_w": 32, "map_h": 32, "map_step_x": 1, "map_step_y": 3, "priority": 4, "scroll": (-8, 300),
+				"lines": {"interval": 1, "x": ("wave", -40, 0.05, 3), "y": ("ramp", 0, 3)}},
+			{"kind": 0},
+			{"kind": 0},
+		]
+	},
+	{
+		"covers": "a horizontal increment a line on NBG0 (reduction up to 1/2, 16 colours, every 4 lines, by regions) with a horizontal line scroll; the vertical cell scroll on NBG1",
+		"nbg": [
+			{"kind": 1, "colours": 0, "big": 0, "tile_count": 5, "palette_count": 1, "cells_len": 17, "flags": "FLIPS", "map_w": 64, "map_h": 64, "map_step_x": 1, "map_step_y": 7, "priority": 3, "scroll": (12, 5), "reduction": 2,
+				"lines": {"interval": 2, "x": ("ramp", 0, -2), "zoom": ("zoom", 0.5, 2.0)}},
+			{"kind": 1, "colours": 0, "big": 0, "tile_count": 4, "palette_count": 2, "cells_len": 13, "flags": "FLIPS", "map_w": 32, "map_h": 64, "map_step_x": 1, "map_step_y": 4, "priority": 4, "scroll": (64, 7),
+				"columns": ("wave", 30, 0.4, 2)},
+			{"kind": 0},
+			{"kind": 0},
+		]
+	},
+	{
+		"covers": "fixed increments: NBG0 at 1.5 x 0.75 (up to 1/2 at 256 colours, which takes NBG2 off, Table 5.2), NBG1 at 0.5 x 1.75",
+		"nbg": [
+			{"kind": 1, "colours": 1, "big": 0, "tile_count": 4, "palette_count": 1, "cells_len": 11, "flags": "FLIPS", "map_w": 64, "map_h": 64, "map_step_x": 1, "map_step_y": 3, "priority": 3, "scroll": (3, 9), "reduction": 2,
+				"zoom": (1.5, 0.75)},
+			{"kind": 1, "colours": 0, "big": 1, "tile_count": 3, "palette_count": 1, "cells_len": 9, "flags": "FLIPS", "map_w": 16, "map_h": 16, "map_step_x": 1, "map_step_y": 5, "priority": 4, "scroll": (-30, 2), "reduction": 1,
+				"zoom": (0.5, 1.75)},
+			{"kind": 0},
+			{"kind": 1, "colours": 0, "big": 0, "tile_count": 3, "palette_count": 1, "cells_len": 7, "flags": "", "map_w": 7, "map_h": 3, "map_step_x": 1, "map_step_y": 2, "priority": 1, "opaque": 1, "scroll": (0, 0)},
+		]
+	},
+	{
+		"covers": "the mosaic, 3 x 5, on NBG0 (with a line scroll every 8 lines) and NBG2",
+		"mosaic": (0x05, 3, 5),
+		"nbg": [
+			{"kind": 1, "colours": 0, "big": 0, "tile_count": 5, "palette_count": 2, "cells_len": 17, "flags": "FLIPS", "map_w": 64, "map_h": 64, "map_step_x": 1, "map_step_y": 3, "priority": 4, "scroll": (5, 11),
+				"lines": {"interval": 3, "x": ("ramp", 0, 7)}},
+			{"kind": 0},
+			{"kind": 1, "colours": 1, "big": 0, "tile_count": 3, "palette_count": 1, "cells_len": 9, "flags": "FLIPS", "map_w": 9, "map_h": 4, "map_step_x": 1, "map_step_y": 2, "priority": 2, "opaque": 1, "scroll": (17, -3)},
+			{"kind": 0},
+		]
+	},
+	{
+		"covers": "the mosaic at its largest, 16 x 16, and 1 x 16 / 16 x 1 by screens: 16 x 16 on NBG1 and NBG3",
+		"mosaic": (0x0A, 16, 16),
+		"nbg": [
+			{"kind": 1, "colours": 0, "big": 0, "tile_count": 4, "palette_count": 1, "cells_len": 13, "flags": "FLIPS", "map_w": 8, "map_h": 6, "map_step_x": 1, "map_step_y": 3, "priority": 5, "scroll": (1, 2)},
+			{"kind": 1, "colours": 1, "big": 1, "tile_count": 3, "palette_count": 1, "cells_len": 7, "flags": "FLIPS", "map_w": 7, "map_h": 5, "map_step_x": 1, "map_step_y": 2, "priority": 3, "scroll": (9, -4)},
+			{"kind": 0},
+			{"kind": 1, "colours": 0, "big": 0, "tile_count": 3, "palette_count": 1, "cells_len": 5, "flags": "", "map_w": 5, "map_h": 4, "map_step_x": 1, "map_step_y": 3, "priority": 1, "opaque": 1, "scroll": (0, 0)},
+		]
+	},
+	{
+		"covers": "single-density interlace: a line scroll interval of 1 reads every 4 lines (NxLSS, p. 137)", "interlace": 1,
+		"nbg": [
+			{"kind": 1, "colours": 0, "big": 0, "tile_count": 5, "palette_count": 2, "cells_len": 17, "flags": "FLIPS", "map_w": 64, "map_h": 64, "map_step_x": 1, "map_step_y": 3, "priority": 4, "scroll": (6, 3),
+				"lines": {"interval": 1, "x": ("wave", 30, 0.3, 1), "y": ("ramp", 4, 2)}},
+			{"kind": 0},
+			{"kind": 0},
+			{"kind": 0},
+		]
+	},
+	{
+		"covers": "double-density interlace, 448 lines: a line scroll every line on NBG0, the vertical cell scroll on NBG1", "interlace": 2,
+		"nbg": [
+			{"kind": 1, "colours": 0, "big": 0, "tile_count": 5, "palette_count": 2, "cells_len": 17, "flags": "FLIPS", "map_w": 64, "map_h": 64, "map_step_x": 1, "map_step_y": 3, "priority": 4, "scroll": (2, 1),
+				"lines": {"interval": 0, "x": ("wave", 20, 0.05, 0), "y": ("ramp", 0, 1)}},
+			{"kind": 1, "colours": 0, "big": 0, "tile_count": 3, "palette_count": 1, "cells_len": 7, "flags": "FLIPS", "map_w": 64, "map_h": 64, "map_step_x": 1, "map_step_y": 2, "priority": 3, "opaque": 1, "scroll": (0, 0),
+				"columns": ("wave", 50, 0.3, 0)},
+			{"kind": 0},
+			{"kind": 0},
+		]
+	},
+	{
+		"covers": "reduction up to 1/4 (16 colours) on NBG0 at 3.5, which takes NBG2 off, and a horizontal increment a line up to 4 on NBG1, which takes NBG3 off (Table 5.2)",
+		"nbg": [
+			{"kind": 1, "colours": 0, "big": 0, "tile_count": 4, "palette_count": 1, "cells_len": 11, "flags": "FLIPS", "map_w": 64, "map_h": 64, "map_step_x": 1, "map_step_y": 5, "priority": 4, "scroll": (0, 0), "reduction": 4,
+				"zoom": (3.5, 1.0)},
+			{"kind": 1, "colours": 0, "big": 1, "tile_count": 3, "palette_count": 1, "cells_len": 7, "flags": "FLIPS", "map_w": 32, "map_h": 32, "map_step_x": 1, "map_step_y": 3, "priority": 3, "scroll": (0, 0), "reduction": 4,
+				"lines": {"interval": 0, "zoom": ("zoom", 1.0, 4.0)}},
+			{"kind": 0},
+			{"kind": 0},
+		]
+	},
 ]
+# The banks of the #125 scenes: all the plan's.
+for _n in range(7, len(SCENES)):
+	BANKS[_n] = [(255, 255)] * 4
+
+# The #125 controls: scene 7's NBG0 line scroll table with line CONTROL_LINE_ROW's entry one dot further; a zoom
+# past ZMCTL's designation; NBG0 at 256 colours reduced up to 1/2 beside NBG2 (Table 5.2).
+CONTROL_LINE = {"scene": 7, "nbg": 0, "row": 100}
+
+
+def effect_values(spec, count):
+	"""A table of fix16 values from its spec: ("wave", amplitude, frequency, phase) whole dots, ("ramp", first,
+	step) whole dots, ("zoom", low, high) increments in steps of 1/256 across the range."""
+	kind = spec[0]
+	out = []
+	for i in range(count):
+		if kind == "wave":
+			v = int(round(spec[1] * math.sin(spec[2] * i + spec[3]))) * 65536
+		elif kind == "ramp":
+			v = (spec[1] + spec[2] * i) * 65536
+		else:
+			lo, hi = spec[1], spec[2]
+			v = int(round((lo + (hi - lo) * ((i * 7) % count) / max(1, count - 1)) * 256)) * 256
+		out.append(v)
+	return out
+
 
 def get_colour_code(colours):
 	if colours == 0:
@@ -457,7 +571,7 @@ def main():
 	lines.append(" */")
 	lines.append("#pragma GCC diagnostic ignored \"-Wunused-const-variable\"")
 	lines.append("")
-	lines.append("#define SCENE_COUNT 7")
+	lines.append("#define SCENE_COUNT %d" % len(SCENES))
 	lines.append("#define SCENE_TV_WIDTH 320")
 	lines.append("#define SCENE_TV_HEIGHT 224")
 	lines.append("#define SCENE_CRAM_MODE 1")
@@ -471,11 +585,23 @@ def main():
 	lines.append(f"#define SCENE_CONTROL_X {control_x}")
 	lines.append(f"#define SCENE_CONTROL_Y {control_y}")
 	lines.append(f"#define SCENE_CONTROL_PALETTE {control_palette}")
+	lines.append("#define SCENE_CONTROL_LINE_SCENE %d" % CONTROL_LINE["scene"])
+	lines.append("#define SCENE_CONTROL_LINE_NBG %d" % CONTROL_LINE["nbg"])
+	lines.append("#define SCENE_CONTROL_LINE_ROW %d" % CONTROL_LINE["row"])
 	lines.append("")
 	
 	for scene_idx, scene in enumerate(SCENES):
 		lines.append(f"// Scene {scene_idx}: {scene['covers']}")
 		lines.append(f"#define SCENE_S{scene_idx}_RESERVED_B1 0x{scene.get('reserved_b1', 0x4000):X}")
+		# #125: the interlace (0 none, 1 single-density, 2 double-density: 448 lines) and the mosaic.
+		interlace = scene.get("interlace", 0)
+		tv_height = 448 if interlace == 2 else 224
+		lines.append(f"#define SCENE_S{scene_idx}_INTERLACE {interlace}")
+		lines.append(f"#define SCENE_S{scene_idx}_TV_HEIGHT {tv_height}")
+		mosaic = scene.get("mosaic", (0, 1, 1))
+		lines.append(f"#define SCENE_S{scene_idx}_MOSAIC_MASK {mosaic[0]}")
+		lines.append(f"#define SCENE_S{scene_idx}_MOSAIC_H {mosaic[1]}")
+		lines.append(f"#define SCENE_S{scene_idx}_MOSAIC_V {mosaic[2]}")
 		
 		for nbg_idx, nbg in enumerate(scene["nbg"]):
 			kind = nbg["kind"]
@@ -507,6 +633,34 @@ def main():
 			
 			palette_count = nbg.get("palette_count", 0)
 			lines.append(f"#define SCENE_S{scene_idx}_NBG{nbg_idx}_PALETTE_COUNT {palette_count}")
+
+			# #125: the reduction, the fixed increments, the line scroll table and the vertical cell scroll values.
+			pre = f"SCENE_S{scene_idx}_NBG{nbg_idx}_"
+			tab = f"scene_s{scene_idx}_nbg{nbg_idx}_"
+			zoom = nbg.get("zoom", (1.0, 1.0))
+			lines.append(f"#define {pre}REDUCTION {nbg.get('reduction', 0)}")
+			lines.append(f"#define {pre}ZOOM_X {to_fix16(zoom[0])}")
+			lines.append(f"#define {pre}ZOOM_Y {to_fix16(zoom[1])}")
+			ls = nbg.get("lines")
+			lines.append(f"#define {pre}LINES {1 if ls else 0}")
+			if ls:
+				per = (2 if interlace == 1 else 1) << ls["interval"]
+				count = -(-tv_height // per)
+				lines.append(f"#define {pre}LINES_INTERVAL {ls['interval']}")
+				lines.append(f"#define {pre}LINES_COUNT {count}")
+				for field in ("x", "y", "zoom"):
+					on = field in ls
+					lines.append(f"#define {pre}LINES_{field.upper()} {1 if on else 0}")
+					if on:
+						lines.append(f"static const int32_t {tab}lines_{field}[] = {{")
+						lines.extend(format_words(effect_values(ls[field], count), 8, "%d"))
+						lines.append("};")
+			cs = nbg.get("columns")
+			lines.append(f"#define {pre}COLUMNS {1 if cs else 0}")
+			if cs:
+				lines.append(f"static const int32_t {tab}columns[] = {{")
+				lines.extend(format_words(effect_values(cs, 320 // 8 + 1), 8, "%d"))
+				lines.append("};")
 			
 			if kind == 1: # cells
 				big = nbg["big"]

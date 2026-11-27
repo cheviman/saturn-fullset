@@ -3,11 +3,11 @@
     Description:  The test of satasset's strings format (#38), which satasset_test.py runs: two PO files and a
                   font's characters file written here, the .c and .h they must give written here by hand from
                   the spec (docs/decisions.md) and compared byte for byte; a byte order mark with CR LF line ends
-                  that changes nothing; and every input the format refuses, each one change away from the
-                  fixture that converts, so it is the only reason to refuse.
-    Version:      0.1.0
+                  that changes nothing; a name longer than every argument (#199); and every input the format
+                  refuses, each one change away from the fixture that converts, so it is the only reason to refuse.
+    Version:      0.1.1
     Created:      25-11-2026
-    Modified:     25-11-2026
+    Modified:     26-11-2026
     Author:       Sebastian Toyos
 
     The reference is the files below, worked out from the spec, never satasset's output or source.
@@ -236,6 +236,24 @@ def check(run, tmp):
 	got = _read(os.path.join(d, "text.c"))
 	if r.returncode or not got.endswith(want):
 		fails.append(f"strings console: exit {r.returncode}, {r.stderr.strip()!r}; the table must end the file as\n{want}--- got\n{got}")
+
+	# A name longer than every argument (#199): the name is upper-cased for its macro and for the check that no two
+	# names are one in capitals, so the buffers it goes into must take the longest name, not only the paths and the
+	# symbol. 4,000 characters are far past the case's paths (about 30), so a buffer sized from them is overrun by
+	# kilobytes; the macro must hold the whole name, and a second long name equal in capitals is still refused.
+	long_key = "long_" + "k" * 4000
+	add = lambda text: f'\nmsgid "{long_key}"\nmsgstr "{text}"\n'
+	d, r = _case(run, tmp, "long-key", EN + add("Long"), ES + add("Largo"))
+	h = _read(os.path.join(d, "text.h")) if r.returncode == 0 else ""
+	c = _read(os.path.join(d, "text.c")) if r.returncode == 0 else ""
+	if r.returncode or f"#define TEXT_STR_{long_key.upper()} 4\n" not in h or '\t\t"Largo",\n' not in c:
+		fails.append(f"strings long-key: exit {r.returncode}, {r.stderr.strip()[:200]!r}; the header must define "
+			f"TEXT_STR_LONG_KKK... 4 and the es strings end with \"Largo\"")
+	d, r = _case(run, tmp, "long-key-same-upper", EN + add("Long") + f'\nmsgid "{long_key.upper()}"\nmsgstr "Again"\n',
+		ES + add("Largo"))
+	if r.returncode != 1 or not r.stderr.startswith("satasset: ") or "one name in capitals" not in r.stderr:
+		fails.append(f"strings long-key-same-upper: must be refused (exit 1, one name in capitals); got exit "
+			f"{r.returncode}, stderr {r.stderr.strip()[:200]!r}")
 
 	# One language alone converts: the counts follow the files given.
 	d, r = _case(run, tmp, "one-language", args=["chars.txt", "text.c", "text.h", "text", "en.po"])

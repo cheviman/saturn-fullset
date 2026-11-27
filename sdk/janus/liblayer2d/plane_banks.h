@@ -5,9 +5,9 @@
  *                  vertical cell scroll tables, and which timing of each bank reads what, every rule from the
  *                  VDP2 manual (ST-058-R2), cited in plane_banks.c. sdk/tests/layer2d/plane_banks.py is the
  *                  same rules written apart, and judges this file's plans.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      23-11-2026
- *    Modified:     23-11-2026
+ *    Modified:     26-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -75,6 +75,12 @@ typedef struct plane_banks_screens {
 	// Bit n: the CPU reads or writes bank n (vdp2_vram_bank_t) during the display, so it needs timings
 	// there (p. 35). Every timing of such a bank that no screen reads goes to the CPU.
 	uint8_t cpu_banks;
+	// Bytes at the end of each bank (vdp2_vram_bank_t) the program keeps for itself, which the plan gives
+	// no screen's data (#179): the bank holds the 20000H less these. Janus's dbgio keeps VRAM-B1's last
+	// 4000H (its characters from 7C000H, its page from 7E000H: kernel/dbgio/devices/vdp2.c), and a back
+	// screen table is a word where the program puts it, often a bank's last (7FFFEH in liblayer2d's tests).
+	// A bank kept whole holds nothing.
+	uint32_t reserved[PLANE_BANKS_BANKS];
 } plane_banks_screens_t;
 
 typedef struct plane_banks_plan {
@@ -95,7 +101,7 @@ typedef enum plane_banks_lack {
 	PLANE_BANKS_LACK_SETTING,
 	// Another screen's colours (p. 61) or reduction (Table 5.2, p. 130) take this one off the display.
 	PLANE_BANKS_LACK_DISPLAY,
-	// This screen's data fits in no bank beside the screens before it.
+	// This screen's data fits in no bank beside the screens before it and the bytes the program keeps.
 	PLANE_BANKS_LACK_SPACE,
 	// The banks have no timings left for this screen's reads beside the screens before it (Tables 3.2 to
 	// 3.4, Figures 3.3 and 3.5).

@@ -6,7 +6,7 @@
 #               formula (section 6.1, pp. 144-147); the table's words from it. It never looks at an emulator's output.
 # Version:      0.1.0
 # Created:      24-11-2026
-# Modified:     24-11-2026
+# Modified:     26-11-2026
 # Author:       Sebastian Toyos
 
 import math
@@ -61,8 +61,16 @@ ONE = 0x10000
 TURN = 65536
 # gamemath's sine table: 1024 steps a turn (fix16_trig.c), the angle_t's top 10 bits.
 SINE_STEPS = 1024
-# The tile sets (make_scenes.py): tile t of set 0 is all code t, of set 1 all code 16 + 9 t.
-DOT_BITS = {0: 4, 1: 8}
+# The tile sets (make_scenes.py): tile t of sets 0 and 2 is all code t, of set 1 all code 16 + 9 t.
+DOT_BITS = {0: 4, 1: 8, 2: 4}
+# The rows around a table change between lines that are left undecided: where in the line the chip reads the
+# table, and which line the SCU's timer 0 counts first, are not in the manuals (rotation_plane.h, #131).
+CHANGE_ROWS = 2
+# RPRCTL RAXSTRE (p. 157); KTCTL RAKLCE (p. 168).
+RPRCTL_XSTRE, KTCTL_KLCE = 0x1, 0x10
+# The line colour screen's colour RAM address: bits 10-7 from its table, 6-0 from a 2-word coefficient (Figure 6.7,
+# p. 165; Figure 7.3, p. 173). //? p. 164 is missing from our copy: the split is Mednafen's (docs/decisions.md).
+LC_HIGH_MASK, LC_LOW_MASK = 0x780, 0x7F
 
 
 def parse_scenes(path):
@@ -134,8 +142,8 @@ def screens(scene, n):
 		return {"map": m, "w": w, "h": h, "over": g("OVER"), "over_cell": g("OVER_CELL")}
 
 	def tileset(t):
-		return {"tileset": t, "colours": 16 if t == 0 else 256, "big": t == 1,
-			"tiles": scene["tiles%d" % t], "tile_count": scene["TILES%d_COUNT" % t],
+		return {"tileset": t, "colours": 256 if t == 1 else 16, "big": t == 1,
+			"tiles": scene["tiles%d" % (1 if t == 1 else 0)], "tile_count": scene["TILES%d_COUNT" % t],
 			"palettes": scene["pal%d" % t], "palette_count": scene["PAL%d_COUNT" % t]}
 
 	r0 = tileset(_get(scene, n, "R0_TILESET"))
@@ -302,19 +310,35 @@ def table_fields(scene, n, p, lay):
 	return f, words, pts, v
 
 
+def line_colour_data(scene, n, line):
+	"""The 7-bit line colour screen data main.c gives line V's coefficient: (V x STEP) mod 128 (make_scenes.py)."""
+	if not _get(scene, n, "LINES_ON"):
+		return 0
+	return (line * _get(scene, n, "LINES_STEP")) % scene["LINE_COLOURS"]
+
+
 def coefficients(scene, n, p, height):
 	"""A floor's coefficients a line (rotation_plane.h): MSB on and above the horizon, k = h / (V - horizon) below,
-	as 2-word coefficient words and their values."""
+	the line colour data in bits 30-24, as 2-word coefficient words and their values."""
 	v = view_of(scene, n, "AB"[p])
 	out = []
 	for line in range(height):
+		lc = line_colour_data(scene, n, line) << 24
 		if line <= v["floor"]["horizon"]:
-			out.append((COEF_MSB, None))
+			out.append((COEF_MSB | lc, None))
 		else:
 			k = v["floor"]["height"] / (line - v["floor"]["horizon"])
 			w = _field(k, COEF_K_MASK)
-			out.append((w, _signed(w, COEF_K_MASK) / ONE))
+			out.append((w | lc, _signed(w, COEF_K_MASK) / ONE))
 	return out
+
+
+def start_x(scene, n, p, line):
+	"""Xst as line V reads it (#131): CHANGE_XST from CHANGE_LINE down when parameter A reads it again a line
+	(RPRCTL RAXSTRE, p. 157), else the frame's first read, 0."""
+	if p == 0 and _get(scene, n, "REREAD_X") and line >= _get(scene, n, "CHANGE_LINE"):
+		return _get(scene, n, "CHANGE_XST") / ONE
+	return 0.0
 
 
 def register_checks(scene, n):
@@ -386,11 +410,11 @@ def register_checks(scene, n):
 		for p in params(s):
 			v = view_of(scene, n, "AB"[p])
 			if v is not None and v["floor"]:
-				ktctl |= 0x01 << (8 * p)
+				ktctl |= (0x01 | (KTCTL_KLCE if _get(scene, n, "LINES_ON") else 0)) << (8 * p)
 				ktaof |= (((lay["coef"][p] // 4) >> 16) & 0x7) << (8 * p)
 	out.append(("PLSZ", REG["PLSZ"], plsz, 0xFF00))
 	out.append(("MPOFR", REG["MPOFR"], mpofr, mpofr_mask))
-	out.append(("RPRCTL", REG["RPRCTL"], 0, 0x0707))
+	out.append(("RPRCTL", REG["RPRCTL"], RPRCTL_XSTRE if _get(scene, n, "REREAD_X") else 0, 0x0707))
 	out.append(("KTCTL", REG["KTCTL"], ktctl, 0x1F1F))
 	out.append(("KTAOF", REG["KTAOF"], ktaof, 0x0707))
 	out.append(("RPTAU", REG["RPTAU"], (lay["table"] >> 17) & 0x7, 0x7))
@@ -430,6 +454,10 @@ def memory_checks(scene, n):
 		data = b"".join((w & 0x7FFF).to_bytes(2, "big") for w in pals)
 		out.append({"name": "colour RAM %s palettes" % who, "space": "cram", "offset": L["cram_region"] * 2,
 			"expected": data, "mask": b"\x7f\xff" * len(pals)})
+	if _get(scene, n, "LINES_ON"):
+		data = b"".join((w & 0x7FFF).to_bytes(2, "big") for w in scene["pal_lines"])
+		out.append({"name": "colour RAM line colours", "space": "cram", "offset": scene["LINE_CRAM"] * 2,
+			"expected": data, "mask": b"\x7f\xff" * len(scene["pal_lines"])})
 	return out
 
 
@@ -454,6 +482,9 @@ def table_checks(scene, n, vram, height):
 			g = _signed(got, mask) if name != "KAst" else got
 			e = _signed(words[name], mask) if name != "KAst" else words[name]
 			step = (mask & -mask)
+			if name == "Xst" and p == 0 and _get(scene, n, "REREAD_X"):
+				# Moved between lines (#131): the dump has whichever start the frame left.
+				e = g if g in (0, _field(_get(scene, n, "CHANGE_XST") / ONE, mask)) else e
 			if abs(g - e) > step:
 				fails.append("FAIL rotation table %s %s: got %.6f, expected %.6f (one step %.6f)"
 					% ("AB"[p], name, g / ONE, e / ONE, step / ONE))
@@ -483,7 +514,7 @@ def _rgb555(word):
 def _cell_colour(s, L, c):
 	"""A tile's colour (every tile is one code), or None for the transparent code (p. 57)."""
 	tile, palette = c & 0xFFFF, (c >> 16) & 0xFF
-	code = tile if s["tileset"] == 0 else 16 + 9 * tile
+	code = 16 + 9 * tile if s["tileset"] == 1 else tile
 	if code == 0:
 		return None
 	size = 16 if s["colours"] == 16 else 256
@@ -495,9 +526,10 @@ def _edge_distance(value, period):
 	return min(r, period - r)
 
 
-def _plane_point(f, kx, ky, H, V):
-	"""Section 6.1 (pp. 145-147): X = kx (Xsp + dX H) + Xp, Y = ky (Ysp + dY H) + Yp."""
-	sx = f["Xst"] + f["dXst"] * V
+def _plane_point(f, kx, ky, H, V, xst=None):
+	"""Section 6.1 (pp. 145-147): X = kx (Xsp + dX H) + Xp, Y = ky (Ysp + dY H) + Yp; xst, the line's Xst when it
+	isn't the table's."""
+	sx = (f["Xst"] if xst is None else xst) + f["dXst"] * V
 	sy = f["Yst"] + f["dYst"] * V
 	sz = f["Zst"]
 	xsp = f["A"] * (sx - f["Px"]) + f["B"] * (sy - f["Py"]) + f["C"] * (sz - f["Pz"])
@@ -563,7 +595,7 @@ def _screen_dot(scene, n, s, L, fields, coefs, H, V):
 			# MSB at 1 and no switch to B: transparent (Table 6.4).
 			return True, None
 		kx = ky = k
-	X, Y, err = _plane_point(f, kx, ky, H, V)
+	X, Y, err = _plane_point(f, kx, ky, H, V, start_x(scene, n, p, V))
 	return _dot(scene, s, L, p, X, Y, err)
 
 
@@ -583,17 +615,29 @@ def frame(scene, n):
 				coefs[p] = coefficients(scene, n, p, height)
 	back = (scene["BACK_R"], scene["BACK_G"], scene["BACK_B"])
 	order = sorted((s for s in ss if s is not None), key=lambda s: -s["priority"])
+	change = _get(scene, n, "CHANGE_LINE") if _get(scene, n, "REREAD_X") else None
 	rows = []
 	for V in range(height):
 		row = []
+		# The line colour (#131): the line colour screen under RBG0, its entry's bits 10-7 and the coefficient's
+		# 6-0 (KTCTL RAKLCE), added as it is (CCCTL CCMD 1, R0CCEN), saturated (p. 235: any sum above FFH is
+		# clamped to FFH).
+		line = None
+		if _get(scene, n, "LINES_ON"):
+			address = (scene["LINE_CRAM"] & LC_HIGH_MASK) | (line_colour_data(scene, n, V) & LC_LOW_MASK)
+			line = _rgb555(scene["pal_lines"][address - scene["LINE_CRAM"]])
 		for H in range(width):
 			colour, decided = back, True
+			if change is not None and abs(V - change) <= CHANGE_ROWS:
+				decided = False
 			for s in order:
 				ok, c = _screen_dot(scene, n, s, lay["screens"][s["screen"]], fields, coefs, H, V)
 				if not ok:
 					decided = False
 					break
 				if c is not None:
+					if line is not None and s["screen"] == 0:
+						c = tuple(min(31, a + b) for a, b in zip(c, line))
 					colour = c
 					break
 			row.append(colour if decided else None)

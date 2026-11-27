@@ -4,7 +4,7 @@
 #               placing that scene's planes must leave; it never looks at any emulator output.
 # Version:      0.1.0
 # Created:      23-11-2026
-# Modified:     23-11-2026
+# Modified:     26-11-2026
 # Author:       Sebastian Toyos
 
 import os
@@ -31,7 +31,23 @@ REG = {
 	"ZMXIN1": 0x88, "ZMXDN1": 0x8A, "ZMYIN1": 0x8C, "ZMYDN1": 0x8E,
 	"SCXN2": 0x90, "SCYN2": 0x92, "SCXN3": 0x94, "SCYN3": 0x96,
 	"CRAOFA": 0xE4, "PRINA": 0xF8, "PRINB": 0xFA,
+	# #125: MZCTL, ZMCTL, SCRCTL, VCSTA, LSTA0, LSTA1.
+	"MZCTL": 0x22, "ZMCTL": 0x98, "SCRCTL": 0x9A, "VCSTAU": 0x9C, "VCSTAL": 0x9E,
+	"LSTA0U": 0xA0, "LSTA0L": 0xA2, "LSTA1U": 0xA4, "LSTA1L": 0xA6,
 }
+
+# #125. A line scroll table's fields and a vertical cell scroll value (Figures 5.4 and 5.7, pp. 132-135): a scroll,
+# 11 integer bits and 8 of fraction; an increment, 3 and 8; as 16.16 words. A column is 8 dots (p. 134), a table
+# line's room in the layer three fields (scroll_plane.h). The bank of the line scroll tables: the test's config.
+LINE_SCROLL_MASK = 0x07FFFF00
+LINE_ZOOM_MASK = 0x0007FF00
+COLUMN_DOTS = 8
+LINE_ROOM = 12
+LINES_BANK = 3
+# ZMCTL (p. 129): NBG0 bits 1-0, NBG1 9-8; 01 up to 1/2, 10 up to 1/4.
+ZMCTL_CODE = {1: 0, 2: 1, 4: 2}
+# TVMD LSMD (bits 7-6, p. 16) by the scene's interlace (0 none, 1 single-density, 2 double-density).
+LSMD = {0: 0, 1: 2, 2: 3}
 
 # VDP2 User's Manual (ST-058-R2), cycle pattern registers: lower and upper half of each bank's 8 slots.
 CYC = {"A0": ("CYCA0L", "CYCA0U"), "A1": ("CYCA1L", "CYCA1U"),
@@ -74,6 +90,20 @@ def parse_scenes(path):
 	scene = read_scene(path)
 	_consistency(scene)
 	return scene
+
+
+def lines_users(pls):
+	"""The screens with a line scroll table (#125): NBG0 and NBG1 alone take one."""
+	return [k for k in (0, 1) if pls[k] is not None and pls[k]["lines"] is not None]
+
+
+def kept(scene, n, pls):
+	"""The bytes the plan of scene n leaves at each bank's end (#179): the ones main.c gives the layer as
+	kept, B1's alone, and under them, in the lines bank, the line scroll tables (#125)."""
+	out = [0] * plane_banks.BANKS
+	out[plane_banks.BANKS - 1] = scene.get("S%d_RESERVED_B1" % n, 0)
+	out[LINES_BANK] += len(lines_users(pls)) * tv_height(scene, n) * LINE_ROOM
+	return tuple(out)
 
 
 def _scene_count(scene):
@@ -192,6 +222,16 @@ def planes(scene, n):
 			"palette_size": COLOURS_PAL_SIZE[colours],
 			"palettes": list(scene.get("s%d_nbg%d_palettes" % (n, k), [])),
 		}
+		# #125: the reduction, the fixed increments, the line scroll table and the vertical cell scroll values.
+		p["reduction"] = max(1, scene.get(prefix + "REDUCTION", 0))
+		p["zoom_x"] = scene.get(prefix + "ZOOM_X", 65536)
+		p["zoom_y"] = scene.get(prefix + "ZOOM_Y", 65536)
+		p["lines"] = None
+		if scene.get(prefix + "LINES", 0):
+			t = "s%d_nbg%d_lines_" % (n, k)
+			p["lines"] = {"interval": scene[prefix + "LINES_INTERVAL"], "count": scene[prefix + "LINES_COUNT"],
+				"x": scene.get(t + "x"), "y": scene.get(t + "y"), "zoom": scene.get(t + "zoom")}
+		p["columns"] = scene.get("s%d_nbg%d_columns" % (n, k)) if scene.get(prefix + "COLUMNS", 0) else None
 		if kind == 1:
 			p["big"] = bool(scene[prefix + "BIG"])
 			p["tile_dots"] = TILE_DOTS_BIG if p["big"] else TILE_DOTS_SMALL
@@ -307,17 +347,17 @@ def layout(scene, n):
 				page_size = page_tiles * page_tiles * word_bytes
 				cg_size = p["tile_count"] * tile_bytes
 				sc_screens.append(plane_banks.screen(
-					on=True, colours=p["colours"], reduction=1,
+					on=True, colours=p["colours"], reduction=p["reduction"], vcs=p["columns"] is not None,
 					pn_size=page_size, cg_size=cg_size,
 					pn_bank=p["pn_bank"], cg_bank=p["cg_bank"]))
 			else:
 				bw, bh = bitmap_size(p)
 				cg_size = -(-bw * bh * p["bits"] // 8 // BITMAP_BANK_SIZE) * BITMAP_BANK_SIZE
 				sc_screens.append(plane_banks.screen(
-					on=True, bitmap=True, colours=p["colours"], reduction=1,
+					on=True, bitmap=True, colours=p["colours"], reduction=p["reduction"],
 					pn_size=0, cg_size=cg_size,
 					pn_bank=p["pn_bank"], cg_bank=p["cg_bank"]))
-		sc = plane_banks.screens(sc_screens)
+		sc = plane_banks.screens(sc_screens, vcs_size=columns_bytes(scene, pls), reserved=kept(scene, n, pls))
 		plan = plane_banks.plan_for(sc)
 		if plan is None:
 			raise ValueError("scene S%d: no bank plan for the planes" % n)
@@ -387,9 +427,9 @@ def layout(scene, n):
 				page_size = page_tiles * page_tiles * word_bytes
 				first_char = cg_addr[k] // CHAR_SIZE
 				screen_tiles_x = scene["TV_WIDTH"] // tile_dots + 1
-				screen_tiles_y = scene["TV_HEIGHT"] // tile_dots + 1
-				margin_x = (page_tiles - screen_tiles_x) // 2
-				margin_y = (page_tiles - screen_tiles_y) // 2
+				screen_tiles_y = tv_height(scene, n) // tile_dots + 1
+				margin_x = max(0, (page_tiles - screen_tiles_x) // 2)
+				margin_y = max(0, (page_tiles - screen_tiles_y) // 2)
 				cram_region = _cram_region(pls, k)
 				d = {
 					"pn_vram": pn_addr[k], "cg_vram": cg_addr[k], "cram_region": cram_region,
@@ -414,7 +454,65 @@ def layout(scene, n):
 					"bitmap_w": bw, "bitmap_h": bh,
 				})
 		if not changed:
-			return {"plan": plan, "nbg": nbg}
+			# #125: the vertical cell scroll table after the tile sets in its bank; the line scroll tables at the
+			# end of the lines bank, under its reserved bytes, NBG0's then NBG1's (scroll_plane.h).
+			columns_vram = None
+			if columns_bytes(scene, pls):
+				b = plan["bank"][("vcs", None)]
+				columns_vram = b * plane_banks.BANK_SIZE + bank_off[b]
+			lines_vram = [None, None]
+			users = lines_users(pls)
+			at = (LINES_BANK + 1) * plane_banks.BANK_SIZE - scene.get("S%d_RESERVED_B1" % n, 0) - \
+				len(users) * tv_height(scene, n) * LINE_ROOM
+			for k in users:
+				lines_vram[k] = at
+				at += tv_height(scene, n) * LINE_ROOM
+			return {"plan": plan, "nbg": nbg, "columns_vram": columns_vram, "lines_vram": lines_vram}
+
+
+def tv_height(scene, n):
+	"""The scene's display lines: 448 in double-density interlace (#125), else the file's TV_HEIGHT."""
+	return scene.get("S%d_TV_HEIGHT" % n, scene["TV_HEIGHT"])
+
+
+def interlace(scene, n):
+	return scene.get("S%d_INTERLACE" % n, 0)
+
+
+def columns(scene):
+	"""Vertical cell scroll columns: a cell of 8 dots each, width / 8 + 1 (scroll_plane.h)."""
+	return scene["TV_WIDTH"] // COLUMN_DOTS + 1
+
+
+def columns_bytes(scene, pls):
+	users = [k for k in (0, 1) if pls[k] is not None and pls[k]["columns"] is not None]
+	return len(users) * columns(scene) * 4
+
+
+def line_period(scene, n, p):
+	"""Display lines a line scroll table line covers (NxLSS, p. 137): 1 << interval, twice that in single-density
+	interlace."""
+	return (2 if interlace(scene, n) == 1 else 1) << p["lines"]["interval"]
+
+
+def lines_words(p):
+	"""The line scroll table's 32-bit words, its fields in the order of Figure 5.5 (p. 133)."""
+	ls = p["lines"]
+	out = []
+	for i in range(ls["count"]):
+		if ls["x"] is not None:
+			out.append(ls["x"][i] & LINE_SCROLL_MASK)
+		if ls["y"] is not None:
+			out.append(ls["y"][i] & LINE_SCROLL_MASK)
+		if ls["zoom"] is not None:
+			out.append(ls["zoom"][i] & LINE_ZOOM_MASK)
+	return out
+
+
+def columns_words(scene, pls):
+	"""The vertical cell scroll table's words: a column's NBG0 value then NBG1's when both take it."""
+	users = [k for k in (0, 1) if pls[k] is not None and pls[k]["columns"] is not None]
+	return [pls[k]["columns"][c] & LINE_SCROLL_MASK for c in range(columns(scene)) for k in users]
 
 
 def _cram_region(pls, k):
@@ -569,7 +667,7 @@ def register_checks(scene, n):
 
 	# TVMD: DISP bit 15, HRESO/VRESO for 320 x 224 (0) under 0x00F7.
 	out.append(("TVMD", REG["TVMD"], 0x8000, 0x8000))
-	out.append(("TVMD", REG["TVMD"], 0, 0x00F7))
+	out.append(("TVMD", REG["TVMD"], LSMD[interlace(scene, n)] << 6, 0x00F7))
 	# RAMCTL: CRMD bits 13-12 = the scene's colour RAM mode (p. 43), VRAMD bit 8 = 1, VRBMD bit 9 = 1 (p. 45).
 	out.append(("RAMCTL", REG["RAMCTL"], scene["CRAM_MODE"] << 12 | 0x0300, 0x3300))
 	# BGON: NxON bit n for the planes, 0 for the others; NxTPON bit 8+n = OPAQUE.
@@ -668,10 +766,11 @@ def register_checks(scene, n):
 		out.append(("SCXDN%d" % k, REG["SCXDN%d" % k], sxd, 0xFF00))
 		out.append(("SCYIN%d" % k, REG["SCYIN%d" % k], syi, 0x07FF))
 		out.append(("SCYDN%d" % k, REG["SCYDN%d" % k], syd, 0xFF00))
-		out.append(("ZMXIN%d" % k, REG["ZMXIN%d" % k], 1, 0x0007))
-		out.append(("ZMXDN%d" % k, REG["ZMXDN%d" % k], 0, 0xFF00))
-		out.append(("ZMYIN%d" % k, REG["ZMYIN%d" % k], 1, 0x0007))
-		out.append(("ZMYDN%d" % k, REG["ZMYDN%d" % k], 0, 0xFF00))
+		zx, zy = p["zoom_x"], p["zoom_y"]
+		out.append(("ZMXIN%d" % k, REG["ZMXIN%d" % k], (zx >> 16) & 0x7, 0x0007))
+		out.append(("ZMXDN%d" % k, REG["ZMXDN%d" % k], zx & 0xFF00, 0xFF00))
+		out.append(("ZMYIN%d" % k, REG["ZMYIN%d" % k], (zy >> 16) & 0x7, 0x0007))
+		out.append(("ZMYDN%d" % k, REG["ZMYDN%d" % k], zy & 0xFF00, 0xFF00))
 	for k in (2, 3):
 		p = pls[k]
 		if p is None:
@@ -710,6 +809,33 @@ def register_checks(scene, n):
 			prinb_mask |= 0x7 << shift
 	out.append(("PRINA", REG["PRINA"], prina, prina_mask))
 	out.append(("PRINB", REG["PRINB"], prinb, prinb_mask))
+	# #125: ZMCTL (p. 129), SCRCTL (p. 137), LSTA (p. 140), VCSTA (p. 141, the address halved), MZCTL (p. 118).
+	zmctl, zmctl_mask, scrctl, scrctl_mask = 0, 0, 0, 0
+	for k in (0, 1):
+		p = pls[k]
+		if p is None:
+			continue
+		zmctl |= ZMCTL_CODE[p["reduction"]] << (8 * k)
+		zmctl_mask |= 0x3 << (8 * k)
+		bits = 1 if p["columns"] is not None else 0
+		ls = p["lines"]
+		if ls is not None:
+			bits |= (2 if ls["x"] is not None else 0) | (4 if ls["y"] is not None else 0) | \
+				(8 if ls["zoom"] is not None else 0) | (ls["interval"] << 4)
+			addr = lay["lines_vram"][k]
+			out.append(("LSTA%dU" % k, REG["LSTA%dU" % k], (addr >> 17) & 0x7, 0x0007))
+			out.append(("LSTA%dL" % k, REG["LSTA%dL" % k], (addr >> 1) & 0xFFFE, 0xFFFE))
+		scrctl |= bits << (8 * k)
+		scrctl_mask |= 0x3F << (8 * k)
+	out.append(("ZMCTL", REG["ZMCTL"], zmctl, zmctl_mask))
+	out.append(("SCRCTL", REG["SCRCTL"], scrctl, scrctl_mask))
+	if lay["columns_vram"] is not None:
+		out.append(("VCSTAU", REG["VCSTAU"], (lay["columns_vram"] >> 17) & 0x7, 0x0007))
+		out.append(("VCSTAL", REG["VCSTAL"], (lay["columns_vram"] >> 1) & 0xFFFE, 0xFFFE))
+	mask = scene.get("S%d_MOSAIC_MASK" % n, 0)
+	if mask:
+		mz = mask | ((scene["S%d_MOSAIC_H" % n] - 1) << 8) | ((scene["S%d_MOSAIC_V" % n] - 1) << 12)
+		out.append(("MZCTL", REG["MZCTL"], mz, 0xFF1F))
 	return out
 
 
@@ -743,6 +869,17 @@ def memory_checks(scene, n):
 			data = b"".join((w & 0x7FFF).to_bytes(2, "big") for w in pals)
 			out.append({"name": "colour RAM NBG%d palettes" % k, "space": "cram",
 				"offset": nbg[k]["cram_region"] * 2, "expected": data, "mask": b"\x7f\xff" * len(pals)})
+	# #125: the line scroll tables and the vertical cell scroll table.
+	for k in (0, 1):
+		p = pls[k]
+		if p is not None and p["lines"] is not None:
+			data = b"".join(w.to_bytes(4, "big") for w in lines_words(p))
+			out.append({"name": "VDP2 VRAM NBG%d line scroll table" % k, "space": "vdp2-vram",
+				"offset": lay["lines_vram"][k], "expected": data, "mask": b"\xff" * len(data)})
+	if lay["columns_vram"] is not None:
+		data = b"".join(w.to_bytes(4, "big") for w in columns_words(scene, pls))
+		out.append({"name": "VDP2 VRAM vertical cell scroll table", "space": "vdp2-vram",
+			"offset": lay["columns_vram"], "expected": data, "mask": b"\xff" * len(data)})
 	# Back colour, unless a bit map covers its table (scene 4's 16,770,000 colours take all of VRAM): then the bit
 	# map's check holds that word.
 	covered = any(pls[k] is not None and pls[k]["kind"] == "bitmap" and
@@ -774,17 +911,17 @@ def cycle_check(scene, n, regs):
 			page_size = page_tiles * page_tiles * word_bytes
 			cg_size = p["tile_count"] * tile_bytes
 			sc_screens.append(plane_banks.screen(
-				on=True, colours=p["colours"], reduction=1,
+				on=True, colours=p["colours"], reduction=p["reduction"], vcs=p["columns"] is not None,
 				pn_size=page_size, cg_size=cg_size,
 				pn_bank=p["pn_bank"], cg_bank=p["cg_bank"]))
 		else:
 			bw, bh = bitmap_size(p)
 			cg_size = -(-bw * bh * p["bits"] // 8 // BITMAP_BANK_SIZE) * BITMAP_BANK_SIZE
 			sc_screens.append(plane_banks.screen(
-				on=True, bitmap=True, colours=p["colours"], reduction=1,
+				on=True, bitmap=True, colours=p["colours"], reduction=p["reduction"],
 				pn_size=0, cg_size=cg_size,
 				pn_bank=p["pn_bank"], cg_bank=p["cg_bank"]))
-	sc = plane_banks.screens(sc_screens)
+	sc = plane_banks.screens(sc_screens, vcs_size=columns_bytes(scene, pls), reserved=kept(scene, n, pls))
 	words = [int.from_bytes(regs[REG[CYC[b][0]]:REG[CYC[b][0]] + 4], "big") for b in plane_banks.BANK_NAMES]
 	faults = plane_banks.check(sc, {"bank": lay["plan"]["bank"], "slots": plane_banks.slots_of(words)})
 	return ("VDP2 cycle patterns (%s)" % " ".join("%08X" % w for w in words),

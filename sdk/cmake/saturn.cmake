@@ -5,9 +5,9 @@
 #               BUILTIN_ASSETS (bin2o) links them; saturn_add_program(): the same program stopped at
 #               its binary, as build.post.bin.mk stops; both take a program's own specs and linker
 #               script (SH_SPECS); saturn_add_asset(): a source asset the build converts into the program.
-# Version:      0.7.0
+# Version:      0.8.0
 # Created:      17-11-2026
-# Modified:     24-11-2026
+# Modified:     26-11-2026
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -21,7 +21,8 @@
 #
 #   saturn_add_disc(<name>
 #   	SOURCES <files>...                # required
-#   	[FILES <files>...]                # more files for the disc's root (8.3 names)
+#   	[FILES <files>...]                # more files for the disc's root
+#   	[FOLDERS <folders>...]            # folders put in the disc's root by their names, all they hold (#195)
 #   	[AUDIO_TRACKS <files>...]         # the audio tracks, 2 on, in this order (#177)
 #   	[BUILTIN_ASSETS <file> <symbol>...]   # files linked as they are, between <symbol> and <symbol>_end (#89)
 #   	[LIBRARIES <names>...]            # Janus's optional libraries: tga bcl mic3d fiber menu
@@ -472,7 +473,7 @@ endfunction()
 function(saturn_add_disc name)
 	cmake_parse_arguments(PARSE_ARGV 1 arg ""
 		"LINKER_SCRIPT;IP_TITLE;IP_PRODUCT_ID;IP_VERSION;IP_RELEASE_DATE;IP_AREAS;IP_PERIPHERALS;IP_MASTER_STACK_ADDR;IP_SLAVE_STACK_ADDR;IP_1ST_READ_ADDR;IP_1ST_READ_SIZE"
-		"SOURCES;FILES;LIBRARIES;BUILTIN_ASSETS;SPECS;AUDIO_TRACKS")
+		"SOURCES;FILES;FOLDERS;LIBRARIES;BUILTIN_ASSETS;SPECS;AUDIO_TRACKS")
 	if(arg_UNPARSED_ARGUMENTS)
 		message(FATAL_ERROR "saturn_add_disc(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
 	endif()
@@ -541,7 +542,8 @@ function(saturn_add_disc name)
 		VERBATIM)
 
 	# d. The disc's root (build.post.iso-cue.mk): the binary as A.BIN, the program's files, and ABS.TXT,
-	# BIB.TXT and CPY.TXT holding "empty" when the program brings none (the PVD names them).
+	# BIB.TXT and CPY.TXT holding "empty" when the program brings none (the PVD names them). Any name goes:
+	# satdisc puts those that aren't 8.3 in a Joliet tree (#195), where the program's fopen finds them.
 	set(_files "")
 	set(_names "")
 	foreach(_file IN LISTS arg_FILES)
@@ -549,6 +551,25 @@ function(saturn_add_disc name)
 		get_filename_component(_fname "${_file}" NAME)
 		list(APPEND _files "${_file}")
 		list(APPEND _names "${_fname}")
+	endforeach()
+	# The folders (#195): each goes in the root under its own name with everything in it, so a program reads
+	# "<folder>/<path>" as it would on the PC from the folder that holds it. Their files are the copy's
+	# dependencies, globbed again at each build so a file added there is seen.
+	set(_folder_commands "")
+	set(_folder_files "")
+	foreach(_folder IN LISTS arg_FOLDERS)
+		get_filename_component(_folder "${_folder}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+		get_filename_component(_fname "${_folder}" NAME)
+		if(NOT IS_DIRECTORY "${_folder}")
+			message(FATAL_ERROR "saturn_add_disc(${name}): FOLDERS: ${_folder} is not a folder")
+		endif()
+		if(_fname IN_LIST _names)
+			message(FATAL_ERROR "saturn_add_disc(${name}): FOLDERS: '${_fname}' twice in the disc's root")
+		endif()
+		list(APPEND _names "${_fname}")
+		file(GLOB_RECURSE _in_folder CONFIGURE_DEPENDS "${_folder}/*")
+		list(APPEND _folder_files ${_in_folder})
+		list(APPEND _folder_commands COMMAND "${CMAKE_COMMAND}" -E copy_directory "${_folder}" "${_cd_dir}/${_fname}")
 	endforeach()
 	foreach(_txt IN ITEMS ABS.TXT BIB.TXT CPY.TXT)
 		if(NOT _txt IN_LIST _names)
@@ -562,7 +583,8 @@ function(saturn_add_disc name)
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${_cd_dir}"
 		COMMAND "${CMAKE_COMMAND}" -E copy "${_bin}" "${_cd_dir}/A.BIN"
 		COMMAND "${CMAKE_COMMAND}" -E copy ${_files} "${_cd_dir}"
-		DEPENDS "${_bin}" ${_files}
+		${_folder_commands}
+		DEPENDS "${_bin}" ${_files} ${_folder_files}
 		COMMENT "Disc folder of ${name}"
 		VERBATIM)
 

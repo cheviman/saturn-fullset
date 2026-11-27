@@ -3,6 +3,7 @@
 LIB_SRCS:= \
 	vram_pool.c \
 	sprite_vram.c \
+	sprite_format.c \
 	draw_list.c \
 	fade.c \
 	window.c \
@@ -16,6 +17,7 @@ LIB_SRCS:= \
 INSTALL_HEADER_FILES:= \
 	./:vram_pool.h:./layer2d/ \
 	./:sprite_vram.h:./layer2d/ \
+	./:sprite_format.h:./layer2d/ \
 	./:draw_list.h:./layer2d/ \
 	./:fade.h:./layer2d/ \
 	./:window.h:./layer2d/ \
