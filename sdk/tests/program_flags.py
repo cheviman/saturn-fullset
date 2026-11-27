@@ -3,9 +3,9 @@
 Name:         program_flags.py
 Description:  A program's own -O is the one in effect, with nothing of Janus's after it on its compile line,
               and a program that sets none still gets Janus's Release (or Debug) flags.
-Version:      0.1.0
+Version:      0.1.1
 Created:      20-11-2026
-Modified:     26-11-2026
+Modified:     27-11-2026
 Author:       Sebastian Toyos
 
 Why it checks the compile line: CMake writes a target's own compile options before those its dependencies'
@@ -149,7 +149,10 @@ def main():
 			"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],
 			"-DSATURN_BUILD_SAMPLES=OFF",
 			"-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"]
-		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN"):
+		# LIBYAUL_IP_DIR: a git worktree has no libyaul submodule, so its reference is configured with the main checkout's
+		# IP blobs, and the project's sdk must look there too (#225).
+		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN",
+				"LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
 
