@@ -3,9 +3,10 @@ Name:         song_reference.py
 Description:  The reference of the sequence test (#107): reads a Standard MIDI File and its SoundFont 2 by itself and
               works out what each note asks the SCSP for: its time through the tempo map, the zones its channel's
               bank and program, its key and its velocity play, and for each zone the rate the slot plays the sample
-              at, its TL, its DIPAN, its loop and the points it plays. song_analysis.py checks the emulator's record
-              against it.
-Version:      0.1.0
+              at, its TL, its DIPAN, its loop and the points it plays; and what changes a note while it sounds
+              (#203): the pitch bends (their range by RPN 0), volume, expression and pan changes it gets, and the
+              sustain pedal's release as its end. song_analysis.py checks the emulator's record against it.
+Version:      0.2.0
 Created:      25-11-2026
 Modified:     26-11-2026
 Author:       Sebastian Toyos
@@ -513,8 +514,42 @@ def _dipan(p):
 	return 0
 
 
+# What changes a sounding note (#203, MIDI 1.0 and General MIDI): RPN select (101 the MSB, 100 the LSB, 7 bits each),
+# data entry (6 the MSB, 38 the LSB) for the selected RPN, RPN 0 the pitch bend's range (its MSB the semitones, its LSB
+# the cents; 2 semitones until it is set, General MIDI's), 0x3FFF no RPN; the sustain pedal (64), down from 64 on; the
+# bend 14 bits, 8192 the centre.
+CC_DATA_ENTRY_MSB, CC_DATA_ENTRY_LSB, CC_SUSTAIN, CC_RPN_LSB, CC_RPN_MSB = 6, 38, 64, 100, 101
+RPN_BITS = 7
+RPN_LOW_MASK = (1 << RPN_BITS) - 1
+RPN_PITCH_BEND_RANGE = 0
+RPN_NONE = 0x3FFF
+SUSTAIN_DOWN = 64
+BEND_CENTRE = 8192
+BEND_SEMITONES_DEFAULT = 2
+CENTS_SEMITONE = 100
+# OCT is 4-bit two's complement, -8 to 7, and FNS 10 bits, 1024 steps in the octave (ST-077-R2 p. 73).
+OCT_MIN, OCT_MAX = -8, 7
+FNS_ONE = 1024
+
+
+def _slot_word(ratio):
+	"""The slot's (OCT, FNS) for a rate ratio (ST-077-R2 p. 73: 2^OCT * (1024 + FNS) / 1024), FNS rounded half to even,
+	OCT clamped to its range: a change is written only when this differs (#203)."""
+	oct_ = math.floor(math.log2(ratio))
+	fns = round((ratio / 2 ** oct_ - 1) * FNS_ONE)
+	if fns == FNS_ONE:
+		oct_, fns = oct_ + 1, 0
+	if oct_ < OCT_MIN:
+		return OCT_MIN, 0
+	if oct_ > OCT_MAX:
+		return OCT_MAX, FNS_ONE - 1
+	return oct_, fns
+
+
 def expected(mid_path, sf2_path):
-	"""What every note of the .mid asks the SCSP for, with the .sf2's zones: see the module's docstring."""
+	"""What every note of the .mid asks the SCSP for, with the .sf2's zones: see the module's docstring. And what
+	changes a note while it sounds (#203): "changes", every pitch bend, fade and pan as it reaches each (note, zone)
+	then sounding, in the order they come."""
 	smf = read_smf(mid_path)
 	sf2 = read_sf2(sf2_path)
 	ppq = smf["ppq"]
@@ -533,6 +568,20 @@ def expected(mid_path, sf2_path):
 		t0, us, tp = [s for s in segments if s[0] <= tick][-1]
 		return Fraction((us + (tick - t0) * tp) * SCSP_RATE, ppq * MICROSECONDS)
 
+	def gain_of(z, ch):
+		return (z["velocity"] / MIDI_MAX) ** 2 * (volume[ch] / MIDI_MAX) ** 2 * (expression[ch] / MIDI_MAX) ** 2 \
+			* 10 ** (-z["attenuation"] / CENTIBELS_PER_DECADE)
+
+	def place_of(z, ch):
+		return _dipan(z["pan"] / SF2_PAN_RANGE + (pan[ch] - PAN_CENTRE) / PAN_CENTRE)
+
+	def bend_of(ch):
+		return (bend[ch] - BEND_CENTRE) * (bend_semitones[ch] * CENTS_SEMITONE + bend_cents[ch]) / BEND_CENTRE
+
+	def ratio_of(z, ch):
+		cents = z["scale_tuning"] * (z["key"] - z["root_key"]) + z["tune"] + bend_of(ch)
+		return 2 ** (cents / CENTS_OCTAVE) * z["rate"] / SCSP_RATE
+
 	events = sorted(((e[0], ti, i, e) for ti, t in enumerate(smf["tracks"]) for i, e in enumerate(t)))
 	end_tick = max(e[0] for t in smf["tracks"] for e in t if e[1] == "end")
 	bank = [0] * 16
@@ -540,21 +589,76 @@ def expected(mid_path, sf2_path):
 	volume = [VOLUME_DEFAULT] * 16
 	expression = [EXPRESSION_DEFAULT] * 16
 	pan = [PAN_CENTRE] * 16
-	notes = []			# every note: [track, channel, key, velocity, on_tick, off_tick, entries]
+	bend = [BEND_CENTRE] * 16
+	bend_semitones = [BEND_SEMITONES_DEFAULT] * 16
+	bend_cents = [0] * 16
+	rpn = [RPN_NONE] * 16
+	sustain = [False] * 16
+	# every note: [track, channel, key, velocity, on_tick, off_tick, entries, held]; an entry is the dict that goes in
+	# "notes", made at the note-on so a change can point at it, with its zone and its current words.
+	notes = []
+	changes = []
 	unplayed = 0
+
+	def end(n, tick):
+		n[5] = tick
+		n[7] = False
+
+	def sounding(ch):
+		"""The entries of channel ch's notes still sounding: their key down or the pedal holding them."""
+		return [en for n in notes if n[1] == ch and n[5] is None for en in n[6]]
+
+	def pitch_changes(ch, tick):
+		for en in sounding(ch):
+			r = ratio_of(en["zone"], ch)
+			w = _slot_word(r)
+			if w != en["_word"]:
+				en["_word"] = w
+				changes.append({"note": en, "tick": tick, "time": time(tick), "kind": "pitch", "ratio": r})
+
+	def level_changes(ch, tick):
+		for en in sounding(ch):
+			tl, dipan = _tl(gain_of(en["zone"], ch)), place_of(en["zone"], ch)
+			if (tl, dipan) != en["_level"]:
+				en["_level"] = (tl, dipan)
+				changes.append({"note": en, "tick": tick, "time": time(tick), "kind": "level", "tl": tl, "dipan": dipan})
+
 	for tick, ti, _, e in events:
 		kind, ch, d1, d2 = e[1], e[2], e[3], e[4]
 		if kind == "program":
 			program[ch] = d1
+		elif kind == "pitch_bend":
+			bend[ch] = e[5]
+			pitch_changes(ch, tick)
 		elif kind == "control":
 			if d1 == CC_BANK:
 				bank[ch] = d2
-			elif d1 == CC_VOLUME:
-				volume[ch] = d2
-			elif d1 == CC_EXPRESSION:
-				expression[ch] = d2
-			elif d1 == CC_PAN:
-				pan[ch] = d2
+			elif d1 in (CC_VOLUME, CC_EXPRESSION, CC_PAN):
+				if d1 == CC_VOLUME:
+					volume[ch] = d2
+				elif d1 == CC_EXPRESSION:
+					expression[ch] = d2
+				else:
+					pan[ch] = d2
+				level_changes(ch, tick)
+			elif d1 == CC_RPN_MSB:
+				rpn[ch] = (rpn[ch] & RPN_LOW_MASK) | (d2 << RPN_BITS)
+			elif d1 == CC_RPN_LSB:
+				rpn[ch] = (rpn[ch] & ~RPN_LOW_MASK) | d2
+			elif d1 in (CC_DATA_ENTRY_MSB, CC_DATA_ENTRY_LSB) and rpn[ch] == RPN_PITCH_BEND_RANGE:
+				if d1 == CC_DATA_ENTRY_MSB:
+					bend_semitones[ch] = d2
+				else:
+					bend_cents[ch] = d2
+				pitch_changes(ch, tick)
+			elif d1 == CC_SUSTAIN:
+				down = d2 >= SUSTAIN_DOWN
+				if sustain[ch] and not down:
+					# The pedal's release ends the notes it held.
+					for n in notes:
+						if n[7] and n[1] == ch:
+							end(n, tick)
+				sustain[ch] = down
 		elif kind == "note_on":
 			b = PERCUSSION_BANK if ch == PERCUSSION_CHANNEL else bank[ch]
 			zs = zones(sf2, b, program[ch], d1, d2)
@@ -570,23 +674,34 @@ def expected(mid_path, sf2_path):
 				else:
 					data = points[z["start"]:z["end"]]
 					lsa, lea = 0, len(data) - 1
-				cents = z["scale_tuning"] * (z["key"] - z["root_key"]) + z["tune"]
-				gain = (z["velocity"] / MIDI_MAX) ** 2 * (volume[ch] / MIDI_MAX) ** 2 * (expression[ch] / MIDI_MAX) ** 2 \
-					* 10 ** (-z["attenuation"] / CENTIBELS_PER_DECADE)
-				entries.append({"zone": z, "ratio": 2 ** (cents / CENTS_OCTAVE) * z["rate"] / SCSP_RATE, "tl": _tl(gain),
-					"dipan": _dipan(z["pan"] / SF2_PAN_RANGE + (pan[ch] - PAN_CENTRE) / PAN_CENTRE), "loop": loop,
-					"data": data, "lsa": lsa, "lea": lea})
-			notes.append([ti, ch, d1, d2, tick, None, entries])
+				r = ratio_of(z, ch)
+				tl, dipan = _tl(gain_of(z, ch)), place_of(z, ch)
+				entries.append({"zone": z, "ratio": r, "tl": tl, "dipan": dipan, "loop": loop, "data": data, "lsa": lsa,
+					"lea": lea, "track": ti, "channel": ch, "key": d1, "velocity": d2, "on_tick": tick,
+					"on_time": time(tick), "_word": _slot_word(r), "_level": (tl, dipan)})
+			notes.append([ti, ch, d1, d2, tick, None, entries, False])
 		elif kind == "note_off":
+			# The earliest note of the same track, channel and key whose key is still down is released: it ends, or
+			# with the pedal down goes on, held, until the pedal's release (#203).
 			for n in notes:
-				if n[5] is None and n[0] == ti and n[1] == ch and n[2] == d1:
-					n[5] = tick
+				if n[5] is None and not n[7] and n[0] == ti and n[1] == ch and n[2] == d1:
+					if sustain[ch]:
+						n[7] = True
+					else:
+						end(n, tick)
 					break
 	out = []
-	for ti, ch, key, vel, on, off, entries in notes:
+	for ti, ch, key, vel, on, off, entries, held in notes:
 		off = end_tick if off is None else off
 		for en in entries:
-			out.append(dict(en, track=ti, channel=ch, key=key, velocity=vel, on_tick=on, off_tick=off, on_time=time(on),
-				off_time=time(off)))
+			en["off_tick"] = off
+			en["off_time"] = time(off)
+			del en["_word"], en["_level"]
+			out.append(en)
 	out.sort(key=lambda n: (n["on_time"], n["track"], n["key"]))
-	return {"ppq": ppq, "tracks": len(smf["tracks"]), "notes": out, "length": time(end_tick), "unplayed": unplayed}
+	# A change at the time its note ends doesn't reach it (the song format's rule, #203): at one time the key offs go
+	# first, so a voice another note takes then isn't changed, and the release is the fastest (#202), so a change
+	# then would not be heard.
+	changes = [c for c in changes if c["note"]["off_tick"] != c["tick"]]
+	return {"ppq": ppq, "tracks": len(smf["tracks"]), "notes": out, "length": time(end_tick), "unplayed": unplayed,
+		"changes": changes}

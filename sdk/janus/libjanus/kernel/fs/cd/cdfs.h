@@ -102,6 +102,20 @@ extern void cdfs_filelist_walk(cdfs_filelist_t *filelist,
 
 void cdfs_sector_read(sector_t sector, sector_buffer_t *sector_buffer);
 
+/* An entry cdfs_path_find() found (#195, cdfs_path.c). */
+typedef struct {
+    cdfs_entry_type_t type;
+    fad_t starting_fad;
+    uint32_t size;
+} cdfs_path_entry_t;
+
+/* Finds a file or folder by its path ('/' between names; "", "/" and "." are the root; ".." is not followed):
+ * through the disc's Joliet tree when it has one, by the names as they were in the build's folder, exactly; else
+ * through the ISO 9660 primary tree, by its Level 1 names without ";1" (and without the '.' of a name with no
+ * extension). Returns 0 and fills entry, or -ENOENT, -ENOTDIR, -ENAMETOOLONG or -EIO. Reads the sectors it needs
+ * with cd_block_sector_read(), into a buffer of its own. */
+extern int cdfs_path_find(const char *path, cdfs_path_entry_t *entry);
+
 __END_DECLS
 
 #endif /* _JANUS_KERNEL_FS_CDFS_H_ */

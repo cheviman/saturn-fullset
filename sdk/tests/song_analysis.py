@@ -5,10 +5,12 @@ Description:  The analysis of the sequence test (#107), which song.py runs: ever
               SCSP's key ons and offs (saturn_headless --scsp-keys, #200) within a tick of its time, with the pitch,
               level, place, loop and sample the files ask for, and key it off within a tick of its end; a tempo set
               while the song plays scales the times after it, and a track turned off has its sounding note keyed off
-              and none keyed on until it is on again.
-Version:      0.1.0
+              and none keyed on until it is on again. What changes a sounding note (#203): every pitch bend, fade and
+              pan the reference works out must reach the slot of its note in the tick it is due in (the record's
+              "set" lines), and no other change may.
+Version:      0.2.0
 Created:      25-11-2026
-Modified:     25-11-2026
+Modified:     26-11-2026
 Author:       Sebastian Toyos
 
 The reference is the .mid and the .sf2 read by song_reference.py, the SCSP's manual for the slot's words, and the
@@ -71,14 +73,18 @@ TRACK_LEAD = 1
 SENT = {1: 1, 2: 2, 3: 3, 4: 0}
 
 
+# --scsp-keys's kinds of line: a key on, a key off, and a sounding slot's pitch, level or place written (#203).
+KINDS = ("on", "off", "set")
+
+
 def parse_keys(text):
-	"""--scsp-keys's lines: frame, sample, on, slot and the 16 words."""
+	"""--scsp-keys's lines: frame, sample, kind (on, off or set), slot and the 16 words."""
 	out = []
 	for line in text.splitlines():
 		f = line.split()
-		if len(f) != 20:
-			raise ValueError("a --scsp-keys line of %d fields: %r" % (len(f), line))
-		out.append({"frame": int(f[0]), "sample": int(f[1]), "on": f[2] == "on", "slot": int(f[3]),
+		if len(f) != 20 or f[2] not in KINDS:
+			raise ValueError("a --scsp-keys line of %d fields, kind %r: %r" % (len(f), f[2] if len(f) > 2 else None, line))
+		out.append({"frame": int(f[0]), "sample": int(f[1]), "kind": f[2], "on": f[2] == "on", "slot": int(f[3]),
 			"words": [int(w, 16) for w in f[4:]]})
 	return out
 
@@ -101,15 +107,16 @@ def results_of(vram):
 
 
 def song_lines(keys, res):
-	"""The song's key ons (a slot of its voices keyed on with a sample inside the song's image) and the offs of
-	those slots after the first of them."""
+	"""The song's key ons (a slot of its voices keyed on with a sample inside the song's image), and the offs and the
+	sets (#203) of those slots from the first of them on."""
 	addr, size, voices = res[RES["song_addr"]], res[RES["song_size"]], res[RES["voices"]]
 	ons = [k for k in keys if k["on"] and k["slot"] < voices and addr <= decode(k["words"])["sa"] < addr + size]
 	if not ons:
-		return [], []
+		return [], [], []
 	first = ons[0]["sample"]
-	offs = [k for k in keys if not k["on"] and k["slot"] < voices and k["sample"] >= first]
-	return ons, offs
+	offs = [k for k in keys if k["kind"] == "off" and k["slot"] < voices and k["sample"] >= first]
+	sets = [k for k in keys if k["kind"] == "set" and k["slot"] < voices and k["sample"] >= first]
+	return ons, offs, sets
 
 
 def due_tick(t, change=None, scale=1.0):
@@ -133,6 +140,11 @@ def match(notes, ons, offs, sound_ram, tick0, due, cut=None):
 	track off: a note of that track sounding then ends there."""
 	fails = []
 	free = list(ons)
+	# Where each note's key on and off were found, for match_changes (#203): this run's, never an earlier one's.
+	for n in notes:
+		n.pop("slot", None)
+		n.pop("on_sample", None)
+		n.pop("off_sample", None)
 	for n in notes:
 		want = tick0 + due(n["on_time"]) * TICK
 		hit = None
@@ -158,12 +170,56 @@ def match(notes, ons, offs, sound_ram, tick0, due, cut=None):
 			end = cut[0]
 			window = (-FRAME_SAMPLES * COMMAND_FRAMES, FRAME_SAMPLES * COMMAND_FRAMES)
 		off = next((k for k in offs if k["slot"] == hit["slot"] and k["sample"] >= hit["sample"]), None)
+		n["slot"], n["on_sample"] = hit["slot"], hit["sample"]
+		n["off_sample"] = off["sample"] if off is not None else None
 		if off is None or not window[0] <= off["sample"] - end < window[1]:
 			fails.append("track %d key %d at MIDI tick %d: key off at sample %s, expected in the tick at %d (from the "
 				"first tick)" % (n["track"], n["key"], n["on_tick"], None if off is None else off["sample"] - tick0,
 				end - tick0))
 	for k in free:
 		fails.append("a key on nobody asked for: slot %d at sample %d from the first tick" % (k["slot"], k["sample"] - tick0))
+	return fails
+
+
+def match_changes(changes, notes, sets, tick0, due):
+	"""What changes a sounding note (#203): every change of the reference whose note is among notes and keyed on in
+	this run must have a set line on that note's slot, in the tick the change is due in and before the note's key off,
+	with the pitch (pitch) or the TL and DIPAN (level) it asks for; and every set line on the song's slots must be one
+	of them: a LEVEL writes TL and then DIPAN, two lines, so the lines in the matched one's tick on that slot are its.
+	Returns the failures."""
+	fails = []
+	used = set()
+	ids = {id(n) for n in notes}
+	for c in changes:
+		n = c["note"]
+		if id(n) not in ids or "slot" not in n:
+			continue
+		want = tick0 + due(c["time"]) * TICK
+		hit = None
+		for i, k in enumerate(sets):
+			if k["slot"] != n["slot"] or not want <= k["sample"] < want + TICK:
+				continue
+			if n.get("off_sample") is not None and k["sample"] >= n["off_sample"]:
+				continue
+			d = decode(k["words"])
+			if c["kind"] == "pitch":
+				ok = abs(d["ratio"] / c["ratio"] - 1) <= PITCH_TOLERANCE
+			else:
+				ok = d["tl"] == c["tl"] and d["dipan"] == c["dipan"] and d["disdl"] == DISDL_FULL
+			if ok:
+				hit = k
+				break
+		if hit is None:
+			what = ("pitch %.6f" % c["ratio"]) if c["kind"] == "pitch" else ("TL %d, DIPAN 0x%02X" % (c["tl"], c["dipan"]))
+			fails.append("track %d key %d (MIDI tick %d): its change at MIDI tick %d (driver tick %d) to %s didn't reach its "
+				"slot %d in that tick" % (n["track"], n["key"], n["on_tick"], c["tick"], due(c["time"]), what, n["slot"]))
+			continue
+		for i, k in enumerate(sets):
+			if k["slot"] == n["slot"] and want <= k["sample"] < want + TICK:
+				used.add(i)
+	for i, k in enumerate(sets):
+		if i not in used:
+			fails.append("a change nobody asked for: slot %d at sample %d from the first tick" % (k["slot"], k["sample"] - tick0))
 	return fails
 
 
@@ -198,11 +254,12 @@ def analyse(test, ref, keys, sound_ram, vram, audio, expect=None):
 	expect = expect or test
 	res = results_of(vram)
 	fails = check_results(test, res, sound_ram)
-	ons, offs = song_lines(keys, res)
+	ons, offs, sets = song_lines(keys, res)
 	notes = ref["notes"]
+	changes = ref.get("changes", [])
 	if expect == 4:
-		if ons:
-			fails.append("the control keyed %d of the song's notes on" % len(ons))
+		if ons or sets:
+			fails.append("the control keyed %d of the song's notes on and changed %d" % (len(ons), len(sets)))
 		tail = len(audio[0]) - FRAME_SAMPLES * 600
 		if loudest(audio, max(tail, 0), len(audio[0])) > SILENCE:
 			fails.append("the control is not silent in its last 600 frames")
@@ -214,6 +271,7 @@ def analyse(test, ref, keys, sound_ram, vram, audio, expect=None):
 	length = ref["length"]
 	if expect == 1:
 		fails += match(notes, ons, offs, sound_ram, tick0, due_tick)
+		fails += match_changes(changes, notes, sets, tick0, due_tick)
 	elif expect == 2:
 		# The tempo took effect at a tick in the window of the frame the program sent it: every tick before it adds a
 		# tick of song time, every one from it 1.5.
@@ -221,7 +279,9 @@ def analyse(test, ref, keys, sound_ram, vram, audio, expect=None):
 		hi = (TEMPO_FRAMES + COMMAND_FRAMES) * FRAME_SAMPLES // TICK + 1
 		best = None
 		for k in range(lo, hi + 1):
-			f = match(notes, ons, offs, sound_ram, tick0, lambda t, c=k: due_tick(t, c, TEMPO_FAST))
+			due = lambda t, c=k: due_tick(t, c, TEMPO_FAST)
+			f = match(notes, ons, offs, sound_ram, tick0, due)
+			f += match_changes(changes, notes, sets, tick0, due)
 			if best is None or len(f) < len(best):
 				best = f
 			if not f:
@@ -247,6 +307,7 @@ def analyse(test, ref, keys, sound_ram, vram, audio, expect=None):
 			and off_lo <= k["sample"] <= off_hi), None)
 		cut = ((cut_off["sample"] if cut_off else (off_lo + off_hi) // 2), TRACK_LEAD)
 		fails += match(kept, ons, offs, sound_ram, tick0, due_tick, cut)
+		fails += match_changes(changes, kept, sets, tick0, due_tick)
 	if loudest(audio, origin, origin + int(length)) <= SILENCE:
 		fails.append("the audio is silent while the song plays")
 	return fails
