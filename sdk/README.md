@@ -689,9 +689,16 @@ A field's length in master SH-2 cycles, for the console (#197): [`tests/field_le
 FRT at phi/32 over 600 VBLANK-INs and shows the cycles a field takes on the screen (and sends them through stdout):
 `field_length` in 320 mode, `field_length_352` in 352 mode, the clock the BIOS's clock change routine sets. Built as a
 project (`cmake -S sdk/tests/field_length ...`, its CMakeLists.txt says how), its discs are for a console, NTSC or PAL
-by its BIOS; there is no check against the native yet, whose field is a constant it was given (the same 447,523
-cycles in both modes, where a faster clock must give more) and whose CPU runs a little past each of its segments
-(#197).
+by its BIOS. The check, `tests/field_length.py`, builds the project from the SDK's build and runs both discs on the
+native emulator with `--sci-out` (the discs print through the SCI): their ticks must be within one of the console's
+(a US Model 2, 26-11-2026: 449,204.00 and 478,659.95 cycles a field, 263 lines of 1708 and of 1820), and
+`--control swapped` compares each disc with the other mode's ticks and must see both fail. The native before #197
+(447,523 cycles a field in both modes) fails it.
+
+```
+python3 sdk/tests/field_length.py build/sdk
+python3 sdk/tests/field_length.py build/sdk --control swapped
+```
 
 The SCSP's envelope rates, for the console (#202): [`tests/scsp_envelope`](tests/scsp_envelope) plays every AR, D1R,
 D2R and RR value on slot 0 with the 68000 stopped, and the master times every change of the slot's envelope in the

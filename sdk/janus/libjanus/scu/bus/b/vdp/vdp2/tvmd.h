@@ -31,8 +31,9 @@ __BEGIN_DECLS
  * VBLANK=1 | Vertical sync   |
  *          +-----------------+ */
 
-//? The diagram's last line, #262, makes an NTSC frame 263 lines long; htmlsaturn counts 262 (bus.js:689,
-//? linesPerFrame) and 313 on PAL. Not measured on a console, so no API gives the line count yet.
+// The diagram's last line, #262, makes an NTSC field 263 lines long, as the console measured (#197, US Model 2,
+// 26-11-2026: 263 lines of 1708 cycles in 320 mode and of 1820 in 352); htmlsaturn's 262 (bus.js:689) was wrong.
+//? PAL's 313 lines are not measured on a console, so no API gives the line count yet.
 
 typedef enum vdp2_tvmd_tv_field {
     VDP2_TVMD_TV_FIELD_SCAN_EVEN = 0,

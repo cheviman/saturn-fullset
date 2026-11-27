@@ -775,8 +775,29 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - 352 mode: 8,974,874 ticks, 478,659.95 cycles a field (263 × 1820).
 
   1820 / 1708 is ST-169-R1's clock ratio (p. 3). 263 lines settle `tvmd.h`'s `//?`: libyaul's count is right and
-  htmlsaturn's 262 is wrong. The native runs 447,523 cycles a field in both modes: the native's change is #197's next
-  step. PAL is not measured (no PAL console at hand).
+  htmlsaturn's 262 is wrong. PAL is not measured (no PAL console at hand).
+- **The native's field and line come from that measurement** (27-11-2026, #197). Before, its field was a constant
+  per region from htmlsaturn (447,443 and 537,482 cycles), agreeing with neither its bus's 1708 × 262 nor the
+  console, and its CPU ran past each segment's end without that being charged: 447,522.99 cycles a field in both
+  modes. Now:
+  - **The field is the bus's**: `latchFieldTiming` gives 263 lines (313 in PAL, `//?`) of 4 cycles a dot of the
+    line HRESO gives, 427 dots (1708) or 455 (1820), and the frame takes it as it starts. The line follows HRESO and
+    not CKCHG's clock: both run on that clock, and a program with one family's HRESO and the other's clock is not
+    measured (`//?`).
+  - **The SCSP, the sound CPU and the CD run by the clock** (`clockHz`, ST-169-R1 p. 3, Table 1.1, by region and
+    CKCHG), not by a field's share of 60000/1001 or 50 Hz: 737 samples a field in 320 mode.
+  - **The CPU's overshoot is carried**: each SH-2 runs the next segment less what it ran past the last one, so its
+    cycles and the clock's are one count; the scheduler's interpolation starts from the segment's start.
+
+  Measured (Windows, US BIOS 1.01a and the European one): `field_length` reads 8,422,574 ticks (449,203.95 cycles a
+  field) and `field_length_352` 8,974,875 (478,660.00), one tick from the console each; before, 8,391,056 in both.
+  PAL reads 313 × 1708 and 313 × 1820. The timing sample reads 60 fields a second (61 before; 26,880,000 /
+  449,204 = 59.84) and 50 in PAL. Against htmlsaturn (Sega Rally, 300 frames) the native already parted at frame 0
+  (its cycles and PC) and its memories at the same frames before and after (WRAM-H 4, VDP1 36, sound RAM 42, VDP2
+  53); the change adds the audio, 737 samples a field from frame 0.
+  - ✖ **The SCSP envelope disc's ratio is not this overshoot**, as #197's comment of 26-11 took it: with the carry
+    its FRT ticks a timer A request moved 0.25% (268,123 to 268,798, about 8,400 cycles a sample against 609.4).
+    It is #221.
 - **The SCSP's envelope: 1 step of attenuation each T(R) samples, the attack from 280H by att -= (att >> 4) + 1**
   (26-11-2026, #202). Measured with US Model 2, SAROO 0.9 and `sdk/tests/scsp_envelope` 0.2.0 and 0.3.0 (photos of
   their pages; KRS 0FH, OCT 0).
