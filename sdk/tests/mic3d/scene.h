@@ -5,10 +5,10 @@
  *                  in floating point the command list libmic3d must leave in VDP1 VRAM at each frame,
  *                  and with its lights (#110) the Gouraud tables; and the near floor (#112), a seventh mesh
  *                  the near discs push through the near plane; the pool discs (#144) light it with a pool of
- *                  Gouraud tables of their row's size.
- *    Version:      0.4.0
+ *                  Gouraud tables of their row's size, or (#148) with no light_gst_set call at all.
+ *    Version:      0.5.0
  *    Created:      21-11-2026
- *    Modified:     21-11-2026
+ *    Modified:     27-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The form is layer2d's (sdk/tests/layer2d/scene.h), so the same reader takes it: each value is one
@@ -208,11 +208,17 @@ static const uint16_t scene_light_cases[] = {
 // writes past its pool shows. One row a disc: the row of scene_light_cases, then the pool's size in
 // tables. Light case 2 draws 7 faces, every one lit and with a table of its own (projection.py): a pool of
 // 6 is one short, and libmic3d must stop on its pool's assert before it writes a seventh; a pool of 7 (the
-// control) is exactly what the scene asks, and its tables must be the lit disc's.
+// control) is exactly what the scene asks, and its tables must be the lit disc's. A size of 0xFFFF
+// (SCENE_POOL_UNSET, #148) is no light_gst_set call at all: the disc turns lighting on with the pool
+// __light_init leaves (light.c: light_gst_set(NULL, 0, ...)), which holds no table, so libmic3d must stop
+// on its pool's assert at the first lit face, "1 Gouraud tables asked, 0 held", where before #144 it
+// wrote that table through a null pointer; its control is the pool of 7 above, light_gst_set called.
+#define SCENE_POOL_UNSET 0xFFFF
 #define SCENE_POOL_CASE_FIELDS 2
 static const uint16_t scene_pool_cases[] = {
 	2, 6,
 	2, 7,
+	2, 0xFFFF,
 };
 
 // The polygons, one row each: the four corners (indices into the mesh's own points), then libmic3d's

@@ -344,11 +344,15 @@ come on top of this (the SDK milestone's issues).
    hand `light_gst_set` a pool of the size their row of `scene_pool_cases` says: one table short of the
    seven lit faces, where libmic3d must stop on its pool's assert, naming the pool's size and how many
    tables were asked, with nothing written past the pool; then the control, a pool of exactly seven,
-   which must pass as a lit disc does, with no assert on the screen:
+   which must pass as a lit disc does, with no assert on the screen. `mic3d_pool2` (#148) never calls
+   `light_gst_set`: it turns lighting on with the empty pool `__light_init` leaves, and libmic3d must stop
+   at its first lit face on "light_gst_set's pool: 1 Gouraud tables asked, 0 held", with none of the
+   program's tables written; its control is `mic3d_pool1`, the same disc with `light_gst_set` called:
 
    ```
    py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_pool0.cue --pool-case 0
    py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_pool1.cue --pool-case 1
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_pool2.cue --pool-case 2
    ```
 
    `near_texture.py` measures, with no disc, what a cut textured face can draw, since the VDP1 takes no
