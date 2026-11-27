@@ -4,9 +4,9 @@
  *                  scsp_sound_song_load() copies into sound RAM, and what Janus's 68000 sound driver plays. Read by
  *                  three compilers (satasset on the host, libjanus on the SH-2, the driver on the 68000), so it holds
  *                  only numbers: no types, no libc.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      25-11-2026
- *    Modified:     26-11-2026
+ *    Modified:     27-11-2026
  *    Author:       Sebastian Toyos
  *
  *    Every offset is in bytes from the image's first byte and every field a 16-bit big-endian word (a long where it
@@ -22,13 +22,15 @@
  *    What changes a note while it sounds is worked out by satasset too (#203): a pitch bend becomes a PITCH event with
  *    the voice's new OCT/FNS, a volume, expression or pan change a LEVEL event with its new TL and DIPAN, for every
  *    voice that sounds a note of that channel then; the sustain pedal moves a note's KEY_OFF to the pedal's release.
+ *    A note sounds until its release ends (#208): satasset takes the release to end a whole fall of the zone's RR
+ *    after its KEY_OFF, and sends its changes until then, or until another note's KEY_ON takes its voice.
  */
 
 #ifndef _JANUS_SCSP_SONG_H_
 #define _JANUS_SCSP_SONG_H_
 
 #define SCSP_SONG_MAGIC			0x534F	/* "SO" */
-#define SCSP_SONG_FORMAT		0x0002	/* 2: PITCH and LEVEL (#203) */
+#define SCSP_SONG_FORMAT		0x0003	/* 2: PITCH and LEVEL (#203); 3: they reach a note's release (#208) */
 
 /* The header. */
 #define SCSP_SONG_H_MAGIC		0x00	/* SCSP_SONG_MAGIC */
@@ -83,9 +85,12 @@
 #define SCSP_SONG_OP_END		0x4	/* the song's end, the .mid's last end of track: a play with the loop
 						 * starts over from the first event, a play without it stops */
 #define SCSP_SONG_OP_PITCH		0x5	/* the voice's note is bent: its slot's $10 word (OCT, FNS) becomes
-						 * the value, if the voice still plays that track's note (#203) */
+						 * the value, if the voice still sounds that track's note: keyed
+						 * on, or in its release, until another KEY_ON takes it (#203,
+						 * #208) */
 #define SCSP_SONG_OP_LEVEL		0x6	/* the voice's note is faded or moved: its slot's TL and DIPAN become
-						 * the value's, if the voice still plays that track's note (#203) */
+						 * the value's, if the voice still sounds that track's note (#203,
+						 * #208) */
 
 #define SCSP_SONG_KEY_ON_SIZE		0x0A
 #define SCSP_SONG_EVENT_SIZE		0x04	/* KEY_OFF, WAIT and END */

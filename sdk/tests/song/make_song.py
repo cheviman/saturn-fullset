@@ -3,13 +3,14 @@ Name:         make_song.py
 Description:  Writes the test song of the sequence test (#107): song.mid, a Standard MIDI File of six tracks (a
 			  conductor with three tempos, a lead, a pad of stereo chords with running status, a noise layered by
 			  velocity that changes program, drums on the percussion channel, and #203's track of pitch bends with
-			  their range set by RPN 0, the sustain pedal, an expression fade and a pan), and song.sf2, its instruments in a
-			  SoundFont 2 (seven samples from integer math and an LCG, five instruments, five presets, one of them
-			  never played). Every value is chosen to exercise one rule of satasset's song format, and
-			  sdk/tests/song_reference.py reads both files back on its own.
-Version:      0.2.0
+			  their range set by RPN 0, the sustain pedal, an expression fade and a pan, and #208's note bent and
+			  faded in its slow release), and song.sf2, its instruments in a SoundFont 2 (seven samples from integer
+			  math and an LCG, six instruments, six presets, one of them never played). Every value is chosen to
+			  exercise one rule of satasset's song format, and sdk/tests/song_reference.py reads both files back on
+			  its own.
+Version:      0.3.0
 Created:      25-11-2026
-Modified:     26-11-2026
+Modified:     27-11-2026
 Author:       Sebastian Toyos
 
 Usage: py make_song.py [<out folder>]    (default: this script's folder)
@@ -51,6 +52,11 @@ LCG_SEED = 0x5A17
 
 # Padding required after each sample in the smpl chunk (SoundFont 2.01 specification)
 SAMPLE_TAIL_POINTS = 46
+
+# #208's instrument: its release, 1200 timecents (2 s, 88,200 samples: RR 0DH's whole fall, 87,381, the nearest), and
+# its program.
+BELL_RELEASE = 1200
+BELL_PROGRAM = 2
 
 
 def _chunk(id_, data):
@@ -294,6 +300,13 @@ def song_soundfont():
 				[(GEN_SAMPLE_MODES, 0), (GEN_SAMPLE_ID, 6)],
 			],
 		},
+		{
+			# #208: a release of 2 s, the sine looped so it sounds through it.
+			"name": "bell",
+			"zones": [
+				[(GEN_RELEASE_VOL_ENV, BELL_RELEASE), (GEN_SAMPLE_MODES, 1), (GEN_SAMPLE_ID, 0)],
+			],
+		},
 	]
 
 	presets = [
@@ -316,6 +329,10 @@ def song_soundfont():
 		{
 			"name": "Unused", "preset": 7, "bank": 0,
 			"zones": [[(GEN_INSTRUMENT, 4)]],
+		},
+		{
+			"name": "Bell", "preset": BELL_PROGRAM, "bank": 0,
+			"zones": [[(GEN_INSTRUMENT, 5)]],
 		},
 	]
 
@@ -371,18 +388,26 @@ CHANGE_NOTES = [
 	(67, 100, 3840, 4080),    # released under the pedal (down at 3840, up at 5280) ...
 	(71, 100, 4080, 4320),    # ... and both bent at 4560 while it holds them
 	(72, 100, 5760, 7680),    # faded out by expression, then moved right by pan with its TL at the top
+	(69, 100, 7920, 8160),    # #208: the bell, bent and faded in its release (2 s, to about tick 9745)
 ]
+# #208: the bell's program, after key 72's note-off; its own changes come after the bell's note-off, in its release.
+BELL_PROGRAM_TICK = 7800
 # (tick, 14-bit bend)
 CHANGE_BENDS = [
 	(960, BEND_CENTRE + 2048), (1440, 16383), (1920, 0), (2160, BEND_CENTRE),
 	(2640, BEND_CENTRE + 4096), (3600, BEND_CENTRE),
 	(4560, BEND_CENTRE - 2048), (5520, BEND_CENTRE),
+	(8400, BEND_CENTRE + 4096), (8640, BEND_CENTRE - 4096),
 ]
 # (tick, controller, value)
 CHANGE_CONTROLS = [
 	(3840, CC_SUSTAIN, PEDAL_DOWN), (5280, CC_SUSTAIN, PEDAL_UP),
 	(6000, CC_EXPRESSION, 100), (6240, CC_EXPRESSION, 64), (6480, CC_EXPRESSION, 32), (6720, CC_EXPRESSION, 0),
 	(6960, CC_PAN, 127),
+	# #208: the expression back up while key 72 is in its release (the lead's, 0.25 s), so it reaches it there, and
+	# before the bell; then the bell faded and moved back to the centre in its release.
+	(7800, CC_EXPRESSION, 127),
+	(8520, CC_EXPRESSION, 64), (8760, CC_EXPRESSION, 16), (8880, CC_PAN, 64),
 ]
 
 
@@ -561,7 +586,8 @@ def song_tracks():
 	# The lead's instrument. RPN 0 sets the bend's range to BEND_RANGE semitones, then the RPN null; a note bent up
 	# to the top, down to the bottom and back while it sounds; a bend before a note, which its key on carries; two
 	# notes released under the sustain pedal and bent while it holds them, keyed off at its release; a note faded
-	# out by expression, then moved right by pan while its TL stays.
+	# out by expression, then moved right by pan while its TL stays; the bell (#208), bent, faded and moved in its
+	# release, the expression brought back up in the release of the note before it.
 	t5 = []
 	t5.append((0, bytes([0xC3, 0x00])))
 	t5.append((0, bytes([0xB3, CC_RPN_MSB, 0])))
@@ -577,6 +603,7 @@ def song_tracks():
 		t5.append((tick, bytes([0xE3, bend & 0x7F, bend >> 7])))
 	for tick, controller, value in CHANGE_CONTROLS:
 		t5.append((tick, bytes([0xB3, controller, value])))
+	t5.append((BELL_PROGRAM_TICK, bytes([0xC3, BELL_PROGRAM])))
 	tracks.append(_sort_track(t5, track2=False))
 
 	return tracks
