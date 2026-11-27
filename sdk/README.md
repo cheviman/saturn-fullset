@@ -907,7 +907,13 @@ ctest --test-dir build/gamemath -C Release --output-on-failure
 The check of the Action Replay's `arp_function_callback_set`, built the same way: it must clear the whole
 callback from its start and no byte after it, where libyaul's started 4 bytes in and cleared 4 past its
 end (#187). `_callback` is static, so the test includes `arp.c` itself, and checks the range the clear writes
-([`tests/arp/arp_test.c`](tests/arp/arp_test.c)). `LIBJANUS` points it at another copy of libjanus:
+([`tests/arp/arp_test.c`](tests/arp/arp_test.c)). It also checks the link's handshake (#205): the bus `arp.c`
+sees there is a model of the PC's Comms Link card, written from Charles MacDonald's hardware notes, that records
+every access, and `arp_busy_status`, `arp_byte_read` and `arp_byte_xchg` must reach only the card's three
+registers (`0x22080001` output, `0x22100001` status, `0x22180001` input), with the write to the output as their
+one write: it is the acknowledge that clears the card's flag. libyaul's `arp_busy_status` wrote `0x00` to
+`0x22000001`, a byte of the cartridge's flash, and fails there. `LIBJANUS` points it at another copy of
+libjanus, `ARP_DIR` at another copy of `arp.c`:
 
 ```
 cmake -S sdk/tests/arp -B build/arp
