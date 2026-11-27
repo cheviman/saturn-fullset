@@ -13,7 +13,7 @@ come on top of this (the SDK milestone's issues).
 | `cmake/` | the toolchain file, libjanus's build in CMake, and `saturn_add_disc` |
 | `samples/` | the samples, each one with the `expected*.json` its frame is checked against |
 | `template/` | what `janus new` copies into a new project (`.in` files get the project's name, title and Janus's folder) |
-| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`saturn_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/` and `planes/` its fades and windows and its scroll planes; `mm/`, `smpc/`, `vdp2/`, `sprite_vram/` and `plane_banks/` build parts of Janus on the PC and check them |
+| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`saturn_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/` and `rotation/` its fades and windows, its scroll planes and its rotation planes; `mm/`, `smpc/`, `vdp2/`, `sprite_vram/` and `plane_banks/` build parts of Janus on the PC and check them |
 
 ## From nothing to a disc
 
@@ -170,6 +170,28 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/planes/planes.py build/sdk/tests/planes
    py sdk/tests/planes/planes.py build/sdk/tests/planes --control palette
    py sdk/tests/planes/planes.py build/sdk/tests/planes --control assert --expect-fail "plane: NBG2"
+   ```
+
+   The rotation planes test (#124) draws one scene of `tests/rotation/scenes.h` a disc, `rotation_0` to
+   `rotation_11`, through the layer's rotation planes (`liblayer2d/rotation_plane.h`): RBG0 turned about all three
+   axes at several angles, scales and centres, parameter A and B, the four screen-over processes, one- and two-word
+   names, a floor in perspective from a coefficient a line, floor and sky by the coefficient's MSB, A and B by the
+   rotation parameter window, RBG0 over RBG1 and RBG0's bit map; and #131's two, `rotation_10`, where parameter A
+   reads Xst again every line (RPRCTL) and the SCU's timer 0 moves it at line 112, and `rotation_11`, a floor whose
+   coefficients carry a line colour a line (KTCTL RAKLCE), added as it is to the plane. `scenes.h` is written by
+   `make_scenes.py`.
+   `rotation.py` works out from `scenes.h` alone, by the VDP2 manual's rules (`rotation_rules.py`), the registers,
+   the tiles, pattern names and palettes, the rotation parameter tables and coefficients within one step of each
+   field's last bit, and the frame by regions (inside tiles and bit map blocks, away from their edges by what the
+   fields' last bits can move a dot; the rows next to the line where Xst moves are left undecided). The controls:
+   parameter A's matrix transposed must fail on B, D and the frame; scene 10 without RAXSTRE and scene 11 without
+   RAKLCE on their register and the frame:
+
+   ```
+   py sdk/tests/rotation/rotation.py build/sdk/tests/rotation
+   py sdk/tests/rotation/rotation.py build/sdk/tests/rotation --control transposed --expect-fail "rotation table A B" --expect-fail "rotation table A D" --expect-fail frame:
+   py sdk/tests/rotation/rotation.py build/sdk/tests/rotation --control reread_off --expect-fail "VDP2 RPRCTL" --expect-fail frame:
+   py sdk/tests/rotation/rotation.py build/sdk/tests/rotation --control lines_off --expect-fail "VDP2 KTCTL" --expect-fail frame:
    ```
 
    The debug console's text test (#38) prints the cases of `tests/dbgio_utf8/cases.h`, one a console row:
@@ -385,11 +407,29 @@ binary, as `build.post.bin.mk` does: `saturn_add_program` takes the same `SOURCE
 `BUILTIN_ASSETS` and writes `<name>.elf`, `.map` and `.bin`, with no IP.BIN and no disc. `SPECS` replaces
 `janus.specs` and `janus-main.specs` (and libjanus's flags with them), and `LINKER_SCRIPT` is the script
 those specs name, or, with no `SPECS`, the one in place of Janus's; both work in `saturn_add_disc` too.
-Since #48 a program's own specs must link picolibc with libjanus (`--start-group -ljanus -lc -lm -lgcc
---end-group`, as `janus-main.specs` does), and its own script must place the thread-local template and each
-CPU's block as `janus.x` does; Janus gives no fragment for that yet (#188).
-The check, [`tests/program_specs.py`](tests/program_specs.py), reads each map against its script; with
-`--gdbstub` it also builds libyaul-gdbstub to its `gdbstub.bin`:
+Since #48 a program's own specs and script need what Janus's give a program (#188):
+
+- **The libraries**, picolibc with libjanus: `--start-group -ljanus -lc -lm -lgcc --end-group`, as
+  `janus-main.specs`' `*lib:` has it, in the specs' `*lib:` (or a script's `GROUP`).
+- **GCC's start files** around Janus's: `crt0 crti crtbegin init` first and `crtend crtn` last, as
+  `janus-main.specs`' `*startfile:` and `*endfile:` have them (`init` calls `_init` and `_fini`, which `crti`
+  gives). `crti`'s `_init` makes ld build a GOT: the script places `*(.got.plt) *(.got)` with its data, as
+  `janus.x` does, or ld places it as an orphan where its memory region starts.
+- **The thread-local layout**, from two fragments in `ldscripts/`, as `janus.x` takes it: `INCLUDE
+  ldscripts/janus-tls.x` after the data and before the output section that holds `.bss` (picolibc's template,
+  `.tdata` and `.tbss`, and its symbols), and `INCLUDE ldscripts/janus-tls-blocks.x` inside that section, after
+  its input sections (each CPU's block, which `__sys_init` and the slave's start fill). The template goes at
+  the location counter and loads where it runs; a script whose program loads elsewhere than it runs (its
+  sections have `AT`) sets `___janus_tdata_load` to where the template loads before the INCLUDE, and a script
+  that gives its `.bss` an explicit address gives it `ADDR (.tdata) + SIZEOF (.tdata)`. Without the fragments
+  the link fails, ld naming `___master_tls`, `___slave_tls` and `___tdata_source`.
+
+What else `janus.x` places for picolibc and the C++ runtime (exit's atexit array, the unwinder's tables) has
+no fragment yet (#206). `tests/examples.py` ports libyaul-examples' netlink-template and overlay this way.
+The check, [`tests/program_specs.py`](tests/program_specs.py), reads each map against its script, the
+thread-local blocks of a script of the program's own inside its `.bss`, and links a control without the two
+INCLUDEs, which must fail naming those symbols; with `--gdbstub` it also builds libyaul-gdbstub to its
+`gdbstub.bin`:
 
 ```cmake
 saturn_add_program(gdbstub SOURCES gdbstub.c sh2.c helpers.c exceptions.sx
@@ -832,13 +872,49 @@ being a bitmap, or after other cells, must be left with the same VDP2 registers 
 as cells from the start, and a screen set as a bitmap must get its size and colour count in the bits
 the VDP2 reads, and the setters must stop with an assert on what they can't set (a screen they don't
 list, NBG2 above 256 colours, an NBG1 bit map at 16,770,000, a screen's planes in two map offsets, #122)
-and give a page at VRAM 0 map offset 0 ([`tests/vdp2/vdp2_test.c`](tests/vdp2/vdp2_test.c)). `VDP_DIR` points it at
-another copy of the setters, such as libyaul's:
+and give a page at VRAM 0 map offset 0, and `vdp2_vram_control_set` must keep the VRAM control it is given,
+which libyaul's kept as the bytes of the pointer to it (#187;
+[`tests/vdp2/vdp2_test.c`](tests/vdp2/vdp2_test.c)). `VDP_DIR` points it at another copy of the setters, such
+as libyaul's:
 
 ```
 cmake -S sdk/tests/vdp2 -B build/vdp2
 cmake --build build/vdp2 --config Release
 ctest --test-dir build/vdp2 -C Release --output-on-failure
+```
+
+The check of gamemath's `abs` in C, built the same way: the macro `gamemath/defs.h` defines after the C
+library's `stdlib.h` must give each type's magnitude, which libyaul's gave as 0 for every number not
+negative (#187; [`tests/gamemath/gamemath_test.c`](tests/gamemath/gamemath_test.c)). `LIBJANUS` points it
+at another copy of libjanus, such as libyaul's:
+
+```
+cmake -S sdk/tests/gamemath -B build/gamemath
+cmake --build build/gamemath --config Release
+ctest --test-dir build/gamemath -C Release --output-on-failure
+```
+
+The check of the Action Replay's `arp_function_callback_set`, built the same way: it must clear the whole
+callback from its start and no byte after it, where libyaul's started 4 bytes in and cleared 4 past its
+end (#187). `_callback` is static, so the test includes `arp.c` itself, and checks the range the clear writes
+([`tests/arp/arp_test.c`](tests/arp/arp_test.c)). `LIBJANUS` points it at another copy of libjanus:
+
+```
+cmake -S sdk/tests/arp -B build/arp
+cmake --build build/arp --config Release
+ctest --test-dir build/arp -C Release --output-on-failure
+```
+
+The check of the CD file system's primary volume descriptor, built the same way: `cdfs.c`, with `DEBUG` as
+libjanus builds it, reads a disc the test serves through its `sector_read` and must stop on its assert when
+the identifier is not "CD001", which libyaul's never did (#187). Not a disc image: one with the identifier
+altered doesn't start, since the CD block reads the same five bytes and the BIOS stops at its CD player
+([`tests/cdfs/cdfs_test.c`](tests/cdfs/cdfs_test.c)). `LIBJANUS` points it at another copy of libjanus:
+
+```
+cmake -S sdk/tests/cdfs -B build/cdfs
+cmake --build build/cdfs --config Release
+ctest --test-dir build/cdfs -C Release --output-on-failure
 ```
 
 The check of the 2D layer's VDP1 VRAM placement (liblayer2d, built with libjanus's memb the same way):

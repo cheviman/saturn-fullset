@@ -8,7 +8,9 @@ LIB_SRCS:= \
 	window.c \
 	back_lines.c \
 	plane_banks.c \
+	pattern_name.c \
 	scroll_plane.c \
+	rotation_plane.c \
 	text.c
 
 INSTALL_HEADER_FILES:= \
@@ -19,7 +21,9 @@ INSTALL_HEADER_FILES:= \
 	./:window.h:./layer2d/ \
 	./:back_lines.h:./layer2d/ \
 	./:plane_banks.h:./layer2d/ \
+	./:pattern_name.h:./layer2d/ \
 	./:scroll_plane.h:./layer2d/ \
+	./:rotation_plane.h:./layer2d/ \
 	./:text.h:./layer2d/
 
 USER_FILES:= \

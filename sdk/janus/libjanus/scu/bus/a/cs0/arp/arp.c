@@ -109,8 +109,9 @@ arp_function_callback_set(arp_callback_handler_t handler)
 
     cpu_intc_mask_set(15);
 
-    /* Clear ARP callback */
-    (void)memset(&_callback.ptr, 0x00, sizeof(_callback));
+    /* Clear ARP callback: all of it, from its start. libyaul started at ptr
+     * (offset 4) and cleared the 4 bytes after the struct (#187) */
+    (void)memset(&_callback, 0x00, sizeof(_callback));
 
     _handler = handler;
 

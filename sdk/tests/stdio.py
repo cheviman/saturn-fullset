@@ -6,7 +6,7 @@ Description:  The stdout test (#48, step 3) on the native emulator: runs the two
               fprintf to stderr and puts, the slave one with printf, all at 9600 bit/s. The control sends nothing.
 Version:      0.1.0
 Created:      24-11-2026
-Modified:     24-11-2026
+Modified:     26-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #48, step 3): libjanus's stdout and stderr go out through the SCI of the CPU
@@ -34,6 +34,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+import buildlog
 import framecheck
 from sci_out import BITS_8N1, cycles_per_char, parse_sci_out, read_cache
 
@@ -161,7 +162,7 @@ def main():
 			for cmd in (configure, [cmake, "--build", str(base / "build")]):
 				r = subprocess.run(cmd, capture_output=True, text=True)
 				if r.returncode:
-					print(f"FAIL: {' '.join(cmd)} (exit {r.returncode})\n{r.stdout[-4000:]}\n{r.stderr[-4000:]}")
+					print(buildlog.command_failure(cmd, r))
 					return 1
 
 			for name in ("stdio_out.cue", "stdio_out_control.cue"):

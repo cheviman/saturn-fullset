@@ -44,6 +44,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import buildlog
 import framecheck
 import song_analysis
 import song_reference
@@ -127,7 +128,7 @@ def main():
 		for cmd in (configure, [cmake, "--build", str(base / "build")]):
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode:
-				print(f"FAIL: {' '.join(cmd)} (exit {r.returncode})\n{r.stdout[-4000:]}\n{r.stderr[-4000:]}")
+				print(buildlog.command_failure(cmd, r))
 				return 1
 
 		discs = {1: "song_play", 2: "song_tempo", 3: "song_tracks", 4: "song_control"}

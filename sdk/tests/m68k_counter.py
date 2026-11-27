@@ -6,7 +6,7 @@ Description:  Builds sdk/tests/m68k, runs the two discs it makes (one starts the
               sound RAM: it advances with SNDON and stays still without it.
 Version:      0.2.0
 Created:      21-11-2026
-Modified:     22-11-2026
+Modified:     26-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #104): the same 68000 program is embedded in two SH-2 discs that differ only
@@ -42,6 +42,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+import buildlog
 import framecheck
 
 
@@ -132,7 +133,7 @@ def main():
 		for cmd in (configure, [cmake, "--build", str(base / "build")]):
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode:
-				print(f"FAIL: {' '.join(cmd)} (exit {r.returncode})\n{r.stdout[-4000:]}\n{r.stderr[-4000:]}")
+				print(buildlog.command_failure(cmd, r))
 				return 1
 
 		# The 68000 program as saturn_add_m68k_program built it: a flat binary loaded at sound RAM 0, so

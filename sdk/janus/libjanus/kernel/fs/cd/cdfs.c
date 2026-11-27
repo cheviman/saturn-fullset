@@ -141,14 +141,12 @@ cdfs_filelist_walk(cdfs_filelist_t *filelist,
         /* Must be a "Primary Volume Descriptor" */
         assert(isonum_711(_state.pvd.type) == ISO_VD_PRIMARY);
 
-        /* Must match 'CD001' */
+        /* Must match 'CD001': the identifier's 5 bytes, which have no
+         * terminator (ECMA-119 8.4.2; the version follows). libyaul compared
+         * 6 bytes with strncmp and asserted they differed, which they always
+         * did, so the check never checked (#187) */
 #ifdef DEBUG
-        const char *cd001_str;
-        cd001_str = (const char *)_state.pvd.id;
-        size_t cd001_len;
-        cd001_len = sizeof(_state.pvd.id) + 1;
-
-        assert((strncmp(cd001_str, ISO_STANDARD_ID, cd001_len)) != 0);
+        assert(memcmp(_state.pvd.id, ISO_STANDARD_ID, sizeof(_state.pvd.id)) == 0);
 #endif /* DEBUG */
 
         /* Logical block size must be CDFS_SECTOR_SIZE bytes */

@@ -8,7 +8,7 @@ Description:  A program is linked again when libjanus.a, one of libjanus's start
               against has changed. sdk/cmake/saturn.cmake ties the link to them with LINK_DEPENDS.
 Version:      0.3.1
 Created:      21-11-2026
-Modified:     24-11-2026
+Modified:     26-11-2026
 Author:       Sebastian Toyos
 
 Why both directions: a test that only checks that a changed libjanus.a links the program again passes when
@@ -39,6 +39,8 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+import buildlog
 
 
 # sdk/cmake/saturn.cmake: the two LINK_DEPENDS lines the fix adds, one for libjanus's stage files
@@ -105,7 +107,7 @@ def run(cmd, cwd):
 	"""Runs cmd in cwd and returns its output, or None after printing the failure."""
 	r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
 	if r.returncode:
-		print(f"FAIL: {' '.join(cmd)} (exit {r.returncode})\n{r.stdout[-4000:]}\n{r.stderr[-4000:]}")
+		print(buildlog.command_failure(cmd, r))
 		return None
 	return r.stdout
 

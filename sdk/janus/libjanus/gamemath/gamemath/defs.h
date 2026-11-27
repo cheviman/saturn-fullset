@@ -188,8 +188,10 @@ clamp(const _T& _value, const _T& _min, const _T& _max, _Comparer _compare) {
 
 #ifndef abs
 #if !defined(__cplusplus)
+/* The magnitude, as the C++ overloads below: libyaul returned 0 for every
+ * a >= 0 (#187) */
 #define __DEFINE_ABS(name, T)                                                  \
-    static inline T name(T a) { return (a < 0) ? -a : 0; }
+    static inline T name(T a) { return (a < 0) ? -a : a; }
 
 __DEFINE_ABS(abs_char, char)
 __DEFINE_ABS(abs_schar, signed char)

@@ -53,8 +53,12 @@ vdp2_vram_control_set(const vdp2_vram_ctl_t *vram_ctl)
     vdp2_ioregs->vrsize = 0x0000;
     vdp2_ioregs->ramctl = _state_vdp2()->shadow_regs.ramctl;
 
-    (void)memcpy(_state_vdp2()->vram_ctl, &vram_ctl,
-      sizeof(vdp2_vram_ctl_t));
+    /* The control the program gave, not the bytes of the pointer to it
+     * (libyaul's memcpy from &vram_ctl, #187). An assignment and not a
+     * memcpy: __vdp2_vram_init passes the state's own control, and an
+     * assignment between the same object is defined (C11 6.5.16.1p3) where
+     * memcpy's is not */
+    *_state_vdp2()->vram_ctl = *vram_ctl;
 }
 
 void

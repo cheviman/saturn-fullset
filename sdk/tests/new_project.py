@@ -6,7 +6,7 @@ Description:  A project made by an installed Janus's janus new, outside the repo
               then janus add tga, and it still builds.
 Version:      0.1.0
 Created:      18-11-2026
-Modified:     22-11-2026
+Modified:     26-11-2026
 Author:       Sebastian Toyos
 
 Why the reference is the repository's hello: the template's program is hello's main.c, so the two builds
@@ -26,6 +26,8 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+import buildlog
 
 
 def main():
@@ -63,7 +65,7 @@ def main():
 				([cmake, "--build", "--preset", "saturn"], project)):
 			r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
 			if r.returncode:
-				print(f"FAIL: {' '.join(cmd)} (exit {r.returncode})\n{r.stdout[-4000:]}\n{r.stderr[-4000:]}")
+				print(buildlog.command_failure(cmd, r))
 				return 1
 
 		out = project / "build" / "saturn"
@@ -83,7 +85,7 @@ def main():
 		for cmd in ([str(janus), "add", "tga"], [cmake, "--build", "--preset", "saturn"]):
 			r = subprocess.run(cmd, cwd=project, capture_output=True, text=True)
 			if r.returncode:
-				print(f"FAIL: {' '.join(cmd)} (exit {r.returncode})\n{r.stdout[-4000:]}\n{r.stderr[-4000:]}")
+				print(buildlog.command_failure(cmd, r))
 				return 1
 		if "LIBRARIES tga" not in (project / "CMakeLists.txt").read_text(encoding="utf-8"):
 			print("FAIL: janus add tga left no LIBRARIES tga in CMakeLists.txt")

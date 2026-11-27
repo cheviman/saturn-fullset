@@ -23,6 +23,8 @@ HELPER_FILES:= \
 LDSCRIPTS:= \
 	common/ldscripts/janus.x \
 	common/ldscripts/janus-c++.x \
+	common/ldscripts/janus-tls.x \
+	common/ldscripts/janus-tls-blocks.x \
 	common/ldscripts/ip.x
 
 SPECS:= \

@@ -7,7 +7,7 @@ Description:  Builds sdk/tests/sound, runs the five discs it makes (two sample f
               take effect, and the controls are silent.
 Version:      0.1.0
 Created:      23-11-2026
-Modified:     23-11-2026
+Modified:     26-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #106): the same SH-2 program is built five times with different SOUND_TEST
@@ -43,6 +43,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+import buildlog
 import framecheck
 import sound_analysis
 
@@ -172,7 +173,7 @@ def main():
 		for cmd in (configure, [cmake, "--build", str(base / "build")]):
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode:
-				print(f"FAIL: {' '.join(cmd)} (exit {r.returncode})\n{r.stdout[-4000:]}\n{r.stderr[-4000:]}")
+				print(buildlog.command_failure(cmd, r))
 				return 1
 
 		# The five discs, and every failure printed, so one run shows everything that went wrong.

@@ -6,7 +6,7 @@ Description:  Builds sdk/tests/region and runs its four discs (IP_AREAS J, U, E,
               names, and the control, the IP.BIN the build gave before #39, must boot on none.
 Version:      0.1.0
 Created:      25-11-2026
-Modified:     25-11-2026
+Modified:     26-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (#39): a console boots a disc when the IP.BIN's areas field holds the console's area
@@ -34,6 +34,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+import buildlog
 import framecheck
 
 # 512 KB, the size of vdp2-vram.bin in the dump.
@@ -292,7 +293,7 @@ def main():
 		for cmd in (configure, [cmake, "--build", str(base / "build")]):
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode:
-				print(f"FAIL: {' '.join(cmd)} (exit {r.returncode})\n{r.stdout[-4000:]}\n{r.stderr[-4000:]}")
+				print(buildlog.command_failure(cmd, r))
 				return 1
 
 		project_build = base / "build"

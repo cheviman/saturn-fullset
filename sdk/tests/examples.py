@@ -4,9 +4,9 @@ Name:         examples.py
 Description:  A compile test: takes libyaul-examples, rebrands them to Janus, writes a CMakeLists.txt
               for each from its Makefile, and builds each one against an installed Janus, one at a time,
               reporting a table.
-Version:      0.4.0
+Version:      0.5.0
 Created:      20-11-2026
-Modified:     24-11-2026
+Modified:     26-11-2026
 Author:       Sebastian Toyos
 
 The examples are 47 Saturn programs written for libyaul; Janus is libyaul renamed in this repository
@@ -17,15 +17,21 @@ SH_SPECS becomes its SPECS, and the linker script its specs name (`-T ./<file>`)
 LINKER_SCRIPT (#90), and BUILTIN_ASSETS its BUILTIN_ASSETS (#89). An example's own make rules are not
 run, except what its link needs: overlay's overlays.x (OWN_RULES).
 
-Where Janus's API differs from libyaul's by decision, the rebrand step changes the examples' sources as a
-program ported to Janus would be changed (JANUS_API), and the table names the difference in its Janus API
-column:
+Where Janus's API differs from libyaul's by decision, the rebrand step changes the examples' sources, specs
+and linker scripts as a program ported to Janus would be changed (JANUS_API), and the table names the
+difference in its Janus API column:
     #97                 smpc_peripheral_intback_issue() dropped: Janus sends the SMPC's INTBACK itself
                         from VBLANK-IN's handler, so a program only calls smpc_peripheral_process()
     #171                render_start() dropped: it was empty, render_end() resets the frame, and Janus
                         keeps no empty libyaul functions (#113)
     #48                 <malloc.h> included where memalign is called: Janus's C library is picolibc's,
                         which declares memalign there, not in <stdlib.h> as libyaul's did
+    #188                a program's own specs and linker script (netlink-template, overlay): the specs
+                        link picolibc with libjanus between GCC's start files, as janus-main.specs does,
+                        and the script INCLUDEs Janus's thread-local fragments (ldscripts/janus-tls.x
+                        before .bss, janus-tls-blocks.x in it), as sdk/README.md says
+    #189                gamemath's stdout: its own, a picolibc FILE whose put writes Mednafen's debug
+                        port, in place of libyaul's stdout's write function, which picolibc's FILE lacks
 
 What the table says of each example:
     built               it built, down to its disc image
@@ -55,12 +61,16 @@ IP_KEYS = ["IP_VERSION", "IP_RELEASE_DATE", "IP_AREAS", "IP_PERIPHERALS", "IP_TI
 	"IP_MASTER_STACK_ADDR", "IP_SLAVE_STACK_ADDR", "IP_1ST_READ_ADDR", "IP_1ST_READ_SIZE"]
 SRC_EXT = (".c", ".cxx", ".cpp", ".cc", ".C", ".sx", ".S", ".s")
 HDR_EXT = (".h", ".hpp", ".hxx")
+# A program's own specs and linker scripts, which the port changes too (#188).
+LINK_EXT = (".specs", ".x")
 
 # libyaul programs call these functions and Janus does not have them by decision, not by omission; the
 # rebrand step adapts the sources the way a program ported to Janus would be changed, and only a line
 # that is exactly the call is removed, so any other form of the call still fails to compile and gets seen.
 # Each entry is (issue, pattern over the file's bytes, what replaces it, what was changed). #48's adds a line
-# instead: <malloc.h> before the <stdlib.h> of a file that calls memalign after it (fibers).
+# instead: <malloc.h> before the <stdlib.h> of a file that calls memalign after it (fibers). #188's change a
+# program's own specs and linker scripts, and #189's replaces a whole function, each matched exactly as
+# upstream has it, so another form fails to build and gets seen.
 JANUS_API = [
 	("#97", re.compile(rb"^[ \t]*smpc_peripheral_intback_issue\(\);[ \t]*\r?\n", re.M), b"",
 		"smpc_peripheral_intback_issue() dropped: Janus sends the INTBACK itself in VBLANK-IN"),
@@ -68,17 +78,68 @@ JANUS_API = [
 		"render_start() dropped: libmic3d has none since #113, render_end() resets the frame"),
 	("#48", re.compile(rb"^(#include <stdlib\.h>[ \t]*(\r?\n))(?=[\s\S]*\bmemalign\b)", re.M), rb"#include <malloc.h>\2\1",
 		"<malloc.h> included for memalign: picolibc declares it there, libyaul's <stdlib.h> did"),
+	# #188: a program's own specs and linker script, as sdk/README.md says a port gives them. The specs link
+	# picolibc with libjanus and GCC's start files around init (janus-main.specs' lib, startfile and endfile);
+	# netlink-template's startfile names crt0 and init, overlay's names none (its script INPUTs them).
+	("#188", re.compile(rb"^\*lib:\r?\n-ljanus -lgcc\r?\n", re.M),
+		b"*lib:\n--start-group -ljanus -lc -lm -lgcc --end-group\n",
+		"own specs link picolibc with libjanus, as janus-main.specs does"),
+	("#188", re.compile(rb"^\*startfile:\r?\ncrt0%O%s init%O%s\r?\n", re.M),
+		b"*startfile:\ncrt0%O%s crti%O%s crtbegin%O%s init%O%s\n",
+		"own specs start with GCC's crti and crtbegin, as janus-main.specs does: init calls _init"),
+	("#188", re.compile(rb"^\*startfile:\r?\n\r?\n(?=\r?\n\*endfile:\r?\n)", re.M),
+		b"*startfile:\ncrti%O%s crtbegin%O%s\n",
+		"own specs start with GCC's crti and crtbegin, as janus-main.specs does: init calls _init"),
+	("#188", re.compile(rb"^\*endfile:\r?\n\r?\n", re.M), b"*endfile:\ncrtend%O%s crtn%O%s\n",
+		"own specs end with GCC's crtend and crtn, as janus-main.specs does"),
+	# The scripts INCLUDE Janus's thread-local fragments: the template before .bss, each CPU's block in it.
+	# netlink-template's .bss follows the location counter; overlay's sections have explicit addresses and
+	# load elsewhere than they run, so its template is given the load address after .shared's and its .bss
+	# moves after the template, and .shared takes the GOT crti's _init asks for (janus.x has it in .data),
+	# which ld otherwise placed as an orphan at the region's start, under .bss.
+	("#188", re.compile(rb"^(  \.bss :\r?\n  \{\r?\n)", re.M), rb"  INCLUDE ldscripts/janus-tls.x\n\n\1",
+		"own script INCLUDEs janus-tls.x before .bss"),
+	("#188", re.compile(rb"^(     \*\(COMMON\)\r?\n)", re.M), rb"\1\n     INCLUDE ldscripts/janus-tls-blocks.x\n",
+		"own script INCLUDEs janus-tls-blocks.x in .bss"),
+	("#188", re.compile(rb"^   \.bss __shared_end : AT \(LOADADDR \(\.shared\) \+ SIZEOF \(\.shared\)\)\r?\n", re.M),
+		b"   ___janus_tdata_load = LOADADDR (.shared) + SIZEOF (.shared);\n   INCLUDE ldscripts/janus-tls.x\n\n"
+		b"   .bss ADDR (.tdata) + SIZEOF (.tdata) : AT (LOADADDR (.tdata) + SIZEOF (.tdata))\n",
+		"own script INCLUDEs janus-tls.x before .bss, loaded after .shared, and .bss follows it"),
+	("#188", re.compile(rb"^(      \*\(\.bss \.bss\.\* \.gnu\.linkonce\.b\.\* \.sbss \.sbss\.\* \.gnu\.linkonce\.sb\.\* "
+		rb"\.scommon COMMON\)\r?\n)", re.M), rb"\1\n      INCLUDE ldscripts/janus-tls-blocks.x\n",
+		"own script INCLUDEs janus-tls-blocks.x in .bss"),
+	("#188", re.compile(rb"^(      libgcc\.a\(\.data \.data\.\* \.gnu\.linkonce\.d\.\* \.sdata \.sdata\.\* "
+		rb"\.gnu\.linkonce\.s\.\*\)\r?\n)", re.M), rb"\1      *(.got.plt .got)\n",
+		"own script places crti's GOT with its data, as janus.x does"),
+	# #189: gamemath sends printf to Mednafen's debug port through libyaul's stdout's write function; picolibc's
+	# FILE writes a character at a time (put), and a program gives its own stdout, as Janus's weak one allows
+	# (libc/stdio/stdio.c) and as libjanus's mednafen-debug dbgio device writes the port. The function is
+	# replaced whole, matched exactly, so any other form of it still fails to compile and gets seen.
+	("#189", re.compile(rb"^static size_t _file_write\(FILE\*, const uint8_t\* s, size_t l\) \{\r?\n"
+		rb"  for \(uint32_t i = 0; i < l; i\+\+\) \{\r?\n"
+		rb"    MEMORY_WRITE\(8, CS0\(0x00100001\), s\[i\]\);\r?\n"
+		rb"  \}\r?\n\r?\n"
+		rb"  return l;\r?\n"
+		rb"\}\r?\n", re.M),
+		b"static int _file_put(char ch, FILE*) {\n"
+		b"  MEMORY_WRITE(8, CS0(0x00100001), ch);\n"
+		b"\n"
+		b"  return (unsigned char)ch;\n"
+		b"}\n"
+		b"\n"
+		b"static FILE _file = FDEV_SETUP_STREAM(_file_put, NULL, NULL, _FDEV_SETUP_WRITE);\n"
+		b"\n"
+		b"extern \"C\" FILE* const stdout = &_file;\n",
+		"its own stdout, a picolibc FILE whose put writes Mednafen's debug port"),
+	("#189", re.compile(rb"^[ \t]*__stdout_FILE\.write = _file_write;[ \t]*\r?\n", re.M), b"",
+		"libyaul's stdout's write function no longer set: picolibc's FILE has none"),
 ]
 
 # Each entry is a failure whose cause is understood and has its own issue: name -> (issue, a piece of text
-# its log has). Empty from #98 (a C++ program links with gcc, 21-11-2026) to #48's picolibc (24-11-2026): a
-# program with its own specs or linker script links no libc and has no thread-local blocks (#188), and
-# gamemath sets libyaul's own stdout's write function, which picolibc's FILE doesn't have (#189).
-KNOWN = {
-	"netlink-template": ("#188", "undefined reference to `___master_tls'"),
-	"overlay": ("#188", "undefined reference to `___master_tls'"),
-	"gamemath": ("#189", "'__stdout_FILE' was not declared in this scope"),
-}
+# its log has). Empty from #98 (a C++ program links with gcc, 21-11-2026) to #48's picolibc (24-11-2026), and
+# again since 26-11-2026, when the port gave the programs with their own specs and scripts picolibc and the
+# thread-local blocks (#188) and gamemath its own stdout (#189).
+KNOWN = {}
 
 # A Makefile that stops make on its first line, outside any ifeq: upstream turned the example off
 # (fileserver and scu-timers, whose APIs libyaul no longer has), and libyaul's own build stops there too.
@@ -222,7 +283,7 @@ def adapt_janus_api(src):
 	for example in sorted(p for p in src.iterdir() if p.is_dir()):
 		issues = set()
 		for path in sorted(example.rglob("*")):
-			if not path.is_file() or not path.name.endswith(SRC_EXT + HDR_EXT):
+			if not path.is_file() or not path.name.endswith(SRC_EXT + HDR_EXT + LINK_EXT):
 				continue
 			data = path.read_bytes()
 			adapted = data
