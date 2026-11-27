@@ -1,0 +1,461 @@
+#!/usr/bin/env python3
+"""
+Name:         bus_timing.py
+Description:  Builds sdk/tests/bus_timing and runs its disc on the native emulator (issue #117): the disc measures
+              what each access to each area costs, and this script checks every case's cycles an access against the
+              console's figures.
+Version:      0.1.0
+Created:      27-11-2026
+Modified:     27-11-2026
+Author:       Sebastian Toyos
+
+Why it is built this way (issue #117): the reference is the console. The figures are the photos of the disc's pages
+(US Model 2 with SAROO 0.9), which the native is checked against, not against what an emulator once measured. The
+formula is the header's: a kernel runs N and 2N iterations between the FRT's start and stop, and the difference of
+the two cancels the call and the counter's own cycles; the overhead is the frame's states with no contention, and
+the cycles an access is the difference's ticks times 8 (the FRT's cycles a tick at phi/8) over the iterations, minus
+the overhead, over the accesses. The control the issue asks for is the flat: --control flat expects every access to
+cost 1.00, which is what the native charged before #117, and against the native with the console's waits every case
+whose console figure is not 1.00 must then fail; the run exits 0 when they all did.
+
+    py sdk/tests/bus_timing.py <repository's build of the sdk> [--emulator native|htmlsaturn|PATH] [--config INI]
+        [--bios us|eur|jp|PATH] [--bios-dir DIR] [--keep <folder>] [--control flat]
+
+The sdk, the toolchain and the other settings come from the reference's CMakeCache.txt, so the project is built as
+the reference was. The cmake to run is the one that configured the reference (its CMAKE_COMMAND): the first cmake
+on PATH may be another one, such as an MSYS2 cmake that can't read Windows paths. CMAKE in the environment
+overrides it.
+"""
+
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from fractions import Fraction
+from pathlib import Path
+
+import buildlog
+import framecheck
+import frt_perf
+
+
+# 512 KB, the size of vdp2-vram.bin in the dump.
+VDP2_VRAM_SIZE = 0x80000
+
+# The program has run by then: SDK discs reach main() around frame 664, and the disc measures for about a second.
+FRAMES = 1500
+
+# The tolerance for the figures: 1% (issue #117), and for both SH-2 at once 5%, the one #117 asks to be written
+# beside the test: the native's model of the shared bus spreads the other CPU's bus time over a segment where the
+# console alternates access by access (docs/decisions.md). Each side's figure is also a whole number of ticks over
+# N iterations: one tick each way is added, 8 cycles over N times the kernel's accesses (0.03 cycles for the spaced
+# write's one access, 1.5% of its 2.00).
+TOLERANCE = Fraction(1, 100)
+DUAL_TOLERANCE = Fraction(5, 100)
+TICKS_EACH_WAY = 2
+
+# The flat control's expectation: 1.00 cycles an access, times 100.
+FLAT_X100 = 100
+
+# The console's cycles an access times 100 by case name, and "dual " + pair name for the pairs: sdk/tests/bus_timing
+# 0.1.0's pages on a US Model 2 with SAROO 0.9, 27-11-2026 (docs/decisions.md). VDP2_VRAM_WL, VDP2_CRAM_RL,
+# VDP2_CRAM_WL and SOUND_RAM_RL were read under a reflection: their last digit is the likeliest one.
+CONSOLE = {
+	"NOPS": 98, "NOPS_CACHE_OFF": 639, "HWRAM_CACHED_RL": 148,
+	"HWRAM_RB": 829, "HWRAM_RW": 833, "HWRAM_RL": 830, "HWRAM_WB": 360, "HWRAM_WW": 361, "HWRAM_WL": 360,
+	"HWRAM_WLS": 200, "HWRAM_SWEEP": 915,
+	"LWRAM_RB": 836, "LWRAM_RW": 838, "LWRAM_RL": 1550, "LWRAM_WB": 680, "LWRAM_WW": 684, "LWRAM_WL": 1411,
+	"LWRAM_WLS": 193,
+	"VDP1_VRAM_RB": 4621, "VDP1_VRAM_RW": 4627, "VDP1_VRAM_RL": 4621, "VDP1_VRAM_WB": 1062, "VDP1_VRAM_WW": 1062,
+	"VDP1_VRAM_WL": 1170, "VDP1_VRAM_WLS": 206,
+	"VDP1_FB_RB": 4622, "VDP1_FB_RW": 4619, "VDP1_FB_RL": 4619, "VDP1_FB_WB": 1063, "VDP1_FB_WW": 1062,
+	"VDP1_FB_WL": 1162, "VDP1_FB_WLS": 206,
+	"VDP2_VRAM_RB": 4093, "VDP2_VRAM_RW": 4090, "VDP2_VRAM_RL": 4097, "VDP2_VRAM_WB": 496, "VDP2_VRAM_WW": 496,
+	"VDP2_VRAM_WL": 557, "VDP2_VRAM_WLS": 209,
+	"VDP2_VRAM_ON_RL": 23875, "VDP2_VRAM_ON_WL": -807, "VDP2_VRAM_B1_RL": 10587, "VDP2_VRAM_B1_WL": 562,
+	"VDP2_CRAM_RW": 4064, "VDP2_CRAM_RL": 4069, "VDP2_CRAM_WW": 490, "VDP2_CRAM_WL": 750, "VDP2_CRAM_WLS": 203,
+	"SOUND_RAM_RB": 4948, "SOUND_RAM_RW": 4936, "SOUND_RAM_RL": 4948, "SOUND_RAM_WB": 1854, "SOUND_RAM_WW": 1855,
+	"SOUND_RAM_WL": 3380, "SOUND_RAM_WLS": 1537,
+	"BIOS_ROM_RB": 935, "BIOS_ROM_RW": 932, "BIOS_ROM_RL": 1750,
+	"SMPC_RB": 932, "SCU_RL": 827, "VDP1_REG_RW": 2958, "VDP2_REG_RW": 4059,
+	"dual S_HWRAM_RL": 1151, "dual M_HWRAM_RL_S_HWRAM_RL": 1661, "dual S_HWRAM_RL_M_HWRAM_RL": 1731,
+	"dual M_HWRAM_WL_S_HWRAM_WL": 889, "dual M_HWRAM_RL_S_LWRAM_RL": 2378, "dual M_HWRAM_RL_S_VDP2_RL": 4453,
+	"dual M_HWRAM_RL_S_NOPS": 830,
+}
+
+# What the native doesn't model yet, each with why and where it is pending: printed as "known" with its error, not
+# failed, and left out of the flat control.
+KNOWN = {
+	"HWRAM_CACHED_RL": "a cached read costs 1.48 on the console, the memory access and the next fetch sharing the "
+		"cache; the native's pipeline doesn't (#227)",
+	"HWRAM_SWEEP": "the data cache's misses and line fills are #116",
+	"VDP2_VRAM_ON_RL": "VDP2 VRAM with the display on waits for the slots its cycle patterns give the CPU (#228); "
+		"the native charges the display-off figure",
+	"VDP2_VRAM_ON_WL": "the same (#228); the console's figure is a run's noise around the write buffer",
+	"VDP2_VRAM_B1_RL": "the same (#228), bank B1 with the text screen's two slots",
+	"VDP2_VRAM_B1_WL": "the same (#228)",
+	"dual M_HWRAM_WL_S_HWRAM_WL": "both writing: the write buffers' interplay is not in the shared-bus model (#230)",
+	"dual M_HWRAM_RL_S_VDP2_RL": "against a B-bus access the model holds the SH-2 bus for all of it, the console "
+		"less (#230)",
+}
+
+# The console's BSC (the same pages), and what the native shows otherwise: KNOWN_BSC.
+CONSOLE_BSC = {
+	"master": {"bcr1": 0x03F1, "bcr2": 0x00FC, "wcr": 0x5555, "mcr": 0x0078, "rtcsr": 0x0088, "rtcor": 0x0036,
+		"ccr": 0x01},
+	"slave": {"bcr1": 0x83F1, "bcr2": 0x00FC, "wcr": 0x5555, "mcr": 0x0070, "rtcsr": 0x0000, "rtcor": 0x0000,
+		"ccr": 0x01},
+}
+KNOWN_BSC = {
+	("master", "rtcsr"): "the native's refresh timer doesn't count, so RTCSR's compare match flag (bit 7) is never "
+		"set (#229)",
+}
+
+# The FRT's cycles a tick at phi/8: the header's formula.
+FRT_CYCLES_PER_TICK = 8
+
+
+def read_header(header):
+	"""The BT_ defines of bus_timing_test.h as a dict, resolving names recursively, and the two X-macro lists:
+	(BT_CASES, BT_DUAL). Raises ValueError naming what is missing."""
+	text = header.read_text(encoding="utf-8", errors="replace")
+	raw = {}
+	cases = []
+	duals = []
+	in_cases = False
+	in_duals = False
+	in_assembler = False
+	for line in text.splitlines():
+		# Track the assembler block.
+		if re.match(r'#ifndef\s+__ASSEMBLER__', line):
+			in_assembler = True
+			continue
+		if re.match(r'#endif', line):
+			in_assembler = False
+			continue
+		if in_assembler:
+			continue
+		# Strip both comment styles so the value is clean.
+		clean = re.sub(r'//.*', '', line)
+		clean = re.sub(r'/\*.*?\*/', '', clean)
+		# The X-macro lists.
+		if in_cases:
+			match = re.match(r'\s*X\((\w+),\s*(\w+),\s*(\w+)\)\s*\\?\s*$', clean)
+			if match:
+				cases.append((match.group(1), match.group(2), match.group(3)))
+				if not clean.rstrip().endswith('\\'):
+					in_cases = False
+			continue
+		if in_duals:
+			match = re.match(r'\s*X\((\w+),\s*(\w+),\s*(\w+),\s*(\w+),\s*(\w+),\s*(\w+)\)\s*\\?\s*$', clean)
+			if match:
+				duals.append((match.group(1), match.group(2), match.group(3), match.group(4), match.group(5), match.group(6)))
+				if not clean.rstrip().endswith('\\'):
+					in_duals = False
+			continue
+		# Start of the X-macro lists.
+		if re.match(r'#define\s+BT_CASES\(X\)', clean):
+			in_cases = True
+			continue
+		if re.match(r'#define\s+BT_DUAL\(X\)', clean):
+			in_duals = True
+			continue
+		# The regular defines.
+		match = re.match(r'#define\s+(BT_\w+)\s+(.*)', clean)
+		if match:
+			name = match.group(1)
+			value = match.group(2).strip()
+			if value:
+				raw[name] = value
+
+	entries = {}
+	# Set the counts before resolving the other names.
+	entries["BT_CASE_COUNT"] = len(cases)
+	entries["BT_DUAL_COUNT"] = len(duals)
+
+	def resolve(name, depth=0):
+		if depth > 32:
+			raise ValueError(f"cycle in {name}")
+		if name in entries:
+			return entries[name]
+		if name not in raw:
+			raise ValueError(f"{name} not in {header}")
+		value = raw[name]
+		# Strip the UL suffix: after a digit there is no word boundary, so it is matched by what precedes it.
+		value = re.sub(r'(?<=[0-9A-Fa-f])UL\b', '', value)
+		# Parenthesised expression: resolve names inside, then evaluate.
+		if value.startswith("(") and value.endswith(")"):
+			inner = value[1:-1]
+			def repl(m):
+				return str(resolve(m.group(0), depth + 1))
+			inner = re.sub(r'BT_\w+', repl, inner)
+			return eval(inner, {"__builtins__": {}}, {})
+		# Hex.
+		if value.startswith("0x") or value.startswith("0X"):
+			return int(value, 16)
+		# Decimal.
+		if re.match(r'^\d+$', value):
+			return int(value)
+		# A name of another BT_ define.
+		if re.match(r'^BT_\w+$', value):
+			return resolve(value, depth + 1)
+		raise ValueError(f"cannot resolve {name} = {value}")
+
+	for name in raw:
+		entries[name] = resolve(name)
+	return entries, cases, duals
+
+
+def kernel_frame(h, kernel):
+	"""(overhead, accesses) for a kernel number, from the header."""
+	overhead = h["BT_FRAME_STATES"]
+	accesses = h["BT_K_ACCESSES"]
+	if kernel == h["BT_K_WRITE_L_SPACED"]:
+		overhead += h["BT_K_SPACED_NOPS"]
+		accesses = h["BT_K_SPACED_ACCESSES"]
+	elif kernel == h["BT_K_READ_L_STRIDE"]:
+		overhead += h["BT_K_ACCESSES"] * h["BT_K_STRIDE_ADD_STATES"]
+	return overhead, accesses
+
+
+def per_access(h, kernel, n, n2):
+	"""The header's formula: Fraction(((n2 - n) * 8), BT_ITERATIONS) - overhead, over accesses."""
+	overhead, accesses = kernel_frame(h, kernel)
+	diff = (n2 - n) * FRT_CYCLES_PER_TICK - overhead * h["BT_ITERATIONS"]
+	return Fraction(diff, h["BT_ITERATIONS"] * accesses)
+
+
+def compare(h, kernel, v, e, tolerance):
+	"""(error, within): the error against the expectation e, and whether it is within the tolerance plus a tick each
+	way of the kernel's resolution."""
+	_, accesses = kernel_frame(h, kernel)
+	tick = Fraction(FRT_CYCLES_PER_TICK, h["BT_ITERATIONS"] * accesses)
+	error = abs(v - e) / abs(e)
+	return error, abs(v - e) <= abs(e) * tolerance + TICKS_EACH_WAY * tick
+
+
+def main():
+	parser = argparse.ArgumentParser(description="The bus timing test (issue #117): cycles an access against the console's figures.")
+	parser.add_argument("build", help="the repository's build of the sdk (its CMakeCache.txt)")
+	parser.add_argument("--keep", metavar="FOLDER", help="build and run in this folder and keep it")
+	parser.add_argument("--control", choices=["flat"],
+		help="flat: the control of #117, every access costs 1.00; every case whose console figure is not 1.00 must FAIL")
+	framecheck.add_emulator_args(parser)
+	args = parser.parse_args()
+	keep = Path(args.keep).resolve() if args.keep else None
+	try:
+		run = framecheck.resolve_run(args)
+	except ValueError as e:
+		print(f"bus_timing: {e}")
+		return 2
+	print(f"emulator: {run}")
+
+	cache = Path(args.build).resolve() / "CMakeCache.txt"
+	if not cache.is_file():
+		print(f"not found: {cache}")
+		return 1
+	entries = frt_perf.read_cache(cache)
+
+	# The sdk folder comes from the build's own cache, never from this file's location.
+	for name in ("CMAKE_HOME_DIRECTORY", "CMAKE_TOOLCHAIN_FILE", "CMAKE_GENERATOR"):
+		if not entries.get(name):
+			print(f"FAIL: {name} not in CMakeCache.txt")
+			return 1
+	sdk = Path(entries["CMAKE_HOME_DIRECTORY"])
+	project = sdk / "tests" / "bus_timing"
+	header = project / "bus_timing_test.h"
+	if not header.is_file():
+		print(f"not found: {header}")
+		return 1
+	try:
+		h, cases, duals = read_header(header)
+	except ValueError as e:
+		print(f"FAIL: {e}")
+		return 1
+
+	cmake = os.environ.get("CMAKE") or entries.get("CMAKE_COMMAND") or "cmake"
+
+	base = keep if keep else Path(tempfile.mkdtemp(prefix="janus-bust-"))
+	base.mkdir(parents=True, exist_ok=True)
+	try:
+		configure = [cmake, "-S", str(project), "-B", str(base / "build"),
+			"-G", entries["CMAKE_GENERATOR"],
+			"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],
+			f"-DSATURN_SDK={sdk.as_posix()}",
+			"-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF"]
+		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
+			if entries.get(name):
+				configure.append(f"-D{name}={entries[name]}")
+		for cmd in (configure, [cmake, "--build", str(base / "build")]):
+			r = subprocess.run(cmd, capture_output=True, text=True)
+			if r.returncode:
+				print(buildlog.command_failure(cmd, r))
+				return 1
+
+		cue = base / "build" / "bus_timing.cue"
+		if not cue.is_file():
+			print(f"FAIL: {cue} was not built")
+			return 1
+
+		offset = h["BT_RECORD_OFFSET"]
+		record_words = h["BT_RECORD_WORDS"]
+		done_marker = h["BT_DONE"]
+		w_ticks = h["BT_W_TICKS"]
+		w_dual = h["BT_W_DUAL"]
+		w_dual_span = h["BT_W_DUAL_SPAN"]
+		w_bsc = h["BT_W_BSC"]
+		w_ccr = h["BT_W_CCR"]
+		w_done = h["BT_W_DONE"]
+		bsc_regs = h["BT_BSC_REGS"]
+
+		code, lines, stderr, record = frt_perf.run_case(run, cue, base, "main", [], offset, record_words)
+		if code not in (0, 1):
+			print(f"FAIL: {run.kind} on {cue.name}, {FRAMES} frames (exit {code})\n" + "\n".join(lines)
+				+ f"\n{stderr[-2000:]}")
+			return 1
+		if record is None:
+			print(f"FAIL: no vdp2-vram.bin of {VDP2_VRAM_SIZE} bytes in the dump")
+			return 1
+
+		failed = False
+		case_failed = []
+		dual_failed = []
+
+		# Check 1: the done marker.
+		if record[w_done] != done_marker:
+			print(f"FAIL: the program never wrote its record (marker 0x{record[w_done]:08X})")
+			return 1
+
+		# Check 2: every case's cycles an access.
+		for k, (name, area, kernel) in enumerate(cases):
+			n = record[w_ticks + 2 * k]
+			n2 = record[w_ticks + 2 * k + 1]
+			v = per_access(h, h[kernel], n, n2)
+			console_val = CONSOLE.get(name)
+			if console_val is None:
+				print(f"info: {name}: {float(v):.2f} cycles an access (ticks {n} {n2}), no console figure")
+				case_failed.append(False)
+				continue
+			if name in KNOWN and args.control != "flat":
+				e = Fraction(console_val, 100)
+				print(f"known: {name}: measured {float(v):.2f} console {float(e):.2f}: {KNOWN[name]}")
+				case_failed.append(False)
+				continue
+			e = Fraction(FLAT_X100 if args.control == "flat" else console_val, 100)
+			error, within = compare(h, h[kernel], v, e, TOLERANCE)
+			what = "flat" if args.control == "flat" else "console"
+			if within:
+				print(f"ok: {name}: measured {float(v):.2f} {what} {float(e):.2f} error {float(error) * 100:.2f}%")
+				case_failed.append(False)
+			else:
+				print(f"FAIL: {name}: measured {float(v):.2f} {what} {float(e):.2f} error {float(error) * 100:.2f}%")
+				case_failed.append(True)
+				failed = True
+
+		# Check 3: every pair's victim's cycles an access and the span.
+		for d, (name, victim, varea, vkernel, aarea, akernel) in enumerate(duals):
+			n = record[w_dual + 2 * d]
+			n2 = record[w_dual + 2 * d + 1]
+			span = record[w_dual_span + d]
+			if span < n + n2:
+				print(f"FAIL: dual {name}: the aggressor's span {span} did not cover the victim's {n + n2}")
+				failed = True
+				dual_failed.append(True)
+				continue
+			v = per_access(h, h[vkernel], n, n2)
+			key = "dual " + name
+			console_val = CONSOLE.get(key)
+			if console_val is None:
+				print(f"info: {key}: {float(v):.2f} cycles an access (ticks {n} {n2}), no console figure")
+				dual_failed.append(False)
+				continue
+			if key in KNOWN and args.control != "flat":
+				e = Fraction(console_val, 100)
+				print(f"known: {key}: measured {float(v):.2f} console {float(e):.2f}: {KNOWN[key]}")
+				dual_failed.append(False)
+				continue
+			e = Fraction(FLAT_X100 if args.control == "flat" else console_val, 100)
+			error, within = compare(h, h[vkernel], v, e, DUAL_TOLERANCE)
+			what = "flat" if args.control == "flat" else "console"
+			if within:
+				print(f"ok: {key}: measured {float(v):.2f} {what} {float(e):.2f} error {float(error) * 100:.2f}%")
+				dual_failed.append(False)
+			else:
+				print(f"FAIL: {key}: measured {float(v):.2f} {what} {float(e):.2f} error {float(error) * 100:.2f}%")
+				dual_failed.append(True)
+				failed = True
+
+		# Check 4: the BSC and the CCR.
+		cpu_names = ("master", "slave")
+		for c, cpu in enumerate(cpu_names):
+			regs = {
+				"bcr1": record[w_bsc + bsc_regs * c],
+				"bcr2": record[w_bsc + bsc_regs * c + 1],
+				"wcr": record[w_bsc + bsc_regs * c + 2],
+				"mcr": record[w_bsc + bsc_regs * c + 3],
+				"rtcsr": record[w_bsc + bsc_regs * c + 4],
+				"rtcor": record[w_bsc + bsc_regs * c + 5],
+				"ccr": record[w_ccr + c],
+			}
+			print(f"info: bsc {cpu} " + " ".join(f"{r} {v:0{2 if r == 'ccr' else 4}x}" for r, v in regs.items()))
+			for r, v in regs.items():
+				e = CONSOLE_BSC.get(cpu, {}).get(r)
+				if e is None or v == e:
+					continue
+				if (cpu, r) in KNOWN_BSC:
+					print(f"known: bsc {cpu} {r}: measured {v:04x} console {e:04x}: {KNOWN_BSC[(cpu, r)]}")
+				else:
+					print(f"FAIL: bsc {cpu} {r}: measured {v:04x} console {e:04x}")
+					failed = True
+
+		if args.control == "flat":
+			# The control was caught when every case and pair whose console figure differs from 1.00 failed.
+			caught = True
+			passed = []
+			any_differs = False
+			for k, (name, area, kernel) in enumerate(cases):
+				console_val = CONSOLE.get(name)
+				if console_val is None or name in KNOWN:
+					continue
+				e = Fraction(console_val, 100)
+				if abs(e - 1) > TOLERANCE:
+					any_differs = True
+					if not case_failed[k]:
+						caught = False
+						passed.append(name)
+			for d, (name, victim, varea, vkernel, aarea, akernel) in enumerate(duals):
+				key = "dual " + name
+				console_val = CONSOLE.get(key)
+				if console_val is None or key in KNOWN:
+					continue
+				e = Fraction(console_val, 100)
+				if abs(e - 1) > TOLERANCE:
+					any_differs = True
+					if not dual_failed[d]:
+						caught = False
+						passed.append(key)
+			if not any_differs:
+				print("FAILED: control has nothing to catch: no console figure differs from 1.00")
+				return 1
+			if caught:
+				print("PASS: control caught: every case whose console figure is not 1.00 failed, as expected against a right emulator")
+				return 0
+			else:
+				print(f"FAILED: control not caught: {', '.join(passed)} passed, as expected against a broken emulator")
+				return 1
+		else:
+			if failed:
+				print("FAILED")
+				return 1
+			print("PASS")
+			return 0
+	finally:
+		if not keep:
+			shutil.rmtree(base, ignore_errors=True)
+
+
+if __name__ == "__main__":
+	sys.exit(main())

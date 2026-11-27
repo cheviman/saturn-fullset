@@ -706,6 +706,20 @@ counts no slot's states and fails it. Its disc also shows each case's ticks, the
 for a console: on a US Model 2 every case is within 0.16% of the tables, on both CPUs. libmic3d's test (#109)
 prints the master's and the slave's time for its frame with the same counters.
 
+What an access costs, area by area, for the console and the native emulator (#117): [`tests/bus_timing`](tests/bus_timing)
+times kernels of 8 reads or writes through the cache-through partition on high and low work RAM, both VDPs' VRAM,
+colour RAM, sound RAM, the BIOS ROM and four chips' registers, the master alone and with the slave at once, and shows
+them on three pages with the BSC the BIOS leaves. Built as a project (its CMakeLists.txt says how). The check,
+`tests/bus_timing.py`, runs its disc on the native and compares every figure with the console's (in the script, from
+the pages' photos) within 1% and a tick each way, the pairs of both CPUs within 5%; what the native doesn't model yet
+is printed as known, with its issue. `--control flat` expects every access to cost 1.00, as the native did before
+#117, and must fail every case the console doesn't give 1.00:
+
+```
+python3 sdk/tests/bus_timing.py build/sdk
+python3 sdk/tests/bus_timing.py build/sdk --control flat
+```
+
 A field's length in master SH-2 cycles, for the console (#197): [`tests/field_length`](tests/field_length) sums the
 FRT at phi/32 over 600 VBLANK-INs and shows the cycles a field takes on the screen (and sends them through stdout):
 `field_length` in 320 mode, `field_length_352` in 352 mode, the clock the BIOS's clock change routine sets. Built as a

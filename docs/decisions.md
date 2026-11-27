@@ -2050,6 +2050,74 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     +10 measured 2N - N 24,996 ticks, the same loop with them at +8 and +16 25,005, both 25,000 by the tables. So
     loops.sx's open question is settled: no fetch the tables don't count.
   - The emulator side (8f1d785, faae0f2) was already within 0.05% on the native after #172.
+- **What an SH-2's access costs on the console, and the native's model of it** (27-11-2026, #117). Figures in
+  cycles an access, the instruction's own state included, the master alone, through the cache-through partition
+  (sdk/tests/bus_timing 0.1.0, same console, 27-11-2026; byte / word / longword):
+  - High work RAM: read 8.29 / 8.33 / 8.30, write 3.60 / 3.61 / 3.60.
+  - Low work RAM: read 8.36 / 8.38 / 15.50, write 6.80 / 6.84 / 14.11: a 16-bit bus, the longword is two accesses.
+  - VDP1 VRAM: read 46.21 / 46.27 / 46.21, write 10.62 / 10.62 / 11.70; the frame buffer the same within 0.1.
+  - VDP2 VRAM, display off: read 40.93 / 40.90 / 40.97, write 4.96 / 4.96 / 5.57.
+  - Colour RAM: read 40.64 (word) / 40.69, write 4.90 (word) / 7.50.
+  - Sound RAM, the 68000 off: read 49.48 / 49.36 / 49.48, write 18.54 / 18.55 / 33.80.
+  - BIOS ROM: read 9.35 / 9.32 / 17.50.
+  - Registers, one read each: SMPC SF 9.32 (byte), SCU VER 8.27 (longword), VDP1 EDSR 29.58 (word), VDP2 VCNT 40.59
+    (word).
+  - A write followed by 15 NOPs: high work RAM 2.00, low 1.93, VDP1 VRAM 2.06, frame buffer 2.06, VDP2 VRAM 2.09,
+    colour RAM 2.03, sound RAM 15.37: a write lets the CPU go on while the bus finishes it, except sound RAM's.
+  - Controls: a NOP 0.98 (the tables' 1); a cached read that hits 1.48 (not 1: the load's memory access and the
+    next fetch share the cache, a pipeline matter the tables count apart; not modelled, #227); a cached
+    read a line apart, each a miss and a line fill, 9.15; a NOP with the cache off, its fetch from high work RAM,
+    6.39 in the formula: 55.12 cycles an iteration of 11 instructions and 12 states, 4.92 a fetch. The NOP's 0.98
+    is the measurement's own: the N run pays the kernel's first cache misses, the 2N run doesn't, which takes 0.16
+    cycles from an iteration (0.02 from an access of 8, up to 0.13 from the spaced write's one). The native, which
+    charges a miss's fill, measures the same way and shows the same 0.98.
+  - Both SH-2 (the victim's figure): the slave alone on high work RAM 11.51 (3.21 more than the master: the slave
+    asks for the bus each access); master and slave both reading high work RAM: master 16.61, slave 17.31; both
+    writing it: master 8.89; the master reading high work RAM while the slave reads low work RAM longwords 23.78,
+    or VDP2 VRAM 44.53; while the slave runs NOPs from its cache 8.30, the same as alone (the control).
+  - The BSC the BIOS leaves, both CPUs: BCR1 03F1 (master) and 83F1 (slave), BCR2 00FC, WCR 5555, MCR 0078 and
+    0070, RTCSR 0088 and 0000, RTCOR 0036 and 0000, CCR 01. The native shows RTCSR 0008 on the master: its refresh
+    timer doesn't count, so the compare match flag (bit 7) is never set (#229).
+  - VDP2 VRAM with the display on is not a constant: 238.75 a read in bank B0 (whose cycle pattern gives the CPU
+    no slot, so it waits for a blanking) and 105.87 in bank B1, where the text screen reads two slots; the writes
+    were absorbed by the buffer (-8.07 and 5.62, a run's noise). The native charges the display-off figures, a
+    lower bound, until the cycle patterns are modelled (#228).
+  - The model (sh2.cpp's _busWaitAdd, system_bus.cpp's table):
+    - A read charges its figure less the state. A write charges S less the state, and holds the bus B cycles from
+      its start: an access before then waits. S is the spaced figure, except where the native, measuring as the
+      console did, gave another (the first misses above): high work RAM 2.09 (2.00 measured, the native gave 1.91)
+      and sound RAM 15.24 (15.37, the native gave 15.50); S for byte and word is the longword's, the only size
+      spaced. B is fitted so that 8 writes in a row give the console's figure (a simulation of the two kernels,
+      then the native's run): high work RAM 3.82 / 3.83 / 3.82, low 7.30 / 7.34 / 14.61, VDP1 VRAM 11.12 / 11.12 /
+      12.20, VDP2 VRAM 5.37 / 5.37 / 6.07, colour RAM 5.31 / 8.00, sound RAM 19.01 / 19.02 / 34.30. Sound RAM's
+      write is not buffered: with S 15.24 the CPU waits for most of it, the spaced write included.
+    - A read with the cache on of the cacheable partition is taken as a hit and charges nothing: the data cache is
+      #116. A write there goes to the bus all the same and is charged as a cache-through one: the cache is
+      write-through (SH7604 manual 8.1).
+    - A fetch with the cache off from high work RAM charges 3.92 past the state; an instruction cache miss there
+      7.67 (9.15 less the hit's 1.48, measured on data). Other areas' fetches are not measured and charge nothing.
+    - A slave's read pays 3.21 more. Each access waits for the other CPU's bus time of the last segment, spread
+      over this CPU's accesses and at most one of the other's accesses; the slave's wait is less its 3.21, which it
+      spends while the master holds the bus. On paper it gives 16.60 and 16.60 for both on high work RAM; the
+      native measures 16.59 and 16.59 (console 16.61 and 17.31, 0.1% and 4.2%), 11.49 for the slave alone
+      (11.51), 24.02 against the slave's low work RAM (23.78, 1.0%), 8.23 against its NOPs (8.30). Two pairs are
+      off, and kept as known in the test: 50.88 against the slave's VDP2 reads (44.53, 14% high: the B-bus access
+      keeps the SH-2 bus less than all its time) and 7.38 with both writing (8.89, 17% low: the write buffers'
+      interplay is not in the model); #230.
+    - The test (sdk/tests/bus_timing.py) checks the native against every console figure within 1% plus a tick each
+      way (8 cycles over the kernel's N accesses: 0.03 for the spaced write, 1.5% of its 2.00), the pairs within
+      5%; 61 cases pass, and 8 are known: the cached hit, the sweep (#116), VDP2 VRAM with the display on (4) and
+      the two pairs above. --control flat (every access 1.00, the native before #117) fails every case the console
+      doesn't give 1.00, and the native before #117 fails the plain run.
+    - Not measured: writes to registers, the A-bus, backup RAM, the SCSP's registers, fetches outside high work
+      RAM, the slave's writes alone, the SCU's DMA against the CPUs. A dry jump of an idle loop charges no bus
+      time: a CPU spinning on a cache-through flag takes the bus from the other on the console, not in the native.
+  - **The ten test games with the waits** (frames 900 to 3600 every 900, against the build before): eight run as
+    before, their frames different from the build before's as their CPU time is (6 of the 40 the same picture);
+    Sega Rally stops before its game (no video from frame 1800) and Sonic 3D Blast's CD read takes an address
+    error (a black frame at 2700 and 3600). Neither the write-through charge nor the line fills alone break them,
+    both together do: the CPU's overall speed, at the console's, shows a fault elsewhere in the native that the
+    faster CPU hid (#232). So the model stays on the branch `issue-117-bus-waits` until #232 is fixed.
 
 ## Hardware on the bench
 
