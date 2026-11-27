@@ -2039,6 +2039,17 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     the 2,048 straight runs went whole through their block. The controls, each made from the right blocks and each
     failing the test: a block calling MOV #imm's handler for ADD #imm's code, one saying it ran a step more than it
     did, one stopping before an instruction it holds.
+- **The FRT counters measure the console's cycles within 0.16% of the SH7604 tables, on both SH-2** (27-11-2026,
+  #114). Measured on the console (US Model 2, SAROO 0.9, 27-11-2026, sdk/tests/frt_perf 0.2.0's page, photo in the
+  local screens): the 15 cases between 0.03% and 0.16% of the tables (worst: case 7, the slave's NOPs at N, 20,032
+  ticks against 19,999.9); the doubling pairs' 2N - N within 0.05% (master NOPs 19,992 against 20,000; slave NOPs
+  19,991; master branches 24,996 against 25,000; slave branches 24,995; master aligned branches 25,005).
+  - The N cases' surplus (15 to 32 ticks) is the counter's own start and stop and the first pass's cache misses;
+    the difference 2N - N cancels it.
+  - The branch target off a longword costs nothing from the cache: the branches loop with its two targets at +6 and
+    +10 measured 2N - N 24,996 ticks, the same loop with them at +8 and +16 25,005, both 25,000 by the tables. So
+    loops.sx's open question is settled: no fetch the tables don't count.
+  - The emulator side (8f1d785, faae0f2) was already within 0.05% on the native after #172.
 
 ## Hardware on the bench
 
