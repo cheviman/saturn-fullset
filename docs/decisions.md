@@ -1903,7 +1903,10 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - **Which end of the 32 steps a ratio of 0 is, and how the blend rounds, are #169's**: p. 234 gives "top image :
     second image = 31 : 1 to 0 : 32" without the register value of either end. The fade sample's expected admits
     the range between both readings (and both widenings of a 5-bit channel), narrower than a step, so a quad at the
-    wrong ratio still fails; the native's blend (titan's arithmetic) lands inside it.
+    wrong ratio still fails; the native's blend (titan's arithmetic) lands inside it. On the console (27-11-2026,
+    the fade disc through SAROO, a photo of the screen): the eight steps in order, from mostly the NBG to the
+    quad, the gaps the NBG's, as the native's frame; a photo tells neither ratio 4 from 0 nor a channel to a
+    5-bit step, so the question stays #169's.
   - **Not set by Janus yet**: the special colour calculation modes (SFCCMD) and the gradation (CCCTL BOKEN), which
     no program has asked for.
 - **The 2D layer in every display mode, and what it refuses** (26-11-2026, #128). Its test is `sdk/tests/modes`, a
