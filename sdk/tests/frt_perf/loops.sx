@@ -2,7 +2,7 @@
  *    Name:         loops.sx
  *    Description:  The FRT counters' calibrated loops (#114): code whose cycles come from the SH7604 hardware
  *                  manual's execution states, so a counter around it has a reference that is not the emulator.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      23-11-2026
  *    Modified:     27-11-2026
  *    Author:       Sebastian Toyos
@@ -13,10 +13,11 @@
 /* Both take the iteration count in R4 (at least 1) and touch no memory. The cycles per iteration are
  * frt_perf_test.h's FRT_PERF_NOPS_CYCLES and FRT_PERF_BRANCHES_CYCLES, with the tables and pages they come from.
  *
- * //? The tables give an instruction's states with no contention. Running from the cache, neither loop has a data
- * access to contend with a fetch, but whether a branch target that is not on a longword (2: and 3: of the branches
- * loop, at +6 and +10) costs the console a fetch cycle the tables don't count is not known: the aligned loop, the
- * same instructions with every target on a longword, is the other half of that measurement on the console. */
+ * The tables give an instruction's states with no contention. Running from the cache, neither loop has a data access
+ * to contend with a fetch, and a branch target off a longword (2: and 3: of the branches loop, at +6 and +10) costs
+ * no fetch cycle the tables don't count: on the console (27-11-2026, docs/decisions.md) the branches loop's 2N - N
+ * is 24,996 ticks and the aligned loop's, the same instructions with every target on a longword, 25,005, both
+ * 25,000 by the tables. //ok, 27-11-2026 */
 
 	.text
 
