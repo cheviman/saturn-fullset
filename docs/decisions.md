@@ -1679,6 +1679,33 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   and view points off the screen's centre, parameter A and B, the four screen-over processes, one- and two-word
   names, 8x8 at 16 colours and 16x16 at 256, a floor in mode 0, floor and sky in mode 2, the window in mode 3, RBG0
   over RBG1, RBG0's bit map) passes on the native emulator, the frame by regions; the transposed matrix fails.
+- **The 2D layer's per-line effects on NBG0 and NBG1, and how the native VDP2 draws them** (26-11-2026, #125,
+  #209-#212). `scroll_plane.h` gains the reduction designation (ZMCTL, p. 129), the line scroll table
+  (`plane_lines_set`), the vertical cell scroll (`plane_columns_set`), the increments (`plane_zoom_set`) and the
+  mosaic (`plane_mosaic_set`), through Janus's setters (`vdp2_scrn_ls_set`, `vcs_set`, `reduction_*`,
+  `mosaic_*`, which do what ST-058-R2 says). Readings:
+  - **The line scroll tables go in any bank** (config `lines_bank`, at its end under the reserved bytes): the
+    accesses of section 3.3 (p. 31) don't include them, so no cycle pattern feeds them. `//?` for the console.
+  - **A vertical cell scroll column is the screen's**, 8 dots from its left edge, and NBG0's and NBG1's values
+    sit side by side in a column when both take it: Figures 5.6 and 5.8 (pp. 134-136) are pictures our copy
+    lost, and this is the native emulator's reading. `//?`: the test keeps its horizontal scrolls on whole columns,
+    where either reading gives the same frame.
+  - **A plane with a line scroll, a cell scroll or a reduction has its whole map in its page**: the page's window
+    follows one scroll a frame (#122) and these show rows and columns outside it. The layer asserts.
+  - **The manual's line scroll, which the native now draws** (#209, #210): between two read lines the vertical
+    coordinate goes on by ZMYIN (p. 137's note, p. 133's); the vertical scroll's fraction counts (Figure 5.4); in
+    single-density interlace the interval counts twice the lines (p. 137's table).
+  - **The table's horizontal scroll stays whole, added after the plane's mask and wrapped at 1024**, as the native
+    had it (from Yabause), against Figure 5.4's fraction and Table 4.12's wrap at a bit map's width: Street
+    Fighter Alpha's CAPCOM logo (frame 1200: NBG0 a 512 x 256 bit map of 16,770,000 colours, a line scroll every
+    line with offsets of 64 k) is drawn whole only this way, and taking the manual broke 2,964 of its dots. The
+    console shows the logo whole, so the game wins; `//?` until the link measures what the chip does past a bit
+    map's width. The SDK's tests keep their horizontal line scrolls whole and on cell planes of 1024, where both
+    readings agree.
+  - **A mosaic block is its top-left dot's colour** (p. 117), so its lines take the top line's line scroll
+    entries (#212); before, each line took its own and a block's lines shifted apart.
+  - **The headless's `--png` in double-density interlace holds both fields** (#211): `render()` draws one field a
+    call, and the headless called it once, so the other field was black.
 
 ## Hardware on the bench
 
