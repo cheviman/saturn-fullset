@@ -1,0 +1,235 @@
+/**
+ *    Name:         bus_timing_test.h
+ *    Description:  The bus timing disc (#117): what it measures, the kernels' states by the SH7604 manual, the areas,
+ *                  the cases and where it leaves the ticks. The one source for main.c, loops.sx and
+ *                  sdk/tests/bus_timing.py, which reads it.
+ *    Version:      0.1.0
+ *    Created:      27-11-2026
+ *    Modified:     27-11-2026
+ *    Author:       Sebastian Toyos
+ *
+ *    The question (#117): what an SH-2's access to each area costs, which the manuals don't give whole. The SH7604
+ *    manual gives the CPU's bus cycles for the bus state controller's settings, which the BIOS chose (the disc shows
+ *    BCR1, BCR2, WCR and MCR); what the SCU adds for the B-bus, what the VDPs' own accesses take from the CPU, and how
+ *    much the master and the slave slow each other are in no manual we have. So the console measures them, and the
+ *    native emulator is checked against the console (bus_timing.py).
+ *
+ *    How a case measures: a kernel of loops.sx runs N and then 2N iterations between cpu_perf_start and
+ *    cpu_perf_stop (#114's counters, the FRT at phi/8), and the difference of the two cancels the call and the
+ *    counter's own cycles. A kernel's iteration is a fixed frame (DT, the body, BF/S and its slot) around a number of
+ *    accesses, so
+ *    	cycles per access = ((ticks(2N) - ticks(N)) * 8 / N - BT_K_x_OVERHEAD) / BT_K_x_ACCESSES
+ *    where the overhead is the frame's states with no contention (table 2.13 for DT and ADD, 2.16 for BF/S, 2.17
+ *    for NOP, as sh2-ops.def has them). An access with no wait costs its instruction's 1 state (table 2.12), so a
+ *    figure of 1.00 is an access the bus answered at once. The kernels run from the cache, so their fetches take no
+ *    bus cycle; the areas are read and written through the cache-through partition (SH7604 manual table 8.2, p. 216),
+ *    so every access goes to the bus.
+ */
+
+#ifndef BUS_TIMING_TEST_H
+#define BUS_TIMING_TEST_H
+
+// ---------- The kernels (loops.sx) ----------
+// Each takes the iteration count in R4 (at least 1) and the address in R5; R0-R3 are scratch. The overhead is DT 1,
+// BF/S 2 when it branches, the slot's NOP 1: 4 states. The last iteration's BF/S doesn't branch, which the N and 2N
+// difference cancels.
+#define BT_K_NOPS		0	// 8 NOPs: the control, 1.00 a NOP by table 2.17
+#define BT_K_READ_B		1	// 8 MOV.B @R5,Rn
+#define BT_K_READ_W		2	// 8 MOV.W @R5,Rn
+#define BT_K_READ_L		3	// 8 MOV.L @R5,Rn
+#define BT_K_WRITE_B		4	// 8 MOV.B R0,@R5
+#define BT_K_WRITE_W		5	// 8 MOV.W R0,@R5
+#define BT_K_WRITE_L		6	// 8 MOV.L R0,@R5
+#define BT_K_WRITE_L_SPACED	7	// 1 MOV.L R0,@R5 then 15 NOPs: a write with time to finish before the next
+#define BT_K_READ_L_STRIDE	8	// 8 of MOV.L @R5,R0; ADD #16,R5: a new 16-byte line each read (cache misses)
+#define BT_KERNELS		9
+
+#define BT_FRAME_STATES		4	// DT 1 + BF/S 2 + NOP 1
+#define BT_K_ACCESSES		8	// the accesses of every kernel but the spaced write
+#define BT_K_SPACED_ACCESSES	1
+#define BT_K_SPACED_NOPS	15
+#define BT_K_STRIDE		16	// SH7604 manual 8.1: a cache line is 16 bytes
+#define BT_K_STRIDE_ADD_STATES	1	// ADD #imm,Rn, table 2.13
+
+// ---------- The areas ----------
+// The cache-through addresses of the SCU's map (SCU User's Manual, Figure 1.5), each at a place nothing else uses
+// while the disc runs. The HWRAM areas are main.c's own buffer, which only it knows the address of.
+#define BT_AREA_HWRAM		0	// main.c's buffer, cache-through
+#define BT_AREA_HWRAM_CACHED	1	// main.c's buffer through the cache, after a first read: the hit, a control
+#define BT_AREA_HWRAM_SWEEP	2	// BT_SWEEP_BASE through the cache, a line each read: the line fill (#116)
+#define BT_AREA_LWRAM		3	// 0x202F0000: the last 64 KB of low work RAM
+#define BT_AREA_VDP1_VRAM	4	// 0x25C7F000: the end of VDP1 VRAM, past any command list; VDP1 idle (PTMR 0)
+#define BT_AREA_VDP1_FB		5	// 0x25CBF000: the end of the frame buffer VDP1 isn't drawing
+#define BT_AREA_VDP2_VRAM	6	// 0x25E5F000: bank B0's end, which no screen reads; display off
+#define BT_AREA_VDP2_VRAM_ON	7	// the same, display on
+#define BT_AREA_VDP2_VRAM_B1	8	// 0x25E7B000: bank B1, whose cycles the text screen reads (NBG3, T0 and T4), below
+					// its font (0x7C000); display on
+#define BT_AREA_VDP2_CRAM	9	// 0x25F00400: colour RAM's palette 32, which no screen uses
+#define BT_AREA_SOUND_RAM	10	// 0x25A7F000: the end of sound RAM; the 68000 off (SMPC SNDOFF)
+#define BT_AREA_BIOS_ROM	11	// 0x20000100: read only
+#define BT_AREA_SMPC		12	// 0x20100063: SF, read only, a byte
+#define BT_AREA_SCU		13	// 0x25FE00C8: VER, read only, a longword
+#define BT_AREA_VDP1_REG	14	// 0x25D00010: EDSR, read only, a word
+#define BT_AREA_VDP2_REG	15	// 0x25F8000A: VCNT, read only, a word
+// The NOPs kernel run with the cache off (CCR's CE cleared, SH7604 manual 8.2.1): its fetches go to high work RAM,
+// where it is, so the figure is a NOP's cost with its fetch on the bus. main.c turns the cache on and purges it after.
+#define BT_AREA_CACHE_OFF	16
+#define BT_AREAS		17
+
+#define BT_ADDR_LWRAM		0x202F0000UL
+#define BT_ADDR_VDP1_VRAM	0x25C7F000UL
+#define BT_ADDR_VDP1_FB		0x25CBF000UL
+#define BT_ADDR_VDP2_VRAM	0x25E5F000UL
+#define BT_ADDR_VDP2_VRAM_B1	0x25E7B000UL
+#define BT_ADDR_VDP2_CRAM	0x25F00400UL
+#define BT_ADDR_SOUND_RAM	0x25A7F000UL
+#define BT_ADDR_BIOS_ROM	0x20000100UL
+#define BT_ADDR_SMPC_SF		0x20100063UL
+#define BT_ADDR_SCU_VER		0x25FE00C8UL
+#define BT_ADDR_VDP1_EDSR	0x25D00010UL
+#define BT_ADDR_VDP2_VCNT	0x25F8000AUL
+// The sweep reads 2N iterations of 8 lines: 2 * BT_ITERATIONS * 8 * 16 bytes = 64 KB of high work RAM past the program.
+#define BT_SWEEP_BASE		0x06080000UL
+
+// ---------- The cases ----------
+// X(name, area, kernel): every case runs on the master, alone. The order is the record's and the pages'.
+#define BT_CASES(X) \
+	X(NOPS,			BT_AREA_HWRAM,		BT_K_NOPS) \
+	X(NOPS_CACHE_OFF,	BT_AREA_CACHE_OFF,	BT_K_NOPS) \
+	X(HWRAM_CACHED_RL,	BT_AREA_HWRAM_CACHED,	BT_K_READ_L) \
+	X(HWRAM_RB,		BT_AREA_HWRAM,		BT_K_READ_B) \
+	X(HWRAM_RW,		BT_AREA_HWRAM,		BT_K_READ_W) \
+	X(HWRAM_RL,		BT_AREA_HWRAM,		BT_K_READ_L) \
+	X(HWRAM_WB,		BT_AREA_HWRAM,		BT_K_WRITE_B) \
+	X(HWRAM_WW,		BT_AREA_HWRAM,		BT_K_WRITE_W) \
+	X(HWRAM_WL,		BT_AREA_HWRAM,		BT_K_WRITE_L) \
+	X(HWRAM_WLS,		BT_AREA_HWRAM,		BT_K_WRITE_L_SPACED) \
+	X(HWRAM_SWEEP,		BT_AREA_HWRAM_SWEEP,	BT_K_READ_L_STRIDE) \
+	X(LWRAM_RB,		BT_AREA_LWRAM,		BT_K_READ_B) \
+	X(LWRAM_RW,		BT_AREA_LWRAM,		BT_K_READ_W) \
+	X(LWRAM_RL,		BT_AREA_LWRAM,		BT_K_READ_L) \
+	X(LWRAM_WB,		BT_AREA_LWRAM,		BT_K_WRITE_B) \
+	X(LWRAM_WW,		BT_AREA_LWRAM,		BT_K_WRITE_W) \
+	X(LWRAM_WL,		BT_AREA_LWRAM,		BT_K_WRITE_L) \
+	X(LWRAM_WLS,		BT_AREA_LWRAM,		BT_K_WRITE_L_SPACED) \
+	X(VDP1_VRAM_RB,		BT_AREA_VDP1_VRAM,	BT_K_READ_B) \
+	X(VDP1_VRAM_RW,		BT_AREA_VDP1_VRAM,	BT_K_READ_W) \
+	X(VDP1_VRAM_RL,		BT_AREA_VDP1_VRAM,	BT_K_READ_L) \
+	X(VDP1_VRAM_WB,		BT_AREA_VDP1_VRAM,	BT_K_WRITE_B) \
+	X(VDP1_VRAM_WW,		BT_AREA_VDP1_VRAM,	BT_K_WRITE_W) \
+	X(VDP1_VRAM_WL,		BT_AREA_VDP1_VRAM,	BT_K_WRITE_L) \
+	X(VDP1_VRAM_WLS,	BT_AREA_VDP1_VRAM,	BT_K_WRITE_L_SPACED) \
+	X(VDP1_FB_RB,		BT_AREA_VDP1_FB,	BT_K_READ_B) \
+	X(VDP1_FB_RW,		BT_AREA_VDP1_FB,	BT_K_READ_W) \
+	X(VDP1_FB_RL,		BT_AREA_VDP1_FB,	BT_K_READ_L) \
+	X(VDP1_FB_WB,		BT_AREA_VDP1_FB,	BT_K_WRITE_B) \
+	X(VDP1_FB_WW,		BT_AREA_VDP1_FB,	BT_K_WRITE_W) \
+	X(VDP1_FB_WL,		BT_AREA_VDP1_FB,	BT_K_WRITE_L) \
+	X(VDP1_FB_WLS,		BT_AREA_VDP1_FB,	BT_K_WRITE_L_SPACED) \
+	X(VDP2_VRAM_RB,		BT_AREA_VDP2_VRAM,	BT_K_READ_B) \
+	X(VDP2_VRAM_RW,		BT_AREA_VDP2_VRAM,	BT_K_READ_W) \
+	X(VDP2_VRAM_RL,		BT_AREA_VDP2_VRAM,	BT_K_READ_L) \
+	X(VDP2_VRAM_WB,		BT_AREA_VDP2_VRAM,	BT_K_WRITE_B) \
+	X(VDP2_VRAM_WW,		BT_AREA_VDP2_VRAM,	BT_K_WRITE_W) \
+	X(VDP2_VRAM_WL,		BT_AREA_VDP2_VRAM,	BT_K_WRITE_L) \
+	X(VDP2_VRAM_WLS,	BT_AREA_VDP2_VRAM,	BT_K_WRITE_L_SPACED) \
+	X(VDP2_VRAM_ON_RL,	BT_AREA_VDP2_VRAM_ON,	BT_K_READ_L) \
+	X(VDP2_VRAM_ON_WL,	BT_AREA_VDP2_VRAM_ON,	BT_K_WRITE_L) \
+	X(VDP2_VRAM_B1_RL,	BT_AREA_VDP2_VRAM_B1,	BT_K_READ_L) \
+	X(VDP2_VRAM_B1_WL,	BT_AREA_VDP2_VRAM_B1,	BT_K_WRITE_L) \
+	X(VDP2_CRAM_RW,		BT_AREA_VDP2_CRAM,	BT_K_READ_W) \
+	X(VDP2_CRAM_RL,		BT_AREA_VDP2_CRAM,	BT_K_READ_L) \
+	X(VDP2_CRAM_WW,		BT_AREA_VDP2_CRAM,	BT_K_WRITE_W) \
+	X(VDP2_CRAM_WL,		BT_AREA_VDP2_CRAM,	BT_K_WRITE_L) \
+	X(VDP2_CRAM_WLS,	BT_AREA_VDP2_CRAM,	BT_K_WRITE_L_SPACED) \
+	X(SOUND_RAM_RB,		BT_AREA_SOUND_RAM,	BT_K_READ_B) \
+	X(SOUND_RAM_RW,		BT_AREA_SOUND_RAM,	BT_K_READ_W) \
+	X(SOUND_RAM_RL,		BT_AREA_SOUND_RAM,	BT_K_READ_L) \
+	X(SOUND_RAM_WB,		BT_AREA_SOUND_RAM,	BT_K_WRITE_B) \
+	X(SOUND_RAM_WW,		BT_AREA_SOUND_RAM,	BT_K_WRITE_W) \
+	X(SOUND_RAM_WL,		BT_AREA_SOUND_RAM,	BT_K_WRITE_L) \
+	X(SOUND_RAM_WLS,	BT_AREA_SOUND_RAM,	BT_K_WRITE_L_SPACED) \
+	X(BIOS_ROM_RB,		BT_AREA_BIOS_ROM,	BT_K_READ_B) \
+	X(BIOS_ROM_RW,		BT_AREA_BIOS_ROM,	BT_K_READ_W) \
+	X(BIOS_ROM_RL,		BT_AREA_BIOS_ROM,	BT_K_READ_L) \
+	X(SMPC_RB,		BT_AREA_SMPC,		BT_K_READ_B) \
+	X(SCU_RL,		BT_AREA_SCU,		BT_K_READ_L) \
+	X(VDP1_REG_RW,		BT_AREA_VDP1_REG,	BT_K_READ_W) \
+	X(VDP2_REG_RW,		BT_AREA_VDP2_REG,	BT_K_READ_W)
+
+#ifndef __ASSEMBLER__
+#define BT_ENUM(name, area, kernel)	BT_CASE_##name,
+enum { BT_CASES(BT_ENUM) BT_CASE_COUNT };
+#undef BT_ENUM
+#endif
+
+// N: the sweep's 2N must stay inside its 64 KB, and the slowest case's 2N under the FRT's wraps cpu_perf counts.
+#define BT_ITERATIONS		256
+
+// ---------- Both SH-2 at once ----------
+// A pair runs a victim's kernel N and 2N times, as above, while the other CPU runs the aggressor's kernel on its own
+// area for BT_DUAL_AGGRESSOR_ITERATIONS, started first and long enough to cover both of the victim's runs. The
+// victim's figure, against its case above, is what the other CPU takes from it. X(name, victim, victim's area,
+// victim's kernel, aggressor's area, aggressor's kernel); the victim is BT_MASTER or BT_SLAVE.
+#define BT_MASTER		0
+#define BT_SLAVE		1
+#define BT_DUAL(X) \
+	X(S_HWRAM_RL,		BT_SLAVE,	BT_AREA_HWRAM,	BT_K_READ_L,	BT_AREA_HWRAM,	BT_K_NOPS) \
+	X(M_HWRAM_RL_S_HWRAM_RL, BT_MASTER,	BT_AREA_HWRAM,	BT_K_READ_L,	BT_AREA_HWRAM,	BT_K_READ_L) \
+	X(S_HWRAM_RL_M_HWRAM_RL, BT_SLAVE,	BT_AREA_HWRAM,	BT_K_READ_L,	BT_AREA_HWRAM,	BT_K_READ_L) \
+	X(M_HWRAM_WL_S_HWRAM_WL, BT_MASTER,	BT_AREA_HWRAM,	BT_K_WRITE_L,	BT_AREA_HWRAM,	BT_K_WRITE_L) \
+	X(M_HWRAM_RL_S_LWRAM_RL, BT_MASTER,	BT_AREA_HWRAM,	BT_K_READ_L,	BT_AREA_LWRAM,	BT_K_READ_L) \
+	X(M_HWRAM_RL_S_VDP2_RL,	BT_MASTER,	BT_AREA_HWRAM,	BT_K_READ_L,	BT_AREA_VDP2_VRAM, BT_K_READ_L) \
+	X(M_HWRAM_RL_S_NOPS,	BT_MASTER,	BT_AREA_HWRAM,	BT_K_READ_L,	BT_AREA_HWRAM,	BT_K_NOPS)
+
+#ifndef __ASSEMBLER__
+#define BT_DUAL_ENUM(name, victim, varea, vkernel, aarea, akernel)	BT_DUAL_##name,
+enum { BT_DUAL(BT_DUAL_ENUM) BT_DUAL_COUNT };
+#undef BT_DUAL_ENUM
+#endif
+
+// The aggressor's iterations: 32 times the victim's 3N (its N and 2N). It covers both of the victim's runs while an
+// iteration of its kernel takes at least a 32nd of one of the victim's: the NOPs' 12 states cover a read kernel's
+// 4 + 8 accesses up to 47 cycles an access. //? Each CPU's figures come from the console; the disc shows the pairs'
+// own spans (BT_W_DUAL_SPAN) so a pair the aggressor did not cover is seen. Its long run only costs time: up to
+// 5 M cycles, 0.2 s, at 25 cycles an access.
+#define BT_DUAL_AGGRESSOR_ITERATIONS	(32 * 3 * BT_ITERATIONS)
+// What the victim runs first, NOPs, so that the aggressor, which set its flag before masking and starting its
+// counter, is in its kernel when the victim's runs start: 64 iterations are 768 states, against the few dozen of
+// _timed's start.
+#define BT_DUAL_SETTLE_ITERATIONS	64
+
+// ---------- The bus state controllers ----------
+// What the BIOS left in each SH-2's BSC (SH7604 manual section 7.2, table 7.3): BCR1, BCR2, WCR, MCR, RTCSR and
+// RTCOR, read as longwords (7.2: "must be accessed in longwords"), their low 16 bits kept.
+#define BT_BSC_BCR1		0xFFFFFFE0UL
+#define BT_BSC_BCR2		0xFFFFFFE4UL
+#define BT_BSC_WCR		0xFFFFFFE8UL
+#define BT_BSC_MCR		0xFFFFFFECUL
+#define BT_BSC_RTCSR		0xFFFFFFF0UL
+#define BT_BSC_RTCOR		0xFFFFFFF8UL
+#define BT_BSC_REGS		6
+// And the cache's CCR (H'FFFFFE92, section 8.2.1), a byte.
+#define BT_CCR			0xFFFFFE92UL
+
+// ---------- The record ----------
+// In VDP2 VRAM's bank B0 at BT_RECORD_OFFSET (from the start of VDP2 VRAM, as the emulator's dump is), below the
+// area the VDP2 cases use; 32-bit words, big-endian:
+//	BT_W_TICKS + 2k, + 2k + 1	case k's ticks for N and for 2N
+//	BT_W_DUAL + 2d, + 2d + 1	pair d's victim's ticks for N and for 2N
+//	BT_W_DUAL_SPAN + d		pair d's aggressor's ticks for its whole run, on its own FRT: it must be
+//					longer than the victim's N and 2N together
+//	BT_W_BSC + 6c + r		CPU c's (master 0, slave 1) BSC register r, in BT_BSC_* order
+//	BT_W_CCR + c			CPU c's CCR
+//	BT_W_DONE			BT_DONE, written last
+#define BT_RECORD_OFFSET	0x5C000
+#define BT_W_TICKS		0
+#define BT_W_DUAL		(BT_W_TICKS + 2 * BT_CASE_COUNT)
+#define BT_W_DUAL_SPAN		(BT_W_DUAL + 2 * BT_DUAL_COUNT)
+#define BT_W_BSC		(BT_W_DUAL_SPAN + BT_DUAL_COUNT)
+#define BT_W_CCR		(BT_W_BSC + 2 * BT_BSC_REGS)
+#define BT_W_DONE		(BT_W_CCR + 2)
+#define BT_RECORD_WORDS		(BT_W_DONE + 1)
+#define BT_DONE			0x42555354UL	/* "BUST" */
+
+#endif /* !BUS_TIMING_TEST_H */
