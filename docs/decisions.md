@@ -1511,7 +1511,12 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     take slots 0-15, and which input is the left is the sector's order (left first) as the emulator reads it.
     The driver starts with every slot's $16 at 0, so the CD is silent until the program sets its level.
   - One pickup: a data read while a track plays (`cd_block_sector_read`) stops the track, reads the sector,
-    and leaves the drive paused; the track doesn't come back.
+    and leaves the drive paused; the track doesn't come back. The read's one-sector range ends at the FAD after
+    the sector's, and the drive reports PLAY there until its next sector step, a sector time (1/150 s, 105 of
+    the field's 263 lines) after the sector, so the check lets the first frame after the read show PLAY at that
+    FAD and asks PAUSE from then on; the track coming back is a PLAY at its own FADs (27-11-2026, #223: the
+    check asked PAUSE on that first frame, and passed only while the sector came in the field's first 158 lines;
+    with #197's field it came at line 202).
   - The test: `sdk/tests/cdda` (the program, six discs), `sdk/tests/cdda.py` (builds and runs them),
     `sdk/tests/cdda_analysis.py` (the analysis). Each disc has a data track and a 4-second audio track of
     random samples (a seeded LCG, a quarter of full scale). The reference is the track's bytes read back from
@@ -1533,7 +1538,9 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - The check's own controls, each a real run checked as what it isn't, all fail: the channels swapped; the
     track one sample on; the play's audio where the silent control must be silent and the reverse; the play as
     the repeat and the repeat as the play; the read's audio as the play and the play's as the read; the pause's
-    run with a frame after the stop in PAUSE. Before #180 the repeat and the pause failed (2 samples of zeros).
+    run with a frame after the stop in PAUSE; the read's run with the track in PLAY the frame after the read,
+    and with PLAY at the read's end a frame past the bound (#223). Before #180 the repeat and the pause failed
+    (2 samples of zeros).
   - Windows and Linux (WSL) the same: the six WAVs and the six A.BIN byte for byte, the same lines. Not run on
     the console (#1-#3); macOS not measured.
 
