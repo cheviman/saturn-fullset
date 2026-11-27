@@ -386,6 +386,26 @@ song_execute(void)
 			song_next += SCSP_SONG_EVENT_SIZE;
 			break;
 
+		case SCSP_SONG_OP_PITCH:
+			/* Only a voice that still plays this track's note (#203): a track turned off keyed nothing on. */
+			if (voice < song_voices && song_owner[voice] == track)
+				SCSP_SLOT_REG(song_first + voice, SCSP_SLOT_PITCH) = song_word(song_next + SCSP_SONG_E_VALUE);
+			song_next += SCSP_SONG_CHANGE_SIZE;
+			break;
+
+		case SCSP_SONG_OP_LEVEL:
+			if (voice < song_voices && song_owner[voice] == track) {
+				const uint16_t level = song_word(song_next + SCSP_SONG_E_VALUE);
+				const uint16_t slot = song_first + voice;
+
+				/* TL and DIPAN as a key on writes them (slot_key_on). */
+				SCSP_SLOT_REG(slot, SCSP_SLOT_LEVEL) = (level >> SCSP_SONG_TL_SHIFT) & SCSP_TL_MASK;
+				direct_set(slot, SCSP_DIRECT_SLOT_MASK, (SCSP_DISDL_FULL << SCSP_DISDL_SHIFT)
+					| ((level & SCSP_SONG_DIPAN_MASK) << SCSP_DIPAN_SHIFT));
+			}
+			song_next += SCSP_SONG_CHANGE_SIZE;
+			break;
+
 		case SCSP_SONG_OP_WAIT:
 			song_next += SCSP_SONG_EVENT_SIZE;
 			break;

@@ -4,7 +4,7 @@ Name:         janus_test.py
 Description:  Tests `janus new` against a template written here, in a fake installed Janus.
 Version:      0.1.0
 Created:      18-11-2026
-Modified:     18-11-2026
+Modified:     26-11-2026
 Author:       Sebastian Toyos
 
 Why a template of its own and not the SDK's: what is checked is the copy, not one template's contents.
@@ -44,9 +44,9 @@ def run(janus, *args):
 		return subprocess.CompletedProcess(args, -1, b"", b"timed out after 20 s")
 
 
-def make_root(base, template=TEMPLATE):
+def make_root(base, template=TEMPLATE, name="jañus root"):
 	"""A fake installed Janus: <root>/bin/janus and <root>/share/janus/template."""
-	root = base / "jañus root"
+	root = base / name
 	(root / "bin").mkdir(parents=True)
 	shutil.copy2(sys.argv[1], root / "bin" / ("janus" + EXE))
 	for name, data in template.items():
@@ -265,6 +265,24 @@ def main():
 		check(r.returncode != 0 and not cml.exists(), f"add to a folder with no CMakeLists.txt: exit {r.returncode}")
 		r = run(janus, "add")
 		check(r.returncode != 0, "add with no library: exit 0")
+
+		# 10. A long root (#201): every folder janus lists (the template and its subfolders) is given to the
+		# system with a "\*" after it, and a buffer one character short of that overran the heap when its
+		# size had no slack, which the root's length decides. So sixteen roots of 200 to 215 characters, one
+		# for each place a path can end in a heap block, each must make the project of case 1 whole.
+		for length in range(200, 216):
+			pad = length - len(str(base / "long")) - len(os.sep)
+			lroot = make_root(base / "long", name="r" * pad)
+			check(len(str(lroot)) == length, f"long root: {len(str(lroot))} characters, meant {length}")
+			ltext = os.path.realpath(lroot).replace("\\", "/")
+			project = work / f"long{length}"
+			r = run(lroot / "bin" / ("janus" + EXE), "new", str(project))
+			got = tree(project) if project.is_dir() else {}
+			want = (f"project(long{length})\ntitle \"LONG{length}\"\nroot {ltext}/share\nmail a@b.c @ @JANUS_\n").encode("utf-8")
+			check(r.returncode == 0 and got.get("CMakeLists.txt") == want and
+				got.get("roots.txt") == ltext.encode("utf-8") * 64 and sorted(got) == sorted(expected),
+				f"new with a root of {length} characters: exit {r.returncode:#x}: {r.stderr[-200:]!r}, files {sorted(got)}")
+			shutil.rmtree(base / "long")
 
 		# 11. The command line itself.
 		r = run(janus, "--version")

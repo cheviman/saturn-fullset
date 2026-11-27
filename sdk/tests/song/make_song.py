@@ -1,14 +1,15 @@
 """
 Name:         make_song.py
-Description:  Writes the test song of the sequence test (#107): song.mid, a Standard MIDI File of five tracks (a
+Description:  Writes the test song of the sequence test (#107): song.mid, a Standard MIDI File of six tracks (a
 			  conductor with three tempos, a lead, a pad of stereo chords with running status, a noise layered by
-			  velocity that changes program, and drums on the percussion channel), and song.sf2, its instruments in a
+			  velocity that changes program, drums on the percussion channel, and #203's track of pitch bends with
+			  their range set by RPN 0, the sustain pedal, an expression fade and a pan), and song.sf2, its instruments in a
 			  SoundFont 2 (seven samples from integer math and an LCG, five instruments, five presets, one of them
 			  never played). Every value is chosen to exercise one rule of satasset's song format, and
 			  sdk/tests/song_reference.py reads both files back on its own.
-Version:      0.1.0
+Version:      0.2.0
 Created:      25-11-2026
-Modified:     25-11-2026
+Modified:     26-11-2026
 Author:       Sebastian Toyos
 
 Usage: py make_song.py [<out folder>]    (default: this script's folder)
@@ -349,6 +350,41 @@ NOTE_OFF_VEL = 64
 # Track 2 running-status restart tick (controller event)
 TRACK2_CTRL_TICK = 3840
 
+# Track 5 (#203): what changes a sounding note. The controllers (MIDI 1.0): RPN select, data entry, sustain,
+# expression and pan; RPN 0 is the bend's range, 127 127 the RPN null.
+CC_DATA_ENTRY_MSB = 6
+CC_DATA_ENTRY_LSB = 38
+CC_EXPRESSION = 11
+CC_PAN = 10
+CC_SUSTAIN = 64
+CC_RPN_LSB = 100
+CC_RPN_MSB = 101
+RPN_NULL = 127
+BEND_RANGE = 7        # semitones: not General MIDI's 2, so a reader that ignores RPN 0 bends wrong
+BEND_CENTRE = 8192
+PEDAL_DOWN = 127
+PEDAL_UP = 0
+# (key, velocity, on tick, off tick as written)
+CHANGE_NOTES = [
+	(60, 100, 480, 2400),     # bent up to the top, to the bottom and back while it sounds
+	(64, 100, 2880, 3360),    # keyed on after a bend: its key on carries it
+	(67, 100, 3840, 4080),    # released under the pedal (down at 3840, up at 5280) ...
+	(71, 100, 4080, 4320),    # ... and both bent at 4560 while it holds them
+	(72, 100, 5760, 7680),    # faded out by expression, then moved right by pan with its TL at the top
+]
+# (tick, 14-bit bend)
+CHANGE_BENDS = [
+	(960, BEND_CENTRE + 2048), (1440, 16383), (1920, 0), (2160, BEND_CENTRE),
+	(2640, BEND_CENTRE + 4096), (3600, BEND_CENTRE),
+	(4560, BEND_CENTRE - 2048), (5520, BEND_CENTRE),
+]
+# (tick, controller, value)
+CHANGE_CONTROLS = [
+	(3840, CC_SUSTAIN, PEDAL_DOWN), (5280, CC_SUSTAIN, PEDAL_UP),
+	(6000, CC_EXPRESSION, 100), (6240, CC_EXPRESSION, 64), (6480, CC_EXPRESSION, 32), (6720, CC_EXPRESSION, 0),
+	(6960, CC_PAN, 127),
+]
+
 
 # ---------------------------------------------------------------------------
 # SMF writer
@@ -440,7 +476,7 @@ def _sort_track(events, track2=False):
 
 def song_tracks():
 	"""
-	Return the five tracks of the test song as lists of (tick, bytes),
+	Return the six tracks of the test song as lists of (tick, bytes),
 	sorted by tick with the priority/order rule described in the brief.
 	"""
 	tracks = []
@@ -521,6 +557,28 @@ def song_tracks():
 		t4.append((tick + 120, bytes([0x89, 42, NOTE_OFF_VEL])))
 	tracks.append(_sort_track(t4, track2=False))
 
+	# ---- Track 5: channel 3, what changes a sounding note (#203) ----
+	# The lead's instrument. RPN 0 sets the bend's range to BEND_RANGE semitones, then the RPN null; a note bent up
+	# to the top, down to the bottom and back while it sounds; a bend before a note, which its key on carries; two
+	# notes released under the sustain pedal and bent while it holds them, keyed off at its release; a note faded
+	# out by expression, then moved right by pan while its TL stays.
+	t5 = []
+	t5.append((0, bytes([0xC3, 0x00])))
+	t5.append((0, bytes([0xB3, CC_RPN_MSB, 0])))
+	t5.append((0, bytes([0xB3, CC_RPN_LSB, 0])))
+	t5.append((0, bytes([0xB3, CC_DATA_ENTRY_MSB, BEND_RANGE])))
+	t5.append((0, bytes([0xB3, CC_DATA_ENTRY_LSB, 0])))
+	t5.append((0, bytes([0xB3, CC_RPN_MSB, RPN_NULL])))
+	t5.append((0, bytes([0xB3, CC_RPN_LSB, RPN_NULL])))
+	for key, vel, on, off in CHANGE_NOTES:
+		t5.append((on, bytes([0x93, key, vel])))
+		t5.append((off, bytes([0x83, key, NOTE_OFF_VEL])))
+	for tick, bend in CHANGE_BENDS:
+		t5.append((tick, bytes([0xE3, bend & 0x7F, bend >> 7])))
+	for tick, controller, value in CHANGE_CONTROLS:
+		t5.append((tick, bytes([0xB3, controller, value])))
+	tracks.append(_sort_track(t5, track2=False))
+
 	return tracks
 
 
@@ -576,6 +634,10 @@ def song_notes():
 		notes.append({"track": 4, "channel": 9, "key": 42,
 					  "velocity": DRUM_VEL_42, "on_tick": tick,
 					  "off_tick": tick + 120})
+
+	# Track 5's notes with their note-offs as written (the pedal's release is song_reference.py's, #203).
+	for key, vel, on, off in CHANGE_NOTES:
+		notes.append({"track": 5, "channel": 3, "key": key, "velocity": vel, "on_tick": on, "off_tick": off})
 
 	notes.sort(key=lambda n: (n["on_tick"], n["track"], n["channel"], n["key"]))
 	return notes

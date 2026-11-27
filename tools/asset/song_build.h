@@ -4,9 +4,9 @@
  *                  into the key ons and key offs the 68000's driver plays, each note's zone, pitch, level and place
  *                  worked out, and each a voice (song_build.c). song.c lays the result out as the song image
  *                  (scsp/song.h).
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      25-11-2026
- *    Modified:     25-11-2026
+ *    Modified:     26-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -33,17 +33,19 @@ typedef struct {
 	uint16_t lsa, lea;	// the slot's LSA and LEA, in points from the zone's first
 	uint16_t control;	// the slot's $00 bits the zone sets: LPCTL (bits 6-5) and PCM8B (bit 4, 0: the .sf2's
 				// points are 16-bit)
+	uint16_t eg_attack;	// the slot's $08 word: D1R and AR from the .sf2's decay and attack (#202)
+	uint16_t eg_release;	// the slot's $0A word: KRS off, DL from the sustain, RR from the release
 } SongZone;
 
-// A key on or off, in time order.
+// A key on or off, or a change of a sounding voice's pitch or level (#203), in time order.
 typedef struct {
 	uint32_t time;		// samples at 44,100 Hz from the song's start, at the tempo as written
-	uint8_t op;		// SCSP_SONG_OP_KEY_ON or SCSP_SONG_OP_KEY_OFF
+	uint8_t op;		// SCSP_SONG_OP_KEY_ON, KEY_OFF, PITCH or LEVEL
 	uint8_t voice;		// 0 to SCSP_SONG_VOICES_MAX - 1
 	uint16_t track;		// the .mid's track
 	uint16_t zone;		// KEY_ON: the index in Song.zones
-	uint16_t pitch;		// KEY_ON: the slot's $10 word, OCT and FNS
-	uint16_t level;		// KEY_ON: TL << SCSP_SONG_TL_SHIFT | DIPAN
+	uint16_t pitch;		// KEY_ON and PITCH: the slot's $10 word, OCT and FNS
+	uint16_t level;		// KEY_ON and LEVEL: TL << SCSP_SONG_TL_SHIFT | DIPAN
 } SongEvent;
 
 typedef struct {
@@ -62,9 +64,10 @@ typedef struct {
 	uint32_t no_preset;		// of those, the ones whose bank and program have no preset
 	uint32_t pitch_clamped;		// (note, zone) pairs whose rate is past OCT's range, played at its end
 	uint64_t ignored_generators;	// bit n: a zone a note plays sets generator n, which the format doesn't carry
-	uint32_t pitch_bends;		// pitch bend events, not carried
-	uint32_t controllers;		// control events other than bank select (0), volume (7), pan (10) and
-					// expression (11), not carried
+	uint32_t changes;		// PITCH and LEVEL events: pitch bends, fades and pans on sounding notes (#203)
+	uint32_t controllers;		// control events other than bank select (0), data entry (6, 38), volume (7),
+					// pan (10), expression (11), the sustain pedal (64) and RPN select (100, 101),
+					// not carried
 	uint32_t pressures;		// polyphonic and channel pressure events, not carried
 } Song;
 

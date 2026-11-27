@@ -5,14 +5,20 @@
  *                  line back with liblayer2d's answer (a plan, or the screen and what it lacks), for
  *                  plane_banks.py --check to judge by the VDP2 manual's rules. For each plan it also makes the
  *                  controls: one read moved to a timing the manual forbids, which the layer's own check must
- *                  refuse (and the script too). Exits 1 when the layer's check fails its own plan or lets a
- *                  control through, or when plane_banks_set writes other words than the plan's.
- *    Version:      0.1.0
+ *                  refuse (and the script too), and the bytes a program keeps at a bank's end (#179) set
+ *                  right up to the plan's data, which it must pass, and one byte into it, which it must
+ *                  refuse. Exits 1 when the layer's check fails its own plan or lets a
+ *                  control through, or when plane_banks_set writes other words than the plan's or takes a
+ *                  refused set without the assert that names it. An assert of the layer the test doesn't
+ *                  expect ends it with EXIT_ASSERT (#190); "plane_banks_test --assert-control" makes one
+ *                  fire, for plane_banks.py --run to see the test fail by it.
+ *    Version:      0.3.0
  *    Created:      23-11-2026
- *    Modified:     23-11-2026
+ *    Modified:     26-11-2026
  *    Author:       Sebastian Toyos
  */
 
+#include <setjmp.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,9 +26,10 @@
 #include "plane_banks.h"
 
 // A line's fields (plane_banks.py's FIELDS): the mode, nine a screen, then the vertical cell scroll
-// table's size and bank and the CPU banks.
+// table's size and bank, the CPU banks and the bytes kept at each bank's end (#179).
 #define FIELDS_SCREEN	9
-#define FIELDS		(1 + (PLANE_BANKS_SCREENS * FIELDS_SCREEN) + 3)
+#define FIELDS_TAIL	3
+#define FIELDS		(1 + (PLANE_BANKS_SCREENS * FIELDS_SCREEN) + FIELDS_TAIL + PLANE_BANKS_BANKS)
 #define LINE_MAX	1024
 
 // Table 3.5 (p. 40): the access commands the controls move.
@@ -41,6 +48,20 @@ static const uint8_t _cg_x1[PLANE_BANKS_COLOURS_COUNT] = { 1, 2, 4, 4, 8 };
 
 static const char * const _lack_name[] = { "fed", "setting", "display", "space", "reads", "cpu" };
 
+// What plane_banks_set's assert must say of a refused set (plane_banks.h: "an assert naming the screen, or
+// the CPU bank, and what it lacks"): the screen's or the bank's name, and a word for the lack.
+static const char * const _screen_name[PLANE_BANKS_SCREENS] = { "NBG0", "NBG1", "NBG2", "NBG3" };
+static const char * const _bank_name[PLANE_BANKS_BANKS] = { "VRAM-A0", "VRAM-A1", "VRAM-B0", "VRAM-B1" };
+static const char * const _lack_word[] = { NULL, "setting", "display", "bank", "reads", "CPU" };
+
+// The exit codes: a fault in the answers, a line that is not a set of screens, an assert the test doesn't
+// expect (plane_banks.py's EXIT_ASSERT).
+#define EXIT_FAULTS	1
+#define EXIT_LINE	2
+#define EXIT_ASSERT	3
+// The argument that makes an assert the test doesn't expect fire: the control of what one does (#190).
+#define ASSERT_CONTROL	"--assert-control"
+
 static vdp2_vram_cycp_t _written;
 static int _writes;
 
@@ -50,6 +71,43 @@ vdp2_vram_cycp_set(const vdp2_vram_cycp_t *vram_cycp)
 {
 	_written = *vram_cycp;
 	_writes++;
+}
+
+// What a failed assert of the layer does here (#190): ../vdp2/host/assert.h sends it to
+// vdp2_test_assert_failed, as in vdp2_test. While plane_banks_set is given a set the plan refuses, the assert
+// is the answer plane_banks.h promises and the test jumps back with its text; any other is a fault of the
+// layer or of the test, so it is printed and ends the test with a code of its own.
+static jmp_buf _assert_jump;
+static volatile bool _assert_armed = false;
+static const char *volatile _assert_text = NULL;
+
+void
+vdp2_test_assert_failed(const char *file, int line, const char *expression)
+{
+	if (_assert_armed) {
+		_assert_text = expression;
+		longjmp(_assert_jump, 1);
+	}
+	fflush(stdout);
+	fprintf(stderr, "plane_banks_test: %s:%d: an assert the test doesn't expect: %s\n", file, line, expression);
+	exit(EXIT_ASSERT);
+}
+
+// plane_banks_set on a set the plan refuses: the text of the assert it stops with, NULL when it returns.
+static const char *
+_set_assert(const plane_banks_screens_t *screens)
+{
+	plane_banks_plan_t plan;
+
+	_assert_text = NULL;
+	_assert_armed = true;
+	if (setjmp(_assert_jump) == 0) {
+		(void)plane_banks_set(screens, &plan);
+		_assert_armed = false;
+		return NULL;
+	}
+	_assert_armed = false;
+	return _assert_text;
 }
 
 static uint8_t
@@ -105,10 +163,34 @@ _parse(char *line, plane_banks_screens_t *screens)
 		s->pn_bank = _bank_field(f[7]);
 		s->cg_bank = _bank_field(f[8]);
 	}
-	screens->vcs_size = (uint32_t)strtoul(field[FIELDS - 3], NULL, 16);
-	screens->vcs_bank = _bank_field(field[FIELDS - 2]);
-	screens->cpu_banks = (uint8_t)strtoul(field[FIELDS - 1], NULL, 16);
+	char **tail = &field[FIELDS - PLANE_BANKS_BANKS - FIELDS_TAIL];
+
+	screens->vcs_size = (uint32_t)strtoul(tail[0], NULL, 16);
+	screens->vcs_bank = _bank_field(tail[1]);
+	screens->cpu_banks = (uint8_t)strtoul(tail[2], NULL, 16);
+	for (int b = 0; b < PLANE_BANKS_BANKS; b++) {
+		screens->reserved[b] = (uint32_t)strtoul(tail[FIELDS_TAIL + b], NULL, 16);
+	}
 	return 0;
+}
+
+// The set's line with other bytes kept: the line's last fields are the bytes kept, so they are cut and
+// written again.
+static void
+_line_kept(char *out, const char *echo, const uint32_t reserved[PLANE_BANKS_BANKS])
+{
+	size_t cut = strlen(echo);
+
+	for (int b = 0; b < PLANE_BANKS_BANKS; b++) {
+		while ((cut > 0) && (echo[cut - 1] != ' ')) {
+			cut--;
+		}
+		cut -= (cut > 0) ? 1 : 0;
+	}
+	int length = sprintf(out, "%.*s", (int)cut, echo);
+	for (int b = 0; b < PLANE_BANKS_BANKS; b++) {
+		length += sprintf(&out[length], " %lX", (unsigned long)reserved[b]);
+	}
 }
 
 static void
@@ -237,13 +319,90 @@ _control_figure_3_5(const char *echo, const plane_banks_screens_t *screens, cons
 	return 0;
 }
 
+// The bytes of each bank the plan's data takes, counted here apart from plane_banks.c: each piece from the
+// start of its first bank, 20000H a bank it goes through and the rest in its last (plane_banks.h).
+static void
+_piece(uint32_t used[PLANE_BANKS_BANKS], uint32_t size, uint8_t first)
+{
+	for (int b = first; (size > 0) && (b < PLANE_BANKS_BANKS); b++) {
+		const uint32_t part = (size < PLANE_BANKS_BANK_SIZE) ? size : PLANE_BANKS_BANK_SIZE;
+
+		used[b] += part;
+		size -= part;
+	}
+}
+
+// #179's controls, on the bank that holds the most: the plan with every byte past that bank's data kept,
+// which the layer's check must pass ("full"), and with one byte more kept, the data's last, which it must
+// refuse ("kept"). The other banks keep what the set gave them. Returns the faults.
+static int
+_control_kept(const char *echo, const plane_banks_screens_t *screens, const plane_banks_plan_t *plan)
+{
+	uint32_t used[PLANE_BANKS_BANKS] = { 0 };
+	char line[LINE_MAX];
+	bool vcs = false;
+	int most = 0;
+	int faults = 0;
+
+	for (int n = 0; n < PLANE_BANKS_SCREENS; n++) {
+		const plane_banks_screen_t *s = &screens->nbg[n];
+
+		if (!s->on) {
+			continue;
+		}
+		if (!s->bitmap) {
+			_piece(used, s->pn_size, plan->pn_bank[n]);
+		}
+		_piece(used, s->cg_size, plan->cg_bank[n]);
+		vcs = vcs || s->vcs;
+	}
+	if (vcs) {
+		_piece(used, screens->vcs_size, plan->vcs_bank);
+	}
+	for (int b = 1; b < PLANE_BANKS_BANKS; b++) {
+		most = (used[b] > used[most]) ? b : most;
+	}
+	if ((used[most] == 0) || (used[most] > PLANE_BANKS_BANK_SIZE)) {
+		return 0;
+	}
+	plane_banks_screens_t full = *screens;
+
+	full.reserved[most] = PLANE_BANKS_BANK_SIZE - used[most];
+	_line_kept(line, echo, full.reserved);
+	if (!plane_banks_check(&full, plan)) {
+		printf("FAIL %s: the layer's check refuses its plan with the bytes past the data kept\n", line);
+		faults++;
+	}
+	_plan_print(line, "full", plan);
+
+	plane_banks_screens_t kept = full;
+
+	kept.reserved[most]++;
+	_line_kept(line, echo, kept.reserved);
+	if (plane_banks_check(&kept, plan)) {
+		printf("FAIL %s: the layer's check lets through data in the bytes kept\n", line);
+		return faults + 1;
+	}
+	_plan_print(line, "kept", plan);
+	return faults;
+}
+
 int
-main(void)
+main(int argc, char **argv)
 {
 	char line[LINE_MAX];
 	char echo[LINE_MAX];
 	int faults = 0;
 	int plans = 0;
+
+	if ((argc > 1) && (strcmp(argv[1], ASSERT_CONTROL) == 0)) {
+		plane_banks_plan_t plan;
+
+		// No set of screens: plane_banks_work_out's own assert, which no line of the input reaches.
+		(void)plane_banks_work_out(NULL, &plan);
+		fprintf(stderr, "plane_banks_test: the control's assert did not fire\n");
+		return 0;
+	}
 
 	while (fgets(line, sizeof(line), stdin) != NULL) {
 		plane_banks_screens_t screens;
@@ -256,11 +415,25 @@ main(void)
 		strcpy(echo, line);
 		if (_parse(line, &screens) != 0) {
 			fprintf(stderr, "plane_banks_test: not a set of screens: %s\n", echo);
-			return 2;
+			return EXIT_LINE;
 		}
 		plane_banks_fail_t fail = plane_banks_work_out(&screens, &plan);
 		if (fail.lack != PLANE_BANKS_FED) {
+			const char *name = (fail.lack == PLANE_BANKS_LACK_CPU) ? _bank_name[fail.which] :
+			    _screen_name[fail.which];
+			int writes = _writes;
+			const char *text = _set_assert(&screens);
+
 			printf("%s refused %u %s\n", echo, (unsigned)fail.which, _lack_name[fail.lack]);
+			if ((text == NULL) || (strstr(text, name) == NULL) || (strstr(text, _lack_word[fail.lack]) == NULL)) {
+				printf("FAIL %s: plane_banks_set's assert does not name %s and what it lacks: %s\n", echo, name,
+				    (text == NULL) ? "no assert" : text);
+				faults++;
+			}
+			if (_writes != writes) {
+				printf("FAIL %s: plane_banks_set wrote the cycle patterns of a refused set\n", echo);
+				faults++;
+			}
 			continue;
 		}
 		plans++;
@@ -279,7 +452,8 @@ main(void)
 		}
 		faults += _control_table_3_4(echo, &screens, &plan);
 		faults += _control_figure_3_5(echo, &screens, &plan);
+		faults += _control_kept(echo, &screens, &plan);
 	}
 	fprintf(stderr, "plane_banks_test: %d plans, %d faults\n", plans, faults);
-	return ((faults != 0) || (plans == 0)) ? 1 : 0;
+	return ((faults != 0) || (plans == 0)) ? EXIT_FAULTS : 0;
 }

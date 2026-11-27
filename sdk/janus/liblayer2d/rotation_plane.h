@@ -289,6 +289,17 @@ extern void rotation_view_set(rotation_layer_t *layer, rotation_param_t param, c
 // coefficient table on: one 2-word coefficient a display line, used as kx and ky (KTCTL, KTAOF, pp. 168-170).
 extern void rotation_floor_set(rotation_layer_t *layer, rotation_param_t param, const rotation_floor_t *floor);
 
+// Which of Xst, Yst and KAst each display line of the parameter reads again (RPRCTL, p. 157: RxXSTRE, RxYSTRE,
+// RxKASTRE); the layer leaves them off. With one on, a table changed between lines (rotation_start_set from an
+// interrupt) moves the lines below the change; the lines below a read add their increments from it.
+//? The manual gives RPRCTL as a setting held until rewritten (cleared at power on or reset only, p. 157); Mednafen
+//? clears it after each line's read. The layer writes it once and leaves it (docs/decisions.md, #131).
+extern void rotation_reread_set(rotation_param_t param, bool xst, bool yst, bool kast);
+
+// Writes the parameter's screen start (Xst, Yst: 0 for a view or a floor, rotation_plane.h's formula) into its
+// table now, the CPU's write: from an interrupt between lines, for the lines that read it again.
+extern void rotation_start_set(const rotation_layer_t *layer, rotation_param_t param, fix16_t xst, fix16_t yst);
+
 // The VDP2 address of the screen's characters, or of its bit map's top-left dot (a row is 512 dots).
 extern vdp2_vram_t rotation_vram_get(const rotation_layer_t *layer, rotation_screen_t screen);
 

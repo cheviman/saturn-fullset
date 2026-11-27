@@ -7,7 +7,7 @@
  *                  the same out apart.
  *    Version:      0.1.0
  *    Created:      23-11-2026
- *    Modified:     24-11-2026
+ *    Modified:     26-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2); each names its page, table or figure.
@@ -20,6 +20,7 @@
 #include <vdp2/cram.h>
 #include <vdp2/scrn.h>
 #include <vdp2/tvmd.h>
+#include <vdp2/map.h>
 #include <vdp2/vram.h>
 
 #include "pattern_name.h"
@@ -54,6 +55,32 @@ static const vdp2_scrn_bitmap_size_t _BITMAP_SIZE[] = {
 // Hi-res and exclusive monitor modes are 640 dots wide or more (TVMD HRESO, p. 16).
 #define _HIRES_WIDTH		640
 
+// #125. A line scroll table's fields (Figure 5.4, p. 132): a scroll, 11 integer bits and 8 of fraction; a
+// horizontal coordinate increment, 3 and 8; each a 32-bit word, as 16.16. A vertical cell scroll value is a
+// scroll's (Figure 5.7, p. 135). Room a display line: the three fields (Figure 5.5, p. 133).
+#define _LINE_SCROLL_MASK	0x07FFFF00UL
+#define _LINE_ZOOM_MASK		0x0007FF00UL
+#define _LINE_ENTRY_BYTES	4
+#define _LINE_FIELDS		3
+// A vertical cell scroll column is a cell, 8 dots (p. 134); a table entry a column a screen.
+#define _COLUMN_DOTS		8
+// The coordinate increments (ZMXIN/ZMXDN, p. 127): 3 integer bits, 8 of fraction.
+#define _ZOOM_STEP		0x100L
+#define _ZOOM_LIMIT		0x80000L
+// ZMCTL's designations (p. 129), as Janus names them (vdp2_scrn_reduction_t).
+#define _REDUCTION_HALF		2
+#define _REDUCTION_QUARTER	4
+// TVMD LSMD (bits 7-6, p. 16): 2 single-density interlace, where a line scroll interval counts twice the lines
+// (NxLSS, p. 137).
+#define _TVMD_LSMD_SHIFT	6
+#define _TVMD_LSMD_MASK		0x3U
+#define _TVMD_LSMD_SINGLE	2
+// SCRCTL (p. 137): NBG0's bits 5-0 (VCSC 0, LSCX 1, LSCY 2, LZMX 3, LSS 5-4), NBG1's 13-8.
+#define _SCRCTL_SHIFT_NBG1	8
+#define _SCRCTL_SCREEN_MASK	0x3FU
+// The mosaic's sizes (MZCTL, p. 118): 1 to 16 dots.
+#define _MOSAIC_MAX		16
+
 // Colour RAM: 2048 entries in mode 1, 1024 in mode 0 (p. 43); mode 2 is 32 bits an entry, which the layer's
 // RGB555 palettes don't fill.
 #define _CRAM_ENTRIES_MODE_0	1024
@@ -65,7 +92,9 @@ const plane_layer_config_t PLANE_LAYER_CONFIG_DEFAULT = {
 	// dbgio's character pattern table at 7C000H, its page at 7E000H and the back screen table at 7FFFEH: the
 	// top 4000H bytes of VRAM-B1.
 	.reserved = { 0, 0, 0, 0x4000 },
-	.cpu_banks = 0
+	.cpu_banks = 0,
+	// #125: VRAM-B1, under dbgio's bytes.
+	.lines_bank = 3
 };
 
 static int
@@ -211,6 +240,21 @@ _copy16(uint32_t vram, const void *data, uint32_t bytes)
 	}
 }
 
+// #125. Whether the plane shows rows or columns its scroll's window doesn't hold, and whether its map fills its page.
+static bool
+_moves_rows(const plane_t *plane)
+{
+	return plane->line_scroll || plane->column_scroll || (plane->reduction > 1);
+}
+
+static bool
+_page_whole(const plane_t *plane)
+{
+	const uint32_t page = plane->big ? PLANE_PAGE_TILES_BIG : PLANE_PAGE_CELLS;
+
+	return plane->bitmap || (((page % plane->map_width) == 0) && ((page % plane->map_height) == 0));
+}
+
 static void
 _check(const plane_t *plane, uint16_t width, uint16_t height)
 {
@@ -226,6 +270,11 @@ _check(const plane_t *plane, uint16_t width, uint16_t height)
 	assert((k != 3) || ((_SCREEN_COLOURS[3] >> plane->colours) & 1) ||
 	    !"plane: NBG3 can't take 2048 or more colours");
 	assert(!plane->bitmap || _SCREEN_BITMAP[k] || !"plane: a bit map on NBG2 or NBG3 (CHCTLA NxBMEN)");
+	// #125: the reduction, the line scroll and the vertical cell scroll are NBG0's and NBG1's (pp. 129, 131).
+	assert(((plane->reduction <= 1) || (plane->reduction == _REDUCTION_HALF) ||
+	    (plane->reduction == _REDUCTION_QUARTER)) || !"plane: a reduction other than none, 1/2 or 1/4 (ZMCTL)");
+	assert((k <= 1) || !_moves_rows(plane) ||
+	    !"plane: a reduction, line scroll or cell scroll on NBG2 or NBG3 (NBG0 and NBG1 only, p. 129, p. 131)");
 	assert((plane->priority <= 7) || !"plane: a priority above 7");
 	if (_PALETTE_SIZE[plane->colours] != 0) {
 		assert(((plane->palettes != NULL) && (plane->palette_count > 0)) ||
@@ -249,11 +298,16 @@ _check(const plane_t *plane, uint16_t width, uint16_t height)
 	    !"plane: a tile set larger than a bank");
 	assert(((plane->map != NULL) && (plane->map_width > 0) && (plane->map_height > 0)) ||
 	    !"plane: cells and no map");
+	// #125: a plane whose rows or columns leave its scroll's window has its whole map in its page.
+	assert(!(_moves_rows(plane)) || _page_whole(plane) ||
+	    !"plane: a line scroll, cell scroll or reduction needs a map that fills its page (a side dividing it)");
 	const uint32_t dots = plane->big ? PLANE_TILE_DOTS_BIG : PLANE_CELL_DOTS;
 	const uint32_t page = plane->big ? PLANE_PAGE_TILES_BIG : PLANE_PAGE_CELLS;
 
-	assert(((width / dots + 1) <= page) || !"plane: the screen is wider than a page's window");
-	assert(((height / dots + 1) <= page) || !"plane: the screen is taller than a page's window");
+	// A map that fills its page whole is in the page whatever the scroll, so the screen may be wider or taller than
+	// a page (640 and 704 dots, #126): the page repeats over the plane's four planes (scroll_plane.h).
+	assert(_page_whole(plane) || ((width / dots + 1) <= page) || !"plane: the screen is wider than a page's window");
+	assert(_page_whole(plane) || ((height / dots + 1) <= page) || !"plane: the screen is taller than a page's window");
 	const uint32_t entries = (uint32_t)plane->map_width * plane->map_height;
 
 	for (uint32_t i = 0; i < entries; i++) {
@@ -261,6 +315,42 @@ _check(const plane_t *plane, uint16_t width, uint16_t height)
 		assert((_PALETTE_SIZE[plane->colours] == 0) || (PLANE_CELL_PALETTE(plane->map[i]) < plane->palette_count) ||
 		    !"plane: a map entry past the palettes");
 	}
+}
+
+// #125. The vertical cell scroll table's bytes: a 32-bit entry a column a screen that takes it.
+static uint32_t
+_columns(const plane_layer_t *layer)
+{
+	return (uint32_t)layer->width / _COLUMN_DOTS + 1;
+}
+
+static uint32_t
+_columns_bytes(const plane_layer_t *layer)
+{
+	uint32_t screens = 0;
+
+	for (int k = 0; k < 2; k++) {
+		screens += ((layer->nbg[k].plane != NULL) && layer->nbg[k].plane->column_scroll) ? 1 : 0;
+	}
+	return screens * _columns(layer) * _LINE_ENTRY_BYTES;
+}
+
+// #125. A line scroll table's room: three fields a display line.
+static uint32_t
+_lines_room(const plane_layer_t *layer)
+{
+	return (uint32_t)layer->height * _LINE_FIELDS * _LINE_ENTRY_BYTES;
+}
+
+static uint32_t
+_lines_bytes(const plane_layer_t *layer)
+{
+	uint32_t screens = 0;
+
+	for (int k = 0; k < 2; k++) {
+		screens += ((layer->nbg[k].plane != NULL) && layer->nbg[k].plane->line_scroll) ? 1 : 0;
+	}
+	return screens * _lines_room(layer);
 }
 
 // Fills the screens plane_banks plans from and works it out; the plan's banks and the screens' sizes.
@@ -281,11 +371,14 @@ _plan(plane_layer_t *layer, plane_banks_screens_t *screens, bool set, const plan
 		s->on = true;
 		s->bitmap = plane->bitmap;
 		s->colours = plane->colours;
-		s->reduction = 1;
+		s->reduction = (plane->reduction > 1) ? plane->reduction : 1;
+		s->vcs = plane->column_scroll;
 		s->pn_bank = plane->pn_bank;
 		s->cg_bank = plane->cg_bank;
 		if (plane->bitmap) {
 			// Whole banks: a bit map's boundary is 20000H (Table 4.11, p. 97), so no other data shares them.
+			//? Nor do the bytes a program keeps: a bit map that would stop short of them is planned out of
+			//? that bank all the same, until plane_banks places a bit map by its own rule (#214).
 			const uint32_t bytes = _bitmap_bytes(plane);
 
 			s->cg_size = ((bytes + PLANE_BANKS_BANK_SIZE - 1) / PLANE_BANKS_BANK_SIZE) * PLANE_BANKS_BANK_SIZE;
@@ -296,7 +389,16 @@ _plan(plane_layer_t *layer, plane_banks_screens_t *screens, bool set, const plan
 	}
 	screens->hires = (layer->width >= _HIRES_WIDTH);
 	screens->vcs_bank = PLANE_BANKS_ANY;
+	screens->vcs_size = _columns_bytes(layer);
 	screens->cpu_banks = config->cpu_banks;
+	// The bytes the program keeps and, under them in their bank, #125's line scroll tables: the plan goes
+	// around both, or refuses the planes that don't fit (#179).
+	const uint32_t lines = _lines_bytes(layer);
+
+	assert((lines == 0) || (config->lines_bank < PLANE_BANKS_BANKS));
+	for (int b = 0; b < PLANE_BANKS_BANKS; b++) {
+		screens->reserved[b] = config->reserved[b] + (((lines != 0) && (b == config->lines_bank)) ? lines : 0);
+	}
 	const plane_banks_fail_t fail = set ? plane_banks_set(screens, &layer->plan) :
 	    plane_banks_work_out(screens, &layer->plan);
 
@@ -374,6 +476,19 @@ _place(plane_layer_t *layer, uint32_t used[PLANE_BANKS_BANKS])
 		state->tile_chars = (uint16_t)(_tile_bytes(state->plane) / _CHAR_UNIT);
 		state->first_char = (uint16_t)((state->cg_vram / _CHAR_UNIT) & _CHAR_MASK);
 	}
+	// #125: the vertical cell scroll table, after the tile sets in its bank.
+	layer->columns_screens = 0;
+	for (int k = 0; k < 2; k++) {
+		if ((layer->nbg[k].plane != NULL) && layer->nbg[k].plane->column_scroll) {
+			layer->columns_screens |= (uint8_t)(1U << k);
+		}
+	}
+	if (layer->columns_screens != 0) {
+		const uint8_t b = layer->plan.vcs_bank;
+
+		layer->columns_vram = (uint32_t)b * PLANE_BANKS_BANK_SIZE + used[b];
+		used[b] += _columns_bytes(layer);
+	}
 }
 
 static void
@@ -423,8 +538,12 @@ plane_layer_set(plane_layer_t *layer, const plane_t *planes, uint8_t count, cons
 
 			state->two_words = !_one_word_allowed(state->plane);
 			state->page_tiles = (uint8_t)(state->plane->big ? PLANE_PAGE_TILES_BIG : PLANE_PAGE_CELLS);
-			state->margin_x = (uint8_t)((state->page_tiles - (layer->width / dots + 1)) / 2);
-			state->margin_y = (uint8_t)((state->page_tiles - (layer->height / dots + 1)) / 2);
+			const uint32_t span_x = layer->width / dots + 1;
+			const uint32_t span_y = layer->height / dots + 1;
+
+			// A screen wider or taller than the page (#126, a page-whole map only) takes no margin.
+			state->margin_x = (uint8_t)((state->page_tiles > span_x) ? ((state->page_tiles - span_x) / 2) : 0);
+			state->margin_y = (uint8_t)((state->page_tiles > span_y) ? ((state->page_tiles - span_y) / 2) : 0);
 		}
 	}
 
@@ -453,9 +572,20 @@ plane_layer_set(plane_layer_t *layer, const plane_t *planes, uint8_t count, cons
 		}
 	}
 	_plan(layer, &screens, true, config);
-	for (uint8_t b = 0; b < PLANE_BANKS_BANKS; b++) {
-		assert((used[b] <= PLANE_BANKS_BANK_SIZE - config->reserved[b]) ||
-		    !"plane: the planes' data runs into a bank's reserved bytes (#179)");
+	// #125: the line scroll tables at the end of their bank, under its reserved bytes, NBG0's then NBG1's.
+	// The plan left them their room (_plan), so no data of the planes reaches them.
+	const uint32_t lines = _lines_bytes(layer);
+
+	if (lines != 0) {
+		uint32_t at = ((uint32_t)config->lines_bank + 1) * PLANE_BANKS_BANK_SIZE - config->reserved[config->lines_bank] -
+		    lines;
+
+		for (int k = 0; k < 2; k++) {
+			if ((layer->nbg[k].plane != NULL) && layer->nbg[k].plane->line_scroll) {
+				layer->nbg[k].lines_vram = at;
+				at += _lines_room(layer);
+			}
+		}
 	}
 	_cram_place(layer, config);
 
@@ -532,12 +662,38 @@ plane_layer_set(plane_layer_t *layer, const plane_t *planes, uint8_t count, cons
 			state->window_y = -(int32_t)state->margin_y;
 			_window_write(state, state->window_x, state->window_y, state->page_tiles, state->page_tiles);
 		}
+		// #125: NBG0's and NBG1's reduction designation, increments of 1, no line scroll and the cell scroll's
+		// table at zero.
+		if (k <= 1) {
+			const vdp2_scrn_reduction_t designation = (plane->reduction == _REDUCTION_QUARTER) ?
+			    VDP2_SCRN_REDUCTION_QUARTER : ((plane->reduction == _REDUCTION_HALF) ? VDP2_SCRN_REDUCTION_HALF :
+			    VDP2_SCRN_REDUCTION_NONE);
+			const fix16_vec2_t one = { .x = FIX16(1.0), .y = FIX16(1.0) };
+			vdp2_ioregs_t * const regs = vdp2_regs_get();
+
+			vdp2_scrn_reduction_set(plane->screen, designation);
+			vdp2_scrn_reduction_xy_set(plane->screen, &one);
+			state->zoom_x = FIX16(1.0);
+			state->zoom_y = FIX16(1.0);
+			regs->scrctl &= (uint16_t)~(_SCRCTL_SCREEN_MASK << (k * _SCRCTL_SHIFT_NBG1));
+			if (plane->column_scroll) {
+				const vdp2_scrn_vcs_format_t vcs = {
+					.scroll_screen = plane->screen,
+					.table_base = VDP2_VRAM_ADDR(0, layer->columns_vram)
+				};
+
+				vdp2_scrn_vcs_set(&vcs);
+			}
+		}
 		vdp2_scrn_priority_set(plane->screen, plane->priority);
 		vdp2_scrn_scroll_x_set(plane->screen, 0);
 		vdp2_scrn_scroll_y_set(plane->screen, 0);
 		disp |= (uint16_t)((1U << k) | (plane->opaque ? (0x0100U << k) : 0));
 	}
 	vdp2_scrn_display_set((vdp2_scrn_disp_t)disp);
+	for (uint32_t i = 0; i < (_columns_bytes(layer) / _LINE_ENTRY_BYTES); i++) {
+		((volatile uint32_t *)VDP2_VRAM_ADDR(0, layer->columns_vram))[i] = 0;
+	}
 }
 
 void
@@ -583,6 +739,125 @@ plane_scroll_set(plane_layer_t *layer, vdp2_scrn_t screen, fix16_t x, fix16_t y)
 	}
 	state->window_x = nx;
 	state->window_y = ny;
+}
+
+// #125.
+static plane_state_t *
+_effect_state(plane_layer_t *layer, vdp2_scrn_t screen)
+{
+	assert(layer != NULL);
+	assert(((screen == VDP2_SCRN_NBG0) || (screen == VDP2_SCRN_NBG1)) ||
+	    !"plane: the zoom, line scroll and cell scroll are NBG0's and NBG1's");
+	plane_state_t * const state = &layer->nbg[_screen_index(screen)];
+
+	assert((state->plane != NULL) || !"plane: no plane on that screen");
+	return state;
+}
+
+// The furthest horizontal increment the plane's ZMCTL designation allows (p. 129).
+static fix16_t
+_zoom_x_limit(const plane_t *plane)
+{
+	return (fix16_t)((plane->reduction > 1) ? plane->reduction : 1) * FIX16(1.0);
+}
+
+void
+plane_zoom_set(plane_layer_t *layer, vdp2_scrn_t screen, fix16_t x, fix16_t y)
+{
+	plane_state_t * const state = _effect_state(layer, screen);
+	const plane_t * const plane = state->plane;
+
+	assert(((x >= _ZOOM_STEP) && (y >= _ZOOM_STEP)) || !"plane: a coordinate increment under 1/256");
+	assert(((x < _ZOOM_LIMIT) && (y < _ZOOM_LIMIT)) || !"plane: a coordinate increment of 8 or more (3 bits)");
+	assert((x <= _zoom_x_limit(plane)) ||
+	    !"plane: a horizontal reduction past the plane's ZMCTL designation (p. 129)");
+	assert(((y <= FIX16(1.0)) || _page_whole(plane)) ||
+	    !"plane: a vertical reduction needs a map that fills its page");
+	const fix16_vec2_t zoom = { .x = x, .y = y };
+
+	vdp2_scrn_reduction_xy_set(screen, &zoom);
+	state->zoom_x = x;
+	state->zoom_y = y;
+}
+
+void
+plane_lines_set(plane_layer_t *layer, vdp2_scrn_t screen, const plane_lines_t *lines)
+{
+	plane_state_t * const state = _effect_state(layer, screen);
+	const plane_t * const plane = state->plane;
+	const int k = _screen_index(screen);
+	vdp2_ioregs_t * const regs = vdp2_regs_get();
+
+	assert(plane->line_scroll || !"plane: no line scroll table for the plane (plane_t.line_scroll)");
+	if ((lines == NULL) || ((lines->x == NULL) && (lines->y == NULL) && (lines->zoom == NULL))) {
+		// Everything of the screen's but its cell scroll bit (VCSC, bit 0).
+		regs->scrctl &= (uint16_t)~((_SCRCTL_SCREEN_MASK & ~1U) << (k * _SCRCTL_SHIFT_NBG1));
+		return;
+	}
+	assert((lines->interval <= 3) || !"plane: a line scroll interval past NxLSS's 3 (p. 137)");
+	const uint32_t lsmd = ((uint32_t)regs->tvmd >> _TVMD_LSMD_SHIFT) & _TVMD_LSMD_MASK;
+	const uint32_t per = (uint32_t)((lsmd == _TVMD_LSMD_SINGLE) ? 2 : 1) << lines->interval;
+	const uint32_t count = ((uint32_t)layer->height + per - 1) / per;
+	volatile uint32_t * const table = (volatile uint32_t *)VDP2_VRAM_ADDR(0, state->lines_vram);
+	uint32_t at = 0;
+
+	for (uint32_t i = 0; i < count; i++) {
+		if (lines->x != NULL) {
+			table[at++] = (uint32_t)lines->x[i] & _LINE_SCROLL_MASK;
+		}
+		if (lines->y != NULL) {
+			table[at++] = (uint32_t)lines->y[i] & _LINE_SCROLL_MASK;
+		}
+		if (lines->zoom != NULL) {
+			assert(((lines->zoom[i] >= _ZOOM_STEP) && (lines->zoom[i] <= _zoom_x_limit(plane))) ||
+			    !"plane: a line's horizontal increment under 1/256 or past the ZMCTL designation (p. 129)");
+			table[at++] = (uint32_t)lines->zoom[i] & _LINE_ZOOM_MASK;
+		}
+	}
+	const vdp2_scrn_ls_format_t format = {
+		.scroll_screen = screen,
+		.table_base = VDP2_VRAM_ADDR(0, state->lines_vram),
+		.interval = (uint8_t)(1U << lines->interval),
+		.type = (vdp2_scrn_ls_type_t)(((lines->x != NULL) ? VDP2_SCRN_LS_TYPE_HORZ : 0) |
+		    ((lines->y != NULL) ? VDP2_SCRN_LS_TYPE_VERT : 0) | ((lines->zoom != NULL) ? VDP2_SCRN_LS_TYPE_ZOOM_HORZ : 0))
+	};
+
+	vdp2_scrn_ls_set(&format);
+}
+
+void
+plane_columns_set(plane_layer_t *layer, vdp2_scrn_t screen, const fix16_t *values)
+{
+	plane_state_t * const state = _effect_state(layer, screen);
+	const int k = _screen_index(screen);
+
+	assert(state->plane->column_scroll || !"plane: no cell scroll for the plane (plane_t.column_scroll)");
+	assert(values != NULL);
+	const uint32_t both = (layer->columns_screens == 3) ? 2 : 1;
+	const uint32_t slot = ((both == 2) && (k == 1)) ? 1 : 0;
+	volatile uint32_t * const table = (volatile uint32_t *)VDP2_VRAM_ADDR(0, layer->columns_vram);
+
+	for (uint32_t c = 0; c < _columns(layer); c++) {
+		table[c * both + slot] = (uint32_t)values[c] & _LINE_SCROLL_MASK;
+	}
+}
+
+void
+plane_mosaic_set(plane_layer_t *layer, uint8_t screens, uint8_t h, uint8_t v)
+{
+	assert(layer != NULL);
+	assert(((h >= 1) && (h <= _MOSAIC_MAX) && (v >= 1) && (v <= _MOSAIC_MAX)) ||
+	    !"plane: a mosaic size outside 1 to 16 dots (MZCTL, p. 118)");
+	for (int k = 0; k < 2; k++) {
+		const plane_t * const plane = layer->nbg[k].plane;
+
+		assert(((screens & (1U << k)) == 0) || (plane == NULL) || !plane->column_scroll ||
+		    !"plane: the mosaic and the cell scroll on one screen (p. 117)");
+	}
+	vdp2_scrn_mosaic_set((vdp2_scrn_t)(screens & (VDP2_SCRN_NBG0 | VDP2_SCRN_NBG1 | VDP2_SCRN_NBG2 |
+	    VDP2_SCRN_NBG3 | VDP2_SCRN_RBG0)));
+	vdp2_scrn_mosaic_horizontal_set(h);
+	vdp2_scrn_mosaic_vertical_set(v);
 }
 
 vdp2_vram_t

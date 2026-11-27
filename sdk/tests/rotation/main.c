@@ -4,10 +4,12 @@
  *                  layer's rotation planes (rotation_plane.h) and holds it. rotation.py works out each scene's
  *                  registers, VRAM, colour RAM and frame from scenes.h alone and checks the ones this program leaves.
  *                  ROTATION_CONTROL_TRANSPOSED draws scene SCENE_CONTROL_SCENE with the matrix transposed: parameter
- *                  A's B and D swapped in VRAM after the layer wrote them.
+ *                  A's B and D swapped in VRAM after the layer wrote them. The #131 controls draw scene
+ *                  SCENE_CONTROL_REREAD_SCENE without RAXSTRE (ROTATION_CONTROL_REREAD_OFF) and scene
+ *                  SCENE_CONTROL_LINES_SCENE without RAKLCE (ROTATION_CONTROL_LINES_OFF).
  *    Version:      0.1.0
  *    Created:      24-11-2026
- *    Modified:     24-11-2026
+ *    Modified:     26-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -18,12 +20,18 @@
 
 #define ROTATION_CONTROL_NONE 0
 #define ROTATION_CONTROL_TRANSPOSED 1
+#define ROTATION_CONTROL_REREAD_OFF 2
+#define ROTATION_CONTROL_LINES_OFF 3
 #ifndef ROTATION_CONTROL
 #define ROTATION_CONTROL ROTATION_CONTROL_NONE
 #endif
 
 #if ROTATION_CONTROL == ROTATION_CONTROL_TRANSPOSED
 #define ROTATION_DRAWN SCENE_CONTROL_SCENE
+#elif ROTATION_CONTROL == ROTATION_CONTROL_REREAD_OFF
+#define ROTATION_DRAWN SCENE_CONTROL_REREAD_SCENE
+#elif ROTATION_CONTROL == ROTATION_CONTROL_LINES_OFF
+#define ROTATION_DRAWN SCENE_CONTROL_LINES_SCENE
 #else
 #ifndef ROTATION_SCENE
 #error "ROTATION_SCENE: the scene of scenes.h this disc draws"
@@ -37,6 +45,11 @@
 // The parameter table's matrix fields B and D (Figure 6.3, p. 156).
 #define TABLE_B 0x20
 #define TABLE_D 0x28
+// CCCTL (1800ECH, pp. 240-241): R0CCEN bit 4, colour calculation for RBG0; CCMD bit 8, mode 1, the second image added
+// as it is.
+//? The layer has no colour calculation yet (#69): the test writes CCCTL itself.
+#define CCCTL_R0CCEN 0x0010
+#define CCCTL_CCMD_ADD 0x0100
 
 // The scene's defines, reached by token pasting: two levels so ROTATION_DRAWN expands first.
 #define _F(n, field) __CONCAT(__CONCAT(SCENE_S, n), __CONCAT(_, field))
@@ -60,6 +73,10 @@ static plane_cell_t _map_b[F(B_MAP_W) * F(B_MAP_H)];
 #endif
 
 static rotation_plane_t _planes[2];
+static rotation_layer_t _layer;
+#if F(LINES_ON)
+static uint8_t _line_colours[224];
+#endif
 
 #if !F(R0_BITMAP)
 static void
@@ -83,6 +100,13 @@ _tileset(rotation_plane_t *plane, uint32_t tileset)
 		plane->big = false;
 		plane->palettes = scene_pal0;
 		plane->palette_count = SCENE_PAL0_COUNT;
+	} else if (tileset == 2) {
+		plane->colours = PLANE_BANKS_COLOURS_16;
+		plane->tiles = scene_tiles0;
+		plane->tile_count = SCENE_TILES2_COUNT;
+		plane->big = false;
+		plane->palettes = scene_pal2;
+		plane->palette_count = SCENE_PAL2_COUNT;
 	} else {
 		plane->colours = PLANE_BANKS_COLOURS_256;
 		plane->tiles = scene_tiles1;
@@ -92,6 +116,15 @@ _tileset(rotation_plane_t *plane, uint32_t tileset)
 		plane->palette_count = SCENE_PAL1_COUNT;
 	}
 }
+
+#if F(REREAD_X)
+// The SCU's timer 0 at line CHANGE_LINE: parameter A's Xst moves for the lines below.
+static void
+_change(void)
+{
+	rotation_start_set(&_layer, ROTATION_PARAM_A, F(CHANGE_XST), 0);
+}
+#endif
 
 void
 user_init(void)
@@ -142,7 +175,8 @@ main(void)
 #endif
 #endif
 
-	rotation_layer_t layer;
+	rotation_layer_t * const layer_p = &_layer;
+#define layer (*layer_p)
 
 	rotation_layer_set(&layer, _planes, count, &ROTATION_LAYER_CONFIG_DEFAULT);
 
@@ -182,8 +216,19 @@ main(void)
 		const rotation_floor_t fl = {
 			.yaw = (angle_t)F(VA_YAW), .height = F(VA_HEIGHT), .horizon = F(VA_HORIZON),
 			.focal = F(VA_FOCAL), .centre_x = F(VA_FCENTRE), .x = F(VA_FX), .y = F(VA_FY),
+#if F(LINES_ON)
+			// Line V's 7 bits: (V x STEP) mod 128.
+			.line_colours = _line_colours,
+			.line_colours_used = (ROTATION_CONTROL != ROTATION_CONTROL_LINES_OFF)
+#else
 			.line_colours = NULL, .line_colours_used = false
+#endif
 		};
+#if F(LINES_ON)
+		for (uint32_t v = 0; v < 224; v++) {
+			_line_colours[v] = (uint8_t)((v * F(LINES_STEP)) % SCENE_LINE_COLOURS);
+		}
+#endif
 		rotation_floor_set(&layer, ROTATION_PARAM_A, &fl);
 	}
 #endif
@@ -206,6 +251,29 @@ main(void)
 	window_screen_set(WINDOW_SCREEN_ROTATION, &use);
 #endif
 
+#if F(LINES_ON)
+	// The line colours' palette, the line colour screen's one entry (its bits 10-7; the coefficient gives 6-0) put
+	// under RBG0, and RBG0's dots added to it as they are.
+	{
+		volatile uint16_t * const cram = (volatile uint16_t *)VDP2_CRAM_ADDR(SCENE_LINE_CRAM);
+
+		for (uint32_t i = 0; i < SCENE_LINE_COLOURS; i++) {
+			cram[i] = scene_pal_lines[i];
+		}
+		vdp2_scrn_lncl_color_set(SCENE_VDP2_ADDR(SCENE_LINE_TABLE_VRAM), SCENE_LINE_CRAM);
+		vdp2_scrn_lncl_set(VDP2_SCRN_RBG0);
+		vdp2_regs_get()->ccctl = CCCTL_R0CCEN | CCCTL_CCMD_ADD;
+	}
+#endif
+#if F(REREAD_X)
+#if ROTATION_CONTROL != ROTATION_CONTROL_REREAD_OFF
+	rotation_reread_set(ROTATION_PARAM_A, true, false, false);
+#endif
+	scu_timer_t0_value_set(F(CHANGE_LINE));
+	scu_timer_t0_set(_change);
+	scu_timer_enable();
+#endif
+
 	// The control: parameter A's matrix transposed, B and D swapped.
 #if ROTATION_CONTROL == ROTATION_CONTROL_TRANSPOSED
 	{
@@ -221,5 +289,9 @@ main(void)
 	while (true) {
 		vdp2_sync();
 		vdp2_sync_wait();
+#if F(REREAD_X)
+		// Back to Xst 0 in the vertical blank, for the lines above the change.
+		rotation_start_set(&layer, ROTATION_PARAM_A, 0, 0);
+#endif
 	}
 }

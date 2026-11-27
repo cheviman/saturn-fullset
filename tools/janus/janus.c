@@ -1,9 +1,9 @@
 /**
  *    Name:         janus.c
  *    Description:  The SDK's command line: janus new makes a project from the installed template, janus add adds an optional library to one.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      18-11-2026
- *    Modified:     18-11-2026
+ *    Modified:     26-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -153,8 +153,11 @@ static int list_dir(const char *path, dir_cb cb, void *user)
 	wchar_t *w = NULL;
 	if (utf8_to_wide(path, &w) != 0) return -1;
 
+	/* The path, "\*" and the terminator: wlen + 3. With wlen + 2 the terminator went one character past the
+	   buffer, which corrupted the heap when the block had no slack after it, so whether janus new crashed
+	   depended on the installed Janus's path length (#201: a 77-character prefix, and every fourth length). */
 	size_t wlen = wcslen(w);
-	wchar_t *pat = (wchar_t *)malloc((wlen + 2) * sizeof(wchar_t));
+	wchar_t *pat = (wchar_t *)malloc((wlen + 3) * sizeof(wchar_t));
 	if (!pat) { free(w); return -1; }
 	wcscpy(pat, w);
 	wcscat(pat, L"\\*");
