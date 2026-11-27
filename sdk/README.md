@@ -674,6 +674,31 @@ output; and every run also checks the check, with real runs given the wrong expe
 python3 sdk/tests/cdda.py build/sdk
 ```
 
+### The sound on a console
+
+[`tests/sound_console`](tests/sound_console) is one disc that plays everything above, part by part, for a console
+(#13): the pcm sample's two tones (centre, half as loud, the left alone, the right alone, the 8-bit one, both at
+once on their own sides), the stream sample's melody through its ring, an audio track whose left channel is a low
+tone and its right a high one (each on its side, then slot 16 alone, then slot 17 alone, which tells by ear which
+slot carries which channel), and the song test's .mid and .sf2 as written and 1.5 times as fast. The screen lists
+the parts, marks the one playing, says what the speakers should give, counts down to the next, and shows the
+driver's commands sent, executed and refused and the CD block's status; the back screen's colour is the kind of
+part, blinking while frames come. At the end every part says "ok" when its commands were taken, executed and none
+refused ("complete! page 1 of 1").
+
+`sound_console.py` writes the audio track, builds the disc and runs it on the native emulator (native only: it
+reads `saturn_headless --scsp-keys`, #200), and checks the audio part by part against the parts' kinds the program
+writes into VDP2 VRAM: silence, a centred sound, half the amplitude (TL 10H), one side alone (DIPAN 0FH and 1FH),
+each tone on its side and the CD's channels by their pitch (Goertzel), all from the tones' and the track's own
+periods and the manual, never an earlier output; and every run also checks the check, with the run's own audio
+given the wrong expectations (eight controls). With `--keep` the disc stays: its `.cue`, `.iso` and
+`sound_console.audio` folder go into the SAROO's `ISO` folder as they are (the cue names its track by a path
+relative to itself, which SAROO's cue reader takes).
+
+```
+python3 sdk/tests/sound_console.py build/sdk --keep build/sound_console
+```
+
 ### What the SCI sends
 
 The native emulator writes every character the SH-2s' serial port (SCI) sends: `saturn_headless
