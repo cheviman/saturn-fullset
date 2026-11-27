@@ -1796,6 +1796,9 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     its third pass a Reset Selector (flags 0), whose reply carries 0x02 in CR1's low byte: -10 with the old check, 0
     with the new; the pause, the play and the audio as before. `cd_block_cdda_*` never went through this check (they
     read `cd_block_cmd_execute()`'s result), which is why the console's CD-DA commands returned 0 with the init failing.
+  - On the console (27-11-2026, US Model 2, SAROO 0.9): #13's sound disc built with the new check shows
+    `cd_block_init: 0` on its last page, every part "ok" and the driver 24 sent, 24 executed, 0 refused (photo in
+    local/screens/236); the same disc built before showed -10.
 
 - **Janus's sound driver plays on the console as the native plays it, by ear** (27-11-2026, #13). The disc
   `sdk/tests/sound_console` 0.1.0 (154e419) on a US Model 2 with SAROO 0.9: twelve parts, each with what to hear on the
