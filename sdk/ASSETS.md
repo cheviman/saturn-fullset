@@ -24,6 +24,8 @@ against the files git tracks: a file with no row, a row with no file, or a licen
 | `sdk/samples/viewer/model.mtl` | made for this repository (38dbf91, #86) | CC0-1.0 |
 | `sdk/samples/viewer/model.obj` | made for this repository (38dbf91, #86) | CC0-1.0 |
 | `sdk/samples/viewer/model.png` | made for this repository (38dbf91, #86) | CC0-1.0 |
+| `sdk/tests/file/data/UPPER.TXT` | made for this repository (857a2ba, #195) | CC0-1.0 |
+| `sdk/tests/file/data/hello.txt` | made for this repository (857a2ba, #195) | CC0-1.0 |
 | `sdk/tests/model/house.mtl` | made for this repository (9e193e1, #141) | CC0-1.0 |
 | `sdk/tests/model/house.obj` | made for this repository (9e193e1, #141) | CC0-1.0 |
 | `sdk/tests/model/house_textured.mtl` | made for this repository (99131c2, #140) | CC0-1.0 |
