@@ -1836,6 +1836,21 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     entries (#212); before, each line took its own and a block's lines shifted apart.
   - **The headless's `--png` in double-density interlace holds both fields** (#211): `render()` draws one field a
     call, and the headless called it once, so the other field was black.
+- **The Action Replay's link is acknowledged by the write to its output register and by nothing else** (#205).
+  `arp_busy_status` only reads the status register (`0x22100001`, bit 0: the PC wrote a byte the Saturn has not
+  answered); the write of `0x00` libyaul made on that path since 2018 is gone. It went to `ARP(status)`, the
+  local variable, so to `0x22000001`, a byte of the cartridge's flash, and `ARP(STATUS)` was not the fix either:
+  - **The source**: Charles MacDonald's "EMS Action Replay Plus notes" and "Comms Link hardware notes"
+    (`docs/research.md`), from the PC's card and the firmware's own routine. The card holds the flags; a Saturn
+    read of the data port changes neither, and its write clears them (the cartridge raises ACK, and the card
+    latches the byte and drops its flag on that edge). The Saturn's routine is three steps: read the status until
+    bit 0 is 1, read the byte, write the byte. No write to the status port is in either note.
+  - **What stays open**, `//?` in `arp.c`: iapetus writes 0 to the status port after its write to the output since
+    2014 ("fixed commlink communication bug"), with no hardware reason given; the notes don't say what a write
+    there does, nor when the cartridge lowers ACK (its author did not probe the cartridge). It is not done here
+    until a cartridge on the bench says it is needed.
+  - **The test** (`sdk/tests/arp`) checks every access's address against the notes' three registers, on a model
+    of the card: libyaul's code fails four of its five cases there, with the write to `0x22000001` printed.
 
 ## Hardware on the bench
 
