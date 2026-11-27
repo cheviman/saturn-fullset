@@ -1892,6 +1892,39 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   0600ED88H to 0600F178H and both `.tdata` and `.bss` to 0600F180H; `__sys_init`'s clear of `.bss` zeroed the
   template and `tls.py` read 0 where a thread-local variable starts at 0x1234ABCD. Only a program with an
   initialised thread-local variable has a `.tdata` to lose.
+- **Each SH-2's stack has a size, and its last 256 bytes are guarded** (27-11-2026, #194). The defaults: the
+  master's 8,704 bytes from `0x06004000` down to `0x06001E00`, the slave's 4,096 from `0x06001E00` down to
+  `0x06000E00` (`saturn_add_disc`'s `IP_MASTER_STACK_SIZE` and `IP_SLAVE_STACK_SIZE`, beside the tops it already
+  took).
+  - **Where the area comes from**: Sega's Technical Bulletin 35 (8-11-1995, in htmlsaturn's `docs/Sattechs.md`):
+    `0x06000000`-`0x06001FFF` is the system's, of which `0x06000E00`-`0x06001FFF` may be used for stacks (its
+    picture: vectors and resident routines to `0x06000E00`, the slave's stack to `0x06001000`, the master's to
+    `0x06002000`). The initial program's own `0x06002000`-`0x06003FFF` is free once it has jumped to the program
+    at `0x06004000`. So 12,800 bytes from `0x06000E00` to `0x06004000`, and the split keeps the slave the 4,096
+    bytes Sega's default gives the master and gives the master the rest. The addresses are the ones libyaul's
+    template had; now they have a reason and an end.
+  - **The two descriptions that disagree**: the same collection's table of the disc's system ID gives the slave's
+    default stack as `0x06000D00`-`0x06000FFF`, the bulletin `0x06000E00`. The bulletin is taken: it is the later
+    text, and the higher limit is the one that is safe under both.
+  - **Measured** on the native with the US BIOS 1.00a, 1,500 frames, a probe build that counts every access to
+    `0x06000000`-`0x06003FFF` by who makes it once the program has started (hello, input, pcm, stream, viewer,
+    mic3d): system code (the BIOS and its resident routines at `0x06000600`-`0x0600094C`) writes
+    `0x06000000`-`0x060003FF`, `0x06000500`-`0x060005FF` and `0x06000A00`-`0x06000AFF`, and the running stack, where
+    its interrupt dispatch pushes; nothing else up to `0x06003FFF`. It reads one address every 1 KB across the
+    whole area on the two discs that load files (viewer, mic3d), which a stack does not mind. The deepest stack:
+    1,168 bytes on the master (input), 80 on the slave. The BIOS leaves the slave's R15 at `0x06001000` and the
+    master's at `0x06002000`, the bulletin's picture. Not measured: other BIOS versions, the console.
+  - **The guard is the user break controller's channel A** (SH7604 hardware manual, section 6): a break on any
+    CPU write to the 256 bytes from the stack's end, each CPU its own. The handler (vector 12) keeps one longword
+    on the overflowed stack, rebuilds its frame at the stack's top, writes `Exception occurred: Stack overflow
+    (master)` and the bounds through stderr (the SCI), and on the master shows libyaul's exception screen, which
+    #25's crash screen will replace. The slave stops alone. 256 bytes because the mask takes whole address bits
+    and a frame of the recursions met so far is 28 to 64 bytes; tops and sizes are multiples of it.
+  - **What it does not catch**, in `cpu/ubc.h`: a user break is level 15, so an overflow with the mask at 15 (a
+    level 15 handler, a masked section) is reported when the mask comes down; a frame bigger than the guard that
+    writes nothing near its top steps over it. `-fstack-check` style probes were not tried.
+  - **The cJSON discs' stack is the whole of low work RAM** (top `0x00300000`, size 1 MB): their 280 KB of
+    recursion would trip the default guard. A heap in low work RAM below a stack that is there is #218.
 
 ## Hardware on the bench
 

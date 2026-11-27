@@ -66,8 +66,11 @@ set(CJSON_DEFINITIONS CJSON_API_VISIBILITY CJSON_EXPORT_SYMBOLS ENABLE_LOCALES)
 #  not the default 0x06004000: that one ends at the slave's stack, 0x06001E00, 8.5 KB, and misc_tests nests
 #  parse_value 1,000 deep (CJSON_NESTING_LIMIT, 40 bytes a level) and cJSON_Duplicate_rec 10,000 deep
 #  (CJSON_CIRCULAR_LIMIT, 28 bytes a level). On the default stack misc_tests wrote over the slave's stack and the
-#  BIOS's vectors at 0x06000000 (VBR) and never printed again (24-11-2026). Until #194 decides the stacks.
+#  BIOS's vectors at 0x06000000 (VBR) and never printed again (24-11-2026). Since #194 the default stack would
+#  stop it with "Stack overflow (master)" instead; the two recursions take about 280 KB, so the stack here is
+#  the whole of low work RAM, its guard LWRAM's first 256 bytes.
 set(CJSON_MASTER_STACK 0x00300000)
+set(CJSON_MASTER_STACK_SIZE 0x00100000)
 
 set(CJSON_FOLDERS_parse_examples "${CJSON_DIR}/tests/inputs")
 set(CJSON_FOLDERS_json_patch_tests "${CJSON_DIR}/tests/json-patch-tests")
@@ -84,6 +87,7 @@ function(cjson_test_disc disc test)
 		FOLDERS ${arg_FOLDERS}
 		IP_TITLE "SATURN-FULLSET CJSON"
 		IP_MASTER_STACK_ADDR ${CJSON_MASTER_STACK}
+		IP_MASTER_STACK_SIZE ${CJSON_MASTER_STACK_SIZE}
 	)
 	target_compile_definitions(${disc} PRIVATE ${CJSON_DEFINITIONS})
 endfunction()

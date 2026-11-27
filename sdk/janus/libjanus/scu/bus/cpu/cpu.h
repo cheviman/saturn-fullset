@@ -22,6 +22,7 @@
 #include <cpu/registers.h>
 #include <cpu/sci.h>
 #include <cpu/sync.h>
+#include <cpu/ubc.h>
 #include <cpu/wdt.h>
 
 #endif /* !_JANUS_CPU_H_ */

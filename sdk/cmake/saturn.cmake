@@ -32,7 +32,8 @@
 #   	[IP_PRODUCT_ID <id>]              # 1-10 printable ASCII characters; default: JANUS (#167)
 #   	[IP_AREAS JTUBKAEL]               # the region: the area symbols, each once; the codes follow (#39)
 #   	[IP_VERSION V1.000] [IP_RELEASE_DATE 19940101] [IP_PERIPHERALS JAMKST]
-#   	[IP_MASTER_STACK_ADDR 0x06004000] [IP_SLAVE_STACK_ADDR 0x06001E00]
+#   	[IP_MASTER_STACK_ADDR 0x06004000] [IP_SLAVE_STACK_ADDR 0x06001E00]   # each stack's top
+#   	[IP_MASTER_STACK_SIZE 0x2200] [IP_SLAVE_STACK_SIZE 0x1000]           # its bytes below the top (#194)
 #   	[IP_1ST_READ_ADDR 0x06004000] [IP_1ST_READ_SIZE 0])
 #
 # The IP defaults are those of libyaul's example template (libyaul-examples/_template/Makefile),
@@ -472,14 +473,24 @@ endfunction()
 
 function(saturn_add_disc name)
 	cmake_parse_arguments(PARSE_ARGV 1 arg ""
-		"LINKER_SCRIPT;IP_TITLE;IP_PRODUCT_ID;IP_VERSION;IP_RELEASE_DATE;IP_AREAS;IP_PERIPHERALS;IP_MASTER_STACK_ADDR;IP_SLAVE_STACK_ADDR;IP_1ST_READ_ADDR;IP_1ST_READ_SIZE"
+		"LINKER_SCRIPT;IP_TITLE;IP_PRODUCT_ID;IP_VERSION;IP_RELEASE_DATE;IP_AREAS;IP_PERIPHERALS;IP_MASTER_STACK_ADDR;IP_SLAVE_STACK_ADDR;IP_MASTER_STACK_SIZE;IP_SLAVE_STACK_SIZE;IP_1ST_READ_ADDR;IP_1ST_READ_SIZE"
 		"SOURCES;FILES;FOLDERS;LIBRARIES;BUILTIN_ASSETS;SPECS;AUDIO_TRACKS")
 	if(arg_UNPARSED_ARGUMENTS)
 		message(FATAL_ERROR "saturn_add_disc(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
 	endif()
+	# The stacks a disc gets when it names none (#194, docs/decisions.md). Sega's Technical Bulletin 35 leaves
+	# 0x06000E00-0x06001FFF of the system's area for stacks, and the IP's own 0x06002000-0x06003FFF is free
+	# once it has jumped to the program: 12,800 bytes from 0x06000E00 to the program at 0x06004000. The slave's
+	# 4,096 run down from 0x06001E00 to the bulletin's limit, the master's 8,704 from the program's start to
+	# the slave's top. A disc that needs more moves a stack and says its size (the cJSON discs, tests/cjson).
+	set(SATURN_MASTER_STACK_SIZE 0x2200)
+	set(SATURN_SLAVE_STACK_SIZE 0x1000)
+	# cpu/ubc.h's CPU_UBC_STACK_GUARD_SIZE: the bytes at each stack's end that the stack guard watches.
+	set(SATURN_STACK_GUARD_SIZE 0x100)
 	foreach(_pair IN ITEMS "IP_TITLE=${name}" "IP_PRODUCT_ID=JANUS" "IP_VERSION=V1.000" "IP_RELEASE_DATE=19940101"
 			"IP_AREAS=JTUBKAEL" "IP_PERIPHERALS=JAMKST" "IP_MASTER_STACK_ADDR=0x06004000"
-			"IP_SLAVE_STACK_ADDR=0x06001E00" "IP_1ST_READ_ADDR=0x06004000" "IP_1ST_READ_SIZE=0")
+			"IP_SLAVE_STACK_ADDR=0x06001E00" "IP_MASTER_STACK_SIZE=${SATURN_MASTER_STACK_SIZE}"
+			"IP_SLAVE_STACK_SIZE=${SATURN_SLAVE_STACK_SIZE}" "IP_1ST_READ_ADDR=0x06004000" "IP_1ST_READ_SIZE=0")
 		string(FIND "${_pair}" "=" _eq)
 		string(SUBSTRING "${_pair}" 0 ${_eq} _key)
 		math(EXPR _eq "${_eq} + 1")
@@ -509,9 +520,29 @@ function(saturn_add_disc name)
 	_saturn_program(saturn_add_disc ${name} ${_args})
 	# The stacks' tops are the IP.BIN's (ip.bin.mk's SH_DEFSYMS): crt0.sx loads ___master_stack and the
 	# slave's entry ___slave_stack, and nothing else defines them.
+	# Each stack's end is its top less its size (#194): the stack guard watches the SATURN_STACK_GUARD_SIZE
+	# bytes from there (cpu/ubc.h's CPU_UBC_STACK_GUARD_SIZE), a block the user break controller's address
+	# mask can name only if it starts on a multiple of its size, so tops and sizes are multiples of it.
+	foreach(_cpu IN ITEMS MASTER SLAVE)
+		foreach(_what IN ITEMS ADDR SIZE)
+			math(EXPR _rest "${arg_IP_${_cpu}_STACK_${_what}} % ${SATURN_STACK_GUARD_SIZE}")
+			if(NOT _rest EQUAL 0)
+				message(FATAL_ERROR "saturn_add_disc(${name}): IP_${_cpu}_STACK_${_what} is ${arg_IP_${_cpu}_STACK_${_what}}, "
+					"not a multiple of ${SATURN_STACK_GUARD_SIZE} (the stack guard's size, #194)")
+			endif()
+		endforeach()
+		math(EXPR _guards "${arg_IP_${_cpu}_STACK_SIZE} / ${SATURN_STACK_GUARD_SIZE}")
+		if(_guards LESS 2)
+			message(FATAL_ERROR "saturn_add_disc(${name}): IP_${_cpu}_STACK_SIZE is ${arg_IP_${_cpu}_STACK_SIZE}: "
+				"a stack holds its guard (${SATURN_STACK_GUARD_SIZE} bytes) and at least as much again")
+		endif()
+		math(EXPR _${_cpu}_end "${arg_IP_${_cpu}_STACK_ADDR} - ${arg_IP_${_cpu}_STACK_SIZE}" OUTPUT_FORMAT HEXADECIMAL)
+	endforeach()
 	target_link_options(${name} PRIVATE
 		"-Wl,--defsym=___master_stack=${arg_IP_MASTER_STACK_ADDR}"
-		"-Wl,--defsym=___slave_stack=${arg_IP_SLAVE_STACK_ADDR}")
+		"-Wl,--defsym=___slave_stack=${arg_IP_SLAVE_STACK_ADDR}"
+		"-Wl,--defsym=___master_stack_end=${_MASTER_end}"
+		"-Wl,--defsym=___slave_stack_end=${_SLAVE_end}")
 
 	# c. The IP.BIN: libjanus's ip.sx filled in as make-ip fills it, assembled and linked with ip.specs
 	# (ip.x makes it a raw binary at 0x06002000). Its .incbin files (blobs/sys_*.bin) are found through
