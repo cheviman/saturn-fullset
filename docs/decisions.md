@@ -2283,3 +2283,15 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   worked on #39 at once. //? A tree another session edits during the build is the guess left, not
   measured. The tests print the failed step now (`sdk/tests/buildlog.py`), so the next stop says
   which.
+  27-11-2026: lwram's and tls's builds at once, four rounds, beside four other sessions' builds: 0 of
+  8 stopped (8 to 12 GB of physical memory free). The project-build stops logged since 26-11 all
+  printed their step and none is this one: `satasset: unknown format 'song'` and, for cjson.py on
+  27-11, `satdisc: subdirectories are not supported yet` (host tools in `build/tools-msvc` older
+  than the tree), and link errors of work in progress. Host tools older than the tree are dead for
+  25-11 too: the strings format the text tests need came at 17:25, but at 19:24 `i39base` built
+  those steps with the same `build/tools-msvc`, and lwram's control built at 19:30. One mechanism is
+  shown, not tied to 25-11: a host tool rewritten in place during a project build (as another
+  session's rebuild of `build/tools-msvc` does) stops it at a `satdisc` or `satasset` step with
+  "the process cannot access the file because it is being used by another process", two of two
+  times, on a copy of the tools. A runner that keeps only the end of a test's output cut cjson.py's
+  failed step off, so `buildlog` puts the steps last and names them in its last line.
