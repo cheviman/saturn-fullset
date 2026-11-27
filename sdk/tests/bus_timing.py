@@ -61,8 +61,8 @@ TICKS_EACH_WAY = 2
 FLAT_X100 = 100
 
 # The console's cycles an access times 100 by case name, and "dual " + pair name for the pairs: sdk/tests/bus_timing
-# 0.1.0's pages on a US Model 2 with SAROO 0.9, 27-11-2026 (docs/decisions.md). VDP2_VRAM_WL, VDP2_CRAM_RL,
-# VDP2_CRAM_WL and SOUND_RAM_RL were read under a reflection: their last digit is the likeliest one.
+# 0.1.0's pages on a US Model 2 with SAROO 0.9, 27-11-2026 (docs/decisions.md). The longword column of page 1, under
+# a reflection in the photo, was read again on the console's screen.
 CONSOLE = {
 	"NOPS": 98, "NOPS_CACHE_OFF": 639, "HWRAM_CACHED_RL": 148,
 	"HWRAM_RB": 829, "HWRAM_RW": 833, "HWRAM_RL": 830, "HWRAM_WB": 360, "HWRAM_WW": 361, "HWRAM_WL": 360,
@@ -77,7 +77,7 @@ CONSOLE = {
 	"VDP2_VRAM_WL": 557, "VDP2_VRAM_WLS": 209,
 	"VDP2_VRAM_ON_RL": 23875, "VDP2_VRAM_ON_WL": -807, "VDP2_VRAM_B1_RL": 10587, "VDP2_VRAM_B1_WL": 562,
 	"VDP2_CRAM_RW": 4064, "VDP2_CRAM_RL": 4069, "VDP2_CRAM_WW": 490, "VDP2_CRAM_WL": 750, "VDP2_CRAM_WLS": 203,
-	"SOUND_RAM_RB": 4948, "SOUND_RAM_RW": 4936, "SOUND_RAM_RL": 4948, "SOUND_RAM_WB": 1854, "SOUND_RAM_WW": 1855,
+	"SOUND_RAM_RB": 4948, "SOUND_RAM_RW": 4936, "SOUND_RAM_RL": 4943, "SOUND_RAM_WB": 1854, "SOUND_RAM_WW": 1855,
 	"SOUND_RAM_WL": 3380, "SOUND_RAM_WLS": 1537,
 	"BIOS_ROM_RB": 935, "BIOS_ROM_RW": 932, "BIOS_ROM_RL": 1750,
 	"SMPC_RB": 932, "SCU_RL": 827, "VDP1_REG_RW": 2958, "VDP2_REG_RW": 4059,
