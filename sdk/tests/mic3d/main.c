@@ -6,13 +6,14 @@
  *                  A near disc (#112, MIC3D_NEAR_CASE) also draws scene.h's near floor at the z of its
  *                  row of scene_near_cases, lit by that row's light case or unlit. A pool disc (#144,
  *                  MIC3D_POOL_CASE) lights the scene as a lit disc does with a pool of Gouraud tables
- *                  of its row of scene_pool_cases's size. mic3d.py works out in
+ *                  of its row of scene_pool_cases's size, or with no light_gst_set call (#148,
+ *                  SCENE_POOL_UNSET). mic3d.py works out in
  *                  floating point the command list and the Gouraud tables each frame must leave in VDP1
  *                  VRAM, and checks what this leaves there against it. Every frame it leaves the master's
  *                  and the slave's time for it in VDP2 VRAM (frame_time.h, #114), which mic3d.py reports.
- *    Version:      0.5.0
+ *    Version:      0.6.0
  *    Created:      21-11-2026
- *    Modified:     23-11-2026
+ *    Modified:     27-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -103,8 +104,8 @@ static void _slave_frame(void);
 #define POOL_CASE_LIGHT_CASE 0
 #define POOL_CASE_COUNT 1
 
-// The pool light_gst_set is handed: a pool disc's row's size, every other disc's the whole of
-// SCENE_LIGHT_GST_COUNT.
+// The pool light_gst_set is handed: a pool disc's row's size (SCENE_POOL_UNSET for no call), every other
+// disc's the whole of SCENE_LIGHT_GST_COUNT.
 #ifdef MIC3D_POOL_CASE
 #define LIGHT_POOL_COUNT scene_pool_cases[MIC3D_POOL_CASE * SCENE_POOL_CASE_FIELDS + POOL_CASE_COUNT]
 #else
@@ -259,7 +260,11 @@ main(void)
 	for (uint32_t i = 0; i < SCENE_LIGHT_GST_COUNT * GST_TABLE_WORDS; i++) {
 		light_gst_dst[i] = SCENE_LIGHT_GST_FILL;
 	}
-	light_gst_set(_light_gouraud, LIGHT_POOL_COUNT, VDP1_VRAM(SCENE_LIGHT_GST_VRAM));
+	// A pool disc of SCENE_POOL_UNSET (#148) never calls light_gst_set: it lights the scene with the empty
+	// pool __light_init leaves.
+	if (LIGHT_POOL_COUNT != SCENE_POOL_UNSET) {
+		light_gst_set(_light_gouraud, LIGHT_POOL_COUNT, VDP1_VRAM(SCENE_LIGHT_GST_VRAM));
+	}
 
 #if defined(MIC3D_LIGHT_CASE)
 	_lights_set(&scene_light_cases[MIC3D_LIGHT_CASE * SCENE_LIGHT_CASE_FIELDS]);
