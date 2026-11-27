@@ -5,9 +5,9 @@
  *                  pattern names built, their banks and cycle patterns worked out (plane_banks, #123), and
  *                  scrolled each frame; a map larger than the plane is streamed into it as it scrolls. What a
  *                  screen can't take stops with an assert naming the screen and what it lacks.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      23-11-2026
- *    Modified:     26-11-2026
+ *    Modified:     27-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2); each names its page, table or figure. Two
@@ -33,10 +33,12 @@
  *    Where the layer puts things, so a program (and sdk/tests/planes/planes.py, which works it out apart) can
  *    tell:
  *    - Banks: plane_banks_set's plan (#123), from each plane's bytes below and the banks a program fixes.
- *    - In a bank: a bit map alone, from the bank's start (its boundary is 20000H, Table 4.11, p. 97; the layer
- *      gives plane_banks its size rounded up to whole banks); otherwise the pattern name tables of the planes
- *      that have their names there, by page size, larger first, then by screen, from the bank's start, then
- *      the tile sets of the planes that have their characters there, by screen. Each size is a multiple of
+ *    - In a bank: first a bit map, from the bank's start (its boundary is 20000H, Table 4.11, p. 97: one a
+ *      bank, which plane_banks plans, #214), or the rest of one that began in the bank before; then the
+ *      pattern name tables of the planes that have their names there, by page size, larger first, then by
+ *      screen, then the tile sets of the planes that have their characters there, by screen. A bit map's
+ *      bytes are a multiple of 10000H (Table 4.9's sizes at 4 bits a dot and more), so what follows one starts
+ *      aligned. Each size is a multiple of
  *      the alignment it needs (a page, Table 4.8, p. 84; 20H a character, Table 4.2, p. 53) and the
  *      alignments fall, so nothing is left between them and a bank holds the bytes plane_banks counted.
  *    - A cell plane is one page (PLSZ 1 H page x 1 V page), and its four planes A to D (map registers, p. 87)
@@ -170,8 +172,8 @@ typedef struct plane_layer_config {
 	// Bytes at the end of each bank no plane data takes (dbgio's pages, the back screen's table):
 	// plane_banks_screens_t.reserved, which the plan goes around (#179), with the line scroll tables under
 	// them in lines_bank. Planes that fit in no bank beside them stop plane_layer_set with
-	// plane_banks_set's assert. //? A bit map is planned as whole banks, so it takes no bank with bytes
-	// kept, even one it would not fill (#214).
+	// plane_banks_set's assert. A bit map takes a bank with bytes kept when its own bytes stop short of them
+	// (#214).
 	uint32_t reserved[PLANE_BANKS_BANKS];
 	// The banks the CPU reads or writes during the display (plane_banks_screens_t.cpu_banks).
 	uint8_t cpu_banks;

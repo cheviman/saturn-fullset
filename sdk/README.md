@@ -1160,7 +1160,10 @@ the test fail by it. The sets also hold the bytes a program keeps at a bank's en
 (`plane_banks_screens_t.reserved`, #179: dbgio's last 16 KB of B1, the back screen table's word): one
 combination in seven again with dbgio's bytes kept, and sets made for them (data that fills what is left
 to the byte and one byte more, a bank kept whole). For every plan, the bytes past one bank's data are kept,
-which the layer's check and the script must pass, and then one byte more, which both must refuse. It needs
+which the layer's check and the script must pass, and then one byte more, which both must refuse. A bit map
+starts at its bank's start (Table 4.11, p. 97), so the plan puts one a bank, with other data after it (#214);
+for every plan with two bit maps that would fit in one bank by bytes, the second moved into the first's bank
+must be refused by both. It needs
 Python 3; `LIBLAYER2D` points it at another copy of the layer:
 
 ```

@@ -5,9 +5,9 @@
 #               words) against those rules. The reference liblayer2d's plane_banks.c is judged by: written
 #               from ST-058-R2 alone, never from the layer's code. Run as a script it checks the layer's
 #               plans (plane_banks_test's output) or prints a plan for one set of screens.
-# Version:      0.3.0
+# Version:      0.4.0
 # Created:      23-11-2026
-# Modified:     26-11-2026
+# Modified:     27-11-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -204,6 +204,9 @@ def check(sc, plan):
 	# Where each piece of data is, and that it fits.
 	used = [0] * BANKS
 	where = {}
+	# Table 4.11 (p. 97): a bit map's lead address is its map offset times 20000H, so it starts at a bank's start
+	# and takes each bank it goes on into from its start: two bit maps in one bank can't both be there (#214).
+	bitmap_in = {}
 	for key, size, k, fixed in _items(sc):
 		first = plan["bank"].get(key)
 		label = "%s %s" % (key[0], SCREEN_NAMES[key[1]] if key[1] is not None else "NBG0/NBG1")
@@ -213,6 +216,12 @@ def check(sc, plan):
 		if fixed is not None and first != fixed:
 			out.append("%s: in %s, asked for %s" % (label, BANK_NAMES[first], BANK_NAMES[fixed]))
 		where[key] = set(range(first, first + k))
+		if key[0] == "cg" and sc["nbg"][key[1]]["bitmap"]:
+			for b in range(first, first + k):
+				if b in bitmap_in:
+					out.append("%s: in %s with %s's bit map, and a bit map starts at its bank's start "
+						"(Table 4.11, p. 97)" % (label, BANK_NAMES[b], SCREEN_NAMES[bitmap_in[b]]))
+				bitmap_in[b] = key[1]
 		left = size
 		for b in range(first, first + k):
 			used[b] += min(left, BANK_SIZE)
@@ -301,6 +310,8 @@ def _placements(sc):
 	used = [0] * BANKS
 	# Pieces in each bank: a bank that holds none is told apart from another such only by being marked.
 	held = [0] * BANKS
+	# Bit maps in each bank: one at most, as check() says (#214).
+	bitmaps = [0] * BANKS
 
 	def walk(i, placed):
 		if i == len(items):
@@ -315,6 +326,9 @@ def _placements(sc):
 				if tried_empty:
 					continue
 				tried_empty = True
+			bitmap = key[0] == "cg" and sc["nbg"][key[1]]["bitmap"]
+			if bitmap and any(bitmaps[b] for b in banks):
+				continue
 			left, fits = size, True
 			for b in banks:
 				if used[b] + min(left, BANK_SIZE) > room(sc, b):
@@ -326,6 +340,7 @@ def _placements(sc):
 			for b in banks:
 				used[b] += min(left, BANK_SIZE)
 				held[b] += 1
+				bitmaps[b] += bitmap
 				left -= BANK_SIZE
 			placed[key] = first
 			yield from walk(i + 1, placed)
@@ -334,6 +349,7 @@ def _placements(sc):
 			for b in banks:
 				used[b] -= min(left, BANK_SIZE)
 				held[b] -= 1
+				bitmaps[b] -= bitmap
 				left -= BANK_SIZE
 
 	yield from walk(0, {})
@@ -527,6 +543,9 @@ CELLS = 512
 # 7E000H: kernel/dbgio/devices/vdp2.c), and a back screen table one word, here B1's last (7FFFEH).
 DBGIO_KEPT = (0, 0, 0, 0x4000)
 BACK_KEPT = 2
+# Half of every bank kept (#214): what a 512x256 bit map at 16 colours leaves of its bank (10000H), so each
+# bit map fits only beside the bytes kept, which a bit map counted as whole banks never did.
+BITMAP_16_KEPT = 0x10000
 CELL_BYTES = {16: 0x20, 256: 0x40, 2048: 0x80, 32768: 0x80, 16770000: 0x100}
 DOT_BITS = {16: 4, 256: 8, 2048: 16, 32768: 16, 16770000: 32}
 BITMAP_SIZES = ((512, 256), (512, 512), (1024, 256), (1024, 512))
@@ -578,6 +597,14 @@ def extra_cases():
 	yield screens([bm(32768, cg_bank=0), OFF, OFF, OFF])
 	# Fixed banks that collide: two bit maps of two banks each from A1.
 	yield screens([bm(32768, cg_bank=1), bm(32768, cg_bank=1), OFF, OFF])
+	# Two bit maps whose bytes fit in one bank (10000H each, #214): planned one a bank, as Table 4.11 (p. 97)
+	# starts each at its bank's start; with both fixed in A0, refused; with the last 10000H of every bank kept,
+	# each beside the bytes kept; and characters fixed after one in A0, which A0 holds.
+	yield screens([bm(16), bm(16), OFF, OFF])
+	yield screens([bm(16), bm(16), cell(), cell()])
+	yield screens([bm(16, cg_bank=0), bm(16, cg_bank=0), OFF, OFF])
+	yield screens([bm(16), bm(16), OFF, OFF], reserved=(BITMAP_16_KEPT,) * BANKS)
+	yield screens([bm(16, cg_bank=0), OFF, screen(pn_size=PN_SIZE, cg_size=BANK_SIZE // 4, cg_bank=0), OFF])
 	# Four 256-colour screens with the CPU in every bank, in hi-res and not; one CPU bank too many in hi-res.
 	four = [cell(colours=256), cell(colours=256), cell(colours=256), cell(colours=256)]
 	yield screens(four, cpu_banks=(0, 1, 2, 3))
