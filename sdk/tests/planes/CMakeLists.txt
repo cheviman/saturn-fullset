@@ -4,10 +4,12 @@
 #               each disc's VDP2 registers, VRAM, colour RAM and frame against what it works out from
 #               scenes.h. The controls: planes_control_palette draws scene SCENE_CONTROL_SCENE with one map
 #               entry's palette changed, and planes.py must fail on that entry's dots only;
-#               planes_control_assert gives NBG2 2048 colours, which the layer must refuse with an assert.
+#               planes_control_assert gives NBG2 2048 colours, which the layer must refuse with an assert. #125's:
+#               planes_control_line moves one line scroll entry a dot (the run must fail on that row only),
+#               planes_control_zoom_past and planes_control_screen_off ask a reduction the layer must refuse.
 # Version:      0.1.0
 # Created:      23-11-2026
-# Modified:     23-11-2026
+# Modified:     26-11-2026
 # Author:       Sebastian Toyos
 
 # scenes.h's SCENE_COUNT, read here so a scene added there gets its disc.
@@ -24,7 +26,7 @@ foreach(_scene RANGE ${_planes_last})
 	target_compile_definitions(planes_${_scene} PRIVATE PLANES_SCENE=${_scene})
 endforeach()
 
-foreach(_control IN ITEMS "palette=1" "assert=2")
+foreach(_control IN ITEMS "palette=1" "assert=2" "line=3" "zoom_past=4" "screen_off=5")
 	string(REPLACE "=" ";" _pair "${_control}")
 	list(GET _pair 0 _control_name)
 	list(GET _pair 1 _control_value)
