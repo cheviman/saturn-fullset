@@ -1784,6 +1784,23 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     down to the pedal's release. The driver writes a PITCH's word to $10 and a LEVEL's TL to $0C and DIPAN to $16 (as
     a key on does), for a voice its track still owns, so a track turned off changes nothing.
 
+- **Janus's sound driver plays on the console as the native plays it, by ear** (27-11-2026, #13). The disc
+  `sdk/tests/sound_console` 0.1.0 (154e419) on a US Model 2 with SAROO 0.9: twelve parts, each with what to hear on the
+  screen, and Sebas heard every one as the screen said. Its last page: every part "ok", 24 commands sent, 24
+  executed (DONE), 0 refused. What that settles, and how far (the ear tells side, pitch and presence, not levels or
+  samples):
+  - DIPAN 1FH plays the left alone and 0FH the right alone, as Table 4.28 reads (p. 86), on a slot and two at once.
+  - The CD's sound comes through slots 16 and 17's EFSDL and EFPAN: slot 16 alone, centred, gave the track's left
+    channel (its low tone), slot 17 alone its right (the high one), and EFPAN 1FH and 0FH put them on their own sides.
+    scsp/sound.h's EXTS0 and EXTS1 hold. With SAROO's CD audio: SAROO replaces the CD block, so the console's own
+    CD block's order isn't measured.
+  - A sample longer than a slot reaches (long8.wav, 8 bits at 11,025 Hz, looped) played through its ring with no
+    jump heard: the 68000 kept one stream ahead. How far ahead isn't measured.
+  - The song (the song test's .mid and .sf2) played on timer A's ticks, and faster at tempo 0x0180.
+  - TL 10H was quieter by ear; that it is half the amplitude is the manual's (Table 4.18) and the native's check.
+  - `cd_block_init()` returned -10 on the console (0 on the native): libyaul's status check reads CR1's low byte, where
+    SAROO puts other data (#236). The CD-DA commands after it returned 0 and the track played.
+
 - **The emulator's controller ports are the SMPC manual's and the peripheral bulletins', and Janus reads the
   Stunner in SH-2 direct mode** (25-11-2026, #74, #36). Only the native emulator: htmlsaturn stays as it is.
   - Each port and each connector of a SATURN 6P multitap holds a controller (`system_bus.h`): none, pad, pad3d,
