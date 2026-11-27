@@ -4,7 +4,7 @@
  *                  transparent process window byte, written to Janus's VDP2 register shadow (vdp2_regs_get).
  *    Version:      0.1.0
  *    Created:      23-11-2026
- *    Modified:     23-11-2026
+ *    Modified:     24-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -165,7 +165,9 @@ window_lines_sync(void)
 void
 window_screen_set(window_screen_t screen, const window_use_t *use)
 {
-	assert((screen < WINDOW_SCREEN_COUNT) && "window: NBG0-NBG3, RBG0 or the sprite");
+	assert((screen < WINDOW_SCREEN_COUNT) && "window: NBG0-NBG3, RBG0, the sprite or the rotation parameter window");
+	assert(((screen != WINDOW_SCREEN_ROTATION) || (use == NULL) || !use->sprite) ||
+	    !"window: the rotation parameter window takes W0 and W1, not the sprite window (p. 193)");
 
 	uint16_t byte = 0;
 
@@ -186,8 +188,10 @@ window_screen_set(window_screen_t screen, const window_use_t *use)
 
 	// NBG0, NBG2 and RBG0 have the lower byte of WCTLA, WCTLB and WCTLC, NBG1, NBG3 and the sprite the upper one.
 	vdp2_ioregs_t * const regs = vdp2_regs_get();
+	// The rotation parameter window has WCTLD's lower byte, its bits laid out as the others' (p. 193).
 	uint16_t * const wctl = (screen <= WINDOW_SCREEN_NBG1) ? &regs->wctla :
-	    ((screen <= WINDOW_SCREEN_NBG3) ? &regs->wctlb : &regs->wctlc);
+	    ((screen <= WINDOW_SCREEN_NBG3) ? &regs->wctlb :
+	    ((screen == WINDOW_SCREEN_ROTATION) ? &regs->wctld : &regs->wctlc));
 
 	if ((screen == WINDOW_SCREEN_NBG1) || (screen == WINDOW_SCREEN_NBG3) || (screen == WINDOW_SCREEN_SPRITE)) {
 		*wctl = (uint16_t)((*wctl & WINDOW_WCTL_LOW_MASK) | (byte << WINDOW_WCTL_HIGH_SHIFT));

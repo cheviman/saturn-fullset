@@ -13,7 +13,7 @@ come on top of this (the SDK milestone's issues).
 | `cmake/` | the toolchain file, libjanus's build in CMake, and `saturn_add_disc` |
 | `samples/` | the samples, each one with the `expected*.json` its frame is checked against |
 | `template/` | what `janus new` copies into a new project (`.in` files get the project's name, title and Janus's folder) |
-| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`saturn_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/` and `planes/` its fades and windows and its scroll planes; `mm/`, `smpc/`, `vdp2/`, `sprite_vram/` and `plane_banks/` build parts of Janus on the PC and check them |
+| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`saturn_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/` and `rotation/` its fades and windows, its scroll planes and its rotation planes; `mm/`, `smpc/`, `vdp2/`, `sprite_vram/` and `plane_banks/` build parts of Janus on the PC and check them |
 
 ## From nothing to a disc
 
@@ -170,6 +170,22 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/planes/planes.py build/sdk/tests/planes
    py sdk/tests/planes/planes.py build/sdk/tests/planes --control palette
    py sdk/tests/planes/planes.py build/sdk/tests/planes --control assert --expect-fail "plane: NBG2"
+   ```
+
+   The rotation planes test (#124) draws one scene of `tests/rotation/scenes.h` a disc, `rotation_0` to
+   `rotation_9`, through the layer's rotation planes (`liblayer2d/rotation_plane.h`): RBG0 turned about all three
+   axes at several angles, scales and centres, parameter A and B, the four screen-over processes, one- and two-word
+   names, a floor in perspective from a coefficient a line, floor and sky by the coefficient's MSB, A and B by the
+   rotation parameter window, RBG0 over RBG1 and RBG0's bit map. `scenes.h` is written by `make_scenes.py`.
+   `rotation.py` works out from `scenes.h` alone, by the VDP2 manual's rules (`rotation_rules.py`), the registers,
+   the tiles, pattern names and palettes, the rotation parameter tables and coefficients within one step of each
+   field's last bit, and the frame by regions (inside tiles and bit map blocks, away from their edges by what the
+   fields' last bits can move a dot). The control transposes parameter A's matrix, and must fail on B, D and the
+   frame:
+
+   ```
+   py sdk/tests/rotation/rotation.py build/sdk/tests/rotation
+   py sdk/tests/rotation/rotation.py build/sdk/tests/rotation --control transposed --expect-fail "rotation table A B" --expect-fail "rotation table A D" --expect-fail frame:
    ```
 
    The debug console's text test (#38) prints the cases of `tests/dbgio_utf8/cases.h`, one a console row:

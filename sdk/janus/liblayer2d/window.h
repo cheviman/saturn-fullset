@@ -6,7 +6,7 @@
  *                  one, the areas joined by OR or AND. Janus had only the registers (vdp2/map.h).
  *    Version:      0.1.0
  *    Created:      23-11-2026
- *    Modified:     23-11-2026
+ *    Modified:     24-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2), chapter 8 (pp. 179-197); each names its page.
@@ -37,7 +37,8 @@ typedef enum window {
 	WINDOW_COUNT
 } window_t;
 
-// The screens with a transparent process window (WCTLA to WCTLC, p. 193): each has a byte of its own.
+// The screens with a transparent process window (WCTLA to WCTLC, p. 193): each has a byte of its own; and the
+// rotation parameter window (WCTLD, #124).
 typedef enum window_screen {
 	WINDOW_SCREEN_NBG0,
 	WINDOW_SCREEN_NBG1,
@@ -45,6 +46,9 @@ typedef enum window_screen {
 	WINDOW_SCREEN_NBG3,
 	WINDOW_SCREEN_RBG0,
 	WINDOW_SCREEN_SPRITE,
+	// Not a screen: the rotation parameter window (WCTLD's lower byte, p. 193), where RBG0 in rotation parameter mode
+	// 3 shows parameter B's image (rotation_plane.h); W0 and W1 only, no sprite window (RPW0E to RPLOG, p. 193).
+	WINDOW_SCREEN_ROTATION,
 	WINDOW_SCREEN_COUNT
 } window_screen_t;
 
