@@ -5,9 +5,9 @@
  *                  vertical cell scroll tables, and which timing of each bank reads what, every rule from the
  *                  VDP2 manual (ST-058-R2), cited in plane_banks.c. sdk/tests/layer2d/plane_banks.py is the
  *                  same rules written apart, and judges this file's plans.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      23-11-2026
- *    Modified:     26-11-2026
+ *    Modified:     27-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -57,7 +57,9 @@ typedef struct plane_banks_screen {
 	// Vertical cell scroll (p. 35): NBG0 and NBG1 in cell format only.
 	bool vcs;
 	// Bytes of the pattern name tables (cell format) and of the characters or the bit map, each placed from
-	// the start of its first bank; data larger than a bank takes the banks after it.
+	// the start of its first bank; data larger than a bank takes the banks after it. A bit map's own bytes:
+	// it starts at its bank's start (Table 4.11, p. 97), so the plan puts one a bank and other data after it
+	// (#214).
 	uint32_t pn_size;
 	uint32_t cg_size;
 	// The data's first bank (vdp2_vram_bank_t) where the program has placed it, or PLANE_BANKS_ANY.

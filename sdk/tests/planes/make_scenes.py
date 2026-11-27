@@ -3,9 +3,9 @@
 # Name:         make_scenes.py
 # Description:  Writes scenes.h, the scroll planes test's scenes (#122), from the table below: each tile, map,
 #               palette and picture made by a fixed rule, so main.c and planes.py read the same numbers.
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      23-11-2026
-# Modified:     23-11-2026
+# Modified:     27-11-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -170,10 +170,23 @@ SCENES = [
 			{"kind": 0},
 		]
 	},
+	{
+		"covers": "a bit map in VRAM-B1 beside dbgio's 4000H kept at its end, with NBG1's page and tiles after it in that bank (#214: a bit map of 10000H, counted as its own bytes, not as the whole bank that held no room beside the bytes kept)",
+		"nbg": [
+			{"kind": 2, "colours": 0, "pic_w": 40, "pic_h": 24, "palette_count": 1, "priority": 4, "scroll": (-100, -60)},
+			{"kind": 1, "colours": 0, "big": 0, "tile_count": 3, "palette_count": 2, "cells_len": 9, "flags": "FLIPS", "map_w": 3, "map_h": 3, "map_step_x": 1, "map_step_y": 3, "priority": 3, "scroll": (1, 1)},
+			{"kind": 0},
+			{"kind": 0},
+		]
+	},
 ]
 # The banks of the #125 scenes: all the plan's.
 for _n in range(7, len(SCENES)):
 	BANKS[_n] = [(255, 255)] * 4
+# #214's scene, the last: NBG0's bit map and NBG1's page and tiles fixed in VRAM-B1, where dbgio keeps its last
+# 4000H.
+SCENE_BITMAP_KEPT = len(SCENES) - 1
+BANKS[SCENE_BITMAP_KEPT] = [(255, 3), (3, 3), (255, 255), (255, 255)]
 
 # The #125 controls: scene 7's NBG0 line scroll table with line CONTROL_LINE_ROW's entry one dot further; a zoom
 # past ZMCTL's designation; NBG0 at 256 colours reduced up to 1/2 beside NBG2 (Table 5.2).

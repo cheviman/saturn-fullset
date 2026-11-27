@@ -5,16 +5,17 @@
  *                  line back with liblayer2d's answer (a plan, or the screen and what it lacks), for
  *                  plane_banks.py --check to judge by the VDP2 manual's rules. For each plan it also makes the
  *                  controls: one read moved to a timing the manual forbids, which the layer's own check must
- *                  refuse (and the script too), and the bytes a program keeps at a bank's end (#179) set
+ *                  refuse (and the script too), two bit maps moved into one bank (Table 4.11, #214), and
+ *                  the bytes a program keeps at a bank's end (#179) set
  *                  right up to the plan's data, which it must pass, and one byte into it, which it must
  *                  refuse. Exits 1 when the layer's check fails its own plan or lets a
  *                  control through, or when plane_banks_set writes other words than the plan's or takes a
  *                  refused set without the assert that names it. An assert of the layer the test doesn't
  *                  expect ends it with EXIT_ASSERT (#190); "plane_banks_test --assert-control" makes one
  *                  fire, for plane_banks.py --run to see the test fail by it.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      23-11-2026
- *    Modified:     26-11-2026
+ *    Modified:     27-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -319,6 +320,57 @@ _control_figure_3_5(const char *echo, const plane_banks_screens_t *screens, cons
 	return 0;
 }
 
+// Table 4.11's control (p. 97; #214): two bit maps of one bank each, in two banks, whose bytes would fit in the
+// first one's bank. The second is moved there, its character reads to free timings of that bank, so the plan
+// breaks the rule that a bit map starts at its bank's start, and both checks must
+// refuse it.
+static int
+_control_table_4_11(const char *echo, const plane_banks_screens_t *screens, const plane_banks_plan_t *plan)
+{
+	for (int n = 0; n < PLANE_BANKS_SCREENS; n++) {
+		for (int m = n + 1; m < PLANE_BANKS_SCREENS; m++) {
+			const plane_banks_screen_t * const a = &screens->nbg[n];
+			const plane_banks_screen_t * const c = &screens->nbg[m];
+			const uint8_t to = plan->cg_bank[n];
+			const uint8_t from = plan->cg_bank[m];
+
+			if (!a->on || !a->bitmap || !c->on || !c->bitmap || (c->cg_bank != PLANE_BANKS_ANY) ||
+			    (to == from) || (a->cg_size > PLANE_BANKS_BANK_SIZE) || (c->cg_size > PLANE_BANKS_BANK_SIZE) ||
+			    ((a->cg_size + c->cg_size) > (PLANE_BANKS_BANK_SIZE - screens->reserved[to]))) {
+				continue;
+			}
+			plane_banks_plan_t control = *plan;
+			bool moved = true;
+
+			const int timings = screens->hires ? TIMINGS_HIRES : TIMINGS_NORMAL;
+
+			control.cg_bank[m] = to;
+			for (int t = 0; moved && (t < timings); t++) {
+				if (_slot(plan, from, t) != (CMD_CG + m)) {
+					continue;
+				}
+				int free = -1;
+
+				for (int u = 0; (u < timings) && (free < 0); u++) {
+					if (_slot(&control, to, u) == CMD_NA) {
+						free = u;
+					}
+				}
+				if (free < 0) {
+					moved = false;
+					break;
+				}
+				_slot_set(&control, from, t, CMD_NA);
+				_slot_set(&control, to, free, (uint8_t)(CMD_CG + m));
+			}
+			if (moved) {
+				return _control(echo, screens, &control, "two bit maps in one bank (Table 4.11)");
+			}
+		}
+	}
+	return 0;
+}
+
 // The bytes of each bank the plan's data takes, counted here apart from plane_banks.c: each piece from the
 // start of its first bank, 20000H a bank it goes through and the rest in its last (plane_banks.h).
 static void
@@ -452,6 +504,7 @@ main(int argc, char **argv)
 		}
 		faults += _control_table_3_4(echo, &screens, &plan);
 		faults += _control_figure_3_5(echo, &screens, &plan);
+		faults += _control_table_4_11(echo, &screens, &plan);
 		faults += _control_kept(echo, &screens, &plan);
 	}
 	fprintf(stderr, "plane_banks_test: %d plans, %d faults\n", plans, faults);
