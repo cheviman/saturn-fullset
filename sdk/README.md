@@ -480,9 +480,9 @@ Since #48 a program's own specs and script need what Janus's give a program (#18
   program (`janus.x`'s `.rodata`), which keeps picolibc's `.fini_array_onexit` between `___fini_array_start` and
   `___fini_array_end`, the array `exit` walks (#206). Without it the program links and says nothing, and `exit`
   runs no atexit function, `_fini` among them, so no global destructor either: `--gc-sections` drops the entry.
-- **The unwinder's tables**, for the throws inside libsupc++ and libstdc++ (nothrow `new` catches its own
-  `bad_alloc`): `INCLUDE ldscripts/janus-eh.x` at `SECTIONS` level after the read-only data, which places
-  `.eh_frame` (kept) and `.gcc_except_table` (#206).
+- **The unwinder's tables**, for libstdc++'s `std::string`, whose members catch and rethrow inside, and a
+  program built with `-fexceptions` (#193): `INCLUDE ldscripts/janus-eh.x` at `SECTIONS` level after the
+  read-only data, which places `.eh_frame` (kept) and `.gcc_except_table` (#206).
 - **The thread-local layout**, from two fragments in `ldscripts/`, as `janus.x` takes it: `INCLUDE
   ldscripts/janus-tls.x` after the data and before the output section that holds `.bss` (picolibc's template,
   `.tdata` and `.tbss`, and its symbols), and `INCLUDE ldscripts/janus-tls-blocks.x` inside that section, after
@@ -853,11 +853,17 @@ unwinder's tables and runs the constructors, C's `constructor` functions and C++
 GCC's order (by priority, then the default ones); `exit`, or returning from `main`, runs the `atexit`
 functions and then `_fini`, the `.dtors` (C++'s global objects' destructors, with `-fno-use-cxa-atexit`, and
 C's `destructor` functions). The C++ runtime is GCC's: libsupc++ and libstdc++ (`janus-main-c++.specs`
-links them with libjanus and picolibc), so `new` and `delete` in all their forms, `std::nothrow`,
-over-aligned types, `std::terminate`, `<vector>`, `<string>` and the rest of the library are the standard
-ones, with `-fno-exceptions -fno-rtti` in the program: an exception the program can't catch ends in
-`std::terminate`, which calls the handler `std::set_terminate` gave, or `abort`. A pure virtual call reaches
-`__cxa_pure_virtual` and `std::terminate`. The check, [`tests/cxx_runtime`](tests/cxx_runtime): constructors
+links them with libjanus and picolibc), so `std::nothrow`, over-aligned types, `<vector>`, `<string>` and
+the rest of the library are the standard ones, with `-fno-exceptions -fno-rtti` in the program. What would
+throw or catch is libjanus's own (#193, `common/c++-runtime.cxx`), so a program links no exception runtime:
+`new` and `delete` in all their forms, `std::terminate` and its handlers, `__cxa_pure_virtual` and
+libstdc++'s `std::__throw_*`. Where the standard throws (a `new` that fails after the `new_handler`, a
+`<vector>` too long), nothing could catch it, and the program ends in `std::terminate`, which calls the handler
+`std::set_terminate` gave, or `abort`; the `std::nothrow` forms return `nullptr`. A program's own `operator new`
+and `delete` replace Janus's (they are weak), and the other forms reach them as the standard's defaults do. A
+pure virtual call reaches `__cxa_pure_virtual` and `std::terminate`. One part of the library still brings the
+unwinder: `std::string`'s members are libstdc++'s, built with exceptions, and catch and rethrow inside (about
+22 KB in [`tests/cxx_runtime`](tests/cxx_runtime), by its map). The check, [`tests/cxx_runtime`](tests/cxx_runtime): constructors
 with and without a priority, a global object, a function-local static, `new`/`delete`, a sized `delete[]`
 a thousand times, an over-aligned `new`, a `std::nothrow` `new` that fails, `<vector>`, `<string>`, the
 destructors after `main` returns, and a pure virtual call on the slave, each against the standard or GCC's
@@ -866,6 +872,17 @@ three checks must fail.
 
 ```
 python3 sdk/tests/cxx_runtime.py build/sdk
+```
+
+And [`tests/cxx_new`](tests/cxx_new) (#193): `new` and `delete` in the forms `cxx_runtime` checks and a class with
+a pure virtual function, whose map must hold none of libsupc++'s exception objects nor libgcc's unwinder (its
+control links `__cxa_throw` and must show them); a plain `new` that fails, which calls the `new_handler` and then
+the `std::set_terminate` handler (its control's `new` fits and returns); and a program's own `operator new` and
+`delete`, the plain forms only, which a plain, an array and two nothrow `new`s and their four `delete`s all reach
+(its control has none, and counts 0).
+
+```
+python3 sdk/tests/cxx_new.py build/sdk
 ```
 
 An existing C library builds against Janus as it is and its own tests pass (#48): cJSON (MIT), at the commit the

@@ -52,8 +52,9 @@ SECTIONS
   ASSERT (___janus_initfini_end == ___janus_initfini_start,
     "janus.x: .init_array or .fini_array in an object: GCC here uses .ctors and .dtors (janus-c++.x), and nothing runs these")
 
-  /* The unwinder's tables, .eh_frame and .gcc_except_table, for the throws inside libsupc++ and libstdc++
-   * (#48). A fragment, so a program's own script places them as this one does (#206). */
+  /* The unwinder's tables, .eh_frame and .gcc_except_table, for libstdc++'s std::string and a program built
+   * with -fexceptions (#48, #193; janus-eh.x says why). A fragment, so a program's own script places them as
+   * this one does (#206). */
   INCLUDE ldscripts/janus-eh.x
 
   .data :

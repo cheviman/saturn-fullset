@@ -105,6 +105,10 @@ LIB_SRCS+= \
 	libc/stdlib/posix_memalign.c \
 	libc/stdlib/realloc.c
 
+# The C++ runtime that doesn't throw (#193): taken by janus-main-c++.specs' -u ___cxa_pure_virtual
+LIB_SRCS+= \
+	common/c++-runtime.cxx
+
 LIB_SRCS+= \
 	libc/crc/crc.c
 
