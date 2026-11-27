@@ -2,9 +2,9 @@
  *    Name:         lwram.h
  *    Description:  Low work RAM's allocator (#39): malloc's four calls for the 1 MB at 0x00200000, a heap of its
  *                  own beside malloc's in high work RAM.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      25-11-2026
- *    Modified:     25-11-2026
+ *    Modified:     27-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -30,10 +30,11 @@ __BEGIN_DECLS
 // address; one that never calls them finds low work RAM as the BIOS left it.
 //
 // When a CPU's stack top is in low work RAM (IP_MASTER_STACK_ADDR or IP_SLAVE_STACK_ADDR there, as the cJSON
-// discs put the master's, #194), there is no heap: the pool's headers would be written over the stack, so every
-// call gives NULL and lwram_heap_present gives false. Since #194 the stack's size is known
-// (IP_MASTER_STACK_SIZE, IP_SLAVE_STACK_SIZE; cpu_dual_master_stack_end_get), so a heap could take what is below
-// the stack's end: not made yet (#218).
+// discs put the master's, #194), the heap is the part below that stack's end (its top less IP_*_STACK_SIZE,
+// cpu_dual_master_stack_end_get), from LWRAM(0): the pool's headers are never written over the stack (#218). With
+// both stacks there, below the lower end. When nothing is left below it for TLSF's control and one block (a stack
+// of the whole MB, as the cJSON discs', or one whose end is at LWRAM(0)), there is no heap: every call gives NULL
+// and lwram_heap_present gives false. What is above a stack is not the heap's.
 //
 // Like malloc's, the heap has no lock: one CPU calls it at a time. A block's address is in the cached partition;
 // the other CPU reads what this one wrote through LWRAM_UNCACHED's, since an SH-2's cache doesn't see the other
@@ -53,7 +54,8 @@ extern void *lwram_realloc(void *old, size_t n);
 /// @brief Gives back a block from lwram_malloc, lwram_memalign or lwram_realloc. NULL does nothing.
 extern void lwram_free(void *addr);
 
-/// @brief Whether low work RAM has a heap: false when a CPU's stack top is in it. Makes the heap when it can.
+/// @brief Whether low work RAM has a heap: false when a stack there leaves too little below its end. Makes the
+/// heap when it can.
 extern bool lwram_heap_present(void);
 
 /// @}

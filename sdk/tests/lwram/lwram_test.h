@@ -100,11 +100,16 @@
 #define LWRAM_RECORD_WORDS		41
 #define LWRAM_DONE			0x4C57524DUL
 
-// The discs (CMakeLists.txt): lwram, the test; lwram_control_malloc, the same program with LWRAM_CONTROL_MALLOC,
-// where lwram_malloc, lwram_memalign, lwram_realloc and lwram_free are malloc's calls and lwram_heap_present is 1;
-// lwram_stack, the program with LWRAM_STACK, its master's stack top at LWRAM(LWRAM_SIZE) (IP_MASTER_STACK_ADDR
-// 0x00300000, as the cJSON discs), which only makes the four calls of LWRAM_W_NULLS and records PRESENT, NULLS and
-// DONE.
+// The discs (CMakeLists.txt, which reads the three values below from here): lwram, the test; lwram_control_malloc,
+// the same program with LWRAM_CONTROL_MALLOC, where lwram_malloc, lwram_memalign, lwram_realloc and lwram_free are
+// malloc's calls and lwram_heap_present is 1; lwram_below, the test with its master's stack at the top of low work
+// RAM and LWRAM_BELOW_STACK_SIZE bytes, whose heap is the part below the stack's end (#218); lwram_stack, the
+// program with LWRAM_STACK, its master's stack all of low work RAM (as the cJSON discs'), which only makes the four
+// calls of LWRAM_W_NULLS and records PRESENT, NULLS and DONE.
 #define LWRAM_STACK_TOP			0x00300000
+#define LWRAM_STACK_SIZE		0x00100000
+// 256 KB, a multiple of the stack guard's 256 bytes (#194), so the heap below it holds fewer 64 KB fill blocks than
+// the whole MB's: a heap over the whole MB fails the fills.
+#define LWRAM_BELOW_STACK_SIZE		0x00040000
 
 #endif /* LWRAM_TEST_H */

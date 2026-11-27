@@ -4,15 +4,17 @@ Name:         lwram.py
 Description:  Builds sdk/tests/lwram and runs its discs on the native emulator (#39): the low work RAM allocator
               gives out blocks, and this script checks that the blocks are in the pool, that the patterns hold, and
               that the control on malloc fails exactly the checks that need low work RAM.
-Version:      0.1.0
+Version:      0.2.0
 Created:      25-11-2026
-Modified:     26-11-2026
+Modified:     27-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (#39): the reference is external: TLSF's own layout read from tlsf.c and the block sizes
 from lwram_test.h, not what a run once gave; the control is the same program on malloc, whose blocks are in high
-work RAM, so the six checks that need low work RAM must fail and the rest pass; the stack disc proves a program
-whose stack is in low work RAM gets no heap and still finishes.
+work RAM, so the six checks that need low work RAM must fail and the rest pass. The below disc (#218) is the test
+with its master's stack at the top of low work RAM and a size smaller than it: the same twelve checks, against a
+heap that ends at the stack's end, whose fills hold fewer blocks than the whole MB's. The stack disc proves a
+program whose stack is all of low work RAM gets no heap and still finishes.
 
     py sdk/tests/lwram.py <repository's build of the sdk> [--emulator native|htmlsaturn|PATH] [--config INI]
         [--bios us|eur|jp|PATH] [--bios-dir DIR] [--keep <folder>] [--control malloc]
@@ -215,16 +217,27 @@ def main():
 	# On the SH-2 a pointer and a size_t are 4 bytes: block_header_t is 16 bytes, the header overhead of a block
 	# is 4.
 	tlsf_size = 16 + 4 + 4 * fl_index_count + 4 * fl_index_count * sl_index_count
-	# The pool is what follows the control: tlsf_pool_overhead is 2 headers.
-	pool_bytes = (LWRAM_SIZE - tlsf_size - 8) & ~(align_size - 1)
-	# The fill's capacity: TLSF's mapping_search rounds a request up to its class before looking for a block.
 	fill_size = h["LWRAM_FILL_SIZE"]
-	remaining = pool_bytes
-	fill_capacity = 0
-	while remaining >= fill_size + ((1 << (fill_size.bit_length() - 1 - sl_index_count_log2)) - 1):
-		fill_capacity += 1
-		remaining -= fill_size + 4
-	print(f"tlsf: control {tlsf_size} bytes, pool {pool_bytes} bytes, {fill_capacity} blocks of 64 KB")
+
+	def layout(heap_bytes):
+		"""A heap of heap_bytes from LWRAM(0): (heap_bytes, the pool's bytes, how many fill blocks it holds)."""
+		# The pool is what follows the control: tlsf_pool_overhead is 2 headers.
+		pool_bytes = (heap_bytes - tlsf_size - 8) & ~(align_size - 1)
+		# The fill's capacity: TLSF's mapping_search rounds a request up to its class before looking for a block.
+		remaining = pool_bytes
+		capacity = 0
+		while remaining >= fill_size + ((1 << (fill_size.bit_length() - 1 - sl_index_count_log2)) - 1):
+			capacity += 1
+			remaining -= fill_size + 4
+		return heap_bytes, pool_bytes, capacity
+
+	# lwram's heap is the whole MB; lwram_below's ends at its master's stack's end, the stack's top less its size
+	# (#218, lwram_test.h's LWRAM_STACK_TOP and LWRAM_BELOW_STACK_SIZE, which CMakeLists.txt gives the disc).
+	whole = layout(LWRAM_SIZE)
+	below = layout(h["LWRAM_STACK_TOP"] - h["LWRAM_BELOW_STACK_SIZE"] - LWRAM_BASE)
+	for label, (heap_bytes, pool_bytes, capacity) in (("whole MB", whole), ("below the stack", below)):
+		print(f"tlsf {label}: heap {heap_bytes} bytes, control {tlsf_size}, pool {pool_bytes}, "
+			f"{capacity} blocks of 64 KB")
 
 	cmake = os.environ.get("CMAKE") or entries.get("CMAKE_COMMAND") or "cmake"
 
@@ -279,11 +292,12 @@ def main():
 		sizes.append(h["LWRAM_ALIGNED_SIZE_1"])
 		sizes.append(h["LWRAM_REALLOC_TO"])
 
-		def check_blocks(record):
-			"""The twelve checks on a record: a list of (name, passed, detail)."""
+		def check_blocks(record, heap):
+			"""The twelve checks on a record, against heap, layout()'s answer: a list of (name, passed, detail)."""
+			heap_bytes, pool_bytes, fill_capacity = heap
 			checks = []
 			pool_start = LWRAM_BASE + tlsf_size
-			pool_end = LWRAM_BASE + LWRAM_SIZE
+			pool_end = LWRAM_BASE + heap_bytes
 			hwram_end = HWRAM_BASE + HWRAM_SIZE
 
 			# blocks_in_lwram: blocks 0-8 in the pool.
@@ -399,7 +413,7 @@ def main():
 
 			return checks
 
-		def run_and_check(disc_name, name):
+		def run_and_check(disc_name, name, heap):
 			"""Runs the disc and returns (checks, error) where error is a string or None."""
 			cue = base / "build" / f"{disc_name}.cue"
 			if not cue.is_file():
@@ -410,12 +424,12 @@ def main():
 					+ "\n".join(lines) + f"\n{stderr[-2000:]}")
 			if record is None:
 				return None, f"no vdp2-vram.bin of {VDP2_VRAM_SIZE} bytes in the dump"
-			return check_blocks(record), None
+			return check_blocks(record, heap), None
 
 		if args.control:
 			# The control: run lwram_control_malloc only; the six that need low work RAM must fail, the other six
 			# must pass.
-			lwram_checks, error = run_and_check("lwram_control_malloc", "control")
+			lwram_checks, error = run_and_check("lwram_control_malloc", "control", whole)
 			if error:
 				print(f"FAIL: {error}")
 				return 1
@@ -446,8 +460,14 @@ def main():
 				print(f"control: lwram checks failed {lwram_failed} of 6, other checks passed {other_passed} of 6")
 				return 1
 		else:
-			# Run lwram and lwram_stack; exit 0 when all fifteen pass.
-			lwram_checks, error = run_and_check("lwram", "main")
+			# Run lwram, lwram_below and lwram_stack; exit 0 when all twenty-seven pass.
+			lwram_checks, error = run_and_check("lwram", "main", whole)
+			if error:
+				print(f"FAIL: {error}")
+				return 1
+			# lwram_below's twelve, against the heap below its master's stack (#218): its blocks and fills must stay
+			# under the stack's end, and a heap over the whole MB fails its fills.
+			below_checks, error = run_and_check("lwram_below", "below", below)
 			if error:
 				print(f"FAIL: {error}")
 				return 1
@@ -461,6 +481,8 @@ def main():
 			all_checks = []
 			for name, passed, detail in lwram_checks:
 				all_checks.append((name, passed, detail))
+			for name, passed, detail in below_checks:
+				all_checks.append((f"below_{name}", passed, detail))
 			if stack_record is not None:
 				all_checks.append(("stack_no_heap", stack_record[w_present] == 0,
 					f"present {stack_record[w_present]}"))
@@ -479,8 +501,8 @@ def main():
 				print(f"{status} {name}: {detail}")
 				if p:
 					passed += 1
-			print(f"passed: {passed} of 15")
-			if passed == 15:
+			print(f"passed: {passed} of 27")
+			if passed == 27:
 				return 0
 			return 1
 	finally:

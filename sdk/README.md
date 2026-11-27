@@ -918,12 +918,17 @@ or `gst_put` loads comes from malloc.
 
 Low work RAM's heap (`mm/lwram.h`, #39): `lwram_malloc`, `lwram_memalign`, `lwram_realloc` and `lwram_free` give
 blocks from the second MB of work RAM, a TLSF pool of its own made on the first call, while `malloc` stays in high
-work RAM; with a CPU's stack top in low work RAM there is no heap and every call gives NULL. The check,
+work RAM. With a CPU's stack top in low work RAM the heap is the part below that stack's end (its top less its
+size, "The stacks and their guard"), from `0x00200000` (#218); with both stacks there, below the lower end. A stack
+that leaves too little below it for TLSF's control and one block, as the cJSON discs' (all of low work RAM),
+leaves no heap, and every call gives NULL. What is above a stack is not the heap's. The check,
 [`tests/lwram`](tests/lwram): a disc takes twelve blocks of odd sizes, two aligned and a realloc'd one, writes a
 pattern into each, walks the heap with `mm_stats_walk`, waits 60 frames and reads every byte back through the
 cache-through partition, then fills the MB with 64 KB blocks twice. `lwram.py` works out TLSF's layout from
-`tlsf.c` (its control block, the pool, 15 blocks of 64 KB) and checks the record against it; the disc with its
-master's stack at the top of low work RAM must get no heap and still finish. `--control malloc` runs the same
+`tlsf.c` (its control block, the pool, 15 blocks of 64 KB) and checks the record against it. The same program with
+its master's stack at the top of low work RAM, 256 KB of it, must pass the same twelve checks against a heap that
+ends at the stack's end (11 blocks of 64 KB); the disc whose master's stack is all of low work RAM must get no
+heap and still finish. `--control malloc` runs the same
 program on `malloc`, whose blocks are in high work RAM: the six checks that need low work RAM must fail and the
 other six pass.
 
