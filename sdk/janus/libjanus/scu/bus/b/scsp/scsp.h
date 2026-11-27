@@ -82,8 +82,8 @@ int32_t scsp_sound_sample_load(scsp_sound_sample_t *sample, const void *data, ui
  * A sample longer than SCSP_SOUND_SAMPLES_MAX plays through its ring (#175): the driver fills the ring before it
  * keys the slot on (a play of one starts later than a short one's by that copy), and copies the next part into each
  * half of the ring the slot leaves, so the 68000 must copy SCSP_SOUND_RING_BLOCK samples in less time than the slot
- * plays them. //? How fast the 68000 copies in sound RAM against the slots' reads on the console isn't measured
- * (#1-#3). A long sample plays on one slot at a time: playing it on another stops it on the first. One pass ends with
+ * plays them. On the console one stream (8 bits at 11,025 Hz) played with no jump heard (27-11-2026, #13). //? How
+ * far ahead of the slot the 68000's copy keeps there isn't measured, nor two streams or faster rates. A long sample plays on one slot at a time: playing it on another stops it on the first. One pass ends with
  * the sample's last sample, then silence, and the slot keyed off. */
 int32_t scsp_sound_play(uint8_t slot, const scsp_sound_sample_t *sample, const scsp_sound_play_t *play);
 int32_t scsp_sound_stop(uint8_t slot);

@@ -5,7 +5,7 @@
  *                  Read by both compilers, so it holds only numbers: no types, no libc.
  *    Version:      0.4.0
  *    Created:      23-11-2026
- *    Modified:     25-11-2026
+ *    Modified:     27-11-2026
  *    Author:       Sebastian Toyos
  *
  *    Every offset is in bytes and every field is a 16-bit word (a long where it says so), big endian as both
@@ -106,11 +106,11 @@
 #define SCSP_SOUND_RING_SAMPLES		(SCSP_SOUND_RING_LEA + 1)
 
 /* The slots whose EFSDL and EFPAN carry the SCSP's external digital input, the CD's audio: EXTS0 and EXTS1
- * (ST-077-R2 p. 80, p. 87: "EFSDL" and "EFPAN" set each EFREG and each EXTS). //? Which slots: Table 4.31,
- * which gives them, is a picture lost in our copy of the manual; 16 and 17 are the emulator's (the effects
- * bus in emu/src/scsp/scsp.cpp's advance(), from htmlsaturn), as EFREG 0-15 take slots 0-15. Which input is
- * the left: the CD's sector holds each stereo sample left first, and the emulator puts the first in EXTS0;
- * not measured on the console (#1-#3). */
+ * (ST-077-R2 p. 80, p. 87: "EFSDL" and "EFPAN" set each EFREG and each EXTS). Table 4.31, which gives the
+ * slots, is a picture lost in our copy of the manual; the console answered by ear (27-11-2026, #13,
+ * sdk/tests/sound_console with SAROO 0.9): slot 16 alone carries the CD track's left channel and slot 17 alone its
+ * right, as the emulator has them. //? With SAROO's CD audio, which replaces the CD block; the console's own CD
+ * block's order isn't measured (docs/decisions.md). */
 #define SCSP_SOUND_EXTS0_SLOT		16	/* the CD's left channel */
 #define SCSP_SOUND_EXTS1_SLOT		17	/* the CD's right channel */
 
