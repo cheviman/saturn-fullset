@@ -2116,8 +2116,43 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     before, their frames different from the build before's as their CPU time is (6 of the 40 the same picture);
     Sega Rally stops before its game (no video from frame 1800) and Sonic 3D Blast's CD read takes an address
     error (a black frame at 2700 and 3600). Neither the write-through charge nor the line fills alone break them,
-    both together do: the CPU's overall speed, at the console's, shows a fault elsewhere in the native that the
-    faster CPU hid (#232). So the model stays on the branch `issue-117-bus-waits` until #232 is fixed.
+    both together do: the CPU's overall speed, at the console's, shows a fault elsewhere in the native that the faster
+    CPU hid (#232). So the model stays on the branch `issue-117-bus-waits` until #232 is fixed. The fault was the CD
+    block's command registers (the next decision); with it fixed the ten games run (none stops: each shows its picture
+    at 3600, 6 of the 40 frames are the build before's picture and the rest moved as the CPU's time did, and the
+    frames with no video (Daytona, Touring Car and Virtua Fighter 2 at 900, Sonic 3D Blast at 1800) are the build
+    before's too).
+- **The CD block's CR1-CR4 are two sets of latches: what the host writes there is not what it reads** (27-11-2026,
+  #232). The native kept one array for both, as htmlsaturn's bus.js does: a command's CR1-CR3, once the host had
+  written them, sat where the block writes its responses, and the periodic report (once a frame, after the host has
+  read the last response) overwrote them when it landed between the host's CR3 and its CR4. The CR4 write then sent
+  the report as the command. A window of some 14 cycles in a frame of 449,204; with #117's waits the CPU runs at the
+  console's speed and the frame's end fell in it, in both games (`--events`):
+  - Sonic 3D Blast, frame 1652: its loader writes CR1, CR2, CR3 = 0 (Get Status) at master cycles 742,084,996 to
+    742,085,007; the frame ends at 742,085,008 (CSCT and SCDQ: the report, PLAY at FAD 0xA7); CR4 = 0 at
+    742,085,010, and the block runs `2380 4101 0100 0000`, command 0x23, and rejects it (CR1 0xFF80). The game's
+    load of DUCK.BIN (its movie player, to 0x06034000) goes on from there with nothing of the file loaded, and 0.BIN
+    jumps to it at frame 1771: the address error #232 reports is that garbage (a `mov.w` to 0x00240001 at
+    0x06034006, where the file holds an `extu.b`), not the CD read. Without the waits the same load ends at frame
+    1681 and the player runs.
+  - Sega Rally, frame 1150: a Get Status of its sector loop (Get Sector Data, End Data Transfer, Delete Sector Data)
+    runs as `2380 4101 0000 0000`; in its first 1,800 frames it then asks for 248 sectors (Get Sector Data) where
+    the fixed native asks for 1,168, and its display goes off at 1800.
+  - The sources: Mednafen's `cdb.c` (beetle-saturn, read 27-11-2026) writes the host's CR1-CR4 to `CData[]` and
+    answers its reads from `Results[]`; the command is taken from `CData[]` and the periodic report writes
+    `Results[]` only. SAROO's FPGA, which takes the CD block's place on the console, has at each CR address a CRn
+    register the Saturn writes and a RESPn register it reads (its `tech.txt`, MCU side +0x18-0x26). The two agree.
+    `//?` The console's own CD block can't be measured while SAROO is in the cartridge slot (it replaces the block),
+    so the YGR019's latches are taken from these two, not from the console.
+  - The fix: `cdHostCr` keeps the host's writes to 0x18-0x27, `_cdCommandRequest` takes the command from it, and the
+    request is no longer put back into the response registers before it runs (the host read back its own request
+    until the response came). Native only: htmlsaturn stays as it is.
+  - The test, `emu/tests/cd/cr_latches.cpp` (ctest `cd_cr_latches`): a host write to CR1 is not read back (the
+    "CDBLOCK" signature stays), and a periodic report between CR3 and CR4 doesn't change the command (`cdCmdCr` is
+    what the host wrote, and Get Hardware Info is not rejected). Against the native before the fix both fail, the
+    second with `cdCmdCr` 2180 4101 0100 0000, the report. The control, the fix reverted with the waits on
+    (`build/i117_games_ab.py`, #117's branch against it with the fix): Rally has no video at 1800, 2700 and 3600 and
+    Sonic 3D takes the address error and is black from 1800; with the fix both show their game at 2700 and 3600.
 
 ## Hardware on the bench
 
