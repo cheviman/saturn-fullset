@@ -1783,6 +1783,32 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     each case's frame against another case's expected fails (tap2's against tap1's: 113 cells; md3 against md6: 25;
     gun against gun2: 31), and the Stunner with its light off fails its latch's 8 cells, aimed one line lower VCNT's
     lowest bit. input's, hello's and timing's A.BIN are the same bytes on Windows and Linux.
+- **The 2D layer's rotation planes write RBG0's and RBG1's registers themselves and read the manual where it is
+  unclear as below** (24-11-2026, #124). `liblayer2d/rotation_plane.c` writes the rotation registers into Janus's
+  shadow and not through `vdp2_scrn_rotation_*`, which don't do what ST-058-R2 says (`rp_mode_set` clears only
+  RPMD's bit 0, `coeff_params_set` ANDs KTCTL with FFFFH, `rp_table_set` writes the address into RPTAL as it is).
+  Readings, each against a source:
+  - **RPTA holds the table's address halved** (p. 158). The bit names (RPTA18 to RPTA1) read as address bits; the
+    manual's own example (the value 130H or 170H puts parameter A at 260H) and Figure 6.4 (B 80H past A, the
+    value's bit 6 once doubled) say halved, and so does the native emulator. The example and the figure are taken.
+  - **The coefficient table's read address is (KTAOS x 10000H + KAst's integer part) x the coefficient's bytes.**
+    Pages 166 (Table 6.3) and 170 (KTAOF) are missing from our copy; Janus's `coeff_table_set` and the native
+    (after Mednafen) both make it so. `//?` until the page or the console. The layer puts each coefficient table on
+    a 1000H boundary, so the "lower 10 bits in the integer part" the VDP2 keeps (p. 163) start at 0 there.
+  - **The parameter and line coefficient tables go in any bank**, after the layer's data in the one it is given:
+    the manual names no bank for the parameter table and says a coefficient read a line needs no RAMCTL bank (p.
+    149); neither read is among the cycle pattern codes (Table 3.5). `//?` for the console.
+  - **With RBG1 on, RBG0 is parameter A and keeps to VRAM-A**: B0 and B1 are fixed as RBG1's (BGON, p. 49) and
+    RBG1 is parameter B (p. 151); RPMD 1 to 3 with RBG1 is refused, the manual not saying what it does.
+  - **The angles turn in gamemath's sine table's steps**, 1024 a turn (`fix16_trig.c`), so the matrix is within
+    one step (2^-10) of the exact one at the quantised angle, and `rotation_rules.py` quantises the same way: the
+    layer's resolution, not the chip's.
+  - **The display area is the 4 x 4 planes of one page, 2048 x 2048** (Table 4.13), the map (one, two or four
+    pages a side) repeated over it, so screen-over 1 and 2 act outside 2048 dots whatever the map's size.
+  Measured: `sdk/tests/rotation` (10 scenes: angles about all three axes, scales from 0.5 to 2 and unequal, centres
+  and view points off the screen's centre, parameter A and B, the four screen-over processes, one- and two-word
+  names, 8x8 at 16 colours and 16x16 at 256, a floor in mode 0, floor and sky in mode 2, the window in mode 3, RBG0
+  over RBG1, RBG0's bit map) passes on the native emulator, the frame by regions; the transposed matrix fails.
 
 ## Hardware on the bench
 
@@ -1807,3 +1833,17 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   (32767) from a length of 181 on; with the camera 223.6 from its target the forward row came out
   about 1.7 long, which scales x and leaves y. With the target 111.8 away on the same line, every
   vertex fell within one pixel. The hardware would compute the same.
+- **Two project builds from the same `sdk/` at once stopping each other** (26-11-2026, #204). On
+  25-11 a test's own project build stopped with `ninja: build stopped: subcommand failed` while
+  another heavy build ran, and passed alone; memory and files the builds share were the guesses. On
+  Windows (32 threads, 64 GB), four builds of the tls test's project at once, eight rounds, and then
+  lwram's, region's and tls's at once beside the SDK built from nothing in WSL again and again (10
+  times), each with ninja's default jobs: 0 of 56 stopped, and Windows never had less than 10 GB of
+  physical memory or 52 GB of commit free. No configure or build of a project writes outside its own
+  binary folder (`saturn.cmake`, `libjanus.cmake`): the SDK sources, the host tools and the toolchain
+  are only read. The build that stopped on 25-11 at 19:27 compiled the main tree's `sdk/`, which held
+  #39's lwram sources before they were committed (lwram.py stops earlier without its project; they
+  were committed at 20:03 in a worktree and reached the main tree at 20:18), while two sessions
+  worked on #39 at once. //? A tree another session edits during the build is the guess left, not
+  measured. The tests print the failed step now (`sdk/tests/buildlog.py`), so the next stop says
+  which.

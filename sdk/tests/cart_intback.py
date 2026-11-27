@@ -7,7 +7,7 @@ Description:  Builds sdk/tests/cartcode and runs its disc on the native emulator
               checks OREG8 is the two-bit cartridge code and the ID is the cartridge's own byte.
 Version:      0.2.0
 Created:      23-11-2026
-Modified:     23-11-2026
+Modified:     26-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #156): OREG8 gives only CTG1 and CTG0, in bits 1-0, with bits 7-2 at 0 (ST-169-R1,
@@ -38,6 +38,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+import buildlog
 import framecheck
 from smem_intback import read_cache
 
@@ -111,7 +112,7 @@ def build_disc(entries, project, build_dir):
 	for cmd in (configure, [cmake, "--build", str(build_dir)]):
 		r = subprocess.run(cmd, capture_output=True, text=True)
 		if r.returncode:
-			return f"FAIL: {' '.join(cmd)} (exit {r.returncode})\n{r.stdout[-4000:]}\n{r.stderr[-4000:]}"
+			return buildlog.command_failure(cmd, r)
 	return None
 
 

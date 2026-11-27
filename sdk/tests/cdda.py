@@ -8,7 +8,7 @@ Description:  Builds sdk/tests/cdda with a 4-second audio track of known samples
               pause, a stop and a data read, and the controls are silent.
 Version:      0.1.1
 Created:      23-11-2026
-Modified:     24-11-2026
+Modified:     26-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #108): the CD block sends an audio track's samples straight to the SCSP, so
@@ -42,6 +42,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+import buildlog
 import cdda_analysis
 import framecheck
 from sound_pcm import read_cache
@@ -430,7 +431,7 @@ def main():
 		for cmd in (configure, [cmake, "--build", str(base / "build")]):
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode:
-				print(f"FAIL: {' '.join(cmd)} (exit {r.returncode})\n{r.stdout[-4000:]}\n{r.stderr[-4000:]}")
+				print(buildlog.command_failure(cmd, r))
 				return 1
 
 		failed = False

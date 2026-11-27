@@ -5,7 +5,7 @@ Description:  A project outside sdk/ that adds sdk/ with add_subdirectory and ca
               folder of its own builds, and its A.BIN is byte for byte the hello sample's built in the repository.
 Version:      0.1.1
 Created:      20-11-2026
-Modified:     21-11-2026
+Modified:     26-11-2026
 Author:       Sebastian Toyos
 
 Why the reference is the repository's hello: the project's program is hello's main.c, so the two builds differ
@@ -28,6 +28,8 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+import buildlog
 
 
 def read_cache(cache):
@@ -112,7 +114,7 @@ def main():
 		for cmd in (configure, [cmake, "--build", str(game / "build")]):
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode:
-				print(f"FAIL: {' '.join(cmd)} (exit {r.returncode})\n{r.stdout[-4000:]}\n{r.stderr[-4000:]}")
+				print(buildlog.command_failure(cmd, r))
 				return 1
 
 		out = game / "build"

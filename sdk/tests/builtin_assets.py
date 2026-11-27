@@ -5,7 +5,7 @@ Description:  saturn_add_disc's BUILTIN_ASSETS links a file as libjanus's bin2o 
               symbols, section, flags, alignment and bytes (#89).
 Version:      0.1.0
 Created:      21-11-2026
-Modified:     21-11-2026
+Modified:     26-11-2026
 Author:       Sebastian Toyos
 
 Why a reference object: bin2o (sdk/janus/tools/bin2o/bin2o) is a shell script our build can't run on
@@ -40,6 +40,8 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+import buildlog
 
 # The reference's input: 13 bytes, not a multiple of .ALIGN 2's 4 bytes (see the header).
 BLOB = bytes(range(1, 14))
@@ -195,7 +197,7 @@ def main():
 		for cmd in (configure, [cmake, "--build", str(game / "build")]):
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode:
-				print(f"FAIL: {' '.join(cmd)} (exit {r.returncode})\n{r.stdout[-4000:]}\n{r.stderr[-4000:]}")
+				print(buildlog.command_failure(cmd, r))
 				return 1
 
 		cache_path = game / "build" / "CMakeCache.txt"

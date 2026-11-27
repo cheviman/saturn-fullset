@@ -1,10 +1,11 @@
 # Name:         CMakeLists.txt
 # Description:  vdp2_test: Janus's VDP2 scroll screen setters (vdp2_scrn_cell.c, vdp2_scrn_bitmap.c)
 #               built for the PC, to compare the VDP2 registers a screen set as bitmap and then as
-#               cells is left with against the same screen set as cells from the start (#78).
-# Version:      0.1.0
+#               cells is left with against the same screen set as cells from the start (#78), and
+#               vdp2_vram.c, to read back the VRAM control vdp2_vram_control_set keeps (#187).
+# Version:      0.2.0
 # Created:      20-11-2026
-# Modified:     20-11-2026
+# Modified:     26-11-2026
 # Author:       Sebastian Toyos
 
 # With the PC's own compiler, apart from the Saturn build:
@@ -29,7 +30,7 @@ set(VDP_DIR "${LIBJANUS}/scu/bus/b/vdp" CACHE PATH "folder with the vdp2_scrn_ce
 # from a byte-for-byte copy in the build folder, they find host/vdp-internal.h instead. configure_file
 # copies again whenever the source changes.
 set(MEASURED_SOURCES "")
-foreach(source vdp2_scrn_cell.c vdp2_scrn_bitmap.c)
+foreach(source vdp2_scrn_cell.c vdp2_scrn_bitmap.c vdp2_vram.c)
 	configure_file("${VDP_DIR}/${source}" "${CMAKE_CURRENT_BINARY_DIR}/measured/${source}" COPYONLY)
 	list(APPEND MEASURED_SOURCES "${CMAKE_CURRENT_BINARY_DIR}/measured/${source}")
 endforeach()
