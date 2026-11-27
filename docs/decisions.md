@@ -433,8 +433,13 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   size, and its control block and headers live in the zone itself, which the CPU alone reads (memb is for VRAM,
   where nothing of the bookkeeping may go). Made on the first call, not at start: a program that never calls it
   finds low work RAM as the BIOS left it, and the SDK's programs didn't change by a byte. When a CPU's stack top is
-  in low work RAM (the cJSON discs, #194) there is no heap: TLSF writes its control block at the pool's start and a
-  header at its end, where the stack already is. How much a stack there takes, and so a heap beside it, is #194's.
+  in low work RAM the heap is the part from `0x00200000` up to that stack's end, its top less its size (#218, since
+  #194 gave stacks a size): TLSF writes its control block at the pool's start and a header at its end, so a pool
+  over the whole MB would write over the stack. With both stacks there, up to the lower end; with too little below
+  it for the control block and one block (the cJSON discs' stack is all of low work RAM), no heap. What is above a
+  stack is not the heap's (a second pool could take it; no disc asks for it). Measured 27-11-2026 with
+  `tests/lwram`'s `lwram_below`, a 256 KB stack at the top: the twelve checks pass against a 786,432-byte heap
+  (11 fill blocks of 64 KB, not 15), and the allocator before #218 fails eight of them (no heap).
   Measured on the native emulator with `sdk/tests/lwram` (576058c). Left aside: the same heap made at start in
   `__mm_init`, which measured the same layout (3,188 bytes of control block, 15 blocks of 64 KB) but changed every
   program's binary and wrote into low work RAM whether the program used it or not.
@@ -2043,7 +2048,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     level 15 handler, a masked section) is reported when the mask comes down; a frame bigger than the guard that
     writes nothing near its top steps over it. `-fstack-check` style probes were not tried.
   - **The cJSON discs' stack is the whole of low work RAM** (top `0x00300000`, size 1 MB): their 280 KB of
-    recursion would trip the default guard. A heap in low work RAM below a stack that is there is #218.
+    recursion would trip the default guard. Low work RAM's heap takes what is below a stack there (#218): with this
+    one, nothing.
 - **What the three SH-2 recompilers give us** (26-11-2026, #53; what each one does: `research.md`):
   - **Taken, as an idea: satrecomp's "exact" blocks.** An instruction of a translated block is a call to the
     interpreter's own handler with its opcode as a constant, and the block makes the interpreter's checks after

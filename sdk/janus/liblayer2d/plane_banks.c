@@ -4,9 +4,9 @@
  *                  NBG0 to NBG3, the check of a plan against them, and the search that places each screen's
  *                  data in a bank and its reads in the cycle patterns. The same rules and the same search as
  *                  sdk/tests/layer2d/plane_banks.py, which judges this file's plans in plane_banks_test.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      23-11-2026
- *    Modified:     26-11-2026
+ *    Modified:     27-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -127,6 +127,7 @@ typedef struct _search {
 	uint32_t used[PLANE_BANKS_BANKS];
 	uint8_t held[PLANE_BANKS_BANKS];
 	uint8_t marked;			// banks a piece is fixed in, the CPU banks, and the ones with bytes kept
+	uint8_t bitmap_banks;		// banks a bit map is in, one bit a bank (#214)
 	bool fits;			// some placement of the data fits
 	uint8_t timings;
 	uint8_t pn_bank[PLANE_BANKS_SCREENS];
@@ -306,11 +307,33 @@ _items(_search_t *search)
 	}
 }
 
+// The banks a piece takes from first, one bit a bank.
+static uint8_t
+_banks_mask(int first, uint8_t span)
+{
+	return (uint8_t)(((1U << span) - 1U) << first);
+}
+
+// A bit map's lead address is its map offset times 20000H (Table 4.11, p. 97): it starts at a bank's start, and
+// one that goes on into the next banks takes each of them from its start too. So two bit maps never share a
+// bank, while the bytes after a bit map in its last bank hold other data, as bytes like any other piece (#214).
+static bool
+_is_bitmap(const plane_banks_screens_t *screens, const _item_t *item)
+{
+	return (item->kind == _ITEM_CG) && screens->nbg[item->screen].bitmap;
+}
+
 // Adds (sign 1) or takes away (-1) a piece's bytes in the banks from first.
 static void
 _use(_search_t *search, const _item_t *item, int first, int sign)
 {
 	uint32_t left = item->size;
+
+	if (_is_bitmap(search->screens, item)) {
+		const uint8_t mask = _banks_mask(first, item->span);
+
+		search->bitmap_banks = (uint8_t)((sign > 0) ? (search->bitmap_banks | mask) : (search->bitmap_banks & ~mask));
+	}
 
 	for (int b = first; b < first + item->span; b++) {
 		uint32_t part = (left < PLANE_BANKS_BANK_SIZE) ? left : PLANE_BANKS_BANK_SIZE;
@@ -333,6 +356,10 @@ static bool
 _fits(const _search_t *search, const _item_t *item, int first)
 {
 	uint32_t left = item->size;
+
+	if (_is_bitmap(search->screens, item) && ((search->bitmap_banks & _banks_mask(first, item->span)) != 0)) {
+		return false;
+	}
 
 	for (int b = first; b < first + item->span; b++) {
 		uint32_t part = (left < PLANE_BANKS_BANK_SIZE) ? left : PLANE_BANKS_BANK_SIZE;
@@ -691,6 +718,7 @@ plane_banks_check(const plane_banks_screens_t *screens, const plane_banks_plan_t
 	uint8_t pn_banks[PLANE_BANKS_SCREENS] = { 0 };
 	uint8_t cg_banks[PLANE_BANKS_SCREENS] = { 0 };
 	uint8_t vcs_banks = 0;
+	uint8_t bitmap_banks = 0;
 	const int timings = screens->hires ? _TIMINGS_HIRES : _TIMINGS_NORMAL;
 
 	assert(screens != NULL);
@@ -719,6 +747,13 @@ plane_banks_check(const plane_banks_screens_t *screens, const plane_banks_plan_t
 			used[b] += part;
 			left -= part;
 			banks |= (uint8_t)_BIT(b);
+		}
+		// Two bit maps in one bank: one would not start at the bank's start (#214).
+		if (_is_bitmap(screens, item)) {
+			if ((bitmap_banks & banks) != 0) {
+				return false;
+			}
+			bitmap_banks |= banks;
 		}
 		if (item->kind == _ITEM_PN) {
 			pn_banks[item->screen] = banks;
