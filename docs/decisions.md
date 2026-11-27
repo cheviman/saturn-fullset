@@ -1679,6 +1679,29 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   and view points off the screen's centre, parameter A and B, the four screen-over processes, one- and two-word
   names, 8x8 at 16 colours and 16x16 at 256, a floor in mode 0, floor and sky in mode 2, the window in mode 3, RBG0
   over RBG1, RBG0's bit map) passes on the native emulator, the frame by regions; the transposed matrix fails.
+- **What the three SH-2 recompilers give us** (26-11-2026, #53; what each one does: `research.md`):
+  - **Taken, as an idea: satrecomp's "exact" blocks.** An instruction of a translated block is a call to the
+    interpreter's own handler with its opcode as a constant, and the block makes the interpreter's checks after
+    it. It is what `recomp.md` asks of the fallback ("the same semantics as the translator, so a difference is
+    a translator bug and never a difference between two models"), taken one step further: there is one model,
+    and a translated block can't disagree with the interpreter about an instruction, only about where a block
+    starts and stops, which the differential checks (#56). Its code is not taken: GPL-3.0-only can't go into
+    `recomp/`'s GPL v2 or later, and it calls Ymir, not `emu/`.
+  - **Not taken: translating each instruction to C statements of its own** (saturn-recomp's `emit.py`,
+    satrecomp's "native"). A second model of the SH-2 beside `emu/`'s, which the oracle and the differential
+    would have to bring back to the first one instruction by instruction (DIV1, MAC, the T bit, the address
+    errors and their late completion, #162). If a measurement shows the handlers too slow, specialising one is
+    an optimisation, checked as any other (the hash identical).
+  - **Not taken: literal pools read at translation time** (saturn-recomp). On the console the literal is read
+    when the instruction runs, and Sonic 3D reads one that a CD load has just overwritten (#54); the handler
+    reads it through the bus as the interpreter does.
+  - **Not taken: their runtimes.** HLE boot and BIOS, the slave as a coroutine, interrupts at safe points with
+    no cycle counts (saturn-recomp), a machine that models only its games (satrecomp): the runtime here is the
+    circuit, `emu/` (#55).
+  - **To read again for #54 and #60:** saturn-recomp's function discovery (recursive descent, constant
+    propagation for register calls, the four switch forms; MIT, so it may be taken with its notice) and
+    satrecomp's recorded block database, with every fallback counted: the two ways of knowing which code exists.
+  - **Nothing from SaturnRecomp**: no emitter yet, and no license.
 
 ## Hardware on the bench
 
