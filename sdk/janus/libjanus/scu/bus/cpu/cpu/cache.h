@@ -189,9 +189,11 @@ extern void cpu_cache_line_purge(void *address) __uncached_function;
 
 /// @brief Cache lines of the specified address are purged.
 ///
-/// @details The starting address to purge does not to be cache-line aligned.
-/// The area to cache purge does not have to be in multiples of the cache line
-/// size. Calling this function will not pollute the cache.
+/// @details The starting address to purge does not have to be cache-line
+/// aligned, and the area does not have to be in multiples of the cache line
+/// size: every line the area touches is purged, from the one that holds its
+/// first byte to the one that holds its last (#237). An area of 0 bytes purges
+/// none. Calling this function will not pollute the cache.
 ///
 /// @param address The starting address.
 /// @param len     The area in bytes.
