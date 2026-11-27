@@ -698,10 +698,12 @@ python3 sdk/tests/framecheck.py build/sdk/tests/sh2_exceptions/sh2_exceptions_co
 then `cpu_perf_start` and `cpu_perf_stop` around the work, and `cpu_perf_ticks_get` or `cpu_perf_us_get` from either
 CPU (they read the counter through the cache-through partition, so the master reads what the slave stopped). The
 microseconds are by the clock in force, NTSC or PAL, 320 or 352 mode (#114). The check,
-[`tests/frt_perf`](tests/frt_perf): two loops whose cycles come from the SH7604 manual's tables run on the master and
-the slave between the counters, and the ticks must be within 1% of the tables, twice the iterations twice the ticks,
-and the conversions exact; `--control slot` expects the loops without their delay slots' states and must fail every
-case. It needs the native emulator (#172); htmlsaturn counts no slot's states and fails it. libmic3d's test (#109)
+[`tests/frt_perf`](tests/frt_perf): three loops whose cycles come from the SH7604 manual's tables (the third is the
+second with its branch targets on longwords) run on the master and the slave between the counters, and the ticks must
+be within 1% of the tables, twice the iterations twice the ticks, and the conversions exact; `--control slot` expects
+the loops without their delay slots' states and must fail every case. It needs the native emulator (#172); htmlsaturn
+counts no slot's states and fails it. Its disc also shows each case's ticks, the tables' and the error on the screen,
+for a console. libmic3d's test (#109)
 prints the master's and the slave's time for its frame with the same counters.
 
 A field's length in master SH-2 cycles, for the console (#197): [`tests/field_length`](tests/field_length) sums the

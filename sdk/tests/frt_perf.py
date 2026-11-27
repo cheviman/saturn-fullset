@@ -5,9 +5,9 @@ Description:  Builds sdk/tests/frt_perf and runs its disc on the native emulator
               calibrated loops on each SH-2 with the FRT counters and writes the ticks, the cache's copy, the
               microseconds and the conversions to VDP2 VRAM, and this script checks the ticks against the cycles
               the loops take and the conversions against the clock's frequency.
-Version:      0.1.0
+Version:      0.2.0
 Created:      23-11-2026
-Modified:     26-11-2026
+Modified:     27-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #114): the reference is external. The loops' cycles per iteration are the SH7604
@@ -201,7 +201,7 @@ def main():
 			"-G", entries["CMAKE_GENERATOR"],
 			"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],
 			f"-DSATURN_SDK={sdk.as_posix()}",
-			"-DSATURN_BUILD_SAMPLES=OFF"]
+			"-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF"]
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
@@ -276,7 +276,7 @@ def main():
 			measured = record[w_ticks + n]
 			error = abs(Fraction(measured) - expected) / expected
 			cpu_name = "master" if cpu == 0 else "slave"
-			loop_name = "nops" if loop == 0 else "branches"
+			loop_name = ("nops", "branches", "branches aligned")[loop]
 			if error <= TOLERANCE:
 				print(f"ok: case {n}: {cpu_name} {loop_name} {iterations} iters phi/{divisor} mask {mask} "
 					f"measured {measured} expected {float(expected):.1f} error {float(error) * 100:.2f}%")
