@@ -36,15 +36,39 @@ ones depend on SGL.
 
 ## Decompilation and recompilation
 
-- SH-2 → C++ recompilers: **callumjenkins/saturn-recomp** (with a hardware runtime; Virtual
-  Hydlide), **tmcleroy/satrecomp** (block database built by recording what runs),
-  **sonsegajp/SaturnRecomp** (earlier stage). Ports in progress of DoDonPachi, Deep Fear and Virtual
-  Hydlide.
+- SH-2 → C++ recompilers, read for #53 on 26-11-2026 (the commits read: saturn-recomp a7dfd03, satrecomp
+  94d5784, SaturnRecomp 26c9715):
+  - **callumjenkins/saturn-recomp** (MIT; Virtual Hydlide, Deep Fear, X JAPAN Virtual Shock 001, Saturn
+    Bomberman). Python tools: functions found by static recursive descent from seeds, with constant propagation
+    for register calls and four switch forms (`recomp/discover.py`); one C++ function per entry
+    (`recomp/emit.py`), the delay slot emitted inside its branch, literal pools read at translation time as
+    constants unless marked volatile (`emit.py`, `_literal`). **No cycle counts**: interrupts are taken at safe
+    points (back edges, calls, `ldc ...,sr`; README, "Sound"). No interpreter behind it: a call to an address
+    that isn't an entry stops and is logged. Its runtime is its own, high level where it can be: HLE boot and
+    BIOS services, the slave SH-2 as a coroutine, VDP1/VDP2 drawn in software; runs compared with Beetle Saturn
+    (Mednafen). Its `sh2emu` interpreter is only the recompiler's oracle for isolated functions
+    (`recomp/selftest.py`).
+  - **tmcleroy/satrecomp** (GPL-3.0-only; no public port yet, shaped by one game). Blocks of up to 48
+    instructions from a database recorded while the game runs (`tools/recomp.py`); code not recorded falls back
+    to the interpreter, and every fallback is counted. Two ways to emit a block: **"exact", where every
+    instruction is a call to the interpreter's own handler with the opcode as a constant** (Ymir's `sh2.cpp`
+    included with `SATRECOMP_OPS_ONLY`; `runtime/block_ops.h`), followed by the run loop's checks (time slice
+    used up, the PC not the next instruction's, an interrupt due), so a block stops exactly where the
+    interpreter would and the machine stays cycle for cycle the interpreter's (`docs/VERIFYING.md`: `recomp`
+    against Ymir untouched, a hash of work RAM, registers and picture every frame); and "native", where
+    instructions become C statements (`tools/sh2emit.py`), literal pools read at run time, with nominal cycles
+    and blocks run to their end, checked against the interpreter in the same free-running timing. Its own
+    machine (`machine/`) models only what its games need, with the BIOS's services rewritten in C++.
+  - **sonsegajp/SaturnRecomp** (no license file: all rights reserved). Runs games through an SH-2 interpreter
+    with a fast path; the decoder and module analysis for ahead-of-time translation exist, "a complete public
+    AOT emitter is not" (README). Real BIOS, LLE chips (VDP1, VDP2, SCSP, 68000, CD block).
 - Decompilations: sotn-decomp (matching, covers the Saturn build), Sega Rally (names and notes, not
   rebuildable), Die Hard Arcade on ST-V (functional, port in progress), TGM2+ (another SH-2 board,
   matching, built with Hitachi SHC 5.0).
-- **Gap:** each recompiler builds its hardware runtime by hand and none checks it against a
-  reference emulator. Read them before writing ours (#53).
+- **Gap:** every runtime is written by hand for the games it runs (HLE BIOS, a machine of its own, the
+  slave as a coroutine), and the closest to a reference is a comparison with an emulator that isn't
+  hardware-checked (Mednafen, Ymir). None runs on an LLE emulator checked against the console, with the
+  real BIOS, which is what `emu/` is for (#55).
 
 ## Emulation
 
