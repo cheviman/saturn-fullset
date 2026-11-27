@@ -3,9 +3,12 @@
 #               and its exit code, the steps ninja says failed with the compiler's output under them, and the end of
 #               the output. A build that fails at step 140 of 634 goes on with the steps already running, so the
 #               last 4000 characters the tests printed before held those steps and not the failing one.
-# Version:      0.1.0
+#               The failed steps go last, and the very last line names them: a runner that keeps only the
+#               end of a test's output (#204's cjson.py stop of 27-11, cut to its last 15 lines) still
+#               shows them.
+# Version:      0.2.0
 # Created:      26-11-2026
-# Modified:     26-11-2026
+# Modified:     27-11-2026
 # Author:       Sebastian Toyos
 
 import re
@@ -38,17 +41,27 @@ def failed_steps(output):
 	return ["\n".join(step) for step in steps]
 
 
+def failed_target(step):
+	"""The target a failed step names: its FAILED: line without the prefix or newer ninja's "[code=N] "."""
+	line = step.split("\n", 1)[0][len("FAILED: "):].strip()
+	return re.sub(r"^\[code=-?\d+\] ", "", line)
+
+
 def command_failure(cmd, r):
 	"""The FAIL message for a configure or a build run with capture_output and text: the command and its exit code,
-	the failed steps when ninja printed any, and the end of stdout and stderr."""
+	the end of stdout and stderr, and then the failed steps when ninja printed any, with a last line naming them.
+	The steps go after the tail, not before it, because a runner that keeps only the end of a test's output cut
+	them off on 27-11 (cjson.py, the stop #204 looks for); the last line survives any cut that keeps one line."""
 	stdout = r.stdout or ""
 	stderr = r.stderr or ""
 	parts = [f"FAIL: {' '.join(str(c) for c in cmd)} (exit {r.returncode})"]
 	steps = failed_steps(stdout) + failed_steps(stderr)
 	if steps:
-		parts.append("The steps that failed:")
-		parts.extend(steps)
 		parts.append("The end of the output:")
 	parts.append(stdout[-TAIL_CHARS:])
 	parts.append(stderr[-TAIL_CHARS:])
+	if steps:
+		parts.append("The steps that failed:")
+		parts.extend(steps)
+		parts.append(f"FAILED (exit {r.returncode}): " + ", ".join(failed_target(step) for step in steps))
 	return "\n".join(parts)
