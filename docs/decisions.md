@@ -1875,6 +1875,82 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     compared the whole counter, so in an even field it never matched and ran a field more inside the VBLANK-OUT
     handler, and that field wrote no FBCR: measured once the native's ODD alternated (#217), every swap latched
     DIE with DIL 0. It now shifts the field out when TVMD's LSMD is 11B.
+- **The Action Replay's link is acknowledged by the write to its output register and by nothing else** (#205).
+  `arp_busy_status` only reads the status register (`0x22100001`, bit 0: the PC wrote a byte the Saturn has not
+  answered); the write of `0x00` libyaul made on that path since 2018 is gone. It went to `ARP(status)`, the
+  local variable, so to `0x22000001`, a byte of the cartridge's flash, and `ARP(STATUS)` was not the fix either:
+  - **The source**: Charles MacDonald's "EMS Action Replay Plus notes" and "Comms Link hardware notes"
+    (`docs/research.md`), from the PC's card and the firmware's own routine. The card holds the flags; a Saturn
+    read of the data port changes neither, and its write clears them (the cartridge raises ACK, and the card
+    latches the byte and drops its flag on that edge). The Saturn's routine is three steps: read the status until
+    bit 0 is 1, read the byte, write the byte. No write to the status port is in either note.
+  - **What stays open**, `//?` in `arp.c`: iapetus writes 0 to the status port after its write to the output since
+    2014 ("fixed commlink communication bug"), with no hardware reason given; the notes don't say what a write
+    there does, nor when the cartridge lowers ACK (its author did not probe the cartridge). It is not done here
+    until a cartridge on the bench says it is needed.
+  - **The test** (`sdk/tests/arp`) checks every access's address against the notes' three registers, on a model
+    of the card: libyaul's code fails four of its five cases there, with the write to `0x22000001` printed.
+- **The native SH-2 has the user break controller, from section 6 of the SH7604 hardware manual** (27-11-2026,
+  #213; htmlsaturn's `sh2.js` has none, so nothing was ported). Both channels, on the CPU's instruction fetches
+  (before or after execution) and data accesses, the stacking and vector read of exception handling among them,
+  and on the on-chip DMAC's cycles; channel B's data compare, the sequential condition, the four flags, the
+  reserved bits and the mode compatible with the SH7000 series. The break is an interrupt of level 15, vector 12,
+  held while SR's mask is 15 and served ahead of IRL15 (table 5.4). `emu/tests/sh2/ubc.cpp` runs the manual's own
+  examples (6.3.6) with their register values as printed, 255 checks; on the core before the change every case that
+  expects a break fails. Nine games' 1,200-frame traces are the ones before the change. Choices the manual
+  leaves open, each `//?` in `sh2.cpp`:
+  - **An external bus master's cycles (EBBE) are not compared**: what each SH-2 sees of the other's and the SCU's
+    cycles on the Saturn's bus is not known. A program that sets the bit is told.
+  - **A register write is valid for the next bus cycle**, not "after three cycles" (6.3.7 item 4).
+  - **A byte's data is compared with BDRB's bits 7-0**: the manual asks for the value in both bytes, which a
+    program that follows it does.
+  - **In the sequence each channel's flag is set by its own match** and only channel B's match after channel A's
+    asks for the interrupt. A match with its flag already at 1 asks again; one request is kept.
+  - **A break on a delay slot's fetch is taken at the branch's target with the target's address stacked**
+    (6.3.5 item 1's "the address of the break" read as where it is taken). The instructions after which the chip
+    accepts no interrupt (LDC and its like) are not told apart by the core, for this or any interrupt.
+  - **A longword access to BBRA, BBRB or BRCR** takes the register as its upper half.
+- **`.bss` is placed at an explicit address after the thread-local template** (27-11-2026, #220):
+  `.bss ALIGN (ADDR (.tdata) + SIZEOF (.tdata), 16)` in `janus.x`, and in the rule `examples.py` applies to a
+  program's own script. With no address ld put `.bss` at the region's next free address rounded up to its
+  alignment (32), which does not count `.tdata`, itself at an explicit address since #188: it cleared the
+  template only when that rounding happened to skip it. #194's 1 KB of code moved `tests/tls`'s `.data` end from
+  0600ED88H to 0600F178H and both `.tdata` and `.bss` to 0600F180H; `__sys_init`'s clear of `.bss` zeroed the
+  template and `tls.py` read 0 where a thread-local variable starts at 0x1234ABCD. Only a program with an
+  initialised thread-local variable has a `.tdata` to lose.
+- **Each SH-2's stack has a size, and its last 256 bytes are guarded** (27-11-2026, #194). The defaults: the
+  master's 8,704 bytes from `0x06004000` down to `0x06001E00`, the slave's 4,096 from `0x06001E00` down to
+  `0x06000E00` (`saturn_add_disc`'s `IP_MASTER_STACK_SIZE` and `IP_SLAVE_STACK_SIZE`, beside the tops it already
+  took).
+  - **Where the area comes from**: Sega's Technical Bulletin 35 (8-11-1995, in htmlsaturn's `docs/Sattechs.md`):
+    `0x06000000`-`0x06001FFF` is the system's, of which `0x06000E00`-`0x06001FFF` may be used for stacks (its
+    picture: vectors and resident routines to `0x06000E00`, the slave's stack to `0x06001000`, the master's to
+    `0x06002000`). The initial program's own `0x06002000`-`0x06003FFF` is free once it has jumped to the program
+    at `0x06004000`. So 12,800 bytes from `0x06000E00` to `0x06004000`, and the split keeps the slave the 4,096
+    bytes Sega's default gives the master and gives the master the rest. The addresses are the ones libyaul's
+    template had; now they have a reason and an end.
+  - **The two descriptions that disagree**: the same collection's table of the disc's system ID gives the slave's
+    default stack as `0x06000D00`-`0x06000FFF`, the bulletin `0x06000E00`. The bulletin is taken: it is the later
+    text, and the higher limit is the one that is safe under both.
+  - **Measured** on the native with the US BIOS 1.00a, 1,500 frames, a probe build that counts every access to
+    `0x06000000`-`0x06003FFF` by who makes it once the program has started (hello, input, pcm, stream, viewer,
+    mic3d): system code (the BIOS and its resident routines at `0x06000600`-`0x0600094C`) writes
+    `0x06000000`-`0x060003FF`, `0x06000500`-`0x060005FF` and `0x06000A00`-`0x06000AFF`, and the running stack, where
+    its interrupt dispatch pushes; nothing else up to `0x06003FFF`. It reads one address every 1 KB across the
+    whole area on the two discs that load files (viewer, mic3d), which a stack does not mind. The deepest stack:
+    1,168 bytes on the master (input), 80 on the slave. The BIOS leaves the slave's R15 at `0x06001000` and the
+    master's at `0x06002000`, the bulletin's picture. Not measured: other BIOS versions, the console.
+  - **The guard is the user break controller's channel A** (SH7604 hardware manual, section 6): a break on any
+    CPU write to the 256 bytes from the stack's end, each CPU its own. The handler (vector 12) keeps one longword
+    on the overflowed stack, rebuilds its frame at the stack's top, writes `Exception occurred: Stack overflow
+    (master)` and the bounds through stderr (the SCI), and on the master shows libyaul's exception screen, which
+    #25's crash screen will replace. The slave stops alone. 256 bytes because the mask takes whole address bits
+    and a frame of the recursions met so far is 28 to 64 bytes; tops and sizes are multiples of it.
+  - **What it does not catch**, in `cpu/ubc.h`: a user break is level 15, so an overflow with the mask at 15 (a
+    level 15 handler, a masked section) is reported when the mask comes down; a frame bigger than the guard that
+    writes nothing near its top steps over it. `-fstack-check` style probes were not tried.
+  - **The cJSON discs' stack is the whole of low work RAM** (top `0x00300000`, size 1 MB): their 280 KB of
+    recursion would trip the default guard. A heap in low work RAM below a stack that is there is #218.
 
 ## Hardware on the bench
 

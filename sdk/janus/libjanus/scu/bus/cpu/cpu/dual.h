@@ -109,6 +109,20 @@ cpu_dual_master_stack_get(void)
     return (void *)&__master_stack;
 }
 
+/// @brief Obtain the end of the master CPU stack: its lowest address, the top less the stack's size
+/// (`IP_MASTER_STACK_SIZE` in the disc's `saturn_add_disc`, #194).
+///
+/// @details The stack's lowest bytes are the stack guard's (cpu/ubc.h): a write there stops the program.
+///
+/// @returns A pointer.
+static inline void * __always_inline
+cpu_dual_master_stack_end_get(void)
+{
+    extern uint32_t __master_stack_end;
+
+    return (void *)&__master_stack_end;
+}
+
 /// @brief Obtain the top of the slave CPU stack.
 ///
 /// @details The pointer the slave CPU can be changed per application via
@@ -124,6 +138,18 @@ cpu_dual_slave_stack_get(void)
     extern uint32_t __slave_stack;
 
     return (void *)&__slave_stack;
+}
+
+/// @brief Obtain the end of the slave CPU stack: its lowest address, the top less the stack's size
+/// (`IP_SLAVE_STACK_SIZE` in the disc's `saturn_add_disc`, #194).
+///
+/// @returns A pointer.
+static inline void * __always_inline
+cpu_dual_slave_stack_end_get(void)
+{
+    extern uint32_t __slave_stack_end;
+
+    return (void *)&__slave_stack_end;
 }
 
 /// @ingroup CPU_INTC_HELPERS

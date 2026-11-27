@@ -1,16 +1,132 @@
-/*
- * Copyright (c) Israel Jacquez
- * See LICENSE for details.
- *
- * Israel Jacquez <mrkotfw@gmail.com>
+/**
+ *    Name:         cpu_ubc.c
+ *    Description:  The SH7604's user break controller (#194): the stack guard on channel A of each CPU and the
+ *                  handler of vector 12 that reports a stack overflow. libyaul's file was an empty
+ *                  cpu_ubc_init.
+ *    Version:      0.1.0
+ *    Created:      26-11-2026
+ *    Modified:     26-11-2026
+ *    Author:       Sebastian Toyos
  */
 
-#include <cpu/dmac.h>
+#include <sys/cdefs.h>
+
+#include <assert.h>
+#include <stdbool.h>
+#include <stdio.h>
+
+#include <cpu/dual.h>
 #include <cpu/intc.h>
+#include <cpu/map.h>
+#include <cpu/registers.h>
+#include <cpu/ubc.h>
 
 #include "cpu-internal.h"
 
+// The registers are 16 bits each (SH7604 hardware manual, table 6.1, p. 109) and are written one at a time
+// with MEMORY_WRITE(16, ...): map.h's cpu_ioregs_t has BBRA, BBRB and BRCR as 32 bits, and which half of a
+// longword the chip takes for a 16-bit register is not something to find out on a guard. //?
+
+// BBRA (6.2.3, pp. 112-113).
+#define BBR_CP_CPU		0x0040	// CPA0: the CPU's bus cycles
+#define BBR_ID_DATA		0x0020	// IDA1: data access cycles
+#define BBR_RW_WRITE		0x0008	// RWA1: write cycles
+#define BBR_OFF			0x0000	// a group at 00: no break (6.3.1 item 1, p. 120)
+// The guard: any write of the CPU's, whatever its size (SZA at 00).
+#define BBR_STACK_GUARD		(BBR_CP_CPU | BBR_ID_DATA | BBR_RW_WRITE)
+
+// BRCR (6.2.9, pp. 116-119).
+#define BRCR_CMFCA		0x8000	// channel A matched a CPU cycle
+#define BRCR_CMFPA		0x4000	// channel A matched a peripheral cycle
+#define BRCR_UMD		0x1000	// the SH7604 mode: table 6.3's compare and the flags (6.3.8, p. 127)
+
+extern void __exception_user_break_master(void);
+extern void __exception_user_break_slave(void);
+
 void
-cpu_ubc_init(void)
+__cpu_ubc_init(void)
 {
+	const bool master = (cpu_dual_executor_get() == CPU_MASTER);
+
+	if (master) {
+		// Both CPUs' vector 12, from the master as the SCI's are (cpu_sci.c): the BIOS's call writes either
+		// CPU's vector table.
+		cpu_intc_ihr_set(CPU_INTC_INTERRUPT_UBC, __exception_user_break_master);
+		cpu_intc_ihr_set(CPU_INTC_INTERRUPT_UBC + CPU_INTC_INTERRUPT_SLAVE_BASE, __exception_user_break_slave);
+	}
+
+	// Both channels off, then BRCR whole: the SH7604 mode, no flag, no sequence, no data compare, breaks
+	// before execution, an external bus master's cycles left out. Channel B is the program's from here.
+	MEMORY_WRITE(16, CPU(BBRA), BBR_OFF);
+	MEMORY_WRITE(16, CPU(BBRB), BBR_OFF);
+	MEMORY_WRITE(16, CPU(BRCR), BRCR_UMD);
+
+	cpu_ubc_stack_guard_set(master ? cpu_dual_master_stack_end_get() : cpu_dual_slave_stack_end_get());
+}
+
+void
+cpu_ubc_stack_guard_set(const void *stack_end)
+{
+	const uint32_t address = (uint32_t)stack_end;
+
+	assert((address & (CPU_UBC_STACK_GUARD_SIZE - 1)) == 0);
+
+	// Off while the address changes, so no cycle is compared with half of it.
+	MEMORY_WRITE(16, CPU(BBRA), BBR_OFF);
+	MEMORY_WRITE(16, CPU(BARAH), address >> 16);
+	MEMORY_WRITE(16, CPU(BARAL), address & 0xFFFF);
+	// The guard's low address bits are out of the compare (6.2.2, p. 111): every address of the block matches.
+	MEMORY_WRITE(16, CPU(BAMRAH), 0x0000);
+	MEMORY_WRITE(16, CPU(BAMRAL), CPU_UBC_STACK_GUARD_SIZE - 1);
+	// Channel A's flags to 0: they are set by a match and stay until 0 is written (6.3.1 item 5, p. 120).
+	MEMORY_WRITE(16, CPU(BRCR), MEMORY_READ(16, CPU(BRCR)) & ~(BRCR_CMFCA | BRCR_CMFPA));
+	MEMORY_WRITE(16, CPU(BBRA), BBR_STACK_GUARD);
+	// Before the new setting takes effect, do a dummy read of the last register that was written to.
+	// The updated settings become active after that (6.3.7 item 4, p. 126).
+	(void)MEMORY_READ(16, CPU(BBRA));
+}
+
+void
+cpu_ubc_stack_guard_clear(void)
+{
+	MEMORY_WRITE(16, CPU(BBRA), BBR_OFF);
+	(void)MEMORY_READ(16, CPU(BBRA));
+}
+
+// Vector 12 on either CPU, from cpu_exceptions.sx's trampolines, which have already moved R15 to the stack's
+// top and built `regs` there: the stack below is the one that overflowed, and nothing returns to it.
+void __used __noreturn
+__exception_user_break(const cpu_registers_t *regs)
+{
+	const uint16_t brcr = MEMORY_READ(16, CPU(BRCR));
+
+	// Both channels off before anything is called: this handler's own writes must not ask for the break again.
+	MEMORY_WRITE(16, CPU(BBRA), BBR_OFF);
+	MEMORY_WRITE(16, CPU(BBRB), BBR_OFF);
+
+	const bool master = (cpu_dual_executor_get() == CPU_MASTER);
+	// Channel A is the guard's alone, so its flag says which break this is.
+	const bool guard = ((brcr & (BRCR_CMFCA | BRCR_CMFPA)) != 0);
+	const char * const name = guard
+	    ? (master ? "Stack overflow (master)" : "Stack overflow (slave)")
+	    : (master ? "User break (master)" : "User break (slave)");
+
+	// Through stderr first: it is this CPU's SCI, written by polling, with nothing of the screen's in between.
+	(void)fprintf(stderr, "Exception occurred: %s\n", name);
+	if (guard) {
+		const uint32_t end = (uint32_t)(master ? cpu_dual_master_stack_end_get() : cpu_dual_slave_stack_end_get());
+		const uint32_t top = (uint32_t)(master ? cpu_dual_master_stack_get() : cpu_dual_slave_stack_get());
+
+		(void)fprintf(stderr, "stack 0x%08lX-0x%08lX, sp = 0x%08lX, pc = 0x%08lX\n",
+		    (unsigned long)end, (unsigned long)top, (unsigned long)regs->sp, (unsigned long)regs->pc);
+	}
+
+	if (master) {
+		// The exception screen, which ends in abort().
+		__exception_assert(regs, name);
+	}
+
+	// The slave stops here: the screen is the master's, which goes on and finds the slave not answering.
+	while (true) {
+	}
 }
