@@ -397,7 +397,7 @@ void Sh2::requestInterrupt(int32_t level, int32_t vector)
 	// it (_takeAddressErrors). The bus cycle itself is not stopped: the accessors still make it.
 	//? What a misaligned access reads or writes: "the data accessed cannot be guaranteed" (2.2.2, p. 18)
 	//? and, for the stacking, "the write data stacked will be undefined" (4.8.3, p. 77). The bytes at the
-	//? address as given are read and written, as before #72.
+	//? address as given are read and written, as before #72; the console's answer is #233.
 	//? An error while another waits (the instructions after the faulting one that err themselves) is not
 	//? accepted: one exception, at the first one's time. Not measured: disc 0.3.0's row 48 asks.
 	void Sh2::_addressError(uint32_t addr, uint32_t size, const char* what, uint32_t late)
