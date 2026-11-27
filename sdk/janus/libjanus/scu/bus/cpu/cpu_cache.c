@@ -7,8 +7,6 @@
 
 #include <sys/cdefs.h>
 
-#include <gamemath/uint32.h>
-
 #include <cpu/cache.h>
 
 #define CALCULATE_PURGE_ADDRESS(x)                                             \
@@ -23,11 +21,22 @@ cpu_cache_line_purge(void *address)
     *purge_address = 0x00000000;
 }
 
+// The lines an area touches, from the one that holds its first byte to the one that holds its last (#237). An
+// associative purge clears one 16-byte line (SH7604 hardware manual 8.4.7, p.224), so an area that doesn't start
+// on a line touches one line more than its length rounded up to lines: 16 bytes from 8 bytes into a line touch
+// two, which libyaul's count, uint32_pow2_round(len, 4) / 16, purged as one, leaving the area's last line as the
+// cache held it.
+//ok, 27-11-2026
 void __uncached_function
 cpu_cache_area_purge(void *address, uint32_t len)
 {
-    const uint32_t cache_line_count =
-      uint32_pow2_round(len, 4) / CPU_CACHE_LINE_SIZE;
+    if (len == 0) {
+        return;
+    }
+
+    const uintptr_t first_line = (uintptr_t)address & ~(CPU_CACHE_LINE_SIZE - 1);
+    const uintptr_t last_line = ((uintptr_t)address + len - 1) & ~(CPU_CACHE_LINE_SIZE - 1);
+    const uint32_t cache_line_count = ((last_line - first_line) / CPU_CACHE_LINE_SIZE) + 1;
 
     volatile uint32_t *purge_address;
     purge_address = (volatile uint32_t *)CALCULATE_PURGE_ADDRESS(address);
