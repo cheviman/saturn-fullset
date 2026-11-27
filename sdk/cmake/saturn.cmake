@@ -12,7 +12,7 @@
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
 # libjanus.cmake), in an installed Janus its JanusConfig.cmake.
-#   SATURN_JANUS_STAGE   libjanus as it installs itself: lib/ (libjanus.a, crt0.o..., specs, ldscripts/)
+#   SATURN_JANUS_STAGE   libjanus as it installs itself: lib/ (libjanus.a, janus-crt0.o..., specs, ldscripts/)
 #                        and include/
 #   SATURN_IP_SX         libjanus's ip.sx
 #   SATURN_IP_DIR        the folder whose blobs/ holds the IP.BIN's security and area codes
