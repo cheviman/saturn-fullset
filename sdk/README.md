@@ -173,19 +173,25 @@ come on top of this (the SDK milestone's issues).
    ```
 
    The rotation planes test (#124) draws one scene of `tests/rotation/scenes.h` a disc, `rotation_0` to
-   `rotation_9`, through the layer's rotation planes (`liblayer2d/rotation_plane.h`): RBG0 turned about all three
+   `rotation_11`, through the layer's rotation planes (`liblayer2d/rotation_plane.h`): RBG0 turned about all three
    axes at several angles, scales and centres, parameter A and B, the four screen-over processes, one- and two-word
    names, a floor in perspective from a coefficient a line, floor and sky by the coefficient's MSB, A and B by the
-   rotation parameter window, RBG0 over RBG1 and RBG0's bit map. `scenes.h` is written by `make_scenes.py`.
+   rotation parameter window, RBG0 over RBG1 and RBG0's bit map; and #131's two, `rotation_10`, where parameter A
+   reads Xst again every line (RPRCTL) and the SCU's timer 0 moves it at line 112, and `rotation_11`, a floor whose
+   coefficients carry a line colour a line (KTCTL RAKLCE), added as it is to the plane. `scenes.h` is written by
+   `make_scenes.py`.
    `rotation.py` works out from `scenes.h` alone, by the VDP2 manual's rules (`rotation_rules.py`), the registers,
    the tiles, pattern names and palettes, the rotation parameter tables and coefficients within one step of each
    field's last bit, and the frame by regions (inside tiles and bit map blocks, away from their edges by what the
-   fields' last bits can move a dot). The control transposes parameter A's matrix, and must fail on B, D and the
-   frame:
+   fields' last bits can move a dot; the rows next to the line where Xst moves are left undecided). The controls:
+   parameter A's matrix transposed must fail on B, D and the frame; scene 10 without RAXSTRE and scene 11 without
+   RAKLCE on their register and the frame:
 
    ```
    py sdk/tests/rotation/rotation.py build/sdk/tests/rotation
    py sdk/tests/rotation/rotation.py build/sdk/tests/rotation --control transposed --expect-fail "rotation table A B" --expect-fail "rotation table A D" --expect-fail frame:
+   py sdk/tests/rotation/rotation.py build/sdk/tests/rotation --control reread_off --expect-fail "VDP2 RPRCTL" --expect-fail frame:
+   py sdk/tests/rotation/rotation.py build/sdk/tests/rotation --control lines_off --expect-fail "VDP2 KTCTL" --expect-fail frame:
    ```
 
    The debug console's text test (#38) prints the cases of `tests/dbgio_utf8/cases.h`, one a console row:
