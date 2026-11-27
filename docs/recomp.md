@@ -118,6 +118,7 @@ lineage of EstyJS, Yabause and Mednafen.
 
 - **Recompilers:** callumjenkins/saturn-recomp, tmcleroy/satrecomp, sonsegajp/SaturnRecomp
   (`research.md`), read for #53: what is taken and what isn't is in `decisions.md`.
+- **Ours:** `recomp/`'s sh2c (#56), whose blocks call `emu/`'s own instruction handlers.
 - **Ports by recompilation in progress:** DoDonPachi, Deep Fear, Virtual Hydlide (`research.md`);
   Sonic 3D by Mr. Matt (07-2026, early, no build); Panzer Dragoon Saga by yaz0r (playable up to the
   Arachnoth; no major update in about six months, as of early 2026).

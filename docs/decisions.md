@@ -1702,6 +1702,40 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     propagation for register calls, the four switch forms; MIT, so it may be taken with its notice) and
     satrecomp's recorded block database, with every fallback counted: the two ways of knowing which code exists.
   - **Nothing from SaturnRecomp**: no emitter yet, and no license.
+- **The SH-2 translator emits blocks of the interpreter's own handlers** (26-11-2026, #56; `recomp/README.md`):
+  - **One table of the instructions, `emu/src/sh2/sh2-ops.def`**: the manual's 142 codes (tables 2.12-2.17), each
+    with its handler, its states by table 2.17 and its mnemonic. `sh2.h` declares the handlers from it, `sh2.cpp`
+    builds SH2_CYCLES from it (before, a list of its own: the same states, checked code by code when the table was
+    made), sh2c decodes with it. `tests/sh2/sh7604_codes.h` stays the manual's list, apart, to check against.
+  - **The handlers are execute()'s cases, moved** into `sh2-ops.h` as inline members, word for word with their
+    comments; `execute()` and the groups keep their switches and only dispatch. The interpreter is the same code.
+  - **A translated instruction is step() with the handler known**: step() is cut in `stepBegin` (the timers' first
+    cycle, the waiting address errors, NMI and interrupts, halted, sleeping, idle, a fetch that errs), `stepFetch`
+    and `stepEnd` (late address errors, the states, the timers' rest, the idle loop), and a block runs the three
+    with its handler between (`sh2-block.h`). The fetch still goes through the instruction cache, so its state
+    stays the interpreter's, and a fetch that brings another code than the one translated (written over, or an
+    interrupt's handler) runs it through `execute()`: what SF Alpha's slave does through its cache (#54) is the
+    interpreter's behaviour in a block too.
+  - **C++, not C**, as the issue said: the handlers are `emu/`'s C++ members, and calling them is the point.
+  - **Literal pools at run time**, through the handler (#53's third point).
+  - **Cycles stay per instruction**, charged where the interpreter charges them; the translator writes each
+    block's states by table 2.17 (no branch taken, no slot run) in its entry, which is what #55's scheduler needs
+    to know whether a block fits before the next event. Charging them once per block is an optimisation for when
+    #55 shows that nothing inside a block reads the counter (the FRT, the WDT and the SCI tick on it), with the
+    hash identical.
+  - **A block per program of the input** for now (`name base words`): what the tests need. Where a game's blocks
+    start comes from its code map (#54).
+  - **Measured** (26-11-2026, Windows with MSVC and Linux with g++ in WSL; macOS not measured). The interpreter with
+    its handlers: the oracle 6,770 / 6,770, the differential against htmlsaturn 215,008 / 215,008 (the 64 undefined
+    codes not compared, as before), `emu/`'s 11 tests; 1,200-frame traces of six test discs (BIOS 1.00a (U), 1.01 (J)
+    for VF2: Sonic 3D Blast, Sega Rally, Street Fighter Alpha, Virtua Fighter 2, Daytona USA, Virtua Cop) byte for
+    byte the build before's, and its CPU time 1-5% less in 11 of 12 interleaved ABBA pairs, 1.4% more in one: no
+    loss. The blocks (`recomp/tests/translated.cpp`): the oracle's 6,770 cases through them; the 65,536 opcodes on
+    4 states for 1 step and 2, 524,288 runs, against `step()` with the whole CPU and every write; 1,024 sequences on 4
+    states for 16 steps, where the blocks ran 28,817 of the 65,536 steps and the interpreter the rest, and 1,546 of
+    the 2,048 straight runs went whole through their block. The controls, each made from the right blocks and each
+    failing the test: a block calling MOV #imm's handler for ADD #imm's code, one saying it ran a step more than it
+    did, one stopping before an instruction it holds.
 
 ## Hardware on the bench
 
