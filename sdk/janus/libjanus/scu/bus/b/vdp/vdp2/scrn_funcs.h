@@ -9,6 +9,7 @@
 #define _JANUS_VDP2_SCRN_FUNCS_H_
 
 #include <assert.h>
+#include <stdbool.h>
 #include <stdint.h>
 
 #include <gamemath/fix16/fix16_vec2.h>
@@ -34,6 +35,18 @@ typedef enum vdp2_scrn_coff {
     /// Not yet documented.
     VDP2_SCRN_COFF_B = 1
 } vdp2_scrn_coff_t;
+
+/// The colour calculation mode, CCCTL's CCMD (bit 8) and CCRTMD (bit 9), ST-058-R2 pp. 240-241 (#69). The
+/// value is the two bits as they sit in CCCTL.
+typedef enum vdp2_scrn_cc_mode {
+    /// The top image and the second blended by the ratio of the top image's screen (CCMD 0, CCRTMD 0).
+    VDP2_SCRN_CC_RATIO_TOP    = 0x0000,
+    /// Blended by the ratio of the second image's screen: a scroll screen's, the sprite's, the line
+    /// colour screen's or the back screen's (CCMD 0, CCRTMD 1).
+    VDP2_SCRN_CC_RATIO_SECOND = 0x0200,
+    /// The two added as they are, each channel saturating at FFH; every ratio register is ignored (CCMD 1).
+    VDP2_SCRN_CC_ADD          = 0x0100
+} vdp2_scrn_cc_mode_t;
 
 typedef enum vdp2_scrn_reduction {
     /// No reduction
@@ -195,6 +208,17 @@ extern void vdp2_scrn_coff_rgb_set(vdp2_scrn_coff_t select,
 extern void vdp2_scrn_coff_set(vdp2_scrn_t scroll_screen,
   vdp2_scrn_coff_t select);
 extern void vdp2_scrn_coff_unset(vdp2_scrn_t scroll_screen);
+
+// Colour calculation (#69, vdp2_scrn_cc.c): the screen's enable bit in CCCTL (NBG0 to NBG3, RBG0, the
+// sprite; the back screen has none), its ratio (0 to 31; the sprite's eight are vdp2_sprite_cc_ratio_set's),
+// the mode, the extended calculation (normal resolution only), and the line colour screen's two.
+extern void vdp2_scrn_cc_set(vdp2_scrn_t scroll_screen);
+extern void vdp2_scrn_cc_unset(vdp2_scrn_t scroll_screen);
+extern void vdp2_scrn_cc_ratio_set(vdp2_scrn_t scroll_screen, uint8_t ratio);
+extern void vdp2_scrn_cc_mode_set(vdp2_scrn_cc_mode_t mode);
+extern void vdp2_scrn_cc_extended_set(bool enable);
+extern void vdp2_scrn_lncl_cc_set(bool enable);
+extern void vdp2_scrn_lncl_cc_ratio_set(uint8_t ratio);
 
 extern void vdp2_scrn_ls_set(const vdp2_scrn_ls_format_t *ls_format);
 

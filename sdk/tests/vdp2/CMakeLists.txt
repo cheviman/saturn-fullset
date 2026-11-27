@@ -2,10 +2,11 @@
 # Description:  vdp2_test: Janus's VDP2 scroll screen setters (vdp2_scrn_cell.c, vdp2_scrn_bitmap.c)
 #               built for the PC, to compare the VDP2 registers a screen set as bitmap and then as
 #               cells is left with against the same screen set as cells from the start (#78), and
-#               vdp2_vram.c, to read back the VRAM control vdp2_vram_control_set keeps (#187).
-# Version:      0.2.0
+#               vdp2_vram.c, to read back the VRAM control vdp2_vram_control_set keeps (#187), and
+#               vdp2_scrn_cc.c, the colour calculation setters' bits (#69).
+# Version:      0.3.0
 # Created:      20-11-2026
-# Modified:     26-11-2026
+# Modified:     27-11-2026
 # Author:       Sebastian Toyos
 
 # With the PC's own compiler, apart from the Saturn build:
@@ -34,8 +35,19 @@ foreach(source vdp2_scrn_cell.c vdp2_scrn_bitmap.c vdp2_vram.c)
 	configure_file("${VDP_DIR}/${source}" "${CMAKE_CURRENT_BINARY_DIR}/measured/${source}" COPYONLY)
 	list(APPEND MEASURED_SOURCES "${CMAKE_CURRENT_BINARY_DIR}/measured/${source}")
 endforeach()
+# The colour calculation setters (#69) are Janus's alone: a copy without them (libyaul's) is measured without
+# their checks, which the test says it skipped.
+set(VDP2_TEST_CC OFF)
+if(EXISTS "${VDP_DIR}/vdp2_scrn_cc.c")
+	set(VDP2_TEST_CC ON)
+	configure_file("${VDP_DIR}/vdp2_scrn_cc.c" "${CMAKE_CURRENT_BINARY_DIR}/measured/vdp2_scrn_cc.c" COPYONLY)
+	list(APPEND MEASURED_SOURCES "${CMAKE_CURRENT_BINARY_DIR}/measured/vdp2_scrn_cc.c")
+endif()
 
 add_executable(vdp2_test vdp2_test.c ${MEASURED_SOURCES})
+if(VDP2_TEST_CC)
+	target_compile_definitions(vdp2_test PRIVATE VDP2_TEST_CC=1)
+endif()
 # host/ first: its vdp-internal.h and gamemath/fix16*.h stand in for the SH-2 ones, and its assert.h
 # leaves out the Saturn size checks. ../mm/host gives the sys/cdefs.h every Janus header needs. Janus's
 # libc folder is never on the path, so stdio.h, stdlib.h and string.h are the host's.
