@@ -61,8 +61,12 @@
 # The program alone, as build.post.bin.mk builds it: writes <name>.elf, <name>.map and <name>.bin in the
 # current binary folder, and makes the target <name>_bin that builds them; no IP.BIN and no disc. The stacks'
 # symbols are the IP.BIN's (ip.bin.mk's SH_DEFSYMS), so here nothing defines them: a program that links
-# Janus's crt0 gives them itself, -Wl,--defsym=___master_stack=<address> and ___slave_stack, as a make
-# program would in SH_DEFSYMS.
+# Janus's crt0 gives them itself, as a make program would in SH_DEFSYMS. Four of them (#194, #235): each
+# stack's top, -Wl,--defsym=___master_stack=<address> and ___slave_stack, and each one's end, its lowest
+# address, ___master_stack_end=<top less size> and ___slave_stack_end, which the stack guard watches
+# (cpu_ubc.c). saturn_add_disc's rule holds for them: tops and sizes multiples of SATURN_STACK_GUARD_SIZE
+# (0x100), a size of at least two of it. saturn_add_disc's defaults are 0x06004000 and 0x06001E00, ends
+# 0x06001E00 and 0x06000E00.
 #
 # SPECS are build.post.bin.mk's SH_SPECS: they replace janus.specs and janus-main.specs on the program's
 # compile and link, and janus-main-c++.specs still follows them when a source is C++ (SH_CXX_SPECS). A file
