@@ -1888,13 +1888,14 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     stays the interpreter's, and a fetch that brings another code than the one translated (written over, or an
     interrupt's handler) runs it through `execute()`: what SF Alpha's slave does through its cache (#54) is the
     interpreter's behaviour in a block too.
-  - **C++, not C**, as the issue said: the handlers are `emu/`'s C++ members, and calling them is the point.
+  - **C++, not C**, as the issue said: the handlers are `emu/`'s C++ members, and calling them is the point
+    (Sebas's call, 27-11-2026; the issue's title says C++ since).
   - **Literal pools at run time**, through the handler (#53's third point).
   - **Cycles stay per instruction**, charged where the interpreter charges them; the translator writes each
     block's states by table 2.17 (no branch taken, no slot run) in its entry, which is what #55's scheduler needs
     to know whether a block fits before the next event. Charging them once per block is an optimisation for when
     #55 shows that nothing inside a block reads the counter (the FRT, the WDT and the SCI tick on it), with the
-    hash identical.
+    hash identical (Sebas's call, 27-11-2026: #56 closes with them per instruction, the per-block charge is #55's).
   - **A block per program of the input** for now (`name base words`): what the tests need. Where a game's blocks
     start comes from its code map (#54).
   - **Measured** (26-11-2026, Windows with MSVC and Linux with g++ in WSL; macOS not measured). The interpreter with
