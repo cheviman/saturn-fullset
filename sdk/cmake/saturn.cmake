@@ -417,7 +417,7 @@ function(_saturn_program caller name)
 	target_link_options(${name} PRIVATE ${_specs} "-Wl,-Map,${_out}/${name}.map")
 
 	# The stage's files the link reads (#139), as libjanus's specs name them: janus-main.specs' startfile
-	# (crt0%O, init%O) and lib (-ljanus); crti, crtbegin, crtend and crtn are the toolchain's. gcc finds them in the
+	# (janus-crt0%O, init%O) and lib (-ljanus); crti, crtbegin, crtend and crtn are the toolchain's. gcc finds them in the
 	# -B and -L folders, so CMake sees none of them as an input of the link, and janus_stage only orders the
 	# builds: a changed libjanus.a was built again and the programs kept the old one. As files, a newer one links
 	# the program again, in this tree (where janus and janus_stage make them) and against an installed Janus
@@ -425,7 +425,7 @@ function(_saturn_program caller name)
 	# program gets all three: its own SPECS may still name them (SPECS janus.specs janus-main.specs) and CMake
 	# can't read a specs file; a link more gives the same bytes, a link less leaves the program stale.
 	set(_stage_files "")
-	foreach(_file IN ITEMS crt0.o init.o libjanus.a)
+	foreach(_file IN ITEMS janus-crt0.o init.o libjanus.a)
 		list(APPEND _stage_files "${SATURN_JANUS_STAGE}/lib/${_file}")
 	endforeach()
 	set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS ${_stage_files})
@@ -543,7 +543,7 @@ function(saturn_add_disc name)
 		list(APPEND _args LINKER_SCRIPT "${arg_LINKER_SCRIPT}")
 	endif()
 	_saturn_program(saturn_add_disc ${name} ${_args})
-	# The stacks' tops are the IP.BIN's (ip.bin.mk's SH_DEFSYMS): crt0.sx loads ___master_stack and the
+	# The stacks' tops are the IP.BIN's (ip.bin.mk's SH_DEFSYMS): janus-crt0.sx loads ___master_stack and the
 	# slave's entry ___slave_stack, and nothing else defines them.
 	# Each stack's end is its top less its size (#194): the stack guard watches the SATURN_STACK_GUARD_SIZE
 	# bytes from there (cpu/ubc.h's CPU_UBC_STACK_GUARD_SIZE), a block the user break controller's address

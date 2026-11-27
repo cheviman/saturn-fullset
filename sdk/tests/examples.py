@@ -4,9 +4,9 @@ Name:         examples.py
 Description:  A compile test: takes libyaul-examples, rebrands them to Janus, writes a CMakeLists.txt
               for each from its Makefile, and builds each one against an installed Janus, one at a time,
               reporting a table.
-Version:      0.5.0
+Version:      0.5.1
 Created:      20-11-2026
-Modified:     26-11-2026
+Modified:     27-11-2026
 Author:       Sebastian Toyos
 
 The examples are 47 Saturn programs written for libyaul; Janus is libyaul renamed in this repository
@@ -32,6 +32,8 @@ difference in its Janus API column:
                         before .bss, janus-tls-blocks.x in it), as sdk/README.md says
     #189                gamemath's stdout: its own, a picolibc FILE whose put writes Mednafen's debug
                         port, in place of libyaul's stdout's write function, which picolibc's FILE lacks
+    #191                a program's own specs and linker script name Janus's start file janus-crt0, not
+                        crt0, which is picolibc's in the toolchain's sh2eb-elf/lib
 
 What the table says of each example:
     built               it built, down to its disc image
@@ -87,6 +89,15 @@ JANUS_API = [
 	("#188", re.compile(rb"^\*startfile:\r?\ncrt0%O%s init%O%s\r?\n", re.M),
 		b"*startfile:\ncrt0%O%s crti%O%s crtbegin%O%s init%O%s\n",
 		"own specs start with GCC's crti and crtbegin, as janus-main.specs does: init calls _init"),
+	# #191: Janus's start file is janus-crt0.o, since crt0.o in the toolchain's sh2eb-elf/lib is picolibc's.
+	# netlink-template's specs name it in the startfile #188's entry above wrote; overlay's scripts INPUT it
+	# and place its sections first, by name, so the program starts with it.
+	("#191", re.compile(rb"^\*startfile:\r?\ncrt0%O%s ", re.M), b"*startfile:\njanus-crt0%O%s ",
+		"own specs start with Janus's janus-crt0, as janus-main.specs does: crt0 is picolibc's"),
+	("#191", re.compile(rb"^INPUT \(crt0\.o\)(\r?\n)", re.M), rb"INPUT (janus-crt0.o)\1",
+		"own script INPUTs Janus's janus-crt0.o: crt0.o is picolibc's"),
+	("#191", re.compile(rb"^      crt0\.o\(", re.M), b"      janus-crt0.o(",
+		"own script places Janus's janus-crt0.o first: crt0.o is picolibc's"),
 	("#188", re.compile(rb"^\*startfile:\r?\n\r?\n(?=\r?\n\*endfile:\r?\n)", re.M),
 		b"*startfile:\ncrti%O%s crtbegin%O%s\n",
 		"own specs start with GCC's crti and crtbegin, as janus-main.specs does: init calls _init"),
