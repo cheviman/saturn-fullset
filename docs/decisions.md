@@ -231,7 +231,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   ones, and it was linked into C++ programs only, so a C program's `constructor` functions never ran.
   crtbegin's `frame_dummy` registers `.eh_frame` with libgcc's unwinder: libsupc++ throws inside itself
   (operator new's `bad_alloc`, which the `std::nothrow` form catches, new_opnt.cc) though programs compile
-  with `-fno-exceptions`. `janus.x` keeps `.eh_frame` (`KEEP`, as GNU's script does: nothing points at an
+  with `-fno-exceptions` (since #193 those are libjanus's and don't throw: the next decision). `janus.x` keeps `.eh_frame` (`KEEP`, as GNU's script does: nothing points at an
   FDE, and `--gc-sections` had dropped them all, so the nothrow `new` that failed never returned) and places
   `.gcc_except_table` and the `.got.plt` crti's `_init` asks for (it loads r12 from
   `_GLOBAL_OFFSET_TABLE_`). picolibc, though, is built with `__INIT_FINI_ARRAY`: its `exit` runs
@@ -254,6 +254,38 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   function-local static safe when both CPUs reach it first at once. Not a runtime fault but worth knowing:
   calling a pure virtual function is undefined, and GCC is free to turn a call it can see through into
   anything (with LTO and no `__cxa_pure_virtual` it wrote 0 in the slot).
+- **What of the C++ runtime would throw or catch is libjanus's own, and doesn't** (27-11-2026, #193):
+  `common/c++-runtime.cxx`. Programs compile with `-fno-exceptions`, but libsupc++ and libstdc++ are built with
+  exceptions, and three ways brought the exception runtime into every C++ program (`__cxa_throw`, the
+  personality routine, `__cxa_begin_catch`, libgcc's unwinder and their `.eh_frame`): `operator new` throws
+  `bad_alloc` and the `std::nothrow` forms catch it (new_op.o, new_opnt.o); `std::terminate` calls the handler
+  inside a `try` (eh_terminate.o), and `__cxa_pure_virtual` calls it; libstdc++'s `std::__throw_*`
+  (functexcept.o), which `<vector>` calls, throw. libjanus defines every global symbol of each of those
+  objects (if one were left out and asked for, ld would take the object and the rest would be defined twice):
+  `operator new` and `delete` in all their forms, weak so a program's own replace them
+  ([replacement.functions]), the defaults calling each other as [new.delete] says, and a nothrow form calling
+  the program's throwing form when the program has one (the throwing forms are weak aliases of C-named
+  functions, whose addresses it compares); `std::terminate`, `std::set_terminate` and the rest, with libsupc++'s
+  handler variables (eh_term_handler.o, which holds only the handler); `__cxa_pure_virtual` and
+  `__cxa_deleted_virtual`; the 15 `__throw_*`. Where the standard throws, nothing in a `-fno-exceptions`
+  program could catch it, and an exception with no handler calls `std::terminate` ([except.handle]), so that
+  is where each goes. They get in first through the `-u ___cxa_pure_virtual` janus-main-c++.specs already
+  passes: libjanus comes before `-lstdc++` in the group, and ld takes an archive's members one after another
+  while they resolve something, so a reference made only from inside libstdc++ (string-inst.o's to
+  `operator new`) would otherwise have taken libstdc++'s. Measured on Windows, Linux in the commit:
+  libyaul-examples' c++ 122,284 to 91,068 bytes (its map: no `__cxa_throw`, unwinder or personality;
+  `.eh_frame` 8,004 to 220); `sdk/tests/cxx_new` (every form `cxx_runtime` checks and a class with a pure
+  virtual function) 121,548 to 89,564, `.eh_frame` 8,392 to 240; `sdk/tests/cxx_runtime` 123,900 to 115,276
+  and still passing with its control; the SDK's own 205 programs, all C, byte for byte the same. What stays,
+  and why: **`std::string`** (`cxx_runtime`'s map: `.text` 15,456, `.rodata` 431 and `.eh_frame` about 6,200
+  bytes of the exception runtime, about 22 KB), because its members are libstdc++'s (string-inst.o, an
+  explicit instantiation `c++config.h` turns on with no way to turn it off, `_GLIBCXX_EXTERN_TEMPLATE 1`) and
+  catch and rethrow inside; only a libstdc++ built without exceptions takes it out. **`.eh_frame`**, kept by
+  `janus-eh.x`: a program with `<string>` or one built with `-fexceptions` needs it, and `KEEP` can't depend
+  on whether the unwinder is linked; without either, it holds the FDEs of the libgcc and libstdc++ objects the
+  program calls, 200 bytes in hello and 240 in `cxx_new`, and nothing reads them. libsupc++'s emergency pool
+  (about a kilobyte of heap) goes with the exception runtime. //? libstdc++'s own code that throws one of the
+  `__throw_*` and catches it itself now ends the program instead; which paths do that was not reviewed.
 - **Programs and libjanus compile without `-ffast-math`** (Sebas, 24-11-2026, #48 step 5), which libyaul's
   `env.mk` and `yaul.specs` gave both, and `janus_flags.cmake`, `env.mk` and `janus.specs`' cc1 still had. Under
   `-ffinite-math-only` GCC takes every value as finite and folds `isnan()` and `isinf()` to 0: cJSON's
