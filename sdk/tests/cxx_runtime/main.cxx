@@ -5,13 +5,14 @@
  *                  -fno-exceptions -fno-rtti, the destructors at the end, and a pure virtual call that ends in
  *                  std::terminate, all against the standard and GCC's manual. The results go out through printf
  *                  over each CPU's SCI (#48, step 3); cxx_runtime.py reads them from --sci-out.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      24-11-2026
- *    Modified:     24-11-2026
+ *    Modified:     27-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The runtime is GCC's: crti, crtbegin, crtend and crtn (janus-main.specs) run .ctors and .dtors and register
- *    the .eh_frame tables; libsupc++ gives operator new and delete, __cxa_pure_virtual and std::terminate.
+ *    the .eh_frame tables; libjanus gives operator new and delete, __cxa_pure_virtual and std::terminate, which
+ *    don't throw (#193, c++-runtime.cxx), and libsupc++ and libstdc++ the rest.
  *
  *    Built twice (CMakeLists.txt). The control, CXX_RUNTIME_CONTROL, puts a -1 in .ctors.00000, the first of the
  *    sorted constructor lists: crtend's walk goes back from the end of .ctors and stops at the first -1 (the one
@@ -54,9 +55,9 @@
 // operator new(size_t, align_val_t) for a type aligned past what malloc gives (8 bytes, picolibc's and TLSF's).
 #define OVER_ALIGNMENT		64
 
-// More than the address space less the program: malloc can't give it, so operator new throws bad_alloc, and
-// the nothrow form, which calls it inside a try (libsupc++'s new_opnt.cc), must catch that and return nullptr.
-// The catch needs the unwinder to find libsupc++'s frames: crtbegin.o's frame_dummy registers them.
+// More than the address space less the program: malloc can't give it, so the nothrow form must return nullptr
+// where operator new would throw bad_alloc ([new.delete.single]). libjanus's doesn't throw (#193); libsupc++'s
+// called operator new inside a try (new_opnt.cc) and needed the unwinder to catch the bad_alloc.
 #define TOO_BIG			0x7FFFFF00u
 
 #define VECTOR_COUNT		1000
