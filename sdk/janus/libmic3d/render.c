@@ -707,8 +707,6 @@ _perspective_transform(void)
     fix16_mat43_t * const view_matrix = render->view_matrix;
     fix16_mat43_t * const camera_matrix = render->camera_matrix;
 
-    cpu_cache_purge();
-
     fix16_mat43_mul(camera_matrix, world_matrix, view_matrix);
 
     const fix16_vec3_t * const m0 = &view_matrix->rotation.row[0];
@@ -747,8 +745,6 @@ _orthographic_transform(void)
     const fix16_mat43_t * const world_matrix = render->world_matrix;
     fix16_mat43_t * const view_matrix = render->view_matrix;
     fix16_mat43_t * const camera_matrix = render->camera_matrix;
-
-    cpu_cache_purge();
 
     fix16_mat43_mul(camera_matrix, world_matrix, view_matrix);
 
