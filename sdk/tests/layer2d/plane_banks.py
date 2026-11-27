@@ -5,9 +5,9 @@
 #               words) against those rules. The reference liblayer2d's plane_banks.c is judged by: written
 #               from ST-058-R2 alone, never from the layer's code. Run as a script it checks the layer's
 #               plans (plane_banks_test's output) or prints a plan for one set of screens.
-# Version:      0.1.0
+# Version:      0.2.0
 # Created:      23-11-2026
-# Modified:     23-11-2026
+# Modified:     26-11-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -582,6 +582,11 @@ def extra_cases():
 FIELDS_SCREEN = 9
 FIELDS = 1 + SCREENS * FIELDS_SCREEN + 3
 
+# plane_banks_test's argument that makes an assert it doesn't expect fire, and the code it must end with
+# then (plane_banks_test.c's ASSERT_CONTROL and EXIT_ASSERT, #190).
+ASSERT_CONTROL = "--assert-control"
+EXIT_ASSERT = 3
+
 
 def _bank_field(b):
 	return "-" if b is None else str(b)
@@ -628,7 +633,7 @@ def main():
 		if len(answers) < len(listed.splitlines()):
 			print("FAIL plane_banks_test answered %d of %d sets" % (len(answers), len(listed.splitlines())))
 			return 1
-		return check_lines(answers) or (1 if run.returncode != 0 else 0)
+		return (check_lines(answers) or assert_control(args.run)) or (1 if run.returncode != 0 else 0)
 	if args.list:
 		for sc in itertools.chain(combinations(), extra_cases()):
 			print(encode(sc))
@@ -637,6 +642,18 @@ def main():
 		return check_file(args.check)
 	ap.print_help()
 	return 2
+
+
+def assert_control(test):
+	"""The control of what a failed assert does in plane_banks_test (#190): one the test doesn't expect, made
+	to fire, must end it with EXIT_ASSERT and its text on stderr. 0, or 1 with a FAIL line."""
+	run = subprocess.run([test, ASSERT_CONTROL], input="", capture_output=True, text=True)
+	if run.returncode != EXIT_ASSERT or "assert" not in run.stderr:
+		print("FAIL the assert control: plane_banks_test exited %d, not %d, saying: %s"
+			% (run.returncode, EXIT_ASSERT, run.stderr.strip() or "nothing"))
+		return 1
+	print("the assert control: plane_banks_test exited %d on %s" % (run.returncode, run.stderr.strip()))
+	return 0
 
 
 def _plan_of(answer):

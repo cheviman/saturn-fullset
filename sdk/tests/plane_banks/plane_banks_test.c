@@ -6,13 +6,17 @@
  *                  plane_banks.py --check to judge by the VDP2 manual's rules. For each plan it also makes the
  *                  controls: one read moved to a timing the manual forbids, which the layer's own check must
  *                  refuse (and the script too). Exits 1 when the layer's check fails its own plan or lets a
- *                  control through, or when plane_banks_set writes other words than the plan's.
- *    Version:      0.1.0
+ *                  control through, or when plane_banks_set writes other words than the plan's or takes a
+ *                  refused set without the assert that names it. An assert of the layer the test doesn't
+ *                  expect ends it with EXIT_ASSERT (#190); "plane_banks_test --assert-control" makes one
+ *                  fire, for plane_banks.py --run to see the test fail by it.
+ *    Version:      0.2.0
  *    Created:      23-11-2026
- *    Modified:     23-11-2026
+ *    Modified:     26-11-2026
  *    Author:       Sebastian Toyos
  */
 
+#include <setjmp.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -41,6 +45,20 @@ static const uint8_t _cg_x1[PLANE_BANKS_COLOURS_COUNT] = { 1, 2, 4, 4, 8 };
 
 static const char * const _lack_name[] = { "fed", "setting", "display", "space", "reads", "cpu" };
 
+// What plane_banks_set's assert must say of a refused set (plane_banks.h: "an assert naming the screen, or
+// the CPU bank, and what it lacks"): the screen's or the bank's name, and a word for the lack.
+static const char * const _screen_name[PLANE_BANKS_SCREENS] = { "NBG0", "NBG1", "NBG2", "NBG3" };
+static const char * const _bank_name[PLANE_BANKS_BANKS] = { "VRAM-A0", "VRAM-A1", "VRAM-B0", "VRAM-B1" };
+static const char * const _lack_word[] = { NULL, "setting", "display", "bank", "reads", "CPU" };
+
+// The exit codes: a fault in the answers, a line that is not a set of screens, an assert the test doesn't
+// expect (plane_banks.py's EXIT_ASSERT).
+#define EXIT_FAULTS	1
+#define EXIT_LINE	2
+#define EXIT_ASSERT	3
+// The argument that makes an assert the test doesn't expect fire: the control of what one does (#190).
+#define ASSERT_CONTROL	"--assert-control"
+
 static vdp2_vram_cycp_t _written;
 static int _writes;
 
@@ -50,6 +68,43 @@ vdp2_vram_cycp_set(const vdp2_vram_cycp_t *vram_cycp)
 {
 	_written = *vram_cycp;
 	_writes++;
+}
+
+// What a failed assert of the layer does here (#190): ../vdp2/host/assert.h sends it to
+// vdp2_test_assert_failed, as in vdp2_test. While plane_banks_set is given a set the plan refuses, the assert
+// is the answer plane_banks.h promises and the test jumps back with its text; any other is a fault of the
+// layer or of the test, so it is printed and ends the test with a code of its own.
+static jmp_buf _assert_jump;
+static volatile bool _assert_armed = false;
+static const char *volatile _assert_text = NULL;
+
+void
+vdp2_test_assert_failed(const char *file, int line, const char *expression)
+{
+	if (_assert_armed) {
+		_assert_text = expression;
+		longjmp(_assert_jump, 1);
+	}
+	fflush(stdout);
+	fprintf(stderr, "plane_banks_test: %s:%d: an assert the test doesn't expect: %s\n", file, line, expression);
+	exit(EXIT_ASSERT);
+}
+
+// plane_banks_set on a set the plan refuses: the text of the assert it stops with, NULL when it returns.
+static const char *
+_set_assert(const plane_banks_screens_t *screens)
+{
+	plane_banks_plan_t plan;
+
+	_assert_text = NULL;
+	_assert_armed = true;
+	if (setjmp(_assert_jump) == 0) {
+		(void)plane_banks_set(screens, &plan);
+		_assert_armed = false;
+		return NULL;
+	}
+	_assert_armed = false;
+	return _assert_text;
 }
 
 static uint8_t
@@ -238,12 +293,21 @@ _control_figure_3_5(const char *echo, const plane_banks_screens_t *screens, cons
 }
 
 int
-main(void)
+main(int argc, char **argv)
 {
 	char line[LINE_MAX];
 	char echo[LINE_MAX];
 	int faults = 0;
 	int plans = 0;
+
+	if ((argc > 1) && (strcmp(argv[1], ASSERT_CONTROL) == 0)) {
+		plane_banks_plan_t plan;
+
+		// No set of screens: plane_banks_work_out's own assert, which no line of the input reaches.
+		(void)plane_banks_work_out(NULL, &plan);
+		fprintf(stderr, "plane_banks_test: the control's assert did not fire\n");
+		return 0;
+	}
 
 	while (fgets(line, sizeof(line), stdin) != NULL) {
 		plane_banks_screens_t screens;
@@ -256,11 +320,25 @@ main(void)
 		strcpy(echo, line);
 		if (_parse(line, &screens) != 0) {
 			fprintf(stderr, "plane_banks_test: not a set of screens: %s\n", echo);
-			return 2;
+			return EXIT_LINE;
 		}
 		plane_banks_fail_t fail = plane_banks_work_out(&screens, &plan);
 		if (fail.lack != PLANE_BANKS_FED) {
+			const char *name = (fail.lack == PLANE_BANKS_LACK_CPU) ? _bank_name[fail.which] :
+			    _screen_name[fail.which];
+			int writes = _writes;
+			const char *text = _set_assert(&screens);
+
 			printf("%s refused %u %s\n", echo, (unsigned)fail.which, _lack_name[fail.lack]);
+			if ((text == NULL) || (strstr(text, name) == NULL) || (strstr(text, _lack_word[fail.lack]) == NULL)) {
+				printf("FAIL %s: plane_banks_set's assert does not name %s and what it lacks: %s\n", echo, name,
+				    (text == NULL) ? "no assert" : text);
+				faults++;
+			}
+			if (_writes != writes) {
+				printf("FAIL %s: plane_banks_set wrote the cycle patterns of a refused set\n", echo);
+				faults++;
+			}
 			continue;
 		}
 		plans++;
@@ -281,5 +359,5 @@ main(void)
 		faults += _control_figure_3_5(echo, &screens, &plan);
 	}
 	fprintf(stderr, "plane_banks_test: %d plans, %d faults\n", plans, faults);
-	return ((faults != 0) || (plans == 0)) ? 1 : 0;
+	return ((faults != 0) || (plans == 0)) ? EXIT_FAULTS : 0;
 }
