@@ -2,13 +2,16 @@
 """
 Name:         relink.py
 Description:  A program is linked again when libjanus.a, one of libjanus's start files, or one of its
-              LIBRARIES archives changes, and only then (#139). An incremental build must see those files as
-              inputs of the link, which they are not by default: gcc finds them through -B and -L folders, so
+              LIBRARIES archives changes, and only then (#139); and when one of Janus's linker scripts or
+              specs files changes (#188, #192), which compiles it again too when the compile reads that file,
+              and the IP.BIN is made again when ip.specs or ip.x does. An incremental build must see those
+              files as inputs, which they are not by default: gcc finds them through -B and -L folders, so
               CMake knows none of them, and the program keeps its old bytes while the archive it was linked
-              against has changed. sdk/cmake/saturn.cmake ties the link to them with LINK_DEPENDS.
-Version:      0.3.1
+              against has changed. sdk/cmake/saturn.cmake ties the link to them with LINK_DEPENDS, the
+              compile with OBJECT_DEPENDS, the IP.BIN with its command's DEPENDS.
+Version:      0.4.0
 Created:      21-11-2026
-Modified:     26-11-2026
+Modified:     27-11-2026
 Author:       Sebastian Toyos
 
 Why both directions: a test that only checks that a changed libjanus.a links the program again passes when
@@ -17,7 +20,7 @@ no-op and the unrelated-libtga steps are what make the check mean "incremental".
 every file this test changes (libjanus's dbgio.c, libtga's tga.c) is a source of the sdk, and the repository
 must not be modified to test it.
 
-    py sdk/tests/relink.py <repository's build of the sdk> [--keep <folder>] [--control unlinked|startfiles|libraries]
+    py sdk/tests/relink.py <repository's build of the sdk> [--keep <folder>] [--control <name>]
 
 The sdk, the toolchain and the other settings come from the reference's CMakeCache.txt, so the project is
 configured as the reference was. The cmake to run is the one that configured the reference (its
@@ -31,6 +34,14 @@ must FAIL at the libjanus step: the run would pass on a tree where something els
 so the libjanus steps still pass and only the init.o step must FAIL.
 --control libraries removes only the LIBRARIES archive's LINK_DEPENDS line, so the libjanus steps still pass
 and the libtga step must FAIL.
+--control scripts removes the linker scripts' LINK_DEPENDS line: the janus.x step must FAIL.
+--control specs removes the specs' LINK_DEPENDS line: the scripts' steps pass, the janus-main.specs step must
+FAIL.
+--control compile removes the compile's OBJECT_DEPENDS line: janus.specs still links the programs again, and
+its step must FAIL because main.c is not compiled again.
+--control ip removes ip.specs and ip.x from the IP.BIN's DEPENDS: the ip.specs step must FAIL.
+Each control's first FAIL line names its step; a control that fails elsewhere (an anchor not found) is not
+a control.
 """
 
 import os
@@ -58,6 +69,47 @@ CONTROL_START = (
 	"\tforeach(_file IN ITEMS crt0.o init.o libjanus.a)\n",
 	"\tforeach(_file IN ITEMS libjanus.a)\n",
 )
+
+# Each control: the lines of the copy of saturn.cmake it changes (each found exactly once), and what goes in
+# their place. scripts, specs, compile and ip take out the line that names those files to CMake (#188, #192).
+CONTROLS = {
+	"unlinked": ((CONTROL_LINES[0], ""), (CONTROL_LINES[1], "")),
+	"libraries": ((CONTROL_LINES[1], ""),),
+	"startfiles": (CONTROL_START,),
+	"scripts": (("\tset_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS ${_stage_scripts})\n", ""),),
+	"specs": (("\tset_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS ${_stage_specs})\n", ""),),
+	"compile": (("\tset_property(SOURCE ${arg_SOURCES} APPEND PROPERTY OBJECT_DEPENDS ${_compile_specs})\n", ""),),
+	"ip": (("\t\t\t${_ip_link_files}\n", ""),),
+}
+
+# The files gcc and ld find by name, which saturn.cmake names to CMake (#188, #192), relative to the sdk, and
+# what reads them. Each step puts a comment at a file's top, so the file changes and what it says doesn't, and
+# the build must redo what reads it and nothing else, with the same A.BIN. "link": both programs link again
+# and nothing compiles. "compile": both programs' main.c compile again and both link again; libjanus doesn't
+# (its flags are janus_flags.cmake's, not janus.specs'). "ip": both IP.BINs are made again and no program links.
+# The scripts and specs under janus/ reach the stage when ninja runs cmake again (CMAKE_CONFIGURE_DEPENDS,
+# libjanus.cmake); the two under cmake/ are read where they are. The order is the controls': scripts, specs,
+# compile and ip each fail at their first file.
+STAGE_STEPS = (
+	("janus/libjanus/common/ldscripts/janus.x", "link"),
+	("janus/libjanus/common/ldscripts/janus-c++.x", "link"),
+	("janus/libjanus/common/ldscripts/janus-tls.x", "link"),
+	("janus/libjanus/common/ldscripts/janus-tls-blocks.x", "link"),
+	("janus/libjanus/common/specs/janus-main.specs", "link"),
+	("janus/libjanus/common/specs/janus-main-c++.specs", "link"),
+	("cmake/janus-stage.specs", "link"),
+	("janus/libjanus/common/specs/janus.specs", "compile"),
+	("cmake/janus-assert.specs", "compile"),
+	("janus/libjanus/common/specs/ip.specs", "ip"),
+	("janus/libjanus/common/ldscripts/ip.x", "ip"),
+)
+
+# The comment each kind of file gets: a linker script's, and a specs file's (gcc skips a line that starts
+# with #, as the specs' own headers are).
+STAGE_COMMENT = {
+	".x": "/* relink.py: a comment, so the file changes and what it says doesn't. */\n",
+	".specs": "# relink.py: a comment, so the file changes and what it says doesn't.\n",
+}
 
 # janus/libjanus/kernel/dbgio/dbgio.c: dbgio_puts' definition, the function hello's main.c calls. Inserting
 # after its opening brace puts a real change inside the function the program uses, so the archive's bytes
@@ -140,11 +192,11 @@ def main():
 			return 2
 		control = args[i + 1]
 		del args[i:i + 2]
-	if control is not None and control not in ("unlinked", "startfiles", "libraries"):
-		print(f"usage: {sys.argv[0]} <repository's build of the sdk> [--keep <folder>] [--control unlinked|startfiles|libraries]")
+	if control is not None and control not in CONTROLS:
+		print(f"usage: {sys.argv[0]} <repository's build of the sdk> [--keep <folder>] [--control {'|'.join(CONTROLS)}]")
 		return 2
 	if len(args) != 1:
-		print(f"usage: {sys.argv[0]} <repository's build of the sdk> [--keep <folder>] [--control unlinked|startfiles|libraries]")
+		print(f"usage: {sys.argv[0]} <repository's build of the sdk> [--keep <folder>] [--control {'|'.join(CONTROLS)}]")
 		return 2
 
 	build = Path(args[0]).resolve()
@@ -187,29 +239,19 @@ def main():
 		# The sdk copy is where every change goes: the repository's sources stay as they are.
 		shutil.copytree(sdk, sdk_copy, ignore=ignore_of(sdk))
 
-		if control in ("unlinked", "libraries"):
+		if control is not None:
 			saturn = sdk_copy / "cmake" / "saturn.cmake"
-			text = saturn.read_text(encoding="utf-8")
-			# libraries takes out only the LIBRARIES line: the libjanus steps pass, the libtga step must fail.
-			for line in (CONTROL_LINES if control == "unlinked" else CONTROL_LINES[1:]):
-				count = text.count(line)
+			with open(saturn, "r", encoding="utf-8", newline="") as f:
+				text = f.read()
+			for old, new in CONTROLS[control]:
+				count = text.count(old)
 				if count != 1:
-					print(f"FAIL: control: anchor not found (found {count} times): {line!r}")
+					print(f"FAIL: control: anchor not found (found {count} times): {old!r}")
 					return 1
-				text = text.replace(line, "", 1)
-			saturn.write_text(text, encoding="utf-8")
-			print("relink: control: LINK_DEPENDS lines removed from the copy of saturn.cmake")
-
-		if control == "startfiles":
-			saturn = sdk_copy / "cmake" / "saturn.cmake"
-			text = saturn.read_text(encoding="utf-8")
-			count = text.count(CONTROL_START[0])
-			if count != 1:
-				print(f"FAIL: control: anchor not found (found {count} times): {CONTROL_START[0]!r}")
-				return 1
-			text = text.replace(CONTROL_START[0], CONTROL_START[1], 1)
-			saturn.write_text(text, encoding="utf-8")
-			print("relink: control: start files removed from LINK_DEPENDS in the copy of saturn.cmake")
+				text = text.replace(old, new, 1)
+			with open(saturn, "w", encoding="utf-8", newline="") as f:
+				f.write(text)
+			print(f"relink: control {control}: {len(CONTROLS[control])} line(s) of the copy of saturn.cmake changed")
 
 		game.mkdir(parents=True)
 		shutil.copyfile(sdk_copy / "samples" / "hello" / "main.c", game / "main.c")
@@ -382,6 +424,83 @@ def main():
 				print(f"FAIL: {p}'s A.BIN did not follow the change to init.o")
 				return 1
 		print("relink: a change to __sys_init (init.o, a start file) links both programs again")
+
+		# Janus's linker scripts and specs files (#188, #192): each file changed by a comment, and the build
+		# must redo what reads it (STAGE_STEPS) and nothing else. libjanus's cons.c and libjanus.a stand for
+		# what no step reads; the IP.BIN follows its program's .bin, so it is looked at only in the ip steps.
+		main_objs = {}
+		for p in PROGRAMS:
+			found = list((game / "build" / "CMakeFiles" / f"{p}.dir").glob("**/main.c.o*"))
+			if len(found) != 1:
+				print(f"FAIL: expected one main.c object under {p}.dir, found {len(found)}")
+				return 1
+			main_objs[p] = found[0]
+		libjanus = game / "build" / "janus" / "lib" / "libjanus.a"
+		if not libjanus.is_file():
+			print(f"FAIL: no {libjanus}")
+			return 1
+
+		def ip_bin(p):
+			return game / "build" / f"{p}.ip" / "IP.BIN"
+
+		def stamps():
+			s = {("elf", p): elf(p).stat().st_mtime_ns for p in PROGRAMS}
+			s.update({("main", p): main_objs[p].stat().st_mtime_ns for p in PROGRAMS})
+			s.update({("ip", p): ip_bin(p).stat().st_mtime_ns for p in PROGRAMS})
+			s[("cons", None)] = cons_objs[0].stat().st_mtime_ns
+			s[("libjanus", None)] = libjanus.stat().st_mtime_ns
+			return s
+
+		for relative, reads in STAGE_STEPS:
+			path = sdk_copy / relative
+			name = path.name
+			bin_before = {p: a_bin(p).read_bytes() for p in PROGRAMS}
+			ip_bytes = {p: ip_bin(p).read_bytes() for p in PROGRAMS}
+			before = stamps()
+			with open(path, "r", encoding="utf-8", newline="") as f:
+				text = f.read()
+			with open(path, "w", encoding="utf-8", newline="") as f:
+				f.write(STAGE_COMMENT[path.suffix] + text)
+			if build() is None:
+				return 1
+			after = stamps()
+			for p in PROGRAMS:
+				linked = after[("elf", p)] != before[("elf", p)]
+				compiled = after[("main", p)] != before[("main", p)]
+				if reads != "ip" and not linked:
+					print(f"FAIL: {p}.elf was not linked again after {name} changed")
+					return 1
+				if reads == "ip" and linked:
+					print(f"FAIL: {p}.elf was linked again though only its IP.BIN reads {name}")
+					return 1
+				if reads == "compile" and not compiled:
+					print(f"FAIL: {p}'s main.c was not compiled again after {name} changed")
+					return 1
+				if reads != "compile" and compiled:
+					print(f"FAIL: {p}'s main.c was compiled again though its compile doesn't read {name}")
+					return 1
+				if reads == "ip":
+					if after[("ip", p)] == before[("ip", p)]:
+						print(f"FAIL: {p}'s IP.BIN was not made again after {name} changed")
+						return 1
+					if ip_bin(p).read_bytes() != ip_bytes[p]:
+						print(f"FAIL: {p}'s IP.BIN changed though {name} says what it said")
+						return 1
+				if a_bin(p).read_bytes() != bin_before[p]:
+					print(f"FAIL: {p}'s A.BIN changed though {name} says what it said")
+					return 1
+			if after[("cons", None)] != before[("cons", None)]:
+				print(f"FAIL: libjanus's cons.c was compiled again after {name} changed, which libjanus doesn't read")
+				return 1
+			if after[("libjanus", None)] != before[("libjanus", None)]:
+				print(f"FAIL: libjanus.a was made again after {name} changed, which libjanus doesn't read")
+				return 1
+			done = {
+				"link": "links both programs again and compiles nothing",
+				"compile": "compiles both programs' main.c and links them again, libjanus untouched",
+				"ip": "makes both IP.BINs again, the same bytes, and links no program",
+			}[reads]
+			print(f"relink: a comment in {name} {done}, with the same A.BIN")
 
 		if keep:
 			print(f"the project: {game}")
