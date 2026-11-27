@@ -2058,7 +2058,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - VDP1 VRAM: read 46.21 / 46.27 / 46.21, write 10.62 / 10.62 / 11.70; the frame buffer the same within 0.1.
   - VDP2 VRAM, display off: read 40.93 / 40.90 / 40.97, write 4.96 / 4.96 / 5.57.
   - Colour RAM: read 40.64 (word) / 40.69, write 4.90 (word) / 7.50.
-  - Sound RAM, the 68000 off: read 49.48 / 49.36 / 49.48, write 18.54 / 18.55 / 33.80.
+  - Sound RAM, the 68000 off: read 49.48 / 49.36 / 49.43, write 18.54 / 18.55 / 33.80.
   - BIOS ROM: read 9.35 / 9.32 / 17.50.
   - Registers, one read each: SMPC SF 9.32 (byte), SCU VER 8.27 (longword), VDP1 EDSR 29.58 (word), VDP2 VCNT 40.59
     (word).
