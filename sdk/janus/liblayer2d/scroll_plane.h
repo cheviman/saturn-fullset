@@ -167,9 +167,11 @@ typedef struct plane_layer_config {
 	// cram_first a multiple of PLANE_CRAM_BLOCK.
 	uint16_t cram_first;
 	uint16_t cram_count;
-	// Bytes at the end of each bank no plane data takes (dbgio's pages, the back screen's table).
-	//? plane_banks plans without these bytes, so a plan that puts data there is refused here rather than
-	//? planned around (#179).
+	// Bytes at the end of each bank no plane data takes (dbgio's pages, the back screen's table):
+	// plane_banks_screens_t.reserved, which the plan goes around (#179), with the line scroll tables under
+	// them in lines_bank. Planes that fit in no bank beside them stop plane_layer_set with
+	// plane_banks_set's assert. //? A bit map is planned as whole banks, so it takes no bank with bytes
+	// kept, even one it would not fill (#214).
 	uint32_t reserved[PLANE_BANKS_BANKS];
 	// The banks the CPU reads or writes during the display (plane_banks_screens_t.cpu_banks).
 	uint8_t cpu_banks;

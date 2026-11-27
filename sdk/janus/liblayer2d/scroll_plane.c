@@ -377,6 +377,8 @@ _plan(plane_layer_t *layer, plane_banks_screens_t *screens, bool set, const plan
 		s->cg_bank = plane->cg_bank;
 		if (plane->bitmap) {
 			// Whole banks: a bit map's boundary is 20000H (Table 4.11, p. 97), so no other data shares them.
+			//? Nor do the bytes a program keeps: a bit map that would stop short of them is planned out of
+			//? that bank all the same, until plane_banks places a bit map by its own rule (#214).
 			const uint32_t bytes = _bitmap_bytes(plane);
 
 			s->cg_size = ((bytes + PLANE_BANKS_BANK_SIZE - 1) / PLANE_BANKS_BANK_SIZE) * PLANE_BANKS_BANK_SIZE;
@@ -389,6 +391,14 @@ _plan(plane_layer_t *layer, plane_banks_screens_t *screens, bool set, const plan
 	screens->vcs_bank = PLANE_BANKS_ANY;
 	screens->vcs_size = _columns_bytes(layer);
 	screens->cpu_banks = config->cpu_banks;
+	// The bytes the program keeps and, under them in their bank, #125's line scroll tables: the plan goes
+	// around both, or refuses the planes that don't fit (#179).
+	const uint32_t lines = _lines_bytes(layer);
+
+	assert((lines == 0) || (config->lines_bank < PLANE_BANKS_BANKS));
+	for (int b = 0; b < PLANE_BANKS_BANKS; b++) {
+		screens->reserved[b] = config->reserved[b] + (((lines != 0) && (b == config->lines_bank)) ? lines : 0);
+	}
 	const plane_banks_fail_t fail = set ? plane_banks_set(screens, &layer->plan) :
 	    plane_banks_work_out(screens, &layer->plan);
 
@@ -563,9 +573,9 @@ plane_layer_set(plane_layer_t *layer, const plane_t *planes, uint8_t count, cons
 	}
 	_plan(layer, &screens, true, config);
 	// #125: the line scroll tables at the end of their bank, under its reserved bytes, NBG0's then NBG1's.
+	// The plan left them their room (_plan), so no data of the planes reaches them.
 	const uint32_t lines = _lines_bytes(layer);
 
-	assert((lines == 0) || (config->lines_bank < PLANE_BANKS_BANKS));
 	if (lines != 0) {
 		uint32_t at = ((uint32_t)config->lines_bank + 1) * PLANE_BANKS_BANK_SIZE - config->reserved[config->lines_bank] -
 		    lines;
@@ -576,12 +586,6 @@ plane_layer_set(plane_layer_t *layer, const plane_t *planes, uint8_t count, cons
 				at += _lines_room(layer);
 			}
 		}
-	}
-	for (uint8_t b = 0; b < PLANE_BANKS_BANKS; b++) {
-		const uint32_t kept = config->reserved[b] + ((lines != 0) && (b == config->lines_bank) ? lines : 0);
-
-		assert((used[b] <= PLANE_BANKS_BANK_SIZE - kept) ||
-		    !"plane: the planes' data runs into a bank's reserved bytes (#179)");
 	}
 	_cram_place(layer, config);
 

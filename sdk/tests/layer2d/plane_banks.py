@@ -5,7 +5,7 @@
 #               words) against those rules. The reference liblayer2d's plane_banks.c is judged by: written
 #               from ST-058-R2 alone, never from the layer's code. Run as a script it checks the layer's
 #               plans (plane_banks_test's output) or prints a plan for one set of screens.
-# Version:      0.2.0
+# Version:      0.3.0
 # Created:      23-11-2026
 # Modified:     26-11-2026
 # Author:       Sebastian Toyos
@@ -97,12 +97,22 @@ def screen(on=True, bitmap=False, colours=16, reduction=1, vcs=False, pn_size=0,
 OFF = screen(on=False)
 
 
-def screens(nbg, hires=False, vcs_size=0, vcs_bank=None, cpu_banks=()):
+def screens(nbg, hires=False, vcs_size=0, vcs_bank=None, cpu_banks=(), reserved=None):
 	"""A set of four screens (OFF where a screen is not displayed), the mode, the vertical cell scroll
-	tables' size and bank, and the banks the CPU reads or writes during the display."""
+	tables' size and bank, the banks the CPU reads or writes during the display, and the bytes at each
+	bank's end the program keeps for itself (#179), none when not given."""
 	assert len(nbg) == SCREENS
+	reserved = tuple(reserved) if reserved is not None else (0,) * BANKS
+	assert len(reserved) == BANKS
 	return {"nbg": list(nbg), "hires": hires, "vcs_size": vcs_size, "vcs_bank": vcs_bank,
-		"cpu_banks": set(cpu_banks)}
+		"cpu_banks": set(cpu_banks), "reserved": reserved}
+
+
+def room(sc, b):
+	"""The bytes of bank b the screens' data may take: its 20000H (Figure 3.1) less the ones the program
+	keeps at its end (#179). Not a rule of the manual's: the VDP2 displays whatever a bank holds, and data
+	written over dbgio's characters or the back screen table is the program's loss, not the display's."""
+	return max(0, BANK_SIZE - sc["reserved"][b])
 
 
 def needs(s):
@@ -210,6 +220,9 @@ def check(sc, plan):
 	for b in range(BANKS):
 		if used[b] > BANK_SIZE:
 			out.append("%s holds 0x%X bytes, more than its 0x%X" % (BANK_NAMES[b], used[b], BANK_SIZE))
+		elif used[b] > room(sc, b):
+			out.append("%s holds 0x%X bytes, and the program keeps its last 0x%X"
+				% (BANK_NAMES[b], used[b], sc["reserved"][b]))
 	# Every command, where it is.
 	for b in range(BANKS):
 		for t in range(TIMINGS_NORMAL):
@@ -283,6 +296,8 @@ def _placements(sc):
 	# Data spanning banks first: it breaks the banks' symmetry; then the rest in the screens' order.
 	items.sort(key=lambda it: -it[2])
 	marked = {it[3] for it in items if it[3] is not None} | set(sc["cpu_banks"])
+	# A bank with bytes kept holds less than the others, so it is told apart as well.
+	marked |= {b for b in range(BANKS) if sc["reserved"][b]}
 	used = [0] * BANKS
 	# Pieces in each bank: a bank that holds none is told apart from another such only by being marked.
 	held = [0] * BANKS
@@ -302,7 +317,7 @@ def _placements(sc):
 				tried_empty = True
 			left, fits = size, True
 			for b in banks:
-				if used[b] + min(left, BANK_SIZE) > BANK_SIZE:
+				if used[b] + min(left, BANK_SIZE) > room(sc, b):
 					fits = False
 				left -= BANK_SIZE
 			if not fits:
@@ -508,6 +523,10 @@ def slots_of(words_):
 # 4.9, p. 93) at its colours' bits a dot (Table 4.10, p. 94: 4, 8, 16, 16, 32).
 PN_SIZE = 0x4000
 CELLS = 512
+# What a program keeps (#179): Janus's dbgio the last 4000H of B1 (its characters from 7C000H, its page from
+# 7E000H: kernel/dbgio/devices/vdp2.c), and a back screen table one word, here B1's last (7FFFEH).
+DBGIO_KEPT = (0, 0, 0, 0x4000)
+BACK_KEPT = 2
 CELL_BYTES = {16: 0x20, 256: 0x40, 2048: 0x80, 32768: 0x80, 16770000: 0x100}
 DOT_BITS = {16: 4, 256: 8, 2048: 16, 32768: 16, 16770000: 32}
 BITMAP_SIZES = ((512, 256), (512, 512), (1024, 256), (1024, 512))
@@ -569,18 +588,67 @@ def extra_cases():
 		vcs_size=VCS_SIZE, vcs_bank=3)
 	yield screens([cell(colours=16, reduction=2, vcs=True), cell(colours=256, vcs=True), OFF, OFF],
 		hires=True, vcs_size=VCS_SIZE, vcs_bank=3)
+	# The VRAM a program keeps (#179). The layer2d scene's fixed banks beside dbgio's bytes: B1 has the room.
+	yield screens([cell(pn_bank=2, cg_bank=0), cell(pn_bank=3, cg_bank=1), OFF, OFF], reserved=DBGIO_KEPT)
+	# A bit map of two banks: planned around B1; fixed from B0 it runs into the bytes kept; two have no room.
+	yield screens([bm(32768), OFF, OFF, OFF], reserved=DBGIO_KEPT)
+	yield screens([bm(32768, cg_bank=2), OFF, OFF, OFF], reserved=DBGIO_KEPT)
+	yield screens([bm(32768), bm(32768), OFF, OFF], reserved=DBGIO_KEPT)
+	# Characters that fill what dbgio leaves of B1 to the byte, and one byte more.
+	left = BANK_SIZE - DBGIO_KEPT[3]
+	yield screens([screen(pn_size=PN_SIZE, cg_size=left, cg_bank=3), OFF, OFF, OFF], reserved=DBGIO_KEPT)
+	yield screens([screen(pn_size=PN_SIZE, cg_size=left + 1, cg_bank=3), OFF, OFF, OFF], reserved=DBGIO_KEPT)
+	# Characters too large for what dbgio leaves of B1 go to the other banks.
+	large = screen(pn_size=PN_SIZE, cg_size=left + PN_SIZE // 2)
+	yield screens([large, large, OFF, OFF], reserved=DBGIO_KEPT)
+	# Four screens that fill VRAM to the byte with nothing kept: with dbgio's bytes NBG3's page has no room.
+	whole = screen(pn_size=PN_SIZE, cg_size=BANK_SIZE - PN_SIZE)
+	yield screens([whole, whole, whole, whole])
+	yield screens([whole, whole, whole, whole], reserved=DBGIO_KEPT)
+	# Nor with the back screen table's word alone. Three of them with A0's end kept: the plan with nothing
+	# kept fills A0, this one goes around it.
+	yield screens([whole, whole, whole, whole], reserved=(0, 0, 0, BACK_KEPT))
+	yield screens([whole, whole, whole, OFF], reserved=(DBGIO_KEPT[3], 0, 0, 0))
+	# Bytes kept in every bank; a bank and all of VRAM kept whole; the CPU in the bank dbgio is in.
+	yield screens(four, reserved=(BACK_KEPT, PN_SIZE, 2 * PN_SIZE, DBGIO_KEPT[3]))
+	yield screens(four, reserved=(BANK_SIZE, 0, 0, 0))
+	yield screens(four, reserved=(BANK_SIZE, BANK_SIZE, BANK_SIZE, BANK_SIZE))
+	yield screens(four, cpu_banks=(3,), reserved=DBGIO_KEPT)
+	# Characters of a whole bank, and bytes kept in every bank but A0: the page has to go beside bytes kept,
+	# a bank no search may take for one more empty bank like A0.
+	yield screens([screen(pn_size=PN_SIZE, cg_size=BANK_SIZE), OFF, OFF, OFF],
+		reserved=(0, DBGIO_KEPT[3], DBGIO_KEPT[3], DBGIO_KEPT[3]))
+
+
+# One combination in KEPT_STEP with dbgio's bytes kept: the whole list again would double the test's time for
+# sets whose data is mostly far from B1's end. Counted with this step, the sample holds every option of every
+# screen in both modes (77, 72, 6 and 6 of them, as the whole list does).
+KEPT_STEP = 7
+
+
+def kept_cases():
+	for sc in itertools.islice(combinations(), 0, None, KEPT_STEP):
+		yield dict(sc, reserved=DBGIO_KEPT)
+
+
+def all_cases():
+	return itertools.chain(combinations(), extra_cases(), kept_cases())
 
 
 # One line a set of screens, as plane_banks_test reads it: <hires>, then per screen <on> <bitmap> <colours>
 # <reduction> <vcs> <pn_size> <cg_size> <pn_bank> <cg_bank> (sizes in hex, a bank 0-3 or "-" for the plan's
-# choice), then <vcs_size> <vcs_bank> <cpu banks, a mask in hex>. The test writes the line back with its
-# answer after it:
+# choice), then <vcs_size> <vcs_bank> <cpu banks, a mask in hex> and the bytes kept at the end of A0, A1, B0
+# and B1 (hex). The test writes the line back with its answer after it:
 #   plan <pn bank> <cg bank> (x4, "-" for none) <vcs bank|-> <A0> <A1> <B0> <B1>   (the words in hex, T0 first)
 #   refused <screen or bank> <setting|display|space|reads|cpu>
 #   control <the same as a plan>: a plan of the layer's with one read moved where the rules forbid it, which
 #   the layer's own check refused and the rules must refuse too.
+#   full <the same as a plan>: a plan of the layer's, its set's line with every byte past the data of one
+#   bank kept: the layer's check passed it and the rules must too.
+#   kept <the same as a plan>: the same with one byte more kept, the data's last: the layer's check refused
+#   it, and the rules must refuse it and pass the plan with nothing kept (#179).
 FIELDS_SCREEN = 9
-FIELDS = 1 + SCREENS * FIELDS_SCREEN + 3
+FIELDS = 1 + SCREENS * FIELDS_SCREEN + 3 + BANKS
 
 # plane_banks_test's argument that makes an assert it doesn't expect fire, and the code it must end with
 # then (plane_banks_test.c's ASSERT_CONTROL and EXIT_ASSERT, #190).
@@ -599,6 +667,7 @@ def encode(sc):
 			str(int(s["vcs"])), "%X" % s["pn_size"], "%X" % s["cg_size"], _bank_field(s["pn_bank"]),
 			_bank_field(s["cg_bank"])]
 	fields += ["%X" % sc["vcs_size"], _bank_field(sc["vcs_bank"]), "%X" % sum(1 << b for b in sc["cpu_banks"])]
+	fields += ["%X" % kept for kept in sc["reserved"]]
 	return " ".join(fields)
 
 
@@ -610,10 +679,10 @@ def decode(fields):
 		nbg.append(screen(on=f[0] == "1", bitmap=f[1] == "1", colours=int(f[2]), reduction=int(f[3]),
 			vcs=f[4] == "1", pn_size=int(f[5], 16), cg_size=int(f[6], 16), pn_bank=bank(f[7]),
 			cg_bank=bank(f[8])))
-	tail = fields[FIELDS - 3:FIELDS]
+	tail = fields[FIELDS - BANKS - 3:FIELDS]
 	mask = int(tail[2], 16)
 	sc = screens(nbg, hires=fields[0] == "1", vcs_size=int(tail[0], 16), vcs_bank=bank(tail[1]),
-		cpu_banks=[b for b in range(BANKS) if mask & (1 << b)])
+		cpu_banks=[b for b in range(BANKS) if mask & (1 << b)], reserved=[int(f, 16) for f in tail[3:]])
 	return sc, fields[FIELDS:]
 
 
@@ -624,7 +693,7 @@ def main():
 	ap.add_argument("--run", metavar="TEST", help="list the sets, run plane_banks_test on them and check its answers")
 	args = ap.parse_args()
 	if args.run:
-		listed = "".join(encode(sc) + "\n" for sc in itertools.chain(combinations(), extra_cases()))
+		listed = "".join(encode(sc) + "\n" for sc in all_cases())
 		run = subprocess.run([args.run], input=listed, capture_output=True, text=True)
 		sys.stderr.write(run.stderr)
 		if run.returncode != 0:
@@ -635,7 +704,7 @@ def main():
 			return 1
 		return (check_lines(answers) or assert_control(args.run)) or (1 if run.returncode != 0 else 0)
 	if args.list:
-		for sc in itertools.chain(combinations(), extra_cases()):
+		for sc in all_cases():
 			print(encode(sc))
 		return 0
 	if args.check:
@@ -676,10 +745,11 @@ def check_file(path):
 
 def check_lines(lines):
 	"""Each line: a set of screens and the layer's answer. A plan must pass check(); a refusal must be one
-	plan_for() can't beat, naming what refusal() names; a control must fail check(). The test's own FAIL
-	lines count as faults."""
+	plan_for() can't beat, naming what refusal() names; a control must fail check(). A plan with the bytes
+	past its data kept (full) must pass check(); with one byte more kept (kept) it must fail check() and
+	pass it with nothing kept. The test's own FAIL lines count as faults."""
 	bad = 0
-	count = {"plan": 0, "refused": 0, "control": 0}
+	count = {"plan": 0, "refused": 0, "control": 0, "full": 0, "kept": 0}
 	for line in lines:
 		fields = line.split()
 		if not fields:
@@ -691,14 +761,19 @@ def check_lines(lines):
 		sc, answer = decode(fields)
 		kind = answer[0]
 		count[kind] += 1
-		if kind in ("plan", "control"):
+		if kind in ("plan", "control", "full", "kept"):
 			faults = check(sc, _plan_of(answer[1:]))
-			if kind == "plan" and faults:
+			if kind in ("plan", "full") and faults:
 				bad += 1
 				print("FAIL %s: %s" % (line.strip(), "; ".join(faults)))
-			elif kind == "control" and not faults:
+			elif kind in ("control", "kept") and not faults:
 				bad += 1
 				print("FAIL %s: a control the rules let through" % line.strip())
+			elif kind == "kept":
+				other = check(dict(sc, reserved=(0,) * BANKS), _plan_of(answer[1:]))
+				if other:
+					bad += 1
+					print("FAIL %s: refused with nothing kept too: %s" % (line.strip(), "; ".join(other)))
 		else:
 			want = refusal(sc)
 			got = (int(answer[1]), answer[2])
@@ -710,8 +785,9 @@ def check_lines(lines):
 			elif got != want:
 				bad += 1
 				print("FAIL %s: names %s %s, the rules name %s %s" % (line.strip(), got[0], got[1], want[0], want[1]))
-	print("%d plans, %d refused, %d controls, %d wrong" % (count["plan"], count["refused"], count["control"], bad))
-	return 1 if bad or not count["plan"] or not count["control"] else 0
+	print("%d plans, %d refused, %d controls, %d full, %d kept, %d wrong"
+		% (count["plan"], count["refused"], count["control"], count["full"], count["kept"], bad))
+	return 1 if bad or not all(count.values()) else 0
 
 
 if __name__ == "__main__":

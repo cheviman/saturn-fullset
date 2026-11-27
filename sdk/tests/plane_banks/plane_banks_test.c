@@ -5,12 +5,14 @@
  *                  line back with liblayer2d's answer (a plan, or the screen and what it lacks), for
  *                  plane_banks.py --check to judge by the VDP2 manual's rules. For each plan it also makes the
  *                  controls: one read moved to a timing the manual forbids, which the layer's own check must
- *                  refuse (and the script too). Exits 1 when the layer's check fails its own plan or lets a
+ *                  refuse (and the script too), and the bytes a program keeps at a bank's end (#179) set
+ *                  right up to the plan's data, which it must pass, and one byte into it, which it must
+ *                  refuse. Exits 1 when the layer's check fails its own plan or lets a
  *                  control through, or when plane_banks_set writes other words than the plan's or takes a
  *                  refused set without the assert that names it. An assert of the layer the test doesn't
  *                  expect ends it with EXIT_ASSERT (#190); "plane_banks_test --assert-control" makes one
  *                  fire, for plane_banks.py --run to see the test fail by it.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      23-11-2026
  *    Modified:     26-11-2026
  *    Author:       Sebastian Toyos
@@ -24,9 +26,10 @@
 #include "plane_banks.h"
 
 // A line's fields (plane_banks.py's FIELDS): the mode, nine a screen, then the vertical cell scroll
-// table's size and bank and the CPU banks.
+// table's size and bank, the CPU banks and the bytes kept at each bank's end (#179).
 #define FIELDS_SCREEN	9
-#define FIELDS		(1 + (PLANE_BANKS_SCREENS * FIELDS_SCREEN) + 3)
+#define FIELDS_TAIL	3
+#define FIELDS		(1 + (PLANE_BANKS_SCREENS * FIELDS_SCREEN) + FIELDS_TAIL + PLANE_BANKS_BANKS)
 #define LINE_MAX	1024
 
 // Table 3.5 (p. 40): the access commands the controls move.
@@ -160,10 +163,34 @@ _parse(char *line, plane_banks_screens_t *screens)
 		s->pn_bank = _bank_field(f[7]);
 		s->cg_bank = _bank_field(f[8]);
 	}
-	screens->vcs_size = (uint32_t)strtoul(field[FIELDS - 3], NULL, 16);
-	screens->vcs_bank = _bank_field(field[FIELDS - 2]);
-	screens->cpu_banks = (uint8_t)strtoul(field[FIELDS - 1], NULL, 16);
+	char **tail = &field[FIELDS - PLANE_BANKS_BANKS - FIELDS_TAIL];
+
+	screens->vcs_size = (uint32_t)strtoul(tail[0], NULL, 16);
+	screens->vcs_bank = _bank_field(tail[1]);
+	screens->cpu_banks = (uint8_t)strtoul(tail[2], NULL, 16);
+	for (int b = 0; b < PLANE_BANKS_BANKS; b++) {
+		screens->reserved[b] = (uint32_t)strtoul(tail[FIELDS_TAIL + b], NULL, 16);
+	}
 	return 0;
+}
+
+// The set's line with other bytes kept: the line's last fields are the bytes kept, so they are cut and
+// written again.
+static void
+_line_kept(char *out, const char *echo, const uint32_t reserved[PLANE_BANKS_BANKS])
+{
+	size_t cut = strlen(echo);
+
+	for (int b = 0; b < PLANE_BANKS_BANKS; b++) {
+		while ((cut > 0) && (echo[cut - 1] != ' ')) {
+			cut--;
+		}
+		cut -= (cut > 0) ? 1 : 0;
+	}
+	int length = sprintf(out, "%.*s", (int)cut, echo);
+	for (int b = 0; b < PLANE_BANKS_BANKS; b++) {
+		length += sprintf(&out[length], " %lX", (unsigned long)reserved[b]);
+	}
 }
 
 static void
@@ -292,6 +319,74 @@ _control_figure_3_5(const char *echo, const plane_banks_screens_t *screens, cons
 	return 0;
 }
 
+// The bytes of each bank the plan's data takes, counted here apart from plane_banks.c: each piece from the
+// start of its first bank, 20000H a bank it goes through and the rest in its last (plane_banks.h).
+static void
+_piece(uint32_t used[PLANE_BANKS_BANKS], uint32_t size, uint8_t first)
+{
+	for (int b = first; (size > 0) && (b < PLANE_BANKS_BANKS); b++) {
+		const uint32_t part = (size < PLANE_BANKS_BANK_SIZE) ? size : PLANE_BANKS_BANK_SIZE;
+
+		used[b] += part;
+		size -= part;
+	}
+}
+
+// #179's controls, on the bank that holds the most: the plan with every byte past that bank's data kept,
+// which the layer's check must pass ("full"), and with one byte more kept, the data's last, which it must
+// refuse ("kept"). The other banks keep what the set gave them. Returns the faults.
+static int
+_control_kept(const char *echo, const plane_banks_screens_t *screens, const plane_banks_plan_t *plan)
+{
+	uint32_t used[PLANE_BANKS_BANKS] = { 0 };
+	char line[LINE_MAX];
+	bool vcs = false;
+	int most = 0;
+	int faults = 0;
+
+	for (int n = 0; n < PLANE_BANKS_SCREENS; n++) {
+		const plane_banks_screen_t *s = &screens->nbg[n];
+
+		if (!s->on) {
+			continue;
+		}
+		if (!s->bitmap) {
+			_piece(used, s->pn_size, plan->pn_bank[n]);
+		}
+		_piece(used, s->cg_size, plan->cg_bank[n]);
+		vcs = vcs || s->vcs;
+	}
+	if (vcs) {
+		_piece(used, screens->vcs_size, plan->vcs_bank);
+	}
+	for (int b = 1; b < PLANE_BANKS_BANKS; b++) {
+		most = (used[b] > used[most]) ? b : most;
+	}
+	if ((used[most] == 0) || (used[most] > PLANE_BANKS_BANK_SIZE)) {
+		return 0;
+	}
+	plane_banks_screens_t full = *screens;
+
+	full.reserved[most] = PLANE_BANKS_BANK_SIZE - used[most];
+	_line_kept(line, echo, full.reserved);
+	if (!plane_banks_check(&full, plan)) {
+		printf("FAIL %s: the layer's check refuses its plan with the bytes past the data kept\n", line);
+		faults++;
+	}
+	_plan_print(line, "full", plan);
+
+	plane_banks_screens_t kept = full;
+
+	kept.reserved[most]++;
+	_line_kept(line, echo, kept.reserved);
+	if (plane_banks_check(&kept, plan)) {
+		printf("FAIL %s: the layer's check lets through data in the bytes kept\n", line);
+		return faults + 1;
+	}
+	_plan_print(line, "kept", plan);
+	return faults;
+}
+
 int
 main(int argc, char **argv)
 {
@@ -357,6 +452,7 @@ main(int argc, char **argv)
 		}
 		faults += _control_table_3_4(echo, &screens, &plan);
 		faults += _control_figure_3_5(echo, &screens, &plan);
+		faults += _control_kept(echo, &screens, &plan);
 	}
 	fprintf(stderr, "plane_banks_test: %d plans, %d faults\n", plans, faults);
 	return ((faults != 0) || (plans == 0)) ? EXIT_FAULTS : 0;

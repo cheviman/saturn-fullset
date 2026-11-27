@@ -1390,8 +1390,10 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     Table 3.4 beside a pattern name read, so `plane_banks` refuses it; a 512 x 256 bit map at 32 bits a dot is
     all of VRAM, dbgio's pages and the back screen table included (the scene keeps nothing, and the back screen
     shows the word the bit map leaves at the table).
-  - **The VRAM a program keeps** (dbgio, the back screen table) is `plane_layer_config_t.reserved`, checked after
-    the plan; `plane_banks` doesn't plan around it yet (#179).
+  - **The VRAM a program keeps** (dbgio, the back screen table) is `plane_layer_config_t.reserved`, which goes to
+    `plane_banks_screens_t.reserved`: a bank holds its 20000H less the bytes kept at its end, so the plan goes
+    around them or refuses the screen whose data has no room (#179). A bit map is planned as whole banks, so it
+    takes no bank with bytes kept, even one it would not fill (#214).
   - Figures 10.3 and 10.4 (the scroll dot's colour RAM address) are pictures our copy lost; the address is
     Figure 4.18's for bit maps, which Table 4.6's palette bits give cells too, `//?` where it is used.
 
