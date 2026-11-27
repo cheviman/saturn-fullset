@@ -809,7 +809,7 @@ needs and never places it by address:
 | High work RAM | 1 MB at `0x06000000` (`HWRAM`) | the program from `0x06004000`, the stacks below it (`IP_MASTER_STACK_ADDR`, `IP_SLAVE_STACK_ADDR`), its own 40 KB pool | `malloc` and its family, from the program's end to the RAM's |
 | Low work RAM | 1 MB at `0x00200000` (`LWRAM`) | nothing | `lwram_malloc`, `lwram_memalign`, `lwram_realloc`, `lwram_free` (`<mm/lwram.h>`) |
 | VDP1 VRAM | 512 KB | the command tables, from `vdp1_vram_partitions_set` | `sprite_vram` (liblayer2d), `vram_pool` over any region |
-| VDP2 VRAM | 512 KB in four banks | dbgio's top 16 KB of bank B1 | liblayer2d's planes with `plane_banks`; `vram_pool` over a bank |
+| VDP2 VRAM | 512 KB in four banks | dbgio's top 16 KB of bank B1 | liblayer2d's planes with `plane_banks`, which plans around the bytes a program keeps at a bank's end; `vram_pool` over a bank |
 
 Nothing the SCU's DMA moves can be in low work RAM, which that DMA doesn't reach (#110): what Janus's VDP DMA queue
 or `gst_put` loads comes from malloc.
@@ -967,7 +967,12 @@ what it names. The controls, one read moved where Table 3.4 or Figure 3.5 forbid
 the layer's check and by the script ([`tests/plane_banks/plane_banks_test.c`](tests/plane_banks/plane_banks_test.c)).
 A set the layer refuses must also stop `plane_banks_set` with the assert that names the screen (or the CPU
 bank) and what it lacks; any other assert of the layer ends the test, and the script makes one fire to see
-the test fail by it. It needs Python 3; `LIBLAYER2D` points it at another copy of the layer:
+the test fail by it. The sets also hold the bytes a program keeps at a bank's end
+(`plane_banks_screens_t.reserved`, #179: dbgio's last 16 KB of B1, the back screen table's word): one
+combination in seven again with dbgio's bytes kept, and sets made for them (data that fills what is left
+to the byte and one byte more, a bank kept whole). For every plan, the bytes past one bank's data are kept,
+which the layer's check and the script must pass, and then one byte more, which both must refuse. It needs
+Python 3; `LIBLAYER2D` points it at another copy of the layer:
 
 ```
 cmake -S sdk/tests/plane_banks -B build/plane_banks
