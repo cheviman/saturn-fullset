@@ -484,6 +484,14 @@ Since #48 a program's own specs and script need what Janus's give a program (#18
   `.bss` goes at an explicit address after the template, `ADDR (.tdata) + SIZEOF (.tdata)`, as `janus.x`'s
   does: one with no address is placed by ld without counting `.tdata`, and can land on the template (#220). Without the fragments
   the link fails, ld naming `___master_tls`, `___slave_tls` and `___tdata_source`.
+- **The stacks**, which a disc's IP.BIN gives and a program with no disc gives itself, one `--defsym` each
+  (#235): each SH-2's top, `___master_stack` and `___slave_stack`, and each one's end, `___master_stack_end` and
+  `___slave_stack_end`, its lowest address, which the stack guard watches ("The stacks and their guard"). Tops and
+  sizes are multiples of 256 and a size at least 512, as `saturn_add_disc` checks; its defaults, as a program
+  gives them:
+  `-Wl,--defsym=___master_stack=0x06004000 -Wl,--defsym=___master_stack_end=0x06001E00
+  -Wl,--defsym=___slave_stack=0x06001E00 -Wl,--defsym=___slave_stack_end=0x06000E00`. Without the two ends
+  the link fails, ld naming them from `cpu_ubc.c`.
 
 What else `janus.x` places for picolibc and the C++ runtime (exit's atexit array, the unwinder's tables) has
 no fragment yet (#206). `tests/examples.py` ports libyaul-examples' netlink-template and overlay this way.

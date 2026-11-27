@@ -5,9 +5,9 @@ Description:  saturn_add_program builds a program to its .elf, .map and .bin alo
               no disc (#90); a program's own SPECS and LINKER_SCRIPT are what it links with, and with
               LINKER_SCRIPT alone Janus's specs link with that script. The reference is the linker
               scripts: each map must put the sections where its script says.
-Version:      0.2.0
+Version:      0.2.1
 Created:      21-11-2026
-Modified:     26-11-2026
+Modified:     27-11-2026
 Author:       Sebastian Toyos
 
 Why the maps and not a golden binary: the scripts say where the sections go, and a golden binary would
@@ -17,8 +17,9 @@ and LINKER_SCRIPT, so its compile line carries own.specs and not Janus's, and it
 INCLUDEs own-marker.x (ld finds an included file only in the folders searched before own.x's -T, so own's
 .marker says the script's folder was put there; "ld dir" has a space in its name, which the build has to
 keep as one argument). moved takes LINKER_SCRIPT alone, so Janus's specs link with moved.x (janus.x with
-one ORIGIN moved) and their Release flags then show in its compile line; its link also needs the two
-stack symbols an IP.BIN would define, which a program with no disc has no IP.BIN to give it. ctl, a disc
+one ORIGIN moved) and their Release flags then show in its compile line; its link also needs the four
+stack symbols an IP.BIN would define (each stack's top and end, #235), which a program with no disc has no
+IP.BIN to give it. ctl, a disc
 built with saturn_add_disc, is the control: its .text at janus.x's ORIGIN is the answer known before the
 two under test, so a map read wrongly fails on ctl instead of passing on own and moved.
 
@@ -88,10 +89,17 @@ OWN_MARKER = 0x06018000
 MARKER = 0x5A7A0090
 # One uint32_t, what own.c's .marker holds, so the marker is own.bin's last MARKER_SIZE bytes.
 MARKER_SIZE = 4
-# The two stacks janus's IP.BIN defines (___master_stack and ___slave_stack): moved links Janus's crt0,
-# which a disc's IP.BIN would give them to, and a program has no disc, so the test passes them itself.
+# The two stacks janus's IP.BIN defines (___master_stack and ___slave_stack, each one's top, and since #194
+# ___master_stack_end and ___slave_stack_end, its lowest address, which the stack guard in cpu_ubc.c watches):
+# moved links Janus's crt0, which a disc's IP.BIN would give them to, and a program has no disc, so the test
+# passes them itself (#235). The values are saturn_add_disc's defaults (saturn.cmake's SATURN_*_STACK_SIZE).
 MASTER_STACK = 0x06004000
 SLAVE_STACK = 0x06001E00
+MASTER_STACK_SIZE = 0x2200
+SLAVE_STACK_SIZE = 0x1000
+STACK_DEFSYMS = (f"-Wl,--defsym=___master_stack={MASTER_STACK:#010x} -Wl,--defsym=___slave_stack={SLAVE_STACK:#010x} "
+	f"-Wl,--defsym=___master_stack_end={MASTER_STACK - MASTER_STACK_SIZE:#010x} "
+	f"-Wl,--defsym=___slave_stack_end={SLAVE_STACK - SLAVE_STACK_SIZE:#010x}")
 # The fixture's own.specs, which saturn_add_program passes as -specs=<...>/own.specs.
 OWN_SPECS = "own.specs"
 # Janus's specs and one of libjanus's Release flags (janus_flags.cmake's LIBJANUS_FLAGS_RELEASE): a
@@ -108,7 +116,7 @@ project(program_specs LANGUAGES C CXX ASM)
 find_package(Janus REQUIRED)
 saturn_add_program(own SOURCES own.c SPECS own.specs LINKER_SCRIPT "ld dir/own.x")
 saturn_add_program(moved SOURCES main.c LINKER_SCRIPT moved.x)
-target_link_options(moved PRIVATE -Wl,--defsym=___master_stack={MASTER_STACK:#010x} -Wl,--defsym=___slave_stack={SLAVE_STACK:#010x})
+target_link_options(moved PRIVATE {STACK_DEFSYMS})
 saturn_add_disc(ctl SOURCES main.c)
 """
 
@@ -120,12 +128,17 @@ cmake_minimum_required(VERSION 3.21)
 project(program_specs_notls LANGUAGES C CXX ASM)
 find_package(Janus REQUIRED)
 saturn_add_program(notls SOURCES main.c LINKER_SCRIPT notls.x)
-target_link_options(notls PRIVATE -Wl,--defsym=___master_stack={MASTER_STACK:#010x} -Wl,--defsym=___slave_stack={SLAVE_STACK:#010x})
+target_link_options(notls PRIVATE {STACK_DEFSYMS})
 """
 # What ld must name when they are missing: the CPUs' blocks (init.c's and cpu_dual.c's), set by
 # janus-tls-blocks.x, and where the template is, set by janus-tls.x, which picolibc's _init_tls reads (measured
 # 26-11-2026: it names these and ___tdata_size, ___tbss_offset, ___tbss_size and ___sh32_tls_tcb_offset).
 NOTLS_UNDEFINED = ("___master_tls", "___slave_tls", "___tdata_source")
+# janus.x's .bss follows the template at an explicit address (#220), which a script without janus-tls.x has no
+# .tdata for: ld stops at the script ("non constant or forward reference address expression for section .bss",
+# measured 27-11-2026) before it names a symbol. notls.x puts its .bss at the next 16 bytes instead, as a script
+# of its own with no template would.
+NOTLS_BSS = ("ALIGN (ADDR (.tdata) + SIZEOF (.tdata), 16)", "ALIGN (16)")
 # A symbol the map gives with its value: `                0x0600f5c0                ___master_tls = .`.
 MAP_SYMBOL = re.compile(r"^\s+0x([0-9a-fA-F]+)\s+(\w+) = ")
 
@@ -387,6 +400,10 @@ def main():
 				print(f"FAIL: {janus_x} has {found} occurrences of {include!r}, expected 1")
 				return 1
 			notls_text = notls_text.replace(include, "")
+		if notls_text.count(NOTLS_BSS[0]) != 1:
+			print(f"FAIL: {janus_x} has {notls_text.count(NOTLS_BSS[0])} '{NOTLS_BSS[0]}', not one")
+			return 1
+		notls_text = notls_text.replace(*NOTLS_BSS)
 		notls_src = work / "notls-src"
 		notls_out = work / "notls-build"
 		notls_src.mkdir()
