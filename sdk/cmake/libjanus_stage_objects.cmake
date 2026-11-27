@@ -1,8 +1,8 @@
 # Name:         libjanus_stage_objects.cmake
-# Description:  Copies libjanus's start-up objects to the names its specs files ask for (crt0.o, init.o).
-# Version:      0.1.0
+# Description:  Copies libjanus's start-up objects to the names its specs files ask for (janus-crt0.o, init.o).
+# Version:      0.1.1
 # Created:      17-11-2026
-# Modified:     18-11-2026
+# Modified:     27-11-2026
 # Author:       Sebastian Toyos
 
 if(NOT DEFINED OBJECTS OR OBJECTS STREQUAL "")

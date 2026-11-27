@@ -168,7 +168,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   and the 13 macros of libyaul's that Janus's sources use and picolibc's lacks, each as libyaul defined
   it, installed in `include/janus/sys`, where a program finds it first (`-I include/janus`): in
   `include/sys` an install into the toolchain's own folder, as the README says to, would overwrite
-  picolibc's (`crt0.o` still does, #191); and `__always_inline` redefined as libyaul's, the attribute alone, since picolibc's carries an
+  picolibc's, as `crt0.o` did until #191 named Janus's `janus-crt0.o`; and `__always_inline` redefined as libyaul's, the attribute alone, since picolibc's carries an
   `__inline` that made Janus's `static inline ... __always_inline` say inline twice and its uses after a
   declarator not compile. The dbgio devices write through picolibc's `FILE` a character at a time;
   the USB cartridge's keeps its buffer in its own state, where libyaul's took it with `malloc` and gave
@@ -485,7 +485,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   the sample had set them, so a program that drives the SCSP from the SH-2 stops it first with SMPC's SNDOFF,
   as `sdk/tests/m68k` does before loading its program. The SH-2's sound API is #106's.
 - **A program's link depends on the stage's files it reads, by name** (21-11-2026, #139). gcc
-  reaches libjanus through the specs (`crt0.o` and `init.o` as start files, `-ljanus` as the lib,
+  reaches libjanus through the specs (`crt0.o`, `janus-crt0.o` since #191, and `init.o` as start files, `-ljanus` as the lib,
   `c++-support.o` for C++) and the optional libraries through a bare `-l`, so CMake saw no file:
   `janus_stage` only ordered the builds, and a rebuilt `libjanus.a` left every program stale until
   a build from scratch. `saturn.cmake` puts the four stage files on every program's `LINK_DEPENDS`,
@@ -2245,6 +2245,21 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     second with `cdCmdCr` 2180 4101 0100 0000, the report. The control, the fix reverted with the waits on
     (`build/i117_games_ab.py`, #117's branch against it with the fix): Rally has no video at 1800, 2700 and 3600 and
     Sonic 3D takes the address error and is black from 1800; with the fix both show their game at 2700 and 3600.
+- **Janus's start file is `janus-crt0.o`, not `crt0.o`** (27-11-2026, #191). The toolchain's picolibc (since
+  43bda08) installs its own `crt0.o` in `sh2eb-elf/lib`, where an install of Janus puts its start files, and the
+  README says to install Janus into the toolchain's own folder: there Janus's replaced picolibc's, and a program
+  linked with `-specs=picolibc.specs` started with Janus's, which jumps to `__sys_init`. The source is
+  `common/janus-crt0.sx`, so make's install and CMake's stage both name the object after it, and
+  `janus-main.specs` (`janus-crt0%O%s`), `saturn.cmake`'s `LINK_DEPENDS` and `examples.py`'s port of a program's
+  own specs and scripts (netlink-template, overlay) name it. `init.o` stays: nothing in the toolchain has its name.
+  The check, `sdk/tests/install_collision.py`, installs the sdk and the host tools into a copy of the toolchain
+  (1,445 files on Windows, 1,441 on Linux with WSL's pico toolchain): before the fix the install's 208 files wrote `sh2eb-elf/lib/crt0.o` and a program of
+  picolibc alone did not link (`___master_stack` and `___sys_init` undefined, from Janus's crt0); with it none
+  collides and the program's entry, 0x10000000, is in picolibc's `crt0.o`, on both. `--control crt0` puts Janus's back
+  over picolibc's and fails the same way. The 205 programs of a whole build of the sdk, built before and after in
+  the same source and build folders, are byte for byte the same (ELF, `.bin`, `A.BIN`, `IP.BIN`, libraries,
+  objects); the 203 disc images differ only in the ISO 9660 dates of the build. The object's bytes hold no file
+  name, so the source's new name changes nothing in them.
 
 ## Hardware on the bench
 

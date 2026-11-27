@@ -1,8 +1,8 @@
 # Name:         libjanus.cmake
 # Description:  Builds libjanus with CMake alone, as its GNU make build does, and stages it as libjanus installs itself.
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      17-11-2026
-# Modified:     24-11-2026
+# Modified:     27-11-2026
 # Author:       Sebastian Toyos
 
 if(NOT LIBJANUS_DIR)
@@ -130,8 +130,9 @@ foreach(_dir IN LISTS _libjanus_include_dirs)
 	target_include_directories(janus_support PRIVATE "${_libjanus_src_root}/${_dir}")
 endforeach()
 
-# Stage objects: copy each support object to its stem name (crt0.o, init.o), as libjanus's specs
-# files expect.
+# Stage objects: copy each support object to its stem name (janus-crt0.o, init.o), as libjanus's specs
+# files expect. The start file is janus-crt0.o, not crt0.o (#191): the stage installs into the toolchain's
+# sh2eb-elf/lib, where picolibc's crt0.o is.
 set(_stage_outputs "")
 foreach(_src IN LISTS LIBJANUS_SUPPORT_SRCS_FULL)
 	get_filename_component(_stem "${_src}" NAME_WE)
@@ -146,7 +147,7 @@ add_custom_command(
 		-P "${CMAKE_CURRENT_LIST_DIR}/libjanus_stage_objects.cmake"
 	DEPENDS $<TARGET_OBJECTS:janus_support>
 	# No COMMAND_EXPAND_LISTS: it would split "-DOBJECTS=a;b;c" into three arguments, and cmake -P would
-	# get only the first object (crt0), leaving init.o out of the stage.
+	# get only the first object (janus-crt0), leaving init.o out of the stage.
 	VERBATIM
 )
 add_custom_target(janus_stage ALL DEPENDS ${_stage_outputs})

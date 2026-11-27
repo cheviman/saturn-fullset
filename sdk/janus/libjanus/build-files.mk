@@ -36,8 +36,10 @@ SPECS:= \
 	common/specs/janus-main-c++.specs \
 	common/specs/ip.specs
 
+# janus-crt0, not crt0 (#191): the toolchain's picolibc installs its own crt0.o in sh2eb-elf/lib, where Janus
+# installs its start files, and an install into the toolchain's own folder overwrote it.
 SUPPORT_SRCS:= \
-	common/crt0.sx \
+	common/janus-crt0.sx \
 
 # Keep this in SUPPORT_SRCS as the object file is copied to the tool-chain
 SUPPORT_SRCS+= \
