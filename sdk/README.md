@@ -965,7 +965,9 @@ and what it lacks, and the same script judges the answer by the manual's rules, 
 layer: every plan must pass them, every refusal must be one the script's own search can't beat and name
 what it names. The controls, one read moved where Table 3.4 or Figure 3.5 forbids it, must be refused by
 the layer's check and by the script ([`tests/plane_banks/plane_banks_test.c`](tests/plane_banks/plane_banks_test.c)).
-It needs Python 3; `LIBLAYER2D` points it at another copy of the layer:
+A set the layer refuses must also stop `plane_banks_set` with the assert that names the screen (or the CPU
+bank) and what it lacks; any other assert of the layer ends the test, and the script makes one fire to see
+the test fail by it. It needs Python 3; `LIBLAYER2D` points it at another copy of the layer:
 
 ```
 cmake -S sdk/tests/plane_banks -B build/plane_banks
