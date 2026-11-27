@@ -2,9 +2,9 @@
  *    Name:         sf2.h
  *    Description:  A SoundFont 2 file read, and the zones a note plays found in it (#107), for satasset's song
  *                  format (song.c).
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      25-11-2026
- *    Modified:     25-11-2026
+ *    Modified:     26-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -70,6 +70,10 @@ typedef struct {
 	int pan;			// -500 (left) to 500 (right), in 0.1 %, preset's added, then clamped
 	int velocity;			// the velocity generator when 0 to 127, else the note's
 	uint32_t rate;			// the sample's rate
+	int attack_tc;			// attackVolEnv, timecents, preset's added (#202)
+	int decay_tc;			// decayVolEnv, timecents, preset's added: the time of a whole (100 %) fall
+	int sustain_cb;			// sustainVolEnv, centibels below the peak, preset's added
+	int release_tc;			// releaseVolEnv, timecents, preset's added: the time of a whole fall
 	uint64_t ignored;		// bit n: the preset's or the instrument's zones (global ones included) set
 					// generator n, which the song format doesn't carry
 } Sf2Zone;

@@ -816,15 +816,27 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   | 06H | 67,372 | 0CH | 8,428 | 12H | 1,044 | 18H | 134 |
 
   //? From 19H up the attack takes longer than 66 ticks: 96, 76, 52, 40, 26, 20 and 20 samples at 19H-1FH, where
-  66 ticks would be 88 down to 11. How a tick shorter than a sample steps the attack is not known. Not measured
-  either:
-  - KRS;
-  - the odd rates' pattern of steps within their 2/3 (their averages are measured);
-  - EGHOLD and LPSLNK.
+  66 ticks would be 88 down to 11. How a tick shorter than a sample steps the attack is not known.
 
-  The native's tables are off: the attack starts at 3FFH with Yabause's exponential shape, and an integer step a
-  sample makes many slow rates the same (decay 01H-07H all a level every 32,768 samples, where the console takes
-  174,763 at 01H, 87,381 at 03H and 21,845 at 07H). Replacing them is #202's next step.
+  **KRS** (`scsp_envelope_krs` 0.4.1: a release at RR 08H for KRS 0, 1, 2, 4, 8, EH and FH at every OCT, with
+  FNS's top bit 0 and 1, 224 tests). The rate's effective value is 2R plus 2 × (KRS + OCT) plus FNS's top bit:
+  - KRS + OCT is at most 15;
+  - nothing at all is added (FNS's bit included) when KRS + OCT is under 0, or when KRS is FH.
+
+  The effective value 2R + scale gives a step every 2^(13 - eff / 4) samples, and 1.25, 1.5 and 1.75 times as many
+  steps for eff 1, 2 and 3 more. Examples:
+  - KRS 0 at OCT 0 with FNS 200H: 13,141 samples a level against 16,384;
+  - KRS 0 at OCT 7: 1,365 and 1,163;
+  - KRS EH from OCT 1 up: 86 and 73, the top.
+
+  Not measured: the odd effective values' step pattern within their four ticks (their averages are), EGHOLD and
+  LPSLNK.
+
+  **The native follows it since then.** Before, the attack started at 3FFH with Yabause's exponential shape, and an
+  integer step a sample made many slow rates the same: decay 01H-07H were all a level every 32,768 samples, where
+  the console takes 174,763 at 01H, 87,381 at 03H and 21,845 at 07H. Now `scsp.cpp`'s `_egSteps`, `_egKeyScale` and
+  `_egAdvance` count every slot's ticks on one sample counter, and the fast attacks take the measured lengths.
+  `emu/tests/scsp/envelope.cpp` checks the native against these values.
 - **The native SH-2 takes a CPU address error as late as the console does** (23-11-2026, #162). An instruction's
   access that errs leaves the error waiting for more instructions to complete (`Sh2::aeLate`, set by `_aeLate`):
   one after a MOV's read or write (rows 08-14 and 16 of #161's disc 0.2.0), two after a write to the on-chip
@@ -1709,10 +1721,17 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     players take it).
   - A zone with a loop keeps its points to the loop end, the point at LEA replaced by the loop start's (p. 38: the
     data at LSA and LEA are the same); sampleModes 3 (loop, then the rest after the key off) plays as a loop (//?).
-  - Not carried, and said by the tool: the .sf2's envelopes, filters, LFOs and effects (AR and RR stay the fastest,
-    as a PCM play's: the manual gives no time for the SCSP's rates, #202), controllers other than bank select, data
-    entry (6, 38), volume, pan, expression, the sustain pedal and RPN select (100, 101), and pressure; modulation
-    (CC 1) among them, which would need the slot's LFO.
+  - The volume envelope (26-11-2026, #202), from the console's rates above. A zone's attackVolEnv, decayVolEnv and
+    releaseVolEnv (timecents, a preset zone's added) become the AR, D1R and RR whose lengths are nearest by ratio:
+    the attack's measured length, and a whole fall's 1024 steps for the others (the SoundFont's decay and release are
+    times for a whole fall). sustainVolEnv becomes DL in steps of 30.1 centibels (//? a DL step is 32 of the
+    attenuation's, taken as 8 of TL's 0.376 dB: not measured). D2R is 0 (the sustain holds) and KRS is FH (off).
+    Nothing set gives AR 1CH, D1R and RR 1EH, DL 0. The slot's $08 and $0A words are the zone's (song.h's zone table:
+    no format change, the driver already wrote them).
+  - Not carried, and said by the tool: the .sf2's delay and hold, the key-number scalings of the envelope, the
+    modulation envelope, filters, LFOs and effects, the controllers but bank select, volume, pan, expression, the
+    sustain pedal, RPN select and data entry (these from #203, below), and pressure; modulation (CC 1) among them,
+    which would need the slot's LFO.
   - What changes a sounding note is worked out by the tool too (26-11-2026, #203), as events the driver writes into
     the voice's slot (format 2, PITCH and LEVEL): a pitch bend gives every voice sounding a note of that channel its
     new OCT/FNS, the note's pitch plus (bend - 8192) / 8192 of the channel's range in cents (General MIDI's 2
@@ -1720,8 +1739,9 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     cents); a volume, expression or pan change gives them their new TL and DIPAN by the rule above. A change is
     written only when the word differs from the voice's, and reaches a voice only while it still sounds that note:
     at one time the key offs go first, then the key ons, then the changes, so a voice another note takes at that
-    time is not changed, and a change at the time its note ends doesn't reach it (the release is the fastest, #202,
-    so it would not be heard; the test song has two, a pan and a volume on the tick their chord and note end). The sustain pedal (CC 64, down from 64) moves the key off of a note released while it is
+    time is not changed, and a change at the time its note ends doesn't reach it (stated when the release was always
+    the fastest; since #202 it is the zone's, and a change in a note's release not reaching it is #208; the test
+    song has two, a pan and a volume on the tick their chord and note end). The sustain pedal (CC 64, down from 64) moves the key off of a note released while it is
     down to the pedal's release. The driver writes a PITCH's word to $10 and a LEVEL's TL to $0C and DIPAN to $16 (as
     a key on does), for a voice its track still owns, so a track turned off changes nothing.
 

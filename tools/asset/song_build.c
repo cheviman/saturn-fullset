@@ -5,7 +5,7 @@
  *                  zone) a voice; and what changes a note while it sounds (#203): pitch bends, volume, expression
  *                  and pan as PITCH and LEVEL events, the sustain pedal as a later key off. song.c lays the result
  *                  out as the song image (scsp/song.h).
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      25-11-2026
  *    Modified:     26-11-2026
  *    Author:       Sebastian Toyos
@@ -85,6 +85,32 @@
 #define CONTROL_LOOP			(1 << 5)
 // A slot reaches LEA, a 16-bit count of samples from SA (ST-077-R2 p. 37).
 #define SLOT_POINTS_MAX			0x10000
+
+// The volume envelope (#202), as the console runs it (docs/decisions.md, 26-11-2026): at rate R, with KRS FH (off,
+// as satasset writes it) the attenuation moves a step every 2^(13 - R/2) samples for even R and 2/3 of the even rate
+// below for odd R, 1FH as fast as 1EH; a whole fall, its 1024 steps, takes 1024 times that. A zone's attack, decay and
+// release go to the rate whose length is nearest by ratio; the attack's lengths, from the key on to decay 1, are the
+// console's (they aren't the steps' rule above 18H). Rate 00H never moves, so it is never chosen.
+#define EG_RATE_FASTEST			0x1F
+#define EG_RATE_FASTEST_FALL		0x1E
+#define EG_STEPS			1024
+#define EG_SLOWEST_SHIFT		13
+#define EG_ODD_RATE			(2.0 / 3.0)
+static const uint32_t eg_attack_samples[EG_RATE_FASTEST + 1] = {
+	0, 359468, 267052, 178476, 133676, 89900, 67372, 44076, 33324, 22316, 16812, 11180, 8428, 5612, 4172, 2796,
+	2108, 1404, 1044, 700, 528, 352, 266, 178, 134, 96, 76, 52, 40, 26, 20, 20
+};
+// The slot's $08 and $0A fields (ST-077-R2 p. 40-43; their places as sdk/sound/slot.h's): D1R in $08 bits 10-6 (D2R
+// stays 0: the sustain holds, as the SoundFont's does), KRS in $0A bits 13-10, DL in bits 9-5.
+#define EG_D1R_SHIFT			6
+#define EG_KRS_SHIFT			10
+#define EG_KRS_OFF			0xF
+#define EG_DL_SHIFT			5
+#define EG_DL_MAX			0x1F
+// DL is the attenuation's top 5 bits: a step of it is 32 of the attenuation's. //? The attenuation's dB a step isn't
+// measured: it is taken as a quarter of TL's (TL's 8 bits over the attenuation's 10, as one scale), so a DL step is
+// 8 TL steps, 8 * 6.02 / 16 = 3.01 dB, 30.1 centibels.
+#define EG_DL_CENTIBELS			(8.0 * 10.0 * 20.0 * log10(2.0) / TL_STEPS_PER_HALVING)
 
 typedef struct {
 	uint32_t tick;
@@ -225,6 +251,57 @@ level_word(const Sf2Zone *z, int volume, int expression, int pan)
 	return (uint16_t)((unsigned)tl << SCSP_SONG_TL_SHIFT | (unsigned)dipan);
 }
 
+// A SoundFont time, in timecents, as samples at the SCSP's rate: 2^(timecents / 1200) seconds (the SoundFont 2.01
+// specification, 8.1.3).
+static double
+timecents_samples(int timecents)
+{
+	return SCSP_RATE * pow(2.0, timecents / CENTS_OCTAVE);
+}
+
+// The samples one step of the attenuation takes at rate r (1 to 1FH), as the console runs it.
+static double
+eg_step_samples(unsigned r)
+{
+	if (r > EG_RATE_FASTEST_FALL) {
+		r = EG_RATE_FASTEST_FALL;
+	}
+	if (r & 1) {
+		return EG_ODD_RATE * ldexp(1.0, EG_SLOWEST_SHIFT - (int)(r - 1) / 2);
+	}
+	return ldexp(1.0, EG_SLOWEST_SHIFT - (int)r / 2);
+}
+
+// The rate, 1 to 1FH, whose length is nearest `samples` by ratio: the attack's measured length, or a whole fall's.
+static unsigned
+eg_rate(double samples, int attack)
+{
+	unsigned best = EG_RATE_FASTEST;
+	double best_distance = HUGE_VAL;
+	for (unsigned r = 1; r <= EG_RATE_FASTEST; r++) {
+		const double length = attack ? (double)eg_attack_samples[r] : EG_STEPS * eg_step_samples(r);
+		const double distance = fabs(log(length / samples));
+		if (distance < best_distance) {
+			best_distance = distance;
+			best = r;
+		}
+	}
+	return best;
+}
+
+// A zone's $08 and $0A words: its attack, decay and release as the nearest rates, its sustain as DL (#202).
+static void
+eg_words(const Sf2Zone *z, uint16_t *eg_attack, uint16_t *eg_release)
+{
+	const unsigned ar = eg_rate(timecents_samples(z->attack_tc), 1);
+	const unsigned d1r = eg_rate(timecents_samples(z->decay_tc), 0);
+	const unsigned rr = eg_rate(timecents_samples(z->release_tc), 0);
+	long dl = lround(z->sustain_cb / EG_DL_CENTIBELS);
+	dl = dl < 0 ? 0 : (dl > EG_DL_MAX ? EG_DL_MAX : dl);
+	*eg_attack = (uint16_t)(d1r << EG_D1R_SHIFT | ar);
+	*eg_release = (uint16_t)(EG_KRS_OFF << EG_KRS_SHIFT | (unsigned)dl << EG_DL_SHIFT | rr);
+}
+
 // The song's zone of an Sf2Zone, found among those already made or added; -1 after printing why when the zone can't
 // be played by a slot.
 static long
@@ -253,10 +330,12 @@ zone_index(const char *mid_path, const Sf2 *sf2, const Sf2Zone *z, Song *song, s
 	n.lsa = (uint16_t)(loop ? z->loop_start - z->start : 0);
 	n.lea = (uint16_t)(loop ? z->loop_end - z->start : n.count - 1);
 	n.control = loop ? CONTROL_LOOP : 0;
+	eg_words(z, &n.eg_attack, &n.eg_release);
 	for (size_t i = 0; i < song->zone_count; i++) {
 		const SongZone *o = &song->zones[i];
 		if (o->start == n.start && o->count == n.count && o->loop_copy == n.loop_copy && o->lsa == n.lsa &&
-		    o->lea == n.lea && o->control == n.control) {
+		    o->lea == n.lea && o->control == n.control && o->eg_attack == n.eg_attack &&
+		    o->eg_release == n.eg_release) {
 			return (long)i;
 		}
 	}

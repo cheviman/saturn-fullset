@@ -3,9 +3,9 @@
     Description:  The test of satasset's song format (#107), which satasset_test.py runs: a SoundFont and a MIDI
                   written here with make_song.py's writers, the numbers the conversion must give worked out from
                   the files and the format's rules, and every input the format refuses or warns on.
-    Version:      0.1.0
+    Version:      0.2.0
     Created:      25-11-2026
-    Modified:     25-11-2026
+    Modified:     26-11-2026
     Author:       Sebastian Toyos
 
     The reference is the files and the numbers below, worked out from the MIDI and SoundFont files written here and
@@ -47,6 +47,28 @@ LONG_POINTS = 70000
 # A mono sample's sfSampleType (the SoundFont 2.01 specification, 7.10).
 SAMPLE_MONO = 1
 
+# The volume envelope's generators (the SoundFont 2.01 specification, 8.1.2), and the zone's words they become
+# (#202): AR, D1R and RR the rates whose lengths on the console are nearest (docs/decisions.md, 26-11-2026: an attack's
+# whole length per AR, a whole fall's 1024 steps at 2^(13 - R/2) samples a step for even R, 2/3 of that for odd R), DL
+# the sustain in steps of 30.1 centibels, KRS FH (off). The words worked out by hand:
+# - nothing set: attack, decay and release -12000 timecents (1 ms, 44.1 samples): AR 1CH (40 samples), D1R and RR
+#   1EH (a whole fall in 256 samples, the fastest), sustain 0: $08 0x079C, $0A 0x3C1E;
+# - attack -1200 (0.5 s, 22,050 samples: AR 09H, 22,316), decay 0 (1 s: D1R 0FH, 43,691), sustain 300 cB (DL 10),
+#   release 2400 (4 s, 176,400: RR 0BH, 174,763): $08 0x03C9, $0A 0x3D4B;
+# - the instrument's attack -1200 with the preset's +1200 added (1 s, 44,100: AR 07H, 44,076): $08 0x0787.
+GEN_ATTACK_VOL_ENV = 34
+GEN_DECAY_VOL_ENV = 36
+GEN_SUSTAIN_VOL_ENV = 37
+GEN_RELEASE_VOL_ENV = 38
+EG_DEFAULT = (0x079C, 0x3C1E)
+EG_SET = (0x03C9, 0x3D4B)
+EG_PRESET_ADDED = (0x0787, 0x3C1E)
+# The song image's header and zone table (scsp/song.h): the zones' offset, a long at 0x08; a zone's $08 and $0A words
+# at 0x0A and 0x0C.
+H_ZONES = 0x08
+Z_EG_ATTACK = 0x0A
+Z_EG_RELEASE = 0x0C
+
 # The MIDI: one track, PPQ 480, program change 0 at 0, notes on channel 0.
 PPQ = 480
 PROG_CHANGE = (0, bytes([0xC0, 0x00]))
@@ -66,6 +88,28 @@ def _tone_sf2():
 	instruments = [{"name": "tone", "zones": [[(54, 0), (53, 0)]]}]
 	presets = [{"name": "Tone", "preset": 0, "bank": 0, "zones": [[(41, 0)]]}]
 	return make_song.sf2_bytes(samples, instruments, presets)
+
+
+def _envelope_sf2(instrument_gens, preset_gens):
+	"""The tone SoundFont with generators added to its instrument zone and its preset zone."""
+	samples = [{"name": "tone", "data": TONE_DATA, "rate": TONE_RATE, "root": TONE_ROOT,
+		"correction": 0, "loop_start": 0, "loop_end": 0, "link": 0, "type": SAMPLE_MONO}]
+	instruments = [{"name": "tone", "zones": [instrument_gens + [(54, 0), (53, 0)]]}]
+	presets = [{"name": "Tone", "preset": 0, "bank": 0, "zones": [preset_gens + [(41, 0)]]}]
+	return make_song.sf2_bytes(samples, instruments, presets)
+
+
+def _zone_words(c_text):
+	"""The first zone's $08 and $0A words from the image satasset wrote in its .c, or None."""
+	m = re.search(r"\{(.*)\}", c_text, re.S)
+	if not m:
+		return None
+	image = bytes(int(v, 16) for v in re.findall(r"0x([0-9A-Fa-f]{2})", m.group(1)))
+	if len(image) < H_ZONES + 4:
+		return None
+	zones = int.from_bytes(image[H_ZONES:H_ZONES + 4], "big")
+	at = lambda off: int.from_bytes(image[zones + off:zones + off + 2], "big")
+	return (at(Z_EG_ATTACK), at(Z_EG_RELEASE))
 
 
 def _big_sf2(n):
@@ -171,4 +215,17 @@ def check(run, tmp):
 	r = run("song", rel("in.mid"), rel("out.c"), rel("out.h"), SYMBOL, "--soundfont", rel("in.sf2"))
 	if r.returncode != 2:
 		fails.append(f"song usage: exit {r.returncode}, stderr {r.stderr!r}")
+	# 9-11. The volume envelope (#202): no generator, every generator, a preset's added; none warns any more.
+	one_note = _mid([(60, 0, 480)])
+	for name, sf2, want in (
+			("envelope-default", _tone_sf2(), EG_DEFAULT),
+			("envelope-set", _envelope_sf2([(GEN_ATTACK_VOL_ENV, -1200), (GEN_DECAY_VOL_ENV, 0),
+				(GEN_SUSTAIN_VOL_ENV, 300), (GEN_RELEASE_VOL_ENV, 2400)], []), EG_SET),
+			("envelope-preset", _envelope_sf2([(GEN_ATTACK_VOL_ENV, -1200)], [(GEN_ATTACK_VOL_ENV, 1200)]),
+				EG_PRESET_ADDED)):
+		d, r = _case(run, tmp, name, one_note, sf2, SYMBOL)
+		got = _zone_words(_read(os.path.join(d, "out.c")))
+		if r.returncode or r.stderr or got != want:
+			fails.append(f"song {name}: exit {r.returncode}, stderr {r.stderr!r}, words "
+				f"{None if got is None else tuple(hex(w) for w in got)}, {tuple(hex(w) for w in want)} expected")
 	return fails
