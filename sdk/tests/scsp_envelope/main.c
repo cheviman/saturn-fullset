@@ -4,7 +4,9 @@
  *                  D2R and RR value, 0 to 1FH, one at a time, and the master SH-2 times every change of the slot's
  *                  envelope in the monitor word ($408 bits 6-0: its segment and the top 5 bits of its attenuation).
  *                  The results go on the screen, a page each 8 s, for a photo, and through stdout (the master's SCI).
- *    Version:      0.3.0
+ *                  Built with SCSP_ENVELOPE_KRS (the scsp_envelope_krs disc) it measures key rate scaling instead: a
+ *                  release at RR 08H for KRS 0, 1, 2, 4, 8, EH and FH at every OCT, FNS's top bit 0 and 1.
+ *    Version:      0.4.1
  *    Created:      26-11-2026
  *    Modified:     26-11-2026
  *    Author:       Sebastian Toyos
@@ -79,6 +81,7 @@
 #define DL_SHIFT			5
 #define OCT_SHIFT			11
 #define OCT_MASK			0x000F
+#define FNS_MASK			0x03FF
 #define DISDL_FULL			(7 << 13)
 // ISEL and IMXL's places in $14 are the native emulator's (ScspEngine::_decodeSlot), as slot.h takes the others;
 // IMXL 7H sends at 0 dB (p. 84, Table 4.25), the level one slot alone may use.
@@ -220,7 +223,7 @@ static uint16_t _slot_control[SLOT_COUNT];
 #define STRINGIFY(x)			STRINGIFY_(x)
 #define AT(row, col)			"\x1b[" STRINGIFY(row) ";" STRINGIFY(col) "H"
 #define CLEAR				"\x1b[2J"
-#define VERSION				"scsp_envelope 0.3.0 (#202)"
+#define VERSION				"scsp_envelope 0.4.1 (#202)"
 
 #define PAGE_FIELDS			480	// 8 s at 60 Hz
 #define CYCLES_SCALE			1000	// cycles a sample are shown to 3 decimals
@@ -253,17 +256,71 @@ _frt_poll(void)
 	_frt_last = now;
 }
 
-// One poll: true when timer A's request came (and it is cleared).
+// The back screen's colour shows the phase a test is in, and blinks while timer A's ticks come: a run that stops
+// says by its colour where, and by its blinking whether the timer still ticks (0.4.0 stopped on the console at the
+// KRS disc's 4th test, its screen alone saying which test). The back screen's colour is a VRAM word (user_init).
+#define BACK_COLOR			(*(volatile uint16_t *)VDP2_VRAM_ADDR(3, 0x01FFFE))
+// A colour word as rgb1555_t lays it out (gamemath/color/rgb1555.h): bit 15 the MSB, blue 14-10, green 9-5, red 4-0.
+#define COLOR_WORD(r, g, b)		((uint16_t)(0x8000 | ((b) << 10) | ((g) << 5) | (r)))
+#define PHASE_SCREEN			COLOR_WORD(0, 0, 0)	// black: the screen is drawn
+#define PHASE_GAP			COLOR_WORD(0, 0, 16)	// blue: the silence before a key on
+#define PHASE_HOLD			COLOR_WORD(0, 16, 0)	// green: the key on held
+#define PHASE_MEASURE			COLOR_WORD(16, 0, 0)	// red: a window
+#define PHASE_DIM			COLOR_WORD(8, 8, 8)	// added every other blink
+#define BLINK_TICKS			16			// 93 ms
+
+static uint16_t _phase = PHASE_SCREEN;
+static uint32_t _ticks_seen;
+
+static void
+_phase_set(uint16_t phase)
+{
+	_phase = phase;
+	BACK_COLOR = phase;
+}
+
+// When timer A's request hasn't come for TICK_TIMEOUT_FRT FRT ticks (about 0.5 s at NTSC 320's 26.8741 MHz / 8,
+// some 86 ticks' time; the native's FRT runs about 10 times fast against its samples while the SCSP is polled, #197,
+// and stays under it), the timer has stopped: the run notes the test and phase it stopped in, and every wait after
+// it ends at once, so the run still reaches its pages.
+#define TICK_TIMEOUT_FRT		1600000
+
+static bool _stalled;
+static uint16_t _stall_phase;
+static uint32_t _stall_test;
+static uint32_t _test_index;
+static uint32_t _frt_tick_last;
+
+// One poll: true when timer A's request came (and it is cleared), or once the timer has stopped.
 static inline bool __always_inline
 _tick_poll(void)
 {
+	if (_stalled) {
+		return true;
+	}
+
 	_frt_poll();
 
 	if ((SCSP_REG(SCSP_MCIPD) & INT_TIMER_A) == 0) {
-		return false;
+		if ((_frt - _frt_tick_last) < TICK_TIMEOUT_FRT) {
+			return false;
+		}
+
+		_stalled = true;
+		_stall_phase = _phase;
+		_stall_test = _test_index;
+
+		return true;
 	}
 
 	SCSP_REG(SCSP_MCIRE) = INT_TIMER_A;
+
+	_frt_tick_last = _frt;
+	_ticks_seen++;
+
+	if ((_ticks_seen % BLINK_TICKS) == 0) {
+		BACK_COLOR = ((_ticks_seen / BLINK_TICKS) % 2 == 0) ? _phase : (uint16_t)(_phase | PHASE_DIM);
+	}
 
 	return true;
 }
@@ -295,8 +352,15 @@ _slot_key(uint32_t slot, bool on)
 	SLOT_REG(slot, SLOT_CONTROL) = control | KYONEX;
 }
 
+// The $10 word: OCT, a 4-bit two's complement (p. 73), and FNS.
+static uint16_t
+_pitch(int32_t oct, uint32_t fns)
+{
+	return (uint16_t)((((uint32_t)oct & OCT_MASK) << OCT_SHIFT) | (fns & FNS_MASK));
+}
+
 static void
-_slot_set(uint32_t slot, uint32_t oct, uint16_t eg_attack, uint16_t eg_release, bool send)
+_slot_set_pitch(uint32_t slot, uint16_t pitch, uint16_t eg_attack, uint16_t eg_release, bool send)
 {
 	_slot_control[slot] = LPCTL_NORMAL | ((WAVE_ADDR >> 16) & 0x000F);
 
@@ -308,10 +372,16 @@ _slot_set(uint32_t slot, uint32_t oct, uint16_t eg_attack, uint16_t eg_release, 
 	SLOT_REG(slot, SLOT_EG_RELEASE) = eg_release;
 	SLOT_REG(slot, SLOT_LEVEL) = 0;
 	SLOT_REG(slot, SLOT_MOD) = 0;
-	SLOT_REG(slot, SLOT_PITCH) = (uint16_t)((oct & OCT_MASK) << OCT_SHIFT);
+	SLOT_REG(slot, SLOT_PITCH) = pitch;
 	SLOT_REG(slot, SLOT_LFO) = 0;
 	SLOT_REG(slot, SLOT_DSP_SEND) = send ? (uint16_t)((TEST_MIXS << ISEL_SHIFT) | IMXL_FULL) : 0;
 	SLOT_REG(slot, SLOT_DIRECT) = DISDL_FULL;
+}
+
+static void
+_slot_set(uint32_t slot, int32_t oct, uint16_t eg_attack, uint16_t eg_release, bool send)
+{
+	_slot_set_pitch(slot, _pitch(oct, 0), eg_attack, eg_release, send);
 }
 
 static uint16_t
@@ -321,9 +391,15 @@ _eg_attack(uint32_t ar, uint32_t d1r, uint32_t d2r)
 }
 
 static uint16_t
+_eg_release_krs(uint32_t krs, uint32_t dl, uint32_t rr)
+{
+	return (uint16_t)((krs << KRS_SHIFT) | (dl << DL_SHIFT) | rr);
+}
+
+static uint16_t
 _eg_release(uint32_t dl, uint32_t rr)
 {
-	return (uint16_t)((KRS_OFF << KRS_SHIFT) | (dl << DL_SHIFT) | rr);
+	return _eg_release_krs(KRS_OFF, dl, rr);
 }
 
 static void
@@ -406,11 +482,16 @@ _reference(void)
 	_ref_level = level;
 }
 
-// A window: every change of the monitor's bits, with the FRT's time from the window's start.
+// A window: every change of the monitor's bits, with the FRT's time from the window's start, which is a tick's
+// edge. It ends after `window` ticks, or at the first tick after `stop_changes` changes (0: never). The window kept is
+// the ticks counted and its FRT count the one at the last of them, so _samples() turns FRT ticks into samples by
+// whole ticks.
 static void
-_measure(result_t *result, uint32_t window)
+_measure(result_t *result, uint32_t window, uint32_t stop_changes)
 {
 	uint16_t last = SCSP_REG(SCSP_MONITOR) & MONITOR_BITS;
+	uint32_t frt_tick = 0;
+	uint32_t ticks = 0;
 
 	result->window = window;
 	result->start = last;
@@ -420,8 +501,15 @@ _measure(result_t *result, uint32_t window)
 
 	const uint32_t frt_start = _frt;
 
-	for (uint32_t ticks = 0; ticks < window; ) {
-		ticks += _tick_poll() ? 1 : 0;
+	while (ticks < window) {
+		if (_tick_poll()) {
+			ticks++;
+			frt_tick = _frt - frt_start;
+
+			if ((stop_changes != 0) && (result->changes >= stop_changes)) {
+				break;
+			}
+		}
 
 		const uint16_t value = SCSP_REG(SCSP_MONITOR) & MONITOR_BITS;
 
@@ -436,7 +524,8 @@ _measure(result_t *result, uint32_t window)
 		}
 	}
 
-	result->frt = _frt - frt_start;
+	result->window = ticks;
+	result->frt = frt_tick;
 }
 
 static void
@@ -482,7 +571,7 @@ _test(uint32_t seg, uint32_t rate)
 		_slot_key(TEST_SLOT, false);
 	}
 
-	_measure(&_results[seg][rate], _window(rate));
+	_measure(&_results[seg][rate], _window(rate), 0);
 
 	SLOT_REG(TEST_SLOT, SLOT_EG_RELEASE) = _eg_release(DL_LOUDEST, RATE_FASTEST);
 	_slot_key(TEST_SLOT, false);
@@ -741,6 +830,228 @@ _print_results(void)
 	printf("scsp_envelope: done\n");
 }
 
+// --- The KRS disc (scsp_envelope_krs, SCSP_ENVELOPE_KRS): how key rate scaling speeds a rate up with the pitch. A
+// release at RR 08H (a level every 16,384 samples with KRS off, 0.3.0) for each KRS of _krs_values at each OCT,
+// -8 to 7, with FNS's top bit 0 and 1; each test keeps the samples a level of the release takes. //? KRS 03H, 05H-07H
+// and 09H-0DH are not in it: the values in it show the rule, and they are what the run's 5 minutes allow.
+#define KRS_RR				0x08
+#define KRS_STOP_CHANGES		5	// the change into the release and 4 levels: 3 whole levels between them
+#define KRS_WINDOW			276	// 1.6 s: 3 levels and a phase at RR 08H unscaled
+#define KRS_GAP_TICKS			17	// 0.1 s of silence before each test
+#define KRS_COUNTDOWN_SECONDS		3
+#define OCT_COUNT			16	// OCT -8 to 7
+#define OCT_LOWEST			(-8)
+#define FNS_COUNT			2
+#define VERSION_KRS			"scsp_envelope_krs 0.4.1 (#202)"
+
+static const uint8_t _krs_values[] = { 0x0, 0x1, 0x2, 0x4, 0x8, 0xE, KRS_OFF };
+
+#define KRS_COUNT			(sizeof(_krs_values) / sizeof(_krs_values[0]))
+
+// FNS's top bit (p. 73: FNS is 10 bits): with it the key's pitch is half an octave up.
+static const uint16_t _krs_fns[FNS_COUNT] = { 0x000, 0x200 };
+
+static result_t _krs_results[KRS_COUNT][OCT_COUNT][FNS_COUNT];
+
+static void
+_krs_test(uint32_t k, uint32_t o, uint32_t f)
+{
+	_slot_set_pitch(TEST_SLOT, _pitch(OCT_LOWEST + (int32_t)o, _krs_fns[f]), _eg_attack(RATE_FASTEST, 0, 0),
+	    _eg_release_krs(_krs_values[k], DL_LOUDEST, KRS_RR), false);
+
+	_phase_set(PHASE_GAP);
+	_ticks_wait(KRS_GAP_TICKS);
+
+	_phase_set(PHASE_HOLD);
+	_slot_key(TEST_SLOT, true);
+	_ticks_wait(HOLD_TICKS);
+	_slot_key(TEST_SLOT, false);
+
+	_phase_set(PHASE_MEASURE);
+	_measure(&_krs_results[k][o][f], KRS_WINDOW, KRS_STOP_CHANGES);
+	_phase_set(PHASE_SCREEN);
+
+	SLOT_REG(TEST_SLOT, SLOT_EG_RELEASE) = _eg_release(DL_LOUDEST, RATE_FASTEST);
+}
+
+// Whether timer A stopped, and in which test and phase, on the screen's row `row`.
+static void
+_stall_show(uint32_t row)
+{
+	if (!_stalled) {
+		dbgio_printf("[%lu;1Htimer A: ticking", (unsigned long)row);
+		return;
+	}
+
+	const char *phase = (_stall_phase == PHASE_GAP) ? "gap" : (_stall_phase == PHASE_HOLD) ? "hold" :
+	    (_stall_phase == PHASE_MEASURE) ? "window" : "screen";
+
+	dbgio_printf("[%lu;1Htimer A STOPPED: test %lu, in its %s", (unsigned long)row,
+	    (unsigned long)(_stall_test + 1), phase);
+}
+
+static void
+_run_krs(void)
+{
+	for (uint32_t left = KRS_COUNTDOWN_SECONDS; left > 0; left--) {
+		dbgio_printf(CLEAR AT(2, 2) VERSION_KRS AT(4, 2) "starting in %lu s", (unsigned long)left);
+		_screen_show();
+		vdp2_tvmd_vblank_in_next_wait(60);
+	}
+
+	const uint8_t mask = cpu_intc_mask_get();
+
+	for (uint32_t k = 0; k < KRS_COUNT; k++) {
+		for (uint32_t o = 0; o < OCT_COUNT; o++) {
+			for (uint32_t f = 0; f < FNS_COUNT; f++) {
+				cpu_intc_mask_set(mask);
+				dbgio_printf(CLEAR AT(2, 2) VERSION_KRS AT(4, 2) "measuring: KRS %X OCT %+ld FNS %03X"
+				    AT(5, 2) "test %lu of %lu", (unsigned int)_krs_values[k],
+				    (long)(OCT_LOWEST + (int32_t)o), (unsigned int)_krs_fns[f],
+				    (unsigned long)(_test_index + 1), (unsigned long)(KRS_COUNT * OCT_COUNT * FNS_COUNT));
+				_stall_show(7);
+				_screen_show();
+				cpu_intc_mask_set(15);
+
+				_ticks_wait(1);
+				_krs_test(k, o, f);
+				_test_index++;
+			}
+		}
+	}
+
+	cpu_intc_mask_set(mask);
+}
+
+// The samples a release's level takes: from the first change to a level above 0 in the release to the last change
+// kept in it, over the levels between them; 0 when fewer than two such changes came.
+static uint32_t
+_krs_period(const result_t *result)
+{
+	int32_t first = POINT_NONE;
+	int32_t last = POINT_NONE;
+
+	for (uint32_t i = 0; i < _kept(result); i++) {
+		const uint16_t v = result->change[i].value;
+
+		if ((MONITOR_SEGMENT(v) == SEG_RELEASE) && (MONITOR_LEVEL(v) != 0)) {
+			first = (first == POINT_NONE) ? (int32_t)i : first;
+			last = (int32_t)i;
+		}
+	}
+
+	if ((first == POINT_NONE) || (last <= first)) {
+		return 0;
+	}
+
+	const uint32_t levels = MONITOR_LEVEL(result->change[last].value) - MONITOR_LEVEL(result->change[first].value);
+	const uint32_t span = _samples(result, result->change[last].frt) - _samples(result, result->change[first].frt);
+
+	return (levels == 0) ? 0 : (span + levels / 2) / levels;
+}
+
+static void
+_krs_cycles_range(uint32_t *low, uint32_t *high)
+{
+	*low = UINT32_MAX;
+	*high = 0;
+
+	for (uint32_t k = 0; k < KRS_COUNT; k++) {
+		for (uint32_t o = 0; o < OCT_COUNT; o++) {
+			for (uint32_t f = 0; f < FNS_COUNT; f++) {
+				const result_t *result = &_krs_results[k][o][f];
+
+				if (result->window == 0) {
+					continue;
+				}
+
+				const uint32_t c = _cycles_x1000(result);
+
+				*low = (c < *low) ? c : *low;
+				*high = (c > *high) ? c : *high;
+			}
+		}
+	}
+}
+
+static void
+_page_krs_summary(void)
+{
+	uint32_t low;
+	uint32_t high;
+
+	_krs_cycles_range(&low, &high);
+
+	dbgio_printf(CLEAR AT(1, 1) VERSION_KRS);
+	dbgio_printf(AT(3, 1) "cycles a sample: %lu.%03lu to %lu.%03lu", (unsigned long)(low / CYCLES_SCALE),
+	    (unsigned long)(low % CYCLES_SCALE), (unsigned long)(high / CYCLES_SCALE),
+	    (unsigned long)(high % CYCLES_SCALE));
+	dbgio_printf(AT(5, 1) "the samples a level of a release at");
+	dbgio_printf(AT(6, 1) "RR 08H takes (16384 with KRS off),");
+	dbgio_printf(AT(7, 1) "a page for each KRS, a row for each");
+	dbgio_printf(AT(8, 1) "OCT, with FNS's top bit 0 and 1;");
+	dbgio_printf(AT(9, 1) "- where fewer than 2 levels came.");
+	_stall_show(11);
+}
+
+static void
+_page_krs(uint32_t k)
+{
+	dbgio_printf(CLEAR AT(1, 1) "KRS %X: samples a level, RR 08H", (unsigned int)_krs_values[k]);
+	dbgio_printf(AT(3, 1) "OCT   FNS 000   FNS 200");
+
+	for (uint32_t o = 0; o < OCT_COUNT; o++) {
+		char cells[FNS_COUNT][CELL_SIZE];
+
+		for (uint32_t f = 0; f < FNS_COUNT; f++) {
+			const uint32_t period = _krs_period(&_krs_results[k][o][f]);
+
+			if (period == 0) {
+				snprintf(cells[f], CELL_SIZE, "     -");
+			} else {
+				snprintf(cells[f], CELL_SIZE, "%6lu", (unsigned long)period);
+			}
+		}
+
+		dbgio_printf("\x1b[%lu;1H%+3ld    %s    %s", (unsigned long)(4 + o), (long)(OCT_LOWEST + (int32_t)o),
+		    cells[0], cells[1]);
+	}
+}
+
+static void
+_print_krs(void)
+{
+	for (uint32_t k = 0; k < KRS_COUNT; k++) {
+		for (uint32_t o = 0; o < OCT_COUNT; o++) {
+			for (uint32_t f = 0; f < FNS_COUNT; f++) {
+				const result_t *result = &_krs_results[k][o][f];
+
+				printf("scsp_envelope_krs: krs %X oct %+ld fns %03X period %lu ticks %lu frt %lu changes %u",
+				    (unsigned int)_krs_values[k], (long)(OCT_LOWEST + (int32_t)o), (unsigned int)_krs_fns[f],
+				    (unsigned long)_krs_period(result), (unsigned long)result->window,
+				    (unsigned long)result->frt, (unsigned int)result->changes);
+
+				for (uint32_t i = 0; i < _kept(result); i++) {
+					printf(" %lu:%02X", (unsigned long)_samples(result, result->change[i].frt),
+					    (unsigned int)result->change[i].value);
+				}
+
+				printf("\n");
+			}
+		}
+	}
+
+	printf("scsp_envelope_krs: done\n");
+}
+
+// The KRS disc is the same program with SCSP_ENVELOPE_KRS: both schedules are compiled, so neither's functions go
+// unused, and the one not run is left out by the compiler.
+#ifdef SCSP_ENVELOPE_KRS
+#define KRS_DISC			true
+#else
+#define KRS_DISC			false
+#endif
+
 void
 main(void)
 {
@@ -755,14 +1066,25 @@ main(void)
 	_frt_last = cpu_frt_count_get();
 	_scsp_init();
 
-	_run();
-	_print_results();
+	if (KRS_DISC) {
+		_run_krs();
+		_print_krs();
+	} else {
+		_run();
+		_print_results();
+	}
 
 	const uint32_t segment_pages = SEG_COUNT * (RATE_COUNT / RATES_A_PAGE);
-	const uint32_t pages = 1 + segment_pages + CURVE_COUNT / CURVES_A_PAGE;
+	const uint32_t pages = KRS_DISC ? (1 + KRS_COUNT) : (1 + segment_pages + CURVE_COUNT / CURVES_A_PAGE);
 
 	for (uint32_t page = 0; true; page = (page + 1) % pages) {
-		if (page == 0) {
+		if (KRS_DISC) {
+			if (page == 0) {
+				_page_krs_summary();
+			} else {
+				_page_krs(page - 1);
+			}
+		} else if (page == 0) {
 			_page_summary();
 		} else if (page <= segment_pages) {
 			_page_segment((page - 1) / 2, ((page - 1) % 2) * RATES_A_PAGE);

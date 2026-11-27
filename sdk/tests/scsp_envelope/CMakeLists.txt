@@ -2,7 +2,7 @@
 # Description:  The SCSP envelope's project (#202): an SH-2 program that plays every AR, D1R, D2R and RR value on
 #               slot 0, counts the SCSP's samples and records the monitor word's low bits, for a console's screen, its
 #               audio output and stdout.
-# Version:      0.1.0
+# Version:      0.2.0
 # Created:      26-11-2026
 # Modified:     26-11-2026
 # Author:       Sebastian Toyos
@@ -31,3 +31,11 @@ saturn_add_disc(scsp_envelope_quick
 	IP_TITLE "SATURN-FULLSET SCSP ENVELOPE Q"
 )
 target_compile_definitions(scsp_envelope_quick PRIVATE SCSP_ENVELOPE_QUICK)
+
+# Key rate scaling (#202): a release at RR 08H for KRS 0, 1, 2, 4, 8, E and F at each OCT, with FNS's top bit 0 and 1
+# (main.c, SCSP_ENVELOPE_KRS); about 5 minutes, then a page for each KRS.
+saturn_add_disc(scsp_envelope_krs
+	SOURCES main.c
+	IP_TITLE "SATURN-FULLSET SCSP KRS"
+)
+target_compile_definitions(scsp_envelope_krs PRIVATE SCSP_ENVELOPE_KRS)

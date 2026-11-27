@@ -4,9 +4,9 @@
  *                  into the key ons and key offs the 68000's driver plays, each note's zone, pitch, level and place
  *                  worked out, and each a voice (song_build.c). song.c lays the result out as the song image
  *                  (scsp/song.h).
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      25-11-2026
- *    Modified:     25-11-2026
+ *    Modified:     26-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -33,6 +33,8 @@ typedef struct {
 	uint16_t lsa, lea;	// the slot's LSA and LEA, in points from the zone's first
 	uint16_t control;	// the slot's $00 bits the zone sets: LPCTL (bits 6-5) and PCM8B (bit 4, 0: the .sf2's
 				// points are 16-bit)
+	uint16_t eg_attack;	// the slot's $08 word: D1R and AR from the .sf2's decay and attack (#202)
+	uint16_t eg_release;	// the slot's $0A word: KRS off, DL from the sustain, RR from the release
 } SongZone;
 
 // A key on or off, or a change of a sounding voice's pitch or level (#203), in time order.

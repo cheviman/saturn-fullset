@@ -4,9 +4,9 @@ Name:         sound_stream_analysis.py
 Description:  The analysis of #175's sound test: it checks the emulator's output against the LCG samples
               the program generated and the SCSP's rate, and checks the sound RAM for the samples'
               presence.
-Version:      0.1.0
+Version:      0.2.0
 Created:      23-11-2026
-Modified:     23-11-2026
+Modified:     26-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #175): the test plays a sample longer than a slot's capacity through a
@@ -41,11 +41,10 @@ RESIDUAL_MAX = 0.01  # #106's: a right fit's relative residual.
 GAIN_TOL = 0.01  # A block's gain against the whole play's, relative.
 SILENCE = 1e-6  # #106's is_silent threshold.
 ONSET_SEARCH = 4  # Output samples either side of the first sound where the onset is searched.
-# The key on's attack: the native's slot gives its first output sample at the attack's start, silent, and the next
-# at the full level with AR 0x1F (emu/src/scsp/scsp.cpp, _keyOn: the envelope starts at the attack's beginning).
-# The blocks' fit leaves out the play's first ATTACK outputs, a margin over that one, and checks them no louder
-# than the model. //? The console's attack at AR 0x1F is not measured (#1-#3).
-ATTACK = 8
+# The key on's attack: at AR 0x1F the console's attack starts 60 dB down (280H) and reaches the full level 20
+# samples after the key on (docs/decisions.md, 26-11-2026, #202), and the native follows it. The blocks' fit leaves
+# out the play's first ATTACK outputs, a margin over that, and checks them no louder than the model.
+ATTACK = 24
 # The outputs a straight play's last sample may still sound for after the floor model's end (check_channel's tail):
 # the last sample's own length at the slowest step the test uses, 1 / 0.625, rounded up.
 TAIL_STRAIGHT = 2

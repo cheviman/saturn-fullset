@@ -3,9 +3,9 @@
  *    Description:  satasset's song format (#107): a .mid and its .sf2 into a song image for Janus's 68000 sound
  *                  driver (scsp/song.h), as a C array a program loads with scsp_sound_song_load(); song_build.c
  *                  works the notes out, smf.c and sf2.c read the files.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      25-11-2026
- *    Modified:     25-11-2026
+ *    Modified:     26-11-2026
  *    Author:       Sebastian Toyos
  *
  *    Usage: satasset song <input.mid> <output.c> <output.h> <symbol> --soundfont <file.sf2> --driver <driver.bin>
@@ -35,11 +35,6 @@
 
 // The SCSP's output rate (ST-077-R2 p. 10, p. 73 Figure 4.51).
 #define SCSP_RATE 44100
-// The envelope's attack and release: AR and RR 0x1F, the fastest, as Janus's driver plays a sample
-// (ST-077-R2 p. 40-42). //? The .sf2's volume envelope isn't carried: the manual gives no time for the SCSP's rates
-// (#202).
-#define SONG_EG_ATTACK 0x001F
-#define SONG_EG_RELEASE 0x001F
 #define VALUES_PER_LINE 16
 #define SYMBOL_MAX 256
 
@@ -266,8 +261,8 @@ song_image(const Song *song, const Sf2 *sf2, uint8_t **image, uint32_t *size)
 		be16(zp + SCSP_SONG_Z_CONTROL, z->control);
 		be16(zp + SCSP_SONG_Z_LSA, z->lsa);
 		be16(zp + SCSP_SONG_Z_LEA, z->lea);
-		be16(zp + SCSP_SONG_Z_EG_ATTACK, SONG_EG_ATTACK);
-		be16(zp + SCSP_SONG_Z_EG_RELEASE, SONG_EG_RELEASE);
+		be16(zp + SCSP_SONG_Z_EG_ATTACK, z->eg_attack);
+		be16(zp + SCSP_SONG_Z_EG_RELEASE, z->eg_release);
 	}
 
 	uint8_t *ep = img + events_off;
