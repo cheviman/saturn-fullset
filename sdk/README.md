@@ -473,8 +473,16 @@ Since #48 a program's own specs and script need what Janus's give a program (#18
   `janus-main.specs`' `*lib:` has it, in the specs' `*lib:` (or a script's `GROUP`).
 - **GCC's start files** around Janus's: `crt0 crti crtbegin init` first and `crtend crtn` last, as
   `janus-main.specs`' `*startfile:` and `*endfile:` have them (`init` calls `_init` and `_fini`, which `crti`
-  gives). `crti`'s `_init` makes ld build a GOT: the script places `*(.got.plt) *(.got)` with its data, as
-  `janus.x` does, or ld places it as an orphan where its memory region starts.
+  gives). `crti`'s `_init` makes ld build a GOT: the script places it with its data, `INCLUDE
+  ldscripts/janus-got.x` inside the output section that holds `.data`, after its input sections, as `janus.x`
+  does, or ld places it as an orphan where its memory region starts (#206).
+- **exit's atexit functions**: `INCLUDE ldscripts/janus-exit.x` inside an output section that loads with the
+  program (`janus.x`'s `.rodata`), which keeps picolibc's `.fini_array_onexit` between `___fini_array_start` and
+  `___fini_array_end`, the array `exit` walks (#206). Without it the program links and says nothing, and `exit`
+  runs no atexit function, `_fini` among them, so no global destructor either: `--gc-sections` drops the entry.
+- **The unwinder's tables**, for the throws inside libsupc++ and libstdc++ (nothrow `new` catches its own
+  `bad_alloc`): `INCLUDE ldscripts/janus-eh.x` at `SECTIONS` level after the read-only data, which places
+  `.eh_frame` (kept) and `.gcc_except_table` (#206).
 - **The thread-local layout**, from two fragments in `ldscripts/`, as `janus.x` takes it: `INCLUDE
   ldscripts/janus-tls.x` after the data and before the output section that holds `.bss` (picolibc's template,
   `.tdata` and `.tbss`, and its symbols), and `INCLUDE ldscripts/janus-tls-blocks.x` inside that section, after
@@ -493,8 +501,11 @@ Since #48 a program's own specs and script need what Janus's give a program (#18
   -Wl,--defsym=___slave_stack=0x06001E00 -Wl,--defsym=___slave_stack_end=0x06000E00`. Without the two ends
   the link fails, ld naming them from `cpu_ubc.c`.
 
-What else `janus.x` places for picolibc and the C++ runtime (exit's atexit array, the unwinder's tables) has
-no fragment yet (#206). `tests/examples.py` ports libyaul-examples' netlink-template and overlay this way.
+`tests/examples.py` ports libyaul-examples' netlink-template and overlay this way.
+[`tests/cxx_runtime.py`](tests/cxx_runtime.py) links its C++ program with a script of its own too, `janus.x`'s
+text with its fragments, which must write what `janus.x`'s program writes (its destructors run from `_fini` at
+`exit`, its nothrow `new` catches), and the same script without `janus-exit.x`, its control, whose master must stop
+after `main returns` (#206).
 The check, [`tests/program_specs.py`](tests/program_specs.py), reads each map against its script, the
 thread-local blocks of a script of the program's own inside its `.bss`, and links a control without the two
 INCLUDEs, which must fail naming those symbols; with `--gdbstub` it also builds libyaul-gdbstub to its

@@ -2,10 +2,12 @@
 """
 Name:         cxx_runtime.py
 Description:  The C++ runtime test (#48, step 4) on the native emulator: runs the test disc and its control with
-              --sci-out and compares what each CPU wrote with what main.cxx must write.
-Version:      0.1.0
+              --sci-out and compares what each CPU wrote with what main.cxx must write; and the same program
+              linked with a script of its own that takes Janus's fragments, and that script without
+              janus-exit.x, whose exit runs no atexit function (#206).
+Version:      0.2.0
 Created:      24-11-2026
-Modified:     26-11-2026
+Modified:     27-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #48, step 4): the expected text comes from the standard and GCC's manual as
@@ -74,9 +76,18 @@ MASTER_CONTROL = (
 
 SLAVE = b"pure virtual: calling\nterminate\n"
 
+# #206: cxx_runtime_noexit's script has Janus's fragments but janus-exit.x: exit runs no atexit function, so _fini,
+# which __sys_init registers with one, never runs, and neither do ~Global and the destructor it would call.
+MASTER_NOEXIT_TAIL = b"~Global 42\ndestructor\n"
+assert MASTER.endswith(MASTER_NOEXIT_TAIL)
+MASTER_NOEXIT = MASTER[:-len(MASTER_NOEXIT_TAIL)]
+
 EXPECTED = {
 	"cxx_runtime.cue": (MASTER, SLAVE),
 	"cxx_runtime_control.cue": (MASTER_CONTROL, SLAVE),
+	# A script of its own with Janus's fragments writes what janus.x's program writes (#206).
+	"cxx_runtime_own.cue": (MASTER, SLAVE),
+	"cxx_runtime_noexit.cue": (MASTER_NOEXIT, SLAVE),
 }
 
 
@@ -106,7 +117,7 @@ def check_cpu(lines, disc, cpu, expected):
 def main():
 	parser = argparse.ArgumentParser(description="The C++ runtime test (#48, step 4) on the native emulator.")
 	parser.add_argument("reference", nargs="?", help="the reference build of the sdk (its CMakeCache.txt)")
-	parser.add_argument("--discs", metavar="DIR", help="take cxx_runtime.cue and cxx_runtime_control.cue from DIR and build nothing")
+	parser.add_argument("--discs", metavar="DIR", help="take the four discs EXPECTED names from DIR and build nothing")
 	parser.add_argument("--keep", metavar="FOLDER", help="run in this folder and keep it")
 	framecheck.add_emulator_args(parser)
 	args = parser.parse_args()
@@ -134,7 +145,7 @@ def main():
 		discs = {}
 		if args.discs:
 			dirs = Path(args.discs).resolve()
-			for name in ("cxx_runtime.cue", "cxx_runtime_control.cue"):
+			for name in EXPECTED:
 				p = dirs / name
 				if not p.is_file():
 					print(f"FAIL: {p} not found")
@@ -172,7 +183,7 @@ def main():
 					print(buildlog.command_failure(cmd, r))
 					return 1
 
-			for name in ("cxx_runtime.cue", "cxx_runtime_control.cue"):
+			for name in EXPECTED:
 				p = base / "build" / name
 				if not p.is_file():
 					print(f"FAIL: {p} was not built")
@@ -209,7 +220,7 @@ def main():
 
 		if failed:
 			return 1
-		print("cxx_runtime: the constructors, new and delete, <vector>, <string>, the destructors and terminate behave as the standard says, and the control's constructors don't run")
+		print("cxx_runtime: the constructors, new and delete, <vector>, <string>, the destructors and terminate behave as the standard says, and the control's constructors don't run; a script of its own with Janus's fragments writes the same, and without janus-exit.x exit runs no atexit function (#206)")
 		return 0
 	finally:
 		if not keep:
