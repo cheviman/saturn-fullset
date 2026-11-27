@@ -1,0 +1,91 @@
+/**
+ *    Name:         loops.sx
+ *    Description:  The bus timing disc's kernels (#117): a fixed frame around 8 accesses (or one, or NOPs), whose
+ *                  states with no wait come from the SH7604 manual, so what an area adds is what is left.
+ *    Version:      0.1.0
+ *    Created:      27-11-2026
+ *    Modified:     27-11-2026
+ *    Author:       Sebastian Toyos
+ */
+
+#include "bus_timing_test.h"
+
+/* Each is void f(uint32_t iterations, volatile void *addr): the count in R4 (at least 1), the address in R5. The
+ * frame is DT R4 at the top and BF/S with a NOP in its slot at the bottom (BT_FRAME_STATES). Each starts on a cache
+ * line (.align 4: 16 bytes) so its loop is the same lines on every run. A read's destination register rotates over
+ * R0-R3 and nothing reads it, so no load waits for another (the SH7604 manual's load-use stall needs a use). */
+
+	.text
+
+	.macro	KERNEL_BEGIN name
+	.align	4
+	.global	_\name
+_\name:
+1:	dt	r4
+	.endm
+
+	.macro	KERNEL_END
+	bf/s	1b
+	nop
+	rts
+	nop
+	.endm
+
+	.macro	READS op
+	.irp	reg, r0, r1, r2, r3, r0, r1, r2, r3
+	\op	@r5,\reg
+	.endr
+	.endm
+
+	.macro	WRITES op
+	.rept	BT_K_ACCESSES
+	\op	r0,@r5
+	.endr
+	.endm
+
+	KERNEL_BEGIN bt_kernel_nops
+	.rept	BT_K_ACCESSES
+	nop
+	.endr
+	KERNEL_END
+
+	KERNEL_BEGIN bt_kernel_read_b
+	READS	mov.b
+	KERNEL_END
+
+	KERNEL_BEGIN bt_kernel_read_w
+	READS	mov.w
+	KERNEL_END
+
+	KERNEL_BEGIN bt_kernel_read_l
+	READS	mov.l
+	KERNEL_END
+
+	KERNEL_BEGIN bt_kernel_write_b
+	WRITES	mov.b
+	KERNEL_END
+
+	KERNEL_BEGIN bt_kernel_write_w
+	WRITES	mov.w
+	KERNEL_END
+
+	KERNEL_BEGIN bt_kernel_write_l
+	WRITES	mov.l
+	KERNEL_END
+
+	/* One write, then BT_K_SPACED_NOPS NOPs before the next: what a write costs when the bus has time to take it. */
+	KERNEL_BEGIN bt_kernel_write_l_spaced
+	mov.l	r0,@r5
+	.rept	BT_K_SPACED_NOPS
+	nop
+	.endr
+	KERNEL_END
+
+	/* Reads a line apart, through the cache: each one a miss and a line fill once the sweep is past what the cache
+	 * holds (4 KB, SH7604 manual 8.1). R5 moves on 8 lines an iteration. */
+	KERNEL_BEGIN bt_kernel_read_l_stride
+	.rept	BT_K_ACCESSES
+	mov.l	@r5,r0
+	add	#BT_K_STRIDE,r5
+	.endr
+	KERNEL_END
