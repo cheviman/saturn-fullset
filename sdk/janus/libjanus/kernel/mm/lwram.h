@@ -31,8 +31,9 @@ __BEGIN_DECLS
 //
 // When a CPU's stack top is in low work RAM (IP_MASTER_STACK_ADDR or IP_SLAVE_STACK_ADDR there, as the cJSON
 // discs put the master's, #194), there is no heap: the pool's headers would be written over the stack, so every
-// call gives NULL and lwram_heap_present gives false. //? How much of low work RAM such a stack takes, and so
-// whether a heap could share it, is #194's.
+// call gives NULL and lwram_heap_present gives false. Since #194 the stack's size is known
+// (IP_MASTER_STACK_SIZE, IP_SLAVE_STACK_SIZE; cpu_dual_master_stack_end_get), so a heap could take what is below
+// the stack's end: not made yet (#218).
 //
 // Like malloc's, the heap has no lock: one CPU calls it at a time. A block's address is in the cached partition;
 // the other CPU reads what this one wrote through LWRAM_UNCACHED's, since an SH-2's cache doesn't see the other

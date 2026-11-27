@@ -59,3 +59,65 @@ MACRO_EXCEPTION_TRAMPOLINE ___exception_illegal_instruction "Illegal instruction
 MACRO_EXCEPTION_TRAMPOLINE ___exception_illegal_slot "Illegal slot"
 MACRO_EXCEPTION_TRAMPOLINE ___exception_cpu_address_error "CPU address error"
 MACRO_EXCEPTION_TRAMPOLINE ___exception_dma_address_error "DMA address error"
+
+/* The user break (vector 12): the stack guard's (cpu_ubc.c, #194). Unlike the trampolines above it does
+ * not build its frame where R15 is: when the guard asked for the break, R15 is in the stack's last 256
+ * bytes or past them. One longword goes there, R0's, under the PC and SR the CPU stacked; the registers
+ * are then written as a cpu_registers_t at the stack's own top, which nothing will return to, and R15
+ * moves there before C is called. Interrupts are already masked: accepting a user break sets SR's mask
+ * to 15 (SH7604 hardware manual, 5.2.2, p. 82).
+ *
+ * cpu_registers_t from its lowest address: sp, r0-r14, macl, mach, vbr, gbr, pr, pc, sr: 23 longwords,
+ * so the PC is 84 bytes in and SR 88 */
+.macro MACRO_USER_BREAK_TRAMPOLINE symbol:req stack:req
+.align 4
+.global \symbol
+.type \symbol, @function
+
+\symbol:
+        mov.l r0, @-r15
+        mov.l 1f, r0            /* The stack's top */
+        add #-8, r0             /* Room for SR and PC, copied below */
+        sts.l pr, @-r0
+        stc.l gbr, @-r0
+        stc.l vbr, @-r0
+        sts.l mach, @-r0
+        sts.l macl, @-r0
+        mov.l r14, @-r0
+        mov.l r13, @-r0
+        mov.l r12, @-r0
+        mov.l r11, @-r0
+        mov.l r10, @-r0
+        mov.l r9, @-r0
+        mov.l r8, @-r0
+        mov.l r7, @-r0
+        mov.l r6, @-r0
+        mov.l r5, @-r0
+        mov.l r4, @-r0
+        mov.l r3, @-r0
+        mov.l r2, @-r0
+        mov.l r1, @-r0
+        mov.l @r15, r1          /* R0 as it was */
+        mov.l r1, @-r0
+        mov r15, r1
+        add #12, r1             /* R15 before the break: past R0, PC and SR */
+        mov.l r1, @-r0
+        mov.l @(4, r15), r1     /* The PC the CPU stacked */
+        mov.l @(8, r15), r2     /* The SR */
+        mov r0, r3
+        add #84, r3
+        mov.l r1, @r3
+        mov.l r2, @(4, r3)
+        mov.l 2f, r1
+        mov r0, r15
+        jsr @r1
+        mov r0, r4
+
+.align 4
+
+1: .long \stack
+2: .long ___exception_user_break
+.endm
+
+MACRO_USER_BREAK_TRAMPOLINE ___exception_user_break_master ___master_stack
+MACRO_USER_BREAK_TRAMPOLINE ___exception_user_break_slave ___slave_stack
