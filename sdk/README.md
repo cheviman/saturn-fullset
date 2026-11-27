@@ -475,7 +475,7 @@ Since #48 a program's own specs and script need what Janus's give a program (#18
 
 - **The libraries**, picolibc with libjanus: `--start-group -ljanus -lc -lm -lgcc --end-group`, as
   `janus-main.specs`' `*lib:` has it, in the specs' `*lib:` (or a script's `GROUP`).
-- **GCC's start files** around Janus's: `crt0 crti crtbegin init` first and `crtend crtn` last, as
+- **GCC's start files** around Janus's: `janus-crt0 crti crtbegin init` first and `crtend crtn` last, as
   `janus-main.specs`' `*startfile:` and `*endfile:` have them (`init` calls `_init` and `_fini`, which `crti`
   gives). `crti`'s `_init` makes ld build a GOT: the script places it with its data, `INCLUDE
   ldscripts/janus-got.x` inside the output section that holds `.data`, after its input sections, as `janus.x`
@@ -876,7 +876,7 @@ python3 sdk/tests/stdio.py build/sdk
 ```
 
 A program starts and ends through GCC's own start files (#48): `crti.o`, `crtbegin.o`, `crtend.o` and `crtn.o`
-around Janus's `crt0.o` and `init.o` (`janus-main.specs`). `__sys_init` calls `_init`, which registers the
+around Janus's `janus-crt0.o` and `init.o` (`janus-main.specs`). `__sys_init` calls `_init`, which registers the
 unwinder's tables and runs the constructors, C's `constructor` functions and C++'s static objects alike, in
 GCC's order (by priority, then the default ones); `exit`, or returning from `main`, runs the `atexit`
 functions and then `_fini`, the `.dtors` (C++'s global objects' destructors, with `-fno-use-cxa-atexit`, and
@@ -1060,6 +1060,16 @@ The check that an install builds what the repository builds:
 
 ```
 python3 sdk/tests/new_project.py <folder> build/sdk/samples/hello
+```
+
+And that an install into the toolchain's own folder overwrites none of the toolchain's files, and that a
+program of picolibc alone (`-specs=picolibc.specs`) still starts there with picolibc's `crt0.o`, not Janus's
+`janus-crt0.o` (#191). It installs into a copy of the build's toolchain; its control puts Janus's start file
+over picolibc's, as every install did before #191, and must fail naming `sh2eb-elf/lib/crt0.o`:
+
+```
+python3 sdk/tests/install_collision.py build/sdk
+python3 sdk/tests/install_collision.py build/sdk --control crt0
 ```
 
 And that a project outside `sdk/` that adds it with `add_subdirectory` builds it too, configured as the
