@@ -600,9 +600,12 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   after it and into VDP1 VRAM after the pool's tables, and draw on. `assert` can only print its
   expression, so `__light_gst_pool_overrun` (`light.c`) formats "light_gst_set's pool: N Gouraud tables
   asked, M held" and calls `_assert` itself, under `DEBUG` as an assert is (libmic3d keeps it in
-  Release, #103). Read from the code, not run (#148): lighting turned on before any `light_gst_set` stops on
-  it too, "1 asked, 0 held" (`__light_init` sets an empty pool), where it used to write through a null
-  pointer.
+  Release, #103). Lighting turned on with no `light_gst_set` call stops on it too (27-11-2026, #148,
+  measured on the native emulator): `mic3d_pool2` lights light case 2 with the empty pool `__light_init`
+  sets and stops at its first lit face on "1 Gouraud tables asked, 0 held", none of the 24 tables the
+  program filled written (before #144 it wrote that table through a null pointer: read from the code, that
+  tree not run); `mic3d_pool1`, the same disc with `light_gst_set` called, passes with no assert, and
+  checked as the unset case `mic3d_pool1` fails (no assert) and so does `mic3d_pool0` ("7 asked, 6 held").
 
 - **The model viewer turns the model, not the camera, and a press is one step** (21-11-2026, #86). The
   D-pad turns the model about Y and X by whole angle_t steps, kept as integers and the world matrix built
