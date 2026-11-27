@@ -432,7 +432,7 @@ function(_saturn_program caller name)
 	# Janus's linker scripts too (#188): janus.specs' -T ldscripts/janus.x and the fragments janus.x and a
 	# program's own script INCLUDE. Without them a changed janus.x or janus-tls.x linked nothing again (measured:
 	# every .elf older than the scripts after a build).
-	set(_stage_scripts janus.x janus-c++.x janus-tls.x janus-tls-blocks.x)
+	set(_stage_scripts janus.x janus-c++.x janus-tls.x janus-tls-blocks.x janus-exit.x janus-eh.x janus-got.x)
 	list(TRANSFORM _stage_scripts PREPEND "${SATURN_JANUS_STAGE}/lib/ldscripts/")
 	set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS ${_stage_scripts})
 	# And the specs the link reads (#192): janus.specs (its link spec names janus.x), janus-main.specs (the start

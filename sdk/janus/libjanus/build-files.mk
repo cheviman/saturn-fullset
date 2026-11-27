@@ -25,6 +25,9 @@ LDSCRIPTS:= \
 	common/ldscripts/janus-c++.x \
 	common/ldscripts/janus-tls.x \
 	common/ldscripts/janus-tls-blocks.x \
+	common/ldscripts/janus-exit.x \
+	common/ldscripts/janus-eh.x \
+	common/ldscripts/janus-got.x \
 	common/ldscripts/ip.x
 
 SPECS:= \
