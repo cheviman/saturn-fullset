@@ -6,10 +6,11 @@ Description:  Builds sdk/tests/song, runs the four discs it makes in the native 
               audio: the notes come out at their times, pitches, levels, places, loops and samples, the tempo set
               while the song plays scales the times after it, and the tracks turned off have their notes keyed off;
               and what changes a sounding note (#203): track 5's pitch bends, sustain pedal, fade and pan reach the
-              slots of the notes they change, and nothing else does.
-Version:      0.2.0
+              slots of the notes they change, in their releases too (#208: the bell bent and faded in its 2 s
+              release), and nothing else does.
+Version:      0.3.0
 Created:      25-11-2026
-Modified:     26-11-2026
+Modified:     27-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #107): the test plays a song through the SCSP's slots. The reference is external:
@@ -280,6 +281,12 @@ def main():
 					note["off_time"] = {67: 185220, 71: 194040}[note["key"]]
 			controls.append(("as-written against a reference without the pedal",
 				song_analysis.analyse(1, ref11, song_analysis.parse_keys(runs[1][0]), runs[1][1], runs[1][2], (runs[1][3], runs[1][4]))))
+			# The rule before #208: a change reaches a note only while it is keyed on, so none at or after its note's end
+			# (the bell's bends and fades in its release among them) and the run's are changes nobody asked for.
+			ref12 = copy.deepcopy(ref)
+			ref12["changes"] = [c for c in ref12["changes"] if c["tick"] < c["note"]["off_tick"]]
+			controls.append(("as-written against the rule before #208 (no change in a release)",
+				song_analysis.analyse(1, ref12, song_analysis.parse_keys(runs[1][0]), runs[1][1], runs[1][2], (runs[1][3], runs[1][4]))))
 
 			for name, fails in controls:
 				if fails:

@@ -3,11 +3,11 @@
  *    Description:  satasset's song format, its conversion (#107): a .mid and its .sf2 into the key ons and key offs
  *                  Janus's 68000 driver plays, each note's zones, pitch, level and place worked out and each (note,
  *                  zone) a voice; and what changes a note while it sounds (#203): pitch bends, volume, expression
- *                  and pan as PITCH and LEVEL events, the sustain pedal as a later key off. song.c lays the result
- *                  out as the song image (scsp/song.h).
- *    Version:      0.3.0
+ *                  and pan as PITCH and LEVEL events, the sustain pedal as a later key off, each change reaching a
+ *                  note's release too (#208). song.c lays the result out as the song image (scsp/song.h).
+ *    Version:      0.4.0
  *    Created:      25-11-2026
- *    Modified:     26-11-2026
+ *    Modified:     27-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The rules are the song format's (docs/decisions.md), and sdk/tests/song_reference.py states them again from the
@@ -107,6 +107,8 @@ static const uint32_t eg_attack_samples[EG_RATE_FASTEST + 1] = {
 #define EG_KRS_OFF			0xF
 #define EG_DL_SHIFT			5
 #define EG_DL_MAX			0x1F
+// RR, the release's rate: $0A bits 4-0 (ST-077-R2 p. 41).
+#define EG_RR_MASK			0x1F
 // DL is the attenuation's top 5 bits: a step of it is 32 of the attenuation's. //? The attenuation's dB a step isn't
 // measured: it is taken as a quarter of TL's (TL's 8 bits over the attenuation's 10, as one scale), so a DL step is
 // 8 TL steps, 8 * 6.02 / 16 = 3.01 dB, 30.1 centibels.
@@ -128,6 +130,7 @@ typedef struct {
 	Sf2Zone src;		// the .sf2's zone, which a change works the pitch and level out from again
 	uint32_t note;		// the note it belongs to
 	int ended;		// its note ended: released, and the pedal up
+	double release;		// samples from its key off to its release's end (#208): a whole fall at its zone's RR
 	int stolen;
 } Entry;
 
@@ -147,8 +150,8 @@ typedef struct {
 } Change;
 
 // An edge's kind, in the order edges at the same time are taken: the key offs, then the key ons, then the changes,
-// which reach only an entry still keyed on then. So a change at the time its note ends doesn't reach it: the release
-// is the fastest (#202), so it would not be heard, and a voice another note takes then is not changed.
+// which reach an entry while its voice still sounds it, its release included (#208). So a change at the time its note
+// ends reaches its release, and a voice another note takes at that time is not changed for the note it took it from.
 enum { EDGE_OFF, EDGE_ON, EDGE_CHANGE };
 
 typedef struct {
@@ -367,9 +370,9 @@ bend_cents(int bend, int semitones, int cents)
 	return (double)(bend - BEND_CENTRE) * (semitones * CENTS_SEMITONE + cents) / BEND_CENTRE;
 }
 
-// The channel's change at time t (#203): every entry of it still sounding gets the pitch (op SCSP_SONG_OP_PITCH, with
-// bend cents) or the level (SCSP_SONG_OP_LEVEL, with volume, expression and pan) the channel gives it now, as a
-// change when that differs from the entry's own. Returns 1 when out of memory.
+// The channel's change at time t (#203): every entry of it still sounding, its release included (#208), gets the pitch
+// (op SCSP_SONG_OP_PITCH, with bend cents) or the level (SCSP_SONG_OP_LEVEL, with volume, expression and pan) the
+// channel gives it now, as a change when that differs from the entry's own. Returns 1 when out of memory.
 static int
 changes_add(Entry *entries, size_t entry_n, uint8_t channel, uint32_t t, uint8_t op, double bend, int volume,
 	int expression, int pan, Change **changes, size_t *change_n, size_t *change_cap)
@@ -377,7 +380,7 @@ changes_add(Entry *entries, size_t entry_n, uint8_t channel, uint32_t t, uint8_t
 	uint32_t clamped = 0;	// counted at the key on: a bend past OCT's range plays at its end too
 	for (size_t i = 0; i < entry_n; i++) {
 		Entry *en = &entries[i];
-		if (en->ended || en->channel != channel) {
+		if (en->channel != channel || (en->ended && (double)t >= en->off + en->release)) {
 			continue;
 		}
 		const uint16_t now = (op == SCSP_SONG_OP_PITCH) ? pitch_word(&en->src, bend, &clamped)
@@ -578,6 +581,11 @@ song_build(const char *mid_path, const Smf *smf, const Sf2 *sf2, Song *song)
 				en->off = 0;
 				en->ended = 0;
 				en->stolen = 0;
+				// The release ends at the latest a whole fall at RR after the key off: from the loudest, as a key
+				// off past the sustain at DL 0 finds it. //? A key off in the attack, the decay or above DL 0 finds
+				// the attenuation higher, and the release ends sooner: the changes after that write a silent slot,
+				// which costs events and nothing else. The attack's levels from 19H up aren't known (decisions.md).
+				en->release = EG_STEPS * eg_step_samples(song->zones[zi].eg_release & EG_RR_MASK);
 				en->track = e->track;
 				en->channel = c;
 				en->zone = (uint16_t)zi;
@@ -651,8 +659,10 @@ song_build(const char *mid_path, const Smf *smf, const Sf2 *sf2, Song *song)
 	qsort(edges, edge_n, sizeof(Edge), edge_compare);
 
 	// The voices: a key on takes the free voice released longest ago, a new voice when none is free, and past
-	// SCSP_SONG_VOICES_MAX the voice whose key on came first (its note's key off is then dropped).
-	long holder[SCSP_SONG_VOICES_MAX];	// the entry a voice sounds, or -1
+	// SCSP_SONG_VOICES_MAX the voice whose key on came first (its note's key off is then dropped). A voice released
+	// is free, its release still sounding or not: the release goes on until another key on takes the voice.
+	long holder[SCSP_SONG_VOICES_MAX];	// the entry a voice holds keyed on, or -1
+	long sounder[SCSP_SONG_VOICES_MAX];	// the entry a voice sounds, its release included (#208): the last keyed on
 	uint32_t keyed[SCSP_SONG_VOICES_MAX], released[SCSP_SONG_VOICES_MAX];
 	entry_voice = malloc((entry_n ? entry_n : 1) * sizeof(uint32_t));
 	if (!entry_voice) {
@@ -667,11 +677,11 @@ song_build(const char *mid_path, const Smf *smf, const Sf2 *sf2, Song *song)
 		const Edge *ed = &edges[i];
 		SongEvent *ev = &song->events[song->event_count];
 		if (ed->kind == EDGE_CHANGE) {
-			// A change reaches the voice only while it still sounds the change's entry: not after its key off,
-			// nor once another note took the voice (#203).
+			// A change reaches the voice only while it still sounds the change's entry, its release included
+			// (changes_add ends that at the release's end, #208): not once another note took the voice (#203).
 			const Change *chg = &changes[ed->index];
 			const uint32_t v = entry_voice[chg->entry];
-			if (v == VOICE_NONE || holder[v] != (long)chg->entry) {
+			if (v == VOICE_NONE || sounder[v] != (long)chg->entry) {
 				continue;
 			}
 			ev->time = ed->time;
@@ -729,6 +739,7 @@ song_build(const char *mid_path, const Smf *smf, const Sf2 *sf2, Song *song)
 			sounding--;
 		}
 		holder[pick] = (long)ed->index;
+		sounder[pick] = (long)ed->index;
 		keyed[pick] = order++;
 		entry_voice[ed->index] = (uint32_t)pick;
 		ev->time = ed->time;

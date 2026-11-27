@@ -2,10 +2,11 @@
     Name:         satasset_song.py
     Description:  The test of satasset's song format (#107), which satasset_test.py runs: a SoundFont and a MIDI
                   written here with make_song.py's writers, the numbers the conversion must give worked out from
-                  the files and the format's rules, and every input the format refuses or warns on.
-    Version:      0.2.0
+                  the files and the format's rules, and every input the format refuses or warns on; and which voices
+                  a pitch bend reaches in a release (#208).
+    Version:      0.3.0
     Created:      25-11-2026
-    Modified:     26-11-2026
+    Modified:     27-11-2026
     Author:       Sebastian Toyos
 
     The reference is the files and the numbers below, worked out from the MIDI and SoundFont files written here and
@@ -73,6 +74,25 @@ Z_EG_RELEASE = 0x0C
 PPQ = 480
 PROG_CHANGE = (0, bytes([0xC0, 0x00]))
 
+# The events (scsp/song.h): from the long at 0x0C, each its delta and its op word (the op in bits 15-12, the voice in
+# bits 4-0); KEY_ON 0x0A bytes, PITCH and LEVEL 0x06, the others 0x04; END is op 4, PITCH op 5.
+H_EVENTS = 0x0C
+OP_SHIFT, OP_MASK, VOICE_MASK = 12, 0xF, 0x1F
+OP_KEY_ON, OP_END, OP_PITCH, OP_LEVEL = 0x1, 0x4, 0x5, 0x6
+EVENT_SIZES = {OP_KEY_ON: 0x0A, OP_PITCH: 0x06, OP_LEVEL: 0x06}
+EVENT_SIZE = 0x04
+
+# A change in a release (#208): the release 2400 timecents (RR 0BH, a whole fall of 174,762.7 samples, 3,804.4 ticks
+# at the default tempo's 45.9375 samples a tick). A note keyed off at tick 480 releases until tick 4,284.4: a bend at
+# 480 (its key off's time) and one at 2000 reach it, one at 4400 doesn't. The rule before #208 reached none of them.
+# With a second note at tick 1000, which takes the only voice (free since 480), the bend at 2000 reaches only it, in
+# its own release (keyed off at 1480, until 5,284.4), and so does the one at 4400.
+RELEASE_TC = 2400
+RELEASE_BENDS = ((480, 8192 + 2048), (2000, 8192 + 4096), (4400, 8192 - 4096))
+RELEASE_PITCHES = {"release-changes": [(480, 0), (2000, 0)],
+	"release-taken": [(480, 0), (2000, 0), (4400, 0)]}
+SAMPLES_PER_TICK = 500000 * 44100 / (PPQ * 1000000)
+
 
 def _driver(version):
 	"""The driver image: zeros, DRIVER_END at 0x400, the version word at 0x404."""
@@ -128,6 +148,42 @@ def _mid(notes):
 		events.append((tick + length, bytes([0x80, key, 0])))
 	events.sort(key=lambda e: e[0])
 	return make_song.smf_bytes([events], PPQ)
+
+
+def _mid_bends(notes, bends):
+	"""A one-track MIDI: the program change, the notes as (key, tick, length) and the pitch bends as (tick, value),
+	channel 0."""
+	events = [PROG_CHANGE]
+	for key, tick, length in notes:
+		events.append((tick, bytes([0x90, key, 100])))
+		events.append((tick + length, bytes([0x80, key, 0])))
+	for tick, value in bends:
+		events.append((tick, bytes([0xE0, value & 0x7F, value >> 7])))
+	events.sort(key=lambda e: e[0])
+	return make_song.smf_bytes([events], PPQ)
+
+
+def _pitch_events(c_text):
+	"""The image's PITCH events as (tick, voice), the tick its time in samples over SAMPLES_PER_TICK, rounded; None
+	when the image can't be read."""
+	m = re.search(r"\{(.*)\}", c_text, re.S)
+	if not m:
+		return None
+	image = bytes(int(v, 16) for v in re.findall(r"0x([0-9A-Fa-f]{2})", m.group(1)))
+	if len(image) < H_EVENTS + 4:
+		return None
+	at = int.from_bytes(image[H_EVENTS:H_EVENTS + 4], "big")
+	time, out = 0, []
+	while at + EVENT_SIZE <= len(image):
+		time += int.from_bytes(image[at:at + 2], "big")
+		word = int.from_bytes(image[at + 2:at + 4], "big")
+		op = (word >> OP_SHIFT) & OP_MASK
+		if op == OP_END:
+			return out
+		if op == OP_PITCH:
+			out.append((round(time / SAMPLES_PER_TICK), word & VOICE_MASK))
+		at += EVENT_SIZES.get(op, EVENT_SIZE)
+	return None
 
 
 def _case(run, tmp, name, mid, sf2, symbol, driver_version=SOUND_VERSION, driver_path="driver.bin"):
@@ -228,4 +284,12 @@ def check(run, tmp):
 		if r.returncode or r.stderr or got != want:
 			fails.append(f"song {name}: exit {r.returncode}, stderr {r.stderr!r}, words "
 				f"{None if got is None else tuple(hex(w) for w in got)}, {tuple(hex(w) for w in want)} expected")
+	# 12-13. A change in a release (#208): until the release ends, and not for a note another took the voice from.
+	slow = _envelope_sf2([(GEN_RELEASE_VOL_ENV, RELEASE_TC)], [])
+	for name, notes in (("release-changes", [(60, 0, 480)]), ("release-taken", [(60, 0, 480), (64, 1000, 480)])):
+		d, r = _case(run, tmp, name, _mid_bends(notes, RELEASE_BENDS), slow, SYMBOL)
+		got = _pitch_events(_read(os.path.join(d, "out.c")))
+		if r.returncode or got != RELEASE_PITCHES[name]:
+			fails.append(f"song {name}: exit {r.returncode}, stderr {r.stderr!r}, PITCH events (tick, voice) {got}, "
+				f"{RELEASE_PITCHES[name]} expected")
 	return fails
