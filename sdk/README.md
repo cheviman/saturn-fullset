@@ -759,6 +759,30 @@ python3 sdk/tests/framecheck.py build/sdk/tests/sh2_exceptions/sh2_exceptions.cu
 python3 sdk/tests/framecheck.py build/sdk/tests/sh2_exceptions/sh2_exceptions_control.cue sdk/tests/sh2_exceptions/expected.json
 ```
 
+### Each SH-2's cache, and what the other CPU writes
+
+An SH-2's cache doesn't see what the other CPU writes (SH7604 hardware manual p.219), so a CPU that reads what the
+other one wrote either reads it through the cache-through partition (`CPU_CACHE_THROUGH`, p.216) or purges the lines
+first: `cpu_cache_line_purge` for one line, `cpu_cache_area_purge` for an area, which purges every 16-byte line the
+area touches, from the one that holds its first byte to the one that holds its last, wherever in a line it starts
+(#237), and `cpu_cache_purge` for the whole cache. The check, [`tests/sh2_cache`](tests/sh2_cache): in each case the
+slave reads X through its cache, the master changes X through the cache-through partition, and the slave reads it
+again after the case's step: none (the old value: the control that the cache held the line), a line purge, the
+cache-through partition, its cache off (the new value), and an area 8 bytes into the line before X's, 16 bytes long,
+purged with libyaul's count (one line, so the old value; kept in the disc as the control) and with Janus's (two
+lines, the new value). The disc shows each case against the console on the screen, green when every case is as the
+console must give, red when one is not, yellow when the rest are open. The emulators cache instruction fetches only
+(#116), so on them the cases that need the cache to hold the line are open and the two counts show the same: the
+difference shows on the console. Built as a project (its CMakeLists.txt says how); `tests/sh2_cache.py` builds it
+from the SDK's build, runs it and exits 0 when no judged case failed; `--control changed` runs the disc whose master
+writes the old value again, and all four cases that must give the new value must fail. With `--keep <folder>` the
+discs stay in `<folder>/build`, for the console.
+
+```
+python3 sdk/tests/sh2_cache.py build/sdk
+python3 sdk/tests/sh2_cache.py build/sdk --control changed
+```
+
 ### Each SH-2's time
 
 `cpu/perf.h` counts time on either CPU with that CPU's own FRT: `cpu_perf_init` once on each CPU that measures,

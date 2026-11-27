@@ -1,0 +1,82 @@
+/**
+ *    Name:         sh2_cache_test.h
+ *    Description:  The SH-2 cache test disc (#237): its cases, the values X takes and where it leaves what the slave
+ *                  read. The one source for main.c and sdk/tests/sh2_cache.py, which reads it.
+ *    Version:      0.1.0
+ *    Created:      27-11-2026
+ *    Modified:     27-11-2026
+ *    Author:       Sebastian Toyos
+ */
+
+#ifndef SH2_CACHE_TEST_H
+#define SH2_CACHE_TEST_H
+
+// What each case does: the master writes SH2_CACHE_OLD to X through the cache-through partition (A31-A29 = 001,
+// SH7604 hardware manual p.216), so memory holds it whatever either cache has; the slave purges its whole cache
+// and reads X through the cached area, which loads X's line into its cache; the master writes SH2_CACHE_NEW to X
+// the same way; the slave does the case's step and reads X again. The SH-2's cache doesn't see the other CPU's
+// writes (p.219), so a second read that hits the line the first one loaded gives the old value, and one that
+// misses it, the new value.
+#define SH2_CACHE_OLD			0x11111111UL
+#define SH2_CACHE_NEW			0x22222222UL
+
+// X and the area. Two cache lines of 16 bytes (CPU_CACHE_LINE_SIZE) aligned on a line: the area's line, then X's.
+// X is the first word of the second line. The area starts SH2_CACHE_AREA_OFFSET bytes into the first line and is
+// SH2_CACHE_AREA_LEN bytes long, so it ends 8 bytes into X's line: it touches both lines, and an associative purge
+// clears one line (8.4.7, p.224), so purging it needs two. libyaul's count, uint32_pow2_round(len, 4) / 16, is one.
+#define SH2_CACHE_LINE_BYTES		16
+#define SH2_CACHE_LINE_WORDS		(SH2_CACHE_LINE_BYTES / 4)
+#define SH2_CACHE_LINES			2
+#define SH2_CACHE_X_WORD		SH2_CACHE_LINE_WORDS
+#define SH2_CACHE_AREA_OFFSET		8
+#define SH2_CACHE_AREA_LEN		16
+
+// The cases, in the order they run. The slave's step between its two reads:
+//	SH2_CACHE_NONE		nothing: the second read hits the line, the old value. The control that the cache
+//				holds X's line at all.
+//	SH2_CACHE_LINE		cpu_cache_line_purge of X: the new value.
+//	SH2_CACHE_THROUGH	the second read goes through the cache-through partition: the new value. The
+//				control that memory holds the new value.
+//	SH2_CACHE_OFF		the slave's cache off (CCR's CE cleared, cpu_cache_disable) for the second read: the
+//				new value. Its line stays in the cache, purged by the next case's whole purge.
+//	SH2_CACHE_AREA_OLD	libyaul's count over the area, kept in the disc as the control: it purges the area's
+//				first line only, so the second read hits X's line, the old value.
+//	SH2_CACHE_AREA_PURGE	Janus's cpu_cache_area_purge over the area: both lines, the new value.
+// SH2_CACHE_<case>_WANTS is the value the console must give at the second read.
+#define SH2_CACHE_NONE			0
+#define SH2_CACHE_LINE			1
+#define SH2_CACHE_THROUGH		2
+#define SH2_CACHE_OFF			3
+#define SH2_CACHE_AREA_OLD		4
+#define SH2_CACHE_AREA_PURGE		5
+#define SH2_CACHE_CASES			6
+#define SH2_CACHE_NONE_WANTS		SH2_CACHE_OLD
+#define SH2_CACHE_LINE_WANTS		SH2_CACHE_NEW
+#define SH2_CACHE_THROUGH_WANTS		SH2_CACHE_NEW
+#define SH2_CACHE_OFF_WANTS		SH2_CACHE_NEW
+#define SH2_CACHE_AREA_OLD_WANTS	SH2_CACHE_OLD
+#define SH2_CACHE_AREA_PURGE_WANTS	SH2_CACHE_NEW
+
+// The cases whose old value needs the cache to hold X's line (NONE and AREA_OLD) are judged only when the record
+// shows that it did: NONE's second read old and THROUGH's new. Otherwise they are open, not failed.
+//? #116: both emulators cache instruction fetches only, so a data read always reaches memory and NONE and
+// AREA_OLD give the new value there; they are open on the emulators until #116, and this disc shows the
+// difference between the two counts only on the console.
+
+// The record, in VDP2 VRAM, which the emulator's --dump writes as vdp2-vram.bin: the last 512 bytes of bank B0, as
+// frt_perf's (dbgio's font and map are in bank B1). Offset from the start of VDP2 VRAM, as the dump is. Its 32-bit
+// words, big-endian as the SH-2 writes them:
+//	SH2_CACHE_W_FIRST + 2n		case n's first read of X
+//	SH2_CACHE_W_FIRST + 2n + 1	case n's second read
+//	SH2_CACHE_W_SLAVE_CCR		the slave's CCR as the first case found it (CE is bit 0)
+//	SH2_CACHE_W_HELD		1 when NONE's second read was old and THROUGH's new, else 0
+//	SH2_CACHE_W_DONE		SH2_CACHE_DONE, written last: a record without it is a program that never got there
+#define SH2_CACHE_RECORD_OFFSET		0x5FE00
+#define SH2_CACHE_W_FIRST		0
+#define SH2_CACHE_W_SLAVE_CCR		(SH2_CACHE_W_FIRST + 2 * SH2_CACHE_CASES)
+#define SH2_CACHE_W_HELD		(SH2_CACHE_W_SLAVE_CCR + 1)
+#define SH2_CACHE_W_DONE		(SH2_CACHE_W_HELD + 1)
+#define SH2_CACHE_RECORD_WORDS		(SH2_CACHE_W_DONE + 1)
+#define SH2_CACHE_DONE			0x53483243UL	/* "SH2C" */
+
+#endif /* !SH2_CACHE_TEST_H */
