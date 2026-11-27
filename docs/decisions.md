@@ -1884,6 +1884,14 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     (6.3.5 item 1's "the address of the break" read as where it is taken). The instructions after which the chip
     accepts no interrupt (LDC and its like) are not told apart by the core, for this or any interrupt.
   - **A longword access to BBRA, BBRB or BRCR** takes the register as its upper half.
+- **`.bss` is placed at an explicit address after the thread-local template** (27-11-2026, #220):
+  `.bss ALIGN (ADDR (.tdata) + SIZEOF (.tdata), 16)` in `janus.x`, and in the rule `examples.py` applies to a
+  program's own script. With no address ld put `.bss` at the region's next free address rounded up to its
+  alignment (32), which does not count `.tdata`, itself at an explicit address since #188: it cleared the
+  template only when that rounding happened to skip it. #194's 1 KB of code moved `tests/tls`'s `.data` end from
+  0600ED88H to 0600F178H and both `.tdata` and `.bss` to 0600F180H; `__sys_init`'s clear of `.bss` zeroed the
+  template and `tls.py` read 0 where a thread-local variable starts at 0x1234ABCD. Only a program with an
+  initialised thread-local variable has a `.tdata` to lose.
 
 ## Hardware on the bench
 

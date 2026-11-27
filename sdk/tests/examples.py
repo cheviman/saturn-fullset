@@ -97,8 +97,10 @@ JANUS_API = [
 	# load elsewhere than they run, so its template is given the load address after .shared's and its .bss
 	# moves after the template, and .shared takes the GOT crti's _init asks for (janus.x has it in .data),
 	# which ld otherwise placed as an orphan at the region's start, under .bss.
-	("#188", re.compile(rb"^(  \.bss :\r?\n  \{\r?\n)", re.M), rb"  INCLUDE ldscripts/janus-tls.x\n\n\1",
-		"own script INCLUDEs janus-tls.x before .bss"),
+	# .bss at an explicit address after the template: with none ld can place it on .tdata (#220).
+	("#188", re.compile(rb"^  \.bss :(\r?\n  \{\r?\n)", re.M),
+		rb"  INCLUDE ldscripts/janus-tls.x\n\n  .bss ALIGN (ADDR (.tdata) + SIZEOF (.tdata), 16) :\1",
+		"own script INCLUDEs janus-tls.x before .bss, and .bss follows the template"),
 	("#188", re.compile(rb"^(     \*\(COMMON\)\r?\n)", re.M), rb"\1\n     INCLUDE ldscripts/janus-tls-blocks.x\n",
 		"own script INCLUDEs janus-tls-blocks.x in .bss"),
 	("#188", re.compile(rb"^   \.bss __shared_end : AT \(LOADADDR \(\.shared\) \+ SIZEOF \(\.shared\)\)\r?\n", re.M),

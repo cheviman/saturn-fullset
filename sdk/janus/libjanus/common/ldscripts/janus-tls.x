@@ -18,8 +18,9 @@
  * line meant. It loads where it runs (ADDR: `.` inside AT is not the location counter, and gave the template
  * the load address 0, measured), unless the including script sets ___janus_tdata_load before the INCLUDE: a
  * script whose program loads elsewhere than it runs (its sections have AT) sets it to where the template
- * loads, after the data before it. A script that places its .bss at an explicit address places it after
- * .tdata (ADDR (.tdata) + SIZEOF (.tdata)): .tbss takes no room. */
+ * loads, after the data before it. The script's .bss goes at an explicit address after .tdata
+ * (ADDR (.tdata) + SIZEOF (.tdata); .tbss takes no room): one with no address is placed by ld at the
+ * region's next free address, which does not count .tdata, and can land on the template (#220). */
 .tdata ALIGN (., 16) : AT (DEFINED (___janus_tdata_load) ? ___janus_tdata_load : ADDR (.tdata))
 {
    ___tdata_start = .;

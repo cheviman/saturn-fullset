@@ -446,8 +446,9 @@ Since #48 a program's own specs and script need what Janus's give a program (#18
   `.tdata` and `.tbss`, and its symbols), and `INCLUDE ldscripts/janus-tls-blocks.x` inside that section, after
   its input sections (each CPU's block, which `__sys_init` and the slave's start fill). The template goes at
   the location counter and loads where it runs; a script whose program loads elsewhere than it runs (its
-  sections have `AT`) sets `___janus_tdata_load` to where the template loads before the INCLUDE, and a script
-  that gives its `.bss` an explicit address gives it `ADDR (.tdata) + SIZEOF (.tdata)`. Without the fragments
+  sections have `AT`) sets `___janus_tdata_load` to where the template loads before the INCLUDE. The script's
+  `.bss` goes at an explicit address after the template, `ADDR (.tdata) + SIZEOF (.tdata)`, as `janus.x`'s
+  does: one with no address is placed by ld without counting `.tdata`, and can land on the template (#220). Without the fragments
   the link fails, ld naming `___master_tls`, `___slave_tls` and `___tdata_source`.
 
 What else `janus.x` places for picolibc and the C++ runtime (exit's atexit array, the unwinder's tables) has

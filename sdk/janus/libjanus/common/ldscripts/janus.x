@@ -97,7 +97,12 @@ SECTIONS
    * .bss (janus-tls-blocks.x). Fragments, so a program's own script places them as this one does (#188). */
   INCLUDE ldscripts/janus-tls.x
 
-  .bss :
+  /* After the template, at an explicit address (#220): with none, ld placed .bss at the region's next free
+   * address rounded up to .bss's alignment (32), which does not count .tdata, itself at an explicit address.
+   * It fell past the template only when the rounding happened to skip it: tests/tls's program had .data end
+   * at 0600ED88H, .tdata at 0600ED90H and .bss at 0600EDA0H; 1 KB more of code (#194) put .data's end at
+   * 0600F178H and both .tdata and .bss at 0600F180H, and __sys_init's clear of .bss zeroed the template. */
+  .bss ALIGN (ADDR (.tdata) + SIZEOF (.tdata), 16) :
   {
      . = ALIGN (16);
      PROVIDE (___bss_start = .);
