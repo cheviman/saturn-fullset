@@ -1784,6 +1784,19 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     down to the pedal's release. The driver writes a PITCH's word to $10 and a LEVEL's TL to $0C and DIPAN to $16 (as
     a key on does), for a voice its track still owns, so a track turned off changes nothing.
 
+- **A CD block reply's status is CR1's high byte; its low byte is never read as status** (27-11-2026, #236). The
+  console with SAROO gave `cd_block_init() = -10` (#13's sound disc): libyaul's `_return_status_check()`
+  (cd-block_cmds.c) took CR1's low byte and tested CD_STATUS_FATAL's, ERROR's, NO_DISC's and OPEN's values as bit
+  masks, so any reply whose low byte had bit 1 or 3 set read as FATAL. That byte is the report's flags and repeat
+  count (the native's MakeReport and Mednafen's cdb.c: is_cdrom << 7 | repcount; SAROO's saturn_cdc.c: options << 4 |
+  repcnt) or a command's own data. Now the check takes the code in the high byte's low nibble (under the PERI, TRANS
+  and WAIT flags, as `cd_block_cmd_execute()` and `cd_block_cmd_status_get()` already read it) and compares it for
+  equality. //? No manual in our set describes the CD block's replies: the layout is these three sources'.
+  - Measured on the native (`sdk/tests/cdda`'s seventh disc, BIOS 1.01a (U)): a track played with two repeats, and in
+    its third pass a Reset Selector (flags 0), whose reply carries 0x02 in CR1's low byte: -10 with the old check, 0
+    with the new; the pause, the play and the audio as before. `cd_block_cdda_*` never went through this check (they
+    read `cd_block_cmd_execute()`'s result), which is why the console's CD-DA commands returned 0 with the init failing.
+
 - **Janus's sound driver plays on the console as the native plays it, by ear** (27-11-2026, #13). The disc
   `sdk/tests/sound_console` 0.1.0 (154e419) on a US Model 2 with SAROO 0.9: twelve parts, each with what to hear on the
   screen, and Sebas heard every one as the screen said. Its last page: every part "ok", 24 commands sent, 24

@@ -19,24 +19,31 @@ _hirq_flag_wait(uint16_t flag)
     }
 }
 
+/* A reply's status is CR1's high byte: a code in its low nibble (CD_STATUS_BUSY to CD_STATUS_FATAL) under the flags
+ * CD_STATUS_PERI, CD_STATUS_TRANS and CD_STATUS_WAIT, as cd_block_cmd_execute() and cd_block_cmd_status_get() read
+ * it. CR1's low byte is the report's flags and repeat count, or a command's own data: never the status. libyaul's
+ * check read the low byte and tested the codes as bit masks, so a repeat count of 2 or 8 and up came back
+ * -CD_STATUS_FATAL (#236: cd_block_init() returned -10 on a console with SAROO, whose reports put options and the
+ * repeat count there, and sdk/tests/cdda's seventh disc on the native). //? No manual in our set describes the CD
+ * block's replies: the layout is the native's and Mednafen's (cdb.c, MakeBaseStatus and MakeReport) and SAROO's
+ * firmware's (saturn_cdc.c). */
+#define STATUS_SHIFT            8
+#define STATUS_CODE_MASK        0x0F
+
 static int
 _return_status_check(cd_block_regs_t *status)
 {
     assert(status != NULL);
 
-    uint8_t status_flags;
+    const uint8_t code = (status->cr1 >> STATUS_SHIFT) & STATUS_CODE_MASK;
 
-    status_flags = status->cr1 & 0xFF;
-
-    if (status_flags & CD_STATUS_FATAL) {
-        return -CD_STATUS_FATAL;
-    } else if (status_flags & CD_STATUS_ERROR) {
-        return -CD_STATUS_ERROR;
-    } else if (status_flags & CD_STATUS_NO_DISC) {
-        return -CD_STATUS_NO_DISC;
-    } else if (status_flags & CD_STATUS_OPEN) {
-        return -CD_STATUS_OPEN;
-    } else {
+    switch (code) {
+    case CD_STATUS_FATAL:
+    case CD_STATUS_ERROR:
+    case CD_STATUS_NO_DISC:
+    case CD_STATUS_OPEN:
+        return -(int)code;
+    default:
         return 0;
     }
 }

@@ -683,9 +683,11 @@ cd_block_cdda_stop();                                     // the motor stops
 
 One pickup: a data read while a track plays stops the track, and it doesn't come back by itself.
 
-The check, [`tests/cdda`](tests/cdda), native only (it reads `saturn_headless --audio`): six discs from one
+The check, [`tests/cdda`](tests/cdda), native only (it reads `saturn_headless --audio`): seven discs from one
 program, each with a data track and a 4-second audio track of known samples (a played track, played twice
-with its level halved, paused and stopped, a data read while it plays, and two controls: no level, no play).
+with its level halved, paused and stopped, a data read while it plays, two controls: no level, no play, and a
+track repeated twice with a Reset Selector in its third pass, when the CD block's reports carry the repeat
+count in CR1's low byte: its reply must read as success, #236).
 The output is compared against the track's own bytes in the image, sample by sample, never against an earlier
 output; and every run also checks the check, with real runs given the wrong expectations:
 

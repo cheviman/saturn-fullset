@@ -4,24 +4,26 @@
  *                  the CD-DA commands (level, play, pause, stop, a data read) at given frames, and records
  *                  what they returned and the CD block's status and FAD after each and on every frame, in
  *                  VDP2 VRAM, for sdk/tests/cdda.py.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      23-11-2026
- *    Modified:     23-11-2026
+ *    Modified:     27-11-2026
  *    Author:       Sebastian Toyos
  *
- *    Built six times (CMakeLists.txt), CDDA_TEST 1 to 6: 1 plays the audio track once; 2 plays it with
+ *    Built seven times (CMakeLists.txt), CDDA_TEST 1 to 7: 1 plays the audio track once; 2 plays it with
  *    one repeat and takes the level a step down during the first pass; 3 plays, pauses, plays again (from
  *    the start: the API has no resume) and stops; 4 plays and reads a data sector while it plays; 5 the
  *    control, the play with no level set (the CD plays, the SCSP lets nothing through); 6 the control, the
- *    levels set and no play.
+ *    levels set and no play; 7 plays it with two repeats and, in the third pass, when the CD block's reports
+ *    carry the repeat count 2 in CR1's low byte, resets a selector (a command whose reply goes through
+ *    cd-block_cmds.c's status check, which took that byte for FATAL, #236) and pauses.
  */
 
 #include <janus.h>
 
 #ifndef CDDA_TEST
-#error "CDDA_TEST must be defined to 1, 2, 3, 4, 5, or 6"
-#elif (CDDA_TEST < 1) || (CDDA_TEST > 6)
-#error "CDDA_TEST must be 1, 2, 3, 4, 5, or 6"
+#error "CDDA_TEST must be defined to 1 to 7"
+#elif (CDDA_TEST < 1) || (CDDA_TEST > 7)
+#error "CDDA_TEST must be 1 to 7"
 #endif
 
 // The back screen, which shows through everything: the frame is this colour, so a frame that is it means
@@ -49,6 +51,7 @@
 #define RES_EVENTS 10
 #define RES_SENT 11
 #define RES_FAILED 12
+#define RES_FLAGS_BEFORE_RESET 13	// the CD block's report's low byte (flags and repeat count) just before the reset
 #define RES_EVENT_BASE 16
 #define RES_EVENT_COUNT 8
 #define RES_EVENT_WORDS 4
@@ -82,10 +85,18 @@
 #define FRAME_PLAY_AGAIN 160
 #define FRAME_STOP 250
 #define FRAME_READ 100
+// Test 7's reset and pause: in the third pass, the track's 239.76 frames twice after FRAME_PLAY and 100 more.
+#define FRAME_PAUSE_THIRD 590
+
+// Test 7's Reset Selector: no flags, so it clears only that partition's buffers (cd-block/cmd.h), which a playing
+// audio track doesn't use.
+#define SELECTOR_RESET_PARTITION_ONLY 0
+#define SELECTOR_FIRST 0
 
 // The repeats: none, and one (the track twice).
 #define REPEAT_NONE 0
 #define REPEAT_ONCE 1
+#define REPEAT_TWICE 2
 
 // The status words: the CD block's status in the high byte, the FAD (24 bits) below it, as cdda.py reads them.
 #define STATUS_SHIFT 24
@@ -111,6 +122,8 @@
 #define DONE_FRAME 330
 #elif CDDA_TEST == 6
 #define DONE_FRAME 330
+#elif CDDA_TEST == 7
+#define DONE_FRAME 620
 #endif
 
 enum command_op {
@@ -118,7 +131,8 @@ enum command_op {
 	COMMAND_PLAY,
 	COMMAND_PAUSE,
 	COMMAND_STOP,
-	COMMAND_READ
+	COMMAND_READ,
+	COMMAND_SELECTOR_RESET
 };
 
 struct command {
@@ -158,6 +172,12 @@ static const struct command _commands[] = {
 #elif CDDA_TEST == 6
 	{ FRAME_LEVEL, COMMAND_LEVEL, SCSP_SOUND_CDDA_LEFT, LEVEL_FULL, PAN_LEFT },
 	{ FRAME_LEVEL, COMMAND_LEVEL, SCSP_SOUND_CDDA_RIGHT, LEVEL_FULL, PAN_RIGHT },
+#elif CDDA_TEST == 7
+	{ FRAME_LEVEL, COMMAND_LEVEL, SCSP_SOUND_CDDA_LEFT, LEVEL_FULL, PAN_LEFT },
+	{ FRAME_LEVEL, COMMAND_LEVEL, SCSP_SOUND_CDDA_RIGHT, LEVEL_FULL, PAN_RIGHT },
+	{ FRAME_PLAY, COMMAND_PLAY, TRACK_AUDIO, TRACK_AUDIO, REPEAT_TWICE },
+	{ FRAME_PAUSE_THIRD, COMMAND_SELECTOR_RESET, 0, 0, 0 },
+	{ FRAME_PAUSE_THIRD, COMMAND_PAUSE, 0, 0, 0 },
 #endif
 };
 
@@ -189,6 +209,8 @@ _command_send(const struct command *command)
 		return cd_block_cdda_stop();
 	case COMMAND_READ:
 		return cd_block_sector_read(READ_FAD, _read_buffer);
+	case COMMAND_SELECTOR_RESET:
+		return cd_block_cmd_selector_reset(SELECTOR_RESET_PARTITION_ONLY, SELECTOR_FIRST);
 	}
 
 	return CD_BLOCK_CDDA_ERROR_ARGUMENT;
@@ -276,6 +298,14 @@ main(void)
 		vdp2_sync_wait();
 
 		while ((next < COMMAND_COUNT) && (_commands[next].frame == frame)) {
+			// What the reset's reply will carry below its status: the report's low byte as it stands (#236).
+			if (_commands[next].op == COMMAND_SELECTOR_RESET) {
+				cd_block_status_t before;
+
+				results[RES_FLAGS_BEFORE_RESET] = (_status_word(&before) == FRAME_NONE) ? EVENT_NONE :
+				    before.flag_and_repeat_count;
+			}
+
 			const int32_t ret = _command_send(&_commands[next]);
 
 			if (ret == 0) {
