@@ -2493,6 +2493,17 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     emulator's 14 tests pass on both. Controls: the native before the fix against the new cases, 19,424
     failures; the fixed native against the 20-11 cases, 16,550 (the 16,547 plus the 3 `LINK`, which the
     old file has as well). macOS not run; no game was run (the sound 68000 is the one that takes these).
+- **The SCU DSP's ALU runs only for operation commands** (28-11-2026, #102). The SCU User's Manual (ST-097-R5,
+  third version) gives an ALU field only to the operation command (Figure 4.5, p. 92, bits 29-26 under 00); in
+  MVI, DMA, JMP, BTM/LPS and END those bits are other fields (Figures 4.6-4.12, pp. 120-156), and the command
+  pages say they leave Z/S/C alone (every JMP "No change", pp. 142-152; LPS only LOP, p. 155; END only EX, p.
+  157). The native ran the ALU on every word, as htmlsaturn's `scu.js` does, so a JMP took an ADD and a conditional
+  JMP tested AC+P. MAME, Mednafen, Yabause and Kronos agree with the manual. `emu/tests/scu/alu.cpp` judges 17
+  programs against results worked out from the manual (14 failed before, the three controls passed). Native
+  only: htmlsaturn stays fixed, its fault is cheviman/htmlsaturn#1. Games, 3600 frames: the BIOS's DSP program
+  never had a stray op move a flag; X-Men vs. Street Fighter's flipped 2,220 conditional JMPs, yet its VDP1/VDP2
+  VRAM, CRAM, VDP2 registers, sound RAM and picture are the same at frames 600-4800. //? No console has run
+  `jmp_z` and its control yet.
 
 ## Hardware on the bench
 
