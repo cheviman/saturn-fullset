@@ -2,7 +2,8 @@
 
 LIB_SRCS:= \
 	interface_check.c \
-	math.c
+	math.c \
+	system.c
 
 INSTALL_HEADER_FILES:= \
 	./include/:sgl.h:./sgl/ \

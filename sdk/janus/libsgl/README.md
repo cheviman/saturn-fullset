@@ -49,5 +49,14 @@ out without Sega's `modules/sgl` is in the script's header.
     `gen_sine.py` writing it from math.md's rule and checking its SHA-256. `slCheckOnScreen` and
     `slConvert3Dto2DFX` are not there: math.md gives one value each for arguments it doesn't state, and no
     rule.
-  - The other modules: not yet. What they write is a difference against the state `slInitSystem` leaves,
-    which `spec/sgl/system.md` gives since #255: `slInitSystem` and `slSynch` come next.
+  - **system** (`system.c`, `sgl_internal.h`, `base_state.inc`): slInitSystem, slSynch, slDynamicFrame,
+    slTVOff, slTVOn, slDMACopy, slDMAWait, DMA_ScuMemCopy, slIntBackCancel, and the variables SaturnRingLib
+    declares itself (SynchConst, SynchCount, MsScreenDist, VDP2_EXTEN, VDP2_RAMCTL, #257).
+    `gen_base_state.py` writes the base state from system.md (#255); `py sdk/tests/sgl_system.py <reference>`
+    dumps `sdk/tests/sgl_system`'s four discs (TV_320x224, 320x240, 320x256, 704x480) at frame 1200 and finds
+    every VDP2 register, VDP1 table, grey ramp, color RAM word and VDP2 VRAM region slInitSystem writes equal to
+    system.md's. What isn't equal yet is the program's start: Janus's clears what SGL keeps from the BIOS, and
+    SGL's own 19552 bytes of VDP2 VRAM data are zero here (#269, the judge's first verdict on #18).
+    `slCheckIntBackSet`, `slIntFunction`, `slSlaveFunc`, `SYS_CheckTrack` and `SYS_Exit` are not there: system.md
+    has no record of them.
+  - The other modules: scroll is next; sprite and polygon need the VDP1 list's records (#271).

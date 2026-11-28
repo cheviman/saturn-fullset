@@ -1,0 +1,65 @@
+/**
+ *    Name:         sgl_internal.h
+ *    Description:  What libsgl's modules share (#18): the system state slInitSystem sets and SGL's copy of VDP2's
+ *                  registers, from spec/sgl/system.md
+ *    Version:      0.2.0
+ *    Created:      28-11-2026
+ *    Modified:     28-11-2026
+ *    Author:       Sebastian Toyos
+ *
+ *    SGL keeps a copy of VDP2's registers 0x000 to 0x11E and writes it to VDP2 in the transfer after
+ *    V-blank-in, once each SynchConst V-blank-ins (system.md, "One frame with nothing drawn", VDP2_RAMCTL;
+ *    spec/README.md, round 2: every function that changes VDP2's registers changes this copy, never VDP2
+ *    during the call). Two of its words are variables a program names: VDP2_EXTEN at 0x002 and VDP2_RAMCTL at
+ *    0x00E (#257). So the copy is libsgl's own object, and the V-blank-in after each slSynch hands it to
+ *    Janus's shadow of the registers, which Janus's handler commits in that same V-blank-in (system.c).
+ */
+
+#ifndef _JANUS_SGL_INTERNAL_H_
+#define _JANUS_SGL_INTERNAL_H_
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "include/sl_def.h"
+
+/* The registers the frame writes: 0x000 to 0x11E (system.md). */
+#define SGL_VDP2_REG_COUNT	144
+
+extern uint16_t _sgl_vdp2_copy[SGL_VDP2_REG_COUNT];
+
+#ifdef SGL_HOST_TEST
+/* sdk/tests/sgl_registers.py builds the register functions on the PC and checks them against spec/'s records. */
+#include "sgl_host_map.h"	/* the register offsets of Janus's vdp2/map.h, written by the test */
+#else
+#include <vdp.h>
+#endif
+
+/* A register of SGL's copy by its byte offset (Janus's vdp2/map.h names: TVMD, BGON...). */
+static inline uint16_t *
+_sgl_vdp2_reg(uint32_t offset)
+{
+	return &_sgl_vdp2_copy[offset >> 1];
+}
+
+typedef struct {
+	uint16_t tv;			/* slInitSystem's first argument */
+	TEXTURE *textures;		/* its second: kept, not copied (system.md, "The texture table") */
+	int8_t frames;			/* its third */
+	bool dynamic_frame;		/* slDynamicFrame's last argument */
+	uint16_t width;			/* the display's size the tv mode gives */
+	uint16_t height;
+	FIXED screen_dist;		/* the distance slPerspective last left, which slSynch puts back (#257) */
+	volatile bool commit_due;	/* slSynch asked for the copy at the next V-blank-in */
+	volatile uint32_t vblank_in_count;
+	volatile uint32_t vblank_out_count;
+} sgl_system_t;
+
+extern sgl_system_t _sgl_system;
+
+/* The variables SaturnRingLib declares itself (system.md, #257). */
+extern uint8_t SynchConst;
+extern int8_t SynchCount;
+extern FIXED MsScreenDist;
+
+#endif /* _JANUS_SGL_INTERNAL_H_ */
