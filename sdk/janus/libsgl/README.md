@@ -37,19 +37,17 @@ out without Sega's `modules/sgl` is in the script's header.
 
 ## Where it stands (28-11-2026)
 
-- The interface: 188 functions, 96 types, 144 constants, 43 macros, 24 variables, as `interface.json` has
-  them. Every SaturnRingLib sample but one (which needs its own pre-build step) compiles against it except
-  for `BupDate`, which `interface.json` gives without its members while SaturnRingLib's `srl_datetime.hpp`
-  uses six of them (#254).
+- The interface: 188 functions, 97 types, 144 constants, 43 macros, 24 variables, as `interface.json` has
+  them. SaturnRingLib's 38 samples compile against it; the 39th needs its own pre-build step.
 - The functions come module by module, from `spec/sgl/<module>.md`:
-  - **math** (`math.c`, `math_internal.h`, `sine_table.inc`): 23 of its 25. `py sdk/tests/sgl_math.py
-    <reference>` runs `sdk/tests/sgl_math` on the native and compares 30 cases with `math.md`'s records: 19
-    give the record's words (the stack, get, load, unit, transpose, translate, scale, every rotation, the
-    point). The 11 that differ are the two functions whose arithmetic math.md doesn't give (#256):
-    `slInversMatrix` (its six cases, by the last bit and in the translation) and `slLookAt` (five of six by the
-    last bits; how it combines with the current matrix is math.md's case 5, word for word from case 0's
-    rotation). The sine is SGL's, `gen_sine.py` writing it from math.md's rule and checking its SHA-256.
-    `slCheckOnScreen` and `slConvert3Dto2DFX` are not there: math.md gives one value each for arguments it
-    doesn't state, and no rule.
+  - **math** (`math.c`, `math_internal.h`, `sine_table.inc`): 23 of its 25. On the native, `py
+    sdk/tests/sgl_math.py <reference>` gives 23 of math.md's 30 cases word for word (the stack, get, load,
+    unit, transpose, translate, scale, every rotation, the point, four of slLookAt's six); on the PC, `py
+    sdk/tests/sgl_math_records.py` runs `spec/sgl/records/`: slInversMatrix 492 of 646 cases, slLookAt 46 of 83.
+    What differs is what math.md's rules don't reach yet (#256): slInversMatrix's general rotation part,
+    slLookAt's turn by the angle (the last bit) and its view straight up or down. The sine is SGL's,
+    `gen_sine.py` writing it from math.md's rule and checking its SHA-256. `slCheckOnScreen` and
+    `slConvert3Dto2DFX` are not there: math.md gives one value each for arguments it doesn't state, and no
+    rule.
   - The other modules: not yet. What they write is a difference against the state `slInitSystem` leaves,
     which `spec/sgl/system.md` gives since #255: `slInitSystem` and `slSynch` come next.

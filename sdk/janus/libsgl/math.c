@@ -393,6 +393,10 @@ slTransposeMatrix(void)
  * slRotY(30 degrees) the rotation read back is the transpose, with DDB9 where DDB8 was in row 2, and the
  * translation (-7.1601, 4.0, -7.5938)). */
 
+/* slInversMatrix's translation keeps the sum's bits from 24 up (math.md, #256). */
+#define SGL_INV_T_DIVISOR	((int64_t)1 << 24)
+#define SGL_INV_T_LOST_BITS	8
+
 void
 slInversMatrix(void)
 {
@@ -445,12 +449,15 @@ slInversMatrix(void)
 		}
 	}
 
-	/* The new translation: -(t . inv), row 3 of the inverse affine transform. */
+	/* The new translation: -(t . inv) with its low 8 bits lost, -(trunc(sum / 2^24) << 8): math.md's rule for
+	 * a diagonal's translation (#256), which gives 488 of records/slInversMatrix.txt's 646 cases where the
+	 * whole sum shifted by 16 gives 453. //? The rotation part's arithmetic is not found for the general
+	 * matrix (math.md lists the dead models): cofactors over the determinant here. */
 	for (uint32_t j = 0; j < SGL_MATRIX_COLS; j++) {
-		m[SGL_MATRIX_ROW_T][j] = -_sgl_dot3(t0, m[0][j], t1, m[1][j], t2, m[2][j]);
-	}
+		const int64_t sum = (int64_t)t0 * m[0][j] + (int64_t)t1 * m[1][j] + (int64_t)t2 * m[2][j];
 
-	//? The record's last bits depend on SGL's own arithmetic, not in spec/ (#256).
+		m[SGL_MATRIX_ROW_T][j] = -(FIXED)((sum / SGL_INV_T_DIVISOR) << SGL_INV_T_LOST_BITS);
+	}
 }
 
 /* The current matrix applied to the point (x, y, z): out[j] = x*row0[j] + y*row1[j] + z*row2[j] + row3[j]
@@ -489,16 +496,17 @@ slCalcVector(FIXED *src, FIXED *dst)
 	return (FIXED)(uintptr_t)dst;
 }
 
-/* slLookAt: a view transform from the camera, the target and an angle about the view's axis, applied to the
- * current matrix. Columns hold the view's axes r, u, f. //? How SGL builds them is not derived (#256): this
- * vector construction gives math.md's case 0 (camera (0, 0, -100), target (50, 0, 0)) word for word, and misses
- * up to 10 of 12 words where the view tilts (cases 1 and 3) and all of case 4 (looking straight down, where
- * SGL's words are 7FFFFFFF and 80000001, an overflow, and this leaves the matrix as it was). */
-static uint32_t
+/* slLookAt (math.md, #256): with d = target - camera, H and L the integer roots of the 64-bit sums of the
+ * squares of (dx, dz) and of (dx, dy, dz), cy = trunc(dz 2^16 / H), sy = trunc(dx 2^16 / H), cp = trunc(H 2^16
+ * / L), sp = trunc(dy 2^16 / L), the view is rows (cy, f(-sy sp), f(sy cp)), (0, cp, sp), (-sy, f(-cy sp),
+ * f(cy cp)), f the product floored with the sign taken first. The angle turns its columns 0 and 1 by the sine
+ * table, and the camera is taken off as slTranslate does: after a unit matrix that is math.md's translation,
+ * floor(sum of -camera[i] M[i][j] / 2^16), and after another matrix it gives case 5 word for word. */
+static uint64_t
 _sgl_isqrt64(uint64_t v)
 {
 	uint64_t result = 0;
-	uint64_t bit = 1ULL << 62; /* 64-bit value: the highest bit pair is 62-63 */
+	uint64_t bit = (uint64_t)1 << 62;
 
 	while (bit > v) {
 		bit >>= 2;
@@ -517,80 +525,57 @@ _sgl_isqrt64(uint64_t v)
 		bit >>= 2;
 	}
 
-	return (uint32_t)result;
+	return result;
+}
+
+static FIXED
+_sgl_ratio(FIXED a, FIXED b)
+{
+	return (FIXED)(((int64_t)a << SGL_FIXED_SHIFT) / b);
 }
 
 void
 slLookAt(FIXED *cam, FIXED *target, ANGLE angle)
 {
-	FIXED f[SGL_MATRIX_COLS];
-	FIXED r[SGL_MATRIX_COLS];
-	FIXED u[SGL_MATRIX_COLS];
-	int64_t f_len_sq;
-	uint32_t f_len;
-	int64_t r_len_sq;
-	uint32_t r_len;
+	const FIXED dx = target[0] - cam[0];
+	const FIXED dy = target[1] - cam[1];
+	const FIXED dz = target[2] - cam[2];
+	const FIXED h = (FIXED)_sgl_isqrt64((uint64_t)((int64_t)dx * dx + (int64_t)dz * dz));
+	const FIXED l = (FIXED)_sgl_isqrt64((uint64_t)((int64_t)dx * dx + (int64_t)dy * dy + (int64_t)dz * dz));
+
+	//? The view straight up or down (H = 0) and SGL's root for directions under a unit are not reached
+	//? (math.md, #256): left as the current matrix here.
+	if ((h == 0) || (l == 0)) {
+		return;
+	}
+
+	const FIXED cy = _sgl_ratio(dz, h);
+	const FIXED sy = _sgl_ratio(dx, h);
+	const FIXED cp = _sgl_ratio(h, l);
+	const FIXED sp = _sgl_ratio(dy, l);
+
+	sgl_matrix_t v = {
+		{ cy, _sgl_mul(-sy, sp), _sgl_mul(sy, cp) },
+		{ 0, cp, sp },
+		{ -sy, _sgl_mul(-cy, sp), _sgl_mul(cy, cp) },
+		{ 0, 0, 0 },
+	};
+
+	/* The turn: V times the rows (c, s, 0), (-s, c, 0), (0, 0, 1), each element one 64-bit sum floored. //? It
+	 * misses the last bit in 58 of math.md's 258 turned words (#256). */
 	FIXED s;
 	FIXED c;
 
-	/* f = target - cam, normalized. */
-	for (uint32_t i = 0; i < SGL_MATRIX_COLS; i++) {
-		f[i] = target[i] - cam[i];
-	}
-
-	f_len_sq = (int64_t)f[0] * f[0] + (int64_t)f[1] * f[1] + (int64_t)f[2] * f[2];
-	f_len = _sgl_isqrt64((uint64_t)f_len_sq);
-
-	//? Not measured: if the camera and target coincide the length is 0 and the division is undefined, #256.
-	if (f_len == 0) {
-		return;
-	}
-
-	for (uint32_t i = 0; i < SGL_MATRIX_COLS; i++) {
-		f[i] = (FIXED)(((int64_t)f[i] << SGL_FIXED_SHIFT) / (int64_t)f_len);
-	}
-
-	/* r = (f.z, 0, -f.x), the world's up (0, 1, 0) crossed with f, normalized. */
-	r[0] = f[2];
-	r[1] = 0;
-	r[2] = -f[0];
-
-	r_len_sq = (int64_t)r[0] * r[0] + (int64_t)r[1] * r[1] + (int64_t)r[2] * r[2];
-	r_len = _sgl_isqrt64((uint64_t)r_len_sq);
-
-	//? Not measured: if f is along Y the cross product is 0 and the division is undefined, #256.
-	if (r_len == 0) {
-		return;
-	}
-
-	for (uint32_t i = 0; i < SGL_MATRIX_COLS; i++) {
-		r[i] = (FIXED)(((int64_t)r[i] << SGL_FIXED_SHIFT) / (int64_t)r_len);
-	}
-
-	/* u = f x r. */
-	u[0] = _sgl_mul(f[1], r[2]) - _sgl_mul(f[2], r[1]);
-	u[1] = _sgl_mul(f[2], r[0]) - _sgl_mul(f[0], r[2]);
-	u[2] = _sgl_mul(f[0], r[1]) - _sgl_mul(f[1], r[0]);
-
-	/* Columns 0, 1, 2 are r, u, f, and the angle turns columns 0 and 1 (math.md's records for 0 and 30 degrees). */
-	sgl_matrix_t m;
-
 	_sgl_sincos(angle, &s, &c);
 
-	for (uint32_t i = 0; i < SGL_MATRIX_COLS; i++) {
-		m[i][0] = _sgl_mul(c, r[i]) - _sgl_mul(s, u[i]);
-		m[i][1] = _sgl_mul(s, r[i]) + _sgl_mul(c, u[i]);
-		m[i][2] = f[i];
+	for (uint32_t i = 0; i < SGL_MATRIX_ROW_T; i++) {
+		const FIXED col0 = v[i][0];
+		const FIXED col1 = v[i][1];
+
+		v[i][0] = _sgl_dot3(col0, c, col1, -s, 0, 0);
+		v[i][1] = _sgl_dot3(col0, s, col1, c, 0, 0);
 	}
 
-	for (uint32_t j = 0; j < SGL_MATRIX_COLS; j++) {
-		m[SGL_MATRIX_ROW_T][j] = 0;
-	}
-
-	/* Not a replacement: the view's rotation goes before the current matrix and then the camera's position is
-	 * taken off, as slTranslate takes it. math.md's case 5 (the current matrix turned by slRotZ(30 degrees) and
-	 * moved by slTranslate(1, 2, 3)) gives exactly that, all 12 words, from case 0's rotation. */
-	_sgl_matrix_apply(m);
+	_sgl_matrix_apply(v);
 	slTranslate(-cam[0], -cam[1], -cam[2]);
 }
-
