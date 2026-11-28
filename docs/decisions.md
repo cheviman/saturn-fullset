@@ -2295,6 +2295,43 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   the same source and build folders, are byte for byte the same (ELF, `.bin`, `A.BIN`, `IP.BIN`, libraries,
   objects); the 203 disc images differ only in the ISO 9660 dates of the build. The object's bytes hold no file
   name, so the source's new name changes nothing in them.
+- **libmic3d splits each mesh's points between the two SH-2, and the faces stay on the master** (27-11-2026, #115, #14).
+  Measured first, on the native, a scratch scene of four lit grids of 144 points and 121 faces each (484 faces):
+  of the master's time a frame, the points (the transform and the vertices' colours) 43%, the faces 54%,
+  render_end 3%. The choice among #115's three: a mesh's points in halves. A point's work reads only the point,
+  its normal, the view matrix and the light's matrices, so the slave's half runs the same function
+  (`__points_xform`) on the same values and the result is byte for byte the master's by construction. The faces
+  stay on the master: the sort list, the command tables' pool and the Gouraud tables' pool are taken in face order
+  and that order is the command list. Meshes handed to the slave from a queue would take them out of order; the
+  transform on the slave and the faces on the master, a mesh behind, needs every mesh's state (flags, lights,
+  texture list, matrices) kept until its faces are done, which `render_mesh_xform`'s API doesn't ask of a program.
+  How: `render_cpus_set(RENDER_CPUS_SPLIT)` takes cpu_dual's slave entry. For each mesh the master fills the
+  slave's job (`points_job_t`, with copies of the matrices) for the second half, rounded down, notifies the slave,
+  works out the first half with the same function from its own job (pointing at libmic3d's matrices, no copies),
+  waits on its own FRT input capture flag (on-chip, no bus traffic), and purges its lines of the slave's half
+  (`cpu_cache_area_purge`, every line a range touches, #237) before the faces read them. The slave purges the job's
+  lines and the program's points and normals of its half first: the SH-2's cache has no snoop function (SH7604
+  hardware manual 8.5.2 and 8.5.3, p.227). `render_slave_perf_get` gives the slave's time for the last frame. The
+  master's whole-cache purge on every mesh (`cpu_cache_purge()` before each transform, libyaul's e8952ad1, no
+  reason given) went before the split: on the master alone nothing libmic3d reads is written by another CPU or a
+  DMA it starts; the master's time a frame dropped 11 to 21% on the native on the mic3d test's discs. Results on
+  the native: the 17 split twins of the mic3d test's discs leave VDP1 VRAM, VDP2 VRAM (but each disc's own times),
+  CRAM and the frame byte for byte as their master-only discs; `sdk/tests/mic3d/dual.c`'s 32 steps, drawn both
+  ways in counterbalanced order, have equal hashes in all 32, and the split master is faster in 32 of 32: master
+  alone 13,789 us a frame, split master 11,271 us, slave 3,076 us, a speedup of 1.22. The hand-off's cost, from a
+  sweep of four meshes of N points on the native, master's time split against alone: lit, 4 points +5.9%, 9
+  -10.2%, 16 -13.5%, 36 -18.0%, 64 -18.7%, 144 -19.0%; unlit, 4 +3.8%, 9 +6.9%, 16 -7.0%, 36 -2.6%, 64 -9.3%. No
+  bound bigger than 2 points is set: the mic3d test's meshes are 4 to 8 points and must split to be checked, and
+  `render_cpus_set` changes nothing of the frame and costs nothing when it doesn't change, so a program splits only
+  its big meshes, mesh by mesh. On the mic3d test's small meshes (4 to 8 points, about 600 us a frame) the master
+  alone is 5 to 15% slower on the native than before the split's code, and still faster than before the purge
+  went; the native moves these by 10 to 30% with where the code falls in the instruction cache, whose misses it
+  charges (an always-inline copy of the points' body changed the master alone by under 2% and a split twin by 30%,
+  and was left out). On the heavy scene the master alone is as before (-0.7%). What the native can't show: it emulates no data cache (#116), so a missing purge works
+  there; the control, `mic3d_dual_stale` (slave.c built into the program without the job's purge), has equal lists
+  there and must differ on the console. The console's run of `mic3d_dual`, `mic3d_dual_stale` and `sh2_cache` is
+  pending; with it #14's "the same on the console and in the emulator" (the hashes on the disc's first page) and
+  the times.
 - **After the boot ROM's clock change the slave is off, and Janus starts it again** (27-11-2026, #238, #239).
   The SMPC manual (ST-169-R1, CKCHG352 p.30, CKCHG320 p.31) says that once the clock-change routine has been called,
   each LSI is left thus: VDP1, VDP2, SCU and SCSP at their power-on defaults; the master SH-2 resuming from the

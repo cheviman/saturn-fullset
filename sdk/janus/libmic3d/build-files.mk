@@ -7,6 +7,7 @@ LIB_SRCS:= \
 	mic3d.c \
 	perf.c \
 	render.c \
+	slave.c \
 	sort.c \
 	state.c \
 	tlist.c

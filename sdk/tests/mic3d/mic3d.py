@@ -706,9 +706,12 @@ def frame_time(vdp2_vram):
 		return None, "FAIL frame time: no record in VDP2 VRAM at 0x%X" % off
 	# The time is reported, not checked: nothing outside libmic3d says what its frame should cost. The counters
 	# themselves are checked against the SH7604 manual's cycles by sdk/tests/frt_perf.py.
-	return ("time per frame: master %d us (%d FRT ticks), slave %d us (%d ticks: no work on the slave in this "
-		"scene, #115)" % (w[d["FRAME_TIME_W_MASTER_US"]], w[d["FRAME_TIME_W_MASTER_TICKS"]],
-		w[d["FRAME_TIME_W_SLAVE_US"]], w[d["FRAME_TIME_W_SLAVE_TICKS"]])), None
+	# render_cpus_t: 1 is RENDER_CPUS_SPLIT, each mesh's points split with the slave (#115).
+	slave_part = ("its half of every mesh's points, #115" if w[d["FRAME_TIME_W_CPUS"]] == 1
+		else "the master draws alone")
+	return ("time per frame: master %d us (%d FRT ticks), slave %d us (%d ticks: %s)" % (w[d["FRAME_TIME_W_MASTER_US"]],
+		w[d["FRAME_TIME_W_MASTER_TICKS"]], w[d["FRAME_TIME_W_SLAVE_US"]], w[d["FRAME_TIME_W_SLAVE_TICKS"]],
+		slave_part)), None
 
 
 def main(argv):

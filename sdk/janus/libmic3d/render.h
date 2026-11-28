@@ -59,6 +59,7 @@ typedef struct render {
     /* Settings */
     struct {
         camera_type_t camera_type;
+        render_cpus_t cpus;
         fix16_t view_distance;
         fix16_t near;
         fix16_t far;

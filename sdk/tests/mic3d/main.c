@@ -11,7 +11,9 @@
  *                  floating point the command list and the Gouraud tables each frame must leave in VDP1
  *                  VRAM, and checks what this leaves there against it. Every frame it leaves the master's
  *                  and the slave's time for it in VDP2 VRAM (frame_time.h, #114), which mic3d.py reports.
- *    Version:      0.6.0
+ *                  A split disc (#115, MIC3D_SPLIT) draws the same with each mesh's points split between the
+ *                  master and the slave, and must leave the same command list as its master-only twin.
+ *    Version:      0.7.0
  *    Created:      21-11-2026
  *    Modified:     27-11-2026
  *    Author:       Sebastian Toyos
@@ -40,14 +42,24 @@
 
 #define FRAME_TIME ((volatile uint32_t *)(VDP2_VRAM_ADDR(0, 0) + FRAME_TIME_RECORD_OFFSET))
 
+// The CPUs libmic3d draws with: a split disc's (#115) the master and the slave, every other disc's the master
+// alone.
+#ifdef MIC3D_SPLIT
+#define RENDER_CPUS RENDER_CPUS_SPLIT
+#else
+#define RENDER_CPUS RENDER_CPUS_MASTER
+#endif
+
 // The time of each frame on each CPU (#114). The slave's counter is the master's to read: cpu_perf reads it
 // through the cache-through partition.
 static cpu_perf_t _master_time;
+#ifndef MIC3D_SPLIT
 static cpu_perf_t _slave_time;
 // Written and read by the slave only.
 static bool _slave_perf_ready;
 
 static void _slave_frame(void);
+#endif
 
 // The sprite priority: libmic3d draws a polygon as a sprite pixel with its MSB set (RGB), and such a
 // pixel takes its priority from sprite register 0 (PRISA S0PRIN). 6 is above the back screen, the only
@@ -330,11 +342,18 @@ main(void)
 	// frame): both rotations are products on the right, so the identity starts each one.
 	// The master's FRT runs at phi/8 from Janus's start-up (cpu_init.c); the slave's from its own (_slave_init).
 	cpu_perf_init();
+#ifdef MIC3D_SPLIT
+	// libmic3d takes the slave's entry: its half of every mesh's points is the slave's part of the frame.
+	render_cpus_set(RENDER_CPUS);
+#else
 	cpu_dual_slave_set(_slave_frame);
+#endif
 
 	uint32_t frame = 0;
 	while (true) {
+#ifndef MIC3D_SPLIT
 		cpu_dual_slave_notify();
+#endif
 		cpu_perf_clear(&_master_time);
 		cpu_perf_start(&_master_time);
 
@@ -366,11 +385,18 @@ main(void)
 		render_end();
 		cpu_perf_stop(&_master_time);
 
-		// The slave's part ended long before this: it is notified at the frame's start and has no work yet.
+#ifdef MIC3D_SPLIT
+		// The slave's part is its jobs of this frame, all waited for by render_end.
+		const cpu_perf_t * const slave_time = render_slave_perf_get();
+#else
+		// The slave's part ended long before this: it is notified at the frame's start and has no work.
+		const cpu_perf_t * const slave_time = &_slave_time;
+#endif
 		FRAME_TIME[FRAME_TIME_W_MASTER_TICKS] = cpu_perf_ticks_get(&_master_time);
 		FRAME_TIME[FRAME_TIME_W_MASTER_US] = cpu_perf_us_get(&_master_time);
-		FRAME_TIME[FRAME_TIME_W_SLAVE_TICKS] = cpu_perf_ticks_get(&_slave_time);
-		FRAME_TIME[FRAME_TIME_W_SLAVE_US] = cpu_perf_us_get(&_slave_time);
+		FRAME_TIME[FRAME_TIME_W_SLAVE_TICKS] = cpu_perf_ticks_get(slave_time);
+		FRAME_TIME[FRAME_TIME_W_SLAVE_US] = cpu_perf_us_get(slave_time);
+		FRAME_TIME[FRAME_TIME_W_CPUS] = RENDER_CPUS;
 		FRAME_TIME[FRAME_TIME_W_DONE] = FRAME_TIME_DONE;
 
 		// The list goes to VDP1 VRAM every frame: vdp1_sync_render draws nothing unless a list was put.
@@ -384,9 +410,9 @@ main(void)
 	}
 }
 
-// The slave's part of a frame. This scene gives the slave none: #115 splits libmic3d's work onto it. The
-// interval is measured all the same, so the report has the slave's line and the path it takes, and what it reads
-// now is the counter's own cost.
+#ifndef MIC3D_SPLIT
+// The slave's part of a master-only frame: none. The interval is measured all the same, so the report has the
+// slave's line and the path it takes, and what it reads is the counter's own cost.
 static void
 _slave_frame(void)
 {
@@ -399,6 +425,7 @@ _slave_frame(void)
 	cpu_perf_start(&_slave_time);
 	cpu_perf_stop(&_slave_time);
 }
+#endif
 
 #if defined(MIC3D_LIGHT_CASE) || defined(MIC3D_NEAR_CASE) || defined(MIC3D_POOL_CASE)
 // The lights: every one's direction and colour, then on or off as the light case's row says, and
