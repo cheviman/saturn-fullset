@@ -6614,7 +6614,7 @@
 			"header": "sgl.h",
 			"kind": "function-like",
 			"srl": 3,
-			"behavior": "The VDP1 character address, in bytes, that follows a texture of hs by vs pixels placed at cga, with col the texture's color depth shift: cga plus the texture's size in bytes (hs times vs times 4, shifted right by col) rounded up to a multiple of 32 bytes and then reduced modulo 512 KB. Only the size is reduced, not the sum: no clamp applies, and cga plus the size may pass the end of VDP1 VRAM. With int arguments the result is an int.",
+			"behavior": "The VDP1 character address, in bytes, that follows a texture of hs by vs pixels placed at cga, with col the texture's color depth shift. The texture's size in bytes, hs times vs times 4 shifted right by col, is rounded up to a multiple of 32 bytes and reduced modulo 512 KB, and that is added to cga. The sum itself is neither reduced nor clamped: it may pass the end of VDP1 VRAM. With int arguments the result is an int.",
 			"params": 4,
 			"checked": "675 inputs evaluated by the compiler (218 of them past 512 KB)"
 		},
@@ -6757,13 +6757,13 @@
 			"header": "sgl.h",
 			"kind": "object-like",
 			"srl": 2,
-			"behavior": "The byte offset in VDP1 VRAM after SGL's command area: SGL_MAX_POLYGONS plus six, times the size of a SPRITE (32 bytes), times two, an unsigned int constant (109184 for SaturnRingLib's default of 1700). No header defines SGL_MAX_POLYGONS: the program's build gives it (SaturnRingLib's makefiles pass -DSGL_MAX_POLYGONS, the same number its work area gives MaxPolygons), and without it the macro does not compile. The unit is bytes: AdjCG, which chains textures from it, counts bytes; SaturnRingLib's TryAllocateTexture shifts it right by 3 to make the character address; read as 8-byte units it would lie past the 512 KB of VDP1 VRAM for any SGL_MAX_POLYGONS of 1018 or more (SaturnRingLib's GetAvailableMemory shifts it left by 3, against its own TryAllocateTexture). //? What the six and the factor two reserve is not measured: in the native's probe dumps SGL keeps one command list at byte 0 of VDP1 VRAM (three system commands, then the polygons) and none shows a second list at SGL_MAX_POLYGONS plus six times 32 bytes.",
+			"behavior": "The byte offset in VDP1 VRAM after SGL's command area: SGL_MAX_POLYGONS plus six, times the size of a SPRITE (32 bytes), times two, an unsigned int constant (109184 for SaturnRingLib's default of 1700). No header defines SGL_MAX_POLYGONS: the program's build gives it (SaturnRingLib's makefiles pass -DSGL_MAX_POLYGONS, the same number its work area gives MaxPolygons), and without it the macro does not compile. The unit is bytes: AdjCG, which chains textures from it, counts bytes; SaturnRingLib's TryAllocateTexture shifts it right by 3 to make the character address; read as 8-byte units it would lie past the 512 KB of VDP1 VRAM for any SGL_MAX_POLYGONS of 1018 or more (SaturnRingLib's GetAvailableMemory shifts it left by 3, against its own TryAllocateTexture). Measured on the native with the work area's MaxPolygons at 8, 16, 1700: SGL writes one command list from byte 0 of VDP1 VRAM, one 32-byte table per command: the system clip, user clip and local coordinates tables, a user clip and local coordinates pair for a second window (slWindow takes two a frame and returns 0 for a third; the pair is written once that window holds a polygon), the polygons (slPutPolygon takes MaxPolygons a frame and returns 0 past them, windows or not) and the end table. That is at most MaxPolygons plus six tables, the six of the macro, and the fullest frames reach it. The factor two is room SGL leaves unwritten: with slInitSystem's frame argument at 1, 2, 3 and the modes 320x224, 320x448, 640x224, 704x480, at frames 1200, 1201, 1202, 1203, the list stays at byte 0, the same from one frame to the next, and (with MaxPolygons at 8, in the 4 modes) against the same program with the case off no byte past the first MaxPolygons plus six tables differs. //? What the second half is kept for is not measured.",
 			"needs_defined": [
 				"SGL_MAX_POLYGONS"
 			],
 			"type": "unsigned int",
 			"unit": "bytes",
-			"checked": "evaluated by the compiler with -DSGL_MAX_POLYGONS=0, 1, 2, 5, 100, 1500, 1700"
+			"checked": "evaluated by the compiler with -DSGL_MAX_POLYGONS=0, 1, 2, 5, 100, 1500, 1700; the six and the two measured on the native in 40 runs (m258_list.py asserts each point over all of them)"
 		},
 		"CPK_PARA_BUF_ADDR": {
 			"header": "sgl_cpk.h",
