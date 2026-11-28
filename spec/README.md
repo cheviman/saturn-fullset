@@ -155,7 +155,8 @@ the verdict and nothing else:
 - **The first frame that differs.** Color RAM and VDP2's registers are not hashed per frame by the
   native, so they are compared from memory dumps, at that frame or at the last one, and their
   first differing frame is found by halving the interval. `//?` That search assumes a difference,
-  once it starts, stays; a difference that came and went before it is not excluded.
+  once it starts, stays; a difference that came and went before it is not excluded (#272: the
+  native hashing both every frame).
 - **At that frame, for each of VDP1 VRAM, VDP2 VRAM, color RAM, VDP2 registers and sound RAM:** how
   many bytes differ, in how many runs (differing bytes at most 4 apart are one run), and the first
   16 runs as an address range with the reference's bytes and the candidate's (the first 8 of each
