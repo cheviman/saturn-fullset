@@ -2,7 +2,7 @@
 	"about": "The interface of SGL and SBL that SaturnRingLib uses, as the compiler sees it: names, types, layouts and values. Behavior is in the module files beside this one. Generated on the spec side (docs/cleanroom.md); srl is how many times SaturnRingLib's own code names it.",
 	"headers": {
 		"sega_bup.h": {
-			"provides": 1
+			"provides": 2
 		},
 		"sega_cdc.h": {
 			"provides": 28
@@ -5229,6 +5229,44 @@
 				]
 			],
 			"srl": 0
+		},
+		"struct BupDate": {
+			"header": "sega_bup.h",
+			"kind": "struct",
+			"members": [
+				{
+					"name": "year",
+					"offset": 0,
+					"type": "uint8_t"
+				},
+				{
+					"name": "month",
+					"offset": 1,
+					"type": "uint8_t"
+				},
+				{
+					"name": "day",
+					"offset": 2,
+					"type": "uint8_t"
+				},
+				{
+					"name": "time",
+					"offset": 3,
+					"type": "uint8_t"
+				},
+				{
+					"name": "min",
+					"offset": 4,
+					"type": "uint8_t"
+				},
+				{
+					"name": "week",
+					"offset": 5,
+					"type": "uint8_t"
+				}
+			],
+			"size": 6,
+			"srl": 3
 		},
 		"struct evnt": {
 			"header": "sl_def.h",
