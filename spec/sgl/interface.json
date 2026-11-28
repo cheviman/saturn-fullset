@@ -1,0 +1,7014 @@
+{
+	"about": "The interface of SGL and SBL that SaturnRingLib uses, as the compiler sees it: names, types, layouts and values. Behavior is in the module files beside this one. Generated on the spec side (docs/cleanroom.md); srl is how many times SaturnRingLib's own code names it.",
+	"headers": {
+		"sega_bup.h": {
+			"provides": 1
+		},
+		"sega_cdc.h": {
+			"provides": 28
+		},
+		"sega_gfs.h": {
+			"provides": 71
+		},
+		"sega_int.h": {
+			"provides": 3
+		},
+		"sega_snd.h": {
+			"provides": 24
+		},
+		"sega_stm.h": {
+			"provides": 4
+		},
+		"sega_sys.h": {
+			"provides": 3
+		},
+		"sgl.h": {
+			"provides": 2
+		},
+		"sgl_cpk.h": {
+			"provides": 47
+		},
+		"sl_def.h": {
+			"provides": 312
+		}
+	},
+	"functions": {
+		"CDC_CdInit": {
+			"header": "sega_cdc.h",
+			"module": "cd",
+			"returns": "int32_t",
+			"params": [
+				"int32_t",
+				"int32_t",
+				"int32_t",
+				"int32_t"
+			],
+			"srl": 1
+		},
+		"CDC_CdPlay": {
+			"header": "sega_cdc.h",
+			"module": "cd",
+			"returns": "int32_t",
+			"params": [
+				"CdcPly *"
+			],
+			"srl": 2
+		},
+		"CDC_CdSeek": {
+			"header": "sega_cdc.h",
+			"module": "cd",
+			"returns": "int32_t",
+			"params": [
+				"CdcPos *"
+			],
+			"srl": 1
+		},
+		"CDC_GetCurStat": {
+			"header": "sega_cdc.h",
+			"module": "cd",
+			"returns": "int32_t",
+			"params": [
+				"CdcStat *"
+			],
+			"srl": 2
+		},
+		"CDC_TgetToc": {
+			"header": "sega_cdc.h",
+			"module": "cd",
+			"returns": "int32_t",
+			"params": [
+				"uint32_t *"
+			],
+			"srl": 1
+		},
+		"CPK_CompleteDisp": {
+			"header": "sgl_cpk.h",
+			"module": "cinepak",
+			"returns": "void",
+			"params": [
+				"CpkHn"
+			],
+			"srl": 1
+		},
+		"CPK_CreateGfsMovie": {
+			"header": "sgl_cpk.h",
+			"module": "cinepak",
+			"returns": "CpkHn",
+			"params": [
+				"CpkCreatePara *",
+				"GfsHn"
+			],
+			"srl": 2
+		},
+		"CPK_DestroyGfsMovie": {
+			"header": "sgl_cpk.h",
+			"module": "cinepak",
+			"returns": "void",
+			"params": [
+				"CpkHn"
+			],
+			"srl": 2
+		},
+		"CPK_GetHeader": {
+			"header": "sgl_cpk.h",
+			"module": "cinepak",
+			"returns": "CpkHeader *",
+			"params": [
+				"CpkHn"
+			],
+			"srl": 2
+		},
+		"CPK_GetPlayStatus": {
+			"header": "sgl_cpk.h",
+			"module": "cinepak",
+			"returns": "CpkPlayStatus",
+			"params": [
+				"CpkHn"
+			],
+			"srl": 1
+		},
+		"CPK_GetTime": {
+			"header": "sgl_cpk.h",
+			"module": "cinepak",
+			"returns": "int32_t",
+			"params": [
+				"CpkHn"
+			],
+			"srl": 1
+		},
+		"CPK_Init": {
+			"header": "sgl_cpk.h",
+			"module": "cinepak",
+			"returns": "bool",
+			"params": [],
+			"srl": 1
+		},
+		"CPK_IsDispTime": {
+			"header": "sgl_cpk.h",
+			"module": "cinepak",
+			"returns": "bool",
+			"params": [
+				"CpkHn"
+			],
+			"srl": 1
+		},
+		"CPK_Pause": {
+			"header": "sgl_cpk.h",
+			"module": "cinepak",
+			"returns": "bool",
+			"params": [
+				"CpkHn",
+				"CpkPauseCmd"
+			],
+			"srl": 2
+		},
+		"CPK_PreloadHeader": {
+			"header": "sgl_cpk.h",
+			"module": "cinepak",
+			"returns": "int32_t",
+			"params": [
+				"CpkHn"
+			],
+			"srl": 2
+		},
+		"CPK_SetColor": {
+			"header": "sgl_cpk.h",
+			"module": "cinepak",
+			"returns": "void",
+			"params": [
+				"CpkHn",
+				"CpkColorType"
+			],
+			"srl": 2
+		},
+		"CPK_SetDecodeAddr": {
+			"header": "sgl_cpk.h",
+			"module": "cinepak",
+			"returns": "void",
+			"params": [
+				"CpkHn",
+				"void *",
+				"int32_t"
+			],
+			"srl": 2
+		},
+		"CPK_SetPan": {
+			"header": "sgl_cpk.h",
+			"module": "cinepak",
+			"returns": "void",
+			"params": [
+				"CpkHn",
+				"int32_t"
+			],
+			"srl": 1
+		},
+		"CPK_SetSpeed": {
+			"header": "sgl_cpk.h",
+			"module": "cinepak",
+			"returns": "void",
+			"params": [
+				"CpkHn",
+				"int32_t",
+				"bool"
+			],
+			"srl": 1
+		},
+		"CPK_SetVolume": {
+			"header": "sgl_cpk.h",
+			"module": "cinepak",
+			"returns": "void",
+			"params": [
+				"CpkHn",
+				"int32_t"
+			],
+			"srl": 1
+		},
+		"CPK_Start": {
+			"header": "sgl_cpk.h",
+			"module": "cinepak",
+			"returns": "void",
+			"params": [
+				"CpkHn"
+			],
+			"srl": 2
+		},
+		"CPK_Stop": {
+			"header": "sgl_cpk.h",
+			"module": "cinepak",
+			"returns": "void",
+			"params": [
+				"CpkHn"
+			],
+			"srl": 1
+		},
+		"CPK_Task": {
+			"header": "sgl_cpk.h",
+			"module": "cinepak",
+			"returns": "void",
+			"params": [
+				"CpkHn"
+			],
+			"srl": 1
+		},
+		"CPK_VblIn": {
+			"header": "sgl_cpk.h",
+			"module": "cinepak",
+			"returns": "void",
+			"params": [],
+			"srl": 1
+		},
+		"DMA_ScuMemCopy": {
+			"header": "sl_def.h",
+			"module": "system",
+			"returns": "void",
+			"params": [
+				"void *",
+				"void *",
+				"uint32_t"
+			],
+			"srl": 1
+		},
+		"GFS_ByteToSct": {
+			"header": "sega_gfs.h",
+			"module": "cd",
+			"returns": "int32_t",
+			"params": [
+				"GfsHn",
+				"int32_t"
+			],
+			"srl": 1
+		},
+		"GFS_Close": {
+			"header": "sega_gfs.h",
+			"module": "cd",
+			"returns": "void",
+			"params": [
+				"GfsHn"
+			],
+			"srl": 3
+		},
+		"GFS_Fread": {
+			"header": "sega_gfs.h",
+			"module": "cd",
+			"returns": "int32_t",
+			"params": [
+				"GfsHn",
+				"int32_t",
+				"void *",
+				"int32_t"
+			],
+			"srl": 4
+		},
+		"GFS_GetDirInfo": {
+			"header": "sega_gfs.h",
+			"module": "cd",
+			"returns": "int32_t",
+			"params": [
+				"int32_t",
+				"GfsDirId *"
+			],
+			"srl": 2
+		},
+		"GFS_GetFileInfo": {
+			"header": "sega_gfs.h",
+			"module": "cd",
+			"returns": "void",
+			"params": [
+				"GfsHn",
+				"int32_t *",
+				"int32_t *",
+				"int32_t *",
+				"int32_t *"
+			],
+			"srl": 1
+		},
+		"GFS_GetFileSize": {
+			"header": "sega_gfs.h",
+			"module": "cd",
+			"returns": "void",
+			"params": [
+				"GfsHn",
+				"int32_t *",
+				"int32_t *",
+				"int32_t *"
+			],
+			"srl": 1
+		},
+		"GFS_Init": {
+			"header": "sega_gfs.h",
+			"module": "cd",
+			"returns": "int32_t",
+			"params": [
+				"int32_t",
+				"void *",
+				"GfsDirTbl *"
+			],
+			"srl": 1
+		},
+		"GFS_IsEof": {
+			"header": "sega_gfs.h",
+			"module": "cd",
+			"returns": "bool",
+			"params": [
+				"GfsHn"
+			],
+			"srl": 1
+		},
+		"GFS_Load": {
+			"header": "sega_gfs.h",
+			"module": "cd",
+			"returns": "int32_t",
+			"params": [
+				"int32_t",
+				"int32_t",
+				"void *",
+				"int32_t"
+			],
+			"srl": 1
+		},
+		"GFS_LoadDir": {
+			"header": "sega_gfs.h",
+			"module": "cd",
+			"returns": "int32_t",
+			"params": [
+				"int32_t",
+				"GfsDirTbl *"
+			],
+			"srl": 1
+		},
+		"GFS_NameToId": {
+			"header": "sega_gfs.h",
+			"module": "cd",
+			"returns": "int32_t",
+			"params": [
+				"int8_t *"
+			],
+			"srl": 3
+		},
+		"GFS_Open": {
+			"header": "sega_gfs.h",
+			"module": "cd",
+			"returns": "GfsHn",
+			"params": [
+				"int32_t"
+			],
+			"srl": 3
+		},
+		"GFS_Seek": {
+			"header": "sega_gfs.h",
+			"module": "cd",
+			"returns": "int32_t",
+			"params": [
+				"GfsHn",
+				"int32_t",
+				"int32_t"
+			],
+			"srl": 1
+		},
+		"GFS_SetDir": {
+			"header": "sega_gfs.h",
+			"module": "cd",
+			"returns": "int32_t",
+			"params": [
+				"GfsDirTbl *"
+			],
+			"srl": 1
+		},
+		"GFS_Tell": {
+			"header": "sega_gfs.h",
+			"module": "cd",
+			"returns": "int32_t",
+			"params": [
+				"GfsHn"
+			],
+			"srl": 1
+		},
+		"SND_ChgEfct": {
+			"header": "sega_snd.h",
+			"module": "sound",
+			"returns": "SndRet",
+			"params": [
+				"SndEfctBnkNum"
+			],
+			"srl": 1
+		},
+		"SND_ChgMap": {
+			"header": "sega_snd.h",
+			"module": "sound",
+			"returns": "SndRet",
+			"params": [
+				"SndAreaMap"
+			],
+			"srl": 1
+		},
+		"SND_GetAnlHzVl": {
+			"header": "sega_snd.h",
+			"module": "sound",
+			"returns": "void",
+			"params": [
+				"SndCdHzSrVl *"
+			],
+			"srl": 1
+		},
+		"SND_GetAnlTlVl": {
+			"header": "sega_snd.h",
+			"module": "sound",
+			"returns": "void",
+			"params": [
+				"SndCdVlAnl *",
+				"SndCdVlAnl *"
+			],
+			"srl": 1
+		},
+		"SND_Init": {
+			"header": "sega_snd.h",
+			"module": "sound",
+			"returns": "void",
+			"params": [
+				"SndIniDt *"
+			],
+			"srl": 1
+		},
+		"SND_MoveData": {
+			"header": "sega_snd.h",
+			"module": "sound",
+			"returns": "void",
+			"params": [
+				"uint16_t *",
+				"uint32_t",
+				"uint16_t",
+				"uint16_t"
+			],
+			"srl": 1
+		},
+		"SND_SetCdDaLev": {
+			"header": "sega_snd.h",
+			"module": "sound",
+			"returns": "SndRet",
+			"params": [
+				"SndLev",
+				"SndLev"
+			],
+			"srl": 2
+		},
+		"SND_SetCdDaPan": {
+			"header": "sega_snd.h",
+			"module": "sound",
+			"returns": "SndRet",
+			"params": [
+				"SndPan",
+				"SndPan"
+			],
+			"srl": 1
+		},
+		"SND_StartVlAnl": {
+			"header": "sega_snd.h",
+			"module": "sound",
+			"returns": "SndRet",
+			"params": [],
+			"srl": 1
+		},
+		"SND_StopVlAnl": {
+			"header": "sega_snd.h",
+			"module": "sound",
+			"returns": "SndRet",
+			"params": [],
+			"srl": 1
+		},
+		"SYS_CheckTrack": {
+			"header": "sega_sys.h",
+			"module": "system",
+			"returns": "void",
+			"params": [
+				"int32_t"
+			],
+			"srl": 1
+		},
+		"SYS_Exit": {
+			"header": "sega_sys.h",
+			"module": "system",
+			"returns": "void",
+			"params": [
+				"int32_t"
+			],
+			"srl": 2
+		},
+		"sl16MapRA": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"uint8_t *"
+			],
+			"srl": 1
+		},
+		"sl16MapRB": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"uint8_t *"
+			],
+			"srl": 1
+		},
+		"sl1MapRA": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"void *"
+			],
+			"srl": 2
+		},
+		"sl1MapRB": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"void *"
+			],
+			"srl": 3
+		},
+		"slBMPalette": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"uint16_t",
+				"uint16_t"
+			],
+			"srl": 0
+		},
+		"slBack1ColSet": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"void *",
+				"uint16_t"
+			],
+			"srl": 2
+		},
+		"slBitMapNbg0": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"uint16_t",
+				"uint16_t",
+				"void *"
+			],
+			"srl": 1
+		},
+		"slBitMapNbg1": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"uint16_t",
+				"uint16_t",
+				"void *"
+			],
+			"srl": 1
+		},
+		"slBitMapRbg0": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"uint16_t",
+				"uint16_t",
+				"void *"
+			],
+			"srl": 1
+		},
+		"slCalcPoint": {
+			"header": "sl_def.h",
+			"module": "math",
+			"returns": "FIXED",
+			"params": [
+				"FIXED",
+				"FIXED",
+				"FIXED",
+				"FIXED *"
+			],
+			"srl": 1
+		},
+		"slCalcVector": {
+			"header": "sl_def.h",
+			"module": "math",
+			"returns": "FIXED",
+			"params": [
+				"FIXED *",
+				"FIXED *"
+			],
+			"srl": 1
+		},
+		"slCharNbg0": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"uint16_t",
+				"uint16_t"
+			],
+			"srl": 1
+		},
+		"slCharNbg1": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"uint16_t",
+				"uint16_t"
+			],
+			"srl": 1
+		},
+		"slCharNbg2": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"uint16_t",
+				"uint16_t"
+			],
+			"srl": 1
+		},
+		"slCharNbg3": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"uint16_t",
+				"uint16_t"
+			],
+			"srl": 2
+		},
+		"slCharRbg0": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"uint16_t",
+				"uint16_t"
+			],
+			"srl": 1
+		},
+		"slCheckIntBackSet": {
+			"header": "sl_def.h",
+			"module": "system",
+			"returns": "bool",
+			"params": [],
+			"srl": 1
+		},
+		"slCheckOnScreen": {
+			"header": "sl_def.h",
+			"module": "math",
+			"returns": "FIXED",
+			"params": [
+				"FIXED *",
+				"FIXED"
+			],
+			"srl": 1
+		},
+		"slColOffsetA": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"int16_t",
+				"int16_t",
+				"int16_t"
+			],
+			"srl": 1
+		},
+		"slColOffsetAUse": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"uint16_t"
+			],
+			"srl": 1
+		},
+		"slColOffsetB": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"int16_t",
+				"int16_t",
+				"int16_t"
+			],
+			"srl": 1
+		},
+		"slColOffsetBUse": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"uint16_t"
+			],
+			"srl": 1
+		},
+		"slColOffsetOn": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"uint16_t"
+			],
+			"srl": 1
+		},
+		"slColRAMMode": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"uint16_t"
+			],
+			"srl": 1
+		},
+		"slColRate": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"int16_t",
+				"uint16_t"
+			],
+			"srl": 2
+		},
+		"slColorCalc": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"uint16_t"
+			],
+			"srl": 1
+		},
+		"slColorCalcOn": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"uint16_t"
+			],
+			"srl": 4
+		},
+		"slConvert3Dto2DFX": {
+			"header": "sl_def.h",
+			"module": "math",
+			"returns": "FIXED",
+			"params": [
+				"FIXED *",
+				"FIXED *"
+			],
+			"srl": 1
+		},
+		"slCurColor": {
+			"header": "sl_def.h",
+			"module": "print",
+			"returns": "void",
+			"params": [
+				"uint16_t"
+			],
+			"srl": 1
+		},
+		"slCurRpara": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"uint16_t"
+			],
+			"srl": 2
+		},
+		"slDMACopy": {
+			"header": "sl_def.h",
+			"module": "system",
+			"returns": "void",
+			"params": [
+				"void *",
+				"void *",
+				"uint32_t"
+			],
+			"srl": 26
+		},
+		"slDMAWait": {
+			"header": "sl_def.h",
+			"module": "system",
+			"returns": "void",
+			"params": [],
+			"srl": 5
+		},
+		"slDec2Hex": {
+			"header": "sl_def.h",
+			"module": "print",
+			"returns": "uint32_t",
+			"params": [
+				"uint32_t"
+			],
+			"srl": 5
+		},
+		"slDispPolygon": {
+			"header": "sl_def.h",
+			"module": "polygon",
+			"returns": "bool",
+			"params": [
+				"PDATA *",
+				"uint16_t"
+			],
+			"srl": 1
+		},
+		"slDispSprite4P": {
+			"header": "sl_def.h",
+			"module": "sprite",
+			"returns": "bool",
+			"params": [
+				"FIXED *",
+				"FIXED",
+				"SPR_ATTR *"
+			],
+			"srl": 2
+		},
+		"slDispSpriteHV": {
+			"header": "sl_def.h",
+			"module": "sprite",
+			"returns": "bool",
+			"params": [
+				"FIXED *",
+				"SPR_ATTR *",
+				"ANGLE"
+			],
+			"srl": 2
+		},
+		"slDynamicFrame": {
+			"header": "sl_def.h",
+			"module": "system",
+			"returns": "bool",
+			"params": [
+				"uint16_t"
+			],
+			"srl": 2
+		},
+		"slGetMatrix": {
+			"header": "sl_def.h",
+			"module": "math",
+			"returns": "void",
+			"params": [
+				"FIXED (*)[3]"
+			],
+			"srl": 1
+		},
+		"slGetPortData1": {
+			"header": "sl_def.h",
+			"module": "peripheral",
+			"returns": "uint8_t",
+			"params": [],
+			"srl": 2
+		},
+		"slGetPortData2": {
+			"header": "sl_def.h",
+			"module": "peripheral",
+			"returns": "uint8_t",
+			"params": [],
+			"srl": 2
+		},
+		"slGouraudTblCopy": {
+			"header": "sl_def.h",
+			"module": "polygon",
+			"returns": "void",
+			"params": [],
+			"srl": 1
+		},
+		"slInitGouraud": {
+			"header": "sl_def.h",
+			"module": "polygon",
+			"returns": "void",
+			"params": [
+				"GOURAUDTBL (*)",
+				"uint32_t",
+				"uint32_t",
+				"uint8_t *"
+			],
+			"srl": 1
+		},
+		"slInitSound": {
+			"header": "sl_def.h",
+			"module": "sound",
+			"returns": "void",
+			"params": [
+				"uint8_t *",
+				"uint32_t",
+				"uint8_t *",
+				"uint32_t"
+			],
+			"srl": 1
+		},
+		"slInitSystem": {
+			"header": "sl_def.h",
+			"module": "system",
+			"returns": "void",
+			"params": [
+				"uint16_t",
+				"TEXTURE *",
+				"int8_t"
+			],
+			"srl": 3
+		},
+		"slIntBackCancel": {
+			"header": "sl_def.h",
+			"module": "system",
+			"returns": "bool",
+			"params": [],
+			"srl": 4
+		},
+		"slIntFunction": {
+			"header": "sl_def.h",
+			"module": "system",
+			"returns": "void",
+			"params": [
+				"void (*) (void)"
+			],
+			"srl": 1
+		},
+		"slInversMatrix": {
+			"header": "sl_def.h",
+			"module": "math",
+			"returns": "void",
+			"params": [],
+			"srl": 1
+		},
+		"slKtableRA": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"void *",
+				"uint16_t"
+			],
+			"srl": 6
+		},
+		"slKtableRB": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"void *",
+				"uint16_t"
+			],
+			"srl": 6
+		},
+		"slLight": {
+			"header": "sl_def.h",
+			"module": "polygon",
+			"returns": "void",
+			"params": [
+				"FIXED *"
+			],
+			"srl": 1
+		},
+		"slLoadMatrix": {
+			"header": "sl_def.h",
+			"module": "math",
+			"returns": "void",
+			"params": [
+				"FIXED (*)[3]"
+			],
+			"srl": 1
+		},
+		"slLookAt": {
+			"header": "sl_def.h",
+			"module": "math",
+			"returns": "void",
+			"params": [
+				"FIXED *",
+				"FIXED *",
+				"ANGLE"
+			],
+			"srl": 1
+		},
+		"slMakeKtable": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"void *"
+			],
+			"srl": 2
+		},
+		"slMapNbg0": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"void *",
+				"void *",
+				"void *",
+				"void *"
+			],
+			"srl": 2
+		},
+		"slMapNbg1": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"void *",
+				"void *",
+				"void *",
+				"void *"
+			],
+			"srl": 2
+		},
+		"slMapNbg2": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"void *",
+				"void *",
+				"void *",
+				"void *"
+			],
+			"srl": 2
+		},
+		"slMapNbg3": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"void *",
+				"void *",
+				"void *",
+				"void *"
+			],
+			"srl": 3
+		},
+		"slMultiMatrix": {
+			"header": "sl_def.h",
+			"module": "math",
+			"returns": "void",
+			"params": [
+				"FIXED (*)[3]"
+			],
+			"srl": 1
+		},
+		"slNearClipFlag": {
+			"header": "sl_def.h",
+			"module": "polygon",
+			"returns": "void",
+			"params": [
+				"uint32_t"
+			],
+			"srl": 1
+		},
+		"slOverPatRA": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"uint16_t"
+			],
+			"srl": 1
+		},
+		"slOverPatRB": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"uint16_t"
+			],
+			"srl": 1
+		},
+		"slOverRA": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"uint16_t"
+			],
+			"srl": 3
+		},
+		"slOverRB": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"uint16_t"
+			],
+			"srl": 2
+		},
+		"slPCMOff": {
+			"header": "sl_def.h",
+			"module": "sound",
+			"returns": "bool",
+			"params": [
+				"PCM *"
+			],
+			"srl": 1
+		},
+		"slPCMOn": {
+			"header": "sl_def.h",
+			"module": "sound",
+			"returns": "int8_t",
+			"params": [
+				"PCM *",
+				"void *",
+				"uint32_t"
+			],
+			"srl": 1
+		},
+		"slPCMParmChange": {
+			"header": "sl_def.h",
+			"module": "sound",
+			"returns": "bool",
+			"params": [
+				"PCM *"
+			],
+			"srl": 1
+		},
+		"slPCMStat": {
+			"header": "sl_def.h",
+			"module": "sound",
+			"returns": "bool",
+			"params": [
+				"PCM *"
+			],
+			"srl": 3
+		},
+		"slPageNbg0": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"void *",
+				"void *",
+				"uint16_t"
+			],
+			"srl": 1
+		},
+		"slPageNbg1": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"void *",
+				"void *",
+				"uint16_t"
+			],
+			"srl": 1
+		},
+		"slPageNbg2": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"void *",
+				"void *",
+				"uint16_t"
+			],
+			"srl": 1
+		},
+		"slPageNbg3": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"void *",
+				"void *",
+				"uint16_t"
+			],
+			"srl": 2
+		},
+		"slPageRbg0": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"void *",
+				"void *",
+				"uint16_t"
+			],
+			"srl": 2
+		},
+		"slPerspective": {
+			"header": "sl_def.h",
+			"module": "polygon",
+			"returns": "void",
+			"params": [
+				"ANGLE"
+			],
+			"srl": 1
+		},
+		"slPlaneNbg0": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"uint16_t"
+			],
+			"srl": 1
+		},
+		"slPlaneNbg1": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"uint16_t"
+			],
+			"srl": 1
+		},
+		"slPlaneNbg2": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"uint16_t"
+			],
+			"srl": 1
+		},
+		"slPlaneNbg3": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"uint16_t"
+			],
+			"srl": 2
+		},
+		"slPlaneRA": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"uint16_t"
+			],
+			"srl": 1
+		},
+		"slPlaneRB": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"uint16_t"
+			],
+			"srl": 2
+		},
+		"slPopMatrix": {
+			"header": "sl_def.h",
+			"module": "math",
+			"returns": "bool",
+			"params": [],
+			"srl": 2
+		},
+		"slPriority": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"int16_t",
+				"uint16_t"
+			],
+			"srl": 2
+		},
+		"slPushMatrix": {
+			"header": "sl_def.h",
+			"module": "math",
+			"returns": "bool",
+			"params": [],
+			"srl": 2
+		},
+		"slPushUnitMatrix": {
+			"header": "sl_def.h",
+			"module": "math",
+			"returns": "bool",
+			"params": [],
+			"srl": 1
+		},
+		"slPutPolygon": {
+			"header": "sl_def.h",
+			"module": "polygon",
+			"returns": "bool",
+			"params": [
+				"PDATA *"
+			],
+			"srl": 1
+		},
+		"slPutPolygonS": {
+			"header": "sl_def.h",
+			"module": "polygon",
+			"returns": "bool",
+			"params": [
+				"PDATA *"
+			],
+			"srl": 1
+		},
+		"slPutPolygonX": {
+			"header": "sl_def.h",
+			"module": "polygon",
+			"returns": "void",
+			"params": [
+				"XPDATA *",
+				"FIXED *"
+			],
+			"srl": 1
+		},
+		"slRequestCommand": {
+			"header": "sl_def.h",
+			"module": "peripheral",
+			"returns": "bool",
+			"params": [
+				"uint8_t",
+				"uint8_t"
+			],
+			"srl": 0
+		},
+		"slRotAX": {
+			"header": "sl_def.h",
+			"module": "math",
+			"returns": "void",
+			"params": [
+				"FIXED",
+				"FIXED",
+				"FIXED",
+				"ANGLE"
+			],
+			"srl": 1
+		},
+		"slRotX": {
+			"header": "sl_def.h",
+			"module": "math",
+			"returns": "void",
+			"params": [
+				"ANGLE"
+			],
+			"srl": 1
+		},
+		"slRotXSC": {
+			"header": "sl_def.h",
+			"module": "math",
+			"returns": "void",
+			"params": [
+				"FIXED",
+				"FIXED"
+			],
+			"srl": 1
+		},
+		"slRotY": {
+			"header": "sl_def.h",
+			"module": "math",
+			"returns": "void",
+			"params": [
+				"ANGLE"
+			],
+			"srl": 1
+		},
+		"slRotYSC": {
+			"header": "sl_def.h",
+			"module": "math",
+			"returns": "void",
+			"params": [
+				"FIXED",
+				"FIXED"
+			],
+			"srl": 1
+		},
+		"slRotZ": {
+			"header": "sl_def.h",
+			"module": "math",
+			"returns": "void",
+			"params": [
+				"ANGLE"
+			],
+			"srl": 1
+		},
+		"slRotZSC": {
+			"header": "sl_def.h",
+			"module": "math",
+			"returns": "void",
+			"params": [
+				"FIXED",
+				"FIXED"
+			],
+			"srl": 1
+		},
+		"slRparaInitSet": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"ROTSCROLL *"
+			],
+			"srl": 1
+		},
+		"slRparaMode": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"uint16_t"
+			],
+			"srl": 3
+		},
+		"slScale": {
+			"header": "sl_def.h",
+			"module": "math",
+			"returns": "void",
+			"params": [
+				"FIXED",
+				"FIXED",
+				"FIXED"
+			],
+			"srl": 3
+		},
+		"slScrAutoDisp": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "bool",
+			"params": [
+				"uint32_t"
+			],
+			"srl": 2
+		},
+		"slScrMatConv": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [],
+			"srl": 1
+		},
+		"slScrMatSet": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [],
+			"srl": 1
+		},
+		"slScrPosNbg0": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"FIXED",
+				"FIXED"
+			],
+			"srl": 1
+		},
+		"slScrPosNbg1": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"FIXED",
+				"FIXED"
+			],
+			"srl": 1
+		},
+		"slScrPosNbg2": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"FIXED",
+				"FIXED"
+			],
+			"srl": 1
+		},
+		"slScrPosNbg3": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"FIXED",
+				"FIXED"
+			],
+			"srl": 1
+		},
+		"slScrScaleNbg0": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"FIXED",
+				"FIXED"
+			],
+			"srl": 1
+		},
+		"slScrScaleNbg1": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"FIXED",
+				"FIXED"
+			],
+			"srl": 1
+		},
+		"slScrTransparent": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"uint16_t"
+			],
+			"srl": 2
+		},
+		"slSetAmbient": {
+			"header": "sl_def.h",
+			"module": "polygon",
+			"returns": "void",
+			"params": [
+				"uint16_t"
+			],
+			"srl": 1
+		},
+		"slSetDepthLimit": {
+			"header": "sl_def.h",
+			"module": "polygon",
+			"returns": "void",
+			"params": [
+				"uint32_t",
+				"uint16_t",
+				"uint16_t"
+			],
+			"srl": 1
+		},
+		"slSetDepthTbl": {
+			"header": "sl_def.h",
+			"module": "polygon",
+			"returns": "void",
+			"params": [
+				"uint16_t *",
+				"uint16_t",
+				"uint16_t"
+			],
+			"srl": 1
+		},
+		"slSetFlatColor": {
+			"header": "sl_def.h",
+			"module": "polygon",
+			"returns": "void",
+			"params": [
+				"uint16_t"
+			],
+			"srl": 1
+		},
+		"slSetGouraudColor": {
+			"header": "sl_def.h",
+			"module": "polygon",
+			"returns": "void",
+			"params": [
+				"uint16_t"
+			],
+			"srl": 1
+		},
+		"slSetGouraudTbl": {
+			"header": "sl_def.h",
+			"module": "polygon",
+			"returns": "void",
+			"params": [
+				"uint16_t *"
+			],
+			"srl": 1
+		},
+		"slSetPortData1": {
+			"header": "sl_def.h",
+			"module": "peripheral",
+			"returns": "void",
+			"params": [
+				"uint8_t"
+			],
+			"srl": 1
+		},
+		"slSetPortData2": {
+			"header": "sl_def.h",
+			"module": "peripheral",
+			"returns": "void",
+			"params": [
+				"uint8_t"
+			],
+			"srl": 1
+		},
+		"slSetPortDir1": {
+			"header": "sl_def.h",
+			"module": "peripheral",
+			"returns": "bool",
+			"params": [
+				"uint8_t"
+			],
+			"srl": 3
+		},
+		"slSetPortDir2": {
+			"header": "sl_def.h",
+			"module": "peripheral",
+			"returns": "bool",
+			"params": [
+				"uint8_t"
+			],
+			"srl": 3
+		},
+		"slSetPortExt1": {
+			"header": "sl_def.h",
+			"module": "peripheral",
+			"returns": "bool",
+			"params": [
+				"uint8_t"
+			],
+			"srl": 2
+		},
+		"slSetPortExt2": {
+			"header": "sl_def.h",
+			"module": "peripheral",
+			"returns": "bool",
+			"params": [
+				"uint8_t"
+			],
+			"srl": 2
+		},
+		"slSetPortSelect1": {
+			"header": "sl_def.h",
+			"module": "peripheral",
+			"returns": "bool",
+			"params": [
+				"uint8_t"
+			],
+			"srl": 3
+		},
+		"slSetPortSelect2": {
+			"header": "sl_def.h",
+			"module": "peripheral",
+			"returns": "bool",
+			"params": [
+				"uint8_t"
+			],
+			"srl": 3
+		},
+		"slSetSprite": {
+			"header": "sl_def.h",
+			"module": "sprite",
+			"returns": "bool",
+			"params": [
+				"SPRITE *",
+				"FIXED"
+			],
+			"srl": 4
+		},
+		"slSlaveFunc": {
+			"header": "sl_def.h",
+			"module": "system",
+			"returns": "void",
+			"params": [
+				"void (*) (void *)",
+				"void *"
+			],
+			"srl": 1
+		},
+		"slSpriteCCalcCond": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"uint16_t"
+			],
+			"srl": 1
+		},
+		"slSpriteCCalcNum": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"uint16_t"
+			],
+			"srl": 1
+		},
+		"slSynch": {
+			"header": "sl_def.h",
+			"module": "system",
+			"returns": "void",
+			"params": [],
+			"srl": 2
+		},
+		"slTVOff": {
+			"header": "sl_def.h",
+			"module": "system",
+			"returns": "void",
+			"params": [],
+			"srl": 1
+		},
+		"slTVOn": {
+			"header": "sl_def.h",
+			"module": "system",
+			"returns": "void",
+			"params": [],
+			"srl": 1
+		},
+		"slTranslate": {
+			"header": "sl_def.h",
+			"module": "math",
+			"returns": "void",
+			"params": [
+				"FIXED",
+				"FIXED",
+				"FIXED"
+			],
+			"srl": 2
+		},
+		"slTransposeMatrix": {
+			"header": "sl_def.h",
+			"module": "math",
+			"returns": "void",
+			"params": [],
+			"srl": 1
+		},
+		"slUnitAngle": {
+			"header": "sl_def.h",
+			"module": "math",
+			"returns": "void",
+			"params": [
+				"FIXED (*)[3]"
+			],
+			"srl": 1
+		},
+		"slUnitMatrix": {
+			"header": "sl_def.h",
+			"module": "math",
+			"returns": "void",
+			"params": [
+				"FIXED (*)[3]"
+			],
+			"srl": 1
+		},
+		"slUnitTranslate": {
+			"header": "sl_def.h",
+			"module": "math",
+			"returns": "void",
+			"params": [
+				"FIXED (*)[3]"
+			],
+			"srl": 1
+		},
+		"slWindow": {
+			"header": "sl_def.h",
+			"module": "polygon",
+			"returns": "bool",
+			"params": [
+				"int16_t",
+				"int16_t",
+				"int16_t",
+				"int16_t",
+				"int16_t",
+				"int16_t",
+				"int16_t"
+			],
+			"srl": 1
+		},
+		"slZdspLevel": {
+			"header": "sl_def.h",
+			"module": "polygon",
+			"returns": "void",
+			"params": [
+				"uint16_t"
+			],
+			"srl": 1
+		},
+		"slZoomMode": {
+			"header": "sl_def.h",
+			"module": "scroll",
+			"returns": "void",
+			"params": [
+				"uint16_t",
+				"uint16_t"
+			],
+			"srl": 0
+		}
+	},
+	"types": {
+		"ANGLE": {
+			"header": "sl_def.h",
+			"is": "int16_t",
+			"kind": "typedef",
+			"srl": 5
+		},
+		"ATTR": {
+			"header": "sl_def.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "flag",
+						"offset": 0,
+						"type": "uint8_t"
+					},
+					{
+						"name": "sort",
+						"offset": 1,
+						"type": "uint8_t"
+					},
+					{
+						"name": "texno",
+						"offset": 2,
+						"type": "uint16_t"
+					},
+					{
+						"name": "atrb",
+						"offset": 4,
+						"type": "uint16_t"
+					},
+					{
+						"name": "colno",
+						"offset": 6,
+						"type": "uint16_t"
+					},
+					{
+						"name": "gstb",
+						"offset": 8,
+						"type": "uint16_t"
+					},
+					{
+						"name": "dir",
+						"offset": 10,
+						"type": "uint16_t"
+					}
+				],
+				"size": 12
+			},
+			"kind": "typedef",
+			"srl": 1
+		},
+		"BupDate": {
+			"header": "sega_bup.h",
+			"is": "struct BupDate",
+			"kind": "typedef",
+			"srl": 3
+		},
+		"CdcFile": {
+			"header": "sega_cdc.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "fad",
+						"offset": 0,
+						"type": "int32_t"
+					},
+					{
+						"name": "size",
+						"offset": 4,
+						"type": "int32_t"
+					},
+					{
+						"name": "unit",
+						"offset": 8,
+						"type": "uint8_t"
+					},
+					{
+						"name": "gap",
+						"offset": 9,
+						"type": "uint8_t"
+					},
+					{
+						"name": "fn",
+						"offset": 10,
+						"type": "uint8_t"
+					},
+					{
+						"name": "atr",
+						"offset": 11,
+						"type": "uint8_t"
+					}
+				],
+				"size": 12
+			},
+			"kind": "typedef",
+			"srl": 0
+		},
+		"CdcPly": {
+			"header": "sega_cdc.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "start",
+						"offset": 0,
+						"type": "CdcPos"
+					},
+					{
+						"name": "end",
+						"offset": 8,
+						"type": "CdcPos"
+					},
+					{
+						"name": "pmode",
+						"offset": 16,
+						"type": "uint8_t"
+					}
+				],
+				"size": 20
+			},
+			"kind": "typedef",
+			"srl": 2
+		},
+		"CdcPos": {
+			"header": "sega_cdc.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "ptype",
+						"offset": 0,
+						"type": "int32_t"
+					},
+					{
+						"name": "pbody",
+						"offset": 4,
+						"type": {
+							"kind": "union",
+							"members": [
+								{
+									"name": "fad",
+									"type": "int32_t"
+								},
+								{
+									"name": "trkidx",
+									"type": {
+										"kind": "struct",
+										"members": [
+											{
+												"name": "tno",
+												"offset": 0,
+												"type": "uint8_t"
+											},
+											{
+												"name": "idx",
+												"offset": 1,
+												"type": "uint8_t"
+											}
+										],
+										"size": 2
+									}
+								}
+							],
+							"size": 4
+						}
+					}
+				],
+				"size": 8
+			},
+			"kind": "typedef",
+			"srl": 1
+		},
+		"CdcStat": {
+			"header": "sega_cdc.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "status",
+						"offset": 0,
+						"type": "uint8_t"
+					},
+					{
+						"name": "report",
+						"offset": 4,
+						"type": {
+							"kind": "struct",
+							"members": [
+								{
+									"name": "flgrep",
+									"offset": 0,
+									"type": "uint8_t"
+								},
+								{
+									"name": "ctladr",
+									"offset": 1,
+									"type": "uint8_t"
+								},
+								{
+									"name": "tno",
+									"offset": 2,
+									"type": "uint8_t"
+								},
+								{
+									"name": "idx",
+									"offset": 3,
+									"type": "uint8_t"
+								},
+								{
+									"name": "fad",
+									"offset": 4,
+									"type": "int32_t"
+								}
+							],
+							"size": 8
+						}
+					}
+				],
+				"size": 12
+			},
+			"kind": "typedef",
+			"srl": 2
+		},
+		"CdcSubh": {
+			"header": "sega_cdc.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "fn",
+						"offset": 0,
+						"type": "uint8_t"
+					},
+					{
+						"name": "cn",
+						"offset": 1,
+						"type": "uint8_t"
+					},
+					{
+						"name": "smmsk",
+						"offset": 2,
+						"type": "uint8_t"
+					},
+					{
+						"name": "smval",
+						"offset": 3,
+						"type": "uint8_t"
+					},
+					{
+						"name": "cimsk",
+						"offset": 4,
+						"type": "uint8_t"
+					},
+					{
+						"name": "cival",
+						"offset": 5,
+						"type": "uint8_t"
+					}
+				],
+				"size": 6
+			},
+			"kind": "typedef",
+			"srl": 0
+		},
+		"CpkCType": {
+			"header": "sgl_cpk.h",
+			"is": {
+				"kind": "enum",
+				"size": 4,
+				"values": [
+					[
+						"CPK_CTYPE_NOVIDEO",
+						0
+					],
+					[
+						"CPK_CTYPE_NONE",
+						1918990112
+					],
+					[
+						"CPK_CTYPE_CVID",
+						1668704612
+					],
+					[
+						"CPK_CTYPE_END",
+						1668704613
+					]
+				]
+			},
+			"kind": "typedef",
+			"srl": 0
+		},
+		"CpkColorType": {
+			"header": "sgl_cpk.h",
+			"is": {
+				"kind": "enum",
+				"size": 4,
+				"values": [
+					[
+						"CPK_COLOR_24BIT",
+						24
+					],
+					[
+						"CPK_COLOR_15BIT",
+						15
+					]
+				]
+			},
+			"kind": "typedef",
+			"srl": 0
+		},
+		"CpkCreatePara": {
+			"header": "sgl_cpk.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "work_addr",
+						"offset": 0,
+						"type": "uint32_t *"
+					},
+					{
+						"name": "work_size",
+						"offset": 4,
+						"type": "uint32_t"
+					},
+					{
+						"name": "buf_addr",
+						"offset": 8,
+						"type": "uint32_t *"
+					},
+					{
+						"name": "buf_size",
+						"offset": 12,
+						"type": "uint32_t"
+					},
+					{
+						"name": "pcm_addr",
+						"offset": 16,
+						"type": "uint16_t *"
+					},
+					{
+						"name": "pcm_size",
+						"offset": 20,
+						"type": "uint32_t"
+					}
+				],
+				"size": 24
+			},
+			"kind": "typedef",
+			"srl": 2
+		},
+		"CpkDmaStock": {
+			"header": "sgl_cpk.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "dst",
+						"offset": 0,
+						"type": "uint32_t"
+					},
+					{
+						"name": "src",
+						"offset": 4,
+						"type": "uint32_t"
+					},
+					{
+						"name": "cnt",
+						"offset": 8,
+						"type": "uint32_t"
+					}
+				],
+				"size": 12
+			},
+			"kind": "typedef",
+			"srl": 0
+		},
+		"CpkExecFunc": {
+			"header": "sgl_cpk.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "start",
+						"offset": 0,
+						"type": "void (*)(CpkHn) *"
+					},
+					{
+						"name": "task",
+						"offset": 4,
+						"type": "void (*)(CpkHn) *"
+					},
+					{
+						"name": "preload_movie",
+						"offset": 8,
+						"type": "int32_t (*)(CpkHn, int32_t) *"
+					},
+					{
+						"name": "set_load_num",
+						"offset": 12,
+						"type": "void (*)(CpkHn, int32_t) *"
+					},
+					{
+						"name": "set_trmode",
+						"offset": 16,
+						"type": "void (*)(CpkHn, CpkTrMode) *"
+					},
+					{
+						"name": "get_stock_size",
+						"offset": 20,
+						"type": "void (*)(CpkHn, int32_t *, int32_t *) *"
+					},
+					{
+						"name": "get_stock_time",
+						"offset": 24,
+						"type": "void (*)(CpkHn, int32_t *, int32_t *) *"
+					}
+				],
+				"size": 28
+			},
+			"kind": "typedef",
+			"srl": 0
+		},
+		"CpkFileGfsPara": {
+			"header": "sgl_cpk.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "gfs",
+						"offset": 0,
+						"type": "GfsHn"
+					},
+					{
+						"name": "load_sect",
+						"offset": 4,
+						"type": "int32_t"
+					},
+					{
+						"name": "called_cdread",
+						"offset": 8,
+						"type": "_Bool"
+					},
+					{
+						"name": "exec_one_state",
+						"offset": 9,
+						"type": "_Bool"
+					},
+					{
+						"name": "exec_load_size",
+						"offset": 12,
+						"type": "int32_t"
+					},
+					{
+						"name": "now_load_size",
+						"offset": 16,
+						"type": "int32_t"
+					},
+					{
+						"name": "load_total_sect",
+						"offset": 20,
+						"type": "int32_t"
+					},
+					{
+						"name": "file_sect",
+						"offset": 24,
+						"type": "int32_t"
+					},
+					{
+						"name": "tr_mode",
+						"offset": 28,
+						"type": "int32_t"
+					}
+				],
+				"size": 32
+			},
+			"kind": "typedef",
+			"srl": 0
+		},
+		"CpkFilePara": {
+			"header": "sgl_cpk.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "faccess_type",
+						"offset": 0,
+						"type": "int32_t"
+					},
+					{
+						"name": "data",
+						"offset": 4,
+						"type": {
+							"kind": "union",
+							"members": [
+								{
+									"name": "gfs",
+									"type": "CpkFileGfsPara"
+								},
+								{
+									"name": "stm",
+									"type": "CpkFileStmPara"
+								}
+							],
+							"size": 40
+						}
+					}
+				],
+				"size": 44
+			},
+			"kind": "typedef",
+			"srl": 0
+		},
+		"CpkFileStmPara": {
+			"header": "sgl_cpk.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "stm",
+						"offset": 0,
+						"type": "StmHn"
+					},
+					{
+						"name": "load_sect",
+						"offset": 4,
+						"type": "int32_t"
+					},
+					{
+						"name": "old_cd_buf_num",
+						"offset": 8,
+						"type": "int32_t"
+					},
+					{
+						"name": "dma_state",
+						"offset": 12,
+						"type": "_Bool"
+					},
+					{
+						"name": "dma_sect",
+						"offset": 16,
+						"type": "int32_t"
+					},
+					{
+						"name": "write_addr",
+						"offset": 20,
+						"type": "uint32_t *"
+					},
+					{
+						"name": "buf_bsize",
+						"offset": 24,
+						"type": "int32_t"
+					},
+					{
+						"name": "write_bsize",
+						"offset": 28,
+						"type": "int32_t"
+					},
+					{
+						"name": "load_total_sect",
+						"offset": 32,
+						"type": "int32_t"
+					},
+					{
+						"name": "load_func",
+						"offset": 36,
+						"type": "StmTrFunc"
+					}
+				],
+				"size": 40
+			},
+			"kind": "typedef",
+			"srl": 0
+		},
+		"CpkFilmSample": {
+			"header": "sgl_cpk.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "offset",
+						"offset": 0,
+						"type": "uint32_t"
+					},
+					{
+						"name": "size",
+						"offset": 4,
+						"type": "int32_t"
+					},
+					{
+						"name": "time",
+						"offset": 8,
+						"type": "int32_t"
+					},
+					{
+						"name": "duration",
+						"offset": 12,
+						"type": "int32_t"
+					}
+				],
+				"size": 16
+			},
+			"kind": "typedef",
+			"srl": 0
+		},
+		"CpkHeader": {
+			"header": "sgl_cpk.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "film",
+						"offset": 0,
+						"type": "uint32_t"
+					},
+					{
+						"name": "size_header",
+						"offset": 4,
+						"type": "uint32_t"
+					},
+					{
+						"name": "version",
+						"offset": 8,
+						"type": "uint32_t"
+					},
+					{
+						"name": "reserved",
+						"offset": 12,
+						"type": "uint32_t"
+					},
+					{
+						"name": "fdsc",
+						"offset": 16,
+						"type": "uint32_t"
+					},
+					{
+						"name": "size_fdsc",
+						"offset": 20,
+						"type": "uint32_t"
+					},
+					{
+						"name": "c_type",
+						"offset": 24,
+						"type": "CpkCType"
+					},
+					{
+						"name": "height",
+						"offset": 28,
+						"type": "uint32_t"
+					},
+					{
+						"name": "width",
+						"offset": 32,
+						"type": "uint32_t"
+					},
+					{
+						"name": "color",
+						"offset": 36,
+						"type": "uint8_t"
+					},
+					{
+						"name": "sound_channel",
+						"offset": 37,
+						"type": "uint8_t"
+					},
+					{
+						"name": "sound_smpling_bit",
+						"offset": 38,
+						"type": "uint8_t"
+					},
+					{
+						"name": "sound_compress",
+						"offset": 39,
+						"type": "uint8_t"
+					},
+					{
+						"name": "sound_smpling_rate",
+						"offset": 40,
+						"type": "uint32_t"
+					},
+					{
+						"name": "ckey",
+						"offset": 44,
+						"type": "uint32_t"
+					},
+					{
+						"name": "stab",
+						"offset": 48,
+						"type": "uint32_t"
+					},
+					{
+						"name": "size_stab",
+						"offset": 52,
+						"type": "uint32_t"
+					},
+					{
+						"name": "time_scale_film",
+						"offset": 56,
+						"type": "uint32_t"
+					},
+					{
+						"name": "sample_total",
+						"offset": 60,
+						"type": "uint32_t"
+					},
+					{
+						"name": "sample",
+						"offset": 64,
+						"type": "CpkFilmSample [1]"
+					}
+				],
+				"size": 80
+			},
+			"kind": "typedef",
+			"srl": 0
+		},
+		"CpkHn": {
+			"header": "sgl_cpk.h",
+			"is": "void *",
+			"kind": "typedef",
+			"srl": 1
+		},
+		"CpkPara": {
+			"header": "sgl_cpk.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "AddrBuf",
+						"offset": 0,
+						"type": "uint32_t"
+					},
+					{
+						"name": "SizeBuf",
+						"offset": 4,
+						"type": "uint32_t"
+					},
+					{
+						"name": "size_trigger",
+						"offset": 8,
+						"type": "uint32_t"
+					},
+					{
+						"name": "AddrVram",
+						"offset": 12,
+						"type": "uint32_t"
+					},
+					{
+						"name": "SizeVramLine",
+						"offset": 16,
+						"type": "uint32_t"
+					},
+					{
+						"name": "play_pcm",
+						"offset": 20,
+						"type": "uint32_t"
+					},
+					{
+						"name": "command_blk_no",
+						"offset": 24,
+						"type": "uint32_t"
+					},
+					{
+						"name": "pcm_stream_no",
+						"offset": 28,
+						"type": "uint32_t"
+					},
+					{
+						"name": "addr_pcmbuf",
+						"offset": 32,
+						"type": "uint16_t *"
+					},
+					{
+						"name": "size_pcmbuf",
+						"offset": 36,
+						"type": "uint32_t"
+					},
+					{
+						"name": "pcm_pan",
+						"offset": 40,
+						"type": "uint32_t"
+					},
+					{
+						"name": "pcm_level",
+						"offset": 44,
+						"type": "uint32_t"
+					},
+					{
+						"name": "frequency_vbl",
+						"offset": 48,
+						"type": "uint32_t"
+					}
+				],
+				"size": 52
+			},
+			"kind": "typedef",
+			"srl": 0
+		},
+		"CpkPauseCmd": {
+			"header": "sgl_cpk.h",
+			"is": {
+				"kind": "enum",
+				"size": 4,
+				"values": [
+					[
+						"CPK_PAUSE_ON_AT_ONCE",
+						0
+					],
+					[
+						"CPK_PAUSE_ON_KEYFRAME",
+						1
+					],
+					[
+						"CPK_PAUSE_OFF",
+						2
+					]
+				]
+			},
+			"kind": "typedef",
+			"srl": 0
+		},
+		"CpkPlayStatus": {
+			"header": "sgl_cpk.h",
+			"is": {
+				"kind": "enum",
+				"size": 4,
+				"values": [
+					[
+						"CPK_STAT_PLAY_ERR_STOP",
+						-1
+					],
+					[
+						"CPK_STAT_PLAY_STOP",
+						0
+					],
+					[
+						"CPK_STAT_PLAY_PAUSE",
+						1
+					],
+					[
+						"CPK_STAT_PLAY_START",
+						2
+					],
+					[
+						"CPK_STAT_PLAY_HEADER",
+						3
+					],
+					[
+						"CPK_STAT_PLAY_TIME",
+						4
+					],
+					[
+						"CPK_STAT_PLAY_END",
+						5
+					]
+				]
+			},
+			"kind": "typedef",
+			"srl": 0
+		},
+		"CpkStatus": {
+			"header": "sgl_cpk.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "stat_start",
+						"offset": 0,
+						"type": "int32_t"
+					},
+					{
+						"name": "play",
+						"offset": 4,
+						"type": "int32_t"
+					},
+					{
+						"name": "RequestDispFrame",
+						"offset": 8,
+						"type": "uint32_t"
+					},
+					{
+						"name": "CntSample",
+						"offset": 12,
+						"type": "uint32_t"
+					},
+					{
+						"name": "CntFrame",
+						"offset": 16,
+						"type": "uint32_t"
+					},
+					{
+						"name": "offset_media",
+						"offset": 20,
+						"type": "uint32_t"
+					},
+					{
+						"name": "display_keyframe",
+						"offset": 24,
+						"type": "uint32_t"
+					},
+					{
+						"name": "standby_keyframe",
+						"offset": 28,
+						"type": "uint32_t"
+					},
+					{
+						"name": "standby_video_flag",
+						"offset": 32,
+						"type": "uint32_t"
+					},
+					{
+						"name": "standby_time_display",
+						"offset": 36,
+						"type": "uint32_t"
+					},
+					{
+						"name": "standby_time_duration",
+						"offset": 40,
+						"type": "uint32_t"
+					},
+					{
+						"name": "only_audio",
+						"offset": 44,
+						"type": "uint32_t"
+					},
+					{
+						"name": "only_video",
+						"offset": 48,
+						"type": "uint32_t"
+					},
+					{
+						"name": "color",
+						"offset": 52,
+						"type": "uint32_t"
+					},
+					{
+						"name": "wait_keyframe_to_pause",
+						"offset": 56,
+						"type": "uint32_t"
+					},
+					{
+						"name": "wait_and_decode",
+						"offset": 60,
+						"type": "uint32_t"
+					},
+					{
+						"name": "flag_prohibit_komaotoshi",
+						"offset": 64,
+						"type": "int32_t"
+					},
+					{
+						"name": "ckey_cutoff",
+						"offset": 68,
+						"type": "int32_t"
+					},
+					{
+						"name": "final_audio_sample",
+						"offset": 72,
+						"type": "int32_t"
+					},
+					{
+						"name": "silence_rate",
+						"offset": 76,
+						"type": "int32_t"
+					},
+					{
+						"name": "ring_start",
+						"offset": 80,
+						"type": "int32_t"
+					},
+					{
+						"name": "OffsetWrite",
+						"offset": 84,
+						"type": "uint32_t"
+					},
+					{
+						"name": "OffsetRead",
+						"offset": 88,
+						"type": "uint32_t"
+					},
+					{
+						"name": "AddrWrite",
+						"offset": 92,
+						"type": "uint32_t"
+					},
+					{
+						"name": "AddrRead",
+						"offset": 96,
+						"type": "uint32_t"
+					},
+					{
+						"name": "AddrRing",
+						"offset": 100,
+						"type": "uint32_t"
+					},
+					{
+						"name": "AddrRingEnd",
+						"offset": 104,
+						"type": "uint32_t"
+					},
+					{
+						"name": "SizeHead",
+						"offset": 108,
+						"type": "int32_t"
+					},
+					{
+						"name": "SizeRing",
+						"offset": 112,
+						"type": "uint32_t"
+					},
+					{
+						"name": "SizeFlop",
+						"offset": 116,
+						"type": "uint32_t"
+					},
+					{
+						"name": "audio_start",
+						"offset": 120,
+						"type": "int32_t"
+					},
+					{
+						"name": "play_pcm",
+						"offset": 124,
+						"type": "uint32_t"
+					},
+					{
+						"name": "bsize_pcmbuf",
+						"offset": 128,
+						"type": "uint32_t"
+					},
+					{
+						"name": "addr_pcmbuf_end",
+						"offset": 132,
+						"type": "uint16_t *"
+					},
+					{
+						"name": "addr_pcm_write",
+						"offset": 136,
+						"type": "uint16_t *"
+					},
+					{
+						"name": "smpling_rate",
+						"offset": 140,
+						"type": "uint32_t"
+					},
+					{
+						"name": "cnt_4ksample",
+						"offset": 144,
+						"type": "uint32_t"
+					},
+					{
+						"name": "flag_fill_silence",
+						"offset": 148,
+						"type": "int32_t"
+					},
+					{
+						"name": "sample_write",
+						"offset": 152,
+						"type": "int32_t"
+					},
+					{
+						"name": "sample_film_start",
+						"offset": 156,
+						"type": "int32_t"
+					},
+					{
+						"name": "sample_pause",
+						"offset": 160,
+						"type": "int32_t"
+					},
+					{
+						"name": "count_start",
+						"offset": 164,
+						"type": "int32_t"
+					},
+					{
+						"name": "clock_scale",
+						"offset": 168,
+						"type": "int32_t"
+					},
+					{
+						"name": "dont_stop_pcm",
+						"offset": 172,
+						"type": "int32_t"
+					},
+					{
+						"name": "next_start",
+						"offset": 176,
+						"type": "int32_t"
+					},
+					{
+						"name": "hn_next_start",
+						"offset": 180,
+						"type": "CpkHn"
+					},
+					{
+						"name": "dont_dec_video",
+						"offset": 184,
+						"type": "int32_t"
+					},
+					{
+						"name": "cppcm_start",
+						"offset": 188,
+						"type": "int32_t"
+					},
+					{
+						"name": "copy_mode_pcm",
+						"offset": 192,
+						"type": "CpkTrMode"
+					},
+					{
+						"name": "flag_dma_hold",
+						"offset": 196,
+						"type": "uint32_t"
+					},
+					{
+						"name": "pcm_renew_size",
+						"offset": 200,
+						"type": "uint32_t"
+					},
+					{
+						"name": "buf_renew_size",
+						"offset": 204,
+						"type": "uint32_t"
+					},
+					{
+						"name": "idx_dma_pcm_tbl",
+						"offset": 208,
+						"type": "uint32_t"
+					},
+					{
+						"name": "dma_pcm_tbl",
+						"offset": 212,
+						"type": "CpkDmaStock [4]"
+					},
+					{
+						"name": "time_start",
+						"offset": 260,
+						"type": "int32_t"
+					},
+					{
+						"name": "cnt_vbl_in",
+						"offset": 264,
+						"type": "int32_t"
+					},
+					{
+						"name": "vblcnt_regulator",
+						"offset": 268,
+						"type": "int32_t"
+					},
+					{
+						"name": "vbl_film_start",
+						"offset": 272,
+						"type": "int32_t"
+					},
+					{
+						"name": "vbl_pause",
+						"offset": 276,
+						"type": "int32_t"
+					},
+					{
+						"name": "vbl_pcm_start",
+						"offset": 280,
+						"type": "int32_t"
+					},
+					{
+						"name": "time_frame",
+						"offset": 284,
+						"type": "int32_t"
+					},
+					{
+						"name": "speed",
+						"offset": 288,
+						"type": "int32_t"
+					},
+					{
+						"name": "audio_sw",
+						"offset": 292,
+						"type": "_Bool"
+					},
+					{
+						"name": "err_start",
+						"offset": 296,
+						"type": "uint32_t"
+					},
+					{
+						"name": "CntLossFrame",
+						"offset": 300,
+						"type": "uint32_t"
+					},
+					{
+						"name": "CntPcmLoadMiss",
+						"offset": 304,
+						"type": "uint32_t"
+					},
+					{
+						"name": "CntCallTask",
+						"offset": 308,
+						"type": "uint32_t"
+					},
+					{
+						"name": "CntOverCallTask",
+						"offset": 312,
+						"type": "uint32_t"
+					},
+					{
+						"name": "cnt_buf_empty",
+						"offset": 316,
+						"type": "uint32_t"
+					},
+					{
+						"name": "max_late_time",
+						"offset": 320,
+						"type": "uint32_t"
+					},
+					{
+						"name": "max_late_frame",
+						"offset": 324,
+						"type": "uint32_t"
+					}
+				],
+				"size": 328
+			},
+			"kind": "typedef",
+			"srl": 0
+		},
+		"CpkTrMode": {
+			"header": "sgl_cpk.h",
+			"is": {
+				"kind": "enum",
+				"size": 4,
+				"values": [
+					[
+						"CPK_TRMODE_CPU",
+						0
+					],
+					[
+						"CPK_TRMODE_SDMA",
+						1
+					],
+					[
+						"CPK_TRMODE_SCU",
+						2
+					],
+					[
+						"CPK_TRMODE_SCUDSPDMA",
+						3
+					]
+				]
+			},
+			"kind": "typedef",
+			"srl": 0
+		},
+		"CpkWork": {
+			"header": "sgl_cpk.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "work_start",
+						"offset": 0,
+						"type": "int32_t"
+					},
+					{
+						"name": "para",
+						"offset": 4,
+						"type": "CpkPara"
+					},
+					{
+						"name": "status",
+						"offset": 56,
+						"type": "CpkStatus"
+					},
+					{
+						"name": "header",
+						"offset": 384,
+						"type": "CpkHeader *"
+					},
+					{
+						"name": "filepara",
+						"offset": 388,
+						"type": "CpkFilePara"
+					},
+					{
+						"name": "execfunc",
+						"offset": 432,
+						"type": "CpkExecFunc"
+					},
+					{
+						"name": "code_book",
+						"offset": 460,
+						"type": "uint32_t [4096]"
+					}
+				],
+				"size": 16844
+			},
+			"kind": "typedef",
+			"srl": 0
+		},
+		"EVENT": {
+			"header": "sl_def.h",
+			"is": "struct evnt",
+			"kind": "typedef",
+			"srl": 3
+		},
+		"FIXED": {
+			"header": "sl_def.h",
+			"is": "int32_t",
+			"kind": "typedef",
+			"srl": 18
+		},
+		"GOURAUDTBL": {
+			"header": "sl_def.h",
+			"is": "uint16_t [4]",
+			"kind": "typedef",
+			"srl": 1
+		},
+		"GfcdFconQu": {
+			"header": "sega_gfs.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "flt",
+						"offset": 0,
+						"type": "int32_t"
+					},
+					{
+						"name": "buf",
+						"offset": 4,
+						"type": "int32_t"
+					},
+					{
+						"name": "flnout",
+						"offset": 8,
+						"type": "int32_t"
+					}
+				],
+				"size": 12
+			},
+			"kind": "typedef",
+			"srl": 0
+		},
+		"GfcdSelQu": {
+			"header": "sega_gfs.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "flt",
+						"offset": 0,
+						"type": "uint8_t"
+					},
+					{
+						"name": "fmode",
+						"offset": 1,
+						"type": "uint8_t"
+					},
+					{
+						"name": "subh",
+						"offset": 2,
+						"type": "CdcSubh"
+					},
+					{
+						"name": "fad",
+						"offset": 8,
+						"type": "int32_t"
+					},
+					{
+						"name": "snum",
+						"offset": 12,
+						"type": "int32_t"
+					}
+				],
+				"size": 16
+			},
+			"kind": "typedef",
+			"srl": 0
+		},
+		"GfdpHn": {
+			"header": "sega_gfs.h",
+			"is": "GfsDataPack *",
+			"kind": "typedef",
+			"srl": 0
+		},
+		"GfsCdRsrc": {
+			"header": "sega_gfs.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "bufno",
+						"offset": 0,
+						"type": "int32_t"
+					},
+					{
+						"name": "sctsz",
+						"offset": 4,
+						"type": "int32_t"
+					},
+					{
+						"name": "flt",
+						"offset": 8,
+						"type": "int32_t"
+					},
+					{
+						"name": "subh",
+						"offset": 12,
+						"type": "CdcSubh"
+					},
+					{
+						"name": "fmode",
+						"offset": 20,
+						"type": "int32_t"
+					},
+					{
+						"name": "puid",
+						"offset": 24,
+						"type": "int32_t"
+					},
+					{
+						"name": "filepos",
+						"offset": 28,
+						"type": "int32_t"
+					},
+					{
+						"name": "sctpos",
+						"offset": 32,
+						"type": "int32_t"
+					},
+					{
+						"name": "sfad",
+						"offset": 36,
+						"type": "int32_t"
+					},
+					{
+						"name": "efad",
+						"offset": 40,
+						"type": "int32_t"
+					}
+				],
+				"size": 44
+			},
+			"kind": "typedef",
+			"srl": 0
+		},
+		"GfsCdbMng": {
+			"header": "sega_gfs.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "use_buf",
+						"offset": 0,
+						"type": "int8_t [24]"
+					},
+					{
+						"name": "use_filt",
+						"offset": 24,
+						"type": "int8_t [24]"
+					},
+					{
+						"name": "use_pu",
+						"offset": 48,
+						"type": "_Bool"
+					},
+					{
+						"name": "tr_bufno",
+						"offset": 52,
+						"type": "int32_t"
+					},
+					{
+						"name": "puid",
+						"offset": 56,
+						"type": "int32_t"
+					},
+					{
+						"name": "timer",
+						"offset": 60,
+						"type": "int32_t"
+					},
+					{
+						"name": "stat",
+						"offset": 64,
+						"type": "CdcStat"
+					},
+					{
+						"name": "func",
+						"offset": 76,
+						"type": "void (*)(void *) *"
+					},
+					{
+						"name": "obj",
+						"offset": 80,
+						"type": "void *"
+					},
+					{
+						"name": "tsk_setflt",
+						"offset": 84,
+						"type": {
+							"kind": "struct",
+							"members": [
+								{
+									"name": "len",
+									"offset": 0,
+									"type": "int32_t"
+								},
+								{
+									"name": "stat",
+									"offset": 4,
+									"type": "int32_t"
+								},
+								{
+									"name": "selq",
+									"offset": 8,
+									"type": "GfcdSelQu [24]"
+								}
+							],
+							"size": 392
+						}
+					},
+					{
+						"name": "tsk_fltcon",
+						"offset": 476,
+						"type": {
+							"kind": "struct",
+							"members": [
+								{
+									"name": "len",
+									"offset": 0,
+									"type": "int32_t"
+								},
+								{
+									"name": "stat",
+									"offset": 4,
+									"type": "int32_t"
+								},
+								{
+									"name": "fconq",
+									"offset": 8,
+									"type": "GfcdFconQu [24]"
+								}
+							],
+							"size": 296
+						}
+					},
+					{
+						"name": "tsk_setcon",
+						"offset": 772,
+						"type": {
+							"kind": "struct",
+							"members": [
+								{
+									"name": "stat",
+									"offset": 0,
+									"type": "int32_t"
+								},
+								{
+									"name": "flt",
+									"offset": 4,
+									"type": "int32_t"
+								}
+							],
+							"size": 8
+						}
+					},
+					{
+						"name": "tsk_getlen",
+						"offset": 780,
+						"type": {
+							"kind": "struct",
+							"members": [
+								{
+									"name": "stat",
+									"offset": 0,
+									"type": "int32_t"
+								},
+								{
+									"name": "bufno",
+									"offset": 4,
+									"type": "int32_t"
+								},
+								{
+									"name": "spos",
+									"offset": 8,
+									"type": "int32_t"
+								},
+								{
+									"name": "usct",
+									"offset": 12,
+									"type": "int32_t"
+								},
+								{
+									"name": "cnt",
+									"offset": 16,
+									"type": "int32_t"
+								},
+								{
+									"name": "nsct",
+									"offset": 20,
+									"type": "int32_t *"
+								},
+								{
+									"name": "nbyte",
+									"offset": 24,
+									"type": "int32_t *"
+								}
+							],
+							"size": 28
+						}
+					},
+					{
+						"name": "tsk_reqdat",
+						"offset": 808,
+						"type": {
+							"kind": "struct",
+							"members": [
+								{
+									"name": "stat",
+									"offset": 0,
+									"type": "int32_t"
+								},
+								{
+									"name": "bufno",
+									"offset": 4,
+									"type": "int32_t"
+								},
+								{
+									"name": "sctpos",
+									"offset": 8,
+									"type": "int32_t"
+								},
+								{
+									"name": "nsct",
+									"offset": 12,
+									"type": "int32_t"
+								}
+							],
+							"size": 16
+						}
+					},
+					{
+						"name": "tsk_delsct",
+						"offset": 824,
+						"type": {
+							"kind": "struct",
+							"members": [
+								{
+									"name": "stat",
+									"offset": 0,
+									"type": "int32_t"
+								},
+								{
+									"name": "bufno",
+									"offset": 4,
+									"type": "int32_t"
+								},
+								{
+									"name": "sctpos",
+									"offset": 8,
+									"type": "int32_t"
+								},
+								{
+									"name": "nsct",
+									"offset": 12,
+									"type": "int32_t"
+								}
+							],
+							"size": 16
+						}
+					},
+					{
+						"name": "tsk_movsct",
+						"offset": 840,
+						"type": {
+							"kind": "struct",
+							"members": [
+								{
+									"name": "stat",
+									"offset": 0,
+									"type": "int32_t"
+								},
+								{
+									"name": "dst",
+									"offset": 4,
+									"type": "int32_t"
+								},
+								{
+									"name": "src",
+									"offset": 8,
+									"type": "int32_t"
+								},
+								{
+									"name": "spos",
+									"offset": 12,
+									"type": "int32_t"
+								},
+								{
+									"name": "snum",
+									"offset": 16,
+									"type": "int32_t"
+								},
+								{
+									"name": "fmode",
+									"offset": 20,
+									"type": "int32_t"
+								}
+							],
+							"size": 24
+						}
+					},
+					{
+						"name": "tsk_chgdir",
+						"offset": 864,
+						"type": {
+							"kind": "struct",
+							"members": [
+								{
+									"name": "stat",
+									"offset": 0,
+									"type": "int32_t"
+								},
+								{
+									"name": "fid",
+									"offset": 4,
+									"type": "int16_t"
+								},
+								{
+									"name": "work",
+									"offset": 6,
+									"type": "int16_t"
+								},
+								{
+									"name": "ndir",
+									"offset": 8,
+									"type": "int32_t *"
+								}
+							],
+							"size": 12
+						}
+					}
+				],
+				"size": 876
+			},
+			"kind": "typedef",
+			"srl": 0
+		},
+		"GfsDataPack": {
+			"header": "sega_gfs.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "data",
+						"offset": 0,
+						"type": "void *"
+					},
+					{
+						"name": "adlt",
+						"offset": 4,
+						"type": "int32_t"
+					},
+					{
+						"name": "len",
+						"offset": 8,
+						"type": "int32_t"
+					},
+					{
+						"name": "nsct",
+						"offset": 12,
+						"type": "int32_t"
+					},
+					{
+						"name": "use",
+						"offset": 16,
+						"type": "_Bool"
+					}
+				],
+				"size": 20
+			},
+			"kind": "typedef",
+			"srl": 0
+		},
+		"GfsDirId": {
+			"header": "sega_gfs.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "dirrec",
+						"offset": 0,
+						"type": "CdcFile"
+					}
+				],
+				"size": 12
+			},
+			"kind": "typedef",
+			"srl": 2
+		},
+		"GfsDirMng": {
+			"header": "sega_gfs.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "dirtbl",
+						"offset": 0,
+						"type": "GfsDirTbl"
+					},
+					{
+						"name": "nfile",
+						"offset": 12,
+						"type": "int32_t"
+					}
+				],
+				"size": 16
+			},
+			"kind": "typedef",
+			"srl": 0
+		},
+		"GfsDirName": {
+			"header": "sega_gfs.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "dirrec",
+						"offset": 0,
+						"type": "CdcFile"
+					},
+					{
+						"name": "fname",
+						"offset": 12,
+						"type": "int8_t [12]"
+					}
+				],
+				"size": 24
+			},
+			"kind": "typedef",
+			"srl": 1
+		},
+		"GfsDirTbl": {
+			"header": "sega_gfs.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "type",
+						"offset": 0,
+						"type": "int32_t"
+					},
+					{
+						"name": "ndir",
+						"offset": 4,
+						"type": "int32_t"
+					},
+					{
+						"name": "dir",
+						"offset": 8,
+						"type": {
+							"kind": "union",
+							"members": [
+								{
+									"name": "dir_i",
+									"type": "GfsDirId *"
+								},
+								{
+									"name": "dir_n",
+									"type": "GfsDirName *"
+								}
+							],
+							"size": 4
+						}
+					}
+				],
+				"size": 12
+			},
+			"kind": "typedef",
+			"srl": 1
+		},
+		"GfsDtsrc": {
+			"header": "sega_gfs.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "ftype",
+						"offset": 0,
+						"type": "int32_t"
+					},
+					{
+						"name": "rsrc",
+						"offset": 4,
+						"type": {
+							"kind": "union",
+							"members": [
+								{
+									"name": "cd",
+									"type": "GfsCdRsrc"
+								},
+								{
+									"name": "scsi",
+									"type": "GfsScsiRsrc"
+								},
+								{
+									"name": "mem",
+									"type": "GfsMemRsrc"
+								}
+							],
+							"size": 44
+						}
+					}
+				],
+				"size": 48
+			},
+			"kind": "typedef",
+			"srl": 0
+		},
+		"GfsErrFunc": {
+			"header": "sega_gfs.h",
+			"is": "void (*)(void *, int32_t) *",
+			"kind": "typedef",
+			"srl": 0
+		},
+		"GfsErrStat": {
+			"header": "sega_gfs.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "func",
+						"offset": 0,
+						"type": "GfsErrFunc"
+					},
+					{
+						"name": "obj",
+						"offset": 4,
+						"type": "void *"
+					},
+					{
+						"name": "code",
+						"offset": 8,
+						"type": "int32_t"
+					}
+				],
+				"size": 12
+			},
+			"kind": "typedef",
+			"srl": 0
+		},
+		"GfsFile": {
+			"header": "sega_gfs.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "used",
+						"offset": 0,
+						"type": "_Bool"
+					},
+					{
+						"name": "amode",
+						"offset": 4,
+						"type": "int32_t"
+					},
+					{
+						"name": "astat",
+						"offset": 8,
+						"type": "int32_t"
+					},
+					{
+						"name": "flow",
+						"offset": 12,
+						"type": "GfsFlow"
+					},
+					{
+						"name": "trans",
+						"offset": 108,
+						"type": "GfsTrans"
+					}
+				],
+				"size": 168
+			},
+			"kind": "typedef",
+			"srl": 0
+		},
+		"GfsFileFunc": {
+			"header": "sega_gfs.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "flowin",
+						"offset": 0,
+						"type": "int32_t (*)(GfsFlow *) *"
+					},
+					{
+						"name": "stopin",
+						"offset": 4,
+						"type": "void (*)(GfsFlow *, _Bool) *"
+					},
+					{
+						"name": "seek",
+						"offset": 8,
+						"type": "int32_t (*)(GfsFlow *, int32_t) *"
+					},
+					{
+						"name": "tell",
+						"offset": 12,
+						"type": "int32_t (*)(GfsFlow *) *"
+					}
+				],
+				"size": 16
+			},
+			"kind": "typedef",
+			"srl": 0
+		},
+		"GfsFinfo": {
+			"header": "sega_gfs.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "fid",
+						"offset": 0,
+						"type": "int32_t"
+					},
+					{
+						"name": "finfo",
+						"offset": 4,
+						"type": "CdcFile"
+					},
+					{
+						"name": "sctsz",
+						"offset": 16,
+						"type": "int32_t"
+					},
+					{
+						"name": "nsct",
+						"offset": 20,
+						"type": "int32_t"
+					},
+					{
+						"name": "lstrm",
+						"offset": 24,
+						"type": "int32_t"
+					}
+				],
+				"size": 28
+			},
+			"kind": "typedef",
+			"srl": 0
+		},
+		"GfsFlow": {
+			"header": "sega_gfs.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "finfo",
+						"offset": 0,
+						"type": "GfsFinfo"
+					},
+					{
+						"name": "dtsrc",
+						"offset": 28,
+						"type": "GfsDtsrc"
+					},
+					{
+						"name": "gmode",
+						"offset": 76,
+						"type": "int32_t"
+					},
+					{
+						"name": "stat",
+						"offset": 80,
+						"type": "int32_t"
+					},
+					{
+						"name": "sct",
+						"offset": 84,
+						"type": "int32_t"
+					},
+					{
+						"name": "sctcnt",
+						"offset": 88,
+						"type": "int32_t"
+					},
+					{
+						"name": "sctmax",
+						"offset": 92,
+						"type": "int32_t"
+					}
+				],
+				"size": 96
+			},
+			"kind": "typedef",
+			"srl": 0
+		},
+		"GfsHn": {
+			"header": "sega_gfs.h",
+			"is": "GfsFile *",
+			"kind": "typedef",
+			"srl": 4
+		},
+		"GfsMemRsrc": {
+			"header": "sega_gfs.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "data",
+						"offset": 0,
+						"type": "void *"
+					},
+					{
+						"name": "filepos",
+						"offset": 4,
+						"type": "int32_t"
+					},
+					{
+						"name": "sctpos",
+						"offset": 8,
+						"type": "int32_t"
+					},
+					{
+						"name": "sctnum",
+						"offset": 12,
+						"type": "int32_t"
+					}
+				],
+				"size": 16
+			},
+			"kind": "typedef",
+			"srl": 0
+		},
+		"GfsMng": {
+			"header": "sega_gfs.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "openmax",
+						"offset": 0,
+						"type": "int32_t"
+					},
+					{
+						"name": "functbl",
+						"offset": 4,
+						"type": "GfsFileFunc [3]"
+					},
+					{
+						"name": "svr",
+						"offset": 52,
+						"type": "GfsSvr"
+					},
+					{
+						"name": "curdir",
+						"offset": 152,
+						"type": "GfsDirMng"
+					},
+					{
+						"name": "pickup",
+						"offset": 168,
+						"type": "GfsHn"
+					},
+					{
+						"name": "sfad",
+						"offset": 172,
+						"type": "int32_t"
+					},
+					{
+						"name": "efad",
+						"offset": 176,
+						"type": "int32_t"
+					},
+					{
+						"name": "trans",
+						"offset": 180,
+						"type": "GfsHn"
+					},
+					{
+						"name": "error",
+						"offset": 184,
+						"type": "GfsErrStat"
+					},
+					{
+						"name": "flags",
+						"offset": 196,
+						"type": "uint32_t"
+					},
+					{
+						"name": "timer",
+						"offset": 200,
+						"type": "int32_t"
+					},
+					{
+						"name": "cdb",
+						"offset": 204,
+						"type": "GfsCdbMng"
+					},
+					{
+						"name": "srcpk",
+						"offset": 1080,
+						"type": "GfsDataPack"
+					},
+					{
+						"name": "dstpk",
+						"offset": 1100,
+						"type": "GfsDataPack"
+					},
+					{
+						"name": "sect_buf",
+						"offset": 1120,
+						"type": "uint8_t [2048]"
+					},
+					{
+						"name": "file",
+						"offset": 3168,
+						"type": "GfsFile [1]"
+					}
+				],
+				"size": 3336
+			},
+			"kind": "typedef",
+			"srl": 0
+		},
+		"GfsScsiRsrc": {
+			"header": "sega_gfs.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "fid",
+						"offset": 0,
+						"type": "int32_t"
+					},
+					{
+						"name": "filepos",
+						"offset": 4,
+						"type": "int32_t"
+					},
+					{
+						"name": "sctpos",
+						"offset": 8,
+						"type": "int32_t"
+					},
+					{
+						"name": "sctnum",
+						"offset": 12,
+						"type": "int32_t"
+					}
+				],
+				"size": 16
+			},
+			"kind": "typedef",
+			"srl": 0
+		},
+		"GfsSvr": {
+			"header": "sega_gfs.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "access_file",
+						"offset": 0,
+						"type": "GfsHn [24]"
+					},
+					{
+						"name": "nfile",
+						"offset": 96,
+						"type": "int32_t"
+					}
+				],
+				"size": 100
+			},
+			"kind": "typedef",
+			"srl": 0
+		},
+		"GfsTrans": {
+			"header": "sega_gfs.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "buf",
+						"offset": 0,
+						"type": "void *"
+					},
+					{
+						"name": "size",
+						"offset": 4,
+						"type": "int32_t"
+					},
+					{
+						"name": "wp",
+						"offset": 8,
+						"type": "int32_t"
+					},
+					{
+						"name": "dps",
+						"offset": 12,
+						"type": "GfdpHn"
+					},
+					{
+						"name": "dpd",
+						"offset": 16,
+						"type": "GfdpHn"
+					},
+					{
+						"name": "tsctmax",
+						"offset": 20,
+						"type": "int32_t"
+					},
+					{
+						"name": "tsct",
+						"offset": 24,
+						"type": "int32_t"
+					},
+					{
+						"name": "tsctcnt",
+						"offset": 28,
+						"type": "int32_t"
+					},
+					{
+						"name": "tbytcnt",
+						"offset": 32,
+						"type": "int32_t"
+					},
+					{
+						"name": "obj",
+						"offset": 36,
+						"type": "void *"
+					},
+					{
+						"name": "tfunc",
+						"offset": 40,
+						"type": "GfsTransFunc"
+					},
+					{
+						"name": "unit",
+						"offset": 44,
+						"type": "int32_t"
+					},
+					{
+						"name": "active",
+						"offset": 48,
+						"type": "_Bool"
+					},
+					{
+						"name": "stat",
+						"offset": 52,
+						"type": "int32_t"
+					},
+					{
+						"name": "mode",
+						"offset": 56,
+						"type": "int32_t"
+					}
+				],
+				"size": 60
+			},
+			"kind": "typedef",
+			"srl": 0
+		},
+		"GfsTransFunc": {
+			"header": "sega_gfs.h",
+			"is": "int32_t (*)(void *, int32_t) *",
+			"kind": "typedef",
+			"srl": 0
+		},
+		"PCM": {
+			"header": "sl_def.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "mode",
+						"offset": 0,
+						"type": "uint8_t"
+					},
+					{
+						"name": "channel",
+						"offset": 1,
+						"type": "uint8_t"
+					},
+					{
+						"name": "level",
+						"offset": 2,
+						"type": "uint8_t"
+					},
+					{
+						"name": "pan",
+						"offset": 3,
+						"type": "int8_t"
+					},
+					{
+						"name": "pitch",
+						"offset": 4,
+						"type": "uint16_t"
+					},
+					{
+						"name": "eflevelR",
+						"offset": 6,
+						"type": "uint8_t"
+					},
+					{
+						"name": "efselectR",
+						"offset": 7,
+						"type": "uint8_t"
+					},
+					{
+						"name": "eflevelL",
+						"offset": 8,
+						"type": "uint8_t"
+					},
+					{
+						"name": "efselectL",
+						"offset": 9,
+						"type": "uint8_t"
+					}
+				],
+				"size": 10
+			},
+			"kind": "typedef",
+			"srl": 5
+		},
+		"PDATA": {
+			"header": "sl_def.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "pntbl",
+						"offset": 0,
+						"type": "POINT *"
+					},
+					{
+						"name": "nbPoint",
+						"offset": 4,
+						"type": "uint32_t"
+					},
+					{
+						"name": "pltbl",
+						"offset": 8,
+						"type": "POLYGON *"
+					},
+					{
+						"name": "nbPolygon",
+						"offset": 12,
+						"type": "uint32_t"
+					},
+					{
+						"name": "attbl",
+						"offset": 16,
+						"type": "ATTR *"
+					}
+				],
+				"size": 20
+			},
+			"kind": "typedef",
+			"srl": 1
+		},
+		"POINT": {
+			"header": "sl_def.h",
+			"is": "FIXED [3]",
+			"kind": "typedef",
+			"srl": 0
+		},
+		"POLYGON": {
+			"header": "sl_def.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "norm",
+						"offset": 0,
+						"type": "VECTOR"
+					},
+					{
+						"name": "Vertices",
+						"offset": 12,
+						"type": "uint16_t [4]"
+					}
+				],
+				"size": 20
+			},
+			"kind": "typedef",
+			"srl": 1
+		},
+		"PerAnalog": {
+			"header": "sl_def.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "id",
+						"offset": 0,
+						"type": "uint8_t"
+					},
+					{
+						"name": "ext",
+						"offset": 1,
+						"type": "uint8_t"
+					},
+					{
+						"name": "data",
+						"offset": 2,
+						"type": "uint16_t"
+					},
+					{
+						"name": "push",
+						"offset": 4,
+						"type": "uint16_t"
+					},
+					{
+						"name": "pull",
+						"offset": 6,
+						"type": "uint16_t"
+					},
+					{
+						"name": "x",
+						"offset": 8,
+						"type": "uint8_t"
+					},
+					{
+						"name": "y",
+						"offset": 9,
+						"type": "uint8_t"
+					},
+					{
+						"name": "z",
+						"offset": 10,
+						"type": "uint8_t"
+					},
+					{
+						"name": "dummy1",
+						"offset": 11,
+						"type": "uint8_t"
+					},
+					{
+						"name": "dummy2",
+						"offset": 12,
+						"type": "uint32_t [3]"
+					}
+				],
+				"size": 24
+			},
+			"kind": "typedef",
+			"srl": 2
+		},
+		"PerDigital": {
+			"header": "sl_def.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "id",
+						"offset": 0,
+						"type": "uint8_t"
+					},
+					{
+						"name": "ext",
+						"offset": 1,
+						"type": "uint8_t"
+					},
+					{
+						"name": "data",
+						"offset": 2,
+						"type": "uint16_t"
+					},
+					{
+						"name": "push",
+						"offset": 4,
+						"type": "uint16_t"
+					},
+					{
+						"name": "pull",
+						"offset": 6,
+						"type": "uint16_t"
+					},
+					{
+						"name": "dummy2",
+						"offset": 8,
+						"type": "uint32_t [4]"
+					}
+				],
+				"size": 24
+			},
+			"kind": "typedef",
+			"srl": 8
+		},
+		"PerPoint": {
+			"header": "sl_def.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "id",
+						"offset": 0,
+						"type": "uint8_t"
+					},
+					{
+						"name": "ext",
+						"offset": 1,
+						"type": "uint8_t"
+					},
+					{
+						"name": "data",
+						"offset": 2,
+						"type": "uint16_t"
+					},
+					{
+						"name": "push",
+						"offset": 4,
+						"type": "uint16_t"
+					},
+					{
+						"name": "pull",
+						"offset": 6,
+						"type": "uint16_t"
+					},
+					{
+						"name": "x",
+						"offset": 8,
+						"type": "uint16_t"
+					},
+					{
+						"name": "y",
+						"offset": 10,
+						"type": "uint16_t"
+					},
+					{
+						"name": "dummy2",
+						"offset": 12,
+						"type": "uint32_t [3]"
+					}
+				],
+				"size": 24
+			},
+			"kind": "typedef",
+			"srl": 4
+		},
+		"ROTSCROLL": {
+			"header": "sl_def.h",
+			"is": "struct rdat",
+			"kind": "typedef",
+			"srl": 1
+		},
+		"SPRITE": {
+			"header": "sl_def.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "CTRL",
+						"offset": 0,
+						"type": "uint16_t"
+					},
+					{
+						"name": "LINK",
+						"offset": 2,
+						"type": "uint16_t"
+					},
+					{
+						"name": "PMOD",
+						"offset": 4,
+						"type": "uint16_t"
+					},
+					{
+						"name": "COLR",
+						"offset": 6,
+						"type": "uint16_t"
+					},
+					{
+						"name": "SRCA",
+						"offset": 8,
+						"type": "uint16_t"
+					},
+					{
+						"name": "SIZE",
+						"offset": 10,
+						"type": "uint16_t"
+					},
+					{
+						"name": "XA",
+						"offset": 12,
+						"type": "int16_t"
+					},
+					{
+						"name": "YA",
+						"offset": 14,
+						"type": "int16_t"
+					},
+					{
+						"name": "XB",
+						"offset": 16,
+						"type": "int16_t"
+					},
+					{
+						"name": "YB",
+						"offset": 18,
+						"type": "int16_t"
+					},
+					{
+						"name": "XC",
+						"offset": 20,
+						"type": "int16_t"
+					},
+					{
+						"name": "YC",
+						"offset": 22,
+						"type": "int16_t"
+					},
+					{
+						"name": "XD",
+						"offset": 24,
+						"type": "int16_t"
+					},
+					{
+						"name": "YD",
+						"offset": 26,
+						"type": "int16_t"
+					},
+					{
+						"name": "GRDA",
+						"offset": 28,
+						"type": "uint16_t"
+					},
+					{
+						"name": "DMMY",
+						"offset": 30,
+						"type": "uint16_t"
+					}
+				],
+				"size": 32
+			},
+			"kind": "typedef",
+			"srl": 6
+		},
+		"SPR_ATTR": {
+			"header": "sl_def.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "texno",
+						"offset": 0,
+						"type": "uint16_t"
+					},
+					{
+						"name": "atrb",
+						"offset": 2,
+						"type": "uint16_t"
+					},
+					{
+						"name": "colno",
+						"offset": 4,
+						"type": "uint16_t"
+					},
+					{
+						"name": "gstb",
+						"offset": 6,
+						"type": "uint16_t"
+					},
+					{
+						"name": "dir",
+						"offset": 8,
+						"type": "uint16_t"
+					}
+				],
+				"size": 10
+			},
+			"kind": "typedef",
+			"srl": 5
+		},
+		"SmpcDateTime": {
+			"header": "sl_def.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "year",
+						"offset": 0,
+						"type": "uint16_t"
+					},
+					{
+						"name": "month",
+						"offset": 2,
+						"type": "uint8_t"
+					},
+					{
+						"name": "date",
+						"offset": 3,
+						"type": "uint8_t"
+					},
+					{
+						"name": "hour",
+						"offset": 4,
+						"type": "uint8_t"
+					},
+					{
+						"name": "minute",
+						"offset": 5,
+						"type": "uint8_t"
+					},
+					{
+						"name": "second",
+						"offset": 6,
+						"type": "uint8_t"
+					},
+					{
+						"name": "dummy",
+						"offset": 7,
+						"type": "uint8_t"
+					}
+				],
+				"size": 8
+			},
+			"kind": "typedef",
+			"srl": 1
+		},
+		"SndAreaMap": {
+			"header": "sega_snd.h",
+			"is": "uint8_t",
+			"kind": "typedef",
+			"srl": 0
+		},
+		"SndCdHzSrVl": {
+			"header": "sega_snd.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "high",
+						"offset": 0,
+						"type": "SndCdHzVl"
+					},
+					{
+						"name": "mid",
+						"offset": 4,
+						"type": "SndCdHzVl"
+					},
+					{
+						"name": "low",
+						"offset": 8,
+						"type": "SndCdHzVl"
+					}
+				],
+				"size": 12
+			},
+			"kind": "typedef",
+			"srl": 1
+		},
+		"SndCdHzVl": {
+			"header": "sega_snd.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "left",
+						"offset": 0,
+						"type": "SndCdVlAnl"
+					},
+					{
+						"name": "right",
+						"offset": 2,
+						"type": "SndCdVlAnl"
+					}
+				],
+				"size": 4
+			},
+			"kind": "typedef",
+			"srl": 0
+		},
+		"SndCdVlAnl": {
+			"header": "sega_snd.h",
+			"is": "uint16_t",
+			"kind": "typedef",
+			"srl": 0
+		},
+		"SndEfctBnkNum": {
+			"header": "sega_snd.h",
+			"is": "uint8_t",
+			"kind": "typedef",
+			"srl": 0
+		},
+		"SndIniDt": {
+			"header": "sega_snd.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "prg_adr",
+						"offset": 0,
+						"type": "uint16_t *"
+					},
+					{
+						"name": "prg_sz",
+						"offset": 4,
+						"type": "uint16_t"
+					},
+					{
+						"name": "ara_adr",
+						"offset": 8,
+						"type": "uint16_t *"
+					},
+					{
+						"name": "ara_sz",
+						"offset": 12,
+						"type": "uint16_t"
+					}
+				],
+				"size": 16
+			},
+			"kind": "typedef",
+			"srl": 1
+		},
+		"SndLev": {
+			"header": "sega_snd.h",
+			"is": "uint8_t",
+			"kind": "typedef",
+			"srl": 0
+		},
+		"SndPan": {
+			"header": "sega_snd.h",
+			"is": "int8_t",
+			"kind": "typedef",
+			"srl": 0
+		},
+		"SndRet": {
+			"header": "sega_snd.h",
+			"is": "uint8_t",
+			"kind": "typedef",
+			"srl": 0
+		},
+		"StmHn": {
+			"header": "sega_stm.h",
+			"is": "StmObj *",
+			"kind": "typedef",
+			"srl": 0
+		},
+		"StmObj": {
+			"header": "sega_stm.h",
+			"is": "struct stmobj",
+			"kind": "typedef",
+			"srl": 0
+		},
+		"StmTrFunc": {
+			"header": "sega_stm.h",
+			"is": "int32_t (*)(void *, StmHn, int32_t) *",
+			"kind": "typedef",
+			"srl": 0
+		},
+		"TEXTURE": {
+			"header": "sl_def.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "Hsize",
+						"offset": 0,
+						"type": "uint16_t"
+					},
+					{
+						"name": "Vsize",
+						"offset": 2,
+						"type": "uint16_t"
+					},
+					{
+						"name": "CGadr",
+						"offset": 4,
+						"type": "uint16_t"
+					},
+					{
+						"name": "HVsize",
+						"offset": 6,
+						"type": "uint16_t"
+					}
+				],
+				"size": 8
+			},
+			"kind": "typedef",
+			"srl": 1
+		},
+		"VECTOR": {
+			"header": "sl_def.h",
+			"is": "FIXED [3]",
+			"kind": "typedef",
+			"srl": 0
+		},
+		"WORK": {
+			"header": "sl_def.h",
+			"is": "struct work",
+			"kind": "typedef",
+			"srl": 3
+		},
+		"XPDATA": {
+			"header": "sl_def.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "pntbl",
+						"offset": 0,
+						"type": "POINT *"
+					},
+					{
+						"name": "nbPoint",
+						"offset": 4,
+						"type": "uint32_t"
+					},
+					{
+						"name": "pltbl",
+						"offset": 8,
+						"type": "POLYGON *"
+					},
+					{
+						"name": "nbPolygon",
+						"offset": 12,
+						"type": "uint32_t"
+					},
+					{
+						"name": "attbl",
+						"offset": 16,
+						"type": "ATTR *"
+					},
+					{
+						"name": "vntbl",
+						"offset": 20,
+						"type": "VECTOR *"
+					}
+				],
+				"size": 24
+			},
+			"kind": "typedef",
+			"srl": 1
+		},
+		"enum CdcPosType": {
+			"header": "sega_cdc.h",
+			"kind": "enum",
+			"size": 4,
+			"values": [
+				[
+					"CDC_PTYPE_DFL",
+					0
+				],
+				[
+					"CDC_PTYPE_FAD",
+					1
+				],
+				[
+					"CDC_PTYPE_TNO",
+					2
+				],
+				[
+					"CDC_PTYPE_NOCHG",
+					3
+				],
+				[
+					"CDC_PTYPE_END",
+					4
+				]
+			],
+			"srl": 0
+		},
+		"enum CdcStatus": {
+			"header": "sega_cdc.h",
+			"kind": "enum",
+			"size": 4,
+			"values": [
+				[
+					"CDC_ST_BUSY",
+					0
+				],
+				[
+					"CDC_ST_PAUSE",
+					1
+				],
+				[
+					"CDC_ST_STANDBY",
+					2
+				],
+				[
+					"CDC_ST_PLAY",
+					3
+				],
+				[
+					"CDC_ST_SEEK",
+					4
+				],
+				[
+					"CDC_ST_SCAN",
+					5
+				],
+				[
+					"CDC_ST_OPEN",
+					6
+				],
+				[
+					"CDC_ST_NODISC",
+					7
+				],
+				[
+					"CDC_ST_RETRY",
+					8
+				],
+				[
+					"CDC_ST_ERROR",
+					9
+				],
+				[
+					"CDC_ST_FATAL",
+					10
+				],
+				[
+					"CDC_ST_PERI",
+					32
+				],
+				[
+					"CDC_ST_TRNS",
+					64
+				],
+				[
+					"CDC_ST_WAIT",
+					128
+				],
+				[
+					"CDC_ST_REJECT",
+					255
+				]
+			],
+			"srl": 0
+		},
+		"enum GfsDirType": {
+			"header": "sega_gfs.h",
+			"kind": "enum",
+			"size": 4,
+			"values": [
+				[
+					"GFS_DIR_ID",
+					0
+				],
+				[
+					"GFS_DIR_NAME",
+					1
+				]
+			],
+			"srl": 0
+		},
+		"enum GfsSeekMode": {
+			"header": "sega_gfs.h",
+			"kind": "enum",
+			"size": 4,
+			"values": [
+				[
+					"GFS_SEEK_SET",
+					0
+				],
+				[
+					"GFS_SEEK_CUR",
+					1
+				],
+				[
+					"GFS_SEEK_END",
+					2
+				]
+			],
+			"srl": 0
+		},
+		"enum SmpcCommand": {
+			"header": "sl_def.h",
+			"kind": "enum",
+			"size": 4,
+			"values": [
+				[
+					"SMPC_MSHON",
+					0
+				],
+				[
+					"SMPC_SSHON",
+					1
+				],
+				[
+					"SMPC_SSHOFF",
+					2
+				],
+				[
+					"SMPC_SNDON",
+					3
+				],
+				[
+					"SMPC_SNDOFF",
+					4
+				],
+				[
+					"SMPC_CDON",
+					5
+				],
+				[
+					"SMPC_CDOFF",
+					6
+				],
+				[
+					"SMPC_SYSRES",
+					7
+				],
+				[
+					"SMPC_CKC352",
+					8
+				],
+				[
+					"SMPC_CKC320",
+					9
+				],
+				[
+					"SMPC_NMIREQ",
+					10
+				],
+				[
+					"SMPC_RESENA",
+					11
+				],
+				[
+					"SMPC_RESDIS",
+					12
+				],
+				[
+					"SMPC_GETSTS",
+					13
+				],
+				[
+					"SMPC_GETPER",
+					14
+				],
+				[
+					"SMPC_SETMEM",
+					15
+				],
+				[
+					"SMPC_SETTIM",
+					16
+				],
+				[
+					"SMPC_CMDMAX",
+					17
+				]
+			],
+			"srl": 0
+		},
+		"enum SmpcExtLatch": {
+			"header": "sl_def.h",
+			"kind": "enum",
+			"size": 4,
+			"values": [
+				[
+					"SMPC_EXL_ENA",
+					0
+				],
+				[
+					"SMPC_EXL_DIS",
+					1
+				]
+			],
+			"srl": 0
+		},
+		"enum SmpcSelect": {
+			"header": "sl_def.h",
+			"kind": "enum",
+			"size": 4,
+			"values": [
+				[
+					"SMPC_SH2_DIRECT",
+					0
+				],
+				[
+					"SMPC_CONTROL",
+					1
+				]
+			],
+			"srl": 0
+		},
+		"enum SmpcWaitMode": {
+			"header": "sl_def.h",
+			"kind": "enum",
+			"size": 4,
+			"values": [
+				[
+					"SMPC_NO_WAIT",
+					0
+				],
+				[
+					"SMPC_WAIT",
+					1
+				]
+			],
+			"srl": 0
+		},
+		"enum base": {
+			"header": "sl_def.h",
+			"kind": "enum",
+			"size": 4,
+			"values": [
+				[
+					"SORT_BFR",
+					0
+				],
+				[
+					"SORT_MIN",
+					1
+				],
+				[
+					"SORT_MAX",
+					2
+				],
+				[
+					"SORT_CEN",
+					3
+				]
+			],
+			"srl": 1
+		},
+		"enum booleanLogic": {
+			"header": "sl_def.h",
+			"kind": "enum",
+			"size": 4,
+			"values": [
+				[
+					"FALSE",
+					0
+				],
+				[
+					"TRUE",
+					1
+				]
+			],
+			"srl": 0
+		},
+		"enum booleanSwitch": {
+			"header": "sl_def.h",
+			"kind": "enum",
+			"size": 4,
+			"values": [
+				[
+					"OFF",
+					0
+				],
+				[
+					"ON",
+					1
+				]
+			],
+			"srl": 0
+		},
+		"enum ps": {
+			"header": "sl_def.h",
+			"kind": "enum",
+			"size": 4,
+			"values": [
+				[
+					"X",
+					0
+				],
+				[
+					"Y",
+					1
+				],
+				[
+					"Z",
+					2
+				],
+				[
+					"XYZ",
+					3
+				],
+				[
+					"XYZS",
+					4
+				],
+				[
+					"XYZSS",
+					5
+				],
+				[
+					"XY",
+					2
+				],
+				[
+					"S",
+					3
+				],
+				[
+					"Sh",
+					3
+				],
+				[
+					"Sv",
+					4
+				]
+			],
+			"srl": 0
+		},
+		"struct evnt": {
+			"header": "sl_def.h",
+			"kind": "struct",
+			"members": [
+				{
+					"name": "work",
+					"offset": 0,
+					"type": "WORK *"
+				},
+				{
+					"name": "next",
+					"offset": 4,
+					"type": "struct evnt *"
+				},
+				{
+					"name": "before",
+					"offset": 8,
+					"type": "struct evnt *"
+				},
+				{
+					"name": "exad",
+					"offset": 12,
+					"type": "void (*)(void) *"
+				},
+				{
+					"name": "user",
+					"offset": 16,
+					"type": "uint8_t [112]"
+				}
+			],
+			"size": 128,
+			"srl": 0
+		},
+		"struct rdat": {
+			"header": "sl_def.h",
+			"kind": "struct",
+			"members": [
+				{
+					"name": "XST",
+					"offset": 0,
+					"type": "FIXED"
+				},
+				{
+					"name": "YST",
+					"offset": 4,
+					"type": "FIXED"
+				},
+				{
+					"name": "ZST",
+					"offset": 8,
+					"type": "FIXED"
+				},
+				{
+					"name": "DXST",
+					"offset": 12,
+					"type": "FIXED"
+				},
+				{
+					"name": "DYST",
+					"offset": 16,
+					"type": "FIXED"
+				},
+				{
+					"name": "DX",
+					"offset": 20,
+					"type": "FIXED"
+				},
+				{
+					"name": "DY",
+					"offset": 24,
+					"type": "FIXED"
+				},
+				{
+					"name": "MATA",
+					"offset": 28,
+					"type": "FIXED"
+				},
+				{
+					"name": "MATB",
+					"offset": 32,
+					"type": "FIXED"
+				},
+				{
+					"name": "MATC",
+					"offset": 36,
+					"type": "FIXED"
+				},
+				{
+					"name": "MATD",
+					"offset": 40,
+					"type": "FIXED"
+				},
+				{
+					"name": "MATE",
+					"offset": 44,
+					"type": "FIXED"
+				},
+				{
+					"name": "MATF",
+					"offset": 48,
+					"type": "FIXED"
+				},
+				{
+					"name": "PX",
+					"offset": 52,
+					"type": "int16_t"
+				},
+				{
+					"name": "PY",
+					"offset": 54,
+					"type": "int16_t"
+				},
+				{
+					"name": "PZ",
+					"offset": 56,
+					"type": "int16_t"
+				},
+				{
+					"name": "dummy0",
+					"offset": 58,
+					"type": "int16_t"
+				},
+				{
+					"name": "CX",
+					"offset": 60,
+					"type": "int16_t"
+				},
+				{
+					"name": "CY",
+					"offset": 62,
+					"type": "int16_t"
+				},
+				{
+					"name": "CZ",
+					"offset": 64,
+					"type": "int16_t"
+				},
+				{
+					"name": "dummy1",
+					"offset": 66,
+					"type": "int16_t"
+				},
+				{
+					"name": "MX",
+					"offset": 68,
+					"type": "FIXED"
+				},
+				{
+					"name": "MY",
+					"offset": 72,
+					"type": "FIXED"
+				},
+				{
+					"name": "KX",
+					"offset": 76,
+					"type": "FIXED"
+				},
+				{
+					"name": "KY",
+					"offset": 80,
+					"type": "FIXED"
+				},
+				{
+					"name": "KAST",
+					"offset": 84,
+					"type": "uint32_t"
+				},
+				{
+					"name": "DKAST",
+					"offset": 88,
+					"type": "int32_t"
+				},
+				{
+					"name": "DKA",
+					"offset": 92,
+					"type": "int32_t"
+				}
+			],
+			"size": 96,
+			"srl": 0
+		},
+		"struct stmobj": {
+			"header": "sega_stm.h",
+			"kind": "struct",
+			"members": [
+				{
+					"name": "grp",
+					"offset": 0,
+					"type": "void *"
+				},
+				{
+					"name": "alias",
+					"offset": 4,
+					"type": "struct stmobj *"
+				},
+				{
+					"name": "sfadlst",
+					"offset": 8,
+					"type": "struct stmobj *"
+				},
+				{
+					"name": "fltlst",
+					"offset": 12,
+					"type": "struct stmobj *"
+				},
+				{
+					"name": "gfs",
+					"offset": 16,
+					"type": "GfsHn"
+				},
+				{
+					"name": "flow",
+					"offset": 20,
+					"type": "GfsFlow *"
+				},
+				{
+					"name": "trfunc",
+					"offset": 24,
+					"type": "int32_t (*)(void *, struct stmobj *, int32_t) *"
+				},
+				{
+					"name": "obj",
+					"offset": 28,
+					"type": "void *"
+				},
+				{
+					"name": "trsrc",
+					"offset": 32,
+					"type": "uint32_t *"
+				},
+				{
+					"name": "adlt",
+					"offset": 36,
+					"type": "int32_t"
+				},
+				{
+					"name": "trfad",
+					"offset": 40,
+					"type": "int32_t"
+				},
+				{
+					"name": "atr",
+					"offset": 44,
+					"type": "uint8_t"
+				},
+				{
+					"name": "svrstat",
+					"offset": 45,
+					"type": "uint8_t"
+				}
+			],
+			"size": 48,
+			"srl": 0
+		},
+		"struct work": {
+			"header": "sl_def.h",
+			"kind": "struct",
+			"members": [
+				{
+					"name": "next",
+					"offset": 0,
+					"type": "struct work *"
+				},
+				{
+					"name": "user",
+					"offset": 4,
+					"type": "uint8_t [60]"
+				}
+			],
+			"size": 64,
+			"srl": 3
+		},
+		"SmpcStatus": {
+			"header": "sl_def.h",
+			"is": {
+				"kind": "struct",
+				"members": [
+					{
+						"name": "cond",
+						"offset": 0,
+						"type": "uint8_t"
+					},
+					{
+						"name": "dummy1",
+						"offset": 1,
+						"type": "uint8_t"
+					},
+					{
+						"name": "dummy2",
+						"offset": 2,
+						"type": "uint16_t"
+					},
+					{
+						"name": "rtc",
+						"offset": 4,
+						"type": "SmpcDateTime"
+					},
+					{
+						"name": "ctg",
+						"offset": 12,
+						"type": "uint8_t"
+					},
+					{
+						"name": "area",
+						"offset": 13,
+						"type": "uint8_t"
+					},
+					{
+						"name": "system",
+						"offset": 14,
+						"type": "uint16_t"
+					},
+					{
+						"name": "smem",
+						"offset": 16,
+						"type": "uint32_t"
+					}
+				],
+				"size": 20
+			},
+			"kind": "typedef",
+			"srl": 0
+		}
+	},
+	"constants": {
+		"CC_EXT": {
+			"header": "sl_def.h",
+			"value": 1024,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"CC_PR_CN": {
+			"header": "sl_def.h",
+			"value": 1,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"CC_PR_cn": {
+			"header": "sl_def.h",
+			"value": 2,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"CC_pr_CN": {
+			"header": "sl_def.h",
+			"value": 0,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"CDC_PM_DFL": {
+			"header": "sega_cdc.h",
+			"value": 0,
+			"type": "signed",
+			"size": 4,
+			"srl": 2
+		},
+		"CHAR_SIZE_1x1": {
+			"header": "sl_def.h",
+			"value": 0,
+			"type": "signed",
+			"size": 4,
+			"srl": 10
+		},
+		"CHAR_SIZE_2x2": {
+			"header": "sl_def.h",
+			"value": 1,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"CL128Bnk": {
+			"header": "sl_def.h",
+			"value": 24,
+			"type": "signed",
+			"size": 4,
+			"srl": 2
+		},
+		"CL16Bnk": {
+			"header": "sl_def.h",
+			"value": 0,
+			"type": "signed",
+			"size": 4,
+			"srl": 2
+		},
+		"CL256Bnk": {
+			"header": "sl_def.h",
+			"value": 32,
+			"type": "signed",
+			"size": 4,
+			"srl": 2
+		},
+		"CL32KRGB": {
+			"header": "sl_def.h",
+			"value": 40,
+			"type": "signed",
+			"size": 4,
+			"srl": 22
+		},
+		"CL64Bnk": {
+			"header": "sl_def.h",
+			"value": 16,
+			"type": "signed",
+			"size": 4,
+			"srl": 2
+		},
+		"CL_Gouraud": {
+			"header": "sl_def.h",
+			"value": 4,
+			"type": "signed",
+			"size": 4,
+			"srl": 5
+		},
+		"CL_Half": {
+			"header": "sl_def.h",
+			"value": 2,
+			"type": "signed",
+			"size": 4,
+			"srl": 11
+		},
+		"CL_Replace": {
+			"header": "sl_def.h",
+			"value": 0,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"CL_Shadow": {
+			"header": "sl_def.h",
+			"value": 1,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"CL_Trans": {
+			"header": "sl_def.h",
+			"value": 3,
+			"type": "signed",
+			"size": 4,
+			"srl": 9
+		},
+		"CN_10BIT": {
+			"header": "sl_def.h",
+			"value": 0,
+			"type": "signed",
+			"size": 4,
+			"srl": 2
+		},
+		"CN_12BIT": {
+			"header": "sl_def.h",
+			"value": 16384,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"COL_TYPE_16": {
+			"header": "sl_def.h",
+			"value": 0,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"CPK_15WORK_BSIZE": {
+			"header": "sgl_cpk.h",
+			"value": 8652,
+			"type": "unsigned",
+			"size": 4,
+			"srl": 2
+		},
+		"CPK_15WORK_DSIZE": {
+			"header": "sgl_cpk.h",
+			"value": 2163,
+			"type": "unsigned",
+			"size": 4,
+			"srl": 1
+		},
+		"CPK_24WORK_BSIZE": {
+			"header": "sgl_cpk.h",
+			"value": 16844,
+			"type": "unsigned",
+			"size": 4,
+			"srl": 2
+		},
+		"CPK_24WORK_DSIZE": {
+			"header": "sgl_cpk.h",
+			"value": 4211,
+			"type": "unsigned",
+			"size": 4,
+			"srl": 1
+		},
+		"CPK_BSIZE_CODE1BOOK": {
+			"header": "sgl_cpk.h",
+			"value": 2048,
+			"type": "signed",
+			"size": 4,
+			"srl": 0
+		},
+		"CRM16_2048": {
+			"header": "sl_def.h",
+			"value": 1,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"CURRENT": {
+			"header": "sl_def.h",
+			"value": 0,
+			"type": "signed",
+			"size": 4,
+			"srl": 3
+		},
+		"ECdis": {
+			"header": "sl_def.h",
+			"value": 128,
+			"type": "signed",
+			"size": 4,
+			"srl": 5
+		},
+		"ECenb": {
+			"header": "sl_def.h",
+			"value": 0,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"FUNC_Line": {
+			"header": "sl_def.h",
+			"value": 6,
+			"type": "signed",
+			"size": 4,
+			"srl": 0
+		},
+		"FUNC_PolyLine": {
+			"header": "sl_def.h",
+			"value": 5,
+			"type": "signed",
+			"size": 4,
+			"srl": 0
+		},
+		"FUNC_Polygon": {
+			"header": "sl_def.h",
+			"value": 4,
+			"type": "signed",
+			"size": 4,
+			"srl": 0
+		},
+		"FUNC_Texture": {
+			"header": "sl_def.h",
+			"value": 2,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"FUNC_UserClip": {
+			"header": "sl_def.h",
+			"value": 8,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"GFS_ERR_ALIGN": {
+			"header": "sega_gfs.h",
+			"value": -21,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"GFS_ERR_BFUL": {
+			"header": "sega_gfs.h",
+			"value": -24,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"GFS_ERR_BUSY": {
+			"header": "sega_gfs.h",
+			"value": -18,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"GFS_ERR_CDBFS": {
+			"header": "sega_gfs.h",
+			"value": -7,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"GFS_ERR_CDNODISC": {
+			"header": "sega_gfs.h",
+			"value": -2,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"GFS_ERR_CDOPEN": {
+			"header": "sega_gfs.h",
+			"value": -23,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"GFS_ERR_CDRD": {
+			"header": "sega_gfs.h",
+			"value": -1,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"GFS_ERR_CDROM": {
+			"header": "sega_gfs.h",
+			"value": -3,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"GFS_ERR_DIR": {
+			"header": "sega_gfs.h",
+			"value": -6,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"GFS_ERR_DIRTBL": {
+			"header": "sega_gfs.h",
+			"value": -4,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"GFS_ERR_FATAL": {
+			"header": "sega_gfs.h",
+			"value": -25,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"GFS_ERR_FBUSY": {
+			"header": "sega_gfs.h",
+			"value": -16,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"GFS_ERR_FID": {
+			"header": "sega_gfs.h",
+			"value": -10,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"GFS_ERR_HNDL": {
+			"header": "sega_gfs.h",
+			"value": -11,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"GFS_ERR_NEXIST": {
+			"header": "sega_gfs.h",
+			"value": -9,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"GFS_ERR_NOHNDL": {
+			"header": "sega_gfs.h",
+			"value": -19,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"GFS_ERR_NONAME": {
+			"header": "sega_gfs.h",
+			"value": -8,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"GFS_ERR_NUM": {
+			"header": "sega_gfs.h",
+			"value": -14,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"GFS_ERR_OFS": {
+			"header": "sega_gfs.h",
+			"value": -15,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"GFS_ERR_OK": {
+			"header": "sega_gfs.h",
+			"value": 0,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"GFS_ERR_OPENMAX": {
+			"header": "sega_gfs.h",
+			"value": -5,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"GFS_ERR_ORG": {
+			"header": "sega_gfs.h",
+			"value": -13,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"GFS_ERR_PARA": {
+			"header": "sega_gfs.h",
+			"value": -17,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"GFS_ERR_PUINUSE": {
+			"header": "sega_gfs.h",
+			"value": -20,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"GFS_ERR_SEEK": {
+			"header": "sega_gfs.h",
+			"value": -12,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"GFS_ERR_TMOUT": {
+			"header": "sega_gfs.h",
+			"value": -22,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"HSSoff": {
+			"header": "sl_def.h",
+			"value": 0,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"HSSon": {
+			"header": "sl_def.h",
+			"value": 4096,
+			"type": "signed",
+			"size": 4,
+			"srl": 2
+		},
+		"INT_MSK_DSP": {
+			"header": "sega_int.h",
+			"value": 32,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"INT_MSK_NULL": {
+			"header": "sega_int.h",
+			"value": 0,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"K_2WORD": {
+			"header": "sl_def.h",
+			"value": 0,
+			"type": "signed",
+			"size": 4,
+			"srl": 8
+		},
+		"K_DOT": {
+			"header": "sl_def.h",
+			"value": 32,
+			"type": "signed",
+			"size": 4,
+			"srl": 4
+		},
+		"K_FIX": {
+			"header": "sl_def.h",
+			"value": 64,
+			"type": "signed",
+			"size": 4,
+			"srl": 2
+		},
+		"K_LINE": {
+			"header": "sl_def.h",
+			"value": 0,
+			"type": "signed",
+			"size": 4,
+			"srl": 4
+		},
+		"K_OFF": {
+			"header": "sl_def.h",
+			"value": 0,
+			"type": "signed",
+			"size": 4,
+			"srl": 4
+		},
+		"K_ON": {
+			"header": "sl_def.h",
+			"value": 1,
+			"type": "signed",
+			"size": 4,
+			"srl": 8
+		},
+		"Line": {
+			"header": "sl_def.h",
+			"value": 64,
+			"type": "signed",
+			"size": 4,
+			"srl": 0
+		},
+		"MEGA_ID_StnShooting": {
+			"header": "sl_def.h",
+			"value": 10,
+			"type": "signed",
+			"size": 4,
+			"srl": 4
+		},
+		"MESHoff": {
+			"header": "sl_def.h",
+			"value": 0,
+			"type": "signed",
+			"size": 4,
+			"srl": 8
+		},
+		"MESHon": {
+			"header": "sl_def.h",
+			"value": 256,
+			"type": "signed",
+			"size": 4,
+			"srl": 9
+		},
+		"NBG0ON": {
+			"header": "sl_def.h",
+			"value": 1,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"NBG1ON": {
+			"header": "sl_def.h",
+			"value": 2,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"NBG2ON": {
+			"header": "sl_def.h",
+			"value": 4,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"NBG3ON": {
+			"header": "sl_def.h",
+			"value": 8,
+			"type": "signed",
+			"size": 4,
+			"srl": 5
+		},
+		"No_Gouraud": {
+			"header": "sl_def.h",
+			"value": 0,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"No_Option": {
+			"header": "sl_def.h",
+			"value": 0,
+			"type": "signed",
+			"size": 4,
+			"srl": 11
+		},
+		"No_Palet": {
+			"header": "sl_def.h",
+			"value": 0,
+			"type": "signed",
+			"size": 4,
+			"srl": 9
+		},
+		"No_Texture": {
+			"header": "sl_def.h",
+			"value": 0,
+			"type": "signed",
+			"size": 4,
+			"srl": 10
+		},
+		"PER_ID_NotConnect": {
+			"header": "sl_def.h",
+			"value": 255,
+			"type": "signed",
+			"size": 4,
+			"srl": 2
+		},
+		"PER_ID_StnShooting": {
+			"header": "sl_def.h",
+			"value": 37,
+			"type": "signed",
+			"size": 4,
+			"srl": 6
+		},
+		"PL_SIZE_1x1": {
+			"header": "sl_def.h",
+			"value": 0,
+			"type": "signed",
+			"size": 4,
+			"srl": 3
+		},
+		"PL_SIZE_2x1": {
+			"header": "sl_def.h",
+			"value": 1,
+			"type": "signed",
+			"size": 4,
+			"srl": 6
+		},
+		"PL_SIZE_2x2": {
+			"header": "sl_def.h",
+			"value": 3,
+			"type": "signed",
+			"size": 4,
+			"srl": 6
+		},
+		"PNB_1WORD": {
+			"header": "sl_def.h",
+			"value": 32768,
+			"type": "signed",
+			"size": 4,
+			"srl": 3
+		},
+		"PNB_2WORD": {
+			"header": "sl_def.h",
+			"value": 0,
+			"type": "signed",
+			"size": 4,
+			"srl": 6
+		},
+		"Page": {
+			"header": "sl_def.h",
+			"value": 4096,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"Pclpoff": {
+			"header": "sl_def.h",
+			"value": 2048,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"Pclpon": {
+			"header": "sl_def.h",
+			"value": 0,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"RA": {
+			"header": "sl_def.h",
+			"value": 0,
+			"type": "signed",
+			"size": 4,
+			"srl": 4
+		},
+		"RB": {
+			"header": "sl_def.h",
+			"value": 1,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"RBG0ON": {
+			"header": "sl_def.h",
+			"value": 16,
+			"type": "signed",
+			"size": 4,
+			"srl": 2
+		},
+		"SND_KD_DSP_PRG": {
+			"header": "sega_snd.h",
+			"value": 2,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"SPRON": {
+			"header": "sl_def.h",
+			"value": 64,
+			"type": "signed",
+			"size": 4,
+			"srl": 5
+		},
+		"SPdis": {
+			"header": "sl_def.h",
+			"value": 64,
+			"type": "signed",
+			"size": 4,
+			"srl": 0
+		},
+		"SoundRAM": {
+			"header": "sl_def.h",
+			"value": 631242752,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"SpriteVRAM": {
+			"header": "sl_def.h",
+			"value": 633339904,
+			"type": "signed",
+			"size": 4,
+			"srl": 6
+		},
+		"UseClip": {
+			"header": "sl_def.h",
+			"value": 64,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"UseDepth": {
+			"header": "sl_def.h",
+			"value": 16,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"UseGouraud": {
+			"header": "sl_def.h",
+			"value": 128,
+			"type": "signed",
+			"size": 4,
+			"srl": 5
+		},
+		"UseLight": {
+			"header": "sl_def.h",
+			"value": 8,
+			"type": "signed",
+			"size": 4,
+			"srl": 9
+		},
+		"UseNearClip": {
+			"header": "sl_def.h",
+			"value": 64,
+			"type": "signed",
+			"size": 4,
+			"srl": 0
+		},
+		"UsePalette": {
+			"header": "sl_def.h",
+			"value": 32,
+			"type": "signed",
+			"size": 4,
+			"srl": 4
+		},
+		"UseTexture": {
+			"header": "sl_def.h",
+			"value": 4,
+			"type": "signed",
+			"size": 4,
+			"srl": 0
+		},
+		"VDP2_COLRAM": {
+			"header": "sl_def.h",
+			"value": 636485632,
+			"type": "signed",
+			"size": 4,
+			"srl": 2
+		},
+		"VDP2_VRAM_A0": {
+			"header": "sl_def.h",
+			"value": 635437056,
+			"type": "signed",
+			"size": 4,
+			"srl": 40
+		},
+		"VDP2_VRAM_A1": {
+			"header": "sl_def.h",
+			"value": 635568128,
+			"type": "signed",
+			"size": 4,
+			"srl": 8
+		},
+		"VDP2_VRAM_B0": {
+			"header": "sl_def.h",
+			"value": 635699200,
+			"type": "signed",
+			"size": 4,
+			"srl": 5
+		},
+		"VDP2_VRAM_B1": {
+			"header": "sl_def.h",
+			"value": 635830272,
+			"type": "signed",
+			"size": 4,
+			"srl": 25
+		},
+		"Window_In": {
+			"header": "sl_def.h",
+			"value": 1024,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"Window_Out": {
+			"header": "sl_def.h",
+			"value": 1536,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"ZOOM_1": {
+			"header": "sl_def.h",
+			"value": 0,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"ZOOM_HALF": {
+			"header": "sl_def.h",
+			"value": 1,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"ZOOM_QUARTER": {
+			"header": "sl_def.h",
+			"value": 2,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"_Mono": {
+			"header": "sl_def.h",
+			"value": 0,
+			"type": "signed",
+			"size": 4,
+			"srl": 3
+		},
+		"_PCM16Bit": {
+			"header": "sl_def.h",
+			"value": 0,
+			"type": "signed",
+			"size": 4,
+			"srl": 6
+		},
+		"_PCM8Bit": {
+			"header": "sl_def.h",
+			"value": 16,
+			"type": "signed",
+			"size": 4,
+			"srl": 3
+		},
+		"_Stereo": {
+			"header": "sl_def.h",
+			"value": 128,
+			"type": "signed",
+			"size": 4,
+			"srl": 6
+		},
+		"bmNBG0": {
+			"header": "sl_def.h",
+			"value": 1,
+			"type": "signed",
+			"size": 4,
+			"srl": 0
+		},
+		"bmNBG1": {
+			"header": "sl_def.h",
+			"value": 0,
+			"type": "signed",
+			"size": 4,
+			"srl": 0
+		},
+		"bmRBG0": {
+			"header": "sl_def.h",
+			"value": 3,
+			"type": "signed",
+			"size": 4,
+			"srl": 0
+		},
+		"scnNBG0": {
+			"header": "sl_def.h",
+			"value": 1,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"scnNBG1": {
+			"header": "sl_def.h",
+			"value": 0,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"scnNBG2": {
+			"header": "sl_def.h",
+			"value": 3,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"scnNBG3": {
+			"header": "sl_def.h",
+			"value": 2,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"scnRBG0": {
+			"header": "sl_def.h",
+			"value": 5,
+			"type": "signed",
+			"size": 4,
+			"srl": 7
+		},
+		"scnSPR0": {
+			"header": "sl_def.h",
+			"value": -7,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"scnSPR1": {
+			"header": "sl_def.h",
+			"value": -8,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"scnSPR2": {
+			"header": "sl_def.h",
+			"value": -5,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"scnSPR3": {
+			"header": "sl_def.h",
+			"value": -6,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"scnSPR4": {
+			"header": "sl_def.h",
+			"value": -3,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"scnSPR5": {
+			"header": "sl_def.h",
+			"value": -4,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"scnSPR6": {
+			"header": "sl_def.h",
+			"value": -1,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"scnSPR7": {
+			"header": "sl_def.h",
+			"value": -2,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"sprHVflip": {
+			"header": "sl_def.h",
+			"value": 262194,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"sprHflip": {
+			"header": "sl_def.h",
+			"value": 262162,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		},
+		"sprLine": {
+			"header": "sl_def.h",
+			"value": -1073741818,
+			"type": "signed",
+			"size": 4,
+			"srl": 2
+		},
+		"sprNoflip": {
+			"header": "sl_def.h",
+			"value": 262146,
+			"type": "signed",
+			"size": 4,
+			"srl": 9
+		},
+		"sprPolyLine": {
+			"header": "sl_def.h",
+			"value": -1073741819,
+			"type": "signed",
+			"size": 4,
+			"srl": 9
+		},
+		"sprPolygon": {
+			"header": "sl_def.h",
+			"value": -1073741820,
+			"type": "signed",
+			"size": 4,
+			"srl": 10
+		},
+		"sprVflip": {
+			"header": "sl_def.h",
+			"value": 262178,
+			"type": "signed",
+			"size": 4,
+			"srl": 1
+		}
+	},
+	"macros": {
+		"AdjCG": {
+			"header": "sgl.h",
+			"kind": "function-like",
+			"srl": 3,
+			"behavior": "The VDP1 character address that follows a texture of hs by vs pixels placed at cga, with col the texture's color depth shift: cga plus the texture's size in bytes (hs times vs times 4, shifted right by col), rounded up to a multiple of 32 bytes and kept within the 512 KB of VDP1 VRAM.",
+			"params": 4
+		},
+		"CDC_PLY_EFAS": {
+			"header": "sega_cdc.h",
+			"kind": "function-like",
+			"srl": 1,
+			"behavior": "The frame address (FAD) in the end position of a CD play parameter structure (CdcPly), as CDC_POS_FAD on its end field.",
+			"params": 1
+		},
+		"CDC_PLY_EIDX": {
+			"header": "sega_cdc.h",
+			"kind": "function-like",
+			"srl": 1,
+			"behavior": "The index number in the end position of a CD play parameter structure (CdcPly), as CDC_POS_IDX on its end field.",
+			"params": 1
+		},
+		"CDC_PLY_END": {
+			"header": "sega_cdc.h",
+			"kind": "function-like",
+			"srl": 0,
+			"behavior": "The end position (a CdcPos structure, field end) of a CD play parameter structure (CdcPly).",
+			"params": 1
+		},
+		"CDC_PLY_ETNO": {
+			"header": "sega_cdc.h",
+			"kind": "function-like",
+			"srl": 1,
+			"behavior": "The track number in the end position of a CD play parameter structure (CdcPly), as CDC_POS_TNO on its end field.",
+			"params": 1
+		},
+		"CDC_PLY_ETYPE": {
+			"header": "sega_cdc.h",
+			"kind": "function-like",
+			"srl": 3,
+			"behavior": "The position type in the end position of a CD play parameter structure (CdcPly), as CDC_POS_PTYPE on its end field.",
+			"params": 1
+		},
+		"CDC_PLY_PMODE": {
+			"header": "sega_cdc.h",
+			"kind": "function-like",
+			"srl": 2,
+			"behavior": "The play mode field (pmode) of a CD play parameter structure.",
+			"params": 1
+		},
+		"CDC_PLY_SFAD": {
+			"header": "sega_cdc.h",
+			"kind": "function-like",
+			"srl": 1,
+			"behavior": "The frame address (FAD) in the start position of a CD play parameter structure (CdcPly), as CDC_POS_FAD on its start field.",
+			"params": 1
+		},
+		"CDC_PLY_SIDX": {
+			"header": "sega_cdc.h",
+			"kind": "function-like",
+			"srl": 1,
+			"behavior": "The index number in the start position of a CD play parameter structure (CdcPly), as CDC_POS_IDX on its start field.",
+			"params": 1
+		},
+		"CDC_PLY_START": {
+			"header": "sega_cdc.h",
+			"kind": "function-like",
+			"srl": 0,
+			"behavior": "The start position (a CdcPos structure, field start) of a CD play parameter structure (CdcPly).",
+			"params": 1
+		},
+		"CDC_PLY_STNO": {
+			"header": "sega_cdc.h",
+			"kind": "function-like",
+			"srl": 1,
+			"behavior": "The track number in the start position of a CD play parameter structure (CdcPly), as CDC_POS_TNO on its start field.",
+			"params": 1
+		},
+		"CDC_PLY_STYPE": {
+			"header": "sega_cdc.h",
+			"kind": "function-like",
+			"srl": 2,
+			"behavior": "The position type in the start position of a CD play parameter structure (CdcPly), as CDC_POS_PTYPE on its start field.",
+			"params": 1
+		},
+		"CDC_POS_FAD": {
+			"header": "sega_cdc.h",
+			"kind": "function-like",
+			"srl": 0,
+			"behavior": "The frame address (FAD) of a CD position structure (CdcPos): the fad member of its pbody union.",
+			"params": 1
+		},
+		"CDC_POS_IDX": {
+			"header": "sega_cdc.h",
+			"kind": "function-like",
+			"srl": 0,
+			"behavior": "The index number of a CD position structure (CdcPos): the idx member of the trkidx structure in its pbody union.",
+			"params": 1
+		},
+		"CDC_POS_PTYPE": {
+			"header": "sega_cdc.h",
+			"kind": "function-like",
+			"srl": 1,
+			"behavior": "The position type field (ptype) of the position structure.",
+			"params": 1
+		},
+		"CDC_POS_TNO": {
+			"header": "sega_cdc.h",
+			"kind": "function-like",
+			"srl": 0,
+			"behavior": "The track number of a CD position structure (CdcPos): the tno member of the trkidx structure in its pbody union.",
+			"params": 1
+		},
+		"CGADDRESS": {
+			"header": "sgl.h",
+			"kind": "object-like",
+			"srl": 2,
+			"behavior": "The byte offset for the character generator address, calculated as the maximum polygon count plus six, multiplied by the size of a sprite structure and then doubled."
+		},
+		"CPK_PARA_BUF_ADDR": {
+			"header": "sgl_cpk.h",
+			"kind": "function-like",
+			"srl": 2,
+			"behavior": "The buffer address field (buf_addr) of a CPK parameter structure.",
+			"params": 1
+		},
+		"CPK_PARA_BUF_SIZE": {
+			"header": "sgl_cpk.h",
+			"kind": "function-like",
+			"srl": 2,
+			"behavior": "The buffer size field (buf_size) of a CPK parameter structure.",
+			"params": 1
+		},
+		"CPK_PARA_PCM_ADDR": {
+			"header": "sgl_cpk.h",
+			"kind": "function-like",
+			"srl": 2,
+			"behavior": "The PCM data address field (pcm_addr) of a CPK parameter structure.",
+			"params": 1
+		},
+		"CPK_PARA_PCM_SIZE": {
+			"header": "sgl_cpk.h",
+			"kind": "function-like",
+			"srl": 2,
+			"behavior": "The PCM data size field (pcm_size) of a CPK parameter structure.",
+			"params": 1
+		},
+		"CPK_PARA_WORK_ADDR": {
+			"header": "sgl_cpk.h",
+			"kind": "function-like",
+			"srl": 2,
+			"behavior": "The work area address field (work_addr) of a CPK parameter structure.",
+			"params": 1
+		},
+		"CPK_PARA_WORK_SIZE": {
+			"header": "sgl_cpk.h",
+			"kind": "function-like",
+			"srl": 2,
+			"behavior": "The work area size field (work_size) of a CPK parameter structure.",
+			"params": 1
+		},
+		"GFS_DIRTBL_DIRNAME": {
+			"header": "sega_gfs.h",
+			"kind": "function-like",
+			"srl": 2,
+			"behavior": "The directory name field (dir_n) of the directory entry within a GFS directory table structure.",
+			"params": 1
+		},
+		"GFS_DIRTBL_NDIR": {
+			"header": "sega_gfs.h",
+			"kind": "function-like",
+			"srl": 2,
+			"behavior": "The number of directories field (ndir) of a GFS directory table structure.",
+			"params": 1
+		},
+		"GFS_DIRTBL_TYPE": {
+			"header": "sega_gfs.h",
+			"kind": "function-like",
+			"srl": 2,
+			"behavior": "The type field (type) of a GFS directory table structure.",
+			"params": 1
+		},
+		"GFS_WORK_SIZE": {
+			"header": "sega_gfs.h",
+			"kind": "function-like",
+			"srl": 1,
+			"behavior": "The total size in bytes required for GFS work memory, calculated as the size of the GFS manager structure plus the size of a GFS file structure multiplied by the number of open files minus one.",
+			"params": 1
+		},
+		"INT_ChgMsk": {
+			"header": "sega_int.h",
+			"kind": "function-like",
+			"srl": 1,
+			"behavior": "Enables and disables SCU interrupts: SYS_CHGSCUIM with the complement of the bits to enable as the AND mask and the bits to disable as the OR mask.",
+			"params": 2
+		},
+		"NULL": {
+			"header": "sl_def.h",
+			"kind": "object-like",
+			"srl": 22,
+			"behavior": "The null pointer constant, as C's own NULL."
+		},
+		"SND_INI_ARA_ADR": {
+			"header": "sega_snd.h",
+			"kind": "function-like",
+			"srl": 1,
+			"behavior": "The area address field (ara_adr) of a sound initialization structure.",
+			"params": 1
+		},
+		"SND_INI_ARA_SZ": {
+			"header": "sega_snd.h",
+			"kind": "function-like",
+			"srl": 1,
+			"behavior": "The area size field (ara_sz) of a sound initialization structure.",
+			"params": 1
+		},
+		"SND_INI_PRG_ADR": {
+			"header": "sega_snd.h",
+			"kind": "function-like",
+			"srl": 1,
+			"behavior": "The program address field (prg_adr) of a sound initialization structure.",
+			"params": 1
+		},
+		"SND_INI_PRG_SZ": {
+			"header": "sega_snd.h",
+			"kind": "function-like",
+			"srl": 1,
+			"behavior": "The program size field (prg_sz) of a sound initialization structure.",
+			"params": 1
+		},
+		"SPR_ATTRIBUTE": {
+			"header": "sl_def.h",
+			"kind": "function-like",
+			"srl": 1,
+			"behavior": "An initializer for a SPR_ATTR structure from texture number t, color c, Gouraud table g, attribute a and direction d: texno is t, colno is c, gstb is g, atrb is a with bits 6 and 7 taken from bits 30 and 31 of d, and dir is d keeping only its bits 0 to 5 and 8 to 11.",
+			"params": 5
+		},
+		"SYS_CHGSCUIM": {
+			"header": "sega_sys.h",
+			"kind": "function-like",
+			"srl": 0,
+			"behavior": "Changes the SCU interrupt mask through the BIOS: calls the function whose address the BIOS keeps at 0x06000344 with an AND mask and an OR mask for the mask.",
+			"params": 2
+		},
+		"slBMPaletteNbg0": {
+			"header": "sl_def.h",
+			"kind": "function-like",
+			"srl": 2,
+			"behavior": "Sets the palette for NBG0, as slBMPalette with the bmNBG0 bitmap.",
+			"params": 1
+		},
+		"slBMPaletteNbg1": {
+			"header": "sl_def.h",
+			"kind": "function-like",
+			"srl": 2,
+			"behavior": "Sets the palette for NBG1, as slBMPalette with the bmNBG1 bitmap.",
+			"params": 1
+		},
+		"slBMPaletteRbg0": {
+			"header": "sl_def.h",
+			"kind": "function-like",
+			"srl": 2,
+			"behavior": "Sets the palette for RBG0, as slBMPalette with the bmRBG0 bitmap.",
+			"params": 1
+		},
+		"slGetStatus": {
+			"header": "sl_def.h",
+			"kind": "function-like",
+			"srl": 4,
+			"behavior": "Requests the SMPC status command without waiting for completion, as slRequestCommand with SMPC_GETSTS and SMPC_NO_WAIT.",
+			"params": 0
+		},
+		"slSoundOffWait": {
+			"header": "sl_def.h",
+			"kind": "function-like",
+			"srl": 1,
+			"behavior": "Requests the SMPC sound off command and waits for completion, as slRequestCommand with SMPC_SNDOFF and SMPC_WAIT.",
+			"params": 0
+		},
+		"slSoundOnWait": {
+			"header": "sl_def.h",
+			"kind": "function-like",
+			"srl": 1,
+			"behavior": "Requests the SMPC sound on command and waits for completion, as slRequestCommand with SMPC_SNDON and SMPC_WAIT.",
+			"params": 0
+		},
+		"slZoomModeNbg0": {
+			"header": "sl_def.h",
+			"kind": "function-like",
+			"srl": 1,
+			"behavior": "Sets NBG0's reduction (zoom-out) mode, as slZoomMode with the scnNBG0 screen.",
+			"params": 1
+		},
+		"slZoomModeNbg1": {
+			"header": "sl_def.h",
+			"kind": "function-like",
+			"srl": 1,
+			"behavior": "Sets NBG1's reduction (zoom-out) mode, as slZoomMode with the scnNBG1 screen.",
+			"params": 1
+		}
+	},
+	"variables": {
+		"CLOfstBuf": {
+			"header": "sl_def.h",
+			"type": "const void *",
+			"defined_by": "program",
+			"srl": 3
+		},
+		"CommandBuf": {
+			"header": "sl_def.h",
+			"type": "const void *",
+			"defined_by": "program",
+			"srl": 3
+		},
+		"EventBuf": {
+			"header": "sl_def.h",
+			"type": "EVENT []",
+			"defined_by": "program",
+			"srl": 1
+		},
+		"EventSize": {
+			"header": "sl_def.h",
+			"type": "const uint16_t",
+			"defined_by": "program",
+			"srl": 1
+		},
+		"MasterStack": {
+			"header": "sl_def.h",
+			"type": "const void *",
+			"defined_by": "program",
+			"srl": 1
+		},
+		"MaxEvents": {
+			"header": "sl_def.h",
+			"type": "const uint16_t",
+			"defined_by": "program",
+			"srl": 1
+		},
+		"MaxPolygons": {
+			"header": "sl_def.h",
+			"type": "const uint16_t",
+			"defined_by": "program",
+			"srl": 4
+		},
+		"MaxVertices": {
+			"header": "sl_def.h",
+			"type": "const uint16_t",
+			"defined_by": "program",
+			"srl": 3
+		},
+		"MaxWorks": {
+			"header": "sl_def.h",
+			"type": "const uint16_t",
+			"defined_by": "program",
+			"srl": 1
+		},
+		"PCM_WkSize": {
+			"header": "sl_def.h",
+			"type": "const uint32_t",
+			"defined_by": "program",
+			"srl": 1
+		},
+		"PCM_Work": {
+			"header": "sl_def.h",
+			"type": "const void *",
+			"defined_by": "program",
+			"srl": 1
+		},
+		"Pbuffer": {
+			"header": "sl_def.h",
+			"type": "const void *",
+			"defined_by": "program",
+			"srl": 3
+		},
+		"RemainEvent": {
+			"header": "sl_def.h",
+			"type": "EVENT * []",
+			"defined_by": "program",
+			"srl": 1
+		},
+		"RemainWork": {
+			"header": "sl_def.h",
+			"type": "WORK * []",
+			"defined_by": "program",
+			"srl": 1
+		},
+		"Smpc_Peripheral": {
+			"header": "sl_def.h",
+			"type": "PerDigital *",
+			"defined_by": "library",
+			"srl": 1
+		},
+		"Smpc_Status": {
+			"header": "sl_def.h",
+			"type": "SmpcStatus *",
+			"defined_by": "library",
+			"srl": 1
+		},
+		"SortList": {
+			"header": "sl_def.h",
+			"type": "const void *",
+			"defined_by": "program",
+			"srl": 4
+		},
+		"SortListSize": {
+			"header": "sl_def.h",
+			"type": "const uint32_t",
+			"defined_by": "program",
+			"srl": 1
+		},
+		"SpriteBuf": {
+			"header": "sl_def.h",
+			"type": "const void *",
+			"defined_by": "program",
+			"srl": 3
+		},
+		"SpriteBufSize": {
+			"header": "sl_def.h",
+			"type": "const uint32_t",
+			"defined_by": "program",
+			"srl": 1
+		},
+		"TransList": {
+			"header": "sl_def.h",
+			"type": "const void *",
+			"defined_by": "program",
+			"srl": 2
+		},
+		"WorkBuf": {
+			"header": "sl_def.h",
+			"type": "WORK []",
+			"defined_by": "program",
+			"srl": 1
+		},
+		"WorkSize": {
+			"header": "sl_def.h",
+			"type": "const uint16_t",
+			"defined_by": "program",
+			"srl": 1
+		},
+		"Zbuffer": {
+			"header": "sl_def.h",
+			"type": "const void *",
+			"defined_by": "program",
+			"srl": 3
+		}
+	}
+}
