@@ -2444,6 +2444,18 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   measured: fewer NOPs than eight, and whether the read-back is enough after setting CE (the manual's word). The
   other CCR writers don't read it back yet (#243). The emulators model no data cache (#116), so the CCR write's
   delay doesn't show there: the case that wants the old value is open on them, as NONE and AREA_OLD are.
+- **A sleeping SH-2's step charges the cycle its timers ran** (28-11-2026, #245). The FRT and the WDT run in SLEEP
+  (SH7604 hardware manual: the on-chip peripheral modules keep running while the CPU sleeps), and `cycles` is the
+  clock they run on. The native's step ran them one cycle for a sleeping CPU and returned without counting it,
+  while `stepsBlock` charged the segment that cycle: the CPU's counter fell one behind the FRT and the field at
+  every step a dry jump stops on, i.e. at every FRT event. Now a sleeping step adds the cycle, as an idle one
+  already did. `field_length` 0.3.0's interrupt phase (the master asleep, VBLANK-IN's interrupt at the same PC
+  each field, `--events=1340-1420`): before, 17 of the 80 gaps in `mc=` were 449,203 in 320 mode and 19 were
+  478,659 in 352; after, all 80 are 449,204 and 478,660, 263 x 1708 and 263 x 1820. The FRT's ticks and the polled
+  sums don't move (8,422,575 and 8,974,875; 8,422,574 and 8,974,876), and the README's ten frame checks give the
+  same trace, `mc=` included, and the same picture as the build before; so do the ten test games over 1800 frames
+  (Sonic 3D Blast has no video at 1800 on both, so no picture to compare). What still reads a sleeping CPU's
+  counter is the traces, `--sci-out`'s cycles and the SCI's own timing.
 
 ## Hardware on the bench
 
