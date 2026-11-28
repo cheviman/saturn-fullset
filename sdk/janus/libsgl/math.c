@@ -14,9 +14,66 @@
 #include <stddef.h>
 #include <string.h>
 
-#include <gamemath/fix16/fix16_trig.h>
-
 #include "math_internal.h"
+
+/* SGL's sine: 32768 steps, the angle's lowest bit unused (math.md, "The sine and cosine of the rotations",
+ * #256). sine_table.inc holds the quarter wave and the cosine's digits; gen_sine.py writes it from math.md
+ * and checks the 65536 pairs against the SHA-256 math.md gives. */
+#include "sine_table.inc"
+
+#define SGL_SINE_STEPS		32768
+#define SGL_SINE_HALF		(SGL_SINE_STEPS / 2)
+#define SGL_SINE_QUARTER	(SGL_SINE_STEPS / 4)
+#define SGL_SINE_LAST_EIGHTH	(SGL_SINE_STEPS - SGL_SINE_STEPS / 8)
+#define SGL_SINE_STEP_SHIFT	1
+#define SGL_SINE_STEP_MASK	(SGL_SINE_STEPS - 1)
+
+/* math.md's two steps where the sine is not the rule's: 3/8 and 7/8 of the turn give B503 in size where the
+ * rule's truncation gives B504. */
+#define SGL_SINE_EXCEPTION_3_8	0x3000
+#define SGL_SINE_EXCEPTION_7_8	0x7000
+#define SGL_SINE_EXCEPTION_SIZE	0x0000B503
+
+/* A digit of the cosine's last eighth: four bits, two to a byte. */
+#define SGL_DIGIT_BITS		4
+#define SGL_DIGIT_MASK		0x0F
+
+static FIXED
+_sgl_sine_step(uint32_t i)
+{
+	i &= SGL_SINE_STEP_MASK;
+
+	if (i == SGL_SINE_EXCEPTION_3_8) {
+		return SGL_SINE_EXCEPTION_SIZE;
+	}
+	if (i == SGL_SINE_EXCEPTION_7_8) {
+		return -SGL_SINE_EXCEPTION_SIZE;
+	}
+
+	/* The rule truncates toward zero, so the second quarter mirrors the first and the second half is the
+	 * first's negative, step for step (gen_sine.py checks the rebuild against the whole table). */
+	const uint32_t half = i % SGL_SINE_HALF;
+	const uint32_t q = (half <= SGL_SINE_QUARTER) ? half : SGL_SINE_HALF - half;
+	const FIXED value = (q == SGL_SINE_QUARTER) ? SGL_FIXED_ONE : (FIXED)_sgl_sine_quarter[q];
+
+	return (i < SGL_SINE_HALF) ? value : -value;
+}
+
+void
+_sgl_sincos(ANGLE angle, FIXED *sine, FIXED *cosine)
+{
+	const uint32_t i = (uint32_t)(uint16_t)angle >> SGL_SINE_STEP_SHIFT;
+
+	*sine = _sgl_sine_step(i);
+	*cosine = _sgl_sine_step(i + SGL_SINE_QUARTER);
+
+	/* In the last eighth of the turn the cosine is the sine a quarter on plus its digit (math.md). */
+	if (i >= SGL_SINE_LAST_EIGHTH) {
+		const uint32_t k = i - SGL_SINE_LAST_EIGHTH;
+
+		*cosine += (_sgl_cosine_digits[k >> 1] >> ((k & 1) * SGL_DIGIT_BITS)) & SGL_DIGIT_MASK;
+	}
+}
 
 /* A unit matrix at the bottom and at the level a program starts at (SGL_MATRIX_START_LEVEL). */
 #define SGL_UNIT_MATRIX_INIT	{ { SGL_FIXED_ONE, 0, 0 }, { 0, SGL_FIXED_ONE, 0 }, { 0, 0, SGL_FIXED_ONE }, { 0, 0, 0 } }
@@ -27,12 +84,6 @@ sgl_matrix_t _sgl_matrix_stack[SGL_MATRIX_STACK_DEPTH] = {
 };
 
 uint32_t _sgl_matrix_level = SGL_MATRIX_START_LEVEL;
-
-void
-_sgl_sincos(ANGLE angle, FIXED *sine, FIXED *cosine)
-{
-	fix16_sincos((angle_t)angle, sine, cosine);
-}
 
 void
 _sgl_matrix_unit(sgl_matrix_t m)
@@ -438,20 +489,26 @@ slCalcVector(FIXED *src, FIXED *dst)
 	return (FIXED)(uintptr_t)dst;
 }
 
-/* slLookAt: the current matrix becomes a view transform (replaced, not multiplied: the sentence says it overwrote
- * the matrix; //? on a unit matrix the record can't tell the two apart, #256). Columns hold the view's axes:
- * r, u, f; the angle turns columns 0 and 1. Record: camera at (0, 0, -100) looking along (1, 0, 2) gives rows
- * (0.8944, 0, 0.4472), (0, 1, 0), (-0.4472, 0, 0.8944), (-44.7205, 0, 89.4424); with 30 degrees row 0 becomes
- * (0.7746, 0.4471, 0.4472) and row 3 (-38.7329, -22.3557, 89.4424). */
+/* slLookAt: a view transform from the camera, the target and an angle about the view's axis, applied to the
+ * current matrix. Columns hold the view's axes r, u, f. //? How SGL builds them is not derived (#256): this
+ * vector construction gives math.md's case 0 (camera (0, 0, -100), target (50, 0, 0)) word for word, and misses
+ * up to 10 of 12 words where the view tilts (cases 1 and 3) and all of case 4 (looking straight down, where
+ * SGL's words are 7FFFFFFF and 80000001, an overflow, and this leaves the matrix as it was). */
 static uint32_t
 _sgl_isqrt64(uint64_t v)
 {
 	uint64_t result = 0;
 	uint64_t bit = 1ULL << 62; /* 64-bit value: the highest bit pair is 62-63 */
 
+	while (bit > v) {
+		bit >>= 2;
+	}
+
+	/* floor(sqrt(v)) bit by bit: result holds the root found so far, shifted left by the bits still to find. */
 	while (bit != 0) {
 		const uint64_t candidate = result + bit;
 
+		result >>= 1;
 		if (v >= candidate) {
 			v -= candidate;
 			result += bit;
@@ -515,31 +572,25 @@ slLookAt(FIXED *cam, FIXED *target, ANGLE angle)
 	u[1] = _sgl_mul(f[2], r[0]) - _sgl_mul(f[0], r[2]);
 	u[2] = _sgl_mul(f[0], r[1]) - _sgl_mul(f[1], r[0]);
 
-	/* Columns 0, 1, 2 are r, u, f; row 3 is the negative dot of cam with each axis. */
+	/* Columns 0, 1, 2 are r, u, f, and the angle turns columns 0 and 1 (math.md's records for 0 and 30 degrees). */
 	sgl_matrix_t m;
 
+	_sgl_sincos(angle, &s, &c);
+
 	for (uint32_t i = 0; i < SGL_MATRIX_COLS; i++) {
-		m[i][0] = r[i];
-		m[i][1] = u[i];
+		m[i][0] = _sgl_mul(c, r[i]) - _sgl_mul(s, u[i]);
+		m[i][1] = _sgl_mul(s, r[i]) + _sgl_mul(c, u[i]);
 		m[i][2] = f[i];
 	}
 
-	m[SGL_MATRIX_ROW_T][0] = -_sgl_dot3(cam[0], r[0], cam[1], r[1], cam[2], r[2]);
-	m[SGL_MATRIX_ROW_T][1] = -_sgl_dot3(cam[0], u[0], cam[1], u[1], cam[2], u[2]);
-	m[SGL_MATRIX_ROW_T][2] = -_sgl_dot3(cam[0], f[0], cam[1], f[1], cam[2], f[2]);
-
-	/* The angle turns columns 0 and 1 of all four rows. */
-	_sgl_sincos(angle, &s, &c);
-
-	for (uint32_t i = 0; i < SGL_MATRIX_ROWS; i++) {
-		const FIXED old0 = m[i][0];
-		const FIXED old1 = m[i][1];
-
-		m[i][0] = _sgl_mul(c, old0) - _sgl_mul(s, old1);
-		m[i][1] = _sgl_mul(s, old0) + _sgl_mul(c, old1);
+	for (uint32_t j = 0; j < SGL_MATRIX_COLS; j++) {
+		m[SGL_MATRIX_ROW_T][j] = 0;
 	}
 
-	/* Replaced, not multiplied. */
-	_sgl_matrix_copy(SGL_CURRENT_MATRIX, m);
+	/* Not a replacement: the view's rotation goes before the current matrix and then the camera's position is
+	 * taken off, as slTranslate takes it. math.md's case 5 (the current matrix turned by slRotZ(30 degrees) and
+	 * moved by slTranslate(1, 2, 3)) gives exactly that, all 12 words, from case 0's rotation. */
+	_sgl_matrix_apply(m);
+	slTranslate(-cam[0], -cam[1], -cam[2]);
 }
 

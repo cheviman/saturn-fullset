@@ -48,9 +48,9 @@ extern uint32_t _sgl_matrix_level;
 /* The current matrix: the stack's top. */
 #define SGL_CURRENT_MATRIX	(_sgl_matrix_stack[_sgl_matrix_level])
 
-/* //? How SGL rounds a product is not in spec/ (#256): here each product is taken whole (64 bits, as the SH-2's
- * DMULS.L gives it), a sum of products is added whole, and the sum is shifted right by 16 once, rounding
- * towards minus infinity (an arithmetic shift, as the SH-2's XTRCT of the MACH:MACL pair gives it). */
+/* A sum of products is one 64-bit sum shifted right by 16, rounding towards minus infinity: math.md's
+ * slMultiMatrix and slCalcPoint (#256). A lone product is taken the same way. //? Whether the other functions'
+ * products (slInversMatrix's, slLookAt's, slScale's) are made the same way is not in spec/ (#256). */
 static inline FIXED
 _sgl_mul(FIXED a, FIXED b)
 {
@@ -65,8 +65,7 @@ _sgl_dot3(FIXED a0, FIXED b0, FIXED a1, FIXED b1, FIXED a2, FIXED b2)
 	return (FIXED)(sum >> SGL_FIXED_SHIFT);
 }
 
-/* //? The sine and cosine SGL's rotations use are not in spec/ (#256): its record for 30 degrees gives 7FF8 and
- * DDB8, which neither rounds nor truncates the true values. Janus's table (gamemath, 1024 steps) stands in. */
+/* The sine and cosine SGL's rotations use, from math.md's table of 32768 steps (#256): math.c. */
 void _sgl_sincos(ANGLE angle, FIXED *sine, FIXED *cosine);
 
 /* m = a x b, for 4x3 matrices: a's transform first, then b's. m may be a or b. */

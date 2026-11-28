@@ -75,8 +75,13 @@ def run(cmd):
 
 
 def check_generated():
-	code, out = run([sys.executable, os.path.join(LIBSGL, "gen_interface.py"), "--check"])
-	return code == 0, out
+	# The headers from interface.json, and the sine table from math.md's rule (gen_sine.py checks it against the
+	# SHA-256 math.md gives before it compares the file).
+	for script in ("gen_interface.py", "gen_sine.py"):
+		code, out = run([sys.executable, os.path.join(LIBSGL, script), "--check"])
+		if code:
+			return False, out
+	return True, ""
 
 
 def check_self(toolchain, scratch):

@@ -12,7 +12,9 @@
  *    A line is "<case> <hex>": the matrix as its 12 FIXED in row order, or what was written through the
  *    pointer, eight hex digits a value, as math.md writes its records; or "<case> ret <v> <v>..." for values
  *    returned. The cases whose arguments math.md doesn't give (slMultiMatrix's probe_mat, slCalcVector's
- *    src1..src3, slLookAt's cam and tgt, slConvert3Dto2DFX's pos) are not here.
+ *    src1..src3, the first slLookAt record's cam and tgt, slConvert3Dto2DFX's pos) are not here. The #256
+ *    cases of slLookAt and slInversMatrix take their inputs from math.md (the cameras and targets, the
+ *    matrices' "before" words); their expected words are read from it by sgl_math.py.
  */
 
 #include <stdint.h>
@@ -32,6 +34,7 @@
 
 #define TEST_MATRIX_VALUES	12
 #define TEST_POINT_VALUES	3
+#define TEST_NAME_LENGTH	24
 
 /* The math module's state, which each case starts from as a program starts (math_internal.h). */
 extern uint32_t _sgl_matrix_level;
@@ -176,6 +179,68 @@ main(void)
 	_print_values("slCalcPoint2", out, TEST_POINT_VALUES);
 	slCalcPoint(TEST_FIXED(0.1), TEST_FIXED(-0.2), TEST_FIXED(0.3), out);
 	_print_values("slCalcPoint3", out, TEST_POINT_VALUES);
+
+	/* math.md's #256 cases for slLookAt, in its order: the setup, then slLookAt(camera, target, angle); the
+	 * camera and target in units. */
+	static const struct {
+		float cam[3];
+		float target[3];
+		uint16_t angle;
+		bool turned;	/* the setup turns and moves the matrix first: slRotZ(30 degrees), slTranslate(1, 2, 3) */
+	} lookat_cases[] = {
+		{ { 0.0f, 0.0f, -100.0f }, { 50.0f, 0.0f, 0.0f }, 0x0000, false },
+		{ { 10.0f, 20.0f, 30.0f }, { -5.0f, 7.0f, 100.0f }, 0x1000, false },
+		{ { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 100.0f }, 0x0000, false },
+		{ { 3.5f, -2.25f, -50.0f }, { 1.5f, 4.75f, 60.0f }, 0xE000, false },
+		{ { 0.0f, 100.0f, 0.0f }, { 0.0f, 0.0f, 0.0f }, 0x0000, false },
+		{ { 0.0f, 0.0f, -100.0f }, { 50.0f, 0.0f, 0.0f }, 0x0000, true },
+	};
+
+	for (uint32_t k = 0; k < sizeof(lookat_cases) / sizeof(lookat_cases[0]); k++) {
+		FIXED cam[TEST_POINT_VALUES];
+		FIXED target[TEST_POINT_VALUES];
+		char name[TEST_NAME_LENGTH];
+
+		for (uint32_t i = 0; i < TEST_POINT_VALUES; i++) {
+			cam[i] = TEST_FIXED(lookat_cases[k].cam[i]);
+			target[i] = TEST_FIXED(lookat_cases[k].target[i]);
+		}
+		_start_state();
+		if (lookat_cases[k].turned) {
+			slRotZ(TEST_ANGLE(30.0));
+			slTranslate(TEST_FIXED(1.0), TEST_FIXED(2.0), TEST_FIXED(3.0));
+		}
+		slLookAt(cam, target, (ANGLE)lookat_cases[k].angle);
+		snprintf(name, sizeof(name), "slLookAt#%lu", (unsigned long)k);
+		_print_current(name);
+	}
+
+	/* math.md's #256 cases for slInversMatrix: each loads the matrix its "before" words give, then inverts. */
+	static const FIXED inverse_cases[][TEST_MATRIX_VALUES] = {
+		{ 0x0000DDB8, 0x00000000, (FIXED)0xFFFF8008, 0x00000000, 0x00010000, 0x00000000,
+		  0x00007FF8, 0x00000000, 0x0000DDB8, 0x000A0000, (FIXED)0xFFFC0000, 0x00030000 },
+		{ 0x0000DDB8, 0x00007FF8, 0x00000000, (FIXED)0xFFFF8008, 0x0000DDB8, 0x00000000,
+		  0x00000000, 0x00000000, 0x00010000, 0x00000000, 0x00000000, 0x00000000 },
+		{ 0x00020000, 0x00000000, 0x00000000, 0x00000000, 0x00008000, 0x00000000,
+		  0x00000000, 0x00000000, 0x00040000, 0x000A0000, (FIXED)0xFFFC0000, 0x00030000 },
+		{ 0x0003D254, 0x0000F72F, 0x0002EA88, 0x0001DB23, 0x00020033, (FIXED)0xFFFCA35E,
+		  0x000350B7, 0x0002EBBE, (FIXED)0xFFFFE154, 0x003E06F9, (FIXED)0xFF90A940, (FIXED)0xFFCB938C },
+		{ 0x000118A4, 0x0001284B, 0x000141B8, (FIXED)0xFFFD4C7D, 0x00009970, (FIXED)0xFFFE94B9,
+		  0x00005FFF, (FIXED)0xFFFCCCE5, 0x00037EEB, (FIXED)0xFF4984A6, 0x00B5D6CB, 0x0006B7C5 },
+	};
+
+	for (uint32_t k = 0; k < sizeof(inverse_cases) / sizeof(inverse_cases[0]); k++) {
+		char name[TEST_NAME_LENGTH];
+
+		_start_state();
+		for (uint32_t i = 0; i < TEST_MATRIX_VALUES; i++) {
+			(&m[0][0])[i] = inverse_cases[k][i];
+		}
+		slLoadMatrix(m);
+		slInversMatrix();
+		snprintf(name, sizeof(name), "slInversMatrix#%lu", (unsigned long)(k + 1));
+		_print_current(name);
+	}
 
 	printf("done\n");
 

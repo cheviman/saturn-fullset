@@ -51,7 +51,7 @@ CASES = (
 	"slCalcPoint1",
 	"slCalcPoint2",
 	"slCalcPoint3",
-)
+) + tuple(f"slLookAt#{k}" for k in range(6)) + tuple(f"slInversMatrix#{k}" for k in range(1, 6))
 
 RET_CASES = {"slPopMatrix", "slPushMatrix", "slPushUnitMatrix"}
 POINTER_CASES = {"slGetMatrix", "slUnitMatrix", "slUnitAngle"}
@@ -122,6 +122,26 @@ def expected_records(math_md_path):
 				m = re.search(rf"- wrote through its pointer \(out{i}\):\s+([0-9A-Fa-f]+)", block_text)
 				if m:
 					records[f"slCalcPoint{i}"] = m.group(1)
+
+	# The #256 blocks ("Measured (#256)"): slLookAt's lines after its setup give the 12 words read back, in
+	# order (slLookAt#0 to #5); slInversMatrix's numbered lines give the words "after" (slInversMatrix#1 to #5).
+	for func, lines in sections.items():
+		text256 = "\n".join(lines)
+		if "Measured (#256)" not in text256:
+			continue
+		text256 = text256[text256.index("Measured (#256)"):]
+		if func == "slLookAt":
+			k = 0
+			for line in text256.splitlines():
+				m = re.match(r"- slUnitMatrix\(CURRENT\).*angle [0-9A-Fx]+: ([0-9A-F ;]+)$", line)
+				if m:
+					records[f"slLookAt#{k}"] = "".join(re.findall(r"[0-9A-F]{8}", m.group(1)))
+					k += 1
+		elif func == "slInversMatrix":
+			for line in text256.splitlines():
+				m = re.match(r"- (\d+), .*; after ([0-9A-F ;]+)$", line)
+				if m:
+					records[f"slInversMatrix#{m.group(1)}"] = "".join(re.findall(r"[0-9A-F]{8}", m.group(2)))
 
 	return records
 
