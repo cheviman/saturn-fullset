@@ -1,7 +1,8 @@
 # -*- mode: makefile -*-
 
 LIB_SRCS:= \
-	interface_check.c
+	interface_check.c \
+	math.c
 
 INSTALL_HEADER_FILES:= \
 	./include/:sgl.h:./sgl/ \

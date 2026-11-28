@@ -1,0 +1,289 @@
+"""
+Name:         sgl_math.py
+Description:  libsgl's math test (#18) on the native emulator: builds sdk/tests/sgl_math from a reference build
+              of the sdk, runs the disc with --sci-out, and compares each case's line with the record
+              spec/sgl/math.md gives for it.
+Version:      0.1.0
+Created:      28-11-2026
+Modified:     28-11-2026
+Author:       Sebastian Toyos
+
+The expected values are read from spec/sgl/math.md at run time, never copied into this script, because the
+spec is the reference (the clean room, docs/cleanroom.md).
+
+    py sdk/tests/sgl_math.py [reference] [--discs DIR] [--keep FOLDER] [emulator options]
+"""
+
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import buildlog
+import framecheck
+from sci_out import parse_sci_out, read_cache
+
+# SDK discs reach their program around frame 664 with the US BIOS and math.md's probe took its dump at 1200;
+# the cases print right after main starts.
+FRAMES = 1500
+
+CASES = (
+	"slPopMatrix",
+	"slPushMatrix",
+	"slPushUnitMatrix",
+	"slGetMatrix",
+	"slUnitMatrix",
+	"slUnitAngle",
+	"slLoadMatrix",
+	"slTransposeMatrix",
+	"slTranslate",
+	"slScale",
+	"slRotX",
+	"slRotY",
+	"slRotZ",
+	"slRotAX",
+	"slInversMatrix",
+	"slUnitTranslate",
+	"slCalcPoint1",
+	"slCalcPoint2",
+	"slCalcPoint3",
+)
+
+RET_CASES = {"slPopMatrix", "slPushMatrix", "slPushUnitMatrix"}
+POINTER_CASES = {"slGetMatrix", "slUnitMatrix", "slUnitAngle"}
+MATRIX_CASES = {
+	"slLoadMatrix",
+	"slTransposeMatrix",
+	"slTranslate",
+	"slScale",
+	"slRotX",
+	"slRotY",
+	"slRotZ",
+	"slRotAX",
+	"slInversMatrix",
+	"slUnitTranslate",
+}
+
+
+def expected_records(math_md_path):
+	"""case name -> expected text from spec/sgl/math.md's first Measured block per section."""
+	text = Path(math_md_path).read_text(encoding="utf-8")
+	sections = {}
+	current = None
+	for line in text.splitlines():
+		m = re.match(r"^## `(\w+)`", line)
+		if m:
+			current = m.group(1)
+			sections[current] = []
+			continue
+		if current is not None:
+			sections[current].append(line)
+
+	records = {}
+	for func, lines in sections.items():
+		# The first Measured block: from the first "Measured:" line to before "Measured: round 2".
+		block = []
+		in_block = False
+		for line in lines:
+			if line.startswith("Measured: round 2"):
+				break
+			if line.startswith("Measured:"):
+				in_block = True
+			if in_block:
+				block.append(line)
+		block_text = "\n".join(block)
+
+		if func in ("slPopMatrix", "slPushMatrix", "slPushUnitMatrix"):
+			vals = []
+			for i in (1, 2, 3):
+				m = re.search(rf"- returned \(ret{i}\):\s+([0-9A-Fa-f]+)", block_text)
+				if m:
+					vals.append(str(int(m.group(1), 16)))
+			if len(vals) == 3:
+				records[func] = "ret " + " ".join(vals)
+
+		elif func in POINTER_CASES:
+			m = re.search(r"- wrote through its pointer \(out1\):\s+([0-9A-Fa-f]+)", block_text)
+			if m:
+				records[func] = m.group(1)
+
+		elif func in MATRIX_CASES:
+			m = re.search(r"\(hex\s+([0-9A-Fa-f]+)\)", block_text)
+			if m:
+				records[func] = m.group(1)
+
+		elif func == "slCalcPoint":
+			# The "returned" lines are an address of SGL's own binary: not compared.
+			for i in (1, 2, 3):
+				m = re.search(rf"- wrote through its pointer \(out{i}\):\s+([0-9A-Fa-f]+)", block_text)
+				if m:
+					records[f"slCalcPoint{i}"] = m.group(1)
+
+	return records
+
+
+def compare(text, expected):
+	"""One (case, verdict, detail) per case in CASES order."""
+	lines = {}
+	for line in text.splitlines():
+		if " " in line:
+			case, _, value = line.partition(" ")
+			lines[case] = value
+
+	results = []
+	for case in CASES:
+		if case not in expected:
+			results.append((case, "NO RECORD", ""))
+			continue
+		if case not in lines:
+			results.append((case, "MISSING", ""))
+			continue
+
+		exp = expected[case]
+		got = lines[case]
+
+		if case in RET_CASES:
+			if got == exp:
+				results.append((case, "ok", ""))
+			else:
+				results.append((case, "DIFF", f"{got} where the record has {exp}"))
+		else:
+			# The records of slGetMatrix, slUnitMatrix and slUnitAngle hold 36 bytes (9 words); the
+			# program prints 48 bytes (12 words), so the program's hex must start with the record's.
+			if got.startswith(exp):
+				results.append((case, "ok", ""))
+			else:
+				details = []
+				exp_words = [exp[i:i + 8] for i in range(0, len(exp), 8)]
+				got_words = [got[i:i + 8] for i in range(0, len(got), 8)]
+				for i in range(min(len(exp_words), len(got_words))):
+					if exp_words[i] != got_words[i]:
+						details.append(f"word {i}: {got_words[i]} where the record has {exp_words[i]}")
+						if len(details) >= 6:
+							details.append("...")
+							break
+				results.append((case, "DIFF", "; ".join(details)))
+
+	return results
+
+
+def main():
+	parser = argparse.ArgumentParser(description="libsgl's math test (#18) on the native emulator.")
+	parser.add_argument("reference", nargs="?", help="the reference build of the sdk (its CMakeCache.txt)")
+	parser.add_argument("--discs", metavar="DIR", help="take the disc from DIR and build nothing")
+	parser.add_argument("--keep", metavar="FOLDER", help="run in this folder and keep it")
+	framecheck.add_emulator_args(parser)
+	args = parser.parse_args()
+
+	if not args.reference and not args.discs:
+		parser.print_usage(sys.stderr)
+		print("sgl_math.py: error: one of reference or --discs is required", file=sys.stderr)
+		return 2
+
+	keep = Path(args.keep).resolve() if args.keep else None
+	try:
+		run = framecheck.resolve_run(args)
+	except ValueError as e:
+		print(f"sgl_math.py: {e}")
+		return 2
+	print(f"emulator: {run}")
+
+	if run.kind != "native":
+		print("sgl_math.py: --sci-out is the native emulator's (saturn_headless, #149); htmlsaturn stays as it is", file=sys.stderr)
+		return 2
+
+	base = keep if keep else Path(tempfile.mkdtemp(prefix="janus-sgl_math-"))
+	base.mkdir(parents=True, exist_ok=True)
+	try:
+		if args.discs:
+			dirs = Path(args.discs).resolve()
+		else:
+			build = Path(args.reference).resolve()
+			cache = build / "CMakeCache.txt"
+			if not cache.is_file():
+				print(f"not found: {cache}")
+				return 1
+			entries = read_cache(cache)
+
+			for name in ("CMAKE_HOME_DIRECTORY", "CMAKE_TOOLCHAIN_FILE", "CMAKE_GENERATOR"):
+				if not entries.get(name):
+					print(f"FAIL: {name} not in CMakeCache.txt")
+					return 1
+			sdk = Path(entries["CMAKE_HOME_DIRECTORY"])
+			project = Path(__file__).resolve().parent / "sgl_math"
+
+			cmake = os.environ.get("CMAKE") or entries.get("CMAKE_COMMAND") or "cmake"
+
+			configure = [cmake, "-S", str(project), "-B", str(base / "build"),
+				"-G", entries["CMAKE_GENERATOR"],
+				"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],
+				f"-DSATURN_SDK={sdk.as_posix()}",
+				"-DSATURN_BUILD_SAMPLES=OFF"]
+			for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
+				if entries.get(name):
+					configure.append(f"-D{name}={entries[name]}")
+
+			for cmd in (configure, [cmake, "--build", str(base / "build")]):
+				r = subprocess.run(cmd, capture_output=True, text=True)
+				if r.returncode:
+					print(buildlog.command_failure(cmd, r))
+					return 1
+			dirs = base / "build"
+
+		cue = dirs / "sgl_math.cue"
+		if not cue.is_file():
+			print(f"FAIL: {cue} not found")
+			return 1
+
+		math_md = Path(__file__).resolve().parent.parent.parent / "spec" / "sgl" / "math.md"
+		if not math_md.is_file():
+			print(f"FAIL: {math_md} not found")
+			return 1
+		expected = expected_records(math_md)
+
+		out_file = base / "sgl_math-sci-out.txt"
+		cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file)]
+		r = subprocess.run(cmd, capture_output=True, text=True)
+		if r.returncode != 0:
+			print(f"FAIL: exit {r.returncode}\n{r.stderr[-2000:]}")
+			return 1
+		if not out_file.is_file():
+			print(f"FAIL: {out_file} was not written")
+			return 1
+
+		try:
+			lines = parse_sci_out(out_file)
+		except ValueError as e:
+			print(f"FAIL: {e}")
+			return 1
+
+		text = bytes(byte for (_frame, cpu, _cycle, byte) in lines if cpu == "master").decode("ascii", errors="replace")
+		if "done" not in text.splitlines():
+			print(f"FAIL the program did not reach its end\n{text[-200:]}")
+			return 1
+
+		results = compare(text, expected)
+		failed = 0
+		for case, verdict, detail in results:
+			if verdict == "ok":
+				print(f"ok   {case}")
+			else:
+				failed += 1
+				print(f"{verdict} {case}: {detail}")
+
+		if failed:
+			print(f"FAIL {failed} of {len(results)}")
+			return 1
+		print("ok")
+		return 0
+	finally:
+		if not keep:
+			shutil.rmtree(base, ignore_errors=True)
+
+
+if __name__ == "__main__":
+	sys.exit(main())

@@ -41,4 +41,13 @@ out without Sega's `modules/sgl` is in the script's header.
   them. Every SaturnRingLib sample but one (which needs its own pre-build step) compiles against it except
   for `BupDate`, which `interface.json` gives without its members while SaturnRingLib's `srl_datetime.hpp`
   uses six of them (#254).
-- The functions: none yet. They come module by module, from `spec/sgl/<module>.md`.
+- The functions come module by module, from `spec/sgl/<module>.md`:
+  - **math** (`math.c`, `math_internal.h`): 23 of its 25. `py sdk/tests/sgl_math.py <reference>` runs
+    `sdk/tests/sgl_math` on the native and compares 19 cases with `math.md`'s records: 13 give the record's
+    bytes (the stack, get, load, unit, transpose, translate, scale, the point), the 6 that rotate differ by
+    the sine and cosine, which stand in from Janus's 1024-step table until the spec gives SGL's (#256; at 45
+    degrees SGL's cosine and sine differ in their last bit, B503 and B504). `slCheckOnScreen` and
+    `slConvert3Dto2DFX` are not there: math.md gives one value each for arguments it doesn't state, and no
+    rule.
+  - The other modules: not yet. Most of what they write is a difference against the state `slInitSystem`
+    leaves, which the spec doesn't give yet (#255).
