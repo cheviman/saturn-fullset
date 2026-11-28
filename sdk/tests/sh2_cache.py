@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
 Name:         sh2_cache.py
-Description:  Builds sdk/tests/sh2_cache and runs its disc on the emulator (#237): in each case the slave reads X
-              through its cache, the master changes X, and the slave reads it again after the case's step; this
+Description:  Builds sdk/tests/sh2_cache and runs its disc on the emulator (#237, #242): in each case the slave reads
+              X through its cache, the master changes X, and the slave reads it again after the case's step; this
               script checks each case's two reads against what the console must give.
-Version:      0.1.0
+Version:      0.2.0
 Created:      27-11-2026
-Modified:     27-11-2026
+Modified:     28-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (#237): the reference is the SH7604 hardware manual, not what an emulator gives: the cache
@@ -20,6 +20,10 @@ The cases whose old value needs the cache to hold X's line (NONE and AREA_OLD) a
 it did (NONE old and THROUGH new) and are open otherwise: both emulators cache instruction fetches only (#116), so on
 them these two are open and the difference between the counts shows only on the console. The run exits 0 when no
 judged case failed, and says which are open.
+
+The probes (#242: OFF_NEXT, OFF_NOPS, OFF_READ) clear CCR's CE and read X on the next instruction, after NOPs, or
+after a read-back of CCR; ON_NEXT sets CE and reads X on the next instruction. What they give on the console is the measurement, so they are shown and not judged; their
+first read is still checked. On the emulators every data read reaches memory (#116), so they give the new value.
 
 --control changed runs sh2_cache_control, whose master writes the old value again as its change: the four cases
 that must give the new value give the old one, and the run exits 0 when all four failed.
@@ -57,7 +61,8 @@ VDP2_VRAM_SIZE = 0x80000
 FRAMES = 1200
 
 # The cases, in sh2_cache_test.h's order, by the names of its SH2_CACHE_<case> defines.
-CASES = ["NONE", "LINE", "THROUGH", "OFF", "AREA_OLD", "AREA_PURGE"]
+CASES = ["NONE", "LINE", "THROUGH", "OFF_NEXT", "OFF_NOPS", "OFF_READ", "OFF", "ON_NEXT", "AREA_OLD",
+	"AREA_PURGE"]
 
 
 def read_header(header, prefix="SH2_CACHE_"):
@@ -103,11 +108,12 @@ def run_disc(run, cue, base, name, offset, record_words):
 
 
 def judge(h, record):
-	"""Each case's (name, first, second, wants, verdict): 'ok', 'FAIL' or 'open'; and whether the cache held X's
+	"""Each case's (name, first, second, wants, verdict): 'ok', 'FAIL', 'open' or 'probe'; and whether the cache held X's
 	line by the record (NONE's second read old and THROUGH's new), worked out here from the reads, not taken from
 	the disc's own word."""
 	old = h["SH2_CACHE_OLD"]
 	new = h["SH2_CACHE_NEW"]
+	probe = h["SH2_CACHE_PROBE"]
 	w_first = h["SH2_CACHE_W_FIRST"]
 
 	def reads(case):
@@ -121,6 +127,8 @@ def judge(h, record):
 		wants = h[f"SH2_CACHE_{case}_WANTS"]
 		if first != old:
 			verdict = "FAIL"
+		elif wants == probe:
+			verdict = "probe"
 		elif wants == old and not held:
 			verdict = "open"
 		else:
@@ -208,8 +216,10 @@ def main():
 
 		held, rows = judge(h, record)
 		for case, first, second, wants, verdict in rows:
-			print(f"{verdict:4} {case:10} first 0x{first:08X} second 0x{second:08X} wants 0x{wants:08X}")
-		print(f"slave CCR 0x{record[h['SH2_CACHE_W_SLAVE_CCR']] & 0xFF:02X}; the cache held X's line: "
+			want = "-" if verdict == "probe" else f"0x{wants:08X}"
+			print(f"{verdict:5} {case:10} first 0x{first:08X} second 0x{second:08X} wants {want}")
+		print(f"slave CCR 0x{record[h['SH2_CACHE_W_SLAVE_CCR']] & 0xFF:02X}; off read's CCR read-back "
+			f"0x{record[h['SH2_CACHE_W_OFF_CCR']] & 0xFF:02X}; the cache held X's line: "
 			+ ("yes" if held else "no, so the cases that need it are open (#116)"))
 		if record[h["SH2_CACHE_W_HELD"]] != (1 if held else 0):
 			print("FAIL: the disc's held word disagrees with its reads")

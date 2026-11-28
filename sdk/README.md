@@ -800,7 +800,15 @@ console must give, red when one is not, yellow when the rest are open. The emula
 (#116), so on them the cases that need the cache to hold the line are open and the two counts show the same: the
 difference shows on the console. On the console (SAROO, 28-11-2026) the two counts gave what they must, libyaul's
 the old value and Janus's the new, and the control failed its four cases; the cache-off case gave the old value
-there, where the disc wants the new one, which #242 is about. Built as a project (its CMakeLists.txt says how); `tests/sh2_cache.py` builds it
+there, where the disc wants the new one (#242): it read X on the instruction right after the write that cleared CE.
+A write to an on-chip register is reported done before it lands, and a read of the same register waits for it
+(SH7604 hardware manual 7.11.2, pp.210-211; the manual's own sequence that clears CE reads CCR back, 3.2.5, p.57),
+so since #242 `cpu_cache_disable` and `cpu_cache_enable` read CCR back before they return (`cpu_cache_ccr_sync`), and
+a program that writes CCR itself does the same before the access that needs the new setting. The disc's 0.2.0 has
+four probes, shown and not judged: CE cleared and X read on the next instruction (0.1.0's case, in assembly), after
+eight NOPs, and after a read-back of CCR; and CE set with X read on the next instruction. //? That the read-back is
+enough is the manual's word until the console runs 0.2.0. Built as a project (its CMakeLists.txt says how);
+`tests/sh2_cache.py` builds it
 from the SDK's build, runs it and exits 0 when no judged case failed; `--control changed` runs the disc whose master
 writes the old value again, and all four cases that must give the new value must fail. With `--keep <folder>` the
 discs stay in `<folder>/build`, for the console.
