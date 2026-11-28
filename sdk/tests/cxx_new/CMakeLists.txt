@@ -2,11 +2,12 @@
 # Description:  The C++ runtime without exceptions' project (#193): new.cxx, new and delete in every form
 #               cxx_runtime checks, a class with a pure virtual function and a plain new that fails; own.cxx,
 #               a program's own operator new and delete; each built with its control, and new.cxx once more
-#               with the exception runtime forced in, the control of the map check. sdk/tests/cxx_new.py
-#               configures it, runs the discs with --sci-out and checks what the master wrote and the maps.
-# Version:      0.1.0
+#               with the exception runtime forced in, the control of the map check; throw.cxx, built with
+#               -fexceptions, a throw caught, with its control. sdk/tests/cxx_new.py configures it, runs the
+#               discs with --sci-out and checks what the master wrote and the maps.
+# Version:      0.2.0
 # Created:      27-11-2026
-# Modified:     27-11-2026
+# Modified:     28-11-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -52,3 +53,20 @@ saturn_add_disc(cxx_new_eh
 	IP_TITLE "SATURN-FULLSET C++ NEW EH"
 )
 target_link_options(cxx_new_eh PRIVATE "LINKER:-u,___cxa_throw")
+
+# A program built with -fexceptions (#193): nothing of Janus's throws any more, so this is what checks that the
+# unwinder still finds a program's frames (janus-eh.x's tables, crtbegin's frame_dummy). After the call, so it
+# comes after saturn_add_disc's -fno-exceptions, and the last one wins.
+saturn_add_disc(cxx_new_throw
+	SOURCES throw.cxx
+	IP_TITLE "SATURN-FULLSET C++ THROW"
+)
+target_compile_options(cxx_new_throw PRIVATE -fexceptions)
+
+# The control: the same throw with no handler, which must end in std::terminate's handler ([except.handle]).
+saturn_add_disc(cxx_new_throw_control
+	SOURCES throw.cxx
+	IP_TITLE "SATURN-FULLSET C++ THROW CONTROL"
+)
+target_compile_options(cxx_new_throw_control PRIVATE -fexceptions)
+target_compile_definitions(cxx_new_throw_control PRIVATE CXX_NEW_THROW_CONTROL)

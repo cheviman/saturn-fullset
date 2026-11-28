@@ -794,7 +794,9 @@ purged with libyaul's count (one line, so the old value; kept in the disc as the
 lines, the new value). The disc shows each case against the console on the screen, green when every case is as the
 console must give, red when one is not, yellow when the rest are open. The emulators cache instruction fetches only
 (#116), so on them the cases that need the cache to hold the line are open and the two counts show the same: the
-difference shows on the console. Built as a project (its CMakeLists.txt says how); `tests/sh2_cache.py` builds it
+difference shows on the console. On the console (SAROO, 28-11-2026) the two counts gave what they must, libyaul's
+the old value and Janus's the new, and the control failed its four cases; the cache-off case gave the old value
+there, where the disc wants the new one, which #242 is about. Built as a project (its CMakeLists.txt says how); `tests/sh2_cache.py` builds it
 from the SDK's build, runs it and exits 0 when no judged case failed; `--control changed` runs the disc whose master
 writes the old value again, and all four cases that must give the new value must fail. With `--keep <folder>` the
 discs stay in `<folder>/build`, for the console.
@@ -912,7 +914,10 @@ libstdc++'s `std::__throw_*`. Where the standard throws (a `new` that fails afte
 and `delete` replace Janus's (they are weak), and the other forms reach them as the standard's defaults do. A
 pure virtual call reaches `__cxa_pure_virtual` and `std::terminate`. One part of the library still brings the
 unwinder: `std::string`'s members are libstdc++'s, built with exceptions, and catch and rethrow inside (about
-22 KB in [`tests/cxx_runtime`](tests/cxx_runtime), by its map). The check, [`tests/cxx_runtime`](tests/cxx_runtime): constructors
+22 KB in [`tests/cxx_runtime`](tests/cxx_runtime), by its map). A program may compile with `-fexceptions`
+(`janus.specs` gives `-fno-exceptions` only when it doesn't): it then links libsupc++'s exception runtime and
+libgcc's unwinder and catches what it throws itself, while what Janus's runtime would throw still ends the
+program (a `new` that fails, libstdc++'s `std::__throw_*`). The check, [`tests/cxx_runtime`](tests/cxx_runtime): constructors
 with and without a priority, a global object, a function-local static, `new`/`delete`, a sized `delete[]`
 a thousand times, an over-aligned `new`, a `std::nothrow` `new` that fails, `<vector>`, `<string>`, the
 destructors after `main` returns, and a pure virtual call on the slave, each against the standard or GCC's
@@ -928,7 +933,9 @@ a pure virtual function, whose map must hold none of libsupc++'s exception objec
 control links `__cxa_throw` and must show them); a plain `new` that fails, which calls the `new_handler` and then
 the `std::set_terminate` handler (its control's `new` fits and returns); and a program's own `operator new` and
 `delete`, the plain forms only, which a plain, an array and two nothrow `new`s and their four `delete`s all reach
-(its control has none, and counts 0).
+(its control has none, and counts 0); and a program built with `-fexceptions` that throws an `int` two frames
+down and catches it in `main`, a destructor run on the way (its control throws with no handler and must end in
+the `std::set_terminate` handler, as the throw would if the unwinder found no frame).
 
 ```
 python3 sdk/tests/cxx_new.py build/sdk

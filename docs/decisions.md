@@ -286,6 +286,15 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   program calls, 200 bytes in hello and 240 in `cxx_new`, and nothing reads them. libsupc++'s emergency pool
   (about a kilobyte of heap) goes with the exception runtime. //? libstdc++'s own code that throws one of the
   `__throw_*` and catches it itself now ends the program instead; which paths do that was not reviewed.
+  **A program may compile with `-fexceptions`** (Sebas, 28-11-2026): `janus.specs` gave cc1plus
+  `-fno-exceptions` after the program's own options, and the last one wins, so no program could throw at all
+  and nothing ran the unwinder once the nothrow `new` stopped catching (a test of it failed to compile:
+  "exception handling disabled"). It gives `-fno-exceptions` only when the program doesn't ask for
+  `-fexceptions` (`%{!fexceptions:...}`), so every other program compiles as before. `sdk/tests/cxx_new`'s
+  `cxx_new_throw` throws an `int` two frames down and catches it in `main`, a destructor run on the way, and
+  passes on the native; its control, the same throw with no handler, ends in the `std::set_terminate` handler,
+  which is where the throw would end if the unwinder found no frame. In such a program Janus's runtime still
+  throws nothing: a `new` that fails and libstdc++'s `__throw_*` end it.
 - **Programs and libjanus compile without `-ffast-math`** (Sebas, 24-11-2026, #48 step 5), which libyaul's
   `env.mk` and `yaul.specs` gave both, and `janus_flags.cmake`, `env.mk` and `janus.specs`' cc1 still had. Under
   `-ffinite-math-only` GCC takes every value as finite and folds `isnan()` and `isinf()` to 0: cJSON's

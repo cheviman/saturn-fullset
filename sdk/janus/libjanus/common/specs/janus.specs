@@ -20,10 +20,15 @@
 -fdata-sections \
 %(includes)
 
+# -fno-exceptions unless the program asks for -fexceptions (#193): this spec comes after the program's own
+# options on cc1plus's line, and the last one wins, so a plain -fno-exceptions here took every program's
+# -fexceptions away. Nothing of Janus's throws (common/c++-runtime.cxx); a program that does links libsupc++'s
+# runtime and libgcc's unwinder, which finds its frames in the tables janus-eh.x keeps (sdk/tests/cxx_new's
+# cxx_new_throw).
 %rename cc1plus old_cc1plus
 *cc1plus:
 %(old_cc1plus) \
--fno-exceptions \
+%{!fexceptions:-fno-exceptions} \
 -fno-rtti \
 -fno-unwind-tables \
 -fno-threadsafe-statics \
