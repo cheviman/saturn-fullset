@@ -211,8 +211,17 @@ Measured (#256): native emulator, the values printed through the SCI: each matri
 
 The rotation part is not the exact transpose: case 2 gives [1][1] DDB9 where [0][0] is DDB8, and the scale (case 3) inverts to 0.5, 2, 0.25 with the translation -(t times the inverse), FFFB0000 00080000 FFFF4000.
 
+The batches below vary these cases one element at a time.
 
-//? The exact arithmetic is not found: cofactors over the determinant, with every combination of floor, truncation and rounding for the cofactors, the determinant, the quotient (or a reciprocal of the determinant) and the translation, misses 18 of these 60 words or more (m256_inv_models.py). The words above are the reference.
+Measured (#256, batches m256b and m256c): slInversMatrix on 646 matrices chosen to vary one element or one low bit at a time (diagonals, translations, triangular 2 by 2 blocks in each plane, a rotation with each element nudged, a general matrix with single bits flipped, random ones), each loaded with slLoadMatrix and read back with slGetMatrix; every pair is in [`records/slInversMatrix.txt`](records/slInversMatrix.txt). What holds on them, each checked by script against the words:
+
+- a diagonal matrix d0, d1, d2: element [i][i] becomes trunc(2^32 / di), toward zero for negative di too, the other eight words 0 (1134 of 1134 words);
+- its translation: for each axis j, t[j] times the new [j][j], divided by 2^24 toward zero, times 2^8, negated, so the eight low bits are lost: (0x12345 on the unit matrix gives FFFEDD00) (377 of 378 words);
+- a block with a below the diagonal-1 corner, [[a, 0], [c, 1]] in any plane: the new [q][q] is trunc(2^32 / a) (107 of 107) and the off-diagonal trunc(-c 2^16 / a) (107 of 107);
+- the same block with c above the diagonal, [[a, c], [0, 1]] or [[1, c], [0, a]]: trunc(-c 2^16 / a) gives 189 of 204, and in the cases it misses the new diagonal moves too (a = 5555, c = 12345 gives 0003000A where 2^32 / a is 00030003): c enters the computation of the diagonal.
+
+
+//? The exact arithmetic for a general matrix is not reached. Dead, each missing words on these batches: cofactors over the determinant with every combination of floor, truncation and rounding for the cofactors (whole or per product), the determinant (expanded along any row or column) and the quotient (or a reciprocal of the determinant); Gauss-Jordan elimination on the matrix or on its transpose, forward or backward, with or without pivoting, dividing or multiplying by a reciprocal, each step floor, truncation or rounding (m256b_inv.py, m256b_gj.py). The translation of a general matrix is not -(t times the inverse read back) either, with any of those roundings: it comes from values the result does not show. The records file is the reference.
 //? Not measured: a matrix with scaling; precision beyond these four decimals.
 
 ## `slLoadMatrix`
@@ -254,10 +263,19 @@ Measured (#256): native emulator, the values printed through the SCI: slPushMatr
 Case 5 is case 0 with a rotation and a translation already in the current matrix, and gives other words: slLookAt does not replace the current matrix: its result depends on what the matrix held. //? How it combines with it is not derived.
 Case 4 looks straight down (the camera above the target on the y axis): 7FFFFFFF 80000001 00000000; 00000000 00000000 FFFF0000; 7FFFFFFF 7FFFFFFF 00000000; 00000000 00000000 00640000: words 7FFFFFFF and 80000001 appear in rows 0 and 2.
 
+The batch below gives the arithmetic.
 
-//? The arithmetic (how the direction is normalized and the angle applied) is not derived: the words above are the reference.
+Measured (#256, batch m256b): slLookAt on 83 views after slUnitMatrix(CURRENT): the direction varied in yaw alone, pitch alone and both, the camera moved with the direction kept, short directions, the angle alone and on a tilted view, straight up and down, and random ones; every one is in [`records/slLookAt.txt`](records/slLookAt.txt).
+
+With d = target - camera, H = floor(sqrt(dx^2 + dz^2)) and L = floor(sqrt(dx^2 + dy^2 + dz^2)) (the squares' 64-bit sum, its integer root, a 16.16 value), cy = trunc(dz 2^16 / H), sy = trunc(dx 2^16 / H), cp = trunc(H 2^16 / L), sp = trunc(dy 2^16 / L), the view is rows (cy, f(-sy sp), f(sy cp)), (0, cp, sp), (-sy, f(-cy sp), f(cy cp)), f being floor of the product / 2^16 with the sign taken before the product. With the angle a its columns are turned: M = V times the rows (c, s, 0), (-s, c, 0), (0, 0, 1) of the sine table at a >> 1, each element the floor of the 64-bit sum / 2^16. The translation row is floor(sum over i of (-camera[i]) M[i][j] / 2^16).
+
+- angle 0, directions of a unit or more (26 views): 312 of 312 words, the translation row included;
+- with an angle: column 2 129 of 129 words, the translation 83 of 129, columns 0 and 1 200 of 258: the turn by the angle is off by one in the last bit there.
+- short directions (under a unit): 58 of 72 words; SGL's root is one or two below floor(sqrt) there (0.5, 0.25, 1 gives cy 0000E4FA: H is 73269 or 73270 where floor(sqrt) is 73271).
+
+
+//? Not reached: the rounding of the turn by the angle (floor, truncation or rounding of the sum, or of each product, with the sign inside or outside, all miss words), and SGL's square root for short vectors. The view straight up or down has H = 0; its words (7FFFFFFF and 80000001 among them) are in the records file.
 //? Not measured: values outside the sweep, and arguments swept together.
-//? Not shown: how the basis and translation change with a non-zero up angle or different camera/target coordinates; whether slUnitMatrix reset the matrix before slLookAt or if slLookAt replaces the matrix unconditionally.
 
 ## `slMultiMatrix`
 
