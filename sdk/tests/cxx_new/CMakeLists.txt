@@ -3,9 +3,11 @@
 #               cxx_runtime checks, a class with a pure virtual function and a plain new that fails; own.cxx,
 #               a program's own operator new and delete; each built with its control, and new.cxx once more
 #               with the exception runtime forced in, the control of the map check; throw.cxx, built with
-#               -fexceptions, a throw caught, with its control. sdk/tests/cxx_new.py configures it, runs the
-#               discs with --sci-out and checks what the master wrote and the maps.
-# Version:      0.2.0
+#               -fexceptions, a throw caught, with its control; string.cxx, std::string and std::wstring with
+#               no exception runtime (#240), with its control linked against libstdc++'s members.
+#               sdk/tests/cxx_new.py configures it, runs the discs with --sci-out and checks what the master
+#               wrote and the maps.
+# Version:      0.3.0
 # Created:      27-11-2026
 # Modified:     28-11-2026
 # Author:       Sebastian Toyos
@@ -70,3 +72,21 @@ saturn_add_disc(cxx_new_throw_control
 )
 target_compile_options(cxx_new_throw_control PRIVATE -fexceptions)
 target_compile_definitions(cxx_new_throw_control PRIVATE CXX_NEW_THROW_CONTROL)
+
+# std::string and std::wstring (#240): their members come from libjanus's c++-string.cxx, built without
+# exceptions, and cxx_new.py's check of its map must find none of the exception runtime.
+saturn_add_disc(cxx_new_string
+	SOURCES string.cxx
+	IP_TITLE "SATURN-FULLSET C++ STRING"
+)
+
+# Its control: the same program with -lstdc++ on the link line before janus-main-c++.specs' group, so ld reads
+# libstdc++ while the members are still undefined and takes them from its string-inst.o and wstring-inst.o, built
+# with exceptions, as every program did before #240. Read before libjanus, libstdc++ also gives what c++-runtime.cxx
+# stands for (new_op.o, pure.o, eh_terminate.o, functexcept.o): its map must show the exception runtime, and it
+# must write what cxx_new_string writes.
+saturn_add_disc(cxx_new_string_libstdcxx
+	SOURCES string.cxx
+	IP_TITLE "SATURN-FULLSET C++ STRING LIBSTDCXX"
+)
+target_link_libraries(cxx_new_string_libstdcxx PRIVATE stdc++)

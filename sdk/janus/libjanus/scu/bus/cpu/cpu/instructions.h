@@ -30,6 +30,22 @@ cpu_instr_trapa(const uint8_t vector)
 }
 __END_ASM
 
+/// @brief Emit a `sleep` instruction.
+///
+/// @details The CPU stops until an interrupt it accepts (or a reset) ends the sleep; the on-chip modules (the FRT,
+/// the WDT) keep running. A CPU waiting in `sleep` has no instruction in progress when the request comes, where one
+/// waiting in a loop may be in the middle of a slow bus read (#241).
+__BEGIN_ASM
+static inline void __always_inline
+cpu_instr_sleep(void)
+{
+    __declare_asm("sleep"
+        : /* No outputs */
+        : /* No inputs */
+        : "memory");
+}
+__END_ASM
+
 /// @brief Emit a `swap.b` instruction.
 ///
 /// @details Swap the upper and lower bytes of a 2-byte value.

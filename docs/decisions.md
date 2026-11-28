@@ -280,7 +280,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   and why: **`std::string`** (`cxx_runtime`'s map: `.text` 15,456, `.rodata` 431 and `.eh_frame` about 6,200
   bytes of the exception runtime, about 22 KB), because its members are libstdc++'s (string-inst.o, an
   explicit instantiation `c++config.h` turns on with no way to turn it off, `_GLIBCXX_EXTERN_TEMPLATE 1`) and
-  catch and rethrow inside; only a libstdc++ built without exceptions takes it out. **`.eh_frame`**, kept by
+  catch and rethrow inside (since #240 they are libjanus's too: the next decision). **`.eh_frame`**, kept by
   `janus-eh.x`: a program with `<string>` or one built with `-fexceptions` needs it, and `KEEP` can't depend
   on whether the unwinder is linked; without either, it holds the FDEs of the libgcc and libstdc++ objects the
   program calls, 200 bytes in hello and 240 in `cxx_new`, and nothing reads them. libsupc++'s emergency pool
@@ -295,6 +295,29 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   passes on the native; its control, the same throw with no handler, ends in the `std::set_terminate` handler,
   which is where the throw would end if the unwinder found no frame. In such a program Janus's runtime still
   throws nothing: a `new` that fails and libstdc++'s `__throw_*` end it.
+- **`std::string`'s and `std::wstring`'s members are libjanus's, built without exceptions** (28-11-2026, #240):
+  `common/c++-string.cxx`, the explicit instantiation definitions libstdc++'s string-inst.o and wstring-inst.o
+  hold, from the same headers and with the same `_GLIBCXX_DEFINING_STRING_INSTANTIATIONS`, compiled with
+  libjanus's `-fno-exceptions`, so `__try`/`__catch` become `if (true)`/`if (false)` and nothing catches or
+  rethrows. A program's objects come before the group and libjanus before `-lstdc++` in it, so the first member
+  a program calls takes this object, and libstdc++'s stays out. It defines 404 of those objects' 406 global
+  symbols (sh2eb-elf-nm, GCC 14.3.0; if one were left out and called, ld would take libstdc++'s object and the
+  exception runtime with it): the two left are `char_traits<char>::compare` and `char_traits<wchar_t>::compare`,
+  inline functions a program that calls them out of line emits itself. Measured on the native emulator,
+  Windows: `sdk/tests/cxx_runtime` 115,516 to 91,132 bytes (`.text` 52,360 to 34,944, `.rodata` 13,628 to
+  13,116, `.eh_frame` 6,432 to 220; its map: none of libsupc++'s exception objects, libgcc's unwinder or their
+  symbols, where it had 9 members), all four discs passing; `sdk/tests/cxx_new`'s new `cxx_new_string`, the
+  same operations on `std::string` and `std::wstring`, 94,524 bytes with no exception runtime in its map, and
+  its control `cxx_new_string_libstdcxx` (`-lstdc++` before libjanus: libstdc++'s members) 129,452 bytes with
+  15 of its members, both writing what the standard gives. **Not chosen: libstdc++ built without exceptions
+  in the toolchain** (the way #240 named first): it takes the same members out, but a toolchain rebuilt on
+  three platforms (874 s on Linux, 1,631 s for Windows) for what one libjanus source gives, and
+  `CXXFLAGS_FOR_TARGET` would build libsupc++'s own exception runtime without exceptions too, which the
+  `-fexceptions` programs of #193 throw and catch through; not built, not measured. //? A program built with
+  `-fexceptions` whose own `operator new` throws can't catch that throw through a string member: these have no
+  unwind tables (libjanus's `-fno-unwind-tables`), so the unwinder stops at their frame and `std::terminate`
+  runs, where libstdc++'s would have unwound and freed the buffer; Janus's own `operator new` doesn't throw, so
+  only such a program is affected. Not measured.
 - **Programs and libjanus compile without `-ffast-math`** (Sebas, 24-11-2026, #48 step 5), which libyaul's
   `env.mk` and `yaul.specs` gave both, and `janus_flags.cmake`, `env.mk` and `janus.specs`' cc1 still had. Under
   `-ffinite-math-only` GCC takes every value as finite and folds `isnan()` and `isinf()` to 0: cJSON's
@@ -768,6 +791,25 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   MSB). Text and not a binary stream: a diff or a grep reads it, a test parses it in one line, and naming
   the CPU on each line keeps master and slave apart in one file. A character TE cut short is not
   written: it never left whole. The native only: htmlsaturn stays as it is.
+- **The native takes the Mednafen debug port as an output of the harness, `saturn_headless --mednafen-debug
+  <file>`** (28-11-2026, #207). libjanus's `DBGIO_DEV_MEDNAFEN_DEBUG` device and libyaul-examples' gamemath write
+  their text a byte at a time to CS0's 0x00100001 (0x22100001 cache-through). It isn't hardware: a Saturn with
+  nothing in the slot, or a cartridge with nothing at 0x021xxxxx, drops the write, and so the native's bus still
+  does; the option only copies each byte to the file, so the program can't tell it is on. Taken because without it
+  a program's dbgio text, which is how the SDK's tests and ports report, is lost on the emulator that judges them.
+  What is taken: byte writes at 0x02100001 as the bus sees them (27 bits, so the cached and the cache-through
+  address are one; the SH-2's cache writes through), from either SH-2 or its DMAC, including under a read-only
+  cartridge page; not a word or longword over it, which the device never writes. The file is the bytes, raw: a cat
+  shows the text. Mednafen's own handler wasn't found: mednafen-git master (`src/ss/scu.inc`'s `ABusRW_DB`,
+  `cart.cpp`, `cart/*.cpp`, read 28-11-2026) sends every CS0 write to the cartridge's handlers, and no cart type
+  has one for 0x021xxxxx, so the default `DummyWrite` drops it with a dev-build warning at most; what prints the
+  text there (another build, a fork) is not known, and the format is ours. Measured: gamemath's ET output (1,269
+  bytes, its 28 tests) is in the file, the same bytes on Windows and on Linux; with and without the option the
+  `--trace` line of every frame (both SH-2s' PC and cycles, the hashes of both WRAMs, VDP1 and VDP2 VRAM, sound
+  RAM and the SCSP's output) is identical, 1500 frames, each disc run off then on and on then off, on gamemath,
+  libyaul-examples' cpu-dual and vdp1-balls, Sonic 3D Blast and X-Men vs. Street Fighter (the 4 MB RAM cart its
+  serial asks for in CS0); the four that don't write the port leave the file empty. On Linux, gamemath off and on
+  (the trace and the file the same as on Windows, but for stdout's CRLF there); macOS not run.
 - **The native SH-2 takes the exceptions of a program's error, as the SH7604 manual's section 4 says** (22-11-2026,
   #72). htmlsaturn reads and writes misaligned words and longwords as they come and halts the CPU on undefined code;
   the native now takes vector 9 for the CPU's accesses of table 4.6 (p. 71), vector 10 for the DMAC's (with AE set,
@@ -856,6 +898,37 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - ✖ **The SCSP envelope disc's ratio is not this overshoot**, as #197's comment of 26-11 took it: with the carry
     its FRT ticks a timer A request moved 0.25% (268,123 to 268,798, about 8,400 cycles a sample against 609.4).
     It is #221.
+- **`field_length` checks the FRT read in VBLANK-IN's interrupt, with the master asleep; the polled sum is the
+  control** (28-11-2026, #241). A sum over 600 fields is the last FRT read less the first, so it is the fields plus
+  the difference between the two reads' delays after their VBLANK-IN. Polled (0.2.0, #197's photos) that delay is not
+  one: on the native (`--events`, 320 mode) VBLANK-IN's interrupt, vdp_sync's handler, is taken 0 to about 50 cycles
+  after the request, when the TVSTAT read in progress ends (one every 50 or 51 cycles), and the TVSTAT read that sees
+  VBLANK, which the FRT read follows, comes 157 to 171 cycles after that; and the first read follows the out-of-line
+  `vdp2_tvmd_vblank_in_next_wait` (0x06004D94) while the loop's follows its inlined copy in `main`. Disc 0.3.0 reads the FRT first thing in a vdp_sync VBLANK-IN
+  callback while the master waits in `sleep` (`cpu_instr_sleep`, new in `instructions.h`) with every other SCU
+  interrupt masked: VBLANK-IN's interrupt is taken at the `sleep` in all 80 fields looked at, and the field is read whole,
+  8,422,575 and 8,974,875 ticks (600 × 263 × 1708 / 32 and 600 × 263 × 1820 / 32).
+  - **A/B moving code the measurement doesn't run** (`field_length.py --pad N`, N NOPs in a function nothing calls,
+    which moves `main`, the callback and vdp_sync's handler 4 bytes a step): pads 0, 1, 3, 5, 7, 9, 11, 13 and 0
+    again, in two interleaved lanes. The interrupt sum reads 8,422,575 and 8,974,875 in all 18 runs; the polled one
+    reads 8,422,574 or 8,422,575 and 8,974,874 to 8,974,876 (and 8,422,573 with the 0.2.0 disc on the same native):
+    the two ticks #241 saw.
+  - ✖ **The polled sum measures the field to a tick**: it moves two ticks with where the code sits, on the native,
+    with nothing measured changed.
+  - **The console** (US Model 2, SAROO 0.9, the console's BIOS, 28-11-2026, one run of each disc, Sebas's photos):
+    the interrupt sum reads 8,422,575 (pad 0) and 8,422,576 (pad 5) in 320 mode, 8,974,875 with both pads in 352;
+    the polled one 8,422,575 and 8,422,574, 8,974,873 and 8,974,875 (#197's photos: 8,422,575 and 8,974,874). The
+    check takes pad 0's interrupt sums, the exact fields, within one tick: the console's interrupt sum moved one
+    tick in one of four runs, so the window is the console's own spread and not only the read's phase.
+  - //? Why the console read 8,422,576 once is not measured: one run per disc doesn't tell the pad from the run.
+    The field is a whole number of ticks in both modes, so a sum off by one needs the first and the last read's
+    delays after VBLANK-IN to differ, by as little as a cycle; with the same code at every field a pad moves both
+    delays alike, so the run is the likelier, but that is reasoning. The native takes the interrupt from `sleep` with
+    the same delay every field (no instruction in progress); what on the console can move it (the sleep's wake-up,
+    the slave's polling, started again on the 352 disc since #238, which the native charges no bus time) is not
+    measured. Two more runs of the 320 discs, pad 0 and pad 5, would tell.
+  - Found on the way: a master asleep loses a cycle of its counter (`mc=`) at each FRC overflow the dry jump stops
+    on, -17 cycles over 79 fields in 320 mode and -18 in 352, while the FRT reads the field exactly: #245.
 - **The SCSP's envelope: 1 step of attenuation each T(R) samples, the attack from 280H by att -= (att >> 4) + 1**
   (26-11-2026, #202). Measured with US Model 2, SAROO 0.9 and `sdk/tests/scsp_envelope` 0.2.0 and 0.3.0 (photos of
   their pages; KRS 0FH, OCT 0).
@@ -2207,7 +2280,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     or VDP2 VRAM 44.53; while the slave runs NOPs from its cache 8.30, the same as alone (the control).
   - The BSC the BIOS leaves, both CPUs: BCR1 03F1 (master) and 83F1 (slave), BCR2 00FC, WCR 5555, MCR 0078 and
     0070, RTCSR 0088 and 0000, RTCOR 0036 and 0000, CCR 01. The native shows RTCSR 0008 on the master: its refresh
-    timer doesn't count, so the compare match flag (bit 7) is never set (#229).
+    timer didn't count, so the compare match flag (bit 7) was never set (#229, which made it count: 0088 since).
   - VDP2 VRAM with the display on is not a constant: 238.75 a read in bank B0 (whose cycle pattern gives the CPU
     no slot, so it waits for a blanking) and 105.87 in bank B1, where the text screen reads two slots; the writes
     were absorbed by the buffer (-8.07 and 5.62, a run's noise). The native charges the display-off figures, a
@@ -2366,7 +2439,117 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   does (`system_bus.cpp`); the ten test games give the same picture, pixel for pixel, at frames 900, 1800, 2700 and
   3600 (36 frames, 4 with no picture on either side); the mic3d test's slave answers no notify with the native
   fixed and Janus before #238 (0 ticks, 11 before #239), and does after it (10 ticks). The rest of the remarks
-  (VDP1, VDP2, SCU and SCSP back to power-on values, VRAM not retained) stays a `//?` in the native.
+  (VDP1, VDP2, SCU and SCSP back to power-on values, VRAM not retained) stays a `//?` in the native. On the
+  console (SAROO, 28-11-2026) `mic3d_dual`, a 352-mode disc (normal B, so `user_init` calls the routine) built
+  after the fix, ran its 32 split steps with the slave at 3,675 us a frame and the split master faster in 32 of
+  32 (above): the master's `cpu_dual_notification_wait` has no timeout, so every step it finished is a notify the
+  slave answered after the clock change. Not measured on the console: the same disc before the fix (the control
+  is the native's, with #239). A program that calls `bios_clock_speed_chg` itself gets the routine as it is, with
+  the slave off: only `vdp2_tvmd_display_res_set` starts it again, and `bios.h` says how a program does it
+  (`cpu_dual_comm_mode_set`, then its entries again). A 320-mode disc calls no clock change: the fix only moves
+  where the code falls, and `field_length.py`'s 320-mode disc read one tick under the shared branch with it
+  (8,422,573 against 8,422,574; the console 8,422,575), which #241 is about.
+- **A write to CCR isn't in effect for the next load: Janus reads CCR back after it** (28-11-2026, #242). The SH7604
+  hardware manual: a write to an on-chip module is reported done to the CPU before it lands, and a read of the same
+  address waits until it has (7.11.2, pp.210-211); its own sequence that clears CE reads CCR back right after (3.2.5,
+  p.57, "Dummy read"). On the console (SAROO, 28-11-2026, `sh2_cache` 0.2.0, one run and its control, photos):
+  CE cleared by a byte write and X read by the next instruction gave the old value, the line the cache held (as
+  0.1.0's cache-off case had); with eight NOPs between, the new value; with CCR read back between, the new value,
+  and the read-back gave 00; `cpu_cache_disable` with its read-back, the new value. CE set and X read by the next
+  instruction left no line (the second read new): that load didn't use the cache either. The control (its master
+  writes the old value again) gave the old value in all seven new-value cases and held no line, so its old-value
+  cases were open. Janus: `cpu_cache_disable` and `cpu_cache_enable` read CCR back before they return
+  (`cpu_cache_ccr_sync`), and since 0.3.0 the disc judges the four CCR cases with what the console gave. Not
+  measured: fewer NOPs than eight, and whether the read-back is enough after setting CE (the manual's word). The
+  other CCR writers don't read it back yet (#243). The emulators model no data cache (#116), so the CCR write's
+  delay doesn't show there: the case that wants the old value is open on them, as NONE and AREA_OLD are.
+- **The 68000's address error frame stacks the full 32-bit access address; the native core and the
+  differential's oracle both do now** (28-11-2026, #222). M68000UM (Motorola 1993, as Freescale serves it): the
+  bus error frame saves "the address being accessed by the aborted bus cycle" (6.3.9.1, p.6-16) as two words,
+  ACCESS ADDRESS HIGH and LOW (Figure 6-7, p.6-17), and an address error stacks the same (6.3.10, p.6-19); the
+  address bus is A23-A1 (3.1, p.3-3). The manual says nothing of the top byte. fx68k, the 68000 rebuilt from the die's
+  microcode, settles it: its address output buffer `aob` is 32 bits, the pins take `aob[23:1]`, and the bus
+  error microcode puts `aob[31:16]` on the internal bus the frame is written from. So the frame keeps bits
+  31-24; only the access is cut to 24 bits. //? not measured on a console's 68000.
+  - The two cores disagreed with this and with each other. The native masked the address to 24 bits before
+    `exception3`; htmlsaturn's EstyJs masks too, but its `ea.a > 0xffffff` is false for a negative JS int, so
+    its frame kept the top byte only when the address came out negative. That is the issue's 114 printed
+    cases (`75fdfa=00d94531` against `8fd94531`) and most of the 3,632.
+  - The other faults, found by the same run: `EXT.W` set Dn's upper word to FFFF (the native's
+    `extByteToWord` returned `int16_t`; 14 cases, the issue's 3 `EXT`). `LINK A7` pushed A7 before the
+    predecrement (C++ leaves argument order unspecified, MSVC read An first; the JS reads it after; 3
+    cases). A bus or address error while taking the trace exception escaped `runCode` in both cores
+    instead of being taken and, failing again, halting (M68000UM 6.3.9.1 p.6-16, 6.3.10 p.6-19: only
+    reset, bus error and address error halt when they fail; 15 cases, an odd SSP after `MOVE <ea>,SR`
+    sets T; the issue's 3 `MOVE_2SR`). The oracle printed that escape as a bare `X:` (an `Exception23`
+    has no message); it is printed as `X:Exception23_<num>` now.
+  - htmlsaturn stays as it is: `export-differential.mjs` mends the two oracle faults in the copy it runs
+    (the frame's address, the trace exception), each mend counting the places it changed, and the native
+    core is fixed to the hardware.
+  - Measured: the cases regenerated (Windows, node v24.14.0; WSL, node 18.19.1: the two files byte for byte the same).
+    Against the 20-11 file, 16,547 lines differ: 16,532 in one frame long only, the old file's top byte
+    00 where the address has 01-7F (15,784) or 80-FF (748: the JS address had come out positive), and 15
+    the trace escape, now a double bus fault. The native: 262,144 of 262,144 on Windows (MSVC) and Linux (GCC, WSL), and the
+    emulator's 14 tests pass on both. Controls: the native before the fix against the new cases, 19,424
+    failures; the fixed native against the 20-11 cases, 16,550 (the 16,547 plus the 3 `LINK`, which the
+    old file has as well). macOS not run; no game was run (the sound 68000 is the one that takes these).
+- **The SCU DSP's ALU runs only for operation commands** (28-11-2026, #102). The SCU User's Manual (ST-097-R5,
+  third version) gives an ALU field only to the operation command (Figure 4.5, p. 92, bits 29-26 under 00); in
+  MVI, DMA, JMP, BTM/LPS and END those bits are other fields (Figures 4.6-4.12, pp. 120-156), and the command
+  pages say they leave Z/S/C alone (every JMP "No change", pp. 142-152; LPS only LOP, p. 155; END only EX, p.
+  157). The native ran the ALU on every word, as htmlsaturn's `scu.js` does, so a JMP took an ADD and a conditional
+  JMP tested AC+P. MAME, Mednafen, Yabause and Kronos agree with the manual. `emu/tests/scu/alu.cpp` judges 17
+  programs against results worked out from the manual (14 failed before, the three controls passed). Native
+  only: htmlsaturn stays fixed, its fault is cheviman/htmlsaturn#1. Games, 3600 frames: the BIOS's DSP program
+  never had a stray op move a flag; X-Men vs. Street Fighter's flipped 2,220 conditional JMPs, yet its VDP1/VDP2
+  VRAM, CRAM, VDP2 registers, sound RAM and picture are the same at frames 600-4800. //? No console has run
+  `jmp_z` and its control yet.
+- **A sleeping SH-2's step charges the cycle its timers ran** (28-11-2026, #245). The FRT and the WDT run in SLEEP
+  (SH7604 hardware manual: the on-chip peripheral modules keep running while the CPU sleeps), and `cycles` is the
+  clock they run on. The native's step ran them one cycle for a sleeping CPU and returned without counting it,
+  while `stepsBlock` charged the segment that cycle: the CPU's counter fell one behind the FRT and the field at
+  every step a dry jump stops on, i.e. at every FRT event. Now a sleeping step adds the cycle, as an idle one
+  already did. `field_length` 0.3.0's interrupt phase (the master asleep, VBLANK-IN's interrupt at the same PC
+  each field, `--events=1340-1420`): before, 17 of the 80 gaps in `mc=` were 449,203 in 320 mode and 19 were
+  478,659 in 352; after, all 80 are 449,204 and 478,660, 263 x 1708 and 263 x 1820. The FRT's ticks and the polled
+  sums don't move (8,422,575 and 8,974,875; 8,422,574 and 8,974,876), and the README's ten frame checks give the
+  same trace, `mc=` included, and the same picture as the build before; so do the ten test games over 1800 frames
+  (Sonic 3D Blast has no video at 1800 on both, so no picture to compare). What still reads a sleeping CPU's
+  counter is the traces, `--sci-out`'s cycles and the SCI's own timing.
+- **The native SH-2's refresh timer counts, as the SH7604 manual's section 7 says** (28-11-2026, #229). RTCNT, 8
+  bits, counts at the clock RTCSR's CKS2-CKS0 pick (000 off, then CLK/4 to CLK/4096, 7.2.5 p.147); the tick that
+  makes it equal to RTCOR sets CMF and resets it to 0 (7.5.7 p.174), so from 0 the period is RTCOR ticks, a whole
+  turn with RTCOR 0; CMF is cleared only by a 0 written after RTCSR was read with it at 1, and with CMIE the CMI is
+  requested (IPRA bits 7-4, VCRWDT bits 6-0: 5.3.1, 5.3.3) and withdrawn when CMF or CMIE go to 0 before it is
+  served. The BSC from BCR2 to RTCOR takes only longword writes with
+  H'A55A in the upper half, and reads 0 there (7.1.4 p.133, table 7.2 p.134); a word write is not performed. A
+  dry jump (runDry) stops before a match only when the match changes something (CMF still 0, or CMIE on): with the
+  BIOS's master (CLK/4, RTCOR H'36, CMF set, CMIE off) a cap would end every jump within 216 cycles. Chosen where
+  the manual is silent, with `//?`: a CPU write of RTCNT equal to RTCOR is no match (the manual's "RTCOR - 1"
+  advice speaks of the count's), and the prescaler starts again when CKS2-CKS0 change. Not modelled: the refresh
+  cycles' hold of the bus, and the CMI as a held level after it is served (#268, with the FRT's and the WDT's).
+  `emu/tests/sh2/refresh.cpp` checks it against the manual (45 checks). `sdk/tests/bus_timing` on the native: the
+  BSC is the console's on both CPUs (master RTCSR 0088, RTCOR 0036; slave 0000), every access figure identical to
+  the build before's; the build before, the control, fails only master RTCSR (0008).
+  The ten test games (frames 900 to 3600 every 900, against the build before): 36 of the 40 the same picture, pixel
+  for pixel, and 4 with no video on either side (Daytona USA, Touring Car and Virtua Fighter 2 at 900, Sonic 3D
+  Blast at 1800, as before). Whether any game reads RTCSR or turns CMIE on was not traced. Not run on macOS.
+- **The per-line tables are read for the height the frame is drawn at** (28-11-2026, #170). The back screen and
+  line color screen tables hold one entry per line of the frame, both fields' lines stored together in
+  double-density interlace (ST-058-R2 Figures 7.2 and 7.4, pp.173-175). `Vdp2::configFromRegisters` read them for
+  `this->height` before `render()` configured the resolution, so on the frame TVMD's VRESO or LSMD grew it the
+  lines past the old height read past the tables' end (`_putPixelLayer`'s `lncl.lines[j]`, the back screen's
+  `bs.lines[j]`; #168 had guarded `_lineColorSpriteLayer`'s, and that guard goes). `configFromRegisters` configures
+  the resolution first, and `render()` reads a table again (`_fitLineTables`) when a cfg read before a TVMD write
+  has another length. The line scroll tables and the rotation rows were already built inside `render()`, for its
+  height. The headless configures the resolution at every frame's end, before it reads the registers, so the
+  test discs never met the case.
+  - Measured: `emu/tests/vdp2/line_tables.cpp`, 10 frames worked out by hand (224 to 240, 224 to 448 in double
+    density, a TVMD write between the read and the draw; controls: two frames at 224, 240 to 224, and every first
+    frame): 10 of 10; the core before fails the three that grow and passes the seven controls. The ten test discs
+    (BIOS 1.00a (U) and 1.01 (J)): 37 frames of 40 (600, 1200, 2000 and 3000) the same pixel for pixel, the other
+    three without video in both builds, and the ten 1200-frame traces byte for byte. Linux (WSL) the same: the tests,
+    Virtua Cop's frame 2000 (352x240), Touring Car's 2000 (704x448) and Rally's trace. macOS not run.
 
 ## Hardware on the bench
 

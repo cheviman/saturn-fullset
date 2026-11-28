@@ -800,9 +800,19 @@ console must give, red when one is not, yellow when the rest are open. The emula
 (#116), so on them the cases that need the cache to hold the line are open and the two counts show the same: the
 difference shows on the console. On the console (SAROO, 28-11-2026) the two counts gave what they must, libyaul's
 the old value and Janus's the new, and the control failed its four cases; the cache-off case gave the old value
-there, where the disc wants the new one, which #242 is about. Built as a project (its CMakeLists.txt says how); `tests/sh2_cache.py` builds it
+there, where the disc wants the new one (#242): it read X on the instruction right after the write that cleared CE.
+A write to an on-chip register is reported done before it lands, and a read of the same register waits for it
+(SH7604 hardware manual 7.11.2, pp.210-211; the manual's own sequence that clears CE reads CCR back, 3.2.5, p.57),
+so since #242 `cpu_cache_disable` and `cpu_cache_enable` read CCR back before they return (`cpu_cache_ccr_sync`), and
+a program that writes CCR itself does the same before the access that needs the new setting. The disc's 0.2.0
+measured it on the console (SAROO, 28-11-2026, its control red as it must be): CE cleared and X read on the next
+instruction (0.1.0's case, in assembly) gave the old value, after eight NOPs and after a read-back of CCR the new one,
+and `cpu_cache_disable` the new one; CE set with X read on the next instruction left no line, so that load didn't use
+the cache either. Since 0.3.0 those four cases are judged with what the console gave. //? That the read-back is enough
+after setting CE is the manual's word: the console measured it after clearing CE. Built as a project (its
+CMakeLists.txt says how); `tests/sh2_cache.py` builds it
 from the SDK's build, runs it and exits 0 when no judged case failed; `--control changed` runs the disc whose master
-writes the old value again, and all four cases that must give the new value must fail. With `--keep <folder>` the
+writes the old value again, and every case that must give the new value must fail. With `--keep <folder>` the
 discs stay in `<folder>/build`, for the console.
 
 ```
@@ -842,7 +852,9 @@ A field's length in master SH-2 cycles, for the console (#197): [`tests/field_le
 FRT at phi/32 over 600 VBLANK-INs and shows the cycles a field takes on the screen (and sends them through stdout):
 `field_length` in 320 mode, `field_length_352` in 352 mode, the clock the BIOS's clock change routine sets. Built as a
 project (`cmake -S sdk/tests/field_length ...`, its CMakeLists.txt says how), its discs are for a console, NTSC or PAL
-by its BIOS. The check, `tests/field_length.py`, builds the project from the SDK's build and runs both discs on the
+by its BIOS. Each disc measures twice (#241): reading the FRT first thing in VBLANK-IN's interrupt with the master
+asleep, the sum checked, and polling TVSTAT as #197 did, whose delay after VBLANK-IN moves with where the code sits.
+The check, `tests/field_length.py`, builds the project from the SDK's build and runs both discs on the
 native emulator with `--sci-out` (the discs print through the SCI): their ticks must be within one of the console's
 (a US Model 2, 26-11-2026: 449,204.00 and 478,659.95 cycles a field, 263 lines of 1708 and of 1820), and
 `--control swapped` compares each disc with the other mode's ticks and must see both fail. The native before #197
@@ -916,9 +928,11 @@ libstdc++'s `std::__throw_*`. Where the standard throws (a `new` that fails afte
 `<vector>` too long), nothing could catch it, and the program ends in `std::terminate`, which calls the handler
 `std::set_terminate` gave, or `abort`; the `std::nothrow` forms return `nullptr`. A program's own `operator new`
 and `delete` replace Janus's (they are weak), and the other forms reach them as the standard's defaults do. A
-pure virtual call reaches `__cxa_pure_virtual` and `std::terminate`. One part of the library still brings the
-unwinder: `std::string`'s members are libstdc++'s, built with exceptions, and catch and rethrow inside (about
-22 KB in [`tests/cxx_runtime`](tests/cxx_runtime), by its map). A program may compile with `-fexceptions`
+pure virtual call reaches `__cxa_pure_virtual` and `std::terminate`. `std::string`'s and `std::wstring`'s
+members, which `<string>` declares extern templates and libstdc++ builds with exceptions (they catch and rethrow
+inside), are libjanus's too (#240, `common/c++-string.cxx`): the same explicit instantiations, built without
+exceptions, which ld takes before libstdc++'s (about 24 KB less in [`tests/cxx_runtime`](tests/cxx_runtime)).
+A program may compile with `-fexceptions`
 (`janus.specs` gives `-fno-exceptions` only when it doesn't): it then links libsupc++'s exception runtime and
 libgcc's unwinder and catches what it throws itself, while what Janus's runtime would throw still ends the
 program (a `new` that fails, libstdc++'s `std::__throw_*`). The check, [`tests/cxx_runtime`](tests/cxx_runtime): constructors
@@ -939,7 +953,10 @@ the `std::set_terminate` handler (its control's `new` fits and returns); and a p
 `delete`, the plain forms only, which a plain, an array and two nothrow `new`s and their four `delete`s all reach
 (its control has none, and counts 0); and a program built with `-fexceptions` that throws an `int` two frames
 down and catches it in `main`, a destructor run on the way (its control throws with no handler and must end in
-the `std::set_terminate` handler, as the throw would if the unwinder found no frame).
+the `std::set_terminate` handler, as the throw would if the unwinder found no frame); and `std::string` and
+`std::wstring` (#240), whose map must hold no exception runtime either (its control links `-lstdc++` before
+libjanus, takes the members from libstdc++'s `string-inst.o` and `wstring-inst.o`, and must show it), both
+writing what the standard gives for the same operations.
 
 ```
 python3 sdk/tests/cxx_new.py build/sdk
