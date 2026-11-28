@@ -2463,6 +2463,36 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   measured: fewer NOPs than eight, and whether the read-back is enough after setting CE (the manual's word). The
   other CCR writers don't read it back yet (#243). The emulators model no data cache (#116), so the CCR write's
   delay doesn't show there: the case that wants the old value is open on them, as NONE and AREA_OLD are.
+- **The 68000's address error frame stacks the full 32-bit access address; the native core and the
+  differential's oracle both do now** (28-11-2026, #222). M68000UM (Motorola 1993, as Freescale serves it): the
+  bus error frame saves "the address being accessed by the aborted bus cycle" (6.3.9.1, p.6-16) as two words,
+  ACCESS ADDRESS HIGH and LOW (Figure 6-7, p.6-17), and an address error stacks the same (6.3.10, p.6-19); the
+  address bus is A23-A1 (3.1, p.3-3). The manual says nothing of the top byte. fx68k, the 68000 rebuilt from the die's
+  microcode, settles it: its address output buffer `aob` is 32 bits, the pins take `aob[23:1]`, and the bus
+  error microcode puts `aob[31:16]` on the internal bus the frame is written from. So the frame keeps bits
+  31-24; only the access is cut to 24 bits. //? not measured on a console's 68000.
+  - The two cores disagreed with this and with each other. The native masked the address to 24 bits before
+    `exception3`; htmlsaturn's EstyJs masks too, but its `ea.a > 0xffffff` is false for a negative JS int, so
+    its frame kept the top byte only when the address came out negative. That is the issue's 114 printed
+    cases (`75fdfa=00d94531` against `8fd94531`) and most of the 3,632.
+  - The other faults, found by the same run: `EXT.W` set Dn's upper word to FFFF (the native's
+    `extByteToWord` returned `int16_t`; 14 cases, the issue's 3 `EXT`). `LINK A7` pushed A7 before the
+    predecrement (C++ leaves argument order unspecified, MSVC read An first; the JS reads it after; 3
+    cases). A bus or address error while taking the trace exception escaped `runCode` in both cores
+    instead of being taken and, failing again, halting (M68000UM 6.3.9.1 p.6-16, 6.3.10 p.6-19: only
+    reset, bus error and address error halt when they fail; 15 cases, an odd SSP after `MOVE <ea>,SR`
+    sets T; the issue's 3 `MOVE_2SR`). The oracle printed that escape as a bare `X:` (an `Exception23`
+    has no message); it is printed as `X:Exception23_<num>` now.
+  - htmlsaturn stays as it is: `export-differential.mjs` mends the two oracle faults in the copy it runs
+    (the frame's address, the trace exception), each mend counting the places it changed, and the native
+    core is fixed to the hardware.
+  - Measured: the cases regenerated (Windows, node v24.14.0; WSL, node 18.19.1: the two files byte for byte the same).
+    Against the 20-11 file, 16,547 lines differ: 16,532 in one frame long only, the old file's top byte
+    00 where the address has 01-7F (15,784) or 80-FF (748: the JS address had come out positive), and 15
+    the trace escape, now a double bus fault. The native: 262,144 of 262,144 on Windows (MSVC) and Linux (GCC, WSL), and the
+    emulator's 14 tests pass on both. Controls: the native before the fix against the new cases, 19,424
+    failures; the fixed native against the 20-11 cases, 16,550 (the 16,547 plus the 3 `LINK`, which the
+    old file has as well). macOS not run; no game was run (the sound 68000 is the one that takes these).
 
 ## Hardware on the bench
 
