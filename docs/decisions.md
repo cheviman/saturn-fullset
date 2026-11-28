@@ -2338,9 +2338,14 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   charges (an always-inline copy of the points' body changed the master alone by under 2% and a split twin by 30%,
   and was left out). On the heavy scene the master alone is as before (-0.7%). What the native can't show: it emulates no data cache (#116), so a missing purge works
   there; the control, `mic3d_dual_stale` (slave.c built into the program without the job's purge), has equal lists
-  there and must differ on the console. The console's run of `mic3d_dual`, `mic3d_dual_stale` and `sh2_cache` is
-  pending; with it #14's "the same on the console and in the emulator" (the hashes on the disc's first page) and
-  the times.
+  there and must differ on the console. On the console (SAROO, photos of the four pages, 28-11-2026) `mic3d_dual`
+  gives the native's lists: equal in 32 of 32 steps, first hash 37700DFE and fold hash 3CFD5AAC, the native's
+  two, so the console's VDP1 list is the native's byte for byte (#14). The split master is faster in 32 of 32:
+  master alone 17,077 us a frame (17,070 to 17,086 step by step), split master 14,066 us (14,047 to 14,074),
+  slave 3,675 us (3,671 to 3,687), a speedup of 1.21. The ratio is the native's (1.22), but the native's times
+  are short of the console's: 19% the master alone, 20% the split master, 16% the slave; a CPU whose data reads
+  never miss is one way to be short (#116, #227), not measured. `sh2_cache`'s console run gave the area purge
+  the split uses the new value (sdk/README.md). `mic3d_dual_stale`'s console run is pending.
 - **After the boot ROM's clock change the slave is off, and Janus starts it again** (27-11-2026, #238, #239).
   The SMPC manual: "When clock change routine is called, all LSI will become as follows. VDP1, VDP2, SCU, SCSP:
   Default value during power on. Master SH-2: Return from boot ROM clock change routine. Slave SH-2: OFF. CD block:
