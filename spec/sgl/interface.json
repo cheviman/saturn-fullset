@@ -7029,6 +7029,16 @@
 			"defined_by": "program",
 			"srl": 1
 		},
+		"MsScreenDist": {
+			"header": null,
+			"declared_in": "SaturnRingLib saturnringlib/srl_base.hpp",
+			"type": "FIXED",
+			"defined_by": "library",
+			"size": 4,
+			"library_address": "0x060FFC68",
+			"module": "system",
+			"srl": 1
+		},
 		"PCM_WkSize": {
 			"header": "sl_def.h",
 			"type": "const uint32_t",
@@ -7095,11 +7105,51 @@
 			"defined_by": "program",
 			"srl": 1
 		},
+		"SynchConst": {
+			"header": null,
+			"declared_in": "SaturnRingLib saturnringlib/srl_base.hpp",
+			"type": "uint8_t",
+			"defined_by": "library",
+			"size": 1,
+			"library_address": "0x060FFC12",
+			"module": "system",
+			"srl": 3
+		},
+		"SynchCount": {
+			"header": null,
+			"declared_in": "SaturnRingLib saturnringlib/srl_base.hpp",
+			"type": "int8_t",
+			"defined_by": "library",
+			"size": 1,
+			"library_address": "0x060FFC13",
+			"module": "system",
+			"srl": 3
+		},
 		"TransList": {
 			"header": "sl_def.h",
 			"type": "const void *",
 			"defined_by": "program",
 			"srl": 2
+		},
+		"VDP2_EXTEN": {
+			"header": null,
+			"declared_in": "SaturnRingLib saturnringlib/srl_base.hpp",
+			"type": "uint16_t",
+			"defined_by": "library",
+			"size": 2,
+			"library_address": "0x060FFCC2",
+			"module": "system",
+			"srl": 3
+		},
+		"VDP2_RAMCTL": {
+			"header": null,
+			"declared_in": "SaturnRingLib saturnringlib/srl_base.hpp",
+			"type": "uint16_t",
+			"defined_by": "library",
+			"size": 2,
+			"library_address": "0x060FFCCE",
+			"module": "system",
+			"srl": 3
 		},
 		"WorkBuf": {
 			"header": "sl_def.h",
