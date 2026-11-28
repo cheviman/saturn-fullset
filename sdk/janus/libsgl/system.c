@@ -1,0 +1,427 @@
+/**
+ *    Name:         system.c
+ *    Description:  SGL's system module (#18): slInitSystem's base state, the frame and slSynch, the display on
+ *                  and off, the DMA copies, from spec/sgl/system.md
+ *    Version:      0.1.0
+ *    Created:      28-11-2026
+ *    Modified:     28-11-2026
+ *    Author:       Sebastian Toyos
+ *
+ *    The base state is base_state.inc, written by gen_base_state.py from system.md's "The state slInitSystem
+ *    and the frames leave" (#255). What it leaves open is //? at its place.
+ *
+ *    //? Two parts of the base state are not slInitSystem's to give (#260): what the BIOS left in VDP1 VRAM
+ *    and color RAM, which SGL keeps and Janus's start clears before main (vdp_init.c), and SGL's own 19552
+ *    bytes of character data in VDP2 VRAM, which system.md gives only as places, sizes and hashes: libsgl leaves
+ *    those regions zero.
+ */
+
+#include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <cpu/dmac.h>
+#include <scu/dma.h>
+#include <smpc/smc.h>
+#include <vdp.h>
+
+#include "math_internal.h"
+#include "sgl_internal.h"
+
+#include "base_state.inc"
+
+sgl_system_t _sgl_system;
+
+/* SGL's copy of VDP2's registers (sgl_internal.h), four-aligned as a block of words the frame copies. */
+uint16_t _sgl_vdp2_copy[SGL_VDP2_REG_COUNT] __aligned(4);
+
+/* VDP2_EXTEN and VDP2_RAMCTL are the copy's words at 0x002 and 0x00E (system.md, #257: SGL's own sit at
+ * 0x060FFCC2 and 0x060FFCCE, 2 and 14 bytes into a copy at 0x060FFCC0): symbols inside the array, so a
+ * program's write to one is the copy's. */
+#define SGL_STR(x)		#x
+#define SGL_XSTR(x)		SGL_STR(x)
+#define SGL_SYM(name)		SGL_XSTR(__USER_LABEL_PREFIX__) #name
+__asm__(".global " SGL_SYM(VDP2_EXTEN) "\n"
+	".set " SGL_SYM(VDP2_EXTEN) ", " SGL_SYM(_sgl_vdp2_copy) " + 0x002\n"
+	".global " SGL_SYM(VDP2_RAMCTL) "\n"
+	".set " SGL_SYM(VDP2_RAMCTL) ", " SGL_SYM(_sgl_vdp2_copy) " + 0x00E\n");
+
+/* The variables SaturnRingLib declares itself (system.md, #257): their type and size are interface.json's. */
+uint8_t SynchConst;
+int8_t SynchCount;
+FIXED MsScreenDist;
+
+/* slInitSystem's first argument, bit by bit (system.md's sweep): bit 0 sets TVMD's VRESO 240 lines (TVMD
+ * 0010), bit 1 VRESO 256 (0020), bit 2 HRESO 352 (0001), bit 3 HRESO 640 (0002, and SPCTL 000C), bit 4 LSMD
+ * double interlace (00C0); bits 5 to 11 change no register. */
+#define SGL_TV_VRESO_240	0x0001
+#define SGL_TV_VRESO_256	0x0002
+#define SGL_TV_HRESO_352	0x0004
+#define SGL_TV_HRESO_640	0x0008
+#define SGL_TV_INTERLACE	0x0010
+
+/* An interlaced frame's two fields (ST-058-R2, TVMD LSMD). */
+#define SGL_INTERLACE_FIELDS	2
+
+/* TVMD's fields (VDP2 User's Manual ST-058-R2, TVMD): DISP bit 15, LSMD bits 7 and 6, VRESO bits 5 and 4,
+ * HRESO bits 2 to 0. */
+#define TVMD_DISP		0x8000
+#define TVMD_LSMD_DOUBLE	0x00C0
+#define TVMD_VRESO_240		0x0010
+#define TVMD_VRESO_256		0x0020
+#define TVMD_HRESO_352		0x0001
+#define TVMD_HRESO_640		0x0002
+#define TVMD_VRESO_MASK		0x0030
+#define TVMD_HRESO_MASK		0x0003
+
+/* SPCTL with an HRESO of 640 or 704 dots, and without (system.md: m224's 0023, m704's 000C). */
+#define SPCTL_NORMAL		0x0023
+#define SPCTL_HIGH		0x000C
+
+/* The modes system.md measured whole (its runs m224, m240tex, m256 and m704), as SaturnRingLib passes them:
+ * the bits above. */
+#define SGL_TV_320X224		0x0000
+#define SGL_TV_320X240		(SGL_TV_VRESO_240)
+#define SGL_TV_320X256		(SGL_TV_VRESO_256)
+#define SGL_TV_704X480		(SGL_TV_VRESO_240 | SGL_TV_HRESO_352 | SGL_TV_HRESO_640 | SGL_TV_INTERLACE)
+
+/* The display's sizes by HRESO (320, 352, 640, 704 dots) and VRESO (224, 240, 256 lines), ST-058-R2 TVMD. */
+static const uint16_t _sgl_widths[] = { 320, 352, 640, 704 };
+static const uint16_t _sgl_heights[] = { 224, 240, 256, 256 };
+
+/* VDP1's registers slInitSystem writes (system.md, "What slInitSystem writes", m224): TVMR 0000, FBCR 0000,
+ * PTMR 0002 (draw at the frame change), EWDR 0000, EWLR 0000, EWRR 58FF. //? EWRR for the other modes is
+ * not in spec/ (#255): m224's here. */
+#define SGL_VDP1_TVMR		0x0000
+#define SGL_VDP1_FBCR		0x0000
+#define SGL_VDP1_PTMR		0x0002
+#define SGL_VDP1_EWDR		0x0000
+#define SGL_VDP1_EWLR		0x0000
+#define SGL_VDP1_EWRR		0x58FF
+
+/* The command tables' place and size: 32 bytes each from VDP1 VRAM's start (ST-013-R3, chapter 6). */
+#define SGL_VDP1_TABLE_BYTES	32
+#define SGL_VDP1_TABLE_COUNT	4
+#define SGL_VDP1_TABLE_WORDS	15
+#define SGL_VDP1_CMDXC		10
+#define SGL_VDP1_CMDYC		11
+#define SGL_VDP1_CMDXA		6
+#define SGL_VDP1_CMDYA		7
+#define SGL_VDP1_SYSTEM_CLIP	0
+#define SGL_VDP1_USER_CLIP	1
+#define SGL_VDP1_LOCAL		2
+
+/* The grey ramp at VDP1 VRAM 0x7FF00: 32 groups of 4 words (system.md). */
+#define SGL_GREY_ADDRESS	0x0007FF00
+#define SGL_GREY_GROUP_WORDS	4
+
+#define SGL_VDP2_VRAM_BYTES	0x00080000
+
+/* The DMA copies: the SH-2's DMA controller, channel 0. //? Which controller and channel SGL uses is not in
+ * spec/ (#255); a DMA, not a CPU copy, is what slDMACopy's records need: its destination read back as it was
+ * after the copy, as a cached read gives after a transfer that bypasses the cache. */
+#define SGL_DMA_CHANNEL		0
+#define SGL_SCU_DMA_LEVEL	0
+
+/* SynchCount at a V-blank-in (system.md, SynchCount): it goes down by one while above 0; at 0 it stays, or goes
+ * on below 0 as a signed byte where slInitSystem's third argument was positive and SynchConst is above 1, or,
+ * in the one interlaced mode measured (TV_704x480), goes back to 1. //? What decides it beyond those runs is
+ * not measured (#257). */
+static bool
+_sgl_synch_count_goes_on(void)
+{
+	/* Below 0 or back to 1, rather than staying at 0 (system.md, SynchCount). */
+	return ((_sgl_vdp2_copy[TVMD >> 1] & TVMD_LSMD_DOUBLE) == TVMD_LSMD_DOUBLE) ||
+	    ((_sgl_system.frames > 0) && (SynchConst > 1));
+}
+
+static void
+_sgl_synch_count_step(void)
+{
+	if (SynchCount > 0) {
+		SynchCount--;
+	} else if ((_sgl_vdp2_copy[TVMD >> 1] & TVMD_LSMD_DOUBLE) == TVMD_LSMD_DOUBLE) {
+		SynchCount = 1;
+	} else if (_sgl_synch_count_goes_on() && (SynchCount > INT8_MIN)) {
+		SynchCount--;
+	}
+}
+
+static void
+_sgl_vblank_in(void *work __unused)
+{
+	/* The copy goes to VDP2 in the transfer after this V-blank-in when slSynch asked for it: handed to Janus's
+	 * shadow, whose commit Janus's handler makes right after this callback. */
+	if (_sgl_system.commit_due) {
+		memcpy(vdp2_regs_get(), _sgl_vdp2_copy, sizeof(_sgl_vdp2_copy));
+		vdp2_sync();
+		_sgl_system.commit_due = false;
+	}
+
+	_sgl_synch_count_step();
+	_sgl_system.vblank_in_count++;
+}
+
+static void
+_sgl_vblank_out(void *work __unused)
+{
+	/* Every V-blank-out SGL writes FBCR 0000 (system.md, "One frame", at 66745). */
+	MEMORY_WRITE(16, VDP1(FBCR), SGL_VDP1_FBCR);
+	_sgl_system.vblank_out_count++;
+}
+
+static void
+_sgl_apply_regs(const sgl_base_reg_t *regs, uint32_t count)
+{
+	for (uint32_t k = 0; k < count; k++) {
+		*_sgl_vdp2_reg(regs[k].offset) = regs[k].value;
+	}
+}
+
+static void
+_sgl_apply_cmdt(uint16_t tables[SGL_VDP1_TABLE_COUNT][SGL_VDP1_TABLE_WORDS], const sgl_base_cmdt_t *d,
+    uint32_t count)
+{
+	for (uint32_t k = 0; k < count; k++) {
+		tables[d[k].table][d[k].word] = d[k].value;
+	}
+}
+
+static void
+_sgl_apply_vram(const sgl_base_vram_t *d, uint32_t count)
+{
+	for (uint32_t k = 0; k < count; k++) {
+		memcpy((void *)d[k].address, d[k].bytes, d[k].count);
+	}
+}
+
+/* TVMD and SPCTL from the tv argument, by the bits system.md's sweep gives. */
+static void
+_sgl_tv_regs(uint16_t tv)
+{
+	uint16_t tvmd = *_sgl_vdp2_reg(TVMD) & ~(TVMD_LSMD_DOUBLE | TVMD_VRESO_MASK | TVMD_HRESO_MASK);
+
+	tvmd |= (tv & SGL_TV_VRESO_240) ? TVMD_VRESO_240 : 0;
+	tvmd |= (tv & SGL_TV_VRESO_256) ? TVMD_VRESO_256 : 0;
+	tvmd |= (tv & SGL_TV_HRESO_352) ? TVMD_HRESO_352 : 0;
+	tvmd |= (tv & SGL_TV_HRESO_640) ? TVMD_HRESO_640 : 0;
+	tvmd |= (tv & SGL_TV_INTERLACE) ? TVMD_LSMD_DOUBLE : 0;
+	*_sgl_vdp2_reg(TVMD) = tvmd;
+	*_sgl_vdp2_reg(SPCTL) = (tv & SGL_TV_HRESO_640) ? SPCTL_HIGH : SPCTL_NORMAL;
+
+	_sgl_system.width = _sgl_widths[tvmd & TVMD_HRESO_MASK];
+	_sgl_system.height = _sgl_heights[(tvmd & TVMD_VRESO_MASK) >> 4] << ((tv & SGL_TV_INTERLACE) ? 1 : 0);
+}
+
+/* The base state, the mode's changes against m224 where system.md measured the mode, and for the others the
+ * clipping corner (width - 1, height - 1) and the local origin (width / 2, height / 2), which all four
+ * measured modes keep. //? The other modes' tables and VDP2 VRAM bytes are not measured (#255). */
+static void
+_sgl_base_state(uint16_t tv)
+{
+	uint16_t tables[SGL_VDP1_TABLE_COUNT][SGL_VDP1_TABLE_WORDS];
+
+	memcpy(_sgl_vdp2_copy, _sgl_base_vdp2_regs, sizeof(_sgl_base_vdp2_regs));
+	memcpy(tables, _sgl_base_vdp1_tables, sizeof(tables));
+
+	(void)memset((void *)VDP2_VRAM(0), 0, SGL_VDP2_VRAM_BYTES);
+	memcpy((void *)SGL_BASE_VRAM0_ADDRESS, _sgl_base_vram0, sizeof(_sgl_base_vram0));
+	memcpy((void *)SGL_BASE_VRAM1_ADDRESS, _sgl_base_vram1, sizeof(_sgl_base_vram1));
+
+	switch (tv) {
+	case SGL_TV_320X224:
+		break;
+	case SGL_TV_320X240:
+		_sgl_apply_regs(_sgl_base_regs_tv_320x240, SGL_BASE_REGS_TV_320X240_COUNT);
+		_sgl_apply_cmdt(tables, _sgl_base_cmdt_tv_320x240, SGL_BASE_CMDT_TV_320X240_COUNT);
+		_sgl_apply_vram(_sgl_base_vram_tv_320x240, SGL_BASE_VRAM_TV_320X240_COUNT);
+		break;
+	case SGL_TV_320X256:
+		_sgl_apply_regs(_sgl_base_regs_tv_320x256, SGL_BASE_REGS_TV_320X256_COUNT);
+		_sgl_apply_cmdt(tables, _sgl_base_cmdt_tv_320x256, SGL_BASE_CMDT_TV_320X256_COUNT);
+		_sgl_apply_vram(_sgl_base_vram_tv_320x256, SGL_BASE_VRAM_TV_320X256_COUNT);
+		break;
+	case SGL_TV_704X480:
+		_sgl_apply_regs(_sgl_base_regs_tv_704x480, SGL_BASE_REGS_TV_704X480_COUNT);
+		_sgl_apply_cmdt(tables, _sgl_base_cmdt_tv_704x480, SGL_BASE_CMDT_TV_704X480_COUNT);
+		_sgl_apply_vram(_sgl_base_vram_tv_704x480, SGL_BASE_VRAM_TV_704X480_COUNT);
+		break;
+	default:
+		break;
+	}
+
+	_sgl_tv_regs(tv);
+
+	if ((tv != SGL_TV_320X224) && (tv != SGL_TV_320X240) && (tv != SGL_TV_320X256) && (tv != SGL_TV_704X480)) {
+		const uint16_t right = _sgl_system.width - 1;
+		const uint16_t bottom = _sgl_system.height - 1;
+
+		tables[SGL_VDP1_SYSTEM_CLIP][SGL_VDP1_CMDXC] = right;
+		tables[SGL_VDP1_SYSTEM_CLIP][SGL_VDP1_CMDYC] = bottom;
+		tables[SGL_VDP1_USER_CLIP][SGL_VDP1_CMDXC] = right;
+		tables[SGL_VDP1_USER_CLIP][SGL_VDP1_CMDYC] = bottom;
+		tables[SGL_VDP1_LOCAL][SGL_VDP1_CMDXA] = _sgl_system.width / 2;
+		tables[SGL_VDP1_LOCAL][SGL_VDP1_CMDYA] = _sgl_system.height / 2;
+	}
+
+	/* "8 of 8 variants wrote VDP2 during the call" (system.md, slInitSystem): the copy goes to VDP2 now. */
+	memcpy((void *)VDP2(0), _sgl_vdp2_copy, sizeof(_sgl_vdp2_copy));
+	memcpy(vdp2_regs_get(), _sgl_vdp2_copy, sizeof(_sgl_vdp2_copy));
+
+	for (uint32_t t = 0; t < SGL_VDP1_TABLE_COUNT; t++) {
+		memcpy((void *)VDP1_VRAM(t * SGL_VDP1_TABLE_BYTES), tables[t], sizeof(tables[t]));
+	}
+
+	volatile uint16_t * const grey = (volatile uint16_t *)VDP1_VRAM(SGL_GREY_ADDRESS);
+
+	for (uint32_t k = 0; k < SGL_BASE_GREY_COUNT; k++) {
+		for (uint32_t w = 0; w < SGL_GREY_GROUP_WORDS; w++) {
+			grey[k * SGL_GREY_GROUP_WORDS + w] = (uint16_t)(k * SGL_BASE_GREY_STEP);
+		}
+	}
+
+	memcpy((void *)SGL_BASE_CRAM_ADDRESS, _sgl_base_cram, sizeof(_sgl_base_cram));
+
+	MEMORY_WRITE(16, VDP1(TVMR), SGL_VDP1_TVMR);
+	MEMORY_WRITE(16, VDP1(FBCR), SGL_VDP1_FBCR);
+	MEMORY_WRITE(16, VDP1(PTMR), SGL_VDP1_PTMR);
+	MEMORY_WRITE(16, VDP1(EWDR), SGL_VDP1_EWDR);
+	MEMORY_WRITE(16, VDP1(EWLR), SGL_VDP1_EWLR);
+	MEMORY_WRITE(16, VDP1(EWRR), SGL_VDP1_EWRR);
+}
+
+void
+slInitSystem(uint16_t tv, TEXTURE *textures, int8_t frames)
+{
+	_sgl_system.tv = tv;
+	_sgl_system.textures = textures;
+	_sgl_system.frames = frames;
+	_sgl_system.dynamic_frame = false;
+	_sgl_system.commit_due = false;
+
+	/* SynchConst is the third argument's size, 1, 2, 3 for 1, 2, 3 and 1, 2 for -1, -2, and SynchCount one less
+	 * (system.md, #257). TV_704x480 with 1 gave 2: the interlaced mode's two fields. //? 0, and the other
+	 * interlaced modes, are not measured (#257): one, and two fields for every interlaced mode. */
+	SynchConst = (frames == 0) ? 1 : (uint8_t)abs(frames);
+	if ((tv & SGL_TV_INTERLACE) == SGL_TV_INTERLACE) {
+		SynchConst *= SGL_INTERLACE_FIELDS;
+	}
+	SynchCount = (int8_t)(SynchConst - 1);
+
+	/* The stack holds only the current matrix, the unit one (system.md, "The matrix stack"). */
+	_sgl_matrix_level = SGL_MATRIX_START_LEVEL;
+	_sgl_matrix_unit(SGL_CURRENT_MATRIX);
+
+	/* RESENAB, the first SMPC command slInitSystem sends (system.md). //? Its SSHOFF and SSHON, which restart the
+	 * slave on SGL's own code, are left to the slave's functions: Janus's slave is already running (#238). */
+	smpc_smc_resenab_call();
+
+	_sgl_base_state(tv);
+
+	/* Half the screen's width: 160.0 with 320 dots, 352.0 with 704 (system.md, MsScreenDist). //? The other
+	 * widths are not measured (#257): half of them too. */
+	_sgl_system.screen_dist = (FIXED)(_sgl_system.width / 2) << SGL_FIXED_SHIFT;
+	MsScreenDist = _sgl_system.screen_dist;
+
+	vdp_sync_vblank_in_set(_sgl_vblank_in, NULL);
+	vdp_sync_vblank_out_set(_sgl_vblank_out, NULL);
+}
+
+void
+slSynch(void)
+{
+	/* system.md, SynchCount, checked there on 110 calls: with SynchCount at c (a signed byte) and SynchConst at
+	 * k, c of 0 or more waits c + 1 V-blank-ins and returns after the V-blank-out that follows the last, leaving
+	 * k - 1; c below 0 returns at once, leaving c + k. The copy of the registers goes to VDP2 at the first
+	 * V-blank-in. Called inside the vertical blank (after a V-blank-in, before its V-blank-out) with c at 0, in
+	 * the runs where SynchCount stays at 0, it returns at that V-blank-out with no V-blank-in (system.md, 9
+	 * runs). //? The same call where SynchCount goes below 0 or back to 1, and which V-blank-in carries the copy
+	 * against the slSynch, are not measured (#257): those wait a V-blank-in. */
+	const int8_t c = SynchCount;
+	const uint8_t k = SynchConst;
+
+	_sgl_system.commit_due = true;
+
+	/* MsScreenDist written by the program does not last: slSynch puts back slPerspective's (#257). */
+	MsScreenDist = _sgl_system.screen_dist;
+
+	if (c < 0) {
+		SynchCount = (int8_t)(c + k);
+		return;
+	}
+
+	const bool stays_at_zero = !_sgl_synch_count_goes_on();
+
+	if (!((c == 0) && stays_at_zero && vdp2_tvmd_vblank_in())) {
+		const uint32_t target = _sgl_system.vblank_in_count + (uint32_t)c + 1;
+
+		while ((int32_t)(_sgl_system.vblank_in_count - target) < 0) {
+		}
+	}
+
+	const uint32_t out = _sgl_system.vblank_out_count;
+
+	while (_sgl_system.vblank_out_count == out) {
+	}
+
+	SynchCount = (int8_t)(k - 1);
+}
+
+bool
+slDynamicFrame(uint16_t on)
+{
+	/* Every value returned 1 (system.md, round 2). //? What ON changes in the frames' pacing is not measured
+	 * (#255): kept, not used. */
+	_sgl_system.dynamic_frame = (on != OFF);
+	return true;
+}
+
+void
+slTVOff(void)
+{
+	/* TVMD 8100 to 0100: DISP cleared, nothing else (system.md). //? When it reaches VDP2 is not measured: in the
+	 * copy, as every other register. */
+	*_sgl_vdp2_reg(TVMD) &= ~TVMD_DISP;
+}
+
+void
+slTVOn(void)
+{
+	/* //? Not measured from a display that is off (system.md): DISP set, slTVOff's inverse. */
+	*_sgl_vdp2_reg(TVMD) |= TVMD_DISP;
+}
+
+void
+slDMACopy(void *src, void *dst, uint32_t size)
+{
+	/* The first argument is the source (system.md: slDMAWait's case copies src to dst). //? Sizes 0 and
+	 * 0x80000000 changed nothing the records show (round 2), and what SGL does with them is not measured: no
+	 * transfer for 0, and none for a size past work RAM. */
+	if ((size == 0) || (size > SGL_VDP2_VRAM_BYTES * 2)) {
+		return;
+	}
+	cpu_dmac_transfer(SGL_DMA_CHANNEL, dst, src, size);
+}
+
+void
+slDMAWait(void)
+{
+	cpu_dmac_transfer_wait(SGL_DMA_CHANNEL);
+}
+
+void
+DMA_ScuMemCopy(void *dst, void *src, uint32_t size)
+{
+	/* The first argument is the destination (system.md). //? Whether the copy is complete at the return is not
+	 * measured: it waits here. */
+	scu_dma_transfer(SGL_SCU_DMA_LEVEL, dst, src, size);
+	scu_dma_transfer_wait(SGL_SCU_DMA_LEVEL);
+}
+
+bool
+slIntBackCancel(void)
+{
+	/* Returned 0 three times (system.md). //? What it cancels is not measured (#252). */
+	return false;
+}
