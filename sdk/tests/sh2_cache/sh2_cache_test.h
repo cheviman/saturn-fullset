@@ -39,6 +39,8 @@
 //				control that memory holds the new value.
 //	SH2_CACHE_OFF		the slave's cache off (CCR's CE cleared, cpu_cache_disable) for the second read: the
 //				new value. Its line stays in the cache, purged by the next case's whole purge.
+//				//? On the console (28-11-2026) this read gave the old value, the others as above:
+//				why, and what cpu_cache_disable needs, is #242.
 //	SH2_CACHE_AREA_OLD	libyaul's count over the area, kept in the disc as the control: it purges the area's
 //				first line only, so the second read hits X's line, the old value.
 //	SH2_CACHE_AREA_PURGE	Janus's cpu_cache_area_purge over the area: both lines, the new value.
