@@ -794,7 +794,9 @@ purged with libyaul's count (one line, so the old value; kept in the disc as the
 lines, the new value). The disc shows each case against the console on the screen, green when every case is as the
 console must give, red when one is not, yellow when the rest are open. The emulators cache instruction fetches only
 (#116), so on them the cases that need the cache to hold the line are open and the two counts show the same: the
-difference shows on the console. Built as a project (its CMakeLists.txt says how); `tests/sh2_cache.py` builds it
+difference shows on the console. On the console (SAROO, 28-11-2026) the two counts gave what they must, libyaul's
+the old value and Janus's the new, and the control failed its four cases; the cache-off case gave the old value
+there, where the disc wants the new one, which #242 is about. Built as a project (its CMakeLists.txt says how); `tests/sh2_cache.py` builds it
 from the SDK's build, runs it and exits 0 when no judged case failed; `--control changed` runs the disc whose master
 writes the old value again, and all four cases that must give the new value must fail. With `--keep <folder>` the
 discs stay in `<folder>/build`, for the console.
