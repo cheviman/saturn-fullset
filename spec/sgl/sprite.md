@@ -20,7 +20,7 @@ Measured: native emulator, dump at frame 1200, the case in every frame (a sprite
 - returned (ret1): 00000000
 - returned (ret2): 00000000
 
-//? The measured record above is what is known: with several calls the dump shows the state after the last one, so what each argument sets is not separated; other argument values, and when within the frame the change is written, are not measured.
+//? With a texture table given to slInitSystem, the probe stopped inside slDispSprite4P as in slDispSpriteHV's case; not found yet.
 //? The case drew with a texture number while slInitSystem had no texture table (NULL): the sprite command's texture fields are not meaningful.
 
 ## `slDispSpriteHV`
@@ -33,7 +33,15 @@ Measured: native emulator, dump at frame 1200, the case in every frame (a sprite
 - returned (ret2): 00000000
 - returned (ret3): 00000001
 
-//? The measured record above is what is known: with several calls the dump shows the state after the last one, so what each argument sets is not separated; other argument values, and when within the frame the change is written, are not measured.
+Measured: round 2, one call per variant (each argument changed alone from the first call; the probe makes the call, then two frames pass; what is listed is what differs from the same program without the calls at that point):
+- `slDispSpriteHV(pos, &attr, 0)`: printed ret1=00000000
+- `slDispSpriteHV(pos, &attr, DEGtoANG(0.0))`: printed ret1=00000000
+- `slDispSpriteHV(pos, &attr, DEGtoANG(30.0))`: printed ret1=00000000
+- `slDispSpriteHV(pos, &attr, DEGtoANG(90.0))`: printed ret1=00000000
+- `slDispSpriteHV(pos, &attr, DEGtoANG(180.0))`: printed ret1=00000000
+- `slDispSpriteHV(pos, &attr, DEGtoANG(-45.0))`: printed ret1=00000000
+
+//? With a texture table given to slInitSystem (one 16 by 16 RGB texture), the probe stopped inside slDispSpriteHV: the master SH-2 stayed at 0x06000952 (the BIOS area) and the slave in SGL's slave loop. SaturnRingLib's sprite samples draw on the native with the same library, so the case's arguments are the suspect; not found yet.
 //? The case drew with a texture number while slInitSystem had no texture table (NULL): the sprite command's texture fields are not meaningful.
 
 ## `slSetSprite`
@@ -46,5 +54,19 @@ Measured: native emulator, dump at frame 1200, the case in every frame (a sprite
 - returned (ret2): 00000000
 - returned (ret3): 00000001
 
-//? The measured record above is what is known: with several calls the dump shows the state after the last one, so what each argument sets is not separated; other argument values, and when within the frame the change is written, are not measured.
+Puts the given VDP1 command in this frame's list: with a texture table given to slInitSystem, slSetSprite(a SPRITE with CMDPMOD 00A8, CMDSRCA 3550, CMDSIZE 0210, at (-40, 30), z 200) returned 1 and table 3 held a normal sprite command with those words as they were given (CMDCTRL 0000, CMDPMOD 00A8, CMDSRCA 3550, CMDSIZE 0210, CMDXA FFD8, CMDYA 001E).
+
+Measured: round 2, the case in every frame, against the same program loading the same texture without the call.
+
+Measured: round 2, one call per variant (each argument changed alone from the first call; the probe makes the call, then two frames pass; what is listed is what differs from the same program without the calls at that point):
+- `slSetSprite(&spr1, toFIXED(1.5))`: printed ret1=00000000
+- `slSetSprite(&spr1, toFIXED(0.0))`: printed ret1=00000000
+- `slSetSprite(&spr1, toFIXED(1.0))`: printed ret1=00000000
+- `slSetSprite(&spr1, toFIXED(-1.0))`: printed ret1=00000000
+- `slSetSprite(&spr1, toFIXED(0.5))`: printed ret1=00000000
+- `slSetSprite(&spr1, toFIXED(12.75))`: printed ret1=00000000
+- `slSetSprite(&spr1, toFIXED(-100.25))`: printed ret1=00000000
+- `slSetSprite(&spr1, toFIXED(1000.0))`: printed ret1=00000001
+
+//? Not measured: what the z argument changes (sorting against other commands); a SPRITE with other command types.
 //? The case drew with a texture number while slInitSystem had no texture table (NULL): the sprite command's texture fields are not meaningful.

@@ -24,7 +24,31 @@ Measured: native emulator, dump at frame 1200, against the same program with the
 - returned (ret3): 060066AC
 - wrote through its pointer (out3): 00001999FFFFCCCD00004CCC
 
-//? The measured record above is what is known: with several calls the dump shows the state after the last one, so what each argument sets is not separated; other argument values, and when within the frame the change is written, are not measured.
+Measured: round 2, one call per variant (each argument changed alone from the first call; the probe makes the call, then two frames pass; what is listed is what differs from the same program without the calls at that point):
+- `slCalcPoint(toFIXED(1.0), toFIXED(2.0), toFIXED(3.0), out)`: printed ret1=0600694C out1:000100000002000000030000 out2:000100000002000000030000 out3:000100000002000000030000
+- `slCalcPoint(toFIXED(0.0), toFIXED(2.0), toFIXED(3.0), out)`: printed ret1=0600694C out1:000000000002000000030000 out2:000000000002000000030000 out3:000000000002000000030000
+- `slCalcPoint(toFIXED(1.0), toFIXED(2.0), toFIXED(3.0), out)`: printed ret1=0600694C out1:000100000002000000030000 out2:000100000002000000030000 out3:000100000002000000030000
+- `slCalcPoint(toFIXED(-1.0), toFIXED(2.0), toFIXED(3.0), out)`: printed ret1=0600694C out1:FFFF00000002000000030000 out2:FFFF00000002000000030000 out3:FFFF00000002000000030000
+- `slCalcPoint(toFIXED(0.5), toFIXED(2.0), toFIXED(3.0), out)`: printed ret1=0600694C out1:000080000002000000030000 out2:000080000002000000030000 out3:000080000002000000030000
+- `slCalcPoint(toFIXED(12.75), toFIXED(2.0), toFIXED(3.0), out)`: printed ret1=0600694C out1:000CC0000002000000030000 out2:000CC0000002000000030000 out3:000CC0000002000000030000
+- `slCalcPoint(toFIXED(-100.25), toFIXED(2.0), toFIXED(3.0), out)`: printed ret1=0600694C out1:FF9BC0000002000000030000 out2:FF9BC0000002000000030000 out3:FF9BC0000002000000030000
+- `slCalcPoint(toFIXED(1000.0), toFIXED(2.0), toFIXED(3.0), out)`: printed ret1=0600694C out1:03E800000002000000030000 out2:03E800000002000000030000 out3:03E800000002000000030000
+- `slCalcPoint(toFIXED(1.0), toFIXED(0.0), toFIXED(3.0), out)`: printed ret1=0600694C out1:000100000000000000030000 out2:000100000000000000030000 out3:000100000000000000030000
+- `slCalcPoint(toFIXED(1.0), toFIXED(1.0), toFIXED(3.0), out)`: printed ret1=0600694C out1:000100000001000000030000 out2:000100000001000000030000 out3:000100000001000000030000
+- `slCalcPoint(toFIXED(1.0), toFIXED(-1.0), toFIXED(3.0), out)`: printed ret1=0600694C out1:00010000FFFF000000030000 out2:00010000FFFF000000030000 out3:00010000FFFF000000030000
+- `slCalcPoint(toFIXED(1.0), toFIXED(0.5), toFIXED(3.0), out)`: printed ret1=0600694C out1:000100000000800000030000 out2:000100000000800000030000 out3:000100000000800000030000
+- `slCalcPoint(toFIXED(1.0), toFIXED(12.75), toFIXED(3.0), out)`: printed ret1=0600694C out1:00010000000CC00000030000 out2:00010000000CC00000030000 out3:00010000000CC00000030000
+- `slCalcPoint(toFIXED(1.0), toFIXED(-100.25), toFIXED(3.0), out)`: printed ret1=0600694C out1:00010000FF9BC00000030000 out2:00010000FF9BC00000030000 out3:00010000FF9BC00000030000
+- `slCalcPoint(toFIXED(1.0), toFIXED(1000.0), toFIXED(3.0), out)`: printed ret1=0600694C out1:0001000003E8000000030000 out2:0001000003E8000000030000 out3:0001000003E8000000030000
+- `slCalcPoint(toFIXED(1.0), toFIXED(2.0), toFIXED(0.0), out)`: printed ret1=0600694C out1:000100000002000000000000 out2:000100000002000000000000 out3:000100000002000000000000
+- `slCalcPoint(toFIXED(1.0), toFIXED(2.0), toFIXED(1.0), out)`: printed ret1=0600694C out1:000100000002000000010000 out2:000100000002000000010000 out3:000100000002000000010000
+- `slCalcPoint(toFIXED(1.0), toFIXED(2.0), toFIXED(-1.0), out)`: printed ret1=0600694C out1:0001000000020000FFFF0000 out2:0001000000020000FFFF0000 out3:0001000000020000FFFF0000
+- `slCalcPoint(toFIXED(1.0), toFIXED(2.0), toFIXED(0.5), out)`: printed ret1=0600694C out1:000100000002000000008000 out2:000100000002000000008000 out3:000100000002000000008000
+- `slCalcPoint(toFIXED(1.0), toFIXED(2.0), toFIXED(12.75), out)`: printed ret1=0600694C out1:0001000000020000000CC000 out2:0001000000020000000CC000 out3:0001000000020000000CC000
+- `slCalcPoint(toFIXED(1.0), toFIXED(2.0), toFIXED(-100.25), out)`: printed ret1=0600694C out1:0001000000020000FF9BC000 out2:0001000000020000FF9BC000 out3:0001000000020000FF9BC000
+- `slCalcPoint(toFIXED(1.0), toFIXED(2.0), toFIXED(1000.0), out)`: printed ret1=0600694C out1:000100000002000003E80000 out2:000100000002000003E80000 out3:000100000002000003E80000
+
+//? Not measured: values outside the sweep, and arguments swept together.
 
 ## `slCalcVector`
 
@@ -45,7 +69,17 @@ Measured: native emulator, dump at frame 1200, against the same program with the
 - returned (ret1): FFFFFFFF
 - returned (ret2): FFFFFFFF
 
-//? The measured record above is what is known: with several calls the dump shows the state after the last one, so what each argument sets is not separated; other argument values, and when within the frame the change is written, are not measured.
+Measured: round 2, one call per variant (each argument changed alone from the first call; the probe makes the call, then two frames pass; what is listed is what differs from the same program without the calls at that point):
+- `slCheckOnScreen(&x, toFIXED(2.0))`: printed ret1=FFFFFFFF ret2=FFFFFFFF
+- `slCheckOnScreen(&x, toFIXED(0.0))`: printed ret1=FFFFFFFF ret2=FFFFFFFF
+- `slCheckOnScreen(&x, toFIXED(1.0))`: printed ret1=FFFFFFFF ret2=FFFFFFFF
+- `slCheckOnScreen(&x, toFIXED(-1.0))`: printed ret1=FFFFFFFF ret2=FFFFFFFF
+- `slCheckOnScreen(&x, toFIXED(0.5))`: printed ret1=FFFFFFFF ret2=FFFFFFFF
+- `slCheckOnScreen(&x, toFIXED(12.75))`: printed ret1=FFFFFFFF ret2=FFFFFFFF
+- `slCheckOnScreen(&x, toFIXED(-100.25))`: printed ret1=FFFFFFFF ret2=FFFFFFFF
+- `slCheckOnScreen(&x, toFIXED(1000.0))`: printed ret1=FFFFFFFF ret2=FFFFFFFF
+
+//? Not measured: values outside the sweep, and arguments swept together.
 
 ## `slConvert3Dto2DFX`
 
@@ -99,6 +133,15 @@ slLookAt overwrote the current matrix with a view transform built from the camer
 Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slLookAt(cam, tgt, DEGtoANG(0.0))`.
 - wrote the matrix (out1), rows as 16.16 fixed point: 0.8944 0.0000 0.4472; 0.0000 1.0000 0.0000; -0.4472 0.0000 0.8944; -44.7205 0.0000 89.4424 (hex 0000E4F9000000000000727C000000000001000000000000FFFF8D84000000000000E4F9FFD347900000000000597144)
 
+Measured: round 2, one call per variant (each argument changed alone from the first call; the probe makes the call, then two frames pass; what is listed is what differs from the same program without the calls at that point):
+- `slLookAt(cam, tgt, DEGtoANG(0.0))`: printed the matrix 0.8944 0.0000 0.4472; 0.0000 1.0000 0.0000; -0.4472 0.0000 0.8944; -44.7205 0.0000 89.4424
+- `slLookAt(cam, tgt, DEGtoANG(0.0))`: printed the matrix 0.8944 0.0000 0.4472; 0.0000 1.0000 0.0000; -0.4472 0.0000 0.8944; -44.7205 0.0000 89.4424
+- `slLookAt(cam, tgt, DEGtoANG(30.0))`: printed the matrix 0.7746 0.4471 0.4472; -0.4999 0.8661 0.0000; -0.3873 -0.2236 0.8944; -38.7329 -22.3557 89.4424
+- `slLookAt(cam, tgt, DEGtoANG(90.0))`: printed the matrix 0.0000 0.8944 0.4472; -1.0000 0.0000 0.0000; 0.0000 -0.4472 0.8944; 0.0000 -44.7205 89.4424
+- `slLookAt(cam, tgt, DEGtoANG(180.0))`: printed the matrix -0.8944 0.0002 0.4472; -0.0002 -1.0000 0.0000; 0.4472 -0.0001 0.8944; 44.7189 -0.0092 89.4424
+- `slLookAt(cam, tgt, DEGtoANG(-45.0))`: printed the matrix 0.6326 -0.6324 0.4472; 0.7071 0.7072 0.0000; -0.3163 0.3162 0.8944; -31.6284 31.6208 89.4424
+
+//? Not measured: values outside the sweep, and arguments swept together.
 //? Not shown: how the basis and translation change with a non-zero up angle or different camera/target coordinates; whether slUnitMatrix reset the matrix before slLookAt or if slLookAt replaces the matrix unconditionally.
 
 ## `slMultiMatrix`
@@ -153,6 +196,36 @@ Multiplies the current matrix by a rotation about an axis given as a vector: wit
 Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slRotAX(toFIXED(0.0), toFIXED(0.0), toFIXED(1.0), DEGtoANG(30.0))`.
 - wrote the matrix (out1), rows as 16.16 fixed point: 0.8661 0.4999 0.0000; -0.4999 0.8661 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000 (hex 0000DDB800007FF800000000FFFF80080000DDB800000000000000000000000000010000000000000000000000000000)
 
+Measured: round 2, one call per variant (each argument changed alone from the first call; the probe makes the call, then two frames pass; what is listed is what differs from the same program without the calls at that point):
+- `slRotAX(toFIXED(0.0), toFIXED(0.0), toFIXED(1.0), DEGtoANG(30.0))`: printed the matrix 0.8661 0.4999 0.0000; -0.4999 0.8661 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000
+- `slRotAX(toFIXED(0.0), toFIXED(0.0), toFIXED(1.0), DEGtoANG(30.0))`: printed the matrix 0.8661 0.4999 0.0000; -0.4999 0.8661 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000
+- `slRotAX(toFIXED(1.0), toFIXED(0.0), toFIXED(1.0), DEGtoANG(30.0))`: printed the matrix 1.0000 0.4999 0.1339; -0.4999 0.8661 0.4999; 0.1339 -0.4999 1.0000; 0.0000 0.0000 0.0000
+- `slRotAX(toFIXED(-1.0), toFIXED(0.0), toFIXED(1.0), DEGtoANG(30.0))`: printed the matrix 1.0000 0.4999 -0.1339; -0.4999 0.8661 -0.4999; -0.1339 0.4999 1.0000; 0.0000 0.0000 0.0000
+- `slRotAX(toFIXED(0.5), toFIXED(0.0), toFIXED(1.0), DEGtoANG(30.0))`: printed the matrix 0.8996 0.4999 0.0670; -0.4999 0.8661 0.2499; 0.0670 -0.2499 1.0000; 0.0000 0.0000 0.0000
+- `slRotAX(toFIXED(12.75), toFIXED(0.0), toFIXED(1.0), DEGtoANG(30.0))`: printed the matrix 22.6350 0.4999 1.7074; -0.4999 0.8661 6.3734; 1.7074 -6.3734 1.0000; 0.0000 0.0000 0.0000
+- `slRotAX(toFIXED(-100.25), toFIXED(0.0), toFIXED(1.0), DEGtoANG(30.0))`: printed the matrix 1346.6813 0.4999 -13.4246; -0.4999 0.8661 -50.1128; -13.4246 50.1128 1.0000; 0.0000 0.0000 0.0000
+- `slRotAX(toFIXED(1000.0), toFIXED(0.0), toFIXED(1.0), DEGtoANG(30.0))`: printed the matrix 2839.9989 0.4999 133.9111; -0.4999 0.8661 499.8779; 133.9111 -499.8779 1.0000; 0.0000 0.0000 0.0000
+- `slRotAX(toFIXED(0.0), toFIXED(0.0), toFIXED(1.0), DEGtoANG(30.0))`: printed the matrix 0.8661 0.4999 0.0000; -0.4999 0.8661 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000
+- `slRotAX(toFIXED(0.0), toFIXED(1.0), toFIXED(1.0), DEGtoANG(30.0))`: printed the matrix 0.8661 0.4999 -0.4999; -0.4999 1.0000 0.1339; 0.4999 0.1339 1.0000; 0.0000 0.0000 0.0000
+- `slRotAX(toFIXED(0.0), toFIXED(-1.0), toFIXED(1.0), DEGtoANG(30.0))`: printed the matrix 0.8661 0.4999 0.4999; -0.4999 1.0000 -0.1339; -0.4999 -0.1339 1.0000; 0.0000 0.0000 0.0000
+- `slRotAX(toFIXED(0.0), toFIXED(0.5), toFIXED(1.0), DEGtoANG(30.0))`: printed the matrix 0.8661 0.4999 -0.2499; -0.4999 0.8996 0.0670; 0.2499 0.0670 1.0000; 0.0000 0.0000 0.0000
+- `slRotAX(toFIXED(0.0), toFIXED(12.75), toFIXED(1.0), DEGtoANG(30.0))`: printed the matrix 0.8661 0.4999 -6.3734; -0.4999 22.6350 1.7074; 6.3734 1.7074 1.0000; 0.0000 0.0000 0.0000
+- `slRotAX(toFIXED(0.0), toFIXED(-100.25), toFIXED(1.0), DEGtoANG(30.0))`: printed the matrix 0.8661 0.4999 50.1128; -0.4999 1346.6813 -13.4246; -50.1128 -13.4246 1.0000; 0.0000 0.0000 0.0000
+- `slRotAX(toFIXED(0.0), toFIXED(1000.0), toFIXED(1.0), DEGtoANG(30.0))`: printed the matrix 0.8661 0.4999 -499.8779; -0.4999 2839.9989 133.9111; 499.8779 133.9111 1.0000; 0.0000 0.0000 0.0000
+- `slRotAX(toFIXED(0.0), toFIXED(0.0), toFIXED(0.0), DEGtoANG(30.0))`: printed the matrix 0.8661 0.0000 0.0000; 0.0000 0.8661 0.0000; 0.0000 0.0000 0.8661; 0.0000 0.0000 0.0000
+- `slRotAX(toFIXED(0.0), toFIXED(0.0), toFIXED(1.0), DEGtoANG(30.0))`: printed the matrix 0.8661 0.4999 0.0000; -0.4999 0.8661 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000
+- `slRotAX(toFIXED(0.0), toFIXED(0.0), toFIXED(-1.0), DEGtoANG(30.0))`: printed the matrix 0.8661 -0.4999 0.0000; 0.4999 0.8661 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000
+- `slRotAX(toFIXED(0.0), toFIXED(0.0), toFIXED(0.5), DEGtoANG(30.0))`: printed the matrix 0.8661 0.2499 0.0000; -0.2499 0.8661 0.0000; 0.0000 0.0000 0.8996; 0.0000 0.0000 0.0000
+- `slRotAX(toFIXED(0.0), toFIXED(0.0), toFIXED(12.75), DEGtoANG(30.0))`: printed the matrix 0.8661 6.3734 0.0000; -6.3734 0.8661 0.0000; 0.0000 0.0000 22.6350; 0.0000 0.0000 0.0000
+- `slRotAX(toFIXED(0.0), toFIXED(0.0), toFIXED(-100.25), DEGtoANG(30.0))`: printed the matrix 0.8661 -50.1128 0.0000; 50.1128 0.8661 0.0000; 0.0000 0.0000 1346.6813; 0.0000 0.0000 0.0000
+- `slRotAX(toFIXED(0.0), toFIXED(0.0), toFIXED(1000.0), DEGtoANG(30.0))`: printed the matrix 0.8661 499.8779 0.0000; -499.8779 0.8661 0.0000; 0.0000 0.0000 2271.9989; 0.0000 0.0000 0.0000
+- `slRotAX(toFIXED(0.0), toFIXED(0.0), toFIXED(1.0), DEGtoANG(0.0))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 1.0000 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000
+- `slRotAX(toFIXED(0.0), toFIXED(0.0), toFIXED(1.0), DEGtoANG(30.0))`: printed the matrix 0.8661 0.4999 0.0000; -0.4999 0.8661 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000
+- `slRotAX(toFIXED(0.0), toFIXED(0.0), toFIXED(1.0), DEGtoANG(90.0))`: printed the matrix 0.0000 1.0000 0.0000; -1.0000 0.0000 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000
+- `slRotAX(toFIXED(0.0), toFIXED(0.0), toFIXED(1.0), DEGtoANG(180.0))`: printed the matrix -1.0000 0.0002 0.0000; -0.0002 -1.0000 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000
+- `slRotAX(toFIXED(0.0), toFIXED(0.0), toFIXED(1.0), DEGtoANG(-45.0))`: printed the matrix 0.7072 -0.7071 0.0000; 0.7071 0.7072 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000
+
+//? Not measured: values outside the sweep, and arguments swept together.
 //? Not measured: an axis that is not one of X, Y or Z; an axis that is not of length 1.
 
 ## `slRotX`
@@ -164,6 +237,15 @@ Multiplies the current matrix by a 30-degree rotation about the X axis: row 1 st
 Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slRotX(DEGtoANG(30.0))`.
 - wrote the matrix (out1), rows as 16.16 fixed point: 1.0000 0.0000 0.0000; 0.0000 0.8661 0.4999; 0.0000 -0.4999 0.8661; 0.0000 0.0000 0.0000 (hex 000100000000000000000000000000000000DDB800007FF800000000FFFF80080000DDB8000000000000000000000000)
 
+Measured: round 2, one call per variant (each argument changed alone from the first call; the probe makes the call, then two frames pass; what is listed is what differs from the same program without the calls at that point):
+- `slRotX(DEGtoANG(30.0))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 0.8661 0.4999; 0.0000 -0.4999 0.8661; 0.0000 0.0000 0.0000
+- `slRotX(DEGtoANG(0.0))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 1.0000 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000
+- `slRotX(DEGtoANG(30.0))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 0.8661 0.4999; 0.0000 -0.4999 0.8661; 0.0000 0.0000 0.0000
+- `slRotX(DEGtoANG(90.0))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 0.0000 1.0000; 0.0000 -1.0000 0.0000; 0.0000 0.0000 0.0000
+- `slRotX(DEGtoANG(180.0))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 -1.0000 0.0002; 0.0000 -0.0002 -1.0000; 0.0000 0.0000 0.0000
+- `slRotX(DEGtoANG(-45.0))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 0.7072 -0.7071; 0.0000 0.7071 0.7072; 0.0000 0.0000 0.0000
+
+//? Not measured: values outside the sweep, and arguments swept together.
 //? Not shown: the effect of slUnitMatrix or slPushMatrix, other angle values, or whether the rotation is pre-multiplied or post-multiplied.
 
 ## `slRotXSC`
@@ -175,6 +257,24 @@ Multiplies the current matrix by a rotation about the X axis, with the sine argu
 Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: .
 - wrote the matrix (out1), rows as 16.16 fixed point: 1.0000 0.0000 0.0000; 0.0000 0.8661 0.4999; 0.0000 -0.4999 0.8661; 0.0000 0.0000 0.0000 (hex 000100000000000000000000000000000000DDB800007FF800000000FFFF80080000DDB8000000000000000000000000)
 
+Measured: round 2, one call per variant (each argument changed alone from the first call; the probe makes the call, then two frames pass; what is listed is what differs from the same program without the calls at that point):
+- `slRotXSC(slSin(DEGtoANG(30.0)), slCos(DEGtoANG(30.0)))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 0.8661 0.4999; 0.0000 -0.4999 0.8661; 0.0000 0.0000 0.0000
+- `slRotXSC(toFIXED(0.0), slCos(DEGtoANG(30.0)))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 0.8661 0.0000; 0.0000 0.0000 0.8661; 0.0000 0.0000 0.0000
+- `slRotXSC(toFIXED(1.0), slCos(DEGtoANG(30.0)))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 0.8661 1.0000; 0.0000 -1.0000 0.8661; 0.0000 0.0000 0.0000
+- `slRotXSC(toFIXED(-1.0), slCos(DEGtoANG(30.0)))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 0.8661 -1.0000; 0.0000 1.0000 0.8661; 0.0000 0.0000 0.0000
+- `slRotXSC(toFIXED(0.5), slCos(DEGtoANG(30.0)))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 0.8661 0.5000; 0.0000 -0.5000 0.8661; 0.0000 0.0000 0.0000
+- `slRotXSC(toFIXED(12.75), slCos(DEGtoANG(30.0)))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 0.8661 12.7500; 0.0000 -12.7500 0.8661; 0.0000 0.0000 0.0000
+- `slRotXSC(toFIXED(-100.25), slCos(DEGtoANG(30.0)))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 0.8661 -100.2500; 0.0000 100.2500 0.8661; 0.0000 0.0000 0.0000
+- `slRotXSC(toFIXED(1000.0), slCos(DEGtoANG(30.0)))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 0.8661 1000.0000; 0.0000 -1000.0000 0.8661; 0.0000 0.0000 0.0000
+- `slRotXSC(slSin(DEGtoANG(30.0)), toFIXED(0.0))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 0.0000 0.4999; 0.0000 -0.4999 0.0000; 0.0000 0.0000 0.0000
+- `slRotXSC(slSin(DEGtoANG(30.0)), toFIXED(1.0))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 1.0000 0.4999; 0.0000 -0.4999 1.0000; 0.0000 0.0000 0.0000
+- `slRotXSC(slSin(DEGtoANG(30.0)), toFIXED(-1.0))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 -1.0000 0.4999; 0.0000 -0.4999 -1.0000; 0.0000 0.0000 0.0000
+- `slRotXSC(slSin(DEGtoANG(30.0)), toFIXED(0.5))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 0.5000 0.4999; 0.0000 -0.4999 0.5000; 0.0000 0.0000 0.0000
+- `slRotXSC(slSin(DEGtoANG(30.0)), toFIXED(12.75))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 12.7500 0.4999; 0.0000 -0.4999 12.7500; 0.0000 0.0000 0.0000
+- `slRotXSC(slSin(DEGtoANG(30.0)), toFIXED(-100.25))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 -100.2500 0.4999; 0.0000 -0.4999 -100.2500; 0.0000 0.0000 0.0000
+- `slRotXSC(slSin(DEGtoANG(30.0)), toFIXED(1000.0))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 1000.0000 0.4999; 0.0000 -0.4999 1000.0000; 0.0000 0.0000 0.0000
+
+//? Not measured: values outside the sweep, and arguments swept together.
 //? Not shown: the effect of other rotation angles, whether the multiplication is left or right, or how the result differs if the current matrix is not the identity.
 
 ## `slRotY`
@@ -186,6 +286,15 @@ slRotY(DEGtoANG(30.0)) multiplies the current matrix by a Y-axis rotation, produ
 Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slRotY(DEGtoANG(30.0))`.
 - wrote the matrix (out1), rows as 16.16 fixed point: 0.8661 0.0000 -0.4999; 0.0000 1.0000 0.0000; 0.4999 0.0000 0.8661; 0.0000 0.0000 0.0000 (hex 0000DDB800000000FFFF800800000000000100000000000000007FF8000000000000DDB8000000000000000000000000)
 
+Measured: round 2, one call per variant (each argument changed alone from the first call; the probe makes the call, then two frames pass; what is listed is what differs from the same program without the calls at that point):
+- `slRotY(DEGtoANG(30.0))`: printed the matrix 0.8661 0.0000 -0.4999; 0.0000 1.0000 0.0000; 0.4999 0.0000 0.8661; 0.0000 0.0000 0.0000
+- `slRotY(DEGtoANG(0.0))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 1.0000 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000
+- `slRotY(DEGtoANG(30.0))`: printed the matrix 0.8661 0.0000 -0.4999; 0.0000 1.0000 0.0000; 0.4999 0.0000 0.8661; 0.0000 0.0000 0.0000
+- `slRotY(DEGtoANG(90.0))`: printed the matrix 0.0000 0.0000 -1.0000; 0.0000 1.0000 0.0000; 1.0000 0.0000 0.0000; 0.0000 0.0000 0.0000
+- `slRotY(DEGtoANG(180.0))`: printed the matrix -1.0000 0.0000 -0.0002; 0.0000 1.0000 0.0000; 0.0002 0.0000 -1.0000; 0.0000 0.0000 0.0000
+- `slRotY(DEGtoANG(-45.0))`: printed the matrix 0.7072 0.0000 0.7071; 0.0000 1.0000 0.0000; -0.7071 0.0000 0.7072; 0.0000 0.0000 0.0000
+
+//? Not measured: values outside the sweep, and arguments swept together.
 //? Not shown: the effect of slPushMatrix, slUnitMatrix, or slGetMatrix on the final state; whether the matrix is updated in-place or returned; the exact timing of the write within the frame.
 
 ## `slRotYSC`
@@ -197,6 +306,24 @@ Multiplies the current matrix by a rotation about Y given as its sine and cosine
 Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: .
 - wrote the matrix (out1), rows as 16.16 fixed point: 0.8661 0.0000 -0.4999; 0.0000 1.0000 0.0000; 0.4999 0.0000 0.8661; 0.0000 0.0000 0.0000 (hex 0000DDB800000000FFFF800800000000000100000000000000007FF8000000000000DDB8000000000000000000000000)
 
+Measured: round 2, one call per variant (each argument changed alone from the first call; the probe makes the call, then two frames pass; what is listed is what differs from the same program without the calls at that point):
+- `slRotYSC(slSin(DEGtoANG(30.0)), slCos(DEGtoANG(30.0)))`: printed the matrix 0.8661 0.0000 -0.4999; 0.0000 1.0000 0.0000; 0.4999 0.0000 0.8661; 0.0000 0.0000 0.0000
+- `slRotYSC(toFIXED(0.0), slCos(DEGtoANG(30.0)))`: printed the matrix 0.8661 0.0000 0.0000; 0.0000 1.0000 0.0000; 0.0000 0.0000 0.8661; 0.0000 0.0000 0.0000
+- `slRotYSC(toFIXED(1.0), slCos(DEGtoANG(30.0)))`: printed the matrix 0.8661 0.0000 -1.0000; 0.0000 1.0000 0.0000; 1.0000 0.0000 0.8661; 0.0000 0.0000 0.0000
+- `slRotYSC(toFIXED(-1.0), slCos(DEGtoANG(30.0)))`: printed the matrix 0.8661 0.0000 1.0000; 0.0000 1.0000 0.0000; -1.0000 0.0000 0.8661; 0.0000 0.0000 0.0000
+- `slRotYSC(toFIXED(0.5), slCos(DEGtoANG(30.0)))`: printed the matrix 0.8661 0.0000 -0.5000; 0.0000 1.0000 0.0000; 0.5000 0.0000 0.8661; 0.0000 0.0000 0.0000
+- `slRotYSC(toFIXED(12.75), slCos(DEGtoANG(30.0)))`: printed the matrix 0.8661 0.0000 -12.7500; 0.0000 1.0000 0.0000; 12.7500 0.0000 0.8661; 0.0000 0.0000 0.0000
+- `slRotYSC(toFIXED(-100.25), slCos(DEGtoANG(30.0)))`: printed the matrix 0.8661 0.0000 100.2500; 0.0000 1.0000 0.0000; -100.2500 0.0000 0.8661; 0.0000 0.0000 0.0000
+- `slRotYSC(toFIXED(1000.0), slCos(DEGtoANG(30.0)))`: printed the matrix 0.8661 0.0000 -1000.0000; 0.0000 1.0000 0.0000; 1000.0000 0.0000 0.8661; 0.0000 0.0000 0.0000
+- `slRotYSC(slSin(DEGtoANG(30.0)), toFIXED(0.0))`: printed the matrix 0.0000 0.0000 -0.4999; 0.0000 1.0000 0.0000; 0.4999 0.0000 0.0000; 0.0000 0.0000 0.0000
+- `slRotYSC(slSin(DEGtoANG(30.0)), toFIXED(1.0))`: printed the matrix 1.0000 0.0000 -0.4999; 0.0000 1.0000 0.0000; 0.4999 0.0000 1.0000; 0.0000 0.0000 0.0000
+- `slRotYSC(slSin(DEGtoANG(30.0)), toFIXED(-1.0))`: printed the matrix -1.0000 0.0000 -0.4999; 0.0000 1.0000 0.0000; 0.4999 0.0000 -1.0000; 0.0000 0.0000 0.0000
+- `slRotYSC(slSin(DEGtoANG(30.0)), toFIXED(0.5))`: printed the matrix 0.5000 0.0000 -0.4999; 0.0000 1.0000 0.0000; 0.4999 0.0000 0.5000; 0.0000 0.0000 0.0000
+- `slRotYSC(slSin(DEGtoANG(30.0)), toFIXED(12.75))`: printed the matrix 12.7500 0.0000 -0.4999; 0.0000 1.0000 0.0000; 0.4999 0.0000 12.7500; 0.0000 0.0000 0.0000
+- `slRotYSC(slSin(DEGtoANG(30.0)), toFIXED(-100.25))`: printed the matrix -100.2500 0.0000 -0.4999; 0.0000 1.0000 0.0000; 0.4999 0.0000 -100.2500; 0.0000 0.0000 0.0000
+- `slRotYSC(slSin(DEGtoANG(30.0)), toFIXED(1000.0))`: printed the matrix 1000.0000 0.0000 -0.4999; 0.0000 1.0000 0.0000; 0.4999 0.0000 1000.0000; 0.0000 0.0000 0.0000
+
+//? Not measured: values outside the sweep, and arguments swept together.
 //? Not measured: a sine and cosine that are not of one angle.
 
 ## `slRotZ`
@@ -208,6 +335,15 @@ slRotZ(DEGtoANG(30.0)) multiplies the current matrix by a Z-rotation: the result
 Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slRotZ(DEGtoANG(30.0))`.
 - wrote the matrix (out1), rows as 16.16 fixed point: 0.8661 0.4999 0.0000; -0.4999 0.8661 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000 (hex 0000DDB800007FF800000000FFFF80080000DDB800000000000000000000000000010000000000000000000000000000)
 
+Measured: round 2, one call per variant (each argument changed alone from the first call; the probe makes the call, then two frames pass; what is listed is what differs from the same program without the calls at that point):
+- `slRotZ(DEGtoANG(30.0))`: printed the matrix 0.8661 0.4999 0.0000; -0.4999 0.8661 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000
+- `slRotZ(DEGtoANG(0.0))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 1.0000 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000
+- `slRotZ(DEGtoANG(30.0))`: printed the matrix 0.8661 0.4999 0.0000; -0.4999 0.8661 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000
+- `slRotZ(DEGtoANG(90.0))`: printed the matrix 0.0000 1.0000 0.0000; -1.0000 0.0000 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000
+- `slRotZ(DEGtoANG(180.0))`: printed the matrix -1.0000 0.0002 0.0000; -0.0002 -1.0000 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000
+- `slRotZ(DEGtoANG(-45.0))`: printed the matrix 0.7072 -0.7071 0.0000; 0.7071 0.7072 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000
+
+//? Not measured: values outside the sweep, and arguments swept together.
 //? Not shown: the effect of other angles, the state of the matrix before the call (assumed identity here), or the internal representation of ANGLE.
 
 ## `slRotZSC`
@@ -219,6 +355,24 @@ Applies a 30-degree rotation about the Z axis to the current matrix: row 1 is 0.
 Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: .
 - wrote the matrix (out1), rows as 16.16 fixed point: 0.8661 0.4999 0.0000; -0.4999 0.8661 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000 (hex 0000DDB800007FF800000000FFFF80080000DDB800000000000000000000000000010000000000000000000000000000)
 
+Measured: round 2, one call per variant (each argument changed alone from the first call; the probe makes the call, then two frames pass; what is listed is what differs from the same program without the calls at that point):
+- `slRotZSC(slSin(DEGtoANG(30.0)), slCos(DEGtoANG(30.0)))`: printed the matrix 0.8661 0.4999 0.0000; -0.4999 0.8661 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000
+- `slRotZSC(toFIXED(0.0), slCos(DEGtoANG(30.0)))`: printed the matrix 0.8661 0.0000 0.0000; 0.0000 0.8661 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000
+- `slRotZSC(toFIXED(1.0), slCos(DEGtoANG(30.0)))`: printed the matrix 0.8661 1.0000 0.0000; -1.0000 0.8661 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000
+- `slRotZSC(toFIXED(-1.0), slCos(DEGtoANG(30.0)))`: printed the matrix 0.8661 -1.0000 0.0000; 1.0000 0.8661 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000
+- `slRotZSC(toFIXED(0.5), slCos(DEGtoANG(30.0)))`: printed the matrix 0.8661 0.5000 0.0000; -0.5000 0.8661 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000
+- `slRotZSC(toFIXED(12.75), slCos(DEGtoANG(30.0)))`: printed the matrix 0.8661 12.7500 0.0000; -12.7500 0.8661 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000
+- `slRotZSC(toFIXED(-100.25), slCos(DEGtoANG(30.0)))`: printed the matrix 0.8661 -100.2500 0.0000; 100.2500 0.8661 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000
+- `slRotZSC(toFIXED(1000.0), slCos(DEGtoANG(30.0)))`: printed the matrix 0.8661 1000.0000 0.0000; -1000.0000 0.8661 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000
+- `slRotZSC(slSin(DEGtoANG(30.0)), toFIXED(0.0))`: printed the matrix 0.0000 0.4999 0.0000; -0.4999 0.0000 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000
+- `slRotZSC(slSin(DEGtoANG(30.0)), toFIXED(1.0))`: printed the matrix 1.0000 0.4999 0.0000; -0.4999 1.0000 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000
+- `slRotZSC(slSin(DEGtoANG(30.0)), toFIXED(-1.0))`: printed the matrix -1.0000 0.4999 0.0000; -0.4999 -1.0000 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000
+- `slRotZSC(slSin(DEGtoANG(30.0)), toFIXED(0.5))`: printed the matrix 0.5000 0.4999 0.0000; -0.4999 0.5000 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000
+- `slRotZSC(slSin(DEGtoANG(30.0)), toFIXED(12.75))`: printed the matrix 12.7500 0.4999 0.0000; -0.4999 12.7500 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000
+- `slRotZSC(slSin(DEGtoANG(30.0)), toFIXED(-100.25))`: printed the matrix -100.2500 0.4999 0.0000; -0.4999 -100.2500 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000
+- `slRotZSC(slSin(DEGtoANG(30.0)), toFIXED(1000.0))`: printed the matrix 1000.0000 0.4999 0.0000; -0.4999 1000.0000 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000
+
+//? Not measured: values outside the sweep, and arguments swept together.
 //? Not shown: the effect of slPushMatrix, slUnitMatrix, slGetMatrix, or slPopMatrix individually; other rotation angles; whether the rotation is pre-multiplied or post-multiplied relative to existing matrix state.
 
 ## `slScale`
@@ -230,6 +384,31 @@ Multiplies the current matrix by a diagonal scale matrix on the right, setting t
 Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slScale(toFIXED(2.0), toFIXED(0.5), toFIXED(3.0))`.
 - wrote the matrix (out1), rows as 16.16 fixed point: 2.0000 0.0000 0.0000; 0.0000 0.5000 0.0000; 0.0000 0.0000 3.0000; 0.0000 0.0000 0.0000 (hex 000200000000000000000000000000000000800000000000000000000000000000030000000000000000000000000000)
 
+Measured: round 2, one call per variant (each argument changed alone from the first call; the probe makes the call, then two frames pass; what is listed is what differs from the same program without the calls at that point):
+- `slScale(toFIXED(2.0), toFIXED(0.5), toFIXED(3.0))`: printed the matrix 2.0000 0.0000 0.0000; 0.0000 0.5000 0.0000; 0.0000 0.0000 3.0000; 0.0000 0.0000 0.0000
+- `slScale(toFIXED(0.0), toFIXED(0.5), toFIXED(3.0))`: printed the matrix 0.0000 0.0000 0.0000; 0.0000 0.5000 0.0000; 0.0000 0.0000 3.0000; 0.0000 0.0000 0.0000
+- `slScale(toFIXED(1.0), toFIXED(0.5), toFIXED(3.0))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 0.5000 0.0000; 0.0000 0.0000 3.0000; 0.0000 0.0000 0.0000
+- `slScale(toFIXED(-1.0), toFIXED(0.5), toFIXED(3.0))`: printed the matrix -1.0000 0.0000 0.0000; 0.0000 0.5000 0.0000; 0.0000 0.0000 3.0000; 0.0000 0.0000 0.0000
+- `slScale(toFIXED(0.5), toFIXED(0.5), toFIXED(3.0))`: printed the matrix 0.5000 0.0000 0.0000; 0.0000 0.5000 0.0000; 0.0000 0.0000 3.0000; 0.0000 0.0000 0.0000
+- `slScale(toFIXED(12.75), toFIXED(0.5), toFIXED(3.0))`: printed the matrix 12.7500 0.0000 0.0000; 0.0000 0.5000 0.0000; 0.0000 0.0000 3.0000; 0.0000 0.0000 0.0000
+- `slScale(toFIXED(-100.25), toFIXED(0.5), toFIXED(3.0))`: printed the matrix -100.2500 0.0000 0.0000; 0.0000 0.5000 0.0000; 0.0000 0.0000 3.0000; 0.0000 0.0000 0.0000
+- `slScale(toFIXED(1000.0), toFIXED(0.5), toFIXED(3.0))`: printed the matrix 1000.0000 0.0000 0.0000; 0.0000 0.5000 0.0000; 0.0000 0.0000 3.0000; 0.0000 0.0000 0.0000
+- `slScale(toFIXED(2.0), toFIXED(0.0), toFIXED(3.0))`: printed the matrix 2.0000 0.0000 0.0000; 0.0000 0.0000 0.0000; 0.0000 0.0000 3.0000; 0.0000 0.0000 0.0000
+- `slScale(toFIXED(2.0), toFIXED(1.0), toFIXED(3.0))`: printed the matrix 2.0000 0.0000 0.0000; 0.0000 1.0000 0.0000; 0.0000 0.0000 3.0000; 0.0000 0.0000 0.0000
+- `slScale(toFIXED(2.0), toFIXED(-1.0), toFIXED(3.0))`: printed the matrix 2.0000 0.0000 0.0000; 0.0000 -1.0000 0.0000; 0.0000 0.0000 3.0000; 0.0000 0.0000 0.0000
+- `slScale(toFIXED(2.0), toFIXED(0.5), toFIXED(3.0))`: printed the matrix 2.0000 0.0000 0.0000; 0.0000 0.5000 0.0000; 0.0000 0.0000 3.0000; 0.0000 0.0000 0.0000
+- `slScale(toFIXED(2.0), toFIXED(12.75), toFIXED(3.0))`: printed the matrix 2.0000 0.0000 0.0000; 0.0000 12.7500 0.0000; 0.0000 0.0000 3.0000; 0.0000 0.0000 0.0000
+- `slScale(toFIXED(2.0), toFIXED(-100.25), toFIXED(3.0))`: printed the matrix 2.0000 0.0000 0.0000; 0.0000 -100.2500 0.0000; 0.0000 0.0000 3.0000; 0.0000 0.0000 0.0000
+- `slScale(toFIXED(2.0), toFIXED(1000.0), toFIXED(3.0))`: printed the matrix 2.0000 0.0000 0.0000; 0.0000 1000.0000 0.0000; 0.0000 0.0000 3.0000; 0.0000 0.0000 0.0000
+- `slScale(toFIXED(2.0), toFIXED(0.5), toFIXED(0.0))`: printed the matrix 2.0000 0.0000 0.0000; 0.0000 0.5000 0.0000; 0.0000 0.0000 0.0000; 0.0000 0.0000 0.0000
+- `slScale(toFIXED(2.0), toFIXED(0.5), toFIXED(1.0))`: printed the matrix 2.0000 0.0000 0.0000; 0.0000 0.5000 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000
+- `slScale(toFIXED(2.0), toFIXED(0.5), toFIXED(-1.0))`: printed the matrix 2.0000 0.0000 0.0000; 0.0000 0.5000 0.0000; 0.0000 0.0000 -1.0000; 0.0000 0.0000 0.0000
+- `slScale(toFIXED(2.0), toFIXED(0.5), toFIXED(0.5))`: printed the matrix 2.0000 0.0000 0.0000; 0.0000 0.5000 0.0000; 0.0000 0.0000 0.5000; 0.0000 0.0000 0.0000
+- `slScale(toFIXED(2.0), toFIXED(0.5), toFIXED(12.75))`: printed the matrix 2.0000 0.0000 0.0000; 0.0000 0.5000 0.0000; 0.0000 0.0000 12.7500; 0.0000 0.0000 0.0000
+- `slScale(toFIXED(2.0), toFIXED(0.5), toFIXED(-100.25))`: printed the matrix 2.0000 0.0000 0.0000; 0.0000 0.5000 0.0000; 0.0000 0.0000 -100.2500; 0.0000 0.0000 0.0000
+- `slScale(toFIXED(2.0), toFIXED(0.5), toFIXED(1000.0))`: printed the matrix 2.0000 0.0000 0.0000; 0.0000 0.5000 0.0000; 0.0000 0.0000 1000.0000; 0.0000 0.0000 0.0000
+
+//? Not measured: values outside the sweep, and arguments swept together.
 //? Not shown: the effect on a non-identity current matrix (the probe used the identity matrix); whether the scale is applied pre-multiply or post-multiply relative to existing rotations or translations.
 
 ## `slTranslate`
@@ -241,6 +420,31 @@ Sets the translation part of the current matrix: the fourth row holds the argume
 Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slTranslate(toFIXED(10.0), toFIXED(-4.0), toFIXED(3.5))`.
 - wrote the matrix (out1), rows as 16.16 fixed point: 1.0000 0.0000 0.0000; 0.0000 1.0000 0.0000; 0.0000 0.0000 1.0000; 10.0000 -4.0000 3.5000 (hex 000100000000000000000000000000000001000000000000000000000000000000010000000A0000FFFC000000038000)
 
+Measured: round 2, one call per variant (each argument changed alone from the first call; the probe makes the call, then two frames pass; what is listed is what differs from the same program without the calls at that point):
+- `slTranslate(toFIXED(10.0), toFIXED(-4.0), toFIXED(3.5))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 1.0000 0.0000; 0.0000 0.0000 1.0000; 10.0000 -4.0000 3.5000
+- `slTranslate(toFIXED(0.0), toFIXED(-4.0), toFIXED(3.5))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 1.0000 0.0000; 0.0000 0.0000 1.0000; 0.0000 -4.0000 3.5000
+- `slTranslate(toFIXED(1.0), toFIXED(-4.0), toFIXED(3.5))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 1.0000 0.0000; 0.0000 0.0000 1.0000; 1.0000 -4.0000 3.5000
+- `slTranslate(toFIXED(-1.0), toFIXED(-4.0), toFIXED(3.5))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 1.0000 0.0000; 0.0000 0.0000 1.0000; -1.0000 -4.0000 3.5000
+- `slTranslate(toFIXED(0.5), toFIXED(-4.0), toFIXED(3.5))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 1.0000 0.0000; 0.0000 0.0000 1.0000; 0.5000 -4.0000 3.5000
+- `slTranslate(toFIXED(12.75), toFIXED(-4.0), toFIXED(3.5))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 1.0000 0.0000; 0.0000 0.0000 1.0000; 12.7500 -4.0000 3.5000
+- `slTranslate(toFIXED(-100.25), toFIXED(-4.0), toFIXED(3.5))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 1.0000 0.0000; 0.0000 0.0000 1.0000; -100.2500 -4.0000 3.5000
+- `slTranslate(toFIXED(1000.0), toFIXED(-4.0), toFIXED(3.5))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 1.0000 0.0000; 0.0000 0.0000 1.0000; 1000.0000 -4.0000 3.5000
+- `slTranslate(toFIXED(10.0), toFIXED(0.0), toFIXED(3.5))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 1.0000 0.0000; 0.0000 0.0000 1.0000; 10.0000 0.0000 3.5000
+- `slTranslate(toFIXED(10.0), toFIXED(1.0), toFIXED(3.5))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 1.0000 0.0000; 0.0000 0.0000 1.0000; 10.0000 1.0000 3.5000
+- `slTranslate(toFIXED(10.0), toFIXED(-1.0), toFIXED(3.5))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 1.0000 0.0000; 0.0000 0.0000 1.0000; 10.0000 -1.0000 3.5000
+- `slTranslate(toFIXED(10.0), toFIXED(0.5), toFIXED(3.5))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 1.0000 0.0000; 0.0000 0.0000 1.0000; 10.0000 0.5000 3.5000
+- `slTranslate(toFIXED(10.0), toFIXED(12.75), toFIXED(3.5))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 1.0000 0.0000; 0.0000 0.0000 1.0000; 10.0000 12.7500 3.5000
+- `slTranslate(toFIXED(10.0), toFIXED(-100.25), toFIXED(3.5))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 1.0000 0.0000; 0.0000 0.0000 1.0000; 10.0000 -100.2500 3.5000
+- `slTranslate(toFIXED(10.0), toFIXED(1000.0), toFIXED(3.5))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 1.0000 0.0000; 0.0000 0.0000 1.0000; 10.0000 1000.0000 3.5000
+- `slTranslate(toFIXED(10.0), toFIXED(-4.0), toFIXED(0.0))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 1.0000 0.0000; 0.0000 0.0000 1.0000; 10.0000 -4.0000 0.0000
+- `slTranslate(toFIXED(10.0), toFIXED(-4.0), toFIXED(1.0))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 1.0000 0.0000; 0.0000 0.0000 1.0000; 10.0000 -4.0000 1.0000
+- `slTranslate(toFIXED(10.0), toFIXED(-4.0), toFIXED(-1.0))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 1.0000 0.0000; 0.0000 0.0000 1.0000; 10.0000 -4.0000 -1.0000
+- `slTranslate(toFIXED(10.0), toFIXED(-4.0), toFIXED(0.5))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 1.0000 0.0000; 0.0000 0.0000 1.0000; 10.0000 -4.0000 0.5000
+- `slTranslate(toFIXED(10.0), toFIXED(-4.0), toFIXED(12.75))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 1.0000 0.0000; 0.0000 0.0000 1.0000; 10.0000 -4.0000 12.7500
+- `slTranslate(toFIXED(10.0), toFIXED(-4.0), toFIXED(-100.25))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 1.0000 0.0000; 0.0000 0.0000 1.0000; 10.0000 -4.0000 -100.2500
+- `slTranslate(toFIXED(10.0), toFIXED(-4.0), toFIXED(1000.0))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 1.0000 0.0000; 0.0000 0.0000 1.0000; 10.0000 -4.0000 1000.0000
+
+//? Not measured: values outside the sweep, and arguments swept together.
 //? Not shown: whether the translation is added to an existing fourth row or replaces it, the effect of the earlier slUnitMatrix call, or the state of the matrix stack after slPopMatrix.
 
 ## `slTransposeMatrix`
