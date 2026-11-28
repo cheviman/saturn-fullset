@@ -28,7 +28,7 @@ we care about asks for it, and that becomes an issue.
 | types | 97 | 245 |
 | constants with a value | 144 | 939 |
 | macros described in words | 43 | 399 |
-| variables | 24 | 29 |
+| variables | 29 (24 the headers declare, 5 SaturnRingLib declares itself) | 29 |
 
 The source is SGL 3.02j and the SBL parts as SaturnRingLib carries them (its commit 796552f, 03-11-2026).
 SaturnRingLib edited those headers: its functions return `bool` and take `<stdint.h>` types where the
@@ -51,7 +51,10 @@ Sega's original headers was not checked: the original headers were not read.
     each with its behavior in one sentence.
   - `variables`: what the headers declare `extern`, and who defines it. `program`: the program
     defines it and the library reads it (SGL's work area: buffers, sizes, stacks). `library`: the
-    library defines it and the program reads it.
+    library defines it and the program reads it. Five have `header` null (#257): no Sega header
+    declares them, SaturnRingLib's own code does (`declared_in`), with its type; LIBSGL.A defines
+    each as an address only, so `size` is the gap to the next symbol and `library_address` that
+    address, and `module` names the file their behavior is in.
 - `sgl/<module>.md`: the behavior of each function, one section per function. Each section says
   what the function changes that a program or the hardware can see (registers, video memory, color
   memory, sound memory, the return value, what it writes through its pointers) and when (at the
@@ -61,7 +64,9 @@ Sega's original headers was not checked: the original headers were not read.
     `slInitSystem` and the frames leave, which every record is a difference against, for each
     resolution SaturnRingLib uses, and what one empty frame writes (#255), then what SGL's link
     expects of a program: the symbols, the memory map, what SGL's start does before `main`, where
-    the work area lands and what the IP changes (#260). `math.md`: the sine and cosine table the
+    the work area lands and what the IP changes (#260), then the five variables SaturnRingLib
+    declares itself, one section each: what slInitSystem leaves in them, what the frames change and
+    what writing them changes (#257). `math.md`: the sine and cosine table the
     rotations use, for every ANGLE (#256).
 - `sgl/records/<function>.txt`: measured pairs too many for a section, one line each, what went in and
   what came out in hex, for a function whose exact rule is not reached (#256: `slInversMatrix`,
@@ -173,5 +178,6 @@ machine.
 
 ## Checking it
 
-`py spec/check.py` checks that `interface.json` is well formed and that every function has its
-section in its module's file, measured or marked `//?`. It prints what is still open.
+`py spec/check.py` checks that `interface.json` is well formed, that every function has its
+section in its module's file, measured or marked `//?`, and that every variable with a `module` has
+its section there. It prints what is still open.
