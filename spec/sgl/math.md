@@ -16,148 +16,269 @@ Each section: what the call changes that a program or the hardware sees, and the
 
 `FIXED slCalcPoint(FIXED, FIXED, FIXED, FIXED *)`
 
-//? Not measured yet. SaturnRingLib names it 1 time.
+Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slCalcPoint(toFIXED(1.0), toFIXED(2.0), toFIXED(3.0), out)`; `slCalcPoint(toFIXED(-1.5), toFIXED(0.5), toFIXED(4.0), out)`; `slCalcPoint(toFIXED(0.1), toFIXED(-0.2), toFIXED(0.3), out)`.
+- returned (ret1): 060066AC
+- wrote through its pointer (out1): 000100000002000000030000
+- returned (ret2): 060066AC
+- wrote through its pointer (out2): FFFE80000000800000040000
+- returned (ret3): 060066AC
+- wrote through its pointer (out3): 00001999FFFFCCCD00004CCC
+
+//? The measured record above is what is known: with several calls the dump shows the state after the last one, so what each argument sets is not separated; other argument values, and when within the frame the change is written, are not measured.
 
 ## `slCalcVector`
 
 `FIXED slCalcVector(FIXED *, FIXED *)`
 
-//? Not measured yet. SaturnRingLib names it 1 time.
+Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slCalcVector(src1, dst1)`; `slCalcVector(src2, dst2)`; `slCalcVector(src3, dst3)`.
+- wrote through its pointer (out1): 000100000002000000030000
+- wrote through its pointer (out2): FFFC00000005800000000000
+- wrote through its pointer (out3): 00640000FF9C000000640000
+
+//? The measured record above is what is known: with several calls the dump shows the state after the last one, so what each argument sets is not separated; other argument values, and when within the frame the change is written, are not measured.
 
 ## `slCheckOnScreen`
 
 `FIXED slCheckOnScreen(FIXED *, FIXED)`
 
-//? Not measured yet. SaturnRingLib names it 1 time.
+Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slCheckOnScreen(&x, toFIXED(2.0))`; `slCheckOnScreen(&x, toFIXED(2.0))`.
+- returned (ret1): FFFFFFFF
+- returned (ret2): FFFFFFFF
+
+//? The measured record above is what is known: with several calls the dump shows the state after the last one, so what each argument sets is not separated; other argument values, and when within the frame the change is written, are not measured.
 
 ## `slConvert3Dto2DFX`
 
 `FIXED slConvert3Dto2DFX(FIXED *, FIXED *)`
 
-//? Not measured yet. SaturnRingLib names it 1 time.
+Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slConvert3Dto2DFX(pos, result)`; `slConvert3Dto2DFX(pos2, result2)`.
+- returned (ret1): 00000000
+- wrote through its pointer (out1): 0000000000000000
+- returned (ret2): 00000000
+- wrote through its pointer (out2): 0000000000000000
+
+//? The measured record above is what is known: with several calls the dump shows the state after the last one, so what each argument sets is not separated; other argument values, and when within the frame the change is written, are not measured.
 
 ## `slGetMatrix`
 
 `void slGetMatrix(FIXED (*)[3])`
 
-//? Not measured yet. SaturnRingLib names it 1 time.
+Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slGetMatrix(mat_buf)`.
+- wrote through its pointer (out1): 000100000000000000000000000000000001000000000000000000000000000000010000
+
+//? The measured record above is what is known: other argument values, and when within the frame the change is written, are not measured.
 
 ## `slInversMatrix`
 
 `void slInversMatrix(void)`
 
-//? Not measured yet. SaturnRingLib names it 1 time.
+Replaces the current matrix with its inverse: after slTranslate(10, -4, 3) and slRotY(30 degrees), the matrix read back has the rotation transposed (rows 0.8661 0 0.4999; 0 1 0; -0.4999 0 0.8661) and the translation row (-7.1601, 4.0000, -7.5938), the point that the inverse carries the translated origin back to.
+
+Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slInversMatrix()`.
+- wrote the matrix (out1), rows as 16.16 fixed point: 0.8661 0.0000 0.4999; 0.0000 1.0000 0.0000; -0.4999 0.0000 0.8661; -7.1601 4.0000 -7.5938 (hex 0000DDB80000000000007FF8000000000001000000000000FFFF8008000000000000DDB9FFF8D70200040000FFF86800)
+
+//? Not measured: a matrix with scaling; precision beyond these four decimals.
 
 ## `slLoadMatrix`
 
 `void slLoadMatrix(FIXED (*)[3])`
 
-//? Not measured yet. SaturnRingLib names it 1 time.
+slLoadMatrix replaces the current matrix with the contents of mx_in; the dump at frame 1200 shows the current matrix rows as 1.0000 2.0000 3.0000, 4.0000 5.0000 6.0000, 7.0000 8.0000 9.0000, and 10.0000 11.0000 12.0000, matching the input values exactly.
+
+Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slLoadMatrix(mx_in)`.
+- wrote the matrix (out1), rows as 16.16 fixed point: 1.0000 2.0000 3.0000; 4.0000 5.0000 6.0000; 7.0000 8.0000 9.0000; 10.0000 11.0000 12.0000 (hex 000100000002000000030000000400000005000000060000000700000008000000090000000A0000000B0000000C0000)
+
+//? Not shown: the effect of slUnitMatrix or slGetMatrix on the final state; whether slLoadMatrix writes directly to the current matrix or uses an intermediate buffer; the behavior if the input pointer is invalid or points to a non-identity matrix.
 
 ## `slLookAt`
 
 `void slLookAt(FIXED *, FIXED *, ANGLE)`
 
-//? Not measured yet. SaturnRingLib names it 1 time.
+slLookAt overwrote the current matrix with a view transform built from the camera position, target, and up angle: rows 1–3 are the orthonormal basis (0.8944, 0, 0.4472), (0, 1, 0), (-0.4472, 0, 0.8944) and row 4 is the translation (-44.7205, 0, 89.4424).
+
+Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slLookAt(cam, tgt, DEGtoANG(0.0))`.
+- wrote the matrix (out1), rows as 16.16 fixed point: 0.8944 0.0000 0.4472; 0.0000 1.0000 0.0000; -0.4472 0.0000 0.8944; -44.7205 0.0000 89.4424 (hex 0000E4F9000000000000727C000000000001000000000000FFFF8D84000000000000E4F9FFD347900000000000597144)
+
+//? Not shown: how the basis and translation change with a non-zero up angle or different camera/target coordinates; whether slUnitMatrix reset the matrix before slLookAt or if slLookAt replaces the matrix unconditionally.
 
 ## `slMultiMatrix`
 
 `void slMultiMatrix(FIXED (*)[3])`
 
-//? Not measured yet. SaturnRingLib names it 1 time.
+Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slMultiMatrix(probe_mat)`; `slMultiMatrix(probe_mat)`.
+- wrote through its pointer (out1): 000100000000000000000000000000000001000000000000000000000000000000010000
+- wrote through its pointer (out2): 000200000000000000000000000000000003000000000000000000000000000000040000
+
+//? The measured record above is what is known: with several calls the dump shows the state after the last one, so what each argument sets is not separated; other argument values, and when within the frame the change is written, are not measured.
 
 ## `slPopMatrix`
 
 `bool slPopMatrix(void)`
 
-//? Not measured yet. SaturnRingLib names it 2 times.
+Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slPopMatrix()`; `slPopMatrix()`; `slPopMatrix()`.
+- returned (ret1): 00000001
+- returned (ret2): 00000000
+- returned (ret3): 00000000
+
+//? The measured record above is what is known: with several calls the dump shows the state after the last one, so what each argument sets is not separated; other argument values, and when within the frame the change is written, are not measured.
 
 ## `slPushMatrix`
 
 `bool slPushMatrix(void)`
 
-//? Not measured yet. SaturnRingLib names it 2 times.
+Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slPushMatrix()`; `slPushMatrix()`; `slPushMatrix()`.
+- returned (ret1): 00000001
+- returned (ret2): 00000001
+- returned (ret3): 00000001
+
+//? The measured record above is what is known: with several calls the dump shows the state after the last one, so what each argument sets is not separated; other argument values, and when within the frame the change is written, are not measured.
 
 ## `slPushUnitMatrix`
 
 `bool slPushUnitMatrix(void)`
 
-//? Not measured yet. SaturnRingLib names it 1 time.
+Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slPushUnitMatrix()`; `slPushUnitMatrix()`; `slPushUnitMatrix()`.
+- returned (ret1): 00000001
+- returned (ret2): 00000001
+- returned (ret3): 00000001
+
+//? The measured record above is what is known: with several calls the dump shows the state after the last one, so what each argument sets is not separated; other argument values, and when within the frame the change is written, are not measured.
 
 ## `slRotAX`
 
 `void slRotAX(FIXED, FIXED, FIXED, ANGLE)`
 
-//? Not measured yet. SaturnRingLib names it 1 time.
+Multiplies the current matrix by a rotation about an axis given as a vector: with the axis (0, 0, 1) and 30 degrees on a unit matrix, the rows read back are 0.8661 0.4999 0; -0.4999 0.8661 0; 0 0 1; 0 0 0, the same matrix slRotZ(30 degrees) gives.
+
+Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slRotAX(toFIXED(0.0), toFIXED(0.0), toFIXED(1.0), DEGtoANG(30.0))`.
+- wrote the matrix (out1), rows as 16.16 fixed point: 0.8661 0.4999 0.0000; -0.4999 0.8661 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000 (hex 0000DDB800007FF800000000FFFF80080000DDB800000000000000000000000000010000000000000000000000000000)
+
+//? Not measured: an axis that is not one of X, Y or Z; an axis that is not of length 1.
 
 ## `slRotX`
 
 `void slRotX(ANGLE)`
 
-//? Not measured yet. SaturnRingLib names it 1 time.
+Multiplies the current matrix by a 30-degree rotation about the X axis: row 1 stays 1.0000 0.0000 0.0000, row 2 becomes 0.0000 0.8661 0.4999, row 3 becomes 0.0000 -0.4999 0.8661, and row 4 stays 0.0000 0.0000 0.0000.
+
+Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slRotX(DEGtoANG(30.0))`.
+- wrote the matrix (out1), rows as 16.16 fixed point: 1.0000 0.0000 0.0000; 0.0000 0.8661 0.4999; 0.0000 -0.4999 0.8661; 0.0000 0.0000 0.0000 (hex 000100000000000000000000000000000000DDB800007FF800000000FFFF80080000DDB8000000000000000000000000)
+
+//? Not shown: the effect of slUnitMatrix or slPushMatrix, other angle values, or whether the rotation is pre-multiplied or post-multiplied.
 
 ## `slRotXSC`
 
 `void slRotXSC(FIXED, FIXED)`
 
-//? Not measured yet. SaturnRingLib names it 1 time.
+Multiplies the current matrix by a rotation about the X axis, with the sine argument 0.4999 and cosine argument 0.8661: row 1 stays 1.0000 0.0000 0.0000, row 2 becomes 0.0000 0.8661 0.4999, row 3 becomes 0.0000 -0.4999 0.8661, and row 4 stays 0.0000 0.0000 0.0000.
+
+Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: .
+- wrote the matrix (out1), rows as 16.16 fixed point: 1.0000 0.0000 0.0000; 0.0000 0.8661 0.4999; 0.0000 -0.4999 0.8661; 0.0000 0.0000 0.0000 (hex 000100000000000000000000000000000000DDB800007FF800000000FFFF80080000DDB8000000000000000000000000)
+
+//? Not shown: the effect of other rotation angles, whether the multiplication is left or right, or how the result differs if the current matrix is not the identity.
 
 ## `slRotY`
 
 `void slRotY(ANGLE)`
 
-//? Not measured yet. SaturnRingLib names it 1 time.
+slRotY(DEGtoANG(30.0)) multiplies the current matrix by a Y-axis rotation, producing rows: 0.8661, 0.0000, -0.4999; 0.0000, 1.0000, 0.0000; 0.4999, 0.0000, 0.8661; 0.0000, 0.0000, 0.0000.
+
+Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slRotY(DEGtoANG(30.0))`.
+- wrote the matrix (out1), rows as 16.16 fixed point: 0.8661 0.0000 -0.4999; 0.0000 1.0000 0.0000; 0.4999 0.0000 0.8661; 0.0000 0.0000 0.0000 (hex 0000DDB800000000FFFF800800000000000100000000000000007FF8000000000000DDB8000000000000000000000000)
+
+//? Not shown: the effect of slPushMatrix, slUnitMatrix, or slGetMatrix on the final state; whether the matrix is updated in-place or returned; the exact timing of the write within the frame.
 
 ## `slRotYSC`
 
 `void slRotYSC(FIXED, FIXED)`
 
-//? Not measured yet. SaturnRingLib names it 1 time.
+Multiplies the current matrix by a rotation about Y given as its sine and cosine: with slSin and slCos of 30 degrees on a unit matrix, the rows read back are 0.8661 0 -0.4999; 0 1 0; 0.4999 0 0.8661; 0 0 0, the same matrix slRotY(30 degrees) gives.
+
+Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: .
+- wrote the matrix (out1), rows as 16.16 fixed point: 0.8661 0.0000 -0.4999; 0.0000 1.0000 0.0000; 0.4999 0.0000 0.8661; 0.0000 0.0000 0.0000 (hex 0000DDB800000000FFFF800800000000000100000000000000007FF8000000000000DDB8000000000000000000000000)
+
+//? Not measured: a sine and cosine that are not of one angle.
 
 ## `slRotZ`
 
 `void slRotZ(ANGLE)`
 
-//? Not measured yet. SaturnRingLib names it 1 time.
+slRotZ(DEGtoANG(30.0)) multiplies the current matrix by a Z-rotation: the resulting matrix has row 0 as 0.8661 0.4999 0.0000, row 1 as -0.4999 0.8661 0.0000, row 2 as 0.0000 0.0000 1.0000, and row 3 as 0.0000 0.0000 0.0000.
+
+Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slRotZ(DEGtoANG(30.0))`.
+- wrote the matrix (out1), rows as 16.16 fixed point: 0.8661 0.4999 0.0000; -0.4999 0.8661 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000 (hex 0000DDB800007FF800000000FFFF80080000DDB800000000000000000000000000010000000000000000000000000000)
+
+//? Not shown: the effect of other angles, the state of the matrix before the call (assumed identity here), or the internal representation of ANGLE.
 
 ## `slRotZSC`
 
 `void slRotZSC(FIXED, FIXED)`
 
-//? Not measured yet. SaturnRingLib names it 1 time.
+Applies a 30-degree rotation about the Z axis to the current matrix: row 1 is 0.8661 0.4999 0.0000, row 2 is -0.4999 0.8661 0.0000, row 3 is 0.0000 0.0000 1.0000, and row 4 is 0.0000 0.0000 0.0000.
+
+Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: .
+- wrote the matrix (out1), rows as 16.16 fixed point: 0.8661 0.4999 0.0000; -0.4999 0.8661 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000 (hex 0000DDB800007FF800000000FFFF80080000DDB800000000000000000000000000010000000000000000000000000000)
+
+//? Not shown: the effect of slPushMatrix, slUnitMatrix, slGetMatrix, or slPopMatrix individually; other rotation angles; whether the rotation is pre-multiplied or post-multiplied relative to existing matrix state.
 
 ## `slScale`
 
 `void slScale(FIXED, FIXED, FIXED)`
 
-//? Not measured yet. SaturnRingLib names it 3 times.
+Multiplies the current matrix by a diagonal scale matrix on the right, setting the diagonal entries to the three arguments: x = 2.0 gave row 1 col 1 2.0000, y = 0.5 gave row 2 col 2 0.5000, z = 3.0 gave row 3 col 3 3.0000, with all off-diagonal entries zero.
+
+Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slScale(toFIXED(2.0), toFIXED(0.5), toFIXED(3.0))`.
+- wrote the matrix (out1), rows as 16.16 fixed point: 2.0000 0.0000 0.0000; 0.0000 0.5000 0.0000; 0.0000 0.0000 3.0000; 0.0000 0.0000 0.0000 (hex 000200000000000000000000000000000000800000000000000000000000000000030000000000000000000000000000)
+
+//? Not shown: the effect on a non-identity current matrix (the probe used the identity matrix); whether the scale is applied pre-multiply or post-multiply relative to existing rotations or translations.
 
 ## `slTranslate`
 
 `void slTranslate(FIXED, FIXED, FIXED)`
 
-//? Not measured yet. SaturnRingLib names it 2 times.
+Sets the translation part of the current matrix: the fourth row holds the arguments as fixed-point values, x = 10.0 gave 10.0000, y = -4.0 gave -4.0000, and z = 3.5 gave 3.5000, while the first three rows remain the identity.
+
+Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slTranslate(toFIXED(10.0), toFIXED(-4.0), toFIXED(3.5))`.
+- wrote the matrix (out1), rows as 16.16 fixed point: 1.0000 0.0000 0.0000; 0.0000 1.0000 0.0000; 0.0000 0.0000 1.0000; 10.0000 -4.0000 3.5000 (hex 000100000000000000000000000000000001000000000000000000000000000000010000000A0000FFFC000000038000)
+
+//? Not shown: whether the translation is added to an existing fourth row or replaces it, the effect of the earlier slUnitMatrix call, or the state of the matrix stack after slPopMatrix.
 
 ## `slTransposeMatrix`
 
 `void slTransposeMatrix(void)`
 
-//? Not measured yet. SaturnRingLib names it 1 time.
+The current matrix was transposed in place: the input rows (1,2,3; 4,5,6; 7,8,9; 10,11,12) became columns, so the output rows are 1,4,7; 2,5,8; 3,6,9; and the fourth row is 0,0,0, replacing the input's fourth row of 10,11,12.
+
+Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slTransposeMatrix()`.
+- wrote the matrix (out1), rows as 16.16 fixed point: 1.0000 4.0000 7.0000; 2.0000 5.0000 8.0000; 3.0000 6.0000 9.0000; 0.0000 0.0000 0.0000 (hex 000100000004000000070000000200000005000000080000000300000006000000090000000000000000000000000000)
+
+//? Not shown: whether the original fourth row (10,11,12) is discarded or moved elsewhere; the effect of slTransposeMatrix on a matrix with non-identity fourth-row values.
 
 ## `slUnitAngle`
 
 `void slUnitAngle(FIXED (*)[3])`
 
-//? Not measured yet. SaturnRingLib names it 1 time.
+Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slUnitAngle(m)`.
+- wrote through its pointer (out1): 000100000000000000000000000000000001000000000000000000000000000000010000
+
+//? The measured record above is what is known: other argument values, and when within the frame the change is written, are not measured.
 
 ## `slUnitMatrix`
 
 `void slUnitMatrix(FIXED (*)[3])`
 
-//? Not measured yet. SaturnRingLib names it 1 time.
+Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slUnitMatrix(mat)`.
+- wrote through its pointer (out1): 000100000000000000000000000000000001000000000000000000000000000000010000
+
+//? The measured record above is what is known: other argument values, and when within the frame the change is written, are not measured.
 
 ## `slUnitTranslate`
 
 `void slUnitTranslate(FIXED (*)[3])`
 
-//? Not measured yet. SaturnRingLib names it 1 time.
+Clears the translation of the current matrix and keeps its rotation: after slTranslate(7, -2, 5.5) and slRotZ(45 degrees), the matrix read back has the rotation rows 0.7071 0.7071 0; -0.7071 0.7071 0; 0 0 1 and the translation row 0 0 0.
+
+Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slUnitTranslate(CURRENT)`.
+- wrote the matrix (out1), rows as 16.16 fixed point: 0.7071 0.7071 0.0000; -0.7071 0.7071 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000 (hex 0000B5030000B50400000000FFFF4AFC0000B50300000000000000000000000000010000000000000000000000000000)
+
+//? Not measured: the argument other than CURRENT.

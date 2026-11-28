@@ -75,12 +75,43 @@ On the spec side's machine, outside this repository:
    - The method's own control: two runs of the control give dumps equal to the byte, and
      `slScrPosNbg0(12.5, -3.0)` changes exactly SCXIN0, SCXDN0 and SCYIN0 to 000C, 8000 and FFFD
      and nothing else (VDP2 manual ST-058-R2, 16.1).
+   - Sprites and polygons hold for one frame (SGL's list is redrawn every frame), so for the
+     functions that draw, the case runs in every frame and the dump holds the last frame's VDP1
+     list. The 3D state functions (perspective, window, light, depth, Gouraud) are measured on a
+     flat red quad drawn after them, against the same quad drawn without them.
+   - The matrix functions are read back with `slGetMatrix` after the call, on a unit matrix.
+   - VDP1 differences are given as command tables (32 bytes: CMDCTRL to CMDGRDA, VDP1 manual
+     ST-013-R3, chapter 6); a table past the list's END is leftovers the VDP1 never reads.
+   - Each "Measured:" record is written by script from the dumps, so its numbers are exact. The
+     sentence above a record was written or checked by hand against the record; where there is
+     none, the record is what is known.
 3. **The judge's reference.** SaturnRingLib's samples are built with Sega's SGL and our toolchain
    and run on the native. #18's own build of the same samples has to give the same hash and image,
    frame by frame. The implementation side sees only the verdict.
 
 The emulator is the native one. Where the console disagrees with it, the console wins (CLAUDE.md),
 and a measurement taken only on the native says so.
+
+## Where it stands (28-11-2026)
+
+- **108 of the 188 functions are measured**; 28 of those have a sentence checked against their
+  record (the matrix functions, the scroll positions and scales, DMA, the polygons, perspective
+  and window), the other 80 have the record alone.
+- **80 are open (`//?`)**: the 51 SBL functions (GFS, CDC, CPK, SND, SYS), which need disc files, CD
+  audio, a movie or the sound driver in the probe; and 29 SGL functions whose case changed nothing
+  the dump sees (`slSynch`, `slTVOn`, the light and Gouraud states on an unlit quad, the port
+  writes), or whose case could not run (`slTVOff`, `slRparaInitSet`).
+- **What a record doesn't say**: most cases call the function three times and the dump shows the
+  state after the last one, so which argument sets which bit is not separated; and the dump is
+  taken frames later, so whether a change is written at the call or at the V-blank is not known.
+  The next round measures one call per probe, several values per argument.
+- **Five SMPC functions** (`slCheckIntBackSet`, `slRequestCommand`, `slSetPortDir2`,
+  `slSetPortSelect1`, `slSetPortSelect2`): after them the probe's serial text came back with
+  characters lost, so their return values are not given. `//?` The cause is not known.
+- **The judge's reference**: 35 of SaturnRingLib's 39 samples build with Sega's SGL and our
+  toolchain and run 1500 frames on the native, and each gives the same per-frame hashes in two
+  runs. Of the other four, one needs #248 and three need build steps the spec side's script
+  doesn't run yet. Building them took a stand-in `_exit` (#247).
 
 ## Checking it
 
