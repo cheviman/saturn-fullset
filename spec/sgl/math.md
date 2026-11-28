@@ -12,6 +12,86 @@ Each section: what the call changes that a program or the hardware sees, and the
 ([`README.md`](../README.md), "How it is made"). Types, constants and macros are in
 [`interface.json`](interface.json).
 
+## The sine and cosine of the rotations (#256)
+
+slRotX, slRotY and slRotZ take their sine and cosine from one table of 32768 steps: the angle's lowest bit is not used, so a and a + 1 give the same matrix for every even a. The table, for the step i = a >> 1 (0 to 32767):
+
+- the sine is trunc(sin(2 pi i / 32768) x 65536), the true sine scaled to 16.16 and truncated toward zero, except at i = 0x3000 (angle 0x6000), 0000B503 where the rule gives 0000B504, i = 0x7000 (angle 0xE000), FFFF4AFD where the rule gives FFFF4AFC;
+- the cosine is the sine a quarter turn on, sin(i + 8192), except in the last eighth of the turn (i = 0x7000 to 0x7FFF, angles 0xE000 to 0xFFFE), where it is larger by d, one digit for each i in order:
+
+```
+9999999899999998999999899999899999899999899998999989999899998999
+8999899998999899989998998999899989989998998999899899899899899899
+8998998998998998989989989899899898998989989898998989989898998989
+8989899898989898989898989989898988989898989898989898988989898988
+9898989889898898988989889898898988988989889889889898898898898898
+8988988898898898889889888988988898889888988898889888988889888988
+8898888988888988889888889888889888888988888889888888898888888889
+8888888888889888888888888888888889888888888888888888888888888888
+7888888888888888888887888888888887888888888788888888788888878888
+8878888878888878888878888788887888878887888878887888788878887888
+7887888788878878878887887887887887887887887887878878878878788787
+8878788787887878878787887878787887878787878787878878787878787878
+7787878787878787787878787787878778787877878778787787877877878778
+7787787787787787787787787787787778778778777877787787778777877787
+7778777877778777787777877778777778777778777777877777787777777877
+7777778777777777778777777777777777777787777777777777777777777777
+7777777677777777777777777767777777777767777777767777777767777776
+7777767777767777767777677776777767777677767776777767767776777677
+7677677767767767776776776776776776776767767767767677677676776767
+7676767767676776767676776767676767676767676767676767676767676767
+6766767676766767676676766767667676676766766767667667667667667667
+6676676676676676667667666766676676667666766667666766667666766667
+6666676666766666766666676666667666666667666666667666666666666766
+6666666666666666666666666666666666666666666666666666666666566666
+6666666566666666566666666566666656666656666665666656666566665666
+6566665666566656665666566656665665666566566566566656656656656656
+5665665665656656656566565665656656565665656565665656565656565665
+6565656565656556565656565656556565655656565565656556565565565655
+6556565565565565565565565565565556556556555655565565556555655556
+5556555655556555565555655555655555655555565555556555555556555555
+5556555555555555556555555555555555555555555555555555555555555555
+4555555555555554555555555545555555455555554555554555554555554555
+5455554555545555455545554555455545554554555455455545545545545545
+5455455455455454554554545545455454554545545454545545454545455454
+5454545454545454545454544545454545445454545445454454544545445454
+4544545445445445445445445445445445444544544454454445444544454445
+4444544454444544445444445444454444445444444544444445444444445444
+4444444454444444444444444444444444544444443444444444444444444444
+4444344444444444344444444344444443444444344444434444344444344443
+4444344434444344434443444344344434434443443444344344344344344344
+3434434434434344343443434434344343434344343434344343434343434343
+4343434343434343343434343343434343343433434334343343433433433434
+3343343343343343334334334333433433343334333433343334333433334333
+3433334333343333343333334333333433333334333333333343333333333333
+4333333333333333333333333333333333333333333332333333333333323333
+3333323333333323333332333332333332333332333323333233323333233323
+3323332333233233323323332332332332332332332332332323323323233233
+2323233232332323233232323232332323232323232323232323232322323232
+3232232323223232322323223232232232322322322323223223223222322322
+3222322322232232223222322232222322232222322223222232222232222232
+2222232222222322222222232222222222223222222222222222222222222222
+2222222222222222222222221222222222222122222222122222221222222122
+2222122221222221222212222122212221222212221221222122212212221221
+2212212212212212212212212122122121221212212122121212212121212212
+1212121212121212121212121212121212112121212112121211212112121121
+2112112121121121121121121121121121112112112111211121112111211121
+1121111211121111211111211111211111211111121111111211111111121111
+1111111112111111111111111111111111111111111111111111111011111111
+1111101111111110111111101111110111110111110111110111101111011101
+1101111011011101110111011011101101101101101101101101101101011011
+0101101011010110101011010101011010101010101010101010101010101010
+1001010101001010100101001010010100101001001001010010010010010001
+0010010001001000100010001000100010001000010000100001000001000001
+0000001000000010000000010000000000010000000000000000000000000001
+```
+
+Every matrix element is that FIXED as a signed 32-bit word: the sine of a quarter turn is 00010000, of three quarters FFFF0000. The script rebuilt all 65536 (cosine, sine) pairs from these three lines and they equal the measurement, every one; SHA-256 of the 65536 pairs, each as two big-endian 32-bit words (cosine first), angle 0 to 0xFFFF: 9d64600455f7afa99e7049dd65d9458da5c28235ccc9688add47415ce67585fd. The rule holds in double precision: no step but the four exact ones (0, 8192, 16384, 24576) lands closer than 3.5e-6 to an integer before the truncation.
+
+Measured (#256): native emulator, the values printed through the SCI and VDP2 VRAM: for each of the 65536 angles, slUnitMatrix(CURRENT) then slRotZ(a), slRotX(a), slRotY(a), each read back with slGetMatrix; slRotZ's row 0 (cosine, sine) written to VDP2 VRAM from 0x25E40000 and read from the dump at frame 1500 (four runs of 16384 angles; the same binary with the case off leaves that VRAM zero, as the base state does). Checked in the probe, angle by angle: slRotZ's matrix is rows (c, s, 0), (-s, c, 0), (0, 0, 1), (0, 0, 0) (0 angles disagree); slRotX holds c at [1][1] and [2][2] and s, -s at [1][2], [2][1] in either order, slRotY the same at [0][0], [2][2], [0][2], [2][0], the rest of the unit matrix untouched (0 and 0 angles disagree). Samples (angle: cosine sine): 0000: 00010000 00000000, 0002: 0000FFFF 0000000C, 0004: 0000FFFF 00000019, 0006: 0000FFFF 00000025, 1554: 0000DDB8 00007FF8, 2000: 0000B503 0000B504, 3FFE: 0000000C 0000FFFF, 4000: 00000000 00010000, 4002: FFFFFFF4 0000FFFF, 8000: FFFF0000 00000000, 8002: FFFF0001 FFFFFFF4, C000: 00000000 FFFF0000, FFFE: 00010000 FFFFFFF4.
+
+//? Which of slRotX's and slRotY's off-diagonal places holds s and which -s is not read here: their round 1 records give it for 30 degrees. //? Rotations of a matrix that is not the unit one were not swept: the round 1 records give a few.
+
 ## `slCalcPoint`
 
 `FIXED slCalcPoint(FIXED, FIXED, FIXED, FIXED *)`
@@ -47,6 +127,15 @@ Measured: round 2, one call per variant (each argument changed alone from the fi
 - `slCalcPoint(toFIXED(1.0), toFIXED(2.0), toFIXED(12.75), out)`: printed ret1=0600694C out1:0001000000020000000CC000 out2:0001000000020000000CC000 out3:0001000000020000000CC000
 - `slCalcPoint(toFIXED(1.0), toFIXED(2.0), toFIXED(-100.25), out)`: printed ret1=0600694C out1:0001000000020000FF9BC000 out2:0001000000020000FF9BC000 out3:0001000000020000FF9BC000
 - `slCalcPoint(toFIXED(1.0), toFIXED(2.0), toFIXED(1000.0), out)`: printed ret1=0600694C out1:000100000002000003E80000 out2:000100000002000003E80000 out3:000100000002000003E80000
+
+slCalcPoint(x, y, z, out) writes the point as a row vector times the current matrix: out[j] is the sum of x M[0][j], y M[1][j] and z M[2][j] as one 64-bit sum shifted right 16 bits arithmetically (floor), plus M[3][j]. The rule gives all 63 words below; the other rules tried (column vector, per-product shift, truncation, rounding) miss 25 or more.
+
+Measured (#256): native emulator, the values printed through the SCI: slLoadMatrix(M) then slCalcPoint for each point; out as three words:
+- M = B_half: (00000001 00000001 00000001) to 00008001 00008001 00008001; (FFFFFFFF FFFFFFFF FFFFFFFF) to 00007FFE 00007FFE 00007FFE; (00008000 00008000 00008000) to 00014000 00014000 00014000; (0037A7B3 FEFEAB34 FF7CE3A3) to FF5A1B45 FF5A1B45 FF5A1B45; (FFEC15BD FF48C971 FED47EA1) to FF052EE7 FF052EE7 FF052EE7; (FFB3F3AF FFAA4563 FFBF2B40) to FF8F3229 FF8F3229 FF8F3229; (00727662 FFD0FC94 0097877F) to 006DFD3A 006DFD3A 006DFD3A
+- M = R0: (00000001 00000001 00000001) to 003E0701 FF90A945 FFCB938B; (FFFFFFFF FFFFFFFF FFFFFFFF) to 003E06F0 FF90A93A FFCB938C; (00008000 00008000 00008000) to 00428610 FF939AD0 FFCB4B29; (0037A7B3 FEFEAB34 FF7CE3A3) to FD8270B3 FC449457 03DEB0EB; (FFEC15BD FF48C971 FED47EA1) to FABCED90 FAA40C29 021D51ED; (FFB3F3AF FFAA4563 FFBF2B40) to FDA55AE9 FDDE582F 0015C8E6; (00727662 FFD0FC94 0097877F) to 03929029 015BB71C 01A542E3
+- M = R2: (00000001 00000001 00000001) to FFF2C9EC 001C77B7 FFC811D4; (FFFFFFFF FFFFFFFF FFFFFFFF) to FFF2C9F1 001C77BC FFC811D9; (00008000 00008000 00008000) to FFF1B041 001B117B FFC6B89E; (0037A7B3 FEFEAB34 FF7CE3A3) to 00985873 02267C27 FEFCC829; (FFEC15BD FF48C971 FED47EA1) to 02056028 FFBE9932 FE8C506E; (FFB3F3AF FFAA4563 FFBF2B40) to 0083A821 01353981 00B36978; (00727662 FFD0FC94 0097877F) to FE95072D 01AA6A69 FF723B23
+
+Every call returned 0600684C, which is not the address of out (060097A0 in that program) and was 060066AC and 0600694C in the round 1 and round 2 programs: it follows the program's layout. //? What the returned word is.
 
 //? Not measured: values outside the sweep, and arguments swept together.
 
@@ -100,6 +189,8 @@ Measured: native emulator, dump at frame 1200, against the same program with the
 Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slGetMatrix(mat_buf)`.
 - wrote through its pointer (out1): 000100000000000000000000000000000001000000000000000000000000000000010000
 
+slGetMatrix(m) copies all four rows (48 bytes): with the current matrix the unit plus translation (7, -8, 9), into a matrix filled with A5 it gave 00010000000000000000000000000000000100000000000000000000000000000001000000070000FFF8000000090000, row 3 written, 00070000 FFF80000 00090000 (#256, case m256_row4). The round 1 record above printed only 36 bytes because its case passed a 3 by 3 buffer.
+
 //? The measured record above is what is known: other argument values, and when within the frame the change is written, are not measured.
 
 ## `slInversMatrix`
@@ -111,6 +202,17 @@ Replaces the current matrix with its inverse: after slTranslate(10, -4, 3) and s
 Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slInversMatrix()`.
 - wrote the matrix (out1), rows as 16.16 fixed point: 0.8661 0.0000 0.4999; 0.0000 1.0000 0.0000; -0.4999 0.0000 0.8661; -7.1601 4.0000 -7.5938 (hex 0000DDB80000000000007FF8000000000001000000000000FFFF8008000000000000DDB9FFF8D70200040000FFF86800)
 
+Measured (#256): native emulator, the values printed through the SCI: each matrix set up, printed (before), then slInversMatrix and slGetMatrix (after):
+- 1, slUnitMatrix(CURRENT), slTranslate(10, -4, 3), slRotY(DEGtoANG(30.0)): before 0000DDB8 00000000 FFFF8008; 00000000 00010000 00000000; 00007FF8 00000000 0000DDB8; 000A0000 FFFC0000 00030000; after 0000DDB8 00000000 00007FF8; 00000000 00010000 00000000; FFFF8008 00000000 0000DDB9; FFF8D702 00040000 FFF86800
+- 2, slUnitMatrix(CURRENT), slRotZ(DEGtoANG(30.0)): before 0000DDB8 00007FF8 00000000; FFFF8008 0000DDB8 00000000; 00000000 00000000 00010000; 00000000 00000000 00000000; after 0000DDB8 FFFF8008 00000000; 00007FF8 0000DDB9 00000000; 00000000 00000000 00010000; 00000000 00000000 00000000
+- 3, slLoadMatrix of a scale (2, 0.5, 4) with translation (10, -4, 3): before 00020000 00000000 00000000; 00000000 00008000 00000000; 00000000 00000000 00040000; 000A0000 FFFC0000 00030000; after 00008000 00000000 00000000; 00000000 00020000 00000000; 00000000 00000000 00004000; FFFB0000 00080000 FFFF4000
+- 4, slLoadMatrix(R0): before 0003D254 0000F72F 0002EA88; 0001DB23 00020033 FFFCA35E; 000350B7 0002EBBE FFFFE154; 003E06F9 FF90A940 FFCB938C; after 00006CDB 00006219 FFFF98D2; FFFF83E1 FFFF8CF2 0000CF7D; FFFFF23B FFFFA58B 00004284; FFACD2C0 FFA3AB82 0080DC00
+- 5, slLoadMatrix(R1): before 000118A4 0001284B 000141B8; FFFD4C7D 00009970 FFFE94B9; 00005FFF FFFCCCE5 00037EEB; FF4984A6 00B5D6CB 0006B7C5; after FFFFDDA2 FFFF8E9B FFFFDE54; 00007D41 00002F3F FFFFE627; 00007654 00003768 0000352E; FF8B6DEF FF8C2A5E FFF8F700
+
+The rotation part is not the exact transpose: case 2 gives [1][1] DDB9 where [0][0] is DDB8, and the scale (case 3) inverts to 0.5, 2, 0.25 with the translation -(t times the inverse), FFFB0000 00080000 FFFF4000.
+
+
+//? The exact arithmetic is not found: cofactors over the determinant, with every combination of floor, truncation and rounding for the cofactors, the determinant, the quotient (or a reciprocal of the determinant) and the translation, misses 18 of these 60 words or more (m256_inv_models.py). The words above are the reference.
 //? Not measured: a matrix with scaling; precision beyond these four decimals.
 
 ## `slLoadMatrix`
@@ -141,6 +243,19 @@ Measured: round 2, one call per variant (each argument changed alone from the fi
 - `slLookAt(cam, tgt, DEGtoANG(180.0))`: printed the matrix -0.8944 0.0002 0.4472; -0.0002 -1.0000 0.0000; 0.4472 -0.0001 0.8944; 44.7189 -0.0092 89.4424
 - `slLookAt(cam, tgt, DEGtoANG(-45.0))`: printed the matrix 0.6326 -0.6324 0.4472; 0.7071 0.7072 0.0000; -0.3163 0.3162 0.8944; -31.6284 31.6208 89.4424
 
+Measured (#256): native emulator, the values printed through the SCI: slPushMatrix, the setup, slLookAt(camera, target, angle), slGetMatrix, slPopMatrix; camera and target in units:
+- slUnitMatrix(CURRENT); camera (0, 0, -100), target (50, 0, 0), angle 0: 0000E4F9 00000000 0000727C; 00000000 00010000 00000000; FFFF8D84 00000000 0000E4F9; FFD34790 00000000 00597144
+- slUnitMatrix(CURRENT); camera (10, 20, 30), target (-5, 7, 100), angle 0x1000: 0000EAED 000056EF FFFFCB3A; FFFF9F9C 0000E8B4 FFFFD243; 00002070 00003DD7 0000F649; FFFA8D6E FFE32D68 FFE8C5F2
+- slUnitMatrix(CURRENT); camera (0, 0, 0), target (0, 0, 100), angle 0: 00010000 00000000 00000000; 00000000 00010000 00000000; 00000000 00000000 00010000; 00000000 00000000 00000000
+- slUnitMatrix(CURRENT); camera (3.5, -2.25, -50), target (1.5, 4.75, 60), angle 0xE000: 0000B53A FFFF4B3A FFFFFB5B; 0000B4A4 0000B4AE 00001041; FFFFF7CB FFFFF137 0000FF70; FFFD81CC 00012BFA 003218B3
+- slUnitMatrix(CURRENT); camera (0, 100, 0), target (0, 0, 0), angle 0: 7FFFFFFF 80000001 00000000; 00000000 00000000 FFFF0000; 7FFFFFFF 7FFFFFFF 00000000; 00000000 00000000 00640000
+- slUnitMatrix(CURRENT), slRotZ(DEGtoANG(30.0)), slTranslate(1, 2, 3); camera (0, 0, -100), target (50, 0, 0), angle 0: 0000C64F 00007275 0000727C; FFFF8008 0000DDB8 00000000; FFFF9CD8 FFFFC6C5 0000E4F9; FFD92228 FFEBE05C 005C7144
+
+Case 5 is case 0 with a rotation and a translation already in the current matrix, and gives other words: slLookAt does not replace the current matrix: its result depends on what the matrix held. //? How it combines with it is not derived.
+Case 4 looks straight down (the camera above the target on the y axis): 7FFFFFFF 80000001 00000000; 00000000 00000000 FFFF0000; 7FFFFFFF 7FFFFFFF 00000000; 00000000 00000000 00640000: words 7FFFFFFF and 80000001 appear in rows 0 and 2.
+
+
+//? The arithmetic (how the direction is normalized and the angle applied) is not derived: the words above are the reference.
 //? Not measured: values outside the sweep, and arguments swept together.
 //? Not shown: how the basis and translation change with a non-zero up angle or different camera/target coordinates; whether slUnitMatrix reset the matrix before slLookAt or if slLookAt replaces the matrix unconditionally.
 
@@ -152,6 +267,20 @@ Measured: native emulator, dump at frame 1200, against the same program with the
 - wrote through its pointer (out1): 000100000000000000000000000000000001000000000000000000000000000000010000
 - wrote through its pointer (out2): 000200000000000000000000000000000003000000000000000000000000000000040000
 
+slMultiMatrix(B) replaces the current matrix A with B times A: for rows i = 0 to 2, element [i][j] is the sum over k of B[i][k] x A[k][j] taken as one 64-bit sum and shifted right 16 bits arithmetically (the floor of the sum / 65536, with no rounding); row 3 is the same sum of B[3][k] x A[k][j], plus A[3][j]. This rule gives every one of the 72 words below; the other rules the script tried (each product shifted before the sum, truncation toward zero, rounding to nearest, A times B) miss 40 words or more.
+
+Measured (#256): native emulator, the values printed through the SCI: for each pair, slPushMatrix, slLoadMatrix(A), slMultiMatrix(B), slGetMatrix, slPopMatrix; matrices as their 4 rows of 3 words:
+- A = H1, B = B_half: 00000001 00000001 00000001; 00000001 00000001 00000001; 00000001 00000001 00000001; 00000002 00000002 00000002
+- A = H2, B = B_half: FFFFFFFE FFFFFFFE FFFFFFFE; FFFFFFFE FFFFFFFE FFFFFFFE; FFFFFFFE FFFFFFFE FFFFFFFE; FFFFFFFD FFFFFFFD FFFFFFFD
+- A = H1, B = B_mhalf: FFFFFFFE FFFFFFFE FFFFFFFE; FFFFFFFE FFFFFFFE FFFFFFFE; FFFFFFFE FFFFFFFE FFFFFFFE; FFFFFFFF FFFFFFFF FFFFFFFF
+- A = R0, B = R1: 000A8101 00070B7D FFFF27BF; FFF215BB FFFA7236 FFF64725; 00071582 00042BC7 000B6E6C; FEEC6BCB 005FE7C3 FB535075
+- A = R2, B = R3: 00002B3B 00004EB5 FFF2D331; FFFAEDCC 0004D032 0000F967; FFFA920B 0010D5F4 0008E6D4; 00A45360 FFEC9DF5 FCB0D623
+- A = R1, B = R0: 0002ACBC FFFBABD7 000DA06A; FFFB5E95 000E1A9F FFF3BDB2; FFFBB316 0005F89B FFFF9A48; 00A69BAD 0162A1F6 003B671E
+
+The matrices: H1 = 00000001 00000001 00000001; 00000001 00000001 00000001; 00000001 00000001 00000001; 00000001 00000001 00000001; H2 = FFFFFFFF FFFFFFFF FFFFFFFF; FFFFFFFF FFFFFFFF FFFFFFFF; FFFFFFFF FFFFFFFF FFFFFFFF; FFFFFFFF FFFFFFFF FFFFFFFF; B_half = 00008000 00008000 00008000; 00008000 00008000 00008000; 00008000 00008000 00008000; 00008000 00008000 00008000; B_mhalf = FFFF8000 FFFF8000 FFFF8000; FFFF8000 FFFF8000 FFFF8000; FFFF8000 FFFF8000 FFFF8000; FFFF8000 FFFF8000 FFFF8000; R0 = 0003D254 0000F72F 0002EA88; 0001DB23 00020033 FFFCA35E; 000350B7 0002EBBE FFFFE154; 003E06F9 FF90A940 FFCB938C; R1 = 000118A4 0001284B 000141B8; FFFD4C7D 00009970 FFFE94B9; 00005FFF FFFCCCE5 00037EEB; FF4984A6 00B5D6CB 0006B7C5; R2 = FFFF76F3 FFFE40A9 FFFC605F; 00002E9C FFFC2F93 FFFF0CE9; FFFE2716 0002C347 0001E046; FFF2C9EF 001C77BA FFC811D7; R3 = 0003A0E0 FFFD3B46 FFFE958F; 0000FD33 0000121F 00027728; FFFF9569 FFFDD6BD 0002D8C7; 00B5E47A FF3FAFF8 FF583A7C.
+
+
+//? Not measured: sums beyond 48 bits (the operands here stay within 4.0 and 200.0), where an SH-2 MAC could saturate.
 //? The measured record above is what is known: with several calls the dump shows the state after the last one, so what each argument sets is not separated; other argument values, and when within the frame the change is written, are not measured.
 
 ## `slPopMatrix`
@@ -163,6 +292,8 @@ Measured: native emulator, dump at frame 1200, against the same program with the
 - returned (ret2): 00000000
 - returned (ret3): 00000000
 
+After slInitSystem the stack holds only the current matrix: slPopMatrix without a push returns 0, twice in a row (#255, case m255_start; "The matrix stack after slInitSystem" in system.md).
+
 //? The measured record above is what is known: with several calls the dump shows the state after the last one, so what each argument sets is not separated; other argument values, and when within the frame the change is written, are not measured.
 
 ## `slPushMatrix`
@@ -173,6 +304,8 @@ Measured: native emulator, dump at frame 1200, against the same program with the
 - returned (ret1): 00000001
 - returned (ret2): 00000001
 - returned (ret3): 00000001
+
+See "The matrix stack after slInitSystem" in system.md (#255): after slInitSystem 19 slPushMatrix calls in a row returned 1 and the 20th wrote past the stack and did not return.
 
 //? The measured record above is what is known: with several calls the dump shows the state after the last one, so what each argument sets is not separated; other argument values, and when within the frame the change is written, are not measured.
 
@@ -245,6 +378,8 @@ Measured: round 2, one call per variant (each argument changed alone from the fi
 - `slRotX(DEGtoANG(180.0))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 -1.0000 0.0002; 0.0000 -0.0002 -1.0000; 0.0000 0.0000 0.0000
 - `slRotX(DEGtoANG(-45.0))`: printed the matrix 1.0000 0.0000 0.0000; 0.0000 0.7072 -0.7071; 0.0000 0.7071 0.7072; 0.0000 0.0000 0.0000
 
+slRotX takes its sine and cosine from the table in "The sine and cosine of the rotations" above, at a >> 1 (#256).
+
 //? Not measured: values outside the sweep, and arguments swept together.
 //? Not shown: the effect of slUnitMatrix or slPushMatrix, other angle values, or whether the rotation is pre-multiplied or post-multiplied.
 
@@ -294,6 +429,8 @@ Measured: round 2, one call per variant (each argument changed alone from the fi
 - `slRotY(DEGtoANG(180.0))`: printed the matrix -1.0000 0.0000 -0.0002; 0.0000 1.0000 0.0000; 0.0002 0.0000 -1.0000; 0.0000 0.0000 0.0000
 - `slRotY(DEGtoANG(-45.0))`: printed the matrix 0.7072 0.0000 0.7071; 0.0000 1.0000 0.0000; -0.7071 0.0000 0.7072; 0.0000 0.0000 0.0000
 
+slRotY takes its sine and cosine from the table in "The sine and cosine of the rotations" above, at a >> 1 (#256).
+
 //? Not measured: values outside the sweep, and arguments swept together.
 //? Not shown: the effect of slPushMatrix, slUnitMatrix, or slGetMatrix on the final state; whether the matrix is updated in-place or returned; the exact timing of the write within the frame.
 
@@ -342,6 +479,8 @@ Measured: round 2, one call per variant (each argument changed alone from the fi
 - `slRotZ(DEGtoANG(90.0))`: printed the matrix 0.0000 1.0000 0.0000; -1.0000 0.0000 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000
 - `slRotZ(DEGtoANG(180.0))`: printed the matrix -1.0000 0.0002 0.0000; -0.0002 -1.0000 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000
 - `slRotZ(DEGtoANG(-45.0))`: printed the matrix 0.7072 -0.7071 0.0000; 0.7071 0.7072 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000
+
+slRotZ takes its sine and cosine from the table in "The sine and cosine of the rotations" above, at a >> 1 (#256).
 
 //? Not measured: values outside the sweep, and arguments swept together.
 //? Not shown: the effect of other angles, the state of the matrix before the call (assumed identity here), or the internal representation of ANGLE.
@@ -465,6 +604,8 @@ Measured: native emulator, dump at frame 1200, against the same program with the
 Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slUnitAngle(m)`.
 - wrote through its pointer (out1): 000100000000000000000000000000000001000000000000000000000000000000010000
 
+slUnitAngle(m) writes rows 0 to 2 only (36 bytes): into a matrix filled with A5 it gave 000100000000000000000000000000000001000000000000000000000000000000010000A5A5A5A5A5A5A5A5A5A5A5A5, row 3 untouched (A5A5A5A5). slUnitAngle(CURRENT) with the translation (7, -8, 9) in the current matrix leaves 00010000 00000000 00000000; 00000000 00010000 00000000; 00000000 00000000 00010000; 00070000 FFF80000 00090000: the rotation part becomes the unit, the translation stays (#256, case m256_row4).
+
 //? The measured record above is what is known: other argument values, and when within the frame the change is written, are not measured.
 
 ## `slUnitMatrix`
@@ -473,6 +614,8 @@ Measured: native emulator, dump at frame 1200, against the same program with the
 
 Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slUnitMatrix(mat)`.
 - wrote through its pointer (out1): 000100000000000000000000000000000001000000000000000000000000000000010000
+
+slUnitMatrix(m) writes all 48 bytes of m: rows 0 to 2 the unit matrix and row 3 zero; into a matrix filled with A5 first it gave 000100000000000000000000000000000001000000000000000000000000000000010000000000000000000000000000 (row 3 written, 00000000 00000000 00000000). slUnitMatrix(CURRENT) with a translation in the current matrix leaves 00010000 00000000 00000000; 00000000 00010000 00000000; 00000000 00000000 00010000; 00000000 00000000 00000000: the translation is cleared too (#256, case m256_row4).
 
 //? The measured record above is what is known: other argument values, and when within the frame the change is written, are not measured.
 

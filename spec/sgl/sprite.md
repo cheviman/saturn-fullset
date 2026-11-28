@@ -20,7 +20,7 @@ Measured: native emulator, dump at frame 1200, the case in every frame (a sprite
 - returned (ret1): 00000000
 - returned (ret2): 00000000
 
-//? With a texture table given to slInitSystem, the probe stopped inside slDispSprite4P as in slDispSpriteHV's case; not found yet.
+//? With a texture table given to slInitSystem, the probe stopped inside slDispSprite4P as in slDispSpriteHV's case; not found yet. The cause, found in #255: the texture table was at 0x0600DC0A, an address 2 mod 4, and SGL reads the table 32 bits at a time; the native logged an address error in that run. With the table on a multiple of 4 the same sprite draws ("The texture table" in system.md); the sprite itself is still to measure here.
 //? The case drew with a texture number while slInitSystem had no texture table (NULL): the sprite command's texture fields are not meaningful.
 
 ## `slDispSpriteHV`
@@ -41,7 +41,7 @@ Measured: round 2, one call per variant (each argument changed alone from the fi
 - `slDispSpriteHV(pos, &attr, DEGtoANG(180.0))`: printed ret1=00000000
 - `slDispSpriteHV(pos, &attr, DEGtoANG(-45.0))`: printed ret1=00000000
 
-//? With a texture table given to slInitSystem (one 16 by 16 RGB texture), the probe stopped inside slDispSpriteHV: the master SH-2 stayed at 0x06000952 (the BIOS area) and the slave in SGL's slave loop. SaturnRingLib's sprite samples draw on the native with the same library, so the case's arguments are the suspect; not found yet.
+//? With a texture table given to slInitSystem (one 16 by 16 RGB texture), the probe stopped inside slDispSpriteHV: the master SH-2 stayed at 0x06000952 (the BIOS area) and the slave in SGL's slave loop. SaturnRingLib's sprite samples draw on the native with the same library, so the case's arguments are the suspect; not found yet. The cause, found in #255: the texture table was at 0x0600DB6A, an address 2 mod 4, and SGL reads the table 32 bits at a time; the native logged an address error in that run. With the table on a multiple of 4 the same sprite draws ("The texture table" in system.md); the sprite itself is still to measure here.
 //? The case drew with a texture number while slInitSystem had no texture table (NULL): the sprite command's texture fields are not meaningful.
 
 ## `slSetSprite`
