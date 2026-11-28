@@ -16,10 +16,15 @@ Each section: what the call changes that a program or the hardware sees, and the
 
 `void slCurColor(uint16_t)`
 
-//? Not measured yet. SaturnRingLib names it 1 time.
+//? The case changed nothing the dump sees and printed no value: the calls `slCurColor(0x1234)`; `slCurColor(0x5678)`; `slCurColor(0x9ABC)`, then a dump at frame 1200 against the same program with the calls switched off.
 
 ## `slDec2Hex`
 
 `uint32_t slDec2Hex(uint32_t)`
 
-//? Not measured yet. SaturnRingLib names it 5 times.
+Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slDec2Hex(123)`; `slDec2Hex(255)`; `slDec2Hex(1999)`.
+- returned (ret1): 00000051
+- returned (ret2): 000000A5
+- returned (ret3): 00000343
+
+//? The measured record above is what is known: with several calls the dump shows the state after the last one, so what each argument sets is not separated; other argument values, and when within the frame the change is written, are not measured.

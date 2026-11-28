@@ -16,16 +16,35 @@ Each section: what the call changes that a program or the hardware sees, and the
 
 `bool slDispSprite4P(FIXED *, FIXED, SPR_ATTR *)`
 
-//? Not measured yet. SaturnRingLib names it 2 times.
+Measured: native emulator, dump at frame 1200, the case in every frame (a sprite or polygon holds for one frame), against the same program with the call switched off; the calls: `slDispSprite4P(pts, toFIXED(0.5), &attr)`; `slDispSprite4P(pts, toFIXED(1.5), &attr)`.
+- returned (ret1): 00000000
+- returned (ret2): 00000000
+
+//? The measured record above is what is known: with several calls the dump shows the state after the last one, so what each argument sets is not separated; other argument values, and when within the frame the change is written, are not measured.
+//? The case drew with a texture number while slInitSystem had no texture table (NULL): the sprite command's texture fields are not meaningful.
 
 ## `slDispSpriteHV`
 
 `bool slDispSpriteHV(FIXED *, SPR_ATTR *, ANGLE)`
 
-//? Not measured yet. SaturnRingLib names it 2 times.
+Measured: native emulator, dump at frame 1200, the case in every frame (a sprite or polygon holds for one frame), against the same program with the call switched off; the calls: `slDispSpriteHV(pos, &attr, 0)`; `slDispSpriteHV(pos, &attr, 0)`; `slDispSpriteHV(pos, &attr, 0)`.
+- VDP1 command table 3 (0x25c00060, END to reserved 3): now CMDCTRL 0A13, CMDLINK 0000, CMDPMOD 0000, CMDCOLR 0000, CMDSRCA 0600, CMDSIZE 2000, CMDXA 0064, CMDYA 0064, CMDXB 3FFF, CMDYB 0087, CMDXC 0000, CMDYC 0000, CMDXD 0000, CMDYD 0000, CMDGRDA 0000
+- returned (ret1): 00000000
+- returned (ret2): 00000000
+- returned (ret3): 00000001
+
+//? The measured record above is what is known: with several calls the dump shows the state after the last one, so what each argument sets is not separated; other argument values, and when within the frame the change is written, are not measured.
+//? The case drew with a texture number while slInitSystem had no texture table (NULL): the sprite command's texture fields are not meaningful.
 
 ## `slSetSprite`
 
 `bool slSetSprite(SPRITE *, FIXED)`
 
-//? Not measured yet. SaturnRingLib names it 4 times.
+Measured: native emulator, dump at frame 1200, the case in every frame (a sprite or polygon holds for one frame), against the same program with the call switched off; the calls: `slSetSprite(&spr1, toFIXED(1.5))`; `slSetSprite(&spr2, toFIXED(-2.5))`; `slSetSprite(&spr3, toFIXED(100.0))`.
+- VDP1 command table 3 (0x25c00060, END to scaled sprite): now CMDCTRL 0001, CMDLINK FFFF, CMDPMOD 0000, CMDCOLR 0000, CMDSRCA 0000, CMDSIZE 0000, CMDXA FFEC, CMDYA FFEC, CMDXB 0014, CMDYB FFEC, CMDXC 0014, CMDYC 0014, CMDXD FFEC, CMDYD 0014, CMDGRDA 0000
+- returned (ret1): 00000000
+- returned (ret2): 00000000
+- returned (ret3): 00000001
+
+//? The measured record above is what is known: with several calls the dump shows the state after the last one, so what each argument sets is not separated; other argument values, and when within the frame the change is written, are not measured.
+//? The case drew with a texture number while slInitSystem had no texture table (NULL): the sprite command's texture fields are not meaningful.
