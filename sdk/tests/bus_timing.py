@@ -4,9 +4,9 @@ Name:         bus_timing.py
 Description:  Builds sdk/tests/bus_timing and runs its disc on the native emulator (issue #117): the disc measures
               what each access to each area costs, and this script checks every case's cycles an access against the
               console's figures.
-Version:      0.1.0
+Version:      0.1.1
 Created:      27-11-2026
-Modified:     27-11-2026
+Modified:     28-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #117): the reference is the console. The figures are the photos of the disc's pages
@@ -109,10 +109,8 @@ CONSOLE_BSC = {
 	"slave": {"bcr1": 0x83F1, "bcr2": 0x00FC, "wcr": 0x5555, "mcr": 0x0070, "rtcsr": 0x0000, "rtcor": 0x0000,
 		"ccr": 0x01},
 }
-KNOWN_BSC = {
-	("master", "rtcsr"): "the native's refresh timer doesn't count, so RTCSR's compare match flag (bit 7) is never "
-		"set (#229)",
-}
+# Empty since #229: the master's RTCSR was here until the native's refresh timer counted.
+KNOWN_BSC = {}
 
 # The FRT's cycles a tick at phi/8: the header's formula.
 FRT_CYCLES_PER_TICK = 8
