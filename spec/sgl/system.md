@@ -213,7 +213,7 @@ srl_probe has a global constructor, which SaturnRingLib's start file runs after 
 - SR: 00000001 before, 000000F0 at main: the interrupt mask bits (I3-I0, bits 7-4) are all set, so main starts with every interrupt masked.
 - GBR: 00000000 before, 060FFC00 at main. VBR: 06000000 before and at main (unchanged).
 - The 17 marked words: all still hold their marks at main: SGL's start clears none of those places.
-- Chip registers: between a read of the SCU's version register at the end of the constructor and one at the start of main (134 master cycles apart in the --events trace) there is no access to any chip register: SGL's start sends no SMPC command, starts no slave and sets no interrupt; slInitSystem does that.
+- Chip registers: between a read of the SCU's version register at the end of the constructor and one at the start of main (134 master cycles apart in the --events trace) there is no access to any chip register: SGL's start sends no SMPC command, starts no slave and sets no interrupt; slInitSystem does that (the traced run printed the same SCI text as the run quoted here).
 
 //? Not measured: how SGL's start reaches main (a jump or a call), and what happens if main returns.
 
