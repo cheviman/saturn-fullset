@@ -11,6 +11,8 @@
 
 #include <assert.h>
 
+#include <cpu-internal.h>
+
 #include "vdp-internal.h"
 
 volatile uint16_t __vdp2_tvstat_latched = 0;
@@ -147,6 +149,10 @@ vdp2_tvmd_display_res_set(vdp2_tvmd_interlace_t interlace, vdp2_tvmd_horz_t hori
      * frequency */
     if (sys_clock != clock_speed) {
         bios_clock_speed_chg(clock_speed);
+
+        /* The routine leaves the slave off (ST-169-R1, CKCHG352 p.30,
+         * CKCHG320 p.31): cpu_dual starts it again as it was (#238) */
+        __cpu_dual_restart();
     }
 }
 

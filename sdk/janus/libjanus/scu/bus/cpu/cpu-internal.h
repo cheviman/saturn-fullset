@@ -15,6 +15,7 @@
 
 extern void __cpu_init(void);
 extern void __cpu_divu_init(void);
+extern void __cpu_dual_restart(void);
 extern void __cpu_dmac_init(void);
 extern void __cpu_sci_init(void);
 extern void __cpu_sci_stdio_init(void);
