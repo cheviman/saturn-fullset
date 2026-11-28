@@ -856,6 +856,29 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - ✖ **The SCSP envelope disc's ratio is not this overshoot**, as #197's comment of 26-11 took it: with the carry
     its FRT ticks a timer A request moved 0.25% (268,123 to 268,798, about 8,400 cycles a sample against 609.4).
     It is #221.
+- **`field_length` checks the FRT read in VBLANK-IN's interrupt, with the master asleep; the polled sum is the
+  control** (28-11-2026, #241). A sum over 600 fields is the last FRT read less the first, so it is the fields plus
+  the difference between the two reads' delays after their VBLANK-IN. Polled (0.2.0, #197's photos) that delay is not
+  one: on the native (`--events`, 320 mode) VBLANK-IN's interrupt, vdp_sync's handler, is taken 0 to about 50 cycles
+  after the request, when the TVSTAT read in progress ends (one every 50 or 51 cycles), and the TVSTAT read that sees
+  VBLANK, which the FRT read follows, comes 157 to 171 cycles after that; and the first read follows the out-of-line `vdp2_tvmd_vblank_in_next_wait` (0x06004D94)
+  while the loop's follows its inlined copy in `main`. Disc 0.3.0 reads the FRT first thing in a vdp_sync VBLANK-IN
+  callback while the master waits in `sleep` (`cpu_instr_sleep`, new in `instructions.h`) with every other SCU
+  interrupt masked: VBLANK-IN's interrupt is taken at the `sleep` in all 80 fields looked at, and the field is read whole,
+  8,422,575 and 8,974,875 ticks (600 × 263 × 1708 / 32 and 600 × 263 × 1820 / 32).
+  - **A/B moving code the measurement doesn't run** (`field_length.py --pad N`, N NOPs in a function nothing calls,
+    which moves `main`, the callback and vdp_sync's handler 4 bytes a step): pads 0, 1, 3, 5, 7, 9, 11, 13 and 0
+    again, in two interleaved lanes. The interrupt sum reads 8,422,575 and 8,974,875 in all 18 runs; the polled one
+    reads 8,422,574 or 8,422,575 and 8,974,874 to 8,974,876 (and 8,422,573 with the 0.2.0 disc on the same native):
+    the two ticks #241 saw.
+  - ✖ **The polled sum measures the field to a tick**: it moves two ticks with where the code sits, on the native,
+    with nothing measured changed.
+  - //? The console's interrupt sum is not measured yet: the check still compares it with #197's polled photos,
+    within one tick. That the console takes an interrupt from `sleep` with the same delay every field is the
+    native's model and the SH-2's (no instruction in progress), not a console measurement; nor is what the slave's
+    polling, started again on the 352 disc since #238, does to it there (the native charges a dry jump no bus time).
+  - Found on the way: a master asleep loses a cycle of its counter (`mc=`) at each FRC overflow the dry jump stops
+    on, -17 cycles over 79 fields in 320 mode and -18 in 352, while the FRT reads the field exactly: #245.
 - **The SCSP's envelope: 1 step of attenuation each T(R) samples, the attack from 280H by att -= (att >> 4) + 1**
   (26-11-2026, #202). Measured with US Model 2, SAROO 0.9 and `sdk/tests/scsp_envelope` 0.2.0 and 0.3.0 (photos of
   their pages; KRS 0FH, OCT 0).

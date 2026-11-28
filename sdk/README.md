@@ -842,7 +842,9 @@ A field's length in master SH-2 cycles, for the console (#197): [`tests/field_le
 FRT at phi/32 over 600 VBLANK-INs and shows the cycles a field takes on the screen (and sends them through stdout):
 `field_length` in 320 mode, `field_length_352` in 352 mode, the clock the BIOS's clock change routine sets. Built as a
 project (`cmake -S sdk/tests/field_length ...`, its CMakeLists.txt says how), its discs are for a console, NTSC or PAL
-by its BIOS. The check, `tests/field_length.py`, builds the project from the SDK's build and runs both discs on the
+by its BIOS. Each disc measures twice (#241): reading the FRT first thing in VBLANK-IN's interrupt with the master
+asleep, the sum checked, and polling TVSTAT as #197 did, whose delay after VBLANK-IN moves with where the code sits.
+The check, `tests/field_length.py`, builds the project from the SDK's build and runs both discs on the
 native emulator with `--sci-out` (the discs print through the SCI): their ticks must be within one of the console's
 (a US Model 2, 26-11-2026: 449,204.00 and 478,659.95 cycles a field, 263 lines of 1708 and of 1820), and
 `--control swapped` compares each disc with the other mode's ticks and must see both fail. The native before #197
