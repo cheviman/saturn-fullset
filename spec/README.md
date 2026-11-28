@@ -59,8 +59,10 @@ Sega's original headers was not checked: the original headers were not read.
   is marked `//?` with what is known.
   - Two modules open with a part that is not one function's. `system.md`: the state
     `slInitSystem` and the frames leave, which every record is a difference against, for each
-    resolution SaturnRingLib uses, and what one empty frame writes (#255). `math.md`: the sine and
-    cosine table the rotations use, for every ANGLE (#256).
+    resolution SaturnRingLib uses, and what one empty frame writes (#255), then what SGL's link
+    expects of a program: the symbols, the memory map, what SGL's start does before `main`, where
+    the work area lands and what the IP changes (#260). `math.md`: the sine and cosine table the
+    rotations use, for every ANGLE (#256).
 - `sgl/records/<function>.txt`: measured pairs too many for a section, one line each, what went in and
   what came out in hex, for a function whose exact rule is not reached (#256: `slInversMatrix`,
   `slLookAt`). They are the reference an implementation is checked against.

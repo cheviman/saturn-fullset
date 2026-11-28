@@ -166,6 +166,95 @@ The table must be at an address that is a multiple of 4: with the table at an ad
 After slInitSystem and the warm-up frames the current matrix, read with slGetMatrix into a matrix filled with A5, is 000100000000000000000000000000000001000000000000000000000000000000010000000000000000000000000000 (the unit matrix, its fourth row 0), and slPopMatrix returns 0, then 0 (case m255_start): the stack holds only the current matrix.
 From there, 19 slPushMatrix calls in a row returned 1, and the next one did not return: it wrote past the stack, over the program's own code (the master SH-2 took an undefined instruction at the start of slPushMatrix, 0x0000 where its code was; case m256_row4, run to frame 2400). That push was not refused: it wrote. //? How many pushes the stack really holds (the 19 that returned may already have written past it, over memory nothing read afterwards), where the stack is, and what an overflow overwrites in another program's layout, are not measured.
 
+## What SGL's link expects of a program (#260)
+
+Measured on the spec side on two programs linked as SaturnRingLib links (its `sgl.linker`, its start file `preloader.cxx`, its `workarea.c`, and LIBCPK, SEGA_SYS, LIBCD, LIBSGL and, with SGL's sound driver, LIBSND): srl_probe, a program of the spec side's own built with SaturnRingLib's defaults, and SaturnRingLib's sample "Debug - Print". Those three files are SaturnRingLib's (MIT), not Sega's; what this part gives is what Sega's libraries need of them and of the program.
+
+### The symbols the libraries use and none of them defines
+
+From the libraries' symbol tables (37 names), what the program and its link must provide:
+
+- the work area, 22 variables (interface.json, `variables`, defined by the program): `CLOfstBuf`, `CommandBuf`, `EventBuf`, `EventSize`, `MasterStack`, `MaxEvents`, `MaxPolygons`, `MaxVertices`, `MaxWorks`, `PCM_WkSize`, `PCM_Work`, `Pbuffer`, `RemainEvent`, `RemainWork`, `SortList`, `SortListSize`, `SpriteBuf`, `SpriteBufSize`, `TransList`, `WorkBuf`, `WorkSize`, `Zbuffer`;
+- `main`: LIBSGL's start jumps to it (below);
+- GCC's SH helpers: `__ashiftrt_r4_10`, `__ashiftrt_r4_11`, `__ashiftrt_r4_8`, `__ashrsi3`, `__sdivsi3`, `__udivsi3` (libgcc gives them);
+- C library functions: `memcmp`, `memcpy`, `memset`, `strlen`, `strncmp`, `strncpy`;
+- `PerDigitalBuf` (sl_def.h declares `PerDigital PerDigitalBuf[4]`): LIBSGL.A's sglI00.o lists it as external, but no relocation of that object uses it, so the link needs no definition; neither build defines it and both link.
+- `SlaveStack`
+
+Where the libraries' code and data go, by section (bytes in each library): LIBCPK.A .text 28624; LIBCPK.A .bss 52; SEGA_SYS.A .text 1650; SEGA_SYS.A .bss 4; LIBCD.A .text 46770; LIBCD.A .bss 36; LIBSGL.A .text 296; LIBSGL.A .data 128; LIBSGL.A SLPROG 106902; LIBSGL.A SLSTART 40; LIBSND.A .text 4276; LIBSND.A .bss 40. LIBSGL's code is in SLPROG and SLSTART, the others' in .text.
+
+SLSTART is SGL's start (`___Start`): 0x28 bytes of LIBSGL.A's sglI00.o, the object that also holds `slInitInterrupt` and the V-blank handlers. An archive gives an object only when something references one of its symbols, and `sgl.linker` itself defines `___Start` at SLSTART's start: a program that references no symbol of sglI00.o gets an empty SLSTART, and the start file runs on into whatever follows (srl_probe's first build, which called no SGL function: the master SH-2 took an undefined instruction at 0x06004150, SLSTART's address). Any SGL program that calls slInitSystem has it; srl_probe now references `slInitInterrupt` without calling it.
+
+### The memory map
+
+From the two link maps (address and size of each output section, hex):
+
+| section | srl_probe (SaturnRingLib's defaults) | Debug - Print (a SaturnRingLib sample) |
+|---|---|---|
+| PRELOADER | 06004000 +150 | 06004000 +16C |
+| SLSTART | 06004150 +28 | 06004170 +28 |
+| .text | 06004180 +1958 | 060041A0 +C8D2 |
+| SLPROG | 06005AE0 +20A0 | 06010A80 +5C00 |
+| .tors | 06007B80 +8 | 06016680 +8 |
+| .data | 06007B90 +30 | 06016690 +2F0 |
+| .rodata | 06007BC0 +313 | 06016980 +782 |
+| .bss | 06007EE0 +4D6B0 | 06017110 +40100 |
+| HEAP | 060555A0 +0 | 06057220 +0 |
+| SYSTEM_START | 060FB800 +0 | 060FB800 +0 |
+| SYSTEM_END | 060FFC00 +0 | 060FFC00 +0 |
+
+In both, the program starts at 0x06004000 (PRELOADER, the start file's code, where the IP's first read address sends the BIOS), SGL's start follows, then the code, SLPROG, the constructor table, data, read-only data and the BSS; the heap runs from the end of the BSS (`__heap_start`, 060555A0 in srl_probe) to `__heap_end` = 060FB800; 0x060FB800 to 0x060FFC00 is the reserved system area (`TransList` at its start, the master's stack below its end).
+
+### What SGL's start does before main
+
+srl_probe has a global constructor, which SaturnRingLib's start file runs after zeroing the BSS and installing the work area, right before it calls `___Start`: it reads the master SH-2's registers and writes a marked word at 17 places (the program's BSS and data, each SGL buffer, the heap's last word, `TransList`, the system area, below and at `MasterStack`, the last word of work RAM, low work RAM at 0x06003F00); main reads the registers again and every word. Measured (native emulator, SCI text at frame 1200):
+
+- R15: 06001FE4 in the constructor (the BIOS's stack, inside the start file's frames), 060FFC00 when main starts (read 060FFB78 after main's own prologue, which takes 0x88 bytes): `MasterStack`.
+- SR: 00000001 before, 000000F0 at main: the interrupt mask bits (I3-I0, bits 7-4) are all set, so main starts with every interrupt masked.
+- GBR: 00000000 before, 060FFC00 at main. VBR: 06000000 before and at main (unchanged).
+- The 17 marked words: all still hold their marks at main: SGL's start clears none of those places.
+- Chip registers: between a read of the SCU's version register at the end of the constructor and one at the start of main (134 master cycles apart in the --events trace) there is no access to any chip register: SGL's start sends no SMPC command, starts no slave and sets no interrupt; slInitSystem does that (the traced run printed the same SCI text as the run quoted here).
+
+//? Not measured: how SGL's start reaches main (a jump or a call), and what happens if main returns.
+
+### The work area with SaturnRingLib's defaults
+
+srl_probe is built with SaturnRingLib's defaults (SGL_MAX_VERTICES 2500, SGL_MAX_POLYGONS 1700, SGL_MAX_EVENTS 64, SGL_MAX_WORKS 256, SGL_SLAVE_BUF_SIZE 71680). At main the work area's variables hold: MaxVertices 2500, MaxPolygons 1700, MaxEvents 64, MaxWorks 256, EventSize 128, WorkSize 64, SortListSize 20472, SpriteBufSize 122832; TransList 060FB800, MasterStack 060FFC00, SlaveStack 06001E00. The buffers:
+
+- `CommandBuf` at 0600E4E0, 71680 bytes to the next
+- `CLOfstBuf` at 0601FCE0, 3072 bytes to the next
+- `Pbuffer` at 060208E0, 40000 bytes to the next
+- `SpriteBuf` at 0602A520, 122832 bytes to the next
+- `Zbuffer` at 060484F0, 31504 bytes to the next
+- `SortList` at 06050000, aligned to 0x10000
+- `EventBuf` at 0600C3E0, `WorkBuf` at 060082E0 (the arrays workarea.c defines)
+
+All of them are inside the program's BSS (06007EE0 to 06055590), below the heap (SaturnRingLib keeps the buffers in its own static storage). The distances match the sizes: CommandBuf 71680 (SGL_SLAVE_BUF_SIZE), CLOfstBuf 3072 (32 x 3 x 32), Pbuffer 40000 (16 x 2500), SpriteBuf SpriteBufSize, and SortList on a boundary that is a power of two at least its size, as the work area's contract asks. //? Whether SGL needs that order, or only each buffer's size and alignment, is not measured.
+
+### SaturnRingLib's IP.BIN and Janus's IP
+
+The header fields that differ, SaturnRingLib's IP.BIN (its 796552f) against the IP Janus builds (`ip.sx`, field order and sizes from it), both read by script:
+
+- maker: `Powered by SRL` / `SEGA TP KAISHA-A`
+- product: `` / `JANUS`
+- date: `20240714` / `19940101`
+- areas: `JTUE` / `JTUBKAEL`
+- peripherals: `J` / `JAMKST`
+- ip_size: `00001800` / `0000100C`
+- stack_m: `00000000` / `06004000`
+- stack_s: `00000000` / `06001E00`
+- title: `SRL APP` / the program's own
+
+The same in both: hardware ID, version, device information, the first read address 06004000, the first read size 0. After the header the files are equal for 3584 bytes, then differ (the area blocks and the start code; given by hash only).
+
+Measured with the same program on each IP (the disc rebuilt with the other IP.BIN, nothing else changed; native emulator, BIOS 1.01a (U), dumps at frame 1200):
+
+- srl_probe: the registers and the marked words it prints are the same with either IP (with Janus's IP's Stack-M 06004000 and Stack-S 06001E00 the constructor still sees R15 06001FE4).
+- What the BIOS leaves (srl_probe touches no chip): bytes that differ, vdp1-vram 27, vdp2-vram 35761, cram 956, vdp2-regs 0, sound-ram 32275, scsp-regs 380; the control, the same IP twice: vdp1-vram 0, vdp2-vram 0, cram 0, vdp2-regs 0, sound-ram 0, scsp-regs 0.
+- The records' control program (slInitSystem and the frames): it starts at frame 684 with Janus's IP and 689 with SaturnRingLib's (the first SCI character), and at frame 1200 the dumps differ in vdp1-vram 17, vdp2-vram 0, cram 956, vdp2-regs 0, sound-ram 32275, scsp-regs 380: what slInitSystem leaves of the BIOS's work (color RAM, the words of VDP1 command table 2 SGL does not write, sound RAM and the SCSP) follows the IP.
+
+So a program sees the IP through the BIOS's boot: its start frame and the memory the BIOS fills. A build meant to give the same frames as one linked with SaturnRingLib's IP.BIN has to boot with that IP.BIN. //? Which header field changes the BIOS's boot (the maker ID, the areas, the peripherals or the IP size) is not separated.
+
 ## `DMA_ScuMemCopy`
 
 `void DMA_ScuMemCopy(void *, void *, uint32_t)`
