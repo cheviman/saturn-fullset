@@ -385,7 +385,10 @@ come on top of this (the SDK milestone's issues).
    reads the times step by step and prints the hashes a console's photo of the disc's first page is compared
    with; the disc also shows them, and the times, on four pages for a console. `mic3d_dual_stale`, the control,
    builds libmic3d's `slave.c` into the program without the slave's purge of its job: on a console its two
-   lists must differ; the emulators emulate no data cache (#116), so there it reads as known:
+   lists must differ; the emulators emulate no data cache (#116), so there it reads as known. On the console
+   (28-11-2026) `mic3d_dual` gave lists equal in 32 of 32, the native's hashes (37700DFE, 3CFD5AAC), the split
+   faster in 32 of 32, 17,077 us alone against 14,066 us split with the slave at 3,675 us (1.21); the native's
+   times are about 19% shorter. `mic3d_dual_stale`'s console run is pending:
 
    ```
    py sdk/tests/mic3d/split.py build/sdk
