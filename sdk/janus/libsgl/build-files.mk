@@ -3,6 +3,7 @@
 LIB_SRCS:= \
 	interface_check.c \
 	math.c \
+	scroll.c \
 	system.c
 
 INSTALL_HEADER_FILES:= \

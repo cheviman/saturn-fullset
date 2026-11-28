@@ -59,4 +59,9 @@ out without Sega's `modules/sgl` is in the script's header.
     SGL's own 19552 bytes of VDP2 VRAM data are zero here (#269, the judge's first verdict on #18).
     `slCheckIntBackSet`, `slIntFunction`, `slSlaveFunc`, `SYS_CheckTrack` and `SYS_Exit` are not there: system.md
     has no record of them.
-  - The other modules: scroll is next; sprite and polygon need the VDP1 list's records (#271).
+  - **scroll** (`scroll.c`): 17 of its 62 functions so far, each checked against its records by `py
+    sdk/tests/sgl_registers.py --cc gcc` (built and run on the PC, the copy of the registers in an array): every
+    call of round 1 and round 2 replayed in order from the base state, all 144 registers compared after each,
+    16 to 36 states per function. 15 more have records that replay only with the probe's buffers (#270); the
+    other register functions are still drafts.
+  - The other modules: sprite and polygon need the VDP1 list's records (#271).
