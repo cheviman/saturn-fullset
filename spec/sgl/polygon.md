@@ -22,6 +22,29 @@ Measured: native emulator, dump at frame 1200, the case in every frame (a sprite
 - VDP1 command table 3 (0x25c00060, END to polygon): now CMDCTRL 0004, CMDLINK 0000, CMDPMOD 0028, CMDCOLR 801F, CMDSRCA 0000, CMDSIZE 0000, CMDXA FFF6, CMDYA FFF1, CMDXB 001E, CMDYB FFF1, CMDXC 001E, CMDYC 0019, CMDXD FFF6, CMDYD 0019, CMDGRDA 0000
 - returned (ret1): 00000001
 
+Measured: round 2, one call per variant (each argument changed alone from the first call; the probe makes the call, then two frames pass; what is listed is what differs from the same program without the calls at that point):
+- `slDispPolygon(&poly, 0)`: printed ret1=00000001
+- `slDispPolygon(&poly, 0)`: printed ret1=00000001
+- `slDispPolygon(&poly, 0x1)`: printed ret1=00000001
+- `slDispPolygon(&poly, 0x2)`: printed ret1=00000001
+- `slDispPolygon(&poly, 0x4)`: printed ret1=00000001
+- `slDispPolygon(&poly, 0x8)`: printed ret1=00000001
+- `slDispPolygon(&poly, 0x10)`: printed ret1=00000001
+- `slDispPolygon(&poly, 0x20)`: printed ret1=00000001
+- `slDispPolygon(&poly, 0x40)`: printed ret1=00000001
+- `slDispPolygon(&poly, 0x80)`: printed ret1=00000001
+- `slDispPolygon(&poly, 0x100)`: printed ret1=00000001
+- `slDispPolygon(&poly, 0x200)`: printed ret1=00000001
+- `slDispPolygon(&poly, 0x400)`: printed ret1=00000001
+- `slDispPolygon(&poly, 0x800)`: printed ret1=00000001
+- `slDispPolygon(&poly, 0x1000)`: printed ret1=00000001
+- `slDispPolygon(&poly, 0x2000)`: printed ret1=00000001
+- `slDispPolygon(&poly, 0x4000)`: printed ret1=00000001
+- `slDispPolygon(&poly, 0x8000)`: printed ret1=00000001
+
+Argument 2, bit by bit against 0 (the register bits that change): none; no register bit changes for bits 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15.
+
+//? Not measured: values outside the sweep, and arguments swept together.
 //? Not measured: the second argument's other values; textured or shaded polygons.
 
 ## `slGouraudTblCopy`
@@ -43,12 +66,22 @@ Measured: native emulator, dump at frame 1200, the case in every frame: the call
 
 `void slLight(FIXED *)`
 
+With UseLight in the quad's sort byte, the light's direction sets the polygon's color: without any slLight call the quad's CMDCOLR is BDFF (801F without UseLight); slLight((0, 0, 1)) left BDFF (the same as without the call), slLight((0, 0, -1)) gave 800F, and slLight((0.7071, 0, 0.7071)) gave AD7F. The quad's normal is (0, 0, -1).
+
+Measured: round 2, the case in every frame on the round-1 red quad (40 units square, color 801F, at x 10, y 5, z 200 unless said) with an option in its ATTR sort byte, against the same quad with the same option and without the call; VDP1's command table 3 is the quad's.
+
+//? Not measured: the formula from the light and the normal to the color beyond these three directions; a light set once rather than every frame.
 //? The case changed nothing the dump sees and printed no value: the calls `slLight(dir)`, then the case in every frame, a dump at frame 1200 against the same program with the calls switched off.
 
 ## `slNearClipFlag`
 
 `void slNearClipFlag(uint32_t)`
 
+With UseNearClip in the sort byte and the quad at z 15, slNearClipFlag(1) and slNearClipFlag(0) both changed nothing: the quad was not drawn either way (table 3 END), as the plain quad at z 15 isn't.
+
+Measured: round 2, the case in every frame on the round-1 red quad (40 units square, color 801F, at x 10, y 5, z 200 unless said) with an option in its ATTR sort byte, against the same quad with the same option and without the call; VDP1's command table 3 is the quad's.
+
+//? Not measured: a polygon that crosses the near plane, where clipping would show.
 //? The case changed nothing the dump sees and printed no value: the calls `slNearClipFlag(1)`; `slNearClipFlag(0)`; `slNearClipFlag(1)`, then the case in every frame, a dump at frame 1200 against the same program with the calls switched off.
 
 ## `slPerspective`
@@ -101,12 +134,22 @@ Measured: native emulator, dump at frame 1200, the case in every frame (a sprite
 
 `void slSetAmbient(uint16_t)`
 
+On the lit quad (UseLight, the default light), slSetAmbient(7C1F) changed nothing: CMDCOLR stayed BDFF.
+
+Measured: round 2, the case in every frame on the round-1 red quad (40 units square, color 801F, at x 10, y 5, z 200 unless said) with an option in its ATTR sort byte, against the same quad with the same option and without the call; VDP1's command table 3 is the quad's.
+
+//? Not measured: the ambient color with a light that does not face the polygon, where it would show.
 //? The case changed nothing the dump sees and printed no value: the calls `slSetAmbient(0x1234)`; `slSetAmbient(0x5678)`; `slSetAmbient(0x9ABC)`, then the case in every frame, a dump at frame 1200 against the same program with the calls switched off.
 
 ## `slSetDepthLimit`
 
 `void slSetDepthLimit(uint32_t, uint16_t, uint16_t)`
 
+With UseDepth in the quad's sort byte the polygon is drawn in Gouraud mode: CMDPMOD 002C and CMDGRDA 0006 where the plain quad has 0028 and 0000. slSetDepthLimit(0, 4, 5) changed CMDGRDA from 0006 to 001F.
+
+Measured: round 2, the case in every frame on the round-1 red quad (40 units square, color 801F, at x 10, y 5, z 200 unless said) with an option in its ATTR sort byte, against the same quad with the same option and without the call; VDP1's command table 3 is the quad's.
+
+//? Not measured: what each of the three arguments sets; other depths.
 //? The case changed nothing the dump sees and printed no value: the calls `slSetDepthLimit(toFIXED(1.0), 0x0001, 0x0001)`; `slSetDepthLimit(toFIXED(10.0), 0xFFFF, 0x0002)`; `slSetDepthLimit(toFIXED(100.0), 0x00FF, 0x00FF)`, then the case in every frame, a dump at frame 1200 against the same program with the calls switched off.
 
 ## `slSetDepthTbl`
@@ -116,12 +159,21 @@ Measured: native emulator, dump at frame 1200, the case in every frame (a sprite
 Measured: native emulator, dump at frame 1200, the case in every frame: the call, then a flat red quad (40 units square, at x 10, y 5, z 200, color 801F) drawn with slPutPolygon; against the same quad drawn without the call; the calls: `slSetDepthTbl(depth_tbl, 0xe000, 32)`; `slSetDepthTbl(depth_tbl, 0xe020, 16)`; `slSetDepthTbl(depth_tbl, 0xe040, 8)`.
 - VDP1 VRAM beyond the command tables: 224 bytes differ, from 0x25c70000
 
-//? The measured record above is what is known: with several calls the dump shows the state after the last one, so what each argument sets is not separated; other argument values, and when within the frame the change is written, are not measured.
+On the UseDepth quad, slSetDepthTbl(a table of 32 colors from 8000 to FFFF, 0x8000, 32) changed CMDGRDA from 0006 to 8006 and 252 bytes of VDP1 VRAM from 0x25C40002 on.
+
+Measured: round 2, the case in every frame on the round-1 red quad (40 units square, color 801F, at x 10, y 5, z 200 unless said) with an option in its ATTR sort byte, against the same quad with the same option and without the call; VDP1's command table 3 is the quad's.
+
+//? Not measured: what the second and third arguments set; how the 252 bytes come from the 32 colors.
 
 ## `slSetFlatColor`
 
 `void slSetFlatColor(uint16_t)`
 
+On the lit quad (UseLight, the default light), slSetFlatColor(7C1F) changed CMDCOLR from BDFF to BC1F; on the unlit quad (round 1) it changed nothing.
+
+Measured: round 2, the case in every frame on the round-1 red quad (40 units square, color 801F, at x 10, y 5, z 200 unless said) with an option in its ATTR sort byte, against the same quad with the same option and without the call; VDP1's command table 3 is the quad's.
+
+//? Not measured: other colors; what the color is combined with.
 //? The case changed nothing the dump sees and printed no value: the calls `slSetFlatColor(0x1234)`; `slSetFlatColor(0x5678)`; `slSetFlatColor(0x9ABC)`, then the case in every frame, a dump at frame 1200 against the same program with the calls switched off.
 
 ## `slSetGouraudColor`
@@ -147,10 +199,75 @@ Measured: native emulator, dump at frame 1200, the case in every frame: the call
 - VDP1 command table 2: CMDXA 00A0 to 0037, CMDYA 0070 to 0032
 - VDP1 command table 3: CMDCTRL 0004 to 8000 (END here now)
 
+Measured: round 2, one call per variant (each argument changed alone from the first call; the probe makes the call, then two frames pass; what is listed is what differs from the same program without the calls at that point):
+- `slWindow(0, 0, 160, 112, 80, 56, 100)`: printed ret1=00000001
+- `slWindow(0, 0, 160, 112, 80, 56, 100)`: printed ret1=00000001
+- `slWindow(1, 0, 160, 112, 80, 56, 100)`: printed ret1=00000001
+- `slWindow(-1, 0, 160, 112, 80, 56, 100)`: printed ret1=00000001
+- `slWindow(2, 0, 160, 112, 80, 56, 100)`: printed ret1=00000001
+- `slWindow(100, 0, 160, 112, 80, 56, 100)`: printed ret1=00000001
+- `slWindow(-100, 0, 160, 112, 80, 56, 100)`: printed ret1=00000001
+- `slWindow(255, 0, 160, 112, 80, 56, 100)`: printed ret1=00000001
+- `slWindow(0x7FFF, 0, 160, 112, 80, 56, 100)`: printed ret1=00000001
+- `slWindow(0, 0, 160, 112, 80, 56, 100)`: printed ret1=00000001
+- `slWindow(0, 1, 160, 112, 80, 56, 100)`: printed ret1=00000001
+- `slWindow(0, -1, 160, 112, 80, 56, 100)`: printed ret1=00000001
+- `slWindow(0, 2, 160, 112, 80, 56, 100)`: printed ret1=00000001
+- `slWindow(0, 100, 160, 112, 80, 56, 100)`: printed ret1=00000001
+- `slWindow(0, -100, 160, 112, 80, 56, 100)`: printed ret1=00000001
+- `slWindow(0, 255, 160, 112, 80, 56, 100)`: printed ret1=00000001
+- `slWindow(0, 0x7FFF, 160, 112, 80, 56, 100)`: printed ret1=00000001
+- `slWindow(0, 0, 0, 112, 80, 56, 100)`: printed ret1=00000001
+- `slWindow(0, 0, 1, 112, 80, 56, 100)`: printed ret1=00000001
+- `slWindow(0, 0, -1, 112, 80, 56, 100)`: printed ret1=00000001
+- `slWindow(0, 0, 2, 112, 80, 56, 100)`: printed ret1=00000001
+- `slWindow(0, 0, 100, 112, 80, 56, 100)`: printed ret1=00000001
+- `slWindow(0, 0, -100, 112, 80, 56, 100)`: printed ret1=00000001
+- `slWindow(0, 0, 255, 112, 80, 56, 100)`: printed ret1=00000001
+- `slWindow(0, 0, 0x7FFF, 112, 80, 56, 100)`: printed ret1=00000001
+- `slWindow(0, 0, 160, 0, 80, 56, 100)`: printed ret1=00000001
+- `slWindow(0, 0, 160, 1, 80, 56, 100)`: printed ret1=00000001
+- `slWindow(0, 0, 160, -1, 80, 56, 100)`: printed ret1=00000001
+- `slWindow(0, 0, 160, 2, 80, 56, 100)`: printed ret1=00000001
+- `slWindow(0, 0, 160, 100, 80, 56, 100)`: printed ret1=00000001
+- `slWindow(0, 0, 160, -100, 80, 56, 100)`: printed ret1=00000001
+- `slWindow(0, 0, 160, 255, 80, 56, 100)`: printed ret1=00000001
+- `slWindow(0, 0, 160, 0x7FFF, 80, 56, 100)`: printed ret1=00000001
+- `slWindow(0, 0, 160, 112, 0, 56, 100)`: printed ret1=00000001
+- `slWindow(0, 0, 160, 112, 1, 56, 100)`: printed ret1=00000001
+- `slWindow(0, 0, 160, 112, -1, 56, 100)`: printed ret1=00000001
+- `slWindow(0, 0, 160, 112, 2, 56, 100)`: printed ret1=00000001
+- `slWindow(0, 0, 160, 112, 100, 56, 100)`: printed ret1=00000001
+- `slWindow(0, 0, 160, 112, -100, 56, 100)`: printed ret1=00000001
+- `slWindow(0, 0, 160, 112, 255, 56, 100)`: printed ret1=00000001
+- `slWindow(0, 0, 160, 112, 0x7FFF, 56, 100)`: printed ret1=00000001
+- `slWindow(0, 0, 160, 112, 80, 0, 100)`: printed ret1=00000001
+- `slWindow(0, 0, 160, 112, 80, 1, 100)`: printed ret1=00000001
+- `slWindow(0, 0, 160, 112, 80, -1, 100)`: printed ret1=00000001
+- `slWindow(0, 0, 160, 112, 80, 2, 100)`: printed ret1=00000001
+- `slWindow(0, 0, 160, 112, 80, 100, 100)`: printed ret1=00000001
+- `slWindow(0, 0, 160, 112, 80, -100, 100)`: printed ret1=00000001
+- `slWindow(0, 0, 160, 112, 80, 255, 100)`: printed ret1=00000001
+- `slWindow(0, 0, 160, 112, 80, 0x7FFF, 100)`: printed ret1=00000001
+- `slWindow(0, 0, 160, 112, 80, 56, 0)`: printed ret1=00000001
+- `slWindow(0, 0, 160, 112, 80, 56, 1)`: printed ret1=00000001
+- `slWindow(0, 0, 160, 112, 80, 56, -1)`: printed ret1=00000001
+- `slWindow(0, 0, 160, 112, 80, 56, 2)`: printed ret1=00000001
+- `slWindow(0, 0, 160, 112, 80, 56, 100)`: printed ret1=00000001
+- `slWindow(0, 0, 160, 112, 80, 56, -100)`: printed ret1=00000001
+- `slWindow(0, 0, 160, 112, 80, 56, 255)`: printed ret1=00000001
+- `slWindow(0, 0, 160, 112, 80, 56, 0x7FFF)`: printed ret1=00000001
+
+//? Not measured: values outside the sweep, and arguments swept together.
 //? Not measured: that the quad's absence is the depth limit (a window with a limit past 200 is the case that shows it); what the earlier calls left; the first call's (0, 0, 160, 112, 80, 56, 100) user clipping.
 
 ## `slZdspLevel`
 
 `void slZdspLevel(uint16_t)`
 
+Moves the nearest depth that is drawn: the plain quad at z 15 is not drawn without the call (table 3 END) and is drawn after slZdspLevel(7) (table 3 a polygon command); at z 200, slZdspLevel(1) and slZdspLevel(7) changed nothing.
+
+Measured: round 2, the case in every frame on the round-1 red quad (40 units square, color 801F, at x 10, y 5, z 200 unless said) with an option in its ATTR sort byte, against the same quad with the same option and without the call; VDP1's command table 3 is the quad's.
+
+//? Not measured: the depth each level stands for; the level before any call.
 //? The case changed nothing the dump sees and printed no value: the calls `slZdspLevel(1)`; `slZdspLevel(0x8000)`; `slZdspLevel(0xFFFF)`, then the case in every frame, a dump at frame 1200 against the same program with the calls switched off.

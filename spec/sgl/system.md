@@ -39,6 +39,30 @@ Measured: native emulator, dump at frame 1200, against the same program with the
 - wrote through its pointer (out1): 0000000000000000000000000000000000000000000000000000000000000000
 - wrote through its pointer (out2): AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 
+Measured: round 2, one call per variant (each argument changed alone from the first call; the probe makes the call, then two frames pass; what is listed is what differs from the same program without the calls at that point):
+- `slDMACopy(dst_buf, src_buf, sizeof(src_buf))`: printed out1:0000000000000000000000000000000000000000000000000000000000000000 out2:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+- `slDMACopy(dst_buf, src_buf, 0)`: printed out1:0000000000000000000000000000000000000000000000000000000000000000 out2:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+- `slDMACopy(dst_buf, src_buf, 0x1)`: printed out1:0000000000000000000000000000000000000000000000000000000000000000 out2:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+- `slDMACopy(dst_buf, src_buf, 0x2)`: printed out1:0000000000000000000000000000000000000000000000000000000000000000 out2:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+- `slDMACopy(dst_buf, src_buf, 0x4)`: printed out1:0000000000000000000000000000000000000000000000000000000000000000 out2:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+- `slDMACopy(dst_buf, src_buf, 0x8)`: printed out1:0000000000000000000000000000000000000000000000000000000000000000 out2:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+- `slDMACopy(dst_buf, src_buf, 0x10)`: printed out1:0000000000000000000000000000000000000000000000000000000000000000 out2:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+- `slDMACopy(dst_buf, src_buf, 0x20)`: printed out1:0000000000000000000000000000000000000000000000000000000000000000 out2:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+- `slDMACopy(dst_buf, src_buf, 0x40)`: printed out1:0000000000000000000000000000000000000000000000000000000000000000 out2:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+- `slDMACopy(dst_buf, src_buf, 0x80)`: printed out1:0000000000000000000000000000000000000000000000000000000000000000 out2:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+- `slDMACopy(dst_buf, src_buf, 0x100)`: printed out1:0000000000000000000000000000000000000000000000000000000000000000 out2:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+- `slDMACopy(dst_buf, src_buf, 0x200)`: printed out1:0000000000000000000000000000000000000000000000000000000000000000 out2:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+- `slDMACopy(dst_buf, src_buf, 0x400)`: printed out1:0000000000000000000000000000000000000000000000000000000000000000 out2:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+- `slDMACopy(dst_buf, src_buf, 0x800)`: printed out1:0000000000000000000000000000000000000000000000000000000000000000 out2:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+- `slDMACopy(dst_buf, src_buf, 0x1000)`: printed out1:0000000000000000000000000000000000000000000000000000000000000000 out2:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+- `slDMACopy(dst_buf, src_buf, 0x2000)`: printed out1:0000000000000000000000000000000000000000000000000000000000000000 out2:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+- `slDMACopy(dst_buf, src_buf, 0x4000)`: printed out1:0000000000000000000000000000000000000000000000000000000000000000 out2:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+- `slDMACopy(dst_buf, src_buf, 0x8000)`: printed out1:0000000000000000000000000000000000000000000000000000000000000000 out2:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+- `slDMACopy(dst_buf, src_buf, 0x80000000)`: printed out1:0000000000000000000000000000000000000000000000000000000000000000 out2:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+
+Argument 3, bit by bit against 0 (the register bits that change): none; no register bit changes for bits 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 31.
+
+//? Not measured: values outside the sweep, and arguments swept together.
 //? Not shown: whether the copy is complete when slDMACopy returns, without slDMAWait; what src_buf held after these calls (the case did not print it).
 
 ## `slDMAWait`
@@ -62,6 +86,29 @@ Measured: native emulator, dump at frame 1200, against the same program with the
 - returned (ret1): 00000001
 - returned (ret2): 00000001
 
+Measured: round 2, one call per variant (each argument changed alone from the first call; the probe makes the call, then two frames pass; what is listed is what differs from the same program without the calls at that point):
+- `slDynamicFrame(ON)`: printed ret1=00000001
+- `slDynamicFrame(0)`: printed ret1=00000001
+- `slDynamicFrame(0x1)`: printed ret1=00000001
+- `slDynamicFrame(0x2)`: printed ret1=00000001
+- `slDynamicFrame(0x4)`: printed ret1=00000001
+- `slDynamicFrame(0x8)`: printed ret1=00000001
+- `slDynamicFrame(0x10)`: printed ret1=00000001
+- `slDynamicFrame(0x20)`: printed ret1=00000001
+- `slDynamicFrame(0x40)`: printed ret1=00000001
+- `slDynamicFrame(0x80)`: printed ret1=00000001
+- `slDynamicFrame(0x100)`: printed ret1=00000001
+- `slDynamicFrame(0x200)`: printed ret1=00000001
+- `slDynamicFrame(0x400)`: printed ret1=00000001
+- `slDynamicFrame(0x800)`: printed ret1=00000001
+- `slDynamicFrame(0x1000)`: printed ret1=00000001
+- `slDynamicFrame(0x2000)`: printed ret1=00000001
+- `slDynamicFrame(0x4000)`: printed ret1=00000001
+- `slDynamicFrame(0x8000)`: printed ret1=00000001
+
+Argument 1, bit by bit against 0 (the register bits that change): none; no register bit changes for bits 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15.
+
+//? Not measured: values outside the sweep, and arguments swept together.
 //? Not shown: what ON changes in how frames are paced (the dump is taken after OFF); what a return of 0 means.
 
 ## `slInitSystem`
@@ -81,6 +128,28 @@ Measured: native emulator, dump at frame 1200, against the same program with the
 - VDP2 VRAM 0x25e3ff81, 1 bytes: B0 to 50
 - VDP2 VRAM 0x25e3ff85, 1 bytes: C8 to C4
 
+Measured: round 2, one call per variant (each argument changed alone from the first call; the probe makes the call, then two frames pass; what is listed is what differs from the same program without the calls at that point):
+- `slInitSystem(TV_640x480, &probe_tex, 3)`: TVMD 81D2, SPCTL 000C
+- `slInitSystem(0, &probe_tex, 3)`: no VDP2 register differs
+- `slInitSystem(0x1, &probe_tex, 3)`: TVMD 8110
+- `slInitSystem(0x2, &probe_tex, 3)`: TVMD 8120
+- `slInitSystem(0x4, &probe_tex, 3)`: TVMD 8101
+- `slInitSystem(0x8, &probe_tex, 3)`: TVMD 8102, SPCTL 000C
+- `slInitSystem(0x10, &probe_tex, 3)`: TVMD 81C0
+- `slInitSystem(0x20, &probe_tex, 3)`: no VDP2 register differs
+- `slInitSystem(0x40, &probe_tex, 3)`: no VDP2 register differs
+- `slInitSystem(0x80, &probe_tex, 3)`: no VDP2 register differs
+- `slInitSystem(0x100, &probe_tex, 3)`: no VDP2 register differs
+- `slInitSystem(0x200, &probe_tex, 3)`: no VDP2 register differs
+- `slInitSystem(0x400, &probe_tex, 3)`: no VDP2 register differs
+- `slInitSystem(0x800, &probe_tex, 3)`: no VDP2 register differs
+- the probe stopped after variant 13: the variants from 14 on left no record
+
+Argument 1, bit by bit against 0 (the register bits that change): bit 0: TVMD 0010; bit 1: TVMD 0020; bit 2: TVMD 0001; bit 3: TVMD 0002, SPCTL 002F; bit 4: TVMD 00C0; no register bit changes for bits 5, 6, 7, 8, 9, 10, 11.
+
+When: 8 of 8 variants wrote VDP2 during the call; the others in the transfer after V-blank-in.
+
+//? Not measured: values outside the sweep, and arguments swept together.
 //? Not shown: what the first two calls (TV_640x480, TV_320x240) left; what the texture table and the frame count argument change; what the four VDP2 VRAM bytes are.
 
 ## `slIntBackCancel`

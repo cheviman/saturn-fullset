@@ -94,17 +94,33 @@ and a measurement taken only on the native says so.
 
 ## Where it stands (28-11-2026)
 
-- **109 of the 188 functions are measured**; 29 of those have a sentence checked against their
+- **118 of the 188 functions are measured**; 39 of those have a sentence checked against their
   record (the matrix functions, the scroll positions and scales, DMA, the polygons, perspective,
-  window and the display off), the other 80 have the record alone.
-- **79 are open (`//?`)**: the 51 SBL functions (GFS, CDC, CPK, SND, SYS), which need disc files, CD
-  audio, a movie or the sound driver in the probe (#251); and 28 SGL functions whose case changed nothing
-  the dump sees (`slSynch`, `slTVOn`, the light and Gouraud states on an unlit quad, the port
-  writes), or that have no case yet (`slRparaInitSet`).
-- **What a record doesn't say**: most cases call the function three times and the dump shows the
-  state after the last one, so which argument sets which bit is not separated; and the dump is
-  taken frames later, so whether a change is written at the call or at the V-blank is not known.
-  The next round measures one call per probe, several values per argument (#250).
+  window, the display off, and the light, depth, flat color, Z display level and sprite command
+  on a quad that uses them), the others have the records alone.
+- **Round 2 (#250)** is in 81 sections: one call per frame in one program, each argument changed
+  alone from the first call (an integer one bit at a time, FIXED and ANGLE through fixed values),
+  read from the native's chip-register events, against the same program without the calls. A
+  section with it gives each variant's call and what it left in VDP2's registers or printed, the
+  argument bit maps (which register bits each argument bit moves), and when VDP2 got the change.
+  For every function that changes VDP2's registers it came out the same: SGL writes its copy of
+  the registers to VDP2 in the transfer after V-blank-in, about 150 to 170 master cycles after the
+  V-blank-in interrupt, and never during the call.
+- **70 are open (`//?`)**: the 51 SBL functions (GFS, CDC, CPK, SND, SYS), which need disc files, CD
+  audio, a movie or the sound driver in the probe (#251); and 19 SGL functions whose effect is
+  outside VDP2's registers, the VDP1 list and the probe's text, or needs a state the probe doesn't
+  set up yet: the port functions (`slSetPortData1`, `slSetPortData2`, `slSetPortDir1`,
+  `slSetPortExt1`, `slSetPortExt2`), the SMPC ones that lose the probe's text or stop the native
+  (`slCheckIntBackSet`, `slRequestCommand`, #252), the Gouraud tables (`slInitGouraud`,
+  `slSetGouraudTbl`, `slSetGouraudColor`: a Gouraud-shaded polygon is the case still to write),
+  `slCurColor` and `slCurRpara`, the PCM ones (`slPCMOff`, `slPCMParmChange`, #251), `slSynch`,
+  `slTVOn`, `slSlaveFunc`, `slIntFunction`, and `slRparaInitSet` (no case yet).
+- **Partial**: `slNearClipFlag` (a polygon crossing the near plane is still to measure), and
+  `slDispSpriteHV` and `slDispSprite4P`, whose records are round 1's without a texture table: with
+  one, the probe stops inside them, and the case is the suspect.
+- **Where round 2 stops short**: some sweeps stop partway (a variant SGL doesn't come back from,
+  said in the section), the round-1 records of the functions that write VRAM (`slBack1ColSet`, the
+  rotation tables) have no sweep of their VRAM yet, and arguments are changed one at a time.
 - **Five SMPC functions** (`slCheckIntBackSet`, `slRequestCommand`, `slSetPortDir2`,
   `slSetPortSelect1`, `slSetPortSelect2`): after them the probe's serial text came back with
   characters lost, so their return values are not given. `//?` The cause is not known (#252).

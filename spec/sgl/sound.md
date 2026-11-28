@@ -51,7 +51,30 @@ Measured: native emulator, dump at frame 1200, against the same program with the
 - returned (ret2): FFFFFFFE
 - returned (ret3): FFFFFFFE
 
-//? The measured record above is what is known: with several calls the dump shows the state after the last one, so what each argument sets is not separated; other argument values, and when within the frame the change is written, are not measured.
+Measured: round 2, one call per variant (each argument changed alone from the first call; the probe makes the call, then two frames pass; what is listed is what differs from the same program without the calls at that point):
+- `slPCMOn(&probe_pcm, probe_data, 64)`: printed ret1=FFFFFFFE
+- `slPCMOn(&probe_pcm, probe_data, 0)`: printed ret1=FFFFFFFE
+- `slPCMOn(&probe_pcm, probe_data, 0x1)`: printed ret1=FFFFFFFE
+- `slPCMOn(&probe_pcm, probe_data, 0x2)`: printed ret1=FFFFFFFE
+- `slPCMOn(&probe_pcm, probe_data, 0x4)`: printed ret1=FFFFFFFE
+- `slPCMOn(&probe_pcm, probe_data, 0x8)`: printed ret1=FFFFFFFE
+- `slPCMOn(&probe_pcm, probe_data, 0x10)`: printed ret1=FFFFFFFE
+- `slPCMOn(&probe_pcm, probe_data, 0x20)`: printed ret1=FFFFFFFE
+- `slPCMOn(&probe_pcm, probe_data, 0x40)`: printed ret1=FFFFFFFE
+- `slPCMOn(&probe_pcm, probe_data, 0x80)`: printed ret1=FFFFFFFE
+- `slPCMOn(&probe_pcm, probe_data, 0x100)`: printed ret1=FFFFFFFE
+- `slPCMOn(&probe_pcm, probe_data, 0x200)`: printed ret1=FFFFFFFE
+- `slPCMOn(&probe_pcm, probe_data, 0x400)`: printed ret1=FFFFFFFE
+- `slPCMOn(&probe_pcm, probe_data, 0x800)`: printed ret1=FFFFFFFE
+- `slPCMOn(&probe_pcm, probe_data, 0x1000)`: printed ret1=FFFFFFFE
+- `slPCMOn(&probe_pcm, probe_data, 0x2000)`: printed ret1=FFFFFFFE
+- `slPCMOn(&probe_pcm, probe_data, 0x4000)`: printed ret1=FFFFFFFE
+- `slPCMOn(&probe_pcm, probe_data, 0x8000)`: printed ret1=FFFFFFFE
+- `slPCMOn(&probe_pcm, probe_data, 0x80000000)`: printed ret1=FFFFFFFE
+
+Argument 3, bit by bit against 0 (the register bits that change): none; no register bit changes for bits 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 31.
+
+//? Not measured: values outside the sweep, and arguments swept together.
 
 ## `slPCMParmChange`
 
