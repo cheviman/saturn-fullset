@@ -128,6 +128,14 @@ static const uint16_t _sgl_heights[] = { 224, 240, 256, 256 };
  * on below 0 as a signed byte where slInitSystem's third argument was positive and SynchConst is above 1, or,
  * in the one interlaced mode measured (TV_704x480), goes back to 1. //? What decides it beyond those runs is
  * not measured (#257). */
+static bool
+_sgl_synch_count_goes_on(void)
+{
+	/* Below 0 or back to 1, rather than staying at 0 (system.md, SynchCount). */
+	return ((_sgl_vdp2_copy[TVMD >> 1] & TVMD_LSMD_DOUBLE) == TVMD_LSMD_DOUBLE) ||
+	    ((_sgl_system.frames > 0) && (SynchConst > 1));
+}
+
 static void
 _sgl_synch_count_step(void)
 {
@@ -135,7 +143,7 @@ _sgl_synch_count_step(void)
 		SynchCount--;
 	} else if ((_sgl_vdp2_copy[TVMD >> 1] & TVMD_LSMD_DOUBLE) == TVMD_LSMD_DOUBLE) {
 		SynchCount = 1;
-	} else if ((_sgl_system.frames > 0) && (SynchConst > 1) && (SynchCount > INT8_MIN)) {
+	} else if (_sgl_synch_count_goes_on() && (SynchCount > INT8_MIN)) {
 		SynchCount--;
 	}
 }
@@ -326,8 +334,10 @@ slSynch(void)
 	/* system.md, SynchCount, checked there on 110 calls: with SynchCount at c (a signed byte) and SynchConst at
 	 * k, c of 0 or more waits c + 1 V-blank-ins and returns after the V-blank-out that follows the last, leaving
 	 * k - 1; c below 0 returns at once, leaving c + k. The copy of the registers goes to VDP2 at the first
-	 * V-blank-in. //? Called inside the vertical blank with c at 0 SGL returns at that V-blank-out, and which
-	 * V-blank-in carries the copy against the slSynch is not measured (#257): this waits a whole V-blank-in. */
+	 * V-blank-in. Called inside the vertical blank (after a V-blank-in, before its V-blank-out) with c at 0, in
+	 * the runs where SynchCount stays at 0, it returns at that V-blank-out with no V-blank-in (system.md, 9
+	 * runs). //? The same call where SynchCount goes below 0 or back to 1, and which V-blank-in carries the copy
+	 * against the slSynch, are not measured (#257): those wait a V-blank-in. */
 	const int8_t c = SynchCount;
 	const uint8_t k = SynchConst;
 
@@ -341,9 +351,13 @@ slSynch(void)
 		return;
 	}
 
-	const uint32_t target = _sgl_system.vblank_in_count + (uint32_t)c + 1;
+	const bool stays_at_zero = !_sgl_synch_count_goes_on();
 
-	while ((int32_t)(_sgl_system.vblank_in_count - target) < 0) {
+	if (!((c == 0) && stays_at_zero && vdp2_tvmd_vblank_in())) {
+		const uint32_t target = _sgl_system.vblank_in_count + (uint32_t)c + 1;
+
+		while ((int32_t)(_sgl_system.vblank_in_count - target) < 0) {
+		}
 	}
 
 	const uint32_t out = _sgl_system.vblank_out_count;
