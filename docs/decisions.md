@@ -2534,6 +2534,22 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   The ten test games (frames 900 to 3600 every 900, against the build before): 36 of the 40 the same picture, pixel
   for pixel, and 4 with no video on either side (Daytona USA, Touring Car and Virtua Fighter 2 at 900, Sonic 3D
   Blast at 1800, as before). Whether any game reads RTCSR or turns CMIE on was not traced. Not run on macOS.
+- **The per-line tables are read for the height the frame is drawn at** (28-11-2026, #170). The back screen and
+  line color screen tables hold one entry per line of the frame, both fields' lines stored together in
+  double-density interlace (ST-058-R2 Figures 7.2 and 7.4, pp.173-175). `Vdp2::configFromRegisters` read them for
+  `this->height` before `render()` configured the resolution, so on the frame TVMD's VRESO or LSMD grew it the
+  lines past the old height read past the tables' end (`_putPixelLayer`'s `lncl.lines[j]`, the back screen's
+  `bs.lines[j]`; #168 had guarded `_lineColorSpriteLayer`'s, and that guard goes). `configFromRegisters` configures
+  the resolution first, and `render()` reads a table again (`_fitLineTables`) when a cfg read before a TVMD write
+  has another length. The line scroll tables and the rotation rows were already built inside `render()`, for its
+  height. The headless configures the resolution at every frame's end, before it reads the registers, so the
+  test discs never met the case.
+  - Measured: `emu/tests/vdp2/line_tables.cpp`, 10 frames worked out by hand (224 to 240, 224 to 448 in double
+    density, a TVMD write between the read and the draw; controls: two frames at 224, 240 to 224, and every first
+    frame): 10 of 10; the core before fails the three that grow and passes the seven controls. The ten test discs
+    (BIOS 1.00a (U) and 1.01 (J)): 37 frames of 40 (600, 1200, 2000 and 3000) the same pixel for pixel, the other
+    three without video in both builds, and the ten 1200-frame traces byte for byte. Linux (WSL) the same: the tests,
+    Virtua Cop's frame 2000 (352x240), Touring Car's 2000 (704x448) and Rally's trace. macOS not run.
 
 ## Hardware on the bench
 
