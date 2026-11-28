@@ -2367,6 +2367,20 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   3600 (36 frames, 4 with no picture on either side); the mic3d test's slave answers no notify with the native
   fixed and Janus before #238 (0 ticks, 11 before #239), and does after it (10 ticks). The rest of the remarks
   (VDP1, VDP2, SCU and SCSP back to power-on values, VRAM not retained) stays a `//?` in the native.
+- **A write to CCR isn't in effect for the next load: Janus reads CCR back after it** (28-11-2026, #242). The SH7604
+  hardware manual: a write to an on-chip module is reported done to the CPU before it lands, and a read of the same
+  address waits until it has (7.11.2, pp.210-211); its own sequence that clears CE reads CCR back right after (3.2.5,
+  p.57, "Dummy read"). On the console (SAROO, 28-11-2026, `sh2_cache` 0.2.0, one run and its control, photos):
+  CE cleared by a byte write and X read by the next instruction gave the old value, the line the cache held (as
+  0.1.0's cache-off case had); with eight NOPs between, the new value; with CCR read back between, the new value,
+  and the read-back gave 00; `cpu_cache_disable` with its read-back, the new value. CE set and X read by the next
+  instruction left no line (the second read new): that load didn't use the cache either. The control (its master
+  writes the old value again) gave the old value in all seven new-value cases and held no line, so its old-value
+  cases were open. Janus: `cpu_cache_disable` and `cpu_cache_enable` read CCR back before they return
+  (`cpu_cache_ccr_sync`), and since 0.3.0 the disc judges the four CCR cases with what the console gave. Not
+  measured: fewer NOPs than eight, and whether the read-back is enough after setting CE (the manual's word). The
+  other CCR writers don't read it back yet (#243). The emulators model no data cache (#116), so the CCR write's
+  delay doesn't show there: the case that wants the old value is open on them, as NONE and AREA_OLD are.
 
 ## Hardware on the bench
 

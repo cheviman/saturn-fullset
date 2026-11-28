@@ -2,7 +2,7 @@
  *    Name:         sh2_cache_test.h
  *    Description:  The SH-2 cache test disc (#237, #242): its cases, the values X takes and where it leaves what the
  *                  slave read. The one source for main.c and sdk/tests/sh2_cache.py, which reads it.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      27-11-2026
  *    Modified:     28-11-2026
  *    Author:       Sebastian Toyos
@@ -37,34 +37,35 @@
 //	SH2_CACHE_LINE		cpu_cache_line_purge of X: the new value.
 //	SH2_CACHE_THROUGH	the second read goes through the cache-through partition: the new value. The
 //				control that memory holds the new value.
-//	SH2_CACHE_OFF_NEXT	a probe (#242): CCR's CE cleared by a byte write and X read by the next
-//				instruction, in assembly, as sh2_cache 0.1.0's cache off case did in C. On the
-//				console (28-11-2026) 0.1.0's read gave the old value.
-//	SH2_CACHE_OFF_NOPS	a probe: the same write, SH2_CACHE_NOP_COUNT NOPs, then the read.
-//	SH2_CACHE_OFF_READ	a probe: the same write, CCR read back, then the read. The read-back is the
-//				manual's: an on-chip module's write is reported done before it lands and a read
-//				of the same address waits for it (SH7604 hardware manual 7.11.2, pp.210-211), and
-//				its sequence that clears CE reads CCR back (3.2.5, p.57). What the read-back gave
-//				goes to SH2_CACHE_W_OFF_CCR.
-//	SH2_CACHE_OFF		cpu_cache_disable, which reads CCR back since #242, then the read: the new value,
-//				by the manual: with CE cleared a read of the cache area doesn't use the cache
-//				(8.3, Table 8.2, p.216). //? Until the console runs 0.2.0 this is the manual's word.
-//	SH2_CACHE_ON_NEXT	a probe of the other direction: before the first read the slave's cache is off
+//	SH2_CACHE_OFF_NEXT	CCR's CE cleared by a byte write and X read by the next instruction, in assembly, as
+//				sh2_cache 0.1.0's cache off case did in C: the old value. An on-chip module's write
+//				is reported done before it lands and a read of the same address waits for it
+//				(SH7604 hardware manual 7.11.2, pp.210-211): the read still went through the
+//				cache. Measured on the console (SAROO, 28-11-2026): 0.1.0's read and 0.2.0's
+//				probe both gave the old value.
+//	SH2_CACHE_OFF_NOPS	the same write, SH2_CACHE_NOP_COUNT NOPs, then the read: the new value, measured on
+//				the console (0.2.0, 28-11-2026). //? Fewer NOPs are not measured.
+//	SH2_CACHE_OFF_READ	the same write, CCR read back, then the read: the new value. The read-back is the
+//				manual's (7.11.2; its sequence that clears CE reads CCR back, 3.2.5, p.57), and
+//				the console gave the new value with it (0.2.0, 28-11-2026). What the read-back
+//				gave goes to SH2_CACHE_W_OFF_CCR: 00 on the console, CE cleared.
+//	SH2_CACHE_OFF		cpu_cache_disable, which reads CCR back since #242, then the read: the new value
+//				(with CE cleared a read of the cache area doesn't use the cache, 8.3, Table 8.2,
+//				p.216), as the console gave it (0.2.0, 28-11-2026).
+//	SH2_CACHE_ON_NEXT	the other direction: before the first read the slave's cache is off
 //				(cpu_cache_disable), CE is set by a byte write and X read by the next instruction,
 //				in assembly; the second read is NONE's. The second read is old if that first read
-//				already used the cache (it loaded X's line), new if it didn't. sh2_cache 0.1.0's
-//				first reads came two instructions after cpu_cache_purge's write of CE, and loaded
-//				the line on the console (NONE old, 28-11-2026).
+//				already used the cache (it loaded X's line), new if it didn't. The console gave
+//				the new value (0.2.0, 28-11-2026): setting CE isn't in effect for the next load
+//				either, which went to memory and left no line. sh2_cache 0.1.0's first reads came
+//				two instructions after cpu_cache_purge's write of CE and loaded the line (NONE
+//				old on the console).
 //	SH2_CACHE_AREA_OLD	libyaul's count over the area, kept in the disc as the control: it purges the area's
 //				first line only, so the second read hits X's line, the old value.
 //	SH2_CACHE_AREA_PURGE	Janus's cpu_cache_area_purge over the area: both lines, the new value.
 // The cache-off cases leave X's line in the cache, purged by the next case's whole purge.
-// SH2_CACHE_<case>_WANTS is the value the console must give at the second read; SH2_CACHE_PROBE for a probe,
-// which is shown and recorded but not judged: what it gives is the measurement.
-//	If the CCR write is still on its way at the next read (the manual's 7.11.2): OFF_NEXT old, OFF_READ and
-//	OFF new, and OFF_NOPS tells whether SH2_CACHE_NOP_COUNT instructions are enough.
-//	If with CE cleared a read that hits a valid line is still served from the cache: all four old.
-//	ON_NEXT new says cpu_cache_enable needs its read-back as much; old, that the next access sees CE set.
+// SH2_CACHE_<case>_WANTS is the value the console must give at the second read. OFF_NEXT, OFF_NOPS, OFF_READ and
+// ON_NEXT were probes in 0.2.0, shown and not judged; their wants since 0.3.0 are what the console gave then.
 #define SH2_CACHE_NONE			0
 #define SH2_CACHE_LINE			1
 #define SH2_CACHE_THROUGH		2
@@ -76,15 +77,14 @@
 #define SH2_CACHE_AREA_OLD		8
 #define SH2_CACHE_AREA_PURGE		9
 #define SH2_CACHE_CASES			10
-#define SH2_CACHE_PROBE			0x00000000UL
 #define SH2_CACHE_NONE_WANTS		SH2_CACHE_OLD
 #define SH2_CACHE_LINE_WANTS		SH2_CACHE_NEW
 #define SH2_CACHE_THROUGH_WANTS		SH2_CACHE_NEW
-#define SH2_CACHE_OFF_NEXT_WANTS	SH2_CACHE_PROBE
-#define SH2_CACHE_OFF_NOPS_WANTS	SH2_CACHE_PROBE
-#define SH2_CACHE_OFF_READ_WANTS	SH2_CACHE_PROBE
+#define SH2_CACHE_OFF_NEXT_WANTS	SH2_CACHE_OLD
+#define SH2_CACHE_OFF_NOPS_WANTS	SH2_CACHE_NEW
+#define SH2_CACHE_OFF_READ_WANTS	SH2_CACHE_NEW
 #define SH2_CACHE_OFF_WANTS		SH2_CACHE_NEW
-#define SH2_CACHE_ON_NEXT_WANTS		SH2_CACHE_PROBE
+#define SH2_CACHE_ON_NEXT_WANTS		SH2_CACHE_NEW
 #define SH2_CACHE_AREA_OLD_WANTS	SH2_CACHE_OLD
 #define SH2_CACHE_AREA_PURGE_WANTS	SH2_CACHE_NEW
 
@@ -92,11 +92,11 @@
 // register, the frequency modification register ("at least eight consecutive NOP instructions", 3.2.5, p.56).
 #define SH2_CACHE_NOP_COUNT		8
 
-// The cases whose old value needs the cache to hold X's line (NONE and AREA_OLD) are judged only when the record
-// shows that it did: NONE's second read old and THROUGH's new. Otherwise they are open, not failed.
-//? #116: both emulators cache instruction fetches only, so a data read always reaches memory and NONE and
-// AREA_OLD give the new value there; they are open on the emulators until #116, and this disc shows the
-// difference between the two counts only on the console.
+// The cases whose old value needs the cache to hold X's line (NONE, OFF_NEXT and AREA_OLD) are judged only when the
+// record shows that it did: NONE's second read old and THROUGH's new. Otherwise they are open, not failed.
+//? #116: both emulators cache instruction fetches only, so a data read always reaches memory and NONE, OFF_NEXT
+// and AREA_OLD give the new value there; they are open on the emulators until #116, and this disc shows the
+// difference between the two counts and the CCR write's delay only on the console.
 
 // The record, in VDP2 VRAM, which the emulator's --dump writes as vdp2-vram.bin: the last 512 bytes of bank B0, as
 // frt_perf's (dbgio's font and map are in bank B1). Offset from the start of VDP2 VRAM, as the dump is. Its 32-bit

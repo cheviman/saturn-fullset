@@ -2,11 +2,11 @@
  *    Name:         main.c
  *    Description:  The SH-2 cache test disc (#237, #242): in each case the slave reads X through its cache, the
  *                  master changes X, and the slave reads it again after the case's step (none, a line purge, the
- *                  cache-through partition, three probes of clearing CE, cpu_cache_disable, a probe of setting CE,
+ *                  cache-through partition, clearing CE three ways, cpu_cache_disable, setting CE,
  *                  libyaul's area purge, Janus's area purge). It writes what the slave read to VDP2 VRAM, which
  *                  sdk/tests/sh2_cache.py reads, and shows each case against what the console must give, for a
  *                  console with no link (#1-#3).
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      27-11-2026
  *    Modified:     28-11-2026
  *    Author:       Sebastian Toyos
@@ -30,10 +30,10 @@ _Static_assert(SH2_CACHE_LINE_BYTES == CPU_CACHE_LINE_SIZE, "sh2_cache_test.h's 
 #endif
 #if SH2_CACHE_CONTROL
 #define CHANGED_VALUE		SH2_CACHE_OLD
-#define VERSION			"sh2_cache 0.2.0 (#242) CONTROL"
+#define VERSION			"sh2_cache 0.3.0 (#242) CONTROL"
 #else
 #define CHANGED_VALUE		SH2_CACHE_NEW
-#define VERSION			"sh2_cache 0.2.0 (#242)"
+#define VERSION			"sh2_cache 0.3.0 (#242)"
 #endif
 
 // X's two lines (sh2_cache_test.h): the area's line, then X's. volatile so that every read in the program is a
@@ -109,7 +109,7 @@ _area_purge_old(void *address, uint32_t len)
 	}
 }
 
-// The probes (#242), in assembly so that nothing the compiler schedules sits between CCR's write and X's read:
+// The CCR cases (#242), in assembly so that nothing the compiler schedules sits between CCR's write and X's read:
 // the write of CCR with CE cleared (off), then X's read on the next instruction, after SH2_CACHE_NOP_COUNT NOPs,
 // or after a read-back of CCR. Each leaves CE cleared; the caller sets it again. _on_next writes CCR with CE set (on)
 // and reads X on the next instruction.
@@ -263,27 +263,18 @@ _cache_held(void)
 }
 
 static bool
-_is_probe(uint32_t c)
-{
-	return (_wants[c] == SH2_CACHE_PROBE);
-}
-
-static bool
 _needs_cache(uint32_t c)
 {
 	return (_wants[c] == SH2_CACHE_OLD);
 }
 
 // ' ' as the console must give, '*' not, '?' open: a case that needs the cache when the record doesn't show it
-// held the line (the emulators, #116); '-' a probe, not judged unless its first read is wrong.
+// held the line (the emulators, #116).
 static char
 _judge(uint32_t c, bool held)
 {
 	if (_record_first[c] != SH2_CACHE_OLD) {
 		return '*';
-	}
-	if (_is_probe(c)) {
-		return '-';
 	}
 	if (_needs_cache(c) && !held) {
 		return '?';
@@ -312,14 +303,11 @@ _judge(uint32_t c, bool held)
 static const char *
 _want_name(uint32_t c)
 {
-	if (_is_probe(c)) {
-		return " - ";
-	}
 	return (_wants[c] == SH2_CACHE_OLD) ? "old" : "new";
 }
 
 static void
-_page(bool held, uint32_t ok, uint32_t bad, uint32_t open, uint32_t probes)
+_page(bool held, uint32_t ok, uint32_t bad, uint32_t open)
 {
 	dbgio_printf("\x1b[2J" AT(1, 1) VERSION);
 	dbgio_printf(AT(2, 1) "the slave reads X, the master changes");
@@ -339,10 +327,11 @@ _page(bool held, uint32_t ok, uint32_t bad, uint32_t open, uint32_t probes)
 		dbgio_printf("[%u;1Hthe cache held X's line: yes", HELD_ROW);
 	} else {
 		dbgio_printf("[%u;1Hthe cache held X's line: no, so", HELD_ROW);
-		dbgio_printf("\x1b[%u;1H%u and %u are open (#116)", HELD_ROW + 1, SH2_CACHE_NONE, SH2_CACHE_AREA_OLD);
+		dbgio_printf("\x1b[%u;1H%u, %u and %u are open (#116)", HELD_ROW + 1, SH2_CACHE_NONE, SH2_CACHE_OFF_NEXT,
+		    SH2_CACHE_AREA_OLD);
 	}
-	dbgio_printf("[%u;1Hok %lu bad %lu open %lu probes %lu", SUMMARY_ROW, (unsigned long)ok,
-	    (unsigned long)bad, (unsigned long)open, (unsigned long)probes);
+	dbgio_printf("[%u;1Hok %lu bad %lu open %lu", SUMMARY_ROW, (unsigned long)ok,
+	    (unsigned long)bad, (unsigned long)open);
 	dbgio_printf(AT(27, 1) "complete! page 1 of 1");
 }
 
@@ -378,7 +367,6 @@ main(void)
 	uint32_t ok = 0;
 	uint32_t bad = 0;
 	uint32_t open = 0;
-	uint32_t probes = 0;
 
 	for (uint32_t c = 0; c < SH2_CACHE_CASES; c++) {
 		RECORD[SH2_CACHE_W_FIRST + 2 * c] = _record_first[c];
@@ -390,8 +378,6 @@ main(void)
 			bad++;
 		} else if (mark == '?') {
 			open++;
-		} else if (mark == '-') {
-			probes++;
 		} else {
 			ok++;
 		}
@@ -410,7 +396,7 @@ main(void)
 	dbgio_dev_font_load();
 
 	while (true) {
-		_page(held, ok, bad, open, probes);
+		_page(held, ok, bad, open);
 		dbgio_flush();
 		vdp2_sync();
 		vdp2_sync_wait();

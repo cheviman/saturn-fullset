@@ -115,18 +115,20 @@ typedef struct cpu_cache_data_way {
 /// hardware manual 7.11.2, pp.210-211); the manual's own sequence that clears CE
 /// reads CCR back right after (3.2.5, p.57, "Dummy read"), and it warns that the
 /// pipeline makes accesses hard to synchronize with a change of CCR (8.5.5,
-/// p.229). On the console (28-11-2026, sh2_cache 0.1.0) a read of X right after
-/// clearing CE still gave the cached value. The read-back is a volatile load, and
-/// the memory clobber keeps the compiler from moving the caller's next access
-/// above it.
+/// p.229). On the console (SAROO, 28-11-2026, sh2_cache 0.2.0) the load right
+/// after a write that clears CE still hits the cache, and the load right after a
+/// write that sets CE still doesn't use it; with CCR read back between, or eight
+/// NOPs, the load after clearing CE no longer uses the cache. The read-back is a
+/// volatile load, and the memory clobber keeps the compiler from moving the
+/// caller's next access above it.
 static inline void __always_inline
 cpu_cache_ccr_sync(void)
 {
     volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
 
-    //? That the read-back is enough for the next data read is the manual's word
-    // (pp.210-211), not yet measured: sh2_cache 0.2.0's off read and cache off
-    // cases measure it on the console (#242). The other CCR writers here and in
+    //? That the read-back is enough after setting CE is the manual's word
+    // (pp.210-211): the console measured it after clearing CE only (sh2_cache's
+    // off read and cache off, #242). The other CCR writers here and in
     // cpu_cache.c don't read it back yet (#243).
     const uint8_t ccr = cpu_ioregs->ccr;
 
@@ -138,7 +140,8 @@ cpu_cache_ccr_sync(void)
 /// @brief Enable cache.
 ///
 /// @details The access after it already uses the cache: CCR is read back
-/// (@ref cpu_cache_ccr_sync).
+/// (@ref cpu_cache_ccr_sync). Without it the load right after the write still
+/// goes to memory and loads no line (the console, sh2_cache's on next, #242).
 static inline void __always_inline
 cpu_cache_enable(void)
 {
@@ -152,9 +155,10 @@ cpu_cache_enable(void)
 /// @brief Disable cache.
 ///
 /// @details The access after it no longer uses the cache: CCR is read back
-/// (@ref cpu_cache_ccr_sync). The lines the cache holds stay valid, and they
-/// don't see what is written while it is off, so a program that turns it on
-/// again purges what was written meanwhile.
+/// (@ref cpu_cache_ccr_sync). Without it the load right after the write still
+/// hits the cache (the console, sh2_cache's off next, #242). The lines the cache
+/// holds stay valid, and they don't see what is written while it is off, so a
+/// program that turns it on again purges what was written meanwhile.
 static inline void __always_inline
 cpu_cache_disable(void)
 {
