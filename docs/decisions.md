@@ -791,6 +791,25 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   MSB). Text and not a binary stream: a diff or a grep reads it, a test parses it in one line, and naming
   the CPU on each line keeps master and slave apart in one file. A character TE cut short is not
   written: it never left whole. The native only: htmlsaturn stays as it is.
+- **The native takes the Mednafen debug port as an output of the harness, `saturn_headless --mednafen-debug
+  <file>`** (28-11-2026, #207). libjanus's `DBGIO_DEV_MEDNAFEN_DEBUG` device and libyaul-examples' gamemath write
+  their text a byte at a time to CS0's 0x00100001 (0x22100001 cache-through). It isn't hardware: a Saturn with
+  nothing in the slot, or a cartridge with nothing at 0x021xxxxx, drops the write, and so the native's bus still
+  does; the option only copies each byte to the file, so the program can't tell it is on. Taken because without it
+  a program's dbgio text, which is how the SDK's tests and ports report, is lost on the emulator that judges them.
+  What is taken: byte writes at 0x02100001 as the bus sees them (27 bits, so the cached and the cache-through
+  address are one; the SH-2's cache writes through), from either SH-2 or its DMAC, including under a read-only
+  cartridge page; not a word or longword over it, which the device never writes. The file is the bytes, raw: a cat
+  shows the text. Mednafen's own handler wasn't found: mednafen-git master (`src/ss/scu.inc`'s `ABusRW_DB`,
+  `cart.cpp`, `cart/*.cpp`, read 28-11-2026) sends every CS0 write to the cartridge's handlers, and no cart type
+  has one for 0x021xxxxx, so the default `DummyWrite` drops it with a dev-build warning at most; what prints the
+  text there (another build, a fork) is not known, and the format is ours. Measured: gamemath's ET output (1,269
+  bytes, its 28 tests) is in the file, the same bytes on Windows and on Linux; with and without the option the
+  `--trace` line of every frame (both SH-2s' PC and cycles, the hashes of both WRAMs, VDP1 and VDP2 VRAM, sound
+  RAM and the SCSP's output) is identical, 1500 frames, each disc run off then on and on then off, on gamemath,
+  libyaul-examples' cpu-dual and vdp1-balls, Sonic 3D Blast and X-Men vs. Street Fighter (the 4 MB RAM cart its
+  serial asks for in CS0); the four that don't write the port leave the file empty. On Linux, gamemath off and on
+  (the trace and the file the same as on Windows, but for stdout's CRLF there); macOS not run.
 - **The native SH-2 takes the exceptions of a program's error, as the SH7604 manual's section 4 says** (22-11-2026,
   #72). htmlsaturn reads and writes misaligned words and longwords as they come and halts the CPU on undefined code;
   the native now takes vector 9 for the CPU's accesses of table 4.6 (p. 71), vector 10 for the DMAC's (with AE set,
