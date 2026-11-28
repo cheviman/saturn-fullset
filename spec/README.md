@@ -25,7 +25,7 @@ we care about asks for it, and that becomes an issue.
 | | in the spec | in the headers |
 |---|---|---|
 | functions | 188 | 666 |
-| types | 96 | 245 |
+| types | 97 | 245 |
 | constants with a value | 144 | 939 |
 | macros described in words | 43 | 399 |
 | variables | 24 | 29 |
