@@ -1,6 +1,6 @@
 /**
  *    Name:         sega_bup.h
- *    Description:  SGL's header of this name, the 1 names of it SaturnRingLib uses
+ *    Description:  SGL's header of this name, the 2 names of it SaturnRingLib uses
  *    Version:      0.1.0
  *    Created:      28-11-2026
  *    Modified:     28-11-2026
@@ -21,7 +21,18 @@
 extern "C" {
 #endif
 
+struct BupDate;
+
 typedef struct BupDate BupDate;
+
+struct BupDate {
+	uint8_t year;
+	uint8_t month;
+	uint8_t day;
+	uint8_t time;
+	uint8_t min;
+	uint8_t week;
+};
 
 #ifdef __cplusplus
 }
