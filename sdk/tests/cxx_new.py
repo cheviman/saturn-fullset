@@ -4,18 +4,20 @@ Name:         cxx_new.py
 Description:  The C++ runtime without exceptions (#193) on the native emulator: runs sdk/tests/cxx_new's discs
               with --sci-out and compares what the master wrote with what new.cxx and own.cxx must write (new
               and delete in every form, a plain new that fails ending in std::terminate's handler, a program's
-              own operator new replacing Janus's), each with its control; and reads cxx_new's map, which must
-              hold none of libsupc++'s exception runtime nor libgcc's unwinder, where its control's must.
-Version:      0.1.0
+              own operator new replacing Janus's, a throw caught in a program built with -fexceptions), each
+              with its control; and reads cxx_new's map, which must hold none of libsupc++'s exception runtime
+              nor libgcc's unwinder, where its control's must.
+Version:      0.2.0
 Created:      27-11-2026
-Modified:     27-11-2026
+Modified:     28-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #193): the expected text comes from the standard, as new.cxx's and own.cxx's
 comments say, never from the emulator. Each check has a control where the answer is known: cxx_new_control's
-last new fits, so it returns; cxx_new_own_control has no operator new of its own, so nothing counts; and
-cxx_new_eh is new.cxx linked with -u ___cxa_throw, whose map must show libsupc++'s eh_throw.o and libgcc's
-unwinder, so a map check that finds nothing is not a check that can't see.
+last new fits, so it returns; cxx_new_own_control has no operator new of its own, so nothing counts;
+cxx_new_throw_control throws with no handler, so it ends in std::terminate's handler, as cxx_new_throw would
+if the unwinder found no frame; and cxx_new_eh is new.cxx linked with -u ___cxa_throw, whose map must show
+libsupc++'s eh_throw.o and libgcc's unwinder, so a map check that finds nothing is not a check that can't see.
 
 The map check reads the "Archive member included" part of the map ld writes (-Map, saturn.cmake), which names
 each archive member the link took, and the memory map for the symbols and .eh_frame's input sections.
@@ -61,11 +63,17 @@ NEW_CONTROL = NEW_CHECKS + b"FAIL new returned\nmain returns\n"
 OWN = b"own new 4\nown delete 4\nok values\n"
 OWN_CONTROL = b"own new 0\nown delete 0\nok values\n"
 
+# These must match throw.cxx.
+THROW = b"throw: calling\nok cleanup\nok caught\nmain returns\n"
+THROW_CONTROL = b"throw: calling\nterminate\n"
+
 EXPECTED = {
 	"cxx_new.cue": NEW,
 	"cxx_new_control.cue": NEW_CONTROL,
 	"cxx_new_own.cue": OWN,
 	"cxx_new_own_control.cue": OWN_CONTROL,
+	"cxx_new_throw.cue": THROW,
+	"cxx_new_throw_control.cue": THROW_CONTROL,
 }
 
 # The maps: cxx_new's must have none of the exception runtime, its control's (cxx_new_eh) must.
@@ -231,7 +239,7 @@ def main():
 
 		if failed:
 			return 1
-		print("cxx_new: new and delete in every form, a failing new that ends in std::terminate's handler and a program's own operator new behave as the standard says, with no exception runtime in the link; each control fails where it must")
+		print("cxx_new: new and delete in every form, a failing new that ends in std::terminate's handler and a program's own operator new behave as the standard says, with no exception runtime in the link, and a program built with -fexceptions catches what it throws; each control fails where it must")
 		return 0
 	finally:
 		if not keep:

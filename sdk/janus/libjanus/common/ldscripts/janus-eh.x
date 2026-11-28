@@ -10,7 +10,7 @@
  * Who still needs them (#193): nothing Janus gives throws any more (c++-runtime.cxx), but libstdc++'s
  * std::string members (string-inst.o) are built with exceptions and catch and rethrow inside, so a program
  * that uses <string> links the unwinder and needs its tables; and so does a program compiled with -fexceptions
- * of its own accord. A program without either links no unwinder, and nothing reads these: what is left is the
+ * of its own accord (janus.specs leaves it; sdk/tests/cxx_new's cxx_new_throw catches what it throws). A program without either links no unwinder, and nothing reads these: what is left is the
  * FDEs of the libgcc and libstdc++ objects it calls (200 bytes in hello, libgcc's _udivdi3 and _umoddi3, and
  * 240 in sdk/tests/cxx_new, new_handler.o's added). KEEP can't depend on whether the unwinder is linked, so
  * they stay. */
