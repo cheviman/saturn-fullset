@@ -77,11 +77,11 @@ Measured: round 2, the case in every frame on the round-1 red quad (40 units squ
 
 `void slNearClipFlag(uint32_t)`
 
-With UseNearClip in the sort byte and the quad at z 15, slNearClipFlag(1) and slNearClipFlag(0) both changed nothing: the quad was not drawn either way (table 3 END), as the plain quad at z 15 isn't.
+With UseNearClip in the sort byte and the quad at z 15, slNearClipFlag(1) and slNearClipFlag(0) both changed nothing: the quad was not drawn either way (table 3 END), as the plain quad at z 15 isn't. A quad that crosses the near plane (turned 80 degrees about Y, centered at z 20) was not drawn either, with slNearClipFlag(1), with slNearClipFlag(0) or without the call.
 
 Measured: round 2, the case in every frame on the round-1 red quad (40 units square, color 801F, at x 10, y 5, z 200 unless said) with an option in its ATTR sort byte, against the same quad with the same option and without the call; VDP1's command table 3 is the quad's.
 
-//? Not measured: a polygon that crosses the near plane, where clipping would show.
+//? Not measured: a polygon that SGL draws at all near the plane, where the flag could show; the near plane's depth.
 //? The case changed nothing the dump sees and printed no value: the calls `slNearClipFlag(1)`; `slNearClipFlag(0)`; `slNearClipFlag(1)`, then the case in every frame, a dump at frame 1200 against the same program with the calls switched off.
 
 ## `slPerspective`
