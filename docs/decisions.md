@@ -2366,7 +2366,16 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   does (`system_bus.cpp`); the ten test games give the same picture, pixel for pixel, at frames 900, 1800, 2700 and
   3600 (36 frames, 4 with no picture on either side); the mic3d test's slave answers no notify with the native
   fixed and Janus before #238 (0 ticks, 11 before #239), and does after it (10 ticks). The rest of the remarks
-  (VDP1, VDP2, SCU and SCSP back to power-on values, VRAM not retained) stays a `//?` in the native.
+  (VDP1, VDP2, SCU and SCSP back to power-on values, VRAM not retained) stays a `//?` in the native. On the
+  console (SAROO, 28-11-2026) `mic3d_dual`, a 352-mode disc (normal B, so `user_init` calls the routine) built
+  after the fix, ran its 32 split steps with the slave at 3,675 us a frame and the split master faster in 32 of
+  32 (above): the master's `cpu_dual_notification_wait` has no timeout, so every step it finished is a notify the
+  slave answered after the clock change. Not measured on the console: the same disc before the fix (the control
+  is the native's, with #239). A program that calls `bios_clock_speed_chg` itself gets the routine as it is, with
+  the slave off: only `vdp2_tvmd_display_res_set` starts it again, and `bios.h` says how a program does it
+  (`cpu_dual_comm_mode_set`, then its entries again). A 320-mode disc calls no clock change: the fix only moves
+  where the code falls, and `field_length.py`'s 320-mode disc read one tick under the shared branch with it
+  (8,422,573 against 8,422,574; the console 8,422,575), which #241 is about.
 
 ## Hardware on the bench
 
