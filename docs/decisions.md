@@ -1281,6 +1281,37 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     since it read DIE once at the start of the frame. On the ten test discs (BIOS 1.00a (U)) the 1200-frame
     traces and the 37 frames are #165's; a probe (not in the repo, no control of its own) found no plot of
     those 1200 frames where the register's three bits differ from the latch.
+- **The native VDP1's drawing commands are checked against ST-013-R3 scene by scene** (28-11-2026, #273). Native
+  only. `emu/tests/vdp1/commands.cpp` draws scenes worked out by hand from the manual, each case naming its page and
+  figure, and compares the whole draw bank word for word: normal, scaled (two points, every zoom point of Figure 6.2)
+  and distorted sprites, inversion, polygon, polyline and line, the colour modes, SPD and ECD, the system and user
+  clipping and pre-clipping, the colour calculations, mesh and MSB on, the draw end. Where the native and the manual
+  disagree:
+  - **Fixed: a lookup table's word is written as it is.** Figure 6.18 (p.101) states that the 16-bit table entry
+    goes to the frame buffer unchanged: the transparent pixel is the character's code 0 (unless SPD), not the word
+    it becomes. The native skipped a dot whose table word is 0000H, and with MSB on didn't set the MSB under it.
+    `Vdp1::_getpixel` now says whether the dot is drawn (`_pixOpaque`) from the code, and `_putpixel` writes every
+    opaque dot as it is.
+  - **Chosen: the user clipping's lines are drawn inside and not outside.** p.84's text says the opposite of both
+    modes (that with Cmod = 0 the drawing area excludes the lines); 7.2 says that under inside drawing mode such
+    points get drawn while under outside drawing mode they do not (p.113), which Figure 7.3 and the system
+    clipping's rule (p.111) agree with. p.113 is taken; the native already followed it.
+  - **Chosen: Figure 6.2's halves drop their fraction.** A centred side goes from XA - XB/2 to XA + (XB + 1)/2,
+    p.75 says fractional values are rounded off: read as the fraction dropped, every zoom point
+    draws XB + 1 dots, as the figure's own examples (even widths) do; rounding to the nearest would draw XB + 2 for
+    an odd XB. The native already dropped it.
+  - **Issues:** a non-textured colour and an RGB word without the MSB treated as transparent (#282), the end codes in
+    64 and 128 colours and with inversion (#283), Gouraud's value at a vertex (#285); the vertex range is #146's.
+    Each has its `//?` in `vdp1.cpp`, and the test leaves those cases out.
+  - `//?`: pages 77, 83, 86-88 and 90 are only pictures in the repository's copy of the manual (htmlsaturn's
+    `docs/ST-013-R3-061694.md`); what the test takes from them is what the readable pages repeat (CMDCTRL's Dir
+    bits, Figure 8.3 p.142; the SPD and ECD rows, p.147) and the code values decisions #129 already uses.
+  - Measured: `vdp1_commands` passes 75 of 75 on Windows and Linux; the control, the same test against the core
+    before the fix, fails the two cases with a table word 0000H ("lookup table", "transparent pixel, lookup table,
+    SPD 0") and passes the other 73. The ten test games (`build/i117_games_ab.py`, frames 900 to 3600, BIOS 1.00a
+    (U) and 1.01 (J)): the 36 frames both builds write are the same pixel for pixel; Daytona USA, Sega Touring Car
+    and Virtua Fighter 2 at 900 and Sonic 3D Blast at 1800 write no frame on either build, as before. Whether a
+    game drew a table word 0000H that landed on a 0000H bank was not measured.
 - **A Janus disc's product ID is `saturn_add_disc`'s `IP_PRODUCT_ID`, `JANUS` by default** (23-11-2026, #167).
   libyaul's `ip.sx` fixed `T-99901G`, Real Bout Garou Densetsu's demo, which the native's table of games
   (`cart.cpp`'s `CART_GAMES`, from Mednafen's database) gives the 1 MB RAM cart: every Janus disc ran with a
