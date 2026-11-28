@@ -2345,7 +2345,12 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   slave 3,675 us (3,671 to 3,687), a speedup of 1.21. The ratio is the native's (1.22), but the native's times
   are short of the console's: 19% the master alone, 20% the split master, 16% the slave; a CPU whose data reads
   never miss is one way to be short (#116, #227), not measured. `sh2_cache`'s console run gave the area purge
-  the split uses the new value (sdk/README.md). `mic3d_dual_stale`'s console run is pending.
+  the split uses the new value (sdk/README.md). The control on the console (the same day, four pages):
+  `mic3d_dual_stale` gives lists equal in 0 of 32 steps, first hash 32D4AE93 and fold hash 324F82F0, so the test
+  sees a slave working from a job its cache holds stale, and the purge `mic3d_dual` keeps is what makes its lists
+  equal. Its slave's time is 0 us in 15 of the 32 steps, about 3,655 us in 15 and 1,828 and 2,741 us in two (1,857
+  us on average): what the slave did with the stale job is not measured. Its master's times (17,752 us alone,
+  14,681 us split) are 4% over `mic3d_dual`'s: a different binary, and code placement moves these (above).
 - **After the boot ROM's clock change the slave is off, and Janus starts it again** (27-11-2026, #238, #239).
   The SMPC manual (ST-169-R1, CKCHG352 p.30, CKCHG320 p.31) says that once the clock-change routine has been called,
   each LSI is left thus: VDP1, VDP2, SCU and SCSP at their power-on defaults; the master SH-2 resuming from the
