@@ -280,7 +280,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   and why: **`std::string`** (`cxx_runtime`'s map: `.text` 15,456, `.rodata` 431 and `.eh_frame` about 6,200
   bytes of the exception runtime, about 22 KB), because its members are libstdc++'s (string-inst.o, an
   explicit instantiation `c++config.h` turns on with no way to turn it off, `_GLIBCXX_EXTERN_TEMPLATE 1`) and
-  catch and rethrow inside; only a libstdc++ built without exceptions takes it out. **`.eh_frame`**, kept by
+  catch and rethrow inside (since #240 they are libjanus's too: the next decision). **`.eh_frame`**, kept by
   `janus-eh.x`: a program with `<string>` or one built with `-fexceptions` needs it, and `KEEP` can't depend
   on whether the unwinder is linked; without either, it holds the FDEs of the libgcc and libstdc++ objects the
   program calls, 200 bytes in hello and 240 in `cxx_new`, and nothing reads them. libsupc++'s emergency pool
@@ -295,6 +295,29 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   passes on the native; its control, the same throw with no handler, ends in the `std::set_terminate` handler,
   which is where the throw would end if the unwinder found no frame. In such a program Janus's runtime still
   throws nothing: a `new` that fails and libstdc++'s `__throw_*` end it.
+- **`std::string`'s and `std::wstring`'s members are libjanus's, built without exceptions** (28-11-2026, #240):
+  `common/c++-string.cxx`, the explicit instantiation definitions libstdc++'s string-inst.o and wstring-inst.o
+  hold, from the same headers and with the same `_GLIBCXX_DEFINING_STRING_INSTANTIATIONS`, compiled with
+  libjanus's `-fno-exceptions`, so `__try`/`__catch` become `if (true)`/`if (false)` and nothing catches or
+  rethrows. A program's objects come before the group and libjanus before `-lstdc++` in it, so the first member
+  a program calls takes this object, and libstdc++'s stays out. It defines 404 of those objects' 406 global
+  symbols (sh2eb-elf-nm, GCC 14.3.0; if one were left out and called, ld would take libstdc++'s object and the
+  exception runtime with it): the two left are `char_traits<char>::compare` and `char_traits<wchar_t>::compare`,
+  inline functions a program that calls them out of line emits itself. Measured on the native emulator,
+  Windows: `sdk/tests/cxx_runtime` 115,516 to 91,132 bytes (`.text` 52,360 to 34,944, `.rodata` 13,628 to
+  13,116, `.eh_frame` 6,432 to 220; its map: none of libsupc++'s exception objects, libgcc's unwinder or their
+  symbols, where it had 9 members), all four discs passing; `sdk/tests/cxx_new`'s new `cxx_new_string`, the
+  same operations on `std::string` and `std::wstring`, 94,524 bytes with no exception runtime in its map, and
+  its control `cxx_new_string_libstdcxx` (`-lstdc++` before libjanus: libstdc++'s members) 129,452 bytes with
+  15 of its members, both writing what the standard gives. **Not chosen: libstdc++ built without exceptions
+  in the toolchain** (the way #240 named first): it takes the same members out, but a toolchain rebuilt on
+  three platforms (874 s on Linux, 1,631 s for Windows) for what one libjanus source gives, and
+  `CXXFLAGS_FOR_TARGET` would build libsupc++'s own exception runtime without exceptions too, which the
+  `-fexceptions` programs of #193 throw and catch through; not built, not measured. //? A program built with
+  `-fexceptions` whose own `operator new` throws can't catch that throw through a string member: these have no
+  unwind tables (libjanus's `-fno-unwind-tables`), so the unwinder stops at their frame and `std::terminate`
+  runs, where libstdc++'s would have unwound and freed the buffer; Janus's own `operator new` doesn't throw, so
+  only such a program is affected. Not measured.
 - **Programs and libjanus compile without `-ffast-math`** (Sebas, 24-11-2026, #48 step 5), which libyaul's
   `env.mk` and `yaul.specs` gave both, and `janus_flags.cmake`, `env.mk` and `janus.specs`' cc1 still had. Under
   `-ffinite-math-only` GCC takes every value as finite and folds `isnan()` and `isinf()` to 0: cJSON's

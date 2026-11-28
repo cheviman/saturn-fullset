@@ -111,6 +111,11 @@ LIB_SRCS+= \
 LIB_SRCS+= \
 	common/c++-runtime.cxx
 
+# std::string's and std::wstring's members without exceptions (#240): ld takes it for the first one a program
+# calls, before libstdc++'s string-inst.o and wstring-inst.o
+LIB_SRCS+= \
+	common/c++-string.cxx
+
 LIB_SRCS+= \
 	libc/crc/crc.c
 
