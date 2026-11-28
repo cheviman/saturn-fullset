@@ -17,6 +17,11 @@
 
 #include <stddef.h>
 
+/* CGADDRESS needs the build's polygon count (#258): SaturnRingLib's default. */
+#ifndef SGL_MAX_POLYGONS
+#define SGL_MAX_POLYGONS 1700
+#endif
+
 #include <sgl.h>
 #include <sega_cdc.h>
 #include <sega_gfs.h>
@@ -93,8 +98,12 @@ static_assert(AdjCG(0, 8, 8, 0) == 256, "AdjCG: an 8 by 8 texture at shift 0 is 
 static_assert(AdjCG(0, 8, 8, 1) == 128, "AdjCG: shift 1 halves it");
 static_assert(AdjCG(32, 3, 1, 1) == 64, "AdjCG: 32 + 6 rounded up to 64");
 static_assert(AdjCG(64, 4, 2, 0) == 96, "AdjCG: 64 + 32, already a multiple of 32");
-static_assert(AdjCG(CHECK_VDP1_VRAM_BYTES - 32, 8, 8, 0) < CHECK_VDP1_VRAM_BYTES, "AdjCG: kept in VDP1 VRAM");
-uint32_t check_cgaddress(void) { return CGADDRESS; }
+static_assert(AdjCG(CHECK_VDP1_VRAM_BYTES - 32, 8, 8, 0) == CHECK_VDP1_VRAM_BYTES - 32 + 256,
+	"AdjCG: the sum may pass VDP1 VRAM's end, only the size is reduced (#258)");
+static_assert(AdjCG(0, 512, 512, 0) == 0, "AdjCG: a size of 1 MB is 0 modulo 512 KB");
+static_assert(AdjCG(64, 512, 260, 0) == 64 + (512 * 260 * 4) % CHECK_VDP1_VRAM_BYTES, "AdjCG: the size modulo 512 KB");
+/* SaturnRingLib's default of 1700 polygons gives 109184 (interface.json, #258). */
+static_assert(SGL_MAX_POLYGONS != 1700 || CGADDRESS == 109184, "CGADDRESS for 1700 polygons");
 #endif
 
 #ifdef CHECK_SEGA_SYS

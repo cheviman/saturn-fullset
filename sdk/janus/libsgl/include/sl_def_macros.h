@@ -20,8 +20,8 @@
 
 /* An initializer for a SPR_ATTR, in its members' order (texno, atrb, colno, gstb, dir), from texture number t,
  * color c, Gouraud table g, attribute a and direction d. Each field is cast to uint16_t: SaturnRingLib uses
- * it from C++, where an int narrowing inside braces is an error. //? Whether a's own bits 6 and 7 stay
- * (here they are ORed with d's) is not settled by the spec's sentence (#258). */
+ * it from C++, where an int narrowing inside braces is an error. d's bits 30 and 31 are ORed into atrb:
+ * every bit of a stays (interface.json, #258). */
 #define SPR_ATTRIBUTE(t, c, g, a, d) \
 	{ \
 		(uint16_t)(t), \

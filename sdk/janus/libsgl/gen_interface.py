@@ -34,10 +34,9 @@ CHECK_FILE = os.path.join(HERE, "interface_check.c")
 DATE = "28-11-2026"
 AUTHOR = "Sebastian Toyos"
 
-# The headers SaturnRingLib includes that interface.json does not list, because none of the names it uses
-# comes from them: srl_sound.hpp includes <sega_pcm.h> (SaturnRingLib 796552f). They exist so the include
-# resolves, and stay empty until a program needs a name from them (then it enters the spec first, #258).
-EXTRA_HEADERS = ["sega_pcm.h"]
+# The headers a program includes that interface.json doesn't list: none since #258, which lists sega_pcm.h
+# (srl_sound.hpp includes it) with none of its names used.
+EXTRA_HEADERS = []
 
 # Which header includes which beyond the types: <sgl.h> is the one SaturnRingLib's srl_base.hpp includes and
 # then names sl_def.h's types and functions, so sgl.h carries sl_def.h. sega_int.h's INT_ChgMsk is written in
@@ -78,11 +77,8 @@ def c_type(text):
 def declare(type_text, name):
 	"""The declaration of name with the type interface.json gives, in C's declarator syntax."""
 	t = c_type(type_text).strip()
-	# A member or typedef that is a pointer to a function is written "R (*)(args) *" (the spec's layouts,
-	# from the DWARF), where the prototypes write "R (*) (args)" (from -aux-info). Both are 4 bytes, and the
-	# structures' offsets don't tell a pointer to a function from a pointer to one. Read as one pointer:
-	# the same type -aux-info gives for slSlaveFunc's and slIntFunction's parameters, and a typedef of a
-	# pointer to a pointer to a function would be unusual. //? Not stated by the spec: which one it is (#258).
+	# A pointer to a function is written "R (*)(args)", one star per level (interface.json since #258: all 17
+	# are pointers to a function). Its earlier spelling, "R (*)(args) *", is read the same.
 	m = re.fullmatch(r"(.*?)\(\*\)\s*(\(.*\))\s*\*", t)
 	if m:
 		return f"{m.group(1).strip()} (*{name}){m.group(2)}"
@@ -263,7 +259,7 @@ def write_header(iface, header):
 	macros_file = f"{stem}_macros.h"
 	has_macros = os.path.exists(os.path.join(INCLUDE_DIR, macros_file))
 	provides = iface.data["headers"].get(header, {}).get("provides", 0)
-	if header in EXTRA_HEADERS:
+	if provides == 0:
 		desc = "SGL's header of this name, which a SaturnRingLib program includes: none of its names is used yet"
 	else:
 		desc = f"SGL's header of this name, the {provides} names of it SaturnRingLib uses"
