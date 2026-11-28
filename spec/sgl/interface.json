@@ -13,6 +13,13 @@
 		"sega_int.h": {
 			"provides": 3
 		},
+		"sega_pcm.h": {
+			"provides": 0,
+			"included_by_srl": [
+				"saturnringlib/srl_sound.hpp"
+			],
+			"note": "SaturnRingLib includes it and names nothing it declares: each of its sample units that compiles (76 of 78; the other 2 fail the same with Sega's header) gives the same object bytes with an empty sega_pcm.h in its place, while a unit that names one of the 38 functions it declares fails with the empty one. An empty header of that name serves SaturnRingLib."
+		},
 		"sega_snd.h": {
 			"provides": 24
 		},
@@ -2213,37 +2220,37 @@
 					{
 						"name": "start",
 						"offset": 0,
-						"type": "void (*)(CpkHn) *"
+						"type": "void (*)(CpkHn)"
 					},
 					{
 						"name": "task",
 						"offset": 4,
-						"type": "void (*)(CpkHn) *"
+						"type": "void (*)(CpkHn)"
 					},
 					{
 						"name": "preload_movie",
 						"offset": 8,
-						"type": "int32_t (*)(CpkHn, int32_t) *"
+						"type": "int32_t (*)(CpkHn, int32_t)"
 					},
 					{
 						"name": "set_load_num",
 						"offset": 12,
-						"type": "void (*)(CpkHn, int32_t) *"
+						"type": "void (*)(CpkHn, int32_t)"
 					},
 					{
 						"name": "set_trmode",
 						"offset": 16,
-						"type": "void (*)(CpkHn, CpkTrMode) *"
+						"type": "void (*)(CpkHn, CpkTrMode)"
 					},
 					{
 						"name": "get_stock_size",
 						"offset": 20,
-						"type": "void (*)(CpkHn, int32_t *, int32_t *) *"
+						"type": "void (*)(CpkHn, int32_t *, int32_t *)"
 					},
 					{
 						"name": "get_stock_time",
 						"offset": 24,
-						"type": "void (*)(CpkHn, int32_t *, int32_t *) *"
+						"type": "void (*)(CpkHn, int32_t *, int32_t *)"
 					}
 				],
 				"size": 28
@@ -3317,7 +3324,7 @@
 					{
 						"name": "func",
 						"offset": 76,
-						"type": "void (*)(void *) *"
+						"type": "void (*)(void *)"
 					},
 					{
 						"name": "obj",
@@ -3748,7 +3755,7 @@
 		},
 		"GfsErrFunc": {
 			"header": "sega_gfs.h",
-			"is": "void (*)(void *, int32_t) *",
+			"is": "void (*)(void *, int32_t)",
 			"kind": "typedef",
 			"srl": 0
 		},
@@ -3822,22 +3829,22 @@
 					{
 						"name": "flowin",
 						"offset": 0,
-						"type": "int32_t (*)(GfsFlow *) *"
+						"type": "int32_t (*)(GfsFlow *)"
 					},
 					{
 						"name": "stopin",
 						"offset": 4,
-						"type": "void (*)(GfsFlow *, _Bool) *"
+						"type": "void (*)(GfsFlow *, _Bool)"
 					},
 					{
 						"name": "seek",
 						"offset": 8,
-						"type": "int32_t (*)(GfsFlow *, int32_t) *"
+						"type": "int32_t (*)(GfsFlow *, int32_t)"
 					},
 					{
 						"name": "tell",
 						"offset": 12,
-						"type": "int32_t (*)(GfsFlow *) *"
+						"type": "int32_t (*)(GfsFlow *)"
 					}
 				],
 				"size": 16
@@ -4195,7 +4202,7 @@
 		},
 		"GfsTransFunc": {
 			"header": "sega_gfs.h",
-			"is": "int32_t (*)(void *, int32_t) *",
+			"is": "int32_t (*)(void *, int32_t)",
 			"kind": "typedef",
 			"srl": 0
 		},
@@ -4778,7 +4785,7 @@
 		},
 		"StmTrFunc": {
 			"header": "sega_stm.h",
-			"is": "int32_t (*)(void *, StmHn, int32_t) *",
+			"is": "int32_t (*)(void *, StmHn, int32_t)",
 			"kind": "typedef",
 			"srl": 0
 		},
@@ -5290,7 +5297,7 @@
 				{
 					"name": "exad",
 					"offset": 12,
-					"type": "void (*)(void) *"
+					"type": "void (*)(void)"
 				},
 				{
 					"name": "user",
@@ -5486,7 +5493,7 @@
 				{
 					"name": "trfunc",
 					"offset": 24,
-					"type": "int32_t (*)(void *, struct stmobj *, int32_t) *"
+					"type": "int32_t (*)(void *, struct stmobj *, int32_t)"
 				},
 				{
 					"name": "obj",
@@ -6607,182 +6614,237 @@
 			"header": "sgl.h",
 			"kind": "function-like",
 			"srl": 3,
-			"behavior": "The VDP1 character address that follows a texture of hs by vs pixels placed at cga, with col the texture's color depth shift: cga plus the texture's size in bytes (hs times vs times 4, shifted right by col), rounded up to a multiple of 32 bytes and kept within the 512 KB of VDP1 VRAM.",
-			"params": 4
+			"behavior": "The VDP1 character address, in bytes, that follows a texture of hs by vs pixels placed at cga, with col the texture's color depth shift: cga plus the texture's size in bytes (hs times vs times 4, shifted right by col) rounded up to a multiple of 32 bytes and then reduced modulo 512 KB. Only the size is reduced, not the sum: no clamp applies, and cga plus the size may pass the end of VDP1 VRAM. With int arguments the result is an int.",
+			"params": 4,
+			"checked": "675 inputs evaluated by the compiler (218 of them past 512 KB)"
 		},
 		"CDC_PLY_EFAS": {
 			"header": "sega_cdc.h",
 			"kind": "function-like",
 			"srl": 1,
-			"behavior": "The frame address (FAD) in the end position of a CD play parameter structure (CdcPly), as CDC_POS_FAD on its end field.",
-			"params": 1
+			"behavior": "The frame address (FAD) in the end position of a CD play parameter structure (CdcPly), as CDC_POS_FAD on its end field. Its argument is a pointer to a CdcPly, not the structure; the result is an lvalue (it can be assigned).",
+			"params": 1,
+			"argument": "pointer to CdcPly",
+			"checked": "compiled with a pointer and with the structure: only the pointer compiles"
 		},
 		"CDC_PLY_EIDX": {
 			"header": "sega_cdc.h",
 			"kind": "function-like",
 			"srl": 1,
-			"behavior": "The index number in the end position of a CD play parameter structure (CdcPly), as CDC_POS_IDX on its end field.",
-			"params": 1
+			"behavior": "The index number in the end position of a CD play parameter structure (CdcPly), as CDC_POS_IDX on its end field. Its argument is a pointer to a CdcPly, not the structure; the result is an lvalue (it can be assigned).",
+			"params": 1,
+			"argument": "pointer to CdcPly",
+			"checked": "compiled with a pointer and with the structure: only the pointer compiles"
 		},
 		"CDC_PLY_END": {
 			"header": "sega_cdc.h",
 			"kind": "function-like",
 			"srl": 0,
-			"behavior": "The end position (a CdcPos structure, field end) of a CD play parameter structure (CdcPly).",
-			"params": 1
+			"behavior": "The end position (a CdcPos structure, field end) of a CD play parameter structure (CdcPly). Its argument is a pointer to a CdcPly, not the structure; the result is an lvalue (it can be assigned).",
+			"params": 1,
+			"argument": "pointer to CdcPly",
+			"checked": "compiled with a pointer and with the structure: only the pointer compiles"
 		},
 		"CDC_PLY_ETNO": {
 			"header": "sega_cdc.h",
 			"kind": "function-like",
 			"srl": 1,
-			"behavior": "The track number in the end position of a CD play parameter structure (CdcPly), as CDC_POS_TNO on its end field.",
-			"params": 1
+			"behavior": "The track number in the end position of a CD play parameter structure (CdcPly), as CDC_POS_TNO on its end field. Its argument is a pointer to a CdcPly, not the structure; the result is an lvalue (it can be assigned).",
+			"params": 1,
+			"argument": "pointer to CdcPly",
+			"checked": "compiled with a pointer and with the structure: only the pointer compiles"
 		},
 		"CDC_PLY_ETYPE": {
 			"header": "sega_cdc.h",
 			"kind": "function-like",
 			"srl": 3,
-			"behavior": "The position type in the end position of a CD play parameter structure (CdcPly), as CDC_POS_PTYPE on its end field.",
-			"params": 1
+			"behavior": "The position type in the end position of a CD play parameter structure (CdcPly), as CDC_POS_PTYPE on its end field. Its argument is a pointer to a CdcPly, not the structure; the result is an lvalue (it can be assigned).",
+			"params": 1,
+			"argument": "pointer to CdcPly",
+			"checked": "compiled with a pointer and with the structure: only the pointer compiles"
 		},
 		"CDC_PLY_PMODE": {
 			"header": "sega_cdc.h",
 			"kind": "function-like",
 			"srl": 2,
-			"behavior": "The play mode field (pmode) of a CD play parameter structure.",
-			"params": 1
+			"behavior": "The play mode field (pmode) of a CD play parameter structure. Its argument is a pointer to a CdcPly, not the structure; the result is an lvalue (it can be assigned).",
+			"params": 1,
+			"argument": "pointer to CdcPly",
+			"checked": "compiled with a pointer and with the structure: only the pointer compiles"
 		},
 		"CDC_PLY_SFAD": {
 			"header": "sega_cdc.h",
 			"kind": "function-like",
 			"srl": 1,
-			"behavior": "The frame address (FAD) in the start position of a CD play parameter structure (CdcPly), as CDC_POS_FAD on its start field.",
-			"params": 1
+			"behavior": "The frame address (FAD) in the start position of a CD play parameter structure (CdcPly), as CDC_POS_FAD on its start field. Its argument is a pointer to a CdcPly, not the structure; the result is an lvalue (it can be assigned).",
+			"params": 1,
+			"argument": "pointer to CdcPly",
+			"checked": "compiled with a pointer and with the structure: only the pointer compiles"
 		},
 		"CDC_PLY_SIDX": {
 			"header": "sega_cdc.h",
 			"kind": "function-like",
 			"srl": 1,
-			"behavior": "The index number in the start position of a CD play parameter structure (CdcPly), as CDC_POS_IDX on its start field.",
-			"params": 1
+			"behavior": "The index number in the start position of a CD play parameter structure (CdcPly), as CDC_POS_IDX on its start field. Its argument is a pointer to a CdcPly, not the structure; the result is an lvalue (it can be assigned).",
+			"params": 1,
+			"argument": "pointer to CdcPly",
+			"checked": "compiled with a pointer and with the structure: only the pointer compiles"
 		},
 		"CDC_PLY_START": {
 			"header": "sega_cdc.h",
 			"kind": "function-like",
 			"srl": 0,
-			"behavior": "The start position (a CdcPos structure, field start) of a CD play parameter structure (CdcPly).",
-			"params": 1
+			"behavior": "The start position (a CdcPos structure, field start) of a CD play parameter structure (CdcPly). Its argument is a pointer to a CdcPly, not the structure; the result is an lvalue (it can be assigned).",
+			"params": 1,
+			"argument": "pointer to CdcPly",
+			"checked": "compiled with a pointer and with the structure: only the pointer compiles"
 		},
 		"CDC_PLY_STNO": {
 			"header": "sega_cdc.h",
 			"kind": "function-like",
 			"srl": 1,
-			"behavior": "The track number in the start position of a CD play parameter structure (CdcPly), as CDC_POS_TNO on its start field.",
-			"params": 1
+			"behavior": "The track number in the start position of a CD play parameter structure (CdcPly), as CDC_POS_TNO on its start field. Its argument is a pointer to a CdcPly, not the structure; the result is an lvalue (it can be assigned).",
+			"params": 1,
+			"argument": "pointer to CdcPly",
+			"checked": "compiled with a pointer and with the structure: only the pointer compiles"
 		},
 		"CDC_PLY_STYPE": {
 			"header": "sega_cdc.h",
 			"kind": "function-like",
 			"srl": 2,
-			"behavior": "The position type in the start position of a CD play parameter structure (CdcPly), as CDC_POS_PTYPE on its start field.",
-			"params": 1
+			"behavior": "The position type in the start position of a CD play parameter structure (CdcPly), as CDC_POS_PTYPE on its start field. Its argument is a pointer to a CdcPly, not the structure; the result is an lvalue (it can be assigned).",
+			"params": 1,
+			"argument": "pointer to CdcPly",
+			"checked": "compiled with a pointer and with the structure: only the pointer compiles"
 		},
 		"CDC_POS_FAD": {
 			"header": "sega_cdc.h",
 			"kind": "function-like",
 			"srl": 0,
-			"behavior": "The frame address (FAD) of a CD position structure (CdcPos): the fad member of its pbody union.",
-			"params": 1
+			"behavior": "The frame address (FAD) of a CD position structure (CdcPos): the fad member of its pbody union. Its argument is a pointer to a CdcPos, not the structure; the result is an lvalue (it can be assigned).",
+			"params": 1,
+			"argument": "pointer to CdcPos",
+			"checked": "compiled with a pointer and with the structure: only the pointer compiles"
 		},
 		"CDC_POS_IDX": {
 			"header": "sega_cdc.h",
 			"kind": "function-like",
 			"srl": 0,
-			"behavior": "The index number of a CD position structure (CdcPos): the idx member of the trkidx structure in its pbody union.",
-			"params": 1
+			"behavior": "The index number of a CD position structure (CdcPos): the idx member of the trkidx structure in its pbody union. Its argument is a pointer to a CdcPos, not the structure; the result is an lvalue (it can be assigned).",
+			"params": 1,
+			"argument": "pointer to CdcPos",
+			"checked": "compiled with a pointer and with the structure: only the pointer compiles"
 		},
 		"CDC_POS_PTYPE": {
 			"header": "sega_cdc.h",
 			"kind": "function-like",
 			"srl": 1,
-			"behavior": "The position type field (ptype) of the position structure.",
-			"params": 1
+			"behavior": "The position type field (ptype) of the position structure. Its argument is a pointer to a CdcPos, not the structure; the result is an lvalue (it can be assigned).",
+			"params": 1,
+			"argument": "pointer to CdcPos",
+			"checked": "compiled with a pointer and with the structure: only the pointer compiles"
 		},
 		"CDC_POS_TNO": {
 			"header": "sega_cdc.h",
 			"kind": "function-like",
 			"srl": 0,
-			"behavior": "The track number of a CD position structure (CdcPos): the tno member of the trkidx structure in its pbody union.",
-			"params": 1
+			"behavior": "The track number of a CD position structure (CdcPos): the tno member of the trkidx structure in its pbody union. Its argument is a pointer to a CdcPos, not the structure; the result is an lvalue (it can be assigned).",
+			"params": 1,
+			"argument": "pointer to CdcPos",
+			"checked": "compiled with a pointer and with the structure: only the pointer compiles"
 		},
 		"CGADDRESS": {
 			"header": "sgl.h",
 			"kind": "object-like",
 			"srl": 2,
-			"behavior": "The byte offset for the character generator address, calculated as the maximum polygon count plus six, multiplied by the size of a sprite structure and then doubled."
+			"behavior": "The byte offset in VDP1 VRAM after SGL's command area: SGL_MAX_POLYGONS plus six, times the size of a SPRITE (32 bytes), times two, an unsigned int constant (109184 for SaturnRingLib's default of 1700). No header defines SGL_MAX_POLYGONS: the program's build gives it (SaturnRingLib's makefiles pass -DSGL_MAX_POLYGONS, the same number its work area gives MaxPolygons), and without it the macro does not compile. The unit is bytes: AdjCG, which chains textures from it, counts bytes; SaturnRingLib's TryAllocateTexture shifts it right by 3 to make the character address; read as 8-byte units it would lie past the 512 KB of VDP1 VRAM for any SGL_MAX_POLYGONS of 1018 or more (SaturnRingLib's GetAvailableMemory shifts it left by 3, against its own TryAllocateTexture). //? What the six and the factor two reserve is not measured: in the native's probe dumps SGL keeps one command list at byte 0 of VDP1 VRAM (three system commands, then the polygons) and none shows a second list at SGL_MAX_POLYGONS plus six times 32 bytes.",
+			"needs_defined": [
+				"SGL_MAX_POLYGONS"
+			],
+			"type": "unsigned int",
+			"unit": "bytes",
+			"checked": "evaluated by the compiler with -DSGL_MAX_POLYGONS=0, 1, 2, 5, 100, 1500, 1700"
 		},
 		"CPK_PARA_BUF_ADDR": {
 			"header": "sgl_cpk.h",
 			"kind": "function-like",
 			"srl": 2,
-			"behavior": "The buffer address field (buf_addr) of a CPK parameter structure.",
-			"params": 1
+			"behavior": "The buffer address field (buf_addr) of a CPK parameter structure. Its argument is a pointer to a CpkCreatePara, not the structure; the result is an lvalue (it can be assigned).",
+			"params": 1,
+			"argument": "pointer to CpkCreatePara",
+			"checked": "compiled with a pointer and with the structure: only the pointer compiles"
 		},
 		"CPK_PARA_BUF_SIZE": {
 			"header": "sgl_cpk.h",
 			"kind": "function-like",
 			"srl": 2,
-			"behavior": "The buffer size field (buf_size) of a CPK parameter structure.",
-			"params": 1
+			"behavior": "The buffer size field (buf_size) of a CPK parameter structure. Its argument is a pointer to a CpkCreatePara, not the structure; the result is an lvalue (it can be assigned).",
+			"params": 1,
+			"argument": "pointer to CpkCreatePara",
+			"checked": "compiled with a pointer and with the structure: only the pointer compiles"
 		},
 		"CPK_PARA_PCM_ADDR": {
 			"header": "sgl_cpk.h",
 			"kind": "function-like",
 			"srl": 2,
-			"behavior": "The PCM data address field (pcm_addr) of a CPK parameter structure.",
-			"params": 1
+			"behavior": "The PCM data address field (pcm_addr) of a CPK parameter structure. Its argument is a pointer to a CpkCreatePara, not the structure; the result is an lvalue (it can be assigned).",
+			"params": 1,
+			"argument": "pointer to CpkCreatePara",
+			"checked": "compiled with a pointer and with the structure: only the pointer compiles"
 		},
 		"CPK_PARA_PCM_SIZE": {
 			"header": "sgl_cpk.h",
 			"kind": "function-like",
 			"srl": 2,
-			"behavior": "The PCM data size field (pcm_size) of a CPK parameter structure.",
-			"params": 1
+			"behavior": "The PCM data size field (pcm_size) of a CPK parameter structure. Its argument is a pointer to a CpkCreatePara, not the structure; the result is an lvalue (it can be assigned).",
+			"params": 1,
+			"argument": "pointer to CpkCreatePara",
+			"checked": "compiled with a pointer and with the structure: only the pointer compiles"
 		},
 		"CPK_PARA_WORK_ADDR": {
 			"header": "sgl_cpk.h",
 			"kind": "function-like",
 			"srl": 2,
-			"behavior": "The work area address field (work_addr) of a CPK parameter structure.",
-			"params": 1
+			"behavior": "The work area address field (work_addr) of a CPK parameter structure. Its argument is a pointer to a CpkCreatePara, not the structure; the result is an lvalue (it can be assigned).",
+			"params": 1,
+			"argument": "pointer to CpkCreatePara",
+			"checked": "compiled with a pointer and with the structure: only the pointer compiles"
 		},
 		"CPK_PARA_WORK_SIZE": {
 			"header": "sgl_cpk.h",
 			"kind": "function-like",
 			"srl": 2,
-			"behavior": "The work area size field (work_size) of a CPK parameter structure.",
-			"params": 1
+			"behavior": "The work area size field (work_size) of a CPK parameter structure. Its argument is a pointer to a CpkCreatePara, not the structure; the result is an lvalue (it can be assigned).",
+			"params": 1,
+			"argument": "pointer to CpkCreatePara",
+			"checked": "compiled with a pointer and with the structure: only the pointer compiles"
 		},
 		"GFS_DIRTBL_DIRNAME": {
 			"header": "sega_gfs.h",
 			"kind": "function-like",
 			"srl": 2,
-			"behavior": "The directory name field (dir_n) of the directory entry within a GFS directory table structure.",
-			"params": 1
+			"behavior": "The directory name field (dir_n) of the directory entry within a GFS directory table structure. Its argument is a pointer to a GfsDirTbl, not the structure; the result is an lvalue (it can be assigned).",
+			"params": 1,
+			"argument": "pointer to GfsDirTbl",
+			"checked": "compiled with a pointer and with the structure: only the pointer compiles"
 		},
 		"GFS_DIRTBL_NDIR": {
 			"header": "sega_gfs.h",
 			"kind": "function-like",
 			"srl": 2,
-			"behavior": "The number of directories field (ndir) of a GFS directory table structure.",
-			"params": 1
+			"behavior": "The number of directories field (ndir) of a GFS directory table structure. Its argument is a pointer to a GfsDirTbl, not the structure; the result is an lvalue (it can be assigned).",
+			"params": 1,
+			"argument": "pointer to GfsDirTbl",
+			"checked": "compiled with a pointer and with the structure: only the pointer compiles"
 		},
 		"GFS_DIRTBL_TYPE": {
 			"header": "sega_gfs.h",
 			"kind": "function-like",
 			"srl": 2,
-			"behavior": "The type field (type) of a GFS directory table structure.",
-			"params": 1
+			"behavior": "The type field (type) of a GFS directory table structure. Its argument is a pointer to a GfsDirTbl, not the structure; the result is an lvalue (it can be assigned).",
+			"params": 1,
+			"argument": "pointer to GfsDirTbl",
+			"checked": "compiled with a pointer and with the structure: only the pointer compiles"
 		},
 		"GFS_WORK_SIZE": {
 			"header": "sega_gfs.h",
@@ -6808,36 +6870,45 @@
 			"header": "sega_snd.h",
 			"kind": "function-like",
 			"srl": 1,
-			"behavior": "The area address field (ara_adr) of a sound initialization structure.",
-			"params": 1
+			"behavior": "The area address field (ara_adr) of a sound initialization structure. Its argument is a SndIniDt structure itself, not a pointer to one; the result is an lvalue (it can be assigned).",
+			"params": 1,
+			"argument": "SndIniDt",
+			"checked": "compiled with a pointer and with the structure: only the structure compiles"
 		},
 		"SND_INI_ARA_SZ": {
 			"header": "sega_snd.h",
 			"kind": "function-like",
 			"srl": 1,
-			"behavior": "The area size field (ara_sz) of a sound initialization structure.",
-			"params": 1
+			"behavior": "The area size field (ara_sz) of a sound initialization structure. Its argument is a SndIniDt structure itself, not a pointer to one; the result is an lvalue (it can be assigned).",
+			"params": 1,
+			"argument": "SndIniDt",
+			"checked": "compiled with a pointer and with the structure: only the structure compiles"
 		},
 		"SND_INI_PRG_ADR": {
 			"header": "sega_snd.h",
 			"kind": "function-like",
 			"srl": 1,
-			"behavior": "The program address field (prg_adr) of a sound initialization structure.",
-			"params": 1
+			"behavior": "The program address field (prg_adr) of a sound initialization structure. Its argument is a SndIniDt structure itself, not a pointer to one; the result is an lvalue (it can be assigned).",
+			"params": 1,
+			"argument": "SndIniDt",
+			"checked": "compiled with a pointer and with the structure: only the structure compiles"
 		},
 		"SND_INI_PRG_SZ": {
 			"header": "sega_snd.h",
 			"kind": "function-like",
 			"srl": 1,
-			"behavior": "The program size field (prg_sz) of a sound initialization structure.",
-			"params": 1
+			"behavior": "The program size field (prg_sz) of a sound initialization structure. Its argument is a SndIniDt structure itself, not a pointer to one; the result is an lvalue (it can be assigned).",
+			"params": 1,
+			"argument": "SndIniDt",
+			"checked": "compiled with a pointer and with the structure: only the structure compiles"
 		},
 		"SPR_ATTRIBUTE": {
 			"header": "sl_def.h",
 			"kind": "function-like",
 			"srl": 1,
-			"behavior": "An initializer for a SPR_ATTR structure from texture number t, color c, Gouraud table g, attribute a and direction d: texno is t, colno is c, gstb is g, atrb is a with bits 6 and 7 taken from bits 30 and 31 of d, and dir is d keeping only its bits 0 to 5 and 8 to 11.",
-			"params": 5
+			"behavior": "An initializer for a SPR_ATTR structure from texture number t, color c, Gouraud table g, attribute a and direction d: texno is t, colno is c, gstb is g, atrb is a with bits 30 and 31 of d ORed into its bits 6 and 7 (every bit of a stays, 6 and 7 included), and dir is d keeping only its bits 0 to 5 and 8 to 11.",
+			"params": 5,
+			"checked": "51 initializers evaluated by the compiler, one bit set at a time in a and in d"
 		},
 		"SYS_CHGSCUIM": {
 			"header": "sega_sys.h",

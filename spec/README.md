@@ -138,6 +138,39 @@ and a measurement taken only on the native says so.
   runs. Of the other four, one needs #248 and three need build steps the spec side's script
   doesn't run yet. Building them took a stand-in `_exit` (#247).
 
+## Asking for a verdict (#259)
+
+The implementation side judges a build only through the spec side, which holds the reference
+(`docs/cleanroom.md`). To ask for a verdict, #18 gives the spec side its disc (the `.cue` and its
+image, built against libsgl) and names the reference it is built to match: a SaturnRingLib sample,
+or one of the records' probe programs (such as the control program). The spec side runs both on the
+native from power-on with the same BIOS, 1500 frames unless asked otherwise, and answers on #18 with
+the verdict and nothing else:
+
+- **EQUAL or DIFFER, and the frames compared.** Every frame compares the hashes of VDP1 VRAM, VDP2
+  VRAM and sound RAM, and the frame's audio (sample count and hash). Work RAM and the CPUs' program
+  counters are not compared: they hold each build's own code. The comparison can start at a given
+  frame: the BIOS boots each disc from its own boot area (the first 16 sectors), so two discs whose
+  boot areas differ can differ before their programs start, near frame 690.
+- **The first frame that differs.** Color RAM and VDP2's registers are not hashed per frame by the
+  native, so they are compared from memory dumps, at that frame or at the last one, and their
+  first differing frame is found by halving the interval. `//?` That search assumes a difference,
+  once it starts, stays; a difference that came and went before it is not excluded (#272: the
+  native hashing both every frame).
+- **At that frame, for each of VDP1 VRAM, VDP2 VRAM, color RAM, VDP2 registers and sound RAM:** how
+  many bytes differ, in how many runs (differing bytes at most 4 apart are one run), and the first
+  16 runs as an address range with the reference's bytes and the candidate's (the first 8 of each
+  run): enough to place a difference, never a block of the reference. Addresses are offsets in each
+  memory as the native's dump holds it.
+- **The image at that frame** (or at the last one): equal, or how many pixels differ.
+
+Its controls, measured on SaturnRingLib's `VDP1 - Sprites` (28-11-2026): the reference disc against
+itself gives EQUAL over the 1500 frames, image included; the same disc with one byte of the texture
+the sample loads flipped gives DIFFER at frame 696, one byte of VDP1 VRAM, the frame the texture
+reaches it. A memory dump after N+1 frames hashes as the trace's frame N and not as N-1, so the bytes
+given are the differing frame's. The script runs the reference, so it stays on the spec side's
+machine.
+
 ## Checking it
 
 `py spec/check.py` checks that `interface.json` is well formed and that every function has its
