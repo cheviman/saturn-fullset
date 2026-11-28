@@ -74,6 +74,19 @@ def main():
 				open_items.append(f'{mod}.md {n}: not measured yet')
 			else:
 				errors.append(f'{mod}.md {n}: neither measured nor marked //?')
+	# #257: a variable whose behavior is in a module (the ones SaturnRingLib declares itself) has its section there
+	for n, v in spec['variables'].items():
+		if v.get('defined_by') not in ('library', 'program'):
+			errors.append(f'variable {n}: defined_by is neither library nor program')
+		mod = v.get('module')
+		if mod is None:
+			continue
+		path = HERE / 'sgl' / f'{mod}.md'
+		body = sections(path.read_text(encoding='utf-8')).get(n) if path.exists() else None
+		if body is None or not body.strip():
+			errors.append(f'{mod}.md: no section for variable {n}')
+		elif '//?' in body:
+			open_items.append(f'{mod}.md {n} (variable): with open questions')
 	total = len(spec['functions'])
 	print(f'functions: {total}, measured {measured}, open {total - measured}; '
 		f'types {len(spec["types"])}, constants {len(spec["constants"])}, macros {len(spec["macros"])}, '

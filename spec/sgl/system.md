@@ -255,6 +255,93 @@ Measured with the same program on each IP (the disc rebuilt with the other IP.BI
 
 So a program sees the IP through the BIOS's boot: its start frame and the memory the BIOS fills. A build meant to give the same frames as one linked with SaturnRingLib's IP.BIN has to boot with that IP.BIN. //? Which header field changes the BIOS's boot (the maker ID, the areas, the peripherals or the IP size) is not separated.
 
+## The variables SaturnRingLib declares itself (#257)
+
+SaturnRingLib's `saturnringlib/srl_base.hpp` declares five of SGL's variables `extern`, with its own types; no Sega header it includes declares them, and its code reads and writes them, so a library that stands for SGL has to define them with the same meaning. LIBSGL.A defines all five in its object sglK01.o, which holds nothing but absolute symbols (327 of them, and no code, data or debug information; its other symbols are 3 section names): each variable is an address in SGL's work area and nothing more. So the size given here is the gap to the next symbol of that object, and the type is SaturnRingLib's; what the runs show of each type is said under the variable.
+
+| variable | SaturnRingLib's type | size (bytes, the gap to the next symbol) | address in LIBSGL.A |
+|---|---|---|---|
+| `SynchConst` | `uint8_t` | 1 | 0x060FFC12 |
+| `SynchCount` | `int8_t` | 1 | 0x060FFC13 |
+| `VDP2_EXTEN` | `uint16_t` | 2 | 0x060FFCC2 |
+| `MsScreenDist` | `FIXED` | 4 | 0x060FFC68 |
+| `VDP2_RAMCTL` | `uint16_t` | 2 | 0x060FFCCE |
+
+VDP2_EXTEN and VDP2_RAMCTL belong to a block: sglK01.o names 143 symbols VDP2_<name> from 0x060ffcc0 on, and 126 of them sit at the same offset from 0x060ffcc0 as the VDP2 register of that name from VDP2's register base (ST-058-R2 16.1, 0x25F80000 on the bus); 16 more name a pair of registers as one longword at the pair's offset (VDP2_BKTA at BKTAU and BKTAL, VDP2_SCXN0 at SCXIN0 and SCXDN0); and VDP2_PRMSIZE at 0x120 is past the last register. EXTEN is at offset 0x002 and RAMCTL at 0x00E.
+
+Measured: native emulator, Sega's SGL 3.02j linked, BIOS 1.01a (U); the case m257_vars after the 8 warm-up frames: the five read right after slInitSystem (before any frame), after the warm-up, while polling for about 6 frames with no slSynch (each change of SynchCount logged, with a mark the --events trace places against the interrupts), and after each of 6 slSynch; nothing printed until that part was over (the serial line takes about a frame for each 60 characters). The --events trace from frame 600, the dump at frame 1200. The runs:
+
+| run | slInitSystem's arguments | what the case wrote before the polling |
+|---|---|---|
+| v_f1 | TV_320x224, NULL, 1 | nothing written (the reads only) |
+| v_f2 | TV_320x224, NULL, 2 | nothing written |
+| v_f3 | TV_320x224, NULL, 3 | nothing written |
+| v_fm1 | TV_320x224, NULL, -1 | nothing written |
+| v_fm2 | TV_320x224, NULL, -2 | nothing written |
+| v_dyn1 | TV_320x224, NULL, -1 | slDynamicFrame(ON), then SynchConst = 1 (SaturnRingLib's SRL_FRAMERATE 0) |
+| v_dyn2 | TV_320x224, NULL, -2 | slDynamicFrame(ON), then SynchConst = 2 (SaturnRingLib's SRL_FRAMERATE -2) |
+| v_c2 | TV_320x224, NULL, 1 | SynchConst = 2 |
+| v_c3 | TV_320x224, NULL, 1 | SynchConst = 3 |
+| v_f2c1 | TV_320x224, NULL, 2 | SynchConst = 1 |
+| v_cnt4 | TV_320x224, NULL, 1 | SynchCount = 4 right before one more slSynch, after the timed ones |
+| v_f2cnt5 | TV_320x224, NULL, 2 | SynchCount = 5 right before one more slSynch, after the timed ones |
+| v_exten | TV_320x224, NULL, 1 | VDP2_EXTEN = 0x0200 (SaturnRingLib's ExternalSignalEnable) |
+| v_ramctl | TV_320x224, NULL, 1 | VDP2_RAMCTL = 0x1300 (what SaturnRingLib's VDP2_RAMCTL &= 0xff00 leaves of 1327) |
+| v_direct | TV_320x224, NULL, 1 | VDP2's RAMCTL register itself (0x25F8000E) = 0x1300, the variable left alone |
+| v_dist | TV_320x224, NULL, 1 | MsScreenDist = 0x01000000 (256.0) |
+| v_r240 | TV_320x240, a table of 100 zeroed TEXTUREs, 1 | nothing written |
+| v_r704 | TV_704x480, a table of 100 zeroed TEXTUREs, 1 | nothing written |
+
+## `SynchConst`
+
+The number of V-blank-ins each slSynch lasts. slInitSystem sets it from its third argument n: right after the call it held 1 for n = 1, 2 for n = 2, 3 for n = 3, 1 for n = -1, 2 for n = -2 (TV_320x224); 1 with TV_320x240 and n = 1; and 2 with TV_704x480 and n = 1. No frame changed it: in the 13 runs that do not write it, the 9 reads (after slInitSystem, after the warm-up, after each of the 6 slSynch and at the end) are equal.
+
+Writing it changes how long the next slSynch calls last, by the rule under SynchCount: once a slSynch has left SynchCount at SynchConst - 1, each slSynch lasts SynchConst V-blank-ins. In the runs that wrote it, those calls lasted: v_c2 (SynchConst = 2): 2 2; v_c3 (SynchConst = 3): 3 3 3; v_dyn1 (slDynamicFrame(ON), then SynchConst = 1 (SaturnRingLib's SRL_FRAMERATE 0)): 1 1 1 1 1 1; v_dyn2 (slDynamicFrame(ON), then SynchConst = 2 (SaturnRingLib's SRL_FRAMERATE -2)): 2 2 2 2 2; v_f2c1 (SynchConst = 1): 1 1 1 1 1 1. The VDP2 registers are copied once each SynchConst V-blank-ins (under VDP2_RAMCTL).
+
+//? Not measured: 0, and values above 127; a negative argument with slDynamicFrame(ON) and a frame that draws more than the VDP1 finishes in one frame (with nothing drawn, v_dyn1 and v_dyn2 behaved as v_fm1 and v_fm2 in all 9 reads, the polling and the 6 timed slSynch).
+
+## `SynchCount`
+
+The V-blank-ins left before slSynch returns. Right after slInitSystem it held SynchConst - 1 in every run (0 in v_f1, 1 in v_f2, 2 in v_f3, 1 in v_fm2, 1 in v_r704).
+
+While nothing calls slSynch, each V-blank-in takes 1 from it while it is above 0 (each change came at a V-blank-in of its own, checked in every run's polling). At 0 the runs differ:
+
+- it stays at 0: v_f1, v_fm1, v_fm2, v_dyn1, v_dyn2, v_f2c1, v_cnt4, v_exten, v_ramctl, v_direct, v_dist, v_r240.
+- it goes on below 0, as a signed byte (0, -1, -2, ..., read as 255, 254, ...): v_f2, v_f3, v_c2, v_c3, v_f2cnt5; for example v_f3 polled 2 1 0 -1 -2 -3 -4, one value per V-blank-in.
+- it goes back to 1 and down again: v_r704 (polled 1 0 1 0 1 0 1).
+
+The runs where it went below 0 are those where slInitSystem's third argument was positive and SynchConst was above 1, whether slInitSystem set it so or the program wrote it; with TV_704x480, where slInitSystem set SynchConst to 2 from an argument of 1, it went back to 1 instead.
+
+slSynch, called in the active display (after a V-blank-out, before the next V-blank-in) with SynchCount at c (read as a signed byte) and SynchConst at k: when c is 0 or more it returns after c + 1 V-blank-ins, 753 to 815 master cycles after the V-blank-out that follows the last of them, and leaves SynchCount at k - 1; when c is below 0 it returns at once, with no V-blank-in or V-blank-out, and leaves c + k. Checked against all 110 calls whose c the runs know (97 that waited, 13 that did not), in all 18 runs; all of them began in the active display. Called inside the vertical blank (after a V-blank-in, before its V-blank-out) with SynchCount at 0, it returned at that V-blank-out, with no V-blank-in: the first slSynch after the case's printing (many frames long), in the runs where SynchCount stays at 0, lasted no V-blank-in and one V-blank-out where it began inside the blank (v_cnt4, v_direct, v_dist, v_dyn2, v_exten, v_f1, v_fm1, v_r240, v_ramctl) and one V-blank-in where it began in the active display (v_dyn1, v_f2c1, v_fm2). So frames that run late, in the runs where SynchCount goes below 0, are made up by the next slSynch calls returning at once until SynchCount is back at 0 or more: v_c2 polled down to -6, and its 6 slSynch then lasted 0 0 0 1 2 2 V-blank-ins, leaving -4 -2 0 1 1 1. Where it stays at 0, late frames are not made up: the first slSynch after the printing waited for the next V-blank-out, as above, and none of probe.c's 8 marked slSynch in those runs returned without one.
+
+Writing it sets the length of the next slSynch by that rule: SynchCount = 4 right before a slSynch made it last 5 V-blank-ins (v_cnt4, SynchConst 1), and 5 made it last 6 (v_f2cnt5, SynchConst 2).
+
+//? Not measured: what decides between staying at 0, going below it and going back to 1 beyond the runs above (the 704x480 run, the one interlaced mode measured, had a positive argument and SynchConst 2 and still went back to 1); negative values written by the program where it stays at 0.
+
+## `VDP2_EXTEN`
+
+SGL's copy of VDP2's EXTEN register (offset 0x002, ST-058-R2 16.1): after slInitSystem it held 0000 in every run, and VDP2's EXTEN held the same in the dump. Writing it changes VDP2's register at the next V-blank-in: in v_exten, VDP2_EXTEN = 0x0200 (SaturnRingLib's ExternalSignalEnable), the first write to VDP2's EXTEN after it came 153 master cycles after the first V-blank-in that followed, with 0200, and so did the next 2 (152, 152 cycles after theirs); the dump at frame 1200 holds 0200.
+
+//? Not measured: what EXTEN 0200 (its bit 9) does on the native or the console; the trace shows only the register written.
+
+## `VDP2_RAMCTL`
+
+SGL's copy of VDP2's RAMCTL register (offset 0x00E, ST-058-R2 16.1): after slInitSystem it held 1327 in every run, and VDP2's RAMCTL held the same in the dump. Writing it changes VDP2's register at the next V-blank-in: in v_ramctl, VDP2_RAMCTL = 0x1300 (what SaturnRingLib's VDP2_RAMCTL &= 0xff00 leaves of 1327), the first write to VDP2's RAMCTL after it came 152 master cycles after the first V-blank-in that followed, with 1300, and so did the next 2 (153, 152 cycles after theirs); the dump at frame 1200 holds 1300.
+
+A write to VDP2's RAMCTL itself does not last: in v_direct, VDP2's RAMCTL register itself (0x25F8000E) = 0x1300, the variable left alone, the next V-blank-in's copy wrote 1327 back (152 cycles after it), and the dump holds 1327.
+
+Both are written with the whole block (offsets 0x000 to 0x11E, "One frame with nothing drawn" above), once each SynchConst V-blank-ins: of the last 6 frames before the dump, v_f1 (SynchConst 1) wrote them in 6 of 6; v_f2 (SynchConst 2) wrote them in 3 of 6; v_f3 (SynchConst 3) wrote them in 2 of 6; v_c2 (SynchConst 2) wrote them in 3 of 6; v_fm2 (SynchConst 2) wrote them in 3 of 6; v_r704 (SynchConst 2) wrote them in 3 of 6, one V-blank-in in each SynchConst.
+
+//? Not measured: which V-blank-in of the SynchConst carries the copy, against the slSynch that returned; RAMCTL's effect on VRAM access (with RDBS 27 to 00, v_ramctl's dump held the same VDP1 VRAM, VDP2 VRAM, color RAM and VDP2 registers as v_f1's, RAMCTL and the counters aside).
+
+## `MsScreenDist`
+
+Right after slInitSystem it held 160.0 (16.16 fixed point, 00A00000) with TV_320x224 and TV_320x240, and 352.0 (01600000) with TV_704x480: half the screen width, for the two widths measured. No frame changed it. slPerspective sets it: slPerspective(DEGtoANG(90.0)) left 00A00000 (160.0, the value slInitSystem leaves) and slPerspective(DEGtoANG(60.0)) left 011535DB (277.2104), and both were still there after a slSynch (case m257_dist, TV_320x224).
+
+Writing it does not change the projection and does not last: written to 01000000 (256.0), it held through 6 V-blank-ins with no slSynch, and the next slSynch left 00A00000 again (v_dist); written to 01400000 (320.0) before the round-2 quad in every frame, the quad's corners in VDP1 command table 3 were (-8, -12), (23, -12), (23, 19), (-8, 19), as without the write ((-8, -12), (23, -12), (23, 19), (-8, 19)), where slPerspective(DEGtoANG(60.0)) gave (-14, -21), (41, -21), (41, 34), (-14, 34) (case m257_dist, the dump at frame 1200). SaturnRingLib's own code names it only where it declares it.
+
+//? Not measured: how slPerspective computes it from the angle (160 / tan(30 degrees) is 277.128, it left 277.2104); where slSynch takes the value it puts back from; what reads MsScreenDist; other resolutions (640 and 352 wide).
+
 ## `DMA_ScuMemCopy`
 
 `void DMA_ScuMemCopy(void *, void *, uint32_t)`
