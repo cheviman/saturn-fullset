@@ -25,7 +25,7 @@ we care about asks for it, and that becomes an issue.
 | | in the spec | in the headers |
 |---|---|---|
 | functions | 188 | 666 |
-| types | 96 | 245 |
+| types | 97 | 245 |
 | constants with a value | 144 | 939 |
 | macros described in words | 43 | 399 |
 | variables | 24 | 29 |
@@ -61,6 +61,9 @@ Sega's original headers was not checked: the original headers were not read.
     `slInitSystem` and the frames leave, which every record is a difference against, for each
     resolution SaturnRingLib uses, and what one empty frame writes (#255). `math.md`: the sine and
     cosine table the rotations use, for every ANGLE (#256).
+- `sgl/records/<function>.txt`: measured pairs too many for a section, one line each, what went in and
+  what came out in hex, for a function whose exact rule is not reached (#256: `slInversMatrix`,
+  `slLookAt`). They are the reference an implementation is checked against.
 
 ## How it is made
 
