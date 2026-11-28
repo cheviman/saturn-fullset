@@ -2444,6 +2444,17 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   measured: fewer NOPs than eight, and whether the read-back is enough after setting CE (the manual's word). The
   other CCR writers don't read it back yet (#243). The emulators model no data cache (#116), so the CCR write's
   delay doesn't show there: the case that wants the old value is open on them, as NONE and AREA_OLD are.
+- **The SCU DSP's ALU runs only for operation commands** (28-11-2026, #102). The SCU User's Manual (ST-097-R5,
+  third version) gives an ALU field only to the operation command (Figure 4.5, p. 92, bits 29-26 under 00); in
+  MVI, DMA, JMP, BTM/LPS and END those bits are other fields (Figures 4.6-4.12, pp. 120-156), and the command
+  pages say they leave Z/S/C alone (every JMP "No change", pp. 142-152; LPS only LOP, p. 155; END only EX, p.
+  157). The native ran the ALU on every word, as htmlsaturn's `scu.js` does, so a JMP took an ADD and a conditional
+  JMP tested AC+P. MAME, Mednafen, Yabause and Kronos agree with the manual. `emu/tests/scu/alu.cpp` judges 17
+  programs against results worked out from the manual (14 failed before, the three controls passed). Native
+  only: htmlsaturn stays fixed, its fault is cheviman/htmlsaturn#1. Games, 3600 frames: the BIOS's DSP program
+  never had a stray op move a flag; X-Men vs. Street Fighter's flipped 2,220 conditional JMPs, yet its VDP1/VDP2
+  VRAM, CRAM, VDP2 registers, sound RAM and picture are the same at frames 600-4800. //? No console has run
+  `jmp_z` and its control yet.
 
 ## Hardware on the bench
 
