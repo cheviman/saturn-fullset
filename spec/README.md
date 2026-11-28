@@ -57,6 +57,10 @@ Sega's original headers was not checked: the original headers were not read.
   memory, sound memory, the return value, what it writes through its pointers) and when (at the
   call, or at the next frame's V-blank), with the measurement that backs it. What was not measured
   is marked `//?` with what is known.
+  - Two modules open with a part that is not one function's. `system.md`: the state
+    `slInitSystem` and the frames leave, which every record is a difference against, for each
+    resolution SaturnRingLib uses, and what one empty frame writes (#255). `math.md`: the sine and
+    cosine table the rotations use, for every ANGLE (#256).
 
 ## How it is made
 
