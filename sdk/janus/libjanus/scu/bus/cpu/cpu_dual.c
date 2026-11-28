@@ -30,6 +30,7 @@ extern void __slave_ici_entry_trampoline(void);
 typedef void (*slave_entry_t)(void);
 
 static void _slave_init(void);
+static void _slave_start(void);
 
 static void _master_ici_handler(void);
 static void _slave_ici_handler(void);
@@ -38,6 +39,9 @@ static void _default_entry(void);
 
 static cpu_dual_master_entry_t _master_entry = _default_entry;
 static cpu_dual_slave_entry_t _slave_entry __uncached = _default_entry;
+
+/* The communication mode cpu_dual_comm_mode_set set last, for __cpu_dual_restart */
+static cpu_dual_comm_mode_t _comm_mode = CPU_DUAL_ENTRY_POLLING;
 
 static slave_entry_t _slave_entry_table[] = {
     &__slave_polling_entry_trampoline,
@@ -54,6 +58,38 @@ cpu_dual_comm_mode_set(cpu_dual_comm_mode_t mode)
     cpu_dual_master_clear();
     cpu_dual_slave_clear();
 
+    _comm_mode = mode;
+
+    _slave_start();
+
+    cpu_intc_mask_set(sr_mask);
+}
+
+/* The boot ROM's clock change routine leaves the slave off ("Slave SH-2:
+ * OFF", SMPC User's Manual ST-169-R1, CKCHG352 p.30, CKCHG320 p.31) and the
+ * master back from it with its FRT input capture interrupt on, where
+ * cpu_dual_master_set left it as its entry says (TIER = 0x81 at main's start
+ * on the native, #238): the slave is started again with the entry and the
+ * mode it had, and the master's ICI set again by its entry, so a notify is
+ * answered as before the clock change. Work RAM is retained (the same
+ * remarks), so the entries are; the vectors are set again all the same */
+void
+__cpu_dual_restart(void)
+{
+    const uint8_t sr_mask = cpu_intc_mask_get();
+
+    cpu_intc_mask_set(15);
+
+    cpu_dual_master_set((_master_entry == _default_entry) ? NULL : _master_entry);
+
+    _slave_start();
+
+    cpu_intc_mask_set(sr_mask);
+}
+
+static void
+_slave_start(void)
+{
     cpu_intc_ihr_set(CPU_INTC_INTERRUPT_FRT_ICI, _master_ici_handler);
 
     smpc_smc_sshoff_call();
@@ -62,11 +98,9 @@ cpu_dual_comm_mode_set(cpu_dual_comm_mode_t mode)
       _slave_ici_handler);
 
     cpu_intc_ihr_set(CPU_INTC_INTERRUPT_SLAVE_ENTRY,
-      _slave_entry_table[mode & 0x01]);
+      _slave_entry_table[_comm_mode & 0x01]);
 
     smpc_smc_sshon_call();
-
-    cpu_intc_mask_set(sr_mask);
 }
 
 void

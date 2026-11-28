@@ -2295,6 +2295,22 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   the same source and build folders, are byte for byte the same (ELF, `.bin`, `A.BIN`, `IP.BIN`, libraries,
   objects); the 203 disc images differ only in the ISO 9660 dates of the build. The object's bytes hold no file
   name, so the source's new name changes nothing in them.
+- **After the boot ROM's clock change the slave is off, and Janus starts it again** (27-11-2026, #238, #239).
+  The SMPC manual: "When clock change routine is called, all LSI will become as follows. VDP1, VDP2, SCU, SCSP:
+  Default value during power on. Master SH-2: Return from boot ROM clock change routine. Slave SH-2: OFF. CD block:
+  Retained. Work RAM: Retained. VRAM: Not retained" (ST-169-R1, CKCHG352 p.30, CKCHG320 p.31). Janus started the
+  slave in `__cpu_init`, before `user_init`, and `vdp2_tvmd_display_res_set` calls the routine whenever a mode's
+  clock isn't the one in force: every 352 or 704 mode program, as every libmic3d program, ran `main` with the
+  slave off on the console. The native and htmlsaturn didn't turn it off, so it didn't show. The master comes back
+  from the routine with its FRT input capture interrupt on: TIER read 0x81 at `main`'s start on the native, where
+  `cpu_dual_comm_mode_set` had left ICIE off; libmic3d's first hand-off hung on both emulators, its notify taken
+  by `_master_ici_handler` (vector 0x64 at the slave's SINIT write, `--events`). Janus: `__cpu_dual_restart` after
+  the routine starts the slave again with the entry and mode it had and sets the master's ICI again by its entry
+  (`cpu_dual.c`, called from `vdp2_tvmd.c`). The native: CKCHG352 and CKCHG320 turn the slave off as SSHOFF does
+  (`system_bus.cpp`); the ten test games give the same picture, pixel for pixel, at frames 900, 1800, 2700 and
+  3600 (36 frames, 4 with no picture on either side); the mic3d test's slave answers no notify with the native
+  fixed and Janus before #238 (0 ticks, 11 before #239), and does after it (10 ticks). The rest of the remarks
+  (VDP1, VDP2, SCU and SCSP back to power-on values, VRAM not retained) stays a `//?` in the native.
 
 ## Hardware on the bench
 
