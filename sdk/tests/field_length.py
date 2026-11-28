@@ -10,7 +10,8 @@ Modified:     28-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #197): the reference is external. The ticks are the console's field, measured on a US
-Model 2 (MK-80000A) with SAROO firmware 0.9 and the console's BIOS, 26-11-2026, so a disc's ticks are checked against
+Model 2 (MK-80000A) with SAROO firmware 0.9 and the console's BIOS, 26-11-2026 (#197) and 28-11-2026 (#241, the
+interrupt sums checked), so a disc's ticks are checked against
 the console, not against what an emulator once measured; within 1 tick. The discs print through the master's SCI, so
 they are run with --sci-out, the native emulator's (#149); NTSC only, the console measured being a US one.
 
@@ -55,7 +56,8 @@ from sci_out import parse_sci_out, read_cache
 FRAMES = 2100
 
 # The window for the ticks: the sum is a count of whole ticks between two reads, so where the first read falls in
-# its tick can make it one more or one less than the field's cycles give.
+# its tick can make it one more or one less than the field's cycles give. The console's own interrupt sum moved by
+# one in one of its four runs (8,422,575 and 8,422,576, 28-11-2026, #241): the window holds it.
 TICKS_WINDOW = 1
 
 # What the program measures (sdk/tests/field_length/main.c): FIELDS fields, the FRT at phi/32, and the rate the
@@ -64,12 +66,13 @@ FIELDS = 600
 FRT_CYCLES_PER_TICK = 32
 RATE_NTSC = 60
 
-# The console's ticks over 600 fields, US Model 2 (MK-80000A), SAROO firmware 0.9, the console's BIOS, 26-11-2026
-# (issue #197): 449,204.00 and 478,659.95 cycles a field. They are disc 0.2.0's polled sums: the console's interrupt
-# sum (0.3.0, #241) is not measured yet, and these stand for it within the window.
+# The console's ticks over 600 fields, US Model 2 (MK-80000A), SAROO firmware 0.9, the console's BIOS: disc 0.3.0's
+# interrupt sums with pad 0, 28-11-2026 (#241), 449,204.00 and 478,660.00 cycles a field, 600 x 263 x 1708 / 32 and
+# 600 x 263 x 1820 / 32. With pad 5 the console read 8,422,576 and 8,974,875. #197's polled sums (0.2.0, 26-11-2026)
+# were 8,422,575 and 8,974,874.
 CONSOLE_TICKS = {
 	320: 8422575,
-	352: 8974874,
+	352: 8974875,
 }
 
 
