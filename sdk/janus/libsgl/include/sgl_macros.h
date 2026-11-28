@@ -18,8 +18,8 @@
 
 /* CGADDRESS: SGL_MAX_POLYGONS plus six, times a SPRITE's size, times two (interface.json, #258). The six: SGL's
  * VDP1 list is its 3 system tables, a pair of tables for a second window (slWindow takes 2 a frame), the
- * MaxPolygons polygons and the end (d03fb87, measured). The two: room for a second list SGL never writes, one
- * list at byte 0 in every run measured. //? What the second half is kept for is not in spec/ (#258). */
+ * MaxPolygons polygons and the end (d03fb87, measured). The two: a second half SGL leaves unwritten, no byte
+ * of it changing in any run measured. //? What it is kept for is not in spec/ (#258). */
 #define SGL_CGADDR_OFFSET 6u
 #define SGL_CGADDR_FACTOR 2u
 
