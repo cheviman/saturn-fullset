@@ -2280,7 +2280,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     or VDP2 VRAM 44.53; while the slave runs NOPs from its cache 8.30, the same as alone (the control).
   - The BSC the BIOS leaves, both CPUs: BCR1 03F1 (master) and 83F1 (slave), BCR2 00FC, WCR 5555, MCR 0078 and
     0070, RTCSR 0088 and 0000, RTCOR 0036 and 0000, CCR 01. The native shows RTCSR 0008 on the master: its refresh
-    timer doesn't count, so the compare match flag (bit 7) is never set (#229).
+    timer didn't count, so the compare match flag (bit 7) was never set (#229, which made it count: 0088 since).
   - VDP2 VRAM with the display on is not a constant: 238.75 a read in bank B0 (whose cycle pattern gives the CPU
     no slot, so it waits for a blanking) and 105.87 in bank B1, where the text screen reads two slots; the writes
     were absorbed by the buffer (-8.07 and 5.62, a run's noise). The native charges the display-off figures, a
@@ -2516,6 +2516,24 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   same trace, `mc=` included, and the same picture as the build before; so do the ten test games over 1800 frames
   (Sonic 3D Blast has no video at 1800 on both, so no picture to compare). What still reads a sleeping CPU's
   counter is the traces, `--sci-out`'s cycles and the SCI's own timing.
+- **The native SH-2's refresh timer counts, as the SH7604 manual's section 7 says** (28-11-2026, #229). RTCNT, 8
+  bits, counts at the clock RTCSR's CKS2-CKS0 pick (000 off, then CLK/4 to CLK/4096, 7.2.5 p.147); the tick that
+  makes it equal to RTCOR sets CMF and resets it to 0 (7.5.7 p.174), so from 0 the period is RTCOR ticks, a whole
+  turn with RTCOR 0; CMF is cleared only by a 0 written after RTCSR was read with it at 1, and with CMIE the CMI is
+  requested (IPRA bits 7-4, VCRWDT bits 6-0: 5.3.1, 5.3.3) and withdrawn when CMF or CMIE go to 0 before it is
+  served. The BSC from BCR2 to RTCOR takes only longword writes with
+  H'A55A in the upper half, and reads 0 there (7.1.4 p.133, table 7.2 p.134); a word write is not performed. A
+  dry jump (runDry) stops before a match only when the match changes something (CMF still 0, or CMIE on): with the
+  BIOS's master (CLK/4, RTCOR H'36, CMF set, CMIE off) a cap would end every jump within 216 cycles. Chosen where
+  the manual is silent, with `//?`: a CPU write of RTCNT equal to RTCOR is no match (the manual's "RTCOR - 1"
+  advice speaks of the count's), and the prescaler starts again when CKS2-CKS0 change. Not modelled: the refresh
+  cycles' hold of the bus, and the CMI as a held level after it is served (#268, with the FRT's and the WDT's).
+  `emu/tests/sh2/refresh.cpp` checks it against the manual (45 checks). `sdk/tests/bus_timing` on the native: the
+  BSC is the console's on both CPUs (master RTCSR 0088, RTCOR 0036; slave 0000), every access figure identical to
+  the build before's; the build before, the control, fails only master RTCSR (0008).
+  The ten test games (frames 900 to 3600 every 900, against the build before): 36 of the 40 the same picture, pixel
+  for pixel, and 4 with no video on either side (Daytona USA, Touring Car and Virtua Fighter 2 at 900, Sonic 3D
+  Blast at 1800, as before). Whether any game reads RTCSR or turns CMIE on was not traced. Not run on macOS.
 
 ## Hardware on the bench
 
