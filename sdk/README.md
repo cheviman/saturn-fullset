@@ -388,7 +388,8 @@ come on top of this (the SDK milestone's issues).
    lists must differ; the emulators emulate no data cache (#116), so there it reads as known. On the console
    (28-11-2026) `mic3d_dual` gave lists equal in 32 of 32, the native's hashes (37700DFE, 3CFD5AAC), the split
    faster in 32 of 32, 17,077 us alone against 14,066 us split with the slave at 3,675 us (1.21); the native's
-   times are about 19% shorter. `mic3d_dual_stale`'s console run is pending:
+   times are about 19% shorter. `mic3d_dual_stale` on the console gave lists equal in 0 of 32 (hashes
+   32D4AE93, 324F82F0), as a control must:
 
    ```
    py sdk/tests/mic3d/split.py build/sdk
