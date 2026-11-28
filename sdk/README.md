@@ -372,6 +372,27 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/gst_wait.py build/sdk/tests/mic3d/mic3d_gst_wait1.cue --case 1
    ```
 
+   libmic3d on both SH-2 (#115): `render_cpus_set(RENDER_CPUS_SPLIT)` splits each mesh's points (their
+   transform and, lit, their colours) between the master, the first half, and the slave, the rest, while the
+   faces stay on the master; it takes cpu_dual's slave entry until `RENDER_CPUS_MASTER` gives it back, and
+   `render_slave_perf_get()` is the slave's time for the last frame. The command list is byte for byte the
+   master's alone. A program can split only its big meshes, setting it mesh by mesh: on the native the
+   hand-off costs about the work of 9 lit points or 16 unlit ones (docs/decisions.md). Every disc `main.c`
+   makes has a split twin (`mic3d_f0_split`, ...); `split.py` runs each pair and checks the twin leaves VDP1
+   VRAM, VDP2 VRAM (but each disc's own times), CRAM and the frame byte for byte as its disc. `dual.c` draws
+   `dual.h`'s four lit grids at 32 steps, each step by the master alone and split in counterbalanced order, and
+   `dual.py` checks each step's two lists are the same (hashed by the disc, the last one against the dump),
+   reads the times step by step and prints the hashes a console's photo of the disc's first page is compared
+   with; the disc also shows them, and the times, on four pages for a console. `mic3d_dual_stale`, the control,
+   builds libmic3d's `slave.c` into the program without the slave's purge of its job: on a console its two
+   lists must differ; the emulators emulate no data cache (#116), so there it reads as known:
+
+   ```
+   py sdk/tests/mic3d/split.py build/sdk
+   py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual.cue
+   py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_stale.cue --stale
+   ```
+
    `tests/chipcheck.py` holds what both scripts share: the `scene.h` reader, the frame check's run, the
    masked memory compare and the walk of a VDP1 command list.
 

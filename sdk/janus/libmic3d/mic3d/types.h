@@ -18,6 +18,14 @@ typedef enum camera_type {
     CAMERA_TYPE_PERSPECTIVE
 } camera_type_t;
 
+/* Which CPUs work out a mesh's points (#115): the master alone, or the master
+ * the first half of them and the slave the rest at the same time. The faces
+ * stay on the master */
+typedef enum render_cpus {
+    RENDER_CPUS_MASTER,
+    RENDER_CPUS_SPLIT
+} render_cpus_t;
+
 typedef enum render_flags {
     RENDER_FLAGS_NONE     = 0,
     RENDER_FLAGS_LIGHTING = 1 << 0,

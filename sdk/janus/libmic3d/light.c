@@ -40,6 +40,7 @@ static void _light_row_update(light_id_t id);
 static fix16_t *_vec3_component(fix16_vec3_t *v, light_id_t id);
 static fix16_t _channel_saturate(fix16_t intensity);
 static inline void __always_inline _vertex_channels(
+    const fix16_mat33_t *world_light_matrix, const fix16_mat33_t *color_matrix,
     const fix16_vec3_t *vertex_normal, fix16_t *channels);
 
 void
@@ -206,27 +207,31 @@ __light_transform(light_polygon_processor_t *processor)
      *? that scales turns normals by the inverse transpose, which is not done */
     fix16_mat33_mul(light->light_matrix, world_rotation, world_light_matrix);
 
-    const mesh_t * const mesh = render->mesh;
+    /* The vertices' colours are worked out with the points, on the CPU that
+     * works out each one (__points_xform, #115) */
+}
 
-    rgb1555_t *colors_ptr;
-    colors_ptr = light->colors_pool;
+/* A vertex's entry in a Gouraud table, from the world light matrix and the
+ * colour matrix given: the master's copies of light.c's, so the slave reads
+ * none of libmic3d's state (#115) */
+uint16_t
+__light_vertex_color(const fix16_mat33_t *world_light_matrix,
+    const fix16_mat33_t *color_matrix, const fix16_vec3_t *vertex_normal)
+{
+    fix16_t channels[COLOR_CHANNELS];
 
-    for (uint32_t i = 0; i < mesh->points_count; i++) {
-        fix16_t channels[COLOR_CHANNELS];
+    _vertex_channels(world_light_matrix, color_matrix, vertex_normal,
+        channels);
 
-        _vertex_channels(&mesh->normals[i], channels);
+    /* Each channel's whole part, the 5 bits of the entry */
+    uint16_t color;
+    color = COLOR_MSB;
 
-        /* Each channel's whole part, the 5 bits of the entry */
-        uint16_t color;
-        color = COLOR_MSB;
+    color |= fix16_int32_to(channels[0]);
+    color |= fix16_int32_to(channels[1]) << COLOR_GREEN_SHIFT;
+    color |= fix16_int32_to(channels[2]) << COLOR_BLUE_SHIFT;
 
-        color |= fix16_int32_to(channels[0]);
-        color |= fix16_int32_to(channels[1]) << COLOR_GREEN_SHIFT;
-        color |= fix16_int32_to(channels[2]) << COLOR_BLUE_SHIFT;
-
-        colors_ptr->raw = color;
-        colors_ptr++;
-    }
+    return color;
 }
 
 /* A vertex's colour before its channels are cut to whole numbers: a corner
@@ -237,16 +242,17 @@ __light_transform(light_polygon_processor_t *processor)
 void
 __light_vertex_channels(const fix16_vec3_t *vertex_normal, fix16_t *channels)
 {
-    _vertex_channels(vertex_normal, channels);
+    const light_t * const light = __state.light;
+
+    _vertex_channels(light->world_light_matrix, light->color_matrix,
+        vertex_normal, channels);
 }
 
 static inline void __always_inline
-_vertex_channels(const fix16_vec3_t *vertex_normal, fix16_t *channels)
+_vertex_channels(const fix16_mat33_t *world_light_matrix,
+    const fix16_mat33_t *color_matrix, const fix16_vec3_t *vertex_normal,
+    fix16_t *channels)
 {
-    light_t * const light = __state.light;
-
-    const fix16_mat33_t * const world_light_matrix = light->world_light_matrix;
-    const fix16_mat33_t * const color_matrix = light->color_matrix;
 
     /* Each light on its own (Lambert): how much of it reaches the vertex,
      * kept at 0 when the vertex is turned away from it, so a light behind

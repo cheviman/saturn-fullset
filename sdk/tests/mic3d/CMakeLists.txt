@@ -6,8 +6,11 @@
 #               plane, one for each row of scene_near_cases. The gst_wait discs (#113) are gst_put_wait's
 #               test, gst_wait.c, before any gst_put and after one. The pool discs (#144) light the scene with
 #               a pool of Gouraud tables one short of what it needs, exactly what it needs, and (#148) with no
-#               light_gst_set call at all, one for each row of scene_pool_cases.
-# Version:      0.5.0
+#               light_gst_set call at all, one for each row of scene_pool_cases. Every disc of main.c has a split
+#               twin (#115), which draws the same with each mesh's points split between the master and the
+#               slave; dual.c draws dual.h's grids both ways and measures them, and mic3d_dual_stale is its
+#               control.
+# Version:      0.6.0
 # Created:      21-11-2026
 # Modified:     27-11-2026
 # Author:       Sebastian Toyos
@@ -67,3 +70,49 @@ foreach(_case IN ITEMS 0 1 2)
 	)
 	target_compile_definitions(mic3d_pool${_case} PRIVATE MIC3D_POOL_CASE=${_case})
 endforeach()
+
+# The split twins (#115): every disc main.c makes, again with MIC3D_SPLIT, each mesh's points split between the
+# master and the slave. A twin must leave the command list, the Gouraud tables and the frame of its master-only
+# disc byte for byte (split.py), and pass the same mic3d.py run.
+foreach(_disc IN ITEMS mic3d_f0 mic3d_f1 mic3d_f2 mic3d_light0 mic3d_light1 mic3d_light2 mic3d_light3 mic3d_light4
+		mic3d_near0 mic3d_near1 mic3d_near2 mic3d_near3 mic3d_near4 mic3d_near5 mic3d_pool0 mic3d_pool1
+		mic3d_pool2)
+	get_target_property(_definitions ${_disc} COMPILE_DEFINITIONS)
+	saturn_add_disc(${_disc}_split
+		SOURCES main.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D"
+	)
+	target_compile_definitions(${_disc}_split PRIVATE ${_definitions} MIC3D_SPLIT=1)
+endforeach()
+
+# libmic3d on both SH-2 (#115, #14): dual.c draws dual.h's grids by the master alone and split, step by step, and
+# leaves both ways' times and hashes in VDP2 VRAM and on the screen; dual.py checks them.
+saturn_add_disc(mic3d_dual
+	SOURCES dual.c
+	LIBRARIES mic3d
+	IP_TITLE "SATURN-FULLSET MIC3D DUAL"
+)
+
+# The control of the split's coherence (#115): mic3d_dual with libmic3d's slave.c built into the program without
+# the slave's purge of its job, so the slave reads the job its cache kept from the mesh before (the SH-2's cache has
+# no snoop function, SH7604 hardware manual 8.5.2 and 8.5.3, p.227). On the console its two ways' lists must
+# differ; the emulators emulate no data cache (#116), so there they are the same. The copy is made from slave.c at
+# configure time, and a slave.c without that line stops the configure: the control follows the real code.
+set(_slave_source "${CMAKE_CURRENT_SOURCE_DIR}/../../janus/libmic3d/slave.c")
+set(_job_purge "cpu_cache_area_purge(&_job, sizeof(_job));")
+file(READ "${_slave_source}" _slave)
+string(FIND "${_slave}" "${_job_purge}" _at)
+if(_at EQUAL -1)
+	message(FATAL_ERROR "mic3d_dual_stale: ${_slave_source} has no '${_job_purge}' to leave out")
+endif()
+string(REPLACE "${_job_purge}" "/* mic3d_dual_stale: the job's purge left out (CMakeLists.txt) */" _slave "${_slave}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_slave_source}")
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/slave_stale_job.c" "${_slave}")
+saturn_add_disc(mic3d_dual_stale
+	SOURCES dual.c "${CMAKE_CURRENT_BINARY_DIR}/slave_stale_job.c"
+	LIBRARIES mic3d
+	IP_TITLE "SATURN-FULLSET MIC3D DUAL"
+)
+target_include_directories(mic3d_dual_stale PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../janus/libmic3d")
+target_compile_definitions(mic3d_dual_stale PRIVATE MIC3D_DUAL_STALE=1)

@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""
+Name:         split.py
+Description:  Runs libmic3d's test discs that have a MIC3D_SPLIT twin, and their twins, on the native and
+              checks the twins' dumps against the masters': vdp1-vram.bin, cram.bin, vdp2-regs.bin and the frame png byte for
+              byte, vdp2-vram.bin but for the frame-time record (frame_time.h's FRAME_TIME_RECORD_OFFSET,
+              FRAME_TIME_WORDS longwords). A twin draws the same frame with each mesh's points split between
+              the master and the slave; it must leave what its master-only disc leaves.
+Version:      0.1.0
+Created:      27-11-2026
+Modified:     27-11-2026
+Author:       Sebastian Toyos
+
+Why it is built this way: CMakeLists.txt builds, for each disc of main.c, a twin <disc>_split with
+MIC3D_SPLIT. The check runs each pair into its own dump folder and compares the dumps. The frame-time record
+is excluded from the vdp2-vram.bin comparison because it holds each disc's own times (the master's and the
+slave's ticks for the last frame). The sound RAM is not compared: mic3d_pool0 stops on libmic3d's assert, and
+the 68000's driver state in sound RAM depends on when the master gets there. The times are read from the two
+records and printed as info.
+
+    py sdk/tests/mic3d/split.py <the SDK's build folder> [--out FOLDER] [emulator options]
+"""
+
+import argparse
+import shutil
+import struct
+import sys
+import tempfile
+from pathlib import Path
+
+# framecheck is in sdk/tests, one folder up from this script.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import framecheck
+
+# The twins are the build's own: every <disc>_split.cue beside its <disc>.cue (CMakeLists.txt's foreach makes them),
+# so a disc added to the foreach is checked with no list kept here.
+SPLIT_SUFFIX = "_split"
+
+# As mic3d.py, its FRAMES.
+FRAMES = 900
+
+# The files to compare, and the offsets to skip in vdp2-vram.bin (the frame-time record).
+COMPARE_FILES = ["vdp1-vram.bin", "cram.bin", "vdp2-regs.bin", "frame.png", "vdp2-vram.bin"]
+
+
+def read_frame_time_header(header):
+	"""FRAME_TIME_RECORD_OFFSET and FRAME_TIME_WORDS from frame_time.h."""
+	text = header.read_text(encoding="utf-8", errors="replace")
+	offset = None
+	words = None
+	for line in text.splitlines():
+		line = line.strip()
+		if line.startswith("//") or line.startswith("/*"):
+			continue
+		if line.startswith("#define FRAME_TIME_RECORD_OFFSET"):
+			val = line.split("#define FRAME_TIME_RECORD_OFFSET")[1].strip()
+			if val.startswith("0x") or val.startswith("0X"):
+				offset = int(val, 16)
+			else:
+				offset = int(val)
+		elif line.startswith("#define FRAME_TIME_WORDS"):
+			val = line.split("#define FRAME_TIME_WORDS")[1].strip()
+			words = int(val)
+	if offset is None or words is None:
+		raise ValueError("FRAME_TIME_RECORD_OFFSET or FRAME_TIME_WORDS not in frame_time.h")
+	return offset, words
+
+
+def compare_dumps(dir_a, dir_b, vram2_skip):
+	"""Compare the two dump folders. Returns (ok, diff_msg, times_a, times_b). times are (master_us, slave_us)
+	from each folder's vdp2-vram.bin frame-time record."""
+	vram2_offset, vram2_words = vram2_skip
+	for fname in COMPARE_FILES:
+		pa = dir_a / fname
+		pb = dir_b / fname
+		if not pa.is_file():
+			return False, f"{fname} missing in master dump", None, None
+		if not pb.is_file():
+			return False, f"{fname} missing in split dump", None, None
+		da = pa.read_bytes()
+		db = pb.read_bytes()
+		if fname == "vdp2-vram.bin":
+			# Skip the frame-time record.
+			if len(da) != len(db):
+				return False, f"{fname} differs in size ({len(da)} vs {len(db)})", None, None
+			# Mask out the record region.
+			sa = bytearray(da)
+			sb = bytearray(db)
+			for i in range(vram2_words * 4):
+				sa[vram2_offset + i] = 0
+				sb[vram2_offset + i] = 0
+			da = bytes(sa)
+			db = bytes(sb)
+		if da != db:
+			# Find the first differing byte.
+			first = 0
+			for i in range(min(len(da), len(db))):
+				if da[i] != db[i]:
+					first = i
+					break
+			else:
+				first = min(len(da), len(db))
+			return False, f"{fname} differs at 0x{first:05X}", None, None
+
+	# Read the times from the two records.
+	times_a = None
+	times_b = None
+	try:
+		va = (dir_a / "vdp2-vram.bin").read_bytes()
+		ra = struct.unpack(f">{vram2_words}I", va[vram2_offset:vram2_offset + vram2_words * 4])
+		times_a = (ra[1], ra[3])  # FRAME_TIME_W_MASTER_US, FRAME_TIME_W_SLAVE_US
+	except Exception:
+		pass
+	try:
+		vb = (dir_b / "vdp2-vram.bin").read_bytes()
+		rb = struct.unpack(f">{vram2_words}I", vb[vram2_offset:vram2_offset + vram2_words * 4])
+		times_b = (rb[1], rb[3])
+	except Exception:
+		pass
+	return True, None, times_a, times_b
+
+
+def main():
+	parser = argparse.ArgumentParser(description="libmic3d's split twins: the dumps against the masters' dumps.")
+	parser.add_argument("build", help="the SDK's build folder")
+	parser.add_argument("--out", metavar="FOLDER", help="build and run in this folder and keep it")
+	framecheck.add_emulator_args(parser)
+	args = parser.parse_args()
+	try:
+		run = framecheck.resolve_run(args)
+	except ValueError as e:
+		print(f"split: {e}")
+		return 2
+	print(f"emulator: {run}")
+
+	build = Path(args.build).resolve()
+	if not build.is_dir():
+		print(f"not found: {build}")
+		return 2
+
+	# The cues are in the build's tests/mic3d (the CMake build dir for the sdk2 target).
+	mic3d_dir = build / "tests" / "mic3d"
+	if not mic3d_dir.is_dir():
+		print(f"not found: {mic3d_dir}")
+		return 2
+
+	script_dir = Path(__file__).resolve().parent
+	header = script_dir / "frame_time.h"
+	if not header.is_file():
+		print(f"not found: {header}")
+		return 1
+	try:
+		vram2_skip = read_frame_time_header(header)
+	except ValueError as e:
+		print(f"FAIL: {e}")
+		return 1
+
+	base = Path(args.out).resolve() if args.out else Path(tempfile.mkdtemp(prefix="janus-split-"))
+	base.mkdir(parents=True, exist_ok=True)
+	try:
+		discs = sorted(c.stem[:-len(SPLIT_SUFFIX)] for c in mic3d_dir.glob("*" + SPLIT_SUFFIX + ".cue"))
+		if not discs:
+			print(f"split: no twin (*{SPLIT_SUFFIX}.cue) in {mic3d_dir}")
+			return 2
+		bad = 0
+		for disc in discs:
+			cue_a = mic3d_dir / f"{disc}.cue"
+			cue_b = mic3d_dir / f"{disc}{SPLIT_SUFFIX}.cue"
+			if not cue_a.is_file():
+				print(f"split: not found: {cue_a}")
+				return 2
+			if not cue_b.is_file():
+				print(f"split: not found: {cue_b}")
+				return 2
+
+			dir_a = base / f"{disc}_master"
+			dir_b = base / f"{disc}_split"
+			dir_a.mkdir(parents=True, exist_ok=True)
+			dir_b.mkdir(parents=True, exist_ok=True)
+
+			png_a = dir_a / "frame.png"
+			png_b = dir_b / "frame.png"
+
+			code_a, lines_a, stderr_a = framecheck.run_emulator(run, cue_a, FRAMES, png_a, None, dir_a, extra_args=[])
+			if code_a not in (0, 1):
+				print(f"FAIL: {disc} master: {run.kind} on {cue_a.name}, {FRAMES} frames (exit {code_a})")
+				return 1
+
+			code_b, lines_b, stderr_b = framecheck.run_emulator(run, cue_b, FRAMES, png_b, None, dir_b, extra_args=[])
+			if code_b not in (0, 1):
+				print(f"FAIL: {disc} split: {run.kind} on {cue_b.name}, {FRAMES} frames (exit {code_b})")
+				return 1
+
+			ok, diff_msg, times_a, times_b = compare_dumps(dir_a, dir_b, vram2_skip)
+			if ok:
+				ta = f"alone {times_a[0]} us" if times_a else "alone ?"
+				tb = f"split {times_b[0]} us, slave {times_b[1]} us" if times_b else "split ?, slave ?"
+				print(f"ok   {disc}: the same as {disc}_split ({ta} | {tb})")
+			else:
+				print(f"FAIL {disc}: {diff_msg}")
+				bad += 1
+
+		if bad:
+			print(f"split: {bad} of {len(discs)} discs differ")
+			return 1
+		print("split: passed")
+		return 0
+	finally:
+		if not args.out:
+			shutil.rmtree(base, ignore_errors=True)
+
+
+if __name__ == "__main__":
+	sys.exit(main())

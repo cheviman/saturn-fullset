@@ -8,6 +8,8 @@
 #ifndef _MIC3D_H_
 #define _MIC3D_H_
 
+#include <cpu/perf.h>
+
 #include <mic3d/config.h>
 #include <mic3d/types.h>
 #include <mic3d/sizes.h>
@@ -28,6 +30,16 @@ extern void camera_type_set(camera_type_t type);
 extern void camera_lookat(const camera_t *camera);
 extern void camera_moveto(const camera_t *camera);
 extern fix16_mat43_t *camera_matrix_get(void);
+
+/* RENDER_CPUS_SPLIT takes the slave's entry (cpu_dual_slave_set) until
+ * RENDER_CPUS_MASTER gives it back, cleared: the program sets no slave entry
+ * of its own meanwhile, nor notifies either CPU (cpu_dual's notifications
+ * are the hand-off's) */
+extern void render_cpus_set(render_cpus_t cpus);
+/* The slave's time for libmic3d's work in the last frame (up to the last
+ * render_end), on the slave's own FRT: read with cpu_perf_ticks_get or
+ * cpu_perf_us_get */
+extern const cpu_perf_t *render_slave_perf_get(void);
 
 extern void render_enable(render_flags_t flags);
 extern void render_disable(render_flags_t flags);

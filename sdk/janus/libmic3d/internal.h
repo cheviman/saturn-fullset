@@ -18,6 +18,8 @@
 #include "state.h"
 #include "perf.h"
 #include "gst.h"
+#include "points.h"
+#include "slave.h"
 
 static_assert(sizeof(sort_single_t) == STRUCT_MIC3D_SORT_SINGLES_BYTE_SIZE);
 static_assert(sizeof(vdp1_cmdt_t) == STRUCT_MIC3D_CMDTS_BYTE_SIZE);

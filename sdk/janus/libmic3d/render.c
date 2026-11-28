@@ -40,6 +40,18 @@
 #define MATRIX_INDEX_CAMERA 0
 #define MATRIX_INDEX_VIEW   1
 
+/* With RENDER_CPUS_SPLIT a mesh's points are the master's first half,
+ * rounded up, and the slave's the rest (#115): both work out their part at
+ * the same time and the master starts on the faces once the slave's is done.
+ * A mesh of one point has no second half, so it is the master's alone. No
+ * bigger bound is guessed: on the native the hand-off costs about the work of
+ * 9 lit points or 16 unlit ones (docs/decisions.md), and a program that
+ * splits only its big meshes sets render_cpus_set mesh by mesh */
+/*? Where the hand-off starts to pay is not measured on the console: the
+ *? native emulates no data cache (#116), which a point's work and the
+ *? hand-off's purges both lean on */
+#define SPLIT_POINTS_MIN   2
+
 /* The near clip (#112). A face with a corner before the near plane is cut
  * in view space, where z is negative in front and w = -z is the distance in
  * front of the eye, by the near plane w >= near and by four guard planes
@@ -95,8 +107,9 @@ static void _render_reset(void);
 
 static void _vdp1_init(void);
 
-static void _orthographic_transform(void);
-static void _perspective_transform(void);
+static void _points_xform(void);
+static inline int32_t _job_depth_normalize(const points_job_t *job,
+    fix16_t z);
 
 static inline int32_t _depth_normalize(fix16_t z);
 static inline int32_t _sort_last_list(void);
@@ -163,6 +176,7 @@ __render_init(void)
     render->pipeline = (void *)workarea->work;
 
     render->render_flags = RENDER_FLAGS_NONE;
+    render->cpus = RENDER_CPUS_MASTER;
 
     fix16_mat43_identity(render->view_matrix);
     fix16_mat43_identity(render->camera_matrix);
@@ -369,13 +383,11 @@ render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
 
     __perf_counter_start(&_transform_pc);
 
-    if (render->camera_type == CAMERA_TYPE_PERSPECTIVE) {
-        _perspective_transform();
-    } else if (render->camera_type == CAMERA_TYPE_ORTHOGRAPHIC) {
-        _orthographic_transform();
-    }
+    fix16_mat43_mul(render->camera_matrix, world_matrix, render->view_matrix);
 
     __light_transform(&light_polygon_processor);
+
+    _points_xform();
 
     int16_t * const z_values = render->z_values_pool;
     int16_vec2_t * const screen_points = render->screen_points_pool;
@@ -566,6 +578,9 @@ render_end(void)
     vdp1_cmdt_t * const subr_cmdt = (vdp1_cmdt_t *)
         VDP1_CMD_TABLE(ORDER_SUBR_INDEX, 0);
 
+    /* Every mesh's points are worked out by now, the slave's part too */
+    __slave_frame_end();
+
     const uint32_t cmdt_count = _cmdts_count_get();
 
     if (cmdt_count == 0) {
@@ -698,72 +713,167 @@ _vdp1_init(void)
     vdp1_cmdt_end_set(&cmdts[ORDER_DRAW_END_INDEX]);
 }
 
+/* A mesh's points, on one CPU or split (#115): the slave's part goes out
+ * first, so both work at the same time, and the master's faces wait only for
+ * the slave's part */
 static void
-_perspective_transform(void)
+_points_xform(void)
 {
     render_t * const render = __state.render;
 
-    const fix16_mat43_t * const world_matrix = render->world_matrix;
-    fix16_mat43_t * const view_matrix = render->view_matrix;
-    fix16_mat43_t * const camera_matrix = render->camera_matrix;
+    const uint32_t count = render->mesh->points_count;
 
-    fix16_mat43_mul(camera_matrix, world_matrix, view_matrix);
+    uint32_t master_count;
+    master_count = count;
 
-    const fix16_vec3_t * const m0 = &view_matrix->rotation.row[0];
-    const fix16_vec3_t * const m1 = &view_matrix->rotation.row[1];
-    const fix16_vec3_t * const m2 = &view_matrix->rotation.row[2];
+    if ((render->cpus == RENDER_CPUS_SPLIT) && (count >= SPLIT_POINTS_MIN)) {
+        master_count = (count + 1) / 2;
 
-    const fix16_vec3_t * const points = render->mesh->points;
-    int16_vec2_t * const screen_points = render->screen_points_pool;
-    int16_t * const z_values = render->z_values_pool;
-    /* fix16_t * const depth_values = render->depth_values_pool; */
+        points_job_t * const slave_job = __slave_job_get();
 
-    for (uint32_t i = 0; i < render->mesh->points_count; i++) {
-        fix16_vec3_t p;
+        __points_job_fill(slave_job, master_count, count - master_count);
+        __points_job_own(slave_job);
+        __slave_job_post();
+    }
 
-        p.z = fix16_vec3_dot(m2, &points[i]) + view_matrix->translation.z;
+    points_job_t job;
 
-        cpu_divu_fix16_set(render->view_distance, p.z);
+    __points_job_fill(&job, 0, master_count);
+    __points_xform(&job);
 
-        p.x = fix16_vec3_dot(m0, &points[i]) + view_matrix->translation.x;
-        p.y = fix16_vec3_dot(m1, &points[i]) + view_matrix->translation.y;
+    if (master_count == count) {
+        return;
+    }
 
-        const fix16_t depth_value = cpu_divu_quotient_get();
+    __slave_job_wait();
 
-        screen_points[i].x = fix16_high_mul( depth_value, p.x);
-        screen_points[i].y = fix16_high_mul(-depth_value, p.y);
-        z_values[i] = _depth_normalize(p.z);
-        /* depth_values[i] = depth_value; */
+    /* This CPU's cache can hold lines of the slave's part from an earlier
+     * mesh or frame, so they are purged before the faces read them: the SH-2's
+     * cache has no snoop function (SH7604 hardware manual 8.5.2 and 8.5.3,
+     * p.227). An area purge takes every line the range touches, its first and
+     * last shared with the master's part (#237) */
+    const uint32_t slave_count = count - master_count;
+
+    cpu_cache_area_purge(&render->screen_points_pool[master_count],
+        slave_count * sizeof(int16_vec2_t));
+    cpu_cache_area_purge(&render->z_values_pool[master_count],
+        slave_count * sizeof(int16_t));
+
+    if (job.lit) {
+        cpu_cache_area_purge(&__state.light->colors_pool[master_count],
+            slave_count * sizeof(rgb1555_t));
     }
 }
 
-static void
-_orthographic_transform(void)
+void
+__points_job_fill(points_job_t *job, uint32_t first, uint32_t count)
 {
-    render_t * const render = __state.render;
+    const render_t * const render = __state.render;
+    const light_t * const light = __state.light;
+    const mesh_t * const mesh = render->mesh;
 
-    const fix16_mat43_t * const world_matrix = render->world_matrix;
-    fix16_mat43_t * const view_matrix = render->view_matrix;
-    fix16_mat43_t * const camera_matrix = render->camera_matrix;
+    job->view_matrix = render->view_matrix;
+    job->world_light_matrix = light->world_light_matrix;
+    job->color_matrix = light->color_matrix;
+    job->points = mesh->points;
+    job->normals = mesh->normals;
+    job->screen_points = render->screen_points_pool;
+    job->z_values = render->z_values_pool;
+    job->colors = light->colors_pool;
+    job->first = first;
+    job->count = count;
+    job->view_distance = render->view_distance;
+    job->ortho_size = render->ortho_size;
+    job->depth_scale = render->depth_scale;
+    job->depth_offset = render->depth_offset;
+    job->sort_scale = render->sort_scale;
+    job->camera_type = render->camera_type;
+    job->lit = __light_enabled();
+}
 
-    fix16_mat43_mul(camera_matrix, world_matrix, view_matrix);
+/* The job's matrices become copies of its own: the slave's job, which must
+ * read none of libmic3d's state */
+void
+__points_job_own(points_job_t *job)
+{
+    job->view_matrix_copy = *job->view_matrix;
+    job->view_matrix = &job->view_matrix_copy;
 
-    const fix16_vec3_t * const points = render->mesh->points;
-    int16_vec2_t * const screen_points = render->screen_points_pool;
-    int16_t * const z_values = render->z_values_pool;
+    if (job->lit) {
+        job->world_light_matrix_copy = *job->world_light_matrix;
+        job->color_matrix_copy = *job->color_matrix;
+        job->world_light_matrix = &job->world_light_matrix_copy;
+        job->color_matrix = &job->color_matrix_copy;
+    }
+}
+
+/* A range of a mesh's points, on whichever CPU runs it: reads only the job,
+ * the mesh's points and normals, and its own CPU's DIVU */
+void
+__points_xform(const points_job_t *job)
+{
+    const fix16_mat43_t * const view_matrix = job->view_matrix;
+
+    const fix16_vec3_t * const points = job->points;
+    int16_vec2_t * const screen_points = job->screen_points;
+    int16_t * const z_values = job->z_values;
     /* fix16_t * const depth_values = render->depth_values_pool; */
 
-    for (uint32_t i = 0; i < render->mesh->points_count; i++) {
-        fix16_vec3_t p;
-        fix16_mat43_pos3_mul(view_matrix, &points[i], &p);
+    const uint32_t end = job->first + job->count;
 
-        /* TODO: Combine screen_points and z_values pool */
-        screen_points[i].x = fix16_high_mul( render->ortho_size, p.x);
-        screen_points[i].y = fix16_high_mul(-render->ortho_size, p.y);
+    if (job->camera_type == CAMERA_TYPE_PERSPECTIVE) {
+        const fix16_vec3_t * const m0 = &view_matrix->rotation.row[0];
+        const fix16_vec3_t * const m1 = &view_matrix->rotation.row[1];
+        const fix16_vec3_t * const m2 = &view_matrix->rotation.row[2];
 
-        z_values[i] = _depth_normalize(p.z);
-        /* depth_values[i] = depth_value; */
+        for (uint32_t i = job->first; i < end; i++) {
+            fix16_vec3_t p;
+
+            p.z = fix16_vec3_dot(m2, &points[i]) + view_matrix->translation.z;
+
+            cpu_divu_fix16_set(job->view_distance, p.z);
+
+            p.x = fix16_vec3_dot(m0, &points[i]) + view_matrix->translation.x;
+            p.y = fix16_vec3_dot(m1, &points[i]) + view_matrix->translation.y;
+
+            const fix16_t depth_value = cpu_divu_quotient_get();
+
+            screen_points[i].x = fix16_high_mul( depth_value, p.x);
+            screen_points[i].y = fix16_high_mul(-depth_value, p.y);
+            z_values[i] = _job_depth_normalize(job, p.z);
+            /* depth_values[i] = depth_value; */
+        }
+    } else if (job->camera_type == CAMERA_TYPE_ORTHOGRAPHIC) {
+        for (uint32_t i = job->first; i < end; i++) {
+            fix16_vec3_t p;
+            fix16_mat43_pos3_mul(view_matrix, &points[i], &p);
+
+            /* TODO: Combine screen_points and z_values pool */
+            screen_points[i].x = fix16_high_mul( job->ortho_size, p.x);
+            screen_points[i].y = fix16_high_mul(-job->ortho_size, p.y);
+
+            z_values[i] = _job_depth_normalize(job, p.z);
+            /* depth_values[i] = depth_value; */
+        }
     }
+
+    if (job->lit) {
+        for (uint32_t i = job->first; i < end; i++) {
+            job->colors[i].raw = __light_vertex_color(
+                job->world_light_matrix, job->color_matrix,
+                &job->normals[i]);
+        }
+    }
+}
+
+/* _depth_normalize's, from the job's copy of the depth settings */
+static inline int32_t
+_job_depth_normalize(const points_job_t *job, fix16_t z)
+{
+    const fix16_t scaled_z =
+      fix16_mul(job->depth_scale, z) + job->depth_offset;
+
+    return fix16_high_mul(job->sort_scale, scaled_z);
 }
 
 static inline int32_t
