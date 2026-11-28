@@ -117,13 +117,19 @@ Measured: native emulator, dump at frame 1200, against the same program with the
 
 `void slTVOff(void)`
 
-//? Not measured: the native emulator ended its run with an error when the display was off at the last frame (the frame image), so the dump was not taken.
+Turns the display off: VDP2 TVMD went from 8100 to 0100, its bit 15 (DISP) cleared, and nothing else in VDP1 VRAM, VDP2 VRAM, color RAM or the VDP2 registers changed.
+
+Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slTVOff()`.
+- VDP2 TVMD: 8100 to 0100
+
+//? Not measured: when within the frame TVMD is written. The native gives no frame image with the display off (#249), so only the dump was compared.
 
 ## `slTVOn`
 
 `void slTVOn(void)`
 
 //? The case changed nothing the dump sees and printed no value: the calls `slTVOn()`, then a dump at frame 1200 against the same program with the calls switched off.
+//? After slInitSystem the display is already on (VDP2 TVMD 8100, bit 15, DISP, set), so there was nothing for slTVOn to change: what it writes when the display is off is the case still to measure.
 
 ## `SYS_CheckTrack`
 

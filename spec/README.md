@@ -94,20 +94,20 @@ and a measurement taken only on the native says so.
 
 ## Where it stands (28-11-2026)
 
-- **108 of the 188 functions are measured**; 28 of those have a sentence checked against their
-  record (the matrix functions, the scroll positions and scales, DMA, the polygons, perspective
-  and window), the other 80 have the record alone.
-- **80 are open (`//?`)**: the 51 SBL functions (GFS, CDC, CPK, SND, SYS), which need disc files, CD
-  audio, a movie or the sound driver in the probe; and 29 SGL functions whose case changed nothing
+- **109 of the 188 functions are measured**; 29 of those have a sentence checked against their
+  record (the matrix functions, the scroll positions and scales, DMA, the polygons, perspective,
+  window and the display off), the other 80 have the record alone.
+- **79 are open (`//?`)**: the 51 SBL functions (GFS, CDC, CPK, SND, SYS), which need disc files, CD
+  audio, a movie or the sound driver in the probe (#251); and 28 SGL functions whose case changed nothing
   the dump sees (`slSynch`, `slTVOn`, the light and Gouraud states on an unlit quad, the port
-  writes), or whose case could not run (`slTVOff`, `slRparaInitSet`).
+  writes), or that have no case yet (`slRparaInitSet`).
 - **What a record doesn't say**: most cases call the function three times and the dump shows the
   state after the last one, so which argument sets which bit is not separated; and the dump is
   taken frames later, so whether a change is written at the call or at the V-blank is not known.
-  The next round measures one call per probe, several values per argument.
+  The next round measures one call per probe, several values per argument (#250).
 - **Five SMPC functions** (`slCheckIntBackSet`, `slRequestCommand`, `slSetPortDir2`,
   `slSetPortSelect1`, `slSetPortSelect2`): after them the probe's serial text came back with
-  characters lost, so their return values are not given. `//?` The cause is not known.
+  characters lost, so their return values are not given. `//?` The cause is not known (#252).
 - **The judge's reference**: 35 of SaturnRingLib's 39 samples build with Sega's SGL and our
   toolchain and run 1500 frames on the native, and each gives the same per-frame hashes in two
   runs. Of the other four, one needs #248 and three need build steps the spec side's script
