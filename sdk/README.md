@@ -916,9 +916,11 @@ libstdc++'s `std::__throw_*`. Where the standard throws (a `new` that fails afte
 `<vector>` too long), nothing could catch it, and the program ends in `std::terminate`, which calls the handler
 `std::set_terminate` gave, or `abort`; the `std::nothrow` forms return `nullptr`. A program's own `operator new`
 and `delete` replace Janus's (they are weak), and the other forms reach them as the standard's defaults do. A
-pure virtual call reaches `__cxa_pure_virtual` and `std::terminate`. One part of the library still brings the
-unwinder: `std::string`'s members are libstdc++'s, built with exceptions, and catch and rethrow inside (about
-22 KB in [`tests/cxx_runtime`](tests/cxx_runtime), by its map). A program may compile with `-fexceptions`
+pure virtual call reaches `__cxa_pure_virtual` and `std::terminate`. `std::string`'s and `std::wstring`'s
+members, which `<string>` declares extern templates and libstdc++ builds with exceptions (they catch and rethrow
+inside), are libjanus's too (#240, `common/c++-string.cxx`): the same explicit instantiations, built without
+exceptions, which ld takes before libstdc++'s (about 24 KB less in [`tests/cxx_runtime`](tests/cxx_runtime)).
+A program may compile with `-fexceptions`
 (`janus.specs` gives `-fno-exceptions` only when it doesn't): it then links libsupc++'s exception runtime and
 libgcc's unwinder and catches what it throws itself, while what Janus's runtime would throw still ends the
 program (a `new` that fails, libstdc++'s `std::__throw_*`). The check, [`tests/cxx_runtime`](tests/cxx_runtime): constructors
@@ -939,7 +941,10 @@ the `std::set_terminate` handler (its control's `new` fits and returns); and a p
 `delete`, the plain forms only, which a plain, an array and two nothrow `new`s and their four `delete`s all reach
 (its control has none, and counts 0); and a program built with `-fexceptions` that throws an `int` two frames
 down and catches it in `main`, a destructor run on the way (its control throws with no handler and must end in
-the `std::set_terminate` handler, as the throw would if the unwinder found no frame).
+the `std::set_terminate` handler, as the throw would if the unwinder found no frame); and `std::string` and
+`std::wstring` (#240), whose map must hold no exception runtime either (its control links `-lstdc++` before
+libjanus, takes the members from libstdc++'s `string-inst.o` and `wstring-inst.o`, and must show it), both
+writing what the standard gives for the same operations.
 
 ```
 python3 sdk/tests/cxx_new.py build/sdk
