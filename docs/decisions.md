@@ -3206,8 +3206,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   cut X-Men vs. Street Fighter's intro short (its 24 KB list took 75 lines and the game skipped from the factory
   scene to its demo). Not modelled, each a `//?` in `system_bus.cpp`: the levels' priorities (item 35), the CPU off
   the A/B-bus during a DMA (item 08), the CPUs against the DMA in work RAM-H, and the slave's DMA starts, which land
-  up to a segment late. Measured on Windows against 980cb76: ctest 35 of 35, and `scu_dma_timing` fails its four
-  timed cases with the write's cycle set to 0 (the control). In the ten test games at frames 900, 1800, 2700 and 3600,
+  up to a segment late. Measured on Windows against 980cb76 and again against ec74dfd (#234
+  in): ctest 35 of 35, and `scu_dma_timing` fails its four timed cases with the write's cycle set to 0 (the control). In the ten test games at frames 900, 1800, 2700 and 3600,
   37 frames are the same and 3 change: X-Men vs. Street Fighter at 3600 is the fix (the holes go); Sonic 3D Blast at
   2700 (its intro movie) and Street Fighter Alpha at 900 (the Capcom logo) are the same animation shifted. With
   `--frame-hashes`, all 280 and 12 changed frames of those two runs are frames of the base's run within three frames
