@@ -114,4 +114,8 @@ SECTIONS
 
   /* Back to cached addresses */
   ___end = ___bss_end + SIZEOF (.uncached);
+
+  /* The heap runs from ___end to here (kernel/mm/internal.c): the end of work RAM, unless the program's start
+   * defines it lower (libsgl's sgl-crt0, below SGL's system area, #269) */
+  PROVIDE (___heap_end = ORIGIN (ram) + LENGTH (ram));
 }

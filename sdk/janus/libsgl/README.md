@@ -1,9 +1,9 @@
 <!--
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, where its parts come from, how it is checked
-	Version:      0.1.0
+	Version:      0.2.0
 	Created:      28-11-2026
-	Modified:     28-11-2026
+	Modified:     29-11-2026
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -35,7 +35,7 @@ checks that the headers are what `gen_interface.py` writes, the two checks above
 and from C++, and every SaturnRingLib sample compiled (not linked) against them. How to check SaturnRingLib
 out without Sega's `modules/sgl` is in the script's header.
 
-## Where it stands (28-11-2026)
+## Where it stands (29-11-2026)
 
 - The interface: 188 functions, 97 types, 144 constants, 43 macros, 24 variables, as `interface.json` has
   them. SaturnRingLib's 38 samples compile against it; the 39th needs its own pre-build step.
@@ -55,8 +55,12 @@ out without Sega's `modules/sgl` is in the script's header.
     `gen_base_state.py` writes the base state from system.md (#255); `py sdk/tests/sgl_system.py <reference>`
     dumps `sdk/tests/sgl_system`'s four discs (TV_320x224, 320x240, 320x256, 704x480) at frame 1200 and finds
     every VDP2 register, VDP1 table, grey ramp, color RAM word and VDP2 VRAM region slInitSystem writes equal to
-    system.md's. What isn't equal yet is the program's start: Janus's clears what SGL keeps from the BIOS, and
-    SGL's own 19552 bytes of VDP2 VRAM data are zero here (#269, the judge's first verdict on #18).
+    system.md's.
+  - **the start** (`sgl-crt0.sx`, `preload.c`, `start.sx`, `workarea.c`, `sgl_layout.h`, `specs/sgl-main.specs`,
+    #269): a program with `LIBRARIES sgl` starts as SGL's does, not through Janus's `__sys_init`, so what the BIOS
+    left in VDP1 VRAM and color RAM is kept; `slInitSystem` starts Janus's chips (`__sys_init_kept`). m224's whole
+    VDP1 VRAM now has the reference's SHA-256. SGL's own 19552 bytes of VDP2 VRAM data are still zero here, and
+    color RAM follows the IP the disc boots with (docs/decisions.md).
     `slCheckIntBackSet`, `slIntFunction`, `slSlaveFunc`, `SYS_CheckTrack` and `SYS_Exit` are not there: system.md
     has no record of them.
   - **scroll** (`scroll.c`): 17 of its 62 functions so far, each checked against its records by `py

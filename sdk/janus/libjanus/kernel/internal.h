@@ -37,7 +37,9 @@ slave_state(void)
     return &__slave_state;
 }
 
-extern void *__end;
+/* An array, not a pointer: the heap starts here and GCC took a pointer's 4 bytes as the object's size, so
+ * tlsf_pool_create inlined into another start (libsgl's preload.c, #269) warned that the pool overflowed it */
+extern char __end[];
 
 typedef void *(*malloc_func_t)(size_t n);
 typedef void *(*memalign_func_t)(size_t align, size_t n);

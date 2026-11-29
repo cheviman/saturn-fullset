@@ -4,16 +4,17 @@
 #	              spec/sgl/interface.json, their layouts and values hold (interface_check.c, C), their macros do
 #	              what interface.json says (macro_check.cpp, C++), every header compiles from C and from C++,
 #	              and, given a SaturnRingLib checkout, every one of its samples compiles against them.
-#	Version:      0.1.0
+#	Version:      0.1.1
 #	Created:      28-11-2026
-#	Modified:     28-11-2026
+#	Modified:     29-11-2026
 #	Author:       Sebastian Toyos
 #
 #	    py sdk/tests/sgl_interface.py [--toolchain <dir with bin/sh2eb-elf-gcc>] [--srl <SaturnRingLib checkout>]
 #
 #	SaturnRingLib (MIT, https://github.com/ReyeMe/SaturnRingLib) is not in this repository: its checkout carries
 #	Sega's SGL in modules/sgl, which this side of the clean room never reads (docs/cleanroom.md). Check it out
-#	without that folder:
+#	without that folder (from Git Bash with MSYS_NO_PATHCONV=1 in the environment: without it MSYS turns "/*" into a
+#	Windows path, the pattern matches nothing and modules/sgl is checked out, 29-11-2026, #269):
 #
 #	    git clone --filter=blob:none --no-checkout https://github.com/ReyeMe/SaturnRingLib.git srl
 #	    git -C srl sparse-checkout set --no-cone "/*" "!/modules/sgl/"

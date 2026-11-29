@@ -13,12 +13,13 @@
 
 #include <vdp.h>
 
+#include <stdbool.h>
 #include <string.h>
 
 #include "vdp-internal.h"
 
-static void _vdp1_init(void);
-static void _vdp2_init(void);
+static void _vdp1_init(bool clear);
+static void _vdp2_init(bool clear);
 
 static vdp1_vram_partitions_t _vdp1_vram_partitions;
 
@@ -30,14 +31,29 @@ __vdp_init(void)
 
     /* VDP2 must be initialized first before VDP1 as the VDP1 writes to VDP2
      * registers */
-    _vdp2_init();
-    _vdp1_init();
+    _vdp2_init(true);
+    _vdp1_init(true);
+
+    __vdp_sync_init();
+}
+
+/* Janus's VDP state and its V-blank handlers, with VDP1 VRAM, the frame buffers, color RAM and VDP2 VRAM left as
+ * they are: for a program whose own start keeps what the BIOS left there and writes its own state (libsgl's
+ * slInitSystem, #269: SGL keeps the BIOS's bytes, spec/sgl/system.md, "The state slInitSystem and the frames
+ * leave"). The registers are still written as __vdp_init writes them. */
+void
+__vdp_init_kept(void)
+{
+    extern void __vdp_sync_init(void);
+
+    _vdp2_init(false);
+    _vdp1_init(false);
 
     __vdp_sync_init();
 }
 
 static void
-_vdp1_init(void)
+_vdp1_init(bool clear)
 {
     volatile vdp1_ioregs_t * const vdp1_ioregs = (volatile vdp1_ioregs_t *)VDP1_IOREG_BASE;
 
@@ -51,6 +67,10 @@ _vdp1_init(void)
                              VDP1_VRAM_DEFAULT_TEXTURE_SIZE,
                              VDP1_VRAM_DEFAULT_GOURAUD_COUNT,
                              VDP1_VRAM_DEFAULT_CLUT_COUNT);
+
+    if (!clear) {
+        return;
+    }
 
     cpu_dmac_memset(0, (void *)VDP1_VRAM(0x0000), 0x00000000, VDP1_VRAM_SIZE);
 
@@ -72,12 +92,12 @@ _vdp1_init(void)
 }
 
 static void
-_vdp2_init(void)
+_vdp2_init(bool clear)
 {
     volatile vdp2_ioregs_t * const vdp2_ioregs = (volatile vdp2_ioregs_t *)VDP2_IOREG_BASE;
 
-    extern void __vdp2_cram_init(void);
-    extern void __vdp2_vram_init(void);
+    extern void __vdp2_cram_init(bool clear);
+    extern void __vdp2_vram_init(bool clear);
 
     vdp2_ioregs->tvmd = 0x0000;
 
@@ -100,6 +120,6 @@ _vdp2_init(void)
 
     vdp2_scrn_back_color_set(VDP2_VRAM_ADDR(3, 0x0001FFFE), RGB1555(0, 0, 0, 0));
 
-    __vdp2_cram_init();
-    __vdp2_vram_init();
+    __vdp2_cram_init(clear);
+    __vdp2_vram_init(clear);
 }
