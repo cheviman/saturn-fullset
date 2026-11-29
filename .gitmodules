@@ -7,3 +7,9 @@
 [submodule "sdk/tests/cjson/cJSON"]
 	path = sdk/tests/cjson/cJSON
 	url = https://github.com/DaveGamble/cJSON.git
+[submodule "emu/third_party/SDL"]
+	path = emu/third_party/SDL
+	url = https://github.com/libsdl-org/SDL.git
+[submodule "emu/third_party/imgui"]
+	path = emu/third_party/imgui
+	url = https://github.com/ocornut/imgui.git

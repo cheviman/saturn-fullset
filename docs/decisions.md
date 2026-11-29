@@ -3138,6 +3138,40 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     16.17-16.52 s before and 16.24-16.43 s after, within the reps' spread. Linux (WSL, gcc): the 17 tests pass and
     the 3,000-frame `--trace` of `misc_tests` is byte for byte the Windows one, in 22.4 s. macOS not run.
 
+- **`saturn` is one application in layers** (#261; Sebas, 28-11-2026: an end-user front, a development front and a
+  recompilation front, "or the same one, scalable"). The user layer (window, video, audio, input, disc and BIOS) is
+  always there; the development layer (#266) sits on top of it, built only with the CMake option
+  `SATURN_DEV_LAYER`, so a build with it off proves the user layer stands alone; the engine behind both is the
+  machine (`emu/src/machine/`), which the window talks to through a thread (`app/core_thread`) and which a recompiled
+  runtime (#57) can stand in for. `saturn_headless` and the window share one machine and one disc loader: they moved
+  out of `headless.cpp` as they were, and the headless's `--trace` of Sonic 3D Blast, Sega Rally Championship Plus,
+  X-Men vs. Street Fighter (`.cue`) and Virtua Fighter 2 over 1,200 frames is byte for byte what it was before the
+  move, as is the message and exit code of a missing disc.
+- **SDL3, SDL_GPU and Dear ImGui** (#261): SDL3 (zlib) for the window, audio, gamepads and file dialogs; SDL_GPU to
+  present (Direct3D 12 on Windows with Vulkan selectable, Vulkan on Linux, Metal on macOS); Dear ImGui (MIT, the
+  docking branch, for #266's panels) through its SDL_GPU backend for every menu. Both are pinned submodules
+  (SDL `release-3.4.20`, ImGui `v1.93.1-docking`).
+- **The frame hash is taken before the GPU** (#261). VDP1 and VDP2 are drawn on the CPU (LLE) and composed by
+  `machine::composeFrame`, the same code `--png` writes; the GPU only scales the composed frame and draws the
+  interface over it. Composing every frame doesn't touch the machine: the 1,200-frame `--trace` of the four games
+  above is byte for byte the same with `--frame-hashes` (which composes after every frame) as without it.
+- **No shaders of ours** (#261): the frame reaches the swapchain through `SDL_BlitGPUTexture`, which scales with a
+  nearest or linear filter and needs no shader, and ImGui's SDL_GPU backend carries its own compiled shaders. So
+  #261's `//?` on SDL_shadercross (at build time or committed outputs) has no shader to apply to; a filter that
+  needs one (sharp bilinear, a CRT pass) brings that question back with it.
+- **Audio-led pacing** (#261): the core thread runs a frame whenever SDL's audio stream holds less than three
+  frames of the SCSP's 44,100 Hz stereo, so the SCSP's sample clock sets the speed and the sound neither runs dry
+  nor piles up; the window shows the newest frame at each vsync. Vsync-led pacing would tie the game's speed to the
+  monitor's refresh (60 Hz against NTSC's 59.83 Hz field, 50 Hz PAL on a 60 Hz screen) and stretch or cut the
+  audio to follow. The price is a repeated frame about every six seconds on a 60 Hz screen.
+- **The interface's look** (#261; Sebas, 29-11-2026, against a dark blue-grey with an amber accent: "es ai slop"):
+  a light theme from the Japanese Saturn's grey case, warm greys with charcoal text and one ink-blue accent; the
+  development layer is the same family dark. The design is Sebas's pen.dev file (`local/ui.pen`, outside the
+  repository); its tokens are `app/ui_theme.h`'s. Icons are Font Awesome 7 Free's solid set, drawn from the same
+  `fa-solid-900.otf` the design takes its paths from; text is Inter, numbers and addresses JetBrains Mono. All three
+  are OFL fonts embedded in the executable by a CMake script (`emu/cmake/embed.cmake`), so no build step needs bash
+  or PowerShell.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
