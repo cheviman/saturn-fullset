@@ -2605,6 +2605,27 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   camera looking at the origin again (223.6 away), the 26 mic3d commands of the SDK README pass on the native
   emulator; libyaul's code with that target fails `mic3d_f1` (50 failed checks), the control.
 
+- **An alert raised again at the same PC with the same fields is counted without formatting it** (29-11-2026,
+  #219). A program in an exception loop raises one alert tens of millions of times: cJSON's `misc_tests` built with
+  #196's SDK (4bb7b41, default stack) takes an instruction fetch address error at 0xCCCCCCCD 121,302,674 times in
+  3,000 frames. `Sh2::_addressError` and `Sh2::_illegal` formatted the alert's head with `snprintf` and `_warn`
+  built its fold key (#196, head and PC) as a `std::string` each time, only to find it folded and count it.
+  `Sh2::warnLast` keeps the last alert's format, the values its head is made of, its PC and its entry in
+  `warnFolded`; an alert equal in all of them is counted in that entry at once, which is what `_warn` would have
+  done after formatting. Nothing of the CPU changes: the exception, its cycles and its bus accesses are the same
+  code as before, only the text of an alert already written is not written again.
+  - Profile (a sampling profiler on the Windows Release build, StackWalk64 on the emulator's thread, 3,000 frames,
+    US BIOS 1.00a): before, `misc_tests` spent 59.4% inclusive in `_addressError`, of it 32.3% in `snprintf`
+    (`_stdio_common_vsprintf`, 14.4% in its locale lookup) and 32.3% freeing and 9.4% allocating the head and key
+    strings; `_exception` itself was 3.1%. After, `_addressError` is 4.2% and the loop's time is the emulation:
+    `_takeAddressErrors` 24.8% inclusive (of it `_exception` 19.8%, its stack writes through `writeLong`),
+    `advancePeripherals` 26.7%, the SCSP's DSP 17.4%, the FRT 10.2%; `parse_number` (no exceptions) has the same
+    shape without the exception path (`advancePeripherals` 25.1%, the DSP 11.6%, the FRT 13.7%).
+  - Identical: the 3,000-frame `--trace` of `misc_tests` and its stderr (the folded alerts and their counts) byte
+    for byte before and after, and the controls `parse_number` (same SDK) and the current SDK's `misc_tests` and
+    `parse_number`. The current SDK's `misc_tests` no longer loops: since #194 it stops with "Stack overflow
+    (master)" and spins at 0x06010F06, so the loop is measured on #196's SDK. The emulator's 17 tests pass.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
