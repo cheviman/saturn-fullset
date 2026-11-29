@@ -675,7 +675,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   D-pad turns the model about Y and X by whole angle_t steps, kept as integers and the world matrix built
   again each frame (identity, X then Y, as `fix16_mat33_*_rotate` multiply on the right), so nothing
   drifts; the camera only moves along X, Y and Z and always looks down -Z at a target 100 in front, so
-  `camera_lookat` stays exact and under the 181 where it overflows (#136). Orbiting the camera instead
+  `camera_lookat` stayed exact and under the 181 where it overflowed until #136. Orbiting the camera instead
   would put fix16 sines in its position and its look-at. A press is one step and a hold repeats after 20
   frames, so a check reaches a known angle with short presses whatever the frame rate; the edges are
   worked out from `held`. The viewer starts with its front face 176 units away (the screen's distance at
@@ -2551,6 +2551,24 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     three without video in both builds, and the ten 1200-frame traces byte for byte. Linux (WSL) the same: the tests,
     Virtua Cop's frame 2000 (352x240), Touring Car's 2000 (704x448) and Rally's trace. macOS not run.
 
+- **gamemath's vec3 length and unit vector are worked out on the vector scaled into [16, 32)** (28-11-2026,
+  #136). `fix16_vec3_normalize`, `fix16_vec3_normalized` and `fix16_vec3_length` scale a copy of the vector by a
+  power of two until its largest component is in [16.0, 32.0), take its squared length there with
+  `fix16_vec3_sqr_length` (under 3072, inside fix16 and inside the 48 bits mac.l keeps if SR's S bit saturates)
+  and its root with `fix16_sqrt`, and make each scaled component times 2^48 / length, one DIVU division whose
+  quotient is in (2^26.2, 2^28], rounded to the nearest step. libyaul's took the squared length of the vector
+  itself, which overflows fix16 from a length of 181 on, and `fix16_sqrt` of it, which is exact only under 2^30
+  (16384.0, a length of 128: modelled on its loop and measured, 160.15 for 173.2); and its 1.0 / length kept 16
+  bits minus the length's integer bits, so even (30, 40, 0) came out 21.6 steps short. Measured on the native
+  emulator (`sdk/tests/fix16_vec3.py`, 21 vectors from one step to the components +-32768): every component
+  within 0.48 steps of the float unit vector and every length within one part in 2^19 of the float one, where
+  libyaul's code failed 20 of the 21 (all but the zero vector). A length past fix16's largest (components near
+  +-32768) gives that largest. The test runs on the emulator, not the PC as #136 first asked, because the three
+  are the SH-2's own code (dmuls.l, mac.l, xtrct, the DIVU's registers) and a PC build would replace exactly that.
+  `fix16_vec3_sqr_length` keeps its range (a length under 181), now documented. With `sdk/tests/mic3d/scene.h`'s
+  camera looking at the origin again (223.6 away), the 26 mic3d commands of the SDK README pass on the native
+  emulator; libyaul's code with that target fails `mic3d_f1` (50 failed checks), the control.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
@@ -2573,7 +2591,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   normalizes `position - target` with `fix16_vec3_normalize`, whose squared length overflows fix16
   (32767) from a length of 181 on; with the camera 223.6 from its target the forward row came out
   about 1.7 long, which scales x and leaves y. With the target 111.8 away on the same line, every
-  vertex fell within one pixel. The hardware would compute the same.
+  vertex fell within one pixel. The hardware would compute the same. `scene.h` kept that short target
+  until #136 fixed `fix16_vec3_normalize` (28-11-2026); its camera looks at the origin again.
 - **Two project builds from the same `sdk/` at once stopping each other** (26-11-2026, #204). On
   25-11 a test's own project build stopped with `ninja: build stopped: subcommand failed` while
   another heavy build ran, and passed alone; memory and files the builds share were the guesses. On

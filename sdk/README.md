@@ -287,6 +287,17 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/text/po_build.py build/sdk
    ```
 
+   gamemath's vec3 test (#136), [`tests/fix16_vec3`](tests/fix16_vec3): `fix16_vec3_normalize`,
+   `fix16_vec3_normalized` and `fix16_vec3_length` on 21 vectors, from components of one step to +-32768 and
+   lengths around 181, 1000 and 30000, printed through `--sci-out` (the native's). `fix16_vec3.py` checks each
+   unit vector within one step of the float one, component by component, and each length within one step or one
+   part in 2^19, and a length past fix16's largest as that largest. It runs on the emulator, not the PC, since
+   the three are SH-2 code (`dmuls.l`, `mac.l`, the DIVU); libyaul's code, the control, fails 20 of the 21:
+
+   ```
+   py sdk/tests/fix16_vec3.py build/sdk
+   ```
+
    libmic3d's test (#109) draws `tests/mic3d/scene.h` with libmic3d: six meshes (untextured, textured,
    Gouraud, one past the far level, one off screen, one across the screen's side), one disc for each of
    the three frames in `scene_frames`. `mic3d.py` projects the scene in floating point
