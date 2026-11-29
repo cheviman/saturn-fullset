@@ -1,0 +1,55 @@
+# Name:         house_tri.obj
+# Description:  #141's reference model: house.obj with each quad split into two triangles (A B C, then
+#               A C D), as a modelling tool exports a model it triangulated, since glTF holds triangles
+#               only. house_gltf.py writes house_tri.gltf, house_tri.bin and house_tri.glb from it, and
+#               satasset must make the same mesh of all three (satasset_test.py).
+# Version:      0.1.0
+# Created:      29-11-2026
+# Modified:     29-11-2026
+# Author:       Sebastian Toyos
+
+mtllib house.mtl
+o house
+
+# the box: 1-4 the front (z+), 5-8 the back
+v -45 0 37.5
+v 45 0 37.5
+v 45 60 37.5
+v -45 60 37.5
+v -45 0 -37.5
+v 45 0 -37.5
+v 45 60 -37.5
+v -45 60 -37.5
+# the roof's apex
+v 0 97.5 0
+
+# one normal a face: front, back, right, left, bottom, then the roof's four
+vn 0 0 1
+vn 0 0 -1
+vn 1 0 0
+vn -1 0 0
+vn 0 -1 0
+vn 0 37.5 37.5
+vn 37.5 45 0
+vn 0 37.5 -37.5
+vn -37.5 45 0
+
+s off
+usemtl wall
+f 1//1 2//1 3//1
+f 1//1 3//1 4//1
+usemtl side
+f 6//2 5//2 8//2
+f 6//2 8//2 7//2
+f 2//3 6//3 7//3
+f 2//3 7//3 3//3
+f 5//4 1//4 4//4
+f 5//4 4//4 8//4
+usemtl floor
+f 5//5 6//5 2//5
+f 5//5 2//5 1//5
+usemtl roof
+f 4//6 3//6 9//6
+f 3//7 7//7 9//7
+f 7//8 8//8 9//8
+f 8//9 4//9 9//9

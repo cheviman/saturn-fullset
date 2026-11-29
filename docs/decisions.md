@@ -639,6 +639,21 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   z 199 and 201). On the 2x2 checkerboard a random colour scores about half, so the measure separates
   drawn from not drawn, not one mapping from another; what would show the near texture right is
   subdividing the face before the VDP1, which is not #112's.
+- **What a cut face costs the master, measured with #114's counters** (29-11-2026, #112), on the native at
+  94cdeaa: the near discs' own frame times (`mic3d.py --near-case`, the master's FRT at phi/8, which counts
+  each instruction's cycles since #73), each run twice with the same ticks. The control is `mic3d_f1`, the
+  same scene and frame without the near floor: 554 us. The floor entirely in front (`mic3d_near4`), three
+  faces drawn whole, 672 us: 118 us for its 8 points and 3 faces. Against that whole floor, the floor cut at
+  z 197 (`mic3d_near0`, two faces cut into four quads, one whole) is 1033 us, +361; at z 199 (`mic3d_near1`,
+  three cut into four quads and one quad off the screen) 1142 us, +470; at z 201 (`mic3d_near2`, three cut,
+  three quads drawn) 1095 us, +423; one face cut by the guard planes alone (`mic3d_near6`, #142) 834 us
+  against its own uncut 672, +162. So a face that goes through the cut costs about 140 to 180 us more than
+  the same face drawn whole, which is about 5 times a whole face here. The floor entirely behind the plane
+  (`mic3d_near5`, all three culled by the cut) is 722 us, 50 us over the floor drawn whole: about 17 us a
+  face to find nothing left. All unlit. What this leaves out: the native is about 19 % short of the
+  console on mic3d_dual (be84574) and emulates no data cache (#116), so the console's figures are expected
+  higher; which part of the cut (the fix16 divisions of each edge's cut, the VRAM read of an unlit Gouraud
+  face's table, the quads' own culls) costs what is not split.
 - **A textured face of a model is one character drawn as a distorted sprite** (21-11-2026, #140). The
   VDP1 takes no texture coordinates: a distorted sprite maps its whole character onto the four vertices,
   the character's upper left at A, upper right at B, lower right at C and lower left at D, flipped
@@ -663,6 +678,20 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   of `map_Kd`. Turning a face's corners changes which diagonal libmic3d's centre sort reads (A and C);
   the model test's projection turns them the same way. Every other case (UV maps of a whole model on one
   picture, tiling, triangles) is the modelling tool's to bake into one rectangle a face.
+- **A glTF model makes the mesh its OBJ export makes, one triangle a face** (29-11-2026, #141). glTF 2.0
+  holds triangles only (a primitive's mode 4; the strips, fans, lines and points are refused), so each one
+  is a face with corner D repeating C, as an OBJ triangle is; quads are not put back together, since a
+  triangle pair is no record of which diagonal or which corner A the model had. A point is a distinct
+  position and normal by value, in the order the faces first use them, which is what an OBJ export of the
+  same model gives (one `v` a position, one `vn` a normal, a point a distinct pair): two OBJ `v` lines at the
+  same coordinates would be two points there and one here, the one case where the two part. The default
+  scene's nodes are walked depth first with their matrices (T * R * S, or `matrix`), the normals turned by
+  the inverse transpose and normalized as an OBJ's are. A material's `baseColorFactor` is its colour as
+  `Kd` is, both linear 0..1 through the same 8 bits; a `baseColorTexture` is refused, by #140's rule for a
+  textured triangle. The JSON is read by cJSON (MIT, `tools/third_party/cjson`, the version
+  `sdk/tests/cjson` holds), not a reader of our own. The reference models are `sdk/tests/model/house_gltf.py`'s
+  from `house_tri.obj`, written from the specification: no modelling tool's export has been tried (`//?`
+  there).
 - **libmic3d's unfinished pieces: `gst_put_wait` finished, the other five removed** (21-11-2026, #113).
   What a function is for is not guessed from its name: a program that needs it is the reason to write
   it. `gst_put_wait` has those: libmic3d calls it itself (`render.c`, before it reads back the table of a
