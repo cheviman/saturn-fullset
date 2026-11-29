@@ -1,0 +1,151 @@
+<!--
+	Name:         event.md
+	Description:  The behavior of SGL and SBL functions, module event (#22)
+	Version:      0.1.0
+	Created:      29-11-2026
+	Modified:     29-11-2026
+	Author:       Sebastian Toyos
+-->
+# Events and work memory
+
+Each section: what the call changes that a program or the hardware sees, and the measurement behind it
+([`README.md`](../README.md), "How it is made"). Types, constants and macros are in
+[`interface.json`](interface.json).
+
+## How these were measured (#306)
+
+SaturnRingLib's code calls none of these functions, so their witness is the spec side's own probe: one program per scenario, each a build of the same case (`M306_S`), with the records' control program around it (slInitSystem(TV_320x224, NULL, 1), 8 frames, the case, more frames). Before slInitSystem the probe writes A5 in every byte of `EventBuf`, `WorkBuf` and the 16 bytes at 0x060FFC00 (`EventTop` to `WorkCount`), and A5A5A5A5 in every entry of `RemainEvent` and `RemainWork`, so what a call writes shows. The probe reads the lists and prints them on the SCI line: each pointer as the index of the entry it points to in `EventBuf` or `WorkBuf`. The event functions it passes log, each time they run, their own id, `EventNow` and `EventNow->next` as indices, and `EventCount`.
+
+The control: scenario 2 built the same way and run with the case switched off by one data byte (the same binary but that byte) prints nothing of the case, and its dump equals scenario 2's in every memory (VDP1 VRAM, VDP2 VRAM and registers, color RAM, sound RAM, the SCSP and the backup RAM): scenario 2's calls (slInitEvent, three slSetEvent, two slExecuteEvent) write no chip.
+
+Measured: native emulator, Sega's SGL 3.02j linked, BIOS 1.01a (U); case m306_events (the probe's work area: MaxEvents 64, MaxWorks 256), one disc per scenario, each run to frame 2400.
+
+## What slInitSystem and the frames leave in the lists (#306)
+
+slInitSystem does not start the lists. Right after it, and again after 8 frames, `EventTop`, `EventLast` and `EventNow` still hold A5A5A5A5, `EventCount` and `WorkCount` A5A5, every entry of `RemainEvent` and `RemainWork` A5A5A5A5, and the first 16 bytes of `EventBuf[0]`, `EventBuf[63]`, `WorkBuf[0]` and `WorkBuf[255]` A5 (in all 18 scenarios). Without the pattern (s0_nofill) the same places hold 0, what the memory held when the program started. So a program calls `slInitEvent` before any other function of this file; until it does, the lists hold whatever was in memory.
+
+## Who runs the list, and when (#306)
+
+Only `slExecuteEvent`, when the program calls it. With two events set (s17): while the program polled for about four frames without calling anything, and through three slSynch calls, no event ran (the log stayed empty, and in the native's --events trace no event's mark falls between the marks around each slSynch); then one `slExecuteEvent` ran both, inside the call: the events' marks fall 79 and 1256 master cycles after the mark before the call, the call took 1819 cycles in all, and no interrupt came in between. That call was made 273310 master cycles after a V-blank-in, where the program happened to call it: the list runs at whatever point of the frame the program calls `slExecuteEvent`. Neither slSynch nor SGL's interrupt handlers run it.
+
+## `EventTop`
+
+`EVENT *`, at 0x060FFC00 (LIBSGL.A's absolute symbol, 4 bytes to the next; no header declares it). The first event of the list, `NULL` when the list is empty. `slInitEvent` sets it to `NULL`; `slSetEvent` sets it when the list was empty; `slCloseEvent` of the first event sets it to that event's next.
+
+## `EventLast`
+
+`EVENT *`, at 0x060FFC04 (4 bytes). The last event of the list, `NULL` when it is empty. `slSetEvent` sets it to the new event; `slSetEventNext` sets it when it inserts after the last; `slCloseEvent` of the last sets it to that event's `before`.
+
+## `EventNow`
+
+`EVENT *`, at 0x060FFC08 (4 bytes). While `slExecuteEvent` runs, the event whose function is running: event functions take no argument (`void (*)(void)`), so this is how one finds its own `EVENT`. After the run it keeps the last event that ran. `slInitEvent` does not write it (it kept A5A5A5A5), and neither does any other function of this file outside the run.
+
+## `EventCount`
+
+At 0x060FFC0C (2 bytes to `WorkCount`), read as `uint16_t`. How many entries of `EventBuf` are free: `slInitEvent` sets it to `MaxEvents` (64 here); taking an entry (`slSetEvent`, `slSetEventNext`, `slGetEvent`) subtracts one, giving one back (`slCloseEvent`, `slReturnEvent`) adds one. It is the depth of the free stack `RemainEvent`: the next entry taken is `RemainEvent[EventCount - 1]`, an entry given back is written at `RemainEvent[EventCount]`.
+
+//? Whether SGL treats it as signed is not measured (it never went below 0 or above 64 in these runs but with an entry closed twice, s10, where it reached 64 with one event still in the list).
+
+## `WorkCount`
+
+At 0x060FFC0E (2 bytes to the next symbol), read as `uint16_t`. How many entries of `WorkBuf` are free: `slInitEvent` sets it to `MaxWorks` (256 here), `slGetWork` subtracts one, `slReturnWork` adds one, `slCloseEvent` adds one for each work it gives back. It is the depth of the free stack `RemainWork`, as `EventCount` is of `RemainEvent`.
+
+//? Signedness not measured. A work returned twice took it to 257, past `MaxWorks` (s11).
+
+## `slCloseEvent`
+
+`void slCloseEvent(EVENT *)`
+
+Unlinks the event from the list and gives its entry back: writes it at `RemainEvent[EventCount]` and adds one to `EventCount`. Closing the middle one of four (s4) linked its neighbours to each other; closing the first set `EventTop` to its next (and that one's `before` to `NULL`); closing the last set `EventLast` to its `before`. Each close pushed the entry: with `EventCount` 60, 61, 62 before the three closes, `RemainEvent[60]`, `[61]`, `[62]` then held the three closed entries in the order they were closed. The closed entry's `user` bytes were left as they were.
+
+It also gives back the event's works: with `work` pointing to a work whose `next` pointed to a second one (and that one's `next` `NULL`), closing the event added two to `WorkCount` and wrote the two works at `RemainWork[WorkCount]` and the next index, in the chain's order (s5).
+
+During the run (s13, s14, s16), the run goes on from the `next` of the event that just ran, as that `next` is when its function returns: an event that closes itself is followed by its old next (f_a, f_selfclose, f_c; the closed entry's own `next` is not cleared); an event that closes the one after it ends the run there when that one was the last (f_a, f_closenext, and f_c did not run); closing the one before (already run) changes nothing in the rest of that run. The next run calls only what is left.
+
+It does not check that the event is in the list:
+- An entry from `slGetEvent`, never set (its links held the A5 pattern), made the master SH-2 take an address error inside slCloseEvent: a longword write at 0xa5a5a5a9, four bytes past the pattern's pointer, where the `next` of the event `before` points to would be (s9). The program stopped there.
+- Closed twice (s10), the second close pushed the entry again: `EventCount` went from 63 to 64 with one event still in the list, and `RemainEvent[62]` and `[63]` both held the closed entry, so the next two entries taken would be the same one. The list itself was the same after the second close as after the first.
+
+Measured: native emulator, Sega's SGL 3.02j linked, BIOS 1.01a (U); case m306_events (the probe's work area: MaxEvents 64, MaxWorks 256), one disc per scenario, each run to frame 2400: s4, s5, s9, s10, s13, s14, s16.
+
+## `slExecuteEvent`
+
+`void slExecuteEvent(void)`
+
+Calls the function of every event in the list, from `EventTop` along `next`, with `EventNow` set to the event whose function is running. With three events set, it called them in the order they were set, `EventNow` being each one in turn, and left `EventNow` at the last one (s2). The events stay in the list: a second call ran the same three in the same order. `EventCount` is not changed by the run.
+
+Changes during the run (s12 to s16): an event set by a running function with `slSetEvent` (at the end of the list) runs in the same run, after the others (f_a, f_add, f_c, then the new f_x); one inserted with `slSetEventNext` after the running event runs right after it; for closes, see `slCloseEvent`: the run goes on from the running event's `next` as it is when its function returns.
+
+Only this function runs the list, at the point of the frame where the program calls it (the head of this file).
+
+Measured: native emulator, Sega's SGL 3.02j linked, BIOS 1.01a (U); case m306_events (the probe's work area: MaxEvents 64, MaxWorks 256), one disc per scenario, each run to frame 2400: s2, s4, s7 (64 events, all run), s12 to s17.
+
+//? An empty list was not run on its own (s0 and s1 never call it).
+
+## `slGetEvent`
+
+`EVENT *slGetEvent(void)`
+
+Takes an entry as `slSetEvent` does (`RemainEvent[EventCount - 1]`, `EventCount` minus one) and returns it without linking it: the list stayed empty (s6). It writes nothing in the entry: its first 16 bytes (`work`, `next`, `before`, `exad`) and the first 16 of `user` kept the A5 pattern. With no entry free it returns `NULL` (s7, after 64 events set).
+
+Measured: native emulator, Sega's SGL 3.02j linked, BIOS 1.01a (U); case m306_events (the probe's work area: MaxEvents 64, MaxWorks 256), one disc per scenario, each run to frame 2400: s6, s7.
+
+## `slGetWork`
+
+`WORK *slGetWork(void)`
+
+Takes the entry `RemainWork[WorkCount - 1]` and subtracts one from `WorkCount`; returns it. From slInitEvent's stack: `&WorkBuf[255]`, `[254]`, `[253]` (s5), and on to `[0]`; the 257th and 258th calls returned `NULL` and `WorkCount` stayed 0 (s8). The first 16 bytes of the work's `user` kept the A5 pattern.
+
+Measured: native emulator, Sega's SGL 3.02j linked, BIOS 1.01a (U); case m306_events (the probe's work area: MaxEvents 64, MaxWorks 256), one disc per scenario, each run to frame 2400: s5, s8.
+
+//? Whether it writes the work's `next` is not measured (the probe set it itself before using it).
+
+## `slInitEvent`
+
+`void slInitEvent(void)`
+
+Starts both lists. After it (s1, and the same in every scenario that calls it first, s2 to s17): `EventTop` and `EventLast` `NULL`, `EventCount` = `MaxEvents` (64), `WorkCount` = `MaxWorks` (256), `RemainEvent[i]` = `&EventBuf[i]` for every i, `RemainWork[i]` = `&WorkBuf[i]` for every i. `EventNow` is not written (it kept A5A5A5A5). slInitSystem does not call it (the head of this file).
+
+Measured: native emulator, Sega's SGL 3.02j linked, BIOS 1.01a (U); case m306_events (the probe's work area: MaxEvents 64, MaxWorks 256), one disc per scenario, each run to frame 2400: s1 (and the 16 scenarios after it).
+
+//? Whether it writes the entries of `EventBuf` and `WorkBuf` themselves is not measured: the probe read their first 16 bytes only before it (slSetEvent, slGetEvent and slGetWork were seen to leave the A5 bytes they do not set).
+
+## `slReturnEvent`
+
+`void slReturnEvent(EVENT *)`
+
+Gives an entry back without touching the list: after `slGetEvent` had taken `&EventBuf[63]`, `slReturnEvent` of it brought `EventCount` back to 64, and `RemainEvent` was as slInitEvent had left it (s6).
+
+Measured: native emulator, Sega's SGL 3.02j linked, BIOS 1.01a (U); case m306_events (the probe's work area: MaxEvents 64, MaxWorks 256), one disc per scenario, each run to frame 2400: s6.
+
+//? Whether it writes the entry at `RemainEvent[EventCount]` (as slCloseEvent does) is not told apart here: that place already held the same entry. An entry still in the list, and one given back twice, not measured.
+
+## `slReturnWork`
+
+`void slReturnWork(WORK *)`
+
+Gives a work back: writes it at `RemainWork[WorkCount]` and adds one to `WorkCount`. After three taken (`WorkCount` 253), returning `&WorkBuf[254]` wrote it at `RemainWork[253]` and `WorkCount` became 254 (s5). It does not check: returning the same work twice (s11) took `WorkCount` from 256 to 257, past `MaxWorks`, so the second one was written at `RemainWork[256]`, past the program's array.
+
+Measured: native emulator, Sega's SGL 3.02j linked, BIOS 1.01a (U); case m306_events (the probe's work area: MaxEvents 64, MaxWorks 256), one disc per scenario, each run to frame 2400: s5, s11.
+
+//? What `RemainWork[256]` overwrote (the program's next variable in its own link) is not read.
+
+## `slSetEvent`
+
+`EVENT *slSetEvent(void (*)(void))`
+
+Takes the entry `RemainEvent[EventCount - 1]`, subtracts one from `EventCount` and appends the entry at the end of the list with the given function; returns it. With the stack as slInitEvent leaves it, three calls returned `&EventBuf[63]`, `[62]`, `[61]` (s2). The entry gets `work` = `NULL`, `before` = the old `EventLast` (`NULL` for the first), `exad` = the function, and `next` = `NULL` (the walk from `EventTop` ends at it); the old last's `next` points to it, `EventLast` is set to it, and `EventTop` too when the list was empty. Its `user` bytes are left as they were (the A5 pattern stayed, s2). `RemainEvent` itself is not written: taking only moves `EventCount`.
+
+With no entry free (`EventCount` 0) it returns `NULL` and changes nothing: the 65th and 66th calls of s7 returned `NULL` and `EventCount` stayed 0, with the 64 events in the list in the order they were set (`EventBuf[63]` down to `[0]`).
+
+Measured: native emulator, Sega's SGL 3.02j linked, BIOS 1.01a (U); case m306_events (the probe's work area: MaxEvents 64, MaxWorks 256), one disc per scenario, each run to frame 2400: s2, s7.
+
+## `slSetEventNext`
+
+`EVENT *slSetEventNext(EVENT *, void (*)(void))`
+
+Takes an entry as `slSetEvent` does (`RemainEvent[EventCount - 1]`) and links it right after the given event, with the given function; returns it. After `slSetEvent` twice (`EventBuf[63]`, `[62]`), `slSetEventNext(&EventBuf[63], f)` returned `&EventBuf[61]` and the list became 63, 61, 62, with the `before` links following, and `EventLast` stayed 62 (s3). Inserted after the last event, it becomes the last: `slSetEventNext(&EventBuf[62], g)` returned `[60]` and `EventLast` became 60. The run then called the functions in the list's order. Called during the run with `EventNow`, the new event runs in the same run, right after the one that set it (s15: f_a, f_setnext, then the new f_y, then f_c).
+
+Measured: native emulator, Sega's SGL 3.02j linked, BIOS 1.01a (U); case m306_events (the probe's work area: MaxEvents 64, MaxWorks 256), one disc per scenario, each run to frame 2400: s3, s15.
+
+//? With no entry free, and with an event that is not in the list, not measured.

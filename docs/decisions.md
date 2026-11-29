@@ -2566,23 +2566,48 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     answers its reads from `Results[]`; the command is taken from `CData[]` and the periodic report writes
     `Results[]` only. SAROO's FPGA, which takes the CD block's place on the console, has at each CR address a CRn
     register the Saturn writes and a RESPn register it reads (its `tech.txt`, MCU side +0x18-0x26). The two agree.
-    `//?` Not measured on the console yet. SAROO doesn't keep the console's own CD block out of reach: its firmware
-    turns it on and itself off (SMPC CDON, and SAROO_EN cleared in its control register: `cdblock_on` in
-    `Firm_Saturn/cdblock.c`), so a disc started from SAROO can ask the YGR019 itself; until it does, the latches are
-    taken from these two.
+    The console agrees (#234, next entry).
   - The fix: `cdHostCr` keeps the host's writes to 0x18-0x27, `_cdCommandRequest` takes the command from it, and the
     request is no longer put back into the response registers before it runs (the host read back its own request
     until the response came). Native only: htmlsaturn stays as it is. An access goes to a set of latches only when it
     fits in it whole: the bus doesn't align a misaligned word or longword (the SH-2's address error lets the access
     go on), and one at 0x25890027 wrote past the host's latches, as one at 0x2589003D did past the responses since
-    the port. `//?` What the block does with such an access is not known: a write past the last register is
-    dropped and a read there gives 0.
+    the port. That guard is gone with #234's decode (next entry): no access reaches past a register.
   - The test, `emu/tests/cd/cr_latches.cpp` (ctest `cd_cr_latches`): a host write to CR1 is not read back (the
     "CDBLOCK" signature stays), and a periodic report between CR3 and CR4 doesn't change the command (`cdCmdCr` is
     what the host wrote, and Get Hardware Info is not rejected). Against the native before the fix both fail, the
     second with `cdCmdCr` 2180 4101 0100 0000, the report. The control, the fix reverted with the waits on
     (`build/i117_games_ab.py`, #117's branch against it with the fix): Rally has no video at 1800, 2700 and 3600 and
     Sonic 3D takes the address error and is black from 1800; with the fix both show their game at 2700 and 3600.
+- **The console's CD block: two sets of latches, and its registers picked by A5-A2** (29-11-2026, #234). Asked of
+  the console's own block by `sdk/tests/cr_latches` 0.1.0 on a console with SAROO: the disc found SAROO (ID 5253),
+  cleared SAROO_EN in its control register (B000 -> 3000) and sent CDON, as SAROO's `cdblock_on` does, and the block
+  answered with no disc in the drive. Photographed 29-11-2026. The native's answers are the same disc on
+  `saturn_headless` (US BIOS 1.01a, 1500 frames), with no SAROO (the block as the BIOS leaves it):
+  | row | console | native before #234 | native |
+  |---|---|---|---|
+  | 1: CR1 after the host writes 0x1234 | `0043`, the "CDBLOCK" it held: 2 sets | 2 sets (1 set before 1fd8da5) | 2 sets |
+  | 2: #232's race (Get Hardware Info, a report between CR3 and CR4) | `0700 0002 0000 FF00`: answer | answer (reject before 1fd8da5) | answer |
+  | 3: word read 0x2589001A, 0x2589001E, 0x25890026 | CR1, CR2, CR4: `=` | 0 | `=` |
+  | 3: longword read 0x25890018 | `07000700`, CR1 twice: `==` | `01000000`: `=0` | `==` |
+  | 3: longword write 0x25890027 (12345678), word write 0x25890025 (ABCD), each an address error | a command each (CMOK in 0 fields, Get Status's `07FF FFFF FFFF FFFF`) | none (CMOK never came) | a command each |
+  - What the native does now (`SystemBus::_cdRegister`): A5-A2 pick one of sixteen 16-bit registers and A1 is not
+    looked at, as SAROO's `tech.txt` says; a longword is two 16-bit cycles to the same register, upper half first
+    (CS2 with A19 = 1 is a 16-bit space, `tech.txt`), so the data register gives two words, as before. A misaligned
+    access reaches the register its address picks.
+  - `//?` Not measured, so chosen: which half of a longword write CR1-CR4 keep (the second, the later cycle), and
+    whether a longword at CR4 is one command or two (one, after the second cycle: the block's SH-1 can't have taken
+    the first before the second comes; the console's write brought one answer back, which doesn't tell them apart).
+    A byte access takes its lane by A0, the other lane kept, a byte write to HIRQ keeps the other lane's bits, and a
+    byte at CR4 sends a command; the data register's byte is cdRegs', as before. A1's role in the 16-bit space
+    (`tech.txt`: always 0) can't be seen apart from the A5-A2 decode by a word or longword at a register.
+  - Seen besides, not modelled: after CDON the block held "CDBLOCK" in CR1-CR4 and sent no report in the disc's
+    600-field wait for a drive status (`---`, CR1 `0043`), yet took Get Hardware Info at once. HIRQ read `0FE1`
+    where the native reads `0FC1`: DCHG (bit 5) set, the drive with no disc. `//?` Whether the block sends no
+    periodic report until its first command, and after a CDON only, is not asked by this disc.
+  - The test, `emu/tests/cd/cr_latches.cpp` 0.3.0: the disc's rows against the console column above, and the native
+    before 1fd8da5 as its control, which fails all eight. #232's third check (a misaligned longword at 0x25890027
+    changes nothing) is gone: the console proved it wrong.
 - **Janus's start file is `janus-crt0.o`, not `crt0.o`** (27-11-2026, #191). The toolchain's picolibc (since
   43bda08) installs its own `crt0.o` in `sh2eb-elf/lib`, where an install of Janus puts its start files, and the
   README says to install Janus into the toolchain's own folder: there Janus's replaced picolibc's, and a program
@@ -3193,8 +3218,14 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   two clobbers the product and the decoder writes a short command list. With #227's contention rule and an instant
   SCU DMA, Timer 0 fell in that window four times between frames 2300 and 3620; with the DMA's time (above) it falls
   there none, and the title at 3600, 3620 and 3800 is whole (225 commands at 3620, 652 at 3800; the issue's "about
-  489" is the run without the rule, another moment of the same animation). Timer 0's long path still lands inside the decoder about 576 times in that
-  stretch, so the race can come back with other timing, as it can on the console.
+  489" is the run without the rule, another moment of the same animation). Timer
+  0's long path still lands inside the decoder about 576 times in that stretch, so the race can come back with other
+  timing, as it can on the console.
+- **The picture edge to edge** (#261; Sebas, 29-11-2026: "no dejes margen de la pantalla con el output"): while a
+  game runs in a window, the window keeps the picture's 4:3, so the picture touches every edge, and the in-game bar
+  (play or pause, stop, development, full screen) floats over it and hides two seconds after the pointer stops.
+  Whole-multiple scaling is an option, not the default, since it leaves a border; "Stretch to fill" covers a wide
+  screen in full screen. None of it touches the frame hash (Virtua Fighter 2's 1,200 frames equal the headless's).
 
 ## Hardware on the bench
 
