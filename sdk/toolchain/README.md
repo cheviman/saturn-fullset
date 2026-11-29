@@ -72,6 +72,31 @@ toolchains for the three platforms are issue #19.
    It installs into `~/.local/x-tools/sh2eb-elf` (the configuration's `CT_PREFIX_DIR`), which is
    where `sdk/cmake/sh2eb-elf.cmake` looks by default. The source tarballs stay in `~/src`.
 
+4. `nosys.specs`, from the repository's root (below):
+
+   ```
+   cmake -P sdk/toolchain/nosys/install.cmake
+   ```
+
+## `nosys.specs`: what a program outside Janus asks for
+
+SaturnRingLib links with `-specs=nosys.specs` when its GCC is 14 (`saturnringlib/shared.mk`), newlib's
+stubs, and picolibc has no such file: gcc stops with "cannot read spec file 'nosys.specs'". And picolibc
+leaves `_exit` to the system: its `abort` and `raise` call it, Janus gives it, and a program that doesn't
+link Janus has none (#247). [`nosys/`](nosys/) carries both: `nosys.specs`, which adds
+`libnosys-saturn.a` to the link's group with libc and libgcc, as newlib's adds `-lnosys`, and that
+library, whose one member is `_exit` (`nosys/_exit.c`): the interrupt mask to 15 and a loop, as Janus's
+`_exit` does, so only NMI is taken after it (the SH7604 manual's facts are in the file).
+`docs/decisions.md` says why this way and why only `_exit`.
+
+`install.cmake` is CMake alone (no shell), so it runs as is on the three platforms, against the
+toolchain of the platform it runs on (SATURN_TOOLCHAIN, or where the configurations install it). It
+builds the library, installs it and the specs into `<toolchain>/sh2eb-elf/lib`, beside picolibc's
+`picolibc.specs`, and checks that a program reaching `_exit` only through `abort`, linked the way
+SaturnRingLib links (`-m2 -nostartfiles`, its entry, `-specs=nosys.specs`), links, and that the same
+link without the specs fails on `__exit` (the control). Janus's programs don't use either file: their
+binaries are the same with them installed (`docs/decisions.md`).
+
 ## Windows
 
 All measured on 18-11-2026 in WSL Ubuntu 24.04, crosstool-ng from the submodule, GCC 14.3.0,
@@ -144,7 +169,18 @@ binutils 2.44, gdb 16.3, mingw-w64 GCC 13.
    cp -rL ~/.local/x-tools/HOST-x86_64-w64-mingw32/sh2eb-elf /mnt/c/Users/<you>/.local/x-tools/sh2eb-elf
    ```
 
-7. The check it passed: hello built on Windows with only CMake and Ninja
+7. `nosys.specs`, on Windows, against the copied toolchain, from the repository's root (the native
+   CMake; the section above says what it installs):
+
+   ```
+   cmake -P sdk/toolchain/nosys/install.cmake
+   ```
+
+   It builds with the Windows-hosted gcc: crosstool-ng's WSL can't run it (binfmt_misc is off for the
+   build), and the step is the same command on the three platforms. The library came out the same
+   bytes from the Windows and the Linux toolchain (28-11-2026, #247).
+
+8. The check it passed: hello built on Windows with only CMake and Ninja
    (`cmake -S sdk -B build/sdk -G Ninja --toolchain cmake/sh2eb-elf.cmake -DSATURN_HOST_TOOLS=build/tools`)
    gives an A.BIN and IP.BIN identical byte for byte to Linux's, and passes sdk/tests/frame.mjs.
 

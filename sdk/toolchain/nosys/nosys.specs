@@ -1,0 +1,21 @@
+# Name:         nosys.specs
+# Description:  What a program outside Janus asks for by name (SaturnRingLib's link line, -specs=nosys.specs,
+#               saturnringlib/shared.mk) to get the system calls picolibc leaves to the system (#247).
+# Version:      0.1.0
+# Created:      28-11-2026
+# Modified:     28-11-2026
+# Author:       Sebastian Toyos
+#
+# newlib's nosys.specs puts its stub library (-lnosys) in the group with libc and libgcc; this one does the same
+# with libnosys-saturn.a, built from _exit.c beside it. Not -lnosys: picolibc installs an empty libnosys.a of its
+# own (empty-libs/meson.build, "for compatibility with existing build scripts"), and two installs of one file
+# overwrite each other, as Janus's crt0.o did picolibc's until #191. Of the stubs, the only one SaturnRingLib's 38
+# samples reach from their own code is _exit (docs/decisions.md, #247), from picolibc's abort and raise; what SGL's
+# libraries reach is measured on the spec side. Nothing else changes: the start files, the linker script and the
+# rest of the link are the program's.
+
+%rename link_gcc_c_sequence	nosys_link_gcc_c_sequence
+
+*link_gcc_c_sequence:
+%(nosys_link_gcc_c_sequence) --start-group %G %L -lnosys-saturn --end-group
+
