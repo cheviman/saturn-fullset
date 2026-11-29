@@ -1707,9 +1707,14 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     `//?` What `GFS_NameToId` does with one (cut, skipped, matched by its first 12) is not measured:
     `spec/sgl/cd.md` has no disc probe yet. The switch puts the long names on the disc; whether a program finds
     them through GFS is the spec side's measurement, and no SaturnRingLib sample asks for it.
-  - `//?` **The console:** the BIOS reads the primary volume to boot the root's first file (A.BIN, #195); a disc
-    whose directories hold records longer than Level 1's (identifiers up to 33 bytes) is not measured on it. The
-    disc `long_names` (`sdk/tests/long_names`) is built for a SAROO run: pending.
+  - **The console** (US Model 2, SAROO 0.9, the console's BIOS, 29-11-2026, one run of each disc, Sebas's photos):
+    the BIOS reads the primary volume to boot the root's first file (A.BIN, #195), and a disc whose directories
+    hold records longer than Level 1's (identifiers up to 33 bytes) boots. `long_names` (`sdk/tests/long_names`
+    0.1.0, 05a5a30) shows the six full names in the primary volume, each record pointing at its own file, both
+    names the sample opens found, the six `fopen` "ok" and "done"; its control `long_names_level1` shows the
+    Level 1 names (`OVERWORL.ASE`, `TESTGRAS.ASE`), "none" for `testgrass2.aseprite` (not on that disc) and the
+    rest as on the native. Screen for screen what the native gives. SAROO's CD reads take the place of the
+    console's CD block, so the console's own drive with a pressed disc is not measured.
   - **Janus's readers:** `cdfs_path_find` (`fopen`'s, #195) already took names of up to 255 bytes. libyaul's
     `cdfs_filelist` held 11 characters (`ISO_FILENAME_MAX_LENGTH`): a whole 8.3 name such as `COVEROFF.TGA` wrote
     its terminator past `name[]` (on the SH-2, big-endian, into the high byte of `starting_fad`, which a FAD below
