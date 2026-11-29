@@ -1,10 +1,11 @@
 /**
  *    Name:         sh2_cache_test.h
- *    Description:  The SH-2 cache test disc (#237, #242): its cases, the values X takes and where it leaves what the
- *                  slave read. The one source for main.c and sdk/tests/sh2_cache.py, which reads it.
- *    Version:      0.3.0
+ *    Description:  The SH-2 cache test disc (#237, #242, #243): its cases, its way read, the values X takes and
+ *                  where it leaves what the slave read. The one source for main.c and sdk/tests/sh2_cache.py, which
+ *                  reads it.
+ *    Version:      0.4.0
  *    Created:      27-11-2026
- *    Modified:     28-11-2026
+ *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -98,6 +99,32 @@
 // and AREA_OLD give the new value there; they are open on the emulators until #116, and this disc shows the
 // difference between the two counts and the CCR write's delay only on the console.
 
+// The way read (#243), a slave job of its own after the cases (SH2_CACHE_WAY_JOB). The slave purges its cache and
+// calls SH2_CACHE_WAY_LINES functions that sit SH2_CACHE_WAY_STRIDE bytes apart, so their instruction fetches load
+// four lines into the same entry, entry 0 (the entry is A9-A4: SH7604 hardware manual Figure 8.2, p.213): a fetch
+// loads a line on the console and on both emulators (#116). After a purge the ways are replaced in the order 3, 2,
+// 1, 0 (8.4.5, p.222), so way w holds line SH2_CACHE_WAY_LAST - w. Then cpu_cache_data_way_read reads each way, in
+// the order 1, 2, 3, 0, so each read selects a way other than the one selected before it (W1/W0 start at 0), and its
+// entry 0, the first read after the write of W1/W0, is the one a write not yet in effect would give from the way
+// before. The read is judged: every way's entry 0 valid and holding its line's tag, by Janus's
+// cpu_cache_data_line_t (Figure 8.11, p.226). It is open when no way holds any of the lines: the native has no
+// address array (#311). The probe after it, shown and not judged, writes W1/W0 and reads entry 0 on the next
+// instruction, in assembly, with no read-back, in the same order: //? whether that read gives the way just selected
+// or the one before is not measured; the console's run of 0.4.0 says. The control (SH2_CACHE_CONTROL) calls one
+// function fewer, so way 0 holds no line and the read must fail.
+#define SH2_CACHE_WAY_JOB		SH2_CACHE_CASES
+#define SH2_CACHE_WAYS			4
+#define SH2_CACHE_WAY_LAST		(SH2_CACHE_WAYS - 1)
+#define SH2_CACHE_WAY_LINES		SH2_CACHE_WAYS
+#define SH2_CACHE_WAY_STRIDE		1024
+// An entry as the address array gives it, for sh2_cache.py (main.c uses Janus's cpu_cache_data_line_t, and checks
+// that these are its bits): the tag, A28-A10, in bits 28-10, the valid bit in bit 2 (Figure 8.11, p.226).
+#define SH2_CACHE_TAG_SHIFT		10
+#define SH2_CACHE_TAG_MASK		0x0007FFFFUL
+#define SH2_CACHE_VALID_SHIFT		2
+// The line main.c and sh2_cache.py give a way whose entry 0 holds none of the lines (not in the record).
+#define SH2_CACHE_WAY_NONE		0xFFFFFFFFUL
+
 // The record, in VDP2 VRAM, which the emulator's --dump writes as vdp2-vram.bin: the last 512 bytes of bank B0, as
 // frt_perf's (dbgio's font and map are in bank B1). Offset from the start of VDP2 VRAM, as the dump is. Its 32-bit
 // words, big-endian as the SH-2 writes them:
@@ -107,13 +134,20 @@
 //	SH2_CACHE_W_OFF_CCR		the slave's CCR as OFF_READ's read-back gave it, CE cleared when the write landed
 //	SH2_CACHE_W_HELD		1 when NONE's second read was old and THROUGH's new, else 0
 //	SH2_CACHE_W_DONE		SH2_CACHE_DONE, written last: a record without it is a program that never got there
+//	SH2_CACHE_W_WAY_LINE + n	the address of the way read's line n (0.4.0)
+//	SH2_CACHE_W_WAY_READ + w	way w's entry 0 as cpu_cache_data_way_read gave it
+//	SH2_CACHE_W_WAY_NEXT + w	way w's entry 0 as the probe read it, on the instruction after W1/W0's write
+// The way read's words come after SH2_CACHE_W_DONE so that the cases' words stay where 0.3.0 had them.
 #define SH2_CACHE_RECORD_OFFSET		0x5FE00
 #define SH2_CACHE_W_FIRST		0
 #define SH2_CACHE_W_SLAVE_CCR		(SH2_CACHE_W_FIRST + 2 * SH2_CACHE_CASES)
 #define SH2_CACHE_W_OFF_CCR		(SH2_CACHE_W_SLAVE_CCR + 1)
 #define SH2_CACHE_W_HELD		(SH2_CACHE_W_OFF_CCR + 1)
 #define SH2_CACHE_W_DONE		(SH2_CACHE_W_HELD + 1)
-#define SH2_CACHE_RECORD_WORDS		(SH2_CACHE_W_DONE + 1)
+#define SH2_CACHE_W_WAY_LINE		(SH2_CACHE_W_DONE + 1)
+#define SH2_CACHE_W_WAY_READ		(SH2_CACHE_W_WAY_LINE + SH2_CACHE_WAY_LINES)
+#define SH2_CACHE_W_WAY_NEXT		(SH2_CACHE_W_WAY_READ + SH2_CACHE_WAYS)
+#define SH2_CACHE_RECORD_WORDS		(SH2_CACHE_W_WAY_NEXT + SH2_CACHE_WAYS)
 #define SH2_CACHE_DONE			0x53483243UL	/* "SH2C" */
 
 #endif /* !SH2_CACHE_TEST_H */

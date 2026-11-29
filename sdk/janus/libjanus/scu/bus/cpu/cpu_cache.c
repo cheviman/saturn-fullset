@@ -48,22 +48,36 @@ cpu_cache_area_purge(void *address, uint32_t len)
     }
 }
 
+// The manual's cache initialization: CE cleared, CP set with CE still cleared, CE set with CP still set (SH7604
+// hardware manual Figure 8.12, p.226). CCR is read back after CE is cleared, as the manual's own sequence that clears
+// CE does before it writes CP (3.2.5, p.57, "Dummy read"), so the purge is written with the cache already off
+// (8.5.5, p.229); and after CE is set, so the caller's next access already uses the purged cache (#242, #243). A
+// write to CCR is reported done before it lands, and a read of it waits until it has (7.11.2, pp.210-211).
+//? No read-back between CP's write and CE's, as Figure 8.12 has none: the two writes are taken to land in order.
+// On the console (28-11-2026, sh2_cache 0.1.0) the read two instructions after the last write already loaded a
+// line, without the read-back.
+//ok, 28-11-2026
 void __no_reorder __uncached_function
 cpu_cache_purge(void)
 {
     volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
 
-    uint8_t t0;
-    t0 = cpu_ioregs->ccr;
+    const uint8_t off = cpu_ioregs->ccr & (uint8_t)~CPU_CACHE_CCR_CE;
 
-    t0 &= ~0x01;
-    cpu_ioregs->ccr = t0; /* Disable cache */
-    t0 |= 0x10;
-    cpu_ioregs->ccr = t0; /* Purge cache */
-    t0 |= 0x01;
-    cpu_ioregs->ccr = t0; /* Enable cache */
+    cpu_ioregs->ccr = off; /* Disable cache */
+    cpu_cache_ccr_sync();
+    cpu_ioregs->ccr = off | CPU_CACHE_CCR_CP; /* Purge cache */
+    cpu_ioregs->ccr = off | CPU_CACHE_CCR_CP | CPU_CACHE_CCR_CE; /* Enable cache */
+    cpu_cache_ccr_sync();
 }
 
+// W1 and W0 choose the way the address array reads (SH7604 hardware manual 8.4.9, p.225), and CCR is read back after
+// they are written, so the first read, entry 0's, is of this way and not of the one selected before (7.11.2,
+// pp.210-211; #243): without it that read is the one most exposed to a write not yet in effect.
+//? 8.5.5 (p.229) asks for CCR to change with the cache off; W1/W0 are written with CE as the caller left it, as
+// libyaul did, since they select only the way the address array reads (8.2, p.214) and this function runs from the
+// cache-through area. sh2_cache's way read checks the way read on the console (#243).
+//ok, 28-11-2026
 void __uncached_function
 cpu_cache_data_way_read(uint8_t way, cpu_cache_data_way_t *data_way)
 {
@@ -73,10 +87,11 @@ cpu_cache_data_way_read(uint8_t way, cpu_cache_data_way_t *data_way)
     t0 = cpu_ioregs->ccr;
 
     /* Specify which way to read from */
-    t0 &= ~0xC0;
-    t0 |= (way & 3) << 6;
+    t0 &= (uint8_t)~CPU_CACHE_CCR_W_MASK;
+    t0 |= (uint8_t)(way << CPU_CACHE_CCR_W_SHIFT) & CPU_CACHE_CCR_W_MASK;
 
     cpu_ioregs->ccr = t0;
+    cpu_cache_ccr_sync();
 
     volatile uint32_t *cache_data_rw;
     cache_data_rw = (volatile uint32_t *)CPU_CACHE_ADDRESS_RW;
