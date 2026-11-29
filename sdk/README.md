@@ -13,7 +13,7 @@ come on top of this (the SDK milestone's issues).
 | `cmake/` | the toolchain file, libjanus's build in CMake, and `saturn_add_disc` |
 | `samples/` | the samples, each one with the `expected*.json` its frame is checked against |
 | `template/` | what `janus new` copies into a new project (`.in` files get the project's name, title and Janus's folder) |
-| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`saturn_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/`, `sprite_types/` and `modes/` its fades and windows, its scroll planes, its rotation planes, its sprites over planes and its display modes; `mm/`, `smpc/`, `vdp2/`, `sprite_vram/` and `plane_banks/` build parts of Janus on the PC and check them |
+| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`saturn_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/`, `sprite_types/` and `modes/` its fades and windows, its scroll planes, its rotation planes, its sprites over planes and its display modes; `cc_ratio/` a colour calculation ratio sweep for the console (#169); `mm/`, `smpc/`, `vdp2/`, `sprite_vram/` and `plane_banks/` build parts of Janus on the PC and check them |
 
 ## From nothing to a disc
 
@@ -816,6 +816,26 @@ boot. On the console, a photo of the screen is read against the native's frame.
 ```
 python3 sdk/tests/framecheck.py build/sdk/tests/sh2_exceptions/sh2_exceptions.cue sdk/tests/sh2_exceptions/expected.json
 python3 sdk/tests/framecheck.py build/sdk/tests/sh2_exceptions/sh2_exceptions_control.cue sdk/tests/sh2_exceptions/expected.json
+```
+
+### The colour calculation ratio, on the console
+
+[`tests/cc_ratio`](tests/cc_ratio) is a disc for the console (#169): which blend the VDP2 makes of each ratio
+register value. ST-058-R2's ratio table (pp. 243-244) reads n as top : second = (31 - n) : (n + 1) in 32nds; the
+native, as htmlsaturn and titan.c, as an 8-bit alpha of 255 - 8n with ratio 0 opaque. The two sit about 8 levels
+apart on every patch. The disc sweeps 0, 1, 15, 16, 30 and 31 on NBG0 to NBG2 (three ratios a page, two pages of
+600 frames, page + 1 white squares in the top left corner) and on the sprite (ratio registers 0 to 5), each patch
+the top image over the back screen in two rows, white over black and black over white, in colour RAM mode 2 so
+every top image is an exact 8-bit grey. NBG3 draws beside each patch, with no colour calculation, a strip of what
+each reading predicts: the manual's on the left, the native's on the right (`cc_ratio.h` lists the numbers), and a
+row of greys for the white balance. `cc_ratio.py` runs it on an emulator at a frame of each page and lists every
+patch against the readings; it judges no patch, and fails when a strip, a grey, the back screen or a page isn't
+what the program wrote. The control, `cc_ratio_control`, leaves every colour calculation off, and its patches must
+be the top image; on the native its sprite patches of row A fail (#316: palette sprites in mode 2 lose 3 bits):
+
+```
+py sdk/tests/cc_ratio/cc_ratio.py build/sdk/tests/cc_ratio/cc_ratio.cue
+py sdk/tests/cc_ratio/cc_ratio.py build/sdk/tests/cc_ratio/cc_ratio_control.cue --control
 ```
 
 ### Each SH-2's cache, and what the other CPU writes
