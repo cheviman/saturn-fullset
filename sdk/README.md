@@ -1124,7 +1124,8 @@ The check of full names, [`tests/long_names`](tests/long_names): a disc with `IS
 of SaturnRingLib's sample "VDP2 - RBG0 Rotation Parameters" by its names, whose program lists the folder through
 the primary volume with libjanus's `cdfs_filelist` (each record with the file it points at), finds there the names
 the sample opens through GFS and opens every file with `fopen`; the control is the same program on a Level 1 disc,
-where the long names are the 8.3 ones (#248). Each disc runs as its image and as its disc folder (`--full-names` for
+where the long names are the 8.3 ones (#248). The program also prints its version and the root's A.BIN and
+ABS.TXT sizes, so a photo of a console run says which build's disc ran. Each disc runs as its image and as its disc folder (`--full-names` for
 the full names one), and that folder without `--full-names` must be refused, as satdisc refuses it in Level 1:
 
 ```
