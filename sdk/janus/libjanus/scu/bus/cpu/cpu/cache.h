@@ -10,6 +10,8 @@
 
 #include <sys/cdefs.h>
 
+#include <assert.h>
+
 #include <cpu/map.h>
 
 __BEGIN_DECLS
@@ -53,13 +55,21 @@ __BEGIN_DECLS
 /// @brief The size of a cache line in bytes.
 #define CPU_CACHE_LINE_SIZE     16UL
 
-/// @brief Given the tag bits from @ref cpu_cache_data_line_t, convert to a
-/// physical address.
+/// @brief Where the tag starts in an address and in an address array entry, A10.
+#define CPU_CACHE_TAG_SHIFT      10U
+/// @brief The tag's 19 bits, A28-A10, once shifted down.
+#define CPU_CACHE_TAG_MASK       0x0007FFFFUL
+
+/// @brief The tag of an address, A28-A10, as the address array holds it in
+/// @ref cpu_cache_data_line_t's tag (SH7604 hardware manual Figure 8.2, p.213;
+/// Figure 8.11, p.226). libyaul said it converted a tag to an address, and
+/// shifted right without the mask (#310).
 ///
 /// @param x The 32-bit address value.
 ///
 /// @see cpu_cache_data_line_t
-#define CPU_CACHE_TAG_ADDRESS(x) ((uint32_t)(x) >> 10)
+#define CPU_CACHE_TAG_ADDRESS(x)                                               \
+    (((uint32_t)(x) >> CPU_CACHE_TAG_SHIFT) & CPU_CACHE_TAG_MASK)
 
 /// @brief Specify variable to be uncached.
 #define __uncached          __section(".uncached")
@@ -102,10 +112,15 @@ typedef enum cpu_cache_type {
     CPU_CACHE_TYPE_D = 0x04
 } cpu_cache_type_t;
 
-/// @brief Cache data line representing the data read from the cache.
+/// @brief One entry of the address array, as a read of it gives it: the tag,
+/// A28-A10, in bits 28-10, the LRU bits in 9-4 and the valid bit in 2 (SH7604
+/// hardware manual 8.4.9, Figure 8.11, p.226). GCC gives big-endian bit-fields
+/// from the most significant bit, so the fields are in the figure's order.
+/// libyaul's was a union, so every field started at bit 31 and it was 3 bytes
+/// long (#310).
 /// @see cpu_cache_data_way_t
 /// @see cpu_cache_data_way_read
-typedef union cpu_cache_data_line {
+typedef struct cpu_cache_data_line {
     unsigned int      :3;
     /// @brief Tag bits.
     unsigned int   tag:19;
@@ -115,14 +130,20 @@ typedef union cpu_cache_data_line {
     /// @brief Validity bit.
     unsigned int valid:1;
     unsigned int      :2;
-} __packed cpu_cache_data_line_t;
+} __packed __aligned(4) cpu_cache_data_line_t;
 
-/// @brief Cache data way.
+static_assert(sizeof(cpu_cache_data_line_t) == 4, "an address array entry is a longword (p.225)");
+
+/// @brief Cache data way: the address array of one way, one entry a line, as
+/// @ref cpu_cache_data_way_read writes it.
 /// @see cpu_cache_data_way_read
 typedef struct cpu_cache_data_way {
     /// @brief Data.
     cpu_cache_data_line_t data[CPU_CACHE_WAY_SIZE / CPU_CACHE_LINE_SIZE];
 } __aligned(4) cpu_cache_data_way_t;
+
+static_assert(sizeof(cpu_cache_data_way_t) == (CPU_CACHE_WAY_SIZE / CPU_CACHE_LINE_SIZE) * 4,
+  "cpu_cache_data_way_read writes one longword an entry");
 
 /// @brief CCR's cache enable bit, CE (SH7604 hardware manual 8.2, p.215).
 #define CPU_CACHE_CCR_CE        0x01U
