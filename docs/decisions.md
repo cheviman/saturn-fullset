@@ -1070,8 +1070,10 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   to RBG0 while RBG0 is displayed (p. 31, p. 149) and B0 and B1 while RBG1 is (p. 31), T4-T7 in hi-res and
   exclusive monitor modes (p. 31). A short count leaves the screen out of the frame, and so does Table
   5.2 (p. 130: NBG0 at 16 colours up to 1/4 or 256 colours up to 1/2 takes NBG2 off the screen, NBG1
-  NBG3). What the console shows instead is not in the manual and not measured (`//?`, the link's work):
-  the choice is to leave the screen out, because the image asked for cannot reach the chip and the
+  NBG3), and so do the colour counts p. 61 names (#176, 29-11-2026: NBG0 at 2048 or 32,768 colours takes
+  NBG2 off, at 16,770,000 NBG1 to NBG3; NBG1 at 2048 or 32,768 takes NBG3 off; one cause reported a
+  screen, NBG0's first). What the console shows instead is not in the manual and not measured (`//?`,
+  the link's work): the choice is to leave the screen out, because the image asked for cannot reach the chip and the
   emulator, as the SDK's judge, must not draw it anyway. Reported and drawn as before, since the
   manual does not say what they do: a reduction ZMCTL does not allow with those colours, a zoom past
   ZMCTL's range (p. 129), too few character reads in Table 3.4's range after a pattern name read, and a
