@@ -11,13 +11,15 @@ Author:       Sebastian Toyos
 The expected values are read from spec/sgl/system.md at run time, never copied into this script, because the
 spec is the reference (the clean room, docs/cleanroom.md).
 
-    py sdk/tests/sgl_system.py [reference] [--discs DIR] [--keep FOLDER] [--ip-bin FILE] [emulator options]
+    py sdk/tests/sgl_system.py [reference] [--discs DIR] [--keep FOLDER] [emulator options]
 
 What the BIOS left (#269) is two more discs' dumps: bios, a program with no start file that stops at its first
 instruction, and pre, the test's program stopped at main. libsgl's start clears nothing, so pre holds bios's bytes
 in every memory the judge compares; and the modes hold pre's in VDP1 VRAM and color RAM wherever slInitSystem
-doesn't write. Those bytes follow the IP the disc boots with (system.md, #260): with --ip-bin, the reference's
-IP.BIN (outside the repository), they must also hash as system.md gives them; with Janus's IP that is only shown.
+doesn't write; m224's whole VDP1 VRAM must hash as system.md gives it. Color RAM's BIOS bytes follow the
+IP the disc boots with (system.md, #260), and system.md's reference booted with SaturnRingLib's: its hash is only
+shown (the verdict compares both with Janus's IP, decisions.md). The start disc reads SR and GBR at main and a
+thread-local variable, against system.md's "What SGL's start does before main".
 """
 
 import argparse
@@ -371,6 +373,24 @@ def differing_runs(a, b, skip=()):
 VDP1_SGL_WRITES = ((0x00000, 0x00080), (0x7FF00, 0x80000))
 CRAM_SGL_WRITES = ((0x002, 0x020),)
 
+def start_registers(system_md_path):
+	"""SR and GBR at main as system.md gives them (\"What SGL's start does before main\")."""
+	text = Path(system_md_path).read_text(encoding="utf-8")
+	regs = {}
+	m = re.search(r"SR: [0-9A-F]{8} before, ([0-9A-F]{8}) at main", text)
+	if m:
+		regs["SR"] = int(m.group(1), 16)
+	m = re.search(r"GBR: [0-9A-F]{8} before, ([0-9A-F]{8}) at main", text)
+	if m:
+		regs["GBR"] = int(m.group(1), 16)
+	return regs
+
+
+# The start disc's probe (main.c, SGL_SYSTEM_START): SR, GBR, the thread-local variable and its address, four
+# big-endian words at VDP2 VRAM's last 16 bytes; the variable's initializer is main.c's TEST_TLS_VALUE.
+PROBE_OFFSET = 0x7FFF0
+PROBE_TLS_VALUE = 0x1234ABCD
+
 # The memories the judge compares (spec/README.md, "Asking for a verdict"), as the native's --dump names them.
 JUDGED = ("vdp1-vram.bin", "vdp2-vram.bin", "cram.bin", "sound-ram.bin")
 
@@ -380,8 +400,6 @@ def main():
 	parser.add_argument("reference", nargs="?", help="the reference build of the sdk (its CMakeCache.txt)")
 	parser.add_argument("--discs", metavar="DIR", help="take the discs from DIR and build nothing")
 	parser.add_argument("--keep", metavar="FOLDER", help="run in this folder and keep it")
-	parser.add_argument("--ip-bin", metavar="FILE", help="boot every disc with this IP.BIN, the reference's (#269); "
-		"then what the BIOS left must also hash as system.md gives it")
 	framecheck.add_emulator_args(parser)
 	args = parser.parse_args()
 
@@ -432,8 +450,6 @@ def main():
 			for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 				if entries.get(name):
 					configure.append(f"-D{name}={entries[name]}")
-			if args.ip_bin:
-				configure.append(f"-DSGL_SYSTEM_IP_BIN={Path(args.ip_bin).resolve().as_posix()}")
 
 			for cmd in (configure, [cmake, "--build", str(base / "build")]):
 				r = subprocess.run(cmd, capture_output=True, text=True)
@@ -493,13 +509,38 @@ def main():
 		else:
 			print(f"ok   vdp1-vram.bin: {non_zero} non-zero bytes at main")
 
-		# The SHA-256 system.md gives for the BIOS's bytes hold for a disc that boots with the reference's IP;
-		# with Janus's they differ (system.md, "SaturnRingLib's IP.BIN and Janus's IP"), so they only count with
-		# --ip-bin.
+		# What main sees (#269): SR and GBR as system.md gives them, and the thread-local block where GBR points, so
+		# the variable holds its initializer.
+		start_dump = dump("start")
+		if start_dump is None:
+			return 1
+		print("== the start's registers (start)")
+		vram = (start_dump / "vdp2-vram.bin").read_bytes()
+		words = [int.from_bytes(vram[PROBE_OFFSET + 4 * k:PROBE_OFFSET + 4 * k + 4], "big") for k in range(4)]
+		spec_regs = start_registers(system_md)
+		for k, name in ((0, "SR"), (1, "GBR")):
+			if name not in spec_regs:
+				print(f"FAIL: system.md gives no {name} at main")
+				return 1
+			if words[k] != spec_regs[name]:
+				failed += 1
+				print(f"DIFF {name} at main {words[k]:08X} where system.md has {spec_regs[name]:08X}")
+			else:
+				print(f"ok   {name} at main {words[k]:08X}")
+		if words[2] != PROBE_TLS_VALUE:
+			failed += 1
+			print(f"DIFF thread-local variable {words[2]:08X} where its initializer is {PROBE_TLS_VALUE:08X} "
+				f"(at {words[3]:08X}, GBR {words[1]:08X})")
+		else:
+			print(f"ok   thread-local variable {words[2]:08X} at {words[3]:08X}")
+
+		# The SHA-256 system.md gives for the BIOS's bytes: m224's VDP1 VRAM counts (measured equal, #269); color RAM's
+		# and pre224's follow the IP (system.md, "SaturnRingLib's IP.BIN and Janus's IP"), and system.md's reference
+		# booted with SaturnRingLib's, these discs with Janus's: only shown.
 		hashes = bios_hashes(system_md)
 		hashed = {}
 
-		def hash_check(label, data):
+		def hash_check(label, data, counts):
 			prefix = hashes.get(label)
 			if not prefix:
 				print(f"FAIL: system.md gives no SHA-256 for {label}")
@@ -508,13 +549,13 @@ def main():
 			if got.startswith(prefix):
 				print(f"ok   {label} SHA-256 {prefix}...")
 				return 0
-			if args.ip_bin:
+			if counts:
 				print(f"DIFF {label} SHA-256 {got[:16]}... where system.md has {prefix}...")
 				return 1
-			print(f"--   {label} SHA-256 {got[:16]}... where system.md has {prefix}... (Janus's IP: #260 says it differs)")
+			print(f"--   {label} SHA-256 {got[:16]}... where system.md has {prefix}... (the IP's: system.md's booted with SaturnRingLib's)")
 			return 0
 
-		failed += hash_check("vdp1-vram pre224", pre_vdp1)
+		failed += hash_check("vdp1-vram pre224", pre_vdp1, False)
 
 		for suffix, run_name in MODES:
 			expected = expected_state(system_md, map_h, run_name)
@@ -546,8 +587,8 @@ def main():
 				else:
 					print(f"ok   {part}, the BIOS's bytes")
 			if run_name == "m224":
-				failed += hash_check("vdp1-vram m224", vdp1)
-			failed += hash_check("cram m224", cram)
+				failed += hash_check("vdp1-vram m224", vdp1, True)
+			failed += hash_check("cram m224", cram, False)
 
 		if failed:
 			print(f"FAIL {failed} parts")

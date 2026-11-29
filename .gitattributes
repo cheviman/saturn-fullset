@@ -10,3 +10,4 @@
 *.wav binary
 *.bin binary
 *.o binary
+*.glb binary

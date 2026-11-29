@@ -4,9 +4,9 @@ Name:         sh2_cache.py
 Description:  Builds sdk/tests/sh2_cache and runs its disc on the emulator (#237, #242): in each case the slave reads
               X through its cache, the master changes X, and the slave reads it again after the case's step; this
               script checks each case's two reads against what the console must give.
-Version:      0.3.0
+Version:      0.3.1
 Created:      27-11-2026
-Modified:     28-11-2026
+Modified:     29-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (#237): the reference is the SH7604 hardware manual, not what an emulator gives: the cache
@@ -17,9 +17,9 @@ X's, gives the old value with libyaul's count (AREA_OLD, kept in the disc as the
 Janus's (AREA_PURGE).
 
 The cases whose old value needs the cache to hold X's line (NONE, OFF_NEXT and AREA_OLD) are judged only when the
-record shows it did (NONE old and THROUGH new) and are open otherwise: both emulators cache instruction fetches only
-(#116), so on them these three are open and the difference between the counts shows only on the console. The run
-exits 0 when no judged case failed, and says which are open.
+record shows it did (NONE old and THROUGH new) and are open otherwise: htmlsaturn caches instruction fetches only, so
+there these three are open and the difference between the counts doesn't show; the native's cache holds data since
+#116. The run exits 0 when no judged case failed, and says which are open.
 
 The CCR cases (#242): OFF_NEXT, OFF_NOPS and OFF_READ clear CCR's CE and read X on the next instruction, after NOPs,
 or after a read-back of CCR; ON_NEXT sets CE and reads X on the next instruction. They were probes in 0.2.0, and their
@@ -232,7 +232,7 @@ def main():
 		if failed:
 			print("FAILED: " + ", ".join(failed))
 			return 1
-		print("PASS" + (f" ({', '.join(opened)} open until #116)" if opened else ""))
+		print("PASS" + (f" ({', '.join(opened)} open: the cache held no data line, #116)" if opened else ""))
 		return 0
 	finally:
 		if not keep:

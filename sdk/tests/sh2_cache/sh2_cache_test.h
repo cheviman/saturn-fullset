@@ -2,9 +2,9 @@
  *    Name:         sh2_cache_test.h
  *    Description:  The SH-2 cache test disc (#237, #242): its cases, the values X takes and where it leaves what the
  *                  slave read. The one source for main.c and sdk/tests/sh2_cache.py, which reads it.
- *    Version:      0.3.0
+ *    Version:      0.3.1
  *    Created:      27-11-2026
- *    Modified:     28-11-2026
+ *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -94,9 +94,9 @@
 
 // The cases whose old value needs the cache to hold X's line (NONE, OFF_NEXT and AREA_OLD) are judged only when the
 // record shows that it did: NONE's second read old and THROUGH's new. Otherwise they are open, not failed.
-//? #116: both emulators cache instruction fetches only, so a data read always reaches memory and NONE, OFF_NEXT
-// and AREA_OLD give the new value there; they are open on the emulators until #116, and this disc shows the
-// difference between the two counts and the CCR write's delay only on the console.
+// htmlsaturn caches instruction fetches only, so a data read always reaches memory and NONE, OFF_NEXT and AREA_OLD
+// give the new value there: they are open on it. The native's cache holds data since #116 and gives what the
+// console gives.
 
 // The record, in VDP2 VRAM, which the emulator's --dump writes as vdp2-vram.bin: the last 512 bytes of bank B0, as
 // frt_perf's (dbgio's font and map are in bank B1). Offset from the start of VDP2 VRAM, as the dump is. Its 32-bit

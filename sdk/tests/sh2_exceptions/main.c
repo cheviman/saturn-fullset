@@ -5,9 +5,9 @@
  *                  judges each row against what the SH7604 hardware manual says, or the console where it
  *                  measured otherwise, and paints the back screen green when every judged row is as expected, red
  *                  when one is not.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      22-11-2026
- *    Modified:     23-11-2026
+ *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
  *
  *    0.2.0, after the console's first photo (US Model 2, SAROO 0.9; docs/decisions.md): case 40 hung the console, so
@@ -28,6 +28,17 @@
  *    - 52, run last: a MOV.B read at H'E0003000, where TAS.B hung the console (#164): does any access there hang, or
  *      only TAS.B? A console that hangs there shows "RUN 52>" on the summary line and nothing after.
  *    Page 3 shows rows 45-52 with their R6.
+ *
+ *    0.4.0 (#233): what a misaligned access reads and writes on the bus. The manual says only that "the data accessed
+ *    cannot be guaranteed" (2.2.2, p. 18) and shows aligned accesses alone (7.3, figures 7.2-7.4, p. 148), and the
+ *    address error is taken after the bus cycle (4.3.2, p. 72), so the cycle is made. Rows 53-82, not judged ('?'),
+ *    run before the TAS.B rows (39 on), so a console that hangs on those has drawn them. Each row fills one cache
+ *    line with a known pattern, makes one access (a longword write at 4n+1, 4n+2, 4n+3, a word write at 2n+1 and
+ *    2n+3, the same reads) and shows the line's middle 8 bytes after the handler returns, read through the
+ *    cache-through partition (what reached the memory), with R3 for a read. Three groups of ten: high work RAM
+ *    through the cache-through partition (53-62) and through the cacheable one with the cache on and the line
+ *    loaded first, so the access hits it (63-72), on page 4; low work RAM through the cache-through partition
+ *    (73-82), where #233 says the bus state controller splits a longword in two words, on page 5.
  *
  *    The same cases as emu/tests/sh2/exceptions.cpp, on the console: until the serial cable exists (#1-#3) the console
  *    answers on the screen, a photo of the TV is read, and the native emulator's --png of this disc is the other side.
@@ -101,7 +112,7 @@
 #define PAGE2_ROWS		11
 #define PAGE2_GROUP_COLS	11
 #define PAGE_FRAMES		480		// 8 s at 60 Hz: time to take each photo
-#define PAGE_COUNT		3
+#define PAGE_COUNT		5
 // Page 1 holds rows 01-44; page 3 the rest, one per line with its count after the entry, "NN*VV PPPPPPPP SSS DD CC".
 #define PAGE1_IDS		(2 * ROWS_PER_COLUMN)
 #define PAGE3_COUNT_COL		(LEFT_COL + ENTRY_COLS + 1)
@@ -127,10 +138,10 @@
 #endif
 #if SH2_EXC_CONTROL
 #define VEC_TRAPA_EXPECTED	(VEC_TRAPA + 1)
-#define TITLE			"SH7604 EXCEPTIONS #161 V3 CONTROL"
+#define TITLE			"SH7604 EXCEPTIONS #161 V4 CONTROL"
 #else
 #define VEC_TRAPA_EXPECTED	VEC_TRAPA
-#define TITLE			"SH7604 EXCEPTIONS #161 V3"
+#define TITLE			"SH7604 EXCEPTIONS #161 V4"
 #endif
 
 // The checksum's rotation: each word is XORed into the sum rotated left by 5.
@@ -167,9 +178,18 @@ extern void exc_vec6(void);
 extern void exc_vec9(void);
 extern void exc_vec10(void);
 extern void exc_vec32(void);
-extern volatile uint32_t exc_rec[6];
+extern volatile uint32_t exc_rec[7];
+extern void case_mis_lw(void);
+extern void case_mis_ww(void);
+extern void case_mis_lr(void);
+extern void case_mis_wr(void);
+extern volatile uint32_t exc_mis_args[2];
 
-#define REC_WORDS	6		// cases.sx's _exc_rec: vector, pc, sr, sp_drop, obs, count
+#define REC_WORDS	6		// cases.sx's _exc_rec: vector, pc, sr, sp_drop, obs, count, summed per row
+#define REC_RD		6		// and R3, a misaligned read's load (#233)
+#define REC_ALL_WORDS	7
+#define MIS_ARG_ADDR	0		// cases.sx's _exc_mis_args: the address the access is made at
+#define MIS_ARG_VALUE	1		// and the value written
 
 // The vector table the cases run with (VBR a multiple of four, 4.8.2, p. 76): a copy of the one in force, with
 // cases.sx's handlers in the five vectors the cases take. Referenced from cases.sx only.
@@ -275,6 +295,227 @@ _screen_flush(void)
 	dbgio_flush();
 	vdp2_sync();
 	vdp2_sync_wait();
+}
+
+// #233's rows (see the header). Each is one cache line (CPU_CACHE_LINE_SIZE, 16 bytes) filled with
+// MIS_PATTERN_FIRST, +1, ...; the access aims at the longword MIS_TARGET bytes in, so the 8 bytes shown from there
+// hold both an access aligned down (MIS_TARGET..+3, Mednafen's rule) and one made at the address as given (up to
+// MIS_TARGET + 3 + 3, the native's), and the 4 bytes on each side are the guard: 'G' when one changed.
+#define MIS_SPAN		CPU_CACHE_LINE_SIZE
+#define MIS_TARGET		4
+#define MIS_SHOWN		8
+#define MIS_PATTERN_FIRST	0x80
+#define MIS_LONG_VALUE		0xC1C2C3C4UL	// what a longword write writes: no byte of the pattern
+#define MIS_WORD_VALUE		0x0000D1D2UL	// and a word write, its low 16 bits (MOV.W Rm,@Rn)
+// The partition bits A31-A29 (table 8.2, p. 216), cleared to get an address's cacheable twin.
+#define MIS_PARTITION_MASK	0xE0000000UL
+// Where low work RAM's rows go: any line of the MB would do, nothing of Janus or this program uses low work RAM
+// (lwram.h), and the BIOS's work area is in high work RAM.
+#define MIS_LOW_OFFSET		0x00080000UL
+#define MIS_FIRST_ID		53
+// They run right before this row, the first TAS.B: what follows may hang the console or write the cache's arrays.
+#define MIS_RUN_BEFORE		39
+#define MIS_PAGE_LOW		5
+#define MIS_LEGEND_ROW		23	// two lines, 23 and 24: row 25 stays empty for expected.json
+#define MIS_HEADER_PAIRS	(MIS_SHOWN / 2)
+
+// The groups, in the order they run and are numbered.
+#define MIS_HIGH_THROUGH	0	// high work RAM through the cache-through partition
+#define MIS_HIGH_CACHED		1	// high work RAM through the cacheable partition, cache on, the line loaded
+#define MIS_LOW_THROUGH		2	// low work RAM through the cache-through partition
+#define MIS_REGIONS		3
+
+static const char * const _mis_region_names[MIS_REGIONS] = {"HT", "HC", "LT"};
+
+// The accesses, cases.sx's _case_mis_*.
+#define MIS_LONG_WRITE		0
+#define MIS_WORD_WRITE		1
+#define MIS_LONG_READ		2
+#define MIS_WORD_READ		3
+
+static void (* const _mis_entries[])(void) = {case_mis_lw, case_mis_ww, case_mis_lr, case_mis_wr};
+
+typedef struct {
+	uint8_t kind;
+	uint8_t offset;		// from the longword at MIS_TARGET
+	char name[4];		// the label: L(ongword) or W(ord), W(rite) or R(ead), the offset
+} mis_op_t;
+
+static const mis_op_t _mis_ops[] = {
+	{MIS_LONG_WRITE, 1, "LW1"}, {MIS_LONG_WRITE, 2, "LW2"}, {MIS_LONG_WRITE, 3, "LW3"},
+	{MIS_WORD_WRITE, 1, "WW1"}, {MIS_WORD_WRITE, 3, "WW3"},
+	{MIS_LONG_READ, 1, "LR1"}, {MIS_LONG_READ, 2, "LR2"}, {MIS_LONG_READ, 3, "LR3"},
+	{MIS_WORD_READ, 1, "WR1"}, {MIS_WORD_READ, 3, "WR3"},
+};
+
+#define MIS_OPS		(sizeof(_mis_ops) / sizeof(_mis_ops[0]))
+#define MIS_ROWS	(MIS_REGIONS * MIS_OPS)
+
+typedef struct {
+	uint32_t vector;
+	uint32_t count;		// R6, as the other rows'
+	uint32_t rd;		// R3: what a read loaded (cases.sx's MIS_RD_UNSET if nothing)
+	uint8_t mem[MIS_SPAN];	// the line through the cache-through partition after the handler returned
+	char flag;		// ' ', 'G' a guard byte changed, 'C' the cacheable read differs from memory, 'B' both
+} mis_result_t;
+
+static mis_result_t _mis_results[MIS_ROWS];
+static uint8_t _mis_high[MIS_SPAN] __aligned(MIS_SPAN);
+static uint8_t _mis_ccr;	// CCR while the cached group runs, shown on pages 4 and 5
+
+static uint32_t
+_mis_base(uint32_t region)
+{
+	if (region == MIS_LOW_THROUGH) {
+		return LWRAM_UNCACHED(MIS_LOW_OFFSET);
+	}
+
+	const uint32_t cached = (uint32_t)_mis_high & ~MIS_PARTITION_MASK;
+
+	return (region == MIS_HIGH_CACHED) ? cached : (cached | CPU_CACHE_THROUGH);
+}
+
+static void
+_mis_run(uint32_t m)
+{
+	volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
+	const uint32_t region = m / MIS_OPS;
+	const mis_op_t * const op = &_mis_ops[m % MIS_OPS];
+	const uint32_t base = _mis_base(region);
+	volatile uint8_t * const mem = (volatile uint8_t *)((base & ~MIS_PARTITION_MASK) | CPU_CACHE_THROUGH);
+	volatile uint8_t * const seen = (volatile uint8_t *)base;
+	mis_result_t * const r = &_mis_results[m];
+	const uint8_t ccr = cpu_ioregs->ccr;
+	bool guard = false;
+	bool cache = false;
+
+	for (uint32_t i = 0; i < MIS_SPAN; i++) {
+		mem[i] = MIS_PATTERN_FIRST + i;
+	}
+
+	cpu_cache_purge();
+
+	if (region == MIS_HIGH_CACHED) {
+		cpu_cache_enable();
+		_mis_ccr = cpu_ioregs->ccr;
+
+		// The line in the cache before the access, so a write hits it (the cache is write-through: a write
+		// that misses goes to memory alone, as the cache-through group's).
+		for (uint32_t i = 0; i < MIS_SPAN; i += sizeof(uint32_t)) {
+			(void)*(volatile uint32_t *)(base + i);
+		}
+	}
+
+	exc_mis_args[MIS_ARG_ADDR] = base + MIS_TARGET + op->offset;
+	exc_mis_args[MIS_ARG_VALUE] = (op->kind == MIS_WORD_WRITE) ? MIS_WORD_VALUE : MIS_LONG_VALUE;
+
+	for (uint32_t w = 0; w < REC_ALL_WORDS; w++) {
+		exc_rec[w] = 0;
+	}
+
+	exc_run(_mis_entries[op->kind]);
+
+	r->vector = exc_rec[0];
+	r->count = exc_rec[5];
+	r->rd = exc_rec[REC_RD];
+
+	for (uint32_t i = 0; i < MIS_SPAN; i++) {
+		r->mem[i] = mem[i];
+
+		if ((i < MIS_TARGET || i >= MIS_TARGET + MIS_SHOWN) && r->mem[i] != (uint8_t)(MIS_PATTERN_FIRST + i)) {
+			guard = true;
+		}
+
+		if (region == MIS_HIGH_CACHED && seen[i] != r->mem[i]) {
+			cache = true;
+		}
+	}
+
+	r->flag = guard ? (cache ? 'B' : 'G') : (cache ? 'C' : ' ');
+
+	cpu_cache_purge();
+	cpu_ioregs->ccr = ccr;
+	cpu_cache_ccr_sync();
+}
+
+// "NN?AT OP  VV BBBBBBBBBBBBBBBB F RRRRRRRR CC": row, '?' (not judged), group, access, vector, the 8 bytes from
+// MIS_TARGET, the flag, R3 for a read, R6.
+static void
+_mis_print(uint32_t m)
+{
+	const uint32_t region = m / MIS_OPS;
+	const mis_op_t * const op = &_mis_ops[m % MIS_OPS];
+	const mis_result_t * const r = &_mis_results[m];
+	const uint32_t line = (region == MIS_LOW_THROUGH) ? (m % MIS_OPS) : m;
+
+	dbgio_printf("\x1b[%u;%uH%02u?%s %s ", (unsigned int)(FIRST_ROW + line), LEFT_COL,
+	    (unsigned int)(MIS_FIRST_ID + m), _mis_region_names[region], op->name);
+
+	if (r->vector == VEC_NONE) {
+		dbgio_puts("--");
+	} else {
+		dbgio_printf("%02lX", (unsigned long)(r->vector & 0xFFUL));
+	}
+
+	dbgio_puts(" ");
+
+	for (uint32_t i = MIS_TARGET; i < MIS_TARGET + MIS_SHOWN; i++) {
+		dbgio_printf("%02X", (unsigned int)r->mem[i]);
+	}
+
+	dbgio_printf(" %c ", r->flag);
+
+	if (op->kind == MIS_LONG_READ || op->kind == MIS_WORD_READ) {
+		dbgio_printf("%08lX", (unsigned long)r->rd);
+	} else {
+		dbgio_puts("--------");
+	}
+
+	dbgio_printf(" %02lX", (unsigned long)(r->count & 0xFFUL));
+}
+
+// Page 4: the high work RAM groups; page 5: low work RAM's. Both with the header and the legend.
+static void
+_mis_page_draw(uint32_t page)
+{
+	dbgio_printf("\x1b[%u;%uHNN AT OP  VV ", HEADER_ROW, LEFT_COL);
+
+	for (uint32_t i = 0; i < MIS_HEADER_PAIRS; i++) {
+		dbgio_printf("+%X  ", (unsigned int)(MIS_TARGET + 2 * i));
+	}
+
+	dbgio_puts(" F RD       R6");
+
+	for (uint32_t m = 0; m < MIS_ROWS; m++) {
+		const uint32_t region = m / MIS_OPS;
+
+		if ((region == MIS_LOW_THROUGH) == (page == MIS_PAGE_LOW)) {
+			_mis_print(m);
+		}
+	}
+
+	dbgio_printf("\x1b[%u;%uHPATTERN %02X-%02X, L %08lX, W %04lX, CCR %02X", MIS_LEGEND_ROW, LEFT_COL,
+	    MIS_PATTERN_FIRST, (unsigned int)(MIS_PATTERN_FIRST + MIS_SPAN - 1), (unsigned long)MIS_LONG_VALUE,
+	    (unsigned long)MIS_WORD_VALUE, (unsigned int)_mis_ccr);
+	dbgio_printf("\x1b[%u;%uHF: G +0-%X OR +%X-%X CHANGED, C CACHE DIFFERS", MIS_LEGEND_ROW + 1, LEFT_COL,
+	    MIS_TARGET - 1, MIS_TARGET + MIS_SHOWN, (unsigned int)(MIS_SPAN - 1));
+}
+
+// The rows of #233, each announced on the summary line first, as page 3's.
+static void
+_mis_run_all(void)
+{
+	for (uint32_t m = 0; m < MIS_ROWS; m++) {
+		dbgio_printf("\x1b[%u;%uHRUN %02u>", SUMMARY_ROW, LEFT_COL, (unsigned int)(MIS_FIRST_ID + m));
+		_screen_flush();
+		_mis_run(m);
+	}
+}
+
+static uint32_t
+_sum_fold(uint32_t sum, uint32_t word)
+{
+	return ((sum << SUM_ROTATE) | (sum >> (32 - SUM_ROTATE))) ^ word;
 }
 
 // A row's place: rows 01-44 on page 1, two columns; the rest on page 3, one column.
@@ -484,8 +725,10 @@ _page_draw(uint32_t page, uint32_t ok, uint32_t bad, uint32_t open, uint32_t sum
 		_page1_draw();
 	} else if (page == 2) {
 		_page2_draw();
-	} else {
+	} else if (page == 3) {
 		_page3_draw();
+	} else {
+		_mis_page_draw(page);
 	}
 
 	dbgio_printf("\x1b[%u;%uHEXPECTED OK %02lu BAD %02lu OPEN %02lu  DONE", SUMMARY_ROW, LEFT_COL,
@@ -521,6 +764,11 @@ main(void)
 		uint16_t row;
 		uint16_t col;
 
+		if (c->id == MIS_RUN_BEFORE) {
+			_mis_run_all();
+			open += MIS_ROWS;
+		}
+
 		// A console that hangs shows the case it hung on: its row on page 1, or, for the rows of page 3, which is
 		// not on the screen while the cases run, the summary line.
 		if (c->id > PAGE1_IDS) {
@@ -546,7 +794,7 @@ main(void)
 				_dmac_clear(dmaor);
 			}
 
-			for (uint32_t w = 0; w < REC_WORDS; w++) {
+			for (uint32_t w = 0; w < REC_ALL_WORDS; w++) {
 				exc_rec[w] = 0;
 			}
 
@@ -593,8 +841,23 @@ main(void)
 		};
 
 		for (uint32_t w = 0; w < REC_WORDS; w++) {
-			sum = ((sum << SUM_ROTATE) | (sum >> (32 - SUM_ROTATE))) ^ words[w];
+			sum = _sum_fold(sum, words[w]);
 		}
+	}
+
+	for (uint32_t m = 0; m < MIS_ROWS; m++) {
+		const mis_result_t * const r = &_mis_results[m];
+
+		sum = _sum_fold(sum, r->vector);
+		sum = _sum_fold(sum, r->count);
+		sum = _sum_fold(sum, r->rd);
+
+		for (uint32_t i = 0; i < MIS_SPAN; i += sizeof(uint32_t)) {
+			sum = _sum_fold(sum, ((uint32_t)r->mem[i] << 24) | ((uint32_t)r->mem[i + 1] << 16) |
+			    ((uint32_t)r->mem[i + 2] << 8) | r->mem[i + 3]);
+		}
+
+		sum = _sum_fold(sum, (uint32_t)r->flag);
 	}
 
 	vdp2_scrn_back_color_set(BACK_COLOR_ADDR, (bad == 0) ? COLOR_PASS : COLOR_FAIL);

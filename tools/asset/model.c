@@ -3,13 +3,14 @@
  *    Description:  satasset's mesh format (#85): a Wavefront OBJ model, coloured by the materials of its MTL
  *                  files, into the mesh libmic3d draws: its points, polygons, one attribute a polygon and, when
  *                  the model has them, a normal a point; a face whose material has a picture (map_Kd) is
- *                  drawn with a VDP1 character cut from it (#140).
- *    Version:      0.2.0
+ *                  drawn with a VDP1 character cut from it (#140). A glTF 2.0 model (.gltf or .glb, #141)
+ *                  goes into the same mesh through gltf.c.
+ *    Version:      0.3.0
  *    Created:      21-11-2026
- *    Modified:     21-11-2026
+ *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
  *
- *    Usage: satasset mesh <input.obj> <output.c> <output.h> <symbol> [--depfile <path>]
+ *    Usage: satasset mesh <input.obj|input.gltf|input.glb> <output.c> <output.h> <symbol> [--depfile <path>]
  *           --depfile writes the files the conversion read (the OBJ, its MTL files and their pictures) as a
  *           make rule for
  *           <output.c>, so the build converts again when a material changes (saturn_add_asset).
@@ -63,8 +64,16 @@
  *                                               the characters to VDP1 VRAM and adds TEXTURE_VRAM_INDEX of
  *                                               where it put them before tlist_set.
  *
- *    Written from the statements above, as the OBJ and MTL files of the modelling tools write them; no other
- *    converter's code was read.
+ *    A glTF 2.0 model (#141, gltf.c reads it): the triangles of its default scene, each corner's position and
+ *    normal turned by its node's matrix, each triangle a face with corner D repeating C, as an OBJ triangle.
+ *    A point is a distinct position and normal, by value, in the order the faces first use them: what an OBJ
+ *    export of the same model gives, one v a position and one vn a normal, so the two make the same mesh. A
+ *    material's baseColorFactor is its colour as an OBJ's Kd is, through the same 8 bits; a material with a
+ *    baseColorTexture is refused, since glTF holds triangles only and the VDP1 draws a character on a quad
+ *    (#140's rule for a textured triangle).
+ *
+ *    Written from the statements above, as the OBJ and MTL files of the modelling tools write them, and from
+ *    the Khronos glTF 2.0 specification; no other converter's code was read.
  */
 
 #include <math.h>
@@ -73,6 +82,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "gltf.h"
 #include "model.h"
 #include "pixel.h"
 #include "stb_image.h"
@@ -648,6 +658,19 @@ parse_face(Model *m, const Where *at, char **tokens, int count, int material)
 	return 0;
 }
 
+// Red, green and blue, each 0..1, into the polygon's RGB code: an OBJ's Kd and a glTF's baseColorFactor alike.
+static uint16_t
+color_word(const double *rgb)
+{
+	static const int shifts[3] = { MESH_RED_SHIFT, MESH_GREEN_SHIFT, MESH_BLUE_SHIFT };
+	uint16_t word = MESH_RGB_MSB;
+	for (int i = 0; i < 3; i++) {
+		int channel = (int)floor(rgb[i] * MESH_CHANNEL_MAX + 0.5);
+		word |= (uint16_t)((channel >> MESH_CHANNEL_DROP) << shifts[i]);
+	}
+	return word;
+}
+
 // A material's Kd into the polygon's RGB code.
 static int
 parse_color(const Where *at, char **tokens, int count, uint16_t *color)
@@ -655,20 +678,16 @@ parse_color(const Where *at, char **tokens, int count, uint16_t *color)
 	if (count != 4) {
 		return fail(at, "Kd is three numbers");
 	}
-	static const int shifts[3] = { MESH_RED_SHIFT, MESH_GREEN_SHIFT, MESH_BLUE_SHIFT };
-	uint16_t word = MESH_RGB_MSB;
+	double rgb[3];
 	for (int i = 0; i < 3; i++) {
-		double c;
-		if (parse_number(tokens[1 + i], &c)) {
+		if (parse_number(tokens[1 + i], &rgb[i])) {
 			return fail(at, "not a number");
 		}
-		if (c < 0.0 || c > 1.0) {
+		if (rgb[i] < 0.0 || rgb[i] > 1.0) {
 			return fail(at, "a Kd channel is 0 to 1");
 		}
-		int channel = (int)floor(c * MESH_CHANNEL_MAX + 0.5);
-		word |= (uint16_t)((channel >> MESH_CHANNEL_DROP) << shifts[i]);
 	}
-	*color = word;
+	*color = color_word(rgb);
 	return 0;
 }
 
@@ -893,6 +912,99 @@ read_obj(Model *m, const char *path)
 		failed = 1;
 	}
 	return failed;
+}
+
+// The index of a vector in list (a model's v or vn): the one with the same three doubles, or a new one after the
+// last; count and cap are the list's. A linear search: a model satasset takes has at most 65536 points.
+static int
+vec3_of(Vec3 **list, int *count, int *cap, const double *xyz)
+{
+	for (int i = 0; i < *count; i++) {
+		const Vec3 *e = &(*list)[i];
+		if (e->x == xyz[0] && e->y == xyz[1] && e->z == xyz[2]) {
+			return i;
+		}
+	}
+	grow((void **)list, cap, *count, sizeof(Vec3));
+	Vec3 *e = &(*list)[*count];
+	e->x = xyz[0];
+	e->y = xyz[1];
+	e->z = xyz[2];
+	return (*count)++;
+}
+
+// A glTF model (#141): gltf.c's triangles into the points and faces an OBJ's give. Each corner's position is a
+// v and its normal a vn, each by value, so a point is a distinct (position, normal) as an OBJ export's (v, vn)
+// is; corner D repeats C, as parse_face does for an OBJ triangle.
+static int
+read_gltf(Model *m, const char *path)
+{
+	Gltf g;
+	int failed = gltf_read(path, &g);
+	for (int i = 0; i < g.dep_count; i++) {
+		add_dep(m, g.deps[i]);
+	}
+	for (int i = 0; !failed && i < g.material_count; i++) {
+		if (g.materials[i].textured) {
+			fprintf(stderr, "satasset: %s: material %d (%s) has a baseColorTexture: glTF holds triangles, and the VDP1 draws a character on a quad, which squashes it onto a triangle\n",
+				path, i, g.materials[i].name);
+			failed = 1;
+		}
+	}
+	m->normals = g.normals;
+	Where at = { path, 0 };
+	for (int t = 0; !failed && t < g.triangle_count; t++) {
+		const GltfTriangle *tri = &g.triangles[t];
+		grow((void **)&m->faces, &m->face_cap, m->face_count, sizeof(Face));
+		Face *face = &m->faces[m->face_count];
+		for (int k = 0; !failed && k < MESH_TRIANGLE; k++) {
+			int v = vec3_of(&m->v, &m->v_count, &m->v_cap, tri->corners[k].pos);
+			int vn = g.normals ? vec3_of(&m->vn, &m->vn_count, &m->vn_cap, tri->corners[k].normal) : -1;
+			// first holds a point a vertex, -1 none: as read_obj keeps it beside each v.
+			while (m->first_cap < m->v_count) {
+				int old = m->first_cap;
+				grow((void **)&m->first, &m->first_cap, old, sizeof(int));
+				for (int i = old; i < m->first_cap; i++) {
+					m->first[i] = -1;
+				}
+			}
+			int p = point_of(m, v, vn);
+			if (p >= MESH_POINTS_MAX) {
+				failed = fail(&at, "more points than polygon_t's 16-bit indices reach");
+			}
+			face->corners[k] = (uint16_t)p;
+		}
+		face->corners[3] = face->corners[2];
+		face->ctrl = MESH_CTRL;
+		face->pmod = MESH_PMOD;
+		face->colr = tri->material >= 0 ? color_word(g.materials[tri->material].rgb) : MESH_DEFAULT_COLOR;
+		face->textured = 0;
+		face->slot = 0;
+		m->face_count++;
+	}
+	gltf_free(&g);
+	return failed;
+}
+
+// Whether the input is glTF, by its name: .gltf and .glb in any case; anything else is read as OBJ.
+static int
+is_gltf(const char *path)
+{
+	static const char *const extensions[] = { ".gltf", ".glb" };
+	size_t n = strlen(path);
+	for (size_t e = 0; e < sizeof(extensions) / sizeof(extensions[0]); e++) {
+		size_t k = strlen(extensions[e]);
+		int same = n >= k;
+		for (size_t i = 0; same && i < k; i++) {
+			char c = path[n - k + i];
+			c = (char)((c >= 'A' && c <= 'Z') ? c - 'A' + 'a' : c);
+			same = c == extensions[e][i];
+		}
+		if (same) {
+			return 1;
+		}
+	}
+	return 0;
 }
 
 // A coordinate into fix16, rounded to the nearest step, halves away from zero; 1 when fix16 cannot hold it.
@@ -1204,7 +1316,7 @@ model_main(int argc, char **argv)
 			depfile = argv[++i];
 		} else {
 			fprintf(stderr, "satasset: '%s' is not an option of %s\n", argv[i], MODEL_FORMAT);
-			fprintf(stderr, "usage: satasset %s <input.obj> <output.c> <output.h> <symbol> [--depfile <path>]\n", MODEL_FORMAT);
+			fprintf(stderr, "usage: satasset %s <input.obj|input.gltf|input.glb> <output.c> <output.h> <symbol> [--depfile <path>]\n", MODEL_FORMAT);
 			return 2;
 		}
 	}
@@ -1219,7 +1331,7 @@ model_main(int argc, char **argv)
 	Model m;
 	memset(&m, 0, sizeof(m));
 	m.normals = -1;
-	int failed = read_obj(&m, input);
+	int failed = is_gltf(input) ? read_gltf(&m, input) : read_obj(&m, input);
 	int32_t *points = NULL;
 	int32_t *normals = NULL;
 	if (!failed) {

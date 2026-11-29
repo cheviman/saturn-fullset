@@ -1,8 +1,8 @@
 # Name:         libjanus.cmake
 # Description:  Builds libjanus with CMake alone, as its GNU make build does, and stages it as libjanus installs itself.
-# Version:      0.2.0
+# Version:      0.1.1
 # Created:      17-11-2026
-# Modified:     29-11-2026
+# Modified:     27-11-2026
 # Author:       Sebastian Toyos
 
 if(NOT LIBJANUS_DIR)
@@ -233,19 +233,14 @@ function(_janus_optional_library project)
 	endforeach()
 	_libjanus_stage_headers("${_dir}" "${LIBJANUS_INSTALL_HEADER_FILES}")
 	add_dependencies(janus_stage janus_${_name})
-
-	# A library's own start files, specs and link scripts, staged where libjanus's are, since the specs that
-	# name them look there (-B and -L the stage's lib/): libsgl's start in place of Janus's (#269). Built and
-	# copied as libjanus's support objects are, above.
+	# A library's own start files and specs (#269: libsgl's sgl-crt0 and sgl-main.specs), staged as libjanus's
+	# are: each object by its stem in lib/, each specs file in lib/, where gcc's -B finds them.
 	if(LIBJANUS_SUPPORT_SRCS)
 		list(TRANSFORM LIBJANUS_SUPPORT_SRCS PREPEND "${_dir}/" OUTPUT_VARIABLE _support)
-		set(_support_outputs "")
 		foreach(_src IN LISTS _support)
 			if(_src MATCHES "\\.sx$")
 				set_source_files_properties("${_src}" PROPERTIES LANGUAGE ASM)
 			endif()
-			get_filename_component(_stem "${_src}" NAME_WE)
-			list(APPEND _support_outputs "${SATURN_JANUS_STAGE}/lib/${_stem}.o")
 		endforeach()
 		add_library(janus_${_name}_support OBJECT ${_support})
 		_libjanus_flags(janus_${_name}_support)
@@ -253,8 +248,13 @@ function(_janus_optional_library project)
 		foreach(_inc IN LISTS _libjanus_include_dirs)
 			target_include_directories(janus_${_name}_support PRIVATE "${_libjanus_src_root}/${_inc}")
 		endforeach()
+		set(_outputs "")
+		foreach(_src IN LISTS _support)
+			get_filename_component(_stem "${_src}" NAME_WE)
+			list(APPEND _outputs "${SATURN_JANUS_STAGE}/lib/${_stem}.o")
+		endforeach()
 		add_custom_command(
-			OUTPUT ${_support_outputs}
+			OUTPUT ${_outputs}
 			COMMAND "${CMAKE_COMMAND}"
 				"-DOBJECTS=$<TARGET_OBJECTS:janus_${_name}_support>"
 				"-DDEST=${SATURN_JANUS_STAGE}/lib"
@@ -262,14 +262,9 @@ function(_janus_optional_library project)
 			DEPENDS $<TARGET_OBJECTS:janus_${_name}_support>
 			VERBATIM
 		)
-		add_custom_target(janus_${_name}_stage DEPENDS ${_support_outputs})
-		add_dependencies(janus_stage janus_${_name}_stage)
+		add_custom_target(janus_${_name}_stage DEPENDS ${_outputs})
+		add_dependencies(janus_${_name} janus_${_name}_stage)
 	endif()
-	foreach(_script IN LISTS LIBJANUS_LDSCRIPTS)
-		get_filename_component(_script_name "${_script}" NAME)
-		file(COPY_FILE "${_dir}/${_script}" "${SATURN_JANUS_STAGE}/lib/ldscripts/${_script_name}" ONLY_IF_DIFFERENT)
-		set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_dir}/${_script}")
-	endforeach()
 	foreach(_spec IN LISTS LIBJANUS_SPECS)
 		get_filename_component(_spec_name "${_spec}" NAME)
 		file(COPY_FILE "${_dir}/${_spec}" "${SATURN_JANUS_STAGE}/lib/${_spec_name}" ONLY_IF_DIFFERENT)

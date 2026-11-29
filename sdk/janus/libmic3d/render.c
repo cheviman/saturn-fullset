@@ -1159,7 +1159,9 @@ _clip_corners_load(uint32_t polygon_index, clip_corner_t *corners)
          * reads a word at a time (VDP1 User's Manual ST-013-R3, §2.1 Address
          * Map, page 19), after gst_put's transfer, if one is running */
         /*? A read while the VDP1 draws waits for its turn at VRAM (same
-         *? page); what that costs a cut face is #114's to measure */
+         *? page). A whole cut costs about 140 to 180 us more than the face
+         *? drawn whole on the native (docs/decisions.md, #112); the read's
+         *? own part of it is not split out */
         gst_put_wait();
 
         table = (const volatile uint16_t *)(gst->vram_base +

@@ -5,6 +5,7 @@
  * Israel Jacquez <mrkotfw@gmail.com>
  */
 
+#include <stdbool.h>
 #include <cpu/dmac.h>
 
 #include <vdp2/cram.h>
@@ -12,11 +13,14 @@
 #include "vdp-internal.h"
 
 void
-__vdp2_cram_init(void)
+__vdp2_cram_init(bool clear)
 {
     vdp2_cram_mode_set(1);
 
-    cpu_dmac_memset(0, (void *)VDP2_CRAM(0x0000), 0x00000000, VDP2_CRAM_SIZE);
+    /* __vdp_init_kept leaves it as it is (vdp_init.c, #269) */
+    if (clear) {
+        cpu_dmac_memset(0, (void *)VDP2_CRAM(0x0000), 0x00000000, VDP2_CRAM_SIZE);
+    }
 }
 
 vdp2_cram_mode_t

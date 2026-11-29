@@ -4,9 +4,9 @@ Name:         sound_analysis.py
 Description:  The analysis of #106's sound test: it reads the WAV, the sound RAM, the VDP2 VRAM results and
               the mailbox the emulator left, and checks them against the samples the program generated and
               the manual's numbers (ST-077-R2).
-Version:      0.1.1
+Version:      0.2.0
 Created:      23-11-2026
-Modified:     23-11-2026
+Modified:     29-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #106): the sound test's program is checked by what it leaves, not by what it
@@ -42,6 +42,17 @@ for i in range(L8):
 # The plays' rate ratios (ST-077-R2 p. 73): 2**oct * (1024 + fns) / 1024, with oct and fns named.
 STEP16 = 2 ** -1 * (1024 + 512) / 1024
 STEP8 = 2 ** -1 * (1024 + 256) / 1024
+
+# The interpolator (#174): the SCSP's sound source is "44.1KHz fixed, primary interpolation" (ST-077-R2 p. 11), so
+# the linear model (the line between the two samples around the position) is the one that must fit; the floor model
+# (the sample at the integer position, what the native played before #174) is the control, which must not.
+MODEL_EXPECTED = "linear"
+MODEL_CONTROL = "floor"
+MODELS = (MODEL_EXPECTED, MODEL_CONTROL)
+# A fit at float rounding: the model that matched before #174 left a relative residual of 4e-5 (16-bit) and 2.5e-5
+# (8-bit), the slot's integer steps and the WAV's floats; the one that didn't left 0.019 and 0.021. 1e-3 is 25 times
+# the first and 19 times under the second, so it tells a fit from a miss with room on both sides.
+RESIDUAL_ROUNDING = 1e-3
 
 # The results' indices in the 32 longwords (spec_test.md).
 IDX_MAGIC = 0
@@ -106,7 +117,7 @@ def read_defines(path):
 def model_sample(src, pos, model):
 	"""The model's value at position pos: 0 when pos < 0 or past src; "floor" or "linear". The manual's SCSP
 	interpolates linearly ("primary interpolation", ST-077-R2 p. 11); the native reads the sample at the integer
-	position (#174). Both are tried and the one that fits is reported, not required."""
+	position before #174. Both are tried: the linear one must fit and the floor one is the control (model_failures)."""
 	if pos < 0:
 		return 0.0
 	i = int(pos)
@@ -184,9 +195,9 @@ def find_onset(left, right, w_play, spf):
 	return None
 
 
-def search_onset(left, right, w_play, spf, start, end, src, step):
-	"""Search n0 in nz-4..nz+4 and both models on the window, on the louder channel; the (n0, model) with
-	the smallest residual."""
+def search_onset(left, right, w_play, spf, start, end, src, step, model):
+	"""Search n0 in nz-4..nz+4 for one model on the window, on the louder channel; the (n0, residual, gain)
+	with the smallest residual."""
 	nz = find_onset(left, right, w_play, spf)
 	if nz is None:
 		return None
@@ -195,13 +206,30 @@ def search_onset(left, right, w_play, spf, start, end, src, step):
 		ch = right
 	best = None
 	for n0 in range(nz - 4, nz + 5):
-		for model in ("floor", "linear"):
-			m = [model_sample(src, (n - n0) * step, model) for n in range(start, end)]
-			obs = ch[start:end]
-			g, res = fit_gain(obs, m)
-			if best is None or res < best[2]:
-				best = (n0, model, res, g)
+		m = [model_sample(src, (n - n0) * step, model) for n in range(start, end)]
+		obs = ch[start:end]
+		g, res = fit_gain(obs, m)
+		if best is None or res < best[1]:
+			best = (n0, res, g)
 	return best
+
+
+def model_failures(name, residuals):
+	"""Which model fit, said out loud (#174): the linear model must fit at float rounding, and the floor model,
+	the control, must not. `residuals` maps each of MODELS to its best residual."""
+	failures = []
+	expected = residuals[MODEL_EXPECTED]
+	control = residuals[MODEL_CONTROL]
+	if control <= expected:
+		failures.append(f"{name}: the {MODEL_CONTROL} model fits ({control:.2g}) better than the {MODEL_EXPECTED} one "
+			f"({expected:.2g}): the slot does not interpolate (ST-077-R2 p. 11)")
+	elif expected >= RESIDUAL_ROUNDING:
+		failures.append(f"{name}: the {MODEL_EXPECTED} model's residual is {expected:.2g}, expected under "
+			f"{RESIDUAL_ROUNDING:g} (float rounding)")
+	elif control < RESIDUAL_ROUNDING:
+		failures.append(f"{name}: the {MODEL_CONTROL} model fits too ({control:.2g}): the window can't tell the "
+			f"models apart")
+	return failures
 
 
 def measure_period(left, start, end):
@@ -393,13 +421,18 @@ def check(test, left, right, frames_run, results, sound_ram, consts, baseline=No
 		wC = window(seg_frames[2][0], seg_frames[2][1])
 		wD = stop_window(stop_frame)
 
-		# Onset and model for the first segment.
-		best = search_onset(left, right, w(seg_frames[0][0]), spf, wA[0], wA[1], src, step)
-		if best is None:
+		# Onset for the first segment, with each model; the linear one is the one the rest is checked with.
+		fits = {m: search_onset(left, right, w(seg_frames[0][0]), spf, wA[0], wA[1], src, step, m) for m in MODELS}
+		if fits[MODEL_EXPECTED] is None:
 			failures.append("no onset found in segment A: nothing sounds where the play is")
 			return failures, info
-		else:
-			n0, model, resA_l, _ = best
+		model = MODEL_EXPECTED
+		n0 = fits[model][0]
+		residuals = {m: fits[m][1] for m in MODELS}
+		info["model"] = min(MODELS, key=lambda m: residuals[m])
+		info["residual_linear"] = residuals["linear"]
+		info["residual_floor"] = residuals["floor"]
+		failures.extend(model_failures("segment A", residuals))
 
 		# Segment A.
 		if n0 is not None:
@@ -409,7 +442,6 @@ def check(test, left, right, frames_run, results, sound_ram, consts, baseline=No
 			gA_r, resA_r = fit_gain(right[wA[0]:wA[1]], mA_r)
 			info["gA_left"] = gA_l
 			info["gA_right"] = gA_r
-			info["model"] = model
 			info["n0"] = n0
 			positive("segment A left", gA_l)
 			positive("segment A right", gA_r)
@@ -474,12 +506,12 @@ def check(test, left, right, frames_run, results, sound_ram, consts, baseline=No
 		if nz is None:
 			failures.append("test 3: no onset found")
 		else:
-			# Search n0_16 and n0_8 and the model for slot 1 and slot 0 separately, but the same model kind
-			# for both. The two plays are queued together and the driver keys slot 1 on after it has executed
+			# Search n0_16 and n0_8 for slot 1 and slot 0 separately, with each model (the same for both slots). The two plays are queued together and the driver keys slot 1 on after it has executed
 			# slot 0's PLAY, so slot 1 starts later by the time a PLAY takes the 68000: 6 samples with #175's
 			# driver (measured on this test), which the search for slot 1 reaches with MIX_SECOND_SEARCH.
-			best = None
-			for model in ("floor", "linear"):
+			bests = {}
+			for model in MODELS:
+				best = None
 				for n0_16 in range(nz - 4, nz + 5):
 					for n0_8 in range(nz - 4, nz + MIX_SECOND_SEARCH + 1):
 						m16_l = [model_sample(S16, (n - n0_16) * STEP16, model) for n in range(wA[0], wA[1])]
@@ -491,13 +523,18 @@ def check(test, left, right, frames_run, results, sound_ram, consts, baseline=No
 						res = max(res_l, res_r)
 						if best is None or res < best[2]:
 							best = (n0_16, n0_8, res, model, a_l, b_l, a_r, b_r, res_l, res_r)
-			if best is None:
+				bests[model] = best
+			if bests[MODEL_EXPECTED] is None:
 				failures.append("test 3: no fit found for segment A")
 			else:
-				n0_16, n0_8, _, model, a_l, b_l, a_r, b_r, res_l, res_r = best
+				n0_16, n0_8, _, model, a_l, b_l, a_r, b_r, res_l, res_r = bests[MODEL_EXPECTED]
+				residuals = {m: bests[m][2] for m in MODELS}
 				info["gA_16_left"] = a_l
 				info["gA_8_left"] = b_l
-				info["model"] = model
+				info["model"] = min(MODELS, key=lambda m: residuals[m])
+				info["residual_linear"] = residuals["linear"]
+				info["residual_floor"] = residuals["floor"]
+				failures.extend(model_failures("test 3 segment A", residuals))
 				positive("segment A 16-bit left", a_l)
 				positive("segment A 8-bit left", b_l)
 				if res_l >= 0.01:

@@ -193,6 +193,28 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   must). On Linux the same six discs, 12 of 12 the same; hello's A.BIN is the same on both. `libnosys-saturn.a`
   came out the same bytes from the Windows and the Linux toolchain. macOS was not built (no toolchain for it yet,
   #19).
+- **A program on the SGL face starts as SGL's does, not through Janus's start** (29-11-2026, #269). Janus's
+  `__sys_init` starts every chip before `main` and clears VDP1 VRAM, both frame buffers, color RAM and VDP2 VRAM;
+  SGL's start clears nothing and touches no chip before `main` (spec/sgl/system.md, "What SGL's start does before
+  main", #260), and the base state keeps what the BIOS left. So `saturn_add_disc(... LIBRARIES sgl)` links
+  `sgl-main.specs` in place of `janus-main.specs`: libsgl's `sgl-crt0` (no `init.o`) zeroes the BSS, puts the
+  master's thread-local block at `MasterStack` and Janus's heap below SGL's system area (`___heap_end` 060FB800,
+  janus.x gives the end of work RAM otherwise), runs the constructors and calls `___Start` (section SLSTART: R15
+  and GBR from `MasterStack`, SR 00F0, a jump to `main`); `slInitSystem` starts Janus's chips through
+  `__sys_init_kept` (libjanus.a, `kernel/sys/init-kept.c`), which is `__sys_init`'s chip part with
+  `__vdp_init_kept`, the VDP state without the clears. A program that defines no work area gets libsgl's
+  (`workarea.c`, SaturnRingLib's defaults as system.md measured them). Measured on the native, BIOS 1.01a (U),
+  frame 1200: `sdk/tests/sgl_system`'s four discs pass every check of `sgl_system.py`, and m224's whole VDP1 VRAM
+  has the SHA-256 system.md gives the reference (3512b39269059c32...): the BIOS's 283873 non-zero bytes outside
+  SGL's tables, which Janus's start cleared, and the four tables, which libsgl writes whole from the record
+  (their words SGL itself doesn't write, #319, are the record's there); color RAM
+  differs from the reference's hash by 956 non-zero bytes, as many as system.md measured the IP to change (these
+  discs boot with Janus's IP). The control: hello and layer2d built from the commit before, at the same path, give
+  the same dumps except two words of layer2d's VDP1 VRAM that hold the heap's start (`___end`, 0601F554 before
+  and 0601F574 after), 0x20 higher because the code is. //? GBR: loaded from `MasterStack`, which equals 060FFC00 in both measured programs.
+  The verdict that closes #269 is asked with Janus's IP on both sides (Sebas, 29-11-2026): SaturnRingLib's
+  IP.BIN is in its `modules/sgl` (Sega's folder), which this side doesn't read, and the IP is not what #269 is
+  about, so the reference disc boots with the same IP as the candidate and color RAM can be compared whole.
 - **libjanus's C library is picolibc; `libjanus/libc` is what Janus adds to it** (24-11-2026, #48). Gone: its
   ctype, errno, stdio, string, `atoi`/`atol`/`strtol`, `exit`/`atexit`, `rand`, `sys/queue.h` (picolibc's
   is FreeBSD's, and the 16 macros Janus uses are the same, whitespace aside) and every header but three. Kept:
@@ -639,6 +661,21 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   z 199 and 201). On the 2x2 checkerboard a random colour scores about half, so the measure separates
   drawn from not drawn, not one mapping from another; what would show the near texture right is
   subdividing the face before the VDP1, which is not #112's.
+- **What a cut face costs the master, measured with #114's counters** (29-11-2026, #112), on the native at
+  94cdeaa: the near discs' own frame times (`mic3d.py --near-case`, the master's FRT at phi/8, which counts
+  each instruction's cycles since #73), each run twice with the same ticks. The control is `mic3d_f1`, the
+  same scene and frame without the near floor: 554 us. The floor entirely in front (`mic3d_near4`), three
+  faces drawn whole, 672 us: 118 us for its 8 points and 3 faces. Against that whole floor, the floor cut at
+  z 197 (`mic3d_near0`, two faces cut into four quads, one whole) is 1033 us, +361; at z 199 (`mic3d_near1`,
+  three cut into four quads and one quad off the screen) 1142 us, +470; at z 201 (`mic3d_near2`, three cut,
+  three quads drawn) 1095 us, +423; one face cut by the guard planes alone (`mic3d_near6`, #142) 834 us
+  against its own uncut 672, +162. So a face that goes through the cut costs about 140 to 180 us more than
+  the same face drawn whole, which is about 5 times a whole face here. The floor entirely behind the plane
+  (`mic3d_near5`, all three culled by the cut) is 722 us, 50 us over the floor drawn whole: about 17 us a
+  face to find nothing left. All unlit. What this leaves out: the native is about 19 % short of the
+  console on mic3d_dual (be84574) and emulates no data cache (#116), so the console's figures are expected
+  higher; which part of the cut (the fix16 divisions of each edge's cut, the VRAM read of an unlit Gouraud
+  face's table, the quads' own culls) costs what is not split.
 - **A textured face of a model is one character drawn as a distorted sprite** (21-11-2026, #140). The
   VDP1 takes no texture coordinates: a distorted sprite maps its whole character onto the four vertices,
   the character's upper left at A, upper right at B, lower right at C and lower left at D, flipped
@@ -663,6 +700,20 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   of `map_Kd`. Turning a face's corners changes which diagonal libmic3d's centre sort reads (A and C);
   the model test's projection turns them the same way. Every other case (UV maps of a whole model on one
   picture, tiling, triangles) is the modelling tool's to bake into one rectangle a face.
+- **A glTF model makes the mesh its OBJ export makes, one triangle a face** (29-11-2026, #141). glTF 2.0
+  holds triangles only (a primitive's mode 4; the strips, fans, lines and points are refused), so each one
+  is a face with corner D repeating C, as an OBJ triangle is; quads are not put back together, since a
+  triangle pair is no record of which diagonal or which corner A the model had. A point is a distinct
+  position and normal by value, in the order the faces first use them, which is what an OBJ export of the
+  same model gives (one `v` a position, one `vn` a normal, a point a distinct pair): two OBJ `v` lines at the
+  same coordinates would be two points there and one here, the one case where the two part. The default
+  scene's nodes are walked depth first with their matrices (T * R * S, or `matrix`), the normals turned by
+  the inverse transpose and normalized as an OBJ's are. A material's `baseColorFactor` is its colour as
+  `Kd` is, both linear 0..1 through the same 8 bits; a `baseColorTexture` is refused, by #140's rule for a
+  textured triangle. The JSON is read by cJSON (MIT, `tools/third_party/cjson`, the version
+  `sdk/tests/cjson` holds), not a reader of our own. The reference models are `sdk/tests/model/house_gltf.py`'s
+  from `house_tri.obj`, written from the specification: no modelling tool's export has been tried (`//?`
+  there).
 - **libmic3d's unfinished pieces: `gst_put_wait` finished, the other five removed** (21-11-2026, #113).
   What a function is for is not guessed from its name: a program that needs it is the reason to write
   it. `gst_put_wait` has those: libmic3d calls it itself (`render.c`, before it reads back the table of a
@@ -1070,8 +1121,10 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   to RBG0 while RBG0 is displayed (p. 31, p. 149) and B0 and B1 while RBG1 is (p. 31), T4-T7 in hi-res and
   exclusive monitor modes (p. 31). A short count leaves the screen out of the frame, and so does Table
   5.2 (p. 130: NBG0 at 16 colours up to 1/4 or 256 colours up to 1/2 takes NBG2 off the screen, NBG1
-  NBG3). What the console shows instead is not in the manual and not measured (`//?`, the link's work):
-  the choice is to leave the screen out, because the image asked for cannot reach the chip and the
+  NBG3), and so do the colour counts p. 61 names (#176, 29-11-2026: NBG0 at 2048 or 32,768 colours takes
+  NBG2 off, at 16,770,000 NBG1 to NBG3; NBG1 at 2048 or 32,768 takes NBG3 off; one cause reported a
+  screen, NBG0's first). What the console shows instead is not in the manual and not measured (`//?`,
+  the link's work): the choice is to leave the screen out, because the image asked for cannot reach the chip and the
   emulator, as the SDK's judge, must not draw it anyway. Reported and drawn as before, since the
   manual does not say what they do: a reduction ZMCTL does not allow with those colours, a zoom past
   ZMCTL's range (p. 129), too few character reads in Table 3.4's range after a pattern name read, and a
@@ -1317,6 +1370,37 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     since it read DIE once at the start of the frame. On the ten test discs (BIOS 1.00a (U)) the 1200-frame
     traces and the 37 frames are #165's; a probe (not in the repo, no control of its own) found no plot of
     those 1200 frames where the register's three bits differ from the latch.
+- **The native VDP1's drawing commands are checked against ST-013-R3 scene by scene** (28-11-2026, #273). Native
+  only. `emu/tests/vdp1/commands.cpp` draws scenes worked out by hand from the manual, each case naming its page and
+  figure, and compares the whole draw bank word for word: normal, scaled (two points, every zoom point of Figure 6.2)
+  and distorted sprites, inversion, polygon, polyline and line, the colour modes, SPD and ECD, the system and user
+  clipping and pre-clipping, the colour calculations, mesh and MSB on, the draw end. Where the native and the manual
+  disagree:
+  - **Fixed: a lookup table's word is written as it is.** Figure 6.18 (p.101) states that the 16-bit table entry
+    goes to the frame buffer unchanged: the transparent pixel is the character's code 0 (unless SPD), not the word
+    it becomes. The native skipped a dot whose table word is 0000H, and with MSB on didn't set the MSB under it.
+    `Vdp1::_getpixel` now says whether the dot is drawn (`_pixOpaque`) from the code, and `_putpixel` writes every
+    opaque dot as it is.
+  - **Chosen: the user clipping's lines are drawn inside and not outside.** p.84's text says the opposite of both
+    modes (that with Cmod = 0 the drawing area excludes the lines); 7.2 says that under inside drawing mode such
+    points get drawn while under outside drawing mode they do not (p.113), which Figure 7.3 and the system
+    clipping's rule (p.111) agree with. p.113 is taken; the native already followed it.
+  - **Chosen: Figure 6.2's halves drop their fraction.** A centred side goes from XA - XB/2 to XA + (XB + 1)/2,
+    p.75 says fractional values are rounded off: read as the fraction dropped, every zoom point
+    draws XB + 1 dots, as the figure's own examples (even widths) do; rounding to the nearest would draw XB + 2 for
+    an odd XB. The native already dropped it.
+  - **Issues:** a non-textured colour and an RGB word without the MSB treated as transparent (#282), the end codes in
+    64 and 128 colours and with inversion (#283), Gouraud's value at a vertex (#285); the vertex range is #146's.
+    Each has its `//?` in `vdp1.cpp`, and the test leaves those cases out.
+  - `//?`: pages 77, 83, 86-88 and 90 are only pictures in the repository's copy of the manual (htmlsaturn's
+    `docs/ST-013-R3-061694.md`); what the test takes from them is what the readable pages repeat (CMDCTRL's Dir
+    bits, Figure 8.3 p.142; the SPD and ECD rows, p.147) and the code values decisions #129 already uses.
+  - Measured: `vdp1_commands` passes 75 of 75 on Windows and Linux; the control, the same test against the core
+    before the fix, fails the two cases with a table word 0000H ("lookup table", "transparent pixel, lookup table,
+    SPD 0") and passes the other 73. The ten test games (`build/i117_games_ab.py`, frames 900 to 3600, BIOS 1.00a
+    (U) and 1.01 (J)): the 36 frames both builds write are the same pixel for pixel; Daytona USA, Sega Touring Car
+    and Virtua Fighter 2 at 900 and Sonic 3D Blast at 1800 write no frame on either build, as before. Whether a
+    game drew a table word 0000H that landed on a 0000H bank was not measured.
 - **A Janus disc's product ID is `saturn_add_disc`'s `IP_PRODUCT_ID`, `JANUS` by default** (23-11-2026, #167).
   libyaul's `ip.sx` fixed `T-99901G`, Real Bout Garou Densetsu's demo, which the native's table of games
   (`cart.cpp`'s `CART_GAMES`, from Mednafen's database) gives the 1 MB RAM cart: every Janus disc ran with a
@@ -2320,7 +2404,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - VDP2 VRAM with the display on is not a constant: 238.75 a read in bank B0 (whose cycle pattern gives the CPU
     no slot, so it waits for a blanking) and 105.87 in bank B1, where the text screen reads two slots; the writes
     were absorbed by the buffer (-8.07 and 5.62, a run's noise). The native charges the display-off figures, a
-    lower bound, until the cycle patterns are modelled (#228).
+    lower bound, until the cycle patterns are modelled (#228). (29-11-2026, #228: no bank of the disc has a CPU
+    timing, both reads wait for a blanking, and -8.07 is the beam's, not noise: the #228 decision below.)
   - The model (sh2.cpp's _busWaitAdd, system_bus.cpp's table):
     - A read charges its figure less the state. A write charges S less the state, and holds the bus B cycles from
       its start: an access before then waits. S is the spaced figure, except where the native, measuring as the
@@ -2499,6 +2584,61 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   measured: fewer NOPs than eight, and whether the read-back is enough after setting CE (the manual's word). The
   other CCR writers don't read it back yet (#243). The emulators model no data cache (#116), so the CCR write's
   delay doesn't show there: the case that wants the old value is open on them, as NONE and AREA_OLD are.
+- **The native's SH-2 cache holds data as well as instructions; a CCR write lands one instruction late** (29-11-2026,
+  #116). The SH7604 hardware manual's section 8 (pp. 213-229): 4 KB of mixed instructions and data, 4 ways of 64
+  entries of 16 bytes, the pseudo-LRU of tables 8.3 and 8.4 (p. 223), write-through with no allocation on a write
+  miss (8.4.2), a miss filled by four longwords with the missed one last (8.4.1), OD and ID (no replacement on a data
+  or instruction miss, p. 215), TW (ways 0 and 1 the 2 KB of RAM, ways 3 then 2 replaced, bit 0 of the LRU between
+  them, 8.5.4), the associative purge, the address array with CCR's W1-W0 (8.4.9) and the data array mapped way by
+  way (8.4.8), TAS.B's read past the cache (8.4.4), and no snoop: each CPU's cache is its own (8.5.2). The native's
+  instruction cache was kept apart from the data array until now; it is one array, `cacheData`, laid out as 8.4.8
+  maps it. A reset leaves the arrays as they are (8.5.1); their power-on contents are not known (empty here). A CCR
+  write lands at the end of the instruction after the one that wrote it, and a read of CCR waits for it: the
+  console's `sh2_cache` 0.2.0 run (#242) gave the old value on the next instruction in both directions and the new
+  one two instructions after `cpu_cache_purge`'s write; fewer than eight NOPs are not measured.
+  - Checks: `emu/tests/sh2/cache.cpp`, 57 checks worked out from the manual and #242's console run: the slave's
+    stale read across two CPUs (old without a purge; new after a line purge, through the cache-through mirror, and
+    with CE = 0, the control), OD (and ID as its control), TW (and four-way mode as its control), the LRU's order, a
+    write hit as a use, write-through and the cache-through write, TAS.B, the arrays, CP, and the four CCR cases.
+    `sdk/tests/sh2_cache.py` on the native: all ten cases as the console gave them, OFF_NEXT's old value included;
+    its control fails its 7 of 7. The SH-2 differential against htmlsaturn: 215,008 of 215,008.
+  - `mic3d_dual` built at be84574 (the console's run, before libmic3d's #136, #137 and #142 changed the lists): lists
+    equal in 32 of 32, first hash 37700DFE, fold 3CFD5AAC, the console's; `mic3d_dual_stale`: equal in 0 of 32, first
+    32D4AE93, fold 324F82F0, the console's (`dual.py --console`). The native before #116 gives 32 of 32 equal on
+    the stale disc and fails `--stale --console`, the control. Its slave's time is 0 in 16 of the 32 steps (the
+    console 15), so `--stale` doesn't ask for a slave time. The current discs: the same hash with and without the
+    cache (7AE2063A, 4B9F85C8: the lists are libmic3d's), and the stale one differs in 32 of 32.
+  - The native's `mic3d_dual` times (be84574's disc): master alone 15,177 us, split master 12,690 us, slave 3,296
+    us, against the console's 17,077, 14,066 and 3,675 (before #116 13,786, 11,271, 3,076): short by 11.1%, 9.8%
+    and 10.3% where it was 19%, 20% and 16%. The rest is #227's to measure: a hit costs 1 state in the native and
+    1.48 on the console.
+  - `bus_timing.py`: the same figures but the one-access kernels', which the N run's first cache misses move (the
+    #117 note): low work RAM's spaced write measured 1.81 with the data cache, so its write cost is calibrated
+    again by #117's rule, 2.07 (1.94 measured, the console 1.93; 2.05 gave 1.91); colour RAM's now measures 2.03, the
+    console's. The sweep measures 8.69 against 9.15 (it was 0.99): a miss costs its fill past a hit, and the hit's
+    1.48 is #227's.
+  - The ten test games against the native before (frames 900 to 3600 every 900): 16 the same picture, 20 different,
+    4 with no picture on either side, none on one side only; the 20 are the same attract or demo at another moment
+    (fade levels, demo positions, Touring Car's clock 12:00 against 12:01), none with missing or broken graphics.
+- **A cached access's contention with the instruction fetch: a rule tried and left out of the native, the console's
+  spacings first** (29-11-2026, #227, dead hypothesis for now). The SH7604 hardware manual gives the facts, not the
+  rule: the cache answers one access a cycle (8.4.1, figure 8.3, pp. 216-217), an instruction fetch is a longword
+  (BBRA's note, 6.2.3, p. 113), five stages (1.1, p. 2; figure 5.7, p. 101), and the tables' states grow with
+  contention between fetch and data access (pp. 32, 41). Tried on the native (branch issue-116-227, ede8280, reverted
+  in the next commit): a fetch that starts a longword in sequence and hits the cache, three instructions after an
+  access through the cache, costs a cycle; a branch target's costs nothing; the line fill calibrated again from the
+  sweep (7.13). It gave bus_timing's `HWRAM_CACHED_RL` 1.48 and `HWRAM_SWEEP` 9.15 (the native before: 0.97 and
+  8.69), and `mic3d_dual` (be84574's disc) 16,783 / 14,026 / 3,573 us against the console's 17,077 / 14,066 / 3,675.
+  But X-Men vs. Street Fighter's title loses half its sprites from frame 3600 on (VDP1 command list of 204 commands
+  at frame 3620, against 489 with #116 alone; holes in the art through frame 3800), and it does with the rule on loads
+  only, on the master only, and at half a cycle (223 commands): a threshold, not a slow drift, whose cause is not
+  found. The ten games' other 25 changed frames were timing (another moment of the same attract). A pipeline sketch
+  with stalls that move the later stages gave 1.38 or 1.63 on bus_timing's kernel by details the manual doesn't give.
+  So the native charges a hit its state, as before, until the console's run of `sdk/tests/cache_timing` (8 cached
+  loads and stores with 0 to 3 NOPs after each, and data array loads) gives the spacings; the rule then has to keep
+  X-Men vs. Street Fighter's list whole. The tried rule's figures on the disc: loads 1.48, 1.99, 1.49, 1.98; stores
+  3.73, 3.16, 2.57, 3.07; data array loads 1.50, 2.00, 1.50, 2.00 (the native as it is: loads 0.97-0.98, array 1.00,
+  stores 3.59, 2.73, 2.07, 2.07).
 - **The 68000's address error frame stacks the full 32-bit access address; the native core and the
   differential's oracle both do now** (28-11-2026, #222). M68000UM (Motorola 1993, as Freescale serves it): the
   bus error frame saves "the address being accessed by the aborted bus cycle" (6.3.9.1, p.6-16) as two words,
@@ -2587,6 +2727,197 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     three without video in both builds, and the ten 1200-frame traces byte for byte. Linux (WSL) the same: the tests,
     Virtua Cop's frame 2000 (352x240), Touring Car's 2000 (704x448) and Rally's trace. macOS not run.
 
+- **The native SMPC's commands are the SMPC manual's: their times in microseconds at the clock in force, INTBACK's
+  status in about 300 us, RESD set at power on, and OREG10's bit 4 a fixed 1** (28-11-2026, #276). Every command of
+  ST-169-R1 was checked for its OREG31, SF, effect and time (`emu/tests/smpc/commands.cpp`, each case naming its
+  page). What disagreed, and what was done:
+  - The times are each command's page minimum (30, 40 and 70 us, 100 ms; p.22-46, Tables 2.1-2.3 p.12). bus.js
+    kept them in SH-2 cycles at 26.8741 MHz, so in the 352 modes and on PAL they were other times. They are now
+    kept in microseconds (`SMPC_TIME_*_US`) and turned into cycles at `clockHz()` when the command is issued, the
+    clock before a CKCHG changes it. Whether the SMPC's own clock follows CKCHG is not stated (`//?`).
+  - INTBACK's status ends about 300 us after the INTBACK command is issued, and the SMPC sends an interrupt request
+    (p.17). bus.js gave it its 2000-cycle default (~75 us) because the only copy it had read the "320m" of p.12 as
+    the status's time, which the games' ~0.8 INTBACK a frame ruled out; p.17 and p.36 make 320 ms the maximum of the
+    whole INTBACK with its peripheral data. A peripheral batch keeps the 2000 cycles: on the console it waits for
+    V-BLANK-OUT, which the native doesn't (#281).
+  - RESD: manual says the default at power-on is disabled (p.33, p.34) and 1: Reset disable (default) (p.39);
+    `smpcResetHab` started enabled (bus.js, a `//!wip` since 16-07-2026 for want of a way to measure the boot).
+  - OREG10's bit 4 is "1B" in the manual (p.40), as bits 5 and 2; the native reported the slave there, as Mednafen
+    does (Yabause keeps the 1). The manual is chosen over an emulator; a console reading of OREG10 with the slave off
+    would settle it (`//?`).
+  - The SMPC's register file starts at 0 (`smpc{}`): bus.js's Uint8Array did, the headless's static bus did, and a
+    bus on the heap (the tests) read whatever was there. `scuRegs` and `cdRegs` have the same gap, left to their
+    chips' sessions.
+  - SETSMEM's page says "SMPC Interrupt Generation: Possible" (p.44); Table 2.2 gives it "Unused" (p.12) and Table
+    2.4 makes it type C, whose flow has no interrupt (p.13, figure 2.3). Two places against one: no interrupt.
+  - Open, each with its issue and a `//?` at the spot: SYSRES does nothing (#278); CKCHG leaves VDP1, VDP2, SCU and
+    SCSP as they were and gives the NMI at the write, and what MSHON (type A) does to a master that issues it is not
+    stated (#279); CDON and CDOFF don't reach the CD block (#280); the INTBACK peripheral session never ends and
+    doesn't wait for V-BLANK-OUT (#281). Also `//?`: commands the slave may not issue (Table 2.5, p.20) are executed,
+    what the SMPC does then not being stated; SETTIME's day of the week is derived from the date, not kept.
+  - Measured: `smpc_commands`, 78 checks and 4 open, passes on Windows and Linux (WSL), 25 of 25 tests each with the
+    case files; macOS not run. The control, the same test on the core before: 6 fail, one or two per rule (SSHON's
+    time at 352 and on PAL, RESD at power on, INTBACK's status time and its interrupt, OREG10). The ten test discs
+    (`build/i117_games_ab.py`, frames 900 to 3600, `--jobs 1`): 32 of 40 frames the same pixel for pixel, 4 without
+    video in both builds, and 4 differ: Daytona's 3600, Touring Car's 3600 and Virtua Fighter 2's 2700 and 3600, the
+    attract mode at another point of its loop (the same screens, shifted). Both builds are deterministic (two runs
+    each, byte for byte). A build with only the INTBACK status time back at 2000 cycles gives the before's four
+    frames byte for byte, so the 300 us explain them; builds with only the clock conversion or only RESD and OREG10
+    back give the after's.
+
+- **The native VDP2 composes the top image with its second image only, from the images it keeps at each pixel**
+  (28-11-2026, #274). Checked against ST-058-R2's chapters 4 (bitmaps, transparent dots), 7 (back screen), 10-14
+  (special function codes, priority, line color insertion, color calculation, shadow). Three disagreements, fixed:
+  - **Color calculation is "between the top image and the second image"** (12.1, p.234). The native painted the
+    screens back to front and each one with color calculation blended with whatever was already in the frame, so
+    with three screens a translucent top took in the third through the second's own blend (a `//?` it carried,
+    from htmlsaturn). Now `_putPixelLayer` puts each pixel among `VDP2_COMPOSE_DEPTH` (4) images kept per pixel
+    from the top down (`Vdp2::_images`), and `_resolveImages` makes the frame once every screen is in: the top
+    image, if its entry says so, blends with the image under it as it is, or with the line color screen where its
+    screen's LNCLEN bit inserts it (p.231). The top image gives the pixel its priority, shadow bit, color offset
+    (#132) and the ratio a sprite on it reads (#168), as before. `fbBeforeOffset`, the second image of a sprite
+    that is the top image (#157), is now the VDP2's top image as it is, not its blend with what is under it.
+  - **The extended color calculation was not done** (EXCCEN, p.236; Figure 12.3, p.237; Table 12.2, p.238). With
+    the third and fourth images at hand, the second image is first mixed by Table 12.2's weights in quarters (each
+    channel shifted right by 2 and multiplied, "a value that is 1/4 times the individual RGB data"), by the color
+    RAM mode, the line color insertion, the enable bits of the second image's and third image's screens (LCCCEN for
+    the line color screen) and the third's and fourth's formats; only in the normal TV modes and not with BOKEN
+    (p.241). `//?`: color RAM mode 0's row with the line color screen and the third image both enabled reads 2:1:0
+    in our copy, where modes 1 and 2 read 2:1:1; taken as written. An image that is not there (only the back screen
+    under the top) is read as a palette image with its bit at 0, and the back screen as an RGB one: the table says
+    neither.
+  - **The special priority and special color calculation functions were not done** (11.2, pp.227-229; 12.3,
+    pp.245-247; the special function codes, 10.3, pp.220-222). SFPRMD's mode 1 takes the priority number's LSB from
+    the character's PR bit (a 2-word pattern name's bit 29, PNCN's N0SPR for 1-word ones, BMPNA's N0BMPR for a
+    bitmap), mode 2 sets it on the dots of those characters whose color code is in SFSEL's code (SFCODE: bit k for
+    the low 4 bits 2k and 2k+1); a number of 0 is transparent, so a screen whose register is 0 or 1 is drawn when
+    its special priority can lift it. SFCCMD's modes 1-3 limit the top image's color calculation to the characters
+    with the CC bit, to those dots, or to color data with its MSB at 1 (always for RGB). Since a pixel's place
+    among the images is its own rank (the number, then Table 11.1's order, p.224), a dot's special priority can put
+    it under a screen drawn after it. `//?`: what SFPRMD 3 ("selection not allowed") and modes 2 on RGB screens do
+    is not in the manual: the register's number is kept, and an RGB dot is never in the code.
+  Not disagreements and left as they are: the bitmap sizes, palette numbers and repetition (pp.93-111), NBG2/NBG3,
+  the priority numbers and Table 11.1's order, the transparent code and its TPON bit (p.57, p.49), the normal
+  shadow and BKSDEN (pp.256-259), the back screen (p.175); the ratio's arithmetic stays #169's.
+  Opened: the MSB shadow (#292), the gradation calculation (#293), and the sprite as one of the images (#294):
+  the VDP1 compositor still composes the sprite layer after the VDP2's frame.
+  - Measured: `emu/tests/vdp2/compose.cpp`, 48 frames worked out by hand from the pages each names (bitmaps, NBG2
+    and NBG3, priorities and special priority, color calculation, line color insertion, extended and special color
+    calculation, transparent code, normal shadow, back screen; the ratio modes as relations, #169's arithmetic
+    left out): 48 of 48 on Windows and Linux (WSL). The core before fails the 13 frames of the three fixes and
+    passes the other 35; with special priority mode 1 reverted on purpose, its 3 frames fail and the 45 others
+    pass. The ten test discs, frames 900, 1800, 2700 and 3600 (`build/i117_games_ab.py`, one at a time): 35 the
+    same pixel for pixel, 4 without video in both builds, and Street Fighter Alpha's 3600 changes in 788 dots
+    (x 119-220, y 202-214): it sets SFPRMD to 0010H (NBG2 per character) with NBG2 at 6, NBG3 at 7 and its
+    sprites at 6, so the MAX gauges' characters, PR 1, rise to 7 and are drawn in front of the grey shadow ellipse
+    that covered their lower edge before. macOS not run.
+
+- **The SCU's DMA levels, interrupt controller and timers follow its manual and Sega's SCU bulletin** (28-11-2026,
+  #275). Checked against the SCU User's Manual (ST-097-R5, third version, htmlsaturn's
+  `docs/SCU_Users_Manual_Third_Version_1994_Sega.md`), Sega's list of the latest SCU specifications (items 01-36,
+  `docs/Sattechs.md`, "the bulletin") and Technical Bulletin #39 (06-05-1996). Where the manual and the bulletin
+  disagree the bulletin wins: it is the later specification and says what it changes. Fixed in the native:
+  - **The indirect table is the bulletin's** (item 25): three long words a transfer, byte number, write address,
+    read address, with bit 31 of the last read address. The manual's Figure 2.8 (p. 23) is the earlier four-word
+    table "with the read and write addresses reversed". The native already read it this way; now it says why.
+  - **An indirect entry's byte number has 20 bits on every level** (Bulletin #39); levels 1 and 2 masked it to 12.
+  - **A level with start factor 000-110 starts every time its factor occurs while its enable bit is 1** (p. 21 step
+    7; the bulletin, item 21), and the start bit matters only with 111B (p. 45). Before, the level was armed only by
+    a DxEN write with the start bit too, and ran once.
+  - **The address update bits** (p. 21 step 7, p. 23): DxRUP and DxWUP keep in DxR/DxW where the transfer ended; in
+    indirect mode DxWUP leaves DxW after the table's last entry. The native never wrote them back.
+  - **The write unit is the bus's**: 16 bits on the B-bus with DxWA added after each, as the manual's VDP1 example
+    (105H, 40H bytes to 32 command tables, Figure 2.10, p. 26) needs; a long word 4 bytes on elsewhere, where DxWA
+    "should be set to 010B" (p. 43), and 000B effective in CS2. Before, DxWA 2 wrote words and any other value wrote
+    long words DxWA apart, wherever the destination was.
+  - **IST write 0 resets the interrupt** (Table 3.8, p. 59) and **IMS takes a waiting request back** (p. 57): the
+    request latched while masked goes with the reset, and a request the SH-2 has not served yet is withdrawn when
+    its source is masked or reset (`Sh2::withdrawInterrupt`, the queue's withdrawal the on-chip modules already
+    used). Before, a masked source cleared in IST was still delivered when IMS unmasked it.
+  - **Timer 1 fires at all**: its count was a `uint32_t` (the port of a JS number) and wrapped instead of going below
+    0, so it fired only on an exact 0, which none of the ten games ever reached: the native's timer 1 never fired.
+    The count is signed, and fires at each line only up to a line's dots less one (the bulletin, item 31: 1 to 1AAH
+    in a 427-dot line, 1 to 1C6H in 455), a count equal to the line reaching 0 at the next H-Blank-IN, where it is
+    not reloaded.
+  Checked and already right: IMS's initial 0000BFFFH, Table 2.1's levels and vectors, IMS bit 15 for the A-bus, the
+  byte number's 0 as the maximum in direct mode, timer 0's lines (the bulletin's item 30 table: T0C 0 at
+  V-Blank-OUT, 1 to 263, 264 and up never, with the scheduler's V-Blank-OUT before the H-Blank-IN of the same
+  cycle), T0C's 10 bits, T1S's 9 bits and its 0 as 512, T1MD's bit 8 and its enable bit for both timers. Open, with a
+  `//?` at the spot: IST after the SH-2 takes an interrupt and item 07's forbidden IST write (#284), the DMA-illegal
+  interrupt and the prohibited transfers (#286), timer 1 at its dot inside the line (#287), AIACK (#288).
+  Measured: `emu/tests/scu/dma_levels.cpp` (17 cases), `interrupts.cpp` (9) and `timers.cpp` (12), each naming its
+  page or item, pass on Windows and on Linux (WSL), with the whole ctest (27 of 27 on both, every case file
+  generated). The control: 26 rules reverted one at a time in a copy of the source, each failing its own cases
+  (10 of the DMA, 7 of the interrupts, 9 of the timers). The tests were first drafted by the local worker; its
+  check turned up the unsigned timer 1 count, which every draft failed on.
+  The ten test games (frames 900 to 3600 every 900, `--jobs 1`, against the build before): 26 the same picture,
+  10 different, 4 with no video on either side (Daytona USA, Touring Car and Virtua Fighter 2 at 900, Sonic 3D
+  Blast at 1800, as before). The build before against itself gives the same picture in all eight of the differing
+  frames it was run on, so the native is deterministic and the ten are this change. A copy of the counters on the
+  ten games (to frame 3600): no game starts a level by an event factor, writes the B-bus with DxWA other than 001B
+  or anything else with one other than 010B, or makes an indirect entry longer than 4 Kbytes on level 1 or 2; Street
+  Fighter Alpha updates a write address 5 times; timer 1 now fires in Street Fighter Alpha (2,911 times) and X-Men
+  vs. Street Fighter (1,350) and changes none of their 8 frames; and every game masks or resets sources whose
+  request was waiting (Daytona USA 818 IMS and 949 IST, Virtua Fighter 2 806 and 2,930). Without the withdrawal of a
+  waiting request Daytona USA (1800, 2700, 3600), Sega Rally (1800, 2700, 3600) and X-Men (2700, 3600) are the build
+  before's picture; Virtua Fighter 2 (2700, 3600) is it only without the IST reset of the latched request too. The
+  ten pictures are the same scenes a few frames apart (an attract demo, a character select turning, a rally car's
+  dust), each healthy on both sides. Not run on macOS.
+  Merged with #276 (29-11-2026), X-Men vs. Street Fighter's attract draws Ryu with tiles missing (frames 3560-3640),
+  and the IST reset of the latched request is the rule that changes it. It is not a request the console gives:
+  without the rule the native delivers a stale DMA0 end at frame 737, after the game reset IST to 0 (F545) and
+  unmasked DMA0 with IST bit 11 at 0. That one interrupt is the run's only difference (the same DMAs at the same
+  frames; every memory the same at F1800), and the same broken picture comes without the rule too, with INTBACK's
+  status at 150 or 180 us instead of 300 (with the rule: 265 to 315 us; both: 450). A timing window, #322.
+
+- **The native SCSP's slots, timers and MIDI follow ST-077-R2** (28-11-2026, #277). Checked part by part against the
+  manual, and where they parted, the manual's rule:
+  - **Decay 1 hands over to decay 2 when the level's top 5 bits match DL** (p. 43), not when they reach it: a decay
+    1 that LPSLNK starts already past DL goes on to 3FFH and stays in decay 1 (p. 45, Figure 4.17). The console's
+    envelope runs (#202) start decay 1 at 000H, where the two readings agree.
+  - **The ALFO waves start at 0 (-0 dB)** and the sawtooth climbs (p. 78, Table 4.22, read from the PDF's drawing):
+    the three were upside down, starting at FFH. **The PLFO square spans 7FH-80H** like the other waves (Table
+    4.23): it stopped a quarter short. **The LFO's output is 8 bits** (ALFO[7:0], PLFO[7:0], p. 78), and the
+    triangle's top is 7FH (it reached 80H positive).
+  - **LFOF counts whole samples a step**: each of Table 4.21's 32 frequencies is 44,100 / 256 / j Hz for a whole j
+    (1, 2, 3, 4, 6 ... 1020), so the LFO steps through its 256 positions one every j samples. The rounded 10.10 step
+    it had put LFOF 02H at 0.210 Hz against the table's 0.23. //? The circuit isn't described, only the table.
+  - **LFORE holds the LFO at its start** while it is 1 and lets it run from there (p. 77); before, it left the count
+    where it was, stepped it back a fraction each sample and skipped the rest of $12. **The LFO runs whatever ALFOS
+    and PLFOS are, and while the slot is off** (only LFORE stops it, p. 76-77). **The noise wave (ALFOWS or PLFOWS 3)
+    is the slot's noise oscillator**, which LFORE and LFOF don't reach (p. 37, Figure 4.9), the same one SSCTL 01B
+    plays; it was a table the LFO's rate and reset walked. //? Whether a key on restarts the LFO isn't in the manual.
+  - **FM reads the stack generation Table 4.16 names** (p. 65): MDXSL/MDYSL 1CH-3BH the modulator's latest output,
+    the rest the one before. The generation bit was dropped and every read took the older one. Which sample "latest"
+    is on the chip for a modulator just before the carrier is #290. **The FM shift keeps 10 valid address bits**:
+    past 1K words it goes back to 0 (p. 68), as the C remainder (sign kept; //? the bit form isn't given).
+  - **SSCTL 10B is a slot whose data is 0** (p. 37, Table 4.12): its envelope runs and it ends like any slot; before,
+    the slot was skipped whole. **SBCTL inverts the memory's data only** (p. 36, "source wave form data"), not the
+    noise nor the zeros (//? the manual names only the memory's).
+  - **MIDI-OUT sends from its 4-byte FIFO at 31.25 Kbps** (p. 89-92): MOEMP is 0 until the bytes are out, MOFULL 1
+    with four in, and SCIPD/MCIPD bit 9 is raised when the FIFO becomes empty and cancelled when MOBUF is written
+    (p. 98, Table 4.38). A written byte used to be out at once. //? Ten bits a byte is MIDI's framing, not the
+    manual's. MIDI-IN stays empty: the Saturn has no connector (p. 89).
+  - **Only a write that reaches TIMx's byte sets the timer's count** (p. 94); a byte written to TxCTL alone reloaded
+    it.
+  - Kept, and checked as they are: KRS on every rate (the console's release measurement applied to decay 1, decay 2
+    and the attack), EGHOLD, LPSLNK's three cases, ALFOS's and PLFOS's depths (Table 4.24: the PLFO's at FNS 0
+    match the table's downward deviation, //? its "±" can't hold both ways for a linear step), the sources and
+    SBCTL, TL's bits (Table 4.18), DISDL/DIPAN and EFSDL/EFPAN (Tables 4.27-4.31), the timers' rates and periods,
+    the interrupt bits, SCIRE/MCIRE, bit 5, SCILV's levels and the SCU's Sound Request.
+  - Left as issues: the timers count from the count after the TIMx write and bit 10 comes once a segment, both
+    waiting for the 68000 at sample grain (#289); which sample FM's "latest" reads (#290); write-only bits read back
+    what was written, where p. 35 says 0 (#291). #174 (interpolation) and #221 stay their own.
+  - Measured: `emu/tests/scsp/slots.cpp` (40 cases) and `timers.cpp` (10), each naming its page, pass on Windows and
+    Linux (WSL), with the rest of the emulator's ctest (19 of 19). The controls: 39 rules reverted one at a time in
+    the source, and each time the cases checking that rule fail (three first passed and were made to fail: the
+    PCM8B control now flips the sign bit, as the 16-bit stack hid an unsigned read; TL's drops bit 7; the timer's
+    first request is held to the one late count #289 names). The SDK's sound tests (`sound_pcm`, `sound_stream`,
+    `sound_console`) and `scsp_envelope` pass before and after. The ten test games (frames 900 to 3600 every 900,
+    `--jobs 1`): 36 of 40 the same picture, pixel for pixel, the other 4 with no video on either side (Daytona USA,
+    Touring Car and Virtua Fighter 2 at 900, Sonic 3D Blast at 1800, as before); the audio is not part of that
+    comparison.
+
 - **gamemath's vec3 length and unit vector are worked out on the vector scaled into [16, 32)** (28-11-2026,
   #136). `fix16_vec3_normalize`, `fix16_vec3_normalized` and `fix16_vec3_length` scale a copy of the vector by a
   power of two until its largest component is in [16.0, 32.0), take its squared length there with
@@ -2604,35 +2935,95 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `fix16_vec3_sqr_length` keeps its range (a length under 181), now documented. With `sdk/tests/mic3d/scene.h`'s
   camera looking at the origin again (223.6 away), the 26 mic3d commands of the SDK README pass on the native
   emulator; libyaul's code with that target fails `mic3d_f1` (50 failed checks), the control.
+- **With the display off the VDP2's frame is black, at the size TVMD's other bits give** (29-11-2026, #249). DISP 0
+  is stated to not show a picture on TV (ST-058-R2 p.267), but what goes out instead is not said; BDCLMD picks
+  black or the back screen for the border area (p.15, Figure 2.2; p.267), which lies inside the vertical display
+  period, and with DISP 0 TVSTAT's VBLANK always reads 1 (p.21): no display period, so no border to colour, and
+  the blanking's black over the whole frame whatever BDCLMD and the back screen hold. That is a reading, not a
+  measurement (`//?` at `VDP2_BLANKING_RGB` in `emu/src/vdp2/vdp2.cpp`); the other reading, the whole screen as
+  border coloured by BDCLMD, is the console's to settle with `sdk/tests/dispoff`. `Vdp2::configFromRegisters`
+  no longer returns null: with DISP 0 it gives a config with `displayOff`, the back screen black and no screens,
+  `render()` draws it as any frame and hides the sprite layer (`spriteShown` 0), so `saturn_headless --png`
+  writes that frame with exit 0 where it printed `FAIL no video configured` (htmlsaturn's `sdk/tests/frame.mjs`
+  still does).
+  - Measured: `emu/tests/vdp2/display_off.cpp`, 5 frames from registers (DISP 0 under BDCLMD 0 and 1 over a red
+    back screen, a green NBG0 and a blue sprite; DISP 0 at 352x240; controls: the scene with DISP 1 under BDCLMD 0
+    and 1): 5 of 5, and the other VDP2 tests unchanged. `sdk/tests/dispoff` on the native: frames 900 (green
+    control), 1150 (DISP 0, BDCLMD 1), 1450 (blue control), 1750 (DISP 0, BDCLMD 0) give green, black, blue and
+    black, 320x224, exit 0; the core before gives `FAIL no video` and exit 1 at 1150 and 1750. The ten test
+    games (frames 900 to 3600 every 900, against 94cdeaa): 36 of 40 the same picture, pixel for pixel; the 4
+    that had no video (Daytona USA, Touring Car and Virtua Fighter 2 at 900, Sonic 3D Blast at 1800) now write
+    an all-black frame at their TVMD's size (352x224, 704x448, 704x448, 320x224) with exit 0. Linux (WSL): the
+    emulator's 18 tests, `dispoff.bin` byte for byte as Windows', and the disc's four frames the same PNGs.
+    macOS not run.
+- **The CPU's access to VDP2 VRAM with the display on waits for a CPU timing of its bank, or for a blanking**
+  (29-11-2026, #228). ST-058-R2 3.3: while the screen is displayed the VDP2 reads VRAM in a cycle of 8 timings (4 in
+  hi-res), the cycle pattern registers giving each bank's timings their access (p. 31), and the CPU's access "only in
+  [the selected] timing", a read holding the CPU meanwhile, a write not while it fits in the buffer (pp. 35-36). The
+  native (`SystemBus::slotWait`, `_vdp2VramOpen`): with the display off or in the V blank nothing is added; in a
+  displayed line the access waits for its bank's next CPU timing (Vdp2::_readPatternsCycle's, #130), taken at once
+  if the request falls in one, or, with none, for the CPU's window at the line's end; writes through a 2-word
+  buffer (p. 36's "two word"), each word written when the bank lets it, the CPU held only when the buffer is full,
+  a read waiting for the buffer to empty.
+  - **The console's figures are one behaviour, not two.** sdk/tests/bus_timing 0.1.0 leaves no bank a CPU timing
+    (the registers: CYCA0-CYCB0 all 0xF, CYCB1 0xFFF7 0xFFF3, NBG3's character and pattern name reads in T3 and T7),
+    so #117's reading of B1's 105.87 as "two slots" is dead: B0 (238.75) and B1 (105.87) both wait for a blanking,
+    and differ by where the beam stands as each N and 2N run starts and ends (each run is under two fields; the
+    figure is their difference). -8.07 is not a run's noise: the N run filled the buffer and waited for the V blank,
+    the 2N run went inside it. 5.62: both runs inside a V blank.
+  - **Fitted**: `VDP2_CPU_HBLANK_WINDOW`, 265 cycles at the end of each displayed line (the native's HBLANK is the
+    last 342). Disc 0.1.0 run on the native with the window from 250 to 340 cycles by 10 and 0 to 2 V blank lines
+    closed at either end (90 runs), then 255 to 275 by 1: only 260 to 271 with the whole V blank open give the
+    four (238.9, -8.2, 106.0, 5.60); every other setting misses a read by more than 1% (1.1% to 79%). 265 is the
+    middle.
+    The buffer's depth can't be told from these runs (2 and 4 words gave the same figures), nor a timing's length
+    (4 cycles, a dot, `//?`): no case had a CPU timing.
+  - **The figure moves by steps with the beam**: moving the native's beam origin by 100 cycles at a time moved the
+    write figure by 0.69-0.72 and the B1 read by 1.36-1.37, by whole steps. So `bus_timing.py` gives these four
+    cases a line each way (1708 cycles over the 2048 accesses, 0.83) on top of the 1%.
+  - Measured (Windows, MSVC, BIOS 1.00a (U)): bus_timing.py 0.2.0 passes, ON_RL 238.95 (console 238.75), ON_WL -8.23
+    (-8.07), B1_RL 105.95 (105.87), B1_WL 5.61 (5.62); the new case, B0 with every timing the CPU's (CYCB0 0xEEEE
+    0xEEEE), 41.00 and 5.61, the display-off figures (40.97 and 5.57), which is what the manual makes it: the
+    console's run of disc 0.2.0 is open on #228. The control, the native before (94cdeaa), fails ON_RL (40.97),
+    ON_WL (5.61) and B1_RL (41.00); `--control flat` is still caught. emu/'s tests 17 of 17 on Windows and on Linux
+    (WSL).
+  - **The ten test games** (frames 900 to 3600 every 900, against 94cdeaa): 20 of the 40 the same picture, 16
+    different, 4 with no video on either side (Daytona USA, Touring Car and Virtua Fighter 2 at 900, Sonic 3D
+    Blast at 1800, as before). A counter of the accesses that waited (a build of the same tree with a counter,
+    not committed) explains each one: every changed frame comes after waits (Sonic 3D Blast's intro movie, 3.8
+    million waited writes by 3600, is behind where it was; X-Men at 3600 caught in the wipe from its title to the
+    demo, which plays at 3640 and 3700; X-Men vs. Street Fighter's intro at another moment), and the frames with
+    no wait before them are kept (Virtua Fighter 2's three with video; X-Men at 900). Some games wait and keep
+    their frames (Touring Car, 1,355 waits during the boot; Virtua Cop, 17,795 waited reads by 3600): their loops
+    have the time. Every game shows its picture at 3600. Not run on macOS; not measured: speed, the SCU's DMA and
+    the VDP1 against these accesses, the other SH-2 held by them (#230), bus_timing.py on Linux.
 
-- **A program on libsgl starts through libsgl's start, not Janus's** (29-11-2026, #269). `spec/sgl/system.md`
-  (#260): SGL's start sets R15 to `MasterStack`, SR to 00F0 and GBR to 060FFC00, leaves VBR, clears nothing and
-  touches no chip register before `main`; `slInitSystem` does the rest, and the base state keeps what the BIOS
-  left in VDP1 VRAM and color RAM (#255). Janus's `__sys_init` initializes VDP1 and VDP2 before `main` and clears
-  VDP1 VRAM, both frame buffers, VDP2 VRAM and color RAM. So `LIBRARIES sgl` links `sgl-main.specs`, whose start
-  files replace `janus-crt0` and `init`: `sgl-crt0.sx` (R15 `MasterStack`, interrupts masked), libsgl's `start.c`
-  (BSS, the master's thread-local block, the heap, the constructors) and `sgl_start.sx` (SGL's start, section
-  `SLSTART`), then `main`; `slInitSystem` starts `__cpu_init` (and the slave), `__scu_init`, `__smpc_init` and
-  `__vdp_sync_init`, never `__vdp_init`. Choices the spec leaves open, each a `//?` at its place: the master's
-  thread-local block is where GBR points (0x060FFC00 + the TCB offset, `sgl-start.x` checking at link time that
-  it ends inside work RAM), since picolibc's state is at GBR and SGL's GBR is 060FFC00; GBR is that fixed value,
-  not `MasterStack`'s (equal with SaturnRingLib's defaults); the heap ends at `TransList` (0x060FB800, the
-  system area's start) through libjanus's new `__mm_init_heap_end`, since Janus's runs to the end of work RAM over
-  the stack; the start masks interrupts from its first instruction, where SaturnRingLib's start file runs with
-  the BIOS's SR, because it sets GBR before the constructors; `slInitSystem` unmasks them (SR 0) once its handlers
-  are set. A program that defines no work area gets `workarea.c`'s, SaturnRingLib's defaults as system.md
-  measured them; its buffers are only linked when something reads them (`--gc-sections`), and nothing does yet.
-  And `saturn_add_disc`'s `IP_BIN` boots a disc with a ready IP.BIN, since the BIOS's boot follows the IP (#260).
-  Measured on the native emulator (`py sdk/tests/sgl_system.py`, BIOS 1.01a (U), frame 1200, Janus's IP): a disc
-  with no start file (`pre.sx`) and the test's program stopped at `main` hold the same VDP1 VRAM, VDP2 VRAM, color
-  RAM and sound RAM, 283896 non-zero bytes of VDP1 VRAM among them; the four modes keep those bytes wherever
-  `slInitSystem` doesn't write, and m224's whole VDP1 VRAM hashes as system.md's reference (3512b392...). The
-  control, the same test on the start before this change: VDP1 VRAM (283895 bytes), VDP2 VRAM (73147) and color
-  RAM (3292) differ from the BIOS's at `main`, one non-zero byte of VDP1 VRAM is left, m224's hash is another;
-  its sound RAM is the BIOS's too, so the sound RAM the judge's first verdict found different (#18) is the IP's,
-  not the start's. Color RAM's BIOS bytes follow the IP (#260: 956 bytes): with Janus's IP its hash is not
-  system.md's, and the check that it is takes the reference's IP.BIN (`--ip-bin`), which the implementation side
-  doesn't have. The 19552 bytes of SGL's own VDP2 VRAM data stay zero (#255 gives them by hash only).
+- **An alert raised again at the same PC with the same fields is counted without formatting it** (29-11-2026,
+  #219). A program in an exception loop raises one alert tens of millions of times: cJSON's `misc_tests` built with
+  #196's SDK (4bb7b41, default stack) takes an instruction fetch address error at 0xCCCCCCCD 121,302,674 times in
+  3,000 frames. `Sh2::_addressError` and `Sh2::_illegal` formatted the alert's head with `snprintf` and `_warn`
+  built its fold key (#196, head and PC) as a `std::string` each time, only to find it folded and count it.
+  `Sh2::warnLast` keeps the last alert's format, the values its head is made of, its PC and its entry in
+  `warnFolded`; an alert equal in all of them is counted in that entry at once, which is what `_warn` would have
+  done after formatting. Nothing of the CPU changes: the exception, its cycles and its bus accesses are the same
+  code as before, only the text of an alert already written is not written again.
+  - Profile (a sampling profiler on the Windows Release build, StackWalk64 on the emulator's thread, 3,000 frames,
+    US BIOS 1.00a): before, `misc_tests` spent 59.4% inclusive in `_addressError`, of it 32.3% in `snprintf`
+    (`_stdio_common_vsprintf`, 14.4% in its locale lookup) and 32.3% freeing and 9.4% allocating the head and key
+    strings; `_exception` itself was 3.1%. After, `_addressError` is 4.2% and the loop's time is the emulation:
+    `_takeAddressErrors` 24.8% inclusive (of it `_exception` 19.8%, its stack writes through `writeLong`),
+    `advancePeripherals` 26.7%, the SCSP's DSP 17.4%, the FRT 10.2%; `parse_number` (no exceptions) has the same
+    shape without the exception path (`advancePeripherals` 25.1%, the DSP 11.6%, the FRT 13.7%).
+  - Identical: the 3,000-frame `--trace` of `misc_tests` and its stderr (the folded alerts and their counts) byte
+    for byte before and after, and the controls `parse_number` (same SDK) and the current SDK's `misc_tests` and
+    `parse_number`. The current SDK's `misc_tests` no longer loops: since #194 it stops with "Stack overflow
+    (master)" and spins at 0x06010F06, so the loop is measured on #196's SDK. The emulator's 17 tests pass.
+  - Time (Windows Release, 3,000 frames without `--trace`, four reps interleaved and counterbalanced, each build
+    and disc in every position, the machine otherwise idle): `misc_tests` after 13.28-13.50 s against
+    `parse_number`'s 16.24-16.43 s, 0.810-0.823 of it in all four reps (#219 asked for 1.2 or less); before,
+    63.65-64.78 s, 3.85-4.00 times `parse_number`, so 4.77-4.88 times faster rep by rep. `parse_number` itself
+    16.17-16.52 s before and 16.24-16.43 s after, within the reps' spread. Linux (WSL, gcc): the 17 tests pass and
+    the 3,000-frame `--trace` of `misc_tests` is byte for byte the Windows one, in 22.4 s. macOS not run.
 
 ## Hardware on the bench
 
@@ -2684,3 +3075,17 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   "the process cannot access the file because it is being used by another process", two of two
   times, on a copy of the tools. A runner that keeps only the end of a test's output cut cjson.py's
   failed step off, so `buildlog` puts the steps last and names them in its last line.
+- **The native's SCI or SMPC losing characters after a program calls SGL's SMPC functions** (29-11-2026,
+  #252). On the native, the spec side's probe printed `ret1=` then `F` and seven zero bytes after
+  `slCheckIntBackSet`, `slRequestCommand`, `slSetPortDir2`, `slSetPortSelect1` or `slSetPortSelect2`. The
+  SCI sent what the CPU wrote: `--sci-out` has each of the eight bytes 29,440 cycles after the one before,
+  as every character at 9600 bit/s (#149), and each TDR write leaves as one character (SH7604 manual
+  13.3.2 step 3, p. 359). The SMPC is out of it too: against the same binary with the call turned off by
+  one data byte, the 2,800 SMPC accesses `--events` holds from frame 690 to 760 (IREG0-2, COMREG, SF,
+  OREG0-31) are the same in order, address and value. The bytes are the probe's: the result came back in
+  R0 as H'FFFFFFFF where the probe's compiler (gcc, the result declared C23 `bool`) takes R0 as 0 or 1,
+  so it indexed its 16-character hex table with the whole shifted value: `F` is entry 15 and the seven
+  others are bytes past the table's end, zeros on the native. Read through a pointer that returns all of
+  R0, the same calls print `FFFFFFFF`, and the probe, with its hex printer kept from assuming the range,
+  prints the same. //? The console's text for those discs (#252 names them) says whether the console's R0
+  is H'FFFFFFFF too; it does not change who dropped the characters.

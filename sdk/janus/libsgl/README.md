@@ -1,7 +1,8 @@
 <!--
 	Name:         README.md
-	Description:  libsgl, the SGL face (#18): what it is, where its parts come from, how it is checked
-	Version:      0.2.0
+	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
+	              how it is checked
+	Version:      0.3.0
 	Created:      28-11-2026
 	Modified:     29-11-2026
 	Author:       Sebastian Toyos
@@ -23,26 +24,28 @@ hardware manuals and Janus, never from Sega's material.
 | `macro_check.cpp` | which field each accessor names and what the computed macros give, asserted at compile time | by hand, from `interface.json`'s sentences |
 
 A program asks for it as `LIBRARIES sgl` (`saturn_add_disc`), which adds `include/sgl/` to its include
-path and gives it libsgl's start in place of Janus's.
+path.
 
-## The start (#269)
+## What it sits on (#15)
 
-A program on libsgl starts as one linked with SGL does (`spec/sgl/system.md`, "What SGL's start does before
-main", #260), not through Janus's `__sys_init`, which initializes the chips and clears VDP1 VRAM, both frame
-buffers, VDP2 VRAM and color RAM before `main`: SGL keeps what the BIOS left there.
+The 2D layer (`liblayer2d`, #15) and libsgl both stand on Janus's raw VDP1 and VDP2; libsgl stands beside the
+layer's setters, not on them:
 
-| | what |
-|---|---|
-| `common/sgl-crt0.sx` | the program's first instruction, in place of `janus-crt0.o`: the stack at `MasterStack`, every interrupt masked |
-| `start.c` | the BSS zeroed, the master's thread-local block where SGL's GBR points (0x060FFC00), the heap up to `TransList`, the constructors; no chip register |
-| `sgl_start.sx` | SGL's start, in its section `SLSTART`: R15 `MasterStack`, SR 00F0, GBR 060FFC00, then `main` |
-| `workarea.c` | the work area of a program that defines none: SaturnRingLib's defaults as system.md measured them, in the program's BSS |
-| `common/specs/sgl-main.specs`, `common/ldscripts/sgl-start.x` | the start files `saturn_add_disc` gives a program with `LIBRARIES sgl`, and the link's check that the thread-local block fits above GBR |
-
-`slInitSystem` then starts the Janus pieces libsgl uses (the CPU and the slave, the SCU, the V-blank
-handlers that commit the VDP2 shadow), without Janus's VDP init. A disc meant to give the reference's frames
-boots with the reference's IP (`saturn_add_disc`'s `IP_BIN`; `sdk/tests/sgl_system`'s `SGL_SYSTEM_IP_BIN`):
-the BIOS's boot, and what it leaves, follow the IP (#260).
+- **The VDP2's registers.** SGL keeps its own copy of registers 0x000 to 0x11E and every scroll function
+  changes that copy, never the VDP2 during the call; the V-blank-in after `slSynch` copies it whole over
+  Janus's register shadow (`sgl_internal.h`, `system.c`, from `spec/sgl/system.md`). So libsgl's scroll
+  module writes the copy, and a register the layer's `plane_layer_set`, `rotation_layer_set`, `window_*` or
+  `fade_*` put in Janus's shadow is overwritten at the next hand-over: a program sets the VDP2's registers
+  through one face or the other, not both.
+- **What it takes from the layer** is what is the hardware's rule and keeps no state, called instead of
+  written again: the pattern name words and their supplement (`pattern_name.h`), a sprite's colour word for
+  its type and the normal shadow's dot colour (`sprite_format_colour`, `sprite_format_normal_shadow`), and
+  `plane_banks_check` to judge a set of cycle patterns by Table 3.4 and Figure 3.5 of ST-058-R2. Where
+  `spec/` gives SGL a value the hardware's rule doesn't, `spec/` wins: the face is judged against SGL. None
+  of the 17 scroll functions so far needs any of them (each writes register bits `spec/`'s records give).
+- **The VDP1's list.** SGL's sprite and polygon functions build a frame's command list; whether the layer's
+  `draw_list` (its depth sort, its three opening tables and the end) can hold SGL's list, or libsgl needs its
+  own, waits on `spec/`'s record of that list and its sort (#271).
 
 ## Checking it
 
@@ -74,10 +77,12 @@ out without Sega's `modules/sgl` is in the script's header.
     `gen_base_state.py` writes the base state from system.md (#255); `py sdk/tests/sgl_system.py <reference>`
     dumps `sdk/tests/sgl_system`'s four discs (TV_320x224, 320x240, 320x256, 704x480) at frame 1200 and finds
     every VDP2 register, VDP1 table, grey ramp, color RAM word and VDP2 VRAM region slInitSystem writes equal to
-    system.md's, and, with libsgl's start (#269), what the BIOS left kept everywhere else: m224's whole VDP1 VRAM
-    hashes as system.md gives it, even on Janus's IP. Color RAM's BIOS bytes follow the IP (#260): with Janus's
-    they are not the reference's, and `--ip-bin` boots the discs with the reference's to check them. SGL's own
-    19552 bytes of VDP2 VRAM data are still zero here (#255 gives them by hash only).
+    system.md's.
+  - **the start** (`sgl-crt0.sx`, `preload.c`, `start.sx`, `workarea.c`, `sgl_layout.h`, `specs/sgl-main.specs`,
+    #269): a program with `LIBRARIES sgl` starts as SGL's does, not through Janus's `__sys_init`, so what the BIOS
+    left in VDP1 VRAM and color RAM is kept; `slInitSystem` starts Janus's chips (`__sys_init_kept`). m224's whole
+    VDP1 VRAM now has the reference's SHA-256. SGL's own 19552 bytes of VDP2 VRAM data are still zero here, and
+    color RAM follows the IP the disc boots with (docs/decisions.md).
     `slCheckIntBackSet`, `slIntFunction`, `slSlaveFunc`, `SYS_CheckTrack` and `SYS_Exit` are not there: system.md
     has no record of them.
   - **scroll** (`scroll.c`): 17 of its 62 functions so far, each checked against its records by `py
