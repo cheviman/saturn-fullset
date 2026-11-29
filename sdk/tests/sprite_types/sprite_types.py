@@ -3,10 +3,12 @@
 #               sprite_format.h writes, each sprite's command table colour word, the sprites' palette and the frame
 #               against what sprite_types_rules.py works out from scenes.h alone. The controls: one sprite a level
 #               higher must fail on its own dots and colour word only; a request no type holds must stop with the
-#               layer's assert.
-# Version:      0.1.0
+#               layer's assert. The MSB shadow's controls (#307, scenes 20 and 21) are scenes of their own, each
+#               checked against its own frame, and that frame must differ from its base scene's (18), or the control
+#               would prove nothing.
+# Version:      0.1.1
 # Created:      26-11-2026
-# Modified:     26-11-2026
+# Modified:     29-11-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -100,7 +102,15 @@ def main(argv):
 	else:
 		failed, lines = False, []
 		for n in (args.scene if args.scene is not None else range(scene["COUNT"])):
-			f, l, _ = run_scene(args, scene, n, build / ("sprite_types_%d.cue" % n), out_dir / ("scene_%d" % n))
+			f, l, rows = run_scene(args, scene, n, build / ("sprite_types_%d.cue" % n), out_dir / ("scene_%d" % n))
+			base = scene["S%d_BASE" % n]
+			if base >= 0:
+				differ = sum(1 for a, b in zip(rows, rules.frame(scene, base)) for p, q in zip(a, b) if p != q)
+				if differ == 0:
+					l.append("FAIL control scene %d: its frame is scene %d's, it proves nothing" % (n, base))
+					f = True
+				else:
+					print("     scene %d is scene %d's control: %d dots differ between their frames" % (n, base, differ))
 			print(("FAIL scene %d (type %X)" % (n, scene["S%d_TYPE" % n])) if f else
 				("ok   scene %d (type %X)" % (n, scene["S%d_TYPE" % n])))
 			failed = failed or f

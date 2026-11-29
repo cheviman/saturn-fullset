@@ -217,10 +217,14 @@ come on top of this (the SDK milestone's issues).
    ```
 
    The sprites-over-planes test (#126) draws one scene of `tests/sprite_types/scenes.h` a disc, `sprite_types_0` to
-   `sprite_types_17`: two planes with holes (NBG0 at priority 3, NBG1 at 5) and a sprite at each priority level a
+   `sprite_types_22`: two planes with holes (NBG0 at priority 3, NBG1 at 5) and a sprite at each priority level a
    sprite type holds, with the type, priority numbers and palette of `liblayer2d/sprite_format.h`: types 0 to 7 at
    320 x 224 with a 16-bit frame buffer, 8 to F at 640 x 224 with an 8-bit one, RGB beside palette, colour RAM
-   mode 0, and a normal shadow on each. `sprite_types.py` works out from `scenes.h` alone, by the VDP2 manual's
+   mode 0, and a normal shadow on each. Scenes 18 and 19 add the MSB shadow (#307, ST-058-R2 Figure 14.5, p. 259)
+   on types 2 and 7: sprite shadows, drawn and darkened themselves, and transparent shadows (the word 8000H) with
+   SDCTL's TPSDSL at 1, darkening NBG0, NBG1 and the back screen. Their controls: 20, TPSDSL 0; 21, NBG1's SDCTL
+   bit off (each must differ from scene 18's frame); 22, type 0, whose MSB is a priority bit, drawn whole.
+   `sprite_types.py` works out from `scenes.h` alone, by the VDP2 manual's
    sprite types (`sprite_types_rules.py`; the planes by `planes_rules.py`), SPCTL, the priority registers, CRAOFB,
    SDCTL, each sprite's colour word in its command table, the sprites' palette and the frame dot for dot. The
    controls: one sprite a level higher must fail on its own dots and colour word only; a request no type holds

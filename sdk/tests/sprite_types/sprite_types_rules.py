@@ -3,10 +3,12 @@
 #               (ST-058-R2 chapter 9) works out the registers sprite_format.h writes, each sprite's colour word in
 #               its command table, and the frame: the VDP1's frame buffer of the scene's sprites (normal sprites
 #               at whole dots, no scaling), each dot read by the scene's sprite type into its priority number,
-#               colour and shadow, over and under the two planes (the planes test's rules lay them out).
-# Version:      0.1.0
+#               colour and shadow, over and under the two planes (the planes test's rules lay them out). The MSB
+#               shadow (#307, Figure 14.5 and SDCTL, p. 259): the sprite shadow, drawn and darkened itself, and the
+#               transparent shadow, which darkens the screens SDCTL names when TPSDSL is 1.
+# Version:      0.1.1
 # Created:      26-11-2026
-# Modified:     26-11-2026
+# Modified:     29-11-2026
 # Author:       Sebastian Toyos
 
 import os
@@ -32,8 +34,16 @@ BYTE_FROM = 0x8
 WORD_MSB = 0x8000
 # VDP2 registers (byte offsets): SPCTL, SDCTL, CRAOFB, PRISA to PRISD.
 REG = {"SPCTL": 0xE0, "SDCTL": 0xE2, "CRAOFB": 0xE6, "PRISA": 0xF0, "PRISB": 0xF2, "PRISC": 0xF4, "PRISD": 0xF6}
-# SDCTL as main.c writes it: N0SDEN, N1SDEN, BKSDEN (p. 259).
-SDCTL_SHADOWED = 0x0023
+# SDCTL (p. 259): N0SDEN bit 0, N1SDEN bit 1, BKSDEN bit 5, TPSDSL bit 8; the scene's own shadow bits (scenes.h's
+# SHADOW_NBG0, SHADOW_NBG1, SHADOW_BACK) name the screens.
+SDCTL_N0SDEN, SDCTL_N1SDEN, SDCTL_BKSDEN, SDCTL_TPSDSL = 0x0001, 0x0002, 0x0020, 0x0100
+SDCTL_MASK = 0x013F
+# A sprite's kind (scenes.h): plain, normal shadow, sprite shadow, transparent shadow.
+PLAIN, NORMAL_SHADOW, SPRITE_SHADOW, TRANSPARENT_SHADOW = 0, 1, 2, 3
+# The transparent shadow's word: the MSB alone (Figure 14.5, p. 259).
+TRANSPARENT_WORD = 0x8000
+# The screen under a dot: NBG0, NBG1 (planes_rules' 0 and 1) or the back screen.
+BACK = "back"
 # Colour RAM: 1024 entries in mode 0 (the address's top bit ignored), 2048 in mode 1 (p. 43).
 CRAM_ENTRIES = {0: 1024, 1: 2048}
 # The draw list's preamble: three tables before the program's (draw_list.h).
@@ -80,17 +90,21 @@ def sprites(scene, n, control_level=None):
 
 
 def colour_word(scene, n, sp):
-	"""The sprite's CMDCOLR as sprite_format_colour builds it (or the shadow's, main.c)."""
+	"""The sprite's CMDCOLR as sprite_format_colour builds it (or the shadow's, main.c): a sprite shadow's has the SD
+	bit where the type has one, a transparent shadow's is 8000H (its dots are code 0)."""
 	t = _get(scene, n, "TYPE")
 	pr, prs, cc, ccs, sd, dc = layout(t, bool(_get(scene, n, "RGB")))
 	if sp["rgb"]:
 		return sp["rgb"]
-	if sp["shadow"]:
+	if sp["shadow"] == TRANSPARENT_SHADOW:
+		return TRANSPARENT_WORD
+	if sp["shadow"] == NORMAL_SHADOW:
 		code = normal_shadow(t) & ~0xF
 		if t >= SHARED_FROM:
 			return code
 		return (sp["level"] << prs) | code
-	return (sp["level"] << prs) | (sp["ratio"] << ccs) | sp["bank"]
+	sd_bit = (1 << sd) if (sp["shadow"] == SPRITE_SHADOW and sd is not None) else 0
+	return sd_bit | (sp["level"] << prs) | (sp["ratio"] << ccs) | sp["bank"]
 
 
 def _dot(u, v):
@@ -107,7 +121,10 @@ def framebuffer(scene, n, control_level=None):
 		word = colour_word(scene, n, sp)
 		for v in range(scene["CHAR_H"]):
 			for u in range(scene["CHAR_W"]):
-				w = word if sp["rgb"] else (word | (SHADOW_DOT if sp["shadow"] else _dot(u, v)))
+				if sp["rgb"] or sp["shadow"] == TRANSPARENT_SHADOW:
+					w = word
+				else:
+					w = word | (SHADOW_DOT if sp["shadow"] == NORMAL_SHADOW else _dot(u, v))
 				fb[(sp["x"] + u, sp["y"] + v)] = (w & 0xFF) if byte else w
 	return fb
 
@@ -117,9 +134,11 @@ def _rgb555(word):
 
 
 def decode(scene, n, word):
-	"""A frame buffer dot by the scene's type: ("rgb", colour, number), ("shadow", None, number) or ("palette",
-	colour, number). The priority number is the priority register the dot's priority bits name (p. 204); an RGB dot
-	takes register 0.
+	"""A frame buffer dot by the scene's type: ("rgb", colour, number), ("shadow", None, number), ("transparent", None,
+	number), ("sprite_shadow", colour, number) or ("palette", colour, number). The priority number is the priority
+	register the dot's priority bits name (p. 204); an RGB dot takes register 0. The normal shadow's code comes first:
+	a sprite shadow's other bits are its own, provided the dot color data is not a Normal Shadow's code
+	(Figure 14.5, p. 259).
 	//? That an RGB dot reads S0PRIN is not in our copy's p. 204 text; it is the priority bits' value 0."""
 	t = _get(scene, n, "TYPE")
 	rgb = bool(_get(scene, n, "RGB"))
@@ -132,38 +151,60 @@ def decode(scene, n, word):
 	code = word & ((1 << dc) - 1)
 	if code == normal_shadow(t):
 		return "shadow", None, number
+	if sd is not None and word == TRANSPARENT_WORD:
+		return "transparent", None, number
 	cram = scene["sprite_palette"]
 	address = (scene["SPRITE_CRAM"] + code) % CRAM_ENTRIES[_get(scene, n, "CRAM_MODE")]
-	return "palette", _rgb555(cram[address - scene["SPRITE_CRAM"]]), number
+	kind = "sprite_shadow" if (sd is not None and word & (1 << sd)) else "palette"
+	return kind, _rgb555(cram[address - scene["SPRITE_CRAM"]]), number
+
+
+def sdctl(scene, n):
+	"""SDCTL as the scene asks it (p. 259)."""
+	s = _get(scene, n, "SHADOWS")
+	return ((SDCTL_N0SDEN if s & scene["SHADOW_NBG0"] else 0) | (SDCTL_N1SDEN if s & scene["SHADOW_NBG1"] else 0) |
+		(SDCTL_BKSDEN if s & scene["SHADOW_BACK"] else 0) | (SDCTL_TPSDSL if _get(scene, n, "TRANSPARENT") else 0))
 
 
 def frame(scene, n, control_level=None):
 	"""The frame, 5-bit RGB: the planes (planes_rules), each sprite dot over or under them by its priority number
-	(a sprite over a plane of the same number does not happen in the scenes), a normal shadow halving what is under
-	it in the screens SDCTL names (all here).
-	//? That a shadow halves each channel is the emulators' reading: p. 256's text is a picture our copy lost."""
+	(a sprite over a plane of the same number does not happen in the scenes); a normal shadow, and a transparent shadow
+	when TPSDSL is 1, halving what is under it in the screens SDCTL names; a sprite shadow halving itself, whatever
+	SDCTL holds (a sprite shadow sprite is darkened by the shadow function itself in every case, p. 259).
+	//? That a shadow halves each channel is the emulators' reading: p. 256's text is a picture our copy lost.
+	//? That a transparent shadow, like the normal one, darkens only what its priority is over is p. 258's Figure 14.4,
+	//? also lost; the native takes the normal shadow's rule (#292)."""
 	ps = planes_rules.planes(scene, n)
 	lay = planes_rules.layout(scene, n)["nbg"]
 	order = sorted((k for k in range(4) if ps[k] is not None), key=lambda k: -ps[k]["priority"])
 	back = (scene["BACK_R"], scene["BACK_G"], scene["BACK_B"])
 	fb = framebuffer(scene, n, control_level)
 	width = 640 if _get(scene, n, "HIRES") else scene["TV_WIDTH"]
+	reg = sdctl(scene, n)
+	sden = {0: reg & SDCTL_N0SDEN, 1: reg & SDCTL_N1SDEN, BACK: reg & SDCTL_BKSDEN}
 	rows = []
 	for y in range(scene["TV_HEIGHT"]):
 		row = []
 		for x in range(width):
-			under, under_prio = back, 0
+			under, under_prio, screen = back, 0, BACK
 			for k in order:
 				c = planes.dot(ps[k], lay[k], x, y)
 				if c is not None:
-					under, under_prio = c, ps[k]["priority"]
+					under, under_prio, screen = c, ps[k]["priority"], k
 					break
 			colour = under
 			word = fb.get((x, y))
 			if word is not None:
 				kind, c, number = decode(scene, n, word)
 				if number > under_prio:
-					colour = tuple(ch >> 1 for ch in under) if kind == "shadow" else c
+					if kind == "shadow" or (kind == "transparent" and reg & SDCTL_TPSDSL):
+						colour = tuple(ch >> 1 for ch in under) if sden[screen] else under
+					elif kind == "transparent":
+						colour = under
+					elif kind == "sprite_shadow":
+						colour = tuple(ch >> 1 for ch in c)
+					else:
+						colour = c
 			row.append(colour)
 		rows.append(row)
 	return rows
@@ -178,8 +219,7 @@ def register_checks(scene, n):
 		reg = ("PRISA", "PRISB", "PRISC", "PRISD")[i // 2]
 		out.append(("%s S%dPRIN" % (reg, i), REG[reg], _get(scene, n, "NUMBER%d" % i) << (8 * (i % 2)),
 			0x7 << (8 * (i % 2))))
-	if _get(scene, n, "SHADOW"):
-		out.append(("SDCTL", REG["SDCTL"], SDCTL_SHADOWED, 0x003F))
+	out.append(("SDCTL", REG["SDCTL"], sdctl(scene, n), SDCTL_MASK))
 	return out
 
 
