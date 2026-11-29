@@ -2,9 +2,9 @@
  *    Name:         loops.sx
  *    Description:  The bus timing disc's kernels (#117): a fixed frame around 8 accesses (or one, or NOPs), whose
  *                  states with no wait come from the SH7604 manual, so what an area adds is what is left.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      27-11-2026
- *    Modified:     27-11-2026
+ *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -88,4 +88,20 @@ _\name:
 	mov.l	@r5,r0
 	add	#BT_K_STRIDE,r5
 	.endr
+	KERNEL_END
+
+	/* The NOPs and the longword writes again in .uncached.function, which janus.x places at the cache-through
+	 * address (A31-A29 = 001, SH7604 manual table 8.2, p.216), as __uncached_function's code is (#244): called there,
+	 * every fetch of the loop goes to the bus with the cache on. The figure is an access with its share of the
+	 * frame's fetches (#323). */
+	.section .uncached.function, "ax"
+
+	KERNEL_BEGIN bt_kernel_nops_ct
+	.rept	BT_K_ACCESSES
+	nop
+	.endr
+	KERNEL_END
+
+	KERNEL_BEGIN bt_kernel_write_l_ct
+	WRITES	mov.l
 	KERNEL_END
