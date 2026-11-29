@@ -175,10 +175,10 @@ cpu_cache_ccr_sync(void)
 {
     volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
 
-    //? That the read-back is enough after setting CE, and after a write of W1/W0,
-    // is the manual's word (pp.210-211): the console measured it after clearing
-    // CE only (sh2_cache's off read and cache off, #242). sh2_cache's way read
-    // checks it after W1/W0 on the console (#243).
+    //? That the read-back is enough after setting CE is the manual's word
+    // (pp.210-211): the console measured it after clearing CE (sh2_cache's off
+    // read and cache off, #242) and after a write of W1/W0 (sh2_cache's way
+    // read, 29-11-2026, #243), not after setting CE.
     const uint8_t ccr = cpu_ioregs->ccr;
 
     (void)ccr;

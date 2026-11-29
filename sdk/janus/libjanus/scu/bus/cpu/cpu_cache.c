@@ -73,11 +73,13 @@ cpu_cache_purge(void)
 
 // W1 and W0 choose the way the address array reads (SH7604 hardware manual 8.4.9, p.225), and CCR is read back after
 // they are written, so the first read, entry 0's, is of this way and not of the one selected before (7.11.2,
-// pp.210-211; #243): without it that read is the one most exposed to a write not yet in effect.
+// pp.210-211; #243). On the console (SAROO, 29-11-2026, sh2_cache 0.4.0) a read of entry 0 on the instruction right
+// after the write, in the same fetched longword, gave the way selected before; with the read-back every way read gave
+// its own lines (sh2_cache_test.h's way read).
 //? 8.5.5 (p.229) asks for CCR to change with the cache off; W1/W0 are written with CE as the caller left it, as
 // libyaul did, since they select only the way the address array reads (8.2, p.214) and this function runs from the
-// cache-through area. sh2_cache's way read checks the way read on the console (#243).
-//ok, 28-11-2026
+// cache-through area. The console's way read, with CE set, read the right ways.
+//ok, 29-11-2026
 void __uncached_function
 cpu_cache_data_way_read(uint8_t way, cpu_cache_data_way_t *data_way)
 {
