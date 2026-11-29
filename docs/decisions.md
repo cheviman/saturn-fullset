@@ -198,11 +198,12 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   SGL's start clears nothing and touches no chip before `main` (spec/sgl/system.md, "What SGL's start does before
   main", #260), and the base state keeps what the BIOS left. So `saturn_add_disc(... LIBRARIES sgl)` links
   `sgl-main.specs` in place of `janus-main.specs`: libsgl's `sgl-crt0` (no `init.o`) zeroes the BSS, puts the
-  master's thread-local block at `MasterStack` and Janus's heap below SGL's system area (`___heap_end` 060FB800,
-  janus.x gives the end of work RAM otherwise), runs the constructors and calls `___Start` (section SLSTART: R15
+  master's thread-local block at `MasterStack` and Janus's heap below SGL's system area (`__mm_init_heap_end` to
+  060FB800; `__mm_init` keeps the end of work RAM), runs the constructors and calls `___Start` (section SLSTART: R15
   and GBR from `MasterStack`, SR 00F0, a jump to `main`); `slInitSystem` starts Janus's chips through
   `__sys_init_kept` (libjanus.a, `kernel/sys/init-kept.c`), which is `__sys_init`'s chip part with
-  `__vdp_init_kept`, the VDP state without the clears. A program that defines no work area gets libsgl's
+  `__vdp_init_kept`, the VDP state without the clears, written beside `__vdp_init` rather than sharing its code
+  (below). A program that defines no work area gets libsgl's
   (`workarea.c`, SaturnRingLib's defaults as system.md measured them). Measured on the native, BIOS 1.01a (U),
   frame 1200: `sdk/tests/sgl_system`'s four discs pass every check of `sgl_system.py`, and m224's whole VDP1 VRAM
   has the SHA-256 system.md gives the reference (3512b39269059c32...): the BIOS's 283873 non-zero bytes outside
@@ -211,7 +212,27 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   differs from the reference's hash by 956 non-zero bytes, as many as system.md measured the IP to change (these
   discs boot with Janus's IP). The control: hello and layer2d built from the commit before, at the same path, give
   the same dumps except two words of layer2d's VDP1 VRAM that hold the heap's start (`___end`, 0601F554 before
-  and 0601F574 after), 0x20 higher because the code is. //? GBR: loaded from `MasterStack`, which equals 060FFC00 in both measured programs.
+  and 0601F574 after), 0x20 higher because the code was then (see the A.BIN control below). //? GBR: loaded from `MasterStack`, which equals 060FFC00 in both measured programs.
+  The master's thread-local block starts `___sh32_tls_tcb_offset` above `MasterStack` (`preload.c`), since
+  picolibc's `_set_tls` puts GBR at the block less that offset: given `MasterStack` itself, GBR was 060FFBF8 while
+  the constructors ran and 060FFC00 at `main`, and a thread-local variable read 00000000 instead of its
+  initializer (`sgl_system`'s start disc; now 1234ABCD at 060FFC08). A second implementation (1c6d1a5, merged
+  into this one) left the chips' memories the same at frame 1200 and was dropped; its start file moved to
+  `MasterStack` and masked the interrupts first, where this one, as SaturnRingLib's start file, runs on the BIOS's
+  R15 and SR (system.md: 06001FE4 and 0001 in the constructor). What it brought: `sgl_system`'s `bios` disc
+  (`pre.sx`, no start file) and `pre` disc (stopped at `main`), which hold the same VDP1 VRAM, VDP2 VRAM, color RAM
+  and sound RAM, 283896 non-zero bytes of VDP1 VRAM among them, where the start before #269 left VDP1 VRAM, VDP2
+  VRAM and color RAM cleared at `main` (283895, 73147 and 3292 bytes differ from the BIOS's) and sound RAM as the
+  BIOS left it: so the sound RAM runs of the judge's first verdict (#18) are the IP's, not the start's. And
+  #269's "Janus's own programs byte for byte unchanged", measured on the SDK's whole build: with #269's libjanus
+  changes as they were merged, 0 of 235 A.BIN were the same as without them. Two causes, each found on hello's
+  symbols: the heap's end as a link symbol (`___heap_end` in janus.x) and `__end` declared an array, either of
+  which grew `tlsf_pool_create` from 0xB4 to 0xCC bytes (the pool's size no longer a constant, its start no longer
+  4-aligned to GCC); and a clear flag passed down `__vdp_init`'s functions, or their shared lines split into
+  functions of their own, which changed `__sys_init`'s code (2550 bytes of hello). So `__mm_init` and `__vdp_init`
+  are as they were, and `__mm_init_heap_end` and `__vdp_init_kept` repeat their few lines without the end's
+  constant or the clears; the heap's start goes to TLSF through an empty asm there, which keeps GCC from warning
+  that a 4-byte `__end` is overflowed (the reason `__end` had become an array).
   The verdict that closes #269 is asked with Janus's IP on both sides (Sebas, 29-11-2026): SaturnRingLib's
   IP.BIN is in its `modules/sgl` (Sega's folder), which this side doesn't read, and the IP is not what #269 is
   about, so the reference disc boots with the same IP as the candidate and color RAM can be compared whole.

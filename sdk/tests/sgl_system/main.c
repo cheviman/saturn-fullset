@@ -3,13 +3,16 @@
  *    Description:  libsgl's base state against spec/sgl/system.md (#18, #255): the records' control program,
  *                  slInitSystem, 8 frames, then slSynch in a loop, with nothing called; sgl_system.py dumps the
  *                  chips at frame 1200 and compares them with system.md's state for the disc's mode.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      28-11-2026
- *    Modified:     28-11-2026
+ *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
  *
  *    SGL_SYSTEM_TV is the mode (CMakeLists.txt builds one disc per mode system.md measured). The modes other
  *    than TV_320x224 pass a table of 100 zeroed TEXTUREs, as system.md's runs m240tex, m256 and m704 do.
+ *    SGL_SYSTEM_PRE stops the program at main, before slInitSystem: system.md's run pre224 (#269). SGL_SYSTEM_START
+ *    reads SR and GBR at main's start and a thread-local variable, and leaves them in VDP2 VRAM for sgl_system.py
+ *    (system.md, "What SGL's start does before main", #260; the block where GBR points, #269).
  */
 
 #include <stdint.h>
@@ -31,10 +34,48 @@
 /* Four-aligned: SGL reads the table 32 bits at a time (system.md, "The texture table"). */
 static TEXTURE _textures[TEST_TEXTURES] __aligned(4);
 
+#ifdef SGL_SYSTEM_START
+/* A thread-local variable with a value of its own, which the start copies into the master's block from the
+ * template (picolibc's _init_tls): read where GBR points, it holds the value only if the block is there.
+ * Volatile, so the compiler reads it and doesn't fold the initializer in. */
+#define TEST_TLS_VALUE		0x1234ABCD
+static __thread volatile uint32_t _tls_word = TEST_TLS_VALUE;
+
+/* Where the probe leaves SR, GBR, the variable and its address: VDP2 VRAM's last 16 bytes, outside every region
+ * slInitSystem writes, which it leaves zero (system.md, "VDP2 VRAM"); sgl_system.py reads them there. */
+#define TEST_PROBE_ADDRESS	0x25E7FFF0
+#endif
+
 int
 main(void)
 {
+#ifdef SGL_SYSTEM_PRE
+	/* system.md's run pre224: stopped before slInitSystem, every interrupt still masked as SGL's start leaves them
+	 * (start.sx), so its dump holds what the BIOS and libsgl's start left when main started (#269). */
+	while (true) {
+	}
+#endif
+
+#ifdef SGL_SYSTEM_START
+	/* Before anything else: what SGL's start leaves (system.md: SR 000000F0, GBR 060FFC00 at main). */
+	uint32_t sr;
+	uint32_t gbr;
+
+	__asm__ volatile ("stc sr, %0" : "=r" (sr));
+	__asm__ volatile ("stc gbr, %0" : "=r" (gbr));
+#endif
+
 	slInitSystem(SGL_SYSTEM_TV, (SGL_SYSTEM_TV == TEST_TV_320X224) ? NULL : _textures, TEST_FRAMES);
+
+#ifdef SGL_SYSTEM_START
+	/* After slInitSystem, which clears VDP2 VRAM. */
+	volatile uint32_t * const probe = (volatile uint32_t *)TEST_PROBE_ADDRESS;
+
+	probe[0] = sr;
+	probe[1] = gbr;
+	probe[2] = _tls_word;
+	probe[3] = (uint32_t)(uintptr_t)&_tls_word;
+#endif
 
 	for (uint32_t i = 0; i < TEST_WARM_UP; i++) {
 		slSynch();

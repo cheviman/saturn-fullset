@@ -2,9 +2,9 @@
  *    Name:         sgl-crt0.sx
  *    Description:  libsgl's start file (#269): what a program on the SGL face runs from its first byte, in place of
  *                  Janus's janus-crt0 and __sys_init
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      28-11-2026
- *    Modified:     28-11-2026
+ *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
  *
  *    SaturnRingLib's start file zeroes the BSS, installs the work area and runs the constructors, then calls SGL's
@@ -16,8 +16,6 @@
  *    The work area is the program's, in its own BSS (workarea.c when it defines none). If main returns, the program
  *    exits as Janus's does (exit, with main's value): //? what SGL does then is not measured (system.md).
  */
-
-#include "sgl_layout.h"
 
 .text
 .align 2
@@ -43,8 +41,3 @@ _start:
 	.long	___Start
 .Lexit:
 	.long	_exit
-
-/* Janus's heap ends where SGL's system area starts (system.md, "The memory map": the heap runs to __heap_end, the
- * system area's start), not at the end of work RAM, where the master's stack and its thread-local block are. */
-.global ___heap_end
-.set ___heap_end, SGL_SYSTEM_START
