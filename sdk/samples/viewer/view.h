@@ -4,9 +4,9 @@
  *                  projection, the camera it starts from, the steps a press takes and their limits.
  *                  main.c draws with these values; viewer.py reads this file and model.obj to work out in
  *                  floating point the command list libmic3d must leave in VDP1 VRAM after a given input.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      21-11-2026
- *    Modified:     21-11-2026
+ *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The form is #109's scene.h (sdk/tests/mic3d/scene.h), so chipcheck.read_scene takes it: one
@@ -34,9 +34,12 @@
 #define SCENE_TEXTURE_VRAM 0x10000
 
 // The camera always looks down -Z with the up vector UP: with libmic3d's negated screen Y, a model's +Y is
-// drawn up the screen (#85's test's up vector). The target is TARGET_DISTANCE in front of the camera, a whole
-// number, so camera_lookat's normalize is exact and stays under the 181 where it overflows (#136); moving or
-// zooming moves both.
+// drawn up the screen (#85's test's up vector). The target is TARGET_DISTANCE in front of the camera, and
+// moving or zooming moves both, so camera_lookat always normalizes (0, 0, TARGET_DISTANCE): (0, 0, 1)
+// whatever the distance, since #136's fix16_vec3_normalize rounds each component to the nearest step, and
+// the distance changes nothing drawn. 100 was chosen while fix16_vec3_normalize overflowed from a length of
+// 181 on, until #136 (docs/decisions.md has its measurement); it stays, since no other distance would draw
+// anything else.
 #define SCENE_TARGET_DISTANCE 100
 #define SCENE_UP_X 0
 #define SCENE_UP_Y -1
