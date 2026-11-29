@@ -2,9 +2,9 @@
  *    Name:         cases.sx
  *    Description:  The SH-2 exceptions test's cases (#161): the harness that runs each case with its own VBR and SR,
  *                  the handlers that record what the CPU stacked, and one block of code per case.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      22-11-2026
- *    Modified:     23-11-2026
+ *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
  *
  *    0.2.0, after the console's first photo (docs/decisions.md): every case's end (NONE) starts with three
@@ -14,6 +14,10 @@
  *
  *    0.3.0, after 0.2.0's photo: cases 45-52 ask what that photo left open about the late address error (#162) and
  *    the I/O partition outside the modules (#164); main.c's header says which question each one asks.
+ *
+ *    0.4.0 (#233): four cases make one misaligned access each (a longword or word write, a longword or word read) at
+ *    the address _exc_mis_args holds, which main.c sets per row; the handlers and _exc_none record R3 too, where the
+ *    reads load, as _exc_rec's seventh word.
  */
 
 /* SR_CASE: M=1, Q=1, I3-I0=1111, S=1, T=1 (SR layout, SH7604 manual 2.1.3): every bit a case can stack is set,
@@ -63,6 +67,9 @@
 #define ONCHIP_SAR0_ODD	0xFFFFFF81
 /* CACHE_THROUGH: OR'd into an address, A31-A29 = 001 (table 8.2). */
 #define CACHE_THROUGH	0x20000000
+/* MIS_RD_UNSET: R3 before a misaligned read (#233), so a row whose read loaded nothing shows it. Not a byte of
+ * main.c's pattern (MIS_PATTERN_FIRST up). */
+#define MIS_RD_UNSET	0x5A5A5A5A
 
 	.data
 
@@ -75,6 +82,15 @@ _exc_rec:
 	.long	0			/* sp_drop */
 	.long	0			/* obs */
 	.long	0			/* count: R6, the NONE_ADDS that ran */
+	.long	0			/* rd: R3, what a misaligned read loaded (#233) */
+
+/* _exc_mis_args: the misaligned cases' target address and the value they write (a word write takes its low 16
+ * bits), set by main.c before each row (#233). */
+	.align	2
+	.global	_exc_mis_args
+_exc_mis_args:
+	.long	0			/* the address */
+	.long	0			/* the value */
 
 	.align	4
 	.global	_exc_data
@@ -202,7 +218,8 @@ _exc_vec32:
 	bra	_exc_common
 	mov	#32,r0
 
-/* _exc_common: r0 = vector, r15 points at the stacked PC, r15+4 at the stacked SR. */
+/* _exc_common: r0 = vector, r15 points at the stacked PC, r15+4 at the stacked SR. r3 is recorded as it was
+ * (the handlers leave it alone). */
 	.global	_exc_common
 	.type	_exc_common, @function
 _exc_common:
@@ -219,6 +236,7 @@ _exc_common:
 	mov	#0,r0
 	mov.l	r0,@(16,r1)
 	mov.l	r6,@(20,r1)
+	mov.l	r3,@(24,r1)
 	mov.l	3f,r2
 	jmp	@r2
 	nop
@@ -234,6 +252,7 @@ _exc_none:
 	mov.l	1f,r1
 	mov.l	r0,@(16,r1)
 	mov.l	r6,@(20,r1)
+	mov.l	r3,@(24,r1)
 	mov.l	2f,r0
 	mov.l	r0,@r1
 	mov	#0,r0
@@ -1001,3 +1020,54 @@ _case_52_pc:
 	NONE
 	.align	2
 1:	.long	IN_IO
+
+/* Cases 53-82 (#233): one misaligned access at _exc_mis_args's address, the access right before NONE as in cases
+ * 08-13, so the late address error (#162) lets the first ADD run. What the bus cycle did is main.c's to read: the
+ * bytes around the target after the handler returns, and R3 for a read. SH7604 hardware manual 2.2.2 (p. 18):
+ * "the data accessed cannot be guaranteed"; the console answers. */
+	.global	_case_mis_lw
+_case_mis_lw:
+	mov.l	1f,r1
+	mov.l	2f,r3
+	mov.l	@(4,r1),r2
+	mov.l	@r1,r1
+	mov.l	r2,@r1
+	NONE
+	.align	2
+1:	.long	_exc_mis_args
+2:	.long	MIS_RD_UNSET
+
+	.global	_case_mis_ww
+_case_mis_ww:
+	mov.l	1f,r1
+	mov.l	2f,r3
+	mov.l	@(4,r1),r2
+	mov.l	@r1,r1
+	mov.w	r2,@r1
+	NONE
+	.align	2
+1:	.long	_exc_mis_args
+2:	.long	MIS_RD_UNSET
+
+	.global	_case_mis_lr
+_case_mis_lr:
+	mov.l	1f,r1
+	mov.l	2f,r3
+	mov.l	@r1,r1
+	mov.l	@r1,r3
+	NONE
+	.align	2
+1:	.long	_exc_mis_args
+2:	.long	MIS_RD_UNSET
+
+/* MOV.W sign-extends the word it loads into R3, as every MOV.W load does. */
+	.global	_case_mis_wr
+_case_mis_wr:
+	mov.l	1f,r1
+	mov.l	2f,r3
+	mov.l	@r1,r1
+	mov.w	@r1,r3
+	NONE
+	.align	2
+1:	.long	_exc_mis_args
+2:	.long	MIS_RD_UNSET
