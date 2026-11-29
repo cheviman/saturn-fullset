@@ -946,7 +946,17 @@ measured it on the console (SAROO, 28-11-2026, its control red as it must be): C
 instruction (0.1.0's case, in assembly) gave the old value, after eight NOPs and after a read-back of CCR the new one,
 and `cpu_cache_disable` the new one; CE set with X read on the next instruction left no line, so that load didn't use
 the cache either. Since 0.3.0 those four cases are judged with what the console gave. //? That the read-back is enough
-after setting CE is the manual's word: the console measured it after clearing CE. Built as a project (its
+after setting CE is the manual's word: the console measured it after clearing CE. Since #243 every CCR writer reads
+CCR back where the next access depends on the write: `cpu_cache_purge` after clearing CE (before the purge, as the
+manual's sequence on p.57 does) and after setting it, `cpu_cache_data_way_read` after its write of W1/W0, and
+`cpu_cache_repl_enable`, `cpu_cache_repl_disable` and `cpu_cache_way_mode_set` clear CE and read CCR back before they
+change their bits (the manual asks for CCR to change with the cache off, 8.5.5, p.229) and read it back after setting
+CE. The disc's 0.4.0 adds the way read: after a purge the slave calls four functions 1 KiB apart, which load four lines
+into entry 0, and reads its four ways with `cpu_cache_data_way_read`, each a way other than the one selected before
+it; way w must hold line 3 - w, the manual's replacement order after a purge (8.4.5, p.222), read through
+`cpu_cache_data_line_t` (#310). Beside it a probe writes W1/W0 and reads entry 0 on the next instruction with no
+read-back, shown and not judged: whether it reads the way just selected is for the console to say. The native has no
+address array (#311), so there the way read is open. Built as a project (its
 CMakeLists.txt says how); `tests/sh2_cache.py` builds it
 from the SDK's build, runs it and exits 0 when no judged case failed; `--control changed` runs the disc whose master
 writes the old value again, and every case that must give the new value must fail. With `--keep <folder>` the

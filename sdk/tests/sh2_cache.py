@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """
 Name:         sh2_cache.py
-Description:  Builds sdk/tests/sh2_cache and runs its disc on the emulator (#237, #242): in each case the slave reads
-              X through its cache, the master changes X, and the slave reads it again after the case's step; this
-              script checks each case's two reads against what the console must give.
-Version:      0.3.1
+Description:  Builds sdk/tests/sh2_cache and runs its disc on the emulator (#237, #242, #243): in each case the slave
+              reads X through its cache, the master changes X, and the slave reads it again after the case's step;
+              then the slave reads its cache's four ways with cpu_cache_data_way_read. This script checks each case's
+              two reads, and each way's entry 0, against what the console must give.
+Version:      0.4.1
 Created:      27-11-2026
 Modified:     29-11-2026
 Author:       Sebastian Toyos
@@ -25,8 +26,16 @@ The CCR cases (#242): OFF_NEXT, OFF_NOPS and OFF_READ clear CCR's CE and read X 
 or after a read-back of CCR; ON_NEXT sets CE and reads X on the next instruction. They were probes in 0.2.0, and their
 wants are what the console gave (SAROO, 28-11-2026): the CCR write isn't in effect for the next load either way.
 
+The way read (#243, sh2_cache_test.h): after a purge the slave calls four functions a way's size apart, which load
+four lines into entry 0, and reads the four ways in the order 1, 2, 3, 0 with cpu_cache_data_way_read, each a way
+other than the one selected before it. After a purge the ways are replaced in the order 3, 2, 1, 0 (SH7604 hardware
+manual 8.4.5, p.222), so way w must hold line 3 - w, valid. It is open when no way holds any of the lines: the native
+has no address array (#311). The probe, W1/W0 written and entry 0 read on the next instruction with no read-back, is
+printed and not judged.
+
 --control changed runs sh2_cache_control, whose master writes the old value again as its change: every case that
-must give the new value gives the old one, and the run exits 0 when they all failed.
+must give the new value gives the old one, and the run exits 0 when they all failed; its way read loads one line
+fewer, so it must not pass either (open on the native).
 
 The test runs as the frame checks run (framecheck.py): the emulator and the BIOS come from sdk/tests/emulator.ini,
 and --emulator, --config, --bios and --bios-dir override it.
@@ -134,6 +143,31 @@ def judge(h, record):
 	return held, rows
 
 
+def judge_ways(h, record):
+	"""The way read: for each way, the line its entry 0 holds (None when none, valid) by cpu_cache_data_way_read and
+	by the probe; and the verdict, 'ok', 'FAIL' or 'open' (no way holds any line)."""
+	ways = h["SH2_CACHE_WAYS"]
+	last = h["SH2_CACHE_WAY_LAST"]
+	shift = h["SH2_CACHE_TAG_SHIFT"]
+	mask = h["SH2_CACHE_TAG_MASK"]
+	valid = h["SH2_CACHE_VALID_SHIFT"]
+	tags = [(record[h["SH2_CACHE_W_WAY_LINE"] + n] >> shift) & mask for n in range(h["SH2_CACHE_WAY_LINES"])]
+
+	def line_of(word):
+		if not (word >> valid) & 1:
+			return None
+		tag = (word >> shift) & mask
+		return tags.index(tag) if tag in tags else None
+
+	read = [line_of(record[h["SH2_CACHE_W_WAY_READ"] + w]) for w in range(ways)]
+	nxt = [line_of(record[h["SH2_CACHE_W_WAY_NEXT"] + w]) for w in range(ways)]
+	if all(n is None for n in read):
+		verdict = "open"
+	else:
+		verdict = "ok" if all(read[w] == last - w for w in range(ways)) else "FAIL"
+	return read, nxt, verdict
+
+
 def main():
 	parser = argparse.ArgumentParser(description="The SH-2 cache test (#237): the slave's reads of X around each step.")
 	parser.add_argument("build", help="the repository's build of the sdk (its CMakeCache.txt)")
@@ -221,18 +255,29 @@ def main():
 			print("FAIL: the disc's held word disagrees with its reads")
 			return 1
 
+		read, nxt, ways = judge_ways(h, record)
+		lines = " ".join(f"0x{record[h['SH2_CACHE_W_WAY_LINE'] + n]:08X}" for n in range(h["SH2_CACHE_WAY_LINES"]))
+		print(f"way read lines {lines}")
+		for w in range(h["SH2_CACHE_WAYS"]):
+			print(f"      way {w} read 0x{record[h['SH2_CACHE_W_WAY_READ'] + w]:08X} line {read[w]} "
+				f"(wants {h['SH2_CACHE_WAY_LAST'] - w}); next 0x{record[h['SH2_CACHE_W_WAY_NEXT'] + w]:08X} "
+				f"line {nxt[w]}")
+		print(f"{ways:5} WAYS" + (" (no way holds any line: no address array, #311)" if ways == "open" else ""))
+
 		if args.control:
 			new_cases = [r for r in rows if r[3] == h["SH2_CACHE_NEW"]]
 			failed = sum(1 for r in new_cases if r[4] == "FAIL")
-			print(f"control: {failed} of {len(new_cases)} of the new-value cases failed, and they all must")
-			return 0 if failed == len(new_cases) else 1
+			print(f"control: {failed} of {len(new_cases)} of the new-value cases failed, and they all must; "
+				f"the way read is {ways}, and it must not be ok")
+			return 0 if failed == len(new_cases) and ways != "ok" else 1
 
-		failed = [r[0] for r in rows if r[4] == "FAIL"]
+		failed = [r[0] for r in rows if r[4] == "FAIL"] + (["WAYS"] if ways == "FAIL" else [])
 		opened = [r[0] for r in rows if r[4] == "open"]
 		if failed:
 			print("FAILED: " + ", ".join(failed))
 			return 1
-		print("PASS" + (f" ({', '.join(opened)} open: the cache held no data line, #116)" if opened else ""))
+		print("PASS" + (f" ({', '.join(opened)} open: the cache held no data line, #116)" if opened else "")
+			+ (" (WAYS open until #311)" if ways == "open" else ""))
 		return 0
 	finally:
 		if not keep:
