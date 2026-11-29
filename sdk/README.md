@@ -305,6 +305,17 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/fix16_vec3.py build/sdk
    ```
 
+   Its C++ pair (#304), [`tests/fix16_vec3_cxx`](tests/fix16_vec3_cxx): `fix16_vec3_t::start_normalization`
+   and `end_normalization`, the two halves of `fix16_vec3_normalize` around the DIVU's division, on the same 21
+   vectors with other work between the halves. `fix16_vec3_cxx.py` checks each unit vector within one step of the
+   float one, and the vector between the halves as a copy of itself scaled by a power of two, its largest
+   component in [16, 32). The control disc runs libyaul's pair, 1.0 / `length()` in fix16, and must fail the unit
+   check at every length around 181, 1000 and 30000:
+
+   ```
+   py sdk/tests/fix16_vec3_cxx.py build/sdk
+   ```
+
    gamemath's vec2 test (#302), [`tests/fix16_vec2`](tests/fix16_vec2): `fix16_vec2_normalize`,
    `fix16_vec2_normalized`, `fix16_vec2_length` and `fix16_vec2_sqr_length` on 23 vectors, from components of one
    step to +-32768 and lengths around 181, 1000 and 30000, by the same method and checks as the vec3 test, plus the

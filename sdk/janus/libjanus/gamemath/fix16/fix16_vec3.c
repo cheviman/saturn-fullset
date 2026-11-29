@@ -50,39 +50,69 @@ _vec3_scale(const fix16_vec3_t *v0, fix16_vec3_t *scaled, int32_t *shift)
     return true;
 }
 
-/* v0 / |v0| into result; result may be v0, since v0 is read whole before result is written. The zero vector
- * gives the zero vector, as libyaul's did (its 1.0 / 0 times 0). */
-static void
-_vec3_unit(const fix16_vec3_t *v0, fix16_vec3_t *result)
+/* #304: the unit vector is worked out in two halves around the DIVU's division, so a program can do other work
+ * while it divides. The SH7604's DIVU ends a 64 / 32 division 39 cycles after DVDNTL is written, and meanwhile
+ * the CPU runs the instructions that do not access the DIVU, while a read of DVDNTL is held until the division
+ * ends (SH7604 Hardware Manual, 10.3.1, p.292, and 10.4.1, p.293). The first half leaves the vector scaled in
+ * place: the end needs the scaled components, and a copy of itself scaled by a power of two has the same
+ * direction. The zero vector stays the zero vector and starts no division; any other one comes out of the first
+ * half with its largest component at 16.0 or more, so the second half tells them apart by the vector alone. */
+static inline void __always_inline
+_vec3_unit_start(fix16_vec3_t *v0)
 {
-    fix16_vec3_t scaled;
     int32_t shift;
 
-    if (!_vec3_scale(v0, &scaled, &shift)) {
-        fix16_vec3_zero(result);
-
+    /* In place: _vec3_scale reads each component before it writes it. */
+    if (!_vec3_scale(v0, v0, &shift)) {
         return;
     }
 
-    const fix16_t length = fix16_sqrt(fix16_vec3_sqr_length(&scaled));
-    const int32_t reciprocal = __fix16_vec_reciprocal(length);
+    const fix16_t length = fix16_sqrt(fix16_vec3_sqr_length(v0));
 
-    result->x = __fix16_vec_unit_component(scaled.x, reciprocal);
-    result->y = __fix16_vec_unit_component(scaled.y, reciprocal);
-    result->z = __fix16_vec_unit_component(scaled.z, reciprocal);
+    __fix16_vec_reciprocal_start(length);
+}
+
+static inline void __always_inline
+_vec3_unit_end(fix16_vec3_t *v0)
+{
+    if ((v0->x == 0) && (v0->y == 0) && (v0->z == 0)) {
+        return;
+    }
+
+    const int32_t reciprocal = __fix16_vec_reciprocal_get();
+
+    v0->x = __fix16_vec_unit_component(v0->x, reciprocal);
+    v0->y = __fix16_vec_unit_component(v0->y, reciprocal);
+    v0->z = __fix16_vec_unit_component(v0->z, reciprocal);
 }
 
 void
 fix16_vec3_normalize(fix16_vec3_t *v0)
 {
-    _vec3_unit(v0, v0);
+    _vec3_unit_start(v0);
+    _vec3_unit_end(v0);
 }
 
 void
 fix16_vec3_normalized(const fix16_vec3_t * __restrict v0,
   fix16_vec3_t * __restrict result)
 {
-    _vec3_unit(v0, result);
+    *result = *v0;
+
+    _vec3_unit_start(result);
+    _vec3_unit_end(result);
+}
+
+void
+fix16_vec3_normalize_start(fix16_vec3_t *v0)
+{
+    _vec3_unit_start(v0);
+}
+
+void
+fix16_vec3_normalize_end(fix16_vec3_t *v0)
+{
+    _vec3_unit_end(v0);
 }
 
 fix16_t
