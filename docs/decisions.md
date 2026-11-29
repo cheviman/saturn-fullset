@@ -2939,6 +2939,21 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     900 to 3600 (`build/i117_games_ab.py`, `--jobs 1`): 40 of 40 the same pixel for pixel, so none of them shows a
     gradation at those frames. Not measured: the console, macOS.
 
+- **The 2D layer turns the gradation calculation on for one screen and refuses what p.238 refuses** (29-11-2026,
+  #308). `liblayer2d/gradation.h`: `gradation_set` writes BOKEN and BOKN (p.240) to Janus's register shadow, for
+  NBG0 (or RBG1), NBG1, NBG2, NBG3, RBG0 or the sprite, and asserts on a hi-res or exclusive monitor mode, color
+  RAM mode 1 or 2 (p.238) and the line color screen inserted (p.239), as read when it is called; `gradation_clear`
+  turns BOKEN off. It is in the layer and not in Janus's `vdp2_scrn_cc.c` because the layer is where the SDK stops
+  on what the hardware won't take; the register is the same. `//?`: a mode changed after the call is not caught,
+  and the edge dots are the manual's open point, not the layer's.
+  - Measured: `sdk/tests/gradation`, three discs worked out from `scenes.h` alone by pp.238-239 (Figure 12.4's
+    screens, NBG2 shaded; the controls BOKEN 0 and NBG1 shaded instead, each also required to differ from scene
+    0's frame). On the native built from this branch, 3 of 3 pass on Windows and Linux (WSL), the discs' A.BIN the
+    same byte for byte on both (448 dots of scene 2 not compared: the first two of each line, where NBG1 is the
+    second image and its shading reads off the line). On the native before #293, scene 0 fails in 40320 dots and
+    scene 2 in 17920, and both controls give scene 0's frame. Not measured: the asserts (no disc runs a refused
+    mode), the console, macOS.
+
 - **The SCU's DMA levels, interrupt controller and timers follow its manual and Sega's SCU bulletin** (28-11-2026,
   #275). Checked against the SCU User's Manual (ST-097-R5, third version, htmlsaturn's
   `docs/SCU_Users_Manual_Third_Version_1994_Sega.md`), Sega's list of the latest SCU specifications (items 01-36,
