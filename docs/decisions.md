@@ -2625,6 +2625,12 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     for byte before and after, and the controls `parse_number` (same SDK) and the current SDK's `misc_tests` and
     `parse_number`. The current SDK's `misc_tests` no longer loops: since #194 it stops with "Stack overflow
     (master)" and spins at 0x06010F06, so the loop is measured on #196's SDK. The emulator's 17 tests pass.
+  - Time (Windows Release, 3,000 frames without `--trace`, four reps interleaved and counterbalanced, each build
+    and disc in every position, the machine otherwise idle): `misc_tests` after 13.28-13.50 s against
+    `parse_number`'s 16.24-16.43 s, 0.810-0.823 of it in all four reps (#219 asked for 1.2 or less); before,
+    63.65-64.78 s, 3.85-4.00 times `parse_number`, so 4.77-4.88 times faster rep by rep. `parse_number` itself
+    16.17-16.52 s before and 16.24-16.43 s after, within the reps' spread. Linux (WSL, gcc): the 17 tests pass and
+    the 3,000-frame `--trace` of `misc_tests` is byte for byte the Windows one, in 22.4 s. macOS not run.
 
 ## Hardware on the bench
 
