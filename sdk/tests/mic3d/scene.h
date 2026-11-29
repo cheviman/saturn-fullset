@@ -8,8 +8,10 @@
  *                  coordinates; the pool discs (#144) light it with a pool of
  *                  Gouraud tables of their row's size, or (#148) with no light_gst_set call at all; the
  *                  field of view discs (#137) draw it at angles other than 90 degrees; the turn discs (#143)
- *                  add an unlit Gouraud face of four colours that libmic3d turns, or (the controls) does not.
- *    Version:      0.7.0
+ *                  add an unlit Gouraud face of four colours that libmic3d turns, or (the controls) does not;
+ *                  the orthographic discs (#145) draw the near floor alone with the orthographic camera,
+ *                  across the near plane.
+ *    Version:      0.8.0
  *    Created:      21-11-2026
  *    Modified:     28-11-2026
  *    Author:       Sebastian Toyos
@@ -163,6 +165,37 @@ static const int16_t scene_turn_cases[] = {
 #define SCENE_TURN_GST_SLOT 26
 static const uint16_t scene_turn_gouraud[] = {
 	0x801F, 0x83E0, 0xFC00, 0xFFFF,
+};
+
+// The orthographic discs (#145, CMakeLists.txt, MIC3D_ORTHO_CASE) draw the near floor alone, row
+// SCENE_NEAR_MESH of scene_meshes, with the orthographic camera (camera_type_set, render_orthographic_set),
+// lighting off, at scene_frames[SCENE_NEAR_FRAME_INDEX]; the near plane is the perspective's, 0.69 in front
+// of the eye (render_near_level_set takes it from the view distance). The camera projects a point to s x,
+// -s y, with s = FIX16(352 * 352 / 224.0f) / scale = 553.14 / scale, and divides by nothing, so a corner
+// before the near plane has a screen point all the same and the guard planes are |x|, |y| <= 1022 / s.
+// The floor alone: at a scale where its 10 units reach past the VDP1's -1024..1023, the scene's meshes,
+// 80 units across, would be tens of thousands of pixels, every face of them cut and none of them a cull.
+// One row a disc: the scale, as the raw fix16 the program hands render_orthographic_set, then the floor's
+// z, y and x in place of its row's MESH_TZ, MESH_TY and MESH_TX. y 99 puts the floor 1 below the eye, so
+// the near plane cuts it 171 pixels above the screen's centre, just over its top, and the rest of it
+// crosses the screen; x 3 puts the untextured quad across the screen's centre. Quads left to right
+// (untextured, Gouraud, textured) and corners left after the near plane and the guard planes
+// (projection.py):
+//   scale 2.5, s 221.26, G / s 4.62: z 197, 199 and 200, the floor across the near plane: the untextured
+//     quad cut by it to 4 corners at each depth, the Gouraud quad by it and by x >= -G / s to 6, 5 and 5
+//     (two quads each), the textured one to 3, all of it past the screen's side (the off screen cull);
+//   scale 2.5, z 194: the floor entirely in front, its Gouraud quad past -1024, cut by the guard plane
+//     alone to 5 corners, one quad on the screen and one off it (#142's case with this camera), the
+//     untextured one whole;
+//   scale 6, s 92.19, z 194: the control, the floor entirely in front and inside the VDP1's coordinates,
+//     which comes out byte for byte as it did before #145.
+#define SCENE_ORTHO_CASE_FIELDS 4
+static const int32_t scene_ortho_cases[] = {
+	163840, 197, 99, 3,
+	163840, 199, 99, 3,
+	163840, 200, 99, 3,
+	163840, 194, 99, 3,
+	393216, 194, 99, 3,
 };
 
 // The points, x y z in each mesh's own space.

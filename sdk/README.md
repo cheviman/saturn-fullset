@@ -360,6 +360,22 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_near6.cue --near-case 6
    ```
 
+   The orthographic discs (#145), `mic3d_ortho0` to `mic3d_ortho4`, draw the near floor alone with the
+   orthographic camera, one row of `scene_ortho_cases` each. That camera divides by nothing, so its guard
+   planes are `|x|, |y| <= G / s` beside the eye's axis, not the perspective's `G / d` slopes: at three
+   depths the near plane cuts the floor, and its Gouraud quad reaches past -1024, where a guard plane cuts
+   it too; then the floor entirely in front with that quad past -1024, cut by the guard plane alone; then
+   the control, the floor entirely in front and inside the VDP1's coordinates at a smaller scale, which
+   comes out byte for byte as before #145. `--ortho-case` checks them as `--near-case` does:
+
+   ```
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_ortho0.cue --ortho-case 0
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_ortho1.cue --ortho-case 1
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_ortho2.cue --ortho-case 2
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_ortho3.cue --ortho-case 3
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_ortho4.cue --ortho-case 4
+   ```
+
    The pool discs (#144), `mic3d_pool0` and `mic3d_pool1`, light the scene as `mic3d_light2` does but
    hand `light_gst_set` a pool of the size their row of `scene_pool_cases` says: one table short of the
    seven lit faces, where libmic3d must stop on its pool's assert, naming the pool's size and how many
