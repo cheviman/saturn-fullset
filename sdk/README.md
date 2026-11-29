@@ -451,6 +451,16 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/model/model.py build/sdk/tests/model/model_house_textured.cue --obj sdk/tests/model/house_textured.obj --control texel_changed --out build/sdk/tests/model/texel_changed
    ```
 
+   The glTF disc (#141) draws `tests/model/house_tri.glb`, the house in triangles as a glTF 2.0 model
+   (`house_gltf.py` writes it, and `house_tri.gltf` with `house_tri.bin`, from `house_tri.obj`), converted
+   by the same mesh format. `model.py --gltf` reads it with a glTF reader of its own (the GLB container,
+   the buffer views and accessors, the node's matrix), never satasset's, and checks it as the OBJ discs:
+
+   ```
+   py sdk/tests/model/model.py build/sdk/tests/model/model_house_gltf.cue --gltf sdk/tests/model/house_tri.glb
+   py sdk/tests/model/model.py build/sdk/tests/model/model_house_gltf.cue --gltf sdk/tests/model/house_tri.glb --control vertex_moved --out build/sdk/tests/model/gltf_vertex_moved
+   ```
+
 ## Installing, and a project of your own
 
 After the build, Janus installs into a folder, and projects outside this repository build against it.

@@ -678,6 +678,20 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   of `map_Kd`. Turning a face's corners changes which diagonal libmic3d's centre sort reads (A and C);
   the model test's projection turns them the same way. Every other case (UV maps of a whole model on one
   picture, tiling, triangles) is the modelling tool's to bake into one rectangle a face.
+- **A glTF model makes the mesh its OBJ export makes, one triangle a face** (29-11-2026, #141). glTF 2.0
+  holds triangles only (a primitive's mode 4; the strips, fans, lines and points are refused), so each one
+  is a face with corner D repeating C, as an OBJ triangle is; quads are not put back together, since a
+  triangle pair is no record of which diagonal or which corner A the model had. A point is a distinct
+  position and normal by value, in the order the faces first use them, which is what an OBJ export of the
+  same model gives (one `v` a position, one `vn` a normal, a point a distinct pair): two OBJ `v` lines at the
+  same coordinates would be two points there and one here, the one case where the two part. The default
+  scene's nodes are walked depth first with their matrices (T * R * S, or `matrix`), the normals turned by
+  the inverse transpose and normalized as an OBJ's are. A material's `baseColorFactor` is its colour as
+  `Kd` is, both linear 0..1 through the same 8 bits; a `baseColorTexture` is refused, by #140's rule for a
+  textured triangle. The JSON is read by cJSON (MIT, `tools/third_party/cjson`, the version
+  `sdk/tests/cjson` holds), not a reader of our own. The reference models are `sdk/tests/model/house_gltf.py`'s
+  from `house_tri.obj`, written from the specification: no modelling tool's export has been tried (`//?`
+  there).
 - **libmic3d's unfinished pieces: `gst_put_wait` finished, the other five removed** (21-11-2026, #113).
   What a function is for is not guessed from its name: a program that needs it is the reason to write
   it. `gst_put_wait` has those: libmic3d calls it itself (`render.c`, before it reads back the table of a

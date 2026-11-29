@@ -4,10 +4,11 @@
                   reader of a Wavefront OBJ model and its MTL materials, a writer of the .c, the .h and the
                   depfile satasset's `mesh` command must produce from them, and the cases: two models compared
                   byte for byte, every malformed input the format refuses, and the usage errors; the textured
-                  faces (#140) through satasset_mesh_texture.py's reference.
-    Version:      0.2.0
+                  faces (#140) through satasset_mesh_texture.py's reference; the glTF 2.0 input (#141) through
+                  satasset_gltf.py.
+    Version:      0.3.0
     Created:      21-11-2026
-    Modified:     21-11-2026
+    Modified:     29-11-2026
     Author:       Sebastian Toyos
 
     The reference is this module's own reader and writer, from the spec (model.c's header comment and the
@@ -63,6 +64,7 @@ class Refused(Exception):
 
 # The textured faces' reference imports Refused from here, so it comes after it.
 import satasset_mesh_texture  # noqa: E402
+import satasset_gltf  # noqa: E402
 
 
 def _read_text(path):
@@ -875,4 +877,5 @@ def check(run, tmp):
 		if r.returncode != 2:
 			fails.append(f"mesh {what}: exit {r.returncode}, expected 2")
 
+	fails += satasset_gltf.check(run, tmp)
 	return fails
