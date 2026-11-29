@@ -6,10 +6,11 @@
  *                  ROTATION_CONTROL_TRANSPOSED draws scene SCENE_CONTROL_SCENE with the matrix transposed: parameter
  *                  A's B and D swapped in VRAM after the layer wrote them. The #131 controls draw scene
  *                  SCENE_CONTROL_REREAD_SCENE without RAXSTRE (ROTATION_CONTROL_REREAD_OFF) and scene
- *                  SCENE_CONTROL_LINES_SCENE without RAKLCE (ROTATION_CONTROL_LINES_OFF).
- *    Version:      0.1.1
+ *                  SCENE_CONTROL_LINES_SCENE without RAKLCE (ROTATION_CONTROL_LINES_OFF). #309: each scene sets its
+ *                  colour RAM mode, and tile sets 3 and 4 give their palettes as 32-bit colours (mode 2).
+ *    Version:      0.1.2
  *    Created:      24-11-2026
- *    Modified:     27-11-2026
+ *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -102,6 +103,22 @@ _tileset(rotation_plane_t *plane, uint32_t tileset)
 		plane->big = false;
 		plane->palettes = scene_pal2;
 		plane->palette_count = SCENE_PAL2_COUNT;
+	} else if (tileset == 3) {
+		// #309: tile set 0's tiles, 32-bit colours.
+		plane->colours = PLANE_BANKS_COLOURS_16;
+		plane->tiles = scene_tiles0;
+		plane->tile_count = SCENE_TILES3_COUNT;
+		plane->big = false;
+		plane->palettes32 = scene_pal3;
+		plane->palette_count = SCENE_PAL3_COUNT;
+	} else if (tileset == 4) {
+		// #309: tile set 1's tiles, 32-bit colours.
+		plane->colours = PLANE_BANKS_COLOURS_256;
+		plane->tiles = scene_tiles1;
+		plane->tile_count = SCENE_TILES4_COUNT;
+		plane->big = true;
+		plane->palettes32 = scene_pal4;
+		plane->palette_count = SCENE_PAL4_COUNT;
 	} else {
 		plane->colours = PLANE_BANKS_COLOURS_256;
 		plane->tiles = scene_tiles1;
@@ -134,6 +151,9 @@ main(void)
 {
 	uint8_t count = 0;
 	rotation_plane_t * const r0 = &_planes[count++];
+
+	// #309: the scene's colour RAM mode, before the layer places the palettes.
+	vdp2_cram_mode_set(F(CRAM_MODE));
 
 	r0->screen = ROTATION_SCREEN_RBG0;
 	_tileset(r0, F(R0_TILESET));

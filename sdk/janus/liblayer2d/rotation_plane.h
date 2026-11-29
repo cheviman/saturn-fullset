@@ -6,9 +6,9 @@
  *                  view point and the shift and writes the rotation parameter table in the formats the VDP2 manual
  *                  gives; or a floor in perspective, a coefficient a line from a camera height and a horizon. What
  *                  a screen can't take stops with an assert naming it.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      24-11-2026
- *    Modified:     24-11-2026
+ *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2), chapter 6 (pp. 143-170) and section 4.10 (pp. 114-116);
@@ -69,6 +69,7 @@
  *      pages across, j mod its pages down): the map repeats over the area.
  *    - Colour RAM: from config->cram_first, RBG0's palettes then RBG1's, each from a PLANE_CRAM_BLOCK boundary, the
  *      screen's colour RAM address offset pointing there (CRAOFA/CRAOFB, p. 217); palette i at entry i * colours.
+ *      An entry is two bytes in colour RAM modes 0 and 1, four in mode 2 (Figure 3.10, p. 44; #309).
  *    - Pattern names: one word in supplement mode 0 when the plane's maps and screen-over cells allow it
  *      (pattern_name.h), else two; both parameters' maps of a screen are named alike.
  */
@@ -179,8 +180,11 @@ typedef struct rotation_plane {
 	uint16_t picture_width;
 	uint16_t picture_height;
 
-	// As plane_t's: palette_count palettes of 16, 256 or 2048 RGB555 words (a bit map has one), none for RGB.
+	// As plane_t's: palette_count palettes of 16, 256 or 2048 colours (a bit map has one), none for RGB; RGB555 words
+	// in colour RAM modes 0 and 1 (palettes), 32-bit colours in mode 2 (palettes32, Figure 3.9, p. 44; #309), where
+	// 2048 colours are 1024 (Table 4.1's note, p. 53) and the layer refuses them. The other one is NULL.
 	const uint16_t *palettes;
+	const uint32_t *palettes32;
 	uint8_t palette_count;
 
 	// 1 (lowest) to 7 (PRIR, PRINA, p. 225).

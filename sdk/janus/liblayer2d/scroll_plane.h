@@ -5,9 +5,9 @@
  *                  pattern names built, their banks and cycle patterns worked out (plane_banks, #123), and
  *                  scrolled each frame; a map larger than the plane is streamed into it as it scrolls. What a
  *                  screen can't take stops with an assert naming the screen and what it lacks.
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      23-11-2026
- *    Modified:     27-11-2026
+ *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2); each names its page, table or figure. Two
@@ -51,7 +51,9 @@
  *    - Colour RAM: each plane with palettes gets a region from PLANE_CRAM_BLOCK-entry boundaries, from
  *      config->cram_first, by screen, its colour RAM address offset (CRAOFA NxCAOS, p. 217) pointing there;
  *      palette i of the plane is at entry i * colours of the region (16, 256 or 2048), so its palette number
- *      in the pattern names is i (16 colours) or i << 4 (256 colours: bits 6-4, Figure 4.18, p. 111).
+ *      in the pattern names is i (16 colours) or i << 4 (256 colours: bits 6-4, Figure 4.18, p. 111). An entry
+ *      is two bytes in colour RAM modes 0 and 1 and four in mode 2 (Figure 3.10, p. 44), which holds 1024 of
+ *      them, as mode 0 does (#309).
  *    - Pattern names: one word, character number supplement mode 0 (PNCN NxPNB 1, NxCNSM 0, p. 77), when the
  *      map can be named that way: no cell asks for the special priority or colour calculation bit, the
  *      characters share the bits the supplement holds (14-10 for 8x8 tiles, 14-12 and 1-0 for 16x16; Figure
@@ -91,8 +93,11 @@ __BEGIN_DECLS
 #define PLANE_CELL_DOTS		8
 #define PLANE_TILE_DOTS_BIG	16
 
-// The colour RAM address offset counts in 256 entries: offset register x 200H bytes in colour RAM modes 0
-// and 1, two bytes an entry (p. 217).
+// The colour RAM address offset counts in 256 entries: it is bits 10-8 of the 11-bit colour RAM address
+// (Figure 10.2, p. 214), bit 10 ignored in modes 0 and 2 (p. 217). In bytes, 200H in modes 0 and 1 and 400H in
+// mode 2, four bytes an entry (Figure 3.10, p. 44).
+//? p. 217's own expression gives 200H in modes 0 and 2 and 400H in mode 1, which fits neither Figure 10.2's
+//? address nor Figure 3.10's entry sizes; the layer takes Figure 10.2's, as the native emulator reads it (#309).
 #define PLANE_CRAM_BLOCK	256
 
 // A map entry: the tile (bits 15-0, an index into the plane's tile set), the palette (bits 23-16, an index
@@ -139,9 +144,15 @@ typedef struct plane {
 	uint16_t picture_width;
 	uint16_t picture_height;
 
-	// Palette format (16, 256, 2048 colours): palette_count palettes of 16, 256 or 2048 RGB555 words each
-	// (colour RAM modes 0 and 1); a bit map has one. RGB format (32,768 and 16,770,000 colours): none.
+	// Palette format (16, 256, 2048 colours): palette_count palettes of 16, 256 or 2048 colours each; a bit map
+	// has one. RGB format (32,768 and 16,770,000 colours): none. In colour RAM modes 0 and 1 the colours are RGB555
+	// words (palettes); in mode 2 (#309) they are 32-bit (palettes32), 8 bits a channel: red bits 7-0, green 15-8,
+	// blue 23-16 and bit 31 the colour calculation bit of special colour calculation mode 3 (Figure 3.9, p. 44), and
+	// 2048 colours are 1024 there (Table 4.1's note, p. 53), which the layer refuses. The other one is NULL.
+	//? Mode 2 is measured on the native emulator only (sdk/tests/planes' and rotation's mode 2 scenes): the console
+	//? hasn't run them; they wait on #169's bisection of what its cc_ratio disc shows on the console.
 	const uint16_t *palettes;
+	const uint32_t *palettes32;
 	uint8_t palette_count;
 
 	// 1 (lowest) to 7 (PRINA/PRINB, p. 225); 0 is not displayed.
