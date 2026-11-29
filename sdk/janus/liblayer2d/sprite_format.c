@@ -1,10 +1,11 @@
 /**
  *    Name:         sprite_format.c
  *    Description:  Sprites over planes (#126): the sprite type picked from a request, the priority registers, the
- *                  sprites' palettes in colour RAM and each sprite's colour word (sprite_format.h).
- *    Version:      0.1.0
+ *                  sprites' palettes in colour RAM, each sprite's colour word and the shadows' words and SDCTL
+ *                  (sprite_format.h).
+ *    Version:      0.1.1
  *    Created:      26-11-2026
- *    Modified:     26-11-2026
+ *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2); each names its page or figure.
@@ -15,6 +16,7 @@
 
 #include <vdp2/cram.h>
 #include <vdp2/map.h>
+#include <vdp2/scrn.h>
 #include <vdp2/sprite.h>
 
 #include "sprite_format.h"
@@ -72,6 +74,12 @@ static const _layout_t _LAYOUT[_TYPES] = {
 #define _DC_MAX_BITS		11
 // A request's type: picked by the layer.
 #define _PICK			0xFF
+// The transparent shadow's word: the MSB alone (Figure 14.5, p. 259).
+#define _TRANSPARENT_SHADOW	0x8000U
+// SDCTL (p. 259): N0SDEN to R0SDEN, bits 0 to 4, are vdp2_scrn_t's NBG0 to RBG0 bits; BKSDEN is bit 5; TPSDSL bit 8.
+#define _SDCTL_SCROLLS		(VDP2_SCRN_NBG0 | VDP2_SCRN_NBG1 | VDP2_SCRN_NBG2 | VDP2_SCRN_NBG3 | VDP2_SCRN_RBG0)
+#define _SDCTL_BKSDEN		0x0020U
+#define _SDCTL_TPSDSL		0x0100U
 
 static uint8_t
 _bits_for(uint16_t count)
@@ -200,4 +208,25 @@ sprite_format_normal_shadow(const sprite_format_t *format)
 	assert(format != NULL);
 	// Types C to F judge all eight bits, the shared ones among them (Figure 14.3: "1111111 0").
 	return (uint16_t)(((1U << format->dc_bits) - 1U) & ~1U);
+}
+
+uint16_t
+sprite_format_transparent_shadow(const sprite_format_t *format)
+{
+	assert(format != NULL);
+	// The SD bit is the MSB on types 2 to 7 only, and only with palette dots alone (format->sd is false otherwise).
+	assert((format->sd && (format->sd_shift == _WORD_MSB)) ||
+	    !"sprite_format: a transparent shadow needs the shadow bit (types 2 to 7, no RGB, Figure 14.5)");
+	return (uint16_t)_TRANSPARENT_SHADOW;
+}
+
+void
+sprite_format_shadow_set(uint16_t screens, bool transparent)
+{
+	assert(((screens & ~(_SDCTL_SCROLLS | VDP2_SCRN_BACK)) == 0) ||
+	    !"sprite_format: SDCTL names the scroll screens and the back screen only (p. 259)");
+	vdp2_ioregs_t * const regs = vdp2_regs_get();
+
+	regs->sdctl = (uint16_t)((screens & _SDCTL_SCROLLS) | (((screens & VDP2_SCRN_BACK) != 0) ? _SDCTL_BKSDEN : 0) |
+	    (transparent ? _SDCTL_TPSDSL : 0));
 }
