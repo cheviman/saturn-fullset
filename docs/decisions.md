@@ -2638,6 +2638,16 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   equal. Its slave's time is 0 us in 15 of the 32 steps, about 3,655 us in 15 and 1,828 and 2,741 us in two (1,857
   us on average): what the slave did with the stale job is not measured. Its master's times (17,752 us alone,
   14,681 us split) are 4% over `mic3d_dual`'s: a different binary, and code placement moves these (above).
+  After #136, #137 and #142 (the integration line 94cdeaa; the disc built on 8a390df) the lists are other ones:
+  the native gives first hash 7AE2063A and fold hash 4B9F85C8, and the console (SAROO, photos of the four pages,
+  29-11-2026) gives the same two, equal in 32 of 32 steps, so the console's VDP1 list is again the native's byte
+  for byte and #14's test scene draws the same on both. The split master is faster in 32 of 32: master alone
+  18,246 us a frame (18,238 to 18,257 step by step), split master 16,006 us (15,991 to 16,021), slave 4,534 us
+  (4,523 to 4,552), a speedup of 1.13; the native gives 15,127, 12,719 and 3,603 us, 1.19, short of the console
+  by 17% the master alone and 20.5% the split master and the slave. Against the 28-11 run the console's times
+  are up 7% alone, 14% split and 23% the slave, the native's master alone 10%: which merge moved the hashes and
+  the times, and why the two speedups agreed then (1.21, 1.22) and not now, is not measured. The console showed
+  a blue screen before the first page; what draws it is not known (dual.c's back screen is black).
 - **After the boot ROM's clock change the slave is off, and Janus starts it again** (27-11-2026, #238, #239).
   The SMPC manual (ST-169-R1, CKCHG352 p.30, CKCHG320 p.31) says that once the clock-change routine has been called,
   each LSI is left thus: VDP1, VDP2, SCU and SCSP at their power-on defaults; the master SH-2 resuming from the
