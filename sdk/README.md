@@ -41,6 +41,13 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/framecheck.py build/sdk/samples/hello/hello.cue sdk/samples/hello/expected.json
    ```
 
+   The native emulator also boots the disc folder the build writes before the image (`hello.cd`, which holds
+   its IP.BIN), so the loop is change, build, run, with no image step (#70):
+
+   ```
+   py sdk/tests/framecheck.py build/sdk/samples/hello/hello.cd sdk/samples/hello/expected.json --emulator native
+   ```
+
    The timing sample is one disc checked twice, as an NTSC and as a PAL console, by the BIOS it boots:
 
    ```
