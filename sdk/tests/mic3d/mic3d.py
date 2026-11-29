@@ -25,10 +25,16 @@
 #               face's CMDGRDA points at; the controls, the face unturned; --control gouraud_unturned puts the
 #               face's table back in the model's order and the check must fail naming it. --ortho-case (#145)
 #               checks an orthographic disc: the near floor alone, drawn with the orthographic camera, cut by
-#               the near plane and by the orthographic camera's own guard planes.
-# Version:      0.9.0
+#               the near plane and by the orthographic camera's own guard planes. --cmdt-case (#312) checks a
+#               command disc: a Gouraud polygon of the program's own, inserted with render_cmdt_insert, which turns
+#               it, each colour at the corner the program gave it, in the frame and in the table its CMDGRDA points
+#               at, as --turn-case checks the turn face; the controls, the command unturned; for every row, the
+#               command's whole table in VDP1 VRAM is the program's but for the words libmic3d sets (its jump mode
+#               and link, the pre-clipping bit, the flips, the corners' order and CMDGRDA when it turns it), and
+#               the program's own Gouraud table is as it put it.
+# Version:      0.10.0
 # Created:      21-11-2026
-# Modified:     28-11-2026
+# Modified:     29-11-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -83,19 +89,24 @@ FOV_CASE_ANGLE, FOV_CASE_FAR_LEVEL, FOV_CASE_NO_CULLS = 0, 1, 2
 # scene.h's scene_turn_cases columns (#143): the turn face's x, y and z, how libmic3d turns it (SCENE_TURN_LR and
 # SCENE_TURN_TB or'ed).
 TURN_CASE_X, TURN_CASE_Y, TURN_CASE_Z, TURN_CASE_TURNED = 0, 1, 2, 3
+# scene.h's scene_cmdt_cases columns (#312): corner k's x at CMDT_CASE_CORNERS + 2 k and its y after it, how
+# render_cmdt_insert turns the command (SCENE_TURN_LR and SCENE_TURN_TB or'ed).
+CMDT_CASE_CORNERS, CMDT_CASE_TURNED = 0, 8
 # scene.h's scene_ortho_cases columns (#145): the scale (a raw fix16), the near floor's z, y and x.
 ORTHO_CASE_SCALE, ORTHO_CASE_Z, ORTHO_CASE_Y, ORTHO_CASE_X = 0, 1, 2, 3
 FIX16_ONE = 65536
 
 
-def scene_at(s, frame, light_case=None, near_case=None, fov_case=None, turn_case=None, ortho_case=None):
+def scene_at(s, frame, light_case=None, near_case=None, fov_case=None, turn_case=None, ortho_case=None,
+		cmdt_case=None):
 	"""projection.project's scene from scene.h's values at one frame; with light_case, a row of
 	scene_light_cases, its lighting too; with near_case, a row of scene_near_cases (#112), the near floor
 	too, at the row's z, as main.c draws it after the scene's own meshes; with fov_case, a row of
 	scene_fov_cases (#137), the row's field of view and far level in place of the scene's; with turn_case, a
 	row of scene_turn_cases (#143), the turn face too, at the row's place, after the scene's own meshes, and
 	its Gouraud table among the program's; with ortho_case, a row of scene_ortho_cases (#145), the near floor
-	alone at the row's z, y and x, drawn with the orthographic camera at the row's scale."""
+	alone at the row's z, y and x, drawn with the orthographic camera at the row's scale; with cmdt_case, a row
+	of scene_cmdt_cases (#312), the program's command after the scene's own meshes, at the row's corners."""
 	meshes = []
 	if ortho_case is not None:
 		ortho = s["ortho_cases"][ortho_case * s["ORTHO_CASE_FIELDS"]:(ortho_case + 1) * s["ORTHO_CASE_FIELDS"]]
@@ -151,6 +162,15 @@ def scene_at(s, frame, light_case=None, near_case=None, fov_case=None, turn_case
 		"light_vram": s["LIGHT_GST_VRAM"]}
 	if ortho is not None:
 		scene["ortho_scale"] = ortho[ORTHO_CASE_SCALE]
+	if cmdt_case is not None:
+		# main.c: the command's CMDGRDA is the turn face's table (vdp1_cmdt_gouraud_base_set: the address / 8,
+		# its low 16 bits), the corners the row's, the depth a whole unit of view-space z.
+		row = s["cmdt_cases"][cmdt_case * s["CMDT_CASE_FIELDS"]:(cmdt_case + 1) * s["CMDT_CASE_FIELDS"]]
+		scene["cmdts"] = [{"name": CMDT_FACE,
+			"vertices": [(row[CMDT_CASE_CORNERS + 2 * k], row[CMDT_CASE_CORNERS + 2 * k + 1]) for k in range(CORNERS)],
+			"depth_z": s["CMDT_DEPTH_Z"], "ctrl": s["CMDT_CTRL"], "pmod": s["CMDT_PMOD"], "colr": s["CMDT_COLR"],
+			"grda": (s["GST_VRAM"] // projection.ADDRESS_UNIT + s["TURN_GST_SLOT"]) & 0xFFFF,
+			"gouraud": tuple(s["turn_gouraud"])}]
 	return scene
 
 
@@ -818,6 +838,50 @@ def apply_unturned_control(vram, s, face):
 	return bytes(vram), "VDP1 turn Gouraud table at CMDGRDA"
 
 
+def turned_face(proj, s, name, turned, case):
+	"""The turn face (#143) or the program's command (#312) of a disc: drawn, turned as its row says, with a region
+	near each corner the screen holds. Returns (face, regions) or (None, the refusal)."""
+	drawn = [f for f in proj["faces"] if f["name"] == name]
+	if not drawn or drawn[0]["order"] != TURN_ORDERS[turned]:
+		return None, "%s says libmic3d turns %s to A B C D = %s, the projection %s" % (case, name,
+			" ".join("ABCD"[k] for k in TURN_ORDERS[turned]), "culls it" if not drawn else
+			"turns it to %s" % " ".join("ABCD"[k] for k in drawn[0]["order"]))
+	face = drawn[0]
+	later = proj["faces"][proj["faces"].index(face) + 1:]
+	regions, missed = turn_regions(face, later, s["turn_gouraud"])
+	if missed:
+		return None, "%s: no region near corner %s of %s, on the screen" % (case, ", ".join(missed), name)
+	print("turn: %s goes out as A B C D = corners %s%s" % (name, " ".join("ABCD"[k] for k in face["order"]),
+		" (the control: not turned)" if turned == 0 else ""))
+	return face, regions
+
+
+# The command discs (#312): the program's command, by the name scene_at gives it.
+CMDT_FACE = "program command"
+
+
+def cmdt_table_check(face):
+	"""The command's whole table where render_cmdt_insert put it (#312), as a compare_memory check: the program's
+	words (main.c: CMDSRCA, CMDSIZE and the dummy word after CMDGRDA 0) with libmic3d's own in their places,
+	CMDCTRL's jump mode and flips, CMDLINK (not read after the last table, so not checked there), CMDPMOD's
+	pre-clipping bit, the corners in the order they went out and CMDGRDA, the projection's. For a control,
+	which libmic3d does not turn, that is the program's command byte for byte but for the jump mode, the link
+	and the pre-clipping bit."""
+	words = {"CTRL": face["ctrl"], "LINK": (face["link"] or 0) * LINK_UNIT_TABLES, "PMOD": face["pmod"],
+		"COLR": face["colr"], "SRCA": 0, "SIZE": 0, "GRDA": face["grda"]}
+	for k, (x, y) in enumerate(face["vertices"]):
+		words["X" + "ABCD"[k]], words["Y" + "ABCD"[k]] = x, y
+	expected, mask = bytearray(projection.TABLE_SIZE), bytearray(b"\xff" * projection.TABLE_SIZE)
+	for field, value in words.items():
+		off = chipcheck.CMD[field]
+		expected[off:off + 2] = (value & 0xFFFF).to_bytes(2, "big")
+	if face["link"] is None:
+		off = chipcheck.CMD["LINK"]
+		mask[off:off + 2] = b"\x00\x00"
+	return {"name": "VDP1 table %d (%s), the whole command" % (face["table"], face["name"]), "space": "vdp1-vram",
+		"offset": face["table"] * projection.TABLE_SIZE, "expected": bytes(expected), "mask": bytes(mask)}
+
+
 # The pool discs (#144): light_gst_set's pool one short of the lit faces' tables, or exactly their count.
 POOL_ASSERTION = "Assertion"  # what Janus's _assert writes first (libc/exit/assert.c)
 
@@ -910,6 +974,9 @@ def main(argv):
 	which.add_argument("--turn-case", type=int,
 		help="a turn disc (#143): the row of scene_turn_cases it was built with (its MIC3D_TURN_CASE); the frame "
 		"is scene.h's SCENE_TURN_FRAME_INDEX, the turn face's place the row's")
+	which.add_argument("--cmdt-case", type=int,
+		help="a command disc (#312): the row of scene_cmdt_cases it was built with (its MIC3D_CMDT_CASE); the "
+		"frame is scene.h's SCENE_TURN_FRAME_INDEX, the program's command's corners the row's")
 	which.add_argument("--ortho-case", type=int,
 		help="an orthographic disc (#145): the row of scene_ortho_cases it was built with (its MIC3D_ORTHO_CASE); "
 		"the frame is scene.h's SCENE_NEAR_FRAME_INDEX, the near floor alone, the scale and the floor's place "
@@ -941,7 +1008,7 @@ def main(argv):
 			light_case = None
 	elif args.fov_case is not None:
 		frame_index = s["FOV_FRAME_INDEX"]
-	elif args.turn_case is not None:
+	elif args.turn_case is not None or args.cmdt_case is not None:
 		frame_index = s["TURN_FRAME_INDEX"]
 	elif args.ortho_case is not None:
 		frame_index = s["NEAR_FRAME_INDEX"]
@@ -951,7 +1018,8 @@ def main(argv):
 		frame_index = args.frame_index
 	frame = s["frames"][frame_index]
 	try:
-		scene = scene_at(s, frame, light_case, args.near_case, args.fov_case, args.turn_case, args.ortho_case)
+		scene = scene_at(s, frame, light_case, args.near_case, args.fov_case, args.turn_case, args.ortho_case,
+			args.cmdt_case)
 		proj = projection.project(scene)
 	except projection.Undecidable as e:
 		print("mic3d: the scene can't be decided at frame %d: %s" % (frame, e))
@@ -1031,29 +1099,24 @@ def main(argv):
 		print("mic3d: no untextured face shows a region of its own colour at frame %d" % frame)
 		return 2
 	turn_face = None
+	turned_case = None
 	if args.turn_case is not None:
 		# The turn face (#143) must be drawn whole and turned as its row says, and show a region near each
 		# corner the screen holds.
-		name = TURN_FACE % s["TURN_MESH"]
-		drawn = [f for f in proj["faces"] if f["name"] == name]
-		turned = s["turn_cases"][args.turn_case * s["TURN_CASE_FIELDS"] + TURN_CASE_TURNED]
-		if not drawn or drawn[0]["order"] != TURN_ORDERS[turned]:
-			print("mic3d: turn case %d says libmic3d turns %s to A B C D = %s, the projection %s" % (args.turn_case,
-				name, " ".join("ABCD"[k] for k in TURN_ORDERS[turned]), "culls it" if not drawn else
-				"turns it to %s" % " ".join("ABCD"[k] for k in drawn[0]["order"])))
+		turned_case = (TURN_FACE % s["TURN_MESH"], s["turn_cases"][args.turn_case * s["TURN_CASE_FIELDS"] +
+			TURN_CASE_TURNED], "turn case %d" % args.turn_case)
+	elif args.cmdt_case is not None:
+		# The program's command (#312), the same way.
+		turned_case = (CMDT_FACE, s["cmdt_cases"][args.cmdt_case * s["CMDT_CASE_FIELDS"] + CMDT_CASE_TURNED],
+			"cmdt case %d" % args.cmdt_case)
+	if turned_case is not None:
+		turn_face, corner_regions = turned_face(proj, s, *turned_case)
+		if turn_face is None:
+			print("mic3d: %s" % corner_regions)
 			return 2
-		turn_face = drawn[0]
-		later = proj["faces"][proj["faces"].index(turn_face) + 1:]
-		corner_regions, missed = turn_regions(turn_face, later, s["turn_gouraud"])
-		if missed:
-			print("mic3d: turn case %d: no region near corner %s of %s, on the screen" % (args.turn_case,
-				", ".join(missed), name))
-			return 2
-		print("turn: %s goes out as A B C D = corners %s%s" % (name, " ".join("ABCD"[k] for k in turn_face["order"]),
-			" (the control: not turned)" if turned == 0 else ""))
 		regions += corner_regions
 	if args.control == "gouraud_unturned" and (turn_face is None or turn_face["order"] == TURN_ORDERS[0]):
-		print("mic3d: --control gouraud_unturned needs a turn disc whose face libmic3d turns")
+		print("mic3d: --control gouraud_unturned needs a turn or command disc whose face libmic3d turns")
 		return 2
 	(out / "expected.json").write_text(json.dumps({"frames": FRAMES, "regions": regions}, indent=1))
 
@@ -1080,8 +1143,12 @@ def main(argv):
 		dump["vdp1-vram"], must_name = apply_control(dump["vdp1-vram"], proj, args.control)
 		print("control %s: %s" % (args.control, must_name))
 	checks = memory_checks(s, proj)
+	for f in proj["faces"]:
+		if f["cmdt"]:
+			checks.append(cmdt_table_check(f))
 	if turn_face is not None:
-		# The program's own table for the turn face, at its slot, as the disc put it.
+		# The program's own table for the turn face or the command (#312), at its slot, as the disc put it:
+		# libmic3d turns a copy, never the program's table, which it draws again the next frame.
 		checks.append({"name": "VDP1 VRAM turn face's Gouraud table", "space": "vdp1-vram",
 			"offset": s["GST_VRAM"] + s["TURN_GST_SLOT"] * GOURAUD_TABLE_BYTES,
 			"expected": b"".join(w.to_bytes(2, "big") for w in s["turn_gouraud"]),

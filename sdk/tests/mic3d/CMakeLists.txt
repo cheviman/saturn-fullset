@@ -11,13 +11,15 @@
 #               the scene at other angles than 90 degrees, one for each row of scene_fov_cases. The turn discs
 #               (#143) add an unlit Gouraud face that libmic3d turns, or not, one for each row of
 #               scene_turn_cases. The orthographic discs (#145) draw the near floor alone with the orthographic
-#               camera, one for each row of scene_ortho_cases. Every disc of main.c has a split
+#               camera, one for each row of scene_ortho_cases. The command discs (#312) insert a Gouraud polygon of
+#               the program's own with render_cmdt_insert, which turns it, or not, one for each row of
+#               scene_cmdt_cases. Every disc of main.c has a split
 #               twin (#115), which draws the same with each mesh's points split between the master and the
 #               slave; dual.c draws dual.h's grids both ways and measures them, and mic3d_dual_stale is its
 #               control.
-# Version:      0.8.0
+# Version:      0.9.0
 # Created:      21-11-2026
-# Modified:     28-11-2026
+# Modified:     29-11-2026
 # Author:       Sebastian Toyos
 
 # MIC3D_FRAME_INDEX picks the row of scene_frames the disc holds; mic3d.py --frame-index takes the same.
@@ -111,13 +113,26 @@ foreach(_case IN ITEMS 0 1 2 3 4)
 	target_compile_definitions(mic3d_ortho${_case} PRIVATE MIC3D_ORTHO_CASE=${_case})
 endforeach()
 
+# MIC3D_CMDT_CASE picks the row of scene_cmdt_cases (#312): the scene, then the program's Gouraud polygon at the
+# row's corners, inserted with render_cmdt_insert, which turns it or (the controls) does not; mic3d.py --cmdt-case
+# takes the same. The frame is scene.h's SCENE_TURN_FRAME_INDEX.
+foreach(_case IN ITEMS 0 1 2 3 4)
+	saturn_add_disc(mic3d_cmdt${_case}
+		SOURCES main.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D"
+	)
+	target_compile_definitions(mic3d_cmdt${_case} PRIVATE MIC3D_CMDT_CASE=${_case})
+endforeach()
+
 # The split twins (#115): every disc main.c makes, again with MIC3D_SPLIT, each mesh's points split between the
 # master and the slave. A twin must leave the command list, the Gouraud tables and the frame of its master-only
 # disc byte for byte (split.py), and pass the same mic3d.py run.
 foreach(_disc IN ITEMS mic3d_f0 mic3d_f1 mic3d_f2 mic3d_light0 mic3d_light1 mic3d_light2 mic3d_light3 mic3d_light4
 		mic3d_near0 mic3d_near1 mic3d_near2 mic3d_near3 mic3d_near4 mic3d_near5 mic3d_near6 mic3d_pool0
 		mic3d_pool1 mic3d_pool2 mic3d_fov0 mic3d_fov1 mic3d_fov2 mic3d_turn0 mic3d_turn1 mic3d_turn2 mic3d_turn3
-		mic3d_turn4 mic3d_ortho0 mic3d_ortho1 mic3d_ortho2 mic3d_ortho3 mic3d_ortho4)
+		mic3d_turn4 mic3d_ortho0 mic3d_ortho1 mic3d_ortho2 mic3d_ortho3 mic3d_ortho4 mic3d_cmdt0 mic3d_cmdt1
+		mic3d_cmdt2 mic3d_cmdt3 mic3d_cmdt4)
 	get_target_property(_definitions ${_disc} COMPILE_DEFINITIONS)
 	saturn_add_disc(${_disc}_split
 		SOURCES main.c

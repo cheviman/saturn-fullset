@@ -12,15 +12,17 @@
  *                  MIC3D_TURN_CASE) also draws scene.h's turn face, an unlit Gouraud quad, at the place of its
  *                  row of scene_turn_cases, where libmic3d turns it or not. An orthographic disc (#145,
  *                  MIC3D_ORTHO_CASE) draws the near floor alone with the orthographic camera, at the scale,
- *                  z, y and x of its row of scene_ortho_cases. mic3d.py works out in
+ *                  z, y and x of its row of scene_ortho_cases. A command disc (#312, MIC3D_CMDT_CASE) draws the
+ *                  scene unlit at the turn discs' frame, then inserts with render_cmdt_insert a Gouraud polygon of
+ *                  its own, the corners of its row of scene_cmdt_cases. mic3d.py works out in
  *                  floating point the command list and the Gouraud tables each frame must leave in VDP1
  *                  VRAM, and checks what this leaves there against it. Every frame it leaves the master's
  *                  and the slave's time for it in VDP2 VRAM (frame_time.h, #114), which mic3d.py reports.
  *                  A split disc (#115, MIC3D_SPLIT) draws the same with each mesh's points split between the
  *                  master and the slave, and must leave the same command list as its master-only twin.
- *    Version:      0.9.0
+ *    Version:      0.10.0
  *    Created:      21-11-2026
- *    Modified:     28-11-2026
+ *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -33,13 +35,14 @@
 // scene_light_cases says; a near disc (#112) holds scene_frames[SCENE_NEAR_FRAME_INDEX] and draws the
 // near floor too; a pool disc (#144) holds the lit discs' frame; a field of view disc (#137) holds
 // scene_frames[SCENE_FOV_FRAME_INDEX] with lighting off; a turn disc (#143) holds
-// scene_frames[SCENE_TURN_FRAME_INDEX] with lighting off; an orthographic disc (#145) holds the near discs'
-// frame with lighting off; the others hold scene_frames[MIC3D_FRAME_INDEX] with lighting off.
+// scene_frames[SCENE_TURN_FRAME_INDEX] with lighting off, and so does a command disc (#312); an orthographic disc
+// (#145) holds the near discs' frame with lighting off; the others hold scene_frames[MIC3D_FRAME_INDEX] with
+// lighting off.
 #if defined(MIC3D_LIGHT_CASE) || defined(MIC3D_POOL_CASE)
 #define FRAME_INDEX SCENE_LIGHT_FRAME_INDEX
 #elif defined(MIC3D_NEAR_CASE) || defined(MIC3D_ORTHO_CASE)
 #define FRAME_INDEX SCENE_NEAR_FRAME_INDEX
-#elif defined(MIC3D_TURN_CASE)
+#elif defined(MIC3D_TURN_CASE) || defined(MIC3D_CMDT_CASE)
 #define FRAME_INDEX SCENE_TURN_FRAME_INDEX
 #elif defined(MIC3D_FOV_CASE)
 #define FRAME_INDEX SCENE_FOV_FRAME_INDEX
@@ -144,6 +147,11 @@ static void _slave_frame(void);
 #define TURN_CASE_Y 1
 #define TURN_CASE_Z 2
 
+// scene_cmdt_cases's columns (#312): corner k's x at CMDT_CASE_CORNERS + 2 k, its y after it (the last column, how
+// render_cmdt_insert turns the command, is mic3d.py's alone).
+#define CMDT_CASE_CORNERS 0
+#define CMDT_CASE_CORNER_FIELDS 2
+
 // scene_ortho_cases's columns (#145): the scale render_orthographic_set is handed, as a raw fix16, and the
 // near floor's z, y and x translation.
 #define ORTHO_CASE_SCALE 0
@@ -232,6 +240,12 @@ static attribute_t _attributes[POLYGON_COUNT];
 static mesh_t _meshes[MESH_ROWS];
 static fix16_mat43_t _worlds[MESH_ROWS];
 
+#ifdef MIC3D_CMDT_CASE
+// The command disc's own command table (#312): built once and inserted every frame, as a program reuses its
+// own, so a libmic3d that changed it, or the Gouraud table it points at, would show the change on the next.
+static vdp1_cmdt_t _cmdt;
+#endif
+
 // Only the lit, near and pool discs light the scene.
 #if defined(MIC3D_LIGHT_CASE) || defined(MIC3D_NEAR_CASE) || defined(MIC3D_POOL_CASE)
 static void _lights_set(const uint16_t *light_case);
@@ -319,9 +333,9 @@ main(void)
 	}
 	gst_set(VDP1_VRAM(SCENE_GST_VRAM));
 	gst_put(_gouraud, SCENE_GST_COUNT);
-#ifdef MIC3D_TURN_CASE
-	// The turn face's table (#143), word by word at its slot of the same partition: only the turn discs
-	// put it, so every other disc's VDP1 VRAM is as it was.
+#if defined(MIC3D_TURN_CASE) || defined(MIC3D_CMDT_CASE)
+	// The turn face's table (#143), word by word at its slot of the same partition: only the turn discs and
+	// the command discs (#312) put it, so every other disc's VDP1 VRAM is as it was.
 	volatile uint16_t * const turn_gst_dst = (volatile uint16_t *)VDP1_VRAM(SCENE_GST_VRAM +
 	    (SCENE_TURN_GST_SLOT * sizeof(vdp1_gouraud_table_t)));
 	for (uint32_t j = 0; j < GST_TABLE_WORDS; j++) {
@@ -386,6 +400,24 @@ main(void)
 		_attributes[i].texture_slot = row[POLYGON_TEXTURE_SLOT];
 		_attributes[i].shading_slot = row[POLYGON_SHADING_SLOT];
 	}
+
+#ifdef MIC3D_CMDT_CASE
+	// The command (#312): a polygon at its row's corners, the turn face's draw mode, colour and Gouraud table,
+	// every other word 0 (_cmdt is static); render_cmdt_insert copies it and sets its jump mode and link.
+	{
+		const int16_t * const row = &scene_cmdt_cases[MIC3D_CMDT_CASE * SCENE_CMDT_CASE_FIELDS];
+
+		_cmdt.cmd_ctrl = SCENE_CMDT_CTRL;
+		_cmdt.cmd_pmod = SCENE_CMDT_PMOD;
+		_cmdt.cmd_colr = SCENE_CMDT_COLR;
+		for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
+			_cmdt.cmd_vertices[k].x = row[CMDT_CASE_CORNERS + (k * CMDT_CASE_CORNER_FIELDS)];
+			_cmdt.cmd_vertices[k].y = row[CMDT_CASE_CORNERS + (k * CMDT_CASE_CORNER_FIELDS) + 1];
+		}
+		vdp1_cmdt_gouraud_base_set(&_cmdt, VDP1_VRAM(SCENE_GST_VRAM +
+		    (SCENE_TURN_GST_SLOT * sizeof(vdp1_gouraud_table_t))));
+	}
+#endif
 
 	// The meshes: each one points into the tables above; libmic3d reads the normals only when it lights
 	// the mesh. Every row of scene_meshes gets a mesh, the near floor's too, drawn or not.
@@ -471,6 +503,10 @@ main(void)
 
 			render_mesh_xform(&_meshes[SCENE_TURN_MESH], world);
 		}
+#endif
+#ifdef MIC3D_CMDT_CASE
+		// The program's command (#312) after the scene's own meshes, at SCENE_CMDT_DEPTH_Z.
+		render_cmdt_insert(&_cmdt, fix16_int32_from(SCENE_CMDT_DEPTH_Z));
 #endif
 		render_end();
 		cpu_perf_stop(&_master_time);
