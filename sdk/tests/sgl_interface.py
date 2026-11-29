@@ -4,7 +4,7 @@
 #	              spec/sgl/interface.json, their layouts and values hold (interface_check.c, C), their macros do
 #	              what interface.json says (macro_check.cpp, C++), every header compiles from C and from C++,
 #	              and, given a SaturnRingLib checkout, every one of its samples compiles against them.
-#	Version:      0.1.0
+#	Version:      0.1.1
 #	Created:      28-11-2026
 #	Modified:     28-11-2026
 #	Author:       Sebastian Toyos
@@ -16,9 +16,18 @@
 #	without that folder:
 #
 #	    git clone --filter=blob:none --no-checkout https://github.com/ReyeMe/SaturnRingLib.git srl
-#	    git -C srl sparse-checkout set --no-cone "/*" "!/modules/sgl/"
+#	    git -C srl sparse-checkout set --no-cone "/*" "!modules/sgl/"
+#	    git -C srl sparse-checkout list
 #	    git -C srl checkout
-#	    git -C srl submodule update --init modules/SaturnMathPP
+#	    git -C srl submodule update --init modules/SaturnMathPP modules/tlsf
+#
+#	The list must print "!modules/sgl/" as written, before the checkout. The exclusion has no leading slash on
+#	purpose: Git Bash rewrites an argument that starts with "/" into a Windows path, and "!/modules/sgl/" became
+#	"!C:/Program Files/Git/modules/sgl/", which excludes nothing (#247, where the checkout brought the folder in).
+#	A pattern with a slash inside is anchored to the root anyway (gitignore's rules), so the two mean the same;
+#	"*" for "/*" would not do, since a pattern with no slash matches every file at any depth and brings the folder
+#	back. Measured on a repository of its own with that layout, from Git Bash, PowerShell and Linux.
+#	modules/tlsf is for the samples that set SRL_MALLOC_METHOD to TLSF (sample_flags).
 #
 #	A sample is compiled, not linked: the link needs the library's functions, which libsgl gives one module at
 #	a time. The flags are SaturnRingLib's own for a C++ file (saturnringlib/shared.mk, 796552f), with
