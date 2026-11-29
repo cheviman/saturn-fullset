@@ -287,6 +287,17 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/text/po_build.py build/sdk
    ```
 
+   gamemath's vec3 test (#136), [`tests/fix16_vec3`](tests/fix16_vec3): `fix16_vec3_normalize`,
+   `fix16_vec3_normalized` and `fix16_vec3_length` on 21 vectors, from components of one step to +-32768 and
+   lengths around 181, 1000 and 30000, printed through `--sci-out` (the native's). `fix16_vec3.py` checks each
+   unit vector within one step of the float one, component by component, and each length within one step or one
+   part in 2^19, and a length past fix16's largest as that largest. It runs on the emulator, not the PC, since
+   the three are SH-2 code (`dmuls.l`, `mac.l`, the DIVU); libyaul's code, the control, fails 20 of the 21:
+
+   ```
+   py sdk/tests/fix16_vec3.py build/sdk
+   ```
+
    libmic3d's test (#109) draws `tests/mic3d/scene.h` with libmic3d: six meshes (untextured, textured,
    Gouraud, one past the far level, one off screen, one across the screen's side), one disc for each of
    the three frames in `scene_frames`. `mic3d.py` projects the scene in floating point
@@ -322,12 +333,13 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_light2.cue --light-case 2 --control gouraud_wrapped --out build/sdk/tests/mic3d/gouraud_wrapped
    ```
 
-   The near discs (#112), `mic3d_near0` to `mic3d_near5`, add a floor of three quads (untextured, Gouraud,
+   The near discs (#112), `mic3d_near0` to `mic3d_near6`, add a floor of three quads (untextured, Gouraud,
    textured) just under the camera, one row of `scene_near_cases` each: at three depths the near plane
    cuts its quads, and libmic3d must send what is left of each, cut by the near plane and by the guard
    planes that keep it inside the VDP1's coordinates, as quads of their own; then lit by light case 0;
    then the two controls, the floor entirely in front of the plane, which comes out as before #112, and
-   entirely behind it, culled. `--near-case` checks the cut quads as every other face (`projection.py`
+   entirely behind it, culled; and (#142) the floor entirely in front but moved to the side, where a
+   corner close to the eye projects past -1024 and the guard planes alone cut its quad. `--near-case` checks the cut quads as every other face (`projection.py`
    cuts in floating point) and the Gouraud tables libmic3d works out for a cut Gouraud face within one
    step:
 
@@ -338,6 +350,7 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_near3.cue --near-case 3
    py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_near4.cue --near-case 4
    py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_near5.cue --near-case 5
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_near6.cue --near-case 6
    ```
 
    The pool discs (#144), `mic3d_pool0` and `mic3d_pool1`, light the scene as `mic3d_light2` does but
@@ -353,6 +366,20 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_pool0.cue --pool-case 0
    py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_pool1.cue --pool-case 1
    py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_pool2.cue --pool-case 2
+   ```
+
+   The field of view discs (#137), `mic3d_fov0` to `mic3d_fov2`, draw the scene with the field of view
+   and far level of their row of `scene_fov_cases` instead of 90 degrees: 59.77, then the two ends of
+   libmic3d's clamp, 20.39 and 119.53, where the scene can't reach the far cull and the off screen cull
+   respectively (the row says so and `mic3d.py` checks the projection agrees). The view distance is
+   `(SCREEN_WIDTH / 2) / tan(fov / 2)`, and the near and far planes are taken from it; every other disc
+   draws at 90 degrees, where it is 176, and is the control. Built with the formula before #137,
+   `(SCREEN_WIDTH / 2) * tan(fov / 2)`, all three fail:
+
+   ```
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_fov0.cue --fov-case 0
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_fov1.cue --fov-case 1
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_fov2.cue --fov-case 2
    ```
 
    `near_texture.py` measures, with no disc, what a cut textured face can draw, since the VDP1 takes no

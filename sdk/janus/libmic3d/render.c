@@ -59,7 +59,10 @@
  * a corner on the near plane projects at d / near = 2^(level + 1) times its
  * x and y (render_near_level_set), 256 at the default level, so a floor four
  * units from the eye's axis would already be past them. What is left, three
- * to nine corners, goes out as a fan of quads from its first corner */
+ * to nine corners, goes out as a fan of quads from its first corner. A face
+ * entirely in front with a corner past those coordinates, close to the eye
+ * and off to the side, is cut the same way, the near plane leaving it whole
+ * (#142) */
 
 /* A vertex coordinate is 11 bits of two's complement, -1024..1023 (VDP1
  * User's Manual ST-013-R3, §6.7 CMDXA~CMDYD, page 105, the note under Table
@@ -69,6 +72,11 @@
  *? the console */
 #define VDP1_VERTEX_MAX    1023
 #define CLIP_GUARD         (VDP1_VERTEX_MAX - 1)
+/* The same range moved to 0..2047, the eleven low bits: a coordinate plus
+ * VDP1_VERTEX_BIAS is inside when, unsigned, it is no more than
+ * VDP1_VERTEX_MASK (#142) */
+#define VDP1_VERTEX_BIAS   (VDP1_VERTEX_MAX + 1)
+#define VDP1_VERTEX_MASK   ((2 * VDP1_VERTEX_BIAS) - 1)
 
 /* The planes in the order the face is cut by them; the projection of the
  * test (sdk/tests/projection.py, view_planes) cuts in the same order, so its
@@ -110,6 +118,8 @@ static void _vdp1_init(void);
 static void _points_xform(void);
 static inline int32_t _job_depth_normalize(const points_job_t *job,
     fix16_t z);
+static inline int16_t _screen_coord_calculate(fix16_t depth_value,
+    fix16_t coord);
 
 static inline int32_t _depth_normalize(fix16_t z);
 static inline int32_t _sort_last_list(void);
@@ -118,6 +128,7 @@ static int16_t _depth_max_calculate(const int16_t *z_values);
 static int16_t _depth_center_calculate(const int16_t *z_values);
 
 static bool _pipeline_backface_cull_test(void);
+static inline bool _pipeline_vertex_range_test(void);
 static int32_t _pipeline_depth_calculate(int16_t min_depth_z,
     int16_t max_depth_z);
 
@@ -393,6 +404,11 @@ render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
     int16_vec2_t * const screen_points = render->screen_points_pool;
     const polygon_t * const polygons = render->mesh->polygons;
 
+    /* Only the perspective camera has the guard planes (_pipeline_near_clip) */
+    /*? An orthographic camera's face with a corner past the VDP1's
+     *? coordinates still goes out as it is, as before #142 */
+    const bool guarded = (render->camera_type == CAMERA_TYPE_PERSPECTIVE);
+
     for (uint32_t i = 0; i < render->mesh->polygons_count; i++) {
         pipeline->polygon = polygons[i];
 
@@ -419,6 +435,15 @@ render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
             screen_points[pipeline->polygon.indices.p2];
         pipeline->screen_points[3] =
             screen_points[pipeline->polygon.indices.p3];
+
+        /* A face entirely in front with a corner past the coordinates the
+         * VDP1 takes is cut by the guard planes, as one across the near plane
+         * is, before its back face test: a corner held at the end of int16_t
+         * (_screen_coord_calculate) is not where the face puts it (#142) */
+        if (_pipeline_vertex_range_test() && guarded) {
+            _pipeline_near_clip(i);
+            continue;
+        }
 
         if (pipeline->polygon.flags.plane_type != PLANE_TYPE_DOUBLE) {
             if ((_pipeline_backface_cull_test())) {
@@ -838,8 +863,8 @@ __points_xform(const points_job_t *job)
 
             const fix16_t depth_value = cpu_divu_quotient_get();
 
-            screen_points[i].x = fix16_high_mul( depth_value, p.x);
-            screen_points[i].y = fix16_high_mul(-depth_value, p.y);
+            screen_points[i].x = _screen_coord_calculate( depth_value, p.x);
+            screen_points[i].y = _screen_coord_calculate(-depth_value, p.y);
             z_values[i] = _job_depth_normalize(job, p.z);
             /* depth_values[i] = depth_value; */
         }
@@ -874,6 +899,35 @@ _job_depth_normalize(const points_job_t *job, fix16_t z)
       fix16_mul(job->depth_scale, z) + job->depth_offset;
 
     return fix16_high_mul(job->sort_scale, scaled_z);
+}
+
+/* A point's screen coordinate, the integer part of depth_value * coord, as
+ * fix16_high_mul works it out but from all 32 bits of MACH: a coordinate past
+ * int16_t's -32768..32767 is held at the end it is past, where the low 16 bits
+ * alone could wrap it back inside the VDP1's -1024..1023 and hide it from
+ * _pipeline_vertex_range_test (#142). gamemath's fix16_high_mul keeps MACH in
+ * an int16_t, so it says nothing of a value past that range. A coordinate
+ * inside it is stored as before, so every face inside the VDP1's coordinates
+ * comes out as before */
+static inline int16_t __always_inline
+_screen_coord_calculate(fix16_t depth_value, fix16_t coord)
+{
+    int32_t out;
+
+    __declare_asm("\tdmuls.l %[a], %[b]\n"
+                  "\tsts mach, %[out]\n"
+                  /* Output */
+                  : [out] "=&r" (out)
+                  /* Input */
+                  : [a] "r" (depth_value),
+                    [b] "r" (coord)
+                  : "mach");
+
+    if (out != (int16_t)out) {
+        return ((out < 0) ? INT16_MIN : INT16_MAX);
+    }
+
+    return out;
 }
 
 static inline int32_t
@@ -951,6 +1005,27 @@ _pipeline_backface_cull_test(void)
     return (z <= 0);
 }
 
+/* True when a corner of the face in the pipeline is past the coordinates the
+ * VDP1 takes, -1024..1023 (#142). Each coordinate plus VDP1_VERTEX_BIAS is
+ * then past VDP1_VERTEX_MASK as an unsigned number, a negative one too, and
+ * so is the OR of all eight: the mask is all eleven low bits, and an OR is
+ * past it exactly when one of its terms is */
+static inline bool
+_pipeline_vertex_range_test(void)
+{
+    render_t * const render = __state.render;
+    const pipeline_t * const pipeline = render->pipeline;
+
+    uint32_t biased = 0;
+
+    for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
+        biased |= (uint32_t)(pipeline->screen_points[k].x + VDP1_VERTEX_BIAS);
+        biased |= (uint32_t)(pipeline->screen_points[k].y + VDP1_VERTEX_BIAS);
+    }
+
+    return (biased > VDP1_VERTEX_MASK);
+}
+
 /* The depth the face in the pipeline is sorted by, by its sort type, from
  * the depths of its corners in pipeline->z_values */
 static int32_t
@@ -971,9 +1046,10 @@ _pipeline_depth_calculate(int16_t min_depth_z, int16_t max_depth_z)
 }
 
 /* Face polygon_index of the mesh, in the pipeline, has a corner before the
- * near plane: it is cut by the clip planes and what is left goes to the
- * command list as a fan of quads, each a face of its own from the far cull
- * on (#112) */
+ * near plane (#112), or is in front with a corner past the VDP1's
+ * coordinates (#142): it is cut by the clip planes and what is left goes to
+ * the command list as a fan of quads, each a face of its own from the far
+ * cull on */
 static void
 _pipeline_near_clip(uint32_t polygon_index)
 {

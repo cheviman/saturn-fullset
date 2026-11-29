@@ -3,11 +3,13 @@
 #               them (#109): the screen vertices, the culls (back face, near, far, off screen), the sort into
 #               depth lists and the order of the command list, and each face's command table; with lights
 #               (#110), the Gouraud table libmic3d works out for each face; a face across the near plane cut
-#               by it and by the guard planes, the quads left of it and their colours (#112). It never reads
-#               libmic3d's output; mic3d.py (#109) and the model checks of #85 and #86 compare against it.
-# Version:      0.3.0
+#               by it and by the guard planes, the quads left of it and their colours (#112), and a face in
+#               front with a corner past the VDP1's coordinates cut by the guard planes the same way (#142).
+#               It never reads libmic3d's output; mic3d.py (#109) and the model checks of #85 and #86 compare
+#               against it.
+# Version:      0.4.1
 # Created:      21-11-2026
-# Modified:     21-11-2026
+# Modified:     28-11-2026
 # Author:       Sebastian Toyos
 #
 # libmic3d computes in fix16 and floors to whole pixels and whole sort lists; this computes in floating
@@ -20,6 +22,13 @@ import math
 
 # angle_t (gamemath/angle.h): 65536 a turn.
 ANGLE_TURN = 65536
+# gamemath's sine table (fix16_trig.c, fix16_sin.inc FIX16_LUT_SIN_TABLE_COUNT): 1024 entries a turn, so a
+# point every 64 angle_t; an angle between two falls to the one below (_convert shifts it right).
+FOV_TABLE_STEP = ANGLE_TURN // 1024
+# math3d.c's clamp of the field of view, MIN_FOV_ANGLE and MAX_FOV_ANGLE: DEG2ANGLE(20.0f) and
+# DEG2ANGLE(120.0f), which the cast to angle_t truncates (gamemath/angle.h).
+FOV_MIN = ANGLE_TURN * 20 // 360
+FOV_MAX = ANGLE_TURN * 120 // 360
 # libmic3d's screen (mic3d.h SCREEN_WIDTH, SCREEN_HEIGHT): 352x224, the origin at its centre.
 SCREEN_WIDTH = 352
 SCREEN_HEIGHT = 224
@@ -63,6 +72,7 @@ CHANNEL_WRAP = 32
 # planes that keep every corner within the VDP1's vertex coordinates, 11 bits of two's complement,
 # -1024..1023 (VDP1 User's Manual ST-013-R3, §6.7 CMDXA~CMDYD, page 105), one pixel inside for the floor.
 VDP1_VERTEX_MAX = 1023
+VDP1_VERTEX_MIN = -VDP1_VERTEX_MAX - 1
 CLIP_GUARD = VDP1_VERTEX_MAX - 1
 # CMDPMOD colour calculation bit 2, Gouraud shading on (ST-013-R3, §6.4 Color Calculation, page 93): a cut
 # face's quads with it need tables of their own, libmic3d's.
@@ -138,12 +148,18 @@ def look_at(position, target, up):
 
 def view_distance(fov_angle, screen_width=SCREEN_WIDTH):
 	"""The textbook distance from the eye to the screen for a horizontal field of view: half the width
-	over the tangent of half the angle."""
-	#? libmic3d multiplies by the tangent instead (math3d.c, math3d_view_distance_calc); the two agree at
-	#? 90 degrees only, and a scene at any other angle is refused here until #137 settles it.
-	if fov_angle != ANGLE_TURN // 4:
-		raise Undecidable("field of view 0x%04X: libmic3d's view distance and the textbook one agree "
-			"only at 90 degrees (0x4000)" % fov_angle)
+	over the tangent of half the angle, as math3d_view_distance_calc works it out since #137.
+
+	libmic3d takes the half angle from a sine table of 1024 entries, 64 angle_t a step (fix16_trig.c), and
+	a half angle between its points falls to the one below: a scene whose half angle is off them is refused,
+	since this takes the angle as it is. libmic3d also clamps the field of view to 20..120 degrees
+	(math3d.c, MIN_FOV_ANGLE, MAX_FOV_ANGLE), and an angle outside is refused too."""
+	if fov_angle % (2 * FOV_TABLE_STEP):
+		raise Undecidable("field of view 0x%04X: its half is off the sine table's points (every 0x%X), "
+			"where libmic3d takes the point below" % (fov_angle, FOV_TABLE_STEP))
+	if not FOV_MIN <= fov_angle <= FOV_MAX:
+		raise Undecidable("field of view 0x%04X: outside the 0x%04X..0x%04X libmic3d clamps it to"
+			% (fov_angle, FOV_MIN, FOV_MAX))
 	return (screen_width / 2.0) / math.tan(angle_radians(fov_angle) / 2.0)
 
 
@@ -212,6 +228,21 @@ def _back_facing(name, pts):
 	if abs(z) <= bound:
 		raise Undecidable("%s: back face test could go either way (%.1f within %.1f)" % (name, z, bound))
 	return z < 0
+
+
+def _past_vertex_range(name, pts):
+	"""render.c _pipeline_vertex_range_test (#142): True when a corner's coordinate, on the whole pixel
+	libmic3d floors it to, is outside the VDP1's VDP1_VERTEX_MIN..VDP1_VERTEX_MAX. A coordinate past
+	int16_t's range, which libmic3d holds at its end (_screen_coord_calculate), is outside too. One
+	coordinate surely outside decides it; with none, every one must be surely inside."""
+	inside = [set(VDP1_VERTEX_MIN <= f <= VDP1_VERTEX_MAX for f in _floor_range(c, VERTEX_SLACK))
+		for p in pts for c in p]
+	if any(s == {False} for s in inside):
+		return True
+	if all(s == {True} for s in inside):
+		return False
+	raise Undecidable("%s: a corner on the edge of the VDP1's coordinates %s could go either way: %s"
+		% (name, (VDP1_VERTEX_MIN, VDP1_VERTEX_MAX), pts))
 
 
 def _depth_buckets(zn):
@@ -455,6 +486,11 @@ def project(scene):
 				cut(name, poly, [views[i] for i in idx], [colors[i] for i in idx] if lit else None)
 				continue
 			pts = [screen[i] for i in idx]
+			# A face in front with a corner past the VDP1's coordinates is cut by the guard planes as one
+			# across the near plane is, before the back face test (#142); the near plane leaves it whole.
+			if _past_vertex_range(name, pts):
+				cut(name, poly, [views[i] for i in idx], [colors[i] for i in idx] if lit else None)
+				continue
 			if poly["plane"] != PLANE_DOUBLE and _back_facing(name, pts):
 				culled["back face"].append(name)
 				continue

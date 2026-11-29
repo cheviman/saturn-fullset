@@ -157,6 +157,42 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   its own, and a program sets GBR before the first call. Measured: with picolibc in the toolchain and libjanus
   still on its own libc, the SDK's 245 program binaries came out identical byte for byte (Linux, and Windows with
   the Windows-hosted toolchain).
+- **The toolchain carries a `nosys.specs` of its own, with a stub library whose one member is `_exit`** (28-11-2026,
+  #247), `sdk/toolchain/nosys/`, installed by the toolchain build's last step (`cmake -P
+  sdk/toolchain/nosys/install.cmake`, CMake alone, `sdk/toolchain/README.md`), not a picolibc `_exit` outside
+  Janus. SaturnRingLib links with `-specs=nosys.specs` when its GCC is 14 (`saturnringlib/shared.mk`, 796552f), and
+  without the file gcc stops before the link ("cannot read spec file 'nosys.specs'"): a picolibc `_exit` alone
+  would leave its link line failing, so the file it names has to exist whatever gives `_exit`, and the file is
+  then the one place for it. In libc.a an `_exit` would be in every program's link, Janus's among them, where
+  only the group's order would decide which `_exit` is taken; behind the specs it is in the link of a program that
+  asks for it and no other. `nosys.specs` does what newlib's does, the stub library in the group with libc and
+  libgcc, but the library is `libnosys-saturn.a`, not `libnosys.a`: picolibc installs an empty `libnosys.a`
+  (`empty-libs/meson.build`, "for compatibility with existing build scripts"), and two installs of one file
+  overwrite each other, as Janus's `crt0.o` did picolibc's until #191. Not picolibc's own `libdummyhost.a`, which
+  has an `_exit`: it is `bra .` with interrupts still taken (its disassembly), so a program's interrupt handlers
+  go on running after it, and it brings fifteen more stubs and a `stdin`/`stdout`/`stderr` that nothing asked for.
+  `_exit` sets SR's interrupt mask to 15 and loops, as Janus's `_exit` does: I3-I0 are SR's bits 7-4 (SH7604
+  Hardware Manual 2.1.2, figure 2.2), a request at or below the mask is held pending (5.4.1, step 3) and every
+  source but NMI is at level 15 or below (4.4.2, table 4.8), so after `_exit` the CPU takes only NMI. The other
+  CPU is not stopped. **The stubs SaturnRingLib's programs reach:** `_exit`, and no other. Measured on Windows
+  and on Linux (WSL) by linking its 38 samples with shared.mk's link line (`-m2 -nostartfiles`, entry `___Start`,
+  `-specs=nosys.specs`) less what is in SGL's folder, which this side doesn't have: SGL's linker script and `.A`
+  libraries, `preloader.cxx` and `workarea.c`; the samples compiled with shared.mk's flags against libsgl's
+  headers, with TLSF where the sample's makefile asks for it. Without the specs, the undefined references that
+  aren't SGL's names are `__exit` in exactly the 15 samples #247 lists (from picolibc's `abort` and
+  `__fallback_raise`), and SGL's variables SaturnRingLib declares (`SynchCount`, `SynchConst`, `VDP2_EXTEN`,
+  `VDP2_RAMCTL`); no `_sbrk`, `_write`, `_read`, `_close`, `_fstat`, `_isatty`, `_lseek`, `_kill`, `_getpid` or
+  `malloc`. With the specs installed, `__exit` is gone from all 38 and nothing else appears. //? What SGL's own
+  libraries, `preloader.cxx` and `workarea.c` reach from libc is not seen from this side: #247 reports that the spec
+  side's reference builds, with SGL's, link with an `_exit` added and nothing else, and the link of the 38 with
+  the toolchain's `nosys.specs` there is the spec side's to run. The control: Janus's programs nearest libc,
+  built before and after the install, each time in a new build folder, give the same A.BIN and IP.BIN. On
+  Windows, hello, `planes_control_assert` (`assert`), `sh2_exceptions` and its control, `dbgio_utf8` and
+  `text_console`, and the discs `tls.py`, `cxx_runtime.py` and `cxx_new.py` build (`--keep`): 1296 of 1296 files
+  the same, and the three tests pass on the native emulator both times (21 of 21, and each control fails where it
+  must). On Linux the same six discs, 12 of 12 the same; hello's A.BIN is the same on both. `libnosys-saturn.a`
+  came out the same bytes from the Windows and the Linux toolchain. macOS was not built (no toolchain for it yet,
+  #19).
 - **libjanus's C library is picolibc; `libjanus/libc` is what Janus adds to it** (24-11-2026, #48). Gone: its
   ctype, errno, stdio, string, `atoi`/`atol`/`strtol`, `exit`/`atexit`, `rand`, `sys/queue.h` (picolibc's
   is FreeBSD's, and the 16 macros Janus uses are the same, whitespace aside) and every header but three. Kept:
@@ -675,7 +711,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   D-pad turns the model about Y and X by whole angle_t steps, kept as integers and the world matrix built
   again each frame (identity, X then Y, as `fix16_mat33_*_rotate` multiply on the right), so nothing
   drifts; the camera only moves along X, Y and Z and always looks down -Z at a target 100 in front, so
-  `camera_lookat` stays exact and under the 181 where it overflows (#136). Orbiting the camera instead
+  `camera_lookat` stayed exact and under the 181 where it overflowed until #136. Orbiting the camera instead
   would put fix16 sines in its position and its look-at. A press is one step and a hold repeats after 20
   frames, so a check reaches a known angle with short presses whatever the frame rate; the edges are
   worked out from `held`. The viewer starts with its front face 176 units away (the screen's distance at
@@ -2773,6 +2809,24 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     Touring Car and Virtua Fighter 2 at 900, Sonic 3D Blast at 1800, as before); the audio is not part of that
     comparison.
 
+- **gamemath's vec3 length and unit vector are worked out on the vector scaled into [16, 32)** (28-11-2026,
+  #136). `fix16_vec3_normalize`, `fix16_vec3_normalized` and `fix16_vec3_length` scale a copy of the vector by a
+  power of two until its largest component is in [16.0, 32.0), take its squared length there with
+  `fix16_vec3_sqr_length` (under 3072, inside fix16 and inside the 48 bits mac.l keeps if SR's S bit saturates)
+  and its root with `fix16_sqrt`, and make each scaled component times 2^48 / length, one DIVU division whose
+  quotient is in (2^26.2, 2^28], rounded to the nearest step. libyaul's took the squared length of the vector
+  itself, which overflows fix16 from a length of 181 on, and `fix16_sqrt` of it, which is exact only under 2^30
+  (16384.0, a length of 128: modelled on its loop and measured, 160.15 for 173.2); and its 1.0 / length kept 16
+  bits minus the length's integer bits, so even (30, 40, 0) came out 21.6 steps short. Measured on the native
+  emulator (`sdk/tests/fix16_vec3.py`, 21 vectors from one step to the components +-32768): every component
+  within 0.48 steps of the float unit vector and every length within one part in 2^19 of the float one, where
+  libyaul's code failed 20 of the 21 (all but the zero vector). A length past fix16's largest (components near
+  +-32768) gives that largest. The test runs on the emulator, not the PC as #136 first asked, because the three
+  are the SH-2's own code (dmuls.l, mac.l, xtrct, the DIVU's registers) and a PC build would replace exactly that.
+  `fix16_vec3_sqr_length` keeps its range (a length under 181), now documented. With `sdk/tests/mic3d/scene.h`'s
+  camera looking at the origin again (223.6 away), the 26 mic3d commands of the SDK README pass on the native
+  emulator; libyaul's code with that target fails `mic3d_f1` (50 failed checks), the control.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
@@ -2795,7 +2849,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   normalizes `position - target` with `fix16_vec3_normalize`, whose squared length overflows fix16
   (32767) from a length of 181 on; with the camera 223.6 from its target the forward row came out
   about 1.7 long, which scales x and leaves y. With the target 111.8 away on the same line, every
-  vertex fell within one pixel. The hardware would compute the same.
+  vertex fell within one pixel. The hardware would compute the same. `scene.h` kept that short target
+  until #136 fixed `fix16_vec3_normalize` (28-11-2026); its camera looks at the origin again.
 - **Two project builds from the same `sdk/` at once stopping each other** (26-11-2026, #204). On
   25-11 a test's own project build stopped with `ninja: build stopped: subcommand failed` while
   another heavy build ran, and passed alone; memory and files the builds share were the guesses. On

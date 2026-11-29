@@ -3,19 +3,20 @@
  *    Description:  libmic3d's test program (#109): draws scene.h's six meshes with libmic3d, one frame
  *                  a step from frame 0 to the frame scene_frames[MIC3D_FRAME_INDEX] names, as a game
  *                  does it; a lit disc (#110, MIC3D_LIGHT_CASE) also lights it with libmic3d's lights.
- *                  A near disc (#112, MIC3D_NEAR_CASE) also draws scene.h's near floor at the z of its
- *                  row of scene_near_cases, lit by that row's light case or unlit. A pool disc (#144,
- *                  MIC3D_POOL_CASE) lights the scene as a lit disc does with a pool of Gouraud tables
+ *                  A near disc (#112, MIC3D_NEAR_CASE) also draws scene.h's near floor at the z and (#142)
+ *                  the x of its row of scene_near_cases, lit by that row's light case or unlit. A pool
+ *                  disc (#144, MIC3D_POOL_CASE) lights the scene as a lit disc does with a pool of Gouraud tables
  *                  of its row of scene_pool_cases's size, or with no light_gst_set call (#148,
- *                  SCENE_POOL_UNSET). mic3d.py works out in
+ *                  SCENE_POOL_UNSET). A field of view disc (#137, MIC3D_FOV_CASE) draws it with the
+ *                  field of view and far level of its row of scene_fov_cases. mic3d.py works out in
  *                  floating point the command list and the Gouraud tables each frame must leave in VDP1
  *                  VRAM, and checks what this leaves there against it. Every frame it leaves the master's
  *                  and the slave's time for it in VDP2 VRAM (frame_time.h, #114), which mic3d.py reports.
  *                  A split disc (#115, MIC3D_SPLIT) draws the same with each mesh's points split between the
  *                  master and the slave, and must leave the same command list as its master-only twin.
- *    Version:      0.7.0
+ *    Version:      0.8.0
  *    Created:      21-11-2026
- *    Modified:     27-11-2026
+ *    Modified:     28-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -26,14 +27,32 @@
 
 // A lit disc (#110) holds scene_frames[SCENE_LIGHT_FRAME_INDEX] and lights the scene as its row of
 // scene_light_cases says; a near disc (#112) holds scene_frames[SCENE_NEAR_FRAME_INDEX] and draws the
-// near floor too; a pool disc (#144) holds the lit discs' frame; the others hold
-// scene_frames[MIC3D_FRAME_INDEX] with lighting off.
+// near floor too; a pool disc (#144) holds the lit discs' frame; a field of view disc (#137) holds
+// scene_frames[SCENE_FOV_FRAME_INDEX] with lighting off; the others hold scene_frames[MIC3D_FRAME_INDEX]
+// with lighting off.
 #if defined(MIC3D_LIGHT_CASE) || defined(MIC3D_POOL_CASE)
 #define FRAME_INDEX SCENE_LIGHT_FRAME_INDEX
 #elif defined(MIC3D_NEAR_CASE)
 #define FRAME_INDEX SCENE_NEAR_FRAME_INDEX
+#elif defined(MIC3D_FOV_CASE)
+#define FRAME_INDEX SCENE_FOV_FRAME_INDEX
 #else
 #define FRAME_INDEX MIC3D_FRAME_INDEX
+#endif
+
+// scene_fov_cases's columns (#137): the field of view, the far level (the third, the culls the scene can't
+// reach, is mic3d.py's alone).
+#define FOV_CASE_ANGLE 0
+#define FOV_CASE_FAR_LEVEL 1
+
+// The projection a field of view disc (#137) draws with: its row's angle and far level; every other disc's
+// SCENE_FOV_ANGLE and SCENE_FAR_LEVEL.
+#ifdef MIC3D_FOV_CASE
+#define FOV_ANGLE scene_fov_cases[MIC3D_FOV_CASE * SCENE_FOV_CASE_FIELDS + FOV_CASE_ANGLE]
+#define FAR_LEVEL scene_fov_cases[MIC3D_FOV_CASE * SCENE_FOV_CASE_FIELDS + FOV_CASE_FAR_LEVEL]
+#else
+#define FOV_ANGLE SCENE_FOV_ANGLE
+#define FAR_LEVEL SCENE_FAR_LEVEL
 #endif
 
 // The back screen's colour word, the last word of bank B1 (layer2d's scene.h puts it there too): the
@@ -107,9 +126,10 @@ static void _slave_frame(void);
 #define LIGHT_CASE_MASK 1
 
 // scene_near_cases's columns: the near floor's z translation, the row of scene_light_cases that lights
-// the disc or SCENE_NEAR_UNLIT for none.
+// the disc or SCENE_NEAR_UNLIT for none, and (#142) the near floor's x translation.
 #define NEAR_CASE_Z 0
 #define NEAR_CASE_LIGHT_CASE 1
+#define NEAR_CASE_X 2
 
 // scene_pool_cases's columns (#144): the row of scene_light_cases that lights the disc, the pool's size in
 // Gouraud tables.
@@ -219,9 +239,9 @@ main(void)
 	// The projection: the near and far levels are worked out from the view distance the perspective
 	// sets, so the perspective goes first; the sort lists come last of all, because
 	// render_sort_depth_set reads both levels.
-	render_perspective_set(SCENE_FOV_ANGLE);
+	render_perspective_set(FOV_ANGLE);
 	render_near_level_set(SCENE_NEAR_LEVEL);
-	render_far_level_set(SCENE_FAR_LEVEL);
+	render_far_level_set(FAR_LEVEL);
 	render_sort_depth_set(_sort_lists, SCENE_SORT_LIST_COUNT);
 
 	// The camera: camera_lookat builds the rotation from the three vectors, camera_moveto then sets the
@@ -282,7 +302,7 @@ main(void)
 	_lights_set(&scene_light_cases[MIC3D_LIGHT_CASE * SCENE_LIGHT_CASE_FIELDS]);
 #elif defined(MIC3D_NEAR_CASE)
 	// A near disc is lit by the row of scene_light_cases its row of scene_near_cases names, or unlit.
-	const uint16_t near_light_case =
+	const int16_t near_light_case =
 	    scene_near_cases[MIC3D_NEAR_CASE * SCENE_NEAR_CASE_FIELDS + NEAR_CASE_LIGHT_CASE];
 	if (near_light_case != SCENE_NEAR_UNLIT) {
 		_lights_set(&scene_light_cases[near_light_case * SCENE_LIGHT_CASE_FIELDS]);
@@ -371,8 +391,12 @@ main(void)
 			world->translation.z = fix16_int32_from(row[MESH_TZ]);
 #ifdef MIC3D_NEAR_CASE
 			// The near disc's z comes from its row of scene_near_cases, not the row's MESH_TZ: moving
-			// the floor along z is what pushes its quads through the near plane.
+			// the floor along z is what pushes its quads through the near plane. Its x too, the row's
+			// MESH_TX: moving it to the side is what puts a corner in front past the VDP1's
+			// coordinates (#142).
 			if (m == SCENE_NEAR_MESH) {
+				world->translation.x = fix16_int32_from(
+				    scene_near_cases[MIC3D_NEAR_CASE * SCENE_NEAR_CASE_FIELDS + NEAR_CASE_X]);
 				world->translation.z = fix16_int32_from(
 				    scene_near_cases[MIC3D_NEAR_CASE * SCENE_NEAR_CASE_FIELDS + NEAR_CASE_Z]);
 			}
