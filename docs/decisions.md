@@ -3171,6 +3171,11 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `fa-solid-900.otf` the design takes its paths from; text is Inter, numbers and addresses JetBrains Mono. All three
   are OFL fonts embedded in the executable by a CMake script (`emu/cmake/embed.cmake`), so no build step needs bash
   or PowerShell.
+- **The picture edge to edge** (#261; Sebas, 29-11-2026: "no dejes margen de la pantalla con el output"): while a
+  game runs in a window, the window keeps the picture's 4:3, so the picture touches every edge, and the in-game bar
+  (play or pause, stop, development, full screen) floats over it and hides two seconds after the pointer stops.
+  Whole-multiple scaling is an option, not the default, since it leaves a border; "Stretch to fill" covers a wide
+  screen in full screen. None of it touches the frame hash (Virtua Fighter 2's 1,200 frames equal the headless's).
 
 ## Hardware on the bench
 
