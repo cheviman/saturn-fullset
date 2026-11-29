@@ -3,9 +3,11 @@
 #               them (#109): the screen vertices, the culls (back face, near, far, off screen), the sort into
 #               depth lists and the order of the command list, and each face's command table; with lights
 #               (#110), the Gouraud table libmic3d works out for each face; a face across the near plane cut
-#               by it and by the guard planes, the quads left of it and their colours (#112). It never reads
-#               libmic3d's output; mic3d.py (#109) and the model checks of #85 and #86 compare against it.
-# Version:      0.4.0
+#               by it and by the guard planes, the quads left of it and their colours (#112), and a face in
+#               front with a corner past the VDP1's coordinates cut by the guard planes the same way (#142).
+#               It never reads libmic3d's output; mic3d.py (#109) and the model checks of #85 and #86 compare
+#               against it.
+# Version:      0.4.1
 # Created:      21-11-2026
 # Modified:     28-11-2026
 # Author:       Sebastian Toyos
@@ -70,6 +72,7 @@ CHANNEL_WRAP = 32
 # planes that keep every corner within the VDP1's vertex coordinates, 11 bits of two's complement,
 # -1024..1023 (VDP1 User's Manual ST-013-R3, §6.7 CMDXA~CMDYD, page 105), one pixel inside for the floor.
 VDP1_VERTEX_MAX = 1023
+VDP1_VERTEX_MIN = -VDP1_VERTEX_MAX - 1
 CLIP_GUARD = VDP1_VERTEX_MAX - 1
 # CMDPMOD colour calculation bit 2, Gouraud shading on (ST-013-R3, §6.4 Color Calculation, page 93): a cut
 # face's quads with it need tables of their own, libmic3d's.
@@ -225,6 +228,21 @@ def _back_facing(name, pts):
 	if abs(z) <= bound:
 		raise Undecidable("%s: back face test could go either way (%.1f within %.1f)" % (name, z, bound))
 	return z < 0
+
+
+def _past_vertex_range(name, pts):
+	"""render.c _pipeline_vertex_range_test (#142): True when a corner's coordinate, on the whole pixel
+	libmic3d floors it to, is outside the VDP1's VDP1_VERTEX_MIN..VDP1_VERTEX_MAX. A coordinate past
+	int16_t's range, which libmic3d holds at its end (_screen_coord_calculate), is outside too. One
+	coordinate surely outside decides it; with none, every one must be surely inside."""
+	inside = [set(VDP1_VERTEX_MIN <= f <= VDP1_VERTEX_MAX for f in _floor_range(c, VERTEX_SLACK))
+		for p in pts for c in p]
+	if any(s == {False} for s in inside):
+		return True
+	if all(s == {True} for s in inside):
+		return False
+	raise Undecidable("%s: a corner on the edge of the VDP1's coordinates %s could go either way: %s"
+		% (name, (VDP1_VERTEX_MIN, VDP1_VERTEX_MAX), pts))
 
 
 def _depth_buckets(zn):
@@ -468,6 +486,11 @@ def project(scene):
 				cut(name, poly, [views[i] for i in idx], [colors[i] for i in idx] if lit else None)
 				continue
 			pts = [screen[i] for i in idx]
+			# A face in front with a corner past the VDP1's coordinates is cut by the guard planes as one
+			# across the near plane is, before the back face test (#142); the near plane leaves it whole.
+			if _past_vertex_range(name, pts):
+				cut(name, poly, [views[i] for i in idx], [colors[i] for i in idx] if lit else None)
+				continue
 			if poly["plane"] != PLANE_DOUBLE and _back_facing(name, pts):
 				culled["back face"].append(name)
 				continue

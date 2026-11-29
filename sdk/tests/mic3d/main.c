@@ -3,9 +3,9 @@
  *    Description:  libmic3d's test program (#109): draws scene.h's six meshes with libmic3d, one frame
  *                  a step from frame 0 to the frame scene_frames[MIC3D_FRAME_INDEX] names, as a game
  *                  does it; a lit disc (#110, MIC3D_LIGHT_CASE) also lights it with libmic3d's lights.
- *                  A near disc (#112, MIC3D_NEAR_CASE) also draws scene.h's near floor at the z of its
- *                  row of scene_near_cases, lit by that row's light case or unlit. A pool disc (#144,
- *                  MIC3D_POOL_CASE) lights the scene as a lit disc does with a pool of Gouraud tables
+ *                  A near disc (#112, MIC3D_NEAR_CASE) also draws scene.h's near floor at the z and (#142)
+ *                  the x of its row of scene_near_cases, lit by that row's light case or unlit. A pool
+ *                  disc (#144, MIC3D_POOL_CASE) lights the scene as a lit disc does with a pool of Gouraud tables
  *                  of its row of scene_pool_cases's size, or with no light_gst_set call (#148,
  *                  SCENE_POOL_UNSET). A field of view disc (#137, MIC3D_FOV_CASE) draws it with the
  *                  field of view and far level of its row of scene_fov_cases. mic3d.py works out in
@@ -126,9 +126,10 @@ static void _slave_frame(void);
 #define LIGHT_CASE_MASK 1
 
 // scene_near_cases's columns: the near floor's z translation, the row of scene_light_cases that lights
-// the disc or SCENE_NEAR_UNLIT for none.
+// the disc or SCENE_NEAR_UNLIT for none, and (#142) the near floor's x translation.
 #define NEAR_CASE_Z 0
 #define NEAR_CASE_LIGHT_CASE 1
+#define NEAR_CASE_X 2
 
 // scene_pool_cases's columns (#144): the row of scene_light_cases that lights the disc, the pool's size in
 // Gouraud tables.
@@ -301,7 +302,7 @@ main(void)
 	_lights_set(&scene_light_cases[MIC3D_LIGHT_CASE * SCENE_LIGHT_CASE_FIELDS]);
 #elif defined(MIC3D_NEAR_CASE)
 	// A near disc is lit by the row of scene_light_cases its row of scene_near_cases names, or unlit.
-	const uint16_t near_light_case =
+	const int16_t near_light_case =
 	    scene_near_cases[MIC3D_NEAR_CASE * SCENE_NEAR_CASE_FIELDS + NEAR_CASE_LIGHT_CASE];
 	if (near_light_case != SCENE_NEAR_UNLIT) {
 		_lights_set(&scene_light_cases[near_light_case * SCENE_LIGHT_CASE_FIELDS]);
@@ -390,8 +391,12 @@ main(void)
 			world->translation.z = fix16_int32_from(row[MESH_TZ]);
 #ifdef MIC3D_NEAR_CASE
 			// The near disc's z comes from its row of scene_near_cases, not the row's MESH_TZ: moving
-			// the floor along z is what pushes its quads through the near plane.
+			// the floor along z is what pushes its quads through the near plane. Its x too, the row's
+			// MESH_TX: moving it to the side is what puts a corner in front past the VDP1's
+			// coordinates (#142).
 			if (m == SCENE_NEAR_MESH) {
+				world->translation.x = fix16_int32_from(
+				    scene_near_cases[MIC3D_NEAR_CASE * SCENE_NEAR_CASE_FIELDS + NEAR_CASE_X]);
 				world->translation.z = fix16_int32_from(
 				    scene_near_cases[MIC3D_NEAR_CASE * SCENE_NEAR_CASE_FIELDS + NEAR_CASE_Z]);
 			}
