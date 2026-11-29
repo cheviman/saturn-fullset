@@ -101,6 +101,7 @@ LIB_SRCS+= \
 	libc/exit/_exit.c
 
 LIB_SRCS+= \
+	libc/stdlib/aligned_alloc.c \
 	libc/stdlib/calloc.c \
 	libc/stdlib/free.c \
 	libc/stdlib/malloc.c \
@@ -238,6 +239,11 @@ INSTALL_HEADER_FILES+= \
 # include/sys.
 INSTALL_HEADER_FILES+= \
 	./libc/libc/sys/:cdefs.h:./janus/sys/
+
+# malloc.h in include/janus, as cdefs.h (#334): a program finds it before picolibc's <malloc.h>, which declares
+# functions no Janus link defines, and an install into the toolchain's own folder leaves picolibc's as it is.
+INSTALL_HEADER_FILES+= \
+	./libc/libc/:malloc.h:./janus/
 
 INSTALL_HEADER_FILES+= \
 	./kernel/sys/:init.h:./sys/
