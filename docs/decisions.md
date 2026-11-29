@@ -2581,6 +2581,43 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     (BIOS 1.00a (U) and 1.01 (J)): 37 frames of 40 (600, 1200, 2000 and 3000) the same pixel for pixel, the other
     three without video in both builds, and the ten 1200-frame traces byte for byte. Linux (WSL) the same: the tests,
     Virtua Cop's frame 2000 (352x240), Touring Car's 2000 (704x448) and Rally's trace. macOS not run.
+- **The native SMPC's commands are the SMPC manual's: their times in microseconds at the clock in force, INTBACK's
+  status in about 300 us, RESD set at power on, and OREG10's bit 4 a fixed 1** (28-11-2026, #276). Every command of
+  ST-169-R1 was checked for its OREG31, SF, effect and time (`emu/tests/smpc/commands.cpp`, each case naming its
+  page). What disagreed, and what was done:
+  - The times are each command's page minimum (30, 40 and 70 us, 100 ms; p.22-46, Tables 2.1-2.3 p.12). bus.js
+    kept them in SH-2 cycles at 26.8741 MHz, so in the 352 modes and on PAL they were other times. They are now
+    kept in microseconds (`SMPC_TIME_*_US`) and turned into cycles at `clockHz()` when the command is issued, the
+    clock before a CKCHG changes it. Whether the SMPC's own clock follows CKCHG is not stated (`//?`).
+  - INTBACK's status ends about 300 us after the INTBACK command is issued, and the SMPC sends an interrupt request
+    (p.17). bus.js gave it its 2000-cycle default (~75 us) because the only copy it had read the "320m" of p.12 as
+    the status's time, which the games' ~0.8 INTBACK a frame ruled out; p.17 and p.36 make 320 ms the maximum of the
+    whole INTBACK with its peripheral data. A peripheral batch keeps the 2000 cycles: on the console it waits for
+    V-BLANK-OUT, which the native doesn't (#281).
+  - RESD: manual says the default at power-on is disabled (p.33, p.34) and 1: Reset disable (default) (p.39);
+    `smpcResetHab` started enabled (bus.js, a `//!wip` since 16-07-2026 for want of a way to measure the boot).
+  - OREG10's bit 4 is "1B" in the manual (p.40), as bits 5 and 2; the native reported the slave there, as Mednafen
+    does (Yabause keeps the 1). The manual is chosen over an emulator; a console reading of OREG10 with the slave off
+    would settle it (`//?`).
+  - The SMPC's register file starts at 0 (`smpc{}`): bus.js's Uint8Array did, the headless's static bus did, and a
+    bus on the heap (the tests) read whatever was there. `scuRegs` and `cdRegs` have the same gap, left to their
+    chips' sessions.
+  - SETSMEM's page says "SMPC Interrupt Generation: Possible" (p.44); Table 2.2 gives it "Unused" (p.12) and Table
+    2.4 makes it type C, whose flow has no interrupt (p.13, figure 2.3). Two places against one: no interrupt.
+  - Open, each with its issue and a `//?` at the spot: SYSRES does nothing (#278); CKCHG leaves VDP1, VDP2, SCU and
+    SCSP as they were and gives the NMI at the write, and what MSHON (type A) does to a master that issues it is not
+    stated (#279); CDON and CDOFF don't reach the CD block (#280); the INTBACK peripheral session never ends and
+    doesn't wait for V-BLANK-OUT (#281). Also `//?`: commands the slave may not issue (Table 2.5, p.20) are executed,
+    what the SMPC does then not being stated; SETTIME's day of the week is derived from the date, not kept.
+  - Measured: `smpc_commands`, 78 checks and 4 open, passes on Windows and Linux (WSL), 25 of 25 tests each with the
+    case files; macOS not run. The control, the same test on the core before: 6 fail, one or two per rule (SSHON's
+    time at 352 and on PAL, RESD at power on, INTBACK's status time and its interrupt, OREG10). The ten test discs
+    (`build/i117_games_ab.py`, frames 900 to 3600, `--jobs 1`): 32 of 40 frames the same pixel for pixel, 4 without
+    video in both builds, and 4 differ: Daytona's 3600, Touring Car's 3600 and Virtua Fighter 2's 2700 and 3600, the
+    attract mode at another point of its loop (the same screens, shifted). Both builds are deterministic (two runs
+    each, byte for byte). A build with only the INTBACK status time back at 2000 cycles gives the before's four
+    frames byte for byte, so the 300 us explain them; builds with only the clock conversion or only RESD and OREG10
+    back give the after's.
 
 - **The native VDP2 composes the top image with its second image only, from the images it keeps at each pixel**
   (28-11-2026, #274). Checked against ST-058-R2's chapters 4 (bitmaps, transparent dots), 7 (back screen), 10-14
