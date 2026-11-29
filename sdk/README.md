@@ -326,6 +326,17 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/fix16_vec2.py build/sdk
    ```
 
+   gamemath's cross magnitude test (#303), [`tests/fix16_cross`](tests/fix16_cross): `fix16_vec3_cross_mag`,
+   the cross product's squared magnitude, on 32 pairs of vectors: results under 32768.0, some from products far
+   past fix16 and some from nearly parallel vectors, the edge of fix16, and past it up to components of +-32768,
+   printed through `--sci-out`. `fix16_cross.py` checks each result within half a step of the exact squared
+   magnitude, worked out in integers, and a result past fix16's largest as that largest. libyaul's code, the
+   control, fails 19 of the 32:
+
+   ```
+   py sdk/tests/fix16_cross.py build/sdk
+   ```
+
    libmic3d's test (#109) draws `tests/mic3d/scene.h` with libmic3d: six meshes (untextured, textured,
    Gouraud, one past the far level, one off screen, one across the screen's side), one disc for each of
    the three frames in `scene_frames`. `mic3d.py` projects the scene in floating point

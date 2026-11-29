@@ -325,12 +325,17 @@ extern fix16_t fix16_vec3_dot(const fix16_vec3_t *v0, const fix16_vec3_t *v1);
 extern void fix16_vec3_cross(const fix16_vec3_t * const __restrict v0,
   const fix16_vec3_t * const __restrict v1, fix16_vec3_t * __restrict result);
 
-/// @brief Not yet documented.
+/// @brief The squared magnitude of the cross product, |v0 x v1|^2, for any two vectors fix16 holds (#303).
 ///
-/// @param      v0 Not yet documented.
-/// @param      v1 Not yet documented.
+/// @details The square, as its name does not say: no root is taken. The cross product is worked out exactly in
+/// 64 bits (fix16_vec3.c), so the result is the exact squared magnitude rounded to the nearest step wherever it
+/// fits fix16: a squared magnitude under 32768.0 less half a step, a cross product under 181.02 long. Past it the
+/// result is fix16's largest value.
 ///
-/// @returns The value.
+/// @param      v0 The first vector.
+/// @param      v1 The second vector.
+///
+/// @returns |v0 x v1|^2 rounded to the nearest step; fix16's largest value when it is past it.
 extern fix16_t fix16_vec3_cross_mag(const fix16_vec3_t * __restrict v0,
   const fix16_vec3_t * __restrict v1);
 

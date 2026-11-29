@@ -171,21 +171,86 @@ fix16_vec3_cross(const fix16_vec3_t * const __restrict v0,
     result->z = fix16_mul(v0->x, v1->y) - fix16_mul(v0->y, v1->x);
 }
 
+/* #303: fix16_vec3_cross_mag is the cross product's squared magnitude, exact and rounded to the nearest step for
+ * any two vectors fix16 holds, wherever the result fits fix16. libyaul's took each component as a difference of
+ * two fix16_mul products, each cut down to its step, so a component was up to a step off and its square up to
+ * 2 * |component| steps off: 153.8 steps for a cross product 179.6 long (fix16_cross.py, 29-11-2026). And it
+ * added three fix16_mul squares that wrapped once the sum passed 32767, a cross product 181 long. The products'
+ * own overflow did not matter: fix16_mul keeps the product modulo 2^32 steps, and the difference of two of them
+ * is right modulo 2^32 too (products of 40000 to 1000125 gave the right result there).
+ *
+ * The vectors are not scaled by a power of two as fix16_vec3_length's is (#136): the cross product of two nearly
+ * parallel vectors is the difference of two close products, and the low bits a scale drops are the ones that
+ * difference keeps. Each component is instead the exact 64-bit difference of two dmuls.l products, in units of
+ * 2^-32: each product is at most 2^62 in magnitude, so the difference stays under 2^63. The result in fix16 is
+ * the sum of their squares over 2^48, and it fits fix16 only under 2^79: a component of VEC3_CROSS_LIMIT (2^40,
+ * a component of 256.0) squares to 2^80 alone, so one that large saturates at once, and under it a component is
+ * a high word under 2^8 and a low word. Its square over 2^32 is then high^2 * 2^32 + 2 * high * low +
+ * low^2 / 2^32, low^2 by dmulu.l, under 2^49 each; the three add up under 2^50, the low words' remainders
+ * carried in, and that sum over 2^16 (fix16's fraction bits) rounded to the nearest step is the result. */
+#define VEC3_CROSS_LIMIT                (1ULL << 40)
+#define VEC3_WORD_SHIFT                 32
+#define VEC3_CROSS_SHIFT                16
+/* Half of the last step dropped: the result is rounded to the nearest step, not cut. */
+#define VEC3_CROSS_HALF                 0x8000ULL
+
+/* The magnitude of the cross product's component a * d - b * c, in units of 2^-32, as unsigned. */
+static inline uint64_t __always_inline
+_vec3_cross_component(fix16_t a, fix16_t d, fix16_t b, fix16_t c)
+{
+    /* Two 32 x 32 signed products, dmuls.l on the SH-2. */
+    const int64_t component = ((int64_t)a * (int64_t)d) - ((int64_t)b * (int64_t)c);
+
+    return ((component < 0) ? (0ULL - (uint64_t)component) : (uint64_t)component);
+}
+
+/* Adds magnitude^2 / 2^32 to *sum, cut down, and magnitude^2's low word to *remainders, so the caller carries
+ * the remainders into the sum once. magnitude is under VEC3_CROSS_LIMIT. */
+static inline void __always_inline
+_vec3_square_add(uint64_t magnitude, uint64_t *sum, uint64_t *remainders)
+{
+    const uint32_t high = (uint32_t)(magnitude >> VEC3_WORD_SHIFT);
+    const uint32_t low = (uint32_t)magnitude;
+
+    /* A 32 x 32 unsigned product, dmulu.l on the SH-2. */
+    const uint64_t low_square = (uint64_t)low * (uint64_t)low;
+
+    *sum += ((uint64_t)(high * high) << VEC3_WORD_SHIFT) + (((uint64_t)high * (uint64_t)low) << 1) +
+            (low_square >> VEC3_WORD_SHIFT);
+    *remainders += (uint32_t)low_square;
+}
+
 fix16_t
 fix16_vec3_cross_mag(const fix16_vec3_t * __restrict v0,
   const fix16_vec3_t * __restrict v1)
 {
-    const fix16_t t1 = fix16_mul(v0->x, v1->y) - fix16_mul(v0->y, v1->x);
-    const fix16_t t2 = fix16_mul(v0->y, v1->z) - fix16_mul(v0->z, v1->y);
-    const fix16_t t3 = fix16_mul(v0->z, v1->x) - fix16_mul(v0->x, v1->z);
+    const uint64_t x = _vec3_cross_component(v0->y, v1->z, v0->z, v1->y);
+    const uint64_t y = _vec3_cross_component(v0->z, v1->x, v0->x, v1->z);
+    const uint64_t z = _vec3_cross_component(v0->x, v1->y, v0->y, v1->x);
 
-    const fix16_t t1_2 = fix16_mul(t1, t1);
-    const fix16_t t2_2 = fix16_mul(t2, t2);
-    const fix16_t t3_2 = fix16_mul(t3, t3);
+    /* The OR's highest bit is the largest component's. A result past fix16 gives fix16's largest, as
+     * fix16_vec3_length does (#136). */
+    if ((x | y | z) >= VEC3_CROSS_LIMIT) {
+        return FIX16_VEC_LENGTH_MAX;
+    }
 
-    const fix16_t result = t1_2 + t2_2 + t3_2;
+    uint64_t sum = 0;
+    uint64_t remainders = 0;
 
-    return result;
+    _vec3_square_add(x, &sum, &remainders);
+    _vec3_square_add(y, &sum, &remainders);
+    _vec3_square_add(z, &sum, &remainders);
+
+    /* The remainders' fractions are under one unit of the sum, so they cannot move the rounding below. */
+    sum += (remainders >> VEC3_WORD_SHIFT);
+
+    const uint64_t result = (sum + VEC3_CROSS_HALF) >> VEC3_CROSS_SHIFT;
+
+    if (result > (uint64_t)FIX16_VEC_LENGTH_MAX) {
+        return FIX16_VEC_LENGTH_MAX;
+    }
+
+    return (fix16_t)result;
 }
 
 size_t
