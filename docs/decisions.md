@@ -157,6 +157,42 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   its own, and a program sets GBR before the first call. Measured: with picolibc in the toolchain and libjanus
   still on its own libc, the SDK's 245 program binaries came out identical byte for byte (Linux, and Windows with
   the Windows-hosted toolchain).
+- **The toolchain carries a `nosys.specs` of its own, with a stub library whose one member is `_exit`** (28-11-2026,
+  #247), `sdk/toolchain/nosys/`, installed by the toolchain build's last step (`cmake -P
+  sdk/toolchain/nosys/install.cmake`, CMake alone, `sdk/toolchain/README.md`), not a picolibc `_exit` outside
+  Janus. SaturnRingLib links with `-specs=nosys.specs` when its GCC is 14 (`saturnringlib/shared.mk`, 796552f), and
+  without the file gcc stops before the link ("cannot read spec file 'nosys.specs'"): a picolibc `_exit` alone
+  would leave its link line failing, so the file it names has to exist whatever gives `_exit`, and the file is
+  then the one place for it. In libc.a an `_exit` would be in every program's link, Janus's among them, where
+  only the group's order would decide which `_exit` is taken; behind the specs it is in the link of a program that
+  asks for it and no other. `nosys.specs` does what newlib's does, the stub library in the group with libc and
+  libgcc, but the library is `libnosys-saturn.a`, not `libnosys.a`: picolibc installs an empty `libnosys.a`
+  (`empty-libs/meson.build`, "for compatibility with existing build scripts"), and two installs of one file
+  overwrite each other, as Janus's `crt0.o` did picolibc's until #191. Not picolibc's own `libdummyhost.a`, which
+  has an `_exit`: it is `bra .` with interrupts still taken (its disassembly), so a program's interrupt handlers
+  go on running after it, and it brings fifteen more stubs and a `stdin`/`stdout`/`stderr` that nothing asked for.
+  `_exit` sets SR's interrupt mask to 15 and loops, as Janus's `_exit` does: I3-I0 are SR's bits 7-4 (SH7604
+  Hardware Manual 2.1.2, figure 2.2), a request at or below the mask is held pending (5.4.1, step 3) and every
+  source but NMI is at level 15 or below (4.4.2, table 4.8), so after `_exit` the CPU takes only NMI. The other
+  CPU is not stopped. **The stubs SaturnRingLib's programs reach:** `_exit`, and no other. Measured on Windows
+  and on Linux (WSL) by linking its 38 samples with shared.mk's link line (`-m2 -nostartfiles`, entry `___Start`,
+  `-specs=nosys.specs`) less what is in SGL's folder, which this side doesn't have: SGL's linker script and `.A`
+  libraries, `preloader.cxx` and `workarea.c`; the samples compiled with shared.mk's flags against libsgl's
+  headers, with TLSF where the sample's makefile asks for it. Without the specs, the undefined references that
+  aren't SGL's names are `__exit` in exactly the 15 samples #247 lists (from picolibc's `abort` and
+  `__fallback_raise`), and SGL's variables SaturnRingLib declares (`SynchCount`, `SynchConst`, `VDP2_EXTEN`,
+  `VDP2_RAMCTL`); no `_sbrk`, `_write`, `_read`, `_close`, `_fstat`, `_isatty`, `_lseek`, `_kill`, `_getpid` or
+  `malloc`. With the specs installed, `__exit` is gone from all 38 and nothing else appears. //? What SGL's own
+  libraries, `preloader.cxx` and `workarea.c` reach from libc is not seen from this side: #247 reports that the spec
+  side's reference builds, with SGL's, link with an `_exit` added and nothing else, and the link of the 38 with
+  the toolchain's `nosys.specs` there is the spec side's to run. The control: Janus's programs nearest libc,
+  built before and after the install, each time in a new build folder, give the same A.BIN and IP.BIN. On
+  Windows, hello, `planes_control_assert` (`assert`), `sh2_exceptions` and its control, `dbgio_utf8` and
+  `text_console`, and the discs `tls.py`, `cxx_runtime.py` and `cxx_new.py` build (`--keep`): 1296 of 1296 files
+  the same, and the three tests pass on the native emulator both times (21 of 21, and each control fails where it
+  must). On Linux the same six discs, 12 of 12 the same; hello's A.BIN is the same on both. `libnosys-saturn.a`
+  came out the same bytes from the Windows and the Linux toolchain. macOS was not built (no toolchain for it yet,
+  #19).
 - **libjanus's C library is picolibc; `libjanus/libc` is what Janus adds to it** (24-11-2026, #48). Gone: its
   ctype, errno, stdio, string, `atoi`/`atol`/`strtol`, `exit`/`atexit`, `rand`, `sys/queue.h` (picolibc's
   is FreeBSD's, and the 16 macros Janus uses are the same, whitespace aside) and every header but three. Kept:
