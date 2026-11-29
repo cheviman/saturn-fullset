@@ -1,7 +1,8 @@
 <!--
 	Name:         README.md
-	Description:  libsgl, the SGL face (#18): what it is, where its parts come from, how it is checked
-	Version:      0.1.0
+	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
+	              how it is checked
+	Version:      0.2.0
 	Created:      28-11-2026
 	Modified:     28-11-2026
 	Author:       Sebastian Toyos
@@ -24,6 +25,27 @@ hardware manuals and Janus, never from Sega's material.
 
 A program asks for it as `LIBRARIES sgl` (`saturn_add_disc`), which adds `include/sgl/` to its include
 path.
+
+## What it sits on (#15)
+
+The 2D layer (`liblayer2d`, #15) and libsgl both stand on Janus's raw VDP1 and VDP2; libsgl stands beside the
+layer's setters, not on them:
+
+- **The VDP2's registers.** SGL keeps its own copy of registers 0x000 to 0x11E and every scroll function
+  changes that copy, never the VDP2 during the call; the V-blank-in after `slSynch` copies it whole over
+  Janus's register shadow (`sgl_internal.h`, `system.c`, from `spec/sgl/system.md`). So libsgl's scroll
+  module writes the copy, and a register the layer's `plane_layer_set`, `rotation_layer_set`, `window_*` or
+  `fade_*` put in Janus's shadow is overwritten at the next hand-over: a program sets the VDP2's registers
+  through one face or the other, not both.
+- **What it takes from the layer** is what is the hardware's rule and keeps no state, called instead of
+  written again: the pattern name words and their supplement (`pattern_name.h`), a sprite's colour word for
+  its type and the normal shadow's dot colour (`sprite_format_colour`, `sprite_format_normal_shadow`), and
+  `plane_banks_check` to judge a set of cycle patterns by Table 3.4 and Figure 3.5 of ST-058-R2. Where
+  `spec/` gives SGL a value the hardware's rule doesn't, `spec/` wins: the face is judged against SGL. None
+  of the 17 scroll functions so far needs any of them (each writes register bits `spec/`'s records give).
+- **The VDP1's list.** SGL's sprite and polygon functions build a frame's command list; whether the layer's
+  `draw_list` (its depth sort, its three opening tables and the end) can hold SGL's list, or libsgl needs its
+  own, waits on `spec/`'s record of that list and its sort (#271).
 
 ## Checking it
 

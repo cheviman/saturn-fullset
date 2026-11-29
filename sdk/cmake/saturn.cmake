@@ -5,9 +5,9 @@
 #               BUILTIN_ASSETS (bin2o) links them; saturn_add_program(): the same program stopped at
 #               its binary, as build.post.bin.mk stops; both take a program's own specs and linker
 #               script (SH_SPECS); saturn_add_asset(): a source asset the build converts into the program.
-# Version:      0.8.1
+# Version:      0.8.2
 # Created:      17-11-2026
-# Modified:     27-11-2026
+# Modified:     29-11-2026
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -634,7 +634,10 @@ function(saturn_add_disc name)
 	foreach(_txt IN ITEMS ABS.TXT BIB.TXT CPY.TXT)
 		if(NOT _txt IN_LIST _names)
 			set(_default "${_out}/${name}.default/${_txt}")
-			file(WRITE "${_default}" "empty\n")
+			# file(WRITE) turns the \n into CRLF on Windows (CMake 4.2.3, measured), so a disc built there
+			# differed from Linux's in these three files; NEWLINE_STYLE UNIX gives the same 6 bytes on every
+			# system (#314).
+			file(CONFIGURE OUTPUT "${_default}" CONTENT "empty\n" NEWLINE_STYLE UNIX)
 			list(APPEND _files "${_default}")
 		endif()
 	endforeach()
