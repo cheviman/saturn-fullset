@@ -19,8 +19,12 @@
 #               reports the master's and the slave's time for the held frame, which the disc leaves in VDP2
 #               VRAM (frame_time.h, #114). --fov-case (#137) checks a field of view disc: the scene drawn
 #               with its row's field of view and far level, so the view distance and the near and far planes
-#               taken from it are the textbook ones at angles other than 90 degrees.
-# Version:      0.7.1
+#               taken from it are the textbook ones at angles other than 90 degrees. --turn-case (#143) checks a
+#               turn disc: an unlit Gouraud face of four colours that libmic3d turns, each colour at the corner
+#               the model gives it, in the frame (a region near each corner on the screen) and in the table the
+#               face's CMDGRDA points at; the controls, the face unturned; --control gouraud_unturned puts the
+#               face's table back in the model's order and the check must fail naming it.
+# Version:      0.8.0
 # Created:      21-11-2026
 # Modified:     28-11-2026
 # Author:       Sebastian Toyos
@@ -63,7 +67,7 @@ POINT_FIELDS = 3
 CORNERS = 4
 GST_TABLE_WORDS = 4
 
-CONTROLS = ("vertex_moved", "faces_swapped", "gouraud_wrapped")
+CONTROLS = ("vertex_moved", "faces_swapped", "gouraud_wrapped", "gouraud_unturned")
 # scene.h's scene_light_cases columns, and its directions as fix16 (65536 is 1.0).
 LIGHT_CASE_LIGHTING, LIGHT_CASE_MASK = 0, 1
 # scene.h's scene_near_cases columns (#112): the near floor's z, the light case or SCENE_NEAR_UNLIT, and
@@ -74,21 +78,30 @@ POOL_CASE_LIGHT_CASE, POOL_CASE_COUNT = 0, 1
 # scene.h's scene_fov_cases columns (#137): the field of view, the far level, the culls the scene can't reach
 # at that angle (SCENE_FOV_NO_FAR and SCENE_FOV_NO_OFF_SCREEN or'ed).
 FOV_CASE_ANGLE, FOV_CASE_FAR_LEVEL, FOV_CASE_NO_CULLS = 0, 1, 2
+# scene.h's scene_turn_cases columns (#143): the turn face's x, y and z, how libmic3d turns it (SCENE_TURN_LR and
+# SCENE_TURN_TB or'ed).
+TURN_CASE_X, TURN_CASE_Y, TURN_CASE_Z, TURN_CASE_TURNED = 0, 1, 2, 3
 FIX16_ONE = 65536
 
 
-def scene_at(s, frame, light_case=None, near_case=None, fov_case=None):
+def scene_at(s, frame, light_case=None, near_case=None, fov_case=None, turn_case=None):
 	"""projection.project's scene from scene.h's values at one frame; with light_case, a row of
 	scene_light_cases, its lighting too; with near_case, a row of scene_near_cases (#112), the near floor
 	too, at the row's z, as main.c draws it after the scene's own meshes; with fov_case, a row of
-	scene_fov_cases (#137), the row's field of view and far level in place of the scene's."""
+	scene_fov_cases (#137), the row's field of view and far level in place of the scene's; with turn_case, a
+	row of scene_turn_cases (#143), the turn face too, at the row's place, after the scene's own meshes, and
+	its Gouraud table among the program's."""
 	meshes = []
-	rows = list(range(s["MESH_COUNT"])) + ([s["NEAR_MESH"]] if near_case is not None else [])
+	rows = (list(range(s["MESH_COUNT"])) + ([s["NEAR_MESH"]] if near_case is not None else [])
+		+ ([s["TURN_MESH"]] if turn_case is not None else []))
 	for m in rows:
 		row = list(s["meshes"][m * s["MESH_FIELDS"]:(m + 1) * s["MESH_FIELDS"]])
 		if m == s["NEAR_MESH"]:
 			row[MESH_TZ] = s["near_cases"][near_case * s["NEAR_CASE_FIELDS"] + NEAR_CASE_Z]
 			row[MESH_TX] = s["near_cases"][near_case * s["NEAR_CASE_FIELDS"] + NEAR_CASE_X]
+		if m == s["TURN_MESH"]:
+			turn = s["turn_cases"][turn_case * s["TURN_CASE_FIELDS"]:(turn_case + 1) * s["TURN_CASE_FIELDS"]]
+			row[MESH_TX], row[MESH_TY], row[MESH_TZ] = turn[TURN_CASE_X], turn[TURN_CASE_Y], turn[TURN_CASE_Z]
 		first = row[MESH_FIRST_POINT]
 		points = [tuple(s["points"][(first + i) * POINT_FIELDS:(first + i + 1) * POINT_FIELDS])
 			for i in range(row[MESH_POINT_COUNT])]
@@ -112,12 +125,16 @@ def scene_at(s, frame, light_case=None, near_case=None, fov_case=None):
 	if fov_case is not None:
 		row = s["fov_cases"][fov_case * s["FOV_CASE_FIELDS"]:(fov_case + 1) * s["FOV_CASE_FIELDS"]]
 		fov, far_level = row[FOV_CASE_ANGLE], row[FOV_CASE_FAR_LEVEL]
+	# The program's Gouraud tables by slot: scene_gouraud's from slot 0, and a turn disc's (#143) the turn
+	# face's at SCENE_TURN_GST_SLOT.
+	tables = {t: tuple(s["gouraud"][t * GST_TABLE_WORDS:(t + 1) * GST_TABLE_WORDS]) for t in range(s["GST_COUNT"])}
+	if turn_case is not None:
+		tables[s["TURN_GST_SLOT"]] = tuple(s["turn_gouraud"])
 	return {"fov": fov, "near_level": s["NEAR_LEVEL"], "far_level": far_level,
 		"sort_count": s["SORT_LIST_COUNT"], "camera": camera, "gst_vram": s["GST_VRAM"],
 		"textures": [(s["TEXTURE_VRAM"], s["TEXTURE_WIDTH"], s["TEXTURE_HEIGHT"])], "meshes": meshes,
 		"lighting": scene_lighting(s, light_case),
-		"gouraud_tables": [tuple(s["gouraud"][t * GST_TABLE_WORDS:(t + 1) * GST_TABLE_WORDS])
-			for t in range(s["GST_COUNT"])],
+		"gouraud_tables": tables,
 		"light_vram": s["LIGHT_GST_VRAM"]}
 
 
@@ -657,6 +674,134 @@ def apply_gouraud_control(vram, s, proj):
 		" whose wrapped channels are not 0")
 
 
+# The turn discs (#143). The turn face is the turn mesh's one polygon (scene_at names the meshes by row).
+TURN_FACE = "mesh %d polygon 0"
+# libmic3d's orientation (render.c _pipeline_polygon_orient, projection.py): which of the face's corners each of
+# the VDP1's A, B, C and D is, for each way it turns the face, SCENE_TURN_LR and SCENE_TURN_TB or'ed.
+TURN_ORDERS = {0: [0, 1, 2, 3], 1: [1, 0, 3, 2], 2: [3, 2, 1, 0], 3: [2, 3, 0, 1]}
+# A region near a corner: on the line from the corner to the face's centroid, at the first of these fractions
+# where the box fits (REGION_MARGIN inside the face, clear of later faces, on the screen).
+TURN_REGION_FRACTIONS = [0.04 + 0.01 * i for i in range(27)]
+# A pixel's Gouraud colour is the four corners' values interpolated to it (VDP1 User's Manual ST-013-R3, §5.3,
+# Gouraud Shading Processing, page 64). Weighed as a bilinear map weighs them, at (s, t) from corner K the
+# other corners weigh s + t - s t together, so no channel is farther than that share of 31 from K's colour.
+# One step more for the VDP1's own stepping and rounding.
+#? The manual does not say how the VDP1 weighs the corners between them: bilinearly is assumed (stepped along
+#? two edges and then along the line between them); TURN_TOLERANCE_MAX leaves the regions far from the 31 that
+#? tells two corners apart either way.
+TURN_STEPPING = 1
+# Every two of the turn face's colours are 31 apart in a channel (scene.h): a region whose tolerance is at most
+# this cannot take another corner's colour for its own.
+TURN_TOLERANCE_MAX = 12
+NEWTON_STEPS = 50
+
+
+def _bilinear_inverse(point, quad):
+	"""(s, t) with quad[0] (1-s)(1-t) + quad[1] s(1-t) + quad[2] s t + quad[3] (1-s) t at point: Newton's
+	method from the corner, which converges on a convex quad."""
+	s_, t_ = 0.0, 0.0
+	for _ in range(NEWTON_STEPS):
+		fx = [(1 - s_) * (1 - t_), s_ * (1 - t_), s_ * t_, (1 - s_) * t_]
+		x = sum(w * q[0] for w, q in zip(fx, quad)) - point[0]
+		y = sum(w * q[1] for w, q in zip(fx, quad)) - point[1]
+		ds = [-(1 - t_), (1 - t_), t_, -t_]
+		dt = [-(1 - s_), -s_, s_, (1 - s_)]
+		a = sum(w * q[0] for w, q in zip(ds, quad))
+		b = sum(w * q[0] for w, q in zip(dt, quad))
+		c = sum(w * q[1] for w, q in zip(ds, quad))
+		d = sum(w * q[1] for w, q in zip(dt, quad))
+		det = a * d - b * c
+		s_ -= (d * x - b * y) / det
+		t_ -= (-c * x + a * y) / det
+	return s_, t_
+
+
+def _rgb(word):
+	return (word & MASK_5BIT, (word >> GREEN_SHIFT) & MASK_5BIT, (word >> BLUE_SHIFT) & MASK_5BIT)
+
+
+def turn_regions(face, later_faces, table):
+	"""A region near each of the face's corners that is on the screen, its allowed colours the model's colour
+	for that corner within the tolerance where the box sits (TURN_STEPPING above); and the corners that got none.
+	table is the face's Gouraud table as the model gives it, an entry a corner of the model. The face's CMDCOLR
+	is 16 a channel, where an entry adds itself less 16 (VDP1 User's Manual ST-013-R3, Table 5.3, page 64), so
+	a corner's colour is its entry's."""
+	regions, missed = [], []
+	vertices = face["vertices"]
+	centroid = _quad_centroid(vertices)
+	for k in range(CORNERS):
+		model = face["order"][k]
+		letter = "ABCD"[model]
+		vx, vy = vertices[k]
+		if not (-SCREEN_WIDTH / 2 <= vx <= SCREEN_WIDTH / 2 and -SCREEN_HEIGHT / 2 <= vy <= SCREEN_HEIGHT / 2):
+			continue
+		# The quad seen from this corner: it, its two neighbours, the opposite one.
+		quad = [vertices[(k + i) % CORNERS] for i in range(CORNERS)]
+		found = None
+		for f in TURN_REGION_FRACTIONS:
+			cx = vx + f * (centroid[0] - vx)
+			cy = vy + f * (centroid[1] - vy)
+			px = int(round(cx + SCREEN_WIDTH / 2 - REGION_SIZE / 2))
+			py = int(round(cy + SCREEN_HEIGHT / 2 - REGION_SIZE / 2))
+			if px < 0 or py < 0 or px + REGION_SIZE > SCREEN_WIDTH or py + REGION_SIZE > SCREEN_HEIGHT:
+				continue
+			corners = _box_corners(px, py)
+			if not _box_inside_quad(corners, vertices, REGION_MARGIN):
+				continue
+			if not _clear_of_later_faces(corners, later_faces):
+				continue
+			share = 0.0
+			for corner in corners:
+				s_, t_ = _bilinear_inverse(corner, quad)
+				share = max(share, s_ + t_ - s_ * t_)
+			tolerance = math.ceil(share * projection.CHANNEL_MAX) + TURN_STEPPING
+			if tolerance > TURN_TOLERANCE_MAX:
+				break
+			found = (px, py, tolerance)
+			break
+		if found is None:
+			missed.append(letter)
+			continue
+		px, py, tolerance = found
+		rgb = _rgb(table[model])
+		ranges = [range(max(0, c - tolerance), min(projection.CHANNEL_MAX, c + tolerance) + 1) for c in rgb]
+		regions.append({"name": "frame: %s corner %s (%d, %d, %d, within %d) at the VDP1's vertex %s" % (
+			face["name"], letter, rgb[0], rgb[1], rgb[2], tolerance, "ABCD"[k]),
+			"x": px, "y": py, "w": REGION_SIZE, "h": REGION_SIZE,
+			"allowed": [[r, g, b] for r in ranges[0] for g in ranges[1] for b in ranges[2]]})
+	return regions, missed
+
+
+def turn_checks(vram, s, face):
+	"""The table the turn face's CMDGRDA points at, word by word: entry N must be the model's entry for the
+	corner the VDP1 is handed as N (Table 8.2). Returns FAIL lines."""
+	table = s["turn_gouraud"]
+	grda = chipcheck.table_word(vram, face["table"], "GRDA")
+	base = grda * projection.ADDRESS_UNIT
+	got = [int.from_bytes(vram[base + 2 * k:base + 2 * k + 2], "big") for k in range(CORNERS)]
+	bad = []
+	for k in range(CORNERS):
+		model = face["order"][k]
+		if got[k] != table[model]:
+			bad.append("vertex %s got 0x%04X (%d, %d, %d), expected corner %s's 0x%04X (%d, %d, %d)" % ((
+				"ABCD"[k], got[k]) + _rgb(got[k]) + ("ABCD"[model], table[model]) + _rgb(table[model])))
+	if bad:
+		return ["FAIL VDP1 turn Gouraud table at CMDGRDA 0x%04X (%s): %s" % (grda, face["name"], "; ".join(bad))]
+	print("ok   VDP1 turn Gouraud table at CMDGRDA 0x%04X (%s): A B C D are corners %s" % (grda, face["name"],
+		" ".join("ABCD"[k] for k in face["order"])))
+	return []
+
+
+def apply_unturned_control(vram, s, face):
+	"""vram with the turn face's table, where its CMDGRDA points, in the model's order: the FAIL text it must
+	trigger."""
+	vram = bytearray(vram)
+	base = chipcheck.table_word(vram, face["table"], "GRDA") * projection.ADDRESS_UNIT
+	for k, w in enumerate(s["turn_gouraud"]):
+		vram[base + 2 * k:base + 2 * k + 2] = w.to_bytes(2, "big")
+	return bytes(vram), "VDP1 turn Gouraud table at CMDGRDA"
+
+
 # The pool discs (#144): light_gst_set's pool one short of the lit faces' tables, or exactly their count.
 POOL_ASSERTION = "Assertion"  # what Janus's _assert writes first (libc/exit/assert.c)
 
@@ -746,6 +891,9 @@ def main(argv):
 	which.add_argument("--fov-case", type=int,
 		help="a field of view disc (#137): the row of scene_fov_cases it was built with (its MIC3D_FOV_CASE); "
 		"the frame is scene.h's SCENE_FOV_FRAME_INDEX, the field of view and the far level the row's")
+	which.add_argument("--turn-case", type=int,
+		help="a turn disc (#143): the row of scene_turn_cases it was built with (its MIC3D_TURN_CASE); the frame "
+		"is scene.h's SCENE_TURN_FRAME_INDEX, the turn face's place the row's")
 	chipcheck.add_emulator_args(parser)
 	parser.add_argument("--out", help="output directory (default: <disc folder>/<disc stem>.mic3d)")
 	parser.add_argument("--scene", help="scene.h (default: beside this script)")
@@ -773,13 +921,15 @@ def main(argv):
 			light_case = None
 	elif args.fov_case is not None:
 		frame_index = s["FOV_FRAME_INDEX"]
+	elif args.turn_case is not None:
+		frame_index = s["TURN_FRAME_INDEX"]
 	elif light_case is not None:
 		frame_index = s["LIGHT_FRAME_INDEX"]
 	else:
 		frame_index = args.frame_index
 	frame = s["frames"][frame_index]
 	try:
-		scene = scene_at(s, frame, light_case, args.near_case, args.fov_case)
+		scene = scene_at(s, frame, light_case, args.near_case, args.fov_case, args.turn_case)
 		proj = projection.project(scene)
 	except projection.Undecidable as e:
 		print("mic3d: the scene can't be decided at frame %d: %s" % (frame, e))
@@ -850,6 +1000,31 @@ def main(argv):
 	if not regions:
 		print("mic3d: no untextured face shows a region of its own colour at frame %d" % frame)
 		return 2
+	turn_face = None
+	if args.turn_case is not None:
+		# The turn face (#143) must be drawn whole and turned as its row says, and show a region near each
+		# corner the screen holds.
+		name = TURN_FACE % s["TURN_MESH"]
+		drawn = [f for f in proj["faces"] if f["name"] == name]
+		turned = s["turn_cases"][args.turn_case * s["TURN_CASE_FIELDS"] + TURN_CASE_TURNED]
+		if not drawn or drawn[0]["order"] != TURN_ORDERS[turned]:
+			print("mic3d: turn case %d says libmic3d turns %s to A B C D = %s, the projection %s" % (args.turn_case,
+				name, " ".join("ABCD"[k] for k in TURN_ORDERS[turned]), "culls it" if not drawn else
+				"turns it to %s" % " ".join("ABCD"[k] for k in drawn[0]["order"])))
+			return 2
+		turn_face = drawn[0]
+		later = proj["faces"][proj["faces"].index(turn_face) + 1:]
+		corner_regions, missed = turn_regions(turn_face, later, s["turn_gouraud"])
+		if missed:
+			print("mic3d: turn case %d: no region near corner %s of %s, on the screen" % (args.turn_case,
+				", ".join(missed), name))
+			return 2
+		print("turn: %s goes out as A B C D = corners %s%s" % (name, " ".join("ABCD"[k] for k in turn_face["order"]),
+			" (the control: not turned)" if turned == 0 else ""))
+		regions += corner_regions
+	if args.control == "gouraud_unturned" and (turn_face is None or turn_face["order"] == TURN_ORDERS[0]):
+		print("mic3d: --control gouraud_unturned needs a turn disc whose face libmic3d turns")
+		return 2
 	(out / "expected.json").write_text(json.dumps({"frames": FRAMES, "regions": regions}, indent=1))
 
 	code, fail_lines, stderr = chipcheck.run_frame("mic3d", args, str(disc), out)
@@ -868,10 +1043,20 @@ def main(argv):
 	if args.control == "gouraud_wrapped":
 		dump["vdp1-vram"], must_name = apply_gouraud_control(dump["vdp1-vram"], s, proj)
 		print("control %s: %s" % (args.control, must_name))
+	elif args.control == "gouraud_unturned":
+		dump["vdp1-vram"], must_name = apply_unturned_control(dump["vdp1-vram"], s, turn_face)
+		print("control %s: %s" % (args.control, must_name))
 	elif args.control:
 		dump["vdp1-vram"], must_name = apply_control(dump["vdp1-vram"], proj, args.control)
 		print("control %s: %s" % (args.control, must_name))
-	failed, lines = chipcheck.compare_memory(dump, memory_checks(s, proj))
+	checks = memory_checks(s, proj)
+	if turn_face is not None:
+		# The program's own table for the turn face, at its slot, as the disc put it.
+		checks.append({"name": "VDP1 VRAM turn face's Gouraud table", "space": "vdp1-vram",
+			"offset": s["GST_VRAM"] + s["TURN_GST_SLOT"] * GOURAUD_TABLE_BYTES,
+			"expected": b"".join(w.to_bytes(2, "big") for w in s["turn_gouraud"]),
+			"mask": b"\xff" * (2 * GST_TABLE_WORDS)})
+	failed, lines = chipcheck.compare_memory(dump, checks)
 	fail_lines += lines
 	time_line, time_fail = frame_time(dump["vdp2-vram"])
 	if time_line:
@@ -881,6 +1066,7 @@ def main(argv):
 		fail_lines.append(time_fail)
 	for line in (check_order(dump["vdp1-vram"], proj) + check_vertices(dump["vdp1-vram"], proj)
 			+ light_checks(dump["vdp1-vram"], s, proj)
+			+ (turn_checks(dump["vdp1-vram"], s, turn_face) if turn_face is not None else [])
 			+ (pool_checks(dump["vdp1-vram"], dump["vdp2-vram"], s, pool, tables) if pool is not None else [])):
 		print(line)
 		fail_lines.append(line)

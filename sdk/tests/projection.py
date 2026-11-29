@@ -4,10 +4,10 @@
 #               depth lists and the order of the command list, and each face's command table; with lights
 #               (#110), the Gouraud table libmic3d works out for each face; a face across the near plane cut
 #               by it and by the guard planes, the quads left of it and their colours (#112), and a face in
-#               front with a corner past the VDP1's coordinates cut by the guard planes the same way (#142).
-#               It never reads libmic3d's output; mic3d.py (#109) and the model checks of #85 and #86 compare
+#               front with a corner past the VDP1's coordinates cut by the guard planes the same way (#142);
+#               an unlit Gouraud face libmic3d turns, with its table turned the same way (#143). It never reads libmic3d's output; mic3d.py (#109) and the model checks of #85 and #86 compare
 #               against it.
-# Version:      0.4.1
+# Version:      0.5.0
 # Created:      21-11-2026
 # Modified:     28-11-2026
 # Author:       Sebastian Toyos
@@ -325,6 +325,13 @@ def _back_facing_cut(name, pts):
 	return s > 0
 
 
+def _table_entry(word):
+	"""A Gouraud table's word as a corner's entry of a face's "gouraud": its channels, "away" when all three
+	are 0 (as a cut corner's, #112), nothing wrapped."""
+	rgb = tuple(float((word >> (c * CHANNEL_BITS)) & CHANNEL_MASK) for c in range(3))
+	return {"rgb": rgb, "sum": rgb, "away": all(c == 0.0 for c in rgb), "wrapped": (0, 0, 0)}
+
+
 def project(scene):
 	"""scene: {"fov", "near_level", "far_level", "sort_count", "camera": (position, target, up),
 	"gst_vram", "textures": [(vram offset, width, height)], "meshes": [{"name", "points": [(x, y, z)],
@@ -334,12 +341,14 @@ def project(scene):
 	given when lighting is on, and each mesh's "normals": [(x, y, z)] one a point; optional (#112)
 	"gouraud_tables": the program's own Gouraud tables, [(A, B, C, D)] RGB1555 words, as gst_put put them,
 	and "light_vram": where libmic3d puts its own tables with lighting off (light_gst_set), both needed when
-	a Gouraud face crosses the near plane.
+	a Gouraud face crosses the near plane or (#143) when libmic3d turns an unlit Gouraud face;
+	"gouraud_tables" is indexed by the shading slot, so a dict of the slots the scene uses will do.
 
 	Returns {"faces": the drawn faces in the order the VDP1 reads them, each {"name", "table", "link"
 	(the next table, None for the last), "ctrl", "pmod", "colr", "srca", "size" (None when untextured),
 	"grda", "vertices": [(x, y)] * 4, "depth", "gouraud": None, or with lights on the table libmic3d
-	works out, vertex_colors's entries for corners A, B, C and D}, "culled": {"back face", "near", "far",
+	works out, vertex_colors's entries for corners A, B, C and D, "order": which of the face's corners
+	(of the quad's, for a cut face's) each of A, B, C and D is, after libmic3d's orientation}, "culled": {"back face", "near", "far",
 	"off screen": [face names]}, "subr_link": the first face's table, "lit": True when libmic3d writes
 	its own Gouraud tables, one a drawn face in table order}. With lighting on and no light on, libmic3d
 	lights nothing (light.c: light_count 0), so every face keeps its own shading slot. Each face also has
@@ -355,7 +364,8 @@ def project(scene):
 	culled = {"back face": [], "near": [], "far": [], "off screen": []}
 	allocated = []  # the faces in the order render_mesh_xform allocates their tables and sort entries
 	# The faces with a Gouraud table of libmic3d's own (light_gst_set's), in the order it takes them: with
-	# lights on, every face; with lights off, the quads of a cut Gouraud face (#112).
+	# lights on, every face; with lights off, the quads of a cut Gouraud face (#112) and a Gouraud face
+	# libmic3d turns (#143).
 	light_slots = []
 	light_vram = lighting["vram"] if lit else scene.get("light_vram")
 	planes = view_planes(near, CLIP_GUARD / distance)
@@ -396,10 +406,16 @@ def project(scene):
 			if tb_a:
 				order = [order[3], order[2], order[1], order[0]]
 				ctrl ^= CTRL_FLIP_V
+		if entries is None and not lit and (poly["pmod"] & PMOD_GOURAUD) and order != [0, 1, 2, 3]:
+			# #143: the VDP1 gives table entry N to the vertex it is handed as N (VDP1 User's Manual
+			# ST-013-R3, §8.2, page 141, Table 8.2), and a polygon's flip bits turn no table, so a turned face
+			# keeps each corner's colour only with its table turned too: one of libmic3d's own, its entries
+			# the face's own table's in the order the corners went out, as a cut face's quad takes.
+			entries = [_table_entry(w) for w in scene["gouraud_tables"][poly["shading_slot"]]]
 		face = {"name": name, "ctrl": ctrl, "pmod": pmod, "colr": poly["colr"],
 			"srca": None, "size": None,
 			"grda": (scene["gst_vram"] // ADDRESS_UNIT + poly["shading_slot"]) & 0xFFFF,
-			"vertices": [pts[k] for k in order], "keys": sorted(keys), "gouraud": None,
+			"vertices": [pts[k] for k in order], "order": order, "keys": sorted(keys), "gouraud": None,
 			"light_slot": None, "piece": piece}
 		if entries is not None:
 			# _polygon_process, or a cut face's quad: the next table of libmic3d's own, with the colours of

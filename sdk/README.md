@@ -382,6 +382,27 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_fov2.cue --fov-case 2
    ```
 
+   The turn discs (#143), `mic3d_turn0` to `mic3d_turn4`, add an unlit Gouraud face whose table gives each
+   corner a colour of its own (red, green, blue, white), at the place of its row of `scene_turn_cases`: corner A
+   past the screen's side, past the top, past both, where libmic3d turns the face so that A is on the screen,
+   and the two controls, the face whole on the screen and with only another corner off it, where it turns
+   nothing. The VDP1 gives table entry N to the vertex it is handed as N (VDP1 User's Manual ST-013-R3, Table
+   8.2), so a turned face takes a table of libmic3d's own, light_gst_set's, with its entries turned too.
+   `--turn-case` checks, besides everything a disc checks, a region near each corner on the screen, which must
+   hold that corner's colour within what the Gouraud interpolation can move it there, and the table the face's
+   CMDGRDA points at, entry by entry; `--control gouraud_unturned` puts that table back in the model's order and
+   the script must fail naming it. Before #143 the three turned discs failed (each colour at another corner) and
+   the controls passed; with it the controls' VDP1 VRAM is byte for byte what it was:
+
+   ```
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_turn0.cue --turn-case 0
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_turn1.cue --turn-case 1
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_turn2.cue --turn-case 2
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_turn3.cue --turn-case 3
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_turn4.cue --turn-case 4
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_turn0.cue --turn-case 0 --control gouraud_unturned --out build/sdk/tests/mic3d/gouraud_unturned
+   ```
+
    `near_texture.py` measures, with no disc, what a cut textured face can draw, since the VDP1 takes no
    texture coordinates: the choice it backs is in `docs/decisions.md`.
 

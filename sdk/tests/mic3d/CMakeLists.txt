@@ -8,12 +8,13 @@
 #               gst_put and after one. The pool discs (#144) light the scene with
 #               a pool of Gouraud tables one short of what it needs, exactly what it needs, and (#148) with no
 #               light_gst_set call at all, one for each row of scene_pool_cases. The field of view discs (#137) draw
-#               the scene at other angles than 90 degrees, one for each row of scene_fov_cases. Every disc of
-#               main.c has a split
+#               the scene at other angles than 90 degrees, one for each row of scene_fov_cases. The turn discs
+#               (#143) add an unlit Gouraud face that libmic3d turns, or not, one for each row of
+#               scene_turn_cases. Every disc of main.c has a split
 #               twin (#115), which draws the same with each mesh's points split between the master and the
 #               slave; dual.c draws dual.h's grids both ways and measures them, and mic3d_dual_stale is its
 #               control.
-# Version:      0.7.1
+# Version:      0.8.0
 # Created:      21-11-2026
 # Modified:     28-11-2026
 # Author:       Sebastian Toyos
@@ -85,12 +86,25 @@ foreach(_case IN ITEMS 0 1 2)
 	target_compile_definitions(mic3d_fov${_case} PRIVATE MIC3D_FOV_CASE=${_case})
 endforeach()
 
+# MIC3D_TURN_CASE picks the row of scene_turn_cases (#143): the scene and the turn face at the row's place, where
+# libmic3d turns it or (the controls) does not; mic3d.py --turn-case takes the same. The frame is scene.h's
+# SCENE_TURN_FRAME_INDEX.
+foreach(_case IN ITEMS 0 1 2 3 4)
+	saturn_add_disc(mic3d_turn${_case}
+		SOURCES main.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D"
+	)
+	target_compile_definitions(mic3d_turn${_case} PRIVATE MIC3D_TURN_CASE=${_case})
+endforeach()
+
 # The split twins (#115): every disc main.c makes, again with MIC3D_SPLIT, each mesh's points split between the
 # master and the slave. A twin must leave the command list, the Gouraud tables and the frame of its master-only
 # disc byte for byte (split.py), and pass the same mic3d.py run.
 foreach(_disc IN ITEMS mic3d_f0 mic3d_f1 mic3d_f2 mic3d_light0 mic3d_light1 mic3d_light2 mic3d_light3 mic3d_light4
 		mic3d_near0 mic3d_near1 mic3d_near2 mic3d_near3 mic3d_near4 mic3d_near5 mic3d_near6 mic3d_pool0
-		mic3d_pool1 mic3d_pool2 mic3d_fov0 mic3d_fov1 mic3d_fov2)
+		mic3d_pool1 mic3d_pool2 mic3d_fov0 mic3d_fov1 mic3d_fov2 mic3d_turn0 mic3d_turn1 mic3d_turn2 mic3d_turn3
+		mic3d_turn4)
 	get_target_property(_definitions ${_disc} COMPILE_DEFINITIONS)
 	saturn_add_disc(${_disc}_split
 		SOURCES main.c

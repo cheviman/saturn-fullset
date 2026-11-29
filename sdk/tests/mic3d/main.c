@@ -8,13 +8,15 @@
  *                  disc (#144, MIC3D_POOL_CASE) lights the scene as a lit disc does with a pool of Gouraud tables
  *                  of its row of scene_pool_cases's size, or with no light_gst_set call (#148,
  *                  SCENE_POOL_UNSET). A field of view disc (#137, MIC3D_FOV_CASE) draws it with the
- *                  field of view and far level of its row of scene_fov_cases. mic3d.py works out in
+ *                  field of view and far level of its row of scene_fov_cases. A turn disc (#143,
+ *                  MIC3D_TURN_CASE) also draws scene.h's turn face, an unlit Gouraud quad, at the place of its
+ *                  row of scene_turn_cases, where libmic3d turns it or not. mic3d.py works out in
  *                  floating point the command list and the Gouraud tables each frame must leave in VDP1
  *                  VRAM, and checks what this leaves there against it. Every frame it leaves the master's
  *                  and the slave's time for it in VDP2 VRAM (frame_time.h, #114), which mic3d.py reports.
  *                  A split disc (#115, MIC3D_SPLIT) draws the same with each mesh's points split between the
  *                  master and the slave, and must leave the same command list as its master-only twin.
- *    Version:      0.8.0
+ *    Version:      0.9.0
  *    Created:      21-11-2026
  *    Modified:     28-11-2026
  *    Author:       Sebastian Toyos
@@ -28,12 +30,15 @@
 // A lit disc (#110) holds scene_frames[SCENE_LIGHT_FRAME_INDEX] and lights the scene as its row of
 // scene_light_cases says; a near disc (#112) holds scene_frames[SCENE_NEAR_FRAME_INDEX] and draws the
 // near floor too; a pool disc (#144) holds the lit discs' frame; a field of view disc (#137) holds
-// scene_frames[SCENE_FOV_FRAME_INDEX] with lighting off; the others hold scene_frames[MIC3D_FRAME_INDEX]
+// scene_frames[SCENE_FOV_FRAME_INDEX] with lighting off; a turn disc (#143) holds
+// scene_frames[SCENE_TURN_FRAME_INDEX] with lighting off; the others hold scene_frames[MIC3D_FRAME_INDEX]
 // with lighting off.
 #if defined(MIC3D_LIGHT_CASE) || defined(MIC3D_POOL_CASE)
 #define FRAME_INDEX SCENE_LIGHT_FRAME_INDEX
 #elif defined(MIC3D_NEAR_CASE)
 #define FRAME_INDEX SCENE_NEAR_FRAME_INDEX
+#elif defined(MIC3D_TURN_CASE)
+#define FRAME_INDEX SCENE_TURN_FRAME_INDEX
 #elif defined(MIC3D_FOV_CASE)
 #define FRAME_INDEX SCENE_FOV_FRAME_INDEX
 #else
@@ -130,6 +135,12 @@ static void _slave_frame(void);
 #define NEAR_CASE_Z 0
 #define NEAR_CASE_LIGHT_CASE 1
 #define NEAR_CASE_X 2
+
+// scene_turn_cases's columns (#143): the turn face's x, y and z translation (the fourth, how libmic3d turns
+// it, is mic3d.py's alone).
+#define TURN_CASE_X 0
+#define TURN_CASE_Y 1
+#define TURN_CASE_Z 2
 
 // scene_pool_cases's columns (#144): the row of scene_light_cases that lights the disc, the pool's size in
 // Gouraud tables.
@@ -285,6 +296,15 @@ main(void)
 	}
 	gst_set(VDP1_VRAM(SCENE_GST_VRAM));
 	gst_put(_gouraud, SCENE_GST_COUNT);
+#ifdef MIC3D_TURN_CASE
+	// The turn face's table (#143), word by word at its slot of the same partition: only the turn discs
+	// put it, so every other disc's VDP1 VRAM is as it was.
+	volatile uint16_t * const turn_gst_dst = (volatile uint16_t *)VDP1_VRAM(SCENE_GST_VRAM +
+	    (SCENE_TURN_GST_SLOT * sizeof(vdp1_gouraud_table_t)));
+	for (uint32_t j = 0; j < GST_TABLE_WORDS; j++) {
+		turn_gst_dst[j] = scene_turn_gouraud[j];
+	}
+#endif
 
 	// libmic3d's own Gouraud tables: FILL in every word first, so mic3d.py tells a table libmic3d wrote
 	// from one it did not.
@@ -406,6 +426,21 @@ main(void)
 		for (uint32_t m = 0; m < MESH_DRAWN; m++) {
 			render_mesh_xform(&_meshes[m], &_worlds[m]);
 		}
+#ifdef MIC3D_TURN_CASE
+		// The turn face (#143) after the scene's own meshes, unturned and unmoved but for its row of
+		// scene_turn_cases's translation.
+		{
+			const int16_t * const turn_case = &scene_turn_cases[MIC3D_TURN_CASE * SCENE_TURN_CASE_FIELDS];
+			fix16_mat43_t * const world = &_worlds[SCENE_TURN_MESH];
+
+			fix16_mat43_identity(world);
+			world->translation.x = fix16_int32_from(turn_case[TURN_CASE_X]);
+			world->translation.y = fix16_int32_from(turn_case[TURN_CASE_Y]);
+			world->translation.z = fix16_int32_from(turn_case[TURN_CASE_Z]);
+
+			render_mesh_xform(&_meshes[SCENE_TURN_MESH], world);
+		}
+#endif
 		render_end();
 		cpu_perf_stop(&_master_time);
 
