@@ -910,14 +910,15 @@ int satdisc_iso_write(const char *cd_dir, const char *ip_path, time_t date, cons
 	char *error, size_t error_size) {
 	out_sink = sink;
 	out_error = NULL;
-	int failed = 0;
-	if (setjmp(fail_jump) == 0)
-		build(cd_dir, ip_path, date);
-	else
-		failed = 1;
+	/* No local is written between the setjmp and a longjmp back to it, so none can be clobbered (C11 7.13.2.1). */
+	if (setjmp(fail_jump) != 0) {
+		build_free();
+		if (error && error_size) snprintf(error, error_size, "%s", fail_message);
+		return 1;
+	}
+	build(cd_dir, ip_path, date);
 	build_free();
-	if (failed && error && error_size) snprintf(error, error_size, "%s", fail_message);
-	return failed ? 1 : 0;
+	return 0;
 }
 
 /* ---- The file sink: the file is created at the first write, once the tree has been accepted ---- */
