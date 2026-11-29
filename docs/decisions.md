@@ -3171,6 +3171,51 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `fa-solid-900.otf` the design takes its paths from; text is Inter, numbers and addresses JetBrains Mono. All three
   are OFL fonts embedded in the executable by a CMake script (`emu/cmake/embed.cmake`), so no build step needs bash
   or PowerShell.
+- **The gallery knows a disc by its IP.BIN** (#263). A Saturn disc carries no picture; what it carries is sector 0's
+  IP.BIN, read through the loader's own `CdReader::info()` from the first 32 sectors of track 1's file
+  (`machine::peekDisc`, which resolves a cue's FILEs as `loadDiscFromCue` does). A file is a disc only when that
+  header is there **and** an ISO 9660 volume descriptor follows at sector 16: a lone IP.BIN or a program `.bin` has
+  the first and not the second. A game's favourite, time played and pictures follow `product|version|device|title`,
+  not the file (the title too because every Janus disc carries product JANUS, version and device alike: the ten
+  test discs had one key without it). Janus's discs are the "Test discs" tab by their default product ID `JANUS` (#167), no game's.
+- **A second start opens no disc** (#263): the scan keeps what each candidate's IP.BIN said in
+  `library-cache.tsv`, keyed by the file's size and modification time as the folder's listing gives them (on
+  Windows the listing's own data, no open), the cue's track file's too, and the files that were not discs as well,
+  so they are not opened again either.
+- **A game's picture, in this order** (#263; Sebas, 28-11-2026): the user's (an image named as the disc, beside it
+  or in a `covers` folder), then the game's own last screen (written as a PNG when the play ends, by the headless's
+  `--png` writer, now `machine/png`), then a cover downloaded on request. Downloads are off by default and happen
+  only behind "Find covers": track 1's CRC-32 against libretro-database's Redump DAT (the first rom of each game,
+  filtered by size first, so only a file of a size in the DAT is read whole), then libretro-thumbnails' box art by
+  that Redump name. The request carries only the name; the HTTP is the system's `curl`, run by SDL's process API,
+  so saturn links no network library and nothing touches the network outside that button.
+- **The pad drives the gallery** (#263) with the design's buttons: A plays, Y marks a favourite, X goes to the
+  details, B goes back, LB and RB change tab, Menu opens the settings and View the search's on-screen keyboard (a pad
+  has no keys to type with). The grid and the details move their focus themselves, a card or a row at a time: with
+  Dear ImGui v1.93.1's own navigation a dpad move in the grid was submitted and scored no card (measured with the
+  null backend: `NavMoveSubmitted` 1, `NavScoringDebugCount` 0), so the focus never moved; the keyboard and the
+  settings panels keep ImGui's navigation, which works there. The press that starts a game is held off the game
+  until every button is let go, so the game's first frames see the same idle pad a command-line run does.
+- **Measured for #263** (Windows MSVC Release and Linux gcc in WSL, BIOS 1.01a (U)): a library of ten Janus test
+  discs and five games shows the fifteen with their IP.BIN titles; a virtual pad (SDL's virtual joystick, so the
+  input takes the path a real pad takes) moves through the grid, types SONIC on the on-screen keyboard, marks it and
+  starts it. The second start opens no disc file: on Windows with all 142 disc files locked it finds the fifteen
+  from the cache (control: a fresh cache under the same locks finds none), and on Linux an LD_PRELOAD probe of
+  open/fopen logs no disc file (the first start: 30, a cue and its track 1 each). With downloads off neither a
+  program nor an Internet socket is seen (control, downloads on: curl six times and the five games' box art). Sonic
+  3D Blast started from the gallery gives the same 1,200 frame hashes as from the command line (332 different
+  frames), and Linux's are Windows's. The mouse alone, in the real window, selects a card, changes tab, opens the
+  search and the settings and starts a game with Play; on Windows and on Linux. The headless's `--png` after the
+  PNG writer's move is byte for byte #261's (Sonic 3D Blast, frame 900). macOS is not measured (not built).
+- **A cue's FILE stays in its folder** (#263): the loader and the scan follow a FILE path only when it has no root
+  (no drive, no UNC `\\host\share`, no leading separator) and no `..`; otherwise only its base name is looked for in
+  the cue's folder. The gallery reads every cue of a library by itself, and a FILE naming a UNC path would have
+  Windows contact that host with the user's credentials. Test: a cue pointing at `../../outside.bin`, which exists,
+  gives no disc; without the rule the same test finds it.
+- **The gallery's panels keep the theme's spacing** (#263; Sebas, 29-11-2026: "tenes los botones pegados"): the
+  gallery lays out its grid with no item spacing, and the search's keyboard and the settings, popups begun inside it,
+  take the theme's padding and spacing back, at least 8 points between controls; the keyboard's keys are 48 by 48
+  with 8 between them (44-48 points and 8 apart, the ui-ux-pro-max guideline for targets a pad and a pointer share).
 - **The picture edge to edge** (#261; Sebas, 29-11-2026: "no dejes margen de la pantalla con el output"): while a
   game runs in a window, the window keeps the picture's 4:3, so the picture touches every edge, and the in-game bar
   (play or pause, stop, development, full screen) floats over it and hides two seconds after the pointer stops.
