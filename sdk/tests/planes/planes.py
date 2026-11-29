@@ -3,10 +3,12 @@
 #               colour RAM and the frame it leaves against what planes_rules.py works out from scenes.h alone
 #               (the frame here, by the same rules). No expectation comes from a frame that was looked at. The
 #               controls: the palette disc must fail on the changed map entry's dots only, the assert disc
-#               with the layer's assert on the screen.
-# Version:      0.1.0
+#               with the layer's assert on the screen. #309: the frame is worked out at 8 bits a channel and
+#               checked at 8 bits too, beside framecheck's 5: colour RAM mode 2's colours have 8 (Figure 3.9), and a
+#               5-bit colour reaches the output with three 0 bits under it (3.4, p. 43).
+# Version:      0.1.1
 # Created:      23-11-2026
-# Modified:     26-11-2026
+# Modified:     29-11-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -31,8 +33,12 @@ ASSERTION = "Assertion"
 REDUCTION_SCENE = 9
 # fix16_t's one dot (gamemath/fix16.h).
 FIX16_ONE = 0x10000
-# ST-058-R2 Figure 4.18 (p. 111): an 11-bit colour RAM address; colour RAM mode 1 holds 2048 entries (p. 43).
+# ST-058-R2 Figure 4.18 (p. 111): an 11-bit colour RAM address; colour RAM mode 1 holds 2048 entries (p. 43), and
+# in modes 0 and 2 the address's top bit is ignored (Figure 10.2's note, p. 214; p. 217).
 CRAM_ADDRESS_MASK = 0x7FF
+CRAM_ADDRESS_MASK_1024 = 0x3FF
+# The 5-bit channels of RGB555 reach the output with three 0 bits under them (3.4, p. 43; Figure 10.6, p. 219).
+WIDEN_5 = chipcheck.WIDEN_5
 # The 2048-colour dot is the 16-bit dot's bits 10-0 (Table 4.1, p. 53).
 DOT_2048_MASK = 0x7FF
 # RGB dots: MSB 0 is the transparent code (p. 57); 32,768 colours are 5-bit red, green, blue from bit 0, 16,770,000
@@ -42,7 +48,14 @@ RGB24_MSB = 0x80000000
 
 
 def _rgb555(word):
-	return (word & 0x1F, (word >> 5) & 0x1F, (word >> 10) & 0x1F)
+	"""An RGB555 word as the 8-bit channels it reaches the output with (3.4, p. 43)."""
+	return ((word & 0x1F) << WIDEN_5, ((word >> 5) & 0x1F) << WIDEN_5, ((word >> 10) & 0x1F) << WIDEN_5)
+
+
+def _rgb888(word):
+	"""#309: a colour RAM mode 2 entry or a 16,770,000-colour dot: red bits 7-0, green 15-8, blue 23-16 (Figure 3.9,
+	p. 44; Figure 10.6, p. 219)."""
+	return (word & 0xFF, (word >> 8) & 0xFF, (word >> 16) & 0xFF)
 
 
 def _dot_code(words, bits, index):
@@ -55,7 +68,7 @@ def _dot_code(words, bits, index):
 def _colour(p, lay, code, palette_index):
 	#? Figure 4.18 (p. 111) gives a bit map dot's colour code; Figures 10.3 and 10.4, a scroll dot's colour RAM
 	#? address, are pictures our copy lost: cells take it as Table 4.6's palette bits say.
-	"""The 5-bit RGB of a dot's code, or None for the transparent code (p. 57) when the plane isn't opaque."""
+	"""The 8-bit RGB of a dot's code, or None for the transparent code (p. 57) when the plane isn't opaque."""
 	c = p["colours"]
 	if c in (32768, 16770000):
 		msb = RGB15_MSB if c == 32768 else RGB24_MSB
@@ -63,7 +76,7 @@ def _colour(p, lay, code, palette_index):
 			return None
 		if c == 32768:
 			return _rgb555(code)
-		return ((code & 0xFF) >> 3, ((code >> 8) & 0xFF) >> 3, ((code >> 16) & 0xFF) >> 3)
+		return _rgb888(code)
 	if code == 0 and not p["opaque"]:
 		return None
 	if c == 16:
@@ -72,8 +85,10 @@ def _colour(p, lay, code, palette_index):
 		entry = (palette_index << 8) | code  # palette number bits 6-4 = the index
 	else:
 		entry = code & DOT_2048_MASK
-	address = (lay["cram_region"] + entry) & CRAM_ADDRESS_MASK
-	return _rgb555(p["palettes"][address - lay["cram_region"]])
+	mode = p["cram_mode"]
+	address = (lay["cram_region"] + entry) & (CRAM_ADDRESS_MASK if mode == 1 else CRAM_ADDRESS_MASK_1024)
+	word = p["palettes"][address - lay["cram_region"]]
+	return _rgb888(word) if mode == planes_rules.CRAM_MODE_RGB888 else _rgb555(word)
 
 
 def dot(p, lay, X, Y):
@@ -146,7 +161,7 @@ def frame_effects(scene, n):
 	ps = planes_rules.planes(scene, n)
 	lay = planes_rules.layout(scene, n)["nbg"]
 	order = sorted((k for k in range(4) if ps[k] is not None), key=lambda k: -ps[k]["priority"])
-	back = (scene["BACK_R"], scene["BACK_G"], scene["BACK_B"])
+	back = tuple(v << WIDEN_5 for v in (scene["BACK_R"], scene["BACK_G"], scene["BACK_B"]))
 	mask = scene.get("S%d_MOSAIC_MASK" % n, 0)
 	mh, mv = scene.get("S%d_MOSAIC_H" % n, 1), scene.get("S%d_MOSAIC_V" % n, 1)
 	rows = []
@@ -170,13 +185,13 @@ def frame_effects(scene, n):
 
 
 def frame(scene, n):
-	"""(rows, regions): the frame, 5-bit RGB, None where a fractional scroll leaves the dot undecided."""
+	"""(rows, regions): the frame, 8-bit RGB, None where a fractional scroll leaves the dot undecided."""
 	ps = planes_rules.planes(scene, n)
 	if _effects(scene, n, ps):
 		return frame_effects(scene, n)
 	lay = planes_rules.layout(scene, n)["nbg"]
 	order = sorted((k for k in range(4) if ps[k] is not None), key=lambda k: -ps[k]["priority"])
-	back = (scene["BACK_R"], scene["BACK_G"], scene["BACK_B"])
+	back = tuple(v << WIDEN_5 for v in (scene["BACK_R"], scene["BACK_G"], scene["BACK_B"]))
 	back = _back_covered(scene, n, ps, lay) or back
 
 	def top(x, y, shift):
@@ -246,7 +261,8 @@ def compare(out_dir, scene, n, stderr):
 
 def run_scene(args, scene, n, cue, out):
 	out.mkdir(parents=True, exist_ok=True)
-	rows, regions = frame(scene, n)
+	rows8, regions = frame(scene, n)
+	rows = chipcheck.rows_five(rows8)
 	expected = {"frames": FRAMES, "png": "expected.png"}
 	if regions:
 		expected["regions"] = regions
@@ -254,7 +270,8 @@ def run_scene(args, scene, n, cue, out):
 	chipcheck.write_png(out / "expected.png", rows)
 	code, fail_lines, stderr = chipcheck.run_frame("planes", args, str(cue), out)
 	failed, lines = compare(out, scene, n, stderr)
-	return (code == 1 or failed), fail_lines + lines, rows
+	wide_failed, wide_lines = chipcheck.check_frame_8bits(out, rows8)
+	return (code == 1 or failed or wide_failed), fail_lines + lines + wide_lines, rows
 
 
 def control_palette(scene, out, rows, fail_lines):
@@ -328,7 +345,8 @@ def main(argv):
 	parser.add_argument("build", help="the folder with the discs (build/<sdk>/tests/planes)")
 	parser.add_argument("--scene", type=int, action="append", default=None, metavar="N",
 		help="only these scenes (default: all)")
-	parser.add_argument("--control", choices=["palette", "assert", "line", "zoom_past", "screen_off"], default=None,
+	parser.add_argument("--control", choices=["palette", "assert", "line", "zoom_past", "screen_off", "cram2_2048"],
+		default=None,
 		help="run that control disc only")
 	parser.add_argument("--expect-fail", action="append", default=[], metavar="TEXT",
 		help="the run must fail and a FAIL line must name each TEXT (spaces don't count)")
@@ -361,6 +379,9 @@ def main(argv):
 			out_dir / ("control_" + args.control))
 	elif args.control == "assert":
 		failed, lines, _ = run_scene(args, scene, 0, build / "planes_control_assert.cue", out_dir / "control_assert")
+	elif args.control == "cram2_2048":
+		failed, lines, _ = run_scene(args, scene, scene["CONTROL_CRAM2_SCENE"], build / "planes_control_cram2_2048.cue",
+			out_dir / "control_cram2_2048")
 	else:
 		failed, lines = False, []
 		for n in (args.scene if args.scene is not None else range(scene["COUNT"])):

@@ -2,9 +2,9 @@
 # Description:  The scroll planes test's rules (#122). Reads the scene from scenes.h and works out, from the
 #               VDP2 manual's rules alone, the VDP2 registers, VRAM, colour RAM and the frame a program
 #               placing that scene's planes must leave; it never looks at any emulator output.
-# Version:      0.1.1
+# Version:      0.1.2
 # Created:      23-11-2026
-# Modified:     27-11-2026
+# Modified:     29-11-2026
 # Author:       Sebastian Toyos
 
 import os
@@ -73,8 +73,19 @@ BITMAP_SIZES = ((512, 256), (512, 512), (1024, 256), (1024, 512))
 BITMAP_SIZE_CODES = {(512, 256): 0, (512, 512): 1, (1024, 256): 2, (1024, 512): 3}
 # VDP2 User's Manual (ST-058-R2), Table 4.11 (p. 97): a bit map's boundary is 20000H.
 BITMAP_BANK_SIZE = 0x20000
-# VDP2 User's Manual (ST-058-R2), p. 217: the colour RAM address offset counts in 256 entries.
+# VDP2 User's Manual (ST-058-R2), p. 217: the colour RAM address offset counts in 256 entries (bits 10-8 of the
+# colour RAM address, Figure 10.2, p. 214).
 CRAM_BLOCK = 256
+# #309. VDP2 User's Manual (ST-058-R2), 3.4 (p. 43) and Figure 3.10 (p. 44): the entries of each colour RAM mode
+# (RAMCTL CRMD, p. 45) and their bytes; mode 2 holds 32-bit colours, 8 bits a channel (Figure 3.9).
+CRAM_ENTRIES = {0: 1024, 1: 2048, 2: 1024}
+CRAM_ENTRY_BYTES = {0: 2, 1: 2, 2: 4}
+CRAM_MODE_RGB888 = 2
+# CRAOFA's bits p. 217 names no field for: 15, 11, 7 and 3.
+CRAOFA_UNNAMED = 0x8888
+# What the colour RAM check compares: RGB555's 15 bits, mode 2's 24 colour bits. The colour calculation bit (15,
+# 31) is left out as before, and mode 2's bits 30-24 are Figure 3.9's ignored bits (its shading our copy lost, //?).
+CRAM_ENTRY_MASK = {0: 0x7FFF, 1: 0x7FFF, 2: 0x00FFFFFF}
 # VDP2 User's Manual (ST-058-R2), Table 4.6 (p. 70): the colour count codes in NxCHCN.
 COLOUR_CODES = {16: 0, 256: 1, 2048: 2, 32768: 3, 16770000: 4}
 # scenes.h names the colours by their CHCN code (CHCTLA/CHCTLB, pp. 59-61).
@@ -182,6 +193,12 @@ def _consistency(scene):
 			else:
 				raise ValueError("scene S%d NBG%d: KIND %d is not 0, 1 or 2" % (n, k, kind))
 			pal_count = scene[prefix + "PALETTE_COUNT"]
+			mode = scene.get("S%d_CRAM_MODE" % n)
+			if mode not in CRAM_ENTRIES:
+				raise ValueError("scene S%d: CRAM_MODE %r is not 0, 1 or 2" % (n, mode))
+			# #309: in modes 0 and 2, 2048 colours are 1024 (Table 4.1's note, p. 53), which the layer refuses.
+			if colours == 2048 and mode != 1:
+				raise ValueError("scene S%d NBG%d: 2048 colours in colour RAM mode %d" % (n, k, mode))
 			if colours in (16, 256, 2048) and pal_count:
 				pal_size = COLOURS_PAL_SIZE[colours]
 				pals = scene.get("s%d_nbg%d_palettes" % (n, k))
@@ -190,6 +207,9 @@ def _consistency(scene):
 				if len(pals) != pal_count * pal_size:
 					raise ValueError("scene S%d NBG%d: palettes has %d words, expected %d"
 						% (n, k, len(pals), pal_count * pal_size))
+				if any(w >> (8 * CRAM_ENTRY_BYTES[mode]) for w in pals):
+					raise ValueError("scene S%d NBG%d: a palette word wider than colour RAM mode %d's entries"
+						% (n, k, mode))
 			if k >= 2:
 				if scene[prefix + "SCROLL_X"] & 0xFFFF:
 					raise ValueError("scene S%d NBG%d: SCROLL_X has a fraction on NBG%d" % (n, k, k))
@@ -221,6 +241,8 @@ def planes(scene, n):
 			"palette_count": scene[prefix + "PALETTE_COUNT"],
 			"palette_size": COLOURS_PAL_SIZE[colours],
 			"palettes": list(scene.get("s%d_nbg%d_palettes" % (n, k), [])),
+			# #309: the colour RAM mode the palettes are in.
+			"cram_mode": scene["S%d_CRAM_MODE" % n],
 		}
 		# #125: the reduction, the fixed increments, the line scroll table and the vertical cell scroll values.
 		p["reduction"] = max(1, scene.get(prefix + "REDUCTION", 0))
@@ -676,7 +698,7 @@ def register_checks(scene, n):
 	out.append(("TVMD", REG["TVMD"], 0x8000, 0x8000))
 	out.append(("TVMD", REG["TVMD"], LSMD[interlace(scene, n)] << 6, 0x00F7))
 	# RAMCTL: CRMD bits 13-12 = the scene's colour RAM mode (p. 43), VRAMD bit 8 = 1, VRBMD bit 9 = 1 (p. 45).
-	out.append(("RAMCTL", REG["RAMCTL"], scene["CRAM_MODE"] << 12 | 0x0300, 0x3300))
+	out.append(("RAMCTL", REG["RAMCTL"], scene["S%d_CRAM_MODE" % n] << 12 | 0x0300, 0x3300))
 	# BGON: NxON bit n for the planes, 0 for the others; NxTPON bit 8+n = OPAQUE.
 	on = 0
 	tp = 0
@@ -796,6 +818,8 @@ def register_checks(scene, n):
 		craofa |= ((nbg[k]["cram_region"] // CRAM_BLOCK) & 0x7) << (4 * k)
 		craofa_mask |= 0x7 << (4 * k)
 	out.append(("CRAOFA", REG["CRAOFA"], craofa, craofa_mask))
+	# #309: the bits p. 217 leaves unnamed (15, 11, 7, 3) stay 0 (Janus's mode 2 offset wrote 25F00000H's bits there).
+	out.append(("CRAOFA", REG["CRAOFA"], 0, CRAOFA_UNNAMED))
 	# PRINA: N0 bits 2-0, N1 10-8. PRINB: N2 bits 2-0, N3 10-8.
 	prina = 0
 	prinb = 0
@@ -873,9 +897,10 @@ def memory_checks(scene, n):
 				"offset": nbg[k]["cg_vram"], "expected": bb, "mask": b"\xff" * len(bb)})
 		if p["palette_count"] and nbg[k]["cram_region"] is not None:
 			pals = p["palettes"]
-			data = b"".join((w & 0x7FFF).to_bytes(2, "big") for w in pals)
+			size, mask = CRAM_ENTRY_BYTES[p["cram_mode"]], CRAM_ENTRY_MASK[p["cram_mode"]]
+			data = b"".join((w & mask).to_bytes(size, "big") for w in pals)
 			out.append({"name": "colour RAM NBG%d palettes" % k, "space": "cram",
-				"offset": nbg[k]["cram_region"] * 2, "expected": data, "mask": b"\x7f\xff" * len(pals)})
+				"offset": nbg[k]["cram_region"] * size, "expected": data, "mask": mask.to_bytes(size, "big") * len(pals)})
 	# #125: the line scroll tables and the vertical cell scroll table.
 	for k in (0, 1):
 		p = pls[k]

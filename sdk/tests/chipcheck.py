@@ -2,12 +2,13 @@
 # Description:  What the tests that read the chips through the emulator's --dump share (#119's layer2d, #109's
 #               mic3d, and #85 and #86 after them): the scene.h reader, the PNG writer, the frame check's run, the
 #               masked memory compare, the walk of a VDP1 command list in VDP1 VRAM and the text Janus's
-#               dbgio leaves on the VDP2 (an assert's message, #120).
-# Version:      0.4.0
+#               dbgio leaves on the VDP2 (an assert's message, #120), and #309's frame check at 8 bits a channel.
+# Version:      0.4.1
 # Created:      21-11-2026
-# Modified:     22-11-2026
+# Modified:     29-11-2026
 # Author:       Sebastian Toyos
 
+import os
 import re
 import struct
 import sys
@@ -77,6 +78,45 @@ def read_scene(path):
 
 def _chunk(tag, data):
 	return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+
+# #309: a 5-bit channel reaches the output with three 0 bits under it (ST-058-R2 3.4, p. 43).
+WIDEN_5 = 3
+
+
+def rows_five(rows):
+	"""#309: 8-bit rows as the 5-bit ones write_png and framecheck.py take."""
+	return [[None if p is None else tuple(v >> WIDEN_5 for v in p) for p in row] for row in rows]
+
+
+def check_frame_8bits(out_dir, rows):
+	"""#309: the run's frame.png against 8-bit rows (None undecided), every channel whole, beside framecheck.py's 5
+	bits: colour RAM mode 2's colours have 8 bits (Figure 3.9). (failed, FAIL lines)."""
+	import framecheck
+	png = os.path.join(str(out_dir), "frame.png")
+	if not os.path.exists(png):
+		line = "FAIL frame at 8 bits a channel: no frame.png"
+		print(line)
+		return True, [line]
+	w, h, rgba = framecheck.read_rgba(png)
+	differ, first = 0, None
+	for y in range(min(h, len(rows))):
+		for x in range(min(w, len(rows[y]))):
+			want = rows[y][x]
+			if want is None:
+				continue
+			i = (y * w + x) * 4
+			got = (rgba[i], rgba[i + 1], rgba[i + 2])
+			if got != tuple(want):
+				differ += 1
+				if first is None:
+					first = (x, y, got, tuple(want))
+	if differ:
+		line = "FAIL frame at 8 bits a channel: %d dots differ, the first (%d, %d) %s, expected %s" % ((differ,) + first)
+		print(line)
+		return True, [line]
+	print("ok   frame at 8 bits a channel")
+	return False, []
 
 
 def write_png(path, rows):

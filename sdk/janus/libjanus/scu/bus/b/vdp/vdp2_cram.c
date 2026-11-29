@@ -47,9 +47,12 @@ vdp2_cram_mode_set(vdp2_cram_mode_t mode)
 void
 vdp2_cram_offset_set(vdp2_scrn_t scroll_screen, vdp2_cram_t cram)
 {
-    cram = (((vdp2_cram_mode_get()) == 2)
+    /* The offset is three bits in every mode (CRAOFA/CRAOFB, ST-058-R2 p. 217): 256 entries, 200H bytes in modes 0
+     * and 1, 400H in mode 2 (four bytes an entry, Figure 3.10). Mode 2's shift was left unmasked, so the CPU
+     * address's 25F00000H base reached the other screens' fields (#309). */
+    cram = ((((vdp2_cram_mode_get()) == 2)
       ? (cram >> 10)
-      : ((cram >> 9)) & 0x07);
+      : (cram >> 9))) & 0x07;
 
     switch (scroll_screen) {
     case VDP2_SCRN_NBG0:

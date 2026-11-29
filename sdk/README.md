@@ -180,13 +180,17 @@ come on top of this (the SDK milestone's issues).
    ```
 
    The scroll planes test (#122) draws one scene of `tests/planes/scenes.h` a disc, `planes_0` to
-   `planes_14`, through the layer's planes (`liblayer2d/scroll_plane.h`): every NBG at every colour count it
+   `planes_19`, through the layer's planes (`liblayer2d/scroll_plane.h`): every NBG at every colour count it
    takes, 8x8 and 16x16 tiles, one- and two-word pattern names, flips, two maps larger than the plane
    scrolled past its edge both ways, bit maps on NBG0 and NBG1, a fractional scroll on NBG0 and NBG1; and
    #125's per-line effects, `planes_7` to `planes_14`: line scroll tables of each field and interval (the
    vertical increment between read lines), a horizontal increment a line, the vertical cell scroll, fixed
    increments up to 1/4 reduction (with the screens Table 5.2 takes off left out), the mosaic at 3 x 5 and 16 x 16,
-   and single- and double-density interlace. `scenes.h` is written by `make_scenes.py`. `planes.py` works out
+   and single- and double-density interlace; and #309's colour RAM mode 2, `planes_16` and `planes_17`: palettes
+   of 32-bit colours, 8 bits a channel, over cells of 16 and 256 colours (one 16-colour plane on palettes 16 and
+   17, so the one-word names' supplement holds palette bits) and bit maps of 256 and 16 colours, with the same
+   two scenes in mode 0 as their control, `planes_18` and `planes_19`. Every frame is also compared at 8 bits a
+   channel. `scenes.h` is written by `make_scenes.py`. `planes.py` works out
    from `scenes.h` alone, by the VDP2 manual's rules (`planes_rules.py`, `layer2d/plane_banks.py` for the cycle
    patterns), the registers, VRAM (with the line scroll and vertical cell scroll tables), colour RAM and the
    frame, exact at whole dots and decided where a fraction can't change a dot, and compares. The palette
@@ -194,7 +198,7 @@ come on top of this (the SDK milestone's issues).
    the assert control gives NBG2 2048 colours, which the layer refuses. #125's: the line control moves one line
    scroll entry a dot, and the script must fail on that row and that table only; the zoom control asks NBG0 a
    reduction past its ZMCTL designation, the screen control NBG2 beside NBG0 reduced at 256 colours, and the
-   layer refuses both:
+   layer refuses both; #309's gives NBG0 2048 colours in mode 2, which 3.4 takes off and the layer refuses:
 
    ```
    py sdk/tests/planes/planes.py build/sdk/tests/planes
@@ -203,6 +207,7 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/planes/planes.py build/sdk/tests/planes --control line
    py sdk/tests/planes/planes.py build/sdk/tests/planes --control zoom_past --expect-fail "plane: a horizontal reduction past"
    py sdk/tests/planes/planes.py build/sdk/tests/planes --control screen_off --expect-fail "NBG2 is taken off the display by NBG0"
+   py sdk/tests/planes/planes.py build/sdk/tests/planes --control cram2_2048 --expect-fail "plane: 2048 colours in colour RAM mode 0 or 2"
    ```
 
    The sprites-over-planes test (#126) draws one scene of `tests/sprite_types/scenes.h` a disc, `sprite_types_0` to
@@ -240,13 +245,15 @@ come on top of this (the SDK milestone's issues).
    ```
 
    The rotation planes test (#124) draws one scene of `tests/rotation/scenes.h` a disc, `rotation_0` to
-   `rotation_11`, through the layer's rotation planes (`liblayer2d/rotation_plane.h`): RBG0 turned about all three
+   `rotation_14`, through the layer's rotation planes (`liblayer2d/rotation_plane.h`): RBG0 turned about all three
    axes at several angles, scales and centres, parameter A and B, the four screen-over processes, one- and two-word
    names, a floor in perspective from a coefficient a line, floor and sky by the coefficient's MSB, A and B by the
    rotation parameter window, RBG0 over RBG1 and RBG0's bit map; and #131's two, `rotation_10`, where parameter A
    reads Xst again every line (RPRCTL) and the SCU's timer 0 moves it at line 112, and `rotation_11`, a floor whose
-   coefficients carry a line colour a line (KTCTL RAKLCE), added as it is to the plane. `scenes.h` is written by
-   `make_scenes.py`.
+   coefficients carry a line colour a line (KTCTL RAKLCE), added as it is to the plane; and #309's three in colour
+   RAM mode 2, palettes of 32-bit colours: `rotation_12` (RBG0 over RBG1, 16 colours), `rotation_13` (the bit map,
+   256 colours) and `rotation_14` (16x16 tiles of 256 colours), scenes 8, 9 and 1 again, which are their control in
+   mode 1. Every frame is also compared at 8 bits a channel. `scenes.h` is written by `make_scenes.py`.
    `rotation.py` works out from `scenes.h` alone, by the VDP2 manual's rules (`rotation_rules.py`), the registers,
    the tiles, pattern names and palettes, the rotation parameter tables and coefficients within one step of each
    field's last bit, and the frame by regions (inside tiles and bit map blocks, away from their edges by what the

@@ -5,9 +5,9 @@
  *                  works out their cycle patterns (plane_banks, #123) and streams a map into its page as the
  *                  plane scrolls. The pattern name rules are pattern_name.c's since #124. scroll_plane.h says where everything goes; sdk/tests/planes/planes_rules.py works
  *                  the same out apart.
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      23-11-2026
- *    Modified:     27-11-2026
+ *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2); each names its page, table or figure.
@@ -83,10 +83,18 @@ static const vdp2_scrn_bitmap_size_t _BITMAP_SIZE[] = {
 // The mosaic's sizes (MZCTL, p. 118): 1 to 16 dots.
 #define _MOSAIC_MAX		16
 
-// Colour RAM: 2048 entries in mode 1, 1024 in mode 0 (p. 43); mode 2 is 32 bits an entry, which the layer's
-// RGB555 palettes don't fill.
+// Colour RAM (3.4, p. 43): 1024 RGB555 entries in mode 0, 2048 in mode 1, 1024 of 32 bits in mode 2 (RAMCTL CRMD,
+// p. 45); two bytes an entry in modes 0 and 1, four in mode 2 (Figure 3.10, p. 44).
 #define _CRAM_ENTRIES_MODE_0	1024
 #define _CRAM_ENTRIES_MODE_1	2048
+#define _CRAM_ENTRIES_MODE_2	1024
+#define _CRAM_MODES		3
+#define _CRAM_MODE_2048		1
+#define _CRAM_MODE_RGB888	2
+#define _CRAM_ENTRY_BYTES	2
+#define _CRAM_ENTRY_BYTES_RGB888	4
+//? The bits of a mode 2 entry the VDP2 ignores are Figure 3.9's shaded ones, a shading our copy lost: taken as
+//? 30-24, between the colour calculation bit and blue. The layer writes the colours as the program gives them.
 
 const plane_layer_config_t PLANE_LAYER_CONFIG_DEFAULT = {
 	.cram_first = 0,
@@ -115,6 +123,26 @@ _screen_index(vdp2_scrn_t screen)
 		assert(!"plane: a plane goes on NBG0 to NBG3");
 		return -1;
 	}
+}
+
+// #309. The colour RAM entries of the mode the VDP2 is in, and the CPU address of entry n (Janus's setters take
+// the colour RAM addresses as the mode lays them, vdp2_cram_offset_set and the pattern name's palette base).
+static uint32_t
+_cram_entries(void)
+{
+	static const uint16_t entries[_CRAM_MODES] = { _CRAM_ENTRIES_MODE_0, _CRAM_ENTRIES_MODE_1, _CRAM_ENTRIES_MODE_2 };
+	const vdp2_cram_mode_t mode = vdp2_cram_mode_get();
+
+	assert((mode < _CRAM_MODES) || !"plane: colour RAM mode 3 (3.4 names modes 0 to 2, p. 43)");
+	return entries[mode];
+}
+
+static vdp2_cram_t
+_cram_entry(uint32_t n)
+{
+	const uint32_t bytes = (vdp2_cram_mode_get() == _CRAM_MODE_RGB888) ? _CRAM_ENTRY_BYTES_RGB888 : _CRAM_ENTRY_BYTES;
+
+	return (vdp2_cram_t)VDP2_CRAM_ADDR(0) + n * bytes;
 }
 
 static int32_t
@@ -279,7 +307,17 @@ _check(const plane_t *plane, uint16_t width, uint16_t height)
 	    !"plane: a reduction, line scroll or cell scroll on NBG2 or NBG3 (NBG0 and NBG1 only, p. 129, p. 131)");
 	assert((plane->priority <= 7) || !"plane: a priority above 7");
 	if (_PALETTE_SIZE[plane->colours] != 0) {
-		assert(((plane->palettes != NULL) && (plane->palette_count > 0)) ||
+		const bool rgb888 = (vdp2_cram_mode_get() == _CRAM_MODE_RGB888);
+
+		// #309: 3.4 (p. 43) gives mode 2 1024 colours, and in it a 2048-colour dot reads 1024 (Table 4.1's note,
+		// p. 53): the layer's 2048-colour palette is mode 1's. Mode 0's are as few, and the fit below refused them.
+		assert((plane->colours != PLANE_BANKS_COLOURS_2048) || (vdp2_cram_mode_get() == _CRAM_MODE_2048) ||
+		    !"plane: 2048 colours in colour RAM mode 0 or 2 (1024 colours there, Table 4.1's note)");
+		assert(!rgb888 || ((plane->palettes32 != NULL) && (plane->palettes == NULL)) ||
+		    !"plane: colour RAM mode 2 takes 32-bit palettes (palettes32, Figure 3.9)");
+		assert(rgb888 || (plane->palettes32 == NULL) ||
+		    !"plane: 32-bit palettes (palettes32) and colour RAM not in mode 2 (Figure 3.9)");
+		assert((((plane->palettes != NULL) || (plane->palettes32 != NULL)) && (plane->palette_count > 0)) ||
 		    !"plane: palette colours and no palette");
 		assert(!plane->bitmap || (plane->palette_count == 1) || !"plane: a bit map takes one palette");
 		assert((plane->colours != PLANE_BANKS_COLOURS_256) || (plane->palette_count <= 8) ||
@@ -496,10 +534,9 @@ _place(plane_layer_t *layer, uint32_t used[PLANE_BANKS_BANKS])
 static void
 _cram_place(plane_layer_t *layer, const plane_layer_config_t *config)
 {
-	const uint32_t entries = (vdp2_cram_mode_get() == 0) ? _CRAM_ENTRIES_MODE_0 : _CRAM_ENTRIES_MODE_1;
+	const uint32_t entries = _cram_entries();
 	uint32_t next = config->cram_first;
 
-	assert((vdp2_cram_mode_get() != 2) || !"plane: colour RAM mode 2 (the palettes are RGB555)");
 	assert(((config->cram_first % PLANE_CRAM_BLOCK) == 0) || !"plane: cram_first not on a 256-entry boundary");
 	for (int k = 0; k < PLANE_SCREENS; k++) {
 		plane_state_t * const state = &layer->nbg[k];
@@ -606,15 +643,26 @@ plane_layer_set(plane_layer_t *layer, const plane_t *planes, uint8_t count, cons
 			continue;
 		}
 		if (_PALETTE_SIZE[plane->colours] != 0) {
-			volatile uint16_t * const cram = (volatile uint16_t *)VDP2_CRAM_ADDR(state->cram_region);
-			const uint32_t words = (uint32_t)plane->palette_count * _PALETTE_SIZE[plane->colours];
+			const uint32_t colours = (uint32_t)plane->palette_count * _PALETTE_SIZE[plane->colours];
 
-			for (uint32_t i = 0; i < words; i++) {
-				cram[i] = plane->palettes[i];
+			// A long word an entry in mode 2, a word in modes 0 and 1 (Figure 3.10, p. 44); the CPU reaches colour
+			// RAM in words and long words only (1.2, p. 3).
+			if (plane->palettes32 != NULL) {
+				volatile uint32_t * const cram = (volatile uint32_t *)(uintptr_t)_cram_entry(state->cram_region);
+
+				for (uint32_t i = 0; i < colours; i++) {
+					cram[i] = plane->palettes32[i];
+				}
+			} else {
+				volatile uint16_t * const cram = (volatile uint16_t *)(uintptr_t)_cram_entry(state->cram_region);
+
+				for (uint32_t i = 0; i < colours; i++) {
+					cram[i] = plane->palettes[i];
+				}
 			}
-			vdp2_cram_offset_set(plane->screen, VDP2_CRAM_ADDR(state->cram_region));
+			vdp2_cram_offset_set(plane->screen, _cram_entry(state->cram_region));
 		} else {
-			vdp2_cram_offset_set(plane->screen, VDP2_CRAM_ADDR(0));
+			vdp2_cram_offset_set(plane->screen, _cram_entry(0));
 		}
 		if (plane->bitmap) {
 			const uint8_t size = _bitmap_size(plane);
@@ -632,7 +680,7 @@ plane_layer_set(plane_layer_t *layer, const plane_t *planes, uint8_t count, cons
 				.scroll_screen = plane->screen,
 				.ccc = (vdp2_scrn_ccc_t)plane->colours,
 				.bitmap_size = _BITMAP_SIZE[size],
-				.palette_base = VDP2_CRAM_ADDR(0),
+				.palette_base = _cram_entry(0),
 				.bitmap_base = VDP2_VRAM_ADDR(0, state->cg_vram)
 			};
 
@@ -640,7 +688,8 @@ plane_layer_set(plane_layer_t *layer, const plane_t *planes, uint8_t count, cons
 		} else {
 			_copy16(state->cg_vram, plane->tiles, (uint32_t)plane->tile_count * _tile_bytes(plane));
 			// The supplement's palette bits 6-4 (16 colours) come, in Janus, from the palette base's palette
-			// number: the map's shared bits, as a colour RAM address of that palette number.
+			// number: the map's shared bits, as a colour RAM address of that palette number (in the mode's layout:
+			// Janus reads mode 2's at four bytes an entry, #309).
 			const uint32_t high = _palette_number(plane, PLANE_CELL_PALETTE(plane->map[0])) & _SUPPLEMENT_PALETTE;
 			const vdp2_scrn_cell_format_t format = {
 				.scroll_screen = plane->screen,
@@ -650,7 +699,7 @@ plane_layer_set(plane_layer_t *layer, const plane_t *planes, uint8_t count, cons
 				.aux_mode = VDP2_SCRN_AUX_MODE_0,
 				.plane_size = VDP2_SCRN_PLANE_SIZE_1X1,
 				.cpd_base = VDP2_VRAM_ADDR(0, state->cg_vram),
-				.palette_base = VDP2_CRAM_ADDR(high * 16)
+				.palette_base = _cram_entry(high * _PALETTE_SIZE[PLANE_BANKS_COLOURS_16])
 			};
 			const vdp2_scrn_normal_map_t map = {
 				.plane_a = VDP2_VRAM_ADDR(0, state->pn_vram),
