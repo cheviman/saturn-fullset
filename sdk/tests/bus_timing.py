@@ -89,6 +89,9 @@ CONSOLE = {
 # What the native doesn't model yet, each with why and where it is pending: printed as "known" with its error, not
 # failed, and left out of the flat control.
 KNOWN = {
+	"HWRAM_CACHED_RL": "a cached read costs 1.48 on the console, the memory access and the next fetch sharing the "
+		"cache; the native's pipeline doesn't (#227)",
+	"HWRAM_SWEEP": "a miss costs its fill past a hit, and the hit's 1.48 is #227's (the native's data misses are #116's)",
 	"VDP2_VRAM_ON_RL": "VDP2 VRAM with the display on waits for the slots its cycle patterns give the CPU (#228); "
 		"the native charges the display-off figure",
 	"VDP2_VRAM_ON_WL": "the same (#228); the console's figure is a run's noise around the write buffer",

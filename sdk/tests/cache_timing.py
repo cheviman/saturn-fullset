@@ -11,11 +11,13 @@ Author:       Sebastian Toyos
 
 Why it is built this way (#227): the reference is the console, as bus_timing's (#117). The SH7604 manual says an
 access's states grow when it contends with an instruction fetch (table 2.12's note, p. 32) and gives no rule for how
-much; the native's rule (sh2.cpp, CACHE_CONTENTION_*) gives bus_timing's 1.48, and this disc's spacings are what the
-console decides it with. The formula is the header's (cache_timing_test.h). Each figure is checked within 1% plus a
-tick each way (bus_timing's tolerance); a case with no console figure yet is printed as pending, not failed, until
-the console's run fills CONSOLE. --control flat expects every access to cost 1.00, the native before #227 for a hit:
-every case whose console figure isn't 1.00 must then fail, and the run exits 0 when they all did.
+much. The native charges a hit its 1 state; a rule tried on it (one cycle when a sequential longword fetch that
+hits the cache comes three instructions after an access through it) gave bus_timing's 1.48 and broke X-Men vs.
+Street Fighter's sprite list (docs/decisions.md), so it waits for this disc's spacings, which the console decides it
+with. The formula is the header's (cache_timing_test.h). Each figure is checked within 1% plus a tick each way
+(bus_timing's tolerance); a case with no console figure yet is printed as pending, not failed, until the console's
+run fills CONSOLE. --control flat expects every access to cost 1.00, as the native charges a hit: every case whose
+console figure isn't 1.00 must then fail, and the run exits 0 when they all did.
 
     py sdk/tests/cache_timing.py <repository's build of the sdk> [--emulator native|htmlsaturn|PATH] [--config INI]
         [--bios us|eur|jp|PATH] [--bios-dir DIR] [--keep <folder>] [--control flat]
