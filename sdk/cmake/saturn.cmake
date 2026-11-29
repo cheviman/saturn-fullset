@@ -5,9 +5,9 @@
 #               BUILTIN_ASSETS (bin2o) links them; saturn_add_program(): the same program stopped at
 #               its binary, as build.post.bin.mk stops; both take a program's own specs and linker
 #               script (SH_SPECS); saturn_add_asset(): a source asset the build converts into the program.
-# Version:      0.8.1
+# Version:      0.9.0
 # Created:      17-11-2026
-# Modified:     27-11-2026
+# Modified:     29-11-2026
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -28,11 +28,12 @@
 #   	[LIBRARIES <names>...]            # Janus's optional libraries: tga bcl mic3d fiber menu
 #   	[SPECS <files>...]                # in place of janus.specs and janus-main.specs (#90)
 #   	[LINKER_SCRIPT <file>]            # the program's own linker script (#90)
+#   	[IP_BIN <file>]                   # a ready IP.BIN in place of the one the IP_ fields make (#269)
 #   	[IP_TITLE <text>]                 # default: <name>
 #   	[IP_PRODUCT_ID <id>]              # 1-10 printable ASCII characters; default: JANUS (#167)
 #   	[IP_AREAS JTUBKAEL]               # the region: the area symbols, each once; the codes follow (#39)
 #   	[IP_VERSION V1.000] [IP_RELEASE_DATE 19940101] [IP_PERIPHERALS JAMKST]
-#   	[IP_MASTER_STACK_ADDR 0x06004000] [IP_SLAVE_STACK_ADDR 0x06001E00]   # each stack's top
+#   	[IP_MASTER_STACK_ADDR 0x06004000] [IP_SLAVE_STACK_ADDR 0x06001E00]   # each stack's top; the master's 0x060FFC00 with LIBRARIES sgl (#269)
 #   	[IP_MASTER_STACK_SIZE 0x2200] [IP_SLAVE_STACK_SIZE 0x1000]           # its bytes below the top (#194)
 #   	[IP_1ST_READ_ADDR 0x06004000] [IP_1ST_READ_SIZE 0])
 #
@@ -405,6 +406,12 @@ function(_saturn_program caller name)
 	list(APPEND _specs "-specs=${CMAKE_CURRENT_FUNCTION_LIST_DIR}/janus-stage.specs")
 	if(NOT arg_SPECS)
 		list(APPEND _specs -specs=janus-main.specs)
+		# A program on libsgl starts as SGL's start does, not through Janus's __sys_init, which initializes the
+		# chips and clears VDP1 VRAM, VDP2 VRAM and color RAM before main (#269, sgl-main.specs says why): its
+		# specs replace janus-main.specs' start files. A program with SPECS of its own names its start files.
+		if("sgl" IN_LIST arg_LIBRARIES)
+			list(APPEND _specs -specs=sgl-main.specs)
+		endif()
 	endif()
 	# build.post.bin.mk's SH_SRCS_CXX: .cxx, .cpp, .cc and .C, which CMake compiles as C++ too. MATCHES is
 	# case-sensitive, so .c stays C.
@@ -459,6 +466,11 @@ function(_saturn_program caller name)
 		target_link_libraries(${name} PRIVATE "-l${_lib}")
 		# A bare -l is no file to CMake either (#139): the archive is, so a changed one links again.
 		set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS "${SATURN_JANUS_STAGE}/lib/lib${_lib}.a")
+		# libsgl's start files and specs (#269): inputs of the link CMake can't see, as the stage's own are (#139).
+		if(_lib STREQUAL "sgl" AND NOT arg_SPECS)
+			set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS "${SATURN_JANUS_STAGE}/lib/sgl-crt0.o"
+				"${SATURN_JANUS_STAGE}/lib/sgl-main.specs" "${SATURN_JANUS_STAGE}/lib/ldscripts/sgl-start.x")
+		endif()
 	endforeach()
 
 	# a2. The program's files linked as they are (#89).
@@ -498,7 +510,7 @@ endfunction()
 
 function(saturn_add_disc name)
 	cmake_parse_arguments(PARSE_ARGV 1 arg ""
-		"LINKER_SCRIPT;IP_TITLE;IP_PRODUCT_ID;IP_VERSION;IP_RELEASE_DATE;IP_AREAS;IP_PERIPHERALS;IP_MASTER_STACK_ADDR;IP_SLAVE_STACK_ADDR;IP_MASTER_STACK_SIZE;IP_SLAVE_STACK_SIZE;IP_1ST_READ_ADDR;IP_1ST_READ_SIZE"
+		"LINKER_SCRIPT;IP_BIN;IP_TITLE;IP_PRODUCT_ID;IP_VERSION;IP_RELEASE_DATE;IP_AREAS;IP_PERIPHERALS;IP_MASTER_STACK_ADDR;IP_SLAVE_STACK_ADDR;IP_MASTER_STACK_SIZE;IP_SLAVE_STACK_SIZE;IP_1ST_READ_ADDR;IP_1ST_READ_SIZE"
 		"SOURCES;FILES;FOLDERS;LIBRARIES;BUILTIN_ASSETS;SPECS;AUDIO_TRACKS")
 	if(arg_UNPARSED_ARGUMENTS)
 		message(FATAL_ERROR "saturn_add_disc(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
@@ -512,8 +524,16 @@ function(saturn_add_disc name)
 	set(SATURN_SLAVE_STACK_SIZE 0x1000)
 	# cpu/ubc.h's CPU_UBC_STACK_GUARD_SIZE: the bytes at each stack's end that the stack guard watches.
 	set(SATURN_STACK_GUARD_SIZE 0x100)
+	# A program on libsgl has its master stack at MasterStack, the work area's (#269): 0x060FFC00 in libsgl's
+	# default work area (workarea.c), as SaturnRingLib's defaults give it (spec/sgl/system.md, #260), below
+	# SGL's GBR; its stack guard and cpu_dual_master_stack_get() name it, through the same symbols. A program
+	# that defines its own MasterStack elsewhere says so here too.
+	set(_master_stack 0x06004000)
+	if("sgl" IN_LIST arg_LIBRARIES AND NOT arg_SPECS)
+		set(_master_stack 0x060FFC00)
+	endif()
 	foreach(_pair IN ITEMS "IP_TITLE=${name}" "IP_PRODUCT_ID=JANUS" "IP_VERSION=V1.000" "IP_RELEASE_DATE=19940101"
-			"IP_AREAS=JTUBKAEL" "IP_PERIPHERALS=JAMKST" "IP_MASTER_STACK_ADDR=0x06004000"
+			"IP_AREAS=JTUBKAEL" "IP_PERIPHERALS=JAMKST" "IP_MASTER_STACK_ADDR=${_master_stack}"
 			"IP_SLAVE_STACK_ADDR=0x06001E00" "IP_MASTER_STACK_SIZE=${SATURN_MASTER_STACK_SIZE}"
 			"IP_SLAVE_STACK_SIZE=${SATURN_SLAVE_STACK_SIZE}" "IP_1ST_READ_ADDR=0x06004000" "IP_1ST_READ_SIZE=0")
 		string(FIND "${_pair}" "=" _eq)
@@ -575,31 +595,48 @@ function(saturn_add_disc name)
 	# (docs/decisions.md); in an installed Janus share/janus/ip, where libyaul's own install puts them.
 	# ip.specs and the ip.x it names are the stage's, found through -B as a program's specs are: inputs of the
 	# link CMake can't see, so they are named (#192).
-	set(_ip_link_files "${SATURN_JANUS_STAGE}/lib/ip.specs" "${SATURN_JANUS_STAGE}/lib/ldscripts/ip.x")
-	add_custom_command(OUTPUT "${_ip_dir}/IP.BIN"
-		COMMAND "${CMAKE_COMMAND}" -E make_directory "${_ip_dir}"
-		COMMAND "${CMAKE_COMMAND}"
-			"-DIP_SX_IN=${SATURN_IP_SX}"
-			"-DIP_SX_OUT=${_ip_dir}/ip.sx"
-			"-DFIRST_READ_BINARY=${_bin}"
-			"-DIP_PRODUCT_ID=${arg_IP_PRODUCT_ID}"
-			"-DIP_VERSION=${arg_IP_VERSION}"
-			"-DIP_RELEASE_DATE=${arg_IP_RELEASE_DATE}"
-			"-DIP_AREAS=${arg_IP_AREAS}"
-			"-DIP_PERIPHERALS=${arg_IP_PERIPHERALS}"
-			"-DIP_TITLE=${arg_IP_TITLE}"
-			"-DIP_MASTER_STACK_ADDR=${arg_IP_MASTER_STACK_ADDR}"
-			"-DIP_SLAVE_STACK_ADDR=${arg_IP_SLAVE_STACK_ADDR}"
-			"-DIP_1ST_READ_ADDR=${arg_IP_1ST_READ_ADDR}"
-			"-DIP_1ST_READ_SIZE=${arg_IP_1ST_READ_SIZE}"
-			-P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/saturn_make_ip.cmake"
-		COMMAND "${SATURN_AS}" --fatal-warnings "-I${SATURN_IP_DIR}" -o "${_ip_dir}/ip.o" "${_ip_dir}/ip.sx"
-		COMMAND "${CMAKE_C_COMPILER}" -nostdlib -m2 -mb -nostartfiles "-B${SATURN_JANUS_STAGE}/lib" -specs=ip.specs
-			"-Wl,-Map,${_ip_dir}/IP.BIN.map" "${_ip_dir}/ip.o" -o "${_ip_dir}/IP.BIN"
-		DEPENDS "${_bin}" "${SATURN_IP_SX}" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/saturn_make_ip.cmake"
-			${_ip_link_files}
-		COMMENT "IP.BIN of ${name}"
-		VERBATIM)
+	# IP_BIN (#269): a ready IP.BIN in place of this one, copied as it is, for a disc meant to boot as another
+	# does: the BIOS's boot follows the IP (spec/sgl/system.md, #260: the reference's discs of the SGL face boot
+	# with SaturnRingLib's). The stacks' symbols still come from IP_MASTER_STACK_ADDR and the rest, above; the
+	# other IP_ arguments go unused. Its first read address has to be where the program is (IP_1ST_READ_ADDR).
+	if(arg_IP_BIN)
+		get_filename_component(_ip_bin "${arg_IP_BIN}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+		if(NOT EXISTS "${_ip_bin}" OR IS_DIRECTORY "${_ip_bin}")
+			message(FATAL_ERROR "saturn_add_disc(${name}): IP_BIN: no file ${_ip_bin}")
+		endif()
+		add_custom_command(OUTPUT "${_ip_dir}/IP.BIN"
+			COMMAND "${CMAKE_COMMAND}" -E make_directory "${_ip_dir}"
+			COMMAND "${CMAKE_COMMAND}" -E copy "${_ip_bin}" "${_ip_dir}/IP.BIN"
+			DEPENDS "${_ip_bin}"
+			COMMENT "IP.BIN of ${name} (IP_BIN)"
+			VERBATIM)
+	else()
+		set(_ip_link_files "${SATURN_JANUS_STAGE}/lib/ip.specs" "${SATURN_JANUS_STAGE}/lib/ldscripts/ip.x")
+		add_custom_command(OUTPUT "${_ip_dir}/IP.BIN"
+			COMMAND "${CMAKE_COMMAND}" -E make_directory "${_ip_dir}"
+			COMMAND "${CMAKE_COMMAND}"
+				"-DIP_SX_IN=${SATURN_IP_SX}"
+				"-DIP_SX_OUT=${_ip_dir}/ip.sx"
+				"-DFIRST_READ_BINARY=${_bin}"
+				"-DIP_PRODUCT_ID=${arg_IP_PRODUCT_ID}"
+				"-DIP_VERSION=${arg_IP_VERSION}"
+				"-DIP_RELEASE_DATE=${arg_IP_RELEASE_DATE}"
+				"-DIP_AREAS=${arg_IP_AREAS}"
+				"-DIP_PERIPHERALS=${arg_IP_PERIPHERALS}"
+				"-DIP_TITLE=${arg_IP_TITLE}"
+				"-DIP_MASTER_STACK_ADDR=${arg_IP_MASTER_STACK_ADDR}"
+				"-DIP_SLAVE_STACK_ADDR=${arg_IP_SLAVE_STACK_ADDR}"
+				"-DIP_1ST_READ_ADDR=${arg_IP_1ST_READ_ADDR}"
+				"-DIP_1ST_READ_SIZE=${arg_IP_1ST_READ_SIZE}"
+				-P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/saturn_make_ip.cmake"
+			COMMAND "${SATURN_AS}" --fatal-warnings "-I${SATURN_IP_DIR}" -o "${_ip_dir}/ip.o" "${_ip_dir}/ip.sx"
+			COMMAND "${CMAKE_C_COMPILER}" -nostdlib -m2 -mb -nostartfiles "-B${SATURN_JANUS_STAGE}/lib" -specs=ip.specs
+				"-Wl,-Map,${_ip_dir}/IP.BIN.map" "${_ip_dir}/ip.o" -o "${_ip_dir}/IP.BIN"
+			DEPENDS "${_bin}" "${SATURN_IP_SX}" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/saturn_make_ip.cmake"
+				${_ip_link_files}
+			COMMENT "IP.BIN of ${name}"
+			VERBATIM)
+	endif()
 
 	# d. The disc's root (build.post.iso-cue.mk): the binary as A.BIN, the program's files, and ABS.TXT,
 	# BIB.TXT and CPY.TXT holding "empty" when the program brings none (the PVD names them). Any name goes:

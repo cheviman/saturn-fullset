@@ -1,9 +1,9 @@
 <!--
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, where its parts come from, how it is checked
-	Version:      0.1.0
+	Version:      0.2.0
 	Created:      28-11-2026
-	Modified:     28-11-2026
+	Modified:     29-11-2026
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -23,7 +23,26 @@ hardware manuals and Janus, never from Sega's material.
 | `macro_check.cpp` | which field each accessor names and what the computed macros give, asserted at compile time | by hand, from `interface.json`'s sentences |
 
 A program asks for it as `LIBRARIES sgl` (`saturn_add_disc`), which adds `include/sgl/` to its include
-path.
+path and gives it libsgl's start in place of Janus's.
+
+## The start (#269)
+
+A program on libsgl starts as one linked with SGL does (`spec/sgl/system.md`, "What SGL's start does before
+main", #260), not through Janus's `__sys_init`, which initializes the chips and clears VDP1 VRAM, both frame
+buffers, VDP2 VRAM and color RAM before `main`: SGL keeps what the BIOS left there.
+
+| | what |
+|---|---|
+| `common/sgl-crt0.sx` | the program's first instruction, in place of `janus-crt0.o`: the stack at `MasterStack`, every interrupt masked |
+| `start.c` | the BSS zeroed, the master's thread-local block where SGL's GBR points (0x060FFC00), the heap up to `TransList`, the constructors; no chip register |
+| `sgl_start.sx` | SGL's start, in its section `SLSTART`: R15 `MasterStack`, SR 00F0, GBR 060FFC00, then `main` |
+| `workarea.c` | the work area of a program that defines none: SaturnRingLib's defaults as system.md measured them, in the program's BSS |
+| `common/specs/sgl-main.specs`, `common/ldscripts/sgl-start.x` | the start files `saturn_add_disc` gives a program with `LIBRARIES sgl`, and the link's check that the thread-local block fits above GBR |
+
+`slInitSystem` then starts the Janus pieces libsgl uses (the CPU and the slave, the SCU, the V-blank
+handlers that commit the VDP2 shadow), without Janus's VDP init. A disc meant to give the reference's frames
+boots with the reference's IP (`saturn_add_disc`'s `IP_BIN`; `sdk/tests/sgl_system`'s `SGL_SYSTEM_IP_BIN`):
+the BIOS's boot, and what it leaves, follow the IP (#260).
 
 ## Checking it
 
@@ -35,7 +54,7 @@ checks that the headers are what `gen_interface.py` writes, the two checks above
 and from C++, and every SaturnRingLib sample compiled (not linked) against them. How to check SaturnRingLib
 out without Sega's `modules/sgl` is in the script's header.
 
-## Where it stands (28-11-2026)
+## Where it stands (29-11-2026)
 
 - The interface: 188 functions, 97 types, 144 constants, 43 macros, 24 variables, as `interface.json` has
   them. SaturnRingLib's 38 samples compile against it; the 39th needs its own pre-build step.
@@ -55,8 +74,10 @@ out without Sega's `modules/sgl` is in the script's header.
     `gen_base_state.py` writes the base state from system.md (#255); `py sdk/tests/sgl_system.py <reference>`
     dumps `sdk/tests/sgl_system`'s four discs (TV_320x224, 320x240, 320x256, 704x480) at frame 1200 and finds
     every VDP2 register, VDP1 table, grey ramp, color RAM word and VDP2 VRAM region slInitSystem writes equal to
-    system.md's. What isn't equal yet is the program's start: Janus's clears what SGL keeps from the BIOS, and
-    SGL's own 19552 bytes of VDP2 VRAM data are zero here (#269, the judge's first verdict on #18).
+    system.md's, and, with libsgl's start (#269), what the BIOS left kept everywhere else: m224's whole VDP1 VRAM
+    hashes as system.md gives it, even on Janus's IP. Color RAM's BIOS bytes follow the IP (#260): with Janus's
+    they are not the reference's, and `--ip-bin` boots the discs with the reference's to check them. SGL's own
+    19552 bytes of VDP2 VRAM data are still zero here (#255 gives them by hash only).
     `slCheckIntBackSet`, `slIntFunction`, `slSlaveFunc`, `SYS_CheckTrack` and `SYS_Exit` are not there: system.md
     has no record of them.
   - **scroll** (`scroll.c`): 17 of its 62 functions so far, each checked against its records by `py

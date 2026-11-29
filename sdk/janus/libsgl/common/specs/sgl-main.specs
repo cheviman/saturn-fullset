@@ -1,0 +1,16 @@
+# Name:         sgl-main.specs
+# Description:  A libsgl program's start files (#269): libsgl's start in place of Janus's, after janus-main.specs
+# Version:      0.1.0
+# Created:      28-11-2026
+# Modified:     28-11-2026
+# Author:       Sebastian Toyos
+#
+# saturn_add_disc and saturn_add_program put it after janus-main.specs when LIBRARIES names sgl: a startfile
+# spec here replaces janus-main.specs' and leaves its endfile and lib. sgl-crt0 in place of janus-crt0, and no
+# init: Janus's __sys_init initializes the chips and clears VDP1 VRAM, VDP2 VRAM and color RAM before main, and
+# SGL's start touches no chip register (spec/sgl/system.md, #260). libsgl.a's start.c and sgl_start.sx do what
+# runs before main instead; GCC's crti and crtbegin stay, for _init and _fini (#48). sgl-start.x is a link
+# script given as an input file, which ld adds to janus.x: its check that the master's thread-local block fits
+# where start.c puts it.
+*startfile:
+sgl-crt0%O%s crti%O%s crtbegin%O%s ldscripts/sgl-start.x%s

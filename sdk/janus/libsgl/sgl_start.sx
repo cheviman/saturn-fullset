@@ -1,0 +1,64 @@
+/*
+ *    Name:         sgl_start.sx
+ *    Description:  SGL's start (#269): R15, SR and GBR as spec/sgl/system.md gives them at main, then main
+ *    Version:      0.1.0
+ *    Created:      28-11-2026
+ *    Modified:     28-11-2026
+ *    Author:       Sebastian Toyos
+ *
+ *    system.md, "What SGL's start does before main" (#260): R15 from the BIOS's stack to MasterStack (060FFC00
+ *    with SaturnRingLib's defaults); SR from 0001 to 00F0, every interrupt masked; GBR to 060FFC00; VBR left at
+ *    06000000; no chip register touched and none of the 17 places checked cleared. That is all this does.
+ *
+ *    It is in a section of its own, SLSTART, the section SGL's start has (system.md, the link's sections), so a
+ *    link script that names it (SaturnRingLib's, #82) finds it there; janus.x doesn't name it and ld places it
+ *    beside .text. start.c comes here once the BSS, the runtime and the constructors are done, as SaturnRingLib's
+ *    start file calls SGL's start once its own are.
+ *
+ *    //? How SGL's start reaches main (a jump or a call) and what a return from main does are not measured
+ *    (system.md): main is called, and its value goes to exit, as Janus's start does (init.c).
+ */
+
+/* GBR at main (system.md): also start.c's SGL_START_GBR, where the master's thread-local block is. */
+#define SGL_START_GBR		0x060FFC00
+
+/* SR at main: I3 to I0 set (bits 7 to 4), M, Q, S and T clear (system.md: 000000F0). mov #imm sign-extends its
+ * byte, so 0xF0 alone would give FFFFFFF0, which sets M and Q too: extu.b keeps the low byte. */
+#define SGL_START_SR		0xF0
+
+.section SLSTART, "ax"
+.align 2
+
+.global ___sgl_start
+.type ___sgl_start, @function
+
+___sgl_start:
+        mov.l .Lmaster_stack, r0
+        mov.l @r0, r15                  ! R15: MasterStack, the work area's value
+        mov #SGL_START_SR, r0
+        extu.b r0, r0
+        ldc r0, sr                      ! SR: every interrupt masked
+        mov.l .Lgbr, r0
+        ldc r0, gbr                     ! GBR: where start.c put the master's thread-local block
+        mov.l .Lmain, r0
+        jsr @r0
+        nop
+        mov.l .Lexit, r1
+        jmp @r1                         ! exit(main's value): no return
+        mov r0, r4
+
+.size ___sgl_start, . - ___sgl_start
+
+.align 2
+
+.Lmaster_stack:
+.long _MasterStack
+
+.Lgbr:
+.long SGL_START_GBR
+
+.Lmain:
+.long _main
+
+.Lexit:
+.long _exit

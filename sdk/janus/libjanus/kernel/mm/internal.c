@@ -23,9 +23,11 @@
 
 #define TLSF_POOL_USER_START    ((uint32_t)&__end)
 #define TLSF_POOL_USER_END      (HWRAM(HWRAM_SIZE))
-#define TLSF_POOL_USER_SIZE     (TLSF_POOL_USER_END - TLSF_POOL_USER_START)
 
 static uint8_t _private_pool[TLSF_POOL_PRIVATE_SIZE];
+
+/* The user pool's end, for __mm_stats_walk: the end of high work RAM unless __mm_init_heap_end said another (#269) */
+static uint32_t _user_pool_end = TLSF_POOL_USER_END;
 
 static tlsf_t _tlsf_handles[TLSF_HANDLE_COUNT];
 
@@ -38,8 +40,10 @@ static void _default_stats_walker(const mm_stats_walk_entry_t *walk_entry);
 
 static void _tlsf_walker(void *ptr, size_t size, int used, void *user);
 
-void
-__mm_init(void)
+/* The heap from the end of the program to user_end: the end of high work RAM for Janus's start, lower for a
+ * start that keeps memory above the heap for itself (libsgl's, #269: SGL's system area, from TransList up) */
+static inline __always_inline void
+_mm_init(uint32_t user_end __unused)
 {
     master_state()->tlsf_handles = &_tlsf_handles[0];
 
@@ -48,10 +52,24 @@ __mm_init(void)
 
 #if defined(MALLOC_IMPL_TLSF)
     master_state()->tlsf_handles[TLSF_HANDLE_USER] =
-      tlsf_pool_create((void *)TLSF_POOL_USER_START, TLSF_POOL_USER_SIZE);
+      tlsf_pool_create((void *)TLSF_POOL_USER_START, user_end - TLSF_POOL_USER_START);
 #else
     master_state()->tlsf_handles[TLSF_HANDLE_USER] = NULL;
 #endif /* MALLOC_IMPL_TLSF */
+}
+
+void
+__mm_init(void)
+{
+    _mm_init(TLSF_POOL_USER_END);
+}
+
+void
+__mm_init_heap_end(void *end)
+{
+    _user_pool_end = (uint32_t)end;
+
+    _mm_init(_user_pool_end);
 }
 
 void *
@@ -136,7 +154,7 @@ __mm_stats_walk(mm_stats_walker_t walker __unused, void *work __unused) /* Keep 
 
     _current_entry.pool_type = MM_STATS_TYPE_USER;
     _current_entry.pool_address = TLSF_POOL_USER_START;
-    _current_entry.pool_size = TLSF_POOL_USER_SIZE;
+    _current_entry.pool_size = _user_pool_end - TLSF_POOL_USER_START;
 
     _stats_walker(handle, walker, work);
 #endif /* MALLOC_IMPL_TLSF */

@@ -1,10 +1,25 @@
 # -*- mode: makefile -*-
 
+# libsgl's start (#269): sgl-crt0 is the program's first instruction, in place of janus-crt0 (sgl-main.specs),
+# start.c and sgl_start.sx are what runs from there to main, and workarea.c is the work area of a program that
+# defines none.
+SUPPORT_SRCS:= \
+	common/sgl-crt0.sx
+
+SPECS:= \
+	common/specs/sgl-main.specs
+
+LDSCRIPTS:= \
+	common/ldscripts/sgl-start.x
+
 LIB_SRCS:= \
 	interface_check.c \
 	math.c \
 	scroll.c \
-	system.c
+	sgl_start.sx \
+	start.c \
+	system.c \
+	workarea.c
 
 INSTALL_HEADER_FILES:= \
 	./include/:sgl.h:./sgl/ \

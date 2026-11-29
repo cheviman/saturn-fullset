@@ -2,18 +2,19 @@
  *    Name:         system.c
  *    Description:  SGL's system module (#18): slInitSystem's base state, the frame and slSynch, the display on
  *                  and off, the DMA copies, from spec/sgl/system.md
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      28-11-2026
- *    Modified:     28-11-2026
+ *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The base state is base_state.inc, written by gen_base_state.py from system.md's "The state slInitSystem
  *    and the frames leave" (#255). What it leaves open is //? at its place.
  *
- *    //? Two parts of the base state are not slInitSystem's to give (#260): what the BIOS left in VDP1 VRAM
- *    and color RAM, which SGL keeps and Janus's start clears before main (vdp_init.c), and SGL's own 19552
- *    bytes of character data in VDP2 VRAM, which system.md gives only as places, sizes and hashes: libsgl leaves
- *    those regions zero.
+ *    What the BIOS left in VDP1 VRAM and color RAM is part of the base state, and slInitSystem keeps it: a
+ *    libsgl program starts through libsgl's start (start.c, #269), which clears none of it, and slInitSystem
+ *    starts the Janus pieces it uses without Janus's VDP init. //? SGL's own 19552 bytes of character data in
+ *    VDP2 VRAM are not slInitSystem's to give: system.md gives them only as places, sizes and hashes, and libsgl
+ *    leaves those regions zero.
  */
 
 #include <stddef.h>
@@ -21,7 +22,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <cpu/cache.h>
 #include <cpu/dmac.h>
+#include <cpu/intc.h>
 #include <scu/dma.h>
 #include <smpc/smc.h>
 #include <vdp.h>
@@ -30,6 +33,15 @@
 #include "sgl_internal.h"
 
 #include "base_state.inc"
+
+/* Janus's start's pieces (kernel/sys/init.c), which slInitSystem starts for a libsgl program (#269). */
+extern void __cpu_init(void);
+extern void __scu_init(void);
+extern void __smpc_init(void);
+extern void __vdp_sync_init(void);
+
+/* Whether slInitSystem has started them. */
+static bool _sgl_janus_started;
 
 sgl_system_t _sgl_system;
 
@@ -313,9 +325,26 @@ slInitSystem(uint16_t tv, TEXTURE *textures, int8_t frames)
 	_sgl_matrix_level = SGL_MATRIX_START_LEVEL;
 	_sgl_matrix_unit(SGL_CURRENT_MATRIX);
 
-	/* RESENAB, the first SMPC command slInitSystem sends (system.md). //? Its SSHOFF and SSHON, which restart the
-	 * slave on SGL's own code, are left to the slave's functions: Janus's slave is already running (#238). */
+	/* RESENAB, the first SMPC command slInitSystem sends (system.md). */
 	smpc_smc_resenab_call();
+
+	/* Janus's pieces libsgl uses, which a libsgl program's start leaves for here (start.c, #269): the CPU's
+	 * exception handlers, DMA controller, timers and serial port, and the slave started (cpu_dual_comm_mode_set),
+	 * whose SSHOFF and SSHON are the two SMPC commands slInitSystem sends after RESENAB (system.md); the SCU's
+	 * interrupts masked and its DMA set up; the V-blank handlers, which commit Janus's shadow of VDP2's registers
+	 * and run libsgl's callbacks below. Not __vdp_init: it clears VDP1 VRAM, both frame buffers, VDP2 VRAM and
+	 * color RAM, which SGL keeps as the BIOS left them (system.md, #255). //? So Janus's VDP1 state (its
+	 * environment, VRAM partitions) and VDP2's VRAM control and display size stay unset: libsgl calls none of
+	 * the functions that read them. //? The slave starts on Janus's entry (#238), not on SGL's code. */
+	if (!_sgl_janus_started) {
+		/* Once: a second call would start the slave again and drop the V-blank callbacks Janus holds. //? What
+		 * a second slInitSystem does is not measured (system.md). */
+		__cpu_init();
+		__scu_init();
+		__smpc_init();
+		__vdp_sync_init();
+		_sgl_janus_started = true;
+	}
 
 	_sgl_base_state(tv);
 
@@ -326,6 +355,12 @@ slInitSystem(uint16_t tv, TEXTURE *textures, int8_t frames)
 
 	vdp_sync_vblank_in_set(_sgl_vblank_in, NULL);
 	vdp_sync_vblank_out_set(_sgl_vblank_out, NULL);
+
+	/* main starts with every interrupt masked (sgl_start.sx) and slInitSystem takes V-blank-ins inside (system.md:
+	 * 5 of them): unmasked once the handlers are set, as Janus's start unmasks them before main (init.c). //? The
+	 * level SGL leaves in SR is not measured: 0, Janus's. */
+	cpu_cache_purge();
+	cpu_intc_mask_set(0);
 }
 
 void

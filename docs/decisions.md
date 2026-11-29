@@ -2605,6 +2605,35 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   camera looking at the origin again (223.6 away), the 26 mic3d commands of the SDK README pass on the native
   emulator; libyaul's code with that target fails `mic3d_f1` (50 failed checks), the control.
 
+- **A program on libsgl starts through libsgl's start, not Janus's** (29-11-2026, #269). `spec/sgl/system.md`
+  (#260): SGL's start sets R15 to `MasterStack`, SR to 00F0 and GBR to 060FFC00, leaves VBR, clears nothing and
+  touches no chip register before `main`; `slInitSystem` does the rest, and the base state keeps what the BIOS
+  left in VDP1 VRAM and color RAM (#255). Janus's `__sys_init` initializes VDP1 and VDP2 before `main` and clears
+  VDP1 VRAM, both frame buffers, VDP2 VRAM and color RAM. So `LIBRARIES sgl` links `sgl-main.specs`, whose start
+  files replace `janus-crt0` and `init`: `sgl-crt0.sx` (R15 `MasterStack`, interrupts masked), libsgl's `start.c`
+  (BSS, the master's thread-local block, the heap, the constructors) and `sgl_start.sx` (SGL's start, section
+  `SLSTART`), then `main`; `slInitSystem` starts `__cpu_init` (and the slave), `__scu_init`, `__smpc_init` and
+  `__vdp_sync_init`, never `__vdp_init`. Choices the spec leaves open, each a `//?` at its place: the master's
+  thread-local block is where GBR points (0x060FFC00 + the TCB offset, `sgl-start.x` checking at link time that
+  it ends inside work RAM), since picolibc's state is at GBR and SGL's GBR is 060FFC00; GBR is that fixed value,
+  not `MasterStack`'s (equal with SaturnRingLib's defaults); the heap ends at `TransList` (0x060FB800, the
+  system area's start) through libjanus's new `__mm_init_heap_end`, since Janus's runs to the end of work RAM over
+  the stack; the start masks interrupts from its first instruction, where SaturnRingLib's start file runs with
+  the BIOS's SR, because it sets GBR before the constructors; `slInitSystem` unmasks them (SR 0) once its handlers
+  are set. A program that defines no work area gets `workarea.c`'s, SaturnRingLib's defaults as system.md
+  measured them; its buffers are only linked when something reads them (`--gc-sections`), and nothing does yet.
+  And `saturn_add_disc`'s `IP_BIN` boots a disc with a ready IP.BIN, since the BIOS's boot follows the IP (#260).
+  Measured on the native emulator (`py sdk/tests/sgl_system.py`, BIOS 1.01a (U), frame 1200, Janus's IP): a disc
+  with no start file (`pre.sx`) and the test's program stopped at `main` hold the same VDP1 VRAM, VDP2 VRAM, color
+  RAM and sound RAM, 283896 non-zero bytes of VDP1 VRAM among them; the four modes keep those bytes wherever
+  `slInitSystem` doesn't write, and m224's whole VDP1 VRAM hashes as system.md's reference (3512b392...). The
+  control, the same test on the start before this change: VDP1 VRAM (283895 bytes), VDP2 VRAM (73147) and color
+  RAM (3292) differ from the BIOS's at `main`, one non-zero byte of VDP1 VRAM is left, m224's hash is another;
+  its sound RAM is the BIOS's too, so the sound RAM the judge's first verdict found different (#18) is the IP's,
+  not the start's. Color RAM's BIOS bytes follow the IP (#260: 956 bytes): with Janus's IP its hash is not
+  system.md's, and the check that it is takes the reference's IP.BIN (`--ip-bin`), which the implementation side
+  doesn't have. The 19552 bytes of SGL's own VDP2 VRAM data stay zero (#255 gives them by hash only).
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

@@ -46,6 +46,8 @@ typedef void (*free_func_t)(void *p);
 void __reset(void);
 
 void __mm_init(void);
+/* __mm_init with the heap ending at end, not at the end of high work RAM (libsgl's start, #269) */
+void __mm_init_heap_end(void *end);
 
 void *__malloc(size_t n);
 void *__realloc(void *p, size_t n);

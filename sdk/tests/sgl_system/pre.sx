@@ -1,0 +1,35 @@
+/*
+ *    Name:         pre.sx
+ *    Description:  What the BIOS leaves when a program starts (#269): a program with no start file, no Janus and
+ *                  no libsgl, that masks the interrupts and stops
+ *    Version:      0.1.0
+ *    Created:      28-11-2026
+ *    Modified:     28-11-2026
+ *    Author:       Sebastian Toyos
+ *
+ *    sgl_system.py's control for what a start clears: its dump at frame 1200 is the chips' memory as the BIOS
+ *    left it at the program's first instruction, whatever Janus's or libsgl's start do, so the modes' dumps are
+ *    compared with it everywhere slInitSystem doesn't write (spec/sgl/system.md: the rest of VDP1 VRAM and of
+ *    color RAM is what the BIOS left). It is system.md's run pre224 without SGL's start in front.
+ *
+ *    The interrupts are masked first (SR 00F0, as SGL's start leaves it at main), so the BIOS's handlers change
+ *    nothing after the program has started. extu.b: mov #imm sign-extends 0xF0 to FFFFFFF0, which sets M and Q.
+ */
+
+#define PRE_SR		0xF0
+
+.text
+.align 2
+
+.global _start
+.type _start, @function
+
+_start:
+        mov #PRE_SR, r0
+        extu.b r0, r0
+        ldc r0, sr
+1:
+        bra 1b
+        nop
+
+.size _start, . - _start
