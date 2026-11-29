@@ -1013,7 +1013,10 @@ are picolibc's, over libjanus's `open`, `read`, `lseek` and `close`, which find 
 it). `saturn_add_disc(... FOLDERS <folder>...)` puts each folder in the disc's root under its own name with all it
 holds, and `FILES` puts files there; any name goes: satdisc gives the BIOS's ISO 9660 tree an 8.3 name for each
 and keeps the names as they are in a Joliet tree, which is where `fopen` looks, so a program opens
-`"<folder>/<path>"` exactly as the build's folder names it (case included). Read only: a mode that writes
+`"<folder>/<path>"` exactly as the build's folder names it (case included). `ISO9660_FULL_NAMES` gives the BIOS's
+tree full ISO 9660 names instead of 8.3 ones (up to 31 characters with the '.', as SaturnRingLib's discs have
+them, #248): what a program that reads that tree itself (GFS) sees; `fopen` still finds the Joliet names. What the
+console makes of them isn't measured yet (`docs/decisions.md`). Read only: a mode that writes
 (`"w"`, `"a"`, `"r+"`) gives `NULL` with `errno` `EROFS`; a missing file `ENOENT`, a folder `EISDIR`, a file in
 the middle of a path `ENOTDIR`, and a ninth file open at once `EMFILE` (`FILE_OPEN_MAX`, `libc/sys/file.c`). The
 check, [`tests/file`](tests/file): the program opens and reads files of [`tests/file/data`](tests/file/data) (lower
@@ -1023,6 +1026,16 @@ long file changed, and only the check that reads it must fail.
 
 ```
 python3 sdk/tests/file.py build/sdk
+```
+
+The check of full names, [`tests/long_names`](tests/long_names): a disc with `ISO9660_FULL_NAMES` and the data folder
+of SaturnRingLib's sample "VDP2 - RBG0 Rotation Parameters" by its names, whose program lists the folder through
+the primary volume with libjanus's `cdfs_filelist` (each record with the file it points at), finds there the names
+the sample opens through GFS and opens every file with `fopen`; the control is the same program on a Level 1 disc,
+where the long names are the 8.3 ones (#248):
+
+```
+python3 sdk/tests/long_names.py build/sdk
 ```
 
 ### Memory zones
@@ -1258,7 +1271,9 @@ The check of the CD file system's primary volume descriptor, built the same way:
 libjanus builds it, reads a disc the test serves through its `sector_read` and must stop on its assert when
 the identifier is not "CD001", which libyaul's never did (#187). Not a disc image: one with the identifier
 altered doesn't start, since the CD block reads the same five bytes and the BIOS stops at its CD player
-([`tests/cdfs/cdfs_test.c`](tests/cdfs/cdfs_test.c)). `LIBJANUS` points it at another copy of libjanus:
+([`tests/cdfs/cdfs_test.c`](tests/cdfs/cdfs_test.c)). The same test lists a directory of the longest full ISO
+9660 names and a whole 8.3 name, each with its own sector and size, and one whose last record ends on the sector's
+last byte (#248). `LIBJANUS` points it at another copy of libjanus, `CDFS_DIR` at another copy of `cdfs.c`:
 
 ```
 cmake -S sdk/tests/cdfs -B build/cdfs

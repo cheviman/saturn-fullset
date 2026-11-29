@@ -1679,6 +1679,56 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   images caught (lookups through both trees, a directory of more than a sector, a non-ASCII name, the errors).
   Checked by `sdk/tests/file.py` on the native emulator, and by cJSON's `parse_examples` and `json_patch_tests`
   (`sdk/tests/cjson.py`), which read their inputs with `fopen`.
+- **Full ISO 9660 names in the primary volume are a switch of satdisc, `--full-names` (`saturn_add_disc(...
+  ISO9660_FULL_NAMES)`); Level 1 stays the default** (29-11-2026, #248). SaturnRingLib makes its discs with
+  `xorrisofs -full-iso9660-filenames` (`saturnringlib/shared.mk`, 796552f), and the one of its 39 samples our Level 1
+  stopped is "VDP2 - RBG0 Rotation Parameters": `testgrass.aseprite` and `testgrass2.aseprite` are both
+  `TESTGRAS.ASE`. Chosen over leaving SaturnRingLib's discs to its own tool: the witnesses of #82 are judged on
+  discs our tools make on the three platforms, and xorriso is not part of our toolchain on Windows; the switch is
+  a few lines and changes nothing for a disc that doesn't ask for it.
+  - **What the samples need from it, measured on SaturnRingLib 796552f:** of the 28 samples with a data folder, only
+    that one has a name that Level 1 and full names write differently (its three `.aseprite` files), and every
+    file name the samples' code passes as a literal (`Samples/*/src`, 43 of them, `GROUND.BIN`, `COVEROFF.TGA`...)
+    is already 8.3 in capitals: no sample opens a long name. What the switch gives RBG0 Parameters is a disc that
+    builds, with the primary tree xorrisofs gives it; `GROUND.BIN` and `CLOUDS.BIN`, the names its code opens, are
+    the same in both.
+  - **The rule, measured on xorriso 1.5.6** (names of 1 to 36 characters with extensions of 0 to 36, through our
+    reader of the primary tree): the d-characters of Level 1 (#195: capitals, `_` for any other byte); a file's
+    name and extension 30 characters together (ECMA-119 7.5.1), 31 with the `.`, the extension cut first but not
+    below 3 (one of 3 or fewer stays whole) and then the name (`overworld_tileset_grass.aseprite` is
+    `OVERWORLD_TILESET_GRASS.ASEPRIT`, `x` with an extension of 36 keeps 29 of it); a folder cut to 30, as xorriso
+    does, though ECMA-119 7.6.3 allows 31, so the tree is the one SaturnRingLib's tool makes. Two differences are
+    kept on purpose: a `.` in a folder's name, which xorriso keeps though it isn't a d-character, is `_`; and two
+    names that become one are refused, naming both, where xorriso puts digits in their last characters (a name no
+    program knows), as #195 refuses them in Level 1. The Joliet tree is written as before, so `fopen` finds the
+    build's names. A tree of 8.3 names is the same image with the switch and without it.
+  - **GFS holds 12 bytes of a name:** `GfsDirName` is `{ CdcFile dirrec; int8_t fname[12]; }` in
+    `spec/sgl/interface.json`, so a primary name longer than 12 characters can't be in GFS's directory table whole.
+    `//?` What `GFS_NameToId` does with one (cut, skipped, matched by its first 12) is not measured:
+    `spec/sgl/cd.md` has no disc probe yet. The switch puts the long names on the disc; whether a program finds
+    them through GFS is the spec side's measurement, and no SaturnRingLib sample asks for it.
+  - `//?` **The console:** the BIOS reads the primary volume to boot the root's first file (A.BIN, #195); a disc
+    whose directories hold records longer than Level 1's (identifiers up to 33 bytes) is not measured on it. The
+    disc `long_names` (`sdk/tests/long_names`) is built for a SAROO run: pending.
+  - **Janus's readers:** `cdfs_path_find` (`fopen`'s, #195) already took names of up to 255 bytes. libyaul's
+    `cdfs_filelist` held 11 characters (`ISO_FILENAME_MAX_LENGTH`): a whole 8.3 name such as `COVEROFF.TGA` wrote
+    its terminator past `name[]` (on the SH-2, big-endian, into the high byte of `starting_fad`, which a FAD below
+    0x01000000 already has at 0), and a full name wrote its bytes over the entry's sector and size and past the
+    entry. It holds 31 now (`cdfs_filelist_entry_t` is 48 bytes, it was 28), and a longer name, off the standard, is
+    cut. The same walk left out a record that ends on its sector's last byte (`>=` where `>` is the test), which
+    satdisc lays out whenever a record fits exactly, and the walk's default sector buffer was not aligned for the
+    CD block's transfer (cdfs_path.c's was, since #195). Checked by `sdk/tests/cdfs` (host, Windows and Linux:
+    HEAD's `cdfs.c` fails 6 of its 13 checks, the long names and the exact fill) and by `sdk/tests/long_names.py`
+    on the native, whose program lists the data folder through the primary volume, reads each record's file, finds
+    `GROUND.BIN` and `CLOUDS.BIN` and opens every file with `fopen`: with HEAD's `cdfs.c` neither disc printed a line
+    (the unaligned buffer: with it aligned and nothing else, the Level 1 disc passed and the full names one still
+    printed nothing); with all three fixed both pass, and the Level 1 control lists `OVERWORL.ASE` and `TESTGRAS.ASE`
+    where the full names disc lists `OVERWORLD_TILESET_GRASS.ASEPRIT` and `TESTGRASS.ASEPRITE`.
+  - **Nothing else changed:** the 231 discs of the SDK's build, each disc folder through HEAD's satdisc and the new
+    one with the same `SOURCE_DATE_EPOCH`, gave the same image byte for byte, and their 231 A.BIN came out the same
+    after libjanus was rebuilt with the reader's fixes (no program of the SDK links `cdfs.c`). The long_names discs'
+    A.BIN and images are the same built on Windows and on Linux, but for ABS.TXT, BIB.TXT and CPY.TXT, which
+    `saturn_add_disc` writes with `file(WRITE)` and so with CR LF on Windows, on every disc (#320).
 - **Janus plays the disc's audio tracks through the CD block, and the SCSP lets them through by its EFSDL and
   EFPAN** (23-11-2026, #108). `cd-block.h`: `cd_block_cdda_play(first, last, repeat)`, `cd_block_cdda_pause()`,
   `cd_block_cdda_stop()` (`cd-block_cdda.c`); `scsp.h`: `scsp_sound_cdda_level_set(channel, level, pan)`.
