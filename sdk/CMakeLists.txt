@@ -3,7 +3,7 @@
 #               the test discs, and the install that projects outside the repository build against.
 # Version:      0.1.0
 # Created:      17-11-2026
-# Modified:     23-11-2026
+# Modified:     29-11-2026
 # Author:       Sebastian Toyos
 
 # Configure with the Saturn toolchain, and the host tools (tools/) already built:
@@ -68,6 +68,7 @@ if(SATURN_BUILD_TESTS)
 	add_subdirectory(tests/sh2_exceptions)
 	add_subdirectory(tests/dbgio_utf8)
 	add_subdirectory(tests/text)
+	add_subdirectory(tests/cc_ratio)
 endif()
 
 # The install, after the build: Janus for projects outside this repository (janus new, in tools/).
