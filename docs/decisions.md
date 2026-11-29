@@ -2551,6 +2551,58 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     three without video in both builds, and the ten 1200-frame traces byte for byte. Linux (WSL) the same: the tests,
     Virtua Cop's frame 2000 (352x240), Touring Car's 2000 (704x448) and Rally's trace. macOS not run.
 
+- **The SCU's DMA levels, interrupt controller and timers follow its manual and Sega's SCU bulletin** (28-11-2026,
+  #275). Checked against the SCU User's Manual (ST-097-R5, third version, htmlsaturn's
+  `docs/SCU_Users_Manual_Third_Version_1994_Sega.md`), Sega's list of the latest SCU specifications (items 01-36,
+  `docs/Sattechs.md`, "the bulletin") and Technical Bulletin #39 (06-05-1996). Where the manual and the bulletin
+  disagree the bulletin wins: it is the later specification and says what it changes. Fixed in the native:
+  - **The indirect table is the bulletin's** (item 25): three long words a transfer, byte number, write address,
+    read address, with bit 31 of the last read address. The manual's Figure 2.8 (p. 23) is the earlier four-word
+    table "with the read and write addresses reversed". The native already read it this way; now it says why.
+  - **An indirect entry's byte number has 20 bits on every level** (Bulletin #39); levels 1 and 2 masked it to 12.
+  - **A level with start factor 000-110 starts every time its factor occurs while its enable bit is 1** (p. 21 step
+    7; the bulletin, item 21), and the start bit matters only with 111B (p. 45). Before, the level was armed only by
+    a DxEN write with the start bit too, and ran once.
+  - **The address update bits** (p. 21 step 7, p. 23): DxRUP and DxWUP keep in DxR/DxW where the transfer ended; in
+    indirect mode DxWUP leaves DxW after the table's last entry. The native never wrote them back.
+  - **The write unit is the bus's**: 16 bits on the B-bus with DxWA added after each, as the manual's VDP1 example
+    (105H, 40H bytes to 32 command tables, Figure 2.10, p. 26) needs; a long word 4 bytes on elsewhere, where DxWA
+    "should be set to 010B" (p. 43), and 000B effective in CS2. Before, DxWA 2 wrote words and any other value wrote
+    long words DxWA apart, wherever the destination was.
+  - **IST write 0 resets the interrupt** (Table 3.8, p. 59) and **IMS takes a waiting request back** (p. 57): the
+    request latched while masked goes with the reset, and a request the SH-2 has not served yet is withdrawn when
+    its source is masked or reset (`Sh2::withdrawInterrupt`, the queue's withdrawal the on-chip modules already
+    used). Before, a masked source cleared in IST was still delivered when IMS unmasked it.
+  - **Timer 1 fires at all**: its count was a `uint32_t` (the port of a JS number) and wrapped instead of going below
+    0, so it fired only on an exact 0, which none of the ten games ever reached: the native's timer 1 never fired.
+    The count is signed, and fires at each line only up to a line's dots less one (the bulletin, item 31: 1 to 1AAH
+    in a 427-dot line, 1 to 1C6H in 455), a count equal to the line reaching 0 at the next H-Blank-IN, where it is
+    not reloaded.
+  Checked and already right: IMS's initial 0000BFFFH, Table 2.1's levels and vectors, IMS bit 15 for the A-bus, the
+  byte number's 0 as the maximum in direct mode, timer 0's lines (the bulletin's item 30 table: T0C 0 at
+  V-Blank-OUT, 1 to 263, 264 and up never, with the scheduler's V-Blank-OUT before the H-Blank-IN of the same
+  cycle), T0C's 10 bits, T1S's 9 bits and its 0 as 512, T1MD's bit 8 and its enable bit for both timers. Open, with a
+  `//?` at the spot: IST after the SH-2 takes an interrupt and item 07's forbidden IST write (#284), the DMA-illegal
+  interrupt and the prohibited transfers (#286), timer 1 at its dot inside the line (#287), AIACK (#288).
+  Measured: `emu/tests/scu/dma_levels.cpp` (17 cases), `interrupts.cpp` (9) and `timers.cpp` (12), each naming its
+  page or item, pass on Windows and on Linux (WSL), with the whole ctest (27 of 27 on both, every case file
+  generated). The control: 26 rules reverted one at a time in a copy of the source, each failing its own cases
+  (10 of the DMA, 7 of the interrupts, 9 of the timers). The tests were first drafted by the local worker; its
+  check turned up the unsigned timer 1 count, which every draft failed on.
+  The ten test games (frames 900 to 3600 every 900, `--jobs 1`, against the build before): 26 the same picture,
+  10 different, 4 with no video on either side (Daytona USA, Touring Car and Virtua Fighter 2 at 900, Sonic 3D
+  Blast at 1800, as before). The build before against itself gives the same picture in all eight of the differing
+  frames it was run on, so the native is deterministic and the ten are this change. A copy of the counters on the
+  ten games (to frame 3600): no game starts a level by an event factor, writes the B-bus with DxWA other than 001B
+  or anything else with one other than 010B, or makes an indirect entry longer than 4 Kbytes on level 1 or 2; Street
+  Fighter Alpha updates a write address 5 times; timer 1 now fires in Street Fighter Alpha (2,911 times) and X-Men
+  vs. Street Fighter (1,350) and changes none of their 8 frames; and every game masks or resets sources whose
+  request was waiting (Daytona USA 818 IMS and 949 IST, Virtua Fighter 2 806 and 2,930). Without the withdrawal of a
+  waiting request Daytona USA (1800, 2700, 3600), Sega Rally (1800, 2700, 3600) and X-Men (2700, 3600) are the build
+  before's picture; Virtua Fighter 2 (2700, 3600) is it only without the IST reset of the latched request too. The
+  ten pictures are the same scenes a few frames apart (an attract demo, a character select turning, a rally car's
+  dust), each healthy on both sides. Not run on macOS.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
