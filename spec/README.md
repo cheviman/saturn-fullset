@@ -43,7 +43,9 @@ Sega's original headers was not checked: the original headers were not read.
     program includes `<sgl.h>`, `<sl_def.h>`, `<sega_gfs.h>` and the others by these names, so the
     implementation provides headers with the same names.
   - `functions`: header, module, return type, parameter types, and `srl` (how many times
-    SaturnRingLib's code names it).
+    SaturnRingLib's code names it). The event and work functions have `srl` 0 (#306):
+    SaturnRingLib never calls them, so they are in for libsgl's sake, with the spec side's own probe
+    as their witness.
   - `types`: typedefs, structures, unions and enumerations, with every member's offset and the
     structure's size, as GCC 14 for the SH-2 lays them out.
   - `constants`: object-like macros with their value, signedness and size in bytes.
@@ -54,20 +56,26 @@ Sega's original headers was not checked: the original headers were not read.
     library defines it and the program reads it. Five have `header` null (#257): no Sega header
     declares them, SaturnRingLib's own code does (`declared_in`), with its type; LIBSGL.A defines
     each as an address only, so `size` is the gap to the next symbol and `library_address` that
-    address, and `module` names the file their behavior is in.
+    address, and `module` names the file their behavior is in. Five more have `header` and
+    `declared_in` both null (#306): the event list's own variables (`EventTop`, `EventLast`,
+    `EventNow`, `EventCount`, `WorkCount`), which neither a header nor SaturnRingLib declares; their
+    type is the one the probe measured them to hold.
 - `sgl/<module>.md`: the behavior of each function, one section per function. Each section says
   what the function changes that a program or the hardware can see (registers, video memory, color
   memory, sound memory, the return value, what it writes through its pointers) and when (at the
   call, or at the next frame's V-blank), with the measurement that backs it. What was not measured
   is marked `//?` with what is known.
-  - Two modules open with a part that is not one function's. `system.md`: the state
+  - Three modules open with a part that is not one function's. `system.md`: the state
     `slInitSystem` and the frames leave, which every record is a difference against, for each
     resolution SaturnRingLib uses, and what one empty frame writes (#255), then what SGL's link
     expects of a program: the symbols, the memory map, what SGL's start does before `main`, where
     the work area lands and what the IP changes (#260), then the five variables SaturnRingLib
     declares itself, one section each: what slInitSystem leaves in them, what the frames change and
     what writing them changes (#257). `math.md`: the sine and cosine table the
-    rotations use, for every ANGLE (#256).
+    rotations use, for every ANGLE (#256). `event.md`: how the events were measured, what
+    slInitSystem leaves in the lists (nothing: the program calls `slInitEvent`), and who runs the
+    list and when (only `slExecuteEvent`, where the program calls it), then the five variables
+    (#306).
 - `sgl/records/<function>.txt`: measured pairs too many for a section, one line each, what went in and
   what came out in hex, for a function whose exact rule is not reached (#256: `slInversMatrix`,
   `slLookAt`). They are the reference an implementation is checked against.
