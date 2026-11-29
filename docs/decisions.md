@@ -2900,3 +2900,17 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   "the process cannot access the file because it is being used by another process", two of two
   times, on a copy of the tools. A runner that keeps only the end of a test's output cut cjson.py's
   failed step off, so `buildlog` puts the steps last and names them in its last line.
+- **The native's SCI or SMPC losing characters after a program calls SGL's SMPC functions** (29-11-2026,
+  #252). On the native, the spec side's probe printed `ret1=` then `F` and seven zero bytes after
+  `slCheckIntBackSet`, `slRequestCommand`, `slSetPortDir2`, `slSetPortSelect1` or `slSetPortSelect2`. The
+  SCI sent what the CPU wrote: `--sci-out` has each of the eight bytes 29,440 cycles after the one before,
+  as every character at 9600 bit/s (#149), and each TDR write leaves as one character (SH7604 manual
+  13.3.2 step 3, p. 359). The SMPC is out of it too: against the same binary with the call turned off by
+  one data byte, the 2,800 SMPC accesses `--events` holds from frame 690 to 760 (IREG0-2, COMREG, SF,
+  OREG0-31) are the same in order, address and value. The bytes are the probe's: the result came back in
+  R0 as H'FFFFFFFF where the probe's compiler (gcc, the result declared C23 `bool`) takes R0 as 0 or 1,
+  so it indexed its 16-character hex table with the whole shifted value: `F` is entry 15 and the seven
+  others are bytes past the table's end, zeros on the native. Read through a pointer that returns all of
+  R0, the same calls print `FFFFFFFF`, and the probe, with its hex printer kept from assuming the range,
+  prints the same. //? The console's text for those discs (#252 names them) says whether the console's R0
+  is H'FFFFFFFF too; it does not change who dropped the characters.
