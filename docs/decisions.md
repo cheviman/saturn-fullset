@@ -2604,6 +2604,22 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `fix16_vec3_sqr_length` keeps its range (a length under 181), now documented. With `sdk/tests/mic3d/scene.h`'s
   camera looking at the origin again (223.6 away), the 26 mic3d commands of the SDK README pass on the native
   emulator; libyaul's code with that target fails `mic3d_f1` (50 failed checks), the control.
+- **With the display off the VDP2's frame is black, at the size TVMD's other bits give** (29-11-2026, #249). DISP 0
+  is stated to not show a picture on TV (ST-058-R2 p.267), but what goes out instead is not said; BDCLMD picks
+  black or the back screen for the border area (p.15, Figure 2.2; p.267), which lies inside the vertical display
+  period, and with DISP 0 TVSTAT's VBLANK always reads 1 (p.21): no display period, so no border to colour, and
+  the blanking's black over the whole frame whatever BDCLMD and the back screen hold. That is a reading, not a
+  measurement (`//?` at `VDP2_BLANKING_RGB` in `emu/src/vdp2/vdp2.cpp`); the other reading, the whole screen as
+  border coloured by BDCLMD, is the console's to settle with `sdk/tests/dispoff`. `Vdp2::configFromRegisters`
+  no longer returns null: with DISP 0 it gives a config with `displayOff`, the back screen black and no screens,
+  `render()` draws it as any frame and hides the sprite layer (`spriteShown` 0), so `saturn_headless --png`
+  writes that frame with exit 0 where it printed `FAIL no video configured` (htmlsaturn's `sdk/tests/frame.mjs`
+  still does).
+  - Measured: `emu/tests/vdp2/display_off.cpp`, 5 frames from registers (DISP 0 under BDCLMD 0 and 1 over a red
+    back screen, a green NBG0 and a blue sprite; DISP 0 at 352x240; controls: the scene with DISP 1 under BDCLMD 0
+    and 1): 5 of 5, and the other VDP2 tests unchanged. `sdk/tests/dispoff` on the native: frames 900 (green
+    control), 1150 (DISP 0, BDCLMD 1), 1450 (blue control), 1750 (DISP 0, BDCLMD 0) give green, black, blue and
+    black, 320x224, exit 0; the core before gives `FAIL no video` and exit 1 at 1150 and 1750.
 
 ## Hardware on the bench
 
