@@ -4,7 +4,7 @@
  *                  the folder's tree, its Level 1 and Joliet names, the layout and the sectors, now written to a
  *                  sink so the emulator can build the image in memory. Errors return to the caller instead of
  *                  ending the process. MIT, as the rest of tools/ (satdisc_iso.h).
- *    Version:      0.5.0
+ *    Version:      0.5.1
  *    Created:      17-11-2026
  *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
@@ -117,20 +117,26 @@ static void write_dec_datetime(unsigned char *p, const struct tm *tm) {
 	p[16] = 0; /* timezone: UTC */
 }
 
+/* The directory record's year (ECMA-119 9.1.5): one unsigned byte (7.1.1) of the years since 1900, 1900 to 2155, which
+   is what struct tm's tm_year counts (C11 7.27.1). A date outside it keeps the nearest year the byte holds instead of
+   wrapping (2156 would be 0, 1900). */
+#define DIR_DATE_YEAR_MIN 0
+#define DIR_DATE_YEAR_MAX 255
+
 /* ECMA-119 9.1 byte 18-24: 7-byte directory record date */
+//ok, 29-11-2026
 static void write_dir_date(unsigned char *p, const struct tm *tm) {
-	//? ECMA-119 9.1.5 counts this byte's years from 1900, and tm_year is already that count: the - 100 makes it
-	//  years since 2000, so a 2026 disc reads as 1926 in its directories (#70 found it moving the code; it stays as
-	//  it was so satdisc's images keep their bytes; the fix is #315).
-	int year = tm->tm_year - 100; /* years since 1900 */
+	/* tm_year as it is: until #315 it was tm_year - 100 clamped to 0-99, years since 2000, so a 2026 disc read 1926 in
+	   its directories and one of 1996 read 1900. satdisc_test.py reads it back with its own ECMA-119 reader and osirrox. */
+	int year = tm->tm_year;
 	int mon = tm->tm_mon + 1;
 	int mday = tm->tm_mday;
 	int hour = tm->tm_hour;
 	int min = tm->tm_min;
 	int sec = tm->tm_sec;
 
-	if (year < 0) year = 0;
-	if (year > 99) year = 99;
+	if (year < DIR_DATE_YEAR_MIN) year = DIR_DATE_YEAR_MIN;
+	if (year > DIR_DATE_YEAR_MAX) year = DIR_DATE_YEAR_MAX;
 	if (mon < 1) mon = 1;
 	if (mon > 12) mon = 12;
 	if (mday < 1) mday = 1;
