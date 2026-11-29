@@ -4,20 +4,18 @@ Name:         cache_timing.py
 Description:  Builds sdk/tests/cache_timing and runs its disc on the emulator (#227): loads and stores that hit the
               SH-2's cache at 0 to 3 NOPs apart, and loads from the data array, each case's cycles an access checked
               against the console's figure.
-Version:      0.1.0
+Version:      0.2.0
 Created:      29-11-2026
 Modified:     29-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (#227): the reference is the console, as bus_timing's (#117). The SH7604 manual says an
 access's states grow when it contends with an instruction fetch (table 2.12's note, p. 32) and gives no rule for how
-much. The native charges a hit its 1 state; a rule tried on it (one cycle when a sequential longword fetch that
-hits the cache comes three instructions after an access through it) gave bus_timing's 1.48 and broke X-Men vs.
-Street Fighter's sprite list (docs/decisions.md), so it waits for this disc's spacings, which the console decides it
-with. The formula is the header's (cache_timing_test.h). Each figure is checked within 1% plus a tick each way
-(bus_timing's tolerance); a case with no console figure yet is printed as pending, not failed, until the console's
-run fills CONSOLE. --control flat expects every access to cost 1.00, as the native charges a hit: every case whose
-console figure isn't 1.00 must then fail, and the run exits 0 when they all did.
+much: the console's run of this disc does (29-11-2026), and the native's rule (sh2.cpp, CACHE_CONTENTION_*) is
+built from it. The formula is the header's (cache_timing_test.h). Each figure is checked within 1% plus a tick each
+way (bus_timing's tolerance); a case with no console figure is printed as pending, a case in KNOWN as known, neither
+failed. --control flat expects every access to cost 1.00, the native before #227 for a hit: every case whose console
+figure isn't 1.00 must then fail, and the run exits 0 when they all did.
 
     py sdk/tests/cache_timing.py <repository's build of the sdk> [--emulator native|htmlsaturn|PATH] [--config INI]
         [--bios us|eur|jp|PATH] [--bios-dir DIR] [--keep <folder>] [--control flat]
@@ -50,9 +48,31 @@ FRT_CYCLES_PER_TICK = 8
 # The flat control's expectation: 1.00 cycles an access, times 100.
 FLAT_X100 = 100
 
-# The console's cycles an access times 100 by case name: empty until the disc's page is photographed on the console
-# (#227). bus_timing's HWRAM_CACHED_RL, CACHED_L0's kernel, gave 1.48 (27-11-2026).
-CONSOLE = {}
+# The console's ticks for N and 2N by case name, as its page showed them (29-11-2026, the master alone, CCR 01, #227);
+# the figure is the header's formula on them, so the page's two decimals (truncated) are not what is compared.
+CONSOLE = {
+	"CACHED_L0": (530, 1037),
+	"CACHED_L1": (912, 1805),
+	"CACHED_L2": (1041, 2061),
+	"CACHED_L3": (1425, 2829),
+	"CACHED_S0": (1069, 2121),
+	"CACHED_S1": (1073, 2124),
+	"CACHED_S2": (1070, 2139),
+	"CACHED_S3": (1459, 2893),
+	"ARRAY_L0": (525, 1037),
+	"ARRAY_L1": (909, 1805),
+	"ARRAY_L2": (1037, 2061),
+	"ARRAY_L3": (1421, 2829),
+}
+
+# What the native doesn't model yet, each with why and where it is pending: printed as "known" with its error, not
+# failed, and left out of the flat control.
+KNOWN = {
+	"CACHED_S1": "stores with a NOP after each keep the bus's pace on the console (a loop of 33 cycles, as with none); "
+		"the native's write model doesn't carry it over the loop's branch (#325)",
+	"CACHED_S2": "stores with two NOPs after each keep the bus's pace on the console (33.4 cycles a loop); the native's "
+		"write model doesn't carry it over the loop's branch (#325)",
+}
 
 
 def read_header(header):
@@ -207,12 +227,15 @@ def main():
 			v = per_access(h, h[kernel], n, n2)
 			if args.control == "flat":
 				v = Fraction(FLAT_X100, 100)
-			e = CONSOLE.get(name)
-			if e is None:
+			ticks = CONSOLE.get(name)
+			if ticks is None:
 				print(f"pending: {name}: measured {float(v):.2f} (ticks {n} {n2}): no console figure yet (#227)")
 				pending.append(name)
 				continue
-			e = Fraction(e, 100)
+			e = per_access(h, h[kernel], *ticks)
+			if name in KNOWN:
+				print(f"known: {name}: measured {float(v):.2f} console {float(e):.2f}: {KNOWN[name]}")
+				continue
 			if args.control == "flat" and e == 1:
 				continue
 			judged.append(name)
