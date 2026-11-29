@@ -36,7 +36,7 @@
 			"provides": 47
 		},
 		"sl_def.h": {
-			"provides": 312
+			"provides": 321
 		}
 	},
 	"functions": {
@@ -718,6 +718,15 @@
 			],
 			"srl": 1
 		},
+		"slCloseEvent": {
+			"header": "sl_def.h",
+			"module": "event",
+			"returns": "void",
+			"params": [
+				"EVENT *"
+			],
+			"srl": 0
+		},
 		"slColOffsetA": {
 			"header": "sl_def.h",
 			"module": "scroll",
@@ -900,6 +909,20 @@
 			],
 			"srl": 2
 		},
+		"slExecuteEvent": {
+			"header": "sl_def.h",
+			"module": "event",
+			"returns": "void",
+			"params": [],
+			"srl": 0
+		},
+		"slGetEvent": {
+			"header": "sl_def.h",
+			"module": "event",
+			"returns": "EVENT *",
+			"params": [],
+			"srl": 0
+		},
 		"slGetMatrix": {
 			"header": "sl_def.h",
 			"module": "math",
@@ -923,12 +946,26 @@
 			"params": [],
 			"srl": 2
 		},
+		"slGetWork": {
+			"header": "sl_def.h",
+			"module": "event",
+			"returns": "WORK *",
+			"params": [],
+			"srl": 0
+		},
 		"slGouraudTblCopy": {
 			"header": "sl_def.h",
 			"module": "polygon",
 			"returns": "void",
 			"params": [],
 			"srl": 1
+		},
+		"slInitEvent": {
+			"header": "sl_def.h",
+			"module": "event",
+			"returns": "void",
+			"params": [],
+			"srl": 0
 		},
 		"slInitGouraud": {
 			"header": "sl_def.h",
@@ -1373,6 +1410,24 @@
 			],
 			"srl": 0
 		},
+		"slReturnEvent": {
+			"header": "sl_def.h",
+			"module": "event",
+			"returns": "void",
+			"params": [
+				"EVENT *"
+			],
+			"srl": 0
+		},
+		"slReturnWork": {
+			"header": "sl_def.h",
+			"module": "event",
+			"returns": "void",
+			"params": [
+				"WORK *"
+			],
+			"srl": 0
+		},
 		"slRotAX": {
 			"header": "sl_def.h",
 			"module": "math",
@@ -1593,6 +1648,25 @@
 				"uint16_t"
 			],
 			"srl": 1
+		},
+		"slSetEvent": {
+			"header": "sl_def.h",
+			"module": "event",
+			"returns": "EVENT *",
+			"params": [
+				"void (*) (void)"
+			],
+			"srl": 0
+		},
+		"slSetEventNext": {
+			"header": "sl_def.h",
+			"module": "event",
+			"returns": "EVENT *",
+			"params": [
+				"EVENT *",
+				"void (*) (void)"
+			],
+			"srl": 0
 		},
 		"slSetFlatColor": {
 			"header": "sl_def.h",
@@ -6993,11 +7067,51 @@
 			"defined_by": "program",
 			"srl": 1
 		},
+		"EventCount": {
+			"header": null,
+			"declared_in": null,
+			"type": "uint16_t",
+			"defined_by": "library",
+			"size": 2,
+			"library_address": "0x060FFC0C",
+			"module": "event",
+			"srl": 0
+		},
+		"EventLast": {
+			"header": null,
+			"declared_in": null,
+			"type": "EVENT *",
+			"defined_by": "library",
+			"size": 4,
+			"library_address": "0x060FFC04",
+			"module": "event",
+			"srl": 0
+		},
+		"EventNow": {
+			"header": null,
+			"declared_in": null,
+			"type": "EVENT *",
+			"defined_by": "library",
+			"size": 4,
+			"library_address": "0x060FFC08",
+			"module": "event",
+			"srl": 0
+		},
 		"EventSize": {
 			"header": "sl_def.h",
 			"type": "const uint16_t",
 			"defined_by": "program",
 			"srl": 1
+		},
+		"EventTop": {
+			"header": null,
+			"declared_in": null,
+			"type": "EVENT *",
+			"defined_by": "library",
+			"size": 4,
+			"library_address": "0x060FFC00",
+			"module": "event",
+			"srl": 0
 		},
 		"MasterStack": {
 			"header": "sl_def.h",
@@ -7156,6 +7270,16 @@
 			"type": "WORK []",
 			"defined_by": "program",
 			"srl": 1
+		},
+		"WorkCount": {
+			"header": null,
+			"declared_in": null,
+			"type": "uint16_t",
+			"defined_by": "library",
+			"size": 2,
+			"library_address": "0x060FFC0E",
+			"module": "event",
+			"srl": 0
 		},
 		"WorkSize": {
 			"header": "sl_def.h",
