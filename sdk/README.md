@@ -752,6 +752,26 @@ output; and every run also checks the check, with real runs given the wrong expe
 python3 sdk/tests/cdda.py build/sdk
 ```
 
+### The CD block's registers, asked of the console
+
+[`tests/cr_latches`](tests/cr_latches) asks the console's own CD block how its CR1-CR4 and its address decode behave
+(#234): the native keeps what the host writes there apart from what it reads (#232, from Mednafen and SAROO's FPGA, not
+from the console), and SAROO's notes say the block decodes A5-A2, not A1-A0. With SAROO in the slot the disc first
+hands the A-bus back to the console's block as SAROO's firmware does (SAROO's control register with its enable bit
+cleared, then the SMPC's CDON); with no SAROO it leaves the block as it is, and the screen's second line says which
+path it took. Then three rows, each value on the screen: CR1 after the host wrote 0x1234 to it ("2 sets" or "1 set");
+#232's race, Get Hardware Info's CR1-CR3, a periodic report, CR4 ("answer" or "reject"); and the decode, word reads
+at 0x2589001A, 0x2589001E and 0x25890026, a longword read at 0x25890018 and two misaligned writes at 0x25890027 and
+0x25890025, each with CR1-CR4, HIRQ and its address errors after it. The disc judges nothing: its back screen is grey
+when done, and the console's answers go to #234. Built as a project (its CMakeLists.txt says how);
+`tests/cr_latches.py` builds it, runs it and prints the rows. Its control is the emulator before 1fd8da5, one set of
+latches, where rows 1 and 2 come out "1 set" and "reject". With `--keep <folder>` the disc stays in `<folder>/build`,
+for the console's SAROO.
+
+```
+python3 sdk/tests/cr_latches.py build/sdk
+```
+
 ### The sound on a console
 
 [`tests/sound_console`](tests/sound_console) is one disc that plays everything above, part by part, for a console
