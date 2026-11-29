@@ -2582,6 +2582,53 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     three without video in both builds, and the ten 1200-frame traces byte for byte. Linux (WSL) the same: the tests,
     Virtua Cop's frame 2000 (352x240), Touring Car's 2000 (704x448) and Rally's trace. macOS not run.
 
+- **The native VDP2 composes the top image with its second image only, from the images it keeps at each pixel**
+  (28-11-2026, #274). Checked against ST-058-R2's chapters 4 (bitmaps, transparent dots), 7 (back screen), 10-14
+  (special function codes, priority, line color insertion, color calculation, shadow). Three disagreements, fixed:
+  - **Color calculation is "between the top image and the second image"** (12.1, p.234). The native painted the
+    screens back to front and each one with color calculation blended with whatever was already in the frame, so
+    with three screens a translucent top took in the third through the second's own blend (a `//?` it carried,
+    from htmlsaturn). Now `_putPixelLayer` puts each pixel among `VDP2_COMPOSE_DEPTH` (4) images kept per pixel
+    from the top down (`Vdp2::_images`), and `_resolveImages` makes the frame once every screen is in: the top
+    image, if its entry says so, blends with the image under it as it is, or with the line color screen where its
+    screen's LNCLEN bit inserts it (p.231). The top image gives the pixel its priority, shadow bit, color offset
+    (#132) and the ratio a sprite on it reads (#168), as before. `fbBeforeOffset`, the second image of a sprite
+    that is the top image (#157), is now the VDP2's top image as it is, not its blend with what is under it.
+  - **The extended color calculation was not done** (EXCCEN, p.236; Figure 12.3, p.237; Table 12.2, p.238). With
+    the third and fourth images at hand, the second image is first mixed by Table 12.2's weights in quarters (each
+    channel shifted right by 2 and multiplied, "a value that is 1/4 times the individual RGB data"), by the color
+    RAM mode, the line color insertion, the enable bits of the second image's and third image's screens (LCCCEN for
+    the line color screen) and the third's and fourth's formats; only in the normal TV modes and not with BOKEN
+    (p.241). `//?`: color RAM mode 0's row with the line color screen and the third image both enabled reads 2:1:0
+    in our copy, where modes 1 and 2 read 2:1:1; taken as written. An image that is not there (only the back screen
+    under the top) is read as a palette image with its bit at 0, and the back screen as an RGB one: the table says
+    neither.
+  - **The special priority and special color calculation functions were not done** (11.2, pp.227-229; 12.3,
+    pp.245-247; the special function codes, 10.3, pp.220-222). SFPRMD's mode 1 takes the priority number's LSB from
+    the character's PR bit (a 2-word pattern name's bit 29, PNCN's N0SPR for 1-word ones, BMPNA's N0BMPR for a
+    bitmap), mode 2 sets it on the dots of those characters whose color code is in SFSEL's code (SFCODE: bit k for
+    the low 4 bits 2k and 2k+1); a number of 0 is transparent, so a screen whose register is 0 or 1 is drawn when
+    its special priority can lift it. SFCCMD's modes 1-3 limit the top image's color calculation to the characters
+    with the CC bit, to those dots, or to color data with its MSB at 1 (always for RGB). Since a pixel's place
+    among the images is its own rank (the number, then Table 11.1's order, p.224), a dot's special priority can put
+    it under a screen drawn after it. `//?`: what SFPRMD 3 ("selection not allowed") and modes 2 on RGB screens do
+    is not in the manual: the register's number is kept, and an RGB dot is never in the code.
+  Not disagreements and left as they are: the bitmap sizes, palette numbers and repetition (pp.93-111), NBG2/NBG3,
+  the priority numbers and Table 11.1's order, the transparent code and its TPON bit (p.57, p.49), the normal
+  shadow and BKSDEN (pp.256-259), the back screen (p.175); the ratio's arithmetic stays #169's.
+  Opened: the MSB shadow (#292), the gradation calculation (#293), and the sprite as one of the images (#294):
+  the VDP1 compositor still composes the sprite layer after the VDP2's frame.
+  - Measured: `emu/tests/vdp2/compose.cpp`, 48 frames worked out by hand from the pages each names (bitmaps, NBG2
+    and NBG3, priorities and special priority, color calculation, line color insertion, extended and special color
+    calculation, transparent code, normal shadow, back screen; the ratio modes as relations, #169's arithmetic
+    left out): 48 of 48 on Windows and Linux (WSL). The core before fails the 13 frames of the three fixes and
+    passes the other 35; with special priority mode 1 reverted on purpose, its 3 frames fail and the 45 others
+    pass. The ten test discs, frames 900, 1800, 2700 and 3600 (`build/i117_games_ab.py`, one at a time): 35 the
+    same pixel for pixel, 4 without video in both builds, and Street Fighter Alpha's 3600 changes in 788 dots
+    (x 119-220, y 202-214): it sets SFPRMD to 0010H (NBG2 per character) with NBG2 at 6, NBG3 at 7 and its
+    sprites at 6, so the MAX gauges' characters, PR 1, rise to 7 and are drawn in front of the grey shadow ellipse
+    that covered their lower edge before. macOS not run.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
