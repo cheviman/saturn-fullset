@@ -305,6 +305,16 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/fix16_vec3.py build/sdk
    ```
 
+   gamemath's vec2 test (#302), [`tests/fix16_vec2`](tests/fix16_vec2): `fix16_vec2_normalize`,
+   `fix16_vec2_normalized`, `fix16_vec2_length` and `fix16_vec2_sqr_length` on 23 vectors, from components of one
+   step to +-32768 and lengths around 181, 1000 and 30000, by the same method and checks as the vec3 test, plus the
+   squared length within one step where it fits fix16 (a length under 181). libyaul's vec2 code is the control,
+   which must fail it:
+
+   ```
+   py sdk/tests/fix16_vec2.py build/sdk
+   ```
+
    libmic3d's test (#109) draws `tests/mic3d/scene.h` with libmic3d: six meshes (untextured, textured,
    Gouraud, one past the far level, one off screen, one across the screen's side), one disc for each of
    the three frames in `scene_frames`. `mic3d.py` projects the scene in floating point
