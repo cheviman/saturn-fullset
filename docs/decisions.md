@@ -2620,25 +2620,38 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - The ten test games against the native before (frames 900 to 3600 every 900): 16 the same picture, 20 different,
     4 with no picture on either side, none on one side only; the 20 are the same attract or demo at another moment
     (fade levels, demo positions, Touring Car's clock 12:00 against 12:01), none with missing or broken graphics.
-- **A cached access's contention with the instruction fetch: a rule tried and left out of the native, the console's
-  spacings first** (29-11-2026, #227, dead hypothesis for now). The SH7604 hardware manual gives the facts, not the
-  rule: the cache answers one access a cycle (8.4.1, figure 8.3, pp. 216-217), an instruction fetch is a longword
-  (BBRA's note, 6.2.3, p. 113), five stages (1.1, p. 2; figure 5.7, p. 101), and the tables' states grow with
-  contention between fetch and data access (pp. 32, 41). Tried on the native (branch issue-116-227, ede8280, reverted
-  in the next commit): a fetch that starts a longword in sequence and hits the cache, three instructions after an
-  access through the cache, costs a cycle; a branch target's costs nothing; the line fill calibrated again from the
-  sweep (7.13). It gave bus_timing's `HWRAM_CACHED_RL` 1.48 and `HWRAM_SWEEP` 9.15 (the native before: 0.97 and
-  8.69), and `mic3d_dual` (be84574's disc) 16,783 / 14,026 / 3,573 us against the console's 17,077 / 14,066 / 3,675.
-  But X-Men vs. Street Fighter's title loses half its sprites from frame 3600 on (VDP1 command list of 204 commands
-  at frame 3620, against 489 with #116 alone; holes in the art through frame 3800), and it does with the rule on loads
-  only, on the master only, and at half a cycle (223 commands): a threshold, not a slow drift, whose cause is not
-  found. The ten games' other 25 changed frames were timing (another moment of the same attract). A pipeline sketch
-  with stalls that move the later stages gave 1.38 or 1.63 on bus_timing's kernel by details the manual doesn't give.
-  So the native charges a hit its state, as before, until the console's run of `sdk/tests/cache_timing` (8 cached
-  loads and stores with 0 to 3 NOPs after each, and data array loads) gives the spacings; the rule then has to keep
-  X-Men vs. Street Fighter's list whole. The tried rule's figures on the disc: loads 1.48, 1.99, 1.49, 1.98; stores
-  3.73, 3.16, 2.57, 3.07; data array loads 1.50, 2.00, 1.50, 2.00 (the native as it is: loads 0.97-0.98, array 1.00,
-  stores 3.59, 2.73, 2.07, 2.07).
+- **A cached access meets the instruction fetch three instructions on, and the fetch waits a cycle: the console's
+  spacings decide it** (29-11-2026, #227). The SH7604 hardware manual gives the facts, not the rule: the cache answers
+  one access a cycle (8.4.1, figure 8.3, pp. 216-217), an instruction fetch is a longword (BBRA's note, 6.2.3,
+  p. 113), five stages (1.1, p. 2; figure 5.7, p. 101), and the tables' states grow with contention between fetch
+  and data access (pp. 32, 41). The rule: a fetch that starts a longword in sequence and hits the cache, three
+  instructions after one whose memory access went through the cache (a hit or a miss, the data or address array, a
+  purge) or was a write with the cache on, costs a cycle; a branch target's costs nothing. The console decided it
+  (`sdk/tests/cache_timing`, run 29-11-2026, the master alone, CCR 01; cycles an access from its ticks):
+  | case | console | native | native before |
+  | --- | --- | --- | --- |
+  | cached loads, 0 / 1 / 2 / 3 NOPs after each | 1.48 / 1.99 / 1.48 / 1.98 | 1.47 / 1.98 / 1.48 / 1.98 | 0.97 / 0.98 / 0.98 / 0.98 |
+  | data array loads, 0 / 1 / 2 / 3 NOPs | 1.50 / 2.00 / 1.50 / 2.00 | 1.50 / 2.00 / 1.50 / 2.00 | 1.00 each |
+  | cached stores, 0 / 1 / 2 / 3 NOPs | 3.61 / 2.61 / 1.68 / 2.10 | 3.60 / 2.86 / 1.87 / 2.07 | 3.59 / 2.73 / 2.07 / 2.07 |
+
+  The loads are the rule to a tick: half of them meet a fetch with 0 or 2 NOPs between, all of them with 1 or 3. A
+  write meets it too, and #117's write figure, the spaced write's (a store and 15 NOPs, whose store meets the fetch),
+  already holds that cycle: with the cache on the native charges the write its figure less the cycle and readInstr
+  the cycle when the fetch is there (with the cache off the figure is kept whole, not measured). Charging both, as
+  the rule's first version did (ede8280), gave the stores 3.73, 3.16, 2.57, 3.07. Stores with 1 or 2 NOPs after each
+  keep the bus's pace on the console (a loop of 33 cycles, as with none), which the write model doesn't carry over the
+  loop's branch: kept as known, #325. Variants measured and left: the cycle absorbed by a bus wait of the two
+  instructions between (loads at 0 and 1 NOPs fell to 1.22 and 1.49), and by the access's own wait (back-to-back
+  writes fell to 3.47 against bus_timing's 3.60 and the holds would have to be fitted again for no case gained).
+  - bus_timing: `HWRAM_CACHED_RL` 1.48 and `HWRAM_SWEEP` 9.15, the console's, out of the known list; the line fill
+    calibrated again from the sweep, 7.13 (a miss's load is its fill, its state and the fetch's cycle), and low work
+    RAM's spaced write by #117's rule, 2.05 (1.91 measured, the console 1.93; 2.06 and 2.07 measure 1.97).
+  - `mic3d_dual` (be84574's discs): 16,021 / 13,360 / 3,482 us against the console's 17,077 / 14,066 / 3,675, short
+    by 6.2%, 5.0% and 5.3% (11.1%, 9.8% and 10.3% with #116 alone), the console's hashes on both discs.
+  - X-Men vs. Street Fighter's title loses part of its sprites with the rule (its VDP1 list ends at command 198 at
+    frame 3620, against 489 without it), with this version and every variant tried (loads only, master only, half a
+    cycle). The console pays the same cycle and runs the game whole, so the rule exposes another gap of the native:
+    #326. The ten games' other changed frames with the first version were timing.
 - **The 68000's address error frame stacks the full 32-bit access address; the native core and the
   differential's oracle both do now** (28-11-2026, #222). M68000UM (Motorola 1993, as Freescale serves it): the
   bus error frame saves "the address being accessed by the aborted bus cycle" (6.3.9.1, p.6-16) as two words,

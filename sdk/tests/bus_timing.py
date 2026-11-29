@@ -4,7 +4,7 @@ Name:         bus_timing.py
 Description:  Builds sdk/tests/bus_timing and runs its disc on the native emulator (issue #117): the disc measures
               what each access to each area costs, and this script checks every case's cycles an access against the
               console's figures.
-Version:      0.2.1
+Version:      0.2.2
 Created:      27-11-2026
 Modified:     29-11-2026
 Author:       Sebastian Toyos
@@ -110,9 +110,6 @@ CONSOLE = {
 # What the native doesn't model yet, each with why and where it is pending: printed as "known" with its error, not
 # failed, and left out of the flat control.
 KNOWN = {
-	"HWRAM_CACHED_RL": "a cached read costs 1.48 on the console, the memory access and the next fetch sharing the "
-		"cache; the native's pipeline doesn't (#227)",
-	"HWRAM_SWEEP": "a miss costs its fill past a hit, and the hit's 1.48 is #227's (the native's data misses are #116's)",
 	"dual M_HWRAM_WL_S_HWRAM_WL": "both writing: the write buffers' interplay is not in the shared-bus model (#230)",
 	"dual M_HWRAM_RL_S_VDP2_RL": "against a B-bus access the model holds the SH-2 bus for all of it, the console "
 		"less (#230)",

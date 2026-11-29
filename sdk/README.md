@@ -425,9 +425,9 @@ come on top of this (the SDK milestone's issues).
    alone against 14,066 us split with the slave at 3,675 us (1.21). `mic3d_dual_stale` on the console gave lists
    equal in 0 of 32 (hashes 32D4AE93, 324F82F0), as a control must. Since the native's cache holds data (#116)
    it gives both discs' console hashes, built at be84574 (before libmic3d's #136, #137 and #142 changed the
-   lists), which `--console` checks; its times for that `mic3d_dual` are 15,177 us alone, 12,690 us split and
-   3,296 us the slave, about 10% short of the console's (19% before #116; the rest is #227's, a cached access's
-   cost):
+   lists), which `--console` checks; its times for that `mic3d_dual` are 16,021 us alone, 13,360 us split and
+   3,482 us the slave, 5% to 6% short of the console's (19% before #116, 10% before #227's cached access's cost;
+   stores one or two instructions apart are #325's):
 
    ```
    py sdk/tests/mic3d/split.py build/sdk
@@ -955,9 +955,9 @@ What a load or a store that hits the cache costs at different spacings (#227): [
 times kernels of 8 longword loads or stores on a cached line, each followed by 0 to 3 NOPs, and 8 loads from the data
 array, the master alone, with bus_timing's method, and shows each case's figure and ticks on one page. The SH7604
 manual says an access's states grow when it contends with an instruction fetch (table 2.12's note, p.32) and gives no
-rule; the console's figures are what the native's rule is to be built from (the native charges a hit its 1 state
-until then). Built as a project; `tests/cache_timing.py` builds it from the SDK's build, runs it and compares each
-case with the console's figure (in the script), printing a case with none yet as pending; `--keep <folder>` leaves
+rule; the console's run (29-11-2026) does, and the native's rule is built from it (docs/decisions.md). Built as a
+project; `tests/cache_timing.py` builds it from the SDK's build, runs it and compares each case with the console's
+ticks (in the script); stores with one or two NOPs after each are known (#325). `--keep <folder>` leaves
 `cache_timing.cue` in `<folder>/build` for the console, and `--control flat` expects every access to cost 1.00:
 
 ```
