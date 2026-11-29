@@ -2,10 +2,11 @@
 """
 Name:         satdisc_test.py
 Description:  Test satdisc against independent ISO 9660 readers: xorriso/osirrox, and for the folders and Joliet
-              names of #195 a reader of our own written from ECMA-119 and the Joliet specification.
-Version:      0.2.0
+              names of #195 a reader of our own written from ECMA-119 and the Joliet specification; the full
+              ISO 9660 names of #248 against that reader and, where it is installed, against xorrisofs's own.
+Version:      0.3.0
 Created:      17-11-2026
-Modified:     26-11-2026
+Modified:     28-11-2026
 Author:       Sebastian Toyos
 
 Why the reference is xorriso: an independent reader. A test written against satdisc's own output
@@ -38,8 +39,8 @@ AUDIO_SECTOR = 2352
 PREGAP_SECTORS = 150
 
 
-def run_satdisc(satdisc_path, *args):
-	return subprocess.run([satdisc_path, *args], preexec_fn=SATDISC_PREEXEC, capture_output=True, text=True)
+def run_satdisc(satdisc_path, *args, env=None):
+	return subprocess.run([satdisc_path, *args], preexec_fn=SATDISC_PREEXEC, env=env, capture_output=True, text=True)
 
 
 def check_tracks(satdisc_path, tmp):
@@ -102,20 +103,36 @@ TREE = {
 }
 
 
+def d_chars(s, n):
+	"""d-characters (ECMA-119 7.4.1), as docs/decisions.md says satdisc makes them (#195): capitals for lower
+	case, '_' for every other byte that isn't A-Z, 0-9 or _; the first n."""
+	out = ""
+	for b in s.encode("utf-8"):
+		c = chr(b).upper() if chr(b).isascii() and chr(b).isalpha() else chr(b)
+		out += c if c.isascii() and (c.isupper() or c.isdigit() or c == "_") else "_"
+	return out[:n]
+
+
 def level1(name, is_dir):
-	"""A name's ISO 9660 Level 1 identifier by #195's rule, written here from docs/decisions.md: capitals for
-	lower case, '_' for every other byte that isn't A-Z, 0-9 or _, the name cut to 8 and the extension to 3,
-	and a file's "NAME.EXT;1" with the '.' even when there is no extension."""
-	def d(s, n):
-		out = ""
-		for b in s.encode("utf-8"):
-			c = chr(b).upper() if chr(b).isascii() and chr(b).isalpha() else chr(b)
-			out += c if c.isascii() and (c.isupper() or c.isdigit() or c == "_") else "_"
-		return out[:n]
+	"""A name's ISO 9660 Level 1 identifier by #195's rule, written here from docs/decisions.md: d-characters,
+	the name cut to 8 and the extension to 3, and a file's "NAME.EXT;1" with the '.' even when there is no
+	extension."""
 	if is_dir:
-		return d(name, 8)
+		return d_chars(name, 8)
 	base, dot, ext = name.rpartition(".") if "." in name else (name, "", "")
-	return f"{d(base, 8)}.{d(ext, 3)};1"
+	return f"{d_chars(base, 8)}.{d_chars(ext, 3)};1"
+
+
+def full_name(name, is_dir):
+	"""A name's full ISO 9660 identifier by #248's rule, written here from docs/decisions.md: d-characters; a
+	folder's cut to 30; a file's name and extension 30 together, the extension cut first but not below 3 (one
+	of 3 or fewer stays whole), then the name to what is left."""
+	if is_dir:
+		return d_chars(name, 30)
+	base, dot, ext = name.rpartition(".") if "." in name else (name, "", "")
+	lb, le = len(base.encode("utf-8")), len(ext.encode("utf-8"))
+	keep = le if le <= 3 or lb + le <= 30 else max(3, 30 - lb)
+	return f"{d_chars(base, 30 - keep)}.{d_chars(ext, keep)};1"
 
 
 def read_tree(image, joliet):
@@ -271,6 +288,122 @@ def check_tree(satdisc_path, tmp, env):
 	return failures
 
 
+# The tree of #248: the data folder of SaturnRingLib's sample "VDP2 - RBG0 Rotation Parameters" (796552f) as its
+# names are, where testgrass.aseprite and testgrass2.aseprite are one name in Level 1 and
+# overworld_tileset_grass.aseprite is past 31 characters; and names at each edge of the full names' rule, each
+# one that xorriso 1.5.6 was measured on (docs/decisions.md, #248). The sizes are in thousands of bytes.
+FULL_TREE = {
+	"A.BIN": 3, "ABS.TXT": 1, "BIB.TXT": 1, "CPY.TXT": 1,
+	"data/CLOUDS.bin": 5, "data/GROUND.bin": 4, "data/TILE.bin": 1,
+	"data/testgrass.aseprite": 1, "data/testgrass2.aseprite": 2, "data/overworld_tileset_grass.aseprite": 3,
+	"edge/" + "n" * 27 + ".eee": 1,                        # 30: whole
+	"edge/" + "r" * 29 + ".e": 2,                          # 30: whole
+	"edge/" + "m" * 31 + ".txt": 3,                        # an extension of 3 stays: the name cut to 27
+	"edge/" + "t" * 35 + ".longext": 4,                    # the extension cut to 3, the name to 27
+	"edge/" + "p" * 20 + "." + "q" * 11: 5,                # the extension cut to 10
+	"edge/x.abcdefghijklmnopqrstuvwxyz0123456789": 6,      # the extension cut to 29
+	"edge/" + "s" * 35: 7,                                 # no extension: the name cut to 30
+	"edge/01 Backbeat.ogg": 8, "edge/a-b.c.d": 9, "edge/noext": 10,
+	"a_folder_name_of_thirty_five_chars/f.txt": 11,        # a folder cut to 30
+}
+
+
+def check_full_names(satdisc_path, tmp, env):
+	"""#248: satdisc iso --full-names writes full ISO 9660 names in the primary volume, by the rule written in
+	docs/decisions.md and as xorrisofs -full-iso9660-filenames (SaturnRingLib's line) writes them; without the
+	switch the same tree is refused as before, and a tree of 8.3 names gives the same image either way. A folder
+	with a '.' is not in the tree: xorrisofs keeps the '.', which isn't a d-character, and satdisc makes it '_'."""
+	failures = []
+	ip = tmp / "IP.BIN"
+	ip.write_bytes(os.urandom(4352))
+	src = tmp / "full-tree"
+	want = {}
+	for rel, size in FULL_TREE.items():
+		p = src / rel
+		p.parent.mkdir(parents=True, exist_ok=True)
+		data = os.urandom(size * 1000)
+		p.write_bytes(data)
+		want[rel] = data
+	out = tmp / "full-out"
+	out.mkdir()
+
+	# Level 1, the default: refused as SaturnRingLib's sample was (#248's report), naming the shared name.
+	res = run_satdisc(satdisc_path, "iso", str(src), str(ip), str(out), "level1", env=env)
+	if res.returncode != 1 or "are both TESTGRAS.ASE;1 in ISO 9660 Level 1" not in res.stderr:
+		failures.append(f"satdisc iso without --full-names must refuse #248's tree (exit 1, TESTGRAS.ASE;1 in Level 1); "
+			f"exit {res.returncode}, {res.stderr.strip()!r}")
+
+	res = run_satdisc(satdisc_path, "iso", "--full-names", str(src), str(ip), str(out), "full", env=env)
+	if res.returncode != 0:
+		return failures + [f"satdisc iso --full-names of #248's tree exited {res.returncode}: {res.stderr.strip()}"]
+	image = (out / "full.iso").read_bytes()
+	want_iso = {}
+	for rel, data in want.items():
+		parts = rel.split("/")
+		want_iso["/".join([full_name(p, True) for p in parts[:-1]] + [full_name(parts[-1], False)])] = data
+	got = read_tree(image, False)
+	if got is None:
+		failures.append("#248's tree has no PVD")
+	else:
+		files, folders, tables = got
+		if files != want_iso:
+			failures.append(f"the primary tree's files: {sorted(files)} with their bytes; want {sorted(want_iso)}")
+		for name, table in zip(("L", "M"), tables):
+			if table != folders:
+				failures.append(f"the primary {name} path table {table} doesn't give the directories' folders {folders}")
+	got = read_tree(image, True)
+	if got is None:
+		failures.append("#248's tree has no Joliet SVD: its names as they are must still be there")
+	else:
+		strip = {k[:-2] if k.endswith(";1") else k: v for k, v in got[0].items()}
+		if strip != want:
+			failures.append(f"the Joliet tree's files: {sorted(strip)}; want {sorted(want)}")
+
+	# SaturnRingLib's own line (saturnringlib/shared.mk, 796552f): its primary tree is the reference for the names.
+	if shutil.which("xorrisofs"):
+		ref = out / "xorrisofs.iso"
+		res = subprocess.run(["xorrisofs", "--norock", "-quiet", "-full-iso9660-filenames", "-o", str(ref), str(src)],
+			capture_output=True, text=True)
+		if res.returncode != 0:
+			failures.append(f"xorrisofs -full-iso9660-filenames failed: {res.stderr.strip()[-500:]}")
+		else:
+			theirs = read_tree(ref.read_bytes(), False)
+			ours = read_tree(image, False)
+			if theirs is None or ours is None:
+				failures.append("xorrisofs's or satdisc's image has no PVD")
+			elif theirs[0] != ours[0] or set(theirs[1]) != set(ours[1]):
+				only_theirs = sorted(set(theirs[0]) - set(ours[0])) + sorted(set(theirs[1]) - set(ours[1]))
+				only_ours = sorted(set(ours[0]) - set(theirs[0])) + sorted(set(ours[1]) - set(theirs[1]))
+				failures.append(f"the primary tree's names differ from xorrisofs -full-iso9660-filenames's: only "
+					f"xorrisofs's {only_theirs}, only satdisc's {only_ours}")
+
+	# Refused with --full-names too: two names one when cut, naming the shared one.
+	d = tmp / "full-refused"
+	shutil.copytree(src, d)
+	(d / "edge" / ("m" * 32 + ".txt")).write_bytes(b"x")
+	res = run_satdisc(satdisc_path, "iso", "--full-names", str(d), str(ip), str(out), "refused", env=env)
+	shared = "M" * 27 + ".TXT;1"
+	if res.returncode != 1 or f"are both {shared} in full ISO 9660 names" not in res.stderr:
+		failures.append(f"satdisc iso --full-names must refuse two names that are both {shared} (exit 1); "
+			f"exit {res.returncode}, {res.stderr.strip()!r}")
+
+	# A tree of 8.3 names is the same image with the switch and without it, byte for byte.
+	plain = tmp / "plain-tree"
+	for rel in ("A.BIN", "ABS.TXT", "BIB.TXT", "CPY.TXT", "DATA/GROUND.BIN", "DATA/CLOUDS.BIN"):
+		(plain / rel).parent.mkdir(parents=True, exist_ok=True)
+		(plain / rel).write_bytes(os.urandom(3000))
+	images = []
+	for args in ((), ("--full-names",)):
+		res = run_satdisc(satdisc_path, "iso", *args, str(plain), str(ip), str(out), "plain", env=env)
+		if res.returncode != 0:
+			failures.append(f"satdisc iso {' '.join(args)} of a tree of 8.3 names exited {res.returncode}: {res.stderr.strip()}")
+			return failures
+		images.append((out / "plain.iso").read_bytes())
+	if images[0] != images[1]:
+		failures.append("a tree of 8.3 names gives another image with --full-names")
+	return failures
+
+
 def main():
 	# The audio tracks first: they need no ISO reader, so they are checked on every system (#177).
 	if len(sys.argv) == 2 and os.path.isfile(sys.argv[1]):
@@ -293,6 +426,17 @@ def main():
 			return 1
 		print("ok: satdisc writes folders and names that aren't 8.3 (#195): the Joliet tree and the primary one read "
 			"back as their sources, path tables included" + ("" if shutil.which("xorriso") else " (xorriso not installed)"))
+		# The full ISO 9660 names of #248: our reader everywhere, xorrisofs's names where it is installed.
+		with tempfile.TemporaryDirectory() as tmpdir:
+			env = os.environ.copy()
+			env["SOURCE_DATE_EPOCH"] = "820497600"
+			failures = check_full_names(str(Path(sys.argv[1]).resolve()), Path(tmpdir), env)
+		if failures:
+			for f in failures:
+				print(f)
+			return 1
+		print("ok: satdisc iso --full-names writes full ISO 9660 names (#248), Level 1 stays the default" +
+			(", the names are xorrisofs -full-iso9660-filenames's" if shutil.which("xorrisofs") else " (xorrisofs not installed)"))
 
 	# Check for xorriso/osirrox first: on Windows CI there is no ISO reader,
 	# and 77 is ctest's SKIP_RETURN_CODE regardless of the satdisc path.
