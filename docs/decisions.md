@@ -210,8 +210,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   (their words SGL itself doesn't write, #319, are the record's there); color RAM
   differs from the reference's hash by 956 non-zero bytes, as many as system.md measured the IP to change (these
   discs boot with Janus's IP). The control: hello and layer2d built from the commit before, at the same path, give
-  the same dumps except two words of layer2d's VDP1 VRAM that hold the heap's start (`___end`), 0x20 lower
-  because the code is. //? GBR: loaded from `MasterStack`, which equals 060FFC00 in both measured programs.
+  the same dumps except two words of layer2d's VDP1 VRAM that hold the heap's start (`___end`, 0601F554 before
+  and 0601F574 after), 0x20 higher because the code is. //? GBR: loaded from `MasterStack`, which equals 060FFC00 in both measured programs.
   //? SaturnRingLib's IP.BIN is in its `modules/sgl` (Sega's folder), so this side doesn't boot with it: the
   verdict that closes #269 has to be asked with the same IP on both sides.
 - **libjanus's C library is picolibc; `libjanus/libc` is what Janus adds to it** (24-11-2026, #48). Gone: its
