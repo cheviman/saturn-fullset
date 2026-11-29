@@ -16,10 +16,12 @@
 #               (#148, SCENE_POOL_UNSET) lights the scene with __light_init's empty pool and must stop on the
 #               same assert, "1 Gouraud tables asked, 0 held", with none of the program's tables written. It
 #               reports the master's and the slave's time for the held frame, which the disc leaves in VDP2
-#               VRAM (frame_time.h, #114).
-# Version:      0.6.0
+#               VRAM (frame_time.h, #114). --fov-case (#137) checks a field of view disc: the scene drawn
+#               with its row's field of view and far level, so the view distance and the near and far planes
+#               taken from it are the textbook ones at angles other than 90 degrees.
+# Version:      0.7.0
 # Created:      21-11-2026
-# Modified:     27-11-2026
+# Modified:     28-11-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -67,13 +69,17 @@ LIGHT_CASE_LIGHTING, LIGHT_CASE_MASK = 0, 1
 NEAR_CASE_Z, NEAR_CASE_LIGHT_CASE = 0, 1
 # scene.h's scene_pool_cases columns (#144): the light case, the size of light_gst_set's pool in tables.
 POOL_CASE_LIGHT_CASE, POOL_CASE_COUNT = 0, 1
+# scene.h's scene_fov_cases columns (#137): the field of view, the far level, the culls the scene can't reach
+# at that angle (SCENE_FOV_NO_FAR and SCENE_FOV_NO_OFF_SCREEN or'ed).
+FOV_CASE_ANGLE, FOV_CASE_FAR_LEVEL, FOV_CASE_NO_CULLS = 0, 1, 2
 FIX16_ONE = 65536
 
 
-def scene_at(s, frame, light_case=None, near_case=None):
+def scene_at(s, frame, light_case=None, near_case=None, fov_case=None):
 	"""projection.project's scene from scene.h's values at one frame; with light_case, a row of
 	scene_light_cases, its lighting too; with near_case, a row of scene_near_cases (#112), the near floor
-	too, at the row's z, as main.c draws it after the scene's own meshes."""
+	too, at the row's z, as main.c draws it after the scene's own meshes; with fov_case, a row of
+	scene_fov_cases (#137), the row's field of view and far level in place of the scene's."""
 	meshes = []
 	rows = list(range(s["MESH_COUNT"])) + ([s["NEAR_MESH"]] if near_case is not None else [])
 	for m in rows:
@@ -99,7 +105,11 @@ def scene_at(s, frame, light_case=None, near_case=None):
 			"normals": mesh_normals(s, row)})
 	camera = ((s["CAMERA_X"], s["CAMERA_Y"], s["CAMERA_Z"]), (s["TARGET_X"], s["TARGET_Y"], s["TARGET_Z"]),
 		(s["UP_X"], s["UP_Y"], s["UP_Z"]))
-	return {"fov": s["FOV_ANGLE"], "near_level": s["NEAR_LEVEL"], "far_level": s["FAR_LEVEL"],
+	fov, far_level = s["FOV_ANGLE"], s["FAR_LEVEL"]
+	if fov_case is not None:
+		row = s["fov_cases"][fov_case * s["FOV_CASE_FIELDS"]:(fov_case + 1) * s["FOV_CASE_FIELDS"]]
+		fov, far_level = row[FOV_CASE_ANGLE], row[FOV_CASE_FAR_LEVEL]
+	return {"fov": fov, "near_level": s["NEAR_LEVEL"], "far_level": far_level,
 		"sort_count": s["SORT_LIST_COUNT"], "camera": camera, "gst_vram": s["GST_VRAM"],
 		"textures": [(s["TEXTURE_VRAM"], s["TEXTURE_WIDTH"], s["TEXTURE_HEIGHT"])], "meshes": meshes,
 		"lighting": scene_lighting(s, light_case),
@@ -730,6 +740,9 @@ def main(argv):
 	which.add_argument("--pool-case", type=int,
 		help="a pool disc (#144): the row of scene_pool_cases it was built with (its MIC3D_POOL_CASE); the "
 		"frame is scene.h's SCENE_LIGHT_FRAME_INDEX, the light case and the pool's size the row's")
+	which.add_argument("--fov-case", type=int,
+		help="a field of view disc (#137): the row of scene_fov_cases it was built with (its MIC3D_FOV_CASE); "
+		"the frame is scene.h's SCENE_FOV_FRAME_INDEX, the field of view and the far level the row's")
 	chipcheck.add_emulator_args(parser)
 	parser.add_argument("--out", help="output directory (default: <disc folder>/<disc stem>.mic3d)")
 	parser.add_argument("--scene", help="scene.h (default: beside this script)")
@@ -755,18 +768,26 @@ def main(argv):
 		light_case = s["near_cases"][args.near_case * s["NEAR_CASE_FIELDS"] + NEAR_CASE_LIGHT_CASE]
 		if light_case == s["NEAR_UNLIT"]:
 			light_case = None
+	elif args.fov_case is not None:
+		frame_index = s["FOV_FRAME_INDEX"]
 	elif light_case is not None:
 		frame_index = s["LIGHT_FRAME_INDEX"]
 	else:
 		frame_index = args.frame_index
 	frame = s["frames"][frame_index]
 	try:
-		proj = projection.project(scene_at(s, frame, light_case, args.near_case))
+		scene = scene_at(s, frame, light_case, args.near_case, args.fov_case)
+		proj = projection.project(scene)
 	except projection.Undecidable as e:
 		print("mic3d: the scene can't be decided at frame %d: %s" % (frame, e))
 		return 2
 
 	print("frame %d (scene_frames[%d])" % (frame, frame_index))
+	distance = projection.view_distance(scene["fov"])
+	near, far = projection.near_far(distance, scene["near_level"], scene["far_level"])
+	print("field of view 0x%04X (%.2f degrees): view distance %.2f, near %.3f (level %d), far %.1f (level %d)" % (
+		scene["fov"], 360.0 * scene["fov"] / projection.ANGLE_TURN, distance, near, scene["near_level"], far,
+		scene["far_level"]))
 	for cull in ("back face", "near", "far", "off screen"):
 		print("cull %-10s %s" % (cull + ":", ", ".join(proj["culled"][cull]) or "none"))
 	print("drawn: %s" % ", ".join("%s (table %d, depth %s)" % (f["name"], f["table"], "/".join(map(str, f["depth"])))
@@ -775,7 +796,20 @@ def main(argv):
 	print("cut by the near plane: %s" % (", ".join(cut) or "none"))
 	# The scene must hit every cull it can be asked about, and outside a near disc no face may reach the
 	# near plane: the near floor is what tests the cut (#112).
-	missing = [c for c in ("back face", "far", "off screen") if not proj["culled"][c]]
+	# A field of view disc (#137) names the culls its angle can't reach, and the projection must leave them
+	# empty: a row whose angle reaches one again says so here, and the row has to change.
+	no_culls = set()
+	if args.fov_case is not None:
+		bits = s["fov_cases"][args.fov_case * s["FOV_CASE_FIELDS"] + FOV_CASE_NO_CULLS]
+		no_culls = {c for c, bit in (("far", s["FOV_NO_FAR"]), ("off screen", s["FOV_NO_OFF_SCREEN"])) if bits & bit}
+		reached = [c for c in sorted(no_culls) if proj["culled"][c]]
+		if reached:
+			print("mic3d: fov case %d says the scene can't reach the %s cull, and the projection does: %s" % (
+				args.fov_case, " and ".join(reached), "; ".join(", ".join(proj["culled"][c]) for c in reached)))
+			return 2
+		for c in sorted(no_culls):
+			print("cull %-10s not reachable at this field of view (scene_fov_cases)" % (c + ":"))
+	missing = [c for c in ("back face", "far", "off screen") if not proj["culled"][c] and c not in no_culls]
 	reaching = [] if args.near_case is not None else proj["culled"]["near"] + cut
 	if missing or reaching:
 		print("mic3d: the scene does not test the culls at frame %d: %s" % (frame, "; ".join(
