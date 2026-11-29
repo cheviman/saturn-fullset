@@ -23,6 +23,10 @@ extern "C" {
 /* The image's logical sector (ECMA-119 6.1.2: 2048 bytes, the only size a MODE1/2048 track holds). */
 #define SATDISC_SECTOR_SIZE 2048
 
+/* The system area's file: a disc folder's root holds it under this name, and it goes to sectors 0-15, left out of
+   the root's listing (#70). The SDK writes it there (saturn_add_disc, step d). */
+#define SATDISC_IP_NAME "IP.BIN"
+
 /* Room for an error message: a path and a sentence. */
 #define SATDISC_ERROR_MAX 1280
 
@@ -38,7 +42,7 @@ typedef struct SatdiscSink {
 time_t satdisc_iso_date(time_t fallback);
 
 /* Builds the image of the folder cd_dir (UTF-8) with ip_path (UTF-8, 1-32768 bytes) in its system area, dated
-   `date`, and writes it to the sink. Returns 0, or 1
+   `date`, and writes it to the sink. A root IP.BIN (SATDISC_IP_NAME) is left out of the listing. Returns 0, or 1
    with the reason in error (error_size bytes, SATDISC_ERROR_MAX is enough); nothing is written to the sink
    before the folder has been read and its tree accepted. Not reentrant: one build at a time. */
 int satdisc_iso_write(const char *cd_dir, const char *ip_path, time_t date, const SatdiscSink *sink,

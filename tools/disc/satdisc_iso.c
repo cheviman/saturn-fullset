@@ -265,6 +265,11 @@ static int skip_name(const char *name) {
 	return len == 0 || name[0] == '.' || name[len - 1] == '~';
 }
 
+/* The root's IP.BIN is the system area's, not a file of the disc (#70): a disc folder holds it there. */
+static int skip_entry(int folder, const char *name) {
+	return skip_name(name) || (folder == 0 && strcmp(name, SATDISC_IP_NAME) == 0);
+}
+
 static int node_add(const char *name, int parent, int is_dir, uint64_t size) {
 	if (node_count >= MAX_FILES) fail("too many files");
 	Node *n = &nodes[node_count];
@@ -344,7 +349,7 @@ static void scan(int folder, const char *cd_dir) {
 		char name[MAX_FILENAME * 4];
 		if (WideCharToMultiByte(CP_UTF8, 0, fd.cFileName, -1, name, (int)sizeof name, NULL, NULL) <= 0)
 			fail("a name doesn't convert to UTF-8");
-		if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0 || skip_name(name)) continue;
+		if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0 || skip_entry(folder, name)) continue;
 		int is_dir = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
 		node_add(name, folder, is_dir, ((uint64_t)fd.nFileSizeHigh << 32) | fd.nFileSizeLow);
 	} while (FindNextFileW(scan_handle, &fd) != 0);
@@ -381,7 +386,7 @@ static void scan(int folder, const char *cd_dir) {
 	int first = node_count;
 	struct dirent *ent;
 	while ((ent = readdir(scan_dir)) != NULL) {
-		if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0 || skip_name(ent->d_name)) continue;
+		if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0 || skip_entry(folder, ent->d_name)) continue;
 		char full_path[SATDISC_MAX_PATH];
 		safe_snprintf(full_path, sizeof(full_path), "%s/%s", path, ent->d_name);
 		struct stat st;
