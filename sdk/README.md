@@ -322,12 +322,13 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_light2.cue --light-case 2 --control gouraud_wrapped --out build/sdk/tests/mic3d/gouraud_wrapped
    ```
 
-   The near discs (#112), `mic3d_near0` to `mic3d_near5`, add a floor of three quads (untextured, Gouraud,
+   The near discs (#112), `mic3d_near0` to `mic3d_near6`, add a floor of three quads (untextured, Gouraud,
    textured) just under the camera, one row of `scene_near_cases` each: at three depths the near plane
    cuts its quads, and libmic3d must send what is left of each, cut by the near plane and by the guard
    planes that keep it inside the VDP1's coordinates, as quads of their own; then lit by light case 0;
    then the two controls, the floor entirely in front of the plane, which comes out as before #112, and
-   entirely behind it, culled. `--near-case` checks the cut quads as every other face (`projection.py`
+   entirely behind it, culled; and (#142) the floor entirely in front but moved to the side, where a
+   corner close to the eye projects past -1024 and the guard planes alone cut its quad. `--near-case` checks the cut quads as every other face (`projection.py`
    cuts in floating point) and the Gouraud tables libmic3d works out for a cut Gouraud face within one
    step:
 
@@ -338,6 +339,7 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_near3.cue --near-case 3
    py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_near4.cue --near-case 4
    py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_near5.cue --near-case 5
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_near6.cue --near-case 6
    ```
 
    The pool discs (#144), `mic3d_pool0` and `mic3d_pool1`, light the scene as `mic3d_light2` does but

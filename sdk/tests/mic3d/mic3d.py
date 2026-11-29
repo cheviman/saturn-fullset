@@ -9,17 +9,18 @@
 #               worked out, against the lights and normals of scene.h; --control gouraud_wrapped puts a
 #               wrapped channel where a vertex faces away from every light. --near-case (#112) checks a near
 #               disc: the near floor of scene.h cut by the near plane, each cut face's quads, and the Gouraud
-#               tables libmic3d works out for a cut Gouraud face. --pool-case (#144) checks a pool disc: a pool
-#               of Gouraud tables one short of the lit faces must stop libmic3d on its pool's assert, naming
+#               tables libmic3d works out for a cut Gouraud face, and (#142) the floor in front with a corner
+#               past the VDP1's coordinates, cut by the guard planes. --pool-case (#144) checks a pool disc:
+#               a pool of Gouraud tables one short of the lit faces must stop libmic3d on its pool's assert, naming
 #               the pool's size and what was asked, with nothing written past the pool; a pool of exactly
 #               their count must pass as a lit disc does, with no assert; a disc with no light_gst_set call
 #               (#148, SCENE_POOL_UNSET) lights the scene with __light_init's empty pool and must stop on the
 #               same assert, "1 Gouraud tables asked, 0 held", with none of the program's tables written. It
 #               reports the master's and the slave's time for the held frame, which the disc leaves in VDP2
 #               VRAM (frame_time.h, #114).
-# Version:      0.6.0
+# Version:      0.7.0
 # Created:      21-11-2026
-# Modified:     27-11-2026
+# Modified:     28-11-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -63,8 +64,9 @@ GST_TABLE_WORDS = 4
 CONTROLS = ("vertex_moved", "faces_swapped", "gouraud_wrapped")
 # scene.h's scene_light_cases columns, and its directions as fix16 (65536 is 1.0).
 LIGHT_CASE_LIGHTING, LIGHT_CASE_MASK = 0, 1
-# scene.h's scene_near_cases columns (#112): the near floor's z, the light case or SCENE_NEAR_UNLIT.
-NEAR_CASE_Z, NEAR_CASE_LIGHT_CASE = 0, 1
+# scene.h's scene_near_cases columns (#112): the near floor's z, the light case or SCENE_NEAR_UNLIT, and
+# (#142) the near floor's x.
+NEAR_CASE_Z, NEAR_CASE_LIGHT_CASE, NEAR_CASE_X = 0, 1, 2
 # scene.h's scene_pool_cases columns (#144): the light case, the size of light_gst_set's pool in tables.
 POOL_CASE_LIGHT_CASE, POOL_CASE_COUNT = 0, 1
 FIX16_ONE = 65536
@@ -80,6 +82,7 @@ def scene_at(s, frame, light_case=None, near_case=None):
 		row = list(s["meshes"][m * s["MESH_FIELDS"]:(m + 1) * s["MESH_FIELDS"]])
 		if m == s["NEAR_MESH"]:
 			row[MESH_TZ] = s["near_cases"][near_case * s["NEAR_CASE_FIELDS"] + NEAR_CASE_Z]
+			row[MESH_TX] = s["near_cases"][near_case * s["NEAR_CASE_FIELDS"] + NEAR_CASE_X]
 		first = row[MESH_FIRST_POINT]
 		points = [tuple(s["points"][(first + i) * POINT_FIELDS:(first + i + 1) * POINT_FIELDS])
 			for i in range(row[MESH_POINT_COUNT])]
@@ -772,15 +775,16 @@ def main(argv):
 	print("drawn: %s" % ", ".join("%s (table %d, depth %s)" % (f["name"], f["table"], "/".join(map(str, f["depth"])))
 		for f in proj["faces"]))
 	cut = sorted(set(f["name"].rsplit(" piece ", 1)[0] for f in proj["faces"] if f["piece"] is not None))
-	print("cut by the near plane: %s" % (", ".join(cut) or "none"))
+	print("cut by the near or the guard planes: %s" % (", ".join(cut) or "none"))
 	# The scene must hit every cull it can be asked about, and outside a near disc no face may reach the
-	# near plane: the near floor is what tests the cut (#112).
+	# near plane or the guard planes: the near floor is what tests the cut (#112, #142).
 	missing = [c for c in ("back face", "far", "off screen") if not proj["culled"][c]]
 	reaching = [] if args.near_case is not None else proj["culled"]["near"] + cut
 	if missing or reaching:
 		print("mic3d: the scene does not test the culls at frame %d: %s" % (frame, "; ".join(
 			["no face goes to the %s cull" % c for c in missing]
-			+ ["%s crosses the near plane, which only the near discs test (#112)" % n for n in reaching])))
+			+ ["%s is cut by the near or the guard planes, which only the near discs test (#112, #142)" % n
+				for n in reaching])))
 		return 2
 
 	disc = pathlib.Path(args.cue)

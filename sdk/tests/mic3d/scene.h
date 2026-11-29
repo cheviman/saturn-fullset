@@ -4,11 +4,12 @@
  *                  main.c draws it with libmic3d; mic3d.py reads this file, and only this file, to work out
  *                  in floating point the command list libmic3d must leave in VDP1 VRAM at each frame,
  *                  and with its lights (#110) the Gouraud tables; and the near floor (#112), a seventh mesh
- *                  the near discs push through the near plane; the pool discs (#144) light it with a pool of
+ *                  the near discs push through the near plane, and (#142) put in front past the VDP1's
+ *                  coordinates; the pool discs (#144) light it with a pool of
  *                  Gouraud tables of their row's size, or (#148) with no light_gst_set call at all.
- *    Version:      0.5.0
+ *    Version:      0.6.0
  *    Created:      21-11-2026
- *    Modified:     27-11-2026
+ *    Modified:     28-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The form is layer2d's (sdk/tests/layer2d/scene.h), so the same reader takes it: each value is one
@@ -97,25 +98,31 @@ static const int16_t scene_meshes[] = {
 // moving the floor along z pushes its quads through the plane, a corner at a time; the plane cuts the
 // floor 484 pixels below the centre, off screen and inside the VDP1's -1024..1023, and the outer quads
 // reach past 1023 to the sides, where the guard planes cut them too. One row a disc: the floor's z, then
-// the row of scene_light_cases that lights it, 0xFFFF (SCENE_NEAR_UNLIT) for none. Corners before the
-// plane, quads left to right (untextured, Gouraud, textured), and corners left after the near plane and
-// the guard planes (projection.py):
+// the row of scene_light_cases that lights it, -1 (SCENE_NEAR_UNLIT) for none, then the floor's x, which
+// takes the place of its row's MESH_TX. Corners before the plane, quads left to right (untextured,
+// Gouraud, textured), and corners left after the near plane and the guard planes (projection.py):
 //   z 197: 2 1 0 behind, 5 5 4 left (the textured one whole);
 //   z 199: 2 2 1 behind, 5 4 6 left, the untextured one's first quad off screen; lit too, by light case 0;
 //   z 201: 3 2 2 behind, 4 4 5 left.
 // At 194 every corner is in front (the control: the floor comes out as it did before #112); at 206
 // every corner is behind (the control: all three culled).
+// The last row (#142) is the floor entirely in front, at z 195, moved 3 to the left: its nearest
+// corner, 1.03 in front of the eye and 6.2 to its left, projects at x = -1067, past the VDP1's -1024
+// with every corner in front of the near plane, so the guard plane x >= -k w cuts the untextured quad,
+// its other corners on the screen's left, into five corners, two quads; the Gouraud and textured quads
+// are inside -1024..1023 and come out whole.
 #define SCENE_NEAR_MESH 6
 #define SCENE_NEAR_FRAME_INDEX 1
-#define SCENE_NEAR_UNLIT 0xFFFF
-#define SCENE_NEAR_CASE_FIELDS 2
-static const uint16_t scene_near_cases[] = {
-	197, 0xFFFF,
-	199, 0xFFFF,
-	201, 0xFFFF,
-	199, 0,
-	194, 0xFFFF,
-	206, 0xFFFF,
+#define SCENE_NEAR_UNLIT -1
+#define SCENE_NEAR_CASE_FIELDS 3
+static const int16_t scene_near_cases[] = {
+	197, -1, 0,
+	199, -1, 0,
+	201, -1, 0,
+	199, 0, 0,
+	194, -1, 0,
+	206, -1, 0,
+	195, -1, -3,
 };
 
 // The points, x y z in each mesh's own space.
