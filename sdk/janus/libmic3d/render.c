@@ -104,6 +104,13 @@
  * ST-013-R3, §6.4 Color Calculation, page 93) */
 #define PMOD_GOURAUD       0x0004
 
+/* What _pipeline_polygon_orient did to a face, as the corner each vertex it
+ * sends holds: vertex k is corner k ^ turn. A-B and D-C swapped is k ^ 1, A-D
+ * and B-C k ^ 3, and both, one after the other, k ^ 2 (#143) */
+#define ORIENT_TURN_NONE   0
+#define ORIENT_TURN_LR     1
+#define ORIENT_TURN_TB     3
+
 /* A corner of a face being cut: its point in view space and its colour,
  * each channel 0..31 in fix16, carried to the corners the cut makes */
 typedef struct {
@@ -153,7 +160,10 @@ static void _clip_flags_lrtb_calculate(const int16_vec2_t screen_point,
 static void _screen_points_swap(int16_vec2_t *screen_points, uint32_t i,
     uint32_t j);
 
-static void _pipeline_polygon_orient(void);
+static uint32_t _pipeline_polygon_orient(void);
+static void _pipeline_gouraud_turn(const attribute_t *attribute,
+    uint32_t turn);
+static const volatile uint16_t *_gouraud_table_read(gst_slot_t shading_slot);
 
 static uint32_t _cmdts_count_get(void);
 static vdp1_cmdt_t *_cmdts_alloc(void);
@@ -470,15 +480,19 @@ render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
 
         pipeline->attribute = render->mesh->attributes[i];
 
+        uint32_t turn = ORIENT_TURN_NONE;
+
         if (pipeline->or_flags == CLIP_FLAGS_NONE) {
             /* If no clip flags are set, disable pre-clipping. This
              * should help with performance */
             pipeline->attribute.draw_mode.pre_clipping_disable = true;
         } else {
-            _pipeline_polygon_orient();
+            turn = _pipeline_polygon_orient();
         }
 
         light_polygon_processor();
+
+        _pipeline_gouraud_turn(&render->mesh->attributes[i], turn);
 
         vdp1_cmdt_t * const cmdt = _cmdts_alloc();
 
@@ -1153,19 +1167,7 @@ _clip_corners_load(uint32_t polygon_index, clip_corner_t *corners)
     const volatile uint16_t *table = NULL;
 
     if (!lit && gouraud) {
-        const gst_t * const gst = __state.gst;
-
-        /* The table is read where the VDP1 reads it, in VRAM, which the CPU
-         * reads a word at a time (VDP1 User's Manual ST-013-R3, §2.1 Address
-         * Map, page 19), after gst_put's transfer, if one is running */
-        /*? A read while the VDP1 draws waits for its turn at VRAM (same
-         *? page). A whole cut costs about 140 to 180 us more than the face
-         *? drawn whole on the native (docs/decisions.md, #112); the read's
-         *? own part of it is not split out */
-        gst_put_wait();
-
-        table = (const volatile uint16_t *)(gst->vram_base +
-            (attribute->shading_slot * sizeof(vdp1_gouraud_table_t)));
+        table = _gouraud_table_read(attribute->shading_slot);
     }
 
     for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
@@ -1340,7 +1342,7 @@ _clip_piece_emit(uint32_t polygon_index, const clip_corner_t *corners,
     if (pipeline->or_flags == CLIP_FLAGS_NONE) {
         pipeline->attribute.draw_mode.pre_clipping_disable = true;
     } else {
-        _pipeline_polygon_orient();
+        (void)_pipeline_polygon_orient();
     }
 
     /* A quad whose colours are not its face's corners' needs a table of its
@@ -1423,11 +1425,15 @@ _screen_points_swap(int16_vec2_t *screen_points, uint32_t i, uint32_t j)
     screen_points[j] = tmp;
 }
 
-static void
+/* Returns what it did, ORIENT_TURN_LR and ORIENT_TURN_TB xor'ed: vertex k of
+ * the face goes out as corner k ^ turn of it */
+static uint32_t
 _pipeline_polygon_orient(void)
 {
     render_t * const render = __state.render;
     pipeline_t * const pipeline = render->pipeline;
+
+    uint32_t turn = ORIENT_TURN_NONE;
 
     /* Orient the vertices such that vertex A is always on-screen. Doing this is
      * for performance purposes */
@@ -1449,6 +1455,8 @@ _pipeline_polygon_orient(void)
         _screen_points_swap(pipeline->screen_points, 2, 3);
 
         pipeline->attribute.control.raw ^= VDP1_CMDT_CHAR_FLIP_H;
+
+        turn ^= ORIENT_TURN_LR;
     }
 
     if ((pipeline->clip_flags[0] & CLIP_FLAGS_TB) != CLIP_FLAGS_NONE) {
@@ -1466,7 +1474,70 @@ _pipeline_polygon_orient(void)
         _screen_points_swap(pipeline->screen_points, 1, 2);
 
         pipeline->attribute.control.raw ^= VDP1_CMDT_CHAR_FLIP_V;
+
+        turn ^= ORIENT_TURN_TB;
     }
+
+    return turn;
+}
+
+/* The VDP1 gives a Gouraud table's entry N to the vertex it is handed as N
+ * (VDP1 User's Manual ST-013-R3, §8.2, page 141, Table 8.2): the flip bits
+ * _pipeline_polygon_orient turns turn a sprite's character, not its table, and
+ * a polygon has none. A lit face's table is worked out after the turn, from
+ * the corners as they go out (light.c _polygon_process); an unlit Gouraud
+ * face's is the program's, which other faces share, so a turned one gets a
+ * table of libmic3d's own, light_gst_set's, with the program's entries in the
+ * order its corners went out, as a cut face's quad does (#112). Without it
+ * each colour lands on another corner (#143). attribute is the face's own, its
+ * shading slot the program's */
+static void
+_pipeline_gouraud_turn(const attribute_t *attribute, uint32_t turn)
+{
+    if (turn == ORIENT_TURN_NONE) {
+        return;
+    }
+
+    if (__light_enabled() ||
+        ((attribute->draw_mode.raw & PMOD_GOURAUD) == 0)) {
+        return;
+    }
+
+    render_t * const render = __state.render;
+    pipeline_t * const pipeline = render->pipeline;
+
+    const volatile uint16_t * const table =
+        _gouraud_table_read(attribute->shading_slot);
+
+    /* __light_gst_alloc stops on the pool's assert past its count (#144) */
+    const gst_slot_t gst_slot = __light_gst_alloc();
+    vdp1_gouraud_table_t * const gst = __light_gst_get(gst_slot);
+
+    for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
+        gst->colors[k].raw = table[k ^ turn];
+    }
+
+    pipeline->attribute.shading_slot =
+        __light_shading_slot_calculate(gst_slot);
+}
+
+/* The program's Gouraud table at shading_slot (gst_set's), read where the
+ * VDP1 reads it, in VRAM, which the CPU reads a word at a time (VDP1 User's
+ * Manual ST-013-R3, §2.1 Address Map, page 19), after gst_put's transfer, if
+ * one is running: libmic3d keeps no copy of it */
+/*? A read while the VDP1 draws waits for its turn at VRAM (same page). A
+ *? whole cut costs about 140 to 180 us more than the face drawn whole on the
+ *? native (docs/decisions.md, #112); the read's own part of it, and what it
+ *? costs a turned face, are #114's to measure */
+static const volatile uint16_t *
+_gouraud_table_read(gst_slot_t shading_slot)
+{
+    const gst_t * const gst = __state.gst;
+
+    gst_put_wait();
+
+    return (const volatile uint16_t *)(gst->vram_base +
+        (shading_slot * sizeof(vdp1_gouraud_table_t)));
 }
 
 static uint32_t
