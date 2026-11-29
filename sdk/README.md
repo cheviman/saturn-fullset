@@ -416,7 +416,9 @@ come on top of this (the SDK milestone's issues).
    (28-11-2026) `mic3d_dual` gave lists equal in 32 of 32, the native's hashes (37700DFE, 3CFD5AAC), the split
    faster in 32 of 32, 17,077 us alone against 14,066 us split with the slave at 3,675 us (1.21); the native's
    times are about 19% shorter. `mic3d_dual_stale` on the console gave lists equal in 0 of 32 (hashes
-   32D4AE93, 324F82F0), as a control must:
+   32D4AE93, 324F82F0), as a control must. After #136, #137 and #142 (29-11-2026) the native and the console
+   both give 7AE2063A and 4B9F85C8, equal in 32 of 32, 18,246 us alone against 16,006 us split with the slave
+   at 4,534 us on the console (1.13; the native 1.19, its times about 17% to 20% shorter):
 
    ```
    py sdk/tests/mic3d/split.py build/sdk
