@@ -64,6 +64,14 @@
  * and off to the side, is cut the same way, the near plane leaving it whole
  * (#142) */
 
+/* The orthographic camera (#145) cuts by the same near plane, w >= near, but
+ * its projection does not divide by depth: a point goes to s x and -s y,
+ * s = render->ortho_size (__points_xform), so a corner before the near plane,
+ * or behind the eye, has a screen point all the same, and the guard planes
+ * are not k w but the planes x = +-G / s and y = +-G / s, parallel to the
+ * eye's axis. A face is cut by them as the perspective camera's is, in the
+ * same order, the near plane first */
+
 /* A vertex coordinate is 11 bits of two's complement, -1024..1023 (VDP1
  * User's Manual ST-013-R3, §6.7 CMDXA~CMDYD, page 105, the note under Table
  * 6.6). The guard planes keep |d x / w| and |d y / w| within one pixel of
@@ -77,6 +85,12 @@
  * VDP1_VERTEX_MASK (#142) */
 #define VDP1_VERTEX_BIAS   (VDP1_VERTEX_MAX + 1)
 #define VDP1_VERTEX_MASK   ((2 * VDP1_VERTEX_BIAS) - 1)
+
+/* The orthographic guard planes' G / s is the fix16 quotient (G << 32) / s
+ * of the CPU's divider, past int32_t when s, as its raw fix16, is 2 G or
+ * less: there no point fix16 holds projects past G (|s x| < 2 G / 65536 *
+ * 32768 = G), so the face is cut by the near plane alone (#145) */
+#define ORTHO_SIZE_UNGUARDED (2 * CLIP_GUARD)
 
 /* The planes in the order the face is cut by them; the projection of the
  * test (sdk/tests/projection.py, view_planes) cuts in the same order, so its
@@ -138,7 +152,7 @@ static void _clip_corners_load(uint32_t polygon_index,
 static uint32_t _clip_corners_cut(clip_corner_t *corners, uint32_t count,
     clip_corner_t *buffer);
 static fix16_t _clip_distance(uint32_t plane, const fix16_vec3_t *point,
-    fix16_t guard_slope);
+    bool perspective, fix16_t guard);
 static void _clip_corner_lerp(const clip_corner_t *a, const clip_corner_t *b,
     fix16_t t, clip_corner_t *out);
 static void _clip_piece_emit(uint32_t polygon_index,
@@ -404,11 +418,6 @@ render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
     int16_vec2_t * const screen_points = render->screen_points_pool;
     const polygon_t * const polygons = render->mesh->polygons;
 
-    /* Only the perspective camera has the guard planes (_pipeline_near_clip) */
-    /*? An orthographic camera's face with a corner past the VDP1's
-     *? coordinates still goes out as it is, as before #142 */
-    const bool guarded = (render->camera_type == CAMERA_TYPE_PERSPECTIVE);
-
     for (uint32_t i = 0; i < render->mesh->polygons_count; i++) {
         pipeline->polygon = polygons[i];
 
@@ -439,8 +448,9 @@ render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
         /* A face entirely in front with a corner past the coordinates the
          * VDP1 takes is cut by the guard planes, as one across the near plane
          * is, before its back face test: a corner held at the end of int16_t
-         * (_screen_coord_calculate) is not where the face puts it (#142) */
-        if (_pipeline_vertex_range_test() && guarded) {
+         * (_screen_coord_calculate) is not where the face puts it (#142). The
+         * orthographic camera's by its own guard planes (#145) */
+        if (_pipeline_vertex_range_test()) {
             _pipeline_near_clip(i);
             continue;
         }
@@ -874,8 +884,11 @@ __points_xform(const points_job_t *job)
             fix16_mat43_pos3_mul(view_matrix, &points[i], &p);
 
             /* TODO: Combine screen_points and z_values pool */
-            screen_points[i].x = fix16_high_mul( job->ortho_size, p.x);
-            screen_points[i].y = fix16_high_mul(-job->ortho_size, p.y);
+            /* As fix16_high_mul, but held at the end of int16_t past it, as
+             * the perspective camera's, so a corner far past the VDP1's
+             * coordinates can't wrap back inside them (#145) */
+            screen_points[i].x = _screen_coord_calculate( job->ortho_size, p.x);
+            screen_points[i].y = _screen_coord_calculate(-job->ortho_size, p.y);
 
             z_values[i] = _job_depth_normalize(job, p.z);
             /* depth_values[i] = depth_value; */
@@ -1047,21 +1060,16 @@ _pipeline_depth_calculate(int16_t min_depth_z, int16_t max_depth_z)
 
 /* Face polygon_index of the mesh, in the pipeline, has a corner before the
  * near plane (#112), or is in front with a corner past the VDP1's
- * coordinates (#142): it is cut by the clip planes and what is left goes to
- * the command list as a fan of quads, each a face of its own from the far
- * cull on */
+ * coordinates (#142): it is cut by the clip planes, the orthographic
+ * camera's its own (#145), and what is left goes to the command list as a
+ * fan of quads, each a face of its own from the far cull on */
 static void
 _pipeline_near_clip(uint32_t polygon_index)
 {
     render_t * const render = __state.render;
     pipeline_t * const pipeline = render->pipeline;
 
-    /*? An orthographic camera projects without the divide, so its guard
-     *? planes are not these: a face of it that crosses the near plane is
-     *? still culled whole, as before #112 */
-    if (render->camera_type != CAMERA_TYPE_PERSPECTIVE) {
-        return;
-    }
+    const bool perspective = (render->camera_type == CAMERA_TYPE_PERSPECTIVE);
 
     clip_corner_t corners[CLIP_CORNERS_MAX];
     clip_corner_t buffer[CLIP_CORNERS_MAX];
@@ -1082,13 +1090,19 @@ _pipeline_near_clip(uint32_t polygon_index)
     for (uint32_t i = 0; i < count; i++) {
         const fix16_vec3_t * const point = &corners[i].point;
 
-        /* As _perspective_transform projects a point */
-        cpu_divu_fix16_set(render->view_distance, point->z);
+        if (perspective) {
+            /* As _perspective_transform projects a point */
+            cpu_divu_fix16_set(render->view_distance, point->z);
 
-        const fix16_t depth_value = cpu_divu_quotient_get();
+            const fix16_t depth_value = cpu_divu_quotient_get();
 
-        screen_points[i].x = fix16_high_mul( depth_value, point->x);
-        screen_points[i].y = fix16_high_mul(-depth_value, point->y);
+            screen_points[i].x = fix16_high_mul( depth_value, point->x);
+            screen_points[i].y = fix16_high_mul(-depth_value, point->y);
+        } else {
+            /* As __points_xform's orthographic camera projects a point */
+            screen_points[i].x = fix16_high_mul( render->ortho_size, point->x);
+            screen_points[i].y = fix16_high_mul(-render->ortho_size, point->y);
+        }
 
         /* A corner the cut put on the near plane is at the first sort list,
          * (-z - near) / (far - near) = 0, which the fix16 rounding of the
@@ -1201,19 +1215,34 @@ _clip_corners_cut(clip_corner_t *corners, uint32_t count,
 {
     render_t * const render = __state.render;
 
-    /* A point at w projects at d x / w, inside the guard while
-     * |x| <= (G / d) w */
-    const fix16_t guard_slope =
-        fix16_div(fix16_int32_from(CLIP_GUARD), render->view_distance);
+    const bool perspective = (render->camera_type == CAMERA_TYPE_PERSPECTIVE);
+
+    uint32_t plane_count = CLIP_PLANE_COUNT;
+    fix16_t guard;
+
+    if (perspective) {
+        /* A point at w projects at d x / w, inside the guard while
+         * |x| <= (G / d) w: guard is the slope G / d */
+        guard = fix16_div(fix16_int32_from(CLIP_GUARD), render->view_distance);
+    } else if (render->ortho_size > ORTHO_SIZE_UNGUARDED) {
+        /* A point projects at s x, inside the guard while |x| <= G / s:
+         * guard is the distance G / s from the eye's axis (#145) */
+        guard = fix16_div(fix16_int32_from(CLIP_GUARD), render->ortho_size);
+    } else {
+        /* No point fix16 holds reaches the guard planes */
+        guard = 0;
+        plane_count = CLIP_PLANE_NEAR + 1;
+    }
 
     clip_corner_t *in = corners;
     clip_corner_t *out = buffer;
 
-    for (uint32_t plane = 0; plane < CLIP_PLANE_COUNT; plane++) {
+    for (uint32_t plane = 0; plane < plane_count; plane++) {
         fix16_t distances[CLIP_CORNERS_MAX];
 
         for (uint32_t i = 0; i < count; i++) {
-            distances[i] = _clip_distance(plane, &in[i].point, guard_slope);
+            distances[i] = _clip_distance(plane, &in[i].point, perspective,
+                guard);
         }
 
         uint32_t out_count = 0;
@@ -1257,27 +1286,34 @@ _clip_corners_cut(clip_corner_t *corners, uint32_t count,
     return count;
 }
 
-/* A point's signed distance to a clip plane, >= 0 inside; w = -z */
+/* A point's signed distance to a clip plane, >= 0 inside; w = -z. The guard
+ * planes are at |x| = guard w and |y| = guard w for the perspective camera,
+ * guard its slope G / d, and at |x| = guard and |y| = guard for the
+ * orthographic camera, guard its G / s (#145) */
 static fix16_t
-_clip_distance(uint32_t plane, const fix16_vec3_t *point,
-    fix16_t guard_slope)
+_clip_distance(uint32_t plane, const fix16_vec3_t *point, bool perspective,
+    fix16_t guard)
 {
     render_t * const render = __state.render;
 
     const fix16_t w = -point->z;
 
+    if (plane == CLIP_PLANE_NEAR) {
+        return (w - render->near);
+    }
+
+    const fix16_t reach = perspective ? fix16_mul(guard, w) : guard;
+
     switch (plane) {
     default:
-    case CLIP_PLANE_NEAR:
-        return (w - render->near);
     case CLIP_PLANE_X_MAX:
-        return (fix16_mul(guard_slope, w) - point->x);
+        return (reach - point->x);
     case CLIP_PLANE_X_MIN:
-        return (fix16_mul(guard_slope, w) + point->x);
+        return (reach + point->x);
     case CLIP_PLANE_Y_MAX:
-        return (fix16_mul(guard_slope, w) - point->y);
+        return (reach - point->y);
     case CLIP_PLANE_Y_MIN:
-        return (fix16_mul(guard_slope, w) + point->y);
+        return (reach + point->y);
     }
 }
 

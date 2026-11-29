@@ -19,8 +19,10 @@
 #               reports the master's and the slave's time for the held frame, which the disc leaves in VDP2
 #               VRAM (frame_time.h, #114). --fov-case (#137) checks a field of view disc: the scene drawn
 #               with its row's field of view and far level, so the view distance and the near and far planes
-#               taken from it are the textbook ones at angles other than 90 degrees.
-# Version:      0.7.1
+#               taken from it are the textbook ones at angles other than 90 degrees. --ortho-case (#145) checks an
+#               orthographic disc: the near floor alone, drawn with the orthographic camera, cut by the near
+#               plane and by the orthographic camera's own guard planes.
+# Version:      0.8.0
 # Created:      21-11-2026
 # Modified:     28-11-2026
 # Author:       Sebastian Toyos
@@ -74,19 +76,31 @@ POOL_CASE_LIGHT_CASE, POOL_CASE_COUNT = 0, 1
 # scene.h's scene_fov_cases columns (#137): the field of view, the far level, the culls the scene can't reach
 # at that angle (SCENE_FOV_NO_FAR and SCENE_FOV_NO_OFF_SCREEN or'ed).
 FOV_CASE_ANGLE, FOV_CASE_FAR_LEVEL, FOV_CASE_NO_CULLS = 0, 1, 2
+# scene.h's scene_ortho_cases columns (#145): the scale (a raw fix16), the near floor's z, y and x.
+ORTHO_CASE_SCALE, ORTHO_CASE_Z, ORTHO_CASE_Y, ORTHO_CASE_X = 0, 1, 2, 3
 FIX16_ONE = 65536
 
 
-def scene_at(s, frame, light_case=None, near_case=None, fov_case=None):
+def scene_at(s, frame, light_case=None, near_case=None, fov_case=None, ortho_case=None):
 	"""projection.project's scene from scene.h's values at one frame; with light_case, a row of
 	scene_light_cases, its lighting too; with near_case, a row of scene_near_cases (#112), the near floor
 	too, at the row's z, as main.c draws it after the scene's own meshes; with fov_case, a row of
-	scene_fov_cases (#137), the row's field of view and far level in place of the scene's."""
+	scene_fov_cases (#137), the row's field of view and far level in place of the scene's; with ortho_case,
+	a row of scene_ortho_cases (#145), the near floor alone at the row's z, y and x, drawn with the
+	orthographic camera at the row's scale."""
 	meshes = []
-	rows = list(range(s["MESH_COUNT"])) + ([s["NEAR_MESH"]] if near_case is not None else [])
+	if ortho_case is not None:
+		ortho = s["ortho_cases"][ortho_case * s["ORTHO_CASE_FIELDS"]:(ortho_case + 1) * s["ORTHO_CASE_FIELDS"]]
+		rows = [s["NEAR_MESH"]]
+	else:
+		ortho = None
+		rows = list(range(s["MESH_COUNT"])) + ([s["NEAR_MESH"]] if near_case is not None else [])
 	for m in rows:
 		row = list(s["meshes"][m * s["MESH_FIELDS"]:(m + 1) * s["MESH_FIELDS"]])
-		if m == s["NEAR_MESH"]:
+		if ortho is not None:
+			row[MESH_TZ], row[MESH_TY], row[MESH_TX] = (ortho[ORTHO_CASE_Z], ortho[ORTHO_CASE_Y],
+				ortho[ORTHO_CASE_X])
+		elif m == s["NEAR_MESH"]:
 			row[MESH_TZ] = s["near_cases"][near_case * s["NEAR_CASE_FIELDS"] + NEAR_CASE_Z]
 			row[MESH_TX] = s["near_cases"][near_case * s["NEAR_CASE_FIELDS"] + NEAR_CASE_X]
 		first = row[MESH_FIRST_POINT]
@@ -112,13 +126,16 @@ def scene_at(s, frame, light_case=None, near_case=None, fov_case=None):
 	if fov_case is not None:
 		row = s["fov_cases"][fov_case * s["FOV_CASE_FIELDS"]:(fov_case + 1) * s["FOV_CASE_FIELDS"]]
 		fov, far_level = row[FOV_CASE_ANGLE], row[FOV_CASE_FAR_LEVEL]
-	return {"fov": fov, "near_level": s["NEAR_LEVEL"], "far_level": far_level,
+	scene = {"fov": fov, "near_level": s["NEAR_LEVEL"], "far_level": far_level,
 		"sort_count": s["SORT_LIST_COUNT"], "camera": camera, "gst_vram": s["GST_VRAM"],
 		"textures": [(s["TEXTURE_VRAM"], s["TEXTURE_WIDTH"], s["TEXTURE_HEIGHT"])], "meshes": meshes,
 		"lighting": scene_lighting(s, light_case),
 		"gouraud_tables": [tuple(s["gouraud"][t * GST_TABLE_WORDS:(t + 1) * GST_TABLE_WORDS])
 			for t in range(s["GST_COUNT"])],
 		"light_vram": s["LIGHT_GST_VRAM"]}
+	if ortho is not None:
+		scene["ortho_scale"] = ortho[ORTHO_CASE_SCALE]
+	return scene
 
 
 def _chk(name, offset, value, mask=0xFFFF):
@@ -746,6 +763,10 @@ def main(argv):
 	which.add_argument("--fov-case", type=int,
 		help="a field of view disc (#137): the row of scene_fov_cases it was built with (its MIC3D_FOV_CASE); "
 		"the frame is scene.h's SCENE_FOV_FRAME_INDEX, the field of view and the far level the row's")
+	which.add_argument("--ortho-case", type=int,
+		help="an orthographic disc (#145): the row of scene_ortho_cases it was built with (its MIC3D_ORTHO_CASE); "
+		"the frame is scene.h's SCENE_NEAR_FRAME_INDEX, the near floor alone, the scale and the floor's place "
+		"the row's")
 	chipcheck.add_emulator_args(parser)
 	parser.add_argument("--out", help="output directory (default: <disc folder>/<disc stem>.mic3d)")
 	parser.add_argument("--scene", help="scene.h (default: beside this script)")
@@ -773,13 +794,15 @@ def main(argv):
 			light_case = None
 	elif args.fov_case is not None:
 		frame_index = s["FOV_FRAME_INDEX"]
+	elif args.ortho_case is not None:
+		frame_index = s["NEAR_FRAME_INDEX"]
 	elif light_case is not None:
 		frame_index = s["LIGHT_FRAME_INDEX"]
 	else:
 		frame_index = args.frame_index
 	frame = s["frames"][frame_index]
 	try:
-		scene = scene_at(s, frame, light_case, args.near_case, args.fov_case)
+		scene = scene_at(s, frame, light_case, args.near_case, args.fov_case, args.ortho_case)
 		proj = projection.project(scene)
 	except projection.Undecidable as e:
 		print("mic3d: the scene can't be decided at frame %d: %s" % (frame, e))
@@ -791,6 +814,10 @@ def main(argv):
 	print("field of view 0x%04X (%.2f degrees): view distance %.2f, near %.3f (level %d), far %.1f (level %d)" % (
 		scene["fov"], 360.0 * scene["fov"] / projection.ANGLE_TURN, distance, near, scene["near_level"], far,
 		scene["far_level"]))
+	if args.ortho_case is not None:
+		size = projection.ortho_size(scene["ortho_scale"])
+		print("orthographic camera: scale %.4f, size %.4f, guard planes at |x|, |y| <= %.3f" % (
+			scene["ortho_scale"] / projection.FIX16_ONE, size, projection.CLIP_GUARD / size))
 	for cull in ("back face", "near", "far", "off screen"):
 		print("cull %-10s %s" % (cull + ":", ", ".join(proj["culled"][cull]) or "none"))
 	print("drawn: %s" % ", ".join("%s (table %d, depth %s)" % (f["name"], f["table"], "/".join(map(str, f["depth"])))
@@ -812,8 +839,12 @@ def main(argv):
 			return 2
 		for c in sorted(no_culls):
 			print("cull %-10s not reachable at this field of view (scene_fov_cases)" % (c + ":"))
+	# An orthographic disc (#145) draws the near floor alone, which tests the cut and none of these culls: the
+	# discs with the perspective camera test them.
+	if args.ortho_case is not None:
+		no_culls = {"back face", "far", "off screen"}
 	missing = [c for c in ("back face", "far", "off screen") if not proj["culled"][c] and c not in no_culls]
-	reaching = [] if args.near_case is not None else proj["culled"]["near"] + cut
+	reaching = [] if args.near_case is not None or args.ortho_case is not None else proj["culled"]["near"] + cut
 	if missing or reaching:
 		print("mic3d: the scene does not test the culls at frame %d: %s" % (frame, "; ".join(
 			["no face goes to the %s cull" % c for c in missing]

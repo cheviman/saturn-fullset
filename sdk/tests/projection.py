@@ -4,10 +4,11 @@
 #               depth lists and the order of the command list, and each face's command table; with lights
 #               (#110), the Gouraud table libmic3d works out for each face; a face across the near plane cut
 #               by it and by the guard planes, the quads left of it and their colours (#112), and a face in
-#               front with a corner past the VDP1's coordinates cut by the guard planes the same way (#142).
-#               It never reads libmic3d's output; mic3d.py (#109) and the model checks of #85 and #86 compare
-#               against it.
-# Version:      0.4.1
+#               front with a corner past the VDP1's coordinates cut by the guard planes the same way (#142);
+#               with the orthographic camera (#145), the same cuts by its own guard planes, x and y within
+#               +-G / s, and its projection s x, -s y. It never reads libmic3d's output; mic3d.py (#109) and the
+#               model checks of #85 and #86 compare against it.
+# Version:      0.5.0
 # Created:      21-11-2026
 # Modified:     28-11-2026
 # Author:       Sebastian Toyos
@@ -19,6 +20,7 @@
 
 import itertools
 import math
+import struct
 
 # angle_t (gamemath/angle.h): 65536 a turn.
 ANGLE_TURN = 65536
@@ -87,6 +89,13 @@ CLIP_SLACK = 0.01
 # The CPU's divider (SH7604 Hardware Manual, division unit): libmic3d's fix16 quotient d / z must fit 32
 # bits, so |z| must be past d / 32768.
 DIVIDE_LIMIT = 32768
+# fix16: 16 fraction bits.
+FIX16_ONE = 65536
+# The orthographic camera's size (render.c render_orthographic_set, #145): FIX16(SCREEN_WIDTH * SCREEN_RATIO)
+# over the scale, SCREEN_RATIO the float SCREEN_WIDTH / (float)SCREEN_HEIGHT, the product taken in float
+# and FIX16 rounding it to the nearest 1/65536.
+ORTHO_DIVIDEND = round(struct.unpack("f", struct.pack("f", SCREEN_WIDTH * struct.unpack("f", struct.pack("f",
+	SCREEN_WIDTH / SCREEN_HEIGHT))[0]))[0] * FIX16_ONE)
 
 
 class Undecidable(Exception):
@@ -249,6 +258,29 @@ def _depth_buckets(zn):
 	return _floor_range(zn, abs(zn) * DEPTH_SLACK_SHARE + DEPTH_SLACK)
 
 
+def ortho_size(scale):
+	"""render_orthographic_set (render.c): the orthographic camera's screen units a world unit, ORTHO_DIVIDEND
+	over the scale with the CPU's divider, (dividend << 16) / divisor truncated toward zero. scale: the fix16
+	the program hands it, as its raw 32-bit value. Returns the size as a float, exactly the fix16 libmic3d
+	holds."""
+	q = abs(ORTHO_DIVIDEND * FIX16_ONE) // abs(scale)
+	return (q if (scale > 0) else -q) / FIX16_ONE
+
+
+def ortho_planes(near, limit):
+	"""The five clip planes of libmic3d's near clip with the orthographic camera (#145, render.c
+	_clip_distance), as view_planes's: the near plane w - near, then limit - x, limit + x, limit - y,
+	limit + y. The projection does not divide by depth, so a guard plane is a plane parallel to the eye's
+	axis, |x| <= G / s, which keeps s x and s y within +-G when limit = G / s."""
+	return [
+		lambda p: -p[2] - near,
+		lambda p: limit - p[0],
+		lambda p: limit + p[0],
+		lambda p: limit - p[1],
+		lambda p: limit + p[1],
+	]
+
+
 def view_planes(near, k):
 	"""The five clip planes of libmic3d's near clip (#112, render.c _clip_distance), in view space, where
 	z is negative in front and w = -z is the distance in front of the eye: functions of a point (x, y, z)
@@ -334,7 +366,9 @@ def project(scene):
 	given when lighting is on, and each mesh's "normals": [(x, y, z)] one a point; optional (#112)
 	"gouraud_tables": the program's own Gouraud tables, [(A, B, C, D)] RGB1555 words, as gst_put put them,
 	and "light_vram": where libmic3d puts its own tables with lighting off (light_gst_set), both needed when
-	a Gouraud face crosses the near plane.
+	a Gouraud face crosses the near plane; optional (#145) "ortho_scale": the fix16 (raw) the program hands
+	render_orthographic_set, given when it draws with the orthographic camera, whose screen point is
+	(s x, -s y) with s = ortho_size(scale), no divide.
 
 	Returns {"faces": the drawn faces in the order the VDP1 reads them, each {"name", "table", "link"
 	(the next table, None for the last), "ctrl", "pmod", "colr", "srca", "size" (None when untextured),
@@ -358,7 +392,22 @@ def project(scene):
 	# lights on, every face; with lights off, the quads of a cut Gouraud face (#112).
 	light_slots = []
 	light_vram = lighting["vram"] if lit else scene.get("light_vram")
-	planes = view_planes(near, CLIP_GUARD / distance)
+	ortho = scene.get("ortho_scale")
+	if ortho is None:
+		planes = view_planes(near, CLIP_GUARD / distance)
+
+		def to_screen(v):
+			# _perspective_transform: x = (d / z) * x, y = -(d / z) * y; z negative in front.
+			return (distance / v[2] * v[0], -distance / v[2] * v[1])
+	else:
+		size = ortho_size(ortho)
+		# render.c ORTHO_SIZE_UNGUARDED: at a size this small G / s is past what fix16 holds, so no point
+		# reaches a guard plane, and libmic3d cuts by the near plane alone.
+		planes = ortho_planes(near, CLIP_GUARD / size) if size * FIX16_ONE > 2 * CLIP_GUARD else 			view_planes(near, 0.0)[:1]
+
+		def to_screen(v):
+			# __points_xform's orthographic camera: x = s x, y = -s y.
+			return (size * v[0], -size * v[1])
 
 	def allocate(name, poly, pts, zb, entries, piece):
 		"""render_mesh_xform from the far cull on, for a whole face or a quad of a cut one (render.c
@@ -441,7 +490,7 @@ def project(scene):
 		if not left:
 			culled["off screen"].append(name)
 			return
-		pts = [(distance / p[2] * p[0], -distance / p[2] * p[1]) for p, _ in left]
+		pts = [to_screen(p) for p, _ in left]
 		# A corner on the near plane is at sort list 0, which fix16 can floor to -1: render.c keeps it at 0.
 		zb = [sorted(set(max(b, 0) for b in _depth_buckets(scale * (-p[2] - near) / (far - near))))
 			for p, _ in left]
@@ -467,13 +516,13 @@ def project(scene):
 		for p in mesh["points"]:
 			v = [a + b for a, b in zip(mat_vec(view_r, p), view_t)]
 			# libmic3d divides the view distance by z with the CPU's divider, whose fix16 quotient must
-			# fit 32 bits: from |z| <= d / 32768 on it overflows, and libmic3d stops on an assert.
-			if abs(v[2]) * DIVIDE_LIMIT <= distance:
+			# fit 32 bits: from |z| <= d / 32768 on it overflows, and libmic3d stops on an assert. The
+			# orthographic camera does not divide.
+			if ortho is None and abs(v[2]) * DIVIDE_LIMIT <= distance:
 				raise Undecidable("%s: a point %.5f from the eye's plane overflows libmic3d's divide"
 					% (mesh["name"], v[2]))
 			views.append(v)
-			# _perspective_transform: x = (d / z) * x, y = -(d / z) * y; z negative in front.
-			screen.append((distance / v[2] * v[0], -distance / v[2] * v[1]))
+			screen.append(to_screen(v))
 			# _depth_normalize: (-z - near) / (far - near), scaled to the sort lists 0..scale.
 			depth.append(scale * (-v[2] - near) / (far - near))
 		for poly in mesh["polygons"]:

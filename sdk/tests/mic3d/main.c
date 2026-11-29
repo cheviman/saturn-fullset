@@ -8,13 +8,15 @@
  *                  disc (#144, MIC3D_POOL_CASE) lights the scene as a lit disc does with a pool of Gouraud tables
  *                  of its row of scene_pool_cases's size, or with no light_gst_set call (#148,
  *                  SCENE_POOL_UNSET). A field of view disc (#137, MIC3D_FOV_CASE) draws it with the
- *                  field of view and far level of its row of scene_fov_cases. mic3d.py works out in
+ *                  field of view and far level of its row of scene_fov_cases. An orthographic disc (#145,
+ *                  MIC3D_ORTHO_CASE) draws the near floor alone with the orthographic camera, at the scale,
+ *                  z, y and x of its row of scene_ortho_cases. mic3d.py works out in
  *                  floating point the command list and the Gouraud tables each frame must leave in VDP1
  *                  VRAM, and checks what this leaves there against it. Every frame it leaves the master's
  *                  and the slave's time for it in VDP2 VRAM (frame_time.h, #114), which mic3d.py reports.
  *                  A split disc (#115, MIC3D_SPLIT) draws the same with each mesh's points split between the
  *                  master and the slave, and must leave the same command list as its master-only twin.
- *    Version:      0.8.0
+ *    Version:      0.9.0
  *    Created:      21-11-2026
  *    Modified:     28-11-2026
  *    Author:       Sebastian Toyos
@@ -28,11 +30,11 @@
 // A lit disc (#110) holds scene_frames[SCENE_LIGHT_FRAME_INDEX] and lights the scene as its row of
 // scene_light_cases says; a near disc (#112) holds scene_frames[SCENE_NEAR_FRAME_INDEX] and draws the
 // near floor too; a pool disc (#144) holds the lit discs' frame; a field of view disc (#137) holds
-// scene_frames[SCENE_FOV_FRAME_INDEX] with lighting off; the others hold scene_frames[MIC3D_FRAME_INDEX]
-// with lighting off.
+// scene_frames[SCENE_FOV_FRAME_INDEX] with lighting off; an orthographic disc (#145) holds the near discs'
+// frame with lighting off; the others hold scene_frames[MIC3D_FRAME_INDEX] with lighting off.
 #if defined(MIC3D_LIGHT_CASE) || defined(MIC3D_POOL_CASE)
 #define FRAME_INDEX SCENE_LIGHT_FRAME_INDEX
-#elif defined(MIC3D_NEAR_CASE)
+#elif defined(MIC3D_NEAR_CASE) || defined(MIC3D_ORTHO_CASE)
 #define FRAME_INDEX SCENE_NEAR_FRAME_INDEX
 #elif defined(MIC3D_FOV_CASE)
 #define FRAME_INDEX SCENE_FOV_FRAME_INDEX
@@ -131,6 +133,16 @@ static void _slave_frame(void);
 #define NEAR_CASE_LIGHT_CASE 1
 #define NEAR_CASE_X 2
 
+// scene_ortho_cases's columns (#145): the scale render_orthographic_set is handed, as a raw fix16, and the
+// near floor's z, y and x translation.
+#define ORTHO_CASE_SCALE 0
+#define ORTHO_CASE_Z 1
+#define ORTHO_CASE_Y 2
+#define ORTHO_CASE_X 3
+#ifdef MIC3D_ORTHO_CASE
+#define ORTHO_CASE(column) scene_ortho_cases[MIC3D_ORTHO_CASE * SCENE_ORTHO_CASE_FIELDS + (column)]
+#endif
+
 // scene_pool_cases's columns (#144): the row of scene_light_cases that lights the disc, the pool's size in
 // Gouraud tables.
 #define POOL_CASE_LIGHT_CASE 0
@@ -148,11 +160,17 @@ static void _slave_frame(void);
 // drawn mesh: the near floor's row is in the table whether or not this disc draws it.
 #define MESH_ROWS (sizeof(scene_meshes) / sizeof(scene_meshes[0]) / SCENE_MESH_FIELDS)
 
-// The rows the frame loop builds a world for and draws: the scene's own six, plus the near floor's row
-// when this is a near disc.
-#ifdef MIC3D_NEAR_CASE
+// The rows the frame loop builds a world for and draws, MESH_FIRST_DRAWN up to MESH_DRAWN: the scene's own
+// six, plus the near floor's row when this is a near disc; an orthographic disc's (#145) the near floor's
+// row alone (scene.h says why).
+#if defined(MIC3D_ORTHO_CASE)
+#define MESH_FIRST_DRAWN SCENE_NEAR_MESH
+#define MESH_DRAWN (SCENE_NEAR_MESH + 1)
+#elif defined(MIC3D_NEAR_CASE)
+#define MESH_FIRST_DRAWN 0
 #define MESH_DRAWN (SCENE_NEAR_MESH + 1)
 #else
+#define MESH_FIRST_DRAWN 0
 #define MESH_DRAWN SCENE_MESH_COUNT
 #endif
 
@@ -243,6 +261,11 @@ main(void)
 	render_near_level_set(SCENE_NEAR_LEVEL);
 	render_far_level_set(FAR_LEVEL);
 	render_sort_depth_set(_sort_lists, SCENE_SORT_LIST_COUNT);
+#ifdef MIC3D_ORTHO_CASE
+	// The orthographic camera (#145): the levels stay the ones the view distance gave.
+	camera_type_set(CAMERA_TYPE_ORTHOGRAPHIC);
+	render_orthographic_set(ORTHO_CASE(ORTHO_CASE_SCALE));
+#endif
 
 	// The camera: camera_lookat builds the rotation from the three vectors, camera_moveto then sets the
 	// translation that takes the position to the origin; together, the textbook look-at matrix.
@@ -377,7 +400,7 @@ main(void)
 		cpu_perf_clear(&_master_time);
 		cpu_perf_start(&_master_time);
 
-		for (uint32_t m = 0; m < MESH_DRAWN; m++) {
+		for (uint32_t m = MESH_FIRST_DRAWN; m < MESH_DRAWN; m++) {
 			const int16_t * const row = &scene_meshes[m * SCENE_MESH_FIELDS];
 			fix16_mat43_t * const world = &_worlds[m];
 
@@ -401,9 +424,17 @@ main(void)
 				    scene_near_cases[MIC3D_NEAR_CASE * SCENE_NEAR_CASE_FIELDS + NEAR_CASE_Z]);
 			}
 #endif
+#ifdef MIC3D_ORTHO_CASE
+			// An orthographic disc's floor (#145) is where its row of scene_ortho_cases puts it.
+			if (m == SCENE_NEAR_MESH) {
+				world->translation.x = fix16_int32_from(ORTHO_CASE(ORTHO_CASE_X));
+				world->translation.y = fix16_int32_from(ORTHO_CASE(ORTHO_CASE_Y));
+				world->translation.z = fix16_int32_from(ORTHO_CASE(ORTHO_CASE_Z));
+			}
+#endif
 		}
 
-		for (uint32_t m = 0; m < MESH_DRAWN; m++) {
+		for (uint32_t m = MESH_FIRST_DRAWN; m < MESH_DRAWN; m++) {
 			render_mesh_xform(&_meshes[m], &_worlds[m]);
 		}
 		render_end();
