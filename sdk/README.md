@@ -426,6 +426,29 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_turn0.cue --turn-case 0 --control gouraud_unturned --out build/sdk/tests/mic3d/gouraud_unturned
    ```
 
+   The command discs (#312), `mic3d_cmdt0` to `mic3d_cmdt4`, draw the scene at the turn discs' frame and then
+   insert with `render_cmdt_insert` a command table of the program's own: a Gouraud polygon with the turn face's
+   table (red, green, blue, white), its corners on the screen as its row of `scene_cmdt_cases` gives them: corner
+   A past the screen's side, past the top, past both, where `render_cmdt_insert` turns it as it turns a face, and
+   the two controls, every corner on the screen and only corner D off it, where it turns nothing. A turned
+   Gouraud command takes a table of light_gst_set's pool with the program's entries turned, as a turned face
+   does. `--cmdt-case` checks what `--turn-case` checks, the corners' regions in the frame and the table the
+   command's CMDGRDA points at, and besides: the command's whole table, byte for byte the program's but for what
+   libmic3d sets (jump mode and link, the pre-clipping bit, the flips, the corners' order and, turned, CMDGRDA),
+   and the program's own Gouraud table, as the program put it. Without #312's fix the three turned discs must
+   fail (each colour at another corner, and CMDGRDA the program's table) and the controls pass; with it all five
+   pass, the controls' VDP1 VRAM and frame byte for byte what they were without it, and `--control
+   gouraud_unturned` must fail naming the table:
+
+   ```
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_cmdt0.cue --cmdt-case 0
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_cmdt1.cue --cmdt-case 1
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_cmdt2.cue --cmdt-case 2
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_cmdt3.cue --cmdt-case 3
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_cmdt4.cue --cmdt-case 4
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_cmdt0.cue --cmdt-case 0 --control gouraud_unturned --out build/sdk/tests/mic3d/cmdt_gouraud_unturned
+   ```
+
    `near_texture.py` measures, with no disc, what a cut textured face can draw, since the VDP1 takes no
    texture coordinates: the choice it backs is in `docs/decisions.md`.
 

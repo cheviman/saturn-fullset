@@ -7,11 +7,13 @@
 #               front with a corner past the VDP1's coordinates cut by the guard planes the same way (#142);
 #               an unlit Gouraud face libmic3d turns, with its table turned the same way (#143); with the
 #               orthographic camera (#145), the same cuts by its own guard planes, x and y within +-G / s, and
-#               its projection s x, -s y. It never reads libmic3d's output; mic3d.py (#109) and the model
-#               checks of #85 and #86 compare against it.
-# Version:      0.6.0
+#               its projection s x, -s y; a command table of the program's own put in the sort by
+#               render_cmdt_insert, turned as a face is and, with Gouraud on, its table turned with it (#312).
+#               It never reads libmic3d's output; mic3d.py (#109) and the model checks of #85 and #86 compare
+#               against it.
+# Version:      0.7.0
 # Created:      21-11-2026
-# Modified:     28-11-2026
+# Modified:     29-11-2026
 # Author:       Sebastian Toyos
 #
 # libmic3d computes in fix16 and floors to whole pixels and whole sort lists; this computes in floating
@@ -48,6 +50,7 @@ PLANE_DOUBLE = 1
 # VDP1 User's Manual (ST-013-R3), CMDCTRL: JP bits 14-12; Dir bits 5-4 (bit 4 horizontal flip, bit 5
 # vertical). CMDPMOD: Pclp bit 11 = 1 skips the pre-clipping.
 CTRL_JP_MASK = 0x7000
+CTRL_JP_ASSIGN = 0x1000
 CTRL_JP_CALL = 0x2000
 CTRL_JP_RETURN = 0x3000
 CTRL_FLIP_H = 0x0010
@@ -365,6 +368,23 @@ def _table_entry(word):
 	return {"rgb": rgb, "sum": rgb, "away": all(c == 0.0 for c in rgb), "wrapped": (0, 0, 0)}
 
 
+def _orient(sides, ctrl):
+	"""render.c _pipeline_polygon_orient, and render_cmdt_insert's copy of it (#312): corner A off the screen to
+	a side swaps A-B and D-C and flips horizontally; off the top or bottom swaps A-D and B-C and flips
+	vertically; both tests read corner A's flags from before either swap. sides is each corner's
+	_clip_flags. Returns (order, ctrl): which of the corners each of A, B, C and D goes out as, and CMDCTRL
+	with its flip bits."""
+	order = [0, 1, 2, 3]
+	lr_a, tb_a = sides[0][0] or sides[0][1], sides[0][2] or sides[0][3]
+	if lr_a:
+		order = [order[1], order[0], order[3], order[2]]
+		ctrl ^= CTRL_FLIP_H
+	if tb_a:
+		order = [order[3], order[2], order[1], order[0]]
+		ctrl ^= CTRL_FLIP_V
+	return order, ctrl
+
+
 def project(scene):
 	"""scene: {"fov", "near_level", "far_level", "sort_count", "camera": (position, target, up),
 	"gst_vram", "textures": [(vram offset, width, height)], "meshes": [{"name", "points": [(x, y, z)],
@@ -377,7 +397,12 @@ def project(scene):
 	a Gouraud face crosses the near plane or (#143) when libmic3d turns an unlit Gouraud face;
 	"gouraud_tables" is indexed by the shading slot, so a dict of the slots the scene uses will do; optional
 	(#145) "ortho_scale": the fix16 (raw) the program hands render_orthographic_set, given when it draws
-	with the orthographic camera, whose screen point is (s x, -s y) with s = ortho_size(scale), no divide.
+	with the orthographic camera, whose screen point is (s x, -s y) with s = ortho_size(scale), no divide;
+	optional (#312) "cmdts": the command tables the program inserts with render_cmdt_insert after its meshes,
+	in that order, each {"name", "vertices": [(x, y)] * 4 on the screen, "depth_z": the view-space z it is
+	inserted at, "ctrl", "pmod", "colr", "grda", "gouraud": the four words of the table its CMDGRDA points at,
+	as the program put them}, a draw command each; it is a face of the result like any other, with
+	"cmdt": True (a mesh's face has False).
 
 	Returns {"faces": the drawn faces in the order the VDP1 reads them, each {"name", "table", "link"
 	(the next table, None for the last), "ctrl", "pmod", "colr", "srca", "size" (None when untextured),
@@ -446,16 +471,7 @@ def project(scene):
 		if not any(or_flags):
 			pmod |= PMOD_PRECLIP_DISABLE
 		else:
-			# _pipeline_polygon_orient: corner A off screen to a side swaps A-B and D-C and flips
-			# horizontally; off the top or bottom swaps A-D and B-C and flips vertically; both tests
-			# read corner A's flags from before either swap.
-			lr_a, tb_a = sides[0][0] or sides[0][1], sides[0][2] or sides[0][3]
-			if lr_a:
-				order = [order[1], order[0], order[3], order[2]]
-				ctrl ^= CTRL_FLIP_H
-			if tb_a:
-				order = [order[3], order[2], order[1], order[0]]
-				ctrl ^= CTRL_FLIP_V
+			order, ctrl = _orient(sides, ctrl)
 		if entries is None and not lit and (poly["pmod"] & PMOD_GOURAUD) and order != [0, 1, 2, 3]:
 			# #143: the VDP1 gives table entry N to the vertex it is handed as N (VDP1 User's Manual
 			# ST-013-R3, §8.2, page 141, Table 8.2), and a polygon's flip bits turn no table, so a turned face
@@ -466,7 +482,7 @@ def project(scene):
 			"srca": None, "size": None,
 			"grda": (scene["gst_vram"] // ADDRESS_UNIT + poly["shading_slot"]) & 0xFFFF,
 			"vertices": [pts[k] for k in order], "order": order, "keys": sorted(keys), "gouraud": None,
-			"light_slot": None, "piece": piece}
+			"light_slot": None, "piece": piece, "cmdt": False}
 		if entries is not None:
 			# _polygon_process, or a cut face's quad: the next table of libmic3d's own, with the colours of
 			# the corners as the orientation left them.
@@ -562,6 +578,50 @@ def project(scene):
 				continue
 			allocate(name, poly, pts, [_depth_buckets(z) for z in zs], [colors[i] for i in idx] if lit else None,
 				None)
+
+	def insert(cmdt):
+		"""render.c render_cmdt_insert (#312): the program's command table copied into libmic3d's list and put
+		in the sort at its depth, culled when every corner is past one side, turned as a face is when its
+		corner A is off the screen; with Gouraud on, a turned command takes a table of libmic3d's own, the
+		entries of the table its CMDGRDA points at in the order its corners went out, as a turned face does
+		(#143), with lighting on or off: libmic3d lights none of the program's commands."""
+		name = cmdt["name"]
+		# _depth_normalize, the depth a face's corner takes; the command's is one, not a sort type's choice.
+		zb = _depth_buckets(scale * (-cmdt["depth_z"] - near) / (far - near))
+		if _decide(name, "depth before sort list 0", (b < 0 for b in zb)):
+			culled["near"].append(name)
+			return
+		if _decide(name, "far level", (b > scale for b in zb)):
+			culled["far"].append(name)
+			return
+		pts = cmdt["vertices"]
+		sides = [_clip_flags(name, "ABCD"[k], *pts[k]) for k in range(4)]
+		if any(all(s[j] for s in sides) for j in range(4)):
+			culled["off screen"].append(name)
+			return
+		# _cmdts_insert: the jump mode is libmic3d's, assign, the link the sort's.
+		ctrl = (cmdt["ctrl"] & ~CTRL_JP_MASK) | CTRL_JP_ASSIGN
+		pmod = cmdt["pmod"]
+		order = [0, 1, 2, 3]
+		if not any(any(s) for s in sides):
+			pmod |= PMOD_PRECLIP_DISABLE
+		else:
+			order, ctrl = _orient(sides, ctrl)
+		face = {"name": name, "ctrl": ctrl, "pmod": pmod, "colr": cmdt["colr"], "srca": None, "size": None,
+			"grda": cmdt["grda"], "vertices": [pts[k] for k in order], "order": order, "keys": sorted(set(zb)),
+			"gouraud": None, "light_slot": None, "piece": None, "cmdt": True}
+		if (pmod & PMOD_GOURAUD) and order != [0, 1, 2, 3]:
+			# The VDP1 gives table entry N to the vertex it is handed as N (VDP1 User's Manual ST-013-R3, §8.2,
+			# page 141, Table 8.2): the next table of libmic3d's own, the program's entries turned.
+			slot = len(light_slots)
+			light_slots.append(name)
+			face["grda"] = (light_vram // ADDRESS_UNIT + slot) & 0xFFFF
+			face["gouraud"] = [_table_entry(cmdt["gouraud"][k]) for k in order]
+			face["light_slot"] = slot
+		allocated.append(face)
+
+	for cmdt in scene.get("cmdts", []):
+		insert(cmdt)
 
 	for i, face in enumerate(allocated):
 		face["table"] = FIRST_TABLE + i
