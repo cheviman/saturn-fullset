@@ -2925,6 +2925,42 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     sprites at 6, so the MAX gauges' characters, PR 1, rise to 7 and are drawn in front of the grey shadow ellipse
     that covered their lower edge before. macOS not run.
 
+- **The native VDP2 does the gradation calculation** (29-11-2026, #293). ST-058-R2 12.2 (pp.238-239) and CCCTL
+  (p.240): with BOKEN, BOKN's screen's dot at x is blended with its dots at x-1 and x-2, "1:1:2" in quarters of each
+  channel (the extended calculation's shift right by 2), and where that screen is the top or the second image its
+  shaded dot is forced to be the second image (Figure 12.4: screen C under B, and C over the back screen); the top
+  image's own color calculation then shows it. Only in the normal TV modes with color RAM mode 0 (p.238). The
+  screen's dots are kept at every pixel it draws (`Vdp2::_gradDots`), whether or not it ends up among the four
+  images, since the dots to the right read them. Where the screen is the VDP2's top image, `fbBeforeOffset` (a
+  sprite's second image, #157) holds its shaded dot too. `//?`, the manual leaves open: the line's first two dots
+  and a transparent dot to the left ("correct calculation cannot be done by that boundary", p.239), where the
+  nearest dot of the screen on the right is repeated; BOKEN in hi-res, the exclusive monitor or color RAM modes 1
+  and 2, where nothing is shaded (EXCCEN stays ignored); the line color screen, which "cannot be inserted" with it:
+  the shaded second image wins where it applies, LNCLEN is obeyed elsewhere; the sprite (BOKN 000) is not shaded,
+  as it is not one of the VDP2's images (#294).
+  - Measured: `emu/tests/vdp2/compose.cpp`, 6 frames more, worked out by hand from pp.238-239: Figure 12.4's three
+    screens with NBG2 shaded, an RGB bitmap shaded, and the controls BOKEN 0, BOKN on NBG1 instead (its first two
+    dots not compared), hi-res and color RAM mode 1 (the same frame as BOKEN 0, which pins the `//?` above). The
+    core before fails the three gradation frames (40320, 17920 and 71232 of 71680 dots) and passes the controls;
+    after, 54 of 54, and the emulator's 28 tests pass, on Windows and Linux (WSL). The ten test discs, frames
+    900 to 3600 (`build/i117_games_ab.py`, `--jobs 1`): 40 of 40 the same pixel for pixel, so none of them shows a
+    gradation at those frames. Not measured: the console, macOS.
+
+- **The 2D layer turns the gradation calculation on for one screen and refuses what p.238 refuses** (29-11-2026,
+  #308). `liblayer2d/gradation.h`: `gradation_set` writes BOKEN and BOKN (p.240) to Janus's register shadow, for
+  NBG0 (or RBG1), NBG1, NBG2, NBG3, RBG0 or the sprite, and asserts on a hi-res or exclusive monitor mode, color
+  RAM mode 1 or 2 (p.238) and the line color screen inserted (p.239), as read when it is called; `gradation_clear`
+  turns BOKEN off. It is in the layer and not in Janus's `vdp2_scrn_cc.c` because the layer is where the SDK stops
+  on what the hardware won't take; the register is the same. `//?`: a mode changed after the call is not caught,
+  and the edge dots are the manual's open point, not the layer's.
+  - Measured: `sdk/tests/gradation`, three discs worked out from `scenes.h` alone by pp.238-239 (Figure 12.4's
+    screens, NBG2 shaded; the controls BOKEN 0 and NBG1 shaded instead, each also required to differ from scene
+    0's frame). On the native built from this branch, 3 of 3 pass on Windows and Linux (WSL), the discs' A.BIN the
+    same byte for byte on both (448 dots of scene 2 not compared: the first two of each line, where NBG1 is the
+    second image and its shading reads off the line). On the native before #293, scene 0 fails in 40320 dots and
+    scene 2 in 17920, and both controls give scene 0's frame. Not measured: the asserts (no disc runs a refused
+    mode), the console, macOS.
+
 - **The SCU's DMA levels, interrupt controller and timers follow its manual and Sega's SCU bulletin** (28-11-2026,
   #275). Checked against the SCU User's Manual (ST-097-R5, third version, htmlsaturn's
   `docs/SCU_Users_Manual_Third_Version_1994_Sega.md`), Sega's list of the latest SCU specifications (items 01-36,

@@ -179,6 +179,17 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/fx/fx.py build/sdk/tests/fx --control wider --expect-fail "columns 200, lines"
    ```
 
+   The gradation test (#308) draws one scene of `tests/gradation/scenes.h` a disc, `gradation_0` to
+   `gradation_2`: three cell screens one over another, as Figure 12.4 of the VDP2 manual (p. 239) has them,
+   their colour calculation on in add mode, and the gradation calculation (`gradation.h`) on the lowest one,
+   off, or on the middle one. `gradation.py` works out each frame from `scenes.h` alone, by pp. 238-239, and
+   compares it dot by dot; the dots whose shading reads a dot off the line or a transparent one, which the
+   manual leaves open, are not compared. The two controls must also differ from scene 0's frame:
+
+   ```
+   py sdk/tests/gradation/gradation.py build/sdk/tests/gradation
+   ```
+
    The scroll planes test (#122) draws one scene of `tests/planes/scenes.h` a disc, `planes_0` to
    `planes_14`, through the layer's planes (`liblayer2d/scroll_plane.h`): every NBG at every colour count it
    takes, 8x8 and 16x16 tiles, one- and two-word pattern names, flips, two maps larger than the plane
