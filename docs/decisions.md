@@ -639,6 +639,21 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   z 199 and 201). On the 2x2 checkerboard a random colour scores about half, so the measure separates
   drawn from not drawn, not one mapping from another; what would show the near texture right is
   subdividing the face before the VDP1, which is not #112's.
+- **What a cut face costs the master, measured with #114's counters** (29-11-2026, #112), on the native at
+  94cdeaa: the near discs' own frame times (`mic3d.py --near-case`, the master's FRT at phi/8, which counts
+  each instruction's cycles since #73), each run twice with the same ticks. The control is `mic3d_f1`, the
+  same scene and frame without the near floor: 554 us. The floor entirely in front (`mic3d_near4`), three
+  faces drawn whole, 672 us: 118 us for its 8 points and 3 faces. Against that whole floor, the floor cut at
+  z 197 (`mic3d_near0`, two faces cut into four quads, one whole) is 1033 us, +361; at z 199 (`mic3d_near1`,
+  three cut into four quads and one quad off the screen) 1142 us, +470; at z 201 (`mic3d_near2`, three cut,
+  three quads drawn) 1095 us, +423; one face cut by the guard planes alone (`mic3d_near6`, #142) 834 us
+  against its own uncut 672, +162. So a face that goes through the cut costs about 140 to 180 us more than
+  the same face drawn whole, which is about 5 times a whole face here. The floor entirely behind the plane
+  (`mic3d_near5`, all three culled by the cut) is 722 us, 50 us over the floor drawn whole: about 17 us a
+  face to find nothing left. All unlit. What this leaves out: the native is about 19 % short of the
+  console on mic3d_dual (be84574) and emulates no data cache (#116), so the console's figures are expected
+  higher; which part of the cut (the fix16 divisions of each edge's cut, the VRAM read of an unlit Gouraud
+  face's table, the quads' own culls) costs what is not split.
 - **A textured face of a model is one character drawn as a distorted sprite** (21-11-2026, #140). The
   VDP1 takes no texture coordinates: a distorted sprite maps its whole character onto the four vertices,
   the character's upper left at A, upper right at B, lower right at C and lower left at D, flipped
