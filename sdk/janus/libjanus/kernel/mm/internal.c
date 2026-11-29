@@ -22,7 +22,10 @@
 #define TLSF_POOL_PRIVATE_SIZE  (0xA000)
 
 #define TLSF_POOL_USER_START    ((uint32_t)&__end)
-#define TLSF_POOL_USER_END      (HWRAM(HWRAM_SIZE))
+/* The heap's end (#269): janus.x gives the end of work RAM, which a program's start can place lower (libsgl's,
+ * below SGL's system area, where its master stack is) */
+extern char __heap_end[];
+#define TLSF_POOL_USER_END      ((uint32_t)&__heap_end[0])
 #define TLSF_POOL_USER_SIZE     (TLSF_POOL_USER_END - TLSF_POOL_USER_START)
 
 static uint8_t _private_pool[TLSF_POOL_PRIVATE_SIZE];

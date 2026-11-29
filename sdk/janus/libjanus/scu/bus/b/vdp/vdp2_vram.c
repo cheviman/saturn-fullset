@@ -5,6 +5,7 @@
  * Israel Jacquez <mrkotfw@gmail.com>
  */
 
+#include <stdbool.h>
 #include <string.h>
 
 #include <cpu/dmac.h>
@@ -20,14 +21,17 @@ static vdp2_vram_ctl_t _vdp2_vram_ctl = {
 };
 
 void
-__vdp2_vram_init(void)
+__vdp2_vram_init(bool clear)
 {
     _state_vdp2()->vram_ctl = &_vdp2_vram_ctl;
 
     vdp2_vram_control_set(&_vdp2_vram_ctl);
     vdp2_vram_cycp_clear();
 
-    cpu_dmac_memset(0, (void *)VDP2_VRAM(0x0000), 0x00000000, VDP2_VRAM_SIZE);
+    /* __vdp_init_kept leaves it as it is (vdp_init.c, #269) */
+    if (clear) {
+        cpu_dmac_memset(0, (void *)VDP2_VRAM(0x0000), 0x00000000, VDP2_VRAM_SIZE);
+    }
 }
 
 void

@@ -403,8 +403,14 @@ function(_saturn_program caller name)
 	# janus-stage.specs wraps the link spec of the specs before it (it says why): Janus's scripts, which a
 	# program's own may INCLUDE (ldscripts/janus-c++.x), resolve in the stage.
 	list(APPEND _specs "-specs=${CMAKE_CURRENT_FUNCTION_LIST_DIR}/janus-stage.specs")
+	# A program on the SGL face (LIBRARIES sgl) starts as SGL's start does, through libsgl's start file and not
+	# Janus's __sys_init, which clears what SGL keeps from the BIOS (#269): sgl-main.specs in janus-main.specs' place.
 	if(NOT arg_SPECS)
-		list(APPEND _specs -specs=janus-main.specs)
+		if("sgl" IN_LIST arg_LIBRARIES)
+			list(APPEND _specs -specs=sgl-main.specs)
+		else()
+			list(APPEND _specs -specs=janus-main.specs)
+		endif()
 	endif()
 	# build.post.bin.mk's SH_SRCS_CXX: .cxx, .cpp, .cc and .C, which CMake compiles as C++ too. MATCHES is
 	# case-sensitive, so .c stays C.
@@ -428,6 +434,10 @@ function(_saturn_program caller name)
 	foreach(_file IN ITEMS janus-crt0.o init.o libjanus.a)
 		list(APPEND _stage_files "${SATURN_JANUS_STAGE}/lib/${_file}")
 	endforeach()
+	# libsgl's start file and specs too (#269), staged with libsgl (libjanus.cmake).
+	if("sgl" IN_LIST arg_LIBRARIES)
+		list(APPEND _stage_files "${SATURN_JANUS_STAGE}/lib/sgl-crt0.o" "${SATURN_JANUS_STAGE}/lib/sgl-main.specs")
+	endif()
 	set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS ${_stage_files})
 	# Janus's linker scripts too (#188): janus.specs' -T ldscripts/janus.x and the fragments janus.x and a
 	# program's own script INCLUDE. Without them a changed janus.x or janus-tls.x linked nothing again (measured:

@@ -193,6 +193,28 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   must). On Linux the same six discs, 12 of 12 the same; hello's A.BIN is the same on both. `libnosys-saturn.a`
   came out the same bytes from the Windows and the Linux toolchain. macOS was not built (no toolchain for it yet,
   #19).
+- **A program on the SGL face starts as SGL's does, not through Janus's start** (29-11-2026, #269). Janus's
+  `__sys_init` starts every chip before `main` and clears VDP1 VRAM, both frame buffers, color RAM and VDP2 VRAM;
+  SGL's start clears nothing and touches no chip before `main` (spec/sgl/system.md, "What SGL's start does before
+  main", #260), and the base state keeps what the BIOS left. So `saturn_add_disc(... LIBRARIES sgl)` links
+  `sgl-main.specs` in place of `janus-main.specs`: libsgl's `sgl-crt0` (no `init.o`) zeroes the BSS, puts the
+  master's thread-local block at `MasterStack` and Janus's heap below SGL's system area (`___heap_end` 060FB800,
+  janus.x gives the end of work RAM otherwise), runs the constructors and calls `___Start` (section SLSTART: R15
+  and GBR from `MasterStack`, SR 00F0, a jump to `main`); `slInitSystem` starts Janus's chips through
+  `__sys_init_kept` (libjanus.a, `kernel/sys/init-kept.c`), which is `__sys_init`'s chip part with
+  `__vdp_init_kept`, the VDP state without the clears. A program that defines no work area gets libsgl's
+  (`workarea.c`, SaturnRingLib's defaults as system.md measured them). Measured on the native, BIOS 1.01a (U),
+  frame 1200: `sdk/tests/sgl_system`'s four discs pass every check of `sgl_system.py`, and m224's whole VDP1 VRAM
+  has the SHA-256 system.md gives the reference (3512b39269059c32...): the BIOS's 283873 non-zero bytes outside
+  SGL's tables, which Janus's start cleared, and the four tables, which libsgl writes whole from the record
+  (their words SGL itself doesn't write, #319, are the record's there); color RAM
+  differs from the reference's hash by 956 non-zero bytes, as many as system.md measured the IP to change (these
+  discs boot with Janus's IP). The control: hello and layer2d built from the commit before, at the same path, give
+  the same dumps except two words of layer2d's VDP1 VRAM that hold the heap's start (`___end`, 0601F554 before
+  and 0601F574 after), 0x20 higher because the code is. //? GBR: loaded from `MasterStack`, which equals 060FFC00 in both measured programs.
+  The verdict that closes #269 is asked with Janus's IP on both sides (Sebas, 29-11-2026): SaturnRingLib's
+  IP.BIN is in its `modules/sgl` (Sega's folder), which this side doesn't read, and the IP is not what #269 is
+  about, so the reference disc boots with the same IP as the candidate and color RAM can be compared whole.
 - **libjanus's C library is picolibc; `libjanus/libc` is what Janus adds to it** (24-11-2026, #48). Gone: its
   ctype, errno, stdio, string, `atoi`/`atol`/`strtol`, `exit`/`atexit`, `rand`, `sys/queue.h` (picolibc's
   is FreeBSD's, and the 16 macros Janus uses are the same, whitespace aside) and every header but three. Kept:

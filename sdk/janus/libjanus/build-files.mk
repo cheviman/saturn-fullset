@@ -68,6 +68,7 @@ LIB_SRCS+= \
 	kernel/input/input.c
 
 LIB_SRCS+= \
+	kernel/sys/init-kept.c \
 	kernel/sys/dma-queue.c \
 	kernel/sys/dma-queue-internal.c \
 	kernel/sys/callback-list.c \

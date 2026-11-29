@@ -2,18 +2,18 @@
  *    Name:         system.c
  *    Description:  SGL's system module (#18): slInitSystem's base state, the frame and slSynch, the display on
  *                  and off, the DMA copies, from spec/sgl/system.md
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      28-11-2026
- *    Modified:     28-11-2026
+ *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The base state is base_state.inc, written by gen_base_state.py from system.md's "The state slInitSystem
  *    and the frames leave" (#255). What it leaves open is //? at its place.
  *
- *    //? Two parts of the base state are not slInitSystem's to give (#260): what the BIOS left in VDP1 VRAM
- *    and color RAM, which SGL keeps and Janus's start clears before main (vdp_init.c), and SGL's own 19552
- *    bytes of character data in VDP2 VRAM, which system.md gives only as places, sizes and hashes: libsgl leaves
- *    those regions zero.
+ *    What the BIOS left in VDP1 VRAM and color RAM is kept: a program on libsgl starts through libsgl's start, not
+ *    Janus's, and slInitSystem starts Janus's chips without its clears (#269). //? SGL's own 19552 bytes of
+ *    character data in VDP2 VRAM are not slInitSystem's to give: system.md gives them only as places, sizes and
+ *    hashes, and libsgl leaves those regions zero.
  */
 
 #include <stddef.h>
@@ -30,6 +30,9 @@
 #include "sgl_internal.h"
 
 #include "base_state.inc"
+
+/* Janus's chips without its clears (kernel/sys/init.c, #269) */
+extern void __sys_init_kept(void);
 
 sgl_system_t _sgl_system;
 
@@ -313,9 +316,15 @@ slInitSystem(uint16_t tv, TEXTURE *textures, int8_t frames)
 	_sgl_matrix_level = SGL_MATRIX_START_LEVEL;
 	_sgl_matrix_unit(SGL_CURRENT_MATRIX);
 
-	/* RESENAB, the first SMPC command slInitSystem sends (system.md). //? Its SSHOFF and SSHON, which restart the
-	 * slave on SGL's own code, are left to the slave's functions: Janus's slave is already running (#238). */
+	/* RESENAB, the first SMPC command slInitSystem sends (system.md). */
 	smpc_smc_resenab_call();
+
+	/* Janus's chips start here, not before main (#269): libsgl's start ran in place of __sys_init, as SGL's does
+	 * (start.sx, sgl-crt0.sx), so the CPU, the SCU, the V-blank handlers and the VDPs' state start now, without
+	 * __sys_init's clears of VDP1 VRAM, the frame buffers and color RAM, which SGL keeps as the BIOS left them.
+	 * That start sends SSHOFF and SSHON, slInitSystem's next SMPC commands, to start Janus's slave (cpu_dual.c).
+	 * //? SGL's slave runs SGL's own code, which spec/ doesn't describe: Janus's slave loop stands for it (#238). */
+	__sys_init_kept();
 
 	_sgl_base_state(tv);
 
