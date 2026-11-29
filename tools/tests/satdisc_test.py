@@ -3,9 +3,9 @@
 Name:         satdisc_test.py
 Description:  Test satdisc against independent ISO 9660 readers: xorriso/osirrox, and for the folders and Joliet
               names of #195 a reader of our own written from ECMA-119 and the Joliet specification.
-Version:      0.2.0
+Version:      0.2.1
 Created:      17-11-2026
-Modified:     26-11-2026
+Modified:     29-11-2026
 Author:       Sebastian Toyos
 
 Why the reference is xorriso: an independent reader. A test written against satdisc's own output
@@ -235,6 +235,23 @@ def check_tree(satdisc_path, tmp, env):
 		root = sorted(k for k in files if "/" not in k) + sorted(k for k in folders if k and "/" not in k)
 		if min(root) != "A.BIN;1":
 			failures.append(f"the root's first entry is {min(root)}, not A.BIN")
+
+	# A disc folder's own IP.BIN (#70): the SDK writes it into the root, where it is the system area's and not a file
+	# of the disc, so the image is the one without it (the system area from the IP.BIN given, which another one there
+	# doesn't change). One in a subfolder is a file like any other.
+	src_ip = tmp / "tree-ip"
+	shutil.copytree(src, src_ip)
+	(src_ip / "IP.BIN").write_bytes(os.urandom(4352))
+	(src_ip / "inputs" / "IP.BIN").write_bytes(b"sub")
+	res = run_satdisc(satdisc_path, "iso", str(src_ip), str(ip), str(out), "tree-ip")
+	if res.returncode != 0:
+		failures.append(f"satdisc iso of the tree with its IP.BIN exited {res.returncode}: {res.stderr.strip()}")
+	else:
+		got = read_tree((out / "tree-ip.iso").read_bytes(), False)
+		files = got[0] if got else {}
+		if "IP.BIN;1" in files or files.get("INPUTS/IP.BIN;1") != b"sub" or (out / "tree-ip.iso").read_bytes()[:32768] != image[:32768]:
+			failures.append(f"with an IP.BIN in the root and one in inputs/, the image's files are {sorted(files)}: want the "
+				"root's left out (the system area the IP.BIN given) and inputs/IP.BIN kept")
 
 	if shutil.which("xorriso") and shutil.which("osirrox"):
 		# -read_fs before -indev picks the tree xorriso loads: norock the Joliet one, ecma119 the primary one.

@@ -5,9 +5,9 @@ Description:  Builds sdk/tests/frt_perf and runs its disc on the native emulator
               calibrated loops on each SH-2 with the FRT counters and writes the ticks, the cache's copy, the
               microseconds and the conversions to VDP2 VRAM, and this script checks the ticks against the cycles
               the loops take and the conversions against the clock's frequency.
-Version:      0.2.0
+Version:      0.2.1
 Created:      23-11-2026
-Modified:     27-11-2026
+Modified:     29-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #114): the reference is external. The loops' cycles per iteration are the SH7604
@@ -17,7 +17,7 @@ for is the doubling: twice the iterations must measure twice the ticks, and the 
 cancels the counter's own overhead, is printed against the loop's ticks alone. The conversions to microseconds are
 checked against the SMPC manual's four clocks (ST-169-R1 p.3, table 1.1). The cache's copy is information, not a
 check: the SH-2's cache doesn't see the other CPU's writes (SH7604 manual p.219), so on the console the master's
-cache can keep the line from before the slave ran, but the native emulates no data cache (#116).
+cache can keep the line from before the slave ran, as the native's does since #116 (htmlsaturn's holds no data).
 
 --control slot is the control of #172: the expectations take the loops' cycles without their delay slots' states,
 which the native counted before #172 (7 and 7), and against a right emulator every loop case must then fail; the
@@ -384,8 +384,8 @@ def main():
 				f"(SH7604 manual p.219)")
 		else:
 			print(f"info: cached: {cached} vs case {cached_case} ticks {ticks_cached_case}: "
-				f"the same as through the cache-through partition: the line was not kept (the native emulates "
-				f"no data cache, #116)")
+				f"the same as through the cache-through partition: the line was not kept (an emulator whose "
+				f"cache holds no data, #116)")
 
 		if args.control:
 			# The control was caught when every case of check 2 failed.

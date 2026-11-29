@@ -5,10 +5,10 @@ Description:  Runs libmic3d's test disc on both SH-2's (sdk/tests/mic3d/dual.c; 
               dual.h) and checks the record: the done marker, the steps' order, ticks, divisor, the hashes of
               the VDP1 VRAM each step's two frames leave (equal, or not on --stale), the last step's hash
               against FNV-1a over the dump's VDP1 VRAM, the split's speedup, and the two hashes the console's
-              photo is compared with.
-Version:      0.1.0
+              photo is compared with (against the console's own with --console).
+Version:      0.2.0
 Created:      27-11-2026
-Modified:     27-11-2026
+Modified:     29-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way: the disc draws DUAL_GRIDS grids of DUAL_GRID x DUAL_GRID points, lit by one light,
@@ -18,14 +18,16 @@ against the dump's vdp1-vram.bin: the hashes must be equal between the two frame
 draw the same scene), and the last step's second frame's hash must equal FNV-1a over the dump's VDP1 VRAM
 (the disc's hash is the one this script computes). The times are read step by step: the split's master ticks
 against the master alone's, and the slave's ticks for its jobs. --stale runs the control disc
-(mic3d_dual_stale), whose slave doesn't purge its job: on the hardware the hashes must differ in at least one
-step (the slave works out its half of the points from the job its cache kept), but on the native and htmlsaturn (#116) the emulator
-emulates no data cache, so a stale job can't show: when every step's hashes are equal, the line is known: and
-is not a failure. The two hashes the console's photo is compared with (dual.h's DUAL_S_HASH_ALONE, step 0's
-master-alone hash, and FNV-1a over every step's master-alone hash) are printed as info:; CONSOLE is None until
-the photo of page 1 is taken (#14).
+(mic3d_dual_stale), whose slave doesn't purge its job: the hashes must differ in at least one step (the slave
+works out its half of the points from the job its cache kept), as on the console (0 of 32 steps equal, SAROO,
+28-11-2026); every step's lists equal is a failure, an emulator whose cache doesn't hold data (#116). With --stale
+the slave's ticks may be 0: on the console its time was 0 us in 15 of the 32 steps (docs/decisions.md). The two
+hashes the console's photo is compared with (dual.h's DUAL_S_HASH_ALONE, step 0's master-alone hash, and FNV-1a
+over every step's master-alone hash) are printed as info:. --console checks them against the console's run
+(CONSOLE): its discs were built at be84574, before libmic3d's #136, #137 and #142 changed the scene's lists, so it
+is given a build of that commit's sdk; a disc of a later libmic3d draws other lists and isn't compared.
 
-    py sdk/tests/mic3d/dual.py <mic3d_dual.cue> [--stale] [--out FOLDER] [emulator options]
+    py sdk/tests/mic3d/dual.py <mic3d_dual.cue> [--stale] [--console] [--out FOLDER] [emulator options]
 """
 
 import argparse
@@ -42,8 +44,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import framecheck
 from frt_perf import CLOCK_HZ
 
-# The console's first and fold hash from the photo of page 1, None until it is taken (#14).
-CONSOLE = None
+# The console's first and fold hash from the photos of page 1 (SAROO, 28-11-2026, docs/decisions.md), by disc:
+# mic3d_dual and, with --stale, mic3d_dual_stale, both built at be84574 (#14, #115, #116).
+CONSOLE = {False: (0x37700DFE, 0x3CFD5AAC), True: (0x32D4AE93, 0x324F82F0)}
 
 # A Janus disc reaches its program around frame 664 with the US BIOS; on the native the steps with their hashes
 # are done well before this.
@@ -110,6 +113,8 @@ def main():
 	parser = argparse.ArgumentParser(description="libmic3d's test disc on both SH-2's: the record's checks against the dump's VDP1 VRAM.")
 	parser.add_argument("cue", help="the mic3d_dual.cue (or mic3d_dual_stale.cue with --stale)")
 	parser.add_argument("--stale", action="store_true", help="run the control disc, whose slave doesn't purge its job")
+	parser.add_argument("--console", action="store_true",
+		help="check the first and fold hashes against the console's (a disc built at be84574)")
 	parser.add_argument("--out", metavar="FOLDER", help="build and run in this folder and keep it")
 	framecheck.add_emulator_args(parser)
 	args = parser.parse_args()
@@ -196,7 +201,7 @@ def main():
 			want = h["DUAL_ORDER_MASTER_FIRST"] if k % 2 == 0 else h["DUAL_ORDER_SPLIT_FIRST"]
 			if order != want:
 				step_bad.append(f"step {k}: order {order}, expected {want}")
-			if alone == 0 or split == 0 or slave == 0:
+			if alone == 0 or split == 0 or (slave == 0 and not args.stale):
 				step_bad.append(f"step {k}: ticks alone {alone} split {split} slave {slave}")
 			if div > 3:
 				step_bad.append(f"step {k}: divisor {div}, not 0..3")
@@ -221,7 +226,8 @@ def main():
 				hash_bad.append(f"step {k}: hashes differ, alone 0x{ha:08X} split 0x{hs:08X}")
 		if args.stale:
 			if stale_diff == 0:
-				print(f"known: every step's lists are equal: the emulator emulates no data cache, so a stale job can't show (#116)")
+				print(f"FAIL: every step's lists are equal: the slave's cache didn't keep the stale job (#116)")
+				failed = True
 			else:
 				print(f"ok: the stale job changes {stale_diff} of {h['DUAL_STEPS']} steps' lists")
 		elif hash_bad:
@@ -295,8 +301,8 @@ def main():
 			# Each hash as its four bytes high byte first, in step order.
 			fold = fnv1a(ha.to_bytes(4, "big"), fold)
 		print(f"info: first hash {first_hash:08X}, fold hash {fold:08X}")
-		if CONSOLE is not None:
-			console_first, console_fold = CONSOLE
+		if args.console:
+			console_first, console_fold = CONSOLE[args.stale]
 			if first_hash != console_first or fold != console_fold:
 				print(f"FAIL: first hash 0x{first_hash:08X} or fold hash 0x{fold:08X} differs from the console's 0x{console_first:08X} 0x{console_fold:08X}")
 				failed = True

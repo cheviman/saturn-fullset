@@ -20,6 +20,10 @@ the same on Windows, Linux and macOS, and the build of a game needs no shell.
 
 `SOURCE_DATE_EPOCH` fixes the image's dates, so two builds of the same game give the same image.
 
+The image itself is built by `disc/satdisc_iso.c` (`satdisc_iso.h`), apart from the command line (#70): it writes
+the sectors to a file or hands them to a sink, so the emulator (`emu/`) builds the same image in memory from a disc
+folder. It stays MIT; `emu/` compiles it as it is.
+
 ## Building
 
 ```

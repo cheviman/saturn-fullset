@@ -2,9 +2,9 @@
 # Description:  The host tools the SDK's build runs on the PC: satdisc (the disc image and its cue),
 #               satasset (a source asset into C), satsym (a program's symbol table for its crash
 #               screen) and janus (the SDK's command line).
-# Version:      0.3.1
+# Version:      0.3.2
 # Created:      17-11-2026
-# Modified:     21-11-2026
+# Modified:     29-11-2026
 # Author:       Sebastian Toyos
 
 # Built with the PC's own compiler, apart from the Saturn build (CMake takes one toolchain per
@@ -50,7 +50,8 @@ else()
 	add_compile_options(-Wall -Wextra -pedantic)
 endif()
 
-add_executable(satdisc disc/satdisc.c)
+# The image's builder is its own file (#70): emu/ compiles it too, to boot a disc folder as the image satdisc writes.
+add_executable(satdisc disc/satdisc.c disc/satdisc_iso.c)
 
 # satasset converts a source asset into what a program compiles in (#33); model.c its 3D models (#85),
 # pcm.c its sounds (#84), chars.c the characters file of a font and po.c a game's strings (#38).

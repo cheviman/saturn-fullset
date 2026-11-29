@@ -1,9 +1,9 @@
 # Name:         CMakeLists.txt
 # Description:  The recompiler: sh2c, the SH-2 to C++ translator (#56), and its test against emu/'s interpreter. Built on
 #               emu/'s core, which is the translated code's runtime (#55).
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      26-11-2026
-# Modified:     26-11-2026
+# Modified:     29-11-2026
 # Author:       Sebastian Toyos
 
 cmake_minimum_required(VERSION 3.20)
@@ -62,4 +62,9 @@ endforeach()
 # The translated blocks against the interpreter: the oracle's cases through them, every opcode, and the sequences.
 add_executable(test_sh2_translated tests/translated.cpp ${block_files})
 target_link_libraries(test_sh2_translated PRIVATE saturn_core)
+# A table of 4,096 blocks (opcodes_X.cpp) passes the 65,279 sections of MSVC's default object format: error C1128 on
+# opcodes_1.cpp, 29-11-2026 (#226). /bigobj lifts the limit; GCC and Clang have none.
+if(MSVC)
+	target_compile_options(test_sh2_translated PRIVATE /bigobj)
+endif()
 add_test(NAME sh2_translated COMMAND test_sh2_translated ${CMAKE_CURRENT_SOURCE_DIR}/../emu/tests/sh2/oracle-cases.txt ${PROGRAMS_DIR}/sequences.txt)

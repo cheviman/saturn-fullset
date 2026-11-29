@@ -1121,8 +1121,10 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   to RBG0 while RBG0 is displayed (p. 31, p. 149) and B0 and B1 while RBG1 is (p. 31), T4-T7 in hi-res and
   exclusive monitor modes (p. 31). A short count leaves the screen out of the frame, and so does Table
   5.2 (p. 130: NBG0 at 16 colours up to 1/4 or 256 colours up to 1/2 takes NBG2 off the screen, NBG1
-  NBG3). What the console shows instead is not in the manual and not measured (`//?`, the link's work):
-  the choice is to leave the screen out, because the image asked for cannot reach the chip and the
+  NBG3), and so do the colour counts p. 61 names (#176, 29-11-2026: NBG0 at 2048 or 32,768 colours takes
+  NBG2 off, at 16,770,000 NBG1 to NBG3; NBG1 at 2048 or 32,768 takes NBG3 off; one cause reported a
+  screen, NBG0's first). What the console shows instead is not in the manual and not measured (`//?`,
+  the link's work): the choice is to leave the screen out, because the image asked for cannot reach the chip and the
   emulator, as the SDK's judge, must not draw it anyway. Reported and drawn as before, since the
   manual does not say what they do: a reduction ZMCTL does not allow with those colours, a zoom past
   ZMCTL's range (p. 129), too few character reads in Table 3.4's range after a pattern name read, and a
@@ -2402,7 +2404,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - VDP2 VRAM with the display on is not a constant: 238.75 a read in bank B0 (whose cycle pattern gives the CPU
     no slot, so it waits for a blanking) and 105.87 in bank B1, where the text screen reads two slots; the writes
     were absorbed by the buffer (-8.07 and 5.62, a run's noise). The native charges the display-off figures, a
-    lower bound, until the cycle patterns are modelled (#228).
+    lower bound, until the cycle patterns are modelled (#228). (29-11-2026, #228: no bank of the disc has a CPU
+    timing, both reads wait for a blanking, and -8.07 is the beam's, not noise: the #228 decision below.)
   - The model (sh2.cpp's _busWaitAdd, system_bus.cpp's table):
     - A read charges its figure less the state. A write charges S less the state, and holds the bus B cycles from
       its start: an access before then waits. S is the spaced figure, except where the native, measuring as the
@@ -2581,6 +2584,61 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   measured: fewer NOPs than eight, and whether the read-back is enough after setting CE (the manual's word). The
   other CCR writers don't read it back yet (#243). The emulators model no data cache (#116), so the CCR write's
   delay doesn't show there: the case that wants the old value is open on them, as NONE and AREA_OLD are.
+- **The native's SH-2 cache holds data as well as instructions; a CCR write lands one instruction late** (29-11-2026,
+  #116). The SH7604 hardware manual's section 8 (pp. 213-229): 4 KB of mixed instructions and data, 4 ways of 64
+  entries of 16 bytes, the pseudo-LRU of tables 8.3 and 8.4 (p. 223), write-through with no allocation on a write
+  miss (8.4.2), a miss filled by four longwords with the missed one last (8.4.1), OD and ID (no replacement on a data
+  or instruction miss, p. 215), TW (ways 0 and 1 the 2 KB of RAM, ways 3 then 2 replaced, bit 0 of the LRU between
+  them, 8.5.4), the associative purge, the address array with CCR's W1-W0 (8.4.9) and the data array mapped way by
+  way (8.4.8), TAS.B's read past the cache (8.4.4), and no snoop: each CPU's cache is its own (8.5.2). The native's
+  instruction cache was kept apart from the data array until now; it is one array, `cacheData`, laid out as 8.4.8
+  maps it. A reset leaves the arrays as they are (8.5.1); their power-on contents are not known (empty here). A CCR
+  write lands at the end of the instruction after the one that wrote it, and a read of CCR waits for it: the
+  console's `sh2_cache` 0.2.0 run (#242) gave the old value on the next instruction in both directions and the new
+  one two instructions after `cpu_cache_purge`'s write; fewer than eight NOPs are not measured.
+  - Checks: `emu/tests/sh2/cache.cpp`, 57 checks worked out from the manual and #242's console run: the slave's
+    stale read across two CPUs (old without a purge; new after a line purge, through the cache-through mirror, and
+    with CE = 0, the control), OD (and ID as its control), TW (and four-way mode as its control), the LRU's order, a
+    write hit as a use, write-through and the cache-through write, TAS.B, the arrays, CP, and the four CCR cases.
+    `sdk/tests/sh2_cache.py` on the native: all ten cases as the console gave them, OFF_NEXT's old value included;
+    its control fails its 7 of 7. The SH-2 differential against htmlsaturn: 215,008 of 215,008.
+  - `mic3d_dual` built at be84574 (the console's run, before libmic3d's #136, #137 and #142 changed the lists): lists
+    equal in 32 of 32, first hash 37700DFE, fold 3CFD5AAC, the console's; `mic3d_dual_stale`: equal in 0 of 32, first
+    32D4AE93, fold 324F82F0, the console's (`dual.py --console`). The native before #116 gives 32 of 32 equal on
+    the stale disc and fails `--stale --console`, the control. Its slave's time is 0 in 16 of the 32 steps (the
+    console 15), so `--stale` doesn't ask for a slave time. The current discs: the same hash with and without the
+    cache (7AE2063A, 4B9F85C8: the lists are libmic3d's), and the stale one differs in 32 of 32.
+  - The native's `mic3d_dual` times (be84574's disc): master alone 15,177 us, split master 12,690 us, slave 3,296
+    us, against the console's 17,077, 14,066 and 3,675 (before #116 13,786, 11,271, 3,076): short by 11.1%, 9.8%
+    and 10.3% where it was 19%, 20% and 16%. The rest is #227's to measure: a hit costs 1 state in the native and
+    1.48 on the console.
+  - `bus_timing.py`: the same figures but the one-access kernels', which the N run's first cache misses move (the
+    #117 note): low work RAM's spaced write measured 1.81 with the data cache, so its write cost is calibrated
+    again by #117's rule, 2.07 (1.94 measured, the console 1.93; 2.05 gave 1.91); colour RAM's now measures 2.03, the
+    console's. The sweep measures 8.69 against 9.15 (it was 0.99): a miss costs its fill past a hit, and the hit's
+    1.48 is #227's.
+  - The ten test games against the native before (frames 900 to 3600 every 900): 16 the same picture, 20 different,
+    4 with no picture on either side, none on one side only; the 20 are the same attract or demo at another moment
+    (fade levels, demo positions, Touring Car's clock 12:00 against 12:01), none with missing or broken graphics.
+- **A cached access's contention with the instruction fetch: a rule tried and left out of the native, the console's
+  spacings first** (29-11-2026, #227, dead hypothesis for now). The SH7604 hardware manual gives the facts, not the
+  rule: the cache answers one access a cycle (8.4.1, figure 8.3, pp. 216-217), an instruction fetch is a longword
+  (BBRA's note, 6.2.3, p. 113), five stages (1.1, p. 2; figure 5.7, p. 101), and the tables' states grow with
+  contention between fetch and data access (pp. 32, 41). Tried on the native (branch issue-116-227, ede8280, reverted
+  in the next commit): a fetch that starts a longword in sequence and hits the cache, three instructions after an
+  access through the cache, costs a cycle; a branch target's costs nothing; the line fill calibrated again from the
+  sweep (7.13). It gave bus_timing's `HWRAM_CACHED_RL` 1.48 and `HWRAM_SWEEP` 9.15 (the native before: 0.97 and
+  8.69), and `mic3d_dual` (be84574's disc) 16,783 / 14,026 / 3,573 us against the console's 17,077 / 14,066 / 3,675.
+  But X-Men vs. Street Fighter's title loses half its sprites from frame 3600 on (VDP1 command list of 204 commands
+  at frame 3620, against 489 with #116 alone; holes in the art through frame 3800), and it does with the rule on loads
+  only, on the master only, and at half a cycle (223 commands): a threshold, not a slow drift, whose cause is not
+  found. The ten games' other 25 changed frames were timing (another moment of the same attract). A pipeline sketch
+  with stalls that move the later stages gave 1.38 or 1.63 on bus_timing's kernel by details the manual doesn't give.
+  So the native charges a hit its state, as before, until the console's run of `sdk/tests/cache_timing` (8 cached
+  loads and stores with 0 to 3 NOPs after each, and data array loads) gives the spacings; the rule then has to keep
+  X-Men vs. Street Fighter's list whole. The tried rule's figures on the disc: loads 1.48, 1.99, 1.49, 1.98; stores
+  3.73, 3.16, 2.57, 3.07; data array loads 1.50, 2.00, 1.50, 2.00 (the native as it is: loads 0.97-0.98, array 1.00,
+  stores 3.59, 2.73, 2.07, 2.07).
 - **The 68000's address error frame stacks the full 32-bit access address; the native core and the
   differential's oracle both do now** (28-11-2026, #222). M68000UM (Motorola 1993, as Freescale serves it): the
   bus error frame saves "the address being accessed by the aborted bus cycle" (6.3.9.1, p.6-16) as two words,
@@ -2877,6 +2935,95 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `fix16_vec3_sqr_length` keeps its range (a length under 181), now documented. With `sdk/tests/mic3d/scene.h`'s
   camera looking at the origin again (223.6 away), the 26 mic3d commands of the SDK README pass on the native
   emulator; libyaul's code with that target fails `mic3d_f1` (50 failed checks), the control.
+- **With the display off the VDP2's frame is black, at the size TVMD's other bits give** (29-11-2026, #249). DISP 0
+  is stated to not show a picture on TV (ST-058-R2 p.267), but what goes out instead is not said; BDCLMD picks
+  black or the back screen for the border area (p.15, Figure 2.2; p.267), which lies inside the vertical display
+  period, and with DISP 0 TVSTAT's VBLANK always reads 1 (p.21): no display period, so no border to colour, and
+  the blanking's black over the whole frame whatever BDCLMD and the back screen hold. That is a reading, not a
+  measurement (`//?` at `VDP2_BLANKING_RGB` in `emu/src/vdp2/vdp2.cpp`); the other reading, the whole screen as
+  border coloured by BDCLMD, is the console's to settle with `sdk/tests/dispoff`. `Vdp2::configFromRegisters`
+  no longer returns null: with DISP 0 it gives a config with `displayOff`, the back screen black and no screens,
+  `render()` draws it as any frame and hides the sprite layer (`spriteShown` 0), so `saturn_headless --png`
+  writes that frame with exit 0 where it printed `FAIL no video configured` (htmlsaturn's `sdk/tests/frame.mjs`
+  still does).
+  - Measured: `emu/tests/vdp2/display_off.cpp`, 5 frames from registers (DISP 0 under BDCLMD 0 and 1 over a red
+    back screen, a green NBG0 and a blue sprite; DISP 0 at 352x240; controls: the scene with DISP 1 under BDCLMD 0
+    and 1): 5 of 5, and the other VDP2 tests unchanged. `sdk/tests/dispoff` on the native: frames 900 (green
+    control), 1150 (DISP 0, BDCLMD 1), 1450 (blue control), 1750 (DISP 0, BDCLMD 0) give green, black, blue and
+    black, 320x224, exit 0; the core before gives `FAIL no video` and exit 1 at 1150 and 1750. The ten test
+    games (frames 900 to 3600 every 900, against 94cdeaa): 36 of 40 the same picture, pixel for pixel; the 4
+    that had no video (Daytona USA, Touring Car and Virtua Fighter 2 at 900, Sonic 3D Blast at 1800) now write
+    an all-black frame at their TVMD's size (352x224, 704x448, 704x448, 320x224) with exit 0. Linux (WSL): the
+    emulator's 18 tests, `dispoff.bin` byte for byte as Windows', and the disc's four frames the same PNGs.
+    macOS not run.
+- **The CPU's access to VDP2 VRAM with the display on waits for a CPU timing of its bank, or for a blanking**
+  (29-11-2026, #228). ST-058-R2 3.3: while the screen is displayed the VDP2 reads VRAM in a cycle of 8 timings (4 in
+  hi-res), the cycle pattern registers giving each bank's timings their access (p. 31), and the CPU's access "only in
+  [the selected] timing", a read holding the CPU meanwhile, a write not while it fits in the buffer (pp. 35-36). The
+  native (`SystemBus::slotWait`, `_vdp2VramOpen`): with the display off or in the V blank nothing is added; in a
+  displayed line the access waits for its bank's next CPU timing (Vdp2::_readPatternsCycle's, #130), taken at once
+  if the request falls in one, or, with none, for the CPU's window at the line's end; writes through a 2-word
+  buffer (p. 36's "two word"), each word written when the bank lets it, the CPU held only when the buffer is full,
+  a read waiting for the buffer to empty.
+  - **The console's figures are one behaviour, not two.** sdk/tests/bus_timing 0.1.0 leaves no bank a CPU timing
+    (the registers: CYCA0-CYCB0 all 0xF, CYCB1 0xFFF7 0xFFF3, NBG3's character and pattern name reads in T3 and T7),
+    so #117's reading of B1's 105.87 as "two slots" is dead: B0 (238.75) and B1 (105.87) both wait for a blanking,
+    and differ by where the beam stands as each N and 2N run starts and ends (each run is under two fields; the
+    figure is their difference). -8.07 is not a run's noise: the N run filled the buffer and waited for the V blank,
+    the 2N run went inside it. 5.62: both runs inside a V blank.
+  - **Fitted**: `VDP2_CPU_HBLANK_WINDOW`, 265 cycles at the end of each displayed line (the native's HBLANK is the
+    last 342). Disc 0.1.0 run on the native with the window from 250 to 340 cycles by 10 and 0 to 2 V blank lines
+    closed at either end (90 runs), then 255 to 275 by 1: only 260 to 271 with the whole V blank open give the
+    four (238.9, -8.2, 106.0, 5.60); every other setting misses a read by more than 1% (1.1% to 79%). 265 is the
+    middle.
+    The buffer's depth can't be told from these runs (2 and 4 words gave the same figures), nor a timing's length
+    (4 cycles, a dot, `//?`): no case had a CPU timing.
+  - **The figure moves by steps with the beam**: moving the native's beam origin by 100 cycles at a time moved the
+    write figure by 0.69-0.72 and the B1 read by 1.36-1.37, by whole steps. So `bus_timing.py` gives these four
+    cases a line each way (1708 cycles over the 2048 accesses, 0.83) on top of the 1%.
+  - Measured (Windows, MSVC, BIOS 1.00a (U)): bus_timing.py 0.2.0 passes, ON_RL 238.95 (console 238.75), ON_WL -8.23
+    (-8.07), B1_RL 105.95 (105.87), B1_WL 5.61 (5.62); the new case, B0 with every timing the CPU's (CYCB0 0xEEEE
+    0xEEEE), 41.00 and 5.61, the display-off figures (40.97 and 5.57), which is what the manual makes it: the
+    console's run of disc 0.2.0 is open on #228. The control, the native before (94cdeaa), fails ON_RL (40.97),
+    ON_WL (5.61) and B1_RL (41.00); `--control flat` is still caught. emu/'s tests 17 of 17 on Windows and on Linux
+    (WSL).
+  - **The ten test games** (frames 900 to 3600 every 900, against 94cdeaa): 20 of the 40 the same picture, 16
+    different, 4 with no video on either side (Daytona USA, Touring Car and Virtua Fighter 2 at 900, Sonic 3D
+    Blast at 1800, as before). A counter of the accesses that waited (a build of the same tree with a counter,
+    not committed) explains each one: every changed frame comes after waits (Sonic 3D Blast's intro movie, 3.8
+    million waited writes by 3600, is behind where it was; X-Men at 3600 caught in the wipe from its title to the
+    demo, which plays at 3640 and 3700; X-Men vs. Street Fighter's intro at another moment), and the frames with
+    no wait before them are kept (Virtua Fighter 2's three with video; X-Men at 900). Some games wait and keep
+    their frames (Touring Car, 1,355 waits during the boot; Virtua Cop, 17,795 waited reads by 3600): their loops
+    have the time. Every game shows its picture at 3600. Not run on macOS; not measured: speed, the SCU's DMA and
+    the VDP1 against these accesses, the other SH-2 held by them (#230), bus_timing.py on Linux.
+
+- **An alert raised again at the same PC with the same fields is counted without formatting it** (29-11-2026,
+  #219). A program in an exception loop raises one alert tens of millions of times: cJSON's `misc_tests` built with
+  #196's SDK (4bb7b41, default stack) takes an instruction fetch address error at 0xCCCCCCCD 121,302,674 times in
+  3,000 frames. `Sh2::_addressError` and `Sh2::_illegal` formatted the alert's head with `snprintf` and `_warn`
+  built its fold key (#196, head and PC) as a `std::string` each time, only to find it folded and count it.
+  `Sh2::warnLast` keeps the last alert's format, the values its head is made of, its PC and its entry in
+  `warnFolded`; an alert equal in all of them is counted in that entry at once, which is what `_warn` would have
+  done after formatting. Nothing of the CPU changes: the exception, its cycles and its bus accesses are the same
+  code as before, only the text of an alert already written is not written again.
+  - Profile (a sampling profiler on the Windows Release build, StackWalk64 on the emulator's thread, 3,000 frames,
+    US BIOS 1.00a): before, `misc_tests` spent 59.4% inclusive in `_addressError`, of it 32.3% in `snprintf`
+    (`_stdio_common_vsprintf`, 14.4% in its locale lookup) and 32.3% freeing and 9.4% allocating the head and key
+    strings; `_exception` itself was 3.1%. After, `_addressError` is 4.2% and the loop's time is the emulation:
+    `_takeAddressErrors` 24.8% inclusive (of it `_exception` 19.8%, its stack writes through `writeLong`),
+    `advancePeripherals` 26.7%, the SCSP's DSP 17.4%, the FRT 10.2%; `parse_number` (no exceptions) has the same
+    shape without the exception path (`advancePeripherals` 25.1%, the DSP 11.6%, the FRT 13.7%).
+  - Identical: the 3,000-frame `--trace` of `misc_tests` and its stderr (the folded alerts and their counts) byte
+    for byte before and after, and the controls `parse_number` (same SDK) and the current SDK's `misc_tests` and
+    `parse_number`. The current SDK's `misc_tests` no longer loops: since #194 it stops with "Stack overflow
+    (master)" and spins at 0x06010F06, so the loop is measured on #196's SDK. The emulator's 17 tests pass.
+  - Time (Windows Release, 3,000 frames without `--trace`, four reps interleaved and counterbalanced, each build
+    and disc in every position, the machine otherwise idle): `misc_tests` after 13.28-13.50 s against
+    `parse_number`'s 16.24-16.43 s, 0.810-0.823 of it in all four reps (#219 asked for 1.2 or less); before,
+    63.65-64.78 s, 3.85-4.00 times `parse_number`, so 4.77-4.88 times faster rep by rep. `parse_number` itself
+    16.17-16.52 s before and 16.24-16.43 s after, within the reps' spread. Linux (WSL, gcc): the 17 tests pass and
+    the 3,000-frame `--trace` of `misc_tests` is byte for byte the Windows one, in 22.4 s. macOS not run.
 
 ## Hardware on the bench
 
@@ -2928,3 +3075,17 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   "the process cannot access the file because it is being used by another process", two of two
   times, on a copy of the tools. A runner that keeps only the end of a test's output cut cjson.py's
   failed step off, so `buildlog` puts the steps last and names them in its last line.
+- **The native's SCI or SMPC losing characters after a program calls SGL's SMPC functions** (29-11-2026,
+  #252). On the native, the spec side's probe printed `ret1=` then `F` and seven zero bytes after
+  `slCheckIntBackSet`, `slRequestCommand`, `slSetPortDir2`, `slSetPortSelect1` or `slSetPortSelect2`. The
+  SCI sent what the CPU wrote: `--sci-out` has each of the eight bytes 29,440 cycles after the one before,
+  as every character at 9600 bit/s (#149), and each TDR write leaves as one character (SH7604 manual
+  13.3.2 step 3, p. 359). The SMPC is out of it too: against the same binary with the call turned off by
+  one data byte, the 2,800 SMPC accesses `--events` holds from frame 690 to 760 (IREG0-2, COMREG, SF,
+  OREG0-31) are the same in order, address and value. The bytes are the probe's: the result came back in
+  R0 as H'FFFFFFFF where the probe's compiler (gcc, the result declared C23 `bool`) takes R0 as 0 or 1,
+  so it indexed its 16-character hex table with the whole shifted value: `F` is entry 15 and the seven
+  others are bytes past the table's end, zeros on the native. Read through a pointer that returns all of
+  R0, the same calls print `FFFFFFFF`, and the probe, with its hex printer kept from assuming the range,
+  prints the same. //? The console's text for those discs (#252 names them) says whether the console's R0
+  is H'FFFFFFFF too; it does not change who dropped the characters.
