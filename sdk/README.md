@@ -624,7 +624,8 @@ Since #48 a program's own specs and script need what Janus's give a program (#18
   gives them:
   `-Wl,--defsym=___master_stack=0x06004000 -Wl,--defsym=___master_stack_end=0x06001E00
   -Wl,--defsym=___slave_stack=0x06001E00 -Wl,--defsym=___slave_stack_end=0x06000E00`. Without the two ends
-  the link fails, ld naming them from `cpu_ubc.c`.
+  the link fails, ld naming them from `cpu_ubc.c`. A program with no stack of its own, which runs on the stacks
+  of the program that loads it (libyaul-gdbstub), gives that program's four (#321).
 
 `tests/examples.py` ports libyaul-examples' netlink-template and overlay this way.
 [`tests/cxx_runtime.py`](tests/cxx_runtime.py) links its C++ program with a script of its own too, `janus.x`'s
@@ -634,12 +635,17 @@ after `main returns` (#206).
 The check, [`tests/program_specs.py`](tests/program_specs.py), reads each map against its script, the
 thread-local blocks of a script of the program's own inside its `.bss`, and links a control without the two
 INCLUDEs, which must fail naming those symbols; with `--gdbstub` it also builds libyaul-gdbstub to its
-`gdbstub.bin`:
+`gdbstub.bin`, with the stacks of its host, libyaul-examples' gdb (#321):
 
 ```cmake
 saturn_add_program(gdbstub SOURCES gdbstub.c sh2.c helpers.c exceptions.sx
 	SPECS gdbstub.specs LINKER_SCRIPT gdbstub.x)
+target_link_options(gdbstub PRIVATE -Wl,--defsym=___master_stack=0x06004000 -Wl,--defsym=___slave_stack=0x06001e00
+	-Wl,--defsym=___master_stack_end=0x06001e00 -Wl,--defsym=___slave_stack_end=0x06000e00)
 ```
+
+It does not link yet: the stub's own specs and script lack picolibc and the thread-local fragments above, and
+linked with them it outgrows the 8 KB of its `gdbstub.x` (#91 decides its port).
 
 A project can also keep this repository as a submodule and add `sdk/` to its own build, with no install.
 It configures with the repository's toolchain file and `SATURN_HOST_TOOLS`, as the repository's own build
