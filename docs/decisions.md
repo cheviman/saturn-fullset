@@ -1748,6 +1748,34 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   checks that need xorriso (passed on Windows, and on Linux (WSL) with xorriso's checks too). `//?` The data track has no postgap before the audio: the CD standards' 2-second
   rule between tracks of two kinds isn't in our documents, and the emulator doesn't need it; to see on a
   burned disc on the console (#1-#3).
+- **A CD CHD is read as the split .cue/.bin it holds, every hunk checked before the machine runs** (29-11-2026,
+  #262). Native only, through libchdr v0.3.0 (`emu/CREDITS.md`), in the one disc loader `saturn_headless` and
+  `saturn` share (`src/machine/chd_disc.cpp`): a folder's first `.cue` still wins, and a `.chd` is taken when
+  there is none. The tracks come from the CHD's CHT2 metadata (CHTR without gaps): one bin per track and a cue
+  of one FILE per track, as Redump splits a disc, so `CdReader::loadCue` mounts it as it mounts any cue. A
+  frame is 2352 bytes of sector and 96 of subcode; chdman pads every track to a whole number of 4 frames, which
+  the reader skips; audio is stored big-endian and its byte pairs are swapped back, so the CD block gets the
+  sector the `.bin` gives. A pregap the CHD holds (PGTYPE starting `V`, counted in FRAMES) goes at the head of
+  its track's bin, under INDEX 00; one it doesn't hold (a cue's PREGAP) is written back as PREGAP.
+  - **Split FILEs, not one.** A disc made from a cue of one FILE (X-Men vs. Street Fighter's) gives its pregap
+    LBAs to the track before in `loadCue` (a track runs to the next one's start), and to no track when read
+    back split. Chosen split: the CHD keeps no trace of the cue's FILE layout, and Redump's discs are split;
+    a game that reads a pregap LBA of such a disc would read it differently from its single-FILE `.cue`.
+  - **No sector is made up.** libchdr is built with `CHDR_VERIFY_BLOCK_CRC`: a hunk that fails its CRC stops
+    the mount with a `DiscError` naming the hunk and the track. A track past the hunks stored, a pregap longer
+    than its track, a disc of more than 100 minutes, a GD-ROM CHD and a hunk that isn't whole frames are
+    refused. `//?` A stored pregap in another sector size than its track is refused: chdman writes none.
+  - The whole disc is decoded at mount: Daytona USA's 22 tracks (285 MB of CHD, 400 MB of bins) mount in
+    5.4-5.6 s against 3.9 s from its `.cue/.bin` (two runs each, interleaved).
+  - Measured: the ten test discs, Daytona USA with its CD audio tracks among them, each converted with chdman
+    0.205 `createcd` from its `.cue/.bin`, give byte for byte the `.cue/.bin`'s 1200-frame `--trace` and
+    `--frame-hashes` (BIOS 1.00a (U); 1.01 (J) for Virtua Fighter 2, X-Men and X-Men vs. Street Fighter), on
+    Windows (MSVC) and Linux (WSL gcc 13.3). `tests/cd/chd.cpp` reads `tests/cd/chd_fixture.chd` (a data track
+    of 17 frames, an audio track with a stored pregap, one with a cue PREGAP) against the bins
+    `chd_fixture.py` writes: every bin, the tracks `loadCue` gives, every sector to 150 past the end; its
+    control, the audio swap left out, fails on two bins and 125 sectors. A byte flipped in its hunks (seven
+    places) stops with the damaged-hunk error; one flipped in Sonic 3D Blast's CHD stops the headless with it,
+    no frame run. macOS not measured.
 - **A disc holds folders and any file name through a Joliet tree; the primary tree stays ISO 9660 Level 1**
   (26-11-2026, #195). `satdisc iso` takes the disc folder's subfolders (8 levels, the root's included, ECMA-119
   6.8.2.1) and names that aren't 8.3. The primary volume keeps Level 1, the tree the BIOS reads: a name that isn't
