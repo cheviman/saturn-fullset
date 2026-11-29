@@ -5,10 +5,11 @@
  *                  in floating point the command list libmic3d must leave in VDP1 VRAM at each frame,
  *                  and with its lights (#110) the Gouraud tables; and the near floor (#112), a seventh mesh
  *                  the near discs push through the near plane; the pool discs (#144) light it with a pool of
- *                  Gouraud tables of their row's size, or (#148) with no light_gst_set call at all.
- *    Version:      0.5.0
+ *                  Gouraud tables of their row's size, or (#148) with no light_gst_set call at all; the
+ *                  field of view discs (#137) draw it at angles other than 90 degrees.
+ *    Version:      0.6.0
  *    Created:      21-11-2026
- *    Modified:     27-11-2026
+ *    Modified:     28-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The form is layer2d's (sdk/tests/layer2d/scene.h), so the same reader takes it: each value is one
@@ -22,11 +23,10 @@
 
 #include <stdint.h>
 
-// The projection. 90 degrees is the one field of view where libmic3d's view distance,
-// (SCREEN_WIDTH / 2) * tan(fov / 2) (math3d.c, math3d_view_distance_calc), is the textbook
-// (SCREEN_WIDTH / 2) / tan(fov / 2): both are 176.
-//? At any other angle the two part: libmic3d's grows with the angle, so a wider field of view draws
-//? the scene bigger. Kept at 90 here so the test does not take a side; the formula is #137.
+// The projection. libmic3d's view distance is (SCREEN_WIDTH / 2) / tan(fov / 2) (math3d.c,
+// math3d_view_distance_calc, #137): 176 at 90 degrees, the one angle where the formula it had before,
+// times the tangent, gave the same. Every disc but the field of view discs (scene_fov_cases) draws at
+// 90, so they are the control of #137: their lists came out byte for byte as they were before it.
 #define SCENE_FOV_ANGLE 0x4000
 // The near level: libmic3d's default (render.c, __render_init), near = view distance / 2^(level + 1).
 #define SCENE_NEAR_LEVEL 7
@@ -219,6 +219,34 @@ static const uint16_t scene_pool_cases[] = {
 	2, 6,
 	2, 7,
 	2, 0xFFFF,
+};
+
+// The field of view discs (#137, CMakeLists.txt, MIC3D_FOV_CASE) draw the scene as the frame discs do,
+// lighting off, at scene_frames[SCENE_FOV_FRAME_INDEX], with their row's field of view and far level in
+// place of SCENE_FOV_ANGLE and SCENE_FAR_LEVEL; the near level stays SCENE_NEAR_LEVEL. One row a disc:
+// the angle, the far level, then the culls the scene cannot reach at that angle, SCENE_FOV_NO_FAR (1)
+// and SCENE_FOV_NO_OFF_SCREEN (2) or'ed, which mic3d.py checks the projection leaves empty. Each half
+// angle is on the sine table's points (gamemath fix16_trig.c: 64 angle_t a step), since between them
+// libmic3d takes the point below (math3d.c) and projection.py refuses the angle; the clamp's own 20 and
+// 120 degrees (0x0E38, 0x5555) have their halves off them, so the rows at the clamp take the nearest
+// angle inside it. View distance, near (level 7) and far, from projection.py:
+//   0x2A80, 59.77 degrees: 306.29, near 1.20, far (level 0) 306.3. Every cull, as at 90 with far 352:
+//     the faces 1.74 times their size at 90, the far mesh (500 away) past the far plane, and the mesh
+//     across the screen's side now off it. Before #137 the distance was 101.1, so the far plane culled
+//     the whole scene.
+//   0x0E80, 20.39 degrees: 978.6, near 3.82, far (level 3, the largest) 7829, inside fix16's 32767.
+//     Nothing in the scene is past 978, so no far cull at any level, and every mesh but the cube leaves
+//     the screen.
+//   0x5500, 119.53 degrees: 102.6, near 0.40, far (level 2) 410.3: the far mesh past it, and the off
+//     screen mesh (420 to the side) on the screen.
+#define SCENE_FOV_FRAME_INDEX 2
+#define SCENE_FOV_NO_FAR 1
+#define SCENE_FOV_NO_OFF_SCREEN 2
+#define SCENE_FOV_CASE_FIELDS 3
+static const uint16_t scene_fov_cases[] = {
+	0x2A80, 0, 0,
+	0x0E80, 3, 1,
+	0x5500, 2, 2,
 };
 
 // The polygons, one row each: the four corners (indices into the mesh's own points), then libmic3d's

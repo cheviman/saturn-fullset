@@ -7,15 +7,16 @@
  *                  row of scene_near_cases, lit by that row's light case or unlit. A pool disc (#144,
  *                  MIC3D_POOL_CASE) lights the scene as a lit disc does with a pool of Gouraud tables
  *                  of its row of scene_pool_cases's size, or with no light_gst_set call (#148,
- *                  SCENE_POOL_UNSET). mic3d.py works out in
+ *                  SCENE_POOL_UNSET). A field of view disc (#137, MIC3D_FOV_CASE) draws it with the
+ *                  field of view and far level of its row of scene_fov_cases. mic3d.py works out in
  *                  floating point the command list and the Gouraud tables each frame must leave in VDP1
  *                  VRAM, and checks what this leaves there against it. Every frame it leaves the master's
  *                  and the slave's time for it in VDP2 VRAM (frame_time.h, #114), which mic3d.py reports.
  *                  A split disc (#115, MIC3D_SPLIT) draws the same with each mesh's points split between the
  *                  master and the slave, and must leave the same command list as its master-only twin.
- *    Version:      0.7.0
+ *    Version:      0.8.0
  *    Created:      21-11-2026
- *    Modified:     27-11-2026
+ *    Modified:     28-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -26,14 +27,32 @@
 
 // A lit disc (#110) holds scene_frames[SCENE_LIGHT_FRAME_INDEX] and lights the scene as its row of
 // scene_light_cases says; a near disc (#112) holds scene_frames[SCENE_NEAR_FRAME_INDEX] and draws the
-// near floor too; a pool disc (#144) holds the lit discs' frame; the others hold
-// scene_frames[MIC3D_FRAME_INDEX] with lighting off.
+// near floor too; a pool disc (#144) holds the lit discs' frame; a field of view disc (#137) holds
+// scene_frames[SCENE_FOV_FRAME_INDEX] with lighting off; the others hold scene_frames[MIC3D_FRAME_INDEX]
+// with lighting off.
 #if defined(MIC3D_LIGHT_CASE) || defined(MIC3D_POOL_CASE)
 #define FRAME_INDEX SCENE_LIGHT_FRAME_INDEX
 #elif defined(MIC3D_NEAR_CASE)
 #define FRAME_INDEX SCENE_NEAR_FRAME_INDEX
+#elif defined(MIC3D_FOV_CASE)
+#define FRAME_INDEX SCENE_FOV_FRAME_INDEX
 #else
 #define FRAME_INDEX MIC3D_FRAME_INDEX
+#endif
+
+// scene_fov_cases's columns (#137): the field of view, the far level (the third, the culls the scene can't
+// reach, is mic3d.py's alone).
+#define FOV_CASE_ANGLE 0
+#define FOV_CASE_FAR_LEVEL 1
+
+// The projection a field of view disc (#137) draws with: its row's angle and far level; every other disc's
+// SCENE_FOV_ANGLE and SCENE_FAR_LEVEL.
+#ifdef MIC3D_FOV_CASE
+#define FOV_ANGLE scene_fov_cases[MIC3D_FOV_CASE * SCENE_FOV_CASE_FIELDS + FOV_CASE_ANGLE]
+#define FAR_LEVEL scene_fov_cases[MIC3D_FOV_CASE * SCENE_FOV_CASE_FIELDS + FOV_CASE_FAR_LEVEL]
+#else
+#define FOV_ANGLE SCENE_FOV_ANGLE
+#define FAR_LEVEL SCENE_FAR_LEVEL
 #endif
 
 // The back screen's colour word, the last word of bank B1 (layer2d's scene.h puts it there too): the
@@ -219,9 +238,9 @@ main(void)
 	// The projection: the near and far levels are worked out from the view distance the perspective
 	// sets, so the perspective goes first; the sort lists come last of all, because
 	// render_sort_depth_set reads both levels.
-	render_perspective_set(SCENE_FOV_ANGLE);
+	render_perspective_set(FOV_ANGLE);
 	render_near_level_set(SCENE_NEAR_LEVEL);
-	render_far_level_set(SCENE_FAR_LEVEL);
+	render_far_level_set(FAR_LEVEL);
 	render_sort_depth_set(_sort_lists, SCENE_SORT_LIST_COUNT);
 
 	// The camera: camera_lookat builds the rotation from the three vectors, camera_moveto then sets the

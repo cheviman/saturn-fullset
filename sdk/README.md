@@ -355,6 +355,20 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_pool2.cue --pool-case 2
    ```
 
+   The field of view discs (#137), `mic3d_fov0` to `mic3d_fov2`, draw the scene with the field of view
+   and far level of their row of `scene_fov_cases` instead of 90 degrees: 59.77, then the two ends of
+   libmic3d's clamp, 20.39 and 119.53, where the scene can't reach the far cull and the off screen cull
+   respectively (the row says so and `mic3d.py` checks the projection agrees). The view distance is
+   `(SCREEN_WIDTH / 2) / tan(fov / 2)`, and the near and far planes are taken from it; every other disc
+   draws at 90 degrees, where it is 176, and is the control. Built with the formula before #137,
+   `(SCREEN_WIDTH / 2) * tan(fov / 2)`, all three fail:
+
+   ```
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_fov0.cue --fov-case 0
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_fov1.cue --fov-case 1
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_fov2.cue --fov-case 2
+   ```
+
    `near_texture.py` measures, with no disc, what a cut textured face can draw, since the VDP1 takes no
    texture coordinates: the choice it backs is in `docs/decisions.md`.
 

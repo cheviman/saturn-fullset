@@ -36,6 +36,22 @@ math3d_lookat(const lookat_t *lookat)
     fix16_vec3_cross(lookat->basis_forward, lookat->basis_right, lookat->basis_up);
 }
 
+/* The distance from the eye to the screen for a horizontal field of view:
+ * half the width over the tangent of half the angle, (w / 2) / tan(fov / 2)
+ * (#137). It was (w / 2) * tan(fov / 2), which agrees only at 90 degrees, so
+ * a field of view under 90 drew a wider view and one over 90 a narrower one;
+ * the near and far levels (render.c) are taken from this distance too.
+ *
+ * It is worked out as (w / 2) * cos / sin, not over fix16_tan: fix16_tan is
+ * sin * (1 / cos), and its two roundings leave tan(45) at 0xFFFF, so 90
+ * degrees came out 175.9973 (0x00AFFF50) and over it would be 176.0027;
+ * with cos and sin from the same table entry pair, 90 degrees is 176.0
+ * exactly. At every half angle on the sine table's points (fix16_trig.c:
+ * 1024 entries, 64 angle_t a step) from 20 to 120 degrees this is within
+ * 0.046 of the float distance, over fix16_tan within 0.101. Between the
+ * points the table takes the one below, so a field of view whose half is off
+ * them gets the distance of the point under it (60 degrees: 306.29 for the
+ * float 304.84) */
 fix16_t
 math3d_view_distance_calc(int16_t screen_width, angle_t fov_angle)
 {
@@ -43,9 +59,16 @@ math3d_view_distance_calc(int16_t screen_width, angle_t fov_angle)
 
     const angle_t hfov_angle = fov_angle >> 1;
     const fix16_t screen_scale = fix16_int32_from(screen_width) >> 1;
-    const fix16_t tan = fix16_tan(hfov_angle);
 
-    return fix16_mul(screen_scale, tan);
+    fix16_t sin;
+    fix16_t cos;
+
+    fix16_sincos(hfov_angle, &sin, &cos);
+
+    /* The clamp's 20 degrees takes the table's 9.84 for its half, the least
+     * sine it leaves: the quotient stays under 1015 for a screen 352 wide, far
+     * inside fix16 */
+    return fix16_div(fix16_mul(screen_scale, cos), sin);
 }
 
 void
