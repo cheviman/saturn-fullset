@@ -103,9 +103,9 @@ struct fix16_vec3_t {
 
     inline fix16_vec3_t normalized();
 
-    inline void start_normalization() const;
+    inline void start_normalization();
 
-    void end_normalization();
+    inline void end_normalization();
 
     inline size_t to_string(char* buffer, int32_t decimals = 7) const;
 
@@ -291,6 +291,24 @@ extern void fix16_vec3_normalize(fix16_vec3_t *v0);
 extern void fix16_vec3_normalized(const fix16_vec3_t * __restrict v0,
   fix16_vec3_t * __restrict result);
 
+/// @brief The first half of @ref fix16_vec3_normalize: starts the DIVU's division, so the program can do other
+/// work while it divides (#304).
+///
+/// @details The DIVU divides for 39 cycles after it is started, the CPU running meanwhile whatever does not access
+/// it, and a read of its result waits until the division ends (SH7604 Hardware Manual, 10.4.1, p.293). Between
+/// this and @ref fix16_vec3_normalize_end the vector holds a copy of itself scaled by a power of two, with the same
+/// direction, and nothing may use the DIVU: a division there (@ref fix16_div, the cpu_divu functions) takes its
+/// registers, and the end then reads that division's quotient.
+///
+/// @param v0 The vector, scaled in place.
+extern void fix16_vec3_normalize_start(fix16_vec3_t *v0);
+
+/// @brief The second half of @ref fix16_vec3_normalize: turns the vector @ref fix16_vec3_normalize_start left
+/// into the unit vector, within half a step at any length, as @ref fix16_vec3_normalize (#304).
+///
+/// @param v0 The vector @ref fix16_vec3_normalize_start was given, unchanged since; made unit in place.
+extern void fix16_vec3_normalize_end(fix16_vec3_t *v0);
+
 /// @brief Not yet documented.
 ///
 /// @param v0 Not yet documented.
@@ -393,10 +411,11 @@ inline fix16_vec3_t fix16_vec3_t::normalized() {
     return result;
 }
 
-//? start_normalization and end_normalization scale by 1.0 / length() in fix16, which keeps 16 bits minus the
-//? length's integer bits: since #136 the length is right, but the unit vector still comes out short past a few
-//? hundred (at 30000 the reciprocal is 2 steps, 0.92 for 1.0). fix16_vec3_normalize is right for every length.
-inline void fix16_vec3_t::start_normalization() const { cpu_divu_fix16_set(1.0_fp, length()); }
+// #304: the C halves, which fix16_vec3_normalize is made of. libyaul's pair scaled by 1.0 / length() in fix16, a
+// reciprocal of 16 bits minus the length's integer bits: at 30000 it was 2 steps, 0.92 for 1.0.
+inline void fix16_vec3_t::start_normalization() { fix16_vec3_normalize_start(this); }
+
+inline void fix16_vec3_t::end_normalization() { fix16_vec3_normalize_end(this); }
 
 constexpr inline fix16_vec3_t fix16_vec3_t::zero() { return fix16_vec3_t{0.0_fp, 0.0_fp, 0.0_fp}; }
 

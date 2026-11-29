@@ -305,6 +305,17 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/fix16_vec3.py build/sdk
    ```
 
+   Its C++ pair (#304), [`tests/fix16_vec3_cxx`](tests/fix16_vec3_cxx): `fix16_vec3_t::start_normalization`
+   and `end_normalization`, the two halves of `fix16_vec3_normalize` around the DIVU's division, on the same 21
+   vectors with other work between the halves. `fix16_vec3_cxx.py` checks each unit vector within one step of the
+   float one, and the vector between the halves as a copy of itself scaled by a power of two, its largest
+   component in [16, 32). The control disc runs libyaul's pair, 1.0 / `length()` in fix16, and must fail the unit
+   check at every length around 181, 1000 and 30000:
+
+   ```
+   py sdk/tests/fix16_vec3_cxx.py build/sdk
+   ```
+
    libmic3d's test (#109) draws `tests/mic3d/scene.h` with libmic3d: six meshes (untextured, textured,
    Gouraud, one past the far level, one off screen, one across the screen's side), one disc for each of
    the three frames in `scene_frames`. `mic3d.py` projects the scene in floating point
