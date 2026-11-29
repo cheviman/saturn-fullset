@@ -3171,6 +3171,30 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `fa-solid-900.otf` the design takes its paths from; text is Inter, numbers and addresses JetBrains Mono. All three
   are OFL fonts embedded in the executable by a CMake script (`emu/cmake/embed.cmake`), so no build step needs bash
   or PowerShell.
+- **The SCU DMA takes its time** (#329, from #326). A transfer used to end, and raise its end interrupt, the moment
+  its GO bit was written. Now it ends when it has made its writes, one a cycle (a 16-bit word on the B-bus, a long
+  word elsewhere: SCU manual p. 43, Figure 2.1 p. 16), and a level started while another runs waits on standby and
+  runs after it (one engine, p. 47; Sega's SCU bulletin, item 22). The end is an event (`EV_SCU_DMA`), and the frame
+  loop (`machine.cpp`) cuts the master's segment at it, so the interrupt lands on its cycle and not at the end of
+  the line. A write a cycle is the best case, not a measurement: Mednafen's `scu.inc` charges a VDP1 or VDP2 write
+  one cycle too. The CPU's own figure for a VDP1 VRAM write (11.12 cycles, bus_timing) was tried for the DMA and
+  cut X-Men vs. Street Fighter's intro short (its 24 KB list took 75 lines and the game skipped from the factory
+  scene to its demo). Not modelled, each a `//?` in `system_bus.cpp`: the levels' priorities (item 35), the CPU off
+  the A/B-bus during a DMA (item 08), the CPUs against the DMA in work RAM-H, and the slave's DMA starts, which land
+  up to a segment late. Measured on Windows against 980cb76: ctest 35 of 35, and `scu_dma_timing` fails its four
+  timed cases with the write's cycle set to 0 (the control). In the ten test games at frames 900, 1800, 2700 and 3600,
+  37 frames are the same and 3 change: X-Men vs. Street Fighter at 3600 is the fix (the holes go); Sonic 3D Blast at
+  2700 (its intro movie) and Street Fighter Alpha at 900 (the Capcom logo) are the same animation shifted. With
+  `--frame-hashes`, all 280 and 12 changed frames of those two runs are frames of the base's run within three frames
+  of their place, and the last one is the base's previous frame.
+- **X-Men vs. Street Fighter's missing sprites are a race in the game, not an early END** (#326, same phenomenon as
+  #322). The sprite-stream decoder (0x06023210/12) does `MULS.W` and later `STS MACL`; the Timer 0 handler uses MACL
+  too, and the game's interrupt dispatcher (0x060008F4) doesn't save MACH/MACL, so a Timer 0 interrupt between the
+  two clobbers the product and the decoder writes a short command list. With #227's contention rule and an instant
+  SCU DMA, Timer 0 fell in that window four times between frames 2300 and 3620; with the DMA's time (above) it falls
+  there none, and the title at 3600, 3620 and 3800 is whole (225 commands at 3620, 652 at 3800; the issue's "about
+  489" is the run without the rule, another moment of the same animation). Timer 0's long path still lands inside the decoder about 576 times in that
+  stretch, so the race can come back with other timing, as it can on the console.
 
 ## Hardware on the bench
 
