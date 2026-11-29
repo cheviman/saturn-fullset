@@ -59,7 +59,7 @@ out without Sega's `modules/sgl` is in the script's header.
 
 ## Where it stands (29-11-2026)
 
-- The interface: 188 functions, 97 types, 144 constants, 43 macros, 24 variables, as `interface.json` has
+- The interface: 197 functions, 97 types, 144 constants, 43 macros, 34 variables, as `interface.json` has
   them. SaturnRingLib's 38 samples compile against it; the 39th needs its own pre-build step.
 - The functions come module by module, from `spec/sgl/<module>.md`:
   - **math** (`math.c`, `math_internal.h`, `sine_table.inc`): 23 of its 25. On the native, `py
@@ -93,4 +93,13 @@ out without Sega's `modules/sgl` is in the script's header.
     call of round 1 and round 2 replayed in order from the base state, all 144 registers compared after each,
     16 to 36 states per function. 15 more have records that replay only with the probe's buffers (#270); the
     other register functions are still drafts.
+  - **event** (`event.c`, #16): all nine of event.md's functions (slInitEvent, slSetEvent, slSetEventNext,
+    slCloseEvent, slExecuteEvent, slGetEvent, slReturnEvent, slGetWork, slReturnWork) and the list's five
+    variables (EventTop, EventLast, EventNow, EventCount, WorkCount), in libsgl's own memory, not at SGL's
+    0x060FFC00, where the start puts the master's thread-local block. Nothing starts the lists but slInitEvent
+    and nothing runs them but slExecuteEvent. `py sdk/tests/sgl_events.py <reference>` runs
+    `sdk/tests/sgl_events`'s 19 discs (event.md's scenarios s0 to s17 and s0 without the fill) at frame 1500 and
+    finds every printed state, return and run as event.md's records give them, and a control (s2's disc with
+    its switch off) whose chips' dumps equal s2's. What event.md leaves open stays open (`//?`, #331); s17's
+    cycle counts are SGL's own code's and are not compared.
   - The other modules: sprite and polygon need the VDP1 list's records (#271).

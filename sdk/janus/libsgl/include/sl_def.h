@@ -1,6 +1,6 @@
 /**
  *    Name:         sl_def.h
- *    Description:  SGL's header of this name, the 312 names of it SaturnRingLib uses
+ *    Description:  SGL's header of this name, the 321 names of it interface.json gives
  *    Version:      0.1.0
  *    Created:      28-11-2026
  *    Modified:     28-11-2026
@@ -440,6 +440,7 @@ extern void slCharNbg3(uint16_t, uint16_t);
 extern void slCharRbg0(uint16_t, uint16_t);
 extern bool slCheckIntBackSet(void);
 extern FIXED slCheckOnScreen(FIXED *, FIXED);
+extern void slCloseEvent(EVENT *);
 extern void slColOffsetA(int16_t, int16_t, int16_t);
 extern void slColOffsetAUse(uint16_t);
 extern void slColOffsetB(int16_t, int16_t, int16_t);
@@ -459,10 +460,14 @@ extern bool slDispPolygon(PDATA *, uint16_t);
 extern bool slDispSprite4P(FIXED *, FIXED, SPR_ATTR *);
 extern bool slDispSpriteHV(FIXED *, SPR_ATTR *, ANGLE);
 extern bool slDynamicFrame(uint16_t);
+extern void slExecuteEvent(void);
+extern EVENT * slGetEvent(void);
 extern void slGetMatrix(FIXED (*)[3]);
 extern uint8_t slGetPortData1(void);
 extern uint8_t slGetPortData2(void);
+extern WORK * slGetWork(void);
 extern void slGouraudTblCopy(void);
+extern void slInitEvent(void);
 extern void slInitGouraud(GOURAUDTBL (*), uint32_t, uint32_t, uint8_t *);
 extern void slInitSound(uint8_t *, uint32_t, uint8_t *, uint32_t);
 extern void slInitSystem(uint16_t, TEXTURE *, int8_t);
@@ -509,6 +514,8 @@ extern bool slPutPolygon(PDATA *);
 extern bool slPutPolygonS(PDATA *);
 extern void slPutPolygonX(XPDATA *, FIXED *);
 extern bool slRequestCommand(uint8_t, uint8_t);
+extern void slReturnEvent(EVENT *);
+extern void slReturnWork(WORK *);
 extern void slRotAX(FIXED, FIXED, FIXED, ANGLE);
 extern void slRotX(ANGLE);
 extern void slRotXSC(FIXED, FIXED);
@@ -532,6 +539,8 @@ extern void slScrTransparent(uint16_t);
 extern void slSetAmbient(uint16_t);
 extern void slSetDepthLimit(uint32_t, uint16_t, uint16_t);
 extern void slSetDepthTbl(uint16_t *, uint16_t, uint16_t);
+extern EVENT * slSetEvent(void (*) (void));
+extern EVENT * slSetEventNext(EVENT *, void (*) (void));
 extern void slSetFlatColor(uint16_t);
 extern void slSetGouraudColor(uint16_t);
 extern void slSetGouraudTbl(uint16_t *);

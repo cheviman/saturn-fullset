@@ -1,0 +1,598 @@
+"""
+Name:         sgl_events.py
+Description:  libsgl's events and work memory test (#16) on the native emulator: builds sdk/tests/sgl_events from a
+              reference build of the sdk, runs each scenario's disc with --sci-out and --dump, makes the control from
+              the s2 disc, and compares each scenario's lines with the records spec/sgl/event.md gives.
+Version:      0.1.0
+Created:      29-11-2026
+Modified:     29-11-2026
+Author:       Sebastian Toyos
+
+event.md's records are sentences, not lines: what each scenario must print is written here from the sentences
+quoted with it (expected_scenarios), each quote is checked to be in event.md word for word at run time, and the
+numbers a sentence states (the entries returned, the counts, the work area) are read from it. So the spec stays
+the reference (the clean room, docs/cleanroom.md): a record that changes fails the test until this follows it.
+
+The control (event.md, "How these were measured"): the s2 disc with the case's switch byte cleared, the same
+binary but that byte, prints nothing of the case, and its dump equals s2's in every memory --dump writes.
+
+    py sdk/tests/sgl_events.py [reference] [--discs DIR] [--keep FOLDER] [emulator options]
+
+What isn't checked: the master cycles of s17's trace (79 and 1256 cycles after the mark, 1819 in all, 273310
+after a V-blank-in) are SGL's own code's; here s17 checks that no event runs while the program polls and through
+three slSynch, and that both run inside the one slExecuteEvent. s9's address error is checked only by its effect
+(nothing printed after the close): the exception itself is not read here (--trace would show it; not done).
+The first draft of run_disc and main was the local worker's, reviewed.
+"""
+
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import buildlog
+import framecheck
+from sci_out import parse_sci_out, read_cache
+
+# SDK discs reach their program around frame 664 with the US BIOS (sgl_math.py); every scenario has printed its
+# last line well before 1500 (s7's 66 returns and 64 runs are the longest, at 9600 bit/s).
+FRAMES = 1500
+SCENARIOS = ("s0", "s0_nofill") + tuple(f"s{k}" for k in range(1, 18))
+CONTROL = "s2"
+SWITCH_MARKER = b"SGL-EVENTS-SWITCH\x00"
+DUMPED = ("vdp1-vram.bin", "vdp2-vram.bin", "vdp2-regs.bin", "cram.bin", "sound-ram.bin", "scsp-regs.bin", "scsp-slots.json", "backup.bin")
+
+# The probe's work area, read from event.md's "Measured" lines (MaxEvents 64, MaxWorks 256).
+WORK_AREA = re.compile(r"MaxEvents (\d+), MaxWorks (\d+)")
+
+# What a pointer the probe prints is: None for NULL, "A5" for the pattern's pointer, an index for an entry.
+FILL = "A5"
+FILL_PEEK = "A5" * 16
+ZERO_PEEK = "00" * 16
+
+
+def runs(tokens):
+	"""A list as main.c's _runs_write writes it: "a..b" for three or more indices in a row going up or down by
+	one, "x*n" for the same token two or more times, "none" for an empty list."""
+	tokens = ["-" if t is None else t for t in tokens]
+	if not tokens:
+		return "none"
+	out = []
+	i = 0
+	while i < len(tokens):
+		same = 1
+		while i + same < len(tokens) and tokens[i + same] == tokens[i]:
+			same += 1
+		if same >= 2:
+			out.append(f"{tokens[i]}*{same}")
+			i += same
+			continue
+		step = 1
+		if isinstance(tokens[i], int) and i + 1 < len(tokens) and isinstance(tokens[i + 1], int):
+			d = tokens[i + 1] - tokens[i]
+			if d in (1, -1):
+				while (i + step < len(tokens) and isinstance(tokens[i + step], int)
+					and tokens[i + step] - tokens[i + step - 1] == d):
+					step += 1
+		if step >= 3:
+			out.append(f"{tokens[i]}..{tokens[i + step - 1]}")
+			i += step
+			continue
+		out.append(str(tokens[i]))
+		i += 1
+	return ",".join(out)
+
+
+def one(t):
+	return "-" if t is None else str(t)
+
+
+class Expect:
+	"""The lines one scenario must print, built from the claims of event.md the scenario is quoted for."""
+
+	def __init__(self, name, events, works):
+		self.name = name
+		self.events = events
+		self.works = works
+		self.lines = []
+
+	def add(self, text):
+		self.lines.append(f"{self.name} {text}")
+
+	def untouched(self, filled):
+		# event.md, "What slInitSystem and the frames leave in the lists": right after slInitSystem and after 8
+		# frames, the pattern (or, without it, 0: the memory as the program started).
+		for step in ("init", "frames"):
+			p = FILL if filled else None
+			half = 0xA5A5 if filled else 0
+			self.add(f"{step} vars top={one(p)} last={one(p)} now={one(p)} ec={half:04X} wc={half:04X} "
+				f"re={runs([p] * self.events)} rw={runs([p] * self.works)}")
+			for what in ("e0", f"e{self.events - 1}", "w0", f"w{self.works - 1}"):
+				self.add(f"{step} peek {what}={FILL_PEEK if filled else ZERO_PEEK}")
+
+	def state(self, step, top, last, now, ec, wc, lst, fn, re_=None, rw=None, work=None, back=None):
+		re_ = list(range(self.events)) if re_ is None else re_
+		rw = list(range(self.works)) if rw is None else rw
+		work = [None] * len(lst) if work is None else work
+		back = list(reversed(lst)) if back is None else back
+		self.add(f"{step} state top={one(top)} last={one(last)} now={one(now)} ec={ec:04X} wc={wc:04X} "
+			f"re={runs(re_)} rw={runs(rw)} list={runs(lst)} back={runs(back)} work={runs(work)} fn={runs(fn)}")
+
+	def ret(self, step, values, field="ret"):
+		self.add(f"{step} {field}={runs(values)}")
+
+	def run(self, step, ids, now, nxt, ec):
+		self.add(f"{step} run ids={runs(ids)} now={runs(now)} next={runs(nxt)} ec={runs([f'{c:04X}' for c in ec])}")
+
+	def peek(self, step, what, value=FILL_PEEK):
+		self.add(f"{step} peek {what}={value}")
+
+
+def replace_at(values, at, value):
+	values = list(values)
+	values[at] = value
+	return values
+
+
+def expected_scenarios(event_md):
+	"""Each scenario's lines, and the sentences of event.md they stand for. The records are prose, not lines: what
+	a scenario must print is written here from the sentences quoted with it, and each quote is checked to be in
+	event.md word for word, so a record that changes fails the test until this follows it (the clean room: the
+	spec is the reference, docs/cleanroom.md). The numbers the records give (the entries returned, the counts)
+	are read from event.md where a sentence states them."""
+	text = event_md.read_text(encoding="utf-8")
+	area = WORK_AREA.search(text)
+	if not area:
+		raise ValueError("event.md: no \"MaxEvents N, MaxWorks N\" (the probe's work area)")
+	E, W = int(area.group(1)), int(area.group(2))
+	top = E - 1		# the first entry taken: RemainEvent[EventCount - 1] after slInitEvent
+
+	def number(pattern):
+		m = re.search(pattern, text)
+		if not m:
+			raise ValueError(f"event.md: no match for {pattern!r}")
+		return [int(g) for g in m.groups()]
+
+	quotes = {}
+	scen = {}
+
+	def scenario(name, *said):
+		quotes[name] = list(said)
+		e = Expect(name, E, W)
+		e.untouched(name != "s0_nofill")
+		e.add("start")
+		scen[name] = e
+		return e
+
+	pre = ("`EventTop`, `EventLast` and `EventNow` still hold A5A5A5A5, `EventCount` and `WorkCount` A5A5, every "
+		"entry of `RemainEvent` and `RemainWork` A5A5A5A5, and the first 16 bytes of `EventBuf[0]`, `EventBuf[63]`, "
+		"`WorkBuf[0]` and `WorkBuf[255]` A5 (in all 18 scenarios)")
+
+	e = scenario("s0", pre)
+	e.add("end")
+
+	e = scenario("s0_nofill", "Without the pattern (s0_nofill) the same places hold 0")
+	e.add("end")
+
+	e = scenario("s1", pre,
+		"`EventTop` and `EventLast` `NULL`, `EventCount` = `MaxEvents` (64), `WorkCount` = `MaxWorks` (256), "
+		"`RemainEvent[i]` = `&EventBuf[i]` for every i, `RemainWork[i]` = `&WorkBuf[i]` for every i. `EventNow` is "
+		"not written (it kept A5A5A5A5)")
+	e.state("init", None, None, FILL, E, W, [], [])
+	e.add("end")
+
+	s2_ret = number(r"three calls returned `&EventBuf\[(\d+)\]`, `\[(\d+)\]`, `\[(\d+)\]` \(s2\)")
+	e = scenario("s2", pre,
+		"The entry gets `work` = `NULL`, `before` = the old `EventLast` (`NULL` for the first), `exad` = the "
+		"function, and `next` = `NULL`",
+		"Its `user` bytes are left as they were (the A5 pattern stayed, s2). `RemainEvent` itself is not written: "
+		"taking only moves `EventCount`.",
+		"it called them in the order they were set, `EventNow` being each one in turn, and left `EventNow` at the "
+		"last one (s2)",
+		"a second call ran the same three in the same order. `EventCount` is not changed by the run.")
+	ec = E - 3
+	e.ret("set", s2_ret)
+	e.state("set", s2_ret[0], s2_ret[-1], FILL, ec, W, s2_ret, ["a", "b", "c"])
+	e.peek("set", f"user{top}")
+	for step in ("run1", "run2"):
+		e.run(step, ["a", "b", "c"], s2_ret, s2_ret[1:] + [None], [ec] * 3)
+		e.state(step, s2_ret[0], s2_ret[-1], s2_ret[-1], ec, W, s2_ret, ["a", "b", "c"])
+	e.add("end")
+
+	n1 = number(r"`slSetEventNext\(&EventBuf\[(\d+)\], f\)` returned `&EventBuf\[(\d+)\]` and the list became "
+		r"(\d+), (\d+), (\d+), with the `before` links following, and `EventLast` stayed (\d+) \(s3\)")
+	n2 = number(r"`slSetEventNext\(&EventBuf\[(\d+)\], g\)` returned `\[(\d+)\]` and `EventLast` became (\d+)\.")
+	e = scenario("s3", pre, "The run then called the functions in the list's order.")
+	lst1 = n1[2:5]
+	e.ret("next1", [top, top - 1, n1[1]])
+	e.state("next1", lst1[0], n1[5], FILL, E - 3, W, lst1, ["a", "c", "b"])
+	lst2 = lst1 + [n2[1]]
+	e.ret("next2", [n2[1]])
+	e.state("next2", lst2[0], n2[2], FILL, E - 4, W, lst2, ["a", "c", "b", "d"])
+	e.run("run", ["a", "c", "b", "d"], lst2, lst2[1:] + [None], [E - 4] * 4)
+	e.add("end")
+
+	e = scenario("s4", pre,
+		"Closing the middle one of four (s4) linked its neighbours to each other; closing the first set `EventTop` "
+		"to its next (and that one's `before` to `NULL`); closing the last set `EventLast` to its `before`.",
+		"with `EventCount` 60, 61, 62 before the three closes, `RemainEvent[60]`, `[61]`, `[62]` then held the three "
+		"closed entries in the order they were closed. The closed entry's `user` bytes were left as they were.")
+	four = [top, top - 1, top - 2, top - 3]
+	ec = E - 4
+	e.ret("set", four)
+	e.state("set", four[0], four[3], FILL, ec, W, four, ["a", "b", "c", "d"])
+	re_ = replace_at(range(E), ec, four[1])
+	e.state("middle", four[0], four[3], FILL, ec + 1, W, [four[0], four[2], four[3]], ["a", "c", "d"], re_=re_)
+	re_ = replace_at(re_, ec + 1, four[0])
+	e.state("first", four[2], four[3], FILL, ec + 2, W, [four[2], four[3]], ["c", "d"], re_=re_)
+	re_ = replace_at(re_, ec + 2, four[3])
+	e.state("last", four[2], four[2], FILL, ec + 3, W, [four[2]], ["c"], re_=re_)
+	e.peek("last", f"user{four[1]}")
+	e.add("end")
+
+	got = number(r"From slInitEvent's stack: `&WorkBuf\[(\d+)\]`, `\[(\d+)\]`, `\[(\d+)\]` \(s5\)")
+	back = number(r"After three taken \(`WorkCount` (\d+)\), returning `&WorkBuf\[(\d+)\]` wrote it at "
+		r"`RemainWork\[(\d+)\]` and `WorkCount` became (\d+) \(s5\)")
+	e = scenario("s5", pre,
+		"The first 16 bytes of the work's `user` kept the A5 pattern.",
+		"closing the event added two to `WorkCount` and wrote the two works at `RemainWork[WorkCount]` and the "
+		"next index, in the chain's order (s5)")
+	e.ret("get", got)
+	e.state("get", None, None, FILL, E, back[0], [], [])
+	e.peek("get", f"user{got[0]}")
+	rw = replace_at(range(W), back[2], back[1])
+	e.state("return", None, None, FILL, E, back[3], [], [], rw=rw)
+	wc = back[3]
+	chain = [rw[wc - 1], rw[wc - 2]]	# the next two taken
+	e.ret("chain", chain)
+	e.state("chain", top, top, FILL, E - 1, wc - 2, [top], ["a"], rw=rw, work=[chain[0]])
+	rw = replace_at(replace_at(rw, wc - 2, chain[0]), wc - 1, chain[1])
+	e.state("close", None, None, FILL, E, wc, [], [], rw=rw)
+	e.add("end")
+
+	e = scenario("s6", pre,
+		"returns it without linking it: the list stayed empty (s6). It writes nothing in the entry: its first 16 "
+		"bytes (`work`, `next`, `before`, `exad`) and the first 16 of `user` kept the A5 pattern.",
+		"after `slGetEvent` had taken `&EventBuf[63]`, `slReturnEvent` of it brought `EventCount` back to 64, and "
+		"`RemainEvent` was as slInitEvent had left it (s6)")
+	e.ret("get", [top])
+	e.state("get", None, None, FILL, E - 1, W, [], [])
+	e.peek("get", f"e{top}")
+	e.peek("get", f"user{top}")
+	e.state("return", None, None, FILL, E, W, [], [])
+	e.add("end")
+
+	e = scenario("s7", pre,
+		"the 65th and 66th calls of s7 returned `NULL` and `EventCount` stayed 0, with the 64 events in the list in "
+		"the order they were set (`EventBuf[63]` down to `[0]`)",
+		"s7 (64 events, all run)")
+	all_e = list(range(top, -1, -1))
+	e.ret("set", all_e + [None, None])
+	e.state("set", top, 0, FILL, 0, W, all_e, ["a"] * E)
+	e.run("run", ["a"] * E, all_e, all_e[1:] + [None], [0] * E)
+	e.add("end")
+
+	e = scenario("s8", pre,
+		"and on to `[0]`; the 257th and 258th calls returned `NULL` and `WorkCount` stayed 0 (s8)")
+	e.ret("get", list(range(W - 1, -1, -1)) + [None, None])
+	e.state("get", None, None, FILL, E, 0, [], [])
+	e.add("end")
+
+	e = scenario("s9", pre,
+		"An entry from `slGetEvent`, never set (its links held the A5 pattern), made the master SH-2 take an "
+		"address error inside slCloseEvent: a longword write at 0xa5a5a5a9",
+		"The program stopped there.")
+	e.ret("get", [top])
+	e.add("close")
+	# Nothing after: no "after", no "end" (the address error, checked apart).
+
+	e = scenario("s10", pre,
+		"`EventCount` went from 63 to 64 with one event still in the list, and `RemainEvent[62]` and `[63]` both "
+		"held the closed entry",
+		"The list itself was the same after the second close as after the first.")
+	e.ret("set", [top, top - 1])
+	re_ = replace_at(range(E), E - 2, top - 1)
+	e.state("close1", top, top, FILL, E - 1, W, [top], ["a"], re_=re_)
+	re_ = replace_at(re_, E - 1, top - 1)
+	e.state("close2", top, top, FILL, E, W, [top], ["a"], re_=re_)
+	e.add("end")
+
+	e = scenario("s11", pre,
+		"returning the same work twice (s11) took `WorkCount` from 256 to 257, past `MaxWorks`, so the second one "
+		"was written at `RemainWork[256]`")
+	e.ret("get", [W - 1])
+	e.state("return1", None, None, FILL, E, W, [], [])
+	e.state("return2", None, None, FILL, E, W + 1, [], [])
+	e.ret("return2", [W - 1], field="past")
+	e.add("end")
+
+	three = [top, top - 1, top - 2]
+
+	e = scenario("s12", pre,
+		"an event set by a running function with `slSetEvent` (at the end of the list) runs in the same run, after "
+		"the others (f_a, f_add, f_c, then the new f_x)")
+	e.ret("set", three)
+	four = three + [top - 3]
+	fn = ["a", "add", "c", "x"]
+	e.run("run1", fn, four, four[1:] + [None], [E - 3, E - 3, E - 4, E - 4])
+	e.state("run1", top, four[3], four[3], E - 4, W, four, fn)
+	e.run("run2", fn, four, four[1:] + [None], [E - 4] * 4)
+	e.state("run2", top, four[3], four[3], E - 4, W, four, fn)
+	e.add("end")
+
+	e = scenario("s13", pre,
+		"an event that closes itself is followed by its old next (f_a, f_selfclose, f_c; the closed entry's own "
+		"`next` is not cleared)",
+		"The next run calls only what is left.")
+	e.ret("set", three)
+	re_ = replace_at(range(E), E - 3, three[1])
+	left = [three[0], three[2]]
+	e.run("run1", ["a", "self", "c"], three, three[1:] + [None], [E - 3, E - 3, E - 2])
+	e.state("run1", top, three[2], three[2], E - 2, W, left, ["a", "c"], re_=re_)
+	e.ret("run1", [three[2]], field="closed_next")
+	e.run("run2", ["a", "c"], left, [three[2], None], [E - 2] * 2)
+	e.state("run2", top, three[2], three[2], E - 2, W, left, ["a", "c"], re_=re_)
+	e.add("end")
+
+	e = scenario("s14", pre,
+		"an event that closes the one after it ends the run there when that one was the last (f_a, f_closenext, "
+		"and f_c did not run)")
+	e.ret("set", three)
+	left = three[:2]
+	e.run("run1", ["a", "cnext"], left, [three[1], three[2]], [E - 3] * 2)
+	e.state("run1", top, three[1], three[1], E - 2, W, left, ["a", "cnext"])
+	e.run("run2", ["a", "cnext"], left, [three[1], None], [E - 2] * 2)
+	e.state("run2", top, three[1], three[1], E - 2, W, left, ["a", "cnext"])
+	e.add("end")
+
+	e = scenario("s15", pre, "(s15: f_a, f_setnext, then the new f_y, then f_c)")
+	e.ret("set", three)
+	order = [three[0], three[1], top - 3, three[2]]
+	fn = ["a", "snext", "y", "c"]
+	# Each function logs EventNow->next before it changes the list (as s14's f_closenext does), so f_setnext's
+	# next is still f_c's entry; the record gives the order the run called them in.
+	e.run("run1", fn, order, [three[1], three[2], three[2], None], [E - 3, E - 3, E - 4, E - 4])
+	e.state("run1", top, three[2], three[2], E - 4, W, order, fn)
+	e.run("run2", fn, order, order[1:] + [None], [E - 4] * 4)
+	e.state("run2", top, three[2], three[2], E - 4, W, order, fn)
+	e.add("end")
+
+	e = scenario("s16", pre,
+		"closing the one before (already run) changes nothing in the rest of that run. The next run calls only what "
+		"is left.")
+	e.ret("set", three)
+	re_ = replace_at(range(E), E - 3, three[0])
+	left = three[1:]
+	e.run("run1", ["a", "cbef", "c"], three, three[1:] + [None], [E - 3, E - 3, E - 2])
+	e.state("run1", three[1], three[2], three[2], E - 2, W, left, ["cbef", "c"], re_=re_)
+	e.run("run2", ["cbef", "c"], left, [three[2], None], [E - 2] * 2)
+	e.state("run2", three[1], three[2], three[2], E - 2, W, left, ["cbef", "c"], re_=re_)
+	e.add("end")
+
+	e = scenario("s17", pre,
+		"while the program polled for about four frames without calling anything, and through three slSynch "
+		"calls, no event ran",
+		"then one `slExecuteEvent` ran both, inside the call",
+		"Neither slSynch nor SGL's interrupt handlers run it.")
+	e.ret("set", three[:2])
+	e.run("poll", [], [], [], [])
+	e.run("synch", [], [], [], [])
+	e.run("run", ["a", "b"], three[:2], [three[1], None], [E - 2] * 2)
+	e.add("end")
+
+	# The control: the s2 disc with the case switched off prints nothing of the case.
+	e = scenario("control", pre,
+		"scenario 2 built the same way and run with the case switched off by one data byte (the same binary but that "
+		"byte) prints nothing of the case")
+	e.name = "s2"
+	e.lines = [line.replace("control ", "s2 ", 1) for line in e.lines]
+	e.add("end")
+
+	return text, quotes, scen
+
+
+def scenario_lines(text, name):
+	"""The probe's lines of one scenario: those that start with its name (the SCI carries nothing else of it)."""
+	return [line.rstrip("\r") for line in text.split("\n") if line.startswith(f"{name} ")]
+
+
+def compare(texts, event_md):
+	"""Each scenario's lines against the lines event.md's records give; returns the number of failures."""
+	try:
+		spec, quotes, scen = expected_scenarios(event_md)
+	except ValueError as err:
+		print(f"FAIL {err}")
+		return 1
+
+	failed = 0
+	for name, expect in scen.items():
+		missing = [q for q in quotes[name] if q not in spec]
+		for q in missing:
+			print(f"FAIL {name}: event.md no longer says: {q}")
+		failed += len(missing)
+
+		if name not in texts:
+			print(f"FAIL {name}: not run")
+			failed += 1
+			continue
+		got = scenario_lines(texts[name], expect.name)
+		want = expect.lines
+		if got == want:
+			print(f"ok   {name}: {len(want)} lines as event.md's records give them")
+			continue
+		failed += 1
+		print(f"DIFF {name}:")
+		for i in range(max(len(got), len(want))):
+			g = got[i] if i < len(got) else "(nothing)"
+			w = want[i] if i < len(want) else "(nothing)"
+			if g != w:
+				print(f"  line {i + 1}\n    got  {g}\n    want {w}")
+	return failed
+
+
+
+
+def run_disc(run, cue, folder):
+	if not cue.is_file():
+		print(f"FAIL: {cue} not found")
+		return None
+	folder.mkdir(parents=True, exist_ok=True)
+	dump = folder / "dump"
+	dump.mkdir(parents=True, exist_ok=True)
+	out = folder / "sci-out.txt"
+	cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out), "--dump", str(dump)]
+	r = subprocess.run(cmd, capture_output=True, text=True)
+	if r.returncode != 0:
+		print(f"FAIL: {cue.name}: exit {r.returncode}\n{r.stderr[-2000:]}")
+		return None
+	try:
+		lines = parse_sci_out(out)
+	except ValueError as e:
+		print(f"FAIL: {e}")
+		return None
+	text = bytes(byte for (_frame, cpu, _cycle, byte) in lines if cpu == "master").decode("ascii", errors="replace")
+	return (text, dump)
+
+
+def main():
+	parser = argparse.ArgumentParser(description="libsgl's events test (#16) on the native emulator.")
+	parser.add_argument("reference", nargs="?", help="the reference build of the sdk (its CMakeCache.txt)")
+	parser.add_argument("--discs", metavar="DIR", help="take the disc from DIR and build nothing")
+	parser.add_argument("--keep", metavar="FOLDER", help="run in this folder and keep it")
+	framecheck.add_emulator_args(parser)
+	args = parser.parse_args()
+
+	if not args.reference and not args.discs:
+		parser.print_usage(sys.stderr)
+		print("sgl_events.py: error: one of reference or --discs is required", file=sys.stderr)
+		return 2
+
+	keep = Path(args.keep).resolve() if args.keep else None
+	try:
+		run = framecheck.resolve_run(args)
+	except ValueError as e:
+		print(f"sgl_events.py: {e}")
+		return 2
+	print(f"emulator: {run}")
+
+	if run.kind != "native":
+		print("sgl_events.py: --sci-out and --dump are the native emulator's (saturn_headless, #149); htmlsaturn stays as it is", file=sys.stderr)
+		return 2
+
+	base = keep if keep else Path(tempfile.mkdtemp(prefix="janus-sgl_events-"))
+	base.mkdir(parents=True, exist_ok=True)
+	try:
+		if args.discs:
+			dirs = Path(args.discs).resolve()
+		else:
+			build = Path(args.reference).resolve()
+			cache = build / "CMakeCache.txt"
+			if not cache.is_file():
+				print(f"not found: {cache}")
+				return 1
+			entries = read_cache(cache)
+
+			for name in ("CMAKE_HOME_DIRECTORY", "CMAKE_TOOLCHAIN_FILE", "CMAKE_GENERATOR"):
+				if not entries.get(name):
+					print(f"FAIL: {name} not in CMakeCache.txt")
+					return 1
+			sdk = Path(entries["CMAKE_HOME_DIRECTORY"])
+			project = Path(__file__).resolve().parent / "sgl_events"
+
+			cmake = os.environ.get("CMAKE") or entries.get("CMAKE_COMMAND") or "cmake"
+
+			configure = [cmake, "-S", str(project), "-B", str(base / "build"),
+				"-G", entries["CMAKE_GENERATOR"],
+				"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],
+				f"-DSATURN_SDK={sdk.as_posix()}",
+				"-DSATURN_BUILD_SAMPLES=OFF"]
+			for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
+				if entries.get(name):
+					configure.append(f"-D{name}={entries[name]}")
+
+			for cmd in (configure, [cmake, "--build", str(base / "build")]):
+				r = subprocess.run(cmd, capture_output=True, text=True)
+				if r.returncode:
+					print(buildlog.command_failure(cmd, r))
+					return 1
+			dirs = base / "build"
+
+		event_md = Path(__file__).resolve().parent.parent.parent / "spec" / "sgl" / "event.md"
+		if not event_md.is_file():
+			print(f"FAIL: {event_md} not found")
+			return 1
+
+		texts = {}
+		dumps = {}
+		for name in SCENARIOS:
+			cue = dirs / f"sgl_events_{name}.cue"
+			result = run_disc(run, cue, base / name)
+			if result is None:
+				return 1
+			text, dump = result
+			texts[name] = text
+			dumps[name] = dump
+
+		control_dir = base / "control_disc"
+		control_dir.mkdir(parents=True, exist_ok=True)
+		shutil.copy2(dirs / "sgl_events_s2.cue", control_dir / "sgl_events_s2.cue")
+		iso_path = control_dir / "sgl_events_s2.iso"
+		shutil.copy2(dirs / "sgl_events_s2.iso", iso_path)
+
+		data = iso_path.read_bytes()
+		count = data.count(SWITCH_MARKER)
+		if count != 1:
+			print(f"FAIL: {SWITCH_MARKER!r} occurs {count} times in {iso_path}")
+			return 1
+		offset = data.index(SWITCH_MARKER) + len(SWITCH_MARKER)
+		if data[offset] != 1:
+			print(f"FAIL: switch byte at 0x{offset:X} is {data[offset]}, expected 1")
+			return 1
+		data = bytearray(data)
+		data[offset] = 0
+		iso_path.write_bytes(bytes(data))
+		print(f"control: the s2 disc with its switch byte at 0x{offset:X} set to 0")
+
+		result = run_disc(run, control_dir / "sgl_events_s2.cue", base / "control")
+		if result is None:
+			return 1
+		text, dump = result
+		texts["control"] = text
+		dumps["control"] = dump
+
+		failed = compare(texts, event_md)
+
+		s2_dump = dumps[CONTROL]
+		ctrl_dump = dumps["control"]
+		for name in DUMPED:
+			f1 = s2_dump / name
+			f2 = ctrl_dump / name
+			if not f1.is_file() or not f2.is_file():
+				print(f"FAIL control: {name} missing")
+				failed += 1
+				continue
+			b1 = f1.read_bytes()
+			b2 = f2.read_bytes()
+			if b1 != b2:
+				n = sum(1 for x, y in zip(b1, b2) if x != y) + abs(len(b1) - len(b2))
+				print(f"DIFF control: {name} differs from s2's ({n} bytes differ)")
+				failed += 1
+			else:
+				print(f"ok   control: {name} equals s2's")
+
+		if failed:
+			print(f"{failed} failed")
+			return 1
+		print("PASS")
+		return 0
+	finally:
+		if not keep:
+			shutil.rmtree(base, ignore_errors=True)
+
+
+if __name__ == "__main__":
+	sys.exit(main())

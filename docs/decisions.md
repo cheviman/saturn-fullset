@@ -236,6 +236,16 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   The verdict that closes #269 is asked with Janus's IP on both sides (Sebas, 29-11-2026): SaturnRingLib's
   IP.BIN is in its `modules/sgl` (Sega's folder), which this side doesn't read, and the IP is not what #269 is
   about, so the reference disc boots with the same IP as the candidate and color RAM can be compared whole.
+- **The event list's variables are libsgl's own objects, not at SGL's addresses** (29-11-2026, #16). SGL keeps
+  `EventTop`, `EventLast`, `EventNow`, `EventCount` and `WorkCount` at 060FFC00 to 060FFC0F (interface.json's
+  `library_address`); libsgl's start puts the master's thread-local block there (above), so the five live in
+  libsgl's BSS, as `SynchConst` does, and a program reaches them by name. Measured on the native, BIOS 1.01a (U),
+  frame 1500: `sdk/tests/sgl_events`' 19 discs print every state, return and run event.md's records give
+  (`sgl_events.py`, 28 of 28), with a control (s2's disc with its switch byte set to 0) whose eight chip dumps
+  equal s2's; a mutant `slExecuteEvent` that keeps each event's `next` before calling it fails s14 and s15. The
+  discs' A.BIN are the same bytes from Windows and Linux (WSL), 19 of 19; their ISOs differ only in the volume's
+  timestamps. Nothing a program sees changes with the place except a program that reads 060FFC00 by address.
+  //? Whether a game does is not known (#331 has event.md's other open questions).
 - **libjanus's C library is picolibc; `libjanus/libc` is what Janus adds to it** (24-11-2026, #48). Gone: its
   ctype, errno, stdio, string, `atoi`/`atol`/`strtol`, `exit`/`atexit`, `rand`, `sys/queue.h` (picolibc's
   is FreeBSD's, and the 16 macros Janus uses are the same, whitespace aside) and every header but three. Kept:
