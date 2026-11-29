@@ -3172,6 +3172,27 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   out of `headless.cpp` as they were, and the headless's `--trace` of Sonic 3D Blast, Sega Rally Championship Plus,
   X-Men vs. Street Fighter (`.cue`) and Virtua Fighter 2 over 1,200 frames is byte for byte what it was before the
   move, as is the message and exit code of a missing disc.
+- **A second power-on builds the machine anew; it doesn't reset it** (#332). `machine::build()` first takes apart the
+  machine an earlier call built (`powerOff()`): the CPUs and the VDPs freed, the bus and the scheduler built again
+  where they are, then the cartridge and the disc freed and `machine.cpp`'s own variables back to their start. Built
+  again is destructor, storage zeroed, constructor: what the start of a process does to a static object. A list of
+  fields to reset would have to follow every change to the bus (#329 had just added the SCU DMA's queue and the cycle
+  its engine is free from); this way only a new variable of state in `machine.cpp` needs its line. The zeroing is
+  needed: `SystemBus`'s constructor doesn't clear work RAM-L, work RAM-H or the sound RAM, which are 0 in a fresh
+  process only because the object is static (`//?`: what the console's RAMs hold at power-on is not measured). What
+  the console's battery keeps (backup memory, SMEM, the clock) comes from its files and the bus's constructor, as in
+  a fresh process. A process's first power-on does nothing new. Measured against f2c4ca2 on Windows (MSVC) and Linux
+  (gcc, WSL), 1,200 frames a game: ctest 31 of 31 on both; Sonic 3D Blast's `--trace` is byte for byte what it was,
+  and the same on both systems. Sonic 3D Blast, Daytona USA, `model_house` and Sonic again in one process, and
+  `model_house`, Daytona, Sonic and `model_house` again, give every frame hash and the end state (both CPUs, the
+  memories' hashes, the clock) of each game alone in a fresh `saturn_headless`, run twice as the control; the
+  sequences' hashes are the same on both systems.
+- **Equal pictures don't show an equal power-on** (#332). Three mutations, on Windows, each fail both
+  `machine_power_on_again` tests and the Sonic, Daytona, `model_house`, Sonic sequence. Without `powerOff()` the next
+  game runs no frames (the count is still 1,200). Without the zeroing, or without `machine.cpp`'s counters going back
+  to 0, **every frame hash is still the fresh run's**: only the end state tells, by the sound RAM and, without the
+  counters, also by the master's cycles, one short in the last run. So `tests/compare/power_on_again.py` compares
+  `--end-state` too.
 - **SDL3, SDL_GPU and Dear ImGui** (#261): SDL3 (zlib) for the window, audio, gamepads and file dialogs; SDL_GPU to
   present (Direct3D 12 on Windows with Vulkan selectable, Vulkan on Linux, Metal on macOS); Dear ImGui (MIT, the
   docking branch, for #266's panels) through its SDL_GPU backend for every menu. Both are pinned submodules
