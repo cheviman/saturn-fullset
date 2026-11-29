@@ -121,7 +121,7 @@ static void write_dec_datetime(unsigned char *p, const struct tm *tm) {
 static void write_dir_date(unsigned char *p, const struct tm *tm) {
 	//? ECMA-119 9.1.5 counts this byte's years from 1900, and tm_year is already that count: the - 100 makes it
 	//  years since 2000, so a 2026 disc reads as 1926 in its directories (#70 found it moving the code; it stays as
-	//  it was so satdisc's images keep their bytes, and its fix is its own issue).
+	//  it was so satdisc's images keep their bytes; the fix is #315).
 	int year = tm->tm_year - 100; /* years since 1900 */
 	int mon = tm->tm_mon + 1;
 	int mday = tm->tm_mday;
