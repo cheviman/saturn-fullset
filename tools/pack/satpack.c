@@ -5,13 +5,16 @@
  *                  Encoders: libbcl's four from sdk/janus/tools/bcl (Marcus Geelnard's RLE, LZ77, Huffman, zlib
  *                  licence; fuzziqer's PRS, no licence written), LZ4 1.10.0's HC compressor (BSD-2-Clause,
  *                  tools/third_party/lz4), LZSA 1.4.1's compressor (zlib, tools/third_party/lzsa).
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      29-11-2026
  *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
  *
  *    Usage: satpack <format> <input> <output>
- *           <format> is one of: rle, lz77, huffman, prs, lz4, lzsa2.
+ *           <format> is one of: rle, lz77, huffman, prs, lz4, lzsa2: the stream alone.
+ *           satpack file <input> <output>
+ *           the packed file fs_load() reads (#34): fs_pack.h's header, then the stream in FS_PACK_FORMAT, the one
+ *           format fs_pack.h names; what saturn_add_disc's COMPRESSED runs.
  *    Exit: 0 written, 1 the input could not be read/compressed/verified or the output not written, 2 a usage error.
  *
  *    The first draft of this file was the local worker's, reviewed.
@@ -25,6 +28,7 @@
 
 #include "bcl.h"
 #include "bcl_encode.h"
+#include "fs_pack.h"
 #include "lz4hc.h"
 #include "lib.h"
 
@@ -47,11 +51,13 @@
 typedef size_t (*EncodeFunc)(uint8_t *in, size_t in_size, uint8_t *out, size_t out_capacity);
 typedef int (*DecodeFunc)(uint8_t *stream, size_t stream_size, uint8_t *out, size_t out_size);
 
-// The formats this tool writes: their name and their host encoder and the SDK's decoder.
+// The formats this tool writes: their name, their host encoder and the SDK's decoder, and their FS_PACK_FORMAT_
+// value when a packed file may hold them (0 when not: their decoders take no output size, fs_pack.h).
 typedef struct {
 	const char *name;
 	EncodeFunc encode;
 	DecodeFunc decode;
+	uint8_t pack_format;
 } Format;
 
 // The encoders.
@@ -160,18 +166,48 @@ decode_lzsa2(uint8_t *stream, size_t stream_size, uint8_t *out, size_t out_size)
 }
 
 static const Format FORMATS[] = {
-	{ "rle", encode_rle, decode_rle },
-	{ "lz77", encode_lz77, decode_lz77 },
-	{ "huffman", encode_huffman, decode_huffman },
-	{ "prs", encode_prs, decode_prs },
-	{ "lz4", encode_lz4, decode_lz4 },
-	{ "lzsa2", encode_lzsa2, decode_lzsa2 },
+	{ "rle", encode_rle, decode_rle, 0 },
+	{ "lz77", encode_lz77, decode_lz77, 0 },
+	{ "huffman", encode_huffman, decode_huffman, 0 },
+	{ "prs", encode_prs, decode_prs, 0 },
+	{ "lz4", encode_lz4, decode_lz4, FS_PACK_FORMAT_LZ4 },
+	{ "lzsa2", encode_lzsa2, decode_lzsa2, FS_PACK_FORMAT_LZSA2 },
 };
+
+// The packed file's stream CRC (fs_pack.h): Janus's crc_calculate (libc/crc/crc.c, pycrc's table of the
+// polynomial 0x07, initial 0, not reflected, no final XOR), bit by bit. Not that file compiled here: its crc.h
+// takes <sys/cdefs.h>, which MSVC has not. fs_load() checks it with crc_calculate on every file it loads, so the
+// fs_load test's corpus is where the two are seen to agree.
+#define CRC8_POLYNOMIAL 0x07
+
+static uint8_t
+crc8(const uint8_t *buffer, size_t size)
+{
+	uint8_t crc = 0;
+
+	for (size_t i = 0; i < size; i++) {
+		crc ^= buffer[i];
+		for (int bit = 0; bit < 8; bit++) {
+			crc = (uint8_t)((crc & 0x80) ? ((crc << 1) ^ CRC8_POLYNOMIAL) : (crc << 1));
+		}
+	}
+	return crc;
+}
+
+// A big-endian word into a packed file's header, byte by byte.
+static void
+word_put(uint8_t *p, uint32_t value)
+{
+	p[0] = (uint8_t)(value >> 24);
+	p[1] = (uint8_t)(value >> 16);
+	p[2] = (uint8_t)(value >> 8);
+	p[3] = (uint8_t)value;
+}
 
 static void
 die_usage(void)
 {
-	fprintf(stderr, "usage: satpack <format> <input> <output>\n");
+	fprintf(stderr, "usage: satpack <format> <input> <output>\n       satpack file <input> <output>\n");
 	exit(2);
 }
 
@@ -235,9 +271,11 @@ main(int argc, char **argv)
 	const char *input_path = argv[2];
 	const char *output_path = argv[3];
 
+	// "file": the format FS_PACK_FORMAT names, behind its header.
+	const int packed = (strcmp(format_name, "file") == 0);
 	const Format *format = NULL;
 	for (size_t i = 0; i < sizeof(FORMATS) / sizeof(FORMATS[0]); i++) {
-		if (strcmp(FORMATS[i].name, format_name) == 0) {
+		if (packed ? (FORMATS[i].pack_format == FS_PACK_FORMAT) : (strcmp(FORMATS[i].name, format_name) == 0)) {
 			format = &FORMATS[i];
 			break;
 		}
@@ -298,7 +336,7 @@ main(int argc, char **argv)
 			}
 		}
 		// (c) for lz4 and lzsa2, the returned size equals in_size.
-		if (ok && (strcmp(format_name, "lz4") == 0 || strcmp(format_name, "lzsa2") == 0)) {
+		if (ok && (strcmp(format->name, "lz4") == 0 || strcmp(format->name, "lzsa2") == 0)) {
 			if ((size_t)decoded_size != in_size) {
 				ok = 0;
 				reason = "size mismatch";
@@ -311,9 +349,20 @@ main(int argc, char **argv)
 		free(out);
 		free(check);
 		fprintf(stderr, "satpack: %s: %s stream does not decode back to the input (%s)\n", input_path,
-		    format_name, reason);
+		    format->name, reason);
 		exit(1);
 	}
+
+	// The packed file's header (fs_pack.h); MAX_INPUT_SIZE keeps both sizes in its 32-bit words.
+	uint8_t header[FS_PACK_HEADER_SIZE] = { 0 };
+	header[FS_PACK_OFFSET_MAGIC + 0] = FS_PACK_MAGIC_0;
+	header[FS_PACK_OFFSET_MAGIC + 1] = FS_PACK_MAGIC_1;
+	header[FS_PACK_OFFSET_MAGIC + 2] = FS_PACK_MAGIC_2;
+	header[FS_PACK_OFFSET_VERSION] = FS_PACK_VERSION;
+	header[FS_PACK_OFFSET_FORMAT] = format->pack_format;
+	header[FS_PACK_OFFSET_CRC] = crc8(out, stream_size);
+	word_put(&header[FS_PACK_OFFSET_SIZE], (uint32_t)in_size);
+	word_put(&header[FS_PACK_OFFSET_STREAM_SIZE], (uint32_t)stream_size);
 
 	FILE *of = fopen(output_path, "wb");
 	if (!of) {
@@ -322,7 +371,8 @@ main(int argc, char **argv)
 		free(check);
 		die(output_path, "cannot write");
 	}
-	if (fwrite(out, 1, stream_size, of) != stream_size) {
+	if ((packed && fwrite(header, 1, sizeof(header), of) != sizeof(header)) ||
+	    fwrite(out, 1, stream_size, of) != stream_size) {
 		fclose(of);
 		free(in);
 		free(out);

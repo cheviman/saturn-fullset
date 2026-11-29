@@ -3208,6 +3208,43 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - Not measured: the console (the column above); macOS; the SAROO's reads of several sectors at once (each read's
     CRC will show it); the slave SH-2 or the SCU's DMA beside the unpack; LZSA2 and LZ4 with other settings (LZSA's
     favour-speed flag, LZ4's levels); files over 88 KB; ZX0 (LZSA2 was taken for the "LZSA2 or ZX0" slot).
+- **A `COMPRESSED` file on the disc is a 16-byte header and the stream, and `fs_load` loads only those** (29-11-2026,
+  #34's API). `saturn_add_disc(... COMPRESSED <file>...)` runs `satpack file`, which writes libbcl's `fs_pack.h`
+  header and then the stream as `satpack lzsa2` writes it alone; `fs_load(path, destination, destination_size,
+  &size)` (libbcl's `fs_load.h`) reads the file whole with cdfs and unpacks it.
+  - **The header**, big-endian: "SPK" (bytes 0-2), the version 1 (3), the format (4: 1 LZSA2, 2 LZ4), the stream's
+    CRC-8 (5), two zero bytes (6-7), the size unpacked (8-11), the stream's size (12-15). The format is named in one
+    place, `FS_PACK_FORMAT` in `fs_pack.h`: satpack packs in it and `fs_load` compiles in its decoder, so the
+    console's verdict is that line. Only formats whose decoder takes the output's size can be named (LZSA2, LZ4):
+    libbcl's RLE, LZ77, Huffman and PRS take none, and a damaged stream would write past the destination.
+  - **Why a header and not a table from the build**: an LZSA2 stream doesn't say how many bytes it gives, and
+    `fs_load` must know it before writing one, to refuse a destination too small; a file that says it by itself
+    needs nothing linked into the program, so the data's build and the program's don't tie each other. Its cost:
+    16 bytes, a sector more only when the stream ends within 16 bytes of a sector's end.
+  - **Why the stream's CRC**: the LZSA2 decoder refuses a stream whose frames don't add up, not one whose literals
+    changed (a literal is copied as it is, so a changed one gives another byte and no error). Janus's CRC-8 (polynomial 0x07)
+    is of degree 8, so it sees every damage within 8 consecutive bits: every byte of the stream changed alone. It is
+    taken over the stream, the smaller side, before unpacking; the output isn't checked again (satpack decoded it
+    on the host with the same decoder before writing).
+  - **Why only packed files**: a file without the header is refused (`FS_LOAD_NOT_PACKED`), not copied, so a header
+    damaged in its magic can't make `fs_load` load the header and the stream as the data, and say it went well.
+  - The statuses: `FS_LOAD_NOT_FOUND`, `FS_LOAD_READ_FAILED`, `FS_LOAD_NO_MEMORY` (the stream's buffer is
+    `malloc`'s, freed before the return), `FS_LOAD_NOT_PACKED`, `FS_LOAD_OTHER_FORMAT`, `FS_LOAD_SIZE_MISMATCH` (the
+    file's size against the header's stream size, or the bytes unpacked against its size unpacked),
+    `FS_LOAD_BROKEN` (the CRC, or the decoder refused) and `FS_LOAD_DESTINATION_TOO_SMALL`.
+  - **The check** (`sdk/tests/fs_load.py`, native emulator, BIOS 1.01a (U)): a disc built from scratch with the 12
+    files of the measuring half's corpus as `COMPRESSED` (195,945 bytes, 29,783 packed with their headers, 15.2%);
+    every file loads with `fs_load` into a destination of its size exactly, equal to the same file as it is on the
+    disc byte for byte and to corpus.h's CRC, the 64 guard bytes after it untouched, and `fs_load_size` gives its
+    size. The controls each give their named status: the header's size one byte more and the file one byte longer
+    `FS_LOAD_SIZE_MISMATCH`, the stream's middle byte inverted `FS_LOAD_BROKEN`, a destination one byte short
+    `FS_LOAD_DESTINATION_TOO_SMALL`, a file not packed `FS_LOAD_NOT_PACKED`, a path the disc lacks
+    `FS_LOAD_NOT_FOUND`. **Linux** (WSL, gcc, its own tools, native and SDK): the same result, and the 12 packed
+    files, the three control files and the disc's A.BIN byte for byte the Windows ones.
+  - Two files come out bigger packed than as they are (MAP8 32 to 42 bytes, TIL4 96 to 96 with the header): both
+    read in one sector either way, so the build packs what it is given and doesn't choose.
+  - Not run: macOS; the console (the format's verdict is the measuring half's column); `FS_LOAD_READ_FAILED`,
+    `FS_LOAD_NO_MEMORY` and `FS_LOAD_OTHER_FORMAT`, which no control reaches.
 
 ## Hardware on the bench
 

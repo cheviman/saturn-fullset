@@ -89,15 +89,16 @@ def crc8(data: bytes) -> int:
 	return crc
 
 
-def read_header(path):
-	"""The COMPRESS_ defines of compress_test.h as a dict, resolving names recursively. Raises ValueError naming
-	what is missing."""
+def read_header(path, prefix="COMPRESS"):
+	"""The <prefix>_ defines of a test's header (compress_test.h; fs_load_test.h with "FSLOAD") as a dict,
+	resolving names recursively. Raises ValueError naming what is missing."""
 	text = Path(path).read_text(encoding="utf-8", errors="replace")
+	name_re = prefix + r'_\w+'
 	raw = {}
 	for line in text.splitlines():
 		line = re.sub(r'//.*', '', line)
 		line = re.sub(r'/\*.*?\*/', '', line)
-		match = re.match(r'#define\s+(COMPRESS_\w+)\s+(.*)', line)
+		match = re.match(r'#define\s+(' + name_re + r')\s+(.*)', line)
 		if match:
 			name = match.group(1)
 			value = match.group(2).strip()
@@ -114,14 +115,14 @@ def read_header(path):
 			inner = value[1:-1]
 			def repl(m):
 				return str(resolve(m.group(0), depth + 1))
-			inner = re.sub(r'COMPRESS_\w+', repl, inner)
+			inner = re.sub(name_re, repl, inner)
 			inner = inner.replace("/", "//")
 			return eval(inner, {"__builtins__": {}}, {})
 		if value.startswith("0x") or value.startswith("0X"):
 			return int(value, 16)
 		if re.match(r'^\d+$', value):
 			return int(value)
-		if re.match(r'^COMPRESS_\w+$', value):
+		if re.match('^' + name_re + '$', value):
 			return resolve(value, depth + 1)
 		raise ValueError(f"cannot resolve {name} = {value}")
 
@@ -213,20 +214,16 @@ def c_arrays(text: str) -> dict:
 	return arrays
 
 
-def corpus_write(base: Path, satasset: Path, satpack: Path, abin: Path, repo: Path) -> list:
-	"""Writes base/"CORPUS"/<NAME>.<EXT> for every corpus entry and candidate, and base/"corpus.h"; returns a
-	list of dicts {"name", "kind", "size", "crc": [one per candidate]} in CORPUS order."""
-	corpus_dir = base / "CORPUS"
-	corpus_dir.mkdir(parents=True, exist_ok=True)
+def corpus_raw(base: Path, satasset: Path, abin: Path, repo: Path) -> list:
+	"""Each corpus file's bytes as the SDK's tools write them, in CORPUS order: a list of (entry, bytes). satasset's
+	outputs go in base/"assets". sdk/tests/fs_load.py takes the same corpus from here."""
 	assets_dir = base / "assets"
 	assets_dir.mkdir(parents=True, exist_ok=True)
 
-	results = []
+	files = []
 	for entry in CORPUS:
-		name = entry["name"]
 		kind = entry["kind"]
 		symbol = entry["symbol"]
-		# Get the raw bytes
 		if kind == "program":
 			raw_bytes = abin.read_bytes()
 		else:
@@ -244,7 +241,20 @@ def corpus_write(base: Path, satasset: Path, satpack: Path, abin: Path, repo: Pa
 				if arr_name not in arrs:
 					raise RuntimeError(f"array {arr_name} not in {out_c}")
 				raw_bytes += arrs[arr_name]
+		files.append((entry, raw_bytes))
+	return files
 
+
+def corpus_write(base: Path, satasset: Path, satpack: Path, abin: Path, repo: Path) -> list:
+	"""Writes base/"CORPUS"/<NAME>.<EXT> for every corpus entry and candidate, and base/"corpus.h"; returns a
+	list of dicts {"name", "kind", "size", "crc": [one per candidate]} in CORPUS order."""
+	corpus_dir = base / "CORPUS"
+	corpus_dir.mkdir(parents=True, exist_ok=True)
+
+	results = []
+	for entry, raw_bytes in corpus_raw(base, satasset, abin, repo):
+		name = entry["name"]
+		kind = entry["kind"]
 		# Write the raw file
 		raw_path = corpus_dir / f"{name}.BIN"
 		raw_path.write_bytes(raw_bytes)
