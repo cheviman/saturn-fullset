@@ -2619,7 +2619,12 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     back screen, a green NBG0 and a blue sprite; DISP 0 at 352x240; controls: the scene with DISP 1 under BDCLMD 0
     and 1): 5 of 5, and the other VDP2 tests unchanged. `sdk/tests/dispoff` on the native: frames 900 (green
     control), 1150 (DISP 0, BDCLMD 1), 1450 (blue control), 1750 (DISP 0, BDCLMD 0) give green, black, blue and
-    black, 320x224, exit 0; the core before gives `FAIL no video` and exit 1 at 1150 and 1750.
+    black, 320x224, exit 0; the core before gives `FAIL no video` and exit 1 at 1150 and 1750. The ten test
+    games (frames 900 to 3600 every 900, against 94cdeaa): 36 of 40 the same picture, pixel for pixel; the 4
+    that had no video (Daytona USA, Touring Car and Virtua Fighter 2 at 900, Sonic 3D Blast at 1800) now write
+    an all-black frame at their TVMD's size (352x224, 704x448, 704x448, 320x224) with exit 0. Linux (WSL): the
+    emulator's 18 tests, `dispoff.bin` byte for byte as Windows', and the disc's four frames the same PNGs.
+    macOS not run.
 
 ## Hardware on the bench
 
