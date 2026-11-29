@@ -2718,6 +2718,12 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   before's picture; Virtua Fighter 2 (2700, 3600) is it only without the IST reset of the latched request too. The
   ten pictures are the same scenes a few frames apart (an attract demo, a character select turning, a rally car's
   dust), each healthy on both sides. Not run on macOS.
+  Merged with #276 (29-11-2026), X-Men vs. Street Fighter's attract draws Ryu with tiles missing (frames 3560-3640),
+  and the IST reset of the latched request is the rule that changes it. It is not a request the console gives:
+  without the rule the native delivers a stale DMA0 end at frame 737, after the game reset IST to 0 (F545) and
+  unmasked DMA0 with IST bit 11 at 0. That one interrupt is the run's only difference (the same DMAs at the same
+  frames; every memory the same at F1800), and the same broken picture comes without the rule too, with INTBACK's
+  status at 150 or 180 us instead of 300 (with the rule: 265 to 315 us; both: 450). A timing window, #322.
 
 - **The native SCSP's slots, timers and MIDI follow ST-077-R2** (28-11-2026, #277). Checked part by part against the
   manual, and where they parted, the manual's rule:
