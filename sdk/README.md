@@ -337,6 +337,18 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/fix16_cross.py build/sdk
    ```
 
+   gamemath's square root test (#301), [`tests/fix16_sqrt`](tests/fix16_sqrt): `fix16_sqrt` of 22 named values
+   (0, one to three steps, around 2^30 raw where libyaul's loop began to lose the remainder's top bit, 30000.0,
+   181.0 squared and the step under it, 0x7FFFFFFF, and three negative values, read as unsigned) and of 64 values
+   swept from 0 to 2^31, printed through `--sci-out`. `fix16_sqrt.py` checks each root against the exact floor,
+   Python's `math.isqrt(value << 16)`, and prints the FRT ticks a pass over the 86 roots takes. Its control is the
+   sdk before #301: a reference configured from that commit's `sdk/` builds the same disc with libyaul's loop, which
+   fails 33 of the 86:
+
+   ```
+   py sdk/tests/fix16_sqrt.py build/sdk
+   ```
+
    libmic3d's test (#109) draws `tests/mic3d/scene.h` with libmic3d: six meshes (untextured, textured,
    Gouraud, one past the far level, one off screen, one across the screen's side), one disc for each of
    the three frames in `scene_frames`. `mic3d.py` projects the scene in floating point
