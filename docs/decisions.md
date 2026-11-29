@@ -2499,6 +2499,39 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   measured: fewer NOPs than eight, and whether the read-back is enough after setting CE (the manual's word). The
   other CCR writers don't read it back yet (#243). The emulators model no data cache (#116), so the CCR write's
   delay doesn't show there: the case that wants the old value is open on them, as NONE and AREA_OLD are.
+- **The native's SH-2 cache holds data as well as instructions; a CCR write lands one instruction late** (29-11-2026,
+  #116). The SH7604 hardware manual's section 8 (pp. 213-229): 4 KB of mixed instructions and data, 4 ways of 64
+  entries of 16 bytes, the pseudo-LRU of tables 8.3 and 8.4 (p. 223), write-through with no allocation on a write
+  miss (8.4.2), a miss filled by four longwords with the missed one last (8.4.1), OD and ID (no replacement on a data
+  or instruction miss, p. 215), TW (ways 0 and 1 the 2 KB of RAM, ways 3 then 2 replaced, bit 0 of the LRU between
+  them, 8.5.4), the associative purge, the address array with CCR's W1-W0 (8.4.9) and the data array mapped way by
+  way (8.4.8), TAS.B's read past the cache (8.4.4), and no snoop: each CPU's cache is its own (8.5.2). The native's
+  instruction cache was kept apart from the data array until now; it is one array, `cacheData`, laid out as 8.4.8
+  maps it. A reset leaves the arrays as they are (8.5.1); their power-on contents are not known (empty here). A CCR
+  write lands at the end of the instruction after the one that wrote it, and a read of CCR waits for it: the
+  console's `sh2_cache` 0.2.0 run (#242) gave the old value on the next instruction in both directions and the new
+  one two instructions after `cpu_cache_purge`'s write; fewer than eight NOPs are not measured.
+  - Checks: `emu/tests/sh2/cache.cpp`, 57 checks worked out from the manual and #242's console run: the slave's
+    stale read across two CPUs (old without a purge; new after a line purge, through the cache-through mirror, and
+    with CE = 0, the control), OD (and ID as its control), TW (and four-way mode as its control), the LRU's order, a
+    write hit as a use, write-through and the cache-through write, TAS.B, the arrays, CP, and the four CCR cases.
+    `sdk/tests/sh2_cache.py` on the native: all ten cases as the console gave them, OFF_NEXT's old value included;
+    its control fails its 7 of 7. The SH-2 differential against htmlsaturn: 215,008 of 215,008.
+  - `mic3d_dual` built at be84574 (the console's run, before libmic3d's #136, #137 and #142 changed the lists): lists
+    equal in 32 of 32, first hash 37700DFE, fold 3CFD5AAC, the console's; `mic3d_dual_stale`: equal in 0 of 32, first
+    32D4AE93, fold 324F82F0, the console's (`dual.py --console`). The native before #116 gives 32 of 32 equal on
+    the stale disc and fails `--stale --console`, the control. Its slave's time is 0 in 16 of the 32 steps (the
+    console 15), so `--stale` doesn't ask for a slave time. The current discs: the same hash with and without the
+    cache (7AE2063A, 4B9F85C8: the lists are libmic3d's), and the stale one differs in 32 of 32.
+  - The native's `mic3d_dual` times (be84574's disc): master alone 15,177 us, split master 12,690 us, slave 3,296
+    us, against the console's 17,077, 14,066 and 3,675 (before #116 13,786, 11,271, 3,076): short by 11.1%, 9.8%
+    and 10.3% where it was 19%, 20% and 16%. The rest is #227's to measure: a hit costs 1 state in the native and
+    1.48 on the console.
+  - `bus_timing.py`: the same figures but the one-access kernels', which the N run's first cache misses move (the
+    #117 note): low work RAM's spaced write measured 1.81 with the data cache, so its write cost is calibrated
+    again by #117's rule, 2.07 (1.94 measured, the console 1.93; 2.05 gave 1.91); colour RAM's now measures 2.03, the
+    console's. The sweep measures 8.69 against 9.15 (it was 0.99): a miss costs its fill past a hit, and the hit's
+    1.48 is #227's.
 - **The 68000's address error frame stacks the full 32-bit access address; the native core and the
   differential's oracle both do now** (28-11-2026, #222). M68000UM (Motorola 1993, as Freescale serves it): the
   bus error frame saves "the address being accessed by the aborted bus cycle" (6.3.9.1, p.6-16) as two words,

@@ -4,9 +4,9 @@ Name:         bus_timing.py
 Description:  Builds sdk/tests/bus_timing and runs its disc on the native emulator (issue #117): the disc measures
               what each access to each area costs, and this script checks every case's cycles an access against the
               console's figures.
-Version:      0.1.1
+Version:      0.1.2
 Created:      27-11-2026
-Modified:     28-11-2026
+Modified:     29-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #117): the reference is the console. The figures are the photos of the disc's pages
@@ -91,7 +91,7 @@ CONSOLE = {
 KNOWN = {
 	"HWRAM_CACHED_RL": "a cached read costs 1.48 on the console, the memory access and the next fetch sharing the "
 		"cache; the native's pipeline doesn't (#227)",
-	"HWRAM_SWEEP": "the data cache's misses and line fills are #116",
+	"HWRAM_SWEEP": "a miss costs its fill past a hit, and the hit's 1.48 is #227's (the native's data misses are #116's)",
 	"VDP2_VRAM_ON_RL": "VDP2 VRAM with the display on waits for the slots its cycle patterns give the CPU (#228); "
 		"the native charges the display-off figure",
 	"VDP2_VRAM_ON_WL": "the same (#228); the console's figure is a run's noise around the write buffer",

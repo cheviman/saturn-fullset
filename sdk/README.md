@@ -412,16 +412,22 @@ come on top of this (the SDK milestone's issues).
    reads the times step by step and prints the hashes a console's photo of the disc's first page is compared
    with; the disc also shows them, and the times, on four pages for a console. `mic3d_dual_stale`, the control,
    builds libmic3d's `slave.c` into the program without the slave's purge of its job: on a console its two
-   lists must differ; the emulators emulate no data cache (#116), so there it reads as known. On the console
-   (28-11-2026) `mic3d_dual` gave lists equal in 32 of 32, the native's hashes (37700DFE, 3CFD5AAC), the split
-   faster in 32 of 32, 17,077 us alone against 14,066 us split with the slave at 3,675 us (1.21); the native's
-   times are about 19% shorter. `mic3d_dual_stale` on the console gave lists equal in 0 of 32 (hashes
-   32D4AE93, 324F82F0), as a control must:
+   lists must differ, and `dual.py --stale` fails when every step's lists are equal (an emulator whose cache
+   holds no data: htmlsaturn's caches instruction fetches only). On the console (28-11-2026) `mic3d_dual` gave
+   lists equal in 32 of 32, the native's hashes (37700DFE, 3CFD5AAC), the split faster in 32 of 32, 17,077 us
+   alone against 14,066 us split with the slave at 3,675 us (1.21). `mic3d_dual_stale` on the console gave lists
+   equal in 0 of 32 (hashes 32D4AE93, 324F82F0), as a control must. Since the native's cache holds data (#116)
+   it gives both discs' console hashes, built at be84574 (before libmic3d's #136, #137 and #142 changed the
+   lists), which `--console` checks; its times for that `mic3d_dual` are 15,177 us alone, 12,690 us split and
+   3,296 us the slave, about 10% short of the console's (19% before #116; the rest is #227's, a cached access's
+   cost):
 
    ```
    py sdk/tests/mic3d/split.py build/sdk
    py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual.cue
    py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_stale.cue --stale
+   py sdk/tests/mic3d/dual.py <be84574's build>/sdk/tests/mic3d/mic3d_dual.cue --console
+   py sdk/tests/mic3d/dual.py <be84574's build>/sdk/tests/mic3d/mic3d_dual_stale.cue --stale --console
    ```
 
    `tests/chipcheck.py` holds what both scripts share: the `scene.h` reader, the frame check's run, the
@@ -823,9 +829,10 @@ again after the case's step: none (the old value: the control that the cache hel
 cache-through partition, its cache off (the new value), and an area 8 bytes into the line before X's, 16 bytes long,
 purged with libyaul's count (one line, so the old value; kept in the disc as the control) and with Janus's (two
 lines, the new value). The disc shows each case against the console on the screen, green when every case is as the
-console must give, red when one is not, yellow when the rest are open. The emulators cache instruction fetches only
-(#116), so on them the cases that need the cache to hold the line are open and the two counts show the same: the
-difference shows on the console. On the console (SAROO, 28-11-2026) the two counts gave what they must, libyaul's
+console must give, red when one is not, yellow when the rest are open. htmlsaturn caches instruction fetches only,
+so there the cases that need the cache to hold the line are open and the two counts show the same; the native's
+cache holds data since #116 and gives every case the console gives, OFF_NEXT's old value included (a CCR write
+lands one instruction late there too). On the console (SAROO, 28-11-2026) the two counts gave what they must, libyaul's
 the old value and Janus's the new, and the control failed its four cases; the cache-off case gave the old value
 there, where the disc wants the new one (#242): it read X on the instruction right after the write that cleared CE.
 A write to an on-chip register is reported done before it lands, and a read of the same register waits for it
