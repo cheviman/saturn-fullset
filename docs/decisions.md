@@ -3191,11 +3191,13 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   so saturn links no network library and nothing touches the network outside that button.
 - **The pad drives the gallery** (#263) with the design's buttons: A plays, Y marks a favourite, X goes to the
   details, B goes back, LB and RB change tab, Menu opens the settings and View the search's on-screen keyboard (a pad
-  has no keys to type with). The grid and the details move their focus themselves, a card or a row at a time: with
-  Dear ImGui v1.93.1's own navigation a dpad move in the grid was submitted and scored no card (measured with the
-  null backend: `NavMoveSubmitted` 1, `NavScoringDebugCount` 0), so the focus never moved; the keyboard and the
-  settings panels keep ImGui's navigation, which works there. The press that starts a game is held off the game
-  until every button is let go, so the game's first frames see the same idle pad a command-line run does.
+  has no keys to type with). The dpad moves with Dear ImGui's own navigation, across the top bar, the grid and the
+  details (three NavFlattened children). Every InvisibleButton of the gallery carries `ImGuiButtonFlags_EnableNav`:
+  ImGui 1.92 adds an InvisibleButton as `ImGuiItemFlags_NoNav` otherwise (imgui_widgets.cpp), so the pad reached no
+  card (measured with the null backend: the move submitted, `NavScoringDebugCount` 0; the cause found by #264's
+  session). The grid's first card is the window's default focus, so ImGui's first focus doesn't land on a tab. The
+  press that starts a game is held off the game until every button is let go, so the game's first frames see the
+  same idle pad a command-line run does.
 - **Measured for #263** (Windows MSVC Release and Linux gcc in WSL, BIOS 1.01a (U)): a library of ten Janus test
   discs and five games shows the fifteen with their IP.BIN titles; a virtual pad (SDL's virtual joystick, so the
   input takes the path a real pad takes) moves through the grid, types SONIC on the on-screen keyboard, marks it and
@@ -3216,6 +3218,11 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   gallery lays out its grid with no item spacing, and the search's keyboard and the settings, popups begun inside it,
   take the theme's padding and spacing back, at least 8 points between controls; the keyboard's keys are 48 by 48
   with 8 between them (44-48 points and 8 apart, the ui-ux-pro-max guideline for targets a pad and a pointer share).
+- **The gallery's pointer and pad share one focus** (#263; Sebas, 29-11-2026, after navigating it by hand): the
+  pointer moving onto a card takes the pad's focus too, so the card focused before no longer takes the selection
+  back while the mouse stands still (it flickered). The hint bar explains the pad's buttons only while a pad is
+  connected; tooltips are a charcoal pill under the item; a play's last frame of one colour (the display off, the
+  boot's black) doesn't replace the game's picture. The full-screen Settings page of the pen.dev design is #264's.
 - **The picture edge to edge** (#261; Sebas, 29-11-2026: "no dejes margen de la pantalla con el output"): while a
   game runs in a window, the window keeps the picture's 4:3, so the picture touches every edge, and the in-game bar
   (play or pause, stop, development, full screen) floats over it and hides two seconds after the pointer stops.
