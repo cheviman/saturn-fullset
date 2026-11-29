@@ -198,11 +198,12 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   SGL's start clears nothing and touches no chip before `main` (spec/sgl/system.md, "What SGL's start does before
   main", #260), and the base state keeps what the BIOS left. So `saturn_add_disc(... LIBRARIES sgl)` links
   `sgl-main.specs` in place of `janus-main.specs`: libsgl's `sgl-crt0` (no `init.o`) zeroes the BSS, puts the
-  master's thread-local block at `MasterStack` and Janus's heap below SGL's system area (`___heap_end` 060FB800,
-  janus.x gives the end of work RAM otherwise), runs the constructors and calls `___Start` (section SLSTART: R15
+  master's thread-local block at `MasterStack` and Janus's heap below SGL's system area (`__mm_init_heap_end` to
+  060FB800; `__mm_init` keeps the end of work RAM), runs the constructors and calls `___Start` (section SLSTART: R15
   and GBR from `MasterStack`, SR 00F0, a jump to `main`); `slInitSystem` starts Janus's chips through
   `__sys_init_kept` (libjanus.a, `kernel/sys/init-kept.c`), which is `__sys_init`'s chip part with
-  `__vdp_init_kept`, the VDP state without the clears. A program that defines no work area gets libsgl's
+  `__vdp_init_kept`, the VDP state without the clears, written beside `__vdp_init` rather than sharing its code
+  (below). A program that defines no work area gets libsgl's
   (`workarea.c`, SaturnRingLib's defaults as system.md measured them). Measured on the native, BIOS 1.01a (U),
   frame 1200: `sdk/tests/sgl_system`'s four discs pass every check of `sgl_system.py`, and m224's whole VDP1 VRAM
   has the SHA-256 system.md gives the reference (3512b39269059c32...): the BIOS's 283873 non-zero bytes outside
@@ -211,7 +212,27 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   differs from the reference's hash by 956 non-zero bytes, as many as system.md measured the IP to change (these
   discs boot with Janus's IP). The control: hello and layer2d built from the commit before, at the same path, give
   the same dumps except two words of layer2d's VDP1 VRAM that hold the heap's start (`___end`, 0601F554 before
-  and 0601F574 after), 0x20 higher because the code is. //? GBR: loaded from `MasterStack`, which equals 060FFC00 in both measured programs.
+  and 0601F574 after), 0x20 higher because the code was then (see the A.BIN control below). //? GBR: loaded from `MasterStack`, which equals 060FFC00 in both measured programs.
+  The master's thread-local block starts `___sh32_tls_tcb_offset` above `MasterStack` (`preload.c`), since
+  picolibc's `_set_tls` puts GBR at the block less that offset: given `MasterStack` itself, GBR was 060FFBF8 while
+  the constructors ran and 060FFC00 at `main`, and a thread-local variable read 00000000 instead of its
+  initializer (`sgl_system`'s start disc; now 1234ABCD at 060FFC08). A second implementation (1c6d1a5, merged
+  into this one) left the chips' memories the same at frame 1200 and was dropped; its start file moved to
+  `MasterStack` and masked the interrupts first, where this one, as SaturnRingLib's start file, runs on the BIOS's
+  R15 and SR (system.md: 06001FE4 and 0001 in the constructor). What it brought: `sgl_system`'s `bios` disc
+  (`pre.sx`, no start file) and `pre` disc (stopped at `main`), which hold the same VDP1 VRAM, VDP2 VRAM, color RAM
+  and sound RAM, 283896 non-zero bytes of VDP1 VRAM among them, where the start before #269 left VDP1 VRAM, VDP2
+  VRAM and color RAM cleared at `main` (283895, 73147 and 3292 bytes differ from the BIOS's) and sound RAM as the
+  BIOS left it: so the sound RAM runs of the judge's first verdict (#18) are the IP's, not the start's. And
+  #269's "Janus's own programs byte for byte unchanged", measured on the SDK's whole build: with #269's libjanus
+  changes as they were merged, 0 of 235 A.BIN were the same as without them. Two causes, each found on hello's
+  symbols: the heap's end as a link symbol (`___heap_end` in janus.x) and `__end` declared an array, either of
+  which grew `tlsf_pool_create` from 0xB4 to 0xCC bytes (the pool's size no longer a constant, its start no longer
+  4-aligned to GCC); and a clear flag passed down `__vdp_init`'s functions, or their shared lines split into
+  functions of their own, which changed `__sys_init`'s code (2550 bytes of hello). So `__mm_init` and `__vdp_init`
+  are as they were, and `__mm_init_heap_end` and `__vdp_init_kept` repeat their few lines without the end's
+  constant or the clears; the heap's start goes to TLSF through an empty asm there, which keeps GCC from warning
+  that a 4-byte `__end` is overflowed (the reason `__end` had become an array).
   The verdict that closes #269 is asked with Janus's IP on both sides (Sebas, 29-11-2026): SaturnRingLib's
   IP.BIN is in its `modules/sgl` (Sega's folder), which this side doesn't read, and the IP is not what #269 is
   about, so the reference disc boots with the same IP as the candidate and color RAM can be compared whole.
@@ -1763,6 +1784,85 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   images caught (lookups through both trees, a directory of more than a sector, a non-ASCII name, the errors).
   Checked by `sdk/tests/file.py` on the native emulator, and by cJSON's `parse_examples` and `json_patch_tests`
   (`sdk/tests/cjson.py`), which read their inputs with `fopen`.
+- **Full ISO 9660 names in the primary volume are a switch of satdisc, `--full-names` (`saturn_add_disc(...
+  ISO9660_FULL_NAMES)`); Level 1 stays the default** (29-11-2026, #248). SaturnRingLib makes its discs with
+  `xorrisofs -full-iso9660-filenames` (`saturnringlib/shared.mk`, 796552f), and the one of its 39 samples our Level 1
+  stopped is "VDP2 - RBG0 Rotation Parameters": `testgrass.aseprite` and `testgrass2.aseprite` are both
+  `TESTGRAS.ASE`. Chosen over leaving SaturnRingLib's discs to its own tool: the witnesses of #82 are judged on
+  discs our tools make on the three platforms, and xorriso is not part of our toolchain on Windows; the switch is
+  a few lines and changes nothing for a disc that doesn't ask for it.
+  - **What the samples need from it, measured on SaturnRingLib 796552f:** of the 28 samples with a data folder, only
+    that one has a name that Level 1 and full names write differently (its three `.aseprite` files), and every
+    file name the samples' code passes as a literal (`Samples/*/src`, 43 of them, `GROUND.BIN`, `COVEROFF.TGA`...)
+    is already 8.3 in capitals: no sample opens a long name. What the switch gives RBG0 Parameters is a disc that
+    builds, with the primary tree xorrisofs gives it; `GROUND.BIN` and `CLOUDS.BIN`, the names its code opens, are
+    the same in both.
+  - **The rule, measured on xorriso 1.5.6** (names of 1 to 36 characters with extensions of 0 to 36, through our
+    reader of the primary tree): the d-characters of Level 1 (#195: capitals, `_` for any other byte); a file's
+    name and extension 30 characters together (ECMA-119 7.5.1), 31 with the `.`, the extension cut first but not
+    below 3 (one of 3 or fewer stays whole) and then the name (`overworld_tileset_grass.aseprite` is
+    `OVERWORLD_TILESET_GRASS.ASEPRIT`, `x` with an extension of 36 keeps 29 of it); a folder cut to 30, as xorriso
+    does, though ECMA-119 7.6.3 allows 31, so the tree is the one SaturnRingLib's tool makes. Two differences are
+    kept on purpose: a `.` in a folder's name, which xorriso keeps though it isn't a d-character, is `_`; and two
+    names that become one are refused, naming both, where xorriso puts digits in their last characters (a name no
+    program knows), as #195 refuses them in Level 1. The Joliet tree is written as before, so `fopen` finds the
+    build's names. A tree of 8.3 names is the same image with the switch and without it.
+  - **GFS holds 12 bytes of a name:** `GfsDirName` is `{ CdcFile dirrec; int8_t fname[12]; }` in
+    `spec/sgl/interface.json`, so a primary name longer than 12 characters can't be in GFS's directory table whole.
+    `//?` What `GFS_NameToId` does with one (cut, skipped, matched by its first 12) is not measured:
+    `spec/sgl/cd.md` has no disc probe yet. The switch puts the long names on the disc; whether a program finds
+    them through GFS is the spec side's measurement, and no SaturnRingLib sample asks for it.
+  - **The console** (US Model 2, SAROO 0.9, the console's BIOS, 29-11-2026, one run of each disc, Sebas's photos):
+    the BIOS reads the primary volume to boot the root's first file (A.BIN, #195), and a disc whose directories
+    hold records longer than Level 1's (identifiers up to 33 bytes) boots. `long_names` (`sdk/tests/long_names`
+    0.1.0, 05a5a30) shows the six full names in the primary volume, each record pointing at its own file, both
+    names the sample opens found, the six `fopen` "ok" and "done"; its control `long_names_level1` shows the
+    Level 1 names (`OVERWORL.ASE`, `TESTGRAS.ASE`), "none" for `testgrass2.aseprite` (not on that disc) and the
+    rest as on the native. Screen for screen what the native gives. The test is the emulator's
+    (`sdk/tests/long_names.py`); the console run is its check through SAROO.
+    `//?` SAROO's firmware takes the CD block's place, so the console's own drive and CD block reading these
+    directories (what GFS asks it for) are not measured: a CD-R copy booted on the console's own drive is pending,
+    #324 (no burner yet).
+  - **Janus's readers:** `cdfs_path_find` (`fopen`'s, #195) already took names of up to 255 bytes. libyaul's
+    `cdfs_filelist` held 11 characters (`ISO_FILENAME_MAX_LENGTH`): a whole 8.3 name such as `COVEROFF.TGA` wrote
+    its terminator past `name[]` (on the SH-2, big-endian, into the high byte of `starting_fad`, which a FAD below
+    0x01000000 already has at 0), and a full name wrote its bytes over the entry's sector and size and past the
+    entry. It holds 31 now (`cdfs_filelist_entry_t` is 48 bytes, it was 28), and a longer name, off the standard, is
+    cut. The same walk left out a record that ends on its sector's last byte (`>=` where `>` is the test), which
+    satdisc lays out whenever a record fits exactly, and the walk's default sector buffer was not aligned for the
+    CD block's transfer (cdfs_path.c's was, since #195). Checked by `sdk/tests/cdfs` (host, Windows and Linux:
+    HEAD's `cdfs.c` fails 6 of its 13 checks, the long names and the exact fill) and by `sdk/tests/long_names.py`
+    on the native, whose program lists the data folder through the primary volume, reads each record's file, finds
+    `GROUND.BIN` and `CLOUDS.BIN` and opens every file with `fopen`: with HEAD's `cdfs.c` neither disc printed a line
+    (the unaligned buffer: with it aligned and nothing else, the Level 1 disc passed and the full names one still
+    printed nothing); with all three fixed both pass, and the Level 1 control lists `OVERWORL.ASE` and `TESTGRAS.ASE`
+    where the full names disc lists `OVERWORLD_TILESET_GRASS.ASEPRIT` and `TESTGRASS.ASEPRITE`.
+  - **Nothing else changed:** the 231 discs of the SDK's build, each disc folder through HEAD's satdisc and the new
+    one with the same `SOURCE_DATE_EPOCH`, gave the same image byte for byte, and their 231 A.BIN came out the same
+    after libjanus was rebuilt with the reader's fixes (no program of the SDK links `cdfs.c`). The long_names discs'
+    A.BIN and images are the same built on Windows and on Linux, but for ABS.TXT, BIB.TXT and CPY.TXT, which
+    `saturn_add_disc` wrote with `file(WRITE)` and so with CR LF on Windows, on every disc (#320, the same as #314,
+    which writes them LF).
+  - **After #70 moved the image to `satdisc_iso.c` (29-11-2026):** the names are `satdisc_iso_write`'s
+    `SatdiscNames` (`SATDISC_NAMES_LEVEL1`, the default, or `SATDISC_NAMES_FULL`), and the emulator's disc folder
+    takes them from the headless's `--full-names`. A switch of the run and not something the folder holds: the folder
+    is the build's files, the names are the build's choice (`saturn_add_disc`'s `ISO9660_FULL_NAMES`), and a file
+    in it to say so would be a file of the disc. Measured: the 231 SDK disc folders give the same image through
+    emu-native-core's satdisc and the merge's in Level 1, and through 05a5a30's and the merge's with `--full-names`;
+    `emu/tests/cd/disc_folder.py` checks the image in memory against satdisc's in both names, with the other names
+    as a control (the same only for the 8.3 folder); `sdk/tests/long_names.py` passes each disc as its image and as
+    its folder, and long_names's folder without `--full-names` is refused as satdisc refuses it in Level 1; all on
+    Windows and Linux, whose long_names images are now the same byte for byte at one `SOURCE_DATE_EPOCH`. The
+    console discs of 29-11 (05a5a30) are not those bytes: since the merge A.BIN is 32 bytes longer (libjanus of
+    emu-native-core), the three TXT files are LF (#314) and the folder holds its IP.BIN (#70, not in the listing);
+    the primary names and the data folder are the same.
+  - **The console again, on the merge's bytes** (US Model 2, SAROO 0.9, 29-11-2026, one run of each disc, Sebas's
+    photos): `long_names` 0.2.0 (b8c861b), which also prints its version and the root's A.BIN and ABS.TXT sizes,
+    because SAROO has run one ISO folder's disc for another whose name began the same and the 0.1.0 screen was the
+    same for every build. The folders `A-248 long_names` and `B-248 level1` (no other folder began with A or B)
+    showed "long names 0.2.0 (#248)" and `R A.BIN 122916 ABS.TXT 6`, the sizes of b8c861b's discs (md5
+    131605387e098a6e62761923cfd8b115 and 39f65c55dc21d8ac8557d5156bc7cf12), and the rest of each screen as on
+    the native and as the 05a5a30 run. So the console's run stands on the final bytes.
 - **Janus plays the disc's audio tracks through the CD block, and the SCSP lets them through by its EFSDL and
   EFPAN** (23-11-2026, #108). `cd-block.h`: `cd_block_cdda_play(first, last, repeat)`, `cd_block_cdda_pause()`,
   `cd_block_cdda_stop()` (`cd-block_cdda.c`); `scsp.h`: `scsp_sound_cdda_level_set(channel, level, pan)`.
@@ -3037,6 +3137,40 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     63.65-64.78 s, 3.85-4.00 times `parse_number`, so 4.77-4.88 times faster rep by rep. `parse_number` itself
     16.17-16.52 s before and 16.24-16.43 s after, within the reps' spread. Linux (WSL, gcc): the 17 tests pass and
     the 3,000-frame `--trace` of `misc_tests` is byte for byte the Windows one, in 22.4 s. macOS not run.
+
+- **`saturn` is one application in layers** (#261; Sebas, 28-11-2026: an end-user front, a development front and a
+  recompilation front, "or the same one, scalable"). The user layer (window, video, audio, input, disc and BIOS) is
+  always there; the development layer (#266) sits on top of it, built only with the CMake option
+  `SATURN_DEV_LAYER`, so a build with it off proves the user layer stands alone; the engine behind both is the
+  machine (`emu/src/machine/`), which the window talks to through a thread (`app/core_thread`) and which a recompiled
+  runtime (#57) can stand in for. `saturn_headless` and the window share one machine and one disc loader: they moved
+  out of `headless.cpp` as they were, and the headless's `--trace` of Sonic 3D Blast, Sega Rally Championship Plus,
+  X-Men vs. Street Fighter (`.cue`) and Virtua Fighter 2 over 1,200 frames is byte for byte what it was before the
+  move, as is the message and exit code of a missing disc.
+- **SDL3, SDL_GPU and Dear ImGui** (#261): SDL3 (zlib) for the window, audio, gamepads and file dialogs; SDL_GPU to
+  present (Direct3D 12 on Windows with Vulkan selectable, Vulkan on Linux, Metal on macOS); Dear ImGui (MIT, the
+  docking branch, for #266's panels) through its SDL_GPU backend for every menu. Both are pinned submodules
+  (SDL `release-3.4.20`, ImGui `v1.93.1-docking`).
+- **The frame hash is taken before the GPU** (#261). VDP1 and VDP2 are drawn on the CPU (LLE) and composed by
+  `machine::composeFrame`, the same code `--png` writes; the GPU only scales the composed frame and draws the
+  interface over it. Composing every frame doesn't touch the machine: the 1,200-frame `--trace` of the four games
+  above is byte for byte the same with `--frame-hashes` (which composes after every frame) as without it.
+- **No shaders of ours** (#261): the frame reaches the swapchain through `SDL_BlitGPUTexture`, which scales with a
+  nearest or linear filter and needs no shader, and ImGui's SDL_GPU backend carries its own compiled shaders. So
+  #261's `//?` on SDL_shadercross (at build time or committed outputs) has no shader to apply to; a filter that
+  needs one (sharp bilinear, a CRT pass) brings that question back with it.
+- **Audio-led pacing** (#261): the core thread runs a frame whenever SDL's audio stream holds less than three
+  frames of the SCSP's 44,100 Hz stereo, so the SCSP's sample clock sets the speed and the sound neither runs dry
+  nor piles up; the window shows the newest frame at each vsync. Vsync-led pacing would tie the game's speed to the
+  monitor's refresh (60 Hz against NTSC's 59.83 Hz field, 50 Hz PAL on a 60 Hz screen) and stretch or cut the
+  audio to follow. The price is a repeated frame about every six seconds on a 60 Hz screen.
+- **The interface's look** (#261; Sebas, 29-11-2026, against a dark blue-grey with an amber accent: "es ai slop"):
+  a light theme from the Japanese Saturn's grey case, warm greys with charcoal text and one ink-blue accent; the
+  development layer is the same family dark. The design is Sebas's pen.dev file (`local/ui.pen`, outside the
+  repository); its tokens are `app/ui_theme.h`'s. Icons are Font Awesome 7 Free's solid set, drawn from the same
+  `fa-solid-900.otf` the design takes its paths from; text is Inter, numbers and addresses JetBrains Mono. All three
+  are OFL fonts embedded in the executable by a CMake script (`emu/cmake/embed.cmake`), so no build step needs bash
+  or PowerShell.
 
 ## Hardware on the bench
 

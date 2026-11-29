@@ -11,3 +11,5 @@
 *.bin binary
 *.o binary
 *.glb binary
+*.ttf binary
+*.otf binary

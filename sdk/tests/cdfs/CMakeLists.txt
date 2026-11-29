@@ -1,10 +1,11 @@
 # Name:         CMakeLists.txt
 # Description:  cdfs_test: Janus's CD file system (cdfs.c) built for the PC, to check the primary volume
 #               descriptor's identifier is compared to "CD001" and not to a 6-byte string that always
-#               differs (#187).
-# Version:      0.1.0
+#               differs (#187), and that its walk lists long names and a sector filled to its last byte
+#               (#248).
+# Version:      0.2.0
 # Created:      26-11-2026
-# Modified:     26-11-2026
+# Modified:     29-11-2026
 # Author:       Sebastian Toyos
 
 # With the PC's own compiler, apart from the Saturn build:

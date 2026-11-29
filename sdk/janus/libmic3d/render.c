@@ -64,6 +64,14 @@
  * and off to the side, is cut the same way, the near plane leaving it whole
  * (#142) */
 
+/* The orthographic camera (#145) cuts by the same near plane, w >= near, but
+ * its projection does not divide by depth: a point goes to s x and -s y,
+ * s = render->ortho_size (__points_xform), so a corner before the near plane,
+ * or behind the eye, has a screen point all the same, and the guard planes
+ * are not k w but the planes x = +-G / s and y = +-G / s, parallel to the
+ * eye's axis. A face is cut by them as the perspective camera's is, in the
+ * same order, the near plane first */
+
 /* A vertex coordinate is 11 bits of two's complement, -1024..1023 (VDP1
  * User's Manual ST-013-R3, §6.7 CMDXA~CMDYD, page 105, the note under Table
  * 6.6). The guard planes keep |d x / w| and |d y / w| within one pixel of
@@ -77,6 +85,12 @@
  * VDP1_VERTEX_MASK (#142) */
 #define VDP1_VERTEX_BIAS   (VDP1_VERTEX_MAX + 1)
 #define VDP1_VERTEX_MASK   ((2 * VDP1_VERTEX_BIAS) - 1)
+
+/* The orthographic guard planes' G / s is the fix16 quotient (G << 32) / s
+ * of the CPU's divider, past int32_t when s, as its raw fix16, is 2 G or
+ * less: there no point fix16 holds projects past G (|s x| < 2 G / 65536 *
+ * 32768 = G), so the face is cut by the near plane alone (#145) */
+#define ORTHO_SIZE_UNGUARDED (2 * CLIP_GUARD)
 
 /* The planes in the order the face is cut by them; the projection of the
  * test (sdk/tests/projection.py, view_planes) cuts in the same order, so its
@@ -103,6 +117,13 @@
 /* CMDPMOD colour calculation bit 2: Gouraud shading on (VDP1 User's Manual
  * ST-013-R3, §6.4 Color Calculation, page 93) */
 #define PMOD_GOURAUD       0x0004
+
+/* What _pipeline_polygon_orient did to a face, as the corner each vertex it
+ * sends holds: vertex k is corner k ^ turn. A-B and D-C swapped is k ^ 1, A-D
+ * and B-C k ^ 3, and both, one after the other, k ^ 2 (#143) */
+#define ORIENT_TURN_NONE   0
+#define ORIENT_TURN_LR     1
+#define ORIENT_TURN_TB     3
 
 /* A corner of a face being cut: its point in view space and its colour,
  * each channel 0..31 in fix16, carried to the corners the cut makes */
@@ -138,7 +159,7 @@ static void _clip_corners_load(uint32_t polygon_index,
 static uint32_t _clip_corners_cut(clip_corner_t *corners, uint32_t count,
     clip_corner_t *buffer);
 static fix16_t _clip_distance(uint32_t plane, const fix16_vec3_t *point,
-    fix16_t guard_slope);
+    bool perspective, fix16_t guard);
 static void _clip_corner_lerp(const clip_corner_t *a, const clip_corner_t *b,
     fix16_t t, clip_corner_t *out);
 static void _clip_piece_emit(uint32_t polygon_index,
@@ -153,7 +174,10 @@ static void _clip_flags_lrtb_calculate(const int16_vec2_t screen_point,
 static void _screen_points_swap(int16_vec2_t *screen_points, uint32_t i,
     uint32_t j);
 
-static void _pipeline_polygon_orient(void);
+static uint32_t _pipeline_polygon_orient(void);
+static void _pipeline_gouraud_turn(const attribute_t *attribute,
+    uint32_t turn);
+static const volatile uint16_t *_gouraud_table_read(gst_slot_t shading_slot);
 
 static uint32_t _cmdts_count_get(void);
 static vdp1_cmdt_t *_cmdts_alloc(void);
@@ -404,11 +428,6 @@ render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
     int16_vec2_t * const screen_points = render->screen_points_pool;
     const polygon_t * const polygons = render->mesh->polygons;
 
-    /* Only the perspective camera has the guard planes (_pipeline_near_clip) */
-    /*? An orthographic camera's face with a corner past the VDP1's
-     *? coordinates still goes out as it is, as before #142 */
-    const bool guarded = (render->camera_type == CAMERA_TYPE_PERSPECTIVE);
-
     for (uint32_t i = 0; i < render->mesh->polygons_count; i++) {
         pipeline->polygon = polygons[i];
 
@@ -439,8 +458,9 @@ render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
         /* A face entirely in front with a corner past the coordinates the
          * VDP1 takes is cut by the guard planes, as one across the near plane
          * is, before its back face test: a corner held at the end of int16_t
-         * (_screen_coord_calculate) is not where the face puts it (#142) */
-        if (_pipeline_vertex_range_test() && guarded) {
+         * (_screen_coord_calculate) is not where the face puts it (#142). The
+         * orthographic camera's by its own guard planes (#145) */
+        if (_pipeline_vertex_range_test()) {
             _pipeline_near_clip(i);
             continue;
         }
@@ -470,15 +490,19 @@ render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
 
         pipeline->attribute = render->mesh->attributes[i];
 
+        uint32_t turn = ORIENT_TURN_NONE;
+
         if (pipeline->or_flags == CLIP_FLAGS_NONE) {
             /* If no clip flags are set, disable pre-clipping. This
              * should help with performance */
             pipeline->attribute.draw_mode.pre_clipping_disable = true;
         } else {
-            _pipeline_polygon_orient();
+            turn = _pipeline_polygon_orient();
         }
 
         light_polygon_processor();
+
+        _pipeline_gouraud_turn(&render->mesh->attributes[i], turn);
 
         vdp1_cmdt_t * const cmdt = _cmdts_alloc();
 
@@ -874,8 +898,11 @@ __points_xform(const points_job_t *job)
             fix16_mat43_pos3_mul(view_matrix, &points[i], &p);
 
             /* TODO: Combine screen_points and z_values pool */
-            screen_points[i].x = fix16_high_mul( job->ortho_size, p.x);
-            screen_points[i].y = fix16_high_mul(-job->ortho_size, p.y);
+            /* As fix16_high_mul, but held at the end of int16_t past it, as
+             * the perspective camera's, so a corner far past the VDP1's
+             * coordinates can't wrap back inside them (#145) */
+            screen_points[i].x = _screen_coord_calculate( job->ortho_size, p.x);
+            screen_points[i].y = _screen_coord_calculate(-job->ortho_size, p.y);
 
             z_values[i] = _job_depth_normalize(job, p.z);
             /* depth_values[i] = depth_value; */
@@ -1047,21 +1074,16 @@ _pipeline_depth_calculate(int16_t min_depth_z, int16_t max_depth_z)
 
 /* Face polygon_index of the mesh, in the pipeline, has a corner before the
  * near plane (#112), or is in front with a corner past the VDP1's
- * coordinates (#142): it is cut by the clip planes and what is left goes to
- * the command list as a fan of quads, each a face of its own from the far
- * cull on */
+ * coordinates (#142): it is cut by the clip planes, the orthographic
+ * camera's its own (#145), and what is left goes to the command list as a
+ * fan of quads, each a face of its own from the far cull on */
 static void
 _pipeline_near_clip(uint32_t polygon_index)
 {
     render_t * const render = __state.render;
     pipeline_t * const pipeline = render->pipeline;
 
-    /*? An orthographic camera projects without the divide, so its guard
-     *? planes are not these: a face of it that crosses the near plane is
-     *? still culled whole, as before #112 */
-    if (render->camera_type != CAMERA_TYPE_PERSPECTIVE) {
-        return;
-    }
+    const bool perspective = (render->camera_type == CAMERA_TYPE_PERSPECTIVE);
 
     clip_corner_t corners[CLIP_CORNERS_MAX];
     clip_corner_t buffer[CLIP_CORNERS_MAX];
@@ -1082,13 +1104,19 @@ _pipeline_near_clip(uint32_t polygon_index)
     for (uint32_t i = 0; i < count; i++) {
         const fix16_vec3_t * const point = &corners[i].point;
 
-        /* As _perspective_transform projects a point */
-        cpu_divu_fix16_set(render->view_distance, point->z);
+        if (perspective) {
+            /* As _perspective_transform projects a point */
+            cpu_divu_fix16_set(render->view_distance, point->z);
 
-        const fix16_t depth_value = cpu_divu_quotient_get();
+            const fix16_t depth_value = cpu_divu_quotient_get();
 
-        screen_points[i].x = fix16_high_mul( depth_value, point->x);
-        screen_points[i].y = fix16_high_mul(-depth_value, point->y);
+            screen_points[i].x = fix16_high_mul( depth_value, point->x);
+            screen_points[i].y = fix16_high_mul(-depth_value, point->y);
+        } else {
+            /* As __points_xform's orthographic camera projects a point */
+            screen_points[i].x = fix16_high_mul( render->ortho_size, point->x);
+            screen_points[i].y = fix16_high_mul(-render->ortho_size, point->y);
+        }
 
         /* A corner the cut put on the near plane is at the first sort list,
          * (-z - near) / (far - near) = 0, which the fix16 rounding of the
@@ -1153,19 +1181,7 @@ _clip_corners_load(uint32_t polygon_index, clip_corner_t *corners)
     const volatile uint16_t *table = NULL;
 
     if (!lit && gouraud) {
-        const gst_t * const gst = __state.gst;
-
-        /* The table is read where the VDP1 reads it, in VRAM, which the CPU
-         * reads a word at a time (VDP1 User's Manual ST-013-R3, §2.1 Address
-         * Map, page 19), after gst_put's transfer, if one is running */
-        /*? A read while the VDP1 draws waits for its turn at VRAM (same
-         *? page). A whole cut costs about 140 to 180 us more than the face
-         *? drawn whole on the native (docs/decisions.md, #112); the read's
-         *? own part of it is not split out */
-        gst_put_wait();
-
-        table = (const volatile uint16_t *)(gst->vram_base +
-            (attribute->shading_slot * sizeof(vdp1_gouraud_table_t)));
+        table = _gouraud_table_read(attribute->shading_slot);
     }
 
     for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
@@ -1203,19 +1219,34 @@ _clip_corners_cut(clip_corner_t *corners, uint32_t count,
 {
     render_t * const render = __state.render;
 
-    /* A point at w projects at d x / w, inside the guard while
-     * |x| <= (G / d) w */
-    const fix16_t guard_slope =
-        fix16_div(fix16_int32_from(CLIP_GUARD), render->view_distance);
+    const bool perspective = (render->camera_type == CAMERA_TYPE_PERSPECTIVE);
+
+    uint32_t plane_count = CLIP_PLANE_COUNT;
+    fix16_t guard;
+
+    if (perspective) {
+        /* A point at w projects at d x / w, inside the guard while
+         * |x| <= (G / d) w: guard is the slope G / d */
+        guard = fix16_div(fix16_int32_from(CLIP_GUARD), render->view_distance);
+    } else if (render->ortho_size > ORTHO_SIZE_UNGUARDED) {
+        /* A point projects at s x, inside the guard while |x| <= G / s:
+         * guard is the distance G / s from the eye's axis (#145) */
+        guard = fix16_div(fix16_int32_from(CLIP_GUARD), render->ortho_size);
+    } else {
+        /* No point fix16 holds reaches the guard planes */
+        guard = 0;
+        plane_count = CLIP_PLANE_NEAR + 1;
+    }
 
     clip_corner_t *in = corners;
     clip_corner_t *out = buffer;
 
-    for (uint32_t plane = 0; plane < CLIP_PLANE_COUNT; plane++) {
+    for (uint32_t plane = 0; plane < plane_count; plane++) {
         fix16_t distances[CLIP_CORNERS_MAX];
 
         for (uint32_t i = 0; i < count; i++) {
-            distances[i] = _clip_distance(plane, &in[i].point, guard_slope);
+            distances[i] = _clip_distance(plane, &in[i].point, perspective,
+                guard);
         }
 
         uint32_t out_count = 0;
@@ -1259,27 +1290,34 @@ _clip_corners_cut(clip_corner_t *corners, uint32_t count,
     return count;
 }
 
-/* A point's signed distance to a clip plane, >= 0 inside; w = -z */
+/* A point's signed distance to a clip plane, >= 0 inside; w = -z. The guard
+ * planes are at |x| = guard w and |y| = guard w for the perspective camera,
+ * guard its slope G / d, and at |x| = guard and |y| = guard for the
+ * orthographic camera, guard its G / s (#145) */
 static fix16_t
-_clip_distance(uint32_t plane, const fix16_vec3_t *point,
-    fix16_t guard_slope)
+_clip_distance(uint32_t plane, const fix16_vec3_t *point, bool perspective,
+    fix16_t guard)
 {
     render_t * const render = __state.render;
 
     const fix16_t w = -point->z;
 
+    if (plane == CLIP_PLANE_NEAR) {
+        return (w - render->near);
+    }
+
+    const fix16_t reach = perspective ? fix16_mul(guard, w) : guard;
+
     switch (plane) {
     default:
-    case CLIP_PLANE_NEAR:
-        return (w - render->near);
     case CLIP_PLANE_X_MAX:
-        return (fix16_mul(guard_slope, w) - point->x);
+        return (reach - point->x);
     case CLIP_PLANE_X_MIN:
-        return (fix16_mul(guard_slope, w) + point->x);
+        return (reach + point->x);
     case CLIP_PLANE_Y_MAX:
-        return (fix16_mul(guard_slope, w) - point->y);
+        return (reach - point->y);
     case CLIP_PLANE_Y_MIN:
-        return (fix16_mul(guard_slope, w) + point->y);
+        return (reach + point->y);
     }
 }
 
@@ -1340,7 +1378,7 @@ _clip_piece_emit(uint32_t polygon_index, const clip_corner_t *corners,
     if (pipeline->or_flags == CLIP_FLAGS_NONE) {
         pipeline->attribute.draw_mode.pre_clipping_disable = true;
     } else {
-        _pipeline_polygon_orient();
+        (void)_pipeline_polygon_orient();
     }
 
     /* A quad whose colours are not its face's corners' needs a table of its
@@ -1423,11 +1461,15 @@ _screen_points_swap(int16_vec2_t *screen_points, uint32_t i, uint32_t j)
     screen_points[j] = tmp;
 }
 
-static void
+/* Returns what it did, ORIENT_TURN_LR and ORIENT_TURN_TB xor'ed: vertex k of
+ * the face goes out as corner k ^ turn of it */
+static uint32_t
 _pipeline_polygon_orient(void)
 {
     render_t * const render = __state.render;
     pipeline_t * const pipeline = render->pipeline;
+
+    uint32_t turn = ORIENT_TURN_NONE;
 
     /* Orient the vertices such that vertex A is always on-screen. Doing this is
      * for performance purposes */
@@ -1449,6 +1491,8 @@ _pipeline_polygon_orient(void)
         _screen_points_swap(pipeline->screen_points, 2, 3);
 
         pipeline->attribute.control.raw ^= VDP1_CMDT_CHAR_FLIP_H;
+
+        turn ^= ORIENT_TURN_LR;
     }
 
     if ((pipeline->clip_flags[0] & CLIP_FLAGS_TB) != CLIP_FLAGS_NONE) {
@@ -1466,7 +1510,70 @@ _pipeline_polygon_orient(void)
         _screen_points_swap(pipeline->screen_points, 1, 2);
 
         pipeline->attribute.control.raw ^= VDP1_CMDT_CHAR_FLIP_V;
+
+        turn ^= ORIENT_TURN_TB;
     }
+
+    return turn;
+}
+
+/* The VDP1 gives a Gouraud table's entry N to the vertex it is handed as N
+ * (VDP1 User's Manual ST-013-R3, §8.2, page 141, Table 8.2): the flip bits
+ * _pipeline_polygon_orient turns turn a sprite's character, not its table, and
+ * a polygon has none. A lit face's table is worked out after the turn, from
+ * the corners as they go out (light.c _polygon_process); an unlit Gouraud
+ * face's is the program's, which other faces share, so a turned one gets a
+ * table of libmic3d's own, light_gst_set's, with the program's entries in the
+ * order its corners went out, as a cut face's quad does (#112). Without it
+ * each colour lands on another corner (#143). attribute is the face's own, its
+ * shading slot the program's */
+static void
+_pipeline_gouraud_turn(const attribute_t *attribute, uint32_t turn)
+{
+    if (turn == ORIENT_TURN_NONE) {
+        return;
+    }
+
+    if (__light_enabled() ||
+        ((attribute->draw_mode.raw & PMOD_GOURAUD) == 0)) {
+        return;
+    }
+
+    render_t * const render = __state.render;
+    pipeline_t * const pipeline = render->pipeline;
+
+    const volatile uint16_t * const table =
+        _gouraud_table_read(attribute->shading_slot);
+
+    /* __light_gst_alloc stops on the pool's assert past its count (#144) */
+    const gst_slot_t gst_slot = __light_gst_alloc();
+    vdp1_gouraud_table_t * const gst = __light_gst_get(gst_slot);
+
+    for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
+        gst->colors[k].raw = table[k ^ turn];
+    }
+
+    pipeline->attribute.shading_slot =
+        __light_shading_slot_calculate(gst_slot);
+}
+
+/* The program's Gouraud table at shading_slot (gst_set's), read where the
+ * VDP1 reads it, in VRAM, which the CPU reads a word at a time (VDP1 User's
+ * Manual ST-013-R3, §2.1 Address Map, page 19), after gst_put's transfer, if
+ * one is running: libmic3d keeps no copy of it */
+/*? A read while the VDP1 draws waits for its turn at VRAM (same page). A
+ *? whole cut costs about 140 to 180 us more than the face drawn whole on the
+ *? native (docs/decisions.md, #112); the read's own part of it, and what it
+ *? costs a turned face, are #114's to measure */
+static const volatile uint16_t *
+_gouraud_table_read(gst_slot_t shading_slot)
+{
+    const gst_t * const gst = __state.gst;
+
+    gst_put_wait();
+
+    return (const volatile uint16_t *)(gst->vram_base +
+        (shading_slot * sizeof(vdp1_gouraud_table_t)));
 }
 
 static uint32_t

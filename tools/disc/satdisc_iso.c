@@ -4,7 +4,7 @@
  *                  the folder's tree, its Level 1 and Joliet names, the layout and the sectors, now written to a
  *                  sink so the emulator can build the image in memory. Errors return to the caller instead of
  *                  ending the process. MIT, as the rest of tools/ (satdisc_iso.h).
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      17-11-2026
  *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
@@ -207,7 +207,25 @@ static void safe_snprintf(char *buf, size_t size, const char *fmt, ...) {
  * go in a Joliet tree (a supplementary volume descriptor with its own path tables and directories, pointing at
  * the same files), which is written only when some name needs it, so that a disc of 8.3 names keeps the layout it
  * had. Why Joliet, and not Rock Ridge or Level 2, is in docs/decisions.md (#195).
+ *
+ * With SATDISC_NAMES_FULL (satdisc iso --full-names, #248) the primary volume takes full ISO 9660 names instead:
+ * the same d-characters, a file's name and extension up to 30 together (31 with the '.') and a folder's up to 30,
+ * cut as xorriso 1.5.6's -full-iso9660-filenames cuts them, the line SaturnRingLib makes its discs with. Why a
+ * switch and not SaturnRingLib's own tool is in docs/decisions.md (#248).
  */
+
+/* Level 1 (ECMA-119 10.1): a file's name 8 d-characters at most, its extension 3, a folder's name 8. */
+#define ISO_L1_NAME_CHARS 8
+#define ISO_L1_EXT_CHARS 3
+#define ISO_L1_DIR_CHARS 8
+/* A full name's file (#248): its name and extension 30 d-characters at most together (ECMA-119 7.5.1). */
+#define ISO_FULL_FILE_CHARS 30
+/* A full name's extension is cut first when the two pass ISO_FULL_FILE_CHARS, but not below 3, and then the name:
+   xorriso 1.5.6's -full-iso9660-filenames, measured 28-11-2026 on names of 1 to 36 characters with extensions of
+   0 to 36 (docs/decisions.md, #248). */
+#define ISO_FULL_EXT_KEPT 3
+/* A full name's folder: 30 d-characters, as xorriso 1.5.6 cuts them (measured, #248); ECMA-119 7.6.3 allows 31. */
+#define ISO_FULL_DIR_CHARS 30
 
 /* Joliet's longest name: 64 characters (the Joliet specification, Microsoft, 1995). */
 #define JOLIET_NAME_MAX 64
@@ -219,7 +237,7 @@ static void safe_snprintf(char *buf, size_t size, const char *fmt, ...) {
 
 typedef struct {
 	char name[MAX_FILENAME];                        /* as in the folder, UTF-8 */
-	char iso[16];                                   /* Level 1: "NAME.EXT;1" for a file, "NAME" for a folder */
+	char iso[ISO_FULL_FILE_CHARS + 4];              /* "NAME.EXT;1" for a file, "NAME" for a folder */
 	unsigned char joliet[JOLIET_NAME_MAX * 2 + 4];  /* UCS-2 big-endian, ";1" after a file's name */
 	int joliet_len;                                 /* in bytes */
 	int needs_joliet;                               /* the name isn't its Level 1 name */
@@ -242,6 +260,10 @@ typedef struct {
 /* On the heap for the build, not on the stack: 4096 nodes are about 2 MB. */
 static Node *nodes;
 static int node_count;
+/* The build's names (#248): full ISO 9660 names in the primary volume, not Level 1. */
+static int full_names;
+/* The primary volume's names, as the messages call them. */
+#define ISO_NAMES (full_names ? "full ISO 9660 names" : "ISO 9660 Level 1")
 static int pt_order[MAX_FILES];   /* the folders in the primary path tables' order */
 static int jpt_order[MAX_FILES];  /* and in the Joliet path tables' */
 static int folder_count;
@@ -418,17 +440,32 @@ static size_t d_chars(const char *src, size_t len, char *dst, size_t max) {
 	return o;
 }
 
-/* The node's Level 1 name (ECMA-119 7.5 and 7.6), and whether it differs from the name in the folder. A file's
-   is "NAME.EXT;1", with the '.' even when there is no extension (SEPARATOR 1 is not optional, 7.5.1). */
+/* The node's primary volume name (ECMA-119 7.5 and 7.6): Level 1, or a full one (#248); and whether it differs
+   from the name in the folder. A file's is "NAME.EXT;1", with the '.' even when there is no extension (SEPARATOR 1
+   is not optional, 7.5.1). The lengths are the folder name's bytes, each of which d_chars() makes one character. */
 static void iso_name_make(Node *n) {
-	char base[9], ext[4], plain[16];
+	char base[ISO_FULL_FILE_CHARS + 1], ext[ISO_FULL_FILE_CHARS + 1], plain[sizeof n->iso];
 	const char *dot = n->is_dir ? NULL : strrchr(n->name, '.');
 	size_t name_len = strlen(n->name);
 	size_t base_len = dot ? (size_t)(dot - n->name) : name_len;
 	size_t ext_len = dot ? name_len - base_len - 1 : 0;
-	if (d_chars(n->name, base_len, base, 8) == 0)
-		fail("%s has no name before its extension for ISO 9660 Level 1", n->name);
-	d_chars(dot ? dot + 1 : "", ext_len, ext, 3);
+	size_t base_max, ext_max;
+	if (!full_names) {
+		base_max = n->is_dir ? ISO_L1_DIR_CHARS : ISO_L1_NAME_CHARS;
+		ext_max = ISO_L1_EXT_CHARS;
+	} else if (n->is_dir) {
+		base_max = ISO_FULL_DIR_CHARS;
+		ext_max = 0;
+	} else {
+		/* The extension first, not below ISO_FULL_EXT_KEPT; then the name takes what is left. */
+		ext_max = ext_len;
+		if (ext_len > ISO_FULL_EXT_KEPT && base_len + ext_len > ISO_FULL_FILE_CHARS)
+			ext_max = base_len + ISO_FULL_EXT_KEPT < ISO_FULL_FILE_CHARS ? ISO_FULL_FILE_CHARS - base_len : ISO_FULL_EXT_KEPT;
+		base_max = ISO_FULL_FILE_CHARS - ext_max;
+	}
+	if (d_chars(n->name, base_len, base, base_max) == 0)
+		fail("%s has no name before its extension for %s", n->name, ISO_NAMES);
+	d_chars(dot ? dot + 1 : "", ext_len, ext, ext_max);
 	if (n->is_dir) {
 		safe_snprintf(n->iso, sizeof n->iso, "%s", base);
 		safe_snprintf(plain, sizeof plain, "%s", base);
@@ -489,7 +526,7 @@ static int cmp_joliet(const void *a, const void *b) {
 	return c ? c : (na->joliet_len > nb->joliet_len) - (na->joliet_len < nb->joliet_len);
 }
 
-/* Each folder's entries in both orders. Two entries of a folder with the same Level 1 name are refused, naming
+/* Each folder's entries in both orders. Two entries of a folder with the same primary name are refused, naming
    both; so is a root whose first entry would be a folder: the BIOS boots the root's first file, A.BIN. */
 static void tree_sort(void) {
 	for (int f = 0; f < node_count; f++) {
@@ -505,7 +542,7 @@ static void tree_sort(void) {
 		for (int i = 1; i < n->child_count; i++) {
 			const Node *a = &nodes[n->children[i - 1]], *b = &nodes[n->children[i]];
 			if (strcmp(a->iso, b->iso) == 0)
-				fail("%s and %s are both %s in ISO 9660 Level 1: rename one", a->name, b->name, a->iso);
+				fail("%s and %s are both %s in %s: rename one", a->name, b->name, a->iso, ISO_NAMES);
 		}
 	}
 	//? The 1st read file is the root's first file record as libyaul's make-iso and the emulators' CD blocks take
@@ -906,8 +943,9 @@ static void build(const char *cd_dir, const char *ip_path, time_t date) {
 	if (out_error) fail("%s", out_error);
 }
 
-int satdisc_iso_write(const char *cd_dir, const char *ip_path, time_t date, const SatdiscSink *sink,
-	char *error, size_t error_size) {
+int satdisc_iso_write(const char *cd_dir, const char *ip_path, time_t date, SatdiscNames names,
+	const SatdiscSink *sink, char *error, size_t error_size) {
+	full_names = names == SATDISC_NAMES_FULL;
 	out_sink = sink;
 	out_error = NULL;
 	/* No local is written between the setjmp and a longjmp back to it, so none can be clobbered (C11 7.13.2.1). */
@@ -937,11 +975,11 @@ static const char *file_sink_write(void *context, const void *data, size_t size)
 	return fwrite(data, 1, size, fs->f) == size ? NULL : "cannot write the image";
 }
 
-int satdisc_iso_file(const char *cd_dir, const char *ip_path, time_t date, const char *out_path,
-	char *error, size_t error_size) {
+int satdisc_iso_file(const char *cd_dir, const char *ip_path, time_t date, SatdiscNames names,
+	const char *out_path, char *error, size_t error_size) {
 	FileSink fs = { out_path, NULL };
 	SatdiscSink sink = { file_sink_write, &fs };
-	int failed = satdisc_iso_write(cd_dir, ip_path, date, &sink, error, error_size);
+	int failed = satdisc_iso_write(cd_dir, ip_path, date, names, &sink, error, error_size);
 	if (fs.f && fclose(fs.f) != 0 && !failed) {
 		if (error && error_size) snprintf(error, error_size, "cannot write the image");
 		failed = 1;

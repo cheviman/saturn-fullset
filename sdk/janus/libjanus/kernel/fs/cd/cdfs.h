@@ -27,7 +27,12 @@ __BEGIN_DECLS
 
 /* CDFS limitations */
 #define ISO_DIR_LEVEL_MAX       8
-#define ISO_FILENAME_MAX_LENGTH 11
+/* The longest primary volume name an entry holds, without its ";1": a full ISO 9660 name, a file's name and
+ * extension 30 characters together and the '.' between them (ECMA-119 7.5.1), a folder's 31 (7.6.3), as satdisc
+ * --full-names and SaturnRingLib's xorrisofs -full-iso9660-filenames write them (#248). It was 11, one less than
+ * a whole 8.3 name: "COVEROFF.TGA" put its terminator past name[], and a longer name its bytes over the entry's
+ * other fields. */
+#define ISO_FILENAME_MAX_LENGTH 31
 
 typedef uint32_t sector_t;
 
@@ -63,7 +68,8 @@ typedef struct {
     uint16_t sector_count;
 } __aligned(4) cdfs_filelist_entry_t;
 
-static_assert(sizeof(cdfs_filelist_entry_t) == 28);
+/* 48 bytes since #248 (28 before): name[] went from 12 bytes to 32. */
+static_assert(sizeof(cdfs_filelist_entry_t) == 48);
 
 typedef struct {
     cdfs_filelist_entry_t *entries;

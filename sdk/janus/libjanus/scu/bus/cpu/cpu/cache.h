@@ -10,6 +10,8 @@
 
 #include <sys/cdefs.h>
 
+#include <assert.h>
+
 #include <cpu/map.h>
 
 __BEGIN_DECLS
@@ -53,13 +55,21 @@ __BEGIN_DECLS
 /// @brief The size of a cache line in bytes.
 #define CPU_CACHE_LINE_SIZE     16UL
 
-/// @brief Given the tag bits from @ref cpu_cache_data_line_t, convert to a
-/// physical address.
+/// @brief Where the tag starts in an address and in an address array entry, A10.
+#define CPU_CACHE_TAG_SHIFT      10U
+/// @brief The tag's 19 bits, A28-A10, once shifted down.
+#define CPU_CACHE_TAG_MASK       0x0007FFFFUL
+
+/// @brief The tag of an address, A28-A10, as the address array holds it in
+/// @ref cpu_cache_data_line_t's tag (SH7604 hardware manual Figure 8.2, p.213;
+/// Figure 8.11, p.226). libyaul said it converted a tag to an address, and
+/// shifted right without the mask (#310).
 ///
 /// @param x The 32-bit address value.
 ///
 /// @see cpu_cache_data_line_t
-#define CPU_CACHE_TAG_ADDRESS(x) ((uint32_t)(x) >> 10)
+#define CPU_CACHE_TAG_ADDRESS(x)                                               \
+    (((uint32_t)(x) >> CPU_CACHE_TAG_SHIFT) & CPU_CACHE_TAG_MASK)
 
 /// @brief Specify variable to be uncached.
 #define __uncached          __section(".uncached")
@@ -102,10 +112,15 @@ typedef enum cpu_cache_type {
     CPU_CACHE_TYPE_D = 0x04
 } cpu_cache_type_t;
 
-/// @brief Cache data line representing the data read from the cache.
+/// @brief One entry of the address array, as a read of it gives it: the tag,
+/// A28-A10, in bits 28-10, the LRU bits in 9-4 and the valid bit in 2 (SH7604
+/// hardware manual 8.4.9, Figure 8.11, p.226). GCC gives big-endian bit-fields
+/// from the most significant bit, so the fields are in the figure's order.
+/// libyaul's was a union, so every field started at bit 31 and it was 3 bytes
+/// long (#310).
 /// @see cpu_cache_data_way_t
 /// @see cpu_cache_data_way_read
-typedef union cpu_cache_data_line {
+typedef struct cpu_cache_data_line {
     unsigned int      :3;
     /// @brief Tag bits.
     unsigned int   tag:19;
@@ -115,17 +130,32 @@ typedef union cpu_cache_data_line {
     /// @brief Validity bit.
     unsigned int valid:1;
     unsigned int      :2;
-} __packed cpu_cache_data_line_t;
+} __packed __aligned(4) cpu_cache_data_line_t;
 
-/// @brief Cache data way.
+static_assert(sizeof(cpu_cache_data_line_t) == 4, "an address array entry is a longword (p.225)");
+
+/// @brief Cache data way: the address array of one way, one entry a line, as
+/// @ref cpu_cache_data_way_read writes it.
 /// @see cpu_cache_data_way_read
 typedef struct cpu_cache_data_way {
     /// @brief Data.
     cpu_cache_data_line_t data[CPU_CACHE_WAY_SIZE / CPU_CACHE_LINE_SIZE];
 } __aligned(4) cpu_cache_data_way_t;
 
+static_assert(sizeof(cpu_cache_data_way_t) == (CPU_CACHE_WAY_SIZE / CPU_CACHE_LINE_SIZE) * 4,
+  "cpu_cache_data_way_read writes one longword an entry");
+
 /// @brief CCR's cache enable bit, CE (SH7604 hardware manual 8.2, p.215).
 #define CPU_CACHE_CCR_CE        0x01U
+/// @brief CCR's cache purge bit, CP: writing 1 purges every way (8.2, p.214).
+#define CPU_CACHE_CCR_CP        0x10U
+/// @brief CCR's TW, OD and ID bits (8.2, p.215), which @ref cpu_cache_way_mode_set clears.
+#define CPU_CACHE_CCR_MODE_BITS 0x0EU
+/// @brief CCR's way select, W1 and W0, bits 7 and 6: the way the address array
+/// reads and writes (8.2, p.214; 8.4.9, p.225).
+#define CPU_CACHE_CCR_W_MASK    0xC0U
+/// @brief Where W1 and W0 start in CCR.
+#define CPU_CACHE_CCR_W_SHIFT   6U
 
 /// @brief Wait until a write to CCR is in effect (#242).
 ///
@@ -146,9 +176,9 @@ cpu_cache_ccr_sync(void)
     volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
 
     //? That the read-back is enough after setting CE is the manual's word
-    // (pp.210-211): the console measured it after clearing CE only (sh2_cache's
-    // off read and cache off, #242). The other CCR writers here and in
-    // cpu_cache.c don't read it back yet (#243).
+    // (pp.210-211): the console measured it after clearing CE (sh2_cache's off
+    // read and cache off, #242) and after a write of W1/W0 (sh2_cache's way
+    // read, 29-11-2026, #243), not after setting CE.
     const uint8_t ccr = cpu_ioregs->ccr;
 
     (void)ccr;
@@ -188,40 +218,65 @@ cpu_cache_disable(void)
     cpu_cache_ccr_sync();
 }
 
+/// @brief Change CCR's bits with the cache off, then turn it on (#243).
+///
+/// @details The manual asks for CCR to change with the cache off, because the
+/// pipeline makes an access hard to synchronize with the change (SH7604
+/// hardware manual 8.5.5, p.229). So CE is cleared first and CCR read back
+/// before the bits change, as the manual's own sequence that clears CE does
+/// before its next write of CCR (3.2.5, p.57, "Dummy read"); then the bits are
+/// written with CE still cleared, CE set, and CCR read back again, so the
+/// caller's next access already runs with the new bits and the cache on
+/// (@ref cpu_cache_ccr_sync). Bits 5 and 4 are written 0: bit 5 is reserved
+/// and CP always reads 0 (8.2, p.214).
+///
+/// @param clear The bits of CCR to clear.
+/// @param set   The bits of CCR to set.
+static inline void __always_inline
+cpu_cache_ccr_change(uint8_t clear, uint8_t set)
+{
+    volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
+
+    const uint8_t off = cpu_ioregs->ccr & (uint8_t)~CPU_CACHE_CCR_CE;
+    const uint8_t changed = (off & (uint8_t)~clear) | set;
+
+    cpu_ioregs->ccr = off;
+    cpu_cache_ccr_sync();
+
+    //? No read-back between the write of the bits and the one that sets CE: the
+    // manual's cache initialization writes CP and then CE with none between
+    // (Figure 8.12, p.226), so the two writes are taken to land in the order
+    // they are made. Not measured on the console.
+    cpu_ioregs->ccr = changed;
+    cpu_ioregs->ccr = changed | CPU_CACHE_CCR_CE;
+    cpu_cache_ccr_sync();
+}
+
 /// @brief Enable type replacement.
 ///
 /// @details When either instruction and/or data is fetched from memory, the
-/// cache data is written.
+/// cache data is written. ID and OD change with the cache off and the cache is
+/// on when it returns (@ref cpu_cache_ccr_change).
 ///
 /// @param type The cache type(s) to enable.
 static inline void __always_inline
 cpu_cache_repl_enable(cpu_cache_type_t type)
 {
-    volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
-
-    const uint8_t t0 = cpu_ioregs->ccr & ~((uint8_t)type | 0x01);
-
-    cpu_ioregs->ccr = t0;
-    cpu_ioregs->ccr = t0 | 0x01;
+    cpu_cache_ccr_change((uint8_t)type, 0x00);
 }
 
-/// @brief Prevents type replacement in the cache.
+/// @brief Disable type replacement in the cache.
 ///
-/// @details If a cache miss occurs during an instruction or data fetch, the
-/// cache data is not stored in the cache.
+/// @details When either an instruction or data is fetched from memory, cache
+/// data will not be stored in the cache even when a cache miss occurs. ID and OD
+/// change with the cache off and the cache is on when it returns (@ref
+/// cpu_cache_ccr_change).
 ///
 /// @param type The cache type(s) to disable.
 static inline void __always_inline
 cpu_cache_repl_disable(cpu_cache_type_t type)
 {
-    volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
-
-    const uint8_t t0 = cpu_ioregs->ccr & ~0x01;
-
-    /* Set bit with cache disabled */
-    cpu_ioregs->ccr = t0 | (uint8_t)type;
-    /* Enable cache and set bit(s) */
-    cpu_ioregs->ccr = t0 | (uint8_t)type | 0x01;
+    cpu_cache_ccr_change(0x00, (uint8_t)type);
 }
 
 /// @brief Change the mode the cache operates.
@@ -231,17 +286,14 @@ cpu_cache_repl_disable(cpu_cache_type_t type)
 ///
 /// In the two-way mode, ways `0` and `1` are RAM.
 ///
+/// TW changes with the cache off and the cache is on when it returns (@ref
+/// cpu_cache_ccr_change). OD and ID are cleared, as libyaul's did.
+///
 /// @param mode Mode.
 static inline void __always_inline
 cpu_cache_way_mode_set(cpu_cache_mode_t mode)
 {
-    volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
-
-    const uint8_t t0 = cpu_ioregs->ccr & ~0x0F;
-
-    cpu_ioregs->ccr = t0;
-    cpu_ioregs->ccr = t0 | (uint8_t)mode;
-    cpu_ioregs->ccr = t0 | (uint8_t)mode | 0x01;
+    cpu_cache_ccr_change(CPU_CACHE_CCR_MODE_BITS, (uint8_t)mode);
 }
 
 /// @brief Purges the cache line that holds the given address.

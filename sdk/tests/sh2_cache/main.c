@@ -1,19 +1,20 @@
 /**
  *    Name:         main.c
- *    Description:  The SH-2 cache test disc (#237, #242): in each case the slave reads X through its cache, the
- *                  master changes X, and the slave reads it again after the case's step (none, a line purge, the
+ *    Description:  The SH-2 cache test disc (#237, #242, #243): in each case the slave reads X through its cache,
+ *                  the master changes X, and the slave reads it again after the case's step (none, a line purge, the
  *                  cache-through partition, clearing CE three ways, cpu_cache_disable, setting CE,
- *                  libyaul's area purge, Janus's area purge). It writes what the slave read to VDP2 VRAM, which
+ *                  libyaul's area purge, Janus's area purge); then the slave reads its cache's four ways with
+ *                  cpu_cache_data_way_read (the way read). It writes what the slave read to VDP2 VRAM, which
  *                  sdk/tests/sh2_cache.py reads, and shows each case against what the console must give, for a
  *                  console with no link (#1-#3).
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      27-11-2026
- *    Modified:     28-11-2026
+ *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The cases and why each gives what it gives are in sh2_cache_test.h. The control (CMakeLists.txt,
  *    SH2_CACHE_CONTROL): the master's change writes the old value again, so every case that must give the new value
- *    gives the old one, and its screen must come out red.
+ *    gives the old one, and its screen must come out red; and the way read loads one line fewer, so it fails too.
  */
 
 #include <janus.h>
@@ -24,16 +25,21 @@
 #include "sh2_cache_test.h"
 
 _Static_assert(SH2_CACHE_LINE_BYTES == CPU_CACHE_LINE_SIZE, "sh2_cache_test.h's line is not the SH-2's");
+_Static_assert(SH2_CACHE_WAY_STRIDE == CPU_CACHE_WAY_SIZE, "lines a way's size apart share an entry");
+_Static_assert(SH2_CACHE_TAG_SHIFT == CPU_CACHE_TAG_SHIFT, "sh2_cache_test.h's tag is not Janus's");
+_Static_assert(SH2_CACHE_TAG_MASK == CPU_CACHE_TAG_MASK, "sh2_cache_test.h's tag is not Janus's");
 
 #ifndef SH2_CACHE_CONTROL
 #define SH2_CACHE_CONTROL	0
 #endif
 #if SH2_CACHE_CONTROL
 #define CHANGED_VALUE		SH2_CACHE_OLD
-#define VERSION			"sh2_cache 0.3.0 (#242) CONTROL"
+#define WAY_LINES_LOADED	(SH2_CACHE_WAY_LINES - 1)
+#define VERSION			"sh2_cache 0.4.0 (#243) CONTROL"
 #else
 #define CHANGED_VALUE		SH2_CACHE_NEW
-#define VERSION			"sh2_cache 0.3.0 (#242)"
+#define WAY_LINES_LOADED	SH2_CACHE_WAY_LINES
+#define VERSION			"sh2_cache 0.4.0 (#243)"
 #endif
 
 // X's two lines (sh2_cache_test.h): the area's line, then X's. volatile so that every read in the program is a
@@ -178,11 +184,94 @@ _on_next(volatile uint8_t *ccr, uint8_t on, volatile uint32_t *x)
 	return v;
 }
 
+// The way read's lines (sh2_cache_test.h): four functions in the cached area, each aligned on a way's size, so
+// their lines share entry 0 and their tags differ. Calling one fetches its first instruction, which loads its line.
+// The empty asm keeps the call from being dropped; noclone and no_icf keep four functions at four addresses.
+#define WAY_LINE_FUNCTION(n)							\
+	static void __attribute__ ((__noinline__, __noclone__, __no_icf__,	\
+	    __aligned__(SH2_CACHE_WAY_STRIDE)))					\
+	_way_line_##n(void)							\
+	{									\
+		__asm__ volatile ("");						\
+	}
+
+WAY_LINE_FUNCTION(0)
+WAY_LINE_FUNCTION(1)
+WAY_LINE_FUNCTION(2)
+WAY_LINE_FUNCTION(3)
+
+static void (* const _way_lines[SH2_CACHE_WAY_LINES])(void) = {
+	_way_line_0, _way_line_1, _way_line_2, _way_line_3
+};
+
+// What the way read leaves, in the uncached section: the master reads it after the slave's job.
+static cpu_cache_data_way_t _way_array __uncached;
+static volatile uint32_t _way_read[SH2_CACHE_WAYS] __uncached;
+static volatile uint32_t _way_next[SH2_CACHE_WAYS] __uncached;
+
+// The probe: W1/W0 written and entry 0 of the address array read on the next instruction, with no read-back.
+static inline uint32_t __always_inline
+_way_next_read(volatile uint8_t *ccr, uint8_t select, volatile uint32_t *entry)
+{
+	uint32_t v;
+
+	__asm__ volatile (
+		"mov.b	%[select], @%[ccr]\n\t"
+		"mov.l	@%[entry], %[v]"
+		: [v] "=&r" (v)
+		: [select] "r" (select), [ccr] "r" (ccr), [entry] "r" (entry)
+		: "memory");
+	return v;
+}
+
+// The slave's way read, uncached, so that none of its own fetches loads a line: from the purge to the last read the
+// only lines it loads are the four functions' (its stack writes don't load lines: the cache is write-through and a
+// write miss writes nothing to it, 8.4.2, p.219; its literals are read from its own cache-through copy). The way to
+// read is (i + 1) % SH2_CACHE_WAYS, computed, not read from a table: a table would be a cached read too.
+static void __uncached_function
+_ways(void)
+{
+	volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
+	volatile uint8_t * const ccr = &cpu_ioregs->ccr;
+	volatile uint32_t * const entry0 = (volatile uint32_t *)CPU_CACHE_ADDRESS_RW;
+	volatile uint32_t * const array0 = THROUGH(&_way_array.data[0]);
+
+	cpu_cache_purge();
+
+	_way_line_0();
+	_way_line_1();
+	_way_line_2();
+#if WAY_LINES_LOADED == SH2_CACHE_WAY_LINES
+	_way_line_3();
+#endif
+
+	for (uint32_t i = 0; i < SH2_CACHE_WAYS; i++) {
+		const uint8_t way = (uint8_t)((i + 1) % SH2_CACHE_WAYS);
+
+		cpu_cache_data_way_read(way, &_way_array);
+		_way_read[way] = *array0;
+	}
+
+	for (uint32_t i = 0; i < SH2_CACHE_WAYS; i++) {
+		const uint8_t way = (uint8_t)((i + 1) % SH2_CACHE_WAYS);
+		const uint8_t select = (uint8_t)((*ccr & (uint8_t)~CPU_CACHE_CCR_W_MASK) |
+		    ((uint8_t)(way << CPU_CACHE_CCR_W_SHIFT) & CPU_CACHE_CCR_W_MASK));
+
+		_way_next[way] = _way_next_read(ccr, select, entry0);
+	}
+}
+
 static void
 _slave_entry(void)
 {
 	volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
 	const uint32_t c = _case;
+
+	if (c == SH2_CACHE_WAY_JOB) {
+		_ways();
+		_slave_step = STEP_SECOND_READ;
+		return;
+	}
 
 	if (c == 0) {
 		_slave_ccr = cpu_ioregs->ccr;
@@ -262,6 +351,57 @@ _cache_held(void)
 	    (_record_second[SH2_CACHE_THROUGH] == SH2_CACHE_NEW);
 }
 
+// The line whose tag a way's entry 0 holds, valid, read through Janus's cpu_cache_data_line_t (#310);
+// SH2_CACHE_WAY_NONE when it holds none of them.
+static uint32_t
+_way_line_of(uint32_t word)
+{
+	union {
+		uint32_t word;
+		cpu_cache_data_line_t line;
+	} entry = { .word = word };
+
+	if (!entry.line.valid) {
+		return SH2_CACHE_WAY_NONE;
+	}
+	for (uint32_t n = 0; n < SH2_CACHE_WAY_LINES; n++) {
+		if (entry.line.tag == CPU_CACHE_TAG_ADDRESS((uintptr_t)_way_lines[n])) {
+			return n;
+		}
+	}
+	return SH2_CACHE_WAY_NONE;
+}
+
+// The way read: ' ' when every way holds the line the replacement order gives it, '*' when one doesn't, '?' when no
+// way holds any line (the native has no address array, #311).
+static char
+_ways_judge(void)
+{
+	bool any = false;
+	bool all = true;
+
+	for (uint32_t w = 0; w < SH2_CACHE_WAYS; w++) {
+		const uint32_t n = _way_line_of(_way_read[w]);
+
+		if (n != SH2_CACHE_WAY_NONE) {
+			any = true;
+		}
+		if (n != (SH2_CACHE_WAY_LAST - w)) {
+			all = false;
+		}
+	}
+	if (!any) {
+		return '?';
+	}
+	return all ? ' ' : '*';
+}
+
+static char
+_line_char(uint32_t n)
+{
+	return (n == SH2_CACHE_WAY_NONE) ? '-' : (char)('0' + n);
+}
+
 static bool
 _needs_cache(uint32_t c)
 {
@@ -291,6 +431,7 @@ _judge(uint32_t c, bool held)
 #define OFF_CCR_ROW		(CCR_ROW + 1)
 #define HELD_ROW		(OFF_CCR_ROW + 1)
 #define SUMMARY_ROW		(HELD_ROW + 2)
+#define WAY_ROW			(SUMMARY_ROW + 1)
 
 // The back screen says the verdict: green when every case is as the console must give, red when one is not,
 // yellow when none is wrong and some are open.
@@ -332,6 +473,12 @@ _page(bool held, uint32_t ok, uint32_t bad, uint32_t open)
 	}
 	dbgio_printf("[%u;1Hok %lu bad %lu open %lu", SUMMARY_ROW, (unsigned long)ok,
 	    (unsigned long)bad, (unsigned long)open);
+	dbgio_printf("\x1b[%u;1Hway line want next  (way read %c)", WAY_ROW, _ways_judge());
+	for (uint32_t w = 0; w < SH2_CACHE_WAYS; w++) {
+		dbgio_printf("\x1b[%lu;1H %lu   %c    %lu    %c", (unsigned long)(WAY_ROW + 1 + w), (unsigned long)w,
+		    _line_char(_way_line_of(_way_read[w])), (unsigned long)(SH2_CACHE_WAY_LAST - w),
+		    _line_char(_way_line_of(_way_next[w])));
+	}
 	dbgio_printf(AT(27, 1) "complete! page 1 of 1");
 }
 
@@ -363,6 +510,13 @@ main(void)
 		_record_second[c] = _second;
 	}
 
+	_case = SH2_CACHE_WAY_JOB;
+	_slave_step = STEP_IDLE;
+	cpu_dual_slave_notify();
+
+	while (_slave_step != STEP_SECOND_READ) {
+	}
+
 	const bool held = _cache_held();
 	uint32_t ok = 0;
 	uint32_t bad = 0;
@@ -385,6 +539,23 @@ main(void)
 	RECORD[SH2_CACHE_W_SLAVE_CCR] = _slave_ccr;
 	RECORD[SH2_CACHE_W_OFF_CCR] = _off_ccr;
 	RECORD[SH2_CACHE_W_HELD] = held ? 1 : 0;
+	for (uint32_t n = 0; n < SH2_CACHE_WAY_LINES; n++) {
+		RECORD[SH2_CACHE_W_WAY_LINE + n] = (uint32_t)(uintptr_t)_way_lines[n];
+	}
+	for (uint32_t w = 0; w < SH2_CACHE_WAYS; w++) {
+		RECORD[SH2_CACHE_W_WAY_READ + w] = _way_read[w];
+		RECORD[SH2_CACHE_W_WAY_NEXT + w] = _way_next[w];
+	}
+
+	const char ways = _ways_judge();
+
+	if (ways == '*') {
+		bad++;
+	} else if (ways == '?') {
+		open++;
+	} else {
+		ok++;
+	}
 	RECORD[SH2_CACHE_W_DONE] = SH2_CACHE_DONE;
 
 	vdp2_scrn_back_color_set(BACK_COLOR_ADDR, (bad != 0) ? COLOR_FAIL : ((open != 0) ? COLOR_OPEN : COLOR_PASS));

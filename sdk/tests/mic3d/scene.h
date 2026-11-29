@@ -7,8 +7,11 @@
  *                  the near discs push through the near plane, and (#142) put in front past the VDP1's
  *                  coordinates; the pool discs (#144) light it with a pool of
  *                  Gouraud tables of their row's size, or (#148) with no light_gst_set call at all; the
- *                  field of view discs (#137) draw it at angles other than 90 degrees.
- *    Version:      0.6.2
+ *                  field of view discs (#137) draw it at angles other than 90 degrees; the turn discs (#143)
+ *                  add an unlit Gouraud face of four colours that libmic3d turns, or (the controls) does not;
+ *                  the orthographic discs (#145) draw the near floor alone with the orthographic camera,
+ *                  across the near plane.
+ *    Version:      0.8.0
  *    Created:      21-11-2026
  *    Modified:     28-11-2026
  *    Author:       Sebastian Toyos
@@ -88,6 +91,9 @@ static const int16_t scene_meshes[] = {
 	// the near floor (#112), drawn only by the near discs: three quads 2 below the camera, turned 25
 	// degrees at the near frame, its z the near case's (scene_near_cases)
 	30, 8, 12, 3, 0, 98, 0, 0, 0x0100,
+	// the turn face (#143), drawn only by the turn discs: one unlit Gouraud quad, its translation the turn
+	// case's (scene_turn_cases)
+	38, 4, 15, 1, 0, 0, 60, 0, 0,
 };
 
 // The near discs (#112, CMakeLists.txt, MIC3D_NEAR_CASE) draw the scene and the near floor, row
@@ -123,6 +129,75 @@ static const int16_t scene_near_cases[] = {
 	195, -1, -3,
 };
 
+// The turn discs (#143, CMakeLists.txt, MIC3D_TURN_CASE) draw the scene and the turn face, row
+// SCENE_TURN_MESH of scene_meshes, after the SCENE_MESH_COUNT rows every disc draws, unlit. The face is a
+// Gouraud polygon whose table, scene_turn_gouraud, gives each corner a colour of its own; when its corner A
+// is off the screen libmic3d turns it (render.c _pipeline_polygon_orient: A-B and D-C swapped when A is past
+// a side, A-D and B-C when past the top or the bottom), and the VDP1 gives table entry N to the vertex it
+// is handed as N (VDP1 User's Manual ST-013-R3, §8.2, page 141, Table 8.2), so a turned face whose table is
+// not turned with it shows each colour at another corner. One row a disc: the face's x, y and z, then how
+// libmic3d turns it, SCENE_TURN_LR (1) and SCENE_TURN_TB (2) or'ed, which mic3d.py checks the projection
+// agrees with. Screen points from projection.py, A B C D as the model gives them:
+//   (-110, 0, 60): A (-245, -52) past the left side, the others on the screen: turned A-B, D-C;
+//   (0, 55, 60): A (-126, -141) past the top, the others on the screen: turned A-D, B-C;
+//   (-110, 55, 60): A (-299, -141) past the left side and the top, the others on the screen: both;
+// then the two controls, which libmic3d does not turn: (0, -30, 60) the face whole on the screen, its
+// pre-clipping off; (120, -30, 60) corner D (194, 15) past the right side and A on the screen, so libmic3d
+// calls its orientation and it turns nothing. z 60 puts the face nearer than the cube and the floors it
+// covers, so the VDP1 draws it after them; mic3d.py keeps each corner's region clear of every face drawn
+// after it (the mesh across the screen's side, in some rows).
+#define SCENE_TURN_MESH 7
+#define SCENE_TURN_FRAME_INDEX 1
+#define SCENE_TURN_LR 1
+#define SCENE_TURN_TB 2
+#define SCENE_TURN_CASE_FIELDS 4
+static const int16_t scene_turn_cases[] = {
+	-110, 0, 60, 1,
+	0, 55, 60, 2,
+	-110, 55, 60, 3,
+	0, -30, 60, 0,
+	120, -30, 60, 0,
+};
+// The turn face's Gouraud table, its slot in the Gouraud partition (gst_set's base) right after libmic3d's
+// own tables (SCENE_LIGHT_GST_VRAM + SCENE_LIGHT_GST_COUNT tables), so it never sits where libmic3d writes;
+// only the turn discs put it. The colours on CMDCOLR 0xC210 (16 a channel, where an entry adds itself less
+// 16): red at A, green at B, blue at C, white at D, every two of them 31 apart in a channel.
+#define SCENE_TURN_GST_SLOT 26
+static const uint16_t scene_turn_gouraud[] = {
+	0x801F, 0x83E0, 0xFC00, 0xFFFF,
+};
+
+// The orthographic discs (#145, CMakeLists.txt, MIC3D_ORTHO_CASE) draw the near floor alone, row
+// SCENE_NEAR_MESH of scene_meshes, with the orthographic camera (camera_type_set, render_orthographic_set),
+// lighting off, at scene_frames[SCENE_NEAR_FRAME_INDEX]; the near plane is the perspective's, 0.69 in front
+// of the eye (render_near_level_set takes it from the view distance). The camera projects a point to s x,
+// -s y, with s = FIX16(352 * 352 / 224.0f) / scale = 553.14 / scale, and divides by nothing, so a corner
+// before the near plane has a screen point all the same and the guard planes are |x|, |y| <= 1022 / s.
+// The floor alone: at a scale where its 10 units reach past the VDP1's -1024..1023, the scene's meshes,
+// 80 units across, would be tens of thousands of pixels, every face of them cut and none of them a cull.
+// One row a disc: the scale, as the raw fix16 the program hands render_orthographic_set, then the floor's
+// z, y and x in place of its row's MESH_TZ, MESH_TY and MESH_TX. y 99 puts the floor 1 below the eye, so
+// the near plane cuts it 171 pixels above the screen's centre, just over its top, and the rest of it
+// crosses the screen; x 3 puts the untextured quad across the screen's centre. Quads left to right
+// (untextured, Gouraud, textured) and corners left after the near plane and the guard planes
+// (projection.py):
+//   scale 2.5, s 221.26, G / s 4.62: z 197, 199 and 200, the floor across the near plane: the untextured
+//     quad cut by it to 4 corners at each depth, the Gouraud quad by it and by x >= -G / s to 6, 5 and 5
+//     (two quads each), the textured one to 3, all of it past the screen's side (the off screen cull);
+//   scale 2.5, z 194: the floor entirely in front, its Gouraud quad past -1024, cut by the guard plane
+//     alone to 5 corners, one quad on the screen and one off it (#142's case with this camera), the
+//     untextured one whole;
+//   scale 6, s 92.19, z 194: the control, the floor entirely in front and inside the VDP1's coordinates,
+//     which comes out byte for byte as it did before #145.
+#define SCENE_ORTHO_CASE_FIELDS 4
+static const int32_t scene_ortho_cases[] = {
+	163840, 197, 99, 3,
+	163840, 199, 99, 3,
+	163840, 200, 99, 3,
+	163840, 194, 99, 3,
+	393216, 194, 99, 3,
+};
+
 // The points, x y z in each mesh's own space.
 static const int16_t scene_points[] = {
 	// cube: 0-3 the face at z = +40, 4-7 the face at z = -40
@@ -143,6 +218,9 @@ static const int16_t scene_points[] = {
 	// the near plane is 5 * 256 = 1280 pixels out, past the VDP1's 1023, and the guard planes cut it too
 	-5, 0, -3,  -2, 0, -3,  2, 0, -3,  5, 0, -3,
 	-5, 0, 3,   -2, 0, 3,   2, 0, 3,   5, 0, 3,
+	// the turn face (#143): A (point 0) reaches farther left and up than its neighbours, so it alone leaves
+	// the screen by the side or the top
+	-80, 75, 0,  60, 45, 0,  60, -45, 0,  -50, -45, 0,
 };
 
 // The normals, one a point in the order of scene_points, x y z in the mesh's own space as fix16
@@ -167,6 +245,8 @@ static const int32_t scene_normals[] = {
 	// nearer row up, away from every light, so the cut corners of the lit disc fall between 0 and 29
 	0, -39322, 52429,  0, -39322, 52429,  0, -39322, 52429,  0, -39322, 52429,
 	0, 65536, 0,  0, 65536, 0,  0, 65536, 0,  0, 65536, 0,
+	// the turn face (#143): along +Z, read by no disc, since the turn discs are unlit
+	0, 0, 65536,  0, 0, 65536,  0, 0, 65536,  0, 0, 65536,
 };
 
 // The lights (#110), libmic3d's three (light_dir_set, light_color_set): each one's direction, the way
@@ -291,6 +371,8 @@ static const uint16_t scene_polygons[] = {
 	0, 4, 5, 1,  3, 0, 0,  0x1004, 0x00E8, 0xA9BF, 0, 0,
 	1, 5, 6, 2,  2, 0, 0,  0x1004, 0x00EC, 0xC210, 0, 0,
 	2, 6, 7, 3,  1, 0, 1,  0x1002, 0x00E8, 0x0000, 0, 0,
+	// the turn face (#143): Gouraud with scene_turn_gouraud, at SCENE_TURN_GST_SLOT
+	0, 3, 2, 1,  3, 0, 0,  0x1004, 0x00EC, 0xC210, 0, 26,
 };
 
 // The texture: 8x8 RGB1555 words, bit 15 set on every one, a checkerboard of 2x2 squares in two colours.

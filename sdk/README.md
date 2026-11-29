@@ -360,6 +360,22 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_near6.cue --near-case 6
    ```
 
+   The orthographic discs (#145), `mic3d_ortho0` to `mic3d_ortho4`, draw the near floor alone with the
+   orthographic camera, one row of `scene_ortho_cases` each. That camera divides by nothing, so its guard
+   planes are `|x|, |y| <= G / s` beside the eye's axis, not the perspective's `G / d` slopes: at three
+   depths the near plane cuts the floor, and its Gouraud quad reaches past -1024, where a guard plane cuts
+   it too; then the floor entirely in front with that quad past -1024, cut by the guard plane alone; then
+   the control, the floor entirely in front and inside the VDP1's coordinates at a smaller scale, which
+   comes out byte for byte as before #145. `--ortho-case` checks them as `--near-case` does:
+
+   ```
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_ortho0.cue --ortho-case 0
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_ortho1.cue --ortho-case 1
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_ortho2.cue --ortho-case 2
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_ortho3.cue --ortho-case 3
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_ortho4.cue --ortho-case 4
+   ```
+
    The pool discs (#144), `mic3d_pool0` and `mic3d_pool1`, light the scene as `mic3d_light2` does but
    hand `light_gst_set` a pool of the size their row of `scene_pool_cases` says: one table short of the
    seven lit faces, where libmic3d must stop on its pool's assert, naming the pool's size and how many
@@ -387,6 +403,27 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_fov0.cue --fov-case 0
    py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_fov1.cue --fov-case 1
    py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_fov2.cue --fov-case 2
+   ```
+
+   The turn discs (#143), `mic3d_turn0` to `mic3d_turn4`, add an unlit Gouraud face whose table gives each
+   corner a colour of its own (red, green, blue, white), at the place of its row of `scene_turn_cases`: corner A
+   past the screen's side, past the top, past both, where libmic3d turns the face so that A is on the screen,
+   and the two controls, the face whole on the screen and with only another corner off it, where it turns
+   nothing. The VDP1 gives table entry N to the vertex it is handed as N (VDP1 User's Manual ST-013-R3, Table
+   8.2), so a turned face takes a table of libmic3d's own, light_gst_set's, with its entries turned too.
+   `--turn-case` checks, besides everything a disc checks, a region near each corner on the screen, which must
+   hold that corner's colour within what the Gouraud interpolation can move it there, and the table the face's
+   CMDGRDA points at, entry by entry; `--control gouraud_unturned` puts that table back in the model's order and
+   the script must fail naming it. Before #143 the three turned discs failed (each colour at another corner) and
+   the controls passed; with it the controls' VDP1 VRAM is byte for byte what it was:
+
+   ```
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_turn0.cue --turn-case 0
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_turn1.cue --turn-case 1
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_turn2.cue --turn-case 2
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_turn3.cue --turn-case 3
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_turn4.cue --turn-case 4
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_turn0.cue --turn-case 0 --control gouraud_unturned --out build/sdk/tests/mic3d/gouraud_unturned
    ```
 
    `near_texture.py` measures, with no disc, what a cut textured face can draw, since the VDP1 takes no
@@ -909,7 +946,20 @@ measured it on the console (SAROO, 28-11-2026, its control red as it must be): C
 instruction (0.1.0's case, in assembly) gave the old value, after eight NOPs and after a read-back of CCR the new one,
 and `cpu_cache_disable` the new one; CE set with X read on the next instruction left no line, so that load didn't use
 the cache either. Since 0.3.0 those four cases are judged with what the console gave. //? That the read-back is enough
-after setting CE is the manual's word: the console measured it after clearing CE. Built as a project (its
+after setting CE is the manual's word: the console measured it after clearing CE. Since #243 every CCR writer reads
+CCR back where the next access depends on the write: `cpu_cache_purge` after clearing CE (before the purge, as the
+manual's sequence on p.57 does) and after setting it, `cpu_cache_data_way_read` after its write of W1/W0, and
+`cpu_cache_repl_enable`, `cpu_cache_repl_disable` and `cpu_cache_way_mode_set` clear CE and read CCR back before they
+change their bits (the manual asks for CCR to change with the cache off, 8.5.5, p.229) and read it back after setting
+CE. The disc's 0.4.0 adds the way read: after a purge the slave calls four functions 1 KiB apart, which load four lines
+into entry 0, and reads its four ways with `cpu_cache_data_way_read`, each a way other than the one selected before
+it; way w must hold line 3 - w, the manual's replacement order after a purge (8.4.5, p.222), read through
+`cpu_cache_data_line_t` (#310). Beside it a probe writes W1/W0 and reads entry 0 on the next instruction with no
+read-back, shown and not judged. On the console (SAROO, 29-11-2026) the disc was green, every case as 0.3.0 gave and
+the way read 3, 2, 1, 0, and its control red (the way read failed with way 0 empty); the probe read the way just
+selected in the disc, where a fetch falls between its write and its read, and the way selected before in the control,
+where both are in one fetched longword: so the write of W1/W0 isn't in effect on the next instruction, and the
+read-back is needed. The native has no address array (#311), so there the way read is open. Built as a project (its
 CMakeLists.txt says how); `tests/sh2_cache.py` builds it
 from the SDK's build, runs it and exits 0 when no judged case failed; `--control changed` runs the disc whose master
 writes the old value again, and every case that must give the new value must fail. With `--keep <folder>` the
@@ -1103,7 +1153,12 @@ are picolibc's, over libjanus's `open`, `read`, `lseek` and `close`, which find 
 it). `saturn_add_disc(... FOLDERS <folder>...)` puts each folder in the disc's root under its own name with all it
 holds, and `FILES` puts files there; any name goes: satdisc gives the BIOS's ISO 9660 tree an 8.3 name for each
 and keeps the names as they are in a Joliet tree, which is where `fopen` looks, so a program opens
-`"<folder>/<path>"` exactly as the build's folder names it (case included). Read only: a mode that writes
+`"<folder>/<path>"` exactly as the build's folder names it (case included). `ISO9660_FULL_NAMES` gives the BIOS's
+tree full ISO 9660 names instead of 8.3 ones (up to 31 characters with the '.', as SaturnRingLib's discs have
+them, #248): what a program that reads that tree itself (GFS) sees; `fopen` still finds the Joliet names. On the
+console (SAROO) such a disc boots and shows what the native shows; the console's own drive is pending (#324,
+`docs/decisions.md`). The disc folder (`<name>.cd`) doesn't say which names the build chose, so the native emulator
+boots one built with `ISO9660_FULL_NAMES` with `--full-names`. Read only: a mode that writes
 (`"w"`, `"a"`, `"r+"`) gives `NULL` with `errno` `EROFS`; a missing file `ENOENT`, a folder `EISDIR`, a file in
 the middle of a path `ENOTDIR`, and a ninth file open at once `EMFILE` (`FILE_OPEN_MAX`, `libc/sys/file.c`). The
 check, [`tests/file`](tests/file): the program opens and reads files of [`tests/file/data`](tests/file/data) (lower
@@ -1113,6 +1168,18 @@ long file changed, and only the check that reads it must fail.
 
 ```
 python3 sdk/tests/file.py build/sdk
+```
+
+The check of full names, [`tests/long_names`](tests/long_names): a disc with `ISO9660_FULL_NAMES` and the data folder
+of SaturnRingLib's sample "VDP2 - RBG0 Rotation Parameters" by its names, whose program lists the folder through
+the primary volume with libjanus's `cdfs_filelist` (each record with the file it points at), finds there the names
+the sample opens through GFS and opens every file with `fopen`; the control is the same program on a Level 1 disc,
+where the long names are the 8.3 ones (#248). The program also prints its version and the root's A.BIN and
+ABS.TXT sizes, so a photo of a console run says which build's disc ran. Each disc runs as its image and as its disc folder (`--full-names` for
+the full names one), and that folder without `--full-names` must be refused, as satdisc refuses it in Level 1:
+
+```
+python3 sdk/tests/long_names.py build/sdk
 ```
 
 ### Memory zones
@@ -1348,7 +1415,9 @@ The check of the CD file system's primary volume descriptor, built the same way:
 libjanus builds it, reads a disc the test serves through its `sector_read` and must stop on its assert when
 the identifier is not "CD001", which libyaul's never did (#187). Not a disc image: one with the identifier
 altered doesn't start, since the CD block reads the same five bytes and the BIOS stops at its CD player
-([`tests/cdfs/cdfs_test.c`](tests/cdfs/cdfs_test.c)). `LIBJANUS` points it at another copy of libjanus:
+([`tests/cdfs/cdfs_test.c`](tests/cdfs/cdfs_test.c)). The same test lists a directory of the longest full ISO
+9660 names and a whole 8.3 name, each with its own sector and size, and one whose last record ends on the sector's
+last byte (#248). `LIBJANUS` points it at another copy of libjanus, `CDFS_DIR` at another copy of `cdfs.c`:
 
 ```
 cmake -S sdk/tests/cdfs -B build/cdfs
