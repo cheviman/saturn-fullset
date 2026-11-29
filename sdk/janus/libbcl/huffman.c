@@ -18,7 +18,7 @@
  *
  * 3. This notice may not be removed or altered from any source distribution. */
 
-#include <sys/cdefs.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /* The maximum number of nodes in the Huffman tree is 2^(8+1)-1 = 511 */

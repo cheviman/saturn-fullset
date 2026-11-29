@@ -1,8 +1,8 @@
 # Name:         CMakeLists.txt
 # Description:  The host tools the SDK's build runs on the PC: satdisc (the disc image and its cue),
 #               satasset (a source asset into C), satsym (a program's symbol table for its crash
-#               screen) and janus (the SDK's command line).
-# Version:      0.3.2
+#               screen), janus (the SDK's command line) and satpack (a file compressed for the disc).
+# Version:      0.4.0
 # Created:      17-11-2026
 # Modified:     29-11-2026
 # Author:       Sebastian Toyos
@@ -85,6 +85,47 @@ add_executable(satsym
 	"${JSYM_DIR}/jsym.c")
 target_include_directories(satsym PRIVATE "${JSYM_DIR}")
 
+# satpack compresses a file for the disc in one of the formats #34 measures. The encoders are the host's half of each
+# format: libbcl's four (moved here from sdk/janus/tools/bcl, which only make built), LZ4 1.10.0's HC compressor
+# (BSD-2-Clause) and LZSA 1.4.1's (zlib, its match finder CC0, libdivsufsort MIT). The decoders are the SDK's own
+# files, compiled here as they are: satpack decodes every stream it writes with the code the SH-2 runs and refuses
+# one that doesn't give the input back. Each third party's code is built with its warnings off, as stb_image's: the
+# four encoders from sdk/janus/tools/bcl too, which lost their main, and PRS's its read past the input
+# (pack/bcl/*.c).
+set(BCL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/janus/libbcl")
+set(LZSA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/lzsa")
+add_library(pack_third_party OBJECT
+	pack/bcl/lz.c pack/bcl/rle.c pack/bcl/huffman.c pack/bcl/prs.c
+	"${BCL_DIR}/lz4/lz4.c"
+	third_party/lz4/lz4hc.c
+	"${BCL_DIR}/lzsa/expand_block_v2.c"
+	"${BCL_DIR}/lzsa/frame.c"
+	"${LZSA_DIR}/shrink_inmem.c"
+	"${LZSA_DIR}/shrink_context.c"
+	"${LZSA_DIR}/shrink_block_v1.c"
+	"${LZSA_DIR}/shrink_block_v2.c"
+	"${LZSA_DIR}/matchfinder.c"
+	"${LZSA_DIR}/libdivsufsort/lib/divsufsort.c"
+	"${LZSA_DIR}/libdivsufsort/lib/divsufsort_utils.c"
+	"${LZSA_DIR}/libdivsufsort/lib/sssort.c"
+	"${LZSA_DIR}/libdivsufsort/lib/trsort.c")
+target_include_directories(pack_third_party PRIVATE "${BCL_DIR}/lz4" "${BCL_DIR}/lzsa" "${LZSA_DIR}"
+	"${LZSA_DIR}/libdivsufsort/include")
+if(MSVC)
+	target_compile_options(pack_third_party PRIVATE /W0 /utf-8)
+else()
+	target_compile_options(pack_third_party PRIVATE -w)
+endif()
+add_executable(satpack pack/satpack.c
+	"${BCL_DIR}/lz.c" "${BCL_DIR}/rle.c" "${BCL_DIR}/huffman.c" "${BCL_DIR}/prs.c"
+	"${BCL_DIR}/bcl_lz4.c" "${BCL_DIR}/bcl_lzsa2.c"
+	$<TARGET_OBJECTS:pack_third_party>)
+target_include_directories(satpack PRIVATE pack/bcl third_party/lz4 "${BCL_DIR}" "${BCL_DIR}/lz4" "${BCL_DIR}/lzsa" "${LZSA_DIR}"
+	"${LZSA_DIR}/libdivsufsort/include")
+if(NOT WIN32)
+	target_link_libraries(satpack PRIVATE m)
+endif()
+
 # Into bin/ of the folder the SDK installs into (sdk/CMakeLists.txt), after the build:
 #   cmake --install build/tools --config Release --prefix <folder>
-install(TARGETS satdisc satasset satsym janus RUNTIME DESTINATION bin)
+install(TARGETS satdisc satasset satsym janus satpack RUNTIME DESTINATION bin)

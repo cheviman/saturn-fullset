@@ -18,6 +18,10 @@
  *
  * 3. This notice may not be removed or altered from any source distribution. */
 
+/* Altered for saturn-fullset (#34), from sdk/janus/tools/bcl/rle.c, which make built as a program of its own:
+ * its main and the file helpers it read (shared.c) are gone, and the compressor is bcl_rle_compress, declared in
+ * bcl_encode.h, so satpack (tools/pack/satpack.c) calls it on the three platforms. The compressor is unchanged. */
+
 /* Note: This code is based on the code found in "codrle2.c" and "dcodrle2.c" by
  *       David Bourgin, as described in "Introduction to the losslessy
  *       compression schemes", 1994. The main differences from David's
@@ -31,69 +35,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#include "shared.h"
 
-#define PROGNAME "bcl_rle"
 
-static int _rle_compress(const void *in, void *out, size_t in_size);
 
-int
-main(int argc, char *argv[])
-{
-    if (argc != 3) {
-        print_usage(PROGNAME);
-
-        return 0;
-    }
-
-    const char * const in_filename = argv[1];
-    const char * const out_filename = argv[2];
-
-    input_file_t input_file;
-
-    if ((input_file_open(in_filename, &input_file)) != 0) {
-        print_errno(PROGNAME);
-
-        return 1;
-    }
-
-    /* Allocate a buffer of equal to twice the size since we don't know how
-     * big the out file size will be */
-    void *out_buffer;
-
-    /* According to the original sources, the output buffer must be 0.4%
-     * larger plus 1 byte */
-    size_t out_size = (size_t)floor(1.004f * (float)input_file.buffer_len) + 1;
-
-    if ((out_buffer = malloc(out_size)) == NULL) {
-        print_errno(PROGNAME);
-
-        return 1;
-    }
-
-    const uint32_t out_file_size =
-      _rle_compress(input_file.buffer, out_buffer, input_file.buffer_len);
-
-    (void)printf("%zu -> %"PRIu32"\n", input_file.buffer_len, out_file_size);
-
-    if (out_file_size == 0) {
-        fprintf(stderr, "Error: %s: RLE compression failed\n", PROGNAME);
-
-        return 1;
-    }
-
-    if ((output_file_write(out_filename, out_buffer, out_file_size)) != 0) {
-        print_errno(PROGNAME);
-
-        return 1;
-    }
-
-    input_file_close(&input_file);
-
-    free(out_buffer);
-
-    return 0;
-}
 
 static void
 _rle_rep_write(uint8_t *out, uint32_t *outpos, uint8_t marker, uint8_t symbol, uint32_t count)
@@ -145,8 +89,8 @@ _rle_nonrep_write(uint8_t *out, uint32_t *outpos, uint8_t marker, uint8_t symbol
     *outpos = idx;
 }
 
-static int
-_rle_compress(const void *in, void *out, size_t in_size)
+int
+bcl_rle_compress(const void *in, void *out, size_t in_size)
 {
     uint8_t byte1, byte2, marker;
     uint32_t inpos;
