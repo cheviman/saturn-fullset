@@ -2581,6 +2581,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     (BIOS 1.00a (U) and 1.01 (J)): 37 frames of 40 (600, 1200, 2000 and 3000) the same pixel for pixel, the other
     three without video in both builds, and the ten 1200-frame traces byte for byte. Linux (WSL) the same: the tests,
     Virtua Cop's frame 2000 (352x240), Touring Car's 2000 (704x448) and Rally's trace. macOS not run.
+
 - **The native SMPC's commands are the SMPC manual's: their times in microseconds at the clock in force, INTBACK's
   status in about 300 us, RESD set at power on, and OREG10's bit 4 a fixed 1** (28-11-2026, #276). Every command of
   ST-169-R1 was checked for its OREG31, SF, effect and time (`emu/tests/smpc/commands.cpp`, each case naming its
@@ -2717,6 +2718,54 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   before's picture; Virtua Fighter 2 (2700, 3600) is it only without the IST reset of the latched request too. The
   ten pictures are the same scenes a few frames apart (an attract demo, a character select turning, a rally car's
   dust), each healthy on both sides. Not run on macOS.
+
+- **The native SCSP's slots, timers and MIDI follow ST-077-R2** (28-11-2026, #277). Checked part by part against the
+  manual, and where they parted, the manual's rule:
+  - **Decay 1 hands over to decay 2 when the level's top 5 bits match DL** (p. 43), not when they reach it: a decay
+    1 that LPSLNK starts already past DL goes on to 3FFH and stays in decay 1 (p. 45, Figure 4.17). The console's
+    envelope runs (#202) start decay 1 at 000H, where the two readings agree.
+  - **The ALFO waves start at 0 (-0 dB)** and the sawtooth climbs (p. 78, Table 4.22, read from the PDF's drawing):
+    the three were upside down, starting at FFH. **The PLFO square spans 7FH-80H** like the other waves (Table
+    4.23): it stopped a quarter short. **The LFO's output is 8 bits** (ALFO[7:0], PLFO[7:0], p. 78), and the
+    triangle's top is 7FH (it reached 80H positive).
+  - **LFOF counts whole samples a step**: each of Table 4.21's 32 frequencies is 44,100 / 256 / j Hz for a whole j
+    (1, 2, 3, 4, 6 ... 1020), so the LFO steps through its 256 positions one every j samples. The rounded 10.10 step
+    it had put LFOF 02H at 0.210 Hz against the table's 0.23. //? The circuit isn't described, only the table.
+  - **LFORE holds the LFO at its start** while it is 1 and lets it run from there (p. 77); before, it left the count
+    where it was, stepped it back a fraction each sample and skipped the rest of $12. **The LFO runs whatever ALFOS
+    and PLFOS are, and while the slot is off** (only LFORE stops it, p. 76-77). **The noise wave (ALFOWS or PLFOWS 3)
+    is the slot's noise oscillator**, which LFORE and LFOF don't reach (p. 37, Figure 4.9), the same one SSCTL 01B
+    plays; it was a table the LFO's rate and reset walked. //? Whether a key on restarts the LFO isn't in the manual.
+  - **FM reads the stack generation Table 4.16 names** (p. 65): MDXSL/MDYSL 1CH-3BH the modulator's latest output,
+    the rest the one before. The generation bit was dropped and every read took the older one. Which sample "latest"
+    is on the chip for a modulator just before the carrier is #290. **The FM shift keeps 10 valid address bits**:
+    past 1K words it goes back to 0 (p. 68), as the C remainder (sign kept; //? the bit form isn't given).
+  - **SSCTL 10B is a slot whose data is 0** (p. 37, Table 4.12): its envelope runs and it ends like any slot; before,
+    the slot was skipped whole. **SBCTL inverts the memory's data only** (p. 36, "source wave form data"), not the
+    noise nor the zeros (//? the manual names only the memory's).
+  - **MIDI-OUT sends from its 4-byte FIFO at 31.25 Kbps** (p. 89-92): MOEMP is 0 until the bytes are out, MOFULL 1
+    with four in, and SCIPD/MCIPD bit 9 is raised when the FIFO becomes empty and cancelled when MOBUF is written
+    (p. 98, Table 4.38). A written byte used to be out at once. //? Ten bits a byte is MIDI's framing, not the
+    manual's. MIDI-IN stays empty: the Saturn has no connector (p. 89).
+  - **Only a write that reaches TIMx's byte sets the timer's count** (p. 94); a byte written to TxCTL alone reloaded
+    it.
+  - Kept, and checked as they are: KRS on every rate (the console's release measurement applied to decay 1, decay 2
+    and the attack), EGHOLD, LPSLNK's three cases, ALFOS's and PLFOS's depths (Table 4.24: the PLFO's at FNS 0
+    match the table's downward deviation, //? its "±" can't hold both ways for a linear step), the sources and
+    SBCTL, TL's bits (Table 4.18), DISDL/DIPAN and EFSDL/EFPAN (Tables 4.27-4.31), the timers' rates and periods,
+    the interrupt bits, SCIRE/MCIRE, bit 5, SCILV's levels and the SCU's Sound Request.
+  - Left as issues: the timers count from the count after the TIMx write and bit 10 comes once a segment, both
+    waiting for the 68000 at sample grain (#289); which sample FM's "latest" reads (#290); write-only bits read back
+    what was written, where p. 35 says 0 (#291). #174 (interpolation) and #221 stay their own.
+  - Measured: `emu/tests/scsp/slots.cpp` (40 cases) and `timers.cpp` (10), each naming its page, pass on Windows and
+    Linux (WSL), with the rest of the emulator's ctest (19 of 19). The controls: 39 rules reverted one at a time in
+    the source, and each time the cases checking that rule fail (three first passed and were made to fail: the
+    PCM8B control now flips the sign bit, as the 16-bit stack hid an unsigned read; TL's drops bit 7; the timer's
+    first request is held to the one late count #289 names). The SDK's sound tests (`sound_pcm`, `sound_stream`,
+    `sound_console`) and `scsp_envelope` pass before and after. The ten test games (frames 900 to 3600 every 900,
+    `--jobs 1`): 36 of 40 the same picture, pixel for pixel, the other 4 with no video on either side (Daytona USA,
+    Touring Car and Virtua Fighter 2 at 900, Sonic 3D Blast at 1800, as before); the audio is not part of that
+    comparison.
 
 ## Hardware on the bench
 
