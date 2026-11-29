@@ -2532,6 +2532,9 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     again by #117's rule, 2.07 (1.94 measured, the console 1.93; 2.05 gave 1.91); colour RAM's now measures 2.03, the
     console's. The sweep measures 8.69 against 9.15 (it was 0.99): a miss costs its fill past a hit, and the hit's
     1.48 is #227's.
+  - The ten test games against the native before (frames 900 to 3600 every 900): 16 the same picture, 20 different,
+    4 with no picture on either side, none on one side only; the 20 are the same attract or demo at another moment
+    (fade levels, demo positions, Touring Car's clock 12:00 against 12:01), none with missing or broken graphics.
 - **A cached access's contention with the instruction fetch: a rule tried and left out of the native, the console's
   spacings first** (29-11-2026, #227, dead hypothesis for now). The SH7604 hardware manual gives the facts, not the
   rule: the cache answers one access a cycle (8.4.1, figure 8.3, pp. 216-217), an instruction fetch is a longword
