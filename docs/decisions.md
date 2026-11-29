@@ -2532,6 +2532,28 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     again by #117's rule, 2.07 (1.94 measured, the console 1.93; 2.05 gave 1.91); colour RAM's now measures 2.03, the
     console's. The sweep measures 8.69 against 9.15 (it was 0.99): a miss costs its fill past a hit, and the hit's
     1.48 is #227's.
+- **A cached access meets the instruction fetch three instructions on: one cycle in the native, the console's
+  spacings pending** (29-11-2026, #227). The SH7604 hardware manual gives the facts and not the rule: the cache answers
+  one access a cycle, pipelined with the CPU (8.4.1, figure 8.3, pp. 216-217); an instruction fetch is always a
+  longword (BBRA's note, 6.2.3, p. 113); five stages, fetch to write-back (1.1, p. 2; figure 5.7, p. 101); the
+  tables' states grow when instruction fetch and data access contend (pp. 32 and 41). The
+  native's rule (sh2.cpp, CACHE_CONTENTION_*): a fetch that starts a longword in sequence and hits the cache, three
+  instructions after one whose data access went through the cache (hit or miss, read or write of the cache area with
+  CE set, the data or address array, a purge), costs a cycle; a branch target's fetch costs nothing. A sketch of the
+  pipeline with stalls that move the later stages (not committed) gave 1.38 or 1.63 on the same kernel depending on
+  details the manual doesn't give, so the simple rule is kept and the console decides with the spacings disc.
+  - bus_timing (native): `HWRAM_CACHED_RL` 1.48, the console's (0.97 before), and the sweep 9.15 (8.69 before) with
+    the line fill calibrated again from it: 7.13 past the state (the sweep's load meets a fetch, so its 9.15 is
+    state, contention and fill). Both leave the known list; the native before #227 fails both, the control. Low work
+    RAM's spaced write calibrated again by #117's rule, 2.03 (1.94 measured, the console 1.93). `--control flat`
+    still fails every case the console doesn't give 1.00.
+  - `sdk/tests/cache_timing` (new): 8 cached loads or stores each followed by 0 to 3 NOPs, and 8 loads of the data
+    array. The native: loads 1.48, 1.99, 1.49, 1.98; stores 3.73, 3.16, 2.57, 3.07; data array loads 1.50, 2.00,
+    1.50, 2.00. The native before #227: loads 0.97-0.98, data array 1.00, stores 3.59, 2.73, 2.07, 2.07. The console's
+    run is pending (the issue's comment says what to run and read); its figures go in `cache_timing.py`'s CONSOLE.
+  - `mic3d_dual` (be84574's disc, the console's): 16,783 us master alone, 14,026 us split, 3,573 us the slave,
+    against the console's 17,077, 14,066 and 3,675: short by 1.7%, 0.3% and 2.8% (10-11% with #116 alone); the
+    hashes stay the console's, the stale disc's too.
 - **The 68000's address error frame stacks the full 32-bit access address; the native core and the
   differential's oracle both do now** (28-11-2026, #222). M68000UM (Motorola 1993, as Freescale serves it): the
   bus error frame saves "the address being accessed by the aborted bus cycle" (6.3.9.1, p.6-16) as two words,
