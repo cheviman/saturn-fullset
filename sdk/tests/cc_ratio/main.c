@@ -11,7 +11,7 @@
  *                  the white balance and, in the top left corner, page + 1 white squares. Colour RAM mode 2, so
  *                  every top image and strip is an exact 8-bit value. CC_RATIO_CONTROL leaves every colour
  *                  calculation off: its patches show the top image whole, and cc_ratio.py checks that.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      29-11-2026
  *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
@@ -60,6 +60,23 @@
 #define CRAM_MODE_RGB888 2
 #define CRAM_LONG(entry) ((volatile uint32_t *)VDP2_CRAM_ADDR((entry) * 2))
 #define RGB888_GREY(g) (((uint32_t)(g) << 16) | ((uint32_t)(g) << 8) | (uint32_t)(g))
+// CC_RATIO_CRAM_MODE 1 is a bisection build, not a measurement: the same scene in colour RAM mode 1 (RGB 5 bits
+// each, 2048 colours, a word each, 3.4, p. 42), every grey cut to its 5 bits. The console drew the mode 2 disc
+// with every VDP2 screen striped and NBG0's and NBG1's patches missing, and drew the tiles sample (mode 1) and
+// planes_0 (mode 0) as the native does (photos 29-11-2026): this build tells mode 2 from the rest of the scene.
+#ifndef CC_RATIO_CRAM_MODE
+#define CC_RATIO_CRAM_MODE CRAM_MODE_RGB888
+#endif
+#define CRAM_MODE_RGB555_2048 1
+#define RGB555_SHIFT 3
+#define RGB555_GREY(g) ((uint16_t)((((g) >> RGB555_SHIFT) << 10) | (((g) >> RGB555_SHIFT) << 5) | ((g) >> RGB555_SHIFT)))
+#if CC_RATIO_CRAM_MODE == CRAM_MODE_RGB888
+#define CRAM_GREY_SET(entry, g) (*CRAM_LONG(entry) = RGB888_GREY(g))
+#elif CC_RATIO_CRAM_MODE == CRAM_MODE_RGB555_2048
+#define CRAM_GREY_SET(entry, g) (*(volatile uint16_t *)VDP2_CRAM_ADDR(entry) = RGB555_GREY(g))
+#else
+#error "CC_RATIO_CRAM_MODE: 2 (the sweep) or 1 (the bisection build)"
+#endif
 #define PALETTE_WORDS 16
 // The sweep NBGs' palette (32: entries 512 to 527), code 1 row A's top, code 2 row B's. NBG3's items (strips,
 // greys, marker squares) one colour each, ITEMS_A_PALETTE a palette from palette 33 on (codes 1 to 15). The
@@ -184,7 +201,7 @@ _item_pnd(uint32_t item)
 static void
 _item_colour_set(uint32_t item, uint8_t grey)
 {
-	*CRAM_LONG(_item_entry(item)) = RGB888_GREY(grey);
+	CRAM_GREY_SET(_item_entry(item), grey);
 }
 
 // Fills a box of NBG3's page, in cells, with an item.
@@ -237,13 +254,13 @@ _vdp2_set(void)
 	vdp2_vram_control_set(&vram_ctl);
 
 	// The colours that don't change with the page: the tops, the sprite strips, the greys.
-	vdp2_cram_mode_set(CRAM_MODE_RGB888);
+	vdp2_cram_mode_set(CC_RATIO_CRAM_MODE);
 	for (uint32_t row = 0; row < CC_RATIO_ROWS; row++) {
 		const uint8_t top = _tops[row];
 		const uint8_t second = _second(row);
 
-		*CRAM_LONG((NBG_PALETTE * PALETTE_WORDS) + _top_codes[row]) = RGB888_GREY(top);
-		*CRAM_LONG(_sweep_dots[row]) = RGB888_GREY(top);
+		CRAM_GREY_SET((NBG_PALETTE * PALETTE_WORDS) + _top_codes[row], top);
+		CRAM_GREY_SET(_sweep_dots[row], top);
 		for (uint32_t col = 0; col < CC_RATIO_SPRITES; col++) {
 			const uint8_t n = _sprite_ratios[col];
 
