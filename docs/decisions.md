@@ -2320,7 +2320,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - VDP2 VRAM with the display on is not a constant: 238.75 a read in bank B0 (whose cycle pattern gives the CPU
     no slot, so it waits for a blanking) and 105.87 in bank B1, where the text screen reads two slots; the writes
     were absorbed by the buffer (-8.07 and 5.62, a run's noise). The native charges the display-off figures, a
-    lower bound, until the cycle patterns are modelled (#228).
+    lower bound, until the cycle patterns are modelled (#228). (29-11-2026, #228: no bank of the disc has a CPU
+    timing, both reads wait for a blanking, and -8.07 is the beam's, not noise: the #228 decision below.)
   - The model (sh2.cpp's _busWaitAdd, system_bus.cpp's table):
     - A read charges its figure less the state. A write charges S less the state, and holds the bus B cycles from
       its start: an access before then waits. S is the spaced figure, except where the native, measuring as the
@@ -2604,6 +2605,47 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `fix16_vec3_sqr_length` keeps its range (a length under 181), now documented. With `sdk/tests/mic3d/scene.h`'s
   camera looking at the origin again (223.6 away), the 26 mic3d commands of the SDK README pass on the native
   emulator; libyaul's code with that target fails `mic3d_f1` (50 failed checks), the control.
+- **The CPU's access to VDP2 VRAM with the display on waits for a CPU timing of its bank, or for a blanking**
+  (29-11-2026, #228). ST-058-R2 3.3: while the screen is displayed the VDP2 reads VRAM in a cycle of 8 timings (4 in
+  hi-res), the cycle pattern registers giving each bank's timings their access (p. 31), and the CPU's access "only in
+  [the selected] timing", a read holding the CPU meanwhile, a write not while it fits in the buffer (pp. 35-36). The
+  native (`SystemBus::slotWait`, `_vdp2VramOpen`): with the display off or in the V blank nothing is added; in a
+  displayed line the access waits for its bank's next CPU timing (Vdp2::_readPatternsCycle's, #130), taken at once
+  if the request falls in one, or, with none, for the CPU's window at the line's end; writes through a 2-word
+  buffer (p. 36's "two word"), each word written when the bank lets it, the CPU held only when the buffer is full,
+  a read waiting for the buffer to empty.
+  - **The console's figures are one behaviour, not two.** sdk/tests/bus_timing 0.1.0 leaves no bank a CPU timing
+    (the registers: CYCA0-CYCB0 all 0xF, CYCB1 0xFFF7 0xFFF3, NBG3's character and pattern name reads in T3 and T7),
+    so #117's reading of B1's 105.87 as "two slots" is dead: B0 (238.75) and B1 (105.87) both wait for a blanking,
+    and differ by where the beam stands as each N and 2N run starts and ends (each run is under two fields; the
+    figure is their difference). -8.07 is not a run's noise: the N run filled the buffer and waited for the V blank,
+    the 2N run went inside it. 5.62: both runs inside a V blank.
+  - **Fitted**: `VDP2_CPU_HBLANK_WINDOW`, 265 cycles at the end of each displayed line (the native's HBLANK is the
+    last 342). Disc 0.1.0 run on the native with the window from 250 to 340 cycles by 10 and 0 to 2 V blank lines
+    closed at either end (90 runs), then 255 to 275 by 1: only 260 to 271 with the whole V blank open give the
+    four (238.9, -8.2, 106.0, 5.60); every other setting misses a read by more than 1% (1.1% to 79%). 265 is the
+    middle.
+    The buffer's depth can't be told from these runs (2 and 4 words gave the same figures), nor a timing's length
+    (4 cycles, a dot, `//?`): no case had a CPU timing.
+  - **The figure moves by steps with the beam**: moving the native's beam origin by 100 cycles at a time moved the
+    write figure by 0.69-0.72 and the B1 read by 1.36-1.37, by whole steps. So `bus_timing.py` gives these four
+    cases a line each way (1708 cycles over the 2048 accesses, 0.83) on top of the 1%.
+  - Measured (Windows, MSVC, BIOS 1.00a (U)): bus_timing.py 0.2.0 passes, ON_RL 238.95 (console 238.75), ON_WL -8.23
+    (-8.07), B1_RL 105.95 (105.87), B1_WL 5.61 (5.62); the new case, B0 with every timing the CPU's (CYCB0 0xEEEE
+    0xEEEE), 41.00 and 5.61, the display-off figures (40.97 and 5.57), which is what the manual makes it: the
+    console's run of disc 0.2.0 is open on #228. The control, the native before (94cdeaa), fails ON_RL (40.97),
+    ON_WL (5.61) and B1_RL (41.00); `--control flat` is still caught. emu/'s tests 17 of 17 on Windows and on Linux
+    (WSL).
+  - **The ten test games** (frames 900 to 3600 every 900, against 94cdeaa): 20 of the 40 the same picture, 16
+    different, 4 with no video on either side (Daytona USA, Touring Car and Virtua Fighter 2 at 900, Sonic 3D
+    Blast at 1800, as before). A counter of the accesses that waited (a build of the same tree with a counter,
+    not committed) explains each one: every changed frame comes after waits (Sonic 3D Blast's intro movie, 3.8
+    million waited writes by 3600, is behind where it was; X-Men at 3600 caught in the wipe from its title to the
+    demo, which plays at 3640 and 3700; X-Men vs. Street Fighter's intro at another moment), and the frames with
+    no wait before them are kept (Virtua Fighter 2's three with video; X-Men at 900). Some games wait and keep
+    their frames (Touring Car, 1,355 waits during the boot; Virtua Cop, 17,795 waited reads by 3600): their loops
+    have the time. Every game shows its picture at 3600. Not run on macOS; not measured: speed, the SCU's DMA and
+    the VDP1 against these accesses, the other SH-2 held by them (#230), bus_timing.py on Linux.
 
 ## Hardware on the bench
 
