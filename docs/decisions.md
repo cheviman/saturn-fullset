@@ -3243,8 +3243,13 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     files, the three control files and the disc's A.BIN byte for byte the Windows ones.
   - Two files come out bigger packed than as they are (MAP8 32 to 42 bytes, TIL4 96 to 96 with the header): both
     read in one sector either way, so the build packs what it is given and doesn't choose.
-  - Not run: macOS; the console (the format's verdict is the measuring half's column); `FS_LOAD_READ_FAILED`,
-    `FS_LOAD_NO_MEMORY` and `FS_LOAD_OTHER_FORMAT`, which no control reaches.
+  - **The console** (US Model 2, SAROO firmware 0.9, 29-11-2026, the disc `L-34 fs_load 3f135eed`, the ISO built by
+    the check above; read from a photo of its screen): `files 12 failures 0`, every control's status the
+    emulator's, and every file `FS_LOAD_OK` with no failed check. A.BIN's row showed its status but not its bits'
+    `00` in the photo; the failure count, which counts any file with a bit set, is 0.
+  - Not run: macOS; `FS_LOAD_READ_FAILED`, `FS_LOAD_NO_MEMORY` and `FS_LOAD_OTHER_FORMAT`, which no control
+    reaches. A real drive (#324): the SAROO reads about 7 times faster than a 2x drive, so the console's run says
+    `fs_load` is right there, not what a load costs.
 
 ## Hardware on the bench
 
