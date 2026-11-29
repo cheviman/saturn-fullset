@@ -31,11 +31,15 @@
 #include <picotls.h>
 
 #include "include/sl_def.h"
+#include "sgl_layout.h"
 
 void _sgl_preload(void);
 
-/* Janus's heap (kernel/mm/internal.c) */
-extern void __mm_init(void);
+/* Janus's heap (kernel/mm/internal.c), ending where SGL's system area starts (system.md, "The memory map": the
+ * heap runs to __heap_end, the system area's start), not at the end of work RAM, where the master's stack and its
+ * thread-local block are. A function of its own, not a link symbol for __mm_init's end: with the end a symbol,
+ * every Janus program's tlsf_pool_create grew by 0x18 bytes, the pool's size no longer a constant (#269). */
+extern void __mm_init_heap_end(void *end);
 
 /* crti.o's and crtn.o's, with crtbegin.o's and crtend.o's parts between (sgl-main.specs, as janus-main.specs) */
 extern void _init(void);
@@ -58,7 +62,7 @@ _sgl_preload(void)
 	_init_tls(tls);
 	_set_tls(tls);
 
-	__mm_init();
+	__mm_init_heap_end((void *)SGL_SYSTEM_START);
 
 	/* As __sys_init: _fini to atexit before _init, so exit runs the static objects' destructors before _fini's
 	 * .dtors (kernel/sys/init.c, #48) */

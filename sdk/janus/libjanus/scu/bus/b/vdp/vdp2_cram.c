@@ -5,7 +5,6 @@
  * Israel Jacquez <mrkotfw@gmail.com>
  */
 
-#include <stdbool.h>
 #include <cpu/dmac.h>
 
 #include <vdp2/cram.h>
@@ -13,14 +12,19 @@
 #include "vdp-internal.h"
 
 void
-__vdp2_cram_init(bool clear)
+__vdp2_cram_init(void)
 {
     vdp2_cram_mode_set(1);
 
-    /* __vdp_init_kept leaves it as it is (vdp_init.c, #269) */
-    if (clear) {
-        cpu_dmac_memset(0, (void *)VDP2_CRAM(0x0000), 0x00000000, VDP2_CRAM_SIZE);
-    }
+    cpu_dmac_memset(0, (void *)VDP2_CRAM(0x0000), 0x00000000, VDP2_CRAM_SIZE);
+}
+
+/* __vdp2_cram_init without the clear, color RAM left as it is (__vdp_init_kept, vdp_init.c, #269). Its lines again rather than
+ * a call from __vdp2_cram_init, which changed the code of every Janus program (#269's A.BIN control). */
+void
+__vdp2_cram_kept_init(void)
+{
+    vdp2_cram_mode_set(1);
 }
 
 vdp2_cram_mode_t
