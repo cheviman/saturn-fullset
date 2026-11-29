@@ -5,8 +5,10 @@ Description:  Full ISO 9660 names on a disc (#248) on the native emulator: build
               (long_names, with ISO9660_FULL_NAMES, and the control long_names_level1, in Level 1), runs each with
               --sci-out and checks the lines the program prints: the primary volume's records of the data folder
               with the file each points at, the names SaturnRingLib's sample opens through GFS found there, and
-              fopen of every file by its name in the build's folder.
-Version:      0.1.0
+              fopen of every file by its name in the build's folder. Built here, each disc runs twice: its image,
+              and its disc folder (<name>.cd, #70), which the emulator masters in memory, with --full-names for
+              long_names; control: long_names's folder without it is refused, as satdisc refuses it in Level 1.
+Version:      0.2.0
 Created:      29-11-2026
 Modified:     29-11-2026
 Author:       Sebastian Toyos
@@ -46,6 +48,12 @@ PRIMARY = {
 	"long_names_level1": {"CLOUDS.bin": "CLOUDS.BIN", "GROUND.bin": "GROUND.BIN", "TILE.bin": "TILE.BIN",
 		"testgrass.aseprite": "TESTGRAS.ASE", "overworld_tileset_grass.aseprite": "OVERWORL.ASE"},
 }
+
+# The discs mastered with full names (saturn_add_disc's ISO9660_FULL_NAMES): their folders run with --full-names.
+FULL_NAMES = {"long_names"}
+# What the headless says of long_names's folder in Level 1: satdisc's refusal (testgrass.aseprite and
+# testgrass2.aseprite are one name there).
+LEVEL1_REFUSAL = "are both TESTGRAS.ASE;1 in ISO 9660 Level 1"
 
 # The names the sample's code opens through GFS (src/main.cxx, 796552f), and the file each must be.
 GFS_NAMES = {"GROUND.BIN": "GROUND.bin", "CLOUDS.BIN": "CLOUDS.bin"}
@@ -93,6 +101,7 @@ def main():
 	base.mkdir(parents=True, exist_ok=True)
 	try:
 		discs = {}
+		folders = {}
 		if args.discs:
 			dirs = Path(args.discs).resolve()
 			for disc in PRIMARY:
@@ -133,34 +142,53 @@ def main():
 					print(f"FAIL: {p} was not built")
 					return 1
 				discs[disc] = p
+				folder = base / "build" / f"{disc}.cd"
+				if not (folder / "IP.BIN").is_file():
+					print(f"FAIL: {folder} is not a disc folder")
+					return 1
+				folders[disc] = folder
 
 		failed = False
-		for disc, cue in discs.items():
-			out_file = base / f"{disc}-sci-out.txt"
-			cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file)]
+		# Each disc's image, then its folder (#70) as the emulator masters it, in the disc's names.
+		runs = [(disc, disc, cue, []) for disc, cue in discs.items()]
+		runs += [(f"{disc} folder", disc, folder, ["--full-names"] if disc in FULL_NAMES else [])
+			for disc, folder in folders.items()]
+		if "long_names" in folders:
+			# The control: the full names folder in Level 1 is refused, naming the two files.
+			cmd = [str(run.path), str(folders["long_names"]), str(FRAMES), run.bios]
+			r = subprocess.run(cmd, capture_output=True, text=True)
+			if r.returncode == 0 or LEVEL1_REFUSAL not in r.stdout + r.stderr:
+				print(f"FAIL long_names folder without --full-names: exit {r.returncode}, want satdisc's refusal "
+					f"({LEVEL1_REFUSAL})\n{(r.stdout + r.stderr)[-2048:]}")
+				failed = True
+			else:
+				print(f"PASS long_names folder without --full-names: refused ({LEVEL1_REFUSAL})")
+		for label, disc, cue, extra in runs:
+			out_file = base / f"{label.replace(' ', '-')}-sci-out.txt"
+			cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file)] + extra
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode != 0 or not out_file.is_file():
-				print(f"FAIL {disc}: exit {r.returncode}\n{r.stderr[-4096:]}")
+				print(f"FAIL {label}: exit {r.returncode}\n{r.stderr[-4096:]}")
 				failed = True
 				continue
 			try:
 				lines = parse_sci_out(out_file)
 			except ValueError as e:
-				print(f"FAIL {disc}: {e}")
+				print(f"FAIL {label}: {e}")
 				failed = True
 				continue
 			text = bytes(b for (_, cpu, _, b) in lines if cpu == "master").decode("ascii", errors="replace")
 			got = sorted(l for l in text.split("\n") if l)
 			want = expected_lines(disc)
 			if got != want:
-				print(f"FAIL {disc}:")
+				print(f"FAIL {label}:")
 				for l in sorted(set(want) - set(got)):
 					print(f"     missing: {l}")
 				for l in sorted(set(got) - set(want)):
 					print(f"     extra:   {l}")
 				failed = True
 			else:
-				print(f"PASS {disc}: {len(got)} lines")
+				print(f"PASS {label}: {len(got)} lines")
 
 		if failed:
 			return 1

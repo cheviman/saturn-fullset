@@ -3,10 +3,11 @@
  *    Description:  The bus timing disc (#117): measures what each area's access costs the master SH-2, how the
  *                  slave's accesses slow it, and what the BIOS left in the bus state controllers; writes the ticks
  *                  to VDP2 VRAM for sdk/tests/bus_timing.py, shows the figures on the screen, and prints them
- *                  through stdout.
- *    Version:      0.1.0
+ *                  through stdout. Since 0.2.0 (#228) it also measures VDP2 VRAM with the display on and a cycle
+ *                  pattern that gives the CPU every timing of the bank.
+ *    Version:      0.2.0
  *    Created:      27-11-2026
- *    Modified:     27-11-2026
+ *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -25,7 +26,7 @@
 // AT() takes numbers only, as it stringifies them: a computed row goes through the escape's own format, the row
 // its first argument.
 #define ROW_AT			"\x1b[%lu;1H"
-#define VERSION			"bus_timing 0.1.0 (#117)"
+#define VERSION			"bus_timing 0.2.0 (#117 #228)"
 
 // 480 fields is 8 s at 60 Hz, long enough to read a page.
 #define PAGE_FIELDS		480
@@ -43,6 +44,9 @@
 
 // The last word of a 128 KB VDP2 VRAM bank: the back color's plane base.
 #define BT_BACK_COLOR_OFF	(128 * 1024 - 2)
+
+// #228: every timing of a bank the CPU's, access command 1110 in each of T0-T7 (ST-058-R2 p. 40, Table 3.5).
+#define BT_CYCP_ALL_CPU		0xEEEEEEEEUL
 
 // ---------- The kernels ----------
 
@@ -171,6 +175,7 @@ _area_addr(uint8_t area)
 		return (volatile void *)BT_ADDR_VDP1_FB;
 	case BT_AREA_VDP2_VRAM:
 	case BT_AREA_VDP2_VRAM_ON:
+	case BT_AREA_VDP2_VRAM_CPU:
 		return (volatile void *)BT_ADDR_VDP2_VRAM;
 	case BT_AREA_VDP2_VRAM_B1:
 		return (volatile void *)BT_ADDR_VDP2_VRAM_B1;
@@ -353,6 +358,25 @@ _display_wait(bool on)
 	}
 }
 
+// The display-on cases: they wait for the VDP2 by the cycle patterns and the beam (#228).
+static bool
+_display_on_area(uint8_t area)
+{
+	return area == BT_AREA_VDP2_VRAM_ON || area == BT_AREA_VDP2_VRAM_B1 || area == BT_AREA_VDP2_VRAM_CPU;
+}
+
+// B0's cycle pattern registers, written at the next VBLANK as the display register is: wait until they are.
+static void
+_cycp_b0_wait(uint32_t raw)
+{
+	vdp2_vram_cycp_bank_t bank;
+
+	bank.raw = raw;
+	vdp2_vram_cycp_bank_set(VDP2_VRAM_BANK_B0, &bank);
+	vdp2_sync();
+	vdp2_sync_wait();
+}
+
 // ---------- The run ----------
 
 static void
@@ -383,7 +407,7 @@ _run(void)
 			_measure_pair(_cases[k].kernel, _cases[k].area, _ticks[k]);
 			cpu_cache_enable();
 			cpu_cache_purge();
-		} else if (_cases[k].area != BT_AREA_VDP2_VRAM_ON && _cases[k].area != BT_AREA_VDP2_VRAM_B1) {
+		} else if (!_display_on_area(_cases[k].area)) {
 			_measure_pair(_cases[k].kernel, _cases[k].area, _ticks[k]);
 		}
 	}
@@ -400,6 +424,16 @@ _run(void)
 			_measure_pair(_cases[k].kernel, _cases[k].area, _ticks[k]);
 		}
 	}
+
+	// Display on, B0 giving the CPU every timing (#228): last, so the cases above keep their beam positions.
+	const uint32_t b0 = vdp2_vram_cycp_bank_get(VDP2_VRAM_BANK_B0)->raw;
+	_cycp_b0_wait(BT_CYCP_ALL_CPU);
+	for (uint32_t k = 0; k < BT_CASE_COUNT; k++) {
+		if (_cases[k].area == BT_AREA_VDP2_VRAM_CPU) {
+			_measure_pair(_cases[k].kernel, _cases[k].area, _ticks[k]);
+		}
+	}
+	_cycp_b0_wait(b0);
 }
 
 // ---------- Figures ----------
@@ -651,6 +685,17 @@ _page_others(void)
 
 		idx = _find(BT_AREA_VDP2_VRAM_B1, BT_K_WRITE_L);
 		dbgio_printf(ROW_AT "%-10s  %c", (unsigned long)row, "VDP2 B1", 'W');
+		_print_fig(idx);
+		row++;
+
+		// #228: B0 with every timing the CPU's, display on.
+		idx = _find(BT_AREA_VDP2_VRAM_CPU, BT_K_READ_L);
+		dbgio_printf(ROW_AT "%-10s  %c", (unsigned long)row, "VDP2 cpu", 'R');
+		_print_fig(idx);
+		row++;
+
+		idx = _find(BT_AREA_VDP2_VRAM_CPU, BT_K_WRITE_L);
+		dbgio_printf(ROW_AT "%-10s  %c", (unsigned long)row, "VDP2 cpu", 'W');
 		_print_fig(idx);
 		row++;
 	}

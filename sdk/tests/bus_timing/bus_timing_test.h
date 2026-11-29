@@ -3,9 +3,9 @@
  *    Description:  The bus timing disc (#117): what it measures, the kernels' states by the SH7604 manual, the areas,
  *                  the cases and where it leaves the ticks. The one source for main.c, loops.sx and
  *                  sdk/tests/bus_timing.py, which reads it.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      27-11-2026
- *    Modified:     27-11-2026
+ *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The question (#117): what an SH-2's access to each area costs, which the manuals don't give whole. The SH7604
@@ -62,8 +62,9 @@
 #define BT_AREA_VDP1_FB		5	// 0x25CBF000: the end of the frame buffer VDP1 isn't drawing
 #define BT_AREA_VDP2_VRAM	6	// 0x25E5F000: bank B0's end, which no screen reads; display off
 #define BT_AREA_VDP2_VRAM_ON	7	// the same, display on
-#define BT_AREA_VDP2_VRAM_B1	8	// 0x25E7B000: bank B1, whose cycles the text screen reads (NBG3, T0 and T4), below
-					// its font (0x7C000); display on
+#define BT_AREA_VDP2_VRAM_B1	8	// 0x25E7B000: bank B1, whose cycles the text screen reads (NBG3's character data in
+					// T3 and pattern names in T7, CYCB1 0xFFF7 0xFFF3), below its font (0x7C000); display
+					// on. No bank gives the CPU a timing (access command 0xE): the others are all 0xF.
 #define BT_AREA_VDP2_CRAM	9	// 0x25F00400: colour RAM's palette 32, which no screen uses
 #define BT_AREA_SOUND_RAM	10	// 0x25A7F000: the end of sound RAM; the 68000 off (SMPC SNDOFF)
 #define BT_AREA_BIOS_ROM	11	// 0x20000100: read only
@@ -74,7 +75,12 @@
 // The NOPs kernel run with the cache off (CCR's CE cleared, SH7604 manual 8.2.1): its fetches go to high work RAM,
 // where it is, so the figure is a NOP's cost with its fetch on the bus. main.c turns the cache on and purges it after.
 #define BT_AREA_CACHE_OFF	16
-#define BT_AREAS		17
+// #228: bank B0's end again, display on, with B0's cycle pattern registers giving the CPU every timing (CYCB0L and
+// CYCB0U 0xEEEE, access command 1110: ST-058-R2 p. 40, Table 3.5); B0 holds nothing a screen reads. By the manual
+// (pp. 35-36) the VDP2 then lets the CPU in at once, so the figure should be the display-off one. Measured last,
+// after the other display-on cases, so that their beam positions stay as on the console's first run (27-11-2026).
+#define BT_AREA_VDP2_VRAM_CPU	17
+#define BT_AREAS		18
 
 #define BT_ADDR_LWRAM		0x202F0000UL
 #define BT_ADDR_VDP1_VRAM	0x25C7F000UL
@@ -155,7 +161,9 @@
 	X(SMPC_RB,		BT_AREA_SMPC,		BT_K_READ_B) \
 	X(SCU_RL,		BT_AREA_SCU,		BT_K_READ_L) \
 	X(VDP1_REG_RW,		BT_AREA_VDP1_REG,	BT_K_READ_W) \
-	X(VDP2_REG_RW,		BT_AREA_VDP2_REG,	BT_K_READ_W)
+	X(VDP2_REG_RW,		BT_AREA_VDP2_REG,	BT_K_READ_W) \
+	X(VDP2_VRAM_CPU_RL,	BT_AREA_VDP2_VRAM_CPU,	BT_K_READ_L) \
+	X(VDP2_VRAM_CPU_WL,	BT_AREA_VDP2_VRAM_CPU,	BT_K_WRITE_L)
 
 #ifndef __ASSEMBLER__
 #define BT_ENUM(name, area, kernel)	BT_CASE_##name,

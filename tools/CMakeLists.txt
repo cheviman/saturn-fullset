@@ -2,9 +2,9 @@
 # Description:  The host tools the SDK's build runs on the PC: satdisc (the disc image and its cue),
 #               satasset (a source asset into C), satsym (a program's symbol table for its crash
 #               screen) and janus (the SDK's command line).
-# Version:      0.3.1
+# Version:      0.3.2
 # Created:      17-11-2026
-# Modified:     21-11-2026
+# Modified:     29-11-2026
 # Author:       Sebastian Toyos
 
 # Built with the PC's own compiler, apart from the Saturn build (CMake takes one toolchain per
@@ -34,6 +34,14 @@ if(MSVC)
 else()
 	target_compile_options(stb_image PRIVATE -w)
 endif()
+# cJSON (MIT, tools/third_party/cjson, the copy sdk/tests/cjson's submodule holds at v1.7.15-48-gc859b25) is
+# the JSON reader of satasset's glTF models (#141), a third party's code as stb_image is: built the same way.
+add_library(cjson OBJECT third_party/cjson/cJSON.c)
+if(MSVC)
+	target_compile_options(cjson PRIVATE /W0 /utf-8)
+else()
+	target_compile_options(cjson PRIVATE -w)
+endif()
 
 if(MSVC)
 	add_compile_options(/W4 /utf-8)
@@ -42,15 +50,16 @@ else()
 	add_compile_options(-Wall -Wextra -pedantic)
 endif()
 
-add_executable(satdisc disc/satdisc.c)
+# The image's builder is its own file (#70): emu/ compiles it too, to boot a disc folder as the image satdisc writes.
+add_executable(satdisc disc/satdisc.c disc/satdisc_iso.c)
 
 # satasset converts a source asset into what a program compiles in (#33); model.c its 3D models (#85),
 # pcm.c its sounds (#84), chars.c the characters file of a font and po.c a game's strings (#38).
-add_executable(satasset asset/satasset.c asset/model.c asset/pcm.c asset/chars.c asset/po.c asset/song.c
-	asset/song_build.c asset/smf.c asset/sf2.c $<TARGET_OBJECTS:stb_image>)
+add_executable(satasset asset/satasset.c asset/model.c asset/gltf.c asset/pcm.c asset/chars.c asset/po.c
+	asset/song.c asset/song_build.c asset/smf.c asset/sf2.c $<TARGET_OBJECTS:stb_image> $<TARGET_OBJECTS:cjson>)
 # The song format (#107) writes the image Janus's driver reads, so it reads the layout from the headers the driver and
 # libjanus read (scsp/song.h, scsp/sound.h): numbers only, the same for the host's compiler.
-target_include_directories(satasset PRIVATE third_party/stb "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/janus/libjanus/scu/bus/b/scsp")
+target_include_directories(satasset PRIVATE third_party/stb third_party/cjson "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/janus/libjanus/scu/bus/b/scsp")
 if(NOT WIN32)
 	# stb_image calls pow(): libm on Linux, part of libSystem on macOS (where -lm still links).
 	target_link_libraries(satasset PRIVATE m)

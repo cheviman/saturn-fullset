@@ -4,9 +4,9 @@
 #               a reference PNG (its pixels of alpha 0 left undecided, #120) and/or named regions, in 5 bits a
 #               channel. The emulator only runs the disc and writes the frame, the dump and the input steps; the
 #               check is here once, so htmlsaturn's frame.mjs and the native saturn_headless are judged alike.
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      22-11-2026
-# Modified:     22-11-2026
+# Modified:     29-11-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -406,7 +406,7 @@ def check_disc(run, cue, expected_path, out_png=None, scale=None, input_path=Non
 
 def main():
 	parser = argparse.ArgumentParser(description="Run a disc on an emulator and check its frame against expected.json.")
-	parser.add_argument("cue", help="the disc image (.cue)")
+	parser.add_argument("cue", help="the disc: its image (.cue), or on the native a disc folder (<name>.cd, #70)")
 	parser.add_argument("expected", help="expected.json")
 	parser.add_argument("out_png", nargs="?", help="where the frame goes (default: <disc>.f<frames>.png beside the disc)")
 	add_emulator_args(parser)

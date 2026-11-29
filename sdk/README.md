@@ -13,7 +13,7 @@ come on top of this (the SDK milestone's issues).
 | `cmake/` | the toolchain file, libjanus's build in CMake, and `saturn_add_disc` |
 | `samples/` | the samples, each one with the `expected*.json` its frame is checked against |
 | `template/` | what `janus new` copies into a new project (`.in` files get the project's name, title and Janus's folder) |
-| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`saturn_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/`, `sprite_types/` and `modes/` its fades and windows, its scroll planes, its rotation planes, its sprites over planes and its display modes; `mm/`, `smpc/`, `vdp2/`, `sprite_vram/` and `plane_banks/` build parts of Janus on the PC and check them |
+| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`saturn_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/`, `sprite_types/` and `modes/` its fades and windows, its scroll planes, its rotation planes, its sprites over planes and its display modes; `cc_ratio/` a colour calculation ratio sweep for the console (#169); `mm/`, `smpc/`, `vdp2/`, `sprite_vram/` and `plane_banks/` build parts of Janus on the PC and check them |
 
 ## From nothing to a disc
 
@@ -39,6 +39,13 @@ come on top of this (the SDK milestone's issues).
 
    ```
    py sdk/tests/framecheck.py build/sdk/samples/hello/hello.cue sdk/samples/hello/expected.json
+   ```
+
+   The native emulator also boots the disc folder the build writes before the image (`hello.cd`, which holds
+   its IP.BIN), so the loop is change, build, run, with no image step (#70):
+
+   ```
+   py sdk/tests/framecheck.py build/sdk/samples/hello/hello.cd sdk/samples/hello/expected.json --emulator native
    ```
 
    The timing sample is one disc checked twice, as an NTSC and as a PAL console, by the BIOS it boots:
@@ -412,16 +419,22 @@ come on top of this (the SDK milestone's issues).
    reads the times step by step and prints the hashes a console's photo of the disc's first page is compared
    with; the disc also shows them, and the times, on four pages for a console. `mic3d_dual_stale`, the control,
    builds libmic3d's `slave.c` into the program without the slave's purge of its job: on a console its two
-   lists must differ; the emulators emulate no data cache (#116), so there it reads as known. On the console
-   (28-11-2026) `mic3d_dual` gave lists equal in 32 of 32, the native's hashes (37700DFE, 3CFD5AAC), the split
-   faster in 32 of 32, 17,077 us alone against 14,066 us split with the slave at 3,675 us (1.21); the native's
-   times are about 19% shorter. `mic3d_dual_stale` on the console gave lists equal in 0 of 32 (hashes
-   32D4AE93, 324F82F0), as a control must:
+   lists must differ, and `dual.py --stale` fails when every step's lists are equal (an emulator whose cache
+   holds no data: htmlsaturn's caches instruction fetches only). On the console (28-11-2026) `mic3d_dual` gave
+   lists equal in 32 of 32, the native's hashes (37700DFE, 3CFD5AAC), the split faster in 32 of 32, 17,077 us
+   alone against 14,066 us split with the slave at 3,675 us (1.21). `mic3d_dual_stale` on the console gave lists
+   equal in 0 of 32 (hashes 32D4AE93, 324F82F0), as a control must. Since the native's cache holds data (#116)
+   it gives both discs' console hashes, built at be84574 (before libmic3d's #136, #137 and #142 changed the
+   lists), which `--console` checks; its times for that `mic3d_dual` are 15,177 us alone, 12,690 us split and
+   3,296 us the slave, about 10% short of the console's (19% before #116; the rest is #227's, a cached access's
+   cost):
 
    ```
    py sdk/tests/mic3d/split.py build/sdk
    py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual.cue
    py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_stale.cue --stale
+   py sdk/tests/mic3d/dual.py <be84574's build>/sdk/tests/mic3d/mic3d_dual.cue --console
+   py sdk/tests/mic3d/dual.py <be84574's build>/sdk/tests/mic3d/mic3d_dual_stale.cue --stale --console
    ```
 
    `tests/chipcheck.py` holds what both scripts share: the `scene.h` reader, the frame check's run, the
@@ -449,6 +462,16 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/model/model.py build/sdk/tests/model/model_house_textured.cue --obj sdk/tests/model/house_textured.obj --control srca_moved --out build/sdk/tests/model/srca_moved
    py sdk/tests/model/model.py build/sdk/tests/model/model_house_textured.cue --obj sdk/tests/model/house_textured.obj --control flip_toggled --out build/sdk/tests/model/flip_toggled
    py sdk/tests/model/model.py build/sdk/tests/model/model_house_textured.cue --obj sdk/tests/model/house_textured.obj --control texel_changed --out build/sdk/tests/model/texel_changed
+   ```
+
+   The glTF disc (#141) draws `tests/model/house_tri.glb`, the house in triangles as a glTF 2.0 model
+   (`house_gltf.py` writes it, and `house_tri.gltf` with `house_tri.bin`, from `house_tri.obj`), converted
+   by the same mesh format. `model.py --gltf` reads it with a glTF reader of its own (the GLB container,
+   the buffer views and accessors, the node's matrix), never satasset's, and checks it as the OBJ discs:
+
+   ```
+   py sdk/tests/model/model.py build/sdk/tests/model/model_house_gltf.cue --gltf sdk/tests/model/house_tri.glb
+   py sdk/tests/model/model.py build/sdk/tests/model/model_house_gltf.cue --gltf sdk/tests/model/house_tri.glb --control vertex_moved --out build/sdk/tests/model/gltf_vertex_moved
    ```
 
 ## Installing, and a project of your own
@@ -487,6 +510,15 @@ the 2D layer, ours; each built from its own `build-files.mk`) go in by name, `LI
 cd mygame
 <folder>/bin/janus add tga
 ```
+
+liblayer2d is the middle layer a program draws its sprites and planes with (#15): sprites and shapes as
+a VDP1 list, their VRAM and types over the planes, scroll and rotation planes with their banks and cycle
+patterns worked out, per-line effects, fades, windows and text, in every display mode; its tests are
+listed above. libsgl, the SGL face (#18), stands beside it on Janus's raw VDP1 and VDP2 rather than on its
+setters: SGL hands its own copy of the VDP2's registers over whole at each V-blank-in after `slSynch`, so a
+program sets those registers through one face or the other ([`janus/libsgl/README.md`](janus/libsgl/README.md)).
+What the layer lacks against the hardware has its issue: the MSB shadow (#307), the gradation
+calculation (#308) and colour RAM mode 2 (#309).
 
 A program includes `<janus.h>`. `saturn_add_disc` does what libjanus's make files do: it compiles
 with libjanus's flags and specs, links with its crt0 and linker script, makes the IP.BIN from its
@@ -752,6 +784,26 @@ output; and every run also checks the check, with real runs given the wrong expe
 python3 sdk/tests/cdda.py build/sdk
 ```
 
+### The CD block's registers, asked of the console
+
+[`tests/cr_latches`](tests/cr_latches) asks the console's own CD block how its CR1-CR4 and its address decode behave
+(#234): the native keeps what the host writes there apart from what it reads (#232, from Mednafen and SAROO's FPGA, not
+from the console), and SAROO's notes say the block decodes A5-A2, not A1-A0. With SAROO in the slot the disc first
+hands the A-bus back to the console's block as SAROO's firmware does (SAROO's control register with its enable bit
+cleared, then the SMPC's CDON); with no SAROO it leaves the block as it is, and the screen's second line says which
+path it took. Then three rows, each value on the screen: CR1 after the host wrote 0x1234 to it ("2 sets" or "1 set");
+#232's race, Get Hardware Info's CR1-CR3, a periodic report, CR4 ("answer" or "reject"); and the decode, word reads
+at 0x2589001A, 0x2589001E and 0x25890026, a longword read at 0x25890018 and two misaligned writes at 0x25890027 and
+0x25890025, each with CR1-CR4, HIRQ and its address errors after it. The disc judges nothing: its back screen is grey
+when done, and the console's answers go to #234. Built as a project (its CMakeLists.txt says how);
+`tests/cr_latches.py` builds it, runs it and prints the rows. Its control is the emulator before 1fd8da5, one set of
+latches, where rows 1 and 2 come out "1 set" and "reject". With `--keep <folder>` the disc stays in `<folder>/build`,
+for the console's SAROO.
+
+```
+python3 sdk/tests/cr_latches.py build/sdk
+```
+
 ### The sound on a console
 
 [`tests/sound_console`](tests/sound_console) is one disc that plays everything above, part by part, for a console
@@ -811,6 +863,26 @@ python3 sdk/tests/framecheck.py build/sdk/tests/sh2_exceptions/sh2_exceptions.cu
 python3 sdk/tests/framecheck.py build/sdk/tests/sh2_exceptions/sh2_exceptions_control.cue sdk/tests/sh2_exceptions/expected.json
 ```
 
+### The colour calculation ratio, on the console
+
+[`tests/cc_ratio`](tests/cc_ratio) is a disc for the console (#169): which blend the VDP2 makes of each ratio
+register value. ST-058-R2's ratio table (pp. 243-244) reads n as top : second = (31 - n) : (n + 1) in 32nds; the
+native, as htmlsaturn and titan.c, as an 8-bit alpha of 255 - 8n with ratio 0 opaque. The two sit about 8 levels
+apart on every patch. The disc sweeps 0, 1, 15, 16, 30 and 31 on NBG0 to NBG2 (three ratios a page, two pages of
+600 frames, page + 1 white squares in the top left corner) and on the sprite (ratio registers 0 to 5), each patch
+the top image over the back screen in two rows, white over black and black over white, in colour RAM mode 2 so
+every top image is an exact 8-bit grey. NBG3 draws beside each patch, with no colour calculation, a strip of what
+each reading predicts: the manual's on the left, the native's on the right (`cc_ratio.h` lists the numbers), and a
+row of greys for the white balance. `cc_ratio.py` runs it on an emulator at a frame of each page and lists every
+patch against the readings; it judges no patch, and fails when a strip, a grey, the back screen or a page isn't
+what the program wrote. The control, `cc_ratio_control`, leaves every colour calculation off, and its patches must
+be the top image; on the native its sprite patches of row A fail (#316: palette sprites in mode 2 lose 3 bits):
+
+```
+py sdk/tests/cc_ratio/cc_ratio.py build/sdk/tests/cc_ratio/cc_ratio.cue
+py sdk/tests/cc_ratio/cc_ratio.py build/sdk/tests/cc_ratio/cc_ratio_control.cue --control
+```
+
 ### Each SH-2's cache, and what the other CPU writes
 
 An SH-2's cache doesn't see what the other CPU writes (SH7604 hardware manual p.219), so a CPU that reads what the
@@ -823,9 +895,10 @@ again after the case's step: none (the old value: the control that the cache hel
 cache-through partition, its cache off (the new value), and an area 8 bytes into the line before X's, 16 bytes long,
 purged with libyaul's count (one line, so the old value; kept in the disc as the control) and with Janus's (two
 lines, the new value). The disc shows each case against the console on the screen, green when every case is as the
-console must give, red when one is not, yellow when the rest are open. The emulators cache instruction fetches only
-(#116), so on them the cases that need the cache to hold the line are open and the two counts show the same: the
-difference shows on the console. On the console (SAROO, 28-11-2026) the two counts gave what they must, libyaul's
+console must give, red when one is not, yellow when the rest are open. htmlsaturn caches instruction fetches only,
+so there the cases that need the cache to hold the line are open and the two counts show the same; the native's
+cache holds data since #116 and gives every case the console gives, OFF_NEXT's old value included (a CCR write
+lands one instruction late there too). On the console (SAROO, 28-11-2026) the two counts gave what they must, libyaul's
 the old value and Janus's the new, and the control failed its four cases; the cache-off case gave the old value
 there, where the disc wants the new one (#242): it read X on the instruction right after the write that cleared CE.
 A write to an on-chip register is reported done before it lands, and a read of the same register waits for it
@@ -867,12 +940,29 @@ colour RAM, sound RAM, the BIOS ROM and four chips' registers, the master alone 
 them on three pages with the BSC the BIOS leaves. Built as a project (its CMakeLists.txt says how). The check,
 `tests/bus_timing.py`, runs its disc on the native and compares every figure with the console's (in the script, from
 the pages' photos) within 1% and a tick each way, the pairs of both CPUs within 5%; what the native doesn't model yet
-is printed as known, with its issue. `--control flat` expects every access to cost 1.00, as the native did before
-#117, and must fail every case the console doesn't give 1.00:
+is printed as known, with its issue. VDP2 VRAM with the display on (#228) waits for the beam, so those figures take a
+line each way besides; disc 0.2.0 adds bank B0 with every cycle pattern timing the CPU's, checked against the
+display-off figure until the console's run gives its own. `--control flat` expects every access to cost 1.00, as the
+native did before #117, and must fail every case the console doesn't give 1.00; `--emulator` with the native before
+#228 must fail the two display-on reads:
 
 ```
 python3 sdk/tests/bus_timing.py build/sdk
 python3 sdk/tests/bus_timing.py build/sdk --control flat
+```
+
+What a load or a store that hits the cache costs at different spacings (#227): [`tests/cache_timing`](tests/cache_timing)
+times kernels of 8 longword loads or stores on a cached line, each followed by 0 to 3 NOPs, and 8 loads from the data
+array, the master alone, with bus_timing's method, and shows each case's figure and ticks on one page. The SH7604
+manual says an access's states grow when it contends with an instruction fetch (table 2.12's note, p.32) and gives no
+rule; the console's figures are what the native's rule is to be built from (the native charges a hit its 1 state
+until then). Built as a project; `tests/cache_timing.py` builds it from the SDK's build, runs it and compares each
+case with the console's figure (in the script), printing a case with none yet as pending; `--keep <folder>` leaves
+`cache_timing.cue` in `<folder>/build` for the console, and `--control flat` expects every access to cost 1.00:
+
+```
+python3 sdk/tests/cache_timing.py build/sdk
+python3 sdk/tests/cache_timing.py build/sdk --control flat
 ```
 
 A field's length in master SH-2 cycles, for the console (#197): [`tests/field_length`](tests/field_length) sums the
@@ -1015,8 +1105,10 @@ holds, and `FILES` puts files there; any name goes: satdisc gives the BIOS's ISO
 and keeps the names as they are in a Joliet tree, which is where `fopen` looks, so a program opens
 `"<folder>/<path>"` exactly as the build's folder names it (case included). `ISO9660_FULL_NAMES` gives the BIOS's
 tree full ISO 9660 names instead of 8.3 ones (up to 31 characters with the '.', as SaturnRingLib's discs have
-them, #248): what a program that reads that tree itself (GFS) sees; `fopen` still finds the Joliet names. What the
-console makes of them isn't measured yet (`docs/decisions.md`). Read only: a mode that writes
+them, #248): what a program that reads that tree itself (GFS) sees; `fopen` still finds the Joliet names. On the
+console (SAROO) such a disc boots and shows what the native shows; the console's own drive is pending (#324,
+`docs/decisions.md`). The disc folder (`<name>.cd`) doesn't say which names the build chose, so the native emulator
+boots one built with `ISO9660_FULL_NAMES` with `--full-names`. Read only: a mode that writes
 (`"w"`, `"a"`, `"r+"`) gives `NULL` with `errno` `EROFS`; a missing file `ENOENT`, a folder `EISDIR`, a file in
 the middle of a path `ENOTDIR`, and a ninth file open at once `EMFILE` (`FILE_OPEN_MAX`, `libc/sys/file.c`). The
 check, [`tests/file`](tests/file): the program opens and reads files of [`tests/file/data`](tests/file/data) (lower
@@ -1032,7 +1124,8 @@ The check of full names, [`tests/long_names`](tests/long_names): a disc with `IS
 of SaturnRingLib's sample "VDP2 - RBG0 Rotation Parameters" by its names, whose program lists the folder through
 the primary volume with libjanus's `cdfs_filelist` (each record with the file it points at), finds there the names
 the sample opens through GFS and opens every file with `fopen`; the control is the same program on a Level 1 disc,
-where the long names are the 8.3 ones (#248):
+where the long names are the 8.3 ones (#248). Each disc runs as its image and as its disc folder (`--full-names` for
+the full names one), and that folder without `--full-names` must be refused, as satdisc refuses it in Level 1:
 
 ```
 python3 sdk/tests/long_names.py build/sdk

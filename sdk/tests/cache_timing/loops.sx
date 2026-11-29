@@ -1,0 +1,83 @@
+/**
+ *    Name:         loops.sx
+ *    Description:  The cache timing disc's kernels (#227): DT, 8 loads or stores each followed by 0 to 3 NOPs, BF/S
+ *                  and its slot, whose states with no contention come from the SH7604 manual, so what an access adds
+ *                  is what is left.
+ *    Version:      0.1.0
+ *    Created:      29-11-2026
+ *    Modified:     29-11-2026
+ *    Author:       Sebastian Toyos
+ */
+
+#include "cache_timing_test.h"
+
+/* Each is void f(uint32_t iterations, volatile void *addr): the count in R4 (at least 1), the address in R5. Each
+ * starts on a cache line (.align 4: 16 bytes) so its loop is the same lines on every run, as bus_timing's. */
+
+	.text
+
+	.macro	KERNEL_BEGIN name
+	.align	4
+	.global	_\name
+_\name:
+1:	dt	r4
+	.endm
+
+	.macro	KERNEL_END
+	bf/s	1b
+	nop
+	rts
+	nop
+	.endm
+
+	.macro	GAP n
+	.rept	\n
+	nop
+	.endr
+	.endm
+
+	.macro	LOADS gap
+	.irp	reg, r0, r1, r2, r3, r0, r1, r2, r3
+	mov.l	@r5,\reg
+	GAP	\gap
+	.endr
+	.endm
+
+	.macro	STORES gap
+	.rept	CT_ACCESSES
+	mov.l	r0,@r5
+	GAP	\gap
+	.endr
+	.endm
+
+	KERNEL_BEGIN ct_kernel_load_g0
+	LOADS	0
+	KERNEL_END
+
+	KERNEL_BEGIN ct_kernel_load_g1
+	LOADS	1
+	KERNEL_END
+
+	KERNEL_BEGIN ct_kernel_load_g2
+	LOADS	2
+	KERNEL_END
+
+	KERNEL_BEGIN ct_kernel_load_g3
+	LOADS	3
+	KERNEL_END
+
+	KERNEL_BEGIN ct_kernel_store_g0
+	STORES	0
+	KERNEL_END
+
+	KERNEL_BEGIN ct_kernel_store_g1
+	STORES	1
+	KERNEL_END
+
+	KERNEL_BEGIN ct_kernel_store_g2
+	STORES	2
+	KERNEL_END
+
+	KERNEL_BEGIN ct_kernel_store_g3
+	STORES	3
+	KERNEL_END
