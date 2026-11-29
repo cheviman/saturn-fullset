@@ -416,7 +416,9 @@ come on top of this (the SDK milestone's issues).
    (28-11-2026) `mic3d_dual` gave lists equal in 32 of 32, the native's hashes (37700DFE, 3CFD5AAC), the split
    faster in 32 of 32, 17,077 us alone against 14,066 us split with the slave at 3,675 us (1.21); the native's
    times are about 19% shorter. `mic3d_dual_stale` on the console gave lists equal in 0 of 32 (hashes
-   32D4AE93, 324F82F0), as a control must:
+   32D4AE93, 324F82F0), as a control must. After #136, #137 and #142 (29-11-2026) the native and the console
+   both give 7AE2063A and 4B9F85C8, equal in 32 of 32, 18,246 us alone against 16,006 us split with the slave
+   at 4,534 us on the console (1.13; the native 1.19, its times about 17% to 20% shorter):
 
    ```
    py sdk/tests/mic3d/split.py build/sdk
@@ -449,6 +451,16 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/model/model.py build/sdk/tests/model/model_house_textured.cue --obj sdk/tests/model/house_textured.obj --control srca_moved --out build/sdk/tests/model/srca_moved
    py sdk/tests/model/model.py build/sdk/tests/model/model_house_textured.cue --obj sdk/tests/model/house_textured.obj --control flip_toggled --out build/sdk/tests/model/flip_toggled
    py sdk/tests/model/model.py build/sdk/tests/model/model_house_textured.cue --obj sdk/tests/model/house_textured.obj --control texel_changed --out build/sdk/tests/model/texel_changed
+   ```
+
+   The glTF disc (#141) draws `tests/model/house_tri.glb`, the house in triangles as a glTF 2.0 model
+   (`house_gltf.py` writes it, and `house_tri.gltf` with `house_tri.bin`, from `house_tri.obj`), converted
+   by the same mesh format. `model.py --gltf` reads it with a glTF reader of its own (the GLB container,
+   the buffer views and accessors, the node's matrix), never satasset's, and checks it as the OBJ discs:
+
+   ```
+   py sdk/tests/model/model.py build/sdk/tests/model/model_house_gltf.cue --gltf sdk/tests/model/house_tri.glb
+   py sdk/tests/model/model.py build/sdk/tests/model/model_house_gltf.cue --gltf sdk/tests/model/house_tri.glb --control vertex_moved --out build/sdk/tests/model/gltf_vertex_moved
    ```
 
 ## Installing, and a project of your own

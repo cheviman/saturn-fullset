@@ -9,10 +9,11 @@
 #               #140's disc model_house_textured draws house_textured.obj the same way, and this script
 #               checks its textured faces too: the character each face's picture gives (CMDSRCA and CMDSIZE
 #               against satasset's own reference), the words in VDP1 VRAM, and a region of the character's
-#               colour inside the face.
-# Version:      0.2.0
+#               colour inside the face. #141's disc model_house_gltf draws house_tri.glb, a glTF 2.0 model
+#               of the same house in triangles, and --gltf reads it with this script's own glTF reader.
+# Version:      0.3.0
 # Created:      21-11-2026
-# Modified:     22-11-2026
+# Modified:     29-11-2026
 # Author:       Sebastian Toyos
 #
 #               The reference is this script's own: it reads the source files (house.obj, house.mtl,
@@ -24,6 +25,7 @@ import argparse
 import json
 import math
 import pathlib
+import struct
 import sys
 
 _HERE = pathlib.Path(__file__).resolve().parent
@@ -208,6 +210,104 @@ def read_model(obj_path):
 	return points, faces, characters
 
 
+# glTF 2.0 (Khronos specification): the GLB container's magic and chunk types (4.4), the float component type
+# of POSITION (5.1), and mode 4, triangles, a primitive's default (5.24).
+GLB_MAGIC = b"glTF"
+GLB_HEADER = 12
+GLB_CHUNK_HEADER = 8
+GLB_CHUNK_JSON = 0x4E4F534A
+GLB_CHUNK_BIN = 0x004E4942
+GLTF_FLOAT = 5126
+GLTF_INDEX_FORMATS = {5121: "<B", 5123: "<H", 5125: "<I"}
+GLTF_TRIANGLES = 4
+
+
+def _mat_mul(a, b):
+	"""4x4 product a * b, row-major lists of rows."""
+	return [[sum(a[i][k] * b[k][j] for k in range(4)) for j in range(4)] for i in range(4)]
+
+
+def _node_matrix(node):
+	"""A node's local matrix, row-major: its column-major "matrix", or T * R * S."""
+	if "matrix" in node:
+		m = node["matrix"]
+		return [[m[c * 4 + r] for c in range(4)] for r in range(4)]
+	tx, ty, tz = node.get("translation", (0.0, 0.0, 0.0))
+	x, y, z, w = node.get("rotation", (0.0, 0.0, 0.0, 1.0))
+	sx, sy, sz = node.get("scale", (1.0, 1.0, 1.0))
+	r = [[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+		[2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+		[2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]]
+	return [[r[0][0] * sx, r[0][1] * sy, r[0][2] * sz, tx], [r[1][0] * sx, r[1][1] * sy, r[1][2] * sz, ty],
+		[r[2][0] * sx, r[2][1] * sy, r[2][2] * sz, tz], [0.0, 0.0, 0.0, 1.0]]
+
+
+def read_gltf_model(path):
+	"""A glTF 2.0 model (.glb, or .gltf with its .bin beside it), read independently of satasset (#141): the
+	points (every vertex of every primitive of the default scene, its POSITION turned by its node's world
+	matrix), and the faces, a triangle each with its third corner repeated as satasset gives a triangle, in
+	CMDCOLR the material's baseColorFactor as an OBJ's Kd (no material: white). No characters: satasset refuses
+	a textured glTF material."""
+	path = pathlib.Path(path)
+	data = path.read_bytes()
+	binary = None
+	if data[:4] == GLB_MAGIC:
+		at = GLB_HEADER
+		length, kind = struct.unpack_from("<II", data, at)
+		doc = json.loads(data[at + GLB_CHUNK_HEADER:at + GLB_CHUNK_HEADER + length].decode("utf-8"))
+		at += GLB_CHUNK_HEADER + length
+		if at < len(data):
+			length, kind = struct.unpack_from("<II", data, at)
+			if kind == GLB_CHUNK_BIN:
+				binary = data[at + GLB_CHUNK_HEADER:at + GLB_CHUNK_HEADER + length]
+	else:
+		doc = json.loads(data.decode("utf-8"))
+	buffers = [(path.parent / b["uri"]).read_bytes() if "uri" in b else binary for b in doc["buffers"]]
+
+	def read(accessor_index, fmt, size):
+		a = doc["accessors"][accessor_index]
+		view = doc["bufferViews"][a["bufferView"]]
+		stride = view.get("byteStride", size)
+		base = view.get("byteOffset", 0) + a.get("byteOffset", 0)
+		buf = buffers[view["buffer"]]
+		return [struct.unpack_from(fmt, buf, base + i * stride) for i in range(a["count"])]
+
+	points, faces = [], []
+
+	def walk(node_index, parent):
+		node = doc["nodes"][node_index]
+		world = _mat_mul(parent, _node_matrix(node))
+		if "mesh" in node:
+			for prim in doc["meshes"][node["mesh"]]["primitives"]:
+				if prim.get("mode", GLTF_TRIANGLES) != GLTF_TRIANGLES:
+					raise ValueError("%s: a primitive of mode %d" % (path, prim["mode"]))
+				first = len(points)
+				for (x, y, z) in read(prim["attributes"]["POSITION"], "<3f", 12):
+					points.append(tuple(world[r][0] * x + world[r][1] * y + world[r][2] * z + world[r][3]
+						for r in range(3)))
+				count = len(points) - first
+				if "indices" in prim:
+					a = doc["accessors"][prim["indices"]]
+					fmt = GLTF_INDEX_FORMATS[a["componentType"]]
+					indices = [i[0] for i in read(prim["indices"], fmt, struct.calcsize(fmt))]
+				else:
+					indices = list(range(count))
+				material = doc["materials"][prim["material"]] if "material" in prim else None
+				kd = (tuple(material.get("pbrMetallicRoughness", {}).get("baseColorFactor", (1.0, 1.0, 1.0))[:3])
+					if material is not None else None)
+				for i in range(0, len(indices), 3):
+					tri = [first + j for j in indices[i:i + 3]]
+					faces.append({"indices": tri + [tri[2]], "colr": _color_word(kd), "textured": TEXTURED_NONE,
+						"ctrl": CMDCTRL_POLYGON, "pmod": CMDPMOD_POLYGON, "texture_slot": 0})
+		for child in node.get("children", []):
+			walk(child, world)
+
+	identity = [[1.0 if r == c else 0.0 for c in range(4)] for r in range(4)]
+	for n in doc["scenes"][doc.get("scene", 0)]["nodes"]:
+		walk(n, identity)
+	return points, faces, []
+
+
 def scene_of(view, points, faces, characters):
 	"""projection.project's scene (its docstring) from view.h's values and the model: one mesh "house", its
 	points, the turn about Y and the translation, and a polygon a face, named "face N" in the OBJ's order,
@@ -381,13 +481,19 @@ def main(argv):
 	parser.add_argument("--control",
 		choices=tuple(mic3d.CONTROLS) + ("srca_moved", "flip_toggled", "texel_changed"),
 		help="put a fault in the dumped list; the check must fail and name the table")
-	parser.add_argument("--obj", help="house.obj or house_textured.obj (default: beside this script)")
+	which = parser.add_mutually_exclusive_group()
+	which.add_argument("--obj", help="house.obj or house_textured.obj (default: beside this script)")
+	which.add_argument("--gltf", help="a glTF 2.0 model, house_tri.glb or house_tri.gltf (#141), read with this "
+		"script's own reader")
 	parser.add_argument("--view", help="view.h (default: beside this script)")
 	args = parser.parse_args(argv)
 
 	here = pathlib.Path(__file__).resolve().parent
 	view = chipcheck.read_scene(str(pathlib.Path(args.view) if args.view else here / "view.h"))
-	points, faces, characters = read_model(pathlib.Path(args.obj) if args.obj else here / "house.obj")
+	if args.gltf:
+		points, faces, characters = read_gltf_model(pathlib.Path(args.gltf))
+	else:
+		points, faces, characters = read_model(pathlib.Path(args.obj) if args.obj else here / "house.obj")
 	try:
 		proj = projection.project(scene_of(view, points, faces, characters))
 	except projection.Undecidable as e:

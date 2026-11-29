@@ -8,6 +8,8 @@ out/
 !sdk/tests/builtin_assets/*.o
 *.elf
 *.bin
+# except the glTF test model's buffer, a source file (#141)
+!sdk/tests/model/house_tri.bin
 *.iso
 *.cue
 
