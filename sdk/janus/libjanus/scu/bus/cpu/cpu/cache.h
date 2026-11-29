@@ -65,7 +65,26 @@ __BEGIN_DECLS
 #define __uncached          __section(".uncached")
 
 /// @brief Specify function to be uncached.
-#define __uncached_function __section(".uncached.function")
+///
+/// @details The function runs from its cache-through address (A31-A29 = 001,
+/// SH7604 hardware manual table 8.2, p.216: janus.x places `.uncached` there),
+/// so its instruction fetches load no line, and only if every call reaches
+/// that copy: the section alone kept no code there, LTO inlined the function
+/// into cached callers and dropped the out-of-line copy (#244, sh2_cache's
+/// slave). `noinline` keeps the calls; `noclone` keeps IPA from making a
+/// specialised copy (constprop, ISRA, a split `.part`) that the calls could
+/// reach instead; `no_icf` keeps identical code folding from merging it with
+/// a cached twin, or the cached twin with it.
+#if defined(__clang__)
+/* clangd parses Janus with clang, which never builds it (janus-clangd.h) and
+ * has neither noclone nor no_icf: they would only be warnings in the editor. */
+#define __uncached_function                                                    \
+    __attribute__ ((__noinline__)) __section(".uncached.function")
+#else
+#define __uncached_function                                                    \
+    __attribute__ ((__noinline__, __noclone__, __no_icf__))                     \
+    __section(".uncached.function")
+#endif
 
 /// @brief Cache mode.
 typedef enum cpu_cache_mode {

@@ -3,16 +3,19 @@
 #               scene.h's scene_frames, and mic3d.py checks the command list each leaves in VDP1 VRAM, and
 #               its frame, against its own projection of scene.h. The lit discs (#110) light the scene, one
 #               for each row of scene.h's scene_light_cases. The near discs (#112) add a floor cut by the near
-#               plane, one for each row of scene_near_cases. The gst_wait discs (#113) are gst_put_wait's
-#               test, gst_wait.c, before any gst_put and after one. The pool discs (#144) light the scene with
+#               plane, one for each row of scene_near_cases, the last (#142) a floor in front past the VDP1's
+#               coordinates. The gst_wait discs (#113) are gst_put_wait's test, gst_wait.c, before any
+#               gst_put and after one. The pool discs (#144) light the scene with
 #               a pool of Gouraud tables one short of what it needs, exactly what it needs, and (#148) with no
-#               light_gst_set call at all, one for each row of scene_pool_cases. Every disc of main.c has a split
+#               light_gst_set call at all, one for each row of scene_pool_cases. The field of view discs (#137) draw
+#               the scene at other angles than 90 degrees, one for each row of scene_fov_cases. Every disc of
+#               main.c has a split
 #               twin (#115), which draws the same with each mesh's points split between the master and the
 #               slave; dual.c draws dual.h's grids both ways and measures them, and mic3d_dual_stale is its
 #               control.
-# Version:      0.6.0
+# Version:      0.7.1
 # Created:      21-11-2026
-# Modified:     27-11-2026
+# Modified:     28-11-2026
 # Author:       Sebastian Toyos
 
 # MIC3D_FRAME_INDEX picks the row of scene_frames the disc holds; mic3d.py --frame-index takes the same.
@@ -36,10 +39,10 @@ foreach(_case IN ITEMS 0 1 2 3 4)
 	target_compile_definitions(mic3d_light${_case} PRIVATE MIC3D_LIGHT_CASE=${_case})
 endforeach()
 
-# MIC3D_NEAR_CASE picks the row of scene_near_cases (#112): the scene and the near floor at the row's z,
-# lit by the row's light case or by none; mic3d.py --near-case takes the same. The frame is scene.h's
+# MIC3D_NEAR_CASE picks the row of scene_near_cases (#112): the scene and the near floor at the row's z and
+# (#142) x, lit by the row's light case or by none; mic3d.py --near-case takes the same. The frame is scene.h's
 # SCENE_NEAR_FRAME_INDEX.
-foreach(_case IN ITEMS 0 1 2 3 4 5)
+foreach(_case IN ITEMS 0 1 2 3 4 5 6)
 	saturn_add_disc(mic3d_near${_case}
 		SOURCES main.c
 		LIBRARIES mic3d
@@ -71,12 +74,23 @@ foreach(_case IN ITEMS 0 1 2)
 	target_compile_definitions(mic3d_pool${_case} PRIVATE MIC3D_POOL_CASE=${_case})
 endforeach()
 
+# MIC3D_FOV_CASE picks the row of scene_fov_cases (#137): the scene drawn with the row's field of view and far
+# level; mic3d.py --fov-case takes the same. The frame is scene.h's SCENE_FOV_FRAME_INDEX.
+foreach(_case IN ITEMS 0 1 2)
+	saturn_add_disc(mic3d_fov${_case}
+		SOURCES main.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D"
+	)
+	target_compile_definitions(mic3d_fov${_case} PRIVATE MIC3D_FOV_CASE=${_case})
+endforeach()
+
 # The split twins (#115): every disc main.c makes, again with MIC3D_SPLIT, each mesh's points split between the
 # master and the slave. A twin must leave the command list, the Gouraud tables and the frame of its master-only
 # disc byte for byte (split.py), and pass the same mic3d.py run.
 foreach(_disc IN ITEMS mic3d_f0 mic3d_f1 mic3d_f2 mic3d_light0 mic3d_light1 mic3d_light2 mic3d_light3 mic3d_light4
-		mic3d_near0 mic3d_near1 mic3d_near2 mic3d_near3 mic3d_near4 mic3d_near5 mic3d_pool0 mic3d_pool1
-		mic3d_pool2)
+		mic3d_near0 mic3d_near1 mic3d_near2 mic3d_near3 mic3d_near4 mic3d_near5 mic3d_near6 mic3d_pool0
+		mic3d_pool1 mic3d_pool2 mic3d_fov0 mic3d_fov1 mic3d_fov2)
 	get_target_property(_definitions ${_disc} COMPILE_DEFINITIONS)
 	saturn_add_disc(${_disc}_split
 		SOURCES main.c
