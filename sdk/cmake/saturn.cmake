@@ -5,9 +5,9 @@
 #               BUILTIN_ASSETS (bin2o) links them; saturn_add_program(): the same program stopped at
 #               its binary, as build.post.bin.mk stops; both take a program's own specs and linker
 #               script (SH_SPECS); saturn_add_asset(): a source asset the build converts into the program.
-# Version:      0.8.1
+# Version:      0.8.2
 # Created:      17-11-2026
-# Modified:     27-11-2026
+# Modified:     29-11-2026
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -601,7 +601,7 @@ function(saturn_add_disc name)
 		COMMENT "IP.BIN of ${name}"
 		VERBATIM)
 
-	# d. The disc's root (build.post.iso-cue.mk): the binary as A.BIN, the program's files, and ABS.TXT,
+	# d. The disc's root (build.post.iso-cue.mk): the binary as A.BIN, the program's files, the IP.BIN, and ABS.TXT,
 	# BIB.TXT and CPY.TXT holding "empty" when the program brings none (the PVD names them). Any name goes:
 	# satdisc puts those that aren't 8.3 in a Joliet tree (#195), where the program's fopen finds them.
 	set(_files "")
@@ -631,6 +631,13 @@ function(saturn_add_disc name)
 		list(APPEND _folder_files ${_in_folder})
 		list(APPEND _folder_commands COMMAND "${CMAKE_COMMAND}" -E copy_directory "${_folder}" "${_cd_dir}/${_fname}")
 	endforeach()
+	# The IP.BIN goes into the root too (#70), so the folder alone is the disc: the emulator boots it as it is, with
+	# no image step. It is the system area's, not a file: satdisc and the emulator leave it out of the listing, so a
+	# program's file can't take its name.
+	if("IP.BIN" IN_LIST _names)
+		message(FATAL_ERROR "saturn_add_disc(${name}): IP.BIN is the disc's system area, written by the build: "
+			"a program's file or folder can't take its name in the root")
+	endif()
 	foreach(_txt IN ITEMS ABS.TXT BIB.TXT CPY.TXT)
 		if(NOT _txt IN_LIST _names)
 			set(_default "${_out}/${name}.default/${_txt}")
@@ -643,8 +650,9 @@ function(saturn_add_disc name)
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${_cd_dir}"
 		COMMAND "${CMAKE_COMMAND}" -E copy "${_bin}" "${_cd_dir}/A.BIN"
 		COMMAND "${CMAKE_COMMAND}" -E copy ${_files} "${_cd_dir}"
+		COMMAND "${CMAKE_COMMAND}" -E copy "${_ip_dir}/IP.BIN" "${_cd_dir}/IP.BIN"
 		${_folder_commands}
-		DEPENDS "${_bin}" ${_files} ${_folder_files}
+		DEPENDS "${_bin}" "${_ip_dir}/IP.BIN" ${_files} ${_folder_files}
 		COMMENT "Disc folder of ${name}"
 		VERBATIM)
 
