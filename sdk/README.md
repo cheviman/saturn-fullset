@@ -488,6 +488,15 @@ cd mygame
 <folder>/bin/janus add tga
 ```
 
+liblayer2d is the middle layer a program draws its sprites and planes with (#15): sprites and shapes as
+a VDP1 list, their VRAM and types over the planes, scroll and rotation planes with their banks and cycle
+patterns worked out, per-line effects, fades, windows and text, in every display mode; its tests are
+listed above. libsgl, the SGL face (#18), stands beside it on Janus's raw VDP1 and VDP2 rather than on its
+setters: SGL hands its own copy of the VDP2's registers over whole at each V-blank-in after `slSynch`, so a
+program sets those registers through one face or the other ([`janus/libsgl/README.md`](janus/libsgl/README.md)).
+What the layer lacks against the hardware has its issue: the MSB shadow (#307), the gradation
+calculation (#308) and colour RAM mode 2 (#309).
+
 A program includes `<janus.h>`. `saturn_add_disc` does what libjanus's make files do: it compiles
 with libjanus's flags and specs, links with its crt0 and linker script, makes the IP.BIN from its
 `ip.sx`, and writes the `.iso` and `.cue`. Its other arguments (`IP_VERSION`, `IP_AREAS`,
