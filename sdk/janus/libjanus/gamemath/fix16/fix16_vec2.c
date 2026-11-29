@@ -17,10 +17,9 @@
 /* #302: as fix16_vec3.c since #136, the length and the unit vector are worked out on the vector scaled by a power
  * of two into [16, 32), with fix16_vec-internal.h's helpers. libyaul's took them from the squared length of the
  * vector itself, which overflows fix16 from a length of 181 on, through fix16_sqrt, wrong from a length of 128 on
- * (#301), and made the unit vector with 1.0 / length through the DIVU, which keeps 16 bits minus the length's
- * integer bits. The scaled 2-vector's squared length is under 2 * 32^2 = 2048, so fix16_sqrt gets it inside its
- * exact range (under 16384.0) and none of this waits on #301; its length is in [2^20, 2^21.5), so the reciprocal
- * 2^48 / length is in (2^26.5, 2^28]. */
+ * until #301, and made the unit vector with 1.0 / length through the DIVU, which keeps 16 bits minus the length's
+ * integer bits. The scaled 2-vector's squared length is under 2 * 32^2 = 2048, inside fix16; its length is in
+ * [2^20, 2^21.5), so the reciprocal 2^48 / length is in (2^26.5, 2^28]. */
 
 /* The vector scaled by 2^-shift, its largest component in [FIX16_VEC_SCALED_MIN, FIX16_VEC_SCALED_LIMIT). False for
  * the zero vector, which has no such scale. */

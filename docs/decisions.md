@@ -3062,8 +3062,9 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `fix16_vec3_sqr_length` (under 3072, inside fix16 and inside the 48 bits mac.l keeps if SR's S bit saturates)
   and its root with `fix16_sqrt`, and make each scaled component times 2^48 / length, one DIVU division whose
   quotient is in (2^26.2, 2^28], rounded to the nearest step. libyaul's took the squared length of the vector
-  itself, which overflows fix16 from a length of 181 on, and `fix16_sqrt` of it, which is exact only under 2^30
-  (16384.0, a length of 128: modelled on its loop and measured, 160.15 for 173.2); and its 1.0 / length kept 16
+  itself, which overflows fix16 from a length of 181 on, and `fix16_sqrt` of it, which was exact only under 2^30
+  (16384.0, a length of 128: modelled on its loop and measured, 160.15 for 173.2) until #301 made it exact for
+  every fix16 (29-11-2026); and its 1.0 / length kept 16
   bits minus the length's integer bits, so even (30, 40, 0) came out 21.6 steps short. Measured on the native
   emulator (`sdk/tests/fix16_vec3.py`, 21 vectors from one step to the components +-32768): every component
   within 0.48 steps of the float unit vector and every length within one part in 2^19 of the float one, where

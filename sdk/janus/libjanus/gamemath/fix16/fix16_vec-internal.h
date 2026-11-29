@@ -22,10 +22,11 @@
 /* #136: the length and the unit vector are worked out on a copy of the vector scaled by a power of two, so its
  * largest component is in [FIX16_VEC_SCALED_MIN, FIX16_VEC_SCALED_LIMIT), 16.0 to 32.0. libyaul's took them from
  * the squared length of the vector itself, which overflows fix16 (32767) from a length of 181 on, and from a length
- * of 128 on fix16_sqrt was already wrong: its loop is exact only under 2^30 (16384.0), past which the remainder's
- * shift loses its top bit (#301; modelled on the code, 28-11-2026; fix16_vec3.py measured the length 160.15 for
- * 173.2). The scaled vector's squared length is under n * 32^2 for n components (2048 for a 2-vector, 3072 for a
- * 3-vector), inside both, so neither waits on #301; its squares add up to under 2^44, inside the 48 bits mac.l
+ * of 128 on libyaul's fix16_sqrt was already wrong: its loop was exact only under 2^30 (16384.0), past which the
+ * remainder's shift lost its top bit (fix16_vec3.py measured the length 160.15 for 173.2, 28-11-2026). #301 made
+ * it exact for every fix16, but the squared length's overflow still needs the scale. The scaled vector's squared
+ * length is under n * 32^2 for n components (2048 for a 2-vector, 3072 for a 3-vector), inside fix16; its squares
+ * add up to under 2^44, inside the 48 bits mac.l
  * keeps when SR's S bit is set (it then saturates the sum at 48 bits; S is not measured here), so the mac.l sum is
  * right whatever S is; and its largest component keeps 21 bits, so the scaling costs the length about one part in
  * 2^19 when the vector is scaled down, nothing when it is scaled up. A direction does not change with the scale,
