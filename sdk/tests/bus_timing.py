@@ -4,9 +4,9 @@ Name:         bus_timing.py
 Description:  Builds sdk/tests/bus_timing and runs its disc on the native emulator (issue #117): the disc measures
               what each access to each area costs, and this script checks every case's cycles an access against the
               console's figures.
-Version:      0.1.1
+Version:      0.2.0
 Created:      27-11-2026
-Modified:     28-11-2026
+Modified:     29-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #117): the reference is the console. The figures are the photos of the disc's pages
@@ -17,6 +17,11 @@ the cycles an access is the difference's ticks times 8 (the FRT's cycles a tick 
 the overhead, over the accesses. The control the issue asks for is the flat: --control flat expects every access to
 cost 1.00, which is what the native charged before #117, and against the native with the console's waits every case
 whose console figure is not 1.00 must then fail; the run exits 0 when they all did.
+
+VDP2 VRAM with the display on (#228) waits for the beam: its figures get BEAM_LINES_EACH_WAY besides the 1%, and the
+two cases with a cycle pattern giving the CPU every timing, which the console hasn't run yet, are checked against the
+display-off figures the manual makes them (EXPECTED_AS). The control of #228 is the native before it, which charged the
+display-off figure there: --emulator with that build fails the two reads.
 
     py sdk/tests/bus_timing.py <repository's build of the sdk> [--emulator native|htmlsaturn|PATH] [--config INI]
         [--bios us|eur|jp|PATH] [--bios-dir DIR] [--keep <folder>] [--control flat]
@@ -57,6 +62,22 @@ TOLERANCE = Fraction(1, 100)
 DUAL_TOLERANCE = Fraction(5, 100)
 TICKS_EACH_WAY = 2
 
+# VDP2 VRAM with the display on and no CPU timing (#228): an access waits for a blanking, so a run's length is set by
+# the beam's lines it crosses, and its figure, the difference of two runs, moves by steps as the runs' start moves
+# within a line: the native measured steps of 0.69 to 0.72 cycles a write and 1.36 to 1.37 a B1 read when the beam's
+# origin was moved by 100 cycles at a time (docs/decisions.md). Where in its line the console's run started is known
+# to the native to no better than a line, so these cases take a line each way: the field's cycles over its lines
+# (FIELD_CYCLES, FIELD_LINES, #197's console figures for NTSC 320 mode) over the kernel's N accesses.
+BEAM_CASES = {"VDP2_VRAM_ON_RL", "VDP2_VRAM_ON_WL", "VDP2_VRAM_B1_RL", "VDP2_VRAM_B1_WL"}
+BEAM_LINES_EACH_WAY = 1
+FIELD_CYCLES = Fraction(44920400, 100)
+FIELD_LINES = 263
+
+# Cases without a console figure yet, checked against another case's (#228): a bank whose cycle pattern gives the CPU
+# every timing lets it in at once (ST-058-R2 pp. 35-36), so its figure is the display-off one. Sebas's console run of
+# disc 0.2.0 replaces these with its own figures in CONSOLE.
+EXPECTED_AS = {"VDP2_VRAM_CPU_RL": "VDP2_VRAM_RL", "VDP2_VRAM_CPU_WL": "VDP2_VRAM_WL"}
+
 # The flat control's expectation: 1.00 cycles an access, times 100.
 FLAT_X100 = 100
 
@@ -92,11 +113,6 @@ KNOWN = {
 	"HWRAM_CACHED_RL": "a cached read costs 1.48 on the console, the memory access and the next fetch sharing the "
 		"cache; the native's pipeline doesn't (#227)",
 	"HWRAM_SWEEP": "the data cache's misses and line fills are #116",
-	"VDP2_VRAM_ON_RL": "VDP2 VRAM with the display on waits for the slots its cycle patterns give the CPU (#228); "
-		"the native charges the display-off figure",
-	"VDP2_VRAM_ON_WL": "the same (#228); the console's figure is a run's noise around the write buffer",
-	"VDP2_VRAM_B1_RL": "the same (#228), bank B1 with the text screen's two slots",
-	"VDP2_VRAM_B1_WL": "the same (#228)",
 	"dual M_HWRAM_WL_S_HWRAM_WL": "both writing: the write buffers' interplay is not in the shared-bus model (#230)",
 	"dual M_HWRAM_RL_S_VDP2_RL": "against a B-bus access the model holds the SH-2 bus for all of it, the console "
 		"less (#230)",
@@ -226,13 +242,16 @@ def per_access(h, kernel, n, n2):
 	return Fraction(diff, h["BT_ITERATIONS"] * accesses)
 
 
-def compare(h, kernel, v, e, tolerance):
+def compare(h, kernel, v, e, tolerance, beam=False):
 	"""(error, within): the error against the expectation e, and whether it is within the tolerance plus a tick each
-	way of the kernel's resolution."""
+	way of the kernel's resolution, and for a beam-bound case (#228) a line each way."""
 	_, accesses = kernel_frame(h, kernel)
 	tick = Fraction(FRT_CYCLES_PER_TICK, h["BT_ITERATIONS"] * accesses)
 	error = abs(v - e) / abs(e)
-	return error, abs(v - e) <= abs(e) * tolerance + TICKS_EACH_WAY * tick
+	slack = abs(e) * tolerance + TICKS_EACH_WAY * tick
+	if beam:
+		slack += BEAM_LINES_EACH_WAY * FIELD_CYCLES / FIELD_LINES / (h["BT_ITERATIONS"] * accesses)
+	return error, abs(v - e) <= slack
 
 
 def main():
@@ -333,6 +352,10 @@ def main():
 			n2 = record[w_ticks + 2 * k + 1]
 			v = per_access(h, h[kernel], n, n2)
 			console_val = CONSOLE.get(name)
+			as_case = None
+			if console_val is None and name in EXPECTED_AS:
+				as_case = EXPECTED_AS[name]
+				console_val = CONSOLE[as_case]
 			if console_val is None:
 				print(f"info: {name}: {float(v):.2f} cycles an access (ticks {n} {n2}), no console figure")
 				case_failed.append(False)
@@ -343,8 +366,8 @@ def main():
 				case_failed.append(False)
 				continue
 			e = Fraction(FLAT_X100 if args.control == "flat" else console_val, 100)
-			error, within = compare(h, h[kernel], v, e, TOLERANCE)
-			what = "flat" if args.control == "flat" else "console"
+			error, within = compare(h, h[kernel], v, e, TOLERANCE, name in BEAM_CASES)
+			what = "flat" if args.control == "flat" else ("console" if as_case is None else f"as {as_case}")
 			if within:
 				print(f"ok: {name}: measured {float(v):.2f} {what} {float(e):.2f} error {float(error) * 100:.2f}%")
 				case_failed.append(False)

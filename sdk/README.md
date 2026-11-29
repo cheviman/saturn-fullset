@@ -914,8 +914,11 @@ colour RAM, sound RAM, the BIOS ROM and four chips' registers, the master alone 
 them on three pages with the BSC the BIOS leaves. Built as a project (its CMakeLists.txt says how). The check,
 `tests/bus_timing.py`, runs its disc on the native and compares every figure with the console's (in the script, from
 the pages' photos) within 1% and a tick each way, the pairs of both CPUs within 5%; what the native doesn't model yet
-is printed as known, with its issue. `--control flat` expects every access to cost 1.00, as the native did before
-#117, and must fail every case the console doesn't give 1.00:
+is printed as known, with its issue. VDP2 VRAM with the display on (#228) waits for the beam, so those figures take a
+line each way besides; disc 0.2.0 adds bank B0 with every cycle pattern timing the CPU's, checked against the
+display-off figure until the console's run gives its own. `--control flat` expects every access to cost 1.00, as the
+native did before #117, and must fail every case the console doesn't give 1.00; `--emulator` with the native before
+#228 must fail the two display-on reads:
 
 ```
 python3 sdk/tests/bus_timing.py build/sdk
