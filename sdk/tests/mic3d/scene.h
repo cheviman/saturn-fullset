@@ -6,9 +6,9 @@
  *                  and with its lights (#110) the Gouraud tables; and the near floor (#112), a seventh mesh
  *                  the near discs push through the near plane; the pool discs (#144) light it with a pool of
  *                  Gouraud tables of their row's size, or (#148) with no light_gst_set call at all.
- *    Version:      0.5.0
+ *    Version:      0.5.1
  *    Created:      21-11-2026
- *    Modified:     27-11-2026
+ *    Modified:     28-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The form is layer2d's (sdk/tests/layer2d/scene.h), so the same reader takes it: each value is one
@@ -36,18 +36,16 @@
 #define SCENE_SORT_LIST_COUNT 32
 
 // The camera: camera_lookat then camera_moveto, so the view is the textbook look-at matrix. It looks at
-// the origin from above and in front; the target is a point on that line, 111.8 from the camera.
-//? The target is not the origin because camera_lookat normalizes position - target with
-//? fix16_vec3_normalize, whose squared length overflows fix16 (32767) from a length of 181 on: with the
-//? origin as target (223.6 away) the forward row came out 1.7 long and every x on the screen 0.59 of the
-//? projection's, the y right (htmlsaturn, 21-11-2026): #136.
+// the origin from above and in front, 223.6 away. Until #136 the target was a point on that line 111.8 from
+// the camera, since fix16_vec3_normalize was wrong from a length of 181 on: with the origin the forward row
+// came out 1.7 long and every x on the screen 0.59 of the projection's (htmlsaturn, 21-11-2026).
 // libmic3d's screen has -Y up (render.c negates y), so the up vector is (0, -1, 0).
 #define SCENE_CAMERA_X 0
 #define SCENE_CAMERA_Y 100
 #define SCENE_CAMERA_Z 200
 #define SCENE_TARGET_X 0
-#define SCENE_TARGET_Y 50
-#define SCENE_TARGET_Z 100
+#define SCENE_TARGET_Y 0
+#define SCENE_TARGET_Z 0
 #define SCENE_UP_X 0
 #define SCENE_UP_Y -1
 #define SCENE_UP_Z 0
