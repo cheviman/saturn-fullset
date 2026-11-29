@@ -3196,6 +3196,13 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 - **The known BIOSes are the dumps in htmlsaturn's `bios/`** (#264): their FNV-1a 32 hashes, measured on
   29-11-2026, name a BIOS the emulator was measured with; any other file with the dump's "BTR" header at 800H is
   accepted as a Saturn BIOS and said to be unmeasured; anything else is refused.
+- **Settings is a page of the whole window, not a tab of the guide** (#264, Sebas 29-11-2026: "hacelo pantalla
+  full completa, para bios, controles, expansion, directorios de trabajo"). It follows local/ui.pen's "Settings ·
+  Video" and "Settings · Controllers": a 280-point side bar of sections with the Global / game switch, and groups of
+  rows. The guide's Settings and Controllers tabs open it on a section; a running game stays paused under the guide
+  while it is open, and B or Esc goes back. The cartridge (Expansion) is a setting per game too: the disc is
+  mounted first, so the window puts the game's cartridge in the slot again before the first frame
+  (`machine::chooseCartridge`), the same path `--cart` takes.
 
 ## Hardware on the bench
 
