@@ -3,7 +3,7 @@
 #               format from the disc, unpacks it to high work RAM, VDP1 VRAM and VDP2 VRAM and times it.
 #               sdk/tests/compress.py writes the corpus (with satasset and satpack) and corpus.h, configures this
 #               project with COMPRESS_CORPUS, runs the disc and reads the record.
-# Version:      0.1.0
+# Version:      0.2.0
 # Created:      29-11-2026
 # Modified:     29-11-2026
 # Author:       Sebastian Toyos
@@ -12,6 +12,7 @@
 #   cmake -S sdk/tests/compress -B <build> -G Ninja --toolchain <sdk>/cmake/sh2eb-elf.cmake
 #   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF
 #   	-DCOMPRESS_CORPUS=<the folder compress.py wrote: corpus.h and the CORPUS folder>
+#   	[-DCOMPRESS_TRACE=ON: the display never goes off and each step is named on the screen before it runs]
 
 cmake_minimum_required(VERSION 3.21)
 project(compress LANGUAGES C CXX ASM)
@@ -32,3 +33,9 @@ saturn_add_disc(compress
 )
 # corpus.h includes compress_test.h, which is beside main.c, not beside corpus.h.
 target_include_directories(compress PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${COMPRESS_CORPUS}")
+# The trace build (main.c): for a console run that stops with nothing on the screen. Its times are not the
+# measuring disc's (the display stays on).
+option(COMPRESS_TRACE "the display on and each step named on the screen before it runs" OFF)
+if(COMPRESS_TRACE)
+	target_compile_definitions(compress PRIVATE COMPRESS_TRACE)
+endif()

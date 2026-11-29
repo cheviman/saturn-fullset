@@ -448,6 +448,8 @@ def main():
 	parser.add_argument("reference", help="the reference build of the sdk (its CMakeCache.txt)")
 	parser.add_argument("--keep", metavar="FOLDER", help="run in this folder and keep it")
 	parser.add_argument("--build-only", action="store_true", help="build the disc and stop")
+	parser.add_argument("--trace", action="store_true",
+		help="the trace build: the display on throughout, each step named on the screen (its times aren't the measure's)")
 	framecheck.add_emulator_args(parser)
 	args = parser.parse_args()
 
@@ -498,7 +500,8 @@ def main():
 			"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],
 			f"-DSATURN_SDK={sdk.as_posix()}",
 			"-DSATURN_BUILD_SAMPLES=OFF",
-			f"-DCOMPRESS_CORPUS={(base / 'corpus').as_posix()}"]
+			f"-DCOMPRESS_CORPUS={(base / 'corpus').as_posix()}",
+			f"-DCOMPRESS_TRACE={'ON' if args.trace else 'OFF'}"]
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")

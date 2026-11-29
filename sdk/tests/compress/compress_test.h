@@ -52,6 +52,24 @@
 #define COMPRESS_GUARD			64
 #define COMPRESS_GUARD_BYTE		0xA5
 
+// ---------- The progress on the screen, for a console with no link ----------
+
+// The back screen with a colour a line (BKCLMD 1: the back screen table, one word a line, ST-058-R2 p.267's bit
+// map and vdp2_scrn_back_buffer_set), in VDP2 B0 past the record: nothing else is there (the VDP2 destination
+// ends at COMPRESS_FILE_MAX + COMPRESS_GUARD, the record at COMPRESS_RECORD_OFFSET + COMPRESS_RECORD_WORDS * 4,
+// dbgio's font and map are in B1). The CPU writes it between the phases, out of every timed window.
+// On top the phase's colour; below, a bar a corpus file: white when done, the phase's colour for the one in hand,
+// grey for those to come.
+#define COMPRESS_BACK_OFFSET		0x58000
+#define COMPRESS_BACK_LINES		224	// VDP2_TVMD_VERT_224, user_init's
+#define COMPRESS_BACK_PHASE_LINES	64
+#define COMPRESS_BACK_SLOT0		72
+#define COMPRESS_BACK_SLOT_LINES	12	// a file's bar and the black between two
+#define COMPRESS_BACK_SLOT_BAR		10
+// The fields the display stays on at the start, before anything is timed, with the boot bars: the control that
+// the bars show at all, display on, before the display goes off (3 s at 60 Hz).
+#define COMPRESS_BOOT_FIELDS		180
+
 // ---------- The memcpy control (#34's Done when) ----------
 
 // newlib's memcpy (libc_machine_sh_memcpy.S, what the toolchain links) copies from the end down; with source and

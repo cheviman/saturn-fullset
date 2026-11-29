@@ -3205,6 +3205,22 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     `SOURCE_DATE_EPOCH`). macOS not run.
   - **The console's disc** is on the SAROO's SD, `K-34 compress a978da75` (the ISO's SHA-256 starts a978da75); it
     shows the controls and each file's figures in pages, and leaves the same record in VDP2 VRAM.
+    **On the console (SAROO 0.9, 29-11-2026) 0.1.0 stayed black far longer than the emulator's two minutes**, with
+    no page: it measures with the display off and draws nothing before the end, so where it stopped (or whether it
+    was only slow) can't be told. The same SD's fs_load disc reads with the same calls and shows its screen, so
+    the SAROO's reads work in general. Two discs of 0.2.0 tell it: `N-34 compress a75929a6`, the measuring disc
+    with bars on the back screen (a colour a line, CPU writes between the phases: the phase's colour on top, white,
+    yellow, cyan, green, magenta for boot, memcpy, open, measure, flip; below, a bar a corpus file, white done,
+    the phase's colour in hand, grey ahead), with the display on for the first 3 s as the bars' control; and
+    `P-34 trace 6693c028`, the same source built with `COMPRESS_TRACE`: the display never off, the step, file, rep,
+    candidate and destination on the screen before each step runs. What the console shows with the display off
+    is #249's open question (the native shows black): if the bars go black when the display goes off, the trace
+    disc is the one that says where it stops; if the trace disc runs to the end, the display off is in the cause.
+    0.2.0 against 0.1.0 on the native: the sizes, statuses, flipped byte and failures the same; the unpack
+    medians 245 of 252 within 1% (at most 1.75%, the copy of 32- and 96-byte files), the memcpy control within
+    0.3%, the reads 1% on average (up to 47.6% on a small file): not the same record, since the program's code
+    moved (the cache maps it otherwise) and the 3 s at the start move every read on the disc's turn. The trace
+    build reaches the end with every output right; its memcpy to VDP2 VRAM is 29.53 cycles with the display on.
   - Not measured: the console (the column above); macOS; the SAROO's reads of several sectors at once (each read's
     CRC will show it); the slave SH-2 or the SCU's DMA beside the unpack; LZSA2 and LZ4 with other settings (LZSA's
     favour-speed flag, LZ4's levels); files over 88 KB; ZX0 (LZSA2 was taken for the "LZSA2 or ZX0" slot).

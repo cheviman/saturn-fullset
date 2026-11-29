@@ -5,10 +5,13 @@
  *                  VDP2 VRAM with the SDK's decoders, times the reads and the unpacking with the master's FRT
  *                  (cpu_perf, #114), checks every output against the file, runs the two controls (memcpy against
  *                  the manual's and bus_timing's cycles, one flipped byte), writes it all to VDP2 VRAM for
- *                  sdk/tests/compress.py, and shows it on the screen for a console with no link.
- *    Version:      0.1.0
+ *                  sdk/tests/compress.py, and shows it on the screen for a console with no link. While it
+ *                  measures, the back screen's bars say the phase and the file (compress_test.h); built with
+ *                  COMPRESS_TRACE the display never goes off and a line of text names each step before it runs.
+ *    Version:      0.2.0
  *    Created:      29-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     29-11-2026 (0.2.0: the progress bars and the trace build: the console's run of 0.1.0 stayed
+ *                  black for long, with the display off from the start and nothing drawn before the end)
  *    Author:       Sebastian Toyos
  */
 
@@ -31,6 +34,13 @@ extern void *memalign(size_t align, size_t n);
 #include "corpus.h"
 
 #define RECORD		((volatile uint32_t *)VDP2_VRAM_ADDR(0, COMPRESS_RECORD_OFFSET))
+#define BACK		((volatile uint16_t *)VDP2_VRAM_ADDR(0, COMPRESS_BACK_OFFSET))
+#define BACK_VRAM	VDP2_VRAM_ADDR(0, COMPRESS_BACK_OFFSET)
+
+_Static_assert(COMPRESS_RECORD_OFFSET + COMPRESS_RECORD_WORDS * 4 <= COMPRESS_BACK_OFFSET,
+    "the back screen's table is past the record");
+_Static_assert(COMPRESS_BACK_SLOT0 + CORPUS_FILES * COMPRESS_BACK_SLOT_LINES <= COMPRESS_BACK_LINES,
+    "a bar for every corpus file");
 #define PATH_MAX_LENGTH	32
 
 // The FRT's interrupt only, as frt_perf's FRT_ONLY case: the CPU at 14 lets the OVI (15) count the wraps, and
@@ -79,6 +89,70 @@ _display_wait(bool on)
 	while (vdp2_tvmd_display() != on) {
 	}
 }
+
+// ---------- The progress, for a console with no link ----------
+
+enum {
+	PH_BOOT,
+	PH_MEMCPY,
+	PH_OPEN,
+	PH_MEASURE,
+	PH_FLIP,
+	PH_PHASES
+};
+
+// A colour a phase, told apart on a photo: white, yellow, cyan, green, magenta.
+static const rgb1555_t _phase_color[PH_PHASES] = {
+	RGB1555_INITIALIZER(1, 31, 31, 31),
+	RGB1555_INITIALIZER(1, 31, 31, 0),
+	RGB1555_INITIALIZER(1, 0, 31, 31),
+	RGB1555_INITIALIZER(1, 0, 31, 0),
+	RGB1555_INITIALIZER(1, 31, 0, 31)
+};
+static const rgb1555_t _bar_done = RGB1555_INITIALIZER(1, 31, 31, 31);
+static const rgb1555_t _bar_ahead = RGB1555_INITIALIZER(1, 8, 8, 8);
+static const rgb1555_t _black = RGB1555_INITIALIZER(1, 0, 0, 0);
+
+// The back screen's table: vdp2_sync copies it to BACK_VRAM when one runs; between them _progress writes both.
+static rgb1555_t _back[COMPRESS_BACK_LINES];
+
+// The bars for phase on corpus file f (compress_test.h). The CPU writes the table to VRAM itself: from the
+// display going off to the pages no vdp2_sync runs. A few hundred writes, never inside a timed window.
+static void
+_progress(uint32_t phase, uint32_t f)
+{
+	for (uint32_t l = 0; l < COMPRESS_BACK_LINES; l++) {
+		rgb1555_t color = _black;
+
+		if (l < COMPRESS_BACK_PHASE_LINES) {
+			color = _phase_color[phase];
+		} else if (l >= COMPRESS_BACK_SLOT0) {
+			const uint32_t slot = (l - COMPRESS_BACK_SLOT0) / COMPRESS_BACK_SLOT_LINES;
+			const uint32_t in_slot = (l - COMPRESS_BACK_SLOT0) % COMPRESS_BACK_SLOT_LINES;
+
+			if (slot < CORPUS_FILES && in_slot < COMPRESS_BACK_SLOT_BAR) {
+				if (phase < PH_OPEN || slot > f) {
+					color = _bar_ahead;
+				} else if (slot < f) {
+					color = _bar_done;
+				} else {
+					color = _phase_color[phase];
+				}
+			}
+		}
+		_back[l] = color;
+		BACK[l] = color.raw;
+	}
+}
+
+#ifdef COMPRESS_TRACE
+static void _trace(const char *step, uint32_t f, uint32_t rep, uint32_t c, uint32_t d);
+#define TRACE(step, f, rep, c, d)	_trace((step), (f), (rep), (c), (d))
+#else
+#define TRACE(step, f, rep, c, d)	((void)0)
+#endif
+// TRACE's "none" for a file, rep, candidate or destination the step has no use for.
+#define NONE			UINT32_MAX
 
 // ---------- Destinations and decoders ----------
 
@@ -158,6 +232,7 @@ _control_memcpy(void)
 	for (uint32_t d = 0; d < COMPRESS_DESTS; d++) {
 		uint8_t * const dst = (d == COMPRESS_DEST_HWRAM) ? hwram : _dest(d);
 
+		TRACE("memcpy", NONE, NONE, NONE, d);
 		// Twice before: the source's lines and memcpy's are in the cache when the time starts.
 		(void)memcpy(dst, src, COMPRESS_CTL_SIZE);
 		(void)memcpy(dst, src, COMPRESS_CTL_SIZE);
@@ -310,8 +385,10 @@ _corpus_measure(uint32_t f)
 		for (uint32_t i = 0; i < COMPRESS_CANDS; i++) {
 			const uint32_t c = (i + rep) % COMPRESS_CANDS;
 
+			TRACE("read", f, rep, c, NONE);
 			_read(f, c, rep);
 			for (uint32_t d = 0; d < COMPRESS_DESTS; d++) {
+				TRACE("unpack", f, rep, c, d);
 				_unpack_timed(f, c, d, rep);
 			}
 		}
@@ -329,6 +406,7 @@ _control_flip(void)
 		uint32_t result = COMPRESS_FLIP_NOT_RUN;
 
 		if (c == COMPRESS_CAND_LZ4 || c == COMPRESS_CAND_LZSA2) {
+			TRACE("flip", 0, NONE, c, COMPRESS_DEST_HWRAM);
 			if (cd_block_sectors_read(_fad[c], _buf, _size[c]) != 0) {
 				_failures++;
 			}
@@ -358,13 +436,46 @@ _control_flip(void)
 #define STRINGIFY_(x)		#x
 #define STRINGIFY(x)		STRINGIFY_(x)
 #define AT(row, col)		"\x1b[" STRINGIFY(row) ";" STRINGIFY(col) "H"
-#define VERSION			"compress 0.1.0 (#34)"
+#ifdef COMPRESS_TRACE
+#define VERSION			"compress 0.2.0 trace (#34)"
+#else
+#define VERSION			"compress 0.2.0 (#34)"
+#endif
 #define PAGE_FIELDS		480	// 8 s at 60 Hz a page, then the next, round and round, for a photo of each
 #define X10			10
 #define X100			100
 #define PERCENT_X100		10000
 
 static const char * const _cand_names[COMPRESS_CANDS] = { "copy", "rle", "lz77", "huff", "prs", "lz4", "lzsa2" };
+static const char * const _dest_names[COMPRESS_DESTS] = { "hwram", "vdp1", "vdp2" };
+
+#ifdef COMPRESS_TRACE
+// The step about to run, on the screen before it runs: when the console stops, the screen names the step it
+// stopped in. The display is on throughout in this build, so its times aren't the measuring disc's.
+static void
+_trace(const char *step, uint32_t f, uint32_t rep, uint32_t c, uint32_t d)
+{
+	dbgio_printf("\x1b[2J" AT(1, 1) VERSION);
+	dbgio_printf(AT(3, 1) "step  %s", step);
+	if (f != NONE) {
+		dbgio_printf(AT(4, 1) "file  %lu/%lu %s", (unsigned long)(f + 1), (unsigned long)CORPUS_FILES,
+		    corpus[f].name);
+	}
+	if (rep != NONE) {
+		dbgio_printf(AT(5, 1) "rep   %lu/%lu", (unsigned long)(rep + 1), (unsigned long)COMPRESS_REPS);
+	}
+	if (c != NONE) {
+		dbgio_printf(AT(6, 1) "cand  %s", _cand_names[c]);
+	}
+	if (d != NONE) {
+		dbgio_printf(AT(7, 1) "dest  %s", _dest_names[d]);
+	}
+	dbgio_printf(AT(9, 1) "failures so far %lu", (unsigned long)_failures);
+	dbgio_flush();
+	vdp2_sync();
+	vdp2_sync_wait();
+}
+#endif
 
 // The median of the reps (an odd count) and their spread, max - min.
 static void
@@ -403,7 +514,6 @@ static const uint32_t _ctl_expected_x100[COMPRESS_DESTS] = {
 static void
 _page_controls(void)
 {
-	static const char * const dests[COMPRESS_DESTS] = { "hwram", "vdp1", "vdp2" };
 
 	dbgio_printf("\x1b[2J" AT(1, 1) VERSION);
 	dbgio_printf(AT(2, 1) "files %lu failures %lu", (unsigned long)RECORD[COMPRESS_W_FILES],
@@ -416,7 +526,7 @@ _page_controls(void)
 		const uint32_t off = (m > e) ? (m - e) : (e - m);
 		const uint32_t err = (off * PERCENT_X100 + e / 2) / e;
 
-		dbgio_printf("\x1b[%lu;1H%-6s %4lu.%02lu %5lu.%02lu %lu.%02lu %s", (unsigned long)(6 + d), dests[d],
+		dbgio_printf("\x1b[%lu;1H%-6s %4lu.%02lu %5lu.%02lu %lu.%02lu %s", (unsigned long)(6 + d), _dest_names[d],
 		    (unsigned long)(m / X100), (unsigned long)(m % X100), (unsigned long)(e / X100),
 		    (unsigned long)(e % X100), (unsigned long)(err / X100), (unsigned long)(err % X100),
 		    (err <= COMPRESS_CTL_TOLERANCE_X100) ? "ok" : "OFF");
@@ -477,6 +587,19 @@ _page_file(uint32_t f)
 void
 main(void)
 {
+	// The boot bars with the display on (user_init's table): the control that the bars reach the screen. What the
+	// console shows with the display off, the back screen or black, is not known (#249): if the bars go black when
+	// the display goes off below, the trace build is the one that says where a run stops.
+	vdp2_sync();
+	vdp2_sync_wait();
+	vdp2_tvmd_vblank_in_next_wait(COMPRESS_BOOT_FIELDS);
+#ifdef COMPRESS_TRACE
+	dbgio_init();
+	dbgio_dev_default_init(DBGIO_DEV_VDP2_ASYNC);
+	dbgio_dev_font_load();
+	TRACE("boot", NONE, NONE, NONE, NONE);
+#endif
+
 	cpu_frt_init(CPU_FRT_CLOCK_DIV_8);
 	cpu_perf_init();
 
@@ -499,16 +622,23 @@ main(void)
 	assert(_out_hwram != NULL);
 
 	// Every time below with the display off, as bus_timing measured the figures the control expects; the VDP2
-	// then gives the CPU its VRAM without waiting for a blanking (#228).
+	// then gives the CPU its VRAM without waiting for a blanking (#228). The trace build keeps it on.
+#ifndef COMPRESS_TRACE
 	_display_wait(false);
+#endif
 
+	_progress(PH_MEMCPY, 0);
 	_control_memcpy();
 
 	for (uint32_t f = 0; f < CORPUS_FILES; f++) {
 		RECORD[COMPRESS_W_FILE0 + f * COMPRESS_FILE_WORDS + COMPRESS_F_SIZE] = corpus[f].size;
+		_progress(PH_OPEN, f);
+		TRACE("open", f, NONE, NONE, NONE);
 		if (_corpus_open(f)) {
+			_progress(PH_MEASURE, f);
 			_corpus_measure(f);
 			if (f == 0) {
+				_progress(PH_FLIP, f);
 				_control_flip();
 			}
 		}
@@ -525,11 +655,14 @@ main(void)
 	RECORD[COMPRESS_W_DONE] = COMPRESS_DONE;
 	printf("compress: done, %lu files, %lu failures\n", (unsigned long)CORPUS_FILES, (unsigned long)_failures);
 
-	// The screen after the record, as frt_perf's: its text is in bank B1.
+	// The screen after the record, as frt_perf's: its text is in bank B1, on 0.1.0's black back screen.
+	vdp2_scrn_back_color_set(VDP2_VRAM_ADDR(3, 0x01FFFE), RGB1555(1, 0, 0, 0));
 	_display_wait(true);
+#ifndef COMPRESS_TRACE
 	dbgio_init();
 	dbgio_dev_default_init(DBGIO_DEV_VDP2_ASYNC);
 	dbgio_dev_font_load();
+#endif
 
 	for (uint32_t page = 0; true; page = (page + 1) % (CORPUS_FILES + 1)) {
 		if (page == 0) {
@@ -548,6 +681,10 @@ void
 user_init(void)
 {
 	vdp2_tvmd_display_res_set(VDP2_TVMD_INTERLACE_NONE, VDP2_TVMD_HORZ_NORMAL_A, VDP2_TVMD_VERT_224);
-	vdp2_scrn_back_color_set(VDP2_VRAM_ADDR(3, 0x01FFFE), RGB1555(1, 0, 0, 0));
+	// The bars on the back screen, a colour a line; BDCLMD 1 so that, if the console shows the border with the
+	// display off, the border is the back screen and not black (ST-058-R2 p.267; #249).
+	_progress(PH_BOOT, 0);
+	vdp2_scrn_back_buffer_set(BACK_VRAM, _back, COMPRESS_BACK_LINES);
+	vdp2_tvmd_border_set(true);
 	vdp2_tvmd_display_set();
 }
