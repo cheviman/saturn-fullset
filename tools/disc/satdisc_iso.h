@@ -4,7 +4,7 @@
  *                  IP.BIN as the image's 2048-byte sectors, written to a file (satdisc iso) or handed to a sink
  *                  (the emulator's disc folder, in memory). MIT, as the rest of tools/; emu/ (GPL v2 or later)
  *                  compiles it as it is, since the GPL takes MIT code.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      29-11-2026
  *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
@@ -37,20 +37,28 @@ typedef struct SatdiscSink {
 	void *context;
 } SatdiscSink;
 
+/* The primary volume's names (#248): ISO 9660 Level 1, 8.3 (the default, the tree #195 made), or full ISO 9660
+   names, a file's name and extension 30 characters together and a folder's 30, cut as xorriso 1.5.6's
+   -full-iso9660-filenames cuts them (SaturnRingLib's discs). The Joliet tree is the same in both. */
+typedef enum SatdiscNames {
+	SATDISC_NAMES_LEVEL1 = 0,
+	SATDISC_NAMES_FULL = 1
+} SatdiscNames;
+
 /* The date the image's volume descriptors and directory records carry: SOURCE_DATE_EPOCH when it is set
    (reproducible-builds.org), otherwise `fallback`. */
 time_t satdisc_iso_date(time_t fallback);
 
 /* Builds the image of the folder cd_dir (UTF-8) with ip_path (UTF-8, 1-32768 bytes) in its system area, dated
-   `date`, and writes it to the sink. A root IP.BIN (SATDISC_IP_NAME) is left out of the listing. Returns 0, or 1
+   `date`, its primary volume named as `names` says, and writes it to the sink. A root IP.BIN (SATDISC_IP_NAME) is left out of the listing. Returns 0, or 1
    with the reason in error (error_size bytes, SATDISC_ERROR_MAX is enough); nothing is written to the sink
    before the folder has been read and its tree accepted. Not reentrant: one build at a time. */
-int satdisc_iso_write(const char *cd_dir, const char *ip_path, time_t date, const SatdiscSink *sink,
-	char *error, size_t error_size);
+int satdisc_iso_write(const char *cd_dir, const char *ip_path, time_t date, SatdiscNames names,
+	const SatdiscSink *sink, char *error, size_t error_size);
 
 /* The same into the file out_path (UTF-8), created only once the tree has been accepted. */
-int satdisc_iso_file(const char *cd_dir, const char *ip_path, time_t date, const char *out_path,
-	char *error, size_t error_size);
+int satdisc_iso_file(const char *cd_dir, const char *ip_path, time_t date, SatdiscNames names,
+	const char *out_path, char *error, size_t error_size);
 
 #ifdef __cplusplus
 }

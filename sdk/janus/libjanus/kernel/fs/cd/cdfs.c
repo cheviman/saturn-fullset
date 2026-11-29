@@ -17,7 +17,10 @@
 #include "cdfs.h"
 #include "fs/cd/cdfs.h"
 
-static sector_buffer_t _sector;
+/* Aligned, as cdfs_path.c's (#195): the CD block's transfer writes it 16 bits at a time and sector_buffer_t is
+   packed, so a plain one can land on an odd address. The default configuration's walk had no program before #248's
+   test (sdk/tests/long_names). */
+static _Alignas(4) sector_buffer_t _sector;
 
 static const cdfs_config_t _default_config = {
     .sector_read  = cdfs_sector_read,
@@ -218,11 +221,15 @@ _dirent_walk(cdfs_filelist_t *filelist, cdfs_filelist_walk_t walker,
     dirent_offset = 0;
 
     while (true) {
+        /* A sector's records end at a length of 0, at the sector's end, or before one that would cross it (none
+         * does, ECMA-119 6.8.1.1). A record that ends on the sector's last byte is the sector's: the test was >=,
+         * which left it out, and at the sector's end the length was read from past the buffer (#248). */
         uint8_t dirent_length;
-        dirent_length  = (dirent != NULL) ? isonum_711(dirent->length) : 0;
+        dirent_length = ((dirent != NULL) && (dirent_offset < CDFS_SECTOR_SIZE)) ?
+            isonum_711(dirent->length) : 0;
 
         if ((dirent == NULL) || (dirent_length == 0) ||
-            ((dirent_offset + dirent_length) >= CDFS_SECTOR_SIZE)) {
+            ((dirent_offset + dirent_length) > CDFS_SECTOR_SIZE)) {
             dirent_sectors--;
 
             if (dirent_sectors == 0) {
@@ -297,7 +304,7 @@ _filelist_entry_populate(const cdfs_dirent_t *dirent, cdfs_entry_type_t type,
     uint8_t name_len;
     name_len = isonum_711(dirent->file_id_len);
 
-    if (type == CDFS_ENTRY_TYPE_FILE) {
+    if ((type == CDFS_ENTRY_TYPE_FILE) && (name_len >= 2)) {
         /* Minus the ';1' */
         name_len -= 2;
 
@@ -305,6 +312,12 @@ _filelist_entry_populate(const cdfs_dirent_t *dirent, cdfs_entry_type_t type,
         if ((name_len > 0) && (dirent->name[name_len - 1] == '.')) {
             name_len--;
         }
+    }
+
+    /* A name past ECMA-119's 31 characters (a disc not made to the standard) is cut to what name[] holds: it was
+     * copied whole, over the entry's other fields and past the entry (#248). */
+    if (name_len > ISO_FILENAME_MAX_LENGTH) {
+        name_len = ISO_FILENAME_MAX_LENGTH;
     }
 
     (void)memcpy(filelist_entry->name, dirent->name, name_len);

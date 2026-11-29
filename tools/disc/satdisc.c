@@ -2,7 +2,7 @@
  *    Name:         satdisc.c
  *    Description:  Portable Sega Saturn disc image builder (ISO 9660 + CUE): the command line, the audio tracks and
  *                  the cue; the image itself is satdisc_iso.c's (#70), which the emulator builds in memory too.
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      17-11-2026
  *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
@@ -126,7 +126,7 @@ static void write_track(const char *in_path, const char *out_path) {
 
 int main(int argc, char *argv[]) {
 	if (argc < 2) {
-		fprintf(stderr, "Usage: satdisc iso <cd-directory> <IP.BIN> <output-directory> <name>\n");
+		fprintf(stderr, "Usage: satdisc iso [--full-names] <cd-directory> <IP.BIN> <output-directory> <name>\n");
 		fprintf(stderr, "       satdisc cue <audio-tracks-directory> <image.iso>\n");
 		fprintf(stderr, "       satdisc track <audio> <track.bin>\n");
 		return 1;
@@ -142,19 +142,24 @@ int main(int argc, char *argv[]) {
 	}
 
 	if (strcmp(argv[1], "iso") == 0) {
-		if (argc != 6) {
-			fprintf(stderr, "Usage: satdisc iso <cd-directory> <IP.BIN> <output-directory> <name>\n");
+		/* --full-names (#248): full ISO 9660 names in the primary volume; without it, Level 1 as before. */
+		int arg = 2;
+		const int full = argc > arg && strcmp(argv[arg], "--full-names") == 0;
+		if (full) arg++;
+		if (argc != arg + 4) {
+			fprintf(stderr, "Usage: satdisc iso [--full-names] <cd-directory> <IP.BIN> <output-directory> <name>\n");
 			return 1;
 		}
 		char cd_dir[SATDISC_MAX_PATH], ip_path[SATDISC_MAX_PATH], out_dir[SATDISC_MAX_PATH], name[SATDISC_MAX_PATH];
 		char out_path[SATDISC_MAX_PATH], error[SATDISC_ERROR_MAX];
-		arg_path(argv[2], cd_dir, sizeof cd_dir);
-		arg_path(argv[3], ip_path, sizeof ip_path);
-		arg_path(argv[4], out_dir, sizeof out_dir);
-		arg_path(argv[5], name, sizeof name);
+		arg_path(argv[arg], cd_dir, sizeof cd_dir);
+		arg_path(argv[arg + 1], ip_path, sizeof ip_path);
+		arg_path(argv[arg + 2], out_dir, sizeof out_dir);
+		arg_path(argv[arg + 3], name, sizeof name);
 		safe_snprintf(out_path, sizeof(out_path), "%s/%s.iso", out_dir, name);
 		/* Dated SOURCE_DATE_EPOCH when it is set, otherwise now. */
-		if (satdisc_iso_file(cd_dir, ip_path, satdisc_iso_date(time(NULL)), out_path, error, sizeof error) != 0)
+		if (satdisc_iso_file(cd_dir, ip_path, satdisc_iso_date(time(NULL)), full ? SATDISC_NAMES_FULL : SATDISC_NAMES_LEVEL1,
+			out_path, error, sizeof error) != 0)
 			die(error);
 		return 0;
 

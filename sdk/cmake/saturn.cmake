@@ -5,7 +5,7 @@
 #               BUILTIN_ASSETS (bin2o) links them; saturn_add_program(): the same program stopped at
 #               its binary, as build.post.bin.mk stops; both take a program's own specs and linker
 #               script (SH_SPECS); saturn_add_asset(): a source asset the build converts into the program.
-# Version:      0.8.2
+# Version:      0.9.0
 # Created:      17-11-2026
 # Modified:     29-11-2026
 # Author:       Sebastian Toyos
@@ -507,7 +507,7 @@ function(saturn_add_program name)
 endfunction()
 
 function(saturn_add_disc name)
-	cmake_parse_arguments(PARSE_ARGV 1 arg ""
+	cmake_parse_arguments(PARSE_ARGV 1 arg "ISO9660_FULL_NAMES"
 		"LINKER_SCRIPT;IP_TITLE;IP_PRODUCT_ID;IP_VERSION;IP_RELEASE_DATE;IP_AREAS;IP_PERIPHERALS;IP_MASTER_STACK_ADDR;IP_SLAVE_STACK_ADDR;IP_MASTER_STACK_SIZE;IP_SLAVE_STACK_SIZE;IP_1ST_READ_ADDR;IP_1ST_READ_SIZE"
 		"SOURCES;FILES;FOLDERS;LIBRARIES;BUILTIN_ASSETS;SPECS;AUDIO_TRACKS")
 	if(arg_UNPARSED_ARGUMENTS)
@@ -697,8 +697,14 @@ function(saturn_add_disc name)
 		list(APPEND _track_sources "${_track}")
 		math(EXPR _n "${_n} + 1")
 	endforeach()
+	# ISO9660_FULL_NAMES (#248): the primary tree takes full ISO 9660 names (satdisc iso --full-names), as
+	# SaturnRingLib's discs do; without it, Level 1. docs/decisions.md says what the console hasn't measured.
+	set(_iso_names "")
+	if(arg_ISO9660_FULL_NAMES)
+		set(_iso_names "--full-names")
+	endif()
 	add_custom_command(OUTPUT "${_iso}" "${_cue}"
-		COMMAND "${SATURN_SATDISC}" iso "${_cd_dir}" "${_ip_dir}/IP.BIN" "${_out}" "${name}"
+		COMMAND "${SATURN_SATDISC}" iso ${_iso_names} "${_cd_dir}" "${_ip_dir}/IP.BIN" "${_out}" "${name}"
 		${_track_commands}
 		COMMAND "${SATURN_SATDISC}" cue "${_audio}" "${_iso}"
 		DEPENDS "${_cd_dir}/A.BIN" "${_ip_dir}/IP.BIN" "${SATURN_SATDISC}" ${_track_sources}
