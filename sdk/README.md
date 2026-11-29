@@ -845,8 +845,11 @@ CE. The disc's 0.4.0 adds the way read: after a purge the slave calls four funct
 into entry 0, and reads its four ways with `cpu_cache_data_way_read`, each a way other than the one selected before
 it; way w must hold line 3 - w, the manual's replacement order after a purge (8.4.5, p.222), read through
 `cpu_cache_data_line_t` (#310). Beside it a probe writes W1/W0 and reads entry 0 on the next instruction with no
-read-back, shown and not judged: whether it reads the way just selected is for the console to say. The native has no
-address array (#311), so there the way read is open. Built as a project (its
+read-back, shown and not judged. On the console (SAROO, 29-11-2026) the disc was green, every case as 0.3.0 gave and
+the way read 3, 2, 1, 0, and its control red (the way read failed with way 0 empty); the probe read the way just
+selected in the disc, where a fetch falls between its write and its read, and the way selected before in the control,
+where both are in one fetched longword: so the write of W1/W0 isn't in effect on the next instruction, and the
+read-back is needed. The native has no address array (#311), so there the way read is open. Built as a project (its
 CMakeLists.txt says how); `tests/sh2_cache.py` builds it
 from the SDK's build, runs it and exits 0 when no judged case failed; `--control changed` runs the disc whose master
 writes the old value again, and every case that must give the new value must fail. With `--keep <folder>` the

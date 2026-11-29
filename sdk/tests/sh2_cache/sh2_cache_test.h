@@ -109,9 +109,15 @@
 // before. The read is judged: every way's entry 0 valid and holding its line's tag, by Janus's
 // cpu_cache_data_line_t (Figure 8.11, p.226). It is open when no way holds any of the lines: the native has no
 // address array (#311). The probe after it, shown and not judged, writes W1/W0 and reads entry 0 on the next
-// instruction, in assembly, with no read-back, in the same order: //? whether that read gives the way just selected
-// or the one before is not measured; the console's run of 0.4.0 says. The control (SH2_CACHE_CONTROL) calls one
-// function fewer, so way 0 holds no line and the read must fail.
+// instruction, in assembly, with no read-back, in the same order. The control (SH2_CACHE_CONTROL) calls one function
+// fewer, so way 0 holds no line and the read must fail.
+// On the console (SAROO, 29-11-2026, 0.4.0) the read gave 3, 2, 1, 0 in ways 0-3, and the control's -, 2, 1, 0 (red,
+// as it must be). The probe gave the way just selected in sh2_cache (3, 2, 1, 0) and the way selected before it in
+// the control (0, -, 2, 1): the same code, aligned differently. In sh2_cache the write of W1/W0 is the second word of
+// a longword and the read the first of the next one; in the control both are in one longword (0x2601B794 and
+// 0x2601B796), the code running from the cache-through area. So with no fetch between them the write isn't in
+// effect for the read on the next instruction, and cpu_cache_data_way_read's read-back is needed (#243). //? That the
+// fetch between is what makes the difference is read from the two discs' layouts, not measured on its own.
 #define SH2_CACHE_WAY_JOB		SH2_CACHE_CASES
 #define SH2_CACHE_WAYS			4
 #define SH2_CACHE_WAY_LAST		(SH2_CACHE_WAYS - 1)
