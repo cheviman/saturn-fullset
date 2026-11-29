@@ -13,6 +13,11 @@ quoted with it (expected_scenarios), each quote is checked to be in event.md wor
 numbers a sentence states (the entries returned, the counts, the work area) are read from it. So the spec stays
 the reference (the clean room, docs/cleanroom.md): a record that changes fails the test until this follows it.
 
+Not every value is in a record: where a sentence gives only the order, the counts and the `next` each function
+logs (before it changes the list) are worked out from event.md's rules. s15's `next` in its first run was wrong
+here and was corrected after the first run. This probe is not the spec side's (#306), which this side doesn't
+read: that one built against libsgl, and its verdict against Sega's SGL, are what #16 still needs.
+
 The control (event.md, "How these were measured"): the s2 disc with the case's switch byte cleared, the same
 binary but that byte, prints nothing of the case, and its dump equals s2's in every memory --dump writes.
 
@@ -401,7 +406,7 @@ def scenario_lines(text, name):
 
 
 def compare(texts, event_md):
-	"""Each scenario's lines against the lines event.md's records give; returns the number of failures."""
+	"""Each scenario's lines against the lines expected_scenarios works out from event.md; returns the number of failures."""
 	try:
 		spec, quotes, scen = expected_scenarios(event_md)
 	except ValueError as err:
@@ -422,7 +427,7 @@ def compare(texts, event_md):
 		got = scenario_lines(texts[name], expect.name)
 		want = expect.lines
 		if got == want:
-			print(f"ok   {name}: {len(want)} lines as event.md's records give them")
+			print(f"ok   {name}: {len(want)} lines as expected from event.md")
 			continue
 		failed += 1
 		print(f"DIFF {name}:")

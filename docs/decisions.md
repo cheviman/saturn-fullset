@@ -240,7 +240,9 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `EventTop`, `EventLast`, `EventNow`, `EventCount` and `WorkCount` at 060FFC00 to 060FFC0F (interface.json's
   `library_address`); libsgl's start puts the master's thread-local block there (above), so the five live in
   libsgl's BSS, as `SynchConst` does, and a program reaches them by name. Measured on the native, BIOS 1.01a (U),
-  frame 1500: `sdk/tests/sgl_events`' 19 discs print every state, return and run event.md's records give
+  frame 1500: `sdk/tests/sgl_events`' 19 discs print every line the test expects, part stated by event.md and
+  part worked out from its rules (s15's `next` in the run was corrected after the first run: the probe logs it
+  before it changes the list); the spec side's own probe and its verdict against Sega's SGL are still to be run
   (`sgl_events.py`, 28 of 28), with a control (s2's disc with its switch byte set to 0) whose eight chip dumps
   equal s2's; a mutant `slExecuteEvent` that keeps each event's `next` before calling it fails s14 and s15. The
   discs' A.BIN are the same bytes from Windows and Linux (WSL), 19 of 19; their ISOs differ only in the volume's

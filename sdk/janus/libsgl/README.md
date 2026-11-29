@@ -99,7 +99,10 @@ out without Sega's `modules/sgl` is in the script's header.
     0x060FFC00, where the start puts the master's thread-local block. Nothing starts the lists but slInitEvent
     and nothing runs them but slExecuteEvent. `py sdk/tests/sgl_events.py <reference>` runs
     `sdk/tests/sgl_events`'s 19 discs (event.md's scenarios s0 to s17 and s0 without the fill) at frame 1500 and
-    finds every printed state, return and run as event.md's records give them, and a control (s2's disc with
+    finds every printed line as the test expects it: the order, the returns and the counts event.md states, and
+    the rest (several `next` and counts in the runs) worked out from its rules, not recorded. It is libsgl's own
+    probe, not the spec side's: that probe built against libsgl and its verdict against Sega's SGL are still to
+    be run, so #16 stays open. It also has a control (s2's disc with
     its switch off) whose chips' dumps equal s2's. What event.md leaves open stays open (`//?`, #331); s17's
     cycle counts are SGL's own code's and are not compared.
   - The other modules: sprite and polygon need the VDP1 list's records (#271).
