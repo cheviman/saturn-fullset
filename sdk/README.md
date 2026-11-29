@@ -1054,7 +1054,7 @@ python3 sdk/tests/frt_perf.py build/sdk --control slot
 Janus's C library is picolibc's (#48): `<stdio.h>`, `<string.h>`, `<stdlib.h>`, `<math.h>` and the rest are
 the standard ones, and libjanus adds what picolibc leaves to the system: the malloc family over TLSF, `_exit`,
 `__assert_func` (a failed assert's message on the screen) and `stdin`, `stdout` and `stderr` (below).
-`memalign` is in `<malloc.h>`, as in picolibc. picolibc keeps `errno` and the rest of its state
+`memalign` is in `<malloc.h>` and `aligned_alloc` in `<stdlib.h>` (below). picolibc keeps `errno` and the rest of its state
 thread-local, through GBR, and each CPU has a block of its own, filled from the program's `.tdata` and `.tbss`
 before anything else runs on it (`janus.x`, `__sys_init`, `_slave_init`). The check,
 [`tests/tls`](tests/tls): the master and the slave read and write a `__thread` variable of each section and
@@ -1065,6 +1065,21 @@ fail.
 ```
 python3 sdk/tests/tls.py build/sdk
 python3 sdk/tests/tls.py build/sdk --control shared
+```
+
+`<malloc.h>` is Janus's own (#334): `memalign`, and `malloc`, `calloc`, `realloc` and `free` through `<stdlib.h>`.
+picolibc's, which the toolchain also installs, declares nine more (`mallinfo`, `malloc_usable_size` and the rest)
+that no Janus link defines; Janus's leaves them out, so a call to one fails at the compile, not at the link.
+`aligned_alloc` (C11) is picolibc's `<stdlib.h>`'s, defined over `memalign`: an alignment that isn't a power of two
+gives NULL, and the size needn't be a multiple of it (DR 460, which C17 took in). The check,
+[`tests/memalign`](tests/memalign): a program built with `-Werror` that declares neither function makes 14 calls,
+writes a pattern into the 10 blocks it gets and reads it back; `memalign.py` checks each address against its alignment, high work
+RAM and the other blocks, and that the alignments that aren't powers of two, and 2^30, give NULL. `--control shift`
+moves every block 4 bytes past its alignment: the 8 alignment checks above 4 must fail and the rest pass.
+
+```
+python3 sdk/tests/memalign.py build/sdk
+python3 sdk/tests/memalign.py build/sdk --control shift
 ```
 
 `printf`, `puts`, `fprintf(stderr, ...)` and the rest go out through the serial port (SCI) of the CPU that
