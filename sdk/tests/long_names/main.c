@@ -6,8 +6,9 @@
  *                  Parameters" opens there; and opens every file with fopen by its name in the build's folder (the
  *                  Joliet tree). Each line goes to stdout (the master's SCI), and long_names.py reads them; the
  *                  screen shows the same, shorter, for a console run (P a primary record and the file it points
- *                  at, G a name the sample opens, F fopen of a build name).
- *    Version:      0.1.0
+ *                  at, G a name the sample opens, F fopen of a build name, R the root's A.BIN and ABS.TXT
+ *                  sizes, which tell one build's disc from another's on a photo).
+ *    Version:      0.2.0
  *    Created:      29-11-2026
  *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
@@ -35,6 +36,11 @@
 // with room.
 #define ENTRIES_MAX		16
 
+// The root's files whose sizes the R line shows: the program's own (it changes with every build) and a text the
+// build writes ("empty" and a newline, unless the program brings its own).
+#define ROOT_PROGRAM		"A.BIN"
+#define ROOT_TEXT		"ABS.TXT"
+
 // The names the sample's code opens through GFS (src/main.cxx, 796552f: new CubeTile("GROUND.BIN") and
 // ("CLOUDS.BIN")), in the primary volume.
 static const char *const _gfs_names[] = { "GROUND.BIN", "CLOUDS.BIN" };
@@ -48,8 +54,10 @@ static const char *const _files[] = { "CLOUDS.bin", "GROUND.bin", "TILE.bin", "t
 static cdfs_filelist_entry_t _root_entries[ENTRIES_MAX];
 static cdfs_filelist_entry_t _data_entries[ENTRIES_MAX];
 
-// The screen's first row (dbgio's VDP2 font, 40 columns); a row or two for each line follow.
-#define SCREEN_TITLE		"long names 0.1.0 (#248)"
+// The screen's first row (dbgio's VDP2 font, 40 columns); a row or two for each line follow. The version is the
+// file's: a photo shows which program ran (SAROO has run one ISO folder's disc for another whose name began the
+// same, 29-11-2026).
+#define SCREEN_TITLE		"long names 0.2.0 (#248)"
 
 // Aligned: the CD block's transfer writes it 16 bits at a time (#195).
 static _Alignas(4) uint8_t _sector[CDFS_SECTOR_SIZE];
@@ -117,6 +125,15 @@ main(void)
 	cdfs_filelist_t root;
 	cdfs_filelist_init(&root, _root_entries, ENTRIES_MAX);
 	cdfs_filelist_root_read(&root);
+
+	// The disc itself, by two of its root's sizes: which build's disc ran, on a photo too.
+	const cdfs_filelist_entry_t * const program = _entry_named(&root, ROOT_PROGRAM);
+	const cdfs_filelist_entry_t * const text = _entry_named(&root, ROOT_TEXT);
+	const long program_size = (program != NULL) ? (long)program->size : -1;
+	const long text_size = (text != NULL) ? (long)text->size : -1;
+
+	printf("root %s %ld %s %ld\n", ROOT_PROGRAM, program_size, ROOT_TEXT, text_size);
+	dbgio_printf("R %s %ld %s %ld\n", ROOT_PROGRAM, program_size, ROOT_TEXT, text_size);
 
 	const cdfs_filelist_entry_t * const data = _entry_named(&root, DATA_FOLDER);
 

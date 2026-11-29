@@ -1856,6 +1856,13 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     console discs of 29-11 (05a5a30) are not those bytes: since the merge A.BIN is 32 bytes longer (libjanus of
     emu-native-core), the three TXT files are LF (#314) and the folder holds its IP.BIN (#70, not in the listing);
     the primary names and the data folder are the same.
+  - **The console again, on the merge's bytes** (US Model 2, SAROO 0.9, 29-11-2026, one run of each disc, Sebas's
+    photos): `long_names` 0.2.0 (b8c861b), which also prints its version and the root's A.BIN and ABS.TXT sizes,
+    because SAROO has run one ISO folder's disc for another whose name began the same and the 0.1.0 screen was the
+    same for every build. The folders `A-248 long_names` and `B-248 level1` (no other folder began with A or B)
+    showed "long names 0.2.0 (#248)" and `R A.BIN 122916 ABS.TXT 6`, the sizes of b8c861b's discs (md5
+    131605387e098a6e62761923cfd8b115 and 39f65c55dc21d8ac8557d5156bc7cf12), and the rest of each screen as on
+    the native and as the 05a5a30 run. So the console's run stands on the final bytes.
 - **Janus plays the disc's audio tracks through the CD block, and the SCSP lets them through by its EFSDL and
   EFPAN** (23-11-2026, #108). `cd-block.h`: `cd_block_cdda_play(first, last, repeat)`, `cd_block_cdda_pause()`,
   `cd_block_cdda_stop()` (`cd-block_cdda.c`); `scsp.h`: `scsp_sound_cdda_level_set(channel, level, pan)`.

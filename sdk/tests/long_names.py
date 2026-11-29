@@ -8,7 +8,7 @@ Description:  Full ISO 9660 names on a disc (#248) on the native emulator: build
               fopen of every file by its name in the build's folder. Built here, each disc runs twice: its image,
               and its disc folder (<name>.cd, #70), which the emulator masters in memory, with --full-names for
               long_names; control: long_names's folder without it is refused, as satdisc refuses it in Level 1.
-Version:      0.2.0
+Version:      0.3.0
 Created:      29-11-2026
 Modified:     29-11-2026
 Author:       Sebastian Toyos
@@ -21,6 +21,7 @@ must see the difference.
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -54,6 +55,11 @@ FULL_NAMES = {"long_names"}
 # What the headless says of long_names's folder in Level 1: satdisc's refusal (testgrass.aseprite and
 # testgrass2.aseprite are one name there).
 LEVEL1_REFUSAL = "are both TESTGRAS.ASE;1 in ISO 9660 Level 1"
+
+# The root line: A.BIN's size (the build's program, compared with the disc folder's A.BIN when this script built it)
+# and ABS.TXT's, which saturn_add_disc writes as "empty" and a newline, LF on every system (#314).
+ROOT_LINE = re.compile(r"root A\.BIN (\d+) ABS\.TXT (\d+)")
+ROOT_TEXT_SIZE = len("empty\n")
 
 # The names the sample's code opens through GFS (src/main.cxx, 796552f), and the file each must be.
 GFS_NAMES = {"GROUND.BIN": "GROUND.bin", "CLOUDS.BIN": "CLOUDS.bin"}
@@ -178,8 +184,17 @@ def main():
 				failed = True
 				continue
 			text = bytes(b for (_, cpu, _, b) in lines if cpu == "master").decode("ascii", errors="replace")
-			got = sorted(l for l in text.split("\n") if l)
+			got = sorted(l for l in text.split("\n") if l and not l.startswith("root "))
 			want = expected_lines(disc)
+			roots = [ROOT_LINE.fullmatch(l) for l in text.split("\n") if l.startswith("root ")]
+			program = (base / "build" / f"{disc}.cd" / "A.BIN") if disc in folders else None
+			want_program = program.stat().st_size if program else None
+			if len(roots) != 1 or not roots[0] or int(roots[0].group(2)) != ROOT_TEXT_SIZE or (
+				want_program is not None and int(roots[0].group(1)) != want_program):
+				print(f"FAIL {label}: the root line is {[l for l in text.split(chr(10)) if l.startswith('root ')]}, want "
+					f"A.BIN {want_program if want_program is not None else '<any>'} ABS.TXT {ROOT_TEXT_SIZE}")
+				failed = True
+				continue
 			if got != want:
 				print(f"FAIL {label}:")
 				for l in sorted(set(want) - set(got)):
@@ -188,7 +203,7 @@ def main():
 					print(f"     extra:   {l}")
 				failed = True
 			else:
-				print(f"PASS {label}: {len(got)} lines")
+				print(f"PASS {label}: {len(got)} lines, {roots[0].group(0)}")
 
 		if failed:
 			return 1
