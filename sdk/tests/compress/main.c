@@ -8,10 +8,11 @@
  *                  sdk/tests/compress.py, and shows it on the screen for a console with no link. While it
  *                  measures, the back screen's bars say the phase and the file (compress_test.h); built with
  *                  COMPRESS_TRACE the display never goes off and a line of text names each step before it runs.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      29-11-2026
  *    Modified:     29-11-2026 (0.2.0: the progress bars and the trace build: the console's run of 0.1.0 stayed
- *                  black for long, with the display off from the start and nothing drawn before the end)
+ *                  black for long, with the display off from the start and nothing drawn before the end; 0.2.1: the
+ *                  memcpy control against the console's figures, and a file page's rows within 40 columns)
  *    Author:       Sebastian Toyos
  */
 
@@ -437,9 +438,9 @@ _control_flip(void)
 #define STRINGIFY(x)		STRINGIFY_(x)
 #define AT(row, col)		"\x1b[" STRINGIFY(row) ";" STRINGIFY(col) "H"
 #ifdef COMPRESS_TRACE
-#define VERSION			"compress 0.2.0 trace (#34)"
+#define VERSION			"compress 0.2.1 trace (#34)"
 #else
-#define VERSION			"compress 0.2.0 (#34)"
+#define VERSION			"compress 0.2.1 (#34)"
 #endif
 #define PAGE_FIELDS		480	// 8 s at 60 Hz a page, then the next, round and round, for a photo of each
 #define X10			10
@@ -519,7 +520,7 @@ _page_controls(void)
 	dbgio_printf(AT(2, 1) "files %lu failures %lu", (unsigned long)RECORD[COMPRESS_W_FILES],
 	    (unsigned long)RECORD[COMPRESS_W_FAILURES]);
 	dbgio_printf(AT(4, 1) "memcpy cycles/longword, 1%% ok");
-	dbgio_printf(AT(5, 1) "dest   measured expected err%%");
+	dbgio_printf(AT(5, 1) "dest   measured console  err%%");
 	for (uint32_t d = 0; d < COMPRESS_DESTS; d++) {
 		const uint32_t m = _ctl_cycles_x100(d);
 		const uint32_t e = _ctl_expected_x100[d];
@@ -535,6 +536,31 @@ _page_controls(void)
 	for (uint32_t c = 0; c < COMPRESS_CANDS; c++) {
 		dbgio_printf("\x1b[%lu;1H%-6s %lu", (unsigned long)(11 + c), _cand_names[c],
 		    (unsigned long)RECORD[COMPRESS_W_FLIP + c]);
+	}
+}
+
+// A value in tenths as a field of 5 or 6 characters, its leading space included: with its decimal while it fits,
+// whole when it has more digits, capped past that. The console's run of 0.2.0 showed why: a Huffman row with three
+// digits of cycles a byte went past the screen's 40 columns and wrapped, and its read was cut.
+#define FIELD_C_B			4	// " 52.8", "  205"
+#define FIELD_WIDE			5	// " 296.1", "  1558", ">99999"
+static void
+_x10_print(uint32_t x10, uint32_t width)
+{
+	const uint32_t whole = x10 / X10;
+
+	if (width == FIELD_C_B) {
+		if (whole < 100) {
+			dbgio_printf(" %2lu.%lu", (unsigned long)whole, (unsigned long)(x10 % X10));
+		} else {
+			dbgio_printf(" %4lu", (unsigned long)((whole < 10000) ? whole : 9999));
+		}
+	} else if (whole < 1000) {
+		dbgio_printf(" %3lu.%lu", (unsigned long)whole, (unsigned long)(x10 % X10));
+	} else if (whole < 100000) {
+		dbgio_printf(" %5lu", (unsigned long)whole);
+	} else {
+		dbgio_printf(">99999");
 	}
 }
 
@@ -567,16 +593,16 @@ _page_file(uint32_t f)
 		    (unsigned long)(ratio_x10 / X10), (unsigned long)(ratio_x10 % X10));
 		for (uint32_t d = 0; d < COMPRESS_DESTS; d++) {
 			const uint32_t cpb_x10 = (uint32_t)(((uint64_t)med[d] * COMPRESS_TICK_CYCLES * X10 + size / 2) / size);
-			dbgio_printf(" %2lu.%lu", (unsigned long)(cpb_x10 / X10), (unsigned long)(cpb_x10 % X10));
+			_x10_print(cpb_x10, FIELD_C_B);
 		}
 		const uint32_t read_us = cpu_perf_ticks_us(med[COMPRESS_DESTS], CPU_FRT_CLOCK_DIV_8, clock);
-		dbgio_printf(" %3lu.%lu", (unsigned long)(read_us / 1000), (unsigned long)((read_us % 1000) / 100));
+		_x10_print(read_us / 100, FIELD_WIDE);
 
 		dbgio_printf("\x1b[%lu;1H%-5s", (unsigned long)(12 + c), _cand_names[c]);
 		for (uint32_t d = 0; d <= COMPRESS_DESTS; d++) {
 			const uint32_t pct_x10 = (med[d] == 0) ? 0 :
 			    (uint32_t)(((uint64_t)spr[d] * 100 * X10 + med[d] / 2) / med[d]);
-			dbgio_printf(" %3lu.%lu", (unsigned long)(pct_x10 / X10), (unsigned long)(pct_x10 % X10));
+			_x10_print(pct_x10, FIELD_WIDE);
 		}
 		dbgio_printf("  %02lX", (unsigned long)rec[COMPRESS_C_STATUS]);
 	}

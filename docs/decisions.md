@@ -3131,99 +3131,131 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     16.17-16.52 s before and 16.24-16.43 s after, within the reps' spread. Linux (WSL, gcc): the 17 tests pass and
     the 3,000-frame `--trace` of `misc_tests` is byte for byte the Windows one, in 22.4 s. macOS not run.
 
-- **The disc's compressed files are LZSA2, provisionally: the console's run decides** (29-11-2026, #34). Seven
-  ways of putting a file on the disc were measured on the native emulator with `sdk/tests/compress.py`: the file as
-  it is (`copy`, memcpy), libbcl's four decoders as they were (RLE, LZ77 and Huffman by Marcus Geelnard, zlib
-  licence; PRS by fuzziqer, no licence written, only his word that it may be used with credit), LZ4 1.10.0's block
-  format (BSD-2-Clause, its HC compressor at level 12) and LZSA 1.4.1's LZSA2 (zlib; its compressor's match finder
-  CC0 and libdivsufsort MIT, host side only). The host tool is `satpack <format> <in> <out>` (`tools/pack`), which
-  decodes every stream with the decoder the SH-2 runs before it writes it.
+- **The disc's compressed files are LZSA2, provisionally: the unpacking is the console's, the load time waits for
+  a real drive** (29-11-2026, #34). Seven ways of putting a file on the disc were measured with
+  `sdk/tests/compress.py`, on the native emulator and on the console: the file as it is (`copy`, memcpy), libbcl's
+  four decoders as they were (RLE, LZ77 and Huffman by Marcus Geelnard, zlib licence; PRS by fuzziqer, no licence
+  written, only his word that it may be used with credit), LZ4 1.10.0's block format (BSD-2-Clause, its HC
+  compressor at level 12) and LZSA 1.4.1's LZSA2 (zlib; its compressor's match finder CC0 and libdivsufsort MIT,
+  host side only). The host tool is `satpack <format> <in> <out>` (`tools/pack`), which decodes every stream with
+  the decoder the SH-2 runs before it writes it.
   - **The corpus** is what the SDK's tools write, from the samples' sources: satasset's sprite4, sprite8 and
     sprite16, tile4 and tile8 with their maps, two PCM files, a mesh and its texture, and `hello`'s A.BIN (12
     files, 195,945 bytes). PCM8 (a generated tone) and MTEX (a flat texture) are synthetic and compress as no game
-    file does; the samples' pictures are small (32 to 4,096 bytes), so A.BIN (88,248) weighs most in the sums.
+    file does; the samples' pictures are small (32 to 4,096 bytes), so A.BIN (88,248), the one real program, is
+    the file the choice is read from.
   - **The method**: each file's stream is read from the disc with cdfs (`cd_block_sectors_read`) and unpacked to
     high work RAM, VDP1 VRAM and VDP2 VRAM, 7 reps, the candidates' order rotated each rep so each takes every
     position; master SH-2 alone, cache on and purged before each unpack, interrupts masked, the display off; times
     by the FRT (#114). Every read and every output is checked against the file's CRC (Janus's `crc`, CRC-8), the
     first rep's output byte for byte too (a CRC-8 misses one damage in 256), and 64 guard bytes after each output.
-  - **Emulator** (native, Windows, BIOS 1.01a (U)): every output of the 84 is the file, no read failed its CRC, no
-    guard was touched. The whole corpus, each file's median summed (cycles per byte of the file; load = the read
-    plus the unpack to high work RAM):
+  - **Every output is the file, on both**: the 84 outputs, no read failing its CRC, no guard touched, on the
+    native (Windows and Linux) and on the console (disc 0.2.0 `N-34 compress a75929a6`, SAROO firmware 0.9, read
+    from 12 photos of its pages, SPR8's page not photographed). The SAROO's reads of many sectors at once (A.BIN,
+    44 sectors in one `cd_block_sectors_read`) gave the right bytes.
+  - **A.BIN, the emulator (disc 0.2.0) and the console (the same disc)**, cycles per byte of the file:
 
-    | candidate | bytes | of the file | HWRAM c/B | VDP1 c/B | VDP2 c/B | read ms | load ms | console |
-    |---|---|---|---|---|---|---|---|---|
-    | copy | 195,945 | 100.0% | 2.04 | 3.71 | 2.18 | 750.9 | 750.9 | `//?` |
-    | RLE | 148,078 | 75.6% | 12.85 | 13.56 | 12.97 | 608.0 | 701.7 | `//?` |
-    | LZ77 | 35,452 | 18.1% | 8.83 | 53.35 | 43.91 | 253.5 | 317.9 | `//?` |
-    | Huffman | 131,255 | 67.0% | 237.57 | 237.56 | 237.57 | 550.1 | 2,282.3 | `//?` |
-    | PRS | 35,948 | 18.3% | 9.66 | 55.50 | 45.84 | 243.2 | 313.7 | `//?` |
-    | LZ4 | 34,040 | 17.4% | 12.27 | 64.33 | 53.09 | 246.1 | 335.6 | `//?` |
-    | **LZSA2** | 29,591 | 15.1% | 12.35 | 46.43 | 39.31 | 213.8 | 303.9 | `//?` |
+    | candidate | bytes | of the file | HWRAM emu | console | VDP1 emu | console | VDP2 emu | console | load ms emu (2x) | console |
+    |---|---|---|---|---|---|---|---|---|---|---|
+    | copy | 88,248 | 100.0% | 2.02 | 2.2 | 3.69 | 3.0 | 2.16 | 2.2 | 295.7 | `//?` #324 |
+    | RLE | 41,456 | 47.0% | 8.44 | 8.4 | 9.69 | 9.5 | 8.71 | 8.7 | 175.2 | `//?` #324 |
+    | LZ77 | 33,114 | 37.5% | 11.27 | 11.3 | 47.56 | 52.8 | 39.88 | 41.2 | 157.1 | `//?` #324 |
+    | Huffman | 47,965 | 54.4% | 197.58 | 205.3 | 197.58 | 205.3 | 197.58 | 205.3 | 814.8 | `//?` #324 |
+    | PRS | 32,016 | 36.3% | 12.66 | 12.7 | 52.21 | 56.2 | 43.97 | 45.3 | 155.9 | `//?` #324 |
+    | LZ4 | 31,769 | 36.0% | 15.32 | 15.3 | 68.83 | 71.6 | 56.55 | 58.3 | 163.8 | `//?` #324 |
+    | **LZSA2** | 27,826 | 31.5% | 20.10 | 20.7 | 72.09 | 75.1 | 60.94 | 61.9 | 162.0 | `//?` #324 |
 
-    A.BIN alone: copy 295.7 ms, LZSA2 27,826 bytes (31.5%) loaded in 162.0 ms, PRS 155.9, LZ77 157.1, LZ4 163.8.
-    A.BIN as it is reads at 298,400 bytes a second, 97% of the 2x drive's 150 sectors a second (307,200). The
-    per-file table
-    (84 rows, each with its spread and how many of the 7 reps the candidate's load beat the copy's) is what
-    `compress.py` prints and writes to `table.md`.
-  - **Reps and spread** (the slowest rep less the fastest, over the median): 7 reps; of the 252 unpack figures (12
-    files, 7 candidates, 3 destinations) 231 spread 1% or less and 241 under 5%; the 11 others are a single slow
-    rep, on files of 140 bytes or
-    less but one (PCM16's copy to VDP1, 12.8%); why one rep is slow there is not known (`//?`, interrupts are
-    masked). The reads spread more on small files (up to 74%): a read waits for its sector to come round.
-  - **Why LZSA2**: the smallest corpus (15.1%, LZ4 17.4%, LZ77 18.1%, PRS 18.3%), the shortest load in all
-    (303.9 ms, 2.5 times faster than the copy), the fastest of the four LZ decoders into VRAM, and a decoder bounded
-    by the output's size that refuses a damaged stream. LZ77 and PRS unpack faster to high work RAM (8.8 and 9.7
-    c/B against 12.4), but their decoders have no bound: a damaged stream writes past the output (#34's flipped
-    byte isn't run on them for that reason), and PRS has no written licence for an MIT SDK. LZ4 is bounded but
-    bigger and slower everywhere but high work RAM. RLE beats the copy's load on three files (TIL8, MESH, A.BIN)
-    and by little; Huffman (237 c/B) loads slower than the copy on every file.
-    **The console decides**: if its run puts another first in load time, or turns the VRAM figures over, the
-    choice moves with it.
-  - **Into VRAM an LZ decoder is 3.8 to 6 times slower than into high work RAM**: its back references read what it
-    wrote, and a VRAM read costs 40 to 46 cycles (#117). So an LZ file meant for VRAM is better unpacked to high
-    work RAM and copied (by the CPU or the SCU's DMA), which this test did not measure.
-  - **The controls**: the flipped byte (file 0's middle byte of the stream) is caught by both bounded decoders (LZ4:
-    its output fails the CRC; LZSA2: the stream refused). **The memcpy control fails on the emulator**:
-    newlib's longword loop (`L_al4both_loop`, the linked code checked) measures 6.12 cycles an iteration to high
-    work RAM, 12.21 to VDP1 VRAM and 6.21 to VDP2 VRAM, against a prediction of 6.48, 11.70 and 6.57 from #117's
-    console figures (5.6%, 4.3% and 5.5% off; the test asks 1%). The prediction assumes a store holds the CPU for
-    its whole spaced time, which is #325's open question (stores close together keep the bus's pace on the
-    console, and the native's write model doesn't): so which is wrong, the native or the prediction, the console's
-    run of the same disc tells. The control is kept as it is, failing, until then.
+    Into high work RAM the decoders agree within 3% (Huffman 3.9%; the copies are read off the screen to one
+    decimal, 2.2 against 2.02); into VRAM the console is 1.6 to 11% slower for the LZ decoders (their back
+    references read VRAM, #117), and the copy to VDP1 is faster on the console (3.0 against 3.69).
+    **The load time can't be read from the console's run**: the SAROO is not a drive. It reads A.BIN as it is in
+    41.9 ms (the emulator's 2x drive 296.1; ~1,050 sectors a second against 150), so on the SAROO the loads (read +
+    unpack to high work RAM) are copy ~49 ms, RLE ~49, LZ77 ~55, PRS ~59, LZ4 ~68, LZSA2 ~84, Huffman ~700: there
+    no LZ pays for A.BIN, where on a 2x drive every one does. The column waits for a real drive (#324).
+  - **The whole corpus on the emulator** (0.1.0's run, each file's median summed; load = read + unpack to high work
+    RAM): copy 100.0%, 750.9 ms; RLE 75.6%, 701.7; LZ77 18.1%, 317.9; Huffman 67.0%, 2,282.3; PRS 18.3%, 313.7;
+    LZ4 17.4%, 335.6; LZSA2 15.1%, 303.9. The sums favour LZSA2 in time through the synthetic PCM8 and MTEX (LZSA2
+    unpacks their long matches at 5.2-5.5 c/B, LZ4 at 9.4-9.6): on A.BIN the order is the other way. The per-file
+    table (84 rows, with spreads and how many of the 7 reps each load beat the copy's) is what `compress.py`
+    prints and writes to `table.md`; the console's per-file figures are on its pages (photos kept by Sebas).
+  - **Reps and spread** (the slowest rep less the fastest, over the median): on the emulator, of the 252 unpack
+    figures 231 spread 1% or less and 241 under 5%; the 11 others are a single slow rep, on files of 140 bytes or
+    less but one (PCM16's copy to VDP1, 12.8%; `//?` why, interrupts are masked). The reads spread more on small
+    files (up to 74%): a read waits for its sector to come round. On the console single reads of tiny files were
+    sometimes very slow (MAP8's LZSA2 stream once ~29 ms for a 0.2 ms read, a 14,375% spread; MAP4's LZ77 2,655%):
+    the medians aren't moved, and the trace disc's run (below) didn't show them, so they are the SAROO's, now and
+    then, not the file's.
+  - **Why LZSA2 still, on the console's CPU figures**: of the two decoders bounded by the output's size (the only
+    ones that refuse a damaged stream instead of writing past the output, #34's flipped byte), LZSA2's stream is
+    smaller than LZ4's on 10 of the 12 files (A.BIN 27,826 bytes against LZ4's 31,769, 12% less; the corpus 13% less),
+    which is less disc to read and a smaller buffer for the stream. It costs CPU: on A.BIN the console unpacks it
+    35% slower than LZ4 into high work RAM (20.7 against 15.3 c/B, 17.7 ms more at 26.85 MHz) and 5-6% slower into
+    VRAM, the slowest of the four LZ decoders on A.BIN in every destination (0.1.0's "fastest into VRAM" came
+    from the corpus sums, above). On a 2x drive the load is a wash: LZSA2's two sectors less are ~13 ms at 150
+    sectors a second against its 17.7 ms more of unpacking, so LZ4 by ~4-5 ms of ~160 by the nominal rate, LZSA2 by
+    1.8 ms on the emulator's drive (163.8 against 162.0 ms). The break-even is a read cost of ~121 cycles a stream
+    byte (5.4 c/B × 88,248 over 3,943 bytes): a drive slower than that per byte favours LZSA2, a faster one LZ4
+    (a 2x drive's nominal rate is 87).
+    So LZSA2 stays for its size while the load is even; **LZ4 is the choice if the real drive (#324) loads it
+    faster, or if loads happen during play where the CPU time counts**. The switch is `FS_PACK_FORMAT`, one line
+    (`sdk/janus/libbcl/fs_pack.h`, #34's API, 91b38c5). LZ77 and PRS unpack fastest but aren't bounded, and PRS
+    has no written licence for an MIT SDK; RLE's load is behind every LZ's on A.BIN (175 ms, emulator) and beats
+    the copy's on only two files more (TIL8, MESH); Huffman loads slower than the copy on every file.
+  - **Into VRAM an LZ decoder is 3.8 to 6 times slower than into high work RAM** (the console 3.6 to 4.7 times on
+    A.BIN's VDP1 column): its back references read what it wrote, and a VRAM read costs 40 to 46 cycles (#117).
+    So an LZ file meant for VRAM is better unpacked to high work RAM and copied (by the CPU or the SCU's DMA),
+    which this test did not measure.
+  - **The controls**: the flipped byte (file 0's middle byte of the stream) is caught by both bounded decoders, on
+    the emulator and the console alike (LZ4: its output fails the CRC; LZSA2: the stream refused). **The memcpy
+    control's reference is the console's run**: newlib's longword loop (`L_al4both_loop`, the linked code
+    checked) takes 6.16 cycles an iteration to high work RAM, 12.16 to VDP1 VRAM and 6.22 to VDP2 VRAM (display
+    off) on the console. 0.1.0 predicted 6.48, 11.70 and 6.57 from the SH7604's states and #117's figures (a
+    spaced store holding the CPU for its whole time): the console is 4.9%, 3.9% and 5.3% off it and the native
+    within 0.7% of the console (6.12, 12.21, 6.21), so the prediction, a sum of figures measured apart, was what
+    was wrong (below the console on VDP1 VRAM, above it on the other two), and the native's write model is right
+    with three instructions between two stores. #325 asks about one or two, which this doesn't tell. Since 0.2.1 the
+    control checks against the console's figures within #34's 1%: the native passes (0.2.1: 6.12, 12.21 and 6.24,
+    0.58%, 0.37% and 0.37% off).
+  - **The display on, the trace disc** (`P-34 trace 6693c028` on the console): the same outputs and controls;
+    memcpy to high work RAM 6.15 and VDP1 12.18 (the display doesn't touch them), to VDP2 VRAM 28.16 with the
+    display on against the native's 29.53. Into VDP2 VRAM with the display on the LZ decoders agree within ~3%,
+    but what writes without reading back is slower on the native: Huffman's isolated byte writes cost the console
+    ~45 c/B over its high work RAM figure on A.BIN, the native ~134 (PCM8 ~13 against ~176, MTEX ~85 against
+    ~155), RLE 12% slow on A.BIN, the memcpy 4.9%. That is #228's model (the CPU's VDP2 VRAM access with the
+    display on waits for the cycle patterns' slots): the native makes an isolated write wait far longer than the
+    console does. Evidence for #228, not posted there yet.
   - **Bugs found on the way**: libbcl's PRS compressor read past its input in its last two bytes and, when what lay
     there matched, wrote a copy past the file's end, which the decoder then wrote past the output (satpack's guard
     caught it on SPR16); its search now checks the bounds before it compares. LZSA's `lzsa_decompress_inmem` bounds
     a block by what is left of the output plus the window, so a damaged block could write the window's size past
     the output; Janus's `bcl_lzsa2_decompress` bounds it by what is left. libbcl's PRS decoder kept a pointer in a
-    `uint32_t`, which the host's 64 bits cut.
-    satpack's output buffer is zeroed: libbcl's Huffman writes only the bits it uses, and its last byte kept what
-    the buffer held (MAP8's stream ended 0x1D on Linux, 0x01 on Windows).
-  - **Linux** (WSL, gcc, its own build of the tools, the native and the SDK): the same checks, the same tables and
-    the record word for word the Windows one; the 84 corpus files, `corpus.h` and the disc's program byte for byte
-    the same; the two ISOs differ only in their dates (sectors 16 and 20 to 22: the run doesn't set
+    `uint32_t`, which the host's 64 bits cut. satpack's output buffer is zeroed: libbcl's Huffman writes only the
+    bits it uses, and its last byte kept what the buffer held (MAP8's stream ended 0x1D on Linux, 0x01 on
+    Windows). A file page's rows went past the screen's 40 columns when a figure had more digits (Huffman's
+    three-digit c/B, MAP4's VRAM rows) and wrapped, cutting the read: 0.2.1 prints a field whole when its decimal
+    doesn't fit.
+  - **Linux** (WSL, gcc, its own build of the tools, the native and the SDK): 0.1.0's checks, tables and record
+    word for word the Windows one; the 84 corpus files, `corpus.h` and the disc's program byte for byte the same,
+    0.2.0's two programs too; the ISOs differ only in their dates (sectors 16 and 20 to 22: the run doesn't set
     `SOURCE_DATE_EPOCH`). macOS not run.
-  - **The console's disc** is on the SAROO's SD, `K-34 compress a978da75` (the ISO's SHA-256 starts a978da75); it
-    shows the controls and each file's figures in pages, and leaves the same record in VDP2 VRAM.
-    **On the console (SAROO 0.9, 29-11-2026) 0.1.0 stayed black far longer than the emulator's two minutes**, with
-    no page: it measures with the display off and draws nothing before the end, so where it stopped (or whether it
-    was only slow) can't be told. The same SD's fs_load disc reads with the same calls and shows its screen, so
-    the SAROO's reads work in general. Two discs of 0.2.0 tell it: `N-34 compress a75929a6`, the measuring disc
-    with bars on the back screen (a colour a line, CPU writes between the phases: the phase's colour on top, white,
-    yellow, cyan, green, magenta for boot, memcpy, open, measure, flip; below, a bar a corpus file, white done,
-    the phase's colour in hand, grey ahead), with the display on for the first 3 s as the bars' control; and
-    `P-34 trace 6693c028`, the same source built with `COMPRESS_TRACE`: the display never off, the step, file, rep,
-    candidate and destination on the screen before each step runs. What the console shows with the display off
-    is #249's open question (the native shows black): if the bars go black when the display goes off, the trace
-    disc is the one that says where it stops; if the trace disc runs to the end, the display off is in the cause.
-    0.2.0 against 0.1.0 on the native: the sizes, statuses, flipped byte and failures the same; the unpack
-    medians 245 of 252 within 1% (at most 1.75%, the copy of 32- and 96-byte files), the memcpy control within
-    0.3%, the reads 1% on average (up to 47.6% on a small file): not the same record, since the program's code
-    moved (the cache maps it otherwise) and the 3 s at the start move every read on the disc's turn. The trace
-    build reaches the end with every output right; its memcpy to VDP2 VRAM is 29.53 cycles with the display on.
-  - Not measured: the console (the column above); macOS; the SAROO's reads of several sectors at once (each read's
-    CRC will show it); the slave SH-2 or the SCU's DMA beside the unpack; LZSA2 and LZ4 with other settings (LZSA's
-    favour-speed flag, LZ4's levels); files over 88 KB; ZX0 (LZSA2 was taken for the "LZSA2 or ZX0" slot).
+  - **The console's runs and the discs**: 0.1.0 (`K-34 compress a978da75`) measured with the display off from the
+    start and drew nothing before the end; on the console it stayed black far longer than the emulator's two
+    minutes, and whether it hung or was only slow is open (`//?`: how long it was given isn't known). 0.2.0 puts
+    bars on the back screen (a colour a line, CPU writes between the phases: the phase's colour on top, white,
+    yellow, cyan, green, magenta for boot, memcpy, open, measure, flip; below, a bar a corpus file) with the
+    display on for the first 3 s, and the trace build (`COMPRESS_TRACE`) keeps the display on and names each step.
+    On the console N-34 showed the bars for the 3 s, then black while it measured, the SAROO's light blinking,
+    then its pages, after **about 3 minutes** (Sebas, by eye) against the emulator's ~2, though the SAROO's reads
+    are ~7 times faster and the unpacking within a few %: the extra minute is spent where the record doesn't time
+    (`//?`: the opens, cdfs_path_find's directory reads, the CD block's commands between the reads). So with the
+    display off the console shows black even with BDCLMD 1 and a back screen of a colour a line (#249's question,
+    for this case: the native's black). 0.2.0 against 0.1.0 on the native: the sizes, statuses, flipped byte and
+    failures the same, the unpack medians 245 of 252 within 1% (at most 1.75%), the reads 1% on average (up to
+    47.6% on a small file): not the same record, as the code moved and the 3 s move every read on the disc's turn.
+    0.2.1 (the console's memcpy reference, the 40 columns) is `Q-34 compress 3d69dead` on the SAROO's SD.
+  - Not measured: the load time on a real drive (#324); macOS; the slave SH-2 or the SCU's DMA beside the unpack;
+    LZSA2 and LZ4 with other settings (LZSA's favour-speed flag, LZ4's levels); files over 88 KB; ZX0 (LZSA2 was
+    taken for the "LZSA2 or ZX0" slot); where the console's third minute goes.
 
 ## Hardware on the bench
 

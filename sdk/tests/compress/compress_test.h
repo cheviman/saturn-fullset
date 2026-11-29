@@ -75,11 +75,14 @@
 // newlib's memcpy (libc_machine_sh_memcpy.S, what the toolchain links) copies from the end down; with source and
 // destination on longwords its loop is four instructions (L_al4both_loop):
 //	mov.l @(r0,r5),r1 / cmp/hs r7,r0 / bt.s loop / mov.l r1,@-r0
-// The SH7604 manual's tables give 1 + 1 + 2 (BT/S taken) + 1 = 5 states. On the console each access costs what
-// sdk/tests/bus_timing measured (docs/decisions.md, #117, the master alone): a read that hits the cache 1.48
-// cycles, a write with the bus free 2.00 to high work RAM, 2.06 to VDP1 VRAM and 2.09 to VDP2 VRAM (display
-// off); writes back to back 3.60, 11.70 and 5.57. So an iteration costs the larger of 1.48 + 1 + 2 + the
-// spaced write and the back-to-back write: 6.48, 11.70 (the bus) and 6.57 cycles, in hundredths below.
+// The reference is the console's run of this disc (0.2.0, `N-34 compress a75929a6`, SAROO 0.9, 29-11-2026, the
+// controls page): 6.16, 12.16 and 6.22 cycles an iteration to high work RAM, VDP1 VRAM and VDP2 VRAM (display
+// off), in hundredths below. 0.1.0 predicted them from the manual and #117 instead: the SH7604's 1 + 1 + 2
+// (BT/S taken) + 1 = 5 states, a cached read 1.48 cycles, a spaced write 2.00, 2.06 and 2.09, back to back 3.60,
+// 11.70 and 5.57, the larger of 1.48 + 1 + 2 + the spaced write and the back-to-back write: 6.48, 11.70 and 6.57.
+// The console is 4.9%, 3.9% and 5.3% off that (under it to high work RAM and VDP2 VRAM, over it to VDP1 VRAM) and
+// the native within 0.7% of the console: the sum of figures measured apart was what was wrong, and the console's
+// figures are the reference now. Why each differs isn't known (//?); #325 asks about stores closer than these.
 // The source is COMPRESS_CTL_SIZE bytes, copied once before so all of it is in the cache (2 KB of the 4 KB
 // cache: 128 lines, two of the four ways of each set), and the time is that of COMPRESS_CTL_COPIES copies of the
 // whole less as many of its first half: the call's and the loop's ends cancel, and what is left is
@@ -87,9 +90,9 @@
 #define COMPRESS_CTL_SIZE		2048
 #define COMPRESS_CTL_COPIES		32
 #define COMPRESS_CTL_ITERATIONS		(COMPRESS_CTL_COPIES * COMPRESS_CTL_SIZE / 8)
-#define COMPRESS_CTL_CYCLES_X100_HWRAM	648
-#define COMPRESS_CTL_CYCLES_X100_VDP1	1170
-#define COMPRESS_CTL_CYCLES_X100_VDP2	657
+#define COMPRESS_CTL_CYCLES_X100_HWRAM	616
+#define COMPRESS_CTL_CYCLES_X100_VDP1	1216
+#define COMPRESS_CTL_CYCLES_X100_VDP2	622
 // Within 1% (#34), in hundredths of a percent.
 #define COMPRESS_CTL_TOLERANCE_X100	100
 
