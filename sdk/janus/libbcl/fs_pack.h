@@ -5,7 +5,7 @@
  *                  (tools/pack/satpack.c), so it takes nothing but <stdint.h>.
  *    Version:      0.1.0
  *    Created:      29-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     30-11-2026 (the comment on FS_PACK_FORMAT: the console's run of 0.2.1, the decision, #324)
  *    Author:       Sebastian Toyos
  *
  *    Why a header of its own (docs/decisions.md, under the LZSA2 entry): an LZSA2 stream doesn't say how many bytes
@@ -54,7 +54,9 @@
 #define FS_PACK_FORMAT_LZ4		2
 
 /* The format the build packs COMPRESSED files in and fs_load() unpacks: LZSA2, provisionally (docs/decisions.md,
- * #34); the console's run decides. Changing it is this line: satpack and fs_load() both follow it. */
+ * #34): the console's runs (29-11 and 30-11-2026) keep it for its stream size while the load on the console's own
+ * drive isn't measured (#324); LZ4 if that drive loads it faster. Changing it is this line: satpack and fs_load()
+ * both follow it. */
 #define FS_PACK_FORMAT			FS_PACK_FORMAT_LZSA2
 
 /* A big-endian word of a header, read byte by byte. */
