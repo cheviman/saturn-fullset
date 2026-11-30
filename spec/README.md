@@ -181,10 +181,45 @@ the verdict and nothing else:
   request: never which scenario or which line differs, nor any of the text. The chips don't show what
   a program only keeps in work RAM (#16's event lists), so for such a program the text is what tests it.
 
-Its controls, measured on SaturnRingLib's `VDP1 - Sprites` (28-11-2026): the reference disc against
-itself gives EQUAL over the 1500 frames, image included; the same disc with one byte of the texture
-the sample loads flipped gives DIFFER at frame 696, one byte of VDP1 VRAM, the frame the texture
-reaches it. A memory dump after N+1 frames hashes as the trace's frame N and not as N-1, so the bytes
+Three places can't be the same bytes in two programs, one linked with SGL and the other with libsgl. A
+verdict is a strict EQUAL (Sebas, 30-11-2026, #16), so each has its own rule, taken from what SGL does
+and never from what a candidate does. A difference anywhere else, or against its rule, is a DIFFER:
+
+- **SGL's own cells in VDP2 VRAM (#255, #362)**, the 9664 bytes that are at 0x25E00040 and again at
+  0x25E60040. libsgl ships cells of its own, in one block of 9664 bytes that is not compressed and is
+  in the disc exactly once, and the request names the repository file that holds the same bytes. The
+  spec side makes a copy of the candidate's disc, replaces only that block with SGL's cells (checked
+  against `system.md`'s SHA-256), and judges the copy. The cells and the copy stay on its machine. It
+  doesn't judge a disc that already holds SGL's cells, or where the block is missing or is there twice.
+  The verdict says the cells were replaced: its EQUAL covers where they go, not the drawings libsgl ships.
+  For a difference inside those two regions it gives only the count and the offsets, never a byte:
+  the reference's bytes there are SGL's own.
+- **Three words of VDP1's command table 3, past END**, which the VDP1 doesn't read: 0x64, 0x68 and 0x7C
+  of VDP1 VRAM differ between two programs linked with SGL itself (`system.md`, "VDP1 VRAM"). The
+  longwords at 0x62 and 0x66 have to be the addresses of `SortList` and `Zbuffer` in each program's own
+  link, so the request names the candidate's ELF. 0x7C-0x7D is part of an address inside SGL's own code
+  and isn't compared. While those words differ, VDP1 VRAM's hash differs too. VDP1 VRAM is then compared
+  from dumps, and one dump answers for the frames around it only while neither side's hash changes.
+  `//?` A program that changes VDP1 VRAM in every frame can't be judged this way yet.
+- **TVSTAT's bytes in the register dump (#363)**, 0x004-0x005: the register is read-only status
+  (ST-058-R2), but the native's dump keeps what was last written there. They aren't compared until
+  #363 is done.
+
+For #16's discs the frames are compared from 683 on, when both programs have started. In another
+request, the verdict gives the frame it starts at and how it was found. The replacement's check, on a
+program linked with SGL that copies a random block over both regions: its VDP2 VRAM differs from the
+reference in 19232 bytes before the replacement and in none of the 512 KB after it; with one byte of
+the replaced block flipped, it differs in exactly two, one in each region. `//?` It hasn't been run
+on a libsgl disc, since libsgl has no block yet (#362).
+
+The judge's own controls, measured on SaturnRingLib's `VDP1 - Sprites` (28-11-2026): the reference
+disc against itself gives EQUAL over the 1500 frames, image included; the same disc with one byte of
+the texture the sample loads flipped gives DIFFER at frame 696, one byte of VDP1 VRAM, the frame the
+texture reaches it. The rules' (30-11-2026): two programs linked with SGL, with `SortList` and
+`Zbuffer` in other places, are EQUAL; one byte flipped in a dump (VDP1 VRAM, VDP2 VRAM, its
+registers, color RAM and sound RAM), at each rule's edges and inside a compared address, is a
+DIFFER, and at the four bytes not compared it isn't; and a difference in the cells, also across
+their edges, shows none of their bytes. A memory dump after N+1 frames hashes as the trace's frame N and not as N-1, so the bytes
 given are the differing frame's. The script runs the reference, so it stays on the spec side's
 machine.
 
