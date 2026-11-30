@@ -3477,9 +3477,9 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     its 1,000 bytes are still in place (blocks 1 to 9 of the slot, blocks 8 and 9 of the cartridge) but out of
     the bitmap and the index: deleted. The free counts agree with the bitmap (486 of 512 in the slot) and with
     29-11's wipe (8,056 less `SAVE_B`'s 4 blocks: 8,052). The ten pad files of 29-11 are still in the cartridge's
-    data area, unindexed. //? Both files date `SAVE_B` 24,678,206 minutes, 02-12-2026 15:26 by the community's
-    count, two days and some hours after boot 3 (30-11-2026, before noon): the console's clock, or the SAROO's
-    library's own date conversion (the BIOS's gave the clock the program read, on the emulator), is not known.
+    data area, unindexed. Both files date `SAVE_B` 24,678,206 minutes, 02-12-2026 15:26 by the community's count,
+    which is what the console's clock showed (Sebas, 30-11-2026: it runs two days ahead): the SAROO's library
+    writes the date as the community's count of the SMPC's clock, as the BIOS's does on the emulator.
 
 - **`saturn` is one application in layers** (#261; Sebas, 28-11-2026: an end-user front, a development front and a
   recompilation front, "or the same one, scalable"). The user layer (window, video, audio, input, disc and BIOS) is
