@@ -1,9 +1,9 @@
 <!--
 	Name:         polygon.md
 	Description:  The behavior of SGL and SBL functions, module polygon (#22)
-	Version:      0.1.0
+	Version:      0.2.0
 	Created:      28-11-2026
-	Modified:     28-11-2026
+	Modified:     30-11-2026
 	Author:       Sebastian Toyos
 -->
 # 3D: polygons, perspective, lights, Gouraud
@@ -11,6 +11,21 @@
 Each section: what the call changes that a program or the hardware sees, and the measurement behind it
 ([`README.md`](../README.md), "How it is made"). Types, constants and macros are in
 [`interface.json`](interface.json).
+
+## Models with several faces (#271)
+
+What the polygon functions draw for a model, measured as "The list of a frame" in sprite.md says (commit 64dd70a (build/emu-msvc of 30-11-2026)): cubes of six faces, three quads in a row and single quads, drawn with each function (115 scenarios in [`records/list_models.txt`](records/list_models.txt), and the ones among sprites in [`records/list_depth.txt`](records/list_depth.txt)).
+
+- **Faces.** Each face that is drawn is one command, with its own ATTR (the same index in both tables). The faces are sorted by their own depth, like the other commands, and equal keys keep the order of the table: three quads at one z come out as 1, 2, 3.
+- **Corners.** Corner A to D of the command are the points the face's Vertices name, in that order (an index repeated gives its point twice), unless the corner it starts at moves ("The corner a command starts at" in sprite.md). The order of the vertices doesn't decide whether the face is drawn.
+- **Single_Plane looks at the face's normal.** Without a turn, a Single_Plane face is drawn when its normal's z is negative and isn't with 0 or a positive z, in any order of the vertices; Dual_Plane is drawn in all three. The normal is the one given, not one worked out from the points (36 quads, each with its corners). //? How a turned or off-center face is told, at the edge, is not given as a rule; the cubes' turned faces are in the records.
+- **The depth of the key.** SORT_MIN takes the least z of the face's corners, SORT_MAX the greatest, and SORT_CEN the mean of its four vertices, the sum divided by 4, rounded down (a repeated vertex counts twice); the key is its integer part. The z are after the matrix, and the key has no near plane taken away. It doesn't depend on which corner has which z. //? Whether the z keep their fraction through the matrix wasn't separated; the depths with a fraction measured are rounded down.
+- **SORT_BFR** gives a face the key of the last face drawn before it in the same model, so it goes right after it when nothing else has that key. A face that isn't drawn (its normal) doesn't count, and the next SORT_BFR takes the one before. With no face drawn before it in its model, a SORT_BFR face isn't drawn. Nothing carries over from another model or from the sprites (6 scenarios of models among 15 sprites).
+- **slPutPolygonS and slPutPolygonX** gave slPutPolygon's commands word by word for the 10 models of cubes and quads. **slDispPolygon** draws without perspective, and its second argument chooses the attributes: 0 uses the first ATTR for every face, and 1, 2, 3, 5 and 6 each face's own. The faces still sort by depth. //? Other values of the second argument aren't measured, nor what its bits are.
+- **What they return.** The functions that return a value return 1 for a model with every face turned away, off the screen or too near, and 0 only for the limits in sprite.md. A cube at z 30, 10 or -300 had no command. The cubes moved off the screen, up to 1000 units across at z 300, still had their commands.
+- **Points very far out.** SGL brings a polygon's far points closer to the center. With one point moved, the corner across stays where it is at 512 dots or less, (600, -20) gave (487, -17) and (1000, -20) gave (500, -10); with the whole quad moved it already changed for a corner at 520. //? The rule isn't known: it isn't the same factor for the points near each other or on both sides, so only the records give it, with the corner a command starts at for the same quads ([`records/list_corners.txt`](records/list_corners.txt)).
+
+//? Not measured: textured, shaded, lit or UseDepth faces in a model with several faces, faces at the edges of the near plane, and the console.
 
 ## `slDispPolygon`
 
@@ -45,7 +60,7 @@ Measured: round 2, one call per variant (each argument changed alone from the fi
 Argument 2, bit by bit against 0 (the register bits that change): none; no register bit changes for bits 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15.
 
 //? Not measured: values outside the sweep, and arguments swept together.
-//? Not measured: the second argument's other values; textured or shaded polygons.
+//? Not measured: textured or shaded polygons, and second arguments other than 0, 1, 2, 3, 5 and 6 ("Models with several faces", at the head of this file, has what these do: #271).
 
 ## `slGouraudTblCopy`
 
@@ -105,7 +120,7 @@ Measured: native emulator, dump at frame 1200, the case in every frame (a sprite
 - VDP1 command table 3 (0x25c00060, END to polygon): now CMDCTRL 0004, CMDLINK 0000, CMDPMOD 0028, CMDCOLR 801F, CMDSRCA 0000, CMDSIZE 0000, CMDXA FFF8, CMDYA FFF4, CMDXB 0017, CMDYB FFF4, CMDXC 0017, CMDYC 0013, CMDXD FFF8, CMDYD 0013, CMDGRDA 0000
 - returned (ret1): 00000001
 
-//? Not measured: textured, Gouraud, lit and dual-plane polygons; the sort order with more than one polygon; what makes it return 0.
+//? Not measured: textured, Gouraud and lit polygons. #271 measured the sort, the models with several faces ("Models with several faces", at the head of this file) and what makes it return 0 ("The limits" in sprite.md).
 
 ## `slPutPolygonS`
 
@@ -117,7 +132,7 @@ Measured: native emulator, dump at frame 1200, the case in every frame (a sprite
 - VDP1 command table 3 (0x25c00060, END to polygon): now CMDCTRL 0004, CMDLINK 0000, CMDPMOD 0028, CMDCOLR 801F, CMDSRCA 0000, CMDSIZE 0000, CMDXA FFF8, CMDYA FFF4, CMDXB 0017, CMDYB FFF4, CMDXC 0017, CMDYC 0013, CMDXD FFF8, CMDYD 0013, CMDGRDA 0000
 - returned (ret1): 00000001
 
-//? Not measured: in what slPutPolygonS differs from slPutPolygon: with this quad they gave the same command.
+//? Not measured: in what slPutPolygonS differs from slPutPolygon: with this quad, and with the models of several faces of #271 ("Models with several faces", at the head of this file), they gave the same commands.
 
 ## `slPutPolygonX`
 
@@ -128,7 +143,7 @@ With a flat red quad (40 units square, centered at its origin, color 801F, CL32K
 Measured: native emulator, dump at frame 1200, the case in every frame (a sprite or polygon holds for one frame), against the same program with the call switched off; the calls: `slPutPolygonX(&polyx, light)`.
 - VDP1 command table 3 (0x25c00060, END to polygon): now CMDCTRL 0004, CMDLINK 0000, CMDPMOD 0028, CMDCOLR 801F, CMDSRCA 0000, CMDSIZE 0000, CMDXA FFF8, CMDYA FFF4, CMDXB 0017, CMDYB FFF4, CMDXC 0017, CMDYC 0013, CMDXD FFF8, CMDYD 0013, CMDGRDA 0000
 
-//? Not measured: the polygon was flat and unlit in its attributes, so the light and the vertex normals changed nothing seen here; a Gouraud or lit polygon is the case still to measure.
+//? With the models of several faces of #271 ("Models with several faces", at the head of this file) it gave slPutPolygon's commands. Not measured: the polygon was flat and unlit in its attributes, so the light and the vertex normals changed nothing seen here; a Gouraud or lit polygon is the case still to measure.
 
 ## `slSetAmbient`
 

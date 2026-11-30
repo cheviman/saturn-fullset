@@ -1,0 +1,425 @@
+# Frames that pass MaxPolygons, MaxVertices, SortListSize or SpriteBufSize
+# Measured on the native emulator, commit 64dd70a (build/emu-msvc of 30-11-2026), with Sega's SGL (#271). The calls are made before every slSynch;
+# VDP1 VRAM was read by the SH-2 some 60,000 cycles after each slSynch returned, 4 frames in a row (6 in the overflow runs); frame 0 is the first.
+# Between two scenarios two frames draw nothing. The control, the same program drawing nothing, has only tables 0 to 2 and END in every frame.
+# The calls are written short, a color c and a z (a FIXED, 16.16, in hex):
+#   S(c, z)  slSetSprite(&(SPRITE){ 0, 0, 0x00A8, c, 0x4000, 0x0210, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, z)
+#   H(c, z)  slDispSpriteHV((FIXED[5]){ 0, 0, z, 1.0, 1.0 }, &(SPR_ATTR){ 0, 0x00A8, c, 0, 2 }, 0)
+#   D(c, z)  slDispSprite4P((FIXED[8]){ -20.0, -20.0, 20.0, -20.0, 20.0, 20.0, -20.0, 20.0 }, z, &(SPR_ATTR){ 0, 0x00A8, c, 0, 2 })
+#   P(c, z)  slPushMatrix(); slTranslate(0, 0, z); slPutPolygon(&quad); slPopMatrix(), the quad being 4 points (-20, -20, 0), (20, -20, 0),
+#            (20, 20, 0), (-20, 20, 0), one face of normal (0, 0, -1) and vertices 0 1 2 3, Single_Plane, SORT_CEN, color c (CL32KRGB, sprPolygon);
+#            each color has its own model, written before the first frame
+# The texture table given to slInitSystem: { 16, 16, 0x4000, 0x0210 }, { 32, 8, 0x4040, 0x0408 }, { 8, 24, 0x4080, 0x0118 }, { 64, 32, 0x40C0, 0x0820 }.
+# Each part is one program with the work area's size given, unless it says that each scenario is its own program. "returned" are the values
+# of the calls in frame 2, in order, and the colors are the list's in each frame.
+# MaxPolygons 8, SortListSize 168, SpriteBufSize 1008, MaxVertices 2500: one program
+[0] S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); S(6, 0x00960000); S(7, 0x00A00000);
+    returned 1 1 1 1 1 1 1 (frame 2)
+    every frame: 0007 0006 0005 0004 0003 0002 0001
+[1] P(1, 0x00640000); P(2, 0x006E0000); P(3, 0x00780000); P(4, 0x00820000); P(5, 0x008C0000); P(6, 0x00960000); P(7, 0x00A00000);
+    returned 1 1 1 1 1 1 1 (frame 2)
+    every frame: 0007 0006 0005 0004 0003 0002 0001
+[2] H(1, 0x00640000); H(2, 0x006E0000); H(3, 0x00780000); H(4, 0x00820000); H(5, 0x008C0000); H(6, 0x00960000); H(7, 0x00A00000);
+    returned 1 1 1 1 1 1 1 (frame 2)
+    every frame: 0007 0006 0005 0004 0003 0002 0001
+[3] D(1, 0x00640000); D(2, 0x006E0000); D(3, 0x00780000); D(4, 0x00820000); D(5, 0x008C0000); D(6, 0x00960000); D(7, 0x00A00000);
+    returned 1 1 1 1 1 1 1 (frame 2)
+    every frame: 0007 0006 0005 0004 0003 0002 0001
+[4] S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); S(6, 0x00960000); S(7, 0x00A00000); S(8, 0x00AA0000);
+    returned 1 1 1 1 1 1 1 1 (frame 2)
+    every frame: 0008 0007 0006 0005 0004 0003 0002 0001
+[5] P(1, 0x00640000); P(2, 0x006E0000); P(3, 0x00780000); P(4, 0x00820000); P(5, 0x008C0000); P(6, 0x00960000); P(7, 0x00A00000); P(8, 0x00AA0000);
+    returned 1 1 1 1 1 1 1 1 (frame 2)
+    every frame: 0008 0007 0006 0005 0004 0003 0002 0001
+[6] H(1, 0x00640000); H(2, 0x006E0000); H(3, 0x00780000); H(4, 0x00820000); H(5, 0x008C0000); H(6, 0x00960000); H(7, 0x00A00000); H(8, 0x00AA0000);
+    returned 1 1 1 1 1 1 1 1 (frame 2)
+    every frame: 0008 0007 0006 0005 0004 0003 0002 0001
+[7] D(1, 0x00640000); D(2, 0x006E0000); D(3, 0x00780000); D(4, 0x00820000); D(5, 0x008C0000); D(6, 0x00960000); D(7, 0x00A00000); D(8, 0x00AA0000);
+    returned 1 1 1 1 1 1 1 1 (frame 2)
+    every frame: 0008 0007 0006 0005 0004 0003 0002 0001
+[8] S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); S(6, 0x00960000); S(7, 0x00A00000); S(8, 0x00AA0000); S(9, 0x00B40000);
+    returned 1 1 1 1 1 1 1 1 0 (frame 2)
+    every frame: 0008 0007 0006 0005 0004 0003 0002 0001
+[9] P(1, 0x00640000); P(2, 0x006E0000); P(3, 0x00780000); P(4, 0x00820000); P(5, 0x008C0000); P(6, 0x00960000); P(7, 0x00A00000); P(8, 0x00AA0000); P(9, 0x00B40000);
+    returned 1 1 1 1 1 1 1 1 0 (frame 2)
+    every frame: 0008 0007 0006 0005 0004 0003 0002 0001
+[10] H(1, 0x00640000); H(2, 0x006E0000); H(3, 0x00780000); H(4, 0x00820000); H(5, 0x008C0000); H(6, 0x00960000); H(7, 0x00A00000); H(8, 0x00AA0000); H(9, 0x00B40000);
+    returned 1 1 1 1 1 1 1 1 0 (frame 2)
+    every frame: 0008 0007 0006 0005 0004 0003 0002 0001
+[11] D(1, 0x00640000); D(2, 0x006E0000); D(3, 0x00780000); D(4, 0x00820000); D(5, 0x008C0000); D(6, 0x00960000); D(7, 0x00A00000); D(8, 0x00AA0000); D(9, 0x00B40000);
+    returned 1 1 1 1 1 1 1 1 0 (frame 2)
+    every frame: 0008 0007 0006 0005 0004 0003 0002 0001
+[12] S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); S(6, 0x00960000); S(7, 0x00A00000); S(8, 0x00AA0000); S(9, 0x00B40000); S(10, 0x00BE0000); S(11, 0x00C80000); S(12, 0x00D20000); S(13, 0x00DC0000); S(14, 0x00E60000); S(15, 0x00F00000); S(16, 0x00FA0000); S(17, 0x01040000); S(18, 0x010E0000); S(19, 0x01180000); S(20, 0x01220000);
+    returned 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 (frame 2)
+    every frame: 0008 0007 0006 0005 0004 0003 0002 0001
+[13] P(1, 0x00640000); P(2, 0x006E0000); P(3, 0x00780000); P(4, 0x00820000); P(5, 0x008C0000); P(6, 0x00960000); P(7, 0x00A00000); P(8, 0x00AA0000); P(9, 0x00B40000); P(10, 0x00BE0000); P(11, 0x00C80000); P(12, 0x00D20000); P(13, 0x00DC0000); P(14, 0x00E60000); P(15, 0x00F00000); P(16, 0x00FA0000); P(17, 0x01040000); P(18, 0x010E0000); P(19, 0x01180000); P(20, 0x01220000);
+    returned 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 (frame 2)
+    every frame: 0008 0007 0006 0005 0004 0003 0002 0001
+[14] H(1, 0x00640000); H(2, 0x006E0000); H(3, 0x00780000); H(4, 0x00820000); H(5, 0x008C0000); H(6, 0x00960000); H(7, 0x00A00000); H(8, 0x00AA0000); H(9, 0x00B40000); H(10, 0x00BE0000); H(11, 0x00C80000); H(12, 0x00D20000); H(13, 0x00DC0000); H(14, 0x00E60000); H(15, 0x00F00000); H(16, 0x00FA0000); H(17, 0x01040000); H(18, 0x010E0000); H(19, 0x01180000); H(20, 0x01220000);
+    returned 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 (frame 2)
+    every frame: 0008 0007 0006 0005 0004 0003 0002 0001
+[15] D(1, 0x00640000); D(2, 0x006E0000); D(3, 0x00780000); D(4, 0x00820000); D(5, 0x008C0000); D(6, 0x00960000); D(7, 0x00A00000); D(8, 0x00AA0000); D(9, 0x00B40000); D(10, 0x00BE0000); D(11, 0x00C80000); D(12, 0x00D20000); D(13, 0x00DC0000); D(14, 0x00E60000); D(15, 0x00F00000); D(16, 0x00FA0000); D(17, 0x01040000); D(18, 0x010E0000); D(19, 0x01180000); D(20, 0x01220000);
+    returned 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 (frame 2)
+    every frame: 0008 0007 0006 0005 0004 0003 0002 0001
+[16] S(1, 0x01F40000); S(2, 0x01EA0000); S(3, 0x01E00000); S(4, 0x01D60000); S(5, 0x01CC0000); S(6, 0x01C20000); S(7, 0x01B80000); S(8, 0x01AE0000); S(9, 0x01A40000); S(10, 0x019A0000); S(11, 0x01900000); S(12, 0x01860000); S(13, 0x017C0000); S(14, 0x01720000); S(15, 0x01680000); S(16, 0x015E0000); S(17, 0x01540000); S(18, 0x014A0000); S(19, 0x01400000); S(20, 0x01360000);
+    returned 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 (frame 2)
+    every frame: 0001 0002 0003 0004 0005 0006 0007 0008
+[17] S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); S(6, 0x00960000);P(17, 0x00690000); P(18, 0x00730000); P(19, 0x007D0000); P(20, 0x00870000); P(21, 0x00910000); P(22, 0x009B0000);
+    returned 1 1 1 1 1 1 1 1 0 0 0 0 (frame 2)
+    every frame: 0012 0011 0006 0005 0004 0003 0002 0001
+[18] P(17, 0x00640000); P(18, 0x006E0000); P(19, 0x00780000); P(20, 0x00820000); P(21, 0x008C0000); P(22, 0x00960000);S(1, 0x00690000); S(2, 0x00730000); S(3, 0x007D0000); S(4, 0x00870000); S(5, 0x00910000); S(6, 0x009B0000);
+    returned 1 1 1 1 1 1 1 1 0 0 0 0 (frame 2)
+    every frame: 0016 0015 0014 0013 0012 0011 0002 0001
+[19] H(1, 0x00640000); H(2, 0x006E0000); H(3, 0x00780000); H(4, 0x00820000); H(5, 0x008C0000); H(6, 0x00960000);D(17, 0x00690000); D(18, 0x00730000); D(19, 0x007D0000); D(20, 0x00870000); D(21, 0x00910000); D(22, 0x009B0000);
+    returned 1 1 1 1 1 1 1 1 0 0 0 0 (frame 2)
+    every frame: 0006 0005 0004 0003 0012 0002 0011 0001
+[20] frame 0: S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); S(6, 0x00960000); S(7, 0x00A00000); S(8, 0x00AA0000); S(9, 0x00B40000); S(10, 0x00BE0000); S(11, 0x00C80000); S(12, 0x00D20000); S(13, 0x00DC0000); S(14, 0x00E60000); S(15, 0x00F00000); S(16, 0x00FA0000); S(17, 0x01040000); S(18, 0x010E0000); S(19, 0x01180000); S(20, 0x01220000); | then: S(33, 0x00640000); S(34, 0x006E0000); S(35, 0x00780000);
+    returned 1 1 1 (frame 2)
+    frame 0: 0008 0007 0006 0005 0004 0003 0002 0001
+    frames 1 2 3: 0023 0022 0021
+[21] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Dual_Plane SORT_CEN color 0001] [Dual_Plane SORT_CEN color 0002] [Dual_Plane SORT_CEN color 0003] [Dual_Plane SORT_CEN color 0004] [Dual_Plane SORT_CEN color 0005] [Dual_Plane SORT_CEN color 0006]
+    returned 1 (frame 2)
+    every frame: 0003 0004 0006 0005 0002 0001
+[22] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slPutPolygon(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x015E0000); slRotX(0x1000); slRotY(0x1800); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Dual_Plane SORT_CEN color 0001] [Dual_Plane SORT_CEN color 0002] [Dual_Plane SORT_CEN color 0003] [Dual_Plane SORT_CEN color 0004] [Dual_Plane SORT_CEN color 0005] [Dual_Plane SORT_CEN color 0006]
+    returned 1 0 (frame 2)
+    every frame: 0003 0004 0006 0005 0002 0001
+[23] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slPutPolygon(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x015E0000); slRotX(0x1000); slRotY(0x1800); slPutPolygon(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x01900000); slRotX(0x1000); slRotY(0x1800); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Dual_Plane SORT_CEN color 0001] [Dual_Plane SORT_CEN color 0002] [Dual_Plane SORT_CEN color 0003] [Dual_Plane SORT_CEN color 0004] [Dual_Plane SORT_CEN color 0005] [Dual_Plane SORT_CEN color 0006]
+    returned 1 0 0 (frame 2)
+    every frame: 0003 0004 0006 0005 0002 0001
+[24] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slPutPolygon(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x015E0000); slRotX(0x1000); slRotY(0x1800); slPutPolygon(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x01900000); slRotX(0x1000); slRotY(0x1800); slPutPolygon(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x01C20000); slRotX(0x1000); slRotY(0x1800); slPutPolygon(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x01F40000); slRotX(0x1000); slRotY(0x1800); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Dual_Plane SORT_CEN color 0001] [Dual_Plane SORT_CEN color 0002] [Dual_Plane SORT_CEN color 0003] [Dual_Plane SORT_CEN color 0004] [Dual_Plane SORT_CEN color 0005] [Dual_Plane SORT_CEN color 0006]
+    returned 1 0 0 0 0 (frame 2)
+    every frame: 0003 0004 0006 0005 0002 0001
+[25] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slPutPolygonS(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Dual_Plane SORT_CEN color 0001] [Dual_Plane SORT_CEN color 0002] [Dual_Plane SORT_CEN color 0003] [Dual_Plane SORT_CEN color 0004] [Dual_Plane SORT_CEN color 0005] [Dual_Plane SORT_CEN color 0006]
+    returned 1 (frame 2)
+    every frame: 0003 0004 0006 0005 0002 0001
+[26] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slPutPolygonS(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x015E0000); slRotX(0x1000); slRotY(0x1800); slPutPolygonS(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Dual_Plane SORT_CEN color 0001] [Dual_Plane SORT_CEN color 0002] [Dual_Plane SORT_CEN color 0003] [Dual_Plane SORT_CEN color 0004] [Dual_Plane SORT_CEN color 0005] [Dual_Plane SORT_CEN color 0006]
+    returned 1 0 (frame 2)
+    every frame: 0003 0004 0006 0005 0002 0001
+[27] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slPutPolygonS(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x015E0000); slRotX(0x1000); slRotY(0x1800); slPutPolygonS(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x01900000); slRotX(0x1000); slRotY(0x1800); slPutPolygonS(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Dual_Plane SORT_CEN color 0001] [Dual_Plane SORT_CEN color 0002] [Dual_Plane SORT_CEN color 0003] [Dual_Plane SORT_CEN color 0004] [Dual_Plane SORT_CEN color 0005] [Dual_Plane SORT_CEN color 0006]
+    returned 1 0 0 (frame 2)
+    every frame: 0003 0004 0006 0005 0002 0001
+[28] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slPutPolygonS(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x015E0000); slRotX(0x1000); slRotY(0x1800); slPutPolygonS(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x01900000); slRotX(0x1000); slRotY(0x1800); slPutPolygonS(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x01C20000); slRotX(0x1000); slRotY(0x1800); slPutPolygonS(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x01F40000); slRotX(0x1000); slRotY(0x1800); slPutPolygonS(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Dual_Plane SORT_CEN color 0001] [Dual_Plane SORT_CEN color 0002] [Dual_Plane SORT_CEN color 0003] [Dual_Plane SORT_CEN color 0004] [Dual_Plane SORT_CEN color 0005] [Dual_Plane SORT_CEN color 0006]
+    returned 1 0 0 0 0 (frame 2)
+    every frame: 0003 0004 0006 0005 0002 0001
+[29] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slDispPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Dual_Plane SORT_CEN color 0001] [Dual_Plane SORT_CEN color 0002] [Dual_Plane SORT_CEN color 0003] [Dual_Plane SORT_CEN color 0004] [Dual_Plane SORT_CEN color 0005] [Dual_Plane SORT_CEN color 0006]
+    returned 1 (frame 2)
+    every frame: 0001 0001 0001 0001 0001 0001
+[30] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slDispPolygon(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x015E0000); slRotX(0x1000); slRotY(0x1800); slDispPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Dual_Plane SORT_CEN color 0001] [Dual_Plane SORT_CEN color 0002] [Dual_Plane SORT_CEN color 0003] [Dual_Plane SORT_CEN color 0004] [Dual_Plane SORT_CEN color 0005] [Dual_Plane SORT_CEN color 0006]
+    returned 1 0 (frame 2)
+    every frame: 0001 0001 0001 0001 0001 0001
+[31] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slDispPolygon(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x015E0000); slRotX(0x1000); slRotY(0x1800); slDispPolygon(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x01900000); slRotX(0x1000); slRotY(0x1800); slDispPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Dual_Plane SORT_CEN color 0001] [Dual_Plane SORT_CEN color 0002] [Dual_Plane SORT_CEN color 0003] [Dual_Plane SORT_CEN color 0004] [Dual_Plane SORT_CEN color 0005] [Dual_Plane SORT_CEN color 0006]
+    returned 1 0 0 (frame 2)
+    every frame: 0001 0001 0001 0001 0001 0001
+[32] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slDispPolygon(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x015E0000); slRotX(0x1000); slRotY(0x1800); slDispPolygon(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x01900000); slRotX(0x1000); slRotY(0x1800); slDispPolygon(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x01C20000); slRotX(0x1000); slRotY(0x1800); slDispPolygon(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x01F40000); slRotX(0x1000); slRotY(0x1800); slDispPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Dual_Plane SORT_CEN color 0001] [Dual_Plane SORT_CEN color 0002] [Dual_Plane SORT_CEN color 0003] [Dual_Plane SORT_CEN color 0004] [Dual_Plane SORT_CEN color 0005] [Dual_Plane SORT_CEN color 0006]
+    returned 1 0 0 0 0 (frame 2)
+    every frame: 0001 0001 0001 0001 0001 0001
+# MaxVertices 20 (MaxPolygons 1700): one program
+[0] S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); S(6, 0x00960000); S(7, 0x00A00000);
+    returned 1 1 1 1 1 1 1 (frame 2)
+    every frame: 0007 0006 0005 0004 0003 0002 0001
+[1] P(1, 0x00640000); P(2, 0x006E0000); P(3, 0x00780000); P(4, 0x00820000); P(5, 0x008C0000); P(6, 0x00960000); P(7, 0x00A00000);
+    returned 1 1 1 1 1 0 0 (frame 2)
+    frames 0 1 2: 0005 0004 0003 0002
+    frame 3: 0005 0004 0003 0002 0001
+[2] H(1, 0x00640000); H(2, 0x006E0000); H(3, 0x00780000); H(4, 0x00820000); H(5, 0x008C0000); H(6, 0x00960000); H(7, 0x00A00000);
+    returned 1 1 1 1 1 1 1 (frame 2)
+    every frame: 0007 0006 0005 0004 0003 0002 0001
+[3] D(1, 0x00640000); D(2, 0x006E0000); D(3, 0x00780000); D(4, 0x00820000); D(5, 0x008C0000); D(6, 0x00960000); D(7, 0x00A00000);
+    returned 1 1 1 1 1 1 1 (frame 2)
+    every frame: 0007 0006 0005 0004 0003 0002 0001
+[4] S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); S(6, 0x00960000); S(7, 0x00A00000); S(8, 0x00AA0000);
+    returned 1 1 1 1 1 1 1 1 (frame 2)
+    every frame: 0008 0007 0006 0005 0004 0003 0002 0001
+[5] P(1, 0x00640000); P(2, 0x006E0000); P(3, 0x00780000); P(4, 0x00820000); P(5, 0x008C0000); P(6, 0x00960000); P(7, 0x00A00000); P(8, 0x00AA0000);
+    returned 1 1 1 1 1 0 0 0 (frame 2)
+    frame 0: 0005 0004 0003 0002
+    frame 1: 0005 0004 0003 0002 0001
+    frame 2: 0005 0004 0003 0002
+    frame 3: 0005 0004 0003 0002 0001
+[6] H(1, 0x00640000); H(2, 0x006E0000); H(3, 0x00780000); H(4, 0x00820000); H(5, 0x008C0000); H(6, 0x00960000); H(7, 0x00A00000); H(8, 0x00AA0000);
+    returned 1 1 1 1 1 1 1 1 (frame 2)
+    every frame: 0008 0007 0006 0005 0004 0003 0002 0001
+[7] D(1, 0x00640000); D(2, 0x006E0000); D(3, 0x00780000); D(4, 0x00820000); D(5, 0x008C0000); D(6, 0x00960000); D(7, 0x00A00000); D(8, 0x00AA0000);
+    returned 1 1 1 1 1 1 1 1 (frame 2)
+    every frame: 0008 0007 0006 0005 0004 0003 0002 0001
+[8] S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); S(6, 0x00960000); S(7, 0x00A00000); S(8, 0x00AA0000); S(9, 0x00B40000);
+    returned 1 1 1 1 1 1 1 1 1 (frame 2)
+    every frame: 0009 0008 0007 0006 0005 0004 0003 0002 0001
+[9] P(1, 0x00640000); P(2, 0x006E0000); P(3, 0x00780000); P(4, 0x00820000); P(5, 0x008C0000); P(6, 0x00960000); P(7, 0x00A00000); P(8, 0x00AA0000); P(9, 0x00B40000);
+    returned 1 1 1 1 1 0 0 0 0 (frame 2)
+    frame 0: 0005 0004 0003 0002
+    frame 1: 0005 0004 0003 0002 0001
+    frame 2: 0005 0004 0003 0002
+    frame 3: 0005 0004 0003 0002 0001
+[10] H(1, 0x00640000); H(2, 0x006E0000); H(3, 0x00780000); H(4, 0x00820000); H(5, 0x008C0000); H(6, 0x00960000); H(7, 0x00A00000); H(8, 0x00AA0000); H(9, 0x00B40000);
+    returned 1 1 1 1 1 1 1 1 1 (frame 2)
+    every frame: 0009 0008 0007 0006 0005 0004 0003 0002 0001
+[11] D(1, 0x00640000); D(2, 0x006E0000); D(3, 0x00780000); D(4, 0x00820000); D(5, 0x008C0000); D(6, 0x00960000); D(7, 0x00A00000); D(8, 0x00AA0000); D(9, 0x00B40000);
+    returned 1 1 1 1 1 1 1 1 1 (frame 2)
+    every frame: 0009 0008 0007 0006 0005 0004 0003 0002 0001
+[12] S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); S(6, 0x00960000); S(7, 0x00A00000); S(8, 0x00AA0000); S(9, 0x00B40000); S(10, 0x00BE0000); S(11, 0x00C80000); S(12, 0x00D20000); S(13, 0x00DC0000); S(14, 0x00E60000); S(15, 0x00F00000); S(16, 0x00FA0000); S(17, 0x01040000); S(18, 0x010E0000); S(19, 0x01180000); S(20, 0x01220000);
+    returned 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 (frame 2)
+    every frame: 0014 0013 0012 0011 0010 000F 000E 000D 000C 000B 000A 0009 0008 0007 0006 0005 0004 0003 0002 0001
+[13] P(1, 0x00640000); P(2, 0x006E0000); P(3, 0x00780000); P(4, 0x00820000); P(5, 0x008C0000); P(6, 0x00960000); P(7, 0x00A00000); P(8, 0x00AA0000); P(9, 0x00B40000); P(10, 0x00BE0000); P(11, 0x00C80000); P(12, 0x00D20000); P(13, 0x00DC0000); P(14, 0x00E60000); P(15, 0x00F00000); P(16, 0x00FA0000); P(17, 0x01040000); P(18, 0x010E0000); P(19, 0x01180000); P(20, 0x01220000);
+    returned 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 (frame 2)
+    frame 0: 0005 0004 0003 0002
+    frame 1: 0005 0004 0003 0002 0001
+    frame 2: 0005 0004 0003 0002
+    frame 3: 0005 0004 0003 0002 0001
+[14] H(1, 0x00640000); H(2, 0x006E0000); H(3, 0x00780000); H(4, 0x00820000); H(5, 0x008C0000); H(6, 0x00960000); H(7, 0x00A00000); H(8, 0x00AA0000); H(9, 0x00B40000); H(10, 0x00BE0000); H(11, 0x00C80000); H(12, 0x00D20000); H(13, 0x00DC0000); H(14, 0x00E60000); H(15, 0x00F00000); H(16, 0x00FA0000); H(17, 0x01040000); H(18, 0x010E0000); H(19, 0x01180000); H(20, 0x01220000);
+    returned 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 (frame 2)
+    every frame: 0014 0013 0012 0011 0010 000F 000E 000D 000C 000B 000A 0009 0008 0007 0006 0005 0004 0003 0002 0001
+[15] D(1, 0x00640000); D(2, 0x006E0000); D(3, 0x00780000); D(4, 0x00820000); D(5, 0x008C0000); D(6, 0x00960000); D(7, 0x00A00000); D(8, 0x00AA0000); D(9, 0x00B40000); D(10, 0x00BE0000); D(11, 0x00C80000); D(12, 0x00D20000); D(13, 0x00DC0000); D(14, 0x00E60000); D(15, 0x00F00000); D(16, 0x00FA0000); D(17, 0x01040000); D(18, 0x010E0000); D(19, 0x01180000); D(20, 0x01220000);
+    returned 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 (frame 2)
+    every frame: 0014 0013 0012 0011 0010 000F 000E 000D 000C 000B 000A 0009 0008 0007 0006 0005 0004 0003 0002 0001
+[16] S(1, 0x01F40000); S(2, 0x01EA0000); S(3, 0x01E00000); S(4, 0x01D60000); S(5, 0x01CC0000); S(6, 0x01C20000); S(7, 0x01B80000); S(8, 0x01AE0000); S(9, 0x01A40000); S(10, 0x019A0000); S(11, 0x01900000); S(12, 0x01860000); S(13, 0x017C0000); S(14, 0x01720000); S(15, 0x01680000); S(16, 0x015E0000); S(17, 0x01540000); S(18, 0x014A0000); S(19, 0x01400000); S(20, 0x01360000);
+    returned 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 (frame 2)
+    every frame: 0001 0002 0003 0004 0005 0006 0007 0008 0009 000A 000B 000C 000D 000E 000F 0010 0011 0012 0013 0014
+[17] S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); S(6, 0x00960000);P(17, 0x00690000); P(18, 0x00730000); P(19, 0x007D0000); P(20, 0x00870000); P(21, 0x00910000); P(22, 0x009B0000);
+    returned 1 1 1 1 1 1 1 1 1 1 1 0 (frame 2)
+    frame 0: 0015 0014 0013 0012
+    frames 1 2 3: 0015 0014 0013 0012 0011 0006 0005 0004 0003 0002 0001
+[18] P(17, 0x00640000); P(18, 0x006E0000); P(19, 0x00780000); P(20, 0x00820000); P(21, 0x008C0000); P(22, 0x00960000);S(1, 0x00690000); S(2, 0x00730000); S(3, 0x007D0000); S(4, 0x00870000); S(5, 0x00910000); S(6, 0x009B0000);
+    returned 1 1 1 1 1 0 1 1 1 1 1 1 (frame 2)
+    frame 0: 0015 0014 0013 0012
+    frame 1: 0015 0014 0013 0012 0011 0006 0005 0004 0003 0002 0001
+    frame 2: 0015 0014 0013 0012
+    frame 3: 0015 0014 0013 0012 0011 0006 0005 0004 0003 0002 0001
+[19] H(1, 0x00640000); H(2, 0x006E0000); H(3, 0x00780000); H(4, 0x00820000); H(5, 0x008C0000); H(6, 0x00960000);D(17, 0x00690000); D(18, 0x00730000); D(19, 0x007D0000); D(20, 0x00870000); D(21, 0x00910000); D(22, 0x009B0000);
+    returned 1 1 1 1 1 1 1 1 1 1 1 1 (frame 2)
+    every frame: 0016 0006 0015 0005 0014 0004 0013 0003 0012 0002 0011 0001
+[20] frame 0: S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); S(6, 0x00960000); S(7, 0x00A00000); S(8, 0x00AA0000); S(9, 0x00B40000); S(10, 0x00BE0000); S(11, 0x00C80000); S(12, 0x00D20000); S(13, 0x00DC0000); S(14, 0x00E60000); S(15, 0x00F00000); S(16, 0x00FA0000); S(17, 0x01040000); S(18, 0x010E0000); S(19, 0x01180000); S(20, 0x01220000); | then: S(33, 0x00640000); S(34, 0x006E0000); S(35, 0x00780000);
+    returned 1 1 1 (frame 2)
+    frame 0: 0014 0013 0012 0011 0010 000F 000E 000D 000C 000B 000A 0009 0008 0007 0006 0005 0004 0003 0002 0001
+    frames 1 2 3: 0023 0022 0021
+[21] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Dual_Plane SORT_CEN color 0001] [Dual_Plane SORT_CEN color 0002] [Dual_Plane SORT_CEN color 0003] [Dual_Plane SORT_CEN color 0004] [Dual_Plane SORT_CEN color 0005] [Dual_Plane SORT_CEN color 0006]
+    returned 1 (frame 2)
+    every frame: 0003 0004 0006 0005 0002 0001
+[22] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slPutPolygon(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x015E0000); slRotX(0x1000); slRotY(0x1800); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Dual_Plane SORT_CEN color 0001] [Dual_Plane SORT_CEN color 0002] [Dual_Plane SORT_CEN color 0003] [Dual_Plane SORT_CEN color 0004] [Dual_Plane SORT_CEN color 0005] [Dual_Plane SORT_CEN color 0006]
+    returned 1 1 (frame 2)
+    every frame: 0003 0004 0006 0005 0002 0001 0003 0004 0006 0005 0002 0001
+[23] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slPutPolygon(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x015E0000); slRotX(0x1000); slRotY(0x1800); slPutPolygon(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x01900000); slRotX(0x1000); slRotY(0x1800); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Dual_Plane SORT_CEN color 0001] [Dual_Plane SORT_CEN color 0002] [Dual_Plane SORT_CEN color 0003] [Dual_Plane SORT_CEN color 0004] [Dual_Plane SORT_CEN color 0005] [Dual_Plane SORT_CEN color 0006]
+    returned 1 1 0 (frame 2)
+    every frame: 0003 0004 0006 0005 0002 0001 0003 0004 0006 0005 0002 0001
+[24] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slPutPolygon(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x015E0000); slRotX(0x1000); slRotY(0x1800); slPutPolygon(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x01900000); slRotX(0x1000); slRotY(0x1800); slPutPolygon(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x01C20000); slRotX(0x1000); slRotY(0x1800); slPutPolygon(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x01F40000); slRotX(0x1000); slRotY(0x1800); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Dual_Plane SORT_CEN color 0001] [Dual_Plane SORT_CEN color 0002] [Dual_Plane SORT_CEN color 0003] [Dual_Plane SORT_CEN color 0004] [Dual_Plane SORT_CEN color 0005] [Dual_Plane SORT_CEN color 0006]
+    returned 1 1 0 0 0 (frame 2)
+    every frame: 0003 0004 0006 0005 0002 0001 0003 0004 0006 0005 0002 0001
+[25] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slPutPolygonS(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Dual_Plane SORT_CEN color 0001] [Dual_Plane SORT_CEN color 0002] [Dual_Plane SORT_CEN color 0003] [Dual_Plane SORT_CEN color 0004] [Dual_Plane SORT_CEN color 0005] [Dual_Plane SORT_CEN color 0006]
+    returned 1 (frame 2)
+    every frame: 0003 0004 0006 0005 0002 0001
+[26] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slPutPolygonS(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x015E0000); slRotX(0x1000); slRotY(0x1800); slPutPolygonS(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Dual_Plane SORT_CEN color 0001] [Dual_Plane SORT_CEN color 0002] [Dual_Plane SORT_CEN color 0003] [Dual_Plane SORT_CEN color 0004] [Dual_Plane SORT_CEN color 0005] [Dual_Plane SORT_CEN color 0006]
+    returned 1 1 (frame 2)
+    every frame: 0003 0004 0006 0005 0002 0001 0003 0004 0006 0005 0002 0001
+[27] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slPutPolygonS(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x015E0000); slRotX(0x1000); slRotY(0x1800); slPutPolygonS(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x01900000); slRotX(0x1000); slRotY(0x1800); slPutPolygonS(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Dual_Plane SORT_CEN color 0001] [Dual_Plane SORT_CEN color 0002] [Dual_Plane SORT_CEN color 0003] [Dual_Plane SORT_CEN color 0004] [Dual_Plane SORT_CEN color 0005] [Dual_Plane SORT_CEN color 0006]
+    returned 1 1 0 (frame 2)
+    every frame: 0003 0004 0006 0005 0002 0001 0003 0004 0006 0005 0002 0001
+[28] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slPutPolygonS(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x015E0000); slRotX(0x1000); slRotY(0x1800); slPutPolygonS(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x01900000); slRotX(0x1000); slRotY(0x1800); slPutPolygonS(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x01C20000); slRotX(0x1000); slRotY(0x1800); slPutPolygonS(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x01F40000); slRotX(0x1000); slRotY(0x1800); slPutPolygonS(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Dual_Plane SORT_CEN color 0001] [Dual_Plane SORT_CEN color 0002] [Dual_Plane SORT_CEN color 0003] [Dual_Plane SORT_CEN color 0004] [Dual_Plane SORT_CEN color 0005] [Dual_Plane SORT_CEN color 0006]
+    returned 1 1 0 0 0 (frame 2)
+    every frame: 0003 0004 0006 0005 0002 0001 0003 0004 0006 0005 0002 0001
+[29] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slDispPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Dual_Plane SORT_CEN color 0001] [Dual_Plane SORT_CEN color 0002] [Dual_Plane SORT_CEN color 0003] [Dual_Plane SORT_CEN color 0004] [Dual_Plane SORT_CEN color 0005] [Dual_Plane SORT_CEN color 0006]
+    returned 1 (frame 2)
+    every frame: 0001 0001 0001 0001 0001 0001
+[30] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slDispPolygon(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x015E0000); slRotX(0x1000); slRotY(0x1800); slDispPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Dual_Plane SORT_CEN color 0001] [Dual_Plane SORT_CEN color 0002] [Dual_Plane SORT_CEN color 0003] [Dual_Plane SORT_CEN color 0004] [Dual_Plane SORT_CEN color 0005] [Dual_Plane SORT_CEN color 0006]
+    returned 1 1 (frame 2)
+    every frame: 0001 0001 0001 0001 0001 0001 0001 0001 0001 0001 0001 0001
+[31] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slDispPolygon(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x015E0000); slRotX(0x1000); slRotY(0x1800); slDispPolygon(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x01900000); slRotX(0x1000); slRotY(0x1800); slDispPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Dual_Plane SORT_CEN color 0001] [Dual_Plane SORT_CEN color 0002] [Dual_Plane SORT_CEN color 0003] [Dual_Plane SORT_CEN color 0004] [Dual_Plane SORT_CEN color 0005] [Dual_Plane SORT_CEN color 0006]
+    returned 1 1 0 (frame 2)
+    every frame: 0001 0001 0001 0001 0001 0001 0001 0001 0001 0001 0001 0001
+[32] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slDispPolygon(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x015E0000); slRotX(0x1000); slRotY(0x1800); slDispPolygon(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x01900000); slRotX(0x1000); slRotY(0x1800); slDispPolygon(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x01C20000); slRotX(0x1000); slRotY(0x1800); slDispPolygon(&m1); slPopMatrix(); slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x01F40000); slRotX(0x1000); slRotY(0x1800); slDispPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Dual_Plane SORT_CEN color 0001] [Dual_Plane SORT_CEN color 0002] [Dual_Plane SORT_CEN color 0003] [Dual_Plane SORT_CEN color 0004] [Dual_Plane SORT_CEN color 0005] [Dual_Plane SORT_CEN color 0006]
+    returned 1 1 0 0 0 (frame 2)
+    every frame: 0001 0001 0001 0001 0001 0001 0001 0001 0001 0001 0001 0001
+# MaxPolygons 1700 and the usual sizes: one program, the reference of the two parts after it
+[0] frames 0 to 2: S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); S(6, 0x00960000); S(7, 0x00A00000); S(8, 0x00AA0000); S(9, 0x00B40000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    returned 1 1 1 1 1 1 1 1 1 (frame 2)
+    frames 0 1 2: 0009 0008 0007 0006 0005 0004 0003 0002 0001
+    frames 3 4 5: 0062 0061 0060
+[1] frames 0 to 2: S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); S(6, 0x00960000); S(7, 0x00A00000); S(8, 0x00AA0000); S(9, 0x00B40000); S(10, 0x00BE0000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    returned 1 1 1 1 1 1 1 1 1 1 (frame 2)
+    frames 0 1 2: 000A 0009 0008 0007 0006 0005 0004 0003 0002 0001
+    frames 3 4 5: 0062 0061 0060
+[2] frames 0 to 2: S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); S(6, 0x00960000); S(7, 0x00A00000); S(8, 0x00AA0000); S(9, 0x00B40000); S(10, 0x00BE0000); S(11, 0x00C80000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    returned 1 1 1 1 1 1 1 1 1 1 1 (frame 2)
+    frames 0 1 2: 000B 000A 0009 0008 0007 0006 0005 0004 0003 0002 0001
+    frames 3 4 5: 0062 0061 0060
+[3] frames 0 to 2: S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); S(6, 0x00960000); S(7, 0x00A00000); S(8, 0x00AA0000); S(9, 0x00B40000); S(10, 0x00BE0000); S(11, 0x00C80000); S(12, 0x00D20000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    returned 1 1 1 1 1 1 1 1 1 1 1 1 (frame 2)
+    frames 0 1 2: 000C 000B 000A 0009 0008 0007 0006 0005 0004 0003 0002 0001
+    frames 3 4 5: 0062 0061 0060
+[4] frames 0 to 2: S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); S(6, 0x00960000); S(7, 0x00A00000); S(8, 0x00AA0000); S(9, 0x00B40000); S(10, 0x00BE0000); S(11, 0x00C80000); S(12, 0x00D20000); S(13, 0x00DC0000); S(14, 0x00E60000); S(15, 0x00F00000); S(16, 0x00FA0000); S(17, 0x01040000); S(18, 0x010E0000); S(19, 0x01180000); S(20, 0x01220000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    returned 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 (frame 2)
+    frames 0 1 2: 0014 0013 0012 0011 0010 000F 000E 000D 000C 000B 000A 0009 0008 0007 0006 0005 0004 0003 0002 0001
+    frames 3 4 5: 0062 0061 0060
+[5] frames 0 to 2: P(1, 0x00640000); P(2, 0x006E0000); P(3, 0x00780000); P(4, 0x00820000); P(5, 0x008C0000); P(6, 0x00960000); P(7, 0x00A00000); P(8, 0x00AA0000); P(9, 0x00B40000); P(10, 0x00BE0000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    returned 1 1 1 1 1 1 1 1 1 1 (frame 2)
+    frames 0 1 2: 000A 0009 0008 0007 0006 0005 0004 0003 0002 0001
+    frames 3 4 5: 0062 0061 0060
+[6] frames 0 to 2: P(1, 0x00640000); P(2, 0x006E0000); P(3, 0x00780000); P(4, 0x00820000); P(5, 0x008C0000); P(6, 0x00960000); P(7, 0x00A00000); P(8, 0x00AA0000); P(9, 0x00B40000); P(10, 0x00BE0000); P(11, 0x00C80000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    returned 1 1 1 1 1 1 1 1 1 1 1 (frame 2)
+    frames 0 1 2: 000B 000A 0009 0008 0007 0006 0005 0004 0003 0002 0001
+    frames 3 4 5: 0062 0061 0060
+[7] frames 0 to 2: P(1, 0x00640000); P(2, 0x006E0000); P(3, 0x00780000); P(4, 0x00820000); P(5, 0x008C0000); P(6, 0x00960000); P(7, 0x00A00000); P(8, 0x00AA0000); P(9, 0x00B40000); P(10, 0x00BE0000); P(11, 0x00C80000); P(12, 0x00D20000); P(13, 0x00DC0000); P(14, 0x00E60000); P(15, 0x00F00000); P(16, 0x00FA0000); P(17, 0x01040000); P(18, 0x010E0000); P(19, 0x01180000); P(20, 0x01220000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    returned 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 (frame 2)
+    frames 0 1 2: 0014 0013 0012 0011 0010 000F 000E 000D 000C 000B 000A 0009 0008 0007 0006 0005 0004 0003 0002 0001
+    frames 3 4 5: 0062 0061 0060
+[8] frames 0 to 2: S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); P(17, 0x00690000); P(18, 0x00730000); P(19, 0x007D0000); P(20, 0x00870000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    returned 1 1 1 1 1 1 1 1 (frame 2)
+    frames 0 1 2: 0014 0013 0012 0011 0004 0003 0002 0001
+    frames 3 4 5: 0062 0061 0060
+[9] frames 0 to 2: S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); P(17, 0x00690000); P(18, 0x00730000); P(19, 0x007D0000); P(20, 0x00870000); P(21, 0x00910000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    returned 1 1 1 1 1 1 1 1 1 1 (frame 2)
+    frames 0 1 2: 0015 0014 0013 0012 0011 0005 0004 0003 0002 0001
+    frames 3 4 5: 0062 0061 0060
+[10] frames 0 to 2: S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); S(6, 0x00960000); P(17, 0x00690000); P(18, 0x00730000); P(19, 0x007D0000); P(20, 0x00870000); P(21, 0x00910000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    returned 1 1 1 1 1 1 1 1 1 1 1 (frame 2)
+    frames 0 1 2: 0015 0014 0013 0012 0011 0006 0005 0004 0003 0002 0001
+    frames 3 4 5: 0062 0061 0060
+[11] frames 0 to 2: S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); P(17, 0x00690000); P(18, 0x00730000); P(19, 0x007D0000); P(20, 0x00870000); P(21, 0x00910000); P(22, 0x009B0000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    returned 1 1 1 1 1 1 1 1 1 1 1 (frame 2)
+    frames 0 1 2: 0016 0015 0014 0013 0012 0011 0005 0004 0003 0002 0001
+    frames 3 4 5: 0062 0061 0060
+[12] frames 0 to 2: S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); S(6, 0x00960000); P(17, 0x00690000); P(18, 0x00730000); P(19, 0x007D0000); P(20, 0x00870000); P(21, 0x00910000); P(22, 0x009B0000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    returned 1 1 1 1 1 1 1 1 1 1 1 1 (frame 2)
+    frames 0 1 2: 0016 0015 0014 0013 0012 0011 0006 0005 0004 0003 0002 0001
+    frames 3 4 5: 0062 0061 0060
+# SortListSize 120 (10 entries of 12 bytes) with SortList's buffer at its usual size: each scenario is its own program. "SortList bytes" is where
+# the last byte written in the buffer ends (zeroed before slInitSystem)
+[0] frames 0 to 2: S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); S(6, 0x00960000); S(7, 0x00A00000); S(8, 0x00AA0000); S(9, 0x00B40000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    returned 1 1 1 1 1 1 1 1 1 (frame 2)
+    frames 0 1 2: 0009 0008 0007 0006 0005 0004 0003 0002 0001
+    frames 3 4 5: 0062 0061 0060
+    SortList bytes 120
+[1] frames 0 to 2: S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); S(6, 0x00960000); S(7, 0x00A00000); S(8, 0x00AA0000); S(9, 0x00B40000); S(10, 0x00BE0000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    returned 1 1 1 1 1 1 1 1 1 1 (frame 2)
+    frames 0 1 2: 000A 0009 0008 0007 0006 0005 0004 0003 0002 0001
+    frames 3 4 5: 0062 0061 0060
+    SortList bytes 132
+[2] frames 0 to 2: S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); S(6, 0x00960000); S(7, 0x00A00000); S(8, 0x00AA0000); S(9, 0x00B40000); S(10, 0x00BE0000); S(11, 0x00C80000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    returned 1 1 1 1 1 1 1 1 1 1 1 (frame 2)
+    frames 0 1 2: 000B 000A 0009 0008 0007 0006 0005 0004 0003 0002
+    frames 3 4 5: 0062 0061 0060
+    SortList bytes 144
+[3] frames 0 to 2: S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); S(6, 0x00960000); S(7, 0x00A00000); S(8, 0x00AA0000); S(9, 0x00B40000); S(10, 0x00BE0000); S(11, 0x00C80000); S(12, 0x00D20000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    returned 1 1 1 1 1 1 1 1 1 1 1 1 (frame 2)
+    frames 0 1 2: 000C 000B 000A 0009 0008 0007 0006 0005 0004 0003
+    frames 3 4 5: 0062 0061 0060
+    SortList bytes 156
+[4] frames 0 to 2: S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); S(6, 0x00960000); S(7, 0x00A00000); S(8, 0x00AA0000); S(9, 0x00B40000); S(10, 0x00BE0000); S(11, 0x00C80000); S(12, 0x00D20000); S(13, 0x00DC0000); S(14, 0x00E60000); S(15, 0x00F00000); S(16, 0x00FA0000); S(17, 0x01040000); S(18, 0x010E0000); S(19, 0x01180000); S(20, 0x01220000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    returned 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 (frame 2)
+    frames 0 1 2 3: 0014 0013 0012 0011 0010 000F 000E 000D 000C 000B
+    frames 4 5: 0062 0061 0060
+    SortList bytes 252
+[5] frames 0 to 2: P(1, 0x00640000); P(2, 0x006E0000); P(3, 0x00780000); P(4, 0x00820000); P(5, 0x008C0000); P(6, 0x00960000); P(7, 0x00A00000); P(8, 0x00AA0000); P(9, 0x00B40000); P(10, 0x00BE0000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    returned 1 1 1 1 1 1 1 1 1 1 (frame 2)
+    frames 0 1 2: 000A 0009 0008 0007 0006 0005 0004 0003 0002 0001
+    frames 3 4 5: 0062 0061 0060
+    SortList bytes 132
+[6] frames 0 to 2: P(1, 0x00640000); P(2, 0x006E0000); P(3, 0x00780000); P(4, 0x00820000); P(5, 0x008C0000); P(6, 0x00960000); P(7, 0x00A00000); P(8, 0x00AA0000); P(9, 0x00B40000); P(10, 0x00BE0000); P(11, 0x00C80000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    returned 1 1 1 1 1 1 1 1 1 1 1 (frame 2)
+    frames 0 1 2: 000B 000A 0009 0008 0007 0006 0005 0004 0003 0002
+    frames 3 4 5: 0062 0061 0060
+    SortList bytes 144
+[7] frames 0 to 2: P(1, 0x00640000); P(2, 0x006E0000); P(3, 0x00780000); P(4, 0x00820000); P(5, 0x008C0000); P(6, 0x00960000); P(7, 0x00A00000); P(8, 0x00AA0000); P(9, 0x00B40000); P(10, 0x00BE0000); P(11, 0x00C80000); P(12, 0x00D20000); P(13, 0x00DC0000); P(14, 0x00E60000); P(15, 0x00F00000); P(16, 0x00FA0000); P(17, 0x01040000); P(18, 0x010E0000); P(19, 0x01180000); P(20, 0x01220000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    returned 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 (frame 2)
+    frames 0 1 2 3: 0014 0013 0012 0011 0010 000F 000E 000D 000C 000B
+    frames 4 5: 0062 0061 0060
+    SortList bytes 252
+[8] frames 0 to 2: S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); P(17, 0x00690000); P(18, 0x00730000); P(19, 0x007D0000); P(20, 0x00870000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    returned 1 1 1 1 1 1 1 1 (frame 2)
+    frames 0 1 2: 0014 0013 0012 0011 0004 0003 0002 0001
+    frames 3 4 5: 0062 0061 0060
+    SortList bytes 116
+[9] frames 0 to 2: S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); P(17, 0x00690000); P(18, 0x00730000); P(19, 0x007D0000); P(20, 0x00870000); P(21, 0x00910000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    returned 1 1 1 1 1 1 1 1 1 1 (frame 2)
+    frames 0 1 2: 0015 0014 0013 0012 0011 0005 0004 0003 0002 0001
+    frames 3 4 5: 0062 0061 0060
+    SortList bytes 132
+[10] frames 0 to 2: S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); S(6, 0x00960000); P(17, 0x00690000); P(18, 0x00730000); P(19, 0x007D0000); P(20, 0x00870000); P(21, 0x00910000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    returned 1 1 1 1 1 1 1 1 1 1 1 (frame 2)
+    frames 0 1 2: 0015 0014 0013 0012 0011 0006 0005 0004 0003 0002
+    frames 3 4 5: 0062 0061 0060
+    SortList bytes 144
+[11] frames 0 to 2: S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); P(17, 0x00690000); P(18, 0x00730000); P(19, 0x007D0000); P(20, 0x00870000); P(21, 0x00910000); P(22, 0x009B0000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    returned 1 1 1 1 1 1 1 1 1 1 1 (frame 2)
+    frames 0 1 2: 0016 0015 0014 0013 0012 0011 0005 0004 0003 0002
+    frames 3 4 5: 0062 0061 0060
+    SortList bytes 144
+[12] frames 0 to 2: S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); S(6, 0x00960000); P(17, 0x00690000); P(18, 0x00730000); P(19, 0x007D0000); P(20, 0x00870000); P(21, 0x00910000); P(22, 0x009B0000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    returned 1 1 1 1 1 1 1 1 1 1 1 1 (frame 2)
+    frames 0 1 2: 0016 0015 0014 0013 0012 0011 0006 0005 0004 0003
+    frames 3 4 5: 0062 0061 0060
+    SortList bytes 156
+# SpriteBufSize 360 (10 times 36 bytes) with SpriteBuf's buffer at its usual size: each scenario is its own program
+[0] frames 0 to 2: S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); S(6, 0x00960000); S(7, 0x00A00000); S(8, 0x00AA0000); S(9, 0x00B40000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    returned 1 1 1 1 1 1 1 1 1 (frame 2)
+    frames 0 1 2: 0009 0008 0007 0006 0005 0004 0003 0002 0001
+    frames 3 4 5: 0062 0061 0060
+    SpriteBuf bytes 356
+[1] frames 0 to 2: S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); S(6, 0x00960000); S(7, 0x00A00000); S(8, 0x00AA0000); S(9, 0x00B40000); S(10, 0x00BE0000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    returned 1 1 1 1 1 1 1 1 1 1 (frame 2)
+    frames 0 1 2: 000A 0009 0008 0007 0006 0005 0004 0003 0002 0001
+    frames 3 4 5: 0062 0061 0060
+    SpriteBuf bytes 356
+[2] frames 0 to 2: S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); S(6, 0x00960000); S(7, 0x00A00000); S(8, 0x00AA0000); S(9, 0x00B40000); S(10, 0x00BE0000); S(11, 0x00C80000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    returned 1 1 1 1 1 1 1 1 1 1 1 (frame 2)
+    frames 0 1 2: 000B 000A 0009 0008 0007 0006 0005 0004 0003 0002 0001
+    frames 3 4 5: 0062 0061 0060
+    SpriteBuf bytes 356
+[3] frames 0 to 2: S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); S(6, 0x00960000); S(7, 0x00A00000); S(8, 0x00AA0000); S(9, 0x00B40000); S(10, 0x00BE0000); S(11, 0x00C80000); S(12, 0x00D20000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    returned 1 1 1 1 1 1 1 1 1 1 1 1 (frame 2)
+    frames 0 1 2: 000C 000B 000A 0009 0008 0007 0006 0005 0004 0003 0002 0001
+    frames 3 4 5: 0062 0061 0060
+    SpriteBuf bytes 356
+[4] frames 0 to 2: S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); S(6, 0x00960000); S(7, 0x00A00000); S(8, 0x00AA0000); S(9, 0x00B40000); S(10, 0x00BE0000); S(11, 0x00C80000); S(12, 0x00D20000); S(13, 0x00DC0000); S(14, 0x00E60000); S(15, 0x00F00000); S(16, 0x00FA0000); S(17, 0x01040000); S(18, 0x010E0000); S(19, 0x01180000); S(20, 0x01220000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    returned 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 (frame 2)
+    frames 0 1 2: 0014 0013 0012 0011 0010 000F 000E 000D 000C 000B 000A 0009 0008 0007 0006 0005 0004 0003 0002 0001
+    frames 3 4 5: 0062 0061 0060
+    SpriteBuf bytes 356
+[5] frames 0 to 2: P(1, 0x00640000); P(2, 0x006E0000); P(3, 0x00780000); P(4, 0x00820000); P(5, 0x008C0000); P(6, 0x00960000); P(7, 0x00A00000); P(8, 0x00AA0000); P(9, 0x00B40000); P(10, 0x00BE0000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    returned 1 1 1 1 1 1 1 1 1 1 (frame 2)
+    frames 0 1 2: 000A 0009 0008 0007 0006 0005 0004 0003 0002 0001
+    frames 3 4 5: 0062 0061 0060
+    SpriteBuf bytes 536
+[6] frames 0 to 2: P(1, 0x00640000); P(2, 0x006E0000); P(3, 0x00780000); P(4, 0x00820000); P(5, 0x008C0000); P(6, 0x00960000); P(7, 0x00A00000); P(8, 0x00AA0000); P(9, 0x00B40000); P(10, 0x00BE0000); P(11, 0x00C80000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    returned 1 1 1 1 1 1 1 1 1 1 1 (frame 2)
+    frames 0 1 2: 000B 000A 0009 0008 0007 0006 0005 0004 0003 0002 0001
+    frames 3 4 5: 0062 0061 0060
+    SpriteBuf bytes 572
+[7] frames 0 to 2: P(1, 0x00640000); P(2, 0x006E0000); P(3, 0x00780000); P(4, 0x00820000); P(5, 0x008C0000); P(6, 0x00960000); P(7, 0x00A00000); P(8, 0x00AA0000); P(9, 0x00B40000); P(10, 0x00BE0000); P(11, 0x00C80000); P(12, 0x00D20000); P(13, 0x00DC0000); P(14, 0x00E60000); P(15, 0x00F00000); P(16, 0x00FA0000); P(17, 0x01040000); P(18, 0x010E0000); P(19, 0x01180000); P(20, 0x01220000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    returned 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 (frame 2)
+    frames 0 1 2: 0014 0013 0012 0011 0010 000F 000E 000D 000C 000B 000A 0009 0008 0007 0006 0005 0004 0003 0002 0001
+    frames 3 4 5: 0062 0061 0060
+    SpriteBuf bytes 896
+[8] frames 0 to 2: S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); P(17, 0x00690000); P(18, 0x00730000); P(19, 0x007D0000); P(20, 0x00870000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    the program stopped in this scenario before it printed anything
+[9] frames 0 to 2: S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); P(17, 0x00690000); P(18, 0x00730000); P(19, 0x007D0000); P(20, 0x00870000); P(21, 0x00910000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    the program stopped in this scenario before it printed anything
+[10] frames 0 to 2: S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); S(6, 0x00960000); P(17, 0x00690000); P(18, 0x00730000); P(19, 0x007D0000); P(20, 0x00870000); P(21, 0x00910000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    the program stopped in this scenario before it printed anything
+[11] frames 0 to 2: S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); P(17, 0x00690000); P(18, 0x00730000); P(19, 0x007D0000); P(20, 0x00870000); P(21, 0x00910000); P(22, 0x009B0000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    the program stopped in this scenario before it printed anything
+[12] frames 0 to 2: S(1, 0x00640000); S(2, 0x006E0000); S(3, 0x00780000); S(4, 0x00820000); S(5, 0x008C0000); S(6, 0x00960000); P(17, 0x00690000); P(18, 0x00730000); P(19, 0x007D0000); P(20, 0x00870000); P(21, 0x00910000); P(22, 0x009B0000); | then: S(96, 0x00640000); S(97, 0x006E0000); S(98, 0x00780000);
+    the program stopped in this scenario before it printed anything

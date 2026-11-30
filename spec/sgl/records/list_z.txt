@@ -1,0 +1,104 @@
+# What the drawing calls return, measured on the native emulator, commit 64dd70a (build/emu-msvc of 30-11-2026), with Sega's SGL (#271).
+# Part 1: the z. Each state is its own program: the call it names, then each function with its z swept: 256 values from -32768.0 in steps of 256.0,
+# 256 from 0 in steps of 2.0, and the first and last z that return 1 found by halving to 1/65536 (hex FIXED). "returns 1 for" gives the runs of values of
+# each sweep that return 1. slPutPolygon's quad is moved with slTranslate(0, 0, z); the other arguments are the ones of S, H and D in list_sort.txt.
+the state slInitSystem leaves: slSetSprite returns 1 for 256 to 32512 (steps of 256), 82 to 510 (steps of 2); first 00500001, last 7FFFFFFF
+the state slInitSystem leaves: slDispSpriteHV returns 1 for 256 to 32512 (steps of 256), 82 to 510 (steps of 2); first 00500001, last 7FFFFFFF
+the state slInitSystem leaves: slDispSprite4P returns 1 for 256 to 32512 (steps of 256), 82 to 510 (steps of 2); first 00500001, last 7FFFFFFF
+the state slInitSystem leaves: slPutPolygon returns 1 for -32768 to 32512 (steps of 256), 0 to 510 (steps of 2), every value of both sweeps
+slZdspLevel(1): slSetSprite returns 1 for 256 to 32512 (steps of 256), 82 to 510 (steps of 2); first 00500001, last 7FFFFFFF
+slZdspLevel(1): slDispSpriteHV returns 1 for 256 to 32512 (steps of 256), 82 to 510 (steps of 2); first 00500001, last 7FFFFFFF
+slZdspLevel(1): slDispSprite4P returns 1 for 256 to 32512 (steps of 256), 82 to 510 (steps of 2); first 00500001, last 7FFFFFFF
+slZdspLevel(1): slPutPolygon returns 1 for -32768 to 32512 (steps of 256), 0 to 510 (steps of 2), every value of both sweeps
+slZdspLevel(2): slSetSprite returns 1 for 256 to 32512 (steps of 256), 42 to 510 (steps of 2); first 00280001, last 7FFFFFFF
+slZdspLevel(2): slDispSpriteHV returns 1 for 256 to 32512 (steps of 256), 42 to 510 (steps of 2); first 00280001, last 7FFFFFFF
+slZdspLevel(2): slDispSprite4P returns 1 for 256 to 32512 (steps of 256), 42 to 510 (steps of 2); first 00280001, last 7FFFFFFF
+slZdspLevel(2): slPutPolygon returns 1 for -32768 to 32512 (steps of 256), 0 to 510 (steps of 2), every value of both sweeps
+slZdspLevel(3): slSetSprite returns 1 for 256 to 32512 (steps of 256), 22 to 510 (steps of 2); first 00140001, last 7FFFFFFF
+slZdspLevel(3): slDispSpriteHV returns 1 for 256 to 32512 (steps of 256), 22 to 510 (steps of 2); first 00140001, last 7FFFFFFF
+slZdspLevel(3): slDispSprite4P returns 1 for 256 to 32512 (steps of 256), 22 to 510 (steps of 2); first 00140001, last 7FFFFFFF
+slZdspLevel(3): slPutPolygon returns 1 for -32768 to 32512 (steps of 256), 0 to 510 (steps of 2), every value of both sweeps
+slZdspLevel(7): slSetSprite returns 1 for 256 to 32512 (steps of 256), 2 to 510 (steps of 2); first 00014001, last 7FFFFFFF
+slZdspLevel(7): slDispSpriteHV returns 1 for 256 to 32512 (steps of 256), 2 to 510 (steps of 2); first 00014001, last 7FFFFFFF
+slZdspLevel(7): slDispSprite4P returns 1 for 256 to 32512 (steps of 256), 2 to 510 (steps of 2); first 00014001, last 7FFFFFFF
+slZdspLevel(7): slPutPolygon returns 1 for -32768 to 32512 (steps of 256), 0 to 510 (steps of 2), every value of both sweeps
+slPerspective(DEGtoANG(60.0)): slSetSprite returns 1 for 256 to 32512 (steps of 256), 140 to 510 (steps of 2); first 008A9AEE, last 7FFFFFFF
+slPerspective(DEGtoANG(60.0)): slDispSpriteHV returns 1 for 256 to 32512 (steps of 256), 140 to 510 (steps of 2); first 008A9AEE, last 7FFFFFFF
+slPerspective(DEGtoANG(60.0)): slDispSprite4P returns 1 for 256 to 32512 (steps of 256), 140 to 510 (steps of 2); first 008A9AEE, last 7FFFFFFF
+slPerspective(DEGtoANG(60.0)): slPutPolygon returns 1 for -32768 to 32512 (steps of 256), 0 to 510 (steps of 2), every value of both sweeps
+slPerspective(DEGtoANG(120.0)): slSetSprite returns 1 for 256 to 32512 (steps of 256), 48 to 510 (steps of 2); first 002E2CC5, last 7FFFFFFF
+slPerspective(DEGtoANG(120.0)): slDispSpriteHV returns 1 for 256 to 32512 (steps of 256), 48 to 510 (steps of 2); first 002E2CC5, last 7FFFFFFF
+slPerspective(DEGtoANG(120.0)): slDispSprite4P returns 1 for 256 to 32512 (steps of 256), 48 to 510 (steps of 2); first 002E2CC5, last 7FFFFFFF
+slPerspective(DEGtoANG(120.0)): slPutPolygon returns 1 for -32768 to 32512 (steps of 256), 0 to 510 (steps of 2), every value of both sweeps
+slWindow(0, 0, 319, 223, 1000, 160, 112): slSetSprite returns 1 for 256 to 1024 (steps of 256), 82 to 510 (steps of 2); first 00500001, last 04380000
+slWindow(0, 0, 319, 223, 1000, 160, 112): slDispSpriteHV returns 1 for 256 to 1024 (steps of 256), 82 to 510 (steps of 2); first 00500001, last 04380000
+slWindow(0, 0, 319, 223, 1000, 160, 112): slDispSprite4P returns 1 for 256 to 1024 (steps of 256), 82 to 510 (steps of 2); first 00500001, last 04380000
+slWindow(0, 0, 319, 223, 1000, 160, 112): slPutPolygon returns 1 for -32768 to 32512 (steps of 256), 0 to 510 (steps of 2), every value of both sweeps
+# Part 2: the coordinates, at z 200.0, after the window call (slInitSystem's own for the first): the first and last value that return 1, found by
+# halving (hex FIXED, and decimal), over 256 values from -2048.0 in steps of 16.0 that show one run of 1. "any" is every value swept and both ends.
+(no window call) slDispSpriteHV, x: FE200000 to 01E0FFFF (-480 to 481)
+(no window call) slDispSpriteHV, y: FD900000 to 02700000 (-624 to 624)
+(no window call) slDispSprite4P, the first point's x: FE200000 to 01E00000 (-480 to 480)
+(no window call) slDispSprite4P, the first point's y: FD900000 to 02700000 (-624 to 624)
+(no window call) slDispSpriteHV, x, scales 4: FE200000 to 01E0FFFF (-480 to 481)
+(no window call) slDispSpriteHV, x, angle 2000H: FE2B5018 to 01D4AFE8 (-468.687 to 468.687)
+(no window call) slDispSprite4P, every x: FE200000 to 01E00000 (-480 to 480)
+(no window call) slDispSprite4P, every y: FD900000 to 02700000 (-624 to 624)
+(no window call) slDispSpriteHV, the horizontal scale: any
+(no window call) slSetSprite, XA (a whole number): any
+(no window call) slDispSpriteHV, y, scales 4: FD900000 to 02700000 (-624 to 624)
+slWindow(80, 56, 239, 167, 1000, 160, 112); slDispSpriteHV, x: FE700000 to 0190FFFF (-400 to 401)
+slWindow(80, 56, 239, 167, 1000, 160, 112); slDispSpriteHV, y: FDC80000 to 02380000 (-568 to 568)
+slWindow(80, 56, 239, 167, 1000, 160, 112); slDispSprite4P, the first point's x: FE700000 to 01900000 (-400 to 400)
+slWindow(80, 56, 239, 167, 1000, 160, 112); slDispSprite4P, the first point's y: FDC80000 to 02380000 (-568 to 568)
+slWindow(80, 56, 239, 167, 1000, 160, 112); slDispSpriteHV, x, scales 4: FE700000 to 0190FFFF (-400 to 401)
+slWindow(80, 56, 239, 167, 1000, 160, 112); slDispSpriteHV, x, angle 2000H: FE7B5018 to 0184AFE8 (-388.687 to 388.687)
+slWindow(80, 56, 239, 167, 1000, 160, 112); slDispSprite4P, every x: FE700000 to 01900000 (-400 to 400)
+slWindow(80, 56, 239, 167, 1000, 160, 112); slDispSprite4P, every y: FDC80000 to 02380000 (-568 to 568)
+slWindow(80, 56, 239, 167, 1000, 160, 112); slDispSpriteHV, the horizontal scale: any
+slWindow(80, 56, 239, 167, 1000, 160, 112); slSetSprite, XA (a whole number): any
+slWindow(80, 56, 239, 167, 1000, 160, 112); slDispSpriteHV, y, scales 4: FDC80000 to 02380000 (-568 to 568)
+slWindow(0, 0, 159, 223, 1000, 80, 112); slDispSpriteHV, x: FE700000 to 0190FFFF (-400 to 401)
+slWindow(0, 0, 159, 223, 1000, 80, 112); slDispSpriteHV, y: FD900000 to 02700000 (-624 to 624)
+slWindow(0, 0, 159, 223, 1000, 80, 112); slDispSprite4P, the first point's x: FE700000 to 01900000 (-400 to 400)
+slWindow(0, 0, 159, 223, 1000, 80, 112); slDispSprite4P, the first point's y: FD900000 to 02700000 (-624 to 624)
+slWindow(0, 0, 159, 223, 1000, 80, 112); slDispSpriteHV, x, scales 4: FE700000 to 0190FFFF (-400 to 401)
+slWindow(0, 0, 159, 223, 1000, 80, 112); slDispSpriteHV, x, angle 2000H: FE7B5018 to 0184AFE8 (-388.687 to 388.687)
+slWindow(0, 0, 159, 223, 1000, 80, 112); slDispSprite4P, every x: FE700000 to 01900000 (-400 to 400)
+slWindow(0, 0, 159, 223, 1000, 80, 112); slDispSprite4P, every y: FD900000 to 02700000 (-624 to 624)
+slWindow(0, 0, 159, 223, 1000, 80, 112); slDispSpriteHV, the horizontal scale: any
+slWindow(0, 0, 159, 223, 1000, 80, 112); slSetSprite, XA (a whole number): any
+slWindow(0, 0, 159, 223, 1000, 80, 112); slDispSpriteHV, y, scales 4: FD900000 to 02700000 (-624 to 624)
+slWindow(0, 0, 319, 111, 1000, 160, 56); slDispSpriteHV, x: FE200000 to 01E0FFFF (-480 to 481)
+slWindow(0, 0, 319, 111, 1000, 160, 56); slDispSpriteHV, y: FDC80000 to 02380000 (-568 to 568)
+slWindow(0, 0, 319, 111, 1000, 160, 56); slDispSprite4P, the first point's x: FE200000 to 01E00000 (-480 to 480)
+slWindow(0, 0, 319, 111, 1000, 160, 56); slDispSprite4P, the first point's y: FDC80000 to 02380000 (-568 to 568)
+slWindow(0, 0, 319, 111, 1000, 160, 56); slDispSpriteHV, x, scales 4: FE200000 to 01E0FFFF (-480 to 481)
+slWindow(0, 0, 319, 111, 1000, 160, 56); slDispSpriteHV, x, angle 2000H: FE2B5018 to 01D4AFE8 (-468.687 to 468.687)
+slWindow(0, 0, 319, 111, 1000, 160, 56); slDispSprite4P, every x: FE200000 to 01E00000 (-480 to 480)
+slWindow(0, 0, 319, 111, 1000, 160, 56); slDispSprite4P, every y: FDC80000 to 02380000 (-568 to 568)
+slWindow(0, 0, 319, 111, 1000, 160, 56); slDispSpriteHV, the horizontal scale: any
+slWindow(0, 0, 319, 111, 1000, 160, 56); slSetSprite, XA (a whole number): any
+slWindow(0, 0, 319, 111, 1000, 160, 56); slDispSpriteHV, y, scales 4: FDC80000 to 02380000 (-568 to 568)
+slWindow(0, 0, 319, 223, 1000, 100, 50); slDispSpriteHV, x: FE5C0000 to 021CFFFF (-420 to 541)
+slWindow(0, 0, 319, 223, 1000, 100, 50); slDispSpriteHV, y: FDCE0000 to 02AE0000 (-562 to 686)
+slWindow(0, 0, 319, 223, 1000, 100, 50); slDispSprite4P, the first point's x: FE5C0000 to 021C0000 (-420 to 540)
+slWindow(0, 0, 319, 223, 1000, 100, 50); slDispSprite4P, the first point's y: FDCE0000 to 02AE0000 (-562 to 686)
+slWindow(0, 0, 319, 223, 1000, 100, 50); slDispSpriteHV, x, scales 4: FE5C0000 to 021CFFFF (-420 to 541)
+slWindow(0, 0, 319, 223, 1000, 100, 50); slDispSpriteHV, x, angle 2000H: FE675018 to 0210AFE8 (-408.687 to 528.687)
+slWindow(0, 0, 319, 223, 1000, 100, 50); slDispSprite4P, every x: FE5C0000 to 021C0000 (-420 to 540)
+slWindow(0, 0, 319, 223, 1000, 100, 50); slDispSprite4P, every y: FDCE0000 to 02AE0000 (-562 to 686)
+slWindow(0, 0, 319, 223, 1000, 100, 50); slDispSpriteHV, the horizontal scale: any
+slWindow(0, 0, 319, 223, 1000, 100, 50); slSetSprite, XA (a whole number): any
+slWindow(0, 0, 319, 223, 1000, 100, 50); slDispSpriteHV, y, scales 4: FDCE0000 to 02AE0000 (-562 to 686)
+slWindow(0, 0, 319, 223, 2000, 160, 112); slDispSpriteHV, x: FE200000 to 01E0FFFF (-480 to 481)
+slWindow(0, 0, 319, 223, 2000, 160, 112); slDispSpriteHV, y: FD900000 to 02700000 (-624 to 624)
+slWindow(0, 0, 319, 223, 2000, 160, 112); slDispSprite4P, the first point's x: FE200000 to 01E00000 (-480 to 480)
+slWindow(0, 0, 319, 223, 2000, 160, 112); slDispSprite4P, the first point's y: FD900000 to 02700000 (-624 to 624)
+slWindow(0, 0, 319, 223, 2000, 160, 112); slDispSpriteHV, x, scales 4: FE200000 to 01E0FFFF (-480 to 481)
+slWindow(0, 0, 319, 223, 2000, 160, 112); slDispSpriteHV, x, angle 2000H: FE2B5018 to 01D4AFE8 (-468.687 to 468.687)
+slWindow(0, 0, 319, 223, 2000, 160, 112); slDispSprite4P, every x: FE200000 to 01E00000 (-480 to 480)
+slWindow(0, 0, 319, 223, 2000, 160, 112); slDispSprite4P, every y: FD900000 to 02700000 (-624 to 624)
+slWindow(0, 0, 319, 223, 2000, 160, 112); slDispSpriteHV, the horizontal scale: any
+slWindow(0, 0, 319, 223, 2000, 160, 112); slSetSprite, XA (a whole number): any
+slWindow(0, 0, 319, 223, 2000, 160, 112); slDispSpriteHV, y, scales 4: FD900000 to 02700000 (-624 to 624)
