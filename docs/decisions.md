@@ -5264,6 +5264,47 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   whole child); without Stop it stays on Full screen. In the window, `guide-stop.pad` (the script's `guide` line is
   Home): Sonic from the gallery, Home, Down, Right three times, A, and the gallery is back with Sonic focused; Daytona,
   Home, B and the game goes on; Home and Stop again: 20 s, every expect ok.
+- **The window says why the screen is black** (#332, #263; Sebas's hand test, 30-11-2026). Opened with no settings,
+  Sebas chose "Sega Saturn BIOS (Oct 12, 1994).bin" by its name and every game stayed black with no word from the
+  window ("los juegos no arrancan"): Sega Rally and Sega Touring Car got 21 and 19 s of play in library-state.tsv and
+  no picture in frames/ (endPlay writes none for a one-colour frame). Measured in the window by the pad script, Sega
+  Rally (U) with Region north-america, 30 s each, A B B A: 1.003 (J) (that file's bytes) black, black; 1.01a (U)
+  picture, picture. The matrix, same disc and region: 1.00 (J) and 1.01 (J) draw, so the area code decides as the
+  console's jumpers do, not the BIOS's own region; 1.01a (U) with Virtua Fighter 2 (J) on its own area black (the
+  lock); 1.003 (J) with Virtua Fighter 2 (J), headless: the display is still off at frame 1800, where 1.01 (J) shows
+  the logo at frame 300. So 1.003 (J) draws nothing in the emulator with any disc (//? what a console does with that
+  dump isn't known: none ran it). Three answers, each said once and only when it is known:
+  - **Choosing the BIOS says it**: `bios_check.h` carries a note per known dump (1.003 (J) is the one with a note)
+    and `chooseBios` puts it in the notice at once, with the dump's area ('J', or 'U'/'E' by the file name, as
+    `SystemBus::_detectAreaBios` decides it).
+  - **Play says when the disc isn't for the console** (`region_check.h`): the console's area is the Region
+    setting's, or the BIOS's for "bios", and none for "disc"; when the disc's area field lacks that symbol (the rule
+    #39 measured, above) the notice names the disc, the area and where it came from, and points at Settings, BIOS,
+    Region: Disc. An unread field says nothing.
+  - **Ten seconds of one-colour frames since power-on say the BIOS drew nothing**: every measured dump shows its
+    logo within 300 frames, and a game's own black (a fade) comes after a picture. The frame is scanned only until
+    the first picture (`oneColour`, core_thread.h, the same test endPlay uses for the card's picture). The region
+    notice, when up, isn't replaced: it already says why.
+  Tests: `app_bios_region` (the area from a synthetic header and the file name, the console's area by mode, the
+  notice's cases, the one-colour frame, the no-picture text; control: each function stubbed fails its check), and
+  the window itself with the pad script's `expect notice` and `dismiss`: 1.003 (J) with Sega Rally as North America says "drew nothing" and 1.01 (J) says nothing; 1.01a (U) with Virtua
+  Fighter 2 (J) says "the BIOS's area" and 1.01 (J) says nothing (30-11-2026, four runs, every expect ok). ctest 49
+  of 49.
+- **The first-run screen isn't the design's** (#332, #263; Sebas, 30-11-2026: "no se ve como el pencil ni en pedo",
+  "hay algo con la tipografía", "me das 3 opciones pero salís a la primera"). Before a library folder exists the
+  window shows the "Play a disc" card (BIOS, Disc, Library rows) under the old menu bar (File, Emulation, View,
+  Development); `local/ui.pen` has no such screen, its first frame is the Gallery. The card leaves at the first
+  choice that opens the gallery or starts a game (the folder, a disc) with the BIOS still unchosen, and the gallery
+  asks for it only at Play. The gallery itself follows the pen (its sizes, fonts and tokens are the pen's; seen on
+  screen, 30-11-2026). The card's replacement is #349.
+- **The pause guide answers the pointer** (#332, #263; Sebas, 30-11-2026: "lo hiciste pensado en control nada más",
+  "no tenés forma de volver"). Its tabs took a click already (seen in the window and held by `app_guide`), but only
+  the Game tab had a way to close it without a pad or Esc. Now a click on the scrim outside the panel closes it, and
+  the hint strip's Back and Resume close it and Tabs goes to the next tab when clicked: the strip names the pad's
+  buttons and the pointer does what a hint says. The pen's guide has no close button, so none was added. Measured:
+  `app_guide` (a click on the first tab's label after RB, a click on the scrim), and in the window by hand of the
+  session (Settings tab by click, Resume hint, scrim), the game running again each time. //? a control with the
+  scrim's close taken out wasn't run.
 - **The SCU DMA takes its time** (#329, from #326). A transfer used to end, and raise its end interrupt, the moment
   its GO bit was written. Now it ends when it has made its writes, one a cycle (a 16-bit word on the B-bus, a long
   word elsewhere: SCU manual p. 43, Figure 2.1 p. 16), and a level started while another runs waits on standby and
