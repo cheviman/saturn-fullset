@@ -5,9 +5,9 @@
  *                  judges each row against what the SH7604 hardware manual says, or the console where it
  *                  measured otherwise, and paints the back screen green when every judged row is as expected, red
  *                  when one is not.
- *    Version:      0.4.2
+ *    Version:      0.5.0
  *    Created:      22-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
  *
  *    0.2.0, after the console's first photo (US Model 2, SAROO 0.9; docs/decisions.md): case 40 hung the console, so
@@ -50,6 +50,17 @@
  *    drawn. So pages 4 and 5 are shown for PAGE_FRAMES each right after rows 53-82, before rows 39 on run, and the
  *    run goes on after them. //? Why row 41 now kills the console is not known: the code moved, and a TAS.B that
  *    writes the address array may leave a line valid that the handler's path then hits.
+ *
+ *    0.5.0, after 0.4.2 on the console (30-11-2026, photos of pages 4 and 5; docs/decisions.md, #233): rows 53-82 are
+ *    judged by what the console gave, _mis_expected's rule. High work RAM, through the cache-through partition and
+ *    through the cache alike, drops the address bits the size doesn't use: a longword lands at +4 whatever the offset
+ *    (C1C2C3C4 88898A8B), a word at +4 or +6 (D1D28687, 8485D1D2), a longword read loads 84858687 and a word read
+ *    FFFF8485 or FFFF8687. Low work RAM, a 16-bit bus, makes a longword as two words, the upper at the address with
+ *    A0 dropped and the lower at that address with A1 set, not + 2: at +6 and +7 both land on the same word, so the
+ *    write leaves 8485C3C4 and the read loads 86878687; at +5 they are the high work RAM's. Every row vector 09, F
+ *    blank, R6 = 1, except the word writes (56, 57, 66, 67, 76, 77): R6 = 2 on both buses, where row 09, a word write
+ *    at an odd address too, has 1 (LATE_WORD_WRITE). After pages 4 and 5 the console hung again, as 0.4.1's video
+ *    showed on row 41; the //? above stands.
  *
  *    The same cases as emu/tests/sh2/exceptions.cpp, on the console: until the serial cable exists (#1-#3) the console
  *    answers on the screen, a photo of the TV is read, and the native emulator's --png of this disc is the other side.
@@ -135,6 +146,11 @@
 #define LATE_ONCHIP_WRITE	2
 #define LATE_SLOT_READ		2
 #define LATE_TAS		0
+// A misaligned word write lets two run (#233's rows 56, 57, 66, 67, 76, 77 of disc 0.4.2, on both buses), where row
+// 09's, a MOV.W at an odd address too, let one. //? The rule between them is the native's choice (emu/src/sh2/sh2.cpp,
+// AE_LATE_WORD_WRITE): what differs is the write's place in its fetch longword (row 09's MOV.W is the second half of
+// one, the rows' the first, the ADD after it fetched with it) and the loads before it.
+#define LATE_WORD_WRITE		2
 
 // The back screen says the verdict: blue while the cases run, green when every judged row is the manual's, red when
 // one is not. expected.json checks rows 25 and 28, which hold no text, for COLOR_PASS: change one, change the other.
@@ -149,10 +165,10 @@
 #endif
 #if SH2_EXC_CONTROL
 #define VEC_TRAPA_EXPECTED	(VEC_TRAPA + 1)
-#define TITLE			"SH7604 EXCEPTIONS #161 V4.2 CONTROL"
+#define TITLE			"SH7604 EXCEPTIONS #161 V5.0 CONTROL"
 #else
 #define VEC_TRAPA_EXPECTED	VEC_TRAPA
-#define TITLE			"SH7604 EXCEPTIONS #161 V4.2"
+#define TITLE			"SH7604 EXCEPTIONS #161 V5.0"
 #endif
 
 // The checksum's rotation: each word is XORed into the sum rotated left by 5.
@@ -310,8 +326,9 @@ _screen_flush(void)
 
 // #233's rows (see the header). Each is one cache line (CPU_CACHE_LINE_SIZE, 16 bytes) filled with
 // MIS_PATTERN_FIRST, +1, ...; the access aims at the longword MIS_TARGET bytes in, so the 8 bytes shown from there
-// hold both an access aligned down (MIS_TARGET..+3, Mednafen's rule) and one made at the address as given (up to
-// MIS_TARGET + 3 + 3, the native's), and the 4 bytes on each side are the guard: 'G' when one changed.
+// hold both an access aligned down (MIS_TARGET..+3, Mednafen's rule, and the console's on a 32-bit bus) and one made
+// at the address as given (up to MIS_TARGET + 3 + 3, the native's before #233), and the 4 bytes on each side are the
+// guard: 'G' when one changed. Since 0.5.0 each row is judged by the console's rule (_mis_expected).
 #define MIS_SPAN		CPU_CACHE_LINE_SIZE
 #define MIS_TARGET		4
 #define MIS_SHOWN		8
@@ -330,6 +347,7 @@ _screen_flush(void)
 #define MIS_PAGE_FIRST		4	// the page shown first once the cases are done
 #define MIS_LEGEND_ROW		23	// two lines, 23 and 24: row 25 stays empty for expected.json
 #define MIS_HEADER_PAIRS	(MIS_SHOWN / 2)
+#define MIS_RD_UNSET		0x5A5A5A5AUL	// cases.sx's MIS_RD_UNSET: R3 before a read (keep in step)
 
 // The groups, in the order they run and are numbered.
 #define MIS_HIGH_THROUGH	0	// high work RAM through the cache-through partition
@@ -369,6 +387,7 @@ typedef struct {
 	uint32_t rd;		// R3: what a read loaded (cases.sx's MIS_RD_UNSET if nothing)
 	uint8_t mem[MIS_SPAN];	// the line through the cache-through partition after the handler returned
 	char flag;		// ' ', 'G' a guard byte changed, 'C' the cacheable read differs from memory, 'B' both
+	char mark;		// ' ' the console's (_mis_expected), '*' not
 } mis_result_t;
 
 static mis_result_t _mis_results[MIS_ROWS];
@@ -385,6 +404,67 @@ _mis_base(uint32_t region)
 	const uint32_t cached = (uint32_t)_mis_high & ~MIS_PARTITION_MASK;
 
 	return (region == MIS_HIGH_CACHED) ? cached : (cached | CPU_CACHE_THROUGH);
+}
+
+// What the console gave the row (disc 0.4.2's photos, 30-11-2026; docs/decisions.md, #233), as the rule the 30 rows
+// fit: the bits of the address the size doesn't use are dropped, A0 for a word and A1-A0 for a longword, on the bus
+// and in the cache alike; on low work RAM's 16-bit bus a longword is two words, the upper at the address with A0
+// dropped and the lower at that address with A1 set (with A1 already set, the same word: a write leaves the lower
+// half, a read gives the word twice). The address error comes one instruction late (#162), two for a word write.
+static void
+_mis_expected(uint32_t m, uint8_t bytes[MIS_SHOWN], uint32_t *rd, uint32_t *count)
+{
+	const uint32_t region = m / MIS_OPS;
+	const mis_op_t * const op = &_mis_ops[m % MIS_OPS];
+	const uint32_t at = MIS_TARGET + op->offset;
+	const uint32_t word_at = at & ~1UL;
+	const uint32_t long_at = at & ~3UL;
+	const uint32_t upper_at = word_at;		// low work RAM's two words of a longword
+	const uint32_t lower_at = word_at | 2UL;
+	const bool low = (region == MIS_LOW_THROUGH);
+	uint8_t line[MIS_SPAN];
+
+	for (uint32_t i = 0; i < MIS_SPAN; i++) {
+		line[i] = (uint8_t)(MIS_PATTERN_FIRST + i);
+	}
+
+	*rd = MIS_RD_UNSET;
+	*count = (op->kind == MIS_WORD_WRITE) ? LATE_WORD_WRITE : LATE_ACCESS;
+
+	switch (op->kind) {
+	case MIS_LONG_WRITE:
+		if (low) {
+			line[upper_at] = (uint8_t)(MIS_LONG_VALUE >> 24);
+			line[upper_at + 1] = (uint8_t)(MIS_LONG_VALUE >> 16);
+			line[lower_at] = (uint8_t)(MIS_LONG_VALUE >> 8);
+			line[lower_at + 1] = (uint8_t)MIS_LONG_VALUE;
+		} else {
+			for (uint32_t i = 0; i < sizeof(uint32_t); i++) {
+				line[long_at + i] = (uint8_t)(MIS_LONG_VALUE >> (24 - 8 * i));
+			}
+		}
+		break;
+	case MIS_WORD_WRITE:
+		line[word_at] = (uint8_t)(MIS_WORD_VALUE >> 8);
+		line[word_at + 1] = (uint8_t)MIS_WORD_VALUE;
+		break;
+	case MIS_LONG_READ:
+		if (low) {
+			*rd = ((uint32_t)line[upper_at] << 24) | ((uint32_t)line[upper_at + 1] << 16) |
+			    ((uint32_t)line[lower_at] << 8) | line[lower_at + 1];
+		} else {
+			*rd = ((uint32_t)line[long_at] << 24) | ((uint32_t)line[long_at + 1] << 16) |
+			    ((uint32_t)line[long_at + 2] << 8) | line[long_at + 3];
+		}
+		break;
+	default:	// MIS_WORD_READ: MOV.W sign-extends
+		*rd = (uint32_t)(int32_t)(int16_t)(((uint32_t)line[word_at] << 8) | line[word_at + 1]);
+		break;
+	}
+
+	for (uint32_t i = 0; i < MIS_SHOWN; i++) {
+		bytes[i] = line[MIS_TARGET + i];
+	}
 }
 
 static void
@@ -447,6 +527,25 @@ _mis_run(uint32_t m)
 
 	r->flag = guard ? (cache ? 'B' : 'G') : (cache ? 'C' : ' ');
 
+	// Judged by the console (0.5.0): the vector, the 8 bytes shown, the flag, R3 and R6.
+	{
+		uint8_t expected[MIS_SHOWN];
+		uint32_t rd;
+		uint32_t count;
+		bool bad;
+
+		_mis_expected(m, expected, &rd, &count);
+		bad = (r->vector != VEC_CPU_ADDRESS_ERROR) || (r->flag != ' ') || (r->rd != rd) || (r->count != count);
+
+		for (uint32_t i = 0; i < MIS_SHOWN; i++) {
+			if (r->mem[MIS_TARGET + i] != expected[i]) {
+				bad = true;
+			}
+		}
+
+		r->mark = bad ? '*' : ' ';
+	}
+
 	// The line as it was: low work RAM is not this program's (lwram.h), high work RAM's line is _mis_high.
 	for (uint32_t i = 0; i < MIS_SPAN; i++) {
 		mem[i] = kept[i];
@@ -457,8 +556,8 @@ _mis_run(uint32_t m)
 	cpu_cache_ccr_sync();
 }
 
-// "NN?AT OP  VV BBBBBBBBBBBBBBBB F RRRRRRRR CC": row, '?' (not judged), group, access, vector, the 8 bytes from
-// MIS_TARGET, the flag, R3 for a read, R6.
+// "NN*AT OP  VV BBBBBBBBBBBBBBBB F RRRRRRRR CC": row, the mark (' ' the console's, '*' not), group, access, vector,
+// the 8 bytes from MIS_TARGET, the flag, R3 for a read, R6.
 static void
 _mis_print(uint32_t m)
 {
@@ -467,8 +566,8 @@ _mis_print(uint32_t m)
 	const mis_result_t * const r = &_mis_results[m];
 	const uint32_t line = (region == MIS_LOW_THROUGH) ? (m % MIS_OPS) : m;
 
-	dbgio_printf("\x1b[%u;%uH%02u?%s %s ", (unsigned int)(FIRST_ROW + line), LEFT_COL,
-	    (unsigned int)(MIS_FIRST_ID + m), _mis_region_names[region], op->name);
+	dbgio_printf("\x1b[%u;%uH%02u%c%s %s ", (unsigned int)(FIRST_ROW + line), LEFT_COL,
+	    (unsigned int)(MIS_FIRST_ID + m), r->mark, _mis_region_names[region], op->name);
 
 	if (r->vector == VEC_NONE) {
 		dbgio_puts("--");
@@ -819,7 +918,15 @@ main(void)
 
 		if (c->id == MIS_RUN_BEFORE) {
 			_mis_run_all();
-			open += MIS_ROWS;
+
+			for (uint32_t m = 0; m < MIS_ROWS; m++) {
+				if (_mis_results[m].mark == '*') {
+					bad++;
+				} else {
+					ok++;
+				}
+			}
+
 			_mis_pages_hold();
 			_page1_resume(i);
 		}
