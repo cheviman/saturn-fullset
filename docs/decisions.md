@@ -3663,7 +3663,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   checks the ten sections, in both directions; each rule taken out fails it.
 
 - **The disc's compressed files are LZSA2, provisionally: the unpacking is the console's, the load time waits for
-  a real drive** (29-11-2026, #34). Seven ways of putting a file on the disc were measured with
+  a real drive** (29-11-2026 and 30-11-2026, #34). Seven ways of putting a file on the disc were measured with
   `sdk/tests/compress.py`, on the native emulator and on the console: the file as it is (`copy`, memcpy), libbcl's
   four decoders as they were (RLE, LZ77 and Huffman by Marcus Geelnard, zlib licence; PRS by fuzziqer, no licence
   written, only his word that it may be used with credit), LZ4 1.10.0's block format (BSD-2-Clause, its HC
@@ -3708,14 +3708,104 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     LZ4 17.4%, 335.6; LZSA2 15.1%, 303.9. The sums favour LZSA2 in time through the synthetic PCM8 and MTEX (LZSA2
     unpacks their long matches at 5.2-5.5 c/B, LZ4 at 9.4-9.6): on A.BIN the order is the other way. The per-file
     table (84 rows, with spreads and how many of the 7 reps each load beat the copy's) is what `compress.py`
-    prints and writes to `table.md`; the console's per-file figures are on its pages (photos kept by Sebas).
+    prints and writes to `table.md`; the console's per-file figures are the next bullet's.
+  - **The whole corpus on the console, file by file** (0.2.1's run, 30-11-2026, read off its 12 pages; the emulator's
+    figure beside each is c80a1d8's run of the same program on Windows, `build/merge-1130/one-77.log`; 7 reps each, the
+    median; the stream sizes and ratios on the pages are the build's, all 84 checked):
+
+    Into high work RAM, cycles per byte of the file, emulator / console:
+
+    | file | copy | rle | lz77 | huffman | prs | lz4 | lzsa2 |
+    |---|---|---|---|---|---|---|---|
+    | SPR4 | 3.6 / 4.1 | 18.1 / 18.4 | 16.5 / 16.8 | 166 / 171 | 18.3 / 18.6 | 25.2 / 25.6 | 37.5 / 37.9 |
+    | SPR8 | 2.8 / 3.0 | 17.4 / 17.5 | 13.8 / 14.0 | 491 / 500 | 15.2 / 15.3 | 13.8 / 14.0 | 10.1 / 10.2 |
+    | SPR16 | 2.1 / 2.3 | 15.2 / 15.2 | 8.0 / 8.1 | 219 / 227 | 8.5 / 8.5 | 11.1 / 11.1 | 8.2 / 8.5 |
+    | TIL4 | 6.1 / 6.8 | 16.8 / 17.5 | 19.9 / 20.6 | 321 / 324 | 23.5 / 24.2 | 19.8 / 20.6 | 17.6 / 18.6 |
+    | MAP4 | 5.1 / 5.7 | 17.7 / 18.3 | 21.1 / 21.8 | 99.0 / 102 | 22.9 / 23.4 | 37.7 / 38.3 | 45.4 / 46.3 |
+    | TIL8 | 2.5 / 2.8 | 11.5 / 11.6 | 14.2 / 14.3 | 179 / 185 | 15.4 / 15.5 | 21.8 / 21.9 | 29.1 / 29.7 |
+    | MAP8 | 14.2 / 16.3 | 29.5 / 31.8 | 30.8 / 33.0 | 152 / 155 | 39.0 / 41.0 | 44.5 / 47.3 | 61.8 / 64.0 |
+    | PCM8 | 2.0 / 2.2 | 16.6 / 16.5 | 6.6 / 6.6 | 304 / 315 | 6.9 / 7.0 | 9.4 / 9.4 | 5.2 / 5.3 |
+    | PCM16 | 2.1 / 2.3 | 16.6 / 16.6 | 6.8 / 6.9 | 262 / 271 | 7.2 / 7.2 | 9.7 / 9.8 | 10.7 / 11.6 |
+    | MESH | 2.7 / 2.9 | 14.9 / 15.0 | 11.7 / 11.9 | 95.2 / 98.9 | 11.7 / 11.8 | 20.1 / 20.3 | 18.7 / 19.3 |
+    | MTEX | 2.0 / 2.2 | 16.6 / 16.5 | 6.7 / 6.7 | 128 / 132 | 7.0 / 7.0 | 9.6 / 9.6 | 5.5 / 5.7 |
+    | ABIN | 2.0 / 2.2 | 8.4 / 8.4 | 11.3 / 11.3 | 198 / 205 | 12.7 / 12.7 | 15.3 / 15.3 | 20.1 / 20.7 |
+
+    Into VDP1 VRAM, cycles per byte of the file, emulator / console:
+
+    | file | copy | rle | lz77 | huffman | prs | lz4 | lzsa2 |
+    |---|---|---|---|---|---|---|---|
+    | SPR4 | 5.3 / 4.9 | 19.2 / 18.4 | 50.9 / 52.6 | 166 / 171 | 56.6 / 58.3 | 86.1 / 86.6 | 97.8 / 98.1 |
+    | SPR8 | 4.5 / 3.9 | 17.6 / 17.5 | 39.7 / 40.8 | 492 / 500 | 40.9 / 42.1 | 44.2 / 43.9 | 24.1 / 24.2 |
+    | SPR16 | 3.8 / 3.2 | 15.9 / 15.4 | 58.5 / 63.9 | 219 / 227 | 58.8 / 62.6 | 62.9 / 65.5 | 32.0 / 33.4 |
+    | TIL4 | 7.8 / 7.5 | 17.9 / 17.9 | 35.0 / 36.1 | 321 / 324 | 39.0 / 40.1 | 37.4 / 36.3 | 36.3 / 37.3 |
+    | MAP4 | 6.8 / 6.4 | 19.2 / 18.4 | 60.3 / 62.3 | 99.0 / 102 | 66.9 / 68.8 | 126 / 126 | 117 / 117 |
+    | TIL8 | 4.2 / 3.6 | 12.8 / 12.4 | 49.4 / 51.2 | 179 / 184 | 53.4 / 55.3 | 87.5 / 88.5 | 90.5 / 91.5 |
+    | MAP8 | 16.0 / 16.8 | 31.8 / 31.8 | 54.8 / 57.0 | 152 / 155 | 74.8 / 77.8 | 88.0 / 88.5 | 99.8 / 101 |
+    | PCM8 | 3.7 / 3.0 | 16.8 / 16.5 | 58.2 / 66.6 | 304 / 315 | 58.2 / 63.9 | 60.1 / 66.0 | 22.2 / 24.0 |
+    | PCM16 | 3.8 / 3.2 | 16.9 / 16.6 | 57.7 / 65.4 | 262 / 271 | 57.8 / 63.1 | 59.6 / 62.5 | 57.5 / 61.3 |
+    | MESH | 4.4 / 3.8 | 16.9 / 15.8 | 61.2 / 64.1 | 95.2 / 98.8 | 61.7 / 64.5 | 84.7 / 86.5 | 56.2 / 58.0 |
+    | MTEX | 3.7 / 3.1 | 16.8 / 16.5 | 58.6 / 66.5 | 128 / 132 | 58.7 / 63.9 | 60.7 / 64.0 | 25.3 / 26.7 |
+    | ABIN | 3.7 / 3.0 | 9.7 / 9.5 | 47.6 / 52.8 | 198 / 205 | 52.2 / 56.3 | 68.8 / 71.6 | 72.1 / 75.1 |
+
+    Into VDP2 VRAM, cycles per byte of the file, emulator / console:
+
+    | file | copy | rle | lz77 | huffman | prs | lz4 | lzsa2 |
+    |---|---|---|---|---|---|---|---|
+    | SPR4 | 3.8 / 4.0 | 18.1 / 18.4 | 43.8 / 45.2 | 166 / 171 | 48.9 / 50.4 | 71.1 / 73.1 | 84.4 / 86.0 |
+    | SPR8 | 2.9 / 3.1 | 17.4 / 17.5 | 34.2 / 35.2 | 491 / 500 | 35.5 / 36.5 | 36.0 / 37.1 | 19.4 / 19.4 |
+    | SPR16 | 2.3 / 2.3 | 15.2 / 15.2 | 47.9 / 49.8 | 219 / 227 | 48.2 / 50.1 | 52.1 / 53.9 | 27.3 / 27.3 |
+    | TIL4 | 6.2 / 6.8 | 16.9 / 17.6 | 31.8 / 32.8 | 321 / 324 | 35.8 / 36.8 | 30.8 / 31.9 | 30.5 / 31.3 |
+    | MAP4 | 5.2 / 5.8 | 17.8 / 18.3 | 52.4 / 54.1 | 99.1 / 102 | 58.2 / 59.9 | 105 / 107 | 101 / 103 |
+    | TIL8 | 2.7 / 2.8 | 11.7 / 11.8 | 42.0 / 43.3 | 179 / 184 | 45.6 / 47.0 | 72.0 / 73.9 | 77.1 / 78.7 |
+    | MAP8 | 14.5 / 16.3 | 29.8 / 31.8 | 49.5 / 52.3 | 152 / 155 | 68.0 / 71.0 | 75.8 / 78.8 | 91.8 / 93.8 |
+    | PCM8 | 2.2 / 2.2 | 16.6 / 16.5 | 47.2 / 49.2 | 304 / 315 | 47.3 / 49.2 | 49.8 / 51.7 | 18.9 / 18.9 |
+    | PCM16 | 2.3 / 2.3 | 16.6 / 16.6 | 46.8 / 48.7 | 262 / 271 | 47.0 / 49.0 | 49.4 / 51.2 | 48.3 / 48.5 |
+    | MESH | 2.8 / 3.0 | 14.9 / 15.0 | 50.9 / 52.7 | 95.2 / 98.8 | 51.3 / 53.2 | 70.2 / 72.2 | 48.2 / 48.7 |
+    | MTEX | 2.2 / 2.2 | 16.6 / 16.5 | 47.6 / 49.5 | 128 / 132 | 47.7 / 49.6 | 50.3 / 52.2 | 21.5 / 21.5 |
+    | ABIN | 2.2 / 2.2 | 8.7 / 8.7 | 39.9 / 41.2 | 198 / 205 | 44.0 / 45.3 | 56.5 / 58.3 | 60.9 / 61.9 |
+
+    The reads, ms (the median of 7), the emulator's 2x drive / the SAROO (a stream's sectors: its bytes over 2,048, rounded up):
+
+    | file | copy | rle | lz77 | huffman | prs | lz4 | lzsa2 |
+    |---|---|---|---|---|---|---|---|
+    | SPR4 | 9.9 / 0.3 | 11.4 / 0.3 | 11.5 / 0.2 | 10.7 / 0.2 | 14.1 / 0.2 | 10.7 / 0.2 | 10.3 / 0.2 |
+    | SPR8 | 9.6 / 0.4 | 10.4 / 0.4 | 9.5 / 0.3 | 9.2 / 0.5 | 8.7 / 0.3 | 9.1 / 0.3 | 13.0 / 0.3 |
+    | SPR16 | 18.6 / 2.0 | 19.4 / 1.8 | 13.7 / 0.3 | 17.7 / 1.4 | 14.1 / 0.3 | 11.0 / 0.3 | 9.5 / 0.2 |
+    | TIL4 | 12.2 / 0.2 | 12.2 / 0.2 | 12.2 / 0.2 | 12.2 / 0.2 | 8.8 / 0.2 | 12.2 / 0.2 | 12.2 / 0.2 |
+    | MAP4 | 11.0 / 0.2 | 12.2 / 0.2 | 12.2 / 0.2 | 11.8 / 0.2 | 11.0 / 0.2 | 11.5 / 0.2 | 11.1 / 0.2 |
+    | TIL8 | 10.7 / 0.5 | 9.1 / 0.4 | 14.9 / 0.3 | 13.3 / 0.3 | 14.1 / 0.3 | 12.9 / 0.3 | 11.0 / 0.3 |
+    | MAP8 | 12.2 / 0.2 | 12.6 / 0.2 | 12.9 / 0.2 | 12.5 / 0.2 | 12.2 / 0.2 | 12.6 / 0.2 | 12.6 / 0.2 |
+    | PCM8 | 274.8 / 38.6 | 271.4 / 38.6 | 11.9 / 4.1 | 237.3 / 34.2 | 10.1 / 1.0 | 15.3 / 0.5 | 15.3 / 0.4 |
+    | PCM16 | 23.2 / 2.1 | 25.5 / 2.1 | 12.2 / 0.2 | 17.4 / 1.7 | 9.9 / 0.2 | 10.3 / 0.2 | 9.5 / 0.2 |
+    | MESH | 14.5 / 0.4 | 9.9 / 0.3 | 9.5 / 0.2 | 14.1 / 0.2 | 11.0 / 0.2 | 14.1 / 0.2 | 13.3 / 0.2 |
+    | MTEX | 57.6 / 11.0 | 65.9 / 10.1 | 13.7 / 4.0 | 27.2 / 6.4 | 14.1 / 0.3 | 13.3 / 0.2 | 9.1 / 0.2 |
+    | ABIN | 296.1 / 41.9 | 147.5 / 21.3 | 119.7 / 18.3 | 166.5 / 24.6 | 113.1 / 17.1 | 113.5 / 17.6 | 95.6 / 15.9 |
+
+    Of the 252 unpack figures the console is within 5% of the native on 199 and within 10% on 233. The LZ decoders:
+    into high work RAM the console is 0 to 8.6% slower (LZSA2 on PCM16 the 8.6%), into VDP1 VRAM up to 14.4% slower
+    (LZ77 on PCM8, MTEX and PCM16: the long matches read back from VRAM, #117) and 3% faster at most, into VDP2 VRAM
+    0 to 5.7% slower; Huffman 1 to 4% slower on every file and destination; RLE within 2% but on the tiny files. The
+    copies (memcpy, the source not in the cache) are where the two differ most: into high work RAM the console is 8 to
+    14% slower (2.2 against 2.02 on the big files, 16.3 against 14.25 on MAP8's 32 bytes) where the control, whose 2 KB
+    source is in the cache, agrees within 0.6%, so the gap is in the uncached reads (`//?`, evidence for #116 and #117,
+    not posted); into VDP1 VRAM the console is 12 to 19% faster on every file of 512 bytes or more (3.0 against 3.69 on
+    A.BIN, 0.2.0's finding, on PCM8, MTEX, PCM16 and SPR16 too), into VDP2 VRAM within 2% on the files over 4 KB and up
+    to 12% slower on the tiny ones.
   - **Reps and spread** (the slowest rep less the fastest, over the median): on the emulator, of the 252 unpack
     figures 231 spread 1% or less and 241 under 5%; the 11 others are a single slow rep, on files of 140 bytes or
     less but one (PCM16's copy to VDP1, 12.8%; `//?` why, interrupts are masked). The reads spread more on small
     files (up to 74%): a read waits for its sector to come round. On the console single reads of tiny files were
     sometimes very slow (MAP8's LZSA2 stream once ~29 ms for a 0.2 ms read, a 14,375% spread; MAP4's LZ77 2,655%):
     the medians aren't moved, and the trace disc's run (below) didn't show them, so they are the SAROO's, now and
-    then, not the file's.
+    then, not the file's. **0.2.1's run** (30-11-2026): of the console's 252 unpack figures 218 spread 1% or less, 243
+    2% or less and 251 5% or less (the one over: MAP4's RLE into VDP2 VRAM, 13.7%, a single rep; `//?` read off the
+    photo with doubt). The reads: 70 of 84 within 5%; MTEX's four big streams over 30% (copy 33.8%, Huffman 57.6%,
+    LZ77 92.1%, RLE 97.8%, `//?` the digits read with doubt, the tens are clear), and three one-sector streams with
+    one read of 3 to 13 ms against their 0.2 ms median: MAP8's copy (1,561%), MAP4's LZ77 (2,651%) and MAP8's LZSA2
+    (6,204%). MAP4's LZ77 and MAP8's LZSA2 were 0.2.0's two as well, so the slow read belongs to the stream and not to
+    chance (`//?`: the SAROO fetching the next block of the image from its SD, probably; not measured, and the SAROO's
+    in any case). Of a piece: PCM8's and MTEX's LZ77 streams, one sector each, read in 4.0 and 4.1 ms every rep
+    (spreads 0.3% and 92%) where every other one-sector stream reads in 0.2 to 0.5 ms.
   - **Why LZSA2 still, on the console's CPU figures**: of the two decoders bounded by the output's size (the only
     ones that refuse a damaged stream instead of writing past the output, #34's flipped byte), LZSA2's stream is
     smaller than LZ4's on 10 of the 12 files (A.BIN 27,826 bytes against LZ4's 31,769, 12% less; the corpus 13% less),
@@ -3732,6 +3822,17 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     (`sdk/janus/libbcl/fs_pack.h`, #34's API, 91b38c5). LZ77 and PRS unpack fastest but aren't bounded, and PRS
     has no written licence for an MIT SDK; RLE's load is behind every LZ's on A.BIN (175 ms, emulator) and beats
     the copy's on only two files more (TIL8, MESH); Huffman loads slower than the copy on every file.
+  - **The decision after the console's 0.2.1 run (30-11-2026): LZSA2 stays, `FS_PACK_FORMAT` unchanged.** The console's
+    CPU figures are 0.2.0's again: on A.BIN LZSA2 unpacks at 20.7 cycles a byte into high work RAM against LZ4's 15.3
+    (35% slower), 75.1 against 71.6 into VDP1 VRAM, 61.9 against 58.3 into VDP2 VRAM; over the corpus (each file's
+    median, weighed by its bytes) the two are even into high work RAM (12.70 against 12.26) and LZSA2 well ahead into
+    VRAM (48.8 against 68.4 into VDP1, 39.8 against 54.9 into VDP2: PCM8's and MTEX's long matches), with 13% less
+    disc. What would switch the line to LZ4 is #324's measurement alone: the same disc on the console's own drive
+    loading A.BIN faster as LZ4. The break-even is ~121 cycles a stream byte; a 2x drive's nominal rate is 87 and the
+    SAROO's ~13 (A.BIN as it is in 41.9 ms), so on the SAROO no LZ pays on A.BIN (the copy loads in 49 ms with its
+    memcpy, LZ4 in 68, LZSA2 in 84) and every LZ pays on the four compressible files (SPR16, PCM8, PCM16, MTEX; LZSA2
+    loads fastest on three, 0.7 ms behind LZ77 and PRS on PCM16); the one-sector files cost 0.2 ms either way. A load
+    during play, where the CPU time is the cost, is LZ4's case whatever the drive.
   - **Into VRAM an LZ decoder is 3.8 to 6 times slower than into high work RAM** (the console 3.6 to 4.7 times on
     A.BIN's VDP1 column): its back references read what it wrote, and a VRAM read costs 40 to 46 cycles (#117).
     So an LZ file meant for VRAM is better unpacked to high work RAM and copied (by the CPU or the SCU's DMA),
@@ -3746,7 +3847,9 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     was wrong (below the console on VDP1 VRAM, above it on the other two), and the native's write model is right
     with three instructions between two stores. #325 asks about one or two, which this doesn't tell. Since 0.2.1 the
     control checks against the console's figures within #34's 1%: the native passes (0.2.1: 6.12, 12.21 and 6.24,
-    0.58%, 0.37% and 0.37% off).
+    0.58%, 0.37% and 0.37% off). The console's own run of 0.2.1 (30-11-2026) gives 6.16, 12.17 and 6.22, 0.00%,
+    0.08% and 0.00% off its reference: the figures hold from one run and disc to the next (0.2.0's 29-11, 0.2.1's
+    30-11).
   - **The display on, the trace disc** (`P-34 trace 6693c028` on the console): the same outputs and controls;
     memcpy to high work RAM 6.15 and VDP1 12.18 (the display doesn't touch them), to VDP2 VRAM 28.16 with the
     display on against the native's 29.53. Into VDP2 VRAM with the display on the LZ decoders agree within ~3%,
@@ -3783,10 +3886,19 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     for this case: the native's black). 0.2.0 against 0.1.0 on the native: the sizes, statuses, flipped byte and
     failures the same, the unpack medians 245 of 252 within 1% (at most 1.75%), the reads 1% on average (up to
     47.6% on a small file): not the same record, as the code moved and the 3 s move every read on the disc's turn.
-    0.2.1 (the console's memcpy reference, the 40 columns) is `Q-34 compress 3d69dead` on the SAROO's SD.
+    0.2.1 (the console's memcpy reference, the 40 columns) was `Q-34 compress 3d69dead` on the SAROO's SD until the SD
+    was cleaned after the 29-11 hang. **The console ran 0.2.1 on 30-11-2026** as `R-34 compress af55f4f0`, built from
+    c80a1d8 (the 30-11 merge): its ISO differs from Q-34's in 486 bytes, all in sectors 16 and 20 to 22 (the dates,
+    which satdisc takes from the build's clock, and #315's year byte); the program and the 84 corpus files are byte for
+    byte the same. `files 12 failures 0`; the memcpy control 6.16, 12.17 and 6.22 against its own reference (0.00%,
+    0.08%, 0.00%, `ok`); the flipped byte LZ4 1 (the CRC), LZSA2 2 (refused); all 13 pages photographed (SPR8 included
+    this time), every status `00`. A.BIN's column is 0.2.0's to the tenth (PRS into VDP1 VRAM 56.3 against 56.2 read
+    in 0.2.0: one tenth, a reading off a photo), Huffman's 205 now printed whole. The bars, then black with the SAROO's
+    light blinking, then the pages, as 0.2.0; the black wasn't timed (`//?`). The photos are beside the disc in
+    `build/console-1130/34/photos` (outside the repo).
   - Not measured: the load time on a real drive (#324); macOS; the slave SH-2 or the SCU's DMA beside the unpack;
     LZSA2 and LZ4 with other settings (LZSA's favour-speed flag, LZ4's levels); files over 88 KB; ZX0 (LZSA2 was
-    taken for the "LZSA2 or ZX0" slot); where the console's third minute goes.
+    taken for the "LZSA2 or ZX0" slot); where the console's third minute goes (0.2.1's run wasn't timed either).
 - **A `COMPRESSED` file on the disc is a 16-byte header and the stream, and `fs_load` loads only those** (29-11-2026,
   #34's API). `saturn_add_disc(... COMPRESSED <file>...)` runs `satpack file`, which writes libbcl's `fs_pack.h`
   header and then the stream as `satpack lzsa2` writes it alone; `fs_load(path, destination, destination_size,
