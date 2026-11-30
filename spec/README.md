@@ -1,9 +1,9 @@
 <!--
 	Name:         README.md
 	Description:  What spec/ is: the clean room's output for SGL and SBL (#22), and how it is made and read
-	Version:      0.1.0
+	Version:      0.2.0
 	Created:      28-11-2026
-	Modified:     28-11-2026
+	Modified:     30-11-2026
 	Author:       Sebastian Toyos
 -->
 # spec/: SGL and SBL, as behavior
@@ -79,6 +79,13 @@ Sega's original headers was not checked: the original headers were not read.
 - `sgl/records/<function>.txt`: measured pairs too many for a section, one line each, what went in and
   what came out in hex, for a function whose exact rule is not reached (#256: `slInversMatrix`,
   `slLookAt`). They are the reference an implementation is checked against.
+  - The 14 scroll functions of #270 (the maps, pages and bit maps) have an exact rule in their
+    sections, and their files hold the rest of the run each section starts: one line per step, its
+    calls with every argument as a value, then `->` and the VDP2 registers that differ from the
+    base state. A step is one or more calls, or a write to `VDP2_RAMCTL`, SGL's copy of RAMCTL, and
+    the lines are in the order the program ran them: each one starts from what the ones before it
+    left, the section's lines first (a bit a call doesn't clear carries over). `scroll_mixed.txt` is
+    one more run, of the 14 functions one after another, from the base state.
 
 ## How it is made
 
@@ -116,8 +123,8 @@ and a measurement taken only on the native says so.
 
 ## Where it stands (28-11-2026)
 
-- **118 of the 188 functions are measured**; 39 of those have a sentence checked against their
-  record (the matrix functions, the scroll positions and scales, DMA, the polygons, perspective,
+- **118 of the 188 functions are measured**; 53 of those have a sentence checked against their
+  record (the 14 scroll functions of #270, the matrix functions, the scroll positions and scales, DMA, the polygons, perspective,
   window, the display off, and the light, depth, flat color, Z display level and sprite command
   on a quad that uses them), the others have the records alone.
 - **Round 2 (#250)** is in 81 sections: one call per frame in one program, each argument changed
@@ -128,6 +135,15 @@ and a measurement taken only on the native says so.
   For every function that changes VDP2's registers it came out the same: SGL writes its copy of
   the registers to VDP2 in the transfer after V-blank-in, about 150 to 170 master cycles after the
   V-blank-in interrupt, and never during the call.
+- **The scroll functions that take an address or a buffer (#270)**: the 14 whose records passed the
+  probe's own buffers now have each call with every argument as a value, the address changed one bit
+  at a time (and `sl16MapRA` and `sl16MapRB`'s 16 bytes one bit at a time), every page size and
+  plane size, and a rule that gives every register it names in every line, in the sweep's order and
+  in reverse, and every VDP2 register in the mixed run. The issue's title says 13; its list has 14
+  names, and all 14 needed it. These runs are on the native of commit 64dd70a; the control is the
+  same binary with the calls off, and one old record (`slPageNbg3`'s) gave the same words again.
+  The published text alone, parsed and replayed from the base state, gives the registers of all 5928
+  lines; with one argument bit broken in each of the 17 runs, every run reports it.
 - **70 are open (`//?`)**: the 51 SBL functions (GFS, CDC, CPK, SND, SYS), which need disc files, CD
   audio, a movie or the sound driver in the probe (#251); and 19 SGL functions whose effect is
   outside VDP2's registers, the VDP1 list and the probe's text, or needs a state the probe doesn't
