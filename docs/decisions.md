@@ -3328,6 +3328,33 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   (play or pause, stop, development, full screen) floats over it and hides two seconds after the pointer stops.
   Whole-multiple scaling is an option, not the default, since it leaves a border; "Stretch to fill" covers a wide
   screen in full screen. None of it touches the frame hash (Virtua Fighter 2's 1,200 frames equal the headless's).
+- **The save state is every chip's members, walked one way for saving and loading** (#264). Each chip has a
+  `serialize(StateIo&)` (`<chip>_state.cpp`) that names every data member of its class: the ones that change while
+  the machine runs are walked, the rest (wiring, configuration, caches, diagnostics) are named in a comment with the
+  reason, so a member added later is a decision and not a silent gap. The list came from the class definitions
+  themselves (a script over the headers), not from memory. `StateIo::io` takes only trivially copyable values and
+  refuses a pointer at compile time; the caches are built again after a load (the bus's page table, the SH-2s'
+  fetch shortcut). The state is taken between frames only, on the core thread. Its header names the version, the
+  disc's product number and the BIOS's hash, so a state of another disc or BIOS is refused; a failed load puts the
+  machine back as it was. The bytes are the host's (all three platforms are little-endian). The measure is
+  `emu/tests/compare/save_state.py`: the run saved at frame N and the run loaded from that state give the same frame
+  hashes past N and the same whole state at the end, with the uninterrupted run twice as the control.
+- **The player's files live in SDL_GetPrefPath's folder** (#264): `settings.ini` (a global section, a section per
+  game by product number whose keys override the global ones, hand-editable), `logs/saturn.log` with the run before
+  kept as `saturn.previous.log` (std::cerr, std::clog and SDL's log, line by line with the time), `states/<product>/`
+  and `backup/<product or shared>.internal.bkr` and `.cart.bkr`. A pad's mapping is keyed by its SDL GUID in the
+  global section: it follows the pad, not the game. The region is the SMPC's area code: the BIOS header's as before,
+  the disc's (only J, U and E: `mapRegions` and the SMPC's table disagree on 'A'), or forced.
+- **The known BIOSes are the dumps in htmlsaturn's `bios/`** (#264): their FNV-1a 32 hashes, measured on
+  29-11-2026, name a BIOS the emulator was measured with; any other file with the dump's "BTR" header at 800H is
+  accepted as a Saturn BIOS and said to be unmeasured; anything else is refused.
+- **Settings is a page of the whole window, not a tab of the guide** (#264, Sebas 29-11-2026: "hacelo pantalla
+  full completa, para bios, controles, expansion, directorios de trabajo"). It follows local/ui.pen's "Settings ·
+  Video" and "Settings · Controllers": a 280-point side bar of sections with the Global / game switch, and groups of
+  rows. The guide's Settings and Controllers tabs open it on a section; a running game stays paused under the guide
+  while it is open, and B or Esc goes back. The cartridge (Expansion) is a setting per game too: the disc is
+  mounted first, so the window puts the game's cartridge in the slot again before the first frame
+  (`machine::chooseCartridge`), the same path `--cart` takes.
 
 ## Hardware on the bench
 
