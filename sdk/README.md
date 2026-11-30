@@ -920,6 +920,16 @@ py sdk/tests/cc_ratio/cc_ratio.py build/sdk/tests/cc_ratio/cc_ratio.cue
 py sdk/tests/cc_ratio/cc_ratio.py build/sdk/tests/cc_ratio/cc_ratio_control.cue --control
 ```
 
+The pattern names are in VRAM-A0 and A1 only. The VDP2 reads them from two banks at most, one of A0 and B0 and one
+of A1 and B1 (ST-058-R2 p. 33, Figure 3.3); version 0.1 used all four, and the console lost NBG0's and NBG1's.
+`cc_ratio_swapped` breaks that rule on purpose, with NBG0 and NBG1 in VRAM-B and NBG2 and NBG3 in VRAM-A, to see on
+the console which screens lose their pattern names. It is no measurement of the ratio. On the native, which doesn't
+have the rule, it passes the same check as `cc_ratio`:
+
+```
+py sdk/tests/cc_ratio/cc_ratio.py build/sdk/tests/cc_ratio/cc_ratio_swapped.cue
+```
+
 ### Each SH-2's cache, and what the other CPU writes
 
 An SH-2's cache doesn't see what the other CPU writes (SH7604 hardware manual p.219), so a CPU that reads what the
