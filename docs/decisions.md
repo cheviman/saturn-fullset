@@ -3440,6 +3440,19 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     as that source's format does (0 files, 8,056 blocks free), not by the SAROO's delete. Sebas says the pad
     files of the run before and, on purpose, the Daytona and Rally saves the memory manager had shown there were
     theirs to delete: their absence is not damage. //? There is no copy from before the runs.
+  - **The console run with the BIOS's own library is still pending, and the disc for it is built** (30-11-2026).
+    `R-35 save 22b09adb`: `sdk/tests/save` from c80a1d8, SHA-256 of the ISO
+    `22b09adb1bba851497c4850a2f8bef54389242ab627f08155b94ff37bd4bb9ea`, 165,888 bytes; `save.py` passes its 20 cases
+    with it on the native (Windows, the round's emulator at c80a1d8). The bench has a SAROO and no CD burner (#324),
+    and the SAROO's configuration (tpunix/SAROO, `doc/saroocfg.txt`, read 30-11-2026) has no option that leaves the
+    BIOS's library in: its options are the menu language, debug flags, the MCU's auto-update, the play, pend and
+    sector delays, the 1M and 4M expansion cards, memory pokes, multi-disc and categories; nothing names a save,
+    the backup memory or `SS_SAVE`/`SS_MEMS`. So on this bench no run reaches the BIOS's library or its memory
+    manager, and #35 stays open for that run: a CD-R on the console's own drive (swap trick or modchip) with the
+    SAROO out of the slot, and a backup cartridge for the manager's copy. Without X the run leaves `SAVE_B` alone
+    (3,000 bytes: 53 blocks of 64 in the internal memory, 6 of 512 in a 4 Mbit cartridge), which is what the
+    manager must list, copy and delete; the issue has the step list. //? Whether the SAROO's menu, booting a real
+    CD from the drive, keeps its library in is not in its documentation.
 
 - **`saturn` is one application in layers** (#261; Sebas, 28-11-2026: an end-user front, a development front and a
   recompilation front, "or the same one, scalable"). The user layer (window, video, audio, input, disc and BIOS) is

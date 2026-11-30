@@ -1400,7 +1400,9 @@ checks with a `SAVE_B` that has another comment. The screen says in fixed rows w
 the end, checked with more lines than it shows. **Do not hold X on a SAROO**: its own library, not the BIOS's,
 answers there, and files as large as the pad files were on 29-11-2026 can damage its cartridge memory
 (`docs/decisions.md`). With X the program asks first whether the library counts with a file's size and doesn't fill
-the memory if it doesn't; that refusal has not been run on a SAROO.
+the memory if it doesn't; that refusal has not been run on a SAROO. The disc has not yet run on a console with
+the BIOS's own library: `R-35 save 22b09adb` (built from c80a1d8) waits for a CD-R on the console's drive with
+the SAROO out of the slot (#35; #324 has the burner).
 
 ```
 python3 sdk/tests/save.py build/sdk
