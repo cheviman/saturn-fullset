@@ -3597,6 +3597,51 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   2700 (its intro movie) and Street Fighter Alpha at 900 (the Capcom logo) are the same animation shifted. With
   `--frame-hashes`, all 280 and 12 changed frames of those two runs are frames of the base's run within three frames
   of their place, and the last one is the base's previous frame.
+- **libmic3d's split twins hung on a notification the native lost, and the console doesn't: a 0 clears one of
+  FTCSR's flags only after it was read as 1** (30-11-2026, #327). What `split.py` called a difference was a twin that
+  had stopped: its VDP1 VRAM is the same at frames 740, 900 and 1200. The discs it found are those that turn the
+  scene for 68 frames before holding it (`mic3d_f2`, `mic3d_fov0` to `2`); the others hold frame 0 or 18, before the
+  hang. The traces put the two SH-2 waiting for each other from frame 710 of `mic3d_fov0_split`: the master in
+  `__slave_job_wait`'s `cpu_dual_notification_wait`, the slave in its own polling loop.
+  - **The cause**, found with a probe in the emulator at 5ebffd2 that reports each 0 that clears a flag never read as
+    1. `mic3d_fov0_split`, `1` and `2` each have one, the same: the master at cycle 319,741,072, in
+    `cpu_frt.c`'s `_frt_ovi_handler` (the write at 0x06005E16), and `mic3d_f2_split`, which passes, has none.
+    The handler clears OVF with `ftcsr &= ~0x02`: it read 0x0E (at 0x06005E10), the slave's notification
+    set ICF before the write three instructions later, and the write of 0x0C cleared it too. The SH7604 hardware manual
+    says ICF (likewise OCFA, OCFB and OVF, 11.2.5, pp. 300-301) is cleared only after a read while set to 1 is followed
+    by a 0 write; the console keeps that ICF. `cpu_perf` turns the overflow interrupt on, about every 20 ms
+    on each CPU, so which frame's notification falls there moves with the layout and with anything that moves
+    the emulator's timing (#227).
+  - **So it is the emulator, not libmic3d**: neither `render.c` nor `slave.c` changes, and the handler is right as
+    it is. The native now keeps which of FTCSR's flags were read while they were 1 (`frt.flagsRead`), as it does with
+    RTCSR's CMF (#229), and a 0 clears only those. The save state keeps it (version 4). //? A flag raised again while
+    it is still 1 and already read can still be cleared by the next 0; the manual doesn't say what the chip does.
+    The other modules' flags have the same rule and the native doesn't follow it: #360.
+  - **What the job system (#49) changes**: only when the notifications come. The master still waits on ICF
+    (`cpu_job.c`'s `_idle`), so a notification lost the same way stops it even though the slave's count of jobs done is
+    in memory; `split.py` passing on it says nothing. `cpu_job.c` gets no workaround, since the console doesn't need
+    one.
+  - **Measured** on Windows (MSVC, BIOS 1.01a (U)). The test `sh2_ftcsr` is the manual's rule case by case, the
+    notification between the read and the write among them: it fails 6 of its 13 cases with any 0 clearing (the
+    control), and ctest passes 38 of 38. `split.py`, on one emulator build at 5ebffd2 with and without the rule:
+    5ebffd2 28 of 31 without (`mic3d_fov0`, `1` and `2` at 0x00080, 0x00081 and 0x00086, as the issue says) and 31
+    of 31 with it; 15c1f4b 30 of 31 without (`mic3d_f2` at 0x00083, as the issue says) and 31 of 31 with it; 657bf2c
+    21 of 21 both ways, its tree having the ten discs of #143 and #145 less. With the layout moved on purpose (a
+    function of 8, 36, 96, 256, 1036, 2060 or 4100 bytes before libmic3d's slave code, and none), `mic3d_f2` and
+    `mic3d_fov0` to `2` at 5ebffd2: without the rule 17 of the 32 pairs differ, a different set from one layout to another and all four at 2060, and
+    they are exactly the 17 with a write in the window; with it all 32 are the same, with the same 17 writes there. The
+    padding counts only if `nm` shows the hand-off's functions moved: a first version, which the linker dropped,
+    moved nothing and gave the same result for every size. On this tree, merged with c80a1d8, `split.py` passes, and
+    the four pairs are the same at five layouts (0, 36, 256, 1036 and 4100) with the rule and without it: no write
+    falls in the window there, so that control tells nothing apart. `save_state.py` on `mic3d_fov0_split` and
+    Virtua Fighter 2, saved at frame 700: the next 200 frames and the whole state at 900 are the same. Nothing
+    of the SDK changes, so the fix needs no new console run of `mic3d_dual` or its control.
+  - **Daytona USA stopped the same way.** Three games ran 2400 frames on two builds that differ only in the rule:
+    Virtua Fighter 2 and Virtua Cop give the same frames, and Daytona's last 17 differ. Without the rule its demo
+    stops at frame 2382 and the picture never moves again (to frame 2700): the master is at 0x0600C11A in 196 of the
+    211 frames from 2390 on and the slave at 0x06034F34 in 210. With it the demo goes on to "PRESS START BUTTON".
+    //? Which of the game's notifications was lost wasn't looked for. The other seven games of the ten, Linux and macOS
+    not run: a game that clears a flag without reading it now finds it still set, as on the console.
 - **A game's sound is QOA, decoded on an SH-2; Vorbis, FLAC and the 68000 are measured out** (30-11-2026, #50).
   `sdk/tests/audio_codecs.py` runs each candidate at each lowered setting on one SH-2, with nothing else running, and
   checks its samples by a hash of them all against the host's decoder, and QOA's against the reference decoder too.
