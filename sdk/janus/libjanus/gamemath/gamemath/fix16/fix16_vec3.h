@@ -317,11 +317,25 @@ extern void fix16_vec3_normalize_end(fix16_vec3_t *v0);
 /// @returns The value.
 extern fix16_t fix16_vec3_dot(const fix16_vec3_t *v0, const fix16_vec3_t *v1);
 
-/// @brief Not yet documented.
+/// @brief The cross product v0 x v1, each component the exact one rounded to the nearest step, for any two
+/// vectors fix16 holds (#338).
 ///
-/// @param      v0     Not yet documented.
-/// @param      v1     Not yet documented.
-/// @param[out] result Not yet documented.
+/// @details Each component, (v0.y * v1.z - v0.z * v1.y) for x and so on, is worked out exactly in 64 bits and
+/// rounded once to the nearest step, a half step away from zero, so it is within half a step of the exact value
+/// and v1 x v0 is -(v0 x v1) to the step. A component that rounds past fix16, under -32768.0 or over 32767.99998,
+/// is fix16's most negative or largest value, with its sign; it does not wrap. Any two vectors fix16 holds are
+/// taken, up to components of +-32768.0: the 64-bit products never overflow. For example, (1.5, 0, 0) x
+/// (0, 2.25, 0) is (0, 0, 3.375) exactly, and (200, 0, 0) x (0, 200, 0) is (0, 0, 32767.99998), the largest,
+/// where its 40000.0 does not fit.
+///
+/// The cost is six dmuls.l and each component's 64-bit subtraction, rounding and range check: 132 cycles a call
+/// on the native emulator, against 68 for libyaul's fix16_mul(a, d) - fix16_mul(b, c), whose products cut down
+/// to the step left a component up to a step off and which wrapped one past fix16 (fix16_vec3_cross.py,
+/// 30-11-2026; not measured on the console).
+///
+/// @param      v0     The first vector.
+/// @param      v1     The second vector.
+/// @param[out] result v0 x v1. It must not be v0 or v1: they are read while it is written.
 extern void fix16_vec3_cross(const fix16_vec3_t * const __restrict v0,
   const fix16_vec3_t * const __restrict v1, fix16_vec3_t * __restrict result);
 

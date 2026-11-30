@@ -371,6 +371,18 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/fix16_mat33_cxx.py build/sdk
    ```
 
+   gamemath's cross product test (#338), [`tests/fix16_vec3_cross`](tests/fix16_vec3_cross): `fix16_vec3_cross`
+   on 34 pairs of vectors, from whole steps through parts of a step, half-step ties of both signs and the look-at's
+   two crosses, to the edges of fix16 (32767.99998 and -32768.0, a half step past each) and past them up to
+   components of +-32768, printed through `--sci-out`. `fix16_vec3_cross.py` checks every component against the
+   exact one worked out in integers, rounded to the nearest step (a half step away from zero) and saturated at
+   fix16's ends, and v1 x v0 against -(v0 x v1). The control, libyaul's code on the same disc, must pass the 8 pairs
+   of whole steps and fails 19 of the 34. It prints the cycles a call takes, the SDK's against the control's:
+
+   ```
+   py sdk/tests/fix16_vec3_cross.py build/sdk
+   ```
+
    gamemath's square root test (#301), [`tests/fix16_sqrt`](tests/fix16_sqrt): `fix16_sqrt` of 22 named values
    (0, one to three steps, around 2^30 raw where libyaul's loop began to lose the remainder's top bit, 30000.0,
    181.0 squared and the step under it, 0x7FFFFFFF, and three negative values, read as unsigned) and of 64 values

@@ -3286,6 +3286,23 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   the halves the vector holds that scaled copy, and nothing may use the DIVU. The zero vector starts no division
   and stays zero; any other leaves the start with its largest component at 16.0 or more, so the end tells them apart
   by the vector alone.
+- **gamemath's cross product is exact, rounded once to the nearest step, and saturates at fix16's ends** (30-11-2026,
+  #338). `fix16_vec3_cross` takes each component as the exact 64-bit difference of two dmuls.l products (#303's
+  method for `fix16_vec3_cross_mag`, in units of 2^-32 and under 2^63), adds half a step (less one unit when it is
+  negative) and keeps bits 16-47 with xtrct. A half step goes away from zero, not up, so v1 x v0 is -(v0 x v1) to
+  the step. A component past fix16 is its largest or its most negative value, keeping its sign, as #136's lengths
+  saturate; libyaul's `fix16_mul(a, d) - fix16_mul(b, c)` cut each product down to its step, so a component was up
+  to a step off either way, and one past fix16 wrapped to the other sign. The result must not be an operand, as the
+  `__restrict` says: libyaul's code as GCC built it wrote `result->x` before reading `v0->x` and `v1->x`, so a shared
+  result never worked. The range check is an add and an unsigned compare: a `>> 15` of the high word was a libgcc
+  call (the SH-2 shifts only by 1, 2, 8 and 16). Measured on the native emulator (`sdk/tests/fix16_vec3_cross.py`,
+  34 pairs): every component exact; libyaul's code, compiled into the same disc as the control, passes the 8 pairs
+  of whole steps and misses 19 of the 34 (one step on the parts of a step and the ties, a wrap past fix16). The cost,
+  through a pointer, with an empty call's 16.4 cycles taken out: 132.4 cycles a call against libyaul's 68.2, every
+  pass the same either order (not measured on the console). The look-at's crosses change by up to a step, and on
+  the scene the mic3d discs draw that moves nothing: the README's 41 `mic3d.py` and 2 `gst_wait.py` commands pass
+  before and after, with VDP1 VRAM and the frame the same byte for byte on all of them (and on `dual.py`'s two, which
+  hang before and after on #346).
 - **janus.h compiles in C++20 as in C++17, and a test reads its headers' warnings with -Wsystem-headers**
   (30-11-2026, #339). `fix16_mat33_t`'s nine-value constructor initializes `row` with braces: `row({...})` was
   ill-formed in C++17 (GCC took it with "list-initializer for non-class type must not be parenthesized") and C++20's
