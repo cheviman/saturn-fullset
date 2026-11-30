@@ -1,0 +1,15 @@
+# -*- mode: makefile -*-
+
+LIB_SRCS:= \
+	frame.c \
+	shapes.c \
+	text.c \
+	sprite.c \
+	buttons.c \
+	sound.c
+
+INSTALL_HEADER_FILES:= \
+	./:game2d.h:./game2d/
+
+USER_FILES:= \
+	build/build.game2d.mk

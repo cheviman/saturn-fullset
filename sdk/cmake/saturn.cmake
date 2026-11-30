@@ -292,6 +292,12 @@ function(_saturn_program caller name)
 	if(_builtin_odd)
 		message(FATAL_ERROR "${caller}(${name}): BUILTIN_ASSETS takes pairs: <file> <symbol>")
 	endif()
+	# libgame2d stands on liblayer2d (#46), which a program that takes it needn't name; after it on the link line,
+	# where ld looks for what it leaves undefined.
+	if("game2d" IN_LIST arg_LIBRARIES)
+		list(REMOVE_ITEM arg_LIBRARIES layer2d)
+		list(APPEND arg_LIBRARIES layer2d)
+	endif()
 
 	set(_out "${CMAKE_CURRENT_BINARY_DIR}")
 	set(_bin "${_out}/${name}.bin")

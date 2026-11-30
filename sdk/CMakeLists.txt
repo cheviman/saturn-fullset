@@ -52,6 +52,12 @@ if(SATURN_BUILD_SAMPLES)
 	else()
 		message(STATUS "samples/stream not built: no m68k-elf toolchain (SATURN_M68K_TOOLCHAIN, sdk/toolchain/README.md)")
 	endif()
+	# libgame2d's sample (#46) plays a sound, so it needs the same toolchain.
+	if(_saturn_m68k_found)
+		add_subdirectory(samples/primitives)
+	else()
+		message(STATUS "samples/primitives not built: no m68k-elf toolchain")
+	endif()
 endif()
 
 # The tests that build a disc; the frame check of each is run with node and Python (sdk/README.md).
@@ -71,6 +77,13 @@ if(SATURN_BUILD_TESTS)
 	add_subdirectory(tests/text)
 	add_subdirectory(tests/cc_ratio)
 	add_subdirectory(tests/dispoff)
+	# libgame2d's (#46) play sounds, so they need the 68k toolchain, as its samples.
+	saturn_m68k_found(_saturn_m68k_found)
+	if(_saturn_m68k_found)
+		add_subdirectory(tests/game2d)
+	else()
+		message(STATUS "tests/game2d not built: no m68k-elf toolchain")
+	endif()
 endif()
 
 # The install, after the build: Janus for projects outside this repository (janus new, in tools/).

@@ -1,0 +1,234 @@
+/**
+ *    Name:         frame.c
+ *    Description:  libgame2d's frame (#46): initGame, endFrame, which closes the frame's list and changes the frame
+ *                  buffers, the background, the camera and the copies to VDP1 VRAM.
+ *    Version:      0.1.0
+ *    Created:      30-11-2026
+ *    Modified:     30-11-2026
+ *    Author:       Sebastian Toyos
+ *
+ *    The facts are from the VDP1 User's Manual (ST-013-R3) and the VDP2 User's Manual (ST-058-R2); each names its
+ *    page or section.
+ */
+
+#include <stddef.h>
+#include <string.h>
+
+#include <cpu/intc.h>
+#include <input.h>
+#include <vdp.h>
+
+#include "../liblayer2d/sprite_vram.h"
+
+#include "game2d-internal.h"
+
+// vdp1_sync_interval_set's variable mode with no cap (vdp_sync.c): the frame buffers change at the first VBLANK-IN
+// after the VDP1 finished the list, so a list longer than a field is shown late and whole. Janus's default, the
+// change at every field, would cut it.
+#define SYNC_INTERVAL		(-1)
+
+// That change erases the buffer to draw in next during the vertical blank (VBE, FCM and FCT 1, 4.2), which on NTSC
+// takes 58,812 dots of 320 x 224's 71,680 (Table 4.5, p. 50), 183 lines. What the blank doesn't reach is for the
+// list to cover with polygons before it draws anything else (p. 49), so the blank erases ERASE_LINES lines, under
+// those 183, and the list opens with a polygon over the rest. Its colour is 0000H, the word the VDP2 shows nothing
+// for.
+#define ERASE_LINES		176
+#define ERASE_COLOR		0x0000
+// Under everything: the largest depth, and the first command of the list at it.
+#define ERASE_DEPTH		UINT16_MAX
+
+// The SR's interrupt mask that lets none in (SH7604 Hardware Manual, 2.1.2: 0 to 15).
+#define INTERRUPTS_MASKED	15
+
+// The back screen's one-colour table, two of them taken in turn (clearBackground): the last words of VRAM-B1, past
+// dbgio's page and in the 16 KB plane_layer_config_t's default keeps off the planes. The second is the one Janus
+// starts with (vdp_init.c).
+#define BACK_TABLES		2
+#define BACK_BANK		3
+#define BACK_OFFSET		0x1FFFC
+#define BACK_WORD		2
+#define BACK_VRAM(table)	VDP2_VRAM_ADDR(BACK_BANK, BACK_OFFSET + ((table) * BACK_WORD))
+
+// The sprites' palettes: GAME_SPRITE_PALETTES_MAX of 256 colours, with RGB dots beside them.
+#define SPRITE_COLOURS		(GAME_SPRITE_PALETTES_MAX * GAME_SPRITE_PALETTE_SIZE)
+
+game2d_state_t __game2d;
+
+// The colour on the screen and the one clearBackground asked for.
+static Color _back_color;
+static Color _back_wanted;
+static uint8_t _back_table;
+
+// Writes the colour in the table that isn't on the screen; the registers that point to it are committed with the
+// frame, so a frame and its background change together.
+static void
+_back_set(Color color)
+{
+	const rgb1555_t word = { .raw = color };
+
+	_back_table = (_back_table + 1) % BACK_TABLES;
+	_back_color = color;
+	vdp2_scrn_back_color_set(BACK_VRAM(_back_table), word);
+}
+
+// Opens the frame's list: the preamble, and the polygon over the lines the blank didn't erase.
+static void
+_list_begin(void)
+{
+	draw_list_shape_t shape;
+
+	memset(&shape, 0, sizeof(shape));
+	shape.kind = DRAW_LIST_SHAPE_POLYGON;
+	shape.points[0].x = 0;
+	shape.points[0].y = ERASE_LINES;
+	shape.points[1].x = SCREEN_LAST_X;
+	shape.points[1].y = ERASE_LINES;
+	shape.points[2].x = SCREEN_LAST_X;
+	shape.points[2].y = SCREEN_LAST_Y;
+	shape.points[3].x = 0;
+	shape.points[3].y = SCREEN_LAST_Y;
+	shape.color = ERASE_COLOR;
+
+	draw_list_begin(NULL);
+	draw_list_shape_add(&shape, ERASE_DEPTH);
+}
+
+void
+initGame(void)
+{
+	static const sprite_format_request_t request = {
+		.priorities = 1,
+		.colours = SPRITE_COLOURS,
+		.ratios = 1,
+		.rgb = true
+	};
+	static const uint8_t priorities[] = { PRIORITY_SPRITES };
+
+	assert(!__game2d.ready && "initGame: called twice");
+
+	vdp2_tvmd_display_res_set(VDP2_TVMD_INTERLACE_NONE, VDP2_TVMD_HORZ_NORMAL_A, VDP2_TVMD_VERT_224);
+	vdp2_cram_mode_set(CRAM_MODE);
+	_back_wanted = COLOR_BLACK;
+	_back_set(_back_wanted);
+
+	// RGB dots beside palette ones (SPCTL SPCLMD 1, p. 207). vdp1_env_set writes SPCTL's sprite type too, so
+	// sprite_format_set goes after it (sprite_format.h).
+	vdp1_env_t env;
+
+	vdp1_env_default_init(&env);
+	env.color_mode = VDP1_ENV_COLOR_MODE_RGB_PALETTE;
+	env.erase_points[0].x = 0;
+	env.erase_points[0].y = 0;
+	env.erase_points[1].x = SCREEN_LAST_X;
+	env.erase_points[1].y = ERASE_LINES - 1;
+	vdp1_env_set(&env);
+	sprite_format_set(&__game2d.format, &request, priorities, NULL, 0, CRAM_SPRITES_FIRST);
+
+	const int cut = sprite_vram_init(SPRITE_VRAM_CHAR_BLOCK_DEFAULT);
+
+	assert((cut == 0) && "initGame: sprite_vram_init");
+	(void)cut;
+	draw_list_init();
+	input_init();
+
+	__game2d.ready = true;
+	__game2d_text_init();
+
+	vdp1_sync_interval_set(SYNC_INTERVAL);
+	vdp2_tvmd_display_set();
+	vdp2_sync();
+	vdp2_sync_wait();
+
+	_list_begin();
+}
+
+void
+endFrame(void)
+{
+	GAME2D_READY("endFrame");
+	assert(!__game2d.camera_on && "endFrame: beginCamera without endCamera");
+
+	if (__game2d.frame_end != NULL) {
+		__game2d.frame_end();
+	}
+
+	if (_back_wanted != _back_color) {
+		_back_set(_back_wanted);
+	}
+
+	draw_list_submit();
+
+	// The VDP1 draws from here (PTMR 1). Both chips' syncs are asked for once it is done, with no interrupt
+	// between them, so one VBLANK-IN changes the frame buffers and commits the VDP2's registers
+	// (_vblank_in_handler, vdp_sync.c). Asked for before, a list longer than a field would show the maps and the
+	// background a field ahead of the sprites. EDSR's CEF: the list's end was
+	// read in this drawing.
+	while (vdp1_transfer_status_get().cef == 0) {
+	}
+
+	const uint8_t mask = cpu_intc_mask_get();
+
+	cpu_intc_mask_set(INTERRUPTS_MASKED);
+	vdp2_sync();
+	vdp1_sync();
+	cpu_intc_mask_set(mask);
+
+	vdp1_sync_wait();
+
+	input_update();
+	__game2d.frame++;
+
+	_list_begin();
+}
+
+unsigned int
+getFrameCount(void)
+{
+	return __game2d.frame;
+}
+
+void
+clearBackground(Color color)
+{
+	GAME2D_READY("clearBackground");
+	__game2d_color_check(color);
+
+	// endFrame writes it, so the frame's last colour is the one that shows.
+	_back_wanted = color;
+}
+
+void
+beginCamera(Camera camera)
+{
+	assert(!__game2d.camera_on && "beginCamera: a camera is on already (endCamera first)");
+
+	__game2d.camera = camera;
+	__game2d.camera_on = true;
+}
+
+void
+endCamera(void)
+{
+	assert(__game2d.camera_on && "endCamera: beginCamera first");
+
+	__game2d.camera.x = 0;
+	__game2d.camera.y = 0;
+	__game2d.camera_on = false;
+}
+
+void
+__game2d_load(uint32_t dst, const void *src, uint32_t size)
+{
+	assert((((dst | (uintptr_t)src | size) % sizeof(uint32_t)) == 0) &&
+	    "game2d: a sheet or a font that isn't on 4 bytes, or whose size isn't a multiple of 4");
+
+	// By the CPU and not sprite_vram_load's queue: the VDP1 draws only while endFrame waits, so it is idle here and
+	// nothing waits for a VBLANK-IN, where the queue runs 64 KB a field at most. The copy is over when this returns,
+	// so the source is free.
+	volatile uint32_t * const to = (volatile uint32_t *)dst;
+	const uint32_t * const from = src;
+
+	for (uint32_t i = 0; i < size / sizeof(uint32_t); i++) {
+		to[i] = from[i];
+	}
+}

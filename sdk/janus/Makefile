@@ -6,6 +6,7 @@ PROJECTS:= \
 	libfiber \
 	libmenu \
 	liblayer2d \
+	libgame2d \
 	libsgl
 
 include env.mk
