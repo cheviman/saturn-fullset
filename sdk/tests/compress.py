@@ -4,15 +4,16 @@ Name:         compress.py
 Description:  The compression test (#34) on the native emulator: writes the corpus (satasset's outputs of the
               samples' CC0 assets and hello's A.BIN), compresses each file in every format with satpack, builds
               the disc, runs it and checks every output against its file, the flipped byte and the memcpy control
-              (the SH7604 manual's states and bus_timing's figures), and prints the table. --build-only leaves
-              the disc for a console.
-Version:      0.1.0
+              (against the console's run of the disc), and prints the table. --build-only leaves the disc for a
+              console; --trace builds the disc that keeps the display on and names each step on the screen.
+Version:      0.2.1
 Created:      29-11-2026
-Modified:     29-11-2026
+Modified:     29-11-2026 (0.2.0: --trace; 0.2.1: the memcpy control's reference is the console's figures)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #34): the reference is the file itself; the memcpy control's reference is the
-SH7604 manual's execution states and the bus timing's measurements (docs/decisions.md, #117); the flipped byte
+console's run of the same disc (compress_test.h: 0.1.0's prediction from the SH7604 manual's states and #117's
+figures was 4-5% off the console, which the native matches within 0.7%); the flipped byte
 proves the decoders see a wrong byte; the table's "pays" column is the sign, rep by rep (CLAUDE.md's measurement
 method).
 The first draft of this script was the local worker's, reviewed.
@@ -355,7 +356,7 @@ def parse_record(dump: bytes, h: dict, corpus: list) -> dict:
 
 
 def ctl_check(rec, h):
-	"""The memcpy control: measured cycles per longword against the expected, per destination."""
+	"""The memcpy control: measured cycles per longword against the console's, per destination."""
 	results = []
 	dest_names = ["hwram", "vdp1", "vdp2"]
 	tick_cycles = h["COMPRESS_TICK_CYCLES"]
@@ -458,6 +459,8 @@ def main():
 	parser.add_argument("reference", help="the reference build of the sdk (its CMakeCache.txt)")
 	parser.add_argument("--keep", metavar="FOLDER", help="run in this folder and keep it")
 	parser.add_argument("--build-only", action="store_true", help="build the disc and stop")
+	parser.add_argument("--trace", action="store_true",
+		help="the trace build: the display on throughout, each step named on the screen (its times aren't the measure's)")
 	framecheck.add_emulator_args(parser)
 	args = parser.parse_args()
 
@@ -508,7 +511,8 @@ def main():
 			"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],
 			f"-DSATURN_SDK={sdk.as_posix()}",
 			"-DSATURN_BUILD_SAMPLES=OFF",
-			f"-DCOMPRESS_CORPUS={(base / 'corpus').as_posix()}"]
+			f"-DCOMPRESS_CORPUS={(base / 'corpus').as_posix()}",
+			f"-DCOMPRESS_TRACE={'ON' if args.trace else 'OFF'}"]
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
