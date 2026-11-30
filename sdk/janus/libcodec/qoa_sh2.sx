@@ -16,8 +16,8 @@
  *              from a sample to the next                        in bits 4-2: its place in the row
  *      r3      the residual, then the weights' step        r14  where the samples go
  *      r0-r2   the sum and the temporaries
- *    The clamp's two constants live in PR and MACH: MULS.W writes MACL alone (SH7604 hardware manual, the
- *    instruction's page in the SH-1/SH-2 programming manual, "MACL"), and nothing here calls.
+ *    The clamp's two constants are in PR, since nothing here calls, and in the stack. //? MACH would hold the second
+ *    one if MULS.W leaves it alone, which the SH7604 hardware manual doesn't say ("Rn x Rm -> MAC", table 2.13, p. 36).
  */
 
 #define QOA_HISTORY	0
@@ -26,14 +26,15 @@
 #define QOA_STRIDE	36
 
 /* The stack: the slice's low longword, the slices left, the channel's struct, the next slice, the bytes to the one
- * after it, and the table of residuals */
+ * after it, the table of residuals, and the clamp's range */
 #define FRAME_LOW	0
 #define FRAME_SLICES	4
 #define FRAME_QOA	8
 #define FRAME_SLICE	12
 #define FRAME_STRIDE	16
 #define FRAME_TABLE	20
-#define FRAME_SIZE	24
+#define FRAME_RANGE	24
+#define FRAME_SIZE	28
 
 /* One sample: a to d are its history, the oldest first, and the sample takes a's place */
 .macro SAMPLE a b c d offset
@@ -55,9 +56,9 @@
         shar r3                         ! The step: the residual over 16, 17 bits down from the table's
         sts macl, r2
         add r2, r1                      ! The sum
+        mov.l @(FRAME_RANGE, r15), r2
         sts pr, r0
         add r1, r0
-        sts mach, r2
         cmp/hs r2, r0                   ! Past the sample's range, 13 bits up?
         bf/s 1f
         rotl r13
@@ -138,7 +139,7 @@ ___qoa_slices_decode:
         mov.l .Lsum_min_away, r0
         lds r0, pr
         mov.l .Lsum_range, r0
-        lds r0, mach
+        mov.l r0, @(FRAME_RANGE, r15)
         mov r5, r14
 
         mov.l @(QOA_HISTORY + 0, r4), r8

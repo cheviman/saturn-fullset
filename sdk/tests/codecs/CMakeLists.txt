@@ -1,6 +1,6 @@
 # Name:         CMakeLists.txt
 # Description:  The codecs test's discs (#50): one for each decoder (decoders.cmake), which decodes its clips on the
-#               master SH-2, and one that decodes QOA on the SCSP's 68000. sdk/tests/codecs.py writes the clips,
+#               master SH-2, and one that decodes QOA on the SCSP's 68000. sdk/tests/audio_codecs.py writes the clips,
 #               configures this project, runs the discs and reads the records.
 # Version:      0.1.0
 # Created:      30-11-2026
@@ -10,7 +10,7 @@
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
 #   cmake -S sdk/tests/codecs -B <build> -G Ninja --toolchain <sdk>/cmake/sh2eb-elf.cmake
 #   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF -DSATURN_BUILD_TESTS=OFF
-#   	-DCODECS_CLIPS=<the folder codecs.py wrote: <disc>/clips.h and <disc>/CLIPS for each disc>
+#   	-DCODECS_CLIPS=<the folder audio_codecs.py wrote: <disc>/clips.h and <disc>/CLIPS for each disc>
 #   	-DCODECS_DISCS=<the discs to build> and decoders.cmake's CODECS_TREMOR, CODECS_OGG...
 
 cmake_minimum_required(VERSION 3.21)
@@ -20,7 +20,7 @@ if(NOT SATURN_SDK)
 	message(FATAL_ERROR "SATURN_SDK is not set: the repository's sdk/ folder")
 endif()
 if(NOT IS_DIRECTORY "${CODECS_CLIPS}" OR NOT CODECS_DISCS)
-	message(FATAL_ERROR "CODECS_CLIPS is not the folder codecs.py writes, or CODECS_DISCS names no disc")
+	message(FATAL_ERROR "CODECS_CLIPS is not the folder audio_codecs.py writes, or CODECS_DISCS names no disc")
 endif()
 add_subdirectory("${SATURN_SDK}" sdk)
 include("${CMAKE_CURRENT_SOURCE_DIR}/decoders.cmake")

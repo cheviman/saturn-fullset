@@ -3597,6 +3597,95 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   2700 (its intro movie) and Street Fighter Alpha at 900 (the Capcom logo) are the same animation shifted. With
   `--frame-hashes`, all 280 and 12 changed frames of those two runs are frames of the base's run within three frames
   of their place, and the last one is the base's previous frame.
+- **A game's sound is QOA, decoded on an SH-2; Vorbis, FLAC and the 68000 are measured out** (30-11-2026, #50).
+  `sdk/tests/audio_codecs.py` runs each candidate at each lowered setting on one SH-2, with nothing else running, and
+  checks its samples by a hash of them all against the host's decoder, and QOA's against the reference decoder too.
+  On the native (Windows, BIOS 1.01a (U)), the first 3 s of Daytona USA's CD track 3 on the discs; the bit rate and
+  the quality are the mean over 10 s of four CD tracks (Daytona USA 3, Sonic 3D Blast 4, Sega Touring Car 5 and
+  Virtua Fighter 2 10), all 44.1 kHz; only their figures are in the repository. CPU is of one SH-2 and start is what
+  comes before the first 1020 samples, them included. Program is the decoder's code, tables and fixed buffers, less
+  what any disc has:
+
+  | candidate | kHz, channels | kbps | CPU | start | program, heap, stack | SNR | NMR | disturbed |
+  |---|---|---|---|---|---|---|---|---|
+  | QOA, SH-2 assembly | 44.1, 2 | 285 | 20.9% | 5 ms | 8.4, 0, 0.1 KB | 28.4 dB | -12.3 dB | 10.8% |
+  | QOA, SH-2 assembly | 39.6, 2 | 256 | 18.7% | 5 ms | the same | 26.2 dB | -11.0 dB | 19.6% |
+  | QOA, SH-2 assembly | 32, 2 | 207 | 15.1% | 5 ms | the same | 23.5 dB | -8.5 dB | 51.1% |
+  | QOA, SH-2 assembly | 44.1, 1 | 143 | 10.5% | 2 ms | the same | 29.6 dB | -11.3 dB | 21.9% |
+  | QOA, SH-2 assembly | 32, 1 | 104 | 7.6% | 2 ms | the same | 25.0 dB | -7.7 dB | 59.0% |
+  | QOA, SH-2 assembly | 22.05, 1 | 71 | 5.3% | 2 ms | the same | 21.1 dB | -5.5 dB | 99.9% |
+  | QOA, 68000, C | 44.1, 1 | 143 | 294% of the 68000 | | 7.1 KB of the SH-2's | as above | | |
+  | QOA, 68000, C | 32, 1 | 104 | 214% of the 68000 | | the same | as above | | |
+  | QOA, 68000, C | 22.05, 1 | 71 | 147% of the 68000 | | the same | as above | | |
+  | Vorbis, 256 kbps asked | 44.1, 2 | 285 | 226% | 492 ms | 101, 229, 3.8 KB | 27.2 dB | -16.1 dB | 0% |
+  | Vorbis, 128 kbps asked | 44.1, 2 | 133 | 182% | 423 ms | 101, 176, 3.8 KB | 17.5 dB | -6.3 dB | 45.6% |
+  | Vorbis, quality 1 | 32, 2 | 74 | 128% | 345 ms | 101, 148, 2.6 KB | 13.3 dB | -2.6 dB | 98.9% |
+  | Vorbis, quality 2 | 32, 1 | 64 | 68% | 349 ms | 101, 140, 5.2 KB | 18.2 dB | -6.3 dB | 83.6% |
+  | Vorbis, quality 0 | 22.05, 1 | 36 | 45% | 353 ms | 101, 123, 5.2 KB | 13.4 dB | -1.9 dB | 100% |
+  | FLAC, level 8 | 44.1, 2 | 981 | 168% | 170 ms | 47, 40, 4.3 KB | exact | none | 0% |
+
+  - **QOA runs on an SH-2, not on the 68000**, which the issue expected. libcodec's C needs 1.5 of the 68000 for
+    22.05 kHz mono. No assembly makes room for the sound driver: a sample takes four MULS.W of 38 to 70 cycles each
+    (38 + 2n, M68000UM's standard instruction times), 30% to 55% of its 11.29 MHz at that rate before anything else.
+    It costs an SH-2 5.3%. A channel depends on nothing of the other, so the job system (#49) can give the slave
+    one or both, but that split, and the SCU DSP, weren't measured.
+  - **The SH-2's loop is in assembly** (`qoa_sh2.sx`) because it takes 11% less time than GCC's C (209 ms against
+    235 ms a second of 44.1 kHz stereo) and gives the same samples and state. It shifts by 13 once, after clamping,
+    and turns the predictor's four samples among four registers (`qoa.c` says why each number comes out the same).
+    The host's decoder is the same C. One of the clamp's two constants is in the stack and not in MACH, which costs
+    0.8%: the SH7604 hardware manual says a MULS.W writes MAC and not whether it leaves MACH (table 2.13, p. 36).
+  - **The weights are 16 bits in each product**, which is what a frame's header stores; the reference keeps 32. The
+    encoder holds them under that by a penalty, not by a bound, so satasset decodes each file with both and refuses
+    one they don't agree on. No file measured here was refused.
+  - **256 kbps is QOA at 39.6 kHz**, not a variant of the format: 3.2 bits a sample and the frames' headers come to
+    6.4625 bits a second for each Hz of stereo. It loses the band from about 18.6 to 20.7 kHz and, as measured,
+    quality at 256 kbps against 285.
+  - **Vorbis at the rate it needs doesn't fit** (2.3 SH-2, and half a second and 330 KB to start). Its mono settings
+    fit only whole menus that can give it most of an SH-2, and at 32 kHz mono QOA's noise is further under the mask
+    at 8% of one. It shapes its noise better at 285 kbps (NMR 4 dB lower). //? Tremor's lowmem branch (89a7534),
+    smaller and slower, crashes on a 64-bit PC and never finished its first clip on the native; why wasn't looked for.
+  - **FLAC stays the reference of exact quality**: its 123 KB/s fits the drive, its CPU doesn't. //? dr_flac is
+    portable C that reads 64 bits at a time, and a decoder for the SH-2 would cost less; none was written.
+  - **CD-DA is free**: no CPU, no RAM and the disc's own quality, with the drive busy (#13). Nothing was measured.
+  - The quality: SNR can't put in order a codec that keeps the waveform and one that shapes its noise, so it goes
+    beside a noise to mask ratio after ITU-R BS.1387-1 (`codecs/host/quality.c` says what it leaves out). Its
+    control puts the same noise beside a tone, which hides it (-26 dB, no frame disturbed), and far from it (+25 dB,
+    every frame), at the same 41.9 dB of SNR. It puts settings in order and says nothing of whether one is heard:
+    that is the ABX listening's, from satasset's `--wav` and `--pcm`.
+  - The other controls: `audio_codecs.py --control flip` flips a byte of one clip on the disc, and only that clip's
+    hash changes. The sound that `saturn_add_asset`'s `FORMAT qoa` encodes and links decodes to the same samples as
+    the same setting read from the disc.
+  - Third parties: QOA's reference code (MIT) is in `tools/third_party/qoa`; Tremor 820fb32 (BSD), libogg 1.3.6
+    (BSD) and dr_flac dfbebc3 (public domain or MIT-0) are cloned by `--fetch` at those commits, for the measurement
+    alone, and nothing of theirs is in the repository or in a game.
+  - Not done: the console's column, the ABX listening, and Linux and macOS. //? On the native the 68000 has sound RAM
+    to itself, with no slot playing, so a console's figures can only be worse there. The issue's purposes (menu
+    music, in-game music, effect, cutscene) aren't an option yet: `RATE` and `CHANNELS` are given by hand, and
+    the listening will say what each purpose can do with.
+- **A modern video decoder doesn't fit in two SH-2 at a size worth playing** (30-11-2026, #50). `sdk/tests/video.py`
+  encodes a clip with x264 as H.264 baseline (one I frame, then P frames with one reference), decodes it on the
+  native with h264bsd (Android's decoder, 42bcb5d, Apache 2.0, cloned by `--fetch` and only measured) and checks the
+  hash of every frame against ffmpeg's decoder: H.264 decodes to the same bits in all of them. Windows, 2 s of a
+  fractal being zoomed into, so the whole picture moves; the time is decoding alone, every frame after the first;
+  "fastdecode" is x264's tuning, with no deblocking and no weighted prediction. Beside each one, ffmpeg's Cinepak at
+  the same rate, the issue's yardstick, measured for quality and never decoded:
+
+  | size | frames a second | tuning | kbps | ms a frame | longest | CPU of one SH-2 | heap | SSIM | Cinepak's SSIM |
+  |---|---|---|---|---|---|---|---|---|---|
+  | 320x224 | 15 | none | 989 | 677 | 737 | 1016% | 278 KB | 0.896 | 0.860 |
+  | 320x224 | 15 | fastdecode | 991 | 570 | 637 | 855% | 278 KB | 0.896 | 0.860 |
+  | 176x128 | 15 | fastdecode | 307 | 193 | 212 | 289% | 92 KB | 0.900 | 0.843 |
+  | 160x112 | 10 | fastdecode | 154 | 151 | 168 | 151% | 75 KB | 0.986 | 0.865 |
+  | 96x64 | 10 | fastdecode | 55 | 55 | 60 | 55% | 31 KB | 0.980 | 0.741 |
+
+  The colour conversion and the copy to VRAM come on top, and only 96x64 at 10 frames a second leaves room for them.
+  //? h264bsd is portable C: motion compensation and the transform in assembly, and the work split between the two
+  SH-2, would lower it, but 320x224 at 15 needs a decoder 8.5 times faster just to take one whole SH-2. The clip moves
+  everywhere, which is worse than most film and better than a cut; a real film is measured with `--movie`, and
+  none was. So the next step is the issue's other road, a codec made for the Saturn: cells or paletted bitmaps,
+  vector quantization and repeated blocks, palettes per scene, half a frame to each SH-2. Nothing of it is designed
+  yet. The control: with a byte of the first clip flipped on the disc, its frames aren't ffmpeg's. The console, Linux
+  and macOS not run.
 - **Janus's job system: one table, only the master hands work out, and the slave's queue is two deep** (30-11-2026,
   #49). `cpu/job.h` (`cpu_job.c`). The master keeps the table of posted jobs (32) and is the only one that hands
   them out; the slave has a queue of its own that the master fills and the slave empties, and the DSP one job at a

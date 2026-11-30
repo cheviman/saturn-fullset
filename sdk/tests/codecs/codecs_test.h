@@ -1,6 +1,6 @@
 /**
  *    Name:         codecs_test.h
- *    Description:  The codecs test's numbers (#50): the record the discs leave in VDP2 VRAM and sdk/tests/codecs.py
+ *    Description:  The codecs test's numbers (#50): the record the discs leave in VDP2 VRAM and sdk/tests/audio_codecs.py
  *                  reads, the samples decoded at a time, the hash, and the 68000 program's words in sound RAM. Only
  *                  numbers: the SH-2's compiler, the 68000's and the host's read it, and the script.
  *    Version:      0.1.0

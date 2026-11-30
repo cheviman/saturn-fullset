@@ -6,10 +6,10 @@
 # Modified:     30-11-2026
 # Author:       Sebastian Toyos
 
-# The candidates' sources, checkouts outside the repository (codecs.py gets them and names their commits).
+# The candidates' sources, checkouts outside the repository (audio_codecs.py gets them and names their commits).
 foreach(_var IN ITEMS CODECS_TREMOR CODECS_OGG CODECS_DR_LIBS)
 	if(NOT IS_DIRECTORY "${${_var}}")
-		message(FATAL_ERROR "${_var} is not a folder: '${${_var}}' (codecs.py sets it)")
+		message(FATAL_ERROR "${_var} is not a folder: '${${_var}}' (audio_codecs.py sets it)")
 	endif()
 endforeach()
 

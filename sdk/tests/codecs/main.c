@@ -2,7 +2,7 @@
  *    Name:         main.c
  *    Description:  The codecs disc (#50): reads each clip from the disc, has the decoder this disc links decode it
  *                  whole and time it (run_sh2.c, or run_m68k.c on the SCSP's 68000), writes the times, the samples'
- *                  hash, and the heap and the stack it took to VDP2 VRAM for sdk/tests/codecs.py, and shows them on
+ *                  hash, and the heap and the stack it took to VDP2 VRAM for sdk/tests/audio_codecs.py, and shows them on
  *                  the screen for a console.
  *    Version:      0.1.0
  *    Created:      30-11-2026
@@ -19,7 +19,7 @@
 
 #include "codecs_test.h"
 #include "run.h"
-// Written by codecs.py: CLIPS, and each clip's name, its path on the disc and the hash the host's decoder gave.
+// Written by audio_codecs.py: CLIPS, and each clip's name, its path on the disc and the hash the host's decoder gave.
 #include "clips.h"
 #ifdef CODECS_LINKED
 // The sound saturn_add_asset's FORMAT qoa links (CMakeLists.txt): the clip with no path.

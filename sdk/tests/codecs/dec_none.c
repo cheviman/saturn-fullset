@@ -1,7 +1,7 @@
 /**
  *    Name:         dec_none.c
  *    Description:  The codecs test's decoder that decodes nothing (#50): its disc's size is what every disc has
- *                  besides its decoder, and what codecs.py takes from each one's to say what the decoder takes.
+ *                  besides its decoder, and what audio_codecs.py takes from each one's to say what the decoder takes.
  *    Version:      0.1.0
  *    Created:      30-11-2026
  *    Modified:     30-11-2026

@@ -58,7 +58,9 @@ _stack_pointer_get(void)
 static uint32_t *
 _stack_fill_begin(void)
 {
-	return (uint32_t *)((uintptr_t)cpu_dual_master_stack_end_get() + STACK_KEEP_END);
+	uint8_t * const end = cpu_dual_master_stack_end_get();
+
+	return (uint32_t *)(void *)(end + STACK_KEEP_END);
 }
 
 static void __attribute__((noinline))

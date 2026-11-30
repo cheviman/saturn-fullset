@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Name:         codecs.py
+Name:         audio_codecs.py
 Description:  Measures the audio codecs a Saturn could play (issue #50): encodes a sound with each candidate at each
               lowered setting, decodes it on this machine and on the native emulator with the same decoders, checks
               that both give the same samples, and prints the table: bit rate, CPU for each second of sound, RAM, and
@@ -23,7 +23,7 @@ of a QOA clip on the disc only, which must give another hash and nothing else.
 The times are the native's until the console's run. The 68000's are the native's too, with nothing else reading
 sound RAM: no slot plays while it decodes.
 
-    py sdk/tests/codecs.py <repository's build of the sdk> [--third-party FOLDER] [--fetch] [--music WAV]...
+    py sdk/tests/audio_codecs.py <repository's build of the sdk> [--third-party FOLDER] [--fetch] [--music WAV]...
         [--seconds N] [--disc NAME]... [--build-only] [--control flip] [--keep FOLDER]
         [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH] [--bios-dir DIR]
 
@@ -107,23 +107,23 @@ MADE_SECONDS = 4
 MADE_SEED = 50
 
 
-def read_header(path):
-	"""The CODECS_ defines of codecs_test.h, names resolved."""
+def read_header(path, prefix):
+	"""A test header's <prefix>_ defines, values resolved and the names without the prefix."""
 	raw = {}
 	for line in path.read_text(encoding="utf-8").splitlines():
-		match = re.match(r"#define\s+(CODECS_\w+)\s+(.+)", re.sub(r"//.*", "", line))
+		match = re.match(rf"#define\s+({prefix}_\w+)\s+(.+)", re.sub(r"//.*", "", line))
 		if match:
 			raw[match.group(1)] = match.group(2).strip()
 
 	def resolve(name):
 		value = re.sub(r"(?<=[0-9A-Fa-f])UL\b", "", raw[name])
-		value = re.sub(r"CODECS_\w+", lambda m: str(resolve(m.group(0))), value)
+		value = re.sub(rf"{prefix}_\w+", lambda m: str(resolve(m.group(0))), value)
 		# The header is the repository's own, and only numbers, parentheses and arithmetic ever reach eval.
 		if not re.fullmatch(r"[0-9A-Fa-fxX()+\-* ]+", value):
 			raise ValueError(f"not an integer expression: {name} = {raw[name]}")
 		return int(eval(value, {"__builtins__": {}}, {}))
 
-	return {name: resolve(name) for name in raw}
+	return {name[len(prefix) + 1:]: resolve(name) for name in raw}
 
 
 def wav_write(path, rate, channels, samples):
@@ -179,8 +179,9 @@ class Run:
 		return r.stdout
 
 
-def fetch(folder):
-	for name, url, commit in THIRD_PARTY:
+def fetch(folder, sources):
+	"""Clones each source (THIRD_PARTY's entries) at its commit into folder, unless it is there."""
+	for name, url, commit in sources:
 		path = folder / name
 		if (path / ".git").exists():
 			continue
@@ -191,14 +192,19 @@ def fetch(folder):
 		print(f"fetched {name} at {commit}")
 
 
-def third_party_options(folder):
-	"""The CMake options that say where the sources are, checked to be at their commits."""
-	for name, _, commit in THIRD_PARTY:
+def third_party_check(folder, sources):
+	"""Each source must be in folder at its commit: the figures of any other would be another decoder's."""
+	for name, _, commit in sources:
 		if not (folder / name).is_dir():
 			raise RuntimeError(f"no {name} in {folder}: run with --fetch")
 		head = Run.out("git", "-C", folder / name, "rev-parse", "HEAD").strip()
 		if head != commit:
-			raise RuntimeError(f"{folder / name} is at {head}, not at {commit}: the figures would be another decoder's")
+			raise RuntimeError(f"{folder / name} is at {head}, not at {commit}")
+
+
+def third_party_options(folder):
+	"""The CMake options that say where the sources are."""
+	third_party_check(folder, THIRD_PARTY)
 	return [f"-DCODECS_TREMOR={(folder / 'tremor').as_posix()}",
 		f"-DCODECS_OGG={(folder / 'ogg').as_posix()}", f"-DCODECS_DR_LIBS={(folder / 'dr_libs').as_posix()}"]
 
@@ -263,7 +269,7 @@ def clips_write(folder, disc, clips):
 	the sound linked into the program."""
 	base = folder / disc
 	(base / "CLIPS").mkdir(parents=True, exist_ok=True)
-	lines = ["/* Written by codecs.py */", "#ifndef CLIPS_H", "#define CLIPS_H", "", "#include <stdint.h>", "",
+	lines = ["/* Written by audio_codecs.py */", "#ifndef CLIPS_H", "#define CLIPS_H", "", "#include <stdint.h>", "",
 		"typedef struct { const char *name; const char *path; uint32_t hash; } clip_t;", "",
 		f"#define CLIPS {len(clips)}", "static const clip_t _clips[CLIPS] = {"]
 	for name, encoded, digest in clips:
@@ -278,7 +284,8 @@ def clips_write(folder, disc, clips):
 
 
 def disc_run(run, cue, folder, h):
-	"""Runs a disc until its record is done. Returns the record's words."""
+	"""Runs a disc until its record is done. h has its header's names without their prefix. Returns the record's
+	words."""
 	frames = FRAMES
 	while True:
 		dump = folder / f"{cue.stem}.dump"
@@ -288,10 +295,10 @@ def disc_run(run, cue, folder, h):
 		vram = (dump / "vdp2-vram.bin").read_bytes()
 		if len(vram) != VDP2_VRAM_SIZE:
 			raise RuntimeError(f"vdp2-vram.bin is {len(vram)} bytes")
-		count = h["CODECS_RECORD_WORDS"]
-		offset = h["CODECS_RECORD_OFFSET"]
+		count = h["RECORD_WORDS"]
+		offset = h["RECORD_OFFSET"]
 		words = struct.unpack(f">{count}I", vram[offset:offset + 4 * count])
-		if words[h["CODECS_W_MAGIC"]] == h["CODECS_MAGIC"] and words[h["CODECS_W_DONE"]] == h["CODECS_DONE"]:
+		if words[h["W_MAGIC"]] == h["MAGIC"] and words[h["W_DONE"]] == h["DONE"]:
 			return words
 		frames *= 2
 		if frames > FRAMES_MAX:
@@ -345,7 +352,7 @@ def main():
 
 	sdk = Path(entries["CMAKE_HOME_DIRECTORY"])
 	project = sdk / "tests" / "codecs"
-	h = read_header(project / "codecs_test.h")
+	h = read_header(project / "codecs_test.h", "CODECS")
 	third_party = Path(args.third_party).resolve() if args.third_party else sdk.parent / "build" / "third-party" / "codecs"
 	cmake = os.environ.get("CMAKE") or entries.get("CMAKE_COMMAND") or "cmake"
 	keep = Path(args.keep).resolve() if args.keep else None
@@ -357,7 +364,7 @@ def main():
 	failures = []
 	try:
 		if args.fetch:
-			fetch(third_party)
+			fetch(third_party, THIRD_PARTY)
 		options = third_party_options(third_party)
 
 		# The host's decoders and the quality measure, with this machine's compiler.
@@ -453,30 +460,30 @@ def main():
 		print("disc       clip   kHz ch  kbps   ms/s   CPU %  start ms  piece ms  program KB  heap KB  stack KB  SNR dB  NMR dB  disturbed %")
 		for disc in discs:
 			words = disc_run(run, base / "build" / f"codecs_{disc}.cue", base, h)
-			div = 8 << (2 * words[h["CODECS_W_CLOCK_DIV"]])
-			ms = div * 1000.0 / CLOCK_HZ[words[h["CODECS_W_CLOCK"]]]
+			div = 8 << (2 * words[h["W_CLOCK_DIV"]])
+			ms = div * 1000.0 / CLOCK_HZ[words[h["W_CLOCK"]]]
 			size = program_size(size_tool, base / "build" / f"codecs_{disc}.elf") - base_size
 			if disc == "qoa":
 				# The linked sound is the disc's, not the decoder's.
 				size -= encoded[LINKED_AS].stat().st_size
 			for n, clip_name in enumerate(DISCS[disc][0] + ([LINKED] if disc == "qoa" else [])):
 				name = LINKED_AS if clip_name == LINKED else clip_name
-				w = words[h["CODECS_W_CLIP"] + n * h["CODECS_CLIP_WORDS"]:][:h["CODECS_CLIP_WORDS"]]
+				w = words[h["W_CLIP"] + n * h["CLIP_WORDS"]:][:h["CLIP_WORDS"]]
 				rate, channels, samples, digest, _ = expected[(disc, name)]
-				got = (w[h["CODECS_C_RATE"]], w[h["CODECS_C_CHANNELS"]], w[h["CODECS_C_SAMPLES"]])
-				if w[h["CODECS_C_OK"]] != 1:
+				got = (w[h["C_RATE"]], w[h["C_CHANNELS"]], w[h["C_SAMPLES"]])
+				if w[h["C_OK"]] != 1:
 					failures.append(f"{disc} {clip_name}: the disc could not decode it")
 					continue
 				flipped = args.control == "flip" and name == "Q44S"
-				if got != (rate, channels, samples) or (w[h["CODECS_C_HASH"]] == digest) == flipped:
-					failures.append(f"{disc} {clip_name}: rate, channels, samples {got} and hash {w[h['CODECS_C_HASH']]:08X}; the "
+				if got != (rate, channels, samples) or (w[h["C_HASH"]] == digest) == flipped:
+					failures.append(f"{disc} {clip_name}: rate, channels, samples {got} and hash {w[h['C_HASH']]:08X}; the "
 						f"host's {(rate, channels, samples)} and {digest:08X}" + (", with a byte flipped on the disc" if flipped else ""))
-				start = w[h["CODECS_C_START"]]
-				cost = w[h["CODECS_C_DECODE"]] * ms / ((samples - (h["CODECS_PIECE"] if start else 0)) / rate)
+				start = w[h["C_START"]]
+				cost = w[h["C_DECODE"]] * ms / ((samples - (h["PIECE"] if start else 0)) / rate)
 				kbps, snr, nmr, disturbed = quality[name]
 				print(f"{disc:10s} {clip_name:5s} {rate / 1000:4.1f} {channels:2d} {kbps:5.0f} {cost:6.1f} {cost / 10:6.1f}% "
-					f"{start * ms:9.1f} {w[h['CODECS_C_PIECE']] * ms:9.2f} {size / BYTES_A_KB:10.1f} {w[h['CODECS_C_HEAP']] / BYTES_A_KB:8.1f} "
-					f"{w[h['CODECS_C_STACK']] / BYTES_A_KB:8.1f} {snr:9.1f} {nmr:7.1f} {disturbed:9.1f}")
+					f"{start * ms:9.1f} {w[h['C_PIECE']] * ms:9.2f} {size / BYTES_A_KB:10.1f} {w[h['C_HEAP']] / BYTES_A_KB:8.1f} "
+					f"{w[h['C_STACK']] / BYTES_A_KB:8.1f} {snr:9.1f} {nmr:7.1f} {disturbed:9.1f}")
 		if failures:
 			print("\n".join(f"FAIL: {f}" for f in failures))
 			print("codecs: checks failed")

@@ -1,7 +1,7 @@
 # Name:         CMakeLists.txt
 # Description:  The codecs test's host half (#50): a program per decoder, which decodes a file with the same sources
 #               as its disc, for the samples to check the disc's against and to listen to; and the program that
-#               measures a decoded sound against its original. sdk/tests/codecs.py builds and runs them.
+#               measures a decoded sound against its original. sdk/tests/audio_codecs.py builds and runs them.
 # Version:      0.1.0
 # Created:      30-11-2026
 # Modified:     30-11-2026

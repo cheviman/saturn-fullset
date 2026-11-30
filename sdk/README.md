@@ -881,6 +881,50 @@ releases until the record's `end` or another note's key on (#208), and nothing e
 python3 sdk/tests/song.py build/sdk
 ```
 
+### Sound and video codecs
+
+libcodec decodes the sound that satasset's `qoa` format encodes (#50): QOA, about 285 kbps for 44.1 kHz stereo, with an
+integer decoder that costs 21% of one SH-2 for it, 8 KB of program and no heap. `saturn_add_asset(<program> <sound>
+FORMAT qoa [RATE <hz>] [CHANNELS 1|2])` takes a WAV, or through ffmpeg an MP3, an Ogg, a FLAC or an MP4's sound, and
+links the encoded sound into the program (`LIBRARIES codec`, `codec/qoa.h`):
+
+```c
+#include <codec/qoa.h>
+#include "theme.h"   /* from saturn_add_asset(mygame theme.ogg FORMAT qoa) */
+
+codec_qoa_info_t info;
+codec_qoa_channel_t left;
+static int16_t samples[CODEC_QOA_SLICE_SAMPLES * 32];
+
+int32_t frame = codec_qoa_info_get(theme, THEME_SIZE, &info);   /* CODEC_QOA_ERROR: not a QOA file */
+frame += codec_qoa_frame_begin(&left, theme + frame, THEME_SIZE - frame, 0);
+uint32_t count = codec_qoa_slices_decode(&left, samples, 32);   /* 640 samples, 0 at the frame's end */
+```
+
+Each channel is decoded on its own, as many slices at a time as the program wants, and each frame (5120 samples)
+starts from nothing, so a sound can be streamed, entered or looped at any frame.
+
+The tests measure what a Saturn can decode, on the native emulator until a console's run, and leave the discs for one
+with `--build-only`. [`audio_codecs.py`](tests/audio_codecs.py) runs QOA on the SH-2 (assembly and C) and on the
+68000, Vorbis (Tremor) and FLAC (dr_flac), each at lower and lower settings, checks every sample against the host's
+decoder, and prints CPU, RAM and quality; without `--music` it makes its own sound, and real music gives the figures
+that matter. [`video.py`](tests/video.py) runs H.264 baseline (h264bsd) the same way, every frame checked against
+ffmpeg's, with Cinepak's quality at the same rate beside it. Both need ffmpeg, and `--fetch` clones their decoders at
+fixed commits, outside the repository. What they gave, and what follows from it, is in `docs/decisions.md`. The audio
+test ends with `codecs: passed` and the video one with `video: passed`, and so must their controls, which flip a byte of
+one clip on the disc, whose hash must then change:
+
+```
+python3 sdk/tests/audio_codecs.py build/sdk --fetch
+python3 sdk/tests/audio_codecs.py build/sdk --control flip
+python3 sdk/tests/video.py build/sdk --fetch
+python3 sdk/tests/video.py build/sdk --control flip
+```
+
+On a console each disc shows its figures on one page ("complete!" at the bottom): every clip must say `= host` (the
+audio) or `= ffmpeg` (the video), and its times are the console's column #50 asks for. For the ABX listening,
+`satasset qoa ... --pcm a.wav --wav b.wav` writes what was encoded and what it decodes to.
+
 ### The CD's audio
 
 A disc's audio tracks play by themselves: the CD block sends their samples straight to the SCSP's external
