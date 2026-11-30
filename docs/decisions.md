@@ -3453,6 +3453,17 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     (3,000 bytes: 53 blocks of 64 in the internal memory, 6 of 512 in a 4 Mbit cartridge), which is what the
     manager must list, copy and delete; the issue has the step list. //? Whether the SAROO's menu, booting a real
     CD from the drive, keeps its library in is not in its documentation.
+  - **The disc on the SAROO without X** (30-11-2026, US Model 2, SAROO firmware 0.9, `T-35 save 22b09adb` from its
+    SD, read from three photos of the screen): the save API over the SAROO's library, which is what a player with a
+    SAROO has, not the BIOS's. Boot 1, no button: the SAROO's internal slot still held 29-11's `SAVE_B`, so there it
+    was run 2 (`INT VERIFY SAVE_B: ok`, `INT NO SAVE_FILL (RUN 1 WITHOUT X)`, `INT READ SAVE_B: 0 DIFFER`), and the
+    cartridge memory, emptied on 29-11, took run 1 whole (`CART: RUN 1...`, `CART: DONE`). Boot 2, no button: run 2
+    on both, verify ok and read with 0 bytes different. Boot 3 with C: `1 OF THIS TEST'S FILES DELETED` on each,
+    then run 1 again. Every screen ended `SAVE TEST DONE: ALL AS EXPECTED` with no `!` line: line for line the
+    emulator's run 2 without the flip and its `clean-own` case. So write, list, find, verify, read and delete by name
+    and comment go through the SAROO's library as through the BIOS's, with the sizes the test writes without X
+    (1,000 and 3,000 bytes). What it left on the card was not read this time (no copy of `SS_SAVE.BIN` or
+    `SS_MEMS.BIN`), and it is still not the BIOS's library: #35's console point stays as above.
 
 - **`saturn` is one application in layers** (#261; Sebas, 28-11-2026: an end-user front, a development front and a
   recompilation front, "or the same one, scalable"). The user layer (window, video, audio, input, disc and BIOS) is
