@@ -2,9 +2,9 @@
  *    Name:         dual.h
  *    Description:  libmic3d on both SH-2's test disc (#115, #14): its scene, its steps and where it leaves what it
  *                  measured. The one source for dual.c and dual.py, which reads it.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      27-11-2026
- *    Modified:     27-11-2026
+ *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -24,8 +24,10 @@
 // The grids' centres, at (+-DUAL_CENTRE_X, +-DUAL_CENTRE_Y, 0): grid g's x sign is bit 0 of g, its y sign bit 1.
 #define DUAL_CENTRE_X		32
 #define DUAL_CENTRE_Y		30
-// The camera at (0, DUAL_CAMERA_Y, DUAL_CAMERA_Z) looking at the origin, with -y up (scene.h's convention): 171
-// units away, inside the 181 fix16_vec3_normalize still gets right (#136).
+// The camera at (0, DUAL_CAMERA_Y, DUAL_CAMERA_Z) looking at the origin, with -y up (scene.h's convention), 155.2
+// units away. It was placed inside the 181 where fix16_vec3_normalize overflowed until #136 (docs/decisions.md has
+// the measurement); it stays, because every value here is in the lists mic3d_dual hashes, and the console gave
+// 7AE2063A / 4B9F85C8 for them from #137 on (#323): moved, the disc would have no console reference.
 #define DUAL_CAMERA_Y		40
 #define DUAL_CAMERA_Z		150
 // The light, straight into the screen, white; each vertex's normal (0, 0.6, 0.8) in the grid's own space.

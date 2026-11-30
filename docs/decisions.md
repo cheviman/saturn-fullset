@@ -3090,8 +3090,9 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `fix16_vec3_sqr_length` (under 3072, inside fix16 and inside the 48 bits mac.l keeps if SR's S bit saturates)
   and its root with `fix16_sqrt`, and make each scaled component times 2^48 / length, one DIVU division whose
   quotient is in (2^26.2, 2^28], rounded to the nearest step. libyaul's took the squared length of the vector
-  itself, which overflows fix16 from a length of 181 on, and `fix16_sqrt` of it, which is exact only under 2^30
-  (16384.0, a length of 128: modelled on its loop and measured, 160.15 for 173.2); and its 1.0 / length kept 16
+  itself, which overflows fix16 from a length of 181 on, and `fix16_sqrt` of it, which was exact only under 2^30
+  (16384.0, a length of 128: modelled on its loop and measured, 160.15 for 173.2) until #301 made it exact for
+  every fix16 (29-11-2026); and its 1.0 / length kept 16
   bits minus the length's integer bits, so even (30, 40, 0) came out 21.6 steps short. Measured on the native
   emulator (`sdk/tests/fix16_vec3.py`, 21 vectors from one step to the components +-32768): every component
   within 0.48 steps of the float unit vector and every length within one part in 2^19 of the float one, where
@@ -3101,6 +3102,22 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `fix16_vec3_sqr_length` keeps its range (a length under 181), now documented. With `sdk/tests/mic3d/scene.h`'s
   camera looking at the origin again (223.6 away), the 26 mic3d commands of the SDK README pass on the native
   emulator; libyaul's code with that target fails `mic3d_f1` (50 failed checks), the control.
+- **The C++ `start_normalization` / `end_normalization` pair stays, as the two halves of #136's unit vector**
+  (29-11-2026, #304). The pair exists so a program works while the DIVU divides: a 64 / 32 division ends 39 cycles
+  after DVDNTL is written, the CPU runs meanwhile what does not access the DIVU, and a read of the quotient is held
+  until it ends (SH7604 Hardware Manual, 10.3.1, p.292; 10.4.1, p.293). Nothing in the tree calls it, but removing it
+  would drop the only way to overlap that division, so it gets #136's method instead of libyaul's 1.0 / `length()`
+  (a reciprocal of 16 bits minus the length's integer bits: 2 steps at 30000). `fix16_vec3_normalize` is split at
+  the DIVU into `fix16_vec3_normalize_start` (scales the vector in place into [16, 32), its length, and writes the
+  division of 2^48 by it) and `fix16_vec3_normalize_end` (reads the quotient, multiplies the scaled components),
+  and the C++ pair calls them, so the method is written once. `start_normalization` is no longer `const`: the end
+  needs the scaled components, the start can't pass them anywhere else (the DIVU keeps only the divisor, quotient
+  and remainder, Table 10.2, p.294), and working the scale out again in the end would cost more than the 39 cycles
+  the pair saves (the SH-2 shifts only by 1, 2, 8 and 16, Table 2.15, p.38, so a component's shift by the scale is a
+  loop or a libgcc call; reasoned from the instruction set, not measured). Between
+  the halves the vector holds that scaled copy, and nothing may use the DIVU. The zero vector starts no division
+  and stays zero; any other leaves the start with its largest component at 16.0 or more, so the end tells them apart
+  by the vector alone.
 - **With the display off the VDP2's frame is black, at the size TVMD's other bits give** (29-11-2026, #249). DISP 0
   is stated to not show a picture on TV (ST-058-R2 p.267), but what goes out instead is not said; BDCLMD picks
   black or the back screen for the border area (p.15, Figure 2.2; p.267), which lies inside the vertical display

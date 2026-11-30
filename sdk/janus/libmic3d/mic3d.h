@@ -52,6 +52,12 @@ extern void render_sort_depth_set(sort_list_t *sort_list_buffer, uint16_t count)
 extern void render_end(void);
 extern void render_mesh_xform(const mesh_t *mesh,
   const fix16_mat43_t *world_matrix);
+/* A copy of cmdt goes in the sort at depth_z, a view-space z (negative in
+ * front); when its vertex A is off the screen the copy is turned so that A is
+ * on it, and with Gouraud shading on the turned copy points at a table of
+ * light_gst_set's pool with cmdt's entries turned the same way (#312), so a
+ * program that inserts Gouraud commands sets that pool, lit or not. cmdt and
+ * its own table are never changed */
 extern void render_cmdt_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z);
 extern void render_cmdt_nocheck_insert(const vdp1_cmdt_t *cmdt,
   fix16_t depth_z);
