@@ -1,8 +1,8 @@
 # Name:         CMakeLists.txt
 # Description:  The host tools the SDK's build runs on the PC: satdisc (the disc image and its cue),
-#               satasset (a source asset into C), satsym (a program's symbol table for its crash
-#               screen) and janus (the SDK's command line).
-# Version:      0.3.2
+#               satasset (a source asset into C), satdsp (an SCU DSP program into C, #49), satsym (a
+#               program's symbol table for its crash screen) and janus (the SDK's command line).
+# Version:      0.4.0
 # Created:      17-11-2026
 # Modified:     29-11-2026
 # Author:       Sebastian Toyos
@@ -65,6 +65,10 @@ if(NOT WIN32)
 	target_link_libraries(satasset PRIVATE m)
 endif()
 
+# satdsp assembles an SCU DSP program into the words scu_dsp_program_load takes, and disassembles them (#49).
+# dsp_dis.c is its own file: emu/ compiles it too, for the DSP's program in its dumps and its trace.
+add_executable(satdsp dsp/satdsp.c dsp/dsp_asm.c dsp/dsp_dis.c)
+
 add_executable(janus janus/janus.c)
 if(WIN32)
 	# CommandLineToArgvW: the arguments in UTF-16, since argv is in the ANSI code page (janus.c).
@@ -87,4 +91,4 @@ target_include_directories(satsym PRIVATE "${JSYM_DIR}")
 
 # Into bin/ of the folder the SDK installs into (sdk/CMakeLists.txt), after the build:
 #   cmake --install build/tools --config Release --prefix <folder>
-install(TARGETS satdisc satasset satsym janus RUNTIME DESTINATION bin)
+install(TARGETS satdisc satasset satdsp satsym janus RUNTIME DESTINATION bin)
