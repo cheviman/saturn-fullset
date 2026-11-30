@@ -1,0 +1,8 @@
+CODEC:= codec
+
+CODEC_CFLAGS_shared:= -I$(JANUS_INSTALL_ROOT)/$(JANUS_ARCH_SH_PREFIX)/include/codec
+
+CODEC_CFLAGS:= $(CODEC_CFLAGS_shared)
+CODEC_CXXFLAGS:= $(CODEC_CFLAGS_shared)
+
+CODEC_LDFLAGS:= -lcodec

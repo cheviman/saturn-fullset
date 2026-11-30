@@ -1,0 +1,248 @@
+/*
+ *    Name:         qoa_sh2.sx
+ *    Description:  QOA's inner loop for the SH-2 (#50): qoa.c's __qoa_slices_decode, the same samples and the same
+ *                  state, instruction by instruction.
+ *    Version:      0.1.0
+ *    Created:      30-11-2026
+ *    Modified:     30-11-2026
+ *    Author:       Sebastian Toyos
+ *
+ *    void __qoa_slices_decode(codec_qoa_channel_t *qoa, int16_t *out, uint32_t slices)
+ *
+ *    qoa.c's C is the description of what this does; what GCC makes of it keeps half of the eight predictor values
+ *    in the stack. Here the sixteen registers hold:
+ *      r4-r7   the weights, the oldest sample's first      r12  the scale factor's row of residuals
+ *      r8-r11  the history; its four names turn            r13  the run of residuals, turned so that the next one is
+ *              from a sample to the next                        in bits 4-2: its place in the row
+ *      r3      the residual, then the weights' step        r14  where the samples go
+ *      r0-r2   the sum and the temporaries
+ *    The clamp's two constants are in PR, since nothing here calls, and in the stack. //? MACH would hold the second
+ *    one if MULS.W leaves it alone, which the SH7604 hardware manual doesn't say ("Rn x Rm -> MAC", table 2.13, p. 36).
+ */
+
+#define QOA_HISTORY	0
+#define QOA_WEIGHTS	16
+#define QOA_SLICE	32
+#define QOA_STRIDE	36
+
+/* The stack: the slice's low longword, the slices left, the channel's struct, the next slice, the bytes to the one
+ * after it, the table of residuals, and the clamp's range */
+#define FRAME_LOW	0
+#define FRAME_SLICES	4
+#define FRAME_QOA	8
+#define FRAME_SLICE	12
+#define FRAME_STRIDE	16
+#define FRAME_TABLE	20
+#define FRAME_RANGE	24
+#define FRAME_SIZE	28
+
+/* One sample: a to d are its history, the oldest first, and the sample takes a's place */
+.macro SAMPLE a b c d offset
+        mov r13, r0
+        muls.w \a, r4
+        and #0x1C, r0
+        mov.l @(r0, r12), r3            ! The residual, 13 bits up
+        sts macl, r1
+        muls.w \b, r5
+        add r3, r1
+        swap.w r3, r3
+        sts macl, r2
+        muls.w \c, r6
+        add r2, r1
+        exts.w r3, r3
+        sts macl, r2
+        muls.w \d, r7
+        add r2, r1
+        shar r3                         ! The step: the residual over 16, 17 bits down from the table's
+        sts macl, r2
+        add r2, r1                      ! The sum
+        mov.l @(FRAME_RANGE, r15), r2
+        sts pr, r0
+        add r1, r0
+        cmp/hs r2, r0                   ! Past the sample's range, 13 bits up?
+        bf/s 1f
+        rotl r13
+        shlr r2                         ! Held at the range's end: H'0FFFFFFF, or its complement below zero
+        add #-1, r2
+        shll r1
+        subc r1, r1
+        xor r2, r1
+1:      cmp/pz \a                       ! Each weight one step, down where its sample is negative
+        bt/s 2f
+        add r3, r4
+        sub r3, r4
+        sub r3, r4
+2:      cmp/pz \b
+        bt/s 3f
+        add r3, r5
+        sub r3, r5
+        sub r3, r5
+3:      cmp/pz \c
+        bt/s 4f
+        add r3, r6
+        sub r3, r6
+        sub r3, r6
+4:      cmp/pz \d
+        bt/s 5f
+        add r3, r7
+        sub r3, r7
+        sub r3, r7
+5:      rotl r13
+        rotl r13
+        shll2 r1                        ! 13 bits down: three up, and the high half
+        add r1, r1
+        swap.w r1, r0
+        mov.w r0, @(\offset, r14)
+        exts.w r0, \a
+.endm
+
+/* The first residual of a run is in bits 29-27: turned to bits 4-2 */
+.macro RUN_TURN
+        rotl r13
+        rotl r13
+        rotl r13
+        rotl r13
+        rotl r13
+        rotl r13
+        rotl r13
+.endm
+
+.text
+.align 4
+
+.global ___qoa_slices_decode
+.type ___qoa_slices_decode, @function
+
+___qoa_slices_decode:
+        tst r6, r6
+        bf 1f
+        rts
+        nop
+1:      mov.l r8, @-r15
+        mov.l r9, @-r15
+        mov.l r10, @-r15
+        mov.l r11, @-r15
+        mov.l r12, @-r15
+        mov.l r13, @-r15
+        mov.l r14, @-r15
+        sts.l pr, @-r15
+        add #-FRAME_SIZE, r15
+
+        mov.l r6, @(FRAME_SLICES, r15)
+        mov.l r4, @(FRAME_QOA, r15)
+        mov.l @(QOA_SLICE, r4), r0
+        mov.l r0, @(FRAME_SLICE, r15)
+        mov.l @(QOA_STRIDE, r4), r0
+        mov.l r0, @(FRAME_STRIDE, r15)
+        mov.l .Lresiduals, r0
+        mov.l r0, @(FRAME_TABLE, r15)
+        mov.l .Lsum_min_away, r0
+        lds r0, pr
+        mov.l .Lsum_range, r0
+        mov.l r0, @(FRAME_RANGE, r15)
+        mov r5, r14
+
+        mov.l @(QOA_HISTORY + 0, r4), r8
+        mov.l @(QOA_HISTORY + 4, r4), r9
+        mov.l @(QOA_HISTORY + 8, r4), r10
+        mov.l @(QOA_HISTORY + 12, r4), r11
+        mov.l @(QOA_WEIGHTS + 4, r4), r5
+        mov.l @(QOA_WEIGHTS + 8, r4), r6
+        mov.l @(QOA_WEIGHTS + 12, r4), r7
+        bra .Lslice
+        mov.l @(QOA_WEIGHTS + 0, r4), r4
+
+.align 4
+.Lresiduals:
+        .long ___qoa_residuals
+.Lsum_min_away:                         ! What brings the sample's lowest value, 13 bits up, to 0
+        .long 0x10000000
+.Lsum_range:                            ! 65536 values, 13 bits up
+        .long 0x20000000
+
+.Lslice:
+        mov.l @(FRAME_SLICE, r15), r1
+        mov.l @(FRAME_STRIDE, r15), r2
+        mov.l @r1, r13                  ! The high longword: the scale factor, residuals 0 to 8, a bit of 9
+        mov.l @(4, r1), r3              ! The low one: the other two bits of 9, residuals 10 to 19
+        add r2, r1
+        mov.l r1, @(FRAME_SLICE, r15)
+        mov r13, r0
+        rotl r0
+        rotl r0
+        rotl r0
+        rotl r0
+        and #0x0F, r0                   ! The scale factor: its row is 8 longwords
+        mov.l @(FRAME_TABLE, r15), r12
+        shll2 r0
+        shll2 r0
+        shll r0
+        add r0, r12
+        mov.l r3, @(FRAME_LOW, r15)
+        mov r3, r0                      ! Residuals 0 to 9 in one longword's low 30 bits
+        rotl r0
+        rotl r0
+        and #0x03, r0
+        shll2 r13
+        or r0, r13
+        RUN_TURN
+
+        SAMPLE r8, r9, r10, r11, 0
+        SAMPLE r9, r10, r11, r8, 2
+        SAMPLE r10, r11, r8, r9, 4
+        SAMPLE r11, r8, r9, r10, 6
+        SAMPLE r8, r9, r10, r11, 8
+        SAMPLE r9, r10, r11, r8, 10
+        SAMPLE r10, r11, r8, r9, 12
+        SAMPLE r11, r8, r9, r10, 14
+        SAMPLE r8, r9, r10, r11, 16
+        SAMPLE r9, r10, r11, r8, 18
+
+        mov.l @(FRAME_LOW, r15), r13
+        add #20, r14
+        RUN_TURN
+
+        SAMPLE r10, r11, r8, r9, 0
+        SAMPLE r11, r8, r9, r10, 2
+        SAMPLE r8, r9, r10, r11, 4
+        SAMPLE r9, r10, r11, r8, 6
+        SAMPLE r10, r11, r8, r9, 8
+        SAMPLE r11, r8, r9, r10, 10
+        SAMPLE r8, r9, r10, r11, 12
+        SAMPLE r9, r10, r11, r8, 14
+        SAMPLE r10, r11, r8, r9, 16
+        SAMPLE r11, r8, r9, r10, 18
+
+        mov.l @(FRAME_SLICES, r15), r0
+        add #20, r14
+        dt r0
+        bt/s .Ldone
+        mov.l r0, @(FRAME_SLICES, r15)
+        bra .Lslice
+        nop
+
+.Ldone:
+        mov.l @(FRAME_QOA, r15), r0
+        mov.l @(FRAME_SLICE, r15), r1
+        mov.l r8, @(QOA_HISTORY + 0, r0)
+        mov.l r9, @(QOA_HISTORY + 4, r0)
+        mov.l r10, @(QOA_HISTORY + 8, r0)
+        mov.l r11, @(QOA_HISTORY + 12, r0)
+        mov.l r4, @(QOA_WEIGHTS + 0, r0)
+        mov.l r5, @(QOA_WEIGHTS + 4, r0)
+        mov.l r6, @(QOA_WEIGHTS + 8, r0)
+        mov.l r7, @(QOA_WEIGHTS + 12, r0)
+        mov.l r1, @(QOA_SLICE, r0)
+
+        add #FRAME_SIZE, r15
+        lds.l @r15+, pr
+        mov.l @r15+, r14
+        mov.l @r15+, r13
+        mov.l @r15+, r12
+        mov.l @r15+, r11
+        mov.l @r15+, r10
+        mov.l @r15+, r9
+        rts
+        mov.l @r15+, r8
+
+.size ___qoa_slices_decode, .-___qoa_slices_decode

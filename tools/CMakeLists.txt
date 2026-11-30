@@ -1,7 +1,8 @@
 # Name:         CMakeLists.txt
 # Description:  The host tools the SDK's build runs on the PC: satdisc (the disc image and its cue),
-#               satasset (a source asset into C), satsym (a program's symbol table for its crash
-#               screen), janus (the SDK's command line) and satpack (a file compressed for the disc).
+#               satasset (a source asset into C), satdsp (an SCU DSP program into C, #49), satsym (a
+#               program's symbol table for its crash screen), janus (the SDK's command line) and
+#               satpack (a file compressed for the disc).
 # Version:      0.4.0
 # Created:      17-11-2026
 # Modified:     29-11-2026
@@ -43,6 +44,15 @@ else()
 	target_compile_options(cjson PRIVATE -w)
 endif()
 
+# QOA's reference encoder and decoder (MIT, tools/third_party/qoa, #50), a third party's code as well: satasset's
+# qoa format encodes with it.
+add_library(qoa OBJECT third_party/qoa/qoa_impl.c)
+if(MSVC)
+	target_compile_options(qoa PRIVATE /W0 /utf-8)
+else()
+	target_compile_options(qoa PRIVATE -w)
+endif()
+
 if(MSVC)
 	add_compile_options(/W4 /utf-8)
 	add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
@@ -56,7 +66,10 @@ add_executable(satdisc disc/satdisc.c disc/satdisc_iso.c)
 # satasset converts a source asset into what a program compiles in (#33); model.c its 3D models (#85),
 # pcm.c its sounds (#84), chars.c the characters file of a font and po.c a game's strings (#38).
 add_executable(satasset asset/satasset.c asset/model.c asset/gltf.c asset/pcm.c asset/chars.c asset/po.c
-	asset/song.c asset/song_build.c asset/smf.c asset/sf2.c $<TARGET_OBJECTS:stb_image> $<TARGET_OBJECTS:cjson>)
+	asset/song.c asset/song_build.c asset/smf.c asset/sf2.c asset/audio.c asset/qoa.c
+	# libcodec's QOA decoder as it is: satasset decodes with it each file it writes (#50).
+	"${CMAKE_CURRENT_SOURCE_DIR}/../sdk/janus/libcodec/qoa.c"
+	$<TARGET_OBJECTS:stb_image> $<TARGET_OBJECTS:cjson> $<TARGET_OBJECTS:qoa>)
 # The song format (#107) writes the image Janus's driver reads, so it reads the layout from the headers the driver and
 # libjanus read (scsp/song.h, scsp/sound.h): numbers only, the same for the host's compiler.
 target_include_directories(satasset PRIVATE third_party/stb third_party/cjson "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/janus/libjanus/scu/bus/b/scsp")
@@ -64,6 +77,10 @@ if(NOT WIN32)
 	# stb_image calls pow(): libm on Linux, part of libSystem on macOS (where -lm still links).
 	target_link_libraries(satasset PRIVATE m)
 endif()
+
+# satdsp assembles an SCU DSP program into the words scu_dsp_program_load takes, and disassembles them (#49).
+# dsp_dis.c is its own file: emu/ compiles it too, for the DSP's program in its dumps and its trace.
+add_executable(satdsp dsp/satdsp.c dsp/dsp_asm.c dsp/dsp_dis.c)
 
 add_executable(janus janus/janus.c)
 if(WIN32)
@@ -128,4 +145,4 @@ endif()
 
 # Into bin/ of the folder the SDK installs into (sdk/CMakeLists.txt), after the build:
 #   cmake --install build/tools --config Release --prefix <folder>
-install(TARGETS satdisc satasset satsym janus satpack RUNTIME DESTINATION bin)
+install(TARGETS satdisc satasset satdsp satsym janus satpack RUNTIME DESTINATION bin)

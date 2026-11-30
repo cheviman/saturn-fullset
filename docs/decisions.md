@@ -3617,6 +3617,186 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   2700 (its intro movie) and Street Fighter Alpha at 900 (the Capcom logo) are the same animation shifted. With
   `--frame-hashes`, all 280 and 12 changed frames of those two runs are frames of the base's run within three frames
   of their place, and the last one is the base's previous frame.
+- **libmic3d's split twins hung on a notification the native lost, and the console doesn't: a 0 clears one of
+  FTCSR's flags only after it was read as 1** (30-11-2026, #327). What `split.py` called a difference was a twin that
+  had stopped: its VDP1 VRAM is the same at frames 740, 900 and 1200. The discs it found are those that turn the
+  scene for 68 frames before holding it (`mic3d_f2`, `mic3d_fov0` to `2`); the others hold frame 0 or 18, before the
+  hang. The traces put the two SH-2 waiting for each other from frame 710 of `mic3d_fov0_split`: the master in
+  `__slave_job_wait`'s `cpu_dual_notification_wait`, the slave in its own polling loop.
+  - **The cause**, found with a probe in the emulator at 5ebffd2 that reports each 0 that clears a flag never read as
+    1. `mic3d_fov0_split`, `1` and `2` each have one, the same: the master at cycle 319,741,072, in
+    `cpu_frt.c`'s `_frt_ovi_handler` (the write at 0x06005E16), and `mic3d_f2_split`, which passes, has none.
+    The handler clears OVF with `ftcsr &= ~0x02`: it read 0x0E (at 0x06005E10), the slave's notification
+    set ICF before the write three instructions later, and the write of 0x0C cleared it too. The SH7604 hardware manual
+    says ICF (likewise OCFA, OCFB and OVF, 11.2.5, pp. 300-301) is cleared only after a read while set to 1 is followed
+    by a 0 write; the console keeps that ICF. `cpu_perf` turns the overflow interrupt on, about every 20 ms
+    on each CPU, so which frame's notification falls there moves with the layout and with anything that moves
+    the emulator's timing (#227).
+  - **So it is the emulator, not libmic3d**: neither `render.c` nor `slave.c` changes, and the handler is right as
+    it is. The native now keeps which of FTCSR's flags were read while they were 1 (`frt.flagsRead`), as it does with
+    RTCSR's CMF (#229), and a 0 clears only those. The save state keeps it (version 4). //? A flag raised again while
+    it is still 1 and already read can still be cleared by the next 0; the manual doesn't say what the chip does.
+    The other modules' flags have the same rule and the native doesn't follow it: #360.
+  - **What the job system (#49) changes**: only when the notifications come. The master still waits on ICF
+    (`cpu_job.c`'s `_idle`), so a notification lost the same way stops it even though the slave's count of jobs done is
+    in memory; `split.py` passing on it says nothing. `cpu_job.c` gets no workaround, since the console doesn't need
+    one.
+  - **Measured** on Windows (MSVC, BIOS 1.01a (U)). The test `sh2_ftcsr` is the manual's rule case by case, the
+    notification between the read and the write among them: it fails 6 of its 13 cases with any 0 clearing (the
+    control), and ctest passes 38 of 38. `split.py`, on one emulator build at 5ebffd2 with and without the rule:
+    5ebffd2 28 of 31 without (`mic3d_fov0`, `1` and `2` at 0x00080, 0x00081 and 0x00086, as the issue says) and 31
+    of 31 with it; 15c1f4b 30 of 31 without (`mic3d_f2` at 0x00083, as the issue says) and 31 of 31 with it; 657bf2c
+    21 of 21 both ways, its tree having the ten discs of #143 and #145 less. With the layout moved on purpose (a
+    function of 8, 36, 96, 256, 1036, 2060 or 4100 bytes before libmic3d's slave code, and none), `mic3d_f2` and
+    `mic3d_fov0` to `2` at 5ebffd2: without the rule 17 of the 32 pairs differ, a different set from one layout to another and all four at 2060, and
+    they are exactly the 17 with a write in the window; with it all 32 are the same, with the same 17 writes there. The
+    padding counts only if `nm` shows the hand-off's functions moved: a first version, which the linker dropped,
+    moved nothing and gave the same result for every size. On this tree, merged with c80a1d8, `split.py` passes, and
+    the four pairs are the same at five layouts (0, 36, 256, 1036 and 4100) with the rule and without it: no write
+    falls in the window there, so that control tells nothing apart. `save_state.py` on `mic3d_fov0_split` and
+    Virtua Fighter 2, saved at frame 700: the next 200 frames and the whole state at 900 are the same. Nothing
+    of the SDK changes, so the fix needs no new console run of `mic3d_dual` or its control.
+  - **Daytona USA stopped the same way.** Three games ran 2400 frames on two builds that differ only in the rule:
+    Virtua Fighter 2 and Virtua Cop give the same frames, and Daytona's last 17 differ. Without the rule its demo
+    stops at frame 2382 and the picture never moves again (to frame 2700): the master is at 0x0600C11A in 196 of the
+    211 frames from 2390 on and the slave at 0x06034F34 in 210. With it the demo goes on to "PRESS START BUTTON".
+    //? Which of the game's notifications was lost wasn't looked for. The other seven games of the ten, Linux and macOS
+    not run: a game that clears a flag without reading it now finds it still set, as on the console.
+- **A game's sound is QOA, decoded on an SH-2; Vorbis, FLAC and the 68000 are measured out** (30-11-2026, #50).
+  `sdk/tests/audio_codecs.py` runs each candidate at each lowered setting on one SH-2, with nothing else running, and
+  checks its samples by a hash of them all against the host's decoder, and QOA's against the reference decoder too.
+  On the native (Windows, BIOS 1.01a (U)), the first 3 s of Daytona USA's CD track 3 on the discs; the bit rate and
+  the quality are the mean over 10 s of four CD tracks (Daytona USA 3, Sonic 3D Blast 4, Sega Touring Car 5 and
+  Virtua Fighter 2 10), all 44.1 kHz; only their figures are in the repository. CPU is of one SH-2 and start is what
+  comes before the first 1020 samples, them included. Program is the decoder's code, tables and fixed buffers, less
+  what any disc has:
+
+  | candidate | kHz, channels | kbps | CPU | start | program, heap, stack | SNR | NMR | disturbed |
+  |---|---|---|---|---|---|---|---|---|
+  | QOA, SH-2 assembly | 44.1, 2 | 285 | 20.9% | 5 ms | 8.4, 0, 0.1 KB | 28.4 dB | -12.3 dB | 10.8% |
+  | QOA, SH-2 assembly | 39.6, 2 | 256 | 18.7% | 5 ms | the same | 26.2 dB | -11.0 dB | 19.6% |
+  | QOA, SH-2 assembly | 32, 2 | 207 | 15.1% | 5 ms | the same | 23.5 dB | -8.5 dB | 51.1% |
+  | QOA, SH-2 assembly | 44.1, 1 | 143 | 10.5% | 2 ms | the same | 29.6 dB | -11.3 dB | 21.9% |
+  | QOA, SH-2 assembly | 32, 1 | 104 | 7.6% | 2 ms | the same | 25.0 dB | -7.7 dB | 59.0% |
+  | QOA, SH-2 assembly | 22.05, 1 | 71 | 5.3% | 2 ms | the same | 21.1 dB | -5.5 dB | 99.9% |
+  | QOA, 68000, C | 44.1, 1 | 143 | 294% of the 68000 | | 7.1 KB of the SH-2's | as above | | |
+  | QOA, 68000, C | 32, 1 | 104 | 214% of the 68000 | | the same | as above | | |
+  | QOA, 68000, C | 22.05, 1 | 71 | 147% of the 68000 | | the same | as above | | |
+  | Vorbis, 256 kbps asked | 44.1, 2 | 285 | 226% | 492 ms | 101, 229, 3.8 KB | 27.2 dB | -16.1 dB | 0% |
+  | Vorbis, 128 kbps asked | 44.1, 2 | 133 | 182% | 423 ms | 101, 176, 3.8 KB | 17.5 dB | -6.3 dB | 45.6% |
+  | Vorbis, quality 1 | 32, 2 | 74 | 128% | 345 ms | 101, 148, 2.6 KB | 13.3 dB | -2.6 dB | 98.9% |
+  | Vorbis, quality 2 | 32, 1 | 64 | 68% | 349 ms | 101, 140, 5.2 KB | 18.2 dB | -6.3 dB | 83.6% |
+  | Vorbis, quality 0 | 22.05, 1 | 36 | 45% | 353 ms | 101, 123, 5.2 KB | 13.4 dB | -1.9 dB | 100% |
+  | FLAC, level 8 | 44.1, 2 | 981 | 168% | 170 ms | 47, 40, 4.3 KB | exact | none | 0% |
+
+  - **QOA runs on an SH-2, not on the 68000**, which the issue expected. libcodec's C needs 1.5 of the 68000 for
+    22.05 kHz mono. No assembly makes room for the sound driver: a sample takes four MULS.W of 38 to 70 cycles each
+    (38 + 2n, M68000UM's standard instruction times), 30% to 55% of its 11.29 MHz at that rate before anything else.
+    It costs an SH-2 5.3%. A channel depends on nothing of the other, so the job system (#49) can give the slave
+    one or both, but that split, and the SCU DSP, weren't measured.
+  - **The SH-2's loop is in assembly** (`qoa_sh2.sx`) because it takes 11% less time than GCC's C (209 ms against
+    235 ms a second of 44.1 kHz stereo) and gives the same samples and state. It shifts by 13 once, after clamping,
+    and turns the predictor's four samples among four registers (`qoa.c` says why each number comes out the same).
+    The host's decoder is the same C. One of the clamp's two constants is in the stack and not in MACH, which costs
+    0.8%: the SH7604 hardware manual says a MULS.W writes MAC and not whether it leaves MACH (table 2.13, p. 36).
+  - **The weights are 16 bits in each product**, which is what a frame's header stores; the reference keeps 32. The
+    encoder holds them under that by a penalty, not by a bound, so satasset decodes each file with both and refuses
+    one they don't agree on. No file measured here was refused.
+  - **256 kbps is QOA at 39.6 kHz**, not a variant of the format: 3.2 bits a sample and the frames' headers come to
+    6.4625 bits a second for each Hz of stereo. It loses the band from about 18.6 to 20.7 kHz and, as measured,
+    quality at 256 kbps against 285.
+  - **Vorbis at the rate it needs doesn't fit** (2.3 SH-2, and half a second and 330 KB to start). Its mono settings
+    fit only whole menus that can give it most of an SH-2, and at 32 kHz mono QOA's noise is further under the mask
+    at 8% of one. It shapes its noise better at 285 kbps (NMR 4 dB lower). //? Tremor's lowmem branch (89a7534),
+    smaller and slower, crashes on a 64-bit PC and never finished its first clip on the native; why wasn't looked for.
+  - **FLAC stays the reference of exact quality**: its 123 KB/s fits the drive, its CPU doesn't. //? dr_flac is
+    portable C that reads 64 bits at a time, and a decoder for the SH-2 would cost less; none was written.
+  - **CD-DA is free**: no CPU, no RAM and the disc's own quality, with the drive busy (#13). Nothing was measured.
+  - The quality: SNR can't put in order a codec that keeps the waveform and one that shapes its noise, so it goes
+    beside a noise to mask ratio after ITU-R BS.1387-1 (`codecs/host/quality.c` says what it leaves out). Its
+    control puts the same noise beside a tone, which hides it (-26 dB, no frame disturbed), and far from it (+25 dB,
+    every frame), at the same 41.9 dB of SNR. It puts settings in order and says nothing of whether one is heard:
+    that is the ABX listening's, from satasset's `--wav` and `--pcm`.
+  - The other controls: `audio_codecs.py --control flip` flips a byte of one clip on the disc, and only that clip's
+    hash changes. The sound that `saturn_add_asset`'s `FORMAT qoa` encodes and links decodes to the same samples as
+    the same setting read from the disc.
+  - Third parties: QOA's reference code (MIT) is in `tools/third_party/qoa`; Tremor 820fb32 (BSD), libogg 1.3.6
+    (BSD) and dr_flac dfbebc3 (public domain or MIT-0) are cloned by `--fetch` at those commits, for the measurement
+    alone, and nothing of theirs is in the repository or in a game.
+  - Not done: the console's column, the ABX listening, and Linux and macOS. //? On the native the 68000 has sound RAM
+    to itself, with no slot playing, so a console's figures can only be worse there. The issue's purposes (menu
+    music, in-game music, effect, cutscene) aren't an option yet: `RATE` and `CHANNELS` are given by hand, and
+    the listening will say what each purpose can do with.
+- **A modern video decoder doesn't fit in two SH-2 at a size worth playing** (30-11-2026, #50). `sdk/tests/video.py`
+  encodes a clip with x264 as H.264 baseline (one I frame, then P frames with one reference), decodes it on the
+  native with h264bsd (Android's decoder, 42bcb5d, Apache 2.0, cloned by `--fetch` and only measured) and checks the
+  hash of every frame against ffmpeg's decoder: H.264 decodes to the same bits in all of them. Windows, 2 s of a
+  fractal being zoomed into, so the whole picture moves; the time is decoding alone, every frame after the first;
+  "fastdecode" is x264's tuning, with no deblocking and no weighted prediction. Beside each one, ffmpeg's Cinepak at
+  the same rate, the issue's yardstick, measured for quality and never decoded:
+
+  | size | frames a second | tuning | kbps | ms a frame | longest | CPU of one SH-2 | heap | SSIM | Cinepak's SSIM |
+  |---|---|---|---|---|---|---|---|---|---|
+  | 320x224 | 15 | none | 989 | 677 | 737 | 1016% | 278 KB | 0.896 | 0.860 |
+  | 320x224 | 15 | fastdecode | 991 | 570 | 637 | 855% | 278 KB | 0.896 | 0.860 |
+  | 176x128 | 15 | fastdecode | 307 | 193 | 212 | 289% | 92 KB | 0.900 | 0.843 |
+  | 160x112 | 10 | fastdecode | 154 | 151 | 168 | 151% | 75 KB | 0.986 | 0.865 |
+  | 96x64 | 10 | fastdecode | 55 | 55 | 60 | 55% | 31 KB | 0.980 | 0.741 |
+
+  The colour conversion and the copy to VRAM come on top, and only 96x64 at 10 frames a second leaves room for them.
+  //? h264bsd is portable C: motion compensation and the transform in assembly, and the work split between the two
+  SH-2, would lower it, but 320x224 at 15 needs a decoder 8.5 times faster just to take one whole SH-2. The clip moves
+  everywhere, which is worse than most film and better than a cut; a real film is measured with `--movie`, and
+  none was. So the next step is the issue's other road, a codec made for the Saturn: cells or paletted bitmaps,
+  vector quantization and repeated blocks, palettes per scene, half a frame to each SH-2. Nothing of it is designed
+  yet. The control: with a byte of the first clip flipped on the disc, its frames aren't ffmpeg's. The console, Linux
+  and macOS not run.
+- **Janus's job system: one table, only the master hands work out, and the slave's queue is two deep** (30-11-2026,
+  #49). `cpu/job.h` (`cpu_job.c`). The master keeps the table of posted jobs (32) and is the only one that hands
+  them out; the slave has a queue of its own that the master fills and the slave empties, and the DSP one job at a
+  time that the master starts and collects. Every shared word has one writer and lives in the cache-through
+  partition (`__uncached`), so no lock is needed: TAS.B between the two SH-2 is not relied on. Each side tells the
+  other through the FRT's input capture (cpu_dual's notifications), so a waiting master watches a flag on its own
+  chip and leaves the bus to the slave. The flag only says "look": what the slave has done is a count in memory, and
+  the master reads that count again after it clears the flag, so two notifications that become one lose no job.
+  Two jobs deep is enough for the slave to go from one to the next while the master runs its own; deeper leaves
+  the slave with work an idle master can't take back at the end of a batch.
+  - Coherence at the hand-off (the SH-2's cache has no snoop function, SH7604 hardware manual 8.5.2 and 8.5.3,
+    p.227): the slave purges the job's argument block before it runs it, and the master what a job says it writes
+    when it sees it done. Two coherence probes run before the steps and are what the controls fail; the workload
+    goes through each cache several times over and shows no stale line.
+  - The DSP's programs: `satdsp` assembles and disassembles the manual's command pages (`tools/dsp`), its test
+    checks 2013 commands against a model of the manual's figures, and `saturn_add_dsp_program` runs it in the
+    build. `saturn_headless` dumps, traces and breaks on the DSP with the same disassembler. The test found
+    that the native's DSP left RA0 and WA0 as its memory had them: 0 now, a `//?`.
+  - libmic3d's split posts each mesh's second half as a job only the slave may run, so a program and libmic3d share
+    the slave. `render_cpus_set(RENDER_CPUS_SPLIT)` starts the job system unless the program already has, and
+    nothing gives the slave's entry back; the slave must be one of `cpu_jobs_workers_set`'s workers while a mesh is
+    drawn split. `mic3d_dual_stale` leaves the purge out of `cpu_job.c` now, not out of libmic3d's `slave.c`, so its
+    lists need a new run on the console; `mic3d_dual`'s must still be equal in 32 of 32.
+  - Measured on Windows (MSVC, the native, BIOS 1.01a (U)), on the merge with c80a1d8: `jobs.py` and its two controls
+    pass; a step takes 9,762 us on the master alone and 6,518 us with the slave (1.50, faster in 24 of 24), and with
+    the DSP 2,889 us (3.38), a figure that is the native's alone, since it runs a DSP program in no time. At 186e456
+    plus #49 the same on Windows and on Linux (9,763, 6,452 and 2,832 us), with `dual.py`, `dual.py --stale` and
+    `split.py` passing on both. `mic3d_dual` on the merge is in #346's entry below. macOS not run.
+    //? On the console nothing is measured yet: the speedups, the DSP's DMA add number 2 between work RAM and its
+    data RAM (`transform.dsp`), and what polling the DSP's end costs the slave (`cpu_job.c`). The disc is ready
+    (`sdk/README.md` says what its first page must show), and #49 stays open until it runs there.
+- **DSTA is read from the SCU DMA engine's own queue** (30-11-2026, #346). #329 gave a transfer its time and left
+  the DMA status register (25FE007CH) reading 0, "stopped", so Janus, which asks DSTA whether a level is free
+  (`scu_dma_level_wait`), started a level's next transfer over the one still running, and `mic3d_dual` waited for its
+  list's end for ever. A read of DSTA now gives the operation bit (D0MV, D1MV, D2MV) of the level whose transfer runs
+  and the standby bit (D0WT, D1WT, D2WT) of each one behind it, and 0 from the cycle a transfer's time is up (SCU
+  User's Manual Figure 3.13, pp. 48-49). It is worked out from `scuDmaRuns` at each read and stored nowhere, so the
+  read changes nothing and the save state, which keeps those transfers (below), keeps DSTA too, with no new version.
+  `scu_dma_timing` checks the bits at the cycles before and after an end, on standby, after a save and a load, and
+  that the state is the same after a read as before it; with the write's cycle set to 0 (the control) it fails the
+  three cases that must see a bit. Not modelled, a `//?` in `system_bus.cpp`: the interrupted bits (D0BK, D1BK), the
+  bus access bits (DACSA, DACSB, DACSD) and the DSP's (DDMV, DDWT). Measured on Windows: `dual.py` on `mic3d_dual`
+  passes (17,436 us alone, 15,251 us split, 1.14, the hashes 7AE2063A and 4B9F85C8 as before #329), and the emulator
+  at 186e456, with no DSTA (the control), doesn't reach its end in 2400 frames; ctest 37 of 37; the README's 47 mic3d
+  and projection checks pass on the merge with c80a1d8, with #327's rule in the emulator too. The ten games at
+  frames 900, 1800, 2700 and 3600, 186e456 against the same change on it: 40 of 40 the same picture.
 - **X-Men vs. Street Fighter's missing sprites are a race in the game, not an early END** (#326, same phenomenon as
   #322). The sprite-stream decoder (0x06023210/12) does `MULS.W` and later `STS MACL`; the Timer 0 handler uses MACL
   too, and the game's interrupt dispatcher (0x060008F4) doesn't save MACH/MACL, so a Timer 0 interrupt between the

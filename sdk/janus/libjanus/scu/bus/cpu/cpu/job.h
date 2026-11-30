@@ -1,0 +1,166 @@
+/**
+ *    Name:         job.h
+ *    Description:  The job system (#49): work posted by the master and run by whichever worker is free, the master
+ *                  itself, the slave SH-2 and the SCU DSP, with the caches' coherence between the two SH-2 taken
+ *                  care of at the hand-off.
+ *    Version:      0.1.0
+ *    Created:      29-11-2026
+ *    Modified:     29-11-2026
+ *    Author:       Sebastian Toyos
+ */
+
+#ifndef _JANUS_CPU_JOB_H_
+#define _JANUS_CPU_JOB_H_
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include <sys/cdefs.h>
+
+#include <cpu/perf.h>
+#include <scu/dsp.h>
+
+__BEGIN_DECLS
+
+/// @defgroup CPU_JOB CPU jobs
+/// @{
+
+// How it works. The master posts jobs and is the only one that hands them out: the slave has a short queue of its
+// own that only the master fills and only the slave empties, and the DSP runs one job at a time, started and
+// collected by the master. Nothing is written by two CPUs, so no lock is needed and none is used: the SH-2's
+// TAS.B is not relied on between the two CPUs. The slave is told there is work through cpu_dual's notification
+// (the FRT's input capture, cpu/dual.h), and tells the master a job is done the same way, so a waiting master
+// watches a flag on its own chip and puts no traffic on the bus the slave is working through.
+//
+// The caches. Each SH-2 has its own, and neither sees what the other CPU or the DSP writes to memory (the SH-2's
+// cache has no snoop function, SH7604 hardware manual 8.5.2 and 8.5.3, p.227). The job system's own state is in
+// the cache-through partition. For a job's data:
+//  - the job's argument block (arg, arg_size) is purged from the slave's cache before the slave runs the job;
+//  - what the job writes for the master (out, out_size) is purged from the master's cache when the master sees
+//    the job done by the slave or the DSP;
+//  - anything else a job reads that another CPU or the DSP wrote, the job purges itself first
+//    (cpu_cache_area_purge, cpu/cache.h): the job knows what it reads.
+// A job reaches memory before it is counted done: the cache is write-through (8.4.2, p.219).
+//
+// Every call here is the master's, outside interrupt handlers. A job's function runs on the CPU that took it: on
+// the slave it runs at interrupt mask 14 with the slave's own stack (IP_SLAVE_STACK_SIZE), its own thread-local
+// block, its own DIVU and FRT.
+
+/// @brief Jobs posted and not yet seen done, at most.
+#define CPU_JOBS_MAX		32
+
+/// @brief The workers a job may run on, and the workers the system uses: a bit each.
+/// @{
+#define CPU_JOB_MASTER		(1 << 0)
+#define CPU_JOB_SLAVE		(1 << 1)
+#define CPU_JOB_DSP		(1 << 2)
+/// Either SH-2.
+#define CPU_JOB_CPUS		(CPU_JOB_MASTER | CPU_JOB_SLAVE)
+/// Either SH-2, or the DSP for a job that has a DSP form.
+#define CPU_JOB_ANY		(CPU_JOB_MASTER | CPU_JOB_SLAVE | CPU_JOB_DSP)
+/// @}
+
+/// @brief The workers, as cpu_jobs_perf_get and cpu_jobs_count_get name them.
+typedef enum cpu_jobs_worker {
+	CPU_JOBS_WORKER_MASTER,
+	CPU_JOBS_WORKER_SLAVE,
+	CPU_JOBS_WORKER_DSP,
+	CPU_JOBS_WORKERS
+} cpu_jobs_worker_t;
+
+/// @brief What an SH-2 runs for a job.
+typedef void (*cpu_job_run_t)(void *arg);
+
+/// @brief How the SCU DSP runs a job: a program already loaded (scu_dsp_program_load, a satdsp program), started
+/// at pc after count words of params are written to its data RAM (scu_dsp_data_write). The job is done when the
+/// program ends (END or ENDI). The program fetches the job's data and leaves its results by its own DMA, or in
+/// its data RAM for collect to read.
+typedef struct cpu_job_dsp {
+	/// Where the program starts: a label's address, from satdsp's header.
+	scu_dsp_pc_t pc;
+	/// The data RAM page and the offset in it the parameters go to.
+	scu_dsp_ram_t ram_page;
+	uint8_t offset;
+	/// The parameters: count words, or 0 for none.
+	uint8_t count;
+	const uint32_t *params;
+	/// Called by the master, with the job's arg, once the program has ended and before the DSP gets another
+	/// job, to read what it left in data RAM (scu_dsp_data_read); NULL for nothing.
+	cpu_job_run_t collect;
+} cpu_job_dsp_t;
+
+/// @brief A job. cpu_jobs_post copies it: the struct need not outlive the call; what arg, out and dsp point at
+/// must, until the job is done.
+typedef struct cpu_job {
+	/// What an SH-2 runs: run(arg). NULL for a job only the DSP runs.
+	cpu_job_run_t run;
+	/// Its argument, and the bytes of it the slave purges from its cache before it runs the job; 0 for none.
+	void *arg;
+	uint32_t arg_size;
+	/// What the job writes, purged from the master's cache when the slave or the DSP did the job; 0 for none.
+	void *out;
+	uint32_t out_size;
+	/// How the DSP runs it, or NULL for a job only an SH-2 runs.
+	const cpu_job_dsp_t *dsp;
+	/// The workers that may run it (CPU_JOB_*): the first free one of them takes it.
+	uint8_t where;
+} cpu_job_t;
+
+/// @brief A posted job's number, for cpu_jobs_done and cpu_jobs_job_wait.
+typedef int32_t cpu_job_id_t;
+
+/// @brief What cpu_jobs_post returns when CPU_JOBS_MAX jobs are posted and not done.
+#define CPU_JOB_NONE		(-1)
+
+/// @brief Starts the job system: no job posted, every worker in use, the counters off.
+///
+/// @details It takes cpu_dual's two entries (cpu_dual_slave_set and cpu_dual_master_clear): a program that uses
+/// the job system gives its slave work through it, and sets no master entry. Call it again after anything else
+/// has set them. The slave must be in polling mode (CPU_DUAL_ENTRY_POLLING), as Janus starts it.
+void cpu_jobs_init(void);
+
+/// @brief Whether cpu_jobs_init has been called: a library that posts jobs starts the system only if the program
+/// has not (libmic3d's split, render_cpus_set).
+bool cpu_jobs_started(void);
+
+/// @brief The workers the system hands jobs to (CPU_JOB_*). The master always runs jobs in cpu_jobs_wait; without
+/// CPU_JOB_MASTER it runs none. Changes nothing of the jobs already handed out.
+void cpu_jobs_workers_set(uint8_t workers);
+
+/// @brief Posts a job, and hands out what can be handed out.
+///
+/// @returns The job's number, or CPU_JOB_NONE when CPU_JOBS_MAX jobs wait: cpu_jobs_wait first.
+cpu_job_id_t cpu_jobs_post(const cpu_job_t *job);
+
+/// @brief Whether the job is done. Hands out what can be handed out, so calling it keeps the workers fed.
+bool cpu_jobs_done(cpu_job_id_t id);
+
+/// @brief Waits until the job is done, handing jobs out meanwhile; the master runs none here.
+void cpu_jobs_job_wait(cpu_job_id_t id);
+
+/// @brief Runs jobs on the master and hands them out until every posted job is done.
+///
+/// @details A job that no worker in use may run stops the program (an assert): nothing would ever take it.
+void cpu_jobs_wait(void);
+
+/// @brief Turns each worker's time counter on or off. On, every job is timed: the SH-2 that runs it on its own
+/// FRT (cpu/perf.h), the DSP by the master's FRT from the program's start to the master seeing its end.
+///
+/// @details Turning it on calls cpu_perf_init on each CPU (the slave at its next job), which takes that CPU's FRT
+/// overflow interrupt.
+void cpu_jobs_perf_set(bool enabled);
+
+/// @brief Sets every worker's time and count of jobs to 0. With no job running.
+void cpu_jobs_perf_clear(void);
+
+/// @brief A worker's time running jobs since cpu_jobs_perf_clear, for cpu_perf_ticks_get and cpu_perf_us_get.
+const cpu_perf_t *cpu_jobs_perf_get(cpu_jobs_worker_t worker);
+
+/// @brief The jobs a worker has done since cpu_jobs_perf_clear.
+uint32_t cpu_jobs_count_get(cpu_jobs_worker_t worker);
+
+/// @}
+
+__END_DECLS
+
+#endif /* !_JANUS_CPU_JOB_H_ */

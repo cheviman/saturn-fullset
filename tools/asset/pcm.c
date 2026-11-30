@@ -180,8 +180,8 @@ le32(const uint8_t *p)
 // The OCT and FNS that play a source of this rate at its rate: the octave s below 44100 Hz where the rate
 // reaches 44100 Hz again, and FNS the rest rounded half up; FNS 1024 is the next octave's 0
 // (ST-077-R2 p. 73-74).
-static void
-pitch_of(uint32_t rate, unsigned *oct, unsigned *fns)
+void
+pcm_pitch_of(uint32_t rate, unsigned *oct, unsigned *fns)
 {
 	int s = 0;
 	unsigned long scaled = rate;
@@ -414,7 +414,7 @@ pcm_main(int argc, char **argv)
 	}
 
 	unsigned oct, fns;
-	pitch_of(wav.rate, &oct, &fns);
+	pcm_pitch_of(wav.rate, &oct, &fns);
 
 	char upper[SYMBOL_MAX + 16];
 	snprintf(upper, sizeof(upper), "%s", symbol);

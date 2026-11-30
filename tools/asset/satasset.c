@@ -7,10 +7,11 @@
  *                  a sorted table from code point to glyph and optional widths, and a game's strings from
  *                  PO files into a table, in po.c (#38); a 3D model into
  *                  libmic3d's mesh, in model.c (#85); a WAV into the SCSP's PCM samples, in pcm.c (#84); a .mid
- *                  and its .sf2 into a song for Janus's sound driver, in song.c (#107).
- *    Version:      0.6.0
+ *                  and its .sf2 into a song for Janus's sound driver, in song.c (#107); any audio file into a QOA
+ *                  file, in qoa.c (#50).
+ *    Version:      0.7.0
  *    Created:      18-11-2026
- *    Modified:     25-11-2026
+ *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
  *
  *    Usage: satasset <format> <input.png> <output.c> <output.h> <symbol> [options]
@@ -18,6 +19,8 @@
  *           satasset strings <chars.txt> <output.c> <output.h> <symbol> <language.po>... (po.c)
  *           satasset song <input.mid> <output.c> <output.h> <symbol> --soundfont <file.sf2> --driver <driver.bin>
  *           (song.c)
+ *           satasset qoa <input audio> <output.qoa> <output.h> <symbol> [--rate <hz>] [--channels 1|2]
+ *           [--wav <decoded.wav>] [--pcm <encoded.wav>] (qoa.c)
  *           <format> is rgb555, pal4, pal8, tile4, tile8, sprite4, sprite8 or sprite16, mesh with an OBJ
  *           model as the input (model.c), or pcm with a WAV as the input (pcm.c).
  *           tile4, tile8:  --cell 8|16   the tile's side in dots (default 8)
@@ -40,6 +43,7 @@
 #include "pixel.h"
 #include "model.h"
 #include "pcm.h"
+#include "qoa.h"
 #include "chars.h"
 #include "po.h"
 #include "song.h"
@@ -1233,6 +1237,9 @@ main(int argc, char **argv)
 	// A sound is not a picture: pcm.c reads the WAV and writes it, with the same arguments (#84).
 	if (strcmp(fmt, PCM_FORMAT) == 0) {
 		return pcm_main(argc, argv);
+	}
+	if (strcmp(fmt, QOA_FORMAT) == 0) {
+		return qoa_main(argc, argv);
 	}
 
 	// A song is a .mid and its .sf2: song.c reads both and the driver's image, and writes the song image (#107).
