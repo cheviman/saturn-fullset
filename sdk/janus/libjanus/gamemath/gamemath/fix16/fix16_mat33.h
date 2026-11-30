@@ -217,12 +217,16 @@ constexpr fix16_mat33_t::fix16_mat33_t(
     fix16_t m10, fix16_t m11, fix16_t m12,
     // Row 2
     fix16_t m20, fix16_t m21, fix16_t m22)
-    : row({// Row 0
-           {m00, m01, m02},
-           // Row 1
-           {m10, m11, m12},
-           // Row 2
-           {m20, m21, m22}}) {}
+    // #339: braces, not row({...}). An array member initialized from a parenthesized braced list is ill-formed in
+    // C++17 (GCC took it, warning "list-initializer for non-class type must not be parenthesized"), and C++20's
+    // aggregate initialization from parentheses (P0960) reads it as one element: the whole list went to row[0]
+    // and the build stopped ("could not convert ... to 'fix16_vec3_t'").
+    : row{// Row 0
+          {m00, m01, m02},
+          // Row 1
+          {m10, m11, m12},
+          // Row 2
+          {m20, m21, m22}} {}
 
 inline fix16_mat33_t fix16_mat33_t::operator*(const fix16_mat33_t& other) const {
     fix16_mat33_t result;

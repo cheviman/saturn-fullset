@@ -162,13 +162,55 @@ fix16_vec3_dot(const fix16_vec3_t *v0, const fix16_vec3_t *v1)
     return fix16_vec3_inline_dot(v0, v1);
 }
 
+/* #338: each component of fix16_vec3_cross is the exact a * d - b * c, rounded once to the nearest step, half a
+ * step away from zero, and saturated at fix16's ends. libyaul's took fix16_mul(a, d) - fix16_mul(b, c): each
+ * product cut down to the step below and the difference kept modulo 2^32 steps, so a component was up to a step
+ * under or over the exact (fix16_vec3_cross.py, 30-11-2026) and one past fix16 wrapped to the other sign.
+ *
+ * As #303's fix16_vec3_cross_mag, the difference is taken from the two 64-bit dmuls.l products, in units of 2^-32:
+ * each is at most 2^62 in magnitude, so the difference is under 2^63 and exact. The component in steps is that
+ * over 2^16, which the high word's low half and the low word's high half give (xtrct), after adding the rounding:
+ * VEC3_CROSS_ROUND, half a step, less one unit for a negative difference, so that a tie at -k.5 goes to -(k + 1)
+ * as k.5 goes to k + 1 and the cross product stays antisymmetric, v1 x v0 = -(v0 x v1), to the step. The result
+ * fits fix16 when the rounded high word is in [-2^15, 2^15), which one add and one unsigned compare tell (a shift
+ * of 15 is a libgcc call on the SH-2, which shifts only by 1, 2, 8 and 16); past it the component is fix16's
+ * largest or its most negative, so a cross product too large keeps each component's sign.
+ *
+ * The result must not be v0 or v1, as the __restrict says: libyaul's, as GCC built it (-O2, 30-11-2026), wrote
+ * result->x before it read v0->x and v1->x, so a shared result never worked, and #338 does not start promising it. */
+#define VEC3_CROSS_ROUND                0x00008000UL
+#define VEC3_CROSS_FIT_BIAS             0x00008000UL
+#define VEC3_CROSS_FIT_LIMIT            0x00010000UL
+#define VEC3_CROSS_COMPONENT_MAX        ((fix16_t)INT32_MAX)
+#define VEC3_CROSS_COMPONENT_MIN        ((fix16_t)INT32_MIN)
+
+static inline fix16_t __always_inline
+_vec3_cross_rounded(fix16_t a, fix16_t d, fix16_t b, fix16_t c)
+{
+    /* Two 32 x 32 signed products, dmuls.l on the SH-2, and their exact 64-bit difference (clrt, subc). */
+    const int64_t difference = ((int64_t)a * (int64_t)d) - ((int64_t)b * (int64_t)c);
+
+    /* The difference's sign word is 0 or -1, so the bias is half a step, or half a step less one unit. */
+    const int64_t rounded = difference + (int64_t)(VEC3_CROSS_ROUND + (uint32_t)(difference >> 63));
+
+    const int32_t high = (int32_t)(rounded >> 32);
+    const uint32_t low = (uint32_t)rounded;
+
+    if (((uint32_t)high + VEC3_CROSS_FIT_BIAS) >= VEC3_CROSS_FIT_LIMIT) {
+        return ((high < 0) ? VEC3_CROSS_COMPONENT_MIN : VEC3_CROSS_COMPONENT_MAX);
+    }
+
+    /* rounded >> 16: the high word's low half over the low word's high half. */
+    return (fix16_t)cpu_instr_xtrct((uint32_t)high, low);
+}
+
 void
 fix16_vec3_cross(const fix16_vec3_t * const __restrict v0,
   const fix16_vec3_t * const __restrict v1, fix16_vec3_t * __restrict result)
 {
-    result->x = fix16_mul(v0->y, v1->z) - fix16_mul(v0->z, v1->y);
-    result->y = fix16_mul(v0->z, v1->x) - fix16_mul(v0->x, v1->z);
-    result->z = fix16_mul(v0->x, v1->y) - fix16_mul(v0->y, v1->x);
+    result->x = _vec3_cross_rounded(v0->y, v1->z, v0->z, v1->y);
+    result->y = _vec3_cross_rounded(v0->z, v1->x, v0->x, v1->z);
+    result->z = _vec3_cross_rounded(v0->x, v1->y, v0->y, v1->x);
 }
 
 /* #303: fix16_vec3_cross_mag is the cross product's squared magnitude, exact and rounded to the nearest step for
