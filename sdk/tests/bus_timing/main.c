@@ -4,10 +4,11 @@
  *                  slave's accesses slow it, and what the BIOS left in the bus state controllers; writes the ticks
  *                  to VDP2 VRAM for sdk/tests/bus_timing.py, shows the figures on the screen, and prints them
  *                  through stdout. Since 0.2.0 (#228) it also measures VDP2 VRAM with the display on and a cycle
- *                  pattern that gives the CPU every timing of the bank.
- *    Version:      0.2.0
+ *                  pattern that gives the CPU every timing of the bank, and (#323) the kernels fetching from the
+ *                  cache-through partition and the associative purge's write; 0.2.1 joins the two 0.2.0s.
+ *    Version:      0.2.1
  *    Created:      27-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -26,7 +27,7 @@
 // AT() takes numbers only, as it stringifies them: a computed row goes through the escape's own format, the row
 // its first argument.
 #define ROW_AT			"\x1b[%lu;1H"
-#define VERSION			"bus_timing 0.2.0 (#117 #228)"
+#define VERSION			"bus_timing 0.2.1 (#117 #228 #323)"
 
 // 480 fields is 8 s at 60 Hz, long enough to read a page.
 #define PAGE_FIELDS		480
@@ -59,6 +60,8 @@ void bt_kernel_write_w(uint32_t iterations, volatile void *addr);
 void bt_kernel_write_l(uint32_t iterations, volatile void *addr);
 void bt_kernel_write_l_spaced(uint32_t iterations, volatile void *addr);
 void bt_kernel_read_l_stride(uint32_t iterations, volatile void *addr);
+void bt_kernel_nops_ct(uint32_t iterations, volatile void *addr);
+void bt_kernel_write_l_ct(uint32_t iterations, volatile void *addr);
 
 static void (* const _kernels[BT_KERNELS])(uint32_t, volatile void *) = {
 	[BT_K_NOPS] = bt_kernel_nops,
@@ -70,6 +73,8 @@ static void (* const _kernels[BT_KERNELS])(uint32_t, volatile void *) = {
 	[BT_K_WRITE_L] = bt_kernel_write_l,
 	[BT_K_WRITE_L_SPACED] = bt_kernel_write_l_spaced,
 	[BT_K_READ_L_STRIDE] = bt_kernel_read_l_stride,
+	[BT_K_NOPS_CT] = bt_kernel_nops_ct,
+	[BT_K_WRITE_L_CT] = bt_kernel_write_l_ct,
 };
 
 // The states of a kernel's iteration that are not its accesses: the frame, plus the extra NOPs or ADDs.
@@ -193,6 +198,10 @@ _area_addr(uint8_t area)
 		return (volatile void *)BT_ADDR_VDP1_EDSR;
 	case BT_AREA_VDP2_REG:
 		return (volatile void *)BT_ADDR_VDP2_VCNT;
+	case BT_AREA_PURGE:
+		// The buffer's line in the associative purge partition, as cpu_cache_area_purge writes it (cpu_cache.c's
+		// CALCULATE_PURGE_ADDRESS; the buffer is aligned to a line and at its cacheable address).
+		return (volatile void *)(CPU_CACHE_PURGE | (uintptr_t)_buffer);
 	default:
 		return (volatile void *)(CPU_CACHE_THROUGH | (uintptr_t)_buffer);
 	}
@@ -720,6 +729,25 @@ _page_others(void)
 
 		idx = _find(BT_AREA_VDP2_REG, BT_K_READ_W);
 		dbgio_printf(ROW_AT "%-10s  %c", (unsigned long)row, "VDP2 VCNT", 'w');
+		_print_fig(idx);
+		row++;
+	}
+
+	// From the cache-through partition with the cache on, and the associative purge (#323).
+	{
+		int32_t idx;
+		idx = _find(BT_AREA_HWRAM, BT_K_NOPS_CT);
+		dbgio_printf(ROW_AT "%-10s  ", (unsigned long)row, "nop c-thru");
+		_print_fig(idx);
+		row++;
+
+		idx = _find(BT_AREA_PURGE, BT_K_WRITE_L);
+		dbgio_printf(ROW_AT "%-10s  %c", (unsigned long)row, "purge", 'l');
+		_print_fig(idx);
+		row++;
+
+		idx = _find(BT_AREA_PURGE, BT_K_WRITE_L_CT);
+		dbgio_printf(ROW_AT "%-10s  %c", (unsigned long)row, "purge c-th", 'l');
 		_print_fig(idx);
 		row++;
 	}

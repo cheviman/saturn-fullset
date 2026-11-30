@@ -558,7 +558,10 @@ come on top of this (the SDK milestone's issues).
    it gives both discs' console hashes, built at be84574 (before libmic3d's #136, #137 and #142 changed the
    lists), which `--console` checks; its times for that `mic3d_dual` are 16,021 us alone, 13,360 us split and
    3,482 us the slave, 5% to 6% short of the console's (19% before #116, 10% before #227's cached access's cost;
-   stores one or two instructions apart are #325's):
+   stores one or two instructions apart are #325's). After #136, #137 and #142 (29-11-2026) the native and the
+   console both give 7AE2063A and 4B9F85C8, equal in 32 of 32, 18,246 us alone against 16,006 us split with the
+   slave at 4,534 us on the console (1.13); the native charges the slave's fetches from the bus since #323, and
+   the split master's remaining step is #328:
 
    ```
    py sdk/tests/mic3d/split.py build/sdk
@@ -1307,6 +1310,32 @@ the full names one), and that folder without `--full-names` must be refused, as 
 python3 sdk/tests/long_names.py build/sdk
 ```
 
+A file can go on the disc compressed (#34): `saturn_add_disc(... COMPRESSED <file>...)` packs each with
+`satpack file` (`tools/pack`) and puts it in the disc's root under its own name, as `FILES` does, and the program
+loads it with one call, `fs_load(path, destination, destination_size, &size)` (libbcl's `fs_load.h`; a disc with
+`COMPRESSED` files links libbcl by itself). It finds the file with `cdfs_path_find`, reads it whole with
+`cd_block_sectors_read` (the CD block initialized first, `cd_block_init()`) into a buffer of `malloc`'s, checks it
+and unpacks it into the destination, writing nothing past `destination_size`; `fs_load_size(path, &size)` reads
+only the header, so a program can allocate the destination first. The format is LZSA2, provisionally (the
+console's run decides, `docs/decisions.md`), and it is named in one line, `FS_PACK_FORMAT` in libbcl's
+`fs_pack.h`, which satpack and `fs_load` both follow. A packed file is a 16-byte header (`fs_pack.h`: "SPK", the
+version, the format, the stream's CRC-8, the size unpacked and the stream's size) and the stream. Every status has
+a name (`fs_load_status_name`): `FS_LOAD_NOT_FOUND`, `FS_LOAD_READ_FAILED`, `FS_LOAD_NO_MEMORY`,
+`FS_LOAD_NOT_PACKED` (a file without the header: `fs_load` loads only packed files, so a damaged header can't pass
+for the data), `FS_LOAD_OTHER_FORMAT` (packed by a build with another format), `FS_LOAD_SIZE_MISMATCH` (the file's
+size against its header's, or the bytes unpacked against the header's), `FS_LOAD_BROKEN` (the stream's CRC, or the
+decoder refused it) and `FS_LOAD_DESTINATION_TOO_SMALL`. Into VRAM an LZ decoder is 3.8 to 6 times slower than into
+work RAM: load there and copy. The check, [`tests/fs_load`](tests/fs_load): a disc built with every file of
+#34's corpus (`tests/compress`'s) as `COMPRESSED`, whose program loads each with `fs_load` and compares it with the
+same file as it is on the disc, byte for byte and by its CRC, with 64 guard bytes after it, and asks
+`fs_load_size`; the controls are a file whose header says one byte more and one a byte longer than its header says
+(`FS_LOAD_SIZE_MISMATCH`), one byte of the stream inverted (`FS_LOAD_BROKEN`), a destination one byte short, a file
+not packed and a path the disc doesn't have, each of which must give its named status:
+
+```
+python3 sdk/tests/fs_load.py build/sdk
+```
+
 ### Memory zones
 
 The console has several memories, and each has its own allocator (#39), so a program asks for memory in the zone it
@@ -1346,6 +1375,45 @@ other six pass.
 ```
 python3 sdk/tests/lwram.py build/sdk
 python3 sdk/tests/lwram.py build/sdk --control malloc
+```
+
+### Saving
+
+`<save.h>` (in `janus.h`, #35) is the save API over the BIOS's backup library (`bup.h`): `save_init` once, with
+its 24 KB work area wherever the program likes (low work RAM fits it); `save_connected` and `save_partitions` say
+which devices are there (the console's memory, a backup cartridge); `save_space` gives the free space in bytes and
+blocks and `save_fits` how many files of a size would fit; `save_list` and `save_find` list them;
+`save_write` (name, comment, language, data; the date is the SMPC's clock at the write), `save_read`,
+`save_verify` and `save_delete` work on one; `save_status_string` says a status in words. It never formats on its
+own: an unformatted device is `SAVE_UNFORMATTED`, and `save_format` is a separate call, made after asking the
+player. Names (1 to 11 bytes) and comments (up to 10) are checked before the BIOS sees them: in libjanus's default
+build a bad one stops at a named assert, and without its asserts (`LIBJANUS_DEBUG_RELEASE=0`) it is
+`SAVE_BAD_NAME` or `SAVE_BAD_COMMENT`. Any byte from 0x01 to 0xFF goes, which is what the BIOS takes: `save.c` has
+the measurement.
+
+The check, [`tests/save`](tests/save): run 1 starts with memories nobody formatted, has the BIOS format them
+because the pad says a player agreed, writes three files of known bytes on the console's memory and on a 4 Mbit
+and a 32 Mbit cartridge (one of them filling the free space to the last block; on the 32 Mbit cartridge, whose
+free space is more than the console's RAM holds, pad files of 768 KB come first), checks that one block more is
+refused as no space and leaves the listing as it was and one block less passes, verifies, reads and deletes one.
+[`tests/save_image.py`](tests/save_image.py) then reads the images without the BIOS, after the community's
+description of the format, and every name, comment, date, size and byte must be what was written. One byte of a
+file is flipped in the images, and run 2, from them, must find it with verify and read while the other file
+passes; C held on what run 2 left deletes the test's own files and run 1 passes again. The controls: memories
+nobody formatted and no player's yes are reported unformatted and left untouched, an empty slot is no device, and
+the name one character too long is refused with and without asserts.
+
+On a console the memories hold the player's saves, so filling them takes X held while the disc's menu is up (about
+5 seconds); without it a run writes two small files, deletes the first and leaves `SAVE_B`. It neither writes over
+nor deletes another program's file: C deletes only files whose name and comment are both the test's, which the test
+checks with a `SAVE_B` that has another comment. The screen says in fixed rows what runs now and "SAVE TEST DONE" at
+the end, checked with more lines than it shows. **Do not hold X on a SAROO**: its own library, not the BIOS's,
+answers there, and files as large as the pad files were on 29-11-2026 can damage its cartridge memory
+(`docs/decisions.md`). With X the program asks first whether the library counts with a file's size and doesn't fill
+the memory if it doesn't; that refusal has not been run on a SAROO.
+
+```
+python3 sdk/tests/save.py build/sdk
 ```
 
 ### The stacks and their guard
