@@ -4,9 +4,9 @@ Name:         tls.py
 Description:  Builds sdk/tests/tls and runs its disc on the native emulator (#48): each SH-2 reads and writes its
               thread-local variables and errno, and this script checks that each CPU has a block of its own, filled
               from the template.
-Version:      0.1.0
+Version:      0.1.1
 Created:      24-11-2026
-Modified:     26-11-2026
+Modified:     29-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (#48): picolibc keeps errno and its other state thread-local, at GBR on the SH (janus.x),
@@ -202,7 +202,7 @@ def main():
 			"-G", entries["CMAKE_GENERATOR"],
 			"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],
 			f"-DSATURN_SDK={sdk.as_posix()}",
-			"-DSATURN_BUILD_SAMPLES=OFF"]
+			"-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF"]
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")

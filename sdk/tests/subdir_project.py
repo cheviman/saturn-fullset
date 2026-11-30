@@ -3,9 +3,9 @@
 Name:         subdir_project.py
 Description:  A project outside sdk/ that adds sdk/ with add_subdirectory and calls saturn_add_disc from a
               folder of its own builds, and its A.BIN is byte for byte the hello sample's built in the repository.
-Version:      0.1.2
+Version:      0.1.3
 Created:      20-11-2026
-Modified:     27-11-2026
+Modified:     29-11-2026
 Author:       Sebastian Toyos
 
 Why the reference is the repository's hello: the project's program is hello's main.c, so the two builds differ
@@ -103,7 +103,7 @@ def main():
 		configure = [cmake, "-S", str(game), "-B", str(game / "build"),
 			"-G", entries["CMAKE_GENERATOR"],
 			"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],
-			"-DSATURN_BUILD_SAMPLES=OFF"]
+			"-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF"]
 		# LIBYAUL_IP_DIR: a git worktree has no libyaul submodule, so its reference is configured with the main checkout's
 		# IP blobs, and the project's sdk must look there too (#225).
 		# LIBJANUS_DEBUG_RELEASE changes libjanus.a and so hello's A.BIN (#103): the project's sdk is built

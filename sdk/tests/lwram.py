@@ -4,9 +4,9 @@ Name:         lwram.py
 Description:  Builds sdk/tests/lwram and runs its discs on the native emulator (#39): the low work RAM allocator
               gives out blocks, and this script checks that the blocks are in the pool, that the patterns hold, and
               that the control on malloc fails exactly the checks that need low work RAM.
-Version:      0.2.0
+Version:      0.2.1
 Created:      25-11-2026
-Modified:     27-11-2026
+Modified:     29-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (#39): the reference is external: TLSF's own layout read from tlsf.c and the block sizes
@@ -248,7 +248,7 @@ def main():
 			"-G", entries["CMAKE_GENERATOR"],
 			"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],
 			f"-DSATURN_SDK={sdk.as_posix()}",
-			"-DSATURN_BUILD_SAMPLES=OFF"]
+			"-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF"]
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")

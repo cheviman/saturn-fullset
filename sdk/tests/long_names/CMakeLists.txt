@@ -5,14 +5,14 @@
 #               Parameters" by its names, and the control long_names_level1, in Level 1, without
 #               testgrass2.aseprite (Level 1 has no name for it apart from testgrass.aseprite's).
 #               sdk/tests/long_names.py configures it, runs both discs with --sci-out and checks the lines.
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      29-11-2026
 # Modified:     29-11-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
 #   cmake -S sdk/tests/long_names -B <build> -G Ninja --toolchain <sdk>/cmake/sh2eb-elf.cmake
-#   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF
+#   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF -DSATURN_BUILD_TESTS=OFF
 
 cmake_minimum_required(VERSION 3.21)
 project(long_names LANGUAGES C CXX ASM)

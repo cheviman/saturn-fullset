@@ -5,15 +5,15 @@
 #               its .sf2 (the song test's), with what to hear on the screen. sdk/tests/sound_console.py writes the
 #               audio track, configures it, runs the disc on the native emulator and checks its audio; with --keep
 #               the disc stays for the SAROO's SD card.
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      27-11-2026
-# Modified:     27-11-2026
+# Modified:     29-11-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as sdk/tests/song is: the driver needs the 68000's toolchain, which the SDK's own build
 # doesn't.
 #   cmake -S sdk/tests/sound_console -B <build> -G Ninja --toolchain <sdk>/cmake/sh2eb-elf.cmake
-#   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF
+#   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF -DSATURN_BUILD_TESTS=OFF
 #   	-DSOUND_CONSOLE_TRACK=<file>
 
 cmake_minimum_required(VERSION 3.21)

@@ -3,15 +3,15 @@
 #               SOUND_STREAM_TEST 1 to 4 (a 16-bit sample in one pass, an 8-bit one looped, both at once, and the
 #               control that plays the first part only), each with Janus's 68000 sound driver embedded by
 #               saturn_add_sound_driver. sdk/tests/sound_stream.py configures it and runs them.
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      23-11-2026
-# Modified:     23-11-2026
+# Modified:     29-11-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as sdk/tests/sound is: the driver needs the 68000's toolchain, which the SDK's own
 # build doesn't.
 #   cmake -S sdk/tests/sound_stream -B <build> -G Ninja --toolchain <sdk>/cmake/sh2eb-elf.cmake
-#   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF
+#   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF -DSATURN_BUILD_TESTS=OFF
 
 cmake_minimum_required(VERSION 3.21)
 project(sound_stream_test LANGUAGES C CXX ASM)

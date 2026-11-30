@@ -3,9 +3,9 @@
 Name:         cxx_link.py
 Description:  A C++ program links with sh2eb-elf-gcc, the specs in build.post.bin.mk's order, and no library
               g++ adds; a C program links the same way it always did.
-Version:      0.2.1
+Version:      0.2.2
 Created:      20-11-2026
-Modified:     27-11-2026
+Modified:     29-11-2026
 Author:       Sebastian Toyos
 
 Why it checks the link line: CMake links a target with the compiler of the language with the highest linker
@@ -164,7 +164,7 @@ def main():
 		configure = [cmake, "-S", str(game), "-B", str(game / "build"),
 			"-G", entries["CMAKE_GENERATOR"],
 			"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],
-			"-DSATURN_BUILD_SAMPLES=OFF"]
+			"-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF"]
 		# LIBYAUL_IP_DIR: a git worktree has no libyaul submodule, so its reference is configured with the main checkout's
 		# IP blobs, and the project's sdk must look there too (#225).
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN",

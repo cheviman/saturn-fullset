@@ -4,9 +4,9 @@ Name:         region.py
 Description:  Builds sdk/tests/region and runs its four discs (IP_AREAS J, U, E, JUE) and its control on the native
               emulator with the JP, US and European BIOSes: each disc must boot on exactly the consoles its field
               names, and the control, the IP.BIN the build gave before #39, must boot on none.
-Version:      0.1.0
+Version:      0.1.1
 Created:      25-11-2026
-Modified:     26-11-2026
+Modified:     29-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (#39): a console boots a disc when the IP.BIN's areas field holds the console's area
@@ -286,7 +286,7 @@ def main():
 			"-G", entries["CMAKE_GENERATOR"],
 			"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],
 			f"-DSATURN_SDK={sdk.as_posix()}",
-			"-DSATURN_BUILD_SAMPLES=OFF"]
+			"-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF"]
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")

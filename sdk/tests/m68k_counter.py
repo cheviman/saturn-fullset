@@ -4,9 +4,9 @@ Name:         m68k_counter.py
 Description:  Builds sdk/tests/m68k, runs the two discs it makes (one starts the 68000 with SMPC's SNDON,
               the other is the control) in one of two emulators, and checks the counter the 68000 writes in
               sound RAM: it advances with SNDON and stays still without it.
-Version:      0.2.0
+Version:      0.2.1
 Created:      21-11-2026
-Modified:     26-11-2026
+Modified:     29-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #104): the same 68000 program is embedded in two SH-2 discs that differ only
@@ -121,7 +121,7 @@ def main():
 			"-G", entries["CMAKE_GENERATOR"],
 			"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],
 			f"-DSATURN_SDK={sdk.as_posix()}",
-			"-DSATURN_BUILD_SAMPLES=OFF"]
+			"-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF"]
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")

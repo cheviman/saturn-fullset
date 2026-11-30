@@ -5,9 +5,9 @@ Description:  The stack guard's test (#194) on the native emulator: runs the fou
               end on the master and on the slave, the same recursion within the stack, and the test's own
               control without the guard) with --sci-out and checks the bytes each CPU wrote. The guard's report
               comes from cpu_ubc.c's __exception_user_break; the stacks' bounds are saturn_add_disc's defaults.
-Version:      0.1.0
+Version:      0.1.1
 Created:      27-11-2026
-Modified:     27-11-2026
+Modified:     29-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #194): the guard is channel A of each CPU's user break controller, set to the
@@ -161,7 +161,7 @@ def main():
 				"-G", entries["CMAKE_GENERATOR"],
 				"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],
 				f"-DSATURN_SDK={sdk.as_posix()}",
-				"-DSATURN_BUILD_SAMPLES=OFF"]
+				"-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF"]
 			for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 				if entries.get(name):
 					configure.append(f"-D{name}={entries[name]}")

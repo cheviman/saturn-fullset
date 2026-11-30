@@ -716,7 +716,8 @@ linked with them it outgrows the 8 KB of its `gdbstub.x` (#91 decides its port).
 
 A project can also keep this repository as a submodule and add `sdk/` to its own build, with no install.
 It configures with the repository's toolchain file and `SATURN_HOST_TOOLS`, as the repository's own build
-does, and `-DSATURN_BUILD_SAMPLES=OFF` leaves the samples out:
+does; `-DSATURN_BUILD_SAMPLES=OFF` leaves the samples out and `-DSATURN_BUILD_TESTS=OFF` the SDK's test discs, both
+on by default (#343):
 
 ```cmake
 cmake_minimum_required(VERSION 3.21)

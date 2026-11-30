@@ -7,14 +7,14 @@
 #               no exception runtime (#240), with its control linked against libstdc++'s members.
 #               sdk/tests/cxx_new.py configures it, runs the discs with --sci-out and checks what the master
 #               wrote and the maps.
-# Version:      0.3.0
+# Version:      0.3.1
 # Created:      27-11-2026
-# Modified:     28-11-2026
+# Modified:     29-11-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
 #   cmake -S sdk/tests/cxx_new -B <build> -G Ninja --toolchain <sdk>/cmake/sh2eb-elf.cmake
-#   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF
+#   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF -DSATURN_BUILD_TESTS=OFF
 
 cmake_minimum_required(VERSION 3.21)
 project(cxx_new LANGUAGES C CXX ASM)

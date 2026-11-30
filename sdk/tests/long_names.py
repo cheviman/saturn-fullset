@@ -8,7 +8,7 @@ Description:  Full ISO 9660 names on a disc (#248) on the native emulator: build
               fopen of every file by its name in the build's folder. Built here, each disc runs twice: its image,
               and its disc folder (<name>.cd, #70), which the emulator masters in memory, with --full-names for
               long_names; control: long_names's folder without it is refused, as satdisc refuses it in Level 1.
-Version:      0.3.0
+Version:      0.3.1
 Created:      29-11-2026
 Modified:     29-11-2026
 Author:       Sebastian Toyos
@@ -131,7 +131,8 @@ def main():
 			project = Path(__file__).resolve().parent / "long_names"
 			cmake = os.environ.get("CMAKE") or entries.get("CMAKE_COMMAND") or "cmake"
 			configure = [cmake, "-S", str(project), "-B", str(base / "build"), "-G", entries["CMAKE_GENERATOR"],
-				"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"], f"-DSATURN_SDK={sdk.as_posix()}", "-DSATURN_BUILD_SAMPLES=OFF"]
+				"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"], f"-DSATURN_SDK={sdk.as_posix()}",
+				"-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF"]
 			for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 				if entries.get(name):
 					configure.append(f"-D{name}={entries[name]}")

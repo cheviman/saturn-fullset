@@ -3,14 +3,14 @@
 #               cJSON/ pins them (v1.7.19) and unchanged, one disc per test program as cJSON's tests/CMakeLists.txt
 #               makes one executable per test, and the control, parse_number with every number strtod reads one
 #               more. sdk/tests/cjson.py configures it, runs every disc with --sci-out and reads Unity's report.
-# Version:      0.2.0
+# Version:      0.2.1
 # Created:      24-11-2026
-# Modified:     26-11-2026
+# Modified:     29-11-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
 #   cmake -S sdk/tests/cjson -B <build> -G Ninja --toolchain <sdk>/cmake/sh2eb-elf.cmake
-#   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF
+#   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF -DSATURN_BUILD_TESTS=OFF
 
 cmake_minimum_required(VERSION 3.21)
 project(cjson_suite LANGUAGES C CXX ASM)

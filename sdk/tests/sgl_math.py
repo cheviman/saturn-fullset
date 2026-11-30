@@ -3,9 +3,9 @@ Name:         sgl_math.py
 Description:  libsgl's math test (#18) on the native emulator: builds sdk/tests/sgl_math from a reference build
               of the sdk, runs the disc with --sci-out, and compares each case's line with the record
               spec/sgl/math.md gives for it.
-Version:      0.1.0
+Version:      0.1.1
 Created:      28-11-2026
-Modified:     28-11-2026
+Modified:     29-11-2026
 Author:       Sebastian Toyos
 
 The expected values are read from spec/sgl/math.md at run time, never copied into this script, because the
@@ -242,7 +242,7 @@ def main():
 				"-G", entries["CMAKE_GENERATOR"],
 				"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],
 				f"-DSATURN_SDK={sdk.as_posix()}",
-				"-DSATURN_BUILD_SAMPLES=OFF"]
+				"-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF"]
 			for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 				if entries.get(name):
 					configure.append(f"-D{name}={entries[name]}")

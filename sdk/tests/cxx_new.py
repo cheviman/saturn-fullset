@@ -7,9 +7,9 @@ Description:  The C++ runtime without exceptions (#193) on the native emulator: 
               own operator new replacing Janus's, a throw caught in a program built with -fexceptions, std::string
               and std::wstring), each with its control; and reads cxx_new's and cxx_new_string's maps, which
               must hold none of libsupc++'s exception runtime nor libgcc's unwinder, where their controls' must.
-Version:      0.3.0
+Version:      0.3.1
 Created:      27-11-2026
-Modified:     28-11-2026
+Modified:     29-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #193): the expected text comes from the standard, as new.cxx's and own.cxx's
@@ -203,7 +203,7 @@ def main():
 				"-G", entries["CMAKE_GENERATOR"],
 				"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],
 				f"-DSATURN_SDK={sdk.as_posix()}",
-				"-DSATURN_BUILD_SAMPLES=OFF"]
+				"-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF"]
 			for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 				if entries.get(name):
 					configure.append(f"-D{name}={entries[name]}")

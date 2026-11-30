@@ -5,9 +5,9 @@ Description:  The C++ runtime test (#48, step 4) on the native emulator: runs th
               --sci-out and compares what each CPU wrote with what main.cxx must write; and the same program
               linked with a script of its own that takes Janus's fragments, and that script without
               janus-exit.x, whose exit runs no atexit function (#206).
-Version:      0.2.0
+Version:      0.2.1
 Created:      24-11-2026
-Modified:     27-11-2026
+Modified:     29-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #48, step 4): the expected text comes from the standard and GCC's manual as
@@ -172,7 +172,7 @@ def main():
 				"-G", entries["CMAKE_GENERATOR"],
 				"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],
 				f"-DSATURN_SDK={sdk.as_posix()}",
-				"-DSATURN_BUILD_SAMPLES=OFF"]
+				"-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF"]
 			for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 				if entries.get(name):
 					configure.append(f"-D{name}={entries[name]}")
