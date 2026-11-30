@@ -4015,6 +4015,22 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     its control red; on the native before #233 it is red (rows 25 and 28 red at 1900 frames). The ten games of
     `build/i117_games_ab.py`, 900, 1800, 2700 and 3600 frames, the native at c80a1d8 against this one:
     the 40 frames the same picture (same 40, differ 0). The emulator's ctest: 36 of 36 pass on Windows (MSVC Release).
+  - **Merged into `emu-native-core` on 30-11-2026 with #34's and #16's console runs** (the round's coordinator:
+    33c51f2, 8f29abd, 03a8500, then 6e5d92b's sgl_math start at 7a072ef and #34's timing at 199c047). Built on Windows
+    in its own `build/emu-msvc-b`, because the shared `build/emu-msvc` binary was open by another session's test while
+    the round linked (LNK1104); the shared one stays the previous round's until the next rebuild. ctest 47 of 47 (41,
+    and the six trace tests once their case files and `cd-listing.iso` were copied beside them, as the emulator's
+    README makes them). The README's and the round's 84 commands: the failures are the known ones, `mic3d_dual` and
+    its stale control (#346), VDP1_FB_WLS 2.25 against the console's 2.06 (#347), the exceptions control red as it
+    must be, `satdisc_test` 77 without xorriso; `sgl_math` printed nothing at 03a8500 and gives 23 of 30 with 6e5d92b
+    in, the 7 of #256 (slInversMatrix and its #1, #2, #4, #5, slLookAt#3 and #4). The ten games of
+    `build/i117_games_ab.py` at 900, 1800, 2700 and 3600 frames, c80a1d8's binary against this one: the 40 frames the
+    same picture. A power cut at about 17:20 stopped the block at command 74 of 84; commands 1-74 had each printed
+    their result on this tree, and 75-84, the games and the hashes ran after it on the same tree. Linux (WSL, GCC,
+    Ninja, from a copy of this tree at 199c047): tools, emulator and window build, ctest 41 of 41 (the six trace tests
+    have no case files there), the SDK's 282 programs byte-identical to Windows's (sha256), and the round's 20
+    commands with the same failures and no other: VDP1_FB_WLS 2.25 (#347), sgl_math 23 of 30 (#256), the exceptions
+    control red, mic3d_dual and its stale control (#346). macOS not measured.
   - **Row 41 hangs the console still.** After pages 4 and 5 of 0.4.2 the run went on and the console hung, as 0.4.1's
     video showed on row 41 (TAS.B to the cache's address array, H'60003000); no video this time. `//?` The cause is
     not known (main.c's header): the code moved between 0.3.0, which passed it, and 0.4.0, and a TAS.B that writes
