@@ -2817,6 +2817,19 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   Daytona's 2700 and 3600 (before, the same picture at both, pixel for pixel; after, its attract mode goes on: another
   scene, then its ranking), Virtua Fighter 2's 2700 and 3600 (other frames of the same character intro), and X-Men
   vs. Street Fighter's 3600 (before, Ryu with #322's broken patch; after, whole). None broken.
+  - **Merged into `emu-native-core` on 30-11-2026, with #227's cache contention in** (the round's coordinator): the
+    purge's half cycle is #227's rule and not a charge of the write's own. The core already gave PURGE_WL 1.50 from
+    the cache (the fetch three instructions after meets the purge in the cache, half the kernel's writes), so
+    SH2_PURGE_WRITE is not added (it would give 2.00); what the core lacked was that owed cycle on a fetch that goes
+    to the bus, which readInstr charges now, with the cache on. bus_timing 0.2.1 (the two 0.2.0s joined: #228's
+    cases, then these) on the merged native, Windows and Linux: NOPS_CT 6.39, PURGE_WL 1.50, PURGE_WL_CT 6.89,
+    S_NOPS_CT 11.06, S_NOPS_CT_M_HWRAM_RL 17.53 (the console 6.38, 1.50, 6.89, 11.05, 18.21); the control,
+    `origin/emu-native-core` at efa86c6, gives PURGE_WL 1.50 already and fails PURGE_WL_CT 6.39, S_NOPS_CT 6.39 and
+    S_NOPS_CT_M_HWRAM_RL 5.16. `//?` A load or store through the cache from code that fetches past it is charged the
+    same owed cycle, not measured. `mic3d_dual`'s times on the merged tree can't be taken: the disc doesn't reach its
+    end on the native since #329 (#346; the control the same). VDP1_FB_WLS fails on both, 2.25 against 2.06 (#347,
+    from before the round). The ten games, efa86c6 against the round: 38 of 40 the same picture, Daytona's 2700 and
+    3600 moved (its attract mode at another scene, as at #323's own run), none broken.
 - **After the boot ROM's clock change the slave is off, and Janus starts it again** (27-11-2026, #238, #239).
   The SMPC manual (ST-169-R1, CKCHG352 p.30, CKCHG320 p.31) says that once the clock-change routine has been called,
   each LSI is left thus: VDP1, VDP2, SCU and SCSP at their power-on defaults; the master SH-2 resuming from the
