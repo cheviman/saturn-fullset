@@ -4,9 +4,9 @@
  *                  NBG0 to NBG3, the check of a plan against them, and the search that places each screen's
  *                  data in a bank and its reads in the cycle patterns. The same rules and the same search as
  *                  sdk/tests/layer2d/plane_banks.py, which judges this file's plans in plane_banks_test.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      23-11-2026
- *    Modified:     27-11-2026
+ *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -64,6 +64,13 @@ static const uint8_t _screen_colours[PLANE_BANKS_SCREENS] = {
 	_BIT(PLANE_BANKS_COLOURS_16) | _BIT(PLANE_BANKS_COLOURS_256),
 	_BIT(PLANE_BANKS_COLOURS_16) | _BIT(PLANE_BANKS_COLOURS_256)
 };
+
+// p. 33 (3.3) and Figure 3.3 ("only one can be selected"): a cycle reads pattern names from two banks at most,
+// one of VRAM-A0 and VRAM-B0 and one of VRAM-A1 and VRAM-B1, whatever the screens and the timings. A bank and
+// the one that shuts it out are this far apart (vdp2_vram_bank_t's order: A0, A1, B0, B1). With all four, the
+// console lost NBG0's and NBG1's, in A0 and A1 (photos, 29-11-2026, #169; #341).
+//? Which ones it loses in general, by bank or by screen, is #342's.
+#define _PN_RIVAL		2
 
 // Table 3.2 (p. 33): pattern name data reads a cycle, by reduction.
 static const uint8_t _pn_reads[_STEPS] = { 1, 2, 4 };
@@ -128,12 +135,14 @@ typedef struct _search {
 	uint8_t held[PLANE_BANKS_BANKS];
 	uint8_t marked;			// banks a piece is fixed in, the CPU banks, and the ones with bytes kept
 	uint8_t bitmap_banks;		// banks a bit map is in, one bit a bank (#214)
+	uint8_t pn_held;		// banks pattern names are in, one bit a bank (#341)
 	bool fits;			// some placement of the data fits
 	uint8_t timings;
 	uint8_t pn_bank[PLANE_BANKS_SCREENS];
+	uint8_t pn_banks[PLANE_BANKS_SCREENS];	// one bit a bank
 	uint8_t cg_banks[PLANE_BANKS_SCREENS];	// one bit a bank
 	uint8_t vcs_bank;
-	uint8_t pn_at[PLANE_BANKS_SCREENS];	// the timings of each screen's pattern name reads
+	uint8_t pn_at[PLANE_BANKS_SCREENS];	// the timings of each screen's pattern name reads, all its banks'
 	uint8_t free[PLANE_BANKS_BANKS];
 	uint8_t slots[PLANE_BANKS_BANKS][_TIMINGS_NORMAL];
 } _search_t;
@@ -314,6 +323,13 @@ _banks_mask(int first, uint8_t span)
 	return (uint8_t)(((1U << span) - 1U) << first);
 }
 
+// Whether a cycle may read pattern names from these banks, one bit a bank: no bank with its rival.
+static bool
+_pn_allowed(unsigned int banks)
+{
+	return (banks & (banks >> _PN_RIVAL)) == 0;
+}
+
 // A bit map's lead address is its map offset times 20000H (Table 4.11, p. 97): it starts at a bank's start, and
 // one that goes on into the next banks takes each of them from its start too. So two bit maps never share a
 // bank, while the bytes after a bit map in its last bank hold other data, as bytes like any other piece (#214).
@@ -382,8 +398,6 @@ _slots_set(_search_t *search, int b, unsigned int mask, uint8_t cmd)
 	}
 	search->free[b] = (uint8_t)((cmd == _CMD_NA) ? (search->free[b] | mask) : (search->free[b] & ~mask));
 }
-
-static bool _fill_pn(_search_t *search, int n);
 
 // Each bank on its own: its screens' character reads into its free timings, against Table 3.4 for the
 // timings of each screen's pattern name reads.
@@ -473,34 +487,37 @@ _fill_vcs(_search_t *search)
 	return false;
 }
 
-// The pattern name reads of each cell screen, in its bank, every choice of timings.
+// The pattern name reads of each cell screen, in each bank its tables go through (Table 3.2's whole count
+// there, as plane_banks_check asks), every choice of timings.
 static bool
-_fill_pn(_search_t *search, int n)
+_fill_pn(_search_t *search, int n, int b)
 {
 	if (n == PLANE_BANKS_SCREENS) {
 		return _fill_vcs(search);
 	}
-	const plane_banks_screen_t *s = &search->screens->nbg[n];
-
-	if (!s->on || s->bitmap) {
-		return _fill_pn(search, n + 1);
+	if (b == PLANE_BANKS_BANKS) {
+		return _fill_pn(search, n + 1, 0);
 	}
+	if ((search->pn_banks[n] & _BIT(b)) == 0) {
+		return _fill_pn(search, n, b + 1);
+	}
+	const uint8_t before = search->pn_at[n];
 	uint8_t pn, cg, cg1;
 	bool limited;
-	const int b = search->pn_bank[n];
 
-	_needs(s, &pn, &cg, &cg1, &limited);
+	_needs(&search->screens->nbg[n], &pn, &cg, &cg1, &limited);
 	for (unsigned int pick = 0; pick < _BIT(search->timings); pick++) {
 		if (((pick & ~(unsigned int)search->free[b]) != 0) || (_bits(pick) != pn)) {
 			continue;
 		}
 		_slots_set(search, b, pick, (uint8_t)(_CMD_PN + n));
-		search->pn_at[n] = (uint8_t)pick;
-		if (_fill_pn(search, n + 1)) {
+		search->pn_at[n] = (uint8_t)(before | pick);
+		if (_fill_pn(search, n, b + 1)) {
 			return true;
 		}
 		_slots_set(search, b, pick, _CMD_NA);
 	}
+	search->pn_at[n] = before;
 	return false;
 }
 
@@ -514,6 +531,7 @@ _fill(_search_t *search)
 	search->timings = screens->hires ? _TIMINGS_HIRES : _TIMINGS_NORMAL;
 	memset(search->slots, _CMD_NA, sizeof(search->slots));
 	memset(search->pn_at, 0, sizeof(search->pn_at));
+	memset(search->pn_banks, 0, sizeof(search->pn_banks));
 	memset(search->cg_banks, 0, sizeof(search->cg_banks));
 	memset(search->pn_bank, PLANE_BANKS_NONE, sizeof(search->pn_bank));
 	search->vcs_bank = PLANE_BANKS_NONE;
@@ -526,6 +544,7 @@ _fill(_search_t *search)
 
 		if (item->kind == _ITEM_PN) {
 			search->pn_bank[item->screen] = search->first[i];
+			search->pn_banks[item->screen] = _banks_mask(search->first[i], item->span);
 		} else if (item->kind == _ITEM_CG) {
 			for (int b = search->first[i]; b < search->first[i] + item->span; b++) {
 				search->cg_banks[item->screen] |= (uint8_t)_BIT(b);
@@ -533,6 +552,10 @@ _fill(_search_t *search)
 		} else {
 			search->vcs_bank = search->first[i];
 		}
+	}
+	// The data fits, but no cycle pattern can read these pattern names (Figure 3.3): the fault is the reads'.
+	if (!_pn_allowed(search->pn_held)) {
+		return false;
 	}
 	// How many reads each bank must hold, one more in a CPU bank: past its timings, no fill can work.
 	for (int n = 0; n < PLANE_BANKS_SCREENS; n++) {
@@ -544,10 +567,8 @@ _fill(_search_t *search)
 			continue;
 		}
 		_needs(s, &pn, &cg, &cg1, &limited);
-		if (pn != 0) {
-			load[search->pn_bank[n]] += pn;
-		}
 		for (int b = 0; b < PLANE_BANKS_BANKS; b++) {
+			load[b] += ((search->pn_banks[n] & _BIT(b)) != 0) ? pn : 0;
 			load[b] += ((search->cg_banks[n] & _BIT(b)) != 0) ? cg : 0;
 		}
 		if (s->vcs) {
@@ -559,7 +580,7 @@ _fill(_search_t *search)
 			return false;
 		}
 	}
-	if (!_fill_pn(search, 0)) {
+	if (!_fill_pn(search, 0, 0)) {
 		return false;
 	}
 	for (int b = 0; b < PLANE_BANKS_BANKS; b++) {
@@ -570,8 +591,16 @@ _fill(_search_t *search)
 	return true;
 }
 
+// A bank that holds nothing and that nothing marks.
+static bool
+_blank(const _search_t *search, int b)
+{
+	return (search->held[b] == 0) && ((search->marked & _BIT(b)) == 0);
+}
+
 // Every placement of the pieces that fits, banks that nothing tells apart tried once; stops at the first one
-// _fill() can feed.
+// _fill() can feed. Two blank banks are alike only while their rivals (_PN_RIVAL) are blank too: with pattern
+// names in A0, B0 can take no others and B1 can.
 static bool
 _place(_search_t *search, int i)
 {
@@ -589,8 +618,8 @@ _place(_search_t *search, int i)
 		to = (item->fixed + item->span <= PLANE_BANKS_BANKS) ? item->fixed : (item->fixed - 1);
 	}
 	for (int first = from; first <= to; first++) {
-		if ((item->span == 1) && (item->fixed == PLANE_BANKS_ANY) && (search->held[first] == 0) &&
-		    ((search->marked & _BIT(first)) == 0)) {
+		if ((item->span == 1) && (item->fixed == PLANE_BANKS_ANY) && _blank(search, first) &&
+		    _blank(search, first ^ _PN_RIVAL)) {
 			if (tried_empty) {
 				continue;
 			}
@@ -599,12 +628,22 @@ _place(_search_t *search, int i)
 		if (!_fits(search, item, first)) {
 			continue;
 		}
-		_use(search, item, first, 1);
-		search->first[i] = (uint8_t)first;
-		if (_place(search, i + 1)) {
-			return true;
+		const uint8_t pn_before = search->pn_held;
+
+		if (item->kind == _ITEM_PN) {
+			search->pn_held |= _banks_mask(first, item->span);
 		}
-		_use(search, item, first, -1);
+		// Pattern names _fill() would refuse: the rest is placed only while nothing is known to fit, which
+		// is what tells a lack of reads from a lack of space.
+		if (_pn_allowed(search->pn_held) || !search->fits) {
+			_use(search, item, first, 1);
+			search->first[i] = (uint8_t)first;
+			if (_place(search, i + 1)) {
+				return true;
+			}
+			_use(search, item, first, -1);
+		}
+		search->pn_held = pn_before;
 	}
 	return false;
 }
@@ -773,6 +812,7 @@ plane_banks_check(const plane_banks_screens_t *screens, const plane_banks_plan_t
 	uint8_t cg_at[PLANE_BANKS_SCREENS][PLANE_BANKS_BANKS] = { { 0 } };
 	uint8_t vcs_at[_SCREENS_ZOOM][PLANE_BANKS_BANKS] = { { 0 } };
 	uint8_t cpu = 0;
+	uint8_t pn_read = 0;
 	for (int b = 0; b < PLANE_BANKS_BANKS; b++) {
 		for (int t = 0; t < _TIMINGS_NORMAL; t++) {
 			uint8_t cmd = _slot(plan, b, t);
@@ -783,6 +823,7 @@ plane_banks_check(const plane_banks_screens_t *screens, const plane_banks_plan_t
 			}
 			if (cmd < _CMD_CG) {
 				pn_at[cmd - _CMD_PN][b] |= (uint8_t)_BIT(t);
+				pn_read |= (uint8_t)_BIT(b);
 			} else if (cmd < _CMD_ILLEGAL_FIRST) {
 				cg_at[cmd - _CMD_CG][b] |= (uint8_t)_BIT(t);
 			} else if (cmd < _CMD_CPU) {
@@ -791,6 +832,10 @@ plane_banks_check(const plane_banks_screens_t *screens, const plane_banks_plan_t
 				cpu |= (uint8_t)_BIT(b);
 			}
 		}
+	}
+	// Figure 3.3 (p. 33): the banks those pattern name reads are in.
+	if (!_pn_allowed(pn_read)) {
+		return false;
 	}
 	int vcs_timing[_SCREENS_ZOOM] = { -1, -1 };
 	for (int n = 0; n < PLANE_BANKS_SCREENS; n++) {
@@ -884,10 +929,10 @@ plane_banks_set(const plane_banks_screens_t *screens, plane_banks_plan_t *plan)
 	assert((fail.lack != PLANE_BANKS_LACK_SPACE) || (fail.which != 1) || !"plane_banks: NBG1's data fits in no bank");
 	assert((fail.lack != PLANE_BANKS_LACK_SPACE) || (fail.which != 2) || !"plane_banks: NBG2's data fits in no bank");
 	assert((fail.lack != PLANE_BANKS_LACK_SPACE) || (fail.which != 3) || !"plane_banks: NBG3's data fits in no bank");
-	assert((fail.lack != PLANE_BANKS_LACK_READS) || (fail.which != 0) || !"plane_banks: NBG0 has no timings left for its reads");
-	assert((fail.lack != PLANE_BANKS_LACK_READS) || (fail.which != 1) || !"plane_banks: NBG1 has no timings left for its reads");
-	assert((fail.lack != PLANE_BANKS_LACK_READS) || (fail.which != 2) || !"plane_banks: NBG2 has no timings left for its reads");
-	assert((fail.lack != PLANE_BANKS_LACK_READS) || (fail.which != 3) || !"plane_banks: NBG3 has no timings left for its reads");
+	assert((fail.lack != PLANE_BANKS_LACK_READS) || (fail.which != 0) || !"plane_banks: NBG0 has no timings its reads may take (Tables 3.2-3.4, Figures 3.3 and 3.5)");
+	assert((fail.lack != PLANE_BANKS_LACK_READS) || (fail.which != 1) || !"plane_banks: NBG1 has no timings its reads may take (Tables 3.2-3.4, Figures 3.3 and 3.5)");
+	assert((fail.lack != PLANE_BANKS_LACK_READS) || (fail.which != 2) || !"plane_banks: NBG2 has no timings its reads may take (Tables 3.2-3.4, Figures 3.3 and 3.5)");
+	assert((fail.lack != PLANE_BANKS_LACK_READS) || (fail.which != 3) || !"plane_banks: NBG3 has no timings its reads may take (Tables 3.2-3.4, Figures 3.3 and 3.5)");
 	assert((fail.lack != PLANE_BANKS_LACK_CPU) || (fail.which != 0) || !"plane_banks: VRAM-A0 has no timing left for the CPU");
 	assert((fail.lack != PLANE_BANKS_LACK_CPU) || (fail.which != 1) || !"plane_banks: VRAM-A1 has no timing left for the CPU");
 	assert((fail.lack != PLANE_BANKS_LACK_CPU) || (fail.which != 2) || !"plane_banks: VRAM-B0 has no timing left for the CPU");

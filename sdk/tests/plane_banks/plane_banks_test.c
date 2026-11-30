@@ -5,17 +5,17 @@
  *                  line back with liblayer2d's answer (a plan, or the screen and what it lacks), for
  *                  plane_banks.py --check to judge by the VDP2 manual's rules. For each plan it also makes the
  *                  controls: one read moved to a timing the manual forbids, which the layer's own check must
- *                  refuse (and the script too), two bit maps moved into one bank (Table 4.11, #214), and
- *                  the bytes a program keeps at a bank's end (#179) set
- *                  right up to the plan's data, which it must pass, and one byte into it, which it must
- *                  refuse. Exits 1 when the layer's check fails its own plan or lets a
+ *                  refuse (and the script too), two bit maps moved into one bank (Table 4.11, #214), one
+ *                  screen's pattern names moved beside another's as Figure 3.3 forbids (#341), and the bytes a
+ *                  program keeps at a bank's end (#179) set right up to the plan's data, which it must pass,
+ *                  and one byte into it, which it must refuse. Exits 1 when the layer's check fails its own plan or lets a
  *                  control through, or when plane_banks_set writes other words than the plan's or takes a
  *                  refused set without the assert that names it. An assert of the layer the test doesn't
  *                  expect ends it with EXIT_ASSERT (#190); "plane_banks_test --assert-control" makes one
  *                  fire, for plane_banks.py --run to see the test fail by it.
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      23-11-2026
- *    Modified:     27-11-2026
+ *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -46,6 +46,10 @@ static const uint8_t _cg_range_normal[TIMINGS_NORMAL] = { 0xF7, 0xEF, 0xCF, 0x8F
 static const uint8_t _cg_range_hires[TIMINGS_HIRES] = { 0x07, 0x0E, 0x0D, 0x0B };
 // Table 3.3 (p. 34): character reads at x1 by colours; Table 3.4 binds from two, or when reduced.
 static const uint8_t _cg_x1[PLANE_BANKS_COLOURS_COUNT] = { 1, 2, 4, 4, 8 };
+
+// Figure 3.3 (p. 33): of A0 and B0, and of A1 and B1, only one can be selected for pattern name reads. The
+// other bank of each bank's list, written here apart from plane_banks.c.
+static const uint8_t _pn_other[PLANE_BANKS_BANKS] = { 2, 3, 0, 1 };
 
 static const char * const _lack_name[] = { "fed", "setting", "display", "space", "reads", "cpu" };
 
@@ -384,18 +388,14 @@ _piece(uint32_t used[PLANE_BANKS_BANKS], uint32_t size, uint8_t first)
 	}
 }
 
-// #179's controls, on the bank that holds the most: the plan with every byte past that bank's data kept,
-// which the layer's check must pass ("full"), and with one byte more kept, the data's last, which it must
-// refuse ("kept"). The other banks keep what the set gave them. Returns the faults.
-static int
-_control_kept(const char *echo, const plane_banks_screens_t *screens, const plane_banks_plan_t *plan)
+// Every piece of the plan's data, by _piece.
+static void
+_plan_used(const plane_banks_screens_t *screens, const plane_banks_plan_t *plan,
+    uint32_t used[PLANE_BANKS_BANKS])
 {
-	uint32_t used[PLANE_BANKS_BANKS] = { 0 };
-	char line[LINE_MAX];
 	bool vcs = false;
-	int most = 0;
-	int faults = 0;
 
+	memset(used, 0, sizeof(uint32_t) * PLANE_BANKS_BANKS);
 	for (int n = 0; n < PLANE_BANKS_SCREENS; n++) {
 		const plane_banks_screen_t *s = &screens->nbg[n];
 
@@ -411,6 +411,72 @@ _control_kept(const char *echo, const plane_banks_screens_t *screens, const plan
 	if (vcs) {
 		_piece(used, screens->vcs_size, plan->vcs_bank);
 	}
+}
+
+// Figure 3.3's control (p. 33, #341): one screen's pattern names, with their reads at the same timings, moved
+// to the bank that can't be selected beside another screen's. That bank has the room and those timings free,
+// so every other rule still passes, which plane_banks.py checks ("names"), and the layer's check must refuse
+// the plan for this rule alone.
+static int
+_control_figure_3_3(const char *echo, const plane_banks_screens_t *screens, const plane_banks_plan_t *plan)
+{
+	uint32_t used[PLANE_BANKS_BANKS];
+
+	_plan_used(screens, plan, used);
+	for (int n = 0; n < PLANE_BANKS_SCREENS; n++) {
+		for (int m = 0; m < PLANE_BANKS_SCREENS; m++) {
+			const plane_banks_screen_t * const stays = &screens->nbg[n];
+			const plane_banks_screen_t * const moves = &screens->nbg[m];
+
+			if ((n == m) || !stays->on || stays->bitmap || !moves->on || moves->bitmap ||
+			    (moves->pn_bank != PLANE_BANKS_ANY) || (moves->pn_size > PLANE_BANKS_BANK_SIZE)) {
+				continue;
+			}
+			const uint8_t from = plan->pn_bank[m];
+			const uint8_t to = _pn_other[plan->pn_bank[n]];
+
+			if ((used[to] + moves->pn_size + screens->reserved[to]) > PLANE_BANKS_BANK_SIZE) {
+				continue;
+			}
+			plane_banks_plan_t control = *plan;
+			bool moved = true;
+
+			control.pn_bank[m] = to;
+			for (int t = 0; t < TIMINGS_NORMAL; t++) {
+				if (_slot(plan, from, t) != m) {
+					continue;
+				}
+				moved = moved && (_slot(plan, to, t) == CMD_NA);
+				_slot_set(&control, from, t, CMD_NA);
+				_slot_set(&control, to, t, (uint8_t)m);
+			}
+			if (!moved) {
+				continue;
+			}
+			if (plane_banks_check(screens, &control)) {
+				printf("FAIL %s: the layer's check lets through pattern names in both banks of one of Figure "
+				    "3.3's lists\n", echo);
+				return 1;
+			}
+			_plan_print(echo, "names", &control);
+			return 0;
+		}
+	}
+	return 0;
+}
+
+// #179's controls, on the bank that holds the most: the plan with every byte past that bank's data kept,
+// which the layer's check must pass ("full"), and with one byte more kept, the data's last, which it must
+// refuse ("kept"). The other banks keep what the set gave them. Returns the faults.
+static int
+_control_kept(const char *echo, const plane_banks_screens_t *screens, const plane_banks_plan_t *plan)
+{
+	uint32_t used[PLANE_BANKS_BANKS];
+	char line[LINE_MAX];
+	int most = 0;
+	int faults = 0;
+
+	_plan_used(screens, plan, used);
 	for (int b = 1; b < PLANE_BANKS_BANKS; b++) {
 		most = (used[b] > used[most]) ? b : most;
 	}
@@ -505,6 +571,7 @@ main(int argc, char **argv)
 		faults += _control_table_3_4(echo, &screens, &plan);
 		faults += _control_figure_3_5(echo, &screens, &plan);
 		faults += _control_table_4_11(echo, &screens, &plan);
+		faults += _control_figure_3_3(echo, &screens, &plan);
 		faults += _control_kept(echo, &screens, &plan);
 	}
 	fprintf(stderr, "plane_banks_test: %d plans, %d faults\n", plans, faults);

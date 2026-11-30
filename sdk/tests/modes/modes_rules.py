@@ -5,9 +5,9 @@
 #               sprites, polygon and line in the frame buffer the width takes (VDP1 User's Manual Table 4.2: 16 bits at
 #               320 and 352, 8 at 640 and 704, the word's low byte), read by the sprite type sprite_format picks
 #               (Figure 9.1, sprite_types_rules.py's table), over and under the planes.
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      26-11-2026
-# Modified:     26-11-2026
+# Modified:     29-11-2026
 # Author:       Sebastian Toyos
 
 import os
@@ -141,7 +141,7 @@ def frame(scene, n):
 		for x in range(w):
 			under, under_prio = back, 0
 			for k in order:
-				c = planes.dot(ps[k], lay[k], x, y)
+				c = planes.dot_five(ps[k], lay[k], x, y)
 				if c is not None:
 					under, under_prio = c, ps[k]["priority"]
 					break

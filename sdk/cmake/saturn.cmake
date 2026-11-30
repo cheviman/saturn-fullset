@@ -5,7 +5,7 @@
 #               BUILTIN_ASSETS (bin2o) links them; saturn_add_program(): the same program stopped at
 #               its binary, as build.post.bin.mk stops; both take a program's own specs and linker
 #               script (SH_SPECS); saturn_add_asset(): a source asset the build converts into the program.
-# Version:      0.9.0
+# Version:      0.10.0
 # Created:      17-11-2026
 # Modified:     29-11-2026
 # Author:       Sebastian Toyos
@@ -23,6 +23,7 @@
 #   	SOURCES <files>...                # required
 #   	[FILES <files>...]                # more files for the disc's root
 #   	[FOLDERS <folders>...]            # folders put in the disc's root by their names, all they hold (#195)
+#   	[COMPRESSED <files>...]           # files packed for fs_load() (satpack file), in the root by their names (#34)
 #   	[AUDIO_TRACKS <files>...]         # the audio tracks, 2 on, in this order (#177)
 #   	[BUILTIN_ASSETS <file> <symbol>...]   # files linked as they are, between <symbol> and <symbol>_end (#89)
 #   	[LIBRARIES <names>...]            # Janus's optional libraries: tga bcl mic3d fiber menu
@@ -509,9 +510,13 @@ endfunction()
 function(saturn_add_disc name)
 	cmake_parse_arguments(PARSE_ARGV 1 arg "ISO9660_FULL_NAMES"
 		"LINKER_SCRIPT;IP_TITLE;IP_PRODUCT_ID;IP_VERSION;IP_RELEASE_DATE;IP_AREAS;IP_PERIPHERALS;IP_MASTER_STACK_ADDR;IP_SLAVE_STACK_ADDR;IP_MASTER_STACK_SIZE;IP_SLAVE_STACK_SIZE;IP_1ST_READ_ADDR;IP_1ST_READ_SIZE"
-		"SOURCES;FILES;FOLDERS;LIBRARIES;BUILTIN_ASSETS;SPECS;AUDIO_TRACKS")
+		"SOURCES;FILES;FOLDERS;COMPRESSED;LIBRARIES;BUILTIN_ASSETS;SPECS;AUDIO_TRACKS")
 	if(arg_UNPARSED_ARGUMENTS)
 		message(FATAL_ERROR "saturn_add_disc(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
+	endif()
+	# fs_load(), which reads the COMPRESSED files, is libbcl's (#34): a disc that has them links it.
+	if(arg_COMPRESSED AND NOT "bcl" IN_LIST arg_LIBRARIES)
+		list(APPEND arg_LIBRARIES bcl)
 	endif()
 	# The stacks a disc gets when it names none (#194, docs/decisions.md). Sega's Technical Bulletin 35 leaves
 	# 0x06000E00-0x06001FFF of the system's area for stacks, and the IP's own 0x06002000-0x06003FFF is free
@@ -620,6 +625,33 @@ function(saturn_add_disc name)
 		get_filename_component(_file "${_file}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
 		get_filename_component(_fname "${_file}" NAME)
 		list(APPEND _files "${_file}")
+		list(APPEND _names "${_fname}")
+	endforeach()
+	# The COMPRESSED files (#34): each packed by `satpack file` (its header and the stream in the one format
+	# sdk/janus/libbcl/fs_pack.h names, FS_PACK_FORMAT) into the build's folder, and put in the root under the
+	# source's own name, as FILES are; fs_load("<name>", ...) reads one back. The format is named there only, so
+	# the build doesn't say it: changing it is fs_pack.h's line, and satpack and fs_load() follow it.
+	if(arg_COMPRESSED)
+		find_program(SATURN_SATPACK satpack HINTS "${SATURN_HOST_TOOLS}" ENV SATURN_HOST_TOOLS)
+		if(NOT SATURN_SATPACK)
+			message(FATAL_ERROR "satpack not found: build the host tools first (tools/README.md) and pass "
+				"-DSATURN_HOST_TOOLS=<their build folder>")
+		endif()
+	endif()
+	foreach(_file IN LISTS arg_COMPRESSED)
+		get_filename_component(_file "${_file}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+		get_filename_component(_fname "${_file}" NAME)
+		if(_fname IN_LIST _names)
+			message(FATAL_ERROR "saturn_add_disc(${name}): COMPRESSED: '${_fname}' twice in the disc's root")
+		endif()
+		set(_packed "${_out}/${name}.packed/${_fname}")
+		add_custom_command(OUTPUT "${_packed}"
+			COMMAND "${CMAKE_COMMAND}" -E make_directory "${_out}/${name}.packed"
+			COMMAND "${SATURN_SATPACK}" file "${_file}" "${_packed}"
+			DEPENDS "${_file}" "${SATURN_SATPACK}"
+			COMMENT "Packing ${_fname} for ${name}"
+			VERBATIM)
+		list(APPEND _files "${_packed}")
 		list(APPEND _names "${_fname}")
 	endforeach()
 	# The folders (#195): each goes in the root under its own name with everything in it, so a program reads

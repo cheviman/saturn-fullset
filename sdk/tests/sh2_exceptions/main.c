@@ -5,7 +5,7 @@
  *                  judges each row against what the SH7604 hardware manual says, or the console where it
  *                  measured otherwise, and paints the back screen green when every judged row is as expected, red
  *                  when one is not.
- *    Version:      0.4.0
+ *    Version:      0.4.2
  *    Created:      22-11-2026
  *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
@@ -39,6 +39,17 @@
  *    through the cache-through partition (53-62) and through the cacheable one with the cache on and the line
  *    loaded first, so the access hits it (63-72), on page 4; low work RAM through the cache-through partition
  *    (73-82), where #233 says the bus state controller splits a longword in two words, on page 5.
+ *
+ *    0.4.1, after 0.4.0 on the console (SAROO): the screen went blue after the cases, before a photo of pages 4-5.
+ *    Low work RAM is the one memory these rows write that is not the program's own, so each low work RAM row puts
+ *    the line's 16 bytes back as it found them; and the pages start at page 4 once the cases are done.
+ *    //? Whether SAROO keeps anything in low work RAM is not known: 0.4.1 on the console says if this was it.
+ *
+ *    0.4.2, after 0.4.1 on the console (SAROO, a video): rows 53-82 all ran, then 39, and on row 41 (TAS.B to the
+ *    cache's address array, H'60003000), which 0.2.0 and 0.3.0 passed, the screen went black before the pages were
+ *    drawn. So pages 4 and 5 are shown for PAGE_FRAMES each right after rows 53-82, before rows 39 on run, and the
+ *    run goes on after them. //? Why row 41 now kills the console is not known: the code moved, and a TAS.B that
+ *    writes the address array may leave a line valid that the handler's path then hits.
  *
  *    The same cases as emu/tests/sh2/exceptions.cpp, on the console: until the serial cable exists (#1-#3) the console
  *    answers on the screen, a photo of the TV is read, and the native emulator's --png of this disc is the other side.
@@ -138,10 +149,10 @@
 #endif
 #if SH2_EXC_CONTROL
 #define VEC_TRAPA_EXPECTED	(VEC_TRAPA + 1)
-#define TITLE			"SH7604 EXCEPTIONS #161 V4 CONTROL"
+#define TITLE			"SH7604 EXCEPTIONS #161 V4.2 CONTROL"
 #else
 #define VEC_TRAPA_EXPECTED	VEC_TRAPA
-#define TITLE			"SH7604 EXCEPTIONS #161 V4"
+#define TITLE			"SH7604 EXCEPTIONS #161 V4.2"
 #endif
 
 // The checksum's rotation: each word is XORed into the sum rotated left by 5.
@@ -316,6 +327,7 @@ _screen_flush(void)
 // They run right before this row, the first TAS.B: what follows may hang the console or write the cache's arrays.
 #define MIS_RUN_BEFORE		39
 #define MIS_PAGE_LOW		5
+#define MIS_PAGE_FIRST		4	// the page shown first once the cases are done
 #define MIS_LEGEND_ROW		23	// two lines, 23 and 24: row 25 stays empty for expected.json
 #define MIS_HEADER_PAIRS	(MIS_SHOWN / 2)
 
@@ -386,10 +398,12 @@ _mis_run(uint32_t m)
 	volatile uint8_t * const seen = (volatile uint8_t *)base;
 	mis_result_t * const r = &_mis_results[m];
 	const uint8_t ccr = cpu_ioregs->ccr;
+	uint8_t kept[MIS_SPAN];
 	bool guard = false;
 	bool cache = false;
 
 	for (uint32_t i = 0; i < MIS_SPAN; i++) {
+		kept[i] = mem[i];
 		mem[i] = MIS_PATTERN_FIRST + i;
 	}
 
@@ -432,6 +446,11 @@ _mis_run(uint32_t m)
 	}
 
 	r->flag = guard ? (cache ? 'B' : 'G') : (cache ? 'C' : ' ');
+
+	// The line as it was: low work RAM is not this program's (lwram.h), high work RAM's line is _mis_high.
+	for (uint32_t i = 0; i < MIS_SPAN; i++) {
+		mem[i] = kept[i];
+	}
 
 	cpu_cache_purge();
 	cpu_ioregs->ccr = ccr;
@@ -737,6 +756,40 @@ _page_draw(uint32_t page, uint32_t ok, uint32_t bad, uint32_t open, uint32_t sum
 	_screen_flush();
 }
 
+// Pages 4 and 5 as soon as #233's rows are done, before the rows that may hang the console (0.4.2): a photo of
+// each, whatever happens after.
+static void
+_mis_pages_hold(void)
+{
+	for (uint32_t page = MIS_PAGE_FIRST; page <= PAGE_COUNT; page++) {
+		dbgio_puts("\x1b[H\x1b[2J");
+		dbgio_printf("\x1b[%u;%uH" TITLE " PAGE %lu/%u", TITLE_ROW, LEFT_COL, (unsigned long)page, PAGE_COUNT);
+		_mis_page_draw(page);
+		dbgio_printf("\x1b[%u;%uHROWS %02u-%02u DONE, %02u ON NEXT", SUMMARY_ROW, LEFT_COL, MIS_FIRST_ID,
+		    (unsigned int)(MIS_FIRST_ID + MIS_ROWS - 1), MIS_RUN_BEFORE);
+		_screen_flush();
+		vdp2_tvmd_vblank_in_next_wait(PAGE_FRAMES);
+	}
+}
+
+// Page 1 again with the rows run so far (the first `upto` of _cases), for the run to go on.
+static void
+_page1_resume(uint32_t upto)
+{
+	dbgio_puts("\x1b[H\x1b[2J");
+	dbgio_printf("\x1b[%u;%uH" TITLE " PAGE 1/%u", TITLE_ROW, LEFT_COL, PAGE_COUNT);
+	dbgio_printf("\x1b[%u;%uHNN VV PC       SR  SP", HEADER_ROW, LEFT_COL);
+	dbgio_printf("\x1b[%u;%uHNN VV PC       SR  SP", HEADER_ROW, RIGHT_COL);
+
+	for (uint32_t j = 0; j < upto; j++) {
+		if (_cases[j].id <= PAGE1_IDS) {
+			_entry_print(j);
+		}
+	}
+
+	_screen_flush();
+}
+
 void
 main(void)
 {
@@ -767,6 +820,8 @@ main(void)
 		if (c->id == MIS_RUN_BEFORE) {
 			_mis_run_all();
 			open += MIS_ROWS;
+			_mis_pages_hold();
+			_page1_resume(i);
 		}
 
 		// A console that hangs shows the case it hung on: its row on page 1, or, for the rows of page 3, which is
@@ -863,7 +918,8 @@ main(void)
 	vdp2_scrn_back_color_set(BACK_COLOR_ADDR, (bad == 0) ? COLOR_PASS : COLOR_FAIL);
 
 	// The pages take turns for as long as the console is on: one photo of each.
-	for (uint32_t page = 1; ; page = (page % PAGE_COUNT) + 1) {
+	// Page 4 first: #233's rows, the ones a photo is wanted of now (0.4.1).
+	for (uint32_t page = MIS_PAGE_FIRST; ; page = (page % PAGE_COUNT) + 1) {
 		_page_draw(page, ok, bad, open, sum);
 		vdp2_tvmd_vblank_in_next_wait(PAGE_FRAMES);
 	}

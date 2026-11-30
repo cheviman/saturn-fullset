@@ -3,9 +3,9 @@
 # Name:         make_scenes.py
 # Description:  Writes scenes.h, the scroll planes test's scenes (#122), from the table below: each tile, map,
 #               palette and picture made by a fixed rule, so main.c and planes.py read the same numbers.
-# Version:      0.1.1
+# Version:      0.1.2
 # Created:      23-11-2026
-# Modified:     27-11-2026
+# Modified:     29-11-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -180,12 +180,44 @@ SCENES = [
 		]
 	},
 ]
-# The banks of the #125 scenes: all the plan's.
+
+# #309: colour RAM mode 2, 32-bit colours of 8 bits a channel (ST-058-R2 3.4, Figure 3.9), and each scene again in
+# mode 0 as its control (RGB555, the same 1024 entries and regions). The cells: 16 colours over 8x8 tiles streamed
+# past the page's edge, 256 colours over 16x16 tiles, and 16 colours whose maps use palettes 16 and 17 only, so the
+# one-word names' supplement holds palette bits 6-4 = 1 (Figure 4.10), which Janus reads from the palette base in the
+# mode's own layout. The bit maps: 256 and 16 colours.
+SCENES_CRAM = [
+	{
+		"covers": "cells in colour RAM mode %d: 16 colours over 8x8 tiles streamed past the page, 256 colours over 16x16 tiles, and 16 colours on palettes 16 and 17 (the supplement's palette bits 6-4)",
+		"nbg": [
+			{"kind": 1, "colours": 0, "big": 0, "tile_count": 5, "palette_count": 3, "cells_len": 19, "flags": "FLIPS", "map_w": 70, "map_h": 66, "map_step_x": 1, "map_step_y": 7, "priority": 5, "path": (420, -360), "scroll": (37, -11)},
+			{"kind": 1, "colours": 1, "big": 1, "tile_count": 4, "palette_count": 1, "cells_len": 13, "flags": "FLIPS", "map_w": 9, "map_h": 7, "map_step_x": 1, "map_step_y": 4, "priority": 4, "scroll": (-5, 20)},
+			{"kind": 1, "colours": 0, "big": 1, "tile_count": 3, "palette_count": 18, "palette_first": 16, "cells_len": 11, "flags": "", "map_w": 7, "map_h": 5, "map_step_x": 1, "map_step_y": 3, "priority": 3, "opaque": 1, "scroll": (3, -2)},
+			{"kind": 0},
+		]
+	},
+	{
+		"covers": "bit maps in colour RAM mode %d: 256 colours on NBG0, 16 colours on NBG1",
+		"nbg": [
+			{"kind": 2, "colours": 1, "pic_w": 64, "pic_h": 48, "palette_count": 1, "priority": 5, "scroll": (-30, -20)},
+			{"kind": 2, "colours": 0, "pic_w": 40, "pic_h": 24, "palette_count": 1, "priority": 4, "opaque": 1, "scroll": (-100, -60)},
+			{"kind": 0},
+			{"kind": 0},
+		]
+	},
+]
+SCENE_CRAM_FIRST = len(SCENES)
+for _mode in (2, 0):
+	for _scene in SCENES_CRAM:
+		SCENES.append(dict(_scene, covers=_scene["covers"] % _mode, cram_mode=_mode))
+# The colour RAM mode 2 control: scene SCENE_CRAM_FIRST with NBG0 at 2048 colours, which 3.4 takes off in mode 2.
+CONTROL_CRAM2_SCENE = SCENE_CRAM_FIRST
+# The banks of the #125 and #309 scenes: all the plan's.
 for _n in range(7, len(SCENES)):
 	BANKS[_n] = [(255, 255)] * 4
-# #214's scene, the last: NBG0's bit map and NBG1's page and tiles fixed in VRAM-B1, where dbgio keeps its last
-# 4000H.
-SCENE_BITMAP_KEPT = len(SCENES) - 1
+# #214's scene, the last before #309's: NBG0's bit map and NBG1's page and tiles fixed in VRAM-B1, where dbgio keeps
+# its last 4000H.
+SCENE_BITMAP_KEPT = SCENE_CRAM_FIRST - 1
 BANKS[SCENE_BITMAP_KEPT] = [(255, 3), (3, 3), (255, 255), (255, 255)]
 
 # The #125 controls: scene 7's NBG0 line scroll table with line CONTROL_LINE_ROW's entry one dot further; a zoom
@@ -369,16 +401,48 @@ def make_palette(i, palette_size):
 			pal[e] = r | g << 5 | b << 10
 	return pal
 
+def make_palette32(i, palette_size):
+	"""#309: a palette of 32-bit colours for colour RAM mode 2 (Figure 3.9): red bits 7-0, green 15-8, blue 23-16,
+	bits 31-24 0; every channel's three low bits vary, which RGB555 can't give."""
+	pal = [0] * palette_size
+	for e in range(palette_size):
+		if e == 0:
+			pal[e] = 0x00000000 if i == 0 else 0x00FF07F9
+		else:
+			r = (e * 37 + i * 53 + 3) & 0xFF
+			g = (e * 11 + i * 29 + 6) & 0xFF
+			b = (e * 5 + i * 71 + 1) & 0xFF
+			pal[e] = r | g << 8 | b << 16
+	return pal
+
+def palette_lines(scene_idx, nbg_idx, nbg, cram_mode):
+	"""The plane's palettes table: RGB555 words in colour RAM modes 0 and 1, 32-bit colours in mode 2 (#309)."""
+	palette_count = nbg.get("palette_count", 0)
+	if palette_count == 0:
+		return []
+	pal_size = get_colour_code(nbg["colours"])
+	wide = (cram_mode == 2)
+	pal_words = []
+	for i in range(palette_count):
+		pal_words.extend(make_palette32(i, pal_size) if wide else make_palette(i, pal_size))
+	out = [f"static const {'uint32_t' if wide else 'uint16_t'} scene_s{scene_idx}_nbg{nbg_idx}_palettes[] = {{"]
+	out.extend(format_words(pal_words, 12, "0x%08X" if wide else "0x%04X"))
+	out.append("};")
+	out.append("")
+	return out
+
 def make_cells_table(nbg, scene_idx, nbg_idx):
 	length = nbg["cells_len"]
 	tile_count = nbg["tile_count"]
 	palette_count = nbg["palette_count"]
+	# #309: the cells may use only the palettes from palette_first on.
+	palette_first = nbg.get("palette_first", 0)
 	flags_str = nbg.get("flags", "")
 	
 	cells = []
 	for j in range(length):
 		tile = (j * 5 + 1) % tile_count
-		palette = j % palette_count if palette_count > 0 else 0
+		palette = palette_first + j % (palette_count - palette_first) if palette_count > 0 else 0
 		flags = get_cell_flags(flags_str, j)
 		
 		# plane_cell_t: tile bits 15-0, palette bits 23-16, flags bits 31-24
@@ -587,7 +651,6 @@ def main():
 	lines.append("#define SCENE_COUNT %d" % len(SCENES))
 	lines.append("#define SCENE_TV_WIDTH 320")
 	lines.append("#define SCENE_TV_HEIGHT 224")
-	lines.append("#define SCENE_CRAM_MODE 1")
 	lines.append("#define SCENE_BACK_VRAM 0x7FFFE")
 	lines.append("#define SCENE_BACK_R 4")
 	lines.append("#define SCENE_BACK_G 6")
@@ -601,11 +664,15 @@ def main():
 	lines.append("#define SCENE_CONTROL_LINE_SCENE %d" % CONTROL_LINE["scene"])
 	lines.append("#define SCENE_CONTROL_LINE_NBG %d" % CONTROL_LINE["nbg"])
 	lines.append("#define SCENE_CONTROL_LINE_ROW %d" % CONTROL_LINE["row"])
+	lines.append("#define SCENE_CONTROL_CRAM2_SCENE %d" % CONTROL_CRAM2_SCENE)
 	lines.append("")
 	
 	for scene_idx, scene in enumerate(SCENES):
 		lines.append(f"// Scene {scene_idx}: {scene['covers']}")
 		lines.append(f"#define SCENE_S{scene_idx}_RESERVED_B1 0x{scene.get('reserved_b1', 0x4000):X}")
+		# #309: the colour RAM mode (RAMCTL CRMD, p. 45), 1 unless the scene names one.
+		cram_mode = scene.get("cram_mode", 1)
+		lines.append(f"#define SCENE_S{scene_idx}_CRAM_MODE {cram_mode}")
 		# #125: the interlace (0 none, 1 single-density, 2 double-density: 448 lines) and the mosaic.
 		interlace = scene.get("interlace", 0)
 		tv_height = 448 if interlace == 2 else 224
@@ -702,16 +769,7 @@ def main():
 				lines.append("")
 				
 				# Palettes
-				if palette_count > 0:
-					pal_size = colours_code
-					pal_words = []
-					for i in range(palette_count):
-						pal_words.extend(make_palette(i, pal_size))
-					
-					lines.append(f"static const uint16_t scene_s{scene_idx}_nbg{nbg_idx}_palettes[] = {{")
-					lines.extend(format_words(pal_words, 12, "0x%04X"))
-					lines.append("};")
-					lines.append("")
+				lines.extend(palette_lines(scene_idx, nbg_idx, nbg, cram_mode))
 					
 			elif kind == 2: # bit map
 				lines.append(f"#define SCENE_S{scene_idx}_NBG{nbg_idx}_PICTURE_WIDTH {nbg['pic_w']}")
@@ -725,16 +783,7 @@ def main():
 				lines.append("")
 				
 				# Palettes
-				if palette_count > 0:
-					pal_size = colours_code
-					pal_words = []
-					for i in range(palette_count):
-						pal_words.extend(make_palette(i, pal_size))
-					
-					lines.append(f"static const uint16_t scene_s{scene_idx}_nbg{nbg_idx}_palettes[] = {{")
-					lines.extend(format_words(pal_words, 12, "0x%04X"))
-					lines.append("};")
-					lines.append("")
+				lines.extend(palette_lines(scene_idx, nbg_idx, nbg, cram_mode))
 		
 		lines.append("")
 	

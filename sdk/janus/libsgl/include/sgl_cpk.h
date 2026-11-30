@@ -1,6 +1,6 @@
 /**
  *    Name:         sgl_cpk.h
- *    Description:  SGL's header of this name, the 47 names of it SaturnRingLib uses
+ *    Description:  SGL's header of this name, the 47 names of it interface.json gives
  *    Version:      0.1.0
  *    Created:      28-11-2026
  *    Modified:     28-11-2026

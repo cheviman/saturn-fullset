@@ -2,14 +2,18 @@
  * released files, although fuzziqer stated using the source freely was fine as
  * long as he's credited for the compression and decompression code. */
 
-#include <sys/cdefs.h>
+/* Altered for saturn-fullset (#34): the copy's source was a uint32_t made from dst_ptr, which holds a pointer only
+ * where pointers are 32 bits; it is a pointer now, dst_ptr plus the negative offset, the same sum on the SH-2, so
+ * the host tool satpack can run this decoder too and check every stream it writes. */
+
 #include <stdbool.h>
 #include <stdint.h>
 
 void
 bcl_prs_decompress(void *in, void *out)
 {
-    uint32_t r3, r5;     /* 6 unnamed registers */
+    uint32_t r3;         /* 6 unnamed registers */
+    const uint8_t *r5;
     uint32_t bitpos = 9; /* 4 named registers */
     uint8_t *src_ptr = (uint8_t *)in;
     uint8_t *dst_ptr = (uint8_t *)out;
@@ -63,7 +67,7 @@ bcl_prs_decompress(void *in, void *out)
             }
 
             r3 = r3 & 0x00000007;
-            r5 = (offset >> 3) | 0xFFFFE000;
+            const int32_t back = (int32_t)(((uint32_t)offset >> 3) | 0xFFFFE000UL);
 
             if (r3 == 0) {
                 flag = 0;
@@ -74,7 +78,7 @@ bcl_prs_decompress(void *in, void *out)
                 r3 += 2;
             }
 
-            r5 += (uint32_t)dst_ptr;
+            r5 = dst_ptr + back;
         } else {
             r3 = 0;
 
@@ -93,10 +97,10 @@ bcl_prs_decompress(void *in, void *out)
                 r3 = offset | flag;
             }
 
-            offset = src_ptr[0] | 0xFFFFFF00;
+            offset = (int32_t)(src_ptr[0] | 0xFFFFFF00UL);
             r3 += 2;
             src_ptr++;
-            r5 = offset + (uint32_t)dst_ptr;
+            r5 = dst_ptr + offset;
         }
 
         if (r3 == 0) {
@@ -106,7 +110,7 @@ bcl_prs_decompress(void *in, void *out)
         t = r3;
 
         for (x = 0; x < t; x++) {
-            dst_ptr[0] = *(uint8_t *)r5;
+            dst_ptr[0] = *r5;
             r5++;
             r3++;
             dst_ptr++;

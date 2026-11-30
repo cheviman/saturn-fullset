@@ -5,9 +5,9 @@
 #               exclusive monitor's four 480-line modes. Each draws two planes with holes and, but on the exclusive
 #               monitor (no VDP1 mode, VDP1 Table 4.2), sprites, a polygon and a line at the display's corners, edges
 #               and centre, with an RGB sprite where the frame buffer is 16 bits. Run it after a change here.
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      26-11-2026
-# Modified:     26-11-2026
+# Modified:     29-11-2026
 # Author:       Sebastian Toyos
 
 import os
@@ -23,6 +23,8 @@ NBG0_PRIORITY, NBG1_PRIORITY = 3, 5
 # The sprites' two levels: over both planes (6) and under both (2), in sprite_format's level order.
 NUMBERS = [6, 2]
 SPRITE_CRAM = 512
+# Colour RAM mode 1, 2048 RGB555 colours (ST-058-R2 3.4, p. 43): planes_rules.py reads each scene's (#309).
+CRAM_MODE = 1
 CHAR_W, CHAR_H = 16, 16
 # An item: kind (0 sprite, 1 polygon, 2 line, 3 RGB sprite), x0, y0, x1, y1, level, bank or colour.
 SPRITE, POLYGON, LINE, RGB_SPRITE = 0, 1, 2, 3
@@ -102,9 +104,9 @@ def main():
  *    Description:  The display modes test's scenes (#128), written by make_modes.py: a scene a display mode, the
  *                  planes in the planes test's keys, the sprite characters and palettes. main.c draws one a disc;
  *                  modes_rules.py works out each one's frame from this file alone.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      26-11-2026
- *    Modified:     26-11-2026
+ *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -120,7 +122,8 @@ def main():
 	for n, m in enumerate(ms):
 		p = "S%d_" % n
 		its = items(m)
-		defs += [(p + "PAL", m["pal"]), (p + "HRESO", m["hreso"]), (p + "VRESO", m["vreso"]), (p + "LSMD", m["lsmd"]),
+		defs += [(p + "CRAM_MODE", CRAM_MODE), (p + "PAL", m["pal"]), (p + "HRESO", m["hreso"]),
+			(p + "VRESO", m["vreso"]), (p + "LSMD", m["lsmd"]),
 			(p + "WIDTH", m["w"]), (p + "HEIGHT", m["h"]), (p + "BYTE", int(m["byte"])), (p + "SPRITES", m["sprites"]),
 			(p + "ITEMS", len(its) if m["sprites"] else 0)]
 		for k, (prio, step) in enumerate(((NBG0_PRIORITY, 3), (NBG1_PRIORITY, 5))):

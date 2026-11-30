@@ -51,7 +51,8 @@ LIB_SRCS:= \
 	kernel/mm/internal.c
 
 LIB_SRCS+= \
-	bup/bup.c
+	bup/bup.c \
+	bup/save.c
 
 LIB_SRCS+= \
 	kernel/dbgio/dbgio.c \
@@ -233,6 +234,9 @@ INSTALL_HEADER_FILES+= \
 
 INSTALL_HEADER_FILES+= \
 	./bup/:bup.h:./janus/
+
+INSTALL_HEADER_FILES+= \
+	./bup/:save.h:./janus/
 
 # cdefs.h in include/janus/sys, not include/sys (#48): a program finds it first there (-I include/janus), and
 # its #include_next goes on to picolibc's, which an install into the toolchain's own folder would overwrite in

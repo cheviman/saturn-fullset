@@ -6,9 +6,9 @@
  *                  frame from scenes.h alone. The controls: MODES_CONTROL_RGB draws the RGB sprite in a 640-dot mode
  *                  (an 8-bit frame buffer), MODES_CONTROL_EXCLUSIVE draws the list on the exclusive monitor,
  *                  MODES_CONTROL_PAL256 sets 256 lines on an NTSC console: the layer must refuse each.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      26-11-2026
- *    Modified:     26-11-2026
+ *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -82,7 +82,7 @@ user_init(void)
 void
 main(void)
 {
-	vdp2_cram_mode_set(1);
+	vdp2_cram_mode_set((vdp2_cram_mode_t)F(CRAM_MODE));
 
 	// The planes: map entry (x, y) is the cell table's (x + y * STEP_Y) mod its length.
 	const uint32_t steps[2] = { F(NBG0_MAP_STEP_Y), F(NBG1_MAP_STEP_Y) };

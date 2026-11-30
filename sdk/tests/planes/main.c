@@ -9,9 +9,12 @@
  *                  draws scene SCENE_CONTROL_LINE_SCENE with one line scroll entry one dot further;
  *                  PLANES_CONTROL_ZOOM_PAST scene 9 with NBG0's increment past its ZMCTL designation;
  *                  PLANES_CONTROL_SCREEN_OFF scene 9 with NBG2 on beside NBG0 reduced at 256 colours (Table 5.2).
- *    Version:      0.1.0
+ *                  #309: each scene sets its colour RAM mode, and in mode 2 its palettes are 32-bit colours;
+ *                  PLANES_CONTROL_CRAM2_2048 draws scene SCENE_CONTROL_CRAM2_SCENE (mode 2) with NBG0 at 2048
+ *                  colours, which the layer must refuse.
+ *    Version:      0.1.1
  *    Created:      23-11-2026
- *    Modified:     26-11-2026
+ *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -25,6 +28,7 @@
 #define PLANES_CONTROL_LINE 3
 #define PLANES_CONTROL_ZOOM_PAST 4
 #define PLANES_CONTROL_SCREEN_OFF 5
+#define PLANES_CONTROL_CRAM2_2048 6
 // The scene the #125 assert controls draw.
 #define PLANES_CONTROL_REDUCTION_SCENE 9
 #ifndef PLANES_CONTROL
@@ -39,6 +43,8 @@
 #define PLANES_DRAWN SCENE_CONTROL_LINE_SCENE
 #elif (PLANES_CONTROL == PLANES_CONTROL_ZOOM_PAST) || (PLANES_CONTROL == PLANES_CONTROL_SCREEN_OFF)
 #define PLANES_DRAWN PLANES_CONTROL_REDUCTION_SCENE
+#elif PLANES_CONTROL == PLANES_CONTROL_CRAM2_2048
+#define PLANES_DRAWN SCENE_CONTROL_CRAM2_SCENE
 #else
 #ifndef PLANES_SCENE
 #error "PLANES_SCENE: the scene of scenes.h this disc draws"
@@ -133,7 +139,7 @@ user_init(void)
 void
 main(void)
 {
-	vdp2_cram_mode_set(SCENE_CRAM_MODE);
+	vdp2_cram_mode_set(SCENE(CRAM_MODE));
 
 	// The maps: entry (x, y) is the scene's cell table at (x * STEP_X + y * STEP_Y) mod the table's length.
 #if S(0, KIND) == 1
@@ -212,7 +218,9 @@ main(void)
 	_planes[_plane_count].picture_width = S(0, PICTURE_WIDTH);
 	_planes[_plane_count].picture_height = S(0, PICTURE_HEIGHT);
 #endif
-#if S(0, PALETTE_COUNT) > 0
+#if (S(0, PALETTE_COUNT) > 0) && (SCENE(CRAM_MODE) == 2)
+	_planes[_plane_count].palettes32 = T(0, palettes);
+#elif S(0, PALETTE_COUNT) > 0
 	_planes[_plane_count].palettes = T(0, palettes);
 #else
 	_planes[_plane_count].palettes = NULL;
@@ -250,7 +258,9 @@ main(void)
 	_planes[_plane_count].picture_width = S(1, PICTURE_WIDTH);
 	_planes[_plane_count].picture_height = S(1, PICTURE_HEIGHT);
 #endif
-#if S(1, PALETTE_COUNT) > 0
+#if (S(1, PALETTE_COUNT) > 0) && (SCENE(CRAM_MODE) == 2)
+	_planes[_plane_count].palettes32 = T(1, palettes);
+#elif S(1, PALETTE_COUNT) > 0
 	_planes[_plane_count].palettes = T(1, palettes);
 #else
 	_planes[_plane_count].palettes = NULL;
@@ -288,7 +298,9 @@ main(void)
 	_planes[_plane_count].picture_width = S(2, PICTURE_WIDTH);
 	_planes[_plane_count].picture_height = S(2, PICTURE_HEIGHT);
 #endif
-#if S(2, PALETTE_COUNT) > 0
+#if (S(2, PALETTE_COUNT) > 0) && (SCENE(CRAM_MODE) == 2)
+	_planes[_plane_count].palettes32 = T(2, palettes);
+#elif S(2, PALETTE_COUNT) > 0
 	_planes[_plane_count].palettes = T(2, palettes);
 #else
 	_planes[_plane_count].palettes = NULL;
@@ -323,7 +335,9 @@ main(void)
 	_planes[_plane_count].picture_width = S(3, PICTURE_WIDTH);
 	_planes[_plane_count].picture_height = S(3, PICTURE_HEIGHT);
 #endif
-#if S(3, PALETTE_COUNT) > 0
+#if (S(3, PALETTE_COUNT) > 0) && (SCENE(CRAM_MODE) == 2)
+	_planes[_plane_count].palettes32 = T(3, palettes);
+#elif S(3, PALETTE_COUNT) > 0
 	_planes[_plane_count].palettes = T(3, palettes);
 #else
 	_planes[_plane_count].palettes = NULL;
@@ -346,6 +360,15 @@ main(void)
 #if PLANES_CONTROL == PLANES_CONTROL_ASSERT
 	for (uint8_t i = 0; i < _plane_count; i++) {
 		if (_planes[i].screen == VDP2_SCRN_NBG2) {
+			_planes[i].colours = PLANE_BANKS_COLOURS_2048;
+		}
+	}
+#endif
+
+	// #309's control: NBG0 at 2048 colours in colour RAM mode 2, which the layer must refuse (3.4, Table 4.1's note).
+#if PLANES_CONTROL == PLANES_CONTROL_CRAM2_2048
+	for (uint8_t i = 0; i < _plane_count; i++) {
+		if (_planes[i].screen == VDP2_SCRN_NBG0) {
 			_planes[i].colours = PLANE_BANKS_COLOURS_2048;
 		}
 	}

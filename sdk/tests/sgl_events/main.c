@@ -1,0 +1,823 @@
+/**
+ *    Name:         main.c
+ *    Description:  libsgl's events and work memory against spec/sgl/event.md (#16): one disc per scenario of
+ *                  event.md's records, each the records' control program (slInitSystem, 8 frames, the case, more
+ *                  frames) around one case, which prints the lists over the master's SCI; sgl_events.py reads
+ *                  them from --sci-out and compares them with event.md.
+ *    Version:      0.1.0
+ *    Created:      29-11-2026
+ *    Modified:     29-11-2026
+ *    Author:       Sebastian Toyos
+ *
+ *    Written from event.md's description of #306's probe, not from that probe (the spec side's, which this side
+ *    doesn't read): before slInitSystem every byte of EventBuf and WorkBuf, the five list variables and every
+ *    entry of RemainEvent and RemainWork get the A5 pattern (TEST_SCENARIO_FILL 0 leaves them: s0_nofill), so
+ *    what a call writes shows; each pointer is printed as the index of its entry in EventBuf or WorkBuf. The
+ *    names only, never an address: built against libsgl or against SGL, the same source reads the same lists.
+ *
+ *    A line is "<scenario> <step> <fields>". The fields (sgl_events.py's EXPECTED writes the same):
+ *      state: top= last= now= ec= wc= re= rw= list= back= work= fn=   the variables, both stacks, and the list
+ *             walked from EventTop along next (list, with each entry's work and function) and from EventLast
+ *             along before (back)
+ *      ret=      what the calls returned, in order
+ *      run=      the log the event functions keep: each call's function, EventNow, EventNow->next and EventCount
+ *      peek=     the first 16 bytes of an entry, or of its user bytes
+ *    A list of numbers is written in runs: "a..b" for three or more in a row going up or down by one, "x*n" for
+ *    the same thing two or more times; "-" is NULL, "A5" the pattern's pointer, "?XXXXXXXX" anything else.
+ *
+ *    TEST_SCENARIO is the scenario (CMakeLists.txt builds one disc for each). The case runs only while
+ *    _test_switch.on is 1: sgl_events.py's control is the s2 disc with that byte set to 0, the same binary but
+ *    that byte (event.md, "How these were measured").
+ */
+
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#include <janus.h>
+
+#include <sgl.h>
+
+#ifndef TEST_SCENARIO
+#error "TEST_SCENARIO is set by CMakeLists.txt: the scenario of event.md's records"
+#endif
+
+#ifndef TEST_SCENARIO_FILL
+#define TEST_SCENARIO_FILL	1
+#endif
+
+/* The records' control program (event.md, "How these were measured"): slInitSystem(TV_320x224, NULL, 1), then 8
+ * frames before the case. */
+#define TEST_TV_320X224		0x0000
+#define TEST_FRAMES		1
+#define TEST_WARM_UP		8
+
+/* The pattern the probe writes before slInitSystem (event.md, "How these were measured"). */
+#define TEST_FILL_BYTE		0xA5
+#define TEST_FILL_HALF		0xA5A5
+#define TEST_FILL_POINTER	0xA5A5A5A5UL
+
+/* The bytes of an entry the records read (event.md: "the first 16 bytes"). */
+#define TEST_PEEK_BYTES		16
+
+/* s17's poll: "about four frames", counted here as four V-blank-ins of VDP2's TVSTAT, its VBLANK flag bit 3
+ * (ST-058-R2, TVSTAT), so the program calls nothing while it waits. */
+#define TEST_POLL_FRAMES	4
+#define TEST_VDP2_TVSTAT	0x25F80004UL
+#define TEST_TVSTAT_VBLANK	0x0008
+
+/* s17: three slSynch between the poll and the run (event.md, "Who runs the list, and when"). */
+#define TEST_SYNCHS		3
+
+/* The probe's work area as event.md gives it ("MaxEvents 64, MaxWorks 256"), which libsgl's default work area
+ * also has (workarea.c, SaturnRingLib's defaults): the arrays below are sized by it, and main stops if the work
+ * area linked differs. */
+#define TEST_MAX_EVENTS		64
+#define TEST_MAX_WORKS		256
+
+/* s7 sets two events more than MaxEvents, s8 takes two works more than MaxWorks (event.md: the 65th and 66th
+ * calls, the 257th and 258th). */
+#define TEST_PAST_FULL		2
+
+/* The run's log: s7 runs 64 events, the most of any scenario. */
+#define TEST_LOG_ENTRIES	80
+
+/* The buffer one printed list is built in: 256 works of up to 10 characters. */
+#define TEST_TEXT_BYTES		3072
+
+/* The list variables: no header declares them (interface.json, #306), so a program declares them itself, as
+ * SaturnRingLib does SynchConst. */
+extern EVENT *EventTop;
+extern EVENT *EventLast;
+extern EVENT *EventNow;
+extern uint16_t EventCount;
+extern uint16_t WorkCount;
+
+/* The case's switch: a marker sgl_events.py finds in the disc's image, then the byte it clears for the control.
+ * Volatile, so the compiler reads it and keeps both. */
+#define TEST_SWITCH_MARKER	"SGL-EVENTS-SWITCH"
+
+static volatile const struct {
+	char marker[sizeof(TEST_SWITCH_MARKER)];
+	uint8_t on;
+} _test_switch = { TEST_SWITCH_MARKER, 1 };
+
+/* The scenario's name as event.md writes it: s0 ... s17, and s0_nofill without the pattern. */
+#define TEST_STR(x)		#x
+#define TEST_XSTR(x)		TEST_STR(x)
+#if TEST_SCENARIO_FILL
+#define TEST_NAME		"s" TEST_XSTR(TEST_SCENARIO)
+#else
+#define TEST_NAME		"s" TEST_XSTR(TEST_SCENARIO) "_nofill"
+#endif
+
+typedef struct {
+	const char *id;
+	EVENT *now;
+	EVENT *next;
+	uint16_t count;
+} test_log_t;
+
+static test_log_t _log[TEST_LOG_ENTRIES];
+static uint32_t _log_count;
+static char _text[TEST_TEXT_BYTES];
+
+/* ---------------------------------------------------------------- printing */
+
+typedef enum {
+	TEST_TOKEN_INDEX,
+	TEST_TOKEN_TEXT
+} test_token_kind_t;
+
+typedef struct {
+	test_token_kind_t kind;
+	int32_t index;
+	char text[12];
+} test_token_t;
+
+static test_token_t
+_token_pointer(const void *p, const void *base, uint32_t size, uint32_t count)
+{
+	test_token_t t = { .kind = TEST_TOKEN_TEXT, .index = 0, .text = "" };
+	const uintptr_t a = (uintptr_t)p;
+	const uintptr_t b = (uintptr_t)base;
+
+	if (p == NULL) {
+		strcpy(t.text, "-");
+	} else if (a == TEST_FILL_POINTER) {
+		strcpy(t.text, "A5");
+	} else if ((a >= b) && (a < (b + (size * count))) && (((a - b) % size) == 0)) {
+		t.kind = TEST_TOKEN_INDEX;
+		t.index = (int32_t)((a - b) / size);
+	} else {
+		snprintf(t.text, sizeof(t.text), "?%08lX", (unsigned long)a);
+	}
+
+	return t;
+}
+
+static test_token_t
+_token_event(const EVENT *e)
+{
+	return _token_pointer(e, EventBuf, sizeof(EVENT), MaxEvents);
+}
+
+static test_token_t
+_token_work(const WORK *w)
+{
+	return _token_pointer(w, WorkBuf, sizeof(WORK), MaxWorks);
+}
+
+static test_token_t
+_token_text(const char *text)
+{
+	test_token_t t = { .kind = TEST_TOKEN_TEXT, .index = 0, .text = "" };
+
+	snprintf(t.text, sizeof(t.text), "%s", text);
+
+	return t;
+}
+
+static test_token_t
+_token_hex4(uint16_t v)
+{
+	test_token_t t = { .kind = TEST_TOKEN_TEXT, .index = 0, .text = "" };
+
+	snprintf(t.text, sizeof(t.text), "%04X", v);
+
+	return t;
+}
+
+static void
+_token_write(char **out, const test_token_t *t)
+{
+	if (t->kind == TEST_TOKEN_INDEX) {
+		*out += sprintf(*out, "%ld", (long)t->index);
+	} else {
+		*out += sprintf(*out, "%s", t->text);
+	}
+}
+
+static bool
+_token_same(const test_token_t *a, const test_token_t *b)
+{
+	if (a->kind != b->kind) {
+		return false;
+	}
+	return (a->kind == TEST_TOKEN_INDEX) ? (a->index == b->index) : (strcmp(a->text, b->text) == 0);
+}
+
+/* The runs of the header: "a..b" for three or more indices in a row by one, "x*n" for a repeat. */
+static void
+_runs_write(char **out, const test_token_t *tokens, uint32_t count)
+{
+	uint32_t i = 0;
+
+	if (count == 0) {
+		*out += sprintf(*out, "none");
+		return;
+	}
+
+	while (i < count) {
+		if (i > 0) {
+			*(*out)++ = ',';
+		}
+
+		uint32_t same = 1;
+		while (((i + same) < count) && _token_same(&tokens[i], &tokens[i + same])) {
+			same++;
+		}
+		if (same >= 2) {
+			_token_write(out, &tokens[i]);
+			*out += sprintf(*out, "*%lu", (unsigned long)same);
+			i += same;
+			continue;
+		}
+
+		uint32_t step = 1;
+		if ((tokens[i].kind == TEST_TOKEN_INDEX) && ((i + 1) < count) && (tokens[i + 1].kind == TEST_TOKEN_INDEX)) {
+			const int32_t d = tokens[i + 1].index - tokens[i].index;
+			if ((d == 1) || (d == -1)) {
+				while (((i + step) < count) && (tokens[i + step].kind == TEST_TOKEN_INDEX) &&
+				    ((tokens[i + step].index - tokens[i + step - 1].index) == d)) {
+					step++;
+				}
+			}
+		}
+		if (step >= 3) {
+			_token_write(out, &tokens[i]);
+			*out += sprintf(*out, "..");
+			_token_write(out, &tokens[i + step - 1]);
+			i += step;
+			continue;
+		}
+
+		_token_write(out, &tokens[i]);
+		i++;
+	}
+	**out = '\0';
+}
+
+static test_token_t _tokens[TEST_MAX_WORKS + TEST_PAST_FULL];
+
+static const char *
+_function_id(void (*f)(void));
+
+/* The list walked from EventTop along next, at most MaxEvents + 1 entries (a list that loops stops there). */
+static uint32_t
+_walk(EVENT **entries, bool forward)
+{
+	uint32_t n = 0;
+	EVENT *e = forward ? EventTop : EventLast;
+
+	while ((e != NULL) && ((uintptr_t)e != TEST_FILL_POINTER) && (n <= MaxEvents)) {
+		entries[n++] = e;
+		e = forward ? e->next : e->before;
+	}
+
+	return n;
+}
+
+static void
+_print_state(const char *step)
+{
+	static EVENT *entries[TEST_MAX_EVENTS + 1];
+	char *out = _text;
+
+	printf("%s %s state", TEST_NAME, step);
+
+	test_token_t t = _token_event(EventTop);
+	out = _text;
+	_token_write(&out, &t);
+	printf(" top=%s", _text);
+	t = _token_event(EventLast);
+	out = _text;
+	_token_write(&out, &t);
+	printf(" last=%s", _text);
+	t = _token_event(EventNow);
+	out = _text;
+	_token_write(&out, &t);
+	printf(" now=%s", _text);
+	printf(" ec=%04X wc=%04X", EventCount, WorkCount);
+
+	for (uint32_t i = 0; i < MaxEvents; i++) {
+		_tokens[i] = _token_event(RemainEvent[i]);
+	}
+	out = _text;
+	_runs_write(&out, _tokens, MaxEvents);
+	printf(" re=%s", _text);
+
+	for (uint32_t i = 0; i < MaxWorks; i++) {
+		_tokens[i] = _token_work(RemainWork[i]);
+	}
+	out = _text;
+	_runs_write(&out, _tokens, MaxWorks);
+	printf(" rw=%s", _text);
+
+	const uint32_t n = _walk(entries, true);
+	for (uint32_t i = 0; i < n; i++) {
+		_tokens[i] = _token_event(entries[i]);
+	}
+	out = _text;
+	_runs_write(&out, _tokens, n);
+	printf(" list=%s", _text);
+
+	const uint32_t m = _walk(entries, false);
+	for (uint32_t i = 0; i < m; i++) {
+		_tokens[i] = _token_event(entries[i]);
+	}
+	out = _text;
+	_runs_write(&out, _tokens, m);
+	printf(" back=%s", _text);
+
+	(void)_walk(entries, true);
+	for (uint32_t i = 0; i < n; i++) {
+		_tokens[i] = _token_work(entries[i]->work);
+	}
+	out = _text;
+	_runs_write(&out, _tokens, n);
+	printf(" work=%s", _text);
+
+	for (uint32_t i = 0; i < n; i++) {
+		_tokens[i] = _token_text(_function_id(entries[i]->exad));
+	}
+	out = _text;
+	_runs_write(&out, _tokens, n);
+	printf(" fn=%s\n", _text);
+}
+
+static void
+_print_events(const char *step, const char *field, EVENT * const *events, uint32_t count)
+{
+	char *out = _text;
+
+	for (uint32_t i = 0; i < count; i++) {
+		_tokens[i] = _token_event(events[i]);
+	}
+	_runs_write(&out, _tokens, count);
+	printf("%s %s %s=%s\n", TEST_NAME, step, field, _text);
+}
+
+static void
+_print_works(const char *step, const char *field, WORK * const *works, uint32_t count)
+{
+	char *out = _text;
+
+	for (uint32_t i = 0; i < count; i++) {
+		_tokens[i] = _token_work(works[i]);
+	}
+	_runs_write(&out, _tokens, count);
+	printf("%s %s %s=%s\n", TEST_NAME, step, field, _text);
+}
+
+/* The run's log, four lists: the functions, EventNow, EventNow->next and EventCount at each call. */
+static void
+_print_run(const char *step)
+{
+	char *out = _text;
+
+	printf("%s %s run", TEST_NAME, step);
+	for (uint32_t i = 0; i < _log_count; i++) {
+		_tokens[i] = _token_text(_log[i].id);
+	}
+	_runs_write(&out, _tokens, _log_count);
+	printf(" ids=%s", _text);
+	for (uint32_t i = 0; i < _log_count; i++) {
+		_tokens[i] = _token_event(_log[i].now);
+	}
+	out = _text;
+	_runs_write(&out, _tokens, _log_count);
+	printf(" now=%s", _text);
+	for (uint32_t i = 0; i < _log_count; i++) {
+		_tokens[i] = _token_event(_log[i].next);
+	}
+	out = _text;
+	_runs_write(&out, _tokens, _log_count);
+	printf(" next=%s", _text);
+	for (uint32_t i = 0; i < _log_count; i++) {
+		_tokens[i] = _token_hex4(_log[i].count);
+	}
+	out = _text;
+	_runs_write(&out, _tokens, _log_count);
+	printf(" ec=%s\n", _text);
+
+	_log_count = 0;
+}
+
+static void
+_print_peek(const char *step, const char *what, const void *p)
+{
+	const uint8_t *b = p;
+	char *out = _text;
+
+	for (uint32_t i = 0; i < TEST_PEEK_BYTES; i++) {
+		out += sprintf(out, "%02X", b[i]);
+	}
+	printf("%s %s peek %s=%s\n", TEST_NAME, step, what, _text);
+}
+
+/* ---------------------------------------------------------------- the event functions */
+
+static void
+_log_call(const char *id)
+{
+	if (_log_count < TEST_LOG_ENTRIES) {
+		_log[_log_count].id = id;
+		_log[_log_count].now = EventNow;
+		_log[_log_count].next = (EventNow == NULL) ? NULL : EventNow->next;
+		_log[_log_count].count = EventCount;
+		_log_count++;
+	}
+}
+
+static void _f_a(void) { _log_call("a"); }
+static void _f_b(void) { _log_call("b"); }
+static void _f_c(void) { _log_call("c"); }
+static void _f_d(void) { _log_call("d"); }
+static void _f_x(void) { _log_call("x"); }
+static void _f_y(void) { _log_call("y"); }
+
+/* The functions that change the list (s12 to s16) do it on their first call only, so a second run shows what is
+ * left and changes nothing more. */
+static bool _changed;
+
+/* s12: sets an event at the end of the list while the run goes on. */
+static void
+_f_add(void)
+{
+	_log_call("add");
+	if (!_changed) {
+		_changed = true;
+		(void)slSetEvent(_f_x);
+	}
+}
+
+/* s13: closes itself. */
+static void
+_f_self(void)
+{
+	_log_call("self");
+	if (!_changed) {
+		_changed = true;
+		slCloseEvent(EventNow);
+	}
+}
+
+/* s14: closes the one after it. */
+static void
+_f_cnext(void)
+{
+	_log_call("cnext");
+	if (!_changed) {
+		_changed = true;
+		slCloseEvent(EventNow->next);
+	}
+}
+
+/* s15: inserts an event right after itself. */
+static void
+_f_snext(void)
+{
+	_log_call("snext");
+	if (!_changed) {
+		_changed = true;
+		(void)slSetEventNext(EventNow, _f_y);
+	}
+}
+
+/* s16: closes the one before it, which already ran. */
+static void
+_f_cbef(void)
+{
+	_log_call("cbef");
+	if (!_changed) {
+		_changed = true;
+		slCloseEvent(EventNow->before);
+	}
+}
+
+static const struct {
+	void (*f)(void);
+	const char *id;
+} _functions[] = {
+	{ _f_a, "a" }, { _f_b, "b" }, { _f_c, "c" }, { _f_d, "d" }, { _f_x, "x" }, { _f_y, "y" },
+	{ _f_add, "add" }, { _f_self, "self" }, { _f_cnext, "cnext" }, { _f_snext, "snext" }, { _f_cbef, "cbef" },
+};
+
+static const char *
+_function_id(void (*f)(void))
+{
+	if (f == NULL) {
+		return "-";
+	}
+	if ((uintptr_t)f == TEST_FILL_POINTER) {
+		return "A5";
+	}
+	for (uint32_t i = 0; i < (sizeof(_functions) / sizeof(_functions[0])); i++) {
+		if (_functions[i].f == f) {
+			return _functions[i].id;
+		}
+	}
+	return "?";
+}
+
+/* ---------------------------------------------------------------- before slInitSystem */
+
+#if TEST_SCENARIO_FILL
+static void
+_fill(void)
+{
+	memset(EventBuf, TEST_FILL_BYTE, sizeof(EVENT) * MaxEvents);
+	memset(WorkBuf, TEST_FILL_BYTE, sizeof(WORK) * MaxWorks);
+	for (uint32_t i = 0; i < MaxEvents; i++) {
+		RemainEvent[i] = (EVENT *)TEST_FILL_POINTER;
+	}
+	for (uint32_t i = 0; i < MaxWorks; i++) {
+		RemainWork[i] = (WORK *)TEST_FILL_POINTER;
+	}
+	EventTop = (EVENT *)TEST_FILL_POINTER;
+	EventLast = (EVENT *)TEST_FILL_POINTER;
+	EventNow = (EVENT *)TEST_FILL_POINTER;
+	EventCount = TEST_FILL_HALF;
+	WorkCount = TEST_FILL_HALF;
+}
+#endif
+
+/* What slInitSystem and the frames leave (event.md: in all 18 scenarios, before slInitEvent). */
+static void
+_print_untouched(const char *step)
+{
+	printf("%s %s vars", TEST_NAME, step);
+	test_token_t t = _token_event(EventTop);
+	char *out = _text;
+	_token_write(&out, &t);
+	printf(" top=%s", _text);
+	t = _token_event(EventLast);
+	out = _text;
+	_token_write(&out, &t);
+	printf(" last=%s", _text);
+	t = _token_event(EventNow);
+	out = _text;
+	_token_write(&out, &t);
+	printf(" now=%s ec=%04X wc=%04X", _text, EventCount, WorkCount);
+
+	for (uint32_t i = 0; i < MaxEvents; i++) {
+		_tokens[i] = _token_event(RemainEvent[i]);
+	}
+	out = _text;
+	_runs_write(&out, _tokens, MaxEvents);
+	printf(" re=%s", _text);
+	for (uint32_t i = 0; i < MaxWorks; i++) {
+		_tokens[i] = _token_work(RemainWork[i]);
+	}
+	out = _text;
+	_runs_write(&out, _tokens, MaxWorks);
+	printf(" rw=%s\n", _text);
+
+	_print_peek(step, "e0", &EventBuf[0]);
+	_print_peek(step, "e63", &EventBuf[MaxEvents - 1]);
+	_print_peek(step, "w0", &WorkBuf[0]);
+	_print_peek(step, "w255", &WorkBuf[MaxWorks - 1]);
+}
+
+/* ---------------------------------------------------------------- the cases */
+
+static void
+_three(void (*f1)(void), void (*f2)(void), void (*f3)(void))
+{
+	EVENT *r[3];
+
+	r[0] = slSetEvent(f1);
+	r[1] = slSetEvent(f2);
+	r[2] = slSetEvent(f3);
+	_print_events("set", "ret", r, 3);
+}
+
+static void
+_case(void)
+{
+	static EVENT *r[TEST_MAX_EVENTS + TEST_PAST_FULL];
+	static WORK *w[TEST_MAX_WORKS + TEST_PAST_FULL];
+
+	switch (TEST_SCENARIO) {
+	case 0:
+		/* s0: slInitEvent never called: the lists stay as memory held them. */
+		break;
+	case 1:
+		slInitEvent();
+		_print_state("init");
+		break;
+	case 2:
+		/* s2: three events set, then two runs. */
+		slInitEvent();
+		_three(_f_a, _f_b, _f_c);
+		_print_state("set");
+		_print_peek("set", "user63", EventBuf[MaxEvents - 1].user);
+		slExecuteEvent();
+		_print_run("run1");
+		_print_state("run1");
+		slExecuteEvent();
+		_print_run("run2");
+		_print_state("run2");
+		break;
+	case 3:
+		/* s3: two set, one inserted after the first, one after the last. */
+		slInitEvent();
+		r[0] = slSetEvent(_f_a);
+		r[1] = slSetEvent(_f_b);
+		r[2] = slSetEventNext(&EventBuf[MaxEvents - 1], _f_c);
+		_print_events("next1", "ret", r, 3);
+		_print_state("next1");
+		r[0] = slSetEventNext(&EventBuf[MaxEvents - 2], _f_d);
+		_print_events("next2", "ret", r, 1);
+		_print_state("next2");
+		slExecuteEvent();
+		_print_run("run");
+		break;
+	case 4:
+		/* s4: four set; the middle one closed, then the first, then the last. */
+		slInitEvent();
+		r[0] = slSetEvent(_f_a);
+		r[1] = slSetEvent(_f_b);
+		r[2] = slSetEvent(_f_c);
+		r[3] = slSetEvent(_f_d);
+		_print_events("set", "ret", r, 4);
+		_print_state("set");
+		slCloseEvent(r[1]);
+		_print_state("middle");
+		slCloseEvent(r[0]);
+		_print_state("first");
+		slCloseEvent(r[3]);
+		_print_state("last");
+		_print_peek("last", "user62", r[1]->user);
+		break;
+	case 5:
+		/* s5: three works taken, one given back, then an event with a chain of two works closed. */
+		slInitEvent();
+		w[0] = slGetWork();
+		w[1] = slGetWork();
+		w[2] = slGetWork();
+		_print_works("get", "ret", w, 3);
+		_print_state("get");
+		_print_peek("get", "user255", w[0]->user);
+		slReturnWork(&WorkBuf[MaxWorks - 2]);
+		_print_state("return");
+		r[0] = slSetEvent(_f_a);
+		w[0] = slGetWork();
+		w[1] = slGetWork();
+		_print_works("chain", "ret", w, 2);
+		r[0]->work = w[0];
+		w[0]->next = w[1];
+		w[1]->next = NULL;
+		_print_state("chain");
+		slCloseEvent(r[0]);
+		_print_state("close");
+		break;
+	case 6:
+		/* s6: an entry taken and given back, never linked. */
+		slInitEvent();
+		r[0] = slGetEvent();
+		_print_events("get", "ret", r, 1);
+		_print_state("get");
+		_print_peek("get", "e63", r[0]);
+		_print_peek("get", "user63", r[0]->user);
+		slReturnEvent(r[0]);
+		_print_state("return");
+		break;
+	case 7:
+		/* s7: MaxEvents + 2 events set, then a run of the 64. */
+		slInitEvent();
+		for (uint32_t i = 0; i < (TEST_MAX_EVENTS + TEST_PAST_FULL); i++) {
+			r[i] = slSetEvent(_f_a);
+		}
+		_print_events("set", "ret", r, MaxEvents + TEST_PAST_FULL);
+		_print_state("set");
+		slExecuteEvent();
+		_print_run("run");
+		break;
+	case 8:
+		/* s8: MaxWorks + 2 works taken. */
+		slInitEvent();
+		for (uint32_t i = 0; i < (TEST_MAX_WORKS + TEST_PAST_FULL); i++) {
+			w[i] = slGetWork();
+		}
+		_print_works("get", "ret", w, MaxWorks + TEST_PAST_FULL);
+		_print_state("get");
+		break;
+	case 9:
+		/* s9: an entry never set closed: its links hold the pattern. */
+		slInitEvent();
+		r[0] = slGetEvent();
+		_print_events("get", "ret", r, 1);
+		printf("%s close\n", TEST_NAME);
+		slCloseEvent(r[0]);
+		printf("%s after\n", TEST_NAME);
+		_print_state("after");
+		break;
+	case 10:
+		/* s10: two set, the second closed twice. */
+		slInitEvent();
+		r[0] = slSetEvent(_f_a);
+		r[1] = slSetEvent(_f_b);
+		_print_events("set", "ret", r, 2);
+		slCloseEvent(r[1]);
+		_print_state("close1");
+		slCloseEvent(r[1]);
+		_print_state("close2");
+		break;
+	case 11:
+		/* s11: a work given back twice; the second lands at RemainWork[MaxWorks], past the array. It is read
+		 * right after the write: what lies past RemainWork is whatever the link put there (here the probe's own
+		 * _tokens, which printing the state rewrites). */
+		slInitEvent();
+		w[0] = slGetWork();
+		_print_works("get", "ret", w, 1);
+		slReturnWork(w[0]);
+		_print_state("return1");
+		slReturnWork(w[0]);
+		w[1] = RemainWork[MaxWorks];
+		_print_state("return2");
+		_print_works("return2", "past", &w[1], 1);
+		break;
+	case 12:
+	case 13:
+	case 14:
+	case 15:
+	case 16: {
+		/* s12 to s16: the middle one of three changes the list while the run goes on. */
+		static void (* const middle[])(void) = { _f_add, _f_self, _f_cnext, _f_snext, _f_cbef };
+
+		slInitEvent();
+		_three(_f_a, middle[TEST_SCENARIO - 12], _f_c);
+		slExecuteEvent();
+		_print_run("run1");
+		_print_state("run1");
+		if (TEST_SCENARIO == 13) {
+			_print_events("run1", "closed_next", &EventBuf[MaxEvents - 2].next, 1);
+		}
+		slExecuteEvent();
+		_print_run("run2");
+		_print_state("run2");
+		break;
+	}
+	case 17: {
+		/* s17: two set; nothing called for four frames, then three slSynch, then one slExecuteEvent. */
+		volatile const uint16_t * const tvstat = (volatile const uint16_t *)TEST_VDP2_TVSTAT;
+
+		slInitEvent();
+		r[0] = slSetEvent(_f_a);
+		r[1] = slSetEvent(_f_b);
+		_print_events("set", "ret", r, 2);
+		for (uint32_t i = 0; i < TEST_POLL_FRAMES; i++) {
+			while ((*tvstat & TEST_TVSTAT_VBLANK) != 0) {
+			}
+			while ((*tvstat & TEST_TVSTAT_VBLANK) == 0) {
+			}
+		}
+		_print_run("poll");
+		for (uint32_t i = 0; i < TEST_SYNCHS; i++) {
+			slSynch();
+		}
+		_print_run("synch");
+		slExecuteEvent();
+		_print_run("run");
+		break;
+	}
+	default:
+		break;
+	}
+}
+
+int
+main(void)
+{
+	if ((MaxEvents != TEST_MAX_EVENTS) || (MaxWorks != TEST_MAX_WORKS)) {
+		printf("%s work area %u %u, not event.md's\n", TEST_NAME, (unsigned int)MaxEvents, (unsigned int)MaxWorks);
+		while (true) {
+		}
+	}
+
+#if TEST_SCENARIO_FILL
+	_fill();
+#endif
+
+	slInitSystem(TEST_TV_320X224, NULL, TEST_FRAMES);
+	_print_untouched("init");
+
+	for (uint32_t i = 0; i < TEST_WARM_UP; i++) {
+		slSynch();
+	}
+	_print_untouched("frames");
+
+	printf("%s start\n", TEST_NAME);
+	if (_test_switch.on) {
+		_case();
+	}
+	printf("%s end\n", TEST_NAME);
+
+	while (true) {
+		slSynch();
+	}
+
+	return 0;
+}

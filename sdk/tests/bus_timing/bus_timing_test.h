@@ -3,9 +3,9 @@
  *    Description:  The bus timing disc (#117): what it measures, the kernels' states by the SH7604 manual, the areas,
  *                  the cases and where it leaves the ticks. The one source for main.c, loops.sx and
  *                  sdk/tests/bus_timing.py, which reads it.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      27-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The question (#117): what an SH-2's access to each area costs, which the manuals don't give whole. The SH7604
@@ -22,7 +22,8 @@
  *    where the overhead is the frame's states with no contention (table 2.13 for DT and ADD, 2.16 for BF/S, 2.17
  *    for NOP, as sh2-ops.def has them). An access with no wait costs its instruction's 1 state (table 2.12), so a
  *    figure of 1.00 is an access the bus answered at once. The kernels run from the cache, so their fetches take no
- *    bus cycle; the areas are read and written through the cache-through partition (SH7604 manual table 8.2, p. 216),
+ *    bus cycle, except the _CT ones, whose figure is an access and its share of the frame's fetches, all on the bus
+ *    (#323); the areas are read and written through the cache-through partition (SH7604 manual table 8.2, p. 216),
  *    so every access goes to the bus.
  */
 
@@ -42,7 +43,13 @@
 #define BT_K_WRITE_L		6	// 8 MOV.L R0,@R5
 #define BT_K_WRITE_L_SPACED	7	// 1 MOV.L R0,@R5 then 15 NOPs: a write with time to finish before the next
 #define BT_K_READ_L_STRIDE	8	// 8 of MOV.L @R5,R0; ADD #16,R5: a new 16-byte line each read (cache misses)
-#define BT_KERNELS		9
+// The NOPs and the longword writes again, run from their cache-through address (A31-A29 = 001, SH7604 manual table
+// 8.2, p.216) with the cache on: every fetch goes to the bus, as an __uncached_function's do (#244). libmic3d's area
+// purges run that way since #244, and mic3d_dual's slave and split master took longer on the console than on the
+// native with them (#323).
+#define BT_K_NOPS_CT		9	// BT_K_NOPS from the cache-through partition
+#define BT_K_WRITE_L_CT		10	// BT_K_WRITE_L from the cache-through partition
+#define BT_KERNELS		11
 
 #define BT_FRAME_STATES		4	// DT 1 + BF/S 2 + NOP 1
 #define BT_K_ACCESSES		8	// the accesses of every kernel but the spaced write
@@ -80,7 +87,11 @@
 // (pp. 35-36) the VDP2 then lets the CPU in at once, so the figure should be the display-off one. Measured last,
 // after the other display-on cases, so that their beam positions stay as on the console's first run (27-11-2026).
 #define BT_AREA_VDP2_VRAM_CPU	17
-#define BT_AREAS		18
+// The associative purge partition (A31-A29 = 010, SH7604 manual 8.4.7, p.224) over main.c's buffer: a write there
+// invalidates the buffer's line in this CPU's cache and is what cpu_cache_area_purge does a line (#323). Its cases
+// and NOPS_CT run after #228's (the display doesn't touch them: high work RAM, and the purge reaches no bus).
+#define BT_AREA_PURGE		18
+#define BT_AREAS		19
 
 #define BT_ADDR_LWRAM		0x202F0000UL
 #define BT_ADDR_VDP1_VRAM	0x25C7F000UL
@@ -163,7 +174,10 @@
 	X(VDP1_REG_RW,		BT_AREA_VDP1_REG,	BT_K_READ_W) \
 	X(VDP2_REG_RW,		BT_AREA_VDP2_REG,	BT_K_READ_W) \
 	X(VDP2_VRAM_CPU_RL,	BT_AREA_VDP2_VRAM_CPU,	BT_K_READ_L) \
-	X(VDP2_VRAM_CPU_WL,	BT_AREA_VDP2_VRAM_CPU,	BT_K_WRITE_L)
+	X(VDP2_VRAM_CPU_WL,	BT_AREA_VDP2_VRAM_CPU,	BT_K_WRITE_L) \
+	X(NOPS_CT,		BT_AREA_HWRAM,		BT_K_NOPS_CT) \
+	X(PURGE_WL,		BT_AREA_PURGE,		BT_K_WRITE_L) \
+	X(PURGE_WL_CT,		BT_AREA_PURGE,		BT_K_WRITE_L_CT)
 
 #ifndef __ASSEMBLER__
 #define BT_ENUM(name, area, kernel)	BT_CASE_##name,
@@ -188,7 +202,10 @@ enum { BT_CASES(BT_ENUM) BT_CASE_COUNT };
 	X(M_HWRAM_WL_S_HWRAM_WL, BT_MASTER,	BT_AREA_HWRAM,	BT_K_WRITE_L,	BT_AREA_HWRAM,	BT_K_WRITE_L) \
 	X(M_HWRAM_RL_S_LWRAM_RL, BT_MASTER,	BT_AREA_HWRAM,	BT_K_READ_L,	BT_AREA_LWRAM,	BT_K_READ_L) \
 	X(M_HWRAM_RL_S_VDP2_RL,	BT_MASTER,	BT_AREA_HWRAM,	BT_K_READ_L,	BT_AREA_VDP2_VRAM, BT_K_READ_L) \
-	X(M_HWRAM_RL_S_NOPS,	BT_MASTER,	BT_AREA_HWRAM,	BT_K_READ_L,	BT_AREA_HWRAM,	BT_K_NOPS)
+	X(M_HWRAM_RL_S_NOPS,	BT_MASTER,	BT_AREA_HWRAM,	BT_K_READ_L,	BT_AREA_HWRAM,	BT_K_NOPS) \
+	X(S_NOPS_CT,		BT_SLAVE,	BT_AREA_HWRAM,	BT_K_NOPS_CT,	BT_AREA_HWRAM,	BT_K_NOPS) \
+	X(M_HWRAM_RL_S_NOPS_CT,	BT_MASTER,	BT_AREA_HWRAM,	BT_K_READ_L,	BT_AREA_HWRAM,	BT_K_NOPS_CT) \
+	X(S_NOPS_CT_M_HWRAM_RL,	BT_SLAVE,	BT_AREA_HWRAM,	BT_K_NOPS_CT,	BT_AREA_HWRAM,	BT_K_READ_L)
 
 #ifndef __ASSEMBLER__
 #define BT_DUAL_ENUM(name, victim, varea, vkernel, aarea, akernel)	BT_DUAL_##name,
