@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""
+Name:         limits.py
+Description:  Checks libgame2d's limits (#46): each game2d_<limit> disc must stop on the assert that names what it
+              went past, and each game2d_<limit>_in, one less, must run on with its green screen. Each pair is the
+              other's control: the same program, one step apart.
+Version:      0.1.0
+Created:      30-11-2026
+Modified:     30-11-2026
+Author:       Sebastian Toyos
+
+An assert leaves its message on dbgio's page (libc/exit/assert.c), which is read from VDP2 VRAM (chipcheck.py).
+
+    py sdk/tests/game2d/limits.py <build of the sdk>/tests/game2d [--only LIMIT]... [--jobs N]
+        [the emulator's options, framecheck.py's]
+"""
+
+import argparse
+import concurrent.futures
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+import chipcheck
+import framecheck
+
+# Each limit and what its assert says (the library's sources; liblayer2d's draw_list.c for the commands, and for the
+# tiles that don't fit its plane_banks.c, whose assert names the screen).
+LIMITS = {
+	"commands": "draw_list: more tables than the command table region holds",
+	"text_colors": "drawText: more than GAME_TEXT_COLORS_MAX colours in a frame",
+	"sprite_palettes": "loadSprite: more than GAME_SPRITE_PALETTES_MAX sprites of 256 colours",
+	"sprite_vram": "loadSprite: no VDP1 VRAM for the sheet",
+	"sounds": "playSound: more sounds at once than the slots the music leaves",
+	"sound_ram": "loadSound: no sound RAM for the sound",
+	"radius": "drawCircle: a radius outside 0..GAME_RADIUS_MAX",
+	"line": "drawLine: an end outside -1024..1023 of the screen",
+	"color": "game2d: a colour without COLOR_OPAQUE (COLOR_RGB sets it)",
+	"camera_left_on": "endFrame: beginCamera without endCamera",
+	"frame": "game2d: a frame the sprite doesn't have",
+	"maps": "loadTileMap: more than GAME_TILE_MAPS_MAX maps",
+	"front_maps": "setTileMapFront: more maps in front than priorities over the sprites",
+	"map_twice": "drawTileMap: the same map twice in a frame",
+	"action": "game2d: an action that isn't bound (bindAction)",
+	"map_vram": "plane_banks: ",
+}
+# What Janus's _assert writes first (libc/exit/assert.c).
+ASSERTION = "Assertion"
+# The program starts about frame 690 on the native and is in its loop long before this.
+FRAMES = 1000
+GREEN = (0, 31, 0)
+CHANNEL_SHIFT = 3
+
+
+def squeeze(text):
+	"""Without blanks: the message wraps at the screen's width."""
+	return "".join(text.split())
+
+
+def run_disc(run, folder, disc):
+	"""Runs a disc; (its message on the screen or "", whether every dot is green, an error)."""
+	cue, out = folder / (disc + ".cue"), folder / (disc + ".check")
+	out.mkdir(exist_ok=True)
+	code, lines, stderr = framecheck.run_emulator(run, cue, FRAMES, out / "frame.png", None, out / "dump")
+	if code != 0:
+		return "", False, "the emulator ended with %d: %s %s" % (code, " ".join(lines), stderr)
+	page = chipcheck.dbgio_text((out / "dump" / "vdp2-vram.bin").read_bytes())
+	text = "".join(squeeze(line) for line in page)
+	w, h, rgba = framecheck.read_rgba(out / "frame.png")
+	green = all(tuple(v >> CHANNEL_SHIFT for v in rgba[i:i + 3]) == GREEN for i in range(0, w * h * 4, 4))
+	return text if ASSERTION in text else "", green, None
+
+
+def main(argv):
+	parser = argparse.ArgumentParser(description="Check libgame2d's limits.")
+	parser.add_argument("folder", help="the build's folder with the discs (tests/game2d)")
+	parser.add_argument("--only", action="append", choices=sorted(LIMITS), help="one limit (default: all)")
+	parser.add_argument("--jobs", type=int, default=1, help="discs run at once (default: 1)")
+	framecheck.add_emulator_args(parser)
+	args = parser.parse_args(argv)
+	try:
+		run = framecheck.resolve_run(args)
+	except ValueError as e:
+		sys.stderr.write("limits: %s\n" % e)
+		return 2
+	print("emulator: %s" % run)
+
+	folder = pathlib.Path(args.folder).resolve()
+	names = args.only or list(LIMITS)
+	discs = [prefix % name for name in names for prefix in ("game2d_%s", "game2d_%s_in")]
+	with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
+		results = dict(zip(discs, pool.map(lambda disc: run_disc(run, folder, disc), discs)))
+
+	failed = False
+	for name in names:
+		text, _, error = results["game2d_" + name]
+		if error is None and squeeze(LIMITS[name]) in text:
+			print("ok   %s: stopped by \"%s\"" % (name, LIMITS[name]))
+		else:
+			print("FAIL %s: %s" % (name, error or "expected \"%s\", the screen says \"%s\"" % (LIMITS[name], text)))
+			failed = True
+		text, green, error = results["game2d_%s_in" % name]
+		if error is None and not text and green:
+			print("ok   %s, inside it: runs" % name)
+		else:
+			print("FAIL %s, inside it: %s" % (name, error or text or "the screen isn't green"))
+			failed = True
+	print("limits: %s" % ("failed" if failed else "passed"))
+	return 1 if failed else 0
+
+
+if __name__ == "__main__":
+	sys.exit(main(sys.argv[1:]))

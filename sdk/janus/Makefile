@@ -7,6 +7,7 @@ PROJECTS:= \
 	libmenu \
 	liblayer2d \
 	libcodec \
+	libgame2d \
 	libsgl
 
 include env.mk

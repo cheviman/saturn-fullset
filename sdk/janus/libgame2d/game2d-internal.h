@@ -1,0 +1,85 @@
+/**
+ *    Name:         game2d-internal.h
+ *    Description:  What libgame2d's files share (#46): the camera, the frame's hook, how the layer divides colour
+ *                  RAM and the priorities, and the loads to VDP1 VRAM. Not installed.
+ *    Version:      0.1.0
+ *    Created:      30-11-2026
+ *    Modified:     30-11-2026
+ *    Author:       Sebastian Toyos
+ */
+
+#ifndef _GAME2D_INTERNAL_H_
+#define _GAME2D_INTERNAL_H_
+
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "../liblayer2d/draw_list.h"
+#include "../liblayer2d/sprite_format.h"
+
+#include "game2d.h"
+
+// The right and bottom dots of the screen.
+#define SCREEN_LAST_X		(GAME_WIDTH - 1)
+#define SCREEN_LAST_Y		(GAME_HEIGHT - 1)
+
+// Colour RAM in mode 1 (2048 RGB555 entries, VDP2 User's Manual ST-058-R2, 3.4, p. 43): the tile maps' palettes
+// from the first entry, the 256-colour sprites' from the middle. Half each is a choice, not a hardware fact.
+#define CRAM_MODE		1
+#define CRAM_MAPS_FIRST		0
+#define CRAM_SPRITES_FIRST	1024
+#define CRAM_MAPS_COUNT		(CRAM_SPRITES_FIRST - CRAM_MAPS_FIRST)
+
+// The priority numbers (ST-058-R2, p. 224: 1 the lowest, 7 the highest, 0 not displayed): the maps behind the
+// sprites take 1 to GAME_TILE_MAPS_MAX in the order they were loaded, then come the sprites, then the maps in
+// front of them, up to the last number.
+#define PRIORITY_MAP_FIRST	1
+#define PRIORITY_SPRITES	(PRIORITY_MAP_FIRST + GAME_TILE_MAPS_MAX)
+#define PRIORITY_FRONT_FIRST	(PRIORITY_SPRITES + 1)
+#define PRIORITY_LAST		7
+
+typedef struct game2d_state {
+	// initGame was called.
+	bool ready;
+	// Between beginCamera and endCamera, and the camera; (0, 0) outside.
+	bool camera_on;
+	Camera camera;
+	// Frames closed since initGame.
+	uint32_t frame;
+	// The sprite type in force (initGame), for a palette sprite's colour word.
+	sprite_format_t format;
+	// Called by endFrame before the frame closes, once a tile map was loaded: tile_map.c sets it, so a program
+	// without tile maps doesn't link them.
+	void (*frame_end)(void);
+} game2d_state_t;
+
+extern game2d_state_t __game2d;
+
+// Stops, naming the call, when initGame wasn't called.
+#define GAME2D_READY(call)	assert(__game2d.ready && (call ": initGame first"))
+
+// Text's part of initGame: the built-in font, put in VDP1 VRAM.
+extern void __game2d_text_init(void);
+
+// Copies to VDP1 VRAM now, size bytes, a multiple of 4, as src and dst are.
+extern void __game2d_load(uint32_t dst, const void *src, uint32_t size);
+
+// Stops on a colour the VDP1 wouldn't take as one.
+static inline void
+__game2d_color_check(Color color)
+{
+	// With the MSB clear the word is a colour bank code, not a colour (VDP1 User's Manual ST-013-R3, Table 6.3,
+	// p. 98).
+	assert(((color & COLOR_OPAQUE) != 0) && "game2d: a colour without COLOR_OPAQUE (COLOR_RGB sets it)");
+	(void)color;
+}
+
+// The box of width x height dots at (x, y), in screen dots, has a dot on the screen.
+static inline bool
+__game2d_visible(int x, int y, int width, int height)
+{
+	return (x <= SCREEN_LAST_X) && (y <= SCREEN_LAST_Y) && (x + width > 0) && (y + height > 0);
+}
+
+#endif /* !_GAME2D_INTERNAL_H_ */

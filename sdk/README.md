@@ -166,6 +166,33 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/layer2d/layer2d.py build/sdk/tests/layer2d/layer2d_fill.cue --fill 2001
    ```
 
+   The high-level layer (#46, libgame2d, below) has two samples and its tests, in `tests/game2d`. They are built
+   when the 68k toolchain is there, as they play sounds. `primitives.py` reads the calls of the primitives
+   sample's `drawScene` and checks every dot of its frame against the ones they must draw (`reference.py`), with
+   A up and down, and the sound A plays. `pong.py` plays a match of the Pong sample with a script of buttons and
+   compares it with the same match worked out by its rules: the native's hash of each frame (`--frame-hashes`),
+   and a sound for each bounce and point. `features.py` checks the tile maps, cameras and animations, the scenes,
+   actions and collisions, liblayer2d's shapes and registers beside the layer's, and the music, with its control
+   discs. `limits.py` runs two discs for each limit, one past it, which must stop on the assert that names it, and
+   one at it, which must run. `cost.py` prints the cycles of `game2d.h`, with a loop of known cycles as its
+   control. In the controls below, one value changes and the check must fail on what it moves. The music, the
+   Pong and the sounds are checked on the native only:
+
+   ```
+   py sdk/tests/game2d/primitives.py build/sdk/samples/primitives/primitives.cue
+   py sdk/tests/game2d/primitives.py build/sdk/tests/game2d/primitives_rectangle.cue --expect-fail "from (8, 16) to (56, 39)"
+   py sdk/tests/game2d/primitives.py build/sdk/tests/game2d/primitives_line.cue --expect-fail "1 dots differ, from (152, 16) to (152, 16)"
+   py sdk/tests/game2d/primitives.py build/sdk/tests/game2d/primitives_circle.cue --expect-fail "from (79, 73) to (113, 107)"
+   py sdk/tests/game2d/primitives.py build/sdk/tests/game2d/primitives_text.cue --expect-fail "from (129, 76) to (236, 90)"
+   py sdk/tests/game2d/primitives.py build/sdk/tests/game2d/primitives_sprite.cue --expect-fail "from (73, 129) to (82, 136)"
+   py sdk/tests/game2d/primitives.py build/sdk/tests/game2d/primitives_camera.cue --expect-fail "from (7, 171) to (138, 190)"
+   py sdk/tests/game2d/pong.py build/sdk/samples/pong/pong.cue
+   py sdk/tests/game2d/pong.py build/sdk/tests/game2d/pong_control.cue --expect-fail "frame 79 of the match differs"
+   py sdk/tests/game2d/features.py build/sdk/tests/game2d
+   py sdk/tests/game2d/limits.py build/sdk/tests/game2d
+   py sdk/tests/game2d/cost.py build/sdk/tests/game2d/game2d_cost.cue
+   ```
+
    The fades and windows test (#127) draws one scene of `tests/fx/scenes.h` a disc, `fx_0` to `fx_28`: a
    striped cell plane with a sprite over it, and in each scene a step of a fade to black or to white
    (`fade.h`), W0, W1, the sprite window or the line window hiding the plane or the sprite, inside or
@@ -679,6 +706,31 @@ setters: SGL hands its own copy of the VDP2's registers over whole at each V-bla
 program sets those registers through one face or the other ([`janus/libsgl/README.md`](janus/libsgl/README.md)).
 What the layer lacks against the hardware has its issue: the MSB shadow (#307), the gradation
 calculation (#308) and colour RAM mode 2 (#309).
+
+libgame2d is the high-level layer (#46): one call draws a thing, and its names are camelCase (`drawRectangle`,
+`drawSprite`, `playSound`, `isButtonDown`). Each draw call adds to the frame's VDP1 list, and `endFrame` shows it.
+It also has a camera, animations, tile maps, collisions, scenes, input by actions and music. It is built on
+liblayer2d, so a game can add that layer's shapes and sprites to the same frame. Every function says in its header
+what it does, which chip it touches, what it costs and what happens past its limits
+([`janus/libgame2d/game2d.h`](janus/libgame2d/game2d.h)). The primitives sample draws all of it, and the Pong sample is
+a whole game. A program takes it with `LIBRARIES game2d`, which brings liblayer2d in, and one that plays sounds
+also needs `saturn_add_sound_driver`:
+
+```c
+#include <game2d.h>
+
+void
+main(void)
+{
+	initGame();
+	while (true) {
+		clearBackground(COLOR_BLACK);
+		drawRectangle(10, 10, 100, 50, isButtonDown(BUTTON_A) ? COLOR_GREEN : COLOR_RED);
+		drawText("PRESS A", 100, 200, COLOR_WHITE);
+		endFrame();
+	}
+}
+```
 
 A program includes `<janus.h>`. `saturn_add_disc` does what libjanus's make files do: it compiles
 with libjanus's flags and specs, links with its crt0 and linker script, makes the IP.BIN from its

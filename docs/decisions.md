@@ -4268,6 +4268,66 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - Not run: macOS; `FS_LOAD_READ_FAILED`, `FS_LOAD_NO_MEMORY` and `FS_LOAD_OTHER_FORMAT`, which no control
     reaches. A real drive (#324): the SAROO reads about 7 times faster than a 2x drive, so the console's run says
     `fs_load` is right there, not what a load costs.
+- **The high-level API is `libgame2d`, over liblayer2d, with raylib's shape** (30-11-2026, #46; its names are
+  camelCase by Sebas's decision, in the issue). `game2d` and not `game`, so `<game2d.h>` can't hide a game's own
+  `game.h`. `LIBRARIES game2d` adds liblayer2d after it on the link line (`saturn.cmake`). It uses liblayer2d's
+  `draw_list`, `sprite_vram`, `sprite_format`, `text` and `scroll_plane`, libjanus's `input.h` and `scsp.h`, dbgio's
+  font and satasset's formats, and nothing of the SGL face. `game2d.h` is the reference; this is why it is as it is.
+  - **The frame is always open.** `initGame` opens it and `endFrame` closes it and opens the next, so there is no
+    call outside a frame. Everything is drawn at one depth of the draw list, `GAME_DEPTH`, so the list keeps the
+    calls' order without a sort, and a game's own `draw_list` commands go under, between or over them by theirs.
+  - **The VDP1 draws while `endFrame` waits**, and the frame buffers change at the first VBLANK-IN after it ends
+    (`vdp1_sync_interval_set(-1)`). Janus's default changes them every field. It would cut a list longer than a field,
+    and put a new list in VRAM while the last one could still be drawn. The price: the game's code and the drawing
+    come one after the other, not at once. While the game runs the VDP1 is idle, so the CPU copies sheets, fonts and
+    the text's lookup tables to its VRAM directly.
+  - **The VDP2 changes with the VDP1**: `vdp1_sync_render_set`'s callback runs at the VBLANK-IN that finds the list
+    drawn, where Janus asks for the change, and commits the VDP2's registers there (`__vdp2_commit`). `vdp2_sync`
+    would commit them at the first VBLANK-IN, a field ahead of a list that took longer. Called from the callback it is
+    lost, as the handler has read its flags by then. The background takes two words of VRAM in turn, so the one on
+    the screen is never written. The first way tried, waiting for EDSR's CEF and then asking for both syncs, was left
+    because the native draws a list at the field's end (`Machine::runFrame`), so there CEF would come too late for
+    that VBLANK-IN. `//?` That is read from its code: with #357 both ways measured two fields a frame.
+  - **The erase**: the variable change erases in the vertical blank, which on NTSC reaches 58,812 dots of
+    320 x 224's 71,680 (ST-013-R3, Table 4.5). It erases 176 lines, and the list's first command is a polygon of
+    colour 0000H over the other 48, as p. 49 says. `//?` The native erases the whole rectangle whatever its size, so
+    it can't show that the blank is long enough; the console can.
+  - **A circle is boxes.** The VDP1 has no circles, and the manual doesn't say which dots a slanted edge takes. The
+    dots are those with dx^2 + dy^2 <= r^2 + r. The rows of one width are a polygon with level and upright edges:
+    the middle's, and two for each other width. So the shape is exact, every dot is drawn once, and it costs about
+    1.17 x r commands (35 at radius 30). Discarded: a polygon of slanted quadrangles (7 commands for 16 sides,
+    edges by the VDP1's own stepping), a line a row (2r + 1 commands), and the same boxes overlapping (half the
+    commands, but the dots are drawn up to r times over).
+  - **A line is one VDP1 line**, both ends drawn. On a slope that isn't a diagonal, which dot each step takes is the
+    VDP1's own (`//?`, ST-013-R3, 7.9). The check asks for one dot a step, on one of the two nearest. A line by
+    level runs would be exact, at a command a run.
+  - **Past a limit, a named assert; off the screen, nothing.** A command with no dot on the screen isn't added. A
+    rectangle and a circle's boxes are cut to the screen, which changes no dot. A line or a scaled sprite that
+    reaches past the vertices' -1024 to 1023 stops the program, as cutting it would move its other dots. The asserts
+    are the library's, so they are in a program's Release build (#103).
+  - **Text has no palette**: each colour is a lookup table of VDP1 VRAM, 16 of them. One used in this frame is never
+    taken for another colour, and the 17th colour of a frame stops the program.
+  - **A sound takes a slot while it plays**, and played again it starts over on it. Its end is worked out from its
+    length at 60 frames a second, plus 4 frames for the driver, so nothing reads the SCSP. The music takes the last
+    slots, as many as the voices of the loaded song with the most. When the driver's queue is full the call waits,
+    so no command is lost.
+  - **The maps' names are all in VRAM-B1**, with timings for the CPU (p. 35), as `drawTileMap` writes the tiles that
+    come into view whenever it is called. Names read from one bank keep to p. 33's limit of two, and dbgio's are in
+    that bank too, so an assert's screen reads its names from B1 alone (#344). `loadTileMap` turns the display off
+    while it writes, because the other banks have no timing for the CPU. A map is shown in the frames that draw it.
+  - **Two limits of other parts**: satasset's frames start on 8 bytes and the draw list wants 20H (#352), so
+    `loadSprite` copies them one by one. The native's VCNT counts from VBLANK-IN (#357), so Janus's wait for line 0
+    holds the CPU for the display. A loop that only waits closed 100 frames in 200 fields on the native and on
+    htmlsaturn, and 200 on a scratch copy of htmlsaturn whose VCNT counts from the display's first line, its one
+    change. So a frame is one field when its work fits. `//?` Not measured on the console, nor on a native with that
+    change. The tests don't depend on how many fields a frame takes, and `features.py` prints it.
+  - Six sheets of 64 KB loaded through `sprite_vram_load`'s queue ended in an illegal instruction on the native, with
+    the callback list in work RAM damaged. `//?` With no DSTA (#346) Janus can write the queue's table again while
+    the SCU still reads it, which would explain it; that wasn't measured. The CPU's copy doesn't use the queue.
+  - **What was checked**, on Windows with the native (the main checkout's `emu-msvc` of 30-11 09:26) and BIOS
+    1.01a (U): every script of `sdk/tests/game2d`, with its controls (`sdk/README.md` has the commands). The
+    costs in `game2d.h` are `cost.py`'s; its control took 16,040 cycles, 15,998 of them the loop's by the SH7604's
+    manual. Not run: the console, Linux, macOS, htmlsaturn and the GNU make build.
 
 - **A misaligned access reaches the bus at the address its size aligns, and a longword in area 0 as two words at A
   and A|2** (30-11-2026, #233). The SH7604 manual leaves a misaligned word's or longword's data open ("the data

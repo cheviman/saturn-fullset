@@ -1,0 +1,298 @@
+#!/usr/bin/env python3
+"""
+Name:         features.py
+Description:  Checks what libgame2d has besides its primitives (#46): the tile maps, cameras and animations
+              (world.c), the scenes, actions and collisions (logic.c), the layers under it beside it (mixed.c), and
+              the music beside the sounds (music.c).
+Version:      0.1.0
+Created:      30-11-2026
+Modified:     30-11-2026
+Author:       Sebastian Toyos
+
+Nothing expected here comes from a run:
+
+world   every dot of the frame, from drawScene's calls (reference.py) and the pictures the maps were made of: a map
+        shows its picture over and over, and the camera ends where the program's constants leave it, two pages of
+        tiles on.
+logic   the whole screen again. The scenes' order is the one game2d.h gives; the actions' counts come from the
+        input this script feeds, frame by frame; each collision is worked out from the dots the two things have (the
+        two circles', from their centres' distance, as game2d.h says).
+mixed   every dot again: liblayer2d's shapes go under, between and over the library's by their depth, and a colour
+        offset in the VDP2's registers shows with no vdp2_sync of the program's.
+music   the SCSP's keys (the native's --scsp-keys): the song keys on its own slots only, the last ones, as many as
+        the voices satasset gave it; the sound keys on slot 0, once; and nothing keys on after the music stops, though
+        it did before. The screen is green for the frames isSoundPlaying counts. Native only.
+
+The control discs change one value of the program, and the check must fail on them.
+
+    py sdk/tests/game2d/features.py <build of the sdk>/tests/game2d [--only world|logic|mixed|music]...
+        [the emulator's options, framecheck.py's]
+"""
+
+import argparse
+import itertools
+import json
+import pathlib
+import re
+import sys
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import reference
+import framecheck
+
+SAMPLES = pathlib.Path(reference.SDK) / "samples"
+TILES = SAMPLES / "tiles"
+# The sheet's frames (CMakeLists.txt).
+FRAME_WIDTH, FRAME_HEIGHT = 12, 10
+
+# The programs start about frame 690 on the native (BIOS 1.01a (U)); by these frames they have settled.
+WORLD_FRAMES = 1300
+LOGIC_FRAMES = 1000
+MIXED_FRAMES = 900
+MUSIC_FRAMES = 1300
+
+# A pad's data bytes, 0 pressed (ST-169, Table 3.10): the first has Right, Left, Down, Up, Start, A, C and B from bit
+# 7 down.
+PAD_NONE = 0xFF
+START, A, C, B = 0x08, 0x04, 0x02, 0x01
+
+SLOTS = 32
+
+# game2d.h's isSoundPlaying: a frame is 1/60 of a second, and its slot is free up to 5 frames after the sound's end.
+FRAMES_SECOND = 60
+FRAMES_LATE_MAX = 5
+
+
+def run_disc(run, folder, disc, frames, steps=None, extra=()):
+	"""Runs a disc; its out folder, with frame.png, or an error."""
+	out = folder / (disc + ".check")
+	out.mkdir(exist_ok=True)
+	path = None
+	if steps is not None:
+		path = out / "input.json"
+		path.write_text(json.dumps(steps))
+	code, lines, stderr = framecheck.run_emulator(run, folder / (disc + ".cue"), frames, out / "frame.png", path,
+		None, [str(out / e) if e.startswith("out.") else e for e in extra])
+	if code != 0:
+		raise RuntimeError("%s: the emulator ended with %d: %s %s" % (disc, code, " ".join(lines), stderr))
+	return out
+
+
+def world(run, folder, disc):
+	out = run_disc(run, folder, disc, WORLD_FRAMES)
+	program = HERE / "world.c"
+	constants, _ = reference.read_program(program, "drawScene")
+	number = {name: int(value) for name, value in constants.items() if value.isdigit()}
+	camera = (number["CAMERA_FRAMES"] * number["CAMERA_STEP_X"], number["CAMERA_FRAMES"] * number["CAMERA_STEP_Y"])
+
+	# The animations of the program: three frames of 8 ticks over and over, and three of 5 once.
+	walk = number["WALK_UPDATES"] % (3 * 8) // 8
+	once = 2
+
+	far = reference.read_picture(TILES / "plane.png")
+	near = reference.read_picture(TILES / "big.png")
+	front = reference.read_picture(TILES / "plane.png")
+	screen = reference.Screen(reference.read_font(), (far, near), (front,))
+	reference.run(program, screen, {
+		"_far": far, "_near": near, "_front": front,
+		"_camera": camera, "_far_camera": (camera[0] // 2, camera[1] // 2),
+		"_ship": reference.read_sheet(TILES / "sheet.png", FRAME_WIDTH, FRAME_HEIGHT),
+		"_walk_frame": walk, "_once_frame": once,
+	})
+	return reference.compare(screen, *framecheck.read_rgba(out / "frame.png"))
+
+
+def read_table(text, name, fields):
+	m = re.search(r"static const int %s\[\] = \{([^}]*)\};" % name, text)
+	values = [int(v) for v in re.findall(r"-?\d+", m.group(1))]
+	if len(values) % fields:
+		raise ValueError("%s isn't whole rows of %d" % (name, fields))
+	return [values[i:i + fields] for i in range(0, len(values), fields)]
+
+
+def rectangle_dots(x, y, width, height):
+	return {(i, j) for i in range(x, x + width) for j in range(y, y + height)}
+
+
+def circle_dots(x, y, radius):
+	return {(x + i, y + j) for i in range(-radius, radius + 1) for j in range(-radius, radius + 1)
+		if i * i + j * j <= radius * radius + radius}
+
+
+# logic.c's input: the buttons each pad has down from a frame on. Player 1's action is A or B, which overlap, so the
+# first three changes are one press; player 2's is C. Each one lasts a few fields, more than a frame of the game, and
+# at the end player 1's is down.
+LOGIC_STEPS = ((880, 0, 0), (900, A, 0), (910, A | B, C), (915, A | B, 0), (920, B, 0), (930, 0, C), (940, A | C, C),
+	(945, C, 0), (960, B, 0))
+
+
+def logic_counts():
+	"""(pressed, released, down at the end) of player 1's action, and player 2's presses."""
+	held = []
+	for frame in range(LOGIC_FRAMES):
+		pads = (0, 0)
+		for start, first, second in LOGIC_STEPS:
+			if frame >= start:
+				pads = (first, second)
+		held.append((bool(pads[0] & (A | B)), bool(pads[1] & C)))
+	pairs = list(zip(held, held[1:]))
+	return (sum(1 for a, b in pairs if b[0] and not a[0]), sum(1 for a, b in pairs if a[0] and not b[0]),
+		held[-1][0]), sum(1 for a, b in pairs if b[1] and not a[1])
+
+
+def logic(run, folder, disc):
+	steps = [{"frame": frame, "set": {"peripheral1": "pad", "pad1a": PAD_NONE & ~first, "pad1b": PAD_NONE,
+		"peripheral2": "pad", "pad2a": PAD_NONE & ~second, "pad2b": PAD_NONE}}
+		for frame, first, second in LOGIC_STEPS]
+	out = run_disc(run, folder, disc, LOGIC_FRAMES, steps)
+	text = (HERE / "logic.c").read_text(encoding="utf-8")
+	number = {m.group(1): int(m.group(2)) for m in re.finditer(r"^#define\s+(\w+)\s+(\d+)\s*$", text, re.M)}
+
+	screen = reference.Screen(reference.read_font())
+	white = reference.COLORS["COLOR_WHITE"]
+	counts, second = logic_counts()
+	# Each scene in turn, its leave before the next one's enter. The second asks for the third from its enter, so it
+	# has no frame; of the first's two calls the last one counts.
+	lines = ["1in 1out 2in 2out 3in", "frames %d" % number["SCENE_FRAMES"], "first %d %d %d" % counts,
+		"second %d 0" % second, "tiles right"]
+	for i, line in enumerate(lines):
+		screen.drawText(line, number["LOG_X"], number["LOG_Y"] + i * number["LOG_STEP"], white)
+
+	results = [
+		[bool(rectangle_dots(*f[:4]) & rectangle_dots(*f[4:]))
+			for f in read_table(text, "rectangles", number["RECTANGLES_FIELDS"])],
+		[(f[3] - f[0]) ** 2 + (f[4] - f[1]) ** 2 < (f[2] + f[5] + 1) ** 2
+			for f in read_table(text, "circles", number["CIRCLES_FIELDS"])],
+		[bool(circle_dots(*f[:3]) & rectangle_dots(*f[3:]))
+			for f in read_table(text, "mixed", number["MIXED_FIELDS"])],
+		[tuple(f[:2]) in rectangle_dots(*f[2:])
+			for f in read_table(text, "points", number["POINTS_FIELDS"])],
+	]
+	for row in results:
+		if all(row) or not any(row):
+			raise ValueError("a table of collisions with one answer only: it would prove nothing")
+	for j, row in enumerate(results):
+		for i, value in enumerate(row):
+			screen.drawRectangle(number["CELL_X"] + i * number["CELL_STEP"], number["CELL_Y"] + j * number["CELL_STEP"],
+				number["CELL_SIDE"], number["CELL_SIDE"], reference.COLORS["COLOR_GREEN" if value else "COLOR_RED"])
+	return reference.compare(screen, *framecheck.read_rgba(out / "frame.png"))
+
+
+def mixed(run, folder, disc):
+	out = run_disc(run, folder, disc, MIXED_FRAMES)
+	screen, color = reference.Screen(reference.read_font()), reference.COLORS
+	# The background's (16, 8, 4) with mixed.c's offset, 64 of 255 a channel: 8 of 31 more red and 8 less green.
+	screen.clearBackground((24, 0, 4))
+	# Every rectangle in the order the depths give, whoever draws it.
+	for x, y, width, height, name in (
+			(10, 10, 60, 60, "COLOR_GREEN"),
+			(20, 20, 40, 40, "COLOR_RED"), (100, 20, 40, 40, "COLOR_RED"), (120, 30, 40, 20, "COLOR_BLUE"),
+			(110, 36, 60, 6, "COLOR_WHITE"), (200, 30, 40, 20, "COLOR_RED"),
+			(180, 20, 40, 40, "COLOR_YELLOW")):
+		screen.drawRectangle(x, y, width, height, color[name])
+	return reference.compare(screen, *framecheck.read_rgba(out / "frame.png"))
+
+
+def music(run, folder, disc):
+	if run.kind != "native":
+		print("the music isn't checked: --scsp-keys is the native's")
+		return []
+	sound_at, stop_at, stopped = 1000, 1100, 1105
+	steps = [{"frame": frame, "set": {"peripheral1": "pad", "pad1a": PAD_NONE & ~buttons, "pad1b": PAD_NONE}}
+		for frame, buttons in ((880, 0), (sound_at, A), (stop_at, START))]
+	out = run_disc(run, folder, disc, MUSIC_FRAMES, steps,
+		("--scsp-keys", "out.keys", "--frame-hashes", "out.hashes"))
+
+	# The song's voices and the sound's length, as satasset wrote them for the disc.
+	headers = {path.name: path.read_text() for path in folder.glob("**/*.h")
+		if path.name in ("song.h", "beep.h") and disc in str(path)}
+	define = lambda name, key: int(re.search(r"#define %s (-?\d+)" % key, headers[name]).group(1))
+	first = SLOTS - define("song.h", "SONG_VOICES")
+	length = define("beep.h", "BEEP_SAMPLES") * FRAMES_SECOND / define("beep.h", "BEEP_RATE")
+
+	# The BIOS's own sounds come before the program's driver starts: the first key on of the song's slots.
+	keys = [line.split() for line in (out / "out.keys").read_text().splitlines()]
+	on = [(int(k[0]), int(k[3])) for k in keys if k[2] == "on" and int(k[0]) >= 690]
+	fails = []
+	songs = [(frame, slot) for frame, slot in on if slot >= first]
+	others = [(frame, slot) for frame, slot in on if slot < first]
+	if not songs or min(slot for _, slot in songs) != first:
+		fails.append("FAIL music: the song keys on slots %s, expected from %d on" %
+			(sorted({slot for _, slot in songs}), first))
+	if len(others) != 1 or others[0][1] != 0 or not sound_at <= others[0][0] <= sound_at + 5:
+		fails.append("FAIL music: the sound's key ons, as (frame, slot), are %s; expected one on slot 0, at frame %d" %
+			(others, sound_at))
+	before = sum(1 for frame, _ in songs if stop_at - 100 <= frame < stop_at)
+	after = sum(1 for frame, _ in songs if frame >= stopped)
+	if not before or after:
+		fails.append("FAIL music: %d key ons in the 100 frames before the stop and %d after, expected some and none" %
+			(before, after))
+
+	# The game's frames with a green screen: each one has another picture than the one before (music.c), so a run
+	# of the same one is a frame, whatever fields it takes.
+	greens = {}
+	for color in ("COLOR_GREEN", "COLOR_BLUE"):
+		for width in (1, 2):
+			screen = reference.Screen([])
+			screen.clearBackground(reference.COLORS[color])
+			screen.drawRectangle(0, 0, width, 1, reference.COLORS["COLOR_RED"])
+			greens[reference.frame_hash(screen)] = color == "COLOR_GREEN"
+	shown = [value for frame, value in reference.read_hashes(out / "out.hashes") if frame >= sound_at - 50]
+	if any(value not in greens for value in shown):
+		fails.append("FAIL music: the screen showed %s, expected only %s" % (sorted(set(shown)), sorted(greens)))
+	else:
+		runs = [value for value, _ in itertools.groupby(shown)]
+		green = sum(greens[value] for value in runs)
+		if not length <= green <= length + FRAMES_LATE_MAX:
+			fails.append("FAIL music: %d green frames, expected %.2f to %.2f" %
+				(green, length, length + FRAMES_LATE_MAX))
+	if not fails:
+		print("ok   music: %d key ons on slots %d to %d, %d in the 100 frames before the stop and none after; the "
+			"sound on slot 0, playing for %d frames (it lasts %.2f); %.2f fields a frame" %
+			(len(songs), first, max(slot for _, slot in songs), before, green, length, len(shown) / len(runs)))
+	return fails
+
+
+# Each check: its function, its disc and its control disc, if it has one.
+CHECKS = {
+	"world": (world, "game2d_world", "game2d_world_control"),
+	"logic": (logic, "game2d_logic", "game2d_logic_control"),
+	"mixed": (mixed, "game2d_mixed", "game2d_mixed_control"),
+	"music": (music, "game2d_music", None),
+}
+
+
+def main(argv):
+	parser = argparse.ArgumentParser(description="Check libgame2d's maps, scenes, actions, collisions and music.")
+	parser.add_argument("folder", help="the build's folder with the discs (tests/game2d)")
+	parser.add_argument("--only", action="append", choices=sorted(CHECKS), help="one check (default: all)")
+	framecheck.add_emulator_args(parser)
+	args = parser.parse_args(argv)
+	try:
+		run = framecheck.resolve_run(args)
+	except ValueError as e:
+		sys.stderr.write("features: %s\n" % e)
+		return 2
+	print("emulator: %s" % run)
+
+	folder = pathlib.Path(args.folder).resolve()
+	failed = False
+	for name in args.only or CHECKS:
+		check, disc, control = CHECKS[name]
+		fails = check(run, folder, disc)
+		for line in fails:
+			print("%s (%s)" % (line, disc))
+		print("%s %s" % ("FAIL" if fails else "ok  ", name))
+		failed = failed or bool(fails)
+		if control:
+			fails = check(run, folder, control)
+			print("%s %s's control%s" % ("ok  " if fails else "FAIL", name,
+				(" fails: " + fails[0]) if fails else " passes, it must fail"))
+			failed = failed or not fails
+	print("features: %s" % ("failed" if failed else "passed"))
+	return 1 if failed else 0
+
+
+if __name__ == "__main__":
+	sys.exit(main(sys.argv[1:]))

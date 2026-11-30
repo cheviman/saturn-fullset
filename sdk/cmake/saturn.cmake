@@ -27,7 +27,8 @@
 #   	[COMPRESSED <files>...]           # files packed for fs_load() (satpack file), in the root by their names (#34)
 #   	[AUDIO_TRACKS <files>...]         # the audio tracks, 2 on, in this order (#177)
 #   	[BUILTIN_ASSETS <file> <symbol>...]   # files linked as they are, between <symbol> and <symbol>_end (#89)
-#   	[LIBRARIES <names>...]            # Janus's optional libraries: tga bcl mic3d fiber menu layer2d codec
+#   	[LIBRARIES <names>...]            # Janus's optional libraries: tga bcl mic3d fiber menu layer2d codec,
+#   	                                  # and game2d, which brings layer2d in (#46)
 #   	[SPECS <files>...]                # in place of janus.specs and janus-main.specs (#90)
 #   	[LINKER_SCRIPT <file>]            # the program's own linker script (#90)
 #   	[LOG_LEVEL error|warn|info|debug|trace]   # the log lines kept (#26); default: debug in Debug, else warn
@@ -311,6 +312,12 @@ function(_saturn_program caller name)
 	math(EXPR _builtin_odd "${_builtin_count} % 2")
 	if(_builtin_odd)
 		message(FATAL_ERROR "${caller}(${name}): BUILTIN_ASSETS takes pairs: <file> <symbol>")
+	endif()
+	# libgame2d stands on liblayer2d (#46), which a program that takes it needn't name; after it on the link line,
+	# where ld looks for what it leaves undefined.
+	if("game2d" IN_LIST arg_LIBRARIES)
+		list(REMOVE_ITEM arg_LIBRARIES layer2d)
+		list(APPEND arg_LIBRARIES layer2d)
 	endif()
 
 	set(_out "${CMAKE_CURRENT_BINARY_DIR}")
