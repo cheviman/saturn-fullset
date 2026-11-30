@@ -5,9 +5,9 @@ Description:  saturn_add_program builds a program to its .elf, .map and .bin alo
               no disc (#90); a program's own SPECS and LINKER_SCRIPT are what it links with, and with
               LINKER_SCRIPT alone Janus's specs link with that script. The reference is the linker
               scripts: each map must put the sections where its script says.
-Version:      0.2.1
+Version:      0.2.2
 Created:      21-11-2026
-Modified:     27-11-2026
+Modified:     29-11-2026
 Author:       Sebastian Toyos
 
 Why the maps and not a golden binary: the scripts say where the sections go, and a golden binary would
@@ -34,7 +34,10 @@ SPECS gdbstub.specs and LINKER_SCRIPT gdbstub.x, to gdbstub.bin alone. Its .head
 script's ORIGIN, the binary must start with the script's first LONG (the stub's version) and fit in the
 script's LENGTH. gdbstub.specs adds include folders through %:getenv(JANUS_INSTALL_ROOT ...) and
 %:getenv(JANUS_ARCH_SH_PREFIX ...), which gcc can't expand when they are not set: the build gets them,
-the installed Janus and sh2eb-elf, as a make build gets them from the environment.
+the installed Janus and sh2eb-elf, as a make build gets them from the environment. The stub has no stack of
+its own and links with the four stack symbols of the program that loads it (#321, GDBSTUB_HOST_*). It does not
+link yet: its specs and script lack picolibc and the thread-local fragments, and linked with them it outgrows
+gdbstub.x's 8 KB (#91 decides the stub's port).
 
     py sdk/tests/program_specs.py <installed Janus> [--gdbstub <libyaul-gdbstub>] [--keep <folder>]
 
@@ -66,16 +69,6 @@ ARCH_SH_PREFIX = "sh2eb-elf"
 SCRIPT_ORIGIN = re.compile(r"ORIGIN\s*=\s*(0x[0-9A-Fa-f]+)")
 SCRIPT_LENGTH = re.compile(r"LENGTH\s*=\s*(0x[0-9A-Fa-f]+)")
 SCRIPT_LONG = re.compile(r"LONG\s*\(\s*(0x[0-9A-Fa-f]+)\s*\)")
-# The stub's sources and flags, from its Makefile (SH_SRCS, SH_CFLAGS: -g -Os -I.).
-GDBSTUB_CMAKELISTS = """\
-cmake_minimum_required(VERSION 3.21)
-project(gdbstub LANGUAGES C CXX ASM)
-find_package(Janus REQUIRED)
-saturn_add_program(gdbstub SOURCES gdbstub.c sh2.c helpers.c exceptions.sx
-	SPECS gdbstub.specs LINKER_SCRIPT gdbstub.x)
-target_include_directories(gdbstub PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_compile_options(gdbstub PRIVATE -g -Os)
-"""
 
 # janus.x's ORIGIN (the toolchain's ldscripts/janus.x), where a default program's .text starts.
 JANUS_ORIGIN = 0x06004000
@@ -97,9 +90,45 @@ MASTER_STACK = 0x06004000
 SLAVE_STACK = 0x06001E00
 MASTER_STACK_SIZE = 0x2200
 SLAVE_STACK_SIZE = 0x1000
-STACK_DEFSYMS = (f"-Wl,--defsym=___master_stack={MASTER_STACK:#010x} -Wl,--defsym=___slave_stack={SLAVE_STACK:#010x} "
-	f"-Wl,--defsym=___master_stack_end={MASTER_STACK - MASTER_STACK_SIZE:#010x} "
-	f"-Wl,--defsym=___slave_stack_end={SLAVE_STACK - SLAVE_STACK_SIZE:#010x}")
+
+
+def stack_defsyms(master, slave, master_size, slave_size):
+	"""The four --defsym of a program with no IP.BIN: each stack's top, and its end, the top less its size (#235)."""
+	return (f"-Wl,--defsym=___master_stack={master:#010x} -Wl,--defsym=___slave_stack={slave:#010x} "
+		f"-Wl,--defsym=___master_stack_end={master - master_size:#010x} "
+		f"-Wl,--defsym=___slave_stack_end={slave - slave_size:#010x}")
+
+
+STACK_DEFSYMS = stack_defsyms(MASTER_STACK, SLAVE_STACK, MASTER_STACK_SIZE, SLAVE_STACK_SIZE)
+
+# libyaul-gdbstub has no stack of its own (#321): gdbstub.x places none in its 8 KB, its README asks only that the
+# caller's sp be set, gdb_init runs on the R15 of the program that calls it and exceptions.sx's handlers push onto
+# the R15 of the code they stop. The four symbols reach its link through libjanus, as its map's archive members say
+# (measured 29-11-2026): sh2.c's MEMB brings memb.c, whose assert brings assert.c's __assert_func, which brings
+# vdp2_tvmd.c for its V-blank wait, whose vdp2_tvmd_display_res_set brings cpu_dual.c's __cpu_dual_restart, and
+# cpu_dual.c brings the slave's entries (cpu_dual_entries.sx: ___slave_stack) and the stack guard (cpu_ubc.c: both
+# ends; cpu_exceptions.sx: both tops). One path of the stub reads them: an assert that fails in it calls __reset,
+# which sets 320x224, and when that changes the clock, cpu_dual starts the slave again on ___slave_stack, guarded
+# at ___slave_stack_end. That slave's stack is the host's, so the stub links with its host's four symbols. Its host
+# is the program that loads it, and the one it has is libyaul-examples' gdb, the "GDB example" its README names,
+# whose Makefile gives IP_MASTER_STACK_ADDR and IP_SLAVE_STACK_ADDR and no size: its port to Janus (examples.py's
+# saturn_add_disc) has saturn.cmake's sizes, MASTER_STACK_SIZE and SLAVE_STACK_SIZE.
+#? A host with other stacks needs a stub linked with them, or a stub that links none of cpu_dual.c: #91 decides.
+GDBSTUB_HOST_MASTER_STACK = 0x06004000
+GDBSTUB_HOST_SLAVE_STACK = 0x06001E00
+GDBSTUB_STACK_DEFSYMS = stack_defsyms(GDBSTUB_HOST_MASTER_STACK, GDBSTUB_HOST_SLAVE_STACK,
+	MASTER_STACK_SIZE, SLAVE_STACK_SIZE)
+# The stub's sources and flags, from its Makefile (SH_SRCS, SH_CFLAGS: -g -Os -I.), and its host's stacks.
+GDBSTUB_CMAKELISTS = f"""\
+cmake_minimum_required(VERSION 3.21)
+project(gdbstub LANGUAGES C CXX ASM)
+find_package(Janus REQUIRED)
+saturn_add_program(gdbstub SOURCES gdbstub.c sh2.c helpers.c exceptions.sx
+	SPECS gdbstub.specs LINKER_SCRIPT gdbstub.x)
+target_include_directories(gdbstub PRIVATE ${{CMAKE_CURRENT_SOURCE_DIR}})
+target_compile_options(gdbstub PRIVATE -g -Os)
+target_link_options(gdbstub PRIVATE {GDBSTUB_STACK_DEFSYMS})
+"""
 # The fixture's own.specs, which saturn_add_program passes as -specs=<...>/own.specs.
 OWN_SPECS = "own.specs"
 # Janus's specs and one of libjanus's Release flags (janus_flags.cmake's LIBJANUS_FLAGS_RELEASE): a

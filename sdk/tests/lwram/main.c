@@ -2,13 +2,14 @@
  *    Name:         main.c
  *    Description:  The low work RAM allocator's test disc (#39): the blocks it asks for and where it leaves what it
  *                  saw of them, as lwram_test.h's record.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      25-11-2026
- *    Modified:     25-11-2026
+ *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
  */
 
 #include <janus.h>
+#include <malloc.h>
 #include <mm/lwram.h>
 #include <mm/mm_stats.h>
 #include <mm/tlsf.h>
@@ -19,10 +20,9 @@
 
 #include "lwram_test.h"
 
-// The control: the same program on malloc's calls, whose blocks are in high work RAM. Janus's libc has memalign
-// (libc/stdlib/memalign.c) but no header of the toolchain's declares it.
+// The control: the same program on malloc's calls, whose blocks are in high work RAM. memalign is <malloc.h>'s,
+// Janus's own (#334).
 #ifdef LWRAM_CONTROL_MALLOC
-extern void *memalign(size_t align, size_t n);
 #define lwram_malloc(n)		malloc(n)
 #define lwram_memalign(a, n)	memalign(a, n)
 #define lwram_realloc(o, n)	realloc(o, n)
