@@ -13,3 +13,6 @@
 [submodule "emu/third_party/imgui"]
 	path = emu/third_party/imgui
 	url = https://github.com/ocornut/imgui.git
+[submodule "emu/third_party/libchdr"]
+	path = emu/third_party/libchdr
+	url = https://github.com/rtissera/libchdr.git

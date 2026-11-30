@@ -1748,6 +1748,34 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   checks that need xorriso (passed on Windows, and on Linux (WSL) with xorriso's checks too). `//?` The data track has no postgap before the audio: the CD standards' 2-second
   rule between tracks of two kinds isn't in our documents, and the emulator doesn't need it; to see on a
   burned disc on the console (#1-#3).
+- **A CD CHD is read as the split .cue/.bin it holds, every hunk checked before the machine runs** (29-11-2026,
+  #262). Native only, through libchdr v0.3.0 (`emu/CREDITS.md`), in the one disc loader `saturn_headless` and
+  `saturn` share (`src/machine/chd_disc.cpp`): a folder's first `.cue` still wins, and a `.chd` is taken when
+  there is none. The tracks come from the CHD's CHT2 metadata (CHTR without gaps): one bin per track and a cue
+  of one FILE per track, as Redump splits a disc, so `CdReader::loadCue` mounts it as it mounts any cue. A
+  frame is 2352 bytes of sector and 96 of subcode; chdman pads every track to a whole number of 4 frames, which
+  the reader skips; audio is stored big-endian and its byte pairs are swapped back, so the CD block gets the
+  sector the `.bin` gives. A pregap the CHD holds (PGTYPE starting `V`, counted in FRAMES) goes at the head of
+  its track's bin, under INDEX 00; one it doesn't hold (a cue's PREGAP) is written back as PREGAP.
+  - **Split FILEs, not one.** A disc made from a cue of one FILE (X-Men vs. Street Fighter's) gives its pregap
+    LBAs to the track before in `loadCue` (a track runs to the next one's start), and to no track when read
+    back split. Chosen split: the CHD keeps no trace of the cue's FILE layout, and Redump's discs are split;
+    a game that reads a pregap LBA of such a disc would read it differently from its single-FILE `.cue`.
+  - **No sector is made up.** libchdr is built with `CHDR_VERIFY_BLOCK_CRC`: a hunk that fails its CRC stops
+    the mount with a `DiscError` naming the hunk and the track. A track past the hunks stored, a pregap longer
+    than its track, a disc of more than 100 minutes, a GD-ROM CHD and a hunk that isn't whole frames are
+    refused. `//?` A stored pregap in another sector size than its track is refused: chdman writes none.
+  - The whole disc is decoded at mount: Daytona USA's 22 tracks (285 MB of CHD, 400 MB of bins) mount in
+    5.4-5.6 s against 3.9 s from its `.cue/.bin` (two runs each, interleaved).
+  - Measured: the ten test discs, Daytona USA with its CD audio tracks among them, each converted with chdman
+    0.205 `createcd` from its `.cue/.bin`, give byte for byte the `.cue/.bin`'s 1200-frame `--trace` and
+    `--frame-hashes` (BIOS 1.00a (U); 1.01 (J) for Virtua Fighter 2, X-Men and X-Men vs. Street Fighter), on
+    Windows (MSVC) and Linux (WSL gcc 13.3). `tests/cd/chd.cpp` reads `tests/cd/chd_fixture.chd` (a data track
+    of 17 frames, an audio track with a stored pregap, one with a cue PREGAP) against the bins
+    `chd_fixture.py` writes: every bin, the tracks `loadCue` gives, every sector to 150 past the end; its
+    control, the audio swap left out, fails on two bins and 125 sectors. A byte flipped in its hunks (seven
+    places) stops with the damaged-hunk error; one flipped in Sonic 3D Blast's CHD stops the headless with it,
+    no frame run. macOS not measured.
 - **A disc holds folders and any file name through a Joliet tree; the primary tree stays ISO 9660 Level 1**
   (26-11-2026, #195). `satdisc iso` takes the disc folder's subfolders (8 levels, the root's included, ECMA-119
   6.8.2.1) and names that aren't 8.3. The primary volume keeps Level 1, the tree the BIOS reads: a name that isn't
@@ -3196,6 +3224,59 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `fa-solid-900.otf` the design takes its paths from; text is Inter, numbers and addresses JetBrains Mono. All three
   are OFL fonts embedded in the executable by a CMake script (`emu/cmake/embed.cmake`), so no build step needs bash
   or PowerShell.
+- **The gallery knows a disc by its IP.BIN** (#263). A Saturn disc carries no picture; what it carries is sector 0's
+  IP.BIN, read through the loader's own `CdReader::info()` from the first 32 sectors of track 1's file
+  (`machine::peekDisc`, which resolves a cue's FILEs as `loadDiscFromCue` does). A file is a disc only when that
+  header is there **and** an ISO 9660 volume descriptor follows at sector 16: a lone IP.BIN or a program `.bin` has
+  the first and not the second. A CHD (#262) is read as the loader mounts it, every hunk decoded, so its first scan
+  costs a load and the cache spares the next. A game's favourite, time played and pictures follow `product|version|device|title`,
+  not the file (the title too because every Janus disc carries product JANUS, version and device alike: the ten
+  test discs had one key without it). Janus's discs are the "Test discs" tab by their default product ID `JANUS` (#167), no game's.
+- **A second start opens no disc** (#263): the scan keeps what each candidate's IP.BIN said in
+  `library-cache.tsv`, keyed by the file's size and modification time as the folder's listing gives them (on
+  Windows the listing's own data, no open), the cue's track file's too, and the files that were not discs as well,
+  so they are not opened again either.
+- **A game's picture, in this order** (#263; Sebas, 28-11-2026): the user's (an image named as the disc, beside it
+  or in a `covers` folder), then the game's own last screen (written as a PNG when the play ends, by the headless's
+  `--png` writer, now `machine/png`), then a cover downloaded on request. Downloads are off by default and happen
+  only behind "Find covers": track 1's CRC-32 against libretro-database's Redump DAT (the first rom of each game,
+  filtered by size first, so only a file of a size in the DAT is read whole), then libretro-thumbnails' box art by
+  that Redump name. The request carries only the name; the HTTP is the system's `curl`, run by SDL's process API,
+  so saturn links no network library and nothing touches the network outside that button.
+- **The pad drives the gallery** (#263) with the design's buttons: A plays, Y marks a favourite, X goes to the
+  details, B goes back, LB and RB change tab, Menu opens the settings and View the search's on-screen keyboard (a pad
+  has no keys to type with). The dpad moves with Dear ImGui's own navigation, across the top bar, the grid and the
+  details (three NavFlattened children). Every InvisibleButton of the gallery carries `ImGuiButtonFlags_EnableNav`:
+  ImGui 1.92 adds an InvisibleButton as `ImGuiItemFlags_NoNav` otherwise (imgui_widgets.cpp), so the pad reached no
+  card (measured with the null backend: the move submitted, `NavScoringDebugCount` 0; the cause found by #264's
+  session). The grid's first card is the window's default focus, so ImGui's first focus doesn't land on a tab. The
+  press that starts a game is held off the game until every button is let go, so the game's first frames see the
+  same idle pad a command-line run does.
+- **Measured for #263** (Windows MSVC Release and Linux gcc in WSL, BIOS 1.01a (U)): a library of ten Janus test
+  discs and five games shows the fifteen with their IP.BIN titles; a virtual pad (SDL's virtual joystick, so the
+  input takes the path a real pad takes) moves through the grid, types SONIC on the on-screen keyboard, marks it and
+  starts it. The second start opens no disc file: on Windows with all 142 disc files locked it finds the fifteen
+  from the cache (control: a fresh cache under the same locks finds none), and on Linux an LD_PRELOAD probe of
+  open/fopen logs no disc file (the first start: 30, a cue and its track 1 each). With downloads off neither a
+  program nor an Internet socket is seen (control, downloads on: curl six times and the five games' box art). Sonic
+  3D Blast started from the gallery gives the same 1,200 frame hashes as from the command line (332 different
+  frames), and Linux's are Windows's. The mouse alone, in the real window, selects a card, changes tab, opens the
+  search and the settings and starts a game with Play; on Windows and on Linux. The headless's `--png` after the
+  PNG writer's move is byte for byte #261's (Sonic 3D Blast, frame 900). macOS is not measured (not built).
+- **A cue's FILE stays in its folder** (#263): the loader and the scan follow a FILE path only when it has no root
+  (no drive, no UNC `\\host\share`, no leading separator) and no `..`; otherwise only its base name is looked for in
+  the cue's folder. The gallery reads every cue of a library by itself, and a FILE naming a UNC path would have
+  Windows contact that host with the user's credentials. Test: a cue pointing at `../../outside.bin`, which exists,
+  gives no disc; without the rule the same test finds it.
+- **The gallery's panels keep the theme's spacing** (#263; Sebas, 29-11-2026: "tenes los botones pegados"): the
+  gallery lays out its grid with no item spacing, and the search's keyboard and the settings, popups begun inside it,
+  take the theme's padding and spacing back, at least 8 points between controls; the keyboard's keys are 48 by 48
+  with 8 between them (44-48 points and 8 apart, the ui-ux-pro-max guideline for targets a pad and a pointer share).
+- **The gallery's pointer and pad share one focus** (#263; Sebas, 29-11-2026, after navigating it by hand): the
+  pointer moving onto a card takes the pad's focus too, so the card focused before no longer takes the selection
+  back while the mouse stands still (it flickered). The hint bar explains the pad's buttons only while a pad is
+  connected; tooltips are a charcoal pill under the item; a play's last frame of one colour (the display off, the
+  boot's black) doesn't replace the game's picture. The full-screen Settings page of the pen.dev design is #264's.
 - **The SCU DMA takes its time** (#329, from #326). A transfer used to end, and raise its end interrupt, the moment
   its GO bit was written. Now it ends when it has made its writes, one a cycle (a 16-bit word on the B-bus, a long
   word elsewhere: SCU manual p. 43, Figure 2.1 p. 16), and a level started while another runs waits on standby and
