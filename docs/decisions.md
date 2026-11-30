@@ -248,6 +248,26 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   discs' A.BIN are the same bytes from Windows and Linux (WSL), 19 of 19; their ISOs differ only in the volume's
   timestamps. Nothing a program sees changes with the place except a program that reads 060FFC00 by address.
   //? Whether a game does is not known (#331 has event.md's other open questions).
+- **The console prints libsgl's events as the native does; its address error shows no text** (30-11-2026, #16,
+  #348). The console has no serial link (#1-#3), so `sgl_events` 0.2.0 (28348bb) keeps a copy of every line it
+  sends over the SCI and, once the case is done, shows the copy on NBG3 with Janus's dbgio, 27 rows a page, the
+  FNV-1a of the whole stored text in every page's header, computed before the first page: one photo of a disc
+  says whether the console printed the native's bytes. The 19 discs on the SAROO (US Model 2, one SD folder each,
+  `<letter>-16 events-sN <SHA-256 prefix>`), photographed by Sebas: 18 of 19 show the native's fnv
+  (`build/events-run.log`, the native at 1500 frames, BIOS 1.01a (U)): s0 A7533B6E, s0_nofill 1B858F1C, s1
+  1497D981, s2 DC23668D, s3 08751079, s4 A22C3A98, s5 509E4AD0, s6 B77B9CA9, s7 56C5054E, s8 BD7AEB9F, s10
+  84918D7A, s11 E43ED6CF, s12 24476479, s13 B133152B, s14 59E9D5EF, s15 F8D7D5A4, s16 6DC564B3, s17 7A3BAAE3.
+  Eighteen distinct values, so the header is not a fixed string, and the second pages photographed (s5 to s7,
+  s10 to s17) hold the native's lines word for word where the photo reads. The console's verdict on libsgl's
+  events is the native's: 18 scenarios equal in text; the chips are not dumped on the console. s9, the address
+  error inside `slCloseEvent` (above), shows on the console one green frame and no text, where the native shows
+  Janus's exception screen with the registers (pc 06005014, r1 = r2 = A5A5A5A5): the green is `__reset()`'s back
+  colour, so the console took the error and ran `__exception_assert` to its commit and lost NBG3's text between
+  the font load, the page's flush and the commit; s9's own lines (up to `s9 close`) are not read on the
+  console. //? Which step the console does not complete, and what the native assumes there: #348, with its
+  probe. The control (s2 with its switch byte at 0) ran on the native only (`sgl_events.py`, 28 of 28, its
+  VDP2 VRAM equal to s2's outside the screen's page): it is not an ISO on the SD card. 0.2.0's discs were
+  built on Windows; Linux and macOS (#19) not measured for it.
 - **libjanus's C library is picolibc; `libjanus/libc` is what Janus adds to it** (24-11-2026, #48). Gone: its
   ctype, errno, stdio, string, `atoi`/`atol`/`strtol`, `exit`/`atexit`, `rand`, `sys/queue.h` (picolibc's
   is FreeBSD's, and the 16 macros Janus uses are the same, whitespace aside) and every header but three. Kept:

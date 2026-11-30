@@ -3,9 +3,10 @@ Name:         sgl_events.py
 Description:  libsgl's events and work memory test (#16) on the native emulator: builds sdk/tests/sgl_events from a
               reference build of the sdk, runs each scenario's disc with --sci-out and --dump, makes the control from
               the s2 disc, and compares each scenario's lines with the records spec/sgl/event.md gives.
-Version:      0.1.0
+Version:      0.2.0
 Created:      29-11-2026
-Modified:     29-11-2026
+Modified:     30-11-2026 (0.2.0: the discs' screen, for the console: its page set aside in the control's VDP2 VRAM,
+              each scenario's FNV-1a printed, a --png of every run)
 Author:       Sebastian Toyos
 
 event.md's records are sentences, not lines: what each scenario must print is written here from the sentences
@@ -16,10 +17,17 @@ the reference (the clean room, docs/cleanroom.md): a record that changes fails t
 Not every value is in a record: where a sentence gives only the order, the counts and the `next` each function
 logs (before it changes the list) are worked out from event.md's rules. s15's `next` in its first run was wrong
 here and was corrected after the first run. This probe is not the spec side's (#306), which this side doesn't
-read: that one built against libsgl, and its verdict against Sega's SGL, are what #16 still needs.
+read: that one built against libsgl, and its verdict against Sega's SGL, are what #16 still needs. What the
+screen shows is not read here: each run leaves screen.png, the last frame, to look at (with --keep).
 
 The control (event.md, "How these were measured"): the s2 disc with the case's switch byte cleared, the same
-binary but that byte, prints nothing of the case, and its dump equals s2's in every memory --dump writes.
+binary but that byte, prints nothing of the case, and its dump equals s2's in every memory --dump writes, but for
+what the test's own screen writes (0.2.0, main.c: the lines go on the screen too, for a console with no serial
+link): dbgio's font and page in VDP2 VRAM and its palette in color RAM. The font and the palette are the same
+bytes in both; the page holds each disc's own lines, so it is set aside (SCREEN_PAGE) and the rest of VDP2 VRAM
+must still be equal: the event calls write no chip. Each scenario's FNV-1a of its SCI bytes is printed at the
+end, the number every page's header shows on the screen: a photo of the console with that number is the
+console printing the native's bytes.
 
     py sdk/tests/sgl_events.py [reference] [--discs DIR] [--keep FOLDER] [emulator options]
 
@@ -58,6 +66,22 @@ WORK_AREA = re.compile(r"MaxEvents (\d+), MaxWorks (\d+)")
 FILL = "A5"
 FILL_PEEK = "A5" * 16
 ZERO_PEEK = "00" * 16
+
+# The screen's page in VDP2 VRAM (main.c 0.2.0): dbgio's VDP2 device puts NBG3's pattern names at bank 3 + 0x1E000
+# (devices/vdp2.c, DEFAULT_NBGX_MAP_PLANE_A), 64 by 32 cells of one word (its page_size halved), 4096 bytes. The
+# font (bank 3 + 0x1C000) and the palette (color RAM's palette 127) are the same bytes in s2 and in the control.
+SCREEN_PAGE = (0x7E000, 0x7F000)
+
+# FNV-1a, 32 bits, of the scenario's SCI bytes: what main.c shows in every page's header (TEST_FNV_OFFSET).
+FNV_OFFSET = 0x811C9DC5
+FNV_PRIME = 0x01000193
+
+
+def fnv1a(data):
+	h = FNV_OFFSET
+	for b in data:
+		h = ((h ^ b) * FNV_PRIME) & 0xFFFFFFFF
+	return h
 
 
 def runs(tokens):
@@ -449,7 +473,8 @@ def run_disc(run, cue, folder):
 	dump = folder / "dump"
 	dump.mkdir(parents=True, exist_ok=True)
 	out = folder / "sci-out.txt"
-	cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out), "--dump", str(dump)]
+	cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out), "--dump", str(dump),
+		"--png", str(folder / "screen.png")]
 	r = subprocess.run(cmd, capture_output=True, text=True)
 	if r.returncode != 0:
 		print(f"FAIL: {cue.name}: exit {r.returncode}\n{r.stderr[-2000:]}")
@@ -459,8 +484,9 @@ def run_disc(run, cue, folder):
 	except ValueError as e:
 		print(f"FAIL: {e}")
 		return None
-	text = bytes(byte for (_frame, cpu, _cycle, byte) in lines if cpu == "master").decode("ascii", errors="replace")
-	return (text, dump)
+	raw = bytes(byte for (_frame, cpu, _cycle, byte) in lines if cpu == "master")
+	text = raw.decode("ascii", errors="replace")
+	return (text, dump, fnv1a(raw))
 
 
 def main():
@@ -533,14 +559,16 @@ def main():
 
 		texts = {}
 		dumps = {}
+		fnvs = {}
 		for name in SCENARIOS:
 			cue = dirs / f"sgl_events_{name}.cue"
 			result = run_disc(run, cue, base / name)
 			if result is None:
 				return 1
-			text, dump = result
+			text, dump, fnv = result
 			texts[name] = text
 			dumps[name] = dump
+			fnvs[name] = fnv
 
 		control_dir = base / "control_disc"
 		control_dir.mkdir(parents=True, exist_ok=True)
@@ -565,11 +593,15 @@ def main():
 		result = run_disc(run, control_dir / "sgl_events_s2.cue", base / "control")
 		if result is None:
 			return 1
-		text, dump = result
+		text, dump, fnv = result
 		texts["control"] = text
 		dumps["control"] = dump
+		fnvs["control"] = fnv
 
 		failed = compare(texts, event_md)
+
+		# What every page's header shows on the screen: the console's photo against the native.
+		print("fnv (each page's header on the screen): " + " ".join(f"{name} {fnvs[name]:08X}" for name in fnvs))
 
 		s2_dump = dumps[CONTROL]
 		ctrl_dump = dumps["control"]
@@ -582,6 +614,19 @@ def main():
 				continue
 			b1 = f1.read_bytes()
 			b2 = f2.read_bytes()
+			if name == "vdp2-vram.bin" and len(b1) == len(b2):
+				# The screen's page holds each disc's own lines: outside it VDP2 VRAM must be equal.
+				lo, hi = SCREEN_PAGE
+				outside = sum(1 for i in range(len(b1)) if (i < lo or i >= hi) and b1[i] != b2[i])
+				inside = sum(1 for i in range(lo, hi) if b1[i] != b2[i])
+				if outside:
+					print(f"DIFF control: {name} differs from s2's outside the screen's page ({outside} bytes, "
+						f"{inside} inside it)")
+					failed += 1
+				else:
+					print(f"ok   control: {name} equals s2's outside the screen's page 0x{lo:X}-0x{hi - 1:X} "
+						f"({inside} bytes differ inside it: the lines)")
+				continue
 			if b1 != b2:
 				n = sum(1 for x, y in zip(b1, b2) if x != y) + abs(len(b1) - len(b2))
 				print(f"DIFF control: {name} differs from s2's ({n} bytes differ)")

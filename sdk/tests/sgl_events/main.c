@@ -4,10 +4,22 @@
  *                  event.md's records, each the records' control program (slInitSystem, 8 frames, the case, more
  *                  frames) around one case, which prints the lists over the master's SCI; sgl_events.py reads
  *                  them from --sci-out and compares them with event.md.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      29-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     30-11-2026 (0.2.0: the lines on the screen too, for the console)
  *    Author:       Sebastian Toyos
+ *
+ *    0.2.0: every line still goes out over the SCI as 0.1.0 printed it, and a copy stays in _store: the console
+ *    has no serial link (#1-#3), so once the case is done the program shows the same lines on the screen with
+ *    Janus's dbgio (NBG3, 40 columns by 28 rows in TV_320x224), a page every TEST_PAGE_FIELDS, round and round,
+ *    for a photo of each. Every page's header has the FNV-1a of the stored bytes (the hash --frame-hashes and
+ *    mic3d's dual use): one photo says whether the console printed the native's bytes, and the pages say where
+ *    they differ. The screen comes after the last slSynch and the loop never calls it again: slSynch hands
+ *    libsgl's copy of the VDP2 registers to Janus's shadow at the V-blank-in, which would cover dbgio's. The
+ *    lists are done by then, so what the test measures is as in 0.1.0; what the screen writes (the font at
+ *    VDP2 VRAM 0x7C000, the page at 0x7E000, color RAM's palette 127) is what sgl_events.py sets aside when it
+ *    compares the control's dumps with s2's. s9 stops in its address error before the screen: the native shows
+ *    Janus's exception screen there; the console showed only its green back colour (30-11-2026, //? #348).
  *
  *    Written from event.md's description of #306's probe, not from that probe (the spec side's, which this side
  *    doesn't read): before slInitSystem every byte of EventBuf and WorkBuf, the five list variables and every
@@ -30,6 +42,7 @@
  *    that byte (event.md, "How these were measured").
  */
 
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -85,6 +98,22 @@
 /* The buffer one printed list is built in: 256 works of up to 10 characters. */
 #define TEST_TEXT_BYTES		3072
 
+/* The screen (0.2.0): the copy of every line printed, and the pages that show it. The longest scenario (s7) prints
+ * about 1300 bytes; a store that fills shows how many bytes it lost. TV_320x224 gives 40 cells of 8 dots by 28;
+ * the first row is the page's header, the rest the lines, cut every 40 characters. A page stays 8 s at 60 Hz,
+ * as compress's pages do. */
+#define TEST_VERSION		"0.2.0"
+#define TEST_STORE_BYTES	6144
+#define TEST_SCREEN_COLS	40
+#define TEST_SCREEN_ROWS	28
+#define TEST_HEADER_ROWS	1
+#define TEST_PAGE_ROWS		(TEST_SCREEN_ROWS - TEST_HEADER_ROWS)
+#define TEST_PAGE_FIELDS	480
+
+/* FNV-1a, 32 bits (mic3d's dual.h, the native's --frame-hashes). */
+#define TEST_FNV_OFFSET		0x811C9DC5UL
+#define TEST_FNV_PRIME		0x01000193UL
+
 /* The list variables: no header declares them (interface.json, #306), so a program declares them itself, as
  * SaturnRingLib does SynchConst. */
 extern EVENT *EventTop;
@@ -121,6 +150,53 @@ typedef struct {
 static test_log_t _log[TEST_LOG_ENTRIES];
 static uint32_t _log_count;
 static char _text[TEST_TEXT_BYTES];
+
+/* ---------------------------------------------------------------- the store (0.2.0) */
+
+static char _store[TEST_STORE_BYTES];
+static uint32_t _store_used;
+static uint32_t _store_dropped;
+
+/* printf, and the same bytes kept for the screen: the SCI gets the line as 0.1.0's printf gave it, the store what
+ * fits. */
+static void
+_say(const char *fmt, ...)
+{
+	va_list ap;
+
+	va_start(ap, fmt);
+	(void)vfprintf(stdout, fmt, ap);
+	va_end(ap);
+
+	const uint32_t room = TEST_STORE_BYTES - _store_used;
+
+	va_start(ap, fmt);
+	const int n = vsnprintf(_store + _store_used, room, fmt, ap);
+	va_end(ap);
+
+	if (n < 0) {
+		return;
+	}
+	if ((uint32_t)n < room) {
+		_store_used += (uint32_t)n;
+	} else {
+		_store_dropped += (uint32_t)n - (room - 1);
+		_store_used = TEST_STORE_BYTES - 1;
+	}
+}
+
+static uint32_t
+_store_fnv(void)
+{
+	uint32_t h = TEST_FNV_OFFSET;
+
+	for (uint32_t i = 0; i < _store_used; i++) {
+		h ^= (uint8_t)_store[i];
+		h *= TEST_FNV_PRIME;
+	}
+
+	return h;
+}
 
 /* ---------------------------------------------------------------- printing */
 
@@ -284,35 +360,35 @@ _print_state(const char *step)
 	static EVENT *entries[TEST_MAX_EVENTS + 1];
 	char *out = _text;
 
-	printf("%s %s state", TEST_NAME, step);
+	_say("%s %s state", TEST_NAME, step);
 
 	test_token_t t = _token_event(EventTop);
 	out = _text;
 	_token_write(&out, &t);
-	printf(" top=%s", _text);
+	_say(" top=%s", _text);
 	t = _token_event(EventLast);
 	out = _text;
 	_token_write(&out, &t);
-	printf(" last=%s", _text);
+	_say(" last=%s", _text);
 	t = _token_event(EventNow);
 	out = _text;
 	_token_write(&out, &t);
-	printf(" now=%s", _text);
-	printf(" ec=%04X wc=%04X", EventCount, WorkCount);
+	_say(" now=%s", _text);
+	_say(" ec=%04X wc=%04X", EventCount, WorkCount);
 
 	for (uint32_t i = 0; i < MaxEvents; i++) {
 		_tokens[i] = _token_event(RemainEvent[i]);
 	}
 	out = _text;
 	_runs_write(&out, _tokens, MaxEvents);
-	printf(" re=%s", _text);
+	_say(" re=%s", _text);
 
 	for (uint32_t i = 0; i < MaxWorks; i++) {
 		_tokens[i] = _token_work(RemainWork[i]);
 	}
 	out = _text;
 	_runs_write(&out, _tokens, MaxWorks);
-	printf(" rw=%s", _text);
+	_say(" rw=%s", _text);
 
 	const uint32_t n = _walk(entries, true);
 	for (uint32_t i = 0; i < n; i++) {
@@ -320,7 +396,7 @@ _print_state(const char *step)
 	}
 	out = _text;
 	_runs_write(&out, _tokens, n);
-	printf(" list=%s", _text);
+	_say(" list=%s", _text);
 
 	const uint32_t m = _walk(entries, false);
 	for (uint32_t i = 0; i < m; i++) {
@@ -328,7 +404,7 @@ _print_state(const char *step)
 	}
 	out = _text;
 	_runs_write(&out, _tokens, m);
-	printf(" back=%s", _text);
+	_say(" back=%s", _text);
 
 	(void)_walk(entries, true);
 	for (uint32_t i = 0; i < n; i++) {
@@ -336,14 +412,14 @@ _print_state(const char *step)
 	}
 	out = _text;
 	_runs_write(&out, _tokens, n);
-	printf(" work=%s", _text);
+	_say(" work=%s", _text);
 
 	for (uint32_t i = 0; i < n; i++) {
 		_tokens[i] = _token_text(_function_id(entries[i]->exad));
 	}
 	out = _text;
 	_runs_write(&out, _tokens, n);
-	printf(" fn=%s\n", _text);
+	_say(" fn=%s\n", _text);
 }
 
 static void
@@ -355,7 +431,7 @@ _print_events(const char *step, const char *field, EVENT * const *events, uint32
 		_tokens[i] = _token_event(events[i]);
 	}
 	_runs_write(&out, _tokens, count);
-	printf("%s %s %s=%s\n", TEST_NAME, step, field, _text);
+	_say("%s %s %s=%s\n", TEST_NAME, step, field, _text);
 }
 
 static void
@@ -367,7 +443,7 @@ _print_works(const char *step, const char *field, WORK * const *works, uint32_t 
 		_tokens[i] = _token_work(works[i]);
 	}
 	_runs_write(&out, _tokens, count);
-	printf("%s %s %s=%s\n", TEST_NAME, step, field, _text);
+	_say("%s %s %s=%s\n", TEST_NAME, step, field, _text);
 }
 
 /* The run's log, four lists: the functions, EventNow, EventNow->next and EventCount at each call. */
@@ -376,30 +452,30 @@ _print_run(const char *step)
 {
 	char *out = _text;
 
-	printf("%s %s run", TEST_NAME, step);
+	_say("%s %s run", TEST_NAME, step);
 	for (uint32_t i = 0; i < _log_count; i++) {
 		_tokens[i] = _token_text(_log[i].id);
 	}
 	_runs_write(&out, _tokens, _log_count);
-	printf(" ids=%s", _text);
+	_say(" ids=%s", _text);
 	for (uint32_t i = 0; i < _log_count; i++) {
 		_tokens[i] = _token_event(_log[i].now);
 	}
 	out = _text;
 	_runs_write(&out, _tokens, _log_count);
-	printf(" now=%s", _text);
+	_say(" now=%s", _text);
 	for (uint32_t i = 0; i < _log_count; i++) {
 		_tokens[i] = _token_event(_log[i].next);
 	}
 	out = _text;
 	_runs_write(&out, _tokens, _log_count);
-	printf(" next=%s", _text);
+	_say(" next=%s", _text);
 	for (uint32_t i = 0; i < _log_count; i++) {
 		_tokens[i] = _token_hex4(_log[i].count);
 	}
 	out = _text;
 	_runs_write(&out, _tokens, _log_count);
-	printf(" ec=%s\n", _text);
+	_say(" ec=%s\n", _text);
 
 	_log_count = 0;
 }
@@ -413,7 +489,7 @@ _print_peek(const char *step, const char *what, const void *p)
 	for (uint32_t i = 0; i < TEST_PEEK_BYTES; i++) {
 		out += sprintf(out, "%02X", b[i]);
 	}
-	printf("%s %s peek %s=%s\n", TEST_NAME, step, what, _text);
+	_say("%s %s peek %s=%s\n", TEST_NAME, step, what, _text);
 }
 
 /* ---------------------------------------------------------------- the event functions */
@@ -547,37 +623,102 @@ _fill(void)
 static void
 _print_untouched(const char *step)
 {
-	printf("%s %s vars", TEST_NAME, step);
+	_say("%s %s vars", TEST_NAME, step);
 	test_token_t t = _token_event(EventTop);
 	char *out = _text;
 	_token_write(&out, &t);
-	printf(" top=%s", _text);
+	_say(" top=%s", _text);
 	t = _token_event(EventLast);
 	out = _text;
 	_token_write(&out, &t);
-	printf(" last=%s", _text);
+	_say(" last=%s", _text);
 	t = _token_event(EventNow);
 	out = _text;
 	_token_write(&out, &t);
-	printf(" now=%s ec=%04X wc=%04X", _text, EventCount, WorkCount);
+	_say(" now=%s ec=%04X wc=%04X", _text, EventCount, WorkCount);
 
 	for (uint32_t i = 0; i < MaxEvents; i++) {
 		_tokens[i] = _token_event(RemainEvent[i]);
 	}
 	out = _text;
 	_runs_write(&out, _tokens, MaxEvents);
-	printf(" re=%s", _text);
+	_say(" re=%s", _text);
 	for (uint32_t i = 0; i < MaxWorks; i++) {
 		_tokens[i] = _token_work(RemainWork[i]);
 	}
 	out = _text;
 	_runs_write(&out, _tokens, MaxWorks);
-	printf(" rw=%s\n", _text);
+	_say(" rw=%s\n", _text);
 
 	_print_peek(step, "e0", &EventBuf[0]);
 	_print_peek(step, "e63", &EventBuf[MaxEvents - 1]);
 	_print_peek(step, "w0", &WorkBuf[0]);
 	_print_peek(step, "w255", &WorkBuf[MaxWorks - 1]);
+}
+
+/* ---------------------------------------------------------------- the screen (0.2.0) */
+
+/* The store's rows: each line cut every TEST_SCREEN_COLS characters. The rows from first on, count of them, are
+ * written on the screen below the header; the number of rows is returned (with count 0 it only counts). */
+static uint32_t
+_screen_rows(uint32_t first, uint32_t count)
+{
+	char row_text[TEST_SCREEN_COLS + 1];
+	uint32_t row = 0;
+	uint32_t i = 0;
+
+	while (i < _store_used) {
+		uint32_t n = 0;
+
+		while (((i + n) < _store_used) && (_store[i + n] != '\n') && (n < TEST_SCREEN_COLS)) {
+			n++;
+		}
+		if ((row >= first) && (row < (first + count))) {
+			memcpy(row_text, &_store[i], n);
+			row_text[n] = '\0';
+			dbgio_printf("\x1b[%lu;1H%s", (unsigned long)(TEST_HEADER_ROWS + 1 + row - first), row_text);
+		}
+		row++;
+		i += n;
+		if ((i < _store_used) && (_store[i] == '\n')) {
+			i++;
+		}
+	}
+
+	if (_store_dropped != 0) {
+		if ((row >= first) && (row < (first + count))) {
+			dbgio_printf("\x1b[%lu;1H(%lu bytes more, not kept)",
+			    (unsigned long)(TEST_HEADER_ROWS + 1 + row - first), (unsigned long)_store_dropped);
+		}
+		row++;
+	}
+
+	return row;
+}
+
+/* The lines on the screen, a page at a time, for ever: after the last slSynch, with Janus's dbgio on NBG3 (the
+ * file's header says why slSynch is not called again). */
+static void
+_screen_show(void)
+{
+	const uint32_t fnv = _store_fnv();
+
+	dbgio_init();
+	dbgio_dev_default_init(DBGIO_DEV_VDP2_ASYNC);
+	dbgio_dev_font_load();
+
+	const uint32_t rows = _screen_rows(0, 0);
+	const uint32_t pages = (rows == 0) ? 1 : ((rows + TEST_PAGE_ROWS - 1) / TEST_PAGE_ROWS);
+
+	for (uint32_t page = 0; true; page = (page + 1) % pages) {
+		dbgio_printf("\x1b[2J\x1b[1;1H#16 " TEST_VERSION " %s p%lu/%lu fnv %08lX", TEST_NAME,
+		    (unsigned long)(page + 1), (unsigned long)pages, (unsigned long)fnv);
+		(void)_screen_rows(page * TEST_PAGE_ROWS, TEST_PAGE_ROWS);
+		dbgio_flush();
+		vdp2_sync();
+		vdp2_sync_wait();
+		vdp2_tvmd_vblank_in_next_wait(TEST_PAGE_FIELDS);
+	}
 }
 
 /* ---------------------------------------------------------------- the cases */
@@ -709,9 +850,9 @@ _case(void)
 		slInitEvent();
 		r[0] = slGetEvent();
 		_print_events("get", "ret", r, 1);
-		printf("%s close\n", TEST_NAME);
+		_say("%s close\n", TEST_NAME);
 		slCloseEvent(r[0]);
-		printf("%s after\n", TEST_NAME);
+		_say("%s after\n", TEST_NAME);
 		_print_state("after");
 		break;
 	case 10:
@@ -792,7 +933,7 @@ int
 main(void)
 {
 	if ((MaxEvents != TEST_MAX_EVENTS) || (MaxWorks != TEST_MAX_WORKS)) {
-		printf("%s work area %u %u, not event.md's\n", TEST_NAME, (unsigned int)MaxEvents, (unsigned int)MaxWorks);
+		_say("%s work area %u %u, not event.md's\n", TEST_NAME, (unsigned int)MaxEvents, (unsigned int)MaxWorks);
 		while (true) {
 		}
 	}
@@ -809,15 +950,13 @@ main(void)
 	}
 	_print_untouched("frames");
 
-	printf("%s start\n", TEST_NAME);
+	_say("%s start\n", TEST_NAME);
 	if (_test_switch.on) {
 		_case();
 	}
-	printf("%s end\n", TEST_NAME);
+	_say("%s end\n", TEST_NAME);
 
-	while (true) {
-		slSynch();
-	}
+	_screen_show();
 
 	return 0;
 }
