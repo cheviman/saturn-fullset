@@ -1628,8 +1628,9 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     the whole count passes the emulator's reading (over all banks) and the per-bank one, so it is fed
     whichever the console does; the cost is slots, and Figure 3.8's NBG3 is the one case of the manual it
     refuses. The same goes for Table 3.4: its ranges are met in each bank of the characters.
-  - **One bank for each screen's pattern names**, where Figure 3.3 allows two (one of A0/B0, one of A1/B1);
-    data larger than a bank (a bit map) takes the banks after its first, from a bank's start.
+  - **One bank for each screen's pattern names**; data larger than a bank (a bit map, or pattern name tables)
+    takes the banks after its first, from a bank's start. All the screens' pattern names share Figure 3.3's two
+    banks, a rule this entry's layer and script both lacked until #341 (the next entry).
   - **Exact counts**, not more: the same p. 33 sentence. The native draws a screen with more (Sonic 3D
     Blast's NBG2 has six character reads), so this is the layer's choice, not a fault the emulator judges.
   - **Every free timing of a CPU bank goes to the CPU.** Figures 3.6 and 3.7, the limits of the CPU's timings
@@ -1653,6 +1654,61 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   build/sdk report nothing for 600 frames" was measured while they were still in the BIOS (the programs
   start about frame 664), so it measured nothing. The native does not take p. 61's screens off (NBG0 at 2048
   or 32,768 colours takes NBG2 off): the layer refuses them, the emulator would draw them.
+
+- **`plane_banks` reads pattern names from two banks at most: one of A0 and B0, and one of A1 and B1** (29-11-2026,
+  #341, from #169). ST-058-R2 p. 33 and Figure 3.3 ("only one can be selected") say it of a cycle, so it binds all
+  the screens together. `cc_ratio` 0.1 read them from all four banks: the plan passed the layer's check and the
+  script's, and the console lost NBG0's and NBG1's, in A0 and A1 (photos, 29-11-2026, #169). Two searches that
+  agree don't show a rule both lack. So 55 of `plane_banks_test`'s sets now carry the answer read from the page,
+  which the layer and the script's search must both give. Chosen:
+  - **`PLANE_BANKS_LACK_READS` names the screen, with no new lack.** The data fits in a third bank, so it isn't
+    `LACK_SPACE`. What it lacks is a bank whose timings its pattern name reads may take.
+  - **Every bank the tables go through counts.** Tables that go on into the next bank are read from both, with
+    Table 3.2's count in each and Table 3.4 for all of those reads. Two neighbouring banks keep the rule and
+    three never do. Until now `plane_banks_work_out` read them from the first bank only, and
+    `plane_banks_check` refused its plan. A scroll plane's table is one page, so no scroll plane had one.
+  - **Two empty banks are alike only while their rivals are empty too.** The search tries alike banks once. With
+    pattern names in A0, B0 can take none and B1 can, and the old symmetry refused a set that has a plan. The
+    script works another way: it picks the two banks first, in each of the four ways, and places the data for
+    each. Both end on the first placement in the search's order, so a plan that keeps the rule stays as it was.
+  - //? Which pattern names the console loses when a cycle breaks the rule, by bank or by screen, is #342's.
+    `cc_ratio_swapped` asks it, with cycle patterns written by hand, so `plane_banks` never sees them.
+  - //? Whether RBG0's and RBG1's pattern names count. Figure 3.3 is drawn in the cycle pattern registers'
+    timings, which their banks don't use, and p. 33 doesn't say. `plane_banks` doesn't plan those screens.
+
+  Measured on Windows. `plane_banks_test`: 10,137 plans, 30,647 refusals, 4,742 controls and 3,579 new ones (a
+  screen's pattern names moved to the bank another screen's shut out, which only this rule forbids), 0 wrong. Of
+  the 55 sets, 31 have a plan and 24 are refused. Over the 29,937 different sets listed before, 424 plans change
+  and 2 sets are now refused; all 426 old plans broke the rule, no other did, and every other answer is the same
+  byte for byte. Without the rule, in the layer's check, its search or both, the test fails.
+
+  The discs were built twice from one tree, with the old `plane_banks` and with the new one, and run for 1,300
+  frames on the native, with the same emulator. These are the discs of each sample and test that plans with
+  `plane_banks`, directly or through `plane_layer_set`, controls included:
+  - directly: the palette and tiles samples (1 each), layer2d (8) and cc_ratio (3, of which `cc_ratio_swapped`
+    doesn't plan);
+  - through `plane_layer_set`: the asset, input and tga samples (1 each), fade (2), planes (26), sprite_types (25),
+    modes (67) and text (4).
+
+  gradation (3) and rotation (18) don't plan with it, and ran as well: 161 discs in all. **No disc's plan
+  changed**: all have the same VDP2 registers, cycle patterns included, and the same colour RAM. 61 discs leave
+  every dumped memory and the frame the same. 99 differ in two RAM addresses left at bytes 2-9 of VDP1 VRAM,
+  which move with the code (1A0H, 1C0H or 1E0H; `plane_banks` is 492 bytes larger). 12 of those also differ in up
+  to 9 bytes of sound RAM, not traced. The last one, `planes_control_screen_off`, shows its assert's new line
+  number, and that is its only difference. Four of the discs run twice from one build gave no difference. The
+  cycle patterns break the rule on two discs, with the old layer and the new one:
+  - `cc_ratio_swapped`, on purpose;
+  - `planes_control_zoom_past`, on its assert's screen, where no plan is being displayed. dbgio adds NBG3's reads
+    in B1 to the plan's cycle patterns, which read NBG3's pattern names from A1. Not fixed here.
+
+  `cc_ratio` 0.1's scene (168ebb2), built with the new layer, stops on the assert that names NBG2, so the scene
+  here is 0.2.0 (4aff628), with pattern names in A0 and A1. The frame checks of layer2d, planes, rotation,
+  sprite_types, gradation, modes, text and the six samples pass, and so do `cc_ratio`'s and `cc_ratio_swapped`'s.
+  The controls that were run (the README's, less text_console's and po_build) fail as they must. The exception is
+  `cc_ratio_control`: its 12 failures, all in row A's sprite patches, are #316's and were there before. The input
+  sample's check ran in its tap2 case only. Not measured: the console with the new layer, Linux, macOS,
+  htmlsaturn, and how long the search takes on the SH-2. On the PC, over the sets listed before, the largest
+  search that finds no plan tries 21,113 placements (3,713 before), and the largest that finds one 3,402 (5,067).
 
 - **The 2D layer's scroll planes take a plane as a game has it, and place it by fixed rules** (23-11-2026, #122).
   liblayer2d's `scroll_plane.h` (not `plane.h`: an asset named `plane`, the tiles sample's, writes a header of
