@@ -9,7 +9,7 @@ Description:  The C++ runtime without exceptions (#193) on the native emulator: 
               must hold none of libsupc++'s exception runtime nor libgcc's unwinder, where their controls' must.
 Version:      0.3.1
 Created:      27-11-2026
-Modified:     29-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #193): the expected text comes from the standard, as new.cxx's and own.cxx's

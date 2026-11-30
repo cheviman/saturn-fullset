@@ -4,7 +4,7 @@
 #               the control that doesn't. sdk/tests/m68k_counter.py configures it and runs both.
 # Version:      0.1.1
 # Created:      21-11-2026
-# Modified:     29-11-2026
+# Modified:     30-11-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.

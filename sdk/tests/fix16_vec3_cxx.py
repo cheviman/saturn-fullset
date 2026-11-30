@@ -7,7 +7,7 @@ Description:  gamemath's C++ vec3 normalization pair test (#304) on the native e
               must fail that check around 181, 1000 and 30000.
 Version:      0.1.1
 Created:      29-11-2026
-Modified:     29-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
 On the emulator and not the PC for fix16_vec3.py's reason: the pair is the SH-2's own code (dmuls.l, mac.l, the

@@ -5,7 +5,7 @@ Description:  A program's own -O is the one in effect, with nothing of Janus's a
               and a program that sets none still gets Janus's Release (or Debug) flags.
 Version:      0.1.2
 Created:      20-11-2026
-Modified:     29-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
 Why it checks the compile line: CMake writes a target's own compile options before those its dependencies'

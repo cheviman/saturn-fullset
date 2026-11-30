@@ -6,7 +6,7 @@ Description:  Builds sdk/tests/tls and runs its disc on the native emulator (#48
               from the template.
 Version:      0.1.1
 Created:      24-11-2026
-Modified:     29-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (#48): picolibc keeps errno and its other state thread-local, at GBR on the SH (janus.x),

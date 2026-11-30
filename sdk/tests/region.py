@@ -6,7 +6,7 @@ Description:  Builds sdk/tests/region and runs its four discs (IP_AREAS J, U, E,
               names, and the control, the IP.BIN the build gave before #39, must boot on none.
 Version:      0.1.1
 Created:      25-11-2026
-Modified:     29-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (#39): a console boots a disc when the IP.BIN's areas field holds the console's area

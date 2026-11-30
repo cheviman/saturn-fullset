@@ -6,7 +6,7 @@ Description:  gamemath's fix16 cross magnitude test (#303) on the native emulato
               worked out in exact integer math.
 Version:      0.1.1
 Created:      29-11-2026
-Modified:     29-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
 Why on the emulator and not on the PC, as fix16_vec3.py (#136): the function is the SH-2's own code (dmuls.l and

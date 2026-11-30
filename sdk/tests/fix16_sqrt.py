@@ -5,7 +5,7 @@ Description:  gamemath's fix16_sqrt test (#301) on the native emulator: builds s
               the exact integer root of the value, and reports the FRT ticks a pass of the roots took.
 Version:      0.1.1
 Created:      29-11-2026
-Modified:     29-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
 The reference is external: the root of a fix16 v is sqrt(v / 2^16) * 2^16 = sqrt(v * 2^16), and its floor to the

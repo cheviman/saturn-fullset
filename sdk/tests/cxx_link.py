@@ -5,7 +5,7 @@ Description:  A C++ program links with sh2eb-elf-gcc, the specs in build.post.bi
               g++ adds; a C program links the same way it always did.
 Version:      0.2.2
 Created:      20-11-2026
-Modified:     29-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
 Why it checks the link line: CMake links a target with the compiler of the language with the highest linker

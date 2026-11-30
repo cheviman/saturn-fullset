@@ -5,7 +5,7 @@ Description:  A project outside sdk/ that adds sdk/ with add_subdirectory and ca
               folder of its own builds, and its A.BIN is byte for byte the hello sample's built in the repository.
 Version:      0.1.3
 Created:      20-11-2026
-Modified:     29-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
 Why the reference is the repository's hello: the project's program is hello's main.c, so the two builds differ

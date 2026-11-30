@@ -10,7 +10,7 @@ Description:  Full ISO 9660 names on a disc (#248) on the native emulator: build
               long_names; control: long_names's folder without it is refused, as satdisc refuses it in Level 1.
 Version:      0.3.1
 Created:      29-11-2026
-Modified:     29-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (#248): the names the primary volume must hold are written here from docs/decisions.md's

@@ -5,7 +5,7 @@ Description:  libsgl's math test (#18) on the native emulator: builds sdk/tests/
               spec/sgl/math.md gives for it.
 Version:      0.1.1
 Created:      28-11-2026
-Modified:     29-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
 The expected values are read from spec/sgl/math.md at run time, never copied into this script, because the

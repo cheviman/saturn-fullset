@@ -5,7 +5,7 @@ Description:  libsgl's base state test on the native emulator (#18, #255): build
               spec/sgl/system.md gives for that mode, and with what the BIOS left (#269).
 Version:      0.2.1
 Created:      28-11-2026
-Modified:     29-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
 The expected values are read from spec/sgl/system.md at run time, never copied into this script, because the

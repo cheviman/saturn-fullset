@@ -7,7 +7,7 @@
 #               configures it, runs the four discs with --sci-out and checks what each CPU wrote.
 # Version:      0.2.1
 # Created:      24-11-2026
-# Modified:     29-11-2026
+# Modified:     30-11-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.

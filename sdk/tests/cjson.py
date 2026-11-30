@@ -8,7 +8,7 @@ Description:  The C library test (#48, step 5) on the native emulator: runs cJSO
               changes one of them there (#195).
 Version:      0.2.2
 Created:      24-11-2026
-Modified:     29-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #48, step 5): the judge is cJSON's suite itself, never the emulator. The expected

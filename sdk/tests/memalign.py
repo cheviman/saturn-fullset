@@ -6,7 +6,7 @@ Description:  The memalign and aligned_alloc test (#334) on the native emulator:
               each block the program printed: where it is, its alignment, that it overlaps no other and reads back.
 Version:      0.1.1
 Created:      29-11-2026
-Modified:     29-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (#334): the build itself is the first check, since an implicit declaration stops a

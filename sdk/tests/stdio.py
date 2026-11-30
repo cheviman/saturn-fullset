@@ -6,7 +6,7 @@ Description:  The stdout test (#48, step 3) on the native emulator: runs the two
               fprintf to stderr and puts, the slave one with printf, all at 9600 bit/s. The control sends nothing.
 Version:      0.1.1
 Created:      24-11-2026
-Modified:     29-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #48, step 3): libjanus's stdout and stderr go out through the SCI of the CPU

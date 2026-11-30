@@ -6,7 +6,7 @@ Description:  Builds sdk/tests/m68k, runs the two discs it makes (one starts the
               sound RAM: it advances with SNDON and stays still without it.
 Version:      0.2.1
 Created:      21-11-2026
-Modified:     29-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #104): the same 68000 program is embedded in two SH-2 discs that differ only

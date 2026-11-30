@@ -6,7 +6,7 @@ Description:  Builds sdk/tests/field_length and runs its two discs (320 and 352 
               script checks the ticks against the console's.
 Version:      0.2.1
 Created:      27-11-2026
-Modified:     29-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #197): the reference is external. The ticks are the console's field, measured on a US

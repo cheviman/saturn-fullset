@@ -6,7 +6,7 @@ Description:  The SCI test (#149) on the native emulator: runs the two discs (th
               at 600 bit/s, the slave sends SLAVE_TEXT at 9600, and the control sends nothing.
 Version:      0.1.1
 Created:      22-11-2026
-Modified:     29-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #149): the SH-2's SCI is the hardware, and the emulator's --sci-out file is

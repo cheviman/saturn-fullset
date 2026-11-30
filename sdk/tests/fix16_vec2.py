@@ -6,7 +6,7 @@ Description:  gamemath's fix16 vec2 test (#302) on the native emulator: builds s
               the same vector's direction, length and squared length in floating point.
 Version:      0.1.1
 Created:      29-11-2026
-Modified:     29-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
 Modelled on fix16_vec3.py (#136). On the emulator and not on the PC for the same reason: the functions are the

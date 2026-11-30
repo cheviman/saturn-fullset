@@ -6,7 +6,7 @@ Description:  gamemath's fix16 vec3 test (#136) on the native emulator: builds s
               direction and length in floating point.
 Version:      0.1.1
 Created:      28-11-2026
-Modified:     29-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
 Why on the emulator and not on the PC, as #136 first asked: the three functions are the SH-2's own code (mac.l,

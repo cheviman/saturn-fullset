@@ -6,7 +6,7 @@ Description:  The disc's files test (#195) on the native emulator: runs the two 
               and the errors for missing files, folders, writes, and too many files, plus a summary.
 Version:      0.1.1
 Created:      26-11-2026
-Modified:     29-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #195): the judge is main.c's own checks, the long file's reference is the

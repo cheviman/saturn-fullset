@@ -5,9 +5,9 @@ Description:  The fs_load test (#34) on the native emulator: writes the corpus (
               samples' CC0 assets and hello's A.BIN) and the controls, builds the disc, runs it and checks
               every file's status, size, CRC and the controls' expected failures, and prints the results.
               --build-only leaves the disc for a console.
-Version:      0.1.0
+Version:      0.1.1
 Created:      29-11-2026
-Modified:     29-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #34): the reference is the file itself; the controls prove fs_load() fails
@@ -237,7 +237,7 @@ def main():
 			"-G", entries["CMAKE_GENERATOR"],
 			"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],
 			f"-DSATURN_SDK={sdk.as_posix()}",
-			"-DSATURN_BUILD_SAMPLES=OFF",
+			"-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF",
 			f"-DFSLOAD_CORPUS={(base / 'corpus').as_posix()}"]
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):

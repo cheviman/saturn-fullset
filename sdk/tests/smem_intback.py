@@ -6,7 +6,7 @@ Description:  Builds sdk/tests/smem and runs its disc on the native emulator wit
               reads them back, and this script checks the bytes it read against the ones the emulator was given.
 Version:      0.1.1
 Created:      22-11-2026
-Modified:     29-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #151): one disc, run with different SMEM at power-on. The program leaves in VDP2 VRAM

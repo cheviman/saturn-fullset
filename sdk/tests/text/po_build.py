@@ -9,7 +9,7 @@ Description:  The build-level control of #38's strings: a PO string with a chara
               again with the string fixed.
 Version:      0.1.1
 Created:      25-11-2026
-Modified:     29-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way: the strings are built into the disc by satasset at build time, so a string with a

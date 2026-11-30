@@ -7,7 +7,7 @@ Description:  The C++ runtime test (#48, step 4) on the native emulator: runs th
               janus-exit.x, whose exit runs no atexit function (#206).
 Version:      0.2.1
 Created:      24-11-2026
-Modified:     29-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #48, step 4): the expected text comes from the standard and GCC's manual as
