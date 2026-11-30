@@ -6,7 +6,7 @@
 #               with the layer's assert on the screen. #309: the frame is worked out at 8 bits a channel and
 #               checked at 8 bits too, beside framecheck's 5: colour RAM mode 2's colours have 8 (Figure 3.9), and a
 #               5-bit colour reaches the output with three 0 bits under it (3.4, p. 43).
-# Version:      0.1.1
+# Version:      0.1.2
 # Created:      23-11-2026
 # Modified:     29-11-2026
 # Author:       Sebastian Toyos
@@ -153,6 +153,13 @@ def _coordinate(scene, n, p, k, H, V):
 		#? The column is the screen's (scroll_plane.h): the test's horizontal scrolls are whole columns.
 		Y += cut(p["columns"][H // planes_rules.COLUMN_DOTS])
 	return X0 + zx * H, Y
+
+
+def dot_five(p, lay, X, Y):
+	"""dot() as 5-bit RGB, for the sprite_types and modes tests, whose frames are 5 bits a channel. Nothing is lost
+	in colour RAM modes 0 and 1, all they use: their colours reach dot() with three 0 bits under them (3.4, p. 43)."""
+	c = dot(p, lay, X, Y)
+	return None if c is None else tuple(v >> WIDEN_5 for v in c)
 
 
 def frame_effects(scene, n):

@@ -6,7 +6,7 @@
 #               colour and shadow, over and under the two planes (the planes test's rules lay them out). The MSB
 #               shadow (#307, Figure 14.5 and SDCTL, p. 259): the sprite shadow, drawn and darkened itself, and the
 #               transparent shadow, which darkens the screens SDCTL names when TPSDSL is 1.
-# Version:      0.1.1
+# Version:      0.1.2
 # Created:      26-11-2026
 # Modified:     29-11-2026
 # Author:       Sebastian Toyos
@@ -188,7 +188,7 @@ def frame(scene, n, control_level=None):
 		for x in range(width):
 			under, under_prio, screen = back, 0, BACK
 			for k in order:
-				c = planes.dot(ps[k], lay[k], x, y)
+				c = planes.dot_five(ps[k], lay[k], x, y)
 				if c is not None:
 					under, under_prio, screen = c, ps[k]["priority"], k
 					break
