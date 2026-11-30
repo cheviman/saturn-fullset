@@ -288,7 +288,12 @@ come on top of this (the SDK milestone's issues).
    a surrogate, a broken sequence, a lead byte cut short by a flush). `dbgio_utf8.py` reads the cells back
    from VDP2 VRAM and works out each glyph from the case's bytes alone, with Python's UTF-8 decoder and its
    code page 437 codec (Unicode's `CP437.TXT`). The control disc prints `ä` where the case says `ã`, and the
-   script must fail on that cell only:
+   script must fail on that cell only. On both discs the VDP2's cycle patterns must hold dbgio's reads and no
+   other. The scripts of the assert controls above (layer2d, planes, sprite_types, modes) check the same on the
+   assert's screen, and a control fails on any other read (`chipcheck.py`'s `check_dbgio_reads`, by
+   `plane_banks.py`'s rules, #344). Without the fix, the five whose assert comes after the planes are set fail
+   it: `zoom_past`, `layer2d_overflow`, `none_fits`, `rgb` and `exclusive`. Only `zoom_past`'s planes had given
+   NBG3 reads, from A1; the other four's were for screens that are off:
 
    ```
    py sdk/tests/dbgio_utf8/dbgio_utf8.py build/sdk/tests/dbgio_utf8
@@ -1313,6 +1318,11 @@ needs and never places it by address:
 | Low work RAM | 1 MB at `0x00200000` (`LWRAM`) | nothing | `lwram_malloc`, `lwram_memalign`, `lwram_realloc`, `lwram_free` (`<mm/lwram.h>`) |
 | VDP1 VRAM | 512 KB | the command tables, from `vdp1_vram_partitions_set` | `sprite_vram` (liblayer2d), `vram_pool` over any region |
 | VDP2 VRAM | 512 KB in four banks | dbgio's top 16 KB of bank B1 | liblayer2d's planes with `plane_banks`, which plans around the bytes a program keeps at a bank's end; `vram_pool` over a bank |
+
+dbgio's 16 KB are not all it needs on the VDP2. It also takes NBG3 and two timings of B1's cycle pattern, which no
+plan keeps for it. So dbgio on the VDP2 is for a program with no scroll screens of its own: `dbgio/dbgio.h` says
+what happens beside them, and #345 is the issue. An assert or an exception clears every bank's pattern before it
+shows its text (#344).
 
 Nothing the SCU's DMA moves can be in low work RAM, which that DMA doesn't reach (#110): what Janus's VDP DMA queue
 or `gst_put` loads comes from malloc.

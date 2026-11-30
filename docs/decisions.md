@@ -1699,7 +1699,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   cycle patterns break the rule on two discs, with the old layer and the new one:
   - `cc_ratio_swapped`, on purpose;
   - `planes_control_zoom_past`, on its assert's screen, where no plan is being displayed. dbgio adds NBG3's reads
-    in B1 to the plan's cycle patterns, which read NBG3's pattern names from A1. Not fixed here.
+    in B1 to the plan's cycle patterns, which read NBG3's pattern names from A1. Not fixed here: #344 did (its
+    entry is after the debug console's, "An assert's or an exception's screen").
 
   `cc_ratio` 0.1's scene (168ebb2), built with the new layer, stops on the assert that names NBG2, so the scene
   here is 0.2.0 (4aff628), with pattern names in A0 and A1. The frame checks of layer2d, planes, rotation,
@@ -2074,6 +2075,51 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     address 0), so every empty cell pointed at VRAM's character 0 instead of the font's blank glyph. All 17 cases
     of `sdk/tests/dbgio_utf8` failed; they pass now, and the control (`ä` printed where the case says `ã`) fails on
     that one cell.
+- **An assert's or an exception's screen makes dbgio's VDP2 reads and no other** (30-11-2026, #344, found by
+  #341). `__reset()`, which both run before they start dbgio, now clears the four banks' cycle patterns
+  (`vdp2_vram_cycp_clear`), where it already turned every screen off. Only `__vdp_init` cleared them, at the
+  program's start, and dbgio changes just two timings of VRAM-B1 (NBG3's characters in T3, its pattern names in
+  T7; libyaul's comment said T4 and T0). So a program's plan outlived it. The VDP2 ignores the reads of a screen
+  that is off (ST-058-R2 p. 49), but dbgio turns NBG3 on again, and the reads the plan gave NBG3 are made. On
+  `planes_control_zoom_past` they left NBG3's pattern names read from A1 and B1, and p. 33 and Figure 3.3 allow
+  one of those two.
+  - **The clear is in `__reset()` and not in dbgio's start.** Nothing of the program's is displayed after
+    `__reset()`. dbgio's start is also how a running program opens its console, and a clear there would take
+    its planes' reads away in silence.
+  - **dbgio beside a running program's own planes stays as it was**, and that case isn't fixed. Started after the
+    planes, it replaces B1's T3 and T7 and can break p. 33. Started before them, the plan replaces its reads.
+    `dbgio.h` says so where the devices are declared, and `sdk/README.md` beside dbgio's VRAM. #345 decides
+    whether its reads are planned with the program's or refused. No disc of the SDK starts dbgio beside scroll
+    planes.
+  - **The check is `chipcheck.py`'s `check_dbgio_reads`**, which gives `plane_banks.py`'s `check` a set with NBG3
+    alone, its data in B1. It writes no rule of its own, and #341's Figure 3.3 rule came with the rebase. It also
+    refuses reads of screens that are off: they break no rule of the manual, but they are not dbgio's. layer2d,
+    planes, sprite_types and modes run it when there is an assert on the screen, and a control that expects the
+    assert still fails on it. `dbgio_utf8` runs it on both its discs.
+  - //? Whether the console lost the assert's text. Its photos are of a running disc that reads pattern names
+    from all four banks (#169), not of this screen. The native doesn't have the rule (#342), and its frames are
+    the same with the fix and without it.
+
+  Measured on Windows, with Janus as it was at efa86c6 and with the fix, built in one folder, with this change's
+  tests and one `saturn_headless` (built at 8a57587; `emu/` is the same at efa86c6). The scripts ran the nine
+  assert controls of layer2d, planes, sprite_types and modes, and `dbgio_utf8`'s two discs:
+  - **Without the fix, five of the 11 fail the check**, and all five assert after their planes are set.
+    `planes_control_zoom_past` has 00144445 37FFFFFF FFFFFFFF FFF7FFF3, and it is the only one that breaks Figure
+    3.3. `layer2d_overflow`, `sprite_types_control_none_fits`, `modes_control_rgb` and `modes_control_exclusive`
+    have only reads of NBG0 and NBG1, which are off, beside dbgio's.
+  - **With it, all 11 pass**, with FFFFFFFF FFFFFFFF FFFFFFFF FFF7FFF3. Those five change in the cycle pattern
+    registers only. The other six, the check's controls, leave every dump and the frame the same byte for byte:
+    the asserts that come before any plan (planes' `assert`, `screen_off` and `cram2_2048`, and modes' `pal256`)
+    and `dbgio_utf8`'s two discs.
+  - **The exception's screen**, with a probe that isn't in the repository (an illegal instruction in place of the
+    zoom control's assert), has `zoom_past`'s cycle patterns without the fix and fails. With it, it passes. The
+    only other difference is in the digits of the PC and PR it prints, which move with the code.
+  - **With the fix, the README's other runs of those four tests pass**: planes' 20 scenes, sprite_types' 23,
+    modes' 64, `layer2d.cue`, `layer2d_fill` and the eight controls that don't stop on an assert.
+
+  Not measured: the console, Linux, macOS, htmlsaturn, dbgio beside a program's planes, and the discs of the other
+  samples and tests, which weren't built. `__reset()` is in every Janus program and is one call longer, so code
+  after it moves.
 - **A game's font is a sheet of 8x8 or 8x16 glyphs and a UTF-8 file of its characters** (25-11-2026, #38).
   `satasset font <sheet.png> <chars.txt>` cuts the sheet as sprite4 cuts one (#129): left to right, top to bottom,
   4 bits a dot, the left dot in the high nibble, one bank of 15 colours and the transparent code for the whole font.

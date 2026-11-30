@@ -2,10 +2,11 @@
 # Description:  Checks what the layer2d disc leaves in the chips (VDP1 VRAM, VDP2 VRAM, colour RAM and the
 #               VDP2 registers) and its frame against what rules.py works out from scene.h alone; the
 #               control discs must fail it. No expectation here comes from a frame that was looked at. The
-#               screen must hold no assert's message (#120: the overflow control must, naming the layer's).
-# Version:      0.2.0
+#               screen must hold no assert's message (#120: the overflow control must, naming the layer's), and
+#               an assert's screen must leave dbgio's reads only in the cycle patterns (#344).
+# Version:      0.2.1
 # Created:      21-11-2026
-# Modified:     22-11-2026
+# Modified:     29-11-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -39,6 +40,8 @@ def compare(out_dir, scene, stderr, fill):
 		line = "FAIL assertion on the screen: %s" % screen
 		print(line)
 		fail_lines.append(line)
+		# #344: the assert's screen holds dbgio's reads only, whatever the program's planes had set.
+		fail_lines += chipcheck.check_dbgio_reads(dump["vdp2-regs"])
 		failed = True
 	else:
 		print("ok   no assertion on the screen")
@@ -93,6 +96,8 @@ def main(argv):
 		missing = [t for t in args.expect_fail if not any(squeeze(t) in squeeze(line) for line in fail_lines)]
 		if missing:
 			print("control: no FAIL line names %s" % ", ".join(missing))
+			return 1
+		if chipcheck.dbgio_reads_failed(fail_lines):
 			return 1
 		print("control: failed as it must, naming %s" % "; ".join(args.expect_fail))
 		return 0

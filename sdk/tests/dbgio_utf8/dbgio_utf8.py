@@ -3,10 +3,11 @@
 Name:         dbgio_utf8.py
 Description:  Runs the dbgio UTF-8 disc on the native emulator and checks the glyphs dbgio prints for
               each case in cases.h against the ones worked out here from the case's bytes, decoded as
-              UTF-8 and mapped to CP437.
-Version:      0.1.0
+              UTF-8 and mapped to CP437. The VDP2 must make dbgio's reads and no other (#344), in the
+              control too.
+Version:      0.1.1
 Created:      24-11-2026
-Modified:     24-11-2026
+Modified:     29-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way: dbgio prints to the VDP2's NBG3 page (64x32 cells at 0x7E000, font at 0x7C000);
@@ -27,6 +28,7 @@ import sys
 # framecheck and chipcheck live in sdk/tests, the parent of this script's folder.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
+import chipcheck
 import framecheck
 from chipcheck import DBGIO_PAGE, DBGIO_COLUMNS, DBGIO_CHAR_MASK, DBGIO_CHAR_BASE
 
@@ -267,6 +269,17 @@ def main(argv=None):
 			failed += 1
 		else:
 			print("ok   %s" % name)
+
+	# #344: dbgio is the only screen here, with no planes before it, so this is the check's own control: it
+	# passes with the assert's reset or without it. No text case is meant to change it, so a control that
+	# fails it is no control.
+	regs_path = dump / "vdp2-regs.bin"
+	if not regs_path.exists():
+		print("dbgio_utf8: FAIL: %s not found" % regs_path)
+		return 1
+	if chipcheck.check_dbgio_reads(regs_path.read_bytes()):
+		print("dbgio_utf8: the VDP2 makes reads that are not dbgio's")
+		return 1
 
 	if args.expect_fail:
 		if failed == 0:

@@ -5,8 +5,9 @@
 #               controls: the palette disc must fail on the changed map entry's dots only, the assert disc
 #               with the layer's assert on the screen. #309: the frame is worked out at 8 bits a channel and
 #               checked at 8 bits too, beside framecheck's 5: colour RAM mode 2's colours have 8 (Figure 3.9), and a
-#               5-bit colour reaches the output with three 0 bits under it (3.4, p. 43).
-# Version:      0.1.2
+#               5-bit colour reaches the output with three 0 bits under it (3.4, p. 43). #344: an assert's screen must
+#               leave dbgio's reads only in the cycle patterns.
+# Version:      0.1.3
 # Created:      23-11-2026
 # Modified:     29-11-2026
 # Author:       Sebastian Toyos
@@ -252,6 +253,8 @@ def compare(out_dir, scene, n, stderr):
 		line = "FAIL assertion on the screen: %s" % screen
 		print(line)
 		fail_lines.append(line)
+		# #344: the assert's screen holds dbgio's reads only, whatever the program's planes had set.
+		fail_lines += chipcheck.check_dbgio_reads(dump["vdp2-regs"])
 		failed = True
 	elif scene.get("S%d_RESERVED_B1" % n, 0):
 		print("ok   no assertion on the screen")
@@ -405,6 +408,8 @@ def main(argv):
 		missing = [t for t in args.expect_fail if not any(squeeze(t) in squeeze(x) for x in lines)]
 		if missing:
 			print("control: no FAIL line names %s" % ", ".join(missing))
+			return 1
+		if chipcheck.dbgio_reads_failed(lines):
 			return 1
 		print("control: failed as it must, naming %s" % "; ".join(args.expect_fail))
 		return 0

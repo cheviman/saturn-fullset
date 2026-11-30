@@ -58,8 +58,11 @@ typedef enum state_flags {
 /* A glyph's VRAM: 8x8 dots at 4 bits a dot, 32 bytes */
 #define DEFAULT_NBGX_CHAR_SIZE   0x20
 
-/* T0: NBG3 pattern name data read on
- * T4: NBG3 character pattern name data read */
+/* T3: NBG3 character pattern data read
+ * T7: NBG3 pattern name data read
+ *
+ * T0 is the word's top four bits (VDP2 manual, ST-058-R2, p. 39). libyaul's
+ * comment said T0 and T4 (#344) */
 #define DEFAULT_NBGX_CYCP_MASK   0xFFF0FFF0
 #define DEFAULT_NBGX_CYCP        0x00070003
 
@@ -310,6 +313,9 @@ _scroll_screen_init(const dbgio_vdp2_t *params)
 
     _shared_display_set(true);
 
+    // These two timings replace what the program reads there, and the rest of B1 and the other banks stay as
+    // the program set them. dbgio.h says what that does to its planes (#345). An assert's screen or an
+    // exception's has nothing to replace, because __reset clears the patterns first (#344).
     if (_dev_state->default_params) {
         vdp2_vram_cycp_t * const vram_cycp = vdp2_vram_cycp_get();
         vdp2_vram_cycp_bank_t * const cycp_bank =

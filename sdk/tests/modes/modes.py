@@ -2,10 +2,11 @@
 # Description:  The display modes test (#128): runs each modes disc, a PAL scene on a PAL console (--bios eur) and
 #               the others on an NTSC one, and checks its frame against what modes_rules.py works out from scenes.h
 #               alone, dot for dot. The controls must stop with an assert: the layer's for the RGB sprite in an 8-bit
-#               frame buffer and the list on the exclusive monitor, Janus's for 256 lines on an NTSC console.
-# Version:      0.1.0
+#               frame buffer and the list on the exclusive monitor, Janus's for 256 lines on an NTSC console; its
+#               screen must leave dbgio's reads only in the cycle patterns (#344).
+# Version:      0.1.1
 # Created:      26-11-2026
-# Modified:     26-11-2026
+# Modified:     29-11-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -44,6 +45,8 @@ def run_scene(args, scene, n, cue, out, ntsc=False):
 		line = "FAIL assertion on the screen: %s" % screen
 		print(line)
 		lines.append(line)
+		# #344: the assert's screen holds dbgio's reads only, whatever the program's planes had set.
+		lines += chipcheck.check_dbgio_reads(dump["vdp2-regs"])
 	return (code == 1 or bool(lines)), fail_lines + lines
 
 
@@ -74,6 +77,8 @@ def main(argv):
 			out_dir / ("control_" + args.control), ntsc=(args.control == "pal256"))
 		squeeze = lambda t: "".join(t.split())
 		if any(squeeze(text) in squeeze(l) for l in lines):
+			if chipcheck.dbgio_reads_failed(lines):
+				return 1
 			print("control %s: failed as it must, naming %s" % (args.control, text))
 			return 0
 		print("control %s: no assert naming %s" % (args.control, text))
