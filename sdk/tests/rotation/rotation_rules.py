@@ -4,9 +4,9 @@
 #               rotation parameter tables and the coefficient tables), colour RAM and the frame a program setting that
 #               scene's rotation planes must leave. The rotation is worked out in floating point from the manual's
 #               formula (section 6.1, pp. 144-147); the table's words from it. It never looks at an emulator's output.
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      24-11-2026
-# Modified:     26-11-2026
+# Modified:     29-11-2026
 # Author:       Sebastian Toyos
 
 import math
@@ -40,6 +40,16 @@ PAGE_CELLS, PAGE_TILES_BIG, CHAR_UNIT = 64, 32, 0x20
 AREA, AREA_512 = 2048, 512
 # The colour RAM address offset counts in 256 entries (p. 217).
 CRAM_BLOCK = 256
+# #309. Colour RAM entries' bytes by mode (RAMCTL CRMD, p. 45; Figure 3.10, p. 44) and what the check compares of
+# each: RGB555's 15 bits, mode 2's 24 colour bits (Figure 3.9; its ignored bits 30-24 are a shading our copy lost).
+CRAM_ENTRY_BYTES = {0: 2, 1: 2, 2: 4}
+CRAM_ENTRY_MASK = {0: 0x7FFF, 1: 0x7FFF, 2: 0x00FFFFFF}
+CRAM_MODE_RGB888 = 2
+# A 5-bit channel reaches the output with three 0 bits under it (3.4, p. 43); the frame is worked out at 8 bits.
+WIDEN_5 = 3
+CHANNEL_MAX = 0xFF
+# #309: tile sets 3 and 4 are tile sets 0's and 1's tiles with 32-bit palettes (make_scenes.py).
+TILES_OF_SET = {0: 0, 1: 1, 2: 0, 3: 0, 4: 1}
 # Rotation parameter modes and screen-over processes (RPMD, p. 162; PLSZ RxOVR, p. 81).
 MODE_A, MODE_B, MODE_COEF, MODE_WINDOW = 0, 1, 2, 3
 OVER_REPEAT, OVER_PATTERN, OVER_CLEAR, OVER_CLEAR_512 = 0, 1, 2, 3
@@ -62,7 +72,7 @@ TURN = 65536
 # gamemath's sine table: 1024 steps a turn (fix16_trig.c), the angle_t's top 10 bits.
 SINE_STEPS = 1024
 # The tile sets (make_scenes.py): tile t of sets 0 and 2 is all code t, of set 1 all code 16 + 9 t.
-DOT_BITS = {0: 4, 1: 8, 2: 4}
+DOT_BITS = {0: 4, 1: 8, 2: 4, 3: 4, 4: 8}
 # The rows around a table change between lines that are left undecided: where in the line the chip reads the
 # table, and which line the SCU's timer 0 counts first, are not in the manuals (rotation_plane.h, #131).
 CHANGE_ROWS = 2
@@ -142,9 +152,11 @@ def screens(scene, n):
 		return {"map": m, "w": w, "h": h, "over": g("OVER"), "over_cell": g("OVER_CELL")}
 
 	def tileset(t):
-		return {"tileset": t, "colours": 256 if t == 1 else 16, "big": t == 1,
-			"tiles": scene["tiles%d" % (1 if t == 1 else 0)], "tile_count": scene["TILES%d_COUNT" % t],
-			"palettes": scene["pal%d" % t], "palette_count": scene["PAL%d_COUNT" % t]}
+		big = TILES_OF_SET[t] == 1
+		return {"tileset": t, "colours": 256 if big else 16, "big": big,
+			"tiles": scene["tiles%d" % TILES_OF_SET[t]], "tile_count": scene["TILES%d_COUNT" % t],
+			"palettes": scene["pal%d" % t], "palette_count": scene["PAL%d_COUNT" % t],
+			"cram_mode": _get(scene, n, "CRAM_MODE")}
 
 	r0 = tileset(_get(scene, n, "R0_TILESET"))
 	r0.update({"screen": 0, "mode": _get(scene, n, "R0_MODE"), "priority": _get(scene, n, "R0_PRIORITY"),
@@ -346,6 +358,8 @@ def register_checks(scene, n):
 	ss = screens(scene, n)
 	lay = layout(scene, n)
 	out = [("RAMCTL", REG["RAMCTL"], lay["rdbs"], 0x00FF)]
+	# #309: CRMD, bits 13-12, the scene's colour RAM mode (p. 45).
+	out.append(("RAMCTL", REG["RAMCTL"], _get(scene, n, "CRAM_MODE") << 12, 0x3000))
 	r0, r1 = ss
 	bgon = 0x10 | (0x20 if r1 else 0)
 	out.append(("BGON", REG["BGON"], bgon, 0x1030 | (0x010F if r1 else 0)))
@@ -451,9 +465,10 @@ def memory_checks(scene, n):
 				out.append({"name": "VDP2 VRAM %s parameter %s pages" % (who, "AB"[p]), "space": "vdp2-vram",
 					"offset": L["pn_vram"][p], "expected": pb, "mask": b"\xff" * len(pb)})
 		pals = s["palettes"]
-		data = b"".join((w & 0x7FFF).to_bytes(2, "big") for w in pals)
-		out.append({"name": "colour RAM %s palettes" % who, "space": "cram", "offset": L["cram_region"] * 2,
-			"expected": data, "mask": b"\x7f\xff" * len(pals)})
+		size, mask = CRAM_ENTRY_BYTES[s["cram_mode"]], CRAM_ENTRY_MASK[s["cram_mode"]]
+		data = b"".join((w & mask).to_bytes(size, "big") for w in pals)
+		out.append({"name": "colour RAM %s palettes" % who, "space": "cram", "offset": L["cram_region"] * size,
+			"expected": data, "mask": mask.to_bytes(size, "big") * len(pals)})
 	if _get(scene, n, "LINES_ON"):
 		data = b"".join((w & 0x7FFF).to_bytes(2, "big") for w in scene["pal_lines"])
 		out.append({"name": "colour RAM line colours", "space": "cram", "offset": scene["LINE_CRAM"] * 2,
@@ -508,17 +523,26 @@ def table_checks(scene, n, vram, height):
 
 
 def _rgb555(word):
-	return (word & 0x1F, (word >> 5) & 0x1F, (word >> 10) & 0x1F)
+	"""An RGB555 word at the 8 bits a channel it reaches the output with (3.4, p. 43)."""
+	return ((word & 0x1F) << WIDEN_5, ((word >> 5) & 0x1F) << WIDEN_5, ((word >> 10) & 0x1F) << WIDEN_5)
+
+
+def _palette_colour(s, word):
+	"""#309: a palette entry's colour: RGB555 in colour RAM modes 0 and 1, red bits 7-0, green 15-8 and blue 23-16
+	in mode 2 (Figure 3.9, p. 44)."""
+	if s["cram_mode"] == CRAM_MODE_RGB888:
+		return (word & 0xFF, (word >> 8) & 0xFF, (word >> 16) & 0xFF)
+	return _rgb555(word)
 
 
 def _cell_colour(s, L, c):
 	"""A tile's colour (every tile is one code), or None for the transparent code (p. 57)."""
 	tile, palette = c & 0xFFFF, (c >> 16) & 0xFF
-	code = 16 + 9 * tile if s["tileset"] == 1 else tile
+	code = 16 + 9 * tile if s["big"] else tile
 	if code == 0:
 		return None
 	size = 16 if s["colours"] == 16 else 256
-	return _rgb555(s["palettes"][palette * size + code])
+	return _palette_colour(s, s["palettes"][palette * size + code])
 
 
 def _edge_distance(value, period):
@@ -559,7 +583,7 @@ def _dot(scene, s, L, p, X, Y, err):
 			return False, None
 		x, y = int(math.floor(X)) % w, int(math.floor(Y)) % h
 		code = 1 + ((x // b) * scene["BITMAP_STEP_X"] + (y // b) * scene["BITMAP_STEP_Y"]) % scene["BITMAP_MOD"]
-		return True, _rgb555(s["palettes"][code])
+		return True, _palette_colour(s, s["palettes"][code])
 	td = 16 if s["big"] else 8
 	if min(_edge_distance(X, td), _edge_distance(Y, td)) < err:
 		return False, None
@@ -600,7 +624,7 @@ def _screen_dot(scene, n, s, L, fields, coefs, H, V):
 
 
 def frame(scene, n):
-	"""The frame, 5-bit RGB, None where the rotation's last bits leave the dot undecided (by regions: inside a tile
+	"""The frame, 8-bit RGB, None where the rotation's last bits leave the dot undecided (by regions: inside a tile
 	or a bit map block, away from its edges)."""
 	ss = screens(scene, n)
 	lay = layout(scene, n)
@@ -613,7 +637,7 @@ def frame(scene, n):
 			fields[p] = f
 			if v["floor"]:
 				coefs[p] = coefficients(scene, n, p, height)
-	back = (scene["BACK_R"], scene["BACK_G"], scene["BACK_B"])
+	back = tuple(v << WIDEN_5 for v in (scene["BACK_R"], scene["BACK_G"], scene["BACK_B"]))
 	order = sorted((s for s in ss if s is not None), key=lambda s: -s["priority"])
 	change = _get(scene, n, "CHANGE_LINE") if _get(scene, n, "REREAD_X") else None
 	rows = []
@@ -637,7 +661,7 @@ def frame(scene, n):
 					break
 				if c is not None:
 					if line is not None and s["screen"] == 0:
-						c = tuple(min(31, a + b) for a, b in zip(c, line))
+						c = tuple(min(CHANNEL_MAX, a + b) for a, b in zip(c, line))
 					colour = c
 					break
 			row.append(colour if decided else None)

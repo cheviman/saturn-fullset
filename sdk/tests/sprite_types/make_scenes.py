@@ -4,10 +4,11 @@
 #               and a shadow one, and a scene a sprite type (0 to 7 at 320 x 224 with a 16-bit frame buffer, 8 to F at
 #               640 x 224 with an 8-bit one), plus RGB beside palette and colour RAM mode 0. Each scene draws a sprite
 #               at each priority level the type holds, over and under the planes, and shadows where the type has
-#               them. Run it after a change here; scenes.h is checked in.
-# Version:      0.1.0
+#               them. The MSB shadow's scenes (#307) draw sprite shadows and transparent shadows over the planes on
+#               types 2 and 7, with their controls. Run it after a change here; scenes.h is checked in.
+# Version:      0.1.1
 # Created:      26-11-2026
-# Modified:     26-11-2026
+# Modified:     29-11-2026
 # Author:       Sebastian Toyos
 
 import os
@@ -47,10 +48,26 @@ def rgb555(i, salt):
 	return (((i * 7 + salt) % 31) + 1) | ((((i * 13 + salt) % 31) + 1) << 5) | ((((i * 19 + salt) % 31) + 1) << 10)
 
 
-def scene(n, t, rgb=False, cram_mode=1):
+# A sprite's kind: a plain one, a normal shadow (Figure 14.3, p. 257), a sprite shadow (its colour word's SD bit, the
+# MSB of types 2 to 7) and a transparent shadow (the word 8000H), Figure 14.5, p. 259.
+PLAIN, NORMAL_SHADOW, SPRITE_SHADOW, TRANSPARENT_SHADOW = 0, 1, 2, 3
+# The screens a scene's shadows darken, in the scene's own bits (main.c and the rules turn them into SDCTL's): NBG0,
+# NBG1, the back screen.
+SHADOW_NBG0, SHADOW_NBG1, SHADOW_BACK = 1, 2, 4
+SHADOW_ALL = SHADOW_NBG0 | SHADOW_NBG1 | SHADOW_BACK
+# The MSB scenes' priority numbers: level 0 over both planes, since a transparent shadow's priority bits are 0 and it
+# takes level 0's number; then under both, between them, under everything.
+MSB_NUMBERS = [6, 2, 4, 1]
+
+
+def scene(n, t, rgb=False, cram_mode=1, msb=None, base=-1):
+	"""A scene of type t. msb: the MSB shadow's scene, {"screens", "transparent", "sprite", "levels_from"}: sprite
+	shadows (one a level, levels from levels_from up) and transparent shadows, with SDCTL's screens and TPSDSL; base: the
+	scene a control is the variation of."""
 	hires = t >= 8
 	levels = 1 if PR_BITS[t] == 0 else min(1 << (PR_BITS[t] - (1 if (rgb and t in (0, 1)) else 0)), len(NUMBERS))
-	numbers = NUMBERS[:levels] if levels > 1 else [6]
+	ordered = MSB_NUMBERS if msb else NUMBERS
+	numbers = ordered[:levels] if levels > 1 else [6]
 	sprites = []
 	for i in range(levels):
 		# Two sprites a level, one above the other, across the planes' holes; each a 16-colour bank of its own.
@@ -61,21 +78,44 @@ def scene(n, t, rgb=False, cram_mode=1):
 		# A normal shadow (Figure 14.3, p. 257) at the top level, over both planes and the back screen. The MSB
 		# shadow is left out: whether a transparent shadow's priority bits (0, Figure 14.5) decide which screens it
 		# darkens is not in our copy of p. 258.
-		sprites.append({"x": 230, "y": 40, "level": levels - 1, "ratio": 0, "bank": 0, "shadow": 1})
+		sprites.append({"x": 230, "y": 40, "level": 0 if msb else levels - 1, "ratio": 0, "bank": 0, "shadow": NORMAL_SHADOW})
 	if rgb:
 		sprites.append({"x": 200, "y": 150, "level": 0, "ratio": 0, "bank": 0, "shadow": 0, "rgb": rgb555(5, 9) | 0x8000})
+	if msb:
+		# The sprite shadows: a sprite a level below the others, each over or under the planes by its number.
+		for i in range(msb["levels_from"], levels):
+			sprites.append({"x": 24 + 48 * (i - msb["levels_from"]), "y": 152, "level": i,
+				"ratio": i % (1 << CC_BITS[t]), "bank": 0x10 * (1 + i % 3), "shadow": SPRITE_SHADOW})
+		# The transparent shadows, at level 0 (their priority bits are 0), across plane dots and holes.
+		if msb["transparent_sprites"]:
+			for x, y in ((230, 96), (270, 40), (200, 152)):
+				sprites.append({"x": x, "y": y, "level": 0, "ratio": 0, "bank": 0, "shadow": TRANSPARENT_SHADOW})
+	shadows = msb["screens"] if msb else (SHADOW_ALL if not rgb else 0)
 	return {"type": t, "hires": hires, "rgb": rgb, "cram_mode": cram_mode, "numbers": numbers, "levels": levels,
-		"ratios": 1 << CC_BITS[t], "sprites": sprites}
+		"ratios": 1 << CC_BITS[t], "sprites": sprites, "shadows": shadows,
+		"transparent": int(bool(msb and msb["transparent"])), "msb": int(bool(msb and msb["sprite"])), "base": base}
 
 
 SCENES = [scene(n, t) for n, t in enumerate(range(16))]
 # 16: RGB beside palette on type 1; 17: colour RAM mode 0 on type 3.
 SCENES.append(scene(16, 1, rgb=True))
 SCENES.append(scene(17, 3, cram_mode=0))
+# 18 and 19: the MSB shadow on types 2 and 7, every screen in SDCTL and TPSDSL 1.
+MSB_ON = {"screens": SHADOW_ALL, "transparent": True, "sprite": True, "levels_from": 0, "transparent_sprites": True}
+SCENES.append(scene(18, 2, msb=MSB_ON))
+SCENES.append(scene(19, 7, msb=MSB_ON))
+# The MSB's controls on scene 18: 20, TPSDSL 0 (the transparent shadows leave the screens whole, the sprite shadows
+# don't change); 21, NBG1's SDCTL bit off (the transparent and normal shadows leave NBG1 whole); 22, a type without
+# the shadow bit, type 0, whose MSB is a priority bit (Figure 9.1, p. 201): the sprite shadows' sprites at levels 2
+# and 3, whose words have the MSB at 1, are drawn whole.
+SCENES.append(scene(20, 2, msb=dict(MSB_ON, transparent=False), base=18))
+SCENES.append(scene(21, 2, msb=dict(MSB_ON, screens=SHADOW_NBG0 | SHADOW_BACK), base=18))
+SCENES.append(scene(22, 0, msb={"screens": SHADOW_ALL, "transparent": True, "sprite": False, "levels_from": 2,
+	"transparent_sprites": False}))
 # The control: scene CONTROL_SCENE's first sprite of level CONTROL_LEVEL drawn one level higher (its priority bits
 # + 1), over the plane it was under.
 CONTROL_SCENE, CONTROL_SPRITE = 3, 0
-MAX_SPRITES = 12
+MAX_SPRITES = 16
 
 
 def table(name, kind, values, per_line=12, fmt="0x%08X"):
@@ -104,14 +144,17 @@ def main():
 
 #include <stdint.h>
 """]
-	defs = [("COUNT", len(SCENES)), ("CONTROL_SCENE", CONTROL_SCENE), ("CONTROL_SPRITE", CONTROL_SPRITE),
+	defs = [("COUNT", len(SCENES)), ("SHADOW_NBG0", SHADOW_NBG0), ("SHADOW_NBG1", SHADOW_NBG1),
+		("SHADOW_BACK", SHADOW_BACK), ("KIND_NORMAL_SHADOW", NORMAL_SHADOW), ("KIND_SPRITE_SHADOW", SPRITE_SHADOW),
+		("KIND_TRANSPARENT_SHADOW", TRANSPARENT_SHADOW), ("CONTROL_SCENE", CONTROL_SCENE), ("CONTROL_SPRITE", CONTROL_SPRITE),
 		("TV_WIDTH", 320), ("TV_HEIGHT", 224), ("BACK_R", 4), ("BACK_G", 6), ("BACK_B", 10), ("BACK_VRAM", 0x7FFFE),
 		("CHAR_W", CHAR_W), ("CHAR_H", CHAR_H), ("SPRITE_CRAM", SPRITE_CRAM), ("MAX_SPRITES", MAX_SPRITES)]
 	for n, s in enumerate(SCENES):
 		p = "S%d_" % n
 		defs += [(p + "TYPE", s["type"]), (p + "HIRES", int(s["hires"])), (p + "RGB", int(s["rgb"])),
 			(p + "CRAM_MODE", s["cram_mode"]), (p + "LEVELS", s["levels"]), (p + "RATIOS", s["ratios"]),
-			(p + "SPRITES", len(s["sprites"])), (p + "SHADOW", int(any(sp["shadow"] for sp in s["sprites"])))]
+			(p + "SPRITES", len(s["sprites"])), (p + "SHADOWS", s["shadows"]), (p + "TRANSPARENT", s["transparent"]),
+			(p + "MSB", s["msb"]), (p + "BASE", s["base"])]
 		for i in range(4):
 			defs.append((p + "NUMBER%d" % i, s["numbers"][i] if i < len(s["numbers"]) else 0))
 		# The planes, in the planes test's keys (planes_rules.planes): NBG0 and NBG1, 16 colours, 8x8 tiles, maps

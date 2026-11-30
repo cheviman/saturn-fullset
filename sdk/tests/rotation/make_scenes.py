@@ -3,10 +3,11 @@
 #               with two palettes, 16x16 tiles of 256 colours), their cell tables, a bit map's pattern, and each
 #               scene's screens, rotation parameter mode, maps, screen-over processes and views or floors. Every
 #               tile is one colour code, so a dot's colour says which tile is under it. Run it after a change here;
-#               scenes.h is checked in.
-# Version:      0.1.0
+#               scenes.h is checked in. #309: tile sets 3 and 4, tile sets 0's and 1's tiles with 32-bit palettes
+#               for colour RAM mode 2, and the scenes that draw them in that mode.
+# Version:      0.1.1
 # Created:      24-11-2026
-# Modified:     24-11-2026
+# Modified:     29-11-2026
 # Author:       Sebastian Toyos
 
 import os
@@ -59,6 +60,16 @@ def dim(i, salt):
 
 
 pal2 = [dim(i, 2) for i in range(16)] + [dim(i, 9) for i in range(16)]
+# Tile sets 3 and 4 (#309): tile sets 0's and 1's tiles with palettes of 32-bit colours for colour RAM mode 2, 8 bits
+# a channel (ST-058-R2 Figure 3.9: red bits 7-0, green 15-8, blue 23-16), every channel's three low bits varying.
+
+
+def rgb888(i, salt):
+	return (((i * 29 + salt * 7) % 254) + 1) | ((((i * 53 + salt * 3) % 254) + 1) << 8) | ((((i * 97 + salt) % 254) + 1) << 16)
+
+
+pal3 = [rgb888(i, 3) for i in range(16)] + [rgb888(i, 11) for i in range(16)]
+pal4 = [rgb888(i, 7) for i in range(256)]
 pal_lines = [((i * 3) % 16) | (((i * 7) % 16) << 5) | (((i * 13) % 16) << 10) for i in range(128)]
 # Where the line colours' palette goes in colour RAM (past both tile sets' palettes of a 16-colour plane), and the
 # line colour screen's one table entry (bits 10-7 of the colour RAM address, the coefficient giving 6-0).
@@ -149,6 +160,16 @@ SCENES = [
 	{"R0": {"TILESET": 2, "MODE": MODE_A, "PRIORITY": 3}, "A": image("plain", 64, 64, 2, 5),
 		"VA": floor(yaw=10, height=30.0, horizon=70, focal=180, centre=160, x=200.0, y=300.0),
 		"LINES": {"STEP": 5}},
+	# 12 (#309): scene 8 in colour RAM mode 2, tile set 3 on both screens.
+	{"R0": {"TILESET": 3, "MODE": MODE_A, "PRIORITY": 4}, "A": image("holes", 64, 64, 1, 3), "VA": view(az=45),
+		"R1": {"TILESET": 3, "PRIORITY": 2}, "B": image("plain", 64, 64, 2, 5),
+		"VB": view(az=-30, k=(1.5, 1.5), m=(11.0, 0.0)), "CRAM_MODE": 2},
+	# 13 (#309): scene 9 in colour RAM mode 2: the bit map of 256 colours with tile set 4's palette.
+	{"R0": {"TILESET": 4, "MODE": MODE_A, "PRIORITY": 3, "BITMAP": 1}, "A": image("plain", 0, 0, 0, 0),
+		"VA": view(az=-35, k=(1.5, 1.5), m=(5.0, 3.0)), "CRAM_MODE": 2},
+	# 14 (#309): scene 1 in colour RAM mode 2: 16x16 tiles of 256 colours, tile set 4.
+	{"R0": {"TILESET": 4, "MODE": MODE_A, "PRIORITY": 5}, "A": image("big", 32, 32, 2, 5),
+		"VA": view(az=-75, k=(0.5, 0.5), c=(80, 60, 0), m=(37.5, -20.25)), "CRAM_MODE": 2},
 ]
 # The #131 controls: scene 10 without RAXSTRE, scene 11 without RAKLCE.
 CONTROL_REREAD_SCENE = 10
@@ -190,13 +211,16 @@ def main():
 		("CONTROL_LINES_SCENE", CONTROL_LINES_SCENE), ("LINE_CRAM", LINE_CRAM), ("LINE_TABLE_VRAM", LINE_TABLE_VRAM),
 		("TILES2_COUNT", TILES0), ("PAL2_COUNT", 2), ("LINE_COLOURS", len(pal_lines)), ("BACK_R", 4), ("BACK_G", 6), ("BACK_B", 10),
 		("BACK_VRAM", 0x7FFFE), ("TILES0_COUNT", TILES0), ("TILES1_COUNT", TILES1), ("PAL0_COUNT", 2),
-		("PAL1_COUNT", 1), ("CELLS_COUNT", len(CELLS_ORDER))]
+		("PAL1_COUNT", 1), ("PAL3_COUNT", 2), ("PAL4_COUNT", 1), ("TILES3_COUNT", TILES0), ("TILES4_COUNT", TILES1),
+		("CELLS_COUNT", len(CELLS_ORDER))]
 	defs += [("BITMAP_" + k, v) for k, v in BITMAP.items()]
 	for i, name in enumerate(CELLS_ORDER):
 		defs.append(("CELLS%d_LEN" % i, len(cells[name])))
 	for n, s in enumerate(SCENES):
 		pre = "S%d_" % n
 		r0 = s["R0"]
+		# #309: the colour RAM mode (RAMCTL CRMD, ST-058-R2 p. 45), 1 unless the scene names one.
+		defs.append((pre + "CRAM_MODE", s.get("CRAM_MODE", 1)))
 		defs += [(pre + "R0_TILESET", r0["TILESET"]), (pre + "R0_MODE", r0["MODE"]), (pre + "R0_PRIORITY", r0["PRIORITY"]),
 			(pre + "R0_BITMAP", r0.get("BITMAP", 0))]
 		r1 = s.get("R1")
@@ -229,6 +253,8 @@ def main():
 	out.append(table("pal1", "uint16_t", pal1, 16))
 	out.append(table("pal2", "uint16_t", pal2, 16))
 	out.append(table("pal_lines", "uint16_t", pal_lines, 16))
+	out.append(table("pal3", "uint32_t", pal3))
+	out.append(table("pal4", "uint32_t", pal4))
 	for i, name in enumerate(CELLS_ORDER):
 		out.append("// %s" % name)
 		out.append(table("cells%d" % i, "uint32_t", cells[name]))
