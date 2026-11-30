@@ -18,8 +18,8 @@
  *    libsgl's copy of the VDP2 registers to Janus's shadow at the V-blank-in, which would cover dbgio's. The
  *    lists are done by then, so what the test measures is as in 0.1.0; what the screen writes (the font at
  *    VDP2 VRAM 0x7C000, the page at 0x7E000, color RAM's palette 127) is what sgl_events.py sets aside when it
- *    compares the control's dumps with s2's. s9 stops in its address error before the screen: the console shows
- *    Janus's exception screen there, as the native does.
+ *    compares the control's dumps with s2's. s9 stops in its address error before the screen: the native shows
+ *    Janus's exception screen there; the console showed only its green back colour (30-11-2026, //? #348).
  *
  *    Written from event.md's description of #306's probe, not from that probe (the spec side's, which this side
  *    doesn't read): before slInitSystem every byte of EventBuf and WorkBuf, the five list variables and every
