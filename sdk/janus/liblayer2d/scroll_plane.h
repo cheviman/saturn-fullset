@@ -5,9 +5,9 @@
  *                  pattern names built, their banks and cycle patterns worked out (plane_banks, #123), and
  *                  scrolled each frame; a map larger than the plane is streamed into it as it scrolls. What a
  *                  screen can't take stops with an assert naming the screen and what it lacks.
- *    Version:      0.1.2
+ *    Version:      0.1.3
  *    Created:      23-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2); each names its page, table or figure. Two
@@ -184,7 +184,8 @@ typedef struct plane_layer_config {
 	// plane_banks_screens_t.reserved, which the plan goes around (#179), with the line scroll tables under
 	// them in lines_bank. Planes that fit in no bank beside them stop plane_layer_set with
 	// plane_banks_set's assert. A bit map takes a bank with bytes kept when its own bytes stop short of them
-	// (#214).
+	// (#214). While dbgio is started with its default parameters (#345), its 4000H bytes of VRAM-B1 are kept
+	// whatever is here, and its reads are planned with the planes'.
 	uint32_t reserved[PLANE_BANKS_BANKS];
 	// The banks the CPU reads or writes during the display (plane_banks_screens_t.cpu_banks).
 	uint8_t cpu_banks;
@@ -251,7 +252,8 @@ typedef struct plane_lines {
 // palettes into VRAM and colour RAM (the CPU writes them now), and puts in Janus's VDP2 register shadow their
 // formats, maps, pattern name control, colour RAM offsets, priorities, scroll (0, 0), the display of NBG0 to
 // NBG3 (screens not among planes are turned off) and the cycle patterns; the registers reach the VDP2 at the
-// next vdp2_sync. The TV mode is set before. A plane a screen can't take stops with an assert naming it. The
+// next vdp2_sync. While dbgio is started with its default parameters NBG3 is dbgio's (#345): it stays as dbgio
+// has it, and a plane on it stops with an assert. The TV mode is set before. A plane a screen can't take stops with an assert naming it. The
 // layer keeps pointers to the planes and their maps: they stay where they are while it scrolls them.
 extern void plane_layer_set(plane_layer_t *layer, const plane_t *planes, uint8_t count,
     const plane_layer_config_t *config);

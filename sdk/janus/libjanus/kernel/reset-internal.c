@@ -46,6 +46,18 @@ __reset(void)
 
     vdp2_scrn_display_set(VDP2_SCRN_DISP_NONE);
 
+    // With every screen off, no cycle pattern is kept. Both callers, the assert's and the exception's, start
+    // dbgio next. It turns NBG3 on and adds that screen's two reads to VRAM-B1 only (dbgio/devices/vdp2.c).
+    // The patterns a program's planes had set stayed, because only __vdp_init cleared them, at the program's
+    // start. The VDP2 ignores the reads of a screen that is off (ST-058-R2 p. 49), but with NBG3 back on it
+    // makes the ones the planes gave NBG3. If its pattern names were in A1, they were read from A1 and B1, and
+    // p. 33 and Figure 3.3 allow one of those two banks (#344, measured on planes_control_zoom_past's
+    // registers).
+    //? Whether the console lost the assert's text. It wasn't measured, and the native doesn't have the rule
+    //? (#342).
+    //ok, 29-11-2026
+    vdp2_vram_cycp_clear();
+
     vdp2_sprite_priority_set(0, 0);
     vdp2_sprite_priority_set(1, 0);
     vdp2_sprite_priority_set(2, 0);

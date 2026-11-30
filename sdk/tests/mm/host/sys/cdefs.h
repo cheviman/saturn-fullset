@@ -3,9 +3,9 @@
  *    Description:  The few of Janus's sys/cdefs.h macros that arena.c, memb.c and their headers use, for
  *                  building them on the PC (mm_test, and smpc_test for the SMPC parser): Janus's own
  *                  cdefs.h is written for GCC on the SH-2, and MSVC knows none of its attributes.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      19-11-2026
- *    Modified:     20-11-2026
+ *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -60,6 +60,10 @@
 #ifndef __noreturn
 #define __noreturn	__attribute__((__noreturn__))
 #endif
+// dbgio/dbgio.h's dbgio_printf, which plane_banks_test never calls (#345). macOS has its own.
+#ifndef __printflike
+#define __printflike(fmt, args)	__attribute__((__format__(__printf__, fmt, args)))
+#endif
 // Janus writes it after the declarator (memb.c's _block_index_wrap), where glibc's form, which starts
 // with __inline, is a syntax error. glibc's C headers use it only in their _FORTIFY_SOURCE wrappers,
 // which the test's CMakeLists.txt turns off.
@@ -71,6 +75,7 @@
 #define __may_alias
 #define __unused
 #define __noreturn
+#define __printflike(fmt, args)
 // Inlining is a hint the host compiler may take or not.
 #define __always_inline
 #endif

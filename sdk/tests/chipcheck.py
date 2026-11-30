@@ -2,8 +2,9 @@
 # Description:  What the tests that read the chips through the emulator's --dump share (#119's layer2d, #109's
 #               mic3d, and #85 and #86 after them): the scene.h reader, the PNG writer, the frame check's run, the
 #               masked memory compare, the walk of a VDP1 command list in VDP1 VRAM and the text Janus's
-#               dbgio leaves on the VDP2 (an assert's message, #120), and #309's frame check at 8 bits a channel.
-# Version:      0.4.1
+#               dbgio leaves on the VDP2 (an assert's message, #120), #309's frame check at 8 bits a channel, and
+#               #344's check that the VDP2 makes dbgio's reads and no other.
+# Version:      0.5.0
 # Created:      21-11-2026
 # Modified:     29-11-2026
 # Author:       Sebastian Toyos
@@ -283,3 +284,61 @@ def dbgio_text(vdp2_vram):
 			chars.append(chr(code) if 0x20 <= code < 0x7F else " ")
 		lines.append("".join(chars).rstrip())
 	return lines
+
+
+# VDP2 User's Manual (ST-058-R2): the cycle pattern registers, CYCA0L at 180010H and on, two words a bank (p. 39),
+# and BGON (pp. 48-49), where N0ON to N3ON are bits 0-3, R0ON bit 4 and R1ON bit 5.
+VDP2_CYC = 0x10
+VDP2_CYC_BANK_BYTES = 4
+VDP2_BGON = 0x20
+BGON_SCREENS = 0x003F
+BGON_N3ON = 0x0008
+# dbgio's default parameters (kernel/dbgio/devices/vdp2.c): NBG3 in 16 colours, with its characters (256 of 32
+# bytes) and its page of 64x64 one-word pattern names (Table 4.4, p. 64) in VRAM-B1.
+DBGIO_NBG = 3
+DBGIO_BANK = 3
+DBGIO_CHARS_SIZE = 0x2000
+DBGIO_PAGE_SIZE = 0x2000
+# The start of check_dbgio_reads' line, which dbgio_reads_failed looks for.
+DBGIO_READS = "dbgio's VDP2 reads"
+
+
+def check_dbgio_reads(regs):
+	"""#344: with dbgio alone on the screen, as an assert leaves it, the VDP2 displays NBG3 only and its cycle
+	patterns hold that screen's reads and no other: plane_banks.py's rules on that one screen. A read the program's
+	planes left is a fault, so NBG3's pattern names come from VRAM-B1 and no other bank (ST-058-R2 p. 33 allows one
+	of A1 and B1). The VDP2 ignores the reads of a screen that is off (p. 49's note), so the ones that reach the
+	display are NBG3's; the others are a fault here too, as they are in plane_banks.py. Prints an ok or FAIL line
+	and returns the FAIL lines."""
+	layer2d = os.path.join(os.path.dirname(os.path.abspath(__file__)), "layer2d")
+	if layer2d not in sys.path:
+		sys.path.append(layer2d)
+	import plane_banks
+	nbg = [plane_banks.OFF] * plane_banks.SCREENS
+	nbg[DBGIO_NBG] = plane_banks.screen(colours=16, pn_size=DBGIO_PAGE_SIZE, cg_size=DBGIO_CHARS_SIZE,
+		pn_bank=DBGIO_BANK, cg_bank=DBGIO_BANK)
+	words = []
+	for b in range(plane_banks.BANKS):
+		off = VDP2_CYC + VDP2_CYC_BANK_BYTES * b
+		words.append(int.from_bytes(regs[off:off + VDP2_CYC_BANK_BYTES], "big"))
+	faults = plane_banks.check(plane_banks.screens(nbg), {"slots": plane_banks.slots_of(words),
+		"bank": {("pn", DBGIO_NBG): DBGIO_BANK, ("cg", DBGIO_NBG): DBGIO_BANK}})
+	shown = int.from_bytes(regs[VDP2_BGON:VDP2_BGON + 2], "big") & BGON_SCREENS
+	if shown != BGON_N3ON:
+		faults.append("BGON displays 0x%02X, expected NBG3 only, 0x%02X" % (shown, BGON_N3ON))
+	name = "%s (cycle patterns %s)" % (DBGIO_READS, " ".join("%08X" % w for w in words))
+	if not faults:
+		print("ok   %s" % name)
+		return []
+	line = "FAIL %s: %s" % (name, "; ".join(faults))
+	print(line)
+	return [line]
+
+
+def dbgio_reads_failed(lines):
+	"""Whether check_dbgio_reads' FAIL line is in lines. An assert's control expects FAIL lines, and this one is
+	never one of them (#344), so the control's verdict asks for it apart."""
+	if not any(DBGIO_READS in line for line in lines):
+		return False
+	print("control: the VDP2 makes reads that are not dbgio's on the assert's screen")
+	return True

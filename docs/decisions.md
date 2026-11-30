@@ -1858,7 +1858,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   cycle patterns break the rule on two discs, with the old layer and the new one:
   - `cc_ratio_swapped`, on purpose;
   - `planes_control_zoom_past`, on its assert's screen, where no plan is being displayed. dbgio adds NBG3's reads
-    in B1 to the plan's cycle patterns, which read NBG3's pattern names from A1. Not fixed here.
+    in B1 to the plan's cycle patterns, which read NBG3's pattern names from A1. Not fixed here: #344 did (its
+    entry is after the debug console's, "An assert's or an exception's screen").
 
   `cc_ratio` 0.1's scene (168ebb2), built with the new layer, stops on the assert that names NBG2, so the scene
   here is 0.2.0 (4aff628), with pattern names in A0 and A1. The frame checks of layer2d, planes, rotation,
@@ -2233,6 +2234,128 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     address 0), so every empty cell pointed at VRAM's character 0 instead of the font's blank glyph. All 17 cases
     of `sdk/tests/dbgio_utf8` failed; they pass now, and the control (`ä` printed where the case says `ã`) fails on
     that one cell.
+- **An assert's or an exception's screen makes dbgio's VDP2 reads and no other** (30-11-2026, #344, found by
+  #341). `__reset()`, which both run before they start dbgio, now clears the four banks' cycle patterns
+  (`vdp2_vram_cycp_clear`), where it already turned every screen off. Only `__vdp_init` cleared them, at the
+  program's start, and dbgio changes just two timings of VRAM-B1 (NBG3's characters in T3, its pattern names in
+  T7; libyaul's comment said T4 and T0). So a program's plan outlived it. The VDP2 ignores the reads of a screen
+  that is off (ST-058-R2 p. 49), but dbgio turns NBG3 on again, and the reads the plan gave NBG3 are made. On
+  `planes_control_zoom_past` they left NBG3's pattern names read from A1 and B1, and p. 33 and Figure 3.3 allow
+  one of those two.
+  - **The clear is in `__reset()` and not in dbgio's start.** Nothing of the program's is displayed after
+    `__reset()`. dbgio's start is also how a running program opens its console, and a clear there would take
+    its planes' reads away in silence.
+  - **dbgio beside a running program's own planes stays as it was** in this change; #345 fixed that case, and its
+    entry is the next one. Started after the
+    planes, it replaces B1's T3 and T7 and can break p. 33. Started before them, the plan replaces its reads.
+    `dbgio.h` says so where the devices are declared, and `sdk/README.md` beside dbgio's VRAM. #345 decides
+    whether its reads are planned with the program's or refused. No disc of the SDK starts dbgio beside scroll
+    planes.
+  - **The check is `chipcheck.py`'s `check_dbgio_reads`**, which gives `plane_banks.py`'s `check` a set with NBG3
+    alone, its data in B1. It writes no rule of its own, and #341's Figure 3.3 rule came with the rebase. It also
+    refuses reads of screens that are off: they break no rule of the manual, but they are not dbgio's. layer2d,
+    planes, sprite_types and modes run it when there is an assert on the screen, and a control that expects the
+    assert still fails on it. `dbgio_utf8` runs it on both its discs.
+  - //? Whether the console lost the assert's text. Its photos are of a running disc that reads pattern names
+    from all four banks (#169), not of this screen. The native doesn't have the rule (#342), and its frames are
+    the same with the fix and without it.
+
+  Measured on Windows, with Janus as it was at efa86c6 and with the fix, built in one folder, with this change's
+  tests and one `saturn_headless` (built at 8a57587; `emu/` is the same at efa86c6). The scripts ran the nine
+  assert controls of layer2d, planes, sprite_types and modes, and `dbgio_utf8`'s two discs:
+  - **Without the fix, five of the 11 fail the check**, and all five assert after their planes are set.
+    `planes_control_zoom_past` has 00144445 37FFFFFF FFFFFFFF FFF7FFF3, and it is the only one that breaks Figure
+    3.3. `layer2d_overflow`, `sprite_types_control_none_fits`, `modes_control_rgb` and `modes_control_exclusive`
+    have only reads of NBG0 and NBG1, which are off, beside dbgio's.
+  - **With it, all 11 pass**, with FFFFFFFF FFFFFFFF FFFFFFFF FFF7FFF3. Those five change in the cycle pattern
+    registers only. The other six, the check's controls, leave every dump and the frame the same byte for byte:
+    the asserts that come before any plan (planes' `assert`, `screen_off` and `cram2_2048`, and modes' `pal256`)
+    and `dbgio_utf8`'s two discs.
+  - **The exception's screen**, with a probe that isn't in the repository (an illegal instruction in place of the
+    zoom control's assert), has `zoom_past`'s cycle patterns without the fix and fails. With it, it passes. The
+    only other difference is in the digits of the PC and PR it prints, which move with the code.
+  - **With the fix, the README's other runs of those four tests pass**: planes' 20 scenes, sprite_types' 23,
+    modes' 64, `layer2d.cue`, `layer2d_fill` and the eight controls that don't stop on an assert.
+
+  Not measured: the console, Linux, macOS, htmlsaturn, dbgio beside a program's planes, and the discs of the other
+  samples and tests, which weren't built. `__reset()` is in every Janus program and is one call longer, so code
+  after it moves.
+- **dbgio's reads are planned with the program's planes, and what can't be done stops with an assert that says
+  why** (30-11-2026, #345; pages are ST-058-R2's). dbgio never replaces a read of the program's, and liblayer2d's
+  plans never remove dbgio's. NBG3 and its two reads in VRAM-B1 are dbgio's from its start to its
+  `dbgio_dev_deinit`, with its default parameters. `dbgio_vdp2_default_started()` says so, and liblayer2d asks it.
+  - **Why it is planned and not always refused:** for the cycle, dbgio is one screen more, and the manual has a
+    place for it. At 16 colours NBG3 needs one pattern name and one character read (Tables 3.2 and 3.3). Table
+    3.4 only binds from two character reads, so both fit in hi-res's four timings too. Figure 3.3 (p. 33) only
+    stops it beside pattern names in A1, and the plan can choose another bank. A debug console that can't run
+    beside a game's planes is of little use to it.
+  - **dbgio first:** `plane_banks_screens_t.dbgio`, a reserved read beside #179's reserved bytes. `plane_banks`
+    puts NBG3 in the set with its data fixed in B1, and the search, the check and the refusals are the ones it
+    already had. Its 4000H bytes count as kept, so nothing is counted twice. `plane_layer_set` sets the field,
+    leaves NBG3's BGON bits alone, and keeps dbgio's bytes from the line scroll tables as well. The rotation
+    layer stops with RBG1 (p. 49) or with RBG0's data in B1 (p. 31).
+  - **The field must be whether dbgio is started, both ways, or `plane_banks_set` stops.** If dbgio took an idle
+    pair of NBG3 reads as kept for it, it couldn't tell them from a hidden NBG3 plane of the program's. A program
+    that wants its text later starts dbgio before the planes, with `dbgio_display_set(false)`.
+  - **The planes first:** dbgio takes two of B1's timings with no access, and moves nothing. The CPU's timings are
+    the program's too. It stops if NBG3 is the program's, B1 is RBG0's or RBG1's, another screen takes NBG3 off
+    the display (p. 61, Table 5.2), pattern names are read from A1, or B1 has no two timings free. A screen that
+    is off but has reads is still the program's: the VDP2 ignores them (p. 49), but the program can turn the
+    screen on again with nothing to warn dbgio. RAMCTL's RDBS counts only with RBG0 on (p. 149), because
+    `__reset()` leaves it as it was and an assert's screen must always start.
+  - **The libraries stay apart.** liblayer2d uses libjanus and not the other way round, so dbgio checks its own
+    two reads against the registers and doesn't call `plane_banks`.
+  - **A program that writes the cycle patterns itself** (`vdp2_vram_cycp_set`, or the pointer that
+    `vdp2_vram_cycp_get` gives) can't be stopped when it writes them. Each `dbgio_flush` that has something to
+    write makes the checks again, and stops if the two reads are gone. Nothing checks between two flushes. A
+    libyaul program that sets its own patterns after dbgio starts now stops where its text used to vanish, and
+    #88's examples may have some. They weren't run.
+  - **Alone in a normal mode nothing changes:** characters in T3, pattern names in T7. Elsewhere they take the
+    first two free timings. In hi-res and on the exclusive monitor T7 isn't in the cycle (p. 31), and if the mode
+    changes after dbgio starts, the next flush moves them.
+  - **dbgio never started in hi-res.** 640 and 704 dots gave the console 80 and 88 columns, and `__cons_resize`
+    stops at more than 64. More than 256 lines gave it more than the 32 rows its page buffer has, and a row past
+    them was written past the buffer's end (read in the code, not measured). The console now has no more columns
+    and rows than the page.
+  - **`dbgio_dev_deinit` gives back NBG3 and its two timings.** They stayed before, and a later start couldn't
+    have told them from the program's. A program that closed dbgio to leave its text on the screen loses the
+    text. No disc of the SDK calls it.
+  - **Without asserts** (`LIBJANUS_DEBUG_RELEASE=0`) a dbgio that can't start writes nothing and shows nothing.
+    That build was neither made nor run.
+
+  Measured on Windows, with one `saturn_headless` (the main checkout's of 30-11-2026, 09:26, not one built
+  for this change) and `sdk/` as it was
+  at 4930f3d (c80a1d8 and #344) and with this change:
+  - **`sdk/tests/dbgio_planes`, 13 discs and 15 controls, all pass.** In both orders and in the three modes, the
+    cycle patterns pass `plane_banks.py` with NBG3 in the set, and the frame's dots are the planes' with the text
+    over them. With A0 kept whole, the planes planned alone read their pattern names from A1 (FFFFFFFF 0124655F
+    FFFFFFFF FFFFFFFF). Planned with dbgio they read them from B0 (FFFFFFFF 4556FFFF 012FFFFF 37FFFFFF).
+  - **Pattern names in A1, the issue's control:** dbgio first, `plane_banks_set` stops and names NBG3 as dbgio's
+    text. Planes first, dbgio stops and names VRAM-A1. This is so for a bank the program fixed and for one the
+    plan chose.
+  - **The same test on the old `sdk/`:** nine of the 11 discs run there fail (not `first_in_b1` or
+    `closed_normal`, which weren't run there). With dbgio first and no hi-res (three
+    discs) the text is gone from the frame (1267 dots), and so are its reads. In hi-res (three discs) dbgio stops
+    on `__cons_resize`'s assert. On the exclusive monitor with the planes first, or with no planes, the read in
+    T7 is past T3. `after_in_b1` loses NBG1's character read in T3, and 13232 dots are wrong. `after_normal` and
+    `again_normal` are the controls that keep the rules: they pass with the old `sdk/` too. Five of the 15
+    controls were run there, and none of them stops on an assert. `after_a1` reads pattern names from A1 and B1
+    (124655FF 0FFFFFFF FFFFFFFF FFF7FFF3).
+  - **`plane_banks_test` passes:** 10372 plans, 31543 refusals, 0 wrong. The 52 sets with dbgio read from the
+    manual (32 with a plan, 20 refused) have 0 wrong. A layer that leaves dbgio's screen out of the plan fails
+    the test, with 2365 wrong answers.
+  - **83 discs before and after, at frame 1300:** every VDP2 register is the same, so every cycle pattern is, and
+    so is colour RAM. They are all the discs of layer2d, planes, rotation, `cc_ratio` and `dbgio_utf8`; scenes
+    0, 1 and 10 to 19 of modes and its three controls; scene 0 of sprite_types and its two; and `hello`, `timing`,
+    `palette`, `tiles`, `mic3d_dual`, `mic3d_dual_stale`, `fx_0` and `gradation_0`. The frame and VDP2 VRAM are the same on 79. The other four are
+    planes' asserts, and only the digits of the line number they print changed. VDP1 VRAM changes on 25, where
+    table 0 has two addresses the heap left (#356).
+  - **#344's checks pass:** the nine assert controls and `dbgio_utf8`'s two discs, all with FFFFFFFF FFFFFFFF
+    FFFFFFFF FFF7FFF3.
+
+  Not measured: the console, Linux, macOS, htmlsaturn, the discs of the other samples and tests, and a build
+  without asserts. //? What the console shows with dbgio beside planes. The native doesn't have p. 33's rule
+  (#342), so the rule is checked in the registers. dbgio's colours in colour RAM still aren't kept (#355).
 - **A game's font is a sheet of 8x8 or 8x16 glyphs and a UTF-8 file of its characters** (25-11-2026, #38).
   `satasset font <sheet.png> <chars.txt>` cuts the sheet as sprite4 cuts one (#129): left to right, top to bottom,
   4 bits a dot, the left dot in the high nibble, one bank of 15 colours and the transparent code for the whole font.

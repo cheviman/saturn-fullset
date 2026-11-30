@@ -5,9 +5,9 @@
 #               words) against those rules. The reference liblayer2d's plane_banks.c is judged by: written
 #               from ST-058-R2 alone, never from the layer's code. Run as a script it checks the layer's
 #               plans (plane_banks_test's output) or prints a plan for one set of screens.
-# Version:      0.5.0
+# Version:      0.6.0
 # Created:      23-11-2026
-# Modified:     29-11-2026
+# Modified:     30-11-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -103,16 +103,38 @@ def screen(on=True, bitmap=False, colours=16, reduction=1, vcs=False, pn_size=0,
 
 OFF = screen(on=False)
 
+# dbgio on the VDP2 with its default parameters (Janus's dbgio/dbgio.h, #345): NBG3 in 16 colours, its page and
+# its characters in the last 4000H bytes of VRAM-B1.
+DBGIO_NBG = 3
+DBGIO_BANK = 3
+DBGIO_BYTES = 0x4000
 
-def screens(nbg, hires=False, vcs_size=0, vcs_bank=None, cpu_banks=(), reserved=None):
+
+def screens(nbg, hires=False, vcs_size=0, vcs_bank=None, cpu_banks=(), reserved=None, dbgio=False):
 	"""A set of four screens (OFF where a screen is not displayed), the mode, the vertical cell scroll
-	tables' size and bank, the banks the CPU reads or writes during the display, and the bytes at each
-	bank's end the program keeps for itself (#179), none when not given."""
+	tables' size and bank, the banks the CPU reads or writes during the display, the bytes at each
+	bank's end the program keeps for itself (#179), none when not given, and whether dbgio is started
+	beside the screens (#345)."""
 	assert len(nbg) == SCREENS
 	reserved = tuple(reserved) if reserved is not None else (0,) * BANKS
 	assert len(reserved) == BANKS
 	return {"nbg": list(nbg), "hires": hires, "vcs_size": vcs_size, "vcs_bank": vcs_bank,
-		"cpu_banks": set(cpu_banks), "reserved": reserved}
+		"cpu_banks": set(cpu_banks), "reserved": reserved, "dbgio": dbgio}
+
+
+def displayed(sc):
+	"""The set as the VDP2 displays it: with dbgio, NBG3 is its screen, and all the rules hold for it as for
+	any other. Its data is in its own bytes of VRAM-B1, which are kept, so it takes none of the room the
+	bank has left. None when the program wants NBG3 as well."""
+	if not sc["dbgio"]:
+		return sc
+	if sc["nbg"][DBGIO_NBG]["on"]:
+		return None
+	nbg = list(sc["nbg"])
+	nbg[DBGIO_NBG] = screen(pn_bank=DBGIO_BANK, cg_bank=DBGIO_BANK)
+	reserved = list(sc["reserved"])
+	reserved[DBGIO_BANK] = max(reserved[DBGIO_BANK], DBGIO_BYTES)
+	return dict(sc, nbg=nbg, reserved=tuple(reserved), dbgio=False)
 
 
 def room(sc, b):
@@ -217,6 +239,9 @@ def pattern_name_bank_faults(sc, plan):
 
 def check(sc, plan):
 	"""Every rule the plan breaks, as text; an empty list is a plan the VDP2 can display."""
+	sc = displayed(sc)
+	if sc is None:
+		return ["NBG3 is a screen of the program's and dbgio's (#345)"]
 	out = [what for _, _, what in screen_faults(sc)]
 	if out:
 		return out
@@ -494,7 +519,8 @@ def plan_for(sc):
 	two banks are chosen first, and the data placed with the pattern names there, for each choice; of the
 	choices' plans, the one whose pieces, in the order they are placed, are in the first banks. The layer's
 	search stops at that one too, and planes_rules.py places the planes by it."""
-	if screen_faults(sc):
+	sc = displayed(sc)
+	if sc is None or screen_faults(sc):
 		return None
 	best = None
 	for homes in PN_HOMES:
@@ -515,7 +541,10 @@ def refusal(sc):
 	be fed (lack "space" when no placement of their data fits, "reads" when none has timings the reads may
 	take, for want of them or because Figure 3.3 has no more banks for pattern names); else the
 	first CPU bank that, asked with the ones before it, leaves no plan (who the bank, lack "cpu"). None when
-	the screens can be fed."""
+	the screens can be fed. Before all that, the program's NBG3 beside dbgio's: lack "dbgio" (#345)."""
+	sc = displayed(sc)
+	if sc is None:
+		return DBGIO_NBG, "dbgio"
 	faults = screen_faults(sc)
 	if faults:
 		return faults[0][0], faults[0][1]
@@ -540,7 +569,7 @@ def ranges(sc):
 	hires = sc["hires"]
 	nt = timings(hires)
 	lines = []
-	for n, s in enumerate(sc["nbg"]):
+	for n, s in enumerate((displayed(sc) or sc)["nbg"]):
 		if not s["on"]:
 			continue
 		pn, cg, cg1, limited = needs(s)
@@ -586,7 +615,7 @@ PN_SIZE = 0x4000
 CELLS = 512
 # What a program keeps (#179): Janus's dbgio the last 4000H of B1 (its characters from 7C000H, its page from
 # 7E000H: kernel/dbgio/devices/vdp2.c), and a back screen table one word, here B1's last (7FFFEH).
-DBGIO_KEPT = (0, 0, 0, 0x4000)
+DBGIO_KEPT = (0, 0, 0, DBGIO_BYTES)
 BACK_KEPT = 2
 # Half of every bank kept (#214): what a 512x256 bit map at 16 colours leaves of its bank (10000H), so each
 # bit map fits only beside the bytes kept, which a bit map counted as whole banks never did.
@@ -759,6 +788,71 @@ def extra_cases():
 		reserved=(0, DBGIO_KEPT[3], DBGIO_KEPT[3], DBGIO_KEPT[3]))
 
 
+# dbgio beside a program's screens (#345), each set with what must be named, read from the pages cited and not
+# from any search: None for a set that can be fed beside dbgio's NBG3.
+def dbgio_cases():
+	page = lambda **kw: screen(pn_size=PN_SIZE, cg_size=CELLS * CELL_BYTES[kw.get("colours", 16)], **kw)
+	with_dbgio = lambda nbg, **kw: screens(nbg, dbgio=True, **kw)
+	for hires in (False, True):
+		# dbgio alone, with nothing kept and with more kept than its bytes, up to the whole bank.
+		for kept in (0, DBGIO_BYTES, BANK_SIZE):
+			yield with_dbgio([OFF, OFF, OFF, OFF], hires=hires, reserved=(0, 0, 0, kept)), None
+		yield with_dbgio([page(), page(colours=256), page(), OFF], hires=hires), None
+		# The program's NBG3, whatever else is asked.
+		yield with_dbgio([OFF, OFF, OFF, page()], hires=hires), (DBGIO_NBG, "dbgio")
+		yield with_dbgio([page(bitmap=True, vcs=True), OFF, OFF, page()], hires=hires), (DBGIO_NBG, "dbgio")
+		# Figure 3.3 (p. 33): dbgio's pattern names are in B1, so the program's go anywhere but A1.
+		for bank in range(BANKS):
+			yield (with_dbgio([page(pn_bank=bank), OFF, OFF, OFF], hires=hires),
+				(DBGIO_NBG, "reads") if bank == 1 else None)
+		# Characters and bit maps go in A1 all the same.
+		yield with_dbgio([page(cg_bank=1), OFF, OFF, OFF], hires=hires), None
+		yield with_dbgio([screen(bitmap=True, cg_size=BANK_SIZE, cg_bank=1), OFF, OFF, OFF], hires=hires), None
+		# A0 kept whole: without dbgio the plan takes A1 for the pattern names.
+		yield with_dbgio([page(), page(), OFF, OFF], hires=hires, reserved=(BANK_SIZE, 0, 0, 0)), None
+		# Only A1 and B1 hold anything. B1 takes the names, or with no room there they can't be read.
+		yield with_dbgio([page(), OFF, OFF, OFF], hires=hires, reserved=(BANK_SIZE, 0, BANK_SIZE, 0)), None
+		yield with_dbgio([page(), OFF, OFF, OFF], hires=hires, reserved=(BANK_SIZE, 0, BANK_SIZE, BANK_SIZE)), \
+			(DBGIO_NBG, "reads")
+		# p. 61: 2048 and 32,768 colours on NBG1 take NBG3 off, and on NBG0 NBG2 only. NBG0's is a bit map, of
+		# two banks: in hi-res Table 3.4 has three timings for a cell screen, and these colours read four.
+		for colours in (2048, 32768):
+			yield with_dbgio([OFF, page(colours=colours), OFF, OFF], hires=hires), (DBGIO_NBG, "display")
+			yield with_dbgio([screen(bitmap=True, colours=colours, cg_size=2 * BANK_SIZE), OFF, OFF, OFF],
+				hires=hires), None
+		# Table 5.2 (p. 130): NBG1 up to 1/4 at 16 colours or up to 1/2 at 256 takes NBG3 off, not up to 1/2 at 16.
+		yield with_dbgio([OFF, page(reduction=4), OFF, OFF], hires=hires), (DBGIO_NBG, "display")
+		yield with_dbgio([OFF, page(colours=256, reduction=2), OFF, OFF], hires=hires), (DBGIO_NBG, "display")
+		yield with_dbgio([OFF, page(reduction=2), OFF, OFF], hires=hires), None
+	# p. 61: 16,770,000 colours on NBG0 take NBG1 to NBG3 off.
+	yield with_dbgio([page(colours=16770000), OFF, OFF, OFF]), (DBGIO_NBG, "display")
+	# p. 31: four timings in hi-res. dbgio's two reads leave two in B1: one screen at 16 colours takes them and
+	# two can't. In a normal mode they can.
+	in_b1 = page(pn_bank=DBGIO_BANK, cg_bank=DBGIO_BANK)
+	yield with_dbgio([in_b1, OFF, OFF, OFF], hires=True), None
+	yield with_dbgio([in_b1, OFF, in_b1, OFF], hires=True), (DBGIO_NBG, "reads")
+	yield with_dbgio([in_b1, OFF, in_b1, OFF]), None
+	# The CPU in B1 needs one timing more (p. 35): with dbgio and a screen hi-res has none left.
+	yield with_dbgio([OFF, OFF, OFF, OFF], hires=True, cpu_banks=(DBGIO_BANK,)), None
+	yield with_dbgio([in_b1, OFF, OFF, OFF], hires=True, cpu_banks=(DBGIO_BANK,)), (DBGIO_BANK, "cpu")
+	# Data that fills what dbgio leaves of B1 to the byte, with nothing kept by the program, and one byte more.
+	left = BANK_SIZE - DBGIO_BYTES
+	yield with_dbgio([screen(pn_size=PN_SIZE, cg_size=left, cg_bank=DBGIO_BANK), OFF, OFF, OFF]), None
+	yield with_dbgio([screen(pn_size=PN_SIZE, cg_size=left + 1, cg_bank=DBGIO_BANK), OFF, OFF, OFF]), (0, "space")
+
+
+# One combination in DBGIO_STEP of the ones with NBG3 off, with dbgio started: with NBG3 on, they are all one
+# refusal, which dbgio_cases has. Counted with this step (1,079 sets), the sample holds every option of the
+# other three screens in both modes (41 or 36, 36 and 3), and 280 sets have no fault of a setting or the display.
+DBGIO_STEP = 11
+
+
+def dbgio_combinations():
+	free = (sc for sc in combinations() if not sc["nbg"][DBGIO_NBG]["on"])
+	for sc in itertools.islice(free, 0, None, DBGIO_STEP):
+		yield dict(sc, dbgio=True)
+
+
 # One combination in KEPT_STEP with dbgio's bytes kept: the whole list again would double the test's time for
 # sets whose data is mostly far from B1's end. Counted with this step, the sample holds every option of every
 # screen in both modes (77, 72, 6 and 6 of them, as the whole list does).
@@ -771,15 +865,16 @@ def kept_cases():
 
 
 def all_cases():
-	return itertools.chain(combinations(), extra_cases(), (sc for sc, _ in figure_3_3_cases()), kept_cases())
+	return itertools.chain(combinations(), extra_cases(), (sc for sc, _ in figure_3_3_cases()),
+		(sc for sc, _ in dbgio_cases()), dbgio_combinations(), kept_cases())
 
 
 # One line a set of screens, as plane_banks_test reads it: <hires>, then per screen <on> <bitmap> <colours>
 # <reduction> <vcs> <pn_size> <cg_size> <pn_bank> <cg_bank> (sizes in hex, a bank 0-3 or "-" for the plan's
-# choice), then <vcs_size> <vcs_bank> <cpu banks, a mask in hex> and the bytes kept at the end of A0, A1, B0
-# and B1 (hex). The test writes the line back with its answer after it:
+# choice), then <vcs_size> <vcs_bank> <cpu banks, a mask in hex> <dbgio> and the bytes kept at the end of A0,
+# A1, B0 and B1 (hex). The test writes the line back with its answer after it:
 #   plan <pn bank> <cg bank> (x4, "-" for none) <vcs bank|-> <A0> <A1> <B0> <B1>   (the words in hex, T0 first)
-#   refused <screen or bank> <setting|display|space|reads|cpu>
+#   refused <screen or bank> <setting|display|space|reads|cpu|dbgio>
 #   control <the same as a plan>: a plan of the layer's with one read moved where the rules forbid it, which
 #   the layer's own check refused and the rules must refuse too.
 #   names <the same as a plan>: a plan of the layer's with one screen's pattern names moved where only Figure
@@ -789,7 +884,8 @@ def all_cases():
 #   kept <the same as a plan>: the same with one byte more kept, the data's last: the layer's check refused
 #   it, and the rules must refuse it and pass the plan with nothing kept (#179).
 FIELDS_SCREEN = 9
-FIELDS = 1 + SCREENS * FIELDS_SCREEN + 3 + BANKS
+FIELDS_TAIL = 4
+FIELDS = 1 + SCREENS * FIELDS_SCREEN + FIELDS_TAIL + BANKS
 
 # plane_banks_test's argument that makes an assert it doesn't expect fire, and the code it must end with
 # then (plane_banks_test.c's ASSERT_CONTROL and EXIT_ASSERT, #190).
@@ -807,7 +903,8 @@ def encode(sc):
 		fields += [str(int(s["on"])), str(int(s["bitmap"])), str(s["colours"]), str(s["reduction"]),
 			str(int(s["vcs"])), "%X" % s["pn_size"], "%X" % s["cg_size"], _bank_field(s["pn_bank"]),
 			_bank_field(s["cg_bank"])]
-	fields += ["%X" % sc["vcs_size"], _bank_field(sc["vcs_bank"]), "%X" % sum(1 << b for b in sc["cpu_banks"])]
+	fields += ["%X" % sc["vcs_size"], _bank_field(sc["vcs_bank"]), "%X" % sum(1 << b for b in sc["cpu_banks"]),
+		str(int(sc["dbgio"]))]
 	fields += ["%X" % kept for kept in sc["reserved"]]
 	return " ".join(fields)
 
@@ -820,10 +917,11 @@ def decode(fields):
 		nbg.append(screen(on=f[0] == "1", bitmap=f[1] == "1", colours=int(f[2]), reduction=int(f[3]),
 			vcs=f[4] == "1", pn_size=int(f[5], 16), cg_size=int(f[6], 16), pn_bank=bank(f[7]),
 			cg_bank=bank(f[8])))
-	tail = fields[FIELDS - BANKS - 3:FIELDS]
+	tail = fields[FIELDS - BANKS - FIELDS_TAIL:FIELDS]
 	mask = int(tail[2], 16)
 	sc = screens(nbg, hires=fields[0] == "1", vcs_size=int(tail[0], 16), vcs_bank=bank(tail[1]),
-		cpu_banks=[b for b in range(BANKS) if mask & (1 << b)], reserved=[int(f, 16) for f in tail[3:]])
+		cpu_banks=[b for b in range(BANKS) if mask & (1 << b)], dbgio=tail[3] == "1",
+		reserved=[int(f, 16) for f in tail[FIELDS_TAIL:]])
 	return sc, fields[FIELDS:]
 
 
@@ -843,7 +941,7 @@ def main():
 		if len(answers) < len(listed.splitlines()):
 			print("FAIL plane_banks_test answered %d of %d sets" % (len(answers), len(listed.splitlines())))
 			return 1
-		return (check_lines(answers) or figure_3_3(answers) or assert_control(args.run)) or \
+		return (check_lines(answers) or read_cases(answers) or assert_control(args.run)) or \
 			(1 if run.returncode != 0 else 0)
 	if args.list:
 		for sc in all_cases():
@@ -855,16 +953,22 @@ def main():
 	return 2
 
 
-def figure_3_3(answers):
-	"""plane_banks_test's answers to Figure 3.3's sets, and this script's own, against what the page says of
-	each (#341): the two searches agreeing would not show a rule both lack. 0, or 1 with a FAIL line each."""
+def read_cases(answers):
+	"""plane_banks_test's answers to Figure 3.3's sets (#341) and to dbgio's (#345), and this script's own,
+	against what the pages say of each: the two searches agreeing would not show a rule both lack. 0, or 1 with
+	a FAIL line each."""
 	given = {}
 	for line in answers:
 		fields = line.split()
 		if len(fields) > FIELDS and fields[FIELDS] in ("plan", "refused"):
 			given[" ".join(fields[:FIELDS])] = fields[FIELDS:]
+	lists = (("Figure 3.3", figure_3_3_cases), ("dbgio", dbgio_cases))
+	return max([_read_cases(given, name, cases) for name, cases in lists])
+
+
+def _read_cases(given, name, cases):
 	bad = fed = named = 0
-	for sc, want in figure_3_3_cases():
+	for sc, want in cases():
 		answer = given.get(encode(sc), ["nothing"])
 		layer = (int(answer[1]), answer[2]) if answer[0] == "refused" else None if answer[0] == "plan" else answer
 		fed += want is None
@@ -872,8 +976,9 @@ def figure_3_3(answers):
 		for who, says in (("the layer", layer), ("the rules", refusal(sc))):
 			if says != want:
 				bad += 1
-				print("FAIL %s: %s say %s, Figure 3.3 %s" % (encode(sc), who, says or "a plan", want or "a plan"))
-	print("Figure 3.3's sets: %d with a plan, %d refused, %d wrong" % (fed, named, bad))
+				print("FAIL %s: %s say %s, the set read from the manual %s" % (encode(sc), who, says or "a plan",
+					want or "a plan"))
+	print("%s's sets: %d with a plan, %d refused, %d wrong" % (name, fed, named, bad))
 	return 1 if bad or not fed or not named else 0
 
 

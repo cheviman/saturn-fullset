@@ -22,6 +22,11 @@ _async_init(const dbgio_vdp2_t *params)
 {
     _shared_init(params);
 
+    /* Nothing is started when dbgio's reads don't fit (#345) */
+    if (_dev_state == NULL) {
+        return;
+    }
+
     /* Return if we're already initialized */
     if ((_dev_state->state & STATE_INITIALIZED) == STATE_INITIALIZED) {
         return;
@@ -53,6 +58,8 @@ _async_flush(void)
     if ((_dev_state->state & STATE_BUFFER_DIRTY) != STATE_BUFFER_DIRTY) {
         return;
     }
+
+    _reads_check();
 
     _dev_state->state |= STATE_BUFFER_FLUSHING;
 

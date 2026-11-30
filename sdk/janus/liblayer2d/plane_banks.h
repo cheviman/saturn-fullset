@@ -5,9 +5,9 @@
  *                  vertical cell scroll tables, and which timing of each bank reads what, every rule from the
  *                  VDP2 manual (ST-058-R2), cited in plane_banks.c. sdk/tests/layer2d/plane_banks.py is the
  *                  same rules written apart, and judges this file's plans.
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      23-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -37,6 +37,9 @@ __BEGIN_DECLS
 // No bank: in plane_banks_plan_t, a screen that is off, a bit map's pattern names, unused vertical cell
 // scroll tables.
 #define PLANE_BANKS_NONE	0xFE
+
+// NBG3 is dbgio's screen while dbgio is started with its default parameters (dbgio/dbgio.h, #345).
+#define PLANE_BANKS_DBGIO_SCREEN	3
 
 // The character (or bit map) colour counts (CHCTLA/CHCTLB, pp. 59-61).
 typedef enum plane_banks_colours {
@@ -89,10 +92,16 @@ typedef struct plane_banks_screens {
 	// screen table is a word where the program puts it, often a bank's last (7FFFEH in liblayer2d's tests).
 	// A bank kept whole holds nothing.
 	uint32_t reserved[PLANE_BANKS_BANKS];
+	// dbgio is started with its default parameters, so its reads are planned with the screens' (#345). NBG3 is
+	// dbgio's, at 16 colours, with its pattern names and its characters in VRAM-B1. nbg[3] must be off.
+	// reserved[3] is taken as 4000H at least, dbgio's bytes. dbgio_vdp2_default_started() says whether it is
+	// started, and plane_banks_set refuses a set that says otherwise. plane_layer_set fills this in by itself.
+	bool dbgio;
 } plane_banks_screens_t;
 
 typedef struct plane_banks_plan {
 	// The first bank of each screen's pattern names and characters (or bit map), PLANE_BANKS_NONE for none.
+	// With dbgio, NBG3's are VRAM-B1 (#345).
 	uint8_t pn_bank[PLANE_BANKS_SCREENS];
 	uint8_t cg_bank[PLANE_BANKS_SCREENS];
 	uint8_t vcs_bank;
@@ -116,12 +125,17 @@ typedef enum plane_banks_lack {
 	// holds them, but Figure 3.3 gives their reads none of its timings, free or not.
 	PLANE_BANKS_LACK_READS,
 	// The screens are fed, but this CPU bank has no timing left for the CPU.
-	PLANE_BANKS_LACK_CPU
+	PLANE_BANKS_LACK_CPU,
+	// The set and dbgio don't agree on NBG3 (#345): it is asked for and it is dbgio's (looked at before all the
+	// rest), or, from plane_banks_set only, the set's dbgio isn't whether dbgio is started.
+	PLANE_BANKS_LACK_DBGIO
 } plane_banks_lack_t;
 
 typedef struct plane_banks_fail {
 	plane_banks_lack_t lack;
-	// The screen (0 for NBG0 to 3 for NBG3), or the bank for PLANE_BANKS_LACK_CPU.
+	// The screen (0 for NBG0 to 3 for NBG3), or the bank for PLANE_BANKS_LACK_CPU. With dbgio, NBG3 is
+	// dbgio's: its LACK_READS are pattern names that can only be in VRAM-A1, or no two timings left in
+	// VRAM-B1.
 	uint8_t which;
 } plane_banks_fail_t;
 
@@ -137,8 +151,13 @@ extern bool plane_banks_check(const plane_banks_screens_t *screens, const plane_
 // Works out the plan and writes its cycle patterns into Janus's VDP2 registers (vdp2_vram_cycp_set; the
 // VDP2 gets them at the next vdp2_sync). A set of screens the banks can't feed stops with an assert naming
 // the screen, or the CPU bank, and what it lacks; without asserts (a release build) nothing is written and
-// the fault is returned.
+// the fault is returned. A set that is wrong about whether dbgio is started stops it the same way (#345): its
+// patterns would remove dbgio's reads, or have reads for a screen dbgio isn't using.
 extern plane_banks_fail_t plane_banks_set(const plane_banks_screens_t *screens, plane_banks_plan_t *plan);
+
+// The bytes kept at the end of a bank: the program's (reserved), or dbgio's in its bank when dbgio is started
+// and they are more (#345).
+extern uint32_t plane_banks_kept(uint8_t bank, uint32_t reserved);
 
 __END_DECLS
 

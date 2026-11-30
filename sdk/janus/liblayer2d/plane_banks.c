@@ -4,9 +4,9 @@
  *                  NBG0 to NBG3, the check of a plan against them, and the search that places each screen's
  *                  data in a bank and its reads in the cycle patterns. The same rules and the same search as
  *                  sdk/tests/layer2d/plane_banks.py, which judges this file's plans in plane_banks_test.
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      23-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -15,6 +15,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include <dbgio/dbgio.h>
 #include <vdp2/vram.h>
 
 #include "plane_banks.h"
@@ -220,6 +221,37 @@ static bool
 _colours_2048_32768(const plane_banks_screen_t *s)
 {
 	return (s->colours == PLANE_BANKS_COLOURS_2048) || (s->colours == PLANE_BANKS_COLOURS_32768);
+}
+
+// The bytes kept in a bank that has dbgio's data, at its end (dbgio.h): the program's count them or are fewer.
+static uint32_t
+_kept_dbgio(uint32_t reserved)
+{
+	return (reserved < DBGIO_VDP2_DEFAULT_SIZE) ? DBGIO_VDP2_DEFAULT_SIZE : reserved;
+}
+
+// The set with dbgio's screen in it (#345): NBG3 in VRAM-B1, where its data is in the bytes kept, so it takes
+// none of the bank's room. The rest of the file plans and checks it as any other screen. False when the
+// program asks for NBG3 too.
+static bool
+_with_dbgio(const plane_banks_screens_t *screens, plane_banks_screens_t *all)
+{
+	*all = *screens;
+	if (!screens->dbgio) {
+		return true;
+	}
+	if (screens->nbg[PLANE_BANKS_DBGIO_SCREEN].on) {
+		return false;
+	}
+	all->nbg[PLANE_BANKS_DBGIO_SCREEN] = (plane_banks_screen_t){
+		.on = true,
+		.colours = PLANE_BANKS_COLOURS_16,
+		.reduction = _REDUCTION_X1,
+		.pn_bank = DBGIO_VDP2_DEFAULT_BANK,
+		.cg_bank = DBGIO_VDP2_DEFAULT_BANK
+	};
+	all->reserved[DBGIO_VDP2_DEFAULT_BANK] = _kept_dbgio(screens->reserved[DBGIO_VDP2_DEFAULT_BANK]);
+	return true;
 }
 
 // What the screens ask that no plan can give, the first fault in plane_banks.py's screen_faults order: the
@@ -698,12 +730,17 @@ _plan_for(const plane_banks_screens_t *screens, plane_banks_plan_t *plan, bool *
 }
 
 plane_banks_fail_t
-plane_banks_work_out(const plane_banks_screens_t *screens, plane_banks_plan_t *plan)
+plane_banks_work_out(const plane_banks_screens_t *asked_for, plane_banks_plan_t *plan)
 {
 	plane_banks_fail_t fail;
+	plane_banks_screens_t all;
+	const plane_banks_screens_t * const screens = &all;
 
-	assert(screens != NULL);
+	assert(asked_for != NULL);
 	assert(plan != NULL);
+	if (!_with_dbgio(asked_for, &all)) {
+		return _fail(PLANE_BANKS_LACK_DBGIO, PLANE_BANKS_DBGIO_SCREEN);
+	}
 	if (_fault(screens, &fail)) {
 		return fail;
 	}
@@ -749,19 +786,25 @@ _slot(const plane_banks_plan_t *plan, int b, int t)
 }
 
 bool
-plane_banks_check(const plane_banks_screens_t *screens, const plane_banks_plan_t *plan)
+plane_banks_check(const plane_banks_screens_t *asked_for, const plane_banks_plan_t *plan)
 {
 	_search_t search;
 	plane_banks_fail_t fail;
+	plane_banks_screens_t all;
+	const plane_banks_screens_t * const screens = &all;
 	uint32_t used[PLANE_BANKS_BANKS] = { 0 };
 	uint8_t pn_banks[PLANE_BANKS_SCREENS] = { 0 };
 	uint8_t cg_banks[PLANE_BANKS_SCREENS] = { 0 };
 	uint8_t vcs_banks = 0;
 	uint8_t bitmap_banks = 0;
+
+	assert(asked_for != NULL);
+	assert(plan != NULL);
+	if (!_with_dbgio(asked_for, &all)) {
+		return false;
+	}
 	const int timings = screens->hires ? _TIMINGS_HIRES : _TIMINGS_NORMAL;
 
-	assert(screens != NULL);
-	assert(plan != NULL);
 	if (_fault(screens, &fail)) {
 		return false;
 	}
@@ -913,11 +956,20 @@ plane_banks_fail_t
 plane_banks_set(const plane_banks_screens_t *screens, plane_banks_plan_t *plan)
 {
 	plane_banks_fail_t fail = plane_banks_work_out(screens, plan);
+	const bool started = dbgio_vdp2_default_started();
 
+	if (screens->dbgio != started) {
+		assert(!started || !"plane_banks: dbgio is started on NBG3, and the set doesn't say so (plane_banks_screens_t.dbgio)");
+		assert(started || !"plane_banks: the set says dbgio is started on NBG3, and it is not (plane_banks_screens_t.dbgio)");
+		return _fail(PLANE_BANKS_LACK_DBGIO, PLANE_BANKS_DBGIO_SCREEN);
+	}
 	if (fail.lack == PLANE_BANKS_FED) {
 		vdp2_vram_cycp_set(&plan->cycp);
 		return fail;
 	}
+	assert((fail.lack != PLANE_BANKS_LACK_DBGIO) || !"plane_banks: NBG3 is asked for, and it is dbgio's while dbgio is started");
+	assert((fail.lack != PLANE_BANKS_LACK_DISPLAY) || (fail.which != 3) || !screens->dbgio || !"plane_banks: NBG3, dbgio's text, is taken off the display by NBG0 or NBG1");
+	assert((fail.lack != PLANE_BANKS_LACK_READS) || (fail.which != 3) || !screens->dbgio || !"plane_banks: NBG3, dbgio's text, has no timings its reads may take in VRAM-B1 (pattern names in VRAM-A1, Figure 3.3, or no two timings free)");
 	assert((fail.lack != PLANE_BANKS_LACK_SETTING) || (fail.which != 0) || !"plane_banks: NBG0 asks a setting its registers can't name");
 	assert((fail.lack != PLANE_BANKS_LACK_SETTING) || (fail.which != 1) || !"plane_banks: NBG1 asks a setting its registers can't name");
 	assert((fail.lack != PLANE_BANKS_LACK_SETTING) || (fail.which != 2) || !"plane_banks: NBG2 asks a setting its registers can't name");
@@ -938,4 +990,10 @@ plane_banks_set(const plane_banks_screens_t *screens, plane_banks_plan_t *plan)
 	assert((fail.lack != PLANE_BANKS_LACK_CPU) || (fail.which != 2) || !"plane_banks: VRAM-B0 has no timing left for the CPU");
 	assert((fail.lack != PLANE_BANKS_LACK_CPU) || (fail.which != 3) || !"plane_banks: VRAM-B1 has no timing left for the CPU");
 	return fail;
+}
+
+uint32_t
+plane_banks_kept(uint8_t bank, uint32_t reserved)
+{
+	return ((bank == DBGIO_VDP2_DEFAULT_BANK) && dbgio_vdp2_default_started()) ? _kept_dbgio(reserved) : reserved;
 }

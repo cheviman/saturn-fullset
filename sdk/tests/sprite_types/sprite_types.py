@@ -5,8 +5,8 @@
 #               higher must fail on its own dots and colour word only; a request no type holds must stop with the
 #               layer's assert. The MSB shadow's controls (#307, scenes 20 and 21) are scenes of their own, each
 #               checked against its own frame, and that frame must differ from its base scene's (18), or the control
-#               would prove nothing.
-# Version:      0.1.1
+#               would prove nothing. #344: an assert's screen must leave dbgio's reads only in the cycle patterns.
+# Version:      0.1.2
 # Created:      26-11-2026
 # Modified:     29-11-2026
 # Author:       Sebastian Toyos
@@ -41,6 +41,8 @@ def run_scene(args, scene, n, cue, out):
 		line = "FAIL assertion on the screen: %s" % screen
 		print(line)
 		lines.append(line)
+		# #344: the assert's screen holds dbgio's reads only, whatever the program's planes had set.
+		lines += chipcheck.check_dbgio_reads(dump["vdp2-regs"])
 		failed = True
 	return (code == 1 or failed), fail_lines + lines, rows
 
@@ -123,6 +125,8 @@ def main(argv):
 		missing = [t for t in args.expect_fail if not any(squeeze(t) in squeeze(x) for x in lines)]
 		if missing:
 			print("control: no FAIL line names %s" % ", ".join(missing))
+			return 1
+		if chipcheck.dbgio_reads_failed(lines):
 			return 1
 		print("control: failed as it must, naming %s" % "; ".join(args.expect_fail))
 		return 0

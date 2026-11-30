@@ -6,9 +6,9 @@
  *                  view point and the shift and writes the rotation parameter table in the formats the VDP2 manual
  *                  gives; or a floor in perspective, a coefficient a line from a camera height and a horizon. What
  *                  a screen can't take stops with an assert naming it.
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      24-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2), chapter 6 (pp. 143-170) and section 4.10 (pp. 114-116);
@@ -281,7 +281,9 @@ typedef struct rotation_floor {
 // sizes, screen-over processes and patterns, colour RAM offsets, priorities, the rotation parameter mode and table
 // address, and the display of RBG0 and RBG1 (with RBG1 on, NBG0 to NBG3 off; screens not among planes off). The
 // registers reach the VDP2 at the next vdp2_sync. Each parameter's table is left at zero until a view or a floor is
-// set. A plane a screen can't take stops with an assert naming it. The layer keeps pointers to the planes.
+// set. A plane a screen can't take stops with an assert naming it. While dbgio is started with its default
+// parameters, so do RBG1, with which NBG3 can't be displayed, and RBG0's data in VRAM-B1, where dbgio's reads are
+// (#345). The layer keeps pointers to the planes.
 extern void rotation_layer_set(rotation_layer_t *layer, const rotation_plane_t *planes, uint8_t count,
     const rotation_layer_config_t *config);
 
