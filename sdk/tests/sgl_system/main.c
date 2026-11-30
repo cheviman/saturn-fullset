@@ -3,16 +3,18 @@
  *    Description:  libsgl's base state against spec/sgl/system.md (#18, #255): the records' control program,
  *                  slInitSystem, 8 frames, then slSynch in a loop, with nothing called; sgl_system.py dumps the
  *                  chips at frame 1200 and compares them with system.md's state for the disc's mode.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      28-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
  *
  *    SGL_SYSTEM_TV is the mode (CMakeLists.txt builds one disc per mode system.md measured). The modes other
  *    than TV_320x224 pass a table of 100 zeroed TEXTUREs, as system.md's runs m240tex, m256 and m704 do.
  *    SGL_SYSTEM_PRE stops the program at main, before slInitSystem: system.md's run pre224 (#269). SGL_SYSTEM_START
  *    reads SR and GBR at main's start and a thread-local variable, and leaves them in VDP2 VRAM for sgl_system.py
- *    (system.md, "What SGL's start does before main", #260; the block where GBR points, #269).
+ *    (system.md, "What SGL's start does before main", #260; the block where GBR points, #269). SGL_SYSTEM_FILL fills
+ *    VDP1's four command tables with a mark before slInitSystem, so sgl_system.py can tell the words slInitSystem
+ *    writes from the ones it leaves (#319).
  */
 
 #include <stdint.h>
@@ -46,6 +48,15 @@ static __thread volatile uint32_t _tls_word = TEST_TLS_VALUE;
 #define TEST_PROBE_ADDRESS	0x25E7FFF0
 #endif
 
+#ifdef SGL_SYSTEM_FILL
+/* VDP1 VRAM's four command tables, 32 bytes each from its start (ST-013-R3 chapter 6), 64 words, each filled with
+ * the mark and its own index, so a word left in place is told from one moved; sgl_system.py has the same three
+ * values (FILL_*). No word SGL leaves in system.md (m224) has the mark's high byte. */
+#define TEST_FILL_ADDRESS	0x25C00000
+#define TEST_FILL_WORDS		64
+#define TEST_FILL_MARK		0xA500
+#endif
+
 int
 main(void)
 {
@@ -63,6 +74,14 @@ main(void)
 
 	__asm__ volatile ("stc sr, %0" : "=r" (sr));
 	__asm__ volatile ("stc gbr, %0" : "=r" (gbr));
+#endif
+
+#ifdef SGL_SYSTEM_FILL
+	volatile uint16_t * const fill = (volatile uint16_t *)TEST_FILL_ADDRESS;
+
+	for (uint32_t k = 0; k < TEST_FILL_WORDS; k++) {
+		fill[k] = (uint16_t)(TEST_FILL_MARK | k);
+	}
 #endif
 
 	slInitSystem(SGL_SYSTEM_TV, (SGL_SYSTEM_TV == TEST_TV_320X224) ? NULL : _textures, TEST_FRAMES);

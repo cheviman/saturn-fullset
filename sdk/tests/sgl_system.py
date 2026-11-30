@@ -2,10 +2,11 @@
 Name:         sgl_system.py
 Description:  libsgl's base state test on the native emulator (#18, #255): builds sdk/tests/sgl_system from a reference
               build of the sdk, runs each disc with --dump, and compares the chips' state with the records
-              spec/sgl/system.md gives for that mode, and with what the BIOS left (#269).
-Version:      0.2.0
+              spec/sgl/system.md gives for that mode, and with what the BIOS left (#269); of VDP1's command
+              tables, the words slInitSystem writes and the ones it leaves (#319).
+Version:      0.3.0
 Created:      28-11-2026
-Modified:     29-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
 The expected values are read from spec/sgl/system.md at run time, never copied into this script, because the
@@ -16,10 +17,13 @@ spec is the reference (the clean room, docs/cleanroom.md).
 What the BIOS left (#269) is two more discs' dumps: bios, a program with no start file that stops at its first
 instruction, and pre, the test's program stopped at main. libsgl's start clears nothing, so pre holds bios's bytes
 in every memory the judge compares; and the modes hold pre's in VDP1 VRAM and color RAM wherever slInitSystem
-doesn't write; m224's whole VDP1 VRAM must hash as system.md gives it. Color RAM's BIOS bytes follow the
+doesn't write, the command table words it leaves among them (#319); m224's whole VDP1 VRAM, with the record's values
+put in those words, must hash as system.md gives it. Color RAM's BIOS bytes follow the
 IP the disc boots with (system.md, #260), and system.md's reference booted with SaturnRingLib's: its hash is only
 shown (the verdict compares both with Janus's IP, decisions.md). The start disc reads SR and GBR at main and a
-thread-local variable, against system.md's "What SGL's start does before main".
+thread-local variable, against system.md's "What SGL's start does before main". The fill disc fills VDP1's four
+command tables with a mark before slInitSystem: the words slInitSystem writes hold system.md's values, the others
+the mark (#319).
 """
 
 import argparse
@@ -66,6 +70,41 @@ CMD_FIELDS = (
 	"CMDYD",
 	"CMDGRDA",
 )
+
+# A command table is 16 words, 32 bytes (ST-013-R3 chapter 6): the 15 above and a last one system.md doesn't give.
+TABLE_WORDS = 16
+TABLE_COUNT = 4
+
+# The words of each table slInitSystem writes (#319); the others keep what was in VDP1 VRAM. system.md gives the
+# tables as SGL leaves them, not which words SGL writes:
+# - tables 0 and 1: every word it gives. Their CMDXC and CMDYC follow slInitSystem's first argument ("VDP1 VRAM",
+#   m240tex to m704), so SGL writes them; the rest hold the record's values with either IP ("SaturnRingLib's IP.BIN
+#   and Janus's IP" puts the 17 bytes the IP changes in table 2). //? Word by word (#350).
+# - table 2: "the words of VDP1 command table 2 SGL does not write" follow the IP, unnamed. CMDXA and CMDYA follow
+#   the first argument; //? CMDCTRL and CMDLINK written, the eleven the local coordinate set command ignores left
+#   (ST-013-R3 7.3; #350).
+# - table 3, END: past it the VDP1 reads nothing, and its words are not constant: they follow the program's layout
+#   ("VDP1 VRAM"; ST-013-R3 7.10). Only CMDCTRL. //? Whether SGL writes the others (#350).
+# - every table's 16th word: system.md doesn't give it and libsgl doesn't write it.
+TABLE_WRITTEN = (
+	CMD_FIELDS,
+	CMD_FIELDS,
+	("CMDCTRL", "CMDLINK", "CMDXA", "CMDYA"),
+	("CMDCTRL",),
+)
+
+
+def written(table, word):
+	return word < len(CMD_FIELDS) and CMD_FIELDS[word] in TABLE_WRITTEN[table]
+
+
+def left_words():
+	"""(table, word) of the 15 words system.md gives that slInitSystem leaves."""
+	return [(t, w) for t in range(TABLE_COUNT) for w in range(len(CMD_FIELDS)) if not written(t, w)]
+
+
+# The fill disc's mark (main.c, TEST_FILL_*): the 64 words of the four tables, word k holding FILL_MARK | k.
+FILL_MARK = 0xA500
 
 
 def register_offsets(map_h_path):
@@ -241,11 +280,15 @@ def compare(dump_dir, expected):
 	else:
 		results.append(("VDP2 registers", "ok", ""))
 
+	# Only the words slInitSystem writes (TABLE_WRITTEN, #319): the others hold what was there, which the BIOS's
+	# bytes check below compares with pre's.
 	vdp1_vram = (dump_dir / "vdp1-vram.bin").read_bytes()
-	for k in range(3):
-		base = 32 * k
+	for k in range(TABLE_COUNT):
+		base = 2 * TABLE_WORDS * k
 		diffs = []
 		for i, field in enumerate(CMD_FIELDS):
+			if not written(k, i):
+				continue
 			exp = expected["tables"][k][i]
 			got = (vdp1_vram[base + 2 * i] << 8) | vdp1_vram[base + 2 * i + 1]
 			if got != exp:
@@ -254,16 +297,6 @@ def compare(dump_dir, expected):
 			results.append((f"VDP1 table {k}", "DIFF", "; ".join(diffs)))
 		else:
 			results.append((f"VDP1 table {k}", "ok", ""))
-
-	# table 3's words past CMDCTRL are SGL's own work RAM addresses (system.md: "Its other words are not
-	# constant"), so only CMDCTRL is compared.
-	base = 32 * 3
-	exp_ctrl = expected["tables"][3][0]
-	got_ctrl = (vdp1_vram[base] << 8) | vdp1_vram[base + 1]
-	if got_ctrl != exp_ctrl:
-		results.append(("VDP1 table 3", "DIFF", f"CMDCTRL {got_ctrl:04X} where system.md has {exp_ctrl:04X}"))
-	else:
-		results.append(("VDP1 table 3", "ok", ""))
 
 	step, count = expected["grey"]
 	diffs = []
@@ -368,10 +401,23 @@ def differing_runs(a, b, skip=()):
 	return count, first
 
 
-# What slInitSystem writes in VDP1 VRAM and color RAM (system.md): the four command tables, the grey ramp at
-# 0x7FF00, and color RAM's 30 bytes at 0x002. The rest is what the BIOS left.
-VDP1_SGL_WRITES = ((0x00000, 0x00080), (0x7FF00, 0x80000))
+# What slInitSystem writes in VDP1 VRAM and color RAM (system.md): the command tables' words it writes
+# (TABLE_WRITTEN, #319), the grey ramp at 0x7FF00, and color RAM's 30 bytes at 0x002. The rest is what the BIOS left.
+VDP1_SGL_WRITES = tuple((2 * (TABLE_WORDS * t + w), 2 * (TABLE_WORDS * t + w) + 2)
+	for t in range(TABLE_COUNT) for w in range(TABLE_WORDS) if written(t, w)) + ((0x7FF00, 0x80000),)
 CRAM_SGL_WRITES = ((0x002, 0x020),)
+
+def with_record(vdp1, tables):
+	"""VDP1 VRAM with system.md's values put in the words slInitSystem leaves, and how many bytes that changed."""
+	data = bytearray(vdp1)
+	count = 0
+	for t, w in left_words():
+		at = 2 * (TABLE_WORDS * t + w)
+		word = tables[t][w].to_bytes(2, "big")
+		count += sum(1 for i in range(2) if data[at + i] != word[i])
+		data[at:at + 2] = word
+	return bytes(data), count
+
 
 def start_registers(system_md_path):
 	"""SR and GBR at main as system.md gives them (\"What SGL's start does before main\")."""
@@ -587,8 +633,37 @@ def main():
 				else:
 					print(f"ok   {part}, the BIOS's bytes")
 			if run_name == "m224":
-				failed += hash_check("vdp1-vram m224", vdp1, True)
+				# The words slInitSystem leaves hold the BIOS's bytes here, the record's in system.md's (its IP and its
+				# program's layout, #319): with the record's put back in them, the rest must hash as system.md's.
+				restored, count = with_record(vdp1, expected["tables"])
+				print(f"--   the {len(left_words())} words slInitSystem leaves: {count} bytes differ from the record's")
+				failed += hash_check("vdp1-vram m224", restored, True)
 			failed += hash_check("cram m224", cram, False)
+
+		# The fill disc (#319): every word slInitSystem writes holds system.md's value, every other its mark.
+		print("== fill (the command tables marked before slInitSystem)")
+		fill_dump = dump("fill")
+		if fill_dump is None:
+			return 1
+		expected = expected_state(system_md, map_h, "m224")
+		vdp1 = (fill_dump / "vdp1-vram.bin").read_bytes()
+		for t in range(TABLE_COUNT):
+			diffs = []
+			for w in range(TABLE_WORDS):
+				k = TABLE_WORDS * t + w
+				got = int.from_bytes(vdp1[2 * k:2 * k + 2], "big")
+				name = CMD_FIELDS[w] if w < len(CMD_FIELDS) else "+1E"
+				if written(t, w):
+					if got != expected["tables"][t][w]:
+						diffs.append(f"{name} {got:04X} where system.md has {expected['tables'][t][w]:04X}")
+				elif got != FILL_MARK | k:
+					diffs.append(f"{name} {got:04X} where the mark was {FILL_MARK | k:04X}")
+			if diffs:
+				failed += 1
+				print(f"DIFF table {t}: " + "; ".join(diffs))
+			else:
+				print(f"ok   table {t}: {sum(1 for w in range(TABLE_WORDS) if written(t, w))} words system.md's, "
+					f"{sum(1 for w in range(TABLE_WORDS) if not written(t, w))} the mark")
 
 		if failed:
 			print(f"FAIL {failed} parts")

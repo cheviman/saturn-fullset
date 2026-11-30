@@ -208,7 +208,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   frame 1200: `sdk/tests/sgl_system`'s four discs pass every check of `sgl_system.py`, and m224's whole VDP1 VRAM
   has the SHA-256 system.md gives the reference (3512b39269059c32...): the BIOS's 283873 non-zero bytes outside
   SGL's tables, which Janus's start cleared, and the four tables, which libsgl writes whole from the record
-  (their words SGL itself doesn't write, #319, are the record's there); color RAM
+  (their words SGL itself doesn't write were the record's there; since #319 they are left, below); color RAM
   differs from the reference's hash by 956 non-zero bytes, as many as system.md measured the IP to change (these
   discs boot with Janus's IP). The control: hello and layer2d built from the commit before, at the same path, give
   the same dumps except two words of layer2d's VDP1 VRAM that hold the heap's start (`___end`, 0601F554 before
@@ -236,6 +236,26 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   The verdict that closes #269 is asked with Janus's IP on both sides (Sebas, 29-11-2026): SaturnRingLib's
   IP.BIN is in its `modules/sgl` (Sega's folder), which this side doesn't read, and the IP is not what #269 is
   about, so the reference disc boots with the same IP as the candidate and color RAM can be compared whole.
+- **libsgl writes only the command table words slInitSystem writes; the others keep what was in VDP1 VRAM**
+  (30-11-2026, #319). Before, the base state wrote the four tables whole from system.md's m224, so table 2's words
+  that follow the IP and table 3's past END held the record's IP and the record's program's layout. Now
+  (`gen_base_state.py`, `VDP1_WRITTEN`): tables 0 and 1 whole, their CMDXC and CMDYC following slInitSystem's first
+  argument and the rest the same with either IP system.md measured; table 2's CMDXA and CMDYA (the argument) and
+  //? CMDCTRL and CMDLINK, the other eleven left, the words the local coordinate set command ignores (ST-013-R3 7.3);
+  table 3's CMDCTRL 8000 alone (past END the VDP1 reads nothing, ST-013-R3 7.10, and system.md: the words are not
+  constant). spec/ says table 2 has words SGL doesn't write but not which, nor whether SGL writes table 3's past
+  END: #350 asks the spec side, word by word. Measured on the native, BIOS 1.01a (U), frame 1200, Janus's IP:
+  `sgl_system.py` passes, its new `fill` disc (the 64 table words marked A500 + index before slInitSystem) holds
+  system.md's value in the 35 words written and the mark in the other 29 (each table's 16th word among them);
+  the four modes hold pre's bytes in the 25 words left. m224's whole VDP1 VRAM no longer hashes as system.md's
+  reference directly: 41 bytes of the 25 words differ from the record, 17 in table 2, as many as system.md
+  measured the IP to change there (so none of those falls in the four words written), and 24 in table 3; with
+  the record's values put back in those words it gives the reference's SHA-256 (3512b39269059c32...), so nothing
+  else moved. The control, the same test with the base state before #319: the fill disc fails on table 2's eleven
+  words (0000) and table 3's fourteen, and the four modes' BIOS bytes on the same 41.
+  //? What the BIOS leaves in table 3 here (0028 8421 306E...) is not work RAM addresses, while the reference's
+  are and grow with its program: so in SGL's run something of the program's writes them, likely SGL itself (#350);
+  their values would be SGL's own layout, which libsgl hasn't, and the VDP1 never reads them.
 - **The event list's variables are libsgl's own objects, not at SGL's addresses** (29-11-2026, #16). SGL keeps
   `EventTop`, `EventLast`, `EventNow`, `EventCount` and `WorkCount` at 060FFC00 to 060FFC0F (interface.json's
   `library_address`); libsgl's start puts the master's thread-local block there (above), so the five live in
