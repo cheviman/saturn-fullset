@@ -1,9 +1,9 @@
 # Name:         CMakeLists.txt
-# Description:  Janus's exception screen on the console (#348): five discs that take s9's address error on purpose
+# Description:  Janus's exception screen on the console (#348): six discs that take s9's address error on purpose
 #               and run __exception_assert's steps with a colour mark after each (main.c). Built like sgl_events:
 #               configured with SATURN_SDK, the toolchain file and the reference build's host tools, then the
 #               <name>_disc targets.
-# Version:      0.3.0
+# Version:      0.4.0
 # Created:      30-11-2026
 # Modified:     30-11-2026
 # Author:       Sebastian Toyos
@@ -17,9 +17,11 @@ endif()
 add_subdirectory("${SATURN_SDK}" sdk)
 
 # name:sgl:wait2:flush:sweep — sgl: s9's state (slInitSystem) and libsgl linked; wait2: SCU DMA level 2 waited after
-# the flush; flush 0: the control without the flush, whose page never reaches VRAM on any machine; sweep: after
-# the verdict, libsgl's registers undone one at a time, 3 s each, in a loop (the console's reading of 30-11-2026).
-set(_variants "sgl:1:0:1:0" "sgl_wait2:1:1:1:0" "sgl_noflush:1:0:0:0" "janus:0:0:1:0" "sgl_sweep:1:0:1:1")
+# the flush; flush 0: the control without the flush, whose page never reaches VRAM on any machine; sweep 1: after
+# the verdict, libsgl's registers undone one at a time, 3 s each, in a loop (the console's reading of 30-11-2026:
+# the cycle patterns of the other banks); sweep 2: those cycle patterns, bank by bank and timing by timing.
+set(_variants "sgl:1:0:1:0" "sgl_wait2:1:1:1:0" "sgl_noflush:1:0:0:0" "janus:0:0:1:0" "sgl_sweep:1:0:1:1"
+	"sgl_sweep2:1:0:1:2")
 
 foreach(_variant IN LISTS _variants)
 	string(REPLACE ":" ";" _fields "${_variant}")
