@@ -305,6 +305,50 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/fix16_vec3.py build/sdk
    ```
 
+   Its C++ pair (#304), [`tests/fix16_vec3_cxx`](tests/fix16_vec3_cxx): `fix16_vec3_t::start_normalization`
+   and `end_normalization`, the two halves of `fix16_vec3_normalize` around the DIVU's division, on the same 21
+   vectors with other work between the halves. `fix16_vec3_cxx.py` checks each unit vector within one step of the
+   float one, and the vector between the halves as a copy of itself scaled by a power of two, its largest
+   component in [16, 32). The control disc runs libyaul's pair, 1.0 / `length()` in fix16, and must fail the unit
+   check at every length around 181, 1000 and 30000:
+
+   ```
+   py sdk/tests/fix16_vec3_cxx.py build/sdk
+   ```
+
+   gamemath's vec2 test (#302), [`tests/fix16_vec2`](tests/fix16_vec2): `fix16_vec2_normalize`,
+   `fix16_vec2_normalized`, `fix16_vec2_length` and `fix16_vec2_sqr_length` on 23 vectors, from components of one
+   step to +-32768 and lengths around 181, 1000 and 30000, by the same method and checks as the vec3 test, plus the
+   squared length within one step where it fits fix16 (a length under 181). libyaul's vec2 code is the control,
+   which fails 22 of the 23, all but the zero vector:
+
+   ```
+   py sdk/tests/fix16_vec2.py build/sdk
+   ```
+
+   gamemath's cross magnitude test (#303), [`tests/fix16_cross`](tests/fix16_cross): `fix16_vec3_cross_mag`,
+   the cross product's squared magnitude, on 32 pairs of vectors: results under 32768.0, some from products far
+   past fix16 and some from nearly parallel vectors, the edge of fix16, and past it up to components of +-32768,
+   printed through `--sci-out`. `fix16_cross.py` checks each result within half a step of the exact squared
+   magnitude, worked out in integers, and a result past fix16's largest as that largest. libyaul's code, the
+   control, fails 19 of the 32:
+
+   ```
+   py sdk/tests/fix16_cross.py build/sdk
+   ```
+
+   gamemath's square root test (#301), [`tests/fix16_sqrt`](tests/fix16_sqrt): `fix16_sqrt` of 22 named values
+   (0, one to three steps, around 2^30 raw where libyaul's loop began to lose the remainder's top bit, 30000.0,
+   181.0 squared and the step under it, 0x7FFFFFFF, and three negative values, read as unsigned) and of 64 values
+   swept from 0 to 2^31, printed through `--sci-out`. `fix16_sqrt.py` checks each root against the exact floor,
+   Python's `math.isqrt(value << 16)`, and prints the FRT ticks a pass over the 86 roots takes. Its control is the
+   sdk before #301: a reference configured from that commit's `sdk/` builds the same disc with libyaul's loop, which
+   fails 33 of the 86:
+
+   ```
+   py sdk/tests/fix16_sqrt.py build/sdk
+   ```
+
    libmic3d's test (#109) draws `tests/mic3d/scene.h` with libmic3d: six meshes (untextured, textured,
    Gouraud, one past the far level, one off screen, one across the screen's side), one disc for each of
    the three frames in `scene_frames`. `mic3d.py` projects the scene in floating point
@@ -424,6 +468,29 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_turn3.cue --turn-case 3
    py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_turn4.cue --turn-case 4
    py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_turn0.cue --turn-case 0 --control gouraud_unturned --out build/sdk/tests/mic3d/gouraud_unturned
+   ```
+
+   The command discs (#312), `mic3d_cmdt0` to `mic3d_cmdt4`, draw the scene at the turn discs' frame and then
+   insert with `render_cmdt_insert` a command table of the program's own: a Gouraud polygon with the turn face's
+   table (red, green, blue, white), its corners on the screen as its row of `scene_cmdt_cases` gives them: corner
+   A past the screen's side, past the top, past both, where `render_cmdt_insert` turns it as it turns a face, and
+   the two controls, every corner on the screen and only corner D off it, where it turns nothing. A turned
+   Gouraud command takes a table of light_gst_set's pool with the program's entries turned, as a turned face
+   does. `--cmdt-case` checks what `--turn-case` checks, the corners' regions in the frame and the table the
+   command's CMDGRDA points at, and besides: the command's whole table, byte for byte the program's but for what
+   libmic3d sets (jump mode and link, the pre-clipping bit, the flips, the corners' order and, turned, CMDGRDA),
+   and the program's own Gouraud table, as the program put it. Without #312's fix the three turned discs must
+   fail (each colour at another corner, and CMDGRDA the program's table) and the controls pass; with it all five
+   pass, the controls' VDP1 VRAM and frame byte for byte what they were without it, and `--control
+   gouraud_unturned` must fail naming the table:
+
+   ```
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_cmdt0.cue --cmdt-case 0
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_cmdt1.cue --cmdt-case 1
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_cmdt2.cue --cmdt-case 2
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_cmdt3.cue --cmdt-case 3
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_cmdt4.cue --cmdt-case 4
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_cmdt0.cue --cmdt-case 0 --control gouraud_unturned --out build/sdk/tests/mic3d/cmdt_gouraud_unturned
    ```
 
    `near_texture.py` measures, with no disc, what a cut textured face can draw, since the VDP1 takes no
@@ -624,7 +691,8 @@ Since #48 a program's own specs and script need what Janus's give a program (#18
   gives them:
   `-Wl,--defsym=___master_stack=0x06004000 -Wl,--defsym=___master_stack_end=0x06001E00
   -Wl,--defsym=___slave_stack=0x06001E00 -Wl,--defsym=___slave_stack_end=0x06000E00`. Without the two ends
-  the link fails, ld naming them from `cpu_ubc.c`.
+  the link fails, ld naming them from `cpu_ubc.c`. A program with no stack of its own, which runs on the stacks
+  of the program that loads it (libyaul-gdbstub), gives that program's four (#321).
 
 `tests/examples.py` ports libyaul-examples' netlink-template and overlay this way.
 [`tests/cxx_runtime.py`](tests/cxx_runtime.py) links its C++ program with a script of its own too, `janus.x`'s
@@ -634,12 +702,17 @@ after `main returns` (#206).
 The check, [`tests/program_specs.py`](tests/program_specs.py), reads each map against its script, the
 thread-local blocks of a script of the program's own inside its `.bss`, and links a control without the two
 INCLUDEs, which must fail naming those symbols; with `--gdbstub` it also builds libyaul-gdbstub to its
-`gdbstub.bin`:
+`gdbstub.bin`, with the stacks of its host, libyaul-examples' gdb (#321):
 
 ```cmake
 saturn_add_program(gdbstub SOURCES gdbstub.c sh2.c helpers.c exceptions.sx
 	SPECS gdbstub.specs LINKER_SCRIPT gdbstub.x)
+target_link_options(gdbstub PRIVATE -Wl,--defsym=___master_stack=0x06004000 -Wl,--defsym=___slave_stack=0x06001e00
+	-Wl,--defsym=___master_stack_end=0x06001e00 -Wl,--defsym=___slave_stack_end=0x06000e00)
 ```
+
+It does not link yet: the stub's own specs and script lack picolibc and the thread-local fragments above, and
+linked with them it outgrows the 8 KB of its `gdbstub.x` (#91 decides its port).
 
 A project can also keep this repository as a submodule and add `sdk/` to its own build, with no install.
 It configures with the repository's toolchain file and `SATURN_HOST_TOOLS`, as the repository's own build
@@ -1064,7 +1137,7 @@ python3 sdk/tests/frt_perf.py build/sdk --control slot
 Janus's C library is picolibc's (#48): `<stdio.h>`, `<string.h>`, `<stdlib.h>`, `<math.h>` and the rest are
 the standard ones, and libjanus adds what picolibc leaves to the system: the malloc family over TLSF, `_exit`,
 `__assert_func` (a failed assert's message on the screen) and `stdin`, `stdout` and `stderr` (below).
-`memalign` is in `<malloc.h>`, as in picolibc. picolibc keeps `errno` and the rest of its state
+`memalign` is in `<malloc.h>` and `aligned_alloc` in `<stdlib.h>` (below). picolibc keeps `errno` and the rest of its state
 thread-local, through GBR, and each CPU has a block of its own, filled from the program's `.tdata` and `.tbss`
 before anything else runs on it (`janus.x`, `__sys_init`, `_slave_init`). The check,
 [`tests/tls`](tests/tls): the master and the slave read and write a `__thread` variable of each section and
@@ -1075,6 +1148,21 @@ fail.
 ```
 python3 sdk/tests/tls.py build/sdk
 python3 sdk/tests/tls.py build/sdk --control shared
+```
+
+`<malloc.h>` is Janus's own (#334): `memalign`, and `malloc`, `calloc`, `realloc` and `free` through `<stdlib.h>`.
+picolibc's, which the toolchain also installs, declares nine more (`mallinfo`, `malloc_usable_size` and the rest)
+that no Janus link defines; Janus's leaves them out, so a call to one fails at the compile, not at the link.
+`aligned_alloc` (C11) is picolibc's `<stdlib.h>`'s, defined over `memalign`: an alignment that isn't a power of two
+gives NULL, and the size needn't be a multiple of it (DR 460, which C17 took in). The check,
+[`tests/memalign`](tests/memalign): a program built with `-Werror` that declares neither function makes 14 calls,
+writes a pattern into the 10 blocks it gets and reads it back; `memalign.py` checks each address against its alignment, high work
+RAM and the other blocks, and that the alignments that aren't powers of two, and 2^30, give NULL. `--control shift`
+moves every block 4 bytes past its alignment: the 8 alignment checks above 4 must fail and the rest pass.
+
+```
+python3 sdk/tests/memalign.py build/sdk
+python3 sdk/tests/memalign.py build/sdk --control shift
 ```
 
 `printf`, `puts`, `fprintf(stderr, ...)` and the rest go out through the serial port (SCI) of the CPU that

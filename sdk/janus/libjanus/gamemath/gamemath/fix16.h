@@ -347,11 +347,15 @@ extern fix16_t fix16_lerp(fix16_t a, fix16_t b, fix16_t t);
 /// @returns The value.
 extern fix16_t fix16_lerp8(fix16_t a, fix16_t b, const uint8_t t);
 
-/// @brief Not yet documented.
+/// @brief The square root, cut to the step below (the floor of the exact root).
 ///
-/// @param value Operand.
+/// @details Exact for every value from 0 to 0x7FFFFFFF raw (32767.99998, whose root is 181.01933, 0xB504F3)
+/// since #301. A negative value has no root: its 32 bits are read as unsigned, the value plus 65536.0, and the
+/// result is that one's root, also exact.
 ///
-/// @returns The value.
+/// @param value Operand, 0 or more.
+///
+/// @returns The root.
 extern fix16_t fix16_sqrt(fix16_t value);
 
 /// @brief Not yet documented.

@@ -10,10 +10,11 @@
  *                  field of view discs (#137) draw it at angles other than 90 degrees; the turn discs (#143)
  *                  add an unlit Gouraud face of four colours that libmic3d turns, or (the controls) does not;
  *                  the orthographic discs (#145) draw the near floor alone with the orthographic camera,
- *                  across the near plane.
- *    Version:      0.8.0
+ *                  across the near plane; the command discs (#312) insert a Gouraud polygon of the
+ *                  program's own with render_cmdt_insert, which turns it, or (the controls) does not.
+ *    Version:      0.9.0
  *    Created:      21-11-2026
- *    Modified:     28-11-2026
+ *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The form is layer2d's (sdk/tests/layer2d/scene.h), so the same reader takes it: each value is one
@@ -160,11 +161,45 @@ static const int16_t scene_turn_cases[] = {
 };
 // The turn face's Gouraud table, its slot in the Gouraud partition (gst_set's base) right after libmic3d's
 // own tables (SCENE_LIGHT_GST_VRAM + SCENE_LIGHT_GST_COUNT tables), so it never sits where libmic3d writes;
-// only the turn discs put it. The colours on CMDCOLR 0xC210 (16 a channel, where an entry adds itself less
-// 16): red at A, green at B, blue at C, white at D, every two of them 31 apart in a channel.
+// only the turn discs and the command discs (#312) put it. The colours on CMDCOLR 0xC210 (16 a channel, where
+// an entry adds itself less 16): red at A, green at B, blue at C, white at D, every two of them 31 apart in a
+// channel.
 #define SCENE_TURN_GST_SLOT 26
 static const uint16_t scene_turn_gouraud[] = {
 	0x801F, 0x83E0, 0xFC00, 0xFFFF,
+};
+
+// The command discs (#312, CMakeLists.txt, MIC3D_CMDT_CASE) draw the scene, unlit, at the turn discs' frame
+// (SCENE_TURN_FRAME_INDEX), then insert a command table of the program's own with render_cmdt_insert: a
+// Gouraud polygon whose table is the turn face's, scene_turn_gouraud at SCENE_TURN_GST_SLOT (red at A, green at
+// B, blue at C, white at D), its corners given on the screen in libmic3d's local coordinates (0, 0 at the
+// screen's centre, x -176..176, y -112..112, -Y up). When its corner A is off the screen render_cmdt_insert
+// turns it as _pipeline_polygon_orient turns a face (A-B and D-C swapped when A is past a side, A-D and B-C
+// when past the top or the bottom), and the VDP1 gives table entry N to the vertex it is handed as N (VDP1
+// User's Manual ST-013-R3, §8.2, page 141, Table 8.2), so a turned command whose table is not turned with it
+// shows each colour at another corner. One row a disc: the corners A, B, C and D, x then y, then how
+// render_cmdt_insert turns it, SCENE_TURN_LR and SCENE_TURN_TB or'ed, which mic3d.py checks its own reading of
+// the corners against:
+//   A (-200, -60) past the left side, the others on the screen: turned A-B, D-C;
+//   A (-40, -130) past the top: turned A-D, B-C;
+//   A (-200, -130) past the left side and the top: both;
+// then the two controls, which render_cmdt_insert does not turn: every corner on the screen, its
+// pre-clipping off; corner D (-50, 130) past the bottom and A on the screen, so it reads A's flags and turns
+// nothing. Every quad is convex, A B C D clockwise on the screen. The command is the program's: a polygon
+// (CMDCTRL 0x0004, its jump mode left to libmic3d), CMDPMOD and CMDCOLR the turn face's, CMDSRCA and
+// CMDSIZE 0. Its depth, a view-space z as render_cmdt_insert takes it (negative in front), puts it in sort list
+// 1 ((20 - 0.69) / (352 - 0.69) * 31 = 1.70), nearer than every face of the scene, so the VDP1 draws it last.
+#define SCENE_CMDT_CTRL 0x0004
+#define SCENE_CMDT_PMOD 0x00EC
+#define SCENE_CMDT_COLR 0xC210
+#define SCENE_CMDT_DEPTH_Z -20
+#define SCENE_CMDT_CASE_FIELDS 9
+static const int16_t scene_cmdt_cases[] = {
+	-200, -60,   -60, -70,   -70, 20,    -150, 30,   1,
+	-40, -130,   80, -95,    70, -20,    -30, -30,   2,
+	-200, -130,  -60, -95,   -70, -20,   -150, -30,  3,
+	-80, -70,    60, -50,    50, 40,     -60, 30,    0,
+	-40, -60,    90, -50,    80, 60,     -50, 130,   0,
 };
 
 // The orthographic discs (#145, CMakeLists.txt, MIC3D_ORTHO_CASE) draw the near floor alone, row
