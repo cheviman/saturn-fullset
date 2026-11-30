@@ -1341,6 +1341,45 @@ python3 sdk/tests/lwram.py build/sdk
 python3 sdk/tests/lwram.py build/sdk --control malloc
 ```
 
+### Saving
+
+`<save.h>` (in `janus.h`, #35) is the save API over the BIOS's backup library (`bup.h`): `save_init` once, with
+its 24 KB work area wherever the program likes (low work RAM fits it); `save_connected` and `save_partitions` say
+which devices are there (the console's memory, a backup cartridge); `save_space` gives the free space in bytes and
+blocks and `save_fits` how many files of a size would fit; `save_list` and `save_find` list them;
+`save_write` (name, comment, language, data; the date is the SMPC's clock at the write), `save_read`,
+`save_verify` and `save_delete` work on one; `save_status_string` says a status in words. It never formats on its
+own: an unformatted device is `SAVE_UNFORMATTED`, and `save_format` is a separate call, made after asking the
+player. Names (1 to 11 bytes) and comments (up to 10) are checked before the BIOS sees them: in libjanus's default
+build a bad one stops at a named assert, and without its asserts (`LIBJANUS_DEBUG_RELEASE=0`) it is
+`SAVE_BAD_NAME` or `SAVE_BAD_COMMENT`. Any byte from 0x01 to 0xFF goes, which is what the BIOS takes: `save.c` has
+the measurement.
+
+The check, [`tests/save`](tests/save): run 1 starts with memories nobody formatted, has the BIOS format them
+because the pad says a player agreed, writes three files of known bytes on the console's memory and on a 4 Mbit
+and a 32 Mbit cartridge (one of them filling the free space to the last block; on the 32 Mbit cartridge, whose
+free space is more than the console's RAM holds, pad files of 768 KB come first), checks that one block more is
+refused as no space and leaves the listing as it was and one block less passes, verifies, reads and deletes one.
+[`tests/save_image.py`](tests/save_image.py) then reads the images without the BIOS, after the community's
+description of the format, and every name, comment, date, size and byte must be what was written. One byte of a
+file is flipped in the images, and run 2, from them, must find it with verify and read while the other file
+passes; C held on what run 2 left deletes the test's own files and run 1 passes again. The controls: memories
+nobody formatted and no player's yes are reported unformatted and left untouched, an empty slot is no device, and
+the name one character too long is refused with and without asserts.
+
+On a console the memories hold the player's saves, so filling them takes X held while the disc's menu is up (about
+5 seconds); without it a run writes two small files, deletes the first and leaves `SAVE_B`. It neither writes over
+nor deletes another program's file: C deletes only files whose name and comment are both the test's, which the test
+checks with a `SAVE_B` that has another comment. The screen says in fixed rows what runs now and "SAVE TEST DONE" at
+the end, checked with more lines than it shows. **Do not hold X on a SAROO**: its own library, not the BIOS's,
+answers there, and files as large as the pad files were on 29-11-2026 can damage its cartridge memory
+(`docs/decisions.md`). With X the program asks first whether the library counts with a file's size and doesn't fill
+the memory if it doesn't; that refusal has not been run on a SAROO.
+
+```
+python3 sdk/tests/save.py build/sdk
+```
+
 ### The stacks and their guard
 
 Each SH-2 has a stack of its own, and `saturn_add_disc` says where each one's top is and how many bytes it has
