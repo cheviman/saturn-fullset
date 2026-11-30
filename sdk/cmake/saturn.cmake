@@ -83,16 +83,17 @@
 # `-T ldscripts/janus.x`. Either way, changing the script, or a specs file, links the program again.
 #
 #   saturn_add_asset(<name> <source>      # a program saturn_add_disc or saturn_add_program made, and the asset's file
-#   	FORMAT rgb555|pal4|pal8|tile4|tile8|sprite4|sprite8|sprite16|mesh|pcm|font|strings|song
+#   	FORMAT rgb555|pal4|pal8|tile4|tile8|sprite4|sprite8|sprite16|mesh|pcm|font|strings|song|qoa
 #   	                                  # what satasset turns it into (tools/asset/satasset.c, model.c, pcm.c, po.c,
-#   	                                  # song.c)
+#   	                                  # song.c, qoa.c)
 #   	[NAME <symbol>]                   # default: the file's name without its extension
 #   	[CELL 8|16] [NO_FLIP]             # tile4, tile8: the tile's side; equal tiles only, never flipped
 #   	[FRAME <w>x<h>]                   # sprite*: the sheet's frames (default: the whole sheet)
 #   	[CHARS <chars.txt>]               # font, strings: the font's characters, in its sheet's order (#38)
 #   	[GLYPH 8x8|8x16] [WIDTHS]         # font: the glyph's size (default 8x8); each glyph's width too
 #   	[LANGUAGES <file.po>...]          # strings: the other languages; the source is the first one's PO file
-#   	[SOUNDFONT <file.sf2>])           # song: the .mid's instruments (#107)
+#   	[SOUNDFONT <file.sf2>]            # song: the .mid's instruments (#107)
+#   	[RATE <hz>] [CHANNELS 1|2])       # qoa: the most its rate and its channels may be (default 44100 and 2)
 #
 # The program includes "<symbol>.h": <SYMBOL>_WIDTH, <SYMBOL>_HEIGHT and const uint16_t <symbol>[];
 # with pal4 and pal8 (#83), <SYMBOL>_BPP, <SYMBOL>_COLORS, the indices in const uint8_t <symbol>[] and
@@ -119,6 +120,10 @@
 # const uint8_t <symbol>[<SYMBOL>_SIZE], with <SYMBOL>_VOICES, _TRACKS and _LENGTH (samples at 44,100 Hz); the program
 # loads it with scsp_sound_song_load() and plays it with scsp_sound_song_play(). satasset warns, and the build goes
 # on, when the song needs more than 32 voices at once or doesn't fit in the sound RAM the driver leaves.
+# qoa (#50) takes any sound, a WAV or whatever ffmpeg reads (MP3, Ogg, FLAC, the sound of an MP4), and links the QOA
+# file it encodes into the program, between the symbols <symbol> and <symbol>_end, with <SYMBOL>_RATE, _CHANNELS,
+# _SAMPLES, _SIZE, _OCT and _FNS (tools/asset/qoa.c): libcodec decodes it (LIBRARIES codec, codec/qoa.h). It is
+# resampled down to RATE, 44,100 Hz (the SCSP's own) unless it says less, and mixed down to CHANNELS.
 # The source is a dependency of the conversion, so changing it and building converts it again (#33); a
 # model's material files too, which only satasset knows from the OBJ: it writes them in a depfile (#85).
 #
@@ -755,7 +760,8 @@ function(saturn_add_disc name)
 endfunction()
 
 function(saturn_add_asset name source)
-	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_FLIP;WIDTHS" "FORMAT;NAME;CELL;FRAME;CHARS;GLYPH;SOUNDFONT" "LANGUAGES")
+	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_FLIP;WIDTHS" "FORMAT;NAME;CELL;FRAME;CHARS;GLYPH;SOUNDFONT;RATE;CHANNELS"
+		"LANGUAGES")
 	if(NOT TARGET ${name})
 		message(FATAL_ERROR "saturn_add_asset(${name}): no program '${name}'; call saturn_add_disc or saturn_add_program first")
 	endif()
@@ -795,6 +801,12 @@ function(saturn_add_asset name source)
 	endif()
 	if(arg_WIDTHS)
 		list(APPEND _options --widths)
+	endif()
+	if(arg_RATE)
+		list(APPEND _options --rate ${arg_RATE})
+	endif()
+	if(arg_CHANNELS)
+		list(APPEND _options --channels ${arg_CHANNELS})
 	endif()
 	# A font and strings read the font's characters too; strings, every language's PO file. satasset refuses an
 	# option its format doesn't take, but not a file, so these are checked here.
@@ -838,6 +850,22 @@ function(saturn_add_asset name source)
 
 	# The generated files live in the program's own folder of the build, never beside the source.
 	set(_dir "${CMAKE_CURRENT_BINARY_DIR}/${name}.assets")
+
+	# A sound is a file of its own, linked as it is: no C source.
+	if(arg_FORMAT STREQUAL "qoa")
+		add_custom_command(OUTPUT "${_dir}/${arg_NAME}.qoa" "${_dir}/${arg_NAME}.h"
+			COMMAND "${CMAKE_COMMAND}" -E make_directory "${_dir}"
+			COMMAND "${SATURN_SATASSET}" qoa "${_src}" "${_dir}/${arg_NAME}.qoa" "${_dir}/${arg_NAME}.h" ${arg_NAME}
+				${_options}
+			DEPENDS "${_src}" "${SATURN_SATASSET}"
+			COMMENT "Asset ${arg_NAME} (qoa) of ${name}"
+			VERBATIM)
+		# The header is a source, so it is there before the program's own files are compiled.
+		target_sources(${name} PRIVATE "${_dir}/${arg_NAME}.h")
+		target_include_directories(${name} PRIVATE "${_dir}")
+		_saturn_builtin_asset("saturn_add_asset" ${name} "${_dir}/${arg_NAME}.qoa" ${arg_NAME})
+		return()
+	endif()
 
 	# A model reads files its OBJ names (mtllib): satasset lists them in a depfile, so changing a material
 	# converts the model again, as changing the OBJ does.

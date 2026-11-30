@@ -26,7 +26,10 @@
  *    On stdout, one line: the rate, the channels, the size, the bit rate, and how far the decoded sound is from the
  *    resampled source: the signal to noise ratio over the whole sound, and over its worst 20 ms.
  *
- *    The encoder is QOA's reference one (third_party/qoa, MIT). The resampler and the readers are audio.c's.
+ *    The encoder is QOA's reference one (third_party/qoa, MIT). The resampler and the readers are audio.c's. Each
+ *    file is decoded twice, by the reference decoder and by libcodec's (sdk/janus/libcodec/qoa.c, the one the Saturn
+ *    runs), and one the two don't decode to the same samples is refused: libcodec keeps the predictor's weights
+ *    to 16 bits in its products, and the encoder holds them under that by a penalty, not by a bound.
  */
 
 #include <math.h>
@@ -38,6 +41,7 @@
 #include "pcm.h"
 #include "qoa.h"
 #include "../third_party/qoa/qoa.h"
+#include "../../sdk/janus/libcodec/qoa.h"
 
 // The arguments before the options: the format, the input, the two outputs and the symbol.
 #define QOA_ARGS			6
@@ -120,6 +124,46 @@ snr_of(const int16_t *source, const short *decoded, unsigned long frames, unsign
 		}
 	}
 	*whole_db = (noise > 0.0 && signal > 0.0) ? 10.0 * log10(signal / noise) : SNR_EXACT_DB;
+}
+
+// Whether libcodec decodes the file to the reference decoder's samples.
+static int
+libcodec_agrees(const unsigned char *bytes, unsigned int size, const short *decoded, unsigned long frames, unsigned channels)
+{
+	codec_qoa_info_t info;
+	const int32_t first = codec_qoa_info_get(bytes, size, &info);
+	unsigned long done = 0;
+	uint32_t at = (uint32_t)first;
+
+	if (first == CODEC_QOA_ERROR || info.samples != frames || info.channels != channels) {
+		return 0;
+	}
+	while (done < frames) {
+		int16_t samples[CODEC_QOA_FRAME_SAMPLES];
+		uint32_t count = 0;
+		int32_t frame_size = 0;
+
+		for (unsigned c = 0; c < channels; c++) {
+			codec_qoa_channel_t channel;
+
+			frame_size = codec_qoa_frame_begin(&channel, bytes + at, size - at, c);
+			if (frame_size == CODEC_QOA_ERROR) {
+				return 0;
+			}
+			count = codec_qoa_slices_decode(&channel, samples, CODEC_QOA_FRAME_SLICES);
+			if (count == 0 || count > frames - done) {
+				return 0;
+			}
+			for (uint32_t i = 0; i < count; i++) {
+				if (samples[i] != decoded[(size_t)(done + i) * channels + c]) {
+					return 0;
+				}
+			}
+		}
+		at += (uint32_t)frame_size;
+		done += count;
+	}
+	return 1;
 }
 
 int
@@ -232,6 +276,10 @@ qoa_main(int argc, char **argv)
 	short *decoded = qoa_decode(bytes, (int)size, &decoded_desc);
 	if (!decoded || decoded_desc.samples != desc.samples) {
 		fprintf(stderr, "satasset: %s: the QOA file does not decode to its own samples\n", input);
+		return 1;
+	}
+	if (!libcodec_agrees(bytes, size, decoded, audio.frames, audio.channels)) {
+		fprintf(stderr, "satasset: %s: libcodec doesn't decode this sound as QOA's own decoder does\n", input);
 		return 1;
 	}
 	double whole_db, worst_db;

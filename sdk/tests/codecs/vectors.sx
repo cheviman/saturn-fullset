@@ -1,0 +1,33 @@
+/**
+ *    Name:         vectors.sx
+ *    Description:  The codecs disc's 68000 program's vectors, at sound RAM 0, and its mailbox after them (#50).
+ *    Version:      0.1.0
+ *    Created:      30-11-2026
+ *    Modified:     30-11-2026
+ *    Author:       Sebastian Toyos
+ */
+
+#include "codecs_test.h"
+
+/* The 68000's table, as tests/m68k's: 256 longwords, the reset's stack pointer and program counter, and the rest on
+ * a loop that stops it there, since this program enables no interrupt. */
+#define VECTOR_COUNT	256
+
+	.section .vectors, "a"
+	.long	__sound_ram_end
+	.long	start
+	.rept	VECTOR_COUNT - 2
+	.long	unexpected
+	.endr
+
+	.org	CODECS_M68K_MAILBOX
+	.global	mailbox
+mailbox:
+	.rept	CODECS_MAILBOX_WORDS
+	.long	0
+	.endr
+
+	.text
+	.global	unexpected
+unexpected:
+	bra.s	unexpected

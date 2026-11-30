@@ -67,6 +67,8 @@ add_executable(satdisc disc/satdisc.c disc/satdisc_iso.c)
 # pcm.c its sounds (#84), chars.c the characters file of a font and po.c a game's strings (#38).
 add_executable(satasset asset/satasset.c asset/model.c asset/gltf.c asset/pcm.c asset/chars.c asset/po.c
 	asset/song.c asset/song_build.c asset/smf.c asset/sf2.c asset/audio.c asset/qoa.c
+	# libcodec's QOA decoder as it is: satasset decodes with it each file it writes (#50).
+	"${CMAKE_CURRENT_SOURCE_DIR}/../sdk/janus/libcodec/qoa.c"
 	$<TARGET_OBJECTS:stb_image> $<TARGET_OBJECTS:cjson> $<TARGET_OBJECTS:qoa>)
 # The song format (#107) writes the image Janus's driver reads, so it reads the layout from the headers the driver and
 # libjanus read (scsp/song.h, scsp/sound.h): numbers only, the same for the host's compiler.
