@@ -3880,8 +3880,12 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     display on for the first 3 s, and the trace build (`COMPRESS_TRACE`) keeps the display on and names each step.
     On the console N-34 showed the bars for the 3 s, then black while it measured, the SAROO's light blinking,
     then its pages, after **about 3 minutes** (Sebas, by eye) against the emulator's ~2, though the SAROO's reads
-    are ~7 times faster and the unpacking within a few %: the extra minute is spent where the record doesn't time
-    (`//?`: the opens, cdfs_path_find's directory reads, the CD block's commands between the reads). So with the
+    are ~7 times faster and the unpacking within a few %. **0.2.1's run, timed by hand (30-11-2026): 1:58 from the
+    SAROO's launch to the first page**, a few seconds either way, so there is no extra minute: 0.2.0's three were the
+    eye's. Of those 118 s the record times 66 (the reads 2.3 s, the unpacking 64.1 s, Huffman's 37.8 of them); the
+    rest is the boot (the BIOS's and the SAROO's, the 3 s of bars), the checks the record doesn't time (CRC-8 over
+    33 MB, memset over 29 MB, memcmp over 4 MB) and the 84 opens with the CD block's commands between the reads. On
+    the native the timed part is 82 s (the reads 20.1 s on its 2x drive, the unpacking 61.6 s). So with the
     display off the console shows black even with BDCLMD 1 and a back screen of a colour a line (#249's question,
     for this case: the native's black). 0.2.0 against 0.1.0 on the native: the sizes, statuses, flipped byte and
     failures the same, the unpack medians 245 of 252 within 1% (at most 1.75%), the reads 1% on average (up to
@@ -3894,11 +3898,12 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     0.08%, 0.00%, `ok`); the flipped byte LZ4 1 (the CRC), LZSA2 2 (refused); all 13 pages photographed (SPR8 included
     this time), every status `00`. A.BIN's column is 0.2.0's to the tenth (PRS into VDP1 VRAM 56.3 against 56.2 read
     in 0.2.0: one tenth, a reading off a photo), Huffman's 205 now printed whole. The bars, then black with the SAROO's
-    light blinking, then the pages, as 0.2.0; the black wasn't timed (`//?`). The photos are beside the disc in
-    `build/console-1130/34/photos` (outside the repo).
+    light blinking, then the pages, as 0.2.0, the first page at 1:58 from the launch (by hand). The photos are beside
+    the disc in `build/console-1130/34/photos` (outside the repo).
   - Not measured: the load time on a real drive (#324); macOS; the slave SH-2 or the SCU's DMA beside the unpack;
     LZSA2 and LZ4 with other settings (LZSA's favour-speed flag, LZ4's levels); files over 88 KB; ZX0 (LZSA2 was
-    taken for the "LZSA2 or ZX0" slot); where the console's third minute goes (0.2.1's run wasn't timed either).
+    taken for the "LZSA2 or ZX0" slot); the native's run to the second (compress.py runs 6,000 frames and doubles
+    them, so its ~2 minutes is between 100 and 200 s).
 - **A `COMPRESSED` file on the disc is a 16-byte header and the stream, and `fs_load` loads only those** (29-11-2026,
   #34's API). `saturn_add_disc(... COMPRESSED <file>...)` runs `satpack file`, which writes libbcl's `fs_pack.h`
   header and then the stream as `satpack lzsa2` writes it alone; `fs_load(path, destination, destination_size,
