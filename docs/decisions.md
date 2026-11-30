@@ -3462,8 +3462,24 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     then run 1 again. Every screen ended `SAVE TEST DONE: ALL AS EXPECTED` with no `!` line: line for line the
     emulator's run 2 without the flip and its `clean-own` case. So write, list, find, verify, read and delete by name
     and comment go through the SAROO's library as through the BIOS's, with the sizes the test writes without X
-    (1,000 and 3,000 bytes). What it left on the card was not read this time (no copy of `SS_SAVE.BIN` or
-    `SS_MEMS.BIN`), and it is still not the BIOS's library: #35's console point stays as above.
+    (1,000 and 3,000 bytes). It is still not the BIOS's library: #35's console point stays as above.
+  - **What those three boots left on the SAROO's SD, read on the PC** (30-11-2026, copies of `SS_SAVE.BIN` and
+    `SS_MEMS.BIN` taken after boot 3, read with a script outside the repo after the layouts the bytes show, which
+    are the public source's as described above). The internal memory is the 64 KB slot of `JANUS     V1.000` in
+    `SS_SAVE.BIN` (its seventh, at 0x70000; the file's first block lists the product IDs, 16 bytes each): a
+    "SaroSave" block 0 with the block size (128) and the free count at 0x0C and 0x0E and a used-block bitmap at 0x40;
+    a file's first block holds its name (12 bytes), size (4, big-endian), comment (11), language, date (4, the
+    community's minutes since 1980) and, at 0x40, its own bitmap of data blocks, which hold whole 128-byte pieces
+    of the data with no header. The cartridge memory is "SaroMems": 8,388,608 bytes and the free count in its
+    header, a name index at 0x400 (16 bytes a file), and a file's 1,024-byte header with the same fields and, at
+    0x40, the list of its data blocks (16-bit, 0-ended). In both, `SAVE_B` (comment `SECOND`, language 1, 3,000
+    bytes) is the only file indexed, and its bytes are, all 3,000, what the test writes; `SAVE_A_1234`'s header and
+    its 1,000 bytes are still in place (blocks 1 to 9 of the slot, blocks 8 and 9 of the cartridge) but out of
+    the bitmap and the index: deleted. The free counts agree with the bitmap (486 of 512 in the slot) and with
+    29-11's wipe (8,056 less `SAVE_B`'s 4 blocks: 8,052). The ten pad files of 29-11 are still in the cartridge's
+    data area, unindexed. //? Both files date `SAVE_B` 24,678,206 minutes, 02-12-2026 15:26 by the community's
+    count, two days and some hours after boot 3 (30-11-2026, before noon): the console's clock, or the SAROO's
+    library's own date conversion (the BIOS's gave the clock the program read, on the emulator), is not known.
 
 - **`saturn` is one application in layers** (#261; Sebas, 28-11-2026: an end-user front, a development front and a
   recompilation front, "or the same one, scalable"). The user layer (window, video, audio, input, disc and BIOS) is
