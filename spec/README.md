@@ -3,7 +3,7 @@
 	Description:  What spec/ is: the clean room's output for SGL and SBL (#22), and how it is made and read
 	Version:      0.1.0
 	Created:      28-11-2026
-	Modified:     28-11-2026
+	Modified:     30-11-2026
 	Author:       Sebastian Toyos
 -->
 # spec/: SGL and SBL, as behavior
@@ -176,6 +176,10 @@ the verdict and nothing else:
   run): enough to place a difference, never a block of the reference. Addresses are offsets in each
   memory as the native's dump holds it.
 - **The image at that frame** (or at the last one): equal, or how many pixels differ.
+- **The text the programs send out on the SCI, when the request asks for it: EQUAL or DIFFER, and
+  nothing else** (Sebas, 30-11-2026, from #16's verdict). It is one answer for all the discs of the
+  request: never which scenario or which line differs, nor any of the text. The chips don't show what
+  a program only keeps in work RAM (#16's event lists), so for such a program the text is what tests it.
 
 Its controls, measured on SaturnRingLib's `VDP1 - Sprites` (28-11-2026): the reference disc against
 itself gives EQUAL over the 1500 frames, image included; the same disc with one byte of the texture
