@@ -46,6 +46,14 @@ __reset(void)
 
     vdp2_scrn_display_set(VDP2_SCRN_DISP_NONE);
 
+    /* Every bank's cycle pattern to no access, so a screen the exception screen or an assert then puts up
+     * (dbgio's NBG3 in VRAM-B1) has its reads in a VRAM whose other banks hold nothing else. Measured on
+     * the console (#348, 30-11-2026, docs/decisions.md): with the three other banks left at a program's
+     * "CPU read/write" timings (libsgl's FEEE EEEE in A0, A1 and B0) and RBG0 off, the console does not
+     * display NBG3 at all, text in VRAM or not, while the native does; with those banks at no access it
+     * displays it. The screens are all off here, so no read is lost. //ok, 30-11-2026 */
+    vdp2_vram_cycp_clear();
+
     vdp2_sprite_priority_set(0, 0);
     vdp2_sprite_priority_set(1, 0);
     vdp2_sprite_priority_set(2, 0);

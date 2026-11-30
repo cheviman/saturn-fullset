@@ -3859,9 +3859,26 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     console under libsgl's state with NBG0, NBG1 and RBG0 on (BGON 001B): the state that fails is theirs with those
     three off. ST-058-R2 says the rotation data bank bits apply only while the rotation scroll screen shows
     (p. 147) and colour RAM mode 1 is the mode those 18 run under, so neither is the rule on paper.
-  - **Which register** is `exception_screen_sgl_sweep` (0.3.0): after the verdict, each of those differences alone
-    from the handler's state, 3 s under its own colour, then all together, in a loop; its console reading goes
-    here, with the native's rule, when it is in. Not measured: Linux, macOS.
+  - **Which register: the cycle patterns of the banks NBG3 doesn't use.** `exception_screen_sgl_sweep` (0.3.0,
+    7dfdcda) runs, after the verdict, each of those differences alone from the handler's state, 3 s under its own
+    colour, then all together, in a loop; the native shows the legend under every step. The console (Sebas's
+    video, 30-11-2026, the ISO `5a5b04c5`): the legend and the CPU's row show under **CYCA0, CYCA1 and CYCB0 at
+    FFFF FFFF alone** (black), under BGON 001B (magenta: RBG0 back on, and its RDBSxx banks are those three, whose
+    cycle patterns the chip then ignores, ST-058-R2 p. 31) and under all together (rose); under none of the other
+    nine (the rotation data bank bits, colour RAM mode 0, CYCB1 with NBG3 alone, CHCTLA, TVMD, SPCTL, the
+    priorities, the windows, the maps). So: **with RBG0 off, the "CPU read/write" timings (E) libsgl's base state
+    leaves at T1 to T7 of VRAM-A0, A1 and B0 keep NBG3, whose reads are in B1 (T3 character, T7 pattern name),
+    from being displayed on the console**; with those three banks at no access it is displayed. That is why #16's
+    18 other discs show their pages: RBG0 is on there, and the three banks are its rotation data banks. The manual
+    says of the CPU timing only that the VDP2 "approves access only in that timing" and that when the CPU asks for
+    none, VRAM is not touched at any timing (p. 35), and draws it set in the same timings of both halves of a
+    divided bank (Figure 3.7, p. 37); the display rule is the console's.
+    //? Which banks and which timings do it is `exception_screen_sgl_sweep2` (0.4.0): B0 alone or A0 and A1 alone
+    //? back to no access; CPU only at T3 and T7, or everywhere but; every timing CPU; NBG0's reads instead of
+    //? CPU; CPU in B1 beside NBG3's reads. Its reading, and the native's rule from it, go here.
+  - **Janus** (`kernel/reset-internal.c`): `__reset()` clears every bank's cycle pattern after it turns the screens
+    off, so the exception screen and an assert put dbgio's NBG3 up in a VRAM whose other banks hold no access,
+    the state the `janus` disc showed the legend under on the console. Not measured: Linux, macOS.
 
 ## Hardware on the bench
 
