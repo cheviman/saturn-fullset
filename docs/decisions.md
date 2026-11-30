@@ -3441,7 +3441,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     files of the run before and, on purpose, the Daytona and Rally saves the memory manager had shown there were
     theirs to delete: their absence is not damage. //? There is no copy from before the runs.
   - **The console run with the BIOS's own library is still pending, and the disc for it is built** (30-11-2026).
-    `R-35 save 22b09adb`: `sdk/tests/save` from c80a1d8, SHA-256 of the ISO
+    `T-35 save 22b09adb`: `sdk/tests/save` from c80a1d8, SHA-256 of the ISO
     `22b09adb1bba851497c4850a2f8bef54389242ab627f08155b94ff37bd4bb9ea`, 165,888 bytes; `save.py` passes its 20 cases
     with it on the native (Windows, the round's emulator at c80a1d8). The bench has a SAROO and no CD burner (#324),
     and the SAROO's configuration (tpunix/SAROO, `doc/saroocfg.txt`, read 30-11-2026) has no option that leaves the
