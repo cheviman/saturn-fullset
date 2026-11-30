@@ -10,8 +10,10 @@
  */
 
 #include <game2d.h>
+#include <text.h>
 
 #include "beep.h"
+#include "letters.h"
 #include "sheet4.h"
 #include "sheet8.h"
 #include "sheet16.h"
@@ -44,11 +46,16 @@ static const SpriteAsset _sheet4_asset = SPRITE_ASSET(sheet4, SHEET4);
 static const SpriteAsset _sheet8_asset = SPRITE_ASSET(sheet8, SHEET8);
 static const SpriteAsset _sheet16_asset = SPRITE_ASSET_RGB(sheet16, SHEET16);
 static const SoundAsset _beep_asset = SOUND_ASSET(beep, BEEP);
+static const text_font_t _letters_font = TEXT_FONT(letters, LETTERS, letters_widths);
+
+// The dots between two letters of the sample's own font.
+#define LETTERS_SPACING 1
 
 static Sprite _ship4;
 static Sprite _ship8;
 static Sprite _ship16;
 static Sound _beep;
+static Font _letters;
 
 // One statement a line, and only draw calls and the button's if: what primitives.py reads.
 static void
@@ -96,6 +103,7 @@ drawScene(void)
 	drawText("Hello, Saturn!\n0123456789", 128, 76, TEXT_COLOR);
 	drawText("[café]", 128, 96, COLOR_RGB(10, 31, 20));
 	drawText("cut by the edge", 260, 108, COLOR_ORANGE);
+	drawTextFont(_letters, "Ma\u00f1ana: 100%", 128, 106);
 
 	// Sprites: 16, 256 and 32768 colours, the sheet's frames, the flips, and one at twice its size.
 	drawText("SPRITES", 8, 116, COLOR_WHITE);
@@ -141,6 +149,7 @@ main(void)
 	_ship8 = loadSprite(&_sheet8_asset);
 	_ship16 = loadSprite(&_sheet16_asset);
 	_beep = loadSound(&_beep_asset);
+	_letters = loadFont(&_letters_font, letters_palette, LETTERS_SPACING);
 
 	while (true) {
 		if (isButtonPressed(BUTTON_A)) {

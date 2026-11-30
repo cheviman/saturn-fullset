@@ -37,9 +37,10 @@
  *    what the calls before it drew.
  *
  *    Each function says which chip it touches and what it costs. "Commands" are VDP1 commands: a frame holds
- *    GAME_COMMANDS_MAX of them. "Dots" are what the VDP1 fills. The cycles are the master SH-2's, measured on the
- *    native emulator with sdk/tests/game2d's cost disc (game2d.py --cost), rounded up to the next 100:
- *    //? the console hasn't run it.
+ *    GAME_COMMANDS_MAX of them. "Dots" are what the VDP1 fills. "Cycles" are the master SH-2's, with the code in
+ *    the cache, measured on the native emulator (sdk/tests/game2d/cost.py) and rounded up to the next 100; "about
+ *    100" is anything under that, where what is around a call weighs as much as it does.
+ *    //? The console hasn't measured them.
  *
  *    What goes past a limit stops the program with an assert that names the call: more commands than the list holds
  *    (liblayer2d's "draw_list: more tables than the command table region holds"), no room in VDP1 VRAM, VDP2 VRAM,
@@ -50,10 +51,12 @@
  *    With the middle layer (liblayer2d) and the low one (libjanus): the frame's list is liblayer2d's draw list,
  *    open between two endFrame calls, so a game adds its own commands with draw_list_sprite_add and
  *    draw_list_shape_add. This layer draws at depth GAME_DEPTH: a larger depth goes under everything it draws, a
- *    smaller one over it, and the same one in the order of the calls. A game never calls draw_list_begin,
- *    draw_list_submit or the vdp1_sync and vdp2_sync calls: endFrame does. sprite_vram_alloc, the sound driver
- *    (scsp.h) past this layer's slots and the VDP2's registers, which endFrame commits, are free to use, but for
- *    what each part of this header says it takes.
+ *    smaller one over it, and the same one in the order of the calls. What this layer's own calls don't set of the
+ *    VDP2's registers (a colour offset, a window) is the game's, through liblayer2d or libjanus, and is shown with
+ *    the frame: endFrame commits them. A game doesn't call draw_list_begin, draw_list_submit, vdp1_sync or
+ *    vdp1_sync_render_set, as endFrame is their caller, nor plane_layer_set beside this layer's tile maps. The
+ *    memories are shared through the same allocators (sprite_vram, scsp.h's sound RAM), but for what each part of
+ *    this header says it takes.
  */
 
 #ifndef _GAME2D_H_
@@ -138,7 +141,8 @@ typedef unsigned short Color;
  * Sets the 320 x 224 display, colour RAM mode 1 (2048 colours), RGB sprites beside palette ones, a black
  * background, the sprites' VDP1 VRAM and the frame's list (liblayer2d), the pads (input.h) and the built-in font,
  * and opens the first frame. Both chips' registers, VDP1 VRAM (3,552 bytes for the font and the text's colours) and
- * about 88 KB of work RAM, 10 KB of which is free again when it returns.
+ * about 108 KB of work RAM, most of it liblayer2d's: the list's tables and their order, and a count for each 32
+ * bytes of VDP1 VRAM. 8 KB more while it runs.
  *
  * Cost: up to three fields; once.
  *
@@ -154,11 +158,12 @@ extern void initGame(void);
  * one, and reads the input layer's devices. The VDP1 draws while this call waits, not while the game runs: a frame
  * takes the fields the game's code and the VDP1's drawing need one after the other, and it is shown whole, never
  * cut. With both in a field, the game runs at 60 frames a second (50 on PAL).
+ * //? Not measured on the console. On today's native it runs at 30, as its VCNT holds Janus's wait for line 0 (#357).
  *
  * The frame buffer is cleared by the hardware during the blank for the 176 lines that fit on NTSC, and by a polygon
  * of 320 x 48 dots, the list's first command, for the rest (ST-013-R3, p. 49-50, Table 4.5).
  *
- * Cost: the wait; a command and 15,360 dots for the clear; about 18 cycles a command for the list's order.
+ * Cost: the wait; a command and 15,360 dots for the clear; a read of work RAM a command.
  *
  * Example: the one at this file's start.
  */
@@ -233,7 +238,7 @@ extern void endCamera(void);
  * colour. Exactly width x height dots: a VDP1 polygon with its corners on the rectangle's corner dots, cut to the
  * screen, so it can be larger.
  *
- * Cost: 1 command, width x height dots on the screen and about 1,000 cycles.
+ * Cost: 1 command, width x height dots on the screen and about 500 cycles.
  *
  * Example: drawRectangle(10, 10, 100, 50, COLOR_RED);
  */
@@ -249,7 +254,7 @@ extern void drawRectangle(int x, int y, int width, int height, Color color);
  * (ST-013-R3, 7.9, p. 130). The screen cuts what is past it; an end outside -1024..1023 on the screen stops the
  * program unless the whole line is past one side of the screen.
  *
- * Cost: 1 command, a dot for each step of its longer side (those past the screen too) and about 1,000 cycles.
+ * Cost: 1 command, a dot for each step of its longer side (those past the screen too) and about 500 cycles.
  *
  * Example: drawLine(0, 0, GAME_WIDTH - 1, GAME_HEIGHT - 1, COLOR_WHITE);
  */
@@ -268,10 +273,10 @@ extern void drawLine(int x0, int y0, int x1, int y1, Color color);
  *
  * Cost, when all of it is on the screen:
  *
- *     radius              0    1    4    8   16    30    64   112
- *     commands            1    1    5    9   19    35    75   131
- *     dots                1    9   69  225  861 2,933 13,085 39,765
- *     cycles          1,100
+ *     radius          0      4      8     16      30      64     111
+ *     commands        1      5      9     19      35      75     131
+ *     dots            1     69    225    861   2,933  13,085  39,061
+ *     cycles        600  2,500  4,400  9,000  16,500  35,200  61,300
  *
  * A radius r takes about 1.17 x r commands; the boxes off the screen take none.
  *
@@ -301,7 +306,7 @@ typedef struct Font {
  * '?'. A font of the game's own has other letters and colours (loadFont). A VDP1 sprite a character, with a lookup
  * table for each colour (GAME_TEXT_COLORS_MAX in a frame, 32 bytes of VDP1 VRAM each).
  *
- * Cost: 1 command, 64 dots and about 1,900 cycles a character, the spaces too, when the text starts on the screen;
+ * Cost: 1 command, 64 dots and about 800 cycles a character, the spaces too, when the text starts on the screen;
  * text that doesn't is measured first, and none of it on the screen adds no command. The first time in a frame a
  * new colour is used, 16 writes to VDP1 VRAM.
  *
@@ -314,7 +319,7 @@ extern void drawText(const char *text, int x, int y, Color color);
  *
  * text: a string. Returns 8 dots a character. No chip.
  *
- * Cost: a search of the font for each character.
+ * Cost: about 300 cycles a character.
  *
  * Example: drawText(text, (GAME_WIDTH - measureText(text)) / 2, 100, COLOR_WHITE);
  */
@@ -357,7 +362,7 @@ extern void unloadFont(Font font);
  * font: from loadFont. text: a UTF-8 string, as drawText's; a character the font lacks draws its '?', or nothing
  * when it has none. (x, y): the first glyph's top-left dot. A VDP1 sprite a glyph (liblayer2d's text.h).
  *
- * Cost: 1 command, the glyph's dots and about 1,900 cycles a character, as drawText.
+ * Cost: 1 command, the glyph's dots and about 800 cycles a character, as drawText.
  *
  * Example: drawTextFont(font, game_text[language][GAME_TEXT_STR_TITLE], 16, 16);
  */
@@ -445,7 +450,7 @@ extern void unloadSprite(Sprite sprite);
  * sprite: from loadSprite. (x, y): its top-left dot. Its transparent dots show what is under. A VDP1 normal sprite,
  * exact to the dot.
  *
- * Cost: 1 command, width x height dots (the transparent ones too) and about 1,500 cycles.
+ * Cost: 1 command, width x height dots (the transparent ones too) and about 700 cycles.
  *
  * Example: drawSprite(car, 160, 120);
  */
@@ -471,7 +476,7 @@ extern void drawSpriteFrame(Sprite sprite, int frame, int x, int y, Flip flip);
  * //? which dot of the frame each one shows is the VDP1's own stepping. Its rows on the native emulator aren't
  * checked against the manual (emu/src/vdp1, #165). The rest as drawSpriteFrame.
  *
- * Cost: 1 command, the larger of both sizes' dots, and about 1,600 cycles.
+ * Cost: 1 command, the larger of both sizes' dots, and about 700 cycles.
  *
  * Example: drawSpriteScaled(boss, 0, 100, 40, boss.width * 2, boss.height * 2, FLIP_NONE);
  */
@@ -508,7 +513,7 @@ extern void drawSpriteScaled(Sprite sprite, int frame, int x, int y, int width, 
  * them; false with no pad. Player 1 is the first device with buttons, port 1 first. The SMPC collects the pads at
  * every vertical blank (input.h, libjanus); axes, keyboards and the pointer's place are input.h's own calls.
  *
- * Cost: about 300 cycles.
+ * Cost: about 100 cycles.
  *
  * Example: if (isButtonDown(BUTTON_A)) { x++; }
  */
@@ -519,7 +524,7 @@ extern bool isButtonDown(unsigned int buttons);
  *
  * buttons: as isButtonDown; several are one button, so one pressed while another is down isn't a press. No chip.
  *
- * Cost: about 300 cycles.
+ * Cost: about 100 cycles.
  *
  * Example: if (isButtonPressed(BUTTON_START)) { paused = !paused; }
  */
@@ -530,7 +535,7 @@ extern bool isButtonPressed(unsigned int buttons);
  *
  * buttons: as isButtonPressed. A pad unplugged while a button is down lets go of nothing. No chip.
  *
- * Cost: about 300 cycles.
+ * Cost: about 100 cycles.
  *
  * Example: if (isButtonReleased(BUTTON_A)) { shoot(charge); }
  */
@@ -542,7 +547,7 @@ extern bool isButtonReleased(unsigned int buttons);
  * player: 1 to GAME_PLAYERS_MAX, counting the devices with buttons, port 1's first and a multitap's in order; with
  * no device for it, false. No chip.
  *
- * Cost: about 300 cycles, and more for a later player.
+ * Cost: about 100 cycles, and more for a later player.
  *
  * Example: if (isPlayerButtonDown(2, BUTTON_UP)) { paddle2--; }
  */
@@ -551,7 +556,7 @@ extern bool isPlayerButtonDown(int player, unsigned int buttons);
 /**
  * isButtonPressed of any player: player and buttons as isPlayerButtonDown.
  *
- * Cost: about 300 cycles. No chip.
+ * Cost: about 100 cycles. No chip.
  *
  * Example: if (isPlayerButtonPressed(2, BUTTON_START)) { players = 2; }
  */
@@ -560,7 +565,7 @@ extern bool isPlayerButtonPressed(int player, unsigned int buttons);
 /**
  * Whether a player has a device with buttons: player as isPlayerButtonDown.
  *
- * Cost: about 200 cycles. No chip.
+ * Cost: about 100 cycles. No chip.
  *
  * Example: const int players = isPlayerConnected(2) ? 2 : 1;
  */
@@ -621,7 +626,7 @@ extern Sound loadSound(const SoundAsset *asset);
  * more sound at once. Its end is worked out from its length, so its slot is free up to 5 frames after it. The
  * 68000's driver keys it on.
  *
- * Cost: about 4,000 cycles, with 18 accesses to the sound RAM; more when the driver has 15 commands waiting, as it
+ * Cost: about 1,200 cycles, with 18 accesses to the sound RAM; more when the driver has 15 commands waiting, as it
  * waits for them.
  *
  * Example: playSound(engine);
@@ -647,7 +652,7 @@ extern void playSoundEx(Sound sound, int volume, int pan, bool loop);
  *
  * sound: from loadSound.
  *
- * Cost: as playSound's when it has played, else about 400 cycles.
+ * Cost: as playSound's when it has played, else about 100 cycles.
  *
  * Example: stopSound(engine);
  */
@@ -658,7 +663,7 @@ extern void stopSound(Sound sound);
  *
  * sound: from loadSound. No chip.
  *
- * Cost: about 400 cycles.
+ * Cost: about 100 cycles.
  *
  * Example: if (!isSoundPlaying(voice)) { playSound(next); }
  */
@@ -674,6 +679,397 @@ extern bool isSoundPlaying(Sound sound);
  * Example: unloadSounds(); boss_sound = loadSound(&boss_asset);
  */
 extern void unloadSounds(void);
+
+/*
+ * Music, with the same driver as the sounds.
+ */
+
+// A song satasset converted from a .mid and its .sf2 (saturn_add_asset's FORMAT song SOUNDFONT <file.sf2>, after
+// saturn_add_sound_driver): MUSIC_ASSET(stage1, STAGE1).
+typedef struct MusicAsset {
+	const void *data;
+	uint32_t size;
+} MusicAsset;
+
+#define MUSIC_ASSET(symbol, SYMBOL)	{ .data = (symbol), .size = SYMBOL##_SIZE }
+
+// A loaded song. voices and tracks are the game's to read; the rest is the layer's.
+typedef struct Music {
+	uint32_t address;
+	uint32_t size;
+	short voices;
+	short tracks;
+} Music;
+
+/**
+ * Loads a song.
+ *
+ * asset: the song; its data isn't read after this call. Returns the music. A song's image and its samples go to the
+ * sound RAM, and an assert stops one that doesn't fit. From then on the last slots, one for each of its voices, are
+ * the music's, and the sounds play on the rest; with several songs, as many as the one with the most voices. An
+ * assert stops a song loaded while a sound plays on one of those slots: load the music before playing sounds.
+ *
+ * Cost: a write of 16 bits to the sound RAM for each 2 bytes, at load.
+ *
+ * Example:
+ *
+ *     #include "stage1.h"
+ *     static const MusicAsset stage1_asset = MUSIC_ASSET(stage1, STAGE1);
+ *     const Music stage1_music = loadMusic(&stage1_asset);
+ */
+extern Music loadMusic(const MusicAsset *asset);
+
+/**
+ * Plays a song from its start; the one playing stops.
+ *
+ * music: from loadMusic. loop: at its end it starts over; without it, it stops there. The 68000's driver plays it,
+ * with no work of the SH-2's. Its tempo and its tracks can be changed while it plays with scsp_sound_song_tempo_set
+ * and scsp_sound_song_tracks_set (scsp.h).
+ *
+ * Cost: playSound's.
+ *
+ * Example: playMusic(stage1_music, true);
+ */
+extern void playMusic(Music music, bool loop);
+
+/**
+ * Stops the music, if it plays: its notes end as their instruments do.
+ *
+ * Cost: playSound's. The SCSP, through the driver.
+ *
+ * Example: stopMusic();
+ */
+extern void stopMusic(void);
+
+/*
+ * Animations.
+ */
+
+// Frames of a sprite sheet, one after another. The game fills the first four; elapsed starts at 0 and is the
+// layer's.
+typedef struct Animation {
+	// The sheet's first frame, how many there are, and the game's frames each one shows.
+	unsigned short first;
+	unsigned short count;
+	unsigned short ticks;
+	// From its last frame back to the first; without it, it stays on the last.
+	bool loop;
+	unsigned int elapsed;
+} Animation;
+
+/**
+ * Moves an animation on by one of the game's frames: once a frame, for each character that moves.
+ *
+ * animation: an assert stops one with a count or ticks of 0, in this call and the next four. No chip.
+ *
+ * Cost: about 100 cycles.
+ *
+ * Example: Animation walk = { .first = 0, .count = 4, .ticks = 8, .loop = true }; ... updateAnimation(&walk);
+ */
+extern void updateAnimation(Animation *animation);
+
+/**
+ * Takes an animation back to its start. animation: as updateAnimation.
+ *
+ * Cost: about 100 cycles. No chip.
+ *
+ * Example: if (isButtonPressed(BUTTON_B)) { resetAnimation(&attack); }
+ */
+extern void resetAnimation(Animation *animation);
+
+/**
+ * The frame of its sheet an animation shows now. animation: as updateAnimation.
+ *
+ * Returns the frame, for drawSpriteFrame. No chip.
+ *
+ * Cost: about 100 cycles, a division among them.
+ *
+ * Example: drawSpriteFrame(hero, getAnimationFrame(&walk), x, y, FLIP_HORIZONTAL);
+ */
+extern int getAnimationFrame(const Animation *animation);
+
+/**
+ * Whether an animation that doesn't loop has shown its last frame for all its ticks. animation: as updateAnimation.
+ *
+ * Returns false for one that loops. No chip.
+ *
+ * Cost: about 100 cycles.
+ *
+ * Example: if (isAnimationOver(&explosion)) { alive = false; }
+ */
+extern bool isAnimationOver(const Animation *animation);
+
+/**
+ * A sprite's frame an animation shows now: drawSpriteFrame with getAnimationFrame.
+ *
+ * sprite, (x, y) and flip: as drawSpriteFrame. animation: as updateAnimation. VDP1.
+ *
+ * Cost: drawSprite's, and getAnimationFrame's.
+ *
+ * Example: drawAnimation(hero, &walk, x, y, left ? FLIP_HORIZONTAL : FLIP_NONE);
+ */
+extern void drawAnimation(Sprite sprite, const Animation *animation, int x, int y, Flip flip);
+
+/*
+ * Tile maps.
+ */
+
+// A tile set and its map satasset converted (saturn_add_asset's FORMAT tile4 or tile8, with CELL 16 for 16x16
+// tiles): TILE_MAP_ASSET(level, LEVEL).
+typedef struct TileMapAsset {
+	const void *tiles;
+	const uint32_t *map;
+	const uint16_t *palettes;
+	uint16_t tileCount;
+	uint16_t tileSize;
+	uint16_t mapWidth;
+	uint16_t mapHeight;
+	uint8_t tileSide;
+	uint8_t paletteCount;
+	uint8_t bpp;
+} TileMapAsset;
+
+#define TILE_MAP_ASSET(symbol, SYMBOL)                                                                     \
+	{ .tiles = (symbol), .map = symbol##_map, .palettes = symbol##_palette,                            \
+	  .tileCount = SYMBOL##_TILES, .tileSize = SYMBOL##_TILE_SIZE,                                     \
+	  .mapWidth = SYMBOL##_MAP_WIDTH, .mapHeight = SYMBOL##_MAP_HEIGHT,                                \
+	  .tileSide = SYMBOL##_TILE_SIDE, .paletteCount = SYMBOL##_PALETTES, .bpp = SYMBOL##_BPP }
+
+// A loaded tile map. width and height are its dots, the game's to read (a camera's limits); index is the layer's.
+typedef struct TileMap {
+	int index;
+	int width;
+	int height;
+} TileMap;
+
+// What getTile returns outside the map.
+#define GAME_NO_TILE			(-1)
+
+/**
+ * Loads a tile map: up to GAME_TILE_MAPS_MAX, each over the ones loaded before it and all of them under the sprites.
+ *
+ * asset: the map; its tiles, palettes and map stay where they are while it is loaded. Returns the map, which shows
+ * once drawTileMap draws it. The maps take the VDP2's scroll planes NBG0 to NBG3 in order (liblayer2d's
+ * scroll_plane.h, which works out the banks and the cycle patterns): their tiles go to VDP2 VRAM, all but the top
+ * 16 KB of bank B1, their pattern names to B1, and their palettes to colour RAM's entries 0 to 1023. The map is also
+ * copied to work RAM, 4 bytes a tile. A map's tiles take up to a bank, 128 KB. An assert stops what doesn't fit:
+ * liblayer2d's "plane_banks: ..." for the tiles and the names, and "plane: ..." for the colours.
+ *
+ * Cost: at load, and not before: the screen is off for two fields and as long as it takes to write every loaded
+ * map again. Call it before the frame's first draw.
+ *
+ * Example:
+ *
+ *     #include "level.h"
+ *     static const TileMapAsset level_asset = TILE_MAP_ASSET(level, LEVEL);
+ *     const TileMap level_map = loadTileMap(&level_asset);
+ */
+extern TileMap loadTileMap(const TileMapAsset *asset);
+
+/**
+ * Takes every tile map off the screen and frees what they took: for a game that loads each level's.
+ *
+ * A map loaded before isn't valid any more. The VDP2's registers. Call it before the frame's first draw.
+ *
+ * Cost: up to a field.
+ *
+ * Example: unloadTileMaps(); level_map = loadTileMap(&level2_asset);
+ */
+extern void unloadTileMaps(void);
+
+/**
+ * Puts a tile map over the sprites, the shapes and the text, or back under them.
+ *
+ * map: from loadTileMap. front: over them. Up to two maps go over them, and an assert stops a third. The VDP2's
+ * priorities, from this frame on; text.h's and draw_list.h's drawings go under it too, as they are sprites.
+ *
+ * Cost: about 200 cycles. No command and no dots.
+ *
+ * Example: setTileMapFront(trees, true);
+ */
+extern void setTileMapFront(TileMap map, bool front);
+
+/**
+ * A tile map, in this frame: one that a frame doesn't draw isn't on the screen.
+ *
+ * map: from loadTileMap, once a frame (an assert stops the second). (x, y): where its top-left dot goes, or where it
+ * is in the world, with a camera. It repeats past its edges, every way. Its transparent dots show what is under. A
+ * VDP2 scroll plane's scroll, exact to the dot, which changes with the frame. An assert stops a map more than 32,767
+ * dots off.
+ *
+ * Cost: no command and no dots. About 900 cycles, and, when it has moved by a tile, the tiles of the rows and
+ * columns that come near the screen, each one a write to VDP2 VRAM: about 25,000 cycles for a row or a column of 64
+ * 8x8 tiles (a page of 16x16 ones is 32). They are written
+ * off the screen while a map of 8x8 tiles moves less than 88 dots across and 136 down a frame (80 and 136 with
+ * 16x16 ones): a longer jump can show its old tiles for a field.
+ *
+ * Example: beginCamera(camera); drawTileMap(level_map, 0, 0); endCamera();
+ */
+extern void drawTileMap(TileMap map, int x, int y);
+
+/**
+ * The tile at a dot of a map: what the hero stands on.
+ *
+ * map: from loadTileMap. (x, y): the dot, from the map's top left, which is the world's when the map is drawn at
+ * (0, 0). Returns the tile's number in its tile set (satasset numbers them as they first appear, left to right and
+ * top to bottom; a tile and its flips are one), or GAME_NO_TILE outside the map. No chip.
+ *
+ * Cost: about 300 cycles, two divisions among them.
+ *
+ * Example: if (getTile(level_map, x, y + 16) == TILE_FLOOR) { falling = false; }
+ */
+extern int getTile(TileMap map, int x, int y);
+
+/*
+ * Collisions, between what the calls above draw: two things collide when they have a dot in common.
+ */
+
+typedef struct Rectangle {
+	int x;
+	int y;
+	int width;
+	int height;
+} Rectangle;
+
+/**
+ * Whether two rectangles, as drawRectangle draws them, have a dot in common.
+ *
+ * a, b: the rectangles; one with no dots collides with nothing. No chip.
+ *
+ * Cost: about 100 cycles.
+ *
+ * Example: if (checkCollisionRectangles(hero_box, coin_box)) { coins++; }
+ */
+extern bool checkCollisionRectangles(Rectangle a, Rectangle b);
+
+/**
+ * Whether two circles collide: their centres are closer than both radiuses and 1.
+ *
+ * (x0, y0), radius0, (x1, y1), radius1: each circle, as drawCircle takes it. Each circle reaches radius + 1/2, as
+ * drawCircle's; two that touch at a slant can collide with no dot in common. An assert stops a negative radius. No
+ * chip.
+ *
+ * Cost: about 100 cycles.
+ *
+ * Example: if (checkCollisionCircles(x, y, 8, enemy_x, enemy_y, 12)) { hit(); }
+ */
+extern bool checkCollisionCircles(int x0, int y0, int radius0, int x1, int y1, int radius1);
+
+/**
+ * Whether a circle and a rectangle, as drawCircle and drawRectangle draw them, have a dot in common.
+ *
+ * (x, y), radius: the circle. rectangle: one with no dots collides with nothing. An assert stops a negative radius.
+ * No chip.
+ *
+ * Cost: about 100 cycles.
+ *
+ * Example: if (checkCollisionCircleRectangle(ball_x, ball_y, 4, paddle)) { ball_dx = -ball_dx; }
+ */
+extern bool checkCollisionCircleRectangle(int x, int y, int radius, Rectangle rectangle);
+
+/**
+ * Whether a dot is in a rectangle, as drawRectangle draws it.
+ *
+ * (x, y): the dot. rectangle: the rectangle. No chip.
+ *
+ * Cost: about 100 cycles.
+ *
+ * Example: if (checkCollisionPoint(cursor_x, cursor_y, button)) { press(); }
+ */
+extern bool checkCollisionPoint(int x, int y, Rectangle rectangle);
+
+/*
+ * Input by actions: the game asks for what it does (jump), and one place says which button does it.
+ */
+
+// The actions, 0 to GAME_ACTIONS_MAX - 1: the game's own enum.
+#define GAME_ACTIONS_MAX		32
+
+/**
+ * Says which buttons of which player do an action, in place of the ones before: for a menu that lets the player
+ * choose them, too.
+ *
+ * action: the game's number for it. player: 1 to GAME_PLAYERS_MAX, as isPlayerButtonDown. buttons: a BUTTON_*, or
+ * several, when any of them will do. An assert stops an action or a player outside its range. No chip.
+ *
+ * Cost: a write to work RAM.
+ *
+ * Example:
+ *
+ *     enum { ACTION_JUMP, ACTION_SHOOT };
+ *     bindAction(ACTION_JUMP, 1, BUTTON_B | BUTTON_UP);
+ */
+extern void bindAction(int action, int player, unsigned int buttons);
+
+/**
+ * Whether any of an action's buttons is down, as isButtonDown.
+ *
+ * action: one that bindAction bound; an assert stops another, in the next two calls too. No chip.
+ *
+ * Cost: about 200 cycles.
+ *
+ * Example: if (isActionDown(ACTION_SHOOT)) { charge++; }
+ */
+extern bool isActionDown(int action);
+
+/**
+ * Whether an action has just begun, as isButtonPressed: action as isActionDown.
+ *
+ * Cost: about 200 cycles. No chip.
+ *
+ * Example: if (isActionPressed(ACTION_JUMP)) { playSound(jump_sound); }
+ */
+extern bool isActionPressed(int action);
+
+/**
+ * Whether an action has just ended, as isButtonReleased: action as isActionDown.
+ *
+ * Cost: about 200 cycles. No chip.
+ *
+ * Example: if (isActionReleased(ACTION_SHOOT)) { shoot(charge); }
+ */
+extern bool isActionReleased(int action);
+
+/*
+ * Scenes: the parts of a game (a title, a level, the end), one at a time.
+ */
+
+// A scene's functions. update moves the game and draw draws it, once a frame each; enter and leave, which can be
+// left out (0), start and end the scene: what it loads, what it frees.
+typedef struct Scene {
+	void (*enter)(void);
+	void (*update)(void);
+	void (*draw)(void);
+	void (*leave)(void);
+} Scene;
+
+/**
+ * Runs a game by its scenes: it is the game's loop, and never returns.
+ *
+ * first: the first scene, as setScene takes it. Every frame calls the scene's update, then its draw, then endFrame.
+ * No chip of its own.
+ *
+ * Cost: two calls by pointer a frame, and endFrame.
+ *
+ * Example:
+ *
+ *     static const Scene title = { .update = titleUpdate, .draw = titleDraw };
+ *     initGame();
+ *     runScenes(&title);
+ */
+extern void runScenes(const Scene *first);
+
+/**
+ * Goes to another scene when this frame ends: its leave, the next one's enter, and its first frame.
+ *
+ * scene: an assert stops one without its update or its draw; it stays where it is while it runs. Called again in the
+ * same frame, the last one counts. The same scene starts again. No chip.
+ *
+ * Cost: a write to work RAM.
+ *
+ * Example: if (isButtonPressed(BUTTON_START)) { setScene(&level1); }
+ */
+extern void setScene(const Scene *scene);
 
 __END_DECLS
 

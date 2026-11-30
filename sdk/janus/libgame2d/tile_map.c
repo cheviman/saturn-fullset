@@ -1,0 +1,240 @@
+/**
+ *    Name:         tile_map.c
+ *    Description:  libgame2d's tile maps (#46): satasset's tile sets and maps on the VDP2's scroll planes, through
+ *                  liblayer2d's scroll_plane (#122), each shown in the frames that draw it.
+ *    Version:      0.1.0
+ *    Created:      30-11-2026
+ *    Modified:     30-11-2026
+ *    Author:       Sebastian Toyos
+ *
+ *    The facts are from the VDP2 User's Manual (ST-058-R2).
+ */
+
+#include <stddef.h>
+#include <stdlib.h>
+
+#include <vdp.h>
+
+#include "../liblayer2d/scroll_plane.h"
+
+#include "game2d-internal.h"
+
+// satasset's bits a dot (tile4, tile8).
+#define BPP_16			4
+#define BPP_256			8
+
+// satasset's map is the two-word pattern name (docs/decisions.md, #129; Figure 4.9, p. 69): vertical flip bit 31,
+// horizontal flip bit 30, the palette number in bits 22-16 and the character number in bits 14-0, both from 0. A
+// character number counts in 20H bytes (Table 4.2, p. 53), and a palette number in 16 colours, so a 256-colour
+// bank is 16 of them.
+#define NAME_FLIP_V		0x80000000U
+#define NAME_FLIP_H		0x40000000U
+#define NAME_PALETTE(name)	(((name) >> 16) & 0x7F)
+#define NAME_CHAR(name)		((name) & 0x7FFF)
+#define CHAR_SIZE		0x20
+#define PALETTE_SIZE		16
+
+// The pattern names' bank: VRAM-B1, with timings for the CPU (p. 35), as drawTileMap writes the tiles that come into
+// view whenever it is called. All of them in one bank keeps to p. 33, which lets no more than two be read, and in
+// dbgio's one, so the screen of an assert reads its names from that bank too (#344).
+#define NAMES_BANK		3
+
+// BGON (p. 49): NxON bit x, and NxTPON bit 8 + x, which shows the transparent code.
+#define BGON_ON(map)		(1U << (map))
+#define BGON_OPAQUE(map)	(0x100U << (map))
+
+// The scroll is a fix16_t's integer part.
+#define SCROLL_MIN		INT16_MIN
+#define SCROLL_MAX		INT16_MAX
+
+static plane_t _planes[GAME_TILE_MAPS_MAX];
+static plane_cell_t *_cells[GAME_TILE_MAPS_MAX];
+static bool _front[GAME_TILE_MAPS_MAX];
+static bool _drawn[GAME_TILE_MAPS_MAX];
+static plane_layer_t _layer;
+static uint8_t _count;
+
+static const vdp2_scrn_t _screens[GAME_TILE_MAPS_MAX] = {
+	VDP2_SCRN_NBG0, VDP2_SCRN_NBG1, VDP2_SCRN_NBG2, VDP2_SCRN_NBG3
+};
+
+// The maps this frame drew on, and the others off.
+static void
+_display_set(void)
+{
+	const vdp2_scrn_disp_t shown = vdp2_scrn_display_get();
+	uint16_t display = (uint16_t)shown;
+
+	for (uint32_t i = 0; i < GAME_TILE_MAPS_MAX; i++) {
+		if (i < _count) {
+			display &= (uint16_t)~(BGON_ON(i) | BGON_OPAQUE(i));
+			display |= (uint16_t)(_drawn[i] ? BGON_ON(i) : 0);
+		}
+		_drawn[i] = false;
+	}
+	vdp2_scrn_display_set((vdp2_scrn_disp_t)display);
+}
+
+static void
+_priorities_set(void)
+{
+	uint8_t front = PRIORITY_FRONT_FIRST;
+
+	for (uint32_t i = 0; i < _count; i++) {
+		if (_front[i]) {
+			assert((front <= PRIORITY_LAST) && "setTileMapFront: more maps in front than priorities over the sprites");
+			vdp2_scrn_priority_set(_screens[i], front);
+			front++;
+		} else {
+			vdp2_scrn_priority_set(_screens[i], PRIORITY_MAP_FIRST + i);
+		}
+	}
+}
+
+// The maps' planes placed again, all of them: the plan of their banks and reads is one for all (plane_banks). With
+// the display off, the CPU reaches any bank, timings or not (p. 35 asks for them in the display interval).
+static void
+_planes_set(void)
+{
+	plane_layer_config_t config = PLANE_LAYER_CONFIG_DEFAULT;
+
+	config.cram_first = CRAM_MAPS_FIRST;
+	config.cram_count = CRAM_MAPS_COUNT;
+	config.cpu_banks = (uint8_t)(1U << NAMES_BANK);
+
+	vdp2_tvmd_display_clear();
+	vdp2_sync();
+	vdp2_sync_wait();
+
+	plane_layer_set(&_layer, _planes, _count, &config);
+	_priorities_set();
+	_display_set();
+
+	vdp2_tvmd_display_set();
+	vdp2_sync();
+	vdp2_sync_wait();
+}
+
+TileMap
+loadTileMap(const TileMapAsset *asset)
+{
+	GAME2D_READY("loadTileMap");
+	assert((asset != NULL) && (asset->tiles != NULL) && (asset->map != NULL) && (asset->palettes != NULL) &&
+	    "loadTileMap: no map");
+	assert(((asset->bpp == BPP_16) || (asset->bpp == BPP_256)) && "loadTileMap: tiles of 4 or 8 bits a dot");
+	assert(((asset->tileSide == PLANE_CELL_DOTS) || (asset->tileSide == PLANE_TILE_DOTS_BIG)) &&
+	    "loadTileMap: tiles of 8x8 or 16x16 dots");
+	assert((_count < GAME_TILE_MAPS_MAX) && "loadTileMap: more than GAME_TILE_MAPS_MAX maps");
+
+	const uint32_t entries = (uint32_t)asset->mapWidth * asset->mapHeight;
+	plane_cell_t * const cells = malloc(entries * sizeof(plane_cell_t));
+
+	assert((cells != NULL) && "loadTileMap: no work RAM for the map");
+
+	const uint32_t tile_chars = asset->tileSize / CHAR_SIZE;
+	const uint32_t bank_palettes = (asset->bpp == BPP_256) ? (GAME_SPRITE_PALETTE_SIZE / PALETTE_SIZE) : 1;
+
+	for (uint32_t i = 0; i < entries; i++) {
+		const uint32_t name = asset->map[i];
+
+		cells[i] = PLANE_CELL(NAME_CHAR(name) / tile_chars, NAME_PALETTE(name) / bank_palettes,
+		    (((name & NAME_FLIP_H) != 0) ? PLANE_FLIP_H : 0) | (((name & NAME_FLIP_V) != 0) ? PLANE_FLIP_V : 0));
+	}
+
+	const uint8_t index = _count;
+
+	_cells[index] = cells;
+	_front[index] = false;
+	_planes[index] = (plane_t){
+		.screen = _screens[index],
+		.colours = (asset->bpp == BPP_16) ? PLANE_BANKS_COLOURS_16 : PLANE_BANKS_COLOURS_256,
+		.tiles = asset->tiles,
+		.tile_count = asset->tileCount,
+		.big = (asset->tileSide == PLANE_TILE_DOTS_BIG),
+		.map = cells,
+		.map_width = asset->mapWidth,
+		.map_height = asset->mapHeight,
+		.palettes = asset->palettes,
+		.palette_count = asset->paletteCount,
+		.priority = (uint8_t)(PRIORITY_MAP_FIRST + index),
+		.pn_bank = NAMES_BANK,
+		.cg_bank = PLANE_BANKS_ANY
+	};
+	_count++;
+	_planes_set();
+	__game2d.frame_end = _display_set;
+
+	return (TileMap){
+		.index = index,
+		.width = asset->mapWidth * asset->tileSide,
+		.height = asset->mapHeight * asset->tileSide
+	};
+}
+
+void
+unloadTileMaps(void)
+{
+	GAME2D_READY("unloadTileMaps");
+
+	for (uint32_t i = 0; i < GAME_TILE_MAPS_MAX; i++) {
+		_drawn[i] = false;
+	}
+	_display_set();
+	// The planes off the screen before their maps go.
+	vdp2_sync();
+	vdp2_sync_wait();
+
+	for (uint32_t i = 0; i < _count; i++) {
+		free(_cells[i]);
+		_cells[i] = NULL;
+	}
+	_count = 0;
+	__game2d.frame_end = NULL;
+}
+
+static void
+_check(TileMap map)
+{
+	assert((map.width != 0) && (map.index < _count) && "game2d: a tile map that isn't loaded (loadTileMap)");
+	(void)map;
+}
+
+void
+setTileMapFront(TileMap map, bool front)
+{
+	_check(map);
+	_front[map.index] = front;
+	_priorities_set();
+}
+
+void
+drawTileMap(TileMap map, int x, int y)
+{
+	GAME2D_READY("drawTileMap");
+	_check(map);
+	assert(!_drawn[map.index] && "drawTileMap: the same map twice in a frame");
+
+	// The plane's dot at the screen's top left.
+	const int scroll_x = __game2d.camera.x - x;
+	const int scroll_y = __game2d.camera.y - y;
+
+	assert((scroll_x >= SCROLL_MIN) && (scroll_x <= SCROLL_MAX) && (scroll_y >= SCROLL_MIN) &&
+	    (scroll_y <= SCROLL_MAX) && "drawTileMap: the map's corner further than 32767 dots from the screen's");
+
+	plane_scroll_set(&_layer, _screens[map.index], fix16_int32_from(scroll_x), fix16_int32_from(scroll_y));
+	_drawn[map.index] = true;
+}
+
+int
+getTile(TileMap map, int x, int y)
+{
+	_check(map);
+
+	const plane_t * const plane = &_planes[map.index];
+	const int side = plane->big ? PLANE_TILE_DOTS_BIG : PLANE_CELL_DOTS;
+
+	if ((x < 0) || (y < 0) || (x >= map.width) || (y >= map.height)) {
+		return GAME_NO_TILE;
+	}
+	return PLANE_CELL_TILE(plane->map[((y / side) * plane->map_width) + (x / side)]);
+}

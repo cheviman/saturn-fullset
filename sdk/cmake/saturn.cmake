@@ -26,7 +26,8 @@
 #   	[COMPRESSED <files>...]           # files packed for fs_load() (satpack file), in the root by their names (#34)
 #   	[AUDIO_TRACKS <files>...]         # the audio tracks, 2 on, in this order (#177)
 #   	[BUILTIN_ASSETS <file> <symbol>...]   # files linked as they are, between <symbol> and <symbol>_end (#89)
-#   	[LIBRARIES <names>...]            # Janus's optional libraries: tga bcl mic3d fiber menu
+#   	[LIBRARIES <names>...]            # Janus's optional libraries: tga bcl mic3d fiber menu layer2d, and
+#   	                                  # game2d, which brings layer2d in (#46)
 #   	[SPECS <files>...]                # in place of janus.specs and janus-main.specs (#90)
 #   	[LINKER_SCRIPT <file>]            # the program's own linker script (#90)
 #   	[IP_TITLE <text>]                 # default: <name>

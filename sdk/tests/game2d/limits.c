@@ -14,6 +14,8 @@
 #include <sprite_vram.h>
 
 #include "beep.h"
+#include "big.h"
+#include "plane.h"
 #include "sheet8.h"
 
 // The limits, with CMakeLists.txt's numbers.
@@ -28,6 +30,19 @@
 #define LIMIT_COLOR		9
 #define LIMIT_CAMERA_LEFT_ON	10
 #define LIMIT_FRAME		11
+#define LIMIT_MAPS		12
+#define LIMIT_FRONT_MAPS	13
+#define LIMIT_MAP_TWICE		14
+#define LIMIT_ACTION		15
+#define LIMIT_MAP_VRAM		16
+
+// The maps that go over the sprites, and the ones whose tiles take a whole bank: VRAM-B1 has the names and the 16 KB
+// that aren't the maps', so one goes in each of the other three.
+#define MAPS_FRONT		2
+#define MAPS_BANK		3
+#define BANK_SIZE		0x20000
+#define BANK_TILE_SIZE		32
+#define BANK_MAP_SIDE		8
 
 // 64 KB of nothing, the sprites and the sounds that fill a memory.
 #define BLOCK_SIZE		0x10000
@@ -39,6 +54,29 @@
 
 static const SpriteAsset _sheet = SPRITE_ASSET(sheet8, SHEET8);
 static const SoundAsset _beep_asset = SOUND_ASSET(beep, BEEP);
+static const TileMapAsset _plane_asset = TILE_MAP_ASSET(plane, PLANE);
+static const TileMapAsset _big_asset = TILE_MAP_ASSET(big, BIG);
+
+#if LIMIT == LIMIT_MAP_TWICE
+static TileMap _map;
+#elif LIMIT == LIMIT_MAP_VRAM
+static uint32_t _bank_tiles[BANK_SIZE / sizeof(uint32_t)];
+static const uint32_t _bank_map[BANK_MAP_SIDE * BANK_MAP_SIDE];
+static const uint16_t _bank_palette[16];
+
+static const TileMapAsset _bank_asset = {
+	.tiles = _bank_tiles,
+	.map = _bank_map,
+	.palettes = _bank_palette,
+	.tileCount = BANK_SIZE / BANK_TILE_SIZE,
+	.tileSize = BANK_TILE_SIZE,
+	.mapWidth = BANK_MAP_SIDE,
+	.mapHeight = BANK_MAP_SIDE,
+	.tileSide = 8,
+	.paletteCount = 1,
+	.bpp = 4
+};
+#endif
 
 #if LIMIT == LIMIT_SPRITE_VRAM
 static const uint32_t _block[BLOCK_SIZE / sizeof(uint32_t)] = { COLOR_WHITE };
@@ -66,6 +104,8 @@ static const SoundAsset _block_sound = {
 
 #if LIMIT == LIMIT_SOUNDS
 static Sound _sounds[GAME_SOUND_SLOTS + 1];
+// isSoundPlaying's answers were the ones they must be.
+static bool _stopped;
 #endif
 
 // What is done once, before the first frame.
@@ -73,7 +113,15 @@ static void
 _load(void)
 {
 #if LIMIT == LIMIT_SPRITE_PALETTES
-	for (int i = 0; i < GAME_SPRITE_PALETTES_MAX + LIMIT_PAST; i++) {
+	Sprite sprite = loadSprite(&_sheet);
+
+	for (int i = 1; i < GAME_SPRITE_PALETTES_MAX; i++) {
+		// One unloaded leaves its palette to the next one.
+		unloadSprite(sprite);
+		sprite = loadSprite(&_sheet);
+		(void)loadSprite(&_sheet);
+	}
+	for (int i = 0; i < LIMIT_PAST; i++) {
 		(void)loadSprite(&_sheet);
 	}
 #elif LIMIT == LIMIT_SPRITE_VRAM
@@ -88,12 +136,41 @@ _load(void)
 	for (int i = 0; i < GAME_SOUND_SLOTS + LIMIT_PAST; i++) {
 		playSoundEx(_sounds[i], 0, 0, true);
 	}
-	// Played again, a sound starts over on its slot and takes no other.
+	// Played again, a sound starts over on its slot and takes no other; stopped, it leaves its slot to another.
 	playSound(_sounds[0]);
+	stopSound(_sounds[1]);
+	_sounds[0] = loadSound(&_beep_asset);
+	playSoundEx(_sounds[0], 0, 0, true);
+	_stopped = !isSoundPlaying(_sounds[1]) && isSoundPlaying(_sounds[2]) && isSoundPlaying(_sounds[0]);
 #elif LIMIT == LIMIT_SOUND_RAM
-	// 512 KB less the driver: seven blocks, and not an eighth.
+	// 512 KB less the driver: seven blocks, and not an eighth; and unloaded, seven again.
+	for (int i = 0; i < 7; i++) {
+		(void)loadSound(&_block_sound);
+	}
+	unloadSounds();
 	for (int i = 0; i < 7 + LIMIT_PAST; i++) {
 		(void)loadSound(&_block_sound);
+	}
+#elif LIMIT == LIMIT_MAPS
+	// Four maps of 256 colours have their reads, too.
+	for (int i = 0; i < GAME_TILE_MAPS_MAX + LIMIT_PAST; i++) {
+		(void)loadTileMap(&_big_asset);
+	}
+	// The maps that were loaded can be loaded again.
+	unloadTileMaps();
+	(void)loadTileMap(&_plane_asset);
+#elif LIMIT == LIMIT_FRONT_MAPS
+	for (int i = 0; i < MAPS_FRONT + LIMIT_PAST; i++) {
+		setTileMapFront(loadTileMap(&_plane_asset), true);
+	}
+#elif LIMIT == LIMIT_MAP_TWICE
+	_map = loadTileMap(&_plane_asset);
+	setTileMapFront(_map, false);
+#elif LIMIT == LIMIT_ACTION
+	bindAction(0, 1, BUTTON_A);
+#elif LIMIT == LIMIT_MAP_VRAM
+	for (int i = 0; i < MAPS_BANK + LIMIT_PAST; i++) {
+		(void)loadTileMap(&_bank_asset);
 	}
 #endif
 }
@@ -115,6 +192,10 @@ _draw(void)
 	}
 	// One of the frame's colours again takes no other table.
 	drawText(" ", 0, 0, COLOR_RGB(first, 0, 1));
+#elif LIMIT == LIMIT_SOUNDS
+	if (!_stopped) {
+		drawRectangle(0, 0, 8, 8, COLOR_RED);
+	}
 #elif LIMIT == LIMIT_RADIUS
 	drawCircle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_RADIUS_MAX + LIMIT_PAST, COLOR_GREEN);
 #elif LIMIT == LIMIT_LINE
@@ -137,6 +218,15 @@ _draw(void)
 		// The frame's dots would be on the green that limits.py reads.
 		drawRectangle(0, 0, sprite.width, sprite.height, COLOR_GREEN);
 	}
+#elif LIMIT == LIMIT_MAP_TWICE
+	for (int i = 0; i < 1 + LIMIT_PAST; i++) {
+		drawTileMap(_map, 0, 0);
+	}
+	drawRectangle(0, 0, GAME_WIDTH, GAME_HEIGHT, COLOR_GREEN);
+#elif LIMIT == LIMIT_ACTION
+	if (isActionDown(LIMIT_PAST)) {
+		drawRectangle(0, 0, 8, 8, COLOR_RED);
+	}
 #endif
 }
 
@@ -145,6 +235,8 @@ main(void)
 {
 	(void)&_sheet;
 	(void)&_beep_asset;
+	(void)&_plane_asset;
+	(void)&_big_asset;
 
 	initGame();
 	_load();

@@ -1,6 +1,6 @@
 # Name:         CMakeLists.txt
 # Description:  libgame2d's test discs (#46). primitives_<control> is the primitives sample with one value changed,
-#               on which primitives.py must fail. game2d_<limit> goes past one of the library's limits, and limits.py
+#               on which primitives.py must fail, and pong_control the Pong sample's, for pong.py. game2d_<limit> goes past one of the library's limits, and limits.py
 #               looks for the assert that names it; game2d_<limit>_in stays at the limit, and must run.
 #               sdk/CMakeLists.txt adds this folder only when the 68k toolchain is there, as the sounds need it.
 # Version:      0.1.0
@@ -26,13 +26,28 @@ foreach(_control IN ITEMS
 	saturn_add_asset(${_disc} "${_samples}/tiles/sheet.png" FORMAT sprite4 FRAME 12x10 NAME sheet4)
 	saturn_add_asset(${_disc} "${_samples}/tiles/sheet.png" FORMAT sprite8 FRAME 12x10 NAME sheet8)
 	saturn_add_asset(${_disc} "${_samples}/tiles/sheet.png" FORMAT sprite16 FRAME 12x10 NAME sheet16)
+	saturn_add_asset(${_disc} "${CMAKE_CURRENT_SOURCE_DIR}/../text/font.png" FORMAT font
+		CHARS "${CMAKE_CURRENT_SOURCE_DIR}/../text/font.txt" GLYPH 8x16 WIDTHS NAME letters)
 	saturn_add_asset(${_disc} "${_samples}/pcm/tone8.wav" FORMAT pcm NAME beep)
 	saturn_add_sound_driver(${_disc})
 endforeach()
 
+# pong_control is the Pong sample with one number of its rules changed, what a paddle does to the ball: pong.py must
+# fail from the first ball a paddle returns.
+saturn_add_disc(pong_control
+	SOURCES "${_samples}/pong/main.c"
+	LIBRARIES game2d
+	IP_TITLE "SATURN-FULLSET PONG CONTROL"
+)
+target_compile_definitions(pong_control PRIVATE HIT_DIVISOR=3)
+saturn_add_asset(pong_control "${_samples}/pcm/tone8.wav" FORMAT pcm NAME tick)
+saturn_add_asset(pong_control "${_samples}/pcm/tone16.wav" FORMAT pcm NAME point)
+saturn_add_sound_driver(pong_control)
+
 # The limits of limits.c, each with its number there.
 foreach(_limit IN ITEMS "commands=1" "text_colors=2" "sprite_palettes=3" "sprite_vram=4" "sounds=5" "sound_ram=6"
-		"radius=7" "line=8" "color=9" "camera_left_on=10" "frame=11")
+		"radius=7" "line=8" "color=9" "camera_left_on=10" "frame=11" "maps=12" "front_maps=13" "map_twice=14"
+		"action=15" "map_vram=16")
 	string(REPLACE "=" ";" _pair "${_limit}")
 	list(GET _pair 0 _name)
 	list(GET _pair 1 _number)
@@ -48,7 +63,49 @@ foreach(_limit IN ITEMS "commands=1" "text_colors=2" "sprite_palettes=3" "sprite
 		)
 		target_compile_definitions(${_disc} PRIVATE LIMIT=${_number} LIMIT_PAST=${_past})
 		saturn_add_asset(${_disc} "${_samples}/tiles/sheet.png" FORMAT sprite8 FRAME 12x10 NAME sheet8)
+		saturn_add_asset(${_disc} "${_samples}/tiles/plane.png" FORMAT tile4)
+		saturn_add_asset(${_disc} "${_samples}/tiles/big.png" FORMAT tile8 CELL 16)
 		saturn_add_asset(${_disc} "${_samples}/pcm/tone8.wav" FORMAT pcm NAME beep)
 		saturn_add_sound_driver(${_disc})
 	endforeach()
 endforeach()
+
+# What features.py checks: the maps, cameras and animations (world.c), the scenes, actions and collisions (logic.c),
+# the layers under it beside it (mixed.c), each with a control disc that changes one value, and the music (music.c).
+foreach(_control IN ITEMS "game2d_world|" "game2d_world_control|CAMERA_STEP_X=8")
+	string(REPLACE "|" ";" _pair "${_control}")
+	list(GET _pair 0 _disc)
+	list(GET _pair 1 _definition)
+	saturn_add_disc(${_disc} SOURCES world.c LIBRARIES game2d IP_TITLE "SATURN-FULLSET GAME2D WORLD")
+	target_compile_definitions(${_disc} PRIVATE ${_definition})
+	saturn_add_asset(${_disc} "${_samples}/tiles/sheet.png" FORMAT sprite4 FRAME 12x10 NAME sheet4)
+	saturn_add_asset(${_disc} "${_samples}/tiles/plane.png" FORMAT tile4)
+	saturn_add_asset(${_disc} "${_samples}/tiles/big.png" FORMAT tile8 CELL 16)
+endforeach()
+foreach(_control IN ITEMS "game2d_logic|" "game2d_logic_control|ACTION_BUTTONS=BUTTON_A")
+	string(REPLACE "|" ";" _pair "${_control}")
+	list(GET _pair 0 _disc)
+	list(GET _pair 1 _definition)
+	saturn_add_disc(${_disc} SOURCES logic.c LIBRARIES game2d IP_TITLE "SATURN-FULLSET GAME2D LOGIC")
+	target_compile_definitions(${_disc} PRIVATE ${_definition})
+	saturn_add_asset(${_disc} "${_samples}/tiles/plane.png" FORMAT tile4)
+endforeach()
+foreach(_control IN ITEMS "game2d_mixed|" "game2d_mixed_control|UNDER=OVER")
+	string(REPLACE "|" ";" _pair "${_control}")
+	list(GET _pair 0 _disc)
+	list(GET _pair 1 _definition)
+	saturn_add_disc(${_disc} SOURCES mixed.c LIBRARIES game2d IP_TITLE "SATURN-FULLSET GAME2D MIXED")
+	target_compile_definitions(${_disc} PRIVATE ${_definition})
+endforeach()
+# What the calls cost, for game2d.h (cost.py).
+saturn_add_disc(game2d_cost SOURCES cost.c LIBRARIES game2d IP_TITLE "SATURN-FULLSET GAME2D COST")
+saturn_add_sound_driver(game2d_cost)
+saturn_add_asset(game2d_cost "${_samples}/tiles/sheet.png" FORMAT sprite4 FRAME 12x10 NAME sheet4)
+saturn_add_asset(game2d_cost "${_samples}/tiles/plane.png" FORMAT tile4)
+saturn_add_asset(game2d_cost "${_samples}/pcm/tone8.wav" FORMAT pcm NAME beep)
+
+saturn_add_disc(game2d_music SOURCES music.c LIBRARIES game2d IP_TITLE "SATURN-FULLSET GAME2D MUSIC")
+saturn_add_sound_driver(game2d_music)
+saturn_add_asset(game2d_music "${_samples}/pcm/tone8.wav" FORMAT pcm NAME beep)
+saturn_add_asset(game2d_music "${CMAKE_CURRENT_SOURCE_DIR}/../song/song.mid" FORMAT song
+	SOUNDFONT "${CMAKE_CURRENT_SOURCE_DIR}/../song/song.sf2")

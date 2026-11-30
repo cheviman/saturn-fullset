@@ -24,7 +24,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import chipcheck
 import framecheck
 
-# Each limit and what its assert says (the library's sources, and liblayer2d's draw_list.c for the commands).
+# Each limit and what its assert says (the library's sources; liblayer2d's draw_list.c for the commands, and for the
+# tiles that don't fit its plane_banks.c, whose assert names the screen).
 LIMITS = {
 	"commands": "draw_list: more tables than the command table region holds",
 	"text_colors": "drawText: more than GAME_TEXT_COLORS_MAX colours in a frame",
@@ -37,6 +38,11 @@ LIMITS = {
 	"color": "game2d: a colour without COLOR_OPAQUE (COLOR_RGB sets it)",
 	"camera_left_on": "endFrame: beginCamera without endCamera",
 	"frame": "game2d: a frame the sprite doesn't have",
+	"maps": "loadTileMap: more than GAME_TILE_MAPS_MAX maps",
+	"front_maps": "setTileMapFront: more maps in front than priorities over the sprites",
+	"map_twice": "drawTileMap: the same map twice in a frame",
+	"action": "game2d: an action that isn't bound (bindAction)",
+	"map_vram": "plane_banks: ",
 }
 # What Janus's _assert writes first (libc/exit/assert.c).
 ASSERTION = "Assertion"

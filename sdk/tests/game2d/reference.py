@@ -80,16 +80,64 @@ def read_sheet(path, width, height):
 	return frames
 
 
-class Screen:
-	"""The screen the calls draw on: rows holds each dot's 5-bit colour. A line on a slope has a dot on one of two
-	places for each step of its longer side (game2d.h's drawLine): both are in either, as (place, place, colour),
-	and the dots under them stay in rows."""
+def read_letters(path, chars, width, height, spacing):
+	"""A font of satasset's: each character's rows of dots and how far the pen goes after it, the glyph's last column
+	with a dot, plus 1 and the spacing (tools/asset/satasset.c, WIDTHS; a glyph with no dots is as wide as all)."""
+	with open(chars, "r", encoding="utf-8-sig") as f:
+		names = [c for c in f.read() if c != "\n"]
+	letters = {}
+	for name, rows in zip(names, read_sheet(path, width, height)):
+		columns = [x for row in rows for x, dot in enumerate(row) if dot is not None]
+		letters[name] = (rows, (max(columns) + 1 if columns else width) + spacing)
+	return letters
 
-	def __init__(self, font):
+
+def read_picture(path):
+	"""A picture as a tile map shows it: rows of 5-bit colours, None where what is under shows."""
+	w, h, rgba = framecheck.read_rgba(path)
+	return read_sheet(path, w, h)[0]
+
+
+class Screen:
+	"""The screen the calls draw on. The VDP1's dots are in sprites, 5-bit colours, None where nothing is drawn; the
+	tile maps, under or over them, in maps, as (map, x, y) with each map's order in over or under. A line on a slope
+	has a dot on one of two places for each step of its longer side (game2d.h's drawLine): both are in either, as
+	(place, place, colour), and what is under them stays in sprites."""
+
+	def __init__(self, font, under=(), over=()):
 		self.font = font
-		self.rows = [[COLORS["COLOR_BLACK"]] * WIDTH for _ in range(HEIGHT)]
+		self.back = COLORS["COLOR_BLACK"]
+		self.sprites = [[None] * WIDTH for _ in range(HEIGHT)]
+		self.under = under
+		self.over = over
+		self.maps = []
 		self.either = []
 		self.camera = None
+
+	def rows(self):
+		"""Each dot's colour: the background, the maps under the sprites in their order, the sprites and the maps
+		over them."""
+		rows = [[self.back] * WIDTH for _ in range(HEIGHT)]
+
+		def paint(order):
+			for picture in order:
+				for drawn, x0, y0 in self.maps:
+					if drawn is not picture:
+						continue
+					for y in range(HEIGHT):
+						line = picture[(y - y0) % len(picture)]
+						for x in range(WIDTH):
+							dot = line[(x - x0) % len(line)]
+							if dot is not None:
+								rows[y][x] = dot
+
+		paint(self.under)
+		for y in range(HEIGHT):
+			for x in range(WIDTH):
+				if self.sprites[y][x] is not None:
+					rows[y][x] = self.sprites[y][x]
+		paint(self.over)
+		return rows
 
 	def slanted(self):
 		"""The steps of slanted lines with both places on the screen, which compare judges."""
@@ -103,11 +151,17 @@ class Screen:
 
 	def _dot(self, x, y, color):
 		if 0 <= x < WIDTH and 0 <= y < HEIGHT:
-			self.rows[y][x] = color
+			self.sprites[y][x] = color
 
 	def clearBackground(self, color):
-		for row in self.rows:
-			row[:] = [color] * WIDTH
+		self.back = color
+
+	def drawTileMap(self, picture, x, y):
+		if any(drawn is picture for drawn, _, _ in self.maps):
+			raise ValueError("drawTileMap twice")
+		if not any(p is picture for p in tuple(self.under) + tuple(self.over)):
+			raise ValueError("a map in no order")
+		self.maps.append((picture,) + self._at(x, y))
 
 	def beginCamera(self, camera):
 		if self.camera is not None:
@@ -123,7 +177,7 @@ class Screen:
 		x, y = self._at(x, y)
 		for row in range(max(y, 0), min(y + height, HEIGHT)):
 			for column in range(max(x, 0), min(x + width, WIDTH)):
-				self.rows[row][column] = color
+				self.sprites[row][column] = color
 
 	def drawLine(self, x0, y0, x1, y1, color):
 		x0, y0 = self._at(x0, y0)
@@ -165,6 +219,16 @@ class Screen:
 					if (bits >> column) & 1:
 						self._dot(pen + column, y + row, color)
 			pen += GLYPH_SIDE
+
+	def drawTextFont(self, letters, text, x, y):
+		x, y = self._at(x, y)
+		for char in text:
+			rows, advance = letters.get(char, letters["?"])
+			for j, row in enumerate(rows):
+				for i, dot in enumerate(row):
+					if dot is not None:
+						self._dot(x + i, y + j, dot)
+			x += advance
 
 	def drawSprite(self, sprite, x, y):
 		self.drawSpriteFrame(sprite, 0, x, y, NONE)
@@ -258,6 +322,30 @@ def run(path, screen, names, buttons=()):
 		raise ValueError("%s: an if without its end" % path)
 
 
+# The FNV-1a hash of saturn_headless's --frame-hashes (emu/src/headless/headless.cpp, fnv1a), over the frame's RGBA
+# bytes, each channel its 5 bits with three zeros under them and the alpha 255.
+FNV_OFFSET = 0x811C9DC5
+FNV_PRIME = 0x01000193
+
+
+def frame_hash(screen):
+	"""What --frame-hashes gives for the screen, which must have no slanted line: those have no one picture."""
+	if screen.either:
+		raise ValueError("a frame with slanted lines has no one hash")
+	value = FNV_OFFSET
+	for row in screen.rows():
+		for dot in row:
+			for byte in (dot[0] << CHANNEL_SHIFT, dot[1] << CHANNEL_SHIFT, dot[2] << CHANNEL_SHIFT, 255):
+				value = ((value ^ byte) * FNV_PRIME) & 0xFFFFFFFF
+	return "%08x" % value
+
+
+def read_hashes(path):
+	"""(frame, hash) for each line of a --frame-hashes file."""
+	with open(path, "r", encoding="utf-8") as f:
+		return [(int(line.split()[0]), line.split()[1]) for line in f]
+
+
 def compare(screen, width, height, rgba):
 	"""The frame's dots against the screen's, all of them. Returns the FAIL lines."""
 	if (width, height) != (WIDTH, HEIGHT):
@@ -267,21 +355,21 @@ def compare(screen, width, height, rgba):
 		i = (y * width + x) * 4
 		return tuple(v >> CHANNEL_SHIFT for v in rgba[i:i + 3])
 
-	lines, loose = [], set()
+	rows, lines, loose = screen.rows(), [], set()
 	for low, high, color in screen.either:
 		seen = [p for p in (low, high) if 0 <= p[0] < WIDTH and 0 <= p[1] < HEIGHT]
 		loose.update(seen)
 		drawn = [p for p in seen if got(*p) == color]
 		rest = [p for p in seen if p not in drawn]
-		if len(seen) == 2 and (len(drawn) != 1 or got(*rest[0]) != screen.rows[rest[0][1]][rest[0][0]]):
+		if len(seen) == 2 and (len(drawn) != 1 or got(*rest[0]) != rows[rest[0][1]][rest[0][0]]):
 			lines.append("FAIL line: not one dot of %s at %s or %s, which are %s and %s" %
 				(color, low, high, got(*low), got(*high)))
 	wrong = [(x, y) for y in range(HEIGHT) for x in range(WIDTH)
-		if (x, y) not in loose and got(x, y) != screen.rows[y][x]]
+		if (x, y) not in loose and got(x, y) != rows[y][x]]
 	if wrong:
 		x, y = wrong[0]
 		box = (min(p[0] for p in wrong), min(p[1] for p in wrong),
 			max(p[0] for p in wrong), max(p[1] for p in wrong))
 		lines.append("FAIL frame: %d dots differ, from (%d, %d) to (%d, %d); the first, (%d, %d), is %s, expected %s" %
-			((len(wrong),) + box + (x, y, got(x, y), screen.rows[y][x])))
+			((len(wrong),) + box + (x, y, got(x, y), rows[y][x])))
 	return lines

@@ -52,11 +52,12 @@ if(SATURN_BUILD_SAMPLES)
 	else()
 		message(STATUS "samples/stream not built: no m68k-elf toolchain (SATURN_M68K_TOOLCHAIN, sdk/toolchain/README.md)")
 	endif()
-	# libgame2d's sample (#46) plays a sound, so it needs the same toolchain.
+	# libgame2d's samples (#46) play sounds, so they need the same toolchain.
 	if(_saturn_m68k_found)
 		add_subdirectory(samples/primitives)
+		add_subdirectory(samples/pong)
 	else()
-		message(STATUS "samples/primitives not built: no m68k-elf toolchain")
+		message(STATUS "samples/primitives and samples/pong not built: no m68k-elf toolchain")
 	endif()
 endif()
 

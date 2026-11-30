@@ -6,7 +6,13 @@ LIB_SRCS:= \
 	text.c \
 	sprite.c \
 	buttons.c \
-	sound.c
+	sound.c \
+	music.c \
+	animation.c \
+	tile_map.c \
+	collision.c \
+	actions.c \
+	scene.c
 
 INSTALL_HEADER_FILES:= \
 	./:game2d.h:./game2d/

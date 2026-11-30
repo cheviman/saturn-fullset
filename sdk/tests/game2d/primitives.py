@@ -38,6 +38,9 @@ PROGRAM = SAMPLES / "primitives" / "main.c"
 # The tiles sample's sheet and its frames' size (the sample's CMakeLists.txt).
 SHEET = SAMPLES / "tiles" / "sheet.png"
 FRAME_WIDTH, FRAME_HEIGHT = 12, 10
+# The text test's font, 8x16 glyphs with their widths, and main.c's LETTERS_SPACING.
+FONT = pathlib.Path(reference.TESTS) / "text"
+GLYPH_WIDTH, GLYPH_HEIGHT, SPACING = 8, 16, 1
 
 # The program starts about frame 690 on the native (BIOS 1.01a (U)) and draws the same frame from then on.
 FRAMES = 1000
@@ -71,7 +74,8 @@ def check(run, cue, out, pressed, sound):
 
 	screen = reference.Screen(reference.read_font())
 	sheet = reference.read_sheet(SHEET, FRAME_WIDTH, FRAME_HEIGHT)
-	reference.run(PROGRAM, screen, {"_ship4": sheet, "_ship8": sheet, "_ship16": sheet},
+	letters = reference.read_letters(FONT / "font.png", FONT / "font.txt", GLYPH_WIDTH, GLYPH_HEIGHT, SPACING)
+	reference.run(PROGRAM, screen, {"_ship4": sheet, "_ship8": sheet, "_ship16": sheet, "_letters": letters},
 		("BUTTON_A",) if pressed else ())
 	fails = reference.compare(screen, *framecheck.read_rgba(png))
 	if not fails:

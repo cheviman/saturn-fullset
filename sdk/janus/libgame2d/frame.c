@@ -14,9 +14,9 @@
 #include <stddef.h>
 #include <string.h>
 
-#include <cpu/intc.h>
 #include <input.h>
 #include <vdp.h>
+#include <vdp-internal.h>
 
 #include "../liblayer2d/sprite_vram.h"
 
@@ -37,8 +37,8 @@
 // Under everything: the largest depth, and the first command of the list at it.
 #define ERASE_DEPTH		UINT16_MAX
 
-// The SR's interrupt mask that lets none in (SH7604 Hardware Manual, 2.1.2: 0 to 15).
-#define INTERRUPTS_MASKED	15
+// The SCU DMA level Janus commits the VDP2's registers with (vdp_sync.c, _vdp2_sync_commit).
+#define COMMIT_LEVEL		2
 
 // The back screen's one-colour table, two of them taken in turn (clearBackground): the last words of VRAM-B1, past
 // dbgio's page and in the 16 KB plane_layer_config_t's default keeps off the planes. The second is the one Janus
@@ -69,6 +69,19 @@ _back_set(Color color)
 	_back_table = (_back_table + 1) % BACK_TABLES;
 	_back_color = color;
 	vdp2_scrn_back_color_set(BACK_VRAM(_back_table), word);
+}
+
+// Janus calls it at the VBLANK-IN that finds the list drawn (EDSR's CEF), where it asks for the frame buffers'
+// change (vdp_sync.c, _vdp1_mode_variable_vblank_in), so the maps and the background change with the sprites. With
+// vdp2_sync they would be committed at the first VBLANK-IN, a field or more ahead of a list that takes longer, and a
+// vdp2_sync called here would be lost: Janus's handler has read its flags already.
+static void
+_drawn(void *work)
+{
+	(void)work;
+
+	__vdp2_commit(COMMIT_LEVEL);
+	__vdp2_commit_wait(COMMIT_LEVEL);
 }
 
 // Opens the frame's list: the preamble, and the polygon over the lines the blank didn't erase.
@@ -135,6 +148,7 @@ initGame(void)
 	__game2d_text_init();
 
 	vdp1_sync_interval_set(SYNC_INTERVAL);
+	vdp1_sync_render_set(_drawn, NULL);
 	vdp2_tvmd_display_set();
 	vdp2_sync();
 	vdp2_sync_wait();
@@ -158,21 +172,8 @@ endFrame(void)
 
 	draw_list_submit();
 
-	// The VDP1 draws from here (PTMR 1). Both chips' syncs are asked for once it is done, with no interrupt
-	// between them, so one VBLANK-IN changes the frame buffers and commits the VDP2's registers
-	// (_vblank_in_handler, vdp_sync.c). Asked for before, a list longer than a field would show the maps and the
-	// background a field ahead of the sprites. EDSR's CEF: the list's end was
-	// read in this drawing.
-	while (vdp1_transfer_status_get().cef == 0) {
-	}
-
-	const uint8_t mask = cpu_intc_mask_get();
-
-	cpu_intc_mask_set(INTERRUPTS_MASKED);
-	vdp2_sync();
+	// The VDP1 draws from here (PTMR 1), and _drawn commits the VDP2's registers where the frame buffers change.
 	vdp1_sync();
-	cpu_intc_mask_set(mask);
-
 	vdp1_sync_wait();
 
 	input_update();
