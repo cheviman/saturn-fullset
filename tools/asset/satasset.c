@@ -20,7 +20,7 @@
  *           satasset song <input.mid> <output.c> <output.h> <symbol> --soundfont <file.sf2> --driver <driver.bin>
  *           (song.c)
  *           satasset qoa <input audio> <output.qoa> <output.h> <symbol> [--rate <hz>] [--channels 1|2]
- *           [--wav <decoded.wav>] (qoa.c)
+ *           [--wav <decoded.wav>] [--pcm <encoded.wav>] (qoa.c)
  *           <format> is rgb555, pal4, pal8, tile4, tile8, sprite4, sprite8 or sprite16, mesh with an OBJ
  *           model as the input (model.c), or pcm with a WAV as the input (pcm.c).
  *           tile4, tile8:  --cell 8|16   the tile's side in dots (default 8)

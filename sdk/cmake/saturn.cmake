@@ -6,9 +6,9 @@
 #               its binary, as build.post.bin.mk stops; both take a program's own specs and linker
 #               script (SH_SPECS); saturn_add_asset(): a source asset the build converts into the program;
 #               saturn_add_dsp_program(): an SCU DSP program the build assembles into the program (#49).
-# Version:      0.10.0
+# Version:      0.11.0
 # Created:      17-11-2026
-# Modified:     29-11-2026
+# Modified:     30-11-2026
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -27,7 +27,7 @@
 #   	[COMPRESSED <files>...]           # files packed for fs_load() (satpack file), in the root by their names (#34)
 #   	[AUDIO_TRACKS <files>...]         # the audio tracks, 2 on, in this order (#177)
 #   	[BUILTIN_ASSETS <file> <symbol>...]   # files linked as they are, between <symbol> and <symbol>_end (#89)
-#   	[LIBRARIES <names>...]            # Janus's optional libraries: tga bcl mic3d fiber menu
+#   	[LIBRARIES <names>...]            # Janus's optional libraries: tga bcl mic3d fiber menu layer2d codec
 #   	[SPECS <files>...]                # in place of janus.specs and janus-main.specs (#90)
 #   	[LINKER_SCRIPT <file>]            # the program's own linker script (#90)
 #   	[IP_TITLE <text>]                 # default: <name>

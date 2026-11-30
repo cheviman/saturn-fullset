@@ -631,9 +631,9 @@ saturn_add_disc(mygame
 )
 ```
 
-Janus's optional libraries (libtga, libbcl, libmic3d, libfiber, libmenu: libyaul's own; liblayer2d,
-the 2D layer, ours; each built from its own `build-files.mk`) go in by name, `LIBRARIES tga` in `saturn_add_disc`, and
-`janus add <library>` writes them there:
+Janus's optional libraries (libtga, libbcl, libmic3d, libfiber, libmenu: libyaul's own; liblayer2d, the 2D
+layer, and libcodec, the sound decoder, ours; each built from its own `build-files.mk`) go in by name,
+`LIBRARIES tga` in `saturn_add_disc`, and `janus add <library>` writes them there:
 
 ```
 cd mygame
