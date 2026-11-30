@@ -97,8 +97,9 @@ def read_header(header):
 	return define("CARTCODE_TEST_RECORD_OFFSET"), define("CARTCODE_TEST_DONE")
 
 
-def build_disc(entries, project, build_dir):
-	"""Configures and builds the test's project as the reference was built; returns None or the FAIL text."""
+def build_disc(entries, project, build_dir, extra=()):
+	"""Configures and builds the test's project as the reference was built; returns None or the FAIL text. extra:
+	more configure arguments (save.py's disc without libjanus's asserts, #35)."""
 	cmake = os.environ.get("CMAKE") or entries.get("CMAKE_COMMAND") or "cmake"
 	sdk = Path(entries["CMAKE_HOME_DIRECTORY"])
 	configure = [cmake, "-S", str(project), "-B", str(build_dir),
@@ -109,6 +110,7 @@ def build_disc(entries, project, build_dir):
 	for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 		if entries.get(name):
 			configure.append(f"-D{name}={entries[name]}")
+	configure += list(extra)
 	for cmd in (configure, [cmake, "--build", str(build_dir)]):
 		r = subprocess.run(cmd, capture_output=True, text=True)
 		if r.returncode:

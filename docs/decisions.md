@@ -3130,6 +3130,71 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     63.65-64.78 s, 3.85-4.00 times `parse_number`, so 4.77-4.88 times faster rep by rep. `parse_number` itself
     16.17-16.52 s before and 16.24-16.43 s after, within the reps' spread. Linux (WSL, gcc): the 17 tests pass and
     the 3,000-frame `--trace` of `misc_tests` is byte for byte the Windows one, in 22.4 s. macOS not run.
+- **The BIOS's backup library, as the save API takes it** (29-11-2026, #35). Measured with `sdk/tests/save` on the
+  native emulator and the US BIOS 1.01a; the console is still to run the disc.
+  - The init call writes 12 bytes, one {16-bit number, 16-bit partition count} per device (internal, cartridge,
+    serial), the number being the device's own plus one and 0 for none: `00 01 00 01 / 00 02 00 01 / 00 00 00 00`
+    with a 4 Mbit cartridge in, and nothing past the 12 (the table filled with 0xA5 first); with the slot empty the
+    cartridge's entry is `00 00 00 01`, so the count of a device that is not there means nothing. libyaul's `bup_init`
+    handed the BIOS its 24-byte `bup_devices_t` (a 32-bit enum and a count per device) and subtracted one from
+    words the BIOS never wrote as such: the internal memory came out as device 0x10000 and the cartridge read the
+    serial port's entry, so a connected cartridge was "not connected". `bup.c` now takes the BIOS's layout and
+    converts it.
+  - Names and comments: all 255 bytes from 0x01 to 0xFF are written and given back by the directory as they were
+    (a 1-byte file "CH" + the byte, comment "C" + the byte, through `bup_write`). So the save API checks only the
+    lengths. //? How the BIOS's memory manager shows the bytes outside printable ASCII needs its screens.
+  - The directory call takes a name as a prefix: asked for `SAVE_`, it counted SAVE_A_1234 and SAVE_B, on the
+    internal memory and both cartridges. `save_find` compares the whole name in what comes back.
+  - Sizes after the BIOS's own format: internal 32 KB, 64-byte blocks, 512 blocks of which 510 free; 4 Mbit
+    cartridge 512 KB, 512-byte blocks, 1,022 of 1,024 free; 32 Mbit cartridge 4 MB, 1,024-byte blocks, 4,094 of
+    4,096 free. In each, the format's signature fills block 0 exactly (save_image.py), and so it does in the 8 and
+    16 Mbit cartridges (512-byte blocks, 2,046 and 4,094 free).
+  - The native's already formatted cartridges had 64 bytes of signature whatever their size, Yabause's
+    `FormatBackupRam` as htmlsaturn ported it (#340). Started from zeros, what the BIOS's format leaves differs from
+    them in 448 bytes of the 4, 8 and 16 Mbit cartridges and 960 of the 32 Mbit one, all of them in the rest of
+    block 0; the internal memory is the same byte for byte. `Cartridge::formatBackup` now fills block 0, and
+    `save.py`'s four format cases compare both. They fail on the build before the fix for the four cartridges.
+    //? Whether the BIOS's format clears a used cartridge past block 0, and a console's own, are not measured.
+  - A button held from power-on changes the BIOS's boot: pad A held from frame 0 with the memories unformatted
+    left the BIOS in a loop at 0x06032CCA with the display off and the disc never started (its trace leaves a
+    formatted boot's at frame 78); the same unformatted memories with no button boot the disc. A held with the
+    memories formatted was not run. //? Whether the console does the same is not measured; the test presses its
+    buttons from frame 700.
+  - **A console run from the SAROO does not measure the BIOS's library.** An earlier build of the disc, run from the
+    SAROO, left its files in the SD card's own formats (read there, 29-11-2026), not the BIOS's "BackUpRam Format":
+    the cartridge's in `SS_MEMS.BIN` (8,388,608 bytes, "SaroMems", 1,024-byte blocks; not a 32 Mbit cartridge), and
+    what the program wrote as internal memory in `SS_SAVE.BIN`, in the 64 KB slot of the product ID "JANUS" and
+    V1.000 (128-byte blocks). `ssfirm.bin` holds the texts of a backup library of its own (`bup_init: lib=%08x
+    work=%08x`, `bup_stat`, `bup_write`...), and the public source (tpunix/SAROO, branch master,
+    `Firm_Saturn/game_save.c`, read 29-11-2026) has that library. //? The card's firmware 0.9 may differ from that
+    branch. #35's point on the console needs a run the SAROO's library is not in (#324 has the real drive).
+  - **A cartridge file over 480 KB can damage the SAROO's memory, and the test's first pad files were.** In that
+    source a cartridge file's block list starts at 0x40 of a 1,024-byte header, so it holds 480 blocks (491,520
+    bytes), and neither the write nor the delete checks it. A pad file (786,432 bytes) lists 768: the write goes past
+    the header, and the delete follows the list past it too, so it can free blocks that are not the file's.
+    Its status call ignores the size asked for (`data_num` is half the free blocks), so `save_fits` always says
+    yes there: the sizes the test worked out were too large, which is why neither run left SAVE_FILL. The next
+    run's screen showed it on the internal memory: SAVE_LESS and SAVE_FILL "no space" with 477 blocks free.
+    That run looked hung at "CARTRIDGE: RUN 1...", and the card says it went on: that line was the 28th and last the
+    screen shows, and dbgio drops what is written past the last row (`cons.c`, `_cursor_row_exceeded`), so nothing
+    after it could be seen. A copy of its `SS_MEMS.BIN` holds SAVE_B and ten pad files, and SAVE_A_1234, deleted
+    after everything else is written, verified and read, is out of the directory. //? Only the listing after that
+    delete and the last lines of text are not shown to have run.
+  - The damage, checked on copies of the two files against that source (free counters, bitmaps, every save's blocks,
+    with three controls the check had to catch): none found in the cartridge's structure, which holds the test's
+    eleven files and no others. Each pad's header lists 480 of its 768 blocks, as the limit says; the other 288 follow
+    them on the card, marked used, and all 786,432 bytes of the ten are what the test wrote. Deleting one on the
+    SAROO is still unsafe. In `SS_SAVE.BIN` the five game slots with a header are consistent. Two have none and are
+    all zeros. //? Whether they ever held anything is not known: there is no earlier copy.
+  - So the disc fills a memory only with X held, and only when the library counts with the size: a 1-byte file must
+    fit and one as large as the whole memory must not. Without X it writes A and B only. The pad files are 384 KB.
+    It deletes a file only when it wrote it in that run or, with C, when its name and comment are both the test's.
+    //? The refusal on a library that ignores the size has not been run: the native emulator only shows the other
+    answer.
+  - The eleven files were taken off the card on the PC, with Sebas's yes, by writing the first 8 KB of `SS_MEMS.BIN`
+    as that source's format does (0 files, 8,056 blocks free), not by the SAROO's delete. Sebas says the pad
+    files of the run before and, on purpose, the Daytona and Rally saves the memory manager had shown there were
+    theirs to delete: their absence is not damage. //? There is no copy from before the runs.
 
 ## Hardware on the bench
 
