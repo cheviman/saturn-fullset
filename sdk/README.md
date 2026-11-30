@@ -544,8 +544,9 @@ come on top of this (the SDK milestone's issues).
    colours are its texels' places, so it also measures in the frame how far each quad is from perspective: each
    one drawn as pieces must be closer than in the frame that draws it whole, and no pixel of the floor may be left
    out. A distance no quad is within must leave the VDP1 VRAM and the frame of one that never subdivides.
-   `--control` swaps two pieces' characters in the dumped list and the check must fail naming one. On the
-   native without #346's DSTA the longer lists (cases 1 and 6, at least) leave the frame empty:
+   `--control` swaps two pieces' characters in the dumped list and the check must fail naming one. On c80a1d8's
+   native, which doesn't have #346's DSTA, cases 1, 2, 6, 7 and 10 leave the frame empty and fail; with it all
+   twelve pass:
 
    ```
    py sdk/tests/mic3d/subdivide.py build/sdk/tests/mic3d

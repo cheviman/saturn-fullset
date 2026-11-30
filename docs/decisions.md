@@ -759,12 +759,16 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   //? Two faces that meet cut differently don't share the points on the side between them, and two cut pieces each
   work out the corner the cut makes, so a pixel could be left out there: none is in the test's frames, which is not
   a proof.
-  //? On the native at c80a1d8 cases 1 and 6 (55 and 66 tables) leave the frame empty; the discs that draw the
-  floor whole don't. In case 6, the one looked into, the master waits for ever in `vdp1_sync_render`
-  (`vdp_sync.c:523`), where #346 found it. Case 6 draws on a build of 186e456 with #346's DSTA (session 1's, not
-  merged, which holds other changes too) and not on 186e456 nor efa86c6; it draws at ec74dfd (before #329), but
-  also at f2c4ca2 (#329's merge), where `mic3d_dual` hangs. #346 fits all but that last one, which isn't
-  explained. The frames and the times above are from the DSTA build; the test is run again when #346 is in.
+  **What the frames need of the native: #346's DSTA.** c80a1d8's `saturn_headless` was built twice in one tree, the
+  only difference #346's read of DSTA (7d9c00b and 534c3e3, `system_bus.cpp` and `.h`, not merged yet). With it
+  `subdivide.py` passes 12 of 12. Without it cases 1, 2, 6, 7 and 10 leave the frame empty and fail on the frame
+  checks alone, their lists and tables being right; the other seven pass, with the same last frame on both builds.
+  Those five draw 29 to 66 quads and the seven 6 to 27; the limit between them isn't measured. In case 6 at
+  c80a1d8, the one traced, the master waits for ever in `vdp1_sync_render` (`vdp_sync.c:523`), where #346 found it.
+  The frames and the times above, first taken on 186e456 with DSTA and other changes, are the same times with
+  DSTA alone on c80a1d8.
+  //? Case 6 also draws at f2c4ca2 (#329's merge, no DSTA), where `mic3d_dual` hangs: which of the two hangs may
+  follow the transfers' timing, which isn't measured.
 - **`render_cmdt_insert` reads the words each command has, and turns only commands with four vertices**
   (30-11-2026, #335). It culled and turned every command by the eight words from CMDXA to CMDYD, and the VDP1
   ignores some of them in a normal sprite, a scaled sprite and a line (ST-013-R3, Table 6.6, p. 105, 8.4,
