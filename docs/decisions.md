@@ -2754,6 +2754,57 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   equal. Its slave's time is 0 us in 15 of the 32 steps, about 3,655 us in 15 and 1,828 and 2,741 us in two (1,857
   us on average): what the slave did with the stale job is not measured. Its master's times (17,752 us alone,
   14,681 us split) are 4% over `mic3d_dual`'s: a different binary, and code placement moves these (above).
+  After #136, #137 and #142 (the integration line 94cdeaa; the disc built on 8a390df) the lists are other ones:
+  the native gives first hash 7AE2063A and fold hash 4B9F85C8, and the console (SAROO, photos of the four pages,
+  29-11-2026) gives the same two, equal in 32 of 32 steps, so the console's VDP1 list is again the native's byte
+  for byte and #14's test scene draws the same on both. The split master is faster in 32 of 32: master alone
+  18,246 us a frame (18,238 to 18,257 step by step), split master 16,006 us (15,991 to 16,021), slave 4,534 us
+  (4,523 to 4,552), a speedup of 1.13; the native gives 15,127, 12,719 and 3,603 us, 1.19, short of the console
+  by 17% the master alone and 20.5% the split master and the slave. Against the 28-11 run the console's times
+  are up 7% alone, 14% split and 23% the slave, the native's master alone 10%: which merge moved the hashes and
+  the times, and why the two speedups agreed then (1.21, 1.22) and not now, is not measured. The console showed
+  a blue screen before the first page; what draws it is not known (dual.c's back screen is black). Measured since:
+  the next entry (#323).
+- **#244 is what moved `mic3d_dual`'s split on the console; the slave's fetches from the bus pay its bus request,
+  and a purge write costs 1.50** (29-11-2026, #323). A disc per side of each first-parent merge from 171b543 to
+  94cdeaa, the console's page 1 (SAROO) and the native (one binary for all) beside each; us, master alone / split
+  master / slave, speedup:
+
+  | point | merge | console | | native before #323 | |
+  |---|---|---|---|---|---|
+  | 171b543 | base | 17,077 / 14,067 / 3,677 | 1.21 | 13,786 / 11,269 / 3,076 | 1.22 |
+  | 1a03b75 | #136 | 16,573 / 13,573 / 3,682 | 1.22 | 13,776 / 11,261 / 3,074 | 1.22 |
+  | 7a36a7b | #137 | 16,647 / 13,643 / 3,682 | 1.22 | 13,774 / 11,258 / 3,076 | 1.22 |
+  | 0d9b6e9 | #142 | 18,024 / 14,832 / 3,828 | 1.21 | 15,136 / 12,541 / 3,176 | 1.21 |
+  | b1a4cea | #244 | 18,247 / 16,006 / 4,535 | 1.14 | 15,127 / 12,719 / 3,606 | 1.19 |
+  | 94cdeaa | #247 | 18,246 / 16,005 / 4,534 | 1.14 | the same | 1.19 |
+
+  The hashes are the native's on every disc (37700DFE / 3CFD5AAC at 171b543, 7AE2063A and 9212618B at #136,
+  7AE2063A / 4B9F85C8 from #137 on); 94cdeaa, b1a4cea's binary, repeats it within 1 us, as #14's 8a390df (two bytes
+  apart, an assert's line numbers) did. #244 put `cpu_cache_area_purge` out of line at its cache-through address,
+  so libmic3d's area purges (the slave's job, points and normals; the master's of the slave's results) fetch every
+  instruction from the bus. What that costs, from bus_timing 0.2.0 on the same console (cycles an access; the
+  native before this change in brackets): the master's NOPs from the cache-through partition with the cache on
+  6.38 (6.40), the cache-off figure; the slave's 11.05 (6.39); a longword write to the associative purge partition
+  1.50 (1.00), from the cache-through partition 6.89 (6.39); the slave's NOPs from there while the master reads high
+  work RAM 18.21 (5.16); the master's reads while the slave runs those 14.26 (13.40). So the slave asks for the bus
+  on a fetch as on a read: (11.05 - 6.38) * 8 cycles over the kernel's 11 fetches, 3.40 a fetch (its reads 3.21);
+  and a purge write takes 0.50 past its state, the same from either partition, so it is the write and not its
+  fetch. The native charges both (sh2.cpp's SH2_SLAVE_FETCH_REQUEST, SH2_PURGE_WRITE; the purge on writeLong only,
+  a byte or word write there not measured; a line fill on the slave still charged as the master's, not measured).
+  bus_timing passes with it (the slave's fetches under the master's reads 17.53, 3.8%, within the pairs' 5%); the
+  master's reads against the slave's fetches stay 6% low, kept as known (#230). The native before fails the four
+  new cases; --control flat is caught. After: the slave's step at #244 is the console's (+696 us, the console +707),
+  `mic3d_dual` gives 13,788 / 11,273 / 3,083 at 171b543 (1.22, the control), 15,135 / 12,545 / 3,183 at 0d9b6e9
+  (1.21), 15,127 / 12,844 / 3,879 at b1a4cea and 94cdeaa (1.18), every hash unchanged. The split master's step at
+  #244 is not followed: the console +1,174 us, the native +299; the speedup 1.18 against the console's 1.14 is the
+  gap left, #328 (what the master waits for on the console is not measured; two hypotheses dead, below). Also not
+  followed: the console's master alone moves at #136 (-504 us) and #142 (+1,377 us) where the native's moves at
+  #142 only, code placement as above. The ten test games (`build/i117_games_ab.py`, frames 900 to 3600 every 900, the
+  native before against after): 31 of the 40 the same picture, 4 with no frame on either (as before), 5 moved:
+  Daytona's 2700 and 3600 (before, the same picture at both, pixel for pixel; after, its attract mode goes on: another
+  scene, then its ranking), Virtua Fighter 2's 2700 and 3600 (other frames of the same character intro), and X-Men
+  vs. Street Fighter's 3600 (before, Ryu with #322's broken patch; after, whole). None broken.
 - **After the boot ROM's clock change the slave is off, and Janus starts it again** (27-11-2026, #238, #239).
   The SMPC manual (ST-169-R1, CKCHG352 p.30, CKCHG320 p.31) says that once the clock-change routine has been called,
   each LSI is left thus: VDP1, VDP2, SCU and SCSP at their power-on defaults; the master SH-2 resuming from the
@@ -3424,6 +3475,14 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   work: each SAROO firmware is known to break games.
 
 ## Dead hypotheses
+
+- **`mic3d_dual`'s split master at #244 as the native's uniform shortfall, or as the master's loss to the slave's
+  fetches** (29-11-2026, #323, #328). With #323's charges the native's split master still gains 299 us at #244
+  where the console's gains 1,174. A diagnostic build charging every instruction fetched from the cache 20% more
+  (the native is about 19% short of the console on cached work, #116, #227) gives 0d9b6e9 1.22 and b1a4cea 1.20,
+  not the console's 1.21 and 1.14; its control, the charge at 0, gives the plain build's figures. Adding to each
+  slave fetch's bus time the 1.04 cycles the console's master loses past the model (bus_timing's
+  M_HWRAM_RL_S_NOPS_CT, 14.26 against 13.40) moves the split master 0.1 us. Neither diagnostic was committed.
 
 - **The Windows toolchain's off_t fix in crosstool-ng's own host flags** (18-11-2026, #68).
   GCC's lto-plugin is built with a 32-bit off_t on Windows and binutils with a 64-bit one, so the

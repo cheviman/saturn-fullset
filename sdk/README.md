@@ -553,7 +553,10 @@ come on top of this (the SDK milestone's issues).
    it gives both discs' console hashes, built at be84574 (before libmic3d's #136, #137 and #142 changed the
    lists), which `--console` checks; its times for that `mic3d_dual` are 16,021 us alone, 13,360 us split and
    3,482 us the slave, 5% to 6% short of the console's (19% before #116, 10% before #227's cached access's cost;
-   stores one or two instructions apart are #325's):
+   stores one or two instructions apart are #325's). After #136, #137 and #142 (29-11-2026) the native and the
+   console both give 7AE2063A and 4B9F85C8, equal in 32 of 32, 18,246 us alone against 16,006 us split with the
+   slave at 4,534 us on the console (1.13); the native charges the slave's fetches from the bus since #323, and
+   the split master's remaining step is #328:
 
    ```
    py sdk/tests/mic3d/split.py build/sdk
