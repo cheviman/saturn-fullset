@@ -32,9 +32,9 @@
 #               command's whole table in VDP1 VRAM is the program's but for the words libmic3d sets (its jump mode
 #               and link, the pre-clipping bit, the flips, the corners' order and CMDGRDA when it turns it), and
 #               the program's own Gouraud table is as it put it.
-# Version:      0.10.0
+# Version:      0.10.1
 # Created:      21-11-2026
-# Modified:     29-11-2026
+# Modified:     30-11-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -255,15 +255,15 @@ def check_order(vram, proj):
 	return fails
 
 
-def check_vertices(vram, proj):
-	"""Each face's four corners within VERTEX_TOLERANCE of the projection. Returns FAIL lines."""
+def check_vertices(vram, proj, tolerance=VERTEX_TOLERANCE):
+	"""Each face's four corners within tolerance of the projection. Returns FAIL lines."""
 	fails = []
 	for f in proj["faces"]:
 		bad = []
 		for k, (x, y) in enumerate(f["vertices"]):
 			c = "ABCD"[k]
 			gx, gy = chipcheck.table_sword(vram, f["table"], "X" + c), chipcheck.table_sword(vram, f["table"], "Y" + c)
-			if abs(gx - x) > VERTEX_TOLERANCE or abs(gy - y) > VERTEX_TOLERANCE:
+			if abs(gx - x) > tolerance or abs(gy - y) > tolerance:
 				bad.append("CMDX%s/CMDY%s got (%d, %d), expected (%.2f, %.2f)" % (c, c, gx, gy, x, y))
 		if bad:
 			fails.append("FAIL VDP1 table %d (%s) vertices: %s" % (f["table"], f["name"], "; ".join(bad)))

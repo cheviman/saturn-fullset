@@ -71,6 +71,7 @@ typedef struct render {
         fix16_t near;
         fix16_t far;
         fix16_t ortho_size;
+        fix16_t subdivide_distance;
         int32_t sort_scale;
         fix16_t depth_scale;
         fix16_t depth_offset;
@@ -83,6 +84,9 @@ typedef struct render {
         pipeline_t *pipeline;
         render_flags_t render_flags;
         vdp1_cmdt_t *cmdts;
+        /* The character of the piece being drawn, NULL for a whole face,
+         * whose character is its texture slot's (#147) */
+        const texture_t *piece_texture;
     };
 
     /* Matrices */

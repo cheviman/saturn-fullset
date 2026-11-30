@@ -147,6 +147,37 @@ typedef struct {
     fix16_t channels[COLOR_CHANNELS];
 } clip_corner_t;
 
+/* A textured face near the eye drawn as pieces (#147). The VDP1 steps a
+ * character evenly along a quad's sides, and perspective does not, the more
+ * so the more times farther one corner is than another; on a piece of the
+ * face that ratio is nearer 1. The face is cut evenly in view space, where
+ * its character lies evenly on it, before anything divides by depth, so each
+ * piece covers the part of the face its own character is of, and only then
+ * does each go through the near plane and the rest. A corner two pieces share
+ * is worked out once, so their sides meet. Which way the face looks
+ * is told once, from the whole of it as when it is drawn whole: a piece a few
+ * dots across can come out turned around, or with no area, once its corners
+ * are whole dots, and culling it would leave a hole. The figures are in
+ * docs/decisions.md */
+/*? A face drawn whole, or cut in other pieces, beside this one doesn't have
+ *? the points this one has inside the side they share, and two pieces that
+ *? are cut each work out the corner the cut makes on their own side: each is
+ *? on it but for fix16 and the floor to whole dots, so a dot could be left out
+ *? there. None is in the test's frames (sdk/tests/mic3d/subdivide.py), which
+ *? is not a proof */
+
+/* The ends of a side of a face, as the share of it a point is along it */
+#define SUBDIVIDE_START FIX16(0.0f)
+#define SUBDIVIDE_END   FIX16(1.0f)
+
+/* A point two rows of pieces share: its corner, and, when it is not before
+ * the near plane (z_value 0 or more), its screen point */
+typedef struct {
+    clip_corner_t corner;
+    int16_vec2_t screen_point;
+    int16_t z_value;
+} subdivide_point_t;
+
 static void _render_reset(void);
 
 static void _vdp1_init(void);
@@ -168,7 +199,22 @@ static inline bool _pipeline_vertex_range_test(void);
 static int32_t _pipeline_depth_calculate(int16_t min_depth_z,
     int16_t max_depth_z);
 
+static const texture_pieces_t *_pipeline_pieces_get(uint32_t polygon_index);
+static void _pipeline_subdivide(uint32_t polygon_index,
+    const texture_pieces_t *pieces);
+static void _subdivide_row_calculate(const clip_corner_t *corners,
+    uint32_t columns, fix16_t v, subdivide_point_t *points);
+static void _subdivide_piece_emit(uint32_t polygon_index,
+    const subdivide_point_t *upper, const subdivide_point_t *lower);
+
 static void _pipeline_near_clip(uint32_t polygon_index);
+static uint32_t _clip_corners_project(clip_corner_t *corners,
+    int16_vec2_t *screen_points, int16_t *z_values);
+static bool _clip_backface_cull_test(const int16_vec2_t *screen_points,
+    uint32_t count);
+static void _clip_fan_emit(uint32_t polygon_index,
+    const clip_corner_t *corners, const int16_vec2_t *screen_points,
+    const int16_t *z_values, uint32_t count);
 static void _clip_corners_load(uint32_t polygon_index,
     clip_corner_t *corners);
 static uint32_t _clip_corners_cut(clip_corner_t *corners, uint32_t count,
@@ -235,6 +281,9 @@ __render_init(void)
 
     render->render_flags = RENDER_FLAGS_NONE;
     render->cpus = RENDER_CPUS_MASTER;
+    render->piece_texture = NULL;
+
+    render_subdivide_set(RENDER_SUBDIVIDE_NEVER);
 
     fix16_mat43_identity(render->view_matrix);
     fix16_mat43_identity(render->camera_matrix);
@@ -357,6 +406,14 @@ render_far_level_set(uint32_t level)
 }
 
 void
+render_subdivide_set(fix16_t distance)
+{
+    render_t * const render = __state.render;
+
+    render->subdivide_distance = distance;
+}
+
+void
 render_sort_depth_set(sort_list_t *sort_list_buffer, uint16_t count)
 {
     assert(sort_list_buffer != NULL);
@@ -451,6 +508,9 @@ render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
     int16_vec2_t * const screen_points = render->screen_points_pool;
     const polygon_t * const polygons = render->mesh->polygons;
 
+    const bool subdivide =
+        (render->subdivide_distance != RENDER_SUBDIVIDE_NEVER);
+
     for (uint32_t i = 0; i < render->mesh->polygons_count; i++) {
         pipeline->polygon = polygons[i];
 
@@ -492,6 +552,24 @@ render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
             if ((_pipeline_backface_cull_test())) {
                 continue;
             }
+        }
+
+        /* A face drawn as pieces (#147) is culled whole by its back, and by a
+         * side of the screen, which culls every piece of it too; the far
+         * level culls each on its own */
+        const texture_pieces_t * const pieces =
+            subdivide ? _pipeline_pieces_get(i) : NULL;
+
+        if (pieces != NULL) {
+            _clip_flags_calculate(pipeline->screen_points,
+                pipeline->clip_flags, &pipeline->and_flags,
+                &pipeline->or_flags);
+
+            if (pipeline->and_flags == CLIP_FLAGS_NONE) {
+                _pipeline_subdivide(i, pieces);
+            }
+
+            continue;
         }
 
         const int16_t max_depth_z = _depth_max_calculate(pipeline->z_values);
@@ -1113,25 +1191,245 @@ _pipeline_depth_calculate(int16_t min_depth_z, int16_t max_depth_z)
     }
 }
 
+/* The pieces face polygon_index of the mesh, in the pipeline, is drawn as, or
+ * NULL when it is drawn whole (#147): its texture has them, and a corner of it
+ * is less than render_subdivide_set's distance in front of the eye (one behind
+ * the eye is). The depths in the pipeline are whole sort lists, too coarse for
+ * a distance of a few units, so the corners' own are worked out, for a face
+ * whose texture has pieces only */
+static const texture_pieces_t *
+_pipeline_pieces_get(uint32_t polygon_index)
+{
+    render_t * const render = __state.render;
+    const pipeline_t * const pipeline = render->pipeline;
+
+    if (render->subdivide_distance == RENDER_SUBDIVIDE_NEVER) {
+        return NULL;
+    }
+
+    if (!pipeline->polygon.flags.use_texture) {
+        return NULL;
+    }
+
+    const mesh_t * const mesh = render->mesh;
+    const attribute_t * const attribute = &mesh->attributes[polygon_index];
+
+    const texture_pieces_t * const pieces =
+        __tlist_pieces_get(attribute->texture_slot);
+
+    if (pieces == NULL) {
+        return NULL;
+    }
+
+    const fix16_mat43_t * const view_matrix = render->view_matrix;
+    const fix16_vec3_t * const m2 = &view_matrix->rotation.row[2];
+
+    for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
+        const fix16_vec3_t * const point =
+            &mesh->points[pipeline->polygon.indices.p[k]];
+        const fix16_t z =
+            fix16_vec3_dot(m2, point) + view_matrix->translation.z;
+
+        if (-z < render->subdivide_distance) {
+            return pieces;
+        }
+    }
+
+    return NULL;
+}
+
+/* Face polygon_index of the mesh, in the pipeline, as its texture's columns x
+ * rows pieces (#147), left to right and top to bottom of its character, whose
+ * upper left, upper right, lower right and lower left are at the face's
+ * corners A, B, C and D (VDP1 User's Manual ST-013-R3, §7.6, page 124). When
+ * the face's own control flips the character (Dir, §6.1, page 77), so does
+ * each piece's, and the piece is taken from the other end */
+static void
+_pipeline_subdivide(uint32_t polygon_index, const texture_pieces_t *pieces)
+{
+    render_t * const render = __state.render;
+
+    const attribute_t * const attribute =
+        &render->mesh->attributes[polygon_index];
+
+    const uint32_t columns = pieces->columns;
+    const uint32_t rows = pieces->rows;
+
+    const bool flip_h =
+        ((attribute->control.raw & VDP1_CMDT_CHAR_FLIP_H) != 0);
+    const bool flip_v =
+        ((attribute->control.raw & VDP1_CMDT_CHAR_FLIP_V) != 0);
+
+    clip_corner_t corners[POLYGON_CORNERS];
+
+    _clip_corners_load(polygon_index, corners);
+
+    subdivide_point_t points[2][TEXTURE_PIECES_COLUMNS_MAX + 1];
+
+    subdivide_point_t *upper = points[0];
+    subdivide_point_t *lower = points[1];
+
+    texture_t texture;
+
+    texture.size = pieces->size;
+    render->piece_texture = &texture;
+
+    _subdivide_row_calculate(corners, columns, SUBDIVIDE_START, upper);
+
+    const fix16_t step = SUBDIVIDE_END / rows;
+
+    for (uint32_t row = 0; row < rows; row++) {
+        /* The last row of points is the face's own side, with no error of
+         * the step's division in it */
+        const fix16_t v = ((row + 1) == rows) ? SUBDIVIDE_END : ((row + 1) * step);
+        const uint32_t piece_row = flip_v ? (rows - 1 - row) : row;
+
+        _subdivide_row_calculate(corners, columns, v, lower);
+
+        for (uint32_t column = 0; column < columns; column++) {
+            const uint32_t piece_column =
+                flip_h ? (columns - 1 - column) : column;
+
+            texture.vram_index = pieces->vram_index +
+                (((piece_column * rows) + piece_row) * pieces->stride);
+
+            _subdivide_piece_emit(polygon_index, &upper[column],
+                &lower[column]);
+        }
+
+        subdivide_point_t * const swap = upper;
+
+        upper = lower;
+        lower = swap;
+    }
+
+    render->piece_texture = NULL;
+}
+
+/* The columns + 1 points of a face drawn as pieces that are v of the way from
+ * its side A-B to its side D-C: in view space, with their colours, and on the
+ * screen when they are not before the near plane, as __points_xform works out
+ * a mesh's */
+static void
+_subdivide_row_calculate(const clip_corner_t *corners, uint32_t columns,
+    fix16_t v, subdivide_point_t *points)
+{
+    render_t * const render = __state.render;
+
+    const bool perspective = (render->camera_type == CAMERA_TYPE_PERSPECTIVE);
+
+    clip_corner_t left;
+    clip_corner_t right;
+
+    _clip_corner_lerp(&corners[0], &corners[3], v, &left);
+    _clip_corner_lerp(&corners[1], &corners[2], v, &right);
+
+    const fix16_t step = SUBDIVIDE_END / columns;
+
+    for (uint32_t i = 0; i <= columns; i++) {
+        subdivide_point_t * const out = &points[i];
+        const fix16_vec3_t * const point = &out->corner.point;
+
+        const fix16_t u = (i == columns) ? SUBDIVIDE_END : (i * step);
+
+        _clip_corner_lerp(&left, &right, u, &out->corner);
+
+        out->z_value = _depth_normalize(point->z);
+
+        if (out->z_value < 0) {
+            continue;
+        }
+
+        if (perspective) {
+            cpu_divu_fix16_set(render->view_distance, point->z);
+
+            const fix16_t depth_value = cpu_divu_quotient_get();
+
+            out->screen_point.x = _screen_coord_calculate( depth_value, point->x);
+            out->screen_point.y = _screen_coord_calculate(-depth_value, point->y);
+        } else {
+            out->screen_point.x =
+                _screen_coord_calculate( render->ortho_size, point->x);
+            out->screen_point.y =
+                _screen_coord_calculate(-render->ortho_size, point->y);
+        }
+    }
+}
+
+/* One piece of a face drawn as pieces, between upper[0], upper[1], lower[1]
+ * and lower[0], its corners A, B, C and D: cut as a face is when it has a
+ * corner before the near plane or past the VDP1's coordinates (#112, #142),
+ * and then what a cut face's quads go through */
+static void
+_subdivide_piece_emit(uint32_t polygon_index, const subdivide_point_t *upper,
+    const subdivide_point_t *lower)
+{
+    static const uint32_t piece[POLYGON_CORNERS] = {
+        0, 1, 2, 3
+    };
+
+    render_t * const render = __state.render;
+    pipeline_t * const pipeline = render->pipeline;
+
+    const subdivide_point_t * const points[POLYGON_CORNERS] = {
+        &upper[0], &upper[1], &lower[1], &lower[0]
+    };
+
+    /* Room for what a cut can leave of a piece */
+    clip_corner_t corners[CLIP_CORNERS_MAX];
+    int16_vec2_t screen_points[CLIP_CORNERS_MAX];
+    int16_t z_values[CLIP_CORNERS_MAX];
+
+    for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
+        corners[k] = points[k]->corner;
+        z_values[k] = points[k]->z_value;
+    }
+
+    bool cut;
+    cut = (_depth_min_calculate(z_values) < 0);
+
+    if (!cut) {
+        for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
+            screen_points[k] = points[k]->screen_point;
+            pipeline->screen_points[k] = screen_points[k];
+        }
+
+        cut = _pipeline_vertex_range_test();
+    }
+
+    if (cut) {
+        const uint32_t count =
+            _clip_corners_project(corners, screen_points, z_values);
+
+        _clip_fan_emit(polygon_index, corners, screen_points, z_values,
+            count);
+    } else {
+        _clip_piece_emit(polygon_index, corners, screen_points, z_values,
+            piece);
+    }
+}
+
 /* Face polygon_index of the mesh, in the pipeline, has a corner before the
  * near plane (#112), or is in front with a corner past the VDP1's
  * coordinates (#142): it is cut by the clip planes, the orthographic
  * camera's its own (#145), and what is left goes to the command list as a
- * fan of quads, each a face of its own from the far cull on */
+ * fan of quads, each a face of its own from the far cull on. When it is drawn
+ * as pieces (#147) the cut only tells whether any of it is left and which way
+ * it looks, and each piece is cut on its own */
 static void
 _pipeline_near_clip(uint32_t polygon_index)
 {
     render_t * const render = __state.render;
-    pipeline_t * const pipeline = render->pipeline;
-
-    const bool perspective = (render->camera_type == CAMERA_TYPE_PERSPECTIVE);
+    const pipeline_t * const pipeline = render->pipeline;
 
     clip_corner_t corners[CLIP_CORNERS_MAX];
-    clip_corner_t buffer[CLIP_CORNERS_MAX];
+    int16_vec2_t screen_points[CLIP_CORNERS_MAX];
+    int16_t z_values[CLIP_CORNERS_MAX];
 
     _clip_corners_load(polygon_index, corners);
 
-    const uint32_t count = _clip_corners_cut(corners, POLYGON_CORNERS, buffer);
+    const uint32_t count =
+        _clip_corners_project(corners, screen_points, z_values);
 
     /* Nothing is left: the face is entirely before the near plane, or past
      * a guard plane, so off screen */
@@ -1139,8 +1437,37 @@ _pipeline_near_clip(uint32_t polygon_index)
         return;
     }
 
-    int16_vec2_t screen_points[CLIP_CORNERS_MAX];
-    int16_t z_values[CLIP_CORNERS_MAX];
+    if (pipeline->polygon.flags.plane_type != PLANE_TYPE_DOUBLE) {
+        if (_clip_backface_cull_test(screen_points, count)) {
+            return;
+        }
+    }
+
+    const texture_pieces_t * const pieces =
+        _pipeline_pieces_get(polygon_index);
+
+    if (pieces != NULL) {
+        _pipeline_subdivide(polygon_index, pieces);
+    } else {
+        _clip_fan_emit(polygon_index, corners, screen_points, z_values,
+            count);
+    }
+}
+
+/* The four corners of a face, or of a piece of one (#147), cut by the clip
+ * planes, with their screen points and depths. Returns how many are left, 0
+ * when none. The three have room for CLIP_CORNERS_MAX */
+static uint32_t
+_clip_corners_project(clip_corner_t *corners, int16_vec2_t *screen_points,
+    int16_t *z_values)
+{
+    render_t * const render = __state.render;
+
+    const bool perspective = (render->camera_type == CAMERA_TYPE_PERSPECTIVE);
+
+    clip_corner_t buffer[CLIP_CORNERS_MAX];
+
+    const uint32_t count = _clip_corners_cut(corners, POLYGON_CORNERS, buffer);
 
     for (uint32_t i = 0; i < count; i++) {
         const fix16_vec3_t * const point = &corners[i].point;
@@ -1165,28 +1492,36 @@ _pipeline_near_clip(uint32_t polygon_index)
         z_values[i] = max(_depth_normalize(point->z), 0);
     }
 
-    if (pipeline->polygon.flags.plane_type != PLANE_TYPE_DOUBLE) {
-        /* _pipeline_backface_cull_test on what is left of the face, which
-         * lies in its plane and so faces the way it does: twice its signed
-         * area, the sum of x_i y_(i+1) - x_(i+1) y_i, is (B - A) x (C - A)
-         * for a triangle, -z of that test, so the face is culled when the
-         * sum is >= 0 */
-        int32_t area = 0;
+    return count;
+}
 
-        for (uint32_t i = 0; i < count; i++) {
-            const uint32_t next = ((i + 1) == count) ? 0 : (i + 1);
+/* _pipeline_backface_cull_test on what is left of a cut face, which lies in
+ * its plane and so faces the way it does: twice its signed area, the sum of
+ * x_i y_(i+1) - x_(i+1) y_i, is (B - A) x (C - A) for a triangle, -z of that
+ * test, so the face is culled when the sum is >= 0 */
+static bool
+_clip_backface_cull_test(const int16_vec2_t *screen_points, uint32_t count)
+{
+    int32_t area = 0;
 
-            area += (screen_points[i].x * screen_points[next].y) -
-                    (screen_points[next].x * screen_points[i].y);
-        }
+    for (uint32_t i = 0; i < count; i++) {
+        const uint32_t next = ((i + 1) == count) ? 0 : (i + 1);
 
-        if (area >= 0) {
-            return;
-        }
+        area += (screen_points[i].x * screen_points[next].y) -
+                (screen_points[next].x * screen_points[i].y);
     }
 
-    /* A fan from corner 0, each quad two triangles of it; the last is a
-     * triangle that repeats its last corner when the count is odd */
+    return (area >= 0);
+}
+
+/* What is left of a cut face, or of a piece of one (#147), as a fan of quads
+ * from corner 0, each two triangles of it; the last is a triangle that repeats
+ * its last corner when the count is odd */
+static void
+_clip_fan_emit(uint32_t polygon_index, const clip_corner_t *corners,
+    const int16_vec2_t *screen_points, const int16_t *z_values,
+    uint32_t count)
+{
     for (uint32_t first = 1; (first + 1) < count; first += 2) {
         const uint32_t piece[POLYGON_CORNERS] = {
             0, first, first + 1, min(first + 2, count - 1)
@@ -1459,9 +1794,10 @@ _clip_piece_emit(uint32_t polygon_index, const clip_corner_t *corners,
     }
 
     /* A textured face's quads each take the whole character, as the VDP1
-     * maps it onto any quad: they cover what is left of the face, and near
-     * the eye the character is as far from the perspective-correct picture
-     * on the whole face (docs/decisions.md, #112's measurement,
+     * maps it onto any quad, or the whole of their piece's (#147): they cover
+     * what is left of the face or of the piece, and near the eye the
+     * character is as far from the perspective-correct picture on the whole
+     * face (docs/decisions.md, #112's measurement,
      * sdk/tests/mic3d/near_texture.py) */
     vdp1_cmdt_t * const cmdt = _cmdts_alloc();
 
@@ -1783,8 +2119,9 @@ _cmdt_process(vdp1_cmdt_t *cmdt)
 
     if (pipeline->polygon.flags.use_texture) {
         const texture_t * const textures = tlist_get();
-        const texture_t * const texture =
-            &textures[pipeline->attribute.texture_slot];
+        const texture_t * const texture = (render->piece_texture != NULL)
+            ? render->piece_texture
+            : &textures[pipeline->attribute.texture_slot];
 
         cmdt->cmd_srca = texture->vram_index;
         cmdt->cmd_size = texture->size;

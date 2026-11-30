@@ -528,10 +528,28 @@ come on top of this (the SDK milestone's issues).
    ```
 
    `near_texture.py` measures, with no disc, what a cut textured face can draw, since the VDP1 takes no
-   texture coordinates: the choice it backs is in `docs/decisions.md`.
+   texture coordinates, and (#147) the same floor drawn as pieces of its character: the right pixels, the
+   distance in texels from the perspective-correct picture, the quads and the VDP1 VRAM. It fails if the 4x4
+   pieces are not closer than the whole face. The choices it backs are in `docs/decisions.md`.
 
    ```
    py sdk/tests/mic3d/near_texture.py
+   ```
+
+   The subdivision discs (#147), `mic3d_subdivide0` to `mic3d_subdivide11`, draw `subdivide.h`'s floor, near the
+   camera and past it, its textured quads whole or as pieces (`tlist_pieces_make`, `tlist_pieces_set`,
+   `render_subdivide_set`), one row of `scene_subdivide_cases` each: across the near plane, past the VDP1's
+   coordinates, by distance, lit, and with the orthographic camera. `subdivide.py` runs them all (or `--case N`)
+   and checks the command list, the pieces' characters and the Gouraud tables as `mic3d.py` does. The character's
+   colours are its texels' places, so it also measures in the frame how far each quad is from perspective: each
+   one drawn as pieces must be closer than in the frame that draws it whole, and no pixel of the floor may be left
+   out. A distance no quad is within must leave the VDP1 VRAM and the frame of one that never subdivides.
+   `--control` swaps two pieces' characters in the dumped list and the check must fail naming one. On the
+   native without #346's DSTA the longer lists (cases 1 and 6, at least) leave the frame empty:
+
+   ```
+   py sdk/tests/mic3d/subdivide.py build/sdk/tests/mic3d
+   py sdk/tests/mic3d/subdivide.py build/sdk/tests/mic3d --control --out build/sdk/tests/mic3d/subdivide_control
    ```
 
    `gst_wait.c` (#113) holds CPU DMAC channel 0 armed with a transfer that never ends and calls

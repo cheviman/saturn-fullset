@@ -8,10 +8,14 @@
 #               coordinates, so a cut quad cannot show the part of the character it should; this
 #               measures how far each option is from the exact picture. The VDP1 is modelled as the bilinear
 #               map of the character onto the quad; the control runs the same model on the scene's own
-#               textured quad, far and facing the camera, where it must be right.
-# Version:      0.1.0
+#               textured quad, far and facing the camera, where it must be right. Then (#147) the same floor
+#               drawn as pieces, each with its own part of the character, in several columns and rows: the right
+#               pixels against the whole face's, how far in texels the character is from where perspective puts
+#               it, and the cost, the quads drawn and the VDP1 VRAM the pieces add. It fails when the pieces it
+#               recommends are not closer than the whole face in every case.
+# Version:      0.2.0
 # Created:      21-11-2026
-# Modified:     21-11-2026
+# Modified:     30-11-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -45,6 +49,19 @@ HALF_H = SH // 2
 EPS = 1e-9
 # The options the table compares, in the order it prints them.
 OPTIONS = ("culled", "whole character on each quad", "whole face until a corner is behind the eye")
+# The pieces it measures (#147), columns by rows, and the ones it asks to be closer than the whole face.
+GRIDS = ((1, 4), (2, 2), (4, 1), (4, 2), (2, 4), (4, 4), (4, 8))
+GRID_WANTED = (4, 4)
+# The character the pieces are cut from: the scene's 8x8 one with each texel 4x4 dots, the same picture, since a
+# piece is 8 dots wide at least (VDP1 User's Manual ST-013-R3, 6.6, page 104). In RGB a dot is 2 bytes.
+#? The scene's checkerboard has 4 squares a side, so a side cut in 4 cuts it between squares and each piece is of
+#? one colour: its right pixels are counted better than a finer picture's would be. The distance in texels
+#? doesn't depend on the picture.
+CHARACTER_SCALE = 4
+DOT_BYTES = 2
+# A character's width is a multiple of 8 dots (6.6, page 104) and it starts on 20H bytes (6.5, page 103).
+CHARACTER_WIDTH_UNIT = 8
+CHARACTER_BOUNDARY = 0x20
 # scene.h beside this script.
 DEFAULT_SCENE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "scene.h")
 
@@ -102,10 +119,10 @@ def ray_plane(x, y, distance, normal, origin):
 	return [t * direction[i] for i in range(3)]
 
 
-def reference_picture(s, scene, mesh, poly, near, distance):
-	"""The perspective-correct face: a screen grid, each pixel centre's colour where the eye ray meets
-	the face in front of the near plane and inside the quad, else None. The hit is carried back to
-	mesh space for its texel: the character's x runs A to B, its y A to D."""
+def reference_picture(scene, mesh, poly, near, distance):
+	"""The perspective-correct face: a screen grid, each pixel centre's place on the character, (u, v) 0 to 1,
+	where the eye ray meets the face in front of the near plane and inside the quad, else None. The hit is
+	carried back to mesh space: the character's x runs A to B, its y A to D."""
 	view_r, view_t = view_transform(scene, mesh)
 	corners = [mesh["points"][i] for i in poly["indices"]]
 	vc = [vec_add(projection.mat_vec(view_r, p), view_t) for p in corners]
@@ -115,8 +132,6 @@ def reference_picture(s, scene, mesh, poly, near, distance):
 	ad = vec_sub(corners[3], corners[0])
 	ab2 = vec_dot(ab, ab)
 	ad2 = vec_dot(ad, ad)
-	w, h = s["TEXTURE_WIDTH"], s["TEXTURE_HEIGHT"]
-	texture = s["texture"]
 	picture = [None] * (SW * SH)
 	for py in range(SH):
 		for px in range(SW):
@@ -128,10 +143,14 @@ def reference_picture(s, scene, mesh, poly, near, distance):
 			tv = vec_dot(vec_sub(hm, corners[0]), ad) / ad2
 			if not (0.0 <= su <= 1.0 and 0.0 <= tv <= 1.0):
 				continue
-			tx = min(int(abs(su) * w), w - 1)
-			ty = min(int(abs(tv) * h), h - 1)
-			picture[py * SW + px] = texture[ty * w + tx]
+			picture[py * SW + px] = (su, tv)
 	return picture
+
+
+def texel(s, place):
+	"""The colour of the scene's character at (u, v)."""
+	w, h = s["TEXTURE_WIDTH"], s["TEXTURE_HEIGHT"]
+	return s["texture"][min(int(place[1] * h), h - 1) * w + min(int(place[0] * w), w - 1)]
 
 
 def repeated_corner(quad):
@@ -221,11 +240,11 @@ def inv_bilinear(p, quad):
 	return None
 
 
-def draw_bilinear(picture, quad, ctrl, s):
-	"""The whole character over the screen quad A B C D: a pixel centre is drawn when it has a solution
-	u, v in 0..1 of the bilinear map, its texel the solution with ctrl's flips."""
-	w, h = s["TEXTURE_WIDTH"], s["TEXTURE_HEIGHT"]
-	texture = s["texture"]
+def draw_bilinear(picture, quad, ctrl, part=(0.0, 0.0, 1.0, 1.0)):
+	"""The whole character over the screen quad A B C D, or the part of it from its (u0, v0) to its (u1, v1)
+	(#147): a pixel centre is drawn when it has a solution u, v in 0..1 of the bilinear map, its place on the
+	character the solution with ctrl's flips, which are the orientation's alone, the near floor's and the
+	control's own control flipping nothing."""
 	flip_h = bool(ctrl & projection.CTRL_FLIP_H)
 	flip_v = bool(ctrl & projection.CTRL_FLIP_V)
 	xs = [q[0] for q in quad]
@@ -246,22 +265,53 @@ def draw_bilinear(picture, quad, ctrl, s):
 				u = 1.0 - u
 			if flip_v:
 				v = 1.0 - v
-			tx = min(int(u * w), w - 1)
-			ty = min(int(v * h), h - 1)
-			picture[py * SW + px] = texture[ty * w + tx]
+			picture[py * SW + px] = (part[0] + (part[2] - part[0]) * u, part[1] + (part[3] - part[1]) * v)
 
 
-def whole_character_picture(s, scene, name):
-	"""What render.c does now: the whole character over every drawn face of the near polygon, the
-	whole face or its cut pieces, in the order the VDP1 reads them."""
+def whole_character_picture(scene, name):
+	"""What render.c draws of a face drawn whole: the whole character over the face or over each of its cut
+	quads, in the order the VDP1 reads them. Returns the picture and the quads it takes."""
 	picture = [None] * (SW * SH)
+	quads = 0
 	for face in projection.project(scene)["faces"]:
 		if face["name"] == name or face["name"].startswith(name + " piece"):
-			draw_bilinear(picture, face["vertices"], face["ctrl"], s)
-	return picture
+			draw_bilinear(picture, face["vertices"], face["ctrl"])
+			quads += 1
+	return picture, quads
 
 
-def whole_face_picture(s, scene, mesh, poly, distance):
+def pieces_picture(scene, mesh, poly, near, distance, columns, rows):
+	"""What render.c draws of a face drawn as pieces (#147): the face cut evenly in view space, each piece cut by
+	the clip planes, and its own part of the character over each quad left of it that is on the screen. Returns
+	the picture and the quads it takes. projection.py, which the disc's check uses (subdivide.py), refuses a
+	piece with a corner too near the near plane to tell fix16's side of it; here every piece is cut, which
+	leaves one that is in front as it is."""
+	view_r, view_t = view_transform(scene, mesh)
+	a, b, c, d = [vec_add(projection.mat_vec(view_r, mesh["points"][i]), view_t) for i in poly["indices"]]
+	planes = projection.view_planes(near, projection.CLIP_GUARD / distance)
+
+	def at(u, v):
+		return [(a[i] + (b[i] - a[i]) * u) * (1.0 - v) + (d[i] + (c[i] - d[i]) * u) * v for i in range(3)]
+
+	picture = [None] * (SW * SH)
+	quads = 0
+	for row in range(rows):
+		for column in range(columns):
+			u0, v0, u1, v1 = column / columns, row / rows, (column + 1) / columns, (row + 1) / rows
+			left = projection.clip_polygon([(at(u, v), ()) for u, v in ((u0, v0), (u1, v0), (u1, v1), (u0, v1))],
+				planes)
+			pts = [(distance / p[2] * p[0], -distance / p[2] * p[1]) for p, _ in left]
+			for fan in projection.fan_pieces(len(pts)):
+				quad = [pts[i] for i in fan]
+				xs, ys = [q[0] for q in quad], [q[1] for q in quad]
+				if max(xs) < -HALF_W or min(xs) > HALF_W or max(ys) < -HALF_H or min(ys) > HALF_H:
+					continue
+				draw_bilinear(picture, quad, 0, (u0, v0, u1, v1))
+				quads += 1
+	return picture, quads
+
+
+def whole_face_picture(scene, mesh, poly, distance):
 	"""The uncut face with the whole character, drawn only when every corner is in front of the eye
 	and every projected coordinate fits the VDP1's range; otherwise nothing."""
 	view_r, view_t = view_transform(scene, mesh)
@@ -276,11 +326,11 @@ def whole_face_picture(s, scene, mesh, poly, distance):
 			return [None] * (SW * SH)
 		quad.append((x, y))
 	picture = [None] * (SW * SH)
-	draw_bilinear(picture, quad, 0, s)
+	draw_bilinear(picture, quad, 0)
 	return picture
 
 
-def counts(reference, picture):
+def counts(s, reference, picture):
 	"""Right, wrong and missing over the screen: right a pixel both draw the same colour, wrong a pixel
 	the picture colours differently or the reference does not have, missing a pixel only the reference
 	has."""
@@ -291,29 +341,63 @@ def counts(reference, picture):
 				wrong += 1
 		elif o is None:
 			missing += 1
-		elif r == o:
+		elif texel(s, r) == texel(s, o):
 			right += 1
 		else:
 			wrong += 1
 	return (right, wrong, missing)
 
 
+def texel_distance(s, reference, picture):
+	"""Over the pixels both draw, how far the picture's place on the character is from the reference's, the
+	greater of the two directions', in texels of the character the pieces are cut from: the mean, and the share
+	of the reference's pixels within one texel (a missing one is not)."""
+	w, h = (CHARACTER_SCALE * s[k] for k in ("TEXTURE_WIDTH", "TEXTURE_HEIGHT"))
+	off = [max(abs(r[0] - o[0]) * w, abs(r[1] - o[1]) * h) for r, o in zip(reference, picture)
+		if r is not None and o is not None]
+	drawn = sum(1 for r in reference if r is not None)
+	return (sum(off) / max(len(off), 1), sum(1 for d in off if d <= 1.0) / max(drawn, 1))
+
+
+def pieces_vram(s, columns, rows):
+	"""The VDP1 VRAM the pieces of the scene's character (CHARACTER_SCALE) add to the whole one's: none with one
+	column, whose pieces are its own rows, and a copy of it, column by column, with more (tlist.c
+	tlist_pieces_make). It fails when they are not pieces the VDP1 takes."""
+	width, height = (CHARACTER_SCALE * s[k] for k in ("TEXTURE_WIDTH", "TEXTURE_HEIGHT"))
+	size = width * height * DOT_BYTES
+	if (width % (columns * CHARACTER_WIDTH_UNIT) or height % rows
+			or (size // (columns * rows)) % CHARACTER_BOUNDARY):
+		raise SystemExit("near_texture: a %dx%d character has no %dx%d pieces" % (width, height, columns, rows))
+	return size if columns > 1 else 0
+
+
 def measure_case(s, frame, case, distance):
-	"""One near case's numbers: its z, the reference's pixel count, and each option's right, wrong and
-	missing over the screen."""
+	"""One near case's numbers: its z, the reference's pixel count, each option's right, wrong and missing over
+	the screen, and (#147) the whole face's and each of GRIDS's {"counts", "texels", "quads", "vram"}."""
 	scene = mic3d.scene_at(s, frame, None, case)
 	mesh = scene["meshes"][s["NEAR_MESH"]]
 	poly = mesh["polygons"][NEAR_POLYGON]
 	near = projection.near_far(distance, scene["near_level"], scene["far_level"])[0]
-	reference = reference_picture(s, scene, mesh, poly, near, distance)
+	reference = reference_picture(scene, mesh, poly, near, distance)
 	R = sum(1 for c in reference if c is not None)
 	name = "%s %s" % (mesh["name"], poly["name"])
 	z = s["near_cases"][case * s["NEAR_CASE_FIELDS"] + mic3d.NEAR_CASE_Z]
+
+	def measured(drawn, vram):
+		picture, quads = drawn
+		return {"counts": counts(s, reference, picture), "texels": texel_distance(s, reference, picture),
+			"quads": quads, "vram": vram}
+
+	whole = measured(whole_character_picture(scene, name), 0)
+	grids = {}
+	for grid in GRIDS:
+		grids[grid] = measured(pieces_picture(scene, mesh, poly, near, distance, *grid), pieces_vram(s, *grid))
 	return {"z": z, "R": R,
-		"culled": counts(reference, [None] * (SW * SH)),
-		"whole character on each quad": counts(reference, whole_character_picture(s, scene, name)),
-		"whole face until a corner is behind the eye": counts(reference,
-			whole_face_picture(s, scene, mesh, poly, distance))}
+		"culled": counts(s, reference, [None] * (SW * SH)),
+		"whole character on each quad": whole["counts"],
+		"whole face until a corner is behind the eye": counts(s, reference,
+			whole_face_picture(scene, mesh, poly, distance)),
+		"whole": whole, "grids": grids}
 
 
 def run_control(s, frame, distance):
@@ -323,10 +407,10 @@ def run_control(s, frame, distance):
 	mesh = scene["meshes"][CONTROL_MESH]
 	poly = mesh["polygons"][CONTROL_POLYGON]
 	near = projection.near_far(distance, scene["near_level"], scene["far_level"])[0]
-	reference = reference_picture(s, scene, mesh, poly, near, distance)
+	reference = reference_picture(scene, mesh, poly, near, distance)
 	R = sum(1 for c in reference if c is not None)
-	right, wrong, missing = counts(reference, whole_character_picture(s, scene, "%s %s" % (mesh["name"],
-		poly["name"])))
+	right, wrong, missing = counts(s, reference, whole_character_picture(scene, "%s %s" % (mesh["name"],
+		poly["name"]))[0])
 	ok = R > 0 and missing == 0 and right >= CONTROL_RIGHT_SHARE * R
 	print("control: %s %s  reference %d  right %d (%.1f %%)  wrong %d  missing %d  %s" % (mesh["name"],
 		poly["name"], R, right, 100.0 * right / max(R, 1), wrong, missing, "ok" if ok else "FAILED"))
@@ -346,8 +430,30 @@ def print_table(cases):
 	print("best: %s" % max(OPTIONS, key=lambda o: totals[o]))
 
 
+def print_pieces(s, cases):
+	"""The floor whole and as pieces (#147), a line a case and grid. Returns the cases where GRID_WANTED is not
+	closer than the whole face, or leaves a pixel out."""
+	print("\nas pieces, with a character of %dx%d dots (RGB, %d bytes): case  z  columns x rows  right pixels  "
+		"texels from perspective  quads  VDP1 VRAM added" % (CHARACTER_SCALE * s["TEXTURE_WIDTH"],
+		CHARACTER_SCALE * s["TEXTURE_HEIGHT"], pieces_vram(s, 2, 1)))
+	worse = []
+	for n, data in enumerate(cases):
+		if data["R"] == 0:
+			continue
+		for grid, m in [(None, data["whole"])] + sorted(data["grids"].items()):
+			right, _, missing = m["counts"]
+			print("case %d z %s  %s  right %d (%.1f %%)  missing %d  %.2f texels, %.1f %% within one  quads %d  "
+				"VRAM %d" % (n, data["z"], "%dx%d" % grid if grid else "whole", right, 100.0 * right / data["R"],
+				missing, m["texels"][0], 100.0 * m["texels"][1], m["quads"], m["vram"]))
+		whole, pieces = data["whole"], data["grids"][GRID_WANTED]
+		if (pieces["counts"][0] <= whole["counts"][0] or pieces["texels"][0] >= whole["texels"][0]
+				or pieces["counts"][2] > whole["counts"][2]):
+			worse.append(n)
+	return worse
+
+
 def main():
-	"""Read scene.h, run the control, then print the table."""
+	"""Read scene.h, run the control, then print the table and the pieces'."""
 	parser = argparse.ArgumentParser(description="What a textured face cut by the near plane can draw.")
 	parser.add_argument("--scene", default=DEFAULT_SCENE, help="the scene.h to read")
 	args = parser.parse_args()
@@ -359,6 +465,12 @@ def main():
 		return 2
 	cases = [measure_case(s, frame, c, distance) for c in range(ncases)]
 	print_table(cases)
+	worse = print_pieces(s, cases)
+	if worse:
+		print("near_texture: %dx%d pieces are no closer than the whole face in case %s" % (GRID_WANTED + (
+			", ".join(map(str, worse)),)))
+		return 1
+	print("near_texture: %dx%d pieces are closer than the whole face in every case the floor is drawn" % GRID_WANTED)
 	return 0
 
 

@@ -180,6 +180,27 @@ typedef struct texture {
 
 static_assert(sizeof(texture_t) == 4);
 
+/* A piece is drawn with a character of its own, whose width is a multiple of
+ * 8 dots (VDP1 User's Manual ST-013-R3, §6.6, page 104), so the widest
+ * character, 504 dots, has 63 columns at most: libmic3d holds a row of a
+ * face's points on the stack while it draws it, so it takes fewer */
+#define TEXTURE_PIECES_COLUMNS_MAX 8
+
+/* A texture's character cut in pieces of one size, for a face drawn as
+ * columns x rows faces, each with its own piece (#147). They follow one
+ * another in VDP1 VRAM down each column, the left column first, stride 8-byte
+ * units from one to the next: vram_index and size are the first piece's, as
+ * texture_t's. With columns or rows 0 the texture has no pieces */
+typedef struct texture_pieces {
+    uint16_t vram_index;
+    uint16_t size;
+    uint16_t stride;
+    uint8_t columns;
+    uint8_t rows;
+} texture_pieces_t;
+
+static_assert(sizeof(texture_pieces_t) == 8);
+
 typedef struct palette {
     const void *data;
     uint16_t data_size;

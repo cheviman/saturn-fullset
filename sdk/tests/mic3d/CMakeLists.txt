@@ -14,7 +14,8 @@
 #               camera, one for each row of scene_ortho_cases. The command discs (#312) insert a Gouraud polygon of
 #               the program's own with render_cmdt_insert, which turns it, or not, one for each row of
 #               scene_cmdt_cases. mic3d_insert (#335) inserts the commands of insert.h with it, with and without
-#               four vertices. Every disc of main.c has a split
+#               four vertices. The subdivision discs (#147) draw subdivide.h's floor, whole or as pieces of its
+#               character. Every disc of main.c has a split
 #               twin (#115), which draws the same with each mesh's points split between the master and the
 #               slave; dual.c draws dual.h's grids both ways and measures them, and mic3d_dual_stale is its
 #               control.
@@ -133,6 +134,17 @@ saturn_add_disc(mic3d_insert
 	LIBRARIES mic3d
 	IP_TITLE "SATURN-FULLSET MIC3D"
 )
+
+# MIC3D_SUBDIVIDE_CASE picks the row of subdivide.h's scene_subdivide_cases (#147): a textured floor under the
+# camera drawn whole or as pieces of its character; subdivide.py runs and checks them all.
+foreach(_case IN ITEMS 0 1 2 3 4 5 6 7 8 9 10 11)
+	saturn_add_disc(mic3d_subdivide${_case}
+		SOURCES subdivide.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D"
+	)
+	target_compile_definitions(mic3d_subdivide${_case} PRIVATE MIC3D_SUBDIVIDE_CASE=${_case})
+endforeach()
 
 # The split twins (#115): every disc main.c makes, again with MIC3D_SPLIT, each mesh's points split between the
 # master and the slave. A twin must leave the command list, the Gouraud tables and the frame of its master-only
