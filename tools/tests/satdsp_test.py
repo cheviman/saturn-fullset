@@ -445,18 +445,27 @@ def main():
 			if not bad:
 				print(f"ok: {len(texts)} disassembled commands assemble into the same words ({what})")
 
-		# 3. Words that are no command, or have a bit outside their command's fields: DW, and the same word back.
-		# Class 01; ALU code 7; D1 control 10; MVI to an unused destination; a source with no transfer on the X bus;
-		# a DMA with bit 11; a JMP with a status the manual doesn't have; END with a low bit; D1 destination 8.
-		strays = [0x40000000, 0x1C000000, 0x00002000, 0xA0000001, 0x00100000, 0xC0000801, 0xD2800000, 0xF0000001,
-			0x00001800]
+		# 3. Words that are no command: DW, and the same word back. Class 01; ALU code 7; D1 control 10; MVI to an
+		# unused destination; a JMP with a status the manual doesn't have; D1 destination 8. And commands with a bit
+		# outside their fields: the DW, with the command and the stray bits as a comment: a source with no transfer
+		# on the X bus; a DMA with bit 11; END with a low bit; and the BIOS's own (1.00a, U, its program's address
+		# 5), the X bus's choice of P's source without the bit that moves it.
+		strays = [0x40000000, 0x1C000000, 0x00002000, 0xA0000001, 0xD2800000, 0x00001800,
+			0x00100000, 0xC0000801, 0xF0000001, 0x00861540]
+		comments = {
+			0x00100000: "NOP, and 0x00100000",
+			0xC0000801: "DMA0 D0,M0,1, and 0x00000800",
+			0xF0000001: "END, and 0x00000001",
+			0x00861540: "MOV M0,A  MOV 64,PL, and 0x00800000",
+		}
 		texts, error = disassemble(satdsp, tmp, strays)
 		if texts is None:
 			failures.append(f"strays: dis: {error.strip()}")
 		else:
 			for word, text in zip(strays, texts):
-				if text != f"DW 0x{word:08X}":
-					failures.append(f"strays: {word:08X} disassembles as {text!r}, not as a DW")
+				want = f"DW 0x{word:08X}" + (" ; " + comments[word] if word in comments else "")
+				if text != want:
+					failures.append(f"strays: {word:08X} disassembles as {text!r}, not as {want!r}")
 			again, stderr = assemble_lines(satdsp, tmp, texts)
 			if again != strays:
 				failures.append(f"strays: the DWs assemble into {again}, {stderr.strip()}")

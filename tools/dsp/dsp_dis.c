@@ -124,16 +124,16 @@ operation(uint32_t word, char *text, size_t size, uint32_t *canonical)
 		part_add(text, size, part);
 		built |= DSP_X_TO_RX | (x_source << DSP_X_SOURCE_SHIFT);
 	}
+	// Bit 24 moves something into P and bit 23 says what (dsp_isa.h): bit 23 alone moves nothing, and is left out
+	// of what the fields build, so the word shows as a command with a stray bit. The BIOS's program has one.
 	if (x_p == DSP_X_P_MUL) {
 		part_add(text, size, "MOV MUL,P");
+		built |= x_p << DSP_X_P_SHIFT;
 	} else if (x_p == DSP_X_P_RAM) {
 		snprintf(part, sizeof(part), "MOV %s,P", BUS_SOURCE_NAMES[x_source]);
 		part_add(text, size, part);
-		built |= x_source << DSP_X_SOURCE_SHIFT;
-	} else if (x_p != DSP_X_P_NONE) {
-		return 0;
+		built |= (x_p << DSP_X_P_SHIFT) | (x_source << DSP_X_SOURCE_SHIFT);
 	}
-	built |= x_p << DSP_X_P_SHIFT;
 
 	// The Y bus, the same way.
 	const uint32_t y_source = (word >> DSP_Y_SOURCE_SHIFT) & DSP_BUS_SOURCE_MASK;
@@ -287,7 +287,8 @@ jump(uint32_t word, char *text, size_t size, uint32_t *canonical)
 const char *
 dsp_disassemble(uint32_t word, char *text, size_t size)
 {
-	uint32_t canonical = ~word;
+	// What the fields alone build, when the word is a command: equal to the word unless it has a stray bit.
+	uint32_t canonical = word;
 	int known = 0;
 
 	if (size == 0) {
@@ -326,8 +327,14 @@ dsp_disassemble(uint32_t word, char *text, size_t size)
 		break;
 	}
 
-	if (!known || canonical != word) {
+	if (!known) {
 		snprintf(text, size, "DW 0x%08lX", (unsigned long)word);
+	} else if (canonical != word) {
+		char command[DSP_DISASSEMBLY_MAX];
+
+		snprintf(command, sizeof(command), "%s", text);
+		snprintf(text, size, "DW 0x%08lX ; %s, and 0x%08lX", (unsigned long)word, command,
+			(unsigned long)(word ^ canonical));
 	}
 	return text;
 }
