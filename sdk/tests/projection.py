@@ -8,12 +8,13 @@
 #               an unlit Gouraud face libmic3d turns, with its table turned the same way (#143); with the
 #               orthographic camera (#145), the same cuts by its own guard planes, x and y within +-G / s, and
 #               its projection s x, -s y; a command table of the program's own put in the sort by
-#               render_cmdt_insert, turned as a face is and, with Gouraud on, its table turned with it (#312).
+#               render_cmdt_insert, turned as a face is and, with Gouraud on, its table turned with it (#312);
+#               a textured face near the eye drawn as pieces of its character, each a face of its own (#147).
 #               It never reads libmic3d's output; mic3d.py (#109) and the model checks of #85 and #86 compare
 #               against it.
-# Version:      0.7.0
+# Version:      0.8.0
 # Created:      21-11-2026
-# Modified:     29-11-2026
+# Modified:     30-11-2026
 # Author:       Sebastian Toyos
 #
 # libmic3d computes in fix16 and floors to whole pixels and whole sort lists; this computes in floating
@@ -68,6 +69,14 @@ TABLE_SIZE = 0x20
 VERTEX_SLACK = 0.1
 DEPTH_SLACK_SHARE = 0.003
 DEPTH_SLACK = 0.02
+# The near plane's own slack, narrower than DEPTH_SLACK, which a face's pieces (#147) need, their corners being
+# closer together than a mesh's: how far before or past it, in fix16 steps of its depth before it is scaled to
+# the sort lists, libmic3d can be. The depth's scale is held in 16 bits, but at the plane that error is of both
+# terms, (-scale z) and (scale near), and cancels; what is left is a step from each of the two products, and
+# one more for the point itself, whose own steps the scale, 1 / (far - near), makes smaller.
+NEAR_SLACK_STEPS = 3
+# A face's corners, A to D.
+CORNERS = 4
 # Two faces whose order hangs on undecidable depths: at most this many combinations are tried.
 MAX_COMBINATIONS = 4096
 # A Gouraud table's channel: 5 bits, 0..31 (VDP1 User's Manual ST-013-R3, Gouraud Shading Processing,
@@ -262,6 +271,18 @@ def _depth_buckets(zn):
 	return _floor_range(zn, abs(zn) * DEPTH_SLACK_SHARE + DEPTH_SLACK)
 
 
+def _before_near(name, zn, scale):
+	"""Whether a corner is before the near plane, zn its depth in sort lists, 0 to scale: libmic3d's floor of it
+	is below 0, with NEAR_SLACK_STEPS and the depth scale's own error either way."""
+	slack = abs(zn) * DEPTH_SLACK_SHARE + NEAR_SLACK_STEPS * scale / FIX16_ONE
+	return _decide(name, "near plane", (b < 0 for b in _floor_range(zn, slack)))
+
+
+def _front_buckets(zn):
+	"""_depth_buckets of a corner decided not to be before the near plane (_before_near)."""
+	return [b for b in _depth_buckets(zn) if b >= 0]
+
+
 def ortho_size(scale):
 	"""render_orthographic_set (render.c): the orthographic camera's screen units a world unit, ORTHO_DIVIDEND
 	over the scale with the CPU's divider, (dividend << 16) / divisor truncated toward zero. scale: the fix16
@@ -398,6 +419,10 @@ def project(scene):
 	"gouraud_tables" is indexed by the shading slot, so a dict of the slots the scene uses will do; optional
 	(#145) "ortho_scale": the fix16 (raw) the program hands render_orthographic_set, given when it draws
 	with the orthographic camera, whose screen point is (s x, -s y) with s = ortho_size(scale), no divide;
+	optional (#147) "subdivide": the distance, in world units, the program hands render_subdivide_set, and
+	"pieces": {texture slot: {"columns", "rows", "offset": the first piece's VDP1 VRAM offset, "width",
+	"height": a piece's, "bytes": from one piece to the next, down each column and then the next column's}}: a
+	textured face of those slots with a corner nearer than the distance is drawn as its pieces;
 	optional (#312) "cmdts": the command tables the program inserts with render_cmdt_insert after its meshes,
 	in that order, each {"name", "vertices": [(x, y)] * 4 on the screen, "depth_z": the view-space z it is
 	inserted at, "ctrl", "pmod", "colr", "grda", "gouraud": the four words of the table its CMDGRDA points at,
@@ -413,7 +438,9 @@ def project(scene):
 	its own Gouraud tables, one a drawn face in table order}. With lighting on and no light on, libmic3d
 	lights nothing (light.c: light_count 0), so every face keeps its own shading slot. Each face also has
 	"light_slot": its table among libmic3d's own, None when it has none, and "piece": None for a whole face,
-	or the quad's number in a face the near plane cut (#112), which is named "<face> piece <n>"."""
+	or the quad's number in a face the near plane cut (#112), which is named "<face> piece <n>"; and "part":
+	None for a face drawn with its whole character, or (u0, v0, u1, v1), the part of the face, 0 to 1 from A to B
+	and from A to D, whose own piece of the character it takes (#147), named "<face> part <row> <column>"."""
 	distance = view_distance(scene["fov"])
 	near, far = near_far(distance, scene["near_level"], scene["far_level"])
 	scale = scene["sort_count"] - 1
@@ -445,10 +472,11 @@ def project(scene):
 			# __points_xform's orthographic camera: x = s x, y = -s y.
 			return (size * v[0], -size * v[1])
 
-	def allocate(name, poly, pts, zb, entries, piece):
+	def allocate(name, poly, pts, zb, entries, piece, part=None):
 		"""render_mesh_xform from the far cull on, for a whole face or a quad of a cut one (render.c
 		_clip_piece_emit): pts its four screen points, zb the sort lists each corner's depth can floor to,
-		entries the colours of its corners when libmic3d writes its table, else None."""
+		entries the colours of its corners when libmic3d writes its table, else None; part, for a piece of a
+		face drawn as pieces (#147), its character and the part of the face it is."""
 		if _decide(name, "far level", (max(c) > scale for c in itertools.product(*zb))):
 			culled["far"].append(name)
 			return
@@ -482,7 +510,7 @@ def project(scene):
 			"srca": None, "size": None,
 			"grda": (scene["gst_vram"] // ADDRESS_UNIT + poly["shading_slot"]) & 0xFFFF,
 			"vertices": [pts[k] for k in order], "order": order, "keys": sorted(keys), "gouraud": None,
-			"light_slot": None, "piece": piece, "cmdt": False}
+			"light_slot": None, "piece": piece, "cmdt": False, "part": part and part["uv"]}
 		if entries is not None:
 			# _polygon_process, or a cut face's quad: the next table of libmic3d's own, with the colours of
 			# the corners as the orientation left them.
@@ -492,7 +520,7 @@ def project(scene):
 			face["gouraud"] = [entries[k] for k in order]
 			face["light_slot"] = slot
 		if poly["textured"]:
-			offset, width, height = scene["textures"][poly["texture_slot"]]
+			offset, width, height = part["character"] if part else scene["textures"][poly["texture_slot"]]
 			# VDP1 User's Manual (ST-013-R3): CMDSRCA the address / 8; CMDSIZE the width / 8 in bits
 			# 13-8 and the height in bits 7-0.
 			# A cut textured face's quads each take the whole character, as render.c sends them (#112,
@@ -501,45 +529,117 @@ def project(scene):
 			face["size"] = (width // 8) << 8 | height
 		allocated.append(face)
 
-	def cut(name, poly, views, colors):
-		"""render.c _pipeline_near_clip: the face, its corners in view space and their colours (lit,
-		vertex_colors's), cut by the clip planes; what is left goes out as a fan of quads."""
+	def corner_attrs(poly, colors):
+		"""render.c _clip_corners_load: the colour each corner of a face carries to the corners a cut or a piece
+		makes, colors being vertex_colors's when libmic3d lights it."""
 		if lit:
-			attrs = [c["rgb"] for c in colors]
-		elif poly["pmod"] & PMOD_GOURAUD:
+			return [c["rgb"] for c in colors]
+		if poly["pmod"] & PMOD_GOURAUD:
 			# The face's own Gouraud table, as the program put it: an entry a corner, A to D.
 			table = scene["gouraud_tables"][poly["shading_slot"]]
-			attrs = [tuple(float((w >> (c * CHANNEL_BITS)) & CHANNEL_MASK) for c in range(3)) for w in table]
-		else:
-			attrs = [()] * len(views)
+			return [tuple(float((w >> (c * CHANNEL_BITS)) & CHANNEL_MASK) for c in range(3)) for w in table]
+		return [()] * CORNERS
+
+	def carried_entries(colors):
+		"""Corners' colours taken at a cut or at a piece's corner: "away" when every channel is 0 there, which
+		libmic3d's fix16 gives exactly only between corners that are 0."""
+		return [{"rgb": c, "sum": c, "away": all(v == 0.0 for v in c), "wrapped": (0, 0, 0)} for c in colors]
+
+	def depth_lists(view):
+		"""_depth_normalize: (-z - near) / (far - near), scaled to the sort lists 0..scale."""
+		return scale * (-view[2] - near) / (far - near)
+
+	def clip(name, views, attrs):
+		"""render.c _clip_corners_project: the corners of a face, or of a piece of it (#147), in view space and
+		their colours (corner_attrs), cut by the clip planes. Returns what is left, its screen points and the
+		sort lists each one's depth can floor to, or None, with the cull noted, when nothing is."""
 		_clip_decidable(name, views, planes)
 		#? The corners a cut makes are not tried against the planes after it: a scene whose cut lands
 		#? within CLIP_SLACK of a guard plane would be decided here and could differ in fix16.
 		corners = list(zip(views, attrs))
 		if not clip_polygon(corners, planes[:1]):
 			culled["near"].append(name)
-			return
+			return None
 		left = clip_polygon(corners, planes)
 		if not left:
 			culled["off screen"].append(name)
-			return
+			return None
 		pts = [to_screen(p) for p, _ in left]
 		# A corner on the near plane is at sort list 0, which fix16 can floor to -1: render.c keeps it at 0.
 		zb = [sorted(set(max(b, 0) for b in _depth_buckets(scale * (-p[2] - near) / (far - near))))
 			for p, _ in left]
-		if poly["plane"] != PLANE_DOUBLE and _back_facing_cut(name, pts):
-			culled["back face"].append(name)
-			return
+		return left, pts, zb
+
+	def fan(name, poly, clipped, part=None):
+		"""render.c _clip_fan_emit: what clip left goes out as a fan of quads."""
+		left, pts, zb = clipped
 		shaded = lit or bool(poly["pmod"] & PMOD_GOURAUD)
 		for j, piece in enumerate(fan_pieces(len(left))):
 			entries = None
 			if shaded:
-				# A cut corner's colour, taken at the cut: "away" when every channel is 0 there, which
-				# libmic3d's fix16 gives exactly only between two corners that are 0.
-				entries = [{"rgb": left[i][1], "sum": left[i][1], "away": all(c == 0.0 for c in left[i][1]),
-					"wrapped": (0, 0, 0)} for i in piece]
+				entries = carried_entries([left[i][1] for i in piece])
 			allocate("%s piece %d" % (name, j), poly, [pts[i] for i in piece], [zb[i] for i in piece],
-				entries, j)
+				entries, j, part)
+
+	def cut(name, poly, views, colors):
+		"""render.c _pipeline_near_clip: the face cut by the clip planes, its back face test from what is left,
+		and that out as a fan, or, when it is drawn as pieces (#147), each piece cut on its own."""
+		attrs = corner_attrs(poly, colors)
+		clipped = clip(name, views, attrs)
+		if clipped is None:
+			return
+		if poly["plane"] != PLANE_DOUBLE and _back_facing_cut(name, clipped[1]):
+			culled["back face"].append(name)
+		elif subdivided(name, poly, views):
+			subdivide(name, poly, views, attrs)
+		else:
+			fan(name, poly, clipped)
+
+	def subdivided(name, poly, views):
+		"""render.c _pipeline_pieces_get (#147): whether the face is drawn as pieces."""
+		if not poly["textured"] or poly["texture_slot"] not in scene.get("pieces", {}):
+			return False
+		distance_set = scene["subdivide"]
+		if distance_set == 0:
+			return False
+		nearest = min(-v[2] for v in views)
+		return _decide(name, "nearer than render_subdivide_set's distance",
+			(nearest + e < distance_set for e in (-CLIP_SLACK, CLIP_SLACK)))
+
+	def subdivide(name, poly, views, attrs):
+		"""render.c _pipeline_subdivide (#147): the face cut evenly in view space in its texture's columns and
+		rows, each piece with its own character (from the other end when the face's own control flips it), and
+		a face of its own from the near plane on but for the back face test, the whole face's."""
+		pieces = scene["pieces"][poly["texture_slot"]]
+		columns, rows = pieces["columns"], pieces["rows"]
+
+		def at(corners, u, v):
+			a, b, c, d = corners
+			return tuple((p + (q - p) * u) * (1.0 - v) + (s + (r - s) * u) * v for p, q, r, s in zip(a, b, c, d))
+
+		for row in range(rows):
+			for column in range(columns):
+				uv = (column / columns, row / rows, (column + 1) / columns, (row + 1) / rows)
+				where = [(uv[0], uv[1]), (uv[2], uv[1]), (uv[2], uv[3]), (uv[0], uv[3])]
+				part_views = [at(views, u, v) for u, v in where]
+				part_attrs = [at(attrs, u, v) for u, v in where]
+				number = (columns - 1 - column if poly["ctrl"] & CTRL_FLIP_H else column) * rows + (
+					rows - 1 - row if poly["ctrl"] & CTRL_FLIP_V else row)
+				part = {"uv": uv, "character": (pieces["offset"] + number * pieces["bytes"], pieces["width"],
+					pieces["height"])}
+				part_name = "%s part %d %d" % (name, row, column)
+				zs = [depth_lists(v) for v in part_views]
+				pts = None
+				if not _before_near(part_name, min(zs), scale):
+					pts = [to_screen(v) for v in part_views]
+				if pts is None or _past_vertex_range(part_name, pts):
+					clipped = clip(part_name, part_views, part_attrs)
+					if clipped is not None:
+						fan(part_name, poly, clipped, part)
+					continue
+				shaded = lit or bool(poly["pmod"] & PMOD_GOURAUD)
+				allocate(part_name, poly, pts, [_front_buckets(z) for z in zs],
+					carried_entries(part_attrs) if shaded else None, None, part)
 
 	for mesh in scene["meshes"]:
 		view_r = mat_mul(cam_r, mesh["rotation"])
@@ -556,28 +656,36 @@ def project(scene):
 					% (mesh["name"], v[2]))
 			views.append(v)
 			screen.append(to_screen(v))
-			# _depth_normalize: (-z - near) / (far - near), scaled to the sort lists 0..scale.
-			depth.append(scale * (-v[2] - near) / (far - near))
+			depth.append(depth_lists(v))
 		for poly in mesh["polygons"]:
 			name = "%s %s" % (mesh["name"], poly["name"])
 			idx = poly["indices"]
 			zs = [depth[i] for i in idx]
+			face_views = [views[i] for i in idx]
+			face_colors = [colors[i] for i in idx] if lit else None
 			# A face with a corner before the near plane is cut there (#112), before the back face test:
 			# a corner behind the eye has no screen point.
-			if _decide(name, "near plane", (b < 0 for b in _depth_buckets(min(zs)))):
-				cut(name, poly, [views[i] for i in idx], [colors[i] for i in idx] if lit else None)
+			if _before_near(name, min(zs), scale):
+				cut(name, poly, face_views, face_colors)
 				continue
 			pts = [screen[i] for i in idx]
 			# A face in front with a corner past the VDP1's coordinates is cut by the guard planes as one
 			# across the near plane is, before the back face test (#142); the near plane leaves it whole.
 			if _past_vertex_range(name, pts):
-				cut(name, poly, [views[i] for i in idx], [colors[i] for i in idx] if lit else None)
+				cut(name, poly, face_views, face_colors)
 				continue
 			if poly["plane"] != PLANE_DOUBLE and _back_facing(name, pts):
 				culled["back face"].append(name)
 				continue
-			allocate(name, poly, pts, [_depth_buckets(z) for z in zs], [colors[i] for i in idx] if lit else None,
-				None)
+			if subdivided(name, poly, face_views):
+				# The whole face's off screen cull is every piece's too; the far cull is each one's own.
+				sides = [_clip_flags(name, "ABCD"[k], *pts[k]) for k in range(CORNERS)]
+				if any(all(side[j] for side in sides) for j in range(len(sides[0]))):
+					culled["off screen"].append(name)
+				else:
+					subdivide(name, poly, face_views, corner_attrs(poly, face_colors))
+				continue
+			allocate(name, poly, pts, [_front_buckets(z) for z in zs], face_colors, None)
 
 	def insert(cmdt):
 		"""render.c render_cmdt_insert (#312): the program's command table copied into libmic3d's list and put
@@ -609,7 +717,7 @@ def project(scene):
 			order, ctrl = _orient(sides, ctrl)
 		face = {"name": name, "ctrl": ctrl, "pmod": pmod, "colr": cmdt["colr"], "srca": None, "size": None,
 			"grda": cmdt["grda"], "vertices": [pts[k] for k in order], "order": order, "keys": sorted(set(zb)),
-			"gouraud": None, "light_slot": None, "piece": None, "cmdt": True}
+			"gouraud": None, "light_slot": None, "piece": None, "cmdt": True, "part": None}
 		if (pmod & PMOD_GOURAUD) and order != [0, 1, 2, 3]:
 			# The VDP1 gives table entry N to the vertex it is handed as N (VDP1 User's Manual ST-013-R3, §8.2,
 			# page 141, Table 8.2): the next table of libmic3d's own, the program's entries turned.

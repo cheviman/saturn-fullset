@@ -515,11 +515,42 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_cmdt0.cue --cmdt-case 0 --control gouraud_unturned --out build/sdk/tests/mic3d/cmdt_gouraud_unturned
    ```
 
+   `mic3d_insert` (#335) inserts with `render_cmdt_insert` the commands of `insert.h`: normal sprites, scaled
+   sprites (by two vertices and by a zoom point) and lines, which don't have four vertices, with A off the
+   screen or not, the words of the vertices they don't have set to mislead a cull or a turn that reads them, and
+   as the controls distorted sprites, polygons and a polyline, which are turned. `insert.py` works out from the
+   VDP1 User's Manual what each draws and checks each one's whole table, that the ones off the screen are not in
+   the list, that `light_gst_set`'s pool is untouched, and the frame. Built with the `render.c` before #335, the
+   24 commands without four vertices fail and the five controls pass:
+
+   ```
+   py sdk/tests/mic3d/insert.py build/sdk/tests/mic3d/mic3d_insert.cue
+   ```
+
    `near_texture.py` measures, with no disc, what a cut textured face can draw, since the VDP1 takes no
-   texture coordinates: the choice it backs is in `docs/decisions.md`.
+   texture coordinates, and (#147) the same floor drawn as pieces of its character: the right pixels, the
+   distance in texels from the perspective-correct picture, the quads and the VDP1 VRAM. It fails if the 4x4
+   pieces are not closer than the whole face. The choices it backs are in `docs/decisions.md`.
 
    ```
    py sdk/tests/mic3d/near_texture.py
+   ```
+
+   The subdivision discs (#147), `mic3d_subdivide0` to `mic3d_subdivide11`, draw `subdivide.h`'s floor, near the
+   camera and past it, its textured quads whole or as pieces (`tlist_pieces_make`, `tlist_pieces_set`,
+   `render_subdivide_set`), one row of `scene_subdivide_cases` each: across the near plane, past the VDP1's
+   coordinates, by distance, lit, and with the orthographic camera. `subdivide.py` runs them all (or `--case N`)
+   and checks the command list, the pieces' characters and the Gouraud tables as `mic3d.py` does. The character's
+   colours are its texels' places, so it also measures in the frame how far each quad is from perspective: each
+   one drawn as pieces must be closer than in the frame that draws it whole, and no pixel of the floor may be left
+   out. A distance no quad is within must leave the VDP1 VRAM and the frame of one that never subdivides.
+   `--control` swaps two pieces' characters in the dumped list and the check must fail naming one. On c80a1d8's
+   native, which doesn't have #346's DSTA, cases 1, 2, 6, 7 and 10 leave the frame empty and fail; with it all
+   twelve pass:
+
+   ```
+   py sdk/tests/mic3d/subdivide.py build/sdk/tests/mic3d
+   py sdk/tests/mic3d/subdivide.py build/sdk/tests/mic3d --control --out build/sdk/tests/mic3d/subdivide_control
    ```
 
    `gst_wait.c` (#113) holds CPU DMAC channel 0 armed with a transfer that never ends and calls

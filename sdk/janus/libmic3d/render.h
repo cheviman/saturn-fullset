@@ -19,6 +19,13 @@
 
 #define RENDER_FLAG_TEST(x) ((__state.render->render_flags & __CONCAT(RENDER_FLAGS_, x)) == __CONCAT(RENDER_FLAGS_, x))
 
+/* CMDSIZE: the character's width over 8 in bits 13-8, its height in bits 7-0
+ * (VDP1 User's Manual ST-013-R3, §6.6, page 104) */
+#define SIZE_WIDTH_SHIFT       8
+#define SIZE_WIDTH_MASK        0x3F
+#define SIZE_WIDTH_UNIT        8
+#define SIZE_HEIGHT_MASK       0xFF
+
 typedef enum clip_bitmap {
     CLIP_BIT_LEFT   = 0,
     CLIP_BIT_RIGHT  = 1,
@@ -64,6 +71,7 @@ typedef struct render {
         fix16_t near;
         fix16_t far;
         fix16_t ortho_size;
+        fix16_t subdivide_distance;
         int32_t sort_scale;
         fix16_t depth_scale;
         fix16_t depth_offset;
@@ -76,6 +84,9 @@ typedef struct render {
         pipeline_t *pipeline;
         render_flags_t render_flags;
         vdp1_cmdt_t *cmdts;
+        /* The character of the piece being drawn, NULL for a whole face,
+         * whose character is its texture slot's (#147) */
+        const texture_t *piece_texture;
     };
 
     /* Matrices */

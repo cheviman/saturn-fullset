@@ -53,8 +53,13 @@ extern void render_end(void);
 extern void render_mesh_xform(const mesh_t *mesh,
   const fix16_mat43_t *world_matrix);
 /* A copy of cmdt goes in the sort at depth_z, a view-space z (negative in
- * front); when its vertex A is off the screen the copy is turned so that A is
- * on it, and with Gouraud shading on the turned copy points at a table of
+ * front), unless all it draws is past one side of the screen: worked out from
+ * the words its command reads, its four vertices, a normal sprite's A and
+ * size, a scaled sprite's two vertices or zoom point and display width, a
+ * line's two ends, and no other (#335). A command with four vertices (a
+ * distorted sprite, a polygon, a polyline) whose vertex A is off the screen is
+ * turned in the copy so that A is on it, the other commands never are; with
+ * Gouraud shading on the turned copy points at a table of
  * light_gst_set's pool with cmdt's entries turned the same way (#312), so a
  * program that inserts Gouraud commands sets that pool, lit or not. cmdt and
  * its own table are never changed */
@@ -66,8 +71,37 @@ extern void render_point_xform(const fix16_mat43_t *world_matrix,
 extern void render_points_xform(const fix16_mat43_t *world_matrix,
   const fix16_vec3_t *points, xform_t *xforms, uint32_t count);
 
+/* Draws each textured face that has a corner less than distance in front of
+ * the eye, and whose texture has pieces (tlist_pieces_set), as that many
+ * faces, each with its own piece of the character (#147): the VDP1 maps a
+ * character onto a quad with no perspective, which near the eye is far from
+ * right, and less so on each piece. Every piece is a face of its own from the
+ * near plane on (its cuts, its culls, its sort), and with lighting or Gouraud
+ * shading takes a table of light_gst_set's pool. RENDER_SUBDIVIDE_NEVER, the
+ * default, draws every face whole and RENDER_SUBDIVIDE_ALWAYS none that has
+ * pieces; set before a mesh, it is that mesh's. The orthographic camera has no
+ * perspective to gain from it */
+#define RENDER_SUBDIVIDE_NEVER  ((fix16_t)0)
+#define RENDER_SUBDIVIDE_ALWAYS ((fix16_t)INT32_MAX)
+extern void render_subdivide_set(fix16_t distance);
+
+/* Sets the texture list and leaves it with no pieces */
 extern void tlist_set(const texture_t *textures, uint16_t count);
 extern const texture_t *tlist_get(void);
+/* The pieces of the texture list's textures, by texture slot (#147): those of
+ * a slot past count, or of any with NULL, are none */
+extern void tlist_pieces_set(const texture_pieces_t *pieces, uint16_t count);
+/* Makes the pieces of a texture whose character, of color_mode, is already in
+ * VDP1 VRAM. One column takes no more VRAM, since each piece is some of the
+ * character's own rows. With more columns the character is copied to vram_base
+ * column by column, as many bytes as it has, and the whole one stays where it
+ * is. columns and rows divide the character into pieces of whole dots, each a
+ * multiple of 8 dots wide and of 32 bytes in all, or it stops on an assert. A
+ * character with end codes can't be cut in columns: each piece starts counting
+ * them again. Returns the bytes used from vram_base */
+extern uint32_t tlist_pieces_make(texture_pieces_t *pieces,
+  const texture_t *texture, vdp1_cmdt_cm_t color_mode, uint32_t columns,
+  uint32_t rows, vdp1_vram_t vram_base);
 
 extern void light_gst_set(vdp1_gouraud_table_t *gouraud_tables, uint32_t count,
   vdp1_vram_t vram_base);

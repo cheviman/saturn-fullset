@@ -729,6 +729,79 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   console on mic3d_dual (be84574) and emulates no data cache (#116), so the console's figures are expected
   higher; which part of the cut (the fix16 divisions of each edge's cut, the VRAM read of an unlit Gouraud
   face's table, the quads' own culls) costs what is not split.
+- **A textured face near the eye is drawn as pieces of its character, held in a table beside the texture list**
+  (30-11-2026, #147). **The data:** `texture_pieces_t`, one a texture slot (`tlist_pieces_set`), says where a
+  character's pieces are, their size and how many columns and rows. The program makes it with `tlist_pieces_make`
+  from a character already in VDP1 VRAM, so `texture_t`, the mesh format and satasset stay as they are and any
+  model can use it. Not chosen: the pieces in `texture_t`, which is 4 bytes in every texture list, satasset's
+  included; or in the mesh format, which fixes a program's VRAM cost when the model is converted.
+  **The VRAM:** a character is its rows with nothing between them, and a command can't skip part of a row
+  (ST-013-R3, 6.5, p. 103). So rows cost nothing, each being some of the character's own rows, and more than one
+  column costs one copy of the character, column by column, however many columns and rows: 2,048 bytes for a
+  32x32 RGB one. A road whose character's rows follow its depth needs no copy.
+  **The choice** is the program's, by distance: `render_subdivide_set` takes a distance in front of the eye, and a
+  face whose texture has pieces and that has a corner nearer is drawn as them. `RENDER_SUBDIVIDE_NEVER` (the
+  default) and `RENDER_SUBDIVIDE_ALWAYS`, set before a mesh, choose by mesh.
+  **The geometry:** the face is cut evenly in view space, before anything divides by depth, so each piece covers
+  the part its character is of. Each then goes through the near plane, the guard planes, the far level, the off
+  screen cull, the sort and its own Gouraud table (`light_gst_set`'s pool: a lit or Gouraud face takes one for each
+  quad). The back face test is the whole face's: a piece a few pixels across can come out turned around once its
+  corners are whole pixels, and culling it would leave a hole (the projection refused that decision first). A
+  face flipped by its own control takes its pieces from the other end.
+  **Measured with the model** (`near_texture.py`, on #112's floor: the textured quad, the scene's checkerboard
+  with each texel 4x4 dots, so the picture is the same; the old table came out the same). Right pixels, whole
+  to 4x4: 34.1 to 100 % at z 197, 52.9 to 100 % at 199, 59.2 to 100 % at 201, 57.9 to 100 % at 194 and 53.2 to
+  100 % at z 195 moved to the side. That 100 % flatters the pieces: the checkerboard has 4 squares a side, so each
+  piece is one colour. The distance from perspective doesn't depend on the picture: whole, 7.37, 8.81, 9.00, 3.53
+  and 4.03 texels of 32; 4x4, 0.35, 0.44, 0.54, 0.25 and 0.29, with 99.3 % of the pixels or more within one texel.
+  4x4 takes 14, 10, 7, 16 and 16 quads, where the whole face takes 1, 2, 2, 1 and 1, and 2,048 bytes. 4x2 takes
+  half the rows and is between them: 93.6 to 97.7 % right, 0.30 to 0.73 texels. One column by 4 rows takes no more
+  VRAM, but this quad's depth changes the most along the columns: at four of the five it hardly moves the distance
+  (7.29, 9.43, 3.44 and 3.91 texels, at z 199 farther than the whole's 8.81) and at z 197 and 199 it gets 6 to 14
+  points fewer pixels right. With the character's sides swapped on the quad it would be near 4x1's figures, 72.9 to
+  89.1 % and 0.95 to 2.29 texels, at no VRAM: worked out from the symmetry, not run.
+  **Measured in the frame** (`subdivide.py`, native): every one of the twelve discs' lists, pieces' characters,
+  Gouraud tables and vertices match the projection, including cut pieces, flipped characters, the light and the
+  orthographic camera. With a pixel of tolerance, as #109 gives a vertex, the quads drawn as 4x4 pieces are 0.06
+  to 0.26 texels from perspective, against 1.01 to 6.62 whole in the same place, and no pixel of the floor is left
+  out, where a quad drawn as pieces meets one drawn whole too.
+  **The cost to the master** (native, FRT): the six quads whole, 297 us; with 4 of them as 4x4, 64 pieces,
+  3,875 us, so about 56 us a piece, near what a whole quad takes; with 2 as 4x4, 2,185 us. A distance no quad is
+  within costs 39 us (336), about 10 us for each of the four quads it asks about. So a 4x4 face is about 0.9 ms,
+  5 % of a frame: the distance has to keep it to the few faces that need it. The console and its data cache are not
+  measured, as #112's costs.
+  **The control:** the default draws no pieces, and with it the 36 mic3d discs that have a split twin and the 36
+  twins leave VDP1 VRAM, colour RAM, the VDP2 and the frame byte for byte as with c80a1d8's libmic3d, on c80a1d8's
+  native; `split.py` passes 36 of 36 with both. A distance no quad is within leaves VDP1 VRAM and the frame as a
+  distance of 0. The default isn't free: on the 29 of those master-only discs with no inserted command and no
+  short pool, the master's frame went from 7 us less to 40 more (-0.7 to +3.9 %), one run each on the same
+  emulator. How much of it is the new tests and how much the code's placement is not split.
+  //? Two faces that meet cut differently don't share the points on the side between them, and two cut pieces each
+  work out the corner the cut makes, so a pixel could be left out there: none is in the test's frames, which is not
+  a proof.
+  **What the frames need of the native: #346's DSTA.** c80a1d8's `saturn_headless` was built twice in one tree, the
+  only difference #346's read of DSTA (7d9c00b and 534c3e3, `system_bus.cpp` and `.h`, not merged yet). With it
+  `subdivide.py` passes 12 of 12. Without it cases 1, 2, 6, 7 and 10 leave the frame empty and fail on the frame
+  checks alone, their lists and tables being right; the other seven pass, with the same last frame on both builds.
+  Those five draw 29 to 66 quads and the seven 6 to 27; the limit between them isn't measured. In case 6 at
+  c80a1d8, the one traced, the master waits for ever in `vdp1_sync_render` (`vdp_sync.c:523`), where #346 found it.
+  The frames and the times above, first taken on 186e456 with DSTA and other changes, are the same times with
+  DSTA alone on c80a1d8.
+  //? Case 6 also draws at f2c4ca2 (#329's merge, no DSTA), where `mic3d_dual` hangs: which of the two hangs may
+  follow the transfers' timing, which isn't measured.
+- **`render_cmdt_insert` reads the words each command has, and turns only commands with four vertices**
+  (30-11-2026, #335). It culled and turned every command by the eight words from CMDXA to CMDYD, and the VDP1
+  ignores some of them in a normal sprite, a scaled sprite and a line (ST-013-R3, Table 6.6, p. 105, 8.4,
+  p. 152-155). Now the cull and the pre-clipping read the dots the command draws: A and CMDSIZE, A and C, the
+  zoom point and the display width (Figure 6.2, p. 75), or A and B. Reproduced first
+  (`sdk/tests/mic3d/insert.py`, native): with the old code all 24 of the test's commands without four vertices
+  fail, and its distorted sprites, polygons and polyline pass, as they do with the new one. A line whose A is past
+  a side was drawn on the same dots, turned; past the top it was drawn between the words of C and D. These
+  commands are never turned, though a line or a scaled sprite by two vertices could be: the turn is there so that
+  A is on the screen, pre-clipping stays on for them, and a turned Gouraud line would take a table of the pool.
+  //? Whether turning one would draw it faster on the console is not measured. The discs of #312 (`mic3d_cmdt0`
+  to `4`) and `mic3d_near1` leave VDP1 VRAM, colour RAM, the VDP2 and the frame byte for byte as before. Not run
+  on the console.
 - **A textured face of a model is one character drawn as a distorted sprite** (21-11-2026, #140). The
   VDP1 takes no texture coordinates: a distorted sprite maps its whole character onto the four vertices,
   the character's upper left at A, upper right at B, lower right at C and lower left at D, flipped
