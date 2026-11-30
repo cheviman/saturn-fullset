@@ -3597,6 +3597,20 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   2700 (its intro movie) and Street Fighter Alpha at 900 (the Capcom logo) are the same animation shifted. With
   `--frame-hashes`, all 280 and 12 changed frames of those two runs are frames of the base's run within three frames
   of their place, and the last one is the base's previous frame.
+- **DSTA is read from the SCU DMA engine's own queue** (30-11-2026, #346). #329 gave a transfer its time and left
+  the DMA status register (25FE007CH) reading 0, "stopped", so Janus, which asks DSTA whether a level is free
+  (`scu_dma_level_wait`), started a level's next transfer over the one still running, and `mic3d_dual` waited for its
+  list's end for ever. A read of DSTA now gives the operation bit (D0MV, D1MV, D2MV) of the level whose transfer runs
+  and the standby bit (D0WT, D1WT, D2WT) of each one behind it, and 0 from the cycle a transfer's time is up (SCU
+  User's Manual Figure 3.13, pp. 48-49). It is worked out from `scuDmaRuns` at each read and stored nowhere, so the
+  read changes nothing and the save state, which keeps those transfers (below), keeps DSTA too, with no new version.
+  `scu_dma_timing` checks the bits at the cycles before and after an end, on standby, after a save and a load, and
+  that the state is the same after a read as before it; with the write's cycle set to 0 (the control) it fails the
+  three cases that must see a bit. Not modelled, a `//?` in `system_bus.cpp`: the interrupted bits (D0BK, D1BK), the
+  bus access bits (DACSA, DACSB, DACSD) and the DSP's (DDMV, DDWT). Measured on Windows: `dual.py` on `mic3d_dual`
+  passes (17,436 us alone, 15,251 us split, 1.14, the hashes 7AE2063A and 4B9F85C8 as before #329), and the emulator
+  at 186e456, with no DSTA (the control), doesn't reach its end in 2400 frames; ctest 37 of 37. The ten games at
+  frames 900, 1800, 2700 and 3600, 186e456 against the same change on it: 40 of 40 the same picture.
 - **X-Men vs. Street Fighter's missing sprites are a race in the game, not an early END** (#326, same phenomenon as
   #322). The sprite-stream decoder (0x06023210/12) does `MULS.W` and later `STS MACL`; the Timer 0 handler uses MACL
   too, and the game's interrupt dispatcher (0x060008F4) doesn't save MACH/MACL, so a Timer 0 interrupt between the
