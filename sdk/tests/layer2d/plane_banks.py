@@ -5,9 +5,9 @@
 #               words) against those rules. The reference liblayer2d's plane_banks.c is judged by: written
 #               from ST-058-R2 alone, never from the layer's code. Run as a script it checks the layer's
 #               plans (plane_banks_test's output) or prints a plan for one set of screens.
-# Version:      0.4.0
+# Version:      0.5.0
 # Created:      23-11-2026
-# Modified:     27-11-2026
+# Modified:     29-11-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -54,6 +54,13 @@ REDUCTIONS = (1, 2, 4)
 # p. 35 and SCRCTL (5.3): vertical cell scroll is NBG0's and NBG1's. It scrolls cell columns, so the plan
 # takes it for a cell screen only.
 SCREEN_VCS = (True, True, False, False)
+
+# p. 33 (3.3) and Figure 3.3 (#341): pattern name data read access in a cycle selects at most two
+# banks, one from {VRAM-A0, VRAM-B0} and the other from {VRAM-A1, VRAM-B1}; the figure brackets each
+# of those two lists, "only one can be selected". It is said of the cycle, so of every screen's reads together.
+PN_ONE_OF = ((0, 2), (1, 3))
+# Every choice the figure leaves: the banks pattern names may be read from, two at a time.
+PN_HOMES = tuple(frozenset(chosen) for chosen in itertools.product(*PN_ONE_OF))
 
 # Table 3.2 (p. 33): pattern name data reads a cycle, by reduction.
 PN_READS = {1: 1, 2: 2, 4: 4}
@@ -191,6 +198,23 @@ def _items(sc):
 	return out
 
 
+def pattern_name_bank_faults(sc, plan):
+	"""Figure 3.3's fault in the cycle patterns, as text: the pattern name reads that two banks of a list it
+	brackets have, when only one of them can be selected (p. 33, #341)."""
+	out = []
+	for listed in PN_ONE_OF:
+		reading = []
+		for b in listed:
+			who = [SCREEN_NAMES[n] for n in range(SCREENS)
+				if CMD_PN + n in plan["slots"][b][:timings(sc["hires"])]]
+			if who:
+				reading.append("%s (%s)" % (BANK_NAMES[b], ", ".join(who)))
+		if len(reading) > 1:
+			out.append("pattern names read from %s: only one can be selected (Figure 3.3, p. 33)"
+				% " and ".join(reading))
+	return out
+
+
 def check(sc, plan):
 	"""Every rule the plan breaks, as text; an empty list is a plan the VDP2 can display."""
 	out = [what for _, _, what in screen_faults(sc)]
@@ -243,6 +267,8 @@ def check(sc, plan):
 
 	def at(cmd):
 		return [(b, t) for b in range(BANKS) for t in range(nt) if slots[b][t] == cmd]
+
+	out += pattern_name_bank_faults(sc, plan)
 
 	vcs_at = {}
 	for n, s in enumerate(sc["nbg"]):
@@ -299,8 +325,10 @@ def check(sc, plan):
 	return out
 
 
-def _placements(sc):
-	"""Every placement of the data that fits, as {key: first bank}, banks that nothing tells apart tried once."""
+def _placements(sc, homes=frozenset(range(BANKS))):
+	"""Every placement of the data that fits with the pattern names in the banks of homes (one of PN_HOMES, or
+	every bank: what fits, whatever Figure 3.3 says), as {key: first bank} in the order the pieces are placed;
+	banks that nothing tells apart are tried once, so the first of any two alike placements is there."""
 	items = _items(sc)
 	# Data spanning banks first: it breaks the banks' symmetry; then the rest in the screens' order.
 	items.sort(key=lambda it: -it[2])
@@ -318,14 +346,17 @@ def _placements(sc):
 			yield dict(placed)
 			return
 		key, size, k, fixed = items[i]
-		tried_empty = False
+		# An empty bank that nothing marks is like another such when both are homes, or neither is.
+		tried_empty = set()
 		for first in ([fixed] if fixed is not None and fixed + k <= BANKS else [] if fixed is not None
 				else range(BANKS - k + 1)):
 			banks = range(first, first + k)
 			if k == 1 and fixed is None and held[first] == 0 and first not in marked:
-				if tried_empty:
+				if (first in homes) in tried_empty:
 					continue
-				tried_empty = True
+				tried_empty.add(first in homes)
+			if key[0] == "pn" and not homes.issuperset(banks):
+				continue
 			bitmap = key[0] == "cg" and sc["nbg"][key[1]]["bitmap"]
 			if bitmap and any(bitmaps[b] for b in banks):
 				continue
@@ -366,12 +397,16 @@ def _fill(sc, place):
 	# How many reads each bank must hold, and one slot more for a CPU bank.
 	load = [1 if b in sc["cpu_banks"] else 0 for b in range(BANKS)]
 	cg_banks = {}
+	# Each cell screen with each bank its pattern name tables go through: check() asks the reads in all of them.
+	names_in = []
 	for n, s in enumerate(nbg):
 		if not s["on"]:
 			continue
 		pn, cg, _, _ = needs(s)
 		if pn:
-			load[place[("pn", n)]] += pn
+			for b in range(place[("pn", n)], place[("pn", n)] + span(s["pn_size"])):
+				names_in.append((n, b))
+				load[b] += pn
 		first = place[("cg", n)]
 		cg_banks[n] = list(range(first, first + span(s["cg_size"])))
 		for b in cg_banks[n]:
@@ -380,8 +415,7 @@ def _fill(sc, place):
 			load[place[("vcs", None)]] += 1
 	if any(x > nt for x in load):
 		return None
-	cells = [n for n, s in enumerate(nbg) if s["on"] and not s["bitmap"]]
-	pn_at = {}
+	pn_at = {n: frozenset() for n, _ in names_in}
 
 	def cg_fill(banks_left):
 		# Each bank on its own: its screens' character reads into its free timings.
@@ -429,21 +463,22 @@ def _fill(sc, place):
 		return False
 
 	def pn_fill(i):
-		if i == len(cells):
+		if i == len(names_in):
 			return vcs_fill()
-		n = cells[i]
-		b = place[("pn", n)]
+		n, b = names_in[i]
+		others = pn_at[n]
 		pn, _, _, _ = needs(nbg[n])
 		for pick in itertools.combinations(sorted(free[b]), pn):
 			for t in pick:
 				slots[b][t] = CMD_PN + n
 			free[b] -= set(pick)
-			pn_at[n] = pick
+			pn_at[n] = others.union(pick)
 			if pn_fill(i + 1):
 				return True
 			free[b] |= set(pick)
 			for t in pick:
 				slots[b][t] = CMD_NA
+		pn_at[n] = others
 		return False
 
 	if not pn_fill(0):
@@ -455,20 +490,30 @@ def _fill(sc, place):
 
 
 def plan_for(sc):
-	"""A plan that check() passes, or None when no placement and no pattern can feed the screens."""
+	"""A plan that check() passes, or None when no placement and no pattern can feed the screens. Figure 3.3's
+	two banks are chosen first, and the data placed with the pattern names there, for each choice; of the
+	choices' plans, the one whose pieces, in the order they are placed, are in the first banks. The layer's
+	search stops at that one too, and planes_rules.py places the planes by it."""
 	if screen_faults(sc):
 		return None
-	for place in _placements(sc):
-		slots = _fill(sc, place)
-		if slots is not None:
-			return {"bank": place, "slots": slots}
-	return None
+	best = None
+	for homes in PN_HOMES:
+		for place in _placements(sc, homes):
+			# The placements come in that order, so from the best one on none of this choice's is before it.
+			if best is not None and tuple(place.values()) >= tuple(best["bank"].values()):
+				break
+			slots = _fill(sc, place)
+			if slots is not None:
+				best = {"bank": place, "slots": slots}
+				break
+	return best
 
 
 def refusal(sc):
 	"""What a refusal names, as (who, lack): the first fault of screen_faults() (who a screen, lack "setting"
 	or "display"); else the first screen that, displayed with the screens before it and no CPU access, can't
-	be fed (lack "space" when no placement of their data fits, "reads" when none has the timings); else the
+	be fed (lack "space" when no placement of their data fits, "reads" when none has timings the reads may
+	take, for want of them or because Figure 3.3 has no more banks for pattern names); else the
 	first CPU bank that, asked with the ones before it, leaves no plan (who the bank, lack "cpu"). None when
 	the screens can be fed."""
 	faults = screen_faults(sc)
@@ -501,8 +546,8 @@ def ranges(sc):
 		pn, cg, cg1, limited = needs(s)
 		name = SCREEN_NAMES[n]
 		if pn:
-			lines.append("%s: %d pattern name reads, any of T0-T%d of its bank (Table 3.2, Figure 3.3)"
-				% (name, pn, nt - 1))
+			lines.append("%s: %d pattern name reads, any of T0-T%d of its bank (Table 3.2), every screen's in one"
+				" of A0 and B0 and one of A1 and B1 (Figure 3.3)" % (name, pn, nt - 1))
 		if limited:
 			lines.append("%s: %d character reads in each bank of its characters, %d of them within each"
 				" pattern name read's range (Table 3.3, 3.4): %s" % (name, cg, cg1, "; ".join(
@@ -577,6 +622,68 @@ def combinations():
 			yield screens(nbg, hires=hires, vcs_size=VCS_SIZE)
 
 
+# A screen whose page and characters fill one bank.
+WHOLE = screen(pn_size=PN_SIZE, cg_size=BANK_SIZE - PN_SIZE)
+
+
+# Figure 3.3's sets (p. 33, #341), each with what must be named, read from the page and not from any search:
+# the first screen that would put pattern name reads in both A0 and B0 or both A1 and B1, None for the sets
+# that keep the rule, many of them only just.
+def figure_3_3_cases():
+	page = lambda **kw: screen(pn_size=PN_SIZE, cg_size=CELLS * CELL_BYTES[kw.get("colours", 16)], **kw)
+	for hires in (False, True):
+		# cc_ratio 0.1 (168ebb2, #169), NBGk's pattern names in bank k: the console loses A0's and A1's. 0.2.0
+		# (4aff628): NBG0's and NBG2's in A0, NBG1's and NBG3's in A1, the characters still in bank k. Then
+		# cc_ratio_swapped, 0.1 with VRAM-A and VRAM-B swapped, which breaks the rule on purpose.
+		yield screens([page(pn_bank=k, cg_bank=k) for k in range(SCREENS)], hires=hires), (2, "reads")
+		yield screens([page(pn_bank=k % 2, cg_bank=k) for k in range(SCREENS)], hires=hires), None
+		yield screens([page(pn_bank=(k + 2) % BANKS, cg_bank=(k + 2) % BANKS) for k in range(SCREENS)],
+			hires=hires), (2, "reads")
+	# Every two banks fixed for two screens' pattern names, the rest the plan's to choose.
+	for first, second in itertools.product(range(BANKS), repeat=2):
+		both = (first, second) in ((0, 2), (2, 0), (1, 3), (3, 1))
+		yield (screens([page(pn_bank=first), OFF, page(pn_bank=second), OFF]), (2, "reads") if both else None)
+	# A bit map has no pattern names: B0's doesn't count beside pages in A0 and A1.
+	yield screens([screen(bitmap=True, cg_size=BANK_SIZE // 2, cg_bank=2), page(pn_bank=0), page(pn_bank=1),
+		OFF]), None
+	# Two pages fixed in A0 and A1, where the program keeps the rest, and a third the plan places: B0 and B1
+	# have the room and the timings, and can't be selected. With room for one more page in A1 it goes there.
+	fixed = [page(pn_bank=0), page(pn_bank=1), page(), OFF]
+	yield screens(fixed, reserved=(BANK_SIZE - PN_SIZE, BANK_SIZE - PN_SIZE, 0, 0)), (2, "reads")
+	yield screens(fixed, reserved=(BANK_SIZE - PN_SIZE, BANK_SIZE - 2 * PN_SIZE, 0, 0)), None
+	# No bank fixed. Four screens that fill a bank each: a page in every bank, or no room.
+	yield screens([WHOLE, WHOLE, WHOLE, WHOLE]), (3, "reads")
+	# Pattern names of a whole bank (2x1-page planes of two-word names, 8000H bytes, four a screen: Table 4.4,
+	# p. 64): two screens' take the two banks, three can't.
+	large = screen(pn_size=BANK_SIZE, cg_size=PN_SIZE)
+	yield screens([large, large, OFF, OFF]), None
+	yield screens([large, large, large, OFF]), (2, "reads")
+	# Only two banks with the room for them: A0 and B0, then A1 and B1, then each of the other pairs.
+	for left in itertools.combinations(range(BANKS), 2):
+		kept = tuple(0 if b in left else BANK_SIZE - 2 * PN_SIZE for b in range(BANKS))
+		yield screens([large, large, OFF, OFF], reserved=kept), (1, "reads") if left in ((0, 2), (1, 3)) else None
+	# Four pieces of a whole bank each, NBG0's pattern names and characters first: NBG1's pattern names can't be
+	# in one of the two empty banks left and can in the other, which no search may take for the same.
+	yield screens([screen(pn_size=BANK_SIZE, cg_size=BANK_SIZE), screen(pn_size=BANK_SIZE, cg_size=BANK_SIZE),
+		OFF, OFF]), None
+	# Pattern name tables that go on into the next bank are read from both: two neighbours are one bank of each
+	# list, three are not. Their last bank has room for another screen's page, the one after it has none.
+	long = screen(pn_size=BANK_SIZE + PN_SIZE, cg_size=PN_SIZE)
+	yield screens([long, page(), OFF, OFF]), None
+	yield screens([long, page(), page(), page()]), None
+	yield screens([screen(pn_size=2 * BANK_SIZE, cg_size=PN_SIZE), page(), OFF, OFF]), (1, "reads")
+	yield screens([screen(pn_size=2 * BANK_SIZE + PN_SIZE, cg_size=PN_SIZE), OFF, OFF, OFF]), (0, "reads")
+	for at in range(BANKS - 1):
+		for other in range(BANKS):
+			want = (1, "space") if other == at else None if other == at + 1 else (1, "reads")
+			yield screens([dict(long, pn_bank=at), page(pn_bank=other), OFF, OFF]), want
+	# The reads in each of the two banks, where Table 3.4 binds the characters to all of them.
+	for hires in (False, True):
+		for colours, reduction in ((256, 1), (16, 2)):
+			yield screens([screen(colours=colours, reduction=reduction, pn_size=BANK_SIZE + PN_SIZE,
+				cg_size=PN_SIZE), page(), OFF, OFF], hires=hires), None
+
+
 # A few sets the combinations don't hold: settings no plan can give (Table 3.3, CHCTLA/CHCTLB, ZMCTL, p. 35),
 # banks the program fixed, as the samples and the layer2d scene fix theirs, and CPU access during the display.
 def extra_cases():
@@ -628,14 +735,19 @@ def extra_cases():
 	# Characters too large for what dbgio leaves of B1 go to the other banks.
 	large = screen(pn_size=PN_SIZE, cg_size=left + PN_SIZE // 2)
 	yield screens([large, large, OFF, OFF], reserved=DBGIO_KEPT)
-	# Four screens that fill VRAM to the byte with nothing kept: with dbgio's bytes NBG3's page has no room.
-	whole = screen(pn_size=PN_SIZE, cg_size=BANK_SIZE - PN_SIZE)
-	yield screens([whole, whole, whole, whole])
-	yield screens([whole, whole, whole, whole], reserved=DBGIO_KEPT)
-	# Nor with the back screen table's word alone. Three of them with A0's end kept: the plan with nothing
-	# kept fills A0, this one goes around it.
-	yield screens([whole, whole, whole, whole], reserved=(0, 0, 0, BACK_KEPT))
-	yield screens([whole, whole, whole, OFF], reserved=(DBGIO_KEPT[3], 0, 0, 0))
+	# Four screens that fill VRAM to the byte with nothing kept, two pages in each of two banks (#341): with
+	# dbgio's bytes NBG3's data has no room.
+	paged = screen(pn_size=PN_SIZE, cg_size=BANK_SIZE - 2 * PN_SIZE)
+	unpaged = screen(pn_size=PN_SIZE, cg_size=BANK_SIZE)
+	yield screens([paged, paged, unpaged, unpaged])
+	yield screens([paged, paged, unpaged, unpaged], reserved=DBGIO_KEPT)
+	# Nor with the back screen table's word alone. Three that fill a bank each, with A0's end kept: the plan
+	# with nothing kept fills A0, this one goes around it.
+	yield screens([paged, paged, unpaged, unpaged], reserved=(0, 0, 0, BACK_KEPT))
+	yield screens([WHOLE, WHOLE, WHOLE, OFF], reserved=(DBGIO_KEPT[3], 0, 0, 0))
+	# Four that fill a bank each fit only with a page in every bank: Figure 3.3 refuses them (its cases below
+	# say what is named), and with dbgio's bytes they don't fit at all.
+	yield screens([WHOLE, WHOLE, WHOLE, WHOLE], reserved=DBGIO_KEPT)
 	# Bytes kept in every bank; a bank and all of VRAM kept whole; the CPU in the bank dbgio is in.
 	yield screens(four, reserved=(BACK_KEPT, PN_SIZE, 2 * PN_SIZE, DBGIO_KEPT[3]))
 	yield screens(four, reserved=(BANK_SIZE, 0, 0, 0))
@@ -659,7 +771,7 @@ def kept_cases():
 
 
 def all_cases():
-	return itertools.chain(combinations(), extra_cases(), kept_cases())
+	return itertools.chain(combinations(), extra_cases(), (sc for sc, _ in figure_3_3_cases()), kept_cases())
 
 
 # One line a set of screens, as plane_banks_test reads it: <hires>, then per screen <on> <bitmap> <colours>
@@ -670,6 +782,8 @@ def all_cases():
 #   refused <screen or bank> <setting|display|space|reads|cpu>
 #   control <the same as a plan>: a plan of the layer's with one read moved where the rules forbid it, which
 #   the layer's own check refused and the rules must refuse too.
+#   names <the same as a plan>: a plan of the layer's with one screen's pattern names moved where only Figure
+#   3.3 forbids them (#341): the layer's check refused it, and the rules must refuse it for that alone.
 #   full <the same as a plan>: a plan of the layer's, its set's line with every byte past the data of one
 #   bank kept: the layer's check passed it and the rules must too.
 #   kept <the same as a plan>: the same with one byte more kept, the data's last: the layer's check refused
@@ -729,7 +843,8 @@ def main():
 		if len(answers) < len(listed.splitlines()):
 			print("FAIL plane_banks_test answered %d of %d sets" % (len(answers), len(listed.splitlines())))
 			return 1
-		return (check_lines(answers) or assert_control(args.run)) or (1 if run.returncode != 0 else 0)
+		return (check_lines(answers) or figure_3_3(answers) or assert_control(args.run)) or \
+			(1 if run.returncode != 0 else 0)
 	if args.list:
 		for sc in all_cases():
 			print(encode(sc))
@@ -738,6 +853,28 @@ def main():
 		return check_file(args.check)
 	ap.print_help()
 	return 2
+
+
+def figure_3_3(answers):
+	"""plane_banks_test's answers to Figure 3.3's sets, and this script's own, against what the page says of
+	each (#341): the two searches agreeing would not show a rule both lack. 0, or 1 with a FAIL line each."""
+	given = {}
+	for line in answers:
+		fields = line.split()
+		if len(fields) > FIELDS and fields[FIELDS] in ("plan", "refused"):
+			given[" ".join(fields[:FIELDS])] = fields[FIELDS:]
+	bad = fed = named = 0
+	for sc, want in figure_3_3_cases():
+		answer = given.get(encode(sc), ["nothing"])
+		layer = (int(answer[1]), answer[2]) if answer[0] == "refused" else None if answer[0] == "plan" else answer
+		fed += want is None
+		named += want is not None
+		for who, says in (("the layer", layer), ("the rules", refusal(sc))):
+			if says != want:
+				bad += 1
+				print("FAIL %s: %s say %s, Figure 3.3 %s" % (encode(sc), who, says or "a plan", want or "a plan"))
+	print("Figure 3.3's sets: %d with a plan, %d refused, %d wrong" % (fed, named, bad))
+	return 1 if bad or not fed or not named else 0
 
 
 def assert_control(test):
@@ -772,11 +909,12 @@ def check_file(path):
 
 def check_lines(lines):
 	"""Each line: a set of screens and the layer's answer. A plan must pass check(); a refusal must be one
-	plan_for() can't beat, naming what refusal() names; a control must fail check(). A plan with the bytes
-	past its data kept (full) must pass check(); with one byte more kept (kept) it must fail check() and
-	pass it with nothing kept. The test's own FAIL lines count as faults."""
+	plan_for() can't beat, naming what refusal() names; a control must fail check(), and one of Figure
+	3.3 (names) for that figure alone. A plan with the bytes past its data kept (full) must pass check();
+	with one byte more kept (kept) it must fail check() and pass it with nothing kept. The test's own FAIL
+	lines count as faults."""
 	bad = 0
-	count = {"plan": 0, "refused": 0, "control": 0, "full": 0, "kept": 0}
+	count = {"plan": 0, "refused": 0, "control": 0, "names": 0, "full": 0, "kept": 0}
 	for line in lines:
 		fields = line.split()
 		if not fields:
@@ -788,7 +926,7 @@ def check_lines(lines):
 		sc, answer = decode(fields)
 		kind = answer[0]
 		count[kind] += 1
-		if kind in ("plan", "control", "full", "kept"):
+		if kind in ("plan", "control", "names", "full", "kept"):
 			faults = check(sc, _plan_of(answer[1:]))
 			if kind in ("plan", "full") and faults:
 				bad += 1
@@ -796,6 +934,10 @@ def check_lines(lines):
 			elif kind in ("control", "kept") and not faults:
 				bad += 1
 				print("FAIL %s: a control the rules let through" % line.strip())
+			elif kind == "names" and (not faults or faults != pattern_name_bank_faults(sc, _plan_of(answer[1:]))):
+				bad += 1
+				print("FAIL %s: a control of Figure 3.3 alone, and the rules say: %s"
+					% (line.strip(), "; ".join(faults) or "nothing"))
 			elif kind == "kept":
 				other = check(dict(sc, reserved=(0,) * BANKS), _plan_of(answer[1:]))
 				if other:
@@ -812,8 +954,8 @@ def check_lines(lines):
 			elif got != want:
 				bad += 1
 				print("FAIL %s: names %s %s, the rules name %s %s" % (line.strip(), got[0], got[1], want[0], want[1]))
-	print("%d plans, %d refused, %d controls, %d full, %d kept, %d wrong"
-		% (count["plan"], count["refused"], count["control"], count["full"], count["kept"], bad))
+	print("%d plans, %d refused, %d controls, %d names, %d full, %d kept, %d wrong" % (count["plan"],
+		count["refused"], count["control"], count["names"], count["full"], count["kept"], bad))
 	return 1 if bad or not all(count.values()) else 0
 
 

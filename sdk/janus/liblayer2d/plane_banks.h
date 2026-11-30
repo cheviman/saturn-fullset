@@ -5,9 +5,9 @@
  *                  vertical cell scroll tables, and which timing of each bank reads what, every rule from the
  *                  VDP2 manual (ST-058-R2), cited in plane_banks.c. sdk/tests/layer2d/plane_banks.py is the
  *                  same rules written apart, and judges this file's plans.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      23-11-2026
- *    Modified:     27-11-2026
+ *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -25,6 +25,8 @@ __BEGIN_DECLS
 
 // NBG0 to NBG3. The rotation screens are not planned here: a bank RAMCTL gives to RBG0, and B0 and B1 while
 // RBG1 is displayed, take no cycle pattern (p. 31), and #124 adds them.
+//? Whether RBG0's and RBG1's pattern names count for the two banks of p. 33 (pn_bank below): Figure 3.3 is
+// drawn in the cycle pattern registers' timings, which those banks don't use, and p. 33 doesn't say.
 #define PLANE_BANKS_SCREENS	4
 // Both VRAM-A and VRAM-B split in two (RAMCTL VRAMD and VRBMD, p. 45), as Janus's __vdp2_vram_init leaves
 // them (vdp2_vram.c): four banks of 20000H bytes (Figure 3.1, p. 27). The plan is made for that only.
@@ -62,7 +64,11 @@ typedef struct plane_banks_screen {
 	// (#214).
 	uint32_t pn_size;
 	uint32_t cg_size;
-	// The data's first bank (vdp2_vram_bank_t) where the program has placed it, or PLANE_BANKS_ANY.
+	// The data's first bank (vdp2_vram_bank_t) where the program has placed it, or PLANE_BANKS_ANY. The four
+	// screens' pattern name tables take two banks at most between them, one of VRAM-A0 and VRAM-B0 and one of
+	// VRAM-A1 and VRAM-B1 (p. 33, Figure 3.3; #341), every bank that tables larger than one go through
+	// included; characters and bit maps go in any bank. The plan chooses banks that keep this, and refuses
+	// fixed ones that don't (PLANE_BANKS_LACK_READS).
 	uint8_t pn_bank;
 	uint8_t cg_bank;
 } plane_banks_screen_t;
@@ -105,8 +111,9 @@ typedef enum plane_banks_lack {
 	PLANE_BANKS_LACK_DISPLAY,
 	// This screen's data fits in no bank beside the screens before it and the bytes the program keeps.
 	PLANE_BANKS_LACK_SPACE,
-	// The banks have no timings left for this screen's reads beside the screens before it (Tables 3.2 to
-	// 3.4, Figures 3.3 and 3.5).
+	// The banks have no timings this screen's reads may take beside the screens before it (Tables 3.2 to
+	// 3.4, Figures 3.3 and 3.5). Pattern names in a third bank are this one (#341), not LACK_SPACE: the bank
+	// holds them, but Figure 3.3 gives their reads none of its timings, free or not.
 	PLANE_BANKS_LACK_READS,
 	// The screens are fed, but this CPU bank has no timing left for the CPU.
 	PLANE_BANKS_LACK_CPU

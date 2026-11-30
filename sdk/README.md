@@ -1456,7 +1456,14 @@ to the byte and one byte more, a bank kept whole). For every plan, the bytes pas
 which the layer's check and the script must pass, and then one byte more, which both must refuse. A bit map
 starts at its bank's start (Table 4.11, p. 97), so the plan puts one a bank, with other data after it (#214);
 for every plan with two bit maps that would fit in one bank by bytes, the second moved into the first's bank
-must be refused by both. It needs
+must be refused by both. Pattern names are read from two banks at most, one of A0 and B0 and one of A1 and B1
+(p. 33, Figure 3.3; #341): the plan chooses banks that keep this, and a set with fixed banks that don't, or
+that fits only without it, is refused, naming the first screen whose reads have no bank left
+(`PLANE_BANKS_LACK_READS`). 55 sets made for it, with fixed banks (`cc_ratio` 0.1's, which the console drew
+wrong, 0.2.0's, and every two banks) and with free ones, each carry the answer the page gives, which the layer
+and the script's search must both give. And for every plan with room for it, one screen's pattern names moved
+to the bank another screen's shut out must be refused by the layer, and by the script for that rule alone, so
+without the rule the test fails. It needs
 Python 3; `LIBLAYER2D` points it at another copy of the layer:
 
 ```
