@@ -4,8 +4,9 @@
 #               with no shell, and it links a program's files as they are, as libjanus's
 #               BUILTIN_ASSETS (bin2o) links them; saturn_add_program(): the same program stopped at
 #               its binary, as build.post.bin.mk stops; both take a program's own specs and linker
-#               script (SH_SPECS); saturn_add_asset(): a source asset the build converts into the program.
-# Version:      0.9.0
+#               script (SH_SPECS); saturn_add_asset(): a source asset the build converts into the program;
+#               saturn_add_dsp_program(): an SCU DSP program the build assembles into the program (#49).
+# Version:      0.10.0
 # Created:      17-11-2026
 # Modified:     29-11-2026
 # Author:       Sebastian Toyos
@@ -119,6 +120,14 @@
 # on, when the song needs more than 32 voices at once or doesn't fit in the sound RAM the driver leaves.
 # The source is a dependency of the conversion, so changing it and building converts it again (#33); a
 # model's material files too, which only satasset knows from the OBJ: it writes them in a depfile (#85).
+#
+#   saturn_add_dsp_program(<name> <source.dsp>   # a program saturn_add_disc or saturn_add_program made, and
+#   	[NAME <symbol>])                  # the SCU DSP program's source; default: the file's name without its extension
+#
+# satdsp assembles the source (tools/dsp/dsp_asm.h has the language: the SCU User's Manual's mnemonics) and the
+# program includes "<symbol>.h": const uint32_t <symbol>[<SYMBOL>_WORDS], which scu_dsp_program_load takes, and each
+# label's address as <SYMBOL>_<LABEL>, what scu_dsp_program_pc_set and a job's cpu_job_dsp_t.pc are given (#49). An
+# error in the source fails the build, naming the file and the line; changing the source assembles it again.
 
 include_guard(GLOBAL)
 
@@ -823,6 +832,40 @@ function(saturn_add_asset name source)
 		DEPENDS "${_src}" ${_chars} ${_languages} ${_soundfont} ${_driver_bin} ${_driver_target} "${SATURN_SATASSET}"
 		${_depfile}
 		COMMENT "Asset ${arg_NAME} (${arg_FORMAT}) of ${name}"
+		VERBATIM)
+	target_sources(${name} PRIVATE "${_dir}/${arg_NAME}.c")
+	target_include_directories(${name} PRIVATE "${_dir}")
+endfunction()
+
+function(saturn_add_dsp_program name source)
+	cmake_parse_arguments(PARSE_ARGV 2 arg "" "NAME" "")
+	if(NOT TARGET ${name})
+		message(FATAL_ERROR "saturn_add_dsp_program(${name}): no program '${name}'; call saturn_add_disc or saturn_add_program first")
+	endif()
+	if(arg_UNPARSED_ARGUMENTS)
+		message(FATAL_ERROR "saturn_add_dsp_program(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
+	endif()
+	get_filename_component(_src "${source}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+	if(NOT arg_NAME)
+		get_filename_component(arg_NAME "${_src}" NAME_WE)
+	endif()
+	if(NOT arg_NAME MATCHES "^[A-Za-z_][A-Za-z0-9_]*$")
+		message(FATAL_ERROR "saturn_add_dsp_program(${name}): '${arg_NAME}' is not a C identifier; pass NAME")
+	endif()
+
+	find_program(SATURN_SATDSP satdsp HINTS "${SATURN_HOST_TOOLS}" ENV SATURN_HOST_TOOLS)
+	if(NOT SATURN_SATDSP)
+		message(FATAL_ERROR "satdsp not found: build the host tools first (tools/README.md) and pass "
+			"-DSATURN_HOST_TOOLS=<their build folder>")
+	endif()
+
+	# The generated files live in the program's own folder of the build, as its assets do.
+	set(_dir "${CMAKE_CURRENT_BINARY_DIR}/${name}.assets")
+	add_custom_command(OUTPUT "${_dir}/${arg_NAME}.c" "${_dir}/${arg_NAME}.h"
+		COMMAND "${CMAKE_COMMAND}" -E make_directory "${_dir}"
+		COMMAND "${SATURN_SATDSP}" asm "${_src}" "${_dir}/${arg_NAME}.c" "${_dir}/${arg_NAME}.h" ${arg_NAME}
+		DEPENDS "${_src}" "${SATURN_SATDSP}"
+		COMMENT "SCU DSP program ${arg_NAME} of ${name}"
 		VERBATIM)
 	target_sources(${name} PRIVATE "${_dir}/${arg_NAME}.c")
 	target_include_directories(${name} PRIVATE "${_dir}")
