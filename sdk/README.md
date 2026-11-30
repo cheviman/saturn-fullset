@@ -515,6 +515,18 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_cmdt0.cue --cmdt-case 0 --control gouraud_unturned --out build/sdk/tests/mic3d/cmdt_gouraud_unturned
    ```
 
+   `mic3d_insert` (#335) inserts with `render_cmdt_insert` the commands of `insert.h`: normal sprites, scaled
+   sprites (by two vertices and by a zoom point) and lines, which don't have four vertices, with A off the
+   screen or not, the words of the vertices they don't have set to mislead a cull or a turn that reads them, and
+   as the controls distorted sprites, polygons and a polyline, which are turned. `insert.py` works out from the
+   VDP1 User's Manual what each draws and checks each one's whole table, that the ones off the screen are not in
+   the list, that `light_gst_set`'s pool is untouched, and the frame. Built with the `render.c` before #335, the
+   24 commands without four vertices fail and the five controls pass:
+
+   ```
+   py sdk/tests/mic3d/insert.py build/sdk/tests/mic3d/mic3d_insert.cue
+   ```
+
    `near_texture.py` measures, with no disc, what a cut textured face can draw, since the VDP1 takes no
    texture coordinates: the choice it backs is in `docs/decisions.md`.
 

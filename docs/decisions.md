@@ -709,6 +709,19 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   console on mic3d_dual (be84574) and emulates no data cache (#116), so the console's figures are expected
   higher; which part of the cut (the fix16 divisions of each edge's cut, the VRAM read of an unlit Gouraud
   face's table, the quads' own culls) costs what is not split.
+- **`render_cmdt_insert` reads the words each command has, and turns only commands with four vertices**
+  (30-11-2026, #335). It culled and turned every command by the eight words from CMDXA to CMDYD, and the VDP1
+  ignores some of them in a normal sprite, a scaled sprite and a line (ST-013-R3, Table 6.6, p. 105, 8.4,
+  p. 152-155). Now the cull and the pre-clipping read the dots the command draws: A and CMDSIZE, A and C, the
+  zoom point and the display width (Figure 6.2, p. 75), or A and B. Reproduced first
+  (`sdk/tests/mic3d/insert.py`, native): with the old code all 24 of the test's commands without four vertices
+  fail, and its distorted sprites, polygons and polyline pass, as they do with the new one. A line whose A is past
+  a side was drawn on the same dots, turned; past the top it was drawn between the words of C and D. These
+  commands are never turned, though a line or a scaled sprite by two vertices could be: the turn is there so that
+  A is on the screen, pre-clipping stays on for them, and a turned Gouraud line would take a table of the pool.
+  //? Whether turning one would draw it faster on the console is not measured. The discs of #312 (`mic3d_cmdt0`
+  to `4`) and `mic3d_near1` leave VDP1 VRAM, colour RAM, the VDP2 and the frame byte for byte as before. Not run
+  on the console.
 - **A textured face of a model is one character drawn as a distorted sprite** (21-11-2026, #140). The
   VDP1 takes no texture coordinates: a distorted sprite maps its whole character onto the four vertices,
   the character's upper left at A, upper right at B, lower right at C and lower left at D, flipped

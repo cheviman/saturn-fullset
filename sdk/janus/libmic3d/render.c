@@ -122,6 +122,17 @@
  * Manual ST-013-R3, §8.3, Figure 8.3, page 142: "Gouraud shading table/8H") */
 #define CMDT_ADDRESS_UNIT  8
 
+/* CMDCTRL bits 11-8, a scaled sprite's zoom point, 0 when it is given by two
+ * vertices: the number of the column it is at (1 left, 2 centre, 3 right)
+ * plus the row's (4 upper, 8 centre, 12 lower), so bits 9-8 hold the column
+ * and bits 11-10 the row, 1 to 3 each (VDP1 User's Manual ST-013-R3, §6.1
+ * Zoom Point, page 73, Figure 6.1) */
+#define CTRL_ZOOM_COLUMN_SHIFT 8
+#define CTRL_ZOOM_ROW_SHIFT    10
+#define CTRL_ZOOM_MASK         0x3
+#define ZOOM_NEAR_END          1
+#define ZOOM_CENTER            2
+
 /* What _pipeline_polygon_orient did to a face, as the corner each vertex it
  * sends holds: vertex k is corner k ^ turn. A-B and D-C swapped is k ^ 1, A-D
  * and B-C k ^ 3, and both, one after the other, k ^ 2 (#143) */
@@ -169,6 +180,10 @@ static void _clip_corner_lerp(const clip_corner_t *a, const clip_corner_t *b,
 static void _clip_piece_emit(uint32_t polygon_index,
     const clip_corner_t *corners, const int16_vec2_t *screen_points,
     const int16_t *z_values, const uint32_t *piece);
+
+static const int16_vec2_t *_cmdt_corners_get(const vdp1_cmdt_t *cmdt,
+    int16_vec2_t *box);
+static int16_t _zoom_side_calculate(uint32_t zoom, int16_t at, int16_t size);
 
 static void _clip_flags_calculate(const int16_vec2_t *screen_point,
     clip_flags_t *clip_flags, clip_flags_t *and_flags, clip_flags_t *or_flags);
@@ -569,14 +584,18 @@ render_cmdt_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z)
         return;
     }
 
-    /* Calculate clip flags to either cull or orient vertices */
+    /* Calculate clip flags to either cull or orient vertices, from what the
+     * command draws: only some commands have four vertices (#335) */
+    int16_vec2_t box[POLYGON_CORNERS];
+    const int16_vec2_t * const corners = _cmdt_corners_get(cmdt, box);
+
     clip_flags_t clip_flags[4];
     clip_flags_t and_flags;
     clip_flags_t or_flags;
 
-    _clip_flags_calculate(cmdt->cmd_vertices, clip_flags, &and_flags, &or_flags);
+    _clip_flags_calculate(corners, clip_flags, &and_flags, &or_flags);
 
-    /* Cull if the polygon is entirely off screen */
+    /* Cull if what the command draws is entirely off screen */
     if (and_flags != CLIP_FLAGS_NONE) {
         return;
     }
@@ -592,8 +611,12 @@ render_cmdt_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z)
         /* If no clip flags are set, disable pre-clipping. This should help with
          * performance */
         to_cmdt->cmd_draw_mode.pre_clipping_disable = true;
-    } else {
-        /* What it does to the command, as _pipeline_polygon_orient's turn:
+    } else if (corners == cmdt->cmd_vertices) {
+        /* A normal sprite, a scaled sprite and a line are not turned: they
+         * have no four vertices to swap, and the words of the ones they don't
+         * have are whatever the program left there (#335).
+         *
+         * What it does to the command, as _pipeline_polygon_orient's turn:
          * vertex k goes out as the program's corner k ^ turn */
         uint32_t turn = ORIENT_TURN_NONE;
 
@@ -1443,6 +1466,88 @@ _clip_piece_emit(uint32_t polygon_index, const clip_corner_t *corners,
     vdp1_cmdt_t * const cmdt = _cmdts_alloc();
 
     _cmdt_process(cmdt);
+}
+
+/* The corners of what a program's command draws (#335): its own four vertices
+ * when it has them, a distorted sprite's, a polygon's and a polyline's, and
+ * otherwise four put in box from the words the command reads, the rest being
+ * ignored (VDP1 User's Manual ST-013-R3, Table 6.6, page 105, and §8.4, pages
+ * 152 to 155). A normal sprite goes from A, its upper left (§7.4, page 119),
+ * as far as its character, CMDSIZE's; a scaled sprite from A to C (§7.5, page
+ * 121), or, with a zoom point, where that point's column and row put its
+ * sides, A the point and B the display width (Figure 6.2, page 75); a line has
+ * A and B. Every side is the last dot drawn, not the one after it */
+static const int16_vec2_t *
+_cmdt_corners_get(const vdp1_cmdt_t *cmdt, int16_vec2_t *box)
+{
+    const int16_vec2_t * const vertices = cmdt->cmd_vertices;
+
+    int16_vec2_t first;
+    int16_vec2_t last;
+
+    first = vertices[0];
+
+    switch (vdp1_cmdt_command_get(cmdt)) {
+    case VDP1_CMDT_NORMAL_SPRITE:
+        last.x = first.x - 1 + (SIZE_WIDTH_UNIT *
+            ((cmdt->cmd_size >> SIZE_WIDTH_SHIFT) & SIZE_WIDTH_MASK));
+        last.y = first.y - 1 + (cmdt->cmd_size & SIZE_HEIGHT_MASK);
+        break;
+    case VDP1_CMDT_SCALED_SPRITE: {
+        const uint32_t column =
+            (cmdt->cmd_ctrl >> CTRL_ZOOM_COLUMN_SHIFT) & CTRL_ZOOM_MASK;
+        const uint32_t row =
+            (cmdt->cmd_ctrl >> CTRL_ZOOM_ROW_SHIFT) & CTRL_ZOOM_MASK;
+
+        if ((column | row) == 0) {
+            last = vertices[2];
+        } else {
+            const int16_vec2_t size = vertices[1];
+
+            first.x = _zoom_side_calculate(column, first.x, size.x);
+            first.y = _zoom_side_calculate(row, first.y, size.y);
+            last.x = first.x + size.x;
+            last.y = first.y + size.y;
+        }
+        break;
+    }
+    case VDP1_CMDT_LINE:
+        box[0] = first;
+        box[1] = vertices[1];
+        box[2] = vertices[1];
+        box[3] = first;
+        return box;
+    default:
+        return vertices;
+    }
+
+    box[0] = first;
+    box[1].x = last.x;
+    box[1].y = first.y;
+    box[2] = last;
+    box[3].x = first.x;
+    box[3].y = last.y;
+
+    return box;
+}
+
+/* Where a scaled sprite size + 1 dots wide (or high) starts, given which of
+ * its near end, its centre and its far end is at the zoom point: the point
+ * itself, half the size before it, or the whole of it (VDP1 User's Manual
+ * ST-013-R3, Figure 6.2, page 75). The centred one's half drops its fraction,
+ * so its end, (size + 1) / 2 after the point, is size after its start too, as
+ * the emulator reads the figure (docs/decisions.md, #273) */
+static int16_t
+_zoom_side_calculate(uint32_t zoom, int16_t at, int16_t size)
+{
+    switch (zoom) {
+    case ZOOM_NEAR_END:
+        return at;
+    case ZOOM_CENTER:
+        return (at - (size / 2));
+    default:
+        return (at - size);
+    }
 }
 
 static void

@@ -13,13 +13,14 @@
 #               scene_turn_cases. The orthographic discs (#145) draw the near floor alone with the orthographic
 #               camera, one for each row of scene_ortho_cases. The command discs (#312) insert a Gouraud polygon of
 #               the program's own with render_cmdt_insert, which turns it, or not, one for each row of
-#               scene_cmdt_cases. Every disc of main.c has a split
+#               scene_cmdt_cases. mic3d_insert (#335) inserts the commands of insert.h with it, with and without
+#               four vertices. Every disc of main.c has a split
 #               twin (#115), which draws the same with each mesh's points split between the master and the
 #               slave; dual.c draws dual.h's grids both ways and measures them, and mic3d_dual_stale is its
 #               control.
-# Version:      0.9.0
+# Version:      0.10.0
 # Created:      21-11-2026
-# Modified:     29-11-2026
+# Modified:     30-11-2026
 # Author:       Sebastian Toyos
 
 # MIC3D_FRAME_INDEX picks the row of scene_frames the disc holds; mic3d.py --frame-index takes the same.
@@ -124,6 +125,14 @@ foreach(_case IN ITEMS 0 1 2 3 4)
 	)
 	target_compile_definitions(mic3d_cmdt${_case} PRIVATE MIC3D_CMDT_CASE=${_case})
 endforeach()
+
+# render_cmdt_insert's commands (#335): insert.c inserts insert.h's normal sprites, scaled sprites and lines, which
+# don't have four vertices, and as the controls the commands that do; insert.py checks them.
+saturn_add_disc(mic3d_insert
+	SOURCES insert.c
+	LIBRARIES mic3d
+	IP_TITLE "SATURN-FULLSET MIC3D"
+)
 
 # The split twins (#115): every disc main.c makes, again with MIC3D_SPLIT, each mesh's points split between the
 # master and the slave. A twin must leave the command list, the Gouraud tables and the frame of its master-only
