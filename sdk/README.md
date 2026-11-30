@@ -534,9 +534,9 @@ come on top of this (the SDK milestone's issues).
 
    libmic3d on both SH-2 (#115): `render_cpus_set(RENDER_CPUS_SPLIT)` splits each mesh's points (their
    transform and, lit, their colours) between the master, the first half, and the slave, the rest, while the
-   faces stay on the master; it takes cpu_dual's slave entry until `RENDER_CPUS_MASTER` gives it back, and
-   `render_slave_perf_get()` is the slave's time for the last frame. The command list is byte for byte the
-   master's alone. A program can split only its big meshes, setting it mesh by mesh: on the native the
+   faces stay on the master; the slave's half is a job of the job system (below), which it starts unless the
+   program already has, so a program shares the slave with it, and `render_slave_perf_get()` is the slave's time
+   for the last frame. The command list is byte for byte the master's alone. A program can split only its big meshes, setting it mesh by mesh: on the native the
    hand-off costs about the work of 9 lit points or 16 unlit ones (docs/decisions.md). Every disc `main.c`
    makes has a split twin (`mic3d_f0_split`, ...); `split.py` runs each pair and checks the twin leaves VDP1
    VRAM, VDP2 VRAM (but each disc's own times), CRAM and the frame byte for byte as its disc. `dual.c` draws
@@ -544,7 +544,7 @@ come on top of this (the SDK milestone's issues).
    `dual.py` checks each step's two lists are the same (hashed by the disc, the last one against the dump),
    reads the times step by step and prints the hashes a console's photo of the disc's first page is compared
    with; the disc also shows them, and the times, on four pages for a console. `mic3d_dual_stale`, the control,
-   builds libmic3d's `slave.c` into the program without the slave's purge of its job: on a console its two
+   builds the job system's `cpu_job.c` into the program without the slave's purge of a job's argument block: on a console its two
    lists must differ, and `dual.py --stale` fails when every step's lists are equal (an emulator whose cache
    holds no data: htmlsaturn's caches instruction fetches only). On the console (28-11-2026) `mic3d_dual` gave
    lists equal in 32 of 32, the native's hashes (37700DFE, 3CFD5AAC), the split faster in 32 of 32, 17,077 us
@@ -1156,6 +1156,41 @@ SCSP runs a block of samples a line and a loop of SCSP reads stretches its FRT (
 python3 sdk/tests/frt_perf.py build/sdk
 python3 sdk/tests/frt_perf.py build/sdk --control slot
 ```
+
+### Jobs on both SH-2 and the SCU DSP
+
+`cpu/job.h` shares work between the master, the slave and the SCU DSP (#49). The master posts jobs
+(`cpu_jobs_post`: a function, its argument, what it writes, and the workers that may run it) and the first free one
+takes each; `cpu_jobs_wait` runs jobs on the master too until all are done, and `cpu_jobs_job_wait` waits for one.
+The job system takes care of the caches at the hand-off: the slave purges a job's argument block, and the master what
+the slave or the DSP wrote; anything else a job reads that another CPU wrote, the job purges itself. It takes
+cpu_dual's two entries, so a program that uses it sets neither, and `cpu_jobs_perf_set` times each worker. A job may
+also have a form for the DSP: a program already loaded, the parameters the master writes to its data RAM, and a
+function to read what it leaves there.
+
+The DSP's programs are written in the SCU User's Manual's mnemonics and assembled by `satdsp` (`tools/README.md`).
+`saturn_add_dsp_program(<program> <source.dsp>)` does it in the build: the program includes `<symbol>.h` for the
+words `scu_dsp_program_load` takes and each label's address. `saturn_headless --dump` writes the DSP's registers,
+its data RAM, and its program as `satdsp` reads it; `--scu-dsp-trace` and `--scu-dsp-break` follow it command by
+command (`emu/README.md`).
+
+The test, [`tests/jobs`](tests/jobs): 2048 points through a 3x4 matrix in 32 jobs, 24 steps of them three ways (the
+master alone, with the slave, with the slave and the DSP) in every order. `jobs.py` builds it from the SDK's build,
+runs it on the native, and checks every result against its own model of the arithmetic, each worker's jobs, that the
+slave's way is the faster one, and the DSP's program, trace and breakpoints against `satdsp`'s words. On the native
+a step takes 9,762 us on the master alone and 6,518 us with the slave (1.50). Its figure with the DSP (3.38) is not
+the console's: the native runs a whole DSP program in no time. Each control leaves one of the job system's two
+purges out, and its coherence probes must read stale data:
+
+```
+python3 sdk/tests/jobs.py build/sdk
+python3 sdk/tests/jobs.py build/sdk --control arg
+python3 sdk/tests/jobs.py build/sdk --control out
+```
+
+`--keep <folder>` leaves `jobs.cue` in `<folder>/build` for a console. Its first page must say `results equal: 24 of
+24` for the three ways, `probes right: slave 8, DSP 8 of 8`, the first hash 5EC6D1CA and the fold hash 38C9E27C; the
+two speedups there are what #49 asks for.
 
 ### The C library, and each SH-2's thread-local storage
 

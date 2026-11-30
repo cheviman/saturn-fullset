@@ -3597,6 +3597,37 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   2700 (its intro movie) and Street Fighter Alpha at 900 (the Capcom logo) are the same animation shifted. With
   `--frame-hashes`, all 280 and 12 changed frames of those two runs are frames of the base's run within three frames
   of their place, and the last one is the base's previous frame.
+- **Janus's job system: one table, only the master hands work out, and the slave's queue is two deep** (30-11-2026,
+  #49). `cpu/job.h` (`cpu_job.c`). The master keeps the table of posted jobs (32) and is the only one that hands
+  them out; the slave has a queue of its own that the master fills and the slave empties, and the DSP one job at a
+  time that the master starts and collects. Every shared word has one writer and lives in the cache-through
+  partition (`__uncached`), so no lock is needed: TAS.B between the two SH-2 is not relied on. Each side tells the
+  other through the FRT's input capture (cpu_dual's notifications), so a waiting master watches a flag on its own
+  chip and leaves the bus to the slave. The flag only says "look": what the slave has done is a count in memory, and
+  the master reads that count again after it clears the flag, so two notifications that become one lose no job.
+  Two jobs deep is enough for the slave to go from one to the next while the master runs its own; deeper leaves
+  the slave with work an idle master can't take back at the end of a batch.
+  - Coherence at the hand-off (the SH-2's cache has no snoop function, SH7604 hardware manual 8.5.2 and 8.5.3,
+    p.227): the slave purges the job's argument block before it runs it, and the master what a job says it writes
+    when it sees it done. Two coherence probes run before the steps and are what the controls fail; the workload
+    goes through each cache several times over and shows no stale line.
+  - The DSP's programs: `satdsp` assembles and disassembles the manual's command pages (`tools/dsp`), its test
+    checks 2013 commands against a model of the manual's figures, and `saturn_add_dsp_program` runs it in the
+    build. `saturn_headless` dumps, traces and breaks on the DSP with the same disassembler. The test found
+    that the native's DSP left RA0 and WA0 as its memory had them: 0 now, a `//?`.
+  - libmic3d's split posts each mesh's second half as a job only the slave may run, so a program and libmic3d share
+    the slave. `render_cpus_set(RENDER_CPUS_SPLIT)` starts the job system unless the program already has, and
+    nothing gives the slave's entry back; the slave must be one of `cpu_jobs_workers_set`'s workers while a mesh is
+    drawn split. `mic3d_dual_stale` leaves the purge out of `cpu_job.c` now, not out of libmic3d's `slave.c`, so its
+    lists need a new run on the console; `mic3d_dual`'s must still be equal in 32 of 32.
+  - Measured on Windows (MSVC, the native, BIOS 1.01a (U)), on the merge with c80a1d8: `jobs.py` and its two controls
+    pass; a step takes 9,762 us on the master alone and 6,518 us with the slave (1.50, faster in 24 of 24), and with
+    the DSP 2,889 us (3.38), a figure that is the native's alone, since it runs a DSP program in no time. At 186e456
+    plus #49 the same on Windows and on Linux (9,763, 6,452 and 2,832 us), with `dual.py`, `dual.py --stale` and
+    `split.py` passing on both. `mic3d_dual` on the merge is in #346's entry below. macOS not run.
+    //? On the console nothing is measured yet: the speedups, the DSP's DMA add number 2 between work RAM and its
+    data RAM (`transform.dsp`), and what polling the DSP's end costs the slave (`cpu_job.c`). The disc is ready
+    (`sdk/README.md` says what its first page must show), and #49 stays open until it runs there.
 - **DSTA is read from the SCU DMA engine's own queue** (30-11-2026, #346). #329 gave a transfer its time and left
   the DMA status register (25FE007CH) reading 0, "stopped", so Janus, which asks DSTA whether a level is free
   (`scu_dma_level_wait`), started a level's next transfer over the one still running, and `mic3d_dual` waited for its
