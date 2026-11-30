@@ -14,10 +14,11 @@
 #               camera, one for each row of scene_ortho_cases. Every disc of main.c has a split
 #               twin (#115), which draws the same with each mesh's points split between the master and the
 #               slave; dual.c draws dual.h's grids both ways and measures them, and mic3d_dual_stale is its
-#               control.
-# Version:      0.8.0
+#               control. The slave's part of a mesh is a job of Janus's job system (#49), so the control leaves
+#               out the job system's purge.
+# Version:      0.9.0
 # Created:      21-11-2026
-# Modified:     28-11-2026
+# Modified:     30-11-2026
 # Author:       Sebastian Toyos
 
 # MIC3D_FRAME_INDEX picks the row of scene_frames the disc holds; mic3d.py --frame-index takes the same.
@@ -135,25 +136,27 @@ saturn_add_disc(mic3d_dual
 	IP_TITLE "SATURN-FULLSET MIC3D DUAL"
 )
 
-# The control of the split's coherence (#115): mic3d_dual with libmic3d's slave.c built into the program without
-# the slave's purge of its job, so the slave reads the job its cache kept from the mesh before (the SH-2's cache has
-# no snoop function, SH7604 hardware manual 8.5.2 and 8.5.3, p.227). On the console its two ways' lists must
-# differ; the emulators emulate no data cache (#116), so there they are the same. The copy is made from slave.c at
-# configure time, and a slave.c without that line stops the configure: the control follows the real code.
-set(_slave_source "${CMAKE_CURRENT_SOURCE_DIR}/../../janus/libmic3d/slave.c")
-set(_job_purge "cpu_cache_area_purge(&_job, sizeof(_job));")
-file(READ "${_slave_source}" _slave)
-string(FIND "${_slave}" "${_job_purge}" _at)
+# The control of the split's coherence (#115): mic3d_dual with the job system's cpu_job.c (libjanus, #49) built into
+# the program without the slave's purge of a job's argument block, which is libmic3d's job for the slave's half of
+# a mesh: the slave reads the job its cache kept from the mesh before (the SH-2's cache has no snoop function,
+# SH7604 hardware manual 8.5.2 and 8.5.3, p.227), so its two ways' lists must differ, on the console and on an
+# emulator with the data cache (#116). The program's copy is linked in place of the library's. The copy is made
+# from cpu_job.c at configure time, and a cpu_job.c without that line stops the configure: the control follows the
+# real code, as tests/jobs' controls do.
+set(_job_source "${CMAKE_CURRENT_SOURCE_DIR}/../../janus/libjanus/scu/bus/cpu/cpu_job.c")
+set(_job_purge "cpu_cache_area_purge(arg, arg_size);")
+file(READ "${_job_source}" _job)
+string(FIND "${_job}" "${_job_purge}" _at)
 if(_at EQUAL -1)
-	message(FATAL_ERROR "mic3d_dual_stale: ${_slave_source} has no '${_job_purge}' to leave out")
+	message(FATAL_ERROR "mic3d_dual_stale: ${_job_source} has no '${_job_purge}' to leave out")
 endif()
-string(REPLACE "${_job_purge}" "/* mic3d_dual_stale: the job's purge left out (CMakeLists.txt) */" _slave "${_slave}")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_slave_source}")
-file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/slave_stale_job.c" "${_slave}")
+string(REPLACE "${_job_purge}" "/* mic3d_dual_stale: the job's purge left out (CMakeLists.txt) */" _job "${_job}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_job_source}")
+# file(CONFIGURE) and not file(WRITE), which ends the lines with CR LF on Windows (tests/file).
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/cpu_job_stale.c" CONTENT "${_job}" @ONLY NEWLINE_STYLE UNIX)
 saturn_add_disc(mic3d_dual_stale
-	SOURCES dual.c "${CMAKE_CURRENT_BINARY_DIR}/slave_stale_job.c"
+	SOURCES dual.c "${CMAKE_CURRENT_BINARY_DIR}/cpu_job_stale.c"
 	LIBRARIES mic3d
 	IP_TITLE "SATURN-FULLSET MIC3D DUAL"
 )
-target_include_directories(mic3d_dual_stale PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../janus/libmic3d")
 target_compile_definitions(mic3d_dual_stale PRIVATE MIC3D_DUAL_STALE=1)
