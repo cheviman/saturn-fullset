@@ -2,9 +2,9 @@
  *    Name:         satdisc.c
  *    Description:  Portable Sega Saturn disc image builder (ISO 9660 + CUE): the command line, the audio tracks and
  *                  the cue; the image itself is satdisc_iso.c's (#70), which the emulator builds in memory too.
- *    Version:      0.5.0
+ *    Version:      0.5.1
  *    Created:      17-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -157,8 +157,11 @@ int main(int argc, char *argv[]) {
 		arg_path(argv[arg + 2], out_dir, sizeof out_dir);
 		arg_path(argv[arg + 3], name, sizeof name);
 		safe_snprintf(out_path, sizeof(out_path), "%s/%s.iso", out_dir, name);
-		/* Dated SOURCE_DATE_EPOCH when it is set, otherwise now. */
-		if (satdisc_iso_file(cd_dir, ip_path, satdisc_iso_date(time(NULL)), full ? SATDISC_NAMES_FULL : SATDISC_NAMES_LEVEL1,
+		/* Dated SOURCE_DATE_EPOCH when it is set, otherwise now; one that isn't a whole number stops the build (#336). */
+		time_t date;
+		if (satdisc_iso_date(time(NULL), &date, error, sizeof error) != 0)
+			die(error);
+		if (satdisc_iso_file(cd_dir, ip_path, date, full ? SATDISC_NAMES_FULL : SATDISC_NAMES_LEVEL1,
 			out_path, error, sizeof error) != 0)
 			die(error);
 		return 0;

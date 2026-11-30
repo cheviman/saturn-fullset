@@ -4,9 +4,9 @@
  *                  the folder's tree, its Level 1 and Joliet names, the layout and the sectors, now written to a
  *                  sink so the emulator can build the image in memory. Errors return to the caller instead of
  *                  ending the process. MIT, as the rest of tools/ (satdisc_iso.h).
- *    Version:      0.5.1
+ *    Version:      0.6.0
  *    Created:      17-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -82,9 +82,54 @@ static void put_be32(unsigned char *p, uint32_t v) {
 	p[3] = (unsigned char)(v & 0xFF);
 }
 
-time_t satdisc_iso_date(time_t fallback) {
+/* SOURCE_DATE_EPOCH as reproducible-builds.org's specification gives it: an ASCII integer with no fractional part, the
+   seconds since 1970-01-01 00:00:00 UTC as `date +%s` writes them, and a build that SHOULD exit with an error when it
+   is malformed. So a '-' (a date before 1970) or nothing, then decimal digits and nothing else: no space, no '+', no
+   fraction, none of what strtoll lets through. It is read by hand into 64 bits. Until #336 it was atol: on Windows
+   long is 32 bits and MSVC's atol gives LONG_MAX on overflow, so every date past 2038-01-19 03:14:07 UTC mastered as
+   that date (measured 29-11-2026), and a string that isn't a number read as 0, 1970, without a word. */
+#define EPOCH_RADIX 10
+#define EPOCH_SHOWN_MAX 64 /* the characters of a refused value the message repeats, so it fits SATDISC_ERROR_MAX */
+
+//ok, 30-11-2026
+int satdisc_iso_date(time_t fallback, time_t *date, char *error, size_t error_size) {
 	const char *epoch = getenv("SOURCE_DATE_EPOCH");
-	return epoch ? (time_t)atol(epoch) : fallback;
+	if (!epoch) {
+		*date = fallback;
+		return 0;
+	}
+	const char *p = epoch;
+	const int negative = *p == '-';
+	if (negative) p++;
+	/* INT64_MIN's magnitude is one more than INT64_MAX's. */
+	const uint64_t limit = negative ? (uint64_t)INT64_MAX + 1 : (uint64_t)INT64_MAX;
+	uint64_t magnitude = 0;
+	const char *reason = *p ? NULL : "no digits";
+	for (; *p && !reason; p++) {
+		if (*p < '0' || *p > '9') {
+			reason = "a character that isn't a decimal digit";
+			break;
+		}
+		const unsigned digit = (unsigned)(*p - '0');
+		if (magnitude > (limit - digit) / EPOCH_RADIX) {
+			reason = "more than 64 bits hold";
+			break;
+		}
+		magnitude = magnitude * EPOCH_RADIX + digit;
+	}
+	const int64_t value = !negative ? (int64_t)magnitude
+		: magnitude ? -(int64_t)(magnitude - 1) - 1 : 0;
+	/* time_t is 64 bits on Windows (MSVC), Linux and macOS; a 32-bit one is refused rather than cut. */
+	if (!reason && (int64_t)(time_t)value != value) reason = "more than this system's time_t holds";
+	if (reason) {
+		if (error && error_size)
+			snprintf(error, error_size, "SOURCE_DATE_EPOCH '%.*s%s' is no date: %s; it must be the seconds since "
+				"1970-01-01 00:00:00 UTC as `date +%%s` writes them, digits with a '-' before them or nothing",
+				EPOCH_SHOWN_MAX, epoch, strlen(epoch) > EPOCH_SHOWN_MAX ? "..." : "", reason);
+		return 1;
+	}
+	*date = (time_t)value;
+	return 0;
 }
 
 /* ECMA-119 8.4.1: 16 ASCII digits YYYYMMDDHHMMSScc + 1 timezone byte */
@@ -744,7 +789,9 @@ static void build(const char *cd_dir, const char *ip_path, time_t date) {
 	text_files_check(cd_dir);
 
 	struct tm *utc = gmtime(&date);
-	if (!utc) fail("gmtime failed");
+	/* gmtime gives NULL past what it converts: on Windows (MSVC, measured 30-11-2026) the last second it takes is
+	   32536850399, 3001-01-19 21:59:59 UTC, and 32536850400 fails; satdisc then stops instead of writing a date. */
+	if (!utc) fail("the date %lld (seconds since 1970) is past what this system's gmtime converts", (long long)date);
 	struct tm tm = *utc;
 
 	/* The disc's tree: every file and folder under cd_dir (#195), dotfiles and ~ backups left out. */
