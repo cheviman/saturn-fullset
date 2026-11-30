@@ -262,7 +262,7 @@ def write_header(iface, header):
 	if provides == 0:
 		desc = "SGL's header of this name, which a SaturnRingLib program includes: none of its names is used yet"
 	else:
-		desc = f"SGL's header of this name, the {provides} names of it SaturnRingLib uses"
+		desc = f"SGL's header of this name, the {provides} names of it interface.json gives"
 	out = [header_comment(header, desc), f"#ifndef {guard(header)}", f"#define {guard(header)}", ""]
 	out += ["#include <stdbool.h>", "#include <stddef.h>", "#include <stdint.h>"]
 	for dep in iface.header_deps(header):

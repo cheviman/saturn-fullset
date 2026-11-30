@@ -3,8 +3,9 @@
 Name:         satdisc_test.py
 Description:  Test satdisc against independent ISO 9660 readers: xorriso/osirrox, and for the folders and Joliet
               names of #195 a reader of our own written from ECMA-119 and the Joliet specification; the full
-              ISO 9660 names of #248 against that reader and, where it is installed, against xorrisofs's own.
-Version:      0.3.0
+              ISO 9660 names of #248 against that reader and, where it is installed, against xorrisofs's own;
+              the directory records' dates of #315 against that reader and, where it is installed, osirrox's.
+Version:      0.4.0
 Created:      17-11-2026
 Modified:     29-11-2026
 Author:       Sebastian Toyos
@@ -13,6 +14,7 @@ Why the reference is xorriso: an independent reader. A test written against satd
 would fossilize its bugs.
 """
 
+import datetime
 import os
 import shutil
 import struct
@@ -421,6 +423,145 @@ def check_full_names(satdisc_path, tmp, env):
 	return failures
 
 
+# A directory record's date and time (ECMA-119 9.1.5, the record's BP 19 to 25): seven bytes, the number of years
+# since 1900, the month (1-12), the day (1-31), the hour (0-23), the minute, the second, and the offset from Greenwich
+# Mean Time in 15-minute intervals, -48 to +52, a signed byte (7.1.2).
+DIR_DATE_START = 18
+DIR_DATE_BYTES = 7
+DIR_DATE_YEAR_BASE = 1900
+DIR_DATE_GMT_STEP_MINUTES = 15
+# The years the byte holds past DIR_DATE_YEAR_BASE: one unsigned byte (7.1.1), 0 to 255.
+DIR_DATE_YEAR_MAX = 255
+
+# SOURCE_DATE_EPOCH and its UTC date, written here from the calendar and not worked out from the epoch: one before 2000,
+# the date the other checks master with, and one after, each field different. satdisc before #315 wrote the year's
+# byte as tm_year - 100, clamped to 0-99: the first read 1900, the second 1910.
+DATES = [
+	(820497600, (1996, 1, 1, 12, 0, 0)),
+	(1276590645, (2010, 6, 15, 8, 30, 45)),
+]
+# 2156-01-01 00:00:00 UTC: 256 years past DIR_DATE_YEAR_BASE, one more than the byte holds.
+DATE_PAST_BYTE = 5869584000
+
+
+def read_dates(image):
+	"""Every directory record's date bytes, from our own reader of ECMA-119 (8.4 and 8.5 the volume descriptors from
+	sector 16, 9.1 the directory records), independent of satdisc's code: {"<volume> <path>": the 7 bytes} for the
+	primary volume and every supplementary one (Joliet's), the root's record in its descriptor and each directory's
+	"." and ".." included."""
+	dates = {}
+	for sector in range(16, 32):
+		vd = image[sector * 2048:(sector + 1) * 2048]
+		if vd[1:6] != b"CD001" or vd[0] == 255:
+			break
+		if vd[0] not in (1, 2):
+			continue
+		volume = "primary" if vd[0] == 1 else "supplementary"
+		decode = (lambda b: b.decode("utf-16-be")) if vd[0] == 2 else (lambda b: b.decode("ascii"))
+		root = vd[156:190]
+		dates[f"{volume} root's record in its descriptor"] = root[DIR_DATE_START:DIR_DATE_START + DIR_DATE_BYTES]
+
+		def walk(extent, length, path):
+			data = image[extent * 2048:extent * 2048 + length]
+			off = 0
+			while off < len(data):
+				n = data[off]
+				if n == 0:
+					off = (off // 2048 + 1) * 2048
+					continue
+				rec = data[off:off + n]
+				ident = rec[33:33 + rec[32]]
+				name = {b"\x00": ".", b"\x01": ".."}.get(ident) or decode(ident)
+				dates[f"{volume} /{path}{name}"] = rec[DIR_DATE_START:DIR_DATE_START + DIR_DATE_BYTES]
+				if rec[25] & 2 and name not in (".", ".."):
+					walk(struct.unpack("<I", rec[2:6])[0], struct.unpack("<I", rec[10:14])[0], f"{path}{name}/")
+				off += n
+
+		walk(struct.unpack("<I", root[2:6])[0], struct.unpack("<I", root[10:14])[0], "")
+	return dates
+
+
+def dir_date(b):
+	"""A directory record's date (ECMA-119 9.1.5) as a UTC datetime: the year counted from DIR_DATE_YEAR_BASE, and the
+	offset from Greenwich Mean Time, in DIR_DATE_GMT_STEP_MINUTES intervals, taken out. ValueError if it is no date."""
+	local = datetime.datetime(DIR_DATE_YEAR_BASE + b[0], b[1], b[2], b[3], b[4], b[5])
+	return local - datetime.timedelta(minutes=DIR_DATE_GMT_STEP_MINUTES * struct.unpack("b", b[6:7])[0])
+
+
+def check_dates(satdisc_path, tmp):
+	"""#315: every directory record's date, the primary volume's and the Joliet one's, is SOURCE_DATE_EPOCH's, read by our
+	own reader of ECMA-119 9.1.5 and, where it is installed, by osirrox (each file's time as it extracts it from either
+	tree), with a date before 2000 and one after; past what the byte holds, the year is DIR_DATE_YEAR_MAX."""
+	failures = []
+	ip = tmp / "IP.BIN"
+	ip.write_bytes(os.urandom(4352))
+	src = tmp / "dates"
+	# data/long_name.bin isn't 8.3, so the image carries the Joliet tree too (satdisc writes it only then, #195).
+	for rel in ("A.BIN", "ABS.TXT", "BIB.TXT", "CPY.TXT", "data/long_name.bin"):
+		(src / rel).parent.mkdir(parents=True, exist_ok=True)
+		(src / rel).write_bytes(os.urandom(100))
+	out = tmp / "dates-out"
+	out.mkdir()
+
+	def master(epoch):
+		env = os.environ.copy()
+		env["SOURCE_DATE_EPOCH"] = str(epoch)
+		res = run_satdisc(satdisc_path, "iso", str(src), str(ip), str(out), f"d{epoch}", env=env)
+		if res.returncode != 0:
+			failures.append(f"satdisc iso with SOURCE_DATE_EPOCH={epoch} exited {res.returncode}: {res.stderr.strip()}")
+			return None
+		return out / f"d{epoch}.iso"
+
+	for epoch, fields in DATES:
+		iso = master(epoch)
+		if iso is None:
+			continue
+		want = datetime.datetime(*fields)
+		dates = read_dates(iso.read_bytes())
+		# The two volumes, each with its root's record, ".", "..", the four files, data and data's ".", ".." and file.
+		if len(dates) != 2 * 11 or not any(where.startswith("supplementary") for where in dates):
+			failures.append(f"SOURCE_DATE_EPOCH={epoch}: our reader finds {len(dates)} directory records, want 22: {sorted(dates)}")
+		for where, b in sorted(dates.items()):
+			try:
+				got = dir_date(b)
+			except ValueError as e:
+				failures.append(f"SOURCE_DATE_EPOCH={epoch}: the {where} record's date bytes {b.hex()} are no date ({e})")
+				continue
+			if got != want:
+				failures.append(f"SOURCE_DATE_EPOCH={epoch}: the {where} record's date reads {got}, want {want} UTC "
+					f"(bytes {b.hex()})")
+		if shutil.which("osirrox"):
+			# -read_fs before -indev picks the tree osirrox reads, the times with it: ecma119 the primary one, norock the
+			# Joliet one. It gives an extracted file the time it reads, to the second.
+			for tree in ("ecma119", "norock"):
+				x = tmp / f"x-dates-{epoch}-{tree}"
+				res = subprocess.run(["osirrox", "-read_fs", tree, "-indev", str(iso), "-extract", "/", str(x)],
+					capture_output=True, text=True)
+				if res.returncode != 0:
+					failures.append(f"osirrox ({tree}) of SOURCE_DATE_EPOCH={epoch}'s image failed: {res.stderr.strip()[-500:]}")
+					continue
+				extracted = sorted(p for p in x.rglob("*") if p.is_file())
+				if len(extracted) != 5:
+					failures.append(f"osirrox ({tree}) extracts {[p.relative_to(x).as_posix() for p in extracted]}, want 5 files")
+				for p in extracted:
+					if p.stat().st_mtime_ns != epoch * 10**9:
+						failures.append(f"osirrox ({tree}) reads {p.relative_to(x).as_posix()}'s time as "
+							f"{p.stat().st_mtime_ns / 10**9}, want SOURCE_DATE_EPOCH={epoch} ({want} UTC)")
+
+	# Past 2155 the year doesn't fit the byte: it is DIR_DATE_YEAR_MAX, not the year's low byte (256 would be 0, 1900).
+	# POSIX only: satdisc reads SOURCE_DATE_EPOCH with atol, and Windows' long is 32 bits, so there 2156 masters as
+	# 2038-01-19 03:14:07 (measured 29-11-2026, #336).
+	if os.name == "posix":
+		iso = master(DATE_PAST_BYTE)
+		if iso is not None:
+			years = {where: b[0] for where, b in read_dates(iso.read_bytes()).items()}
+			wrong = {where: y for where, y in years.items() if y != DIR_DATE_YEAR_MAX}
+			if not years or wrong:
+				failures.append(f"SOURCE_DATE_EPOCH={DATE_PAST_BYTE} (2156): the year's byte must be {DIR_DATE_YEAR_MAX} in "
+					f"every record; it is {wrong or 'in none'}")
+	return failures
+
+
 def main():
 	# The audio tracks first: they need no ISO reader, so they are checked on every system (#177).
 	if len(sys.argv) == 2 and os.path.isfile(sys.argv[1]):
@@ -454,6 +595,16 @@ def main():
 			return 1
 		print("ok: satdisc iso --full-names writes full ISO 9660 names (#248), Level 1 stays the default" +
 			(", the names are xorrisofs -full-iso9660-filenames's" if shutil.which("xorrisofs") else " (xorrisofs not installed)"))
+		# The directory records' dates of #315: our reader everywhere, osirrox's where it is installed.
+		with tempfile.TemporaryDirectory() as tmpdir:
+			failures = check_dates(str(Path(sys.argv[1]).resolve()), Path(tmpdir))
+		if failures:
+			for f in failures:
+				print(f)
+			return 1
+		print("ok: every directory record is dated SOURCE_DATE_EPOCH, before 2000 and after (#315)" +
+			("" if shutil.which("osirrox") else " (osirrox not installed)") +
+			("" if os.name == "posix" else " (the year past the byte not checked: atol's 32-bit long, #336)"))
 
 	# Check for xorriso/osirrox first: on Windows CI there is no ISO reader,
 	# and 77 is ctest's SKIP_RETURN_CODE regardless of the satdisc path.

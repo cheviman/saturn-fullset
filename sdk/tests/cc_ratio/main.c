@@ -11,7 +11,9 @@
  *                  the white balance and, in the top left corner, page + 1 white squares. Colour RAM mode 2, so
  *                  every top image and strip is an exact 8-bit value. CC_RATIO_CONTROL leaves every colour
  *                  calculation off: its patches show the top image whole, and cc_ratio.py checks that.
- *    Version:      0.1.0
+ *                  CC_RATIO_SWAPPED breaks the pattern name bank rule on purpose (p. 33), to see on the console
+ *                  which screens lose their pattern names; it is not a measurement of the ratio.
+ *    Version:      0.2.0
  *    Created:      29-11-2026
  *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
@@ -25,14 +27,17 @@
 #ifndef CC_RATIO_CONTROL
 #define CC_RATIO_CONTROL 0
 #endif
+#ifndef CC_RATIO_SWAPPED
+#define CC_RATIO_SWAPPED 0
+#endif
 
 // The VDP2 VRAM's four banks of 128 KB (A0, A1, B0, B1, Figure 3.1, p. 27), split as Janus leaves them.
 #define VDP2_BANK_SIZE 0x20000
 #define SCENE_VDP2_ADDR(offset) VDP2_VRAM_ADDR((offset) / VDP2_BANK_SIZE, (offset) % VDP2_BANK_SIZE)
 
-// NBG k's page at the start of bank k, its characters after it: one page of 64 x 64 two-word pattern names
-// (4.6 Pattern Name Table), 8 x 8 cells of 16 colours, 32 bytes each (the tiles sample's layout). Character c
-// has every dot at code c: 0 is transparent (DISPTP), 1 to 15 a palette's colours.
+// Each NBG has one page of 64 x 64 two-word pattern names (4.6 Pattern Name Table) and 8 x 8 cells of 16
+// colours, 32 bytes each (the tiles sample's layout). Character c has every dot at code c: 0 is transparent
+// (DISPTP), 1 to 15 a palette's colours.
 #define NBGS 4
 #define NBG_STRIPS 3
 #define PAGE_CELLS 64
@@ -43,8 +48,31 @@
 #define CHARS 16
 #define DOTS_ONE 0x11111111UL
 #define CHAR_BLANK 0
-#define NBG_PAGE_VRAM(k) ((k) * VDP2_BANK_SIZE)
-#define NBG_CHAR_VRAM(k) (NBG_PAGE_VRAM(k) + PAGE_BYTES)
+// Pattern names are read from two banks at most, one of A0 and B0 and one of A1 and B1 (ST-058-R2 3.3, p. 33,
+// Figure 3.3). 0.1.x read them from all four, NBG k's from bank k, and the console lost NBG0's and NBG1's, in
+// A0 and A1 (photos 29-11-2026). The stripes it drew, dots 2 and 5 of every cell, are 00200200H, the blank
+// pattern name at VRAM address 0, read as dots: character 0 of an NBG0 whose every pattern name is 0.
+//? What the console does with pattern names in more banks than that is not in the manual: that the names read
+//? as 0 is what the photos fit, and the swapped build asks whether B0 and B1 win or NBG2 and NBG3 do.
+#if CC_RATIO_SWAPPED
+// The four-bank layout of 0.1.x with VRAM-A and VRAM-B swapped: NBG0 in B0, NBG1 in B1, NBG2 in A0, NBG3 in A1,
+// each page at its bank's start and its characters after it.
+#define BANK_SWAP 2
+#define BANK_PAGES 1
+#define NBG_PAGE_BANK(k) ((k) ^ BANK_SWAP)
+#define NBG_PAGE_SLOT(k) 0
+#define NBG_CHAR_BANK(k) ((k) ^ BANK_SWAP)
+#else
+// The rule kept: NBG0's and NBG2's pages in A0, NBG1's and NBG3's in A1. NBG k's characters are in bank k,
+// after the space of two pages, so every bank is laid out the same.
+#define PN_BANKS 2
+#define BANK_PAGES 2
+#define NBG_PAGE_BANK(k) ((k) % PN_BANKS)
+#define NBG_PAGE_SLOT(k) ((k) / PN_BANKS)
+#define NBG_CHAR_BANK(k) (k)
+#endif
+#define NBG_PAGE_VRAM(k) ((NBG_PAGE_BANK(k) * VDP2_BANK_SIZE) + (NBG_PAGE_SLOT(k) * PAGE_BYTES))
+#define NBG_CHAR_VRAM(k) ((NBG_CHAR_BANK(k) * VDP2_BANK_SIZE) + (BANK_PAGES * PAGE_BYTES))
 // A two-word pattern name: the palette number in the upper word, the character number (the address in
 // 32-byte units) in the lower, as the tiles sample writes them.
 #define PND_PALETTE_SHIFT 16
@@ -53,6 +81,8 @@
 #define BACK_VRAM 0x7F000
 #define BACK_RESERVED 0x1000
 #define BACK_BANK 3
+// Two timings of no access (VDP2_VRAM_CYCP_NO_ACCESS, Table 3.5, p. 40), a byte of a cycle pattern register.
+#define CYCP_NO_ACCESS_BYTE ((VDP2_VRAM_CYCP_NO_ACCESS << 4) | VDP2_VRAM_CYCP_NO_ACCESS)
 
 // Colour RAM mode 2: RGB 8 bits each, 1024 colours (3.4, p. 42), a long word each, R in bits 7-0, G 15-8, B
 // 23-16, as RGB555 puts R lowest (the native's colorFromCram, proved on the FMV Sonic). VDP2_CRAM_ADDR takes a
@@ -326,8 +356,8 @@ _vdp2_set(void)
 			.reduction = 1,
 			.pn_size = PAGE_BYTES,
 			.cg_size = CHARS * CHAR_BYTES,
-			.pn_bank = (uint8_t)k,
-			.cg_bank = (uint8_t)k
+			.pn_bank = (uint8_t)NBG_PAGE_BANK(k),
+			.cg_bank = (uint8_t)NBG_CHAR_BANK(k)
 		};
 	}
 
@@ -363,10 +393,23 @@ _vdp2_set(void)
 
 	vdp2_scrn_display_set(VDP2_SCRN_DISPTP_NBG0 | VDP2_SCRN_DISPTP_NBG1 | VDP2_SCRN_DISPTP_NBG2 |
 	    VDP2_SCRN_DISPTP_NBG3);
+#if CC_RATIO_SWAPPED
+	// By hand: no valid plan reads pattern names from four banks. NBG k's bank reads its pattern names in T0
+	// and its characters in T1, as 0.1.x's plan did, and nothing else.
+	vdp2_vram_cycp_t cycp;
+
+	memset(&cycp, CYCP_NO_ACCESS_BYTE, sizeof(cycp));
+	for (uint32_t k = 0; k < NBGS; k++) {
+		cycp.pt[NBG_PAGE_BANK(k)].t0 = VDP2_VRAM_CYCP_PNDR(k);
+		cycp.pt[NBG_PAGE_BANK(k)].t1 = VDP2_VRAM_CYCP_CHPNDR(k);
+	}
+	vdp2_vram_cycp_set(&cycp);
+#else
 	screens.vcs_bank = PLANE_BANKS_ANY;
 	screens.reserved[BACK_BANK] = BACK_RESERVED;
 	plane_banks_plan_t plan;
 	plane_banks_set(&screens, &plan);
+#endif
 
 	// The sprite layer: palette dots only (SPCLMD 0), type 0, a 16-bit frame buffer.
 	vdp1_env_t env;

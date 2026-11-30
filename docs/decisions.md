@@ -236,6 +236,18 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   The verdict that closes #269 is asked with Janus's IP on both sides (Sebas, 29-11-2026): SaturnRingLib's
   IP.BIN is in its `modules/sgl` (Sega's folder), which this side doesn't read, and the IP is not what #269 is
   about, so the reference disc boots with the same IP as the candidate and color RAM can be compared whole.
+- **The event list's variables are libsgl's own objects, not at SGL's addresses** (29-11-2026, #16). SGL keeps
+  `EventTop`, `EventLast`, `EventNow`, `EventCount` and `WorkCount` at 060FFC00 to 060FFC0F (interface.json's
+  `library_address`); libsgl's start puts the master's thread-local block there (above), so the five live in
+  libsgl's BSS, as `SynchConst` does, and a program reaches them by name. Measured on the native, BIOS 1.01a (U),
+  frame 1500: `sdk/tests/sgl_events`' 19 discs print every line the test expects, part stated by event.md and
+  part worked out from its rules (s15's `next` in the run was corrected after the first run: the probe logs it
+  before it changes the list); the spec side's own probe and its verdict against Sega's SGL are still to be run
+  (`sgl_events.py`, 28 of 28), with a control (s2's disc with its switch byte set to 0) whose eight chip dumps
+  equal s2's; a mutant `slExecuteEvent` that keeps each event's `next` before calling it fails s14 and s15. The
+  discs' A.BIN are the same bytes from Windows and Linux (WSL), 19 of 19; their ISOs differ only in the volume's
+  timestamps. Nothing a program sees changes with the place except a program that reads 060FFC00 by address.
+  //? Whether a game does is not known (#331 has event.md's other open questions).
 - **libjanus's C library is picolibc; `libjanus/libc` is what Janus adds to it** (24-11-2026, #48). Gone: its
   ctype, errno, stdio, string, `atoi`/`atol`/`strtol`, `exit`/`atexit`, `rand`, `sys/queue.h` (picolibc's
   is FreeBSD's, and the 16 macros Janus uses are the same, whitespace aside) and every header but three. Kept:
@@ -1628,8 +1640,9 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     the whole count passes the emulator's reading (over all banks) and the per-bank one, so it is fed
     whichever the console does; the cost is slots, and Figure 3.8's NBG3 is the one case of the manual it
     refuses. The same goes for Table 3.4: its ranges are met in each bank of the characters.
-  - **One bank for each screen's pattern names**, where Figure 3.3 allows two (one of A0/B0, one of A1/B1);
-    data larger than a bank (a bit map) takes the banks after its first, from a bank's start.
+  - **One bank for each screen's pattern names**; data larger than a bank (a bit map, or pattern name tables)
+    takes the banks after its first, from a bank's start. All the screens' pattern names share Figure 3.3's two
+    banks, a rule this entry's layer and script both lacked until #341 (the next entry).
   - **Exact counts**, not more: the same p. 33 sentence. The native draws a screen with more (Sonic 3D
     Blast's NBG2 has six character reads), so this is the layer's choice, not a fault the emulator judges.
   - **Every free timing of a CPU bank goes to the CPU.** Figures 3.6 and 3.7, the limits of the CPU's timings
@@ -1653,6 +1666,61 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   build/sdk report nothing for 600 frames" was measured while they were still in the BIOS (the programs
   start about frame 664), so it measured nothing. The native does not take p. 61's screens off (NBG0 at 2048
   or 32,768 colours takes NBG2 off): the layer refuses them, the emulator would draw them.
+
+- **`plane_banks` reads pattern names from two banks at most: one of A0 and B0, and one of A1 and B1** (29-11-2026,
+  #341, from #169). ST-058-R2 p. 33 and Figure 3.3 ("only one can be selected") say it of a cycle, so it binds all
+  the screens together. `cc_ratio` 0.1 read them from all four banks: the plan passed the layer's check and the
+  script's, and the console lost NBG0's and NBG1's, in A0 and A1 (photos, 29-11-2026, #169). Two searches that
+  agree don't show a rule both lack. So 55 of `plane_banks_test`'s sets now carry the answer read from the page,
+  which the layer and the script's search must both give. Chosen:
+  - **`PLANE_BANKS_LACK_READS` names the screen, with no new lack.** The data fits in a third bank, so it isn't
+    `LACK_SPACE`. What it lacks is a bank whose timings its pattern name reads may take.
+  - **Every bank the tables go through counts.** Tables that go on into the next bank are read from both, with
+    Table 3.2's count in each and Table 3.4 for all of those reads. Two neighbouring banks keep the rule and
+    three never do. Until now `plane_banks_work_out` read them from the first bank only, and
+    `plane_banks_check` refused its plan. A scroll plane's table is one page, so no scroll plane had one.
+  - **Two empty banks are alike only while their rivals are empty too.** The search tries alike banks once. With
+    pattern names in A0, B0 can take none and B1 can, and the old symmetry refused a set that has a plan. The
+    script works another way: it picks the two banks first, in each of the four ways, and places the data for
+    each. Both end on the first placement in the search's order, so a plan that keeps the rule stays as it was.
+  - //? Which pattern names the console loses when a cycle breaks the rule, by bank or by screen, is #342's.
+    `cc_ratio_swapped` asks it, with cycle patterns written by hand, so `plane_banks` never sees them.
+  - //? Whether RBG0's and RBG1's pattern names count. Figure 3.3 is drawn in the cycle pattern registers'
+    timings, which their banks don't use, and p. 33 doesn't say. `plane_banks` doesn't plan those screens.
+
+  Measured on Windows. `plane_banks_test`: 10,137 plans, 30,647 refusals, 4,742 controls and 3,579 new ones (a
+  screen's pattern names moved to the bank another screen's shut out, which only this rule forbids), 0 wrong. Of
+  the 55 sets, 31 have a plan and 24 are refused. Over the 29,937 different sets listed before, 424 plans change
+  and 2 sets are now refused; all 426 old plans broke the rule, no other did, and every other answer is the same
+  byte for byte. Without the rule, in the layer's check, its search or both, the test fails.
+
+  The discs were built twice from one tree, with the old `plane_banks` and with the new one, and run for 1,300
+  frames on the native, with the same emulator. These are the discs of each sample and test that plans with
+  `plane_banks`, directly or through `plane_layer_set`, controls included:
+  - directly: the palette and tiles samples (1 each), layer2d (8) and cc_ratio (3, of which `cc_ratio_swapped`
+    doesn't plan);
+  - through `plane_layer_set`: the asset, input and tga samples (1 each), fade (2), planes (26), sprite_types (25),
+    modes (67) and text (4).
+
+  gradation (3) and rotation (18) don't plan with it, and ran as well: 161 discs in all. **No disc's plan
+  changed**: all have the same VDP2 registers, cycle patterns included, and the same colour RAM. 61 discs leave
+  every dumped memory and the frame the same. 99 differ in two RAM addresses left at bytes 2-9 of VDP1 VRAM,
+  which move with the code (1A0H, 1C0H or 1E0H; `plane_banks` is 492 bytes larger). 12 of those also differ in up
+  to 9 bytes of sound RAM, not traced. The last one, `planes_control_screen_off`, shows its assert's new line
+  number, and that is its only difference. Four of the discs run twice from one build gave no difference. The
+  cycle patterns break the rule on two discs, with the old layer and the new one:
+  - `cc_ratio_swapped`, on purpose;
+  - `planes_control_zoom_past`, on its assert's screen, where no plan is being displayed. dbgio adds NBG3's reads
+    in B1 to the plan's cycle patterns, which read NBG3's pattern names from A1. Not fixed here.
+
+  `cc_ratio` 0.1's scene (168ebb2), built with the new layer, stops on the assert that names NBG2, so the scene
+  here is 0.2.0 (4aff628), with pattern names in A0 and A1. The frame checks of layer2d, planes, rotation,
+  sprite_types, gradation, modes, text and the six samples pass, and so do `cc_ratio`'s and `cc_ratio_swapped`'s.
+  The controls that were run (the README's, less text_console's and po_build) fail as they must. The exception is
+  `cc_ratio_control`: its 12 failures, all in row A's sprite patches, are #316's and were there before. The input
+  sample's check ran in its tap2 case only. Not measured: the console with the new layer, Linux, macOS,
+  htmlsaturn, and how long the search takes on the SH-2. On the PC, over the sets listed before, the largest
+  search that finds no plan tries 21,113 placements (3,713 before), and the largest that finds one 3,402 (5,067).
 
 - **The 2D layer's scroll planes take a plane as a game has it, and place it by fixed rules** (23-11-2026, #122).
   liblayer2d's `scroll_plane.h` (not `plane.h`: an asset named `plane`, the tiles sample's, writes a header of
@@ -2698,6 +2766,70 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   equal. Its slave's time is 0 us in 15 of the 32 steps, about 3,655 us in 15 and 1,828 and 2,741 us in two (1,857
   us on average): what the slave did with the stale job is not measured. Its master's times (17,752 us alone,
   14,681 us split) are 4% over `mic3d_dual`'s: a different binary, and code placement moves these (above).
+  After #136, #137 and #142 (the integration line 94cdeaa; the disc built on 8a390df) the lists are other ones:
+  the native gives first hash 7AE2063A and fold hash 4B9F85C8, and the console (SAROO, photos of the four pages,
+  29-11-2026) gives the same two, equal in 32 of 32 steps, so the console's VDP1 list is again the native's byte
+  for byte and #14's test scene draws the same on both. The split master is faster in 32 of 32: master alone
+  18,246 us a frame (18,238 to 18,257 step by step), split master 16,006 us (15,991 to 16,021), slave 4,534 us
+  (4,523 to 4,552), a speedup of 1.13; the native gives 15,127, 12,719 and 3,603 us, 1.19, short of the console
+  by 17% the master alone and 20.5% the split master and the slave. Against the 28-11 run the console's times
+  are up 7% alone, 14% split and 23% the slave, the native's master alone 10%: which merge moved the hashes and
+  the times, and why the two speedups agreed then (1.21, 1.22) and not now, is not measured. The console showed
+  a blue screen before the first page; what draws it is not known (dual.c's back screen is black). Measured since:
+  the next entry (#323).
+- **#244 is what moved `mic3d_dual`'s split on the console; the slave's fetches from the bus pay its bus request,
+  and a purge write costs 1.50** (29-11-2026, #323). A disc per side of each first-parent merge from 171b543 to
+  94cdeaa, the console's page 1 (SAROO) and the native (one binary for all) beside each; us, master alone / split
+  master / slave, speedup:
+
+  | point | merge | console | | native before #323 | |
+  |---|---|---|---|---|---|
+  | 171b543 | base | 17,077 / 14,067 / 3,677 | 1.21 | 13,786 / 11,269 / 3,076 | 1.22 |
+  | 1a03b75 | #136 | 16,573 / 13,573 / 3,682 | 1.22 | 13,776 / 11,261 / 3,074 | 1.22 |
+  | 7a36a7b | #137 | 16,647 / 13,643 / 3,682 | 1.22 | 13,774 / 11,258 / 3,076 | 1.22 |
+  | 0d9b6e9 | #142 | 18,024 / 14,832 / 3,828 | 1.21 | 15,136 / 12,541 / 3,176 | 1.21 |
+  | b1a4cea | #244 | 18,247 / 16,006 / 4,535 | 1.14 | 15,127 / 12,719 / 3,606 | 1.19 |
+  | 94cdeaa | #247 | 18,246 / 16,005 / 4,534 | 1.14 | the same | 1.19 |
+
+  The hashes are the native's on every disc (37700DFE / 3CFD5AAC at 171b543, 7AE2063A and 9212618B at #136,
+  7AE2063A / 4B9F85C8 from #137 on); 94cdeaa, b1a4cea's binary, repeats it within 1 us, as #14's 8a390df (two bytes
+  apart, an assert's line numbers) did. #244 put `cpu_cache_area_purge` out of line at its cache-through address,
+  so libmic3d's area purges (the slave's job, points and normals; the master's of the slave's results) fetch every
+  instruction from the bus. What that costs, from bus_timing 0.2.0 on the same console (cycles an access; the
+  native before this change in brackets): the master's NOPs from the cache-through partition with the cache on
+  6.38 (6.40), the cache-off figure; the slave's 11.05 (6.39); a longword write to the associative purge partition
+  1.50 (1.00), from the cache-through partition 6.89 (6.39); the slave's NOPs from there while the master reads high
+  work RAM 18.21 (5.16); the master's reads while the slave runs those 14.26 (13.40). So the slave asks for the bus
+  on a fetch as on a read: (11.05 - 6.38) * 8 cycles over the kernel's 11 fetches, 3.40 a fetch (its reads 3.21);
+  and a purge write takes 0.50 past its state, the same from either partition, so it is the write and not its
+  fetch. The native charges both (sh2.cpp's SH2_SLAVE_FETCH_REQUEST, SH2_PURGE_WRITE; the purge on writeLong only,
+  a byte or word write there not measured; a line fill on the slave still charged as the master's, not measured).
+  bus_timing passes with it (the slave's fetches under the master's reads 17.53, 3.8%, within the pairs' 5%); the
+  master's reads against the slave's fetches stay 6% low, kept as known (#230). The native before fails the four
+  new cases; --control flat is caught. After: the slave's step at #244 is the console's (+696 us, the console +707),
+  `mic3d_dual` gives 13,788 / 11,273 / 3,083 at 171b543 (1.22, the control), 15,135 / 12,545 / 3,183 at 0d9b6e9
+  (1.21), 15,127 / 12,844 / 3,879 at b1a4cea and 94cdeaa (1.18), every hash unchanged. The split master's step at
+  #244 is not followed: the console +1,174 us, the native +299; the speedup 1.18 against the console's 1.14 is the
+  gap left, #328 (what the master waits for on the console is not measured; two hypotheses dead, below). Also not
+  followed: the console's master alone moves at #136 (-504 us) and #142 (+1,377 us) where the native's moves at
+  #142 only, code placement as above. The ten test games (`build/i117_games_ab.py`, frames 900 to 3600 every 900, the
+  native before against after): 31 of the 40 the same picture, 4 with no frame on either (as before), 5 moved:
+  Daytona's 2700 and 3600 (before, the same picture at both, pixel for pixel; after, its attract mode goes on: another
+  scene, then its ranking), Virtua Fighter 2's 2700 and 3600 (other frames of the same character intro), and X-Men
+  vs. Street Fighter's 3600 (before, Ryu with #322's broken patch; after, whole). None broken.
+  - **Merged into `emu-native-core` on 30-11-2026, with #227's cache contention in** (the round's coordinator): the
+    purge's half cycle is #227's rule and not a charge of the write's own. The core already gave PURGE_WL 1.50 from
+    the cache (the fetch three instructions after meets the purge in the cache, half the kernel's writes), so
+    SH2_PURGE_WRITE is not added (it would give 2.00); what the core lacked was that owed cycle on a fetch that goes
+    to the bus, which readInstr charges now, with the cache on. bus_timing 0.2.1 (the two 0.2.0s joined: #228's
+    cases, then these) on the merged native, Windows and Linux: NOPS_CT 6.39, PURGE_WL 1.50, PURGE_WL_CT 6.89,
+    S_NOPS_CT 11.06, S_NOPS_CT_M_HWRAM_RL 17.53 (the console 6.38, 1.50, 6.89, 11.05, 18.21); the control,
+    `origin/emu-native-core` at efa86c6, gives PURGE_WL 1.50 already and fails PURGE_WL_CT 6.39, S_NOPS_CT 6.39 and
+    S_NOPS_CT_M_HWRAM_RL 5.16. `//?` A load or store through the cache from code that fetches past it is charged the
+    same owed cycle, not measured. `mic3d_dual`'s times on the merged tree can't be taken: the disc doesn't reach its
+    end on the native since #329 (#346; the control the same). VDP1_FB_WLS fails on both, 2.25 against 2.06 (#347,
+    from before the round). The ten games, efa86c6 against the round: 38 of 40 the same picture, Daytona's 2700 and
+    3600 moved (its attract mode at another scene, as at #323's own run), none broken.
 - **After the boot ROM's clock change the slave is off, and Janus starts it again** (27-11-2026, #238, #239).
   The SMPC manual (ST-169-R1, CKCHG352 p.30, CKCHG320 p.31) says that once the clock-change routine has been called,
   each LSI is left thus: VDP1, VDP2, SCU and SCSP at their power-on defaults; the master SH-2 resuming from the
@@ -2978,6 +3110,42 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     sprites at 6, so the MAX gauges' characters, PR 1, rise to 7 and are drawn in front of the grey shadow ellipse
     that covered their lower edge before. macOS not run.
 
+- **The native VDP2 does the gradation calculation** (29-11-2026, #293). ST-058-R2 12.2 (pp.238-239) and CCCTL
+  (p.240): with BOKEN, BOKN's screen's dot at x is blended with its dots at x-1 and x-2, "1:1:2" in quarters of each
+  channel (the extended calculation's shift right by 2), and where that screen is the top or the second image its
+  shaded dot is forced to be the second image (Figure 12.4: screen C under B, and C over the back screen); the top
+  image's own color calculation then shows it. Only in the normal TV modes with color RAM mode 0 (p.238). The
+  screen's dots are kept at every pixel it draws (`Vdp2::_gradDots`), whether or not it ends up among the four
+  images, since the dots to the right read them. Where the screen is the VDP2's top image, `fbBeforeOffset` (a
+  sprite's second image, #157) holds its shaded dot too. `//?`, the manual leaves open: the line's first two dots
+  and a transparent dot to the left ("correct calculation cannot be done by that boundary", p.239), where the
+  nearest dot of the screen on the right is repeated; BOKEN in hi-res, the exclusive monitor or color RAM modes 1
+  and 2, where nothing is shaded (EXCCEN stays ignored); the line color screen, which "cannot be inserted" with it:
+  the shaded second image wins where it applies, LNCLEN is obeyed elsewhere; the sprite (BOKN 000) is not shaded,
+  as it is not one of the VDP2's images (#294).
+  - Measured: `emu/tests/vdp2/compose.cpp`, 6 frames more, worked out by hand from pp.238-239: Figure 12.4's three
+    screens with NBG2 shaded, an RGB bitmap shaded, and the controls BOKEN 0, BOKN on NBG1 instead (its first two
+    dots not compared), hi-res and color RAM mode 1 (the same frame as BOKEN 0, which pins the `//?` above). The
+    core before fails the three gradation frames (40320, 17920 and 71232 of 71680 dots) and passes the controls;
+    after, 54 of 54, and the emulator's 28 tests pass, on Windows and Linux (WSL). The ten test discs, frames
+    900 to 3600 (`build/i117_games_ab.py`, `--jobs 1`): 40 of 40 the same pixel for pixel, so none of them shows a
+    gradation at those frames. Not measured: the console, macOS.
+
+- **The 2D layer turns the gradation calculation on for one screen and refuses what p.238 refuses** (29-11-2026,
+  #308). `liblayer2d/gradation.h`: `gradation_set` writes BOKEN and BOKN (p.240) to Janus's register shadow, for
+  NBG0 (or RBG1), NBG1, NBG2, NBG3, RBG0 or the sprite, and asserts on a hi-res or exclusive monitor mode, color
+  RAM mode 1 or 2 (p.238) and the line color screen inserted (p.239), as read when it is called; `gradation_clear`
+  turns BOKEN off. It is in the layer and not in Janus's `vdp2_scrn_cc.c` because the layer is where the SDK stops
+  on what the hardware won't take; the register is the same. `//?`: a mode changed after the call is not caught,
+  and the edge dots are the manual's open point, not the layer's.
+  - Measured: `sdk/tests/gradation`, three discs worked out from `scenes.h` alone by pp.238-239 (Figure 12.4's
+    screens, NBG2 shaded; the controls BOKEN 0 and NBG1 shaded instead, each also required to differ from scene
+    0's frame). On the native built from this branch, 3 of 3 pass on Windows and Linux (WSL), the discs' A.BIN the
+    same byte for byte on both (448 dots of scene 2 not compared: the first two of each line, where NBG1 is the
+    second image and its shading reads off the line). On the native before #293, scene 0 fails in 40320 dots and
+    scene 2 in 17920, and both controls give scene 0's frame. Not measured: the asserts (no disc runs a refused
+    mode), the console, macOS.
+
 - **The SCU's DMA levels, interrupt controller and timers follow its manual and Sega's SCU bulletin** (28-11-2026,
   #275). Checked against the SCU User's Manual (ST-097-R5, third version, htmlsaturn's
   `docs/SCU_Users_Manual_Third_Version_1994_Sega.md`), Sega's list of the latest SCU specifications (items 01-36,
@@ -3090,8 +3258,9 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `fix16_vec3_sqr_length` (under 3072, inside fix16 and inside the 48 bits mac.l keeps if SR's S bit saturates)
   and its root with `fix16_sqrt`, and make each scaled component times 2^48 / length, one DIVU division whose
   quotient is in (2^26.2, 2^28], rounded to the nearest step. libyaul's took the squared length of the vector
-  itself, which overflows fix16 from a length of 181 on, and `fix16_sqrt` of it, which is exact only under 2^30
-  (16384.0, a length of 128: modelled on its loop and measured, 160.15 for 173.2); and its 1.0 / length kept 16
+  itself, which overflows fix16 from a length of 181 on, and `fix16_sqrt` of it, which was exact only under 2^30
+  (16384.0, a length of 128: modelled on its loop and measured, 160.15 for 173.2) until #301 made it exact for
+  every fix16 (29-11-2026); and its 1.0 / length kept 16
   bits minus the length's integer bits, so even (30, 40, 0) came out 21.6 steps short. Measured on the native
   emulator (`sdk/tests/fix16_vec3.py`, 21 vectors from one step to the components +-32768): every component
   within 0.48 steps of the float unit vector and every length within one part in 2^19 of the float one, where
@@ -3101,6 +3270,22 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `fix16_vec3_sqr_length` keeps its range (a length under 181), now documented. With `sdk/tests/mic3d/scene.h`'s
   camera looking at the origin again (223.6 away), the 26 mic3d commands of the SDK README pass on the native
   emulator; libyaul's code with that target fails `mic3d_f1` (50 failed checks), the control.
+- **The C++ `start_normalization` / `end_normalization` pair stays, as the two halves of #136's unit vector**
+  (29-11-2026, #304). The pair exists so a program works while the DIVU divides: a 64 / 32 division ends 39 cycles
+  after DVDNTL is written, the CPU runs meanwhile what does not access the DIVU, and a read of the quotient is held
+  until it ends (SH7604 Hardware Manual, 10.3.1, p.292; 10.4.1, p.293). Nothing in the tree calls it, but removing it
+  would drop the only way to overlap that division, so it gets #136's method instead of libyaul's 1.0 / `length()`
+  (a reciprocal of 16 bits minus the length's integer bits: 2 steps at 30000). `fix16_vec3_normalize` is split at
+  the DIVU into `fix16_vec3_normalize_start` (scales the vector in place into [16, 32), its length, and writes the
+  division of 2^48 by it) and `fix16_vec3_normalize_end` (reads the quotient, multiplies the scaled components),
+  and the C++ pair calls them, so the method is written once. `start_normalization` is no longer `const`: the end
+  needs the scaled components, the start can't pass them anywhere else (the DIVU keeps only the divisor, quotient
+  and remainder, Table 10.2, p.294), and working the scale out again in the end would cost more than the 39 cycles
+  the pair saves (the SH-2 shifts only by 1, 2, 8 and 16, Table 2.15, p.38, so a component's shift by the scale is a
+  loop or a libgcc call; reasoned from the instruction set, not measured). Between
+  the halves the vector holds that scaled copy, and nothing may use the DIVU. The zero vector starts no division
+  and stays zero; any other leaves the start with its largest component at 16.0 or more, so the end tells them apart
+  by the vector alone.
 - **With the display off the VDP2's frame is black, at the size TVMD's other bits give** (29-11-2026, #249). DISP 0
   is stated to not show a picture on TV (ST-058-R2 p.267), but what goes out instead is not said; BDCLMD picks
   black or the back screen for the border area (p.15, Figure 2.2; p.267), which lies inside the vertical display
@@ -3190,6 +3375,71 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     63.65-64.78 s, 3.85-4.00 times `parse_number`, so 4.77-4.88 times faster rep by rep. `parse_number` itself
     16.17-16.52 s before and 16.24-16.43 s after, within the reps' spread. Linux (WSL, gcc): the 17 tests pass and
     the 3,000-frame `--trace` of `misc_tests` is byte for byte the Windows one, in 22.4 s. macOS not run.
+- **The BIOS's backup library, as the save API takes it** (29-11-2026, #35). Measured with `sdk/tests/save` on the
+  native emulator and the US BIOS 1.01a; the console is still to run the disc.
+  - The init call writes 12 bytes, one {16-bit number, 16-bit partition count} per device (internal, cartridge,
+    serial), the number being the device's own plus one and 0 for none: `00 01 00 01 / 00 02 00 01 / 00 00 00 00`
+    with a 4 Mbit cartridge in, and nothing past the 12 (the table filled with 0xA5 first); with the slot empty the
+    cartridge's entry is `00 00 00 01`, so the count of a device that is not there means nothing. libyaul's `bup_init`
+    handed the BIOS its 24-byte `bup_devices_t` (a 32-bit enum and a count per device) and subtracted one from
+    words the BIOS never wrote as such: the internal memory came out as device 0x10000 and the cartridge read the
+    serial port's entry, so a connected cartridge was "not connected". `bup.c` now takes the BIOS's layout and
+    converts it.
+  - Names and comments: all 255 bytes from 0x01 to 0xFF are written and given back by the directory as they were
+    (a 1-byte file "CH" + the byte, comment "C" + the byte, through `bup_write`). So the save API checks only the
+    lengths. //? How the BIOS's memory manager shows the bytes outside printable ASCII needs its screens.
+  - The directory call takes a name as a prefix: asked for `SAVE_`, it counted SAVE_A_1234 and SAVE_B, on the
+    internal memory and both cartridges. `save_find` compares the whole name in what comes back.
+  - Sizes after the BIOS's own format: internal 32 KB, 64-byte blocks, 512 blocks of which 510 free; 4 Mbit
+    cartridge 512 KB, 512-byte blocks, 1,022 of 1,024 free; 32 Mbit cartridge 4 MB, 1,024-byte blocks, 4,094 of
+    4,096 free. In each, the format's signature fills block 0 exactly (save_image.py), and so it does in the 8 and
+    16 Mbit cartridges (512-byte blocks, 2,046 and 4,094 free).
+  - The native's already formatted cartridges had 64 bytes of signature whatever their size, Yabause's
+    `FormatBackupRam` as htmlsaturn ported it (#340). Started from zeros, what the BIOS's format leaves differs from
+    them in 448 bytes of the 4, 8 and 16 Mbit cartridges and 960 of the 32 Mbit one, all of them in the rest of
+    block 0; the internal memory is the same byte for byte. `Cartridge::formatBackup` now fills block 0, and
+    `save.py`'s four format cases compare both. They fail on the build before the fix for the four cartridges.
+    //? Whether the BIOS's format clears a used cartridge past block 0, and a console's own, are not measured.
+  - A button held from power-on changes the BIOS's boot: pad A held from frame 0 with the memories unformatted
+    left the BIOS in a loop at 0x06032CCA with the display off and the disc never started (its trace leaves a
+    formatted boot's at frame 78); the same unformatted memories with no button boot the disc. A held with the
+    memories formatted was not run. //? Whether the console does the same is not measured; the test presses its
+    buttons from frame 700.
+  - **A console run from the SAROO does not measure the BIOS's library.** An earlier build of the disc, run from the
+    SAROO, left its files in the SD card's own formats (read there, 29-11-2026), not the BIOS's "BackUpRam Format":
+    the cartridge's in `SS_MEMS.BIN` (8,388,608 bytes, "SaroMems", 1,024-byte blocks; not a 32 Mbit cartridge), and
+    what the program wrote as internal memory in `SS_SAVE.BIN`, in the 64 KB slot of the product ID "JANUS" and
+    V1.000 (128-byte blocks). `ssfirm.bin` holds the texts of a backup library of its own (`bup_init: lib=%08x
+    work=%08x`, `bup_stat`, `bup_write`...), and the public source (tpunix/SAROO, branch master,
+    `Firm_Saturn/game_save.c`, read 29-11-2026) has that library. //? The card's firmware 0.9 may differ from that
+    branch. #35's point on the console needs a run the SAROO's library is not in (#324 has the real drive).
+  - **A cartridge file over 480 KB can damage the SAROO's memory, and the test's first pad files were.** In that
+    source a cartridge file's block list starts at 0x40 of a 1,024-byte header, so it holds 480 blocks (491,520
+    bytes), and neither the write nor the delete checks it. A pad file (786,432 bytes) lists 768: the write goes past
+    the header, and the delete follows the list past it too, so it can free blocks that are not the file's.
+    Its status call ignores the size asked for (`data_num` is half the free blocks), so `save_fits` always says
+    yes there: the sizes the test worked out were too large, which is why neither run left SAVE_FILL. The next
+    run's screen showed it on the internal memory: SAVE_LESS and SAVE_FILL "no space" with 477 blocks free.
+    That run looked hung at "CARTRIDGE: RUN 1...", and the card says it went on: that line was the 28th and last the
+    screen shows, and dbgio drops what is written past the last row (`cons.c`, `_cursor_row_exceeded`), so nothing
+    after it could be seen. A copy of its `SS_MEMS.BIN` holds SAVE_B and ten pad files, and SAVE_A_1234, deleted
+    after everything else is written, verified and read, is out of the directory. //? Only the listing after that
+    delete and the last lines of text are not shown to have run.
+  - The damage, checked on copies of the two files against that source (free counters, bitmaps, every save's blocks,
+    with three controls the check had to catch): none found in the cartridge's structure, which holds the test's
+    eleven files and no others. Each pad's header lists 480 of its 768 blocks, as the limit says; the other 288 follow
+    them on the card, marked used, and all 786,432 bytes of the ten are what the test wrote. Deleting one on the
+    SAROO is still unsafe. In `SS_SAVE.BIN` the five game slots with a header are consistent. Two have none and are
+    all zeros. //? Whether they ever held anything is not known: there is no earlier copy.
+  - So the disc fills a memory only with X held, and only when the library counts with the size: a 1-byte file must
+    fit and one as large as the whole memory must not. Without X it writes A and B only. The pad files are 384 KB.
+    It deletes a file only when it wrote it in that run or, with C, when its name and comment are both the test's.
+    //? The refusal on a library that ignores the size has not been run: the native emulator only shows the other
+    answer.
+  - The eleven files were taken off the card on the PC, with Sebas's yes, by writing the first 8 KB of `SS_MEMS.BIN`
+    as that source's format does (0 files, 8,056 blocks free), not by the SAROO's delete. Sebas says the pad
+    files of the run before and, on purpose, the Daytona and Rally saves the memory manager had shown there were
+    theirs to delete: their absence is not damage. //? There is no copy from before the runs.
 
 - **`saturn` is one application in layers** (#261; Sebas, 28-11-2026: an end-user front, a development front and a
   recompilation front, "or the same one, scalable"). The user layer (window, video, audio, input, disc and BIOS) is
@@ -3200,6 +3450,27 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   out of `headless.cpp` as they were, and the headless's `--trace` of Sonic 3D Blast, Sega Rally Championship Plus,
   X-Men vs. Street Fighter (`.cue`) and Virtua Fighter 2 over 1,200 frames is byte for byte what it was before the
   move, as is the message and exit code of a missing disc.
+- **A second power-on builds the machine anew; it doesn't reset it** (#332). `machine::build()` first takes apart the
+  machine an earlier call built (`powerOff()`): the CPUs and the VDPs freed, the bus and the scheduler built again
+  where they are, then the cartridge and the disc freed and `machine.cpp`'s own variables back to their start. Built
+  again is destructor, storage zeroed, constructor: what the start of a process does to a static object. A list of
+  fields to reset would have to follow every change to the bus (#329 had just added the SCU DMA's queue and the cycle
+  its engine is free from); this way only a new variable of state in `machine.cpp` needs its line. The zeroing is
+  needed: `SystemBus`'s constructor doesn't clear work RAM-L, work RAM-H or the sound RAM, which are 0 in a fresh
+  process only because the object is static (`//?`: what the console's RAMs hold at power-on is not measured). What
+  the console's battery keeps (backup memory, SMEM, the clock) comes from its files and the bus's constructor, as in
+  a fresh process. A process's first power-on does nothing new. Measured against f2c4ca2 on Windows (MSVC) and Linux
+  (gcc, WSL), 1,200 frames a game: ctest 31 of 31 on both; Sonic 3D Blast's `--trace` is byte for byte what it was,
+  and the same on both systems. Sonic 3D Blast, Daytona USA, `model_house` and Sonic again in one process, and
+  `model_house`, Daytona, Sonic and `model_house` again, give every frame hash and the end state (both CPUs, the
+  memories' hashes, the clock) of each game alone in a fresh `saturn_headless`, run twice as the control; the
+  sequences' hashes are the same on both systems.
+- **Equal pictures don't show an equal power-on** (#332). Three mutations, on Windows, each fail both
+  `machine_power_on_again` tests and the Sonic, Daytona, `model_house`, Sonic sequence. Without `powerOff()` the next
+  game runs no frames (the count is still 1,200). Without the zeroing, or without `machine.cpp`'s counters going back
+  to 0, **every frame hash is still the fresh run's**: only the end state tells, by the sound RAM and, without the
+  counters, also by the master's cycles, one short in the last run. So `tests/compare/power_on_again.py` compares
+  `--end-state` too.
 - **SDL3, SDL_GPU and Dear ImGui** (#261): SDL3 (zlib) for the window, audio, gamepads and file dialogs; SDL_GPU to
   present (Direct3D 12 on Windows with Vulkan selectable, Vulkan on Linux, Metal on macOS); Dear ImGui (MIT, the
   docking branch, for #266's panels) through its SDL_GPU backend for every menu. Both are pinned submodules
@@ -3268,15 +3539,48 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   the cue's folder. The gallery reads every cue of a library by itself, and a FILE naming a UNC path would have
   Windows contact that host with the user's credentials. Test: a cue pointing at `../../outside.bin`, which exists,
   gives no disc; without the rule the same test finds it.
-- **The gallery's panels keep the theme's spacing** (#263; Sebas, 29-11-2026: "tenes los botones pegados"): the
-  gallery lays out its grid with no item spacing, and the search's keyboard and the settings, popups begun inside it,
-  take the theme's padding and spacing back, at least 8 points between controls; the keyboard's keys are 48 by 48
+- **Measured joining #263, #264 and #332** (29 and 30-11-2026, on 186e456; Windows MSVC Release and Linux gcc in WSL,
+  BIOS 1.01a (U), 1.00a (U) for the backup memory): ctest 41 of 41 on both. Sonic 3D Blast's 1,200-frame `--trace`
+  and hashes are 186e456's (that one run twice is the control), and Linux's are Windows's. The gallery's scripts (the
+  pad, the mouse, the Settings page) have no failure on either; Sonic started from it gives the command line's and
+  the headless's 1,200 hashes. The second start opens no disc: on Windows, with the 142 disc files locked, the
+  fifteen come from the cache (control: a fresh cache finds none); on Linux the probe sees one file that looks like a
+  disc, the BIOS's `.bin`, which #264 checks as it starts, and no socket or program. Downloads off, no connection or
+  program on either (control, on: `curl` and the five covers). `library.ini` gives the fifteen discs with none opened,
+  twice, and is left as it was. `power_on_again.py` (Sonic, Daytona USA, `model_house`, Sonic) has 7 of 7 on both.
+  `save_state.py`, 500 frames from 1,000: Sonic and Virtua Fighter 2 in the headless and Sega Rally in `saturn`, the
+  frames and the whole state at the end the same, on both. `window_backup.py` passes on both. On Windows the last
+  three ran before the log's, the gallery's focus's and the minimised run's fixes, which don't touch the machine; the
+  trace was taken again with the last build, and Linux's are all its. Not measured: a game changed for another in
+  the window (#332 stays open for it), the full-screen setting, coming back to the gallery from the guide or a game
+  in the window, a real pad, anyone looking at the Settings page, macOS.
+- **A loose image given is the one mounted** (#263). `loadDiscFromCue` took a `.cue` or a `.chd` by its name, but for
+  an `.iso`, `.bin` or `.img` it mounted its folder's first cue or first image, so the gallery started another game
+  than the one chosen when a folder held several (found by `app_core_thread`: it mounted the test's `bios.bin`, not
+  the disc beside it). Now the image given is mounted, or the cue that has it as a track, with its audio. A folder
+  still mounts its first cue, CHD or image. `app_library` mounts every disc a scan of a mixed folder lists.
+- **The gallery's keyboard keeps the theme's spacing** (#263; Sebas, 29-11-2026: "tenes los botones pegados"): the
+  gallery lays out its grid with no item spacing, and the search's keyboard, a popup begun inside it, takes the
+  theme's padding and spacing back, at least 8 points between controls; the keyboard's keys are 48 by 48
   with 8 between them (44-48 points and 8 apart, the ui-ux-pro-max guideline for targets a pad and a pointer share).
 - **The gallery's pointer and pad share one focus** (#263; Sebas, 29-11-2026, after navigating it by hand): the
   pointer moving onto a card takes the pad's focus too, so the card focused before no longer takes the selection
   back while the mouse stands still (it flickered). The hint bar explains the pad's buttons only while a pad is
   connected; tooltips are a charcoal pill under the item; a play's last frame of one colour (the display off, the
-  boot's black) doesn't replace the game's picture. The full-screen Settings page of the pen.dev design is #264's.
+  boot's black) doesn't replace the game's picture. The gear and Menu open #264's Settings page on its Library section, where the
+  folders, the covers and their downloads are; the gallery's own settings panel is gone. While the page covers the
+  window the gallery isn't drawn or driven. When it comes back (from the page, the guide or a game) the focus goes to
+  the card left: ImGui gives the window that appears a first focus of its own on the next frame, on the first card,
+  and while the grid asks for the focus that one isn't the user's choice. Without it the first card was selected.
+- **A game run for its hashes from the gallery ends with the window minimised too** (#263). The loop waited for a
+  minimised window before it looked whether the run had ended, and the game ran on past its frames for ever: one
+  measured run was closed after ten minutes that way. A run minimised by the pad script ends with the command line's
+  1,200 hashes; with the check after the wait it was still going after 90 s. That the first run had been minimised
+  isn't known; its symptoms are the same, and seven more runs, not minimised, ended by themselves.
+- **One way to start a game in the window** (`powerOnWith`, #263, #264, #332): the command line's disc, the open
+  dialog's and the gallery's. It closes the game going as Stop does: its thread ends and writes its backup memories,
+  its time and last frame go to the library, its own settings stop applying. Then the machine powers on from a fresh
+  process's state, and the new disc's settings apply from its mount. A disc asked for without a BIOS waits for one.
 - **The SCU DMA takes its time** (#329, from #326). A transfer used to end, and raise its end interrupt, the moment
   its GO bit was written. Now it ends when it has made its writes, one a cycle (a 16-bit word on the B-bus, a long
   word elsewhere: SCU manual p. 43, Figure 2.1 p. 16), and a level started while another runs waits on standby and
@@ -3307,6 +3611,224 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   (play or pause, stop, development, full screen) floats over it and hides two seconds after the pointer stops.
   Whole-multiple scaling is an option, not the default, since it leaves a border; "Stretch to fill" covers a wide
   screen in full screen. None of it touches the frame hash (Virtua Fighter 2's 1,200 frames equal the headless's).
+- **The save state is every chip's members, walked one way for saving and loading** (#264). Each chip has a
+  `serialize(StateIo&)` (`<chip>_state.cpp`) that names every data member of its class: the ones that change while
+  the machine runs are walked, the rest (wiring, configuration, caches, diagnostics) are named in a comment with the
+  reason, so a member added later is a decision and not a silent gap. The list came from the class definitions
+  themselves (a script over the headers), not from memory. `StateIo::io` takes only trivially copyable values and
+  refuses a pointer at compile time; the caches are built again after a load (the bus's page table, the SH-2s'
+  fetch shortcut). The state is taken between frames only, on the core thread. Its header names the version, the
+  disc's product number and the BIOS's hash, so a state of another disc or BIOS is refused; a failed load puts the
+  machine back as it was. The bytes are the host's (all three platforms are little-endian). The measure is
+  `emu/tests/compare/save_state.py`: the run saved at frame N and the run loaded from that state give the same frame
+  hashes past N and the same whole state at the end, with the uninterrupted run twice as the control.
+- **The save state keeps the SCU DMA's transfers in flight** (version 3; #264, #326): the merge of #264 with #329
+  compiled and left them out, since nothing makes a new member part of the walk. A loaded run would then have lost
+  the end interrupt of a transfer still running, and started the next one before the engine was free.
+  `scu_dma_timing` loads a state with one transfer running and one on standby and checks both ends and the wait of one
+  started after the load. `scuDmaTime` and `segmentCut` hold nothing between frames and stay out.
+- **A frame handed to the window is ordered by its own count, not by the machine's frame number** (`Frame::order`,
+  #264). The number goes back when a state of an earlier frame is loaded, and the window took only a higher one, so
+  the picture stayed still until the game passed the frame it had been at: over a minute after going from frame 5,000
+  back to 1,000. `app_core_thread` checks the frame a load hands over and the one after it.
+- **Full screen by Alt+Enter or the menu changes the setting too** (#264): the settings apply again when a game starts
+  or closes, and would otherwise take the window out of full screen.
+- **The player's files live in SDL_GetPrefPath's folder** (#264), or `--data`'s: `settings.ini` (a global section, a
+  section per game by product number whose keys override the global ones, hand-editable; the gallery's folders,
+  downloads and BIOS too, taken over once from the `library.ini` of #263's first commits, which stays where it was), `logs/saturn.log` with the run before
+  kept as `saturn.previous.log` (std::cerr, std::clog and SDL's log, line by line with the time), `states/<product>/`
+  and `backup/<product or shared>.internal.bkr` and `.cart.bkr`. A pad's mapping is keyed by its SDL GUID in the
+  global section: it follows the pad, not the game. The region is the SMPC's area code: the BIOS header's as before,
+  the disc's (only J, U and E: `mapRegions` and the SMPC's table disagree on 'A'), or forced.
+- **The log writes the stream's own buffer under its lock too** (#264): `TeeBuf` passed each piece on before taking
+  it, and that buffer needn't take two threads at once. In `app_log_file` it is a string's, and its two writers
+  corrupted the heap in 15 of 60 runs on Windows (0xC0000374 or 0xC0000005); with it under the lock, in none of 200.
+- **The known BIOSes are the dumps in htmlsaturn's `bios/`** (#264): their FNV-1a 32 hashes, measured on
+  29-11-2026, name a BIOS the emulator was measured with; any other file with the dump's "BTR" header at 800H is
+  accepted as a Saturn BIOS and said to be unmeasured; anything else is refused.
+- **Settings is a page of the whole window, not a tab of the guide** (#264, Sebas 29-11-2026: "hacelo pantalla
+  full completa, para bios, controles, expansion, directorios de trabajo"). It follows local/ui.pen's "Settings ·
+  Video" and "Settings · Controllers": a 280-point side bar of sections with the Global / game switch, and groups of
+  rows. The guide's Settings and Controllers tabs open it on a section; a running game stays paused under the guide
+  while it is open, and B or Esc goes back. The cartridge (Expansion) is a setting per game too: the disc is
+  mounted first, so the window puts the game's cartridge in the slot again before the first frame
+  (`machine::chooseCartridge`), the same path `--cart` takes.
+- **The pad goes in and out of every Settings section** (#264, found joining #263). Dear ImGui's own Right only
+  crosses to a row level with the section's name, so the pad entered two of the nine sections with rows; now Right or
+  A on the name goes to its first row. Left with nothing at its left goes back to that name, and a Left that lands on
+  another section's name does too, so it doesn't change section. The page opened again on a section used to go back
+  to the one it was left on: ImGui gives the window that appears a first focus of its own on the next frame, so the
+  name's focus is set until a frame starts with it. It is set with `SetFocusID`: a focus asked for with
+  `SetKeyboardFocusHere` is cancelled when the row that still has it is drawn after the request. `app_settings_page`
+  checks the ten sections, in both directions; each rule taken out fails it.
+
+- **The disc's compressed files are LZSA2, provisionally: the unpacking is the console's, the load time waits for
+  a real drive** (29-11-2026, #34). Seven ways of putting a file on the disc were measured with
+  `sdk/tests/compress.py`, on the native emulator and on the console: the file as it is (`copy`, memcpy), libbcl's
+  four decoders as they were (RLE, LZ77 and Huffman by Marcus Geelnard, zlib licence; PRS by fuzziqer, no licence
+  written, only his word that it may be used with credit), LZ4 1.10.0's block format (BSD-2-Clause, its HC
+  compressor at level 12) and LZSA 1.4.1's LZSA2 (zlib; its compressor's match finder CC0 and libdivsufsort MIT,
+  host side only). The host tool is `satpack <format> <in> <out>` (`tools/pack`), which decodes every stream with
+  the decoder the SH-2 runs before it writes it.
+  - **The corpus** is what the SDK's tools write, from the samples' sources: satasset's sprite4, sprite8 and
+    sprite16, tile4 and tile8 with their maps, two PCM files, a mesh and its texture, and `hello`'s A.BIN (12
+    files, 195,945 bytes). PCM8 (a generated tone) and MTEX (a flat texture) are synthetic and compress as no game
+    file does; the samples' pictures are small (32 to 4,096 bytes), so A.BIN (88,248), the one real program, is
+    the file the choice is read from.
+  - **The method**: each file's stream is read from the disc with cdfs (`cd_block_sectors_read`) and unpacked to
+    high work RAM, VDP1 VRAM and VDP2 VRAM, 7 reps, the candidates' order rotated each rep so each takes every
+    position; master SH-2 alone, cache on and purged before each unpack, interrupts masked, the display off; times
+    by the FRT (#114). Every read and every output is checked against the file's CRC (Janus's `crc`, CRC-8), the
+    first rep's output byte for byte too (a CRC-8 misses one damage in 256), and 64 guard bytes after each output.
+  - **Every output is the file, on both**: the 84 outputs, no read failing its CRC, no guard touched, on the
+    native (Windows and Linux) and on the console (disc 0.2.0 `N-34 compress a75929a6`, SAROO firmware 0.9, read
+    from 12 photos of its pages, SPR8's page not photographed). The SAROO's reads of many sectors at once (A.BIN,
+    44 sectors in one `cd_block_sectors_read`) gave the right bytes.
+  - **A.BIN, the emulator (disc 0.2.0) and the console (the same disc)**, cycles per byte of the file:
+
+    | candidate | bytes | of the file | HWRAM emu | console | VDP1 emu | console | VDP2 emu | console | load ms emu (2x) | console |
+    |---|---|---|---|---|---|---|---|---|---|---|
+    | copy | 88,248 | 100.0% | 2.02 | 2.2 | 3.69 | 3.0 | 2.16 | 2.2 | 295.7 | `//?` #324 |
+    | RLE | 41,456 | 47.0% | 8.44 | 8.4 | 9.69 | 9.5 | 8.71 | 8.7 | 175.2 | `//?` #324 |
+    | LZ77 | 33,114 | 37.5% | 11.27 | 11.3 | 47.56 | 52.8 | 39.88 | 41.2 | 157.1 | `//?` #324 |
+    | Huffman | 47,965 | 54.4% | 197.58 | 205.3 | 197.58 | 205.3 | 197.58 | 205.3 | 814.8 | `//?` #324 |
+    | PRS | 32,016 | 36.3% | 12.66 | 12.7 | 52.21 | 56.2 | 43.97 | 45.3 | 155.9 | `//?` #324 |
+    | LZ4 | 31,769 | 36.0% | 15.32 | 15.3 | 68.83 | 71.6 | 56.55 | 58.3 | 163.8 | `//?` #324 |
+    | **LZSA2** | 27,826 | 31.5% | 20.10 | 20.7 | 72.09 | 75.1 | 60.94 | 61.9 | 162.0 | `//?` #324 |
+
+    Into high work RAM the decoders agree within 3% (Huffman 3.9%; the copies are read off the screen to one
+    decimal, 2.2 against 2.02); into VRAM the console is 1.6 to 11% slower for the LZ decoders (their back
+    references read VRAM, #117), and the copy to VDP1 is faster on the console (3.0 against 3.69).
+    **The load time can't be read from the console's run**: the SAROO is not a drive. It reads A.BIN as it is in
+    41.9 ms (the emulator's 2x drive 296.1; ~1,050 sectors a second against 150), so on the SAROO the loads (read +
+    unpack to high work RAM) are copy ~49 ms, RLE ~49, LZ77 ~55, PRS ~59, LZ4 ~68, LZSA2 ~84, Huffman ~700: there
+    no LZ pays for A.BIN, where on a 2x drive every one does. The column waits for a real drive (#324).
+  - **The whole corpus on the emulator** (0.1.0's run, each file's median summed; load = read + unpack to high work
+    RAM): copy 100.0%, 750.9 ms; RLE 75.6%, 701.7; LZ77 18.1%, 317.9; Huffman 67.0%, 2,282.3; PRS 18.3%, 313.7;
+    LZ4 17.4%, 335.6; LZSA2 15.1%, 303.9. The sums favour LZSA2 in time through the synthetic PCM8 and MTEX (LZSA2
+    unpacks their long matches at 5.2-5.5 c/B, LZ4 at 9.4-9.6): on A.BIN the order is the other way. The per-file
+    table (84 rows, with spreads and how many of the 7 reps each load beat the copy's) is what `compress.py`
+    prints and writes to `table.md`; the console's per-file figures are on its pages (photos kept by Sebas).
+  - **Reps and spread** (the slowest rep less the fastest, over the median): on the emulator, of the 252 unpack
+    figures 231 spread 1% or less and 241 under 5%; the 11 others are a single slow rep, on files of 140 bytes or
+    less but one (PCM16's copy to VDP1, 12.8%; `//?` why, interrupts are masked). The reads spread more on small
+    files (up to 74%): a read waits for its sector to come round. On the console single reads of tiny files were
+    sometimes very slow (MAP8's LZSA2 stream once ~29 ms for a 0.2 ms read, a 14,375% spread; MAP4's LZ77 2,655%):
+    the medians aren't moved, and the trace disc's run (below) didn't show them, so they are the SAROO's, now and
+    then, not the file's.
+  - **Why LZSA2 still, on the console's CPU figures**: of the two decoders bounded by the output's size (the only
+    ones that refuse a damaged stream instead of writing past the output, #34's flipped byte), LZSA2's stream is
+    smaller than LZ4's on 10 of the 12 files (A.BIN 27,826 bytes against LZ4's 31,769, 12% less; the corpus 13% less),
+    which is less disc to read and a smaller buffer for the stream. It costs CPU: on A.BIN the console unpacks it
+    35% slower than LZ4 into high work RAM (20.7 against 15.3 c/B, 17.7 ms more at 26.85 MHz) and 5-6% slower into
+    VRAM, the slowest of the four LZ decoders on A.BIN in every destination (0.1.0's "fastest into VRAM" came
+    from the corpus sums, above). On a 2x drive the load is a wash: LZSA2's two sectors less are ~13 ms at 150
+    sectors a second against its 17.7 ms more of unpacking, so LZ4 by ~4-5 ms of ~160 by the nominal rate, LZSA2 by
+    1.8 ms on the emulator's drive (163.8 against 162.0 ms). The break-even is a read cost of ~121 cycles a stream
+    byte (5.4 c/B × 88,248 over 3,943 bytes): a drive slower than that per byte favours LZSA2, a faster one LZ4
+    (a 2x drive's nominal rate is 87).
+    So LZSA2 stays for its size while the load is even; **LZ4 is the choice if the real drive (#324) loads it
+    faster, or if loads happen during play where the CPU time counts**. The switch is `FS_PACK_FORMAT`, one line
+    (`sdk/janus/libbcl/fs_pack.h`, #34's API, 91b38c5). LZ77 and PRS unpack fastest but aren't bounded, and PRS
+    has no written licence for an MIT SDK; RLE's load is behind every LZ's on A.BIN (175 ms, emulator) and beats
+    the copy's on only two files more (TIL8, MESH); Huffman loads slower than the copy on every file.
+  - **Into VRAM an LZ decoder is 3.8 to 6 times slower than into high work RAM** (the console 3.6 to 4.7 times on
+    A.BIN's VDP1 column): its back references read what it wrote, and a VRAM read costs 40 to 46 cycles (#117).
+    So an LZ file meant for VRAM is better unpacked to high work RAM and copied (by the CPU or the SCU's DMA),
+    which this test did not measure.
+  - **The controls**: the flipped byte (file 0's middle byte of the stream) is caught by both bounded decoders, on
+    the emulator and the console alike (LZ4: its output fails the CRC; LZSA2: the stream refused). **The memcpy
+    control's reference is the console's run**: newlib's longword loop (`L_al4both_loop`, the linked code
+    checked) takes 6.16 cycles an iteration to high work RAM, 12.16 to VDP1 VRAM and 6.22 to VDP2 VRAM (display
+    off) on the console. 0.1.0 predicted 6.48, 11.70 and 6.57 from the SH7604's states and #117's figures (a
+    spaced store holding the CPU for its whole time): the console is 4.9%, 3.9% and 5.3% off it and the native
+    within 0.7% of the console (6.12, 12.21, 6.21), so the prediction, a sum of figures measured apart, was what
+    was wrong (below the console on VDP1 VRAM, above it on the other two), and the native's write model is right
+    with three instructions between two stores. #325 asks about one or two, which this doesn't tell. Since 0.2.1 the
+    control checks against the console's figures within #34's 1%: the native passes (0.2.1: 6.12, 12.21 and 6.24,
+    0.58%, 0.37% and 0.37% off).
+  - **The display on, the trace disc** (`P-34 trace 6693c028` on the console): the same outputs and controls;
+    memcpy to high work RAM 6.15 and VDP1 12.18 (the display doesn't touch them), to VDP2 VRAM 28.16 with the
+    display on against the native's 29.53. Into VDP2 VRAM with the display on the LZ decoders agree within ~3%,
+    but what writes without reading back is slower on the native: Huffman's isolated byte writes cost the console
+    ~45 c/B over its high work RAM figure on A.BIN, the native ~134 (PCM8 ~13 against ~176, MTEX ~85 against
+    ~155), RLE 12% slow on A.BIN, the memcpy 4.9%. That is #228's model (the CPU's VDP2 VRAM access with the
+    display on waits for the cycle patterns' slots): the native makes an isolated write wait far longer than the
+    console does. Evidence for #228, not posted there yet.
+  - **Bugs found on the way**: libbcl's PRS compressor read past its input in its last two bytes and, when what lay
+    there matched, wrote a copy past the file's end, which the decoder then wrote past the output (satpack's guard
+    caught it on SPR16); its search now checks the bounds before it compares. LZSA's `lzsa_decompress_inmem` bounds
+    a block by what is left of the output plus the window, so a damaged block could write the window's size past
+    the output; Janus's `bcl_lzsa2_decompress` bounds it by what is left. libbcl's PRS decoder kept a pointer in a
+    `uint32_t`, which the host's 64 bits cut. satpack's output buffer is zeroed: libbcl's Huffman writes only the
+    bits it uses, and its last byte kept what the buffer held (MAP8's stream ended 0x1D on Linux, 0x01 on
+    Windows). A file page's rows went past the screen's 40 columns when a figure had more digits (Huffman's
+    three-digit c/B, MAP4's VRAM rows) and wrapped, cutting the read: 0.2.1 prints a field whole when its decimal
+    doesn't fit.
+  - **Linux** (WSL, gcc, its own build of the tools, the native and the SDK): 0.1.0's checks, tables and record
+    word for word the Windows one; the 84 corpus files, `corpus.h` and the disc's program byte for byte the same,
+    0.2.0's two programs too; the ISOs differ only in their dates (sectors 16 and 20 to 22: the run doesn't set
+    `SOURCE_DATE_EPOCH`). macOS not run.
+  - **The console's runs and the discs**: 0.1.0 (`K-34 compress a978da75`) measured with the display off from the
+    start and drew nothing before the end; on the console it stayed black far longer than the emulator's two
+    minutes, and whether it hung or was only slow is open (`//?`: how long it was given isn't known). 0.2.0 puts
+    bars on the back screen (a colour a line, CPU writes between the phases: the phase's colour on top, white,
+    yellow, cyan, green, magenta for boot, memcpy, open, measure, flip; below, a bar a corpus file) with the
+    display on for the first 3 s, and the trace build (`COMPRESS_TRACE`) keeps the display on and names each step.
+    On the console N-34 showed the bars for the 3 s, then black while it measured, the SAROO's light blinking,
+    then its pages, after **about 3 minutes** (Sebas, by eye) against the emulator's ~2, though the SAROO's reads
+    are ~7 times faster and the unpacking within a few %: the extra minute is spent where the record doesn't time
+    (`//?`: the opens, cdfs_path_find's directory reads, the CD block's commands between the reads). So with the
+    display off the console shows black even with BDCLMD 1 and a back screen of a colour a line (#249's question,
+    for this case: the native's black). 0.2.0 against 0.1.0 on the native: the sizes, statuses, flipped byte and
+    failures the same, the unpack medians 245 of 252 within 1% (at most 1.75%), the reads 1% on average (up to
+    47.6% on a small file): not the same record, as the code moved and the 3 s move every read on the disc's turn.
+    0.2.1 (the console's memcpy reference, the 40 columns) is `Q-34 compress 3d69dead` on the SAROO's SD.
+  - Not measured: the load time on a real drive (#324); macOS; the slave SH-2 or the SCU's DMA beside the unpack;
+    LZSA2 and LZ4 with other settings (LZSA's favour-speed flag, LZ4's levels); files over 88 KB; ZX0 (LZSA2 was
+    taken for the "LZSA2 or ZX0" slot); where the console's third minute goes.
+- **A `COMPRESSED` file on the disc is a 16-byte header and the stream, and `fs_load` loads only those** (29-11-2026,
+  #34's API). `saturn_add_disc(... COMPRESSED <file>...)` runs `satpack file`, which writes libbcl's `fs_pack.h`
+  header and then the stream as `satpack lzsa2` writes it alone; `fs_load(path, destination, destination_size,
+  &size)` (libbcl's `fs_load.h`) reads the file whole with cdfs and unpacks it.
+  - **The header**, big-endian: "SPK" (bytes 0-2), the version 1 (3), the format (4: 1 LZSA2, 2 LZ4), the stream's
+    CRC-8 (5), two zero bytes (6-7), the size unpacked (8-11), the stream's size (12-15). The format is named in one
+    place, `FS_PACK_FORMAT` in `fs_pack.h`: satpack packs in it and `fs_load` compiles in its decoder, so the
+    console's verdict is that line. Only formats whose decoder takes the output's size can be named (LZSA2, LZ4):
+    libbcl's RLE, LZ77, Huffman and PRS take none, and a damaged stream would write past the destination.
+  - **Why a header and not a table from the build**: an LZSA2 stream doesn't say how many bytes it gives, and
+    `fs_load` must know it before writing one, to refuse a destination too small; a file that says it by itself
+    needs nothing linked into the program, so the data's build and the program's don't tie each other. Its cost:
+    16 bytes, a sector more only when the stream ends within 16 bytes of a sector's end.
+  - **Why the stream's CRC**: the LZSA2 decoder refuses a stream whose frames don't add up, not one whose literals
+    changed (a literal is copied as it is, so a changed one gives another byte and no error). Janus's CRC-8 (polynomial 0x07)
+    is of degree 8, so it sees every damage within 8 consecutive bits: every byte of the stream changed alone. It is
+    taken over the stream, the smaller side, before unpacking; the output isn't checked again (satpack decoded it
+    on the host with the same decoder before writing).
+  - **Why only packed files**: a file without the header is refused (`FS_LOAD_NOT_PACKED`), not copied, so a header
+    damaged in its magic can't make `fs_load` load the header and the stream as the data, and say it went well.
+  - The statuses: `FS_LOAD_NOT_FOUND`, `FS_LOAD_READ_FAILED`, `FS_LOAD_NO_MEMORY` (the stream's buffer is
+    `malloc`'s, freed before the return), `FS_LOAD_NOT_PACKED`, `FS_LOAD_OTHER_FORMAT`, `FS_LOAD_SIZE_MISMATCH` (the
+    file's size against the header's stream size, or the bytes unpacked against its size unpacked),
+    `FS_LOAD_BROKEN` (the CRC, or the decoder refused) and `FS_LOAD_DESTINATION_TOO_SMALL`.
+  - **The check** (`sdk/tests/fs_load.py`, native emulator, BIOS 1.01a (U)): a disc built from scratch with the 12
+    files of the measuring half's corpus as `COMPRESSED` (195,945 bytes, 29,783 packed with their headers, 15.2%);
+    every file loads with `fs_load` into a destination of its size exactly, equal to the same file as it is on the
+    disc byte for byte and to corpus.h's CRC, the 64 guard bytes after it untouched, and `fs_load_size` gives its
+    size. The controls each give their named status: the header's size one byte more and the file one byte longer
+    `FS_LOAD_SIZE_MISMATCH`, the stream's middle byte inverted `FS_LOAD_BROKEN`, a destination one byte short
+    `FS_LOAD_DESTINATION_TOO_SMALL`, a file not packed `FS_LOAD_NOT_PACKED`, a path the disc lacks
+    `FS_LOAD_NOT_FOUND`. **Linux** (WSL, gcc, its own tools, native and SDK): the same result, and the 12 packed
+    files, the three control files and the disc's A.BIN byte for byte the Windows ones.
+  - Two files gain nothing packed, with the header: MAP8 comes out bigger (32 to 42 bytes) and TIL4 the same (96 to
+    96). Both read in one sector either way, so the build packs what it is given and doesn't choose.
+  - **The console** (US Model 2, SAROO firmware 0.9, 29-11-2026, the disc `L-34 fs_load 3f135eed`, the ISO built by
+    the check above; read from a photo of its screen): `files 12 failures 0`, every control's status the
+    emulator's, and every file `FS_LOAD_OK` with no failed check. The photo is skewed and A.BIN's bits (`00`)
+    can't be read in it for certain; the failure count, which counts any file with a bit set, is clear, and 0.
+  - Not run: macOS; `FS_LOAD_READ_FAILED`, `FS_LOAD_NO_MEMORY` and `FS_LOAD_OTHER_FORMAT`, which no control
+    reaches. A real drive (#324): the SAROO reads about 7 times faster than a 2x drive, so the console's run says
+    `fs_load` is right there, not what a load costs.
 
 ## Hardware on the bench
 
@@ -3315,6 +3837,14 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   work: each SAROO firmware is known to break games.
 
 ## Dead hypotheses
+
+- **`mic3d_dual`'s split master at #244 as the native's uniform shortfall, or as the master's loss to the slave's
+  fetches** (29-11-2026, #323, #328). With #323's charges the native's split master still gains 299 us at #244
+  where the console's gains 1,174. A diagnostic build charging every instruction fetched from the cache 20% more
+  (the native is about 19% short of the console on cached work, #116, #227) gives 0d9b6e9 1.22 and b1a4cea 1.20,
+  not the console's 1.21 and 1.14; its control, the charge at 0, gives the plain build's figures. Adding to each
+  slave fetch's bus time the 1.04 cycles the console's master loses past the model (bus_timing's
+  M_HWRAM_RL_S_NOPS_CT, 14.26 against 13.40) moves the split master 0.1 us. Neither diagnostic was committed.
 
 - **The Windows toolchain's off_t fix in crosstool-ng's own host flags** (18-11-2026, #68).
   GCC's lto-plugin is built with a 32-bit off_t on Windows and binutils with a 64-bit one, so the

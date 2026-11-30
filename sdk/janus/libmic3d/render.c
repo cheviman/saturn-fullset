@@ -118,6 +118,10 @@
  * ST-013-R3, §6.4 Color Calculation, page 93) */
 #define PMOD_GOURAUD       0x0004
 
+/* CMDGRDA holds its Gouraud table's address in VDP1 VRAM over 8 (VDP1 User's
+ * Manual ST-013-R3, §8.3, Figure 8.3, page 142: "Gouraud shading table/8H") */
+#define CMDT_ADDRESS_UNIT  8
+
 /* What _pipeline_polygon_orient did to a face, as the corner each vertex it
  * sends holds: vertex k is corner k ^ turn. A-B and D-C swapped is k ^ 1, A-D
  * and B-C k ^ 3, and both, one after the other, k ^ 2 (#143) */
@@ -177,7 +181,11 @@ static void _screen_points_swap(int16_vec2_t *screen_points, uint32_t i,
 static uint32_t _pipeline_polygon_orient(void);
 static void _pipeline_gouraud_turn(const attribute_t *attribute,
     uint32_t turn);
+static void _cmdt_gouraud_turn(vdp1_cmdt_t *cmdt, uint32_t turn);
+static uint16_t _gouraud_table_turn(const volatile uint16_t *table,
+    uint32_t turn);
 static const volatile uint16_t *_gouraud_table_read(gst_slot_t shading_slot);
+static const volatile uint16_t *_gouraud_table_at(vdp1_vram_t address);
 
 static uint32_t _cmdts_count_get(void);
 static vdp1_cmdt_t *_cmdts_alloc(void);
@@ -585,6 +593,10 @@ render_cmdt_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z)
          * performance */
         to_cmdt->cmd_draw_mode.pre_clipping_disable = true;
     } else {
+        /* What it does to the command, as _pipeline_polygon_orient's turn:
+         * vertex k goes out as the program's corner k ^ turn */
+        uint32_t turn = ORIENT_TURN_NONE;
+
         if ((clip_flags[0] & CLIP_FLAGS_LR) != CLIP_FLAGS_NONE) {
             /* B-|-A
              * | | |
@@ -599,6 +611,8 @@ render_cmdt_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z)
             _screen_points_swap(to_cmdt->cmd_vertices, 2, 3);
 
             to_cmdt->cmd_ctrl ^= VDP1_CMDT_CHAR_FLIP_H;
+
+            turn ^= ORIENT_TURN_LR;
         }
 
         if ((clip_flags[0] & CLIP_FLAGS_TB) != CLIP_FLAGS_NONE) {
@@ -613,7 +627,11 @@ render_cmdt_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z)
             _screen_points_swap(to_cmdt->cmd_vertices, 1, 2);
 
             to_cmdt->cmd_ctrl ^= VDP1_CMDT_CHAR_FLIP_V;
+
+            turn ^= ORIENT_TURN_TB;
         }
+
+        _cmdt_gouraud_turn(to_cmdt, turn);
     }
 
     __sort_insert(normalized_z);
@@ -1542,9 +1560,45 @@ _pipeline_gouraud_turn(const attribute_t *attribute, uint32_t turn)
     render_t * const render = __state.render;
     pipeline_t * const pipeline = render->pipeline;
 
-    const volatile uint16_t * const table =
-        _gouraud_table_read(attribute->shading_slot);
+    pipeline->attribute.shading_slot = _gouraud_table_turn(
+        _gouraud_table_read(attribute->shading_slot), turn);
+}
 
+/* render_cmdt_insert turns a program's command as _pipeline_polygon_orient
+ * turns a face, and the VDP1 gives a Gouraud table's entry N to the vertex it
+ * is handed as N, a sprite's, a polygon's and a polyline's, and entries 0 and
+ * 1 to a line's two ends (VDP1 User's Manual ST-013-R3, §8.2, page 141, Table
+ * 8.2): a turned Gouraud command gets a table of libmic3d's own,
+ * light_gst_set's, with the entries of the table its CMDGRDA points at in the
+ * order its corners went out, as a turned face does (#143); without it each
+ * colour lands on another corner (#312). Lit or not: libmic3d lights none of
+ * the program's commands. The program's table is read, never turned where it
+ * is: the program may insert the command again, turned another way or not at
+ * all. What it costs a turned command: a table of light_gst_set's pool, put
+ * with the pool's at render_end, so a program that inserts Gouraud commands
+ * sets a pool for them as for lit faces; and its four words read from VDP1
+ * VRAM (_gouraud_table_at). A command not turned costs nothing more */
+static void
+_cmdt_gouraud_turn(vdp1_cmdt_t *cmdt, uint32_t turn)
+{
+    if (turn == ORIENT_TURN_NONE) {
+        return;
+    }
+
+    if ((cmdt->cmd_pmod & PMOD_GOURAUD) == 0) {
+        return;
+    }
+
+    cmdt->cmd_grda = _gouraud_table_turn(
+        _gouraud_table_at(VDP1_VRAM(cmdt->cmd_grda * CMDT_ADDRESS_UNIT)), turn);
+}
+
+/* A table of light_gst_set's pool holding table's entries in the order the
+ * corners of a quad turned by turn went out (vertex k is corner k ^ turn), and
+ * the CMDGRDA that points at it */
+static uint16_t
+_gouraud_table_turn(const volatile uint16_t *table, uint32_t turn)
+{
     /* __light_gst_alloc stops on the pool's assert past its count (#144) */
     const gst_slot_t gst_slot = __light_gst_alloc();
     vdp1_gouraud_table_t * const gst = __light_gst_get(gst_slot);
@@ -1553,27 +1607,33 @@ _pipeline_gouraud_turn(const attribute_t *attribute, uint32_t turn)
         gst->colors[k].raw = table[k ^ turn];
     }
 
-    pipeline->attribute.shading_slot =
-        __light_shading_slot_calculate(gst_slot);
+    return __light_shading_slot_calculate(gst_slot);
 }
 
-/* The program's Gouraud table at shading_slot (gst_set's), read where the
- * VDP1 reads it, in VRAM, which the CPU reads a word at a time (VDP1 User's
- * Manual ST-013-R3, §2.1 Address Map, page 19), after gst_put's transfer, if
- * one is running: libmic3d keeps no copy of it */
-/*? A read while the VDP1 draws waits for its turn at VRAM (same page). A
- *? whole cut costs about 140 to 180 us more than the face drawn whole on the
- *? native (docs/decisions.md, #112); the read's own part of it, and what it
- *? costs a turned face, are #114's to measure */
+/* The program's Gouraud table at shading_slot (gst_set's) */
 static const volatile uint16_t *
 _gouraud_table_read(gst_slot_t shading_slot)
 {
     const gst_t * const gst = __state.gst;
 
+    return _gouraud_table_at(gst->vram_base +
+        (shading_slot * sizeof(vdp1_gouraud_table_t)));
+}
+
+/* A Gouraud table of the program's, read where the VDP1 reads it, in VRAM,
+ * which the CPU reads a word at a time (VDP1 User's Manual ST-013-R3, §2.1
+ * Address Map, page 19), after gst_put's transfer, if one is running:
+ * libmic3d keeps no copy of it */
+/*? A read while the VDP1 draws waits for its turn at VRAM (same page). A
+ *? whole cut costs about 140 to 180 us more than the face drawn whole on the
+ *? native (docs/decisions.md, #112); the read's own part of it, and what it
+ *? costs a turned face or command, are #114's to measure */
+static const volatile uint16_t *
+_gouraud_table_at(vdp1_vram_t address)
+{
     gst_put_wait();
 
-    return (const volatile uint16_t *)(gst->vram_base +
-        (shading_slot * sizeof(vdp1_gouraud_table_t)));
+    return (const volatile uint16_t *)address;
 }
 
 static uint32_t

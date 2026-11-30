@@ -5,9 +5,9 @@
  *                  VDP2 register shadow, and writes the rotation parameter and coefficient tables for a view or a
  *                  floor. rotation_plane.h says where everything goes; sdk/tests/rotation/rotation_rules.py works the
  *                  same out apart.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      24-11-2026
- *    Modified:     24-11-2026
+ *    Modified:     29-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2); each names its page, table or figure. The registers
@@ -41,9 +41,16 @@ static const uint16_t _PALETTE_SIZE[PLANE_BANKS_COLOURS_COUNT] = { 16, 256, 2048
 #define _BITMAP_H_SHORT		256
 #define _BITMAP_H_TALL		512
 
-// Colour RAM: 2048 entries in mode 1, 1024 in mode 0 (p. 43).
+// Colour RAM (3.4, p. 43): 1024 RGB555 entries in mode 0, 2048 in mode 1, 1024 of 32 bits in mode 2 (RAMCTL CRMD,
+// p. 45); two bytes an entry in modes 0 and 1, four in mode 2 (Figure 3.10, p. 44). As scroll_plane.c's (#309).
 #define _CRAM_ENTRIES_MODE_0	1024
 #define _CRAM_ENTRIES_MODE_1	2048
+#define _CRAM_ENTRIES_MODE_2	1024
+#define _CRAM_MODES		3
+#define _CRAM_MODE_2048		1
+#define _CRAM_MODE_RGB888	2
+#define _CRAM_ENTRY_BYTES	2
+#define _CRAM_ENTRY_BYTES_RGB888	4
 
 // RAMCTL (p. 149): two RDBS bits a bank from bit 0 (A0, A1, B0, B1); 10B the bank holds RBG0's pattern names, 11B
 // its characters or bit map.
@@ -241,7 +248,16 @@ _check(const rotation_plane_t *plane, bool rbg1_on)
 	assert(!plane->bitmap || (plane->screen == ROTATION_SCREEN_RBG0) ||
 	    !"rotation: a bit map on RBG1 (the layer takes it on RBG0 only)");
 	if (_PALETTE_SIZE[plane->colours] != 0) {
-		assert(((plane->palettes != NULL) && (plane->palette_count > 0)) ||
+		const bool rgb888 = (vdp2_cram_mode_get() == _CRAM_MODE_RGB888);
+
+		// #309: as scroll_plane.c's, 2048 colours are mode 1's (3.4, p. 43; Table 4.1's note, p. 53).
+		assert((plane->colours != PLANE_BANKS_COLOURS_2048) || (vdp2_cram_mode_get() == _CRAM_MODE_2048) ||
+		    !"rotation: 2048 colours in colour RAM mode 0 or 2 (1024 colours there, Table 4.1's note)");
+		assert(!rgb888 || ((plane->palettes32 != NULL) && (plane->palettes == NULL)) ||
+		    !"rotation: colour RAM mode 2 takes 32-bit palettes (palettes32, Figure 3.9)");
+		assert(rgb888 || (plane->palettes32 == NULL) ||
+		    !"rotation: 32-bit palettes (palettes32) and colour RAM not in mode 2 (Figure 3.9)");
+		assert((((plane->palettes != NULL) || (plane->palettes32 != NULL)) && (plane->palette_count > 0)) ||
 		    !"rotation: palette colours and no palette");
 		assert(!plane->bitmap || (plane->palette_count == 1) || !"rotation: a bit map takes one palette");
 		assert((plane->colours != PLANE_BANKS_COLOURS_256) || (plane->palette_count <= 8) ||
@@ -543,10 +559,13 @@ rotation_layer_set(rotation_layer_t *layer, const rotation_plane_t *planes, uint
 	}
 
 	// Colour RAM, by screen.
-	const uint32_t entries = (vdp2_cram_mode_get() == 0) ? _CRAM_ENTRIES_MODE_0 : _CRAM_ENTRIES_MODE_1;
+	static const uint16_t cram_entries[_CRAM_MODES] = { _CRAM_ENTRIES_MODE_0, _CRAM_ENTRIES_MODE_1, _CRAM_ENTRIES_MODE_2 };
+	const vdp2_cram_mode_t cram_mode = vdp2_cram_mode_get();
+
+	assert((cram_mode < _CRAM_MODES) || !"rotation: colour RAM mode 3 (3.4 names modes 0 to 2, p. 43)");
+	const uint32_t entries = cram_entries[cram_mode];
 	uint32_t next = config->cram_first;
 
-	assert((vdp2_cram_mode_get() != 2) || !"rotation: colour RAM mode 2 (the palettes are RGB555)");
 	assert(((config->cram_first % PLANE_CRAM_BLOCK) == 0) || !"rotation: cram_first not on a 256-entry boundary");
 	for (uint32_t s = 0; s < ROTATION_SCREENS; s++) {
 		rotation_state_t * const state = &layer->rbg[s];
@@ -562,10 +581,20 @@ rotation_layer_set(rotation_layer_t *layer, const rotation_plane_t *planes, uint
 		    !"rotation: the palettes don't fit in the colour RAM given");
 		state->cram_region = (uint16_t)region;
 
-		volatile uint16_t * const cram = (volatile uint16_t *)VDP2_CRAM_ADDR(region);
+		// A long word an entry in mode 2, a word in modes 0 and 1 (Figure 3.10, p. 44); the registers take the offset
+		// in 256 entries whatever the mode (CRAOFA/CRAOFB, below).
+		if (state->plane->palettes32 != NULL) {
+			volatile uint32_t * const cram = (volatile uint32_t *)(VDP2_CRAM_ADDR(0) + region * _CRAM_ENTRY_BYTES_RGB888);
 
-		for (uint32_t i = 0; i < words; i++) {
-			cram[i] = state->plane->palettes[i];
+			for (uint32_t i = 0; i < words; i++) {
+				cram[i] = state->plane->palettes32[i];
+			}
+		} else {
+			volatile uint16_t * const cram = (volatile uint16_t *)(VDP2_CRAM_ADDR(0) + region * _CRAM_ENTRY_BYTES);
+
+			for (uint32_t i = 0; i < words; i++) {
+				cram[i] = state->plane->palettes[i];
+			}
 		}
 	}
 

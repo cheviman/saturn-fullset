@@ -4,10 +4,11 @@
 #               coefficient tables), colour RAM and the frame (by regions) it leaves against what rotation_rules.py
 #               works out from scenes.h alone. The control: the transposed matrix's disc must fail on parameter A's
 #               B and D and on the frame; #131's, scene 10 without RAXSTRE and scene 11 without RAKLCE, on their
-#               register and the frame.
-# Version:      0.1.0
+#               register and the frame. #309: the frame is also checked at 8 bits a channel (colour RAM mode 2's
+#               colours have 8, Figure 3.9).
+# Version:      0.1.1
 # Created:      24-11-2026
-# Modified:     26-11-2026
+# Modified:     29-11-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -31,7 +32,8 @@ ASSERTION = "Assertion"
 
 def run_scene(args, scene, n, cue, out):
 	out.mkdir(parents=True, exist_ok=True)
-	rows = rotation_rules.frame(scene, n)
+	rows8 = rotation_rules.frame(scene, n)
+	rows = chipcheck.rows_five(rows8)
 	undecided = sum(1 for row in rows for p in row if p is None)
 	print("scene %d: %d of %d dots undecided (tile and block edges)" % (n, undecided, len(rows) * len(rows[0])))
 	(out / "expected.json").write_text(json.dumps({"frames": FRAMES, "png": "expected.png"}))
@@ -49,7 +51,8 @@ def run_scene(args, scene, n, cue, out):
 		print(line)
 		lines.append(line)
 		failed = True
-	return (code == 1 or failed), fail_lines + lines
+	wide_failed, wide_lines = chipcheck.check_frame_8bits(out, rows8)
+	return (code == 1 or failed or wide_failed), fail_lines + lines + wide_lines
 
 
 def main(argv):

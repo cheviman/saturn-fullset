@@ -179,14 +179,29 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/fx/fx.py build/sdk/tests/fx --control wider --expect-fail "columns 200, lines"
    ```
 
+   The gradation test (#308) draws one scene of `tests/gradation/scenes.h` a disc, `gradation_0` to
+   `gradation_2`: three cell screens one over another, as Figure 12.4 of the VDP2 manual (p. 239) has them,
+   their colour calculation on in add mode, and the gradation calculation (`gradation.h`) on the lowest one,
+   off, or on the middle one. `gradation.py` works out each frame from `scenes.h` alone, by pp. 238-239, and
+   compares it dot by dot; the dots whose shading reads a dot off the line or a transparent one, which the
+   manual leaves open, are not compared. The two controls must also differ from scene 0's frame:
+
+   ```
+   py sdk/tests/gradation/gradation.py build/sdk/tests/gradation
+   ```
+
    The scroll planes test (#122) draws one scene of `tests/planes/scenes.h` a disc, `planes_0` to
-   `planes_14`, through the layer's planes (`liblayer2d/scroll_plane.h`): every NBG at every colour count it
+   `planes_19`, through the layer's planes (`liblayer2d/scroll_plane.h`): every NBG at every colour count it
    takes, 8x8 and 16x16 tiles, one- and two-word pattern names, flips, two maps larger than the plane
    scrolled past its edge both ways, bit maps on NBG0 and NBG1, a fractional scroll on NBG0 and NBG1; and
    #125's per-line effects, `planes_7` to `planes_14`: line scroll tables of each field and interval (the
    vertical increment between read lines), a horizontal increment a line, the vertical cell scroll, fixed
    increments up to 1/4 reduction (with the screens Table 5.2 takes off left out), the mosaic at 3 x 5 and 16 x 16,
-   and single- and double-density interlace. `scenes.h` is written by `make_scenes.py`. `planes.py` works out
+   and single- and double-density interlace; and #309's colour RAM mode 2, `planes_16` and `planes_17`: palettes
+   of 32-bit colours, 8 bits a channel, over cells of 16 and 256 colours (one 16-colour plane on palettes 16 and
+   17, so the one-word names' supplement holds palette bits) and bit maps of 256 and 16 colours, with the same
+   two scenes in mode 0 as their control, `planes_18` and `planes_19`. Every frame is also compared at 8 bits a
+   channel. `scenes.h` is written by `make_scenes.py`. `planes.py` works out
    from `scenes.h` alone, by the VDP2 manual's rules (`planes_rules.py`, `layer2d/plane_banks.py` for the cycle
    patterns), the registers, VRAM (with the line scroll and vertical cell scroll tables), colour RAM and the
    frame, exact at whole dots and decided where a fraction can't change a dot, and compares. The palette
@@ -194,7 +209,7 @@ come on top of this (the SDK milestone's issues).
    the assert control gives NBG2 2048 colours, which the layer refuses. #125's: the line control moves one line
    scroll entry a dot, and the script must fail on that row and that table only; the zoom control asks NBG0 a
    reduction past its ZMCTL designation, the screen control NBG2 beside NBG0 reduced at 256 colours, and the
-   layer refuses both:
+   layer refuses both; #309's gives NBG0 2048 colours in mode 2, which 3.4 takes off and the layer refuses:
 
    ```
    py sdk/tests/planes/planes.py build/sdk/tests/planes
@@ -203,13 +218,18 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/planes/planes.py build/sdk/tests/planes --control line
    py sdk/tests/planes/planes.py build/sdk/tests/planes --control zoom_past --expect-fail "plane: a horizontal reduction past"
    py sdk/tests/planes/planes.py build/sdk/tests/planes --control screen_off --expect-fail "NBG2 is taken off the display by NBG0"
+   py sdk/tests/planes/planes.py build/sdk/tests/planes --control cram2_2048 --expect-fail "plane: 2048 colours in colour RAM mode 0 or 2"
    ```
 
    The sprites-over-planes test (#126) draws one scene of `tests/sprite_types/scenes.h` a disc, `sprite_types_0` to
-   `sprite_types_17`: two planes with holes (NBG0 at priority 3, NBG1 at 5) and a sprite at each priority level a
+   `sprite_types_22`: two planes with holes (NBG0 at priority 3, NBG1 at 5) and a sprite at each priority level a
    sprite type holds, with the type, priority numbers and palette of `liblayer2d/sprite_format.h`: types 0 to 7 at
    320 x 224 with a 16-bit frame buffer, 8 to F at 640 x 224 with an 8-bit one, RGB beside palette, colour RAM
-   mode 0, and a normal shadow on each. `sprite_types.py` works out from `scenes.h` alone, by the VDP2 manual's
+   mode 0, and a normal shadow on each. Scenes 18 and 19 add the MSB shadow (#307, ST-058-R2 Figure 14.5, p. 259)
+   on types 2 and 7: sprite shadows, drawn and darkened themselves, and transparent shadows (the word 8000H) with
+   SDCTL's TPSDSL at 1, darkening NBG0, NBG1 and the back screen. Their controls: 20, TPSDSL 0; 21, NBG1's SDCTL
+   bit off (each must differ from scene 18's frame); 22, type 0, whose MSB is a priority bit, drawn whole.
+   `sprite_types.py` works out from `scenes.h` alone, by the VDP2 manual's
    sprite types (`sprite_types_rules.py`; the planes by `planes_rules.py`), SPCTL, the priority registers, CRAOFB,
    SDCTL, each sprite's colour word in its command table, the sprites' palette and the frame dot for dot. The
    controls: one sprite a level higher must fail on its own dots and colour word only; a request no type holds
@@ -240,13 +260,15 @@ come on top of this (the SDK milestone's issues).
    ```
 
    The rotation planes test (#124) draws one scene of `tests/rotation/scenes.h` a disc, `rotation_0` to
-   `rotation_11`, through the layer's rotation planes (`liblayer2d/rotation_plane.h`): RBG0 turned about all three
+   `rotation_14`, through the layer's rotation planes (`liblayer2d/rotation_plane.h`): RBG0 turned about all three
    axes at several angles, scales and centres, parameter A and B, the four screen-over processes, one- and two-word
    names, a floor in perspective from a coefficient a line, floor and sky by the coefficient's MSB, A and B by the
    rotation parameter window, RBG0 over RBG1 and RBG0's bit map; and #131's two, `rotation_10`, where parameter A
    reads Xst again every line (RPRCTL) and the SCU's timer 0 moves it at line 112, and `rotation_11`, a floor whose
-   coefficients carry a line colour a line (KTCTL RAKLCE), added as it is to the plane. `scenes.h` is written by
-   `make_scenes.py`.
+   coefficients carry a line colour a line (KTCTL RAKLCE), added as it is to the plane; and #309's three in colour
+   RAM mode 2, palettes of 32-bit colours: `rotation_12` (RBG0 over RBG1, 16 colours), `rotation_13` (the bit map,
+   256 colours) and `rotation_14` (16x16 tiles of 256 colours), scenes 8, 9 and 1 again, which are their control in
+   mode 1. Every frame is also compared at 8 bits a channel. `scenes.h` is written by `make_scenes.py`.
    `rotation.py` works out from `scenes.h` alone, by the VDP2 manual's rules (`rotation_rules.py`), the registers,
    the tiles, pattern names and palettes, the rotation parameter tables and coefficients within one step of each
    field's last bit, and the frame by regions (inside tiles and bit map blocks, away from their edges by what the
@@ -303,6 +325,50 @@ come on top of this (the SDK milestone's issues).
 
    ```
    py sdk/tests/fix16_vec3.py build/sdk
+   ```
+
+   Its C++ pair (#304), [`tests/fix16_vec3_cxx`](tests/fix16_vec3_cxx): `fix16_vec3_t::start_normalization`
+   and `end_normalization`, the two halves of `fix16_vec3_normalize` around the DIVU's division, on the same 21
+   vectors with other work between the halves. `fix16_vec3_cxx.py` checks each unit vector within one step of the
+   float one, and the vector between the halves as a copy of itself scaled by a power of two, its largest
+   component in [16, 32). The control disc runs libyaul's pair, 1.0 / `length()` in fix16, and must fail the unit
+   check at every length around 181, 1000 and 30000:
+
+   ```
+   py sdk/tests/fix16_vec3_cxx.py build/sdk
+   ```
+
+   gamemath's vec2 test (#302), [`tests/fix16_vec2`](tests/fix16_vec2): `fix16_vec2_normalize`,
+   `fix16_vec2_normalized`, `fix16_vec2_length` and `fix16_vec2_sqr_length` on 23 vectors, from components of one
+   step to +-32768 and lengths around 181, 1000 and 30000, by the same method and checks as the vec3 test, plus the
+   squared length within one step where it fits fix16 (a length under 181). libyaul's vec2 code is the control,
+   which fails 22 of the 23, all but the zero vector:
+
+   ```
+   py sdk/tests/fix16_vec2.py build/sdk
+   ```
+
+   gamemath's cross magnitude test (#303), [`tests/fix16_cross`](tests/fix16_cross): `fix16_vec3_cross_mag`,
+   the cross product's squared magnitude, on 32 pairs of vectors: results under 32768.0, some from products far
+   past fix16 and some from nearly parallel vectors, the edge of fix16, and past it up to components of +-32768,
+   printed through `--sci-out`. `fix16_cross.py` checks each result within half a step of the exact squared
+   magnitude, worked out in integers, and a result past fix16's largest as that largest. libyaul's code, the
+   control, fails 19 of the 32:
+
+   ```
+   py sdk/tests/fix16_cross.py build/sdk
+   ```
+
+   gamemath's square root test (#301), [`tests/fix16_sqrt`](tests/fix16_sqrt): `fix16_sqrt` of 22 named values
+   (0, one to three steps, around 2^30 raw where libyaul's loop began to lose the remainder's top bit, 30000.0,
+   181.0 squared and the step under it, 0x7FFFFFFF, and three negative values, read as unsigned) and of 64 values
+   swept from 0 to 2^31, printed through `--sci-out`. `fix16_sqrt.py` checks each root against the exact floor,
+   Python's `math.isqrt(value << 16)`, and prints the FRT ticks a pass over the 86 roots takes. Its control is the
+   sdk before #301: a reference configured from that commit's `sdk/` builds the same disc with libyaul's loop, which
+   fails 33 of the 86:
+
+   ```
+   py sdk/tests/fix16_sqrt.py build/sdk
    ```
 
    libmic3d's test (#109) draws `tests/mic3d/scene.h` with libmic3d: six meshes (untextured, textured,
@@ -426,6 +492,29 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_turn0.cue --turn-case 0 --control gouraud_unturned --out build/sdk/tests/mic3d/gouraud_unturned
    ```
 
+   The command discs (#312), `mic3d_cmdt0` to `mic3d_cmdt4`, draw the scene at the turn discs' frame and then
+   insert with `render_cmdt_insert` a command table of the program's own: a Gouraud polygon with the turn face's
+   table (red, green, blue, white), its corners on the screen as its row of `scene_cmdt_cases` gives them: corner
+   A past the screen's side, past the top, past both, where `render_cmdt_insert` turns it as it turns a face, and
+   the two controls, every corner on the screen and only corner D off it, where it turns nothing. A turned
+   Gouraud command takes a table of light_gst_set's pool with the program's entries turned, as a turned face
+   does. `--cmdt-case` checks what `--turn-case` checks, the corners' regions in the frame and the table the
+   command's CMDGRDA points at, and besides: the command's whole table, byte for byte the program's but for what
+   libmic3d sets (jump mode and link, the pre-clipping bit, the flips, the corners' order and, turned, CMDGRDA),
+   and the program's own Gouraud table, as the program put it. Without #312's fix the three turned discs must
+   fail (each colour at another corner, and CMDGRDA the program's table) and the controls pass; with it all five
+   pass, the controls' VDP1 VRAM and frame byte for byte what they were without it, and `--control
+   gouraud_unturned` must fail naming the table:
+
+   ```
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_cmdt0.cue --cmdt-case 0
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_cmdt1.cue --cmdt-case 1
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_cmdt2.cue --cmdt-case 2
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_cmdt3.cue --cmdt-case 3
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_cmdt4.cue --cmdt-case 4
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_cmdt0.cue --cmdt-case 0 --control gouraud_unturned --out build/sdk/tests/mic3d/cmdt_gouraud_unturned
+   ```
+
    `near_texture.py` measures, with no disc, what a cut textured face can draw, since the VDP1 takes no
    texture coordinates: the choice it backs is in `docs/decisions.md`.
 
@@ -464,7 +553,10 @@ come on top of this (the SDK milestone's issues).
    it gives both discs' console hashes, built at be84574 (before libmic3d's #136, #137 and #142 changed the
    lists), which `--console` checks; its times for that `mic3d_dual` are 16,021 us alone, 13,360 us split and
    3,482 us the slave, 5% to 6% short of the console's (19% before #116, 10% before #227's cached access's cost;
-   stores one or two instructions apart are #325's):
+   stores one or two instructions apart are #325's). After #136, #137 and #142 (29-11-2026) the native and the
+   console both give 7AE2063A and 4B9F85C8, equal in 32 of 32, 18,246 us alone against 16,006 us split with the
+   slave at 4,534 us on the console (1.13); the native charges the slave's fetches from the bus since #323, and
+   the split master's remaining step is #328:
 
    ```
    py sdk/tests/mic3d/split.py build/sdk
@@ -624,7 +716,8 @@ Since #48 a program's own specs and script need what Janus's give a program (#18
   gives them:
   `-Wl,--defsym=___master_stack=0x06004000 -Wl,--defsym=___master_stack_end=0x06001E00
   -Wl,--defsym=___slave_stack=0x06001E00 -Wl,--defsym=___slave_stack_end=0x06000E00`. Without the two ends
-  the link fails, ld naming them from `cpu_ubc.c`.
+  the link fails, ld naming them from `cpu_ubc.c`. A program with no stack of its own, which runs on the stacks
+  of the program that loads it (libyaul-gdbstub), gives that program's four (#321).
 
 `tests/examples.py` ports libyaul-examples' netlink-template and overlay this way.
 [`tests/cxx_runtime.py`](tests/cxx_runtime.py) links its C++ program with a script of its own too, `janus.x`'s
@@ -634,12 +727,17 @@ after `main returns` (#206).
 The check, [`tests/program_specs.py`](tests/program_specs.py), reads each map against its script, the
 thread-local blocks of a script of the program's own inside its `.bss`, and links a control without the two
 INCLUDEs, which must fail naming those symbols; with `--gdbstub` it also builds libyaul-gdbstub to its
-`gdbstub.bin`:
+`gdbstub.bin`, with the stacks of its host, libyaul-examples' gdb (#321):
 
 ```cmake
 saturn_add_program(gdbstub SOURCES gdbstub.c sh2.c helpers.c exceptions.sx
 	SPECS gdbstub.specs LINKER_SCRIPT gdbstub.x)
+target_link_options(gdbstub PRIVATE -Wl,--defsym=___master_stack=0x06004000 -Wl,--defsym=___slave_stack=0x06001e00
+	-Wl,--defsym=___master_stack_end=0x06001e00 -Wl,--defsym=___slave_stack_end=0x06000e00)
 ```
+
+It does not link yet: the stub's own specs and script lack picolibc and the thread-local fragments above, and
+linked with them it outgrows the 8 KB of its `gdbstub.x` (#91 decides its port).
 
 A project can also keep this repository as a submodule and add `sdk/` to its own build, with no install.
 It configures with the repository's toolchain file and `SATURN_HOST_TOOLS`, as the repository's own build
@@ -920,6 +1018,16 @@ py sdk/tests/cc_ratio/cc_ratio.py build/sdk/tests/cc_ratio/cc_ratio.cue
 py sdk/tests/cc_ratio/cc_ratio.py build/sdk/tests/cc_ratio/cc_ratio_control.cue --control
 ```
 
+The pattern names are in VRAM-A0 and A1 only. The VDP2 reads them from two banks at most, one of A0 and B0 and one
+of A1 and B1 (ST-058-R2 p. 33, Figure 3.3); version 0.1 used all four, and the console lost NBG0's and NBG1's.
+`cc_ratio_swapped` breaks that rule on purpose, with NBG0 and NBG1 in VRAM-B and NBG2 and NBG3 in VRAM-A, to see on
+the console which screens lose their pattern names. It is no measurement of the ratio. On the native, which doesn't
+have the rule, it passes the same check as `cc_ratio`:
+
+```
+py sdk/tests/cc_ratio/cc_ratio.py build/sdk/tests/cc_ratio/cc_ratio_swapped.cue
+```
+
 ### Each SH-2's cache, and what the other CPU writes
 
 An SH-2's cache doesn't see what the other CPU writes (SH7604 hardware manual p.219), so a CPU that reads what the
@@ -1054,7 +1162,7 @@ python3 sdk/tests/frt_perf.py build/sdk --control slot
 Janus's C library is picolibc's (#48): `<stdio.h>`, `<string.h>`, `<stdlib.h>`, `<math.h>` and the rest are
 the standard ones, and libjanus adds what picolibc leaves to the system: the malloc family over TLSF, `_exit`,
 `__assert_func` (a failed assert's message on the screen) and `stdin`, `stdout` and `stderr` (below).
-`memalign` is in `<malloc.h>`, as in picolibc. picolibc keeps `errno` and the rest of its state
+`memalign` is in `<malloc.h>` and `aligned_alloc` in `<stdlib.h>` (below). picolibc keeps `errno` and the rest of its state
 thread-local, through GBR, and each CPU has a block of its own, filled from the program's `.tdata` and `.tbss`
 before anything else runs on it (`janus.x`, `__sys_init`, `_slave_init`). The check,
 [`tests/tls`](tests/tls): the master and the slave read and write a `__thread` variable of each section and
@@ -1065,6 +1173,21 @@ fail.
 ```
 python3 sdk/tests/tls.py build/sdk
 python3 sdk/tests/tls.py build/sdk --control shared
+```
+
+`<malloc.h>` is Janus's own (#334): `memalign`, and `malloc`, `calloc`, `realloc` and `free` through `<stdlib.h>`.
+picolibc's, which the toolchain also installs, declares nine more (`mallinfo`, `malloc_usable_size` and the rest)
+that no Janus link defines; Janus's leaves them out, so a call to one fails at the compile, not at the link.
+`aligned_alloc` (C11) is picolibc's `<stdlib.h>`'s, defined over `memalign`: an alignment that isn't a power of two
+gives NULL, and the size needn't be a multiple of it (DR 460, which C17 took in). The check,
+[`tests/memalign`](tests/memalign): a program built with `-Werror` that declares neither function makes 14 calls,
+writes a pattern into the 10 blocks it gets and reads it back; `memalign.py` checks each address against its alignment, high work
+RAM and the other blocks, and that the alignments that aren't powers of two, and 2^30, give NULL. `--control shift`
+moves every block 4 bytes past its alignment: the 8 alignment checks above 4 must fail and the rest pass.
+
+```
+python3 sdk/tests/memalign.py build/sdk
+python3 sdk/tests/memalign.py build/sdk --control shift
 ```
 
 `printf`, `puts`, `fprintf(stderr, ...)` and the rest go out through the serial port (SCI) of the CPU that
@@ -1182,6 +1305,32 @@ the full names one), and that folder without `--full-names` must be refused, as 
 python3 sdk/tests/long_names.py build/sdk
 ```
 
+A file can go on the disc compressed (#34): `saturn_add_disc(... COMPRESSED <file>...)` packs each with
+`satpack file` (`tools/pack`) and puts it in the disc's root under its own name, as `FILES` does, and the program
+loads it with one call, `fs_load(path, destination, destination_size, &size)` (libbcl's `fs_load.h`; a disc with
+`COMPRESSED` files links libbcl by itself). It finds the file with `cdfs_path_find`, reads it whole with
+`cd_block_sectors_read` (the CD block initialized first, `cd_block_init()`) into a buffer of `malloc`'s, checks it
+and unpacks it into the destination, writing nothing past `destination_size`; `fs_load_size(path, &size)` reads
+only the header, so a program can allocate the destination first. The format is LZSA2, provisionally (the
+console's run decides, `docs/decisions.md`), and it is named in one line, `FS_PACK_FORMAT` in libbcl's
+`fs_pack.h`, which satpack and `fs_load` both follow. A packed file is a 16-byte header (`fs_pack.h`: "SPK", the
+version, the format, the stream's CRC-8, the size unpacked and the stream's size) and the stream. Every status has
+a name (`fs_load_status_name`): `FS_LOAD_NOT_FOUND`, `FS_LOAD_READ_FAILED`, `FS_LOAD_NO_MEMORY`,
+`FS_LOAD_NOT_PACKED` (a file without the header: `fs_load` loads only packed files, so a damaged header can't pass
+for the data), `FS_LOAD_OTHER_FORMAT` (packed by a build with another format), `FS_LOAD_SIZE_MISMATCH` (the file's
+size against its header's, or the bytes unpacked against the header's), `FS_LOAD_BROKEN` (the stream's CRC, or the
+decoder refused it) and `FS_LOAD_DESTINATION_TOO_SMALL`. Into VRAM an LZ decoder is 3.8 to 6 times slower than into
+work RAM: load there and copy. The check, [`tests/fs_load`](tests/fs_load): a disc built with every file of
+#34's corpus (`tests/compress`'s) as `COMPRESSED`, whose program loads each with `fs_load` and compares it with the
+same file as it is on the disc, byte for byte and by its CRC, with 64 guard bytes after it, and asks
+`fs_load_size`; the controls are a file whose header says one byte more and one a byte longer than its header says
+(`FS_LOAD_SIZE_MISMATCH`), one byte of the stream inverted (`FS_LOAD_BROKEN`), a destination one byte short, a file
+not packed and a path the disc doesn't have, each of which must give its named status:
+
+```
+python3 sdk/tests/fs_load.py build/sdk
+```
+
 ### Memory zones
 
 The console has several memories, and each has its own allocator (#39), so a program asks for memory in the zone it
@@ -1216,6 +1365,45 @@ other six pass.
 ```
 python3 sdk/tests/lwram.py build/sdk
 python3 sdk/tests/lwram.py build/sdk --control malloc
+```
+
+### Saving
+
+`<save.h>` (in `janus.h`, #35) is the save API over the BIOS's backup library (`bup.h`): `save_init` once, with
+its 24 KB work area wherever the program likes (low work RAM fits it); `save_connected` and `save_partitions` say
+which devices are there (the console's memory, a backup cartridge); `save_space` gives the free space in bytes and
+blocks and `save_fits` how many files of a size would fit; `save_list` and `save_find` list them;
+`save_write` (name, comment, language, data; the date is the SMPC's clock at the write), `save_read`,
+`save_verify` and `save_delete` work on one; `save_status_string` says a status in words. It never formats on its
+own: an unformatted device is `SAVE_UNFORMATTED`, and `save_format` is a separate call, made after asking the
+player. Names (1 to 11 bytes) and comments (up to 10) are checked before the BIOS sees them: in libjanus's default
+build a bad one stops at a named assert, and without its asserts (`LIBJANUS_DEBUG_RELEASE=0`) it is
+`SAVE_BAD_NAME` or `SAVE_BAD_COMMENT`. Any byte from 0x01 to 0xFF goes, which is what the BIOS takes: `save.c` has
+the measurement.
+
+The check, [`tests/save`](tests/save): run 1 starts with memories nobody formatted, has the BIOS format them
+because the pad says a player agreed, writes three files of known bytes on the console's memory and on a 4 Mbit
+and a 32 Mbit cartridge (one of them filling the free space to the last block; on the 32 Mbit cartridge, whose
+free space is more than the console's RAM holds, pad files of 768 KB come first), checks that one block more is
+refused as no space and leaves the listing as it was and one block less passes, verifies, reads and deletes one.
+[`tests/save_image.py`](tests/save_image.py) then reads the images without the BIOS, after the community's
+description of the format, and every name, comment, date, size and byte must be what was written. One byte of a
+file is flipped in the images, and run 2, from them, must find it with verify and read while the other file
+passes; C held on what run 2 left deletes the test's own files and run 1 passes again. The controls: memories
+nobody formatted and no player's yes are reported unformatted and left untouched, an empty slot is no device, and
+the name one character too long is refused with and without asserts.
+
+On a console the memories hold the player's saves, so filling them takes X held while the disc's menu is up (about
+5 seconds); without it a run writes two small files, deletes the first and leaves `SAVE_B`. It neither writes over
+nor deletes another program's file: C deletes only files whose name and comment are both the test's, which the test
+checks with a `SAVE_B` that has another comment. The screen says in fixed rows what runs now and "SAVE TEST DONE" at
+the end, checked with more lines than it shows. **Do not hold X on a SAROO**: its own library, not the BIOS's,
+answers there, and files as large as the pad files were on 29-11-2026 can damage its cartridge memory
+(`docs/decisions.md`). With X the program asks first whether the library counts with a file's size and doesn't fill
+the memory if it doesn't; that refusal has not been run on a SAROO.
+
+```
+python3 sdk/tests/save.py build/sdk
 ```
 
 ### The stacks and their guard
@@ -1456,7 +1644,14 @@ to the byte and one byte more, a bank kept whole). For every plan, the bytes pas
 which the layer's check and the script must pass, and then one byte more, which both must refuse. A bit map
 starts at its bank's start (Table 4.11, p. 97), so the plan puts one a bank, with other data after it (#214);
 for every plan with two bit maps that would fit in one bank by bytes, the second moved into the first's bank
-must be refused by both. It needs
+must be refused by both. Pattern names are read from two banks at most, one of A0 and B0 and one of A1 and B1
+(p. 33, Figure 3.3; #341): the plan chooses banks that keep this, and a set with fixed banks that don't, or
+that fits only without it, is refused, naming the first screen whose reads have no bank left
+(`PLANE_BANKS_LACK_READS`). 55 sets made for it, with fixed banks (`cc_ratio` 0.1's, which the console drew
+wrong, 0.2.0's, and every two banks) and with free ones, each carry the answer the page gives, which the layer
+and the script's search must both give. And for every plan with room for it, one screen's pattern names moved
+to the bank another screen's shut out must be refused by the layer, and by the script for that rule alone, so
+without the rule the test fails. It needs
 Python 3; `LIBLAYER2D` points it at another copy of the layer:
 
 ```

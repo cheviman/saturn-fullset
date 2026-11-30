@@ -18,6 +18,7 @@ the same on Windows, Linux and macOS, and the build of a game needs no shell.
 | `janus new <folder> [--title <text>]` | a project from the installed template, with the presets that point at this Janus | |
 | `janus add <library> [<project folder>]` | one of Janus's optional libraries into the project's `saturn_add_disc(... LIBRARIES ...)` | |
 | `satsym build <program.elf> <table> [--root <dir>]` | the symbol table a program carries for its crash screen (#25): its functions, their source lines and how to unwind them, from the ELF's symbols and DWARF; `verify` checks a table against its ELF and `lookup` reads one the way the console does | |
+| `satpack rle\|lz77\|huffman\|prs\|lz4\|lzsa2 <in> <out>`, `satpack file <in> <out>` | a file compressed for the disc in one of the formats #34 measures, the stream alone (no header); `file` writes the packed file `fs_load()` reads, the stream in the one format `sdk/janus/libbcl/fs_pack.h` names behind its 16-byte header, as `saturn_add_disc`'s `COMPRESSED` runs it; every stream is decoded back with libbcl's decoder, the one the SH-2 runs, compiled here as it is, and one that doesn't give the input back, or writes past it, is refused (`pack/satpack.c`) | libbcl's `sdk/janus/tools/bcl` programs, which only make built (moved to `pack/bcl`); LZ4 1.10.0's HC compressor (BSD-2-Clause, `third_party/lz4`), LZSA 1.4.1's compressor (zlib, its match finder CC0, libdivsufsort MIT, `third_party/lzsa`) |
 
 `SOURCE_DATE_EPOCH` fixes the image's dates, so two builds of the same game give the same image.
 

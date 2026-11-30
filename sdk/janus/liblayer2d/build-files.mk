@@ -8,6 +8,7 @@ LIB_SRCS:= \
 	fade.c \
 	window.c \
 	back_lines.c \
+	gradation.c \
 	plane_banks.c \
 	pattern_name.c \
 	scroll_plane.c \
@@ -22,6 +23,7 @@ INSTALL_HEADER_FILES:= \
 	./:fade.h:./layer2d/ \
 	./:window.h:./layer2d/ \
 	./:back_lines.h:./layer2d/ \
+	./:gradation.h:./layer2d/ \
 	./:plane_banks.h:./layer2d/ \
 	./:pattern_name.h:./layer2d/ \
 	./:scroll_plane.h:./layer2d/ \

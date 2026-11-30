@@ -7,9 +7,11 @@
 #               planes_control_assert gives NBG2 2048 colours, which the layer must refuse with an assert. #125's:
 #               planes_control_line moves one line scroll entry a dot (the run must fail on that row only),
 #               planes_control_zoom_past and planes_control_screen_off ask a reduction the layer must refuse.
-# Version:      0.1.0
+#               #309's: planes_control_cram2_2048 gives NBG0 2048 colours in colour RAM mode 2, which the layer
+#               must refuse.
+# Version:      0.1.1
 # Created:      23-11-2026
-# Modified:     26-11-2026
+# Modified:     29-11-2026
 # Author:       Sebastian Toyos
 
 # scenes.h's SCENE_COUNT, read here so a scene added there gets its disc.
@@ -26,7 +28,7 @@ foreach(_scene RANGE ${_planes_last})
 	target_compile_definitions(planes_${_scene} PRIVATE PLANES_SCENE=${_scene})
 endforeach()
 
-foreach(_control IN ITEMS "palette=1" "assert=2" "line=3" "zoom_past=4" "screen_off=5")
+foreach(_control IN ITEMS "palette=1" "assert=2" "line=3" "zoom_past=4" "screen_off=5" "cram2_2048=6")
 	string(REPLACE "=" ";" _pair "${_control}")
 	list(GET _pair 0 _control_name)
 	list(GET _pair 1 _control_value)

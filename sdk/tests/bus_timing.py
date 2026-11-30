@@ -4,9 +4,9 @@ Name:         bus_timing.py
 Description:  Builds sdk/tests/bus_timing and runs its disc on the native emulator (issue #117): the disc measures
               what each access to each area costs, and this script checks every case's cycles an access against the
               console's figures.
-Version:      0.2.2
+Version:      0.2.3
 Created:      27-11-2026
-Modified:     29-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #117): the reference is the console. The figures are the photos of the disc's pages
@@ -105,6 +105,9 @@ CONSOLE = {
 	"dual S_HWRAM_RL": 1151, "dual M_HWRAM_RL_S_HWRAM_RL": 1661, "dual S_HWRAM_RL_M_HWRAM_RL": 1731,
 	"dual M_HWRAM_WL_S_HWRAM_WL": 889, "dual M_HWRAM_RL_S_LWRAM_RL": 2378, "dual M_HWRAM_RL_S_VDP2_RL": 4453,
 	"dual M_HWRAM_RL_S_NOPS": 830,
+	# bus_timing 0.2.0 (#323), the same console, 29-11-2026: pages 2 and 3.
+	"NOPS_CT": 638, "PURGE_WL": 150, "PURGE_WL_CT": 689,
+	"dual S_NOPS_CT": 1105, "dual M_HWRAM_RL_S_NOPS_CT": 1426, "dual S_NOPS_CT_M_HWRAM_RL": 1821,
 }
 
 # What the native doesn't model yet, each with why and where it is pending: printed as "known" with its error, not
@@ -113,6 +116,8 @@ KNOWN = {
 	"dual M_HWRAM_WL_S_HWRAM_WL": "both writing: the write buffers' interplay is not in the shared-bus model (#230)",
 	"dual M_HWRAM_RL_S_VDP2_RL": "against a B-bus access the model holds the SH-2 bus for all of it, the console "
 		"less (#230)",
+	"dual M_HWRAM_RL_S_NOPS_CT": "against the slave's fetches from the cache-through partition the master loses "
+		"more than the model's share of their bus time, 6% (#230); mic3d_dual's split master doesn't move with it (#323)",
 }
 
 # The console's BSC (the same pages), and what the native shows otherwise: KNOWN_BSC.
