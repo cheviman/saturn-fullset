@@ -3637,6 +3637,126 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `SetKeyboardFocusHere` is cancelled when the row that still has it is drawn after the request. `app_settings_page`
   checks the ten sections, in both directions; each rule taken out fails it.
 
+- **The disc's compressed files are LZSA2, provisionally: the console's run decides** (29-11-2026, #34). Seven
+  ways of putting a file on the disc were measured on the native emulator with `sdk/tests/compress.py`: the file as
+  it is (`copy`, memcpy), libbcl's four decoders as they were (RLE, LZ77 and Huffman by Marcus Geelnard, zlib
+  licence; PRS by fuzziqer, no licence written, only his word that it may be used with credit), LZ4 1.10.0's block
+  format (BSD-2-Clause, its HC compressor at level 12) and LZSA 1.4.1's LZSA2 (zlib; its compressor's match finder
+  CC0 and libdivsufsort MIT, host side only). The host tool is `satpack <format> <in> <out>` (`tools/pack`), which
+  decodes every stream with the decoder the SH-2 runs before it writes it.
+  - **The corpus** is what the SDK's tools write, from the samples' sources: satasset's sprite4, sprite8 and
+    sprite16, tile4 and tile8 with their maps, two PCM files, a mesh and its texture, and `hello`'s A.BIN (12
+    files, 195,945 bytes). PCM8 (a generated tone) and MTEX (a flat texture) are synthetic and compress as no game
+    file does; the samples' pictures are small (32 to 4,096 bytes), so A.BIN (88,248) weighs most in the sums.
+  - **The method**: each file's stream is read from the disc with cdfs (`cd_block_sectors_read`) and unpacked to
+    high work RAM, VDP1 VRAM and VDP2 VRAM, 7 reps, the candidates' order rotated each rep so each takes every
+    position; master SH-2 alone, cache on and purged before each unpack, interrupts masked, the display off; times
+    by the FRT (#114). Every read and every output is checked against the file's CRC (Janus's `crc`, CRC-8), the
+    first rep's output byte for byte too (a CRC-8 misses one damage in 256), and 64 guard bytes after each output.
+  - **Emulator** (native, Windows, BIOS 1.01a (U)): every output of the 84 is the file, no read failed its CRC, no
+    guard was touched. The whole corpus, each file's median summed (cycles per byte of the file; load = the read
+    plus the unpack to high work RAM):
+
+    | candidate | bytes | of the file | HWRAM c/B | VDP1 c/B | VDP2 c/B | read ms | load ms | console |
+    |---|---|---|---|---|---|---|---|---|
+    | copy | 195,945 | 100.0% | 2.04 | 3.71 | 2.18 | 750.9 | 750.9 | `//?` |
+    | RLE | 148,078 | 75.6% | 12.85 | 13.56 | 12.97 | 608.0 | 701.7 | `//?` |
+    | LZ77 | 35,452 | 18.1% | 8.83 | 53.35 | 43.91 | 253.5 | 317.9 | `//?` |
+    | Huffman | 131,255 | 67.0% | 237.57 | 237.56 | 237.57 | 550.1 | 2,282.3 | `//?` |
+    | PRS | 35,948 | 18.3% | 9.66 | 55.50 | 45.84 | 243.2 | 313.7 | `//?` |
+    | LZ4 | 34,040 | 17.4% | 12.27 | 64.33 | 53.09 | 246.1 | 335.6 | `//?` |
+    | **LZSA2** | 29,591 | 15.1% | 12.35 | 46.43 | 39.31 | 213.8 | 303.9 | `//?` |
+
+    A.BIN alone: copy 295.7 ms, LZSA2 27,826 bytes (31.5%) loaded in 162.0 ms, PRS 155.9, LZ77 157.1, LZ4 163.8.
+    A.BIN as it is reads at 298,400 bytes a second, 97% of the 2x drive's 150 sectors a second (307,200). The
+    per-file table
+    (84 rows, each with its spread and how many of the 7 reps the candidate's load beat the copy's) is what
+    `compress.py` prints and writes to `table.md`.
+  - **Reps and spread** (the slowest rep less the fastest, over the median): 7 reps; of the 252 unpack figures (12
+    files, 7 candidates, 3 destinations) 231 spread 1% or less and 241 under 5%; the 11 others are a single slow
+    rep, on files of 140 bytes or
+    less but one (PCM16's copy to VDP1, 12.8%); why one rep is slow there is not known (`//?`, interrupts are
+    masked). The reads spread more on small files (up to 74%): a read waits for its sector to come round.
+  - **Why LZSA2**: the smallest corpus (15.1%, LZ4 17.4%, LZ77 18.1%, PRS 18.3%), the shortest load in all
+    (303.9 ms, 2.5 times faster than the copy), the fastest of the four LZ decoders into VRAM, and a decoder bounded
+    by the output's size that refuses a damaged stream. LZ77 and PRS unpack faster to high work RAM (8.8 and 9.7
+    c/B against 12.4), but their decoders have no bound: a damaged stream writes past the output (#34's flipped
+    byte isn't run on them for that reason), and PRS has no written licence for an MIT SDK. LZ4 is bounded but
+    bigger and slower everywhere but high work RAM. RLE beats the copy's load on three files (TIL8, MESH, A.BIN)
+    and by little; Huffman (237 c/B) loads slower than the copy on every file.
+    **The console decides**: if its run puts another first in load time, or turns the VRAM figures over, the
+    choice moves with it.
+  - **Into VRAM an LZ decoder is 3.8 to 6 times slower than into high work RAM**: its back references read what it
+    wrote, and a VRAM read costs 40 to 46 cycles (#117). So an LZ file meant for VRAM is better unpacked to high
+    work RAM and copied (by the CPU or the SCU's DMA), which this test did not measure.
+  - **The controls**: the flipped byte (file 0's middle byte of the stream) is caught by both bounded decoders (LZ4:
+    its output fails the CRC; LZSA2: the stream refused). **The memcpy control fails on the emulator**:
+    newlib's longword loop (`L_al4both_loop`, the linked code checked) measures 6.12 cycles an iteration to high
+    work RAM, 12.21 to VDP1 VRAM and 6.21 to VDP2 VRAM, against a prediction of 6.48, 11.70 and 6.57 from #117's
+    console figures (5.6%, 4.3% and 5.5% off; the test asks 1%). The prediction assumes a store holds the CPU for
+    its whole spaced time, which is #325's open question (stores close together keep the bus's pace on the
+    console, and the native's write model doesn't): so which is wrong, the native or the prediction, the console's
+    run of the same disc tells. The control is kept as it is, failing, until then.
+  - **Bugs found on the way**: libbcl's PRS compressor read past its input in its last two bytes and, when what lay
+    there matched, wrote a copy past the file's end, which the decoder then wrote past the output (satpack's guard
+    caught it on SPR16); its search now checks the bounds before it compares. LZSA's `lzsa_decompress_inmem` bounds
+    a block by what is left of the output plus the window, so a damaged block could write the window's size past
+    the output; Janus's `bcl_lzsa2_decompress` bounds it by what is left. libbcl's PRS decoder kept a pointer in a
+    `uint32_t`, which the host's 64 bits cut.
+    satpack's output buffer is zeroed: libbcl's Huffman writes only the bits it uses, and its last byte kept what
+    the buffer held (MAP8's stream ended 0x1D on Linux, 0x01 on Windows).
+  - **Linux** (WSL, gcc, its own build of the tools, the native and the SDK): the same checks, the same tables and
+    the record word for word the Windows one; the 84 corpus files, `corpus.h` and the disc's program byte for byte
+    the same; the two ISOs differ only in their dates (sectors 16 and 20 to 22: the run doesn't set
+    `SOURCE_DATE_EPOCH`). macOS not run.
+  - **The console's disc** is on the SAROO's SD, `K-34 compress a978da75` (the ISO's SHA-256 starts a978da75); it
+    shows the controls and each file's figures in pages, and leaves the same record in VDP2 VRAM.
+  - Not measured: the console (the column above); macOS; the SAROO's reads of several sectors at once (each read's
+    CRC will show it); the slave SH-2 or the SCU's DMA beside the unpack; LZSA2 and LZ4 with other settings (LZSA's
+    favour-speed flag, LZ4's levels); files over 88 KB; ZX0 (LZSA2 was taken for the "LZSA2 or ZX0" slot).
+- **A `COMPRESSED` file on the disc is a 16-byte header and the stream, and `fs_load` loads only those** (29-11-2026,
+  #34's API). `saturn_add_disc(... COMPRESSED <file>...)` runs `satpack file`, which writes libbcl's `fs_pack.h`
+  header and then the stream as `satpack lzsa2` writes it alone; `fs_load(path, destination, destination_size,
+  &size)` (libbcl's `fs_load.h`) reads the file whole with cdfs and unpacks it.
+  - **The header**, big-endian: "SPK" (bytes 0-2), the version 1 (3), the format (4: 1 LZSA2, 2 LZ4), the stream's
+    CRC-8 (5), two zero bytes (6-7), the size unpacked (8-11), the stream's size (12-15). The format is named in one
+    place, `FS_PACK_FORMAT` in `fs_pack.h`: satpack packs in it and `fs_load` compiles in its decoder, so the
+    console's verdict is that line. Only formats whose decoder takes the output's size can be named (LZSA2, LZ4):
+    libbcl's RLE, LZ77, Huffman and PRS take none, and a damaged stream would write past the destination.
+  - **Why a header and not a table from the build**: an LZSA2 stream doesn't say how many bytes it gives, and
+    `fs_load` must know it before writing one, to refuse a destination too small; a file that says it by itself
+    needs nothing linked into the program, so the data's build and the program's don't tie each other. Its cost:
+    16 bytes, a sector more only when the stream ends within 16 bytes of a sector's end.
+  - **Why the stream's CRC**: the LZSA2 decoder refuses a stream whose frames don't add up, not one whose literals
+    changed (a literal is copied as it is, so a changed one gives another byte and no error). Janus's CRC-8 (polynomial 0x07)
+    is of degree 8, so it sees every damage within 8 consecutive bits: every byte of the stream changed alone. It is
+    taken over the stream, the smaller side, before unpacking; the output isn't checked again (satpack decoded it
+    on the host with the same decoder before writing).
+  - **Why only packed files**: a file without the header is refused (`FS_LOAD_NOT_PACKED`), not copied, so a header
+    damaged in its magic can't make `fs_load` load the header and the stream as the data, and say it went well.
+  - The statuses: `FS_LOAD_NOT_FOUND`, `FS_LOAD_READ_FAILED`, `FS_LOAD_NO_MEMORY` (the stream's buffer is
+    `malloc`'s, freed before the return), `FS_LOAD_NOT_PACKED`, `FS_LOAD_OTHER_FORMAT`, `FS_LOAD_SIZE_MISMATCH` (the
+    file's size against the header's stream size, or the bytes unpacked against its size unpacked),
+    `FS_LOAD_BROKEN` (the CRC, or the decoder refused) and `FS_LOAD_DESTINATION_TOO_SMALL`.
+  - **The check** (`sdk/tests/fs_load.py`, native emulator, BIOS 1.01a (U)): a disc built from scratch with the 12
+    files of the measuring half's corpus as `COMPRESSED` (195,945 bytes, 29,783 packed with their headers, 15.2%);
+    every file loads with `fs_load` into a destination of its size exactly, equal to the same file as it is on the
+    disc byte for byte and to corpus.h's CRC, the 64 guard bytes after it untouched, and `fs_load_size` gives its
+    size. The controls each give their named status: the header's size one byte more and the file one byte longer
+    `FS_LOAD_SIZE_MISMATCH`, the stream's middle byte inverted `FS_LOAD_BROKEN`, a destination one byte short
+    `FS_LOAD_DESTINATION_TOO_SMALL`, a file not packed `FS_LOAD_NOT_PACKED`, a path the disc lacks
+    `FS_LOAD_NOT_FOUND`. **Linux** (WSL, gcc, its own tools, native and SDK): the same result, and the 12 packed
+    files, the three control files and the disc's A.BIN byte for byte the Windows ones.
+  - Two files gain nothing packed, with the header: MAP8 comes out bigger (32 to 42 bytes) and TIL4 the same (96 to
+    96). Both read in one sector either way, so the build packs what it is given and doesn't choose.
+  - **The console** (US Model 2, SAROO firmware 0.9, 29-11-2026, the disc `L-34 fs_load 3f135eed`, the ISO built by
+    the check above; read from a photo of its screen): `files 12 failures 0`, every control's status the
+    emulator's, and every file `FS_LOAD_OK` with no failed check. The photo is skewed and A.BIN's bits (`00`)
+    can't be read in it for certain; the failure count, which counts any file with a bit set, is clear, and 0.
+  - Not run: macOS; `FS_LOAD_READ_FAILED`, `FS_LOAD_NO_MEMORY` and `FS_LOAD_OTHER_FORMAT`, which no control
+    reaches. A real drive (#324): the SAROO reads about 7 times faster than a 2x drive, so the console's run says
+    `fs_load` is right there, not what a load costs.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

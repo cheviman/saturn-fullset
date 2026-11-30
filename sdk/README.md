@@ -1305,6 +1305,32 @@ the full names one), and that folder without `--full-names` must be refused, as 
 python3 sdk/tests/long_names.py build/sdk
 ```
 
+A file can go on the disc compressed (#34): `saturn_add_disc(... COMPRESSED <file>...)` packs each with
+`satpack file` (`tools/pack`) and puts it in the disc's root under its own name, as `FILES` does, and the program
+loads it with one call, `fs_load(path, destination, destination_size, &size)` (libbcl's `fs_load.h`; a disc with
+`COMPRESSED` files links libbcl by itself). It finds the file with `cdfs_path_find`, reads it whole with
+`cd_block_sectors_read` (the CD block initialized first, `cd_block_init()`) into a buffer of `malloc`'s, checks it
+and unpacks it into the destination, writing nothing past `destination_size`; `fs_load_size(path, &size)` reads
+only the header, so a program can allocate the destination first. The format is LZSA2, provisionally (the
+console's run decides, `docs/decisions.md`), and it is named in one line, `FS_PACK_FORMAT` in libbcl's
+`fs_pack.h`, which satpack and `fs_load` both follow. A packed file is a 16-byte header (`fs_pack.h`: "SPK", the
+version, the format, the stream's CRC-8, the size unpacked and the stream's size) and the stream. Every status has
+a name (`fs_load_status_name`): `FS_LOAD_NOT_FOUND`, `FS_LOAD_READ_FAILED`, `FS_LOAD_NO_MEMORY`,
+`FS_LOAD_NOT_PACKED` (a file without the header: `fs_load` loads only packed files, so a damaged header can't pass
+for the data), `FS_LOAD_OTHER_FORMAT` (packed by a build with another format), `FS_LOAD_SIZE_MISMATCH` (the file's
+size against its header's, or the bytes unpacked against the header's), `FS_LOAD_BROKEN` (the stream's CRC, or the
+decoder refused it) and `FS_LOAD_DESTINATION_TOO_SMALL`. Into VRAM an LZ decoder is 3.8 to 6 times slower than into
+work RAM: load there and copy. The check, [`tests/fs_load`](tests/fs_load): a disc built with every file of
+#34's corpus (`tests/compress`'s) as `COMPRESSED`, whose program loads each with `fs_load` and compares it with the
+same file as it is on the disc, byte for byte and by its CRC, with 64 guard bytes after it, and asks
+`fs_load_size`; the controls are a file whose header says one byte more and one a byte longer than its header says
+(`FS_LOAD_SIZE_MISMATCH`), one byte of the stream inverted (`FS_LOAD_BROKEN`), a destination one byte short, a file
+not packed and a path the disc doesn't have, each of which must give its named status:
+
+```
+python3 sdk/tests/fs_load.py build/sdk
+```
+
 ### Memory zones
 
 The console has several memories, and each has its own allocator (#39), so a program asks for memory in the zone it

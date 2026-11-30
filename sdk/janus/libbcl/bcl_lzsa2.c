@@ -1,0 +1,89 @@
+/**
+ *    Name:         bcl_lzsa2.c
+ *    Description:  bcl_lzsa2_decompress: an LZSA2 stream (StreamFormat.md: a 3-byte header, then blocks behind a
+ *                  3-byte frame each, a zero frame at the end) into memory, with LZSA 1.4.1's own block decoder
+ *                  and frame reader (lzsa/, zlib) as they are.
+ *    Version:      0.1.0
+ *    Created:      29-11-2026
+ *    Modified:     29-11-2026
+ *    Author:       Sebastian Toyos
+ *
+ *    The loop is lzsa_decompress_inmem's (LZSA 1.4.1, src/expand_inmem.c), for version 2 only: that file takes
+ *    lib.h, which brings the compressor's headers, so the SH-2 build takes the three files the loop needs and
+ *    not the rest. A compressed block is decoded with the previous block as its window, and an uncompressed one
+ *    leaves the window as it was, as the reference does; the output's bound is the one change (below) (#34).
+ */
+
+#include <stdint.h>
+#include <string.h>
+
+#include "bcl.h"
+
+#include "lzsa/expand_block_v2.h"
+#include "lzsa/frame.h"
+
+// StreamFormat.md: the header's third byte gives the version, and lzsa_decode_header answers 1 or 2.
+#define LZSA2_FORMAT_VERSION 2
+
+int32_t
+bcl_lzsa2_decompress(const void *in, void *out, uint32_t in_size, uint32_t out_size)
+{
+	const unsigned char *in_p = in;
+	const unsigned char * const in_end = in_p + in_size;
+	unsigned char *out_p = out;
+	const unsigned char * const out_end = out_p + out_size;
+	const int header_size = lzsa_get_header_size();
+	const int frame_size = lzsa_get_frame_size();
+	int previous_size = 0;
+	int version = 0;
+
+	if ((in_p + header_size) > in_end ||
+	    lzsa_decode_header(in_p, header_size, &version) != 0 ||
+	    version != LZSA2_FORMAT_VERSION) {
+		return -1;
+	}
+	in_p += header_size;
+
+	while (in_p < in_end) {
+		unsigned int block_size = 0;
+		int uncompressed = 0;
+
+		if ((in_p + frame_size) > in_end ||
+		    lzsa_decode_frame(in_p, frame_size, &block_size, &uncompressed) != 0) {
+			return -1;
+		}
+		in_p += frame_size;
+
+		// The zero frame ends the stream.
+		if (block_size == 0) {
+			break;
+		}
+		if ((in_p + block_size) > in_end) {
+			return -1;
+		}
+
+		if (!uncompressed) {
+			// The bound is what is left of out: the block decoder ends its output at pOutData +
+			// nOutDataOffset + nBlockMaxSize, so lzsa_decompress_inmem's (out_end - out_p) +
+			// previous_size would let a damaged block write previous_size bytes past out_size.
+			const int size = lzsa_decompressor_expand_block_v2(in_p, (int)block_size,
+			    out_p - previous_size, previous_size, (int)(out_end - out_p));
+
+			if (size < 0) {
+				return -1;
+			}
+			out_p += size;
+			previous_size = size;
+		} else {
+			if ((out_p + block_size) > out_end) {
+				return -1;
+			}
+			(void)memcpy(out_p, in_p, block_size);
+			out_p += block_size;
+		}
+
+		in_p += block_size;
+	}
+
+	return (int32_t)(out_p - (unsigned char *)out);
+}

@@ -2,6 +2,15 @@
  * released files, although fuzziqer stated using the source freely was fine as
  * long as he's credited for the compression and decompression code. */
 
+/* Altered for saturn-fullset (#34), from sdk/janus/tools/bcl/prs.c, which make built as a program of its own:
+ * its main and the file helpers it read (shared.c) are gone, and the compressor is bcl_prs_compress, declared in
+ * bcl_encode.h, so satpack (tools/pack/satpack.c) calls it on the three platforms. The match search checks its
+ * bounds before it compares: the original's first compare of 3 bytes ran with no bound, so in the last two bytes it
+ * read past the input, and when what lay there matched, it wrote a copy past the file's end, which the decoder then
+ * wrote past the output (satpack's guard caught it on a 4096-byte sprite16, 29-11-2026), and the stream hung on the
+ * memory after the input, not the same on every platform. With the bounds first, a compare that stays inside the
+ * input gives what it gave before. */
+
 #include <inttypes.h>
 #include <math.h>
 #include <stdbool.h>
@@ -9,9 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "shared.h"
 
-#define PROGNAME "bcl_prs"
 
 typedef struct {
     uint8_t bit_pos;
@@ -22,65 +29,7 @@ typedef struct {
     uint8_t *dst_ptr;
 } prs_compressor_t;
 
-static uint32_t _prs_compress(void *in, void *dest, uint32_t size);
 
-int
-main(int argc, char *argv[])
-{
-    if (argc != 3) {
-        print_usage(PROGNAME);
-
-        return 0;
-    }
-
-    const char * const in_filename = argv[1];
-    const char * const out_filename = argv[2];
-
-    input_file_t input_file;
-
-    if ((input_file_open(in_filename, &input_file)) != 0) {
-        print_errno(PROGNAME);
-
-        return 1;
-    }
-
-    /* Allocate a buffer of equal to twice the size since we don't know how
-     * big the out file size will be */
-    void *out_buffer;
-
-    /* According to the original sources, the output buffer must be 0.4%
-     * larger plus 1 byte */
-    size_t out_size = (size_t)floor(1.004f * (float)input_file.buffer_len) + 1;
-
-    if ((out_buffer = malloc(out_size)) == NULL) {
-        print_errno(PROGNAME);
-
-        return 1;
-    }
-
-    const uint32_t out_file_size =
-      _prs_compress(input_file.buffer, out_buffer, input_file.buffer_len);
-
-    (void)printf("%zu -> %"PRIu32"\n", input_file.buffer_len, out_file_size);
-
-    if (out_file_size == 0) {
-        fprintf(stderr, "Error: %s: RLE compression failed\n", PROGNAME);
-
-        return 1;
-    }
-
-    if ((output_file_write(out_filename, out_buffer, out_file_size)) != 0) {
-        print_errno(PROGNAME);
-
-        return 1;
-    }
-
-    input_file_close(&input_file);
-
-    free(out_buffer);
-
-    return 0;
-}
 
 static void
 _prs_put_control_bit(prs_compressor_t *pc, uint8_t bit)
@@ -208,8 +157,8 @@ _prs_copy(prs_compressor_t *pc, int offset, uint8_t size)
     pc->src_ptr += size;
 }
 
-static uint32_t
-_prs_compress(void *in, void *dest, uint32_t size)
+uint32_t
+bcl_prs_compress(void *in, void *dest, uint32_t size)
 {
     prs_compressor_t pc;
     int x, y, z;
@@ -224,16 +173,17 @@ _prs_compress(void *in, void *dest, uint32_t size)
         for (y = x - 3; (y > 0) && (y > (x - 0x1FF0)) && (xsize < 255); y--) {
             xsize = 3;
 
-            if (!memcmp((void *)((uintptr_t)in + y), (void *)((uintptr_t)in + x), xsize)) {
+            /* The bounds come before the compare: the original compared first, so near the end it read past the
+             * input, and a match there ran past it (#34, below). */
+            if (((x + xsize) <= size) && !memcmp((void *)((uintptr_t)in + y), (void *)((uintptr_t)in + x), xsize)) {
                 do {
                     xsize++;
-                } while (!memcmp((void *)((uintptr_t)in + y),
-
-                    (void *)((uintptr_t)in + x),
-                    xsize) &&
-                  (xsize < 256) &&
+                } while ((xsize < 256) &&
                   ((y + xsize) < x) &&
-                  ((x + xsize) <= size)
+                  ((x + xsize) <= size) &&
+                  !memcmp((void *)((uintptr_t)in + y),
+                    (void *)((uintptr_t)in + x),
+                    xsize)
                     );
 
                 xsize--;

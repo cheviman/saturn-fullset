@@ -18,7 +18,9 @@
  *
  * 3. This notice may not be removed or altered from any source distribution. */
 
-#define PROGNAME "bcl_lz"
+/* Altered for saturn-fullset (#34), from sdk/janus/tools/bcl/lz.c, which make built as a program of its own:
+ * its main and the file helpers it read (shared.c) are gone, and the compressor is bcl_lz_compress, declared in
+ * bcl_encode.h, so satpack (tools/pack/satpack.c) calls it on the three platforms. The compressor is unchanged. */
 
 /* Maximum offset (can be any size < 2^31). Lower values give faster
  * compression, while higher values gives better compression. The default value
@@ -30,67 +32,8 @@
 #include <stdlib.h>
 #include <math.h>
 
-#include "shared.h"
 
-static int _lz_compress(uint8_t *in, uint8_t *out, uint32_t insize, uint32_t max_offset);
 
-int
-main(int argc, char *argv[])
-{
-    if (argc != 3) {
-        print_usage(PROGNAME);
-
-        return 0;
-    }
-
-    const char * const in_filename = argv[1];
-    const char * const out_filename = argv[2];
-
-    input_file_t input_file;
-
-    if ((input_file_open(in_filename, &input_file)) != 0) {
-        print_errno(PROGNAME);
-
-        return 1;
-    }
-
-    /* Allocate a buffer of equal to twice the size since we don't know how
-     * big the out file size will be */
-    void *out_buffer;
-
-    /* According to the original sources, the output buffer must be 0.4%
-     * larger plus 1 byte */
-    size_t out_size = (size_t)floor(1.004f * (float)input_file.buffer_len) + 1;
-
-    if ((out_buffer = malloc(out_size)) == NULL) {
-        print_errno(PROGNAME);
-
-        return 1;
-    }
-
-    const uint32_t out_file_size =
-      _lz_compress(input_file.buffer, out_buffer, input_file.buffer_len, LZ_MAX_OFFSET);
-
-    (void)printf("%zu -> %"PRIu32"\n", input_file.buffer_len, out_file_size);
-
-    if (out_file_size == 0) {
-        fprintf(stderr, "Error: %s: RLE compression failed\n", PROGNAME);
-
-        return 1;
-    }
-
-    if ((output_file_write(out_filename, out_buffer, out_file_size)) != 0) {
-        print_errno(PROGNAME);
-
-        return 1;
-    }
-
-    input_file_close(&input_file);
-
-    free(out_buffer);
-
-    return 0;
-}
 
 /* Return maximum length string match */
 static uint32_t
@@ -136,8 +79,8 @@ static int _lz_var_size_write(uint32_t x, uint8_t *buf)
     return num_bytes;
 }
 
-static int
-_lz_compress(uint8_t *in, uint8_t *out, uint32_t in_size, uint32_t max_offset)
+int
+bcl_lz_compress(uint8_t *in, uint8_t *out, uint32_t in_size, uint32_t max_offset)
 {
     uint8_t marker, symbol;
     uint32_t inpos, outpos, bytesleft, i;
