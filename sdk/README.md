@@ -987,9 +987,12 @@ slot and after each delayed branch) with its own handlers, plus a TRAPA control 
 open (the PC stacked for a fetch at an odd address, PREF @Rn), and prints one row per case: vector, stacked PC,
 stacked SR and how far R15 dropped, in hex at 352 x 224, with a checksum; a second page, every 8 seconds, shows how
 many instructions ran after each case's trigger before its exception, and a third the questions 0.3.0 asks the console
-(#162, #164). It judges each row against the manual, or the console where it measured otherwise (the late address
-errors of rows 08-17), with `*` not as expected and `?` a part left open, and paints the back screen green when every
-judged row is as expected, red otherwise; the frame check looks at that colour. The control, `sh2_exceptions_control`,
+(#162, #164); pages 4 and 5 show rows 53-82, what a misaligned word or longword reads and writes on the bus (#233:
+high work RAM cache-through and cached, low work RAM), each with the bytes around the access, R3 and that count. It
+judges each row against the manual, or the console where it measured otherwise (the late address errors of rows
+08-17, and rows 53-82 since 0.5.0, by the photos of 0.4.2), with `*` not as expected and `?` a part left open, and
+paints the back screen green when every judged row is as expected, red otherwise; the frame check looks at that
+colour. The control, `sh2_exceptions_control`,
 expects TRAPA's vector one off, and must fail. The whole program is the first read file, so it makes no CD reads after
 boot. On the console, a photo of the screen is read against the native's frame.
 

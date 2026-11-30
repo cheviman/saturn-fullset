@@ -3830,6 +3830,60 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     reaches. A real drive (#324): the SAROO reads about 7 times faster than a 2x drive, so the console's run says
     `fs_load` is right there, not what a load costs.
 
+- **A misaligned access reaches the bus at the address its size aligns, and a longword in area 0 as two words at A
+  and A|2** (30-11-2026, #233). The SH7604 manual leaves a misaligned word's or longword's data open ("the data
+  accessed cannot be guaranteed", 2.2.2, p. 18), shows the aligned cycles alone (7.3, figures 7.2-7.4, p. 148) and
+  takes the address error after the bus cycle (4.3.2, p. 72), so the cycle is made with something. The console (US
+  Model 2, SAROO 0.9; `sdk/tests/sh2_exceptions` 0.4.2, photos of pages 4 and 5, 30-11-2026): a cache line of 80-8F,
+  one access at +4 + the row's offset, a longword of C1C2C3C4, a word of D1D2, the 8 bytes from +4 read back through
+  the cache-through partition after the handler, R3 for a read, R6 the ADDs that ran before the exception (#162):
+  | access | high work RAM: cache-through (53-62) and cached, the line loaded (63-72) | low work RAM, cache-through (73-82) |
+  |---|---|---|
+  | MOV.L write at +5, +6, +7 | `C1C2C3C4 88898A8B`: the longword at +4 | +5: `C1C2C3C4 88898A8B`; +6 and +7: `8485C3C4 88898A8B` |
+  | MOV.W write at +5, +7 | `D1D28687 88898A8B`, `8485D1D2 88898A8B`: the word at +4, at +6 | the same |
+  | MOV.L read at +5, +6, +7 | R3 `84858687`: read at +4 | +5: `84858687`; +6 and +7: `86878687` |
+  | MOV.W read at +5, +7 | R3 `FFFF8485`, `FFFF8687`: read at +4, at +6 | the same |
+
+  Every row vector 9, the guard bytes and the cache's view as memory (F blank), R6 = 1 but the word writes' 2. The
+  native before this entry (the bytes at the address as given, #72's `//?`) differed on all 30 rows; Mednafen's
+  rule (align down on every bus) gives low work RAM's +6 and +7 rows wrong.
+  - **The rule, the native's since this entry** (`Sh2::_busRead`, `_busWrite`, `_cacheRead`, `_cacheWriteHit`): the
+    address bits an access's size doesn't use are dropped, A0 for a word and A1-A0 for a longword, on the bus and in
+    the cache alike (the cached group gave the cache-through group's bytes, and its line stayed as memory). In area 0
+    (A26-A25 = 00, CS0: the BIOS ROM, the SMPC, backup RAM and low work RAM, a 16-bit bus) a longword is two word
+    cycles, the upper half at the address with A0 dropped and the lower at that address with A1 set, not + 2: with A1
+    already set both reach the same word, so a write leaves the lower half (`8485C3C4`) and a read gives the word
+    twice (`86878687`). An aligned longword is the same either way (A|2 = A + 2), so an access that doesn't err reads
+    and writes as before.
+  - `//?` Only low work RAM was measured of area 0; the split is the bus state controller's per area, so the whole
+    area takes it. Not measured: the A-bus and B-bus (the SH-2 makes one 32-bit cycle there and the SCU splits it; a
+    longword at the CD block's CR4 reached the register A5-A2 pick, #234, which both rules give), the on-chip modules
+    and the cache's arrays (the address as given, as before), the DMAC's transfers, the stacking with R15 off a
+    multiple of four (the same rule).
+  - **A word write at an odd address takes its address error two instructions late** (R6 = 2 in rows 56, 57, 66, 67,
+    76 and 77, on both buses), where #162's row 09, a MOV.W at an odd address too, took one, and every longword write
+    and every read one. What differs between row 09 and these rows: the MOV.W's place in its fetch longword (row 09's
+    at H'060042D2, the second half; the rows' at H'06004840, the first, with the ADD after it fetched with it) and the
+    loads before it (row 09 loads R1 PC-relative; the rows load R2 and R1 from memory with the two MOVs before). The
+    native takes the first (`AE_LATE_WORD_WRITE`, `Sh2::_aeLate`): a word write's error is seen one cycle after a
+    longword's, and that cycle lets the next instruction complete when it came with the write's fetch and not when
+    its own fetch waited on the write's bus cycle; so a word write whose PC has A1 clear is two late, one with A1
+    set, and a longword write at either half one (rows 53-55, 63-65, 73-75 are at the first half). `//?` Chosen, not
+    measured, the rule between the two; a disc with MOV.W at both halves and the same loads before it would settle
+    it.
+  - **The checks.** `emu/tests/sh2/exceptions.cpp` 0.4.0 (ctest `sh2_exceptions`) runs the 30 rows on the native's
+    system bus against the console's values, with the rule before #233 as the control, which fails all 30; its word
+    write at an odd address runs at both halves of a fetch (one late at the second, row 09's; two at the first). Disc
+    0.5.0 judges rows 53-82 by the console's values (`_mis_expected`): on the native it is green at 1900 frames and
+    its control red; on the native before #233 it is red (rows 25 and 28 red at 1900 frames). The ten games of
+    `build/i117_games_ab.py`, 900, 1800, 2700 and 3600 frames, the native at c80a1d8 against this one:
+    the 40 frames the same picture (same 40, differ 0). The emulator's ctest: 36 of 36 pass on Windows (MSVC Release).
+  - **Row 41 hangs the console still.** After pages 4 and 5 of 0.4.2 the run went on and the console hung, as 0.4.1's
+    video showed on row 41 (TAS.B to the cache's address array, H'60003000); no video this time. `//?` The cause is
+    not known (main.c's header): the code moved between 0.3.0, which passed it, and 0.4.0, and a TAS.B that writes
+    the address array may leave a line valid that the handler's path then hits. A disc that runs row 41 first, with
+    the cache purged before and after, would tell whether the row or its place hangs it.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
