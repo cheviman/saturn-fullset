@@ -2,13 +2,14 @@
  *    Name:         system.c
  *    Description:  SGL's system module (#18): slInitSystem's base state, the frame and slSynch, the display on
  *                  and off, the DMA copies, from spec/sgl/system.md
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      28-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The base state is base_state.inc, written by gen_base_state.py from system.md's "The state slInitSystem
- *    and the frames leave" (#255). What it leaves open is //? at its place.
+ *    and the frames leave" (#255). What it leaves open is //? at its place. Of VDP1's command tables it writes
+ *    only the words slInitSystem writes (#319).
  *
  *    What the BIOS left in VDP1 VRAM and color RAM is kept: a program on libsgl starts through libsgl's start, not
  *    Janus's, and slInitSystem starts Janus's chips without its clears (#269). //? SGL's own 19552 bytes of
@@ -272,8 +273,17 @@ _sgl_base_state(uint16_t tv)
 	memcpy((void *)VDP2(0), _sgl_vdp2_copy, sizeof(_sgl_vdp2_copy));
 	memcpy(vdp2_regs_get(), _sgl_vdp2_copy, sizeof(_sgl_vdp2_copy));
 
+	/* Only the words slInitSystem writes (#319): the others, table 2's that follow the IP and table 3's past END
+	 * among them, keep what was in VDP1 VRAM, which libsgl's start leaves as the BIOS left it (#269). Why each
+	 * word is written or left is in gen_base_state.py (VDP1_WRITTEN); //? where spec/ doesn't settle one (#350). */
 	for (uint32_t t = 0; t < SGL_VDP1_TABLE_COUNT; t++) {
-		memcpy((void *)VDP1_VRAM(t * SGL_VDP1_TABLE_BYTES), tables[t], sizeof(tables[t]));
+		volatile uint16_t * const table = (volatile uint16_t *)VDP1_VRAM(t * SGL_VDP1_TABLE_BYTES);
+
+		for (uint32_t w = 0; w < SGL_VDP1_TABLE_WORDS; w++) {
+			if ((_sgl_base_vdp1_written[t] & (1U << w)) != 0) {
+				table[w] = tables[t][w];
+			}
+		}
 	}
 
 	volatile uint16_t * const grey = (volatile uint16_t *)VDP1_VRAM(SGL_GREY_ADDRESS);

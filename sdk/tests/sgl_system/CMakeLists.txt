@@ -3,10 +3,10 @@
 #               (TV_320x224, 320x240, 320x256 and 704x480, slInitSystem's first argument by system.md's bits),
 #               two that stop before it, for what the BIOS left, and one that reads the start's registers (#269);
 #               sgl_system.py builds this project, dumps each disc at frame 1200 and compares it with system.md
-#               and with the two.
-# Version:      0.2.0
+#               and with the two. fill fills VDP1's command tables with a mark first (#319).
+# Version:      0.3.0
 # Created:      28-11-2026
-# Modified:     29-11-2026
+# Modified:     30-11-2026
 # Author:       Sebastian Toyos
 
 cmake_minimum_required(VERSION 3.21)
@@ -21,7 +21,9 @@ add_subdirectory("${SATURN_SDK}" sdk)
 # BIOS and the start left. The modes keep it everywhere slInitSystem doesn't write (#269).
 # start: SR, GBR and a thread-local variable as main sees them (SGL_SYSTEM_START, main.c), against system.md's
 # "What SGL's start does before main" (#260).
-foreach(_mode IN ITEMS "224:0x0000" "240:0x0001" "256:0x0002" "704:0x001D" "pre:0x0000" "start:0x0000")
+# fill: TV_320x224 with VDP1's four command tables filled with a mark before slInitSystem (SGL_SYSTEM_FILL): the
+# words it doesn't write keep the mark (#319).
+foreach(_mode IN ITEMS "224:0x0000" "240:0x0001" "256:0x0002" "704:0x001D" "pre:0x0000" "start:0x0000" "fill:0x0000")
 	string(REPLACE ":" ";" _pair "${_mode}")
 	list(GET _pair 0 _name)
 	list(GET _pair 1 _tv)
@@ -35,6 +37,8 @@ foreach(_mode IN ITEMS "224:0x0000" "240:0x0001" "256:0x0002" "704:0x001D" "pre:
 		target_compile_definitions(sgl_system_${_name} PRIVATE SGL_SYSTEM_PRE)
 	elseif(_name STREQUAL "start")
 		target_compile_definitions(sgl_system_${_name} PRIVATE SGL_SYSTEM_START)
+	elseif(_name STREQUAL "fill")
+		target_compile_definitions(sgl_system_${_name} PRIVATE SGL_SYSTEM_FILL)
 	endif()
 endforeach()
 
