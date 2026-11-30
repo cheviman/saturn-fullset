@@ -3729,7 +3729,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   three cases that must see a bit. Not modelled, a `//?` in `system_bus.cpp`: the interrupted bits (D0BK, D1BK), the
   bus access bits (DACSA, DACSB, DACSD) and the DSP's (DDMV, DDWT). Measured on Windows: `dual.py` on `mic3d_dual`
   passes (17,436 us alone, 15,251 us split, 1.14, the hashes 7AE2063A and 4B9F85C8 as before #329), and the emulator
-  at 186e456, with no DSTA (the control), doesn't reach its end in 2400 frames; ctest 37 of 37. The ten games at
+  at 186e456, with no DSTA (the control), doesn't reach its end in 2400 frames; ctest 37 of 37; the README's 47 mic3d
+  and projection checks pass on the merge with c80a1d8, with #327's rule in the emulator too. The ten games at
   frames 900, 1800, 2700 and 3600, 186e456 against the same change on it: 40 of 40 the same picture.
 - **X-Men vs. Street Fighter's missing sprites are a race in the game, not an early END** (#326, same phenomenon as
   #322). The sprite-stream decoder (0x06023210/12) does `MULS.W` and later `STS MACL`; the Timer 0 handler uses MACL
