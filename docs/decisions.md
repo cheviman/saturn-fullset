@@ -905,6 +905,16 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   the BIOS sends for (Daytona USA, its C.C.E. Net Link Edition, Rally, Sega Touring Car, Virtua Cop) part
   in the frame of their first character or the next, and the four it sends nothing for (Sonic 3D Blast,
   Street Fighter Alpha, Virtua Fighter 2, X-Men: Children of the Atom) are identical for 1200 frames.
+- **The native SH-2's SCI asks for TXI and TEI, at the cycle of their event** (30-11-2026, #351). The log (#26) drains
+  its FIFO with TXI, and nothing looked at SCR's TIE or TEIE. `Sh2::_sciLines` compares what TDRE and TIE, and TEND and
+  TEIE, ask for before and after each change, and requests or withdraws the interrupt at IPRB's and VCRB's level and
+  vectors (SH7604 manual 13.2.6, 13.3.2 and 13.4; 5.3.2 and 5.3.5). A `step()` looks whether a character ended, one
+  comparison with 0 while nothing is being sent, and `runDry` doesn't jump over an interrupt that end asked for. With
+  TIE and TEIE at 0 nothing is requested. //? TIE set with TDRE already 1 asks at once, as a level, which the
+  manual's clearing rules describe and step 2 of 13.3.2 doesn't; not measured. Serving a request again at the RTE
+  with its flag still 1 is #268's. `emu/tests/sh2/sci.cpp` (0.2.0) passes; it fails 8 checks with the old `sh2.cpp`,
+  and 2, 1 and 2 without the step's look, without `runDry`'s and without the one at SSR's write. The ten games' A/B,
+  the rest of the emulator's tests, Linux and macOS have not been run.
 - **`saturn_headless --sci-out <file>` writes text, one line per character** (22-11-2026, #149):
   `<frame> <master|slave> <cycle> <byte>`, the cycle on that CPU's own counter (the `mc=`/`sc=` of
   `--trace`) at which its last stop bit ended, the byte in hex as it left TxD (7-bit data without TDR's
