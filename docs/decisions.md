@@ -3360,6 +3360,27 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   out of `headless.cpp` as they were, and the headless's `--trace` of Sonic 3D Blast, Sega Rally Championship Plus,
   X-Men vs. Street Fighter (`.cue`) and Virtua Fighter 2 over 1,200 frames is byte for byte what it was before the
   move, as is the message and exit code of a missing disc.
+- **A second power-on builds the machine anew; it doesn't reset it** (#332). `machine::build()` first takes apart the
+  machine an earlier call built (`powerOff()`): the CPUs and the VDPs freed, the bus and the scheduler built again
+  where they are, then the cartridge and the disc freed and `machine.cpp`'s own variables back to their start. Built
+  again is destructor, storage zeroed, constructor: what the start of a process does to a static object. A list of
+  fields to reset would have to follow every change to the bus (#329 had just added the SCU DMA's queue and the cycle
+  its engine is free from); this way only a new variable of state in `machine.cpp` needs its line. The zeroing is
+  needed: `SystemBus`'s constructor doesn't clear work RAM-L, work RAM-H or the sound RAM, which are 0 in a fresh
+  process only because the object is static (`//?`: what the console's RAMs hold at power-on is not measured). What
+  the console's battery keeps (backup memory, SMEM, the clock) comes from its files and the bus's constructor, as in
+  a fresh process. A process's first power-on does nothing new. Measured against f2c4ca2 on Windows (MSVC) and Linux
+  (gcc, WSL), 1,200 frames a game: ctest 31 of 31 on both; Sonic 3D Blast's `--trace` is byte for byte what it was,
+  and the same on both systems. Sonic 3D Blast, Daytona USA, `model_house` and Sonic again in one process, and
+  `model_house`, Daytona, Sonic and `model_house` again, give every frame hash and the end state (both CPUs, the
+  memories' hashes, the clock) of each game alone in a fresh `saturn_headless`, run twice as the control; the
+  sequences' hashes are the same on both systems.
+- **Equal pictures don't show an equal power-on** (#332). Three mutations, on Windows, each fail both
+  `machine_power_on_again` tests and the Sonic, Daytona, `model_house`, Sonic sequence. Without `powerOff()` the next
+  game runs no frames (the count is still 1,200). Without the zeroing, or without `machine.cpp`'s counters going back
+  to 0, **every frame hash is still the fresh run's**: only the end state tells, by the sound RAM and, without the
+  counters, also by the master's cycles, one short in the last run. So `tests/compare/power_on_again.py` compares
+  `--end-state` too.
 - **SDL3, SDL_GPU and Dear ImGui** (#261): SDL3 (zlib) for the window, audio, gamepads and file dialogs; SDL_GPU to
   present (Direct3D 12 on Windows with Vulkan selectable, Vulkan on Linux, Metal on macOS); Dear ImGui (MIT, the
   docking branch, for #266's panels) through its SDL_GPU backend for every menu. Both are pinned submodules
@@ -3428,15 +3449,48 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   the cue's folder. The gallery reads every cue of a library by itself, and a FILE naming a UNC path would have
   Windows contact that host with the user's credentials. Test: a cue pointing at `../../outside.bin`, which exists,
   gives no disc; without the rule the same test finds it.
-- **The gallery's panels keep the theme's spacing** (#263; Sebas, 29-11-2026: "tenes los botones pegados"): the
-  gallery lays out its grid with no item spacing, and the search's keyboard and the settings, popups begun inside it,
-  take the theme's padding and spacing back, at least 8 points between controls; the keyboard's keys are 48 by 48
+- **Measured joining #263, #264 and #332** (29 and 30-11-2026, on 186e456; Windows MSVC Release and Linux gcc in WSL,
+  BIOS 1.01a (U), 1.00a (U) for the backup memory): ctest 41 of 41 on both. Sonic 3D Blast's 1,200-frame `--trace`
+  and hashes are 186e456's (that one run twice is the control), and Linux's are Windows's. The gallery's scripts (the
+  pad, the mouse, the Settings page) have no failure on either; Sonic started from it gives the command line's and
+  the headless's 1,200 hashes. The second start opens no disc: on Windows, with the 142 disc files locked, the
+  fifteen come from the cache (control: a fresh cache finds none); on Linux the probe sees one file that looks like a
+  disc, the BIOS's `.bin`, which #264 checks as it starts, and no socket or program. Downloads off, no connection or
+  program on either (control, on: `curl` and the five covers). `library.ini` gives the fifteen discs with none opened,
+  twice, and is left as it was. `power_on_again.py` (Sonic, Daytona USA, `model_house`, Sonic) has 7 of 7 on both.
+  `save_state.py`, 500 frames from 1,000: Sonic and Virtua Fighter 2 in the headless and Sega Rally in `saturn`, the
+  frames and the whole state at the end the same, on both. `window_backup.py` passes on both. On Windows the last
+  three ran before the log's, the gallery's focus's and the minimised run's fixes, which don't touch the machine; the
+  trace was taken again with the last build, and Linux's are all its. Not measured: a game changed for another in
+  the window (#332 stays open for it), the full-screen setting, coming back to the gallery from the guide or a game
+  in the window, a real pad, anyone looking at the Settings page, macOS.
+- **A loose image given is the one mounted** (#263). `loadDiscFromCue` took a `.cue` or a `.chd` by its name, but for
+  an `.iso`, `.bin` or `.img` it mounted its folder's first cue or first image, so the gallery started another game
+  than the one chosen when a folder held several (found by `app_core_thread`: it mounted the test's `bios.bin`, not
+  the disc beside it). Now the image given is mounted, or the cue that has it as a track, with its audio. A folder
+  still mounts its first cue, CHD or image. `app_library` mounts every disc a scan of a mixed folder lists.
+- **The gallery's keyboard keeps the theme's spacing** (#263; Sebas, 29-11-2026: "tenes los botones pegados"): the
+  gallery lays out its grid with no item spacing, and the search's keyboard, a popup begun inside it, takes the
+  theme's padding and spacing back, at least 8 points between controls; the keyboard's keys are 48 by 48
   with 8 between them (44-48 points and 8 apart, the ui-ux-pro-max guideline for targets a pad and a pointer share).
 - **The gallery's pointer and pad share one focus** (#263; Sebas, 29-11-2026, after navigating it by hand): the
   pointer moving onto a card takes the pad's focus too, so the card focused before no longer takes the selection
   back while the mouse stands still (it flickered). The hint bar explains the pad's buttons only while a pad is
   connected; tooltips are a charcoal pill under the item; a play's last frame of one colour (the display off, the
-  boot's black) doesn't replace the game's picture. The full-screen Settings page of the pen.dev design is #264's.
+  boot's black) doesn't replace the game's picture. The gear and Menu open #264's Settings page on its Library section, where the
+  folders, the covers and their downloads are; the gallery's own settings panel is gone. While the page covers the
+  window the gallery isn't drawn or driven. When it comes back (from the page, the guide or a game) the focus goes to
+  the card left: ImGui gives the window that appears a first focus of its own on the next frame, on the first card,
+  and while the grid asks for the focus that one isn't the user's choice. Without it the first card was selected.
+- **A game run for its hashes from the gallery ends with the window minimised too** (#263). The loop waited for a
+  minimised window before it looked whether the run had ended, and the game ran on past its frames for ever: one
+  measured run was closed after ten minutes that way. A run minimised by the pad script ends with the command line's
+  1,200 hashes; with the check after the wait it was still going after 90 s. That the first run had been minimised
+  isn't known; its symptoms are the same, and seven more runs, not minimised, ended by themselves.
+- **One way to start a game in the window** (`powerOnWith`, #263, #264, #332): the command line's disc, the open
+  dialog's and the gallery's. It closes the game going as Stop does: its thread ends and writes its backup memories,
+  its time and last frame go to the library, its own settings stop applying. Then the machine powers on from a fresh
+  process's state, and the new disc's settings apply from its mount. A disc asked for without a BIOS waits for one.
 - **The SCU DMA takes its time** (#329, from #326). A transfer used to end, and raise its end interrupt, the moment
   its GO bit was written. Now it ends when it has made its writes, one a cycle (a 16-bit word on the B-bus, a long
   word elsewhere: SCU manual p. 43, Figure 2.1 p. 16), and a level started while another runs waits on standby and
@@ -3467,6 +3521,56 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   (play or pause, stop, development, full screen) floats over it and hides two seconds after the pointer stops.
   Whole-multiple scaling is an option, not the default, since it leaves a border; "Stretch to fill" covers a wide
   screen in full screen. None of it touches the frame hash (Virtua Fighter 2's 1,200 frames equal the headless's).
+- **The save state is every chip's members, walked one way for saving and loading** (#264). Each chip has a
+  `serialize(StateIo&)` (`<chip>_state.cpp`) that names every data member of its class: the ones that change while
+  the machine runs are walked, the rest (wiring, configuration, caches, diagnostics) are named in a comment with the
+  reason, so a member added later is a decision and not a silent gap. The list came from the class definitions
+  themselves (a script over the headers), not from memory. `StateIo::io` takes only trivially copyable values and
+  refuses a pointer at compile time; the caches are built again after a load (the bus's page table, the SH-2s'
+  fetch shortcut). The state is taken between frames only, on the core thread. Its header names the version, the
+  disc's product number and the BIOS's hash, so a state of another disc or BIOS is refused; a failed load puts the
+  machine back as it was. The bytes are the host's (all three platforms are little-endian). The measure is
+  `emu/tests/compare/save_state.py`: the run saved at frame N and the run loaded from that state give the same frame
+  hashes past N and the same whole state at the end, with the uninterrupted run twice as the control.
+- **The save state keeps the SCU DMA's transfers in flight** (version 3; #264, #326): the merge of #264 with #329
+  compiled and left them out, since nothing makes a new member part of the walk. A loaded run would then have lost
+  the end interrupt of a transfer still running, and started the next one before the engine was free.
+  `scu_dma_timing` loads a state with one transfer running and one on standby and checks both ends and the wait of one
+  started after the load. `scuDmaTime` and `segmentCut` hold nothing between frames and stay out.
+- **A frame handed to the window is ordered by its own count, not by the machine's frame number** (`Frame::order`,
+  #264). The number goes back when a state of an earlier frame is loaded, and the window took only a higher one, so
+  the picture stayed still until the game passed the frame it had been at: over a minute after going from frame 5,000
+  back to 1,000. `app_core_thread` checks the frame a load hands over and the one after it.
+- **Full screen by Alt+Enter or the menu changes the setting too** (#264): the settings apply again when a game starts
+  or closes, and would otherwise take the window out of full screen.
+- **The player's files live in SDL_GetPrefPath's folder** (#264), or `--data`'s: `settings.ini` (a global section, a
+  section per game by product number whose keys override the global ones, hand-editable; the gallery's folders,
+  downloads and BIOS too, taken over once from the `library.ini` of #263's first commits, which stays where it was), `logs/saturn.log` with the run before
+  kept as `saturn.previous.log` (std::cerr, std::clog and SDL's log, line by line with the time), `states/<product>/`
+  and `backup/<product or shared>.internal.bkr` and `.cart.bkr`. A pad's mapping is keyed by its SDL GUID in the
+  global section: it follows the pad, not the game. The region is the SMPC's area code: the BIOS header's as before,
+  the disc's (only J, U and E: `mapRegions` and the SMPC's table disagree on 'A'), or forced.
+- **The log writes the stream's own buffer under its lock too** (#264): `TeeBuf` passed each piece on before taking
+  it, and that buffer needn't take two threads at once. In `app_log_file` it is a string's, and its two writers
+  corrupted the heap in 15 of 60 runs on Windows (0xC0000374 or 0xC0000005); with it under the lock, in none of 200.
+- **The known BIOSes are the dumps in htmlsaturn's `bios/`** (#264): their FNV-1a 32 hashes, measured on
+  29-11-2026, name a BIOS the emulator was measured with; any other file with the dump's "BTR" header at 800H is
+  accepted as a Saturn BIOS and said to be unmeasured; anything else is refused.
+- **Settings is a page of the whole window, not a tab of the guide** (#264, Sebas 29-11-2026: "hacelo pantalla
+  full completa, para bios, controles, expansion, directorios de trabajo"). It follows local/ui.pen's "Settings ·
+  Video" and "Settings · Controllers": a 280-point side bar of sections with the Global / game switch, and groups of
+  rows. The guide's Settings and Controllers tabs open it on a section; a running game stays paused under the guide
+  while it is open, and B or Esc goes back. The cartridge (Expansion) is a setting per game too: the disc is
+  mounted first, so the window puts the game's cartridge in the slot again before the first frame
+  (`machine::chooseCartridge`), the same path `--cart` takes.
+- **The pad goes in and out of every Settings section** (#264, found joining #263). Dear ImGui's own Right only
+  crosses to a row level with the section's name, so the pad entered two of the nine sections with rows; now Right or
+  A on the name goes to its first row. Left with nothing at its left goes back to that name, and a Left that lands on
+  another section's name does too, so it doesn't change section. The page opened again on a section used to go back
+  to the one it was left on: ImGui gives the window that appears a first focus of its own on the next frame, so the
+  name's focus is set until a frame starts with it. It is set with `SetFocusID`: a focus asked for with
+  `SetKeyboardFocusHere` is cancelled when the row that still has it is drawn after the request. `app_settings_page`
+  checks the ten sections, in both directions; each rule taken out fails it.
 
 ## Hardware on the bench
 
