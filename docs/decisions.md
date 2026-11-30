@@ -5240,6 +5240,30 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   dialog's and the gallery's. It closes the game going as Stop does: its thread ends and writes its backup memories,
   its time and last frame go to the library, its own settings stop applying. Then the machine powers on from a fresh
   process's state, and the new disc's settings apply from its mount. A disc asked for without a BIOS waits for one.
+- **The game changed in the window, by the pointer and by the pad** (#332, #263; 30-11-2026, on c80a1d8 and on this
+  commit, Windows MSVC Release, BIOS 1.01a (U), the eleven discs of htmlsaturn's `roms`: nine cue folders, a loose
+  cue and a CHD). The pad script (`--pad-script`, a virtual pad) opens Sonic 3D Blast from the gallery, ends it with
+  the in-game bar's Stop under the script's pointer, and the gallery comes back with Sonic's card focused; then
+  Daytona USA the same way, in one window that never closed: every expect ok on both builds (19 s with the library
+  cached; the first scan takes minutes, the CHD decoded whole). The same by the pad alone, through the guide
+  (below). `power_on_again.py` with Sonic, Daytona USA and Virtua Fighter 2, then Sonic again, in one `saturn`: 7 of
+  7, each run's 1,200 frame hashes and end state those of the disc alone in a fresh `saturn_headless`, run twice as
+  the control. ctest 48 of 48 on this build (`cd_listing` wants `cd-listing.iso` beside its `.txt`).
+- **The gallery's order is by letter, whatever the case** (#263). The IP.BIN titles mix cases ("Sonic 3D Blast"
+  among "STREET FIGHTER ALPHA"), and a plain string compare puts every capital before every small letter, so Sonic
+  came after Street Fighter (seen by the pad script, 30-11-2026). The titles now compare lowercased, letter by
+  letter, then exact, then by path. `app_library`'s disc "Air Racing" sorts before "ALPHA STORY"; with the byte
+  order back the test fails (control).
+- **The guide is the pad's way out of a game** (#263, #332). The in-game bar's Stop is the pointer's; the guide's
+  body was a child window the dpad never entered (ImGui scores a child's items for a move only when the child is
+  NavFlattened: imgui.cpp, `ItemAdd`), and it had no Stop, so a player with a pad alone could pause, change tab and
+  close the guide, and nothing else. Now the body is flattened, so Down from the tabs reaches the Game tab's buttons
+  and the other tabs' rows, and Stop is among the Game tab's (disabled with no game). `app_guide`, over a running
+  game on ImGui's null backend: Down enters the body, Right reaches Stop, A asks the main loop for the stop, B closes
+  the guide and the game runs on. Controls: with the body unflattened Right reaches no button (the focus is the
+  whole child); without Stop it stays on Full screen. In the window, `guide-stop.pad` (the script's `guide` line is
+  Home): Sonic from the gallery, Home, Down, Right three times, A, and the gallery is back with Sonic focused; Daytona,
+  Home, B and the game goes on; Home and Stop again: 20 s, every expect ok.
 - **The SCU DMA takes its time** (#329, from #326). A transfer used to end, and raise its end interrupt, the moment
   its GO bit was written. Now it ends when it has made its writes, one a cycle (a 16-bit word on the B-bus, a long
   word elsewhere: SCU manual p. 43, Figure 2.1 p. 16), and a level started while another runs waits on standby and
