@@ -1,6 +1,7 @@
 # -*- mode: makefile -*-
 
 LIB_SRCS:= \
+	event.c \
 	interface_check.c \
 	math.c \
 	preload.c \
