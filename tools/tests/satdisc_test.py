@@ -5,9 +5,9 @@ Description:  Test satdisc against independent ISO 9660 readers: xorriso/osirrox
               names of #195 a reader of our own written from ECMA-119 and the Joliet specification; the full
               ISO 9660 names of #248 against that reader and, where it is installed, against xorrisofs's own;
               the directory records' dates of #315 against that reader and, where it is installed, osirrox's.
-Version:      0.4.0
+Version:      0.4.1
 Created:      17-11-2026
-Modified:     29-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
 Why the reference is xorriso: an independent reader. A test written against satdisc's own output
@@ -442,6 +442,16 @@ DATES = [
 ]
 # 2156-01-01 00:00:00 UTC: 256 years past DIR_DATE_YEAR_BASE, one more than the byte holds.
 DATE_PAST_BYTE = 5869584000
+# The PVD's volume creation date (ECMA-119 8.4.26.1, byte 813 of the PVD, from 8.4.26): YYYYMMDDHHMMSS, hundredths and
+# the offset from GMT in 15-minute steps, 0 for UTC. DATE_PAST_BYTE's, from the calendar.
+PVD_SECTOR = 16
+PVD_CREATION_DATE = 813
+DATE_PAST_BYTE_PVD = b"2156010100000000\x00"
+# SOURCE_DATE_EPOCH values that aren't the whole number reproducible-builds.org's specification asks for (`date +%s`'s
+# digits, '-' before them for a date before 1970): satdisc must refuse each one (#336). Empty; letters; a date; a space
+# before; a fraction; '+'; hexadecimal; '-' alone; one past INT64_MAX (9223372036854775807).
+EPOCHS_REFUSED = ["", "abc", "1996-01-01", " 820497600", "820497600.5", "+820497600", "0x30E8F340", "-",
+	"9223372036854775808"]
 
 
 def read_dates(image):
@@ -549,16 +559,34 @@ def check_dates(satdisc_path, tmp):
 							f"{p.stat().st_mtime_ns / 10**9}, want SOURCE_DATE_EPOCH={epoch} ({want} UTC)")
 
 	# Past 2155 the year doesn't fit the byte: it is DIR_DATE_YEAR_MAX, not the year's low byte (256 would be 0, 1900).
-	# POSIX only: satdisc reads SOURCE_DATE_EPOCH with atol, and Windows' long is 32 bits, so there 2156 masters as
-	# 2038-01-19 03:14:07 (measured 29-11-2026, #336).
-	if os.name == "posix":
-		iso = master(DATE_PAST_BYTE)
-		if iso is not None:
-			years = {where: b[0] for where, b in read_dates(iso.read_bytes()).items()}
-			wrong = {where: y for where, y in years.items() if y != DIR_DATE_YEAR_MAX}
-			if not years or wrong:
-				failures.append(f"SOURCE_DATE_EPOCH={DATE_PAST_BYTE} (2156): the year's byte must be {DIR_DATE_YEAR_MAX} in "
-					f"every record; it is {wrong or 'in none'}")
+	# On every system: until #336 satdisc read SOURCE_DATE_EPOCH with atol, and Windows' long is 32 bits, so there 2156
+	# mastered as 2038-01-19 03:14:07 (measured 29-11-2026). The PVD's creation date (ECMA-119 8.4.26.1, 16 digits and
+	# the offset byte) holds the whole year, so it says which date satdisc read.
+	iso = master(DATE_PAST_BYTE)
+	if iso is not None:
+		image = iso.read_bytes()
+		years = {where: b[0] for where, b in read_dates(image).items()}
+		wrong = {where: y for where, y in years.items() if y != DIR_DATE_YEAR_MAX}
+		if not years or wrong:
+			failures.append(f"SOURCE_DATE_EPOCH={DATE_PAST_BYTE} (2156): the year's byte must be {DIR_DATE_YEAR_MAX} in "
+				f"every record; it is {wrong or 'in none'}")
+		created = image[PVD_SECTOR * 2048 + PVD_CREATION_DATE:PVD_SECTOR * 2048 + PVD_CREATION_DATE + len(DATE_PAST_BYTE_PVD)]
+		if created != DATE_PAST_BYTE_PVD:
+			failures.append(f"SOURCE_DATE_EPOCH={DATE_PAST_BYTE} (2156): the PVD's creation date is {created!r}, "
+				f"want {DATE_PAST_BYTE_PVD!r}")
+
+	# What isn't a whole number stops satdisc with a message naming SOURCE_DATE_EPOCH, and no image (#336); until then
+	# atol read each of these as a number (0, 1970, for most) and mastered it without a word.
+	for i, epoch in enumerate(EPOCHS_REFUSED):
+		env = os.environ.copy()
+		env["SOURCE_DATE_EPOCH"] = epoch
+		name = f"refused{i}"
+		res = run_satdisc(satdisc_path, "iso", str(src), str(ip), str(out), name, env=env)
+		if res.returncode == 0 or "SOURCE_DATE_EPOCH" not in res.stderr:
+			failures.append(f"SOURCE_DATE_EPOCH={epoch!r} isn't a whole number: satdisc iso exited {res.returncode} "
+				f"with {res.stderr.strip()!r}, want an error naming SOURCE_DATE_EPOCH")
+		if (out / f"{name}.iso").exists():
+			failures.append(f"SOURCE_DATE_EPOCH={epoch!r} isn't a whole number: satdisc iso wrote {name}.iso")
 	return failures
 
 
@@ -603,8 +631,8 @@ def main():
 				print(f)
 			return 1
 		print("ok: every directory record is dated SOURCE_DATE_EPOCH, before 2000 and after (#315)" +
-			("" if shutil.which("osirrox") else " (osirrox not installed)") +
-			("" if os.name == "posix" else " (the year past the byte not checked: atol's 32-bit long, #336)"))
+			", 2156 keeps the byte's last year and the PVD's whole date, what isn't a whole number is refused (#336)" +
+			("" if shutil.which("osirrox") else " (osirrox not installed)"))
 
 	# Check for xorriso/osirrox first: on Windows CI there is no ISO reader,
 	# and 77 is ctest's SKIP_RETURN_CODE regardless of the satdisc path.

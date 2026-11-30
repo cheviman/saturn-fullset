@@ -5,14 +5,14 @@
 #               the control, whose constructors of default priority don't run; and twice more with a linker script
 #               of its own (#206), with Janus's fragments and without janus-exit.x. sdk/tests/cxx_runtime.py
 #               configures it, runs the four discs with --sci-out and checks what each CPU wrote.
-# Version:      0.2.0
+# Version:      0.2.1
 # Created:      24-11-2026
-# Modified:     27-11-2026
+# Modified:     30-11-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
 #   cmake -S sdk/tests/cxx_runtime -B <build> -G Ninja --toolchain <sdk>/cmake/sh2eb-elf.cmake
-#   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF
+#   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF -DSATURN_BUILD_TESTS=OFF
 
 cmake_minimum_required(VERSION 3.21)
 project(cxx_runtime LANGUAGES C CXX ASM)

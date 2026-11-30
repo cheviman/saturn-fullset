@@ -4,9 +4,9 @@ Name:         smem_intback.py
 Description:  Builds sdk/tests/smem and runs its disc on the native emulator with and without --smem and --smem-file
               (issue #151): the program reads the SMPC's SMEM through INTBACK, writes its own bytes with SETSMEM and
               reads them back, and this script checks the bytes it read against the ones the emulator was given.
-Version:      0.1.0
+Version:      0.1.1
 Created:      22-11-2026
-Modified:     26-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #151): one disc, run with different SMEM at power-on. The program leaves in VDP2 VRAM
@@ -165,7 +165,7 @@ def main():
 			"-G", entries["CMAKE_GENERATOR"],
 			"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],
 			f"-DSATURN_SDK={sdk.as_posix()}",
-			"-DSATURN_BUILD_SAMPLES=OFF"]
+			"-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF"]
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")

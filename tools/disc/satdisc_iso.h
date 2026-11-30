@@ -4,9 +4,9 @@
  *                  IP.BIN as the image's 2048-byte sectors, written to a file (satdisc iso) or handed to a sink
  *                  (the emulator's disc folder, in memory). MIT, as the rest of tools/; emu/ (GPL v2 or later)
  *                  compiles it as it is, since the GPL takes MIT code.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      29-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -46,8 +46,10 @@ typedef enum SatdiscNames {
 } SatdiscNames;
 
 /* The date the image's volume descriptors and directory records carry: SOURCE_DATE_EPOCH when it is set
-   (reproducible-builds.org), otherwise `fallback`. */
-time_t satdisc_iso_date(time_t fallback);
+   (reproducible-builds.org), read as a 64-bit count of seconds, otherwise `fallback`. Returns 0 with the date in
+   *date, or 1 with the reason in error (error_size bytes, SATDISC_ERROR_MAX is enough) when SOURCE_DATE_EPOCH is set
+   but isn't a whole number, or is one time_t can't hold (#336). */
+int satdisc_iso_date(time_t fallback, time_t *date, char *error, size_t error_size);
 
 /* Builds the image of the folder cd_dir (UTF-8) with ip_path (UTF-8, 1-32768 bytes) in its system area, dated
    `date`, its primary volume named as `names` says, and writes it to the sink. A root IP.BIN (SATDISC_IP_NAME) is left out of the listing. Returns 0, or 1

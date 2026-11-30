@@ -1,14 +1,14 @@
 # Name:         CMakeLists.txt
 # Description:  The field length's project (#197): an SH-2 program that sums the FRT over 600 VBLANK-INs and prints
 #               the cycles a field takes, for a console's screen: field_length in 320 mode, field_length_352 in 352.
-# Version:      0.3.0
+# Version:      0.3.1
 # Created:      26-11-2026
-# Modified:     28-11-2026
+# Modified:     30-11-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
 #   cmake -S sdk/tests/field_length -B <build> -G Ninja --toolchain <sdk>/cmake/sh2eb-elf.cmake
-#   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF
+#   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF -DSATURN_BUILD_TESTS=OFF
 
 cmake_minimum_required(VERSION 3.21)
 project(field_length LANGUAGES C CXX ASM)

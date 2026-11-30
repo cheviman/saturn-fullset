@@ -4,15 +4,15 @@
 #               control that loads it and never plays it), each with Janus's 68000 sound driver and the song
 #               satasset converts from song.mid and song.sf2 (make_song.py writes them). sdk/tests/song.py configures
 #               it and runs them.
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      25-11-2026
-# Modified:     25-11-2026
+# Modified:     30-11-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as sdk/tests/sound_stream is: the driver needs the 68000's toolchain, which the SDK's own
 # build doesn't.
 #   cmake -S sdk/tests/song -B <build> -G Ninja --toolchain <sdk>/cmake/sh2eb-elf.cmake
-#   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF
+#   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF -DSATURN_BUILD_TESTS=OFF
 
 cmake_minimum_required(VERSION 3.21)
 project(song_test LANGUAGES C CXX ASM)

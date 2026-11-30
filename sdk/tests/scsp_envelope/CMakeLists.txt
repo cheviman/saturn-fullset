@@ -2,14 +2,14 @@
 # Description:  The SCSP envelope's project (#202): an SH-2 program that plays every AR, D1R, D2R and RR value on
 #               slot 0, counts the SCSP's samples and records the monitor word's low bits, for a console's screen, its
 #               audio output and stdout.
-# Version:      0.2.0
+# Version:      0.2.1
 # Created:      26-11-2026
-# Modified:     26-11-2026
+# Modified:     30-11-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
 #   cmake -S sdk/tests/scsp_envelope -B <build> -G Ninja --toolchain <sdk>/cmake/sh2eb-elf.cmake
-#   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF
+#   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF -DSATURN_BUILD_TESTS=OFF
 
 cmake_minimum_required(VERSION 3.21)
 project(scsp_envelope LANGUAGES C CXX ASM)

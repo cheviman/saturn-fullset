@@ -8,17 +8,19 @@
  *                  sdk/tests/compress.py, and shows it on the screen for a console with no link. While it
  *                  measures, the back screen's bars say the phase and the file (compress_test.h); built with
  *                  COMPRESS_TRACE the display never goes off and a line of text names each step before it runs.
- *    Version:      0.2.1
+ *    Version:      0.2.2
  *    Created:      29-11-2026
- *    Modified:     29-11-2026 (0.2.0: the progress bars and the trace build: the console's run of 0.1.0 stayed
+ *    Modified:     30-11-2026 (0.2.0: the progress bars and the trace build: the console's run of 0.1.0 stayed
  *                  black for long, with the display off from the start and nothing drawn before the end; 0.2.1: the
- *                  memcpy control against the console's figures, and a file page's rows within 40 columns)
+ *                  memcpy control against the console's figures, and a file page's rows within 40 columns; 0.2.2:
+ *                  memalign from Janus's <malloc.h>, #334)
  *    Author:       Sebastian Toyos
  */
 
 #include <janus.h>
 #include <bcl.h>
 #include <crc.h>
+#include <malloc.h> /* memalign (#334) */
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -27,9 +29,6 @@
 
 #include "compress_test.h"
 
-//? Janus's libc has memalign (libc/stdlib/memalign.c) but no header declares it (#334); declared here, as
-// tests/lwram/main.c does, until it has one.
-extern void *memalign(size_t align, size_t n);
 // Written by compress.py: CORPUS_FILES, the folder, the extensions, and each file's name, kind, size and the
 // CRC of each of its streams as the build wrote them.
 #include "corpus.h"

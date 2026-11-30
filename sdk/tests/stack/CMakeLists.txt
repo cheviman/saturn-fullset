@@ -3,14 +3,14 @@
 #               master (stack_overflow) and on the slave (stack_slave), the same recursion within the stack
 #               (stack_within, the control) and without the guard (stack_unguarded, the test's own control).
 #               tests/stack.py builds them and reads each one's --sci-out.
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      27-11-2026
-# Modified:     27-11-2026
+# Modified:     30-11-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
 #   cmake -S sdk/tests/stack -B <build> -G Ninja --toolchain <sdk>/cmake/sh2eb-elf.cmake
-#   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF
+#   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF -DSATURN_BUILD_TESTS=OFF
 
 cmake_minimum_required(VERSION 3.21)
 project(stack_guard LANGUAGES C CXX ASM)

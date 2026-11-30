@@ -4,9 +4,9 @@ Name:         sci_out.py
 Description:  The SCI test (#149) on the native emulator: runs the two discs (the test and the control)
               with --sci-out and checks the characters the SCI sent: the master sends TEXT at 9600 and then
               at 600 bit/s, the slave sends SLAVE_TEXT at 9600, and the control sends nothing.
-Version:      0.1.0
+Version:      0.1.1
 Created:      22-11-2026
-Modified:     26-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #149): the SH-2's SCI is the hardware, and the emulator's --sci-out file is
@@ -245,7 +245,7 @@ def main():
 				"-G", entries["CMAKE_GENERATOR"],
 				"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],
 				f"-DSATURN_SDK={sdk.as_posix()}",
-				"-DSATURN_BUILD_SAMPLES=OFF"]
+				"-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF"]
 			for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 				if entries.get(name):
 					configure.append(f"-D{name}={entries[name]}")

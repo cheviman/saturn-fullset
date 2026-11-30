@@ -4,15 +4,16 @@
 #               plays, two controls, and a pause in a third pass, #236), each with a data track and one audio track, CDDA_TRACK, and
 #               Janus's 68000 sound driver embedded by saturn_add_sound_driver. sdk/tests/cdda.py writes
 #               the track, configures it and runs them.
-# Version:      0.2.0
+# Version:      0.2.1
 # Created:      23-11-2026
-# Modified:     27-11-2026
+# Modified:     30-11-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as sdk/tests/sound is: the driver needs the 68000's toolchain, which the SDK's own
 # build doesn't.
 #   cmake -S sdk/tests/cdda -B <build> -G Ninja --toolchain <sdk>/cmake/sh2eb-elf.cmake
-#   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF -DCDDA_TRACK=<file>
+#   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build>
+#   	-DSATURN_BUILD_SAMPLES=OFF -DSATURN_BUILD_TESTS=OFF -DCDDA_TRACK=<file>
 
 cmake_minimum_required(VERSION 3.21)
 project(cdda_test LANGUAGES C CXX ASM)

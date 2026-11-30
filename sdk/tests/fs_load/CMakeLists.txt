@@ -3,14 +3,14 @@
 #               the same files as they are in PLAIN/ and the controls in CTL/; its program loads each with
 #               fs_load() and checks it. sdk/tests/fs_load.py writes the corpus (compress.py's), the controls and
 #               corpus.h, configures this project with FSLOAD_CORPUS, runs the disc and reads the record.
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      29-11-2026
-# Modified:     29-11-2026
+# Modified:     30-11-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
 #   cmake -S sdk/tests/fs_load -B <build> -G Ninja --toolchain <sdk>/cmake/sh2eb-elf.cmake
-#   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF
+#   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF -DSATURN_BUILD_TESTS=OFF
 #   	-DFSLOAD_CORPUS=<the folder fs_load.py wrote: corpus.h, RAW/, PLAIN/ and CTL/>
 
 cmake_minimum_required(VERSION 3.21)

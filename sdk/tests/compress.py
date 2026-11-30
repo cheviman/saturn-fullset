@@ -6,9 +6,10 @@ Description:  The compression test (#34) on the native emulator: writes the corp
               the disc, runs it and checks every output against its file, the flipped byte and the memcpy control
               (against the console's run of the disc), and prints the table. --build-only leaves the disc for a
               console; --trace builds the disc that keeps the display on and names each step on the screen.
-Version:      0.2.1
+Version:      0.2.2
 Created:      29-11-2026
-Modified:     29-11-2026 (0.2.0: --trace; 0.2.1: the memcpy control's reference is the console's figures)
+Modified:     30-11-2026 (0.2.0: --trace; 0.2.1: the memcpy control's reference is the console's figures;
+              0.2.2: SATURN_BUILD_TESTS=OFF, #343)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #34): the reference is the file itself; the memcpy control's reference is the
@@ -510,7 +511,7 @@ def main():
 			"-G", entries["CMAKE_GENERATOR"],
 			"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],
 			f"-DSATURN_SDK={sdk.as_posix()}",
-			"-DSATURN_BUILD_SAMPLES=OFF",
+			"-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF",
 			f"-DCOMPRESS_CORPUS={(base / 'corpus').as_posix()}",
 			f"-DCOMPRESS_TRACE={'ON' if args.trace else 'OFF'}"]
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):

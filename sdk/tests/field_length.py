@@ -4,9 +4,9 @@ Name:         field_length.py
 Description:  Builds sdk/tests/field_length and runs its two discs (320 and 352 mode) on the native emulator (issue
               #197): each sums the FRT at phi/32 over 600 VBLANK-INs and prints the cycles a field takes, and this
               script checks the ticks against the console's.
-Version:      0.2.0
+Version:      0.2.1
 Created:      27-11-2026
-Modified:     28-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #197): the reference is external. The ticks are the console's field, measured on a US
@@ -181,7 +181,7 @@ def main():
 			"-G", entries["CMAKE_GENERATOR"],
 			"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],
 			f"-DSATURN_SDK={sdk.as_posix()}",
-			"-DSATURN_BUILD_SAMPLES=OFF"]
+			"-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF"]
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")

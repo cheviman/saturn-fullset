@@ -5,9 +5,9 @@ Description:  Builds sdk/tests/cartcode and runs its disc on the native emulator
               --cart backup cartridge, and with the slot the disc's own product ID leaves (issue #156, #167): the
               program reads OREG8 through INTBACK and the cartridge's ID register on the A-bus, and this script
               checks OREG8 is the two-bit cartridge code and the ID is the cartridge's own byte.
-Version:      0.2.0
+Version:      0.2.1
 Created:      23-11-2026
-Modified:     26-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #156): OREG8 gives only CTG1 and CTG0, in bits 1-0, with bits 7-2 at 0 (ST-169-R1,
@@ -106,7 +106,7 @@ def build_disc(entries, project, build_dir, extra=()):
 		"-G", entries["CMAKE_GENERATOR"],
 		"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],
 		f"-DSATURN_SDK={sdk.as_posix()}",
-		"-DSATURN_BUILD_SAMPLES=OFF"]
+		"-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF"]
 	for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 		if entries.get(name):
 			configure.append(f"-D{name}={entries[name]}")

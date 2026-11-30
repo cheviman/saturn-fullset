@@ -4,9 +4,9 @@ Description:  gamemath's fix16 vec2 test (#302) on the native emulator: builds s
               build of the sdk, runs the disc with --sci-out, and checks what fix16_vec2_normalize,
               fix16_vec2_normalized, fix16_vec2_length and fix16_vec2_sqr_length gave for each case's vector against
               the same vector's direction, length and squared length in floating point.
-Version:      0.1.0
+Version:      0.1.1
 Created:      29-11-2026
-Modified:     29-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
 Modelled on fix16_vec3.py (#136). On the emulator and not on the PC for the same reason: the functions are the
@@ -216,7 +216,7 @@ def main():
 				"-G", entries["CMAKE_GENERATOR"],
 				"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],
 				f"-DSATURN_SDK={sdk.as_posix()}",
-				"-DSATURN_BUILD_SAMPLES=OFF"]
+				"-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF"]
 			for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 				if entries.get(name):
 					configure.append(f"-D{name}={entries[name]}")

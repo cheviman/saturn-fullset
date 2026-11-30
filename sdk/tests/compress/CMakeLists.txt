@@ -3,14 +3,14 @@
 #               format from the disc, unpacks it to high work RAM, VDP1 VRAM and VDP2 VRAM and times it.
 #               sdk/tests/compress.py writes the corpus (with satasset and satpack) and corpus.h, configures this
 #               project with COMPRESS_CORPUS, runs the disc and reads the record.
-# Version:      0.2.0
+# Version:      0.2.1
 # Created:      29-11-2026
-# Modified:     29-11-2026
+# Modified:     30-11-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
 #   cmake -S sdk/tests/compress -B <build> -G Ninja --toolchain <sdk>/cmake/sh2eb-elf.cmake
-#   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF
+#   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF -DSATURN_BUILD_TESTS=OFF
 #   	-DCOMPRESS_CORPUS=<the folder compress.py wrote: corpus.h and the CORPUS folder>
 #   	[-DCOMPRESS_TRACE=ON: the display never goes off and each step is named on the screen before it runs]
 

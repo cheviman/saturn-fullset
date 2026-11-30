@@ -3,9 +3,9 @@ Name:         fix16_sqrt.py
 Description:  gamemath's fix16_sqrt test (#301) on the native emulator: builds sdk/tests/fix16_sqrt from a reference
               build of the sdk, runs the disc with --sci-out, checks the root the SH-2 gave for each value against
               the exact integer root of the value, and reports the FRT ticks a pass of the roots took.
-Version:      0.1.0
+Version:      0.1.1
 Created:      29-11-2026
-Modified:     29-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
 The reference is external: the root of a fix16 v is sqrt(v / 2^16) * 2^16 = sqrt(v * 2^16), and its floor to the
@@ -206,7 +206,7 @@ def main():
 				"-G", entries["CMAKE_GENERATOR"],
 				"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],
 				f"-DSATURN_SDK={sdk.as_posix()}",
-				"-DSATURN_BUILD_SAMPLES=OFF"]
+				"-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF"]
 			for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 				if entries.get(name):
 					configure.append(f"-D{name}={entries[name]}")

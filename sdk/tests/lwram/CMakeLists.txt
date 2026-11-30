@@ -4,14 +4,14 @@
 #               master's stack at the top of low work RAM, whose heap is the part below the stack (#218); and the
 #               disc whose master's stack is all of low work RAM, which gets no heap. sdk/tests/lwram.py configures
 #               it, runs it and checks the record.
-# Version:      0.2.0
+# Version:      0.2.1
 # Created:      25-11-2026
-# Modified:     27-11-2026
+# Modified:     30-11-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
 #   cmake -S sdk/tests/lwram -B <build> -G Ninja --toolchain <sdk>/cmake/sh2eb-elf.cmake
-#   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF
+#   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF -DSATURN_BUILD_TESTS=OFF
 
 cmake_minimum_required(VERSION 3.21)
 project(lwram LANGUAGES C CXX ASM)

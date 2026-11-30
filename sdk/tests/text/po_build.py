@@ -7,9 +7,9 @@ Description:  The build-level control of #38's strings: a PO string with a chara
               it builds, then changes es.po's "Prueba de texto" to "Prueba de texto ç" (U+00E7, not in font.txt),
               checks that the build fails naming the code point and the file, and checks that the build passes
               again with the string fixed.
-Version:      0.1.0
+Version:      0.1.1
 Created:      25-11-2026
-Modified:     26-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way: the strings are built into the disc by satasset at build time, so a string with a
@@ -121,7 +121,7 @@ def main():
 			"-G", entries["CMAKE_GENERATOR"],
 			"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],
 			f"-DSATURN_SDK={sdk.as_posix()}",
-			"-DSATURN_BUILD_SAMPLES=OFF"]
+			"-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF"]
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN",
 				"LIBYAUL_IP_DIR"):
 			if entries.get(name):
