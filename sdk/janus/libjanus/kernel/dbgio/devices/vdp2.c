@@ -37,10 +37,12 @@ typedef enum state_flags {
     STATE_BUFFER_FORCE_FLUSHING = 0x10
 } state_flags_t;
 
-#define DEFAULT_NBGX_CPD_BANK    (3)
+/* Both in DBGIO_VDP2_DEFAULT_BANK, the characters from its last
+ * DBGIO_VDP2_DEFAULT_SIZE bytes (dbgio.h) */
+#define DEFAULT_NBGX_CPD_BANK    DBGIO_VDP2_DEFAULT_BANK
 #define DEFAULT_NBGX_CPD         VDP2_VRAM_ADDR(DEFAULT_NBGX_CPD_BANK, 0x1C000)
 
-#define DEFAULT_NBGX_PND_BANK    (3)
+#define DEFAULT_NBGX_PND_BANK    DBGIO_VDP2_DEFAULT_BANK
 #define DEFAULT_NBGX_MAP_PLANE_A VDP2_VRAM_ADDR(DEFAULT_NBGX_PND_BANK, 0x1E000)
 #define DEFAULT_NBGX_MAP_PLANE_B VDP2_VRAM_ADDR(DEFAULT_NBGX_PND_BANK, 0x1E000)
 #define DEFAULT_NBGX_MAP_PLANE_C VDP2_VRAM_ADDR(DEFAULT_NBGX_PND_BANK, 0x1E000)
@@ -58,13 +60,70 @@ typedef enum state_flags {
 /* A glyph's VRAM: 8x8 dots at 4 bits a dot, 32 bytes */
 #define DEFAULT_NBGX_CHAR_SIZE   0x20
 
-/* T3: NBG3 character pattern data read
- * T7: NBG3 pattern name data read
+/* The rest of these defines are the default parameters' reads (#345). The pages
+ * are the VDP2 manual's (ST-058-R2). At 16 colours and no reduction, NBG3 reads
+ * one pattern name and one character a cycle (Tables 3.2 and 3.3, pp. 33-34).
+ * Table 3.4 limits a screen's timings only from two character reads (p. 34), so
+ * either read takes any timing.
  *
- * T0 is the word's top four bits (VDP2 manual, ST-058-R2, p. 39). libyaul's
- * comment said T0 and T4 (#344) */
-#define DEFAULT_NBGX_CYCP_MASK   0xFFF0FFF0
-#define DEFAULT_NBGX_CYCP        0x00070003
+ * Alone in a normal mode they are where libyaul put them: the characters in T3
+ * and the pattern names in T7 (libyaul's comment said T0 and T4, #344) */
+#define DEFAULT_NBGX_CYCP_PN_T   7
+#define DEFAULT_NBGX_CYCP_CG_T   3
+#define DEFAULT_NBGX_CYCP_PN     VDP2_VRAM_CYCP_PNDR_NBG3
+#define DEFAULT_NBGX_CYCP_CG     VDP2_VRAM_CYCP_CHPNDR_NBG3
+
+/* p. 31: eight timings a cycle in the normal modes, four in hi-res and on the
+ * exclusive monitor, TVMD HRESO 010B to 111B (p. 16), where T4 to T7 are outside
+ * the registers' range (Figure 3.3, p. 33) */
+#define CYCP_TIMINGS_NORMAL      8
+#define CYCP_TIMINGS_HIRES       4
+#define TVMD_HRESO_MASK          0x0007
+#define TVMD_HRESO_HIRES         2
+
+/* p. 39: a word a bank, its eight 4-bit commands, with T0 in the top bits */
+#define CYCP_BANKS               4
+#define CYCP_CMD_BITS            4
+#define CYCP_CMD_MASK            0xFUL
+#define CYCP_T0_SHIFT            28
+
+/* Figure 3.3 (p. 33): a cycle reads pattern names from one of VRAM-A1 and
+ * VRAM-B1, so this is the bank shut out by dbgio's pattern names in B1 */
+#define DEFAULT_NBGX_PND_RIVAL   VDP2_VRAM_BANK_A1
+
+/* BGON (p. 49) */
+#define BGON_NBG_MASK            0x000F
+#define BGON_N0ON                0x0001
+#define BGON_N1ON                0x0002
+#define BGON_N3ON                0x0008
+#define BGON_R0ON                0x0010
+#define BGON_R1ON                0x0020
+
+/* RAMCTL's RDBS (p. 149): two bits a bank, A0's the lowest. Other than 0, the
+ * bank is RBG0's while RBG0 is displayed, and its cycle pattern is ignored */
+#define RAMCTL_RDBS_BITS         2
+#define RAMCTL_RDBS_MASK         0x3
+
+/* CHCTLA's N0CHCN and N1CHCN (pp. 59-60), and ZMCTL's N1ZMHF and N1ZMQT
+ * (p. 129) */
+#define CHCTLA_N0CHCN_SHIFT      4
+#define CHCTLA_N0CHCN_MASK       0x7
+#define CHCTLA_N1CHCN_SHIFT      12
+#define CHCTLA_N1CHCN_MASK       0x3
+#define ZMCTL_N1ZMHF             0x0100
+#define ZMCTL_N1ZMQT             0x0200
+
+/* What keeps dbgio's reads out of the cycle beside the program's screens. Each
+ * one has its assert, in _reads_fault_assert */
+typedef enum reads_fault {
+    READS_FAULT_NONE,
+    READS_FAULT_NBG3,
+    READS_FAULT_ROTATION,
+    READS_FAULT_DISPLAY,
+    READS_FAULT_BANKS,
+    READS_FAULT_TIMINGS,
+    READS_FAULT_REMOVED
+} reads_fault_t;
 
 /* CPU-DMAC channel used for _flush() and _buffer_clear() */
 #define DEV_DMAC_CHANNEL 0
@@ -122,6 +181,12 @@ static const dbgio_vdp2_t _default_params = {
 /* Device state for both async and direct VDP2 devices */
 static struct dev_state *_dev_state;
 
+/* Whether NBG3 and its reads are the default parameters': from their init until
+ * their deinit (dbgio_vdp2_default_started). It isn't in dev_state, because a
+ * device can be initialized again without a deinit, and these reads are then its
+ * own and not the program's */
+static bool _reads_owned;
+
 static void _buffer_clear(void);
 static void _buffer_area_clear(int16_t col_start, int16_t col_end, int16_t row_start, int16_t row_end);
 static void _buffer_line_clear(int16_t row);
@@ -139,6 +204,274 @@ static const cons_ops_t _cons_ops = {
 };
 
 static void _shared_display_set(bool display);
+
+static inline uint32_t __always_inline
+_cycp_cmd_get(uint32_t raw, uint32_t t)
+{
+    return (raw >> (CYCP_T0_SHIFT - (t * CYCP_CMD_BITS))) & CYCP_CMD_MASK;
+}
+
+static inline uint32_t __always_inline
+_cycp_cmd_set(uint32_t raw, uint32_t t, uint32_t cmd)
+{
+    const uint32_t shift = CYCP_T0_SHIFT - (t * CYCP_CMD_BITS);
+
+    return (raw & ~(CYCP_CMD_MASK << shift)) | (cmd << shift);
+}
+
+/* VRAM-B1's cycle pattern without NBG3's reads */
+static uint32_t
+_cycp_strip(uint32_t raw)
+{
+    for (uint32_t t = 0; t < CYCP_TIMINGS_NORMAL; t++) {
+        const uint32_t cmd = _cycp_cmd_get(raw, t);
+
+        if ((cmd == DEFAULT_NBGX_CYCP_PN) || (cmd == DEFAULT_NBGX_CYCP_CG)) {
+            raw = _cycp_cmd_set(raw, t, VDP2_VRAM_CYCP_NO_ACCESS);
+        }
+    }
+
+    return raw;
+}
+
+static uint32_t
+_cycp_timings(void)
+{
+    const uint16_t hreso = vdp2_regs_get()->tvmd & TVMD_HRESO_MASK;
+
+    return (hreso >= TVMD_HRESO_HIRES) ? CYCP_TIMINGS_HIRES : CYCP_TIMINGS_NORMAL;
+}
+
+/* What the program's screens leave no place for, with dbgio's own reads left
+ * out. The timings are _reads_fit's.
+ *
+ * A screen is the program's if it is displayed, or if any bank has reads for it.
+ * The VDP2 ignores the reads of a screen that is off (p. 49), but the program can
+ * turn the screen on again with nothing to warn dbgio. An RDBS bank is only
+ * RBG0's while RBG0 is displayed (p. 149), so it counts only then. An assert
+ * needs that too, as __reset() turns RBG0 off and leaves RAMCTL */
+static reads_fault_t
+_reads_fault_get(void)
+{
+    const vdp2_ioregs_t * const regs = vdp2_regs_get();
+    const uint16_t rdbs = ((regs->bgon & BGON_R0ON) != 0) ? regs->ramctl : 0;
+
+    uint16_t used = regs->bgon & BGON_NBG_MASK;
+    bool pn_rival = false;
+
+    if (_reads_owned) {
+        used &= ~BGON_N3ON;
+    }
+
+    for (uint32_t bank = 0; bank < CYCP_BANKS; bank++) {
+        if (((rdbs >> (bank * RAMCTL_RDBS_BITS)) & RAMCTL_RDBS_MASK) != 0) {
+            continue;
+        }
+
+        uint32_t raw = vdp2_vram_cycp_bank_get(bank)->raw;
+
+        if (_reads_owned && (bank == DEFAULT_NBGX_PND_BANK)) {
+            raw = _cycp_strip(raw);
+        }
+
+        for (uint32_t t = 0; t < CYCP_TIMINGS_NORMAL; t++) {
+            const uint32_t cmd = _cycp_cmd_get(raw, t);
+
+            if (cmd <= VDP2_VRAM_CYCP_PNDR_NBG3) {
+                used |= 1 << (cmd - VDP2_VRAM_CYCP_PNDR_NBG0);
+                pn_rival = pn_rival || (bank == DEFAULT_NBGX_PND_RIVAL);
+            } else if (cmd <= VDP2_VRAM_CYCP_CHPNDR_NBG3) {
+                used |= 1 << (cmd - VDP2_VRAM_CYCP_CHPNDR_NBG0);
+            }
+        }
+    }
+
+    if ((used & BGON_N3ON) != 0) {
+        return READS_FAULT_NBG3;
+    }
+
+    /* With RBG1, VRAM-B0 and VRAM-B1 are its own, and no normal scroll screen is
+     * displayed (p. 31, p. 49) */
+    if (((regs->bgon & BGON_R1ON) != 0) ||
+        (((rdbs >> (DEFAULT_NBGX_PND_BANK * RAMCTL_RDBS_BITS)) & RAMCTL_RDBS_MASK) != 0)) {
+        return READS_FAULT_ROTATION;
+    }
+
+    /* NBG3 goes off the display with NBG0 at 16,770,000 colours, and with NBG1 at
+     * 2048 or 32,768 (p. 61). It does too with NBG1 reduced up to 1/4 at 16
+     * colours, or up to 1/2 at 256 (Table 5.2, p. 130) */
+    const uint16_t n0chcn = (regs->chctla >> CHCTLA_N0CHCN_SHIFT) & CHCTLA_N0CHCN_MASK;
+    const uint16_t n1chcn = (regs->chctla >> CHCTLA_N1CHCN_SHIFT) & CHCTLA_N1CHCN_MASK;
+
+    if (((used & BGON_N0ON) != 0) && (n0chcn == VDP2_SCRN_CCC_RGB_16770000)) {
+        return READS_FAULT_DISPLAY;
+    }
+
+    if (((used & BGON_N1ON) != 0) &&
+        ((n1chcn == VDP2_SCRN_CCC_PALETTE_2048) ||
+         (n1chcn == VDP2_SCRN_CCC_RGB_32768) ||
+         ((n1chcn == VDP2_SCRN_CCC_PALETTE_16) && ((regs->zmctl & ZMCTL_N1ZMQT) != 0)) ||
+         ((n1chcn == VDP2_SCRN_CCC_PALETTE_256) && ((regs->zmctl & ZMCTL_N1ZMHF) != 0)))) {
+        return READS_FAULT_DISPLAY;
+    }
+
+    return pn_rival ? READS_FAULT_BANKS : READS_FAULT_NONE;
+}
+
+/* VRAM-B1's cycle pattern with the two reads in timings nothing has, or what
+ * keeps them out. A timing given to the CPU is the program's as well */
+static reads_fault_t
+_reads_fit(uint32_t *raw)
+{
+    const reads_fault_t fault = _reads_fault_get();
+
+    if (fault != READS_FAULT_NONE) {
+        return fault;
+    }
+
+    const uint32_t timings = _cycp_timings();
+
+    *raw = vdp2_vram_cycp_bank_get(DEFAULT_NBGX_PND_BANK)->raw;
+
+    if (_reads_owned) {
+        *raw = _cycp_strip(*raw);
+    }
+
+    uint32_t pn_t = DEFAULT_NBGX_CYCP_PN_T;
+    uint32_t cg_t = DEFAULT_NBGX_CYCP_CG_T;
+
+    if ((pn_t >= timings) ||
+        (_cycp_cmd_get(*raw, pn_t) != VDP2_VRAM_CYCP_NO_ACCESS) ||
+        (_cycp_cmd_get(*raw, cg_t) != VDP2_VRAM_CYCP_NO_ACCESS)) {
+        for (pn_t = 0; pn_t < timings; pn_t++) {
+            if (_cycp_cmd_get(*raw, pn_t) == VDP2_VRAM_CYCP_NO_ACCESS) {
+                break;
+            }
+        }
+
+        for (cg_t = pn_t + 1; cg_t < timings; cg_t++) {
+            if (_cycp_cmd_get(*raw, cg_t) == VDP2_VRAM_CYCP_NO_ACCESS) {
+                break;
+            }
+        }
+
+        if (cg_t >= timings) {
+            return READS_FAULT_TIMINGS;
+        }
+    }
+
+    *raw = _cycp_cmd_set(*raw, pn_t, DEFAULT_NBGX_CYCP_PN);
+    *raw = _cycp_cmd_set(*raw, cg_t, DEFAULT_NBGX_CYCP_CG);
+
+    return READS_FAULT_NONE;
+}
+
+static void
+_reads_fault_assert(reads_fault_t fault)
+{
+    assert((fault != READS_FAULT_NBG3) ||
+      !"dbgio: NBG3 is one of the program's screens, and dbgio's text needs it");
+    assert((fault != READS_FAULT_ROTATION) ||
+      !"dbgio: VRAM-B1 is RBG0's or RBG1's, and the reads of dbgio's text are in it (pp. 31, 49, 149)");
+    assert((fault != READS_FAULT_DISPLAY) ||
+      !"dbgio: NBG0's or NBG1's colours or reduction take NBG3, dbgio's text, off the display (p. 61, Table 5.2)");
+    assert((fault != READS_FAULT_BANKS) ||
+      !"dbgio: pattern names are read from VRAM-A1, and dbgio's are in VRAM-B1: one of the two (Figure 3.3). Start dbgio before the planes");
+    assert((fault != READS_FAULT_TIMINGS) ||
+      !"dbgio: VRAM-B1 has no two timings free for dbgio's reads. Start dbgio before the planes");
+    assert((fault != READS_FAULT_REMOVED) ||
+      !"dbgio: the program's cycle patterns removed dbgio's reads from VRAM-B1");
+
+    /* Without asserts, the fault goes no further */
+    (void)fault;
+}
+
+/* Adds the two reads to the program's cycle patterns, or stops with an assert
+ * that says what keeps them out. Without asserts it writes nothing and returns
+ * false */
+static bool
+_reads_set(void)
+{
+    uint32_t raw;
+    const reads_fault_t fault = _reads_fit(&raw);
+
+    if (fault != READS_FAULT_NONE) {
+        _reads_fault_assert(fault);
+
+        return false;
+    }
+
+    vdp2_vram_cycp_bank_get(DEFAULT_NBGX_PND_BANK)->raw = raw;
+
+    _reads_owned = true;
+
+    return true;
+}
+
+/* Gives NBG3 and its two timings back to the program */
+static void
+_reads_release(void)
+{
+    if (!_reads_owned) {
+        return;
+    }
+
+    vdp2_vram_cycp_bank_t * const cycp_bank =
+      vdp2_vram_cycp_bank_get(DEFAULT_NBGX_PND_BANK);
+
+    cycp_bank->raw = _cycp_strip(cycp_bank->raw);
+
+    vdp2_scrn_display_set(vdp2_scrn_display_get() & ~VDP2_SCRN_DISPTP_NBG3);
+
+    _reads_owned = false;
+}
+
+/* Run before each flush that writes the page. The program can write the cycle
+ * patterns, the screens and the TV mode between two flushes, so this checks that
+ * the text can still be displayed. If the TV mode changed to one of four
+ * timings, reads past T3 aren't made (p. 31), and they move */
+static void
+_reads_check(void)
+{
+    if (!_reads_owned) {
+        return;
+    }
+
+    const uint32_t raw = vdp2_vram_cycp_bank_get(DEFAULT_NBGX_PND_BANK)->raw;
+    const uint32_t timings = _cycp_timings();
+
+    uint32_t pn_count = 0;
+    uint32_t cg_count = 0;
+    bool past = false;
+
+    for (uint32_t t = 0; t < CYCP_TIMINGS_NORMAL; t++) {
+        const uint32_t cmd = _cycp_cmd_get(raw, t);
+
+        if (cmd == DEFAULT_NBGX_CYCP_PN) {
+            pn_count++;
+        } else if (cmd == DEFAULT_NBGX_CYCP_CG) {
+            cg_count++;
+        } else {
+            continue;
+        }
+
+        past = past || (t >= timings);
+    }
+
+    if ((pn_count != 1) || (cg_count != 1)) {
+        _reads_fault_assert(READS_FAULT_REMOVED);
+    } else if (past) {
+        (void)_reads_set();
+    } else {
+        _reads_fault_assert(_reads_fault_get());
+    }
+}
+
+bool
+dbgio_vdp2_default_started(void)
+{
+    return _reads_owned;
+}
 
 /* picolibc's stdio writes a stream a character at a time (#48); the console's parser keeps its escape
  * sequence state between characters */
@@ -164,6 +497,16 @@ _cons_dimensions_calculate(uint16_t *cols, uint16_t *rows)
         *cols >>= 1;
         *rows >>= 1;
     }
+
+    // No more than the page has (#345). 640 or 704 dots are 80 or 88 columns of a page of 64, which stopped
+    // __cons_resize on its assert. More than 256 lines are more than the 32 rows page_ptr has, so a row past
+    // them was written past its end.
+    //ok, 30-11-2026
+    const uint16_t page_rows =
+      _dev_state->page_size / (_dev_state->page_stride * sizeof(*_dev_state->page_ptr));
+
+    *cols = min(*cols, _dev_state->page_stride);
+    *rows = min(*rows, page_rows);
 }
 
 static inline void __always_inline
@@ -312,18 +655,6 @@ _scroll_screen_init(const dbgio_vdp2_t *params)
     vdp2_scrn_scroll_y_set(cell_format->scroll_screen, FIX16(0.0f));
 
     _shared_display_set(true);
-
-    // These two timings replace what the program reads there, and the rest of B1 and the other banks stay as
-    // the program set them. dbgio.h says what that does to its planes (#345). An assert's screen or an
-    // exception's has nothing to replace, because __reset clears the patterns first (#344).
-    if (_dev_state->default_params) {
-        vdp2_vram_cycp_t * const vram_cycp = vdp2_vram_cycp_get();
-        vdp2_vram_cycp_bank_t * const cycp_bank =
-          &vram_cycp->pt[DEFAULT_NBGX_CPD_BANK];
-
-        cycp_bank->raw &= DEFAULT_NBGX_CYCP_MASK;
-        cycp_bank->raw |= DEFAULT_NBGX_CYCP;
-    }
 }
 
 // The default font's charmap: one PND a glyph, all DEFAULT_FONT_GLYPH_COUNT of them, the glyphs one
@@ -356,6 +687,18 @@ _default_charmap_make(const dbgio_vdp2_t *params)
 static void
 _shared_init(const dbgio_vdp2_t *params)
 {
+    // The default parameters' reads come first (#345). They replaced whatever the program had in T3 and T7 of
+    // VRAM-B1. Now they take timings that are free, or nothing is started. An assert's screen or an exception's
+    // always has them free, because __reset turns the screens off and clears the patterns (#344).
+    //ok, 30-11-2026
+    if (params == &_default_params) {
+        if (!_reads_set()) {
+            return;
+        }
+    } else {
+        _reads_release();
+    }
+
     _dev_state_init(params);
 
     uint16_t cols;
@@ -380,6 +723,8 @@ _shared_deinit(void)
     }
 
     if (_dev_state->default_params) {
+        _reads_release();
+
         __free((void *)_dev_state->font_charmap);
     }
 
@@ -476,6 +821,10 @@ _shared_font_load(void)
 static void
 _shared_display_set(bool display)
 {
+    if (_dev_state == NULL) {
+        return;
+    }
+
     vdp2_scrn_disp_t disp;
 
     switch (_dev_state->params.cell_format->scroll_screen) {

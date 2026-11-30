@@ -2,9 +2,9 @@
 # Description:  plane_banks_test: the 2D layer's VDP2 banks and cycle patterns (#123) built for the PC, run
 #               over every set of screens sdk/tests/layer2d/plane_banks.py lists, its answers checked by the
 #               same script against the VDP2 manual's rules.
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      23-11-2026
-# Modified:     23-11-2026
+# Modified:     30-11-2026
 # Author:       Sebastian Toyos
 
 # With the PC's own compiler, apart from the Saturn build:
@@ -36,6 +36,7 @@ target_include_directories(plane_banks_test PRIVATE
 	"${CMAKE_CURRENT_SOURCE_DIR}/../vdp2/host"
 	"${CMAKE_CURRENT_SOURCE_DIR}/../mm/host"
 	"${LIBLAYER2D}"
+	"${LIBJANUS}/kernel"
 	"${LIBJANUS}/scu/bus/b/vdp"
 	"${LIBJANUS}/gamemath")
 if(MSVC)

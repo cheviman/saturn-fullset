@@ -13,9 +13,9 @@
  *                  refused set without the assert that names it. An assert of the layer the test doesn't
  *                  expect ends it with EXIT_ASSERT (#190); "plane_banks_test --assert-control" makes one
  *                  fire, for plane_banks.py --run to see the test fail by it.
- *    Version:      0.5.0
+ *    Version:      0.6.0
  *    Created:      23-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -27,9 +27,10 @@
 #include "plane_banks.h"
 
 // A line's fields (plane_banks.py's FIELDS): the mode, nine a screen, then the vertical cell scroll
-// table's size and bank, the CPU banks and the bytes kept at each bank's end (#179).
+// table's size and bank, the CPU banks, whether dbgio is started (#345) and the bytes kept at each bank's end
+// (#179).
 #define FIELDS_SCREEN	9
-#define FIELDS_TAIL	3
+#define FIELDS_TAIL	4
 #define FIELDS		(1 + (PLANE_BANKS_SCREENS * FIELDS_SCREEN) + FIELDS_TAIL + PLANE_BANKS_BANKS)
 #define LINE_MAX	1024
 
@@ -51,13 +52,13 @@ static const uint8_t _cg_x1[PLANE_BANKS_COLOURS_COUNT] = { 1, 2, 4, 4, 8 };
 // other bank of each bank's list, written here apart from plane_banks.c.
 static const uint8_t _pn_other[PLANE_BANKS_BANKS] = { 2, 3, 0, 1 };
 
-static const char * const _lack_name[] = { "fed", "setting", "display", "space", "reads", "cpu" };
+static const char * const _lack_name[] = { "fed", "setting", "display", "space", "reads", "cpu", "dbgio" };
 
 // What plane_banks_set's assert must say of a refused set (plane_banks.h: "an assert naming the screen, or
 // the CPU bank, and what it lacks"): the screen's or the bank's name, and a word for the lack.
 static const char * const _screen_name[PLANE_BANKS_SCREENS] = { "NBG0", "NBG1", "NBG2", "NBG3" };
 static const char * const _bank_name[PLANE_BANKS_BANKS] = { "VRAM-A0", "VRAM-A1", "VRAM-B0", "VRAM-B1" };
-static const char * const _lack_word[] = { NULL, "setting", "display", "bank", "reads", "CPU" };
+static const char * const _lack_word[] = { NULL, "setting", "display", "bank", "reads", "CPU", "dbgio" };
 
 // The exit codes: a fault in the answers, a line that is not a set of screens, an assert the test doesn't
 // expect (plane_banks.py's EXIT_ASSERT).
@@ -69,6 +70,20 @@ static const char * const _lack_word[] = { NULL, "setting", "display", "bank", "
 
 static vdp2_vram_cycp_t _written;
 static int _writes;
+
+// Stands in for Janus's dbgio (#345): whether it is started, as each set of the input says.
+static bool _dbgio_started;
+
+bool
+dbgio_vdp2_default_started(void)
+{
+	return _dbgio_started;
+}
+
+// dbgio's screen, its bank and its bytes there (dbgio/dbgio.h), written here apart from plane_banks.c.
+#define DBGIO_SCREEN	3
+#define DBGIO_BANK	3
+#define DBGIO_BYTES	0x4000UL
 
 // Stands in for Janus's: plane_banks_set's one write, kept for the test to compare with the plan.
 void
@@ -173,6 +188,7 @@ _parse(char *line, plane_banks_screens_t *screens)
 	screens->vcs_size = (uint32_t)strtoul(tail[0], NULL, 16);
 	screens->vcs_bank = _bank_field(tail[1]);
 	screens->cpu_banks = (uint8_t)strtoul(tail[2], NULL, 16);
+	screens->dbgio = (strcmp(tail[3], "1") == 0);
 	for (int b = 0; b < PLANE_BANKS_BANKS; b++) {
 		screens->reserved[b] = (uint32_t)strtoul(tail[FIELDS_TAIL + b], NULL, 16);
 	}
@@ -375,6 +391,15 @@ _control_table_4_11(const char *echo, const plane_banks_screens_t *screens, cons
 	return 0;
 }
 
+// The bytes kept at a bank's end: dbgio's at least in its bank, when it is started (#345).
+static uint32_t
+_kept(const plane_banks_screens_t *screens, int b)
+{
+	const uint32_t reserved = screens->reserved[b];
+
+	return (screens->dbgio && (b == DBGIO_BANK) && (reserved < DBGIO_BYTES)) ? DBGIO_BYTES : reserved;
+}
+
 // The bytes of each bank the plan's data takes, counted here apart from plane_banks.c: each piece from the
 // start of its first bank, 20000H a bank it goes through and the rest in its last (plane_banks.h).
 static void
@@ -435,7 +460,7 @@ _control_figure_3_3(const char *echo, const plane_banks_screens_t *screens, cons
 			const uint8_t from = plan->pn_bank[m];
 			const uint8_t to = _pn_other[plan->pn_bank[n]];
 
-			if ((used[to] + moves->pn_size + screens->reserved[to]) > PLANE_BANKS_BANK_SIZE) {
+			if ((used[to] + moves->pn_size + _kept(screens, to)) > PLANE_BANKS_BANK_SIZE) {
 				continue;
 			}
 			plane_banks_plan_t control = *plan;
@@ -483,6 +508,11 @@ _control_kept(const char *echo, const plane_banks_screens_t *screens, const plan
 	if ((used[most] == 0) || (used[most] > PLANE_BANKS_BANK_SIZE)) {
 		return 0;
 	}
+	// The script checks that the set passes with nothing kept. In dbgio's bank its bytes would stay kept, so
+	// the bytes past them are dbgio_cases's (#345).
+	if (screens->dbgio && (most == DBGIO_BANK)) {
+		return 0;
+	}
 	plane_banks_screens_t full = *screens;
 
 	full.reserved[most] = PLANE_BANKS_BANK_SIZE - used[most];
@@ -502,6 +532,50 @@ _control_kept(const char *echo, const plane_banks_screens_t *screens, const plan
 		return faults + 1;
 	}
 	_plan_print(line, "kept", plan);
+	return faults;
+}
+
+// dbgio's controls (#345). plane_banks_check must refuse the plan without dbgio's two reads, and with its
+// pattern names read from another bank. plane_banks_set must stop on an assert, and write nothing, when the set
+// says dbgio is started and it isn't, or the other way round. Returns the faults.
+static int
+_control_dbgio(const char *echo, const plane_banks_screens_t *screens, const plane_banks_plan_t *plan)
+{
+	int faults = 0;
+
+	if (screens->dbgio) {
+		plane_banks_plan_t removed = *plan;
+
+		for (int t = 0; t < TIMINGS_NORMAL; t++) {
+			const uint8_t cmd = _slot(plan, DBGIO_BANK, t);
+
+			if ((cmd == DBGIO_SCREEN) || (cmd == (CMD_CG + DBGIO_SCREEN))) {
+				_slot_set(&removed, DBGIO_BANK, t, CMD_NA);
+			}
+		}
+		if (plan->pn_bank[DBGIO_SCREEN] != DBGIO_BANK || plan->cg_bank[DBGIO_SCREEN] != DBGIO_BANK) {
+			printf("FAIL %s: the plan's NBG3 is not in dbgio's bank\n", echo);
+			faults++;
+		}
+		faults += _control(echo, screens, &removed, "a plan without dbgio's reads");
+	}
+
+	const int writes = _writes;
+
+	_dbgio_started = !screens->dbgio;
+	const char *text = _set_assert(screens);
+
+	_dbgio_started = screens->dbgio;
+	if ((text == NULL) || (strstr(text, "dbgio is started") == NULL)) {
+		printf("FAIL %s: plane_banks_set takes a set that doesn't say whether dbgio is started: %s\n", echo,
+		    (text == NULL) ? "no assert" : text);
+		faults++;
+	}
+	if (_writes != writes) {
+		printf("FAIL %s: plane_banks_set wrote the cycle patterns of a set that doesn't say whether dbgio is "
+		    "started\n", echo);
+		faults++;
+	}
 	return faults;
 }
 
@@ -535,6 +609,7 @@ main(int argc, char **argv)
 			fprintf(stderr, "plane_banks_test: not a set of screens: %s\n", echo);
 			return EXIT_LINE;
 		}
+		_dbgio_started = screens.dbgio;
 		plane_banks_fail_t fail = plane_banks_work_out(&screens, &plan);
 		if (fail.lack != PLANE_BANKS_FED) {
 			const char *name = (fail.lack == PLANE_BANKS_LACK_CPU) ? _bank_name[fail.which] :
@@ -550,6 +625,12 @@ main(int argc, char **argv)
 			}
 			if (_writes != writes) {
 				printf("FAIL %s: plane_banks_set wrote the cycle patterns of a refused set\n", echo);
+				faults++;
+			}
+			// A refused screen that is dbgio's is named as dbgio's, not as the program's (#345).
+			if (screens.dbgio && (fail.lack != PLANE_BANKS_LACK_CPU) && (fail.which == DBGIO_SCREEN) &&
+			    ((text == NULL) || (strstr(text, "dbgio's") == NULL))) {
+				printf("FAIL %s: plane_banks_set's assert does not say NBG3 is dbgio's\n", echo);
 				faults++;
 			}
 			continue;
@@ -573,6 +654,7 @@ main(int argc, char **argv)
 		faults += _control_table_4_11(echo, &screens, &plan);
 		faults += _control_figure_3_3(echo, &screens, &plan);
 		faults += _control_kept(echo, &screens, &plan);
+		faults += _control_dbgio(echo, &screens, &plan);
 	}
 	fprintf(stderr, "plane_banks_test: %d plans, %d faults\n", plans, faults);
 	return ((faults != 0) || (plans == 0)) ? EXIT_FAULTS : 0;

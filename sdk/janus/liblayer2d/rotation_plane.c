@@ -5,9 +5,9 @@
  *                  VDP2 register shadow, and writes the rotation parameter and coefficient tables for a view or a
  *                  floor. rotation_plane.h says where everything goes; sdk/tests/rotation/rotation_rules.py works the
  *                  same out apart.
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      24-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2); each names its page, table or figure. The registers
@@ -22,6 +22,7 @@
 #include <stddef.h>
 #include <string.h>
 
+#include <dbgio/dbgio.h>
 #include <gamemath/fix16/fix16_trig.h>
 #include <vdp2/cram.h>
 #include <vdp2/map.h>
@@ -55,6 +56,7 @@ static const uint16_t _PALETTE_SIZE[PLANE_BANKS_COLOURS_COUNT] = { 16, 256, 2048
 // RAMCTL (p. 149): two RDBS bits a bank from bit 0 (A0, A1, B0, B1); 10B the bank holds RBG0's pattern names, 11B
 // its characters or bit map.
 #define _RDBS_BITS		2
+#define _RDBS_BANK_MASK		0x3U
 #define _RDBS_MASK		0x00FFU
 #define _RDBS_PN		0x2U
 #define _RDBS_CG		0x3U
@@ -553,8 +555,15 @@ rotation_layer_set(rotation_layer_t *layer, const rotation_plane_t *planes, uint
 		assert(((uint32_t)layer->height * _COEF_BYTES <= ROTATION_COEF_BYTES) ||
 		    !"rotation: more display lines than a coefficient table holds");
 	}
+	// dbgio's NBG3 reads VRAM-B1 while dbgio is started (#345). With RBG1 no normal scroll screen is displayed
+	// (p. 49), and the cycle pattern of a bank that is RBG0's is ignored (p. 31).
+	const bool dbgio = dbgio_vdp2_default_started();
+
+	assert(!dbgio || !rbg1_on || !"rotation: RBG1 takes NBG3, dbgio's text, off the display (p. 49)");
+	assert(!dbgio || ((rdbs & (_RDBS_BANK_MASK << (DBGIO_VDP2_DEFAULT_BANK * _RDBS_BITS))) == 0) ||
+	    !"rotation: VRAM-B1 is RBG0's, and the reads of dbgio's text are in it (p. 31)");
 	for (uint32_t b = 0; b < PLANE_BANKS_BANKS; b++) {
-		assert((used[b] <= PLANE_BANKS_BANK_SIZE - config->reserved[b]) ||
+		assert((used[b] <= PLANE_BANKS_BANK_SIZE - plane_banks_kept((uint8_t)b, config->reserved[b])) ||
 		    !"rotation: the data runs into a bank's reserved bytes");
 	}
 

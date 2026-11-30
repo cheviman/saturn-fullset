@@ -300,6 +300,27 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/dbgio_utf8/dbgio_utf8.py build/sdk/tests/dbgio_utf8 --control --expect-fail "missing: column 0: glyph 0x84, expected 0x3F"
    ```
 
+   The test of dbgio beside a program's own planes (#345), [`tests/dbgio_planes`](tests/dbgio_planes): three
+   planes made by formulas and dbgio's text over them. dbgio starts before the planes or after them, at
+   320x224, in hi-res (640x224) and on the exclusive monitor (320x480). `dbgio_planes.py` checks the cycle
+   patterns by `plane_banks.py`'s rules, with dbgio's NBG3 as one screen more. It also checks BGON, the text in
+   dbgio's page, and every dot of the frame, worked out from `scene.h` and dbgio's font. On the `after` discs,
+   none of the planes' reads may have moved. `after_in_b1` and `first_in_b1` have two planes in VRAM-B1, with a
+   read in T3, where dbgio has its own when it is alone. `first_keep_a0` keeps VRAM-A0 whole, so the planes
+   planned alone read their pattern names from A1. Planned with dbgio they don't. `again_normal` closes dbgio and
+   starts it again beside its planes. `closed_normal` closes it, and NBG3 and its reads must be gone. The `alone`
+   discs change the TV mode after dbgio starts, so its read in T7 moves.
+
+   The 15 controls must stop on the assert that says why, with dbgio's reads alone on its screen (#344). Three
+   have pattern names in A1: fixed there before and after dbgio starts, and put there by a plan made without
+   dbgio. The others are NBG3 as a plane, VRAM-B1 with no two timings free, RBG0 in VRAM-B1 and RBG1, each in
+   both orders; NBG1 at 2048 colours; cycle patterns cleared under dbgio; and the two sets whose
+   `plane_banks_screens_t.dbgio` is wrong. With no `--disc` or `--control`, it runs all 28:
+
+   ```
+   py sdk/tests/dbgio_planes/dbgio_planes.py build/sdk/tests/dbgio_planes
+   ```
+
    The text test (#38) draws the strings of `tests/text/en.po` or `es.po` in `font.png`'s 8x16 glyphs
    (`make_font.py` writes the sheet from dbgio's default font, with Á, Í, Ó and Ú made), as VDP1 sprites at
    whole pixels with each glyph's width, a line built at run time among them, and one string as cells of
@@ -1348,10 +1369,23 @@ needs and never places it by address:
 | VDP1 VRAM | 512 KB | the command tables, from `vdp1_vram_partitions_set` | `sprite_vram` (liblayer2d), `vram_pool` over any region |
 | VDP2 VRAM | 512 KB in four banks | dbgio's top 16 KB of bank B1 | liblayer2d's planes with `plane_banks`, which plans around the bytes a program keeps at a bank's end; `vram_pool` over a bank |
 
-dbgio's 16 KB are not all it needs on the VDP2. It also takes NBG3 and two timings of B1's cycle pattern, which no
-plan keeps for it. So dbgio on the VDP2 is for a program with no scroll screens of its own: `dbgio/dbgio.h` says
-what happens beside them, and #345 is the issue. An assert or an exception clears every bank's pattern before it
-shows its text (#344).
+dbgio's 16 KB are not all it needs on the VDP2. With its default parameters it also takes NBG3 and two timings of
+B1's cycle pattern, until `dbgio_dev_deinit`. It works beside a program's own planes (#345), and neither replaces
+the other's reads:
+
+- **dbgio first, then the planes:** the planes are planned with dbgio's two reads, which fit in hi-res and on the
+  exclusive monitor too. `plane_layer_set` does it by itself, and keeps dbgio's 16 KB. A program that calls
+  `plane_banks_set` sets `plane_banks_screens_t.dbgio` to `dbgio_vdp2_default_started()`, and the wrong value
+  stops it. If dbgio is started first, the plan can keep the planes' pattern names out of VRAM-A1, the bank that
+  can't be read beside B1 (ST-058-R2, Figure 3.3). `dbgio_display_set(false)` hides the text until it is wanted.
+- **The planes first, then dbgio:** dbgio takes two free timings of B1 and moves nothing. The planes must have
+  left its 16 KB free, as `PLANE_LAYER_CONFIG_DEFAULT` does.
+
+What the VDP2 can't display stops with an assert that says why: pattern names in VRAM-A1, a plane on NBG3, no two
+timings free in B1, RBG0 in B1 or RBG1, or colours or a reduction that take NBG3 off the display. A program that
+writes the cycle patterns itself keeps dbgio's two reads, and `dbgio_flush` stops if they are gone.
+`dbgio/dbgio.h` has the details. An assert or an exception clears every bank's pattern before it shows its text
+(#344). //? What the console shows with dbgio beside planes was not measured.
 
 Nothing the SCU's DMA moves can be in low work RAM, which that DMA doesn't reach (#110): what Janus's VDP DMA queue
 or `gst_put` loads comes from malloc.
@@ -1661,7 +1695,10 @@ that fits only without it, is refused, naming the first screen whose reads have 
 wrong, 0.2.0's, and every two banks) and with free ones, each carry the answer the page gives, which the layer
 and the script's search must both give. And for every plan with room for it, one screen's pattern names moved
 to the bank another screen's shut out must be refused by the layer, and by the script for that rule alone, so
-without the rule the test fails. It needs
+without the rule the test fails. 52 sets with dbgio started (`plane_banks_screens_t.dbgio`, #345) also carry the
+answer read from the manual, and so do 1,079 of the combinations, again, with NBG3 off and dbgio started. For
+each of their plans, the one without dbgio's reads must be refused. For every plan, `plane_banks_set` must stop
+and write nothing when the set is wrong about whether dbgio is started. It needs
 Python 3; `LIBLAYER2D` points it at another copy of the layer:
 
 ```

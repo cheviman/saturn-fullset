@@ -5,9 +5,9 @@
  *                  works out their cycle patterns (plane_banks, #123) and streams a map into its page as the
  *                  plane scrolls. The pattern name rules are pattern_name.c's since #124. scroll_plane.h says where everything goes; sdk/tests/planes/planes_rules.py works
  *                  the same out apart.
- *    Version:      0.1.2
+ *    Version:      0.1.3
  *    Created:      23-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2); each names its page, table or figure.
@@ -17,6 +17,7 @@
 #include <stddef.h>
 #include <string.h>
 
+#include <dbgio/dbgio.h>
 #include <vdp2/cram.h>
 #include <vdp2/scrn.h>
 #include <vdp2/tvmd.h>
@@ -431,13 +432,15 @@ _plan(plane_layer_t *layer, plane_banks_screens_t *screens, bool set, const plan
 	screens->vcs_bank = PLANE_BANKS_ANY;
 	screens->vcs_size = _columns_bytes(layer);
 	screens->cpu_banks = config->cpu_banks;
-	// The bytes the program keeps and, under them in their bank, #125's line scroll tables: the plan goes
+	// dbgio's NBG3 is planned with the planes while it is started (#345).
+	screens->dbgio = dbgio_vdp2_default_started();
+	// The bytes the program keeps (or dbgio's, #345) and, under them in their bank, #125's line scroll tables: the plan goes
 	// around both, or refuses the planes that don't fit (#179).
 	const uint32_t lines = _lines_bytes(layer);
 
 	assert((lines == 0) || (config->lines_bank < PLANE_BANKS_BANKS));
 	for (int b = 0; b < PLANE_BANKS_BANKS; b++) {
-		screens->reserved[b] = config->reserved[b] + (((lines != 0) && (b == config->lines_bank)) ? lines : 0);
+		screens->reserved[b] = plane_banks_kept((uint8_t)b, config->reserved[b]) + (((lines != 0) && (b == config->lines_bank)) ? lines : 0);
 	}
 	const plane_banks_fail_t fail = set ? plane_banks_set(screens, &layer->plan) :
 	    plane_banks_work_out(screens, &layer->plan);
@@ -616,8 +619,8 @@ plane_layer_set(plane_layer_t *layer, const plane_t *planes, uint8_t count, cons
 	const uint32_t lines = _lines_bytes(layer);
 
 	if (lines != 0) {
-		uint32_t at = ((uint32_t)config->lines_bank + 1) * PLANE_BANKS_BANK_SIZE - config->reserved[config->lines_bank] -
-		    lines;
+		uint32_t at = ((uint32_t)config->lines_bank + 1) * PLANE_BANKS_BANK_SIZE -
+		    plane_banks_kept(config->lines_bank, config->reserved[config->lines_bank]) - lines;
 
 		for (int k = 0; k < 2; k++) {
 			if ((layer->nbg[k].plane != NULL) && layer->nbg[k].plane->line_scroll) {
@@ -632,6 +635,10 @@ plane_layer_set(plane_layer_t *layer, const plane_t *planes, uint8_t count, cons
 	uint16_t disp = (uint16_t)shown;
 
 	for (int k = 0; k < PLANE_SCREENS; k++) {
+		// dbgio's screen is on or off as dbgio has it (#345).
+		if ((k == PLANE_BANKS_DBGIO_SCREEN) && dbgio_vdp2_default_started()) {
+			continue;
+		}
 		// BGON: NxON bit k, NxTPON bit 8 + k (p. 49).
 		disp &= (uint16_t)~((1U << k) | (0x0100U << k));
 	}
