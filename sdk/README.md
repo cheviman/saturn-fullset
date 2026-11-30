@@ -1274,7 +1274,7 @@ two speedups there are what #49 asks for.
 
 Janus's C library is picolibc's (#48): `<stdio.h>`, `<string.h>`, `<stdlib.h>`, `<math.h>` and the rest are
 the standard ones, and libjanus adds what picolibc leaves to the system: the malloc family over TLSF, `_exit`,
-`__assert_func` (a failed assert's message on the screen) and `stdin`, `stdout` and `stderr` (below).
+`__assert_func` (a failed assert's message through the SCI and on the screen) and `stdin`, `stdout` and `stderr` (below).
 `memalign` is in `<malloc.h>` and `aligned_alloc` in `<stdlib.h>` (below). picolibc keeps `errno` and the rest of its state
 thread-local, through GBR, and each CPU has a block of its own, filled from the program's `.tdata` and `.tbss`
 before anything else runs on it (`janus.x`, `__sys_init`, `_slave_init`). The check,
@@ -1305,7 +1305,8 @@ python3 sdk/tests/memalign.py build/sdk --control shift
 
 `printf`, `puts`, `fprintf(stderr, ...)` and the rest go out through the serial port (SCI) of the CPU that
 writes them, the master's or the slave's, at 9600 bit/s, 8 data bits, no parity, one stop bit: each CPU sets
-its SCI so at its start, and a program may change it (stdout follows) or clear TE to silence it. stdout and
+its SCI so at its start, and a program may change it (stdout follows) or clear TE to silence it; a program
+that logs has its lines sent first (below). stdout and
 stderr are the same line, unbuffered, with no newline translation; stdin reads nothing yet. `%f` takes a
 `double` (libyaul's took a fix16). On the native emulator, `--sci-out` holds what each CPU sent (above). The
 check, [`tests/stdio`](tests/stdio): the master writes known texts with `%d %s %f` and others through `printf`,
@@ -1315,6 +1316,38 @@ each CPU clearing its SCI's TE first, sends nothing.
 
 ```
 python3 sdk/tests/stdio.py build/sdk
+```
+
+### The log
+
+`<sys/log.h>` (in `<janus.h>`) has `log_error`, `log_warn`, `log_info`, `log_debug` and `log_trace` (#26): printf's
+format and arguments, no newline. `log_warn("%d left out", n)` sends `warn: 3 left out` through the serial port (SCI)
+of the CPU that calls it, and the program goes on.
+
+- **The threshold is the build's**: `saturn_add_disc(... LOG_LEVEL info)`, or `saturn_add_program`'s; by default
+  `debug` in a Debug build and `warn` in any other. A call below it isn't in the program: no text, no call, and its
+  arguments aren't evaluated. libjanus and its tree's libraries have their own, `-DLIBJANUS_LOG_LEVEL=<level>` when
+  Janus is built, with the same defaults. `log_level_set` can only leave more lines out while the program runs.
+  `LIBJANUS_DEBUG_RELEASE=0` takes libjanus's asserts out and leaves the log alone.
+- **A call never waits for the SCI.** The line goes whole into that CPU's 1024-character FIFO, and the SCI's transmit
+  interrupt (TXI) sends it, at level 1 on the master and 15 on the slave. A line that doesn't fit is lost whole, and
+  once there is room `error: log overflow, lines lost: N` goes out before any newer line.
+- **stdout, the log and dbgio's `DBGIO_DEV_SCI` share the SCI in the order written.** stdout loses nothing and waits,
+  now also for the lines ahead of it: up to 1.07 s with the FIFO full. `exit` and `abort` send what the FIFO holds.
+- **An assert** sends what the FIFO holds and then its text through the SCI, by polling with interrupts masked, before
+  it draws the same text on the screen: the screen comes later by as long as the SCI takes to send them.
+- **On the screen too**: `log_output_set(dbgio_puts)`, with dbgio on one of its screens, also gives it each line.
+
+The check, [`tests/log`](tests/log), builds its discs in Debug, in Release, and in Release without libjanus's asserts
+and with `LIBJANUS_LOG_LEVEL=debug`. What each must send is worked out from its source and libjanus's, and compared
+with `--sci-out`: the levels, the runtime threshold, a line cut at 160 characters, the assert's text (also on the
+screen, every character), full FIFOs and their counts, the order beside stdout, an interrupt, dbgio and the slave, and
+the lines left at `exit`. A program whose calls are all below the threshold must be byte for byte the one with none. A
+field that logs more than the FIFO holds must take what one that logs nothing does, within one FRT tick. Each check has a
+control that must fail it, which the script runs every time. It needs the native with the SCI's interrupts (#351).
+
+```
+python3 sdk/tests/log.py build/sdk
 ```
 
 A program starts and ends through GCC's own start files (#48): `crti.o`, `crtbegin.o`, `crtend.o` and `crtn.o`

@@ -17,6 +17,7 @@
 #include <unistd.h>
 
 #include <cd-block.h>
+#include <sys/log.h>
 #include "fs/cd/cdfs.h"
 
 // The number of files open at once: ours, not a hardware limit.
@@ -82,6 +83,8 @@ open(const char *path, int flags, ...)
 	const int r = cdfs_path_find(path, &entry);
 
 	if (r < 0) {
+		// Not an error of libjanus's: a program may open a file to see whether it is there (#26).
+		log_debug("open: %s: errno %d", path, -r);
 		errno = -r;
 		return -1;
 	}

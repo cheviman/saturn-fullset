@@ -14,11 +14,23 @@
 #include <dbgio/dbgio.h>
 
 #include <internal.h>
+#include <cpu-internal.h>
 #include <vdp-internal.h>
 
 #define ASSERTION_MAX_COUNT 3
 
+/* A 32-bit int in decimal: its sign, ten digits and the end */
+#define LINE_BUFFER_SIZE    12
+
+static void _message_puts(void (*text_puts)(const char *text), const char *file, int line, const char *func,
+  const char *failed_expr);
+
 /*
+ * The text goes out through the SCI first (#26): that needs nothing but this
+ * CPU, while the screen needs the VDP2, dbgio and the V-BLANK, any of which
+ * may be what failed, and __reset turns the slave off, which is where an
+ * assert of the slave's ends. The lines logged before it go out ahead of it.
+ *
  * picolibc's assert.h calls __assert_func with the line as an int (#48),
  * where libyaul's entry point took it as a string; the message is the
  * same, on the screen as before.
@@ -35,6 +47,8 @@ __assert_func(const char *file, int line, const char *func, const char *failed_e
 
     assertion_count++;
 
+    _message_puts(__cpu_sci_tx_crash_puts, file, line, func, failed_expr);
+
     if (assertion_count == 0) {
         __reset();
 
@@ -49,18 +63,33 @@ __assert_func(const char *file, int line, const char *func, const char *failed_e
         dbgio_puts("\n");
     }
 
-    dbgio_puts("Assertion \"");
-    dbgio_puts(failed_expr);
-    dbgio_puts("\" failed");
+    _message_puts(dbgio_puts, file, line, func, failed_expr);
 
-    dbgio_puts(": file \"");
-    dbgio_puts(file);
-    dbgio_puts("\"");
+    vdp2_tvmd_vblank_in_next_wait(1);
+    dbgio_flush();
+    __vdp2_commit(0);
+    __vdp2_commit_wait(0);
 
-    dbgio_puts(", line ");
+    abort();
+}
+
+/* The same text to the SCI and to the screen */
+static void
+_message_puts(void (*text_puts)(const char *text), const char *file, int line, const char *func,
+  const char *failed_expr)
+{
+    text_puts("Assertion \"");
+    text_puts(failed_expr);
+    text_puts("\" failed");
+
+    text_puts(": file \"");
+    text_puts(file);
+    text_puts("\"");
+
+    text_puts(", line ");
     {
-        char line_buf[12];
-        char *ptr = line_buf + 11;
+        char line_buf[LINE_BUFFER_SIZE];
+        char *ptr = line_buf + LINE_BUFFER_SIZE - 1;
         *ptr = '\0';
 
         if (line < 0) {
@@ -73,20 +102,13 @@ __assert_func(const char *file, int line, const char *func, const char *failed_e
             line /= 10;
         } while (line > 0);
 
-        dbgio_puts(ptr);
+        text_puts(ptr);
     }
 
     if ((func != NULL) && (*func != '\0')) {
-        dbgio_puts(", function: ");
-        dbgio_puts(func);
+        text_puts(", function: ");
+        text_puts(func);
     }
 
-    dbgio_puts("\n");
-
-    vdp2_tvmd_vblank_in_next_wait(1);
-    dbgio_flush();
-    __vdp2_commit(0);
-    __vdp2_commit_wait(0);
-
-    abort();
+    text_puts("\n");
 }

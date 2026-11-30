@@ -28,8 +28,8 @@ static void _tei_ihr_handler(void);
 #define IHR_INDEX_TXI 2
 #define IHR_INDEX_TEI 3
 
-/* stdout's line (#48): 9600 bit/s, 8 data bits, no parity, one stop bit. n = 0 and N = 22 are table 13.3's
- * pair for a 28.7 MHz operating frequency, error 1.55% (SH7604 manual, p. 348), the rate the emulator's SCI
+/* stdout's line (#48) and the log's (#26): 9600 bit/s, 8 data bits, no parity, one stop bit. n = 0 and N = 22
+ * are table 13.3's pair for a 28.7 MHz operating frequency, error 1.55% (SH7604 manual, p. 348), the rate the emulator's SCI
  * test measured (#149). The column's faster rates, 19200 and 38400, are 2.68% off, which leaves a receiver
  * little room for its own error */
 #define STDIO_SCI_CLOCK_DIV     CPU_SCI_CLOCK_DIV_4
@@ -41,8 +41,12 @@ static void _tei_ihr_handler(void);
 #define STDIO_SCI_BIT_CYCLES    (128 * (STDIO_SCI_BRR + 1))
 #define STDIO_SCI_WAIT_PASSES   (STDIO_SCI_BIT_CYCLES / 2)
 
-/* SCR's TE (13.2.6, p. 339) */
+/* SCR's TIE and TE (13.2.6, pp. 339-340) */
+#define SCR_TIE                 0x80
 #define SCR_TE                  0x20
+
+/* Weak: only a program that sends something links cpu_sci_tx.c */
+extern bool __cpu_sci_tx_interrupt(void) __weak;
 
 static callback_t _master_ihr_callbacks[4];
 static callback_t _slave_ihr_callbacks[4];
@@ -88,11 +92,12 @@ __cpu_sci_init(void)
     }
 }
 
-/* stdout and stderr go out through the SCI of the CPU that writes them (libc/stdio/stdio.c, #48); this sets
- * that CPU's SCI up for them, run by each CPU at its start: the manual's initialization (13.3.2, figure
- * 13.4), TE and RE off, the format and the rate, the clock source, one bit time, and TE alone: stdin has
- * no source, so the receiver stays off.
+/* stdout and stderr (libc/stdio/stdio.c, #48), the log and a crash's text (#26) go out through the SCI of the
+ * CPU that writes them (cpu_sci_tx.c); this sets that CPU's SCI up for them, run by each CPU at its start: the
+ * manual's initialization (13.3.2, figure 13.4), TE and RE off, the format and the rate, the clock source, one
+ * bit time, and TE alone: stdin has no source, so the receiver stays off.
  *
+ * //? The rate and the framing the cable takes are #1's and #2's: until they say, they are stdout's
  * //? Which of the two SH-2s' TxD pins reach a connector on the Saturn's board isn't known here: the
  * emulator's --sci-out shows both */
 void
@@ -240,6 +245,17 @@ static void __interrupt_handler
 _txi_ihr_handler(void)
 {
     volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
+
+    /* TIE cleared after the CPU took the request: there is nothing to send, and clearing TDRE below would send
+     * the last character again */
+    if ((cpu_ioregs->scr & SCR_TIE) == 0) {
+        return;
+    }
+
+    /* The log's lines (#26), which clear TDRE or TIE themselves */
+    if ((__cpu_sci_tx_interrupt != NULL) && __cpu_sci_tx_interrupt()) {
+        return;
+    }
 
     callback_t * const ihr_callbacks = _ihr_callbacks_get();
     callback_t * const ihr_callback = &ihr_callbacks[IHR_INDEX_TXI];

@@ -200,7 +200,9 @@ cpu_sci_interrupt_priority_set(uint8_t priority)
 {
         volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
 
-        cpu_ioregs->iprb &= 0x7FFF;
+        /* The level is bits 15-12 (SH7604 hardware manual 5.3.2, p. 90). libyaul
+         * kept bits 14-12 (0x7FFF), so a lower level was OR'ed with the old one */
+        cpu_ioregs->iprb &= 0x0FFF;
         cpu_ioregs->iprb |= (priority & 0x0F) << 12;
 }
 
