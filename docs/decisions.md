@@ -3830,6 +3830,39 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     reaches. A real drive (#324): the SAROO reads about 7 times faster than a 2x drive, so the console's run says
     `fs_load` is right there, not what a load costs.
 
+- **After an exception, the console does not display NBG3 under libsgl's base state, and does under Janus's own;
+  the native displays it under both** (30-11-2026, #348). The measurement: `sdk/tests/exception_screen` 0.2.0
+  (4532799), four discs that take s9's address error on purpose (#16: a MOV.L at A5A5A5A9) and run
+  `__exception_assert`'s steps with a colour in the back screen after each and a verdict after the commit, read
+  back from the chips: the font's glyph 'A' at VRAM 0x7C820, palette 127 at colour RAM 0xFE0, the page's row 0 at
+  0x7E000 and the legend's last row; then, 2 s later, a row of pattern names written by the CPU into the page, no
+  DMA. On the US Model 2 with the SAROO (Sebas's videos, 30-11-2026, the ISOs `aa4cc0de`, `5e567480`, `780e2f23`,
+  `558d244e`):
+  - **`sgl`** (slInitSystem, 8 frames, the error; the handler as Janus runs it): bright green, the verdict "all in
+    the chips", and **nothing on NBG3**: not the legend, not the CPU's row 2 s later.
+  - **`sgl_wait2`** (SCU DMA level 2 waited after the flush, before the commit): the same. The handler reached the
+    verdict there (the wait before the commit returned, or the TV would not have changed), and its green is the
+    same colour as `sgl`'s on camera, so `sgl`'s is the verdict too, not `__reset()`'s green 7.
+  - **`sgl_noflush`** (the control, no flush): blue, "page row 0 missing", and no CPU's row either.
+  - **`janus`** (the handler's steps under Janus's own state, no SGL): bright green **with the legend and the
+    CPU's row**, in yellow (the font's colour 11).
+  - The native (build/emu-msvc, BIOS 1.01a U, 1200 frames): the first three bright green with the legend and the
+    row, `sgl_noflush` blue with the row alone, the SCI's `font ok pal ok page ok tail ok` (`page missing tail
+    missing` on the control), both back words 83E0 (FC00).
+  - So the page's DMA, the font and the palette all land (the verdict), the 12-bit D2C moves the whole page (the
+    last row), and a wait on level 2 changes nothing: what the console does not do is show NBG3 under the
+    registers libsgl's base state leaves and `__reset()` and dbgio don't write. The final state of `sgl` is s9's
+    word for word (TVMD 8100, RAMCTL 1327, BGON 0008, CYCA0/A1/B0 FEEE EEEE, CYCB1 0447 55F3, CHCTLA 1010, PNCN3
+    C0EC, MPABN3 3F3F, PRINB 0702, SPCTL 0023, windows (0,0)-(27E,1BE)); `janus`'s differs in RAMCTL 0301, the
+    cycle patterns FFFF (B1 FFF7 FFF3), CHCTLA 0000, TVMD 8000, SPCTL 0020, PRINA 0101, PRIR 0001, windows 0, and
+    NBG0 to NBG2 and RBG0's pattern name control and maps 0. The 18 other discs of #16 show their pages on the
+    console under libsgl's state with NBG0, NBG1 and RBG0 on (BGON 001B): the state that fails is theirs with those
+    three off. ST-058-R2 says the rotation data bank bits apply only while the rotation scroll screen shows
+    (p. 147) and colour RAM mode 1 is the mode those 18 run under, so neither is the rule on paper.
+  - **Which register** is `exception_screen_sgl_sweep` (0.3.0): after the verdict, each of those differences alone
+    from the handler's state, 3 s under its own colour, then all together, in a loop; its console reading goes
+    here, with the native's rule, when it is in. Not measured: Linux, macOS.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

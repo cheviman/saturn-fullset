@@ -9,17 +9,35 @@
  *                  shows them, are the legend of the colours. Two seconds after the verdict the CPU writes one more
  *                  row into the page in VRAM, no DMA: a row that shows under a legend that doesn't says the page's
  *                  DMA is what the console lost; no row at all says NBG3 itself is not shown there.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      30-11-2026
  *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
  *
- *    Four discs (CMakeLists.txt): exception_screen_sgl, s9's state (slInitSystem, the frames, then the error, as
+ *    Five discs (CMakeLists.txt): exception_screen_sgl, s9's state (slInitSystem, the frames, then the error, as
  *    sgl_events does) and the handler's steps as Janus runs them; exception_screen_sgl_wait2, the same with SCU DMA
  *    level 2 waited after the flush and before the commit, the one step Janus doesn't wait;
  *    exception_screen_sgl_noflush, the control: the same without the flush, so the page never leaves work RAM and
  *    the native too must end in the page's colour with no text (a probe that can't show the loss it looks for
- *    measures nothing, CLAUDE.md); exception_screen_janus, the handler's steps under Janus's own state, no SGL.
+ *    measures nothing, CLAUDE.md); exception_screen_janus, the handler's steps under Janus's own state, no SGL;
+ *    exception_screen_sgl_sweep, the 0.3.0 one: after the verdict and the CPU's row, libsgl's registers undone one
+ *    at a time, 3 s each under its own colour, in a loop, so a video says which register keeps NBG3 off.
+ *
+ *    The console's reading of 30-11-2026 (the four 0.2.0 discs, Sebas's videos, #348): sgl and sgl_wait2 end bright
+ *    green (font, palette, page rows 0 and 16 all in the chips) with nothing on NBG3, not the legend and not the
+ *    CPU's row two seconds later; sgl_noflush ends blue (page missing, the control) with nothing either; janus
+ *    ends bright green with the legend and the row, in yellow. So the loss is not the DMA, the font or the
+ *    palette: under libsgl's base state, as __reset() and dbgio leave it, the console does not display NBG3, and
+ *    under Janus's own state it does; the native displays it under both. The two final states differ only in the
+ *    registers the handler never writes (#16's s9 dump against the janus disc's): RAMCTL 1327 (colour RAM mode 1,
+ *    the rotation data banks A0 A1 B0) against 0301; CYCA0, CYCA1, CYCB0 FEEE EEEE against FFFF FFFF; CYCB1 0447
+ *    55F3 against FFF7 FFF3; CHCTLA 1010 (NBG0 and NBG1 at 256 colours) against 0000; TVMD 8100 (BDCLMD) against
+ *    8000; SPCTL 0023 against 0020; PRINA 0307 and PRIR 0004 against 0101 and 0001; windows 0 and 1 at (0,0)-
+ *    (27E,1BE) against 0; NBG0 to NBG2 and RBG0's pattern name control and map registers set against 0. The sweep
+ *    tries each of those alone (the rotation data banks ST-058-R2 says count only while RBG0 shows, p. 147, and
+ *    colour RAM mode 1 is what the 18 discs that show their pages on the console run under: measured anyway), then
+ *    all together, from the handler's own state, which the shadow registers still hold and __vdp2_commit(0) puts
+ *    back before each step.
  *
  *    The marks go into both back screen tables: Janus's (__reset() puts the back screen at VDP2 VRAM 0x1FFFE,
  *    kernel/reset-internal.c) and libsgl's base state's (0x3FFFE: BKTAU 0001, BKTAL FFFF in #16's s2 dump). Before
@@ -60,6 +78,9 @@
 #endif
 #ifndef PROBE_FLUSH
 #error "PROBE_FLUSH is set by CMakeLists.txt: 0 leaves the flush out (the control)"
+#endif
+#ifndef PROBE_SWEEP
+#error "PROBE_SWEEP is set by CMakeLists.txt: 1 sweeps libsgl's registers after the verdict"
 #endif
 #ifndef PROBE_NAME
 #error "PROBE_NAME is set by CMakeLists.txt: the disc's name"
@@ -139,6 +160,25 @@
 #define PROBE_COLOR_ALL_LANDED		RGB1555(1, 0, 31, 0)	/* bright green: all there; the lines say if NBG3 shows */
 #define PROBE_COLOR_NO_ERROR		RGB1555(1, 31, 31, 31)	/* white: the write took no address error */
 
+/* The sweep: each step holds 3 s (180 V-blank-ins), the loop starts over at the handler's own state. The values
+ * written are the janus disc's final ones (its dump, the file's header), the register offsets ST-058-R2's
+ * (vdp2/map.h). */
+#define PROBE_SWEEP_HOLD_VBLANKS	180
+#define PROBE_SWEEP_RAMCTL_SGL		0x1327	/* libsgl's: CRMD 1, VRAMD, VRBMD, RDBSA0 11, RDBSA1 01, RDBSB0 10 */
+#define PROBE_SWEEP_RAMCTL_NO_RDBS	0x1300	/* the same with the rotation data banks off */
+#define PROBE_SWEEP_RAMCTL_CRMD0	0x0327	/* the same in colour RAM mode 0 */
+#define PROBE_SWEEP_CYC_NONE		0xFFFF	/* a cycle pattern half with no access in its four timings */
+#define PROBE_SWEEP_CYCB1L_NBG3		0xFFF7	/* T3 NBG3 character pattern, the rest no access */
+#define PROBE_SWEEP_CYCB1U_NBG3		0xFFF3	/* T7 NBG3 pattern name, the rest no access */
+#define PROBE_SWEEP_CHCTLA_16		0x0000	/* NBG0 and NBG1 at 16 colours, 1x1 cells, no bitmap */
+#define PROBE_SWEEP_TVMD_DISP		0x8000	/* display on, black border, 320x224 non-interlace */
+#define PROBE_SWEEP_SPCTL_JANUS		0x0020	/* sprite type 0, palette and RGB mixed */
+#define PROBE_SWEEP_PRINA_JANUS		0x0101	/* NBG0 and NBG1 at priority 1 */
+#define PROBE_SWEEP_PRIR_JANUS		0x0001	/* RBG0 at priority 1 */
+#define PROBE_SWEEP_WINDOW_WORDS	8		/* WPSX0 to WPEY1: the two normal windows' corners */
+#define PROBE_SWEEP_BGON_SGL		0x001B	/* libsgl's screens: NBG0, NBG1, NBG3, RBG0 */
+#define PROBE_SWEEP_MAP_WORDS		8		/* MPABN0 to MPCDN3: the normal screens' map registers */
+
 /* Janus's internals the handler calls as __exception_assert does (kernel/internal.h, scu/bus/b/vdp/vdp-internal.h,
  * not in janus.h). */
 extern void __reset(void);
@@ -150,6 +190,24 @@ extern void __vdp2_commit_wait(scu_dma_level_t level);
 static const char * const _legend[] = {
 	"Exception occurred: CPU address error",
 	"#348 probe " PROBE_NAME,
+#if PROBE_SWEEP
+	"verdict: green all there, blue page 0,",
+	" magenta last row, red font, yellow pal",
+	"then 3 s each, one register change:",
+	" red      RAMCTL RDBS off (1300)",
+	" orange   RAMCTL CRAM mode 0 (0327)",
+	" black    CYCA0 A1 B0 FFFF",
+	" lime     CYCB1 FFF7 FFF3",
+	" spring   CHCTLA 0000",
+	" cyan     TVMD 8000",
+	" azure    SPCTL 0020",
+	" blue     PRINA 0101 PRIR 0001",
+	" violet   windows W0 W1 0",
+	" magenta  BGON 001B",
+	" grey     NBG0-2 RBG0 pattern map 0",
+	" rose     all of the above",
+	" bright green  base again (loop)",
+#else
 	"back colour after each step:",
 	" dark red      __reset",
 	" dark blue     dbgio VDP2 device",
@@ -164,6 +222,7 @@ static const char * const _legend[] = {
 	" red           font missing in VRAM",
 	" yellow        palette missing in CRAM",
 	" bright green  all three there",
+#endif
 	"row 22, 2 s later: the CPU's, no DMA",
 };
 
@@ -235,6 +294,104 @@ _cpu_row_write(void)
 	}
 }
 
+#if PROBE_SWEEP
+/* A register written by the CPU, straight into the chip: the shadow keeps the handler's state for the next
+ * restore. */
+static void
+_reg_write(uint32_t offset, uint16_t value)
+{
+	MEMORY_WRITE(16, VDP2(offset), value);
+}
+
+static void
+_reg_fill(uint32_t offset, uint32_t words, uint16_t value)
+{
+	for (uint32_t i = 0; i < words; i++) {
+		_reg_write(offset + (i * sizeof(uint16_t)), value);
+	}
+}
+
+static void _step_rdbs_off(void)   { _reg_write(RAMCTL, PROBE_SWEEP_RAMCTL_NO_RDBS); }
+static void _step_crmd0(void)      { _reg_write(RAMCTL, PROBE_SWEEP_RAMCTL_CRMD0); }
+static void _step_cyc_abc(void)    { _reg_fill(CYCA0L, 6, PROBE_SWEEP_CYC_NONE); }
+static void _step_cycb1(void)      { _reg_write(CYCB1L, PROBE_SWEEP_CYCB1L_NBG3); _reg_write(CYCB1U, PROBE_SWEEP_CYCB1U_NBG3); }
+static void _step_chctla(void)     { _reg_write(CHCTLA, PROBE_SWEEP_CHCTLA_16); }
+static void _step_tvmd(void)       { _reg_write(TVMD, PROBE_SWEEP_TVMD_DISP); }
+static void _step_spctl(void)      { _reg_write(SPCTL, PROBE_SWEEP_SPCTL_JANUS); }
+static void _step_priorities(void) { _reg_write(PRINA, PROBE_SWEEP_PRINA_JANUS); _reg_write(PRIR, PROBE_SWEEP_PRIR_JANUS); }
+static void _step_windows(void)    { _reg_fill(WPSX0, PROBE_SWEEP_WINDOW_WORDS, 0); }
+static void _step_bgon_sgl(void)   { _reg_write(BGON, PROBE_SWEEP_BGON_SGL); }
+static void
+_step_maps(void)
+{
+	/* NBG0 to NBG2 and RBG0's pattern name control, the plane sizes and the normal screens' maps but NBG3's. */
+	_reg_write(PNCN0, 0);
+	_reg_write(PNCN1, 0);
+	_reg_write(PNCN2, 0);
+	_reg_write(PNCR, 0);
+	_reg_write(PLSZ, 0);
+	_reg_write(MPOFN, 0);
+	_reg_fill(MPABN0, PROBE_SWEEP_MAP_WORDS - 2, 0);
+}
+static void
+_step_all(void)
+{
+	_step_rdbs_off();
+	_reg_write(RAMCTL, PROBE_SWEEP_RAMCTL_CRMD0 & PROBE_SWEEP_RAMCTL_NO_RDBS);
+	_step_cyc_abc();
+	_step_cycb1();
+	_step_chctla();
+	_step_tvmd();
+	_step_spctl();
+	_step_priorities();
+	_step_windows();
+	_step_maps();
+}
+
+static const struct {
+	rgb1555_t color;
+	const char *name;
+	void (*apply)(void);
+} _sweep[] = {
+	{ RGB1555(1, 31, 0, 0),   "RAMCTL RDBS off",      _step_rdbs_off },
+	{ RGB1555(1, 31, 15, 0),  "RAMCTL CRAM mode 0",   _step_crmd0 },
+	{ RGB1555(1, 0, 0, 0),    "CYCA0 A1 B0 FFFF",     _step_cyc_abc },	/* black: the font is yellow */
+	{ RGB1555(1, 15, 31, 0),  "CYCB1 FFF7 FFF3",      _step_cycb1 },
+	{ RGB1555(1, 0, 31, 15),  "CHCTLA 0000",          _step_chctla },
+	{ RGB1555(1, 0, 31, 31),  "TVMD 8000",            _step_tvmd },
+	{ RGB1555(1, 0, 15, 31),  "SPCTL 0020",           _step_spctl },
+	{ RGB1555(1, 0, 0, 31),   "PRINA 0101 PRIR 0001", _step_priorities },
+	{ RGB1555(1, 15, 0, 31),  "windows 0",            _step_windows },
+	{ RGB1555(1, 31, 0, 31),  "BGON 001B",            _step_bgon_sgl },
+	{ RGB1555(1, 15, 15, 15), "NBG0-2 RBG0 maps 0",   _step_maps },
+	{ RGB1555(1, 31, 0, 15),  "all of the above",     _step_all },
+};
+
+#define PROBE_SWEEP_STEPS		(sizeof(_sweep) / sizeof(_sweep[0]))
+
+/* The sweep, forever: the handler's state again (bright green), then each step from it. */
+static void
+_sweep_run(void)
+{
+	while (true) {
+		__vdp2_commit(PROBE_COMMIT_DMA_LEVEL);
+		__vdp2_commit_wait(PROBE_COMMIT_DMA_LEVEL);
+		_mark(PROBE_COLOR_ALL_LANDED);
+		printf("#348 " PROBE_NAME " sweep base\n");
+		vdp2_tvmd_vblank_in_next_wait(PROBE_SWEEP_HOLD_VBLANKS);
+
+		for (uint32_t i = 0; i < PROBE_SWEEP_STEPS; i++) {
+			__vdp2_commit(PROBE_COMMIT_DMA_LEVEL);
+			__vdp2_commit_wait(PROBE_COMMIT_DMA_LEVEL);
+			_sweep[i].apply();
+			_mark(_sweep[i].color);
+			printf("#348 " PROBE_NAME " sweep %lu %s\n", (unsigned long)(i + 1), _sweep[i].name);
+			vdp2_tvmd_vblank_in_next_wait(PROBE_SWEEP_HOLD_VBLANKS);
+		}
+	}
+}
+#endif
+
 /* __exception_assert's steps, marked. */
 static void
 _handler(void)
@@ -299,6 +456,11 @@ _handler(void)
 	vdp2_tvmd_vblank_in_next_wait(PROBE_HOLD_VBLANKS);
 	_cpu_row_write();
 	printf("#348 " PROBE_NAME " cpu row written\n");
+
+#if PROBE_SWEEP
+	vdp2_tvmd_vblank_in_next_wait(PROBE_HOLD_VBLANKS);
+	_sweep_run();
+#endif
 
 	/* abort() (libc/exit/abort.c): the mask and the loop, nothing else. */
 	cpu_intc_mask_set(15);
