@@ -4382,8 +4382,12 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     display on for the first 3 s, and the trace build (`COMPRESS_TRACE`) keeps the display on and names each step.
     On the console N-34 showed the bars for the 3 s, then black while it measured, the SAROO's light blinking,
     then its pages, after **about 3 minutes** (Sebas, by eye) against the emulator's ~2, though the SAROO's reads
-    are ~7 times faster and the unpacking within a few %: the extra minute is spent where the record doesn't time
-    (`//?`: the opens, cdfs_path_find's directory reads, the CD block's commands between the reads). So with the
+    are ~7 times faster and the unpacking within a few %. **0.2.1's run, timed by hand (30-11-2026): 1:58 from the
+    SAROO's launch to the first page**, a few seconds either way, so there is no extra minute: 0.2.0's three were the
+    eye's. Of those 118 s the record times 66 (the reads 2.3 s, the unpacking 64.1 s, Huffman's 37.8 of them); the
+    rest is the boot (the BIOS's and the SAROO's, the 3 s of bars), the checks the record doesn't time (CRC-8 over
+    33 MB, memset over 29 MB, memcmp over 4 MB) and the 84 opens with the CD block's commands between the reads. On
+    the native the timed part is 82 s (the reads 20.1 s on its 2x drive, the unpacking 61.6 s). So with the
     display off the console shows black even with BDCLMD 1 and a back screen of a colour a line (#249's question,
     for this case: the native's black). 0.2.0 against 0.1.0 on the native: the sizes, statuses, flipped byte and
     failures the same, the unpack medians 245 of 252 within 1% (at most 1.75%), the reads 1% on average (up to
@@ -4396,11 +4400,12 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     0.08%, 0.00%, `ok`); the flipped byte LZ4 1 (the CRC), LZSA2 2 (refused); all 13 pages photographed (SPR8 included
     this time), every status `00`. A.BIN's column is 0.2.0's to the tenth (PRS into VDP1 VRAM 56.3 against 56.2 read
     in 0.2.0: one tenth, a reading off a photo), Huffman's 205 now printed whole. The bars, then black with the SAROO's
-    light blinking, then the pages, as 0.2.0; the black wasn't timed (`//?`). The photos are beside the disc in
-    `build/console-1130/34/photos` (outside the repo).
+    light blinking, then the pages, as 0.2.0, the first page at 1:58 from the launch (by hand). The photos are beside
+    the disc in `build/console-1130/34/photos` (outside the repo).
   - Not measured: the load time on a real drive (#324); macOS; the slave SH-2 or the SCU's DMA beside the unpack;
     LZSA2 and LZ4 with other settings (LZSA's favour-speed flag, LZ4's levels); files over 88 KB; ZX0 (LZSA2 was
-    taken for the "LZSA2 or ZX0" slot); where the console's third minute goes (0.2.1's run wasn't timed either).
+    taken for the "LZSA2 or ZX0" slot); the native's run to the second (compress.py runs 6,000 frames and doubles
+    them, so its ~2 minutes is between 100 and 200 s).
 - **A `COMPRESSED` file on the disc is a 16-byte header and the stream, and `fs_load` loads only those** (29-11-2026,
   #34's API). `saturn_add_disc(... COMPRESSED <file>...)` runs `satpack file`, which writes libbcl's `fs_pack.h`
   header and then the stream as `satpack lzsa2` writes it alone; `fs_load(path, destination, destination_size,
@@ -4552,6 +4557,22 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     its control red; on the native before #233 it is red (rows 25 and 28 red at 1900 frames). The ten games of
     `build/i117_games_ab.py`, 900, 1800, 2700 and 3600 frames, the native at c80a1d8 against this one:
     the 40 frames the same picture (same 40, differ 0). The emulator's ctest: 36 of 36 pass on Windows (MSVC Release).
+  - **Merged into `emu-native-core` on 30-11-2026 with #34's and #16's console runs** (the round's coordinator:
+    33c51f2, 8f29abd, 03a8500, then 6e5d92b's sgl_math start at 7a072ef and #34's timing at 199c047). Built on Windows
+    in its own `build/emu-msvc-b`, because the shared `build/emu-msvc` binary was open by another session's test while
+    the round linked (LNK1104); the shared one stays the previous round's until the next rebuild. ctest 47 of 47 (41,
+    and the six trace tests once their case files and `cd-listing.iso` were copied beside them, as the emulator's
+    README makes them). The README's and the round's 84 commands: the failures are the known ones, `mic3d_dual` and
+    its stale control (#346), VDP1_FB_WLS 2.25 against the console's 2.06 (#347), the exceptions control red as it
+    must be, `satdisc_test` 77 without xorriso; `sgl_math` printed nothing at 03a8500 and gives 23 of 30 with 6e5d92b
+    in, the 7 of #256 (slInversMatrix and its #1, #2, #4, #5, slLookAt#3 and #4). The ten games of
+    `build/i117_games_ab.py` at 900, 1800, 2700 and 3600 frames, c80a1d8's binary against this one: the 40 frames the
+    same picture. A power cut at about 17:20 stopped the block at command 74 of 84; commands 1-74 had each printed
+    their result on this tree, and 75-84, the games and the hashes ran after it on the same tree. Linux (WSL, GCC,
+    Ninja, from a copy of this tree at 199c047): tools, emulator and window build, ctest 41 of 41 (the six trace tests
+    have no case files there), the SDK's 282 programs byte-identical to Windows's (sha256), and the round's 20
+    commands with the same failures and no other: VDP1_FB_WLS 2.25 (#347), sgl_math 23 of 30 (#256), the exceptions
+    control red, mic3d_dual and its stale control (#346). macOS not measured.
   - **Row 41 hangs the console still.** After pages 4 and 5 of 0.4.2 the run went on and the console hung, as 0.4.1's
     video showed on row 41 (TAS.B to the cache's address array, H'60003000); no video this time. `//?` The cause is
     not known (main.c's header): the code moved between 0.3.0, which passed it, and 0.4.0, and a TAS.B that writes
