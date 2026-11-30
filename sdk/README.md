@@ -359,6 +359,18 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/fix16_cross.py build/sdk
    ```
 
+   janus.h in a C++ program under C++20 and C++17 (#339), [`tests/fix16_mat33_cxx`](tests/fix16_mat33_cxx):
+   `fix16_mat33_t` built from nine different values (at run time, at compile time and by `from_double`), two
+   discs, `-std=c++20` and the SDK's `-std=c++17`, each compiled with `-Wsystem-headers` so janus.h's warnings
+   show. `fix16_mat33_cxx.py` fails on a warning from gamemath, the test or a place no issue names (#353's three
+   are listed), checks that each disc prints its `__cplusplus` and every value in its place, and that both
+   controls, the constructor's old parenthesized form, fail to build: under C++20 on "could not convert", under
+   C++17 with `-Werror` on GCC's warning:
+
+   ```
+   py sdk/tests/fix16_mat33_cxx.py build/sdk
+   ```
+
    gamemath's square root test (#301), [`tests/fix16_sqrt`](tests/fix16_sqrt): `fix16_sqrt` of 22 named values
    (0, one to three steps, around 2^30 raw where libyaul's loop began to lose the remainder's top bit, 30000.0,
    181.0 squared and the step under it, 0x7FFFFFFF, and three negative values, read as unsigned) and of 64 values

@@ -3286,8 +3286,23 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   the halves the vector holds that scaled copy, and nothing may use the DIVU. The zero vector starts no division
   and stays zero; any other leaves the start with its largest component at 16.0 or more, so the end tells them apart
   by the vector alone.
+- **janus.h compiles in C++20 as in C++17, and a test reads its headers' warnings with -Wsystem-headers**
+  (30-11-2026, #339). `fix16_mat33_t`'s nine-value constructor initializes `row` with braces: `row({...})` was
+  ill-formed in C++17 (GCC took it with "list-initializer for non-class type must not be parenthesized") and C++20's
+  aggregate initialization from parentheses (P0960) gave the whole list to `row[0]`, so no C++20 program could include
+  janus.h. No other header had the pattern: a file holding only `#include <janus.h>` builds under both standards with
+  a program's flags. Janus's headers reach a program from an `-isystem` folder, where GCC keeps their warnings to
+  itself (the old constructor's C++17 warning showed only with `-Wsystem-headers`), so `sdk/tests/fix16_mat33_cxx.py`
+  builds its two discs (`-std=c++20`, and the SDK's `-std=c++17`) with `-Wsystem-headers` and fails on any warning
+  from gamemath, from the test, or from a place no issue names; the three left, `__noreturn` placed where C++'s
+  `[[noreturn]]` does not go in `arp.h` and `bios.h`, are #353, the same under both standards. Measured on the native
+  emulator: both discs put each of the nine values in its place (built at run time, at compile time and by
+  `from_double`); the controls, the old form in a struct of the test's, fail to build (C++20 "could not convert",
+  C++17 with `-Werror` on the warning), and the old header itself fails the test (the C++20 disc does not build, the
+  C++17 one warns from `fix16_mat33.h:220`). The SDK still builds C++ with `-std=c++17`. The three-row constructor,
+  declared and never defined, is #354.
 - **With the display off the VDP2's frame is black, at the size TVMD's other bits give** (29-11-2026, #249). DISP 0
-  is stated to not show a picture on TV (ST-058-R2 p.267), but what goes out instead is not said; BDCLMD picks
+  suppresses the picture on the TV screen (ST-058-R2 p.267) and does not say what goes out instead; BDCLMD picks
   black or the back screen for the border area (p.15, Figure 2.2; p.267), which lies inside the vertical display
   period, and with DISP 0 TVSTAT's VBLANK always reads 1 (p.21): no display period, so no border to colour, and
   the blanking's black over the whole frame whatever BDCLMD and the back screen hold. That is a reading, not a
