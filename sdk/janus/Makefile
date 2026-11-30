@@ -6,6 +6,7 @@ PROJECTS:= \
 	libfiber \
 	libmenu \
 	liblayer2d \
+	libcodec \
 	libsgl
 
 include env.mk

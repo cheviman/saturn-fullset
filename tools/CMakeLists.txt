@@ -43,6 +43,15 @@ else()
 	target_compile_options(cjson PRIVATE -w)
 endif()
 
+# QOA's reference encoder and decoder (MIT, tools/third_party/qoa, #50), a third party's code as well: satasset's
+# qoa format encodes with it.
+add_library(qoa OBJECT third_party/qoa/qoa_impl.c)
+if(MSVC)
+	target_compile_options(qoa PRIVATE /W0 /utf-8)
+else()
+	target_compile_options(qoa PRIVATE -w)
+endif()
+
 if(MSVC)
 	add_compile_options(/W4 /utf-8)
 	add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
@@ -56,7 +65,8 @@ add_executable(satdisc disc/satdisc.c disc/satdisc_iso.c)
 # satasset converts a source asset into what a program compiles in (#33); model.c its 3D models (#85),
 # pcm.c its sounds (#84), chars.c the characters file of a font and po.c a game's strings (#38).
 add_executable(satasset asset/satasset.c asset/model.c asset/gltf.c asset/pcm.c asset/chars.c asset/po.c
-	asset/song.c asset/song_build.c asset/smf.c asset/sf2.c $<TARGET_OBJECTS:stb_image> $<TARGET_OBJECTS:cjson>)
+	asset/song.c asset/song_build.c asset/smf.c asset/sf2.c asset/audio.c asset/qoa.c
+	$<TARGET_OBJECTS:stb_image> $<TARGET_OBJECTS:cjson> $<TARGET_OBJECTS:qoa>)
 # The song format (#107) writes the image Janus's driver reads, so it reads the layout from the headers the driver and
 # libjanus read (scsp/song.h, scsp/sound.h): numbers only, the same for the host's compiler.
 target_include_directories(satasset PRIVATE third_party/stb third_party/cjson "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/janus/libjanus/scu/bus/b/scsp")
