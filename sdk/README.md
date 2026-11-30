@@ -320,7 +320,7 @@ come on top of this (the SDK milestone's issues).
    `fix16_vec2_normalized`, `fix16_vec2_length` and `fix16_vec2_sqr_length` on 23 vectors, from components of one
    step to +-32768 and lengths around 181, 1000 and 30000, by the same method and checks as the vec3 test, plus the
    squared length within one step where it fits fix16 (a length under 181). libyaul's vec2 code is the control,
-   which must fail it:
+   which fails 22 of the 23, all but the zero vector:
 
    ```
    py sdk/tests/fix16_vec2.py build/sdk
