@@ -1,9 +1,9 @@
 # Name:         janus_flags.cmake
 # Description:  libjanus's compile flags (env.mk), shared by libjanus's build and by every program, in the
 #               repository's build and in an installed Janus.
-# Version:      0.1.0
+# Version:      0.2.0
 # Created:      18-11-2026
-# Modified:     24-11-2026
+# Modified:     30-11-2026
 # Author:       Sebastian Toyos
 
 # One file for both builds because a program built against an installed Janus has to come out byte for
@@ -83,3 +83,20 @@ set(LIBJANUS_FLAGS_DEBUG
 	-g
 	-DDEBUG
 )
+
+# The log's threshold (#26) as a compile flag, in <out>: `level` is one of sys/log.h's, in lower case, and empty is
+# the default, `debug` in Debug and `warn` in any other build. Always on the command line, not left to log.h's own
+# default, which goes by DEBUG: libjanus's Release defines DEBUG to keep its asserts (#103), which are kept apart from
+# the log. <what> names what is being built in the error.
+function(janus_log_level_flag out what level)
+	set(_levels error warn info debug trace)
+	if(level STREQUAL "")
+		set(_value "$<IF:$<CONFIG:Debug>,LOG_LEVEL_DEBUG,LOG_LEVEL_WARN>")
+	elseif(level IN_LIST _levels)
+		string(TOUPPER "LOG_LEVEL_${level}" _value)
+	else()
+		list(JOIN _levels ", " _names)
+		message(FATAL_ERROR "${what}: the log level is '${level}', not one of ${_names}")
+	endif()
+	set(${out} "-DJANUS_LOG_LEVEL=${_value}" PARENT_SCOPE)
+endfunction()

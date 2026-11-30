@@ -59,6 +59,7 @@ LIB_SRCS+= \
 	kernel/dbgio/devices/cons/cons.c \
 	kernel/dbgio/devices/mednafen-debug.c \
 	kernel/dbgio/devices/null.c \
+	kernel/dbgio/devices/sci.c \
 	kernel/dbgio/devices/usb-cart.c \
 	kernel/dbgio/devices/vdp1.c \
 	kernel/dbgio/devices/vdp2.c \
@@ -72,6 +73,7 @@ LIB_SRCS+= \
 	kernel/sys/init-kept.c \
 	kernel/sys/dma-queue.c \
 	kernel/sys/dma-queue-internal.c \
+	kernel/sys/log.c \
 	kernel/sys/callback-list.c \
 	kernel/sys/callback-list-internal.c \
 	\
@@ -203,6 +205,7 @@ LIB_SRCS+= \
 	scu/bus/cpu/cpu_init.c \
 	scu/bus/cpu/cpu_perf.c \
 	scu/bus/cpu/cpu_sci.c \
+	scu/bus/cpu/cpu_sci_tx.c \
 	scu/bus/cpu/cpu_ubc.c \
 	scu/bus/cpu/cpu_wdt.c \
 	\
@@ -309,6 +312,8 @@ endif
 
 INSTALL_HEADER_FILES+= \
 	./kernel/sys/:dma-queue.h:janus/sys/
+
+INSTALL_HEADER_FILES+= 	./kernel/sys/:log.h:janus/sys/
 
 INSTALL_HEADER_FILES+= \
 	./kernel/sys/:callback-list.h:janus/sys/

@@ -310,7 +310,51 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   (`printf` with `%d %s %f %.2f %5d %-5s %c`, `fprintf` to `stderr` with `%u %x`, `puts`) and the slave's 17
   (`printf` with `%d %f`) in `--sci-out`, byte for byte, every character 29,440 cycles after the one before;
   the control, each CPU clearing TE first, sends nothing. //? Which SH-2's TxD reaches a connector on the
-  Saturn's board isn't known here: the emulator shows both.
+  Saturn's board isn't known here: the emulator shows both. Since #26 the loop is `cpu_sci_tx.c`'s (next).
+- **The log, stdout, dbgio's SCI device and a crash's text have one way to the SCI, and the log's FIFO goes first**
+  (30-11-2026, #26), `scu/bus/cpu/cpu_sci_tx.c`: nothing else in the SDK writes TDR, and before anything does, the
+  FIFO sends its next character. Each CPU has its own FIFO (1024 bytes), its own SCI and no lock against the other.
+  - **stdout isn't put in the FIFO.** Its characters have no line to drop whole, a test or a crash that stops with
+    interrupts masked must have sent what it printed, and the programs that print between measurements (bus_timing,
+    field_length) would get TXI inside them. So it still polls, and waits for the FIFO as well. The wait matters at
+    TXI's level or above, in a handler or with interrupts masked; below it TXI always gets to TDR before the polling
+    does. The control, #48's put kept in the program, sent `wmasked two` in the middle of a masked `warn: masked one`,
+    and the same text with interrupts on stayed whole. A line logged in an interrupt still goes inside a printf's
+    text, whole: stdout has no buffer to know where its own lines end.
+  - **The overflow line goes in with the next line that fits beside it, or when the FIFO is empty.** It was not put
+    in as soon as it alone fits: with lines logged faster than the SCI sends them, it would fill the room each time
+    and no line would ever go out. On the wire it is in the same place, after the lines that were kept and before any
+    newer one, and the count takes in every line lost until then. After a text of dbgio's with no newline it starts
+    with one. Sebas's rule (21-11-2026): the newest line is the one lost, and a line in the FIFO is never overwritten.
+  - **TXI is at level 1 on the master**, under every other interrupt; TDR holds a character while TSR sends one, so
+    it can wait a whole character. The slave runs at level 14, so there it is 15. TIE is set before the first
+    character: the manual says TXI is asked for while TDRE is 1 (13.4, p. 380) and also when TSR's load sets it
+    (13.3.2, step 2, p. 359), and this works either way. The handler is the one `__cpu_sci_init` sets for both CPUs:
+    the BIOS's vector call made by the slave didn't set the slave's vector, and the old handler, which cleared TDRE
+    with nothing new in TDR, sent the first character 17,000 times. It now ignores a TXI with TIE at 0.
+    `cpu_sci_interrupt_priority_set` cleared one bit of IPRB's four (libyaul's), so a lower level stayed at the old
+    one; it now clears all four.
+  - **A crash's text goes out before the screen**, through `__cpu_sci_tx_crash_puts`, which #25 also calls: it needs
+    only that CPU and its SCI, and an assert on the slave ends when `__reset` turns the slave off. It sends the FIFO
+    first, with no interrupts and no wait longer than a working SCI's two characters. //? That limit is for an SCI
+    left on an external clock with nothing driving it, which the native doesn't emulate: not measured. `abort` and
+    `_exit` send the FIFO too; they name it as weak and it is `__used`, because GCC takes both for builtins and links
+    them after LTO dropped it (`undefined reference to ___cpu_sci_tx_flush`, as #48's stdout).
+  - The FIFO's counts are volatile, with a compiler barrier before the head: `cpu_intc_mask_set` isn't one (#358).
+  - **The levels are a constant condition, not an `#if`**: GCC drops the call and its text even at `-Og`, and still
+    checks what it drops. The build always gives `JANUS_LOG_LEVEL`, because libjanus's Release defines `DEBUG` for its
+    asserts (#103). In Debug and in Release, a program with four calls below its threshold is byte for byte the one
+    without them, and links no `log.o`; with the calls kept, the binaries differ and `log.o` is linked.
+  - Measured on the native with #351 (Windows): a burst of 40 lines of 50 characters keeps 20, as 1024 bytes hold,
+    and counts 20, and 21 with a 13-character line after it that would have fit; the 1036 characters of the 20 lines
+    and the count go out with no gap. The fields with 41 lines, with 10 and with nothing take 56,150, 56,151 and
+    56,150 ticks at phi/8 (Release), one tick apart. With stdout, 2 lines take 7 fields. That is the field, not the call: the 41 lines took 21,257
+    ticks of CPU to format and copy. Before the test purged the cache at each sleep, the burst's field read up to 18
+    ticks longer, with V-BLANK-IN taken every 449,204 cycles in every field: V-BLANK-OUT's handler had warmed
+    V-BLANK-IN's code only where the purge came before it. Without TXI (the native before #351), 8 checks fail, the
+    ones that need it. hello's binary grew from 88,248 to 92,248 bytes with libjanus's asserts and from 80,376 to
+    84,120 without them, 2,048 of them the two FIFOs: dbgio's table names the SCI device, so it links it.
+    //? The rate and the framing the cable takes are #1's and #2's; the console, Linux and macOS are not measured.
 - **A program starts and ends through GCC's start files, and its C++ runtime is libsupc++ and libstdc++**
   (24-11-2026, #48 step 4); `c++-support.cxx` is gone. The toolchain's GCC is built with
   `--disable-initfini-array` (`gcc -v`): constructors and destructors go in `.ctors` and `.dtors` (`.ctors.N`

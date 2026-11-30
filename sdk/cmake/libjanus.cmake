@@ -1,8 +1,8 @@
 # Name:         libjanus.cmake
 # Description:  Builds libjanus with CMake alone, as its GNU make build does, and stages it as libjanus installs itself.
-# Version:      0.1.1
+# Version:      0.2.0
 # Created:      17-11-2026
-# Modified:     27-11-2026
+# Modified:     30-11-2026
 # Author:       Sebastian Toyos
 
 if(NOT LIBJANUS_DIR)
@@ -60,6 +60,13 @@ endif()
 # path, where a debugger looks for the source.
 list(APPEND LIBJANUS_FLAGS_SHARED "-fmacro-prefix-map=${LIBJANUS_DIR}/=")
 
+# The threshold of the log lines of libjanus and the libraries of its tree (#26): a program's own is saturn_add_disc's
+# LOG_LEVEL. An installed Janus keeps the one it was built with.
+set(LIBJANUS_LOG_LEVEL "" CACHE STRING
+	"libjanus's log lines kept: error, warn, info, debug or trace; empty: debug in Debug, warn in any other build")
+set_property(CACHE LIBJANUS_LOG_LEVEL PROPERTY STRINGS "" error warn info debug trace)
+janus_log_level_flag(_libjanus_log_level "LIBJANUS_LOG_LEVEL" "${LIBJANUS_LOG_LEVEL}")
+
 # Helper: apply libjanus's flags to a target.
 # env.mk compiles .sx with the C flags, so C and ASM share the same set.
 function(_libjanus_flags target)
@@ -68,6 +75,7 @@ function(_libjanus_flags target)
 		"$<$<COMPILE_LANGUAGE:C,ASM>:${LIBJANUS_FLAGS_C}>"
 		"$<$<COMPILE_LANGUAGE:CXX>:${LIBJANUS_FLAGS_CXX}>"
 		"$<IF:$<CONFIG:Debug>,${LIBJANUS_FLAGS_DEBUG},${_libjanus_flags_release}>"
+		"${_libjanus_log_level}"
 	)
 endfunction()
 

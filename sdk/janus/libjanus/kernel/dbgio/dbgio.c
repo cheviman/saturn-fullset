@@ -25,7 +25,8 @@ static const dbgio_dev_ops_t *_dev_ops_table[] = {
     &__dbgio_dev_ops_vdp2,
     &__dbgio_dev_ops_vdp2_async,
     &__dbgio_dev_ops_usb_cart,
-    &__dbgio_dev_ops_mednafen_debug
+    &__dbgio_dev_ops_mednafen_debug,
+    &__dbgio_dev_ops_sci
 };
 
 void

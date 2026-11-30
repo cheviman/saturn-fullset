@@ -46,6 +46,7 @@ extern const dbgio_dev_ops_t __dbgio_dev_ops_vdp2;
 extern const dbgio_dev_ops_t __dbgio_dev_ops_vdp2_async;
 extern const dbgio_dev_ops_t __dbgio_dev_ops_usb_cart;
 extern const dbgio_dev_ops_t __dbgio_dev_ops_mednafen_debug;
+extern const dbgio_dev_ops_t __dbgio_dev_ops_sci;
 
 extern const dbgio_font_t __dbgio_default_font;
 

@@ -132,6 +132,10 @@ SH_CXXFLAGS:= \
 SH_CFLAGS_shared_release:= -O2 -g -fomit-frame-pointer -fno-unwind-tables -fno-asynchronous-unwind-tables
 SH_CFLAGS_shared_debug:= -Og -g -DDEBUG
 
+# The threshold of libjanus's own log lines (#26, kernel/sys/log.h), LIBJANUS_LOG_LEVEL's defaults in libjanus.cmake
+SH_CFLAGS_shared_release+= -DJANUS_LOG_LEVEL=LOG_LEVEL_WARN
+SH_CFLAGS_shared_debug+= -DJANUS_LOG_LEVEL=LOG_LEVEL_DEBUG
+
 ifeq ($(strip $(DEBUG_RELEASE)),1)
   SH_CFLAGS_shared_release+= -DDEBUG
 else

@@ -53,6 +53,7 @@
 
 #include <sys/init.h>
 #include <sys/dma-queue.h>
+#include <sys/log.h>
 
 #include <fs/cd/cdfs.h>
 

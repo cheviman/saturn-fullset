@@ -2,9 +2,9 @@
  *    Name:         stdio.c
  *    Description:  stdin, stdout and stderr, which picolibc's stdio leaves to the system (#48): stdout and stderr
  *                  go out through the SCI of the CPU that writes them; stdin has no source
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      24-11-2026
- *    Modified:     24-11-2026
+ *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
  *
  *    Each CPU sets its own SCI up at its start (__cpu_sci_stdio_init, cpu_sci.c: 9600 bit/s, 8N1, TE on). A
@@ -12,51 +12,19 @@
  *    nothing waits then: with TE at 0, TDRE stays at 1 (SH7604 manual, 13.2.6, TE).
  */
 
-#include <stdbool.h>
 #include <stdio.h>
-#include <stdint.h>
 #include <sys/cdefs.h>
 
-#include <cpu/intc.h>
-#include <cpu/map.h>
+#include <cpu-internal.h>
 
-// SSR's TDRE (SH7604 manual, 13.2.7, p. 342): 1 while TDR is free for the next character.
-#define SSR_TDRE		0x80
-
-// Figure 13.5's transmit loop, a character at a time (picolibc's stdio calls put for each): wait for TDRE,
-// write TDR, clear TDRE (SSR read with it at 1, written back with it at 0). The SCI then moves TDR to its
-// shift register and sets TDRE again, so the next character goes into TDR while this one shifts out.
-//
-// TDRE is waited for with interrupts on and then read again with them masked, written and cleared there: an
-// interrupt handler that writes to stdout between the wait and the write would have its character in TDR
-// overwritten by this one. Masking only those three accesses keeps interrupts waiting a few cycles, not the
-// character time (about a millisecond at 9600 bit/s).
+// A character at a time: picolibc's stdio calls put for each. cpu_sci_tx.c writes it to the SCI after the log's
+// lines that were written before it, so neither text lands inside a line of the other's FIFO (#26).
 static int
 _sci_put(char ch, FILE *f __unused)
 {
-	volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
+	__cpu_sci_tx_char_put(ch);
 
-	while (true) {
-		while ((cpu_ioregs->ssr & SSR_TDRE) == 0) {
-		}
-
-		const uint8_t mask = cpu_intc_mask_get();
-
-		cpu_intc_mask_set(15);
-
-		const uint8_t ssr = cpu_ioregs->ssr;
-
-		if ((ssr & SSR_TDRE) != 0) {
-			cpu_ioregs->tdr = (uint8_t)ch;
-			cpu_ioregs->ssr = ssr & ~SSR_TDRE;
-
-			cpu_intc_mask_set(mask);
-
-			return (unsigned char)ch;
-		}
-
-		cpu_intc_mask_set(mask);
-	}
+	return (unsigned char)ch;
 }
 
 // stdin has no source yet: every read is the end of the file.

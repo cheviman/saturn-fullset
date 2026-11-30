@@ -24,10 +24,12 @@ typedef enum dbgio_dev {
     DBGIO_DEV_VDP2,
     DBGIO_DEV_VDP2_ASYNC,
     DBGIO_DEV_USB_CART,
-    DBGIO_DEV_MEDNAFEN_DEBUG
+    DBGIO_DEV_MEDNAFEN_DEBUG,
+    /* The SCI of the CPU that writes, through the log's FIFO (devices/sci.c, #26) */
+    DBGIO_DEV_SCI
 } dbgio_dev_t;
 
-#define DBGIO_DEV_COUNT 6
+#define DBGIO_DEV_COUNT 7
 
 typedef struct dbgio_font {
     const uint8_t *cg;
