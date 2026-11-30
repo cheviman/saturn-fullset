@@ -4,10 +4,14 @@
  *                  math.md's records, from the state a program starts in, and prints what the record shows (the
  *                  matrix read back, the values returned, what was written through a pointer) over the master's
  *                  SCI; sgl_math.py reads them from --sci-out and compares them with the records.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      28-11-2026
- *    Modified:     28-11-2026
+ *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
+ *
+ *    The cases run after slInitSystem and 8 frames, as the records' probe program does (spec/README.md, "The
+ *    behavior is measured"). It is also what lets them print: libsgl's start touches no chip, as SGL's doesn't, and
+ *    the SCI stdout goes out through is set up in slInitSystem (__cpu_init, by __sys_init_kept, #269).
  *
  *    A line is "<case> <hex>": the matrix as its 12 FIXED in row order, or what was written through the
  *    pointer, eight hex digits a value, as math.md writes its records; or "<case> ret <v> <v>..." for values
@@ -35,6 +39,12 @@
 #define TEST_MATRIX_VALUES	12
 #define TEST_POINT_VALUES	3
 #define TEST_NAME_LENGTH	24
+
+/* The start of the records' probe program: slInitSystem's arguments are system.md's m224 run's (TV_320x224, which
+ * interface.json doesn't name, no textures, a frame count of 1), and the 8 frames are spec/README.md's. */
+#define TEST_TV_320X224		0x0000
+#define TEST_FRAMES		1
+#define TEST_WARM_UP		8
 
 /* The math module's state, which each case starts from as a program starts (math_internal.h). */
 extern uint32_t _sgl_matrix_level;
@@ -78,6 +88,12 @@ int
 main(void)
 {
 	FIXED m[4][3];
+
+	slInitSystem(TEST_TV_320X224, NULL, TEST_FRAMES);
+
+	for (uint32_t i = 0; i < TEST_WARM_UP; i++) {
+		slSynch();
+	}
 
 	/* The stack: each record calls its function three times in a row from the start. */
 	_start_state();
