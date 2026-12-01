@@ -3,10 +3,11 @@
 Name:         satdsp_test.py
 Description:  Test satdsp (#49), the SCU DSP's assembler and disassembler, against the command formats of the SCU
               User's Manual: every command's word, the words of a program with labels, names, ORG and DW, the C and
-              the header satdsp writes, the round trip through the disassembler, and its errors and warnings.
-Version:      0.1.0
+              the header satdsp writes, the labels it refuses because their macros clash, the round trip through the
+              disassembler, and its errors and warnings.
+Version:      0.2.0
 Created:      29-11-2026
-Modified:     29-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
 Why the reference is this script's own model: the expected word of each command is built here from the manual's
@@ -264,7 +265,8 @@ def cases():
 # --- Running satdsp.
 
 def run(satdsp, *args):
-	return subprocess.run([satdsp, *[str(a) for a in args]], capture_output=True, text=True)
+	# A refused character's byte comes back in the message, and needn't be text.
+	return subprocess.run([satdsp, *[str(a) for a in args]], capture_output=True, text=True, errors="replace")
 
 
 def assemble(satdsp, tmp, text, name="t"):
@@ -390,6 +392,42 @@ ERRORS = [
 	("MVI 1 @ 2,PL", "'@' is not part of the language"),
 	("MVI 12abc,PL", "a number that is not one"),
 ]
+
+# #370: labels whose macros clash, as C symbol dsp_prog's. Each program assembles (names are as written, and bin takes
+# it), but asm must refuse it and write nothing: its message names the line, the label, the macro and what it clashes
+# with. (text, line, label, macro, what it clashes with)
+SIZE = "the program's size"
+GUARD = "the header's include guard"
+CLASHES = [
+	("loop: NOP\nLoop: ENDI\n", 2, "Loop", "DSP_PROG_LOOP", "the label 'loop', line 1"),
+	("loop: Loop: ENDI\n", 1, "Loop", "DSP_PROG_LOOP", "the label 'loop', line 1"),
+	("NOP\nstart: NOP\nloop: NOP\nlast: NOP\nLOOP: ENDI\n", 5, "LOOP", "DSP_PROG_LOOP", "the label 'loop', line 3"),
+	("a.b: NOP\na_b: ENDI\n", 2, "a_b", "DSP_PROG_A_B", "the label 'a.b', line 1"),
+	(".x: NOP\n_X: ENDI\n", 2, "_X", "DSP_PROG__X", "the label '.x', line 1"),
+	(".1st: NOP\n_1ST: ENDI\n", 2, "_1ST", "DSP_PROG__1ST", "the label '.1st', line 1"),
+	("NOP\nwords: ENDI\n", 2, "words", "DSP_PROG_WORDS", SIZE),
+	("WORDS: ENDI\n", 1, "WORDS", "DSP_PROG_WORDS", SIZE),
+	("dsp_h: ENDI\n", 1, "dsp_h", "DSP_PROG_DSP_H", GUARD),
+	("NOP\nNOP\nDSP.h: ENDI\n", 3, "DSP.h", "DSP_PROG_DSP_H", GUARD),
+]
+# The control: names that come near a clash and have none, with each label's macro. A name for a number has no macro,
+# so words = 5 is free.
+NO_CLASH = """	words = 5
+	dsp_h = words + 1
+.loop:	MOV dsp_h,CT0
+loop:	NOP
+loop_:	NOP
+.1:	NOP
+_words:	NOP
+words.:	NOP
+word:	NOP
+wordsy:	NOP
+dsp:	NOP
+dsp_h_: ENDI
+"""
+NO_CLASH_LABELS = ["_LOOP", "LOOP", "LOOP_", "_1", "_WORDS", "WORDS_", "WORD", "WORDSY", "DSP", "DSP_H_"]
+# The characters of a name that aren't letters or digits: the ones the macro has an underscore for.
+NAME_PUNCTUATION = "._"
 
 
 def main():
@@ -540,6 +578,52 @@ def main():
 			failures.append(f"error: a source with no command gave {stderr.strip()!r}")
 		if not any(f.startswith("error:") for f in failures):
 			print(f"ok: {len(ERRORS) + 3} wrong sources are refused, each naming its line and what is wrong")
+
+		# 5b. The labels whose macros clash (#370).
+		bad = []
+		for text, line, label, macro, other in CLASHES:
+			out_c, out_h = tmp / "clash.c", tmp / "clash.h"
+			got, stderr = assemble(satdsp, tmp, text, "clash")
+			if got is None:
+				bad.append(f"clash: {text!r} doesn't assemble, so it shows nothing about the macros: {stderr.strip()!r}")
+			r = run(satdsp, "asm", tmp / "clash.dsp", out_c, out_h, "dsp_prog")
+			want = f"clash.dsp:{line}: the label '{label}' gives the C macro {macro}, as {other}"
+			if r.returncode != 1 or want not in r.stderr:
+				bad.append(f"clash: {text!r} gave exit {r.returncode}, {r.stderr.strip()!r}, not {want!r}")
+			for out in (out_c, out_h):
+				if out.exists():
+					bad.append(f"clash: {text!r} wrote {out.name}")
+					out.unlink()
+		failures += bad
+		if not bad:
+			print(f"ok: {len(CLASHES)} programs whose labels' macros clash assemble, and asm refuses them with the line")
+		(tmp / "near.dsp").write_bytes(NO_CLASH.encode())
+		r = run(satdsp, "asm", tmp / "near.dsp", tmp / "near.c", tmp / "near.h", "dsp_prog")
+		want = [f"#define DSP_PROG_{name} {address}" for address, name in enumerate(NO_CLASH_LABELS)]
+		got_lines = (tmp / "near.h").read_text().splitlines() if r.returncode == 0 else []
+		if r.returncode != 0 or [g for g in got_lines if g.startswith("#define DSP_PROG_")][2:] != want:
+			failures.append(f"clash control: names with no clash gave exit {r.returncode}, {r.stderr.strip()!r}, {got_lines}")
+		else:
+			print(f"ok: the control, {len(want)} labels near a clash, is written with each one's macro")
+		# Every character but the line's end: where a<c>b: is one name, its macro is DSP_PROG_A_B only when c is one
+		# of NAME_PUNCTUATION, which CLASHES covers.
+		taken = ""
+		for c in range(1, 256):
+			if c == ord("\n"):
+				continue
+			(tmp / "char.dsp").write_bytes(b"a" + bytes([c]) + b"b: ENDI\n")
+			r = run(satdsp, "asm", tmp / "char.dsp", tmp / "char.c", tmp / "char.h", "dsp_prog")
+			if r.returncode == 0 and "#define DSP_PROG_A_B 0\n" in (tmp / "char.h").read_text():
+				taken += chr(c)
+		if taken != NAME_PUNCTUATION:
+			failures.append(f"the characters a macro has an underscore for are {taken!r}, not {NAME_PUNCTUATION!r}")
+		else:
+			print(f"ok: of all 254 characters, only {' and '.join(taken)} are in a name and an underscore in its macro")
+		# No label starts with a digit: a token that does is a number.
+		for text, expect in (("1a: ENDI\n", "a number that is not one"), ("1: ENDI\n", "a command expected")):
+			got, stderr = assemble(satdsp, tmp, "NOP\n" + text, "digit")
+			if got is not None or "digit.dsp:2: " + expect not in stderr:
+				failures.append(f"digit: {text!r} gave {got}, {stderr.strip()!r}")
 
 		# 6. The warnings: assembled, and said.
 		got, stderr = assemble(satdsp, tmp, "DMA D0,M0,0\n", "warn")

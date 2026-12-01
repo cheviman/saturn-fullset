@@ -4,9 +4,9 @@ Name:         sound_analysis.py
 Description:  The analysis of #106's sound test: it reads the WAV, the sound RAM, the VDP2 VRAM results and
               the mailbox the emulator left, and checks them against the samples the program generated and
               the manual's numbers (ST-077-R2).
-Version:      0.2.0
+Version:      0.3.0
 Created:      23-11-2026
-Modified:     29-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #106): the sound test's program is checked by what it leaves, not by what it
@@ -216,11 +216,13 @@ def search_onset(left, right, w_play, spf, start, end, src, step, model):
 
 def model_failures(name, residuals):
 	"""Which model fit, said out loud (#174): the linear model must fit at float rounding, and the floor model,
-	the control, must not. `residuals` maps each of MODELS to its best residual."""
+	the control, must not. `residuals` maps each of MODELS to its best residual. The slot doesn't interpolate when the
+	floor model is the one that fits; when neither does, the sound is another one, and how they compare says nothing
+	(#376)."""
 	failures = []
 	expected = residuals[MODEL_EXPECTED]
 	control = residuals[MODEL_CONTROL]
-	if control <= expected:
+	if control < RESIDUAL_ROUNDING and control <= expected:
 		failures.append(f"{name}: the {MODEL_CONTROL} model fits ({control:.2g}) better than the {MODEL_EXPECTED} one "
 			f"({expected:.2g}): the slot does not interpolate (ST-077-R2 p. 11)")
 	elif expected >= RESIDUAL_ROUNDING:

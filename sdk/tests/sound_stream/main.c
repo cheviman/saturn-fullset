@@ -4,22 +4,23 @@
  *                  16-bit and 150,000 8-bit), loads them into sound RAM after Janus's 68000 driver and plays
  *                  them through it with the scsp_sound_* API, recording what the calls returned in VDP2 VRAM
  *                  for sound_stream.py.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      23-11-2026
- *    Modified:     23-11-2026
+ *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
  *
- *    Built four times (CMakeLists.txt), SOUND_STREAM_TEST 1 to 4: 1 a 16-bit sample in one pass; 2 an 8-bit
+ *    Built five times (CMakeLists.txt), SOUND_STREAM_TEST 1 to 5: 1 a 16-bit sample in one pass; 2 an 8-bit
  *    sample looped; 3 both at once on slots 0 and 1; 4 the control, the first part of the 16-bit sample only,
- *    played straight.
+ *    played straight; 5 the control of the interpolation (#376), the 16-bit sample in one pass as a slot that
+ *    doesn't interpolate would play it.
  */
 
 #include <janus.h>
 
 #ifndef SOUND_STREAM_TEST
-#error "SOUND_STREAM_TEST must be defined to 1, 2, 3, or 4"
-#elif (SOUND_STREAM_TEST < 1) || (SOUND_STREAM_TEST > 4)
-#error "SOUND_STREAM_TEST must be 1, 2, 3, or 4"
+#error "SOUND_STREAM_TEST must be defined to 1, 2, 3, 4, or 5"
+#elif (SOUND_STREAM_TEST < 1) || (SOUND_STREAM_TEST > 5)
+#error "SOUND_STREAM_TEST must be 1, 2, 3, 4, or 5"
 #endif
 
 // The back screen, which shows through everything: the frame is this colour, so a frame that is it means
@@ -77,6 +78,11 @@
 #define FNS_S16 512
 #define OCT_S8 (-1)
 #define FNS_S8 256
+// The rate's FNS factor is (FNS_UNIT + FNS) / FNS_UNIT (p. 73).
+#define FNS_UNIT 1024
+// Test 5 plays a sample an output (OCT 0, FNS 0), so its slot's phase has no fraction to interpolate at.
+#define OCT_HELD 0
+#define FNS_HELD 0
 
 // TL (ST-077-R2 p. 72, Table 4.18) and DIPAN (p. 86, Table 4.28).
 #define LEVEL_FULL 0x00		// TL 0: no attenuation
@@ -119,8 +125,25 @@ _samples_generate(void)
 {
 	uint32_t x = SEED16;
 
-	for (uint32_t i = 0; i < N16; i++) {
-		_s16[i] = (int16_t)(_lcg_step(&x) >> 16);
+	if (SOUND_STREAM_TEST == 5) {
+		// What a slot that doesn't interpolate plays at OCT_S16 and FNS_S16, an output each: the sample at the
+		// integer part of the phase.
+		int16_t sample = 0;
+		uint32_t generated = 0;
+
+		for (uint32_t i = 0; i < N16; i++) {
+			const uint32_t position = (i * (FNS_UNIT + FNS_S16)) / (FNS_UNIT << -OCT_S16);
+
+			while (generated <= position) {
+				sample = (int16_t)(_lcg_step(&x) >> 16);
+				generated++;
+			}
+			_s16[i] = sample;
+		}
+	} else {
+		for (uint32_t i = 0; i < N16; i++) {
+			_s16[i] = (int16_t)(_lcg_step(&x) >> 16);
+		}
 	}
 
 	x = SEED8;
@@ -173,8 +196,9 @@ main(void)
 
 			switch (SOUND_STREAM_TEST) {
 			case 1:
-				play.oct = OCT_S16;
-				play.fns = FNS_S16;
+			case 5:
+				play.oct = (SOUND_STREAM_TEST == 5) ? OCT_HELD : OCT_S16;
+				play.fns = (SOUND_STREAM_TEST == 5) ? FNS_HELD : FNS_S16;
 				play.level = LEVEL_FULL;
 				play.pan = PAN_CENTRE;
 				play.loop = false;

@@ -2,19 +2,24 @@
 """
 Name:         stream_sample.py
 Description:  Checks the stream sample (#175) on the native emulator: its audio is long8.wav's samples, in order, looped, at the WAV's rate, through the sound driver's ring.
-Version:      0.1.0
+Version:      0.2.0
 Created:      24-11-2026
-Modified:     24-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
     py sdk/tests/stream_sample.py <build>/samples/stream/stream.cue [--emulator ...]
-    py sdk/tests/stream_sample.py <build>/samples/stream/stream_control.cue --expect-fail "block at output"
+    py sdk/tests/stream_sample.py <build>/samples/stream/stream_control.cue --expect-fail "block at output" --expect-fail "(source 64518)"
 
 Why it is built this way (issue #175): the sample plays a long 8-bit WAV through a ring in sound RAM, so the
 check must handle wrapping and the BIOS's start-up jingle. The reference is the WAV itself (long8.wav), read
-with Python's wave module, and the analysis is sound_stream_analysis.py, which models the native slot's
-behavior (no interpolation, #174). The native emulator is the only one that writes the --audio WAV, so other
-emulators are refused.
+with Python's wave module, and the analysis is sound_stream_analysis.py, whose model is the manual's: the line
+between the two samples around the phase (ST-077-R2 p. 11, #174, #376). The native emulator is the only one that
+writes the --audio WAV, so other emulators are refused.
+
+Its controls: the control disc plays the first 65,536 samples only, so the first block to fail must be the one they
+end in, which starts at the sample 64518; with --expect-fail the first FAIL line must hold every TEXT, so a disc that
+fails for another reason doesn't pass for it (#376). And a run that passes is checked once more without
+interpolation, its samples held as a slot that doesn't interpolate plays them, which the check must refuse naming it.
 """
 
 import argparse
@@ -85,7 +90,7 @@ def main(argv):
 	framecheck.add_emulator_args(parser)
 	parser.add_argument("--frames", type=int, default=FRAMES, help="number of frames to run")
 	parser.add_argument("--expect-fail", action="append", default=[], metavar="TEXT",
-		help="a control disc: the run must fail and a FAIL line must name TEXT")
+		help="a control disc: the run must fail and its first FAIL line must hold TEXT, each one given")
 	args = parser.parse_args(argv)
 
 	# Native only: the native headless's --audio writes the WAV (as sound_pcm.py says).
@@ -179,9 +184,7 @@ def main(argv):
 	failures_l, info_l = sound_stream_analysis.check_channel(
 		left, seq, step, None, "left", search_from
 	)
-	print("left: n0=%d, n_end=%d, gain=%.6f, blocks=%d, worst=%.6f" % (
-		info_l["n0"], info_l["n_end"], info_l["gain"], info_l["blocks"], info_l["worst"]
-	))
+	print("left: " + sound_stream_analysis.describe(info_l))
 	for f in failures_l:
 		print("FAIL: " + f)
 	failures.extend(failures_l)
@@ -190,9 +193,7 @@ def main(argv):
 	failures_r, info_r = sound_stream_analysis.check_channel(
 		right, seq, step, None, "right", search_from
 	)
-	print("right: n0=%d, n_end=%d, gain=%.6f, blocks=%d, worst=%.6f" % (
-		info_r["n0"], info_r["n_end"], info_r["gain"], info_r["blocks"], info_r["worst"]
-	))
+	print("right: " + sound_stream_analysis.describe(info_r))
 	for f in failures_r:
 		print("FAIL: " + f)
 	failures.extend(failures_r)
@@ -203,25 +204,25 @@ def main(argv):
 		if not failed:
 			print("FAIL: the control passed")
 			return 1
-		missing = [t for t in args.expect_fail if not any(t in line for line in failures)]
+		missing = [t for t in args.expect_fail if t not in failures[0]]
 		if missing:
-			print("FAIL: no failure contains %s" % ", ".join(missing))
+			print("FAIL: the first failure doesn't hold %s: %s" % (", ".join(missing), failures[0]))
 			return 1
-		matched = None
-		for t in args.expect_fail:
-			for line in failures:
-				if t in line:
-					matched = line
-					break
-			if matched:
-				break
-		print("control: fails as it must: " + matched)
+		print("control: fails as it must: " + failures[0])
 		return 0
 
-	if not failed:
-		print("stream_sample: long8.wav's samples, in order, looped, at its rate")
-		return 0
-	return 1
+	if failed:
+		return 1
+
+	# The model's control (#376): the same play without interpolation.
+	held = sound_stream_analysis.control_without_interpolation(left, seq, step, None, "left without interpolation", search_from)
+	if not held or sound_stream_analysis.NOT_INTERPOLATED not in held[0]:
+		print("FAIL: control: the left without interpolation: its first failure doesn't say \"%s\": %s"
+			% (sound_stream_analysis.NOT_INTERPOLATED, held[:1]))
+		return 1
+	print("control: fails as it must: " + held[0])
+	print("stream_sample: long8.wav's samples, in order, looped, at its rate, interpolated")
+	return 0
 
 
 if __name__ == "__main__":

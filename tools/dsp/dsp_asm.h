@@ -2,9 +2,9 @@
  *    Name:         dsp_asm.h
  *    Description:  The SCU DSP's assembler (#49): a program's text into the 32-bit words the SH-2 writes to the
  *                  DSP's program RAM, with the address of each label.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      29-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The language is the SCU User's Manual's (ST-97-R5-072694, chapter 4, Tables 4.1 to 4.4), one command a line:
@@ -48,6 +48,8 @@
 typedef struct {
 	char name[DSP_NAME_MAX + 1];
 	uint32_t address;
+	// The source line that defines it, from 1.
+	int line;
 } DspLabel;
 
 typedef struct {

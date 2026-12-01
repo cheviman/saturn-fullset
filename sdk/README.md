@@ -137,11 +137,13 @@ come on top of this (the SDK milestone's issues).
    The stream sample (#175) plays `long8.wav` (`make_long.py` writes it), 80,641 samples at 11025 Hz, longer than
    a slot reaches, looped through the sound driver; the SDK's build adds it when the 68k toolchain is there, which
    the driver needs. `stream_sample.py` runs it on the native emulator and checks the audio against the WAV's
-   samples read with Python's `wave` module; the control disc plays the first 65,536 samples only, and must fail:
+   samples read with Python's `wave` module and interpolated as the manual says (ST-077-R2 p. 11, #376), and that the
+   same play without interpolation is refused; the control disc plays the first 65,536 samples only, and must fail
+   first at the block they end in:
 
    ```
    py sdk/tests/stream_sample.py build/sdk/samples/stream/stream.cue
-   py sdk/tests/stream_sample.py build/sdk/samples/stream/stream_control.cue --expect-fail "block at output"
+   py sdk/tests/stream_sample.py build/sdk/samples/stream/stream_control.cue --expect-fail "block at output" --expect-fail "(source 64518)"
    ```
 
    The 2D layer's test (#119) draws `tests/layer2d/scene.h`: sprites and shapes through the layer's
@@ -1032,10 +1034,12 @@ samples of its width (16 KB for 16 bits, 8 KB for 8), and the driver plays the s
 sample into each half of it the slot has left. A loop goes from `loop_start` to the sample's end, as a short
 sample's. A long sample plays on one slot at a time: playing it on another stops it on the first.
 
-The check, [`tests/sound_stream`](tests/sound_stream), native only: four discs from one program, a 16-bit sample of
-100,000 samples in one pass, an 8-bit one of 150,000 looped, both at once, and the control (the first 65,536
-samples only, played straight). The output must be the generated samples one for one, in order, through every lap
-of the ring; and every run also checks the check, with real runs given the wrong expectations:
+The check, [`tests/sound_stream`](tests/sound_stream), native only: five discs from one program, a 16-bit sample of
+100,000 samples in one pass, an 8-bit one of 150,000 looped, both at once, and two controls (the first 65,536
+samples only, played straight, and the 16-bit sample as a slot that doesn't interpolate would play it). The output
+must be the generated samples, in order and interpolated as the manual says (ST-077-R2 p. 11, #376), through every
+lap of the ring; and every run also checks the check, with real runs given the wrong expectations, each of which must
+fail for its own reason. `--discs DIR` takes the discs from a kept folder, so two emulators can run the same ones:
 
 ```
 python3 sdk/tests/sound_stream.py build/sdk

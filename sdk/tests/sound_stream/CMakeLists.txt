@@ -3,7 +3,7 @@
 #               SOUND_STREAM_TEST 1 to 4 (a 16-bit sample in one pass, an 8-bit one looped, both at once, and the
 #               control that plays the first part only), each with Janus's 68000 sound driver embedded by
 #               saturn_add_sound_driver. sdk/tests/sound_stream.py configures it and runs them.
-# Version:      0.1.1
+# Version:      0.2.0
 # Created:      23-11-2026
 # Modified:     30-11-2026
 # Author:       Sebastian Toyos
@@ -22,7 +22,7 @@ endif()
 add_subdirectory("${SATURN_SDK}" sdk)
 
 # SOUND_STREAM_TEST and its disc, in sound_stream.py's order.
-set(_tests 1 stream_s16 2 stream_s8_loop 3 stream_both 4 stream_first_part)
+set(_tests 1 stream_s16 2 stream_s8_loop 3 stream_both 4 stream_first_part 5 stream_held)
 while(_tests)
 	list(POP_FRONT _tests _test _disc)
 	saturn_add_disc(${_disc}

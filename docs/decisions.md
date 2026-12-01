@@ -1847,7 +1847,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     audio where the mix should sound; the 16-bit run expected one FNS step higher (residual 0.103); the sample's
     bytes swapped in sound RAM; the mix against twice the gain.
   - The manual says the SCSP interpolates ("primary interpolation", ST-077-R2 p. 11); the native doesn't (the floor
-    model fits): #174.
+    model fits): #174. Since 29-11-2026 (2d49add1) it does, and the linear model is the one that fits.
   - Not run on the console (the hardware link, #1-#3, isn't there); macOS not measured. Windows and Linux (WSL)
     give the same numbers.
   - Reused: the 68000's toolchain, `saturn_add_m68k_program` and `_saturn_builtin_asset` (#104, #89); the pcm
@@ -2337,7 +2337,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     in Python and the manual's rate: the output must be the samples one for one, in order, times a gain, block by
     block of 4096 outputs (a relative residual under 1 %, each block's gain within 1 % of the whole play's), silent
     before and after. The key on's first output is silent in the native (the attack's start; //? the console's at
-    AR 0x1F), so the blocks start 8 outputs in.
+    AR 0x1F), so the blocks start 8 outputs in. Since 30-11-2026 the samples are interpolated and the residual's bound
+    is 0.1 % (#376, its own entry).
   - Measured on the native (BIOS 1.01a (U)): the 16-bit pass 33 blocks, the 8-bit loop 200 (its pass and four laps of
     its loop), both at once the same, the worst residual 3.1e-5; the control matches the first part to its last
     sample but one (a straight play's last sample ends as the phase passes LEA, #106's `//?`) and fails the whole
@@ -4945,6 +4946,50 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     no difference. It doesn't replay #270's records yet: for 13 of the 14 functions it goes from "sequences cut" to
     "no record of registers alone", because it doesn't read their new form. So #270 stays open for the implementation
     side.
+- **The stream checks interpolate, as the slots do since #174** (30-11-2026, #376). `stream_sample.py` and
+  `sound_stream.py` failed because their model had the sample at the integer part of the phase, what the native played
+  until 2d49add1. The sound is right: no emulator, driver or libjanus code changed.
+  - **What moved them is 2d49add1, and only it.** The emulators of f181f686 (its parent; only `scsp.cpp`, `scsp.h` and
+    `slots.cpp` differ) and 2d49add1 (MSVC Release, BIOS 1.01a (U)) ran the same discs, hashed before and after.
+    99fb11aa's checks pass on the first (worst residuals 3.2e-5 and 3.1e-5) and fail on the second with the figures of
+    99fb11aa's emulator: 0.0443, 0.9271, 734 block failures and 12 others. On the two, the key ons (`--scsp-keys`) and
+    the slots at the end are the same on the six discs, and only the audio differs.
+  - **0.93 and 0.04 are one cause.** The old model's error is the difference between a sample and the next one:
+    long8.wav's are close, and the LCG's 16 bits are white noise. At 0.75 the slot reads at the fractions 0, 1/4, 1/2
+    and 3/4, so over unrelated samples the old model's gain is their first weights' mean, 0.625: 0.625 / 32768 is
+    1.91e-5, the issue's 1.9e-5. The old check run on the manual's line itself, worked out from the LCG, the WAV and
+    the key on's output with no emulator, gives what it gives on the audio of 99fb11aa's and 2d49add1's emulators, the
+    count and the range of the failed blocks: 201 of `stream` (0.0252 to 0.0443), 33 of `stream_s16` (0.8329 to
+    0.9271), 196 of `stream_s8_loop` (0.5225 to 0.5717) and 59 of the 8-bit side of `stream_both` (0.5250 to 0.5697),
+    with the same 0, 12, 37 and 12 gains off. Its onset comes out an output or two early, the nearest the old model
+    gets to the line, and so does its end: that is `not silent after end`. Sound RAM held every sample, and the slots
+    the step, `LSA` 0 and `LEA` 8192.
+  - **The model's source is the manual:** "44.1KHz fixed, primary interpolation" (ST-077-R2 p. 11), the Interpolator
+    (p. 15) and OP4 after the read (p. 56). The models and what tells them apart are `sound_analysis.py`'s (#174). With
+    it the onset is the key on's output in each play, worked out from the sound alone, the ends and the ring's laps
+    match, and the sound is within 1.8 LSB of the line. //? The fraction's bits and the rounding aren't in the manual,
+    and no console run has measured the interpolation: #174's figures are the native's against the manual.
+  - **The bounds.** A block's residual is at most 1e-3, #174's (it was 0.01): the worst right block is 5.5e-5, 18 times
+    under, and the closest wrong one, long8.wav's without interpolation, 0.025, 25 times over. In the attack, 2 LSB
+    for the two products' rounding. A block's gain is compared with the first block's, not the whole play's, so only
+    the blocks that are wrong fail.
+  - **Every control fails for its own reason.** Any failure was enough before, so the controls passed on the model's
+    own: the stream sample's control disc failed at sample 6, not where its part ends. Now its first failure must be
+    the block that starts at 64518 and holds that end, and each of `sound_stream.py`'s must say its own reason or fail
+    first in the block that holds the sample where it goes wrong. `model_failures` says that the slot does not
+    interpolate only when the floor model fits: two of `sound_pcm.py`'s controls said it with neither model fitting
+    (a residual of 1 and one of 0.11), and now give the linear model's residual.
+  - **The control without interpolation.** `sound_stream`'s fifth disc, `stream_held`, plays a sample an output, where
+    there is no fraction, the 16-bit sample held as a slot that doesn't interpolate plays it at 0.75. On 2d49add1 its
+    100,000 outputs are, one for one, `stream_s16`'s on f181f686 (0 differ; against `stream_s16` on 2d49add1 itself,
+    74,999 do). The check refuses it, "the slot does not interpolate", and the floor model fits it whole (3.1e-5), so
+    nothing else is wrong with it. Both checks also refuse their own play without interpolation, worked out, and both
+    fail on f181f686's emulator with that reason.
+  - **The other sound tests** (99fb11aa's emulator, before and after): `sound_pcm.py` gives the same figures, apart
+    from those two controls' reason; `pcm_sample.py` and its control, `song.py` and `sound_console.py` give the same.
+  - **Not measured:** Linux, macOS and the console. On the console, `stream_s16` and `stream_held`, both in
+    `sound_stream`'s build, would tell whether the chip interpolates: from the attack on, their first 100,000 outputs
+    are the same if it doesn't. `--discs` takes a kept build's discs, so two emulators can run the same ones.
 
 ## Hardware on the bench
 
