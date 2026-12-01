@@ -17,14 +17,6 @@
 
 #include "internal.h"
 
-/* TODO: Remove constant */
-#define SCREEN_RATIO (SCREEN_WIDTH / (float)SCREEN_HEIGHT)
-
-#define SCREEN_CLIP_LEFT   ( -SCREEN_WIDTH / 2)
-#define SCREEN_CLIP_RIGHT  (  SCREEN_WIDTH / 2)
-#define SCREEN_CLIP_TOP    (-SCREEN_HEIGHT / 2)
-#define SCREEN_CLIP_BOTTOM ( SCREEN_HEIGHT / 2)
-
 #define NEAR_LEVEL_MIN 1U
 #define NEAR_LEVEL_MAX 8U
 #define FAR_LEVEL_MIN  1U
@@ -63,7 +55,8 @@
  * front of the eye, by the near plane w >= near and by four guard planes
  * that keep every corner it projects inside the coordinates the VDP1 takes:
  * a corner on the near plane projects at d / near = 2^(level + 1) times its
- * x and y (render_near_level_set), 256 at the default level, so a floor four
+ * x and y (render_near_level_set), 256 at the default level, or twice that
+ * where the mode's dots are half as wide or as tall (#111), so a floor four
  * units from the eye's axis would already be past them. What is left, three
  * to nine corners, goes out as a fan of quads from its first corner. A face
  * entirely in front with a corner past those coordinates, close to the eye
@@ -186,7 +179,21 @@ typedef struct {
 
 static void _render_reset(void);
 
+static inline void _display_check(void);
+static void _display_update(void) __noinline;
+static void _display_set(void);
+static void _perspective_update(void);
+static void _orthographic_update(void);
+static void _near_update(void);
+static void _far_update(void);
+static void _sort_depth_update(void);
+
 static void _vdp1_init(void);
+
+static void _view_matrix_calculate(const fix16_mat43_t *world_matrix,
+    fix16_mat43_t *view_matrix);
+static void _view_matrix_halve(fix16_mat43_t *view_matrix,
+    display_halved_t halved);
 
 static void _points_xform(void);
 static inline int32_t _job_depth_normalize(const points_job_t *job,
@@ -239,8 +246,8 @@ static int16_t _zoom_side_calculate(uint32_t zoom, int16_t at, int16_t size);
 
 static void _clip_flags_calculate(const int16_vec2_t *screen_point,
     clip_flags_t *clip_flags, clip_flags_t *and_flags, clip_flags_t *or_flags);
-static void _clip_flags_lrtb_calculate(const int16_vec2_t screen_point,
-    clip_flags_t *clip_flag);
+static inline void _clip_flags_lrtb_calculate(const int16_vec2_t screen_point,
+    int32_t clip_x, int32_t clip_y, clip_flags_t *clip_flag);
 
 static void _screen_points_swap(int16_vec2_t *screen_points, uint32_t i,
     uint32_t j);
@@ -264,6 +271,7 @@ static void _cmdts_limit_overrun(uint32_t count) __noreturn;
 static inline void _cmdts_room_check(void);
 static vdp1_cmdt_t *_cmdts_alloc(void);
 static void _cmdts_reset(void);
+static inline void _cmdt_byte_dots_check(const vdp1_cmdt_t *cmdt);
 static void _cmdt_process(vdp1_cmdt_t *cmdt);
 static void _cmdts_insert(vdp1_cmdt_t *cmdt);
 
@@ -302,6 +310,10 @@ __render_init(void)
     fix16_mat43_identity(render->camera_matrix);
 
     cpu_divu_ovfi_set(_cpu_divu_ovfi_handler);
+
+    render->sort_count = 0;
+
+    _display_set();
 
     render_perspective_set(DEG2ANGLE(90.0f));
     render_orthographic_set(FIX16(10.0f));
@@ -346,7 +358,11 @@ render_perspective_set(angle_t fov_angle)
 {
     render_t * const render = __state.render;
 
-    render->view_distance = math3d_view_distance_calc(SCREEN_WIDTH, fov_angle);
+    _display_check();
+
+    render->fov_angle = fov_angle;
+
+    _perspective_update();
 }
 
 void
@@ -354,7 +370,11 @@ render_orthographic_set(fix16_t scale)
 {
     render_t * const render = __state.render;
 
-    render->ortho_size = fix16_div(FIX16(SCREEN_WIDTH * SCREEN_RATIO), scale);
+    _display_check();
+
+    render->ortho_scale = scale;
+
+    _orthographic_update();
 }
 
 void
@@ -362,19 +382,11 @@ render_near_level_set(uint32_t level)
 {
     render_t * const render = __state.render;
 
-    const uint32_t clamped_level = clamp(level + 1, NEAR_LEVEL_MIN,
-        NEAR_LEVEL_MAX);
+    _display_check();
 
-    uint32_t near_value;
-    near_value = render->view_distance;
+    render->near_level = level;
 
-    for (int32_t i = clamped_level; i > 0; i--) {
-        /* Prevent GCC from doing an arithmetic shift (results in a
-         * function call) */
-        near_value >>= 1;
-    }
-
-    render->near = near_value;
+    _near_update();
 }
 
 void
@@ -382,7 +394,8 @@ render_far_level_set(uint32_t level)
 {
     /*
      * 0: Origin
-     * V: View distance from: 0.5*(screen_width-1)*tan(0.5*hfov)
+     * V: View distance, in units (#111): half the screen's width in them
+     *    over the tangent of half the field of view
      *
      * Near values via levels:
      *  a: V/(1<<4)
@@ -403,19 +416,11 @@ render_far_level_set(uint32_t level)
 
     render_t * const render = __state.render;
 
-    const uint32_t clamped_level =
-        clamp(level, FAR_LEVEL_MIN - 1, FAR_LEVEL_MAX);
+    _display_check();
 
-    uint32_t far_value;
-    far_value = render->view_distance;
+    render->far_level = level;
 
-    for (int32_t i = clamped_level; i > 0; i--) {
-        /* Prevent GCC from doing an arithmetic shift (results in a function
-         * call) */
-        far_value <<= 1;
-    }
-
-    render->far = far_value;
+    _far_update();
 }
 
 void
@@ -435,16 +440,13 @@ render_sort_depth_set(sort_list_t *sort_list_buffer, uint16_t count)
     render_t * const render = __state.render;
     sort_t * const sort = __state.sort;
 
+    _display_check();
+
     sort->sort_lists_pool = sort_list_buffer;
 
-    /* To normalize Z [0,1]:            a=-1/(f-n)    The - is to negate the Z-axis
-     *                                  b=a*n
-     *                       normalized_z=(a*z)+b
-     *
-     * We also at the same time need to normalize to the sort scale */
-    render->sort_scale = fix16_int32_from(count - 1);
-    render->depth_scale = fix16_div(FIX16(-1.0f), render->far - render->near);
-    render->depth_offset = fix16_mul(render->depth_scale, render->near);
+    render->sort_count = count;
+
+    _sort_depth_update();
 }
 
 void
@@ -457,13 +459,14 @@ render_point_xform(const fix16_mat43_t *world_matrix, const fix16_vec3_t *point,
 
     render_t * const render = __state.render;
 
-    fix16_mat43_t * const camera_matrix = render->camera_matrix;
+    _display_check();
 
     fix16_mat43_t view_matrix;
-    fix16_mat43_mul(camera_matrix, world_matrix, &view_matrix);
+
+    _view_matrix_calculate(world_matrix, &view_matrix);
 
     if (render->camera_type == CAMERA_TYPE_PERSPECTIVE) {
-        math3d_point_perspective_xform(&view_matrix, render->view_distance, point, xform);
+        math3d_point_perspective_xform(&view_matrix, render->screen_distance, point, xform);
     } else {
         math3d_point_orthographic_xform(&view_matrix, render->ortho_size,  point, xform);
     }
@@ -479,14 +482,15 @@ render_points_xform(const fix16_mat43_t *world_matrix, const fix16_vec3_t *point
 
     render_t * const render = __state.render;
 
-    fix16_mat43_t * const camera_matrix = render->camera_matrix;
+    _display_check();
 
     fix16_mat43_t view_matrix;
-    fix16_mat43_mul(camera_matrix, world_matrix, &view_matrix);
+
+    _view_matrix_calculate(world_matrix, &view_matrix);
 
     if (render->camera_type == CAMERA_TYPE_PERSPECTIVE) {
         for (uint32_t i = 0; i < count; i++) {
-            math3d_point_perspective_xform(&view_matrix, render->view_distance, &points[i], &xforms[i]);
+            math3d_point_perspective_xform(&view_matrix, render->screen_distance, &points[i], &xforms[i]);
         }
     } else {
         for (uint32_t i = 0; i < count; i++) {
@@ -506,12 +510,14 @@ render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
 
     light_polygon_processor_t light_polygon_processor;
 
+    _display_check();
+
     render->mesh = mesh;
     render->world_matrix = world_matrix;
 
     __perf_counter_start(&_transform_pc);
 
-    fix16_mat43_mul(render->camera_matrix, world_matrix, render->view_matrix);
+    _view_matrix_calculate(world_matrix, render->view_matrix);
 
     __light_transform(&light_polygon_processor);
 
@@ -631,6 +637,8 @@ render_cmdt_nocheck_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z)
 {
     assert(cmdt != NULL);
 
+    _display_check();
+
     const vdp1_cmdt_command_t command = vdp1_cmdt_command_get(cmdt);
 
     if (command >= VDP1_CMDT_USER_CLIP_COORD) {
@@ -651,6 +659,8 @@ render_cmdt_nocheck_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z)
 
     vdp1_cmdt_t * const to_cmdt = _cmdts_alloc();
 
+    _cmdt_byte_dots_check(cmdt);
+
     /* Copy command table. Compiler will probably stick a memcpy() here */
     *to_cmdt = *cmdt;
 
@@ -662,6 +672,8 @@ void
 render_cmdt_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z)
 {
     assert(cmdt != NULL);
+
+    _display_check();
 
     const vdp1_cmdt_command_t command = vdp1_cmdt_command_get(cmdt);
 
@@ -698,6 +710,8 @@ render_cmdt_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z)
     _cmdts_room_check();
 
     vdp1_cmdt_t * const to_cmdt = _cmdts_alloc();
+
+    _cmdt_byte_dots_check(cmdt);
 
     /* Copy command table. Compiler will probably stick a memcpy() here */
     *to_cmdt = *cmdt;
@@ -765,13 +779,22 @@ render_end(void)
     vdp1_cmdt_t * const subr_cmdt = (vdp1_cmdt_t *)
         VDP1_CMD_TABLE(ORDER_SUBR_INDEX, 0);
 
+    _display_check();
+
     /* Every mesh's points are worked out by now, the slave's part too */
     __slave_frame_end();
 
     const uint32_t cmdt_count = _cmdts_count_get();
 
+    /* Where the erase reaches every row the clear polygon has none to paint
+     * (#111), so it is skipped as RENDER_FLAGS_NO_CLEAR's is */
+    const bool clear =
+        (render->display.erased_rows < render->display.height);
+
     if (cmdt_count == 0) {
-        vdp1_cmdt_link_type_set(subr_cmdt, VDP1_CMDT_LINK_TYPE_JUMP_NEXT);
+        vdp1_cmdt_link_type_set(subr_cmdt, clear
+            ? VDP1_CMDT_LINK_TYPE_JUMP_NEXT
+            : VDP1_CMDT_LINK_TYPE_SKIP_NEXT);
 
         /* Force a render to invoke a put callback */
         vdp1_sync_force_put();
@@ -797,7 +820,9 @@ render_end(void)
 
         vdp1_sync_mode_set(VDP1_SYNC_MODE_CHANGE_ONLY);
     } else {
-        vdp1_cmdt_link_type_set(subr_cmdt, VDP1_CMDT_LINK_TYPE_JUMP_CALL);
+        vdp1_cmdt_link_type_set(subr_cmdt, clear
+            ? VDP1_CMDT_LINK_TYPE_JUMP_CALL
+            : VDP1_CMDT_LINK_TYPE_SKIP_CALL);
 
         vdp1_sync_mode_set(VDP1_SYNC_MODE_ERASE_CHANGE);
     }
@@ -846,48 +871,197 @@ _render_reset(void)
     __sort_reset();
 }
 
+/* The display mode libmic3d was last told is still the VDP2's, or what depends
+ * on it is worked out again (#111). What the program sets of the projection,
+ * a point, a mesh, a command and a frame's end each start here, so a mode set
+ * between frames, or after mic3d_init, is the next one's */
+static inline void __always_inline
+_display_check(void)
+{
+    const render_t * const render = __state.render;
+
+    if (__display_tvmd_get() != render->display.tvmd) {
+        _display_update();
+    }
+}
+
+/* What the program has set of the projection stays, worked out in the order it
+ * depends on itself: the view distance, the near and far planes, and the depth
+ * of the sort lists */
+static void
+_display_update(void)
+{
+    const render_t * const render = __state.render;
+
+    _display_set();
+    _perspective_update();
+    _orthographic_update();
+    _near_update();
+    _far_update();
+
+    if (render->sort_count != 0) {
+        _sort_depth_update();
+    }
+
+    _vdp1_init();
+}
+
+static void
+_display_set(void)
+{
+    render_t * const render = __state.render;
+
+    __display_fill(&render->display);
+
+    render->clip_x = render->display.width / 2;
+    render->clip_y = render->display.height / 2;
+}
+
+static void
+_perspective_update(void)
+{
+    render_t * const render = __state.render;
+
+    render->view_distance = math3d_view_distance_calc(
+        render->display.unit_width, render->fov_angle);
+    render->screen_distance = render->view_distance;
+
+    if (render->display.dots_shift != 0) {
+        render->screen_distance *= 2;
+    }
+}
+
+static void
+_orthographic_update(void)
+{
+    render_t * const render = __state.render;
+
+    render->ortho_size = fix16_div(render->display.ortho_dividend,
+        render->ortho_scale);
+}
+
+static void
+_near_update(void)
+{
+    render_t * const render = __state.render;
+
+    const uint32_t clamped_level = clamp(render->near_level + 1,
+        NEAR_LEVEL_MIN, NEAR_LEVEL_MAX);
+
+    uint32_t near_value;
+    near_value = render->view_distance;
+
+    for (int32_t i = clamped_level; i > 0; i--) {
+        /* Prevent GCC from doing an arithmetic shift (results in a
+         * function call) */
+        near_value >>= 1;
+    }
+
+    render->near = near_value;
+}
+
+static void
+_far_update(void)
+{
+    render_t * const render = __state.render;
+
+    const uint32_t clamped_level =
+        clamp(render->far_level, FAR_LEVEL_MIN - 1, FAR_LEVEL_MAX);
+
+    uint32_t far_value;
+    far_value = render->view_distance;
+
+    for (int32_t i = clamped_level; i > 0; i--) {
+        /* Prevent GCC from doing an arithmetic shift (results in a function
+         * call) */
+        far_value <<= 1;
+    }
+
+    render->far = far_value;
+}
+
+static void
+_sort_depth_update(void)
+{
+    render_t * const render = __state.render;
+
+    /* To normalize Z [0,1]:            a=-1/(f-n)    The - is to negate the Z-axis
+     *                                  b=a*n
+     *                       normalized_z=(a*z)+b
+     *
+     * We also at the same time need to normalize to the sort scale */
+    render->sort_scale = fix16_int32_from(render->sort_count - 1);
+    render->depth_scale = fix16_div(FIX16(-1.0f), render->far - render->near);
+    render->depth_offset = fix16_mul(render->depth_scale, render->near);
+}
+
+/* The camera's matrix times the world's. Where a unit has more dots one way
+ * than the other (#111), every projection multiplies by the finer way's and
+ * the other way's row is halved here: so the points, the cut's planes, the
+ * pieces and the program's own points all allow for it, and none of them pays
+ * for it. Halving a way, and not doubling the other, takes nothing from the
+ * reach of a point's coordinates */
+static void
+_view_matrix_calculate(const fix16_mat43_t *world_matrix,
+    fix16_mat43_t *view_matrix)
+{
+    const render_t * const render = __state.render;
+
+    fix16_mat43_mul(render->camera_matrix, world_matrix, view_matrix);
+
+    if (render->display.halved != DISPLAY_HALVED_NONE) {
+        _view_matrix_halve(view_matrix, render->display.halved);
+    }
+}
+
+static void
+_view_matrix_halve(fix16_mat43_t *view_matrix, display_halved_t halved)
+{
+    fix16_vec3_t *row;
+
+    if (halved == DISPLAY_HALVED_X) {
+        row = &view_matrix->rotation.row[0];
+        view_matrix->translation.x >>= 1;
+    } else {
+        row = &view_matrix->rotation.row[1];
+        view_matrix->translation.y >>= 1;
+    }
+
+    row->x >>= 1;
+    row->y >>= 1;
+    row->z >>= 1;
+}
+
+/* libmic3d's first command tables, at mic3d_init and when the display mode
+ * changes (#111) */
 static void
 _vdp1_init(void)
 {
-    static const int16_vec2_t system_clip_coord =
-        INT16_VEC2_INITIALIZER(SCREEN_WIDTH - 1, SCREEN_HEIGHT - 1);
+    const render_t * const render = __state.render;
+    const display_t * const display = &render->display;
 
-    static const int16_vec2_t local_coord_center =
-        INT16_VEC2_INITIALIZER(SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2);
+    const int16_vec2_t system_clip_coord =
+        INT16_VEC2_INITIALIZER(display->width - 1, display->height - 1);
+
+    const int16_vec2_t local_coord_center =
+        INT16_VEC2_INITIALIZER(render->clip_x, render->clip_y);
 
     static const vdp1_cmdt_draw_mode_t polygon_draw_mode = {
         .pre_clipping_disable = true
     };
 
-    static int16_vec2_t polygon_points[] = {
-        INT16_VEC2_INITIALIZER(-SCREEN_WIDTH / 2     ,                        0),
-        INT16_VEC2_INITIALIZER((SCREEN_WIDTH / 2) - 1,                        0),
-        INT16_VEC2_INITIALIZER((SCREEN_WIDTH / 2) - 1, (SCREEN_HEIGHT / 2) -  1),
-        INT16_VEC2_INITIALIZER(-SCREEN_WIDTH / 2     , (SCREEN_HEIGHT / 2) -  1)
-    };
-    /*
-     * +------+------+-------------+--------------+
-     * |      | Horz | # pixels in | # rasters in |
-     * |      |      | 1 raster    | 1 field      |
-     * +------+------+-------------+--------------+
-     * | NTSC | 320  | 1708        | 263          |
-     * | PAL  | 352  | 1820        | 313          |
-     * +------+------+-------------+--------------+
-     *
-     * w=352
-     * h=224
-     * Pr1=1820
-     * Pf1=263
-     * T=w*h
-     * R=(Pr1-200)*(Pf1-h)
-     * H=round((T-R)/h)
-     *
-     * Calculate this via a look up. Skip the clear polygon if there is no
-     * need for it */
+    /* The clear polygon paints the rows the VDP1's erase isn't sure to reach
+     * (__display_fill), from the first of them to the screen's bottom. Where
+     * there is none render_end skips it, and it is the last row */
+    const int16_t clear_y =
+        min(display->erased_rows, display->height - 1) - render->clip_y;
 
-    /* XXX: This is hardcoded for 352x224 */
-    polygon_points[0].y = 70;
-    polygon_points[1].y = 70;
+    const int16_vec2_t polygon_points[] = {
+        INT16_VEC2_INITIALIZER(-render->clip_x    , clear_y),
+        INT16_VEC2_INITIALIZER(render->clip_x - 1 , clear_y),
+        INT16_VEC2_INITIALIZER(render->clip_x - 1 , render->clip_y - 1),
+        INT16_VEC2_INITIALIZER(-render->clip_x    , render->clip_y - 1)
+    };
 
     vdp1_cmdt_t * const cmdts = (vdp1_cmdt_t *)VDP1_CMD_TABLE(0, 0);
 
@@ -977,7 +1151,7 @@ __points_job_fill(points_job_t *job, uint32_t first, uint32_t count)
     job->colors = light->colors_pool;
     job->first = first;
     job->count = count;
-    job->view_distance = render->view_distance;
+    job->screen_distance = render->screen_distance;
     job->ortho_size = render->ortho_size;
     job->depth_scale = render->depth_scale;
     job->depth_offset = render->depth_offset;
@@ -1026,7 +1200,7 @@ __points_xform(const points_job_t *job)
 
             p.z = fix16_vec3_dot(m2, &points[i]) + view_matrix->translation.z;
 
-            cpu_divu_fix16_set(job->view_distance, p.z);
+            cpu_divu_fix16_set(job->screen_distance, p.z);
 
             p.x = fix16_vec3_dot(m0, &points[i]) + view_matrix->translation.x;
             p.y = fix16_vec3_dot(m1, &points[i]) + view_matrix->translation.y;
@@ -1145,16 +1319,16 @@ _depth_center_calculate(const int16_t *z_values)
     return ((z_values[0] + z_values[2]) >> 1);
 }
 
-static void
-_clip_flags_lrtb_calculate(const int16_vec2_t screen_point,
-    clip_flags_t *clip_flag)
+static inline void __always_inline
+_clip_flags_lrtb_calculate(const int16_vec2_t screen_point, int32_t clip_x,
+    int32_t clip_y, clip_flags_t *clip_flag)
 {
-    *clip_flag  = (screen_point.x <   SCREEN_CLIP_LEFT) << CLIP_BIT_LEFT;
-    *clip_flag |= (screen_point.x >  SCREEN_CLIP_RIGHT) << CLIP_BIT_RIGHT;
+    *clip_flag  = (screen_point.x < -clip_x) << CLIP_BIT_LEFT;
+    *clip_flag |= (screen_point.x >  clip_x) << CLIP_BIT_RIGHT;
     /* Remember, -Y up so this is why the top and bottom clip flags are
      * reversed */
-    *clip_flag |= (screen_point.y <    SCREEN_CLIP_TOP) << CLIP_BIT_TOP;
-    *clip_flag |= (screen_point.y > SCREEN_CLIP_BOTTOM) << CLIP_BIT_BOTTOM;
+    *clip_flag |= (screen_point.y < -clip_y) << CLIP_BIT_TOP;
+    *clip_flag |= (screen_point.y >  clip_y) << CLIP_BIT_BOTTOM;
 }
 
 static bool
@@ -1371,7 +1545,7 @@ _subdivide_row_calculate(const clip_corner_t *corners, uint32_t columns,
         }
 
         if (perspective) {
-            cpu_divu_fix16_set(render->view_distance, point->z);
+            cpu_divu_fix16_set(render->screen_distance, point->z);
 
             const fix16_t depth_value = cpu_divu_quotient_get();
 
@@ -1504,7 +1678,7 @@ _clip_corners_project(clip_corner_t *corners, int16_vec2_t *screen_points,
 
         if (perspective) {
             /* As _perspective_transform projects a point */
-            cpu_divu_fix16_set(render->view_distance, point->z);
+            cpu_divu_fix16_set(render->screen_distance, point->z);
 
             const fix16_t depth_value = cpu_divu_quotient_get();
 
@@ -1632,8 +1806,11 @@ _clip_corners_cut(clip_corner_t *corners, uint32_t count,
 
     if (perspective) {
         /* A point at w projects at d x / w, inside the guard while
-         * |x| <= (G / d) w: guard is the slope G / d */
-        guard = fix16_div(fix16_int32_from(CLIP_GUARD), render->view_distance);
+         * |x| <= (G / d) w: guard is the slope G / d. Both ways have the same
+         * one, the points in view space having the mode's halved way halved
+         * (_view_matrix_calculate, #111) */
+        guard = fix16_div(fix16_int32_from(CLIP_GUARD),
+            render->screen_distance);
     } else if (render->ortho_size > ORTHO_SIZE_UNGUARDED) {
         /* A point projects at s x, inside the guard while |x| <= G / s:
          * guard is the distance G / s from the eye's axis (#145) */
@@ -1922,10 +2099,15 @@ static void
 _clip_flags_calculate(const int16_vec2_t *screen_points,
     clip_flags_t *clip_flags, clip_flags_t *and_flags, clip_flags_t *or_flags)
 {
-    _clip_flags_lrtb_calculate(screen_points[0], &clip_flags[0]);
-    _clip_flags_lrtb_calculate(screen_points[1], &clip_flags[1]);
-    _clip_flags_lrtb_calculate(screen_points[2], &clip_flags[2]);
-    _clip_flags_lrtb_calculate(screen_points[3], &clip_flags[3]);
+    const render_t * const render = __state.render;
+
+    const int32_t clip_x = render->clip_x;
+    const int32_t clip_y = render->clip_y;
+
+    _clip_flags_lrtb_calculate(screen_points[0], clip_x, clip_y, &clip_flags[0]);
+    _clip_flags_lrtb_calculate(screen_points[1], clip_x, clip_y, &clip_flags[1]);
+    _clip_flags_lrtb_calculate(screen_points[2], clip_x, clip_y, &clip_flags[2]);
+    _clip_flags_lrtb_calculate(screen_points[3], clip_x, clip_y, &clip_flags[3]);
 
     *and_flags = clip_flags[0] & clip_flags[1] & clip_flags[2] & clip_flags[3];
     *or_flags  = clip_flags[0] | clip_flags[1] | clip_flags[2] | clip_flags[3];
@@ -2181,8 +2363,9 @@ _cmdts_limit_overrun(uint32_t count)
 #endif /* DEBUG */
 
 /* The frame's first command (_cmdts_reset leaves the end at the pool's
- * start), or one past the last that fits: the limit is worked out, since the
- * program may have set its regions since the last frame. Out of
+ * start), or one past the last that fits: the limit is worked out, and the
+ * frame buffer checked against the display mode (#111), since the program may
+ * have set its regions or its environment since the last frame. Out of
  * _cmdts_room_check's way, which every command goes through */
 static void
 _cmdts_end_update(void)
@@ -2192,6 +2375,8 @@ _cmdts_end_update(void)
     render->cmdts_end = &render->cmdts_pool[_cmdts_limit_get()];
 
 #ifdef DEBUG
+    __display_env_check(&render->display);
+
     if (render->cmdts >= render->cmdts_end) {
         _cmdts_limit_overrun(_cmdts_count_get() + 1);
     }
@@ -2231,6 +2416,20 @@ _cmdts_reset(void)
     render->cmdts_end = render->cmdts_pool;
 }
 
+/* A command in an 8-bit frame buffer that it can't draw stops here (#111),
+ * a face's and one the program inserts. An assert's, as the pool's (#144) */
+static inline void __always_inline
+_cmdt_byte_dots_check(const vdp1_cmdt_t *cmdt __unused)
+{
+#ifdef DEBUG
+    const render_t * const render = __state.render;
+
+    if (render->display.byte_dots) {
+        __display_byte_dots_check(cmdt);
+    }
+#endif /* DEBUG */
+}
+
 static void
 _cmdt_process(vdp1_cmdt_t *cmdt)
 {
@@ -2258,6 +2457,8 @@ _cmdt_process(vdp1_cmdt_t *cmdt)
     cmdt->cmd_vertices[3] = pipeline->screen_points[3];
 
     cmdt->cmd_grda = pipeline->attribute.shading_slot;
+
+    _cmdt_byte_dots_check(cmdt);
 }
 
 static void

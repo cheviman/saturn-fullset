@@ -32,7 +32,12 @@
 #               command's whole table in VDP1 VRAM is the program's but for the words libmic3d sets (its jump mode
 #               and link, the pre-clipping bit, the flips, the corners' order and CMDGRDA when it turns it), and
 #               the program's own Gouraud table is as it put it.
-# Version:      0.10.1
+#               --mode-case (#111) checks a mode disc: the near disc's scene, or with --mode-ortho the
+#               orthographic one's, in its display mode, everything worked out from the mode's figures
+#               (projection.py display_mode): besides what a near disc checks, the clear polygon's corners, each
+#               line of the frame's regions on its own in double-density interlace, and the colours through
+#               colour RAM where the frame buffer has 8 bits a dot.
+# Version:      0.11.0
 # Created:      21-11-2026
 # Modified:     30-11-2026
 # Author:       Sebastian Toyos
@@ -47,6 +52,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import chipcheck
+import framecheck
 import projection
 
 # The samples' count; the BIOS boot takes most of it, and the program reaches its frame long before.
@@ -95,6 +101,60 @@ CMDT_CASE_CORNERS, CMDT_CASE_TURNED = 0, 8
 # scene.h's scene_ortho_cases columns (#145): the scale (a raw fix16), the near floor's z, y and x.
 ORTHO_CASE_SCALE, ORTHO_CASE_Z, ORTHO_CASE_Y, ORTHO_CASE_X = 0, 1, 2, 3
 FIX16_ONE = 65536
+# scene.h's scene_mode_cases columns (#111): a PAL console's, and TVMD's HRESO, VRESO and LSMD.
+MODE_PAL, MODE_HRESO, MODE_VRESO, MODE_LSMD = 0, 1, 2, 3
+# VDP1 User's Manual (ST-013-R3), CMDCTRL's JP bits: 6, skip call: the clear polygon isn't drawn and the sorted
+# list is called all the same.
+CTRL_JP_SKIP_CALL = 0x6000
+# The clear polygon at 352x224, whatever the TV (#381): the row libmic3d always had there, not the manual's.
+CLEAR_KNOWN_SCREEN, CLEAR_KNOWN_ROW, CLEAR_KNOWN_ISSUE = (352, 224), 182, "#381"
+# The emulators don't draw a shape with an edge longer than this, across or down (#146, emu/src/vdp1/vdp1.cpp
+# _iterateLine): its region in the frame is checked apart, and one it leaves out is known.
+DRAWN_EDGE_MAX, DRAWN_EDGE_ISSUE = 999, "#146"
+# A vertex of a mode disc: one libmic3d's floor takes off, and what its fix16 can be off before it, as
+# subdivide.py's, since a corner the guard planes make is far off the screen.
+MODE_VERTEX_TOLERANCE = VERTEX_TOLERANCE + projection.VERTEX_SLACK
+# A mode disc's frames: a PAL console's BIOS takes longer in frames than an NTSC one's (tests/modes/modes.py).
+MODE_FRAMES = 1200
+
+
+def scene_mode(s, mode_case):
+	"""projection.display_mode's mode for a row of scene_mode_cases (#111), which must be one the manuals allow."""
+	row = s["mode_cases"][mode_case * s["MODE_CASE_FIELDS"]:(mode_case + 1) * s["MODE_CASE_FIELDS"]]
+	mode = projection.display_mode(row[MODE_PAL], row[MODE_HRESO], row[MODE_VRESO], row[MODE_LSMD])
+	if mode is None:
+		raise SystemExit("mic3d: mode case %d is a combination the manuals don't allow: %s" % (mode_case, row))
+	return mode
+
+
+def mode_name(mode):
+	"""A mode in words: its console, the frame's size and its interlace."""
+	tv = "exclusive" if mode["hdtv"] else "PAL" if mode["pal"] else "NTSC"
+	return "%s %dx%d%s" % ((tv,) + mode["display"] + (mode["interlace"],))
+
+
+def byte_scene(s, scene):
+	"""The scene as the mode discs draw it with 8 bits a dot (#111, scene.h SCENE_BYTE_*, main.c _mode_byte_set):
+	each untextured face's CMDCOLR its colour RAM entry, the textured ones in colour mode 4, no colour calculation.
+	Returns the RGB word each entry of colour RAM holds."""
+	colors = {}
+	k = {}
+	for p in range(len(s["polygons"]) // s["POLYGON_FIELDS"]):
+		k[p] = s["polygons"][p * s["POLYGON_FIELDS"] + POLYGON_COLR]
+		colors[s["BYTE_POLYGON_CODE"] + p] = k[p]
+	for mesh in scene["meshes"]:
+		for poly in mesh["polygons"]:
+			poly["pmod"] = (poly["pmod"] & ~s["BYTE_PMOD_MASK"]) | (s["BYTE_PMOD_TEXTURE"] if poly["textured"]
+				else s["BYTE_PMOD_POLYGON"])
+			if not poly["textured"]:
+				poly["colr"] = s["BYTE_POLYGON_CODE"] + poly["row"]
+	return colors
+
+
+def byte_texture(s):
+	"""The texture's words with 8 bits a dot: dot i is colour RAM entry SCENE_BYTE_TEXEL_CODE + i, two a word."""
+	codes = [s["BYTE_TEXEL_CODE"] + i for i in range(s["TEXTURE_WIDTH"] * s["TEXTURE_HEIGHT"])]
+	return [a << 8 | b for a, b in zip(codes[::2], codes[1::2])]
 
 
 def scene_at(s, frame, light_case=None, near_case=None, fov_case=None, turn_case=None, ortho_case=None,
@@ -133,7 +193,7 @@ def scene_at(s, frame, light_case=None, near_case=None, fov_case=None, turn_case
 		for p in range(row[MESH_POLYGON_COUNT]):
 			k = row[MESH_FIRST_POLYGON] + p
 			r = s["polygons"][k * s["POLYGON_FIELDS"]:(k + 1) * s["POLYGON_FIELDS"]]
-			polygons.append({"name": "polygon %d" % p, "indices": r[POLYGON_P0:POLYGON_P0 + CORNERS],
+			polygons.append({"name": "polygon %d" % p, "row": k, "indices": r[POLYGON_P0:POLYGON_P0 + CORNERS],
 				"sort": r[POLYGON_SORT], "plane": r[POLYGON_PLANE], "textured": r[POLYGON_TEXTURED],
 				"ctrl": r[POLYGON_CTRL], "pmod": r[POLYGON_PMOD], "colr": r[POLYGON_COLR],
 				"texture_slot": r[POLYGON_TEXTURE_SLOT], "shading_slot": r[POLYGON_SHADING_SLOT]})
@@ -187,19 +247,22 @@ def memory_checks(s, proj):
 	"""The words of VDP1 VRAM that hold one value: the preamble's tables, every drawn face's fields but its
 	vertices, the texture and the Gouraud tables."""
 	out = []
+	mode = proj["mode"]
 	t = projection.TABLE_SYSTEM_CLIP
 	out.append(_chk("VDP1 table %d (system clip) CMDCTRL" % t, _field(t, "CTRL"), COMM_SYSTEM_CLIP, CTRL_COMM_JP_MASK))
-	out.append(_chk("VDP1 table %d (system clip) CMDXC" % t, _field(t, "XC"), projection.SCREEN_WIDTH - 1))
-	out.append(_chk("VDP1 table %d (system clip) CMDYC" % t, _field(t, "YC"), projection.SCREEN_HEIGHT - 1))
+	out.append(_chk("VDP1 table %d (system clip) CMDXC" % t, _field(t, "XC"), mode["width"] - 1))
+	out.append(_chk("VDP1 table %d (system clip) CMDYC" % t, _field(t, "YC"), mode["height"] - 1))
 	t = projection.TABLE_LOCAL
 	out.append(_chk("VDP1 table %d (local coordinates) CMDCTRL" % t, _field(t, "CTRL"), COMM_LOCAL, CTRL_COMM_JP_MASK))
-	out.append(_chk("VDP1 table %d (local coordinates) CMDXA" % t, _field(t, "XA"), projection.SCREEN_WIDTH // 2))
-	out.append(_chk("VDP1 table %d (local coordinates) CMDYA" % t, _field(t, "YA"), projection.SCREEN_HEIGHT // 2))
+	out.append(_chk("VDP1 table %d (local coordinates) CMDXA" % t, _field(t, "XA"), mode["width"] // 2))
+	out.append(_chk("VDP1 table %d (local coordinates) CMDYA" % t, _field(t, "YA"), mode["height"] // 2))
 	t = projection.TABLE_SUBR
 	if proj["faces"]:
-		# render_end: the clear polygon calls the sorted list (jump call), its link the first face.
+		# render_end: the clear polygon calls the sorted list (jump call), its link the first face. Where the erase
+		# reaches every row it isn't drawn (skip call, #111).
 		out.append(_chk("VDP1 table %d (clear polygon) CMDCTRL" % t, _field(t, "CTRL"),
-			projection.CTRL_JP_CALL | COMM_POLYGON, CTRL_COMM_JP_MASK))
+			(projection.CTRL_JP_CALL if clear_row(mode) < mode["height"] else CTRL_JP_SKIP_CALL) | COMM_POLYGON,
+			CTRL_COMM_JP_MASK))
 		out.append(_chk("VDP1 table %d (clear polygon) CMDLINK" % t, _field(t, "LINK"),
 			proj["subr_link"] * LINK_UNIT_TABLES))
 	t = projection.TABLE_END
@@ -221,6 +284,36 @@ def memory_checks(s, proj):
 		"expected": b"".join(w.to_bytes(2, "big") for w in s["gouraud"][:s["GST_COUNT"] * GST_TABLE_WORDS]),
 		"mask": b"\xff" * (2 * s["GST_COUNT"] * GST_TABLE_WORDS)})
 	return out
+
+
+def clear_row(mode):
+	"""The clear polygon's first row: the first the VDP1's erase isn't sure to reach, but for the one screen where
+	libmic3d keeps another (#381)."""
+	if (mode["width"], mode["height"]) == CLEAR_KNOWN_SCREEN:
+		return CLEAR_KNOWN_ROW
+	return mode["erased"]
+
+
+def check_clear(vram, mode):
+	"""The clear polygon's corners (#111): the whole width, from its first row to the screen's bottom, with the
+	origin at the centre. Returns FAIL lines, and prints where libmic3d's row is known not to be the manual's."""
+	row = clear_row(mode)
+	name = "VDP1 table %d (clear polygon) corners" % projection.TABLE_SUBR
+	if row >= mode["height"]:
+		print("ok   %s: not drawn, the erase reaches every row" % name)
+		return []
+	half_w, half_h = mode["width"] // 2, mode["height"] // 2
+	left, right, top, bottom = -half_w, half_w - 1, row - half_h, half_h - 1
+	want = [(left, top), (right, top), (right, bottom), (left, bottom)]
+	got = [(chipcheck.table_sword(vram, projection.TABLE_SUBR, "X" + c),
+		chipcheck.table_sword(vram, projection.TABLE_SUBR, "Y" + c)) for c in "ABCD"]
+	if got != want:
+		return ["FAIL %s: got %s, expected %s (from row %d)" % (name, got, want, row)]
+	print("ok   %s: from row %d of %d" % (name, row, mode["height"]))
+	if row != mode["erased"]:
+		print("known %s: the manual's erase is sure of rows 0 to %d, the polygon starts at %d (%s)" % (name,
+			mode["erased"] - 1, row, CLEAR_KNOWN_ISSUE))
+	return []
 
 
 def check_order(vram, proj):
@@ -301,6 +394,44 @@ SCREEN_WIDTH = projection.SCREEN_WIDTH
 SCREEN_HEIGHT = projection.SCREEN_HEIGHT
 REGION_SIZE = 3
 REGION_MARGIN = 2
+
+
+def set_screen(mode):
+	"""The screen the frame's regions are looked for in: the VDP1's, in its own dots (#111)."""
+	global SCREEN_WIDTH, SCREEN_HEIGHT
+	SCREEN_WIDTH, SCREEN_HEIGHT = mode["width"], mode["height"]
+
+
+def longest_edge(face):
+	"""The longest of a face's edges, across or down, in the VDP1's dots."""
+	v = face["vertices"]
+	return max(max(abs(a[0] - b[0]), abs(a[1] - b[1])) for a, b in zip(v, v[1:] + v[:1]))
+
+
+def check_long_faces(png, regions):
+	"""The regions of the faces with an edge over DRAWN_EDGE_MAX (#146), checked apart from the others: each is as it
+	must be or, when the emulator leaves the face out, known."""
+	w, h, rgba = framecheck.read_rgba(str(png))
+	for region in regions:
+		_, lines = framecheck.check_frame(w, h, rgba, [region], None)
+		print(lines[0] if lines[0].startswith("ok") else "known %s: an edge over %d dots (%s)" % (lines[0][5:],
+			DRAWN_EDGE_MAX, DRAWN_EDGE_ISSUE))
+
+
+def display_regions(regions, mode):
+	"""The regions in the frame's dots (#111): on the exclusive monitor each of the VDP1's dots covers some of
+	them, and in double-density interlace each line is a region of its own, named by its field, so both fields
+	must hold the face."""
+	across, down = mode["doubled"]
+	out = []
+	for r in regions:
+		if mode["dots"][1] == 2:
+			for line in range(r["h"]):
+				y = r["y"] + line
+				out.append(dict(r, name="%s, %s line %d" % (r["name"], "odd" if y % 2 else "even", y), y=y, h=1))
+		else:
+			out.append(dict(r, x=r["x"] * across, y=r["y"] * down, w=r["w"] * across, h=r["h"] * down))
+	return out
 # CMDPMOD colour calculation bits 2-0 (VDP1 User's Manual): 4 is Gouraud.
 PMOD_CC_MASK = 0x0007
 PMOD_CC_GOURAUD = 4
@@ -358,7 +489,7 @@ def _face_region(face, later_faces):
 		return None
 
 	px, py = topleft
-	colr = face["colr"]
+	colr = face.get("rgb", face["colr"])
 	return {
 		"name": "frame: " + face["name"],
 		"x": px,
@@ -981,6 +1112,11 @@ def main(argv):
 		help="an orthographic disc (#145): the row of scene_ortho_cases it was built with (its MIC3D_ORTHO_CASE); "
 		"the frame is scene.h's SCENE_NEAR_FRAME_INDEX, the near floor alone, the scale and the floor's place "
 		"the row's")
+	which.add_argument("--mode-case", type=int,
+		help="a mode disc (#111): the row of scene_mode_cases it was built with (its MIC3D_MODE_CASE); a PAL row "
+		"runs on the European BIOS unless --bios says otherwise")
+	parser.add_argument("--mode-ortho", action="store_true",
+		help="with --mode-case, the orthographic disc of that mode (its MIC3D_MODE_ORTHO)")
 	chipcheck.add_emulator_args(parser)
 	parser.add_argument("--out", help="output directory (default: <disc folder>/<disc stem>.mic3d)")
 	parser.add_argument("--scene", help="scene.h (default: beside this script)")
@@ -991,6 +1127,21 @@ def main(argv):
 	here = pathlib.Path(__file__).resolve().parent
 	s = chipcheck.read_scene(str(pathlib.Path(args.scene) if args.scene else here / "scene.h"))
 	light_case = args.light_case
+	mode = projection.DEFAULT_MODE
+	frames = FRAMES
+	if args.mode_case is not None:
+		mode = scene_mode(s, args.mode_case)
+		frames = MODE_FRAMES
+		if mode["pal"] and not args.bios:
+			args.bios = "eur"
+		if args.mode_ortho:
+			args.ortho_case = s["MODE_ORTHO_CASE"]
+		else:
+			args.near_case = s["MODE_NEAR_CASE"]
+		print("mode %d: %s; the VDP1's screen %dx%d, %dx%d dots a unit, %d bits a dot, the erase sure of %d rows" % (
+			args.mode_case, mode_name(mode), mode["width"], mode["height"], mode["dots"][0], mode["dots"][1],
+			8 if mode["byte"] else 16, mode["erased"]))
+	set_screen(mode)
 	pool = None
 	unset = False
 	if args.pool_case is not None:
@@ -1020,19 +1171,27 @@ def main(argv):
 	try:
 		scene = scene_at(s, frame, light_case, args.near_case, args.fov_case, args.turn_case, args.ortho_case,
 			args.cmdt_case)
+		scene["mode"] = mode
+		if args.mode_ortho:
+			scene["ortho_scale"] *= max(mode["dots"])
+		colors = byte_scene(s, scene) if mode["byte"] else {}
+		if mode["byte"]:
+			s["texture"] = byte_texture(s)
 		proj = projection.project(scene)
+		for f in proj["faces"]:
+			f["rgb"] = colors.get(f["colr"], f["colr"])
 	except projection.Undecidable as e:
 		print("mic3d: the scene can't be decided at frame %d: %s" % (frame, e))
 		return 2
 
 	print("frame %d (scene_frames[%d])" % (frame, frame_index))
-	distance = projection.view_distance(scene["fov"])
+	distance = proj["distance"]
 	near, far = projection.near_far(distance, scene["near_level"], scene["far_level"])
 	print("field of view 0x%04X (%.2f degrees): view distance %.2f, near %.3f (level %d), far %.1f (level %d)" % (
 		scene["fov"], 360.0 * scene["fov"] / projection.ANGLE_TURN, distance, near, scene["near_level"], far,
 		scene["far_level"]))
 	if args.ortho_case is not None:
-		size = projection.ortho_size(scene["ortho_scale"])
+		size = projection.ortho_size(scene["ortho_scale"], mode)
 		print("orthographic camera: scale %.4f, size %.4f, guard planes at |x|, |y| <= %.3f" % (
 			scene["ortho_scale"] / projection.FIX16_ONE, size, projection.CLIP_GUARD / size))
 	for cull in ("back face", "near", "far", "off screen"):
@@ -1118,10 +1277,25 @@ def main(argv):
 	if args.control == "gouraud_unturned" and (turn_face is None or turn_face["order"] == TURN_ORDERS[0]):
 		print("mic3d: --control gouraud_unturned needs a turn or command disc whose face libmic3d turns")
 		return 2
-	(out / "expected.json").write_text(json.dumps({"frames": FRAMES, "regions": regions}, indent=1))
+	long_regions = []
+	if args.mode_case is not None:
+		long_names = {"frame: " + f["name"] for f in proj["faces"] if longest_edge(f) > DRAWN_EDGE_MAX}
+		shown = [r["name"] for r in regions]
+		hidden = [f["name"] for f in proj["faces"] if f["srca"] is None
+			and (f["pmod"] & PMOD_CC_MASK) != PMOD_CC_GOURAUD and "frame: " + f["name"] not in shown]
+		print("faces with a region in the frame: %d; untextured ones with none (covered, off the screen or too "
+			"small): %s" % (len(shown), ", ".join(hidden) or "none"))
+		long_regions = display_regions([r for r in regions if r["name"] in long_names], mode)
+		regions = display_regions([r for r in regions if r["name"] not in long_names], mode)
+		if not regions:
+			print("mic3d: no untextured face of %d dots or less shows a region of its own colour" % DRAWN_EDGE_MAX)
+			return 2
+	(out / "expected.json").write_text(json.dumps({"frames": frames, "regions": regions}, indent=1))
 
 	code, fail_lines, stderr = chipcheck.run_frame("mic3d", args, str(disc), out)
 	dump = chipcheck.read_dump("mic3d", out, stderr)
+	if long_regions:
+		check_long_faces(out / "frame.png", long_regions)
 	if pool is not None and pool < tables:
 		# A short pool stops the program on its first frame, before it draws: there is no command list or
 		# frame to check (framecheck.py needs a region all the same, and its lines for them don't count), only
@@ -1161,7 +1335,9 @@ def main(argv):
 	if time_fail:
 		print(time_fail)
 		fail_lines.append(time_fail)
-	for line in (check_order(dump["vdp1-vram"], proj) + check_vertices(dump["vdp1-vram"], proj)
+	for line in ((check_clear(dump["vdp1-vram"], mode) if args.mode_case is not None else [])
+			+ check_order(dump["vdp1-vram"], proj) + check_vertices(dump["vdp1-vram"], proj,
+				VERTEX_TOLERANCE if args.mode_case is None else MODE_VERTEX_TOLERANCE)
 			+ light_checks(dump["vdp1-vram"], s, proj)
 			+ (turn_checks(dump["vdp1-vram"], s, turn_face) if turn_face is not None else [])
 			+ (pool_checks(dump["vdp1-vram"], dump["vdp2-vram"], s, pool, tables) if pool is not None else [])):

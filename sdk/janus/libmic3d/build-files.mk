@@ -2,6 +2,7 @@
 
 LIB_SRCS:= \
 	camera.c \
+	display.c \
 	gst.c \
 	light.c \
 	mic3d.c \

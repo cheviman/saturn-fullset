@@ -288,7 +288,7 @@ def pieces_picture(scene, mesh, poly, near, distance, columns, rows):
 	leaves one that is in front as it is."""
 	view_r, view_t = view_transform(scene, mesh)
 	a, b, c, d = [vec_add(projection.mat_vec(view_r, mesh["points"][i]), view_t) for i in poly["indices"]]
-	planes = projection.view_planes(near, projection.CLIP_GUARD / distance)
+	planes = projection.view_planes(near, projection.CLIP_GUARD / distance, projection.CLIP_GUARD / distance)
 
 	def at(u, v):
 		return [(a[i] + (b[i] - a[i]) * u) * (1.0 - v) + (d[i] + (c[i] - d[i]) * u) * v for i in range(3)]

@@ -19,7 +19,7 @@
 
 // The projection, #85's test's (sdk/tests/model/view.h): 90 degrees is the one field of view where
 // libmic3d's view distance and the textbook one agree (#137), which puts the screen 176 units in front of
-// the camera (half of SCREEN_WIDTH 352 over tan 45); the near and far levels are libmic3d's defaults, the far
+// the camera (half of the mode's 352 over tan 45); the near and far levels are libmic3d's defaults, the far
 // plane at twice that distance, 352.
 #define SCENE_FOV_ANGLE 0x4000
 #define SCENE_NEAR_LEVEL 7
