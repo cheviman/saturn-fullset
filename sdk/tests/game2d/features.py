@@ -37,6 +37,7 @@ import itertools
 import json
 import pathlib
 import re
+import shutil
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -68,6 +69,10 @@ LETTERS = pathlib.Path(reference.TESTS) / "text"
 LETTERS_WIDTH, LETTERS_HEIGHT = 8, 16
 TEXT_FRAMES = 1000
 TEXT_PRESS = 880
+# map_load.c's discs stop on the frame of the load, long before this one.
+LOAD_FRAMES = 1000
+# What its control's far map, a dot to the right, moves.
+LOAD_CONTROL = "FAIL frame: 12234 dots differ, from (0, 0) to (319, 223)"
 # What Janus's _assert writes first (libc/exit/assert.c).
 ASSERTION = "Assertion"
 
@@ -76,26 +81,41 @@ FRAMES_SECOND = 60
 FRAMES_LATE_MAX = 5
 
 
-def run_disc(run, folder, disc, frames, steps=None, extra=(), name="frame", dump=False):
-	"""Runs a disc; its out folder, with <name>.png and, with dump, the chips' memories in <name>.dump, or an
-	error."""
+class Stopped(Exception):
+	"""A disc that ended on an assert: its message."""
+
+
+def run_disc(run, folder, disc, frames, steps=None, extra=(), name="frame"):
+	"""Runs a disc; its out folder, with <name>.png and the chips' memories in <name>.dump. What an earlier run left
+	there is deleted first, so a run that writes nothing can't be judged by it (#374). Raises RuntimeError when the
+	emulator fails, and Stopped when the program stopped on an assert."""
 	out = folder / (disc + ".check")
 	out.mkdir(exist_ok=True)
+	png, dump = out / (name + ".png"), out / (name + ".dump")
+	outputs = [out / e for e in extra if e.startswith("out.")]
+	for old in [png] + outputs:
+		old.unlink(missing_ok=True)
+	shutil.rmtree(dump, ignore_errors=True)
 	path = None
 	if steps is not None:
 		path = out / (name + ".json")
 		path.write_text(json.dumps(steps))
-	code, lines, stderr = framecheck.run_emulator(run, folder / (disc + ".cue"), frames, out / (name + ".png"), path,
-		(out / (name + ".dump")) if dump else None, [str(out / e) if e.startswith("out.") else e for e in extra])
+	code, lines, stderr = framecheck.run_emulator(run, folder / (disc + ".cue"), frames, png, path, dump,
+		[str(out / e) if e.startswith("out.") else e for e in extra])
 	if code != 0:
-		raise RuntimeError("%s: the emulator ended with %d: %s %s" % (disc, code, " ".join(lines), stderr))
+		raise RuntimeError("the emulator ended with %d: %s %s" % (code, " ".join(lines), stderr.strip()))
+	if not png.is_file() or not (dump / "vdp2-vram.bin").is_file():
+		raise RuntimeError("the emulator wrote no frame or no dump")
+	message = stopped(dump)
+	if message:
+		raise Stopped("stopped by \"%s\"" % message)
 	return out
 
 
 def stopped(dump):
 	"""The assert's message on dbgio's page (libc/exit/assert.c), from VDP2 VRAM (chipcheck.py), or None."""
 	text = " ".join(line.strip() for line in chipcheck.dbgio_text((dump / "vdp2-vram.bin").read_bytes()))
-	return text if ASSERTION in text else None
+	return " ".join(text.split()) if ASSERTION in text else None
 
 
 def world(run, folder, disc):
@@ -230,22 +250,38 @@ def text(run, folder, disc):
 		name = "pressed" if pressed else "still"
 		steps = [{"frame": TEXT_PRESS, "set": {"peripheral1": "pad", "pad1a": PAD_NONE & ~(A if pressed else 0),
 			"pad1b": PAD_NONE}}]
-		out = run_disc(run, folder, disc, TEXT_FRAMES, steps, name=name, dump=True)
 		screen = reference.Screen(reference.read_font())
 		reference.run(program, screen, names, ("BUTTON_A",) if pressed else ())
 		for i, count in enumerate(screen.counts):
 			screen.drawRectangle(number["COUNT_X"], number["COUNT_Y"] + i * number["COUNT_STEP"], count, 1,
 				reference.COLORS["COLOR_WHITE"])
-		lines = []
-		message = stopped(out / (name + ".dump"))
-		if message:
-			lines.append("FAIL text: stopped by \"%s\"" % message)
-		lines += reference.compare(screen, *framecheck.read_rgba(out / (name + ".png")))
+		try:
+			out = run_disc(run, folder, disc, TEXT_FRAMES, steps, name=name)
+			lines = reference.compare(screen, *framecheck.read_rgba(out / (name + ".png")))
+		except (RuntimeError, Stopped) as e:
+			lines = ["FAIL text: %s" % e]
 		if not lines:
 			print("ok   text, A %s: %d parts, %s commands" % ("down" if pressed else "up", len(screen.counts),
 				" ".join(str(c) for c in screen.counts)))
 		fails += ["%s (A %s)" % (line, "down" if pressed else "up") for line in lines]
 	return fails
+
+
+def load(run, folder, disc):
+	"""map_load.c's frame of the load (#374): drawBefore's calls, the load, then drawAfter's. The map drawn before the
+	load stays where it was drawn, and the new one goes over it; after unloadTileMaps (_unload) only the new one is
+	shown."""
+	program = HERE / "map_load.c"
+	far = reference.read_picture(TILES / "plane.png")
+	near = reference.read_picture(TILES / "big.png")
+	names = {"_far": far, "_near": near}
+	screen = reference.Screen(reference.read_font(), (far, near))
+	reference.run(program, screen, names, function="drawBefore")
+	if disc.endswith("_unload"):
+		screen.maps = [m for m in screen.maps if m[0] is not far]
+	reference.run(program, screen, names, function="drawAfter")
+	out = run_disc(run, folder, disc, LOAD_FRAMES)
+	return reference.compare(screen, *framecheck.read_rgba(out / "frame.png"))
 
 
 def music(run, folder, disc):
@@ -308,18 +344,33 @@ def music(run, folder, disc):
 	return fails
 
 
-# Each check: its function, its disc and its control disc, if it has one.
+# Each check: its function, its disc, and its control disc with the text a FAIL line of it must have (#374), or None.
+# The text names what the control's one change moves, so a control that fails for another reason, an assert or a
+# disc that doesn't start, makes the script fail too.
 CHECKS = {
-	"world": (world, "game2d_world", "game2d_world_control"),
-	"logic": (logic, "game2d_logic", "game2d_logic_control"),
-	"mixed": (mixed, "game2d_mixed", "game2d_mixed_control"),
+	"world": (world, "game2d_world", ("game2d_world_control", "FAIL frame: 22187 dots differ, from (0, 0) to (319, 223)")),
+	"logic": (logic, "game2d_logic", ("game2d_logic_control", "FAIL frame: 27 dots differ, from (57, 32) to (94, 38)")),
+	"mixed": (mixed, "game2d_mixed", ("game2d_mixed_control", "FAIL frame: 1600 dots differ, from (20, 20) to (59, 59)")),
 	"music": (music, "game2d_music", None),
-	"text": (text, "game2d_text", "game2d_text_control"),
+	"text": (text, "game2d_text", ("game2d_text_control",
+		"FAIL frame: 154 dots differ, from (41, 100) to (96, 106); the first, (41, 100), is (2, 4, 8), expected (0, 31, 0) "
+		"(A up)")),
+	"load": (load, "game2d_load", ("game2d_load_control", LOAD_CONTROL)),
+	"load_enter": (load, "game2d_load_enter", None),
+	"load_unload": (load, "game2d_load_unload", None),
 }
 
 
+def attempt(check, run, folder, disc):
+	"""A check's FAIL lines, with a run the emulator ended on, an assert or a missing output among them."""
+	try:
+		return check(run, folder, disc)
+	except (RuntimeError, Stopped, OSError) as e:
+		return ["FAIL %s" % e]
+
+
 def main(argv):
-	parser = argparse.ArgumentParser(description="Check libgame2d's maps, scenes, actions, collisions and music.")
+	parser = argparse.ArgumentParser(description="Check libgame2d's maps, scenes, actions, collisions, music and text.")
 	parser.add_argument("folder", help="the build's folder with the discs (tests/game2d)")
 	parser.add_argument("--only", action="append", choices=sorted(CHECKS), help="one check (default: all)")
 	framecheck.add_emulator_args(parser)
@@ -335,16 +386,21 @@ def main(argv):
 	failed = False
 	for name in args.only or CHECKS:
 		check, disc, control = CHECKS[name]
-		fails = check(run, folder, disc)
+		fails = attempt(check, run, folder, disc)
 		for line in fails:
 			print("%s (%s)" % (line, disc))
 		print("%s %s" % ("FAIL" if fails else "ok  ", name))
 		failed = failed or bool(fails)
 		if control:
-			fails = check(run, folder, control)
-			print("%s %s's control%s" % ("ok  " if fails else "FAIL", name,
-				(" fails: " + fails[0]) if fails else " passes, it must fail"))
-			failed = failed or not fails
+			disc, expected = control
+			fails = attempt(check, run, folder, disc)
+			named = [line for line in fails if expected in line]
+			if named:
+				print("ok   %s's control fails as it must: %s" % (name, named[0]))
+			else:
+				print("FAIL %s's control: no FAIL line has \"%s\"%s" % (name, expected,
+					(": " + " | ".join(fails)) if fails else "; it passes"))
+				failed = True
 	print("features: %s" % ("failed" if failed else "passed"))
 	return 1 if failed else 0
 

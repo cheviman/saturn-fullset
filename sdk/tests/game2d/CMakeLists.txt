@@ -108,6 +108,18 @@ foreach(_control IN ITEMS "game2d_text|" "game2d_text_control|TOP_CAMERA_X=21474
 	saturn_add_asset(${_disc} "${CMAKE_CURRENT_SOURCE_DIR}/../text/font.png" FORMAT font
 		CHARS "${CMAKE_CURRENT_SOURCE_DIR}/../text/font.txt" GLYPH 8x16 WIDTHS NAME letters)
 endforeach()
+# A tile map loaded in the middle of the game (#374): map_load.c's three scenarios, and the control of the first, the
+# far map a dot off.
+foreach(_control IN ITEMS "game2d_load|SCENARIO=1" "game2d_load_control|FAR_X=4" "game2d_load_enter|SCENARIO=2"
+		"game2d_load_unload|SCENARIO=3")
+	string(REPLACE "|" ";" _pair "${_control}")
+	list(GET _pair 0 _disc)
+	list(GET _pair 1 _definition)
+	saturn_add_disc(${_disc} SOURCES map_load.c LIBRARIES game2d IP_TITLE "SATURN-FULLSET GAME2D LOAD")
+	target_compile_definitions(${_disc} PRIVATE ${_definition})
+	saturn_add_asset(${_disc} "${_samples}/tiles/plane.png" FORMAT tile4)
+	saturn_add_asset(${_disc} "${_samples}/tiles/big.png" FORMAT tile8 CELL 16)
+endforeach()
 # What the calls cost, for game2d.h (cost.py).
 saturn_add_disc(game2d_cost SOURCES cost.c LIBRARIES game2d IP_TITLE "SATURN-FULLSET GAME2D COST")
 saturn_add_sound_driver(game2d_cost)

@@ -311,12 +311,12 @@ def read_program(path, function):
 _CAMERA = re.compile(r"\(Camera\)\{([^}]*)\}")
 
 
-def run(path, screen, names, buttons=()):
-	"""Draws the program's drawScene on the screen. names: the values of what isn't a number, a colour or one of the
-	file's #defines (its sprites and maps). buttons: the ones held down. A line that is neither a call of the
-	screen's nor the if of a button stops the test: nothing is left out."""
+def run(path, screen, names, buttons=(), function="drawScene"):
+	"""Draws the program's function, drawScene unless another is named, on the screen. names: the values of what
+	isn't a number, a colour or one of the file's #defines (its sprites and maps). buttons: the ones held down. A
+	line that is neither a call of the screen's nor the if of a button stops the test: nothing is left out."""
 	# eval reads this repository's own sample, the numbers and names of its calls, with no builtins.
-	constants, statements = read_program(path, "drawScene")
+	constants, statements = read_program(path, function)
 	scope = dict(COLORS)
 	scope.update({"COLOR_RGB": rgb, "GAME_WIDTH": WIDTH, "GAME_HEIGHT": HEIGHT, "FLIP_NONE": NONE,
 		"FLIP_HORIZONTAL": HORIZONTAL, "FLIP_VERTICAL": VERTICAL, "FLIP_BOTH": BOTH,

@@ -3,7 +3,7 @@
 Name:         primitives.py
 Description:  Checks the primitives sample (#46): every dot of its frame against the ones its drawScene's calls must
               draw, with the A button up and then down, and the sound the button plays.
-Version:      0.1.0
+Version:      0.2.0
 Created:      30-11-2026
 Modified:     30-11-2026
 Author:       Sebastian Toyos
@@ -64,6 +64,9 @@ def check(run, cue, out, pressed, sound):
 	"""One run of the disc; its FAIL lines."""
 	name = "pressed" if pressed else "still"
 	png, keys, steps = out / (name + ".png"), out / (name + ".keys"), out / (name + ".json")
+	# What an earlier run left goes first: a run that writes nothing can't be judged by it (#374).
+	for old in (png, keys):
+		old.unlink(missing_ok=True)
 	steps.write_text(json.dumps([{"frame": PRESS, "set": {"peripheral1": "pad",
 		"pad1a": PAD_A if pressed else PAD_NONE, "pad1b": PAD_NONE}}]))
 	extra = ["--scsp-keys", keys] if sound else None

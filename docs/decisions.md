@@ -4493,6 +4493,14 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     its limits, and each line's run on the screen goes to it: the sprites are its own, and the primitives' frames and
     the Pong's 3,000 frame hashes came out the same as before, but the run is walked twice, 9,922 cycles for 10
     characters against 7,634 (`cost.py`). #379 asks liblayer2d for the cut.
+  - **A load keeps the frame's maps** (#374). `loadTileMap` places every plane again (`plane_layer_set`, which puts
+    them at scroll (0, 0)), and cleared what the frame had drawn, so a map drawn before a load in the same frame
+    went off at its end. Now only `endFrame` clears it, and the load puts the maps drawn before it back at their
+    scroll. Both halves are needed: with the scroll left at (0, 0), `map_load.c`'s frame had 16,822 dots wrong, and
+    on 99fb11aa's library 12,693 (the far map gone). A load in a scene's `enter`, or after `unloadTileMaps`, worked
+    before and still does. The scripts' controls name their failure: an asserting control and one that doesn't
+    boot passed `features.py` before, and an emulator that wrote nothing passed `features.py` and `limits.py` on
+    the last run's files; each output is deleted before its run now.
   - **A sound takes a slot while it plays**, and played again it starts over on it. Its end is worked out from its
     length at 60 frames a second, plus 4 frames for the driver, so nothing reads the SCSP. The music takes the last
     slots, as many as the voices of the loaded song with the most. When the driver's queue is full the call waits,

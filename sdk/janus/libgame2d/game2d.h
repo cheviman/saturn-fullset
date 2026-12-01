@@ -862,8 +862,11 @@ typedef struct TileMap {
  * copied to work RAM, 4 bytes a tile. A map's tiles take up to a bank, 128 KB. An assert stops what doesn't fit:
  * liblayer2d's "plane_banks: ..." for the tiles and the names, and "plane: ..." for the colours.
  *
+ * It can be called anywhere in a frame, a scene's enter too: the maps the frame drew before it stay on, where they
+ * were drawn, as the frame's calls say (#374).
+ *
  * Cost: at load, and not before: the screen is off for two fields and as long as it takes to write every loaded
- * map again. Call it before the frame's first draw.
+ * map again, and the maps the frame drew before it once more, at their places.
  *
  * Example:
  *
@@ -876,7 +879,7 @@ extern TileMap loadTileMap(const TileMapAsset *asset);
 /**
  * Takes every tile map off the screen and frees what they took: for a game that loads each level's.
  *
- * A map loaded before isn't valid any more. The VDP2's registers. Call it before the frame's first draw.
+ * A map loaded before isn't valid any more, nor shown, though this frame drew it before. The VDP2's registers.
  *
  * Cost: up to a field.
  *

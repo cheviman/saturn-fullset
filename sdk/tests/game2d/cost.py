@@ -17,6 +17,7 @@ call. They are the emulator's cycles, as good as its model of the SH-2 and the b
 
 import argparse
 import pathlib
+import shutil
 import struct
 import sys
 
@@ -64,6 +65,9 @@ def main(argv):
 	cue = pathlib.Path(args.cue).resolve()
 	out = cue.parent / (cue.stem + ".check")
 	out.mkdir(exist_ok=True)
+	# What an earlier run left goes first: a run that writes nothing can't be judged by it (#374).
+	(out / "frame.png").unlink(missing_ok=True)
+	shutil.rmtree(out / "dump", ignore_errors=True)
 	code, lines, stderr = framecheck.run_emulator(run, cue, FRAMES, out / "frame.png", None, out / "dump")
 	if code != 0:
 		sys.stderr.write("\n".join(lines) + "\n" + stderr)
