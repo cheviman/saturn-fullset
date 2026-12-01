@@ -84,6 +84,9 @@ typedef struct render {
         pipeline_t *pipeline;
         render_flags_t render_flags;
         vdp1_cmdt_t *cmdts;
+        /* One past the last command that fits (#372), worked out at the
+         * frame's first command */
+        vdp1_cmdt_t *cmdts_end;
         /* The character of the piece being drawn, NULL for a whole face,
          * whose character is its texture slot's (#147) */
         const texture_t *piece_texture;

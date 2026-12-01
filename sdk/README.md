@@ -630,6 +630,21 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/subdivide.py build/sdk/tests/mic3d --control --out build/sdk/tests/mic3d/subdivide_control
    ```
 
+   The command table limit's discs (#372), `mic3d_table_limit0` to `mic3d_table_limit7`, put a texture right after
+   the program's command tables and insert as many commands a frame as fit, or one more, one row of
+   `table_limit.h`'s `scene_limit_cases` each: Janus's own 2048 tables (2045 commands), a smaller region the
+   program sets before `mic3d_init` or after it, and one past libmic3d's work area, which then stops it at 2047.
+   `table_limit.py` works out the limit from the region's size and checks the texture byte for byte; where they
+   fit, every command's table, the list's order and the whole frame; and one more must stop on the assert that
+   names the limit. Before #372 the four rows with one more fail: no assert, and in three the texture's first 32
+   bytes are the last command's. `--control` asks each row for the other's result, and each must fail naming
+   what is missing:
+
+   ```
+   py sdk/tests/mic3d/table_limit.py build/sdk/tests/mic3d
+   py sdk/tests/mic3d/table_limit.py build/sdk/tests/mic3d --control --out build/sdk/tests/mic3d/table_limit_control
+   ```
+
    `gst_wait.c` (#113) holds CPU DMAC channel 0 armed with a transfer that never ends and calls
    `gst_put_wait`: on `mic3d_gst_wait0`, before any `gst_put`, it must return; on `mic3d_gst_wait1`, the
    control, after a `gst_put` from low work RAM, it must wait on that channel, and the tables must be in

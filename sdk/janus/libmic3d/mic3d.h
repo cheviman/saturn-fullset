@@ -24,6 +24,13 @@
 
 __BEGIN_DECLS
 
+/* A frame holds as many commands (one for each face drawn, each quad of a cut
+ * one, each piece and each command inserted) as the smaller of two limits
+ * (#372). The program's command table region (vdp1_vram_partitions_set, before
+ * the frame's first command) holds its tables but the 3 of them libmic3d's
+ * preamble takes: 2045 of Janus's default 2048. The work area holds
+ * CONFIG_MIC3D_CMDT_COUNT less one: 2047. One command more stops on an assert
+ * that names the limit and its size */
 extern void mic3d_init(workarea_mic3d_t *workarea);
 
 extern void camera_type_set(camera_type_t type);

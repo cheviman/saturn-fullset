@@ -37,6 +37,12 @@
 #define ORDER_DRAW_END_INDEX           3
 #define ORDER_INDEX                    4
 
+/* The command table limit's assert's message (#372): the longer of its two,
+ * "vdp1_vram_partitions_set's N command tables hold N commands, N asked", is
+ * 62 characters and three counts of up to 10 digits (a uint32_t), and the
+ * terminator */
+#define CMDTS_LIMIT_MESSAGE_SIZE 96
+
 #define MATRIX_INDEX_CAMERA 0
 #define MATRIX_INDEX_VIEW   1
 
@@ -249,6 +255,13 @@ static const volatile uint16_t *_gouraud_table_read(gst_slot_t shading_slot);
 static const volatile uint16_t *_gouraud_table_at(vdp1_vram_t address);
 
 static uint32_t _cmdts_count_get(void);
+static uint32_t _region_cmdts_get(const vdp1_vram_partitions_t *partitions);
+static uint32_t _cmdts_limit_get(void);
+static void _cmdts_end_update(void) __noinline;
+#ifdef DEBUG
+static void _cmdts_limit_overrun(uint32_t count) __noreturn;
+#endif /* DEBUG */
+static inline void _cmdts_room_check(void);
 static vdp1_cmdt_t *_cmdts_alloc(void);
 static void _cmdts_reset(void);
 static void _cmdt_process(vdp1_cmdt_t *cmdt);
@@ -587,6 +600,8 @@ render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
             continue;
         }
 
+        _cmdts_room_check();
+
         __sort_insert(_pipeline_depth_calculate(min_depth_z, max_depth_z));
 
         pipeline->attribute = render->mesh->attributes[i];
@@ -631,6 +646,8 @@ render_cmdt_nocheck_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z)
     if (normalized_z > _sort_last_list()) {
         return;
     }
+
+    _cmdts_room_check();
 
     vdp1_cmdt_t * const to_cmdt = _cmdts_alloc();
 
@@ -677,6 +694,8 @@ render_cmdt_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z)
     if (and_flags != CLIP_FLAGS_NONE) {
         return;
     }
+
+    _cmdts_room_check();
 
     vdp1_cmdt_t * const to_cmdt = _cmdts_alloc();
 
@@ -759,6 +778,14 @@ render_end(void)
 
         return;
     }
+
+    /* The region the list is about to go to: the program can have set
+     * another one since the frame's first command (#372) */
+#ifdef DEBUG
+    if (cmdt_count > _cmdts_limit_get()) {
+        _cmdts_limit_overrun(cmdt_count);
+    }
+#endif /* DEBUG */
 
     render->sort_cmdt = subr_cmdt;
     render->sort_link = ORDER_INDEX;
@@ -1747,6 +1774,8 @@ _clip_piece_emit(uint32_t polygon_index, const clip_corner_t *corners,
         return;
     }
 
+    _cmdts_room_check();
+
     __sort_insert(_pipeline_depth_calculate(min_depth_z, max_depth_z));
 
     pipeline->attribute = render->mesh->attributes[polygon_index];
@@ -2085,6 +2114,99 @@ _cmdts_count_get(void)
     return (render->cmdts - render->cmdts_pool);
 }
 
+/* The commands the program's command table region holds (#372): command i
+ * goes to table ORDER_INDEX + i, counted from the start of VDP1 VRAM, and the
+ * table after the region's last is the textures'. The region is the program's
+ * (vdp1_vram_partitions_set) or Janus's default */
+static uint32_t
+_region_cmdts_get(const vdp1_vram_partitions_t *partitions)
+{
+    const uint32_t tables_end = ((vdp1_vram_t)partitions->cmdt_base +
+        partitions->cmdt_size - VDP1_VRAM(0)) / sizeof(vdp1_cmdt_t);
+
+    return ((tables_end > ORDER_INDEX) ? (tables_end - ORDER_INDEX) : 0);
+}
+
+/* The most commands a frame can have (#372): what the region holds, or what
+ * the work area does when that is fewer, its command tables but one, since
+ * entry 0 of the sort's pool is the end of a list */
+static uint32_t
+_cmdts_limit_get(void)
+{
+    vdp1_vram_partitions_t partitions;
+
+    vdp1_vram_partitions_get(&partitions);
+
+    const uint32_t count = _region_cmdts_get(&partitions);
+
+    return ((count < CONFIG_MIC3D_CMDT_COUNT)
+        ? count
+        : (CONFIG_MIC3D_CMDT_COUNT - 1));
+}
+
+#ifdef DEBUG
+/* A frame of count commands, more than fit (#372): libmic3d stops on an assert
+ * that names what is too small, as the pool of Gouraud tables does (#144) */
+static void
+_cmdts_limit_overrun(uint32_t count)
+{
+    vdp1_vram_partitions_t partitions;
+
+    vdp1_vram_partitions_get(&partitions);
+
+    const uint32_t region_count = _region_cmdts_get(&partitions);
+
+    char message[CMDTS_LIMIT_MESSAGE_SIZE];
+
+    if (region_count < CONFIG_MIC3D_CMDT_COUNT) {
+        (void)snprintf(message, sizeof(message),
+            "vdp1_vram_partitions_set's %lu command tables hold %lu commands, "
+            "%lu asked",
+            (unsigned long)(partitions.cmdt_size / sizeof(vdp1_cmdt_t)),
+            (unsigned long)region_count, (unsigned long)count);
+    } else {
+        (void)snprintf(message, sizeof(message),
+            "CONFIG_MIC3D_CMDT_COUNT %lu holds %lu commands, %lu asked",
+            (unsigned long)CONFIG_MIC3D_CMDT_COUNT,
+            (unsigned long)(CONFIG_MIC3D_CMDT_COUNT - 1),
+            (unsigned long)count);
+    }
+
+    /* What assert calls, picolibc's name for it (#48) */
+    __assert_func(__FILE__, __LINE__, __function_name, message);
+}
+#endif /* DEBUG */
+
+/* The frame's first command (_cmdts_reset leaves the end at the pool's
+ * start), or one past the last that fits: the limit is worked out, since the
+ * program may have set its regions since the last frame. Out of
+ * _cmdts_room_check's way, which every command goes through */
+static void
+_cmdts_end_update(void)
+{
+    render_t * const render = __state.render;
+
+    render->cmdts_end = &render->cmdts_pool[_cmdts_limit_get()];
+
+#ifdef DEBUG
+    if (render->cmdts >= render->cmdts_end) {
+        _cmdts_limit_overrun(_cmdts_count_get() + 1);
+    }
+#endif /* DEBUG */
+}
+
+/* Whether one more command fits, before anything of it is written: its entry
+ * in the sort goes first, and one too many would be past that pool (#372) */
+static inline void __always_inline
+_cmdts_room_check(void)
+{
+    const render_t * const render = __state.render;
+
+    if (render->cmdts == render->cmdts_end) {
+        _cmdts_end_update();
+    }
+}
+
 static vdp1_cmdt_t *
 _cmdts_alloc(void)
 {
@@ -2093,9 +2215,6 @@ _cmdts_alloc(void)
     vdp1_cmdt_t * const cmdt = render->cmdts;
 
     render->cmdts++;
-
-    /* Assert that we don't exceed the alloted command table count */
-    assert((render->cmdts - render->cmdts_pool) < CONFIG_MIC3D_CMDT_COUNT);
 
     return cmdt;
 }
@@ -2106,6 +2225,7 @@ _cmdts_reset(void)
     render_t * const render = __state.render;
 
     render->cmdts = render->cmdts_pool;
+    render->cmdts_end = render->cmdts_pool;
 }
 
 static void

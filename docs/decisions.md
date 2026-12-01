@@ -853,6 +853,20 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   DSTA alone on c80a1d8.
   //? Case 6 also draws at f2c4ca2 (#329's merge, no DSTA), where `mic3d_dual` hangs: which of the two hangs may
   follow the transfers' timing, which isn't measured.
+- **A frame's commands stop at the program's command table region, read when the frame starts** (30-11-2026,
+  #372). Command i goes to table 4 + i, counted from the start of VDP1 VRAM, and Janus's default region ends at
+  table 2048, so 2045 fit; the assert let 2047 through, two tables over the first texture. The limit is now the
+  region's (`vdp1_vram_partitions_get`) or the work area's, whichever is smaller. It is worked out at the frame's first
+  command, not at `mic3d_init`, because a program can set its regions at any time, and it is checked again before
+  the list is put; a frame's other commands pay the one compare the old assert did. The work area holds 2047: entry
+  0 of the sort's pool is the end of a list. The command is now taken before its sort entry, since the 2048th wrote
+  its entry past that pool before it stopped. The assert names what is full and its size, as #144's pool's does.
+  Reproduced first (`sdk/tests/mic3d/table_limit.py`, native, 99fb11aa's libmic3d): its four rows with one command
+  too many fail, three of them with 32 bytes of the texture overwritten, and its four that fit pass; now all
+  eight pass. Seven of the other discs compared leave VDP1 VRAM, colour RAM, the VDP2 and the frame byte for byte
+  as before. The master's frame goes from 20 us less to 135 more (-1.4 to +3 %) on the four discs timed again with
+  the final code, one run each on the native; how much is the code's placement is not split. Not run on the
+  console.
 - **`render_cmdt_insert` reads the words each command has, and turns only commands with four vertices**
   (30-11-2026, #335). It culled and turned every command by the eight words from CMDXA to CMDYD, and the VDP1
   ignores some of them in a normal sprite, a scaled sprite and a line (ST-013-R3, Table 6.6, p. 105, 8.4,

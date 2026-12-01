@@ -15,12 +15,13 @@
 #               the program's own with render_cmdt_insert, which turns it, or not, one for each row of
 #               scene_cmdt_cases. mic3d_insert (#335) inserts the commands of insert.h with it, with and without
 #               four vertices. The subdivision discs (#147) draw subdivide.h's floor, whole or as pieces of its
-#               character. Every disc of main.c has a split
+#               character. The command table limit discs (#372) insert as many commands as the program's region
+#               holds, or one more. Every disc of main.c has a split
 #               twin (#115), which draws the same with each mesh's points split between the master and the
 #               slave; dual.c draws dual.h's grids both ways and measures them, and mic3d_dual_stale is its
 #               control. The slave's part of a mesh is a job of Janus's job system (#49), so the control leaves
 #               out the job system's purge.
-# Version:      0.11.0
+# Version:      0.12.0
 # Created:      21-11-2026
 # Modified:     30-11-2026
 # Author:       Sebastian Toyos
@@ -135,6 +136,18 @@ saturn_add_disc(mic3d_insert
 	LIBRARIES mic3d
 	IP_TITLE "SATURN-FULLSET MIC3D"
 )
+
+# The command table limit (#372): TABLE_LIMIT_CASE picks the row of table_limit.h's scene_limit_cases, the tables in
+# the program's region and the commands it inserts, the most that fit or one more, which must stop libmic3d;
+# table_limit.py runs and checks them all.
+foreach(_case IN ITEMS 0 1 2 3 4 5 6 7)
+	saturn_add_disc(mic3d_table_limit${_case}
+		SOURCES table_limit.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D"
+	)
+	target_compile_definitions(mic3d_table_limit${_case} PRIVATE TABLE_LIMIT_CASE=${_case})
+endforeach()
 
 # MIC3D_SUBDIVIDE_CASE picks the row of subdivide.h's scene_subdivide_cases (#147): a textured floor under the
 # camera drawn whole or as pieces of its character; subdivide.py runs and checks them all.
