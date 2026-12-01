@@ -1,9 +1,9 @@
 <!--
 	Name:         README.md
 	Description:  What spec/ is: the clean room's output for SGL and SBL (#22), and how it is made and read
-	Version:      0.1.0
+	Version:      0.2.0
 	Created:      28-11-2026
-	Modified:     28-11-2026
+	Modified:     30-11-2026
 	Author:       Sebastian Toyos
 -->
 # spec/: SGL and SBL, as behavior
@@ -65,7 +65,7 @@ Sega's original headers was not checked: the original headers were not read.
   memory, sound memory, the return value, what it writes through its pointers) and when (at the
   call, or at the next frame's V-blank), with the measurement that backs it. What was not measured
   is marked `//?` with what is known.
-  - Three modules open with a part that is not one function's. `system.md`: the state
+  - Five modules open with a part that is not one function's. `system.md`: the state
     `slInitSystem` and the frames leave, which every record is a difference against, for each
     resolution SaturnRingLib uses, and what one empty frame writes (#255), then what SGL's link
     expects of a program: the symbols, the memory map, what SGL's start does before `main`, where
@@ -75,10 +75,26 @@ Sega's original headers was not checked: the original headers were not read.
     rotations use, for every ANGLE (#256). `event.md`: how the events were measured, what
     slInitSystem leaves in the lists (nothing: the program calls `slInitEvent`), and who runs the
     list and when (only `slExecuteEvent`, where the program calls it), then the five variables
-    (#306).
+    (#306). `sprite.md`: VDP1's list in a frame with several commands, for the sprite and the polygon
+    functions: its tables, the order, the z and the coordinates that return 0, the corner a command
+    starts at, when SGL reads a model, and what happens past each size of the work area (#271).
+    `polygon.md`: models with several faces (#271).
 - `sgl/records/<function>.txt`: measured pairs too many for a section, one line each, what went in and
   what came out in hex, for a function whose exact rule is not reached (#256: `slInversMatrix`,
   `slLookAt`). They are the reference an implementation is checked against.
+  - The 14 scroll functions of #270 (the maps, pages and bit maps) have an exact rule in their
+    sections, and their files hold the rest of the run each section starts: one line per step, its
+    calls with every argument as a value, then `->` and the VDP2 registers that differ from the
+    base state. A step is one or more calls, or a write to `VDP2_RAMCTL`, SGL's copy of RAMCTL, and
+    the lines are in the order the program ran them: each one starts from what the ones before it
+    left, the section's lines first (a bit a call doesn't clear carries over). `scroll_mixed.txt` is
+    one more run, of the 14 functions one after another, from the base state.
+  - The `list_*.txt` files are #271's: `list_frames` (each frame's tables), `list_sort` and
+    `list_depth` (the order), `list_sprites` (one command for each call of the three sprite
+    functions), `list_corners` (the corner a command starts at), `list_models`, `list_limits`,
+    `list_z` (what the calls return) and `list_sines` (`slDispSpriteHV`'s cosine and sine). Each one
+    opens with how its lines are written; the calls have every argument as a value, and a model its
+    points, faces and attributes.
 
 ## How it is made
 
@@ -114,10 +130,10 @@ On the spec side's machine, outside this repository:
 The emulator is the native one. Where the console disagrees with it, the console wins (CLAUDE.md),
 and a measurement taken only on the native says so.
 
-## Where it stands (28-11-2026)
+## Where it stands (28-11-2026, and 30-11-2026 for #270 and #271)
 
-- **118 of the 188 functions are measured**; 39 of those have a sentence checked against their
-  record (the matrix functions, the scroll positions and scales, DMA, the polygons, perspective,
+- **118 of the 188 functions are measured**; 55 of those have a sentence checked against their
+  record (the 14 scroll functions of #270, the sprite functions of #271, the matrix functions, the scroll positions and scales, DMA, the polygons, perspective,
   window, the display off, and the light, depth, flat color, Z display level and sprite command
   on a quad that uses them), the others have the records alone.
 - **Round 2 (#250)** is in 81 sections: one call per frame in one program, each argument changed
@@ -128,6 +144,24 @@ and a measurement taken only on the native says so.
   For every function that changes VDP2's registers it came out the same: SGL writes its copy of
   the registers to VDP2 in the transfer after V-blank-in, about 150 to 170 master cycles after the
   V-blank-in interrupt, and never during the call.
+- **The scroll functions that take an address or a buffer (#270)**: the 14 whose records passed the
+  probe's own buffers now have each call with every argument as a value, the address changed one bit
+  at a time (and `sl16MapRA` and `sl16MapRB`'s 16 bytes one bit at a time), every page size and
+  plane size, and a rule that gives every register it names in every line, in the sweep's order and
+  in reverse, and every VDP2 register in the mixed run. The issue's title says 13; its list has 14
+  names, and all 14 needed it. These runs are on the native of commit 64dd70a; the control is the
+  same binary with the calls off, and one old record (`slPageNbg3`'s) gave the same words again.
+  The published text alone, parsed and replayed from the base state, gives the registers of all 5928
+  lines; with one argument bit broken in each of the 17 runs, every run reports it.
+- **VDP1's list (#271)**: the rules at the head of `sprite.md` and `polygon.md`, and the sections
+  of `slSetSprite`, `slDispSpriteHV` and `slDispSprite4P`, now measured with a texture table, are
+  models checked in 51,496 cases with no difference. Seven models broken in one place each miss.
+  The text alone gives the 544 sprite calls and the 114 orders of `list_sort.txt`; with one bit
+  turned over in each line, all 608 lines that hold a command or an order are reported (the other
+  50 say "no command"). The native is the one of commit 64dd70a. What isn't a rule is `//?`:
+  `slDispSpriteHV`'s exact sine (#361, its values for 3039 angles are in the records), a
+  polygon's points far off the screen, the list when quads pass `MaxVertices`, and why
+  `SpriteBufSize` too small stops the program.
 - **70 are open (`//?`)**: the 51 SBL functions (GFS, CDC, CPK, SND, SYS), which need disc files, CD
   audio, a movie or the sound driver in the probe (#251); and 19 SGL functions whose effect is
   outside VDP2's registers, the VDP1 list and the probe's text, or needs a state the probe doesn't
@@ -137,9 +171,7 @@ and a measurement taken only on the native says so.
   `slSetGouraudTbl`, `slSetGouraudColor`: a Gouraud-shaded polygon is the case still to write),
   `slCurColor` and `slCurRpara`, the PCM ones (`slPCMOff`, `slPCMParmChange`, #251), `slSynch`,
   `slTVOn`, `slSlaveFunc`, `slIntFunction`, and `slRparaInitSet` (no case yet).
-- **Partial**: `slNearClipFlag` (a polygon crossing the near plane is still to measure), and
-  `slDispSpriteHV` and `slDispSprite4P`, whose records are round 1's without a texture table: with
-  one, the probe stops inside them, and the case is the suspect.
+- **Partial**: `slNearClipFlag` (a polygon crossing the near plane is still to measure).
 - **Where round 2 stops short**: some sweeps stop partway (a variant SGL doesn't come back from,
   said in the section), the round-1 records of the functions that write VRAM (`slBack1ColSet`, the
   rotation tables) have no sweep of their VRAM yet, and arguments are changed one at a time.

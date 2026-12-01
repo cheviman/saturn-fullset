@@ -1,0 +1,78 @@
+# slBitMapNbg1, measured on the native emulator (commit 64dd70a (build/emu-msvc of 30-11-2026)) with Sega's SGL (#270): the calls that
+# follow the ones in the function's section, in the same run and in this order, two frames after each line.
+# After "->", the VDP2 registers that differ from the base state (system.md, 224 lines) at that point.
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0002, (void *)0x25E00000) -> CHCTLA 0310
+slCharNbg1(0, 0); slBitMapNbg1(0x0000, 0x0002, (void *)0x25E00000) -> CHCTLA 0210
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0002, (void *)0x25E00000) -> CHCTLA 0310
+slCharNbg1(0, 0); slBitMapNbg1(0x0002, 0x0002, (void *)0x25E00000) -> CHCTLA 0210
+slCharNbg1(0, 0); slBitMapNbg1(0x0004, 0x0002, (void *)0x25E00000) -> CHCTLA 0610
+slCharNbg1(0, 0); slBitMapNbg1(0x0008, 0x0002, (void *)0x25E00000) -> CHCTLA 0A10
+slCharNbg1(0, 0); slBitMapNbg1(0x0010, 0x0002, (void *)0x25E00000) -> CHCTLA 1210
+slCharNbg1(0, 0); slBitMapNbg1(0x0020, 0x0002, (void *)0x25E00000) -> CHCTLA 2210
+slCharNbg1(0, 0); slBitMapNbg1(0x0040, 0x0002, (void *)0x25E00000) -> CHCTLA 4210
+slCharNbg1(0, 0); slBitMapNbg1(0x0080, 0x0002, (void *)0x25E00000) -> CHCTLA 8210
+slCharNbg1(0, 0); slBitMapNbg1(0x0100, 0x0002, (void *)0x25E00000) -> CHCTLA 0210
+slCharNbg1(0, 0); slBitMapNbg1(0x0200, 0x0002, (void *)0x25E00000) -> CHCTLA 0210
+slCharNbg1(0, 0); slBitMapNbg1(0x0400, 0x0002, (void *)0x25E00000) -> CHCTLA 0210
+slCharNbg1(0, 0); slBitMapNbg1(0x0800, 0x0002, (void *)0x25E00000) -> CHCTLA 0210
+slCharNbg1(0, 0); slBitMapNbg1(0x1000, 0x0002, (void *)0x25E00000) -> CHCTLA 0210
+slCharNbg1(0, 0); slBitMapNbg1(0x2000, 0x0002, (void *)0x25E00000) -> CHCTLA 0210
+slCharNbg1(0, 0); slBitMapNbg1(0x4000, 0x0002, (void *)0x25E00000) -> CHCTLA 0210
+slCharNbg1(0, 0); slBitMapNbg1(0x8000, 0x0002, (void *)0x25E00000) -> CHCTLA 0210
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0000, (void *)0x25E00000) -> CHCTLA 0110
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0001, (void *)0x25E00000) -> CHCTLA 0110
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0002, (void *)0x25E00000) -> CHCTLA 0310
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0004, (void *)0x25E00000) -> CHCTLA 0510
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0008, (void *)0x25E00000) -> CHCTLA 0910
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0010, (void *)0x25E00000) -> CHCTLA 1110
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0020, (void *)0x25E00000) -> CHCTLA 2110
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0040, (void *)0x25E00000) -> CHCTLA 4110
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0080, (void *)0x25E00000) -> CHCTLA 8110
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0100, (void *)0x25E00000) -> CHCTLA 0110
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0200, (void *)0x25E00000) -> CHCTLA 0110
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0400, (void *)0x25E00000) -> CHCTLA 0110
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0800, (void *)0x25E00000) -> CHCTLA 0110
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x1000, (void *)0x25E00000) -> CHCTLA 0110
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x2000, (void *)0x25E00000) -> CHCTLA 0110
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x4000, (void *)0x25E00000) -> CHCTLA 0110
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x8000, (void *)0x25E00000) -> CHCTLA 0110
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0002, (void *)0x25E00001) -> CHCTLA 0310
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0002, (void *)0x25E00002) -> CHCTLA 0310
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0002, (void *)0x25E00004) -> CHCTLA 0310
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0002, (void *)0x25E00008) -> CHCTLA 0310
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0002, (void *)0x25E00010) -> CHCTLA 0310
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0002, (void *)0x25E00020) -> CHCTLA 0310
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0002, (void *)0x25E00040) -> CHCTLA 0310
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0002, (void *)0x25E00080) -> CHCTLA 0310
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0002, (void *)0x25E00100) -> CHCTLA 0310
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0002, (void *)0x25E00200) -> CHCTLA 0310
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0002, (void *)0x25E00400) -> CHCTLA 0310
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0002, (void *)0x25E00800) -> CHCTLA 0310
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0002, (void *)0x25E01000) -> CHCTLA 0310
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0002, (void *)0x25E02000) -> CHCTLA 0310
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0002, (void *)0x25E04000) -> CHCTLA 0310
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0002, (void *)0x25E08000) -> CHCTLA 0310
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0002, (void *)0x25E10000) -> CHCTLA 0310
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0002, (void *)0x25E20000) -> CHCTLA 0310, MPOFN 0010
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0002, (void *)0x25E40000) -> CHCTLA 0310, MPOFN 0020
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0002, (void *)0x25E80000) -> CHCTLA 0310, MPOFN 0040
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0002, (void *)0x25F00000) -> CHCTLA 0310, MPOFN 0080
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0002, (void *)0x25C00000) -> CHCTLA 0310
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0002, (void *)0x25A00000) -> CHCTLA 0310
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0002, (void *)0x25600000) -> CHCTLA 0310
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0002, (void *)0x24E00000) -> CHCTLA 0310
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0002, (void *)0x27E00000) -> CHCTLA 0310
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0002, (void *)0x21E00000) -> CHCTLA 0310
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0002, (void *)0x2DE00000) -> CHCTLA 0310
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0002, (void *)0x35E00000) -> CHCTLA 0310
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0002, (void *)0x05E00000) -> CHCTLA 0310
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0002, (void *)0x65E00000) -> CHCTLA 0310
+slCharNbg1(0, 0); slBitMapNbg1(0x0001, 0x0002, (void *)0xA5E00000) -> CHCTLA 0310
+slCharNbg1(0, 0); slBitMapNbg1(0x0000, 0x0000, (void *)0x25E00000) -> CHCTLA 0010
+slCharNbg1(0, 0); slBitMapNbg1(0x0000, 0x0000, (void *)0x25E20000) -> CHCTLA 0010, MPOFN 0010
+slCharNbg1(0, 0); slBitMapNbg1(0x0000, 0x0000, (void *)0x25E40000) -> CHCTLA 0010, MPOFN 0020
+slCharNbg1(0, 0); slBitMapNbg1(0x0000, 0x0000, (void *)0x25E60000) -> CHCTLA 0010, MPOFN 0030
+slCharNbg1(0, 0); slBitMapNbg1(0x0000, 0x0000, (void *)0x25E80000) -> CHCTLA 0010, MPOFN 0040
+slCharNbg1(0, 0); slBitMapNbg1(0x0000, 0x0000, (void *)0x25EA0000) -> CHCTLA 0010, MPOFN 0050
+slCharNbg1(0, 0); slBitMapNbg1(0x0000, 0x0000, (void *)0x25EC0000) -> CHCTLA 0010, MPOFN 0060
+slCharNbg1(0, 0); slBitMapNbg1(0x0000, 0x0000, (void *)0x25EE0000) -> CHCTLA 0010, MPOFN 0070

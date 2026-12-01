@@ -1,0 +1,681 @@
+# Models with one and more faces
+# Measured on the native emulator, commit 64dd70a (build/emu-msvc of 30-11-2026), with Sega's SGL (#271). The calls are made before every slSynch;
+# VDP1 VRAM was read by the SH-2 some 60,000 cycles after each slSynch returned, 4 frames in a row (6 in the overflow runs); frame 0 is the first.
+# Between two scenarios two frames draw nothing. The control, the same program drawing nothing, has only tables 0 to 2 and END in every frame.
+# A command is its 15 words in the order the VDP1 has them (CTRL LINK PMOD COLR SRCA SIZE XA YA XB YB XC YC XD YD GRDA), in table 3 and on; tables
+# 0 to 2 are the system ones (system.md) unless said, and the table after the last command has CMDCTRL 8000 (END). A word the command's type
+# doesn't read can hold what an earlier command left there.
+# m1 is the model: points in units, each face's normal and vertices, each face's attribute { plane, sort, 0, CL32KRGB, color, 0, sprPolygon }.
+# light is (0, 0, 1.0), and slPutPolygonX's model has a normal (0, 0, -1) for each vertex. slPutPolygonX returns nothing.
+[poly 0] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0001 0000 0000 FFF4 FFF4 000B FFF4 000B 000B FFF4 000B 0000
+[poly 1] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 3 commands, END in table 6
+      0004 0000 0028 0005 0000 0000 FFFD FFF1 000E FFF4 0003 FFFB FFF0 FFF6 0000
+      0004 0000 0028 0002 0000 0000 0003 FFFB 000E FFF4 000E 0008 0003 0010 0000
+      0004 0000 0028 0001 0000 0000 FFF0 FFF6 0003 FFFB 0003 0010 FFF1 000A 0000
+[poly 2] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotY(0x8000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0003 0000 0000 FFF4 FFF4 000B FFF4 000B 000B FFF4 000B 0000
+[poly 3] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Dual_Plane SORT_CEN color 0001] [Dual_Plane SORT_CEN color 0002] [Dual_Plane SORT_CEN color 0003] [Dual_Plane SORT_CEN color 0004] [Dual_Plane SORT_CEN color 0005] [Dual_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 6 commands, END in table 9
+      0004 0000 0028 0003 0000 0000 000A FFF6 FFF6 FFF6 FFF6 000A 000A 000A 0000
+      0004 0000 0028 0002 0000 0000 000B FFF4 000A FFF6 000A 000A 000B 000B 0000
+      0004 0000 0028 0004 0000 0000 FFF6 FFF6 FFF4 FFF4 FFF4 000B FFF6 000A 0000
+      0004 0000 0028 0005 0000 0000 FFF6 FFF6 000A FFF6 000B FFF4 FFF4 FFF4 0000
+      0004 0000 0028 0006 0000 0000 FFF4 000B 000B 000B 000A 000A FFF6 000A 0000
+      0004 0000 0028 0001 0000 0000 FFF4 FFF4 000B FFF4 000B 000B FFF4 000B 0000
+[poly 4] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Dual_Plane SORT_CEN color 0001] [Dual_Plane SORT_CEN color 0002] [Dual_Plane SORT_CEN color 0003] [Dual_Plane SORT_CEN color 0004] [Dual_Plane SORT_CEN color 0005] [Dual_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 6 commands, END in table 9
+      0004 0000 0028 0003 0000 0000 000E FFF4 FFFD FFF1 FFFD 0003 000E 0008 0000
+      0004 0000 0028 0004 0000 0000 FFFD FFF1 FFF0 FFF6 FFF1 000A FFFD 0003 0000
+      0004 0000 0028 0006 0000 0000 FFF1 000A 0003 0010 000E 0008 FFFD 0003 0000
+      0004 0000 0028 0005 0000 0000 FFFD FFF1 000E FFF4 0003 FFFB FFF0 FFF6 0000
+      0004 0000 0028 0002 0000 0000 0003 FFFB 000E FFF4 000E 0008 0003 0010 0000
+      0004 0000 0028 0001 0000 0000 FFF0 FFF6 0003 FFFB 0003 0010 FFF1 000A 0000
+[poly 5] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotY(0x8000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Dual_Plane SORT_CEN color 0001] [Dual_Plane SORT_CEN color 0002] [Dual_Plane SORT_CEN color 0003] [Dual_Plane SORT_CEN color 0004] [Dual_Plane SORT_CEN color 0005] [Dual_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 6 commands, END in table 9
+      0004 0000 0028 0001 0000 0000 000A FFF6 FFF6 FFF6 FFF6 000A 000A 000A 0000
+      0004 0000 0028 0002 0000 0000 FFF6 FFF6 FFF4 FFF4 FFF4 000B FFF6 000A 0000
+      0004 0000 0028 0004 0000 0000 000B FFF4 000A FFF6 000A 000A 000B 000B 0000
+      0004 0000 0028 0005 0000 0000 000B FFF4 FFF4 FFF4 FFF6 FFF6 000A FFF6 0000
+      0004 0000 0028 0006 0000 0000 000A 000A FFF6 000A FFF4 000B 000B 000B 0000
+      0004 0000 0028 0003 0000 0000 FFF4 FFF4 000B FFF4 000B 000B FFF4 000B 0000
+[poly 6] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-70, -20, 0) (-30, -20, 0) (-30, 20, 0) (-70, 20, 0) (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0) (30, -20, 0) (70, -20, 0) (70, 20, 0) (30, 20, 0); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (0, 0, -1) vertices 4 5 6 7] [normal (0, 0, -1) vertices 8 9 10 11]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003]
+    returned 1 (in frame 2)
+    every frame: 3 commands, END in table 6
+      0004 0000 0028 0001 0000 0000 FFDA FFF5 FFF0 FFF5 FFF0 000A FFDA 000A 0000
+      0004 0000 0028 0002 0000 0000 FFF5 FFF5 000A FFF5 000A 000A FFF5 000A 0000
+      0004 0000 0028 0003 0000 0000 000F FFF5 0025 FFF5 0025 000A 000F 000A 0000
+[poly 7] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-70, -20, -50) (-30, -20, -50) (-30, 20, -50) (-70, 20, -50) (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0) (30, -20, 50) (70, -20, 50) (70, 20, 50) (30, 20, 50); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (0, 0, -1) vertices 4 5 6 7] [normal (0, 0, -1) vertices 8 9 10 11]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003]
+    returned 1 (in frame 2)
+    every frame: 3 commands, END in table 6
+      0004 0000 0028 0003 0000 0000 000D FFF6 001F FFF6 001F 0009 000D 0009 0000
+      0004 0000 0028 0002 0000 0000 FFF5 FFF5 000A FFF5 000A 000A FFF5 000A 0000
+      0004 0000 0028 0001 0000 0000 FFD3 FFF3 FFEC FFF3 FFEC 000C FFD3 000C 0000
+[poly 8] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-70, -20, 50) (-30, -20, 50) (-30, 20, 50) (-70, 20, 50) (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0) (30, -20, -50) (70, -20, -50) (70, 20, -50) (30, 20, -50); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (0, 0, -1) vertices 4 5 6 7] [normal (0, 0, -1) vertices 8 9 10 11]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003]
+    returned 1 (in frame 2)
+    every frame: 3 commands, END in table 6
+      0004 0000 0028 0001 0000 0000 FFE0 FFF6 FFF2 FFF6 FFF2 0009 FFE0 0009 0000
+      0004 0000 0028 0002 0000 0000 FFF5 FFF5 000A FFF5 000A 000A FFF5 000A 0000
+      0004 0000 0028 0003 0000 0000 0013 FFF3 002C FFF3 002C 000C 0013 000C 0000
+[poly 9] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-70, -20, 0) (-30, -20, 0) (-30, 20, 0) (-70, 20, 0) (-20, -20, 50) (20, -20, 50) (20, 20, 50) (-20, 20, 50) (30, -20, -50) (70, -20, -50) (70, 20, -50) (30, 20, -50); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (0, 0, -1) vertices 4 5 6 7] [normal (0, 0, -1) vertices 8 9 10 11]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003]
+    returned 1 (in frame 2)
+    every frame: 3 commands, END in table 6
+      0004 0000 0028 0002 0000 0000 FFF6 FFF6 0009 FFF6 0009 0009 FFF6 0009 0000
+      0004 0000 0028 0001 0000 0000 FFDA FFF5 FFF0 FFF5 FFF0 000A FFDA 000A 0000
+      0004 0000 0028 0003 0000 0000 0013 FFF3 002C FFF3 002C 000C 0013 000C 0000
+[poly 10] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygonS(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0001 0000 0000 FFF4 FFF4 000B FFF4 000B 000B FFF4 000B 0000
+[poly 11] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slPutPolygonS(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 3 commands, END in table 6
+      0004 0000 0028 0005 0000 0000 FFFD FFF1 000E FFF4 0003 FFFB FFF0 FFF6 0000
+      0004 0000 0028 0002 0000 0000 0003 FFFB 000E FFF4 000E 0008 0003 0010 0000
+      0004 0000 0028 0001 0000 0000 FFF0 FFF6 0003 FFFB 0003 0010 FFF1 000A 0000
+[poly 12] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotY(0x8000); slPutPolygonS(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0003 0000 0000 FFF4 FFF4 000B FFF4 000B 000B FFF4 000B 0000
+[poly 13] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygonS(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Dual_Plane SORT_CEN color 0001] [Dual_Plane SORT_CEN color 0002] [Dual_Plane SORT_CEN color 0003] [Dual_Plane SORT_CEN color 0004] [Dual_Plane SORT_CEN color 0005] [Dual_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 6 commands, END in table 9
+      0004 0000 0028 0003 0000 0000 000A FFF6 FFF6 FFF6 FFF6 000A 000A 000A 0000
+      0004 0000 0028 0002 0000 0000 000B FFF4 000A FFF6 000A 000A 000B 000B 0000
+      0004 0000 0028 0004 0000 0000 FFF6 FFF6 FFF4 FFF4 FFF4 000B FFF6 000A 0000
+      0004 0000 0028 0005 0000 0000 FFF6 FFF6 000A FFF6 000B FFF4 FFF4 FFF4 0000
+      0004 0000 0028 0006 0000 0000 FFF4 000B 000B 000B 000A 000A FFF6 000A 0000
+      0004 0000 0028 0001 0000 0000 FFF4 FFF4 000B FFF4 000B 000B FFF4 000B 0000
+[poly 14] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slPutPolygonS(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Dual_Plane SORT_CEN color 0001] [Dual_Plane SORT_CEN color 0002] [Dual_Plane SORT_CEN color 0003] [Dual_Plane SORT_CEN color 0004] [Dual_Plane SORT_CEN color 0005] [Dual_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 6 commands, END in table 9
+      0004 0000 0028 0003 0000 0000 000E FFF4 FFFD FFF1 FFFD 0003 000E 0008 0000
+      0004 0000 0028 0004 0000 0000 FFFD FFF1 FFF0 FFF6 FFF1 000A FFFD 0003 0000
+      0004 0000 0028 0006 0000 0000 FFF1 000A 0003 0010 000E 0008 FFFD 0003 0000
+      0004 0000 0028 0005 0000 0000 FFFD FFF1 000E FFF4 0003 FFFB FFF0 FFF6 0000
+      0004 0000 0028 0002 0000 0000 0003 FFFB 000E FFF4 000E 0008 0003 0010 0000
+      0004 0000 0028 0001 0000 0000 FFF0 FFF6 0003 FFFB 0003 0010 FFF1 000A 0000
+[poly 15] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotY(0x8000); slPutPolygonS(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Dual_Plane SORT_CEN color 0001] [Dual_Plane SORT_CEN color 0002] [Dual_Plane SORT_CEN color 0003] [Dual_Plane SORT_CEN color 0004] [Dual_Plane SORT_CEN color 0005] [Dual_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 6 commands, END in table 9
+      0004 0000 0028 0001 0000 0000 000A FFF6 FFF6 FFF6 FFF6 000A 000A 000A 0000
+      0004 0000 0028 0002 0000 0000 FFF6 FFF6 FFF4 FFF4 FFF4 000B FFF6 000A 0000
+      0004 0000 0028 0004 0000 0000 000B FFF4 000A FFF6 000A 000A 000B 000B 0000
+      0004 0000 0028 0005 0000 0000 000B FFF4 FFF4 FFF4 FFF6 FFF6 000A FFF6 0000
+      0004 0000 0028 0006 0000 0000 000A 000A FFF6 000A FFF4 000B 000B 000B 0000
+      0004 0000 0028 0003 0000 0000 FFF4 FFF4 000B FFF4 000B 000B FFF4 000B 0000
+[poly 16] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygonS(&m1); slPopMatrix();
+    m1: points (-70, -20, 0) (-30, -20, 0) (-30, 20, 0) (-70, 20, 0) (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0) (30, -20, 0) (70, -20, 0) (70, 20, 0) (30, 20, 0); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (0, 0, -1) vertices 4 5 6 7] [normal (0, 0, -1) vertices 8 9 10 11]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003]
+    returned 1 (in frame 2)
+    every frame: 3 commands, END in table 6
+      0004 0000 0028 0001 0000 0000 FFDA FFF5 FFF0 FFF5 FFF0 000A FFDA 000A 0000
+      0004 0000 0028 0002 0000 0000 FFF5 FFF5 000A FFF5 000A 000A FFF5 000A 0000
+      0004 0000 0028 0003 0000 0000 000F FFF5 0025 FFF5 0025 000A 000F 000A 0000
+[poly 17] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygonS(&m1); slPopMatrix();
+    m1: points (-70, -20, -50) (-30, -20, -50) (-30, 20, -50) (-70, 20, -50) (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0) (30, -20, 50) (70, -20, 50) (70, 20, 50) (30, 20, 50); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (0, 0, -1) vertices 4 5 6 7] [normal (0, 0, -1) vertices 8 9 10 11]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003]
+    returned 1 (in frame 2)
+    every frame: 3 commands, END in table 6
+      0004 0000 0028 0003 0000 0000 000D FFF6 001F FFF6 001F 0009 000D 0009 0000
+      0004 0000 0028 0002 0000 0000 FFF5 FFF5 000A FFF5 000A 000A FFF5 000A 0000
+      0004 0000 0028 0001 0000 0000 FFD3 FFF3 FFEC FFF3 FFEC 000C FFD3 000C 0000
+[poly 18] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygonS(&m1); slPopMatrix();
+    m1: points (-70, -20, 50) (-30, -20, 50) (-30, 20, 50) (-70, 20, 50) (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0) (30, -20, -50) (70, -20, -50) (70, 20, -50) (30, 20, -50); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (0, 0, -1) vertices 4 5 6 7] [normal (0, 0, -1) vertices 8 9 10 11]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003]
+    returned 1 (in frame 2)
+    every frame: 3 commands, END in table 6
+      0004 0000 0028 0001 0000 0000 FFE0 FFF6 FFF2 FFF6 FFF2 0009 FFE0 0009 0000
+      0004 0000 0028 0002 0000 0000 FFF5 FFF5 000A FFF5 000A 000A FFF5 000A 0000
+      0004 0000 0028 0003 0000 0000 0013 FFF3 002C FFF3 002C 000C 0013 000C 0000
+[poly 19] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygonS(&m1); slPopMatrix();
+    m1: points (-70, -20, 0) (-30, -20, 0) (-30, 20, 0) (-70, 20, 0) (-20, -20, 50) (20, -20, 50) (20, 20, 50) (-20, 20, 50) (30, -20, -50) (70, -20, -50) (70, 20, -50) (30, 20, -50); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (0, 0, -1) vertices 4 5 6 7] [normal (0, 0, -1) vertices 8 9 10 11]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003]
+    returned 1 (in frame 2)
+    every frame: 3 commands, END in table 6
+      0004 0000 0028 0002 0000 0000 FFF6 FFF6 0009 FFF6 0009 0009 FFF6 0009 0000
+      0004 0000 0028 0001 0000 0000 FFDA FFF5 FFF0 FFF5 FFF0 000A FFDA 000A 0000
+      0004 0000 0028 0003 0000 0000 0013 FFF3 002C FFF3 002C 000C 0013 000C 0000
+[poly 20] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slDispPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0001 0000 0000 FFEC FFEC 0014 FFEC 0014 0014 FFEC 0014 0000
+[poly 21] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slDispPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 3 commands, END in table 6
+      0004 0000 0028 0001 0000 0000 FFFA FFE2 001B FFEB 0005 FFF8 FFE4 FFEF 0000
+      0004 0000 0028 0001 0000 0000 0005 FFF8 001B FFEB 001B 0010 0005 001D 0000
+      0004 0000 0028 0001 0000 0000 FFE4 FFEF 0005 FFF8 0005 001D FFE4 0014 0000
+[poly 22] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotY(0x8000); slDispPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0001 0000 0000 FFEC FFEC 0014 FFEC 0014 0014 FFEC 0014 0000
+[poly 23] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slDispPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Dual_Plane SORT_CEN color 0001] [Dual_Plane SORT_CEN color 0002] [Dual_Plane SORT_CEN color 0003] [Dual_Plane SORT_CEN color 0004] [Dual_Plane SORT_CEN color 0005] [Dual_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 6 commands, END in table 9
+      0004 0000 0028 0001 0000 0000 0014 FFEC FFEC FFEC FFEC 0014 0014 0014 0000
+      0004 0000 0028 0001 0000 0000 0014 FFEC 0014 FFEC 0014 0014 0014 0014 0000
+      0004 0000 0028 0001 0000 0000 FFEC FFEC FFEC FFEC FFEC 0014 FFEC 0014 0000
+      0004 0000 0028 0001 0000 0000 FFEC FFEC 0014 FFEC 0014 FFEC FFEC FFEC 0000
+      0004 0000 0028 0001 0000 0000 FFEC 0014 0014 0014 0014 0014 FFEC 0014 0000
+      0004 0000 0028 0001 0000 0000 FFEC FFEC 0014 FFEC 0014 0014 FFEC 0014 0000
+[poly 24] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slDispPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Dual_Plane SORT_CEN color 0001] [Dual_Plane SORT_CEN color 0002] [Dual_Plane SORT_CEN color 0003] [Dual_Plane SORT_CEN color 0004] [Dual_Plane SORT_CEN color 0005] [Dual_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 6 commands, END in table 9
+      0004 0000 0028 0001 0000 0000 001B FFEB FFFA FFE2 FFFA 0007 001B 0010 0000
+      0004 0000 0028 0001 0000 0000 FFFA FFE2 FFE4 FFEF FFE4 0014 FFFA 0007 0000
+      0004 0000 0028 0001 0000 0000 FFE4 0014 0005 001D 001B 0010 FFFA 0007 0000
+      0004 0000 0028 0001 0000 0000 FFFA FFE2 001B FFEB 0005 FFF8 FFE4 FFEF 0000
+      0004 0000 0028 0001 0000 0000 0005 FFF8 001B FFEB 001B 0010 0005 001D 0000
+      0004 0000 0028 0001 0000 0000 FFE4 FFEF 0005 FFF8 0005 001D FFE4 0014 0000
+[poly 25] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotY(0x8000); slDispPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Dual_Plane SORT_CEN color 0001] [Dual_Plane SORT_CEN color 0002] [Dual_Plane SORT_CEN color 0003] [Dual_Plane SORT_CEN color 0004] [Dual_Plane SORT_CEN color 0005] [Dual_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 6 commands, END in table 9
+      0004 0000 0028 0001 0000 0000 0014 FFEC FFEC FFEC FFEC 0014 0014 0014 0000
+      0004 0000 0028 0001 0000 0000 FFEC FFEC FFEC FFEC FFEC 0014 FFEC 0014 0000
+      0004 0000 0028 0001 0000 0000 0014 FFEC 0014 FFEC 0014 0014 0014 0014 0000
+      0004 0000 0028 0001 0000 0000 0014 FFEC FFEC FFEC FFEC FFEC 0014 FFEC 0000
+      0004 0000 0028 0001 0000 0000 0014 0014 FFEC 0014 FFEC 0014 0014 0014 0000
+      0004 0000 0028 0001 0000 0000 FFEC FFEC 0014 FFEC 0014 0014 FFEC 0014 0000
+[poly 26] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slDispPolygon(&m1); slPopMatrix();
+    m1: points (-70, -20, 0) (-30, -20, 0) (-30, 20, 0) (-70, 20, 0) (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0) (30, -20, 0) (70, -20, 0) (70, 20, 0) (30, 20, 0); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (0, 0, -1) vertices 4 5 6 7] [normal (0, 0, -1) vertices 8 9 10 11]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003]
+    returned 1 (in frame 2)
+    every frame: 3 commands, END in table 6
+      0004 0000 0028 0001 0000 0000 FFBA FFEC FFE2 FFEC FFE2 0014 FFBA 0014 0000
+      0004 0000 0028 0001 0000 0000 FFEC FFEC 0014 FFEC 0014 0014 FFEC 0014 0000
+      0004 0000 0028 0001 0000 0000 001E FFEC 0046 FFEC 0046 0014 001E 0014 0000
+[poly 27] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slDispPolygon(&m1); slPopMatrix();
+    m1: points (-70, -20, -50) (-30, -20, -50) (-30, 20, -50) (-70, 20, -50) (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0) (30, -20, 50) (70, -20, 50) (70, 20, 50) (30, 20, 50); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (0, 0, -1) vertices 4 5 6 7] [normal (0, 0, -1) vertices 8 9 10 11]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003]
+    returned 1 (in frame 2)
+    every frame: 3 commands, END in table 6
+      0004 0000 0028 0001 0000 0000 001E FFEC 0046 FFEC 0046 0014 001E 0014 0000
+      0004 0000 0028 0001 0000 0000 FFEC FFEC 0014 FFEC 0014 0014 FFEC 0014 0000
+      0004 0000 0028 0001 0000 0000 FFBA FFEC FFE2 FFEC FFE2 0014 FFBA 0014 0000
+[poly 28] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slDispPolygon(&m1); slPopMatrix();
+    m1: points (-70, -20, 50) (-30, -20, 50) (-30, 20, 50) (-70, 20, 50) (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0) (30, -20, -50) (70, -20, -50) (70, 20, -50) (30, 20, -50); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (0, 0, -1) vertices 4 5 6 7] [normal (0, 0, -1) vertices 8 9 10 11]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003]
+    returned 1 (in frame 2)
+    every frame: 3 commands, END in table 6
+      0004 0000 0028 0001 0000 0000 FFBA FFEC FFE2 FFEC FFE2 0014 FFBA 0014 0000
+      0004 0000 0028 0001 0000 0000 FFEC FFEC 0014 FFEC 0014 0014 FFEC 0014 0000
+      0004 0000 0028 0001 0000 0000 001E FFEC 0046 FFEC 0046 0014 001E 0014 0000
+[poly 29] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slDispPolygon(&m1); slPopMatrix();
+    m1: points (-70, -20, 0) (-30, -20, 0) (-30, 20, 0) (-70, 20, 0) (-20, -20, 50) (20, -20, 50) (20, 20, 50) (-20, 20, 50) (30, -20, -50) (70, -20, -50) (70, 20, -50) (30, 20, -50); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (0, 0, -1) vertices 4 5 6 7] [normal (0, 0, -1) vertices 8 9 10 11]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003]
+    returned 1 (in frame 2)
+    every frame: 3 commands, END in table 6
+      0004 0000 0028 0001 0000 0000 FFEC FFEC 0014 FFEC 0014 0014 FFEC 0014 0000
+      0004 0000 0028 0001 0000 0000 FFBA FFEC FFE2 FFEC FFE2 0014 FFBA 0014 0000
+      0004 0000 0028 0001 0000 0000 001E FFEC 0046 FFEC 0046 0014 001E 0014 0000
+[poly 30] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygonX(&m1, light); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0001 0000 0000 FFF4 FFF4 000B FFF4 000B 000B FFF4 000B 0000
+[poly 31] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slPutPolygonX(&m1, light); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    every frame: 3 commands, END in table 6
+      0004 0000 0028 0005 0000 0000 FFFD FFF1 000E FFF4 0003 FFFB FFF0 FFF6 0000
+      0004 0000 0028 0002 0000 0000 0003 FFFB 000E FFF4 000E 0008 0003 0010 0000
+      0004 0000 0028 0001 0000 0000 FFF0 FFF6 0003 FFFB 0003 0010 FFF1 000A 0000
+[poly 32] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotY(0x8000); slPutPolygonX(&m1, light); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0003 0000 0000 FFF4 FFF4 000B FFF4 000B 000B FFF4 000B 0000
+[poly 33] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygonX(&m1, light); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Dual_Plane SORT_CEN color 0001] [Dual_Plane SORT_CEN color 0002] [Dual_Plane SORT_CEN color 0003] [Dual_Plane SORT_CEN color 0004] [Dual_Plane SORT_CEN color 0005] [Dual_Plane SORT_CEN color 0006]
+    every frame: 6 commands, END in table 9
+      0004 0000 0028 0003 0000 0000 000A FFF6 FFF6 FFF6 FFF6 000A 000A 000A 0000
+      0004 0000 0028 0002 0000 0000 000B FFF4 000A FFF6 000A 000A 000B 000B 0000
+      0004 0000 0028 0004 0000 0000 FFF6 FFF6 FFF4 FFF4 FFF4 000B FFF6 000A 0000
+      0004 0000 0028 0005 0000 0000 FFF6 FFF6 000A FFF6 000B FFF4 FFF4 FFF4 0000
+      0004 0000 0028 0006 0000 0000 FFF4 000B 000B 000B 000A 000A FFF6 000A 0000
+      0004 0000 0028 0001 0000 0000 FFF4 FFF4 000B FFF4 000B 000B FFF4 000B 0000
+[poly 34] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slPutPolygonX(&m1, light); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Dual_Plane SORT_CEN color 0001] [Dual_Plane SORT_CEN color 0002] [Dual_Plane SORT_CEN color 0003] [Dual_Plane SORT_CEN color 0004] [Dual_Plane SORT_CEN color 0005] [Dual_Plane SORT_CEN color 0006]
+    every frame: 6 commands, END in table 9
+      0004 0000 0028 0003 0000 0000 000E FFF4 FFFD FFF1 FFFD 0003 000E 0008 0000
+      0004 0000 0028 0004 0000 0000 FFFD FFF1 FFF0 FFF6 FFF1 000A FFFD 0003 0000
+      0004 0000 0028 0006 0000 0000 FFF1 000A 0003 0010 000E 0008 FFFD 0003 0000
+      0004 0000 0028 0005 0000 0000 FFFD FFF1 000E FFF4 0003 FFFB FFF0 FFF6 0000
+      0004 0000 0028 0002 0000 0000 0003 FFFB 000E FFF4 000E 0008 0003 0010 0000
+      0004 0000 0028 0001 0000 0000 FFF0 FFF6 0003 FFFB 0003 0010 FFF1 000A 0000
+[poly 35] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotY(0x8000); slPutPolygonX(&m1, light); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Dual_Plane SORT_CEN color 0001] [Dual_Plane SORT_CEN color 0002] [Dual_Plane SORT_CEN color 0003] [Dual_Plane SORT_CEN color 0004] [Dual_Plane SORT_CEN color 0005] [Dual_Plane SORT_CEN color 0006]
+    every frame: 6 commands, END in table 9
+      0004 0000 0028 0001 0000 0000 000A FFF6 FFF6 FFF6 FFF6 000A 000A 000A 0000
+      0004 0000 0028 0002 0000 0000 FFF6 FFF6 FFF4 FFF4 FFF4 000B FFF6 000A 0000
+      0004 0000 0028 0004 0000 0000 000B FFF4 000A FFF6 000A 000A 000B 000B 0000
+      0004 0000 0028 0005 0000 0000 000B FFF4 FFF4 FFF4 FFF6 FFF6 000A FFF6 0000
+      0004 0000 0028 0006 0000 0000 000A 000A FFF6 000A FFF4 000B 000B 000B 0000
+      0004 0000 0028 0003 0000 0000 FFF4 FFF4 000B FFF4 000B 000B FFF4 000B 0000
+[poly 36] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygonX(&m1, light); slPopMatrix();
+    m1: points (-70, -20, 0) (-30, -20, 0) (-30, 20, 0) (-70, 20, 0) (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0) (30, -20, 0) (70, -20, 0) (70, 20, 0) (30, 20, 0); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (0, 0, -1) vertices 4 5 6 7] [normal (0, 0, -1) vertices 8 9 10 11]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003]
+    every frame: 3 commands, END in table 6
+      0004 0000 0028 0001 0000 0000 FFDA FFF5 FFF0 FFF5 FFF0 000A FFDA 000A 0000
+      0004 0000 0028 0002 0000 0000 FFF5 FFF5 000A FFF5 000A 000A FFF5 000A 0000
+      0004 0000 0028 0003 0000 0000 000F FFF5 0025 FFF5 0025 000A 000F 000A 0000
+[poly 37] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygonX(&m1, light); slPopMatrix();
+    m1: points (-70, -20, -50) (-30, -20, -50) (-30, 20, -50) (-70, 20, -50) (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0) (30, -20, 50) (70, -20, 50) (70, 20, 50) (30, 20, 50); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (0, 0, -1) vertices 4 5 6 7] [normal (0, 0, -1) vertices 8 9 10 11]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003]
+    every frame: 3 commands, END in table 6
+      0004 0000 0028 0003 0000 0000 000D FFF6 001F FFF6 001F 0009 000D 0009 0000
+      0004 0000 0028 0002 0000 0000 FFF5 FFF5 000A FFF5 000A 000A FFF5 000A 0000
+      0004 0000 0028 0001 0000 0000 FFD3 FFF3 FFEC FFF3 FFEC 000C FFD3 000C 0000
+[poly 38] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygonX(&m1, light); slPopMatrix();
+    m1: points (-70, -20, 50) (-30, -20, 50) (-30, 20, 50) (-70, 20, 50) (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0) (30, -20, -50) (70, -20, -50) (70, 20, -50) (30, 20, -50); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (0, 0, -1) vertices 4 5 6 7] [normal (0, 0, -1) vertices 8 9 10 11]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003]
+    every frame: 3 commands, END in table 6
+      0004 0000 0028 0001 0000 0000 FFE0 FFF6 FFF2 FFF6 FFF2 0009 FFE0 0009 0000
+      0004 0000 0028 0002 0000 0000 FFF5 FFF5 000A FFF5 000A 000A FFF5 000A 0000
+      0004 0000 0028 0003 0000 0000 0013 FFF3 002C FFF3 002C 000C 0013 000C 0000
+[poly 39] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygonX(&m1, light); slPopMatrix();
+    m1: points (-70, -20, 0) (-30, -20, 0) (-30, 20, 0) (-70, 20, 0) (-20, -20, 50) (20, -20, 50) (20, 20, 50) (-20, 20, 50) (30, -20, -50) (70, -20, -50) (70, 20, -50) (30, 20, -50); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (0, 0, -1) vertices 4 5 6 7] [normal (0, 0, -1) vertices 8 9 10 11]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003]
+    every frame: 3 commands, END in table 6
+      0004 0000 0028 0002 0000 0000 FFF6 FFF6 0009 FFF6 0009 0009 FFF6 0009 0000
+      0004 0000 0028 0001 0000 0000 FFDA FFF5 FFF0 FFF5 FFF0 000A FFDA 000A 0000
+      0004 0000 0028 0003 0000 0000 0013 FFF3 002C FFF3 002C 000C 0013 000C 0000
+[poly 40] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0); faces [normal (0, 0, -1) vertices 0 1 2 3]; attributes [Single_Plane SORT_CEN color 0001]
+    returned 1 (in frame 2)
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0001 0000 0000 FFF5 FFF5 000A FFF5 000A 000A FFF5 000A 0000
+[poly 41] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0); faces [normal (0, 0, 1) vertices 0 1 2 3]; attributes [Single_Plane SORT_CEN color 0001]
+    returned 1 (in frame 2)
+    every frame: 0 commands, END in table 3
+[poly 42] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0); faces [normal (0, 0, 0) vertices 0 1 2 3]; attributes [Single_Plane SORT_CEN color 0001]
+    returned 1 (in frame 2)
+    every frame: 0 commands, END in table 3
+[poly 43] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0); faces [normal (0, 0, -1) vertices 0 1 2 3]; attributes [Dual_Plane SORT_CEN color 0001]
+    returned 1 (in frame 2)
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0001 0000 0000 FFF5 FFF5 000A FFF5 000A 000A FFF5 000A 0000
+[poly 44] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0); faces [normal (0, 0, 1) vertices 0 1 2 3]; attributes [Dual_Plane SORT_CEN color 0001]
+    returned 1 (in frame 2)
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0001 0000 0000 FFF5 FFF5 000A FFF5 000A 000A FFF5 000A 0000
+[poly 45] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0); faces [normal (0, 0, 0) vertices 0 1 2 3]; attributes [Dual_Plane SORT_CEN color 0001]
+    returned 1 (in frame 2)
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0001 0000 0000 FFF5 FFF5 000A FFF5 000A 000A FFF5 000A 0000
+[poly 46] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0); faces [normal (0, 0, -1) vertices 1 2 3 0]; attributes [Single_Plane SORT_CEN color 0001]
+    returned 1 (in frame 2)
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0001 0000 0000 000A FFF5 000A 000A FFF5 000A FFF5 FFF5 0000
+[poly 47] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0); faces [normal (0, 0, 1) vertices 1 2 3 0]; attributes [Single_Plane SORT_CEN color 0001]
+    returned 1 (in frame 2)
+    every frame: 0 commands, END in table 3
+[poly 48] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0); faces [normal (0, 0, 0) vertices 1 2 3 0]; attributes [Single_Plane SORT_CEN color 0001]
+    returned 1 (in frame 2)
+    every frame: 0 commands, END in table 3
+[poly 49] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0); faces [normal (0, 0, -1) vertices 1 2 3 0]; attributes [Dual_Plane SORT_CEN color 0001]
+    returned 1 (in frame 2)
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0001 0000 0000 000A FFF5 000A 000A FFF5 000A FFF5 FFF5 0000
+[poly 50] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0); faces [normal (0, 0, 1) vertices 1 2 3 0]; attributes [Dual_Plane SORT_CEN color 0001]
+    returned 1 (in frame 2)
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0001 0000 0000 000A FFF5 000A 000A FFF5 000A FFF5 FFF5 0000
+[poly 51] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0); faces [normal (0, 0, 0) vertices 1 2 3 0]; attributes [Dual_Plane SORT_CEN color 0001]
+    returned 1 (in frame 2)
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0001 0000 0000 000A FFF5 000A 000A FFF5 000A FFF5 FFF5 0000
+[poly 52] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0); faces [normal (0, 0, -1) vertices 2 3 0 1]; attributes [Single_Plane SORT_CEN color 0001]
+    returned 1 (in frame 2)
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0001 0000 0000 000A 000A FFF5 000A FFF5 FFF5 000A FFF5 0000
+[poly 53] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0); faces [normal (0, 0, 1) vertices 2 3 0 1]; attributes [Single_Plane SORT_CEN color 0001]
+    returned 1 (in frame 2)
+    every frame: 0 commands, END in table 3
+[poly 54] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0); faces [normal (0, 0, 0) vertices 2 3 0 1]; attributes [Single_Plane SORT_CEN color 0001]
+    returned 1 (in frame 2)
+    every frame: 0 commands, END in table 3
+[poly 55] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0); faces [normal (0, 0, -1) vertices 2 3 0 1]; attributes [Dual_Plane SORT_CEN color 0001]
+    returned 1 (in frame 2)
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0001 0000 0000 000A 000A FFF5 000A FFF5 FFF5 000A FFF5 0000
+[poly 56] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0); faces [normal (0, 0, 1) vertices 2 3 0 1]; attributes [Dual_Plane SORT_CEN color 0001]
+    returned 1 (in frame 2)
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0001 0000 0000 000A 000A FFF5 000A FFF5 FFF5 000A FFF5 0000
+[poly 57] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0); faces [normal (0, 0, 0) vertices 2 3 0 1]; attributes [Dual_Plane SORT_CEN color 0001]
+    returned 1 (in frame 2)
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0001 0000 0000 000A 000A FFF5 000A FFF5 FFF5 000A FFF5 0000
+[poly 58] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0); faces [normal (0, 0, -1) vertices 3 2 1 0]; attributes [Single_Plane SORT_CEN color 0001]
+    returned 1 (in frame 2)
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0001 0000 0000 FFF5 000A 000A 000A 000A FFF5 FFF5 FFF5 0000
+[poly 59] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0); faces [normal (0, 0, 1) vertices 3 2 1 0]; attributes [Single_Plane SORT_CEN color 0001]
+    returned 1 (in frame 2)
+    every frame: 0 commands, END in table 3
+[poly 60] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0); faces [normal (0, 0, 0) vertices 3 2 1 0]; attributes [Single_Plane SORT_CEN color 0001]
+    returned 1 (in frame 2)
+    every frame: 0 commands, END in table 3
+[poly 61] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0); faces [normal (0, 0, -1) vertices 3 2 1 0]; attributes [Dual_Plane SORT_CEN color 0001]
+    returned 1 (in frame 2)
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0001 0000 0000 FFF5 000A 000A 000A 000A FFF5 FFF5 FFF5 0000
+[poly 62] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0); faces [normal (0, 0, 1) vertices 3 2 1 0]; attributes [Dual_Plane SORT_CEN color 0001]
+    returned 1 (in frame 2)
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0001 0000 0000 FFF5 000A 000A 000A 000A FFF5 FFF5 FFF5 0000
+[poly 63] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0); faces [normal (0, 0, 0) vertices 3 2 1 0]; attributes [Dual_Plane SORT_CEN color 0001]
+    returned 1 (in frame 2)
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0001 0000 0000 FFF5 000A 000A 000A 000A FFF5 FFF5 FFF5 0000
+[poly 64] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0); faces [normal (0, 0, -1) vertices 0 3 2 1]; attributes [Single_Plane SORT_CEN color 0001]
+    returned 1 (in frame 2)
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0001 0000 0000 FFF5 FFF5 FFF5 000A 000A 000A 000A FFF5 0000
+[poly 65] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0); faces [normal (0, 0, 1) vertices 0 3 2 1]; attributes [Single_Plane SORT_CEN color 0001]
+    returned 1 (in frame 2)
+    every frame: 0 commands, END in table 3
+[poly 66] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0); faces [normal (0, 0, 0) vertices 0 3 2 1]; attributes [Single_Plane SORT_CEN color 0001]
+    returned 1 (in frame 2)
+    every frame: 0 commands, END in table 3
+[poly 67] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0); faces [normal (0, 0, -1) vertices 0 3 2 1]; attributes [Dual_Plane SORT_CEN color 0001]
+    returned 1 (in frame 2)
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0001 0000 0000 FFF5 FFF5 FFF5 000A 000A 000A 000A FFF5 0000
+[poly 68] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0); faces [normal (0, 0, 1) vertices 0 3 2 1]; attributes [Dual_Plane SORT_CEN color 0001]
+    returned 1 (in frame 2)
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0001 0000 0000 FFF5 FFF5 FFF5 000A 000A 000A 000A FFF5 0000
+[poly 69] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0); faces [normal (0, 0, 0) vertices 0 3 2 1]; attributes [Dual_Plane SORT_CEN color 0001]
+    returned 1 (in frame 2)
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0001 0000 0000 FFF5 FFF5 FFF5 000A 000A 000A 000A FFF5 0000
+[poly 70] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0); faces [normal (0, 0, -1) vertices 0 1 2 2]; attributes [Single_Plane SORT_CEN color 0001]
+    returned 1 (in frame 2)
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0001 0000 0000 FFF5 FFF5 000A FFF5 000A 000A 000A 000A 0000
+[poly 71] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0); faces [normal (0, 0, 1) vertices 0 1 2 2]; attributes [Single_Plane SORT_CEN color 0001]
+    returned 1 (in frame 2)
+    every frame: 0 commands, END in table 3
+[poly 72] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0); faces [normal (0, 0, 0) vertices 0 1 2 2]; attributes [Single_Plane SORT_CEN color 0001]
+    returned 1 (in frame 2)
+    every frame: 0 commands, END in table 3
+[poly 73] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0); faces [normal (0, 0, -1) vertices 0 1 2 2]; attributes [Dual_Plane SORT_CEN color 0001]
+    returned 1 (in frame 2)
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0001 0000 0000 FFF5 FFF5 000A FFF5 000A 000A 000A 000A 0000
+[poly 74] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0); faces [normal (0, 0, 1) vertices 0 1 2 2]; attributes [Dual_Plane SORT_CEN color 0001]
+    returned 1 (in frame 2)
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0001 0000 0000 FFF5 FFF5 000A FFF5 000A 000A 000A 000A 0000
+[poly 75] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, 0) (20, -20, 0) (20, 20, 0) (-20, 20, 0); faces [normal (0, 0, 0) vertices 0 1 2 2]; attributes [Dual_Plane SORT_CEN color 0001]
+    returned 1 (in frame 2)
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0001 0000 0000 FFF5 FFF5 000A FFF5 000A 000A 000A 000A 0000
+[poly 94] slPushMatrix(); slTranslate(0x00640000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 2 commands, END in table 5
+      0004 0000 0028 0004 0000 0000 0028 FFF6 002D FFF4 002D 000B 0028 000A 0000
+      0004 0000 0028 0001 0000 0000 002D FFF4 0044 FFF4 0044 000B 002D 000B 0000
+[poly 95] slPushMatrix(); slTranslate(0x00640000, 0x00000000, 0x012C0000); slPutPolygonS(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 2 commands, END in table 5
+      0004 0000 0028 0004 0000 0000 0028 FFF6 002D FFF4 002D 000B 0028 000A 0000
+      0004 0000 0028 0001 0000 0000 002D FFF4 0044 FFF4 0044 000B 002D 000B 0000
+[poly 96] slPushMatrix(); slTranslate(0x00640000, 0x00000000, 0x012C0000); slDispPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0001 4000 0210 0050 FFEC 0078 FFEC 0078 0014 0050 0014 0000
+[poly 97] slPushMatrix(); slTranslate(0x00C80000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 2 commands, END in table 5
+      0004 0000 0028 0004 0000 0000 005A FFF6 0066 FFF4 0066 000B 005A 000A 0000
+      0004 0000 0028 0001 0000 0000 0066 FFF4 007D FFF4 007D 000B 0066 000B 0000
+[poly 98] slPushMatrix(); slTranslate(0x00C80000, 0x00000000, 0x012C0000); slPutPolygonS(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 2 commands, END in table 5
+      0004 0000 0028 0004 0000 0000 005A FFF6 0066 FFF4 0066 000B 005A 000A 0000
+      0004 0000 0028 0001 0000 0000 0066 FFF4 007D FFF4 007D 000B 0066 000B 0000
+[poly 99] slPushMatrix(); slTranslate(0x00C80000, 0x00000000, 0x012C0000); slDispPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0001 4000 0210 00B4 FFEC 00DC FFEC 00DC 0014 00B4 0014 0000
+[poly 100] slPushMatrix(); slTranslate(0x00FA0000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 2 commands, END in table 5
+      0004 0000 0028 0004 0000 0000 0073 FFF6 0083 FFF4 0083 000B 0073 000A 0000
+      0004 0000 0028 0001 0000 0000 0083 FFF4 009A FFF4 009A 000B 0083 000B 0000
+[poly 101] slPushMatrix(); slTranslate(0x00FA0000, 0x00000000, 0x012C0000); slPutPolygonS(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 2 commands, END in table 5
+      0004 0000 0028 0004 0000 0000 0073 FFF6 0083 FFF4 0083 000B 0073 000A 0000
+      0004 0000 0028 0001 0000 0000 0083 FFF4 009A FFF4 009A 000B 0083 000B 0000
+[poly 102] slPushMatrix(); slTranslate(0x00FA0000, 0x00000000, 0x012C0000); slDispPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0001 4000 0210 00E6 FFEC 010E FFEC 010E 0014 00E6 0014 0000
+[poly 103] slPushMatrix(); slTranslate(0x01400000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 2 commands, END in table 5
+      0004 0000 0028 0004 0000 0000 0096 FFF6 00AB FFF4 00AB 000B 0096 000A 0000
+      0004 0000 0028 0001 0000 0000 00AB FFF4 00C2 FFF4 00C2 000B 00AB 000B 0000
+[poly 104] slPushMatrix(); slTranslate(0x01400000, 0x00000000, 0x012C0000); slPutPolygonS(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 2 commands, END in table 5
+      0004 0000 0028 0004 0000 0000 0096 FFF6 00AB FFF4 00AB 000B 0096 000A 0000
+      0004 0000 0028 0001 0000 0000 00AB FFF4 00C2 FFF4 00C2 000B 00AB 000B 0000
+[poly 105] slPushMatrix(); slTranslate(0x01400000, 0x00000000, 0x012C0000); slDispPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0001 4000 0210 012C FFEC 0154 FFEC 0154 0014 012C 0014 0000
+[poly 106] slPushMatrix(); slTranslate(0x01900000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 2 commands, END in table 5
+      0004 0000 0028 0004 0000 0000 00BE FFF6 00D9 FFF4 00D9 000B 00BE 000A 0000
+      0004 0000 0028 0001 0000 0000 00D9 FFF4 00EF FFF4 00EF 000B 00D9 000B 0000
+[poly 107] slPushMatrix(); slTranslate(0x01900000, 0x00000000, 0x012C0000); slPutPolygonS(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 2 commands, END in table 5
+      0004 0000 0028 0004 0000 0000 00BE FFF6 00D9 FFF4 00D9 000B 00BE 000A 0000
+      0004 0000 0028 0001 0000 0000 00D9 FFF4 00EF FFF4 00EF 000B 00D9 000B 0000
+[poly 108] slPushMatrix(); slTranslate(0x01900000, 0x00000000, 0x012C0000); slDispPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0001 4000 0210 017C FFEC 01A4 FFEC 01A4 0014 017C 0014 0000
+[poly 109] slPushMatrix(); slTranslate(0x03E80000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 2 commands, END in table 5
+      0034 0000 0028 0004 0000 0000 01E7 0008 01EA 000A 01EA FFF6 01E7 FFF5 0000
+      0024 0000 0028 0001 0000 0000 01E7 0008 01FC 0008 01FC FFF5 01E7 FFF5 0000
+[poly 110] slPushMatrix(); slTranslate(0x03E80000, 0x00000000, 0x012C0000); slPutPolygonS(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 2 commands, END in table 5
+      0034 0000 0028 0004 0000 0000 01E7 0008 01EA 000A 01EA FFF6 01E7 FFF5 0000
+      0024 0000 0028 0001 0000 0000 01E7 0008 01FC 0008 01FC FFF5 01E7 FFF5 0000
+[poly 111] slPushMatrix(); slTranslate(0x03E80000, 0x00000000, 0x012C0000); slDispPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0001 4000 0210 03D4 FFEC 03FC FFEC 03FC 0014 03D4 0014 0000
+[poly 112] slPushMatrix(); slTranslate(0x00000000, 0x00C80000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 2 commands, END in table 5
+      0004 0000 0028 0005 0000 0000 FFF6 005A 000A 005A 000B 0066 FFF4 0066 0000
+      0004 0000 0028 0001 0000 0000 FFF4 0066 000B 0066 000B 007D FFF4 007D 0000
+[poly 113] slPushMatrix(); slTranslate(0x00000000, 0x00C80000, 0x012C0000); slPutPolygonS(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 2 commands, END in table 5
+      0004 0000 0028 0005 0000 0000 FFF6 005A 000A 005A 000B 0066 FFF4 0066 0000
+      0004 0000 0028 0001 0000 0000 FFF4 0066 000B 0066 000B 007D FFF4 007D 0000
+[poly 114] slPushMatrix(); slTranslate(0x00000000, 0x00C80000, 0x012C0000); slDispPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0001 4000 0210 FFEC 00B4 0014 00B4 0014 00DC FFEC 00DC 0000
+[poly 115] slPushMatrix(); slTranslate(0x00000000, 0x01900000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 2 commands, END in table 5
+      0004 0000 0028 0005 0000 0000 FFF6 00BE 000A 00BE 000B 00D9 FFF4 00D9 0000
+      0004 0000 0028 0001 0000 0000 FFF4 00D9 000B 00D9 000B 00EF FFF4 00EF 0000
+[poly 116] slPushMatrix(); slTranslate(0x00000000, 0x01900000, 0x012C0000); slPutPolygonS(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 2 commands, END in table 5
+      0004 0000 0028 0005 0000 0000 FFF6 00BE 000A 00BE 000B 00D9 FFF4 00D9 0000
+      0004 0000 0028 0001 0000 0000 FFF4 00D9 000B 00D9 000B 00EF FFF4 00EF 0000
+[poly 117] slPushMatrix(); slTranslate(0x00000000, 0x01900000, 0x012C0000); slDispPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 1 command, END in table 4
+      0004 0000 0028 0001 4000 0210 FFEC 017C 0014 017C 0014 01A4 FFEC 01A4 0000
+[poly 118] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x001E0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 0 commands, END in table 3
+[poly 119] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x001E0000); slPutPolygonS(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 0 commands, END in table 3
+[poly 120] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x001E0000); slDispPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 0 commands, END in table 3
+[poly 121] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x000A0000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 0 commands, END in table 3
+[poly 122] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x000A0000); slPutPolygonS(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 0 commands, END in table 3
+[poly 123] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x000A0000); slDispPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 0 commands, END in table 3
+[poly 124] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0xFED40000); slPutPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 0 commands, END in table 3
+[poly 125] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0xFED40000); slPutPolygonS(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 0 commands, END in table 3
+[poly 126] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0xFED40000); slDispPolygon(&m1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
+    returned 1 (in frame 2)
+    every frame: 0 commands, END in table 3
+[poly2 0] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slDispPolygon(&m1, 0); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006] [Single_Plane SORT_CEN color 0007] [Single_Plane SORT_CEN color 0008]
+    returned 1 (in frame 2)
+    every frame: 3 commands, END in table 6
+      0004 0000 0028 0001 0000 0000 FFFA FFE2 001B FFEB 0005 FFF8 FFE4 FFEF 0000
+      0004 0000 0028 0001 0000 0000 0005 FFF8 001B FFEB 001B 0010 0005 001D 0000
+      0004 0000 0028 0001 0000 0000 FFE4 FFEF 0005 FFF8 0005 001D FFE4 0014 0000
+[poly2 1] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slDispPolygon(&m1, 1); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006] [Single_Plane SORT_CEN color 0007] [Single_Plane SORT_CEN color 0008]
+    returned 1 (in frame 2)
+    every frame: 3 commands, END in table 6
+      0004 0000 0028 0005 0000 0000 FFFA FFE2 001B FFEB 0005 FFF8 FFE4 FFEF 0000
+      0004 0000 0028 0002 0000 0000 0005 FFF8 001B FFEB 001B 0010 0005 001D 0000
+      0004 0000 0028 0001 0000 0000 FFE4 FFEF 0005 FFF8 0005 001D FFE4 0014 0000
+[poly2 2] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slDispPolygon(&m1, 2); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006] [Single_Plane SORT_CEN color 0007] [Single_Plane SORT_CEN color 0008]
+    returned 1 (in frame 2)
+    every frame: 3 commands, END in table 6
+      0004 0000 0028 0005 0000 0000 FFFA FFE2 001B FFEB 0005 FFF8 FFE4 FFEF 0000
+      0004 0000 0028 0002 0000 0000 0005 FFF8 001B FFEB 001B 0010 0005 001D 0000
+      0004 0000 0028 0001 0000 0000 FFE4 FFEF 0005 FFF8 0005 001D FFE4 0014 0000
+[poly2 3] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slDispPolygon(&m1, 3); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006] [Single_Plane SORT_CEN color 0007] [Single_Plane SORT_CEN color 0008]
+    returned 1 (in frame 2)
+    every frame: 3 commands, END in table 6
+      0004 0000 0028 0005 0000 0000 FFFA FFE2 001B FFEB 0005 FFF8 FFE4 FFEF 0000
+      0004 0000 0028 0002 0000 0000 0005 FFF8 001B FFEB 001B 0010 0005 001D 0000
+      0004 0000 0028 0001 0000 0000 FFE4 FFEF 0005 FFF8 0005 001D FFE4 0014 0000
+[poly2 4] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slDispPolygon(&m1, 5); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006] [Single_Plane SORT_CEN color 0007] [Single_Plane SORT_CEN color 0008]
+    returned 1 (in frame 2)
+    every frame: 3 commands, END in table 6
+      0004 0000 0028 0005 0000 0000 FFFA FFE2 001B FFEB 0005 FFF8 FFE4 FFEF 0000
+      0004 0000 0028 0002 0000 0000 0005 FFF8 001B FFEB 001B 0010 0005 001D 0000
+      0004 0000 0028 0001 0000 0000 FFE4 FFEF 0005 FFF8 0005 001D FFE4 0014 0000
+[poly2 5] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slDispPolygon(&m1, 6); slPopMatrix();
+    m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006] [Single_Plane SORT_CEN color 0007] [Single_Plane SORT_CEN color 0008]
+    returned 1 (in frame 2)
+    every frame: 3 commands, END in table 6
+      0004 0000 0028 0005 0000 0000 FFFA FFE2 001B FFEB 0005 FFF8 FFE4 FFEF 0000
+      0004 0000 0028 0002 0000 0000 0005 FFF8 001B FFEB 001B 0010 0005 001D 0000
+      0004 0000 0028 0001 0000 0000 FFE4 FFEF 0005 FFF8 0005 001D FFE4 0014 0000

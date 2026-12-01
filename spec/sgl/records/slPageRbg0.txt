@@ -1,0 +1,723 @@
+# slPageRbg0, measured on the native emulator (commit 64dd70a (build/emu-msvc of 30-11-2026)) with Sega's SGL (#270): the calls that
+# follow the ones in the function's section, in the same run and in this order, two frames after each line.
+# After "->", the VDP2 registers that differ from the base state (system.md, 224 lines) at that point.
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 0000, PNCR 8000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00020, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 0000, PNCR 8000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00040, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 0000, PNCR 8000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00080, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 0000, PNCR 8000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00100, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 0000, PNCR 8000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00200, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 0000, PNCR 8000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00400, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 0000, PNCR 8000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00800, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 0000, PNCR 8000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E01000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 0000, PNCR 8000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E02000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 0000, PNCR 8000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E04000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 0000, PNCR 8000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E08000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 0000, PNCR 8001
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E10000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 0000, PNCR 8002
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E20000, (void *)0x25F00000, 0x8000) -> RAMCTL 130C, CHCTLB 0000, PNCR 8004
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E40000, (void *)0x25F00000, 0x8000) -> RAMCTL 1330, CHCTLB 0000, PNCR 8008
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E80000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 0000, PNCR 8010
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00010, 0x8000) -> RAMCTL 1303, CHCTLB 0000, PNCR 8000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00020, 0x8000) -> RAMCTL 1303, CHCTLB 0000, PNCR 8000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00040, 0x8000) -> RAMCTL 1303, CHCTLB 0000, PNCR 8000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00080, 0x8000) -> RAMCTL 1303, CHCTLB 0000, PNCR 8000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00100, 0x8000) -> RAMCTL 1303, CHCTLB 0000, PNCR 8000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00200, 0x8000) -> RAMCTL 1303, CHCTLB 0000, PNCR 8020
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00400, 0x8000) -> RAMCTL 1303, CHCTLB 0000, PNCR 8040
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00800, 0x8000) -> RAMCTL 1303, CHCTLB 0000, PNCR 8080
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 0000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00020, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 0000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00040, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 0000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00080, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 0000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00100, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 0000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00200, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 0000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00400, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 0000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00800, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 0000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E01000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 0000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E02000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 0000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E04000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 0000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E08000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 0000, PNCR C001
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E10000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 0000, PNCR C002
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E20000, (void *)0x25F00000, 0xC000) -> RAMCTL 130C, CHCTLB 0000, PNCR C004
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E40000, (void *)0x25F00000, 0xC000) -> RAMCTL 1330, CHCTLB 0000, PNCR C008
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E80000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 0000, PNCR C010
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00010, 0xC000) -> RAMCTL 1303, CHCTLB 0000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00020, 0xC000) -> RAMCTL 1303, CHCTLB 0000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00040, 0xC000) -> RAMCTL 1303, CHCTLB 0000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00080, 0xC000) -> RAMCTL 1303, CHCTLB 0000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00100, 0xC000) -> RAMCTL 1303, CHCTLB 0000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00200, 0xC000) -> RAMCTL 1303, CHCTLB 0000, PNCR C020
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00400, 0xC000) -> RAMCTL 1303, CHCTLB 0000, PNCR C040
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00800, 0xC000) -> RAMCTL 1303, CHCTLB 0000, PNCR C080
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 0000, PNCR 0000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00020, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 0000, PNCR 0000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00040, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 0000, PNCR 0000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00080, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 0000, PNCR 0000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00100, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 0000, PNCR 0000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00200, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 0000, PNCR 0000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00400, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 0000, PNCR 0000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00800, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 0000, PNCR 0000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E01000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 0000, PNCR 0000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E02000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 0000, PNCR 0000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E04000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 0000, PNCR 0000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E08000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 0000, PNCR 0001
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E10000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 0000, PNCR 0002
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E20000, (void *)0x25F00000, 0x0000) -> RAMCTL 130C, CHCTLB 0000, PNCR 0004
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E40000, (void *)0x25F00000, 0x0000) -> RAMCTL 1330, CHCTLB 0000, PNCR 0008
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E80000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 0000, PNCR 0010
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00010, 0x0000) -> RAMCTL 1303, CHCTLB 0000, PNCR 0000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00020, 0x0000) -> RAMCTL 1303, CHCTLB 0000, PNCR 0000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00040, 0x0000) -> RAMCTL 1303, CHCTLB 0000, PNCR 0000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00080, 0x0000) -> RAMCTL 1303, CHCTLB 0000, PNCR 0000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00100, 0x0000) -> RAMCTL 1303, CHCTLB 0000, PNCR 0000
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00200, 0x0000) -> RAMCTL 1303, CHCTLB 0000, PNCR 0020
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00400, 0x0000) -> RAMCTL 1303, CHCTLB 0000, PNCR 0040
+slCharRbg0(0x00, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00800, 0x0000) -> RAMCTL 1303, CHCTLB 0000, PNCR 0080
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 0100, PNCR 8000
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00020, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 0100, PNCR 8001
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00040, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 0100, PNCR 8002
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00080, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 0100, PNCR 8000
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00100, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 0100, PNCR 8000
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00200, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 0100, PNCR 8000
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00400, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 0100, PNCR 8000
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00800, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 0100, PNCR 8000
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E01000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 0100, PNCR 8000
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E02000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 0100, PNCR 8000
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E04000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 0100, PNCR 8000
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E08000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 0100, PNCR 8000
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E10000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 0100, PNCR 8000
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E20000, (void *)0x25F00000, 0x8000) -> RAMCTL 130C, CHCTLB 0100, PNCR 8004
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E40000, (void *)0x25F00000, 0x8000) -> RAMCTL 1330, CHCTLB 0100, PNCR 8008
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E80000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 0100, PNCR 8010
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00010, 0x8000) -> RAMCTL 1303, CHCTLB 0100, PNCR 8000
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00020, 0x8000) -> RAMCTL 1303, CHCTLB 0100, PNCR 8000
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00040, 0x8000) -> RAMCTL 1303, CHCTLB 0100, PNCR 8000
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00080, 0x8000) -> RAMCTL 1303, CHCTLB 0100, PNCR 8000
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00100, 0x8000) -> RAMCTL 1303, CHCTLB 0100, PNCR 8000
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00200, 0x8000) -> RAMCTL 1303, CHCTLB 0100, PNCR 8020
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00400, 0x8000) -> RAMCTL 1303, CHCTLB 0100, PNCR 8040
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00800, 0x8000) -> RAMCTL 1303, CHCTLB 0100, PNCR 8080
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 0100
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00020, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 0100, PNCR C001
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00040, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 0100, PNCR C002
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00080, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 0100
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00100, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 0100
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00200, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 0100
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00400, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 0100
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00800, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 0100
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E01000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 0100
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E02000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 0100
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E04000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 0100
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E08000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 0100
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E10000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 0100
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E20000, (void *)0x25F00000, 0xC000) -> RAMCTL 130C, CHCTLB 0100, PNCR C004
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E40000, (void *)0x25F00000, 0xC000) -> RAMCTL 1330, CHCTLB 0100, PNCR C008
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E80000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 0100, PNCR C010
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00010, 0xC000) -> RAMCTL 1303, CHCTLB 0100
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00020, 0xC000) -> RAMCTL 1303, CHCTLB 0100
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00040, 0xC000) -> RAMCTL 1303, CHCTLB 0100
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00080, 0xC000) -> RAMCTL 1303, CHCTLB 0100
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00100, 0xC000) -> RAMCTL 1303, CHCTLB 0100
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00200, 0xC000) -> RAMCTL 1303, CHCTLB 0100, PNCR C020
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00400, 0xC000) -> RAMCTL 1303, CHCTLB 0100, PNCR C040
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00800, 0xC000) -> RAMCTL 1303, CHCTLB 0100, PNCR C080
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 0100, PNCR 0000
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00020, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 0100, PNCR 0001
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00040, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 0100, PNCR 0002
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00080, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 0100, PNCR 0000
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00100, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 0100, PNCR 0000
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00200, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 0100, PNCR 0000
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00400, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 0100, PNCR 0000
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00800, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 0100, PNCR 0000
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E01000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 0100, PNCR 0000
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E02000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 0100, PNCR 0000
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E04000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 0100, PNCR 0000
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E08000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 0100, PNCR 0000
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E10000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 0100, PNCR 0000
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E20000, (void *)0x25F00000, 0x0000) -> RAMCTL 130C, CHCTLB 0100, PNCR 0004
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E40000, (void *)0x25F00000, 0x0000) -> RAMCTL 1330, CHCTLB 0100, PNCR 0008
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E80000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 0100, PNCR 0010
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00010, 0x0000) -> RAMCTL 1303, CHCTLB 0100, PNCR 0000
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00020, 0x0000) -> RAMCTL 1303, CHCTLB 0100, PNCR 0000
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00040, 0x0000) -> RAMCTL 1303, CHCTLB 0100, PNCR 0000
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00080, 0x0000) -> RAMCTL 1303, CHCTLB 0100, PNCR 0000
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00100, 0x0000) -> RAMCTL 1303, CHCTLB 0100, PNCR 0000
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00200, 0x0000) -> RAMCTL 1303, CHCTLB 0100, PNCR 0020
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00400, 0x0000) -> RAMCTL 1303, CHCTLB 0100, PNCR 0040
+slCharRbg0(0x00, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00800, 0x0000) -> RAMCTL 1303, CHCTLB 0100, PNCR 0080
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, PNCR 8000
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00020, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, PNCR 8000
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00040, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, PNCR 8000
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00080, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, PNCR 8000
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00100, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, PNCR 8000
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00200, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, PNCR 8000
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00400, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, PNCR 8000
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00800, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, PNCR 8000
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E01000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, PNCR 8000
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E02000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, PNCR 8000
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E04000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, PNCR 8000
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E08000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, PNCR 8001
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E10000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, PNCR 8002
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E20000, (void *)0x25F00000, 0x8000) -> RAMCTL 130C, PNCR 8004
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E40000, (void *)0x25F00000, 0x8000) -> RAMCTL 1330, PNCR 8008
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E80000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, PNCR 8010
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00010, 0x8000) -> RAMCTL 1303, PNCR 8000
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00020, 0x8000) -> RAMCTL 1303, PNCR 8000
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00040, 0x8000) -> RAMCTL 1303, PNCR 8000
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00080, 0x8000) -> RAMCTL 1303, PNCR 8000
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00100, 0x8000) -> RAMCTL 1303, PNCR 8000
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00200, 0x8000) -> RAMCTL 1303, PNCR 8020
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00400, 0x8000) -> RAMCTL 1303, PNCR 8040
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00800, 0x8000) -> RAMCTL 1303, PNCR 8080
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00020, (void *)0x25F00000, 0xC000) -> RAMCTL 1303
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00040, (void *)0x25F00000, 0xC000) -> RAMCTL 1303
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00080, (void *)0x25F00000, 0xC000) -> RAMCTL 1303
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00100, (void *)0x25F00000, 0xC000) -> RAMCTL 1303
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00200, (void *)0x25F00000, 0xC000) -> RAMCTL 1303
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00400, (void *)0x25F00000, 0xC000) -> RAMCTL 1303
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00800, (void *)0x25F00000, 0xC000) -> RAMCTL 1303
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E01000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E02000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E04000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E08000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, PNCR C001
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E10000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, PNCR C002
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E20000, (void *)0x25F00000, 0xC000) -> RAMCTL 130C, PNCR C004
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E40000, (void *)0x25F00000, 0xC000) -> RAMCTL 1330, PNCR C008
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E80000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, PNCR C010
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00010, 0xC000) -> RAMCTL 1303
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00020, 0xC000) -> RAMCTL 1303
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00040, 0xC000) -> RAMCTL 1303
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00080, 0xC000) -> RAMCTL 1303
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00100, 0xC000) -> RAMCTL 1303
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00200, 0xC000) -> RAMCTL 1303, PNCR C020
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00400, 0xC000) -> RAMCTL 1303, PNCR C040
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00800, 0xC000) -> RAMCTL 1303, PNCR C080
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, PNCR 0000
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00020, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, PNCR 0000
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00040, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, PNCR 0000
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00080, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, PNCR 0000
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00100, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, PNCR 0000
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00200, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, PNCR 0000
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00400, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, PNCR 0000
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00800, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, PNCR 0000
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E01000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, PNCR 0000
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E02000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, PNCR 0000
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E04000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, PNCR 0000
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E08000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, PNCR 0001
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E10000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, PNCR 0002
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E20000, (void *)0x25F00000, 0x0000) -> RAMCTL 130C, PNCR 0004
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E40000, (void *)0x25F00000, 0x0000) -> RAMCTL 1330, PNCR 0008
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E80000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, PNCR 0010
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00010, 0x0000) -> RAMCTL 1303, PNCR 0000
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00020, 0x0000) -> RAMCTL 1303, PNCR 0000
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00040, 0x0000) -> RAMCTL 1303, PNCR 0000
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00080, 0x0000) -> RAMCTL 1303, PNCR 0000
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00100, 0x0000) -> RAMCTL 1303, PNCR 0000
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00200, 0x0000) -> RAMCTL 1303, PNCR 0020
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00400, 0x0000) -> RAMCTL 1303, PNCR 0040
+slCharRbg0(0x10, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00800, 0x0000) -> RAMCTL 1303, PNCR 0080
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 1100, PNCR 8000
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00020, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 1100, PNCR 8001
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00040, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 1100, PNCR 8002
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00080, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 1100, PNCR 8000
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00100, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 1100, PNCR 8000
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00200, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 1100, PNCR 8000
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00400, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 1100, PNCR 8000
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00800, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 1100, PNCR 8000
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E01000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 1100, PNCR 8000
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E02000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 1100, PNCR 8000
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E04000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 1100, PNCR 8000
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E08000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 1100, PNCR 8000
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E10000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 1100, PNCR 8000
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E20000, (void *)0x25F00000, 0x8000) -> RAMCTL 130C, CHCTLB 1100, PNCR 8004
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E40000, (void *)0x25F00000, 0x8000) -> RAMCTL 1330, CHCTLB 1100, PNCR 8008
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E80000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 1100, PNCR 8010
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00010, 0x8000) -> RAMCTL 1303, CHCTLB 1100, PNCR 8000
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00020, 0x8000) -> RAMCTL 1303, CHCTLB 1100, PNCR 8000
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00040, 0x8000) -> RAMCTL 1303, CHCTLB 1100, PNCR 8000
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00080, 0x8000) -> RAMCTL 1303, CHCTLB 1100, PNCR 8000
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00100, 0x8000) -> RAMCTL 1303, CHCTLB 1100, PNCR 8000
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00200, 0x8000) -> RAMCTL 1303, CHCTLB 1100, PNCR 8020
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00400, 0x8000) -> RAMCTL 1303, CHCTLB 1100, PNCR 8040
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00800, 0x8000) -> RAMCTL 1303, CHCTLB 1100, PNCR 8080
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 1100
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00020, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 1100, PNCR C001
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00040, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 1100, PNCR C002
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00080, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 1100
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00100, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 1100
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00200, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 1100
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00400, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 1100
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00800, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 1100
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E01000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 1100
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E02000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 1100
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E04000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 1100
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E08000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 1100
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E10000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 1100
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E20000, (void *)0x25F00000, 0xC000) -> RAMCTL 130C, CHCTLB 1100, PNCR C004
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E40000, (void *)0x25F00000, 0xC000) -> RAMCTL 1330, CHCTLB 1100, PNCR C008
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E80000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 1100, PNCR C010
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00010, 0xC000) -> RAMCTL 1303, CHCTLB 1100
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00020, 0xC000) -> RAMCTL 1303, CHCTLB 1100
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00040, 0xC000) -> RAMCTL 1303, CHCTLB 1100
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00080, 0xC000) -> RAMCTL 1303, CHCTLB 1100
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00100, 0xC000) -> RAMCTL 1303, CHCTLB 1100
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00200, 0xC000) -> RAMCTL 1303, CHCTLB 1100, PNCR C020
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00400, 0xC000) -> RAMCTL 1303, CHCTLB 1100, PNCR C040
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00800, 0xC000) -> RAMCTL 1303, CHCTLB 1100, PNCR C080
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 1100, PNCR 0000
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00020, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 1100, PNCR 0001
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00040, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 1100, PNCR 0002
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00080, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 1100, PNCR 0000
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00100, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 1100, PNCR 0000
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00200, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 1100, PNCR 0000
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00400, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 1100, PNCR 0000
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00800, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 1100, PNCR 0000
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E01000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 1100, PNCR 0000
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E02000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 1100, PNCR 0000
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E04000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 1100, PNCR 0000
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E08000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 1100, PNCR 0000
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E10000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 1100, PNCR 0000
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E20000, (void *)0x25F00000, 0x0000) -> RAMCTL 130C, CHCTLB 1100, PNCR 0004
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E40000, (void *)0x25F00000, 0x0000) -> RAMCTL 1330, CHCTLB 1100, PNCR 0008
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E80000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 1100, PNCR 0010
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00010, 0x0000) -> RAMCTL 1303, CHCTLB 1100, PNCR 0000
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00020, 0x0000) -> RAMCTL 1303, CHCTLB 1100, PNCR 0000
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00040, 0x0000) -> RAMCTL 1303, CHCTLB 1100, PNCR 0000
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00080, 0x0000) -> RAMCTL 1303, CHCTLB 1100, PNCR 0000
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00100, 0x0000) -> RAMCTL 1303, CHCTLB 1100, PNCR 0000
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00200, 0x0000) -> RAMCTL 1303, CHCTLB 1100, PNCR 0020
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00400, 0x0000) -> RAMCTL 1303, CHCTLB 1100, PNCR 0040
+slCharRbg0(0x10, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00800, 0x0000) -> RAMCTL 1303, CHCTLB 1100, PNCR 0080
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 2000, PNCR 8000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00020, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 2000, PNCR 8000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00040, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 2000, PNCR 8000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00080, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 2000, PNCR 8000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00100, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 2000, PNCR 8000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00200, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 2000, PNCR 8000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00400, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 2000, PNCR 8000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00800, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 2000, PNCR 8000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E01000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 2000, PNCR 8000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E02000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 2000, PNCR 8000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E04000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 2000, PNCR 8000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E08000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 2000, PNCR 8001
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E10000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 2000, PNCR 8002
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E20000, (void *)0x25F00000, 0x8000) -> RAMCTL 130C, CHCTLB 2000, PNCR 8004
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E40000, (void *)0x25F00000, 0x8000) -> RAMCTL 1330, CHCTLB 2000, PNCR 8008
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E80000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 2000, PNCR 8010
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00010, 0x8000) -> RAMCTL 1303, CHCTLB 2000, PNCR 8000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00020, 0x8000) -> RAMCTL 1303, CHCTLB 2000, PNCR 8000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00040, 0x8000) -> RAMCTL 1303, CHCTLB 2000, PNCR 8000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00080, 0x8000) -> RAMCTL 1303, CHCTLB 2000, PNCR 8000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00100, 0x8000) -> RAMCTL 1303, CHCTLB 2000, PNCR 8000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00200, 0x8000) -> RAMCTL 1303, CHCTLB 2000, PNCR 8020
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00400, 0x8000) -> RAMCTL 1303, CHCTLB 2000, PNCR 8040
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00800, 0x8000) -> RAMCTL 1303, CHCTLB 2000, PNCR 8080
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 2000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00020, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 2000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00040, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 2000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00080, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 2000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00100, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 2000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00200, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 2000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00400, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 2000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00800, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 2000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E01000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 2000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E02000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 2000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E04000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 2000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E08000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 2000, PNCR C001
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E10000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 2000, PNCR C002
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E20000, (void *)0x25F00000, 0xC000) -> RAMCTL 130C, CHCTLB 2000, PNCR C004
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E40000, (void *)0x25F00000, 0xC000) -> RAMCTL 1330, CHCTLB 2000, PNCR C008
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E80000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 2000, PNCR C010
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00010, 0xC000) -> RAMCTL 1303, CHCTLB 2000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00020, 0xC000) -> RAMCTL 1303, CHCTLB 2000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00040, 0xC000) -> RAMCTL 1303, CHCTLB 2000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00080, 0xC000) -> RAMCTL 1303, CHCTLB 2000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00100, 0xC000) -> RAMCTL 1303, CHCTLB 2000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00200, 0xC000) -> RAMCTL 1303, CHCTLB 2000, PNCR C020
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00400, 0xC000) -> RAMCTL 1303, CHCTLB 2000, PNCR C040
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00800, 0xC000) -> RAMCTL 1303, CHCTLB 2000, PNCR C080
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 2000, PNCR 0000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00020, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 2000, PNCR 0000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00040, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 2000, PNCR 0000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00080, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 2000, PNCR 0000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00100, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 2000, PNCR 0000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00200, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 2000, PNCR 0000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00400, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 2000, PNCR 0000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00800, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 2000, PNCR 0000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E01000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 2000, PNCR 0000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E02000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 2000, PNCR 0000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E04000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 2000, PNCR 0000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E08000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 2000, PNCR 0001
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E10000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 2000, PNCR 0002
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E20000, (void *)0x25F00000, 0x0000) -> RAMCTL 130C, CHCTLB 2000, PNCR 0004
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E40000, (void *)0x25F00000, 0x0000) -> RAMCTL 1330, CHCTLB 2000, PNCR 0008
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E80000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 2000, PNCR 0010
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00010, 0x0000) -> RAMCTL 1303, CHCTLB 2000, PNCR 0000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00020, 0x0000) -> RAMCTL 1303, CHCTLB 2000, PNCR 0000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00040, 0x0000) -> RAMCTL 1303, CHCTLB 2000, PNCR 0000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00080, 0x0000) -> RAMCTL 1303, CHCTLB 2000, PNCR 0000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00100, 0x0000) -> RAMCTL 1303, CHCTLB 2000, PNCR 0000
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00200, 0x0000) -> RAMCTL 1303, CHCTLB 2000, PNCR 0020
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00400, 0x0000) -> RAMCTL 1303, CHCTLB 2000, PNCR 0040
+slCharRbg0(0x20, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00800, 0x0000) -> RAMCTL 1303, CHCTLB 2000, PNCR 0080
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 2100, PNCR 8000
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00020, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 2100, PNCR 8001
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00040, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 2100, PNCR 8002
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00080, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 2100, PNCR 8000
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00100, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 2100, PNCR 8000
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00200, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 2100, PNCR 8000
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00400, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 2100, PNCR 8000
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00800, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 2100, PNCR 8000
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E01000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 2100, PNCR 8000
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E02000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 2100, PNCR 8000
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E04000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 2100, PNCR 8000
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E08000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 2100, PNCR 8000
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E10000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 2100, PNCR 8000
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E20000, (void *)0x25F00000, 0x8000) -> RAMCTL 130C, CHCTLB 2100, PNCR 8004
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E40000, (void *)0x25F00000, 0x8000) -> RAMCTL 1330, CHCTLB 2100, PNCR 8008
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E80000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 2100, PNCR 8010
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00010, 0x8000) -> RAMCTL 1303, CHCTLB 2100, PNCR 8000
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00020, 0x8000) -> RAMCTL 1303, CHCTLB 2100, PNCR 8000
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00040, 0x8000) -> RAMCTL 1303, CHCTLB 2100, PNCR 8000
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00080, 0x8000) -> RAMCTL 1303, CHCTLB 2100, PNCR 8000
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00100, 0x8000) -> RAMCTL 1303, CHCTLB 2100, PNCR 8000
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00200, 0x8000) -> RAMCTL 1303, CHCTLB 2100, PNCR 8020
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00400, 0x8000) -> RAMCTL 1303, CHCTLB 2100, PNCR 8040
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00800, 0x8000) -> RAMCTL 1303, CHCTLB 2100, PNCR 8080
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 2100
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00020, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 2100, PNCR C001
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00040, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 2100, PNCR C002
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00080, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 2100
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00100, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 2100
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00200, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 2100
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00400, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 2100
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00800, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 2100
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E01000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 2100
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E02000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 2100
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E04000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 2100
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E08000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 2100
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E10000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 2100
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E20000, (void *)0x25F00000, 0xC000) -> RAMCTL 130C, CHCTLB 2100, PNCR C004
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E40000, (void *)0x25F00000, 0xC000) -> RAMCTL 1330, CHCTLB 2100, PNCR C008
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E80000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 2100, PNCR C010
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00010, 0xC000) -> RAMCTL 1303, CHCTLB 2100
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00020, 0xC000) -> RAMCTL 1303, CHCTLB 2100
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00040, 0xC000) -> RAMCTL 1303, CHCTLB 2100
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00080, 0xC000) -> RAMCTL 1303, CHCTLB 2100
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00100, 0xC000) -> RAMCTL 1303, CHCTLB 2100
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00200, 0xC000) -> RAMCTL 1303, CHCTLB 2100, PNCR C020
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00400, 0xC000) -> RAMCTL 1303, CHCTLB 2100, PNCR C040
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00800, 0xC000) -> RAMCTL 1303, CHCTLB 2100, PNCR C080
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 2100, PNCR 0000
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00020, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 2100, PNCR 0001
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00040, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 2100, PNCR 0002
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00080, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 2100, PNCR 0000
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00100, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 2100, PNCR 0000
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00200, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 2100, PNCR 0000
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00400, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 2100, PNCR 0000
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00800, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 2100, PNCR 0000
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E01000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 2100, PNCR 0000
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E02000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 2100, PNCR 0000
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E04000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 2100, PNCR 0000
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E08000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 2100, PNCR 0000
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E10000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 2100, PNCR 0000
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E20000, (void *)0x25F00000, 0x0000) -> RAMCTL 130C, CHCTLB 2100, PNCR 0004
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E40000, (void *)0x25F00000, 0x0000) -> RAMCTL 1330, CHCTLB 2100, PNCR 0008
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E80000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 2100, PNCR 0010
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00010, 0x0000) -> RAMCTL 1303, CHCTLB 2100, PNCR 0000
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00020, 0x0000) -> RAMCTL 1303, CHCTLB 2100, PNCR 0000
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00040, 0x0000) -> RAMCTL 1303, CHCTLB 2100, PNCR 0000
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00080, 0x0000) -> RAMCTL 1303, CHCTLB 2100, PNCR 0000
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00100, 0x0000) -> RAMCTL 1303, CHCTLB 2100, PNCR 0000
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00200, 0x0000) -> RAMCTL 1303, CHCTLB 2100, PNCR 0020
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00400, 0x0000) -> RAMCTL 1303, CHCTLB 2100, PNCR 0040
+slCharRbg0(0x20, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00800, 0x0000) -> RAMCTL 1303, CHCTLB 2100, PNCR 0080
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 3000, PNCR 8000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00020, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 3000, PNCR 8000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00040, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 3000, PNCR 8000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00080, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 3000, PNCR 8000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00100, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 3000, PNCR 8000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00200, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 3000, PNCR 8000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00400, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 3000, PNCR 8000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00800, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 3000, PNCR 8000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E01000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 3000, PNCR 8000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E02000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 3000, PNCR 8000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E04000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 3000, PNCR 8000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E08000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 3000, PNCR 8001
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E10000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 3000, PNCR 8002
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E20000, (void *)0x25F00000, 0x8000) -> RAMCTL 130C, CHCTLB 3000, PNCR 8004
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E40000, (void *)0x25F00000, 0x8000) -> RAMCTL 1330, CHCTLB 3000, PNCR 8008
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E80000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 3000, PNCR 8010
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00010, 0x8000) -> RAMCTL 1303, CHCTLB 3000, PNCR 8000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00020, 0x8000) -> RAMCTL 1303, CHCTLB 3000, PNCR 8000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00040, 0x8000) -> RAMCTL 1303, CHCTLB 3000, PNCR 8000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00080, 0x8000) -> RAMCTL 1303, CHCTLB 3000, PNCR 8000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00100, 0x8000) -> RAMCTL 1303, CHCTLB 3000, PNCR 8000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00200, 0x8000) -> RAMCTL 1303, CHCTLB 3000, PNCR 8020
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00400, 0x8000) -> RAMCTL 1303, CHCTLB 3000, PNCR 8040
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00800, 0x8000) -> RAMCTL 1303, CHCTLB 3000, PNCR 8080
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 3000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00020, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 3000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00040, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 3000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00080, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 3000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00100, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 3000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00200, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 3000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00400, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 3000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00800, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 3000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E01000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 3000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E02000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 3000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E04000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 3000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E08000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 3000, PNCR C001
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E10000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 3000, PNCR C002
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E20000, (void *)0x25F00000, 0xC000) -> RAMCTL 130C, CHCTLB 3000, PNCR C004
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E40000, (void *)0x25F00000, 0xC000) -> RAMCTL 1330, CHCTLB 3000, PNCR C008
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E80000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 3000, PNCR C010
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00010, 0xC000) -> RAMCTL 1303, CHCTLB 3000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00020, 0xC000) -> RAMCTL 1303, CHCTLB 3000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00040, 0xC000) -> RAMCTL 1303, CHCTLB 3000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00080, 0xC000) -> RAMCTL 1303, CHCTLB 3000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00100, 0xC000) -> RAMCTL 1303, CHCTLB 3000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00200, 0xC000) -> RAMCTL 1303, CHCTLB 3000, PNCR C020
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00400, 0xC000) -> RAMCTL 1303, CHCTLB 3000, PNCR C040
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00800, 0xC000) -> RAMCTL 1303, CHCTLB 3000, PNCR C080
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 3000, PNCR 0000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00020, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 3000, PNCR 0000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00040, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 3000, PNCR 0000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00080, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 3000, PNCR 0000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00100, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 3000, PNCR 0000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00200, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 3000, PNCR 0000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00400, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 3000, PNCR 0000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00800, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 3000, PNCR 0000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E01000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 3000, PNCR 0000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E02000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 3000, PNCR 0000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E04000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 3000, PNCR 0000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E08000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 3000, PNCR 0001
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E10000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 3000, PNCR 0002
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E20000, (void *)0x25F00000, 0x0000) -> RAMCTL 130C, CHCTLB 3000, PNCR 0004
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E40000, (void *)0x25F00000, 0x0000) -> RAMCTL 1330, CHCTLB 3000, PNCR 0008
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E80000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 3000, PNCR 0010
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00010, 0x0000) -> RAMCTL 1303, CHCTLB 3000, PNCR 0000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00020, 0x0000) -> RAMCTL 1303, CHCTLB 3000, PNCR 0000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00040, 0x0000) -> RAMCTL 1303, CHCTLB 3000, PNCR 0000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00080, 0x0000) -> RAMCTL 1303, CHCTLB 3000, PNCR 0000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00100, 0x0000) -> RAMCTL 1303, CHCTLB 3000, PNCR 0000
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00200, 0x0000) -> RAMCTL 1303, CHCTLB 3000, PNCR 0020
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00400, 0x0000) -> RAMCTL 1303, CHCTLB 3000, PNCR 0040
+slCharRbg0(0x30, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00800, 0x0000) -> RAMCTL 1303, CHCTLB 3000, PNCR 0080
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 3100, PNCR 8000
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00020, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 3100, PNCR 8001
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00040, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 3100, PNCR 8002
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00080, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 3100, PNCR 8000
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00100, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 3100, PNCR 8000
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00200, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 3100, PNCR 8000
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00400, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 3100, PNCR 8000
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00800, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 3100, PNCR 8000
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E01000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 3100, PNCR 8000
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E02000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 3100, PNCR 8000
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E04000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 3100, PNCR 8000
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E08000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 3100, PNCR 8000
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E10000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 3100, PNCR 8000
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E20000, (void *)0x25F00000, 0x8000) -> RAMCTL 130C, CHCTLB 3100, PNCR 8004
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E40000, (void *)0x25F00000, 0x8000) -> RAMCTL 1330, CHCTLB 3100, PNCR 8008
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E80000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 3100, PNCR 8010
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00010, 0x8000) -> RAMCTL 1303, CHCTLB 3100, PNCR 8000
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00020, 0x8000) -> RAMCTL 1303, CHCTLB 3100, PNCR 8000
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00040, 0x8000) -> RAMCTL 1303, CHCTLB 3100, PNCR 8000
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00080, 0x8000) -> RAMCTL 1303, CHCTLB 3100, PNCR 8000
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00100, 0x8000) -> RAMCTL 1303, CHCTLB 3100, PNCR 8000
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00200, 0x8000) -> RAMCTL 1303, CHCTLB 3100, PNCR 8020
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00400, 0x8000) -> RAMCTL 1303, CHCTLB 3100, PNCR 8040
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00800, 0x8000) -> RAMCTL 1303, CHCTLB 3100, PNCR 8080
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 3100
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00020, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 3100, PNCR C001
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00040, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 3100, PNCR C002
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00080, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 3100
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00100, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 3100
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00200, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 3100
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00400, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 3100
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00800, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 3100
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E01000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 3100
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E02000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 3100
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E04000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 3100
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E08000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 3100
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E10000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 3100
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E20000, (void *)0x25F00000, 0xC000) -> RAMCTL 130C, CHCTLB 3100, PNCR C004
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E40000, (void *)0x25F00000, 0xC000) -> RAMCTL 1330, CHCTLB 3100, PNCR C008
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E80000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 3100, PNCR C010
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00010, 0xC000) -> RAMCTL 1303, CHCTLB 3100
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00020, 0xC000) -> RAMCTL 1303, CHCTLB 3100
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00040, 0xC000) -> RAMCTL 1303, CHCTLB 3100
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00080, 0xC000) -> RAMCTL 1303, CHCTLB 3100
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00100, 0xC000) -> RAMCTL 1303, CHCTLB 3100
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00200, 0xC000) -> RAMCTL 1303, CHCTLB 3100, PNCR C020
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00400, 0xC000) -> RAMCTL 1303, CHCTLB 3100, PNCR C040
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00800, 0xC000) -> RAMCTL 1303, CHCTLB 3100, PNCR C080
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 3100, PNCR 0000
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00020, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 3100, PNCR 0001
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00040, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 3100, PNCR 0002
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00080, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 3100, PNCR 0000
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00100, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 3100, PNCR 0000
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00200, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 3100, PNCR 0000
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00400, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 3100, PNCR 0000
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00800, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 3100, PNCR 0000
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E01000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 3100, PNCR 0000
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E02000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 3100, PNCR 0000
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E04000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 3100, PNCR 0000
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E08000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 3100, PNCR 0000
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E10000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 3100, PNCR 0000
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E20000, (void *)0x25F00000, 0x0000) -> RAMCTL 130C, CHCTLB 3100, PNCR 0004
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E40000, (void *)0x25F00000, 0x0000) -> RAMCTL 1330, CHCTLB 3100, PNCR 0008
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E80000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 3100, PNCR 0010
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00010, 0x0000) -> RAMCTL 1303, CHCTLB 3100, PNCR 0000
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00020, 0x0000) -> RAMCTL 1303, CHCTLB 3100, PNCR 0000
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00040, 0x0000) -> RAMCTL 1303, CHCTLB 3100, PNCR 0000
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00080, 0x0000) -> RAMCTL 1303, CHCTLB 3100, PNCR 0000
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00100, 0x0000) -> RAMCTL 1303, CHCTLB 3100, PNCR 0000
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00200, 0x0000) -> RAMCTL 1303, CHCTLB 3100, PNCR 0020
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00400, 0x0000) -> RAMCTL 1303, CHCTLB 3100, PNCR 0040
+slCharRbg0(0x30, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00800, 0x0000) -> RAMCTL 1303, CHCTLB 3100, PNCR 0080
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 4000, PNCR 8000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00020, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 4000, PNCR 8000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00040, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 4000, PNCR 8000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00080, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 4000, PNCR 8000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00100, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 4000, PNCR 8000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00200, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 4000, PNCR 8000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00400, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 4000, PNCR 8000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00800, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 4000, PNCR 8000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E01000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 4000, PNCR 8000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E02000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 4000, PNCR 8000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E04000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 4000, PNCR 8000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E08000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 4000, PNCR 8001
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E10000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 4000, PNCR 8002
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E20000, (void *)0x25F00000, 0x8000) -> RAMCTL 130C, CHCTLB 4000, PNCR 8004
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E40000, (void *)0x25F00000, 0x8000) -> RAMCTL 1330, CHCTLB 4000, PNCR 8008
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E80000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 4000, PNCR 8010
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00010, 0x8000) -> RAMCTL 1303, CHCTLB 4000, PNCR 8000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00020, 0x8000) -> RAMCTL 1303, CHCTLB 4000, PNCR 8000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00040, 0x8000) -> RAMCTL 1303, CHCTLB 4000, PNCR 8000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00080, 0x8000) -> RAMCTL 1303, CHCTLB 4000, PNCR 8000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00100, 0x8000) -> RAMCTL 1303, CHCTLB 4000, PNCR 8000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00200, 0x8000) -> RAMCTL 1303, CHCTLB 4000, PNCR 8020
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00400, 0x8000) -> RAMCTL 1303, CHCTLB 4000, PNCR 8040
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00800, 0x8000) -> RAMCTL 1303, CHCTLB 4000, PNCR 8080
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 4000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00020, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 4000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00040, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 4000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00080, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 4000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00100, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 4000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00200, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 4000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00400, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 4000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00800, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 4000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E01000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 4000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E02000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 4000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E04000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 4000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E08000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 4000, PNCR C001
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E10000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 4000, PNCR C002
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E20000, (void *)0x25F00000, 0xC000) -> RAMCTL 130C, CHCTLB 4000, PNCR C004
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E40000, (void *)0x25F00000, 0xC000) -> RAMCTL 1330, CHCTLB 4000, PNCR C008
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E80000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 4000, PNCR C010
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00010, 0xC000) -> RAMCTL 1303, CHCTLB 4000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00020, 0xC000) -> RAMCTL 1303, CHCTLB 4000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00040, 0xC000) -> RAMCTL 1303, CHCTLB 4000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00080, 0xC000) -> RAMCTL 1303, CHCTLB 4000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00100, 0xC000) -> RAMCTL 1303, CHCTLB 4000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00200, 0xC000) -> RAMCTL 1303, CHCTLB 4000, PNCR C020
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00400, 0xC000) -> RAMCTL 1303, CHCTLB 4000, PNCR C040
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00800, 0xC000) -> RAMCTL 1303, CHCTLB 4000, PNCR C080
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 4000, PNCR 0000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00020, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 4000, PNCR 0000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00040, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 4000, PNCR 0000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00080, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 4000, PNCR 0000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00100, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 4000, PNCR 0000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00200, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 4000, PNCR 0000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00400, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 4000, PNCR 0000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00800, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 4000, PNCR 0000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E01000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 4000, PNCR 0000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E02000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 4000, PNCR 0000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E04000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 4000, PNCR 0000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E08000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 4000, PNCR 0001
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E10000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 4000, PNCR 0002
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E20000, (void *)0x25F00000, 0x0000) -> RAMCTL 130C, CHCTLB 4000, PNCR 0004
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E40000, (void *)0x25F00000, 0x0000) -> RAMCTL 1330, CHCTLB 4000, PNCR 0008
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E80000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 4000, PNCR 0010
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00010, 0x0000) -> RAMCTL 1303, CHCTLB 4000, PNCR 0000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00020, 0x0000) -> RAMCTL 1303, CHCTLB 4000, PNCR 0000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00040, 0x0000) -> RAMCTL 1303, CHCTLB 4000, PNCR 0000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00080, 0x0000) -> RAMCTL 1303, CHCTLB 4000, PNCR 0000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00100, 0x0000) -> RAMCTL 1303, CHCTLB 4000, PNCR 0000
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00200, 0x0000) -> RAMCTL 1303, CHCTLB 4000, PNCR 0020
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00400, 0x0000) -> RAMCTL 1303, CHCTLB 4000, PNCR 0040
+slCharRbg0(0x40, 0); slPageRbg0((void *)0x25E00000, (void *)0x25F00800, 0x0000) -> RAMCTL 1303, CHCTLB 4000, PNCR 0080
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 4100, PNCR 8000
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00020, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 4100, PNCR 8001
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00040, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 4100, PNCR 8002
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00080, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 4100, PNCR 8000
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00100, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 4100, PNCR 8000
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00200, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 4100, PNCR 8000
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00400, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 4100, PNCR 8000
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00800, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 4100, PNCR 8000
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E01000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 4100, PNCR 8000
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E02000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 4100, PNCR 8000
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E04000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 4100, PNCR 8000
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E08000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 4100, PNCR 8000
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E10000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 4100, PNCR 8000
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E20000, (void *)0x25F00000, 0x8000) -> RAMCTL 130C, CHCTLB 4100, PNCR 8004
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E40000, (void *)0x25F00000, 0x8000) -> RAMCTL 1330, CHCTLB 4100, PNCR 8008
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E80000, (void *)0x25F00000, 0x8000) -> RAMCTL 1303, CHCTLB 4100, PNCR 8010
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00010, 0x8000) -> RAMCTL 1303, CHCTLB 4100, PNCR 8000
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00020, 0x8000) -> RAMCTL 1303, CHCTLB 4100, PNCR 8000
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00040, 0x8000) -> RAMCTL 1303, CHCTLB 4100, PNCR 8000
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00080, 0x8000) -> RAMCTL 1303, CHCTLB 4100, PNCR 8000
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00100, 0x8000) -> RAMCTL 1303, CHCTLB 4100, PNCR 8000
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00200, 0x8000) -> RAMCTL 1303, CHCTLB 4100, PNCR 8020
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00400, 0x8000) -> RAMCTL 1303, CHCTLB 4100, PNCR 8040
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00800, 0x8000) -> RAMCTL 1303, CHCTLB 4100, PNCR 8080
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 4100
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00020, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 4100, PNCR C001
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00040, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 4100, PNCR C002
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00080, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 4100
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00100, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 4100
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00200, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 4100
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00400, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 4100
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00800, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 4100
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E01000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 4100
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E02000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 4100
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E04000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 4100
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E08000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 4100
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E10000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 4100
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E20000, (void *)0x25F00000, 0xC000) -> RAMCTL 130C, CHCTLB 4100, PNCR C004
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E40000, (void *)0x25F00000, 0xC000) -> RAMCTL 1330, CHCTLB 4100, PNCR C008
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E80000, (void *)0x25F00000, 0xC000) -> RAMCTL 1303, CHCTLB 4100, PNCR C010
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00010, 0xC000) -> RAMCTL 1303, CHCTLB 4100
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00020, 0xC000) -> RAMCTL 1303, CHCTLB 4100
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00040, 0xC000) -> RAMCTL 1303, CHCTLB 4100
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00080, 0xC000) -> RAMCTL 1303, CHCTLB 4100
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00100, 0xC000) -> RAMCTL 1303, CHCTLB 4100
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00200, 0xC000) -> RAMCTL 1303, CHCTLB 4100, PNCR C020
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00400, 0xC000) -> RAMCTL 1303, CHCTLB 4100, PNCR C040
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00800, 0xC000) -> RAMCTL 1303, CHCTLB 4100, PNCR C080
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 4100, PNCR 0000
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00020, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 4100, PNCR 0001
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00040, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 4100, PNCR 0002
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00080, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 4100, PNCR 0000
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00100, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 4100, PNCR 0000
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00200, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 4100, PNCR 0000
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00400, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 4100, PNCR 0000
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00800, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 4100, PNCR 0000
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E01000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 4100, PNCR 0000
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E02000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 4100, PNCR 0000
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E04000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 4100, PNCR 0000
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E08000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 4100, PNCR 0000
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E10000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 4100, PNCR 0000
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E20000, (void *)0x25F00000, 0x0000) -> RAMCTL 130C, CHCTLB 4100, PNCR 0004
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E40000, (void *)0x25F00000, 0x0000) -> RAMCTL 1330, CHCTLB 4100, PNCR 0008
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E80000, (void *)0x25F00000, 0x0000) -> RAMCTL 1303, CHCTLB 4100, PNCR 0010
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00010, 0x0000) -> RAMCTL 1303, CHCTLB 4100, PNCR 0000
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00020, 0x0000) -> RAMCTL 1303, CHCTLB 4100, PNCR 0000
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00040, 0x0000) -> RAMCTL 1303, CHCTLB 4100, PNCR 0000
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00080, 0x0000) -> RAMCTL 1303, CHCTLB 4100, PNCR 0000
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00100, 0x0000) -> RAMCTL 1303, CHCTLB 4100, PNCR 0000
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00200, 0x0000) -> RAMCTL 1303, CHCTLB 4100, PNCR 0020
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00400, 0x0000) -> RAMCTL 1303, CHCTLB 4100, PNCR 0040
+slCharRbg0(0x40, 1); slPageRbg0((void *)0x25E00000, (void *)0x25F00800, 0x0000) -> RAMCTL 1303, CHCTLB 4100, PNCR 0080

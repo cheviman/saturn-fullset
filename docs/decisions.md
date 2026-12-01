@@ -4623,7 +4623,14 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     tests. Nothing found stops the merge, and what was found is in its own issues.
   - **Not measured:** macOS; the console, which #46, #49 and #50 wait for (its discs' commands are in `sdk/README.md`
     or their sessions' notes); #50's audio and video measurements on Linux (no ffmpeg there); #26 over the cable.
-    `spec/` takes nothing from this round: #270's and #271's branch (99608bf) waits for the clean room's review.
+    `spec/` takes nothing from the joined run: see the next point.
+  - **The spec side's #270 and #271 (99608bf) came in after it**, once Sebas had given the clean room's review of
+    `spec/` (30-11-2026). The branch changes only `spec/`: scroll.md, sprite.md, polygon.md, its README and the
+    records. `py spec/check.py` and libsgl's three generators (`--check`) pass on Windows. On Linux, on the same code,
+    `sgl_registers.py` gives the same with the old `spec/` and with the new one: 17 functions ok, 26 that don't link,
+    no difference. It doesn't replay #270's records yet: for 13 of the 14 functions it goes from "sequences cut" to
+    "no record of registers alone", because it doesn't read their new form. So #270 stays open for the implementation
+    side.
 
 ## Hardware on the bench
 
