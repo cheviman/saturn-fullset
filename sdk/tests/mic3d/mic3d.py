@@ -34,9 +34,9 @@
 #               the program's own Gouraud table is as it put it.
 #               --mode-case (#111) checks a mode disc: the near disc's scene, or with --mode-ortho the
 #               orthographic one's, in its display mode, everything worked out from the mode's figures
-#               (projection.py display_mode): besides what a near disc checks, the clear polygon's corners, each
-#               line of the frame's regions on its own in double-density interlace, and the colours through
-#               colour RAM where the frame buffer has 8 bits a dot.
+#               (projection.py display_mode): besides what a near disc checks, each line of the frame's regions on
+#               its own in double-density interlace, and the colours through colour RAM where the frame buffer has
+#               8 bits a dot. Every disc that draws has its clear polygon's corners checked (#381).
 # Version:      0.11.0
 # Created:      21-11-2026
 # Modified:     30-11-2026
@@ -106,8 +106,6 @@ MODE_PAL, MODE_HRESO, MODE_VRESO, MODE_LSMD = 0, 1, 2, 3
 # VDP1 User's Manual (ST-013-R3), CMDCTRL's JP bits: 6, skip call: the clear polygon isn't drawn and the sorted
 # list is called all the same.
 CTRL_JP_SKIP_CALL = 0x6000
-# The clear polygon at 352x224, whatever the TV (#381): the row libmic3d always had there, not the manual's.
-CLEAR_KNOWN_SCREEN, CLEAR_KNOWN_ROW, CLEAR_KNOWN_ISSUE = (352, 224), 182, "#381"
 # The emulators don't draw a shape with an edge longer than this, across or down (#146, emu/src/vdp1/vdp1.cpp
 # _iterateLine): its region in the frame is checked apart, and one it leaves out is known.
 DRAWN_EDGE_MAX, DRAWN_EDGE_ISSUE = 999, "#146"
@@ -261,7 +259,7 @@ def memory_checks(s, proj):
 		# render_end: the clear polygon calls the sorted list (jump call), its link the first face. Where the erase
 		# reaches every row it isn't drawn (skip call, #111).
 		out.append(_chk("VDP1 table %d (clear polygon) CMDCTRL" % t, _field(t, "CTRL"),
-			(projection.CTRL_JP_CALL if clear_row(mode) < mode["height"] else CTRL_JP_SKIP_CALL) | COMM_POLYGON,
+			(projection.CTRL_JP_CALL if mode["erased"] < mode["height"] else CTRL_JP_SKIP_CALL) | COMM_POLYGON,
 			CTRL_COMM_JP_MASK))
 		out.append(_chk("VDP1 table %d (clear polygon) CMDLINK" % t, _field(t, "LINK"),
 			proj["subr_link"] * LINK_UNIT_TABLES))
@@ -286,18 +284,10 @@ def memory_checks(s, proj):
 	return out
 
 
-def clear_row(mode):
-	"""The clear polygon's first row: the first the VDP1's erase isn't sure to reach, but for the one screen where
-	libmic3d keeps another (#381)."""
-	if (mode["width"], mode["height"]) == CLEAR_KNOWN_SCREEN:
-		return CLEAR_KNOWN_ROW
-	return mode["erased"]
-
-
 def check_clear(vram, mode):
-	"""The clear polygon's corners (#111): the whole width, from its first row to the screen's bottom, with the
-	origin at the centre. Returns FAIL lines, and prints where libmic3d's row is known not to be the manual's."""
-	row = clear_row(mode)
+	"""The clear polygon's corners (#111, #381): the whole width, from the first row the VDP1's erase isn't sure to
+	reach to the screen's bottom, with the origin at the centre. Returns FAIL lines."""
+	row = mode["erased"]
 	name = "VDP1 table %d (clear polygon) corners" % projection.TABLE_SUBR
 	if row >= mode["height"]:
 		print("ok   %s: not drawn, the erase reaches every row" % name)
@@ -310,9 +300,6 @@ def check_clear(vram, mode):
 	if got != want:
 		return ["FAIL %s: got %s, expected %s (from row %d)" % (name, got, want, row)]
 	print("ok   %s: from row %d of %d" % (name, row, mode["height"]))
-	if row != mode["erased"]:
-		print("known %s: the manual's erase is sure of rows 0 to %d, the polygon starts at %d (%s)" % (name,
-			mode["erased"] - 1, row, CLEAR_KNOWN_ISSUE))
 	return []
 
 
@@ -1335,7 +1322,7 @@ def main(argv):
 	if time_fail:
 		print(time_fail)
 		fail_lines.append(time_fail)
-	for line in ((check_clear(dump["vdp1-vram"], mode) if args.mode_case is not None else [])
+	for line in (check_clear(dump["vdp1-vram"], mode)
 			+ check_order(dump["vdp1-vram"], proj) + check_vertices(dump["vdp1-vram"], proj,
 				VERTEX_TOLERANCE if args.mode_case is None else MODE_VERTEX_TOLERANCE)
 			+ light_checks(dump["vdp1-vram"], s, proj)
