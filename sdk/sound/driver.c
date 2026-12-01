@@ -7,7 +7,7 @@
  *                  and plays a song's key ons and offs on the SCSP's timer A (#107).
  *    Version:      0.6.0
  *    Created:      23-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     01-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -423,7 +423,10 @@ feed_open(uint16_t slot, const volatile uint16_t *entry)
 }
 
 /* Key on the slots of a feed: one KYONEX starts every slot with its KYONB set (ST-077-R2 p. 35), so a stereo feed's
- * two sides start at the same sample and stay together. Refused when a slot has no part of a feed, or plays it. */
+ * two sides start at the same sample and stay together. Refused when a slot has no part of a feed, or plays it.
+ * //? feed_service reads CA from the next pass on, and when the console's CA leaves what the slot played before isn't
+ * known: a block number from that play would clear blocks of this one (#403). The native's key on puts it at 0 at
+ * once. */
 static __attribute__((noinline)) bool
 feed_start(uint16_t first, const volatile uint16_t *entry)
 {

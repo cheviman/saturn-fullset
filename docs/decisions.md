@@ -4408,10 +4408,20 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     with the same registers, but for the samples' address (the driver grew 2,180 bytes), and its key ons and offs
     come up to 4 samples earlier against the first, of a 256-sample tick. The control, 99fb11aa's driver with a
     short wait before its loop, moves 9 of the 160 by up to 3 samples either way. That is the loop's place against
-    the samples, and it explains part of this: here 110 move, 80 of them by 1. `slot_key_on`,
-    `stream_fill_step` and `song_key_off_voices` are the same instructions. //? What moves the 80 wasn't traced; the
-    song's code is inlined in `start()`, which changed. The mailbox's version stays 4: with a 5, satasset refused
-    the test's driver, and the new commands change nothing that a song uses.
+    the samples, and it explains part of this. `slot_key_on`, `stream_fill_step` and `song_key_off_voices` are the
+    same instructions. The mailbox's version stays 4: with a 5, satasset refused the test's driver, and the new
+    commands change nothing that a song uses.
+  - **The 80 notes that looked a sample early aren't** (01-12-2026, the joined round). The comparison counts from the
+    first note, whose timer tick the driver answers 8 samples in and the base's 7. So against it 110 of the 160 key ons
+    and offs move, 80 of them by 1. Against the shift most of them have, 80 stay, 50 come 1 sample later, 2 come 1
+    earlier, 21 come 2 and 7 come 3, with no drift (-106 at the first group and -107 at the last). All five drivers in
+    the test play the same 160 in the same order. The disc, the SDK's tree and the emulator (b6a2778e's) were the
+    same, with only `driver.c` changed: 93b2dc19's, the new one, and 93b2dc19's with one change each.
+    - The `feed_mask` test alone in the polling loop moves 15, and a short wait before the loop 10, both from -3 to 3.
+      So when the loop looks at the timer moves a few notes by itself.
+    - `slot_key_on` split in two functions, as the new driver has it, gives 93b2dc19's driver byte for byte.
+    - //? Why it's those 50 and 30 in the new driver wasn't traced. The song's code is inlined in `start()`, which
+      changed.
   - Not done: the console, Linux and macOS; more than one sound at a time; and a compressed format other than QOA. #17
     stays open.
   - **Video is its own issue, #400** (01-12-2026, Sebas). #17's title asked for STM and Cinepak, but #50 rules them
