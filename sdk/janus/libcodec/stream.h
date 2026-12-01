@@ -48,7 +48,7 @@ extern "C" {
 // (fopen's reads, fs_load(), cdfs) are done by this code (cd_block_read_hook_set()): it stops the sound's read,
 // reads CODEC_STREAM_READ_SECTORS at a time, also one for each command, keeps the sound going meanwhile, and goes back
 // to read ahead for it when less than CODEC_STREAM_SECTORS_LOW are left. Such a read may take as long as it wants,
-// but not what the program does between two of them: fs_load()'s unpacking has the feed's time and no more (#17).
+// but not what the program does between two of them: fs_load()'s unpacking has the feed's time and no more (#394).
 // What doesn't go through those calls must leave the drive alone while a sound plays: the CD's audio
 // (cd_block_cdda_play()) and the cd_block_cmd_* calls that move the pickup, connect the drive or use filter or
 // partition CODEC_STREAM_PARTITION. If one does, or if cd_block_init() is called (the first fopen() of a program
