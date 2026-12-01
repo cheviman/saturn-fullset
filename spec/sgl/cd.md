@@ -16,31 +16,70 @@ Each section: what the call changes that a program or the hardware sees, and the
 
 `int32_t CDC_CdInit(int32_t, int32_t, int32_t, int32_t)`
 
-//? Not measured: the probe has no disc files, CD audio, movie or sound driver yet. SaturnRingLib's samples that call it run on the native with Sega's library (the judge's reference), which is the measurement still to take.
+Initializes the CD system: it sends the CD block's command 04H with the four arguments as they are. CR1 is 0400H with the first argument in its low byte, CR2 is the second, CR3 is 0, and CR4 has the third in its high byte and the fourth in its low one. (0, 0, 5, 15), SaturnRingLib's arguments, give 0400 0000 0000 050F. It returns 0 once the command has been answered. With the first argument at 1, the software reset, the call also waits for the reset. It took 116365 cycles instead of about 10400, and it wrote FFBE and then 0BE1 to HIRQ, not the usual FFFE. After it the drive was still in STANDBY, as before.
+
+**How the CDC calls here send a command.** Before each command, HIRQ is written with FFFE, which clears only CMOK. Then come CR1 to CR4, CR4 last, and the call waits for the answer. HIRQMASK isn't written. A position, in a CdcPos or in either end of a CdcPly, takes 24 bits: CR1's low byte (CR3's for the end of a play) and then the next register:
+
+| ptype | the 24 bits |
+|---|---|
+| CDC_PTYPE_DFL, CDC_PTYPE_END | 0 |
+| CDC_PTYPE_FAD | 800000H plus the frame address, or plus the number of sectors for the end of a play |
+| CDC_PTYPE_TNO | the track times 256, plus the index |
+| CDC_PTYPE_NOCHG | FFFFFFH |
+
+Measured (#251): native emulator, commit 99fb11aa, Sega's CDC (in LIBCD.A) linked, on a disc with two CD-DA tracks of the probe's own: [`records/cdc.txt`](records/cdc.txt) has 27 calls of the five functions, each with its arguments, what it returned, the commands and HIRQ writes the native traced between marks on both sides of it, and the status some frames later. The same steps without the calls send no command. The table and the five functions' rules, written again from this text, give the commands of the 27 calls, and they don't when a frame address has no 800000H, when pmode is cut to its low 4 bits, when NOCHG is 0, or when CdInit's last two arguments are swapped.
+
+//? Not measured: what each argument changes in the CD block (the native's CD block doesn't emulate all of it), the first argument's other values, and the third and fourth ones with a read that fails. Nothing on the console.
 
 ## `CDC_CdPlay`
 
 `int32_t CDC_CdPlay(CdcPly *)`
 
-//? Not measured: the probe has no disc files, CD audio, movie or sound driver yet. SaturnRingLib's samples that call it run on the native with Sega's library (the judge's reference), which is the measurement still to take.
+Starts playing from one position to another: it sends the CD block's command 10H. CR1 is 1000H plus the start position's high byte, CR2 its low word, CR3 the play mode (pmode) in its high byte with the end position's high byte in its low one, and CR4 the end position's low word (`CDC_CdInit` has the positions). pmode goes as it is, all 8 bits (0, 1, 15, 127 and 128). So track 2 index 1 to track 3 index 1 is 1000 0201 0000 0301, and 60 sectors from 352, repeated as mode 15 does, are 1080 0160 0F80 003C.
+
+It returns 0 once the command has been answered, and -5 when the CD block rejects it. A start by frame address with an end by track was rejected, after it was sent as usual. A track that isn't on the disc (9) returned 0. The play starts after the call returned: 60 frames later the status was PLAY.
+
+The status in the record shows what each play did on the native. It plays the part given and pauses at its end (PAUSE). With mode 1 the part was played again, flgrep had 1 after it and then it paused. With mode 15 it repeated without end, and flgrep went up to 4 in the time measured. With both positions at NOCHG it went on from where it was.
+
+Measured (#251): 14 plays of [`records/cdc.txt`](records/cdc.txt), in CDC_CdInit's record.
+
+//? Not measured: what the CD block does with pmode's bit 7 (not moving the pickup) and with the other modes, the moment the sound starts, and playing data sectors through the CD block's filters. Nothing on the console.
 
 ## `CDC_CdSeek`
 
 `int32_t CDC_CdSeek(CdcPos *)`
 
-//? Not measured: the probe has no disc files, CD audio, movie or sound driver yet. SaturnRingLib's samples that call it run on the native with Sega's library (the judge's reference), which is the measurement still to take.
+Moves the pickup to a position: it sends the CD block's command 11H. CR1 is 1100H plus the position's high byte, CR2 its low word, and CR3 and CR4 are 0 (`CDC_CdInit` has the positions). It returns 0 once the command has been answered. On the native:
+
+- With a track and index, or a frame address, the drive is paused there: track 2 index 1 gave 342 (its start), and 600 gave 600.
+- With CDC_PTYPE_DFL or CDC_PTYPE_END, 1100 0000 0000 0000, the drive stops: STANDBY, with the report's fields at FF and fad at 16777215. SaturnRingLib stops the music this way.
+- With CDC_PTYPE_NOCHG, 11FF FFFF 0000 0000, it stayed paused where it was.
+
+Measured (#251): 6 seeks of [`records/cdc.txt`](records/cdc.txt), in CDC_CdInit's record.
+
+//? Not measured: CDC_PTYPE_NOCHG while it plays (a pause), and a frame address past the disc's end: 75000 left the drive paused at the end of the disc, 942, where it already was. Nothing on the console.
 
 ## `CDC_GetCurStat`
 
 `int32_t CDC_GetCurStat(CdcStat *)`
 
-//? Not measured: the probe has no disc files, CD audio, movie or sound driver yet. SaturnRingLib's samples that call it run on the native with Sega's library (the judge's reference), which is the measurement still to take.
+Reads the drive's state: it sends the CD block's command 00H, with CR1 to CR4 at 0, and writes the answer into the CdcStat: status (one of CDC_ST_PAUSE, _PLAY, _STANDBY and the others in interface.json) and the report's flgrep, ctladr, tno, idx and fad. It returns 0. Playing track 3, for instance, gave status 3 (PLAY), flgrep 0, ctladr 1 (01H: an audio track), tno 3, idx 1 and fad 716. Paused on the data track gave status 1, flgrep 80H, ctladr 41H, tno 1 and idx 1. With no position (STANDBY), flgrep, ctladr, tno and idx are FF and fad is 16777215 (FFFFFFH).
+
+Measured (#251): a status after each step of [`records/cdc.txt`](records/cdc.txt), in CDC_CdInit's record, with the structure filled with 5A before each one, and one call with its command in the record.
+
+//? Not measured: the tray open, no disc, and the bits a periodic answer adds (CDC_ST_PERI). Nothing on the console.
 
 ## `CDC_TgetToc`
 
 `int32_t CDC_TgetToc(uint32_t *)`
 
-//? Not measured: the probe has no disc files, CD audio, movie or sound driver yet. SaturnRingLib's samples that call it run on the native with Sega's library (the judge's reference), which is the measurement still to take.
+Reads the disc's table of contents into 102 longwords: it sends the CD block's command 02H, reads the 102 longwords, and ends the transfer with command 06H. It writes FFFE (CMOK) and FFFD (DRDY) to HIRQ before each of the two commands, and returns 0. It writes nothing past the 102 longwords.
+
+Entry n (0 for track 1) has the track's control and address byte in its high byte and the frame address where its index 1 starts in the other three: with the probe's disc, 41000096 (data, 150), 01000156 (audio, 342) and 01000282 (audio, 642). The tracks that aren't on the disc are FFFFFFFF. Entry 99 is the first track's (41010000: its control and address byte, and its number), entry 100 is the last track's (01030000), and entry 101 is the lead-out's (010003AE: 942).
+
+Measured (#251): one call with a buffer of 104 longwords at 5A5A5A5A, in [`records/cdc.txt`](records/cdc.txt), in CDC_CdInit's record (its first four longwords and the last six).
+
+//? Not measured: entries 4 to 97 one by one (only 0 to 3 and 98 on are in the record), and another disc. Nothing on the console.
 
 ## `GFS_ByteToSct`
 
