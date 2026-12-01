@@ -37,13 +37,16 @@ static const crc_t _crc_table[] = {
     0xE6, 0xE1, 0xE8, 0xEF, 0xFA, 0xFD, 0xF4, 0xF3
 };
 
+/* The CRC goes on from crc over the next len bytes: crc_calculate()'s loop, with its start given, so a long buffer can
+ * be taken in pieces with something done between them (fs_load(), #394, Sebastian Toyos, 01-12-2026). The CRC is 8
+ * bits with no final XOR (^ 0x00 below), so the value between two pieces is the whole state. */
 crc_t
-crc_calculate(const uint8_t *buffer, size_t len)
+crc_update(crc_t crc, const uint8_t *buffer, size_t len)
 {
     uint32_t tbl_idx;
 
     crc_t crc_value;
-    crc_value = 0x00;
+    crc_value = crc;
 
     while (len--) {
         tbl_idx = ((crc_value >> 0) ^ *buffer) & 0xFF;
@@ -52,8 +55,11 @@ crc_calculate(const uint8_t *buffer, size_t len)
         buffer++;
     }
 
-    crc_t crc;
-    crc = (crc_value & 0xFF) ^ 0x00;
+    return crc_value & 0xFF;
+}
 
-    return crc;
+crc_t
+crc_calculate(const uint8_t *buffer, size_t len)
+{
+    return crc_update(0x00, buffer, len) ^ 0x00;
 }

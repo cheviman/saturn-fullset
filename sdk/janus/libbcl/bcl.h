@@ -78,6 +78,25 @@ extern int32_t bcl_lz4_decompress(const void *in, void *out, uint32_t in_size,
 extern int32_t bcl_lzsa2_decompress(const void *in, void *out, uint32_t in_size,
     uint32_t out_size);
 
+/// @brief What bcl_lzsa2_decompress_service() calls as it unpacks.
+typedef void (*bcl_service_t)(void);
+
+/// @brief bcl_lzsa2_decompress(), which also calls service every step bytes
+/// of output or so, so the program can do something else that can't wait
+/// meanwhile, such as keep a sound that plays from the disc going (fs_load(),
+/// #394). The calls come before an LZSA2 token once the output is step bytes
+/// or more past the last one, so they can be a token's output apart: a match
+/// is up to 65,535 bytes. The bytes it writes and what it returns are
+/// bcl_lzsa2_decompress()'s.
+///
+/// @param service Not NULL.
+/// @param step    Not 0.
+///
+/// @returns As bcl_lzsa2_decompress(), and -1 for a NULL service or a step of
+///          0.
+extern int32_t bcl_lzsa2_decompress_service(const void *in, void *out,
+    uint32_t in_size, uint32_t out_size, bcl_service_t service, uint32_t step);
+
 /// @}
 
 #ifdef __cplusplus

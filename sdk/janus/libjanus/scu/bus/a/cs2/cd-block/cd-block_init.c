@@ -22,6 +22,12 @@
 /* What takes the reads' place, or NULL (cd-block.h, #17). */
 static cd_block_read_hook_t _read_hook = NULL;
 
+/* What cd_block_service() calls, or NULL (cd-block.h, #394). */
+static cd_block_service_hook_t _service_hook = NULL;
+
+/* Whether cd_block_init() has run to its end since the program started (cd-block.h, #394). */
+static bool _initialized = false;
+
 static int _status_flags_get(uint8_t *flags);
 static int _hirq_flag_wait(uint16_t flag);
 static int _cd_block_auth(void);
@@ -55,7 +61,15 @@ cd_block_init(void)
     while ((MEMORY_READ(16, CD_BLOCK(HIRQ)) & ESEL) == 0) {
     }
 
+    _initialized = true;
+
     return 0;
+}
+
+bool
+cd_block_initialized(void)
+{
+    return _initialized;
 }
 
 int
@@ -276,6 +290,26 @@ void
 cd_block_read_hook_set(cd_block_read_hook_t hook)
 {
     _read_hook = hook;
+}
+
+void
+cd_block_service_hook_set(cd_block_service_hook_t hook)
+{
+    _service_hook = hook;
+}
+
+bool
+cd_block_service_wanted(void)
+{
+    return (_service_hook != NULL);
+}
+
+void
+cd_block_service(void)
+{
+    if (_service_hook != NULL) {
+        _service_hook();
+    }
 }
 
 int

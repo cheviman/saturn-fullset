@@ -47,12 +47,15 @@ extern "C" {
 // Other reads. While a sound plays, cd_block_sector_read(), cd_block_sectors_read() and all that goes through them
 // (fopen's reads, fs_load(), cdfs) are done by this code (cd_block_read_hook_set()): it stops the sound's read,
 // reads CODEC_STREAM_READ_SECTORS at a time, also one for each command, keeps the sound going meanwhile, and goes back
-// to read ahead for it when less than CODEC_STREAM_SECTORS_LOW are left. Such a read may take as long as it wants,
-// but not what the program does between two of them: fs_load()'s unpacking has the feed's time and no more (#394).
+// to read ahead for it when less than CODEC_STREAM_SECTORS_LOW are left. Such a read may take as long as it wants.
+// What the program does between two of them has the feed's time and no more, unless it calls cd_block_service()
+// every so often, which calls codec_stream_update() while a sound plays (cd_block_service_hook_set()): fs_load()'s
+// CRC and unpacking do, so a file of any size loads with no silence (#394).
 // What doesn't go through those calls must leave the drive alone while a sound plays: the CD's audio
 // (cd_block_cdda_play()) and the cd_block_cmd_* calls that move the pickup, connect the drive or use filter or
-// partition CODEC_STREAM_PARTITION. If one does, or if cd_block_init() is called (the first fopen() of a program
-// does), the stream finds out and reads what it lost again, and a silence is heard only if that takes too long.
+// partition CODEC_STREAM_PARTITION. If one does, or if cd_block_init() is called, the stream finds out and reads what
+// it lost again, and a silence is heard only if that takes too long. fopen() calls cd_block_init() only when nothing
+// has (cd_block_initialized()), so after codec_stream_file_open() it never does (#394).
 //
 // Cost at 26.8 MHz, for 44.1 kHz stereo, measured on the native (docs/decisions.md, #17): 30% of the master when it
 // decodes. When the slave does (config's workers), 10% of the master: 6% to copy the samples to sound RAM, and 4% to

@@ -25,8 +25,17 @@ __BEGIN_DECLS
  *
  * @param standby Controls the time before the CD stops moving while idle
  *                (default timer is 0x1000).
+ *
+ * It resets the CD block: every partition is emptied, and the filters and the drive's connection are as at power on.
  */
 extern int cd_block_init(void);
+
+/**
+ * Whether cd_block_init() has returned 0 since the program started. open() (fopen()) calls cd_block_init() only when
+ * it hasn't, so a program that set the CD block up, or keeps sectors in it, doesn't lose them to its first open()
+ * (#394, Sebastian Toyos, 01-12-2026), and one that never calls cd_block_init() still reads files.
+ */
+extern bool cd_block_initialized(void);
 
 /**
  * Return if the cd block is busy for commands (HIRQ & CMOK) == false
@@ -91,6 +100,22 @@ extern int cd_block_sectors_read(fad_t fad, void *output_buffer, uint32_t length
 typedef int (*cd_block_read_hook_t)(fad_t fad, void *output_buffer, uint32_t length);
 
 extern void cd_block_read_hook_set(cd_block_read_hook_t hook);
+
+/**
+ * What a program does for a long time with what it read, such as fs_load()'s check and unpacking of a packed file,
+ * may leave what reads the disc all the time without its turn for longer than it can wait: a sound that plays from
+ * the disc runs out after the time of its feed, 464 ms by default (codec/stream.h). Such work calls
+ * cd_block_service() every so often, and that calls the hook that reader set, which takes its turn and returns
+ * (#394, Sebastian Toyos, 01-12-2026). With no hook (NULL, as at the program's start) it does nothing.
+ *
+ * cd_block_service_wanted() says whether a hook is set, so the work can go its faster way when none is.
+ * Not from an interrupt handler, nor from the read hook: the hook is the reader's own code.
+ */
+typedef void (*cd_block_service_hook_t)(void);
+
+extern void cd_block_service_hook_set(cd_block_service_hook_t hook);
+extern bool cd_block_service_wanted(void);
+extern void cd_block_service(void);
 
 /**
  * The CD's audio (#108): Sebastian Toyos, 23-11-2026.

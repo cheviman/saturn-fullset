@@ -2,9 +2,9 @@
  *    Name:         fs_load.h
  *    Description:  fs_load(): one call that reads a file the build packed (saturn_add_disc's COMPRESSED) from the
  *                  disc and unpacks it to memory (#34). The file's header and its format: fs_pack.h.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      29-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     01-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The file is found with cdfs_path_find() and read whole with cd_block_sectors_read(), the calls a program reads
@@ -18,6 +18,10 @@
  *
  *    Into VRAM an LZ decoder is 3.8 to 6 times slower than into high work RAM, because it reads back what it wrote
  *    (docs/decisions.md, #34): a file meant for VRAM is better loaded to work RAM and copied.
+ *
+ *    While a sound plays from the disc (codec/stream.h), the read keeps it going, and so do the CRC and the
+ *    unpacking: they call cd_block_service() every few kilobytes (#394), so a file of any size loads with no silence.
+ *    With nothing playing they go as fast as before. The bytes and the statuses are the same either way.
  */
 
 #ifndef _FS_LOAD_H_

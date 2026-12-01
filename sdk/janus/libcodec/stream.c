@@ -835,6 +835,8 @@ codec_stream_play(const codec_stream_file_t *file, const codec_stream_play_t *pl
 	_sequence_begin(_frame_offset(&file->info, 0));
 
 	cd_block_read_hook_set(_read);
+	// What the program does for long with what it read, such as fs_load()'s unpacking, gives the sound its turn (#394).
+	cd_block_service_hook_set(codec_stream_update);
 	_state = CODEC_STREAM_STARTING;
 	_drive_service();
 	return CODEC_STREAM_OK;
@@ -859,6 +861,7 @@ codec_stream_stop(void)
 	// What is left there would be 64 of the CD block's 200 sectors that the program's reads can't use.
 	_partition_drop();
 	cd_block_read_hook_set(NULL);
+	cd_block_service_hook_set(NULL);
 	_state = CODEC_STREAM_STOPPED;
 }
 
