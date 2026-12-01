@@ -22,6 +22,12 @@
 /* What takes the reads' place, or NULL (cd-block.h, #17). */
 static cd_block_read_hook_t _read_hook = NULL;
 
+/* What cd_block_service() calls, or NULL (cd-block.h, #394). */
+static cd_block_service_hook_t _service_hook = NULL;
+
+/* Whether cd_block_init() has run to its end since the program started (cd-block.h, #394). */
+static bool _initialized = false;
+
 static int _status_flags_get(uint8_t *flags);
 static int _hirq_flag_wait(uint16_t flag);
 static int _cd_block_auth(void);
@@ -55,7 +61,15 @@ cd_block_init(void)
     while ((MEMORY_READ(16, CD_BLOCK(HIRQ)) & ESEL) == 0) {
     }
 
+    _initialized = true;
+
     return 0;
+}
+
+bool
+cd_block_initialized(void)
+{
+    return _initialized;
 }
 
 int
@@ -278,6 +292,26 @@ cd_block_read_hook_set(cd_block_read_hook_t hook)
     _read_hook = hook;
 }
 
+void
+cd_block_service_hook_set(cd_block_service_hook_t hook)
+{
+    _service_hook = hook;
+}
+
+bool
+cd_block_service_wanted(void)
+{
+    return (_service_hook != NULL);
+}
+
+void
+cd_block_service(void)
+{
+    if (_service_hook != NULL) {
+        _service_hook();
+    }
+}
+
 int
 cd_block_sector_read(fad_t fad, void *output_buffer)
 {
@@ -352,19 +386,15 @@ cd_block_sectors_read(fad_t fad, void *output_buffer, uint32_t length)
 
     while (bytes_missing > 0) {
         /* Wait until there's data ready */
-        uint32_t sectors_ready;
-
-        do {
-            sectors_ready = cd_block_cmd_sector_number_get(0);
-        } while (sectors_ready == 0);
-
-        uint32_t bytes_to_read;
-
-        if ((sectors_ready * CDFS_SECTOR_SIZE) > bytes_missing) {
-            bytes_to_read = bytes_missing;
-        } else {
-            bytes_to_read = sectors_ready * CDFS_SECTOR_SIZE;
+        while (cd_block_cmd_sector_number_get(0) == 0) {
         }
+
+        /* One sector for each Get Then Delete Sector Data (0x63), however many are ready (#392, Sebastian Toyos,
+         * 01-12-2026). A SAROO answers the command with its first sector and loads the next ones from an interrupt
+         * while the SH-2 reads them, so an SH-2 that gets ahead reads old bytes with no error (docs/research.md;
+         * the race itself wasn't measured): codec/stream.h's reads take one sector each for the same reason. The
+         * whole file ready at once used to go in one command. */
+        const uint32_t bytes_to_read = (bytes_missing < CDFS_SECTOR_SIZE) ? bytes_missing : CDFS_SECTOR_SIZE;
 
         /* Setup a transfer from CD buffer to buffer, then delete data
          * from CD buffer */

@@ -2,9 +2,9 @@
  *    Name:         stream.c
  *    Description:  Streamed sound (#17): see stream.h. The drive's reads, the window in work RAM, the decoding and
  *                  the feed, from one call a turn of the program's loop; and the other reads while it plays.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     01-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The file's sectors in the order they are played make a sequence: the file's from its first to its last, then,
@@ -722,6 +722,15 @@ _read(fad_t fad, void *output_buffer, uint32_t length)
 
 // ---------- The calls ----------
 
+// scsp_sound_init() takes the feed's sound RAM back (scsp_sound_init_hook_set(), #409): what plays stops while the
+// driver still runs, and codec_stream_play() answers CODEC_STREAM_ERROR_SOUND until codec_stream_init() takes it again.
+static void
+_sound_lost(void)
+{
+	codec_stream_stop();
+	_feed.address = 0;
+}
+
 int32_t
 codec_stream_init(const codec_stream_config_t *config)
 {
@@ -735,10 +744,17 @@ codec_stream_init(const codec_stream_config_t *config)
 
 	codec_stream_stop();
 	_state = CODEC_STREAM_STOPPED;
-	_feed.address = 0;
-	if (scsp_sound_feed_alloc(&_feed, config->channels, config->blocks) != SCSP_SOUND_OK) {
+	// The feed taken since the last scsp_sound_init() is used again, as long as it has this shape: sound RAM isn't
+	// given back but all at once, by scsp_sound_init(), so each call taking more of it ran out after a few (#409).
+	if (_feed.address != 0) {
+		if (config->channels != _feed.channels_max || config->blocks != _feed.blocks) {
+			return CODEC_STREAM_ERROR_SOUND;
+		}
+	} else if (scsp_sound_feed_alloc(&_feed, config->channels, config->blocks) != SCSP_SOUND_OK) {
+		_feed.address = 0;
 		return CODEC_STREAM_ERROR_SOUND;
 	}
+	scsp_sound_init_hook_set(_sound_lost);
 	_config = *config;
 	if (config->workers != CPU_JOB_MASTER && !cpu_jobs_started()) {
 		cpu_jobs_init();
@@ -819,6 +835,8 @@ codec_stream_play(const codec_stream_file_t *file, const codec_stream_play_t *pl
 	_sequence_begin(_frame_offset(&file->info, 0));
 
 	cd_block_read_hook_set(_read);
+	// What the program does for long with what it read, such as fs_load()'s unpacking, gives the sound its turn (#394).
+	cd_block_service_hook_set(codec_stream_update);
 	_state = CODEC_STREAM_STARTING;
 	_drive_service();
 	return CODEC_STREAM_OK;
@@ -843,6 +861,7 @@ codec_stream_stop(void)
 	// What is left there would be 64 of the CD block's 200 sectors that the program's reads can't use.
 	_partition_drop();
 	cd_block_read_hook_set(NULL);
+	cd_block_service_hook_set(NULL);
 	_state = CODEC_STREAM_STOPPED;
 }
 

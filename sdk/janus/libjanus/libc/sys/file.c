@@ -2,9 +2,9 @@
  *    Name:         file.c
  *    Description:  open, read, write, lseek and close for files on the disc, read only (#195): what picolibc's
  *                  fopen and fdopen call, which libjanus didn't give.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      26-11-2026
- *    Modified:     26-11-2026
+ *    Modified:     01-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -41,7 +41,6 @@ struct _file_slot {
 };
 
 static struct _file_slot _files[FILE_OPEN_MAX];
-static bool _cd_block_initialized = false;
 
 // Returns the slot for fd, or -1 if fd is not an open file.
 static int
@@ -69,13 +68,13 @@ open(const char *path, int flags, ...)
 		return -1;
 	}
 
-	// Initialize the CD block driver on the first open.
-	if (!_cd_block_initialized) {
+	// Initialize the CD block only if nothing has: cd_block_init() empties every partition, and the program's own
+	// sectors there, such as a sound's that plays from the disc, would be lost to the first open() (#394).
+	if (!cd_block_initialized()) {
 		if (cd_block_init() != 0) {
 			errno = EIO;
 			return -1;
 		}
-		_cd_block_initialized = true;
 	}
 
 	// Find the file on the disc.

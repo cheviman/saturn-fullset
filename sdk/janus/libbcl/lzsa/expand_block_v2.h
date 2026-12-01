@@ -46,4 +46,10 @@
  */
 int lzsa_decompressor_expand_block_v2(const unsigned char *pInBlock, const int nBlockSize, unsigned char *pOutData, const int nOutDataOffset, const int nBlockMaxSize);
 
+/**
+ * The same, calling pService before a token once the output is nServiceStep bytes or more past the last call (ALTERED
+ * for Janus, #394: expand_block_v2.c says how). pService is not NULL.
+ */
+int lzsa_decompressor_expand_block_v2_service(const unsigned char *pInBlock, const int nBlockSize, unsigned char *pOutData, const int nOutDataOffset, const int nBlockMaxSize, void (*pService)(void), const unsigned int nServiceStep);
+
 #endif /* _EXPAND_BLOCK_V2_H */

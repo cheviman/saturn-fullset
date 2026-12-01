@@ -2,9 +2,9 @@
  *    Name:         fs_load.c
  *    Description:  fs_load(), fs_load_size() and fs_load_status_name() (fs_load.h): a packed file (fs_pack.h) read
  *                  from the disc with cdfs and unpacked with libbcl's decoder of FS_PACK_FORMAT (#34).
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      29-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     01-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -20,14 +20,47 @@
 #include "fs_load.h"
 #include "fs_pack.h"
 
-// The decoder of the one format (fs_pack.h): only those that take the output's size.
+// The decoder of the one format (fs_pack.h): only those that take the output's size. UNPACK_SERVICE is the one that
+// calls cd_block_service() as it goes (#394).
 #if FS_PACK_FORMAT == FS_PACK_FORMAT_LZSA2
 #define UNPACK(in, out, in_size, out_size)	bcl_lzsa2_decompress((in), (out), (in_size), (out_size))
+#define UNPACK_SERVICE(in, out, in_size, out_size) \
+	bcl_lzsa2_decompress_service((in), (out), (in_size), (out_size), cd_block_service, FS_LOAD_SERVICE_BYTES)
 #elif FS_PACK_FORMAT == FS_PACK_FORMAT_LZ4
 #define UNPACK(in, out, in_size, out_size)	bcl_lz4_decompress((in), (out), (in_size), (out_size))
+// //? LZ4's decoder has no service (#394 was done for the format in use): a file unpacks in one go, as before.
+#define UNPACK_SERVICE(in, out, in_size, out_size)	UNPACK((in), (out), (in_size), (out_size))
 #else
 #error "FS_PACK_FORMAT: fs_load takes only a decoder bounded by the output's size (fs_pack.h)"
 #endif
+
+// While something reads the disc all the time (cd_block_service(), a sound that plays from it), the unpacking calls it
+// each FS_LOAD_SERVICE_BYTES bytes of output, and the CRC each FS_LOAD_CRC_SERVICE_BYTES of the stream (#394). The
+// slowest LZSA2 unpacking #34 measured is 117 cycles a byte (MAP4 into VDP1 VRAM, on the console): 2,048 bytes take 8.9
+// ms at 26.85 MHz, less than the 20 ms between two of codec/stream.h's updates at its default 50 a second. The CRC's
+// step takes 5.8 ms: the CRC took 9.47 cycles a byte on the native (sdk/tests/cd_load's BENCH, 01-12-2026). With these
+// steps a file of 384 KB unpacked into VDP1 VRAM while a sound played had no underrun on the native (cd_load's LOAD).
+#define FS_LOAD_SERVICE_BYTES		2048
+#define FS_LOAD_CRC_SERVICE_BYTES	16384
+
+// The stream's CRC, with the service between pieces when it's wanted.
+static crc_t
+_crc(const uint8_t *stream, uint32_t size)
+{
+	if (!cd_block_service_wanted()) {
+		return crc_calculate(stream, size);
+	}
+
+	crc_t crc = 0;
+
+	for (uint32_t done = 0; done < size; done += FS_LOAD_CRC_SERVICE_BYTES) {
+		const uint32_t left = size - done;
+
+		cd_block_service();
+		crc = crc_update(crc, stream + done, (left < FS_LOAD_CRC_SERVICE_BYTES) ? left : FS_LOAD_CRC_SERVICE_BYTES);
+	}
+	return crc;
+}
 
 static const char * const _status_names[FS_LOAD_STATUSES] = {
 	[FS_LOAD_OK] = "FS_LOAD_OK",
@@ -109,12 +142,14 @@ fs_load(const char *path, void *destination, size_t destination_size, size_t *si
 		// status says which.
 	} else if (unpacked_size > destination_size) {
 		status = FS_LOAD_DESTINATION_TOO_SMALL;
-	} else if (crc_calculate(stream, stream_size) != file[FS_PACK_OFFSET_CRC]) {
+	} else if (_crc(stream, stream_size) != file[FS_PACK_OFFSET_CRC]) {
 		status = FS_LOAD_BROKEN;
 	} else {
 		// The bound is the header's size, not the destination's: a stream that would give more is refused
 		// (-1) rather than allowed to fill the rest of the destination.
-		const int32_t written = UNPACK(stream, destination, stream_size, unpacked_size);
+		const int32_t written = cd_block_service_wanted() ?
+		    UNPACK_SERVICE(stream, destination, stream_size, unpacked_size) :
+		    UNPACK(stream, destination, stream_size, unpacked_size);
 
 		if (written < 0) {
 			status = FS_LOAD_BROKEN;

@@ -98,27 +98,29 @@ static inline FORCE_INLINE int lzsa_build_len_v2(const unsigned char **ppInBlock
    }
 }
 
-/**
- * Decompress one LZSA2 data block
- *
- * @param pInBlock pointer to compressed data
- * @param nBlockSize size of compressed data, in bytes
- * @param pOutData pointer to output decompression buffer (previously decompressed bytes + room for decompressing this block)
- * @param nOutDataOffset starting index of where to store decompressed bytes in output buffer (and size of previously decompressed bytes)
- * @param nBlockMaxSize total size of output decompression buffer, in bytes
- *
- * @return size of decompressed data in bytes, or -1 for error
+/*
+ * ALTERED for Janus (Sebastian Toyos, 01-12-2026, #394), as the zlib licence above asks to mark: the block decoder
+ * is lzsa_decompressor_expand_block_v2's body, as it was, in a function that also takes a service and a step. Before
+ * each token, once the output is step bytes or more past where the service was last called, it is called again, so
+ * a program can keep a sound that plays from the disc going while a block is unpacked (fs_load()). With no service
+ * the check is compiled out: lzsa_decompressor_expand_block_v2() is the reference's code.
  */
-int lzsa_decompressor_expand_block_v2(const unsigned char *pInBlock, const int nBlockSize, unsigned char *pOutData, const int nOutDataOffset, const int nBlockMaxSize) {
+static inline FORCE_INLINE int lzsa_expand_block_v2_service(const unsigned char *pInBlock, const int nBlockSize, unsigned char *pOutData, const int nOutDataOffset, const int nBlockMaxSize, void (*pService)(void), const unsigned int nServiceStep) {
    const unsigned char *pInBlockEnd = pInBlock + nBlockSize;
    unsigned char *pCurOutData = pOutData + nOutDataOffset;
    const unsigned char *pOutDataEnd = pCurOutData + nBlockMaxSize;
    const unsigned char *pOutDataFastEnd = pOutDataEnd - 20;
+   const unsigned char *pServiceAt = pCurOutData + nServiceStep;
    int nCurNibbles = 0;
    unsigned char nibbles;
    int nMatchOffset = 0;
 
    while (pInBlock < pInBlockEnd) {
+      if (pService != NULL && pCurOutData >= pServiceAt) {
+         pService();
+         pServiceAt = pCurOutData + nServiceStep;
+      }
+
       const unsigned char token = *pInBlock++;
       unsigned int nLiterals = (unsigned int)((token & 0x18) >> 3);
 
@@ -250,4 +252,23 @@ int lzsa_decompressor_expand_block_v2(const unsigned char *pInBlock, const int n
    }
 
    return (int)(pCurOutData - (pOutData + nOutDataOffset));
+}
+
+/**
+ * Decompress one LZSA2 data block
+ *
+ * @param pInBlock pointer to compressed data
+ * @param nBlockSize size of compressed data, in bytes
+ * @param pOutData pointer to output decompression buffer (previously decompressed bytes + room for decompressing this block)
+ * @param nOutDataOffset starting index of where to store decompressed bytes in output buffer (and size of previously decompressed bytes)
+ * @param nBlockMaxSize total size of output decompression buffer, in bytes
+ *
+ * @return size of decompressed data in bytes, or -1 for error
+ */
+int lzsa_decompressor_expand_block_v2(const unsigned char *pInBlock, const int nBlockSize, unsigned char *pOutData, const int nOutDataOffset, const int nBlockMaxSize) {
+   return lzsa_expand_block_v2_service(pInBlock, nBlockSize, pOutData, nOutDataOffset, nBlockMaxSize, NULL, 0);
+}
+
+int lzsa_decompressor_expand_block_v2_service(const unsigned char *pInBlock, const int nBlockSize, unsigned char *pOutData, const int nOutDataOffset, const int nBlockMaxSize, void (*pService)(void), const unsigned int nServiceStep) {
+   return lzsa_expand_block_v2_service(pInBlock, nBlockSize, pOutData, nOutDataOffset, nBlockMaxSize, pService, nServiceStep);
 }

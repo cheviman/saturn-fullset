@@ -66,8 +66,17 @@ typedef struct scsp_sound_play {
 } scsp_sound_play_t;
 
 /* Stops the 68000 (SMPC's SNDOFF), sets MEM4MB and MVOL, copies the driver into sound RAM from address 0 and
- * starts the 68000 (SNDON). Every sample loaded before is forgotten: sound RAM after the driver is free again. */
+ * starts the 68000 (SNDON). Every sample loaded before is forgotten: sound RAM after the driver is free again.
+ * First of all, while the driver loaded before still runs, it calls the hook below, if one is set. */
 void scsp_sound_init(void);
+
+/* What keeps sound RAM of its own and writes there by itself, such as a streamed sound's feed (codec/stream.h), is
+ * told before scsp_sound_init() takes that sound RAM back, so it stops before samples are loaded over it (#409,
+ * Sebastian Toyos, 01-12-2026). One hook at a time; NULL (as at the program's start) for none. The hook may queue
+ * commands to the driver, which still runs: it isn't called from an interrupt handler. */
+typedef void (*scsp_sound_init_hook_t)(void);
+
+void scsp_sound_init_hook_set(scsp_sound_init_hook_t hook);
 
 /* Bytes of sound RAM left for samples. 0 before scsp_sound_init(). */
 uint32_t scsp_sound_free_get(void);

@@ -2,9 +2,9 @@
  *    Name:         stream.h
  *    Description:  Streamed sound (#17): a QOA file plays from the disc while the game runs, without the whole sound
  *                  in work RAM or in sound RAM, and loops to the sample. The file system's reads go on working.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     01-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -47,12 +47,15 @@ extern "C" {
 // Other reads. While a sound plays, cd_block_sector_read(), cd_block_sectors_read() and all that goes through them
 // (fopen's reads, fs_load(), cdfs) are done by this code (cd_block_read_hook_set()): it stops the sound's read,
 // reads CODEC_STREAM_READ_SECTORS at a time, also one for each command, keeps the sound going meanwhile, and goes back
-// to read ahead for it when less than CODEC_STREAM_SECTORS_LOW are left. Such a read may take as long as it wants,
-// but not what the program does between two of them: fs_load()'s unpacking has the feed's time and no more (#394).
+// to read ahead for it when less than CODEC_STREAM_SECTORS_LOW are left. Such a read may take as long as it wants.
+// What the program does between two of them has the feed's time and no more, unless it calls cd_block_service()
+// every so often, which calls codec_stream_update() while a sound plays (cd_block_service_hook_set()): fs_load()'s
+// CRC and unpacking do, so a file of any size loads with no silence (#394).
 // What doesn't go through those calls must leave the drive alone while a sound plays: the CD's audio
 // (cd_block_cdda_play()) and the cd_block_cmd_* calls that move the pickup, connect the drive or use filter or
-// partition CODEC_STREAM_PARTITION. If one does, or if cd_block_init() is called (the first fopen() of a program
-// does), the stream finds out and reads what it lost again, and a silence is heard only if that takes too long.
+// partition CODEC_STREAM_PARTITION. If one does, or if cd_block_init() is called, the stream finds out and reads what
+// it lost again, and a silence is heard only if that takes too long. fopen() calls cd_block_init() only when nothing
+// has (cd_block_initialized()), so after codec_stream_file_open() it never does (#394).
 //
 // Cost at 26.8 MHz, for 44.1 kHz stereo, measured on the native (docs/decisions.md, #17): 30% of the master when it
 // decodes. When the slave does (config's workers), 10% of the master: 6% to copy the samples to sound RAM, and 4% to
@@ -157,8 +160,12 @@ typedef struct codec_stream_stats {
 	uint32_t read_again;
 } codec_stream_stats_t;
 
-/// @brief Takes the feed's sound RAM and sets how sounds play. Call it after each scsp_sound_init(), which takes the
-/// sound RAM back: what plays is stopped.
+/// @brief Takes the feed's sound RAM and sets how sounds play: what plays is stopped. Call it after each
+/// scsp_sound_init(), which takes the sound RAM back: a sound that plays then stops at once, before anything is
+/// loaded over its feed, and codec_stream_play() answers CODEC_STREAM_ERROR_SOUND until this is called again (#409).
+/// Called again with no scsp_sound_init() between, it keeps the feed it took: the same sound RAM, so it may be
+/// called any number of times. A configuration with other channels or blocks than that feed's is refused then
+/// (CODEC_STREAM_ERROR_SOUND, and the feed is kept as it was): sound RAM is given back only by scsp_sound_init().
 ///
 /// @returns CODEC_STREAM_OK, CODEC_STREAM_ERROR_ARGUMENT or CODEC_STREAM_ERROR_SOUND.
 int32_t codec_stream_init(const codec_stream_config_t *config);

@@ -433,10 +433,14 @@ cd_block_cmd_filter_range_set(uint8_t filter, fad_t fad, uint32_t range)
 
 /* TODO:
  * Get Filter Range                0x41
- * Get Filter Subheader Conditions 0x43
- * Get Filter Mode                 0x45
- * Set Filter Connection           0x46
- * Get Filter Connection           0x47 */
+ * Get Filter Subheader Conditions 0x43 */
+
+/* The filter's number goes in CR3's high byte, as in every other command that takes a filter (Set Filter Range,
+ * Set Filter Subheader Conditions, Set CD Device Connection, Reset Selector): it is where the native's CD block reads
+ * it for these two too (system_bus.cpp, its pnum). libyaul put it in CR3 as it was, so a filter from 1 to 23 set
+ * filter 0 (#393, Sebastian Toyos, 01-12-2026). //? Only the native's and libyaul's other commands say where: no
+ * manual in our set describes the CD block's commands. */
+#define FILTER_SHIFT            8
 
 int
 cd_block_cmd_filter_subheader_conditions_set(uint8_t channel, uint8_t submode_mask,
@@ -463,7 +467,7 @@ cd_block_cmd_filter_subheader_conditions_set(uint8_t channel, uint8_t submode_ma
 }
 
 int
-cd_block_cmd_filter_mode_set(uint8_t mode, uint16_t filter_number)
+cd_block_cmd_filter_mode_set(uint8_t mode, uint8_t filter_number)
 {
     int ret;
     cd_block_regs_t regs;
@@ -472,7 +476,7 @@ cd_block_cmd_filter_mode_set(uint8_t mode, uint16_t filter_number)
     regs.hirq_mask = 0;
     regs.cr1 = 0x4400 | mode;
     regs.cr2 = 0x0000;
-    regs.cr3 = filter_number;
+    regs.cr3 = (filter_number << FILTER_SHIFT);
     regs.cr4 = 0x0000;
 
     if ((ret = cd_block_cmd_execute(&regs, &status)) != 0) {
@@ -486,7 +490,7 @@ cd_block_cmd_filter_mode_set(uint8_t mode, uint16_t filter_number)
 
 int
 cd_block_cmd_filter_connection_set(uint8_t conn_number, uint8_t true_conn,
-  uint8_t false_conn, uint16_t filter_number)
+  uint8_t false_conn, uint8_t filter_number)
 {
     int ret;
     cd_block_regs_t regs;
@@ -495,7 +499,7 @@ cd_block_cmd_filter_connection_set(uint8_t conn_number, uint8_t true_conn,
     regs.hirq_mask = 0;
     regs.cr1 = 0x4600 | conn_number;
     regs.cr2 = (true_conn << 8) | false_conn;
-    regs.cr3 = filter_number;
+    regs.cr3 = (filter_number << FILTER_SHIFT);
     regs.cr4 = 0x0000;
 
     if ((ret = cd_block_cmd_execute(&regs, &status)) != 0) {
@@ -505,6 +509,69 @@ cd_block_cmd_filter_connection_set(uint8_t conn_number, uint8_t true_conn,
     _hirq_flag_wait(ESEL);
 
     return _return_status_check(&status);
+}
+
+/* Get Filter Mode (0x45): the mode Set Filter Mode gave the filter, in the reply's CR1 low byte (the native's). */
+int
+cd_block_cmd_filter_mode_get(uint8_t filter_number, uint8_t *mode)
+{
+    int ret;
+    cd_block_regs_t regs;
+    cd_block_regs_t status;
+
+    regs.hirq_mask = 0;
+    regs.cr1 = 0x4500;
+    regs.cr2 = 0x0000;
+    regs.cr3 = (filter_number << FILTER_SHIFT);
+    regs.cr4 = 0x0000;
+
+    if ((ret = cd_block_cmd_execute(&regs, &status)) != 0) {
+        return ret;
+    }
+
+    if ((ret = _return_status_check(&status)) != 0) {
+        return ret;
+    }
+
+    if (mode != NULL) {
+        *mode = status.cr1 & 0xFF;
+    }
+
+    return 0;
+}
+
+/* Get Filter Connection (0x47): the partitions the filter's sectors go to when they pass it (true) and when they
+ * don't (false), in the reply's CR2 high and low bytes (the native's); 0xFF is none. */
+int
+cd_block_cmd_filter_connection_get(uint8_t filter_number, uint8_t *true_conn, uint8_t *false_conn)
+{
+    int ret;
+    cd_block_regs_t regs;
+    cd_block_regs_t status;
+
+    regs.hirq_mask = 0;
+    regs.cr1 = 0x4700;
+    regs.cr2 = 0x0000;
+    regs.cr3 = (filter_number << FILTER_SHIFT);
+    regs.cr4 = 0x0000;
+
+    if ((ret = cd_block_cmd_execute(&regs, &status)) != 0) {
+        return ret;
+    }
+
+    if ((ret = _return_status_check(&status)) != 0) {
+        return ret;
+    }
+
+    if (true_conn != NULL) {
+        *true_conn = status.cr2 >> 8;
+    }
+
+    if (false_conn != NULL) {
+        *false_conn = status.cr2 & 0xFF;
+    }
+
+    return 0;
 }
 
 int
