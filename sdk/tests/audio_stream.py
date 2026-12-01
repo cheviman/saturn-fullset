@@ -4,9 +4,9 @@ Name:         audio_stream.py
 Description:  Streamed sound (issue #17) on the native emulator: builds sdk/tests/audio_stream's discs, each of which
               plays a QOA file from the disc through codec/stream.h, and checks what they wrote to sound RAM, the
               sound that came out, the figures of each play, and what the other reads of the disc gave meanwhile.
-Version:      0.1.0
+Version:      0.2.0
 Created:      30-11-2026
-Modified:     30-11-2026
+Modified:     01-12-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #17): the reference is the files decoded here by the decoder written from QOA's
@@ -24,6 +24,11 @@ the end, over and over. It's checked in this order:
    A silence is accepted only if the disc's figures count it, and what comes after it must be the next sample: so
    nothing can be lost, nor heard twice.
 3. The figures: no underrun where there must be none, and each one counted where the disc makes it.
+4. The sample at LEA (#408), one past the ring's last, which the slot reads as the one after it and whose data must be
+   the ring's first (ST-077-R2 p. 38): in the dump of every ring that plays at the end of the run, and in the sound of
+   the voice, which plays at half the rate, so the output halfway between the lap's last sample and the next is
+   interpolated with the sample at LEA ("primary interpolation", p. 11). Every output halfway must be its two samples'
+   mean.
 
 The controls, each of which passes only when the check it's for fails for its own reason:
     --control loop     the loop begins one sample later than it should: sound RAM must differ first in the block with
@@ -32,6 +37,9 @@ The controls, each of which passes only when the check it's for fails for its ow
                        underruns must be what fails, and the sound must stop matching where it goes silent.
     --control noclear  the same delays, with a sound driver that doesn't clear what was played (made here from
                        sdk/sound/driver.c): the sound must repeat an old lap where there should be silence.
+    --control lea      the voice, with a libjanus whose feed writes a wrong sample at LEA (scsp_feed.c, made here):
+                       the output halfway at the end of the lap must fail, naming LEA.
+    --control lea_ram  the loop with that libjanus: the dump's sample at LEA must fail.
 
 The times, of the program and of the drive, are the native's. Its drive reads 150 sectors a second, as a 2x drive does,
 but takes 7 ms to seek any distance: how long a real drive takes isn't measured (#324).
@@ -46,6 +54,7 @@ the reference was. CMAKE in the environment overrides its CMAKE_COMMAND. --build
 
 import argparse
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -84,6 +93,8 @@ JOBS = 2
 
 VDP2_VRAM_SIZE = 0x80000
 SOUND_RAM_SIZE = 0x80000
+# A ring's block, in samples (scsp/sound.h's SCSP_SOUND_RING_BLOCK: CA's unit, ST-077-R2 p. 88).
+RING_BLOCK = 4096
 
 LONG_RATE = 44100
 VOICE_RATE = 22050
@@ -267,7 +278,7 @@ def check_sound_ram(disc, sides, blocks_min):
 	"""1: the blocks in sound RAM, as the disc read them and as the dump has them."""
 	h, fails = disc.h, []
 	channels = len(sides)
-	block = 4096
+	block = RING_BLOCK
 	seen = disc.word("W_SEEN")
 	if disc.word("W_MISSED"):
 		fails.append(f"sound RAM: {disc.word('W_MISSED')} blocks were gone before they were read back")
@@ -306,7 +317,25 @@ def check_sound_ram(disc, sides, blocks_min):
 				fails.append(f"sound RAM: the dump's block {n} of channel {c} isn't the sound's")
 	if checked == 0:
 		fails.append(f"sound RAM: no block to compare in the dump (the slots in {entered}, the program in {writing})")
-	print(f"  sound RAM: {seen} blocks of {channels}, {copied} compared whole and {hashed} by their hash, {checked} in the dump")
+
+	# #408: the sample at each ring's LEA, one past its last block. The slot reads it as the sample after the ring's
+	# last, and its data must be the same as at LSA (ST-077-R2 p. 38), the ring's first here: the sound's sample at
+	# the start of the ring's block 0 when that block is one of the dump's compared above, or else the ring's first
+	# as the dump has it (0 once the driver has cleared it). //? A dump taken between the SH-2's copy of block 0 and
+	# its write at LEA (scsp_feed.c, a few instructions apart) would show them different; never seen.
+	lea = blocks * block
+	ring_first = [n for n in range(entered + 2, writing) if n % blocks == 0]
+	for c in range(channels):
+		ring = feed + c * part + 8
+		got = struct.unpack_from(">h", disc.sound_ram, ring + 2 * lea)[0]
+		if ring_first:
+			want, what = sides[c][ring_first[-1] * block], f"the sound's sample {ring_first[-1] * block}, the ring's first"
+		else:
+			want, what = struct.unpack_from(">h", disc.sound_ram, ring)[0], "the ring's first in the dump"
+		if got != want:
+			fails.append(f"sound RAM: channel {c}'s sample at LEA is {got}, not {want}, {what} (ST-077-R2 p. 38)")
+	print(f"  sound RAM: {seen} blocks of {channels}, {copied} compared whole and {hashed} by their hash, {checked} in the "
+		f"dump, the sample at LEA against {'the sound' if ring_first else 'the ring first in the dump'}")
 	return fails
 
 
@@ -416,6 +445,40 @@ def check_loop_sound(disc, sides, underruns=0, silent_blocks=0):
 	return fails, silences
 
 
+def check_halfway(disc, gain, sides, start, count, ring):
+	"""#408: the outputs halfway between two samples of a play at half the SCSP's rate, from the place start in the
+	output on. The slot interpolates between the sample at its place and the next one ("primary interpolation",
+	ST-077-R2 p. 11), so each of them is the two samples' mean times the play's gain. At the end of a lap of the ring
+	the next one is the sample at LEA, which must be the ring's first again (p. 38): that is, the sound's next sample,
+	which the SH-2 wrote there with the ring's block 0. Returns the FAIL texts."""
+	outputs = disc.sides
+	worst, fails = 0.0, []
+	ends = [i for i in range(ring - 1, count - 1, ring)]
+	for i in range(ATTACK, count - 1):
+		at = start + 2 * i + 1
+		for c in range(2):
+			want = (sides[c][i] + sides[c][i + 1]) / 2
+			off = abs(outputs[c][at] - gain * want)
+			worst = max(worst, off)
+			if off >= NEAR:
+				got = round(outputs[c][at] / gain, 1)
+				if i in ends:
+					fails.append(f"sound: the output between samples {i} and {i + 1}, the end of a lap of the ring, is {got}, "
+						f"not {want}: the sample at LEA isn't the ring's first (ST-077-R2 p. 38)")
+				else:
+					fails.append(f"sound: the output between samples {i} and {i + 1} is {got}, not their mean {want} "
+						f"(ST-077-R2 p. 11)")
+				break
+		if fails:
+			break
+	if not ends:
+		fails.append(f"sound: a play of {count} samples never ends a lap of the ring's {ring}: no sample at LEA is heard")
+	if not fails:
+		print(f"  sound: the {count - 1 - ATTACK} outputs halfway are their samples' mean, the end of the lap at samples "
+			f"{ends} too, within {worst / STEP:.2f} of a 16-bit step")
+	return fails
+
+
 def check_plays(disc):
 	"""Every disc's play goes without a delay: no underrun, and nothing but the sound."""
 	fails = []
@@ -458,6 +521,9 @@ def check_voice(disc, h, sounds, _):
 		done = player.match(sides, 0, count or len(sides[0]), step, attack=ATTACK)
 		if count and done != count:
 			return fails + [f"{name}: sound: sample {done} is {player.values(player.at)}, not {tuple(s[done] for s in sides)}"]
+		if step == 2:
+			fails += [f"{name}: {f}" for f in check_halfway(disc, player.gain, sides, start, count,
+				h["VOICE_BLOCKS"] * RING_BLOCK)]
 		# The stopped play ends in the key off's release, which fades what it was playing; the voice's last sample
 		# goes on to 0 in the outputs after it. Then, silence.
 		tail = player.sound_skip()
@@ -585,12 +651,64 @@ def control_noclear(disc, h, sounds):
 	return fails
 
 
-# Each control: the disc, its frames, whether its driver is the one that doesn't clear, and its check.
+def control_lea(disc, h, sounds):
+	"""#408: the SH-2 writes a wrong sample at LEA, so the voice's lap ends between its last sample and that one."""
+	fails = disc.check_record("stopped")
+	voice = sequence(sounds["VOICE"], 1, h["VOICE_SAMPLES"]) * 2
+	player = Player(disc)
+	fail = player.begin(voice, 2)
+	if fail:
+		return fails + [f"control: {fail}"]
+	start = player.at
+	player.match(voice, 0, h["VOICE_SAMPLES"], 2, attack=ATTACK)
+	sound = check_halfway(disc, player.gain, voice, start, h["VOICE_SAMPLES"], h["VOICE_BLOCKS"] * RING_BLOCK)
+	if not sound or "the sample at LEA isn't the ring's first" not in sound[0]:
+		fails.append(f"control: a wrong sample at LEA isn't heard at the end of the lap: {sound}")
+	if not fails:
+		print(f"ok: with a wrong sample at LEA, {sound[0]}")
+	return fails
+
+
+def control_lea_ram(disc, h, sounds):
+	"""#408: the SH-2 writes a wrong sample at LEA, and the loop's rings in the dump show it."""
+	fails = disc.check_record("playing")
+	ram = [f for f in check_sound_ram(disc, long_sequence(h, sounds), 1) if "sample at LEA" in f]
+	if not ram:
+		fails.append("control: a wrong sample at LEA isn't seen in the dump of sound RAM")
+	if not fails:
+		print(f"ok: with a wrong sample at LEA, {ram[0]}")
+	return fails
+
+
+# Each control: the disc, its frames, what of the SDK it replaces (None, "driver": the sound driver that doesn't clear,
+# "feed": the SH-2's feed that writes a wrong sample at LEA), and its check.
 CONTROLS = {
-	"loop": (*WRONG_LOOP, False, control_loop),
-	"late": ("late", DISCS["late"], False, control_late),
-	"noclear": ("late", DISCS["late"], True, control_noclear),
+	"loop": (*WRONG_LOOP, None, control_loop),
+	"late": ("late", DISCS["late"], None, control_late),
+	"noclear": ("late", DISCS["late"], "driver", control_noclear),
+	"lea": ("voice", DISCS["voice"], "feed", control_lea),
+	"lea_ram": ("loop", DISCS["loop"], "feed", control_lea_ram),
 }
+
+# What --control lea and lea_ram add to the sample the SH-2 writes at LEA (scsp_feed.c): a quarter of the full scale,
+# far past the rounding the checks leave room for.
+WRONG_LEA = 0x2000
+# scsp_feed.c's write at LEA, and its include of the folder's own header, which the copy takes by its full path.
+FEED_LEA = re.compile(r"(SCSP_SOUND_FEED_LEA\(\(uint32_t\)feed->blocks\) \* WORD_SIZE\) =\s*)samples\[part\]\[done\];")
+FEED_INCLUDE = '#include "scsp-internal.h"'
+
+
+def feed_wrong_lea(sdk, folder):
+	"""libjanus's scsp_feed.c with WRONG_LEA added to the sample it writes at LEA, and nothing else (#408)."""
+	source = sdk / "janus" / "libjanus" / "scu" / "bus" / "b" / "scsp" / "scsp_feed.c"
+	text = source.read_text(encoding="utf-8")
+	text, writes = FEED_LEA.subn(lambda m: f"{m.group(1)}(int16_t)(samples[part][done] + {WRONG_LEA:#x});", text)
+	if writes != 1 or text.count(FEED_INCLUDE) != 1:
+		raise RuntimeError("scsp_feed.c's write at LEA, or its include, isn't there once to change")
+	text = text.replace(FEED_INCLUDE, f'#include "{(source.parent / "scsp-internal.h").as_posix()}"')
+	folder.mkdir(parents=True, exist_ok=True)
+	(folder / "scsp_feed.c").write_text(text, encoding="utf-8", newline="\n")
+	return folder / "scsp_feed.c"
 
 
 def driver_without_clear(sdk, folder):
@@ -660,8 +778,11 @@ def main():
 			"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"], f"-DSATURN_SDK={sdk.as_posix()}",
 			"-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF", f"-DAST_FILES={(base / 'files').as_posix()}",
 			f"-DAST_DISCS={';'.join(names)}"]
-		if args.control and CONTROLS[args.control][2]:
+		replaced = CONTROLS[args.control][2] if args.control else None
+		if replaced == "driver":
 			configure.append(f"-DAST_DRIVER={driver_without_clear(sdk, base / 'driver').as_posix()}")
+		elif replaced == "feed":
+			configure.append(f"-DAST_FEED={feed_wrong_lea(sdk, base / 'feed').as_posix()}")
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR",
 				"SATURN_M68K_TOOLCHAIN"):
 			if entries.get(name):
