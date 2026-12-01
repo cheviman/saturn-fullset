@@ -3,7 +3,7 @@
 Name:         cost.py
 Description:  Prints what libgame2d's calls cost the master SH-2 (#46), from the game2d_cost disc: the numbers of
               game2d.h. Its control, a loop whose cycles the SH7604's manual gives, must come out right.
-Version:      0.1.0
+Version:      0.2.0
 Created:      30-11-2026
 Modified:     30-11-2026
 Author:       Sebastian Toyos
@@ -28,7 +28,7 @@ RESULTS = 0x20000
 MAGIC = 0x434F5354
 # The timer counts the SH-2's clock over 8 (CPU_FRT_CLOCK_DIV_8).
 CLOCK_DIV = 8
-# 33 rows of 8 passes, at up to two fields each, after the BIOS.
+# 35 rows of 8 passes, at up to two fields each, after the BIOS.
 FRAMES = 1500
 
 CONTROL = "control: 4,000 turns of DT and BF"
@@ -45,6 +45,7 @@ ROWS = [
 	"setTileMapFront", "isButtonDown", "isPlayerButtonDown, player 2", "isPlayerConnected", "isActionDown",
 	"updateAnimation", "getAnimationFrame", "getTile", "checkCollisionRectangles", "checkCollisionCircles",
 	"checkCollisionCircleRectangle", "checkCollisionPoint", "playSound", "isSoundPlaying",
+	"drawText, 10 characters left of the screen", "drawText, 10 characters right of it",
 ]
 
 

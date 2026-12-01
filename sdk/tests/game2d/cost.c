@@ -2,7 +2,7 @@
  *    Name:         cost.c
  *    Description:  What libgame2d's calls cost the master SH-2 (#46): each one timed with the free-running timer, for
  *                  game2d.h. cost.py reads the results. The first row is a loop whose cycles are known, the control.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      30-11-2026
  *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
@@ -91,6 +91,9 @@ static void _circle_64(void) { drawCircle(160, 112, 64, COLOR_RED); }
 static void _circle_111(void) { drawCircle(160, 112, 111, COLOR_RED); }
 static void _text(void) { drawText("0123456789", 10, 10, COLOR_WHITE); }
 static void _measure(void) { _result = measureText("0123456789"); }
+// #373: the glyphs off the screen, left of it and past its right edge.
+static void _text_left(void) { drawText("0123456789", -200, 10, COLOR_WHITE); }
+static void _text_right(void) { drawText("0123456789", 400, 10, COLOR_WHITE); }
 static void _sprite(void) { drawSprite(_ship, 100, 100); }
 static void _sprite_scaled(void) { drawSpriteScaled(_ship, 1, 100, 100, 32, 20, FLIP_HORIZONTAL); }
 static void _animation_draw(void) { drawAnimation(_ship, &_walk, 100, 100, FLIP_NONE); }
@@ -165,7 +168,9 @@ static const row_t _rows[] = {
 	{ _mixed, 32 },
 	{ _point, 32 },
 	{ _sound, 4 },
-	{ _sound_playing, 32 }
+	{ _sound_playing, 32 },
+	{ _text_left, 8 },
+	{ _text_right, 8 }
 };
 
 #define ROWS (sizeof(_rows) / sizeof(_rows[0]))

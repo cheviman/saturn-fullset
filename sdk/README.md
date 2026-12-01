@@ -172,8 +172,8 @@ come on top of this (the SDK milestone's issues).
    A up and down, and the sound A plays. `pong.py` plays a match of the Pong sample with a script of buttons and
    compares it with the same match worked out by its rules: the native's hash of each frame (`--frame-hashes`),
    and a sound for each bounce and point. `features.py` checks the tile maps, cameras and animations, the scenes,
-   actions and collisions, liblayer2d's shapes and registers beside the layer's, and the music, with its control
-   discs. `limits.py` runs two discs for each limit, one past it, which must stop on the assert that names it, and
+   actions and collisions, liblayer2d's shapes and registers beside the layer's, the music, and the text that runs
+   off the screen and past -1024..1023 (#373, with the commands each part adds), with its control discs. `limits.py` runs two discs for each limit, one past it, which must stop on the assert that names it, and
    one at it, which must run. `cost.py` prints the cycles of `game2d.h`, with a loop of known cycles as its
    control. In the controls below, one value changes and the check must fail on what it moves. The music, the
    Pong and the sounds are checked on the native only:

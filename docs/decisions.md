@@ -4487,6 +4487,12 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     are the library's, so they are in a program's Release build (#103).
   - **Text has no palette**: each colour is a lookup table of VDP1 VRAM, 16 of them. One used in this frame is never
     taken for another colour, and the 17th colour of a frame stops the program.
+  - **Text is cut glyph by glyph** (#373). A glyph with a dot of its box on the screen takes a command and no other
+    does, so a string can run past -1024..1023, which stopped the program on draw_list's assert. The pen is in 64
+    bits: a place minus the camera's doesn't fit an int. liblayer2d's `text_vdp1_draw` is kept, as its users depend on
+    its limits, and each line's run on the screen goes to it: the sprites are its own, and the primitives' frames and
+    the Pong's 3,000 frame hashes came out the same as before, but the run is walked twice, 9,922 cycles for 10
+    characters against 7,634 (`cost.py`). #379 asks liblayer2d for the cut.
   - **A sound takes a slot while it plays**, and played again it starts over on it. Its end is worked out from its
     length at 60 frames a second, plus 4 frames for the driver, so nothing reads the SCSP. The music takes the last
     slots, as many as the voices of the loaded song with the most. When the driver's queue is full the call waits,

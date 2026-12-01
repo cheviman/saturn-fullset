@@ -3,8 +3,8 @@
 Name:         features.py
 Description:  Checks what libgame2d has besides its primitives (#46): the tile maps, cameras and animations
               (world.c), the scenes, actions and collisions (logic.c), the layers under it beside it (mixed.c), and
-              the music beside the sounds (music.c).
-Version:      0.1.0
+              the music beside the sounds (music.c), and the text at the screen's edges (text_edges.c, #373).
+Version:      0.2.0
 Created:      30-11-2026
 Modified:     30-11-2026
 Author:       Sebastian Toyos
@@ -22,10 +22,13 @@ mixed   every dot again: liblayer2d's shapes go under, between and over the libr
 music   the SCSP's keys (the native's --scsp-keys): the song keys on its own slots only, the last ones, as many as
         the voices satasset gave it; the sound keys on slot 0, once; and nothing keys on after the music stops, though
         it did before. The screen is green for the frames isSoundPlaying counts. Native only.
+text    every dot, A up and A down (the parts past -1024..1023), and the commands each part of drawScene adds, which
+        the program shows as bars: one for each glyph with a dot of its box on the screen (game2d.h), counted from the
+        same calls by reference.py. An assert's message on the screen is named.
 
 The control discs change one value of the program, and the check must fail on them.
 
-    py sdk/tests/game2d/features.py <build of the sdk>/tests/game2d [--only world|logic|mixed|music]...
+    py sdk/tests/game2d/features.py <build of the sdk>/tests/game2d [--only world|logic|mixed|music|text]...
         [the emulator's options, framecheck.py's]
 """
 
@@ -39,6 +42,7 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import reference
+import chipcheck
 import framecheck
 
 SAMPLES = pathlib.Path(reference.SDK) / "samples"
@@ -59,24 +63,39 @@ START, A, C, B = 0x08, 0x04, 0x02, 0x01
 
 SLOTS = 32
 
+# text_edges.c: the font with widths of the text test (the primitives sample's), and the frame A goes down at.
+LETTERS = pathlib.Path(reference.TESTS) / "text"
+LETTERS_WIDTH, LETTERS_HEIGHT = 8, 16
+TEXT_FRAMES = 1000
+TEXT_PRESS = 880
+# What Janus's _assert writes first (libc/exit/assert.c).
+ASSERTION = "Assertion"
+
 # game2d.h's isSoundPlaying: a frame is 1/60 of a second, and its slot is free up to 5 frames after the sound's end.
 FRAMES_SECOND = 60
 FRAMES_LATE_MAX = 5
 
 
-def run_disc(run, folder, disc, frames, steps=None, extra=()):
-	"""Runs a disc; its out folder, with frame.png, or an error."""
+def run_disc(run, folder, disc, frames, steps=None, extra=(), name="frame", dump=False):
+	"""Runs a disc; its out folder, with <name>.png and, with dump, the chips' memories in <name>.dump, or an
+	error."""
 	out = folder / (disc + ".check")
 	out.mkdir(exist_ok=True)
 	path = None
 	if steps is not None:
-		path = out / "input.json"
+		path = out / (name + ".json")
 		path.write_text(json.dumps(steps))
-	code, lines, stderr = framecheck.run_emulator(run, folder / (disc + ".cue"), frames, out / "frame.png", path,
-		None, [str(out / e) if e.startswith("out.") else e for e in extra])
+	code, lines, stderr = framecheck.run_emulator(run, folder / (disc + ".cue"), frames, out / (name + ".png"), path,
+		(out / (name + ".dump")) if dump else None, [str(out / e) if e.startswith("out.") else e for e in extra])
 	if code != 0:
 		raise RuntimeError("%s: the emulator ended with %d: %s %s" % (disc, code, " ".join(lines), stderr))
 	return out
+
+
+def stopped(dump):
+	"""The assert's message on dbgio's page (libc/exit/assert.c), from VDP2 VRAM (chipcheck.py), or None."""
+	text = " ".join(line.strip() for line in chipcheck.dbgio_text((dump / "vdp2-vram.bin").read_bytes()))
+	return text if ASSERTION in text else None
 
 
 def world(run, folder, disc):
@@ -194,6 +213,41 @@ def mixed(run, folder, disc):
 	return reference.compare(screen, *framecheck.read_rgba(out / "frame.png"))
 
 
+def text(run, folder, disc):
+	"""text_edges.c, twice: A up draws the parts inside -1024..1023, A down all of them. Its frame and its bars, the
+	commands of each part: a glyph with a dot of its box on the screen takes one, and no other (game2d.h)."""
+	program = HERE / "text_edges.c"
+	constants, _ = reference.read_program(program, "drawScene")
+	number = {name: int(value) for name, value in constants.items() if re.fullmatch(r"-?\d+", value)}
+	letters = reference.read_letters(LETTERS / "font.png", LETTERS / "font.txt", LETTERS_WIDTH, LETTERS_HEIGHT,
+		number["LETTERS_SPACING"])
+	# The strings main builds.
+	names = {"_letters": letters, "_right": "R" * number["RIGHT_CHARS"] + "\nBACK", "_left": "L" * number["LEFT_CHARS"],
+		"_turn": "W" * number["TURN_CHARS"], "_down": "T\n" * number["DOWN_LINES"], "_up": "H\n" * number["UP_LINES"],
+		"_wide": "Mi" * number["WIDE_PAIRS"]}
+	fails = []
+	for pressed in (False, True):
+		name = "pressed" if pressed else "still"
+		steps = [{"frame": TEXT_PRESS, "set": {"peripheral1": "pad", "pad1a": PAD_NONE & ~(A if pressed else 0),
+			"pad1b": PAD_NONE}}]
+		out = run_disc(run, folder, disc, TEXT_FRAMES, steps, name=name, dump=True)
+		screen = reference.Screen(reference.read_font())
+		reference.run(program, screen, names, ("BUTTON_A",) if pressed else ())
+		for i, count in enumerate(screen.counts):
+			screen.drawRectangle(number["COUNT_X"], number["COUNT_Y"] + i * number["COUNT_STEP"], count, 1,
+				reference.COLORS["COLOR_WHITE"])
+		lines = []
+		message = stopped(out / (name + ".dump"))
+		if message:
+			lines.append("FAIL text: stopped by \"%s\"" % message)
+		lines += reference.compare(screen, *framecheck.read_rgba(out / (name + ".png")))
+		if not lines:
+			print("ok   text, A %s: %d parts, %s commands" % ("down" if pressed else "up", len(screen.counts),
+				" ".join(str(c) for c in screen.counts)))
+		fails += ["%s (A %s)" % (line, "down" if pressed else "up") for line in lines]
+	return fails
+
+
 def music(run, folder, disc):
 	if run.kind != "native":
 		print("the music isn't checked: --scsp-keys is the native's")
@@ -260,6 +314,7 @@ CHECKS = {
 	"logic": (logic, "game2d_logic", "game2d_logic_control"),
 	"mixed": (mixed, "game2d_mixed", "game2d_mixed_control"),
 	"music": (music, "game2d_music", None),
+	"text": (text, "game2d_text", "game2d_text_control"),
 }
 
 
