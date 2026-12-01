@@ -664,10 +664,9 @@ come on top of this (the SDK milestone's issues).
    with 8 bits a dot; the 16-bit frame buffer at 640; the exclusive monitor without the VDP1's HDTV mode; and the
    rotated frame buffer.
 
-   A difference with its own issue is listed as `known`, by disc, and doesn't fail the mode: at 352x224 the clear
-   polygon's first row is the one it always had, not the manual's (#381, five discs), and the native doesn't draw a
-   face with an edge over 999 dots (#146, 20 discs). That face's region in the frame is checked apart, and passes by
-   itself once the emulator draws it. The other 42 modes have none. `--control` checks the test: a mode's disc
+   A difference with its own issue is listed as `known`, by disc, and doesn't fail the mode: the native doesn't draw
+   a face with an edge over 999 dots (#146, 20 discs in 18 modes). That face's region in the frame is checked apart,
+   and passes by itself once the emulator draws it. The other 46 modes have none. `--control` checks the test: a mode's disc
    checked as another's must fail naming the system clip, and a frame with one field blanked must fail on every
    region's line of that field and on none of the other's. A run takes about 35 minutes; `--mode N` runs one:
 
@@ -681,8 +680,9 @@ come on top of this (the SDK milestone's issues).
    `scene_mode_cases`' order. A bar the whole height of the screen moves every frame, beside a ruler with a mark
    every 8 rows and a longer one every 32. There must be one bar from top to bottom, or in double-density
    interlace two, a step apart, one on the even lines and one on the odd ones; a row that keeps the frame before
-   shows more of them, and the ruler says which row that starts at. At 352x224 (6 and 7) the manual's figures
-   expect one from row 175 (171 in 7) to 181 (#381). They run in the variable interval, whose erase is the
+   shows more of them, and the ruler says which row that starts at. At 352x224 (6 and 7) the clear polygon starts at
+   row 175 (171 in 7) since #381, where it was 182: a disc built at c3b772fd shows whether rows 175 to 181 kept the
+   frame before. They run in the variable interval, whose erase is the
    V-blank's, except in double-density interlace, which takes the automatic one. The exclusive monitor's modes
    (24 to 27) need a 31 kHz monitor, so they have no such disc:
 
@@ -752,7 +752,8 @@ come on top of this (the SDK milestone's issues).
    stores one or two instructions apart are #325's). After #136, #137 and #142 (29-11-2026) the native and the
    console both give 7AE2063A and 4B9F85C8, equal in 32 of 32, 18,246 us alone against 16,006 us split with the
    slave at 4,534 us on the console (1.13); the native charges the slave's fetches from the bus since #323, and
-   the split master's remaining step is #328:
+   the split master's remaining step is #328. Since #381 moved the clear polygon's first row, which the hashes
+   include, the native gives 8495AA7A and E476C468; the console hasn't run that disc yet:
 
    ```
    py sdk/tests/mic3d/split.py build/sdk

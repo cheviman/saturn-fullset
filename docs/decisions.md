@@ -871,6 +871,27 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   DSTA alone on c80a1d8.
   //? Case 6 also draws at f2c4ca2 (#329's merge, no DSTA), where `mic3d_dual` hangs: which of the two hangs may
   follow the transfers' timing, which isn't measured.
+- **At 352x224 the clear polygon starts where the manual's figures say, as in every other mode** (01-12-2026, #381).
+  #111 had kept libyaul's row 182 there. Sebas chose to change it before the console run: the manual's figures
+  (ST-013-R3, section 4.4, pp. 49-50) are only sure of rows 0 to 174, so 175 to 181 had neither the erase nor the polygon.
+  It starts at row 175 on NTSC and 171 with single-density interlace; on PAL the erase reaches every row, so it's
+  skipped. A few more rows are painted each frame on NTSC, and none on PAL.
+  **What changes in VDP1 VRAM,** against c3b772fd: on NTSC two words of the clear polygon's table, CMDYA and CMDYB
+  (4EH and 52H), 0046H to 003FH, or 003BH with single density; on PAL, with or without it, those two to 006FH, the
+  last row, and CMDCTRL (40H) 2004H to 6004H, the skip. Measured on the native (Windows, 99fb11aa's emulator
+  sources): 53 of the 56 discs compared, the viewer's and the models' among them, change those two words and
+  nothing else in VDP1 VRAM, colour RAM, the VDP2 (but each disc's times) or the frame, and the two gst_wait discs,
+  at 320x224, nothing. `mic3d_dual` also changes the times and hashes it leaves in VDP2 VRAM. The four 352x224 modes'
+  discs change the words above alone, and the five other modes compared, with their orthographic discs, nothing.
+  **`mic3d_dual`'s hashes change,** since they include that table: 8495AA7A and E476C468, equal in 32 of 32 steps,
+  where the native and the console gave 7AE2063A and 4B9F85C8. `mic3d_dual_stale`'s are 4F578417 and C73AA111. The
+  console hasn't run either since.
+  `mic3d.py` now checks the polygon's corners on every disc it checks the list of. On c3b772fd's discs it
+  fails as it must: `mic3d_f1` and mode 6 name the corners (row 182 and not 175), and mode 37 (PAL) CMDCTRL.
+  Not run on the console: whether those rows did keep the frame before. `mic3d_clear_rows6` has the new row, and
+  built at c3b772fd the old one.
+  //? The polygon's ECD and SPD are still 0, where chapter 9 (p. 157) asks for 1 in a part with no character. What
+  that draws with colour 0 is the console's to say, so it's left as it was (#381).
 - **libmic3d follows the VDP2's display mode, in units of the dots of 320 and 352** (01-12-2026, #111). It had one
   mode, 352x224, in two macros (`SCREEN_WIDTH` and `SCREEN_HEIGHT`, gone). `sdk/janus/libmic3d/display.c` works out
   each mode from TVMD.
@@ -908,16 +929,16 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   skipped. On the exclusive monitor it paints every row: the erase can't run during the display (p. 48), and
   libmic3d can't tell whether the program's interval uses the V-blank's. Table 4.5 is for no interlace.
   //? With interlace a raster less is taken than Table 4.4's, since two fields share one, which neither manual says.
-  **352x224 keeps its row, 182.** The same figures give 175 on NTSC: rows 175 to 181 may keep the frame before (#381).
-  It stays because a program at 352x224 must leave the VDP1 VRAM it did.
+  **352x224 first kept its row, 182,** so a program there left the VDP1 VRAM it did, the control below. The same
+  figures give 175 on NTSC, and #381 (below) took that exception out.
   **#147's choice stays:** the distance from which a face is drawn as pieces doesn't depend on the mode. At 640x224
   and 704x448 (`near_texture.py --mode`) the 4x4 pieces are 0.35, 0.44, 0.54, 0.25 and 0.29 texels from
   perspective, 352x224's figures, with as many quads: the error is the depth's ratio across a piece, and the mode
   changes only its dots. In 8 bits a character is in a palette mode, whose pieces `tlist_pieces_make` makes as well.
   **The test** (`sdk/tests/mic3d/modes.py`, native) runs a disc a mode, and 25 with the orthographic camera.
   `projection.py` works each mode out from the manuals' tables, and its erase matches Table 4.5's ten TV figures.
-  All 89 pass (Windows, 99fb11aa's emulator sources): the list, the vertices, the clear polygon and the frame in all
-  64 modes. 42 of them have nothing else to say. In 18 the native leaves out a face with an edge over 999 dots
+  All 89 pass (Windows, 99fb11aa's emulator sources; at c3b772fd, before #381): the list, the vertices, the clear
+  polygon and the frame in all 64 modes. 42 of them have nothing else to say. In 18 the native leaves out a face with an edge over 999 dots
   (#146, 20 discs): in those discs that face's list and vertices are checked and its dots in the frame are not
   there to pass, so in 10 of the double-density modes one untextured face isn't seen on either field. In the four
   352x224 ones the clear polygon is the one that mode keeps (#381, 5 discs). Every other untextured face with room

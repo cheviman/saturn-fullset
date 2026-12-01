@@ -2,9 +2,9 @@
  *    Name:         display.c
  *    Description:  libmic3d's display mode (#111): the VDP1's screen, its dots' shape, the rows its erase reaches
  *                  and what its frame buffer can draw, in every mode the VDP2 and VDP1 manuals allow.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     01-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -49,11 +49,6 @@
 //? half a raster less than Table 4.4's, which neither manual says: a whole one is taken off. It can only leave the
 //? polygon rows the erase reaches too. Not measured on the console.
 #define ERASE_INTERLACED_RASTERS 1
-
-//? 352x224 keeps the row libmic3d always had, 182, so a program that stays there leaves the VDP1 VRAM it always did.
-//? The figures above give 175 on NTSC, and none to paint on PAL: the seven rows between them may keep the last frame
-//? on the console (#381).
-#define ERASED_ROWS_352X224	182
 
 // What render_orthographic_set divides by its scale (render.c): the screen's width times its width over its height,
 // in units, worked out in float as it was when it was 352x224's alone (#145), so there it's the same fix16.
@@ -157,10 +152,6 @@ _erased_rows_get(const display_t *display, bool interlaced)
 	// variable interval, and libmic3d can't tell which one the program runs, so the polygon paints every row.
 	if (display->hdtv) {
 		return 0;
-	}
-
-	if ((display->width == WIDTH_352) && (display->height == LINES_224)) {
-		return ERASED_ROWS_352X224;
 	}
 
 	const uint32_t raster_dots =
