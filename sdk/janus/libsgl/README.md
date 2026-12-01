@@ -80,10 +80,10 @@ WSL's.
 | module | functions | done | missing, and what each one waits for |
 |---|---|---|---|
 | system | 14 | 9 | slCheckIntBackSet (#252), slIntFunction, slSlaveFunc, SYS_CheckTrack and SYS_Exit (#250, #251): no record. slSynch's own `//?` are #257's |
-| event | 9 | 9 | #16 waits for its verdict; what event.md leaves open is #331 |
+| event | 9 | 9 | #16 waits for its verdict; event.md's answers of #331 are #402 |
 | math | 25 | 23 | slCheckOnScreen and slConvert3Dto2DFX: no rule (#256); slInversMatrix and slLookAt aren't exact in every case (#256) |
 | scroll | 62 | 53 | slKtableRA, slKtableRB, slMakeKtable, slMapNbg2, slScrAutoDisp, slScrMatConv and slScrMatSet (#380); slCurRpara and slRparaInitSet (#250) |
-| sprite | 3 | 2, and slDispSpriteHV with angle 0 | slDispSpriteHV with a turn (#361) |
+| sprite | 3 | 2, and slDispSpriteHV with angle 0 | slDispSpriteHV with a turn (#401) |
 | polygon | 17 | 2 (slWindow, slZdspLevel), and 4 written and checked outside libsgl.a (slPutPolygon, slPutPolygonS, slPutPolygonX, slDispPolygon) | those four: Single_Plane's value (#386); slPerspective: its rule (#386); the light, depth, Gouraud and near clip ones: no rule (#250) |
 | peripheral, print, sound, cd, cinepak | 67 | 0 | not written: most have no record (#250, #251, #252) |
 
@@ -137,14 +137,14 @@ WSL's.
     the rest (several `next` and counts in the runs) worked out from its rules, not recorded. It is libsgl's own
     probe, not the spec side's: that probe built against libsgl and its verdict against Sega's SGL are still to
     be run, so #16 stays open. It also has a control (s2's disc with
-    its switch off) whose chips' dumps equal s2's. What event.md leaves open stays open (`//?`, #331); s17's
+    its switch off) whose chips' dumps equal s2's. The answers event.md has since #331 aren't compared with libsgl yet (#402); s17's
     cycle counts are SGL's own code's and are not compared.
   - **the list, sprite and polygon** (`list.c`, `sprite.c`, `polygon.c`, `list_internal.h`, #271): a call takes its
     place in the frame, slSynch draws the models, sorts each window's commands and leaves the list ready, and the
     V-blank-out that follows puts it in VDP1 VRAM from table 3 on, then END, with nothing written past it. The keys,
     the near plane, the z and the coordinates that return 0, the corner a command starts at, the windows and the limits
     of MaxPolygons, MaxVertices and SortListSize are sprite.md's. slDispSpriteHV draws only with angle 0: with any
-    other it draws nothing and returns 0, since the sine in `spec/` isn't the exact one (#361). `polygon.c` has the
+    other it draws nothing and returns 0: its sine is in `spec/` since #361, and it isn't written yet (#401). `polygon.c` has the
     flat models and isn't in `build-files.mk`, because it names `Single_Plane` and `spec/` doesn't give its value;
     `sgl_list.py` builds it with two made-up values. Its perspective and which Single_Plane faces it draws are what
     every record follows, not rules `spec/` states, and wait to be confirmed (#386). Textured, lit and shaded faces

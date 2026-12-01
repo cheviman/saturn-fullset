@@ -165,7 +165,7 @@ _sgl_scaled_size(uint16_t size, FIXED scale)
 }
 
 /* Angle 0 alone, the scaled sprite. //? With any other angle SGL draws a four-corner sprite with a sine spec/
- * doesn't give (#361): the one it has for the corners measured isn't exact, so nothing is drawn and it returns 0
+ * gives exactly since #361, and libsgl doesn't have it yet (#401): until then nothing is drawn and it returns 0
  * here, as for a sprite that can't be drawn. */
 bool
 slDispSpriteHV(FIXED *pos, SPR_ATTR *attr, ANGLE angle)

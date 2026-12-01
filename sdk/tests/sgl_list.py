@@ -4,9 +4,9 @@ Name:         sgl_list.py
 Description:  libsgl's VDP1 list, sprites and flat models against spec/sgl/records/list_*.txt (#18, #271): writes
               the records' calls as programs, runs them on the PC or on the native emulator, and compares VDP1's
               command tables word by word and what each call returned.
-Version:      0.1.0
+Version:      0.1.1
 Created:      30-11-2026
-Modified:     30-11-2026
+Modified:     01-12-2026
 Author:       Sebastian Toyos
 
 The calls, their arguments, the models, the texture table and the expected values are read from spec/ at run time and
@@ -27,7 +27,7 @@ is a disc.
 
 Nothing is left out in silence: a file, a line or a call that can't be read fails with its place, a file whose kind of
 lines isn't known fails, and what isn't compared is counted by its reason and printed (Left):
-- slDispSpriteHV with a turn, and list_sines.txt: its sine isn't in spec/ (#361);
+- slDispSpriteHV with a turn, list_sines.txt and list_turns.txt: libsgl doesn't draw the turn yet (#401);
 - slPerspective's scenarios: how it gets the screen's distance isn't in spec/;
 - polygons with a point more than 512 dots from the center: SGL brings them closer by a rule spec/ doesn't have;
 - one model for calls of several colors (L in list_frames.txt): when SGL reads it isn't in spec/;
@@ -88,12 +88,13 @@ SAFETY_FRAMES = 1500
 SWEEP_FRAME = 500	# replay.c's
 
 FILES = ("list_frames", "list_sort", "list_depth", "list_sprites", "list_corners", "list_models", "list_limits", "list_z")
-NOT_REPLAYED = {"list_sines": "slDispSpriteHV's sine isn't in spec/ (#361)"}
+NOT_REPLAYED = {"list_sines": "libsgl doesn't have slDispSpriteHV's turn (#401)",
+	"list_turns": "libsgl doesn't have slDispSpriteHV's turn (#401)"}
 
 # The calls whose value the records print.
 RETURNING = r"(?:slSetSprite|slDispSpriteHV|slDispSprite4P|slPutPolygon|slPutPolygonS|slDispPolygon|S|H|D|P|L)"
 
-TURNED = "slDispSpriteHV with a turn, whose sine isn't in spec/ (#361)"
+TURNED = "slDispSpriteHV with a turn, which libsgl doesn't have (#401)"
 PERSPECTIVE = "scenarios with slPerspective, whose rule isn't in spec/"
 FAR = f"polygons with a point more than {FAR_DOTS} dots out, whose rule isn't in spec/"
 ONE_MODEL = "scenarios where one model has several colors (when SGL reads it isn't in spec/)"
