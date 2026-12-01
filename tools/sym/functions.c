@@ -2,9 +2,9 @@
  *    Name:         functions.c
  *    Description:  The functions of a program, from its ELF's symbol table: the ranges of code the
  *                  crash screen can name.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      19-11-2026
- *    Modified:     19-11-2026
+ *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -18,13 +18,17 @@
 // The rule the crash screen's names come from (a test compares it address by address against
 // binutils' readelf):
 //
-// 1. Candidates: the symbols of elf->symbols with type ELF_STT_FUNC whose shndx is a real section
-//    (not ELF_SHN_UNDEF, below elf->section_count) and whose section has ELF_SHF_EXECINSTR in its
-//    flags. An ELF without a symbol table (symbols NULL or symbol_count 0) has no functions.
-// 2. Sort the candidates by: value (ascending); then binding rank (ELF_STB_GLOBAL 0, ELF_STB_WEAK 1,
+// 1. Candidates: the symbols of elf->symbols with type ELF_STT_FUNC, or ELF_STT_NOTYPE and binding
+//    ELF_STB_GLOBAL, whose shndx is a real section (not ELF_SHN_UNDEF, below elf->section_count) and
+//    whose section has ELF_SHF_EXECINSTR in its flags. The second kind is assembly with no .type:
+//    picolibc's memcpy and memset, whose code went by the name of whatever function came before. An
+//    ELF without a symbol table (symbols NULL or symbol_count 0) has no functions.
+// 2. Sort the candidates by: value (ascending); then ELF_STT_FUNC first; then binding rank (ELF_STB_GLOBAL 0, ELF_STB_WEAK 1,
 //    ELF_STB_LOCAL 2, any other binding 3); then name (strcmp, ascending); then size (ascending);
 //    then shndx (ascending).
-// 3. Keep one per address: of the candidates with the same value, the first one in that order.
+// 3. Keep one per address: of the candidates with the same value, the first one in that order. And
+//    drop the ELF_STT_NOTYPE ones below the end (value + size) of an ELF_STT_FUNC one kept before
+//    them: a label inside a function that has a size.
 // 4. For each kept candidate, in order, with "next" being the kept candidate after it (if any) and
 //    "section end" being its section's addr + size:
 //    - if its size is 0: its size runs to next's value when next exists, is in the same section
@@ -43,6 +47,7 @@
 typedef struct functions_candidate {
 	uint32_t value;
 	uint32_t size;
+	uint8_t type;
 	uint8_t bind;
 	uint16_t shndx;
 	const char *name;
@@ -69,6 +74,9 @@ static int functions_cmp(const void *a, const void *b) {
 		return -1;
 	if (x->value > y->value)
 		return 1;
+
+	if (x->type != y->type)
+		return (x->type == ELF_STT_FUNC) ? -1 : 1;
 
 	int rx = functions_bind_rank(x->bind);
 	int ry = functions_bind_rank(y->bind);
@@ -115,7 +123,7 @@ bool functions_read(const elf_t *elf, functions_function_t **out, uint32_t *coun
 	uint32_t n = 0u;
 	for (uint32_t i = 0u; i < elf->symbol_count; i++) {
 		const elf_symbol_t *s = &elf->symbols[i];
-		if (s->type != ELF_STT_FUNC)
+		if (s->type != ELF_STT_FUNC && !(s->type == ELF_STT_NOTYPE && s->bind == ELF_STB_GLOBAL))
 			continue;
 		if (s->shndx == ELF_SHN_UNDEF)
 			continue;
@@ -127,6 +135,7 @@ bool functions_read(const elf_t *elf, functions_function_t **out, uint32_t *coun
 
 		candidates[n].value = s->value;
 		candidates[n].size = s->size;
+		candidates[n].type = s->type;
 		candidates[n].bind = s->bind;
 		candidates[n].shndx = s->shndx;
 		candidates[n].name = s->name;
@@ -140,12 +149,19 @@ bool functions_read(const elf_t *elf, functions_function_t **out, uint32_t *coun
 
 	qsort(candidates, n, sizeof(functions_candidate_t), functions_cmp);
 
-	// Step 3: keep one per address (the first in sort order for each value).
+	// Step 3: keep one per address (the first in sort order for each value), and no label inside a
+	// function that has a size.
 	uint32_t kept = 0u;
+	uint64_t function_end = 0u;
 	for (uint32_t i = 0u; i < n; i++) {
-		if (kept > 0u && candidates[i].value == candidates[kept - 1u].value)
+		const functions_candidate_t c = candidates[i];
+		if (kept > 0u && c.value == candidates[kept - 1u].value)
 			continue;
-		candidates[kept] = candidates[i];
+		if (c.type == ELF_STT_NOTYPE && (uint64_t)c.value < function_end)
+			continue;
+		if (c.type == ELF_STT_FUNC && (uint64_t)c.value + c.size > function_end)
+			function_end = (uint64_t)c.value + c.size;
+		candidates[kept] = c;
 		kept++;
 	}
 

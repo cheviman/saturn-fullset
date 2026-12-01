@@ -2,9 +2,9 @@
  *    Name:         jsym.h
  *    Description:  The symbol table a program carries for its crash screen: what satsym writes from the
  *                  ELF and what the console reads, in one place so the two can't drift apart.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      18-11-2026
- *    Modified:     18-11-2026
+ *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -52,6 +52,14 @@
 #define JSYM_FUNCTION_SIZE	20u
 #define JSYM_NONE		0xFFFFFFFFu
 
+// A table embedded in a program (satsym embed) goes at the end of its binary, at the address of JSYM_EMBED_END, and
+// the program starts its heap after it. Its size, a multiple of JSYM_EMBED_ALIGN, and its sum go in the program's
+// JSYM_EMBED_SYMBOL: the mark, u32 size, u32 sum. The size is 0 in a program with no table.
+#define JSYM_EMBED_SYMBOL	"___crash_symbols"
+#define JSYM_EMBED_END		"___end"
+#define JSYM_EMBED_MARK		{ 'J', 'S', 'E', 'M' }
+#define JSYM_EMBED_ALIGN	16u
+
 typedef struct jsym {
 	const uint8_t *table;
 	uint32_t size;
@@ -60,6 +68,7 @@ typedef struct jsym {
 typedef struct jsym_where {
 	const char *function;		// the symbol whose code covers the address
 	uint32_t function_start;
+	uint32_t function_size;
 	const char *file;		// NULL when the address has no source line
 	uint32_t line;			// 0 when the address has no source line
 } jsym_where_t;
@@ -70,6 +79,9 @@ typedef struct jsym_rule {
 	int32_t pr_offset;		// PR was saved at CFA + pr_offset; 0: PR still holds it
 	int32_t r14_offset;		// r14 was saved at CFA + r14_offset; 0: r14 unchanged
 } jsym_rule_t;
+
+// What says whether a table is still as it was written: FNV-1a, 32 bits.
+uint32_t jsym_sum(const void *table, uint32_t size);
 
 // Checks the header and that every block lies inside size; false when it doesn't. The crash screen
 // reads a table from memory a crashed program may have overwritten, so nothing past this trusts it:

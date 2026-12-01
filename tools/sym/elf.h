@@ -20,6 +20,7 @@
 #define ELF_SHF_ALLOC		0x2u
 #define ELF_SHF_EXECINSTR	0x4u
 #define ELF_SHN_UNDEF		0u
+#define ELF_STT_NOTYPE		0u
 #define ELF_STT_FUNC		2u
 #define ELF_STB_LOCAL		0u
 #define ELF_STB_GLOBAL		1u

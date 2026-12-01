@@ -1,11 +1,12 @@
 /**
  *    Name:         satsym.c
  *    Description:  The command line of satsym: it turns the ELF of a Saturn program into the symbol
- *                  table its crash screen reads (build), checks a table against its ELF (verify), and
- *                  looks up addresses in a table (lookup).
- *    Version:      0.1.0
+ *                  table its crash screen reads (build), checks a table against its ELF (verify),
+ *                  looks up addresses in a table (lookup), and puts the table in the program's own
+ *                  binary (embed), which is how it gets to the console.
+ *    Version:      0.2.0
  *    Created:      19-11-2026
- *    Modified:     19-11-2026
+ *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -48,6 +49,7 @@ static void usage(void)
 	fprintf(stderr, "usage: satsym build <elf> <table> [--root <dir>]\n");
 	fprintf(stderr, "       satsym verify <elf> <table> [--root <dir>]\n");
 	fprintf(stderr, "       satsym lookup <table>\n");
+	fprintf(stderr, "       satsym embed <elf> <binary> [--root <dir>]\n");
 }
 
 static void fail(const char *msg)
@@ -605,6 +607,139 @@ static int cmd_lookup(const char *table_path)
 	return rc;
 }
 
+// Big-endian, as everything the console reads.
+static void put_be32(uint8_t *p, uint32_t value)
+{
+	p[0] = (uint8_t)(value >> 24);
+	p[1] = (uint8_t)(value >> 16);
+	p[2] = (uint8_t)(value >> 8);
+	p[3] = (uint8_t)value;
+}
+
+// The value of the symbol with that name; false when there is none, or only undefined ones.
+static bool symbol_value(const elf_t *elf, const char *name, uint32_t *value)
+{
+	uint32_t i;
+
+	for (i = 0; i < elf->symbol_count; i++) {
+		if (elf->symbols[i].shndx != ELF_SHN_UNDEF && strcmp(elf->symbols[i].name, name) == 0) {
+			*value = elf->symbols[i].value;
+			return true;
+		}
+	}
+	return false;
+}
+
+// Puts the program's table in its binary (jsym.h's JSYM_EMBED_*). The binary is what objcopy -O binary writes
+// from the ELF: the memory from the program's first address up to JSYM_EMBED_END, .bss included, because
+// .uncached is loaded after it (janus.x). A binary that already has a table is refused, and so is one that
+// isn't this ELF's: the mark has to be where the symbol says.
+static int cmd_embed(const char *elf_path, const char *binary_path, const char *root)
+{
+	static const uint8_t mark[4] = JSYM_EMBED_MARK;
+
+	elf_t elf;
+	uint8_t *table = NULL;
+	uint32_t table_size = 0;
+	uint8_t *binary = NULL;
+	size_t binary_size = 0;
+	uint8_t *out = NULL;
+	build_stats_t stats;
+	uint32_t origin = 0xFFFFFFFFu;
+	uint32_t end = 0;
+	uint32_t symbols = 0;
+	uint32_t image;
+	uint32_t offset;
+	uint32_t size;
+	uint32_t i;
+	FILE *f;
+	char error[256];
+	int rc = EXIT_ERROR;
+
+	error[0] = '\0';
+	memset(&elf, 0, sizeof(elf));
+
+	if (!elf_load(&elf, elf_path, error, sizeof(error)) ||
+		!table_build(elf_path, root, &table, &table_size, &stats, error, sizeof(error)) ||
+		!read_file(binary_path, &binary, &binary_size, error, sizeof(error))) {
+		fail(error);
+		goto cleanup;
+	}
+
+	if (!symbol_value(&elf, JSYM_EMBED_SYMBOL, &symbols) || !symbol_value(&elf, JSYM_EMBED_END, &end)) {
+		fail("the program has no " JSYM_EMBED_SYMBOL " or no " JSYM_EMBED_END ": it isn't linked with this Janus");
+		goto cleanup;
+	}
+
+	// Where the binary starts: the code's lowest address. .uncached is code too, in the cache-through
+	// addresses, which are above.
+	for (i = 0; i < elf.section_count; i++) {
+		const elf_section_t *sec = &elf.sections[i];
+		if ((sec->flags & ELF_SHF_EXECINSTR) != 0u && sec->size > 0 && sec->addr < origin)
+			origin = sec->addr;
+	}
+
+	if (end < origin || symbols < origin || symbols > end || end - symbols < 12u) {
+		fail("the program's addresses aren't a Janus program's");
+		goto cleanup;
+	}
+
+	image = end - origin;
+	offset = symbols - origin;
+
+	// The end's own alignment is the table's. A program whose last section isn't loaded (none of Janus's) has
+	// a binary that ends before: the rest is 0, as the program's start would leave it.
+	if ((end & 3u) != 0u || binary_size > image || offset + 12u > binary_size ||
+		memcmp(&binary[offset], mark, sizeof(mark)) != 0) {
+		fail("the binary isn't this program's, or it already has its symbols");
+		goto cleanup;
+	}
+	for (i = 4; i < 12u; i++) {
+		if (binary[offset + i] != 0u) {
+			fail("the binary already has its symbols");
+			goto cleanup;
+		}
+	}
+
+	size = (table_size + (JSYM_EMBED_ALIGN - 1u)) & ~(JSYM_EMBED_ALIGN - 1u);
+
+	out = calloc(1, (size_t)image + size);
+	if (out == NULL) {
+		fail("no memory for the binary");
+		goto cleanup;
+	}
+	memcpy(out, binary, binary_size);
+	memcpy(&out[image], table, table_size);
+	put_be32(&out[offset + 4u], size);
+	put_be32(&out[offset + 8u], jsym_sum(&out[image], size));
+
+	f = fopen(binary_path, "wb");
+	if (f == NULL) {
+		fail("cannot open the binary to write it");
+		goto cleanup;
+	}
+	if (fwrite(out, 1, (size_t)image + size, f) != (size_t)image + size) {
+		fail("short write");
+		fclose(f);
+		goto cleanup;
+	}
+	if (fclose(f) != 0) {
+		fail("cannot close the binary");
+		goto cleanup;
+	}
+
+	printf("satsym: %s: %" PRIu32 " functions, %" PRIu32 " bytes of symbols after its %" PRIu32 "\n",
+		binary_path, stats.functions, size, image);
+	rc = EXIT_OK;
+
+cleanup:
+	free(out);
+	free(binary);
+	free(table);
+	elf_free(&elf);
+	return rc;
+}
+
 int main(int argc, char **argv)
 {
 	const char *cmd = NULL;
@@ -629,7 +764,7 @@ int main(int argc, char **argv)
 		arg1 = argv[2];
 		arg2 = argv[3];
 		i = 4;
-	} else if (strcmp(cmd, "verify") == 0) {
+	} else if (strcmp(cmd, "verify") == 0 || strcmp(cmd, "embed") == 0) {
 		if (argc < 4) {
 			usage();
 			return EXIT_USAGE;
@@ -670,6 +805,8 @@ int main(int argc, char **argv)
 		return cmd_verify(arg1, arg2, root);
 	if (strcmp(cmd, "lookup") == 0)
 		return cmd_lookup(arg1);
+	if (strcmp(cmd, "embed") == 0)
+		return cmd_embed(arg1, arg2, root);
 
 	usage();
 	return EXIT_USAGE;
