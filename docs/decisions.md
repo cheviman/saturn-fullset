@@ -5118,6 +5118,59 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - **Not measured:** Linux, macOS and the console. On the console, `stream_s16` and `stream_held`, both in
     `sound_stream`'s build, would tell whether the chip interpolates: from the attack on, their first 100,000 outputs
     are the same if it doesn't. `--discs` takes a kept build's discs, so two emulators can run the same ones.
+- **The SDK's round of 01-12-2026, joined and verified once for each platform** (#17, #18, #25, #29, #111, #250, #251,
+  #270, #331, #361, #367-#378, #381). Eight implementation branches over 93b2dc19, each one's measurements in its own
+  entries, plus the spec side's second round and #381's row, which Sebas asked to add. ad87af2f is the tree that ran
+  whole on each platform. Two commits came after it, 26e8a865 and 80c9ae3f, and what they change was run again.
+  - **The joint run found that no program with libsgl linked.** The crash's code named `__sys_init`, which libsgl's
+    start doesn't have (#269), and neither the crash's session nor the SDK's whole build links a program with libsgl.
+    26e8a865 makes it a weak reference. With it, the SDK's **532 programs are byte for byte ad87af2f's, on Windows and
+    on Linux**, so what ran on them holds. The tests that build their own programs aren't among the 532. Of those,
+    these were run again on Windows with the fix: crash.py, stack.py, log.py and cxx_runtime.py, all ok. libsgl's
+    were run again on both: sgl_events, sgl_system and sgl_list (with its control) pass, and sgl_math gives #256's
+    seven. A scratch program with libsgl that crashes three calls deep names each function, file and line down to
+    main; its list ends with libsgl's start and "?".
+  - **Windows** (MSVC Release, BIOS 1.01a (U) for the SDK's tests, ad87af2f): the emulator's ctest, 49 of 49, with the
+    six case files that a new build folder leaves out copied in; the whole SDK, an installed Janus, the eight host
+    tests, 248 commands (the README's and the top-level scripts') and the save state on mic3d_fov0_split and Virtua
+    Fighter 2. Of 283 steps, 264 end ok. Another 13 give what's expected: 12 controls that must fail, each one for its
+    own reason, and satdisc_test's 77 without xorriso. The other 6 are libsgl's link, five times, and
+    `cache_timing.py`.
+  - **`cache_timing.py`'s `CACHED_S3` fails by one tick (#404, open).** It gives 2.070 cycles a store, and the console
+    2.102; before, 2.074, which passed. 93b2dc19's emulator and this one give the same with each disc. What moved it is
+    the program: 93b2dc19's disc with 1024 or 8192 bytes of padding also fails, and with eight other sizes it passes.
+    //? Why the layout moves it, and if it moves the console's figure too, isn't known. The margin wasn't touched, and
+    Sebas agreed to merge with it open.
+  - **The ten games** (frames 900, 1800, 2700 and 3600, 93b2dc19's emulator against this one): the 40 pictures are the
+    same. Whole traces weren't compared.
+  - **`VDP1_FB_WLS` (#347)** gives 2.03 and passes against the console's 2.06, but it was already known to depend on the
+    program, so that doesn't close it.
+  - **libmic3d**: `modes.py` passes all 64 modes on both platforms, and on Windows its 89 discs have #146's known
+    difference in 20 and none from #381. `split.py` passes. mic3d_dual's hashes are 8495AA7A and E476C468. From the
+    joined tree without #381 to ad87af2f, the 245 programs of libmic3d change (241 tests, three models and the viewer),
+    and the other 287 are the same bytes.
+  - **Linux** (WSL, GCC, from a copy of ad87af2f): the tools, the emulator and its ctest, the whole SDK, whose **532
+    programs are byte for byte Windows's**, and the host tests pass. Of 213 steps, 205 end ok, and one control fails
+    as it must. The other 7 were libsgl's link, four times; `CACHED_S3`; assets_cc0.py, as the copy has no
+    repository; and satsym_test.py. In a clone of 80c9ae3f, assets_cc0.py gives 28 of 28 and satsym_test.py passes.
+    sgl_registers.py, sgl_list.py on the PC, and their controls pass too, with the new `spec/`.
+  - **satsym_test.py already stopped on Linux before this round.** 93b2dc19's own satsym and test stop at the same byte.
+    The test damages tables on purpose, a byte that isn't UTF-8 lands in a name, and Python refused to read it. Now
+    the test replaces it (80c9ae3f). Windows's code page reads it, so it passed there. satsym was right.
+  - **The spec side's second round (ad3e7ece) came in once Sebas had given its review** (01-12-2026, for
+    99608bf..ad3e7ece, which changes only `spec/`). claude/spec-259-sci-verdict (#350) isn't in: it hasn't been
+    reviewed. `spec/check.py` and libsgl's three generators (`--check`) pass. sgl_registers.py gives the same with both
+    versions, the line numbers aside. sgl_math.py, sgl_events.py and sgl_system.py expect the same values with both.
+    sgl_list.py refused `list_turns.txt`, whose sprites turn, as libsgl doesn't draw them yet: it now counts that file
+    as left out (#401). event.c hasn't been compared with #331's answers (#402).
+  - **Reviewed joined, by reading**, before the spec and #381 came in: the drawing libraries, the meter and the tests;
+    the audio, libsgl and the tools; and the crash, libjanus, the emulator's SCI and the build. They found nothing that
+    stops the merge, and missed libsgl's link. What they found is in its own issues, or in comments on the open ones.
+    One is for the console: when CA stops giving the last play's value after a key on (#403).
+  - **Not measured:** macOS; the console, which #17, #25, #29, #111 and #381 wait for (their discs' commands are in
+    `sdk/README.md` or in comments on those issues); the make build; #50's audio and video measurements on Linux, as
+    there is no ffmpeg there; and #376's interpolation on the console. After the fix, the whole run wasn't repeated:
+    only what's named above.
 
 ## Hardware on the bench
 
