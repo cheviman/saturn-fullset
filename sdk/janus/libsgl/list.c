@@ -1,0 +1,482 @@
+/**
+ *    Name:         list.c
+ *    Description:  SGL's VDP1 list (#18, #271): what a frame's sprites and models become, from spec/sgl/sprite.md's
+ *                  "The list of a frame", with slWindow and slZdspLevel (spec/sgl/polygon.md)
+ *    Version:      0.1.0
+ *    Created:      30-11-2026
+ *    Modified:     30-11-2026
+ *    Author:       Sebastian Toyos
+ *
+ *    Why this isn't liblayer2d's draw_list (#15): draw_list opens its list once and sorts all of it together,
+ *    and SGL's has a second window in the middle, with its own two tables, and sorts each window alone. draw_list
+ *    stops the program on a list that is full or a coordinate out of range, where SGL's calls return 0. It
+ *    writes its three opening tables whole and an END of 32 bytes, and libsgl leaves the words slInitSystem
+ *    leaves (#319) and END's other words. It also makes each command from its own description, so it couldn't
+ *    hold slSetSprite's words as they are given, or a model that is only read at slSynch. Nothing of its
+ *    behaviour changes: what both need is the sort by depth, and this one links the slots instead of sorting an
+ *    array of indices.
+ *
+ *    The memory is the program's work area: the slots in SpriteBuf and the transfers in SortList. SortList's
+ *    12 bytes for each command and its alignment are what the SCU's indirect DMA asks of its table (Janus's
+ *    scu/dma.h, scu_dma_xfer_t), so that is how the commands go to VDP1 VRAM, with level 1, the one that
+ *    ends in each V-blank-out of SGL's (system.md, "One frame with nothing drawn").
+ *
+ *    The limits are sprite.md's. MaxPolygons counts every command, MaxVertices the models' points, and the
+ *    call that passes either of them returns 0. SortListSize isn't checked by any call: the list has the first
+ *    SortListSize / 12 commands of the order. SGL writes past it and can show the same list again in the next
+ *    frame; here nothing is written past it and the next frame is its own. SpriteBufSize isn't checked either:
+ *    the slots need 72 bytes for each command, which SaturnRingLib's sizes have.
+ */
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "sgl_internal.h"
+#include "list_internal.h"
+
+/* VDP1 VRAM, and the command tables from its start (ST-013-R3, chapter 6). */
+#define SGL_VDP1_VRAM		0x25C00000UL
+#define SGL_TABLE_BYTES		(SGL_CMD_WORDS * sizeof(uint16_t))
+#define SGL_TABLE_USER_CLIP	1
+#define SGL_TABLE_LOCAL		2
+#define SGL_TABLE_FIRST		3	/* a frame's commands: tables 0 to 2 are the system ones (system.md) */
+
+/* CMDCTRL of the list's end, and of a second window's two tables, whose jump bits are 0 (sprite.md and
+ * records/list_frames.txt). */
+#define SGL_CTRL_END		0x8000
+#define SGL_CTRL_USER_CLIP	0x0008
+#define SGL_CTRL_LOCAL		0x000A
+
+#define SGL_WINDOWS		2	/* a frame's (CGADDRESS's sentence in interface.json) */
+#define SGL_WINDOW_COMMANDS	2	/* the second one's user clipping and local coordinates */
+
+/* 80.0 after slInitSystem, the same as slZdspLevel(1) gives: 160.0 shifted once (sprite.md). */
+#define SGL_ZDSP_LEVEL_START	1
+/* A FIXED has no more to shift out. //? slZdspLevel was measured at 1, 2, 3 and 7. */
+#define SGL_ZDSP_LEVEL_MAX	31
+
+/* The key is sorted a byte at a time. */
+#define SGL_SORT_BUCKETS	256
+#define SGL_SORT_PASSES		2
+#define SGL_SORT_BITS		8
+
+/* An entry of the SCU's indirect table, as Janus's scu_dma_xfer_t (scu/dma.h): 12 bytes on the Saturn. */
+typedef struct {
+	uint32_t bytes;
+	uint32_t destination;
+	uintptr_t source;
+} sgl_transfer_t;
+
+#define SGL_TRANSFER_BYTES	12
+
+#ifdef SGL_HOST_TEST
+/* sdk/tests/sgl_list.py builds this on the PC, where the work area is its own and nothing runs on its own: it
+ * calls _sgl_list_close and _sgl_list_upload for each frame. */
+#define SGL_INTERRUPTS	0
+#else
+_Static_assert(sizeof(sgl_transfer_t) == SGL_TRANSFER_BYTES, "a transfer is not an entry of the SCU's table");
+_Static_assert(sizeof(sgl_transfer_t) == sizeof(scu_dma_xfer_t), "nor Janus's");
+#define SGL_INTERRUPTS	1
+#endif
+
+#define SGL_DMA_LEVEL	1
+
+static struct {
+	sgl_slot_t *slots;
+	uint32_t slot_count;
+	uint32_t point_count;
+	bool open;			/* a call of this frame was made */
+	uint32_t window;		/* the one the calls are in */
+	bool second;			/* slWindow set the second one in this frame */
+	sgl_window_t windows[SGL_WINDOWS];
+	uint32_t zdsp_level;
+	sgl_model_draw_t model_draw;
+	uint16_t window_commands[SGL_WINDOW_COMMANDS][SGL_CMD_WORDS];
+	uint32_t transfer_count;	/* the list slSynch left ready */
+	sgl_window_t first_window;
+	volatile bool ready;
+} _sgl_list;
+
+static sgl_slot_t *_sgl_sort_heads[SGL_SORT_BUCKETS];
+static sgl_slot_t **_sgl_sort_tails[SGL_SORT_BUCKETS];
+
+void
+_sgl_list_init(uint16_t width, uint16_t height)
+{
+	/* slInitSystem's window is 0, 0, 319, 223, 160, 112 with 320x224 (sprite.md): the screen and its center,
+	 * as its VDP1 tables. //? sprite.md's are 320x224's. */
+	const sgl_window_t screen = {
+		.right = (int16_t)(width - 1),
+		.bottom = (int16_t)(height - 1),
+		.center_x = (int16_t)(width / 2),
+		.center_y = (int16_t)(height / 2)
+	};
+
+	_sgl_list.ready = false;
+	_sgl_list.open = false;
+	_sgl_list.slot_count = 0;
+	_sgl_list.point_count = 0;
+	_sgl_list.window = 0;
+	_sgl_list.second = false;
+	_sgl_list.windows[0] = screen;
+	_sgl_list.zdsp_level = SGL_ZDSP_LEVEL_START;
+	_sgl_list.slots = (sgl_slot_t *)(uintptr_t)SpriteBuf;
+}
+
+/* The first call of a frame: the frame before has to be out of SpriteBuf and SortList, which it is when slSynch
+ * has waited for a V-blank-out. When slSynch returned at once (SynchCount below 0), it is waited for here. */
+static void
+_sgl_list_open(void)
+{
+	if (_sgl_list.open) {
+		return;
+	}
+#if SGL_INTERRUPTS
+	while (_sgl_list.ready) {
+	}
+	scu_dma_level_wait(SGL_DMA_LEVEL);
+#endif
+	_sgl_list.open = true;
+	_sgl_list.slot_count = 0;
+	_sgl_list.point_count = 0;
+	_sgl_list.window = 0;
+	_sgl_list.second = false;
+}
+
+sgl_slot_t *
+_sgl_list_take(uint32_t slots, uint32_t points)
+{
+	_sgl_list_open();
+
+	if ((slots > (MaxPolygons - _sgl_list.slot_count)) || (points > (MaxVertices - _sgl_list.point_count))) {
+		return NULL;
+	}
+
+	sgl_slot_t * const first = &_sgl_list.slots[_sgl_list.slot_count];
+
+	for (uint32_t k = 0; k < slots; k++) {
+		first[k].kind = SGL_SLOT_NONE;
+		first[k].window = (uint8_t)_sgl_list.window;
+	}
+
+	_sgl_list.slot_count += slots;
+	_sgl_list.point_count += points;
+
+	return first;
+}
+
+const sgl_window_t *
+_sgl_list_window_at(uint32_t number)
+{
+	return &_sgl_list.windows[number];
+}
+
+const sgl_window_t *
+_sgl_list_window(void)
+{
+	_sgl_list_open();
+
+	return &_sgl_list.windows[_sgl_list.window];
+}
+
+FIXED
+_sgl_list_near_plane(void)
+{
+	return _sgl_system.screen_dist >> _sgl_list.zdsp_level;
+}
+
+int64_t
+_sgl_list_far_plane(const sgl_window_t *window, FIXED near)
+{
+	return window->limited ? (near + (int64_t)window->depth * SGL_FIXED_ONE) : INT32_MAX;
+}
+
+void
+_sgl_list_model_draw_set(sgl_model_draw_t draw)
+{
+	_sgl_list.model_draw = draw;
+}
+
+/* The nearest depth that is drawn, for the calls that follow: the key is taken in the call (sprite.md). */
+void
+slZdspLevel(uint16_t level)
+{
+	_sgl_list.zdsp_level = (level > SGL_ZDSP_LEVEL_MAX) ? SGL_ZDSP_LEVEL_MAX : level;
+}
+
+/* Before any command of the frame it replaces the first window, tables 1 and 2's; after one it is the
+ * frame's second window, and once there is a second one it returns 0 and changes nothing (sprite.md).
+ *
+ * //? The first window is the one that holds in the frames after. spec/ says a window holds until another
+ * slWindow, measured with one window, and doesn't say what holds after a frame with two. In records/
+ * list_frames.txt, [25]'s first frame comes after [24]'s, whose second window was another one, and has the
+ * first one's values in tables 1 and 2 before any call of its own could replace them (#386). */
+bool
+slWindow(int16_t left, int16_t top, int16_t right, int16_t bottom, int16_t depth, int16_t center_x, int16_t center_y)
+{
+	_sgl_list_open();
+
+	if (_sgl_list.second) {
+		return false;
+	}
+	if (_sgl_list.slot_count > 0) {
+		_sgl_list.second = true;
+		_sgl_list.window = 1;
+	}
+
+	_sgl_list.windows[_sgl_list.window] = (sgl_window_t){
+		.left = left,
+		.top = top,
+		.right = right,
+		.bottom = bottom,
+		.center_x = center_x,
+		.center_y = center_y,
+		.depth = depth,
+		.limited = true
+	};
+
+	return true;
+}
+
+static void
+_sgl_words_swap(uint16_t *command, uint32_t a, uint32_t b)
+{
+	/* A corner is two words, x and y. */
+	for (uint32_t k = 0; k < 2; k++) {
+		const uint16_t word = command[a + k];
+
+		command[a + k] = command[b + k];
+		command[b + k] = word;
+	}
+}
+
+void
+_sgl_list_corners_turn(uint16_t *command, const sgl_window_t *window)
+{
+	const int32_t left = window->left - window->center_x;
+	const int32_t right = window->right - window->center_x;
+	const int32_t top = window->top - window->center_y;
+	const int32_t bottom = window->bottom - window->center_y;
+	uint32_t inside = SGL_CORNERS;
+	bool all_left = true;
+	bool all_above = true;
+
+	for (uint32_t k = SGL_CORNERS; k > 0; k--) {
+		const int32_t x = (int16_t)command[SGL_CMD_XA + (k - 1) * 2];
+		const int32_t y = (int16_t)command[SGL_CMD_YA + (k - 1) * 2];
+
+		if ((x >= left) && (x <= right) && (y >= top) && (y <= bottom)) {
+			inside = k - 1;
+		}
+		all_left = all_left && (x < left);
+		all_above = all_above && (y < top);
+	}
+
+	/* The first corner inside becomes A: B is across from it, D down and C both. With none inside, across
+	 * when they are all left of the window and down when they are all above it. //? The four outside in
+	 * different directions aren't measured: each direction on its own here. */
+	const bool none = (inside == SGL_CORNERS);
+	const bool across = none ? all_left : ((inside == 1) || (inside == 2));
+	const bool down = none ? all_above : ((inside == 2) || (inside == 3));
+
+	if (across) {
+		_sgl_words_swap(command, SGL_CMD_XA, SGL_CMD_XB);
+		_sgl_words_swap(command, SGL_CMD_XD, SGL_CMD_XC);
+		command[SGL_CMD_CTRL] ^= SGL_CTRL_FLIP_ACROSS;
+	}
+	if (down) {
+		_sgl_words_swap(command, SGL_CMD_XA, SGL_CMD_XD);
+		_sgl_words_swap(command, SGL_CMD_XB, SGL_CMD_XC);
+		command[SGL_CMD_CTRL] ^= SGL_CTRL_FLIP_DOWN;
+	}
+}
+
+/* The commands of one window from the greatest key to the least, equal keys in call order (sprite.md): the slots
+ * linked in call order, then one stable pass for each byte of the key, the low one first. */
+static sgl_slot_t *
+_sgl_list_sort(uint32_t window)
+{
+	sgl_slot_t *first = NULL;
+	sgl_slot_t **tail = &first;
+
+	for (uint32_t k = 0; k < _sgl_list.slot_count; k++) {
+		sgl_slot_t * const slot = &_sgl_list.slots[k];
+
+		if ((slot->kind == SGL_SLOT_COMMAND) && (slot->window == window)) {
+			*tail = slot;
+			tail = &slot->next;
+		}
+	}
+	*tail = NULL;
+
+	for (uint32_t pass = 0; pass < SGL_SORT_PASSES; pass++) {
+		const uint32_t shift = pass * SGL_SORT_BITS;
+
+		for (uint32_t k = 0; k < SGL_SORT_BUCKETS; k++) {
+			_sgl_sort_tails[k] = &_sgl_sort_heads[k];
+		}
+		for (sgl_slot_t *slot = first; slot != NULL; slot = slot->next) {
+			const uint32_t bucket = (slot->key >> shift) & (SGL_SORT_BUCKETS - 1);
+
+			*_sgl_sort_tails[bucket] = slot;
+			_sgl_sort_tails[bucket] = &slot->next;
+		}
+
+		tail = &first;
+		for (uint32_t k = SGL_SORT_BUCKETS; k > 0; k--) {
+			if (_sgl_sort_tails[k - 1] != &_sgl_sort_heads[k - 1]) {
+				*tail = _sgl_sort_heads[k - 1];
+				tail = _sgl_sort_tails[k - 1];
+			}
+		}
+		*tail = NULL;
+	}
+
+	return first;
+}
+
+static void
+_sgl_list_transfer_add(const uint16_t *command)
+{
+	sgl_transfer_t * const transfers = (sgl_transfer_t *)(uintptr_t)SortList;
+	const uint32_t count = _sgl_list.transfer_count;
+
+	if (count >= (SortListSize / SGL_TRANSFER_BYTES)) {
+		return;
+	}
+
+	transfers[count] = (sgl_transfer_t){
+		.bytes = SGL_TABLE_BYTES,
+		.destination = SGL_VDP1_VRAM + (SGL_TABLE_FIRST + count) * SGL_TABLE_BYTES,
+		.source = (uintptr_t)command
+	};
+	_sgl_list.transfer_count = count + 1;
+}
+
+/* The second window's two tables. The words the VDP1 doesn't read are 0 here: sprite.md says they hold other
+ * values in SGL's, without a rule. */
+static void
+_sgl_list_second_window_add(void)
+{
+	const sgl_window_t * const window = &_sgl_list.windows[1];
+	uint16_t * const clip = _sgl_list.window_commands[0];
+	uint16_t * const local = _sgl_list.window_commands[1];
+
+	for (uint32_t k = 0; k < SGL_CMD_WORDS; k++) {
+		clip[k] = 0;
+		local[k] = 0;
+	}
+	clip[SGL_CMD_CTRL] = SGL_CTRL_USER_CLIP;
+	clip[SGL_CMD_XA] = (uint16_t)window->left;
+	clip[SGL_CMD_YA] = (uint16_t)window->top;
+	clip[SGL_CMD_XC] = (uint16_t)window->right;
+	clip[SGL_CMD_YC] = (uint16_t)window->bottom;
+	local[SGL_CMD_CTRL] = SGL_CTRL_LOCAL;
+	local[SGL_CMD_XA] = (uint16_t)window->center_x;
+	local[SGL_CMD_YA] = (uint16_t)window->center_y;
+
+	_sgl_list_transfer_add(clip);
+	_sgl_list_transfer_add(local);
+}
+
+/* The frame's models drawn, each window sorted, and a transfer for each command. */
+static void
+_sgl_list_build(void)
+{
+	for (uint32_t k = 0; k < _sgl_list.slot_count; k++) {
+		if (_sgl_list.slots[k].kind == SGL_SLOT_MODEL) {
+			_sgl_list.model_draw(&_sgl_list.slots[k]);
+		}
+	}
+
+	for (uint32_t window = 0; window < (_sgl_list.second ? SGL_WINDOWS : 1); window++) {
+		const sgl_slot_t *slot = _sgl_list_sort(window);
+
+		/* A second window without a command has no tables (CGADDRESS's sentence in interface.json). */
+		if ((window > 0) && (slot != NULL)) {
+			_sgl_list_second_window_add();
+		}
+		for (; slot != NULL; slot = slot->next) {
+			_sgl_list_transfer_add(slot->as.command);
+		}
+	}
+
+#if SGL_INTERRUPTS
+	if (_sgl_list.transfer_count > 0) {
+		sgl_transfer_t * const transfers = (sgl_transfer_t *)(uintptr_t)SortList;
+
+		transfers[_sgl_list.transfer_count - 1].source |= SCU_DMA_INDIRECT_TABLE_END;
+	}
+#endif
+}
+
+void
+_sgl_list_close(void)
+{
+	/* A frame without a call waits for nothing, since it doesn't use the buffers: slSynch has to return at once
+	 * with SynchCount below 0 (system.md). If the list before hasn't gone out yet, this empty one goes instead. */
+	_sgl_list.transfer_count = 0;
+	if (_sgl_list.open) {
+		_sgl_list_build();
+	}
+
+	_sgl_list.first_window = _sgl_list.windows[0];
+	_sgl_list.open = false;
+	/* The V-blank-out reads the rest once this is set. */
+	__asm__ volatile ("" : : : "memory");
+	_sgl_list.ready = true;
+}
+
+static void
+_sgl_list_word_write(uint32_t table, uint32_t word, uint16_t value)
+{
+	_sgl_bus_write16(SGL_VDP1_VRAM + table * SGL_TABLE_BYTES + word * sizeof(uint16_t), value);
+}
+
+void
+_sgl_list_upload(void)
+{
+	if (!_sgl_list.ready) {
+		return;
+	}
+
+	/* The first window's words, in the tables slInitSystem wrote: the others stay as they are (#319). */
+	_sgl_list_word_write(SGL_TABLE_USER_CLIP, SGL_CMD_XA, (uint16_t)_sgl_list.first_window.left);
+	_sgl_list_word_write(SGL_TABLE_USER_CLIP, SGL_CMD_YA, (uint16_t)_sgl_list.first_window.top);
+	_sgl_list_word_write(SGL_TABLE_USER_CLIP, SGL_CMD_XC, (uint16_t)_sgl_list.first_window.right);
+	_sgl_list_word_write(SGL_TABLE_USER_CLIP, SGL_CMD_YC, (uint16_t)_sgl_list.first_window.bottom);
+	_sgl_list_word_write(SGL_TABLE_LOCAL, SGL_CMD_XA, (uint16_t)_sgl_list.first_window.center_x);
+	_sgl_list_word_write(SGL_TABLE_LOCAL, SGL_CMD_YA, (uint16_t)_sgl_list.first_window.center_y);
+
+	/* END after the last command, its CMDCTRL alone: nothing past it is written (sprite.md). */
+	_sgl_list_word_write(SGL_TABLE_FIRST + _sgl_list.transfer_count, SGL_CMD_CTRL, SGL_CTRL_END);
+
+#if SGL_INTERRUPTS
+	if (_sgl_list.transfer_count > 0) {
+		const scu_dma_level_cfg_t cfg = {
+			.mode = SCU_DMA_MODE_INDIRECT,
+			.xfer.indirect = (scu_dma_xfer_t *)(uintptr_t)SortList,
+			.space = SCU_DMA_SPACE_BUS_B,
+			.stride = SCU_DMA_STRIDE_2_BYTES,
+			.update = SCU_DMA_UPDATE_NONE
+		};
+		scu_dma_handle_t handle = { 0 };
+
+		scu_dma_config_buffer(&handle, &cfg);
+		scu_dma_config_set(SGL_DMA_LEVEL, SCU_DMA_START_FACTOR_ENABLE, &handle, NULL);
+		scu_dma_level_end_set(SGL_DMA_LEVEL, NULL, NULL);
+		scu_dma_level_fast_start(SGL_DMA_LEVEL);
+	}
+#else
+	const sgl_transfer_t * const transfers = (const sgl_transfer_t *)SortList;
+
+	for (uint32_t k = 0; k < _sgl_list.transfer_count; k++) {
+		const uint16_t * const words = (const uint16_t *)transfers[k].source;
+
+		for (uint32_t w = 0; w < SGL_CMD_WORDS; w++) {
+			_sgl_bus_write16(transfers[k].destination + w * sizeof(uint16_t), words[w]);
+		}
+	}
+#endif
+	_sgl_list.ready = false;
+}

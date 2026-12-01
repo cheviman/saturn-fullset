@@ -27,6 +27,7 @@
 #include <smpc/smc.h>
 #include <vdp.h>
 
+#include "list_internal.h"
 #include "math_internal.h"
 #include "sgl_internal.h"
 
@@ -172,6 +173,8 @@ _sgl_vblank_out(void *work __unused)
 {
 	/* Every V-blank-out SGL writes FBCR 0000 (system.md, "One frame", at 66745). */
 	MEMORY_WRITE(16, VDP1(FBCR), SGL_VDP1_FBCR);
+	/* And then its DMA (at 66767): the list slSynch closed goes to VDP1 VRAM. */
+	_sgl_list_upload();
 	_sgl_system.vblank_out_count++;
 }
 
@@ -343,6 +346,8 @@ slInitSystem(uint16_t tv, TEXTURE *textures, int8_t frames)
 	_sgl_system.screen_dist = (FIXED)(_sgl_system.width / 2) << SGL_FIXED_SHIFT;
 	MsScreenDist = _sgl_system.screen_dist;
 
+	_sgl_list_init(_sgl_system.width, _sgl_system.height);
+
 	vdp_sync_vblank_in_set(_sgl_vblank_in, NULL);
 	vdp_sync_vblank_out_set(_sgl_vblank_out, NULL);
 }
@@ -359,6 +364,9 @@ slSynch(void)
 	 * against the slSynch, are not measured (#257): those wait a V-blank-in. */
 	const int8_t c = SynchCount;
 	const uint8_t k = SynchConst;
+
+	/* First, so that the registers and the list are one frame's. */
+	_sgl_list_close();
 
 	_sgl_system.commit_due = true;
 
