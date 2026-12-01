@@ -31,8 +31,12 @@
 // A word of an entry, by its byte offset in scsp/sound.h.
 #define E(off)			((off) / 2)
 
-// The blocks the writer keeps clear of the slot: the one it is in and the next (scsp/sound.h).
+// The blocks the writer keeps clear of the slot: the one it is in and the next (scsp/sound.h). After a delay, the
+// first block it writes is one more ahead when the ring has that many clear. Without it there can be almost no time to
+// write that block whole before the slot comes too near again, and the sound stops twice: measured on
+// sdk/tests/audio_stream's late disc, with 3,600 samples of 4,096 between the two.
 #define BLOCKS_CLEAR_OF_SLOT	2
+#define BLOCKS_AFTER_DELAY	3
 
 #define BLOCK			SCSP_SOUND_RING_BLOCK
 #define WORD_SIZE		2
@@ -92,16 +96,24 @@ _late_skip(scsp_sound_feed_t *feed)
 		return;
 	}
 
-	const uint16_t first = _status(feed, 0, SCSP_SOUND_FEED_S_ENTERED) + BLOCKS_CLEAR_OF_SLOT;
-	const int16_t skipped = (int16_t)(first - feed->block);
+	const uint16_t entered = _status(feed, 0, SCSP_SOUND_FEED_S_ENTERED);
 
-	if (skipped <= 0) {
+	if ((int16_t)(entered + BLOCKS_CLEAR_OF_SLOT - feed->block) <= 0) {
 		return;
 	}
-	feed->underruns++;
-	feed->silent_blocks += (uint16_t)skipped;
-	feed->block = first;
-	feed->ring_block = (uint16_t)((feed->ring_block + (uint16_t)skipped) % feed->blocks);
+
+	// Of the ring's blocks, the slot's and the one that may be being cleared aren't clear.
+	const uint16_t ahead = (feed->blocks - 2 < BLOCKS_AFTER_DELAY) ? feed->blocks - 2 : BLOCKS_AFTER_DELAY;
+	const uint16_t skipped = (uint16_t)(entered + ahead - feed->block);
+
+	if (!feed->silent) {
+		// With nothing written since the last time, it's the same silence that goes on.
+		feed->underruns++;
+		feed->silent = true;
+	}
+	feed->silent_blocks += skipped;
+	feed->block += skipped;
+	feed->ring_block = (uint16_t)((feed->ring_block + skipped) % feed->blocks);
 	feed->offset = 0;
 }
 
@@ -182,6 +194,7 @@ scsp_sound_feed_open(scsp_sound_feed_t *feed, uint8_t slot, uint8_t channels)
 	feed->block = 0;
 	feed->ring_block = 0;
 	feed->offset = 0;
+	feed->silent = false;
 	feed->underruns = 0;
 	feed->silent_blocks = 0;
 	feed->turn++;
@@ -266,6 +279,7 @@ scsp_sound_feed_write(scsp_sound_feed_t *feed, const int16_t * const *samples, u
 				    samples[part][done];
 			}
 		}
+		feed->silent = false;
 		done += run;
 		feed->offset += run;
 		if (feed->offset == BLOCK) {

@@ -173,6 +173,7 @@ typedef struct scsp_sound_feed {
 	uint16_t block;
 	uint16_t ring_block;
 	uint16_t offset;
+	bool silent;		/* it ran out, and nothing was written since */
 	/* How many times this play ran out of sound, and the blocks that had some silence in them, or were all of it,
 	 * because of that. They are counted when the program comes to write (scsp_sound_feed_room_get() or _write()). */
 	uint32_t underruns;

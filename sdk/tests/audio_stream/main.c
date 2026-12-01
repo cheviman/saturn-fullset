@@ -24,6 +24,7 @@
 
 #if AST_DISC == AST_READS
 #include <fs_load.h>
+#include <mm/lwram.h>
 #endif
 
 #define RECORD		((volatile uint32_t *)VDP2_VRAM_ADDR(0, AST_RECORD_OFFSET))
@@ -53,7 +54,7 @@ static uint32_t _seen_place;
 static bool _look;
 static uint32_t _copied;
 static cpu_perf_t _call;
-static cpu_perf_t _wall;
+static cpu_perf_t _wall __unused;
 static uint32_t _calls;
 static uint32_t _time;
 static uint32_t _longest;
@@ -110,8 +111,8 @@ _blocks_look(void)
 		}
 		_seen++;
 		_seen_place = (_seen_place + 1) % feed->blocks;
+		RECORD[AST_W_SEEN] = _seen;
 	}
-	RECORD[AST_W_SEEN] = _seen;
 }
 
 static void

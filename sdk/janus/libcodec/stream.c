@@ -48,8 +48,8 @@
 #define STATUS_CODE_MASK	0x0F
 // The times a count of the partition's sectors that went down is asked for before it's believed.
 #define POLL_TRIES		3
-// The times the drive is asked whether it has stopped before another read: some 80 ms on the native.
-#define RELEASE_TRIES		200
+// The times the drive is asked whether it has stopped, before anything else is asked of it: some 80 ms on the native.
+#define HALT_TRIES		200
 // The times a frame that isn't the expected one is read again from the disc.
 #define FRAME_TRIES		3
 
@@ -223,11 +223,55 @@ _pitch(uint32_t rate, scsp_sound_play_t *play)
 
 // ---------- The drive ----------
 
+// The sectors of the last range that haven't come.
+static uint32_t
+_range_left(void)
+{
+	return _drive.requested - _drive.taken - _drive.buffered;
+}
+
+// Whether the drive says that it has stopped, or isn't reading.
+static bool
+_drive_stopped(void)
+{
+	cd_block_status_t status;
+
+	if (cd_block_cmd_status_get(&status) != 0) {
+		return false;
+	}
+
+	switch (status.cd_status & STATUS_CODE_MASK) {
+	case CD_STATUS_BUSY:
+	case CD_STATUS_PLAY:
+	case CD_STATUS_SEEK:
+	case CD_STATUS_SCAN:
+	case CD_STATUS_RETRY:
+		return false;
+	default:
+		return true;
+	}
+}
+
+// Stops the drive, if it was left reading a range that hasn't all come. Seek Disc's "hold the pickup where it is"
+// (cd-block_cdda.c) is for data as for audio. A sector still on its way goes to this partition while the drive is
+// connected to it, and would be taken for another's, so nothing else is asked of either until the drive says it has
+// stopped. //? That no sector comes after that isn't in any manual we have.
+static void
+_drive_halt(void)
+{
+	if (_drive.ours && _range_left() != 0) {
+		(void)cd_block_cdda_pause();
+		for (uint32_t i = 0; i < HALT_TRIES && !_drive_stopped(); i++) {
+		}
+	}
+	_drive.ours = false;
+}
+
 // The sequence goes on from what is in the window, and nothing in the CD block counts: it's asked for again.
 static void
 _partition_drop(void)
 {
-	_drive.ours = false;
+	_drive_halt();
 	(void)cd_block_cmd_selector_reset(0, CODEC_STREAM_PARTITION);
 	_drive.requested = _drive.taken;
 	_drive.request = _drive.take;
@@ -252,13 +296,6 @@ _sequence_begin(uint32_t offset)
 	_decoder.get = offset & SECTOR_MASK;
 	_drive.take = offset / SECTOR_SIZE;
 	_partition_drop();
-}
-
-// The sectors of the last range that haven't come.
-static uint32_t
-_range_left(void)
-{
-	return _drive.requested - _drive.taken - _drive.buffered;
 }
 
 // Looks at how many sectors the partition has. False when something else emptied it.
@@ -303,28 +340,6 @@ _range_play(void)
 	    cd_block_cmd_disk_play(0, _sound.file.fad + _drive.range + _drive.range_count - left, (int32_t)left) == 0;
 }
 
-// Whether the drive says that it has stopped, or isn't reading.
-static bool
-_drive_stopped(void)
-{
-	cd_block_status_t status;
-
-	if (cd_block_cmd_status_get(&status) != 0) {
-		return false;
-	}
-
-	switch (status.cd_status & STATUS_CODE_MASK) {
-	case CD_STATUS_BUSY:
-	case CD_STATUS_PLAY:
-	case CD_STATUS_SEEK:
-	case CD_STATUS_SCAN:
-	case CD_STATUS_RETRY:
-		return false;
-	default:
-		return true;
-	}
-}
-
 // Looks at the partition, and has the drive read what comes next if it's time to, or go on if it stopped.
 static void
 _drive_service(void)
@@ -362,19 +377,10 @@ _drive_service(void)
 static void
 _drive_release(void)
 {
-	if (!_poll() || !_drive.ours || _range_left() == 0) {
-		_drive.ours = false;
-		return;
+	if (_poll()) {
+		_drive_halt();
+		(void)_poll();
 	}
-
-	// Seek Disc's "hold the pickup where it is" (cd-block_cdda.c), for data as for audio. A sector still on its way
-	// goes to this partition as long as the drive is connected to it, so nothing else is connected until the drive
-	// says it has stopped. //? That no sector comes after that isn't in any manual we have.
-	(void)cd_block_cdda_pause();
-	for (uint32_t i = 0; i < RELEASE_TRIES && !_drive_stopped(); i++) {
-	}
-	_drive.ours = false;
-	(void)_poll();
 }
 
 // Takes up to sectors sectors from the CD block into the window, one for each Get Then Delete Sector Data: what a
@@ -588,14 +594,30 @@ _slices_wanted(void)
 	return (wanted < PIECE_SLICES) ? wanted : PIECE_SLICES;
 }
 
-// The sound goes on while something else has the drive: with what is in the CD block, and no more.
+static bool
+_active(void)
+{
+	return _state == CODEC_STREAM_STARTING || _state == CODEC_STREAM_PLAYING;
+}
+
+// Whether all of the sound is in the feed.
+static bool
+_all_written(void)
+{
+	return _decoder.ended && _decoder.job == CPU_JOB_NONE && _decoder.done == _piece.count;
+}
+
+// The sound goes on while something else has the drive: with what is in the CD block, and no more. Once all of it is
+// in the feed, the feed isn't asked for room: it would take the slots' coming to the end for a delay.
 static void
 _work(void)
 {
-	if (_state != CODEC_STREAM_STARTING && _state != CODEC_STREAM_PLAYING) {
+	if (!_active()) {
 		return;
 	}
-	_decode(_slices_wanted());
+	if (!_all_written()) {
+		_decode(_slices_wanted());
+	}
 	_sectors_take(UPDATE_SECTORS);
 }
 
@@ -606,7 +628,7 @@ _work(void)
 static void
 _ahead_wait(void)
 {
-	if (_state != CODEC_STREAM_STARTING && _state != CODEC_STREAM_PLAYING) {
+	if (!_active()) {
 		return;
 	}
 	(void)_poll();
@@ -616,7 +638,7 @@ _ahead_wait(void)
 
 	const uint32_t underruns = _feed.underruns;
 
-	while ((_state == CODEC_STREAM_STARTING || _state == CODEC_STREAM_PLAYING) && _feed.underruns == underruns) {
+	while (_active() && _feed.underruns == underruns) {
 		if (_range_left() == 0 && (_drive.request == SECTOR_NONE || _drive.buffered > CODEC_STREAM_SECTORS_LOW)) {
 			return;
 		}
@@ -786,7 +808,7 @@ codec_stream_play(const codec_stream_file_t *file, const codec_stream_play_t *pl
 void
 codec_stream_stop(void)
 {
-	if (_state != CODEC_STREAM_STARTING && _state != CODEC_STREAM_PLAYING) {
+	if (!_active()) {
 		return;
 	}
 
@@ -808,7 +830,7 @@ codec_stream_stop(void)
 void
 codec_stream_update(void)
 {
-	if (_state != CODEC_STREAM_STARTING && _state != CODEC_STREAM_PLAYING) {
+	if (!_active()) {
 		return;
 	}
 
@@ -825,7 +847,8 @@ codec_stream_update(void)
 	}
 
 	_work();
-	if (_state != CODEC_STREAM_STARTING && _state != CODEC_STREAM_PLAYING) {
+	if (!_active()) {
+		// A frame that couldn't be read ended it.
 		return;
 	}
 	_drive.updates++;
@@ -833,18 +856,16 @@ codec_stream_update(void)
 		_drive_service();
 	}
 
-	const bool all_written = _decoder.ended && _decoder.job == CPU_JOB_NONE && _decoder.done == _piece.count;
-
 	if (_state == CODEC_STREAM_STARTING) {
 		const uint32_t half = _config.blocks / 2;
 		const uint32_t blocks = (half > START_BLOCKS_MIN) ? half : START_BLOCKS_MIN;
 
 		// Any answer but OK is tried again: the ring isn't clear yet, or the driver's queue is full.
-		if ((all_written || scsp_sound_feed_ahead_get(&_feed) >= blocks * BLOCK_SAMPLES) &&
+		if ((_all_written() || scsp_sound_feed_ahead_get(&_feed) >= blocks * BLOCK_SAMPLES) &&
 		    scsp_sound_feed_start(&_feed, &_sound.play) == SCSP_SOUND_OK) {
 			_state = CODEC_STREAM_PLAYING;
 		}
-	} else if (all_written && scsp_sound_feed_played_get(&_feed)) {
+	} else if (_all_written() && scsp_sound_feed_played_get(&_feed)) {
 		codec_stream_stop();
 	}
 }
