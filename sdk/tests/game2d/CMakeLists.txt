@@ -48,7 +48,7 @@ saturn_add_sound_driver(pong_control)
 # The limits of limits.c, each with its number there.
 foreach(_limit IN ITEMS "commands=1" "text_colors=2" "sprite_palettes=3" "sprite_vram=4" "sounds=5" "sound_ram=6"
 		"radius=7" "line=8" "color=9" "camera_left_on=10" "frame=11" "maps=12" "front_maps=13" "map_twice=14"
-		"action=15" "map_vram=16")
+		"action=15" "map_vram=16" "map_stale=17")
 	string(REPLACE "=" ";" _pair "${_limit}")
 	list(GET _pair 0 _name)
 	list(GET _pair 1 _number)

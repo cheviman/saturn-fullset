@@ -844,11 +844,13 @@ typedef struct TileMapAsset {
 	  .mapWidth = SYMBOL##_MAP_WIDTH, .mapHeight = SYMBOL##_MAP_HEIGHT,                                \
 	  .tileSide = SYMBOL##_TILE_SIDE, .paletteCount = SYMBOL##_PALETTES, .bpp = SYMBOL##_BPP }
 
-// A loaded tile map. width and height are its dots, the game's to read (a camera's limits); index is the layer's.
+// A loaded tile map. width and height are its dots, the game's to read (a camera's limits); index and unloads are the
+// layer's: the unloadTileMaps calls before it was loaded, so one from before the last stops on an assert.
 typedef struct TileMap {
 	int index;
 	int width;
 	int height;
+	uint32_t unloads;
 } TileMap;
 
 // What getTile returns outside the map.
@@ -881,7 +883,9 @@ extern TileMap loadTileMap(const TileMapAsset *asset);
 /**
  * Takes every tile map off the screen and frees what they took: for a game that loads each level's.
  *
- * A map loaded before isn't valid any more, nor shown, though this frame drew it before. The VDP2's registers.
+ * A map loaded before isn't valid any more, nor shown, though this frame drew it before: drawTileMap, setTileMapFront
+ * and getTile stop it with an assert, "game2d: a tile map from before unloadTileMaps", even once a new map takes its
+ * plane (#385). The VDP2's registers.
  *
  * Cost: up to a field.
  *

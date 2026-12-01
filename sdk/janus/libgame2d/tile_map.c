@@ -2,9 +2,9 @@
  *    Name:         tile_map.c
  *    Description:  libgame2d's tile maps (#46): satasset's tile sets and maps on the VDP2's scroll planes, through
  *                  liblayer2d's scroll_plane (#122), each shown in the frames that draw it.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      30-11-2026
- *    Modified:     30-11-2026 (#374: a map drawn before a load in the same frame stays on)
+ *    Modified:     01-12-2026 (#385: a map from before unloadTileMaps stops on an assert)
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2).
@@ -56,6 +56,9 @@ static fix16_t _scroll_x[GAME_TILE_MAPS_MAX];
 static fix16_t _scroll_y[GAME_TILE_MAPS_MAX];
 static plane_layer_t _layer;
 static uint8_t _count;
+// The unloadTileMaps calls so far: a map keeps the number it was loaded under, and one from before the last unload is
+// no longer the map at its index (#385). It comes round after 2^32 unloads, past any game's.
+static uint32_t _unloads;
 
 static const vdp2_scrn_t _screens[GAME_TILE_MAPS_MAX] = {
 	VDP2_SCRN_NBG0, VDP2_SCRN_NBG1, VDP2_SCRN_NBG2, VDP2_SCRN_NBG3
@@ -185,7 +188,8 @@ loadTileMap(const TileMapAsset *asset)
 	return (TileMap){
 		.index = index,
 		.width = asset->mapWidth * asset->tileSide,
-		.height = asset->mapHeight * asset->tileSide
+		.height = asset->mapHeight * asset->tileSide,
+		.unloads = _unloads
 	};
 }
 
@@ -207,6 +211,7 @@ unloadTileMaps(void)
 		_cells[i] = NULL;
 	}
 	_count = 0;
+	_unloads++;
 	__game2d.frame_end = NULL;
 }
 
@@ -214,6 +219,8 @@ static void
 _check(TileMap map)
 {
 	assert((map.width != 0) && (map.index < _count) && "game2d: a tile map that isn't loaded (loadTileMap)");
+	// The index alone would pass once another map takes it after an unload, and act on that map.
+	assert((map.unloads == _unloads) && "game2d: a tile map from before unloadTileMaps");
 	(void)map;
 }
 
