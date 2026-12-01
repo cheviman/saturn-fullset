@@ -2,9 +2,9 @@
  *    Name:         sprite_vram.c
  *    Description:  VDP1 VRAM for sprites (#121): one vram_pool for each region vdp1_vram_partitions_set
  *                  cuts for them, and the loads queued on Janus's VBLANK-IN DMA queue.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      21-11-2026
- *    Modified:     21-11-2026
+ *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -78,6 +78,22 @@ sprite_vram_free(sprite_vram_kind_t kind, void *addr)
 	}
 
 	return vram_pool_free(&_pools[kind], addr);
+}
+
+bool
+sprite_vram_free_get(uint32_t *free)
+{
+	bool cut = false;
+
+	*free = 0;
+	for (uint32_t kind = 0; kind < SPRITE_VRAM_KIND_COUNT; kind++) {
+		if (_cut[kind]) {
+			*free += vram_pool_free_get(&_pools[kind]);
+			cut = true;
+		}
+	}
+
+	return cut;
 }
 
 bool
