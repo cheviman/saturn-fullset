@@ -428,12 +428,13 @@ come on top of this (the SDK milestone's issues).
    ```
 
    janus.h in a C++ program under C++20 and C++17 (#339), [`tests/fix16_mat33_cxx`](tests/fix16_mat33_cxx):
-   `fix16_mat33_t` built from nine different values (at run time, at compile time and by `from_double`), two
-   discs, `-std=c++20` and the SDK's `-std=c++17`, each compiled with `-Wsystem-headers` so janus.h's warnings
-   show. `fix16_mat33_cxx.py` fails on a warning from gamemath, the test or a place no issue names (#353's three
-   are listed), checks that each disc prints its `__cplusplus` and every value in its place, and that both
-   controls, the constructor's old parenthesized form, fail to build: under C++20 on "could not convert", under
-   C++17 with `-Werror` on GCC's warning:
+   `fix16_mat33_t` built from nine different values (at run time, at compile time and by `from_double`) and from
+   three rows (#354, at run time and at compile time), two discs, `-std=c++20` and the SDK's `-std=c++17`, each
+   compiled with `-Wsystem-headers` so janus.h's warnings show. `fix16_mat33_cxx.py` fails on any warning (none is
+   known since #353), checks that each disc prints its `__cplusplus` and every value in its place, and that the
+   controls fail to build: the constructor's old parenthesized form under C++20 on "could not convert" and under
+   C++17 with `-Werror` on GCC's warning, `__noreturn` where #353 found it on both of its warnings, and the
+   constructor from rows declared and never defined, as before #354, on its undefined reference:
 
    ```
    py sdk/tests/fix16_mat33_cxx.py build/sdk
@@ -1419,6 +1420,17 @@ discs stay in `<folder>/build`, for the console.
 ```
 python3 sdk/tests/sh2_cache.py build/sdk
 python3 sdk/tests/sh2_cache.py build/sdk --control changed
+```
+
+`cpu_dual_slave_set` and `cpu_dual_master_set` write their entry in memory before any volatile access after them,
+so an entry set just before `cpu_dual_slave_notify` is the one the slave runs (#391): the entries are volatile, as
+GCC moves an ordinary write past a volatile one, and with LTO it did. The check,
+[`tests/cpu_dual_entry`](tests/cpu_dual_entry): four rounds that set an entry, notify the slave and wait, A, B, A,
+B, must print `rounds ABAB`; the control links `cpu_dual.c` as it was before #391 into the program, and must not
+(it printed `rounds ---B`, 01-12-2026). It needs no option: the script builds and runs both.
+
+```
+python3 sdk/tests/cpu_dual_entry.py build/sdk
 ```
 
 ### Each SH-2's time
