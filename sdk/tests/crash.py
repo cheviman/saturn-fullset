@@ -170,6 +170,14 @@ def expected_of(name):
 		return Expected(ADDRESS, "master", marks("main.c", ["UNKNOWN"]) + [("no_unwind_call", None, 0)], "?")
 	if name == "crash_wild":
 		return Expected(ADDRESS, "master", [("?", None, 0), mark_line("main.c", "WILD", 1), mark_line("main.c", "WILD", 2)])
+	# #397: the callers past a function whose rows are in .eh_frame: assembly with .cfi lines, which has no source
+	# lines, and C++ with exceptions.
+	if name == "crash_cfi":
+		return Expected(ADDRESS, "master", marks("main.c", ["ADDRESS"])[:3] + [("cfi_call", None, 0),
+			mark_line("main.c", "CFI")])
+	if name == "crash_cxx":
+		return Expected(ADDRESS, "master", marks("main.c", ["ADDRESS"])[:3] + [mark_line("cxx_frame.cpp", "CXX"),
+			mark_line("main.c", "CXX")])
 	if name == "crash_copy":
 		return Expected(ADDRESS, "master", [("no_unwind_copy", None, 0), ("pr?",) + mark_line("main.c", "COPY", 1)], "?")
 	m = re.fullmatch(r"crash_job_(assert|address)_(?:all|job|poll)", name)
@@ -209,14 +217,14 @@ def mark_line(source, case, frame=None):
 # The discs whose crash must be the one expected_of gives.
 PLAIN = ["crash_address", "crash_undefined", "crash_null", "crash_assert", "crash_unknown", "crash_wild", "crash_copy",
 	"crash_broken", "crash_interrupt", "crash_slave_masked", "crash_slave_clock",
-	"crash_slave_own_nmi", "crash_slave_abort"]
+	"crash_slave_own_nmi", "crash_slave_abort", "crash_cfi", "crash_cxx"]
 JOBS = ["crash_job_%s_%s" % (case, wait) for case in ("assert", "address") for wait in ("all", "job", "poll")]
 SLOW = ["crash_job_slow_%s" % wait for wait in ("all", "job", "poll")]
 PLACES = ["row", "loaded", "branch", "slot", "call", "call_slot", "ret", "ret_slot", "ret_tail", "not_taken", "two"]
 OTHERS = ["crash_registers", "crash_nosymbols", "crash_overwrite", "crash_nested", "crash_default", "crash_slave_both",
 	"crash_slave_master", "crash_slave_clock_master", "crash_slave_late", "crash_slave_stack", "crash_slave_own_nmi_out", "crash_slave_nmi"]
 # What a tree from before #25 has no symbols for.
-NEW_ONLY = ["crash_broken", "crash_overwrite", "crash_slave_late"]
+NEW_ONLY = ["crash_broken", "crash_overwrite", "crash_slave_late", "crash_cfi", "crash_cxx"]
 
 
 # ============================================================================

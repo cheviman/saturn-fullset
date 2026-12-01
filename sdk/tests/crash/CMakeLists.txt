@@ -1,9 +1,9 @@
 # Name:         CMakeLists.txt
 # Description:  The crash tests' project (#25, #368). sdk/tests/crash.py builds it, runs its discs and reads the
 #               screen and the SCIs.
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      30-11-2026
-# Modified:     30-11-2026
+# Modified:     01-12-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -39,6 +39,15 @@ foreach(_name IN ITEMS address undefined null assert unknown registers wild copy
 	endif()
 	math(EXPR _case "${_case} + 1")
 endforeach()
+# #397: CASE_ADDRESS called through assembly whose .cfi rows gas writes to .eh_frame (15), and through C++ built with
+# -fexceptions (16), whose rows GCC writes there.
+if(NOT CRASH_OLD_SDK)
+	saturn_add_disc(crash_cfi SOURCES main.c cfi.sx ${_title} ${_symbols})
+	target_compile_definitions(crash_cfi PRIVATE DEBUG CRASH_CASE=15)
+	saturn_add_disc(crash_cxx SOURCES main.c cxx_frame.cpp ${_title} ${_symbols})
+	target_compile_definitions(crash_cxx PRIVATE DEBUG CRASH_CASE=16)
+	set_source_files_properties(cxx_frame.cpp PROPERTIES COMPILE_OPTIONS "-fexceptions")
+endif()
 saturn_add_disc(crash_nosymbols SOURCES main.c ${_title} ${_no_symbols})
 target_compile_definitions(crash_nosymbols PRIVATE DEBUG CRASH_CASE=0)
 saturn_add_disc(crash_default SOURCES main.c ${_title})

@@ -1,10 +1,10 @@
 /**
  *    Name:         dwarf_frame.h
- *    Description:  A reader for DWARF's call frame information (.debug_frame): for each FDE, where the
- *                  CFA, the return address and r14 are at every address of its range.
- *    Version:      0.1.0
+ *    Description:  A reader for DWARF's call frame information (.debug_frame, and .eh_frame since #397):
+ *                  for each FDE, where the CFA, the return address and r14 are at every address of its range.
+ *    Version:      0.2.0
  *    Created:      18-11-2026
- *    Modified:     18-11-2026
+ *    Modified:     01-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -45,6 +45,14 @@ typedef struct dwarf_frame {
 // On failure it returns false with a message in error and leaves out empty; dwarf_frame_free is safe
 // on it either way.
 bool dwarf_frame_read(dwarf_frame_t *out, const uint8_t *debug_frame, size_t size,
+	char *error, size_t error_size);
+
+// Reads every CIE and FDE of .eh_frame and adds its FDEs after those already in out (#397): what GCC writes for
+// libgcc's functions, for assembly with .cfi lines and for C++ with exceptions, which .debug_frame doesn't hold.
+// address is the section's (sh_addr): a pc-relative start counts from the address it is stored at. CIE versions 1,
+// 3 and 4, augmentations "z" with R, P, L and S, pointers absolute or pc-relative. On failure it returns false with
+// a message in error and leaves out empty, what was in it too.
+bool dwarf_frame_read_eh(dwarf_frame_t *out, const uint8_t *eh_frame, size_t size, uint32_t address,
 	char *error, size_t error_size);
 void dwarf_frame_free(dwarf_frame_t *frames);
 

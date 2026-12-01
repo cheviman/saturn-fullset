@@ -4,9 +4,9 @@
  *                  table its crash screen reads (build), checks a table against its ELF (verify),
  *                  looks up addresses in a table (lookup), and puts the table in the program's own
  *                  binary (embed), which is how it gets to the console.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      19-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     01-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -263,10 +263,18 @@ static bool table_build(const char *elf_path, const char *root, uint8_t **table,
 		error, error_size))
 		goto cleanup;
 
-	// 4. Read the frame info. Only when the section exists and has data.
+	// 4. Read the frame info. Only when the section exists and has data. .debug_frame first, then .eh_frame (#397):
+	// libgcc's functions, assembly with .cfi lines and C++ with exceptions have their rows only there. A function
+	// with rows in both takes the first FDE that covers it (rows_unwind), which is .debug_frame's: both come from the
+	// same .cfi lines.
 	sec_frame = elf_section_find(&elf, ".debug_frame");
 	if (sec_frame != NULL && sec_frame->data != NULL && sec_frame->size > 0) {
 		if (!dwarf_frame_read(&frames, sec_frame->data, sec_frame->size, error, error_size))
+			goto cleanup;
+	}
+	sec_frame = elf_section_find(&elf, ".eh_frame");
+	if (sec_frame != NULL && sec_frame->data != NULL && sec_frame->size > 0) {
+		if (!dwarf_frame_read_eh(&frames, sec_frame->data, sec_frame->size, sec_frame->addr, error, error_size))
 			goto cleanup;
 	}
 
