@@ -2,12 +2,12 @@
 # Description:  janus.h in a C++ program under C++20 and C++17 (#339): main.cxx builds fix16_mat33_t from nine
 #               values and prints its rows over the master's SCI, as two discs, -std=c++20 and the SDK's
 #               -std=c++17, each with -Wsystem-headers so janus.h's warnings show; the controls, the constructor
-#               as it was before #339 (control.cxx), are not in the default build: fix16_mat33_cxx.py builds each
-#               and it must fail. The script builds this project from a reference build of the sdk, reads each
-#               compile's warnings and runs the discs on the native emulator with --sci-out.
-# Version:      0.1.0
+#               as it was before #339 (control.cxx) and __noreturn where #353 found it (control_noreturn.cxx),
+#               are not in the default build: fix16_mat33_cxx.py builds each and it must fail. The script builds this project from a reference build of the sdk, reads each compile's
+#               warnings and runs the discs on the native emulator with --sci-out.
+# Version:      0.2.0
 # Created:      30-11-2026
-# Modified:     30-11-2026
+# Modified:     01-12-2026
 # Author:       Sebastian Toyos
 
 cmake_minimum_required(VERSION 3.21)
@@ -46,3 +46,13 @@ saturn_add_program(fix16_mat33_cxx17_control
 target_compile_options(fix16_mat33_cxx17_control PRIVATE -Werror)
 # The program and its binary, which saturn_add_program adds to the default build.
 set_target_properties(fix16_mat33_cxx17_control fix16_mat33_cxx17_control_bin PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
+# #353's control, under the SDK's -std=c++17 (the warnings are the same under C++20, 30-11-2026).
+saturn_add_program(fix16_mat33_noreturn_control
+	SOURCES control_noreturn.cxx
+)
+# -Wsystem-headers: __noreturn comes from picolibc's sys/cdefs.h, and GCC keeps the warnings on a system header's
+# macro to itself even where the test's own code uses it (01-12-2026).
+target_compile_options(fix16_mat33_noreturn_control PRIVATE -Wsystem-headers -Werror)
+# The program and its binary, which saturn_add_program adds to the default build.
+set_target_properties(fix16_mat33_noreturn_control fix16_mat33_noreturn_control_bin PROPERTIES EXCLUDE_FROM_ALL TRUE)

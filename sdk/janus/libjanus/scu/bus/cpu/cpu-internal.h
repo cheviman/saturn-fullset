@@ -49,7 +49,7 @@ extern void __cpu_ubc_init(void);
 
 /* An exception of the CPU that calls it: its crash, which doesn't return (cpu_init.c). `at` is what its saved PC
  * says, a CRASH_AT_* (crash/crash-asm.h) */
-extern void __exception_assert(const cpu_registers_t * restrict regs, const char * restrict exception_name,
-  uint32_t at) __noreturn;
+__noreturn extern void __exception_assert(const cpu_registers_t * restrict regs, const char * restrict exception_name,
+  uint32_t at);
 
 #endif /* !_CPU_INTERNAL_H_ */

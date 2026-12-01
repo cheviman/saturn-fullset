@@ -123,7 +123,7 @@ extern void arp_function_nonblock(void);
 /// @brief Return to the ARP menu.
 ///
 /// @warning This forcefully jumps to the ARP entry point.
-extern void arp_return(void) __noreturn;
+__noreturn extern void arp_return(void);
 
 /// @brief Write a 32-bit value via the parallel port.
 ///

@@ -73,7 +73,7 @@ struct crash {
 
 /// The failure of the CPU that calls it. `regs` is a cpu_registers_t below the frames it describes, or at the top of
 /// the same stack (a stack overflow's: cpu_exceptions.sx).
-extern void __crash(const cpu_registers_t *regs, crash_title_t title_put, const char *name, crash_at_t at) __noreturn;
+__noreturn extern void __crash(const cpu_registers_t *regs, crash_title_t title_put, const char *name, crash_at_t at);
 
 /// A number as eight hexadecimal digits, for a title.
 extern void __crash_hex_put(uint32_t value, crash_puts_t puts);
@@ -87,7 +87,7 @@ extern volatile uint32_t __crash_slave_failed;
 extern volatile uint32_t __crash_master_state;
 
 /// Shows the slave's crash. Called on the master, by the NMI's entry (cpu_exceptions.sx) or __crash_slave_check.
-extern void __crash_slave_take(void) __noreturn;
+__noreturn extern void __crash_slave_take(void);
 
 /// On the master, where it waits for the slave (cpu_job.c): the NMI has already stopped it if the slave failed,
 /// unless the program has its own NMI handler, and then this shows the crash.

@@ -4,11 +4,12 @@ Description:  janus.h in a C++ program under C++20 and C++17 (#339) on the nativ
               sdk/tests/fix16_mat33_cxx from a reference build of the sdk (two discs, -std=c++20 and the SDK's
               -std=c++17, each with -Wsystem-headers), checks that neither compile warns from gamemath nor from the
               test, nor anywhere else but the known warnings below, checks that both controls (fix16_mat33_t's
-              constructor as it was before #339) fail to build for the reason the issue names, runs the discs with
-              --sci-out and checks that the constructor put each of the nine values in its place.
-Version:      0.1.0
+              constructor as it was before #339) fail to build for the reason the issue names, and so does #353's,
+              runs the discs with --sci-out and checks that the constructor put each of the nine values in its
+              place.
+Version:      0.2.0
 Created:      30-11-2026
-Modified:     30-11-2026
+Modified:     01-12-2026
 Author:       Sebastian Toyos
 
 The reference is external: the nine values main.cxx gives the constructor, all different, which must come back
@@ -53,21 +54,21 @@ DISCS = (
 	("fix16_mat33_cxx17", 201703),
 )
 
-# Warnings from Janus's headers that are already issues, as (header, GCC's message): any other fails. The same
-# under C++17 and C++20 (30-11-2026).
+# Warnings from Janus's headers that are already issues, as (header, GCC's message): any other fails, and each entry
+# names its issue. Empty since #353 put arp.h's and bios.h's __noreturn before their declarations (01-12-2026).
 KNOWN_WARNINGS = {
-	("arp.h", "'noreturn' attribute does not apply to types"): "#353",
-	("bios.h", "attribute ignored"): "#353",
 }
 # Where a warning must never come from: #339's header and its neighbours, and the test itself.
 OWN_PATHS = ("gamemath/", "fix16_mat33_cxx/")
 WARNING_LINE = re.compile(r"^(?P<path>[^\s].*?):(?P<line>\d+):(?P<column>\d+): warning: (?P<message>.*?)(?: \[-W[^\]]+\])?$")
 
-# The controls and what their build must stop on: GCC's error under C++20 (P0960 reads the parenthesized list as
-# one element), and under C++17 the warning GCC gives the same form, which -Werror turns into an error.
+# The controls and everything their build must stop on: #339's, GCC's error under C++20 (P0960 reads the
+# parenthesized list as one element) and under C++17 the warning GCC gives the same form, which -Werror turns into
+# an error; #353's, both warnings arp.h and bios.h gave, as errors.
 CONTROLS = (
-	("fix16_mat33_cxx20_control", "could not convert"),
-	("fix16_mat33_cxx17_control", "list-initializer for non-class type must not be parenthesized"),
+	("fix16_mat33_cxx20_control", ("could not convert",)),
+	("fix16_mat33_cxx17_control", ("list-initializer for non-class type must not be parenthesized",)),
+	("fix16_mat33_noreturn_control", ("'noreturn' attribute does not apply to types", "attribute ignored")),
 )
 
 
@@ -215,14 +216,15 @@ def main():
 			cmd = [cmake, "--build", str(out), "--target", target]
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			output = r.stdout + r.stderr
+			missing = [e for e in expected if e not in output]
 			if r.returncode == 0:
 				failed += 1
-				print(f"FAIL control {target} built: the test can't tell the old constructor from the new one")
-			elif expected not in output:
+				print(f"FAIL control {target} built: the test can't tell the old code from the new one")
+			elif missing:
 				failed += 1
-				print(f"FAIL control {target} failed, but not on {expected!r}:\n{output[-2000:]}")
+				print(f"FAIL control {target} failed, but not on {missing!r}:\n{output[-2000:]}")
 			else:
-				print(f"ok   control {target} fails to build, on {expected!r} (as it must)")
+				print(f"ok   control {target} fails to build, on {list(expected)!r} (as it must)")
 
 		for disc, std in DISCS:
 			if disc not in built:

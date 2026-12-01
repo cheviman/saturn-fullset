@@ -50,7 +50,7 @@ bios_clock_speed_get(void)
     return *bios_address;
 }
 
-static inline void __noreturn __always_inline
+__noreturn static inline void __always_inline
 bios_cd_player_execute(void)
 {
     __register uint32_t *bios_address;
@@ -61,7 +61,7 @@ bios_cd_player_execute(void)
     __builtin_unreachable();
 }
 
-static inline void __noreturn __always_inline
+__noreturn static inline void __always_inline
 bios_execute(void)
 {
     ((void (*)(void))0x00000420)();
