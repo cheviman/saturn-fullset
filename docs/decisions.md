@@ -1072,6 +1072,27 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   with its flag still 1 is #268's. `emu/tests/sh2/sci.cpp` (0.2.0) passes; it fails 8 checks with the old `sh2.cpp`,
   and 2, 1 and 2 without the step's look, without `runDry`'s and without the one at SSR's write. The ten games' A/B,
   the rest of the emulator's tests, Linux and macOS have not been run.
+- **`--sci-out`'s flush changes nothing, and TXI and TEI with one vector each keep their own request** (01-12-2026,
+  #367, two faults of #351).
+  - **The flush between frames** took the characters that had ended, so since #351 it could ask for TEI before the
+    next step's FRT asked for OVI; without the option OVI went first. At one level the CPU took TEI with the option
+    and OVI without it. Now `Sh2::sciFlush` gives the characters that ended, TSR's and TDR's after it, and takes none:
+    the step does. `sciFlushed` counts the ones given, so each is written once. It isn't in the save state
+    (`STATE_VERSION` stays 4), a reset clears it, and a load counts again: those characters are the saved run's.
+  - **One vector for both** (STXV equal to STEV) is one entry in the queue, and clearing TIE or TEIE withdrew it with
+    the other still asked for. Each request goes to the interrupt controller apart (SH7604 manual 13.4, p. 380), so the
+    entry stays while either is asked for. With both asked for, TXI is served first (table 5.4, p. 88; table 13.13),
+    and with one vector a program can't tell which it got. Once the entry is served both requests have gone, where
+    the chip would still hold TEI's: that and the order within a level are #268's.
+  - `emu/tests/sh2/sci.cpp` (0.3.0, 83 checks) fails 8 on 99fb11aa's `emu/src`: 5 of the flush (the state, and the
+    order, TEI taken with the option and OVI without it) and 3 of the one vector. With the flush's fix alone the 3
+    remain, and with both none. Two vectors, the control, pass on all three.
+  - Windows (MSVC Release): the whole ctest passes, 49 of 49, with the window and the six tests that need case files
+    (sh2_differential 215,008 pass, 0 fail, 64 not compared; m68k_differential 262,144 and 0). `log.py`, `sci_out.py`
+    and `stdio.py` pass before and after. On six of their discs (33 to 4,022 characters, TXI in log's, 1,200 frames),
+    the `--sci-out` files are the same bytes before and after, and so are the trace and the save state, with and
+    without the option. They were also the same with and without it before: none of them meets the case, so what
+    shows the fault is the test. Not run: the ten games, Linux, macOS and the console.
 - **`saturn_headless --sci-out <file>` writes text, one line per character** (22-11-2026, #149):
   `<frame> <master|slave> <cycle> <byte>`, the cycle on that CPU's own counter (the `mc=`/`sc=` of
   `--trace`) at which its last stop bit ended, the byte in hex as it left TxD (7-bit data without TDR's
