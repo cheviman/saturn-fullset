@@ -375,6 +375,16 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/dbgio_erase/dbgio_erase.py build/sdk/tests/dbgio_erase --control --expect-fail "el0_col5: column 7"
    ```
 
+   The preamble's command tables (#356), [`tests/draw_list_heap`](tests/draw_list_heap): every word of the three
+   tables `vdp1_env_preamble_populate` writes must be set, whatever the memory under them held. Two discs draw
+   the same polygon through `draw_list`, one with the heap block `draw_list_init` takes filled first, and their
+   tables and frames must be the same; a third fills its own array. The control sets a jump bit by hand:
+
+   ```
+   py sdk/tests/draw_list_heap/draw_list_heap.py build/sdk/tests/draw_list_heap
+   py sdk/tests/draw_list_heap/draw_list_heap.py build/sdk/tests/draw_list_heap --control --expect-fail "draw_list_heap_control: table 1 CTRL"
+   ```
+
    The text test (#38) draws the strings of `tests/text/en.po` or `es.po` in `font.png`'s 8x16 glyphs
    (`make_font.py` writes the sheet from dbgio's default font, with Á, Í, Ó and Ú made), as VDP1 sprites at
    whole pixels with each glyph's width, a line built at run time among them, and one string as cells of

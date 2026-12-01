@@ -154,6 +154,14 @@ vdp1_env_preamble_populate(vdp1_cmdt_t *cmdts, const vdp1_env_coords_t *env_coor
 {
     assert(cmdts != NULL);
 
+    /* Every word of the four tables, not only each one's command and
+     * vertices: the command helpers keep CTRL's other bits, and the rest of
+     * the table is what the memory held. A heap block that was used before
+     * leaves CTRL's jump bits (14-12) and CMDLINK there, which send the VDP1
+     * to another table or skip one (ST-013-R3, CMDCTRL's jump mode, p. 72,
+     * and CMDLINK, p. 78). draw_list's tables come from malloc (#356) */
+    (void)memset(cmdts, 0x00, VDP1_ENV_CMDT_PREAMBLE_COUNT * sizeof(vdp1_cmdt_t));
+
     vdp1_cmdt_t *cmdt;
     cmdt = cmdts;
 
