@@ -79,8 +79,12 @@ extern int cd_block_cmd_filter_range_set(uint8_t filter, fad_t fad, uint32_t ran
 extern int cd_block_cmd_filter_subheader_conditions_set(uint8_t channel, uint8_t submode_mask,
   uint8_t code_info_mask, uint8_t filter_num, uint8_t file_id, uint8_t sub_mode_val,
   uint8_t code_info_val);
-extern int cd_block_cmd_filter_mode_set(uint8_t mode, uint16_t filter_num);
-extern int cd_block_cmd_filter_connection_set(uint8_t conn_num, uint8_t true_conn, uint8_t false_conn, uint16_t filter_num);
+/* filter_num is the filter's number, 0 to 23, as in the other commands (#393). The connection's flags
+ * (conn_num): bit 0 sets the true connection, bit 1 the false one. */
+extern int cd_block_cmd_filter_mode_set(uint8_t mode, uint8_t filter_num);
+extern int cd_block_cmd_filter_mode_get(uint8_t filter_num, uint8_t *mode);
+extern int cd_block_cmd_filter_connection_set(uint8_t conn_num, uint8_t true_conn, uint8_t false_conn, uint8_t filter_num);
+extern int cd_block_cmd_filter_connection_get(uint8_t filter_num, uint8_t *true_conn, uint8_t *false_conn);
 extern int cd_block_cmd_selector_reset(uint8_t flags, uint8_t sel_num);
 extern int cd_block_cmd_buffer_size_get(uint8_t *cd_status, uint16_t *block_free_space, uint8_t *max_selectors, uint16_t *max_blocks);
 extern int cd_block_cmd_sector_number_get(uint8_t buff_num);
