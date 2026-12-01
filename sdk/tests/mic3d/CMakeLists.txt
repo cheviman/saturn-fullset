@@ -26,7 +26,7 @@
 #               out the job system's purge.
 # Version:      0.14.0
 # Created:      21-11-2026
-# Modified:     30-11-2026
+# Modified:     01-12-2026
 # Author:       Sebastian Toyos
 
 # MIC3D_FRAME_INDEX picks the row of scene_frames the disc holds; mic3d.py --frame-index takes the same.
@@ -172,6 +172,16 @@ foreach(_control IN ITEMS "1 12" "2 12" "3 12" "4 12" "5 12" "6 26" "7 6")
 	)
 	target_compile_definitions(mic3d_mode_control${_number} PRIVATE MIC3D_MODE_CASE=${_case}
 		MIC3D_MODE_CONTROL=${_number})
+endforeach()
+
+# For the console (#111, #381): clear_rows.c shows whether a row keeps the frame before, in each mode of an NTSC TV.
+foreach(_case RANGE 23)
+	saturn_add_disc(mic3d_clear_rows${_case}
+		SOURCES clear_rows.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D CLEAR"
+	)
+	target_compile_definitions(mic3d_clear_rows${_case} PRIVATE MIC3D_MODE_CASE=${_case})
 endforeach()
 
 # render_cmdt_insert's commands (#335): insert.c inserts insert.h's normal sprites, scaled sprites and lines, which

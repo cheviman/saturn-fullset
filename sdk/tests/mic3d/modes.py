@@ -10,7 +10,7 @@
 #                   py sdk/tests/mic3d/modes.py <build>/tests/mic3d [--mode N] [--control] [emulator options]
 # Version:      0.1.0
 # Created:      30-11-2026
-# Modified:     30-11-2026
+# Modified:     01-12-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -68,6 +68,18 @@ def check_mode(args, case, ortho, cue, out):
 	if code != 0 and not kept:
 		kept = lines[-1:]
 	return code, kept
+
+
+def known_summary(name, lines):
+	"""A disc's known differences in a line each: the issue, and the faces (or the table) it's about. They are the
+	disc's, perspective or orthographic: each is something the mode's test could not pass on."""
+	faces = {}
+	for line in lines:
+		issue = line.rsplit("(", 1)[1].rstrip(")")
+		what = line[len("known "):].split(":")[0] if not line.startswith("known frame") else (
+			line[len("known frame: "):].split(":")[0].split(", ")[0])
+		faces.setdefault(issue, []).append(what)
+	return ["%s: known %s: %s" % (name, issue, ", ".join(sorted(set(what)))) for issue, what in faces.items()]
 
 
 def run_disc(args, pal, cue, out, frames):
@@ -163,7 +175,8 @@ def main(argv):
 		return 0 if ok else 1
 
 	count = len(s["mode_cases"]) // s["MODE_CASE_FIELDS"]
-	bad = known = ran = 0
+	bad = ran = 0
+	known = {}
 	for case in args.mode if args.mode is not None else range(count):
 		mode = mic3d.scene_mode(s, case)
 		results, lines = [], []
@@ -176,17 +189,22 @@ def main(argv):
 			ran += 1
 			bad += code != 0
 			results.append("%s %s" % ("orthographic" if ortho else "perspective", "passed" if code == 0 else "FAILED"))
-			lines += ["%s: %s" % (name, l) for l in kept if not ortho or not l.startswith("known")]
-		known += any(": known" in l for l in lines)
+			lines += ["%s: %s" % (name, l) for l in kept if not l.startswith("known")][:6]
+			summary = known_summary(name, [l for l in kept if l.startswith("known")])
+			lines += summary
+			for line in summary:
+				known.setdefault(line.split(": known ")[1].split(":")[0], []).append(name)
 		print("%s mode %2d  %-42s %s" % ("FAIL" if any("FAILED" in r for r in results) else "ok  ", case,
 			mic3d.mode_name(mode), ", ".join(results)), flush=True)
-		for line in lines[:6]:
+		for line in lines:
 			print("       %s" % line[:190])
 	if args.mode is None:
 		bad += not check_late(args, s, build, out)
 		bad += sum(not check_control(args, s, number, build, out) for number in sorted(CONTROLS))
-	print("modes: %d discs of modes, %d modes with a known difference, %s" % (ran, known,
-		"passed" if not bad else "%d checks failed" % bad))
+	for issue, names in sorted(known.items()):
+		print("known %s: %d discs: %s" % (issue, len(names), " ".join(n[len("mic3d_"):] for n in names)))
+	print("modes: %d discs of modes, %d with a known difference, %s" % (ran,
+		len({n for names in known.values() for n in names}), "passed" if not bad else "%d checks failed" % bad))
 	return 1 if bad else 0
 
 

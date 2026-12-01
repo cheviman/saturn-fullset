@@ -12,10 +12,11 @@
 #               drawn as pieces, each with its own part of the character, in several columns and rows: the right
 #               pixels against the whole face's, how far in texels the character is from where perspective puts
 #               it, and the cost, the quads drawn and the VDP1 VRAM the pieces add. It fails when the pieces it
-#               recommends are not closer than the whole face in every case.
-# Version:      0.2.0
+#               recommends are not closer than the whole face in every case. --mode (#111) does it all in another
+#               display mode, a row of scene.h's scene_mode_cases.
+# Version:      0.3.0
 # Created:      21-11-2026
-# Modified:     30-11-2026
+# Modified:     01-12-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -45,6 +46,10 @@ SW = projection.SCREEN_WIDTH
 SH = projection.SCREEN_HEIGHT
 HALF_W = SW // 2
 HALF_H = SH // 2
+# The mode, and its dots across and down in a unit (#111): the view distance is in units, and each way's is that
+# many times it in dots. set_mode sets these and the screen.
+MODE = projection.DEFAULT_MODE
+DOTS_X, DOTS_Y = MODE["dots"]
 # The inverse bilinear map's degeneracy guard: below this the quad is taken as a triangle or a line.
 EPS = 1e-9
 # The options the table compares, in the order it prints them.
@@ -64,6 +69,20 @@ CHARACTER_WIDTH_UNIT = 8
 CHARACTER_BOUNDARY = 0x20
 # scene.h beside this script.
 DEFAULT_SCENE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "scene.h")
+
+
+def set_mode(mode):
+	"""Measures in another display mode (#111)."""
+	global MODE, SW, SH, HALF_W, HALF_H, DOTS_X, DOTS_Y
+	MODE = mode
+	SW, SH = mode["width"], mode["height"]
+	HALF_W, HALF_H = SW // 2, SH // 2
+	DOTS_X, DOTS_Y = mode["dots"]
+
+
+def mode_scene(s, frame, case=None):
+	"""mic3d.py's scene at a frame, with a near case or without it, in the mode measured."""
+	return dict(mic3d.scene_at(s, frame, None, case), mode=MODE)
 
 
 def vec_sub(a, b):
@@ -109,7 +128,7 @@ def ray_plane(x, y, distance, normal, origin):
 	"""Where the eye ray through the screen point (x, y) meets the plane through origin with normal:
 	the point in view space, or None when the ray runs along the plane or behind the eye. The ray is
 	the line w * (-x / d, y / d, -1), w > 0, inverting projection.project's screen."""
-	direction = (-x / distance, y / distance, -1.0)
+	direction = (-x / (distance * DOTS_X), y / (distance * DOTS_Y), -1.0)
 	denom = vec_dot(normal, direction)
 	if abs(denom) < EPS:
 		return None
@@ -288,7 +307,8 @@ def pieces_picture(scene, mesh, poly, near, distance, columns, rows):
 	leaves one that is in front as it is."""
 	view_r, view_t = view_transform(scene, mesh)
 	a, b, c, d = [vec_add(projection.mat_vec(view_r, mesh["points"][i]), view_t) for i in poly["indices"]]
-	planes = projection.view_planes(near, projection.CLIP_GUARD / distance, projection.CLIP_GUARD / distance)
+	planes = projection.view_planes(near, projection.CLIP_GUARD / (distance * DOTS_X),
+		projection.CLIP_GUARD / (distance * DOTS_Y))
 
 	def at(u, v):
 		return [(a[i] + (b[i] - a[i]) * u) * (1.0 - v) + (d[i] + (c[i] - d[i]) * u) * v for i in range(3)]
@@ -300,7 +320,7 @@ def pieces_picture(scene, mesh, poly, near, distance, columns, rows):
 			u0, v0, u1, v1 = column / columns, row / rows, (column + 1) / columns, (row + 1) / rows
 			left = projection.clip_polygon([(at(u, v), ()) for u, v in ((u0, v0), (u1, v0), (u1, v1), (u0, v1))],
 				planes)
-			pts = [(distance / p[2] * p[0], -distance / p[2] * p[1]) for p, _ in left]
+			pts = [(distance * DOTS_X / p[2] * p[0], -distance * DOTS_Y / p[2] * p[1]) for p, _ in left]
 			for fan in projection.fan_pieces(len(pts)):
 				quad = [pts[i] for i in fan]
 				xs, ys = [q[0] for q in quad], [q[1] for q in quad]
@@ -320,8 +340,8 @@ def whole_face_picture(scene, mesh, poly, distance):
 		v = vec_add(projection.mat_vec(view_r, mesh["points"][i]), view_t)
 		if v[2] >= 0.0:
 			return [None] * (SW * SH)
-		x = distance / v[2] * v[0]
-		y = -distance / v[2] * v[1]
+		x = distance * DOTS_X / v[2] * v[0]
+		y = -distance * DOTS_Y / v[2] * v[1]
 		if abs(x) > projection.VDP1_VERTEX_MAX or abs(y) > projection.VDP1_VERTEX_MAX:
 			return [None] * (SW * SH)
 		quad.append((x, y))
@@ -374,7 +394,7 @@ def pieces_vram(s, columns, rows):
 def measure_case(s, frame, case, distance):
 	"""One near case's numbers: its z, the reference's pixel count, each option's right, wrong and missing over
 	the screen, and (#147) the whole face's and each of GRIDS's {"counts", "texels", "quads", "vram"}."""
-	scene = mic3d.scene_at(s, frame, None, case)
+	scene = mode_scene(s, frame, case)
 	mesh = scene["meshes"][s["NEAR_MESH"]]
 	poly = mesh["polygons"][NEAR_POLYGON]
 	near = projection.near_far(distance, scene["near_level"], scene["far_level"])[0]
@@ -403,7 +423,7 @@ def measure_case(s, frame, case, distance):
 def run_control(s, frame, distance):
 	"""The control: the model on scene.h's own textured quad, far and facing the camera, must draw every
 	pixel of it and the right colour at CONTROL_RIGHT_SHARE of them. Prints the numbers either way."""
-	scene = mic3d.scene_at(s, frame)
+	scene = mode_scene(s, frame)
 	mesh = scene["meshes"][CONTROL_MESH]
 	poly = mesh["polygons"][CONTROL_POLYGON]
 	near = projection.near_far(distance, scene["near_level"], scene["far_level"])[0]
@@ -456,10 +476,14 @@ def main():
 	"""Read scene.h, run the control, then print the table and the pieces'."""
 	parser = argparse.ArgumentParser(description="What a textured face cut by the near plane can draw.")
 	parser.add_argument("--scene", default=DEFAULT_SCENE, help="the scene.h to read")
+	parser.add_argument("--mode", type=int, help="measure in this row of scene_mode_cases (#111), not 352x224")
 	args = parser.parse_args()
 	s = chipcheck.read_scene(args.scene)
+	if args.mode is not None:
+		set_mode(mic3d.scene_mode(s, args.mode))
+		print("mode %d: %s" % (args.mode, mic3d.mode_name(MODE)))
 	frame = s["frames"][s["NEAR_FRAME_INDEX"]]
-	distance = projection.view_distance(mic3d.scene_at(s, frame, None, 0)["fov"])
+	distance = projection.view_distance(mic3d.scene_at(s, frame, None, 0)["fov"], MODE["unit"][0])
 	ncases = len(s["near_cases"]) // s["NEAR_CASE_FIELDS"]
 	if not run_control(s, frame, distance):
 		return 2

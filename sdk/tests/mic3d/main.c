@@ -26,7 +26,7 @@
  *                  MIC3D_MODE_LATE sets the mode after some frames in another.
  *    Version:      0.11.0
  *    Created:      21-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     01-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -34,6 +34,7 @@
 #include <mic3d.h>
 #include "scene.h"
 #include "frame_time.h"
+#include "mode.h"
 
 // A mode disc (#111) is a near disc's scene, or an orthographic one's, in its own mode.
 #ifdef MIC3D_MODE_CASE
@@ -42,9 +43,6 @@
 #else
 #define MIC3D_NEAR_CASE SCENE_MODE_NEAR_CASE
 #endif
-#endif
-#ifndef MIC3D_MODE_CONTROL
-#define MIC3D_MODE_CONTROL SCENE_MODE_CONTROL_NONE
 #endif
 
 // A lit disc (#110) holds scene_frames[SCENE_LIGHT_FRAME_INDEX] and lights the scene as its row of
@@ -262,44 +260,20 @@ static fix16_mat43_t _worlds[MESH_ROWS];
 static vdp1_cmdt_t _cmdt;
 #endif
 
-// scene_mode_cases's columns (the first, whether it's a PAL console's mode, is modes.py's alone), and TVMD's HRESO
-// (VDP2 User's Manual ST-058-R2, p. 16): 2 and 3 are 640 and 704 dots, 4 and up the exclusive monitor's.
-#define MODE_HRESO 1
-#define MODE_VRESO 2
-#define MODE_LSMD 3
-#define MODE_HRESO_HIGH 2
-#define MODE_HRESO_EXCLUSIVE 4
-#define MODE_HRESO_352 1
-
 // What a mode disc's orthographic scale is multiplied by (scene.h, scene_ortho_cases): the dots in a unit the finer
 // way, 2 where a dot is half as wide or half as tall.
 #ifdef MIC3D_MODE_CASE
-#define MODE_LSMD_DOUBLE 3
 #define ORTHO_SCALE_DOTS \
-	((_mode_byte() || (_mode_row_get(MIC3D_MODE_CASE)[MODE_LSMD] == MODE_LSMD_DOUBLE)) ? 2 : 1)
+	((mode_byte(MIC3D_MODE_CASE) || mode_double(MIC3D_MODE_CASE)) ? 2 : 1)
 #else
 #define ORTHO_SCALE_DOTS 1
 #endif
 
 #ifdef MIC3D_MODE_CASE
-// The VDP1's screen on the exclusive monitor (VDP1 User's Manual ST-013-R3, Table 4.2, p. 37).
-#define EXCLUSIVE_WIDTH_320 320
-#define EXCLUSIVE_WIDTH_352 352
-#define EXCLUSIVE_HEIGHT 240
-
 // CMDPMOD's half-transparency (VDP1 User's Manual ST-013-R3, §6.3, p. 94).
 #define PMOD_HALF_TRANSPARENT 0x0003
 
-// TVMD's LSMD as Janus names it: 0 none, 2 single-density, 3 double-density.
-static const vdp2_tvmd_interlace_t _INTERLACE[] = {
-	VDP2_TVMD_INTERLACE_NONE, VDP2_TVMD_INTERLACE_NONE, VDP2_TVMD_INTERLACE_SINGLE, VDP2_TVMD_INTERLACE_DOUBLE
-};
-
-static const uint8_t *_mode_row_get(uint32_t mode_case);
-static void _mode_set(uint32_t mode_case);
-static void _mode_env_set(uint32_t mode_case);
 static void _mode_byte_set(void);
-static bool _mode_byte(void);
 #endif
 
 // Only the lit, near and pool discs light the scene.
@@ -311,9 +285,9 @@ void
 user_init(void)
 {
 #if defined(MIC3D_MODE_LATE)
-	_mode_set(SCENE_MODE_LATE_FIRST);
+	mode_set(SCENE_MODE_LATE_FIRST);
 #elif defined(MIC3D_MODE_CASE)
-	_mode_set(MIC3D_MODE_CASE);
+	mode_set(MIC3D_MODE_CASE);
 #else
 	// Every other disc draws 352x224, the VDP2's normal B horizontal mode.
 	vdp2_tvmd_display_res_set(VDP2_TVMD_INTERLACE_NONE, VDP2_TVMD_HORZ_NORMAL_B,
@@ -327,9 +301,9 @@ void
 main(void)
 {
 #if defined(MIC3D_MODE_LATE)
-	_mode_env_set(SCENE_MODE_LATE_FIRST);
+	mode_env_set(SCENE_MODE_LATE_FIRST);
 #elif defined(MIC3D_MODE_CASE)
-	_mode_env_set(MIC3D_MODE_CASE);
+	mode_env_set(MIC3D_MODE_CASE);
 #else
 	// The sprite layer: libmic3d's polygons are RGB sprite pixels, so the environment is mixed
 	// (RGB_PALETTE) — a pixel with its MSB set shows as RGB, which is what the command tables ask for.
@@ -469,7 +443,7 @@ main(void)
 	}
 
 #ifdef MIC3D_MODE_CASE
-	if (_mode_byte()) {
+	if (mode_byte(MIC3D_MODE_CASE)) {
 		_mode_byte_set();
 	}
 #endif
@@ -525,8 +499,8 @@ main(void)
 #ifdef MIC3D_MODE_LATE
 		// Nothing of libmic3d's is called again: the projection, the camera and the sort lists stay as they were.
 		if (drawn == SCENE_MODE_LATE_FRAMES) {
-			_mode_set(SCENE_MODE_LATE);
-			_mode_env_set(SCENE_MODE_LATE);
+			mode_set(SCENE_MODE_LATE);
+			mode_env_set(SCENE_MODE_LATE);
 			vdp2_sync();
 			vdp2_sync_wait();
 		}
@@ -640,60 +614,6 @@ _slave_frame(void)
 #endif
 
 #ifdef MIC3D_MODE_CASE
-static const uint8_t *
-_mode_row_get(uint32_t mode_case)
-{
-	return &scene_mode_cases[mode_case * SCENE_MODE_CASE_FIELDS];
-}
-
-static void
-_mode_set(uint32_t mode_case)
-{
-	const uint8_t * const row = _mode_row_get(mode_case);
-
-	vdp2_tvmd_display_res_set(_INTERLACE[row[MODE_LSMD]], (vdp2_tvmd_horz_t)row[MODE_HRESO],
-	    (vdp2_tvmd_vert_t)row[MODE_VRESO]);
-}
-
-// Whether the disc's mode takes the 8-bit frame buffer: 640 and 704 dots on a TV.
-static bool
-_mode_byte(void)
-{
-	const uint32_t hreso = _mode_row_get(MIC3D_MODE_CASE)[MODE_HRESO];
-
-	return ((hreso >= MODE_HRESO_HIGH) && (hreso < MODE_HRESO_EXCLUSIVE));
-}
-
-// The frame buffer the mode takes (VDP1 User's Manual ST-013-R3, Table 4.2, p. 37), or the control's.
-static void
-_mode_env_set(uint32_t mode_case)
-{
-	const uint32_t hreso = _mode_row_get(mode_case)[MODE_HRESO];
-
-	vdp1_env_t env;
-
-	vdp1_env_default_init(&env);
-	env.color_mode = VDP1_ENV_COLOR_MODE_RGB_PALETTE;
-
-	if (hreso >= MODE_HRESO_EXCLUSIVE) {
-		env.hdtv = (MIC3D_MODE_CONTROL == SCENE_MODE_CONTROL_NO_HDTV)
-		    ? VDP1_ENV_HDTV_OFF : VDP1_ENV_HDTV_ON;
-		//? The default erase area is the VDP2's screen, 480 lines and up to 704 dots, which EWRR's X3 doesn't take
-		//? here (p. 47's table: up to 64, 512 dots): set by hand until Janus takes the VDP1's own (#384).
-		env.erase_points[1].x =
-		    (((hreso & MODE_HRESO_352) != 0) ? EXCLUSIVE_WIDTH_352 : EXCLUSIVE_WIDTH_320) - 1;
-		env.erase_points[1].y = EXCLUSIVE_HEIGHT - 1;
-	} else if (_mode_byte()) {
-		env.bpp = (MIC3D_MODE_CONTROL == SCENE_MODE_CONTROL_WORD_DOTS) ? VDP1_ENV_BPP_16 : VDP1_ENV_BPP_8;
-		env.color_mode = VDP1_ENV_COLOR_MODE_PALETTE;
-	}
-	if (MIC3D_MODE_CONTROL == SCENE_MODE_CONTROL_ROTATED) {
-		env.rotation = VDP1_ENV_ROTATION_90;
-	}
-
-	vdp1_env_set(&env);
-}
-
 // The scene's faces and texture for the 8-bit frame buffer (scene.h, SCENE_BYTE_*), but for what the control keeps.
 static void
 _mode_byte_set(void)

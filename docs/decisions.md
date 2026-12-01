@@ -853,6 +853,73 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   DSTA alone on c80a1d8.
   //? Case 6 also draws at f2c4ca2 (#329's merge, no DSTA), where `mic3d_dual` hangs: which of the two hangs may
   follow the transfers' timing, which isn't measured.
+- **libmic3d follows the VDP2's display mode, in units of the dots of 320 and 352** (01-12-2026, #111). It had one
+  mode, 352x224, in two macros (`SCREEN_WIDTH` and `SCREEN_HEIGHT`, gone). `sdk/janus/libmic3d/display.c` works out
+  each mode from TVMD.
+  **The modes:** TVMD's table (ST-058-R2, pp. 16-17) allows 64: 224 and 240 lines on NTSC, 224, 240 and 256 on PAL,
+  at 320, 352, 640 and 704 dots, each with no interlace, single- and double-density; and the exclusive monitor's
+  four, 480 lines and no interlace.
+  **The mode is read, not passed.** libmic3d compares TVMD's mode bits (Janus's copy) at the start of each call that
+  depends on them, and works everything out again when they change, with the projection the program last set.
+  Not chosen: the mode as an argument of `mic3d_init`, which the program would keep equal to the VDP2's by hand,
+  or read only there: a program that sets its mode after it would draw in another.
+  **Units.** A dot is half as wide at 640 and 704, and half as tall in double density. The field of view, the near
+  and far planes and the orthographic scale are in dots of 320's and 352's shape, so the same program draws the
+  same picture in a finer mode, with the same culls and sort. Not chosen: the view distance in the mode's dots,
+  which would double the near and far planes at 640, and with them what's drawn. The projection is in the dots of
+  the finer way, and the view matrix's row of the other way is halved, so a point, the cut, its guard planes and
+  the pieces pay nothing for it. The other row isn't doubled, which would halve how far a point's coordinate
+  reaches. At 352x224 nothing is halved.
+  **The frame buffer** is the program's (`vdp1_env_set`): 8 bits at 640 and 704, 16 at 320 and 352, and HDTV on the
+  exclusive monitor (ST-013-R3, Table 4.2, p. 37), or it stops on an assert. So do, in 8 bits, Gouraud shading and
+  any other colour calculation (6.3, p. 93), the RGB colour mode, and an RGB colour in a part with no character
+  (chapter 9, p. 157), as the 2D layer's (#128).
+  //? Chapter 9 also asks for MON at 1 in 8 bits, against 6.3 (p. 97), where MON draws no colour: it stays the
+  program's. Not measured.
+  **The exclusive monitor is drawn, though #128 refused it:** the VDP1 draws 320x240 or 352x240 and each dot covers
+  2x2 of 640x480 or 704x480 (Table 1.2's notes, p. 14: one colour to each 4-pixel group), which is how
+  the two meet. #128's entry says neither manual has it. The 2D layer still refuses it.
+  **Double density is one list, put once.** The VDP1 takes the same coordinates, 0 to 447, 479 or 511, and draws
+  the lines FBCR's DIL picks (4.2, p. 43), which Janus's `vdp_sync` sets each field (#128). It asks for the 1-cycle
+  mode there, Janus's automatic interval.
+  **The rotated frame buffer is refused:** what's on the screen and the shape of its dots are the VDP2's rotation
+  parameter's (1.2, p. 15), so there's no screen to centre on or to clip to, and nothing in Janus sets that side.
+  **The clear polygon** starts at the first row the V-blank erase isn't sure to reach: (dots a raster - 200) x
+  (rasters a field - those displayed) dots (p. 49), over the 8 (X3 - X1 + 1) a row takes; 640 and 704 take what 320
+  and 352 do, EWRR's unit being 16 dots there. On PAL it reaches every row of most modes, and the polygon is
+  skipped. On the exclusive monitor it paints every row: the erase can't run during the display (p. 48), and
+  libmic3d can't tell whether the program's interval uses the V-blank's. Table 4.5 is for no interlace.
+  //? With interlace a raster less is taken than Table 4.4's, since two fields share one, which neither manual says.
+  **352x224 keeps its row, 182.** The same figures give 175 on NTSC: rows 175 to 181 may keep the frame before (#381).
+  It stays because a program at 352x224 must leave the VDP1 VRAM it did.
+  **#147's choice stays:** the distance from which a face is drawn as pieces doesn't depend on the mode. At 640x224
+  and 704x448 (`near_texture.py --mode`) the 4x4 pieces are 0.35, 0.44, 0.54, 0.25 and 0.29 texels from
+  perspective, 352x224's figures, with as many quads: the error is the depth's ratio across a piece, and the mode
+  changes only its dots. In 8 bits a character is in a palette mode, whose pieces `tlist_pieces_make` makes as well.
+  **The test** (`sdk/tests/mic3d/modes.py`, native) runs a disc a mode, and 25 with the orthographic camera.
+  `projection.py` works each mode out from the manuals' tables, and its erase matches Table 4.5's ten TV figures.
+  All 89 pass (Windows, 99fb11aa's emulator sources): the list, the vertices, the clear polygon and the frame in all
+  64 modes. 42 of them have nothing else to say. In 18 the native leaves out a face with an edge over 999 dots
+  (#146, 20 discs): in those discs that face's list and vertices are checked and its dots in the frame are not
+  there to pass, so in 10 of the double-density modes one untextured face isn't seen on either field. In the four
+  352x224 ones the clear polygon is the one that mode keeps (#381, 5 discs). Every other untextured face with room
+  for a region has its colour on the lines of both fields. A disc that goes from 352x240 to 352x448 after four frames
+  leaves what 352x448's does, and the seven discs that ask for what libmic3d refuses stop on the assert that names
+  it. The test's own controls fail as they must: 352x448's disc checked as 352x224, and its frame with either field
+  blanked, on every region's line of that field and on none of the other's.
+  **The control, 352x224:** of the 56 discs of the base that aren't split twins (mic3d's but `mic3d_dual_stale`, the
+  models' and the viewer), 53 leave VDP1 VRAM, colour RAM, the VDP2 (but each disc's times) and the frame byte for
+  byte as 99fb11aa's. `mic3d_dual` differs only in the times it shows, and gives the same two hashes. The two gst_wait
+  discs run at 320x224, and in their first three tables the clip, the origin and the clear polygon are now 320's.
+  `split.py` passes on 55 pairs, six of them mode discs.
+  **The cost to the master** (native, one run each): a frame takes 1.4 to 12.6 % more than with 99fb11aa's, 5.8 % on
+  average over the 47 discs that leave their time, #372 and #375 included: 678 to 704 us on `mic3d_f1`, 4,568 to
+  4,838 on `mic3d_subdivide1`, and the most on frames of about 300 us. `mic3d_dual`: 17,654 to 18,239 us alone
+  (3.3 %), and 15,481 to 16,021 split. How much is the code's placement and how much the work (the bounds read from
+  memory, where they were constants, the mode compared at each call, and the checks at each frame and command) is
+  not split.
+  Not run on the console: `clear_rows.c`'s 24 discs, one for each NTSC mode, show whether a row keeps the frame
+  before. Nor on Linux or macOS.
 - **The pieces' columns are checked where they are drawn, not only where they are made** (30-11-2026, #375).
   `render.c` holds a row of a face's points on the stack, `TEXTURE_PIECES_COLUMNS_MAX` + 1 of them, and only
   `tlist_pieces_make` checked the count, so a `texture_pieces_t` filled by hand went past them. Reproduced first
