@@ -52,7 +52,7 @@ struct fix16_mat33_t {
         // Row 2
         fix16_t m20, fix16_t m21, fix16_t m22);
 
-    fix16_mat33_t(const fix16_vec3_t& row0, const fix16_vec3_t& row1, const fix16_vec3_t& row2);
+    constexpr fix16_mat33_t(const fix16_vec3_t& row0, const fix16_vec3_t& row1, const fix16_vec3_t& row2);
 
     fix16_mat33_t& operator=(const fix16_mat33_t& other) = default;
     fix16_mat33_t& operator=(fix16_mat33_t&& other)      = default;
@@ -227,6 +227,11 @@ constexpr fix16_mat33_t::fix16_mat33_t(
           {m10, m11, m12},
           // Row 2
           {m20, m21, m22}} {}
+
+// #354: declared since libyaul and defined nowhere, so a program that called it compiled and then failed to link.
+// Each row is copied into its place, row0 to row[0], as the nine-value constructor puts its rows.
+constexpr fix16_mat33_t::fix16_mat33_t(const fix16_vec3_t& row0, const fix16_vec3_t& row1, const fix16_vec3_t& row2)
+    : row{row0, row1, row2} {}
 
 inline fix16_mat33_t fix16_mat33_t::operator*(const fix16_mat33_t& other) const {
     fix16_mat33_t result;

@@ -1,9 +1,11 @@
 # Name:         CMakeLists.txt
 # Description:  janus.h in a C++ program under C++20 and C++17 (#339): main.cxx builds fix16_mat33_t from nine
-#               values and prints its rows over the master's SCI, as two discs, -std=c++20 and the SDK's
-#               -std=c++17, each with -Wsystem-headers so janus.h's warnings show; the controls, the constructor
-#               as it was before #339 (control.cxx) and __noreturn where #353 found it (control_noreturn.cxx),
-#               are not in the default build: fix16_mat33_cxx.py builds each and it must fail. The script builds this project from a reference build of the sdk, reads each compile's
+#               values and from three rows (#354) and prints its rows over the master's SCI, as two discs,
+#               -std=c++20 and the SDK's -std=c++17, each with -Wsystem-headers so janus.h's warnings show; the
+#               controls, the constructor as it was before #339 (control.cxx), __noreturn where #353 found it
+#               (control_noreturn.cxx) and the constructor from rows declared and defined nowhere as before #354
+#               (control_rows.cxx), are not in the default build: fix16_mat33_cxx.py builds each and it must
+#               fail. The script builds this project from a reference build of the sdk, reads each compile's
 #               warnings and runs the discs on the native emulator with --sci-out.
 # Version:      0.2.0
 # Created:      30-11-2026
@@ -56,3 +58,10 @@ saturn_add_program(fix16_mat33_noreturn_control
 target_compile_options(fix16_mat33_noreturn_control PRIVATE -Wsystem-headers -Werror)
 # The program and its binary, which saturn_add_program adds to the default build.
 set_target_properties(fix16_mat33_noreturn_control fix16_mat33_noreturn_control_bin PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
+# #354's control: it compiles, and its link stops.
+saturn_add_program(fix16_mat33_rows_control
+	SOURCES control_rows.cxx
+)
+# The program and its binary, which saturn_add_program adds to the default build.
+set_target_properties(fix16_mat33_rows_control fix16_mat33_rows_control_bin PROPERTIES EXCLUDE_FROM_ALL TRUE)
