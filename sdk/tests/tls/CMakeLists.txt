@@ -2,7 +2,7 @@
 # Description:  The thread-local storage test project (#48): a disc whose master and slave each read and write their
 #               thread-local variables and errno and leave what they saw in VDP2 VRAM, and its control, where the
 #               slave takes the master's block. sdk/tests/tls.py configures it, runs it and checks the record.
-# Version:      0.1.1
+# Version:      0.1.2
 # Created:      24-11-2026
 # Modified:     30-11-2026
 # Author:       Sebastian Toyos
@@ -24,8 +24,8 @@ saturn_add_disc(tls
 	IP_TITLE "SATURN-FULLSET TLS"
 )
 
-# The control: the slave points its GBR at the master's block before it reads anything, so it sees what the
-# master wrote, and tls.py's checks must fail.
+# The control: the slave points its GBR at the master's block before it reads anything, so each CPU sees what the
+# other wrote, and tls.py's ten checks of it must fail, each with the other CPU's value (#378).
 saturn_add_disc(tls_control_shared
 	SOURCES main.c
 	IP_TITLE "SATURN-FULLSET TLS CONTROL"

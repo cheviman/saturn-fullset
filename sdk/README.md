@@ -1383,8 +1383,9 @@ thread-local, through GBR, and each CPU has a block of its own, filled from the 
 before anything else runs on it (`janus.x`, `__sys_init`, `_slave_init`). The check,
 [`tests/tls`](tests/tls): the master and the slave read and write a `__thread` variable of each section and
 `errno` (set by `strtol`), and each must see the initial values in its own block and keep its own values,
-whatever the other wrote; `--control shared` points the slave at the master's block and its checks must all
-fail.
+whatever the other wrote (each CPU purges its cache before it reads what the other may have written, as neither
+cache sees the other's writes, #378); `--control shared` points the slave at the master's block, and its ten checks
+must all fail with the shared block's values.
 
 ```
 python3 sdk/tests/tls.py build/sdk
@@ -1720,14 +1721,18 @@ saturn_add_disc(game
 `cpu_ubc_stack_guard_set` puts the calling CPU's guard somewhere else, for a program that switches stacks by
 hand, and `cpu_ubc_stack_guard_clear` takes it away.
 
-The check, [`tests/stack`](tests/stack): four discs from one `main.c`. A recursion without end on the master must
+The check, [`tests/stack`](tests/stack): five discs from one `main.c`. A recursion without end on the master must
 write `Stack overflow (master)` with the stack's bounds, the stack pointer within the guard and the PC in the
 program; the same on the slave, while the master goes on; the same recursion 100 levels deep must finish and
-print the sum it got back; and with the guard taken away (the test's own control) nothing may report the
-overflow. On an emulator without the user break controller the two overflow discs fail.
+print the sum it got back; and a recursion that goes 256 bytes past the stack's end and comes back must be reported
+by the guard, and with the guard taken away (the test's own control, one call apart) must come back and say how far it
+went, with nothing that reports it. Each disc has a limit of 3 or 4 minutes (`LIMITS`): one that doesn't end is
+stopped and fails by name (#377). `--control limit` gives every disc 1 second, and the five must fail that way. On an
+emulator without the user break controller the three discs that expect the guard's report fail.
 
 ```
 python3 sdk/tests/stack.py build/sdk
+python3 sdk/tests/stack.py build/sdk --control limit
 ```
 
 ### clangd

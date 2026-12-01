@@ -1072,6 +1072,27 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   with its flag still 1 is #268's. `emu/tests/sh2/sci.cpp` (0.2.0) passes; it fails 8 checks with the old `sh2.cpp`,
   and 2, 1 and 2 without the step's look, without `runDry`'s and without the one at SSR's write. The ten games' A/B,
   the rest of the emulator's tests, Linux and macOS have not been run.
+- **`--sci-out`'s flush changes nothing, and TXI and TEI with one vector each keep their own request** (01-12-2026,
+  #367, two faults of #351).
+  - **The flush between frames** took the characters that had ended, so since #351 it could ask for TEI before the
+    next step's FRT asked for OVI; without the option OVI went first. At one level the CPU took TEI with the option
+    and OVI without it. Now `Sh2::sciFlush` gives the characters that ended, TSR's and TDR's after it, and takes none:
+    the step does. `sciFlushed` counts the ones given, so each is written once. It isn't in the save state
+    (`STATE_VERSION` stays 4), a reset clears it, and a load counts again: those characters are the saved run's.
+  - **One vector for both** (STXV equal to STEV) is one entry in the queue, and clearing TIE or TEIE withdrew it with
+    the other still asked for. Each request goes to the interrupt controller apart (SH7604 manual 13.4, p. 380), so the
+    entry stays while either is asked for. With both asked for, TXI is served first (table 5.4, p. 88; table 13.13),
+    and with one vector a program can't tell which it got. Once the entry is served both requests have gone, where
+    the chip would still hold TEI's: that and the order within a level are #268's.
+  - `emu/tests/sh2/sci.cpp` (0.3.0, 83 checks) fails 8 on 99fb11aa's `emu/src`: 5 of the flush (the state, and the
+    order, TEI taken with the option and OVI without it) and 3 of the one vector. With the flush's fix alone the 3
+    remain, and with both none. Two vectors, the control, pass on all three.
+  - Windows (MSVC Release): the whole ctest passes, 49 of 49, with the window and the six tests that need case files
+    (sh2_differential 215,008 pass, 0 fail, 64 not compared; m68k_differential 262,144 and 0). `log.py`, `sci_out.py`
+    and `stdio.py` pass before and after. On six of their discs (33 to 4,022 characters, TXI in log's, 1,200 frames),
+    the `--sci-out` files are the same bytes before and after, and so are the trace and the save state, with and
+    without the option. They were also the same with and without it before: none of them meets the case, so what
+    shows the fault is the test. Not run: the ten games, Linux, macOS and the console.
 - **`saturn_headless --sci-out <file>` writes text, one line per character** (22-11-2026, #149):
   `<frame> <master|slave> <cycle> <byte>`, the cycle on that CPU's own counter (the `mc=`/`sc=` of
   `--trace`) at which its last stop bit ended, the byte in hex as it left TxD (7-bit data without TDR's
@@ -2756,6 +2777,18 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   0600ED88H to 0600F178H and both `.tdata` and `.bss` to 0600F180H; `__sys_init`'s clear of `.bss` zeroed the
   template and `tls.py` read 0 where a thread-local variable starts at 0x1234ABCD. Only a program with an
   initialised thread-local variable has a `.tdata` to lose.
+- **`tls.py` reads the blocks from memory: each CPU purges its cache before it reads what the other may have
+  written** (30-11-2026, #378). Since #116 the native has the SH-2's data cache, which doesn't see the other CPU's
+  writes (SH7604 manual 8.5.2, p. 227). In `--control shared` the master went on reading its own cached values after
+  the slave wrote over them, so 3 of the control's 10 checks passed, and in the plain test the same three passed
+  whatever the slave did. Measured on the native (control-b6a2778e), the control's disc with one change before the
+  master's last reads: none gives the master's three values; `cpu_cache_disable`, `cpu_cache_purge` and reads
+  through 0x20000000 each give the slave's. The plain disc gives the master's in all four, and the emulator from
+  before #116 (`emu-merge-8`, 28-11) gives the slave's with no change. Both discs now purge on both CPUs.
+  - The control also needs each failure to be the shared block's: the ten values are the other CPU's, or the master's
+    GBR and addresses, and no other check may fail. On the native 21 of 21 pass and the control fails 10 of 10 (also
+    on `emu-merge-8`); with the old `main.c` it names `master tdata end`, `tbss end` and `errno end` and exits 1.
+  - //? Neither disc has run on the console. Its `sh2_cache` runs (#242) point the same way. Linux and macOS not run.
 - **Each SH-2's stack has a size, and its last 256 bytes are guarded** (27-11-2026, #194). The defaults: the
   master's 8,704 bytes from `0x06004000` down to `0x06001E00`, the slave's 4,096 from `0x06001E00` down to
   `0x06000E00` (`saturn_add_disc`'s `IP_MASTER_STACK_SIZE` and `IP_SLAVE_STACK_SIZE`, beside the tops it already
@@ -2790,6 +2823,30 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - **The cJSON discs' stack is the whole of low work RAM** (top `0x00300000`, size 1 MB): their 280 KB of
     recursion would trip the default guard. Low work RAM's heap takes what is below a stack there (#218): with this
     one, nothing.
+- **The stack guard's control has an end, and each of its discs a limit** (30-11-2026, #377). `stack_unguarded` was
+  a recursion without end and the script waited for it for good. The cause, on the native, from the trace, the
+  events and a probe in `SystemBus::_scuDma` on 99fb11aa: the stack goes down over the vectors, each address error
+  taken through a written-over one (PC 0x45454545) stacks 8 bytes more, and they go through the SCU's registers. Its
+  three levels are left with W and MD 0x45454545 and EN 0x3F0: enabled, indirect, start factor 5. When the sound
+  request comes, in frame 691, level 0 starts with its table at 0x05454545, where each entry reads 0, so 1 Mbyte and
+  never the last. Its first 100 entries take 464 to 509 ms, and the loop stops at 65,536: 304 to 334 s a level, in
+  one instant of the machine. It is neither an endless loop nor alerts being formatted, and no frame can end until
+  it's done (#382).
+  - **When it began**: f112cdaa (#275), built from git: its parent runs 720 frames in 14 s, and f112cdaa stops at
+    frame 691. #275's rule is the manual's and stays. The parent ran all 1,500 frames in 62 s, but all 64 KB of the
+    image `--backup` wrote were the pair each exception stacks (000003F0 45454545, 8,192 times); the new control
+    leaves that memory formatted. //? What the console does isn't known: the old control may put its saves at risk,
+    so a limit alone wasn't enough.
+  - **The control**: `stack_past` and `stack_unguarded` differ by the call that takes the guard away. They recurse
+    until a frame is 256 bytes (the guard's size) past the stack's end and come back. The first must be reported. The
+    second must say its lowest frame, in the window `main.c` gives, with every level's frame as it was left, and
+    nothing may be reported. What it writes over is the top of the slave's stack, which its idle loop doesn't read.
+  - **The limit** (`LIMITS`): 180 s, and 240 s for `stack_slave`, over six times the slowest of three runs (22.5 to
+    27.3 s with other builds running). A disc that takes longer is stopped and fails by name. Measured (Windows,
+    control-b6a2778e): the five pass, and `stack_unguarded`'s lowest frame is 0x06001CDC, with 248 of 248 kept. With
+    the two discs swapped, each fails for its own reason ("not the guard's report", "reported without the guard").
+    `--control limit` (1 s) fails the five by the limit. The old disc without an end is stopped at a limit of 30 s,
+    with none of this test's emulators left running. Linux, macOS and the console not run.
 - **What the three SH-2 recompilers give us** (26-11-2026, #53; what each one does: `research.md`):
   - **Taken, as an idea: satrecomp's "exact" blocks.** An instruction of a translated block is a call to the
     interpreter's own handler with its opcode as a constant, and the block makes the interpreter's checks after

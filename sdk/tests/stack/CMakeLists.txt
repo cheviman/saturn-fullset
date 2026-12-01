@@ -1,9 +1,10 @@
 # Name:         CMakeLists.txt
-# Description:  The stack guard's test discs (#194): main.c built four times, a recursion without end on the
+# Description:  The stack guard's test discs (#194): main.c built five times, a recursion without end on the
 #               master (stack_overflow) and on the slave (stack_slave), the same recursion within the stack
-#               (stack_within, the control) and without the guard (stack_unguarded, the test's own control).
+#               (stack_within, the control), and one that ends past the stack's end with the guard (stack_past)
+#               and without it (stack_unguarded, the test's own control, #377).
 #               tests/stack.py builds them and reads each one's --sci-out.
-# Version:      0.1.1
+# Version:      0.2.0
 # Created:      27-11-2026
 # Modified:     30-11-2026
 # Author:       Sebastian Toyos
@@ -22,7 +23,7 @@ add_subdirectory("${SATURN_SDK}" sdk)
 
 # main.c's STACK_TEST_CASE values, in its order. The stacks are the defaults: the test is of those.
 set(_case 0)
-foreach(_disc IN ITEMS stack_overflow stack_within stack_slave stack_unguarded)
+foreach(_disc IN ITEMS stack_overflow stack_within stack_slave stack_past stack_unguarded)
 	saturn_add_disc(${_disc}
 		SOURCES main.c
 		IP_TITLE "SATURN-FULLSET STACK"

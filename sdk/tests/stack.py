@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """
 Name:         stack.py
-Description:  The stack guard's test (#194) on the native emulator: runs the four discs (the recursion without
-              end on the master and on the slave, the same recursion within the stack, and the test's own
-              control without the guard) with --sci-out and checks the bytes each CPU wrote. The guard's report
-              comes from cpu_ubc.c's __exception_user_break; the stacks' bounds are saturn_add_disc's defaults.
-Version:      0.1.1
+Description:  The stack guard's test (#194) on the native emulator: runs the five discs (the recursion without
+              end on the master and on the slave, the same recursion within the stack, and one that ends past the
+              stack's end, with the guard and, as the test's own control, without it) with --sci-out and checks the
+              bytes each CPU wrote. The guard's report comes from cpu_ubc.c's __exception_user_break; the stacks'
+              bounds are saturn_add_disc's defaults. A disc that doesn't end is stopped and fails by name (#377).
+Version:      0.2.0
 Created:      27-11-2026
 Modified:     30-11-2026
 Author:       Sebastian Toyos
@@ -17,9 +18,22 @@ character, with the frame, the CPU, the cycle and the byte. The expected bytes c
 never from the emulator: sci_out.py checked the emulator's SCI against the SH7604 manual (#149), so a pass here
 says the guard stopped the recursion and wrote what cpu_ubc.c prints, on the CPU that overflowed. The stacks'
 bounds are the defaults of saturn_add_disc (sdk/cmake/saturn.cmake, docs/decisions.md), written here as
-constants: a test that read them from the emulator would pass whatever the emulator did. The control disc runs
-the same recursion with the guard cleared: nothing may report the overflow, so the message is the guard's and
-not something else that stops a runaway program.
+constants: a test that read them from the emulator would pass whatever the emulator did. stack_past and
+stack_unguarded are one program but for the call that takes the guard away. Both recurse until a frame is past the
+master's stack end: stack_past must stop with the guard's report before it gets there, and stack_unguarded, the
+control, must get there, come back with every frame as it left it and write how far it went, with nothing that
+reports the overflow. So the message is the guard's and not something else that stops a program that overflows.
+
+The control was a recursion without end (#377), and it didn't end on the emulator. The stack went down over the
+vectors at 0x06000000, and each exception taken through a written-over vector stacked 8 bytes more. On its way down
+it left the SCU's three DMA levels enabled, indirect and started by the sound request, with their table in the A-bus,
+where the native reads 0: 1 Mbyte an entry and no last one. When the request came, in frame 691, the native copied
+the whole of it in one instant, up to 65,536 entries a level, over 5 minutes each (#382). It began with #275, which
+starts a level when its factor occurs, as the manual says. The emulator just before it ended the disc in 62 s, after
+it had written over all of the backup memory. The control now has an end, so it can't do that to a console either.
+
+Each disc has a limit of its own (LIMITS) and is stopped when it takes longer. --control limit is the limit's own
+control: with CONTROL_LIMIT_S, too short for the BIOS, every disc must fail by the limit and leave no emulator running.
 The first draft of this script was the local worker's, reviewed; its last lines, cut in the draft, were added
 by hand.
 
@@ -28,7 +42,7 @@ settings, as sci_out.py does) or taken from --discs. The emulator is the native 
 --sci-out is its option; htmlsaturn has no such option and stays as it is.
 
     py sdk/tests/stack.py [reference] [--discs DIR] [--emulator native|htmlsaturn|PATH]
-        [--config INI] [--bios us|eur|jp|PATH] [--bios-dir DIR] [--keep <folder>]
+        [--config INI] [--bios us|eur|jp|PATH] [--bios-dir DIR] [--keep <folder>] [--control limit]
 """
 
 import argparse
@@ -67,8 +81,30 @@ GUARD_SIZE = 0x100
 PROGRAM_START = 0x06004000
 PROGRAM_END = 0x06100000
 
-# The four discs, in CMakeLists.txt's order.
-DISCS = ("stack_overflow", "stack_within", "stack_slave", "stack_unguarded")
+# cpu/ubc.h's guard size again, which main.c's STACK_TEST_PAST_BYTES takes: how far past the end the last two
+# discs go. A level's frame is under 64 bytes (main.c), so the lowest is less than one more below that.
+PAST_BYTES = GUARD_SIZE
+LEVEL_SIZE = 0x40
+
+# The five discs, in CMakeLists.txt's order.
+DISCS = ("stack_overflow", "stack_within", "stack_slave", "stack_past", "stack_unguarded")
+
+# The seconds each disc gets before it is stopped (#377), over six times the slowest of three runs of its FRAMES frames
+# on Windows with other builds running (30-11-2026): 22.5 s stack_overflow, 26.9 s stack_within, which the last two
+# discs are like, and 27.3 s stack_slave, the slowest of the three in every run, as its slave stops in a loop. A
+# slower machine still passes, and a disc that doesn't end fails in minutes: the control without an end had spent over
+# 1000 s of CPU in one frame when it was stopped.
+LIMITS = {
+	"stack_overflow": 180,
+	"stack_within": 180,
+	"stack_slave": 240,
+	"stack_past": 180,
+	"stack_unguarded": 180,
+}
+# How the failure of a disc that took longer starts.
+LIMIT_FAILURE = "did not end in"
+# --control limit's: FRAMES take many times longer (LIMITS), so no disc can end in it.
+CONTROL_LIMIT_S = 1
 
 
 def cpu_bytes(lines, cpu):
@@ -103,11 +139,52 @@ def check_report(disc, cpu, text, end, top):
 	return False
 
 
+def check_past(disc, text):
+	"""stack_unguarded's text: it started, its lowest frame was past the stack's end, where main.c stops it, and
+	every level came back with its frame as it left it. True when something failed."""
+	m = re.fullmatch(re.escape(START) + rb"stack test past the end: lowest=([0-9A-F]{8}) levels=(\d+) kept=(\d+)\n", text)
+	if not m:
+		print(f"FAIL {disc}: master did not come back from past the stack's end: {text!r}")
+		return True
+
+	lowest, levels, kept = int(m.group(1), 16), int(m.group(2)), int(m.group(3))
+	floor = MASTER_STACK_END - PAST_BYTES
+	if not (floor - LEVEL_SIZE <= lowest < floor):
+		print(f"FAIL {disc}: the lowest frame 0x{lowest:08X} not in [0x{floor - LEVEL_SIZE:08X}, 0x{floor:08X})")
+		return True
+	if levels == 0 or kept != levels:
+		print(f"FAIL {disc}: {kept} of {levels} levels found their frame as they left it")
+		return True
+
+	return False
+
+
+def run_disc(name, cmd, limit):
+	"""Runs the emulator for at most `limit` seconds: None, or why it failed. Past the limit, the emulator is stopped
+	and waited for, so it isn't left running (it starts no process of its own)."""
+	try:
+		proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+	except OSError as e:
+		return f"the emulator could not start: {e}"
+	try:
+		proc.wait(timeout=limit)
+	except subprocess.TimeoutExpired:
+		return f"{LIMIT_FAILURE} {limit} s: the emulator was stopped"
+	finally:
+		# Also on Ctrl+C or any other error: nothing may leave it running.
+		if proc.poll() is None:
+			proc.kill()
+			proc.wait()
+	return None
+
+
 def main():
 	parser = argparse.ArgumentParser(description="The stack guard's test (#194) on the native emulator.")
 	parser.add_argument("reference", nargs="?", help="the reference build of the sdk (its CMakeCache.txt)")
-	parser.add_argument("--discs", metavar="DIR", help="take the four discs from DIR and build nothing")
+	parser.add_argument("--discs", metavar="DIR", help="take the five discs from DIR and build nothing")
 	parser.add_argument("--keep", metavar="FOLDER", help="run in this folder and keep it")
+	parser.add_argument("--control", choices=["limit"],
+		help=f"limit: the limit's control (#377), every disc gets {CONTROL_LIMIT_S} s and must fail by that limit")
 	framecheck.add_emulator_args(parser)
 	args = parser.parse_args()
 
@@ -180,14 +257,20 @@ def main():
 				discs[name] = p
 
 		failed = False
+		limited = 0
 		for name, cue in discs.items():
 			out_file = base / f"{name}-sci-out.txt"
+			# A file of an earlier run (--keep) would be read as this one's.
+			out_file.unlink(missing_ok=True)
 			cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file)]
-			try:
-				subprocess.run(cmd, capture_output=True, text=True)
-			except OSError as e:
-				print(f"FAIL {name}: the emulator could not start: {e}")
+			why = run_disc(name, cmd, CONTROL_LIMIT_S if args.control else LIMITS[name])
+			if why:
+				print(f"FAIL {name}: {why}")
 				failed = True
+				limited += why.startswith(LIMIT_FAILURE)
+				continue
+			if args.control:
+				print(f"control: {name} ended in {CONTROL_LIMIT_S} s")
 				continue
 			# The exit code is not a failure by itself: it is 1 when the disc shows no frame, which is the
 			# case of the discs that draw nothing. What left TxD is the record.
@@ -247,19 +330,42 @@ def main():
 				else:
 					failed = True
 
-			elif name == "stack_unguarded":
+			elif name == "stack_past":
 				ok = True
 				if not master.startswith(START):
 					print(f"FAIL {name}: master did not start with {START!r}: {master!r}")
 					ok = False
-				if b"Stack overflow" in master or b"Stack overflow" in slave:
-					print(f"FAIL {name}: the overflow was reported without the guard: master {master!r}, slave {slave!r}")
+				elif check_report(name, "master", master[len(START):], MASTER_STACK_END, MASTER_STACK_TOP):
+					ok = False
+				if slave:
+					print(f"FAIL {name}: slave wrote {slave!r}")
 					ok = False
 				if ok:
-					print(f"PASS {name}: without the guard nothing reports the overflow")
+					print(f"PASS {name}: the guard reported the overflow the control makes, before it went past the end")
 				else:
 					failed = True
 
+			elif name == "stack_unguarded":
+				ok = True
+				if b"Stack overflow" in master or b"Stack overflow" in slave:
+					print(f"FAIL {name}: the overflow was reported without the guard: master {master!r}, slave {slave!r}")
+					ok = False
+				elif check_past(name, master):
+					ok = False
+				elif slave:
+					print(f"FAIL {name}: slave wrote {slave!r}")
+					ok = False
+				if ok:
+					print(f"PASS {name}: without the guard the same overflow goes past the end and nothing reports it")
+				else:
+					failed = True
+
+		if args.control:
+			if limited == len(DISCS):
+				print(f"control: the {limited} discs were stopped at {CONTROL_LIMIT_S} s, as they must be")
+				return 0
+			print(f"control: {limited} of {len(DISCS)} discs failed by the limit of {CONTROL_LIMIT_S} s, and they all must")
+			return 1
 		if failed:
 			return 1
 		print("stack: a stack that runs past its size stops with the guard's report, on the master and on the slave")
