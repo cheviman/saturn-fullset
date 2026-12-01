@@ -385,6 +385,15 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/draw_list_heap/draw_list_heap.py build/sdk/tests/draw_list_heap --control --expect-fail "draw_list_heap_control: table 1 CTRL"
    ```
 
+   RAMCTL as Janus's start leaves it (#389), [`tests/ramctl`](tests/ramctl): colour RAM mode 1, both VRAMs
+   divided and every rotation data bank select at 0, where the code before left 0301H (mode 0, RDBSA0 01B). The
+   control sets mode 0 itself and must fail on CRMD only:
+
+   ```
+   py sdk/tests/ramctl/ramctl.py build/sdk/tests/ramctl
+   py sdk/tests/ramctl/ramctl.py build/sdk/tests/ramctl --control --expect-fail CRMD
+   ```
+
    The text test (#38) draws the strings of `tests/text/en.po` or `es.po` in `font.png`'s 8x16 glyphs
    (`make_font.py` writes the sheet from dbgio's default font, with Á, Í, Ó and Ú made), as VDP1 sprites at
    whole pixels with each glyph's width, a line built at run time among them, and one string as cells of
@@ -2178,8 +2187,10 @@ as cells from the start, and a screen set as a bitmap must get its size and colo
 the VDP2 reads, and the setters must stop with an assert on what they can't set (a screen they don't
 list, NBG2 above 256 colours, an NBG1 bit map at 16,770,000, a screen's planes in two map offsets, #122)
 and give a page at VRAM 0 map offset 0, and `vdp2_vram_control_set` must keep the VRAM control it is given,
-which libyaul's kept as the bytes of the pointer to it (#187), and the colour calculation setters must write
-each field where ST-058-R2 puts it and nothing else, and stop on what the VDP2 has no bits for (#69;
+which libyaul's kept as the bytes of the pointer to it (#187), and leave RAMCTL's colour RAM mode and rotation
+data bank selects as they are, stopping when the coefficients go to colour RAM outside mode 1 (#389), and the colour
+calculation setters must write each field where ST-058-R2 puts it and nothing else, and stop on what the VDP2 has no
+bits for (#69;
 [`tests/vdp2/vdp2_test.c`](tests/vdp2/vdp2_test.c)). `VDP_DIR` points it at another copy of the setters, such
 as libyaul's (which has no `vdp2_scrn_cc.c`: the test then skips those checks, and says so):
 
