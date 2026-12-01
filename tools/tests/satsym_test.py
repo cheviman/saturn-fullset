@@ -5,7 +5,7 @@ Description:  Test satsym against the toolchain's own readers: addr2line for the
               for the functions and the unwind rules, at every address of every function.
 Version:      0.2.0
 Created:      18-11-2026
-Modified:     30-11-2026
+Modified:     01-12-2026
 Author:       Sebastian Toyos
 
 Usage: satsym_test.py <satsym> <toolchain prefix, e.g. .../bin/sh2eb-elf-> [<elf>...]
@@ -91,7 +91,8 @@ def fail(msg):
 
 
 def run(cmd, **kw):
-	return subprocess.run(cmd, capture_output=True, text=True, **kw)
+	# A damaged table's names can have any byte, and one that isn't UTF-8 stopped the test on Linux.
+	return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", **kw)
 
 
 def base(path):
