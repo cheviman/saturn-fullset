@@ -1,319 +1,713 @@
 /**
  *    Name:         scroll.c
  *    Description:  SGL's scroll module (#18): the scroll screens' registers, from spec/sgl/scroll.md
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      28-11-2026
- *    Modified:     28-11-2026
+ *    Modified:     30-11-2026 (0.2.0: the 14 functions of #270 and 22 more; the rules of six others rewritten)
  *    Author:       Sebastian Toyos
  *
  *    Every function changes SGL's copy of VDP2's registers (sgl_internal.h), which the frame writes to VDP2
- *    after V-blank-in: round 2's "When" for each of them. Each rule is the one that gives every record of its
- *    section, round 1's and round 2's, which sdk/tests/sgl_registers.py checks register by register. The
- *    functions' first drafts are the local worker's, against that check.
+ *    after V-blank-in, never during the call. Each rule gives every record of its section, which
+ *    sdk/tests/sgl_registers.py checks register by register: the 14 functions of #270 have their rule stated in
+ *    scroll.md, and the others' come from round 1 and round 2.
  *
- *    //? Not here (#250): the functions whose records call them with the probe's own buffers, whose addresses
- *    spec/ doesn't give (#270: sl16MapRA, sl16MapRB, sl1MapRA, sl1MapRB, slBitMapNbg0, slBitMapNbg1,
- *    slBitMapRbg0, slMapNbg0, slMapNbg1, slMapNbg2, slMapNbg3, slPageNbg0, slPageNbg1, slPageNbg2, slPageRbg0), the ones whose records give a table's first
- *    bytes only (slMakeKtable, slScrMatSet, slScrMatConv), and the ones without a record (slCurRpara,
- *    slRparaInitSet).
+ *    Round 2 makes its calls in one program, so a line keeps what the lines before it left (as scroll.md says
+ *    of #270's). Read that way its sweeps are one simple rule: a field goes to 0 and the argument, shifted to
+ *    it, is ORed in whole, in its byte or its word. A bit outside the field reaches the register and stays until
+ *    something else clears it. 0.1.0 read six of the sweeps as if each line started from the base state
+ *    (slPlaneRA as its highest argument bit, for one), which gave the same states in the sweep's order; #270's
+ *    runs call slPlaneRA(3) and give PLSZ 0300, where that rule gave 0200.
+ *
+ *    "When" differs in two sections: slPlaneNbg0's says its 8 variants that change VDP2 wrote it during the call.
+ *    #270's runs have the same call in slMapNbg0's lines, with no write to VDP2 during any of them, and that
+ *    is what this module does (#380).
+ *
+ *    //? Not here, with the record each one waits for in sdk/tests/sgl_registers.py (LEFT, #380): slCurRpara,
+ *    slKtableRA, slKtableRB, slMakeKtable, slMapNbg2, slRparaInitSet, slScrAutoDisp, slScrMatConv, slScrMatSet.
  */
 
 #include <stdint.h>
 
 #include "sgl_internal.h"
 
-#define SLCHARNBG0_MASK		0x00FF	/* CHCTLA's low byte, NBG0's (ST-058-R2, CHCTLA) */
+#define SGL_BYTE_BITS	8
+#define SGL_BYTE_MASK	0x00FF
+#define SGL_FIXED_BITS	16	/* a FIXED's fraction */
 
-/* The two arguments ORed into NBG0's byte of CHCTLA: round 2's bits 0 and 2 to 7 of the first and 1 to 7 of
- * the second each move the same CHCTLA bit, and (1, 2) gives 1003. */
+/* A field of a register of the copy goes to 0 and the value is ORed in, with any bit it has outside the field. */
+static void
+_sgl_field_or(uint32_t offset, uint16_t field, uint32_t value)
+{
+	uint16_t * const reg = _sgl_vdp2_reg(offset);
+
+	*reg = (uint16_t)((*reg & ~field) | value);
+}
+
+/* One byte of the copy, by its byte offset: its bits outside keep go to 0 and the value's low byte is ORed in.
+ * slPriority, slColRate, slBMPalette and slZoomMode take the byte's number as an argument, and round 2 finds
+ * the byte at any offset, before the registers the function is for and after them too.
+ * //? Past the copy's end a number names memory that isn't VDP2's registers (round 2 shows no register change
+ * there), and what SGL writes it on isn't in spec/ (#380): here nothing is written. */
+static void
+_sgl_byte_or(int32_t offset, uint16_t keep, uint16_t value)
+{
+	if ((offset < 0) || (offset >= (int32_t)(SGL_VDP2_REG_COUNT * sizeof(uint16_t)))) {
+		return;
+	}
+
+	/* An even offset is the word's high byte: the registers are big-endian. */
+	const uint32_t shift = ((offset & 1) == 0) ? SGL_BYTE_BITS : 0;
+
+	_sgl_field_or((uint32_t)offset & ~1UL, (uint16_t)((~keep & SGL_BYTE_MASK) << shift),
+	    (uint32_t)(value & SGL_BYTE_MASK) << shift);
+}
+
+/* -- The character and plane sizes -- */
+
+/* CHCTLA holds NBG0's fields in its low byte and NBG1's in its high one; CHCTLB NBG2's in bits 3 to 0, NBG3's in
+ * bits 7 to 4 and RBG0's in its high byte (ST-058-R2, CHCTLA and CHCTLB). */
+#define SGL_CHAR_NBG0		0x00FF
+#define SGL_CHAR_NBG1		0xFF00
+#define SGL_CHAR_NBG2		0x000F
+#define SGL_CHAR_NBG3		0x00F0
+#define SGL_CHAR_RBG0		0xFF00
+#define SGL_CHAR_NBG1_SHIFT	8
+#define SGL_CHAR_RBG0_SHIFT	8
+/* The type goes 3 bits right for NBG2 and 1 bit left for NBG3 (round 2: 0008H to bit 0 of CHCTLB and 0400H to
+ * bit 7 in slCharNbg2; 0001H to bit 1 and 0040H to bit 7 in slCharNbg3), and NBG3's size 4 bits left. */
+#define SGL_CHAR_NBG2_TYPE_SHIFT	3
+#define SGL_CHAR_NBG3_TYPE_SHIFT	1
+#define SGL_CHAR_NBG3_SIZE_SHIFT	4
+
+/* The two arguments ORed into NBG0's byte of CHCTLA: round 2's bits 0 and 2 to 7 of the first and 1 to 7 of the
+ * second each move the same bit, and (1, 2) gives 1003. */
 void
 slCharNbg0(uint16_t type, uint16_t size)
 {
-	uint16_t * const chctla = _sgl_vdp2_reg(CHCTLA);
-
-	*chctla = (*chctla & ~SLCHARNBG0_MASK) | ((type | size) & SLCHARNBG0_MASK);
+	_sgl_field_or(CHCTLA, SGL_CHAR_NBG0, (type | size) & SGL_CHAR_NBG0);
 }
 
-#define SLCHARRBG0_MASK		0xFF00	/* CHCTLB's high byte, RBG0's (ST-058-R2, CHCTLB) */
-
-/* The two arguments ORed into RBG0's byte of CHCTLB: round 2's bits 1 to 7 of each argument move the same CHCTLB
- * bits, and (1, 1) gives 0100. */
+/* As slCharNbg0, in the high byte: round 2's (2, 2) gives 0210 and bits 8 to 15 change nothing. */
 void
-slCharRbg0(uint16_t a0, uint16_t a1)
+slCharNbg1(uint16_t type, uint16_t size)
 {
-	uint16_t * const chctlb = _sgl_vdp2_reg(CHCTLB);
-
-	*chctlb = (*chctlb & ~SLCHARRBG0_MASK) | (((a0 | a1) << 8) & SLCHARRBG0_MASK);
+	_sgl_field_or(CHCTLA, SGL_CHAR_NBG1, ((uint32_t)(type | size) << SGL_CHAR_NBG1_SHIFT) & SGL_CHAR_NBG1);
 }
-#define SLCOLOFFSETA_MASK		0xFFFF	/* full 16-bit width of COAR/COAG/COAB (ST-058-R2) */
 
-/* Writes the three arguments into SGL's copy of VDP2's COAR, COAG, and COAB: round 2's sweep of each argument
- * from 0 to 0x7FFF and -1 to -100 maps directly to the register value (e.g. 10 -> 000A, -100 -> FF9C). */
+/* NBG2's field, and what the type has past it, in the low byte: 0100H, 0200H and 0400H leave bits 5, 6 and 7
+ * set through the calls that follow, NBG3's field. */
 void
-slColOffsetA(int16_t a0, int16_t a1, int16_t a2)
+slCharNbg2(uint16_t type, uint16_t size)
 {
-	uint16_t * const coar = _sgl_vdp2_reg(COAR);
-	uint16_t * const coag = _sgl_vdp2_reg(COAG);
-	uint16_t * const coab = _sgl_vdp2_reg(COAB);
-
-	*coar = (uint16_t)a0;
-	*coag = (uint16_t)a1;
-	*coab = (uint16_t)a2;
+	_sgl_field_or(CHCTLB, SGL_CHAR_NBG2, ((type >> SGL_CHAR_NBG2_TYPE_SHIFT) | size) & SGL_BYTE_MASK);
 }
-#define SLCOLOFFSETAUSE_CLOFEN_MASK		0xFFFF	/* CLOFEN's full 16-bit field (round 2, 0x8000 to FFFF) */
-#define SLCOLOFFSETAUSE_NONZERO_MASK		0xFFFE	/* CLOFEN bits 1 to 15, the bits the argument controls (round 2, bit 0 does nothing) */
-#define SLCOLOFFSETAUSE_BASE			0x0001	/* CLOFEN when no argument bit above 0 is set (round 2, arg 0 to 0001) */
-#define SLCOLOFFSETAUSE_ONE			1	/* unit shift and compare */
 
-/* Sets CLOFEN to (1 << (highest set bit of a0 above bit 0) + 1) - 1, or 1 if a0 has no bits above 0:
- * round 2's 0 to 0001, 2 to 0003, 4 to 0007, …, 0x8000 to FFFF; bit 0 of a0 does nothing. */
+/* NBG3's field, and what the type has below it, in the low byte: 0001H, 0002H and 0004H leave bits 1, 2 and 3
+ * set through the calls that follow, NBG2's field. */
 void
-slColOffsetAUse(uint16_t a0)
+slCharNbg3(uint16_t type, uint16_t size)
 {
-	uint16_t * const clofen = _sgl_vdp2_reg(CLOFEN);
-	uint16_t m = a0 & SLCOLOFFSETAUSE_NONZERO_MASK;
-	uint16_t val;
+	_sgl_field_or(CHCTLB, SGL_CHAR_NBG3, (((uint32_t)type << SGL_CHAR_NBG3_TYPE_SHIFT) |
+	    ((uint32_t)size << SGL_CHAR_NBG3_SIZE_SHIFT)) & SGL_BYTE_MASK);
+}
 
-	if (m == 0) {
-		val = SLCOLOFFSETAUSE_BASE;
-	} else {
-		uint16_t h = 0;
-		while (m > SLCOLOFFSETAUSE_ONE) {
-			m >>= SLCOLOFFSETAUSE_ONE;
-			h += SLCOLOFFSETAUSE_ONE;
-		}
-		val = (SLCOLOFFSETAUSE_ONE << (h + SLCOLOFFSETAUSE_ONE)) - SLCOLOFFSETAUSE_ONE;
+/* As slCharNbg1, in CHCTLB: (1, 1) gives 0100. */
+void
+slCharRbg0(uint16_t type, uint16_t size)
+{
+	_sgl_field_or(CHCTLB, SGL_CHAR_RBG0, ((uint32_t)(type | size) << SGL_CHAR_RBG0_SHIFT) & SGL_CHAR_RBG0);
+}
+
+/* PLSZ's fields, two bits each (ST-058-R2, PLSZ): the plane size of NBG0 to NBG3 from bit 0 and of rotation
+ * parameters A and B from bits 8 and 12, and the screen-over of A and B from bits 10 and 14. */
+#define SGL_PLSZ_FIELD		0x0003
+#define SGL_PLSZ_NBG0_SHIFT	0
+#define SGL_PLSZ_NBG1_SHIFT	2
+#define SGL_PLSZ_NBG2_SHIFT	4
+#define SGL_PLSZ_NBG3_SHIFT	6
+#define SGL_PLSZ_RA_SHIFT	8
+#define SGL_PLSZ_RA_OVER_SHIFT	10
+#define SGL_PLSZ_RB_SHIFT	12
+#define SGL_PLSZ_RB_OVER_SHIFT	14
+
+/* A two-bit field of PLSZ goes to 0 and the argument is ORed into the field's byte from its first bit: round 2's
+ * argument bits past the field reach the next fields of the byte and stay, and none reaches the other byte. */
+static void
+_sgl_plsz_or(uint32_t shift, uint16_t value)
+{
+	const uint32_t byte = (shift < SGL_BYTE_BITS) ? SGL_BYTE_MASK : (SGL_BYTE_MASK << SGL_BYTE_BITS);
+
+	_sgl_field_or(PLSZ, (uint16_t)(SGL_PLSZ_FIELD << shift), ((uint32_t)value << shift) & byte);
+}
+
+void
+slPlaneNbg0(uint16_t size)
+{
+	_sgl_plsz_or(SGL_PLSZ_NBG0_SHIFT, size);
+}
+
+void
+slPlaneNbg1(uint16_t size)
+{
+	_sgl_plsz_or(SGL_PLSZ_NBG1_SHIFT, size);
+}
+
+void
+slPlaneNbg2(uint16_t size)
+{
+	_sgl_plsz_or(SGL_PLSZ_NBG2_SHIFT, size);
+}
+
+void
+slPlaneNbg3(uint16_t size)
+{
+	_sgl_plsz_or(SGL_PLSZ_NBG3_SHIFT, size);
+}
+
+void
+slPlaneRA(uint16_t size)
+{
+	_sgl_plsz_or(SGL_PLSZ_RA_SHIFT, size);
+}
+
+void
+slPlaneRB(uint16_t size)
+{
+	_sgl_plsz_or(SGL_PLSZ_RB_SHIFT, size);
+}
+
+void
+slOverRA(uint16_t mode)
+{
+	_sgl_plsz_or(SGL_PLSZ_RA_OVER_SHIFT, mode);
+}
+
+void
+slOverRB(uint16_t mode)
+{
+	_sgl_plsz_or(SGL_PLSZ_RB_OVER_SHIFT, mode);
+}
+
+/* Each argument bit is the register's, round 2. */
+void
+slOverPatRA(uint16_t pattern)
+{
+	*_sgl_vdp2_reg(OVPNRA) = pattern;
+}
+
+void
+slOverPatRB(uint16_t pattern)
+{
+	*_sgl_vdp2_reg(OVPNRB) = pattern;
+}
+
+/* -- Maps, pages and bit maps (#270: the rules are scroll.md's) -- */
+
+/* A page's size in bytes, as a shift: 2000H with one-word pattern names and 1 by 1 cells, twice that with two
+ * words, and a quarter with 2 by 2 cells. The registers are read when the call is made, as slChar and slPage
+ * left them, and the plane size changes nothing. */
+#define SGL_PAGE_SHIFT		13
+#define SGL_PAGE_2WORD_SHIFT	1
+#define SGL_PAGE_2X2_SHIFT	2
+#define SGL_PNC_1WORD		0x8000	/* PNCNx and PNCR's bit 15 (ST-058-R2) */
+/* The character size bits of CHCTLA and CHCTLB (ST-058-R2) */
+#define SGL_NBG0_2X2		0x0001
+#define SGL_NBG1_2X2		0x0100
+#define SGL_NBG2_2X2		0x0001
+#define SGL_NBG3_2X2		0x0010
+#define SGL_RBG0_2X2		0x0100
+
+#define SGL_PLANE_MASK		0x3F	/* a plane's number in MPxxxx, 6 bits (ST-058-R2) */
+#define SGL_PLANE_BITS		6
+#define SGL_PLANE_PAIR_SHIFT	8	/* the second plane of each pair is in the high byte */
+
+/* The map offsets, four bits apart with three used: NBG0, NBG1 and NBG3's in MPOFN, rotation parameter A and
+ * B's in MPOFR (ST-058-R2). A map call clears the fourth. */
+#define SGL_MAP_OFFSET_FIELD	0x000F
+#define SGL_MAP_OFFSET_MASK	0x0007
+#define SGL_MPOFN_NBG0_SHIFT	0
+#define SGL_MPOFN_NBG1_SHIFT	4
+#define SGL_MPOFN_NBG3_SHIFT	12
+#define SGL_MPOFR_RA_SHIFT	0
+#define SGL_MPOFR_RB_SHIFT	4
+#define SGL_ROTATION_PLANES	16
+
+/* RAMCTL's use of the four VRAM banks, two bits each from A0's (ST-058-R2, RAMCTL): pattern names and character
+ * patterns of RBG0. The bank of an address is its bits 18 and 17. */
+#define SGL_BANK_COUNT		4
+#define SGL_BANK_FIELD_BITS	2
+#define SGL_BANK_FIELD		0x0003
+#define SGL_BANK_PATTERN_NAME	2
+#define SGL_BANK_CHARACTER	3
+#define SGL_BANK_ADDRESS_SHIFT	17
+
+static uint32_t
+_sgl_page_shift(uint32_t pnc, uint32_t chctl, uint16_t size_bit)
+{
+	uint32_t shift = SGL_PAGE_SHIFT;
+
+	if ((*_sgl_vdp2_reg(pnc) & SGL_PNC_1WORD) == 0) {
+		shift += SGL_PAGE_2WORD_SHIFT;
+	}
+	if ((*_sgl_vdp2_reg(chctl) & size_bit) != 0) {
+		shift -= SGL_PAGE_2X2_SHIFT;
 	}
 
-	*clofen = (*clofen & ~SLCOLOFFSETAUSE_CLOFEN_MASK) | val;
+	return shift;
 }
 
-#define SLCOLOFFSETB_MASK		0xFFFF	/* full 16-bit width of COBR, COBG, COBB (ST-058-R2) */
-
-/* Each argument is written directly to its color offset register (COBR, COBG, COBB); round 2 shows a0 maps to
- * COBR, a1 to COBG, and a2 to COBB with no masking or arithmetic (e.g. a0=100 gives COBR 0064, a1=-50 gives
- * COBG FFCE, a2=200 gives COBB 00C8). */
-void
-slColOffsetB(int16_t a0, int16_t a1, int16_t a2)
+static uint32_t
+_sgl_address(const void *address)
 {
-	uint16_t * const cobr = _sgl_vdp2_reg(COBR);
-	uint16_t * const cobg = _sgl_vdp2_reg(COBG);
-	uint16_t * const cobb = _sgl_vdp2_reg(COBB);
-
-	*cobr = (uint16_t)a0;
-	*cobg = (uint16_t)a1;
-	*cobb = (uint16_t)a2;
+	return (uint32_t)(uintptr_t)address;
 }
-#define SLCOLOFFSETBUSE_CLOFEN_MASK	0xFFFF	/* CLOFEN's full 16 bits, round 2 shows every bit 0 to 15 set by the argument */
-#define SLCOLOFFSETBUSE_CLOFSL_MASK	0xFFFF	/* CLOFSL's full 16 bits, round 2 shows every bit 0 to 15 set when a0 is nonzero */
 
-/* CLOFEN always gets the argument; CLOFSL gets (a0 << 1) - 1 only when a0 is nonzero, otherwise it is left alone.
- * Round 2: a0=0 leaves CLOFSL at 0001 from the prior call; a0=1 gives CLOFSL 0001, a0=2 gives 0003, a0=0x8000 gives FFFF. */
-void
-slColOffsetBUse(uint16_t a0)
+static void
+_sgl_map_offset(uint32_t reg, uint32_t shift, uint32_t value)
 {
-	uint16_t * const clofen = _sgl_vdp2_reg(CLOFEN);
-	uint16_t * const clofsl = _sgl_vdp2_reg(CLOFSL);
-
-	*clofen = (*clofen & ~SLCOLOFFSETBUSE_CLOFEN_MASK) | (a0 & SLCOLOFFSETBUSE_CLOFEN_MASK);
-	if (a0)
-		*clofsl = (*clofsl & ~SLCOLOFFSETBUSE_CLOFSL_MASK) | (((a0 << 1) - 1) & SLCOLOFFSETBUSE_CLOFSL_MASK);
+	_sgl_field_or(reg, (uint16_t)(SGL_MAP_OFFSET_FIELD << shift), (value & SGL_MAP_OFFSET_MASK) << shift);
 }
 
-#define SLCOLOFFSETON_MASK		0xFFFF	/* CLOFEN's full width, 16 bits (ST-058-R2, CLOFEN) */
-
-/* slColOffsetOn sets CLOFEN to a0: round 2's bit-by-bit shows each argument bit maps to the same CLOFEN bit, and
- * (0x8000) gives 8000, so all 16 bits pass through. */
-void
-slColOffsetOn(uint16_t a0)
-{
-	uint16_t * const clofen = _sgl_vdp2_reg(CLOFEN);
-
-	*clofen = (*clofen & ~SLCOLOFFSETON_MASK) | (a0 & SLCOLOFFSETON_MASK);
-}
-#define SLCOLRAMMODE_MASK		0xF000	/* RAMCTL's high nibble, RAM size select (ST-058-R2, RAMCTL) */
-#define SLCOLRAMMODE_SHIFT		12		/* High nibble of RAMCTL is bits 12 to 15 */
-#define SLCOLRAMMODE_LOW3		0x0007	/* Argument bits 0 to 2 map directly to RAMCTL bits 12 to 14 */
-#define SLCOLRAMMODE_HI_MASK	0xFFF8	/* Argument bits 3 to 15: any set forces the full nibble */
-#define SLCOLRAMMODE_FULL		0x000C	/* Value written to RAMCTL's high nibble when any high bit is set */
-
-/* Sets RAMCTL's high nibble from the argument: bits 0-2 map directly, any bit 3+ forces C: round 2's
- * 0x8 through 0x8000 all give C327, and the bit-by-bit sweep confirms bits 3-15 each give C000.
- * //? Not measured: arguments with bits 0-2 and 3+ set together (#250). */
-void
-slColRAMMode(uint16_t a0)
+/* Each bank field that holds the use goes to 0, and then the bank's gets it, whatever it held. */
+static void
+_sgl_bank_use(uint32_t bank, uint32_t use)
 {
 	uint16_t * const ramctl = _sgl_vdp2_reg(RAMCTL);
-	uint16_t nibble;
 
-	if (a0 & SLCOLRAMMODE_HI_MASK)
-		nibble = SLCOLRAMMODE_FULL;
-	else
-		nibble = a0 & SLCOLRAMMODE_LOW3;
+	for (uint32_t k = 0; k < SGL_BANK_COUNT; k++) {
+		const uint32_t shift = k * SGL_BANK_FIELD_BITS;
 
-	*ramctl = (*ramctl & ~SLCOLRAMMODE_MASK) | (nibble << SLCOLRAMMODE_SHIFT);
+		if (((*ramctl >> shift) & SGL_BANK_FIELD) == use) {
+			*ramctl &= (uint16_t)~(SGL_BANK_FIELD << shift);
+		}
+	}
+
+	const uint32_t shift = (bank & (SGL_BANK_COUNT - 1)) * SGL_BANK_FIELD_BITS;
+
+	*ramctl = (uint16_t)((*ramctl & ~(SGL_BANK_FIELD << shift)) | (use << shift));
 }
 
-#define SLCOLORCALC_LO_MASK		0x0FFF	/* CCCTL bits 0-11, 1:1 with the argument (round 2, bits 0-11) */
-#define SLCOLORCALC_HI_SHIFT		12		/* CCCTL's top nibble starts at bit 12 (ST-058-R2, CCCTL) */
-#define SLCOLORCALC_HI_MASK		0x000F	/* the top nibble of CCCTL (ST-058-R2, CCCTL) */
-#define SLCOLORCALC_HI_PFX1		1		/* prefix OR step 1: propagate the MSB down one (round 2, bit 15 gives F000) */
-#define SLCOLORCALC_HI_PFX2		2		/* prefix OR step 2: propagate down two (round 2, bit 14 gives 7000) */
-#define SLCOLORCALC_HI_PFX4		4		/* prefix OR step 3: propagate down four (round 2, bit 13 gives 3000) */
-
-/* The argument's bits 0-11 go to CCCTL unchanged; the top nibble is prefix-ORed so bit N sets bits 0..N:
- * round 2's bit 13 gives 3000, bit 14 gives 7000, bit 15 gives F000. */
-void
-slColorCalc(uint16_t a0)
+/* The four planes of a normal screen, and the map offset, which is the first plane's alone. The whole address
+ * is divided, not its place in VRAM: 25E00000H has offset 4 with pages of 2000H. */
+static void
+_sgl_map_nbg(uint32_t mpab, uint32_t offset_shift, uint32_t page_shift, const void *a, const void *b, const void *c,
+    const void *d)
 {
-	uint16_t * const ccctl = _sgl_vdp2_reg(CCCTL);
-	uint16_t hi;
+	const uint32_t page = _sgl_address(a) >> page_shift;
 
-	hi = (a0 >> SLCOLORCALC_HI_SHIFT) & SLCOLORCALC_HI_MASK;
-	hi |= hi >> SLCOLORCALC_HI_PFX1;
-	hi |= hi >> SLCOLORCALC_HI_PFX2;
-	hi |= hi >> SLCOLORCALC_HI_PFX4;
-	*ccctl = (a0 & SLCOLORCALC_LO_MASK) | (hi << SLCOLORCALC_HI_SHIFT);
+	*_sgl_vdp2_reg(mpab) = (uint16_t)((((_sgl_address(b) >> page_shift) & SGL_PLANE_MASK) << SGL_PLANE_PAIR_SHIFT) |
+	    (page & SGL_PLANE_MASK));
+	*_sgl_vdp2_reg(mpab + sizeof(uint16_t)) = (uint16_t)(
+	    (((_sgl_address(d) >> page_shift) & SGL_PLANE_MASK) << SGL_PLANE_PAIR_SHIFT) |
+	    ((_sgl_address(c) >> page_shift) & SGL_PLANE_MASK));
+	_sgl_map_offset(MPOFN, offset_shift, page >> SGL_PLANE_BITS);
 }
 
-#define SLCOLORCALCON_MASK		0x00FF	/* CCCTL's low byte, the color calculation control field (ST-058-R2, CCCTL) */
-
-/* The low byte of the argument is ORed into CCCTL: round 2's bits 0 to 7 of the argument each move the same CCCTL bit, and
- * (0x0001) gives 0001. */
 void
-slColorCalcOn(uint16_t a0)
+slMapNbg0(void *a, void *b, void *c, void *d)
 {
-	uint16_t * const ccctl = _sgl_vdp2_reg(CCCTL);
-
-	*ccctl = (*ccctl & ~SLCOLORCALCON_MASK) | (a0 & SLCOLORCALCON_MASK);
-}
-#define SLOVERPATRA_MASK	0xFFFF	/* OVPNRA's full 16 bits, each argument bit maps to the same register bit (round 2, bits 0 to 15) */
-
-/* The argument is written to OVPNRA: round 2's bit-by-bit sweep shows each argument bit sets the same bit in OVPNRA, and
- * round 1's 9ABC confirms the full value is stored. */
-void
-slOverPatRA(uint16_t a0)
-{
-	uint16_t * const ovpnra = _sgl_vdp2_reg(OVPNRA);
-
-	*ovpnra = a0 & SLOVERPATRA_MASK;
-}
-#define SLOVERPATRB_OVPNRB_MASK		0xFFFF	/* OVPNRB is 16 bits (ST-058-R2, OVPNRB) */
-
-/* Argument 1, bit by bit against 0: each bit of the argument moves the same bit of OVPNRB; round 2's
- * slOverPatRB(0) leaves no register changed. */
-void
-slOverPatRB(uint16_t a0)
-{
-	uint16_t * const ovpnrb = _sgl_vdp2_reg(OVPNRB);
-
-	*ovpnrb = (*ovpnrb & ~SLOVERPATRB_OVPNRB_MASK) | (a0 & SLOVERPATRB_OVPNRB_MASK);
-}
-#define SLOVERRB_PLSZ_MASK		0x8000	/* PLSZ's bit 15, the "no priority" bit (ST-058-R2, PLSZ) */
-#define SLOVERRB_PLSZ_VALUE		0x4000	/* PLSZ's bit 14, the "semi-transparent" bit (ST-058-R2, PLSZ) */
-
-/* slOverRB sets PLSZ's bit 14 if argument bit 0 is set, and bit 15 if argument bit 1 is set; round 2's bit-by-bit
- * sweep shows bit 0 moves PLSZ to 4000 and bit 1 to 8000, and round 1's (3) gives C000. */
-void
-slOverRB(uint16_t a0)
-{
-	uint16_t * const plsz = _sgl_vdp2_reg(PLSZ);
-	uint16_t change = 0;
-
-	if (a0 & 1)
-		change |= SLOVERRB_PLSZ_VALUE;
-	if (a0 & 2)
-		change |= SLOVERRB_PLSZ_MASK;
-
-	*plsz = (*plsz & ~(SLOVERRB_PLSZ_MASK | SLOVERRB_PLSZ_VALUE)) | change;
+	_sgl_map_nbg(MPABN0, SGL_MPOFN_NBG0_SHIFT, _sgl_page_shift(PNCN0, CHCTLA, SGL_NBG0_2X2), a, b, c, d);
 }
 
-#define SLPLANERA_PLSZ_HI_MASK		0xFF00	/* PLSZ bits 8 to 15, the high byte (ST-058-R2, PLSZ) */
-#define SLPLANERA_PLSZ_LO_MASK		0x00FF	/* PLSZ bits 0 to 7, the low byte, not owned by this call (ST-058-R2, PLSZ) */
-#define SLPLANERA_PLSZ_SHIFT		8			/* PLSZ high byte offset (ST-058-R2, PLSZ) */
-#define SLPLANERA_ARG_HI_MASK		0xFF80	/* Argument bits 7 to 15, all saturate the high byte to FC (round 2, bits 7 to 15) */
-#define SLPLANERA_ARG_BIT6			0x0040	/* Argument bit 6 (round 2) */
-#define SLPLANERA_ARG_BIT5			0x0020	/* Argument bit 5 (round 2) */
-#define SLPLANERA_ARG_BIT4			0x0010	/* Argument bit 4 (round 2) */
-#define SLPLANERA_ARG_BIT3			0x0008	/* Argument bit 3 (round 2) */
-#define SLPLANERA_ARG_BIT2			0x0004	/* Argument bit 2 (round 2) */
-#define SLPLANERA_ARG_BIT1			0x0002	/* Argument bit 1 (round 2) */
-#define SLPLANERA_PLSZ_HI_7			0xFC	/* PLSZ high byte when argument bit 7 or above is the highest set (round 2) */
-#define SLPLANERA_PLSZ_HI_6			0x7C	/* PLSZ high byte when argument bit 6 is the highest set (round 2) */
-#define SLPLANERA_PLSZ_HI_5			0x3C	/* PLSZ high byte when argument bit 5 is the highest set (round 2) */
-#define SLPLANERA_PLSZ_HI_4			0x1C	/* PLSZ high byte when argument bit 4 is the highest set (round 2) */
-#define SLPLANERA_PLSZ_HI_3			0x0C	/* PLSZ high byte when argument bit 3 is the highest set (round 2) */
-#define SLPLANERA_PLSZ_HI_2			0x04	/* PLSZ high byte when argument bit 2 is the highest set (round 2) */
-#define SLPLANERA_PLSZ_HI_1			0x02	/* PLSZ high byte when argument bit 1 is the highest set (round 2) */
-#define SLPLANERA_PLSZ_HI_0			0x01	/* PLSZ high byte when argument bit 0 is the highest set (round 2) */
-
-/* Sets PLSZ's high byte from the highest set bit of the argument (bits 7 to 15 saturate at FC), preserves
- * PLSZ's low byte: round 2's bit-by-bit lines 0x1 to 0x8000 give the eight values, and (0) leaves PLSZ 0000. */
 void
-slPlaneRA(uint16_t a0)
+slMapNbg1(void *a, void *b, void *c, void *d)
 {
-	uint16_t * const plsz = _sgl_vdp2_reg(PLSZ);
-	uint16_t hi;
-
-	if (a0 == 0)
-		hi = 0;
-	else if (a0 & SLPLANERA_ARG_HI_MASK)
-		hi = SLPLANERA_PLSZ_HI_7;
-	else if (a0 & SLPLANERA_ARG_BIT6)
-		hi = SLPLANERA_PLSZ_HI_6;
-	else if (a0 & SLPLANERA_ARG_BIT5)
-		hi = SLPLANERA_PLSZ_HI_5;
-	else if (a0 & SLPLANERA_ARG_BIT4)
-		hi = SLPLANERA_PLSZ_HI_4;
-	else if (a0 & SLPLANERA_ARG_BIT3)
-		hi = SLPLANERA_PLSZ_HI_3;
-	else if (a0 & SLPLANERA_ARG_BIT2)
-		hi = SLPLANERA_PLSZ_HI_2;
-	else if (a0 & SLPLANERA_ARG_BIT1)
-		hi = SLPLANERA_PLSZ_HI_1;
-	else
-		hi = SLPLANERA_PLSZ_HI_0;
-
-	//? Not measured: arguments with more than one bit set (round 2 swept each bit alone) (#250)
-	*plsz = (*plsz & SLPLANERA_PLSZ_LO_MASK) | (hi << SLPLANERA_PLSZ_SHIFT);
+	_sgl_map_nbg(MPABN1, SGL_MPOFN_NBG1_SHIFT, _sgl_page_shift(PNCN1, CHCTLA, SGL_NBG1_2X2), a, b, c, d);
 }
 
-#define SLRPARAMODE_MASK	0xFFFF	/* RPMD is 16 bits; the sweep covers bits 0 to 15 (round 2, all variants) */
-
-/* The argument is the whole RPMD value: round 2's bit-by-bit sweep shows each argument bit moves the same RPMD bit,
- * and the variants give RPMD equal to the argument for every power of two from 0x1 to 0x8000. */
 void
-slRparaMode(uint16_t a0)
+slMapNbg3(void *a, void *b, void *c, void *d)
 {
-	uint16_t * const rpmd = _sgl_vdp2_reg(RPMD);
-
-	*rpmd = a0 & SLRPARAMODE_MASK;
+	_sgl_map_nbg(MPABN3, SGL_MPOFN_NBG3_SHIFT, _sgl_page_shift(PNCN3, CHCTLB, SGL_NBG3_2X2), a, b, c, d);
 }
 
-#define SLSCRPOSNBG2_SHIFT	16	/* FIXED's integer part is the high 16 bits (ST-058-R2, SCXN2) */
-
-/* Sets NBG2's scroll position to the integer part of the arguments, stored in SCXN2 and SCYN2: round 1's 12.5 to
- * 000C and -3.0 to FFFD, round 2's -1.0 to FFFF and 1000.0 to 03E8. */
-void
-slScrPosNbg2(FIXED a0, FIXED a1)
+/* All 16 planes of a rotation parameter at one address, and its pattern name bank. */
+static void
+_sgl_map_rotation_1(uint32_t mpab, uint32_t offset_shift, const void *map)
 {
-	uint16_t * const scxn2 = _sgl_vdp2_reg(SCXN2);
-	uint16_t * const scyn2 = _sgl_vdp2_reg(SCYN2);
+	const uint32_t page = _sgl_address(map) >> _sgl_page_shift(PNCR, CHCTLB, SGL_RBG0_2X2);
+	const uint32_t plane = page & SGL_PLANE_MASK;
 
-	*scxn2 = (uint16_t)(a0 >> SLSCRPOSNBG2_SHIFT);
-	*scyn2 = (uint16_t)(a1 >> SLSCRPOSNBG2_SHIFT);
+	for (uint32_t k = 0; k < SGL_ROTATION_PLANES; k += 2) {
+		*_sgl_vdp2_reg(mpab + k) = (uint16_t)((plane << SGL_PLANE_PAIR_SHIFT) | plane);
+	}
+	_sgl_map_offset(MPOFR, offset_shift, page >> SGL_PLANE_BITS);
+	_sgl_bank_use(_sgl_address(map) >> SGL_BANK_ADDRESS_SHIFT, SGL_BANK_PATTERN_NAME);
 }
 
-#define SLSCRPOSNBG3_INT_SHIFT	16	/* FIXED's 16 fractional bits (SGL's FIXED format) */
-
-/* Sets NBG3's scroll position, integer part only: round 2's x and y each move SCXN3 and SCYN3's whole value, and
- * (100, -100) gives 0064 and FF9C. */
 void
-slScrPosNbg3(FIXED a0, FIXED a1)
+sl1MapRA(void *map)
 {
-	uint16_t * const scxn3 = _sgl_vdp2_reg(SCXN3);
-	uint16_t * const scyn3 = _sgl_vdp2_reg(SCYN3);
+	_sgl_map_rotation_1(MPABRA, SGL_MPOFR_RA_SHIFT, map);
+}
 
-	*scxn3 = (uint16_t)(a0 >> SLSCRPOSNBG3_INT_SHIFT);
-	*scyn3 = (uint16_t)(a1 >> SLSCRPOSNBG3_INT_SHIFT);
+void
+sl1MapRB(void *map)
+{
+	_sgl_map_rotation_1(MPABRB, SGL_MPOFR_RB_SHIFT, map);
+}
+
+/* sl16MapRA and sl16MapRB's bytes count units of 800H bytes, so a bank has 64 of them. */
+#define SGL_LAYOUT_UNIT_SHIFT	11
+#define SGL_LAYOUT_BANK_SHIFT	(SGL_BANK_ADDRESS_SHIFT - SGL_LAYOUT_UNIT_SHIFT)
+
+/* The 16 planes of a rotation parameter from 16 bytes, not limited to 6 bits. first is the first byte as the
+ * map offset takes it: 0 to 255 for sl16MapRA and -128 to 127 for sl16MapRB, where a division rounds down. */
+static void
+_sgl_map_rotation_16(uint32_t mpab, uint32_t offset_shift, const uint8_t *layout, int32_t first)
+{
+	const uint32_t shift = _sgl_page_shift(PNCR, CHCTLB, SGL_RBG0_2X2) - SGL_LAYOUT_UNIT_SHIFT;
+
+	for (uint32_t k = 0; k < SGL_ROTATION_PLANES; k += 2) {
+		*_sgl_vdp2_reg(mpab + k) = (uint16_t)(((uint32_t)(layout[k + 1] >> shift) << SGL_PLANE_PAIR_SHIFT) |
+		    (uint32_t)(layout[k] >> shift));
+	}
+	_sgl_map_offset(MPOFR, offset_shift, (uint32_t)(first >> (shift + SGL_PLANE_BITS)));
+	_sgl_bank_use((uint32_t)layout[0] >> SGL_LAYOUT_BANK_SHIFT, SGL_BANK_PATTERN_NAME);
+}
+
+void
+sl16MapRA(uint8_t *layout)
+{
+	_sgl_map_rotation_16(MPABRA, SGL_MPOFR_RA_SHIFT, layout, layout[0]);
+}
+
+void
+sl16MapRB(uint8_t *layout)
+{
+	_sgl_map_rotation_16(MPABRB, SGL_MPOFR_RB_SHIFT, layout, (int8_t)layout[0]);
+}
+
+/* slPage's bits of PNCNx and PNCR, 7 to 5 for the palette and 4 to 0 for the character (ST-058-R2, the pattern
+ * name supplement). Which address bits they are doesn't depend on the character number's size, as it does for
+ * the VDP2 (liblayer2d's pattern_name.h has that rule): scroll.md's is SGL's, so it is the one here. */
+#define SGL_PAGE_PALETTE_MASK		0x00E0
+#define SGL_PAGE_PALETTE_SHIFT		4	/* bits 11 to 9 of the color address, a color of 2 bytes */
+#define SGL_PAGE_PALETTE_4BYTE_SHIFT	5	/* bits 12 to 10, a color of 4 */
+#define SGL_PAGE_CHAR_SHIFT		15	/* 1 by 1: bits 19 to 15 of the cell address */
+#define SGL_PAGE_CHAR_MASK		0x001F
+#define SGL_PAGE_CHAR_2X2_MASK		0x001C	/* 2 by 2: bits 19 to 17 in 4 to 2 */
+#define SGL_PAGE_CHAR_2X2_LOW_SHIFT	5	/* and bits 6 and 5 in 1 and 0 */
+#define SGL_PAGE_CHAR_2X2_LOW_MASK	0x0003
+#define SGL_RAMCTL_CRMD1		0x2000	/* color RAM mode 2 or 3, 4 bytes a color (ST-058-R2, RAMCTL) */
+
+static void
+_sgl_page(uint32_t pnc, uint32_t chctl, uint16_t size_bit, const void *cells, const void *colors, uint16_t data)
+{
+	const uint32_t cell = _sgl_address(cells);
+	const uint32_t palette_shift = ((*_sgl_vdp2_reg(RAMCTL) & SGL_RAMCTL_CRMD1) != 0) ?
+	    SGL_PAGE_PALETTE_4BYTE_SHIFT : SGL_PAGE_PALETTE_SHIFT;
+	const uint32_t palette = (_sgl_address(colors) >> palette_shift) & SGL_PAGE_PALETTE_MASK;
+	uint32_t character = cell >> SGL_PAGE_CHAR_SHIFT;
+
+	if ((*_sgl_vdp2_reg(chctl) & size_bit) == 0) {
+		character &= SGL_PAGE_CHAR_MASK;
+	} else {
+		character = (character & SGL_PAGE_CHAR_2X2_MASK) |
+		    ((cell >> SGL_PAGE_CHAR_2X2_LOW_SHIFT) & SGL_PAGE_CHAR_2X2_LOW_MASK);
+	}
+
+	*_sgl_vdp2_reg(pnc) = (uint16_t)(data | palette | character);
+}
+
+void
+slPageNbg0(void *cells, void *colors, uint16_t data)
+{
+	_sgl_page(PNCN0, CHCTLA, SGL_NBG0_2X2, cells, colors, data);
+}
+
+void
+slPageNbg1(void *cells, void *colors, uint16_t data)
+{
+	_sgl_page(PNCN1, CHCTLA, SGL_NBG1_2X2, cells, colors, data);
+}
+
+void
+slPageNbg2(void *cells, void *colors, uint16_t data)
+{
+	_sgl_page(PNCN2, CHCTLB, SGL_NBG2_2X2, cells, colors, data);
+}
+
+/* //? The other four functions' rule: it gives each of this one's records (round 1, round 2 and the calls in
+ * slMapNbg3's run), but its two addresses and the cell size haven't been swept (#380). */
+void
+slPageNbg3(void *cells, void *colors, uint16_t data)
+{
+	_sgl_page(PNCN3, CHCTLB, SGL_NBG3_2X2, cells, colors, data);
+}
+
+void
+slPageRbg0(void *cells, void *colors, uint16_t data)
+{
+	_sgl_page(PNCR, CHCTLB, SGL_RBG0_2X2, cells, colors, data);
+	_sgl_bank_use(_sgl_address(cells) >> SGL_BANK_ADDRESS_SHIFT, SGL_BANK_CHARACTER);
+}
+
+/* The bits slBitMap clears before its two arguments are ORed in whole (scroll.md): 6 to 1 of NBG0's CHCTLA,
+ * 13 to 9 for NBG1's, 14 to 9 of RBG0's CHCTLB. The map offset is the address's bits 20 to 17, all four
+ * bits of the field; RBG0's MPOFR gets the address from bit 17 on, whole. */
+#define SGL_BITMAP_NBG0		0x007E
+#define SGL_BITMAP_NBG1		0x3E00
+#define SGL_BITMAP_RBG0		0x7E00
+#define SGL_BITMAP_OFFSET_SHIFT	17
+
+static void
+_sgl_bitmap_nbg(uint16_t field, uint32_t char_shift, uint32_t offset_shift, uint32_t mode, const void *bitmap)
+{
+	_sgl_field_or(CHCTLA, field, mode << char_shift);
+	_sgl_field_or(MPOFN, (uint16_t)(SGL_MAP_OFFSET_FIELD << offset_shift),
+	    ((_sgl_address(bitmap) >> SGL_BITMAP_OFFSET_SHIFT) & SGL_MAP_OFFSET_FIELD) << offset_shift);
+}
+
+void
+slBitMapNbg0(uint16_t type, uint16_t size, void *bitmap)
+{
+	_sgl_bitmap_nbg(SGL_BITMAP_NBG0, 0, SGL_MPOFN_NBG0_SHIFT, type | size, bitmap);
+}
+
+void
+slBitMapNbg1(uint16_t type, uint16_t size, void *bitmap)
+{
+	_sgl_bitmap_nbg(SGL_BITMAP_NBG1, SGL_CHAR_NBG1_SHIFT, SGL_MPOFN_NBG1_SHIFT, type | size, bitmap);
+}
+
+void
+slBitMapRbg0(uint16_t type, uint16_t size, void *bitmap)
+{
+	_sgl_field_or(CHCTLB, SGL_BITMAP_RBG0, (uint32_t)(type | size) << SGL_CHAR_RBG0_SHIFT);
+	*_sgl_vdp2_reg(MPOFR) = (uint16_t)(_sgl_address(bitmap) >> SGL_BITMAP_OFFSET_SHIFT);
+}
+
+/* The byte slBMPalette writes keeps bits 5 and 4, the priority and color calculation bits of BMPNA's bytes
+ * (ST-058-R2, BMPNA): round 2, 001FH and then 0 left 10H, and 0020H and then 0040H left 30H and 70H. */
+#define SGL_BMP_KEEP	0x0030
+
+/* //? Which screen a number is for isn't what the records read as: 0 is BMPNA's high byte, NBG1's, and 1 its
+ * low one, NBG0's. */
+void
+slBMPalette(uint16_t number, uint16_t palette)
+{
+	_sgl_byte_or((int32_t)BMPNA + number, SGL_BMP_KEEP, palette);
+}
+
+/* -- The scroll position and scale -- */
+
+/* //? The fraction goes whole to SCXDNx and SCYDNx, as slScrScaleNbg0's does to ZMXDN0 (AAAA). The records have
+ * fractions of 0, .5 and .75 only, so whether the low byte, which the VDP2 ignores, is written isn't in
+ * spec/ (#380). */
+static void
+_sgl_fixed_write(uint32_t offset, FIXED value)
+{
+	*_sgl_vdp2_reg(offset) = (uint16_t)((uint32_t)value >> SGL_FIXED_BITS);
+	*_sgl_vdp2_reg(offset + sizeof(uint16_t)) = (uint16_t)value;
+}
+
+void
+slScrPosNbg0(FIXED x, FIXED y)
+{
+	_sgl_fixed_write(SCXIN0, x);
+	_sgl_fixed_write(SCYIN0, y);
+}
+
+void
+slScrPosNbg1(FIXED x, FIXED y)
+{
+	_sgl_fixed_write(SCXIN1, x);
+	_sgl_fixed_write(SCYIN1, y);
+}
+
+/* NBG2 and NBG3 have whole dots alone: 12.5 gives 000C and -100.25 FF9B, rounded down. */
+void
+slScrPosNbg2(FIXED x, FIXED y)
+{
+	*_sgl_vdp2_reg(SCXN2) = (uint16_t)((uint32_t)x >> SGL_FIXED_BITS);
+	*_sgl_vdp2_reg(SCYN2) = (uint16_t)((uint32_t)y >> SGL_FIXED_BITS);
+}
+
+void
+slScrPosNbg3(FIXED x, FIXED y)
+{
+	*_sgl_vdp2_reg(SCXN3) = (uint16_t)((uint32_t)x >> SGL_FIXED_BITS);
+	*_sgl_vdp2_reg(SCYN3) = (uint16_t)((uint32_t)y >> SGL_FIXED_BITS);
+}
+
+#define SGL_ONE_OVER_FIXED	((int64_t)1 << (2 * SGL_FIXED_BITS))
+
+/* The step for each dot is 1 / scale, cut toward zero: 1.5 gives 0000.AAAA and -100.25 FFFF.FD73. A scale of 0
+ * gives 7FFF.FFFF. //? A scale so near 0 that 1 / scale doesn't fit isn't measured (#380): the nearest value
+ * that fits, as for 0. */
+static FIXED
+_sgl_scale_step(FIXED scale)
+{
+	if (scale == 0) {
+		return INT32_MAX;
+	}
+
+	const int64_t step = SGL_ONE_OVER_FIXED / scale;
+
+	if (step > INT32_MAX) {
+		return INT32_MAX;
+	}
+
+	return (step < INT32_MIN) ? INT32_MIN : (FIXED)step;
+}
+
+void
+slScrScaleNbg0(FIXED x, FIXED y)
+{
+	_sgl_fixed_write(ZMXIN0, _sgl_scale_step(x));
+	_sgl_fixed_write(ZMYIN0, _sgl_scale_step(y));
+}
+
+void
+slScrScaleNbg1(FIXED x, FIXED y)
+{
+	_sgl_fixed_write(ZMXIN1, _sgl_scale_step(x));
+	_sgl_fixed_write(ZMYIN1, _sgl_scale_step(y));
+}
+
+/* Byte number of ZMCTL: 0 its high byte, 1 its low one (round 2; the byte is replaced whole). */
+void
+slZoomMode(uint16_t number, uint16_t mode)
+{
+	_sgl_byte_or((int32_t)ZMCTL + number, 0, mode);
+}
+
+/* -- Priority, color calculation and color offset -- */
+
+/* Byte number of PRINA and PRINB, and before and after them: -1 is PRISD's low byte (round 2). */
+void
+slPriority(int16_t number, uint16_t priority)
+{
+	_sgl_byte_or((int32_t)PRINA + number, 0, priority);
+}
+
+/* Byte number of CCRNA and CCRNB, and before and after them: -1 is CCRSD's low byte (round 2). */
+void
+slColRate(int16_t number, uint16_t rate)
+{
+	_sgl_byte_or((int32_t)CCRNA + number, 0, rate);
+}
+
+#define SGL_BGON_TRANSPARENT		0xFF00	/* BGON's high byte, the transparent display bits (ST-058-R2) */
+#define SGL_BGON_TRANSPARENT_SHIFT	8
+
+void
+slScrTransparent(uint16_t screens)
+{
+	_sgl_field_or(BGON, SGL_BGON_TRANSPARENT,
+	    ((uint32_t)screens << SGL_BGON_TRANSPARENT_SHIFT) & SGL_BGON_TRANSPARENT);
+}
+
+#define SGL_SPCTL_CC_NUMBER		0x0700	/* SPCTL's color calculation number, bits 10 to 8 (ST-058-R2) */
+#define SGL_SPCTL_CC_CONDITION		0x3000	/* and its condition, bits 13 and 12 */
+#define SGL_SPCTL_CONDITION_SHIFT	4	/* the condition's place in the high byte */
+
+static uint16_t
+_sgl_swap_bytes(uint16_t value)
+{
+	return (uint16_t)((value << SGL_BYTE_BITS) | (value >> SGL_BYTE_BITS));
+}
+
+/* The argument with its two bytes swapped, ORed into SPCTL: its low byte reaches the high one, where the number
+ * is, and its high byte the low one, the sprite type and window bits (round 2: 0400H to bit 2, 8000H to bit 7). */
+void
+slSpriteCCalcNum(uint16_t number)
+{
+	_sgl_field_or(SPCTL, SGL_SPCTL_CC_NUMBER, _sgl_swap_bytes(number));
+}
+
+/* As slSpriteCCalcNum, four bits to the left first: 0008H to bit 15, 0040H to bit 2 and 0800H to bit 7, and bits
+ * 12 to 15 nowhere (round 2). */
+void
+slSpriteCCalcCond(uint16_t condition)
+{
+	_sgl_field_or(SPCTL, SGL_SPCTL_CC_CONDITION,
+	    _sgl_swap_bytes((uint16_t)((uint32_t)condition << SGL_SPCTL_CONDITION_SHIFT)));
+}
+
+#define SGL_CCCTL_REPLACED	0x0FFF	/* round 2: 1000H, 2000H and 4000H stay through the calls that follow */
+#define SGL_CCCTL_ENABLES	0x00FF	/* CCCTL's low byte, the screens' enable bits (ST-058-R2, CCCTL) */
+
+void
+slColorCalc(uint16_t mode)
+{
+	_sgl_field_or(CCCTL, SGL_CCCTL_REPLACED, mode);
+}
+
+/* //? The high byte is 0 in all of its records, so whether it stays or goes to 0 isn't in spec/ (#380). */
+void
+slColorCalcOn(uint16_t screens)
+{
+	_sgl_field_or(CCCTL, SGL_CCCTL_ENABLES, screens & SGL_CCCTL_ENABLES);
+}
+
+#define SGL_RAMCTL_COLOR_MODE		0x3000	/* RAMCTL's color RAM mode, bits 13 and 12 (ST-058-R2) */
+#define SGL_RAMCTL_COLOR_MODE_SHIFT	12
+
+/* The argument's bits 2 and 3 reach RAMCTL's 14 and 15, and stay (round 2: 4 and then 8 give 4327 and C327). */
+void
+slColRAMMode(uint16_t mode)
+{
+	_sgl_field_or(RAMCTL, SGL_RAMCTL_COLOR_MODE,
+	    (uint32_t)(uint16_t)((uint32_t)mode << SGL_RAMCTL_COLOR_MODE_SHIFT));
+}
+
+void
+slColOffsetA(int16_t red, int16_t green, int16_t blue)
+{
+	*_sgl_vdp2_reg(COAR) = (uint16_t)red;
+	*_sgl_vdp2_reg(COAG) = (uint16_t)green;
+	*_sgl_vdp2_reg(COAB) = (uint16_t)blue;
+}
+
+void
+slColOffsetB(int16_t red, int16_t green, int16_t blue)
+{
+	*_sgl_vdp2_reg(COBR) = (uint16_t)red;
+	*_sgl_vdp2_reg(COBG) = (uint16_t)green;
+	*_sgl_vdp2_reg(COBB) = (uint16_t)blue;
+}
+
+void
+slColOffsetOn(uint16_t screens)
+{
+	*_sgl_vdp2_reg(CLOFEN) = screens;
+}
+
+/* ORed into CLOFEN (round 2: 1, 0, 2 and 4 give 0001, 0001, 0003 and 0007). //? CLOFSL, the choice of offset,
+ * is 0 in all of its records, so whether the screens' bits go to 0 there isn't in spec/ (#380). */
+void
+slColOffsetAUse(uint16_t screens)
+{
+	*_sgl_vdp2_reg(CLOFEN) |= screens;
+}
+
+/* The argument in CLOFEN, and ORed into CLOFSL (round 2: 1, 0 and 2 give 0001, 0001 and 0003 there). */
+void
+slColOffsetBUse(uint16_t screens)
+{
+	*_sgl_vdp2_reg(CLOFEN) = screens;
+	*_sgl_vdp2_reg(CLOFSL) |= screens;
+}
+
+/* -- Rotation and the back screen -- */
+
+void
+slRparaMode(uint16_t mode)
+{
+	*_sgl_vdp2_reg(RPMD) = mode;
+}
+
+/* The color at the address, and the address in words in BKTAU and BKTAL: 25E3FFFEH gives 12F1 and FFFF, which is
+ * BKTAL's base value. Round 1 gives the color at two addresses. //? One address's registers are measured, so
+ * whether the address is cut to the 18 bits the VDP2 reads, or BKTAU's bit 15 stays, isn't in spec/ (#380). */
+void
+slBack1ColSet(void *address, uint16_t color)
+{
+	const uint32_t words = _sgl_address(address) / sizeof(uint16_t);
+
+	_sgl_bus_write16(_sgl_address(address), color);
+	*_sgl_vdp2_reg(BKTAU) = (uint16_t)(words >> SGL_FIXED_BITS);
+	*_sgl_vdp2_reg(BKTAL) = (uint16_t)words;
 }
