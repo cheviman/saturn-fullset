@@ -53,9 +53,16 @@ __reset(void)
     // makes the ones the planes gave NBG3. If its pattern names were in A1, they were read from A1 and B1, and
     // p. 33 and Figure 3.3 allow one of those two banks (#344, measured on planes_control_zoom_past's
     // registers).
-    //? Whether the console lost the assert's text. It wasn't measured, and the native doesn't have the rule
-    //? (#342).
+    // The console did lose it (#348, 30-11-2026: its three sgl discs), the rule is measured (docs/decisions.md's
+    // #348 entry) and the native has it (Vdp2::_checkCycles, the cpu-timing line): the clear below is what keeps
+    // the text.
     //ok, 29-11-2026
+    /* Every bank's cycle pattern to no access, so a screen the exception screen or an assert then puts up
+     * (dbgio's NBG3 in VRAM-B1) has its reads in a VRAM whose other banks hold nothing else. Measured on
+     * the console (#348, 30-11-2026, docs/decisions.md): with the three other banks left at a program's
+     * "CPU read/write" timings (libsgl's FEEE EEEE in A0, A1 and B0) and RBG0 off, the console does not
+     * display NBG3 at all, text in VRAM or not, while the native does; with those banks at no access it
+     * displays it. The screens are all off here, so no read is lost. //ok, 30-11-2026 */
     vdp2_vram_cycp_clear();
 
     vdp2_sprite_priority_set(0, 0);

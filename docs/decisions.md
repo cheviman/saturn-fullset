@@ -5172,6 +5172,82 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     there is no ffmpeg there; and #376's interpolation on the console. After the fix, the whole run wasn't repeated:
     only what's named above.
 
+- **After an exception, the console does not display NBG3 under libsgl's base state, and does under Janus's own;
+  the native displays it under both** (30-11-2026, #348). The measurement: `sdk/tests/exception_screen` 0.2.0
+  (4532799), four discs that take s9's address error on purpose (#16: a MOV.L at A5A5A5A9) and run
+  `__exception_assert`'s steps with a colour in the back screen after each and a verdict after the commit, read
+  back from the chips: the font's glyph 'A' at VRAM 0x7C820, palette 127 at colour RAM 0xFE0, the page's row 0 at
+  0x7E000 and the legend's last row; then, 2 s later, a row of pattern names written by the CPU into the page, no
+  DMA. On the US Model 2 with the SAROO (Sebas's videos, 30-11-2026, the ISOs `aa4cc0de`, `5e567480`, `780e2f23`,
+  `558d244e`):
+  - **`sgl`** (slInitSystem, 8 frames, the error; the handler as Janus runs it): bright green, the verdict "all in
+    the chips", and **nothing on NBG3**: not the legend, not the CPU's row 2 s later.
+  - **`sgl_wait2`** (SCU DMA level 2 waited after the flush, before the commit): the same. The handler reached the
+    verdict there (the wait before the commit returned, or the TV would not have changed), and its green is the
+    same colour as `sgl`'s on camera, so `sgl`'s is the verdict too, not `__reset()`'s green 7.
+  - **`sgl_noflush`** (the control, no flush): blue, "page row 0 missing", and no CPU's row either.
+  - **`janus`** (the handler's steps under Janus's own state, no SGL): bright green **with the legend and the
+    CPU's row**, in yellow (the font's colour 11).
+  - The native (build/emu-msvc, BIOS 1.01a U, 1200 frames): the first three bright green with the legend and the
+    row, `sgl_noflush` blue with the row alone, the SCI's `font ok pal ok page ok tail ok` (`page missing tail
+    missing` on the control), both back words 83E0 (FC00).
+  - So the page's DMA, the font and the palette all land (the verdict), the 12-bit D2C moves the whole page (the
+    last row), and a wait on level 2 changes nothing: what the console does not do is show NBG3 under the
+    registers libsgl's base state leaves and `__reset()` and dbgio don't write. The final state of `sgl` is s9's
+    word for word (TVMD 8100, RAMCTL 1327, BGON 0008, CYCA0/A1/B0 FEEE EEEE, CYCB1 0447 55F3, CHCTLA 1010, PNCN3
+    C0EC, MPABN3 3F3F, PRINB 0702, SPCTL 0023, windows (0,0)-(27E,1BE)); `janus`'s differs in RAMCTL 0301, the
+    cycle patterns FFFF (B1 FFF7 FFF3), CHCTLA 0000, TVMD 8000, SPCTL 0020, PRINA 0101, PRIR 0001, windows 0, and
+    NBG0 to NBG2 and RBG0's pattern name control and maps 0. The 18 other discs of #16 show their pages on the
+    console under libsgl's state with NBG0, NBG1 and RBG0 on (BGON 001B): the state that fails is theirs with those
+    three off. ST-058-R2 says the rotation data bank bits apply only while the rotation scroll screen shows
+    (p. 147) and colour RAM mode 1 is the mode those 18 run under, so neither is the rule on paper.
+  - **Which register: the cycle patterns of the banks NBG3 doesn't use.** `exception_screen_sgl_sweep` (0.3.0,
+    7dfdcda) runs, after the verdict, each of those differences alone from the handler's state, 3 s under its own
+    colour, then all together, in a loop; the native shows the legend under every step. The console (Sebas's
+    video, 30-11-2026, the ISO `5a5b04c5`): the legend and the CPU's row show under **CYCA0, CYCA1 and CYCB0 at
+    FFFF FFFF alone** (black), under BGON 001B (magenta: RBG0 back on, and its RDBSxx banks are those three, whose
+    cycle patterns the chip then ignores, ST-058-R2 p. 31) and under all together (rose); under none of the other
+    nine (the rotation data bank bits, colour RAM mode 0, CYCB1 with NBG3 alone, CHCTLA, TVMD, SPCTL, the
+    priorities, the windows, the maps). So: **with RBG0 off, the "CPU read/write" timings (E) libsgl's base state
+    leaves at T1 to T7 of VRAM-A0, A1 and B0 keep NBG3, whose reads are in B1 (T3 character, T7 pattern name),
+    from being displayed on the console**; with those three banks at no access it is displayed. That is why #16's
+    18 other discs show their pages: RBG0 is on there, and the three banks are its rotation data banks. The manual
+    says of the CPU timing only that the VDP2 "approves access only in that timing" and that when the CPU asks for
+    none, VRAM is not touched at any timing (p. 35), and draws it set in the same timings of both halves of a
+    divided bank (Figure 3.7, p. 37); the display rule is the console's.
+  - **Which banks and which timings: the other half of the same VRAM, at the same timing, and only the CPU
+    command.** `exception_screen_sgl_sweep2` (0.4.0, 94cbff2, the ISO `971d5358`; Sebas's video, 01-12-2026, the
+    text read by the frames' texture, 0.5 to 0.7 without it and 2 to 24 with it): from the handler's state (A0, A1
+    and B0 at FEEE EEEE, B1 at 0447 55F3, NBG3's reads at T3 and T7 of B1) the legend shows with **B0 alone at no
+    access** (A0 and A1 still CPU at T1 to T7), with the three at CPU everywhere but T3 and T7, with the three at
+    NBG0's pattern name command (0) in every timing, and with the three at no access whatever B1 holds beside
+    NBG3's reads (CPU at T1 and T2, or nothing); it does not show with A0 and A1 at no access while B0 keeps its
+    CPU timings, with A0 alone or A1 alone at no access, with the three at CPU only at T3 and T7, or at CPU in
+    every timing. So the console's rule: **in a VRAM divided in two, a "CPU read/write" command (E) in one half at
+    timing T takes that timing from the other half: a screen's read set there at T is not performed, and a screen
+    left without the reads it needs is not displayed.** A0 and A1 take nothing from VRAM-B; a timing with no
+    access (F) or with another screen's read takes nothing; a CPU timing elsewhere in the same half takes nothing.
+    That is the manual's Figure 3.7 (p. 37) read as the chip does: the CPU timing drawn in the same T of both
+    halves of a divided bank is one timing of the bank. Not measured: B1 taking from B0, VRAM-A's halves, an
+    undivided VRAM (its second register is ignored, p. 40), and what the chip draws for a screen whose reads are
+    taken (the console showed the back screen, so nothing).
+  - **Janus** (`kernel/reset-internal.c`, 747e6e5): `__reset()` clears every bank's cycle pattern after it turns the
+    screens off, so the exception screen and an assert put dbgio's NBG3 up in a VRAM whose other banks hold no
+    access. **The console** (01-12-2026, Sebas's videos): `L-348 s9-fix 178aed8b` (#16's s9 with the fix) shows
+    Janus's exception screen with the registers; `K-348 exc-sgl-fix 62e9ef10` (the probe's `sgl` with the fix)
+    shows the legend and the CPU's row. **Linux** (WSL, 30-11-2026): the probe builds and its `sgl` disc on the
+    Linux headless ends `font ok pal ok page ok tail ok` with CYCA0/A1/B0 FFFF FFFF and CYCB1 FFF7 FFF3. macOS not
+    built.
+  - **The native** (`Vdp2::_checkCycles`): a read of one half of a divided VRAM at a timing the other half gives
+    the CPU is not counted, with a `cpu-timing` line in `--vdp2-reads`; the screen then lacks its reads and is
+    left out of the frame as the other short counts are. Banks RBG0 takes are no access there already
+    (`_readPatternsCycle`), so their CPU timings take nothing: #16's 18 discs keep their pages. Verified
+    (01-12-2026, build/emu-msvc of the worktree, MSVC, BIOS 1.01a U): `test_vdp2_cycles` 35 cases, the five of
+    this rule among them; and the console's discs at a frame inside each step read from `--vdp2-reads`'s last
+    frame, 19 of 19 as the console: #16's s9 without the fix green alone (`cpu-timing` at t3 and t7, then the
+    short counts), the first sweep's base and RDBS steps left out and its black, magenta and rose steps drawn,
+    the second sweep's eleven steps as the video, and the probe's `sgl` and #16's s9 with the fix drawn.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
