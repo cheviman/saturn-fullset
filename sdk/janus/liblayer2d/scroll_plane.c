@@ -554,6 +554,9 @@ _cram_place(plane_layer_t *layer, const plane_layer_config_t *config)
 		    !"plane: the palettes don't fit in the colour RAM given");
 		state->cram_region = (uint16_t)region;
 	}
+	// The colour RAM the palettes take, told before plane_layer_set writes them: it stops on dbgio's colours while
+	// dbgio is started, and a dbgio started later stops on theirs (dbgio.h, #355). No palettes give it all back.
+	dbgio_vdp2_cram_claim(DBGIO_VDP2_CRAM_PLANES, _cram_entry(config->cram_first), _cram_entry(next));
 }
 
 void

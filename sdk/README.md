@@ -375,6 +375,17 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/dbgio_erase/dbgio_erase.py build/sdk/tests/dbgio_erase --control --expect-fail "el0_col5: column 7"
    ```
 
+   dbgio's colours (#355), [`tests/dbgio_colours`](tests/dbgio_colours): in colour RAM modes 0, 1 and 2, with
+   NBG3's colour RAM address offset left where a plane had it, the text's dots must read the font's colours by
+   the VDP2's rules (RAMCTL, CRAOFA, PNCN3 and the pattern names, ST-058-R2 pp. 43-45 and 217), and the three frames
+   must be the same. Two discs put a plane's palette over dbgio's colours, one after dbgio starts and one before,
+   and must stop on the assert that says why. The control puts the offset back after dbgio starts:
+
+   ```
+   py sdk/tests/dbgio_colours/dbgio_colours.py build/sdk/tests/dbgio_colours
+   py sdk/tests/dbgio_colours/dbgio_colours.py build/sdk/tests/dbgio_colours --control --expect-fail N3CAOS --expect-fail dot
+   ```
+
    The preamble's command tables (#356), [`tests/draw_list_heap`](tests/draw_list_heap): every word of the three
    tables `vdp1_env_preamble_populate` writes must be set, whatever the memory under them held. Two discs draw
    the same polygon through `draw_list`, one with the heap block `draw_list_init` takes filled first, and their

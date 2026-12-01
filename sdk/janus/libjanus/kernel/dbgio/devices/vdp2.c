@@ -47,11 +47,37 @@ typedef enum state_flags {
 #define DEFAULT_NBGX_MAP_PLANE_B VDP2_VRAM_ADDR(DEFAULT_NBGX_PND_BANK, 0x1E000)
 #define DEFAULT_NBGX_MAP_PLANE_C VDP2_VRAM_ADDR(DEFAULT_NBGX_PND_BANK, 0x1E000)
 #define DEFAULT_NBGX_MAP_PLANE_D VDP2_VRAM_ADDR(DEFAULT_NBGX_PND_BANK, 0x1E000)
-/* CRAM mode might cause issues in case it's changed */
-#define DEFAULT_NBGX_PND(cpd_addr, pal_addr)                                   \
-    VDP2_SCRN_PND_CONFIG_1(0, cpd_addr, pal_addr)
-
-#define DEFAULT_NBGX_PAL         VDP2_CRAM_MODE_0_OFFSET(0, 127, 0)
+/* Colour RAM (ST-058-R2, 3.4 and Figures 3.9 and 3.10, pp. 43-44): 1024
+ * entries in modes 0 and 2, 2048 in mode 1; a word an entry in modes 0 and 1,
+ * a long word in mode 2. Mode 0 writes each word to both halves, 800H apart */
+#define CRAM_MODE_0              0
+#define CRAM_MODE_RGB888         2
+#define CRAM_ENTRIES_1024        1024
+#define CRAM_ENTRIES_2048        2048
+#define CRAM_ENTRY_BYTES         2
+#define CRAM_ENTRY_BYTES_RGB888  4
+#define CRAM_MODE_0_MIRROR       0x800
+/* A pattern name's palette number counts palettes of 16 entries at 16 colours
+ * (Table 4.6): 7 bits, the low 4 in the pattern name and the high 3 in the
+ * supplement (PNCN3), which vdp2_scrn_cell_format_set works out by the mode */
+#define PALETTE_16_ENTRIES       16
+#define PALETTE_NUMBER_MASK      0x7F
+#define PND_PALETTE_MASK         0x0F
+#define PND_PALETTE_SHIFT        12
+#define PND_CHARACTER_MASK       0x0FFF
+/* An RGB1555 colour (0BBBBBGGGGGRRRRR) as mode 2's long word: CC at bit 31, 8
+ * bits of blue at 23-16, green at 15-8, red at 7-0 (Figure 3.9, p. 44). A
+ * 5-bit channel reaches the output with three 0 bits under it (same figure),
+ * so the 8-bit channel is the 5-bit one shifted by 3: the same colour on the
+ * screen as the word in modes 0 and 1 */
+#define RGB1555_CHANNEL_MASK     0x1F
+#define RGB1555_GREEN_SHIFT      5
+#define RGB1555_BLUE_SHIFT       10
+#define RGB1555_MSB              0x8000
+#define RGB888_CHANNEL_SHIFT     3
+#define RGB888_GREEN_SHIFT       8
+#define RGB888_BLUE_SHIFT        16
+#define RGB888_CC                0x80000000UL
 
 /* The default font's glyphs, one a byte: FONT_1BPP_CPD_SIZE (2048) bytes of
  * 8 bytes a glyph (font/default_font.c) */
@@ -142,6 +168,10 @@ struct dev_state {
     uint16_t page_stride;
 
     uint16_vec2_t tv_resolution;
+
+    /* The colour RAM mode the colours and the pattern names were worked out
+     * for (#355) */
+    vdp2_cram_mode_t cram_mode;
 };
 
 /* XXX: Move this comment to documentation */
@@ -152,7 +182,9 @@ struct dev_state {
  *   - Page 0 of plane A will always be used
  *   - scroll position is reset to (0, 0) */
 
-static const vdp2_scrn_cell_format_t _default_cell_format = {
+/* Not const: its palette_base is the colour RAM mode's, set when the default
+ * parameters start (_default_palette_base, #355) */
+static vdp2_scrn_cell_format_t _default_cell_format = {
     .scroll_screen = VDP2_SCRN_NBG3,
     .ccc           = VDP2_SCRN_CCC_PALETTE_16,
     .char_size     = VDP2_SCRN_CHAR_SIZE_1X1,
@@ -160,7 +192,7 @@ static const vdp2_scrn_cell_format_t _default_cell_format = {
     .aux_mode      = VDP2_SCRN_AUX_MODE_1,
     .plane_size    = VDP2_SCRN_PLANE_SIZE_1X1,
     .cpd_base      = DEFAULT_NBGX_CPD,
-    .palette_base  = DEFAULT_NBGX_PAL
+    .palette_base  = 0
 };
 
 static const vdp2_scrn_normal_map_t _default_normal_map = {
@@ -186,6 +218,18 @@ static struct dev_state *_dev_state;
  * device can be initialized again without a deinit, and these reads are then its
  * own and not the program's */
 static bool _reads_owned;
+
+/* The colour RAM the libraries' palettes take, a range of CPU addresses a user
+ * (dbgio_vdp2_cram_claim, #355). It isn't in dev_state: the palettes are set
+ * with or without dbgio started */
+static struct {
+    vdp2_cram_t first;
+    vdp2_cram_t end;
+} _cram_claims[DBGIO_VDP2_CRAM_USERS];
+
+/* Whether a library keeps dbgio's colours and the palettes apart itself
+ * (dbgio_vdp2_cram_shared_set): the claims then stop nothing */
+static bool _cram_shared;
 
 static void _buffer_clear(void);
 static void _buffer_area_clear(int16_t col_start, int16_t col_end, int16_t row_start, int16_t row_end);
@@ -473,6 +517,100 @@ dbgio_vdp2_default_started(void)
     return _reads_owned;
 }
 
+static uint32_t
+_cram_entry_bytes(vdp2_cram_mode_t mode)
+{
+    return (mode == CRAM_MODE_RGB888) ? CRAM_ENTRY_BYTES_RGB888 : CRAM_ENTRY_BYTES;
+}
+
+/* Where the default parameters' colours go: the last DBGIO_VDP2_DEFAULT_COLOURS
+ * entries of the colour RAM mode (dbgio.h, #355). libyaul's were at FE0H in
+ * every mode, where only mode 1 looks for palette 127, and the pattern names'
+ * palette number was worked out for mode 0 */
+static vdp2_cram_t
+_default_palette_base(vdp2_cram_mode_t mode)
+{
+    const uint32_t entries = (mode == 1) ? CRAM_ENTRIES_2048 : CRAM_ENTRIES_1024;
+
+    return (vdp2_cram_t)VDP2_CRAM_ADDR(0) +
+      ((entries - DBGIO_VDP2_DEFAULT_COLOURS) * _cram_entry_bytes(mode));
+}
+
+/* A palette base's palette number in the mode: its 16-entry palette from entry 0 */
+static uint16_t
+_palette_number(vdp2_cram_t palette_base, vdp2_cram_mode_t mode)
+{
+    const uint32_t entry = (palette_base - (vdp2_cram_t)VDP2_CRAM_ADDR(0)) / _cram_entry_bytes(mode);
+
+    return (entry / PALETTE_16_ENTRIES) & PALETTE_NUMBER_MASK;
+}
+
+/* Whether [first, end), CPU addresses in colour RAM, takes any byte of the
+ * default parameters' colours in the mode in force, or, in mode 0, of their
+ * copy in the other half (Figure 3.10, p. 44) */
+static bool
+_cram_overlaps(vdp2_cram_t first, vdp2_cram_t end)
+{
+    if (first >= end) {
+        return false;
+    }
+
+    const vdp2_cram_mode_t mode = vdp2_cram_mode_get();
+    const vdp2_cram_t own_first = _default_palette_base(mode);
+    const vdp2_cram_t own_end = own_first + (DBGIO_VDP2_DEFAULT_COLOURS * _cram_entry_bytes(mode));
+
+    if ((first < own_end) && (end > own_first)) {
+        return true;
+    }
+
+    return (mode == CRAM_MODE_0) &&
+      (first < (own_end + CRAM_MODE_0_MIRROR)) && (end > (own_first + CRAM_MODE_0_MIRROR));
+}
+
+/* Whether a library's palettes take the default parameters' colours */
+static bool
+_cram_taken(void)
+{
+    if (_cram_shared) {
+        return false;
+    }
+
+    for (uint32_t user = 0; user < DBGIO_VDP2_CRAM_USERS; user++) {
+        if (_cram_overlaps(_cram_claims[user].first, _cram_claims[user].end)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+void
+dbgio_vdp2_cram_claim(dbgio_vdp2_cram_user_t user, vdp2_cram_t first, vdp2_cram_t end)
+{
+    assert((user < DBGIO_VDP2_CRAM_USERS) || !"dbgio_vdp2_cram_claim: a user dbgio.h doesn't name");
+    assert((first <= end) || !"dbgio_vdp2_cram_claim: the range ends before it starts");
+
+    _cram_claims[user].first = first;
+    _cram_claims[user].end = end;
+
+    assert(!_reads_owned || _cram_shared || !_cram_overlaps(first, end) ||
+      !"dbgio: these palettes take the colour RAM of dbgio's colours, its last 16 entries (dbgio.h)");
+}
+
+void
+dbgio_vdp2_cram_shared_set(bool shared)
+{
+    _cram_shared = shared;
+}
+
+void
+__dbgio_vdp2_cram_claims_clear(void)
+{
+    (void)memset(_cram_claims, 0, sizeof(_cram_claims));
+
+    _cram_shared = false;
+}
+
 /* picolibc's stdio writes a stream a character at a time (#48); the console's parser keeps its escape
  * sequence state between characters */
 static int
@@ -596,6 +734,7 @@ _dev_state_init(const dbgio_vdp2_t *params)
     _dev_state->state = STATE_IDLE;
     _dev_state->params = *params;
     _dev_state->default_params = (params == &_default_params);
+    _dev_state->cram_mode = vdp2_cram_mode_get();
 
 #ifdef DEBUG
     if (!_dev_state->default_params) {
@@ -650,6 +789,10 @@ _scroll_screen_init(const dbgio_vdp2_t *params)
 
     vdp2_scrn_cell_format_set(cell_format, normal_map);
 
+    // The pattern names' palette numbers count from colour RAM entry 0, so the screen's colour RAM address offset
+    // (CRAOFA, p. 217) is 0. A plane on this screen before dbgio could have left its own (#355).
+    vdp2_cram_offset_set(cell_format->scroll_screen, (vdp2_cram_t)VDP2_CRAM_ADDR(0));
+
     vdp2_scrn_priority_set(cell_format->scroll_screen, 7);
     vdp2_scrn_scroll_x_set(cell_format->scroll_screen, FIX16(0.0f));
     vdp2_scrn_scroll_y_set(cell_format->scroll_screen, FIX16(0.0f));
@@ -673,10 +816,13 @@ _default_charmap_make(const dbgio_vdp2_t *params)
     vdp2_vram_t vram;
     vram = params->cell_format->cpd_base;
 
-    const vdp2_cram_t cram = params->cell_format->palette_base;
+    // The palette number in the mode dbgio starts in (#355): libyaul's macro took mode 0's, a word an entry,
+    // which in mode 2 named the palette before dbgio's.
+    const uint16_t palette = _palette_number(params->cell_format->palette_base, _dev_state->cram_mode);
 
     for (uint32_t i = 0; i < DEFAULT_FONT_GLYPH_COUNT; i++) {
-        font_charmap[i].pnd = DEFAULT_NBGX_PND(vram, cram);
+        font_charmap[i].pnd = (uint16_t)(((palette & PND_PALETTE_MASK) << PND_PALETTE_SHIFT) |
+          (VDP2_SCRN_PND_CP_NUM(vram) & PND_CHARACTER_MASK));
 
         vram += DEFAULT_NBGX_CHAR_SIZE;
     }
@@ -692,6 +838,17 @@ _shared_init(const dbgio_vdp2_t *params)
     // always has them free, because __reset turns the screens off and clears the patterns (#344).
     //ok, 30-11-2026
     if (params == &_default_params) {
+        // Its colours are the colour RAM mode's last 16 entries, and a library's palettes there stop it (#355).
+        // Without asserts it starts nothing, as with its reads.
+        _default_cell_format.palette_base = _default_palette_base(vdp2_cram_mode_get());
+
+        if (_cram_taken()) {
+            assert(!"dbgio: a library's palettes take the colour RAM of dbgio's colours, its last 16 entries "
+              "(dbgio.h). Start dbgio before the planes, or leave those entries free");
+
+            return;
+        }
+
         if (!_reads_set()) {
             return;
         }
@@ -814,8 +971,30 @@ _shared_font_load(void)
 
     __dbgio_font_1bpp_4bpp_decompress(params->font, (void *)cell_format->cpd_base);
 
-    (void)memcpy((void *)cell_format->palette_base, params->font->pal,
-      params->font->pal_size);
+    // The colours and the pattern names were worked out for the mode dbgio started in (#355).
+    assert((vdp2_cram_mode_get() == _dev_state->cram_mode) ||
+      !"dbgio: the colour RAM mode changed after dbgio started: set the mode first (dbgio.h)");
+
+    if (_dev_state->cram_mode == CRAM_MODE_RGB888) {
+        // A long word an entry in mode 2 (Figure 3.9, p. 44): libyaul copied the words as they are, two to an
+        // entry, so NBG3's colours were the words' pairs.
+        volatile uint32_t * const cram = (volatile uint32_t *)cell_format->palette_base;
+
+        for (size_t i = 0; i < (params->font->pal_size / sizeof(uint16_t)); i++) {
+            const uint16_t colour = params->font->pal[i];
+            const uint32_t red = colour & RGB1555_CHANNEL_MASK;
+            const uint32_t green = (colour >> RGB1555_GREEN_SHIFT) & RGB1555_CHANNEL_MASK;
+            const uint32_t blue = (colour >> RGB1555_BLUE_SHIFT) & RGB1555_CHANNEL_MASK;
+
+            cram[i] = (((colour & RGB1555_MSB) != 0) ? RGB888_CC : 0) |
+              (blue << (RGB888_BLUE_SHIFT + RGB888_CHANNEL_SHIFT)) |
+              (green << (RGB888_GREEN_SHIFT + RGB888_CHANNEL_SHIFT)) |
+              (red << RGB888_CHANNEL_SHIFT);
+        }
+    } else {
+        (void)memcpy((void *)cell_format->palette_base, params->font->pal,
+          params->font->pal_size);
+    }
 }
 
 static void

@@ -508,6 +508,8 @@ _screen_init(void)
 		_colours_program[i] = cram[i];
 	}
 
+	// The meter puts the program's colours back itself, so the program's palettes may take dbgio's (#355).
+	dbgio_vdp2_cram_shared_set(true);
 	dbgio_dev_default_init(DBGIO_DEV_VDP2);
 	dbgio_display_set(false);
 	dbgio_dev_font_load();

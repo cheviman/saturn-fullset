@@ -576,6 +576,9 @@ rotation_layer_set(rotation_layer_t *layer, const rotation_plane_t *planes, uint
 	uint32_t next = config->cram_first;
 
 	assert(((config->cram_first % PLANE_CRAM_BLOCK) == 0) || !"rotation: cram_first not on a 256-entry boundary");
+	// The colour RAM the palettes take, told to dbgio before each screen's palettes are written (dbgio.h, #355):
+	// nothing yet, then from cram_first to the end of the last screen's.
+	dbgio_vdp2_cram_claim(DBGIO_VDP2_CRAM_ROTATION, (vdp2_cram_t)VDP2_CRAM_ADDR(0), (vdp2_cram_t)VDP2_CRAM_ADDR(0));
 	for (uint32_t s = 0; s < ROTATION_SCREENS; s++) {
 		rotation_state_t * const state = &layer->rbg[s];
 
@@ -592,6 +595,11 @@ rotation_layer_set(rotation_layer_t *layer, const rotation_plane_t *planes, uint
 
 		// A long word an entry in mode 2, a word in modes 0 and 1 (Figure 3.10, p. 44); the registers take the offset
 		// in 256 entries whatever the mode (CRAOFA/CRAOFB, below).
+		const uint32_t entry_bytes = (state->plane->palettes32 != NULL) ? _CRAM_ENTRY_BYTES_RGB888 : _CRAM_ENTRY_BYTES;
+
+		dbgio_vdp2_cram_claim(DBGIO_VDP2_CRAM_ROTATION,
+		    (vdp2_cram_t)(VDP2_CRAM_ADDR(0) + config->cram_first * entry_bytes),
+		    (vdp2_cram_t)(VDP2_CRAM_ADDR(0) + next * entry_bytes));
 		if (state->plane->palettes32 != NULL) {
 			volatile uint32_t * const cram = (volatile uint32_t *)(VDP2_CRAM_ADDR(0) + region * _CRAM_ENTRY_BYTES_RGB888);
 
