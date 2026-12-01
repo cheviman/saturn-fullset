@@ -4,9 +4,9 @@
  *                  cuts from a sheet and its characters file, as VDP1 sprites through the draw list (#120) or
  *                  as cells of a VDP2 plane's map (#122). Strings come from the game's PO files (satasset's
  *                  strings format) or are built at run time; both go through the same decoding.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      25-11-2026
- *    Modified:     25-11-2026
+ *    Modified:     01-12-2026 (#379: text_vdp1_draw_cut)
  *    Author:       Sebastian Toyos
  *
  *    A font and the game's strings converted with
@@ -114,6 +114,27 @@ bool text_vdp1_load(text_vdp1_t *text, const text_font_t *font, const uint16_t *
 // at (x, y), every sprite at depth: colour mode 1, the transparent code not drawn, end codes off (dot 15 is a
 // colour, docs/decisions.md #129). Returns the sprites added.
 uint16_t text_vdp1_draw(const text_vdp1_t *text, const char *utf8, int16_t x, int16_t y, uint16_t depth);
+
+// A box of the VDP1's coordinates, its four sides' dots included: what text_vdp1_draw_cut keeps of a string. A glyph
+// with a dot in it has its corner at most 254 dots left of left or above top (glyph_width and glyph_height are at
+// most 255), so the box keeps that much inside the vertices' -1024..1023 (VDP1 User's Manual, §6.7, p. 105).
+typedef struct text_box {
+	int16_t left;
+	int16_t top;
+	int16_t right;
+	int16_t bottom;
+} text_box_t;
+
+// The box's sides text_vdp1_draw_cut takes: a glyph corner it keeps is a vertex the draw list takes.
+#define TEXT_BOX_MIN (-1024 + 254)
+#define TEXT_BOX_MAX 1023
+
+// As text_vdp1_draw, but only the glyphs whose glyph_width x glyph_height box has a dot in box get a sprite, the same
+// sprite text_vdp1_draw gives them; the others only move the pen. The pen is in int32_t, so the string may start and
+// run anywhere: past box's right the rest of the line is skipped to its LF, and past its bottom the rest of the string.
+// Returns the sprites added.
+uint16_t text_vdp1_draw_cut(const text_vdp1_t *text, const char *utf8, int32_t x, int32_t y, const text_box_t *box,
+    uint16_t depth);
 
 // Writes the string into a plane's map, one glyph a column of cells: glyph g of an 8 x 8h font is tiles
 // g * h to g * h + h - 1 of the plane's tile set, one under the other from row. The plane's tiles are the

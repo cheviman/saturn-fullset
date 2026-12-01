@@ -310,9 +310,11 @@ typedef struct Font {
  * the spaces too, and one wholly off it takes none. So a string can start or end anywhere an int reaches, with or
  * without a camera, and run past the VDP1's -1024..1023 (#373): only what is on the screen goes to the list.
  *
- * Cost: 1 command, 64 dots and about 1,000 cycles a character on the screen. One off it adds no command: about 200
- * cycles left of the screen, about 100 right of it or above it, and none below it, where the text ends. The first
- * time in a frame a new colour is used, 16 writes to VDP1 VRAM.
+ * Cost: 1 command, 64 dots and about 800 cycles a character on the screen (7,120 for 10 on the native, from 10,220
+ * before #379: the string is walked once). One off it adds no command: about 200 cycles left of the screen, about 100
+ * right of it, where the rest of its line is skipped to its '\n', and none below it, where the text ends. A line above
+ * the screen is skipped as one right of it is (not measured). The first time in a frame a new colour is used, 16
+ * writes to VDP1 VRAM.
  *
  * Example: drawText("PRESS START", 100, 200, COLOR_WHITE);
  */
@@ -367,8 +369,8 @@ extern void unloadFont(Font font);
  * when it has none. (x, y): the first glyph's top-left dot. A VDP1 sprite a glyph (liblayer2d's text.h). The screen
  * cuts it as drawText's, by the glyph's whole box (the font's glyph width and height, not its width in the text).
  *
- * Cost: 1 command, the glyph's dots and about 1,000 cycles a character on the screen, and off it as drawText's; a
- * font with widths searches each glyph on the screen and left of it once more, for its width.
+ * Cost: 1 command, the glyph's dots and about 800 cycles a character on the screen, and off it as drawText's; a
+ * font with widths searches each glyph left of the screen too, for its width.
  * //? cost.py measures drawText only.
  *
  * Example: drawTextFont(font, game_text[language][GAME_TEXT_STR_TITLE], 16, 16);

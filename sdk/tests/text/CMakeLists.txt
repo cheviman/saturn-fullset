@@ -5,9 +5,11 @@
 #               text_es are the two languages; text_moved is the control, font_moved.png (one dot of 'A' moved),
 #               which text.py must find in the English frame; text_console takes the language the console's
 #               SMEM names (text.py --smem). make_font.py writes the three font files.
-# Version:      0.1.0
+#               text_cut compares text_vdp1_draw_cut's commands with text_vdp1_draw's for the glyphs in a box (#379),
+#               for cut.py; text_cut_control moves the cut string a dot, and cut.py --control must see every case fail.
+# Version:      0.2.0
 # Created:      25-11-2026
-# Modified:     25-11-2026
+# Modified:     01-12-2026 (#379: text_cut)
 # Author:       Sebastian Toyos
 
 foreach(_disc IN ITEMS en es moved console)
@@ -25,3 +27,12 @@ foreach(_disc IN ITEMS en es moved console)
 endforeach()
 target_compile_definitions(text_es PRIVATE TEXT_LANGUAGE=GAME_TEXT_LANG_ES)
 target_compile_definitions(text_console PRIVATE TEXT_LANGUAGE=TEXT_LANGUAGE_CONSOLE)
+
+foreach(_control IN ITEMS "text_cut|" "text_cut_control|CUT_SHIFT_X=1")
+	string(REPLACE "|" ";" _pair "${_control}")
+	list(GET _pair 0 _disc)
+	list(GET _pair 1 _definition)
+	saturn_add_disc(${_disc} SOURCES cut.c LIBRARIES layer2d IP_TITLE "SATURN-FULLSET TEXT CUT")
+	target_compile_definitions(${_disc} PRIVATE ${_definition})
+	saturn_add_asset(${_disc} font.png FORMAT font CHARS font.txt GLYPH 8x16 WIDTHS NAME font)
+endforeach()

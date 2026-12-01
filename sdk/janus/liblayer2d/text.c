@@ -3,9 +3,9 @@
  *    Description:  Text in a game's own font (#38): a UTF-8 string drawn with the glyphs satasset's font format
  *                  cuts from a sheet and its characters file, as VDP1 sprites through the draw list (#120) or
  *                  as cells of a VDP2 plane's map (#122).
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      25-11-2026
- *    Modified:     25-11-2026
+ *    Modified:     01-12-2026 (#379: text_vdp1_draw_cut)
  *    Author:       Sebastian Toyos
  */
 
@@ -265,6 +265,84 @@ text_vdp1_draw(const text_vdp1_t *text, const char *utf8, int16_t x, int16_t y, 
 			count++;
 		}
 		px += (int16_t)text_glyph_advance(font, g, text->spacing);
+	}
+	return count;
+}
+
+// The byte after the line the string is in: its LF, or its end. A byte 0AH is always an LF: a lead byte up to 7FH is
+// its own character, and a continuation byte is 80H..BFH (Table 3-7), so no sequence text_utf8_next takes holds one.
+static const char *
+_line_end(const char *utf8)
+{
+	while ((*utf8 != '\0') && (*utf8 != _TEXT_LF)) {
+		utf8++;
+	}
+	return utf8;
+}
+
+uint16_t
+text_vdp1_draw_cut(const text_vdp1_t *text, const char *utf8, int32_t x, int32_t y, const text_box_t *box,
+    uint16_t depth)
+{
+	assert((text != NULL) && (utf8 != NULL) && (box != NULL));
+	assert((box->left >= TEXT_BOX_MIN) && (box->top >= TEXT_BOX_MIN) && (box->right <= TEXT_BOX_MAX) &&
+	    (box->bottom <= TEXT_BOX_MAX) && "text: a box outside -770..1023");
+
+	const text_font_t *font = text->font;
+	// A glyph's sprite has a dot in the box when its corner is past these and not past right and bottom.
+	const int32_t left = (int32_t)box->left - font->glyph_width;
+	const int32_t top = (int32_t)box->top - font->glyph_height;
+	int32_t px = x;
+	int32_t py = y;
+	uint16_t count = 0;
+	draw_list_sprite_t sprite;
+
+	// What every glyph's sprite shares, as text_vdp1_draw sets it; only the corner and the character change.
+	memset(&sprite, 0, sizeof(sprite));
+	sprite.form = DRAW_LIST_FORM_NORMAL;
+	sprite.width = font->glyph_width;
+	sprite.height = font->glyph_height;
+	sprite.flip = VDP1_CMDT_CHAR_FLIP_NONE;
+	sprite.draw_mode.color_mode = VDP1_CMDT_CM_CLUT_16;
+	sprite.draw_mode.end_code_disable = 1;
+	sprite.lut_base = text->lut_base;
+
+	// The pen goes right along a line and down from one line to the next: past the bottom nothing is left to draw,
+	// and past the right side or above the top nothing of that line.
+	while ((*utf8 != '\0') && (py <= box->bottom)) {
+		if ((px > box->right) || (py <= top)) {
+			utf8 = _line_end(utf8);
+			if (*utf8 == '\0') {
+				break;
+			}
+		}
+
+		uint32_t point;
+
+		utf8 = text_utf8_next(utf8, &point);
+		if (point == _TEXT_LF) {
+			px = x;
+			py += font->glyph_height;
+			continue;
+		}
+
+		// Without widths every glyph moves the pen by the font's whole width, the missing one too, so only a glyph
+		// drawn or a font with widths needs the search.
+		int32_t g = TEXT_NO_GLYPH;
+
+		if (px > left) {
+			g = text_glyph_get(font, point);
+			if (g != TEXT_NO_GLYPH) {
+				sprite.points[0].x = (int16_t)px;
+				sprite.points[0].y = (int16_t)py;
+				sprite.char_base = text->glyph_base + (vdp1_vram_t)g * (vdp1_vram_t)font->glyph_size;
+				draw_list_sprite_add(&sprite, depth);
+				count++;
+			}
+		} else if (font->widths != NULL) {
+			g = text_glyph_get(font, point);
+		}
+		px += text_glyph_advance(font, g, text->spacing);
 	}
 	return count;
 }
