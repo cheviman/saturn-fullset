@@ -2802,6 +2802,30 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - **The cJSON discs' stack is the whole of low work RAM** (top `0x00300000`, size 1 MB): their 280 KB of
     recursion would trip the default guard. Low work RAM's heap takes what is below a stack there (#218): with this
     one, nothing.
+- **The stack guard's control has an end, and each of its discs a limit** (30-11-2026, #377). `stack_unguarded` was
+  a recursion without end and the script waited for it for good. The cause, on the native, from the trace, the
+  events and a probe in `SystemBus::_scuDma` on 99fb11aa: the stack goes down over the vectors, each address error
+  taken through a written-over one (PC 0x45454545) stacks 8 bytes more, and they go through the SCU's registers. Its
+  three levels are left with W and MD 0x45454545 and EN 0x3F0: enabled, indirect, start factor 5. When the sound
+  request comes, in frame 691, level 0 starts with its table at 0x05454545, where each entry reads 0, so 1 Mbyte and
+  never the last. Its first 100 entries take 464 to 509 ms, and the loop stops at 65,536: 304 to 334 s a level, in
+  one instant of the machine. It is neither an endless loop nor alerts being formatted, and no frame can end until
+  it's done (#382).
+  - **When it began**: f112cdaa (#275), built from git: its parent runs 720 frames in 14 s, and f112cdaa stops at
+    frame 691. #275's rule is the manual's and stays. The parent ran all 1,500 frames in 62 s, but all 64 KB of the
+    image `--backup` wrote were the pair each exception stacks (000003F0 45454545, 8,192 times); the new control
+    leaves that memory formatted. //? What the console does isn't known: the old control may put its saves at risk,
+    so a limit alone wasn't enough.
+  - **The control**: `stack_past` and `stack_unguarded` differ by the call that takes the guard away. They recurse
+    until a frame is 256 bytes (the guard's size) past the stack's end and come back. The first must be reported. The
+    second must say its lowest frame, in the window `main.c` gives, with every level's frame as it was left, and
+    nothing may be reported. What it writes over is the top of the slave's stack, which its idle loop doesn't read.
+  - **The limit** (`LIMITS`): 180 s, and 240 s for `stack_slave`, over six times the slowest of three runs (22.5 to
+    27.3 s with other builds running). A disc that takes longer is stopped and fails by name. Measured (Windows,
+    control-b6a2778e): the five pass, and `stack_unguarded`'s lowest frame is 0x06001CDC, with 248 of 248 kept. With
+    the two discs swapped, each fails for its own reason ("not the guard's report", "reported without the guard").
+    `--control limit` (1 s) fails the five by the limit. The old disc without an end is stopped at a limit of 30 s,
+    with none of this test's emulators left running. Linux, macOS and the console not run.
 - **What the three SH-2 recompilers give us** (26-11-2026, #53; what each one does: `research.md`):
   - **Taken, as an idea: satrecomp's "exact" blocks.** An instruction of a translated block is a call to the
     interpreter's own handler with its opcode as a constant, and the block makes the interpreter's checks after

@@ -1721,14 +1721,18 @@ saturn_add_disc(game
 `cpu_ubc_stack_guard_set` puts the calling CPU's guard somewhere else, for a program that switches stacks by
 hand, and `cpu_ubc_stack_guard_clear` takes it away.
 
-The check, [`tests/stack`](tests/stack): four discs from one `main.c`. A recursion without end on the master must
+The check, [`tests/stack`](tests/stack): five discs from one `main.c`. A recursion without end on the master must
 write `Stack overflow (master)` with the stack's bounds, the stack pointer within the guard and the PC in the
 program; the same on the slave, while the master goes on; the same recursion 100 levels deep must finish and
-print the sum it got back; and with the guard taken away (the test's own control) nothing may report the
-overflow. On an emulator without the user break controller the two overflow discs fail.
+print the sum it got back; and a recursion that goes 256 bytes past the stack's end and comes back must be reported
+by the guard, and with the guard taken away (the test's own control, one call apart) must come back and say how far it
+went, with nothing that reports it. Each disc has a limit of 3 or 4 minutes (`LIMITS`): one that doesn't end is
+stopped and fails by name (#377). `--control limit` gives every disc 1 second, and the five must fail that way. On an
+emulator without the user break controller the three discs that expect the guard's report fail.
 
 ```
 python3 sdk/tests/stack.py build/sdk
+python3 sdk/tests/stack.py build/sdk --control limit
 ```
 
 ### clangd
