@@ -26,8 +26,8 @@ the end, over and over. It's checked in this order:
 3. The figures: no underrun where there must be none, and each one counted where the disc makes it.
 
 The controls, each of which passes only when the check it's for fails for its own reason:
-    --control loop     the loop begins one sample later than it should: sound RAM must differ in the first block of the
-                       loop, exactly at the sample where the second pass begins, and the sound at the same one.
+    --control loop     the loop begins one sample later than it should: sound RAM must differ first in the block with
+                       the sample where the second pass begins, and the sound exactly at that sample.
     --control late     the drive is held, so a read comes late, and the disc is checked as one that isn't late: the
                        underruns must be what fails, and the sound must stop matching where it goes silent.
     --control noclear  the same delays, with a sound driver that doesn't clear what was played (made here from
@@ -520,8 +520,8 @@ def check_broken(disc, h, sounds, _):
 def check_cost(disc, h, sounds, _):
 	fails = disc.check_record("playing") + check_plays(disc) + check_loop_sound(disc, long_sequence(h, sounds))[0]
 	calls, time, longest, wall = (disc.word(w) for w in ("W_CALLS", "W_TIME", "W_LONGEST", "W_WALL"))
-	if calls != h["COST_FRAMES"] or wall == 0:
-		return fails + [f"{calls} calls timed, in {wall} us"]
+	if calls != h["COST_FRAMES"] or not 0 < longest <= time < wall:
+		return fails + [f"times that can't be: {calls} calls of {time} us in all, {longest} us the longest, in {wall} us"]
 	print(f"  codec_stream_update(): {100 * time / wall:.1f}% of the master, {time / calls:.0f} us a call, {longest} us the "
 		f"longest, {calls} calls in {wall / 1e6:.2f} s; least ahead {disc.stats['samples_ahead_min']} samples and "
 		f"{disc.stats['sectors_ahead_min']} sectors")

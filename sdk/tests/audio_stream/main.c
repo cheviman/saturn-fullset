@@ -39,6 +39,8 @@
 #define SLOT		4
 #define BLOCK_WORDS	(SCSP_SOUND_RING_BLOCK / 2)
 #define SECTOR_WORDS	(CDFS_SECTOR_SIZE / 4)
+// Two counts of the FRT in a row are this many ticks apart at most, 38 us, and less than the 256 of a torn one.
+#define TICKS_NEAR	128
 // The frames between two updates of the screen.
 #define SHOW_FRAMES	30
 
@@ -53,12 +55,12 @@ static uint32_t _seen;
 static uint32_t _seen_place;
 static bool _look;
 static uint32_t _copied;
-static cpu_perf_t _call;
 static cpu_perf_t _wall __unused;
 static uint32_t _calls;
 static uint32_t _time;
 static uint32_t _longest;
 static bool _timing;
+static uint8_t _clock_div;
 static bool _held;
 
 static void
@@ -164,25 +166,29 @@ _show(void)
 	dbgio_flush();
 }
 
-// The time of a counter in us, read again from memory.
+// The FRT's ticks. Two counts in a row that are near each other, or they are read again.
+// On the console FRC's two bytes are always the same count's (SH7604 hardware manual, 11.3, p. 304: reading the upper
+// one keeps the lower one in TEMP), but the native reads each as it is then, so a count can be 256 less than it was
+// (#395). //? One update came out as -44 ticks, 1,278 s: one of 212 with its end 256 less would. It wasn't traced.
 static uint32_t
-_us(const cpu_perf_t *perf)
+_ticks(void)
 {
-	return cpu_perf_us_get(perf);
+	uint32_t ticks;
+
+	do {
+		ticks = cpu_perf_count_get();
+	} while (cpu_perf_count_get() - ticks >= TICKS_NEAR);
+	return ticks;
 }
 
 static void
 _update(void)
 {
-	if (_timing) {
-		cpu_perf_clear(&_call);
-		cpu_perf_start(&_call);
-	}
+	const uint32_t start = _timing ? _ticks() : 0;
+
 	codec_stream_update();
 	if (_timing) {
-		cpu_perf_stop(&_call);
-
-		const uint32_t us = _us(&_call);
+		const uint32_t us = cpu_perf_ticks_us(_ticks() - start, _clock_div, cpu_perf_clock_get());
 
 		_calls++;
 		_time += us;
@@ -428,13 +434,15 @@ main(void)
 	_timing = true;
 	cpu_perf_clear(&_wall);
 	cpu_perf_start(&_wall);
+	// cpu_perf_start() writes the counter past the cache (cpu/perf.h), so it's read the same way.
+	_clock_div = ((volatile cpu_perf_t *)((uintptr_t)&_wall | CPU_CACHE_THROUGH))->clock_div;
 	_run(AST_COST_FRAMES);
 	cpu_perf_stop(&_wall);
 	_timing = false;
 	RECORD[AST_W_CALLS] = _calls;
 	RECORD[AST_W_TIME] = _time;
 	RECORD[AST_W_LONGEST] = _longest;
-	RECORD[AST_W_WALL] = _us(&_wall);
+	RECORD[AST_W_WALL] = cpu_perf_us_get(&_wall);
 #else
 #error "AST_DISC is none of audio_stream_test.h's"
 #endif

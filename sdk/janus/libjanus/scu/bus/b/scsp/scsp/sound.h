@@ -47,8 +47,9 @@
 #define SCSP_SOUND_ENTRY_SIZE		0x20	/* 16 words an entry */
 #define SCSP_SOUND_MAILBOX_SIZE		(SCSP_SOUND_MB_QUEUE + SCSP_SOUND_QUEUE_LENGTH * SCSP_SOUND_ENTRY_SIZE)
 
-#define SCSP_SOUND_VERSION		0x0005	/* 2: EFFECT (#108); 3: STREAM (#175); 4: the SONG_* commands (#107); 5: the
-						 * FEED_* commands (#17) */
+#define SCSP_SOUND_VERSION		0x0004	/* 2: EFFECT (#108); 3: STREAM (#175); 4: the SONG_* commands (#107). The
+						 * FEED_* ones (#17) are still 4: satasset makes songs only for its
+						 * own number, and they change nothing that a song uses */
 #define SCSP_SOUND_READY		0x5244	/* "RD" */
 
 /* An entry's words, from the entry's first byte. A command uses the ones it names; the driver reads no
