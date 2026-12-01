@@ -2,9 +2,9 @@
  *    Name:         main.c
  *    Description:  Failures on the master SH-2 (#25): the screen must say the exception, the registers, and the
  *                  function and source line of the failure and of each caller
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     01-12-2026
  *    Author:       Sebastian Toyos
  *
  *    Built once for each case (CMakeLists.txt). level.h says what the "frame N" marks are.
@@ -34,6 +34,10 @@
 #define CASE_OVERWRITE	10	// CASE_ADDRESS with the symbols written over
 #define CASE_NESTED	11	// an assert whose text can't be read
 #define CASE_INTERRUPT	12	// in a function that a handler in a vector calls
+#define CASE_OVERSIZE	13	// CASE_ADDRESS with the symbols' size written over (#410)
+#define CASE_HEAP	14	// CASE_ADDRESS when malloc gives nothing: crash.py runs it with a size past work RAM (#410)
+#define CASE_CFI	15	// CASE_ADDRESS called through assembly whose unwind rows are in .eh_frame (cfi.sx, #397)
+#define CASE_CXX	16	// CASE_ADDRESS called through C++ built with -fexceptions (cxx_frame.cpp, #397)
 
 #ifndef CRASH_CASE
 #error "CRASH_CASE is set by CMakeLists.txt: one of the cases above"
@@ -42,7 +46,9 @@
 static volatile uint32_t _address = MISALIGNED_ADDRESS;
 static volatile uint32_t _zero;
 
-#if (CRASH_CASE == CASE_ADDRESS) || (CRASH_CASE == CASE_BROKEN) || (CRASH_CASE == CASE_OVERWRITE)
+#if (CRASH_CASE == CASE_ADDRESS) || (CRASH_CASE == CASE_BROKEN) || (CRASH_CASE == CASE_OVERWRITE) || \
+    (CRASH_CASE == CASE_OVERSIZE) || (CRASH_CASE == CASE_HEAP) || (CRASH_CASE == CASE_CFI) || \
+    (CRASH_CASE == CASE_CXX)
 static uint32_t LEVEL
 level_three(uint32_t value)
 {
@@ -260,6 +266,28 @@ main(void)
 	_table[JSYM_HEADER_SIZE + 11] ^= 0x01;
 
 	value = level_one(value + 5);					// OVERWRITE: frame 3
+#elif CRASH_CASE == CASE_OVERSIZE
+	// The mark, the symbols' size and their sum (jsym.h): a size that would take the sum past 4 GB, a multiple of
+	// JSYM_EMBED_ALIGN, so that only its place past work RAM gives it away.
+	extern volatile uint32_t _symbols[] __asm__ ("___crash_symbols");
+
+	_symbols[1] = 0xFFFFFFF0;
+
+	value = level_one(value + 5);					// OVERSIZE: frame 3
+#elif CRASH_CASE == CASE_CFI
+	extern uint32_t cfi_call(uint32_t (*function)(uint32_t), uint32_t value);
+
+	value = cfi_call(level_one, value + 5);				// CFI: frame 4
+#elif CRASH_CASE == CASE_CXX
+	extern uint32_t cxx_call(uint32_t (*function)(uint32_t), uint32_t value);
+
+	value = cxx_call(level_one, value + 5);				// CXX: frame 4
+#elif CRASH_CASE == CASE_HEAP
+	// crash.py gives this disc a symbols' size that puts the heap's start past its end: there is no heap, and the
+	// crash says so. With one, the disc goes on running.
+	if (malloc(16) == NULL) {
+		value = level_one(value + 5);				// HEAP: frame 3
+	}
 #elif CRASH_CASE == CASE_UNDEFINED
 	value = undefined_one(value + 5);				// UNDEFINED: frame 3
 #elif CRASH_CASE == CASE_NULL

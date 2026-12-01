@@ -4,9 +4,9 @@
  *                  table its crash screen reads (build), checks a table against its ELF (verify),
  *                  looks up addresses in a table (lookup), and puts the table in the program's own
  *                  binary (embed), which is how it gets to the console.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      19-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     01-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -49,7 +49,7 @@ static void usage(void)
 	fprintf(stderr, "usage: satsym build <elf> <table> [--root <dir>]\n");
 	fprintf(stderr, "       satsym verify <elf> <table> [--root <dir>]\n");
 	fprintf(stderr, "       satsym lookup <table>\n");
-	fprintf(stderr, "       satsym embed <elf> <binary> [--root <dir>]\n");
+	fprintf(stderr, "       satsym embed <elf> <binary> [--root <dir>] [--limit <address>]\n");
 }
 
 static void fail(const char *msg)
@@ -263,10 +263,18 @@ static bool table_build(const char *elf_path, const char *root, uint8_t **table,
 		error, error_size))
 		goto cleanup;
 
-	// 4. Read the frame info. Only when the section exists and has data.
+	// 4. Read the frame info. Only when the section exists and has data. .debug_frame first, then .eh_frame (#397):
+	// libgcc's functions, assembly with .cfi lines and C++ with exceptions have their rows only there. A function
+	// with rows in both takes the first FDE that covers it (rows_unwind), which is .debug_frame's: both come from the
+	// same .cfi lines.
 	sec_frame = elf_section_find(&elf, ".debug_frame");
 	if (sec_frame != NULL && sec_frame->data != NULL && sec_frame->size > 0) {
 		if (!dwarf_frame_read(&frames, sec_frame->data, sec_frame->size, error, error_size))
+			goto cleanup;
+	}
+	sec_frame = elf_section_find(&elf, ".eh_frame");
+	if (sec_frame != NULL && sec_frame->data != NULL && sec_frame->size > 0) {
+		if (!dwarf_frame_read_eh(&frames, sec_frame->data, sec_frame->size, sec_frame->addr, error, error_size))
 			goto cleanup;
 	}
 
@@ -633,8 +641,10 @@ static bool symbol_value(const elf_t *elf, const char *name, uint32_t *value)
 // Puts the program's table in its binary (jsym.h's JSYM_EMBED_*). The binary is what objcopy -O binary writes
 // from the ELF: the memory from the program's first address up to JSYM_EMBED_END, .bss included, because
 // .uncached is loaded after it (janus.x). A binary that already has a table is refused, and so is one that
-// isn't this ELF's: the mark has to be where the symbol says.
-static int cmd_embed(const char *elf_path, const char *binary_path, const char *root)
+// isn't this ELF's: the mark has to be where the symbol says. With a limit (#410), the address the program's heap
+// ends at, the program and its table must end at or before it: the heap starts after the table, and the link
+// script's LENGTH never counted it.
+static int cmd_embed(const char *elf_path, const char *binary_path, const char *root, bool has_limit, uint32_t limit)
 {
 	static const uint8_t mark[4] = JSYM_EMBED_MARK;
 
@@ -703,6 +713,17 @@ static int cmd_embed(const char *elf_path, const char *binary_path, const char *
 
 	size = (table_size + (JSYM_EMBED_ALIGN - 1u)) & ~(JSYM_EMBED_ALIGN - 1u);
 
+	// Compared by subtraction: end + size could wrap past 4 GB.
+	if (has_limit && (end > limit || size > limit - end)) {
+		char message[256];
+
+		snprintf(message, sizeof(message), "the program (%" PRIu32 " bytes, from 0x%08" PRIX32 " to 0x%08" PRIX32
+			") and its symbols (%" PRIu32 " bytes) pass its heap's end, 0x%08" PRIX32 ", by %" PRIu32 " bytes",
+			image, origin, end, size, limit, (end > limit) ? (end - limit) + size : size - (limit - end));
+		fail(message);
+		goto cleanup;
+	}
+
 	out = calloc(1, (size_t)image + size);
 	if (out == NULL) {
 		fail("no memory for the binary");
@@ -746,6 +767,8 @@ int main(int argc, char **argv)
 	const char *arg1 = NULL;
 	const char *arg2 = NULL;
 	const char *root = NULL;
+	bool has_limit = false;
+	uint32_t limit = 0;
 	int i;
 
 	if (argc < 2) {
@@ -793,6 +816,22 @@ int main(int argc, char **argv)
 			}
 			root = argv[i + 1];
 			i++;
+		} else if (strcmp(argv[i], "--limit") == 0 && strcmp(cmd, "embed") == 0) {
+			char *stop = NULL;
+			unsigned long value;
+
+			if (i + 1 >= argc) {
+				usage();
+				return EXIT_USAGE;
+			}
+			value = strtoul(argv[i + 1], &stop, 0);
+			if (stop == argv[i + 1] || *stop != '\0' || value > 0xFFFFFFFFul) {
+				usage();
+				return EXIT_USAGE;
+			}
+			has_limit = true;
+			limit = (uint32_t)value;
+			i++;
 		} else {
 			usage();
 			return EXIT_USAGE;
@@ -806,7 +845,7 @@ int main(int argc, char **argv)
 	if (strcmp(cmd, "lookup") == 0)
 		return cmd_lookup(arg1);
 	if (strcmp(cmd, "embed") == 0)
-		return cmd_embed(arg1, arg2, root);
+		return cmd_embed(arg1, arg2, root, has_limit, limit);
 
 	usage();
 	return EXIT_USAGE;

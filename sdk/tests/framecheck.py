@@ -4,9 +4,10 @@
 #               a reference PNG (its pixels of alpha 0 left undecided, #120) and/or named regions, in 5 bits a
 #               channel. The emulator only runs the disc and writes the frame, the dump and the input steps; the
 #               check is here once, so htmlsaturn's frame.mjs and the native saturn_headless are judged alike.
-# Version:      0.1.1
+#               Every run starts with no frame and no dump from an earlier one (#405).
+# Version:      0.1.2
 # Created:      22-11-2026
-# Modified:     29-11-2026
+# Modified:     01-12-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -348,7 +349,9 @@ def run_emulator(run, cue, frames, out_png, input_path=None, dump_dir=None, extr
 	same arguments after their own: <disc.cue> <frames> <bios> --png <file> [--input <file>] [--dump <dir>], print
 	the input and dump lines and, with no frame to check, a FAIL line on stdout, and exit 0 (the frame written), 1
 	(no frame) or 2 (a usage or load error). extra_args go after those, for an option one emulator has and the
-	other doesn't (the native's --smem and --smem-file, #151). Returns (code, stdout lines, stderr)."""
+	other doesn't (the native's --smem and --smem-file, #151). Returns (code, stdout lines, stderr). The frame and the
+	dump's files of an earlier run are deleted first, and an exit 0 without them is 1 with a FAIL line (#405): an
+	output that extra_args names (the native's --audio) is the caller's to delete."""
 	if run.kind == "native":
 		cmd = [str(run.path)]
 	else:
@@ -363,8 +366,34 @@ def run_emulator(run, cue, frames, out_png, input_path=None, dump_dir=None, extr
 		cmd += ["--dump", str(dump_dir)]
 	if extra_args:
 		cmd += [str(a) for a in extra_args]
+	outputs_clear(out_png, dump_dir)
 	proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-	return proc.returncode, proc.stdout.splitlines(), proc.stderr
+	code, lines = proc.returncode, proc.stdout.splitlines()
+	# Exit 0 says the frame was written (and the dump before it): an emulator that ends with 0 and leaves none is a
+	# failure of its own, not a pass on nothing (#405).
+	if code == 0 and not outputs_written(out_png, dump_dir):
+		code = 1
+		lines.append("FAIL the emulator ended with 0 and wrote no frame or no dump")
+	return code, lines, proc.stderr
+
+
+def outputs_clear(png, dump_dir=None):
+	"""What an earlier run left goes before a run, so that one that writes nothing can't be judged by it (#405, as
+	#374 did for game2d's scripts): the frame, and the files in the dump's folder, which are the emulator's. The folder
+	itself stays, with any folder inside it."""
+	if png:
+		Path(png).unlink(missing_ok=True)
+	if dump_dir and Path(dump_dir).is_dir():
+		for entry in Path(dump_dir).iterdir():
+			if entry.is_file():
+				entry.unlink()
+
+
+def outputs_written(png, dump_dir=None):
+	"""The frame is there, and the dump's folder has a file, when the run was asked for them."""
+	if png and not Path(png).is_file():
+		return False
+	return not dump_dir or (Path(dump_dir).is_dir() and any(e.is_file() for e in Path(dump_dir).iterdir()))
 
 
 def check_disc(run, cue, expected_path, out_png=None, scale=None, input_path=None, dump_dir=None, extra_args=None):

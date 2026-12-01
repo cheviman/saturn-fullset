@@ -2,9 +2,9 @@
 # Description:  The streamed sound test's discs (#17): one program built once for each thing it does (AST_DISC,
 #               audio_stream_test.h). sdk/tests/audio_stream.py writes the files they play and read, configures this
 #               project, runs the discs and checks the record, sound RAM and the sound.
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      30-11-2026
-# Modified:     30-11-2026
+# Modified:     01-12-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -13,6 +13,7 @@
 #   	-DAST_FILES=<the folder audio_stream.py wrote: LONG.QOA, VOICE.QOA, BROKEN.QOA, DATA.BIN and PACK.BIN>
 #   	-DAST_DISCS=<the discs to build, of the names below>
 #   	[-DAST_DRIVER=<a folder with a driver's sources in the place of sdk/sound: a control's>]
+#   	[-DAST_FEED=<a scsp_feed.c in the place of libjanus's: a control's, #408>]
 
 cmake_minimum_required(VERSION 3.21)
 project(audio_stream LANGUAGES C CXX ASM)
@@ -24,6 +25,19 @@ if(NOT EXISTS "${AST_FILES}/LONG.QOA" OR NOT AST_DISCS)
 	message(FATAL_ERROR "AST_FILES is not the folder audio_stream.py writes, or AST_DISCS names no disc")
 endif()
 add_subdirectory("${SATURN_SDK}" sdk)
+
+if(AST_FEED)
+	# A control's libjanus (#408): scsp_feed.c, the SH-2's side of the feeds, in the place of the SDK's, and nothing else.
+	get_target_property(_janus_sources janus SOURCES)
+	list(LENGTH _janus_sources _before)
+	list(FILTER _janus_sources EXCLUDE REGEX "/scsp_feed\\.c$")
+	list(LENGTH _janus_sources _after)
+	math(EXPR _after "${_after} + 1")
+	if(NOT _before EQUAL _after)
+		message(FATAL_ERROR "AST_FEED: libjanus has no scsp_feed.c, or more than one")
+	endif()
+	set_property(TARGET janus PROPERTY SOURCES ${_janus_sources} "${AST_FEED}")
+endif()
 
 if(AST_DRIVER)
 	# The symbols scsp_sound_init() copies the driver from are this target's name and _m68k.

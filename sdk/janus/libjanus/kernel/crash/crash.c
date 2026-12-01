@@ -2,9 +2,9 @@
  *    Name:         crash.c
  *    Description:  A program's failure on either SH-2 (#25, #368): its report, the hand-off of the slave's to the
  *                  master, and its text, the same on the SCI and on the screen
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     01-12-2026
  *    Author:       Sebastian Toyos
  *
  *    Each CPU that fails goes through the same steps: its frames, its text on its own SCI, and then, the master, the
@@ -32,6 +32,8 @@
 #include <cpu/dual.h>
 #include <cpu/intc.h>
 #include <cpu/map.h>
+
+#include <scu/map.h>
 
 #include <smpc/map.h>
 #include <smpc/smc.h>
@@ -130,6 +132,14 @@ __crash_symbols_open(jsym_t *sym, const char **reason)
 
 	if (size == 0) {
 		*reason = "this program has no symbols";
+		return false;
+	}
+
+	// The size is in the program's memory too (#410): one written over would have the sum read past work RAM, up to
+	// 4 GB, before a single character of the text went out. The table lies between ___end and the end of high work
+	// RAM, and satsym embed makes its size a multiple of JSYM_EMBED_ALIGN.
+	if ((size > (HWRAM(HWRAM_SIZE) - (uint32_t)__crash_symbols_start)) || ((size % JSYM_EMBED_ALIGN) != 0)) {
+		*reason = "the symbols' size was overwritten";
 		return false;
 	}
 

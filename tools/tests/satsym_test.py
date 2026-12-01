@@ -3,7 +3,7 @@
 Name:         satsym_test.py
 Description:  Test satsym against the toolchain's own readers: addr2line for the source lines, readelf
               for the functions and the unwind rules, at every address of every function.
-Version:      0.2.0
+Version:      0.3.0
 Created:      18-11-2026
 Modified:     01-12-2026
 Author:       Sebastian Toyos
@@ -11,7 +11,8 @@ Author:       Sebastian Toyos
 Usage: satsym_test.py <satsym> <toolchain prefix, e.g. .../bin/sh2eb-elf-> [<elf>...]
 
 It builds its own program with the SH-2 toolchain (the shapes of code a stack walk has to get through,
-at -O2 and at -Og) and also checks any ELF given (an SDK sample's, say). Exit 77 (ctest's skip) when
+at -O2 and at -Og, among them libgcc's __udivdi3 and an assembly function whose rows are only in
+.eh_frame, #397) and also checks any ELF given (an SDK sample's, say). Exit 77 (ctest's skip) when
 the toolchain isn't there.
 
 Why addr2line and readelf: they are binutils' readers of the same DWARF, written by other people. A test
@@ -74,13 +75,62 @@ uint32_t divide(uint32_t a, uint32_t b)
 	return a / b;
 }
 
+// libgcc's 64-bit division, __udivdi3: C built with exceptions, its rows only in .eh_frame (#397).
+__attribute__((noinline)) uint64_t divide64(uint64_t a, uint64_t b)
+{
+	return a / b;
+}
+
+// cfi.s: assembly whose plain .cfi lines gas writes to .eh_frame (#397).
+uint32_t cfi_asm(uint32_t n);
+
 void start(void)
 {
-	sink = recurse(5) + with_vla(sink) + divide(sink, 7);
+	sink = recurse(5) + with_vla(sink) + divide(sink, 7) + (uint32_t)divide64(sink, 7) + cfi_asm(sink);
 	for(;;) {
 	}
 }
 """
+
+# An assembly function with plain .cfi lines, which gas writes to .eh_frame (#397): it saves PR and r14 and keeps a
+# frame pointer, so its rows move the CFA from r15 to r14 and back. A file of its own: gcc -g puts
+# ".cfi_sections .debug_frame" at the top of the C file's assembly, which would send these rows there too.
+CFI_ASM = r"""
+	.text
+	.global	_cfi_asm
+	.type	_cfi_asm, @function
+	.align	1
+_cfi_asm:
+	.cfi_startproc
+	sts.l	pr, @-r15
+	.cfi_def_cfa_offset 4
+	.cfi_offset 17, -4
+	mov.l	r14, @-r15
+	.cfi_def_cfa_offset 8
+	.cfi_offset 14, -8
+	mov	r15, r14
+	.cfi_def_cfa_register 14
+	mov.l	.Lbig_frame, r0
+	jsr	@r0
+	nop
+	mov	r14, r15
+	.cfi_def_cfa_register 15
+	mov.l	@r15+, r14
+	.cfi_restore 14
+	.cfi_def_cfa_offset 4
+	lds.l	@r15+, pr
+	.cfi_restore 17
+	.cfi_def_cfa_offset 0
+	rts
+	nop
+	.align	2
+.Lbig_frame:
+	.long	_big_frame
+	.cfi_endproc
+	.size	_cfi_asm, .-_cfi_asm
+"""
+# The functions whose rows are only in .eh_frame (#397): each must come out of satsym with unwind rows.
+EH_FUNCTIONS = ("__udivdi3", "cfi_asm")
 
 FAILURES = []
 
@@ -161,7 +211,8 @@ def unwind(prefix, elf):
 			fdes.append(cur)
 			cols = None
 			continue
-		if re.search(r"\bCIE\b", line):
+		# .eh_frame ends with "<offset> ZERO terminator" (#397): its offset isn't a row of the FDE before it.
+		if re.search(r"\bCIE\b", line) or "ZERO terminator" in line:
 			cur = None
 			continue
 		f = line.split()
@@ -284,6 +335,36 @@ def check_elf(satsym, prefix, elf, work, root=None):
 			break
 
 
+def eh_rows(satsym, prefix, elf, work):
+	"""#397: the functions whose rows are only in .eh_frame are in the program, and satsym gives each of them unwind
+	rows at its last address, as readelf does. check_elf compares them address by address already; this names them,
+	so that a program where the linker dropped .eh_frame, or a toolchain that moved them to .debug_frame, can't pass
+	with "none" on both sides."""
+	name = os.path.basename(elf)
+	if ".eh_frame" not in run([prefix + "readelf", "-SW", elf]).stdout:
+		fail(f"{name}: no .eh_frame, so #397's check reads nothing")
+		return
+	funcs = {fname: (start, size) for start, size, fname in functions(prefix, elf)}
+	fdes = unwind(prefix, elf)
+	table = os.path.join(work, name + ".jsym")
+	for fname in EH_FUNCTIONS:
+		if fname not in funcs:
+			fail(f"{name}: {fname} isn't in the program")
+			continue
+		start, size = funcs[fname]
+		last = start + size - 2
+		want = rule_at(fdes, start, start + size, last)
+		if want == "none":
+			fail(f"{name}: readelf gives {fname} no rule satsym can hold, so it checks nothing")
+			continue
+		got = lookup(satsym, table, [last]).get(last)
+		if got is None or got[5] != want:
+			fail(f"{name}: {fname}'s rows are in .eh_frame; at its last address readelf gives {want}, satsym "
+				f"{got[5] if got else None}")
+		else:
+			print(f"ok   {name}: {fname}'s rows from .eh_frame, {want} at its last address")
+
+
 def damaged_elves(satsym, work):
 	"""A damaged ELF is refused (exit 1), never a crash: truncated copies, and the section-name string
 	table turned into SHT_NOBITS (a size with no bytes behind it)."""
@@ -367,7 +448,17 @@ def embedding(satsym, prefix, work):
 	r = run([satsym, "embed", elf, wrong])
 	if r.returncode != 1 or open(wrong, "rb").read() != bytes(other):
 		fail(f"embed: another program's binary gave exit {r.returncode}, expected 1 and the binary as it was")
-	r = run([satsym, "embed", elf, binary])
+	# #410: with --limit, the heap's end, a program and table that pass it by a byte are refused with both sizes and
+	# the binary as it was; one that ends right at it is embedded.
+	fits = symbols["___end"] + len(want)
+	over = os.path.join(work, "embed-over.bin")
+	open(over, "wb").write(before)
+	r = run([satsym, "embed", elf, over, "--limit", f"0x{fits - 1:08X}"])
+	sizes = (f"{end} bytes", f"({len(want)} bytes)", "by 1 bytes")
+	if r.returncode != 1 or open(over, "rb").read() != before or not all(s in r.stderr for s in sizes):
+		fail(f"embed --limit a byte short: exit {r.returncode}, expected 1 with the binary as it was and {sizes} in: "
+			f"{r.stderr.strip()}")
+	r = run([satsym, "embed", elf, binary, "--limit", f"0x{fits:08X}"])
 	after = open(binary, "rb").read()
 	word = b"JSEM" + len(want).to_bytes(4, "big") + fnv1a(want).to_bytes(4, "big")
 	expected = before[:at] + word + before[at + len(word):] + bytes(end - len(before)) + want
@@ -380,7 +471,7 @@ def embedding(satsym, prefix, work):
 	if os.path.exists(plain) and run([satsym, "embed", plain, binary]).returncode != 1:
 		fail("embed: a program with no ___crash_symbols wasn't refused")
 	if len(FAILURES) == failed:
-		print(f"ok   embed: {len(want)} bytes of table after {end}, and what it refuses")
+		print(f"ok   embed: {len(want)} bytes of table after {end}, the heap's end a byte short of them, and what it refuses")
 
 
 def main():
@@ -399,14 +490,17 @@ def main():
 		os.makedirs(os.path.join(work, "src"))
 		src = os.path.join(work, "src", "prog.c")
 		open(src, "w", newline="\n").write(PROGRAM)
+		asm = os.path.join(work, "src", "cfi.s")
+		open(asm, "w", newline="\n").write(CFI_ASM)
 		for opt in ("-O2", "-Og"):
 			elf = os.path.join(work, f"prog{opt}.elf")
 			r = run([gcc, "-m2", "-mb", "-std=c11", "-g", opt, "-ffreestanding", "-nostdlib", "-Wl,-e,_start",
-				"-Wl,-Ttext,0x06004000", src, "-lgcc", "-o", elf], cwd=work)
+				"-Wl,-Ttext,0x06004000", src, asm, "-lgcc", "-o", elf], cwd=work)
 			if r.returncode != 0:
 				fail(f"building the test program {opt}: {r.stderr.strip()}")
 				continue
 			check_elf(satsym, prefix, elf, work)
+			eh_rows(satsym, prefix, elf, work)
 			check_elf(satsym, prefix, elf, work, root=work)
 		for elf in elves:
 			check_elf(satsym, prefix, os.path.abspath(elf), work)

@@ -170,6 +170,14 @@ def expected_of(name):
 		return Expected(ADDRESS, "master", marks("main.c", ["UNKNOWN"]) + [("no_unwind_call", None, 0)], "?")
 	if name == "crash_wild":
 		return Expected(ADDRESS, "master", [("?", None, 0), mark_line("main.c", "WILD", 1), mark_line("main.c", "WILD", 2)])
+	# #397: the callers past a function whose rows are in .eh_frame: assembly with .cfi lines, which has no source
+	# lines, and C++ with exceptions.
+	if name == "crash_cfi":
+		return Expected(ADDRESS, "master", marks("main.c", ["ADDRESS"])[:3] + [("cfi_call", None, 0),
+			mark_line("main.c", "CFI")])
+	if name == "crash_cxx":
+		return Expected(ADDRESS, "master", marks("main.c", ["ADDRESS"])[:3] + [mark_line("cxx_frame.cpp", "CXX"),
+			mark_line("main.c", "CXX")])
 	if name == "crash_copy":
 		return Expected(ADDRESS, "master", [("no_unwind_copy", None, 0), ("pr?",) + mark_line("main.c", "COPY", 1)], "?")
 	m = re.fullmatch(r"crash_job_(assert|address)_(?:all|job|poll)", name)
@@ -209,14 +217,20 @@ def mark_line(source, case, frame=None):
 # The discs whose crash must be the one expected_of gives.
 PLAIN = ["crash_address", "crash_undefined", "crash_null", "crash_assert", "crash_unknown", "crash_wild", "crash_copy",
 	"crash_broken", "crash_interrupt", "crash_slave_masked", "crash_slave_clock",
-	"crash_slave_own_nmi", "crash_slave_abort"]
+	"crash_slave_own_nmi", "crash_slave_abort", "crash_cfi", "crash_cxx"]
 JOBS = ["crash_job_%s_%s" % (case, wait) for case in ("assert", "address") for wait in ("all", "job", "poll")]
 SLOW = ["crash_job_slow_%s" % wait for wait in ("all", "job", "poll")]
 PLACES = ["row", "loaded", "branch", "slot", "call", "call_slot", "ret", "ret_slot", "ret_tail", "not_taken", "two"]
 OTHERS = ["crash_registers", "crash_nosymbols", "crash_overwrite", "crash_nested", "crash_default", "crash_slave_both",
-	"crash_slave_master", "crash_slave_clock_master", "crash_slave_late", "crash_slave_stack", "crash_slave_own_nmi_out", "crash_slave_nmi"]
+	"crash_slave_master", "crash_slave_clock_master", "crash_slave_late", "crash_slave_stack", "crash_slave_own_nmi_out", "crash_slave_nmi",
+	"crash_oversize", "crash_heap"]
 # What a tree from before #25 has no symbols for.
-NEW_ONLY = ["crash_broken", "crash_overwrite", "crash_slave_late"]
+NEW_ONLY = ["crash_broken", "crash_overwrite", "crash_slave_late", "crash_oversize", "crash_heap", "crash_cfi", "crash_cxx"]
+# #410: the symbols' size crash_heap's disc is run with, past high work RAM's 1 MB and a multiple of jsym.h's
+# JSYM_EMBED_ALIGN: the heap would start past its end, and the crash's sum would read past work RAM.
+HEAP_PAST_SIZE = 0x00200000
+# jsym.h's JSYM_EMBED_MARK, which ___crash_symbols starts with: then the size and the sum, big-endian.
+EMBED_MARK = b"JSEM"
 
 
 # ============================================================================
@@ -600,6 +614,31 @@ def build_project(reference, base, jobs, config, sdk):
 	return build, objcopy.parent / objcopy.name.split("objcopy")[0]
 
 
+def heap_past(build, base, name):
+	"""#410: a copy of the disc name's image, its symbols' size HEAP_PAST_SIZE, in a folder of its own with the ELF
+	beside it: the folder, which Shown takes as its build. The image holds the program's binary as it is, so its
+	___crash_symbols word is the one place in it with the mark and the size satsym embed wrote."""
+	cue = (build / (name + ".cue")).read_text(encoding="utf-8")
+	files = re.findall(r'^\s*FILE\s+"([^"]+)"', cue, re.M)
+	if len(files) != 1:
+		raise RuntimeError("%s.cue: %d files, not 1" % (name, len(files)))
+	image = bytearray((build / files[0]).read_bytes())
+	size = (build / (name + ".bin")).stat().st_size
+	words = [m.start() for m in re.finditer(re.escape(EMBED_MARK), bytes(image))
+		if int.from_bytes(image[m.start() + 4:m.start() + 8], "big") not in (0, HEAP_PAST_SIZE)
+		and int.from_bytes(image[m.start() + 4:m.start() + 8], "big") < size]
+	if len(words) != 1:
+		raise RuntimeError("%s: %d places with the symbols' mark and a size, not 1" % (name, len(words)))
+	image[words[0] + 4:words[0] + 8] = HEAP_PAST_SIZE.to_bytes(4, "big")
+	folder = base / "heap_past"
+	shutil.rmtree(folder, ignore_errors=True)
+	folder.mkdir(parents=True)
+	(folder / files[0]).write_bytes(bytes(image))
+	(folder / (name + ".cue")).write_text(cue, encoding="utf-8", newline="")
+	shutil.copyfile(build / (name + ".elf"), folder / (name + ".elf"))
+	return folder
+
+
 def run_release(run, build, tools, base, only, old):
 	glyphs = font()
 	wanted = lambda name: (not only or name in only) and not (old and name in NEW_ONLY)
@@ -629,6 +668,10 @@ def run_release(run, build, tools, base, only, old):
 		"crash_nosymbols": lambda s: check_unnamed("crash_nosymbols", s, glyphs, "this program has no symbols", tools),
 		"crash_default": lambda s: check_unnamed("crash_default", s, glyphs, "this program has no symbols", tools),
 		"crash_overwrite": lambda s: check_unnamed("crash_overwrite", s, glyphs, "the symbols were overwritten", tools),
+		# #410: the size written over before the crash, and a disc whose size puts the heap's start past its end, so
+		# that malloc gives nothing: each shows its crash, and says why it has no names.
+		"crash_oversize": lambda s: check_unnamed("crash_oversize", s, glyphs, "the symbols' size was overwritten", tools),
+		"crash_heap": lambda s: check_unnamed("crash_heap", s, glyphs, "the symbols' size was overwritten", tools),
 		"crash_nested": lambda s: check_nested(s, glyphs),
 		"crash_slave_both": lambda s: check_both(s, glyphs),
 		"crash_slave_master": lambda s: check_master("crash_slave_master", s, glyphs),
@@ -642,7 +685,9 @@ def run_release(run, build, tools, base, only, old):
 	}
 	assert sorted(others) == sorted(OTHERS)
 	for name, judge in others.items():
-		if wanted(name):
+		if wanted(name) and name == "crash_heap":
+			judge(Shown(run, heap_past(build, base, name), name, base, FRAMES))
+		elif wanted(name):
 			judge(show(name, FRAMES_LONG if name in ("crash_slave_stack", "crash_slave_both") else FRAMES))
 
 

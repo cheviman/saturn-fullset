@@ -1,0 +1,45 @@
+/*
+ *    Name:         cfi.sx
+ *    Description:  A crash test's call through assembly with plain .cfi lines (#397): gas writes them to .eh_frame,
+ *                  which satsym reads as well as .debug_frame
+ *    Version:      0.1.0
+ *    Created:      01-12-2026
+ *    Modified:     01-12-2026
+ *    Author:       Sebastian Toyos
+ *
+ * No .cfi_sections line, unlike places.sx: the rows go where gas puts them on its own. The label is global, so that
+ * tests/crash.py finds its address in the ELF.
+ */
+
+.text
+
+/* uint32_t cfi_call(uint32_t (*function)(uint32_t value), uint32_t value): calls function with value, keeping a
+ * frame pointer, so that its rows move the CFA from r15 to r14 */
+.align 2
+.global _cfi_call
+.type _cfi_call, @function
+_cfi_call:
+	.cfi_startproc
+	sts.l	pr, @-r15
+	.cfi_def_cfa_offset 4
+	.cfi_offset 17, -4
+	mov.l	r14, @-r15
+	.cfi_def_cfa_offset 8
+	.cfi_offset 14, -8
+	mov	r15, r14
+	.cfi_def_cfa_register 14
+	mov	r4, r0
+	jsr	@r0
+	mov	r5, r4
+	mov	r14, r15
+	.cfi_def_cfa_register 15
+	mov.l	@r15+, r14
+	.cfi_restore 14
+	.cfi_def_cfa_offset 4
+	lds.l	@r15+, pr
+	.cfi_restore 17
+	.cfi_def_cfa_offset 0
+	rts
+	nop
+	.cfi_endproc
+.size _cfi_call, . - _cfi_call
