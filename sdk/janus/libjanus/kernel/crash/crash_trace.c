@@ -512,12 +512,12 @@ _access_find(const cpu_registers_t *regs, const jsym_t *sym, best_t *best)
 // ============================================================================
 //   THE CALLS
 // ============================================================================
-// The first functions of each CPU: nothing called them, so the list of frames ends there. libsgl's start calls main
-// itself (#269) and is only in a program that uses it.
+// The first functions of each CPU: nothing called them, so the list of frames ends there. A program has Janus's start
+// (__sys_init) or libsgl's (#269), and the other's is a weak reference, 0. No function is at 0, so it matches none.
 static bool
 _base(uint32_t function)
 {
-	extern void __sys_init(void);
+	extern void __sys_init(void) __weak;
 	extern void __slave_polling_entry(void);
 	extern void __slave_ici_entry(void);
 	extern void __Start(void) __weak;
