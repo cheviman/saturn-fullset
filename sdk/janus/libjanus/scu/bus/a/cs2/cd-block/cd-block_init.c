@@ -352,19 +352,15 @@ cd_block_sectors_read(fad_t fad, void *output_buffer, uint32_t length)
 
     while (bytes_missing > 0) {
         /* Wait until there's data ready */
-        uint32_t sectors_ready;
-
-        do {
-            sectors_ready = cd_block_cmd_sector_number_get(0);
-        } while (sectors_ready == 0);
-
-        uint32_t bytes_to_read;
-
-        if ((sectors_ready * CDFS_SECTOR_SIZE) > bytes_missing) {
-            bytes_to_read = bytes_missing;
-        } else {
-            bytes_to_read = sectors_ready * CDFS_SECTOR_SIZE;
+        while (cd_block_cmd_sector_number_get(0) == 0) {
         }
+
+        /* One sector for each Get Then Delete Sector Data (0x63), however many are ready (#392, Sebastian Toyos,
+         * 01-12-2026). A SAROO answers the command with its first sector and loads the next ones from an interrupt
+         * while the SH-2 reads them, so an SH-2 that gets ahead reads old bytes with no error (docs/research.md;
+         * the race itself wasn't measured): codec/stream.h's reads take one sector each for the same reason. The
+         * whole file ready at once used to go in one command. */
+        const uint32_t bytes_to_read = (bytes_missing < CDFS_SECTOR_SIZE) ? bytes_missing : CDFS_SECTOR_SIZE;
 
         /* Setup a transfer from CD buffer to buffer, then delete data
          * from CD buffer */
