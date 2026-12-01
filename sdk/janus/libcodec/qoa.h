@@ -2,7 +2,7 @@
  *    Name:         qoa.h
  *    Description:  QOA's decoder (#50): the sound satasset's qoa format encodes, into the 16-bit samples an SCSP
  *                  slot plays, a channel at a time.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      30-11-2026
  *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
@@ -40,6 +40,8 @@ extern "C" {
 #define CODEC_QOA_FRAME_HEADER_SIZE	8
 #define CODEC_QOA_PREDICTOR_SIZE	16
 #define CODEC_QOA_SLICE_SIZE		8
+/// @brief What a frame's address must be a multiple of: the SH-2 and the 68000 read its longwords whole.
+#define CODEC_QOA_ALIGN			4
 /// @brief A whole frame's bytes: where the next one starts, and the room one read from the disc needs.
 #define CODEC_QOA_FRAME_SIZE(channels) \
 	(CODEC_QOA_FRAME_HEADER_SIZE + \
@@ -85,8 +87,10 @@ int32_t codec_qoa_info_get(const void *file, uint32_t size, codec_qoa_info_t *in
 /// @param frame The frame, 4-byte aligned: the file's first, or where the one before it ends.
 /// @param size The bytes from frame to the end of what is in memory: the whole frame must be.
 /// @param channel The channel, from 0: the left one, then the right.
-/// @returns The frame's bytes, how far the next one is, or CODEC_QOA_ERROR: not a frame, less than a whole one, or
-/// one without that channel.
+/// @returns The frame's bytes, how far the next one is: a multiple of CODEC_QOA_ALIGN, so a file read from the disc
+/// can't lead to a frame the CPU can't read (a QOA frame's own parts are multiples of 8). Or CODEC_QOA_ERROR: not a
+/// frame, less than a whole one, one whose size isn't a multiple of CODEC_QOA_ALIGN (#369), or one without that
+/// channel.
 int32_t codec_qoa_frame_begin(codec_qoa_channel_t *qoa, const void *frame, uint32_t size, uint32_t channel);
 
 /// @brief Decodes the channel's next slices, or the ones left in the frame when they are fewer.

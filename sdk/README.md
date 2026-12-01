@@ -1055,6 +1055,15 @@ python3 sdk/tests/video.py build/sdk --fetch
 python3 sdk/tests/video.py build/sdk --control flip
 ```
 
+A frame's size that isn't a multiple of 4 is `CODEC_QOA_ERROR` (#369): what comes after it would be an address error.
+[`qoa_frames.py`](tests/qoa_frames.py) decodes good and malformed files on the SH-2 and on the host, and ends with
+`qoa_frames: passed`. So does its control, a libcodec without the check, which must take an address error on the disc:
+
+```
+python3 sdk/tests/qoa_frames.py build/sdk
+python3 sdk/tests/qoa_frames.py build/sdk --control unchecked
+```
+
 On a console each disc shows its figures on one page ("complete!" at the bottom): every clip must say `= host` (the
 audio) or `= ffmpeg` (the video), and its times are the console's column #50 asks for. For the ABX listening,
 `satasset qoa ... --pcm a.wav --wav b.wav` writes what was encoded and what it decodes to.

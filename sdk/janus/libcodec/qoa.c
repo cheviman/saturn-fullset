@@ -3,7 +3,7 @@
  *    Description:  QOA's decoder (#50): see qoa.h. Written from the format's specification (qoaformat.org) and its
  *                  reference decoder (tools/third_party/qoa, MIT, Dominic Szablewski), whose dequantization table
  *                  this is, for the same samples bit for bit.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      30-11-2026
  *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
@@ -152,6 +152,12 @@ codec_qoa_frame_begin(codec_qoa_channel_t *qoa, const void *frame, uint32_t size
 
 	if (channel >= channels || samples == 0 || slices > CODEC_QOA_FRAME_SLICES || frame_size > size ||
 	    frame_size < slices_at + slices * channels * CODEC_QOA_SLICE_SIZE) {
+		return CODEC_QOA_ERROR;
+	}
+	// The size is the file's word for where the next frame is: past an odd one, or 2 bytes past a longword, the next
+	// frame's first longword is an address error on the SH-2 (SH7604 hardware manual, table 4.6, p. 71). The same answer
+	// on every CPU, so satasset refuses what the Saturn would (#369).
+	if (frame_size % CODEC_QOA_ALIGN != 0) {
 		return CODEC_QOA_ERROR;
 	}
 
