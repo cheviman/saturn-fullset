@@ -16,6 +16,18 @@
 
 #include "vdp-internal.h"
 
+/* VDP2 TVMD's HRESO, bits 2-0 (ST-058-R2, TVMD, p. 17): 4 and up are the
+ * exclusive monitor's modes, and bit 0 picks 352 or 704 dots over 320 or 640 */
+#define TVMD_HRESO_MASK      0x0007
+#define TVMD_HRESO_EXCLUSIVE 0x0004
+#define TVMD_HRESO_352       0x0001
+
+/* The VDP1's screen on the exclusive monitor, HDTV in TVMR (ST-013-R3,
+ * Table 4.2, p. 37): 320x240 (31KC) or 352x240 (HDTV) */
+#define EXCLUSIVE_WIDTH_320  320
+#define EXCLUSIVE_WIDTH_352  352
+#define EXCLUSIVE_HEIGHT     240
+
 static vdp1_env_t _default_env = {
     .erase_color     = RGB1555_INITIALIZER(0, 0, 0, 0),
     .erase_points[0] = INT16_VEC2_INITIALIZER(0, 0),
@@ -192,12 +204,40 @@ _env_current_update(const vdp1_env_t *env)
 static void
 _env_default_erase_update(void)
 {
+    const uint16_t hreso = _state_vdp2()->shadow_regs.tvmd & TVMD_HRESO_MASK;
+
+    if (hreso >= TVMD_HRESO_EXCLUSIVE) {
+        /* The exclusive monitor: the VDP2 shows 480 lines and up to 704 dots,
+         * but the VDP1 draws its own screen, HDTV in TVMR (#384). With the
+         * VDP2's size, EWRR's X3 was 80 or 88 at 640 and 704 dots, which the
+         * table on p. 48 prohibits past 64 with 16 bits a dot, and Y3 480,
+         * past the frame buffer's 256 lines. The area is the VDP1 screen's,
+         * up to its last dot: EWRR holds the lower-right coordinate (p. 47) */
+        _default_env.hdtv = VDP1_ENV_HDTV_ON;
+        _default_env.erase_points[1].x =
+          (((hreso & TVMD_HRESO_352) != 0) ? EXCLUSIVE_WIDTH_352 : EXCLUSIVE_WIDTH_320) - 1;
+        _default_env.erase_points[1].y = EXCLUSIVE_HEIGHT - 1;
+
+        return;
+    }
+
     /* If the system is PAL, or if there is a resolution change, update the
      * resolution */
 
     const uint16_t width = _state_vdp2()->tv.resolution.x;
     const uint16_t height = _state_vdp2()->tv.resolution.y;
 
+    _default_env.hdtv = VDP1_ENV_HDTV_OFF;
+    //? libyaul's area, kept so these modes' registers don't change (#384): Y3 is the display's height, one line
+    //? past its last (Table 1.2, p. 14, gives 0 to 223 at 224 lines), where X3 stops at the last dot.
+    //? 640 and 704 dots with the default 16 bits a dot give X3 80 and 88 too, which p. 48 prohibits; those
+    //? modes take the 8-bit frame buffer (Table 4.2), which the default doesn't set.
     _default_env.erase_points[1].x = width;
     _default_env.erase_points[1].y = height;
+}
+
+const vdp1_ioregs_t *
+vdp1_env_regs_get(void)
+{
+    return &_state_vdp1()->shadow_ioregs;
 }

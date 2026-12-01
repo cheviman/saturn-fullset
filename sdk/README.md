@@ -385,6 +385,17 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/draw_list_heap/draw_list_heap.py build/sdk/tests/draw_list_heap --control --expect-fail "draw_list_heap_control: table 1 CTRL"
    ```
 
+   Janus's default VDP1 environment in each TV mode (#384), [`tests/vdp1_env_modes`](tests/vdp1_env_modes): one
+   disc a clock sets its modes and records MODR and the TVMR, EWLR and EWRR Janus wrote (`vdp1_env_regs_get`, the
+   registers are write-only). On the exclusive monitor the VDP1 must be in HDTV with the erase area of its own
+   320x240 or 352x240 screen (ST-013-R3 Table 4.2, p. 37, and p. 48's X3 limit); in the other modes the registers
+   must be the earlier ones. The controls set the earlier default and must fail at 640 and 704 dots:
+
+   ```
+   py sdk/tests/vdp1_env_modes/vdp1_env_modes.py build/sdk/tests/vdp1_env_modes
+   py sdk/tests/vdp1_env_modes/vdp1_env_modes.py build/sdk/tests/vdp1_env_modes --control --expect-fail exclusive_640x480 --expect-fail exclusive_704x480
+   ```
+
    RAMCTL as Janus's start leaves it (#389), [`tests/ramctl`](tests/ramctl): colour RAM mode 1, both VRAMs
    divided and every rotation data bank select at 0, where the code before left 0301H (mode 0, RDBSA0 01B). The
    control sets mode 0 itself and must fail on CRMD only:

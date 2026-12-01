@@ -2,7 +2,7 @@
  *    Name:         mode.h
  *    Description:  Sets a display mode of scene.h's scene_mode_cases and the frame buffer it takes (#111), for
  *                  main.c's mode discs and clear_rows.c.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      01-12-2026
  *    Modified:     01-12-2026
  *    Author:       Sebastian Toyos
@@ -19,20 +19,14 @@
 #endif
 
 // scene_mode_cases's columns (the first, whether it's a PAL console's mode, is modes.py's alone), and TVMD's fields
-// (VDP2 User's Manual ST-058-R2, pp. 16-17): HRESO 2 and 3 are 640 and 704 dots, 4 and up the exclusive monitor's,
-// and its bit 0 is 352 and 704; LSMD 3 is double-density interlace.
+// (VDP2 User's Manual ST-058-R2, pp. 16-17): HRESO 2 and 3 are 640 and 704 dots, 4 and up the exclusive monitor's;
+// LSMD 3 is double-density interlace.
 #define MODE_HRESO 1
 #define MODE_VRESO 2
 #define MODE_LSMD 3
-#define MODE_HRESO_352 1
 #define MODE_HRESO_HIGH 2
 #define MODE_HRESO_EXCLUSIVE 4
 #define MODE_LSMD_DOUBLE 3
-
-// The VDP1's screen on the exclusive monitor (VDP1 User's Manual ST-013-R3, Table 4.2, p. 37).
-#define EXCLUSIVE_WIDTH_320 320
-#define EXCLUSIVE_WIDTH_352 352
-#define EXCLUSIVE_HEIGHT 240
 
 static inline const uint8_t *
 mode_row_get(uint32_t mode_case)
@@ -81,13 +75,10 @@ mode_env_set(uint32_t mode_case)
 	env.color_mode = VDP1_ENV_COLOR_MODE_RGB_PALETTE;
 
 	if (hreso >= MODE_HRESO_EXCLUSIVE) {
-		env.hdtv = (MIC3D_MODE_CONTROL == SCENE_MODE_CONTROL_NO_HDTV)
-		    ? VDP1_ENV_HDTV_OFF : VDP1_ENV_HDTV_ON;
-		//? The default erase area is the VDP2's screen, 480 lines and up to 704 dots, which EWRR's X3 doesn't take
-		//? here (p. 48's table: up to 64, 512 dots): set by hand until Janus takes the VDP1's own (#384).
-		env.erase_points[1].x =
-		    (((hreso & MODE_HRESO_352) != 0) ? EXCLUSIVE_WIDTH_352 : EXCLUSIVE_WIDTH_320) - 1;
-		env.erase_points[1].y = EXCLUSIVE_HEIGHT - 1;
+		// Janus's default takes HDTV and the VDP1 screen's erase area here (#384); the control turns HDTV off.
+		if (MIC3D_MODE_CONTROL == SCENE_MODE_CONTROL_NO_HDTV) {
+			env.hdtv = VDP1_ENV_HDTV_OFF;
+		}
 	} else if (mode_byte(mode_case)) {
 		env.bpp = (MIC3D_MODE_CONTROL == SCENE_MODE_CONTROL_WORD_DOTS) ? VDP1_ENV_BPP_16 : VDP1_ENV_BPP_8;
 		env.color_mode = VDP1_ENV_COLOR_MODE_PALETTE;
