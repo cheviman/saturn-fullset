@@ -4579,6 +4579,52 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     the address array may leave a line valid that the handler's path then hits. A disc that runs row 41 first, with
     the cache purged before and after, would tell whether the row or its place hangs it.
 
+- **The SDK's round of 30-11-2026, eight branches joined and verified once for each platform** (#26, #46, #49, #50,
+  #147, #319, #327, #334, #335, #336, #337, #338, #339, #343, #344, #345, #346, #351). Each session wrote and checked
+  its part; the joined tree, b6a2778e (03a8500 and 6e5d92b under it), is what ran. af1b9d6b was merged in after the
+  runs (befc9fdf), and outside `docs/` it added nothing to that tree; after it, only `sdk/ASSETS.md`'s row for
+  `house_tri.obj` (b916f3eb, the check and its control pass). A power cut at 17:42 came before the runs. Every object
+  in git was checked, and the merge it had interrupted was done again from its start.
+  - **The DSTA read (#346) goes in before #147's subdivision discs**: without it 5 of the 12 cases of `subdivide.py`
+    give an empty frame, measured on c80a1d8 with and without it.
+  - **Windows** (MSVC Release, BIOS 1.01a (U) for the SDK's tests). The emulator's ctest, 43 of 43, and by hand, with
+    the main build's case files, the six that a new build folder leaves out: sh2_differential 215,008 pass, 0 fail, 64
+    not compared; m68k_differential 262,144 and 0; vdp2_cells, vdp1_hss, scu_dsp_dma and cd_listing too.
+    scsp-dspfloat has no case file. The whole SDK and an installed Janus (new_project, program_specs, builtin_assets
+    and asset_rebuild pass on it), the eight host tests, 223 commands (the README's and the top-level scripts'), and
+    the save state on mic3d_fov0_split and Virtua Fighter 2.
+  - **What ended with an error on Windows, 19 steps, each one looked at:** ten controls that must fail, each for its
+    own reason (`rebuild.py --control stale`, fade's, install_collision's and relink's seven, whose first FAIL line
+    names each one's step); cc_ratio's control, 12 FAIL, all sprite row A (#316); sgl_math, #256's seven cases;
+    make_ip.py, for lack of the libyaul submodule and for MSYS2's cmake (34 of 34 with both put right);
+    assets_cc0.py and its control, fixed here; and four that aren't the round's. Of those, stream_sample.py,
+    sound_stream.py and `tls.py --control shared` (7 of 10) also fail with the base's programs, on 03a8500's emulator
+    and on others. stack.py's unguarded disc doesn't end: it was stopped after over 1000 s of CPU, and the round's
+    disc stalls between frames 680 and 700 on 03a8500's emulator as well as on this one. Apart from these, the
+    exceptions control is red as it must be, and satdisc_test gives 77 without xorriso. mic3d_dual and its stale
+    control, which failed before (#346), pass.
+  - **The ten games** (`build/i117_games_ab.py`, frames 900, 1800, 2700 and 3600, 03a8500's emulator against this
+    one): 38 of 40 frames are the same picture. The other two are Daytona USA's 2700 and 3600. Before, they were one
+    and the same picture, the demo frozen; now it goes on to "PRESS START BUTTON" and "Ranking", and neither frame
+    looks broken (looked at by eye). It is #327's FTCSR rule, which its session measured on its own (a freeze at 2382
+    before). Whole traces weren't compared, so #351 stays open for that part of its Done when.
+  - **`VDP1_FB_WLS` (#347) passes, and that doesn't close it.** The console gives 2.06. The base's program gives 2.25
+    on 03a8500's emulator and 2.22 on this one, and the round's gives 2.09 and 2.06, so most of the change comes from
+    the program. //? Why the program moves it isn't known.
+  - **#343**: fix16_sqrt, fix16_vec3, fix16_vec3_cxx, fix16_vec2, fix16_cross, memalign and lwram give 12 programs,
+    byte for byte the same with and without `SATURN_BUILD_TESTS=OFF`. Its scripts ran here with no new failure: tls's
+    control gives the base's 7 of 10, stack.py's control doesn't end, and sgl_math gives #256's seven.
+  - **Linux** (WSL, GCC, from a copy of the same tree): the tools, the emulator and its ctest (0 fail), the whole SDK,
+    its **372 programs byte for byte Windows's**, and the host tests pass. With the round's commands: 176 steps ok,
+    the exceptions control red, and three that end with an error. They are sgl_math (the same seven), stack.py (its
+    unguarded disc, stopped at 309 s) and sgl_registers.py. The last one fails to link 26 functions libsgl doesn't
+    have and passes 17; af1b9d6b's output is the same, the linker's temporary names aside.
+  - **Reviewed joined, by reading:** the emulator, libjanus with the build, and the drawing libraries with their
+    tests. Nothing found stops the merge, and what was found is in its own issues.
+  - **Not measured:** macOS; the console, which #46, #49 and #50 wait for (its discs' commands are in `sdk/README.md`
+    or their sessions' notes); #50's audio and video measurements on Linux (no ffmpeg there); #26 over the cable.
+    `spec/` takes nothing from this round: #270's and #271's branch (99608bf) waits for the clean room's review.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
