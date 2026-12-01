@@ -2,11 +2,12 @@
 # Description:  libgame2d's test discs (#46). primitives_<control> is the primitives sample with one value changed,
 #               on which primitives.py must fail, and pong_control the Pong sample's, for pong.py. game2d_<limit> goes past one of the library's limits, and limits.py
 #               looks for the assert that names it; game2d_<limit>_in stays at the limit, and must run.
-#               game2d_text is the text at the screen's edges (#373), for features.py.
+#               game2d_text is the text at the screen's edges (#373), for features.py. game2d_meter_<case> is
+#               libmeter beside the fourth palette and the fourth map, in both orders (#406), for meter.py.
 #               sdk/CMakeLists.txt adds this folder only when the 68k toolchain is there, as the sounds need it.
-# Version:      0.2.0
+# Version:      0.3.0
 # Created:      30-11-2026
-# Modified:     30-11-2026
+# Modified:     01-12-2026 (#385 map_stale, #406 the meter's discs)
 # Author:       Sebastian Toyos
 
 set(_samples "${CMAKE_CURRENT_SOURCE_DIR}/../../samples")
@@ -119,6 +120,18 @@ foreach(_control IN ITEMS "game2d_load|SCENARIO=1" "game2d_load_control|FAR_X=4"
 	target_compile_definitions(${_disc} PRIVATE ${_definition})
 	saturn_add_asset(${_disc} "${_samples}/tiles/plane.png" FORMAT tile4)
 	saturn_add_asset(${_disc} "${_samples}/tiles/big.png" FORMAT tile8 CELL 16)
+endforeach()
+# The meter beside libgame2d (#406): meter.c's five cases, which meter.py reads. The first two stop on libgame2d's
+# asserts (today's code runs them on, with the meter's colours in the fourth palette), the next two on dbgio's and
+# liblayer2d's, and the last runs with the meter shown.
+foreach(_case IN ITEMS "meter_sprites=1" "sprites_meter=2" "maps_meter=3" "meter_maps=4" "shown=5")
+	string(REPLACE "=" ";" _pair "${_case}")
+	list(GET _pair 0 _name)
+	list(GET _pair 1 _number)
+	set(_disc game2d_meter_${_name})
+	saturn_add_disc(${_disc} SOURCES meter.c LIBRARIES game2d meter IP_TITLE "SATURN-FULLSET GAME2D METER")
+	target_compile_definitions(${_disc} PRIVATE SCENARIO=${_number})
+	saturn_add_asset(${_disc} "${_samples}/tiles/plane.png" FORMAT tile4)
 endforeach()
 # What the calls cost, for game2d.h (cost.py).
 saturn_add_disc(game2d_cost SOURCES cost.c LIBRARIES game2d IP_TITLE "SATURN-FULLSET GAME2D COST")

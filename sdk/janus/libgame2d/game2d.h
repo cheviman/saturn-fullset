@@ -4,9 +4,9 @@
  *                  a thing, in immediate mode: each draw call adds commands to the frame's VDP1 list, and endFrame
  *                  closes the list, changes the frame buffers and reads the pads. It stands on liblayer2d and
  *                  libjanus, and a game can call those too (below).
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     01-12-2026 (#379 drawText's cost, #385 a map from before unloadTileMaps, #406 libmeter)
  *    Author:       Sebastian Toyos
  *
  *    A program that takes it with LIBRARIES game2d (saturn_add_disc, which adds liblayer2d) and draws a ball the pad
@@ -57,6 +57,18 @@
  *    vdp1_sync_render_set, as endFrame is their caller, nor plane_layer_set beside this layer's tile maps. The
  *    memories are shared through the same allocators (sprite_vram, scsp.h's sound RAM), but for what each part of
  *    this header says it takes.
+ *
+ *    With libmeter (perf_meter.h, LIBRARIES game2d meter): its text on dbgio takes NBG3, the fourth tile map's
+ *    plane, and dbgio's 16 colours, colour RAM's entries 2032 to 2047, the last of the fourth 256-colour sprite
+ *    palette's. So a game with the meter on dbgio has up to three tile maps and three sprites of 256 colours, and
+ *    each order stops on an assert that says why (#406):
+ *    - the meter first: the fourth loadTileMap stops on liblayer2d's "plane_banks: NBG3 is asked for, and it is
+ *      dbgio's while dbgio is started", and the fourth 256-colour loadSprite on "loadSprite: a fourth palette of 256
+ *      colours, whose entries 2032 to 2047 are dbgio's colours (the meter's text)";
+ *    - the maps and sprites first: perf_meter_init stops on dbgio's "dbgio: NBG3 is one of the program's screens,
+ *      and dbgio's text needs it" after a fourth map, and the next endFrame on "endFrame: dbgio's text (the meter's)
+ *      started, and its colours are the fourth 256-colour palette's entries 2032 to 2047" after a fourth palette.
+ *    PERF_METER_OUTPUT_PROGRAM takes neither: the game draws perf_meter_row_get's rows itself, drawText among ways.
  */
 
 #ifndef _GAME2D_H_
