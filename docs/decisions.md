@@ -256,6 +256,24 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   //? What the BIOS leaves in table 3 here (0028 8421 306E...) is not work RAM addresses, while the reference's
   are and grow with its program: so in SGL's run something of the program's writes them, likely SGL itself (#350);
   their values would be SGL's own layout, which libsgl hasn't, and the VDP1 never reads them.
+- **scroll.md's round 2 is read as one program: a line keeps what the lines before it left** (30-11-2026, #270).
+  Its sweeps are then one rule: a field goes to 0 and the argument, shifted to it, is ORed in whole, within its byte
+  or word. 28-11's drafts of slPlaneRA, slOverRB, slColRAMMode, slColorCalc, slColOffsetAUse and slColOffsetBUse read
+  each line as if it started from the base state (slPlaneRA as its highest argument bit, for one), which gave the
+  same states only in the sweep's order. Measured with `sgl_registers.py` (Linux): with the old slPlaneRA in the new
+  `scroll.c`, #270's slPlaneRA(3) gives PLSZ 0200 where the record has 0300 (54 differences in sl16MapRA's run, 55 in
+  sl1MapRA's), and the new rule gives none. //? The other five have no record in another order (#380).
+- **SGL's VDP1 list is libsgl's own (`list.c`), not liblayer2d's `draw_list`** (30-11-2026, #271, #18), which #15 had
+  left waiting for #271. A frame of SGL's can have a second window in the middle of its list, with two tables of its
+  own, and each window is sorted alone; `draw_list` opens its list once and sorts all of it together. `draw_list`
+  stops the program where SGL's calls return 0, writes the opening tables and the end whole where SGL leaves words
+  (#319), and can't hold a SPRITE's words as given or a model that is read only at slSynch. `draw_list` isn't
+  changed. `sgl_list.py` replays #271's records on the PC and on the native, with the same counts and no difference;
+  what it leaves out, and why, is in `janus/libsgl/README.md`.
+- **libsgl's flat models (`polygon.c`) stay out of libsgl.a until `spec/` gives Single_Plane's value** (30-11-2026,
+  #386). ATTR's `flag` holds it, and the records name Single_Plane and Dual_Plane without a value. A value taken from
+  memory would break the clean room. The code names the constant, so it builds once `sl_def.h` has it;
+  `sgl_list.py` builds it with two made-up values, which check the rules and say nothing about SGL's values.
 - **The event list's variables are libsgl's own objects, not at SGL's addresses** (29-11-2026, #16). SGL keeps
   `EventTop`, `EventLast`, `EventNow`, `EventCount` and `WorkCount` at 060FFC00 to 060FFC0F (interface.json's
   `library_address`); libsgl's start puts the master's thread-local block there (above), so the five live in

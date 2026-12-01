@@ -2,7 +2,7 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.3.1
+	Version:      0.4.0
 	Created:      28-11-2026
 	Modified:     30-11-2026
 	Author:       Sebastian Toyos
@@ -41,11 +41,17 @@ layer's setters, not on them:
   written again: the pattern name words and their supplement (`pattern_name.h`), a sprite's colour word for
   its type and the normal shadow's dot colour (`sprite_format_colour`, `sprite_format_normal_shadow`), and
   `plane_banks_check` to judge a set of cycle patterns by Table 3.4 and Figure 3.5 of ST-058-R2. Where
-  `spec/` gives SGL a value the hardware's rule doesn't, `spec/` wins: the face is judged against SGL. None
-  of the 17 scroll functions so far needs any of them (each writes register bits `spec/`'s records give).
-- **The VDP1's list.** SGL's sprite and polygon functions build a frame's command list; whether the layer's
-  `draw_list` (its depth sort, its three opening tables and the end) can hold SGL's list, or libsgl needs its
-  own, waits on `spec/`'s record of that list and its sort (#271).
+  `spec/` gives SGL a value the hardware's rule doesn't, `spec/` wins: the face is judged against SGL. So
+  slPage doesn't use `pattern_name.h`: which address bits it takes don't depend on the character number's size,
+  as the hardware's do. None of the 53 scroll functions needs any of these.
+- **The VDP1's list is libsgl's own** (`list.c`, #271), not the layer's `draw_list`, whose behavior stays as it
+  is. `draw_list` opens its list once and sorts all of it together; a frame of SGL's can have a second window in
+  the middle, with two tables of its own, and each window is sorted alone. `draw_list` stops the program with an
+  assert on a full list or a coordinate out of range, where SGL's calls return 0. It writes its three opening tables
+  and the end whole, and libsgl leaves the words slInitSystem leaves (#319). And it makes every table from its own
+  description, so it can't hold a SPRITE's words as they are given, or a model that is read only at slSynch.
+  libsgl's list uses the program's work area: 72 bytes of SpriteBuf for each command, SortList for the SCU's
+  indirect table (12 bytes for each one), and 16 bytes of Pbuffer for each point.
 
 ## Checking it
 
@@ -57,7 +63,29 @@ checks that the headers are what `gen_interface.py` writes, the two checks above
 and from C++, and every SaturnRingLib sample compiled (not linked) against them. How to check SaturnRingLib
 out without Sega's `modules/sgl` is in the script's header.
 
-## Where it stands (29-11-2026)
+```
+py sdk/tests/sgl_registers.py --cc gcc          (and --controls)
+py sdk/tests/sgl_list.py --cc gcc               (and --controls)
+py sdk/tests/sgl_list.py <reference>            (and --wrong)
+```
+
+The first replays scroll.md's records on the PC, register by register. The others replay
+`spec/sgl/records/list_*.txt` on the PC and on the native, comparing VDP1's tables word by word and what each call
+returns. Both read the calls and the values from `spec/` when they run. Anything they can't read or replay fails
+unless it is listed with its reason, and each run's counts must be the ones its records have. On Windows, gcc is
+WSL's.
+
+## Where it stands (30-11-2026)
+
+| module | functions | done | missing, and what each one waits for |
+|---|---|---|---|
+| system | 14 | 9 | slCheckIntBackSet (#252), slIntFunction, slSlaveFunc, SYS_CheckTrack and SYS_Exit (#250, #251): no record. slSynch's own `//?` are #257's |
+| event | 9 | 9 | #16 waits for its verdict; what event.md leaves open is #331 |
+| math | 25 | 23 | slCheckOnScreen and slConvert3Dto2DFX: no rule (#256); slInversMatrix and slLookAt aren't exact in every case (#256) |
+| scroll | 62 | 53 | slKtableRA, slKtableRB, slMakeKtable, slMapNbg2, slScrAutoDisp, slScrMatConv and slScrMatSet (#380); slCurRpara and slRparaInitSet (#250) |
+| sprite | 3 | 2, and slDispSpriteHV with angle 0 | slDispSpriteHV with a turn (#361) |
+| polygon | 17 | 2 (slWindow, slZdspLevel), and 4 written and checked outside libsgl.a (slPutPolygon, slPutPolygonS, slPutPolygonX, slDispPolygon) | those four: Single_Plane's value (#386); slPerspective: its rule (#386); the light, depth, Gouraud and near clip ones: no rule (#250) |
+| peripheral, print, sound, cd, cinepak | 67 | 0 | not written: most have no record (#250, #251, #252) |
 
 - The interface: 197 functions, 97 types, 144 constants, 43 macros, 34 variables, as `interface.json` has
   them. SaturnRingLib's 38 samples compile against it; the 39th needs its own pre-build step.
@@ -93,11 +121,12 @@ out without Sega's `modules/sgl` is in the script's header.
     boots with (docs/decisions.md).
     `slCheckIntBackSet`, `slIntFunction`, `slSlaveFunc`, `SYS_CheckTrack` and `SYS_Exit` are not there: system.md
     has no record of them.
-  - **scroll** (`scroll.c`): 17 of its 62 functions so far, each checked against its records by `py
+  - **scroll** (`scroll.c`): 53 of its 62 functions, each checked against its records by `py
     sdk/tests/sgl_registers.py --cc gcc` (built and run on the PC, the copy of the registers in an array): every
-    call of round 1 and round 2 replayed in order from the base state, all 144 registers compared after each,
-    16 to 36 states per function. 15 more have records that replay only with the probe's buffers (#270); the
-    other register functions are still drafts.
+    call of round 1 and round 2, and #270's runs, replayed in order from the base state, with all 144 registers
+    compared after each: 6797 states, #270's 5928 of 5928 among them, with no difference. Round 2's lines keep
+    what the ones before them left, which 28-11's drafts of six functions hadn't taken into account
+    (`scroll.c`'s header). What the functions still leave as `//?`, and the nine that aren't there, are in #380.
   - **event** (`event.c`, #16): all nine of event.md's functions (slInitEvent, slSetEvent, slSetEventNext,
     slCloseEvent, slExecuteEvent, slGetEvent, slReturnEvent, slGetWork, slReturnWork) and the list's five
     variables (EventTop, EventLast, EventNow, EventCount, WorkCount), in libsgl's own memory, not at SGL's
@@ -110,4 +139,22 @@ out without Sega's `modules/sgl` is in the script's header.
     be run, so #16 stays open. It also has a control (s2's disc with
     its switch off) whose chips' dumps equal s2's. What event.md leaves open stays open (`//?`, #331); s17's
     cycle counts are SGL's own code's and are not compared.
-  - The other modules: sprite and polygon need the VDP1 list's records (#271).
+  - **the list, sprite and polygon** (`list.c`, `sprite.c`, `polygon.c`, `list_internal.h`, #271): a call takes its
+    place in the frame, slSynch draws the models, sorts each window's commands and leaves the list ready, and the
+    V-blank-out that follows puts it in VDP1 VRAM from table 3 on, then END, with nothing written past it. The keys,
+    the near plane, the z and the coordinates that return 0, the corner a command starts at, the windows and the limits
+    of MaxPolygons, MaxVertices and SortListSize are sprite.md's. slDispSpriteHV draws only with angle 0: with any
+    other it draws nothing and returns 0, since the sine in `spec/` isn't the exact one (#361). `polygon.c` has the
+    flat models and isn't in `build-files.mk`, because it names `Single_Plane` and `spec/` doesn't give its value;
+    `sgl_list.py` builds it with two made-up values. Its perspective and which Single_Plane faces it draws are what
+    every record follows, not rules `spec/` states, and wait to be confirmed (#386). Textured, lit and shaded faces
+    are drawn flat: `spec/` has no rule for them.
+    `py sdk/tests/sgl_list.py` replays the records, on the PC and on the native: 1063 scenarios with no difference,
+    27,250 words of 1970 commands, 23,657 colors in their order, 20,714 values returned and 2,359 ENDs. Left out, each
+    counted by its reason when it runs: the turned slDispSpriteHV (117 calls, 6 limits and all of
+    `list_sines.txt`), slPerspective (12 scenarios and 8 lines), 36 polygons with a point more than 512 dots out, one
+    model with several colors (2 scenarios), the lists when quads pass MaxVertices (6 scenarios) and after a
+    SortListSize overflow (2 frames), the 5 scenarios that stop SGL's program, how many bytes SGL writes in its own
+    buffers (21 lines), and 1596 words that can hold an earlier command's.
+  - The other modules aren't written: peripheral, print, sound, cd and cinepak. Most of their functions have no
+    record (#250, #251, #252).
