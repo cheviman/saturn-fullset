@@ -853,6 +853,16 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   DSTA alone on c80a1d8.
   //? Case 6 also draws at f2c4ca2 (#329's merge, no DSTA), where `mic3d_dual` hangs: which of the two hangs may
   follow the transfers' timing, which isn't measured.
+- **The pieces' columns are checked where they are drawn, not only where they are made** (30-11-2026, #375).
+  `render.c` holds a row of a face's points on the stack, `TEXTURE_PIECES_COLUMNS_MAX` + 1 of them, and only
+  `tlist_pieces_make` checked the count, so a `texture_pieces_t` filled by hand went past them. Reproduced first
+  (`sdk/tests/mic3d/pieces_limit.py`, native): 9 columns by hand end in an illegal instruction exception and 255
+  put no list. Both now stop on one assert, the one `tlist_pieces_make` gives, which names the limit and the
+  count. It isn't in `tlist_pieces_set`, which keeps the program's array and not a copy, so the program can change
+  the array after it. Rows have no such limit. The two points a review had only read in the code were right:
+  `mic3d.h` still described the slave's entry from before #49, and now says what `slave.c` does with the job
+  system; and the subdivision discs and `mic3d_insert` had no split twin. `mic3d_insert` has no mesh, so its twin
+  only checks that a frame without points is the same split.
 - **A frame's commands stop at the program's command table region, read when the frame starts** (30-11-2026,
   #372). Command i goes to table 4 + i, counted from the start of VDP1 VRAM, and Janus's default region ends at
   table 2048, so 2045 fit; the assert let 2047 through, two tables over the first texture. The limit is now the

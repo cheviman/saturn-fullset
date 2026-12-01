@@ -38,10 +38,16 @@ extern void camera_lookat(const camera_t *camera);
 extern void camera_moveto(const camera_t *camera);
 extern fix16_mat43_t *camera_matrix_get(void);
 
-/* RENDER_CPUS_SPLIT takes the slave's entry (cpu_dual_slave_set) until
- * RENDER_CPUS_MASTER gives it back, cleared: the program sets no slave entry
- * of its own meanwhile, nor notifies either CPU (cpu_dual's notifications
- * are the hand-off's) */
+/* RENDER_CPUS_SPLIT posts the slave's half of each mesh's points as a job of
+ * Janus's job system (cpu/job.h, #49), which shares the slave with the
+ * program's own jobs. If the program hasn't started it (cpu_jobs_init),
+ * RENDER_CPUS_SPLIT does, and the job system then keeps cpu_dual's entries and
+ * notifications: RENDER_CPUS_MASTER only stops posting and gives nothing back,
+ * so a program that also wants the slave gives it jobs, and sets no entry of
+ * its own (cpu_dual_slave_set) after this. While a mesh is drawn split the slave
+ * must be one of the job system's workers (cpu_jobs_workers_set); if the job
+ * table is full, drawing it first does the program's jobs, some of them on
+ * the master (cpu_jobs_wait) */
 extern void render_cpus_set(render_cpus_t cpus);
 /* The slave's time for libmic3d's work in the last frame (up to the last
  * render_end), on the slave's own FRT: read with cpu_perf_ticks_get or

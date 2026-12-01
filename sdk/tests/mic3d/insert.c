@@ -2,8 +2,9 @@
  *    Name:         insert.c
  *    Description:  render_cmdt_insert's test program (#335): inserts insert.h's commands, and nothing else, every
  *                  frame. insert.py checks the command list and the frame they leave against what the VDP1 User's
- *                  Manual says each command has and draws.
- *    Version:      0.1.0
+ *                  Manual says each command has and draws. A split disc (#375, MIC3D_SPLIT) sets libmic3d to split
+ *                  the meshes' points with the slave, which these commands have none of, and must leave the same.
+ *    Version:      0.2.0
  *    Created:      30-11-2026
  *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
@@ -137,6 +138,10 @@ main(void)
 			cmdt->cmd_vertices[k].y = vertex[1];
 		}
 	}
+
+#ifdef MIC3D_SPLIT
+	render_cpus_set(RENDER_CPUS_SPLIT);
+#endif
 
 	while (true) {
 		for (uint32_t i = 0; i < COMMAND_COUNT; i++) {

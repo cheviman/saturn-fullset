@@ -183,7 +183,10 @@ static_assert(sizeof(texture_t) == 4);
 /* A piece is drawn with a character of its own, whose width is a multiple of
  * 8 dots (VDP1 User's Manual ST-013-R3, §6.6, page 104), so the widest
  * character, 504 dots, has 63 columns at most: libmic3d holds a row of a
- * face's points on the stack while it draws it, so it takes fewer */
+ * face's points on the stack while it draws it, so it takes fewer, and stops
+ * on an assert past them, when tlist_pieces_make is asked for more or a face
+ * is drawn with more, however its texture_pieces_t was filled (#375). Rows
+ * have no limit of their own: two rows of points are held, however many */
 #define TEXTURE_PIECES_COLUMNS_MAX 8
 
 /* A texture's character cut in pieces of one size, for a face drawn as

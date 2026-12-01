@@ -1282,6 +1282,9 @@ _pipeline_subdivide(uint32_t polygon_index, const texture_pieces_t *pieces)
     const uint32_t columns = pieces->columns;
     const uint32_t rows = pieces->rows;
 
+    /* Before anything is written to points below */
+    __tlist_pieces_columns_check(columns);
+
     const bool flip_h =
         ((attribute->control.raw & VDP1_CMDT_CHAR_FLIP_H) != 0);
     const bool flip_v =

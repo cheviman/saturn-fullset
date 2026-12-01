@@ -630,6 +630,19 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/subdivide.py build/sdk/tests/mic3d --control --out build/sdk/tests/mic3d/subdivide_control
    ```
 
+   The pieces' limit discs (#375), `mic3d_pieces_limit0` to `mic3d_pieces_limit3`, give a texture's pieces more
+   columns than libmic3d draws (9 and 255 filled in by hand, 9 asked of `tlist_pieces_make`), one row of
+   `subdivide.h`'s `scene_pieces_limit_cases` each, and the most it does, 8, by hand. `pieces_limit.py` checks that
+   the first three stop on the assert that names `TEXTURE_PIECES_COLUMNS_MAX` before anything is drawn and that the
+   last leaves the projection's list, its textured quads as 8 pieces each. Before #375 the first stopped on an
+   illegal instruction exception, the second put no list, and the third's assert was another. `--control` asks each disc for
+   the other's result, and each must fail naming what is missing:
+
+   ```
+   py sdk/tests/mic3d/pieces_limit.py build/sdk/tests/mic3d
+   py sdk/tests/mic3d/pieces_limit.py build/sdk/tests/mic3d --control --out build/sdk/tests/mic3d/pieces_limit_control
+   ```
+
    The command table limit's discs (#372), `mic3d_table_limit0` to `mic3d_table_limit7`, put a texture right after
    the program's command tables and insert as many commands a frame as fit, or one more, one row of
    `table_limit.h`'s `scene_limit_cases` each: Janus's own 2048 tables (2045 commands), a smaller region the
@@ -661,7 +674,7 @@ come on top of this (the SDK milestone's issues).
    program already has, so a program shares the slave with it, and `render_slave_perf_get()` is the slave's time
    for the last frame. The command list is byte for byte the master's alone. A program can split only its big meshes, setting it mesh by mesh: on the native the
    hand-off costs about the work of 9 lit points or 16 unlit ones (docs/decisions.md). Every disc `main.c`
-   makes has a split twin (`mic3d_f0_split`, ...); `split.py` runs each pair and checks the twin leaves VDP1
+   makes, the subdivision discs and `mic3d_insert` (#375) have a split twin (`mic3d_f0_split`, ...); `split.py` runs each pair and checks the twin leaves VDP1
    VRAM, VDP2 VRAM (but each disc's own times), CRAM and the frame byte for byte as its disc. `dual.c` draws
    `dual.h`'s four lit grids at 32 steps, each step by the master alone and split in counterbalanced order, and
    `dual.py` checks each step's two lists are the same (hashed by the disc, the last one against the dump),

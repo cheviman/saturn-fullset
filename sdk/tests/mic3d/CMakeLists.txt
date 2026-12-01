@@ -16,12 +16,13 @@
 #               scene_cmdt_cases. mic3d_insert (#335) inserts the commands of insert.h with it, with and without
 #               four vertices. The subdivision discs (#147) draw subdivide.h's floor, whole or as pieces of its
 #               character. The command table limit discs (#372) insert as many commands as the program's region
-#               holds, or one more. Every disc of main.c has a split
-#               twin (#115), which draws the same with each mesh's points split between the master and the
+#               holds, or one more. The pieces' limit discs (#375) ask for more columns of pieces than libmic3d
+#               draws, or the most it does. Every disc of main.c, the subdivision discs and mic3d_insert have a split
+#               twin (#115, #375), which draws the same with each mesh's points split between the master and the
 #               slave; dual.c draws dual.h's grids both ways and measures them, and mic3d_dual_stale is its
 #               control. The slave's part of a mesh is a job of Janus's job system (#49), so the control leaves
 #               out the job system's purge.
-# Version:      0.12.0
+# Version:      0.13.0
 # Created:      21-11-2026
 # Modified:     30-11-2026
 # Author:       Sebastian Toyos
@@ -160,17 +161,38 @@ foreach(_case IN ITEMS 0 1 2 3 4 5 6 7 8 9 10 11)
 	target_compile_definitions(mic3d_subdivide${_case} PRIVATE MIC3D_SUBDIVIDE_CASE=${_case})
 endforeach()
 
-# The split twins (#115): every disc main.c makes, again with MIC3D_SPLIT, each mesh's points split between the
-# master and the slave. A twin must leave the command list, the Gouraud tables and the frame of its master-only
-# disc byte for byte (split.py), and pass the same mic3d.py run.
+# The pieces' limit discs (#375): MIC3D_PIECES_LIMIT_CASE picks the row of subdivide.h's scene_pieces_limit_cases,
+# slot 0's columns of pieces, by hand or made, past what libmic3d draws or at the most it does; pieces_limit.py
+# runs and checks them all.
+foreach(_case IN ITEMS 0 1 2 3)
+	saturn_add_disc(mic3d_pieces_limit${_case}
+		SOURCES subdivide.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D"
+	)
+	target_compile_definitions(mic3d_pieces_limit${_case} PRIVATE MIC3D_PIECES_LIMIT_CASE=${_case})
+endforeach()
+
+# The split twins (#115): every disc of main.c, subdivide.c's subdivision discs and insert.c (#375), again with
+# MIC3D_SPLIT, each mesh's points split between the master and the slave. A twin must leave the command list, the
+# Gouraud tables and the frame of its master-only disc byte for byte (split.py), and pass the same mic3d.py run.
 foreach(_disc IN ITEMS mic3d_f0 mic3d_f1 mic3d_f2 mic3d_light0 mic3d_light1 mic3d_light2 mic3d_light3 mic3d_light4
 		mic3d_near0 mic3d_near1 mic3d_near2 mic3d_near3 mic3d_near4 mic3d_near5 mic3d_near6 mic3d_pool0
 		mic3d_pool1 mic3d_pool2 mic3d_fov0 mic3d_fov1 mic3d_fov2 mic3d_turn0 mic3d_turn1 mic3d_turn2 mic3d_turn3
 		mic3d_turn4 mic3d_ortho0 mic3d_ortho1 mic3d_ortho2 mic3d_ortho3 mic3d_ortho4 mic3d_cmdt0 mic3d_cmdt1
-		mic3d_cmdt2 mic3d_cmdt3 mic3d_cmdt4)
+		mic3d_cmdt2 mic3d_cmdt3 mic3d_cmdt4 mic3d_insert mic3d_subdivide0 mic3d_subdivide1 mic3d_subdivide2
+		mic3d_subdivide3 mic3d_subdivide4 mic3d_subdivide5 mic3d_subdivide6 mic3d_subdivide7 mic3d_subdivide8
+		mic3d_subdivide9 mic3d_subdivide10 mic3d_subdivide11)
 	get_target_property(_definitions ${_disc} COMPILE_DEFINITIONS)
+	if(NOT _definitions)
+		set(_definitions "")
+	endif()
+	set(_source main.c)
+	if(_disc MATCHES "^mic3d_(insert|subdivide)")
+		set(_source ${CMAKE_MATCH_1}.c)
+	endif()
 	saturn_add_disc(${_disc}_split
-		SOURCES main.c
+		SOURCES ${_source}
 		LIBRARIES mic3d
 		IP_TITLE "SATURN-FULLSET MIC3D"
 	)

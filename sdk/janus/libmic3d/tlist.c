@@ -6,6 +6,7 @@
  */
 
 #include <assert.h>
+#include <stdio.h>
 
 #include "internal.h"
 
@@ -18,6 +19,11 @@
 #define CHARACTER_ADDRESS_UNIT 8
 
 #define BITS_PER_BYTE 8
+
+/* The pieces' limit's assert's message (#375): "N columns of pieces asked,
+ * TEXTURE_PIECES_COLUMNS_MAX is N", 58 characters and two counts of up to 10
+ * digits (a uint32_t), and the terminator */
+#define PIECES_COLUMNS_MESSAGE_SIZE 80
 
 static uint32_t _dot_bits_get(vdp1_cmdt_cm_t color_mode);
 
@@ -73,7 +79,8 @@ tlist_pieces_make(texture_pieces_t *pieces, const texture_t *texture,
 {
     assert(pieces != NULL);
     assert(texture != NULL);
-    assert((columns > 0) && (columns <= TEXTURE_PIECES_COLUMNS_MAX));
+    assert(columns > 0);
+    __tlist_pieces_columns_check(columns);
     assert((rows > 0) && (rows <= UINT8_MAX));
 
     const uint32_t width = SIZE_WIDTH_UNIT *
@@ -130,6 +137,23 @@ tlist_pieces_make(texture_pieces_t *pieces, const texture_t *texture,
 
     return (piece_size * columns * rows);
 }
+
+#ifdef DEBUG
+/* libmic3d stops on an assert that names the limit and how many columns were
+ * asked, as light_gst_set's pool's does (#144) */
+void __noreturn
+__tlist_pieces_columns_overrun(uint32_t columns)
+{
+    char message[PIECES_COLUMNS_MESSAGE_SIZE];
+
+    (void)snprintf(message, sizeof(message),
+        "%lu columns of pieces asked, TEXTURE_PIECES_COLUMNS_MAX is %lu",
+        (unsigned long)columns, (unsigned long)TEXTURE_PIECES_COLUMNS_MAX);
+
+    /* What assert calls, picolibc's name for it (#48) */
+    __assert_func(__FILE__, __LINE__, __function_name, message);
+}
+#endif /* DEBUG */
 
 /* Bits of a dot of a character (VDP1 User's Manual ST-013-R3, §8.3, the color
  * mode bits, page 147) */
