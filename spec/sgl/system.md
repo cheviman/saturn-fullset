@@ -1,9 +1,9 @@
 <!--
 	Name:         system.md
 	Description:  The behavior of SGL and SBL functions, module system (#22)
-	Version:      0.1.0
+	Version:      0.2.0
 	Created:      28-11-2026
-	Modified:     28-11-2026
+	Modified:     30-11-2026
 	Author:       Sebastian Toyos
 -->
 # System: start, frames, interrupts, the slave, DMA
@@ -252,6 +252,7 @@ Measured with the same program on each IP (the disc rebuilt with the other IP.BI
 - srl_probe: the registers and the marked words it prints are the same with either IP (with Janus's IP's Stack-M 06004000 and Stack-S 06001E00 the constructor still sees R15 06001FE4).
 - What the BIOS leaves (srl_probe touches no chip): bytes that differ, vdp1-vram 27, vdp2-vram 35761, cram 956, vdp2-regs 0, sound-ram 32275, scsp-regs 380; the control, the same IP twice: vdp1-vram 0, vdp2-vram 0, cram 0, vdp2-regs 0, sound-ram 0, scsp-regs 0.
 - The records' control program (slInitSystem and the frames): it starts at frame 684 with Janus's IP and 689 with SaturnRingLib's (the first SCI character), and at frame 1200 the dumps differ in vdp1-vram 17, vdp2-vram 0, cram 956, vdp2-regs 0, sound-ram 32275, scsp-regs 380: what slInitSystem leaves of the BIOS's work (color RAM, the words of VDP1 command table 2 SGL does not write, sound RAM and the SCSP) follows the IP.
+- The same two discs on the native of commit 99fb11aa (30-11-2026): the start frames are 683 and 691, and the dumps differ in vdp1-vram 17, vdp2-vram 0, cram 956, vdp2-regs 1 (TVSTAT, a status read at the dump's moment), sound-ram 32303, scsp-regs 379. The start frames moved with the native's changes between 29-11-2026 12:16 and 30-11-2026 09:26, so they are the emulator's, not SGL's.
 
 So a program sees the IP through the BIOS's boot: its start frame and the memory the BIOS fills. A build meant to give the same frames as one linked with SaturnRingLib's IP.BIN has to boot with that IP.BIN. //? Which header field changes the BIOS's boot (the maker ID, the areas, the peripherals or the IP size) is not separated.
 

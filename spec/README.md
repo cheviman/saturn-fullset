@@ -92,7 +92,9 @@ Sega's original headers was not checked: the original headers were not read.
   - The `list_*.txt` files are #271's: `list_frames` (each frame's tables), `list_sort` and
     `list_depth` (the order), `list_sprites` (one command for each call of the three sprite
     functions), `list_corners` (the corner a command starts at), `list_models`, `list_limits`,
-    `list_z` (what the calls return) and `list_sines` (`slDispSpriteHV`'s cosine and sine). Each one
+    `list_z` (what the calls return) and `list_sines` (the sizes of `slDispSpriteHV`'s cosine and
+    sine); `list_turns` is #361's (the same two with their sign, and turned sprites whose dots
+    depend on their last digit). Each one
     opens with how its lines are written; the calls have every argument as a value, and a model its
     points, faces and attributes.
 
@@ -159,9 +161,20 @@ and a measurement taken only on the native says so.
   The text alone gives the 544 sprite calls and the 114 orders of `list_sort.txt`; with one bit
   turned over in each line, all 608 lines that hold a command or an order are reported (the other
   50 say "no command"). The native is the one of commit 64dd70a. What isn't a rule is `//?`:
-  `slDispSpriteHV`'s exact sine (#361, its values for 3039 angles are in the records), a
-  polygon's points far off the screen, the list when quads pass `MaxVertices`, and why
+  a polygon's points far off the screen, the list when quads pass `MaxVertices`, and why
   `SpriteBufSize` too small stops the program.
+- **`slDispSpriteHV`'s sine, cosine and rounding (#361)** are exact rules now: the two values in
+  all 65535 angles that turn a sprite, and how its corners are rounded, read to 1/65536 (1080
+  readings), with 320 new commands and the 117 turned ones of #271. Written again from the text
+  alone, the rules give every line of the records, and five rules broken in one place each don't.
+- **The native of commit 99fb11aa (30-11-2026)**, the one #361 and what comes after it were measured
+  on: nine older programs (of #22, #255, #256, #306 and #271) run on it again print the same
+  text and leave the same VDP1 VRAM, VDP2 VRAM and color RAM. The seven first run on the native of
+  28-11-2026 leave another TVSTAT, 12787 other bytes of sound RAM and 3 of the SCSP's registers, the
+  same ones in all seven: they are what the BIOS left, and came with the native's own changes of 28
+  and 29-11-2026. The native of commit 64dd70a and this one give the same hashes in every frame of
+  the one run on both. The records are differences between two runs of the same native, so none changes; the
+  comparison of two IPs in `system.md` gives a few other numbers, and they are there.
 - **70 are open (`//?`)**: the 51 SBL functions (GFS, CDC, CPK, SND, SYS), which need disc files, CD
   audio, a movie or the sound driver in the probe (#251); and 19 SGL functions whose effect is
   outside VDP2's registers, the VDP1 list and the probe's text, or needs a state the probe doesn't
