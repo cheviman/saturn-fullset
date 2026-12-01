@@ -1020,7 +1020,8 @@ python3 sdk/tests/song.py build/sdk
 libcodec decodes the sound that satasset's `qoa` format encodes (#50): QOA, about 285 kbps for 44.1 kHz stereo, with an
 integer decoder that costs 21% of one SH-2 for it, 8 KB of program and no heap. `saturn_add_asset(<program> <sound>
 FORMAT qoa [RATE <hz>] [CHANNELS 1|2])` takes a WAV, or through ffmpeg an MP3, an Ogg, a FLAC or an MP4's sound, and
-links the encoded sound into the program (`LIBRARIES codec`, `codec/qoa.h`):
+links the encoded sound into the program (`LIBRARIES codec`, `codec/qoa.h`). The source may be from 173 Hz to 384 kHz,
+and a sample that isn't a finite number is refused (#371, `tools/asset/audio.h` has the reasons):
 
 ```c
 #include <codec/qoa.h>
