@@ -4,7 +4,7 @@
  *                  a thing, in immediate mode: each draw call adds commands to the frame's VDP1 list, and endFrame
  *                  closes the list, changes the frame buffers and reads the pads. It stands on liblayer2d and
  *                  libjanus, and a game can call those too (below).
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      30-11-2026
  *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
@@ -306,9 +306,13 @@ typedef struct Font {
  * '?'. A font of the game's own has other letters and colours (loadFont). A VDP1 sprite a character, with a lookup
  * table for each colour (GAME_TEXT_COLORS_MAX in a frame, 32 bytes of VDP1 VRAM each).
  *
- * Cost: 1 command, 64 dots and about 800 cycles a character, the spaces too, when the text starts on the screen;
- * text that doesn't is measured first, and none of it on the screen adds no command. The first time in a frame a
- * new colour is used, 16 writes to VDP1 VRAM.
+ * The screen cuts the text glyph by glyph: a character with a dot of its 8 x 8 box on the screen takes a command,
+ * the spaces too, and one wholly off it takes none. So a string can start or end anywhere an int reaches, with or
+ * without a camera, and run past the VDP1's -1024..1023 (#373): only what is on the screen goes to the list.
+ *
+ * Cost: 1 command, 64 dots and about 1,000 cycles a character on the screen. One off it adds no command: about 200
+ * cycles left of the screen, about 100 right of it or above it, and none below it, where the text ends. The first
+ * time in a frame a new colour is used, 16 writes to VDP1 VRAM.
  *
  * Example: drawText("PRESS START", 100, 200, COLOR_WHITE);
  */
@@ -360,9 +364,12 @@ extern void unloadFont(Font font);
  * Text in a game's own font, in the font's own colours.
  *
  * font: from loadFont. text: a UTF-8 string, as drawText's; a character the font lacks draws its '?', or nothing
- * when it has none. (x, y): the first glyph's top-left dot. A VDP1 sprite a glyph (liblayer2d's text.h).
+ * when it has none. (x, y): the first glyph's top-left dot. A VDP1 sprite a glyph (liblayer2d's text.h). The screen
+ * cuts it as drawText's, by the glyph's whole box (the font's glyph width and height, not its width in the text).
  *
- * Cost: 1 command, the glyph's dots and about 800 cycles a character, as drawText.
+ * Cost: 1 command, the glyph's dots and about 1,000 cycles a character on the screen, and off it as drawText's; a
+ * font with widths searches each glyph on the screen and left of it once more, for its width.
+ * //? cost.py measures drawText only.
  *
  * Example: drawTextFont(font, game_text[language][GAME_TEXT_STR_TITLE], 16, 16);
  */
@@ -855,8 +862,11 @@ typedef struct TileMap {
  * copied to work RAM, 4 bytes a tile. A map's tiles take up to a bank, 128 KB. An assert stops what doesn't fit:
  * liblayer2d's "plane_banks: ..." for the tiles and the names, and "plane: ..." for the colours.
  *
+ * It can be called anywhere in a frame, a scene's enter too: the maps the frame drew before it stay on, where they
+ * were drawn, as the frame's calls say (#374).
+ *
  * Cost: at load, and not before: the screen is off for two fields and as long as it takes to write every loaded
- * map again. Call it before the frame's first draw.
+ * map again, and the maps the frame drew before it once more, at their places.
  *
  * Example:
  *
@@ -869,7 +879,7 @@ extern TileMap loadTileMap(const TileMapAsset *asset);
 /**
  * Takes every tile map off the screen and frees what they took: for a game that loads each level's.
  *
- * A map loaded before isn't valid any more. The VDP2's registers. Call it before the frame's first draw.
+ * A map loaded before isn't valid any more, nor shown, though this frame drew it before. The VDP2's registers.
  *
  * Cost: up to a field.
  *

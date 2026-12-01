@@ -2,8 +2,9 @@
 # Description:  libgame2d's test discs (#46). primitives_<control> is the primitives sample with one value changed,
 #               on which primitives.py must fail, and pong_control the Pong sample's, for pong.py. game2d_<limit> goes past one of the library's limits, and limits.py
 #               looks for the assert that names it; game2d_<limit>_in stays at the limit, and must run.
+#               game2d_text is the text at the screen's edges (#373), for features.py.
 #               sdk/CMakeLists.txt adds this folder only when the 68k toolchain is there, as the sounds need it.
-# Version:      0.1.0
+# Version:      0.2.0
 # Created:      30-11-2026
 # Modified:     30-11-2026
 # Author:       Sebastian Toyos
@@ -96,6 +97,28 @@ foreach(_control IN ITEMS "game2d_mixed|" "game2d_mixed_control|UNDER=OVER")
 	list(GET _pair 1 _definition)
 	saturn_add_disc(${_disc} SOURCES mixed.c LIBRARIES game2d IP_TITLE "SATURN-FULLSET GAME2D MIXED")
 	target_compile_definitions(${_disc} PRIVATE ${_definition})
+endforeach()
+# The text at the edges (#373): text_edges.c, and its control a dot of camera off.
+foreach(_control IN ITEMS "game2d_text|" "game2d_text_control|TOP_CAMERA_X=2147483546")
+	string(REPLACE "|" ";" _pair "${_control}")
+	list(GET _pair 0 _disc)
+	list(GET _pair 1 _definition)
+	saturn_add_disc(${_disc} SOURCES text_edges.c LIBRARIES game2d IP_TITLE "SATURN-FULLSET GAME2D TEXT")
+	target_compile_definitions(${_disc} PRIVATE ${_definition})
+	saturn_add_asset(${_disc} "${CMAKE_CURRENT_SOURCE_DIR}/../text/font.png" FORMAT font
+		CHARS "${CMAKE_CURRENT_SOURCE_DIR}/../text/font.txt" GLYPH 8x16 WIDTHS NAME letters)
+endforeach()
+# A tile map loaded in the middle of the game (#374): map_load.c's three scenarios, and the control of the first, the
+# far map a dot off.
+foreach(_control IN ITEMS "game2d_load|SCENARIO=1" "game2d_load_control|FAR_X=4" "game2d_load_enter|SCENARIO=2"
+		"game2d_load_unload|SCENARIO=3")
+	string(REPLACE "|" ";" _pair "${_control}")
+	list(GET _pair 0 _disc)
+	list(GET _pair 1 _definition)
+	saturn_add_disc(${_disc} SOURCES map_load.c LIBRARIES game2d IP_TITLE "SATURN-FULLSET GAME2D LOAD")
+	target_compile_definitions(${_disc} PRIVATE ${_definition})
+	saturn_add_asset(${_disc} "${_samples}/tiles/plane.png" FORMAT tile4)
+	saturn_add_asset(${_disc} "${_samples}/tiles/big.png" FORMAT tile8 CELL 16)
 endforeach()
 # What the calls cost, for game2d.h (cost.py).
 saturn_add_disc(game2d_cost SOURCES cost.c LIBRARIES game2d IP_TITLE "SATURN-FULLSET GAME2D COST")

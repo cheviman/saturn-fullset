@@ -3,7 +3,7 @@
 Name:         cost.py
 Description:  Prints what libgame2d's calls cost the master SH-2 (#46), from the game2d_cost disc: the numbers of
               game2d.h. Its control, a loop whose cycles the SH7604's manual gives, must come out right.
-Version:      0.1.0
+Version:      0.2.0
 Created:      30-11-2026
 Modified:     30-11-2026
 Author:       Sebastian Toyos
@@ -17,6 +17,7 @@ call. They are the emulator's cycles, as good as its model of the SH-2 and the b
 
 import argparse
 import pathlib
+import shutil
 import struct
 import sys
 
@@ -28,7 +29,7 @@ RESULTS = 0x20000
 MAGIC = 0x434F5354
 # The timer counts the SH-2's clock over 8 (CPU_FRT_CLOCK_DIV_8).
 CLOCK_DIV = 8
-# 33 rows of 8 passes, at up to two fields each, after the BIOS.
+# 35 rows of 8 passes, at up to two fields each, after the BIOS.
 FRAMES = 1500
 
 CONTROL = "control: 4,000 turns of DT and BF"
@@ -45,6 +46,7 @@ ROWS = [
 	"setTileMapFront", "isButtonDown", "isPlayerButtonDown, player 2", "isPlayerConnected", "isActionDown",
 	"updateAnimation", "getAnimationFrame", "getTile", "checkCollisionRectangles", "checkCollisionCircles",
 	"checkCollisionCircleRectangle", "checkCollisionPoint", "playSound", "isSoundPlaying",
+	"drawText, 10 characters left of the screen", "drawText, 10 characters right of it",
 ]
 
 
@@ -63,6 +65,9 @@ def main(argv):
 	cue = pathlib.Path(args.cue).resolve()
 	out = cue.parent / (cue.stem + ".check")
 	out.mkdir(exist_ok=True)
+	# What an earlier run left goes first: a run that writes nothing can't be judged by it (#374).
+	(out / "frame.png").unlink(missing_ok=True)
+	shutil.rmtree(out / "dump", ignore_errors=True)
 	code, lines, stderr = framecheck.run_emulator(run, cue, FRAMES, out / "frame.png", None, out / "dump")
 	if code != 0:
 		sys.stderr.write("\n".join(lines) + "\n" + stderr)

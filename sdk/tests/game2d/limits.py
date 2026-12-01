@@ -4,7 +4,7 @@ Name:         limits.py
 Description:  Checks libgame2d's limits (#46): each game2d_<limit> disc must stop on the assert that names what it
               went past, and each game2d_<limit>_in, one less, must run on with its green screen. Each pair is the
               other's control: the same program, one step apart.
-Version:      0.1.0
+Version:      0.2.0
 Created:      30-11-2026
 Modified:     30-11-2026
 Author:       Sebastian Toyos
@@ -18,6 +18,7 @@ An assert leaves its message on dbgio's page (libc/exit/assert.c), which is read
 import argparse
 import concurrent.futures
 import pathlib
+import shutil
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
@@ -25,7 +26,8 @@ import chipcheck
 import framecheck
 
 # Each limit and what its assert says (the library's sources; liblayer2d's draw_list.c for the commands, and for the
-# tiles that don't fit its plane_banks.c, whose assert names the screen).
+# tiles that don't fit its plane_banks.c, whose assert names the screen: the fourth map of a bank's tiles is NBG3's,
+# and any other of plane_banks' asserts is another failure, #374).
 LIMITS = {
 	"commands": "draw_list: more tables than the command table region holds",
 	"text_colors": "drawText: more than GAME_TEXT_COLORS_MAX colours in a frame",
@@ -42,7 +44,7 @@ LIMITS = {
 	"front_maps": "setTileMapFront: more maps in front than priorities over the sprites",
 	"map_twice": "drawTileMap: the same map twice in a frame",
 	"action": "game2d: an action that isn't bound (bindAction)",
-	"map_vram": "plane_banks: ",
+	"map_vram": "plane_banks: NBG3's data fits in no bank",
 }
 # What Janus's _assert writes first (libc/exit/assert.c).
 ASSERTION = "Assertion"
@@ -58,12 +60,17 @@ def squeeze(text):
 
 
 def run_disc(run, folder, disc):
-	"""Runs a disc; (its message on the screen or "", whether every dot is green, an error)."""
+	"""Runs a disc; (its message on the screen or "", whether every dot is green, an error). What an earlier run left
+	is deleted first, so a run that writes nothing is an error, not the old run's result (#374)."""
 	cue, out = folder / (disc + ".cue"), folder / (disc + ".check")
 	out.mkdir(exist_ok=True)
+	(out / "frame.png").unlink(missing_ok=True)
+	shutil.rmtree(out / "dump", ignore_errors=True)
 	code, lines, stderr = framecheck.run_emulator(run, cue, FRAMES, out / "frame.png", None, out / "dump")
 	if code != 0:
 		return "", False, "the emulator ended with %d: %s %s" % (code, " ".join(lines), stderr)
+	if not (out / "frame.png").is_file() or not (out / "dump" / "vdp2-vram.bin").is_file():
+		return "", False, "the emulator wrote no frame or no dump"
 	page = chipcheck.dbgio_text((out / "dump" / "vdp2-vram.bin").read_bytes())
 	text = "".join(squeeze(line) for line in page)
 	w, h, rgba = framecheck.read_rgba(out / "frame.png")

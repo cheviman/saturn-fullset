@@ -2,9 +2,9 @@
  *    Name:         tile_map.c
  *    Description:  libgame2d's tile maps (#46): satasset's tile sets and maps on the VDP2's scroll planes, through
  *                  liblayer2d's scroll_plane (#122), each shown in the frames that draw it.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     30-11-2026 (#374: a map drawn before a load in the same frame stays on)
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2).
@@ -51,6 +51,9 @@ static plane_t _planes[GAME_TILE_MAPS_MAX];
 static plane_cell_t *_cells[GAME_TILE_MAPS_MAX];
 static bool _front[GAME_TILE_MAPS_MAX];
 static bool _drawn[GAME_TILE_MAPS_MAX];
+// Where drawTileMap put each map this frame: a load puts the planes back at (0, 0), and those drawn go back here.
+static fix16_t _scroll_x[GAME_TILE_MAPS_MAX];
+static fix16_t _scroll_y[GAME_TILE_MAPS_MAX];
 static plane_layer_t _layer;
 static uint8_t _count;
 
@@ -58,21 +61,29 @@ static const vdp2_scrn_t _screens[GAME_TILE_MAPS_MAX] = {
 	VDP2_SCRN_NBG0, VDP2_SCRN_NBG1, VDP2_SCRN_NBG2, VDP2_SCRN_NBG3
 };
 
-// The maps this frame drew on, and the others off.
+// The maps this frame has drawn so far on, and the others off.
 static void
 _display_set(void)
 {
 	const vdp2_scrn_disp_t shown = vdp2_scrn_display_get();
 	uint16_t display = (uint16_t)shown;
 
-	for (uint32_t i = 0; i < GAME_TILE_MAPS_MAX; i++) {
-		if (i < _count) {
-			display &= (uint16_t)~(BGON_ON(i) | BGON_OPAQUE(i));
-			display |= (uint16_t)(_drawn[i] ? BGON_ON(i) : 0);
-		}
-		_drawn[i] = false;
+	for (uint32_t i = 0; i < _count; i++) {
+		display &= (uint16_t)~(BGON_ON(i) | BGON_OPAQUE(i));
+		display |= (uint16_t)(_drawn[i] ? BGON_ON(i) : 0);
 	}
 	vdp2_scrn_display_set((vdp2_scrn_disp_t)display);
+}
+
+// endFrame's: the maps the frame drew are shown with it, and the next frame has drawn none. Only here is _drawn
+// cleared: a load in the middle of a frame (_planes_set) keeps what the frame drew before it (#374).
+static void
+_frame_end(void)
+{
+	_display_set();
+	for (uint32_t i = 0; i < GAME_TILE_MAPS_MAX; i++) {
+		_drawn[i] = false;
+	}
 }
 
 static void
@@ -108,6 +119,13 @@ _planes_set(void)
 
 	plane_layer_set(&_layer, _planes, _count, &config);
 	_priorities_set();
+	// plane_layer_set put every plane at scroll (0, 0) with its window there: a map this frame drew before the load
+	// goes back where it was drawn, its window written again by the CPU while the display is off (#374).
+	for (uint32_t i = 0; i < _count; i++) {
+		if (_drawn[i]) {
+			plane_scroll_set(&_layer, _screens[i], _scroll_x[i], _scroll_y[i]);
+		}
+	}
 	_display_set();
 
 	vdp2_tvmd_display_set();
@@ -162,7 +180,7 @@ loadTileMap(const TileMapAsset *asset)
 	};
 	_count++;
 	_planes_set();
-	__game2d.frame_end = _display_set;
+	__game2d.frame_end = _frame_end;
 
 	return (TileMap){
 		.index = index,
@@ -221,7 +239,9 @@ drawTileMap(TileMap map, int x, int y)
 	assert((scroll_x >= SCROLL_MIN) && (scroll_x <= SCROLL_MAX) && (scroll_y >= SCROLL_MIN) &&
 	    (scroll_y <= SCROLL_MAX) && "drawTileMap: the map's corner further than 32767 dots from the screen's");
 
-	plane_scroll_set(&_layer, _screens[map.index], fix16_int32_from(scroll_x), fix16_int32_from(scroll_y));
+	_scroll_x[map.index] = fix16_int32_from(scroll_x);
+	_scroll_y[map.index] = fix16_int32_from(scroll_y);
+	plane_scroll_set(&_layer, _screens[map.index], _scroll_x[map.index], _scroll_y[map.index]);
 	_drawn[map.index] = true;
 }
 

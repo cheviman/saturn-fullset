@@ -1,9 +1,9 @@
 # Name:         reference.py
 # Description:  What libgame2d's calls must leave on the screen (#46), dot by dot, worked out apart from the library:
 #               from game2d.h's words, the VDP1 User's Manual (ST-013-R3), dbgio's font table and the sheets' PNGs.
-#               primitives.py, maps.py and pong.py draw what their programs draw with it. It never looks at any
-#               emulator output.
-# Version:      0.1.0
+#               primitives.py, features.py and pong.py draw what their programs draw with it, and features.py
+#               counts the commands of the text (#373). It never looks at any emulator output.
+# Version:      0.2.0
 # Created:      30-11-2026
 # Modified:     30-11-2026
 # Author:       Sebastian Toyos
@@ -113,6 +113,11 @@ class Screen:
 		self.maps = []
 		self.either = []
 		self.camera = None
+		# The text's commands: one for each glyph with a dot of its box on the screen, a space's too (game2d.h's
+		# drawText), and those counted at each countCommands. Only the text's are counted.
+		self.commands = 0
+		self.counts = []
+		self._counted = 0
 
 	def rows(self):
 		"""Each dot's colour: the background, the maps under the sprites in their order, the sprites and the maps
@@ -148,6 +153,16 @@ class Screen:
 		if self.camera is None:
 			return x, y
 		return x - self.camera[0], y - self.camera[1]
+
+	def _glyph_seen(self, x, y, width, height):
+		"""A glyph's box at (x, y) has a dot on the screen: it takes a command."""
+		seen = x < WIDTH and y < HEIGHT and x + width > 0 and y + height > 0
+		self.commands += seen
+		return seen
+
+	def countCommands(self):
+		self.counts.append(self.commands - self._counted)
+		self._counted = self.commands
 
 	def _dot(self, x, y, color):
 		if 0 <= x < WIDTH and 0 <= y < HEIGHT:
@@ -213,6 +228,9 @@ class Screen:
 				y += GLYPH_SIDE
 				continue
 			code = ord(char) if FIRST_CHAR <= ord(char) <= LAST_CHAR else MISSING
+			if not self._glyph_seen(pen, y, GLYPH_SIDE, GLYPH_SIDE):
+				pen += GLYPH_SIDE
+				continue
 			for row in range(GLYPH_SIDE):
 				bits = self.font[code * GLYPH_SIDE + row]
 				for column in range(GLYPH_SIDE):
@@ -222,8 +240,16 @@ class Screen:
 
 	def drawTextFont(self, letters, text, x, y):
 		x, y = self._at(x, y)
+		left = x
 		for char in text:
+			if char == "\n":
+				x = left
+				y += len(next(iter(letters.values()))[0])
+				continue
 			rows, advance = letters.get(char, letters["?"])
+			if not self._glyph_seen(x, y, len(rows[0]), len(rows)):
+				x += advance
+				continue
 			for j, row in enumerate(rows):
 				for i, dot in enumerate(row):
 					if dot is not None:
@@ -285,12 +311,12 @@ def read_program(path, function):
 _CAMERA = re.compile(r"\(Camera\)\{([^}]*)\}")
 
 
-def run(path, screen, names, buttons=()):
-	"""Draws the program's drawScene on the screen. names: the values of what isn't a number, a colour or one of the
-	file's #defines (its sprites and maps). buttons: the ones held down. A line that is neither a call of the
-	screen's nor the if of a button stops the test: nothing is left out."""
+def run(path, screen, names, buttons=(), function="drawScene"):
+	"""Draws the program's function, drawScene unless another is named, on the screen. names: the values of what
+	isn't a number, a colour or one of the file's #defines (its sprites and maps). buttons: the ones held down. A
+	line that is neither a call of the screen's nor the if of a button stops the test: nothing is left out."""
 	# eval reads this repository's own sample, the numbers and names of its calls, with no builtins.
-	constants, statements = read_program(path, "drawScene")
+	constants, statements = read_program(path, function)
 	scope = dict(COLORS)
 	scope.update({"COLOR_RGB": rgb, "GAME_WIDTH": WIDTH, "GAME_HEIGHT": HEIGHT, "FLIP_NONE": NONE,
 		"FLIP_HORIZONTAL": HORIZONTAL, "FLIP_VERTICAL": VERTICAL, "FLIP_BOTH": BOTH,

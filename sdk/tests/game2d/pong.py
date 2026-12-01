@@ -3,7 +3,7 @@
 Name:         pong.py
 Description:  Plays the Pong sample (#46) with a script of buttons and checks it frame by frame: the paddle, the
               bounces on the paddles and the walls, the score, the end of the match and its sounds.
-Version:      0.1.0
+Version:      0.2.0
 Created:      30-11-2026
 Modified:     30-11-2026
 Author:       Sebastian Toyos
@@ -293,6 +293,9 @@ def main(argv):
 	out = pathlib.Path(args.out) if args.out else cue.parent / (cue.stem + ".check")
 	out.mkdir(parents=True, exist_ok=True)
 	steps, hashes, keys = out / "input.json", out / "hashes", out / "keys"
+	# What an earlier run left goes first: a run that writes nothing can't be judged by it (#374).
+	for old in (out / "frame.png", hashes, keys):
+		old.unlink(missing_ok=True)
 	steps.write_text(json.dumps([{"frame": frame, "set": {"peripheral1": "pad", "peripheral2": "none",
 		"pad1a": PAD_NONE & ~buttons, "pad1b": PAD_NONE}} for frame, buttons in STEPS]))
 	code, lines, stderr = framecheck.run_emulator(run, cue, FIELDS, out / "frame.png", steps, None,
