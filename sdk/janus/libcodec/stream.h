@@ -2,9 +2,9 @@
  *    Name:         stream.h
  *    Description:  Streamed sound (#17): a QOA file plays from the disc while the game runs, without the whole sound
  *                  in work RAM or in sound RAM, and loops to the sample. The file system's reads go on working.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     01-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -157,8 +157,12 @@ typedef struct codec_stream_stats {
 	uint32_t read_again;
 } codec_stream_stats_t;
 
-/// @brief Takes the feed's sound RAM and sets how sounds play. Call it after each scsp_sound_init(), which takes the
-/// sound RAM back: what plays is stopped.
+/// @brief Takes the feed's sound RAM and sets how sounds play: what plays is stopped. Call it after each
+/// scsp_sound_init(), which takes the sound RAM back: a sound that plays then stops at once, before anything is
+/// loaded over its feed, and codec_stream_play() answers CODEC_STREAM_ERROR_SOUND until this is called again (#409).
+/// Called again with no scsp_sound_init() between, it keeps the feed it took: the same sound RAM, so it may be
+/// called any number of times. A configuration with other channels or blocks than that feed's is refused then
+/// (CODEC_STREAM_ERROR_SOUND, and the feed is kept as it was): sound RAM is given back only by scsp_sound_init().
 ///
 /// @returns CODEC_STREAM_OK, CODEC_STREAM_ERROR_ARGUMENT or CODEC_STREAM_ERROR_SOUND.
 int32_t codec_stream_init(const codec_stream_config_t *config);

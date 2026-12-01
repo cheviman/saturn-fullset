@@ -10,9 +10,9 @@
  *    Description:  The SH-2 side of Janus's sound driver (scsp.h): it loads the 68000 driver into sound
  *                  RAM, copies samples after it (a long one with its ring, #175), and sends commands through
  *                  the mailbox (scsp/sound.h); a song's image (scsp/song.h, #107) loads as a sample does.
- *    Version:      0.4.1
+ *    Version:      0.4.2
  *    Created:      23-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     01-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -74,6 +74,15 @@ extern const uint8_t janus_sound_driver_m68k_end[];
 
 static uint32_t _next;
 
+// What scsp_sound_init() tells first (scsp.h, #409).
+static scsp_sound_init_hook_t _init_hook = NULL;
+
+void
+scsp_sound_init_hook_set(scsp_sound_init_hook_t hook)
+{
+	_init_hook = hook;
+}
+
 // Queues one entry: its 16 words as the command gives them, 0 in the words it doesn't use.
 static int32_t
 scsp_sound_queue_entry(const uint16_t *words)
@@ -129,6 +138,15 @@ __scsp_sound_take(uint32_t bytes)
 void
 scsp_sound_init(void)
 {
+	// What keeps sound RAM of its own lets it go while the driver it plays with still runs (#409): a feed would
+	// otherwise go on writing its ring over the samples loaded after this. Taken off first, so it's told once.
+	if (_init_hook != NULL) {
+		const scsp_sound_init_hook_t hook = _init_hook;
+
+		_init_hook = NULL;
+		hook();
+	}
+
 	// The 68000 stopped before its memory is written: the BIOS's driver must not run on half a copy.
 	smpc_smc_sndoff_call();
 
