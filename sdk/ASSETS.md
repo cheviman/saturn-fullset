@@ -13,6 +13,7 @@ against the files git tracks: a file with no row, a row with no file, or a licen
 | File | Where it came from | Licence |
 |---|---|---|
 | `sdk/samples/asset/picture.png` | made for this repository (5ba9d7c, #33) | CC0-1.0 |
+| `sdk/samples/music/music.wav` | made for this repository by `make_music.py` (#17) | CC0-1.0 |
 | `sdk/samples/palette/cells16.png` | made for this repository (eebb6e0, #83) | CC0-1.0 |
 | `sdk/samples/palette/cells256.png` | made for this repository (eebb6e0, #83) | CC0-1.0 |
 | `sdk/samples/pcm/tone16.wav` | made for this repository by `make_tones.py` (31a64a2, #84) | CC0-1.0 |

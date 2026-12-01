@@ -35,12 +35,14 @@ extern "C" {
 //
 // The time each buffer gives, for 44.1 kHz stereo (285 kbps, 17.4 sectors a second; a 2x drive reads 150):
 //  - the program may go without calling codec_stream_update() for blocks - 3 blocks of the feed, 464 ms with 8;
-//  - the drive may go without reading for the file, seeks included, at least the CODEC_STREAM_SECTORS_LOW sectors
-//    in the CD block: 1.8 s, and up to 3.7 s. The window and the feed add about half a second.
-// A read ahead takes a seek and up to 427 ms each 1.8 s or more. So to keep up a 2x drive must make its seek, and the
-// one back when something else is read, in about 1.2 s in all. //? A real drive's seek isn't in any manual we have
-// and wasn't measured (it takes a CD-R, #324). The emulator's takes 7 ms, and a SAROO has no pickup and reads 7 times
-// faster than a 2x drive (docs/decisions.md, #34), so neither says what the margin is worth.
+//  - the drive may go without reading for the file, seeks included, as long as the sectors in the CD block last: when
+//    it's asked to read there are about CODEC_STREAM_SECTORS_LOW, 1.8 s, and after it has, about twice that, 3.6 s.
+// From the rates alone, then, and not from what an emulator or a SAROO does: a 2x drive reads the next 32 sectors in
+// 213 ms, each 1.8 s, 12% of its time. It has the other 1.6 s of the 1.8 to get to them. When something else is
+// read, that read's 32 sectors take 213 ms too and it's one seek there and one back, so the two may take 1.4 s between
+// them. That is the margin of the read ahead alone. What is decoded, in the feed, is more, for when the program is
+// late. //? A real drive's seek isn't in any manual we have, and wasn't measured: it takes a CD-R (#324). The
+// emulator's takes 7 ms, and a SAROO has no pickup and reads 7 times faster than a 2x drive (docs/decisions.md, #34).
 //
 // Other reads. While a sound plays, cd_block_sector_read(), cd_block_sectors_read() and all that goes through them
 // (fopen's reads, fs_load(), cdfs) are done by this code (cd_block_read_hook_set()): it stops the sound's read,
@@ -52,10 +54,10 @@ extern "C" {
 // partition CODEC_STREAM_PARTITION. If one does, or if cd_block_init() is called (the first fopen() of a program
 // does), the stream finds out and reads what it lost again, and a silence is heard only if that takes too long.
 //
-// Cost at 26.8 MHz, for 44.1 kHz stereo, measured on the native (docs/decisions.md has the table): decoding takes 21%
-// of one SH-2, the master's or the slave's (config's workers). The rest, always the master's, takes 11%: 6% to
-// copy the samples to sound RAM, and 5% to ask the CD block and take the sectors. 22 kHz mono takes a quarter of
-// that. Work RAM: 33 KB, only in a program that calls this. Sound RAM: the feed's, 128 KB for 8 blocks of stereo.
+// Cost at 26.8 MHz, for 44.1 kHz stereo, measured on the native (docs/decisions.md, #17): 30% of the master when it
+// decodes. When the slave does (config's workers), 10% of the master: 6% to copy the samples to sound RAM, and 4% to
+// ask the CD block and take its sectors; and 21% of the slave, as QOA takes (#50). Half the rate or one channel takes
+// about half. Work RAM: 33 KB, only in a program that calls this. Sound RAM: 128 KB for 8 blocks of stereo.
 
 /// @brief The CD block's filter and partition the file is read into: the last of its 24, and the stream's own.
 #define CODEC_STREAM_PARTITION		23
@@ -167,19 +169,20 @@ int32_t codec_stream_init(const codec_stream_config_t *config);
 /// @returns CODEC_STREAM_OK, CODEC_STREAM_ERROR_NOT_FOUND, _READ or _FORMAT.
 int32_t codec_stream_file_open(const char *path, codec_stream_file_t *file);
 
-/// @brief Starts a sound, after stopping the one that plays. It waits for nothing: the sound is heard some updates
-/// later, once half the feed is decoded (about a quarter of a second and the drive's seek, for 8 blocks).
+/// @brief Starts a sound, after stopping the one that plays. It doesn't wait for the drive: the sound is heard once
+/// half the feed is decoded, at twice the speed it plays (with 8 blocks and an update each 60th of a second, some 160
+/// ms at 44.1 kHz and 310 at 22), and the drive has come to the file.
 ///
 /// @returns CODEC_STREAM_OK, CODEC_STREAM_ERROR_ARGUMENT, or _SOUND before codec_stream_init.
 int32_t codec_stream_play(const codec_stream_file_t *file, const codec_stream_play_t *play);
 
-/// @brief Stops the sound. It waits for the job being decoded, if any (up to 7 ms), and for the drive to stop. Other
-/// reads are then done without this code.
+/// @brief Stops the sound. It waits for the job being decoded, if any (up to 14 ms of the slave, and what the slave
+/// had before it), and for the drive to stop. Other reads are then done without this code.
 void codec_stream_stop(void);
 
 /// @brief Keeps the sound going: call it once in each turn of the game's loop, and never from an interrupt handler.
-/// For 44.1 kHz stereo on the native, 5.6 ms in most calls with the master decoding, and 9.9 ms at most; with the
-/// slave, 3 and 6.2. With nothing playing it does nothing.
+/// For 44.1 kHz stereo on the native, at 60 calls a second, 5.0 ms a call and 8.2 ms at most with the master decoding;
+/// with the slave, 1.7 and 5.2. With nothing playing it does nothing.
 void codec_stream_update(void);
 
 codec_stream_state_t codec_stream_state_get(void);

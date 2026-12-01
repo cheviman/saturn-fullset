@@ -607,6 +607,24 @@ _all_written(void)
 	return _decoder.ended && _decoder.job == CPU_JOB_NONE && _decoder.done == _piece.count;
 }
 
+// Keeps the least there was ahead, looked at before more is put there.
+static void
+_least(void)
+{
+	if (_state != CODEC_STREAM_PLAYING || _decoder.ended) {
+		return;
+	}
+
+	const uint32_t ahead = scsp_sound_feed_ahead_get(&_feed);
+
+	if (ahead < _stats.samples_ahead_min) {
+		_stats.samples_ahead_min = ahead;
+	}
+	if (_drive.filled && _drive.request != SECTOR_NONE && _drive.buffered < _stats.sectors_ahead_min) {
+		_stats.sectors_ahead_min = _drive.buffered;
+	}
+}
+
 // The sound goes on while something else has the drive: with what is in the CD block, and no more. Once all of it is
 // in the feed, the feed isn't asked for room: it would take the slots' coming to the end for a delay.
 static void
@@ -615,6 +633,7 @@ _work(void)
 	if (!_active()) {
 		return;
 	}
+	_least();
 	if (!_all_written()) {
 		_decode(_slices_wanted());
 	}
@@ -832,18 +851,6 @@ codec_stream_update(void)
 {
 	if (!_active()) {
 		return;
-	}
-
-	if (_state == CODEC_STREAM_PLAYING && !_decoder.ended) {
-		// Before anything is done about them: the least there is.
-		const uint32_t ahead = scsp_sound_feed_ahead_get(&_feed);
-
-		if (ahead < _stats.samples_ahead_min) {
-			_stats.samples_ahead_min = ahead;
-		}
-		if (_drive.filled && _drive.request != SECTOR_NONE && _drive.buffered < _stats.sectors_ahead_min) {
-			_stats.sectors_ahead_min = _drive.buffered;
-		}
 	}
 
 	_work();
