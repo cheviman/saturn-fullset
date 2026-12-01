@@ -4029,8 +4029,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     to itself, with no slot playing, so a console's figures can only be worse there. The issue's purposes (menu
     music, in-game music, effect, cutscene) aren't an option yet: `RATE` and `CHANNELS` are given by hand, and
     the listening will say what each purpose can do with.
-- **Streamed sound is QOA from the disc, through a ring that the 68000 clears behind the slots** (30-11-2026, #17's
-  audio half). `codec/stream.h` plays one sound at a time, looped to the sample; under it, `scsp_sound_feed_*`
+- **Streamed sound is QOA from the disc, through a ring that the 68000 clears behind the slots** (30-11-2026,
+  #17). `codec/stream.h` plays one sound at a time, looped to the sample; under it, `scsp_sound_feed_*`
   (`scsp.h`) plays what a program writes. The costs are the native's (Windows, BIOS 1.01a (U)), at 26.8 MHz and for
   44.1 kHz stereo; nothing is measured on the console yet.
   - **What each part costs** (a scratch disc that timed each one 16 times, not kept): decoding takes 20.7% of an SH-2
@@ -4103,8 +4103,11 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     `stream_fill_step` and `song_key_off_voices` are the same instructions. //? What moves the 80 wasn't traced; the
     song's code is inlined in `start()`, which changed. The mailbox's version stays 4: with a 5, satasset refused
     the test's driver, and the new commands change nothing that a song uses.
-  - Not done: the console, Linux and macOS; more than one sound at a time; and a compressed format other than QOA. The
-    video half of #17 isn't started, and its title asks for formats that #50 rules out. #17 stays open.
+  - Not done: the console, Linux and macOS; more than one sound at a time; and a compressed format other than QOA. #17
+    stays open.
+  - **Video is its own issue, #400** (01-12-2026, Sebas). #17's title asked for STM and Cinepak, but #50 rules them
+    out: Cinepak is only the yardstick. #17 is only streamed audio now. #400 is the player, for the codec of our
+    own that #50 has to design, and it waits for that. Nothing of it is started.
 - **A modern video decoder doesn't fit in two SH-2 at a size worth playing** (30-11-2026, #50). `sdk/tests/video.py`
   encodes a clip with x264 as H.264 baseline (one I frame, then P frames with one reference), decodes it on the
   native with h264bsd (Android's decoder, 42bcb5d, Apache 2.0, cloned by `--fetch` and only measured) and checks the
