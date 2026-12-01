@@ -4,9 +4,9 @@
  *                  load on each SH-2 and for the VDP1. It leaves what the meter said of every frame in VDP2 VRAM,
  *                  and marks that the emulator prints with its own cycles, which sdk/tests/perf_meter.py compares.
  *                  Built with TEST_CONSOLE, the same steps go round with the meter shown, for a console.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     01-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -161,16 +161,6 @@ _sci_send(uint8_t character)
 {
 	MEMORY_WRITE(8, CPU(TDR), character);
 	MEMORY_WRITE(8, CPU(SSR), MEMORY_READ(8, CPU(SSR)) & ~SSR_TDRE);
-}
-
-// Sets what the slave runs at its next notification.
-//? cpu_dual_slave_set's write isn't volatile, and GCC moved it past the notification, so the barrier keeps it before
-//? (#391).
-static void
-_slave_entry_set(cpu_dual_slave_entry_t entry)
-{
-	cpu_dual_slave_set(entry);
-	__asm__ volatile ("" : : : "memory");
 }
 
 static void
@@ -382,7 +372,7 @@ _step_run(const step_t *step)
 
 	if (slave != step->slave) {
 		if (step->slave == SLAVE_MARKED) {
-			_slave_entry_set(_slave_marked_entry);
+			cpu_dual_slave_set(_slave_marked_entry);
 		} else if (step->slave == SLAVE_JOB) {
 			// Again in the last step, so the meter has to find its counters off.
 			cpu_jobs_init();
@@ -462,7 +452,7 @@ _costs_run(void)
 	// The second time, with the code in the slave's cache.
 	for (uint32_t r = 0; r < 2; r++) {
 		_slave_done = 0;
-		_slave_entry_set(_slave_cost_entry);
+		cpu_dual_slave_set(_slave_cost_entry);
 		cpu_dual_slave_notify();
 		while (_slave_done == 0) {
 		}
@@ -574,7 +564,7 @@ main(void)
 	_mark(TEST_MARK_COST, TEST_COST_INIT + TEST_COST_END);
 
 	_slave_done = 0;
-	_slave_entry_set(_slave_sci_entry);
+	cpu_dual_slave_set(_slave_sci_entry);
 	cpu_dual_slave_notify();
 	while (_slave_done == 0) {
 	}
