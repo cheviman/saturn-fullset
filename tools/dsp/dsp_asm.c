@@ -869,6 +869,7 @@ line_assemble(Assembler *a)
 			DspLabel *label = &a->program->labels[a->program->label_count++];
 			snprintf(label->name, sizeof(label->name), "%s", name->text);
 			label->address = a->address;
+			label->line = a->line;
 		}
 		a->at += 2;
 	}
