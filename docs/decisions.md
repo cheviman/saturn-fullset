@@ -5305,6 +5305,42 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `app_guide` (a click on the first tab's label after RB, a click on the scrim), and in the window by hand of the
   session (Settings tab by click, Resume hint, scrim), the game running again each time. //? a control with the
   scrim's close taken out wasn't run.
+- **The window is the design's size, and narrows to 4:3 for a game** (#349, #332; Sebas, 30-11-2026: "no se ve como
+  el pencil ni en pedo", "hay algo con la tipografía"). `local/ui.pen` draws every frame on 1280x720; the window
+  opened at 960x720 since 1e1ca27 (the game's 4:3), so the gallery showed three columns of the design's five with
+  its top bar squeezed. Two causes, both seen in captures of the window (PrintWindow by process, 30-11-2026):
+  - the size: now 1280x720 points; while a game runs in a window it takes 4:3 at its height (the picture edge to
+    edge, as 1e1ca27 wanted) and the size before when the game ends;
+  - the scale: Dear ImGui draws a font at a whole number of pixels, so at a content scale of 1.25 the design's 14
+    points are 18 pixels (not 17.5) and every size follows the font (k = font / 14): the interface was 2.9% bigger
+    than a window sized by the display's scale, and the grid's exact fit of five cards came out as four. The window
+    is sized by the font's scale, and the column count takes a thousandth of slack for the float division.
+  After both, the gallery's capture is the pen's Gallery frame: five columns, the 280-point search, the details at
+  360. The pad hints stay hidden without a pad (Sebas, 29-11-2026), and the SAROO marks and button wait for SAROO
+  (#181). //? measured at a content scale of 1.25 only; the captures aren't a test.
+- **Video's icon is fa-desktop at U+F390** (#349). fa-display is U+E163, where Inter has a glyph of its own, and a
+  merged font never replaces a glyph the first font has: the icon came out as Inter's small mark ("se ve un q en el
+  iconito"). Checked with both fonts: Inter draws U+E163 and nothing at U+F002-U+F7C2, the range the icons now keep.
+- **The pause guide after the pen** (#349): LB and RB on raised chips that the pointer clicks, the pad's name
+  before the clock, the hints with their letter in a circle, "Home or Esc opens and closes this guide" at the
+  strip's right, and the pad's focus following the tab the shoulders choose (its ring stayed on "Game" over another
+  tab's body). //? written from the pen's frame and built; not seen in the window after the change (Sebas was
+  running his test and the captures open windows on his screen).
+- **A card is selected by its disc's path** (#332; Sebas, 30-11-2026: "cuando te parás en la anteúltima, marca la
+  última"). Two copies of one game (the loose .cue and the .chd of X-Men vs. Street Fighter) have one `Disc::key()`
+  and both cards lit up. The selection is the card's, by path; what a game keeps (time played, favourite, picture)
+  stays by its key and the copies share it, as a renamed file keeps them. `app_gallery` check 19 counts the lit
+  cards with a copy in the grid; control: lit by the key again, it reads 2.
+- **From Play to the first picture the window says "Starting"** (#332; Sebas, 30-11-2026: "no sabés si se colgó o
+  no"): a turning arc, the game's name and the frames the machine ran, which stop counting if it hangs. It ends at
+  the first frame that isn't one colour (the same test as the no-picture notice, now for any disc, not only the
+  library's). A double click on a card already started the game (`app_gallery` check 15); what was missing was
+  this sign. //? built, not seen in the window.
+- **The BIOS section lists the folder's BIOSes** (#332; Sebas, 30-11-2026: "que lea el directorio y permita elegir
+  libre entre la que convenga"): `listBioses` (bios_check.h) takes the 512 KB files of the chosen BIOS's folder that
+  checkBios accepts, and the page shows each by what it is ("Saturn 1.003 (J)" whatever the file is called), the
+  area it gives the console, its note if games don't boot on it, and Use. `app_bios_region` check 7 on a folder it
+  writes. //? the page's rows built, not seen in the window.
 - **The SCU DMA takes its time** (#329, from #326). A transfer used to end, and raise its end interrupt, the moment
   its GO bit was written. Now it ends when it has made its writes, one a cycle (a 16-bit word on the B-bus, a long
   word elsewhere: SCU manual p. 43, Figure 2.1 p. 16), and a level started while another runs waits on standby and
