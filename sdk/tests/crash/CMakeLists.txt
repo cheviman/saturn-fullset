@@ -1,0 +1,87 @@
+# Name:         CMakeLists.txt
+# Description:  The crash tests' project (#25, #368). sdk/tests/crash.py builds it, runs its discs and reads the
+#               screen and the SCIs.
+# Version:      0.1.0
+# Created:      30-11-2026
+# Modified:     30-11-2026
+# Author:       Sebastian Toyos
+
+# A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
+#   cmake -S sdk/tests/crash -B <build> -G Ninja --toolchain <sdk>/cmake/sh2eb-elf.cmake -DSATURN_SDK=<sdk>
+#   	-DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF -DSATURN_BUILD_TESTS=OFF
+
+cmake_minimum_required(VERSION 3.21)
+project(crash LANGUAGES C CXX ASM)
+
+if(NOT SATURN_SDK)
+	message(FATAL_ERROR "SATURN_SDK is not set: the repository's sdk/ folder")
+endif()
+add_subdirectory("${SATURN_SDK}" sdk)
+
+set(_title IP_TITLE "SATURN-FULLSET CRASH")
+
+# crash.py --old-sdk: a tree from before CRASH_SYMBOLS, whose libjanus has no symbols to look at.
+option(CRASH_OLD_SDK "The sdk has no CRASH_SYMBOLS" OFF)
+set(_symbols CRASH_SYMBOLS ON)
+set(_no_symbols CRASH_SYMBOLS OFF)
+if(CRASH_OLD_SDK)
+	set(_symbols)
+	set(_no_symbols)
+endif()
+
+# #25: the failures on the master, each with its symbols. `nosymbols` is `address` without them, the control, and
+# `default` says nothing of them: a Debug build has them and a Release one doesn't.
+set(_case 0)
+foreach(_name IN ITEMS address undefined null assert unknown registers wild copy place broken overwrite nested interrupt)
+	if(NOT _name STREQUAL "place" AND NOT (CRASH_OLD_SDK AND _name MATCHES "^(broken|overwrite)$"))
+		saturn_add_disc(crash_${_name} SOURCES main.c nounwind.sx ${_title} ${_symbols})
+		target_compile_definitions(crash_${_name} PRIVATE DEBUG CRASH_CASE=${_case})
+	endif()
+	math(EXPR _case "${_case} + 1")
+endforeach()
+saturn_add_disc(crash_nosymbols SOURCES main.c ${_title} ${_no_symbols})
+target_compile_definitions(crash_nosymbols PRIVATE DEBUG CRASH_CASE=0)
+saturn_add_disc(crash_default SOURCES main.c ${_title})
+target_compile_definitions(crash_default PRIVATE DEBUG CRASH_CASE=0)
+
+# Where an address error's access can be (places.sx), in its order. 8 is CASE_PLACE.
+set(_place 0)
+foreach(_name IN ITEMS row loaded branch slot call call_slot ret ret_slot not_taken two ret_tail)
+	saturn_add_disc(crash_place_${_name} SOURCES main.c places.sx ${_title} ${_symbols})
+	target_compile_definitions(crash_place_${_name} PRIVATE DEBUG CRASH_CASE=8 CRASH_PLACE=${_place})
+	math(EXPR _place "${_place} + 1")
+endforeach()
+
+# #368: a job that fails on the slave, an assert and an address error, for each way the master waits, and the
+# control, a job that takes five seconds and ends. DEBUG keeps the program's own assert in Release.
+set(_case 0)
+foreach(_job IN ITEMS assert address slow)
+	set(_way 0)
+	foreach(_wait IN ITEMS all job poll)
+		set(_name crash_job_${_job}_${_wait})
+		saturn_add_disc(${_name} SOURCES job.c ${_title} ${_symbols})
+		target_compile_definitions(${_name} PRIVATE DEBUG JOB_CASE=${_case} JOB_WAIT=${_way})
+		math(EXPR _way "${_way} + 1")
+	endforeach()
+	math(EXPR _case "${_case} + 1")
+endforeach()
+
+# #368: the slave's failure with the master in each state (slave.c).
+set(_case 0)
+foreach(_name IN ITEMS masked own_nmi own_nmi_out both master stack abort nmi clock clock_master late)
+	# `late` uses flags an older tree doesn't have.
+	if(NOT (CRASH_OLD_SDK AND _name STREQUAL "late"))
+		saturn_add_disc(crash_slave_${_name} SOURCES slave.c ${_title} ${_symbols})
+		target_compile_definitions(crash_slave_${_name} PRIVATE DEBUG SLAVE_CASE=${_case})
+	endif()
+	math(EXPR _case "${_case} + 1")
+endforeach()
+
+# jsym.h, which isn't installed.
+get_property(_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+foreach(_target IN LISTS _targets)
+	get_target_property(_type ${_target} TYPE)
+	if(_type STREQUAL "EXECUTABLE")
+		target_include_directories(${_target} PRIVATE "${SATURN_SDK}/janus/libjanus/kernel/crash")
+	endif()
+endforeach()

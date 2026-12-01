@@ -331,7 +331,8 @@ _on_terminate(void)
 {
 	printf("terminate\n");
 
-	abort();
+	// Not abort(): that is a crash, and the slave's stops the master too (#368), which has more to check.
+	_Exit(EXIT_FAILURE);
 }
 
 static void

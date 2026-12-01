@@ -1,33 +1,27 @@
-/*
- * Copyright (c) Israel Jacquez
- * See LICENSE for details.
- *
- * Israel Jacquez <mrkotfw@gmail.com>
+/**
+ *    Name:         abort.c
+ *    Description:  abort(): the crash screen, with what called it (#25). libyaul's masked the interrupts and
+ *                  stopped. GCC calls it for a NULL dereference it can see.
+ *    Version:      0.1.0
+ *    Created:      30-11-2026
+ *    Modified:     30-11-2026
+ *    Author:       Sebastian Toyos
  */
-
-#include <stdbool.h>
-#include <stddef.h>
 
 #include <sys/cdefs.h>
 
-#include <cpu/intc.h>
+#include <crash/crash-internal.h>
 
-/* Weak, so that a program with no log, no dbgio and no stdout links none of cpu_sci_tx.c (cpu-internal.h) */
-extern void __cpu_sci_tx_flush(void) __weak;
-
-/* To avoid from LTO discarding abort (as it's considered a builtin by GCC) */
-void __noreturn __used
-abort(void)
+static void
+_title_put(const crash_t *crash __unused, crash_puts_t puts)
 {
-    cpu_intc_mask_set(15);
+	puts("abort() called\n");
+}
 
-    /* With interrupts masked nothing else sends the lines logged before this (#26) */
-    if (__cpu_sci_tx_flush != NULL) {
-        __cpu_sci_tx_flush();
-    }
-
-    while (true) {
-    }
-
-    __builtin_unreachable();
+// From abort_entry.sx, with the registers as they are at the call. __used: only that file names it, and GCC takes
+// abort for a builtin, so its call can show up after LTO has dropped this.
+void __noreturn __used
+__crash_abort(const cpu_registers_t *regs)
+{
+	__crash(regs, _title_put, NULL, CRASH_AT_CALL);
 }

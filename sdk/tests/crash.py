@@ -1,0 +1,703 @@
+#!/usr/bin/env python3
+"""
+Name:         crash.py
+Description:  The crash screen's test (#25, #368): builds sdk/tests/crash and runs its discs on the native emulator.
+              A program that fails on either SH-2 must show what failed, on which CPU, its registers, and the
+              function and source line of the failure and of each caller, and send the same text through the SCI. A
+              failure of the slave must be shown whatever the master is doing, and a job that only takes long isn't
+              one.
+Version:      0.1.0
+Created:      30-11-2026
+Modified:     30-11-2026
+Author:       Sebastian Toyos
+
+Why it is built this way: what must be shown is worked out from the sources, never from a run.
+- The title, the CPU and each frame's function, file and line come from the discs' sources: a line marked
+  "CASE: frame N" is frame N, and the function around it is the frame's. The job system's own frame is found in
+  Janus's source by its code.
+- The addresses are the build's, so each one is given to binutils' addr2line, which must say the same file and line.
+  The places an address error can come from (places.sx) are labels, and the addresses are compared with nm's.
+- The registers are compared with what nounwind.sx puts in them, and with what the emulator printed when it took
+  the error.
+- The screen is read twice: the text out of VDP2 VRAM (chipcheck.dbgio_text), and the frame, dot by dot, against the
+  text drawn here with dbgio's font. Text in VRAM that isn't displayed fails.
+
+The controls run every time, and each one says what it must fail for:
+- a program without symbols, one whose symbols were overwritten, and the same expectation a line off;
+- a job that takes five seconds and ends, for each way the master waits, which must not be a crash;
+- a program with its own NMI handler: the job system still shows the slave's failure, and the same failure outside a
+  job isn't shown, so what shows it in every other program is the NMI;
+- an NMI that isn't a crash's, which must go to the handler the vector had. The two discs at 352 dots need that too:
+  the crash's screen changes the clock back, and the BIOS waits for that change's NMI.
+--sdk <sdk> builds the discs with another tree's sdk: one from before #25 and #368 must fail (the project leaves out
+the three discs that need what this one has), and so must a copy of this one with a piece taken out.
+
+    py sdk/tests/crash.py <reference> [--keep <folder>] [--jobs N] [--only <name>...] [--sdk <sdk>]
+        [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH] [--bios-dir DIR]
+
+<reference> is a build of the sdk: the toolchain and the settings come from its CMakeCache.txt. Only the native
+emulator takes the exceptions and has --sci-out.
+"""
+
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import buildlog
+import chipcheck
+import framecheck
+from sci_out import parse_sci_out, read_cache
+
+HERE = Path(__file__).resolve().parent
+PROJECT = HERE / "crash"
+LIBJANUS = HERE.parent / "janus" / "libjanus"
+CPU_JOB_C = LIBJANUS / "scu" / "bus" / "cpu" / "cpu_job.c"
+FONT_C = LIBJANUS / "kernel" / "dbgio" / "font" / "default_font.c"
+
+# The program starts about frame 664 with the US BIOS. A crash's text takes a second on the SCI before the screen,
+# and the stack overflow's, twice that. The slow job takes 300 frames.
+FRAMES = 860
+FRAMES_LONG = 1150
+
+# The screen: 320x224 in 8x8 characters (crash_screen.c).
+COLUMNS = 40
+ROWS = 28
+CHAR_DOTS = 8
+MORE = "... (the rest is on the serial line)"
+CRASH_FRAMES = 24	# crash-internal.h's
+BACK = (0, 7, 0)	# crash_screen.c's BACK_COLOR, 5 bits a colour
+
+RUNNING = "the program runs"	# level.h's RUNNING_TEXT
+ENDED = "the job ended"
+SLOW_VALUE = 3			# job.c: what the slow job leaves
+
+MARK_RE = re.compile(r"[/!]\s*(?:/\s*)?([A-Z]+): frame (\d+)\s*$")
+C_FUNCTION_RE = re.compile(r"^(\w+)\(.*\)$")
+FRAME_RE = re.compile(r"^((?:near |pr\? )?)([0-9A-F]{8}) (\S+)(?: (\S+))?$")
+REGISTER_RE = re.compile(r"(\w+) +([0-9A-F]{8})")
+REGISTERS = ["r%d" % n for n in range(15)] + ["sp", "pr", "pc", "sr", "gbr", "vbr", "mch", "mcl"]
+REGISTER_ROWS = 8
+
+failures = []
+
+
+def check(ok, name, why=""):
+	"""Prints the check's line and remembers a failure."""
+	if ok:
+		print("ok   %s" % name)
+	else:
+		print("FAIL %s%s" % (name, ": " + why if why else ""))
+		failures.append(name)
+	return ok
+
+
+# ============================================================================
+#   WHAT MUST BE SHOWN
+# ============================================================================
+def marks(source, cases):
+	"""The frames a C source's marks give for the cases' names: [(function, file, line)], from frame 0."""
+	function = None
+	frames = {}
+	for number, line in enumerate((PROJECT / source).read_text(encoding="utf-8").splitlines(), 1):
+		m = C_FUNCTION_RE.match(line)
+		if m:
+			function = m.group(1)
+		m = MARK_RE.search(line)
+		if m and m.group(1) in cases:
+			if int(m.group(2)) in frames:
+				raise ValueError("%s:%d: frame %s twice for %s" % (source, number, m.group(2), cases))
+			frames[int(m.group(2))] = (function, source, number)
+	if sorted(frames) != list(range(len(frames))) or not frames:
+		raise ValueError("%s: %s's marks are %s" % (source, cases, sorted(frames)))
+	return [frames[n] for n in sorted(frames)]
+
+
+def job_frame():
+	"""The job system's frame on the slave: where cpu_job.c's _slave_entry calls the job."""
+	lines = CPU_JOB_C.read_text(encoding="utf-8").splitlines()
+	start = lines.index("_slave_entry(void)")
+	return ("_slave_entry", CPU_JOB_C.name, lines.index("\t\trun(arg);", start) + 1)
+
+
+def assert_title(source, case, expression):
+	"""What assert.c writes: the file as the build gives it, which is its whole path for a program's."""
+	function, _, line = marks(source, [case])[0]
+	return 'Assertion "%s" failed: file "%s", line %d, function: %s' \
+		% (expression, (PROJECT / source).as_posix(), line, function)
+
+
+def exception(name):
+	return "Exception occurred: " + name
+
+
+def frame_texts(frames):
+	"""The lines of the frames, the address left as a blank."""
+	return ["%s %s" % (f, "%s:%d" % (file, line) if file else "?") for (f, file, line) in frames]
+
+
+class Expected:
+	"""A disc's crash: its title, its CPU, its frames, and how the list ends ("" for a whole one)."""
+
+	def __init__(self, title, cpu, frames, end=""):
+		self.title = title
+		self.cpu = cpu
+		self.frames = frames
+		self.end = end
+
+
+# main.c's and slave.c's discs. The job discs are in job_expected.
+ADDRESS = exception("CPU address error")
+ILLEGAL = exception("Illegal instruction")
+
+
+def expected_of(name):
+	if name in ("crash_address", "crash_default"):
+		return Expected(ADDRESS, "master", marks("main.c", ["ADDRESS"]))
+	if name == "crash_broken":
+		return Expected(ADDRESS, "master", marks("main.c", ["ADDRESS"])[:3] + [mark_line("main.c", "BROKEN")])
+	if name == "crash_undefined":
+		return Expected(ILLEGAL, "master", marks("main.c", ["UNDEFINED"]))
+	if name == "crash_null":
+		return Expected("abort() called", "master", marks("main.c", ["NULL"]))
+	if name == "crash_assert":
+		return Expected(assert_title("main.c", "ASSERT", "(value - 2) == _zero"), "master", marks("main.c", ["ASSERT"]))
+	if name == "crash_unknown":
+		return Expected(ADDRESS, "master", marks("main.c", ["UNKNOWN"]) + [("no_unwind_call", None, 0)], "?")
+	if name == "crash_wild":
+		return Expected(ADDRESS, "master", [("?", None, 0), mark_line("main.c", "WILD", 1), mark_line("main.c", "WILD", 2)])
+	if name == "crash_copy":
+		return Expected(ADDRESS, "master", [("no_unwind_copy", None, 0), ("pr?",) + mark_line("main.c", "COPY", 1)], "?")
+	m = re.fullmatch(r"crash_job_(assert|address)_(?:all|job|poll)", name)
+	if m:
+		frames = marks("job.c", [m.group(1).upper(), "ANY"]) + [job_frame()]
+		if m.group(1) == "assert":
+			return Expected(assert_title("job.c", "ASSERT", "value == _zero"), "slave", frames)
+		return Expected(ADDRESS, "slave", frames)
+	if name == "crash_interrupt":
+		return Expected(ADDRESS, "master", marks("main.c", ["INTERRUPT"]), "?")
+	if name in ("crash_slave_masked", "crash_slave_clock"):
+		return Expected(ADDRESS, "slave", marks("slave.c", ["ADDRESS"]))
+	if name == "crash_slave_own_nmi":
+		return Expected(ADDRESS, "slave", [mark_line("slave.c", "ADDRESS", 0), mark_line("slave.c", "ANY", 1), job_frame()])
+	if name == "crash_slave_abort":
+		return Expected("abort() called", "slave",
+			[mark_line("slave.c", "ABORT", 0), mark_line("slave.c", "ANY", 1), job_frame()])
+	raise ValueError("no expectation for %s" % name)
+
+
+def mark_line(source, case, frame=None):
+	"""One mark's frame, for a disc whose frames are several cases'."""
+	found = []
+	function = None
+	for number, line in enumerate((PROJECT / source).read_text(encoding="utf-8").splitlines(), 1):
+		m = C_FUNCTION_RE.match(line)
+		if m:
+			function = m.group(1)
+		m = MARK_RE.search(line)
+		if m and m.group(1) == case and (frame is None or int(m.group(2)) == frame):
+			found.append((function, source, number))
+	if not found:
+		raise ValueError("%s: no mark for %s, frame %s" % (source, case, frame))
+	return found[0]
+
+
+# The discs whose crash must be the one expected_of gives.
+PLAIN = ["crash_address", "crash_undefined", "crash_null", "crash_assert", "crash_unknown", "crash_wild", "crash_copy",
+	"crash_broken", "crash_interrupt", "crash_slave_masked", "crash_slave_clock",
+	"crash_slave_own_nmi", "crash_slave_abort"]
+JOBS = ["crash_job_%s_%s" % (case, wait) for case in ("assert", "address") for wait in ("all", "job", "poll")]
+SLOW = ["crash_job_slow_%s" % wait for wait in ("all", "job", "poll")]
+PLACES = ["row", "loaded", "branch", "slot", "call", "call_slot", "ret", "ret_slot", "ret_tail", "not_taken", "two"]
+OTHERS = ["crash_registers", "crash_nosymbols", "crash_overwrite", "crash_nested", "crash_default", "crash_slave_both",
+	"crash_slave_master", "crash_slave_clock_master", "crash_slave_late", "crash_slave_stack", "crash_slave_own_nmi_out", "crash_slave_nmi"]
+# What a tree from before #25 has no symbols for.
+NEW_ONLY = ["crash_broken", "crash_overwrite", "crash_slave_late"]
+
+
+# ============================================================================
+#   WHAT WAS SHOWN
+# ============================================================================
+class Shown:
+	"""A disc's run: each CPU's SCI text, the screen's rows, the frame and the dump."""
+
+	def __init__(self, run, build, name, base, frames):
+		out = base / ("%s-%s" % (build.name, name))
+		shutil.rmtree(out, ignore_errors=True)
+		out.mkdir(parents=True)
+		sci = out / "sci.txt"
+		code, lines, stderr = framecheck.run_emulator(run, build / (name + ".cue"), frames, out / "frame.png",
+			dump_dir=out, extra_args=["--sci-out", sci])
+		if code != 0 or not sci.is_file():
+			raise RuntimeError("%s: exit %d\n%s\n%s" % (name, code, "\n".join(lines), stderr[-2000:]))
+		chars = parse_sci_out(sci)
+		self.sci = {cpu: bytes(b for (_, c, _, b) in chars if c == cpu).decode("latin-1") for cpu in ("master", "slave")}
+		self.rows = chipcheck.dbgio_text((out / "vdp2-vram.bin").read_bytes())
+		self.regs = (out / "vdp2-regs.bin").read_bytes()
+		self.width, self.height, self.rgba = framecheck.read_rgba(out / "frame.png")
+		self.elf = build / (name + ".elf")
+		self.warnings = stderr
+
+
+def font():
+	"""dbgio's font, a list of 256 glyphs of 8 bytes, a row each, its left dot the lowest bit (font.c)."""
+	text = FONT_C.read_text(encoding="utf-8")
+	body = text[text.index("_default_font_cg[FONT_1BPP_CPD_SIZE]"):]
+	body = body[body.index("{") + 1:body.index("};")]
+	data = [int(b, 16) for b in re.findall(r"0x([0-9A-Fa-f]{2})\b", re.sub(r"/\*.*?\*/", "", body))]
+	if len(data) != 2048:
+		raise ValueError("%s: %d bytes of font" % (FONT_C, len(data)))
+	return [data[i:i + CHAR_DOTS] for i in range(0, len(data), CHAR_DOTS)]
+
+
+def screen_rows(text):
+	"""The text as crash_screen.c lays it out: wrapped at the last column, and the last row said to be cut."""
+	rows = []
+	for line in text.rstrip("\n").split("\n"):
+		rows += [line[i:i + COLUMNS] for i in range(0, len(line), COLUMNS)] or [""]
+	if len(rows) > ROWS:
+		rows = rows[:ROWS - 1] + [MORE]
+	return [r.rstrip() for r in rows]
+
+
+def picture_problem(shown, text, glyphs):
+	"""Why the frame isn't the text drawn with the font over the back screen, or None."""
+	if (shown.width, shown.height) != (COLUMNS * CHAR_DOTS, ROWS * CHAR_DOTS):
+		return "the frame is %dx%d" % (shown.width, shown.height)
+	rows = screen_rows(text)
+	rows += [""] * (ROWS - len(rows))
+	colours = {True: set(), False: set()}
+	for y in range(shown.height):
+		row = rows[y // CHAR_DOTS].ljust(COLUMNS, "\0")
+		for x in range(shown.width):
+			glyph = glyphs[ord(row[x // CHAR_DOTS])] if row[x // CHAR_DOTS] != "\0" else [0] * CHAR_DOTS
+			ink = bool((glyph[y % CHAR_DOTS] >> (x % CHAR_DOTS)) & 1)
+			at = (y * shown.width + x) * 4
+			colours[ink].add(tuple(shown.rgba[at:at + 3]))
+			if len(colours[ink]) > 1:
+				return "dot %d,%d is %s, and it is %s" % (x, y, tuple(shown.rgba[at:at + 3]), "ink" if ink else "back")
+	back = next(iter(colours[False]))
+	if tuple(c >> 3 for c in back) != BACK:
+		return "the back screen is %s" % (back,)
+	if colours[True] and colours[True] == colours[False]:
+		return "the text is the back screen's colour"
+	return None
+
+
+class Report:
+	"""A crash's text, taken apart."""
+
+	def __init__(self, text, title_lines=1):
+		lines = text.rstrip("\n").split("\n")
+		self.title = "\n".join(lines[:title_lines])
+		self.cpu = None
+		self.registers = {}
+		self.frames = []
+		rest = lines[title_lines:]
+		m = re.fullmatch(r"On the (master|slave) SH-2:", rest[0]) if rest else None
+		if not m:
+			return
+		self.cpu = m.group(1)
+		for line in rest[1:1 + REGISTER_ROWS]:
+			for (name, value) in REGISTER_RE.findall(line):
+				self.registers[name] = int(value, 16)
+		self.frames = rest[1 + REGISTER_ROWS:]
+
+
+def addr2line(tools, elf, address):
+	r = subprocess.run([str(tools) + "addr2line", "-e", str(elf), "%x" % address], capture_output=True, text=True)
+	path, _, line = r.stdout.strip().split(" (")[0].rpartition(":")
+	return path.replace("\\", "/").rpartition("/")[2], int(line) if line.isdigit() else 0
+
+
+def nm(tools, elf):
+	r = subprocess.run([str(tools) + "nm", str(elf)], capture_output=True, text=True)
+	return {p[2]: int(p[0], 16) for p in (line.split() for line in r.stdout.splitlines()) if len(p) == 3}
+
+
+def frames_problem(report, expected, tools, elf):
+	"""Why the frames aren't the expected ones, or None."""
+	got = list(report.frames)
+	if expected.end:
+		if not got or got[-1] != expected.end:
+			return "the list ends with %r, not %r" % (got[-1] if got else None, expected.end)
+		got = got[:-1]
+	if len(got) != len(expected.frames):
+		return "%d frames, not %d: %s" % (len(got), len(expected.frames), got)
+	for line, want in zip(got, expected.frames):
+		prefix = ""
+		if len(want) == 4:
+			prefix, want = want[0] + " ", want[1:]
+		function, file, number = want
+		where = "%s:%d" % (file, number) if file else ("?" if function != "?" else None)
+		m = FRAME_RE.match(line)
+		if not m or (m.group(1), m.group(3), m.group(4)) != (prefix, function, where):
+			return "%r isn't %r" % (line, "%sXXXXXXXX %s%s" % (prefix, function, " " + where if where else ""))
+		if file and addr2line(tools, elf, int(m.group(2), 16)) != (file, number):
+			return "addr2line says %s for %r" % (addr2line(tools, elf, int(m.group(2), 16)), line)
+	return None
+
+
+def registers_problem(report, shown, cpu):
+	"""Why the registers can't be the crash's, or None: what the emulator printed as it took the error, less the
+	ones the instruction that still runs may change (R0 to R7), and each one there once."""
+	if sorted(report.registers) != sorted(REGISTERS):
+		return "the registers shown are %s" % sorted(report.registers)
+	m = re.search(r"\[sh2 %s\] warn.*?(?=\[sh2 |\Z)" % cpu, shown.warnings, re.S)
+	if m:
+		printed = {n.lower(): int(v, 16) for (n, v) in re.findall(r"\b(R\d+|PR|VBR)=0x([0-9A-F]{8})", m.group(0))}
+		for name in ["r%d" % n for n in range(8, 15)] + ["pr", "vbr"]:
+			if printed[name] != report.registers[name]:
+				return "%s is %08X, and the emulator had %08X" % (name, report.registers[name], printed[name])
+		if printed["r15"] != report.registers["sp"]:
+			return "sp is %08X, and the emulator had %08X" % (report.registers["sp"], printed["r15"])
+	return None
+
+
+def screen_problem(shown, text, glyphs):
+	rows = screen_rows(text)
+	got = [r for r in shown.rows]
+	while got and not got[-1]:
+		got.pop()
+	if got != rows:
+		at = next((i for i, (a, b) in enumerate(zip(got, rows)) if a != b), min(len(got), len(rows)))
+		return "row %d of the screen is %r, not %r" % (at, got[at] if at < len(got) else None,
+			rows[at] if at < len(rows) else None)
+	return picture_problem(shown, text, glyphs)
+
+
+def check_text(name, shown, glyphs, cpu, start=""):
+	"""The text is the same on the master's SCI, on the screen, and, for the slave's crash, on the slave's SCI. The
+	text, or None. With a start, the text is from there: what was sent before it was cut by another failure."""
+	text = shown.sci["master"]
+	text = text[max(text.find(start), 0):]
+	ok = check(bool(text), name + ": the master sent the crash's text", "nothing was sent; the screen starts %r"
+		% shown.rows[0])
+	if not ok:
+		return None
+	if cpu == "slave":
+		check(shown.sci["slave"] == text, name + ": the slave sent the same text", "%r" % shown.sci["slave"][:120])
+	problem = screen_problem(shown, text, glyphs)
+	check(problem is None, name + ": the screen shows the same text", problem)
+	check(not chipcheck.check_dbgio_reads(shown.regs), name + ": the VDP2 reads NBG3 and nothing else")
+	return text
+
+
+def check_crash(name, shown, expected, glyphs, tools):
+	text = check_text(name, shown, glyphs, expected.cpu)
+	if text is None:
+		return None
+	report = Report(text)
+	check((report.title, report.cpu) == (expected.title, expected.cpu), name + ": what failed and on which SH-2",
+		"%r on the %s, not %r on the %s" % (report.title, report.cpu, expected.title, expected.cpu))
+	problem = registers_problem(report, shown, expected.cpu)
+	check(problem is None, name + ": the registers", problem)
+	problem = frames_problem(report, expected, tools, shown.elf)
+	check(problem is None, name + ": the function and line of the failure and of each caller", problem)
+	return report
+
+
+# ============================================================================
+#   THE OTHER DISCS
+# ============================================================================
+def check_place(name, shown, glyphs, tools):
+	"""An address error's access: its frames' addresses are the labels'."""
+	label = "crash_place_" + name
+	text = check_text(label, shown, glyphs, "master")
+	if text is None:
+		return
+	symbols = nm(tools, shown.elf)
+	main = mark_main()
+	calls = ["_place_run_call"]
+	if name in ("ret", "ret_slot", "ret_tail"):
+		calls = ["_place_do_call"] + calls
+	want = [("near " if name == "two" else "", symbols["_place_near" if name == "two" else "_place_access"])]
+	want += [("", symbols[c]) for c in calls]
+	report = Report(text)
+	got = [(m.group(1), int(m.group(2), 16)) for m in (FRAME_RE.match(line) for line in report.frames) if m]
+	check(got[:-1] == want, label + ": the access, or near it when it can't be told, and its callers",
+		"%s, not %s" % ([(p, "%08X" % a) for (p, a) in got[:-1]], [(p, "%08X" % a) for (p, a) in want]))
+	check(bool(report.frames) and report.frames[-1].endswith(" main main.c:%d" % main), label + ": up to main",
+		"%r" % report.frames[-1:])
+
+
+def mark_main():
+	lines = (PROJECT / "main.c").read_text(encoding="utf-8").splitlines()
+	return next(i for i, line in enumerate(lines, 1) if line.endswith("// PLACE: main's"))
+
+
+def check_registers(shown, glyphs):
+	"""nounwind.sx's values."""
+	text = check_text("crash_registers", shown, glyphs, "master")
+	if text is None:
+		return
+	report = Report(text)
+	want = {"r%d" % n: n * 0x01010101 for n in range(15)}
+	want.update({"mch": 0x21212121, "mcl": 0x22222222, "gbr": 0x23232323, "pr": 0x24242424, "sr": 0x00000001,
+		"vbr": 0x06000000})
+	wrong = ["%s is %08X, not %08X" % (n, report.registers.get(n, 0), v) for n, v in want.items()
+		if report.registers.get(n) != v]
+	check(not wrong, "crash_registers: every register has its own value", "; ".join(wrong))
+	fault = FRAME_RE.match(report.frames[0]) if report.frames else None
+	check(fault is not None and int(fault.group(2), 16) == report.registers["pc"] and fault.group(3) == "registers_set",
+		"crash_registers: the frame is at pc", "%r" % report.frames[:1])
+
+
+def running_problem(shown, more=()):
+	"""Why the screen isn't a program that goes on, or None."""
+	rows = [r for r in shown.rows if r]
+	return None if rows == [RUNNING] + list(more) else "the screen has %r" % rows[:3]
+
+
+def check_slow(name, shown):
+	"""The control of every check above: a job that takes five seconds isn't a failure."""
+	check(shown.sci["master"] == "the job ended with %d\n" % SLOW_VALUE and not shown.sci["slave"],
+		"control: %s ends, with its value and no crash" % name, "%r and %r" % (shown.sci["master"][:80], shown.sci["slave"][:80]))
+	problem = running_problem(shown, [ENDED])
+	check(problem is None, "control: %s's screen goes on" % name, problem)
+
+
+def check_unnamed(name, shown, glyphs, reason, tools):
+	"""A program whose symbols can't be used: it shows its crash, says why it has no names, and fails the check of
+	the names for that alone."""
+	text = check_text(name, shown, glyphs, "master")
+	if text is None:
+		return
+	report = Report(text)
+	expected = expected_of("crash_address")
+	check((report.title, report.cpu) == (expected.title, "master"), name + ": what failed and on which SH-2",
+		"%r, %s" % (report.title, report.cpu))
+	check(len(report.frames) == 2 and re.fullmatch(r"[0-9A-F]{8} \?", report.frames[0]) is not None
+		and report.frames[1] == "? (%s)" % reason, "control: %s says why it has no names" % name, "%r" % report.frames)
+	problem = frames_problem(report, expected, tools, shown.elf)
+	check(problem is not None and problem.startswith("2 frames, not 4"),
+		"control: %s fails the check of the functions and lines for its frames" % name, "%s" % problem)
+
+
+def check_nested(shown, glyphs):
+	"""An assert whose text takes an address error: the second failure is said, and the first one's registers and
+	frames are there, with no names."""
+	text = check_text("crash_nested", shown, glyphs, "master", start="This crash's text")
+	if text is None:
+		return
+	report = Report(text)
+	check(re.fullmatch(r"This crash's text failed too: CPU address error, pc [0-9A-F]{8}", report.title) is not None
+		and report.cpu == "master" and sorted(report.registers) == sorted(REGISTERS),
+		"crash_nested: the failure of the text, and the first one's CPU and registers", "%r" % report.title)
+	check(report.registers.get("r4") == 0xFFFFFF00 and report.registers.get("r5") == 1,
+		"crash_nested: the registers are the assert's", "r4 %08X" % report.registers.get("r4", 0))
+	check(len(report.frames) == 3 and all(re.fullmatch(r"[0-9A-F]{8} \?", f) for f in report.frames),
+		"crash_nested: its three frames, with no names", "%r" % report.frames)
+
+
+def check_both(shown, glyphs):
+	"""Both CPUs fail: the master's crash, whole, and the slave's title and frames after it."""
+	text = check_text("crash_slave_both", shown, glyphs, "master")
+	if text is None:
+		return
+	tail = "The slave SH-2 failed too:"
+	lines = text.rstrip("\n").split("\n")
+	at = lines.index(tail) if tail in lines else len(lines)
+	report = Report("\n".join(lines[:at]))
+	want = frame_texts([mark_line("slave.c", "MASTER", 0), master_call("SLAVE_CASE == CASE_BOTH")])
+	got = [line.partition(" ")[2] for line in report.frames]
+	check((report.title, report.cpu) == (ILLEGAL, "master") and got == want, "crash_slave_both: the master's crash",
+		"%r, %s, %r, not %r" % (report.title, report.cpu, got, want))
+	want = [ADDRESS] + frame_texts(marks("slave.c", ["ADDRESS"]))
+	got = lines[at + 1:at + 2] + [line.partition(" ")[2] for line in lines[at + 2:]]
+	check(got == want, "crash_slave_both: and the slave's after it", "%r, not %r" % (got, want))
+	check(shown.sci["slave"].startswith(ADDRESS + "\nOn the slave SH-2:\n"), "crash_slave_both: the slave sent its own",
+		"%r" % shown.sci["slave"][:80])
+
+
+def check_master(name, shown, glyphs):
+	"""The master fails with the slave busy, or asking for an NMI late: its crash, and nothing of the slave's. A
+	late NMI that got to the BIOS's handler would have started the console again."""
+	text = check_text(name, shown, glyphs, "master")
+	if text is None:
+		return
+	report = Report(text)
+	case = "CASE_LATE" if name == "crash_slave_late" else "CASE_MASTER"
+	want = frame_texts([mark_line("slave.c", "MASTER", 0), master_call("SLAVE_CASE == " + case)])
+	got = [line.partition(" ")[2] for line in report.frames]
+	check((report.title, report.cpu) == (ILLEGAL, "master") and got == want and not shown.sci["slave"],
+		name + ": the master's crash alone", "%r, %s, %r" % (report.title, report.cpu, got))
+
+
+def master_call(case):
+	"""slave.c's call of master_fails under that case."""
+	lines = (PROJECT / "slave.c").read_text(encoding="utf-8").splitlines()
+	start = next(i for i in range(lines.index("main(void)"), len(lines)) if re.fullmatch("#(el)?if " + case, lines[i]))
+	return ("main", "slave.c", next(i for i in range(start, len(lines)) if "master_fails(_zero)" in lines[i]) + 1)
+
+
+def check_stack(shown, glyphs):
+	"""A stack overflow in a job: its bounds, and more frames than the report holds, on the SCI and cut on the
+	screen."""
+	text = check_text("crash_slave_stack", shown, glyphs, "slave")
+	if text is None:
+		return
+	report = Report(text, title_lines=2)
+	check(re.fullmatch(r"Exception occurred: Stack overflow \(slave\)\n"
+		r"stack 0x06000E00-0x06001E00, sp = 0x[0-9A-F]{8}, pc = 0x[0-9A-F]{8}", report.title) is not None
+		and report.cpu == "slave", "crash_slave_stack: what failed, the stack's bounds and the slave", "%r" % report.title)
+	source = (PROJECT / "slave.c").read_text(encoding="utf-8").splitlines()
+	call = next(i for i, line in enumerate(source, 1) if "value += slave_fails(value + 1)" in line)
+	frames = [line.partition(" ")[2] for line in report.frames]
+	check(len(frames) == CRASH_FRAMES + 1 and report.frames[0].startswith("near ") and report.frames[-1] == "..."
+		and frames[1:-1] == ["slave_fails slave.c:%d" % call] * (CRASH_FRAMES - 1),
+		"crash_slave_stack: the frames the report holds, and that there were more", "%r" % report.frames[:3])
+	check(shown.rows[ROWS - 1] == MORE, "crash_slave_stack: the screen says it is cut", "%r" % shown.rows[ROWS - 1])
+
+
+def check_quiet(name, shown, more, why):
+	"""A control with no crash to show: the program's screen stays."""
+	problem = running_problem(shown, more)
+	check(problem is None and not shown.sci["master"], "control: %s: %s" % (name, why),
+		"%s, %r" % (problem, shown.sci["master"][:80]))
+
+
+# ============================================================================
+#   THE RUN
+# ============================================================================
+def has_symbols(sdk):
+	"""Whether that sdk knows CRASH_SYMBOLS: one from before #25 doesn't."""
+	return "CRASH_SYMBOLS" in (sdk / "cmake" / "saturn.cmake").read_text(encoding="utf-8")
+
+
+def build_project(reference, base, jobs, config, sdk):
+	"""A build of the project with the reference's toolchain and settings. Its folder and the toolchain's prefix,
+	or None."""
+	cache = reference / "CMakeCache.txt"
+	if not cache.is_file():
+		print("not found: %s" % cache)
+		return None
+	entries = read_cache(cache)
+	for name in ("CMAKE_TOOLCHAIN_FILE", "CMAKE_GENERATOR", "CMAKE_OBJCOPY"):
+		if not entries.get(name):
+			print("FAIL: %s not in CMakeCache.txt" % name)
+			return None
+	cmake = os.environ.get("CMAKE") or entries.get("CMAKE_COMMAND") or "cmake"
+	build = base / config.lower()
+	configure = [cmake, "-S", str(PROJECT), "-B", str(build), "-G", entries["CMAKE_GENERATOR"],
+		"--toolchain", str(sdk / "cmake" / "sh2eb-elf.cmake"), "-DCMAKE_BUILD_TYPE=" + config,
+		"-DSATURN_SDK=" + sdk.as_posix(), "-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF",
+		"-DCRASH_OLD_SDK=" + ("OFF" if has_symbols(sdk) else "ON")]
+	for name in ("CMAKE_MAKE_PROGRAM", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
+		if entries.get(name):
+			configure.append("-D%s=%s" % (name, entries[name]))
+	for cmd in (configure, [cmake, "--build", str(build)] + (["-j", str(jobs)] if jobs else [])):
+		r = subprocess.run(cmd, capture_output=True, text=True)
+		if r.returncode:
+			print(buildlog.command_failure(cmd, r))
+			return None
+	print("built %s" % build.name)
+	objcopy = Path(entries["CMAKE_OBJCOPY"])
+	return build, objcopy.parent / objcopy.name.split("objcopy")[0]
+
+
+def run_release(run, build, tools, base, only, old):
+	glyphs = font()
+	wanted = lambda name: (not only or name in only) and not (old and name in NEW_ONLY)
+	show = lambda name, frames=FRAMES: Shown(run, build, name, base, frames)
+
+	for name in PLAIN + JOBS:
+		if wanted(name):
+			expected = expected_of(name)
+			shown = show(name)
+			report = check_crash(name, shown, expected, glyphs, tools)
+			if name == "crash_address" and report:
+				off = Expected(expected.title, expected.cpu, [(f, s, n + 1) for (f, s, n) in expected.frames])
+				problem = frames_problem(report, off, tools, shown.elf)
+				check(problem is not None and "isn't" in problem, "control: the expectation a line off fails for its line",
+					"%s" % problem)
+				problem = picture_problem(shown, shown.sci["master"].replace("main", "niam"), glyphs)
+				check(problem is not None and problem.startswith("dot "), "control: another text fails for its dots",
+					"%s" % problem)
+	for name in PLACES:
+		if wanted("crash_place_" + name):
+			check_place(name, show("crash_place_" + name), glyphs, tools)
+	for name in SLOW:
+		if wanted(name):
+			check_slow(name, show(name, FRAMES_LONG))
+	others = {
+		"crash_registers": lambda s: check_registers(s, glyphs),
+		"crash_nosymbols": lambda s: check_unnamed("crash_nosymbols", s, glyphs, "this program has no symbols", tools),
+		"crash_default": lambda s: check_unnamed("crash_default", s, glyphs, "this program has no symbols", tools),
+		"crash_overwrite": lambda s: check_unnamed("crash_overwrite", s, glyphs, "the symbols were overwritten", tools),
+		"crash_nested": lambda s: check_nested(s, glyphs),
+		"crash_slave_both": lambda s: check_both(s, glyphs),
+		"crash_slave_master": lambda s: check_master("crash_slave_master", s, glyphs),
+		"crash_slave_clock_master": lambda s: check_master("crash_slave_clock_master", s, glyphs),
+		"crash_slave_late": lambda s: check_master("crash_slave_late", s, glyphs),
+		"crash_slave_stack": lambda s: check_stack(s, glyphs),
+		"crash_slave_own_nmi_out": lambda s: check_quiet("crash_slave_own_nmi_out", s, [],
+			"with its own NMI handler and no job to wait for, the slave's failure isn't shown"),
+		"crash_slave_nmi": lambda s: check_quiet("crash_slave_nmi", s, ["NMIs the first handler took: 2"],
+			"the NMIs that aren't a crash's go to the handler the vector had"),
+	}
+	assert sorted(others) == sorted(OTHERS)
+	for name, judge in others.items():
+		if wanted(name):
+			judge(show(name, FRAMES_LONG if name in ("crash_slave_stack", "crash_slave_both") else FRAMES))
+
+
+def main():
+	parser = argparse.ArgumentParser(description="The crash screen's test (#25, #368) on the native emulator.")
+	parser.add_argument("reference", help="the reference build of the sdk (its CMakeCache.txt)")
+	parser.add_argument("--keep", metavar="FOLDER", help="build and run in this folder and keep it")
+	parser.add_argument("--jobs", type=int, metavar="N", help="cmake --build's -j")
+	parser.add_argument("--only", nargs="+", metavar="NAME", help="the Release discs to run; none of the Debug's")
+	parser.add_argument("--sdk", metavar="SDK", help="another tree's sdk to build the discs with, and no Debug build")
+	framecheck.add_emulator_args(parser)
+	args = parser.parse_args()
+
+	try:
+		run = framecheck.resolve_run(args)
+	except ValueError as e:
+		print("crash.py: %s" % e)
+		return 2
+	print("emulator: %s" % run)
+	if run.kind != "native":
+		print("crash.py: the exceptions and --sci-out are the native emulator's (#72, #149)", file=sys.stderr)
+		return 2
+
+	base = Path(args.keep).resolve() if args.keep else Path(tempfile.mkdtemp(prefix="janus-crash-"))
+	base.mkdir(parents=True, exist_ok=True)
+	try:
+		reference = Path(args.reference).resolve()
+		sdk = Path(args.sdk).resolve() if args.sdk else HERE.parent
+		built = build_project(reference, base, args.jobs, "Release", sdk)
+		if built is None:
+			return 1
+		run_release(run, built[0], built[1], base, args.only, not has_symbols(sdk))
+		if not args.only and not args.sdk:
+			# Debug has the symbols without being asked, and its own code (-Og). Not crash_null's: GCC looks for a
+			# NULL dereference at -O2, and at -Og the program reads the BIOS's ROM and goes on.
+			built = build_project(reference, base, args.jobs, "Debug", sdk)
+			if built is None:
+				return 1
+			glyphs = font()
+			for name in ("crash_default", "crash_undefined", "crash_assert", "crash_job_address_all"):
+				shown = Shown(run, built[0], name, base, FRAMES)
+				check_crash(name, shown, expected_of(name), glyphs, built[1])
+	except (RuntimeError, ValueError, OSError, KeyError) as e:
+		print("FAIL: %s: %s" % (type(e).__name__, e))
+		return 1
+	finally:
+		if not args.keep:
+			shutil.rmtree(base, ignore_errors=True)
+
+	if failures:
+		print("crash: %d checks failed: %s" % (len(failures), "; ".join(failures)))
+		return 1
+	print("crash: every check passed, and every control failed its own")
+	return 0
+
+
+if __name__ == "__main__":
+	sys.exit(main())

@@ -1450,7 +1450,7 @@ two speedups there are what #49 asks for.
 
 Janus's C library is picolibc's (#48): `<stdio.h>`, `<string.h>`, `<stdlib.h>`, `<math.h>` and the rest are
 the standard ones, and libjanus adds what picolibc leaves to the system: the malloc family over TLSF, `_exit`,
-`__assert_func` (a failed assert's message through the SCI and on the screen) and `stdin`, `stdout` and `stderr` (below).
+`abort` and `__assert_func` (a failure's screen, "When a program fails" below) and `stdin`, `stdout` and `stderr` (below).
 `memalign` is in `<malloc.h>` and `aligned_alloc` in `<stdlib.h>` (below). picolibc keeps `errno` and the rest of its state
 thread-local, through GBR, and each CPU has a block of its own, filled from the program's `.tdata` and `.tbss`
 before anything else runs on it (`janus.x`, `__sys_init`, `_slave_init`). The check,
@@ -1774,8 +1774,8 @@ Exception occurred: Stack overflow (master)
 stack 0x06001E00-0x06004000, sp = 0x06001EEC, pc = 0x06005D7A
 ```
 
-and, on the master, shows the exception screen and stops. The slave's overflow says `(slave)` and stops the slave
-alone. Before, the master's stack ran into the slave's and then into the BIOS's vectors at `0x06000000` without a
+and the rest of the crash's text, shows it on the screen and stops the program ("When a program fails" below). The
+slave's overflow says `(slave)`. Before, the master's stack ran into the slave's and then into the BIOS's vectors at `0x06000000` without a
 word (cJSON's `misc_tests` did, #48). What the guard can't catch is in `<cpu/ubc.h>`: a user break waits while
 interrupts are masked at level 15, and a function with a frame bigger than the guard that writes none of it near
 its top steps over it. Channel B is the program's.
@@ -1807,6 +1807,93 @@ emulator without the user break controller the three discs that expect the guard
 python3 sdk/tests/stack.py build/sdk
 python3 sdk/tests/stack.py build/sdk --control limit
 ```
+
+### When a program fails
+
+An exception, a failed assert or `abort()`, on either SH-2, stops the program on a screen that says what failed, on
+which SH-2, its registers, and the function and source line of the failure and of each caller (#25, #368):
+
+```
+Exception occurred: CPU address error
+On the slave SH-2:
+r0  E0F0DF03 r1  06012F90 r2  46013DC0
+...
+sp  06001DC4 pr  06004ED4 pc  06004EB8
+sr  000000E1 gbr 0601E068 vbr 06000400
+mch 00000000 mcl 00000000
+06004EB4 job_level_three job.c:50
+06004ED0 job_level_two job.c:61
+06004EF0 job_run job.c:69
+060069EA _slave_entry cpu_job.c:478
+```
+
+The same text goes out first through the SCI of the CPU that failed, after the log's lines that were still waiting,
+and through the master's when the slave is the one that failed. The screen comes after it, about a second later, or
+two with the log's FIFO full. Text that doesn't fit on the screen is on the SCI, and the last row says so.
+
+- **The symbols.** The functions and lines are in the program's own binary: `saturn_add_disc(... CRASH_SYMBOLS ON)`
+  (and `saturn_add_program`) runs `satsym embed` on it, which puts the table after the program. They are on by
+  default in a Debug build and off in Release. The program loads them with the rest and its heap starts after them, so
+  they cost high work RAM: 34,512 bytes for hello's 43,640 of code. Without them the screen has the registers and
+  the address of the failure, which `satsym lookup` or `addr2line` turns into a line on the PC. A program that writes
+  over them shows `the symbols were overwritten` and no names. A program built with make, or with `SPECS` or a
+  `LINKER_SCRIPT` of its own, can run `satsym embed <program>.elf <program>.bin` before it makes its disc, if it is
+  linked with libjanus.
+- **What isn't known is a `?`.** In a function's place, the address is in none of the program's. In a line's, the
+  function has none (assembly without debug information). As the last line, the last frame's caller isn't known:
+  its function has no unwind data, as picolibc's `memcpy`, or it is an interrupt handler, which nothing called. Then
+  `pr?` says where PR points: for a function that calls no other, that is its caller. `...` means there were more
+  than 24.
+- **`near`.** A CPU address error is taken one instruction after the access, or two when the access is in a delay
+  slot, and by then PC may be in another function (measured on the console, #161). The screen finds the access from
+  PC, the code and the registers, and shows its line. When more than one access could be it, or none, the first line
+  is `near` PC. So are a stack overflow's, a DMAC's address error's and a slot illegal instruction's, whose PC only
+  says where the CPU was going.
+- **A NULL pointer doesn't fault**: address 0 is the BIOS's ROM. When GCC sees the dereference, which it looks for in
+  a Release build (-O2) and not in a Debug one (-Og), it calls `abort()`, and the first line is the dereference's.
+  The others read the ROM, or their write is dropped, and go on.
+- **Names are the linker's.** A function that GCC inlined shows as the one it is in, with its own file and line, and a
+  C++ name is as the linker has it (`sh2eb-elf-c++filt` reads it).
+- **A failure on the slave stops the master too**, with an NMI that the slave asks the SMPC for (NMIREQ, which either
+  SH-2 may issue, ST-169-R1, table 2.5, p. 20). It reaches a master that waits for a job, that is in a loop of its own
+  or that has its interrupts masked. Nothing times a job, so one that takes long is never taken for a failed one.
+  When both CPUs fail, the screen has the master's crash and then the slave's. `exit()` is not a failure, on either
+  CPU.
+- **A program with an NMI handler of its own** (`cpu_intc_ihr_set(CPU_INTC_INTERRUPT_NMI, ...)`) takes Janus's out of
+  the vector. The job system still shows the slave's failure (`cpu_jobs_wait`, `cpu_jobs_job_wait` and
+  `cpu_jobs_done` look for it), but outside a job only the slave's SCI says it. The NMIs that aren't a crash's, the
+  reset button's and a clock change's, go to the handler the vector had before Janus's.
+- **The screen needs little of the program**: no heap, no dbgio, and none of the program's VDP2 registers. It shows
+  over a fade to black, over windows and in any colour RAM mode.
+
+What it costs a program that never fails: 8,036 bytes of hello's binary (94,616 to 102,652, Release, no symbols),
+and nothing at run time but setting the vectors at the start.
+
+`crash.py` builds and runs `tests/crash`. It works out what must be shown from the discs' sources, compares the text
+it reads out of VDP2 and the picture, dot by dot, and checks the addresses with `addr2line` and `nm`, and the
+registers with the emulator's. Its controls are in its header. `--sdk` with the sdk of a tree from before #25 must
+fail. It takes some ten minutes.
+
+```
+python3 sdk/tests/crash.py build/sdk
+python3 tools/tests/satsym_test.py build/tools/satsym ~/.local/x-tools/sh2eb-elf/bin/sh2eb-elf-
+```
+
+On a console, the photos of these discs are what #25 and #368 wait for. `crash.py build/sdk --keep <folder>` leaves
+them in `<folder>/release`:
+
+| Disc | What the photo must show |
+|---|---|
+| `crash_address` | `CPU address error`, `On the master SH-2:`, and `level_three`, `level_two`, `level_one` and `main`, each with the line of `main.c` that its `frame` comment marks |
+| `crash_undefined` | `Illegal instruction`, with `undefined_three`, `undefined_two`, `undefined_one` and `main` |
+| `crash_null` | `abort() called`, with `null_read`, `null_caller` and `main` |
+| `crash_registers` | r0 to r14 with their own number in each byte, `mch` 21212121, `mcl` 22222222, `gbr` 23232323, `pr` 24242424, `sr` 00000001 |
+| `crash_job_address_all`, `crash_job_assert_job` | the slave's failure: `On the slave SH-2:`, with `job_level_three`, `job_level_two`, `job_run` and `_slave_entry` |
+| `crash_slave_masked` | the same with no job and the master's interrupts masked: `slave_fails` and `slave_entry`. If it stays on `the program runs`, the slave's NMIREQ doesn't reach the master there |
+| `crash_slave_clock` | the same from 352 dots, on a picture of 320 |
+| `crash_broken` | `crash_address`'s text over a screen faded to black, in windows and with #348's cycle patterns |
+| `crash_place_*` | the first line's address is `_place_access`'s in that disc's map. `crash_place_two` says `near` |
+| `crash_job_slow_all` | the control: `the program runs`, and five seconds later `the job ended` |
 
 ### clangd
 

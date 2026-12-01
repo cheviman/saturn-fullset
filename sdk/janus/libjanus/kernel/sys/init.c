@@ -70,7 +70,13 @@ __sys_init(void)
 
     cpu_cache_purge();
 
-    const int ret = main();
+    /* Through a pointer GCC can't see through: LTO put main's code in here, and a crash's frames had no main,
+     * only __sys_init with main's lines (#25) */
+    int (*main_entry)(void) = main;
+
+    __asm__ ("" : "+r" (main_entry));
+
+    const int ret = main_entry();
 
     cpu_intc_mask_set(15);
 

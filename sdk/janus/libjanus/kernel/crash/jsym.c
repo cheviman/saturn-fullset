@@ -1,9 +1,9 @@
 /**
  *    Name:         jsym.c
  *    Description:  Reads the crash screen's symbol table (jsym.h), on the Saturn and in satsym.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      18-11-2026
- *    Modified:     18-11-2026
+ *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -30,6 +30,17 @@ static uint16_t be16(const uint8_t *p) {
 
 static uint32_t be32(const uint8_t *p) {
 	return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | (uint32_t)p[3];
+}
+
+#define FNV_OFFSET	0x811C9DC5u
+#define FNV_PRIME	0x01000193u
+
+uint32_t jsym_sum(const void *table, uint32_t size) {
+	const uint8_t *p = (const uint8_t *)table;
+	uint32_t sum = FNV_OFFSET;
+	for (uint32_t i = 0u; i < size; i++)
+		sum = (sum ^ p[i]) * FNV_PRIME;
+	return sum;
 }
 
 // ULEB128 into uint32_t: more than 5 bytes, or past end, sets bad (never read past end).
@@ -230,6 +241,7 @@ bool jsym_where(const jsym_t *sym, uint32_t address, jsym_where_t *out) {
 		return false;
 	out->function = name;
 	out->function_start = start;
+	out->function_size = be32(f + 4);
 	out->file = NULL;
 	out->line = 0;
 	uint32_t line_off = be32(f + 12);

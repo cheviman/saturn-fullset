@@ -2,9 +2,9 @@
  *    Name:         cpu_job.c
  *    Description:  The job system (#49): see cpu/job.h. The master's table of posted jobs, the slave's queue, the
  *                  DSP's one job, and the hand-off between them.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      29-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -21,6 +21,10 @@
 #include <cpu/registers.h>
 
 #include <scu/dsp.h>
+
+// kernel/crash/crash.c's (crash-internal.h says what it does). Declared here, and not included, because the stale
+// controls build a copy of this file with the installed headers alone (tests/jobs, tests/mic3d).
+extern void __crash_slave_check(void);
 
 // The jobs the slave holds at once: the one it runs and one more, so it goes from one to the next without waiting
 // for the master, which hands out only between its own jobs. More would leave the slave with work the master, idle
@@ -243,14 +247,21 @@ _master_run(uint32_t number)
 // FRT input capture flag, on the master's own chip: watching it puts nothing on the bus the slave works through.
 // The flag is cleared here, before the caller reads what the slave has done: a notification that lands between
 // the two is then read as done work, not lost.
+//
+// A slave that fails stops this CPU with an NMI (#368, kernel/crash/crash.c), and no time is measured here: a job
+// takes as long as it takes. If the program has its own NMI handler, the slave's crash comes as a notification
+// too, which is checked when it is seen, and before the wait, as its flag may have been cleared already.
 static void
 _idle(void)
 {
 	volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
 
+	__crash_slave_check();
+
 	for (;;) {
 		if ((cpu_ioregs->ftcsr & FTCSR_ICF) != 0) {
 			cpu_ioregs->ftcsr &= ~FTCSR_ICF;
+			__crash_slave_check();
 			return;
 		}
 		//? The DSP's end is polled at its control port, a read on the bus the slave works through, every
@@ -344,7 +355,14 @@ cpu_jobs_done(cpu_job_id_t id)
 {
 	_dispatch();
 
-	return !_job_live(id);
+	if (!_job_live(id)) {
+		return true;
+	}
+
+	// A program that asks over and over waits here, as _idle does (#368).
+	__crash_slave_check();
+
+	return false;
 }
 
 void

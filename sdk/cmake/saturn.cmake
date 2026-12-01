@@ -32,6 +32,7 @@
 #   	[SPECS <files>...]                # in place of janus.specs and janus-main.specs (#90)
 #   	[LINKER_SCRIPT <file>]            # the program's own linker script (#90)
 #   	[LOG_LEVEL error|warn|info|debug|trace]   # the log lines kept (#26); default: debug in Debug, else warn
+#   	[CRASH_SYMBOLS ON|OFF]            # a crash shows functions and lines (#25); default: ON in Debug, else OFF
 #   	[IP_TITLE <text>]                 # default: <name>
 #   	[IP_PRODUCT_ID <id>]              # 1-10 printable ASCII characters; default: JANUS (#167)
 #   	[IP_AREAS JTUBKAEL]               # the region: the area symbols, each once; the codes follow (#39)
@@ -61,7 +62,7 @@
 #   	SOURCES <files>...                # required
 #   	[BUILTIN_ASSETS <file> <symbol>...] [LIBRARIES <names>...]
 #   	[SPECS <files>...] [LINKER_SCRIPT <file>]
-#   	[LOG_LEVEL error|warn|info|debug|trace])
+#   	[LOG_LEVEL error|warn|info|debug|trace] [CRASH_SYMBOLS ON|OFF])
 #
 # The program alone, as build.post.bin.mk builds it: writes <name>.elf, <name>.map and <name>.bin in the
 # current binary folder, and makes the target <name>_bin that builds them; no IP.BIN and no disc. The stacks'
@@ -88,6 +89,11 @@
 # LOG_LEVEL is the threshold of the program's own log lines (<sys/log.h>, #26): the ones below it, more detailed, are
 # not in the program at all. `debug` when the build is Debug and `warn` when it isn't, unless it is given, whatever
 # specs the program has. libjanus's lines have their own (LIBJANUS_LOG_LEVEL, libjanus.cmake).
+#
+# CRASH_SYMBOLS puts the program's functions and source lines after it in its binary (satsym embed, #25), so that the
+# crash screen names them. They are in high work RAM while the program runs, and the heap starts after them: some
+# 80 bytes for each 100 of code. ON by default when the build is Debug, but not for a program with SPECS or a
+# LINKER_SCRIPT of its own, which may not be linked with libjanus. In Release a game that has the memory asks for it.
 #
 #   saturn_add_asset(<name> <source>      # a program saturn_add_disc or saturn_add_program made, and the asset's file
 #   	FORMAT rgb555|pal4|pal8|tile4|tile8|sprite4|sprite8|sprite16|mesh|pcm|font|strings|song|qoa
@@ -304,7 +310,7 @@ endfunction()
 # (build.pre.mk and build.post.bin.mk). <caller> names the public function in the errors; the rest are its
 # arguments.
 function(_saturn_program caller name)
-	cmake_parse_arguments(PARSE_ARGV 2 arg "" "LINKER_SCRIPT;LOG_LEVEL" "SOURCES;LIBRARIES;BUILTIN_ASSETS;SPECS")
+	cmake_parse_arguments(PARSE_ARGV 2 arg "" "LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS" "SOURCES;LIBRARIES;BUILTIN_ASSETS;SPECS")
 	if(NOT arg_SOURCES)
 		message(FATAL_ERROR "${caller}(${name}): SOURCES is required")
 	endif()
@@ -516,15 +522,36 @@ function(_saturn_program caller name)
 
 	# b. The binary: the program's sections from the lowest address its linker script gives them; on a disc,
 	# what the IP.BIN's loader reads to IP_1ST_READ_ADDR.
+	# CRASH_SYMBOLS (#25): the names and lines of a crash, after the program. They take the heap's memory, so a
+	# Release build has none unless the program asks.
+	if(NOT DEFINED arg_CRASH_SYMBOLS OR arg_CRASH_SYMBOLS STREQUAL "")
+		if(CMAKE_BUILD_TYPE STREQUAL "Debug" AND NOT arg_SPECS AND NOT arg_LINKER_SCRIPT)
+			set(arg_CRASH_SYMBOLS ON)
+		else()
+			set(arg_CRASH_SYMBOLS OFF)
+		endif()
+	endif()
+	set(_symbols_command)
+	set(_symbols_depends)
+	if(arg_CRASH_SYMBOLS)
+		find_program(SATURN_SATSYM satsym HINTS "${SATURN_HOST_TOOLS}" ENV SATURN_HOST_TOOLS)
+		if(NOT SATURN_SATSYM)
+			message(FATAL_ERROR "${caller}(${name}): CRASH_SYMBOLS: satsym not found: build the host tools first "
+				"(tools/README.md) and pass -DSATURN_HOST_TOOLS=<their build folder>")
+		endif()
+		set(_symbols_command COMMAND "${SATURN_SATSYM}" embed "$<TARGET_FILE:${name}>" "${_bin}")
+		set(_symbols_depends "${SATURN_SATSYM}")
+	endif()
 	add_custom_command(OUTPUT "${_bin}"
 		COMMAND "${CMAKE_OBJCOPY}" -O binary "$<TARGET_FILE:${name}>" "${_bin}"
-		DEPENDS ${name}
+		${_symbols_command}
+		DEPENDS ${name} ${_symbols_depends}
 		COMMENT "Binary ${name}.bin"
 		VERBATIM)
 endfunction()
 
 function(saturn_add_program name)
-	cmake_parse_arguments(PARSE_ARGV 1 arg "" "LINKER_SCRIPT;LOG_LEVEL" "SOURCES;LIBRARIES;BUILTIN_ASSETS;SPECS")
+	cmake_parse_arguments(PARSE_ARGV 1 arg "" "LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS" "SOURCES;LIBRARIES;BUILTIN_ASSETS;SPECS")
 	if(arg_UNPARSED_ARGUMENTS)
 		message(FATAL_ERROR "saturn_add_program(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
 	endif()
@@ -536,6 +563,9 @@ function(saturn_add_program name)
 	if(arg_LOG_LEVEL)
 		list(APPEND _args LOG_LEVEL "${arg_LOG_LEVEL}")
 	endif()
+	if(NOT "${arg_CRASH_SYMBOLS}" STREQUAL "")
+		list(APPEND _args CRASH_SYMBOLS "${arg_CRASH_SYMBOLS}")
+	endif()
 	_saturn_program(saturn_add_program ${name} ${_args})
 	# build.post.bin.mk's last step: the binary, and nothing after it.
 	add_custom_target(${name}_bin ALL DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/${name}.bin")
@@ -543,7 +573,7 @@ endfunction()
 
 function(saturn_add_disc name)
 	cmake_parse_arguments(PARSE_ARGV 1 arg "ISO9660_FULL_NAMES"
-		"LINKER_SCRIPT;LOG_LEVEL;IP_TITLE;IP_PRODUCT_ID;IP_VERSION;IP_RELEASE_DATE;IP_AREAS;IP_PERIPHERALS;IP_MASTER_STACK_ADDR;IP_SLAVE_STACK_ADDR;IP_MASTER_STACK_SIZE;IP_SLAVE_STACK_SIZE;IP_1ST_READ_ADDR;IP_1ST_READ_SIZE"
+		"LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS;IP_TITLE;IP_PRODUCT_ID;IP_VERSION;IP_RELEASE_DATE;IP_AREAS;IP_PERIPHERALS;IP_MASTER_STACK_ADDR;IP_SLAVE_STACK_ADDR;IP_MASTER_STACK_SIZE;IP_SLAVE_STACK_SIZE;IP_1ST_READ_ADDR;IP_1ST_READ_SIZE"
 		"SOURCES;FILES;FOLDERS;COMPRESSED;LIBRARIES;BUILTIN_ASSETS;SPECS;AUDIO_TRACKS")
 	if(arg_UNPARSED_ARGUMENTS)
 		message(FATAL_ERROR "saturn_add_disc(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
@@ -593,6 +623,9 @@ function(saturn_add_disc name)
 	endif()
 	if(arg_LOG_LEVEL)
 		list(APPEND _args LOG_LEVEL "${arg_LOG_LEVEL}")
+	endif()
+	if(NOT "${arg_CRASH_SYMBOLS}" STREQUAL "")
+		list(APPEND _args CRASH_SYMBOLS "${arg_CRASH_SYMBOLS}")
 	endif()
 	_saturn_program(saturn_add_disc ${name} ${_args})
 	# The stacks' tops are the IP.BIN's (ip.bin.mk's SH_DEFSYMS): janus-crt0.sx loads ___master_stack and the

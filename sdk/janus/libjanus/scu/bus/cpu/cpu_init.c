@@ -7,9 +7,6 @@
 
 #include <sys/cdefs.h>
 
-#include <stdio.h>
-#include <stdlib.h>
-
 #include <bios.h>
 
 #include <cpu/divu.h>
@@ -21,15 +18,10 @@
 #include <cpu/registers.h>
 #include <cpu/wdt.h>
 
-#include <vdp.h>
-#include <dbgio/dbgio.h>
-
 #include <internal.h>
 #include <cpu-internal.h>
-#include <vdp-internal.h>
 
-static void _exception_message_puts(const cpu_registers_t * restrict regs,
-  const char * restrict exception_name);
+#include <crash/crash-internal.h>
 
 void
 __cpu_init(void)
@@ -39,15 +31,27 @@ __cpu_init(void)
     extern void __exception_cpu_address_error(void);
     extern void __exception_dma_address_error(void);
 
-    /* Set hardware exception handling routines */
-    cpu_intc_ihr_set(CPU_INTC_INTERRUPT_ILLEGAL_INSTRUCTION,
-      __exception_illegal_instruction);
-    cpu_intc_ihr_set(CPU_INTC_INTERRUPT_ILLEGAL_SLOT,
-      __exception_illegal_slot);
-    cpu_intc_ihr_set(CPU_INTC_INTERRUPT_CPU_ADDRESS_ERROR,
-      __exception_cpu_address_error);
-    cpu_intc_ihr_set(CPU_INTC_INTERRUPT_DMA_ADDRESS_ERROR,
-      __exception_dma_address_error);
+    /* Both CPUs' hardware exceptions. The slave has a vector table of its own,
+     * and its exceptions stayed the BIOS's, which says nothing (#368). The
+     * master sets them both: set by the slave, the BIOS's call leaves the
+     * slave's table as it was (#26) */
+    static const struct {
+        cpu_intc_interrupt_t vector;
+        cpu_intc_ihr_t ihr;
+    } exceptions[] = {
+        { CPU_INTC_INTERRUPT_ILLEGAL_INSTRUCTION, __exception_illegal_instruction },
+        { CPU_INTC_INTERRUPT_ILLEGAL_SLOT,        __exception_illegal_slot        },
+        { CPU_INTC_INTERRUPT_CPU_ADDRESS_ERROR,   __exception_cpu_address_error   },
+        { CPU_INTC_INTERRUPT_DMA_ADDRESS_ERROR,   __exception_dma_address_error   }
+    };
+
+    for (uint32_t i = 0; i < (sizeof(exceptions) / sizeof(exceptions[0])); i++) {
+        cpu_intc_ihr_set(exceptions[i].vector, exceptions[i].ihr);
+        cpu_intc_ihr_set(exceptions[i].vector + CPU_INTC_INTERRUPT_SLAVE_BASE, exceptions[i].ihr);
+    }
+
+    /* The master's NMI, which the slave asks for when it fails (#368) */
+    __crash_init();
 
     /* Set the appropriate vector numbers for the on-chip peripheral
      * modules */
@@ -68,73 +72,10 @@ __cpu_init(void)
     cpu_dual_comm_mode_set(CPU_DUAL_ENTRY_POLLING);
 }
 
+/* Every exception of either CPU comes here, with its registers (#25). The
+ * text and the screen are kernel/crash's */
 void __used
-__exception_assert(const cpu_registers_t * restrict regs, const char * restrict exception_name)
+__exception_assert(const cpu_registers_t * restrict regs, const char * restrict exception_name, uint32_t at)
 {
-    __reset();
-
-    dbgio_init();
-    dbgio_dev_deinit();
-    dbgio_dev_default_init(DBGIO_DEV_VDP2);
-    vdp2_tvmd_vblank_in_next_wait(1);
-    dbgio_dev_font_load();
-
-    dbgio_puts("[H[2J");
-
-    _exception_message_puts(regs, exception_name);
-
-    vdp2_tvmd_vblank_in_next_wait(1);
-    dbgio_flush();
-    __vdp2_commit(0);
-    __vdp2_commit_wait(0);
-
-    abort();
-}
-
-static void
-_exception_message_puts(const cpu_registers_t * restrict regs,
-  const char * restrict exception_name)
-{
-    dbgio_printf("Exception occurred: %s\n", exception_name);
-
-    dbgio_printf("\n"
-                 "   r0 = 0x%08X  r11 = 0x%08X\n"
-                 "   r1 = 0x%08X  r12 = 0x%08X\n"
-                 "   r2 = 0x%08X  r13 = 0x%08X\n"
-                 "   r3 = 0x%08X  r14 = 0x%08X\n"
-                 "   r4 = 0x%08X   sp = 0x%08X\n"
-                 "   r5 = 0x%08X   sr = 0x%08X\n"
-                 "   r6 = 0x%08X  gbr = 0x%08X\n"
-                 "   r7 = 0x%08X  vbr = 0x%08X\n"
-                 "   r8 = 0x%08X mach = 0x%08X\n"
-                 "   r9 = 0x%08X macl = 0x%08X\n"
-                 "  r10 = 0x%08X   pr = 0x%08X\n"
-                 "                     pc = 0x%08X\n",
-                 (uintptr_t)regs->r[0],  (uintptr_t)regs->r[11],
-                 (uintptr_t)regs->r[1],  (uintptr_t)regs->r[12],
-                 (uintptr_t)regs->r[2],  (uintptr_t)regs->r[13],
-                 (uintptr_t)regs->r[3],  (uintptr_t)regs->r[14],
-                 (uintptr_t)regs->r[4],  (uintptr_t)regs->sp,
-                 (uintptr_t)regs->r[5],  (uintptr_t)regs->sr,
-                 (uintptr_t)regs->r[6],  (uintptr_t)regs->gbr,
-                 (uintptr_t)regs->r[7],  (uintptr_t)regs->vbr,
-                 (uintptr_t)regs->r[8],  (uintptr_t)regs->mach,
-                 (uintptr_t)regs->r[9],  (uintptr_t)regs->macl,
-                 (uintptr_t)regs->r[10], (uintptr_t)regs->pr,
-                 (uintptr_t)regs->pc);
-
-    dbgio_puts("----------------------------------------\n");
-
-    dbgio_printf("SR bits\n"
-                 "\n"
-                 "\tM Q I3 I2 I1 I0 - - S T\n"
-                 "\t%lu %lu  %lu  %lu  %lu  %lu     %lu %lu\n",
-                 ((regs->sr >> 9) & 0x01UL),
-                 ((regs->sr >> 8) & 0x01UL),
-                 ((regs->sr >> 7) & 0x01UL),
-                 ((regs->sr >> 6) & 0x01UL),
-                 ((regs->sr >> 5) & 0x01UL),
-                 ((regs->sr >> 4) & 0x01UL),
-                 ((regs->sr >> 1) & 0x01UL),
-                 ((regs->sr >> 0) & 0x01UL));
+    __crash(regs, __crash_exception_title_put, exception_name, at);
 }

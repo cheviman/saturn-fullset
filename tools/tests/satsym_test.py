@@ -3,9 +3,9 @@
 Name:         satsym_test.py
 Description:  Test satsym against the toolchain's own readers: addr2line for the source lines, readelf
               for the functions and the unwind rules, at every address of every function.
-Version:      0.1.0
+Version:      0.2.0
 Created:      18-11-2026
-Modified:     18-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
 Usage: satsym_test.py <satsym> <toolchain prefix, e.g. .../bin/sh2eb-elf-> [<elf>...]
@@ -102,8 +102,8 @@ def base(path):
 
 def functions(prefix, elf):
 	"""The functions satsym must keep, from readelf, by the rule functions.c documents: FUNC symbols in
-	executable sections; one per address (GLOBAL, then WEAK, then LOCAL, then the smaller name); a
-	size of 0 runs to the next function or the section's end; a function is cut at the next one's
+	executable sections, and GLOBAL ones with no type that aren't inside a FUNC with a size; one per
+	address (FUNC first, then GLOBAL, then WEAK, then LOCAL, then the smaller name); a size of 0 runs to the next function or the section's end; a function is cut at the next one's
 	start; one leading '_' off the name."""
 	secs = {}
 	for line in run([prefix + "readelf", "-SW", elf]).stdout.splitlines():
@@ -112,16 +112,21 @@ def functions(prefix, elf):
 			secs[int(m.group(1))] = (int(m.group(3), 16), int(m.group(4), 16), "X" in m.group(5))
 	syms = []
 	for line in run([prefix + "readelf", "-sW", elf]).stdout.splitlines():
-		m = re.match(r"^\s*\d+:\s+([0-9a-f]{8})\s+(\S+)\s+FUNC\s+(\w+)\s+\w+\s+(\d+) (.*)$", line)
-		if m and int(m.group(4)) in secs and secs[int(m.group(4))][2]:
-			rank = {"GLOBAL": 0, "WEAK": 1, "LOCAL": 2}.get(m.group(3), 3)
-			syms.append((int(m.group(1), 16), rank, m.group(5), int(m.group(2), 0), int(m.group(4))))
-	syms.sort()
+		m = re.match(r"^\s*\d+:\s+([0-9a-f]{8})\s+(\S+)\s+(FUNC|NOTYPE)\s+(\w+)\s+\w+\s+(\d+) (.*)$", line)
+		if m and int(m.group(5)) in secs and secs[int(m.group(5))][2]:
+			if m.group(3) == "NOTYPE" and m.group(4) != "GLOBAL":
+				continue
+			rank = {"GLOBAL": 0, "WEAK": 1, "LOCAL": 2}.get(m.group(4), 3)
+			syms.append((int(m.group(1), 16), m.group(3), rank, m.group(6), int(m.group(2), 0), int(m.group(5))))
+	syms.sort()	# "FUNC" comes before "NOTYPE"
 	kept = []
-	for s in syms:
-		if kept and kept[-1][0] == s[0]:
+	end = 0	# of the FUNC symbols kept so far
+	for addr, kind, _, name, size, shndx in syms:
+		if (kept and kept[-1][0] == addr) or (kind == "NOTYPE" and addr < end):
 			continue
-		kept.append(s)
+		if kind == "FUNC":
+			end = max(end, addr + size)
+		kept.append((addr, None, name, size, shndx))
 	out = []
 	for i, (addr, _, name, size, shndx) in enumerate(kept):
 		nxt = kept[i + 1][0] if i + 1 < len(kept) else None
@@ -298,6 +303,85 @@ def damaged_elves(satsym, work):
 			fail(f"build of a damaged ELF ({name}): exit {r.returncode}, expected 1")
 
 
+# jsym.h's JSYM_EMBED_*: the program's word for its table (the mark, the size, the sum), and where the table goes.
+EMBED_PROGRAM = r"""
+.section .text
+.global _start
+_start:
+	bra	_start
+	nop
+.align 2
+.global ___crash_symbols
+___crash_symbols:
+	.ascii "JSEM"
+	.long 0, 0
+"""
+# After the code, a .bss the binary doesn't have, as a program whose last section isn't loaded.
+EMBED_SCRIPT = """
+SECTIONS
+{
+	. = 0x06004000;
+	.text : { *(.text) }
+	.bss : { . = ALIGN(16); . += 0x40; }
+	___end = .;
+}
+"""
+EMBED_ORIGIN = 0x06004000
+EMBED_ALIGN = 16
+
+
+def fnv1a(data):
+	h = 0x811C9DC5
+	for b in data:
+		h = ((h ^ b) * 0x01000193) & 0xFFFFFFFF
+	return h
+
+
+def embedding(satsym, prefix, work):
+	"""embed writes the table satsym builds at ___end, and its size and sum in ___crash_symbols, with nothing else of
+	the binary changed. It refuses a binary that has a table, another program's, and a program with no such
+	symbol."""
+	failed = len(FAILURES)
+	src, script, elf = (os.path.join(work, "embed" + e) for e in (".s", ".x", ".elf"))
+	open(src, "w", newline="\n").write(EMBED_PROGRAM)
+	open(script, "w", newline="\n").write(EMBED_SCRIPT)
+	r = run([prefix + "gcc", "-m2", "-mb", "-nostdlib", "-Wl,-e,_start", "-Wl,-T," + script, src, "-o", elf], cwd=work)
+	if r.returncode != 0:
+		fail(f"building embed's program: {r.stderr.strip()}")
+		return
+	table, binary = os.path.join(work, "embed.jsym"), os.path.join(work, "embed.bin")
+	run([satsym, "build", elf, table])
+	run([prefix + "objcopy", "-O", "binary", elf, binary])
+	symbols = {}
+	for line in run([prefix + "nm", elf]).stdout.splitlines():
+		p = line.split()
+		symbols[p[-1]] = int(p[0], 16)
+	before, want = open(binary, "rb").read(), open(table, "rb").read()
+	want += bytes(-len(want) % EMBED_ALIGN)
+	at, end = symbols["___crash_symbols"] - EMBED_ORIGIN, symbols["___end"] - EMBED_ORIGIN
+	other = bytearray(before)
+	other[at] ^= 0xFF
+	wrong = os.path.join(work, "embed-wrong.bin")
+	open(wrong, "wb").write(other)
+	r = run([satsym, "embed", elf, wrong])
+	if r.returncode != 1 or open(wrong, "rb").read() != bytes(other):
+		fail(f"embed: another program's binary gave exit {r.returncode}, expected 1 and the binary as it was")
+	r = run([satsym, "embed", elf, binary])
+	after = open(binary, "rb").read()
+	word = b"JSEM" + len(want).to_bytes(4, "big") + fnv1a(want).to_bytes(4, "big")
+	expected = before[:at] + word + before[at + len(word):] + bytes(end - len(before)) + want
+	if r.returncode != 0 or after != expected:
+		fail(f"embed: exit {r.returncode}, {len(after)} bytes, expected {len(expected)}: {r.stderr.strip()}")
+	r = run([satsym, "embed", elf, binary])
+	if r.returncode != 1 or open(binary, "rb").read() != after:
+		fail(f"embed: a binary with its symbols gave exit {r.returncode}, expected 1 and the binary as it was")
+	plain = os.path.join(work, "prog-O2.elf")
+	if os.path.exists(plain) and run([satsym, "embed", plain, binary]).returncode != 1:
+		fail("embed: a program with no ___crash_symbols wasn't refused")
+	if len(FAILURES) == failed:
+		print(f"ok   embed: {len(want)} bytes of table after {end}, and what it refuses")
+
+
 def main():
 	if len(sys.argv) < 3:
 		print(__doc__)
@@ -326,6 +410,7 @@ def main():
 		for elf in elves:
 			check_elf(satsym, prefix, os.path.abspath(elf), work)
 		damaged_elves(satsym, work)
+		embedding(satsym, prefix, work)
 		missing = os.path.join(work, "missing.elf")
 		if run([satsym, "build", missing, missing + ".jsym"]).returncode != 1:
 			fail("build of a missing ELF doesn't exit 1")
