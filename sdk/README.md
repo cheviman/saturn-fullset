@@ -363,6 +363,59 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/dbgio_planes/dbgio_planes.py build/sdk/tests/dbgio_planes
    ```
 
+   The console's erase in line (#383), [`tests/dbgio_erase`](tests/dbgio_erase): each case of `cases.h` writes
+   a line, puts the cursor in a column and sends `ESC [ Ps K`, with Ps 0, 1, 2 or none, from column 0 and from
+   others. `dbgio_erase.py` reads the cells back and works out the ones left from ECMA-48's EL (8.3.41): 0 erases
+   from the cursor to the end of the line, 1 from its start to the cursor, both included, and 2 the whole line.
+   Before the fix the first erase past column 0 jumped to address 0, and the script says the program stopped
+   before its end. The control writes a character into one erased cell and must fail there only:
+
+   ```
+   py sdk/tests/dbgio_erase/dbgio_erase.py build/sdk/tests/dbgio_erase
+   py sdk/tests/dbgio_erase/dbgio_erase.py build/sdk/tests/dbgio_erase --control --expect-fail "el0_col5: column 7"
+   ```
+
+   dbgio's colours (#355), [`tests/dbgio_colours`](tests/dbgio_colours): in colour RAM modes 0, 1 and 2, with
+   NBG3's colour RAM address offset left where a plane had it, the text's dots must read the font's colours by
+   the VDP2's rules (RAMCTL, CRAOFA, PNCN3 and the pattern names, ST-058-R2 pp. 43-45 and 217), and the three frames
+   must be the same. Two discs put a plane's palette over dbgio's colours, one after dbgio starts and one before,
+   and must stop on the assert that says why. The control puts the offset back after dbgio starts:
+
+   ```
+   py sdk/tests/dbgio_colours/dbgio_colours.py build/sdk/tests/dbgio_colours
+   py sdk/tests/dbgio_colours/dbgio_colours.py build/sdk/tests/dbgio_colours --control --expect-fail N3CAOS --expect-fail dot
+   ```
+
+   The preamble's command tables (#356), [`tests/draw_list_heap`](tests/draw_list_heap): every word of the three
+   tables `vdp1_env_preamble_populate` writes must be set, whatever the memory under them held. Two discs draw
+   the same polygon through `draw_list`, one with the heap block `draw_list_init` takes filled first, and their
+   tables and frames must be the same; a third fills its own array. The control sets a jump bit by hand:
+
+   ```
+   py sdk/tests/draw_list_heap/draw_list_heap.py build/sdk/tests/draw_list_heap
+   py sdk/tests/draw_list_heap/draw_list_heap.py build/sdk/tests/draw_list_heap --control --expect-fail "draw_list_heap_control: table 1 CTRL"
+   ```
+
+   Janus's default VDP1 environment in each TV mode (#384), [`tests/vdp1_env_modes`](tests/vdp1_env_modes): one
+   disc a clock sets its modes and records MODR and the TVMR, EWLR and EWRR Janus wrote (`vdp1_env_regs_get`, the
+   registers are write-only). On the exclusive monitor the VDP1 must be in HDTV with the erase area of its own
+   320x240 or 352x240 screen (ST-013-R3 Table 4.2, p. 37, and p. 48's X3 limit); in the other modes the registers
+   must be the earlier ones. The controls set the earlier default and must fail at 640 and 704 dots:
+
+   ```
+   py sdk/tests/vdp1_env_modes/vdp1_env_modes.py build/sdk/tests/vdp1_env_modes
+   py sdk/tests/vdp1_env_modes/vdp1_env_modes.py build/sdk/tests/vdp1_env_modes --control --expect-fail exclusive_640x480 --expect-fail exclusive_704x480
+   ```
+
+   RAMCTL as Janus's start leaves it (#389), [`tests/ramctl`](tests/ramctl): colour RAM mode 1, both VRAMs
+   divided and every rotation data bank select at 0, where the code before left 0301H (mode 0, RDBSA0 01B). The
+   control sets mode 0 itself and must fail on CRMD only:
+
+   ```
+   py sdk/tests/ramctl/ramctl.py build/sdk/tests/ramctl
+   py sdk/tests/ramctl/ramctl.py build/sdk/tests/ramctl --control --expect-fail CRMD
+   ```
+
    The text test (#38) draws the strings of `tests/text/en.po` or `es.po` in `font.png`'s 8x16 glyphs
    (`make_font.py` writes the sheet from dbgio's default font, with Á, Í, Ó and Ú made), as VDP1 sprites at
    whole pixels with each glyph's width, a line built at run time among them, and one string as cells of
@@ -2168,8 +2221,10 @@ as cells from the start, and a screen set as a bitmap must get its size and colo
 the VDP2 reads, and the setters must stop with an assert on what they can't set (a screen they don't
 list, NBG2 above 256 colours, an NBG1 bit map at 16,770,000, a screen's planes in two map offsets, #122)
 and give a page at VRAM 0 map offset 0, and `vdp2_vram_control_set` must keep the VRAM control it is given,
-which libyaul's kept as the bytes of the pointer to it (#187), and the colour calculation setters must write
-each field where ST-058-R2 puts it and nothing else, and stop on what the VDP2 has no bits for (#69;
+which libyaul's kept as the bytes of the pointer to it (#187), and leave RAMCTL's colour RAM mode and rotation
+data bank selects as they are, stopping when the coefficients go to colour RAM outside mode 1 (#389), and the colour
+calculation setters must write each field where ST-058-R2 puts it and nothing else, and stop on what the VDP2 has no
+bits for (#69;
 [`tests/vdp2/vdp2_test.c`](tests/vdp2/vdp2_test.c)). `VDP_DIR` points it at another copy of the setters, such
 as libyaul's (which has no `vdp2_scrn_cc.c`: the test then skips those checks, and says so):
 

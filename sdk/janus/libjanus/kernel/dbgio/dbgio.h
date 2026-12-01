@@ -48,16 +48,38 @@ __BEGIN_DECLS
 //   and moves them if the TV mode changed to one without their timings. Nothing checks between flushes.
 // Without asserts (a Janus built with LIBJANUS_DEBUG_RELEASE=0), a dbgio that can't start writes nothing to the
 // VDP2 and shows nothing. A flush's check changes nothing then, but still moves the reads when it can.
-// Its colours in colour RAM, entries 2032 to 2047 in mode 1, are not kept from the planes' palettes, nor the
-// planes' from them (#355).
 //? What the console shows with dbgio beside planes. It wasn't measured. The native emulator doesn't have p.
 //? 33's rule (#342), so the rule is checked in the registers and not in the frame.
+//
+// Their colours (#355) are the font's DBGIO_VDP2_DEFAULT_COLOURS, in colour RAM's last 16 entries in the mode in
+// force when dbgio starts (3.4 and Figure 3.10, pp. 43-44):
+// - mode 0: entries 1008 to 1023, bytes 7E0H to 7FFH, which the VDP2 also writes at FE0H to FFFH;
+// - mode 1: entries 2032 to 2047, bytes FE0H to FFFH;
+// - mode 2: entries 1008 to 1023, bytes FC0H to FFFH, the font's RGB1555 colours as mode 2's long words.
+// NBG3's colour RAM address offset (CRAOFA) is set to 0. A program sets its colour RAM mode before it starts
+// dbgio: a font load in another mode stops with an assert.
+// The libraries that write palettes (liblayer2d's planes, rotation screens and sprite_format) tell dbgio which
+// colour RAM they take (dbgio_vdp2_cram_claim) before writing it. Palettes that take dbgio's colours stop with
+// an assert, whichever comes first: the planes set while dbgio is started, or dbgio started after the planes.
+// A program that writes colour RAM itself leaves those entries free. Before an assert or an exception shows its
+// text, the screens are off and the palettes no longer count.
+//? What a mode change after dbgio starts shows between two font loads. It isn't checked.
 //
 // With the program's own parameters (dbgio_vdp2_t), dbgio writes no cycle pattern, and the program sets its
 // screen's reads. Before an assert or an exception shows its text, it turns every screen off and clears every
 // bank's pattern, so its reads are dbgio's only (#344).
 #define DBGIO_VDP2_DEFAULT_BANK VDP2_VRAM_BANK_B1
 #define DBGIO_VDP2_DEFAULT_SIZE 0x4000UL
+// The default font's colours: one 16-colour palette (font/default_font.c).
+#define DBGIO_VDP2_DEFAULT_COLOURS 16
+
+// The libraries that tell dbgio the colour RAM their palettes take (#355).
+typedef enum dbgio_vdp2_cram_user {
+    DBGIO_VDP2_CRAM_PLANES,
+    DBGIO_VDP2_CRAM_ROTATION,
+    DBGIO_VDP2_CRAM_SPRITES,
+    DBGIO_VDP2_CRAM_USERS
+} dbgio_vdp2_cram_user_t;
 
 typedef enum dbgio_dev {
     DBGIO_DEV_NULL,
@@ -103,6 +125,16 @@ extern dbgio_dev_t dbgio_dev_selected_get(void);
 // Whether a VDP2 device is started with its default parameters, so that NBG3, its two reads and its bytes in
 // DBGIO_VDP2_DEFAULT_BANK are dbgio's (#345). liblayer2d plans its planes by it.
 extern bool dbgio_vdp2_default_started(void);
+
+// The colour RAM a library's palettes take, [first, end) as CPU addresses (vdp2_cram_t), in place of what that
+// library told before; an empty range gives it all back. Called before the palettes are written: it stops with an
+// assert when they take dbgio's colours while dbgio is started, and dbgio_dev_default_init stops when one does.
+extern void dbgio_vdp2_cram_claim(dbgio_vdp2_cram_user_t user, vdp2_cram_t first, vdp2_cram_t end);
+
+// For a library that shares dbgio's colours with the palettes on purpose and puts each back itself (libmeter,
+// which swaps them as its text is shown or hidden): with true, the claims above stop nothing. __reset, before an
+// assert's or an exception's text, sets it back to false.
+extern void dbgio_vdp2_cram_shared_set(bool shared);
 
 extern void dbgio_dev_font_load(void);
 

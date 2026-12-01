@@ -7,11 +7,12 @@
  *                  screen-over bits), and that a screen set as a bitmap gets the size and colour count
  *                  bits the VDP2 reads (#94), that the setters stop with an assert on what they can't
  *                  set (#122), that the VRAM control vdp2_vram_control_set keeps is the one it was
- *                  given (#187), and that the colour calculation setters write their bits where ST-058-R2
- *                  puts them, nothing else, and stop on what the VDP2 has no bits for (#69).
- *    Version:      0.6.0
+ *                  given (#187), that the colour calculation setters write their bits where ST-058-R2
+ *                  puts them, nothing else, and stop on what the VDP2 has no bits for (#69), and that
+ *                  vdp2_vram_control_set leaves RAMCTL's colour RAM mode and RDBS fields alone (#389).
+ *    Version:      0.7.0
  *    Created:      20-11-2026
- *    Modified:     27-11-2026
+ *    Modified:     01-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -493,6 +494,82 @@ static bool vram_control_kept(void) {
 	    (kept->vram_mode == given.vram_mode);
 }
 
+// RAMCTL (ST-058-R2, RAM Control Register, p. 45): CRKTE bit 15, CRMD bits 13-12, VRBMD and VRAMD bits 9-8, the
+// RDBS fields bits 7-0. Janus's default VRAM control divides both VRAMs (VRBMD = VRAMD = 1) and keeps the
+// coefficients in VRAM (CRKTE 0).
+#define RAMCTL_CRKTE 0x8000
+#define RAMCTL_CRAM_MODE_2 0x2000
+#define RAMCTL_VRAM_BOTH 0x0300
+// Some rotation data bank selects (RDBSB1 11B, RDBSB0 10B, RDBSA1 01B, RDBSA0 00B), so a setter that writes
+// them is seen.
+#define RAMCTL_RDBS_SOME 0x00E4
+
+// __vdp2_vram_init after __vdp2_cram_init's mode 1 (#389): libyaul's cleared CRMD's low bit and set RDBSA0,
+// RAMCTL 0301H, the colour RAM in mode 0 for every program that doesn't set its own.
+static bool ramctl_after_init(void) {
+	reset_state();
+	__vdp2_vram_init();
+	const uint16_t got = __state_vdp2.shadow_regs.ramctl;
+	const uint16_t want = RAMCTL_CRAM_MODE_1 | RAMCTL_VRAM_BOTH;
+	if (got != want) {
+		printf("     RAMCTL %04XH, expected %04XH\n", got, want);
+	}
+	return got == want;
+}
+
+// The coefficients in colour RAM: CRKTE set, mode 1 kept, nothing else moved.
+// reset_state, then __vdp2_vram_init for the state's VRAM control that vdp2_vram_control_set copies into (a
+// NULL one is written through), then RAMCTL as reset_state leaves it, for the case to set its own.
+static void ram_ctl_reset(void) {
+	reset_state();
+	__vdp2_vram_init();
+	__state_vdp2.shadow_regs.ramctl = RAMCTL_CRAM_MODE_1;
+}
+
+static bool ramctl_coeff_cram(void) {
+	ram_ctl_reset();
+	__state_vdp2.shadow_regs.ramctl |= RAMCTL_RDBS_SOME;
+	const vdp2_vram_ctl_t given = {
+		.coeff_table = VDP2_VRAM_CTL_COEFF_TABLE_CRAM,
+		.vram_mode = VDP2_VRAM_CTL_MODE_PART_BANK_BOTH
+	};
+	vdp2_vram_control_set(&given);
+	const uint16_t got = __state_vdp2.shadow_regs.ramctl;
+	const uint16_t want = RAMCTL_CRKTE | RAMCTL_CRAM_MODE_1 | RAMCTL_VRAM_BOTH | RAMCTL_RDBS_SOME;
+	if (got != want) {
+		printf("     RAMCTL %04XH, expected %04XH\n", got, want);
+	}
+	return got == want;
+}
+
+// The coefficients in VRAM leave the program's mode 2 and its RDBS fields as they are.
+static bool ramctl_mode_2_kept(void) {
+	ram_ctl_reset();
+	__state_vdp2.shadow_regs.ramctl = RAMCTL_CRAM_MODE_2 | RAMCTL_RDBS_SOME;
+	const vdp2_vram_ctl_t given = {
+		.coeff_table = VDP2_VRAM_CTL_COEFF_TABLE_VRAM,
+		.vram_mode = VDP2_VRAM_CTL_MODE_PART_BANK_BOTH
+	};
+	vdp2_vram_control_set(&given);
+	const uint16_t got = __state_vdp2.shadow_regs.ramctl;
+	const uint16_t want = RAMCTL_CRAM_MODE_2 | RAMCTL_VRAM_BOTH | RAMCTL_RDBS_SOME;
+	if (got != want) {
+		printf("     RAMCTL %04XH, expected %04XH\n", got, want);
+	}
+	return got == want;
+}
+
+// When CRKTE is 1, switch Color RAM to mode 1 (p. 45): the coefficients in colour RAM in mode 2.
+static void coeff_cram_in_mode_2(void) {
+	ram_ctl_reset();
+	__state_vdp2.shadow_regs.ramctl = RAMCTL_CRAM_MODE_2;
+	const vdp2_vram_ctl_t given = {
+		.coeff_table = VDP2_VRAM_CTL_COEFF_TABLE_CRAM,
+		.vram_mode = VDP2_VRAM_CTL_MODE_PART_BANK_BOTH
+	};
+	vdp2_vram_control_set(&given);
+}
+
 static void check(const char *screen_name, const char *what, bool passed) {
 	g_checks++;
 	if (passed) {
@@ -852,7 +929,15 @@ int main(void) {
 
 	// The VRAM control the state keeps (#187).
 	check("VRAM", "__vdp2_vram_init keeps the default control", vram_control_after_init());
+	// Before vram_control_kept: vdp2_vram_control_set copies into the state's control, which is the default one.
+	check("RAMCTL", "__vdp2_vram_init keeps colour RAM mode 1 and leaves RDBS at 0", ramctl_after_init());
 	check("VRAM", "vdp2_vram_control_set keeps the control it is given", vram_control_kept());
+
+	// RAMCTL's colour RAM mode and rotation data bank selects (#389).
+	check("RAMCTL", "the coefficients in colour RAM set CRKTE and keep mode 1 and RDBS", ramctl_coeff_cram());
+	check("RAMCTL", "the coefficients in VRAM keep mode 2 and RDBS", ramctl_mode_2_kept());
+	check("RAMCTL", "the coefficients in colour RAM in mode 2 assert",
+	    asserts(coeff_cram_in_mode_2, "takes colour RAM mode 1"));
 
 	// Colour calculation (#69), when the setters measured have it.
 #ifdef VDP2_TEST_CC

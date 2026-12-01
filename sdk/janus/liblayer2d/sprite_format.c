@@ -14,6 +14,8 @@
 #include <assert.h>
 #include <stddef.h>
 
+#include <dbgio/dbgio.h>
+
 #include <vdp2/cram.h>
 #include <vdp2/map.h>
 #include <vdp2/scrn.h>
@@ -180,6 +182,10 @@ sprite_format_force(sprite_format_t *format, const sprite_format_request_t *requ
 	    (((cram_region / _CRAM_BLOCK) & _CRAOFB_SPCAOS_MASK) << _CRAOFB_SPCAOS_SHIFT));
 	volatile uint16_t * const cram = (volatile uint16_t *)VDP2_CRAM_ADDR(cram_region);
 
+	// The colour RAM the palettes take, told to dbgio before they are written (dbgio.h, #355); none when the
+	// program writes its own.
+	dbgio_vdp2_cram_claim(DBGIO_VDP2_CRAM_SPRITES, (vdp2_cram_t)VDP2_CRAM_ADDR(cram_region),
+	    (vdp2_cram_t)VDP2_CRAM_ADDR(cram_region + ((palettes != NULL) ? palette_words : 0)));
 	for (uint16_t i = 0; (palettes != NULL) && (i < palette_words); i++) {
 		cram[i] = palettes[i];
 	}

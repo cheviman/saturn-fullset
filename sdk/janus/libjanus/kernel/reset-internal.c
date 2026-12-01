@@ -20,6 +20,8 @@
 
 #include <sys/dma-queue.h>
 
+#include <dbgio/dbgio-internal.h>
+
 void
 __reset(void)
 {
@@ -64,6 +66,11 @@ __reset(void)
      * display NBG3 at all, text in VRAM or not, while the native does; with those banks at no access it
      * displays it. The screens are all off here, so no read is lost. //ok, 30-11-2026 */
     vdp2_vram_cycp_clear();
+
+    // The program's palettes are off the screen with their screens: dbgio's colours may take their colour RAM now
+    // (#355). Without this, an assert raised beside a plane whose palettes reach dbgio's entries would stop again
+    // when the assert's text starts dbgio.
+    __dbgio_vdp2_cram_claims_clear();
 
     vdp2_sprite_priority_set(0, 0);
     vdp2_sprite_priority_set(1, 0);

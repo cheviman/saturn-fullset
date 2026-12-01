@@ -14,6 +14,15 @@
 
 #include "vdp-internal.h"
 
+/* RAMCTL, 18000EH (ST-058-R2, RAM Control Register, p. 45): CRKTE is bit 15,
+ * CRMD bits 13-12, VRBMD and VRAMD bits 9 and 8, the RDBS fields bits 7-0 */
+#define RAMCTL_CRKTE_SHIFT      15
+#define RAMCTL_CRKTE            (1U << RAMCTL_CRKTE_SHIFT)
+#define RAMCTL_VRAM_MODE_SHIFT  8
+#define RAMCTL_VRAM_MODE_MASK   (0x3U << RAMCTL_VRAM_MODE_SHIFT)
+/* The colour RAM mode the coefficient table in colour RAM takes (p. 45) */
+#define RAMCTL_CRMD_COEFF_TABLE 1
+
 static vdp2_vram_ctl_t _vdp2_vram_ctl = {
     .coeff_table = VDP2_VRAM_CTL_COEFF_TABLE_VRAM,
     .vram_mode   = VDP2_VRAM_CTL_MODE_PART_BANK_BOTH
@@ -48,18 +57,25 @@ vdp2_vram_control_set(const vdp2_vram_ctl_t *vram_ctl)
 
     assert(vram_ctl != NULL);
 
-    /* If the coefficient table is set to be stored in CRAM, the color mode
-     * must be 1 */
-    _state_vdp2()->shadow_regs.ramctl &= 0xEFFF;
-    _state_vdp2()->shadow_regs.ramctl |= 1 << vram_ctl->coeff_table;
+    /* The manual (ST-058-R2, RAM Control Register, p. 45) asks for Color
+     * RAM mode 1 whenever CRKTE is 1. libyaul cleared CRMD's low bit and
+     * set bit coeff_table instead, which is RDBSA0's: Janus's mode 1, set by
+     * __vdp2_cram_init just before, became mode 0 in every program that
+     * doesn't set its own, and RDBSA0 became 01B, a coefficient table bank
+     * for RBG0 (#389: RAMCTL 0301H on the native, 30-11-2026). The mode and
+     * the RDBS bits are left as they are; with the coefficients in colour
+     * RAM, the mode must already be 1 */
+    assert((vram_ctl->coeff_table != VDP2_VRAM_CTL_COEFF_TABLE_CRAM) ||
+      (vdp2_cram_mode_get() == RAMCTL_CRMD_COEFF_TABLE) ||
+      !"vdp2_vram_control_set: the coefficient table in colour RAM takes colour RAM mode 1 (ST-058-R2 p. 45)");
 
-    /* Coefficient table storage */
-    _state_vdp2()->shadow_regs.ramctl &= 0x7FFF;
-    _state_vdp2()->shadow_regs.ramctl |= vram_ctl->coeff_table << 15;
+    /* Coefficient table storage: CRKTE */
+    _state_vdp2()->shadow_regs.ramctl &= ~RAMCTL_CRKTE;
+    _state_vdp2()->shadow_regs.ramctl |= vram_ctl->coeff_table << RAMCTL_CRKTE_SHIFT;
 
-    /* VRAM mode */
-    _state_vdp2()->shadow_regs.ramctl &= 0xFCFF;
-    _state_vdp2()->shadow_regs.ramctl |= vram_ctl->vram_mode << 8;
+    /* VRAM mode: VRBMD and VRAMD */
+    _state_vdp2()->shadow_regs.ramctl &= ~RAMCTL_VRAM_MODE_MASK;
+    _state_vdp2()->shadow_regs.ramctl |= vram_ctl->vram_mode << RAMCTL_VRAM_MODE_SHIFT;
 
     vdp2_ioregs->vrsize = 0x0000;
     vdp2_ioregs->ramctl = _state_vdp2()->shadow_regs.ramctl;

@@ -52,6 +52,11 @@ extern const dbgio_font_t __dbgio_default_font;
 
 extern void __dbgio_font_1bpp_4bpp_decompress(const dbgio_font_t *font, uint8_t *dec_cg);
 
+/* Forgets the colour RAM the libraries' palettes took (dbgio_vdp2_cram_claim):
+ * __reset calls it, with every screen off, before an assert's or an exception's
+ * text takes dbgio's colours (#355) */
+extern void __dbgio_vdp2_cram_claims_clear(void);
+
 __END_DECLS
 
 #endif /* !_KERNEL_DBGIO_INTERNAL_H_ */

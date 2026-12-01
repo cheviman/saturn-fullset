@@ -12,6 +12,7 @@
 #include <stdbool.h>
 
 #include <vdp1/cmdt.h>
+#include <vdp1/map.h>
 
 #include <gamemath/color.h>
 #include <gamemath/int16.h>
@@ -98,6 +99,10 @@ extern void vdp1_env_default_init(vdp1_env_t *env);
 
 /// @brief Not yet documented.
 const vdp1_env_t *vdp1_env_get(void);
+/// @brief The VDP1's registers as Janus last wrote them: TVMR, EWDR, EWLR and EWRR from vdp1_env_set. They are
+/// write-only (ST-013-R3, EWLR and EWRR, p. 47), so this copy is where a program reads them back; MODR, which
+/// the CPU can read, shows TVMR's TVM bits from the chip itself (4.9, Mode Status Register).
+extern const vdp1_ioregs_t *vdp1_env_regs_get(void);
 /// @brief Not yet documented.
 extern void vdp1_env_default_set(void);
 /// @brief Not yet documented.
