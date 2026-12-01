@@ -1,0 +1,197 @@
+/**
+ *    Name:         stream.h
+ *    Description:  Streamed sound (#17): a QOA file plays from the disc while the game runs, without the whole sound
+ *                  in work RAM or in sound RAM, and loops to the sample. The file system's reads go on working.
+ *    Version:      0.1.0
+ *    Created:      30-11-2026
+ *    Modified:     30-11-2026
+ *    Author:       Sebastian Toyos
+ */
+
+#ifndef _JANUS_CODEC_STREAM_H_
+#define _JANUS_CODEC_STREAM_H_
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include <cd-block.h>
+#include <cpu/job.h>
+#include <scsp.h>
+
+#include "qoa.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// How it works. One sound at a time goes through three buffers:
+//  - the CD block's own RAM (its 200 sectors): the drive reads up to CODEC_STREAM_SECTORS_AHEAD sectors of the file
+//    into a partition of it, then stops and is free until CODEC_STREAM_SECTORS_LOW are left;
+//  - work RAM: the program takes sectors from there, one for each Get Then Delete Sector Data (a SAROO corrupts more
+//    than one, docs/research.md), into a window of CODEC_STREAM_WINDOW_SECTORS, and decodes QOA from it;
+//  - sound RAM: the decoded samples go to a feed (scsp.h), which the slots play. What isn't there in time is
+//    silence and never what played before; it's counted (codec_stream_stats_t), and the sound goes on after it.
+// All of it is done by codec_stream_update(), which the program calls in its loop. Nothing runs in an interrupt.
+//
+// The time each buffer gives, for 44.1 kHz stereo (285 kbps, 17.4 sectors a second; a 2x drive reads 150):
+//  - the program may go without calling codec_stream_update() for blocks - 3 blocks of the feed, 464 ms with 8;
+//  - the drive may go without reading for the file, seeks included, at least the CODEC_STREAM_SECTORS_LOW sectors
+//    in the CD block: 1.8 s, and up to 3.7 s. The window and the feed add about half a second.
+// A read ahead takes a seek and up to 427 ms each 1.8 s or more. So to keep up a 2x drive must make its seek, and the
+// one back when something else is read, in about 1.2 s in all. //? A real drive's seek isn't in any manual we have
+// and wasn't measured (it takes a CD-R, #324). The emulator's takes 7 ms, and a SAROO has no pickup and reads 7 times
+// faster than a 2x drive (docs/decisions.md, #34), so neither says what the margin is worth.
+//
+// Other reads. While a sound plays, cd_block_sector_read(), cd_block_sectors_read() and all that goes through them
+// (fopen's reads, fs_load(), cdfs) are done by this code (cd_block_read_hook_set()): it stops the sound's read,
+// reads CODEC_STREAM_READ_SECTORS at a time, also one for each command, keeps the sound going meanwhile, and goes back
+// to read ahead for it when less than CODEC_STREAM_SECTORS_LOW are left. Such a read may take as long as it wants,
+// but not what the program does between two of them: fs_load()'s unpacking has the feed's time and no more (#17).
+// What doesn't go through those calls must leave the drive alone while a sound plays: the CD's audio
+// (cd_block_cdda_play()) and the cd_block_cmd_* calls that move the pickup, connect the drive or use filter or
+// partition CODEC_STREAM_PARTITION. If one does, or if cd_block_init() is called (the first fopen() of a program
+// does), the stream finds out and reads what it lost again, and a silence is heard only if that takes too long.
+//
+// Cost at 26.8 MHz, for 44.1 kHz stereo, measured on the native (docs/decisions.md has the table): decoding takes 21%
+// of one SH-2, the master's or the slave's (config's workers). The rest, always the master's, takes 11%: 6% to
+// copy the samples to sound RAM, and 5% to ask the CD block and take the sectors. 22 kHz mono takes a quarter of
+// that. Work RAM: 33 KB, only in a program that calls this. Sound RAM: the feed's, 128 KB for 8 blocks of stereo.
+
+/// @brief The CD block's filter and partition the file is read into: the last of its 24, and the stream's own.
+#define CODEC_STREAM_PARTITION		23
+/// @brief The sectors of the file read ahead into the CD block at most, and the ones left when it reads again.
+#define CODEC_STREAM_SECTORS_AHEAD	64
+#define CODEC_STREAM_SECTORS_LOW	32
+/// @brief The window, in sectors: a power of two, with room for a frame however it lies (4 sectors) twice.
+#define CODEC_STREAM_WINDOW_SECTORS	8
+/// @brief The sectors another read takes from the drive before the sound is looked at: 213 ms of a 2x drive.
+#define CODEC_STREAM_READ_SECTORS	32
+
+/// @brief What codec_stream_config_t's fields may hold, and the ones it has by default.
+#define CODEC_STREAM_UPDATES_MIN	20
+#define CODEC_STREAM_UPDATES_MAX	60
+#define CODEC_STREAM_CONFIG_DEFAULT { \
+	.slot = 30, .channels = 2, .blocks = 8, .updates = 50, .workers = CPU_JOB_MASTER \
+}
+
+#define CODEC_STREAM_OK			0
+/// @brief A value out of its range, or a sound with more channels than the configuration's.
+#define CODEC_STREAM_ERROR_ARGUMENT	(-1)
+/// @brief There is no file by that path.
+#define CODEC_STREAM_ERROR_NOT_FOUND	(-2)
+/// @brief The CD block could not read the file.
+#define CODEC_STREAM_ERROR_READ		(-3)
+/// @brief It isn't a QOA file this plays: 1 or 2 channels, from 173 to 44,100 Hz, every frame but the last whole.
+#define CODEC_STREAM_ERROR_FORMAT	(-4)
+/// @brief The sound driver isn't loaded (scsp_sound_init()), or there is no sound RAM for the feed.
+#define CODEC_STREAM_ERROR_SOUND	(-5)
+
+/// @brief How every sound plays.
+typedef struct codec_stream_config {
+	/// The slot of the left or only channel, 0 to 31. A stereo sound takes the next one too.
+	uint8_t slot;
+	/// The most channels a sound has, 1 or 2.
+	uint8_t channels;
+	/// The feed's blocks, SCSP_SOUND_FEED_BLOCKS_MIN to _MAX: 8,192 bytes of sound RAM each, for each channel.
+	uint8_t blocks;
+	/// The fewest times a second the program calls codec_stream_update(), CODEC_STREAM_UPDATES_MIN to _MAX: each
+	/// call decodes a share for that rate, and twice as much after a delay (but at most 3,000 samples).
+	uint8_t updates;
+	/// Who decodes: CPU_JOB_MASTER, in codec_stream_update(); or CPU_JOB_SLAVE, or CPU_JOB_CPUS for either, as a job
+	/// (cpu/job.h). The stream then starts the job system if the program hasn't.
+	uint8_t workers;
+} codec_stream_config_t;
+
+/// @brief A sound on the disc, as codec_stream_file_open found it.
+typedef struct codec_stream_file {
+	fad_t fad;
+	codec_qoa_info_t info;
+} codec_stream_file_t;
+
+/// @brief How a sound plays.
+typedef struct codec_stream_play {
+	/// The slots' TL, 0 (the loudest) to 255 (ST-077-R2 p. 72), and a mono sound's DIPAN (p. 86). A stereo sound's
+	/// channels are each on its own side. scsp_sound_level_set() changes them while it plays.
+	uint8_t level;
+	uint8_t pan;
+	/// Whether it plays again from loop_start once it has played its last sample, over and over.
+	bool loop;
+	/// The sample played right after the last one: any, with CODEC_QOA_FRAME_SAMPLES or more from it to the end. A
+	/// shorter loop would take more decoding than there is time for: a loop starts at a frame's first sample, and
+	/// up to 5,119 that aren't heard are decoded to get to it.
+	/// //? A 2x drive also has to seek at each turn, and a seek wasn't measured: a loop of some seconds is safe.
+	uint32_t loop_start;
+} codec_stream_play_t;
+
+typedef enum codec_stream_state {
+	/// Nothing plays: not yet, or it ended, or it was stopped.
+	CODEC_STREAM_STOPPED,
+	/// Reading and decoding what is needed to start.
+	CODEC_STREAM_STARTING,
+	CODEC_STREAM_PLAYING,
+	/// The file isn't the sound it said it was, or can't be read: it was tried again, then stopped.
+	CODEC_STREAM_FAILED
+} codec_stream_state_t;
+
+/// @brief A play's figures, from its start.
+typedef struct codec_stream_stats {
+	/// The times the sound ran out, each a silence, and the blocks (SCSP_SOUND_RING_BLOCK samples) with silence in
+	/// them because of it. Counted once there is something to play again.
+	uint32_t underruns;
+	uint32_t silent_blocks;
+	/// What there is ahead: samples of a channel in sound RAM (at least) and sectors in the CD block; and the least
+	/// there was of each since it began to play, or UINT32_MAX before then. The sectors' is from the first time they
+	/// were all there, and to when the last one of a sound without a loop was asked for.
+	uint32_t samples_ahead;
+	uint32_t samples_ahead_min;
+	uint32_t sectors_ahead;
+	uint32_t sectors_ahead_min;
+	/// Sectors taken, and times it went back to loop_start.
+	uint32_t sectors;
+	uint32_t loops;
+	/// Times its read ahead went on after another read or a stop, and times something else emptied its partition,
+	/// or a command failed, or a frame wasn't the one expected, and it was read again.
+	uint32_t resumed;
+	uint32_t read_again;
+} codec_stream_stats_t;
+
+/// @brief Takes the feed's sound RAM and sets how sounds play. Call it after each scsp_sound_init(), which takes the
+/// sound RAM back: what plays is stopped.
+///
+/// @returns CODEC_STREAM_OK, CODEC_STREAM_ERROR_ARGUMENT or CODEC_STREAM_ERROR_SOUND.
+int32_t codec_stream_init(const codec_stream_config_t *config);
+
+/// @brief Finds a sound on the disc and reads its first sector, for codec_stream_play. A game opens all its sounds
+/// as it loads: this waits for the drive, with a seek or more for each folder of the path. cd_block_init() first.
+///
+/// @returns CODEC_STREAM_OK, CODEC_STREAM_ERROR_NOT_FOUND, _READ or _FORMAT.
+int32_t codec_stream_file_open(const char *path, codec_stream_file_t *file);
+
+/// @brief Starts a sound, after stopping the one that plays. It waits for nothing: the sound is heard some updates
+/// later, once half the feed is decoded (about a quarter of a second and the drive's seek, for 8 blocks).
+///
+/// @returns CODEC_STREAM_OK, CODEC_STREAM_ERROR_ARGUMENT, or _SOUND before codec_stream_init.
+int32_t codec_stream_play(const codec_stream_file_t *file, const codec_stream_play_t *play);
+
+/// @brief Stops the sound. It waits for the job being decoded, if any (up to 7 ms), and for the drive to stop. Other
+/// reads are then done without this code.
+void codec_stream_stop(void);
+
+/// @brief Keeps the sound going: call it once in each turn of the game's loop, and never from an interrupt handler.
+/// For 44.1 kHz stereo on the native, 5.6 ms in most calls with the master decoding, and 9.9 ms at most; with the
+/// slave, 3 and 6.2. With nothing playing it does nothing.
+void codec_stream_update(void);
+
+codec_stream_state_t codec_stream_state_get(void);
+
+/// @brief The play's figures so far; of the last one when none plays. A copy of 40 bytes.
+void codec_stream_stats_get(codec_stream_stats_t *stats);
+
+/// @brief The feed it plays through, to read only: where its samples are in sound RAM, for a test or a level meter.
+const scsp_sound_feed_t *codec_stream_feed_get(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* !_JANUS_CODEC_STREAM_H_ */

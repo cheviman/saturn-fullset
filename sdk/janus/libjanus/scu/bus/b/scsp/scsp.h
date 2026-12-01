@@ -10,7 +10,8 @@
  *    (sdk/sound): it loads the driver into sound RAM and starts the 68000, copies samples after it, and
  *    sends it commands through the mailbox in sound RAM (scsp/sound.h). The SH-2 writes no slot register:
  *    the driver does. A sample longer than a slot reaches plays through a ring (#175, 23-11-2026). A song, a .mid and
- *    its .sf2 that satasset's song format converted, plays on the driver's clock (#107, 25-11-2026).
+ *    its .sf2 that satasset's song format converted, plays on the driver's clock (#107, 25-11-2026). A feed plays what
+ *    the program writes while it plays (#17, 30-11-2026).
  *
  *    A program that calls scsp_sound_init() embeds the driver with saturn_add_sound_driver(<program>)
  *    (sdk/cmake/saturn_m68k.cmake); without it the link stops at janus_sound_driver_m68k.
@@ -35,6 +36,7 @@ __BEGIN_DECLS
 #define SCSP_SOUND_ERROR_ARGUMENT	(-2)	/* a value out of its range, or a sample the call can't take */
 #define SCSP_SOUND_ERROR_QUEUE_FULL	(-3)	/* SCSP_SOUND_QUEUE_LENGTH - 1 commands wait already */
 #define SCSP_SOUND_ERROR_NOT_LOADED	(-4)	/* scsp_sound_init() was not called */
+#define SCSP_SOUND_ERROR_NOT_READY	(-5)	/* the driver hasn't cleared the feed's ring yet: ask again */
 
 /* The most samples a slot plays straight from the sample: LSA and LEA are 16-bit counts of samples from SA
  * (ST-077-R2 p. 37). A longer sample plays through a ring that scsp_sound_sample_load() reserves after it, which
@@ -134,6 +136,80 @@ int32_t scsp_sound_song_tempo_set(uint16_t tempo);
 /* Queues which tracks are off, a bit each (bit t, the .mid's track t): their sounding notes are keyed off and their
  * notes don't key on until the track is on again; a track turned on plays from its next note. */
 int32_t scsp_sound_song_tracks_set(uint32_t off);
+
+/* A feed (#17): 16-bit sound, mono or stereo, that the program writes while it plays, for a sound that is never whole
+ * in sound RAM (codec/stream.h plays one from the disc). Each channel has a ring of blocks of SCSP_SOUND_RING_BLOCK
+ * samples and its slot; a stereo feed's two slots start at the same sample. The driver clears each block its slot has
+ * played, so what isn't written in time is silence and never what played a lap before, even while the SH-2 does
+ * nothing (scsp/sound.h has how the two share the ring). What comes late is played after the silence: nothing is lost
+ * or heard twice.
+ *
+ * A play is: scsp_sound_feed_open(); scsp_sound_feed_write() until enough is ahead; scsp_sound_feed_start(), once the
+ * driver has cleared the ring (some 10 ms a channel for 8 blocks, while the SH-2 does other things); and from there
+ * on, scsp_sound_feed_write() more often than the sound runs out.
+ *
+ * Cost. Sound RAM: a channel takes SCSP_SOUND_FEED_PART_SIZE(blocks), 8,192 bytes a block and 12 more: 8 blocks of
+ * stereo are 128 KB. How long the program may not write without a silence, from a full ring: blocks - 3 whole blocks,
+ * 464 ms with 8 of them at 44.1 kHz (the block the slot is in, the one after it and the one being cleared can't be
+ * counted on). The SH-2's time is in the calls below, at 26.8 MHz: in all 0.64 us a sample written, 5.6% of an SH-2
+ * for 44.1 kHz stereo. The 68000 clears 4,096 samples a block a channel, 256 at each pass of its loop. */
+#define SCSP_SOUND_FEED_CHANNELS_MAX	2
+/* Where a stereo feed's two channels go: each on its own side only (DIPAN, ST-077-R2 p. 86, Table 4.28). */
+#define SCSP_SOUND_FEED_PAN_LEFT	0x1F
+#define SCSP_SOUND_FEED_PAN_RIGHT	0x0F
+
+typedef struct scsp_sound_feed {
+	uint32_t address;	/* the first channel's part, its byte address in sound RAM; the second's is after it */
+	uint8_t channels_max;
+	uint8_t blocks;
+	/* The play's: its slots, from this one up, and how many. */
+	uint8_t slot;
+	uint8_t channels;
+	bool open;		/* its FEED_OPEN commands are queued */
+	bool playing;		/* and its FEED_START */
+	uint16_t turn;		/* the play's number, which the driver gives back once it has opened the feed */
+	/* Where the next sample goes: its block, from the play's first and modulo 65536, that block's place in the ring,
+	 * and the samples in it already. */
+	uint16_t block;
+	uint16_t ring_block;
+	uint16_t offset;
+	/* How many times this play ran out of sound, and the blocks that had some silence in them, or were all of it,
+	 * because of that. They are counted when the program comes to write (scsp_sound_feed_room_get() or _write()). */
+	uint32_t underruns;
+	uint32_t silent_blocks;
+} scsp_sound_feed_t;
+
+/* Takes a feed's sound RAM, after what was loaded before: channels is the most its sounds have, 1 or 2, and blocks
+ * SCSP_SOUND_FEED_BLOCKS_MIN to _MAX (4 to 15). SCSP_SOUND_ERROR_NO_ROOM when it doesn't fit. scsp_sound_init()
+ * forgets it, as it does the samples. */
+int32_t scsp_sound_feed_alloc(scsp_sound_feed_t *feed, uint8_t channels, uint8_t blocks);
+
+/* Begins a play of channels channels on the slots from slot up: what they played stops, and the driver clears the
+ * ring. Queued, a command a channel (some 20 us each); after an error the feed isn't open, and this may be called
+ * again. A slot is the feed's until scsp_sound_feed_stop(): a play of anything else on it takes it away. */
+int32_t scsp_sound_feed_open(scsp_sound_feed_t *feed, uint8_t slot, uint8_t channels);
+
+/* How many samples a channel can take now (some 10 us): 0 until the driver opens the feed. */
+uint32_t scsp_sound_feed_room_get(scsp_sound_feed_t *feed);
+
+/* Copies count samples of each channel (samples[0] the left or only one, samples[1] the right, each 2-aligned) after
+ * the ones before. Returns how many it took, less than count when there is no more room. 0.64 us a sample, 0.2 more
+ * when samples isn't 4-aligned where the ring is. */
+uint32_t scsp_sound_feed_write(scsp_sound_feed_t *feed, const int16_t * const *samples, uint32_t count);
+
+/* Queues the key on of the feed's slots, all at the same sample, with the pitch and the level of play, and its pan
+ * when the sound is mono; its loop fields aren't read. SCSP_SOUND_ERROR_NOT_READY while the ring isn't clear: call it
+ * again later. With less than two blocks written, what is written after this begins two blocks past the start. */
+int32_t scsp_sound_feed_start(scsp_sound_feed_t *feed, const scsp_sound_play_t *play);
+
+/* At least how many samples of a channel are written and not yet played. */
+uint32_t scsp_sound_feed_ahead_get(const scsp_sound_feed_t *feed);
+
+/* Whether the slots have played all that was written: the end of a sound to which nothing more is written. */
+bool scsp_sound_feed_played_get(const scsp_sound_feed_t *feed);
+
+/* Queues the stop of the feed's slots. After SCSP_SOUND_ERROR_QUEUE_FULL the feed isn't stopped: call it again. */
+int32_t scsp_sound_feed_stop(scsp_sound_feed_t *feed);
 
 /* The commands the driver has executed since scsp_sound_init(), modulo 65536 (the mailbox's DONE). */
 uint16_t scsp_sound_done_get(void);
