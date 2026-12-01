@@ -5,7 +5,9 @@
  * Israel Jacquez <mrkotfw@gmail.com>
  */
 
-.macro MACRO_EXCEPTION_TRAMPOLINE symbol:req message:req
+#include <crash/crash-asm.h>
+
+.macro MACRO_EXCEPTION_TRAMPOLINE symbol:req message:req at:req
 .align 4
 .global \symbol
 .type \symbol, @function
@@ -44,6 +46,7 @@
         mova 2f, r0
         mov.l r13, @-r15
         mov r0, r5
+        mov #\at, r6
         jsr @r14
         mov r15, r4
 
@@ -51,14 +54,59 @@
 
 1: .long  ___exception_assert
 2: .asciz "\message"
+.size \symbol, . - \symbol
 .endm
 
 .text
 
-MACRO_EXCEPTION_TRAMPOLINE ___exception_illegal_instruction "Illegal instruction"
-MACRO_EXCEPTION_TRAMPOLINE ___exception_illegal_slot "Illegal slot"
-MACRO_EXCEPTION_TRAMPOLINE ___exception_cpu_address_error "CPU address error"
-MACRO_EXCEPTION_TRAMPOLINE ___exception_dma_address_error "DMA address error"
+MACRO_EXCEPTION_TRAMPOLINE ___exception_illegal_instruction "Illegal instruction" CRASH_AT_PC
+MACRO_EXCEPTION_TRAMPOLINE ___exception_illegal_slot "Illegal slot" CRASH_AT_NEAR
+MACRO_EXCEPTION_TRAMPOLINE ___exception_cpu_address_error "CPU address error" CRASH_AT_ACCESS
+MACRO_EXCEPTION_TRAMPOLINE ___exception_dma_address_error "DMA address error" CRASH_AT_NEAR
+
+/* The master's NMI (vector 11, kernel/crash/crash.c, #368): the slave asks for it when it has failed. The rest, the
+ * reset button's and a clock change's, go to the entry the vector had, with every register and the stack as the CPU
+ * left them: the jump's delay slot takes R0 back. crash-asm.h says what each state does with one. The slave's can
+ * come late, when the master has already seen its flag in the job system (cpu_job.c). */
+.align 4
+.global ___exception_nmi
+.type ___exception_nmi, @function
+
+___exception_nmi:
+        mov.l r0, @-r15
+        mov.l 1f, r0
+        mov.l @r0, r0
+        tst r0, r0
+        bt 5f
+        mov.l 2f, r0
+        mov.l @r0, r0
+        tst r0, r0              /* CRASH_MASTER_RUNS */
+        bt 7f
+        cmp/eq #CRASH_MASTER_TAKEN, r0
+        bt 6f
+5:
+        mov.l 4f, r0
+        mov.l @r0, r0
+        tst r0, r0
+        bt 6f
+        jmp @r0
+        mov.l @r15+, r0
+6:
+        mov.l @r15+, r0
+        rte
+        nop
+7:
+        mov.l 3f, r0
+        jmp @r0
+        nop
+
+.align 4
+
+1: .long ___crash_slave_failed
+2: .long ___crash_master_state
+3: .long ___crash_slave_take
+4: .long ___crash_nmi_previous
+.size ___exception_nmi, . - ___exception_nmi
 
 /* The user break (vector 12): the stack guard's (cpu_ubc.c, #194). Unlike the trampolines above it does
  * not build its frame where R15 is: when the guard asked for the break, R15 is in the stack's last 256
@@ -117,6 +165,7 @@ MACRO_EXCEPTION_TRAMPOLINE ___exception_dma_address_error "DMA address error"
 
 1: .long \stack
 2: .long ___exception_user_break
+.size \symbol, . - \symbol
 .endm
 
 MACRO_USER_BREAK_TRAMPOLINE ___exception_user_break_master ___master_stack

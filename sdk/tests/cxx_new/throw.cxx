@@ -65,7 +65,8 @@ _on_terminate(void)
 {
 	printf("terminate\n");
 
-	abort();
+	// Not abort(), which writes the crash's text after this one (#25).
+	_Exit(EXIT_FAILURE);
 }
 
 int

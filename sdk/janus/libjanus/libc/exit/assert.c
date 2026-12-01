@@ -5,72 +5,44 @@
  * Israel Jacquez <mrkotfw@gmail.com>
  */
 
-#include <stdbool.h>
-#include <assert.h>
-#include <stdlib.h>
+#include <stddef.h>
+#include <stdint.h>
 
-#include <cpu/intc.h>
-#include <vdp.h>
-#include <dbgio/dbgio.h>
+#include <sys/cdefs.h>
 
-#include <internal.h>
-#include <cpu-internal.h>
-#include <vdp-internal.h>
-
-#define ASSERTION_MAX_COUNT 3
+#include <crash/crash-internal.h>
 
 /* A 32-bit int in decimal: its sign, ten digits and the end */
 #define LINE_BUFFER_SIZE    12
 
+/* __assert_func's arguments, by their registers */
+#define ARG_FILE            4
+#define ARG_LINE            5
+#define ARG_FUNC            6
+#define ARG_EXPR            7
+
 static void _message_puts(void (*text_puts)(const char *text), const char *file, int line, const char *func,
   const char *failed_expr);
 
-/*
- * The text goes out through the SCI first (#26): that needs nothing but this
- * CPU, while the screen needs the VDP2, dbgio and the V-BLANK, any of which
- * may be what failed, and __reset turns the slave off, which is where an
- * assert of the slave's ends. The lines logged before it go out ahead of it.
- *
- * picolibc's assert.h calls __assert_func with the line as an int (#48),
- * where libyaul's entry point took it as a string; the message is the
- * same, on the screen as before.
- */
-void __noreturn
-__assert_func(const char *file, int line, const char *func, const char *failed_expr)
+static void
+_title_put(const crash_t *crash, crash_puts_t puts)
 {
-    /* In the case where we fail an assertion within this function */
-    static int32_t assertion_count = -1;
+    const uint32_t * const args = crash->regs.r;
 
-    if (assertion_count >= ASSERTION_MAX_COUNT) {
-        abort();
-    }
+    _message_puts(puts, (const char *)args[ARG_FILE], (int)args[ARG_LINE], (const char *)args[ARG_FUNC],
+      (const char *)args[ARG_EXPR]);
+}
 
-    assertion_count++;
-
-    _message_puts(__cpu_sci_tx_crash_puts, file, line, func, failed_expr);
-
-    if (assertion_count == 0) {
-        __reset();
-
-        dbgio_init();
-        dbgio_dev_deinit();
-        dbgio_dev_default_init(DBGIO_DEV_VDP2);
-        vdp2_tvmd_vblank_in_next_wait(1);
-        dbgio_dev_font_load();
-
-        dbgio_puts("[H[2J");
-    } else {
-        dbgio_puts("\n");
-    }
-
-    _message_puts(dbgio_puts, file, line, func, failed_expr);
-
-    vdp2_tvmd_vblank_in_next_wait(1);
-    dbgio_flush();
-    __vdp2_commit(0);
-    __vdp2_commit_wait(0);
-
-    abort();
+/*
+ * From assert_entry.sx, where picolibc's assert.h calls __assert_func (#48),
+ * with the registers as they are at the call. The arguments are four of them,
+ * and the crash's report has them all, so it is the report that says them
+ * wherever its text goes (#25). __used: only that file names it.
+ */
+void __noreturn __used
+__crash_assert(const cpu_registers_t *regs)
+{
+    __crash(regs, _title_put, NULL, CRASH_AT_CALL);
 }
 
 /* The same text to the SCI and to the screen */

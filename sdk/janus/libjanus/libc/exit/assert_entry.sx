@@ -1,0 +1,15 @@
+/*
+ *    Name:         assert_entry.sx
+ *    Description:  A failed assert's entry (#25): assert.c has the rest. A file of its own, so that a program with no
+ *                  assert links neither (#26)
+ *    Version:      0.1.0
+ *    Created:      30-11-2026
+ *    Modified:     30-11-2026
+ *    Author:       Sebastian Toyos
+ */
+
+#include "call_registers.inc"
+
+.text
+
+MACRO_CALL_REGISTERS ___assert_func ___crash_assert

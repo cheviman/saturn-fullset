@@ -47,7 +47,9 @@ extern void __cpu_sci_tx_crash_puts(const char *text);
 /* The user break controller of the CPU that calls it: its stack guard on channel A (cpu_ubc.c, #194) */
 extern void __cpu_ubc_init(void);
 
-/* The exception screen, which ends in abort() (cpu_init.c) */
-extern void __exception_assert(const cpu_registers_t * restrict regs, const char * restrict exception_name);
+/* An exception of the CPU that calls it: its crash, which doesn't return (cpu_init.c). `at` is what its saved PC
+ * says, a CRASH_AT_* (crash/crash-asm.h) */
+extern void __exception_assert(const cpu_registers_t * restrict regs, const char * restrict exception_name,
+  uint32_t at) __noreturn;
 
 #endif /* !_CPU_INTERNAL_H_ */

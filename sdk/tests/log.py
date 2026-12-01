@@ -6,7 +6,7 @@ Description:  The log test (#26): builds sdk/tests/log in Debug, in Release, and
               --sci-out: the levels, the FIFO, its overflow line and the time it takes, the log beside stdout and
               dbgio, the slave, the lines still in the FIFO when the program ends, and an assert's text on the
               SCI and on the screen.
-Version:      0.1.0
+Version:      0.2.0
 Created:      30-11-2026
 Modified:     30-11-2026
 Author:       Sebastian Toyos
@@ -148,6 +148,15 @@ def assert_text(function, expression):
 
 
 ASSERT_FUNCTION, ASSERT_EXPRESSION = "dbgio_dev_default_init", "dev < DBGIO_DEV_COUNT"
+
+
+# What follows an assert's line since #25: the CPU, the registers, and the calls, which sdk/tests/crash.py checks.
+CRASH_REST_RE = re.compile(r"On the master SH-2:\n(?:(?:\w+ +[0-9A-F]{8} ?)+\n){8}.*\Z", re.S)
+
+
+def crash_cut(text):
+	"""The text up to a crash's CPU, registers and calls, or all of it when it doesn't end with them."""
+	return CRASH_REST_RE.sub("", text)
 
 
 def log_text(level, text):
@@ -305,6 +314,7 @@ def check_levels(run, build, config, base):
 	for name, threshold in (("log_levels", program), ("log_levels_error", "error"), ("log_levels_trace", "trace")):
 		lines, screen = run_disc(run, build, name, base, dump=(name == "log_levels"))
 		text, cycles = sent(lines, "master")
+		text = crash_cut(text)
 		texts[name] = text
 		expected = levels_expected(threshold, libjanus)
 		label = "%s %s (%s, libjanus %s)" % (config, name, threshold, libjanus)
@@ -314,7 +324,7 @@ def check_levels(run, build, config, base):
 		if screen is not None:
 			message = assert_text(ASSERT_FUNCTION, ASSERT_EXPRESSION).rstrip("\n")
 			rows = [message[i:i + SCREEN_COLUMNS].rstrip() for i in range(0, len(message), SCREEN_COLUMNS)]
-			check(screen == rows + [""] * (len(screen) - len(rows)), label + ": the assert on the screen",
+			check(screen[:len(rows) + 1] == rows + ["On the master SH-2:"], label + ": the assert on the screen",
 				"expected %r, got %r" % (rows, [r for r in screen if r]))
 		# The binary: each level's own text, and no other level's.
 		binary = (build / (name + ".bin")).read_bytes()
@@ -345,6 +355,7 @@ def check_buffer(run, build, config, base):
 	"""The FIFO: which lines go out, the overflow lines, and the time."""
 	lines, _ = run_disc(run, build, "log_buffer", base)
 	text, cycles = sent(lines, "master")
+	text = crash_cut(text)
 	times = {name: tuple(int(v) for v in values) for name, *values in TIME_RE.findall(text)}
 	expected = buffer_expected()
 	got = TIME_RE.sub("", text)

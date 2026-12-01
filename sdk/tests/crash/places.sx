@@ -1,0 +1,188 @@
+/*
+ *    Name:         places.sx
+ *    Description:  Where the access of a CPU address error can be from the saved PC (#25): the console takes the
+ *                  error one instruction after the access, or two when it is a delay slot (#161), and those may be
+ *                  in another function. One place for each disc, by CRASH_PLACE, the mark's name.
+ *    Version:      0.1.0
+ *    Created:      30-11-2026
+ *    Modified:     30-11-2026
+ *    Author:       Sebastian Toyos
+ *
+ * place_run(address) always goes through place_do, so each place has the same frames: place_do or the function it
+ * calls, its callers, and main. The address is misaligned. What tests/crash.py looks for are the global labels:
+ * place_access is the access, and place_run_call and place_do_call are the calls.
+ */
+
+#define PLACE_ROW	0	/* the access, one instruction more */
+#define PLACE_LOADED	1	/* the same, and the access loads its own base */
+#define PLACE_BRANCH	2	/* the access, then a branch taken */
+#define PLACE_SLOT	3	/* the access in a branch's delay slot */
+#define PLACE_CALL	4	/* the access, then a call */
+#define PLACE_CALL_SLOT	5	/* the access in a call's delay slot */
+#define PLACE_RET	6	/* the access, then a return */
+#define PLACE_RET_SLOT	7	/* the access in a return's delay slot */
+#define PLACE_NOT_TAKEN	8	/* the access, then a delayed branch that isn't taken */
+#define PLACE_TWO	9	/* two accesses that can both have erred: neither is said */
+#define PLACE_RET_TAIL	10	/* PLACE_RET_SLOT, with the caller's own PR back before the error is taken */
+
+#ifndef CRASH_PLACE
+#error "CRASH_PLACE is set by CMakeLists.txt: one of the places above"
+#endif
+
+/* Where satsym reads it: gas's own is .eh_frame. Each function's goes to its end, its constants too, as GCC's: satsym
+ * takes it only when it covers the whole function */
+.cfi_sections .debug_frame
+
+.text
+
+/* uint32_t place_run(uint32_t address) */
+.align 2
+.global _place_run
+.type _place_run, @function
+_place_run:
+	.cfi_startproc
+	sts.l	pr, @-r15
+	.cfi_def_cfa_offset 4
+	.cfi_offset 17, -4
+	mov.l	.Ldo, r0
+.global _place_run_call
+_place_run_call:
+	jsr	@r0
+	add	#-16, r15		/* as GCC does: the frame's room in the first call's delay slot */
+	.cfi_def_cfa_offset 20
+	add	#16, r15
+	.cfi_def_cfa_offset 4
+	lds.l	@r15+, pr
+	.cfi_def_cfa_offset 0
+	.cfi_restore 17
+	rts
+	nop
+.align 2
+.Ldo:
+	.long	_place_do
+	.cfi_endproc
+.size _place_run, . - _place_run
+
+.align 2
+.global _place_do
+.type _place_do, @function
+_place_do:
+	.cfi_startproc
+	sts.l	pr, @-r15
+	.cfi_def_cfa_offset 4
+	.cfi_offset 17, -4
+	mov	#1, r2
+	tst	r2, r2			/* T = 0 */
+#if CRASH_PLACE == PLACE_ROW
+.global _place_access
+_place_access:
+	mov.l	@r4, r0
+	add	#1, r1
+#elif CRASH_PLACE == PLACE_LOADED
+.global _place_access
+_place_access:
+	mov.l	@r4, r4
+	add	#1, r1
+#elif CRASH_PLACE == PLACE_BRANCH
+.global _place_access
+_place_access:
+	mov.l	@(4, r4), r0
+	bf	1f
+	add	#2, r1
+	add	#3, r1
+1:
+	add	#4, r1
+#elif CRASH_PLACE == PLACE_SLOT
+	add	#1, r1
+	bra	1f
+.global _place_access
+_place_access:
+	mov.w	@(r0, r4), r3
+	add	#2, r1
+1:
+	add	#3, r1
+	add	#4, r1
+#elif CRASH_PLACE == PLACE_CALL
+	mov.l	.Lcallee, r1
+.global _place_access
+_place_access:
+	mov.l	r0, @r4
+	jsr	@r1
+	nop
+#elif CRASH_PLACE == PLACE_CALL_SLOT
+	mov.l	.Lcallee, r1
+	jsr	@r1
+.global _place_access
+_place_access:
+	mov.l	@r4, r4
+#elif (CRASH_PLACE == PLACE_RET) || (CRASH_PLACE == PLACE_RET_SLOT) || (CRASH_PLACE == PLACE_RET_TAIL)
+	mov.l	.Lcallee, r1
+.global _place_do_call
+_place_do_call:
+	jsr	@r1
+	nop
+#if CRASH_PLACE == PLACE_RET_SLOT
+	add	#1, r1
+	add	#2, r1
+#endif
+#elif CRASH_PLACE == PLACE_NOT_TAKEN
+.global _place_access
+_place_access:
+	mov.l	@r4, r0
+	bt/s	1f
+	add	#1, r1
+	add	#2, r1
+1:
+	add	#3, r1
+#elif CRASH_PLACE == PLACE_TWO
+	bf	2f
+1:
+	mov.l	@r4, r0
+	bra	3f
+	add	#1, r1
+2:
+	mov.l	@(8, r4), r0
+	add	#1, r1
+.global _place_near
+_place_near:
+3:
+	add	#2, r1
+#endif
+	add	#5, r1
+	lds.l	@r15+, pr
+	.cfi_def_cfa_offset 0
+	.cfi_restore 17
+	rts
+	nop
+.align 2
+.Lcallee:
+	.long	_place_callee
+	.cfi_endproc
+.size _place_do, . - _place_do
+
+.align 2
+.global _place_callee
+.type _place_callee, @function
+_place_callee:
+	.cfi_startproc
+	add	#1, r2
+#if CRASH_PLACE == PLACE_RET
+.global _place_access
+_place_access:
+	mov.l	@r4, r0
+	rts
+	add	#1, r3
+#elif (CRASH_PLACE == PLACE_RET_SLOT) || (CRASH_PLACE == PLACE_RET_TAIL)
+	rts
+.global _place_access
+_place_access:
+	mov.w	@(2, r4), r0
+#else
+	add	#1, r3
+	add	#1, r5
+	add	#1, r6
+	rts
+	nop
+#endif
+	.cfi_endproc
+.size _place_callee, . - _place_callee

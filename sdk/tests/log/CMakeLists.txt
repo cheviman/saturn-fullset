@@ -29,12 +29,13 @@ saturn_add_disc(log_levels SOURCES levels.c IP_TITLE "SATURN-FULLSET LOG")
 saturn_add_disc(log_levels_error SOURCES levels.c IP_TITLE "SATURN-FULLSET LOG" LOG_LEVEL error)
 saturn_add_disc(log_levels_trace SOURCES levels.c IP_TITLE "SATURN-FULLSET LOG" LOG_LEVEL trace)
 
+# No symbols (#25): a Debug build's have the lines of the sources, which these programs' comparison is not about.
 # A program whose calls are all below its threshold, the same program with no calls, whose binary must be the same,
 # and the control, the calls kept, whose binary must not.
-saturn_add_program(log_quiet SOURCES quiet.c LOG_LEVEL error)
-saturn_add_program(log_quiet_empty SOURCES quiet.c LOG_LEVEL error)
+saturn_add_program(log_quiet SOURCES quiet.c LOG_LEVEL error CRASH_SYMBOLS OFF)
+saturn_add_program(log_quiet_empty SOURCES quiet.c LOG_LEVEL error CRASH_SYMBOLS OFF)
 target_compile_definitions(log_quiet_empty PRIVATE QUIET_EMPTY)
-saturn_add_program(log_quiet_control SOURCES quiet.c LOG_LEVEL trace)
+saturn_add_program(log_quiet_control SOURCES quiet.c LOG_LEVEL trace CRASH_SYMBOLS OFF)
 # The stacks' symbols are the IP.BIN's (saturn.cmake); these have none. saturn_add_disc's defaults.
 foreach(_name IN ITEMS log_quiet log_quiet_empty log_quiet_control)
 	target_link_options(${_name} PRIVATE

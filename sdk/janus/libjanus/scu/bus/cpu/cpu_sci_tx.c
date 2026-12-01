@@ -319,7 +319,9 @@ __cpu_sci_tx_line_put(const char *line, uint32_t length)
 	cpu_intc_mask_set(mask);
 }
 
-void
+// __used, as the flush below: a program's printf is a builtin, so stdio.c, which calls this, can be linked after LTO
+// has dropped it. cpu_ubc.c's fprintf kept it in every program until its text went to the crash's (#25).
+void __used
 __cpu_sci_tx_char_put(char ch)
 {
 	volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;

@@ -2781,8 +2781,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - **The guard is the user break controller's channel A** (SH7604 hardware manual, section 6): a break on any
     CPU write to the 256 bytes from the stack's end, each CPU its own. The handler (vector 12) keeps one longword
     on the overflowed stack, rebuilds its frame at the stack's top, writes `Exception occurred: Stack overflow
-    (master)` and the bounds through stderr (the SCI), and on the master shows libyaul's exception screen, which
-    #25's crash screen will replace. The slave stops alone. 256 bytes because the mask takes whole address bits
+    (master)` and the bounds through the SCI and on the crash screen (#25, below), and since #368 the slave's stops
+    the master too. 256 bytes because the mask takes whole address bits
     and a frame of the recursions met so far is 28 to 64 bytes; tops and sizes are multiples of it.
   - **What it does not catch**, in `cpu/ubc.h`: a user break is level 15, so an overflow with the mask at 15 (a
     level 15 handler, a masked section) is reported when the mask comes down; a frame bigger than the guard that
@@ -2790,6 +2790,127 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - **The cJSON discs' stack is the whole of low work RAM** (top `0x00300000`, size 1 MB): their 280 KB of
     recursion would trip the default guard. Low work RAM's heap takes what is below a stack there (#218): with this
     one, nothing.
+- **A failure on either SH-2 stops the program on one screen, the master's, and the slave asks for it with an NMI**
+  (01-12-2026, #25, #368), `kernel/crash/`. An exception, an assert and `abort()` go through the same steps on the
+  CPU that fails: its report (the registers and the addresses of its frames), its text on its own SCI, and the
+  screen. libyaul had two screens, the exception's and the assert's, both through dbgio, and `abort()` stopped with
+  nothing.
+  - **#368's hang had two causes.** An assert on the slave reached `__reset()`, whose SSHOFF turned the slave off
+    before it drew anything; the manual lets only the master issue SSHOFF (ST-169-R1, table 2.5, p. 20). And an
+    exception on the slave never reached Janus: `__cpu_init` set the four vectors in the master's table only, so it
+    went to the BIOS's handlers. Now the master sets them in both tables, as the BIOS's call made by the slave doesn't
+    set its own (#26).
+  - **The screen is the master's.** The VDP2's registers and Janus's copy of them are the master's, and it must turn
+    the slave off first. The slave leaves its report in the cache-through partition, sets its flag after it (each word
+    has one writer, and a report points only at constants), and asks the SMPC for the master's NMI: NMIREQ may be
+    issued by either SH-2, and it isn't masked by RESDISA (pp. 20 and 32). The answer is another flag. The slave asks
+    up to four times, since two CPUs that find SF at 0 together can lose a command.
+  - **An NMI and no time limit.** A wait with a limit has to tell a slow job from a failed one, and no time does. The
+    NMI comes only from a CPU that has failed. It reaches a master that waits in `cpu_jobs_wait`, in
+    `cpu_jobs_job_wait` or in a loop over `cpu_jobs_done`, one in a loop of its own, and one with its interrupts
+    masked. It costs nothing until then. The limits there are bound what a CPU that has already failed waits for: SF,
+    the master's answer, and the slave's text before SSHOFF cuts it.
+    - Dead: an interrupt on the slave's notification (the master's input capture). It can be masked, the program may
+      use that entry, and the job system takes the flag with no interrupt, so a waiting master puts nothing on the
+      bus (#49).
+    - Dead: the slave draws the screen. The master would go on writing the VDP2 over it.
+    - A program with its own NMI handler takes Janus's out of the vector. For that the slave also sends its
+      notification, and the job system's three waits look at the slave's flag, when one comes and before they wait.
+      Nothing covers that program outside a job but the slave's SCI (the disc `crash_slave_own_nmi_out` says so).
+  - **The NMI's entry is ahead of the one the vector had** (the BIOS's), which gets the NMIs that aren't a crash's,
+    with the registers as they came: the reset button's and a clock change's, which the BIOS waits for asleep. What
+    the master does with one depends on its state (`crash-asm.h`):
+    - Running: with the slave's flag set, it takes the slave's crash.
+    - Sending a crash's text: it drops it. The job system's polls can see the flag before the slave's NMI comes, and
+      that NMI is then late. Given to the BIOS's handler, it starts the console again. That happened in one build of
+      this work: `crash_job_assert_poll` stayed on `the program runs`, with 16 characters of the slave's text sent. The
+      native's trace has the master in the ROM at frame 682 and in the BIOS's start at 683, with the slave reset; by
+      frame 1500 the program had started again, failed again, and shown its screen. It depends on when the polls are,
+      a few cycles between the slave's last look at the master's state and its NMI: the same build passed with a longer
+      path in the assert's text, and so did eight discs that polled, with the NMI given to the BIOS. A master that
+      looks at the flag in a tight loop never gets a late one, as it takes the crash before the slave's last look. So
+      `crash_slave_late` doesn't depend on time: the master has failed by itself, and a healthy slave waits for its
+      state, sets the flag and asks for the NMI. With the NMI given to the BIOS it stays on `the program runs`.
+    - Drawing the screen: it goes to the vector's handler, since `__reset()` takes the display to 320 dots, which is a
+      clock change in a program at 352. The slave stopped asking when the crash was taken, and the text took far longer
+      than its NMI's 30 us. //? On the native, dropping that NMI too works (`crash_slave_clock` passes), so what
+      the BIOS's handler does for a clock change isn't known; it gets it all the same.
+  - **Both CPUs fail:** the master shows its own crash, then the slave's title and frames. Either one may have
+    caused the other.
+  - **A failure inside the crash's own code** goes on from the same step with no title and no names, since one of them
+    may be what failed, and then to the next step, up to the CPU stopping. The text says so.
+  - **The frames** come from `satsym`'s table, the registers and the stack (`crash_trace.c`). A read is only made at an
+    aligned address in work RAM, a caller's frame must be above its callee's, and the list stops with `?` at what isn't
+    known. What was found on the way:
+    - **The PC of a CPU address error isn't the failure's**, and can be in another function: the console takes it one
+      instruction after the access, two from a delay slot (#161, #162). The access is looked for among the ones PC can
+      come from: in a row, through a branch of the function, through the call that led to its start, or through a
+      return from the call before it. Each is checked against the registers: its address errs, or it is fine but a
+      register it comes from has changed since. The surest one is shown, and if two are equally sure, neither: `near`.
+      //? A write to the on-chip modules takes one instruction more and isn't looked for, and what the console does
+      //? with a branch right after the access isn't measured (rows 49 and 50 of `sh2_exceptions`).
+    - **GCC makes a frame's room in the first call's delay slot** (`add #-80,r15`), and the unwind row for it starts at
+      the return address. The row before the slot is 80 bytes short. The row at the return address can be another
+      block's, after a call that doesn't return. So the rule is the one at the call, plus what the slot does to R15.
+    - **A function with an RTE is in a vector**, and its unwind data gives the PR of the code it interrupted, which
+      called nothing. The list stops there. //? The interrupted code's PC is on the stack and isn't followed.
+    - **picolibc's `memcpy` and `memset` are symbols with no type**, and their code had the name of the function
+      before them (`__exception_user_break_slave`). satsym now takes global symbols with no type that aren't inside
+      a function with a size, and its test takes the same from readelf.
+    - **LTO put `main` inside `__sys_init`** in some programs, so a list ended with `__sys_init main.c:80`. The start
+      calls it through a pointer GCC can't see through. satsym doesn't read the names of inlined functions (#398) or
+      `.eh_frame` (#397).
+    - gas gives a source line to an instruction and not to a `.word`, so an undefined code written as one has the line
+      before it, for `addr2line` too.
+  - **The symbols are in the program's binary.** `satsym embed` adds the table at `___end`, which is where the binary
+    already ends (`.uncached` is loaded after `.bss`, so `.bss` is in it), and writes its size and its sum in a word
+    of the program that starts at 0. The heap starts after the table. The sum (FNV-1a) is checked at the crash, so a
+    table the program wrote over gives no names, not wrong ones.
+    - Dead: a file on the disc read at the crash. `__reset()` turns the CD block off (CDOFF), and the read would need
+      the drive, the file system and a buffer in a program that has just failed.
+    - Dead: the table as a section of the link, which needs a second link with the first one's addresses.
+    - On in Debug, off in Release: hello's is 34,512 bytes for 43,640 of code, most of it lines (14,200) and unwind
+      rows (8,023). A program with `SPECS` or a `LINKER_SCRIPT` has none by default, as it may not link libjanus.
+  - **The screen doesn't use dbgio or the heap**, which may be what is broken. The CPU writes the page, with dbgio's
+    font and at its addresses, so what reads dbgio's text reads this. Every VDP2 register but the TV mode starts
+    from 0: `__reset()` leaves a colour offset, the windows, the mosaic and the colour RAM mode as the program had
+    them. `crash_broken` has them all, and its heap written over.
+  - **How it joins #348** (`claude/priceless-solomon-1a410c`, not merged here): its change to `reset-internal.c` is the
+    same `vdp2_vram_cycp_clear()` that #344 already put in the same place, so one call is left when they join, with
+    both comments. The screen depends on neither, and passes (`crash_address`, `crash_broken`, `crash_job_assert_all`,
+    `crash_slave_clock`) with no call there and with both: it sets the four banks' patterns itself, the three NBG3 doesn't
+    use to no access, which is the state #348's console run showed the text under (its black step and its `janus`
+    disc). #348's probe runs the old handler's steps one by one, in its own code, so it keeps measuring what it measured;
+    what it says of s9's screen (`sgl_events`) needs a new photo, since s9 now ends on this screen.
+  - **It closes the gap of #26's crash text**: an exception's goes out through the SCI too, with
+    `__cpu_sci_tx_crash_puts`, before the screen. //? Which SH-2's TxD reaches the rear port isn't known (#3), so a
+    crash of the slave is sent by both. `__cpu_sci_tx_char_put` is `__used` now: cpu_ubc.c's `fprintf` had been
+    keeping it in every program for `stdio.c`, which LTO can bring in after dropping it.
+  - **What changes for a program:** `abort()` shows its caller, and on the slave it stops the program (it stopped the
+    slave alone, as `exit()` still does). The C++ tests' terminate handlers end with `_Exit`, as their slave's had
+    to leave the master running. A slave's stack overflow no longer lets the master go on, which `stack.py` expected.
+    An assert's screen has registers and addresses, which are each program's own, and `mic3d/split.py` compared two
+    programs' frames. Other sessions were changing both scripts, so their changes are patches for the join. Both
+    `cpu_job.c` copies the stale controls build (`tests/jobs`, `tests/mic3d`) need only installed headers, so
+    `cpu_job.c` declares `__crash_slave_check` itself.
+  - **Measured** (Windows, the native built from b6a2778e's `emu/`, BIOS 1.01a (U)): `crash.py` passes
+    (312 `ok` lines), with 45 discs in Release and four in Debug. The sdk of 99fb11aa fails 11 checks, in
+    `crash_address`, `crash_undefined`, `crash_null`, `crash_assert`, `crash_slave_masked` and four job discs
+    (`crash_null` and the five of the slave stay on `the program runs`), and passes the two slow jobs run. One piece
+    taken out at a time fails its own disc, and another disc still passes: the slave's vectors
+    (`crash_job_address_all`), the NMI (`crash_slave_masked`), the job system's look at the flag
+    (`crash_slave_own_nmi`), the late NMI dropped (`crash_slave_late`), the call's delay slot (`crash_place_row`) and
+    the end at an interrupt handler (`crash_interrupt`). `satsym_test.py` passes on its own program, and `embed` is in
+    it. With an SDK program's ELF it fails as before this, on `__udivdi3` (#397). `log.py`, `jobs.py` and its two
+    controls, `cxx_runtime.py`, `cxx_new.py` and `dbgio_planes.py` pass. `split.py` gives 34 of its 36 pairs without
+    its patch, all but the two that stop on an assert, and 36 of 36 with it. `stack.py` passes its five discs with its
+    own, on the version #377 left.
+    At -Og GCC doesn't look for NULL dereferences: that program reads the BIOS's ROM and goes on.
+    hello's binary, Release and no symbols, goes from 94,616 to 102,652 bytes (+8,036; some 1,200 more before
+    the crash's files were compiled with -Os). The crash takes some 650 bytes of the failing CPU's stack, by its unwind
+    rows. If the slave never says it has sent its text, the screen comes 16 seconds later (fields 682 to 1669).
+    Not measured: Linux, macOS, and the console, where everything here waits for photos (`sdk/README.md` has the
+    discs), the slave's NMIREQ among it.
 - **What the three SH-2 recompilers give us** (26-11-2026, #53; what each one does: `research.md`):
   - **Taken, as an idea: satrecomp's "exact" blocks.** An instruction of a translated block is a call to the
     interpreter's own handler with its opcode as a constant, and the block makes the interpreter's checks after

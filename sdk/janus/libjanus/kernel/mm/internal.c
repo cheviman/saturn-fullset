@@ -14,6 +14,8 @@
 
 #include <internal.h>
 
+#include <crash/crash-internal.h>
+
 #define TLSF_HANDLE_PRIVATE       (0)
 #define TLSF_HANDLE_USER          (1)
 #define TLSF_HANDLE_COUNT         (2)
@@ -21,7 +23,9 @@
 #define TLSF_POOL_PRIVATE_START ((uint32_t)&_private_pool[0])
 #define TLSF_POOL_PRIVATE_SIZE  (0xA000)
 
-#define TLSF_POOL_USER_START    ((uint32_t)&__end)
+/* Past the program, and past the symbol table its binary may carry after it (#25): __crash_symbols_size_get is 0
+ * with none */
+#define TLSF_POOL_USER_START    ((uint32_t)&__end + __crash_symbols_size_get())
 #define TLSF_POOL_USER_END      (HWRAM(HWRAM_SIZE))
 #define TLSF_POOL_USER_SIZE     (TLSF_POOL_USER_END - TLSF_POOL_USER_START)
 

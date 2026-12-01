@@ -1,0 +1,90 @@
+/*
+ *    Name:         nounwind.sx
+ *    Description:  The crash tests' functions with no unwind data (#25): they have no .cfi lines
+ *    Version:      0.1.0
+ *    Created:      30-11-2026
+ *    Modified:     30-11-2026
+ *    Author:       Sebastian Toyos
+ *
+ * Each label is global, so that tests/crash.py finds its address in the ELF.
+ */
+
+.text
+
+/* uint32_t no_unwind_call(uint32_t (*function)(uint32_t value), uint32_t value) */
+.align 2
+.global _no_unwind_call
+.type _no_unwind_call, @function
+_no_unwind_call:
+	sts.l	pr, @-r15
+	mov	r4, r0
+	jsr	@r0
+	mov	r5, r4
+	lds.l	@r15+, pr
+	rts
+	nop
+.size _no_unwind_call, . - _no_unwind_call
+
+/* void no_unwind_copy(uint32_t *to, const uint32_t *from, uint32_t count): no .type and no .size either, as
+ * picolibc's memcpy */
+.align 2
+.global _no_unwind_copy
+_no_unwind_copy:
+	mov.l	@r5+, r0
+	mov.l	r0, @r4
+	add	#4, r4
+	dt	r6
+	bf	_no_unwind_copy
+	rts
+	nop
+
+/* void registers_set(void): a value of its own in each register the program may change, and SR with only T set.
+ * tests/crash.py has the same values: the register's number in each byte, and 0x21 to 0x24 for MACH, MACL, GBR
+ * and PR. */
+.align 2
+.global _registers_set
+.type _registers_set, @function
+_registers_set:
+	mov.l	.Lmach, r0
+	lds	r0, mach
+	mov.l	.Lmacl, r0
+	lds	r0, macl
+	mov.l	.Lgbr, r0
+	ldc	r0, gbr
+	mov.l	.Lpr, r0
+	lds	r0, pr
+	mov.l	.Lvalues + 0x04, r1
+	mov.l	.Lvalues + 0x08, r2
+	mov.l	.Lvalues + 0x0C, r3
+	mov.l	.Lvalues + 0x10, r4
+	mov.l	.Lvalues + 0x14, r5
+	mov.l	.Lvalues + 0x18, r6
+	mov.l	.Lvalues + 0x1C, r7
+	mov.l	.Lvalues + 0x20, r8
+	mov.l	.Lvalues + 0x24, r9
+	mov.l	.Lvalues + 0x28, r10
+	mov.l	.Lvalues + 0x2C, r11
+	mov.l	.Lvalues + 0x30, r12
+	mov.l	.Lvalues + 0x34, r13
+	mov.l	.Lvalues + 0x38, r14
+	mov.l	.Lvalues, r0
+	div0u
+	sett
+.global _registers_fault
+_registers_fault:
+	.word	0xFFFF
+.align 2
+.Lvalues:
+	.long	0x00000000, 0x01010101, 0x02020202, 0x03030303
+	.long	0x04040404, 0x05050505, 0x06060606, 0x07070707
+	.long	0x08080808, 0x09090909, 0x0A0A0A0A, 0x0B0B0B0B
+	.long	0x0C0C0C0C, 0x0D0D0D0D, 0x0E0E0E0E
+.Lmach:
+	.long	0x21212121
+.Lmacl:
+	.long	0x22222222
+.Lgbr:
+	.long	0x23232323
+.Lpr:
+	.long	0x24242424
+.size _registers_set, . - _registers_set

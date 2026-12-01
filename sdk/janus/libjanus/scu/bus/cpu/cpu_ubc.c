@@ -3,9 +3,9 @@
  *    Description:  The SH7604's user break controller (#194): the stack guard on channel A of each CPU and the
  *                  handler of vector 12 that reports a stack overflow. libyaul's file was an empty
  *                  cpu_ubc_init.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      26-11-2026
- *    Modified:     26-11-2026
+ *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -13,13 +13,14 @@
 
 #include <assert.h>
 #include <stdbool.h>
-#include <stdio.h>
 
 #include <cpu/dual.h>
 #include <cpu/intc.h>
 #include <cpu/map.h>
 #include <cpu/registers.h>
 #include <cpu/ubc.h>
+
+#include <crash/crash-internal.h>
 
 #include "cpu-internal.h"
 
@@ -93,6 +94,35 @@ cpu_ubc_stack_guard_clear(void)
 	(void)MEMORY_READ(16, CPU(BBRA));
 }
 
+// The stack's bounds go with its overflow (sdk/tests/stack.py reads both lines).
+static void
+_overflow_put(const crash_t *crash, crash_puts_t puts, const char *cpu, const void *end, const void *top)
+{
+	puts("Exception occurred: Stack overflow (");
+	puts(cpu);
+	puts(")\nstack 0x");
+	__crash_hex_put((uint32_t)end, puts);
+	puts("-0x");
+	__crash_hex_put((uint32_t)top, puts);
+	puts(", sp = 0x");
+	__crash_hex_put(crash->regs.sp, puts);
+	puts(", pc = 0x");
+	__crash_hex_put(crash->regs.pc, puts);
+	puts("\n");
+}
+
+static void
+_master_overflow_put(const crash_t *crash, crash_puts_t puts)
+{
+	_overflow_put(crash, puts, "master", cpu_dual_master_stack_end_get(), cpu_dual_master_stack_get());
+}
+
+static void
+_slave_overflow_put(const crash_t *crash, crash_puts_t puts)
+{
+	_overflow_put(crash, puts, "slave", cpu_dual_slave_stack_end_get(), cpu_dual_slave_stack_get());
+}
+
 // Vector 12 on either CPU, from cpu_exceptions.sx's trampolines, which have already moved R15 to the stack's
 // top and built `regs` there: the stack below is the one that overflowed, and nothing returns to it.
 void __used __noreturn
@@ -105,28 +135,12 @@ __exception_user_break(const cpu_registers_t *regs)
 	MEMORY_WRITE(16, CPU(BBRB), BBR_OFF);
 
 	const bool master = (cpu_dual_executor_get() == CPU_MASTER);
-	// Channel A is the guard's alone, so its flag says which break this is.
-	const bool guard = ((brcr & (BRCR_CMFCA | BRCR_CMFPA)) != 0);
-	const char * const name = guard
-	    ? (master ? "Stack overflow (master)" : "Stack overflow (slave)")
-	    : (master ? "User break (master)" : "User break (slave)");
 
-	// Through stderr first: it is this CPU's SCI, written by polling, with nothing of the screen's in between.
-	(void)fprintf(stderr, "Exception occurred: %s\n", name);
-	if (guard) {
-		const uint32_t end = (uint32_t)(master ? cpu_dual_master_stack_end_get() : cpu_dual_slave_stack_end_get());
-		const uint32_t top = (uint32_t)(master ? cpu_dual_master_stack_get() : cpu_dual_slave_stack_get());
-
-		(void)fprintf(stderr, "stack 0x%08lX-0x%08lX, sp = 0x%08lX, pc = 0x%08lX\n",
-		    (unsigned long)end, (unsigned long)top, (unsigned long)regs->sp, (unsigned long)regs->pc);
+	// Channel A is the guard's alone, so its flag says which break this is. The crash is the slave's too: its
+	// master would wait for it for ever (#368).
+	if ((brcr & (BRCR_CMFCA | BRCR_CMFPA)) != 0) {
+		__crash(regs, master ? _master_overflow_put : _slave_overflow_put, "Stack overflow", CRASH_AT_NEAR);
 	}
 
-	if (master) {
-		// The exception screen, which ends in abort().
-		__exception_assert(regs, name);
-	}
-
-	// The slave stops here: the screen is the master's, which goes on and finds the slave not answering.
-	while (true) {
-	}
+	__crash(regs, __crash_exception_title_put, "User break", CRASH_AT_NEAR);
 }

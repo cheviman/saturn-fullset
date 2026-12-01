@@ -67,6 +67,12 @@ LIB_SRCS+= \
 	kernel/dbgio/font/font.c
 
 LIB_SRCS+= \
+	kernel/crash/crash.c \
+	kernel/crash/crash_screen.c \
+	kernel/crash/crash_trace.c \
+	kernel/crash/jsym.c
+
+LIB_SRCS+= \
 	kernel/input/input.c
 
 LIB_SRCS+= \
@@ -100,7 +106,9 @@ LIB_SRCS+= \
 
 LIB_SRCS+= \
 	libc/exit/abort.c \
+	libc/exit/abort_entry.sx \
 	libc/exit/assert.c \
+	libc/exit/assert_entry.sx \
 	libc/exit/_exit.c
 
 LIB_SRCS+= \

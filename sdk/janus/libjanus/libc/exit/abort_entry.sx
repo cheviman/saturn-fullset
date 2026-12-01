@@ -1,0 +1,14 @@
+/*
+ *    Name:         abort_entry.sx
+ *    Description:  abort's entry (#25): abort.c has the rest
+ *    Version:      0.1.0
+ *    Created:      30-11-2026
+ *    Modified:     30-11-2026
+ *    Author:       Sebastian Toyos
+ */
+
+#include "call_registers.inc"
+
+.text
+
+MACRO_CALL_REGISTERS _abort ___crash_abort
