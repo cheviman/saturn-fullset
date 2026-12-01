@@ -97,6 +97,10 @@ Sega's original headers was not checked: the original headers were not read.
     depend on their last digit). Each one
     opens with how its lines are written; the calls have every argument as a value, and a model its
     points, faces and attributes.
+  - `event_open.txt` (#331) has the calls and what they left in the lists, in `event.md`'s notation.
+    The ones of #250 are `slScrMatSet.txt` (matrices and the rotation table they give),
+    `slConvert3Dto2DFX.txt`, `gouraud.txt`, `near_clip.txt` and `smpc_ports.txt` (the SMPC registers
+    each call writes). Each one opens with how its lines are written.
 
 ## How it is made
 
@@ -134,8 +138,9 @@ and a measurement taken only on the native says so.
 
 ## Where it stands (28-11-2026, and 30-11-2026 for #270 and #271)
 
-- **118 of the 188 functions are measured**; 55 of those have a sentence checked against their
-  record (the 14 scroll functions of #270, the sprite functions of #271, the matrix functions, the scroll positions and scales, DMA, the polygons, perspective,
+- **`py spec/check.py` counts what is measured** and lists what is open. Some sections have a
+  sentence checked against their record (the 14 scroll functions of #270, the functions of #250's
+  last part, below, the sprite functions of #271, the matrix functions, the scroll positions and scales, DMA, the polygons, perspective,
   window, the display off, and the light, depth, flat color, Z display level and sprite command
   on a quad that uses them), the others have the records alone.
 - **Round 2 (#250)** is in 81 sections: one call per frame in one program, each argument changed
@@ -175,22 +180,33 @@ and a measurement taken only on the native says so.
   and 29-11-2026. The native of commit 64dd70a and this one give the same hashes in every frame of
   the one run on both. The records are differences between two runs of the same native, so none changes; the
   comparison of two IPs in `system.md` gives a few other numbers, and they are there.
-- **70 are open (`//?`)**: the 51 SBL functions (GFS, CDC, CPK, SND, SYS), which need disc files, CD
-  audio, a movie or the sound driver in the probe (#251); and 19 SGL functions whose effect is
-  outside VDP2's registers, the VDP1 list and the probe's text, or needs a state the probe doesn't
-  set up yet: the port functions (`slSetPortData1`, `slSetPortData2`, `slSetPortDir1`,
-  `slSetPortExt1`, `slSetPortExt2`), the SMPC ones that lose the probe's text or stop the native
-  (`slCheckIntBackSet`, `slRequestCommand`, #252), the Gouraud tables (`slInitGouraud`,
-  `slSetGouraudTbl`, `slSetGouraudColor`: a Gouraud-shaded polygon is the case still to write),
-  `slCurColor` and `slCurRpara`, the PCM ones (`slPCMOff`, `slPCMParmChange`, #251), `slSynch`,
-  `slTVOn`, `slSlaveFunc`, `slIntFunction`, and `slRparaInitSet` (no case yet).
-- **Partial**: `slNearClipFlag` (a polygon crossing the near plane is still to measure).
-- **Where round 2 stops short**: some sweeps stop partway (a variant SGL doesn't come back from,
-  said in the section), the round-1 records of the functions that write VRAM (`slBack1ColSet`, the
-  rotation tables) have no sweep of their VRAM yet, and arguments are changed one at a time.
-- **Five SMPC functions** (`slCheckIntBackSet`, `slRequestCommand`, `slSetPortDir2`,
-  `slSetPortSelect1`, `slSetPortSelect2`): after them the probe's serial text came back with
-  characters lost, so their return values are not given. `//?` The cause is not known (#252).
+- **Round 2's last part (#250)**, on the native of commit 99fb11aa: the functions round 1 and its
+  sweeps showed nothing of. These are rules now, and each one gives every line of its record when it
+  is written again from the text alone, and doesn't when it is broken in one place:
+  - the rotation table of `slScrMatSet` in 480 cases (the coefficient address in 479, the other one
+    passes 32 bits), `slScrMatConv` (2000 matrices against `slInversMatrix`), `slMakeKtable`'s 32768
+    longwords, and `slConvert3Dto2DFX`'s 400 calls;
+  - Gouraud shading with `slPutPolygonX`: the index of 960 vertices, and the 256 words of 8 color
+    tables;
+  - the port functions, INTBACK and `slRequestCommand`: 116 lines. The ones that refuse return
+    FFFFFFFF while INTBACK runs, which is what #252 had found for four of them, and work after
+    `slIntBackCancel`.
+
+  The other ones have their text and record: `slRparaInitSet`, `slCurRpara`, `slBack1ColSet`'s color
+  in VRAM, `slCurColor`, `slTVOn`, `slTVOff`, `slSlaveFunc`, `slIntFunction`, what `slSynch` waits
+  for, and `slNearClipFlag`, whose moved corners aren't a rule yet.
+- **When a change is written**: VDP2's registers, in the transfer after V-blank-in (above), but
+  slTVOff writes TVMD in the call too. The rotation tables go to VDP2 VRAM in every V-blank. The
+  writes of `slBack1ColSet`, `slMakeKtable` and `slPrint` to VDP2 VRAM, and of the port functions to
+  the SMPC, are made in the call. `math.md`'s functions are over when they return: their records
+  read the matrix, or what they wrote, right after the call.
+- **What #250 still asks for**: a record per argument of the functions whose section has only
+  round 1's calls (`//?` in each one: `slMapNbg2`, `slLight`, `slSetAmbient`, `slSetDepthLimit`,
+  `slSetDepthTbl`, `slSetFlatColor`, `slZdspLevel`, `slPerspective` and some of `math.md`'s). Some
+  sweeps stop partway (a variant SGL doesn't come back from, said in the section), and arguments are
+  changed one at a time.
+- **Open**: the SBL functions (GFS, CDC, CPK, SND, SYS) and the two PCM ones, `slPCMOff` and
+  `slPCMParmChange`, which need disc files, CD audio, a movie or the sound driver in the probe (#251).
 - **The judge's reference**: 35 of SaturnRingLib's 39 samples build with Sega's SGL and our
   toolchain and run 1500 frames on the native, and each gives the same per-frame hashes in two
   runs. Of the other four, one needs #248 and three need build steps the spec side's script

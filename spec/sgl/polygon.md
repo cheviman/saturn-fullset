@@ -66,16 +66,34 @@ Argument 2, bit by bit against 0 (the register bits that change): none; no regis
 
 `void slGouraudTblCopy(void)`
 
+Copies the program's Gouraud table (`slInitGouraud`) to VDP1 VRAM, at the table number given to slInitGouraud times 8. Without the call nothing reaches VDP1 VRAM. It copies from the first entry up to the last one the drawing gave colors to, 8 bytes each: one polygon with gstb E000 wrote 8 bytes and left the next 16 as they were, two with E000 and E001 wrote 16, and two with E000 and E002 wrote 24, E001's entry with what the program's table had there. With no polygon with UseGouraud it copies nothing.
+
+Before slInitGouraud its destination and its source aren't set. In the round-1 case, below, it wrote over VDP1's first command table.
+
+Measured (#250): native emulator, commit 99fb11aa, Sega's SGL: the 24 bytes at 0x25C70000 (E000 x 8) were filled with 5A5A before each case and read after slGouraudTblCopy, called right after each slSynch ([`records/gouraud.txt`](records/gouraud.txt), the "shot" lines). The same drawing with no copy left all of them at 5A5A.
+
 Measured: native emulator, dump at frame 1200, the case in every frame: the call, then a flat red quad (40 units square, at x 10, y 5, z 200, color 801F) drawn with slPutPolygon; against the same quad drawn without the call; the calls: `slGouraudTblCopy()`.
 - VDP1 command table 0: CMDCTRL 1009 to 2000, CMDLINK 0004 to 0200, CMDPMOD 0000 to 0600, CMDCOLR 0000 to 2000
 
-//? The measured record above is what is known: other argument values, and when within the frame the change is written, are not measured.
+//? Not measured: whether the copy is over when the call returns, called from V-blank (as SaturnRingLib does), and called twice for one frame.
 
 ## `slInitGouraud`
 
 `void slInitGouraud(GOURAUDTBL (*), uint32_t, uint32_t, uint8_t *)`
 
-//? The case changed nothing the dump sees and printed no value: the calls `slInitGouraud(&g_gouraud_tbl, 4, 0xe000, g_vertex_buf)`; `slInitGouraud(&g_gouraud_tbl, 8, 0xe000 + (4 << 2), g_vertex_buf)`; `slInitGouraud(&g_gouraud_tbl, 16, 0xe000 + (8 << 2), g_vertex_buf)`, then the case in every frame, a dump at frame 1200 against the same program with the calls switched off.
+Starts the Gouraud shading slPutPolygonX works out from its light. `table` is the program's table, one entry of 4 colors for each shaded polygon; the third argument is the Gouraud table number (a VDP1 address divided by 8, as in CMDGRDA) of the table's first entry; and the fourth is a work buffer of one byte for each vertex of a model. It also goes back to the starting color table, whose entry i is i in red, green and blue, with bit 15 at 0 (0000, 0421, 0842, ... 7FFF): the one slSetGouraudColor(C_RGB(31, 31, 31)) gives.
+
+**How a polygon gets its colors.** When a model is drawn with slPutPolygonX, each of its polygons with UseGouraud in its ATTR gets its 4 colors in the entry (gstb - the third argument) of the program's table. The order is that of its vertices:
+
+- The light, slPutPolygonX's second argument, is turned into the model's axes: component k is row k of the matrix it is drawn with times the light, with its 3 products added and then divided by 65536 and rounded down.
+- d is the turned light times the vertex's normal, with its 3 products added and then divided by 65536 and rounded down. The index is (10000H - d) / 1000H, rounded down, and kept from 0 to 31. So a normal along the light gives 0 and one against it gives 31.
+- The color is the one at that index of the current color table (slSetGouraudTbl, slSetGouraudColor).
+
+The command's CMDPMOD, CMDCOLR and CMDGRDA are the ATTR's. The program's table only reaches VDP1 VRAM with slGouraudTblCopy. A polygon without UseGouraud leaves its entry as it was. With two polygons with the same gstb, the entry had the second one's colors.
+
+Measured (#250): native emulator, commit 99fb11aa, Sega's SGL: a quad with CL_Gouraud and UseGouraud and gstb E000, drawn in every frame with slPutPolygonX. The index: 240 cases with random normals and lights (each component from -1.0 to 1.0) and turns about up to three axes, and 30 of them scaled too, with a table whose entry i is 8000H + i; the rule gives the 960 words, and it doesn't without the turn or with the index one higher. The color table is read through normals that give each index in order. Both are in [`records/gouraud.txt`](records/gouraud.txt), and so are lights of 2.0, 0.5 and 0 and the two-polygon cases. slInitGouraud after slSetGouraudTbl gave the starting colors again. A light at (0, 0, 0) gives 16 everywhere. slInitGouraud alone changes no VDP2 register.
+
+//? Not measured: what the second argument (the largest number of polygons) limits: with 1, two polygons still got their entries and both were copied. Also: a gstb below the third argument, more than one face per model, a textured polygon, and what the work buffer holds.
 
 ## `slLight`
 
@@ -92,12 +110,15 @@ Measured: round 2, the case in every frame on the round-1 red quad (40 units squ
 
 `void slNearClipFlag(uint32_t)`
 
-With UseNearClip in the sort byte and the quad at z 15, slNearClipFlag(1) and slNearClipFlag(0) both changed nothing: the quad was not drawn either way (table 3 END), as the plain quad at z 15 isn't. A quad that crosses the near plane (turned 80 degrees about Y, centered at z 20) was not drawn either, with slNearClipFlag(1), with slNearClipFlag(0) or without the call.
+1, which is also how SGL starts, moves in a corner of a polygon that comes out too far off the screen, along a line towards the screen's center, so it isn't as far out. 0 leaves it where it was. UseNearClip, in the polygon's ATTR, doesn't change that. It decides from how near a polygon is drawn:
 
-Measured: round 2, the case in every frame on the round-1 red quad (40 units square, color 801F, at x 10, y 5, z 200 unless said) with an option in its ATTR sort byte, against the same quad with the same option and without the call; VDP1's command table 3 is the quad's.
+- Without UseNearClip a polygon is drawn when its depth is at least the near plane: at 80 but not at 79 after slInitSystem or slZdspLevel(1), at 40 but not at 35 with level 2, and at 20 but not at 15 with level 3 (the last two in steps of 5).
+- With UseNearClip it starts closer. After slInitSystem it is drawn at 41 but not at 40, both flat and turned 45 degrees about X. In steps of 5, level 1 gives 45 but not 40, level 2 gives 25 but not 20, and level 3 also gives 25 but not 20. Where both options draw the quad, it has the same corners, whether the flag is 0, 1 or not set yet. The flag makes no difference for a 40 unit quad that is in front of the plane.
+- For a quad 120 units wide and 240 high, turned so that one edge passes the near plane, the corners past some 480 off the center differ with the flag. With 0, and z at 60, the two nearest corners are (-440, -586) and (520, -586). With 1 or no call they are (-358, -477) and (422, -477), both pulled in by about the same factor (0.81). With a smaller angle only one corner moves, (520, -510) to (487, -479). Both flags give the same corners once the quad is far enough away. UseNearClip made no difference in any of these 75 cases.
 
-//? Not measured: a polygon that SGL draws at all near the plane, where the flag could show; the near plane's depth.
-//? The case changed nothing the dump sees and printed no value: the calls `slNearClipFlag(1)`; `slNearClipFlag(0)`; `slNearClipFlag(1)`, then the case in every frame, a dump at frame 1200 against the same program with the calls switched off.
+Measured (#250): native emulator, commit 99fb11aa, Sega's SGL: a quad drawn with slPutPolygon in every frame, and VDP1's table 3 read after 3 of them, in 288 cases with the small quad (3 flag states, both options, 4 angles and 12 distances), 188 for the levels and the first distance drawn, and 150 for the large quad (3 flag states, both options, 5 angles and 5 distances): [`records/near_clip.txt`](records/near_clip.txt). Every flag state was set once, in the order no call, 0, 1.
+
+//? Not a rule yet: which corners flag 1 moves and by how much (the record has 150 cases), where UseNearClip's first distance comes from (41 from the near plane 80, but 25 at 20), and what a vertex behind the viewer gives. Not measured: slPutPolygonX and textured polygons, and on the console.
 
 ## `slPerspective`
 
@@ -195,13 +216,21 @@ Measured: round 2, the case in every frame on the round-1 red quad (40 units squ
 
 `void slSetGouraudColor(uint16_t)`
 
-//? The case changed nothing the dump sees and printed no value: the calls `slSetGouraudColor(0x1234)`; `slSetGouraudColor(0x5678)`; `slSetGouraudColor(0x9ABC)`, then the case in every frame, a dump at frame 1200 against the same program with the calls switched off.
+Makes a color table of 32 entries for slPutPolygonX's Gouraud shading (`slInitGouraud`), from one color. Each of entry i's three channels is i + c - 31, where c is that channel of the color, and 0 when that is below 0. Bit 15 is 0, whatever the argument's is. So entry 31 is the color and each entry before it is one step darker in every channel.
+
+Measured (#250): native emulator, commit 99fb11aa, Sega's SGL: all 32 entries for C_RGB(31, 31, 31), (10, 20, 5), (0, 0, 0), (1, 2, 3) and (16, 8, 24), and for 7FFF and 0421 ([`records/gouraud.txt`](records/gouraud.txt)). The rule gives the 256 words, the starting table's included, and it doesn't with c x i / 31 instead.
+
+//? Not measured: on the console.
 
 ## `slSetGouraudTbl`
 
 `void slSetGouraudTbl(uint16_t *)`
 
-//? The case changed nothing the dump sees and printed no value: the calls `slSetGouraudTbl(g_gouraud)`, then the case in every frame, a dump at frame 1200 against the same program with the calls switched off.
+Makes the 32 colors at the address the color table of slPutPolygonX's Gouraud shading (`slInitGouraud`). Entry 0 is for a normal along the light and entry 31 for one against it. The colors go to the program's table as they are, bit 15 included. It replaces the table of slSetGouraudColor, and that one replaces it, whichever is called last.
+
+Measured (#250): native emulator, commit 99fb11aa, Sega's SGL: with a table whose entry i is 8000H + i the four vertices' words were 8000, 8000, 8001 and 8003, and with one whose entry i is 8000H + 400H (31 - i), they were FC00, FC00, F800 and F000. After slSetGouraudColor(C_RGB(31, 0, 0)) they were 0000, 0000, 0001 and 0003, and after the first table again, its values ([`records/gouraud.txt`](records/gouraud.txt) has the 960 words of the index's rule, all with the first table).
+
+//? Not measured: whether SGL reads the table in the call or keeps its address and reads it when it draws (the tables here were static and were never changed).
 
 ## `slWindow`
 

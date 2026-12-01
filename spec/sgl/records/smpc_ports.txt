@@ -1,0 +1,128 @@
+# The SMPC functions: ports, INTBACK and slRequestCommand (#250)
+# Measured on the native emulator, commit 99fb11aa (saturn_headless.exe, SHA-256 68fe5cf8d5da0db5), with Sega's SGL, TV_320x224.
+# Each line is one call in one program, with three slSynch before the next one. What it returned is all of R0 (a void function has none). "during" is
+# what the call reads and writes in the SMPC's registers (ST-169-R1's names; SF and the reads of OREG aren't here), from the native's chip-register events between a mark
+# before the call and one after it. Then come the writes of the three frames after it that the same steps without the calls don't have, and the
+# other way round (with INTBACK running, every frame writes IREG2 F0, IREG1 08, IREG0 00 and COMREG 10).
+[slIntBackCancel not called: the directions and the data]
+slSetPortDir1(0x00) -> FFFFFFFF | during: none | in the 3 frames after, only with the call: none | only without it: none
+slSetPortDir1(0x40) -> FFFFFFFF | during: none | in the 3 frames after, only with the call: none | only without it: none
+slSetPortDir1(0x7F) -> FFFFFFFF | during: none | in the 3 frames after, only with the call: none | only without it: none
+slSetPortDir1(0x80) -> FFFFFFFF | during: none | in the 3 frames after, only with the call: none | only without it: none
+slSetPortDir2(0x00) -> FFFFFFFF | during: none | in the 3 frames after, only with the call: none | only without it: none
+slSetPortDir2(0x40) -> FFFFFFFF | during: none | in the 3 frames after, only with the call: none | only without it: none
+slSetPortDir2(0x7F) -> FFFFFFFF | during: none | in the 3 frames after, only with the call: none | only without it: none
+slSetPortDir2(0xFF) -> FFFFFFFF | during: none | in the 3 frames after, only with the call: none | only without it: none
+slSetPortData1(0x00) | during: write PDR1 00 | in the 3 frames after, only with the call: none | only without it: none
+slSetPortData1(0x55) | during: write PDR1 55 | in the 3 frames after, only with the call: none | only without it: none
+slSetPortData1(0x7F) | during: write PDR1 7F | in the 3 frames after, only with the call: none | only without it: none
+slSetPortData1(0xFF) | during: write PDR1 7F | in the 3 frames after, only with the call: none | only without it: none
+slSetPortData2(0x00) | during: write PDR2 00 | in the 3 frames after, only with the call: none | only without it: none
+slSetPortData2(0x2A) | during: write PDR2 2A | in the 3 frames after, only with the call: none | only without it: none
+slSetPortData2(0xFF) | during: write PDR2 7F | in the 3 frames after, only with the call: none | only without it: none
+slGetPortData1() -> 0000007F | during: read PDR1 7F | in the 3 frames after, only with the call: none | only without it: none
+slGetPortData2() -> 0000007F | during: read PDR2 7F | in the 3 frames after, only with the call: none | only without it: none
+[not called until its own line: the selects, the latch and the INTBACK functions]
+slSetPortSelect1(SMPC_SH2_DIRECT) -> FFFFFFFF | during: none | in the 3 frames after, only with the call: none | only without it: none
+slSetPortSelect1(SMPC_CONTROL) -> FFFFFFFF | during: none | in the 3 frames after, only with the call: none | only without it: none
+slSetPortSelect2(SMPC_SH2_DIRECT) -> FFFFFFFF | during: none | in the 3 frames after, only with the call: none | only without it: none
+slSetPortSelect2(SMPC_CONTROL) -> FFFFFFFF | during: none | in the 3 frames after, only with the call: none | only without it: none
+slSetPortSelect1(0) -> FFFFFFFF | during: none | in the 3 frames after, only with the call: none | only without it: none
+slSetPortSelect1(1) -> FFFFFFFF | during: none | in the 3 frames after, only with the call: none | only without it: none
+slSetPortSelect1(2) -> FFFFFFFF | during: none | in the 3 frames after, only with the call: none | only without it: none
+slSetPortSelect1(0xFF) -> FFFFFFFF | during: none | in the 3 frames after, only with the call: none | only without it: none
+slSetPortSelect2(0) -> FFFFFFFF | during: none | in the 3 frames after, only with the call: none | only without it: none
+slSetPortSelect2(1) -> FFFFFFFF | during: none | in the 3 frames after, only with the call: none | only without it: none
+slSetPortSelect2(2) -> FFFFFFFF | during: none | in the 3 frames after, only with the call: none | only without it: none
+slSetPortSelect2(0xFF) -> FFFFFFFF | during: none | in the 3 frames after, only with the call: none | only without it: none
+slSetPortExt1(SMPC_EXL_ENA) -> 00000000 | during: write EXLE 01 | in the 3 frames after, only with the call: none | only without it: none
+slSetPortExt1(SMPC_EXL_DIS) -> 00000000 | during: write EXLE 00 | in the 3 frames after, only with the call: none | only without it: none
+slSetPortExt2(SMPC_EXL_ENA) -> 00000000 | during: write EXLE 02 | in the 3 frames after, only with the call: none | only without it: none
+slSetPortExt2(SMPC_EXL_DIS) -> 00000000 | during: write EXLE 00 | in the 3 frames after, only with the call: none | only without it: none
+slSetPortExt1(1) -> 00000000 | during: write EXLE 00 | in the 3 frames after, only with the call: none | only without it: none
+slSetPortExt1(2) -> 00000000 | during: write EXLE 00 | in the 3 frames after, only with the call: none | only without it: none
+slSetPortExt1(0) -> 00000000 | during: write EXLE 01 | in the 3 frames after, only with the call: none | only without it: none
+slSetPortExt2(2) -> 00000000 | during: write EXLE 01 | in the 3 frames after, only with the call: none | only without it: none
+slSetPortExt2(1) -> 00000000 | during: write EXLE 01 | in the 3 frames after, only with the call: none | only without it: none
+slSetPortExt2(0) -> 00000000 | during: write EXLE 03 | in the 3 frames after, only with the call: none | only without it: none
+slCheckIntBackSet() -> FFFFFFFF | during: none | in the 3 frames after, only with the call: none | only without it: none
+slIntBackCancel() -> 00000000 | during: none | in the 3 frames after, only with the call: none | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+slCheckIntBackSet() -> 00000000 | during: none | in the 3 frames after, only with the call: none | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+slIntBackCancel() -> 00000000 | during: none | in the 3 frames after, only with the call: none | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+[the direct mode before and after slIntBackCancel]
+slSetPortSelect1(SMPC_SH2_DIRECT) -> FFFFFFFF | during: none | in the 3 frames after, only with the call: none | only without it: none
+slSetPortDir1(0x7F) -> FFFFFFFF | during: none | in the 3 frames after, only with the call: none | only without it: none
+slSetPortData1(0x55) | during: write PDR1 55 | in the 3 frames after, only with the call: none | only without it: none
+slGetPortData1() -> 0000007F | during: read PDR1 7F | in the 3 frames after, only with the call: none | only without it: none
+slIntBackCancel() -> 00000000 | during: none | in the 3 frames after, only with the call: none | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+slSetPortSelect1(SMPC_SH2_DIRECT) -> 00000000 | during: write IOSEL 01 | in the 3 frames after, only with the call: EXLE 01 x3 | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+slSetPortDir1(0x7F) -> 00000000 | during: write DDR1 7F | in the 3 frames after, only with the call: EXLE 01 x3 | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+slSetPortSelect2(SMPC_SH2_DIRECT) -> 00000000 | during: write IOSEL 03 | in the 3 frames after, only with the call: EXLE 01 x6 | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+slSetPortDir2(0x60) -> 00000000 | during: write DDR2 60 | in the 3 frames after, only with the call: EXLE 01 x6 | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+slGetPortData1() -> 00000055 | during: read PDR1 55 | in the 3 frames after, only with the call: EXLE 01 x6 | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+slSetPortSelect1(SMPC_CONTROL) -> 00000000 | during: write IOSEL 02 | in the 3 frames after, only with the call: EXLE 01 x3 | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+slSetPortDir1(0x00) -> 00000000 | during: write DDR1 00 | in the 3 frames after, only with the call: EXLE 01 x3 | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+[slIntBackCancel first]
+slIntBackCancel() -> 00000000 | during: none | in the 3 frames after, only with the call: none | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+slCheckIntBackSet() -> 00000000 | during: none | in the 3 frames after, only with the call: none | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+slSetPortDir1(0x00) -> 00000000 | during: write DDR1 00 | in the 3 frames after, only with the call: none | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+slSetPortDir1(0x40) -> 00000000 | during: write DDR1 40 | in the 3 frames after, only with the call: none | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+slSetPortDir1(0x7F) -> 00000000 | during: write DDR1 7F | in the 3 frames after, only with the call: none | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+slSetPortDir1(0xFF) -> 00000000 | during: write DDR1 7F | in the 3 frames after, only with the call: none | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+slSetPortDir1(0x00) -> 00000000 | during: write DDR1 00 | in the 3 frames after, only with the call: none | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+slSetPortDir2(0x00) -> 00000000 | during: write DDR2 00 | in the 3 frames after, only with the call: none | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+slSetPortDir2(0x40) -> 00000000 | during: write DDR2 40 | in the 3 frames after, only with the call: none | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+slSetPortDir2(0xFF) -> 00000000 | during: write DDR2 7F | in the 3 frames after, only with the call: none | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+slSetPortDir2(0x00) -> 00000000 | during: write DDR2 00 | in the 3 frames after, only with the call: none | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+slSetPortSelect1(0) -> 00000000 | during: write IOSEL 01 | in the 3 frames after, only with the call: EXLE 01 x3 | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+slSetPortSelect2(0) -> 00000000 | during: write IOSEL 03 | in the 3 frames after, only with the call: EXLE 01 x6 | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+slSetPortSelect1(1) -> 00000000 | during: write IOSEL 02 | in the 3 frames after, only with the call: EXLE 01 x3 | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+slSetPortSelect2(1) -> 00000000 | during: write IOSEL 00 | in the 3 frames after, only with the call: none | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+slSetPortSelect1(2) -> 00000000 | during: write IOSEL 00 | in the 3 frames after, only with the call: none | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+slSetPortSelect1(0xFF) -> 00000000 | during: write IOSEL 00 | in the 3 frames after, only with the call: none | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+slSetPortSelect1(0) -> 00000000 | during: write IOSEL 01 | in the 3 frames after, only with the call: EXLE 01 x3 | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+slSetPortSelect1(1) -> 00000000 | during: write IOSEL 00 | in the 3 frames after, only with the call: none | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+slSetPortSelect2(0) -> 00000000 | during: write IOSEL 02 | in the 3 frames after, only with the call: EXLE 01 x3 | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+slSetPortSelect2(2) -> 00000000 | during: write IOSEL 00 | in the 3 frames after, only with the call: none | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+slSetPortSelect2(1) -> 00000000 | during: write IOSEL 00 | in the 3 frames after, only with the call: none | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+slSetPortExt1(0) -> 00000000 | during: write EXLE 01 | in the 3 frames after, only with the call: none | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+slSetPortExt2(0) -> 00000000 | during: write EXLE 03 | in the 3 frames after, only with the call: none | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+slSetPortExt1(1) -> 00000000 | during: write EXLE 02 | in the 3 frames after, only with the call: none | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+slSetPortExt2(1) -> 00000000 | during: write EXLE 00 | in the 3 frames after, only with the call: none | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+slGetPortData1() -> 0000007F | during: read PDR1 7F | in the 3 frames after, only with the call: none | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+slGetPortData2() -> 0000007F | during: read PDR2 7F | in the 3 frames after, only with the call: none | only without it: IREG2 F0 x3, IREG1 08 x3, IREG0 00 x3, COMREG 10 x3
+# slRequestCommand: one program for each line (some commands stop the machine), the call right after the warm-up frames. COMREG's writes are the commands given to the
+# SMPC, SGL's own INTBACK (10) among them; the same programs without the call write only 10, and none after slIntBackCancel.
+slRequestCommand(0, 0) -> 00000000 | COMREG during: none | COMREG after, about 2 frames: 00 10 10 | slCheckIntBackSet 4 frames later: FFFFFFFF
+slRequestCommand(1, 0) -> 00000000 | COMREG during: none | COMREG after, about 2 frames: 02 | slCheckIntBackSet 4 frames later: the program did not get there
+slRequestCommand(2, 0) -> 00000000 | COMREG during: none | COMREG after, about 2 frames: 03 10 10 | slCheckIntBackSet 4 frames later: the program did not get there
+slRequestCommand(2, 0) after slIntBackCancel -> 00000000 | COMREG during: 03 | COMREG after, about 2 frames: none | slCheckIntBackSet 4 frames later: the program did not get there
+slRequestCommand(3, 0) -> 00000000 | COMREG during: none | COMREG after, about 2 frames: 06 10 10 | slCheckIntBackSet 4 frames later: FFFFFFFF
+slRequestCommand(3, 0) after slIntBackCancel -> 00000000 | COMREG during: 06 | COMREG after, about 2 frames: none | slCheckIntBackSet 4 frames later: 00000000
+slRequestCommand(3, 1) -> FFFFFFFF | COMREG during: none | COMREG after, about 2 frames: 10 10 | slCheckIntBackSet 4 frames later: FFFFFFFF
+slRequestCommand(4, 0) -> 00000000 | COMREG during: none | COMREG after, about 2 frames: 07 10 10 | slCheckIntBackSet 4 frames later: FFFFFFFF
+slRequestCommand(4, 0) after slIntBackCancel -> 00000000 | COMREG during: 07 | COMREG after, about 2 frames: none | slCheckIntBackSet 4 frames later: 00000000
+slRequestCommand(4, 1) -> FFFFFFFF | COMREG during: none | COMREG after, about 2 frames: 10 10 | slCheckIntBackSet 4 frames later: FFFFFFFF
+slRequestCommand(5, 0) -> 00000000 | COMREG during: none | COMREG after, about 2 frames: 08 10 10 | slCheckIntBackSet 4 frames later: FFFFFFFF
+slRequestCommand(5, 1) -> FFFFFFFF | COMREG during: none | COMREG after, about 2 frames: 10 10 | slCheckIntBackSet 4 frames later: FFFFFFFF
+slRequestCommand(6, 0) -> 00000000 | COMREG during: none | COMREG after, about 2 frames: 09 10 10 | slCheckIntBackSet 4 frames later: FFFFFFFF
+slRequestCommand(6, 1) -> FFFFFFFF | COMREG during: none | COMREG after, about 2 frames: 10 10 | slCheckIntBackSet 4 frames later: FFFFFFFF
+slRequestCommand(7, 0) -> 00000000 | COMREG during: none | COMREG after, about 2 frames: 0D | slCheckIntBackSet 4 frames later: FFFFFFFF
+slRequestCommand(8, 0) -> FFFFFFFF | COMREG during: none | COMREG after, about 2 frames: 10 10 | slCheckIntBackSet 4 frames later: FFFFFFFF
+slRequestCommand(9, 0) -> FFFFFFFF | COMREG during: none | COMREG after, about 2 frames: 10 10 | slCheckIntBackSet 4 frames later: FFFFFFFF
+slRequestCommand(10, 0) -> 00000000 | COMREG during: none | COMREG after, about 2 frames: 18 1A 0F 00 | slCheckIntBackSet 4 frames later: the program did not get there
+slRequestCommand(11, 0) -> 00000000 | COMREG during: none | COMREG after, about 2 frames: 19 10 10 | slCheckIntBackSet 4 frames later: FFFFFFFF
+slRequestCommand(11, 0) after slIntBackCancel -> 00000000 | COMREG during: 19 | COMREG after, about 2 frames: none | slCheckIntBackSet 4 frames later: 00000000
+slRequestCommand(11, 1) -> FFFFFFFF | COMREG during: none | COMREG after, about 2 frames: 10 10 | slCheckIntBackSet 4 frames later: FFFFFFFF
+slRequestCommand(12, 0) -> 00000000 | COMREG during: none | COMREG after, about 2 frames: 1A 10 10 | slCheckIntBackSet 4 frames later: FFFFFFFF
+slRequestCommand(12, 0) after slIntBackCancel -> 00000000 | COMREG during: 1A | COMREG after, about 2 frames: none | slCheckIntBackSet 4 frames later: 00000000
+slRequestCommand(12, 1) -> FFFFFFFF | COMREG during: none | COMREG after, about 2 frames: 10 10 | slCheckIntBackSet 4 frames later: FFFFFFFF
+slRequestCommand(13, 0) -> 00000000 | COMREG during: none | COMREG after, about 2 frames: 10 10 | slCheckIntBackSet 4 frames later: FFFFFFFF
+slRequestCommand(13, 1) -> 00000000 | COMREG during: none | COMREG after, about 2 frames: 10 10 | slCheckIntBackSet 4 frames later: FFFFFFFF
+slRequestCommand(14, 0) -> 00000000 | COMREG during: none | COMREG after, about 2 frames: 10 10 | slCheckIntBackSet 4 frames later: FFFFFFFF
+slRequestCommand(14, 0) after slIntBackCancel -> 00000000 | COMREG during: none | COMREG after, about 2 frames: 10 10 | slCheckIntBackSet 4 frames later: FFFFFFFF
+slRequestCommand(14, 1) -> 00000000 | COMREG during: none | COMREG after, about 2 frames: 10 10 | slCheckIntBackSet 4 frames later: FFFFFFFF
+slRequestCommand(15, 0) -> 00000000 | COMREG during: none | COMREG after, about 2 frames: 17 10 10 | slCheckIntBackSet 4 frames later: FFFFFFFF
+slRequestCommand(16, 0) -> 00000000 | COMREG during: none | COMREG after, about 2 frames: 16 10 10 | slCheckIntBackSet 4 frames later: FFFFFFFF
+slRequestCommand(17, 0) -> FFFFFFFF | COMREG during: none | COMREG after, about 2 frames: 10 10 | slCheckIntBackSet 4 frames later: FFFFFFFF
+slRequestCommand(255, 0) -> FFFFFFFF | COMREG during: none | COMREG after, about 2 frames: 10 10 | slCheckIntBackSet 4 frames later: FFFFFFFF

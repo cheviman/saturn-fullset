@@ -1,9 +1,9 @@
 <!--
 	Name:         math.md
 	Description:  The behavior of SGL and SBL functions, module math (#22)
-	Version:      0.1.0
+	Version:      0.2.0
 	Created:      28-11-2026
-	Modified:     28-11-2026
+	Modified:     30-11-2026
 	Author:       Sebastian Toyos
 -->
 # Math: matrices, vectors, angles
@@ -11,6 +11,8 @@
 Each section: what the call changes that a program or the hardware sees, and the measurement behind it
 ([`README.md`](../README.md), "How it is made"). Types, constants and macros are in
 [`interface.json`](interface.json).
+
+When: every record of this file reads the current matrix (with slGetMatrix), the returned value or what the function wrote right after the call, before any slSynch, so the change each section gives is made when the call returns.
 
 ## The sine and cosine of the rotations (#256)
 
@@ -174,13 +176,14 @@ Measured: round 2, one call per variant (each argument changed alone from the fi
 
 `FIXED slConvert3Dto2DFX(FIXED *, FIXED *)`
 
-Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slConvert3Dto2DFX(pos, result)`; `slConvert3Dto2DFX(pos2, result2)`.
-- returned (ret1): 00000000
-- wrote through its pointer (out1): 0000000000000000
-- returned (ret2): 00000000
-- wrote through its pointer (out2): 0000000000000000
+Takes a point through the current matrix and the perspective. The second argument gets two FIXED values, the x and the y on the screen from its center; a third one is left as it was. With M the current matrix and (tx, ty, tz) its translation row, X, Y and Z are the point times M plus the translation, each with its three products and the translation added at 32.32 and rounded down to FIXED:
 
-//? The measured record above is what is known: with several calls the dump shows the state after the last one, so what each argument sets is not separated; other argument values, and when within the frame the change is written, are not measured.
+- When Z is less than the near plane (sprite.md, "The z that returns 0, and the near plane"; 80.0 after slInitSystem), it returns 0 and writes nothing.
+- Otherwise it returns Z. The factor f is (the screen's distance << 16) / Z, rounded down to FIXED, and the two values are X times f and Y times f, each divided by 65536 and rounded down. The distance is 160.0 after slInitSystem, and twice the near plane after slPerspective.
+
+Measured (#250): native emulator, commit 99fb11aa, Sega's SGL: 400 calls ([`records/slConvert3Dto2DFX.txt`](records/slConvert3Dto2DFX.txt)), 40 of them with z from 0 to 195 in steps of 5, 60 random points with a unit matrix, 200 with a random translation and turns, and 100 after slPerspective(DEGtoANG(60.0)). 150 were projected and 250 returned 0. z at 80.0 is projected, and at 75.0 it isn't. The rule gives the returned value and the two written ones in all 400. Written again from this text it gives the same, and it doesn't when X times the distance is divided by Z at once (146 differ).
+
+//? Not measured: slZdspLevel with it, the distance's last unit after slPerspective (twice the near plane or one more give the same 400 values), and values past 32 bits.
 
 ## `slGetMatrix`
 

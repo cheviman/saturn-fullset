@@ -358,7 +358,13 @@ Measured: native emulator, dump at frame 1200, against the same program with the
 
 `bool slCheckIntBackSet(void)`
 
-//? The case changed nothing the dump sees and printed no value: the calls `slCheckIntBackSet()`; `slCheckIntBackSet()`, then a dump at frame 1200 against the same program with the calls switched off.
+Says whether SGL is reading the peripherals with INTBACK in every frame: FFFFFFFF in R0 (true as a bool) while it is, as slInitSystem leaves it, and 0 after slIntBackCancel. It reads and writes no SMPC register.
+
+With INTBACK running, every frame writes SF 1, IREG2 F0, IREG1 08, IREG0 00 and COMREG 10 (INTBACK) after its V-blank-in, and the port functions (slSetPortDir1 and 2, slSetPortSelect1 and 2) refuse to change the ports. slRequestCommand puts its command before the next INTBACK.
+
+Measured (#250): native emulator, commit 99fb11aa, Sega's SGL: once before slIntBackCancel and twice after it, in [`records/smpc_ports.txt`](records/smpc_ports.txt), and at the end of slRequestCommand's programs that get there.
+
+//? Nothing on the console.
 
 ## `slDMACopy`
 
@@ -489,51 +495,72 @@ The state slInitSystem and the frames leave, for TV_320x224, TV_320x240, TV_320x
 
 `bool slIntBackCancel(void)`
 
-Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slIntBackCancel()`; `slIntBackCancel()`; `slIntBackCancel()`.
-- returned (ret1): 00000000
-- returned (ret2): 00000000
-- returned (ret3): 00000000
+Stops SGL's INTBACK of every frame, and returns 0. From the next frame on SGL writes none of its registers (IREG0 to IREG2 and COMREG), so the peripherals aren't read, slCheckIntBackSet gives 0, the port functions change the ports and slRequestCommand sends its command in the call. It writes no SMPC register itself. Calling it again changes nothing and returns 0 too. slRequestCommand(SMPC_GETPER, SMPC_NO_WAIT) starts INTBACK again: from the next frame on COMREG gets 10, and slCheckIntBackSet gives FFFFFFFF.
 
-//? The measured record above is what is known: with several calls the dump shows the state after the last one, so what each argument sets is not separated; other argument values, and when within the frame the change is written, are not measured.
+Measured (#250): native emulator, commit 99fb11aa, Sega's SGL: 4 calls in [`records/smpc_ports.txt`](records/smpc_ports.txt): after each one, the INTBACK of the 3 frames after it, which the same steps without the calls have, doesn't come, nor in any step after it.
+
+//? Not measured: the call with an INTBACK that has already started, and SMPC_GETSTS after it. Nothing on the console.
 
 ## `slIntFunction`
 
 `void slIntFunction(void (*) (void))`
 
-//? The case changed nothing the dump sees and printed no value: the calls , then a dump at frame 1200 against the same program with the calls switched off.
-//? The probe did not reach its end marker.
+Sets the function SGL calls in every V-blank-in, from its V-blank-in interrupt, whether the program calls slSynch or not. Another call replaces it, and with NULL there is none.
+
+Measured (#250): native emulator, commit 99fb11aa, Sega's SGL; the function counts its calls, reads TVSTAT and SR, and reads the SCU's version register as a mark in the native's --events:
+- None when slIntFunction returned, and one more after each of the 5 slSynch that followed (with slInitSystem's third argument at 1). In a loop of 400,000 turns without slSynch it was called 7 more times.
+- Inside it TVSTAT's V-blank bit is 1 and SR's interrupt mask is 0, so any interrupt can come in. Its marks fall 265 to 378 cycles after the V-blank-in interrupt, in 16 calls.
+- After a second slIntFunction the first function wasn't called again, and the second one was, once for each of 4 slSynch. After slIntFunction(NULL), neither was called again in 4 slSynch.
+
+//? Not measured: its order with what SGL does in V-blank (the register transfer comes some 150 to 170 cycles after the interrupt, before these marks), other values of slInitSystem's third argument, and what happens when the function takes longer than the V-blank.
 
 ## `slSlaveFunc`
 
 `void slSlaveFunc(void (*) (void *), void *)`
 
-//? The case changed nothing the dump sees and printed no value: the calls `slSlaveFunc(slave_probe, slave_buf)`; `slSlaveFunc(slave_probe, slave_buf + 2)`, then a dump at frame 1200 against the same program with the calls switched off.
+Runs the function on the slave SH-2, with the second argument as its argument, and returns without waiting for it. The functions run in the order they were given, one after another. slSynch waits until the slave has run all of them.
+
+Measured (#250): native emulator, commit 99fb11aa, Sega's SGL; the functions write what they read in uncached memory:
+- BCR1's bit 15 (1 on the slave: docs/decisions.md has 03F1 and 83F1 for the two CPUs) was 1 in the function and 0 in main, and its argument was the one given (1234H). A function that does nothing else had already run when the master read its flag, right after the call returned.
+- Three calls in a row ran three times, with 1, 2 and 3 as their arguments, in that order. A loop of 20000 turns and then another function: both ran, and the second one had its argument.
+- A function with a loop of 200000 turns hadn't finished when the call returned, and it had when the slSynch after it returned. The same with 20000 turns.
+
+//? Not measured: how many functions can wait, what drawing calls given to the slave after it do (slPutPolygonS), a function that calls SGL, and the slave's cache: what the function writes in cached memory, and what it reads there of the master's.
 
 ## `slSynch`
 
 `void slSynch(void)`
 
-From the --events traces (#255, "slSynch and slInitSystem's third argument" at the head of this file): each slSynch returns 744 to 787 master cycles after a V-blank-out, after as many V-blank-ins as slInitSystem's third argument (checked for 1, 2 and 3; -1 and -2 gave 1 and 2 without slDynamicFrame). What one frame writes, from V-blank-in to the next, is listed there.
+Waits for the end of the frame, and also for the slave's functions. It returns 744 to 787 master cycles after a V-blank-out, after as many V-blank-ins as slInitSystem's third argument says (1, 2 and 3 checked; -1 and -2 gave 1 and 2 without slDynamicFrame). What one frame writes, from V-blank-in to the next one, is in "One frame with nothing drawn", at the head of this file. It also waits for the functions given to slSlaveFunc before it: one that takes several frames had finished when slSynch returned.
 
-//? The case changed nothing the dump sees and printed no value: the calls `slSynch()`; `slSynch()`; `slSynch()`, then a dump at frame 1200 against the same program with the calls switched off.
+Measured (#255): native emulator, the --events traces of "slSynch and slInitSystem's third argument", at the head of this file. The round-1 case, three calls of slSynch against the same program without them, changed nothing in the dumps at frame 1200.
+
+Measured (#250): native emulator, commit 99fb11aa: the slave's function in slSlaveFunc's record.
+
+//? Not measured: what the wait for the slave does to the number of frames when the slave's function takes longer than one, and on the console.
 
 ## `slTVOff`
 
 `void slTVOff(void)`
 
-Turns the display off: VDP2 TVMD went from 8100 to 0100, its bit 15 (DISP) cleared, and nothing else in VDP1 VRAM, VDP2 VRAM, color RAM or the VDP2 registers changed.
+Turns the display off in the call itself: it writes TVMD with bit 15 (DISP) at 0 (8100 becomes 0100 with slInitSystem's TV_320x224), and SGL's transfer after each V-blank-in writes the same value from then on. With the display already off it writes TVMD again. Nothing else in VDP1 VRAM, VDP2 VRAM, color RAM or the VDP2 registers changes.
 
 Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slTVOff()`.
 - VDP2 TVMD: 8100 to 0100
 
-//? Not measured: when within the frame TVMD is written. The native gives no frame image with the display off (#249), so only the dump was compared.
+Measured (#250): native emulator, commit 99fb11aa, Sega's SGL, TV_320x224, the chip-register events of 9 steps, each with its calls between two marks and three slSynch after them, against the same steps without the calls: slTVOff, slTVOn, slTVOn, slTVOff, slTVOff, slTVOn, then slTVOff and slTVOn together, slTVOn and slTVOff together, and slTVOn. Each slTVOff has one write of 0100 to TVMD (0x25F80000) inside the call, and the three transfers after it, 163 to 171 cycles after each V-blank-in, write 0100. slTVOn has no write inside the call, and the three transfers after it write 8100. The last call before a transfer decides its value: slTVOff and slTVOn together gave 0100 inside the call and then 8100.
+
+//? Not measured: other resolutions, and on the console. The native gives no frame image with the display off (#249), so only the registers were compared.
 
 ## `slTVOn`
 
 `void slTVOn(void)`
 
-//? The case changed nothing the dump sees and printed no value: the calls `slTVOn()`, then a dump at frame 1200 against the same program with the calls switched off.
-//? After slInitSystem the display is already on (VDP2 TVMD 8100, bit 15, DISP, set), so there was nothing for slTVOn to change: what it writes when the display is off is the case still to measure.
+Turns the display on from the next V-blank on: it writes nothing in the call, and SGL's transfer after each V-blank-in writes TVMD with bit 15 (DISP) at 1 from then on (0100 becomes 8100 with slInitSystem's TV_320x224). With the display already on, as slInitSystem leaves it, nothing changes.
+
+Measured (#250): native emulator, commit 99fb11aa, Sega's SGL, TV_320x224: the steps of slTVOff's record, where slTVOn is measured with the display off (two steps) and on (two steps), and right after and right before a slTVOff.
+
+//? Not measured: other resolutions, and on the console.
 
 ## `SYS_CheckTrack`
 
