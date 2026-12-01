@@ -3,10 +3,14 @@
  *    Description:  The thread-local storage test disc (#48): the master and the slave each read and write their
  *                  thread-local variables and errno and leave what they saw in VDP2 VRAM, which sdk/tests/tls.py
  *                  reads.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      24-11-2026
- *    Modified:     24-11-2026
+ *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
+ *
+ *    Each CPU's cache is its own and watches nothing the other writes (SH7604 hardware manual 8.5.2, p. 227), so a
+ *    CPU that read a block before can go on reading its old copy. Both purge their cache before they read what the
+ *    other may have written (#378): the checks are of the blocks in memory, not of when a line is replaced.
  */
 
 #include <janus.h>
@@ -58,6 +62,10 @@ _slave_entry(void)
 	_set_tls(__master_tls);
 #endif
 
+	// From memory, as the master's end reads are: a line of the other block may be in this cache since the slave's
+	// start, as the blocks are next to each other (janus.x).
+	cpu_cache_purge();
+
 	_record(TLS_W_S_GBR);
 	_tdata_var = TLS_SLAVE_TDATA;
 	_tbss_var = TLS_SLAVE_TBSS;
@@ -88,6 +96,17 @@ main(void)
 	cpu_dual_slave_notify();
 	while (!_slave_done) {
 	}
+
+	// The master's first reads loaded these lines and its writes updated them (write-through, 8.4.2, p. 219), and
+	// the slave's writes go to memory past that cache: without the purge the master reads its own values back even
+	// when the slave wrote over them, and the three checks pass whatever the slave did (#378: 7 of the control's
+	// 10 failed). With the cache off, purged, or read through 0x20000000, the native gives the slave's values.
+	// cpu_cache_purge reads CCR back, so the next read is already from memory (#242, #243). The slave's writes are
+	// there: _slave_done is written after them, past the cache.
+	//? Neither disc has run on the console. Its sh2_cache runs (28-11-2026, #242) read the old value of a line the
+	//? other CPU had written, and the new one after a line purge and through 0x20000000, so without this purge it
+	//? should also give 7 while it keeps the lines, and 10 with it.
+	cpu_cache_purge();
 
 	// The master reads its block again: it must hold its own values, whatever the slave wrote to its own.
 	RECORD[TLS_W_M_TDATA_END] = _tdata_var;

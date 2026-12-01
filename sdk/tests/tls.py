@@ -4,7 +4,7 @@ Name:         tls.py
 Description:  Builds sdk/tests/tls and runs its disc on the native emulator (#48): each SH-2 reads and writes its
               thread-local variables and errno, and this script checks that each CPU has a block of its own, filled
               from the template.
-Version:      0.1.1
+Version:      0.2.0
 Created:      24-11-2026
 Modified:     30-11-2026
 Author:       Sebastian Toyos
@@ -12,8 +12,11 @@ Author:       Sebastian Toyos
 Why it is built this way (#48): picolibc keeps errno and its other state thread-local, at GBR on the SH (janus.x),
 and the reference is the C standard's and POSIX's errno values read from the toolchain's own sys/errno.h, and the
 block layout janus.x gives (GBR = block - __sh32_tls_tcb_offset). The control: --control shared runs
-tls_control_shared, whose slave takes the master's block, and every check the control names must fail; the run
-exits 0 when they all did.
+tls_control_shared, whose slave takes the master's block, and the ten checks it breaks must all fail, each with
+the value the shared block gives (the other CPU's, from tls_test.h, or the master's GBR and addresses), and no other
+check may. The run exits 0 when they all did. Both discs purge each CPU's cache before it reads what the other may have
+written (main.c, #378): the caches don't see each other's writes, and without the purge the master's three end
+checks pass on its own cached values whatever the slave wrote.
 
     py sdk/tests/tls.py <repository's build of the sdk> [--emulator native|htmlsaturn|PATH] [--config INI]
         [--bios us|eur|jp|PATH] [--bios-dir DIR] [--keep <folder>] [--control shared]
@@ -367,29 +370,45 @@ def main():
 		print(f"checks: {passed} passed of {len(checks)}")
 
 		if args.control:
-			# The control's checks: slave gbr, the three slave ... in its block, slave tdata start, slave tbss start,
-			# slave errno start, and master tdata end, master tbss end, master errno end.
-			control_names = {
-				"slave gbr",
-				"slave tdata addr in its block",
-				"slave tbss addr in its block",
-				"slave errno addr in its block",
-				"slave tdata start",
-				"slave tbss start",
-				"slave errno start",
-				"master tdata end",
-				"master tbss end",
-				"master errno end",
+			# What the shared block gives in each of the ten checks it breaks: a check that fails with another value
+			# failed for another reason, such as a program that never got there. The slave's addresses are the
+			# master's, so none is in its own block (0), and their words must be the master's themselves.
+			control_values = {
+				"slave gbr": record[w_m_gbr],
+				"slave tdata addr in its block": 0,
+				"slave tbss addr in its block": 0,
+				"slave errno addr in its block": 0,
+				"slave tdata start": master_tdata,
+				"slave tbss start": master_tbss,
+				"slave errno start": erange,
+				"master tdata end": slave_tdata,
+				"master tbss end": slave_tbss,
+				"master errno end": einval,
 			}
 			control_failed = 0
+			reasons = []
 			for name, got, expected in checks:
-				if name in control_names and got != expected:
+				if name not in control_values:
+					if got != expected:
+						reasons.append(f"{name} failed, and a shared block doesn't change it")
+				elif got == expected:
+					reasons.append(f"{name} passed")
+				elif got != control_values[name]:
+					reasons.append(f"{name} failed with 0x{got:08X}, not the shared block's 0x{control_values[name]:08X}")
+				else:
 					control_failed += 1
-			if control_failed == 10:
-				print("control: 10 of 10 of the control's checks failed, as they must")
+			for name, m, s in (("tdata", w_m_tdata_addr, w_s_tdata_addr), ("tbss", w_m_tbss_addr, w_s_tbss_addr),
+				("errno", w_m_errno_addr, w_s_errno_addr)):
+				if record[s] != record[m]:
+					reasons.append(f"the slave's {name} address 0x{record[s]:08X} is not the master's 0x{record[m]:08X}")
+			for reason in reasons:
+				print(f"control: {reason}")
+			if control_failed == len(control_values) and not reasons:
+				print("control: 10 of 10 of the control's checks failed, as they must, each with the shared block's value")
 				return 0
 			else:
-				print(f"control: {control_failed} of 10 of the control's checks failed, and they all must")
+				print(f"control: {control_failed} of 10 of the control's checks failed with the shared block's value, "
+					"and they all must")
 				return 1
 		else:
 			if passed == len(checks):

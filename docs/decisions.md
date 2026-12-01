@@ -2756,6 +2756,18 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   0600ED88H to 0600F178H and both `.tdata` and `.bss` to 0600F180H; `__sys_init`'s clear of `.bss` zeroed the
   template and `tls.py` read 0 where a thread-local variable starts at 0x1234ABCD. Only a program with an
   initialised thread-local variable has a `.tdata` to lose.
+- **`tls.py` reads the blocks from memory: each CPU purges its cache before it reads what the other may have
+  written** (30-11-2026, #378). Since #116 the native has the SH-2's data cache, which doesn't see the other CPU's
+  writes (SH7604 manual 8.5.2, p. 227). In `--control shared` the master went on reading its own cached values after
+  the slave wrote over them, so 3 of the control's 10 checks passed, and in the plain test the same three passed
+  whatever the slave did. Measured on the native (control-b6a2778e), the control's disc with one change before the
+  master's last reads: none gives the master's three values; `cpu_cache_disable`, `cpu_cache_purge` and reads
+  through 0x20000000 each give the slave's. The plain disc gives the master's in all four, and the emulator from
+  before #116 (`emu-merge-8`, 28-11) gives the slave's with no change. Both discs now purge on both CPUs.
+  - The control also needs each failure to be the shared block's: the ten values are the other CPU's, or the master's
+    GBR and addresses, and no other check may fail. On the native 21 of 21 pass and the control fails 10 of 10 (also
+    on `emu-merge-8`); with the old `main.c` it names `master tdata end`, `tbss end` and `errno end` and exits 1.
+  - //? Neither disc has run on the console. Its `sh2_cache` runs (#242) point the same way. Linux and macOS not run.
 - **Each SH-2's stack has a size, and its last 256 bytes are guarded** (27-11-2026, #194). The defaults: the
   master's 8,704 bytes from `0x06004000` down to `0x06001E00`, the slave's 4,096 from `0x06001E00` down to
   `0x06000E00` (`saturn_add_disc`'s `IP_MASTER_STACK_SIZE` and `IP_SLAVE_STACK_SIZE`, beside the tops it already

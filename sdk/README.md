@@ -1383,8 +1383,9 @@ thread-local, through GBR, and each CPU has a block of its own, filled from the 
 before anything else runs on it (`janus.x`, `__sys_init`, `_slave_init`). The check,
 [`tests/tls`](tests/tls): the master and the slave read and write a `__thread` variable of each section and
 `errno` (set by `strtol`), and each must see the initial values in its own block and keep its own values,
-whatever the other wrote; `--control shared` points the slave at the master's block and its checks must all
-fail.
+whatever the other wrote (each CPU purges its cache before it reads what the other may have written, as neither
+cache sees the other's writes, #378); `--control shared` points the slave at the master's block, and its ten checks
+must all fail with the shared block's values.
 
 ```
 python3 sdk/tests/tls.py build/sdk
