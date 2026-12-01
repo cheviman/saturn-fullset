@@ -5324,8 +5324,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 - **The pause guide after the pen** (#349): LB and RB on raised chips that the pointer clicks, the pad's name
   before the clock, the hints with their letter in a circle, "Home or Esc opens and closes this guide" at the
   strip's right, and the pad's focus following the tab the shoulders choose (its ring stayed on "Game" over another
-  tab's body). //? written from the pen's frame and built; not seen in the window after the change (Sebas was
-  running his test and the captures open windows on his screen).
+  tab's body). Seen in the window's capture, 30-11-2026.
 - **A card is selected by its disc's path** (#332; Sebas, 30-11-2026: "cuando te parás en la anteúltima, marca la
   última"). Two copies of one game (the loose .cue and the .chd of X-Men vs. Street Fighter) have one `Disc::key()`
   and both cards lit up. The selection is the card's, by path; what a game keeps (time played, favourite, picture)
@@ -5335,12 +5334,13 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   no"): a turning arc, the game's name and the frames the machine ran, which stop counting if it hangs. It ends at
   the first frame that isn't one colour (the same test as the no-picture notice, now for any disc, not only the
   library's). A double click on a card already started the game (`app_gallery` check 15); what was missing was
-  this sign. //? built, not seen in the window.
+  this sign. Seen in the window's capture (frame 92 of Daytona USA), and the window's size back at the gallery's
+  after Stop (1646x926 pixels at 1.25, 1235x926 in the game).
 - **The BIOS section lists the folder's BIOSes** (#332; Sebas, 30-11-2026: "que lea el directorio y permita elegir
   libre entre la que convenga"): `listBioses` (bios_check.h) takes the 512 KB files of the chosen BIOS's folder that
   checkBios accepts, and the page shows each by what it is ("Saturn 1.003 (J)" whatever the file is called), the
   area it gives the console, its note if games don't boot on it, and Use. `app_bios_region` check 7 on a folder it
-  writes. //? the page's rows built, not seen in the window.
+  writes. Seen in the window's capture with htmlsaturn's eleven files.
 - **The SCU DMA takes its time** (#329, from #326). A transfer used to end, and raise its end interrupt, the moment
   its GO bit was written. Now it ends when it has made its writes, one a cycle (a 16-bit word on the B-bus, a long
   word elsewhere: SCU manual p. 43, Figure 2.1 p. 16), and a level started while another runs waits on standby and
