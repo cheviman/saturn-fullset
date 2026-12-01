@@ -1,0 +1,1121 @@
+#!/usr/bin/env python3
+"""
+Name:         sgl_list.py
+Description:  libsgl's VDP1 list, sprites and flat models against spec/sgl/records/list_*.txt (#18, #271): writes
+              the records' calls as programs, runs them on the PC or on the native emulator, and compares VDP1's
+              command tables word by word and what each call returned.
+Version:      0.1.0
+Created:      30-11-2026
+Modified:     30-11-2026
+Author:       Sebastian Toyos
+
+The calls, their arguments, the models, the texture table and the expected values are read from spec/ at run time and
+written as C in a temporary folder, never copied into the repository (the clean room, docs/cleanroom.md). The C is
+the same for the PC and the Saturn; sdk/tests/sgl_list/replay.c makes the comparison and prints, for each file of
+records, how much of it was compared, which must be what this script counted when it wrote the cases.
+
+    py sdk/tests/sgl_list.py --cc gcc [--keep FOLDER]                      on the PC
+    py sdk/tests/sgl_list.py <reference> [--keep FOLDER] [emulator options]  on the native
+    py sdk/tests/sgl_list.py --cc gcc --controls                            the controls, on the PC
+    py sdk/tests/sgl_list.py <reference> --wrong                            the native's control
+
+Each file is one run from slInitSystem's window and near plane, its scenarios in their order. A scenario's calls are
+made in 4 frames (6 in the overflow runs), with two frames without calls before the next one; a line of
+list_sprites.txt or list_corners.txt is one call in one frame. list_limits.txt's parts are programs with their work
+area's sizes: on the PC one program runs every file and changes the sizes, on the native each file and each part
+is a disc.
+
+Nothing is left out in silence: a file, a line or a call that can't be read fails with its place, a file whose kind of
+lines isn't known fails, and what isn't compared is counted by its reason and printed (Left):
+- slDispSpriteHV with a turn, and list_sines.txt: its sine isn't in spec/ (#361);
+- slPerspective's scenarios: how it gets the screen's distance isn't in spec/;
+- polygons with a point more than 512 dots from the center: SGL brings them closer by a rule spec/ doesn't have;
+- one model for calls of several colors (L in list_frames.txt): when SGL reads it isn't in spec/;
+- the list of a frame whose quads pass MaxVertices (what the calls return is compared), a list that SGL leaves
+  from an earlier frame after SortListSize, how many bytes SGL writes in SortList and SpriteBuf, and the
+  scenarios that stop SGL's program;
+- in a command, the words sprite.md says can hold an earlier command's: XC, YC, XD and YD of a scaled sprite that
+  slSetSprite didn't give, and SRCA and SIZE of slDispPolygon's polygons (the VDP1 doesn't read them); and XC, YC, XD
+  and YD of slDispSpriteHV's without a turn whose dir asks for another type, which its type can read, but the records
+  show the same old values and spec/ gives no rule for them. Also the words the records mark with "----", table 0 and
+  the other system tables' CMDCTRL and CMDLINK, which slInitSystem writes (sgl_system.py), and past END only CMDCTRL of
+  an old END.
+
+polygon.c isn't in libsgl.a yet, since spec/ doesn't give Single_Plane and Dual_Plane's values: it is built here with
+two made-up values (PLANES). They check the rules, and say nothing about SGL's values.
+
+--wrong turns one bit over in one expected value of each file: the run must report those and nothing else. --controls
+runs this script on copies of the records and of libsgl with one thing wrong in each (a rule broken in the code, a
+file, a line or a value in the records), and each one must fail for its own reason.
+"""
+
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
+SPEC_ROOT = ROOT / "spec"
+LIBSGL = ROOT / "sdk" / "janus" / "libsgl"
+PROJECT = HERE / "sgl_list"
+
+# ATTR's flag for the two planes: not SGL's values (see above).
+PLANES = {"Single_Plane": 0x5A, "Dual_Plane": 0xA5}
+
+# A model's point more than this from the center, in dots, has no rule (polygon.md, "Points very far out").
+FAR_DOTS = 512
+# slInitSystem's screen distance with 320 dots across (system.md, MsScreenDist), in units.
+SCREEN_DIST = 160
+
+WORDS = 15
+WORD_LINK = 1
+OLD_CORNERS = {10, 11, 12, 13}	# XC, YC, XD, YD
+OLD_TEXTURE = {4, 5}			# SRCA, SIZE
+TYPE_MASK = 0xF
+TYPE_SCALED = 1
+TYPE_POLYGON = 4
+TABLE_FIRST = 3
+FRAMES = 4
+RETURNS_FRAME = 2
+
+# The emulator's frames: the program starts near frame 690, and each program's cases take what they need.
+SAFETY_FRAMES = 1500
+SWEEP_FRAME = 500	# replay.c's
+
+FILES = ("list_frames", "list_sort", "list_depth", "list_sprites", "list_corners", "list_models", "list_limits", "list_z")
+NOT_REPLAYED = {"list_sines": "slDispSpriteHV's sine isn't in spec/ (#361)"}
+
+# The calls whose value the records print.
+RETURNING = r"(?:slSetSprite|slDispSpriteHV|slDispSprite4P|slPutPolygon|slPutPolygonS|slDispPolygon|S|H|D|P|L)"
+
+TURNED = "slDispSpriteHV with a turn, whose sine isn't in spec/ (#361)"
+PERSPECTIVE = "scenarios with slPerspective, whose rule isn't in spec/"
+FAR = f"polygons with a point more than {FAR_DOTS} dots out, whose rule isn't in spec/"
+ONE_MODEL = "scenarios where one model has several colors (when SGL reads it isn't in spec/)"
+VERTICES = "scenarios' lists where quads pass MaxVertices (no rule in spec/; the returns are compared)"
+OLD_LIST = "frames' lists where SGL still shows an earlier frame's after SortListSize (not explained in spec/)"
+STOPPED = "scenarios that stop SGL's program"
+OLD_WORDS = "words that can hold an earlier command's (spec/ gives no rule for them)"
+BYTES = "lines with how many bytes of SortList or SpriteBuf SGL wrote (libsgl's use of them is its own)"
+
+
+class SpecError(Exception):
+	"""Something in the records that can't be replayed: where, and what."""
+
+
+class Counts:
+	"""What a file's run must have compared, as replay.c counts it."""
+	NAMES = ("cases", "commands", "words", "ends", "colors", "values")
+
+	def __init__(self):
+		for name in self.NAMES:
+			setattr(self, name, 0)
+
+	def text(self):
+		return " ".join(f"{name} {getattr(self, name)}" for name in self.NAMES)
+
+
+class Writer:
+	"""Writes one program's cases, and counts what it will compare."""
+
+	def __init__(self, spec, wrong):
+		self.spec = spec
+		self.wrong = wrong		# turn over a bit of one expected value of each file
+		self.left = {}			# {file: {reason: how many}}
+		self.file = None
+		self.counts = {}		# {run name: Counts}
+		self.top = []			# C at file scope
+		self.body = []			# C of replay_cases
+		self.number = 0
+		self.wrong_done = True
+		self.wrong_expected = []
+		self.definitions = None
+
+	def skip(self, reason, count=1):
+		if count == 0:
+			return
+		reasons = self.left.setdefault(self.file, {})
+		reasons[reason] = reasons.get(reason, 0) + count
+
+	def open_run(self, name):
+		self.run = name
+		self.counts[name] = Counts()
+		self.wrong_done = not self.wrong
+		self.body.append(f'\treplay_file("{name}");')
+
+	def close_run(self):
+		self.body.append("\treplay_file_end();")
+		if not self.wrong_done:
+			raise SpecError(f"{self.run}: no value to turn over")
+
+	@property
+	def count(self):
+		return self.counts[self.run]
+
+	def maybe_wrong(self, value, case):
+		"""The value with its bit 0 turned over, once in each run with --wrong."""
+		if self.wrong_done:
+			return value
+		self.wrong_done = True
+		self.wrong_expected.append((self.run, case))
+		return value ^ 1
+
+
+def read_lines(spec, name):
+	path = Path(spec) / "sgl" / "records" / f"{name}.txt"
+	if not path.exists():
+		raise SpecError(f"records/{name}.txt is missing")
+	return path.read_text(encoding="utf-8").split("\n")
+
+
+def need(match, where, what):
+	if not match:
+		raise SpecError(f"{where}: can't be read: {what[:100]}")
+	return match
+
+
+def statements(text):
+	"""What ";" parts outside parentheses and braces."""
+	out, depth = [""], 0
+	for char in text:
+		depth += (char in "({") - (char in ")}")
+		if char == ";" and depth == 0:
+			out.append("")
+		else:
+			out[-1] += char
+	return [s.strip() for s in out if s.strip()]
+
+
+def fixed(text):
+	"""The records' decimal values are FIXED."""
+	return re.sub(r"(?<![\w.])(-?\d+\.\d+)\b", r"toFIXED(\1)", text)
+
+
+def read_definitions(writer):
+	"""S, H, D and P's definitions and the texture table, from the head of list_sort.txt."""
+	where = "records/list_sort.txt's head"
+	head = "\n".join(line[1:].strip() for line in read_lines(writer.spec, "list_sort") if line.startswith("#"))
+	out = {}
+	for name in "SHD":
+		m = need(re.search(rf"^{name}\(c, z\)\s+(sl\w+\(.*\))$", head, re.M), where, f"{name}(c, z)")
+		out[name] = fixed(m.group(1))
+	m = need(re.search(r"^P\(c, z\)\s+slPushMatrix\(\); slTranslate\(0, 0, z\); slPutPolygon\(&quad\); slPopMatrix\(\), the quad"
+		r" being 4 points ([^;]*?),\s*one face of normal \(([^)]*)\) and vertices ([\d ]+), (\w+_Plane), (SORT_\w+),"
+		r" color c \((\w+), (\w+)\);", head, re.M), where, "P(c, z)")
+	out["quad"] = {"points": points_of(m.group(1), where), "normal": triple(m.group(2)), "vertices": m.group(3).split(),
+		"plane": m.group(4), "sort": m.group(5), "mode": m.group(6), "dir": m.group(7)}
+	m = need(re.search(r"^The texture table given to slInitSystem: (.*)\.$", head, re.M), where, "the texture table")
+	out["textures"] = m.group(1)
+	return out
+
+
+def triple(text):
+	values = [float(v) for v in text.split(",")]
+	if len(values) != 3:
+		raise SpecError(f"({text}) isn't three values")
+	return values
+
+
+def points_of(text, where):
+	points = [triple(m) for m in re.findall(r"\(([^)]*)\)", text)]
+	if not points:
+		raise SpecError(f"{where}: no points in {text[:60]}")
+	return points
+
+
+def units(values):
+	return "{ " + ", ".join(f"toFIXED({float(v)})" for v in values) + " }"
+
+
+def write_model(writer, name, points, faces, attributes):
+	"""A model at file scope: name (an XPDATA, whose start is a PDATA) and its tables."""
+	writer.top += [
+		f"static POINT {name}_points[] = {{ " + ", ".join(units(p) for p in points) + " };",
+		f"static VECTOR {name}_normals[] = {{ " + ", ".join(units((0, 0, -1)) for _ in points) + " };",
+		f"static POLYGON {name}_faces[] = {{ " + ", ".join(
+			f"{{ {units(normal)}, {{ {', '.join(vertices)} }} }}" for normal, vertices in faces) + " };",
+		f"static ATTR {name}_attributes[] = {{ " + ", ".join(attributes) + " };",
+		f"static XPDATA {name} = {{ {name}_points, {len(points)}, {name}_faces, {len(faces)}, {name}_attributes,"
+		f" {name}_normals }};",
+	]
+
+
+def read_model(line, where):
+	m = need(re.fullmatch(r"    (m\d+): points (.*); faces (.*); attributes (.*)", line), where, line)
+	points = points_of(m.group(2), where)
+	faces = [(triple(n), v.split()) for n, v in re.findall(r"\[normal \(([^)]*)\) vertices ([\d ]+)\]", m.group(3))]
+	if len(faces) != m.group(3).count("[") or any(len(v) != 4 for _n, v in faces):
+		raise SpecError(f"{where}: can't be read: the faces of {m.group(1)}")
+	attributes = []
+	found = re.findall(r"\[(\w+_Plane) (SORT_\w+) color ([0-9A-F]{4})\]", m.group(4))
+	if len(found) != m.group(4).count("[") or len(found) < len(faces):
+		raise SpecError(f"{where}: can't be read: the attributes of {m.group(1)}")
+	for plane, sort, color in found:
+		attributes.append((plane, sort, color))
+	return m.group(1), points, faces, attributes
+
+
+def attribute(plane, sort, color, mode="CL32KRGB", direction="sprPolygon"):
+	return f"{{ {plane}, {sort}, 0, {mode}, 0x{color}, 0, (uint16_t){direction} }}"
+
+
+def color_value(text):
+	"""A color of S(c, z) and the others: decimal, but for list_frames.txt's four-digit ones that start with 0,
+	which are hex (its own lists show them: S(0100, ...) gives 0100)."""
+	return int(text, 16) if re.fullmatch(r"0\d{3}", text) else int(text, 0)
+
+
+def call_code(text, where, models):
+	"""One statement of a scenario's calls, as C."""
+	m = re.fullmatch(r"([SHDPL])\((\w+), (0x[0-9A-F]{8})\)", text)
+	if m:
+		return f"replay_returned(CALL_{m.group(1)}(0x{color_value(m.group(2)):X}, (FIXED){m.group(3)}));", m.group(1)
+	m = need(re.fullmatch(r"(\w+)\((.*)\)", text), where, text)
+	name, args = m.groups()
+	args = fixed(args)
+	if name == "slPutPolygonX":
+		args = re.sub(r"&(m\d+)", lambda k: f"&{models[k.group(1)]}", args)
+		args = re.sub(r"\blight\b", "replay_light", args)
+	else:
+		args = re.sub(r"&(m\d+)", lambda k: f"(PDATA *)&{models[k.group(1)]}", args)
+	if name == "slDispPolygon" and "," not in args.split(")")[-1]:
+		# //? list_models.txt writes slDispPolygon(&m1) without the second argument. Their colors are all the
+		# first ATTR's, which is what polygon.md says 0 does.
+		args += ", 0"
+	code = f"{name}({args});"
+	if re.fullmatch(RETURNING, name):
+		code = f"replay_returned({name}({args}));"
+	elif name not in ("slPushMatrix", "slPopMatrix", "slTranslate", "slRotX", "slRotY", "slRotZ", "slScale", "slWindow",
+			"slZdspLevel", "slPutPolygonX"):
+		raise SpecError(f"{where}: can't be read: the call {name}")
+	return code, name
+
+
+def command_words(writer, text, where, functions=()):
+	"""(mask, words) of a command's 15 words, drawn by one of these functions."""
+	words = text.split()
+	if len(words) != WORDS or not all(re.fullmatch(r"[0-9A-F]{4}|----", w) for w in words):
+		raise SpecError(f"{where}: can't be read: {text[:100]}")
+	kind = None if words[0] == "----" else int(words[0], 16) & TYPE_MASK
+	old = set()
+	if "slDispSpriteHV" in functions or (kind == TYPE_SCALED and "slSetSprite" not in functions):
+		old = OLD_CORNERS
+	elif kind == TYPE_POLYGON and "slDispPolygon" in functions:
+		old = OLD_TEXTURE
+	writer.skip(OLD_WORDS, len(old))
+	mask, values = 0, []
+	for k, word in enumerate(words):
+		if word != "----" and k not in old:
+			mask |= 1 << k
+		values.append(0 if word == "----" else int(word, 16))
+	return mask, values
+
+
+def write_command(writer, table, mask, values, case):
+	values = list(values)
+	first = next(k for k in range(WORDS) if mask >> k & 1)
+	values[first] = writer.maybe_wrong(values[first], case)
+	writer.count.commands += 1
+	writer.count.words += bin(mask).count("1")
+	return (f"replay_command({table}, &(const replay_command_t){{ 0x{mask:04X}, {{ "
+		+ ", ".join(f"0x{v:04X}" for v in values) + " } });")
+
+
+def split_calls(text, where, frames):
+	"""The calls of each frame."""
+	out = [None] * frames
+	for part in text.split(" | "):
+		part = part.strip()
+		m = re.match(r"(?:frame (\d+)|frames (\d+) to (\d+)|(then)):\s*(.*)$", part)
+		if m and m.group(4):
+			chosen = [k for k in range(frames) if out[k] is None]
+			calls = m.group(5)
+		elif m:
+			first = int(m.group(1) or m.group(2))
+			chosen = range(first, int(m.group(1) or m.group(3)) + 1)
+			calls = m.group(5)
+		else:
+			chosen, calls = range(frames), part
+		calls = [] if calls == "(no calls)" else statements(calls)
+		for k in chosen:
+			if k >= frames or out[k] is not None:
+				raise SpecError(f"{where}: can't be read: the frames of {text[:60]}")
+			out[k] = calls
+	if any(c is None for c in out):
+		raise SpecError(f"{where}: a frame has no calls given")
+	return out
+
+
+def far_model(calls, models):
+	"""Whether a point of a drawn model is more than FAR_DOTS out (moved and not turned, as the records' are)."""
+	x = y = z = 0
+	turned = False
+	for call in calls:
+		name, args = re.match(r"(\w+)\((.*)\)", call).groups()
+		if name == "slPushMatrix":
+			x = y = z = 0
+			turned = False
+		elif name == "slTranslate":
+			x, y, z = [(int(v, 0) ^ 0x80000000) - 0x80000000 for v in args.split(", ")]
+		elif name.startswith("slRot"):
+			turned = True
+		for model in re.findall(r"&(m\d+)\b", args):
+			for point in models[model][0]:
+				px, py, pz = (c + p / 1.0 for c, p in zip((x / 65536, y / 65536, z / 65536), point))
+				if turned:
+					continue
+				scale = SCREEN_DIST / pz if pz > 0 and name != "slDispPolygon" else 1
+				if max(abs(px), abs(py)) * scale > FAR_DOTS:
+					return True
+	return False
+
+
+def scenarios(lines, name):
+	"""[(first line's number, its lines)] of a file's scenarios, and the comments between them: (number, None)."""
+	out = []
+	for number, line in enumerate(lines, 1):
+		if line.startswith("#"):
+			out.append((number, None))
+		elif line.startswith("["):
+			out.append((number, [line]))
+		elif line:
+			if not out or out[-1][1] is None or not line.startswith("    "):
+				raise SpecError(f"records/{name}.txt:{number}: can't be read: {line[:100]}")
+			out[-1][1].append(line)
+	return out
+
+
+def write_scenario(writer, name, number, lines, state):
+	"""One scenario of the [..] kind: its calls in each frame, what they return and the lists."""
+	where = f"records/{name}.txt:{number}"
+	m = need(re.fullmatch(r"\[([^\]]+)\] (.*)", lines[0]), where, lines[0])
+	case, calls_text = m.groups()
+	returns, models, shown = None, {}, []		# shown: [(frames, text, [table lines])]
+	for k, line in enumerate(lines[1:], 1):
+		at = f"records/{name}.txt:{number + k}"
+		if re.match(r"    m\d+: ", line):
+			model, points, faces, attributes = read_model(line, at)
+			models[model] = (points, faces, attributes)
+			continue
+		m = re.fullmatch(r"    returned ([01](?: [01])*) \((?:in )?frame (\d+)(?:; slWindow's own are not in it)?\)", line)
+		if m:
+			if int(m.group(2)) != RETURNS_FRAME:
+				raise SpecError(f"{at}: the values aren't frame {RETURNS_FRAME}'s")
+			returns = m.group(1)
+			continue
+		if re.fullmatch(r"    (SortList|SpriteBuf) bytes \d+", line):
+			writer.skip(BYTES)
+			continue
+		if line == "    the program stopped in this scenario before it printed anything":
+			writer.skip(STOPPED)
+			return
+		m = re.fullmatch(r"    (every frame|frames? (\d+(?: \d+)*)): (.*)", line)
+		if m:
+			frames = None if m.group(1) == "every frame" else [int(f) for f in m.group(2).split()]
+			shown.append((frames, m.group(3), [], at))
+			continue
+		if line.startswith("      ") and shown:
+			shown[-1][2].append((at, line.strip()))
+			continue
+		raise SpecError(f"{at}: can't be read: {line[:100]}")
+	if not shown:
+		raise SpecError(f"{where}: the scenario has no list")
+
+	last = max((f for frames, _t, _l, _a in shown for f in frames or []), default=FRAMES - 1)
+	frames = last + 1
+	calls = split_calls(calls_text, where, frames)
+	every = {k: entry for entry in shown for k in (entry[0] if entry[0] is not None else range(frames))}
+	if len(every) != frames or sum(len(e[0]) if e[0] is not None else frames for e in shown) != frames:
+		raise SpecError(f"{where}: the lists aren't one for each frame")
+
+	flat = [c for frame in calls for c in frame]
+	angles = [c for c in flat if c.startswith("slPerspective")]
+	if angles:
+		# Until the one that gives the distance slInitSystem leaves (system.md, MsScreenDist: 90 degrees).
+		state["perspective"] = angles[-1] != "slPerspective(DEGtoANG(90.0))"
+		writer.skip(PERSPECTIVE)
+		return
+	if state.get("perspective"):
+		writer.skip(PERSPECTIVE)
+		return
+	if any(c.startswith("L(") for c in flat):
+		writer.skip(ONE_MODEL)
+		return
+	for call in flat:
+		for model in re.findall(r"&(m\d+)\b", call):
+			if model not in models:
+				raise SpecError(f"{where}: {call[:60]} uses {model}, which isn't given")
+	if far_model(flat, models):
+		writer.skip(FAR)
+		return
+
+	writer.number += 1
+	names = {}
+	for model, (points, faces, attributes) in models.items():
+		names[model] = f"{model}_{writer.number}"
+		write_model(writer, names[model], points, faces, [attribute(*a) for a in attributes])
+
+	quads_past = state.get("vertices") and returns and "0" in returns and any(c.startswith("P(") for c in flat)
+	if quads_past:
+		writer.skip(VERTICES)
+	code = [f"static void case{writer.number}(void)", "{", f'\treplay_case("[{case}]");']
+	writer.count.cases += 1
+	for frame in range(frames):
+		made = [call_code(c, where, names)[0] for c in calls[frame]]
+		code += [f"\t/* frame {frame} */"] + [f"\t{c}" for c in made]
+		code.append("\treplay_frame();")
+		compared = frame == RETURNS_FRAME and returns is not None
+		if compared:
+			writer.count.values += len(returns.split())
+		code.append(f'\treplay_returns("{returns if compared else ""}", {"true" if compared else "false"});')
+		if not quads_past:
+			code += frame_code(writer, every[frame], calls[frame], models, f"[{case}]")
+	code += ["\treplay_quiet();", "}", ""]
+	writer.top += code
+	writer.body.append(f"\tcase{writer.number}();")
+
+
+def frame_code(writer, entry, calls, models, case):
+	"""The comparison of one frame's list."""
+	_frames, text, tables, at = entry
+	out = []
+	m = re.fullmatch(r"(\d+) commands?( with the system ones)?, END in table (\d+)", text)
+	if not m:
+		if not re.fullmatch(r"[0-9A-F]{4}(?: [0-9A-F]{4})*", text) or tables:
+			raise SpecError(f"{at}: can't be read: {text[:100]}")
+		colors = [int(c, 16) for c in text.split()]
+		own = {color_value(m) for c in calls for m in re.findall(r"^[SHDPL]\((\w+),", c)}
+		own |= {int(a[2], 16) for c in calls for k in re.findall(r"&(m\d+)\b", c) for a in models[k][2]}
+		if not set(colors) <= own:
+			writer.skip(OLD_LIST)
+			return out
+		colors[0] = writer.maybe_wrong(colors[0], case)
+		writer.count.colors += len(colors)
+		writer.count.ends += 1
+		return [f"\treplay_colors({len(colors)}, (const uint16_t[]){{ " + ", ".join(f"0x{c:04X}" for c in colors) + " });"]
+	count, system, end = int(m.group(1)), bool(m.group(2)), int(m.group(3))
+	given = 0
+	for where, line in tables:
+		m = re.fullmatch(r"past END, table (\d+): (.*)", line)
+		if m:
+			if m.group(2) == "an old END (CMDCTRL 8000)":
+				out.append(f"\treplay_end({m.group(1)});")
+				writer.count.ends += 1
+			else:
+				mask, words = command_words(writer, m.group(2), where)
+				out.append("\t" + write_command(writer, int(m.group(1)), mask, words, case))
+			continue
+		m = re.fullmatch(r"table (\d+): (.*)", line)
+		if bool(m) != system:
+			raise SpecError(f"{where}: can't be read: {line[:100]}")
+		table = int(m.group(1)) if m else TABLE_FIRST + given
+		if table != given + (0 if system else TABLE_FIRST):
+			raise SpecError(f"{where}: the tables aren't in order")
+		functions = {"slDispPolygon"} if any(c.startswith("slDispPolygon(") for c in calls) else ()
+		mask, words = command_words(writer, m.group(2) if m else line, where, functions)
+		if table < TABLE_FIRST:
+			# slInitSystem writes table 0, and CMDCTRL and CMDLINK of the other two (sgl_system.py checks them):
+			# it doesn't run on the PC, so only the words the list writes are compared, the window's.
+			mask = mask & ~0b11 if table else 0
+		given += 1
+		if mask:
+			out.append("\t" + write_command(writer, table, mask, words, case))
+	if given != count or end != count + (0 if system else TABLE_FIRST):
+		raise SpecError(f"{at}: {given} tables, where it says {text}")
+	out.append(f"\treplay_end({end});")
+	writer.count.ends += 1
+	return out
+
+
+def write_sort(writer, name):
+	"""list_sort.txt: calls -> colors."""
+	for number, line in enumerate(read_lines(writer.spec, name), 1):
+		if not line or line.startswith("#"):
+			continue
+		where = f"records/{name}.txt:{number}"
+		m = need(re.fullmatch(r"(.*) -> ([0-9A-F]{4}(?: [0-9A-F]{4})*)", line), where, line)
+		calls = statements(m.group(1))
+		if any(c.startswith("slPerspective") for c in calls):
+			writer.skip(PERSPECTIVE)
+			continue
+		write_scenario(writer, name, number, [f"[line {number}] {m.group(1)}", f"    every frame: {m.group(2)}"], {})
+
+
+def write_calls(writer, name):
+	"""list_sprites.txt and list_corners.txt: one call -> what it returned; its command."""
+	head = " ".join(line[1:].strip() for line in read_lines(writer.spec, name) if line.startswith("#"))
+	quad = None
+	if name == "list_corners":
+		quad = need(re.search(r"has the four points given at z 0, one face \(normal \(([^)]*)\), vertices ([\d ]+), (\w+_Plane),"
+			r" (SORT_\w+), color (\d+)\) and is drawn at z (\d+),", head), "records/list_corners.txt's head", "the quad")
+	for number, line in enumerate(read_lines(writer.spec, name), 1):
+		if not line or line.startswith("#"):
+			continue
+		where = f"records/{name}.txt:{number}"
+		m = need(re.fullmatch(r"(.*) -> returned ([01]); (.*)", line), where, line)
+		text, returned, result = m.groups()
+		m = re.fullmatch(r"((?:slWindow\([^)]*\); )?)slPutPolygon, points (.*)", text)
+		models = {}
+		if m:
+			points = [tuple(int(v) for v in p.split(",")) + (0,) for p in re.findall(r"\(([^)]*)\)", m.group(2))]
+			if len(points) != 4 or any(len(p) != 3 for p in points) or not quad:
+				raise SpecError(f"{where}: can't be read: {text[:100]}")
+			if any(abs(v) > FAR_DOTS for p in points for v in p):
+				writer.skip(FAR)
+				continue
+			normal, vertices, plane, sort, color, z = quad.groups()
+			writer.number += 1
+			models["m1"] = f"m1_{writer.number}"
+			write_model(writer, models["m1"], points, [(triple(normal), vertices.split())],
+				[attribute(plane, sort, f"{int(color):04X}")])
+			text = (f"{m.group(1)}slPushMatrix(); slTranslate(0, 0, {z}.0); slPutPolygon(&m1); slPopMatrix()")
+		else:
+			writer.number += 1
+		calls = statements(text)
+		turned = re.fullmatch(r"slDispSpriteHV\(.*, (0x[0-9A-F]+)\)", calls[-1])
+		if turned and int(turned.group(1), 16) != 0:
+			writer.skip(TURNED)
+			continue
+		made = [call_code(c, where, models) for c in calls]
+		case = f"line {number}"
+		code = [f"static void case{writer.number}(void)", "{", f'\treplay_case("{case}");']
+		writer.count.cases += 1
+		code += [f"\t{c}" for c, _n in made] + ["\treplay_frame();", f'\treplay_returns("{returned}", true);']
+		writer.count.values += 1
+		writer.count.ends += 1
+		if result == "no command":
+			code.append(f"\treplay_end({TABLE_FIRST});")
+		else:
+			mask, words = command_words(writer, result, where, {n for _c, n in made})
+			code += ["\t" + write_command(writer, TABLE_FIRST, mask, words, case), f"\treplay_end({TABLE_FIRST + 1});"]
+		writer.top += code + ["}", ""]
+		writer.body.append(f"\tcase{writer.number}();")
+
+
+def write_z(writer, name):
+	"""list_z.txt: what the calls return for each z, and for each coordinate."""
+	lines = read_lines(writer.spec, name)
+	head = " ".join(line[1:].strip() for line in lines if line.startswith("#"))
+	sweeps = need(re.search(r"its z swept: (\d+) values from (-?\d+)\.0 in steps of (\d+)\.0, (\d+) from 0 in steps of (\d+)\.0,",
+		head), "records/list_z.txt's head", "the z swept").groups()
+	count1, first1, step1, count2, step2 = (int(v) for v in sweeps)
+	m = need(re.search(r"the coordinates, at z (\d+\.\d+), .*over (\d+) values from (-?\d+\.\d+) in steps of (\d+\.\d+) that"
+		r" show one run of 1", head), "records/list_z.txt's head", "the coordinates")
+	coordinate_z, any_count, any_first, any_step = m.groups()
+	definitions = writer.definitions
+	box = need(re.search(r"\(FIXED\[8\]\)\{ (.*?) \}", definitions["D"]), "records/list_sort.txt's head", "D's points").group(1)
+	box = re.findall(r"toFIXED\([^)]*\)", box)
+	z = f"toFIXED({coordinate_z})"
+
+	def points(xs, ys):
+		return ", ".join(("v" if k // 2 in (ys if k % 2 else xs) else b) for k, b in enumerate(box))
+
+	def sprite4p(p):
+		return definitions["D"].replace(", ".join(box), p).replace("z,", f"{z},").replace("c,", "1,")
+
+	hv = need(re.search(r"^slDispSpriteHV\(\(FIXED\[5\]\)\{ (.*?) \}(.*)$", definitions["H"]), "records/list_sort.txt's head", "H")
+	tail = hv.group(2).replace("c,", "1,")
+	xa = need(re.search(r"^(slSetSprite\(&\(SPRITE\)\{ )(.*)( \}, )z\)$", definitions["S"]), "records/list_sort.txt's head", "S")
+	words = xa.group(2).replace("c", "1").split(", ")
+	words[6] = "(int16_t)(v >> 16)"		# XA
+	calls = {
+		"slDispSpriteHV, x": f"slDispSpriteHV((FIXED[5]){{ v, 0, {z}, toFIXED(1.0), toFIXED(1.0) }}{tail}",
+		"slDispSpriteHV, y": f"slDispSpriteHV((FIXED[5]){{ 0, v, {z}, toFIXED(1.0), toFIXED(1.0) }}{tail}",
+		"slDispSpriteHV, x, scales 4": f"slDispSpriteHV((FIXED[5]){{ v, 0, {z}, toFIXED(4.0), toFIXED(4.0) }}{tail}",
+		"slDispSpriteHV, y, scales 4": f"slDispSpriteHV((FIXED[5]){{ 0, v, {z}, toFIXED(4.0), toFIXED(4.0) }}{tail}",
+		"slDispSpriteHV, the horizontal scale": f"slDispSpriteHV((FIXED[5]){{ 0, 0, {z}, v, toFIXED(1.0) }}{tail}",
+		"slDispSprite4P, the first point's x": sprite4p(points({0}, set())),
+		"slDispSprite4P, the first point's y": sprite4p(points(set(), {0})),
+		"slDispSprite4P, every x": sprite4p(points({0, 1, 2, 3}, set())),
+		"slDispSprite4P, every y": sprite4p(points(set(), {0, 1, 2, 3})),
+		"slSetSprite, XA (a whole number)": f"{xa.group(1)}{', '.join(words)}{xa.group(3)}{z})",
+	}
+	z_calls = {"slSetSprite": "CALL_S(1, v)", "slDispSpriteHV": "CALL_H(1, v)", "slDispSprite4P": "CALL_D(1, v)",
+		"slPutPolygon": "CALL_P(1, v)"}
+	functions = {}
+	for label, code in {**calls, **z_calls}.items():
+		functions[label] = f"z_call{len(functions)}"
+		writer.top += [f"static int {functions[label]}(FIXED v)", "{", f"\treturn {code};", "}", ""]
+
+	def values(function, expected):
+		for value, result in expected:
+			if not -0x80000000 <= value <= 0x7FFFFFFF:
+				continue
+			writer.count.values += 1
+			writer.body.append(f"\treplay_value({function}, (FIXED)0x{value & 0xFFFFFFFF:08X}, {result});")
+
+	def signed(text):
+		return (int(text, 16) ^ 0x80000000) - 0x80000000
+
+	for number, line in enumerate(lines, 1):
+		if not line or line.startswith("#"):
+			continue
+		where = f"records/{name}.txt:{number}"
+		m = re.fullmatch(r"(.*): (sl\w+) returns 1 for (.*)", line)
+		if m:
+			state, function, result = m.groups()
+			if function not in z_calls:
+				raise SpecError(f"{where}: can't be read: {function}")
+			if state.startswith("slPerspective"):
+				writer.skip(PERSPECTIVE)
+				continue
+			r = need(re.fullmatch(rf"(-?\d+) to (-?\d+) \(steps of {step1}\), (-?\d+) to (-?\d+) \(steps of {step2}\)"
+				r"(?:, every value of both sweeps|; first ([0-9A-F]{8}), last ([0-9A-F]{8}))", result), where, result)
+			runs = [[int(v) * 65536 for v in r.groups()[:2]], [int(v) * 65536 for v in r.groups()[2:4]]]
+			writer.count.cases += 1
+			case = f"line {number}"
+			writer.body.append(f'\treplay_case("{case}");')
+			if state != "the state slInitSystem leaves":
+				writer.body.append(f"\t{call_code(state, where, {})[0]}")
+			for (first, step, count), run in zip(((first1, step1, count1), (0, step2, count2)), runs):
+				last = run[1]
+				if not writer.wrong_done:
+					last = writer.maybe_wrong(1, case) and last or last - step * 65536
+				writer.count.values += count
+				writer.body.append(f"\treplay_sweep({functions[function]}, (FIXED)({first} * 65536), {step} * 65536, {count}, 1,"
+					f" (const FIXED[][2]){{ {{ (FIXED)0x{run[0] & 0xFFFFFFFF:08X}, (FIXED)0x{last & 0xFFFFFFFF:08X} }} }});")
+			if r.group(5):
+				first, last = signed(r.group(5)), signed(r.group(6))
+				values(functions[function], [(first - 1, 0), (first, 1), (last, 1), (last + 1, 0)])
+			writer.body.append(f"\t{RESET}")
+			continue
+		m = need(re.fullmatch(r"(?:\(no window call\)|(slWindow\([^)]*\));) (sl.*): (?:([0-9A-F]{8}) to ([0-9A-F]{8}) \(.*\)|(any))",
+			line), where, line)
+		window, label, first, last, any_value = m.groups()
+		if label == "slDispSpriteHV, x, angle 2000H":
+			writer.skip(TURNED)
+			continue
+		if label not in functions:
+			raise SpecError(f"{where}: can't be read: {label}")
+		writer.count.cases += 1
+		writer.body.append(f'\treplay_case("line {number}");')
+		if window:
+			writer.body.append(f"\t{call_code(window, where, {})[0]}")
+		if any_value:
+			writer.count.values += int(any_count)
+			writer.body.append(f"\treplay_sweep({functions[label]}, toFIXED({any_first}), toFIXED({any_step}), {any_count}, 1,"
+				" (const FIXED[][2]){ { INT32_MIN, INT32_MAX } });")
+		else:
+			first, last = signed(first), signed(last)
+			values(functions[label], [(first - 1, 0), (first, 1), (last, 1), (last + 1, 0)])
+		writer.body.append(f"\t{RESET}")
+
+
+# Between two states: the calls' list out, and slInitSystem's window and near plane back.
+RESET = "replay_quiet(); _sgl_list_init(320, 224);"
+
+# list_limits.txt's parts: a regular expression of the comment each one starts with, and its name here.
+LIMIT_PARTS = (
+	("polygons", r"# MaxPolygons (?P<polygons>\d+), SortListSize (?P<sort>\d+), SpriteBufSize (?P<sprite>\d+),"
+		r" MaxVertices (?P<vertices>\d+): one program"),
+	("vertices", r"# MaxVertices (?P<vertices>\d+) \(MaxPolygons (?P<polygons>\d+)\): one program"),
+	("usual", r"# MaxPolygons (?P<polygons>\d+) and the usual sizes: one program.*"),
+	("sort_list", r"# SortListSize (?P<sort>\d+) \(\d+ entries of \d+ bytes\).*each scenario is its own program.*"),
+	("sprite_buf", r"# SpriteBufSize (?P<sprite>\d+) \(\d+ times \d+ bytes\).*each scenario is its own program.*"),
+)
+USUAL = {"polygons": 1700, "vertices": 2500, "sort": 20472, "sprite": 122832}	# work.c's USUAL_ sizes
+
+
+def limit_parts(spec):
+	"""[(name, sizes, [(number, lines)])] of list_limits.txt."""
+	parts = []
+	lines = read_lines(spec, "list_limits")
+	found = scenarios(lines, "list_limits")
+	for number, scenario in found:
+		if scenario is None:
+			for name, pattern in LIMIT_PARTS:
+				m = re.fullmatch(pattern, lines[number - 1])
+				if m:
+					sizes = dict(USUAL)
+					sizes.update({k: int(v) for k, v in m.groupdict().items()})
+					parts.append((name, sizes, []))
+		elif not parts:
+			raise SpecError(f"records/list_limits.txt:{number}: a scenario before the first part")
+		else:
+			parts[-1][2].append((number, scenario))
+	if [p[0] for p in parts] != [name for name, _p in LIMIT_PARTS] or not all(p[2] for p in parts):
+		raise SpecError(f"records/list_limits.txt: its parts are {[p[0] for p in parts]}")
+	return parts
+
+
+def write_run(writer, name, only_part=None):
+	"""One run of a file (or of one part of list_limits.txt)."""
+	writer.file = name
+	if name == "list_limits":
+		for part, sizes, found in limit_parts(writer.spec):
+			if only_part and part != only_part:
+				continue
+			writer.open_run(f"{name}:{part}")
+			writer.body.append(f"\tREPLAY_SIZES({sizes['polygons']}, {sizes['vertices']}, {sizes['sort']}, {sizes['sprite']});")
+			for number, scenario in found:
+				write_scenario(writer, name, number, scenario, {"vertices": part == "vertices"})
+			writer.close_run()
+			writer.body.append("\tREPLAY_SIZES(" + ", ".join(str(USUAL[k]) for k in ("polygons", "vertices", "sort", "sprite")) + ");")
+		return
+	writer.open_run(name)
+	if name == "list_sort":
+		write_sort(writer, name)
+	elif name in ("list_sprites", "list_corners"):
+		write_calls(writer, name)
+	elif name == "list_z":
+		write_z(writer, name)
+	else:
+		state = {}
+		for number, scenario in scenarios(read_lines(writer.spec, name), name):
+			if scenario is not None:
+				write_scenario(writer, name, number, scenario, state)
+	if writer.count.cases == 0:
+		raise SpecError(f"records/{name}.txt has no case")
+	writer.close_run()
+
+
+def program(writer):
+	d = writer.definitions
+	quad = d["quad"]
+	out = ["/* Written by sgl_list.py from spec/sgl/records/: not to be kept or edited. */", "",
+		'#include "replay.h"', '#include "list_internal.h"', "",
+		"#ifdef SGL_HOST_TEST",
+		"void replay_sizes(uint32_t polygons, uint32_t vertices, uint32_t sort_list, uint32_t sprite_buf);",
+		"#define REPLAY_SIZES(p, v, l, s)\treplay_sizes(p, v, l, s)", "#else",
+		"#define REPLAY_SIZES(p, v, l, s)\tdo { } while (0)\t/* the disc's own (work.c) */", "#endif", "",
+		f"TEXTURE replay_textures[] __attribute__((aligned(4))) = {{ {d['textures']} }};",
+		"static FIXED replay_light[] __attribute__((unused)) = { 0, 0, toFIXED(1.0) };", "",
+		f"#define CALL_S(c, z)\t{d['S']}", f"#define CALL_H(c, z)\t{d['H']}", f"#define CALL_D(c, z)\t{d['D']}", "",
+		f"static POINT quad_points[] = {{ {', '.join(units(p) for p in quad['points'])} }};",
+		f"static POLYGON quad_faces[] = {{ {{ {units(quad['normal'])}, {{ {', '.join(quad['vertices'])} }} }} }};",
+		"#define QUADS\t256", "static ATTR quad_attributes[QUADS];", "static PDATA quads[QUADS];", "",
+		"static __attribute__((unused)) int", "CALL_P(uint32_t color, FIXED z)", "{",
+		"\tPDATA * const quad = &quads[color % QUADS];", "\tint returned;", "",
+		"\tquad_attributes[color % QUADS] = (ATTR)"
+		f"{{ {quad['plane']}, {quad['sort']}, 0, {quad['mode']}, (uint16_t)color, 0, (uint16_t){quad['dir']} }};",
+		"\t*quad = (PDATA){ quad_points, sizeof(quad_points) / sizeof(quad_points[0]), quad_faces, 1,",
+		"\t    &quad_attributes[color % QUADS] };",
+		"\tslPushMatrix();", "\tslTranslate(0, 0, z);", "\treturned = slPutPolygon(quad);", "\tslPopMatrix();", "",
+		"\treturn returned;", "}", ""]
+	out += writer.top
+	out += ["void", "replay_cases(void)", "{"] + writer.body + ["}"]
+	return "\n".join(out) + "\n"
+
+
+def check_files(spec):
+	"""Every list_*.txt of the records is replayed or in NOT_REPLAYED."""
+	names = sorted(p.stem for p in (Path(spec) / "sgl" / "records").glob("list_*.txt"))
+	for name in FILES + tuple(NOT_REPLAYED):
+		if name not in names:
+			raise SpecError(f"records/{name}.txt is missing")
+	for name in names:
+		if name not in FILES and name not in NOT_REPLAYED:
+			raise SpecError(f"records/{name}.txt: nothing replays it")
+
+
+def new_writer(args):
+	writer = Writer(args.spec, args.wrong)
+	writer.definitions = read_definitions(writer)
+	return writer
+
+
+def check_output(text, writers, wrong):
+	"""Compares a program's output with what was written: how many problems there are."""
+	bad = 0
+	done = dict(re.findall(r"^FILE (\S+) (.*) diffs \d+\r?$", text, re.M))
+	diffs = {name: int(n) for name, n in re.findall(r"^FILE (\S+) .* diffs (\d+)\r?$", text, re.M)}
+	for writer in writers:
+		for run, counts in writer.counts.items():
+			expected = [case for name, case in writer.wrong_expected if name == run]
+			problems = []
+			if done.get(run) != counts.text():
+				problems.append(f"it compared {done.get(run, 'nothing')}, where its records have {counts.text()}")
+			found = set(re.findall(rf"^DIFF {re.escape(run)} (\[[^\]]+\]|line \d+),", text, re.M))
+			if wrong:
+				if found != set(expected) or not diffs.get(run):
+					problems.append(f"it differs in {sorted(found)}, and the wrong value is in {expected}")
+			elif diffs.get(run, 1):
+				problems.append(f"{diffs.get(run, 'unknown')} differences")
+			note = f", and the wrong value in {expected[0]} is found ({diffs.get(run)} differences)" if wrong and not problems else ""
+			print(f"{'FAIL' if problems else 'ok  '} {run}: {counts.text()}{'' if wrong else f', {diffs.get(run)} differences'}{note}")
+			for problem in problems:
+				print(f"     {problem}")
+			bad += bool(problems)
+	if not re.search(r"^done\r?$", text, re.M):
+		print("FAIL the program didn't reach its end")
+		bad += 1
+	return bad
+
+
+def print_left(writers):
+	for writer in writers:
+		for file, reasons in writer.left.items():
+			for reason, count in reasons.items():
+				print(f"left {file}: {count} {reason}")
+	for name, reason in NOT_REPLAYED.items():
+		print(f"left {name}: all of it, {reason}")
+
+
+def run_pc(args, folder):
+	writer = new_writer(args)
+	for name in FILES:
+		write_run(writer, name)
+	cases = folder / "cases.c"
+	cases.write_text(program(writer), encoding="utf-8", newline="\n")
+	# sgl_internal.h includes the register offsets sgl_registers.py writes: none is used here.
+	(folder / "sgl_host_map.h").write_text("/* none */\n", encoding="utf-8")
+	libsgl = Path(args.libsgl)
+	exe = folder / ("t.exe" if os.name == "nt" else "t")
+	includes = [x for path in (PROJECT, folder, libsgl, libsgl / "include") for x in ("-I", str(path))]
+	cmd = [args.cc, "-std=c11", "-O1", "-DSGL_HOST_TEST", "-Wall", "-Wno-int-to-pointer-cast",
+		*[f"-D{k}={v}" for k, v in PLANES.items()], "-o", str(exe), *includes, str(cases),
+		str(PROJECT / "replay.c"), str(PROJECT / "work.c"),
+		*[str(libsgl / f"{name}.c") for name in ("list", "sprite", "polygon", "math")]]
+	r = subprocess.run(cmd, capture_output=True, text=True)
+	if r.returncode:
+		print("FAIL it doesn't build:\n" + (r.stdout + r.stderr)[-4000:])
+		return 1
+	if r.stderr.strip():
+		print("warnings:\n" + r.stderr[-2000:])
+	r = subprocess.run([str(exe)], capture_output=True, text=True)
+	for line in [line for line in r.stdout.splitlines() if line.startswith("DIFF")][:args.errors]:
+		print(line)
+	print_left([writer])
+	bad = check_output(r.stdout, [writer], args.wrong)
+	if r.returncode:
+		print(f"FAIL the program ended with code {r.returncode}")
+		bad += 1
+	return bad
+
+
+def run_native(args, folder):
+	import buildlog
+	import framecheck
+	from sci_out import parse_sci_out, read_cache
+
+	run = framecheck.resolve_run(args)
+	print(f"emulator: {run}")
+	if run.kind != "native":
+		print("sgl_list.py: --sci-out is the native emulator's (saturn_headless, #149)")
+		return 1
+	cases = folder / "cases"
+	cases.mkdir(exist_ok=True)
+	# A disc for each file, since all their cases together don't fit in work RAM, and for each part of the limits.
+	programs = [(name[len("list_"):], USUAL, [(name, None)]) for name in FILES if name != "list_limits"]
+	programs += [(f"limits_{part}", sizes, [("list_limits", part)]) for part, sizes, _f in limit_parts(args.spec)]
+	writers = {}
+	for name, _sizes, runs in programs:
+		writer = writers[name] = new_writer(args)
+		for file, part in runs:
+			write_run(writer, file, part)
+		(cases / f"cases_{name}.c").write_text(program(writer), encoding="utf-8", newline="\n")
+	planes = " ".join(f"{k}={v}" for k, v in PLANES.items())
+	(cases / "programs.cmake").write_text("set(SGL_LIST_PROGRAMS\n" + "".join(
+		f"\t{name}:{s['polygons']}:{s['vertices']}:{s['sort']}:{s['sprite']}\n" for name, s, _r in programs)
+		+ f")\nset(SGL_LIST_PLANES {planes})\n", encoding="utf-8", newline="\n")
+
+	entries = read_cache(Path(args.reference).resolve() / "CMakeCache.txt")
+	cmake = os.environ.get("CMAKE") or entries.get("CMAKE_COMMAND") or "cmake"
+	configure = [cmake, "-S", str(PROJECT), "-B", str(folder / "build"), "-G", entries["CMAKE_GENERATOR"],
+		"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"], f"-DSATURN_SDK={Path(entries['CMAKE_HOME_DIRECTORY']).as_posix()}",
+		f"-DSGL_LIST_CASES={cases.as_posix()}", "-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF"]
+	for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
+		if entries.get(name):
+			configure.append(f"-D{name}={entries[name]}")
+	for cmd in (configure, [cmake, "--build", str(folder / "build")]):
+		r = subprocess.run(cmd, capture_output=True, text=True)
+		if r.returncode:
+			print(buildlog.command_failure(cmd, r))
+			return 1
+
+	print_left(writers.values())
+	bad = 0
+	for name, writer in writers.items():
+		# A frame for each case and value the program tries, with its own, plus the boot and the serial output.
+		frames = SAFETY_FRAMES + sum(c.cases * (FRAMES + 4) + c.values // SWEEP_FRAME * 2 for c in writer.counts.values())
+		out = folder / f"sci-{name}.txt"
+		r = subprocess.run([str(run.path), str(folder / "build" / f"sgl_list_{name}.cue"), str(frames), run.bios,
+			"--sci-out", str(out)], capture_output=True, text=True)
+		if r.returncode or not out.is_file():
+			print(f"FAIL {name}: the emulator ended with code {r.returncode}\n{r.stderr[-1000:]}")
+			bad += 1
+			continue
+		text = bytes(byte for (_f, cpu, _c, byte) in parse_sci_out(out) if cpu == "master").decode("ascii", "replace")
+		print(f"-- {name}, {frames} frames")
+		for line in [line for line in text.splitlines() if line.startswith("DIFF")][:args.errors]:
+			print(line)
+		bad += check_output(text, [writer], args.wrong)
+	return bad
+
+
+# A rule broken in the code, in one place each: (the rule, the file, the text, what it becomes, the run that must
+# report it first among the ones that do).
+BROKEN = (
+	("equal keys in call order", "list.c", "for (uint32_t k = 0; k < _sgl_list.slot_count; k++) {\n\t\tsgl_slot_t * const slot = &_sgl_list.slots[k];",
+		"for (uint32_t k = 0; k < _sgl_list.slot_count; k++) {\n\t\tsgl_slot_t * const slot = &_sgl_list.slots[_sgl_list.slot_count - 1 - k];",
+		"list_sort"),
+	("the greatest key first", "list.c", "for (uint32_t k = SGL_SORT_BUCKETS; k > 0; k--) {\n\t\t\tif (_sgl_sort_tails[k - 1]",
+		"for (uint32_t j = SGL_SORT_BUCKETS, k = 1; j > 0; j--, k++) {\n\t\t\tif (_sgl_sort_tails[k - 1]", "list_sort"),
+	("the key less the near plane", "sprite.c", "slot->key = _sgl_dot(z - near);", "slot->key = _sgl_dot(z);", "list_depth"),
+	("z greater than the near plane", "sprite.c", "if ((z <= near) ||", "if ((z < near) ||", "list_z"),
+	("slWindow's depth", "list.c", "near + (int64_t)window->depth", "(int64_t)window->depth", "list_z"),
+	("the limit across", "sprite.c", "#define SGL_LIMIT_X\t320", "#define SGL_LIMIT_X\t321", "list_z"),
+	("slDispSpriteHV's x by its whole part", "sprite.c", "_sgl_x_allowed(whole_x, window)",
+		"_sgl_x_allowed(pos[SGL_POS_X], window)", "list_z"),
+	("the corner inside the window", "list.c", "(x <= right) && (y >= top)", "(x < right) && (y >= top)", "list_corners"),
+	("CMDCTRL turned over across", "list.c", "command[SGL_CMD_CTRL] ^= SGL_CTRL_FLIP_ACROSS;", "", "list_corners"),
+	("CMDCTRL turned over down", "list.c", "command[SGL_CMD_CTRL] ^= SGL_CTRL_FLIP_DOWN;", "", "list_corners"),
+	("a scaled size less 1", "sprite.c", "(uint16_t)(dots - 1) : 0", "(uint16_t)dots : 0", "list_sprites"),
+	("slSetSprite's own LINK", "sprite.c", "command[SGL_CMD_LINK] = sprite->LINK;", "", "list_sprites"),
+	("a second window's tables", "list.c", "\t\t\t_sgl_list_second_window_add();", "\t\t\t;", "list_frames"),
+	("the first window holds", "list.c", "_sgl_list.first_window = _sgl_list.windows[0];",
+		"_sgl_list.first_window = _sgl_list.windows[0] = _sgl_list.windows[_sgl_list.window];", "list_frames"),
+	("nothing written past END", "list.c", "_sgl_list_word_write(SGL_TABLE_FIRST + _sgl_list.transfer_count, SGL_CMD_CTRL, SGL_CTRL_END);",
+		"_sgl_list_word_write(SGL_TABLE_FIRST + _sgl_list.transfer_count, SGL_CMD_CTRL, SGL_CTRL_END);\n"
+		"\t_sgl_list_word_write(SGL_TABLE_FIRST + _sgl_list.transfer_count + 1, SGL_CMD_COLR, 0);", "list_frames"),
+	("MaxPolygons", "list.c", "(slots > (MaxPolygons - _sgl_list.slot_count))", "(slots > (MaxPolygons + 1 - _sgl_list.slot_count))",
+		"list_limits:polygons"),
+	("MaxVertices", "list.c", "(points > (MaxVertices - _sgl_list.point_count))",
+		"(points >= (MaxVertices - _sgl_list.point_count))", "list_limits:vertices"),
+	("SortListSize", "list.c", "if (count >= (SortListSize / SGL_TRANSFER_BYTES))",
+		"if (count > (SortListSize / SGL_TRANSFER_BYTES))", "list_limits:sort_list"),
+	("the perspective's scale cut to 16.16", "polygon.c", "point->x = (int16_t)(_sgl_mul(point->view[SGL_X], scale) >> SGL_FIXED_SHIFT);",
+		"point->x = (int16_t)((int64_t)point->view[SGL_X] * model->screen_dist / point->view[SGL_Z] >> SGL_FIXED_SHIFT);",
+		"list_models"),
+	("the normal against the first point", "polygon.c", "return (dot >= 0);", "return (normal[SGL_Z] >= 0);", "list_models"),
+	("slDispPolygon without perspective", "polygon.c", "return _sgl_model_add(model, false,", "return _sgl_model_add(model, true,",
+		"list_models"),
+	("SORT_CEN, the mean of the four", "polygon.c", "return (FIXED)(sum >> 2);", "return (FIXED)(((int64_t)least + greatest) >> 1);",
+		"list_depth"),
+	("SORT_BFR without a face before", "polygon.c", "((sort == SORT_BFR) && !drawn)", "((sort == SORT_BFR) && false)", "list_depth"),
+)
+
+
+def controls(args):
+	bad = 0
+
+	def run_on(name, expect, spec=None, libsgl=None, code=1):
+		nonlocal bad
+		r = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--cc", args.cc, "--errors", "1000000",
+			"--spec", str(spec or args.spec), "--libsgl", str(libsgl or args.libsgl)], capture_output=True, text=True)
+		out = r.stdout + r.stderr
+		problems = [f"nothing says {e}" for e in expect if not re.search(e, out, re.M)]
+		if r.returncode != code:
+			problems.append(f"it ended with code {r.returncode}, not {code}")
+		if "doesn't build" in out:
+			problems.append("it doesn't build: " + out[:300])
+		found = re.findall(r"^FAIL (\S+): ", out, re.M)
+		print(f"{'FAIL' if problems else 'ok  '} control {name}: " + ("; ".join(problems) or
+			f"it fails as it must{', in ' + ', '.join(found) if found else ''}"))
+		bad += bool(problems)
+
+	for rule, file, old, new, where in BROKEN:
+		folder = Path(tempfile.mkdtemp(prefix="sgl-list-control-"))
+		try:
+			shutil.copytree(args.libsgl, folder / "libsgl")
+			source = folder / "libsgl" / file
+			text = source.read_text(encoding="utf-8")
+			if text.count(old) != 1:
+				print(f"FAIL control {rule}: {file} has its text {text.count(old)} times")
+				bad += 1
+				continue
+			source.write_text(text.replace(old, new), encoding="utf-8", newline="\n")
+			run_on(f"the code without {rule}", [rf"^DIFF {re.escape(where)} ", rf"^FAIL {re.escape(where)}: "],
+				libsgl=folder / "libsgl")
+		finally:
+			shutil.rmtree(folder, ignore_errors=True)
+
+	def on_records(name, change, expect):
+		folder = Path(tempfile.mkdtemp(prefix="sgl-list-control-"))
+		try:
+			shutil.copytree(args.spec, folder / "spec")
+			change(folder / "spec" / "sgl" / "records")
+			run_on(name, expect, spec=folder / "spec", code=2)
+		finally:
+			shutil.rmtree(folder, ignore_errors=True)
+
+	def replace_line(records, name, find, new):
+		path = records / f"{name}.txt"
+		lines = path.read_text(encoding="utf-8").split("\n")
+		k = next(k for k, line in enumerate(lines) if find in line and not line.startswith("#"))
+		lines[k:k + 1] = [] if new is None else [new(lines[k])]
+		path.write_text("\n".join(lines), encoding="utf-8", newline="\n")
+
+	for name in FILES + tuple(NOT_REPLAYED):
+		on_records(f"records/{name}.txt left out", lambda records, n=name: (records / f"{n}.txt").unlink(),
+			[rf"^FAIL records/{name}\.txt is missing$"])
+	on_records("a file of the list's that nothing replays",
+		lambda records: shutil.copy(records / "list_z.txt", records / "list_more.txt"),
+		[r"^FAIL records/list_more\.txt: nothing replays it$"])
+	for name, find in (("list_frames", "every frame"), ("list_depth", "every frame"), ("list_models", "every frame"),
+			("list_limits", "every frame")):
+		on_records(f"a line that can't be read in records/{name}.txt",
+			lambda records, n=name, f=find: replace_line(records, n, f, lambda line: line.replace("every frame", "each frame")),
+			[rf"^FAIL records/{name}\.txt:\d+: can't be read"])
+	for name in ("list_sort", "list_sprites", "list_corners"):
+		on_records(f"a line that can't be read in records/{name}.txt",
+			lambda records, n=name: replace_line(records, n, " -> ", lambda line: line.replace(" -> ", " => ")),
+			[rf"^FAIL records/{name}\.txt:\d+: can't be read"])
+	on_records("a line that can't be read in records/list_z.txt",
+		lambda records: replace_line(records, "list_z", "returns 1 for", lambda line: line.replace("returns 1", "gives 1")),
+		[r"^FAIL records/list_z\.txt:\d+: can't be read"])
+	on_records("a command without its last word in records/list_frames.txt",
+		lambda records: replace_line(records, "list_frames", "      0000 0000 00A8", lambda line: line[:-5]),
+		[r"^FAIL records/list_frames\.txt:\d+: can't be read"])
+	on_records("a frame's list without a command in records/list_frames.txt",
+		lambda records: replace_line(records, "list_frames", "      0000 0000 00A8", None),
+		[r"^FAIL records/list_frames\.txt:\d+: 0 tables, where it says 1 command"])
+	on_records("a scenario that ends before its lists in records/list_models.txt",
+		lambda records: replace_line(records, "list_models", "    every frame: 0 commands", None),
+		[r"^FAIL records/list_models\.txt:\d+: the scenario has no list"])
+	on_records("a model left out of records/list_models.txt",
+		lambda records: replace_line(records, "list_models", "    m1: points", None),
+		[r"^FAIL records/list_models\.txt:\d+: .* uses m1, which isn't given"])
+
+	r = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--cc", args.cc, "--wrong", "--spec", str(args.spec),
+		"--libsgl", str(args.libsgl)], capture_output=True, text=True)
+	print(f"{'FAIL' if r.returncode else 'ok  '} control a wrong value in each file:")
+	print("\n".join("     " + line for line in r.stdout.splitlines() if line.startswith(("ok", "FAIL", "     "))))
+	bad += r.returncode != 0
+	print("ok" if bad == 0 else f"FAIL {bad} controls")
+	return 1 if bad else 0
+
+
+def main():
+	parser = argparse.ArgumentParser(description="libsgl's VDP1 list against spec/'s records")
+	parser.add_argument("reference", nargs="?", help="on the native: the reference build of the sdk")
+	parser.add_argument("--cc", help="on the PC, with this C compiler (gcc or clang)")
+	parser.add_argument("--spec", default=str(SPEC_ROOT), help="read this copy of spec/ (the controls')")
+	parser.add_argument("--libsgl", default=str(LIBSGL), help="on the PC, build this copy of libsgl (the controls')")
+	parser.add_argument("--keep", help="work in this folder and keep it")
+	parser.add_argument("--errors", type=int, default=40, help="how many differences to print")
+	parser.add_argument("--wrong", action="store_true", help="a wrong value in each file: only those must differ")
+	parser.add_argument("--controls", action="store_true", help="run the controls, on the PC")
+	if "--cc" not in sys.argv:
+		import framecheck
+		framecheck.add_emulator_args(parser)
+	args = parser.parse_args()
+	if bool(args.cc) == bool(args.reference):
+		parser.error("either --cc (on the PC) or the reference build (on the native)")
+	if args.controls:
+		if not args.cc:
+			parser.error("--controls needs --cc")
+		return controls(args)
+
+	folder = Path(args.keep).resolve() if args.keep else Path(tempfile.mkdtemp(prefix="sgl-list-"))
+	folder.mkdir(parents=True, exist_ok=True)
+	try:
+		check_files(args.spec)
+		bad = run_pc(args, folder) if args.cc else run_native(args, folder)
+	except SpecError as error:
+		print(f"FAIL {error}")
+		return 2
+	finally:
+		if not args.keep:
+			shutil.rmtree(folder, ignore_errors=True)
+	print("ok" if bad == 0 else f"FAIL {bad}")
+	return 1 if bad else 0
+
+
+if __name__ == "__main__":
+	sys.exit(main())

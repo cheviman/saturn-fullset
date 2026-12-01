@@ -2,9 +2,9 @@
  *    Name:         sgl_internal.h
  *    Description:  What libsgl's modules share (#18): the system state slInitSystem sets and SGL's copy of VDP2's
  *                  registers, from spec/sgl/system.md
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      28-11-2026
- *    Modified:     28-11-2026
+ *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
  *
  *    SGL keeps a copy of VDP2's registers 0x000 to 0x11E and writes it to VDP2 in the transfer after
@@ -31,8 +31,23 @@ extern uint16_t _sgl_vdp2_copy[SGL_VDP2_REG_COUNT];
 #ifdef SGL_HOST_TEST
 /* sdk/tests/sgl_registers.py builds the register functions on the PC and checks them against spec/'s records. */
 #include "sgl_host_map.h"	/* the register offsets of Janus's vdp2/map.h, written by the test */
+
+/* A word written to the bus at a Saturn address: the test's array there, the address itself on the Saturn. */
+void _sgl_host_write16(uint32_t address, uint16_t value);
+
+static inline void
+_sgl_bus_write16(uint32_t address, uint16_t value)
+{
+	_sgl_host_write16(address, value);
+}
 #else
 #include <vdp.h>
+
+static inline void
+_sgl_bus_write16(uint32_t address, uint16_t value)
+{
+	*(volatile uint16_t *)address = value;
+}
 #endif
 
 /* A register of SGL's copy by its byte offset (Janus's vdp2/map.h names: TVMD, BGON...). */
