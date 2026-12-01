@@ -2,9 +2,9 @@
  *    Name:         frame.c
  *    Description:  libgame2d's frame (#46): initGame, endFrame, which closes the frame's list and changes the frame
  *                  buffers, the background, the camera and the copies to VDP1 VRAM.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     01-12-2026 (#406: dbgio started beside the palette on its colours)
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP1 User's Manual (ST-013-R3) and the VDP2 User's Manual (ST-058-R2); each names its
@@ -14,6 +14,7 @@
 #include <stddef.h>
 #include <string.h>
 
+#include <dbgio.h>
 #include <input.h>
 #include <vdp.h>
 #include <vdp-internal.h>
@@ -161,6 +162,10 @@ endFrame(void)
 {
 	GAME2D_READY("endFrame");
 	assert(!__game2d.camera_on && "endFrame: beginCamera without endCamera");
+	// loadSprite stops a fourth 256-colour palette while dbgio's text is on the VDP2; this, dbgio (the meter)
+	// started after it (#406).
+	assert((!__game2d.dbgio_colors || !dbgio_vdp2_default_started()) &&
+	    "endFrame: dbgio's text (the meter's) started, and its colours are the fourth 256-colour palette's entries 2032 to 2047");
 
 	if (__game2d.frame_end != NULL) {
 		__game2d.frame_end();

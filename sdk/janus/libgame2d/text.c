@@ -2,14 +2,15 @@
  *    Name:         text.c
  *    Description:  libgame2d's text (#46): the built-in font, Janus's dbgio one, in any colour, and a game's own
  *                  fonts (satasset's font format), all drawn by liblayer2d's text.h.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      30-11-2026
- *    Modified:     30-11-2026 (#373: the screen cuts the text glyph by glyph)
+ *    Modified:     01-12-2026 (#379: liblayer2d cuts the text to the screen, one walk)
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP1 User's Manual (ST-013-R3).
  */
 
+#include <stdint.h>
 #include <stdlib.h>
 
 #include <vdp.h>
@@ -35,10 +36,6 @@
 
 // A lookup table holds 16 words, the first of them the transparent code's (3.3, p. 31; 6.3, p. 88).
 #define LUT_WORDS		(SPRITE_VRAM_LUT_SIZE / sizeof(uint16_t))
-
-// The bytes of a run of characters on the screen handed to text_vdp1_draw at once: a choice, not a hardware fact. A
-// line of the built-in font has at most 41 glyphs on the screen (320 / 8 + 1), so a run of ASCII goes in one call.
-#define TEXT_RUN_BYTES		64
 
 // A lookup table for one colour of text, and the frame whose list last used it.
 typedef struct text_color {
@@ -166,80 +163,35 @@ _measure(const text_font_t *font, uint8_t spacing, const char *text, int *width,
 	}
 }
 
-// The characters of a line whose glyphs are on the screen, handed to liblayer2d's text_vdp1_draw, which makes their
-// commands as it makes every other string's: the same pen, the same sprites. A longer run goes in parts.
-//? text_vdp1_draw can't cut a string to the screen, so a run is walked twice, here and there: about 230 cycles a
-//? character on the screen (cost.py). #379 asks liblayer2d for the cut.
-typedef struct text_run {
-	char bytes[TEXT_RUN_BYTES + 1];
-	uint32_t length;
-	int16_t x;
-	int16_t y;
-} text_run_t;
+// The screen, as liblayer2d's text cuts a string to it.
+static const text_box_t _screen = { 0, 0, SCREEN_LAST_X, SCREEN_LAST_Y };
 
-static void
-_run_flush(const text_vdp1_t *vdp1, text_run_t *run)
+// A place minus the camera's, which an int doesn't hold (two ints' difference), brought into the int32_t of
+// text_vdp1_draw_cut's pen. One past the screen's right or bottom stays past it: the pen only goes right and down,
+// so nothing is drawn either way. One before INT32_MIN becomes INT32_MIN, which is exact for any string shorter than
+// what reaches the screen from there: 2^31 - 255 dots, 4,210,752 glyphs on a line at the widest (a width and a
+// spacing of 255 each) or 8,421,504 lines of the tallest, and 268,435,455 characters of the built-in font. A longer
+// one would be drawn from the wrong place.
+static int32_t
+_pen(int64_t place)
 {
-	if (run->length == 0) {
-		return;
+	if (place < INT32_MIN) {
+		return INT32_MIN;
 	}
-	run->bytes[run->length] = '\0';
-	text_vdp1_draw(vdp1, run->bytes, run->x, run->y, GAME_DEPTH);
-	run->length = 0;
+	if (place > INT32_MAX) {
+		return INT32_MAX;
+	}
+	return (int32_t)place;
 }
 
 // Draws the glyphs of the string that have a dot on the screen, and no other: a glyph past the screen would take a
-// command for nothing, and one past -1024..1023 would stop the program on draw_list's assert (#373). A glyph on the
-// screen has its corner within -255..319 and -255..223 (a glyph is at most 255 dots a side, text_font_t), so the
-// cast to the vertices' int16_t keeps it. The pen is in 64 bits: a place minus the camera's is the difference of two
-// ints, which an int doesn't hold, and a long string moves it on further.
+// command for nothing, and one past -1024..1023 would stop the program on draw_list's assert (#373). liblayer2d's
+// text_vdp1_draw_cut walks the string once and makes the same sprites text_vdp1_draw makes (#379).
 static void
 _draw(const text_vdp1_t *vdp1, const char *text, int x, int y)
 {
-	const text_font_t * const font = vdp1->font;
-	const int64_t left = (int64_t)x - __game2d.camera.x;
-	int64_t pen_x = left;
-	int64_t pen_y = (int64_t)y - __game2d.camera.y;
-	text_run_t run;
-
-	run.length = 0;
-	// The pen only goes right along a line and down from one line to the next, so past the bottom nothing is left
-	// to draw, and past the right edge nothing more of that line.
-	while ((*text != '\0') && (pen_y <= SCREEN_LAST_Y)) {
-		const char * const at = text;
-		uint32_t point;
-
-		text = text_utf8_next(text, &point);
-		if (point == '\n') {
-			_run_flush(vdp1, &run);
-			pen_x = left;
-			pen_y += font->glyph_height;
-			continue;
-		}
-		if ((pen_x > SCREEN_LAST_X) || (pen_y + font->glyph_height <= 0)) {
-			continue;
-		}
-
-		if (pen_x + font->glyph_width > 0) {
-			const uint32_t size = (uint32_t)(text - at);
-
-			if (run.length + size > TEXT_RUN_BYTES) {
-				_run_flush(vdp1, &run);
-			}
-			if (run.length == 0) {
-				run.x = (int16_t)pen_x;
-				run.y = (int16_t)pen_y;
-			}
-			for (uint32_t i = 0; i < size; i++) {
-				run.bytes[run.length++] = at[i];
-			}
-		}
-		// Without widths every glyph moves the pen by the font's whole width, the missing one too (text.h), so only
-		// a font with widths needs the glyph.
-		pen_x += text_glyph_advance(font, (font->widths != NULL) ? text_glyph_get(font, point) : TEXT_NO_GLYPH,
-		    vdp1->spacing);
-	}
-	_run_flush(vdp1, &run);
+	(void)text_vdp1_draw_cut(vdp1, text, _pen((int64_t)x - __game2d.camera.x), _pen((int64_t)y - __game2d.camera.y),
+	    &_screen, GAME_DEPTH);
 }
 
 void

@@ -3,9 +3,9 @@
  *    Description:  libgame2d's limits (#46): with LIMIT_PAST the program goes one past LIMIT, and the library's
  *                  assert must stop it; without, it stays at the limit and must run on, with a green screen.
  *                  limits.py reads the screen and the assert's message.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     01-12-2026 (#385: a map from before unloadTileMaps)
  *    Author:       Sebastian Toyos
  */
 
@@ -35,6 +35,7 @@
 #define LIMIT_MAP_TWICE		14
 #define LIMIT_ACTION		15
 #define LIMIT_MAP_VRAM		16
+#define LIMIT_MAP_STALE		17
 
 // The maps that go over the sprites, and the ones whose tiles take a whole bank: VRAM-B1 has the names and the 16 KB
 // that aren't the maps', so one goes in each of the other three.
@@ -58,6 +59,10 @@ static const TileMapAsset _plane_asset = TILE_MAP_ASSET(plane, PLANE);
 static const TileMapAsset _big_asset = TILE_MAP_ASSET(big, BIG);
 
 #if LIMIT == LIMIT_MAP_TWICE
+static TileMap _map;
+#elif LIMIT == LIMIT_MAP_STALE
+// A map loaded before unloadTileMaps, and the one that takes its plane after.
+static TileMap _old;
 static TileMap _map;
 #elif LIMIT == LIMIT_MAP_VRAM
 static uint32_t _bank_tiles[BANK_SIZE / sizeof(uint32_t)];
@@ -168,6 +173,11 @@ _load(void)
 	setTileMapFront(_map, false);
 #elif LIMIT == LIMIT_ACTION
 	bindAction(0, 1, BUTTON_A);
+#elif LIMIT == LIMIT_MAP_STALE
+	// The same asset again, at the same index: only the unload tells the two handles apart (#385).
+	_old = loadTileMap(&_plane_asset);
+	unloadTileMaps();
+	_map = loadTileMap(&_plane_asset);
 #elif LIMIT == LIMIT_MAP_VRAM
 	for (int i = 0; i < MAPS_BANK + LIMIT_PAST; i++) {
 		(void)loadTileMap(&_bank_asset);
@@ -222,6 +232,9 @@ _draw(void)
 	for (int i = 0; i < 1 + LIMIT_PAST; i++) {
 		drawTileMap(_map, 0, 0);
 	}
+	drawRectangle(0, 0, GAME_WIDTH, GAME_HEIGHT, COLOR_GREEN);
+#elif LIMIT == LIMIT_MAP_STALE
+	drawTileMap(LIMIT_PAST ? _old : _map, 0, 0);
 	drawRectangle(0, 0, GAME_WIDTH, GAME_HEIGHT, COLOR_GREEN);
 #elif LIMIT == LIMIT_ACTION
 	if (isActionDown(LIMIT_PAST)) {

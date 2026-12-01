@@ -4,9 +4,9 @@
  *                  a thing, in immediate mode: each draw call adds commands to the frame's VDP1 list, and endFrame
  *                  closes the list, changes the frame buffers and reads the pads. It stands on liblayer2d and
  *                  libjanus, and a game can call those too (below).
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     01-12-2026 (#379 drawText's cost, #385 a map from before unloadTileMaps, #406 libmeter)
  *    Author:       Sebastian Toyos
  *
  *    A program that takes it with LIBRARIES game2d (saturn_add_disc, which adds liblayer2d) and draws a ball the pad
@@ -57,6 +57,18 @@
  *    vdp1_sync_render_set, as endFrame is their caller, nor plane_layer_set beside this layer's tile maps. The
  *    memories are shared through the same allocators (sprite_vram, scsp.h's sound RAM), but for what each part of
  *    this header says it takes.
+ *
+ *    With libmeter (perf_meter.h, LIBRARIES game2d meter): its text on dbgio takes NBG3, the fourth tile map's
+ *    plane, and dbgio's 16 colours, colour RAM's entries 2032 to 2047, the last of the fourth 256-colour sprite
+ *    palette's. So a game with the meter on dbgio has up to three tile maps and three sprites of 256 colours, and
+ *    each order stops on an assert that says why (#406):
+ *    - the meter first: the fourth loadTileMap stops on liblayer2d's "plane_banks: NBG3 is asked for, and it is
+ *      dbgio's while dbgio is started", and the fourth 256-colour loadSprite on "loadSprite: a fourth palette of 256
+ *      colours, whose entries 2032 to 2047 are dbgio's colours (the meter's text)";
+ *    - the maps and sprites first: perf_meter_init stops on dbgio's "dbgio: NBG3 is one of the program's screens,
+ *      and dbgio's text needs it" after a fourth map, and the next endFrame on "endFrame: dbgio's text (the meter's)
+ *      started, and its colours are the fourth 256-colour palette's entries 2032 to 2047" after a fourth palette.
+ *    PERF_METER_OUTPUT_PROGRAM takes neither: the game draws perf_meter_row_get's rows itself, drawText among ways.
  */
 
 #ifndef _GAME2D_H_
@@ -310,9 +322,11 @@ typedef struct Font {
  * the spaces too, and one wholly off it takes none. So a string can start or end anywhere an int reaches, with or
  * without a camera, and run past the VDP1's -1024..1023 (#373): only what is on the screen goes to the list.
  *
- * Cost: 1 command, 64 dots and about 1,000 cycles a character on the screen. One off it adds no command: about 200
- * cycles left of the screen, about 100 right of it or above it, and none below it, where the text ends. The first
- * time in a frame a new colour is used, 16 writes to VDP1 VRAM.
+ * Cost: 1 command, 64 dots and about 800 cycles a character on the screen (7,120 for 10 on the native, from 10,220
+ * before #379: the string is walked once). One off it adds no command: about 200 cycles left of the screen, about 100
+ * right of it, where the rest of its line is skipped to its '\n', and none below it, where the text ends. A line above
+ * the screen is skipped as one right of it is (not measured). The first time in a frame a new colour is used, 16
+ * writes to VDP1 VRAM.
  *
  * Example: drawText("PRESS START", 100, 200, COLOR_WHITE);
  */
@@ -367,8 +381,8 @@ extern void unloadFont(Font font);
  * when it has none. (x, y): the first glyph's top-left dot. A VDP1 sprite a glyph (liblayer2d's text.h). The screen
  * cuts it as drawText's, by the glyph's whole box (the font's glyph width and height, not its width in the text).
  *
- * Cost: 1 command, the glyph's dots and about 1,000 cycles a character on the screen, and off it as drawText's; a
- * font with widths searches each glyph on the screen and left of it once more, for its width.
+ * Cost: 1 command, the glyph's dots and about 800 cycles a character on the screen, and off it as drawText's; a
+ * font with widths searches each glyph left of the screen too, for its width.
  * //? cost.py measures drawText only.
  *
  * Example: drawTextFont(font, game_text[language][GAME_TEXT_STR_TITLE], 16, 16);
@@ -842,11 +856,13 @@ typedef struct TileMapAsset {
 	  .mapWidth = SYMBOL##_MAP_WIDTH, .mapHeight = SYMBOL##_MAP_HEIGHT,                                \
 	  .tileSide = SYMBOL##_TILE_SIDE, .paletteCount = SYMBOL##_PALETTES, .bpp = SYMBOL##_BPP }
 
-// A loaded tile map. width and height are its dots, the game's to read (a camera's limits); index is the layer's.
+// A loaded tile map. width and height are its dots, the game's to read (a camera's limits); index and unloads are the
+// layer's: the unloadTileMaps calls before it was loaded, so one from before the last stops on an assert.
 typedef struct TileMap {
 	int index;
 	int width;
 	int height;
+	uint32_t unloads;
 } TileMap;
 
 // What getTile returns outside the map.
@@ -879,7 +895,9 @@ extern TileMap loadTileMap(const TileMapAsset *asset);
 /**
  * Takes every tile map off the screen and frees what they took: for a game that loads each level's.
  *
- * A map loaded before isn't valid any more, nor shown, though this frame drew it before. The VDP2's registers.
+ * A map loaded before isn't valid any more, nor shown, though this frame drew it before: drawTileMap, setTileMapFront
+ * and getTile stop it with an assert, "game2d: a tile map from before unloadTileMaps", even once a new map takes its
+ * plane (#385). The VDP2's registers.
  *
  * Cost: up to a field.
  *

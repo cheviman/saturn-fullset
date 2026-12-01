@@ -2,9 +2,9 @@
  *    Name:         sprite.c
  *    Description:  libgame2d's sprites (#46): satasset's sprite sheets placed in VDP1 VRAM and drawn a frame at a
  *                  time, at their size or scaled.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     01-12-2026 (#406: the palette on dbgio's colours)
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP1 User's Manual (ST-013-R3).
@@ -13,6 +13,7 @@
 #include <stddef.h>
 #include <string.h>
 
+#include <dbgio.h>
 #include <vdp.h>
 
 #include "../liblayer2d/sprite_vram.h"
@@ -37,6 +38,11 @@
 
 static bool _palette_used[GAME_SPRITE_PALETTES_MAX];
 
+// The slot whose palette takes dbgio's colours (game2d-internal.h).
+#define DBGIO_SLOT		((CRAM_DBGIO_FIRST - CRAM_SPRITES_FIRST) / GAME_SPRITE_PALETTE_SIZE)
+static_assert((CRAM_DBGIO_FIRST - CRAM_SPRITES_FIRST + CRAM_DBGIO_COUNT) <=
+    ((DBGIO_SLOT + 1) * GAME_SPRITE_PALETTE_SIZE), "dbgio's colours in one slot");
+
 // A 256-colour palette's place among the sprites' colour RAM, written now: the CPU reaches colour RAM at any time,
 // in words (ST-058-R2, 1.2, p. 3), and a palette not in use is on no screen.
 static uint32_t
@@ -49,7 +55,14 @@ _palette_load(const uint16_t *palette)
 	}
 	assert((slot < GAME_SPRITE_PALETTES_MAX) &&
 	    "loadSprite: more than GAME_SPRITE_PALETTES_MAX sprites of 256 colours");
+	// While dbgio's text is on the VDP2 (the meter's), its colours and the palette's last 16 would be one: each
+	// would draw in the other's (#406). endFrame stops the other order, dbgio started after the palette.
+	assert(((slot != DBGIO_SLOT) || !dbgio_vdp2_default_started()) &&
+	    "loadSprite: a fourth palette of 256 colours, whose entries 2032 to 2047 are dbgio's colours (the meter's text)");
 	_palette_used[slot] = true;
+	if (slot == DBGIO_SLOT) {
+		__game2d.dbgio_colors = true;
+	}
 
 	volatile uint16_t * const cram = (volatile uint16_t *)VDP2_CRAM_ADDR(CRAM_SPRITES_FIRST +
 	    (slot * GAME_SPRITE_PALETTE_SIZE));
@@ -121,6 +134,9 @@ unloadSprite(Sprite sprite)
 		sprite_vram_free(SPRITE_VRAM_LUT, (void *)(uintptr_t)sprite.palette);
 	} else if (sprite.bpp == BPP_BANK) {
 		_palette_used[sprite.palette] = false;
+		if (sprite.palette == DBGIO_SLOT) {
+			__game2d.dbgio_colors = false;
+		}
 	}
 }
 

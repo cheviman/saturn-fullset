@@ -30,6 +30,12 @@
 #define CRAM_MAPS_FIRST		0
 #define CRAM_SPRITES_FIRST	1024
 #define CRAM_MAPS_COUNT		(CRAM_SPRITES_FIRST - CRAM_MAPS_FIRST)
+// dbgio's 16 colours on the VDP2 with its default parameters, which the meter's text takes (libmeter): entries 2032
+// to 2047 in mode 1 (dbgio.h; DEFAULT_NBGX_PAL, palette 127 of 16 colours, in kernel/dbgio/devices/vdp2.c). They are
+// the last 16 of the fourth 256-colour sprite palette, and nothing keeps them for either (#406).
+//? #355 may move them; this is where libgame2d looks for them, and the only place.
+#define CRAM_DBGIO_FIRST	2032
+#define CRAM_DBGIO_COUNT	16
 
 // The priority numbers (ST-058-R2, p. 224: 1 the lowest, 7 the highest, 0 not displayed): the maps behind the
 // sprites take 1 to GAME_TILE_MAPS_MAX in the order they were loaded, then come the sprites, then the maps in
@@ -49,6 +55,8 @@ typedef struct game2d_state {
 	uint32_t frame;
 	// The sprite type in force (initGame), for a palette sprite's colour word.
 	sprite_format_t format;
+	// A 256-colour sprite palette is on dbgio's colours (CRAM_DBGIO_FIRST): sprite.c's, for endFrame's check.
+	bool dbgio_colors;
 	// Called by endFrame before the frame closes, once a tile map was loaded: tile_map.c sets it, so a program
 	// without tile maps doesn't link them.
 	void (*frame_end)(void);
