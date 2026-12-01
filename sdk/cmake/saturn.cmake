@@ -6,9 +6,9 @@
 #               its binary, as build.post.bin.mk stops; both take a program's own specs and linker
 #               script (SH_SPECS); saturn_add_asset(): a source asset the build converts into the program;
 #               saturn_add_dsp_program(): an SCU DSP program the build assembles into the program (#49).
-# Version:      0.12.0
+# Version:      0.12.1
 # Created:      17-11-2026
-# Modified:     30-11-2026
+# Modified:     01-12-2026
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -94,6 +94,7 @@
 # crash screen names them. They are in high work RAM while the program runs, and the heap starts after them: some
 # 80 bytes for each 100 of code. ON by default when the build is Debug, but not for a program with SPECS or a
 # LINKER_SCRIPT of its own, which may not be linked with libjanus. In Release a game that has the memory asks for it.
+# A program whose symbols would take it past its heap's end doesn't build, and the error gives both sizes (#410).
 #
 #   saturn_add_asset(<name> <source>      # a program saturn_add_disc or saturn_add_program made, and the asset's file
 #   	FORMAT rgb555|pal4|pal8|tile4|tile8|sprite4|sprite8|sprite16|mesh|pcm|font|strings|song|qoa
@@ -542,7 +543,18 @@ function(_saturn_program caller name)
 			message(FATAL_ERROR "${caller}(${name}): CRASH_SYMBOLS: satsym not found: build the host tools first "
 				"(tools/README.md) and pass -DSATURN_HOST_TOOLS=<their build folder>")
 		endif()
-		set(_symbols_command COMMAND "${SATURN_SATSYM}" embed "$<TARGET_FILE:${name}>" "${_bin}")
+		# The heap's end, which the program and its symbols must not pass (#410, satsym embed --limit): the end of
+		# high work RAM for Janus's heap (kernel/mm/internal.c: HWRAM(HWRAM_SIZE), 0x06000000 + 0x100000, scu/map.h),
+		# the start of SGL's system area for a program on the SGL face (libsgl/preload.c: SGL_SYSTEM_START,
+		# libsgl/sgl_layout.h). Set here and not beside SATURN_AS: a project that adds the sdk as a subdirectory calls
+		# this function from its own scope, where that one's variables aren't. //? Written a second time, as numbers:
+		# an installed Janus has neither header beside this file to read them from.
+		if("sgl" IN_LIST arg_LIBRARIES)
+			set(_heap_end 0x060FB800)
+		else()
+			set(_heap_end 0x06100000)
+		endif()
+		set(_symbols_command COMMAND "${SATURN_SATSYM}" embed "$<TARGET_FILE:${name}>" "${_bin}" --limit ${_heap_end})
 		set(_symbols_depends "${SATURN_SATSYM}")
 	endif()
 	add_custom_command(OUTPUT "${_bin}"

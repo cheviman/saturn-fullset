@@ -97,7 +97,8 @@ extern void __crash_slave_check(void);
 /// crash's.
 extern void __crash_init(void);
 
-/// The program's symbol table, or false with why in *reason: the program has none, or it was overwritten.
+/// The program's symbol table, or false with why in *reason: the program has none, its size was overwritten (past
+/// the end of high work RAM, or not a multiple of JSYM_EMBED_ALIGN, #410), or the table was.
 extern bool __crash_symbols_open(jsym_t *sym, const char **reason);
 
 /// The size of the table at the end of the program, which the heap starts after: 0 for none.

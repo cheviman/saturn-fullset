@@ -448,7 +448,17 @@ def embedding(satsym, prefix, work):
 	r = run([satsym, "embed", elf, wrong])
 	if r.returncode != 1 or open(wrong, "rb").read() != bytes(other):
 		fail(f"embed: another program's binary gave exit {r.returncode}, expected 1 and the binary as it was")
-	r = run([satsym, "embed", elf, binary])
+	# #410: with --limit, the heap's end, a program and table that pass it by a byte are refused with both sizes and
+	# the binary as it was; one that ends right at it is embedded.
+	fits = symbols["___end"] + len(want)
+	over = os.path.join(work, "embed-over.bin")
+	open(over, "wb").write(before)
+	r = run([satsym, "embed", elf, over, "--limit", f"0x{fits - 1:08X}"])
+	sizes = (f"{end} bytes", f"({len(want)} bytes)", "by 1 bytes")
+	if r.returncode != 1 or open(over, "rb").read() != before or not all(s in r.stderr for s in sizes):
+		fail(f"embed --limit a byte short: exit {r.returncode}, expected 1 with the binary as it was and {sizes} in: "
+			f"{r.stderr.strip()}")
+	r = run([satsym, "embed", elf, binary, "--limit", f"0x{fits:08X}"])
 	after = open(binary, "rb").read()
 	word = b"JSEM" + len(want).to_bytes(4, "big") + fnv1a(want).to_bytes(4, "big")
 	expected = before[:at] + word + before[at + len(word):] + bytes(end - len(before)) + want
@@ -461,7 +471,7 @@ def embedding(satsym, prefix, work):
 	if os.path.exists(plain) and run([satsym, "embed", plain, binary]).returncode != 1:
 		fail("embed: a program with no ___crash_symbols wasn't refused")
 	if len(FAILURES) == failed:
-		print(f"ok   embed: {len(want)} bytes of table after {end}, and what it refuses")
+		print(f"ok   embed: {len(want)} bytes of table after {end}, the heap's end a byte short of them, and what it refuses")
 
 
 def main():

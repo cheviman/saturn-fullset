@@ -32,8 +32,9 @@ endif()
 # #25: the failures on the master, each with its symbols. `nosymbols` is `address` without them, the control, and
 # `default` says nothing of them: a Debug build has them and a Release one doesn't.
 set(_case 0)
-foreach(_name IN ITEMS address undefined null assert unknown registers wild copy place broken overwrite nested interrupt)
-	if(NOT _name STREQUAL "place" AND NOT (CRASH_OLD_SDK AND _name MATCHES "^(broken|overwrite)$"))
+foreach(_name IN ITEMS address undefined null assert unknown registers wild copy place broken overwrite nested interrupt
+		oversize heap)
+	if(NOT _name STREQUAL "place" AND NOT (CRASH_OLD_SDK AND _name MATCHES "^(broken|overwrite|oversize|heap)$"))
 		saturn_add_disc(crash_${_name} SOURCES main.c nounwind.sx ${_title} ${_symbols})
 		target_compile_definitions(crash_${_name} PRIVATE DEBUG CRASH_CASE=${_case})
 	endif()
