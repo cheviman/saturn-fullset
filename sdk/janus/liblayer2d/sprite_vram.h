@@ -3,9 +3,9 @@
  *    Description:  VDP1 VRAM for sprites (#121): characters, colour lookup tables and Gouraud tables placed
  *                  inside the regions vdp1_vram_partitions_set cuts, each freeable, and loaded by the
  *                  SCU DMA at VBLANK-IN through Janus's queue (vdp_dma_enqueue).
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      21-11-2026
- *    Modified:     21-11-2026
+ *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -57,6 +57,10 @@ void *sprite_vram_alloc(sprite_vram_kind_t kind, uint32_t size, vram_pool_fail_t
 
 // Frees what sprite_vram_alloc gave; -1 for an address it didn't give.
 int sprite_vram_free(sprite_vram_kind_t kind, void *addr);
+
+// The bytes free in the regions sprite_vram_init cut, all together, for what shows the memory in use (#29). False
+// when it has cut none. A region too small for one block counts as used.
+bool sprite_vram_free_get(uint32_t *free);
 
 // Queues the copy of size bytes from src to dst (in VDP1 VRAM) for the next VBLANK-IN. src is read then,
 // not now, so it must stay as it is until that VBLANK-IN has passed. false when Janus's queue is full

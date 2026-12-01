@@ -1,0 +1,8 @@
+METER:= meter
+
+METER_CFLAGS_shared:= -I$(JANUS_INSTALL_ROOT)/$(JANUS_ARCH_SH_PREFIX)/include/meter
+
+METER_CFLAGS:= $(METER_CFLAGS_shared)
+METER_CXXFLAGS:= $(METER_CFLAGS_shared)
+
+METER_LDFLAGS:= -lmeter

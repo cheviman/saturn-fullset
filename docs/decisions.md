@@ -4353,6 +4353,37 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     //? On the console nothing is measured yet: the speedups, the DSP's DMA add number 2 between work RAM and its
     data RAM (`transform.dsp`), and what polling the DSP's end costs the slave (`cpu_job.c`). The disc is ready
     (`sdk/README.md` says what its first page must show), and #49 stays open until it runs there.
+- **The performance meter compiles Janus's `vdp_sync.c` again, with its waits renamed, because ld's `--wrap` does
+  nothing with LTO** (30-11-2026, #29). libmeter (`sdk/janus/libmeter`) has to time the waits, the start of the VDP1's
+  drawing and Janus's V-blank handlers in any program, liblayer2d's and libgame2d's calls among them, and a program
+  without it can't change by a byte, so there can be no hook in `vdp_sync.c`. `janus_vdp_sync.c` includes the same
+  file with ten calls renamed, and `perf_meter.c` defines them under their own names. `-lmeter` goes before
+  `-ljanus`, so ld takes this copy and never needs libjanus's object. The first way, `--wrap`, linked with no
+  warning and timed nothing: GCC 14.3 ties the calls in the LTO step, before ld 2.44 sees them. `perf_meter.py` found
+  it, with the waits at 0 and no drawings. Linking without LTO would have measured another program.
+  - The master is always in one of four parts (work, Janus's handlers, waits and the meter), and each tick of its
+    FRT goes to the one it is in, so they add up to the frame. Janus's wait for line 0 is the handlers', so #357
+    doesn't change the work. Measured: the whole of `perf_meter.py` also passes on a copy of 99fb11aa's native, not
+    committed, where VCNT counts from the display's first line. There, a frame that took two fields takes one, the
+    handlers go from about 386,000 cycles to 2,700, and the work of 80,000 cycles is 82,300 on both.
+  - The VDP1's end is the sprite draw end interrupt, and CEF is read once a field, at VBLANK-IN. That interrupt's
+    level is 2, so VBLANK-IN's handler would go first if the two came together, as they always do on the native. A
+    VBLANK-IN inside VBLANK-OUT's handler says nothing about a drawing that isn't over, because that handler may be
+    waiting after the change that cut it. The first version didn't know this, and for `cut` it gave 812,864 cycles
+    as the least, where the change was 363,354 after the start.
+  - Hidden, the meter leaves NBG3 off and the program's 16 colours where dbgio puts its own. It changes both in one
+    VBLANK-IN (#345, #355).
+  - Measured on Windows (the native b6a2778e, whose `emu/` is 99fb11aa's; BIOS 1.01a (U)), each figure against the
+    emulator's own cycles: the frame within 7 cycles, and equal to the sum of its parts; the four parts within
+    1,900 (the meter's own time in each call and handler it times, which is in no mark); the slave within 100; the
+    VDP1's interval within 340. Apart from those, 2 to 4 of the 112 frames, depending on the build, had a figure 256
+    ticks off, from the native's reads of FRC with no TEMP register (#313). The four controls fail, each for its own
+    reason. The 15 binaries compared are byte for byte 99fb11aa's, Pong, layer2d, text, mic3d_dual and the planes'
+    among them.
+    //? Linux, macOS and the console not run. The native's drawing takes the same time whatever its list (#387),
+    so the test checks that the meter gives the machine's interval, and only a console can say what a list takes.
+    Its work also found #388 (the zones with no count), #389 (RAMCTL's mode lost at start), #390 (the job counters)
+    and #391 (`cpu_dual_slave_set` after the notification).
 - **DSTA is read from the SCU DMA engine's own queue** (30-11-2026, #346). #329 gave a transfer its time and left
   the DMA status register (25FE007CH) reading 0, "stopped", so Janus, which asks DSTA whether a level is free
   (`scu_dma_level_wait`), started a level's next transfer over the one still running, and `mic3d_dual` waited for its
