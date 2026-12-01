@@ -61,11 +61,16 @@ __cons_init(const cons_ops_t *ops, uint16_t cols, uint16_t rows)
     _cons.ops.clear = ops->clear;
     _cons.ops.area_clear = ops->area_clear;
     _cons.ops.line_clear = ops->line_clear;
+    /* "Erase in line" from a column other than 0 calls it (_action_csi_k).
+     * libyaul never copied it, so \x1b[K past column 0 jumped to address 0
+     * (#383) */
+    _cons.ops.line_partial_clear = ops->line_partial_clear;
     _cons.ops.write = ops->write;
 
     assert(_cons.ops.clear != NULL);
     assert(_cons.ops.area_clear != NULL);
     assert(_cons.ops.line_clear != NULL);
+    assert(_cons.ops.line_partial_clear != NULL);
     assert(_cons.ops.write != NULL);
 
     _cons.cols = 0;
@@ -501,13 +506,12 @@ _action_csi_k(const uint8_t *params, const uint8_t num_params)
         }
         break;
     case 1:
-        /* Erase from the start of the screen to the active position,
-         * inclusive */
-        if (col == 0) {
-            break;
-        }
-
-        col = (_cursor_column_exceeded(0)) ? _cons.cols : col;
+        /* Erase from the start of the line to the active position,
+         * inclusive: ECMA-48 (5th edition, 8.3.41, EL) puts "the character
+         * positions from the beginning of the line up to and including the
+         * active presentation position" into the erased state. libyaul erased
+         * up to the cell before the cursor, and nothing in column 0 (#383) */
+        col = (_cursor_column_exceeded(0)) ? _cons.cols : (col + 1);
 
         _cons.ops.line_partial_clear(0, col, row);
         break;

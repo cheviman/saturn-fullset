@@ -363,6 +363,18 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/dbgio_planes/dbgio_planes.py build/sdk/tests/dbgio_planes
    ```
 
+   The console's erase in line (#383), [`tests/dbgio_erase`](tests/dbgio_erase): each case of `cases.h` writes
+   a line, puts the cursor in a column and sends `ESC [ Ps K`, with Ps 0, 1, 2 or none, from column 0 and from
+   others. `dbgio_erase.py` reads the cells back and works out the ones left from ECMA-48's EL (8.3.41): 0 erases
+   from the cursor to the end of the line, 1 from its start to the cursor, both included, and 2 the whole line.
+   Before the fix the first erase past column 0 jumped to address 0, and the script says the program stopped
+   before its end. The control writes a character into one erased cell and must fail there only:
+
+   ```
+   py sdk/tests/dbgio_erase/dbgio_erase.py build/sdk/tests/dbgio_erase
+   py sdk/tests/dbgio_erase/dbgio_erase.py build/sdk/tests/dbgio_erase --control --expect-fail "el0_col5: column 7"
+   ```
+
    The text test (#38) draws the strings of `tests/text/en.po` or `es.po` in `font.png`'s 8x16 glyphs
    (`make_font.py` writes the sheet from dbgio's default font, with Á, Í, Ó and Ú made), as VDP1 sprites at
    whole pixels with each glyph's width, a line built at run time among them, and one string as cells of
