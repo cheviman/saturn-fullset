@@ -113,12 +113,13 @@ def cpu_bytes(lines, cpu):
 
 
 def check_report(disc, cpu, text, end, top):
-	"""The guard's report for a CPU: exactly two lines, sp within a frame of the stack's end, pc in the
-	program. True when something failed."""
+	"""The guard's report for a CPU: two lines, sp within a frame of the stack's end, pc in the program, and the rest
+	of the crash's text, its CPU, registers and calls (#25; crash.py checks those). True when something failed."""
 	pattern = re.compile(
 		rb"Exception occurred: Stack overflow \(" + cpu.encode("ascii") + rb"\)\n"
 		+ rb"stack 0x" + f"{end:08X}".encode("ascii") + rb"-0x" + f"{top:08X}".encode("ascii")
-		+ rb", sp = 0x([0-9A-F]{8}), pc = 0x([0-9A-F]{8})\n")
+		+ rb", sp = 0x([0-9A-F]{8}), pc = 0x([0-9A-F]{8})\n"
+		+ rb"On the " + cpu.encode("ascii") + rb" SH-2:\nr0  [0-9A-F]{8} .*\n", re.S)
 	m = pattern.fullmatch(text)
 	if not m:
 		print(f"FAIL {disc}: {cpu}: not the guard's report: {text!r}")
@@ -318,15 +319,15 @@ def main():
 					failed = True
 
 			elif name == "stack_slave":
-				expected = START + b"stack test master goes on\n"
+				# The slave's crash stops the master, which would wait for it for ever, and sends it too (#368).
 				ok = True
-				if master != expected:
-					print(f"FAIL {name}: master: expected {expected!r}, got {master!r}")
+				if master != START + slave:
+					print(f"FAIL {name}: master: expected {START + slave!r}, got {master!r}")
 					ok = False
 				if check_report(name, "slave", slave, SLAVE_STACK_END, SLAVE_STACK_TOP):
 					ok = False
 				if ok:
-					print(f"PASS {name}: the slave's guard reported the overflow, the master went on")
+					print(f"PASS {name}: the slave's guard reported the overflow, and the master the same")
 				else:
 					failed = True
 

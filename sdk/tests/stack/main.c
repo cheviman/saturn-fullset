@@ -12,7 +12,7 @@
  *      STACK_TEST_OVERFLOW   the master recurses without end: the guard stops it.
  *      STACK_TEST_WITHIN     the control: the master recurses STACK_TEST_DEPTH deep, within its stack, and
  *                            writes the sum it got back.
- *      STACK_TEST_SLAVE      the slave recurses without end: its own guard stops it, and the master goes on.
+ *      STACK_TEST_SLAVE      the slave recurses without end: its own guard stops it, and the master shows it (#368).
  *      STACK_TEST_PAST       the master recurses until a level's frame is STACK_TEST_PAST_BYTES below the
  *                            stack's end: the guard stops it, as it stops the one without end.
  *      STACK_TEST_UNGUARDED  the test's own control: STACK_TEST_PAST's program with the guard taken away, and
@@ -62,7 +62,6 @@
 // What is written: tests/stack.py expects these same bytes (keep them in step).
 //   every case, master:  "stack test start\n"
 //   WITHIN, master:      "stack test done depth=100 sum=4950\n"
-//   SLAVE, master:       "stack test master goes on\n" once the slave was told to start
 //   UNGUARDED, master:   "stack test past the end: lowest=XXXXXXXX levels=N kept=N\n", the lowest frame's address
 //                        (a guarded PAST would write it too)
 // and the guard's own lines, from cpu_ubc.c.
@@ -148,8 +147,6 @@ main(void)
 #elif STACK_TEST_CASE == STACK_TEST_SLAVE
 	cpu_dual_slave_set(slave_entry);
 	cpu_dual_slave_notify();
-
-	printf("stack test master goes on\n");
 #elif (STACK_TEST_CASE == STACK_TEST_PAST) || (STACK_TEST_CASE == STACK_TEST_UNGUARDED)
 #if STACK_TEST_CASE == STACK_TEST_UNGUARDED
 	cpu_ubc_stack_guard_clear();

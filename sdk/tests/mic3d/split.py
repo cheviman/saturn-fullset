@@ -16,7 +16,8 @@ mic3d_insert (#375), a twin <disc>_split with MIC3D_SPLIT. The check runs each p
 is excluded from the vdp2-vram.bin comparison because it holds each disc's own times (the master's and the
 slave's ticks for the last frame). The sound RAM is not compared: mic3d_pool0 stops on libmic3d's assert, and
 the 68000's driver state in sound RAM depends on when the master gets there. The times are read from the two
-records and printed as info.
+records and printed as info. A disc that stops on an assert shows its registers and its calls' addresses under it
+(#25), which are each program's own, so a crash's screen is compared up to them: what failed and on which SH-2.
 
     py sdk/tests/mic3d/split.py <the SDK's build folder> [--out FOLDER] [emulator options]
 """
@@ -31,6 +32,7 @@ from pathlib import Path
 # framecheck is in sdk/tests, one folder up from this script.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import chipcheck
 import framecheck
 
 # The twins are the build's own: every <disc>_split.cue beside its <disc>.cue (CMakeLists.txt's foreach makes them),
@@ -67,11 +69,36 @@ def read_frame_time_header(header):
 	return offset, words
 
 
+# Where a crash's screen says the CPU (kernel/crash/crash.c): the lines after it are its registers and its calls.
+CRASH_CPU = ("On the master SH-2:", "On the slave SH-2:")
+
+
+def crash_lines(folder):
+	"""A dump's crash screen up to its CPU, or None when the disc goes on."""
+	vram = folder / "vdp2-vram.bin"
+	lines = chipcheck.dbgio_text(vram.read_bytes()) if vram.is_file() else []
+	for (i, line) in enumerate(lines):
+		if line in CRASH_CPU:
+			return lines[:i + 1]
+	return None
+
+
+def without_page(vram):
+	"""The VRAM with the crash's page (chipcheck's DBGIO_PAGE) out."""
+	end = chipcheck.DBGIO_PAGE + chipcheck.DBGIO_PAGE_SIZE
+	return vram[:chipcheck.DBGIO_PAGE] + bytes(chipcheck.DBGIO_PAGE_SIZE) + vram[end:]
+
+
 def compare_dumps(dir_a, dir_b, vram2_skip):
 	"""Compare the two dump folders. Returns (ok, diff_msg, times_a, times_b). times are (master_us, slave_us)
 	from each folder's vdp2-vram.bin frame-time record."""
 	vram2_offset, vram2_words = vram2_skip
+	crash_a, crash_b = crash_lines(dir_a), crash_lines(dir_b)
+	if crash_a != crash_b:
+		return False, f"the crash's screen differs: {crash_a} and {crash_b}", None, None
 	for fname in COMPARE_FILES:
+		if crash_a is not None and fname == "frame.png":
+			continue
 		pa = dir_a / fname
 		pb = dir_b / fname
 		if not pa.is_file():
@@ -92,6 +119,8 @@ def compare_dumps(dir_a, dir_b, vram2_skip):
 				sb[vram2_offset + i] = 0
 			da = bytes(sa)
 			db = bytes(sb)
+			if crash_a is not None:
+				da, db = without_page(da), without_page(db)
 		if da != db:
 			# Find the first differing byte.
 			first = 0
