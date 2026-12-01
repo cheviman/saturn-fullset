@@ -14,6 +14,7 @@
 
 #include "mic3d/types.h"
 
+#include "display.h"
 #include "gst.h"
 #include "sort.h"
 
@@ -67,7 +68,12 @@ typedef struct render {
     struct {
         camera_type_t camera_type;
         render_cpus_t cpus;
+        /* The distance from the eye to the screen in units, which the near
+         * and far planes are taken from, and in the dots of the display's
+         * finer way, which the projection divides by depth, as the
+         * orthographic camera's size is (#111) */
         fix16_t view_distance;
+        fix16_t screen_distance;
         fix16_t near;
         fix16_t far;
         fix16_t ortho_size;
@@ -77,6 +83,22 @@ typedef struct render {
         fix16_t depth_offset;
     };
 
+    /* The display mode (#111), and what the program last set of what depends
+     * on it, to work that out again when the mode changes: sort_count is 0
+     * until render_sort_depth_set */
+    struct {
+        display_t display;
+        /* Half the screen: a point past it is off the screen, its origin the
+         * centre */
+        int32_t clip_x;
+        int32_t clip_y;
+        angle_t fov_angle;
+        fix16_t ortho_scale;
+        uint32_t near_level;
+        uint32_t far_level;
+        uint16_t sort_count;
+    };
+
     /* Rendering */
     struct {
         const mesh_t *mesh;
@@ -84,6 +106,9 @@ typedef struct render {
         pipeline_t *pipeline;
         render_flags_t render_flags;
         vdp1_cmdt_t *cmdts;
+        /* One past the last command that fits (#372), worked out at the
+         * frame's first command */
+        vdp1_cmdt_t *cmdts_end;
         /* The character of the piece being drawn, NULL for a whole face,
          * whose character is its texture slot's (#147) */
         const texture_t *piece_texture;

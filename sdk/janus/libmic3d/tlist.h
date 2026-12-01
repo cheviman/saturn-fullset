@@ -34,6 +34,24 @@ __tlist_pieces_get(texture_slot_t texture_slot)
     return (((pieces->columns == 0) || (pieces->rows == 0)) ? NULL : pieces);
 }
 
+#ifdef DEBUG
+void __tlist_pieces_columns_overrun(uint32_t columns) __noreturn;
+#endif /* DEBUG */
+
+/* A row of pieces is TEXTURE_PIECES_COLUMNS_MAX of them at most, which is
+ * what render.c's stack holds: one more stops here, whether the program filled
+ * texture_pieces_t by hand or tlist_pieces_make did (#375). An assert's, so
+ * only under DEBUG, which libmic3d keeps in Release (#103) */
+static inline void __always_inline
+__tlist_pieces_columns_check(uint32_t columns __unused)
+{
+#ifdef DEBUG
+    if (columns > TEXTURE_PIECES_COLUMNS_MAX) {
+        __tlist_pieces_columns_overrun(columns);
+    }
+#endif /* DEBUG */
+}
+
 void __tlist_init(void);
 
 #endif /* _MIC3D_TLIST_H_ */

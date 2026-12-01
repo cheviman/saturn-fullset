@@ -38,7 +38,7 @@ typedef struct points_job {
 	// The range: points first to first + count - 1 of the mesh.
 	uint32_t first;
 	uint32_t count;
-	fix16_t view_distance;
+	fix16_t screen_distance;
 	fix16_t ortho_size;
 	fix16_t depth_scale;
 	fix16_t depth_offset;

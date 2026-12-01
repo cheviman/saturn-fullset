@@ -5,7 +5,9 @@
  *                  with their own parts of the character, one disc for each row of scene_subdivide_cases.
  *                  subdivide.py reads this file, and only this file, to work out the command list and how far
  *                  the picture is from the perspective-correct one.
- *    Version:      0.1.0
+ *                  Its pieces' limit cases (#375) set slot 0's columns of pieces by hand, or have them made, past
+ *                  what libmic3d draws and, the control, at the most it does.
+ *    Version:      0.2.0
  *    Created:      30-11-2026
  *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
@@ -135,6 +137,25 @@ static const int32_t scene_subdivide_cases[] = {
 	-3, 98, 195,  0,  4, 4,  -1,  0,       4,
 	// the orthographic camera, the floor across the near plane (#145)
 	0, 99, 198,   0,  4, 4,  -1,  163840,  4,
+};
+
+// The pieces' limit discs (#375, CMakeLists.txt, MIC3D_PIECES_LIMIT_CASE) draw the floor of row
+// SCENE_PIECES_LIMIT_FLOOR of scene_subdivide_cases, every textured quad of slot 0 as pieces, one row each: the
+// columns slot 0 is given, one row of pieces, and whether the program fills texture_pieces_t by hand
+// (SCENE_PIECES_BY_HAND) or has tlist_pieces_make do it (SCENE_PIECES_MADE). Filled by hand every piece is slot 1's
+// character, 0 bytes apart: 32 dots have no 8 columns of whole characters. libmic3d holds TEXTURE_PIECES_COLUMNS_MAX
+// (mic3d/types.h) columns a row of pieces, SCENE_PIECES_COLUMNS_MAX here, and must stop on an assert that names it
+// past that; at it, every piece is drawn.
+#define SCENE_PIECES_LIMIT_FLOOR 6
+#define SCENE_PIECES_COLUMNS_MAX 8
+#define SCENE_PIECES_MADE 0
+#define SCENE_PIECES_BY_HAND 1
+#define SCENE_PIECES_LIMIT_CASE_FIELDS 2
+static const uint16_t scene_pieces_limit_cases[] = {
+	9, 1,
+	255, 1,
+	9, 0,
+	8, 1,
 };
 
 #endif /* !SUBDIVIDE_H */

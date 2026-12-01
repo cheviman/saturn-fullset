@@ -4,8 +4,11 @@
  *                  scene_subdivide_cases says (MIC3D_SUBDIVIDE_CASE), its textured quads whole or as pieces of
  *                  their character, made with tlist_pieces_make and chosen with render_subdivide_set.
  *                  subdivide.py checks what it leaves in VDP1 VRAM and its frame. It leaves the master's time
- *                  for each frame in VDP2 VRAM (frame_time.h), as main.c does.
- *    Version:      0.1.0
+ *                  for each frame in VDP2 VRAM (frame_time.h), as main.c does. A pieces' limit disc (#375,
+ *                  MIC3D_PIECES_LIMIT_CASE) gives them as many columns as its row of scene_pieces_limit_cases says,
+ *                  by hand or made. A split disc (#375, MIC3D_SPLIT) draws the same with the mesh's points split
+ *                  between the master and the slave, and leaves the slave's time too.
+ *    Version:      0.2.0
  *    Created:      30-11-2026
  *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
@@ -18,6 +21,13 @@
 
 // The back screen's colour word, the last word of bank B1, as main.c's.
 #define BACK_VRAM VDP2_VRAM_ADDR(3, 0x1FFFE)
+
+// The CPUs libmic3d draws with, as main.c's.
+#ifdef MIC3D_SPLIT
+#define RENDER_CPUS RENDER_CPUS_SPLIT
+#else
+#define RENDER_CPUS RENDER_CPUS_MASTER
+#endif
 
 #define FRAME_TIME ((volatile uint32_t *)(VDP2_VRAM_ADDR(0, 0) + FRAME_TIME_RECORD_OFFSET))
 
@@ -33,7 +43,16 @@
 #define CASE_ROWS 5
 #define CASE_DISTANCE 6
 #define CASE_ORTHO 7
+#ifdef MIC3D_PIECES_LIMIT_CASE
+#define MIC3D_SUBDIVIDE_CASE SCENE_PIECES_LIMIT_FLOOR
+#endif
 #define CASE(column) scene_subdivide_cases[(MIC3D_SUBDIVIDE_CASE * SCENE_SUBDIVIDE_CASE_FIELDS) + (column)]
+
+// scene_pieces_limit_cases's columns.
+#define PIECES_LIMIT_COLUMNS 0
+#define PIECES_LIMIT_HOW 1
+#define PIECES_LIMIT_CASE(column) \
+	scene_pieces_limit_cases[(MIC3D_PIECES_LIMIT_CASE * SCENE_PIECES_LIMIT_CASE_FIELDS) + (column)]
 
 // scene_polygons's columns.
 #define POLYGON_P0 0
@@ -99,6 +118,9 @@ static fix16_mat43_t _world;
 static cpu_perf_t _master_time;
 
 static void _textures_set(void);
+#ifdef MIC3D_PIECES_LIMIT_CASE
+static void _pieces_limit_set(void);
+#endif
 static void _gouraud_set(void);
 static void _floor_set(void);
 
@@ -178,6 +200,7 @@ main(void)
 	    : fix16_int32_from(CASE(CASE_DISTANCE)));
 
 	cpu_perf_init();
+	render_cpus_set(RENDER_CPUS);
 
 	while (true) {
 		cpu_perf_clear(&_master_time);
@@ -190,9 +213,14 @@ main(void)
 
 		FRAME_TIME[FRAME_TIME_W_MASTER_TICKS] = cpu_perf_ticks_get(&_master_time);
 		FRAME_TIME[FRAME_TIME_W_MASTER_US] = cpu_perf_us_get(&_master_time);
+#ifdef MIC3D_SPLIT
+		FRAME_TIME[FRAME_TIME_W_SLAVE_TICKS] = cpu_perf_ticks_get(render_slave_perf_get());
+		FRAME_TIME[FRAME_TIME_W_SLAVE_US] = cpu_perf_us_get(render_slave_perf_get());
+#else
 		FRAME_TIME[FRAME_TIME_W_SLAVE_TICKS] = 0;
 		FRAME_TIME[FRAME_TIME_W_SLAVE_US] = 0;
-		FRAME_TIME[FRAME_TIME_W_CPUS] = RENDER_CPUS_MASTER;
+#endif
+		FRAME_TIME[FRAME_TIME_W_CPUS] = RENDER_CPUS;
 		FRAME_TIME[FRAME_TIME_W_DONE] = FRAME_TIME_DONE;
 
 		vdp1_sync_render();
@@ -223,10 +251,35 @@ _textures_set(void)
 	_textures[SCENE_TEXTURE_SLOT_PLAIN].size = TEXTURE_SIZE(SCENE_PLAIN_WIDTH, SCENE_PLAIN_HEIGHT);
 	tlist_set(_textures, TEXTURE_COUNT);
 
+#ifdef MIC3D_PIECES_LIMIT_CASE
+	_pieces_limit_set();
+#else
 	(void)tlist_pieces_make(&_pieces[SCENE_TEXTURE_SLOT_PIECES], &_textures[SCENE_TEXTURE_SLOT_PIECES],
 	    VDP1_CMDT_CM_RGB_32768, CASE(CASE_COLUMNS), CASE(CASE_ROWS), VDP1_VRAM(SCENE_PIECES_VRAM));
+#endif
 	tlist_pieces_set(_pieces, sizeof(_pieces) / sizeof(_pieces[0]));
 }
+
+#ifdef MIC3D_PIECES_LIMIT_CASE
+// Slot 0's pieces as the disc's row of scene_pieces_limit_cases says (#375).
+static void
+_pieces_limit_set(void)
+{
+	texture_pieces_t * const pieces = &_pieces[SCENE_TEXTURE_SLOT_PIECES];
+
+	if (PIECES_LIMIT_CASE(PIECES_LIMIT_HOW) == SCENE_PIECES_MADE) {
+		(void)tlist_pieces_make(pieces, &_textures[SCENE_TEXTURE_SLOT_PIECES], VDP1_CMDT_CM_RGB_32768,
+		    PIECES_LIMIT_CASE(PIECES_LIMIT_COLUMNS), 1, VDP1_VRAM(SCENE_PIECES_VRAM));
+		return;
+	}
+
+	pieces->vram_index = _textures[SCENE_TEXTURE_SLOT_PLAIN].vram_index;
+	pieces->size = _textures[SCENE_TEXTURE_SLOT_PLAIN].size;
+	pieces->stride = 0;
+	pieces->columns = PIECES_LIMIT_CASE(PIECES_LIMIT_COLUMNS);
+	pieces->rows = 1;
+}
+#endif
 
 // The program's Gouraud table and libmic3d's pool.
 static void

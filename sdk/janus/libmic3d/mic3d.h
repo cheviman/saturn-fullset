@@ -15,15 +15,45 @@
 #include <mic3d/sizes.h>
 #include <mic3d/workarea.h>
 
-/* TODO: Remove hard coded screen resolution */
-#define SCREEN_WIDTH  352
-#define SCREEN_HEIGHT 224
-
 #define TEXTURE_SIZE(w, h)       ((uint16_t)((((w) >> 3) << 8) | ((h) & 255)))
 #define TEXTURE_VRAM_INDEX(addr) ((uint16_t)((uintptr_t)(addr) >> 3))
 
 __BEGIN_DECLS
 
+/* libmic3d draws in the display mode the VDP2 has set
+ * (vdp2_tvmd_display_res_set), and takes it up by itself when that changes
+ * between frames (#111): the screen's size, its centre, which is the origin,
+ * its edges, the projection, and the rows the VDP1's erase doesn't reach.
+ * vdp2_tvmd_display_res_get gives that size, but on the exclusive monitor,
+ * where the VDP1's screen is 320x240 or 352x240, each of its dots doubled.
+ *
+ * A dot is half as wide at 640 and 704 as at 320 and 352, and half as tall in
+ * double-density interlace. The projection allows for it: it is set in units,
+ * dots of the shape they have at 320 and 352 outside that interlace, so a
+ * finer mode draws the same picture with more dots, with the same near and far
+ * planes. render_point_xform's and render_points_xform's screen points are in
+ * the mode's dots, and so are the commands a program inserts; their
+ * depth_value, with the perspective camera, is in those of the way that has
+ * more.
+ *
+ * The program sets the frame buffer the mode takes (vdp1_env_set): the 8-bit
+ * one at 640 and 704, the 16-bit one at 320 and 352, and on the exclusive
+ * monitor the HDTV one, with an erase area of its 320x240 or 352x240. Any
+ * other, or a rotated one, stops on an assert at the frame's first command. So
+ * does what an 8-bit frame buffer can't draw: a face or command with Gouraud
+ * shading or another colour calculation, with a character in the RGB colour
+ * mode or, with no character, with an RGB colour. Double-density interlace
+ * takes Janus's automatic interval (vdp1_sync_interval_set(0), the default),
+ * where every field draws its own lines of the same list: the program puts it
+ * once, as in any other mode */
+
+/* A frame holds as many commands (one for each face drawn, each quad of a cut
+ * one, each piece and each command inserted) as the smaller of two limits
+ * (#372). The program's command table region (vdp1_vram_partitions_set, before
+ * the frame's first command) holds its tables but the 3 of them libmic3d's
+ * preamble takes: 2045 of Janus's default 2048. The work area holds
+ * CONFIG_MIC3D_CMDT_COUNT less one: 2047. One command more stops on an assert
+ * that names the limit and its size */
 extern void mic3d_init(workarea_mic3d_t *workarea);
 
 extern void camera_type_set(camera_type_t type);
@@ -31,10 +61,16 @@ extern void camera_lookat(const camera_t *camera);
 extern void camera_moveto(const camera_t *camera);
 extern fix16_mat43_t *camera_matrix_get(void);
 
-/* RENDER_CPUS_SPLIT takes the slave's entry (cpu_dual_slave_set) until
- * RENDER_CPUS_MASTER gives it back, cleared: the program sets no slave entry
- * of its own meanwhile, nor notifies either CPU (cpu_dual's notifications
- * are the hand-off's) */
+/* RENDER_CPUS_SPLIT posts the slave's half of each mesh's points as a job of
+ * Janus's job system (cpu/job.h, #49), which shares the slave with the
+ * program's own jobs. If the program hasn't started it (cpu_jobs_init),
+ * RENDER_CPUS_SPLIT does, and the job system then keeps cpu_dual's entries and
+ * notifications: RENDER_CPUS_MASTER only stops posting and gives nothing back,
+ * so a program that also wants the slave gives it jobs, and sets no entry of
+ * its own (cpu_dual_slave_set) after this. While a mesh is drawn split the slave
+ * must be one of the job system's workers (cpu_jobs_workers_set); if the job
+ * table is full, drawing it first does the program's jobs, some of them on
+ * the master (cpu_jobs_wait) */
 extern void render_cpus_set(render_cpus_t cpus);
 /* The slave's time for libmic3d's work in the last frame (up to the last
  * render_end), on the slave's own FRT: read with cpu_perf_ticks_get or

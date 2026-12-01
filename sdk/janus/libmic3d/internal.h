@@ -14,6 +14,7 @@
 #include "sort.h"
 #include "tlist.h"
 #include "camera.h"
+#include "display.h"
 #include "light.h"
 #include "state.h"
 #include "perf.h"

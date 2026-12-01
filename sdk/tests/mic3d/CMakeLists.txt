@@ -15,14 +15,18 @@
 #               the program's own with render_cmdt_insert, which turns it, or not, one for each row of
 #               scene_cmdt_cases. mic3d_insert (#335) inserts the commands of insert.h with it, with and without
 #               four vertices. The subdivision discs (#147) draw subdivide.h's floor, whole or as pieces of its
-#               character. Every disc of main.c has a split
-#               twin (#115), which draws the same with each mesh's points split between the master and the
+#               character. The command table limit discs (#372) insert as many commands as the program's region
+#               holds, or one more. The pieces' limit discs (#375) ask for more columns of pieces than libmic3d
+#               draws, or the most it does. The mode discs (#111) draw the scene in every display mode, and their
+#               controls ask for what libmic3d must refuse. Every disc of main.c (of the mode discs, six; none of the
+#               controls), the subdivision discs and mic3d_insert have a split
+#               twin (#115, #375), which draws the same with each mesh's points split between the master and the
 #               slave; dual.c draws dual.h's grids both ways and measures them, and mic3d_dual_stale is its
 #               control. The slave's part of a mesh is a job of Janus's job system (#49), so the control leaves
 #               out the job system's purge.
-# Version:      0.11.0
+# Version:      0.14.0
 # Created:      21-11-2026
-# Modified:     30-11-2026
+# Modified:     01-12-2026
 # Author:       Sebastian Toyos
 
 # MIC3D_FRAME_INDEX picks the row of scene_frames the disc holds; mic3d.py --frame-index takes the same.
@@ -128,6 +132,58 @@ foreach(_case IN ITEMS 0 1 2 3 4)
 	target_compile_definitions(mic3d_cmdt${_case} PRIVATE MIC3D_CMDT_CASE=${_case})
 endforeach()
 
+# MIC3D_MODE_CASE picks the row of scene_mode_cases (#111): the scene and a near floor drawn in that display mode.
+# With MIC3D_MODE_ORTHO the floor alone, with the orthographic camera, in scene_mode_ortho_modes's modes. modes.py
+# runs and checks them all, with the controls.
+foreach(_case RANGE 63)
+	saturn_add_disc(mic3d_mode${_case}
+		SOURCES main.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D MODE"
+	)
+	target_compile_definitions(mic3d_mode${_case} PRIVATE MIC3D_MODE_CASE=${_case})
+endforeach()
+foreach(_case IN ITEMS 0 2 3 5 6 8 9 11 12 14 15 17 18 20 21 23 26 34 36 43 45 52 54 61 63)
+	saturn_add_disc(mic3d_mode_ortho${_case}
+		SOURCES main.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D MODE"
+	)
+	target_compile_definitions(mic3d_mode_ortho${_case} PRIVATE MIC3D_MODE_CASE=${_case} MIC3D_MODE_ORTHO=1)
+endforeach()
+
+# The mode set after some frames in another (#111): scene.h's SCENE_MODE_LATE, from SCENE_MODE_LATE_FIRST.
+saturn_add_disc(mic3d_mode_late
+	SOURCES main.c
+	LIBRARIES mic3d
+	IP_TITLE "SATURN-FULLSET MIC3D MODE"
+)
+target_compile_definitions(mic3d_mode_late PRIVATE MIC3D_MODE_CASE=8 MIC3D_MODE_LATE=1)
+
+# The modes' controls (#111): what libmic3d must refuse, scene.h's SCENE_MODE_CONTROL_*, each in its mode there.
+foreach(_control IN ITEMS "1 12" "2 12" "3 12" "4 12" "5 12" "6 26" "7 6")
+	separate_arguments(_control)
+	list(GET _control 0 _number)
+	list(GET _control 1 _case)
+	saturn_add_disc(mic3d_mode_control${_number}
+		SOURCES main.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D MODE"
+	)
+	target_compile_definitions(mic3d_mode_control${_number} PRIVATE MIC3D_MODE_CASE=${_case}
+		MIC3D_MODE_CONTROL=${_number})
+endforeach()
+
+# For the console (#111, #381): clear_rows.c shows whether a row keeps the frame before, in each mode of an NTSC TV.
+foreach(_case RANGE 23)
+	saturn_add_disc(mic3d_clear_rows${_case}
+		SOURCES clear_rows.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D CLEAR"
+	)
+	target_compile_definitions(mic3d_clear_rows${_case} PRIVATE MIC3D_MODE_CASE=${_case})
+endforeach()
+
 # render_cmdt_insert's commands (#335): insert.c inserts insert.h's normal sprites, scaled sprites and lines, which
 # don't have four vertices, and as the controls the commands that do; insert.py checks them.
 saturn_add_disc(mic3d_insert
@@ -135,6 +191,18 @@ saturn_add_disc(mic3d_insert
 	LIBRARIES mic3d
 	IP_TITLE "SATURN-FULLSET MIC3D"
 )
+
+# The command table limit (#372): TABLE_LIMIT_CASE picks the row of table_limit.h's scene_limit_cases, the tables in
+# the program's region and the commands it inserts, the most that fit or one more, which must stop libmic3d;
+# table_limit.py runs and checks them all.
+foreach(_case IN ITEMS 0 1 2 3 4 5 6 7)
+	saturn_add_disc(mic3d_table_limit${_case}
+		SOURCES table_limit.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D"
+	)
+	target_compile_definitions(mic3d_table_limit${_case} PRIVATE TABLE_LIMIT_CASE=${_case})
+endforeach()
 
 # MIC3D_SUBDIVIDE_CASE picks the row of subdivide.h's scene_subdivide_cases (#147): a textured floor under the
 # camera drawn whole or as pieces of its character; subdivide.py runs and checks them all.
@@ -147,17 +215,39 @@ foreach(_case IN ITEMS 0 1 2 3 4 5 6 7 8 9 10 11)
 	target_compile_definitions(mic3d_subdivide${_case} PRIVATE MIC3D_SUBDIVIDE_CASE=${_case})
 endforeach()
 
-# The split twins (#115): every disc main.c makes, again with MIC3D_SPLIT, each mesh's points split between the
-# master and the slave. A twin must leave the command list, the Gouraud tables and the frame of its master-only
-# disc byte for byte (split.py), and pass the same mic3d.py run.
+# The pieces' limit discs (#375): MIC3D_PIECES_LIMIT_CASE picks the row of subdivide.h's scene_pieces_limit_cases,
+# slot 0's columns of pieces, by hand or made, past what libmic3d draws or at the most it does; pieces_limit.py
+# runs and checks them all.
+foreach(_case IN ITEMS 0 1 2 3)
+	saturn_add_disc(mic3d_pieces_limit${_case}
+		SOURCES subdivide.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D"
+	)
+	target_compile_definitions(mic3d_pieces_limit${_case} PRIVATE MIC3D_PIECES_LIMIT_CASE=${_case})
+endforeach()
+
+# The split twins (#115): every disc of main.c, subdivide.c's subdivision discs and insert.c (#375), again with
+# MIC3D_SPLIT, each mesh's points split between the master and the slave. A twin must leave the command list, the
+# Gouraud tables and the frame of its master-only disc byte for byte (split.py), and pass the same mic3d.py run.
 foreach(_disc IN ITEMS mic3d_f0 mic3d_f1 mic3d_f2 mic3d_light0 mic3d_light1 mic3d_light2 mic3d_light3 mic3d_light4
 		mic3d_near0 mic3d_near1 mic3d_near2 mic3d_near3 mic3d_near4 mic3d_near5 mic3d_near6 mic3d_pool0
 		mic3d_pool1 mic3d_pool2 mic3d_fov0 mic3d_fov1 mic3d_fov2 mic3d_turn0 mic3d_turn1 mic3d_turn2 mic3d_turn3
 		mic3d_turn4 mic3d_ortho0 mic3d_ortho1 mic3d_ortho2 mic3d_ortho3 mic3d_ortho4 mic3d_cmdt0 mic3d_cmdt1
-		mic3d_cmdt2 mic3d_cmdt3 mic3d_cmdt4)
+		mic3d_cmdt2 mic3d_cmdt3 mic3d_cmdt4 mic3d_insert mic3d_subdivide0 mic3d_subdivide1 mic3d_subdivide2
+		mic3d_subdivide3 mic3d_subdivide4 mic3d_subdivide5 mic3d_subdivide6 mic3d_subdivide7 mic3d_subdivide8
+		mic3d_subdivide9 mic3d_subdivide10 mic3d_subdivide11 mic3d_mode2 mic3d_mode12 mic3d_mode20 mic3d_mode26
+		mic3d_mode45 mic3d_mode_ortho12)
 	get_target_property(_definitions ${_disc} COMPILE_DEFINITIONS)
+	if(NOT _definitions)
+		set(_definitions "")
+	endif()
+	set(_source main.c)
+	if(_disc MATCHES "^mic3d_(insert|subdivide)")
+		set(_source ${CMAKE_MATCH_1}.c)
+	endif()
 	saturn_add_disc(${_disc}_split
-		SOURCES main.c
+		SOURCES ${_source}
 		LIBRARIES mic3d
 		IP_TITLE "SATURN-FULLSET MIC3D"
 	)

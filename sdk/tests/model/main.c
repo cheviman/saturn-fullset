@@ -60,7 +60,7 @@ static fix16_mat43_t _world;
 void
 user_init(void)
 {
-	// libmic3d draws 352x224 (mic3d.h SCREEN_WIDTH, SCREEN_HEIGHT), which is the VDP2's normal B
+	// libmic3d draws in the mode set here (#111), 352x224, which is the VDP2's normal B
 	// horizontal mode.
 	vdp2_tvmd_display_res_set(VDP2_TVMD_INTERLACE_NONE, VDP2_TVMD_HORZ_NORMAL_B,
 	    VDP2_TVMD_VERT_224);

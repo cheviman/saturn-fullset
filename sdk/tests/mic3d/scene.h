@@ -11,10 +11,12 @@
  *                  add an unlit Gouraud face of four colours that libmic3d turns, or (the controls) does not;
  *                  the orthographic discs (#145) draw the near floor alone with the orthographic camera,
  *                  across the near plane; the command discs (#312) insert a Gouraud polygon of the
- *                  program's own with render_cmdt_insert, which turns it, or (the controls) does not.
- *    Version:      0.9.0
+ *                  program's own with render_cmdt_insert, which turns it, or (the controls) does not; the mode
+ *                  discs (#111) draw the scene and the near floor, or the floor with the orthographic camera, in
+ *                  every display mode.
+ *    Version:      0.10.0
  *    Created:      21-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The form is layer2d's (sdk/tests/layer2d/scene.h), so the same reader takes it: each value is one
@@ -28,7 +30,8 @@
 
 #include <stdint.h>
 
-// The projection. libmic3d's view distance is (SCREEN_WIDTH / 2) / tan(fov / 2) (math3d.c,
+// The projection. libmic3d's view distance is (width / 2) / tan(fov / 2), the width the screen's in dots of the
+// shape they have at 320 and 352 (#111): 352 in every disc but the mode discs (math3d.c,
 // math3d_view_distance_calc, #137): 176 at 90 degrees, the one angle where the formula it had before,
 // times the tangent, gave the same. Every disc but the field of view discs (scene_fov_cases) draws at
 // 90, so they are the control of #137: their lists came out byte for byte as they were before it.
@@ -223,7 +226,12 @@ static const int16_t scene_cmdt_cases[] = {
 //     alone to 5 corners, one quad on the screen and one off it (#142's case with this camera), the
 //     untextured one whole;
 //   scale 6, s 92.19, z 194: the control, the floor entirely in front and inside the VDP1's coordinates,
-//     which comes out byte for byte as it did before #145.
+//     which comes out byte for byte as it did before #145;
+//   scale 2.625, z 197: the mode discs' (#111, SCENE_MODE_ORTHO_CASE), no disc of its own: the floor across the
+//     near plane, cut in every mode, and in none with a corner too near a plane for projection.py to decide. A mode
+//     disc's scale is this times the dots in a unit the finer way (2 at 640 and 704 and in double-density
+//     interlace), so the floor takes as many of those dots in every mode. With twice as many its untextured quad
+//     would have an edge over the 999 dots the emulators draw (#146).
 #define SCENE_ORTHO_CASE_FIELDS 4
 static const int32_t scene_ortho_cases[] = {
 	163840, 197, 99, 3,
@@ -231,7 +239,137 @@ static const int32_t scene_ortho_cases[] = {
 	163840, 200, 99, 3,
 	163840, 194, 99, 3,
 	393216, 194, 99, 3,
+	172032, 197, 99, 3,
 };
+
+// The display modes (#111): every combination the VDP2 User's Manual allows (ST-058-R2, TVMD, pp. 16-17), one row
+// each, whether it's a PAL console's, then TVMD's HRESO, VRESO and LSMD as they are in the register (LSMD 0 none, 2
+// single-density interlace, 3 double-density). 224 and 240 lines on either TV, 256 on a PAL one, each at 320, 352,
+// 640 and 704 dots and with each interlace; and the exclusive monitor's four modes, HRESO 4 to 7, always 480 lines
+// with no interlace. projection.py's display_mode refuses any other and works out the rest from the manuals.
+// A mode disc (CMakeLists.txt, MIC3D_MODE_CASE) draws the scene and the near floor of row SCENE_MODE_NEAR_CASE of
+// scene_near_cases, across the near plane and cut by the guard planes too; with MIC3D_MODE_ORTHO it draws the floor
+// alone with the orthographic camera, row SCENE_MODE_ORTHO_CASE of scene_ortho_cases. SCENE_MODE_ORTHO_MODES lists
+// those discs' modes: one for each screen size and shape of dot, and one whose dots the exclusive monitor doubles.
+#define SCENE_MODE_NEAR_CASE 0
+#define SCENE_MODE_ORTHO_CASE 5
+#define SCENE_MODE_CASE_FIELDS 4
+static const uint8_t scene_mode_cases[] = {
+	// 0: NTSC, 320 dots
+	0, 0, 0, 0,
+	0, 0, 0, 2,
+	0, 0, 0, 3,
+	0, 0, 1, 0,
+	0, 0, 1, 2,
+	0, 0, 1, 3,
+	// 6: NTSC, 352 dots
+	0, 1, 0, 0,
+	0, 1, 0, 2,
+	0, 1, 0, 3,
+	0, 1, 1, 0,
+	0, 1, 1, 2,
+	0, 1, 1, 3,
+	// 12: NTSC, 640 dots
+	0, 2, 0, 0,
+	0, 2, 0, 2,
+	0, 2, 0, 3,
+	0, 2, 1, 0,
+	0, 2, 1, 2,
+	0, 2, 1, 3,
+	// 18: NTSC, 704 dots
+	0, 3, 0, 0,
+	0, 3, 0, 2,
+	0, 3, 0, 3,
+	0, 3, 1, 0,
+	0, 3, 1, 2,
+	0, 3, 1, 3,
+	// 24: exclusive monitor, 320 dots
+	0, 4, 0, 0,
+	// 25: exclusive monitor, 352 dots
+	0, 5, 0, 0,
+	// 26: exclusive monitor, 640 dots
+	0, 6, 0, 0,
+	// 27: exclusive monitor, 704 dots
+	0, 7, 0, 0,
+	// 28: PAL, 320 dots
+	1, 0, 0, 0,
+	1, 0, 0, 2,
+	1, 0, 0, 3,
+	1, 0, 1, 0,
+	1, 0, 1, 2,
+	1, 0, 1, 3,
+	1, 0, 2, 0,
+	1, 0, 2, 2,
+	1, 0, 2, 3,
+	// 37: PAL, 352 dots
+	1, 1, 0, 0,
+	1, 1, 0, 2,
+	1, 1, 0, 3,
+	1, 1, 1, 0,
+	1, 1, 1, 2,
+	1, 1, 1, 3,
+	1, 1, 2, 0,
+	1, 1, 2, 2,
+	1, 1, 2, 3,
+	// 46: PAL, 640 dots
+	1, 2, 0, 0,
+	1, 2, 0, 2,
+	1, 2, 0, 3,
+	1, 2, 1, 0,
+	1, 2, 1, 2,
+	1, 2, 1, 3,
+	1, 2, 2, 0,
+	1, 2, 2, 2,
+	1, 2, 2, 3,
+	// 55: PAL, 704 dots
+	1, 3, 0, 0,
+	1, 3, 0, 2,
+	1, 3, 0, 3,
+	1, 3, 1, 0,
+	1, 3, 1, 2,
+	1, 3, 1, 3,
+	1, 3, 2, 0,
+	1, 3, 2, 2,
+	1, 3, 2, 3,
+};
+static const uint8_t scene_mode_ortho_modes[] = {
+	0, 2, 3, 5, 6, 8, 9, 11, 12, 14, 15, 17, 18, 20, 21, 23, 26, 34, 36, 43, 45, 52, 54, 61, 63,
+};
+
+// mic3d_mode_late (#111) sets mode SCENE_MODE_LATE_FIRST, draws SCENE_MODE_LATE_FRAMES frames in it and then sets
+// mode SCENE_MODE_LATE, which must leave what that mode's own disc does: libmic3d takes up the mode by itself, with
+// the projection the program set before. Both are 352 dots wide, so the clock stays as it is.
+#define SCENE_MODE_LATE_FIRST 9
+#define SCENE_MODE_LATE 8
+#define SCENE_MODE_LATE_FRAMES 4
+
+// At 640 and 704 dots the VDP1's frame buffer has 8 bits a dot and takes no RGB colour, no RGB character and no
+// colour calculation (VDP1 User's Manual ST-013-R3, §6.3, p. 93, and chapter 9, p. 157). There the mode discs draw
+// the same faces with colour RAM: polygon i of scene_polygons in colour SCENE_BYTE_POLYGON_CODE + i, which is its
+// CMDCOLR, and dot i of the texture in SCENE_BYTE_TEXEL_CODE + i, which is its word, in colour mode 4 (256 colours, a
+// byte a dot, bank 0), with no Gouraud shading. Sprite type 8 has 7 bits of colour and one of priority, 0 here (VDP2
+// User's Manual, Figure 9.1, p. 201).
+#define SCENE_BYTE_POLYGON_CODE 1
+#define SCENE_BYTE_TEXEL_CODE 32
+#define SCENE_BYTE_PMOD_MASK 0x003F
+#define SCENE_BYTE_PMOD_POLYGON 0x0000
+#define SCENE_BYTE_PMOD_TEXTURE 0x0020
+
+// The modes' controls (#111, MIC3D_MODE_CONTROL), each of which libmic3d must stop on an assert that names it
+// (modes.py): at mode SCENE_MODE_CONTROL_BYTE_CASE, 640x224, faces with Gouraud shading, half-transparency, an RGB
+// character, an RGB colour or the 16-bit frame buffer; at mode SCENE_MODE_CONTROL_EXCLUSIVE_CASE, 640x480, the VDP1
+// out of its HDTV mode; and at mode SCENE_MODE_CONTROL_ROTATED_CASE, 352x224, the rotated frame buffer.
+#define SCENE_MODE_CONTROL_NONE 0
+#define SCENE_MODE_CONTROL_GOURAUD 1
+#define SCENE_MODE_CONTROL_HALF_TRANSPARENT 2
+#define SCENE_MODE_CONTROL_RGB_TEXTURE 3
+#define SCENE_MODE_CONTROL_RGB_COLOR 4
+#define SCENE_MODE_CONTROL_WORD_DOTS 5
+#define SCENE_MODE_CONTROL_NO_HDTV 6
+#define SCENE_MODE_CONTROL_ROTATED 7
+#define SCENE_MODE_CONTROL_BYTE_CASE 12
+#define SCENE_MODE_CONTROL_EXCLUSIVE_CASE 26
+#define SCENE_MODE_CONTROL_ROTATED_CASE 6
 
 // The points, x y z in each mesh's own space.
 static const int16_t scene_points[] = {

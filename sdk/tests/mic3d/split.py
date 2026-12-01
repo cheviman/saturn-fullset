@@ -6,13 +6,13 @@ Description:  Runs libmic3d's test discs that have a MIC3D_SPLIT twin, and their
               byte, vdp2-vram.bin but for the frame-time record (frame_time.h's FRAME_TIME_RECORD_OFFSET,
               FRAME_TIME_WORDS longwords). A twin draws the same frame with each mesh's points split between
               the master and the slave; it must leave what its master-only disc leaves.
-Version:      0.1.0
+Version:      0.1.1
 Created:      27-11-2026
-Modified:     27-11-2026
+Modified:     30-11-2026
 Author:       Sebastian Toyos
 
-Why it is built this way: CMakeLists.txt builds, for each disc of main.c, a twin <disc>_split with
-MIC3D_SPLIT. The check runs each pair into its own dump folder and compares the dumps. The frame-time record
+Why it is built this way: CMakeLists.txt builds, for each disc of main.c, each subdivision disc and
+mic3d_insert (#375), a twin <disc>_split with MIC3D_SPLIT. The check runs each pair into its own dump folder and compares the dumps. The frame-time record
 is excluded from the vdp2-vram.bin comparison because it holds each disc's own times (the master's and the
 slave's ticks for the last frame). The sound RAM is not compared: mic3d_pool0 stops on libmic3d's assert, and
 the 68000's driver state in sound RAM depends on when the master gets there. The times are read from the two

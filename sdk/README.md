@@ -538,7 +538,7 @@ come on top of this (the SDK milestone's issues).
    and far level of their row of `scene_fov_cases` instead of 90 degrees: 59.77, then the two ends of
    libmic3d's clamp, 20.39 and 119.53, where the scene can't reach the far cull and the off screen cull
    respectively (the row says so and `mic3d.py` checks the projection agrees). The view distance is
-   `(SCREEN_WIDTH / 2) / tan(fov / 2)`, and the near and far planes are taken from it; every other disc
+   `(width / 2) / tan(fov / 2)`, 352 being these discs' width, and the near and far planes are taken from it; every other disc
    draws at 90 degrees, where it is 176, and is the control. Built with the formula before #137,
    `(SCREEN_WIDTH / 2) * tan(fov / 2)`, all three fail:
 
@@ -613,6 +613,9 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/near_texture.py
    ```
 
+   `--mode N` (#111) measures it in another display mode, a row of `scene_mode_cases`: 20, 704x448, takes about
+   a minute.
+
    The subdivision discs (#147), `mic3d_subdivide0` to `mic3d_subdivide11`, draw `subdivide.h`'s floor, near the
    camera and past it, its textured quads whole or as pieces (`tlist_pieces_make`, `tlist_pieces_set`,
    `render_subdivide_set`), one row of `scene_subdivide_cases` each: across the near plane, past the VDP1's
@@ -628,6 +631,76 @@ come on top of this (the SDK milestone's issues).
    ```
    py sdk/tests/mic3d/subdivide.py build/sdk/tests/mic3d
    py sdk/tests/mic3d/subdivide.py build/sdk/tests/mic3d --control --out build/sdk/tests/mic3d/subdivide_control
+   ```
+
+   The mode discs (#111), `mic3d_mode0` to `mic3d_mode63`, draw the near discs' scene in every display mode the VDP2
+   manual allows, one row of `scene_mode_cases` each: 320, 352, 640 and 704 dots by 224 and 240 lines on an NTSC
+   console and 224, 240 and 256 on a PAL one, with no interlace and with single- and double-density interlace,
+   and the exclusive monitor's four modes of 480 lines. `mic3d_mode_ortho<N>` (25 of them) draw the near floor with
+   the orthographic camera, one for each screen size and shape of dot and one whose dots the exclusive monitor
+   doubles. `modes.py` runs `mic3d.py --mode-case` on each (the PAL ones on the European BIOS) and prints a line a
+   mode. `projection.py`'s `display_mode` works out each mode from the manuals' tables alone: the VDP1's screen, its
+   centre and edges, the shape of its dots, the frame buffer and the rows its V-blank erase is sure to reach (the
+   formula is checked against Table 4.5), where the clear polygon starts. In double-density interlace each line of a
+   face's region is checked on its own, so each field must hold the face. With 8 bits a dot (640 and 704) the same
+   faces take their colours from colour RAM. `mic3d_mode_late` sets its mode after some frames in another and must
+   leave what that mode's own disc does. The seven `mic3d_mode_control<N>` ask for what libmic3d must refuse, and
+   must stop on the assert that names it: Gouraud shading, half-transparency, an RGB character and an RGB colour
+   with 8 bits a dot; the 16-bit frame buffer at 640; the exclusive monitor without the VDP1's HDTV mode; and the
+   rotated frame buffer.
+
+   A difference with its own issue is listed as `known`, by disc, and doesn't fail the mode: at 352x224 the clear
+   polygon's first row is the one it always had, not the manual's (#381, five discs), and the native doesn't draw a
+   face with an edge over 999 dots (#146, 20 discs). That face's region in the frame is checked apart, and passes by
+   itself once the emulator draws it. The other 42 modes have none. `--control` checks the test: a mode's disc
+   checked as another's must fail naming the system clip, and a frame with one field blanked must fail on every
+   region's line of that field and on none of the other's. A run takes about 35 minutes; `--mode N` runs one:
+
+   ```
+   py sdk/tests/mic3d/modes.py build/sdk/tests/mic3d
+   py sdk/tests/mic3d/modes.py build/sdk/tests/mic3d --control --out build/sdk/tests/mic3d/modes_control
+   ```
+
+   On a console, what the emulators can't judge, since they erase the whole frame buffer at once, is whether a row
+   keeps the frame before: `mic3d_clear_rows0` to `mic3d_clear_rows23` (`clear_rows.c`) are the NTSC modes, in
+   `scene_mode_cases`' order. A bar the whole height of the screen moves every frame, beside a ruler with a mark
+   every 8 rows and a longer one every 32. There must be one bar from top to bottom, or in double-density
+   interlace two, a step apart, one on the even lines and one on the odd ones; a row that keeps the frame before
+   shows more of them, and the ruler says which row that starts at. At 352x224 (6 and 7) the manual's figures
+   expect one from row 175 (171 in 7) to 181 (#381). They run in the variable interval, whose erase is the
+   V-blank's, except in double-density interlace, which takes the automatic one. The exclusive monitor's modes
+   (24 to 27) need a 31 kHz monitor, so they have no such disc:
+
+   ```
+   cmake --build build/sdk --target mic3d_clear_rows6_disc
+   ```
+
+   The pieces' limit discs (#375), `mic3d_pieces_limit0` to `mic3d_pieces_limit3`, give a texture's pieces more
+   columns than libmic3d draws (9 and 255 filled in by hand, 9 asked of `tlist_pieces_make`), one row of
+   `subdivide.h`'s `scene_pieces_limit_cases` each, and the most it does, 8, by hand. `pieces_limit.py` checks that
+   the first three stop on the assert that names `TEXTURE_PIECES_COLUMNS_MAX` before anything is drawn and that the
+   last leaves the projection's list, its textured quads as 8 pieces each. Before #375 the first stopped on an
+   illegal instruction exception, the second put no list, and the third's assert was another. `--control` asks each disc for
+   the other's result, and each must fail naming what is missing:
+
+   ```
+   py sdk/tests/mic3d/pieces_limit.py build/sdk/tests/mic3d
+   py sdk/tests/mic3d/pieces_limit.py build/sdk/tests/mic3d --control --out build/sdk/tests/mic3d/pieces_limit_control
+   ```
+
+   The command table limit's discs (#372), `mic3d_table_limit0` to `mic3d_table_limit7`, put a texture right after
+   the program's command tables and insert as many commands a frame as fit, or one more, one row of
+   `table_limit.h`'s `scene_limit_cases` each: Janus's own 2048 tables (2045 commands), a smaller region the
+   program sets before `mic3d_init` or after it, and one past libmic3d's work area, which then stops it at 2047.
+   `table_limit.py` works out the limit from the region's size and checks the texture byte for byte; where they
+   fit, every command's table, the list's order and the whole frame; and one more must stop on the assert that
+   names the limit. Before #372 the four rows with one more fail: no assert, and in three the texture's first 32
+   bytes are the last command's. `--control` asks each row for the other's result, and each must fail naming
+   what is missing:
+
+   ```
+   py sdk/tests/mic3d/table_limit.py build/sdk/tests/mic3d
+   py sdk/tests/mic3d/table_limit.py build/sdk/tests/mic3d --control --out build/sdk/tests/mic3d/table_limit_control
    ```
 
    `gst_wait.c` (#113) holds CPU DMAC channel 0 armed with a transfer that never ends and calls
@@ -646,7 +719,7 @@ come on top of this (the SDK milestone's issues).
    program already has, so a program shares the slave with it, and `render_slave_perf_get()` is the slave's time
    for the last frame. The command list is byte for byte the master's alone. A program can split only its big meshes, setting it mesh by mesh: on the native the
    hand-off costs about the work of 9 lit points or 16 unlit ones (docs/decisions.md). Every disc `main.c`
-   makes has a split twin (`mic3d_f0_split`, ...); `split.py` runs each pair and checks the twin leaves VDP1
+   makes, the subdivision discs and `mic3d_insert` (#375) have a split twin (`mic3d_f0_split`, ...); `split.py` runs each pair and checks the twin leaves VDP1
    VRAM, VDP2 VRAM (but each disc's own times), CRAM and the frame byte for byte as its disc. `dual.c` draws
    `dual.h`'s four lit grids at 32 steps, each step by the master alone and split in counterbalanced order, and
    `dual.py` checks each step's two lists are the same (hashed by the disc, the last one against the dump),

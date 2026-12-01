@@ -20,9 +20,13 @@
  *                  and the slave's time for it in VDP2 VRAM (frame_time.h, #114), which mic3d.py reports.
  *                  A split disc (#115, MIC3D_SPLIT) draws the same with each mesh's points split between the
  *                  master and the slave, and must leave the same command list as its master-only twin.
- *    Version:      0.10.0
+ *                  A mode disc (#111, MIC3D_MODE_CASE) draws what a near disc does, or with MIC3D_MODE_ORTHO
+ *                  what an orthographic one does, in the display mode of its row of scene_mode_cases, with the
+ *                  frame buffer that mode takes; MIC3D_MODE_CONTROL asks for what libmic3d must refuse, and
+ *                  MIC3D_MODE_LATE sets the mode after some frames in another.
+ *    Version:      0.11.0
  *    Created:      21-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     01-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -30,6 +34,16 @@
 #include <mic3d.h>
 #include "scene.h"
 #include "frame_time.h"
+#include "mode.h"
+
+// A mode disc (#111) is a near disc's scene, or an orthographic one's, in its own mode.
+#ifdef MIC3D_MODE_CASE
+#ifdef MIC3D_MODE_ORTHO
+#define MIC3D_ORTHO_CASE SCENE_MODE_ORTHO_CASE
+#else
+#define MIC3D_NEAR_CASE SCENE_MODE_NEAR_CASE
+#endif
+#endif
 
 // A lit disc (#110) holds scene_frames[SCENE_LIGHT_FRAME_INDEX] and lights the scene as its row of
 // scene_light_cases says; a near disc (#112) holds scene_frames[SCENE_NEAR_FRAME_INDEX] and draws the
@@ -246,6 +260,22 @@ static fix16_mat43_t _worlds[MESH_ROWS];
 static vdp1_cmdt_t _cmdt;
 #endif
 
+// What a mode disc's orthographic scale is multiplied by (scene.h, scene_ortho_cases): the dots in a unit the finer
+// way, 2 where a dot is half as wide or half as tall.
+#ifdef MIC3D_MODE_CASE
+#define ORTHO_SCALE_DOTS \
+	((mode_byte(MIC3D_MODE_CASE) || mode_double(MIC3D_MODE_CASE)) ? 2 : 1)
+#else
+#define ORTHO_SCALE_DOTS 1
+#endif
+
+#ifdef MIC3D_MODE_CASE
+// CMDPMOD's half-transparency (VDP1 User's Manual ST-013-R3, §6.3, p. 94).
+#define PMOD_HALF_TRANSPARENT 0x0003
+
+static void _mode_byte_set(void);
+#endif
+
 // Only the lit, near and pool discs light the scene.
 #if defined(MIC3D_LIGHT_CASE) || defined(MIC3D_NEAR_CASE) || defined(MIC3D_POOL_CASE)
 static void _lights_set(const uint16_t *light_case);
@@ -254,10 +284,15 @@ static void _lights_set(const uint16_t *light_case);
 void
 user_init(void)
 {
-	// libmic3d draws 352x224 (mic3d.h SCREEN_WIDTH, SCREEN_HEIGHT), which is the VDP2's normal B
-	// horizontal mode.
+#if defined(MIC3D_MODE_LATE)
+	mode_set(SCENE_MODE_LATE_FIRST);
+#elif defined(MIC3D_MODE_CASE)
+	mode_set(MIC3D_MODE_CASE);
+#else
+	// Every other disc draws 352x224, the VDP2's normal B horizontal mode.
 	vdp2_tvmd_display_res_set(VDP2_TVMD_INTERLACE_NONE, VDP2_TVMD_HORZ_NORMAL_B,
 	    VDP2_TVMD_VERT_224);
+#endif
 	vdp2_scrn_back_color_set(BACK_VRAM, RGB1555(1, 0, 0, 0));
 	vdp2_tvmd_display_set();
 }
@@ -265,12 +300,18 @@ user_init(void)
 void
 main(void)
 {
+#if defined(MIC3D_MODE_LATE)
+	mode_env_set(SCENE_MODE_LATE_FIRST);
+#elif defined(MIC3D_MODE_CASE)
+	mode_env_set(MIC3D_MODE_CASE);
+#else
 	// The sprite layer: libmic3d's polygons are RGB sprite pixels, so the environment is mixed
 	// (RGB_PALETTE) — a pixel with its MSB set shows as RGB, which is what the command tables ask for.
 	vdp1_env_t env;
 	vdp1_env_default_init(&env);
 	env.color_mode = VDP1_ENV_COLOR_MODE_RGB_PALETTE;
 	vdp1_env_set(&env);
+#endif
 
 	vdp2_sprite_priority_set(0, SPRITE_PRIORITY);
 	vdp2_sync();
@@ -289,7 +330,7 @@ main(void)
 #ifdef MIC3D_ORTHO_CASE
 	// The orthographic camera (#145): the levels stay the ones the view distance gave.
 	camera_type_set(CAMERA_TYPE_ORTHOGRAPHIC);
-	render_orthographic_set(ORTHO_CASE(ORTHO_CASE_SCALE));
+	render_orthographic_set(ORTHO_CASE(ORTHO_CASE_SCALE) * ORTHO_SCALE_DOTS);
 #endif
 
 	// The camera: camera_lookat builds the rotation from the three vectors, camera_moveto then sets the
@@ -401,6 +442,12 @@ main(void)
 		_attributes[i].shading_slot = row[POLYGON_SHADING_SLOT];
 	}
 
+#ifdef MIC3D_MODE_CASE
+	if (mode_byte(MIC3D_MODE_CASE)) {
+		_mode_byte_set();
+	}
+#endif
+
 #ifdef MIC3D_CMDT_CASE
 	// The command (#312): a polygon at its row's corners, the turn face's draw mode, colour and Gouraud table,
 	// every other word 0 (_cmdt is static); render_cmdt_insert copies it and sets its jump mode and link.
@@ -445,7 +492,20 @@ main(void)
 #endif
 
 	uint32_t frame = 0;
+#ifdef MIC3D_MODE_LATE
+	uint32_t drawn = 0;
+#endif
 	while (true) {
+#ifdef MIC3D_MODE_LATE
+		// Nothing of libmic3d's is called again: the projection, the camera and the sort lists stay as they were.
+		if (drawn == SCENE_MODE_LATE_FRAMES) {
+			mode_set(SCENE_MODE_LATE);
+			mode_env_set(SCENE_MODE_LATE);
+			vdp2_sync();
+			vdp2_sync_wait();
+		}
+		drawn++;
+#endif
 #ifndef MIC3D_SPLIT
 		cpu_dual_slave_notify();
 #endif
@@ -550,6 +610,55 @@ _slave_frame(void)
 	cpu_perf_clear(&_slave_time);
 	cpu_perf_start(&_slave_time);
 	cpu_perf_stop(&_slave_time);
+}
+#endif
+
+#ifdef MIC3D_MODE_CASE
+// The scene's faces and texture for the 8-bit frame buffer (scene.h, SCENE_BYTE_*), but for what the control keeps.
+static void
+_mode_byte_set(void)
+{
+	volatile uint16_t * const cram = (volatile uint16_t *)VDP2_CRAM_ADDR(0);
+
+	// Colour RAM mode 1, 2048 RGB555 colours.
+	vdp2_cram_mode_set(1);
+
+	for (uint32_t i = 0; i < POLYGON_COUNT; i++) {
+		attribute_t * const attribute = &_attributes[i];
+		const bool textured = _polygons[i].flags.use_texture;
+
+		cram[SCENE_BYTE_POLYGON_CODE + i] = attribute->palette_data.raw;
+
+		const uint16_t pmod = attribute->draw_mode.raw;
+
+		attribute->draw_mode.raw = (pmod & ~SCENE_BYTE_PMOD_MASK) |
+		    (textured ? SCENE_BYTE_PMOD_TEXTURE : SCENE_BYTE_PMOD_POLYGON);
+		if (!textured) {
+			if (MIC3D_MODE_CONTROL != SCENE_MODE_CONTROL_RGB_COLOR) {
+				attribute->palette_data.raw = SCENE_BYTE_POLYGON_CODE + i;
+			}
+			if (MIC3D_MODE_CONTROL == SCENE_MODE_CONTROL_GOURAUD) {
+				attribute->draw_mode.raw |= (pmod & SCENE_BYTE_PMOD_MASK);
+			}
+			if (MIC3D_MODE_CONTROL == SCENE_MODE_CONTROL_HALF_TRANSPARENT) {
+				attribute->draw_mode.raw |= PMOD_HALF_TRANSPARENT;
+			}
+		} else if (MIC3D_MODE_CONTROL == SCENE_MODE_CONTROL_RGB_TEXTURE) {
+			attribute->draw_mode.raw = pmod;
+		}
+	}
+
+	// The texture, two dots a word (VDP1 VRAM is written a word at a time).
+	volatile uint16_t * const texture = (volatile uint16_t *)VDP1_VRAM(SCENE_TEXTURE_VRAM);
+
+	for (uint32_t i = 0; i < SCENE_TEXTURE_WIDTH * SCENE_TEXTURE_HEIGHT; i += 2) {
+		texture[i / 2] = ((SCENE_BYTE_TEXEL_CODE + i) << 8) | (SCENE_BYTE_TEXEL_CODE + i + 1);
+		cram[SCENE_BYTE_TEXEL_CODE + i] = scene_texture[i];
+		cram[SCENE_BYTE_TEXEL_CODE + i + 1] = scene_texture[i + 1];
+	}
+
+	vdp2_sync();
+	vdp2_sync_wait();
 }
 #endif
 

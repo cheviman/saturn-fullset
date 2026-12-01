@@ -10,9 +10,11 @@
 #               its projection s x, -s y; a command table of the program's own put in the sort by
 #               render_cmdt_insert, turned as a face is and, with Gouraud on, its table turned with it (#312);
 #               a textured face near the eye drawn as pieces of its character, each a face of its own (#147).
+#               In any display mode (#111, display_mode): the VDP1's screen, its dots' shape, the rows its erase
+#               doesn't reach and the screen's dots a frame's dot covers, all from the two manuals' tables.
 #               It never reads libmic3d's output; mic3d.py (#109) and the model checks of #85 and #86 compare
 #               against it.
-# Version:      0.8.0
+# Version:      0.9.0
 # Created:      21-11-2026
 # Modified:     30-11-2026
 # Author:       Sebastian Toyos
@@ -35,9 +37,38 @@ FOV_TABLE_STEP = ANGLE_TURN // 1024
 # DEG2ANGLE(120.0f), which the cast to angle_t truncates (gamemath/angle.h).
 FOV_MIN = ANGLE_TURN * 20 // 360
 FOV_MAX = ANGLE_TURN * 120 // 360
-# libmic3d's screen (mic3d.h SCREEN_WIDTH, SCREEN_HEIGHT): 352x224, the origin at its centre.
+# The screen of a scene that names no mode: 352x224, the origin at its centre.
 SCREEN_WIDTH = 352
 SCREEN_HEIGHT = 224
+# The VDP2's TVMD (ST-058-R2, pp. 16-17): HRESO's dots, 4 and up the exclusive monitor's, 480 lines; VRESO's
+# lines, 256 for a PAL TV; LSMD's interlace, where double density has twice the lines.
+HRESO_DOTS = (320, 352, 640, 704, 320, 352, 640, 704)
+HRESO_EXCLUSIVE = 4
+EXCLUSIVE_LINES = 480
+VRESO_LINES = (224, 240, 256)
+VRESO_256 = 2
+LSMD_NONE, LSMD_SINGLE, LSMD_DOUBLE = 0, 2, 3
+# The VDP1's frame buffer by the mode (ST-013-R3, Table 4.2, p. 37): 16 bits a dot at 320 and 352, 8 at 640 and 704.
+# On the exclusive monitor, its HDTV mode: 320x240 (31KC) or 352x240 (HDTV) in 16 bits, where each colour takes 2x2
+# of the screen's dots, giving pixel dimensions matching 320 x 240 (31KC) and 352 x 240 (HDTV) under standard mode
+# (Table 1.2's notes, p. 14): 640x480 and 704x480, so at 320x480 and 352x480 a frame buffer's dot is one wide.
+EXCLUSIVE_ROWS = 240
+EXCLUSIVE_WIDE = (640, 704)
+# The V-blank erase (ST-013-R3, pp. 48-49): the dots it has time for are (the raster's - 200) x (the field's rasters
+# - the rasters displayed), from Table 4.4; the dots an area takes, (X3 - X1 + 1) x (Y3 - Y1 + 1) x 8, X1 and X3
+# being EWLR's and EWRR's values, 8 dots each in 16 bits and 16 in 8 bits (p. 47), so 640 and 704 take what 320
+# and 352 do. Table 4.5 lists the first for each mode (checked below).
+ERASE_RASTER_DOTS = {320: 1708, 352: 1820}
+ERASE_RASTER_OVERHEAD = 200
+ERASE_FIELD_RASTERS = {False: 263, True: 313}
+ERASE_AREA_UNIT = 8
+TABLE_4_5 = {(False, 320, 224): 58812, (False, 320, 240): 34684, (False, 352, 224): 63180, (False, 352, 240): 37260,
+	(True, 320, 224): 134212, (True, 320, 240): 110084, (True, 320, 256): 85956, (True, 352, 224): 144180,
+	(True, 352, 240): 118260, (True, 352, 256): 92340}
+#? Table 4.5 is "in Non-Interlace Display". Two interlaced fields share a raster, so a field has half a raster less
+#? than Table 4.4's, which neither manual says: a whole one less is taken, which leaves rows to the polygon that the
+#? erase may reach and never the other way around.
+ERASE_INTERLACED_RASTERS = -1
 # The command tables libmic3d's preamble puts first (render.c ORDER_*): system clip, local coordinates,
 # the clear polygon that calls the sorted list, the end. The sorted tables start at FIRST_TABLE.
 TABLE_SYSTEM_CLIP = 0
@@ -104,15 +135,60 @@ CLIP_SLACK = 0.01
 DIVIDE_LIMIT = 32768
 # fix16: 16 fraction bits.
 FIX16_ONE = 65536
-# The orthographic camera's size (render.c render_orthographic_set, #145): FIX16(SCREEN_WIDTH * SCREEN_RATIO)
-# over the scale, SCREEN_RATIO the float SCREEN_WIDTH / (float)SCREEN_HEIGHT, the product taken in float
-# and FIX16 rounding it to the nearest 1/65536.
-ORTHO_DIVIDEND = round(struct.unpack("f", struct.pack("f", SCREEN_WIDTH * struct.unpack("f", struct.pack("f",
-	SCREEN_WIDTH / SCREEN_HEIGHT))[0]))[0] * FIX16_ONE)
 
 
 class Undecidable(Exception):
 	"""A decision of libmic3d's pipeline that the fix16 and the float projection could take differently."""
+
+
+def _float32(value):
+	return struct.unpack("f", struct.pack("f", value))[0]
+
+
+def ortho_dividend(width, height):
+	"""What render_orthographic_set (#145) divides by its scale, as a raw fix16: the width times the width over the
+	height, taken in float and rounded by FIX16 to the nearest 1/65536, in the dots of 320 and 352 (#111)."""
+	return round(_float32(width * _float32(width / height)) * FIX16_ONE)
+
+
+def display_mode(pal, hreso, vreso, lsmd):
+	"""A display mode the VDP2 allows (ST-058-R2, pp. 16-17) and what the VDP1 draws in it, from the manuals'
+	figures alone (the tables above), by TVMD's fields: {"pal", "display": the frame's (width, height), "width",
+	"height": the VDP1's screen, double density's two fields together, "unit": that screen's (width, height) in dots
+	of the shape they have at 320 and 352 with no interlace, "dots": how many of its dots one of those is across and
+	down, (2, 1) at 640, "byte": an 8-bit frame buffer, "hdtv": the VDP1's HDTV mode, "doubled": the frame's dots each
+	of the VDP1's covers across and down, "erased": the rows of its screen from the top that its erase reaches for
+	certain, its height when it's all of them, "interlace": in words}. None for a combination the manuals don't allow."""
+	if hreso >= HRESO_EXCLUSIVE:
+		# No interlace, and VRESO is ignored (p. 17), so one value of it stands for all.
+		if pal or vreso or lsmd != LSMD_NONE:
+			return None
+		display = (HRESO_DOTS[hreso], EXCLUSIVE_LINES)
+		width = HRESO_DOTS[hreso % 2]
+		# In HDTV mode the frame buffer cannot be erased or written while it is being displayed (p. 48), and
+		# the V-blank erase is the program's to turn on: nothing is erased for certain.
+		return {"pal": False, "display": display, "width": width, "height": EXCLUSIVE_ROWS,
+			"unit": (width, EXCLUSIVE_ROWS), "dots": (1, 1), "byte": False, "hdtv": True, "interlace": "",
+			"doubled": (display[0] * 2 // EXCLUSIVE_WIDE[hreso % 2], EXCLUSIVE_LINES // EXCLUSIVE_ROWS), "erased": 0}
+	if (vreso == VRESO_256 and not pal) or lsmd not in (LSMD_NONE, LSMD_SINGLE, LSMD_DOUBLE):
+		return None
+	width, lines = HRESO_DOTS[hreso], VRESO_LINES[vreso]
+	unit_width = HRESO_DOTS[hreso % 2]
+	dots = (width // unit_width, 2 if lsmd == LSMD_DOUBLE else 1)
+	rasters = ERASE_FIELD_RASTERS[bool(pal)] + (ERASE_INTERLACED_RASTERS if lsmd != LSMD_NONE else 0)
+	budget = (ERASE_RASTER_DOTS[unit_width] - ERASE_RASTER_OVERHEAD) * (rasters - lines)
+	if lsmd == LSMD_NONE:
+		assert budget == TABLE_4_5[(bool(pal), unit_width, lines)]
+	# X1 is 0 and X3 the width's, so a row takes one unit more than the width.
+	rows = min(budget // ((unit_width // ERASE_AREA_UNIT + 1) * ERASE_AREA_UNIT), lines)
+	return {"pal": bool(pal), "display": (width, lines * dots[1]), "width": width, "height": lines * dots[1],
+		"unit": (unit_width, lines), "dots": dots, "byte": width != unit_width, "hdtv": False, "doubled": (1, 1),
+		"erased": rows * dots[1], "interlace": {LSMD_NONE: "", LSMD_SINGLE: " single-density interlace",
+			LSMD_DOUBLE: " double-density interlace"}[lsmd]}
+
+
+# 352x224 with no interlace on an NTSC TV: a scene's mode when it names none.
+DEFAULT_MODE = display_mode(0, 1, 0, LSMD_NONE)
 
 
 def angle_radians(angle):
@@ -229,10 +305,11 @@ def _decide(name, what, outcomes):
 	return outcomes.pop()
 
 
-def _clip_flags(name, corner, x, y):
+def _clip_flags(name, corner, x, y, mode=DEFAULT_MODE):
 	"""libmic3d's clip flags of one screen point (render.c _clip_flags_lrtb_calculate), as (left, right,
-	top, bottom): x < -W/2, x > W/2, y < -H/2, y > H/2, on the whole pixel libmic3d floors to."""
-	half_w, half_h = SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2
+	top, bottom): x < -W/2, x > W/2, y < -H/2, y > H/2, on the whole pixel libmic3d floors to, W and H the mode's
+	(#111)."""
+	half_w, half_h = mode["width"] // 2, mode["height"] // 2
 	return _decide(name, "corner %s's clip flags (%.2f, %.2f)" % (corner, x, y),
 		((xi < -half_w, xi > half_w, yi < -half_h, yi > half_h)
 			for xi in _floor_range(x, VERTEX_SLACK) for yi in _floor_range(y, VERTEX_SLACK)))
@@ -283,40 +360,41 @@ def _front_buckets(zn):
 	return [b for b in _depth_buckets(zn) if b >= 0]
 
 
-def ortho_size(scale):
-	"""render_orthographic_set (render.c): the orthographic camera's screen units a world unit, ORTHO_DIVIDEND
-	over the scale with the CPU's divider, (dividend << 16) / divisor truncated toward zero. scale: the fix16
-	the program hands it, as its raw 32-bit value. Returns the size as a float, exactly the fix16 libmic3d
-	holds."""
-	q = abs(ORTHO_DIVIDEND * FIX16_ONE) // abs(scale)
+def ortho_size(scale, mode=DEFAULT_MODE):
+	"""render_orthographic_set (render.c): the orthographic camera's dots a world unit, ortho_dividend's over the
+	scale with the CPU's divider, (dividend << 16) / divisor truncated toward zero, the dots those of the mode's
+	finer way (#111): where one way has half the dots, its size is half this. scale: the fix16 the program hands it,
+	as its raw 32-bit value. Returns the size as a float, exactly the fix16 libmic3d holds."""
+	q = abs(ortho_dividend(*mode["unit"]) * max(mode["dots"]) * FIX16_ONE) // abs(scale)
 	return (q if (scale > 0) else -q) / FIX16_ONE
 
 
-def ortho_planes(near, limit):
+def ortho_planes(near, limit_x, limit_y):
 	"""The five clip planes of libmic3d's near clip with the orthographic camera (#145, render.c
-	_clip_distance), as view_planes's: the near plane w - near, then limit - x, limit + x, limit - y,
-	limit + y. The projection does not divide by depth, so a guard plane is a plane parallel to the eye's
-	axis, |x| <= G / s, which keeps s x and s y within +-G when limit = G / s."""
+	_clip_distance), as view_planes's: the near plane w - near, then limit_x - x, limit_x + x, limit_y - y,
+	limit_y + y. The projection does not divide by depth, so a guard plane is a plane parallel to the eye's
+	axis, |x| <= G / s, which keeps s x and s y within +-G when limit = G / s, s each way's own (#111)."""
 	return [
 		lambda p: -p[2] - near,
-		lambda p: limit - p[0],
-		lambda p: limit + p[0],
-		lambda p: limit - p[1],
-		lambda p: limit + p[1],
+		lambda p: limit_x - p[0],
+		lambda p: limit_x + p[0],
+		lambda p: limit_y - p[1],
+		lambda p: limit_y + p[1],
 	]
 
 
-def view_planes(near, k):
+def view_planes(near, kx, ky):
 	"""The five clip planes of libmic3d's near clip (#112, render.c _clip_distance), in view space, where
 	z is negative in front and w = -z is the distance in front of the eye: functions of a point (x, y, z)
 	giving its signed distance, >= 0 inside, in the order render.c cuts by them: the near plane w - near,
-	then k w - x, k w + x, k w - y, k w + y, which keep d x / w and d y / w within +-G when k = G / d."""
+	then kx w - x, kx w + x, ky w - y, ky w + y, which keep dx x / w and dy y / w within +-G when k = G / d, the
+	distance each way's own in its dots (#111)."""
 	return [
 		lambda p: -p[2] - near,
-		lambda p: -k * p[2] - p[0],
-		lambda p: -k * p[2] + p[0],
-		lambda p: -k * p[2] - p[1],
-		lambda p: -k * p[2] + p[1],
+		lambda p: -kx * p[2] - p[0],
+		lambda p: -kx * p[2] + p[0],
+		lambda p: -ky * p[2] - p[1],
+		lambda p: -ky * p[2] + p[1],
 	]
 
 
@@ -419,6 +497,9 @@ def project(scene):
 	"gouraud_tables" is indexed by the shading slot, so a dict of the slots the scene uses will do; optional
 	(#145) "ortho_scale": the fix16 (raw) the program hands render_orthographic_set, given when it draws
 	with the orthographic camera, whose screen point is (s x, -s y) with s = ortho_size(scale), no divide;
+	optional (#111) "mode": display_mode's, 352x224 without it. The view distance, and so the near and far planes,
+	is taken in dots of 320's and 352's shape, the same in every mode with as many of them, and each way's dots are
+	then the mode's, so a finer mode shows the same picture with more dots;
 	optional (#147) "subdivide": the distance, in world units, the program hands render_subdivide_set, and
 	"pieces": {texture slot: {"columns", "rows", "offset": the first piece's VDP1 VRAM offset, "width",
 	"height": a piece's, "bytes": from one piece to the next, down each column and then the next column's}}: a
@@ -441,8 +522,10 @@ def project(scene):
 	or the quad's number in a face the near plane cut (#112), which is named "<face> piece <n>"; and "part":
 	None for a face drawn with its whole character, or (u0, v0, u1, v1), the part of the face, 0 to 1 from A to B
 	and from A to D, whose own piece of the character it takes (#147), named "<face> part <row> <column>"."""
-	distance = view_distance(scene["fov"])
+	mode = scene.get("mode", DEFAULT_MODE)
+	distance = view_distance(scene["fov"], mode["unit"][0])
 	near, far = near_far(distance, scene["near_level"], scene["far_level"])
+	dots_x, dots_y = mode["dots"]
 	scale = scene["sort_count"] - 1
 	cam_r, cam_t = look_at(*scene["camera"])
 	lighting = scene.get("lighting")
@@ -457,20 +540,22 @@ def project(scene):
 	light_vram = lighting["vram"] if lit else scene.get("light_vram")
 	ortho = scene.get("ortho_scale")
 	if ortho is None:
-		planes = view_planes(near, CLIP_GUARD / distance)
+		planes = view_planes(near, CLIP_GUARD / (distance * dots_x), CLIP_GUARD / (distance * dots_y))
 
 		def to_screen(v):
-			# _perspective_transform: x = (d / z) * x, y = -(d / z) * y; z negative in front.
-			return (distance / v[2] * v[0], -distance / v[2] * v[1])
+			# __points_xform: x = (d / z) * x, y = -(d / z) * y, each in its own dots; z negative in front.
+			return (distance * dots_x / v[2] * v[0], -distance * dots_y / v[2] * v[1])
 	else:
-		size = ortho_size(ortho)
+		size = ortho_size(ortho, mode)
+		size_x, size_y = size * dots_x / max(mode["dots"]), size * dots_y / max(mode["dots"])
 		# render.c ORTHO_SIZE_UNGUARDED: at a size this small G / s is past what fix16 holds, so no point
 		# reaches a guard plane, and libmic3d cuts by the near plane alone.
-		planes = ortho_planes(near, CLIP_GUARD / size) if size * FIX16_ONE > 2 * CLIP_GUARD else 			view_planes(near, 0.0)[:1]
+		planes = (ortho_planes(near, CLIP_GUARD / size_x, CLIP_GUARD / size_y)
+			if size * FIX16_ONE > 2 * CLIP_GUARD else view_planes(near, 0.0, 0.0)[:1])
 
 		def to_screen(v):
-			# __points_xform's orthographic camera: x = s x, y = -s y.
-			return (size * v[0], -size * v[1])
+			# __points_xform's orthographic camera: x = s x, y = -s y, each in its own dots.
+			return (size_x * v[0], -size_y * v[1])
 
 	def allocate(name, poly, pts, zb, entries, piece, part=None):
 		"""render_mesh_xform from the far cull on, for a whole face or a quad of a cut one (render.c
@@ -480,7 +565,7 @@ def project(scene):
 		if _decide(name, "far level", (max(c) > scale for c in itertools.product(*zb))):
 			culled["far"].append(name)
 			return
-		sides = [_clip_flags(name, "ABCD"[k], *pts[k]) for k in range(4)]
+		sides = [_clip_flags(name, "ABCD"[k], *pts[k], mode) for k in range(4)]
 		# and_flags: a side every corner is past culls the face; or_flags: any corner past any side.
 		and_flags = [all(s[j] for s in sides) for j in range(4)]
 		or_flags = [any(s[j] for s in sides) for j in range(4)]
@@ -651,7 +736,7 @@ def project(scene):
 			# libmic3d divides the view distance by z with the CPU's divider, whose fix16 quotient must
 			# fit 32 bits: from |z| <= d / 32768 on it overflows, and libmic3d stops on an assert. The
 			# orthographic camera does not divide.
-			if ortho is None and abs(v[2]) * DIVIDE_LIMIT <= distance:
+			if ortho is None and abs(v[2]) * DIVIDE_LIMIT <= distance * max(mode["dots"]):
 				raise Undecidable("%s: a point %.5f from the eye's plane overflows libmic3d's divide"
 					% (mesh["name"], v[2]))
 			views.append(v)
@@ -679,7 +764,7 @@ def project(scene):
 				continue
 			if subdivided(name, poly, face_views):
 				# The whole face's off screen cull is every piece's too; the far cull is each one's own.
-				sides = [_clip_flags(name, "ABCD"[k], *pts[k]) for k in range(CORNERS)]
+				sides = [_clip_flags(name, "ABCD"[k], *pts[k], mode) for k in range(CORNERS)]
 				if any(all(side[j] for side in sides) for j in range(len(sides[0]))):
 					culled["off screen"].append(name)
 				else:
@@ -703,7 +788,7 @@ def project(scene):
 			culled["far"].append(name)
 			return
 		pts = cmdt["vertices"]
-		sides = [_clip_flags(name, "ABCD"[k], *pts[k]) for k in range(4)]
+		sides = [_clip_flags(name, "ABCD"[k], *pts[k], mode) for k in range(4)]
 		if any(all(s[j] for s in sides) for j in range(4)):
 			culled["off screen"].append(name)
 			return
@@ -742,7 +827,7 @@ def project(scene):
 		# render_end: the last table returns from the clear polygon's call.
 		faces[-1]["ctrl"] = (faces[-1]["ctrl"] & ~CTRL_JP_MASK) | CTRL_JP_RETURN
 	return {"faces": faces, "culled": culled, "subr_link": faces[0]["table"] if faces else None,
-		"near": near, "far": far, "distance": distance, "lit": lit}
+		"near": near, "far": far, "distance": distance, "lit": lit, "mode": mode}
 
 
 def _sort_order(faces):
