@@ -230,7 +230,7 @@ stream_fill_finish(stream_t *s)
 /* Give the slot its registers and KYONB, its control word last, without keying it on: the next KYONEX, on any slot,
  * starts it from what they hold then (ST-077-R2 p. 35; p. 25, Figure 4.2, for the words). control holds LPCTL and
  * PCM8B; SA's high bits and KYONB are added here. */
-static inline void
+static inline __attribute__((always_inline)) void
 slot_prepare(uint16_t slot, uint32_t sa, uint16_t control, uint16_t lsa, uint16_t lea, uint16_t eg_attack,
 	uint16_t eg_release, uint16_t tl, uint16_t pitch, uint16_t dipan)
 {
@@ -258,7 +258,7 @@ slot_prepare(uint16_t slot, uint32_t sa, uint16_t control, uint16_t lsa, uint16_
 }
 
 /* Key the slot on with its registers as given (slot_prepare). PLAY's, STREAM's and the song's (#107). */
-static void
+static __attribute__((noinline)) void
 slot_key_on(uint16_t slot, uint32_t sa, uint16_t control, uint16_t lsa, uint16_t lea, uint16_t eg_attack,
 	uint16_t eg_release, uint16_t tl, uint16_t pitch, uint16_t dipan)
 {
@@ -361,7 +361,7 @@ feed_clear_finish(feed_t *f)
 /* When the slot has moved on, the block it left is cleared, a step at each pass of the driver's loop; a clearing still
  * under way then is finished at once, as a refill is (stream_service). A lap is the ring's blocks exactly (#185), so
  * CA goes from 0 to blocks - 1 and back. */
-static void
+static __attribute__((noinline)) void
 feed_service(uint16_t slot)
 {
 	feed_t *f = &feeds[slot];
@@ -386,7 +386,7 @@ feed_service(uint16_t slot)
 
 /* Take the slot for its part of a feed: what it played stops, and the part's whole ring is cleared, a step at each
  * pass. TURN is written last, when the counters are already this play's. */
-static bool
+static __attribute__((noinline)) bool
 feed_open(uint16_t slot, const volatile uint16_t *entry)
 {
 	const uint32_t part = ((uint32_t)entry[SCSP_SOUND_E_SA_HI / 2] << SA_HI_SHIFT)
@@ -424,7 +424,7 @@ feed_open(uint16_t slot, const volatile uint16_t *entry)
 
 /* Key on the slots of a feed: one KYONEX starts every slot with its KYONB set (ST-077-R2 p. 35), so a stereo feed's
  * two sides start at the same sample and stay together. Refused when a slot has no part of a feed, or plays it. */
-static bool
+static __attribute__((noinline)) bool
 feed_start(uint16_t first, const volatile uint16_t *entry)
 {
 	const uint16_t slots = entry[SCSP_SOUND_E_FEED_SLOTS / 2];
