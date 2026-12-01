@@ -1,0 +1,246 @@
+/**
+ *    Name:         perf_meter.h
+ *    Description:  The on-screen performance meter (#29): where each frame's time goes on both SH-2, what the VDP1
+ *                  takes to draw, and the memory used and free in each zone, shown and hidden with a button.
+ *    Version:      0.1.0
+ *    Created:      30-11-2026
+ *    Modified:     30-11-2026
+ *    Author:       Sebastian Toyos
+ *
+ *    A program links it with LIBRARIES meter, starts it with one call and updates it once a frame:
+ *
+ *        static const perf_meter_config_t config = { .buttons = INPUT_L | INPUT_R | INPUT_Z };
+ *        perf_meter_init(&config);               // before its planes, with dbgio's text (below)
+ *        for (;;) {
+ *            input_update();
+ *            ...                                 // the frame
+ *            vdp1_sync_wait();
+ *            vdp2_sync_wait();
+ *            perf_meter_update();
+ *        }
+ *
+ *    What the master's time is split into. The master is always in one of these four, and each tick of its FRT
+ *    (cpu/perf.h) goes to the one it is in, so the four add up to the frame, from one perf_meter_update to the next:
+ *    - wait: inside vdp1_sync_wait, vdp2_sync_wait, vdp1_sync_put_wait, the vdp1_sync_*_put calls (which wait for
+ *      the list before, when it isn't done), vdp1_sync_render's wait for the list to reach VDP1 VRAM, and
+ *      vdp1_sync_interval_set. The library has its own copy of Janus's vdp_sync.c with these timed
+ *      (janus_vdp_sync.c), so liblayer2d's, libgame2d's and libmic3d's calls count too. A program that waits in
+ *      another way says so with perf_meter_wait_begin and _end. Any other wait is work, cpu_jobs_wait's among them,
+ *      as the master runs jobs in it.
+ *    - sync: Janus's VBLANK-IN and VBLANK-OUT handlers: the copies at VBLANK-IN, the program's own callbacks, and
+ *      the wait for line 0 that follows a change of frame buffers. That wait is short where VCNT reads 0 on the
+ *      display's first line. On an emulator where VCNT counts from VBLANK-IN (#357) it takes the whole display, and
+ *      it is here and not in the work.
+ *    - meter: this library's own time: perf_meter_update, the copy of the text to VRAM and the sprite draw end
+ *      interrupt. What the library adds to each call it times and each handler isn't here (the costs, below).
+ *    - work: all the rest. The BIOS's entry and exit of an interrupt, the program's other interrupt handlers, and
+ *      a DMA that takes the bus are in whatever they interrupted or slowed down, usually the work.
+ *    None of them is known ('?') if the FRT's divisor changed in the frame, if its overflow interrupt was off (a
+ *    cpu_frt_init of the program's turns it off), or if the program set VBLANK-IN's or VBLANK-OUT's handler itself
+ *    and not its callback (vdp_sync_vblank_in_set).
+ *
+ *    The slave's time is what ran on it between two updates, on its own FRT:
+ *    - with the job system (cpu/job.h), the jobs that ended. The library turns its time counters on
+ *      (cpu_jobs_perf_set) at the first update that finds it started, and again after a cpu_jobs_init. That calls
+ *      cpu_perf_init, so the program must have no cpu_perf counter running across those updates;
+ *    - without it, or beside it, what the program puts between perf_meter_slave_begin and _end, in what the slave
+ *      runs. In a frame with those calls they are the figure, and the jobs aren't added. What is still running at
+ *      the update goes in the frame it ends in, and this one's is at least the one shown ('>').
+ *    With neither, it isn't known ('?', never 0).
+ *
+ *    The VDP1's time goes from the start of the drawing to its end:
+ *    - with vdp1_sync_interval_set(1 and up) or a negative interval, the drawing starts when vdp1_sync_render writes
+ *      01B to PTMR ("drawing begins when the register is written", ST-013-R3 4.3, p. 44). With 0, Janus's default,
+ *      PTMR is 10B and it starts at each change of frame buffers, every field. The library takes VBLANK-OUT's
+ *      interrupt as that change, when MODR's PTM1 says that PTMR is 10B.
+ *      //? The manual doesn't give the change's dot. FBCR can't be written from the first H-blank IN after V-blank
+ *      //? OUT to the next one (4.2, p. 38), so it seems to be there, and the start would be up to two lines early.
+ *    - it ends at the sprite draw end interrupt, which the VDP1 raises when it fetches the draw end command (the SCU
+ *      manual's Table 2.1, vector 4DH). EDSR's CEF becomes 1 then too, but it only says that it happened: to know
+ *      when, the program would have to read it all the time, over the bus the VDP1 and the DMAs use. The library
+ *      reads it once a field, when VBLANK-IN comes: the interrupt's level is 2 and VBLANK-IN's is 15, so an end in
+ *      the same instant would count VBLANK-IN's handler as drawing.
+ *    - an end that came inside Janus's handlers is seen when they return: the time is at most the one shown ('<').
+ *      The program's own masked code delays it too, and nothing marks that.
+ *    - a drawing cut by the change of frame buffers has no end (BEF stays 0, 4.6, p. 53). Its time is at least
+ *      what it had at the last VBLANK-IN, where it wasn't over ('>'). So is one still drawing at the update.
+ *    - a drawing that takes several fields is one time. With no drawing since the last update there is none ('-').
+ *    With several ends between two updates, it is the last one. The library takes the sprite draw end's handler and
+ *    calls the one the program had set before perf_meter_init. If the program sets its own later, the VDP1's time
+ *    isn't known ('?').
+ *
+ *    The memory, in bytes. `used` is the zone's size less what is free, so it counts what isn't from an allocator:
+ *    - high work RAM: malloc's heap (with Janus's TLSF). `used` has the program, Janus's own pool and the stacks;
+ *    - low work RAM: its heap (mm/lwram.h), once the program has used it;
+ *    - VDP1 VRAM: what sprite_vram (liblayer2d) has free, and the region outside vdp1_vram_partitions_set's four.
+ *      The command tables' region is used;
+ *    - sound RAM: what the sound driver has free (scsp_sound_free_get), once it is loaded.
+ *      //? It gives 0 both when it isn't loaded and when nothing is free, so a full sound RAM shows '?';
+ *    - VDP2 VRAM, colour RAM and the RAM cartridge have nothing that says what is used: only the size is known, and
+ *      the rest is '?' (#388). The cartridge is only there after dram_cart_init found one.
+ *
+ *    The text. By default it is dbgio's on the VDP2 (dbgio/dbgio.h): NBG3 at priority 7, its reads in VRAM-B1, and
+ *    B1's last DBGIO_VDP2_DEFAULT_SIZE bytes, which the program leaves free. perf_meter_init takes them, with the
+ *    text hidden, so that the planes set later are planned beside them (#345); dbgio's own asserts say what can't
+ *    be done. dbgio must not be the program's then. Showing it turns NBG3 on and puts dbgio's 16 colours in colour
+ *    RAM's bytes FE0H to FFFH (#355). Hiding it turns NBG3 off and gives the program its 16 colours back, except
+ *    those it wrote meanwhile. Both happen in one VBLANK-IN, with a vdp2_sync the library calls, so the registers
+ *    the program had changed by then go out with it. Nothing else of the program's is written.
+ *    With PERF_METER_OUTPUT_PROGRAM the library writes nothing: the program draws perf_meter_row_get's rows its own
+ *    way, while perf_meter_shown says so. That is for a program with a plane on NBG3 or its own dbgio.
+ *
+ *    The figures shown are one whole frame's, taken every PERF_METER_PERIOD updates. Their text is made a row an
+ *    update, so no frame pays for all of it.
+ *
+ *    The costs beside each call are in cycles of the CPU that makes it, on the native emulator, as
+ *    sdk/tests/perf_meter.py measures them in its own program. They are near and not exact: they change with where
+ *    the linker puts the code. `self` counts perf_meter_update, the copy and the draw end's handler. Besides them, the
+ *    meter takes, even hidden:
+ *    - 260 in each call it times (the waits, the puts and vdp1_sync_render);
+ *    - 150 before each of Janus's two handlers. What it takes after them isn't measured. It is as much again by its
+ *      code.
+ *    //? On the console nothing is measured.
+ *
+ *    Every call is the master's, outside interrupt handlers, but for perf_meter_slave_begin and _end.
+ */
+
+#ifndef _METER_PERF_METER_H_
+#define _METER_PERF_METER_H_
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include <sys/cdefs.h>
+
+#include <input.h>
+
+__BEGIN_DECLS
+
+// How a time is known, with the character its row shows.
+typedef enum perf_meter_mark {
+	PERF_METER_UNKNOWN,	// '?': not measured
+	PERF_METER_NONE,	// '-': there was nothing to measure
+	PERF_METER_EXACT,
+	PERF_METER_AT_MOST,	// '<'
+	PERF_METER_AT_LEAST	// '>'
+} perf_meter_mark_t;
+
+// A time, in ticks of the FRT that counted it. Read ticks only when mark says there is one.
+typedef struct perf_meter_time {
+	uint32_t ticks;
+	// TCR's CKS1-0 of that FRT: a tick is 8 cycles at 0, 32 at 1 and 128 at 2 (SH7604 hardware manual, p. 302).
+	uint8_t clock_div;
+	uint8_t mark;
+} perf_meter_time_t;
+
+// A frame's times, from one perf_meter_update to the next. total is work + sync + wait + meter.
+typedef struct perf_meter_frame {
+	perf_meter_time_t total;
+	perf_meter_time_t work;
+	perf_meter_time_t sync;
+	perf_meter_time_t wait;
+	perf_meter_time_t meter;
+	perf_meter_time_t slave;
+	perf_meter_time_t vdp1;
+	// The VBLANK-INs in it.
+	uint32_t fields;
+} perf_meter_frame_t;
+
+typedef enum perf_meter_zone {
+	PERF_METER_ZONE_HWRAM,
+	PERF_METER_ZONE_LWRAM,
+	PERF_METER_ZONE_VDP1_VRAM,
+	PERF_METER_ZONE_VDP2_VRAM,
+	PERF_METER_ZONE_CRAM,
+	PERF_METER_ZONE_SOUND_RAM,
+	PERF_METER_ZONE_CART,
+	PERF_METER_ZONE_COUNT
+} perf_meter_zone_t;
+
+// A zone's memory, in bytes. present is false only for a cartridge that isn't there; used and free are 0 when known
+// is false.
+typedef struct perf_meter_memory {
+	uint32_t size;
+	uint32_t used;
+	uint32_t free;
+	bool present;
+	bool known;
+} perf_meter_memory_t;
+
+// Where the text goes.
+typedef enum perf_meter_output {
+	PERF_METER_OUTPUT_DBGIO,
+	PERF_METER_OUTPUT_PROGRAM
+} perf_meter_output_t;
+
+typedef struct perf_meter_config {
+	// The buttons that show and hide it, held together on one device of the input layer (input.h): it changes
+	// when the last of them is pressed. 0 for none. The program calls input_update once a frame, and the library
+	// never does.
+	input_buttons_t buttons;
+	// Whether it starts shown.
+	bool shown;
+	perf_meter_output_t output;
+	// The text's first row with dbgio, from 0. Its rows are PERF_METER_ROWS, and they must fit.
+	uint8_t row;
+} perf_meter_config_t;
+
+// The text: the frame, the master in two rows, the slave, the VDP1, the memory's heading and a row a zone (empty with
+// no cartridge). Every row is PERF_METER_COLUMNS characters, so it covers what it showed before.
+#define PERF_METER_ROW_FRAME	0
+#define PERF_METER_ROW_WORK	1
+#define PERF_METER_ROW_WAIT	2
+#define PERF_METER_ROW_SLAVE	3
+#define PERF_METER_ROW_VDP1	4
+#define PERF_METER_ROW_HEADING	5
+#define PERF_METER_ROW_ZONES	6
+#define PERF_METER_ROWS		(PERF_METER_ROW_ZONES + PERF_METER_ZONE_COUNT)
+#define PERF_METER_COLUMNS	34
+
+// Updates between two sets of figures: a third of a second at 60 frames a second. One makes the rows, so it can't be
+// fewer than PERF_METER_ROWS + 1.
+#define PERF_METER_PERIOD	20
+
+// Starts measuring. config is copied; NULL is all 0: hidden, with no button, on dbgio. It turns the sprite draw end
+// interrupt on, and it calls cpu_perf_init if the master's counter isn't running. Once in a program: about 490,000
+// cycles with dbgio, a little over a field, most of them its font and its page.
+void perf_meter_init(const perf_meter_config_t *config);
+
+// Ends a frame and starts the next one, and reads the button. Once a frame, after the waits. Hidden, 900 to 1,200
+// cycles. Shown, 1,200 to 16,000 and 9,100 on average: the most is the row of a heap, or a row and the copy of the
+// text at VBLANK-IN, which takes 4,700 once every PERF_METER_PERIOD.
+void perf_meter_update(void);
+
+// What the program does between the two counts as wait. 230 cycles the two.
+void perf_meter_wait_begin(void);
+void perf_meter_wait_end(void);
+
+// What the slave does between the two is its time. Called by the slave, not nested; on the master they do nothing,
+// so a job either CPU may run can have them. They need no purge of the slave's cache, as they use the cache-through
+// partition. 940 cycles the two, measured while the master reads work RAM all the time; about 70 of them are in the
+// time they give.
+void perf_meter_slave_begin(void);
+void perf_meter_slave_end(void);
+
+// Shows or hides the text, from the next VBLANK-IN. 100 cycles.
+void perf_meter_shown_set(bool shown);
+// Whether it is shown. It reads one variable.
+bool perf_meter_shown(void);
+
+// The last frame's figures, shown or not. 75 cycles.
+void perf_meter_frame_get(perf_meter_frame_t *frame);
+
+// A time in microseconds, rounded, at the clock in force (cpu_perf_clock_get); 0 when there is none. 390 cycles.
+uint32_t perf_meter_us_get(const perf_meter_time_t *time);
+
+// A zone's memory now. 250 cycles for VDP1 VRAM, and 1,260 for either work RAM with the test's few blocks: each of
+// the two walks the blocks of every heap (mm_stats_walk), so the cost grows with them. perf_meter_update makes both
+// walks once every PERF_METER_PERIOD updates, and only while shown.
+void perf_meter_memory_get(perf_meter_zone_t zone, perf_meter_memory_t *memory);
+
+// A row of the text, for PERF_METER_OUTPUT_PROGRAM: PERF_METER_COLUMNS characters and the end. It gives its address.
+const char *perf_meter_row_get(uint32_t row);
+
+__END_DECLS
+
+#endif /* !_METER_PERF_METER_H_ */

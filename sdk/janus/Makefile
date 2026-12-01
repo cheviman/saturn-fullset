@@ -8,6 +8,7 @@ PROJECTS:= \
 	liblayer2d \
 	libcodec \
 	libgame2d \
+	libmeter \
 	libsgl
 
 include env.mk

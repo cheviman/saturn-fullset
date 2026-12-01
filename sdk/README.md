@@ -740,7 +740,7 @@ saturn_add_disc(mygame
 ```
 
 Janus's optional libraries (libtga, libbcl, libmic3d, libfiber, libmenu: libyaul's own; liblayer2d, the 2D
-layer, and libcodec, the sound decoder, ours; each built from its own `build-files.mk`) go in by name,
+layer, libcodec, the sound decoder, and libmeter, the performance meter, ours; each built from its own `build-files.mk`) go in by name,
 `LIBRARIES tga` in `saturn_add_disc`, and `janus add <library>` writes them there:
 
 ```
@@ -1372,6 +1372,81 @@ python3 sdk/tests/jobs.py build/sdk --control out
 `--keep <folder>` leaves `jobs.cue` in `<folder>/build` for a console. Its first page must say `results equal: 24 of
 24` for the three ways, `probes right: slave 8, DSP 8 of 8`, the first hash 5EC6D1CA and the fold hash 38C9E27C; the
 two speedups there are what #49 asks for.
+
+### The performance meter
+
+libmeter shows where each frame's time goes and how much memory is used (#29), over a running program. A program
+takes it with `LIBRARIES meter`, starts it with `perf_meter_init` before its planes, and calls `perf_meter_update`
+once a frame, after its waits. The buttons in its config show and hide it, and it starts hidden:
+
+```c
+#include <perf_meter.h>
+
+static const perf_meter_config_t config = { .buttons = INPUT_L | INPUT_R | INPUT_Z };
+perf_meter_init(&config);
+```
+
+```
+FRAME        33431 us    2 fields
+MASTER work   3123 sync     14351
+       wait  15916 self        42
+SLAVE         1493
+VDP1         13508
+BYTES         used           free
+WRAM-H      190140         858436
+...
+```
+
+- **The master's four times add up to the frame.** `wait` is inside Janus's waits for the VDPs, `sync` is Janus's
+  V-blank handlers with the program's callbacks, `self` is the meter, and `work` is the rest. Janus waits for line 0
+  after each change of frame buffers, and that is in `sync`. On the native that wait lasts the whole display (#357),
+  so `sync` is large there and the work isn't.
+- **SLAVE** is its jobs (`cpu/job.h`), or what the program puts between `perf_meter_slave_begin` and
+  `perf_meter_slave_end`. With neither it is `?`.
+- **VDP1** goes from the drawing's start to the sprite draw end interrupt. `>` is a drawing cut by the change of
+  frame buffers, or still going (at least this long), `<` an end seen late (at most this long), and `-` a frame with
+  no drawing.
+- **The memory** is in bytes. `?` is what the SDK doesn't keep count of (#388).
+
+Its text is dbgio's: NBG3, its 16 KB at the end of VRAM-B1, and 16 colours. `perf_meter_init` takes the first two,
+with NBG3 off. Showing it turns NBG3 on and changes the 16 colours, and hiding it undoes both, so the program's
+planes, sprites, colours and registers are as they were. A program that uses any of them itself draws the text its
+own way (`PERF_METER_OUTPUT_PROGRAM`, `perf_meter_row_get`).
+[`perf_meter.h`](janus/libmeter/perf_meter.h) says exactly what each figure counts and what each call costs. A
+program without libmeter doesn't change by a byte.
+
+The test, [`tests/perf_meter`](tests/perf_meter), has 13 steps with a known load on each CPU and for the VDP1. Among
+them are a frame of three fields, one with nothing to draw, a drawing that is cut and one with the meter shown.
+`perf_meter.py` compares every figure with the emulator's own cycles, never the FRT: marks in `--events` for the
+master, the SCI's characters in `--sci-out` for the slave, and the start of the drawing and the end of the frame for
+the VDP1. It also checks the memory, the text on the screen and the costs, and compares dumps before the meter is
+shown, while it is, and after it is hidden, in colour RAM modes 1 and 0. Its tolerances come from the FRT's tick and
+the cost of reading it, and were set before the results were seen. The native reads FRC 256 ticks low now and then
+(#313). The program looks for such reads, and a figure off by exactly that passes only if it finds some. On the
+native a drawing's time doesn't depend on its list (#387), so for the VDP1 the test checks the interval the machine
+gives, and not how long a list takes.
+
+Each control has to fail for its own reason: `stale` keeps the first frame's figures, `wrong_counter` reads FRC
+without its wraps, `colours` doesn't give the colours back, and `shown` leaves the meter on:
+
+```
+python3 sdk/tests/perf_meter.py build/sdk
+python3 sdk/tests/perf_meter.py build/sdk --control stale
+python3 sdk/tests/perf_meter.py build/sdk --control wrong_counter
+python3 sdk/tests/perf_meter.py build/sdk --control colours
+python3 sdk/tests/perf_meter.py build/sdk --control shown
+```
+
+For a console, `perf_meter.py build/sdk --build-only --keep <folder>` leaves `perf_meter_times_console.cue` in
+`<folder>/build`. It repeats the steps with the meter shown, for 300 frames each, and START hides it and shows it.
+Under the meter it gives the step's name and its loops, before the list, after it and on the slave. Compare these:
+- **`work`** is at least the two loops' iterations x 8 cycles, plus a few tens of microseconds: an iteration is 0.298 us at
+  26.8741 MHz. `light` (10,000) is 2,977 us, `heavier` 5,954, `late_list` 11,907 and `long_frame` 24,410.
+- **SLAVE** is the slave's iterations in the same way (`light_marked` 1,488, `longer_job` 4,465).
+- **VDP1**: `many` has to take longer than `light`, and `end_only` the least. On the native they don't differ.
+  `nothing` shows `-`, and `cut` shows `>`.
+- **`sync`** has to be well under the native's 14,351 us, as VCNT reads 0 on the display's first line (#357).
+- **`FRC reads that go back`** has to be 0 (#313).
 
 ### The C library, and each SH-2's thread-local storage
 
