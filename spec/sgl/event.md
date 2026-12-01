@@ -1,9 +1,9 @@
 <!--
 	Name:         event.md
 	Description:  The behavior of SGL and SBL functions, module event (#22)
-	Version:      0.1.0
+	Version:      0.2.0
 	Created:      29-11-2026
-	Modified:     29-11-2026
+	Modified:     30-11-2026
 	Author:       Sebastian Toyos
 -->
 # Events and work memory
@@ -19,6 +19,8 @@ SaturnRingLib's code calls none of these functions, so their witness is the spec
 The control: scenario 2 built the same way and run with the case switched off by one data byte (the same binary but that byte) prints nothing of the case, and its dump equals scenario 2's in every memory (VDP1 VRAM, VDP2 VRAM and registers, color RAM, sound RAM, the SCSP and the backup RAM): scenario 2's calls (slInitEvent, three slSetEvent, two slExecuteEvent) write no chip.
 
 Measured: native emulator, Sega's SGL 3.02j linked, BIOS 1.01a (U); case m306_events (the probe's work area: MaxEvents 64, MaxWorks 256), one disc per scenario, each run to frame 2400.
+
+What #306 left open was measured on 30-11-2026 (#331): [`records/event_open.txt`](records/event_open.txt), the native emulator of commit 99fb11aa (SHA-256 68fe5cf8d5da0db5), where #306's s2 and s13 print the same text as before. One program runs its 22 parts, each one after the fill of #306, with every byte of `EventBuf` and `WorkBuf` and every entry of the two stacks read for changes. With 3C in place of A5 it prints the same text, 3C for A5, and the control, the same binary with the calls off, prints none of it. A second program looks for where an entry given back is written, for 12 values of each count, in the whole of high work RAM. A model written from this file's text alone gives all 70 lines of the record. It misses when the entry is given back after its works, when the event stack's index is the whole count, when `slReturnWork`'s index has no sign, when a take refuses a count below 0, when `slGetWork` leaves `next`, and when an empty run writes `EventNow`.
 
 ## What slInitSystem and the frames leave in the lists (#306)
 
@@ -44,13 +46,18 @@ Only `slExecuteEvent`, when the program calls it. With two events set (s17): whi
 
 At 0x060FFC0C (2 bytes to `WorkCount`), read as `uint16_t`. How many entries of `EventBuf` are free: `slInitEvent` sets it to `MaxEvents` (64 here); taking an entry (`slSetEvent`, `slSetEventNext`, `slGetEvent`) subtracts one, giving one back (`slCloseEvent`, `slReturnEvent`) adds one. It is the depth of the free stack `RemainEvent`: the next entry taken is `RemainEvent[EventCount - 1]`, an entry given back is written at `RemainEvent[EventCount]`.
 
-//? Whether SGL treats it as signed is not measured (it never went below 0 or above 64 in these runs but with an entry closed twice, s10, where it reached 64 with one event still in the list).
+Past the range a program reaches on its own (#331, [`records/event_open.txt`](records/event_open.txt)):
+
+- Taking an entry refuses only a count of exactly 0. With FFFF it takes one: the count is a signed 16-bit number there, so it reads `RemainEvent[-2]`, not `[65534]`, and leaves FFFE (`slSetEvent`, `slSetEventNext` and `slGetEvent`).
+- Giving one back (`slReturnEvent`, `slCloseEvent`) writes it at `RemainEvent[EventCount & 255]`: only the count's low byte is used, and it has no sign. With 255 it is the entry 255, with 256 the entry 0 again, with 13F the entry 3F, and with FFFF the entry 255. Then the whole 16-bit count goes up by one (FFFF to 0). So with 256 or more free, an entry given back goes on top of another one.
+
+//? A work area with `MaxEvents` above 256 wasn't run (the counts above 64 were written by the program), nor a take with any other count above 7FFF.
 
 ## `WorkCount`
 
 At 0x060FFC0E (2 bytes to the next symbol), read as `uint16_t`. How many entries of `WorkBuf` are free: `slInitEvent` sets it to `MaxWorks` (256 here), `slGetWork` subtracts one, `slReturnWork` adds one, `slCloseEvent` adds one for each work it gives back. It is the depth of the free stack `RemainWork`, as `EventCount` is of `RemainEvent`.
 
-//? Signedness not measured. A work returned twice took it to 257, past `MaxWorks` (s11).
+A work returned twice took it to 257, past `MaxWorks` (s11). The index into `RemainWork` has the whole 16 bits, and its sign depends on the function (#331, [`records/event_open.txt`](records/event_open.txt)): `slGetWork` refuses only a count of exactly 0, and with FFFF it reads `RemainWork[-2]` and leaves FFFE. With FFFF `slReturnWork` writes at `RemainWork[-1]`, and `slCloseEvent` gives an event's works back at `RemainWork[65535]`. The count goes from FFFF to 0.
 
 ## `slCloseEvent`
 
@@ -58,7 +65,7 @@ At 0x060FFC0E (2 bytes to the next symbol), read as `uint16_t`. How many entries
 
 Unlinks the event from the list and gives its entry back: writes it at `RemainEvent[EventCount]` and adds one to `EventCount`. Closing the middle one of four (s4) linked its neighbours to each other; closing the first set `EventTop` to its next (and that one's `before` to `NULL`); closing the last set `EventLast` to its `before`. Each close pushed the entry: with `EventCount` 60, 61, 62 before the three closes, `RemainEvent[60]`, `[61]`, `[62]` then held the three closed entries in the order they were closed. The closed entry's `user` bytes were left as they were.
 
-It also gives back the event's works: with `work` pointing to a work whose `next` pointed to a second one (and that one's `next` `NULL`), closing the event added two to `WorkCount` and wrote the two works at `RemainWork[WorkCount]` and the next index, in the chain's order (s5).
+It also gives back the event's works: with `work` pointing to a work whose `next` pointed to a second one (and that one's `next` `NULL`), closing the event added two to `WorkCount` and wrote the two works at `RemainWork[WorkCount]` and the next index, in the chain's order (s5). The entry is given back first and its works after it (#331): with `WorkCount` set so that `RemainWork[WorkCount]` was the same longword as `RemainEvent[EventCount]`, that longword held the event's first work after the call, and the next one its second. The index of each stack for a large count is in `EventCount` and `WorkCount` above.
 
 During the run (s13, s14, s16), the run goes on from the `next` of the event that just ran, as that `next` is when its function returns: an event that closes itself is followed by its old next (f_a, f_selfclose, f_c; the closed entry's own `next` is not cleared); an event that closes the one after it ends the run there when that one was the last (f_a, f_closenext, and f_c did not run); closing the one before (already run) changes nothing in the rest of that run. The next run calls only what is left.
 
@@ -80,7 +87,7 @@ Only this function runs the list, at the point of the frame where the program ca
 
 Measured: native emulator, Sega's SGL 3.02j linked, BIOS 1.01a (U); case m306_events (the probe's work area: MaxEvents 64, MaxWorks 256), one disc per scenario, each run to frame 2400: s2, s4, s7 (64 events, all run), s12 to s17.
 
-//? An empty list was not run on its own (s0 and s1 never call it).
+With an empty list it calls nothing and writes nothing (#331, [`records/event_open.txt`](records/event_open.txt)): `EventNow` kept the pattern after slInitEvent, the last event that had run once the two events of the list were closed, and 12345678 when the program had written that.
 
 ## `slGetEvent`
 
@@ -98,7 +105,7 @@ Takes the entry `RemainWork[WorkCount - 1]` and subtracts one from `WorkCount`; 
 
 Measured: native emulator, Sega's SGL 3.02j linked, BIOS 1.01a (U); case m306_events (the probe's work area: MaxEvents 64, MaxWorks 256), one disc per scenario, each run to frame 2400: s5, s8.
 
-//? Whether it writes the work's `next` is not measured (the probe set it itself before using it).
+It sets the work's `next` to `NULL` and writes nothing else (#331, [`records/event_open.txt`](records/event_open.txt)): two calls changed 8 bytes of `WorkBuf`, each work's first 4. `RemainWork` isn't written: the entry taken stays in its place.
 
 ## `slInitEvent`
 
@@ -108,7 +115,7 @@ Starts both lists. After it (s1, and the same in every scenario that calls it fi
 
 Measured: native emulator, Sega's SGL 3.02j linked, BIOS 1.01a (U); case m306_events (the probe's work area: MaxEvents 64, MaxWorks 256), one disc per scenario, each run to frame 2400: s1 (and the 16 scenarios after it).
 
-//? Whether it writes the entries of `EventBuf` and `WorkBuf` themselves is not measured: the probe read their first 16 bytes only before it (slSetEvent, slGetEvent and slGetWork were seen to leave the A5 bytes they do not set).
+It writes no byte of `EventBuf` or of `WorkBuf` (#331, [`records/event_open.txt`](records/event_open.txt)): all 8192 and 16384 bytes kept the pattern, A5 in one program and 3C in another.
 
 ## `slReturnEvent`
 
@@ -118,7 +125,12 @@ Gives an entry back without touching the list: after `slGetEvent` had taken `&Ev
 
 Measured: native emulator, Sega's SGL 3.02j linked, BIOS 1.01a (U); case m306_events (the probe's work area: MaxEvents 64, MaxWorks 256), one disc per scenario, each run to frame 2400: s6.
 
-//? Whether it writes the entry at `RemainEvent[EventCount]` (as slCloseEvent does) is not told apart here: that place already held the same entry. An entry still in the list, and one given back twice, not measured.
+It writes the entry at `RemainEvent[EventCount & 255]` and adds one to `EventCount` (`EventCount` above), and nothing else (#331, [`records/event_open.txt`](records/event_open.txt)):
+
+- With `RemainEvent[63]` filled with the pattern after `slGetEvent`, it held the entry again after the call, and no byte of `EventBuf` changed.
+- It gives back no works: with two works on the entry's `work`, `WorkCount` stayed 254, the two places of `RemainWork` kept the pattern and `work` still pointed to the first one.
+- It checks nothing. The same entry given back twice took `EventCount` to 65, past `MaxEvents`, and the second one was written at `RemainEvent[64]`, past the array (in the probe's link that was `EventBuf[0]`'s `work`).
+- An entry still in the list stays there: after `slReturnEvent` of the middle one of three, the list and its links were the same and a run called the three. But the entry is free again, so the next `slSetEvent` took it and linked it after the last: the list then went from the first event to that one and ended, and the third was no longer in it.
 
 ## `slReturnWork`
 
@@ -128,7 +140,7 @@ Gives a work back: writes it at `RemainWork[WorkCount]` and adds one to `WorkCou
 
 Measured: native emulator, Sega's SGL 3.02j linked, BIOS 1.01a (U); case m306_events (the probe's work area: MaxEvents 64, MaxWorks 256), one disc per scenario, each run to frame 2400: s5, s11.
 
-//? What `RemainWork[256]` overwrote (the program's next variable in its own link) is not read.
+The second work is in `RemainWork[256]` after the second return, over whatever the program's link has after the array: in the probe's, where `WorkBuf` follows it, that was `WorkBuf[0]`'s `next` (#331, [`records/event_open.txt`](records/event_open.txt)). The 4 bytes after that longword kept the pattern.
 
 ## `slSetEvent`
 
@@ -148,4 +160,8 @@ Takes an entry as `slSetEvent` does (`RemainEvent[EventCount - 1]`) and links it
 
 Measured: native emulator, Sega's SGL 3.02j linked, BIOS 1.01a (U); case m306_events (the probe's work area: MaxEvents 64, MaxWorks 256), one disc per scenario, each run to frame 2400: s3, s15.
 
-//? With no entry free, and with an event that is not in the list, not measured.
+The new entry's four fields are written as `slSetEvent` writes them, `work` `NULL` included, and its `user` bytes are left (#331, [`records/event_open.txt`](records/event_open.txt): 16 of its 128 bytes changed, none in `user`). With no entry free it returns `NULL` and changes nothing: `EventBuf`, the two counts, `EventTop` and `EventLast` were the same.
+
+It doesn't look for the event in the list (#331): it uses that event's own `next`, whatever it is.
+- With `next` `NULL` in an entry from `slGetEvent`, the new entry went after it (`next` `NULL`, `before` the entry) and `EventLast` became the new entry, while the list, from `EventTop` on, stayed as it was. By `slSetEvent`'s rule, which links after `EventLast`, the next event set would go after the new entry, out of the list; that wasn't run.
+- With `next` pointing to a second entry out of the list, the new one went between the two, with their links following, and the list and `EventLast` were the same.
