@@ -1,0 +1,700 @@
+#!/usr/bin/env python3
+"""
+Name:         audio_stream.py
+Description:  Streamed sound (issue #17) on the native emulator: builds sdk/tests/audio_stream's discs, each of which
+              plays a QOA file from the disc through codec/stream.h, and checks what they wrote to sound RAM, the
+              sound that came out, the figures of each play, and what the other reads of the disc gave meanwhile.
+Version:      0.1.0
+Created:      30-11-2026
+Modified:     30-11-2026
+Author:       Sebastian Toyos
+
+Why it is built this way (issue #17): the reference is the files decoded here by the decoder written from QOA's
+specification (tools/tests/qoa_ref.py), put in the order the sound must play: the file, then from the loop's sample to
+the end, over and over. It's checked in this order:
+
+1. Sound RAM, byte for byte. The disc reads each block back from sound RAM once it's written: the first ones are
+   compared whole, all of them by a hash, and the blocks that are ahead of the slots when the run ends are compared
+   in the emulator's own dump of sound RAM, which doesn't go through the disc's program.
+2. The sound (--audio), sample for sample. LONG.QOA plays at the SCSP's own rate, so no sample that comes out is
+   between two of its samples, and it needs no model of how the SCSP interpolates (#376). Each output is a sample times
+   one gain, the whole play's, which is fitted to the first block: every output must be within 2 of 32768 of the
+   file's sample times that gain, which leaves room for how the SCSP rounds to 16 bits and no more. How it rounds isn't
+   modelled. VOICE.QOA plays at half the rate, so every second output is one of its samples. Only the key on's attack (its first 24 outputs, docs/decisions.md, #202) isn't compared.
+   A silence is accepted only if the disc's figures count it, and what comes after it must be the next sample: so
+   nothing can be lost, nor heard twice.
+3. The figures: no underrun where there must be none, and each one counted where the disc makes it.
+
+The controls, each of which passes only when the check it's for fails for its own reason:
+    --control loop     the loop begins one sample later than it should: sound RAM must differ first in the block with
+                       the sample where the second pass begins, and the sound exactly at that sample.
+    --control late     the drive is held, so a read comes late, and the disc is checked as one that isn't late: the
+                       underruns must be what fails, and the sound must stop matching where it goes silent.
+    --control noclear  the same delays, with a sound driver that doesn't clear what was played (made here from
+                       sdk/sound/driver.c): the sound must repeat an old lap where there should be silence.
+
+The times, of the program and of the drive, are the native's. Its drive reads 150 sectors a second, as a 2x drive does,
+but takes 7 ms to seek any distance: how long a real drive takes isn't measured (#324).
+
+    py sdk/tests/audio_stream.py <repository's build of the sdk> [--disc NAME]... [--control loop|late|noclear]
+        [--build-only] [--keep <folder>] [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH]
+        [--bios-dir DIR]
+
+The sdk, the toolchain and the other settings come from the reference's CMakeCache.txt, so the project is built as
+the reference was. CMAKE in the environment overrides its CMAKE_COMMAND. --build-only leaves the discs for a console.
+"""
+
+import argparse
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import buildlog
+import framecheck
+from audio_codecs import read_header, wav_write
+from frt_perf import read_cache
+
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "tools" / "tests"))
+sys.path.insert(0, str(REPO / "emu" / "tests" / "compare"))
+import qoa_ref  # noqa: E402
+from audio_hash import parse_wav  # noqa: E402
+
+# The discs, and the frames each runs: a disc reaches main() around frame 664 with the US BIOS, and then come the
+# frames of its test (audio_stream_test.h) and the sound's start.
+DISCS = {
+	"loop": 1500,
+	"slave": 1500,
+	"voice": 1500,
+	"reads": 2900,
+	"late": 2950,
+	"broken": 1200,
+	"cost_master": 1600,
+	"cost_slave": 1600,
+}
+# The control's disc, built and run only for it.
+WRONG_LOOP = ("wrong_loop", 1500)
+# The discs' runs at a time: each is an emulator.
+JOBS = 2
+
+VDP2_VRAM_SIZE = 0x80000
+SOUND_RAM_SIZE = 0x80000
+
+LONG_RATE = 44100
+VOICE_RATE = 22050
+SEED = 17
+
+# The emulator's state names in codec_stream_state_t's order, and codec_stream_stats_t's fields in theirs.
+STATES = ("stopped", "starting", "playing", "failed")
+STATS = ("underruns", "silent_blocks", "samples_ahead", "samples_ahead_min", "sectors_ahead", "sectors_ahead_min",
+	"sectors", "loops", "resumed", "read_again")
+
+# A sound's first outputs, while the key on's attack lasts (sound_stream_analysis.py's ATTACK).
+ATTACK = 24
+# How far an output may be from its sample times the gain, in 16-bit steps: its rounding.
+STEP = 1.0 / 32768
+NEAR = 2 * STEP
+# The samples the gain is fitted to, after the attack; it must be near 1 (TL 0, DISDL 7 and MVOL 15 take nothing off),
+# for one slot on its own side.
+FIT = 4096
+# An output is silence under this, and a silence is this many of them in a row or more: no sound here has two
+# samples of 0 together (sounds_make() makes sure of it).
+SILENCE = 1e-9
+SILENCE_RUN = 8
+# The most outputs a key off's release takes to silence, at the driver's rate, the fastest.
+TAIL = 2048
+# Where a disc's own sound is looked for: after the BIOS's, whose last slot ends at output 407,272, and before
+# main(), at frame 664 or so (735 outputs a frame). The BIOS's DSP program still gives a steady -1 of 32768 there, until
+# scsp_sound_init() clears it, so the first silence after this place is the disc's.
+BIOS_END = 600 * 735
+
+# What --control noclear takes out of the driver: the store that clears, so the blocks are still counted.
+CLEAR = "\tfor (uint16_t i = count / 2; i != 0; i--)\n\t\t*d++ = 0;\n\tf->clear_done += count;\n"
+CLEAR_LEFT_OUT = "\t(void)d;\n\tf->clear_done += count;\n"
+
+
+class Lcg:
+	"""Numerical Recipes' 32-bit generator: the same numbers on every machine."""
+	def __init__(self, seed):
+		self.x = seed
+
+	def next(self, below):
+		self.x = (self.x * 1664525 + 1013904223) & 0xFFFFFFFF
+		return (self.x >> 8) % below
+
+
+def triangle(n, period, peak):
+	"""A triangle wave's sample n, in integers."""
+	phase = (n * 4 * peak // period) % (4 * peak)
+	return phase - peak if phase < 2 * peak else 3 * peak - phase
+
+
+def sounds_make(folder, satasset, h):
+	"""LONG.QOA, VOICE.QOA and BROKEN.QOA in folder: ({name: samples}, the channels in turn)."""
+	out = {}
+	rng = Lcg(SEED)
+	folder.mkdir(parents=True, exist_ok=True)
+
+	def make(name, rate, channels, count):
+		# Two notes a channel that change every 1/5 s, over a little noise. Nothing in it repeats, so that a block
+		# of the wrong lap can't pass for the right one.
+		values = []
+		notes = [(60, 47)] * channels
+		for n in range(count):
+			if n % (rate // 5) == 0:
+				notes = [(40 + rng.next(300), 30 + rng.next(90)) for _ in range(channels)]
+			for low, high in notes:
+				values.append(triangle(n, low, 9000) + triangle(n, high, 5000) + rng.next(601) - 300 + 400)
+		wav = folder.parent / f"{name}.wav"
+		wav_write(wav, rate, channels, values)
+		qoa = folder / f"{name}.QOA"
+		r = subprocess.run([str(satasset), "qoa", str(wav), str(qoa), str(folder.parent / f"{name}.h"), "sound"],
+			capture_output=True, text=True)
+		if r.returncode:
+			raise RuntimeError(f"satasset qoa {wav.name}: {r.stderr.strip()}")
+		got_rate, got_channels, samples = qoa_ref.decode(qoa.read_bytes())
+		if (got_rate, got_channels, len(samples)) != (rate, channels, count * channels):
+			raise RuntimeError(f"{qoa.name}: {got_rate} Hz, {got_channels} channels, {len(samples)} samples")
+		for c in range(channels):
+			side = samples[c::channels]
+			if any(a == 0 and b == 0 for a, b in zip(side, side[1:])):
+				raise RuntimeError(f"{qoa.name}: two samples of 0 together, which would pass for a silence")
+		out[name] = samples
+
+	make("LONG", LONG_RATE, 2, h["LONG_SAMPLES"])
+	make("VOICE", VOICE_RATE, 1, h["VOICE_SAMPLES"])
+
+	# BROKEN.QOA: one frame's header says another rate. Its bytes are a good frame's, so only a check of the header
+	# against the file's can find it.
+	data = bytearray((folder / "LONG.QOA").read_bytes())
+	at = qoa_ref.FILE_HEADER + h["BROKEN_FRAME"] * qoa_ref.frame_size(2, qoa_ref.FRAME_SAMPLES) + 3
+	data[at] ^= 1
+	(folder / "BROKEN.QOA").write_bytes(bytes(data))
+	return out
+
+
+def data_make(folder, h):
+	"""DATA.BIN, which nothing can compress, and PACK.BIN, which can be: their bytes."""
+	rng = Lcg(SEED + 1)
+	data = bytes(rng.next(256) for _ in range(h["DATA_SIZE"]))
+	phrases = [bytes(rng.next(256) for _ in range(5 + rng.next(60))) for _ in range(40)]
+	pack = b""
+	while len(pack) < h["PACK_SIZE"]:
+		pack += phrases[rng.next(len(phrases))]
+	pack = pack[:h["PACK_SIZE"]]
+	(folder / "DATA.BIN").write_bytes(data)
+	(folder / "PACK.BIN").write_bytes(pack)
+	return data, pack
+
+
+def fnv(h, data):
+	"""audio_stream_test.h's hash, over 32-bit words, the last one filled up with zeros."""
+	data += bytes(-len(data) % 4)
+	digest = h["FNV_OFFSET"]
+	for word in struct.unpack(f">{len(data) // 4}I", data):
+		digest = ((digest ^ word) * h["FNV_PRIME"]) & 0xFFFFFFFF
+	return digest
+
+
+def sequence(samples, channels, count, loop_start=None):
+	"""What each channel plays, count samples: the sound, then from loop_start over and over, or zeros."""
+	sides = []
+	for c in range(channels):
+		side = samples[c::channels]
+		if loop_start is None:
+			side = side + [0] * max(0, count - len(side))
+		else:
+			while len(side) < count:
+				side = side + samples[c::channels][loop_start:]
+		sides.append(side[:count])
+	return sides
+
+
+def pack16(values):
+	return struct.pack(f">{len(values)}h", *values)
+
+
+class Disc:
+	"""A disc's run: its record, its memory and its sound."""
+	def __init__(self, run, cue, frames, folder, h):
+		folder.mkdir(parents=True, exist_ok=True)
+		wav = folder / "audio.wav"
+		code, lines, stderr = framecheck.run_emulator(run, cue, frames, folder / "frame.png", None, folder / "dump",
+			extra_args=["--audio", str(wav)])
+		if code not in (0, 1) or not wav.is_file():
+			raise RuntimeError(f"{cue.name}, {frames} frames (exit {code}): {stderr[-1000:]}")
+		self.name, self.h, self.frames = cue.stem, h, frames
+		vram = (folder / "dump" / "vdp2-vram.bin").read_bytes()
+		self.copy = (folder / "dump" / "vdp1-vram.bin").read_bytes()
+		self.sound_ram = (folder / "dump" / "sound-ram.bin").read_bytes()
+		if len(vram) != VDP2_VRAM_SIZE or len(self.sound_ram) != SOUND_RAM_SIZE:
+			raise RuntimeError(f"{cue.name}: a dump isn't the size of its memory")
+		self.words = struct.unpack_from(f">{h['RECORD_WORDS']}I", vram, h["RECORD_OFFSET"])
+		if self.word("W_MAGIC") != h["MAGIC"]:
+			raise RuntimeError(f"{cue.name} left no record in {frames} frames")
+		self.stats = dict(zip(STATS, self.words[h["W_STATS"]:]))
+		data = parse_wav(wav)
+		values = struct.unpack(f"<{len(data) // 4}f", data)
+		self.sides = (values[0::2], values[1::2])
+
+	def word(self, name, at=0):
+		return self.words[self.h[name] + at]
+
+	def state(self):
+		state = self.word("W_STATE")
+		return STATES[state] if state < len(STATES) else str(state)
+
+	def check_record(self, state):
+		"""What every disc must have: it finished, nothing it checked itself failed, and how its play is at the end."""
+		fails = []
+		if self.word("W_DONE") != self.h["DONE"]:
+			fails.append(f"not done in {self.frames} frames, {self.state()}")
+		if self.word("W_FAILED"):
+			fails.append(f"main.c:{self.word('W_FAILED')} failed")
+		if self.state() != state:
+			fails.append(f"{self.state()} at the end, not {state}")
+		return fails
+
+
+def check_sound_ram(disc, sides, blocks_min):
+	"""1: the blocks in sound RAM, as the disc read them and as the dump has them."""
+	h, fails = disc.h, []
+	channels = len(sides)
+	block = 4096
+	seen = disc.word("W_SEEN")
+	if disc.word("W_MISSED"):
+		fails.append(f"sound RAM: {disc.word('W_MISSED')} blocks were gone before they were read back")
+	if seen < blocks_min:
+		fails.append(f"sound RAM: {seen} blocks written, fewer than {blocks_min}")
+	if seen * block > len(sides[0]):
+		return fails + [f"sound RAM: {seen} blocks written, more than this test works out"]
+
+	copied = min(seen, len(disc.copy) // (2 * block * channels))
+	hashed = min(seen, h["HASHES_MAX"] // channels)
+	for n in range(seen):
+		for c in range(channels):
+			want = pack16(sides[c][n * block:(n + 1) * block])
+			if n < copied:
+				got = disc.copy[(n * channels + c) * 2 * block:][:2 * block]
+				if got != want:
+					values = struct.unpack(f">{block}h", got)
+					first = next(i for i in range(block) if values[i] != sides[c][n * block + i])
+					fails.append(f"sound RAM: channel {c} differs from sample {n * block + first} on: {values[first]}, "
+						f"not {sides[c][n * block + first]}")
+					return fails
+			if n < hashed and disc.word("W_HASHES", n * channels + c) != fnv(h, want):
+				return fails + [f"sound RAM: channel {c}'s block {n} (sample {n * block} on) isn't the sound's"]
+
+	# The dump's blocks: those past the one the slots are in, and the one after it, which they may have come to since
+	# the record, up to the one being written.
+	feed, entered, writing = disc.word("W_FEED"), disc.word("W_ENTERED"), disc.word("W_BLOCK")
+	blocks = h["BLOCKS"]
+	part = 8 + 2 * block * blocks + 4
+	checked = 0
+	for n in range(entered + 2, writing):
+		for c in range(channels):
+			at = feed + c * part + 8 + (n % blocks) * 2 * block
+			checked += 1
+			if disc.sound_ram[at:at + 2 * block] != pack16(sides[c][n * block:(n + 1) * block]):
+				fails.append(f"sound RAM: the dump's block {n} of channel {c} isn't the sound's")
+	if checked == 0:
+		fails.append(f"sound RAM: no block to compare in the dump (the slots in {entered}, the program in {writing})")
+	print(f"  sound RAM: {seen} blocks of {channels}, {copied} compared whole and {hashed} by their hash, {checked} in the dump")
+	return fails
+
+
+class Player:
+	"""2: the sound that came out, side by side with what it must be. at is the place in the output."""
+	def __init__(self, disc):
+		self.disc, self.at, self.gain = disc, BIOS_END, None
+		self.sound_skip()
+
+	def silent(self, at):
+		return all(abs(side[at]) < SILENCE for side in self.disc.sides)
+
+	def silence_skip(self):
+		"""Goes past the silence at this place: its length."""
+		start = self.at
+		end = len(self.disc.sides[0])
+		while self.at < end and self.silent(self.at):
+			self.at += 1
+		return self.at - start
+
+	def sound_skip(self):
+		"""Goes to the next silence, or to the end: how far it was."""
+		start = self.at
+		end = len(self.disc.sides[0]) - SILENCE_RUN
+		while self.at < end and not all(self.silent(self.at + i) for i in range(SILENCE_RUN)):
+			self.at += 1
+		return self.at - start
+
+	def begin(self, sides, step=1):
+		"""Finds a play's first sample, near where the sound starts: the gain, or what is wrong. sides are what the left
+		and the right play, and step the outputs a sample takes."""
+		self.silence_skip()
+		heard = self.at
+		if heard + (ATTACK + FIT) * step >= len(self.disc.sides[0]):
+			return f"sound: nothing from output {heard} on"
+		for start in range(max(0, heard - 8), heard + 2):
+			# Least squares, over both sides.
+			out = [(self.disc.sides[c][start + i * step], sides[c][i]) for c in range(2) for i in range(ATTACK, ATTACK + FIT)]
+			gain = sum(o * v for o, v in out) / sum(v * v for _, v in out)
+			if gain > 0 and all(abs(o - gain * v) < NEAR for o, v in out):
+				self.at, self.gain = start, gain
+				return None
+		return f"sound: nothing like its start at output {heard}"
+
+	def match(self, sides, first, count, step=1, attack=0):
+		"""How many of count samples from first on come out from this place, and goes past them."""
+		outputs = self.disc.sides
+		end = len(outputs[0])
+		for n in range(count):
+			at = self.at + n * step
+			if at >= end:
+				break
+			if n < attack:
+				continue
+			for c in range(2):
+				if abs(outputs[c][at] - self.gain * sides[c][first + n]) >= NEAR:
+					self.at = at
+					return n
+		else:
+			self.at += count * step
+			return count
+		self.at = end
+		return n
+
+	def values(self, at):
+		"""The samples the outputs at a place would be."""
+		return tuple(round(side[at] / self.gain, 1) for side in self.disc.sides)
+
+
+def check_loop_sound(disc, sides, underruns=0, silent_blocks=0):
+	"""The sound of a play that goes on to the end of the run, with its silences: what fails, and the silences."""
+	player = Player(disc)
+	fail = player.begin(sides)
+	if fail:
+		return [fail], []
+	start = player.at
+	total = len(disc.sides[0])
+	done = player.match(sides, 0, len(sides[0]), attack=ATTACK)
+	silences = []
+	while player.at < total:
+		where = player.at
+		length = player.silence_skip()
+		if length < SILENCE_RUN:
+			got = player.values(where)
+			want = tuple(side[done] for side in sides)
+			# Whether what is heard there was heard a lap of the ring before: its next 64 outputs are.
+			old = done - disc.h["BLOCKS"] * 4096
+			player.at = where
+			again = old >= 0 and player.match(sides, old, 64) == 64
+			return [f"sound: sample {done} (output {where - start} of the play) is {got}, not {want}"
+				+ (f": it's sample {old} again, from a lap of the ring before" if again else "")], silences
+		silences.append((done, length))
+		if player.at >= total:
+			break
+		# What comes after a silence is the very next sample.
+		more = player.match(sides, done, len(sides[0]) - done)
+		if more == 0:
+			return [f"sound: after the silence at sample {done} comes {player.values(player.at)}, not the next sample, "
+				f"{tuple(side[done] for side in sides)}"], silences
+		done += more
+	fails = []
+	if len(silences) != underruns:
+		fails.append(f"sound: {len(silences)} silences {silences}, where the play counts {underruns} underruns")
+	elif sum((length + 4095) // 4096 for _, length in silences) != silent_blocks:
+		fails.append(f"sound: silences {silences}, where the play counts {silent_blocks} silent blocks")
+	print(f"  sound: {done} samples in order from output {start}, gain {player.gain / STEP:.6f}, silences {silences}")
+	return fails, silences
+
+
+def check_plays(disc):
+	"""Every disc's play goes without a delay: no underrun, and nothing but the sound."""
+	fails = []
+	if disc.stats["underruns"] or disc.stats["silent_blocks"]:
+		fails.append(f"underruns: {disc.stats['underruns']}, with {disc.stats['silent_blocks']} silent blocks; there must be none")
+	return fails
+
+
+def long_sequence(h, sounds, extra=0):
+	# As much as any of these discs plays.
+	return sequence(sounds["LONG"], 2, LONG_RATE * 42, h["LOOP_START"] + extra)
+
+
+def check_loop(disc, h, sounds, _):
+	sides = long_sequence(h, sounds)
+	fails = disc.check_record("playing") + check_sound_ram(disc, sides, 120) + check_plays(disc)
+	fails += check_loop_sound(disc, sides)[0]
+	if disc.stats["loops"] < 1:
+		fails.append("it never went back to the loop's sample")
+	return fails
+
+
+def check_voice(disc, h, sounds, _):
+	"""The voice, the stopped play and the voice again, each with silence around it."""
+	fails = disc.check_record("stopped") + check_plays(disc)
+	# A mono sound in the centre comes out the same on both sides.
+	voice = sequence(sounds["VOICE"], 1, h["VOICE_SAMPLES"]) * 2
+	whole = sequence(sounds["LONG"], 2, LONG_RATE * 3)
+	blocks = disc.word("W_SEEN")
+	if blocks != h["VOICE_SAMPLES"] // 4096:
+		fails.append(f"sound RAM: {blocks} whole blocks of the voice, not {h['VOICE_SAMPLES'] // 4096}")
+	player = Player(disc)
+	places = []
+	for name, sides, count, step in (("the voice", voice, h["VOICE_SAMPLES"], 2), ("the stopped play", whole, None, 1),
+			("the voice again", voice, h["VOICE_SAMPLES"], 2)):
+		fail = player.begin(sides, step)
+		if fail:
+			return fails + [f"{name}: {fail}"]
+		start = player.at
+		done = player.match(sides, 0, count or len(sides[0]), step, attack=ATTACK)
+		if count and done != count:
+			return fails + [f"{name}: sound: sample {done} is {player.values(player.at)}, not {tuple(s[done] for s in sides)}"]
+		# The stopped play ends in the key off's release, which fades what it was playing; the voice's last sample
+		# goes on to 0 in the outputs after it. Then, silence.
+		tail = player.sound_skip()
+		if tail > TAIL:
+			return fails + [f"{name}: sound: {tail} outputs more after its end"]
+		places.append((start, done))
+		if name == "the stopped play" and not 0.5 < done / (h["STOP_FRAMES"] * LONG_RATE / 60) < 1:
+			fails.append(f"{name}: {done} samples in {h['STOP_FRAMES']} frames")
+	player.silence_skip()
+	if player.at != len(disc.sides[0]):
+		fails.append(f"sound: something more at output {player.at}")
+	print(f"  sound: (output, samples) {places}, then silence")
+	return fails
+
+
+def check_reads(disc, h, sounds, files):
+	data, pack = files
+	sides = long_sequence(h, sounds)
+	fails = disc.check_record("playing") + check_plays(disc) + check_loop_sound(disc, sides)[0]
+	small = b"".join(data[i * h["SMALL_STEP"] * 2048:][:2048] for i in range(h["SMALL_READS"]))
+	for at, what, want in (("READ_SECTORS", "cd_block_sectors_read()", data), ("READ_SMALL", "cd_block_sector_read()", small),
+			("READ_FOPEN", "fopen() and fread()", data), ("READ_FS_LOAD", "fs_load()", pack)):
+		got = disc.word("W_RESULTS", h[at])
+		if got != fnv(h, want):
+			fails.append(f"{what} gave other bytes than the file's: {got:08X}, not {fnv(h, want):08X}")
+	if disc.word("W_RESULTS", h["READ_EMPTIED"]) != 1:
+		fails.append(f"the emptied partition was read again {disc.word('W_RESULTS', h['READ_EMPTIED'])} times, not once")
+	print(f"  the other reads' bytes are the files'; resumed {disc.stats['resumed']}, read again {disc.stats['read_again']}, "
+		f"least ahead {disc.stats['samples_ahead_min']} samples and {disc.stats['sectors_ahead_min']} sectors")
+	return fails
+
+
+def check_late(disc, h, sounds, _):
+	after = [disc.word("W_RESULTS", s) for s in range(h["LATE_STAGES"])]
+	fails = disc.check_record("playing")
+	if after[0] != 0 or after[1] != 1 or after[2] != 1 or after[3] < 2 or disc.stats["underruns"] != after[3]:
+		fails.append(f"underruns after each stage: {after}; there must be 0 after {h['LATE_STALL_SHORT']} frames without an "
+			f"update, 1 after {h['LATE_STALL_LONG']}, still 1 with the drive held for {h['LATE_HOLD_SHORT']}, and more "
+			f"for {h['LATE_HOLD_LONG']}")
+	more, silences = check_loop_sound(disc, long_sequence(h, sounds), disc.stats["underruns"], disc.stats["silent_blocks"])
+	print(f"  underruns after each stage {after}, silent blocks {disc.stats['silent_blocks']}")
+	return fails + more
+
+
+def check_broken(disc, h, sounds, _):
+	fails = disc.check_record("failed")
+	# It's read again three times, and fails the fourth (stream.c's FRAME_TRIES).
+	if disc.stats["read_again"] != 3:
+		fails.append(f"read again {disc.stats['read_again']} times, not 3")
+	player = Player(disc)
+	sides = long_sequence(h, sounds)
+	fail = player.begin(sides)
+	if fail is None:
+		done = player.match(sides, 0, h["BROKEN_FRAME"] * 5120, attack=ATTACK)
+		print(f"  sound: {done} samples in order, then it failed")
+	player.at = len(disc.sides[0]) - LONG_RATE
+	if player.silence_skip() != LONG_RATE:
+		fails.append("sound: the last second isn't silence")
+	return fails
+
+
+def check_cost(disc, h, sounds, _):
+	fails = disc.check_record("playing") + check_plays(disc) + check_loop_sound(disc, long_sequence(h, sounds))[0]
+	calls, time, longest, wall = (disc.word(w) for w in ("W_CALLS", "W_TIME", "W_LONGEST", "W_WALL"))
+	if calls != h["COST_FRAMES"] or not 0 < longest <= time < wall:
+		return fails + [f"times that can't be: {calls} calls of {time} us in all, {longest} us the longest, in {wall} us"]
+	print(f"  codec_stream_update(): {100 * time / wall:.1f}% of the master, {time / calls:.0f} us a call, {longest} us the "
+		f"longest, {calls} calls in {wall / 1e6:.2f} s; least ahead {disc.stats['samples_ahead_min']} samples and "
+		f"{disc.stats['sectors_ahead_min']} sectors")
+	return fails
+
+
+CHECKS = {
+	"loop": check_loop,
+	"slave": check_loop,
+	"voice": check_voice,
+	"reads": check_reads,
+	"late": check_late,
+	"broken": check_broken,
+	"cost_master": check_cost,
+	"cost_slave": check_cost,
+}
+
+
+def control_loop(disc, h, sounds):
+	"""The wrong loop point, checked as the right one, must fail in sound RAM and in the sound, at the loop's start."""
+	sides = long_sequence(h, sounds)
+	fails = disc.check_record("playing")
+	first = h["LONG_SAMPLES"]
+	# Past the samples that come first, which are the same, both differ at the first one that the two loops don't share.
+	wrong = long_sequence(h, sounds, 1)
+	first = next(i for i in range(first, len(sides[0])) if any(a[i] != b[i] for a, b in zip(sides, wrong)))
+	ram = check_sound_ram(disc, sides, 1)
+	block = first // 4096
+	if not any(f.startswith("sound RAM") and (f"from sample {first} on" in f or f"block {block} (sample" in f) for f in ram):
+		fails.append(f"control: sound RAM doesn't fail at sample {first} (block {block}): {ram}")
+	sound = check_loop_sound(disc, sides)[0]
+	if not any(f.startswith(f"sound: sample {first} ") for f in sound):
+		fails.append(f"control: the sound doesn't fail at sample {first}: {sound}")
+	if not fails:
+		print(f"ok: the loop that begins a sample late fails in sound RAM ({ram[0]})\n    and in the sound ({sound[0]})")
+	return fails
+
+
+def control_late(disc, h, sounds):
+	fails = disc.check_record("playing")
+	plays = check_plays(disc)
+	sound, silences = check_loop_sound(disc, long_sequence(h, sounds))
+	if not plays or not plays[0].startswith("underruns: "):
+		fails.append(f"control: the late reads don't show as underruns: {plays}")
+	if not sound or "silences" not in sound[0] or not silences:
+		fails.append(f"control: the late reads don't show as a silence in the sound: {sound}")
+	if not fails:
+		print(f"ok: the late reads fail as underruns ({plays[0]})\n    and in the sound ({sound[0]})")
+	return fails
+
+
+def control_noclear(disc, h, sounds):
+	fails = disc.check_record("playing")
+	sound = check_loop_sound(disc, long_sequence(h, sounds), disc.stats["underruns"], disc.stats["silent_blocks"])[0]
+	if not sound or "again, from a lap of the ring before" not in sound[0]:
+		fails.append(f"control: the driver that doesn't clear isn't heard repeating an old lap: {sound}")
+	if not fails:
+		print(f"ok: with a driver that doesn't clear, {sound[0]}")
+	return fails
+
+
+# Each control: the disc, its frames, whether its driver is the one that doesn't clear, and its check.
+CONTROLS = {
+	"loop": (*WRONG_LOOP, False, control_loop),
+	"late": ("late", DISCS["late"], False, control_late),
+	"noclear": ("late", DISCS["late"], True, control_noclear),
+}
+
+
+def driver_without_clear(sdk, folder):
+	"""sdk/sound with the driver's clearing taken out, and nothing else."""
+	shutil.copytree(sdk / "sound", folder, dirs_exist_ok=True)
+	text = (folder / "driver.c").read_text(encoding="utf-8")
+	if text.count(CLEAR) != 1:
+		raise RuntimeError("the driver's clearing isn't there once to take out")
+	(folder / "driver.c").write_text(text.replace(CLEAR, CLEAR_LEFT_OUT), encoding="utf-8", newline="\n")
+	return folder
+
+
+def command(cmd):
+	r = subprocess.run([str(c) for c in cmd], capture_output=True, text=True)
+	if r.returncode:
+		raise RuntimeError(buildlog.command_failure(cmd, r))
+
+
+def main():
+	parser = argparse.ArgumentParser(description="Streamed sound (#17) on the native emulator.")
+	parser.add_argument("reference", help="the repository's build of the sdk (its CMakeCache.txt)")
+	parser.add_argument("--disc", action="append", choices=DISCS, help="only this disc (may be repeated)")
+	parser.add_argument("--control", choices=CONTROLS, help="a control, which passes when its check fails as it must")
+	parser.add_argument("--build-only", action="store_true", help="build the discs and stop, for a console")
+	parser.add_argument("--keep", metavar="FOLDER", help="build and run in this folder and keep it")
+	framecheck.add_emulator_args(parser)
+	args = parser.parse_args()
+	if args.control and args.disc:
+		parser.error("--control has its own disc")
+	run = None
+	if not args.build_only:
+		try:
+			run = framecheck.resolve_run(args)
+		except ValueError as e:
+			print(f"audio_stream: {e}")
+			return 2
+		if run.kind != "native":
+			print("audio_stream: --audio needs the native emulator")
+			return 2
+		print(f"emulator: {run}")
+
+	cache = Path(args.reference).resolve() / "CMakeCache.txt"
+	if not cache.is_file():
+		print(f"FAIL: {cache} not found")
+		return 1
+	entries = read_cache(cache)
+	for name in ("CMAKE_HOME_DIRECTORY", "CMAKE_TOOLCHAIN_FILE", "CMAKE_GENERATOR", "SATURN_HOST_TOOLS"):
+		if not entries.get(name):
+			print(f"FAIL: {name} not in CMakeCache.txt")
+			return 1
+	sdk = Path(entries["CMAKE_HOME_DIRECTORY"])
+	project = sdk / "tests" / "audio_stream"
+	satasset = Path(entries["SATURN_HOST_TOOLS"]) / ("satasset.exe" if os.name == "nt" else "satasset")
+	cmake = os.environ.get("CMAKE") or entries.get("CMAKE_COMMAND") or "cmake"
+
+	keep = Path(args.keep).resolve() if args.keep else None
+	base = keep or Path(tempfile.mkdtemp(prefix="janus-audio-stream-"))
+	base.mkdir(parents=True, exist_ok=True)
+	failures = []
+	try:
+		h = read_header(project / "audio_stream_test.h", "AST")
+		sounds = sounds_make(base / "files", satasset, h)
+		files = data_make(base / "files", h)
+		names = [CONTROLS[args.control][0]] if args.control else args.disc or list(DISCS)
+
+		configure = [cmake, "-S", project, "-B", base / "build", "-G", entries["CMAKE_GENERATOR"],
+			"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"], f"-DSATURN_SDK={sdk.as_posix()}",
+			"-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF", f"-DAST_FILES={(base / 'files').as_posix()}",
+			f"-DAST_DISCS={';'.join(names)}"]
+		if args.control and CONTROLS[args.control][2]:
+			configure.append(f"-DAST_DRIVER={driver_without_clear(sdk, base / 'driver').as_posix()}")
+		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR",
+				"SATURN_M68K_TOOLCHAIN"):
+			if entries.get(name):
+				configure.append(f"-D{name}={entries[name]}")
+		command(configure)
+		command([cmake, "--build", base / "build"])
+		if args.build_only:
+			print("\n".join(f"audio_stream: {base / 'build' / f'audio_stream_{n}.cue'}" for n in names))
+			return 0
+
+		def one(name):
+			frames = CONTROLS[args.control][1] if args.control else DISCS[name]
+			return Disc(run, base / "build" / f"audio_stream_{name}.cue", frames, base / f"run-{name}", h)
+
+		with ThreadPoolExecutor(max_workers=JOBS) as executor:
+			discs = [executor.submit(one, name) for name in names]
+			for name, future in zip(names, discs):
+				print(f"{name}:")
+				disc = future.result()
+				if args.control:
+					fails = CONTROLS[args.control][3](disc, h, sounds)
+				else:
+					fails = CHECKS[name](disc, h, sounds, files)
+				failures += [f"{name}: {f}" for f in fails]
+	except (RuntimeError, OSError, ValueError) as e:
+		print(f"FAIL: {e}")
+		return 1
+	finally:
+		if not keep:
+			shutil.rmtree(base, ignore_errors=True)
+	for f in failures:
+		print(f"FAIL: {f}")
+	print("audio_stream: " + ("checks failed" if failures else "passed"))
+	return 1 if failures else 0
+
+
+if __name__ == "__main__":
+	sys.exit(main())

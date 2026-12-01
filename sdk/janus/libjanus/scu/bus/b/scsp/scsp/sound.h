@@ -3,9 +3,9 @@
  *    Description:  The mailbox between the SH-2's sound API (scsp_sound_*, scsp.h) and Janus's 68000 sound
  *                  driver (sdk/sound): where it is in sound RAM, its words, and the commands it carries.
  *                  Read by both compilers, so it holds only numbers: no types, no libc.
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      23-11-2026
- *    Modified:     27-11-2026
+ *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
  *
  *    Every offset is in bytes and every field is a 16-bit word (a long where it says so), big endian as both
@@ -47,7 +47,9 @@
 #define SCSP_SOUND_ENTRY_SIZE		0x20	/* 16 words an entry */
 #define SCSP_SOUND_MAILBOX_SIZE		(SCSP_SOUND_MB_QUEUE + SCSP_SOUND_QUEUE_LENGTH * SCSP_SOUND_ENTRY_SIZE)
 
-#define SCSP_SOUND_VERSION		0x0004	/* 2: EFFECT (#108); 3: STREAM (#175); 4: the SONG_* commands (#107) */
+#define SCSP_SOUND_VERSION		0x0004	/* 2: EFFECT (#108); 3: STREAM (#175); 4: the SONG_* commands (#107). The
+						 * FEED_* ones (#17) are still 4: satasset makes songs only for its
+						 * own number, and they change nothing that a song uses */
 #define SCSP_SOUND_READY		0x5244	/* "RD" */
 
 /* An entry's words, from the entry's first byte. A command uses the ones it names; the driver reads no
@@ -75,6 +77,12 @@
 #define SCSP_SOUND_E_TEMPO		0x0A	/* SONG_TEMPO: the tempo, 8.8 fixed point (scsp/song.h) */
 #define SCSP_SOUND_E_TRACKS_HI		0x0A	/* SONG_TRACKS: the tracks off, a bit each, bits 31-16 */
 #define SCSP_SOUND_E_TRACKS_LO		0x0C	/* SONG_TRACKS: bits 15-0 */
+/* The feed's commands (#17) use SA_HI and SA_LO for the slot's part of the feed (FEED_OPEN, its byte address in sound
+ * RAM), OCT, FNS, LEVEL and PAN as PLAY does (FEED_START), and these: */
+#define SCSP_SOUND_E_FEED_BLOCKS	0x0A	/* FEED_OPEN: the ring's blocks, SCSP_SOUND_FEED_BLOCKS_MIN to _MAX */
+#define SCSP_SOUND_E_FEED_TURN		0x0C	/* FEED_OPEN: the number the driver gives back in the part's status */
+#define SCSP_SOUND_E_FEED_SLOTS		0x0A	/* FEED_START: the slots keyed on at once, 1 or 2, from SLOT up */
+#define SCSP_SOUND_E_FEED_PAN_2		0x0C	/* FEED_START: the second slot's DIPAN (PAN is the first's) */
 
 /* The commands. 0 is no command, so a cleared entry is never taken for one. */
 #define SCSP_SOUND_OP_PLAY		0x0001	/* key the slot on with the sample (keyed off first if it plays) */
@@ -93,6 +101,9 @@
 #define SCSP_SOUND_OP_SONG_TEMPO	0x0008	/* the song's tempo, from the next tick on */
 #define SCSP_SOUND_OP_SONG_TRACKS	0x0009	/* the tracks off: their sounding voices keyed off, their notes not
 						 * keyed on until the track is on again */
+#define SCSP_SOUND_OP_FEED_OPEN		0x000A	/* take the slot for its part of a feed, and clear the part's ring
+						 * (#17) */
+#define SCSP_SOUND_OP_FEED_START	0x000B	/* key the feed's slots on, all at the same sample */
 
 /* The ring a long sample plays through (#175). LSA and LEA are 16-bit counts of samples from SA (ST-077-R2 p. 37),
  * so a slot reaches 65,536 samples of a sample. Moving SA on while the slot plays can't be done at a sample: the
@@ -104,6 +115,32 @@
 #define SCSP_SOUND_RING_BLOCK		4096	/* samples: CA's unit (ST-077-R2 p. 88) */
 #define SCSP_SOUND_RING_LEA		(2 * SCSP_SOUND_RING_BLOCK)
 #define SCSP_SOUND_RING_SAMPLES		(SCSP_SOUND_RING_LEA + 1)
+
+/* A feed (#17): a ring of 16-bit samples that a slot plays over and over while the SH-2 writes what comes next. The
+ * sound is never in sound RAM whole, so it can come from the disc. A stereo feed is two parts, each with its slot.
+ *
+ * What the SH-2 doesn't write in time must be silence and not the ring's last lap, whatever the SH-2 is doing, so
+ * it's the driver that makes it: it clears the whole ring when the part is opened, and then each block once the slot
+ * has left it. Two counters, in blocks from the play's first and modulo 65536, are all the two CPUs share: ENTERED,
+ * the block the slot is in, and CLEARED, the blocks cleared since the part was opened, the first lap's among them. The
+ * SH-2 writes block n only when it is cleared (n < CLEARED) and, while the slot plays, at least one whole block ahead
+ * of the slot (n >= ENTERED + 2), so neither CPU ever writes where the other does or where the slot reads. A block of
+ * margin is at least 93 ms (SCSP_SOUND_RING_BLOCK samples at 44.1 kHz, a slot's fastest here), which covers what
+ * the driver takes to see that the slot moved on, and the SH-2 to write a block.
+ *
+ * A part: its status, four words the driver writes, and the ring, its blocks and one sample more, the same as the
+ * ring's first (p. 38, as a long sample's ring above); whoever writes the ring's first sample writes that one too.
+ * LEA is at that sample, so the most blocks are the 15 whose samples 16 bits can count (p. 37). With fewer than 4 the
+ * SH-2 would have no block to write in: the slot's, the next, and the one the driver is clearing. */
+#define SCSP_SOUND_FEED_BLOCKS_MIN	4
+#define SCSP_SOUND_FEED_BLOCKS_MAX	15
+#define SCSP_SOUND_FEED_S_TURN		0x00	/* the FEED_OPEN's number once it's executed: the rest is that play's */
+#define SCSP_SOUND_FEED_S_ENTERED	0x02
+#define SCSP_SOUND_FEED_S_CLEARED	0x04
+#define SCSP_SOUND_FEED_RING		0x08	/* the ring, from the part's first byte */
+#define SCSP_SOUND_FEED_LEA(blocks)	((blocks) * SCSP_SOUND_RING_BLOCK)
+#define SCSP_SOUND_FEED_PART_SIZE(blocks) \
+	(SCSP_SOUND_FEED_RING + SCSP_SOUND_FEED_LEA(blocks) * 2 + 4)	/* the last sample's word, and one unused */
 
 /* The slots whose EFSDL and EFPAN carry the SCSP's external digital input, the CD's audio: EXTS0 and EXTS1
  * (ST-077-R2 p. 80, p. 87: "EFSDL" and "EFPAN" set each EFREG and each EXTS). Table 4.31, which gives the

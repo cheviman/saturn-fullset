@@ -711,7 +711,7 @@ def main():
 		fails += satasset_font.check(run, tmp, write_png)
 		fails += satasset_strings.check(run, tmp)
 		fails += satasset_song.check(run, tmp)
-		fails += satasset_qoa.check(run, tmp)
+		fails += satasset_qoa.check(run, tmp, satasset)
 		pcm_checks(run, tmp, fails)
 	finally:
 		shutil.rmtree(tmp, ignore_errors=True)

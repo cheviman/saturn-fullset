@@ -19,6 +19,9 @@
 #define FAKE_SECTOR_SIZE        2352
 #define FAKE_NUM_SECTORS        150
 
+/* What takes the reads' place, or NULL (cd-block.h, #17). */
+static cd_block_read_hook_t _read_hook = NULL;
+
 static int _status_flags_get(uint8_t *flags);
 static int _hirq_flag_wait(uint16_t flag);
 static int _cd_block_auth(void);
@@ -269,11 +272,21 @@ cd_block_transfer_data_dmac(uint16_t offset, uint16_t buffer_number,
     return 0;
 }
 
+void
+cd_block_read_hook_set(cd_block_read_hook_t hook)
+{
+    _read_hook = hook;
+}
+
 int
 cd_block_sector_read(fad_t fad, void *output_buffer)
 {
     assert(fad >= 150);
     assert(output_buffer != NULL);
+
+    if (_read_hook != NULL) {
+        return _read_hook(fad, output_buffer, CDFS_SECTOR_SIZE);
+    }
 
     int ret;
 
@@ -311,6 +324,10 @@ cd_block_sectors_read(fad_t fad, void *output_buffer, uint32_t length)
     assert(fad >= 150);
     assert(output_buffer != NULL);
     assert(length > 0);
+
+    if (_read_hook != NULL) {
+        return _read_hook(fad, output_buffer, length);
+    }
 
     uint8_t *buffer_ptr = (uint8_t *)output_buffer;
 

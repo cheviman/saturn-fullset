@@ -2,7 +2,7 @@
  *    Name:         audio.c
  *    Description:  satasset's audio input (#50): see audio.h. The WAV reader, the hand-off to ffmpeg for every
  *                  other format, the resampler and the conversion to 16-bit PCM.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      30-11-2026
  *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
@@ -49,7 +49,9 @@ static const uint8_t SUBFORMAT_GUID_TAIL[14] = {
 // The resampler. The kernel is a sinc under a Kaiser window, ZERO_CROSSINGS of the sinc each side at the lower of
 // the two rates; ATTENUATION_DB is how far down the window holds what is past the band, and the two give the
 // width of the band's edge (resample_design). The kernel is tabulated once per phase when the two rates' ratio
-// has few enough of them (48000 to 44100 has 147).
+// has few enough of them (48000 to 44100 has 147), and no more than the samples that come out: a table with phases
+// that no sample uses only takes memory and time. The taps are the same numbers either way. audio.h's
+// AUDIO_RATE_MAX says how large the table can be.
 #define RESAMPLE_ZERO_CROSSINGS		96
 #define RESAMPLE_ATTENUATION_DB		90.0
 #define RESAMPLE_PHASES_MAX		4096
@@ -186,6 +188,11 @@ wav_parse(const char *path, const uint8_t *buf, unsigned long size, Audio *audio
 			(unsigned long)rate, block);
 		return WAV_BROKEN;
 	}
+	if (rate < AUDIO_RATE_MIN || rate > AUDIO_RATE_MAX) {
+		fprintf(stderr, "satasset: %s: %lu Hz is not a rate this tool reads, %d to %d Hz (tools/asset/audio.h)\n", path,
+			(unsigned long)rate, AUDIO_RATE_MIN, AUDIO_RATE_MAX);
+		return WAV_BROKEN;
+	}
 	if (channels > AUDIO_CHANNELS_MAX) {
 		return WAV_TOO_MANY_CHANNELS;
 	}
@@ -219,6 +226,14 @@ wav_parse(const char *path, const uint8_t *buf, unsigned long size, Audio *audio
 			v = s / 8388608.0;
 		} else {
 			v = (int32_t)le32(p) / 2147483648.0;
+		}
+		// Before the conversion to float, whose result is undefined past a float's largest, as the one to 16 bits is
+		// for a sample that isn't a number.
+		if (!isfinite(v) || fabs(v) > AUDIO_SAMPLE_MAX) {
+			fprintf(stderr, "satasset: %s: sample %lu of channel %lu %s\n", path, i / channels, i % channels,
+				isfinite(v) ? "is past 2^31 times full scale" : "isn't a finite number");
+			free(samples);
+			return WAV_BROKEN;
 		}
 		samples[i] = (float)v;
 	}
@@ -432,7 +447,7 @@ audio_resample(Audio *audio, uint32_t rate)
 
 	float *out = malloc(((size_t)out_frames * channels + 1) * sizeof(float));
 	// Every phase's taps when there are few phases, or one phase's worked out again at each output sample.
-	const int tabulated = (step_den <= RESAMPLE_PHASES_MAX);
+	const int tabulated = (step_den <= RESAMPLE_PHASES_MAX && step_den <= out_frames);
 	double *table = malloc((size_t)(tabulated ? step_den : 1) * (size_t)count * sizeof(double));
 	if (!out || !table) {
 		fprintf(stderr, "satasset: out of memory\n");
@@ -448,7 +463,7 @@ audio_resample(Audio *audio, uint32_t rate)
 
 	for (unsigned long n = 0; n < out_frames; n++) {
 		const uint64_t position = (uint64_t)n * step_num;
-		const long centre = (long)(position / step_den);
+		const int64_t centre = (int64_t)(position / step_den);
 		const uint64_t phase = position % step_den;
 		const double *taps = table;
 
@@ -461,8 +476,8 @@ audio_resample(Audio *audio, uint32_t rate)
 			double sum = 0.0;
 			// Past either end the sound is silence.
 			for (int i = 0; i < count; i++) {
-				const long at = centre + i - kernel.half;
-				if (at >= 0 && (unsigned long)at < audio->frames) {
+				const int64_t at = centre + i - kernel.half;
+				if (at >= 0 && (uint64_t)at < audio->frames) {
 					sum += taps[i] * audio->samples[(size_t)at * channels + c];
 				}
 			}

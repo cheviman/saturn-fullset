@@ -146,6 +146,17 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/stream_sample.py build/sdk/samples/stream/stream_control.cue --expect-fail "block at output" --expect-fail "(source 64518)"
    ```
 
+   The music sample (#17) plays `music.wav` (`make_music.py` writes it) from the disc while the screen moves: 13 s of
+   stereo at 22,050 Hz, encoded as QOA by the build, with an introduction and a loop to the sample after it. It needs
+   the 68k toolchain too. B reads a file meanwhile, and A stops and starts the music. `music_sample.py` holds the
+   sound that comes out against the disc's file, decoded apart, past the point where it loops; the control disc's
+   loop begins in the wrong place, and its check must fail at the first sample of it:
+
+   ```
+   py sdk/tests/music_sample.py build/sdk/samples/music/music.cue
+   py sdk/tests/music_sample.py build/sdk/samples/music/music_control.cue --control
+   ```
+
    The 2D layer's test (#119) draws `tests/layer2d/scene.h`: sprites and shapes through the layer's
    command list (#120: every colour mode, flip, zoom point, form, shape and colour calculation) and two
    cell planes by hand, their cycle patterns worked out by the layer (#123). `layer2d.py` works out from
@@ -1099,7 +1110,8 @@ python3 sdk/tests/song.py build/sdk
 libcodec decodes the sound that satasset's `qoa` format encodes (#50): QOA, about 285 kbps for 44.1 kHz stereo, with an
 integer decoder that costs 21% of one SH-2 for it, 8 KB of program and no heap. `saturn_add_asset(<program> <sound>
 FORMAT qoa [RATE <hz>] [CHANNELS 1|2])` takes a WAV, or through ffmpeg an MP3, an Ogg, a FLAC or an MP4's sound, and
-links the encoded sound into the program (`LIBRARIES codec`, `codec/qoa.h`):
+links the encoded sound into the program (`LIBRARIES codec`, `codec/qoa.h`). The source may be from 173 Hz to 384 kHz,
+and a sample that isn't a finite number is refused (#371, `tools/asset/audio.h` has the reasons):
 
 ```c
 #include <codec/qoa.h>
@@ -1133,6 +1145,76 @@ python3 sdk/tests/audio_codecs.py build/sdk --control flip
 python3 sdk/tests/video.py build/sdk --fetch
 python3 sdk/tests/video.py build/sdk --control flip
 ```
+
+A frame's size that isn't a multiple of 4 is `CODEC_QOA_ERROR` (#369): what comes after it would be an address error.
+[`qoa_frames.py`](tests/qoa_frames.py) decodes good and malformed files on the SH-2 and on the host, and ends with
+`qoa_frames: passed`. So does its control, a libcodec without the check, which must take an address error on the disc:
+
+```
+python3 sdk/tests/qoa_frames.py build/sdk
+python3 sdk/tests/qoa_frames.py build/sdk --control unchecked
+```
+
+### Sound from the disc
+
+A QOA file plays from the disc while the game runs (#17), without being whole in work RAM or sound RAM, and loops to
+the sample: music, or long voices. One plays at a time. `saturn_qoa_file` encodes the sound for the disc, and
+`codec/stream.h` plays it (`LIBRARIES codec`, and `saturn_add_sound_driver`):
+
+```cmake
+saturn_qoa_file(_theme theme.ogg NAME THEME.QOA)   # and RATE and CHANNELS, as FORMAT qoa takes them
+saturn_add_disc(mygame SOURCES main.c LIBRARIES codec FILES "${_theme}")
+saturn_add_sound_driver(mygame)
+```
+
+```c
+#include <codec/stream.h>
+
+static const codec_stream_config_t config = CODEC_STREAM_CONFIG_DEFAULT;
+static const codec_stream_play_t play = { .loop = true, .loop_start = 123456 };
+codec_stream_file_t theme;
+
+scsp_sound_init();
+cd_block_init();
+codec_stream_init(&config);
+codec_stream_file_open("THEME.QOA", &theme);   /* as the game loads: it waits for the drive */
+codec_stream_play(&theme, &play);
+while (true) {
+	codec_stream_update();                 /* once in each turn of the loop */
+	/* the game */
+}
+```
+
+For 44.1 kHz stereo that takes 30% of the master SH-2, or 10% of it and 21% of the slave with `.workers =
+CPU_JOB_SLAVE`, 33 KB of work RAM and 128 KB of sound RAM (8 blocks, the `.blocks` of the configuration); half the
+rate takes half the time. `stream.h` has what each call costs, and the margins: with 8 blocks the program may go 464
+ms without an update, and the drive about 1.8 s without reading. What comes late is heard as silence, never as old
+sound, and is counted (`codec_stream_stats_get`). `fopen`'s reads, `fs_load()` and `cd_block_sector(s)_read()` go on
+working while it plays: the stream does them, a sector for each command, and keeps itself going. The CD's audio
+doesn't: there is one pickup.
+
+Under it there is a feed (`scsp_sound_feed_*`, `scsp.h`): 16-bit sound, mono or stereo, that a program writes while it
+plays, whatever makes it. The sound driver clears what the slots have played.
+
+[`audio_stream.py`](tests/audio_stream.py) (native only) plays a sound that loops, decoded by the master and by the
+slave, a voice that ends, and a play that is stopped. It reads the disc in five ways meanwhile, delays the program and
+the drive, breaks a frame of the file, and measures what it costs. It compares sound RAM with the file first, byte for
+byte, and then the sound that came out, sample for sample, and ends with `audio_stream: passed`. So must its
+controls, which pass when the check each is for fails for its own reason: a loop from a wrong sample, a read that
+comes late, and a driver that doesn't clear what was played, which must be heard repeating an old lap:
+
+```
+python3 sdk/tests/audio_stream.py build/sdk
+python3 sdk/tests/audio_stream.py build/sdk --control loop
+python3 sdk/tests/audio_stream.py build/sdk --control late
+python3 sdk/tests/audio_stream.py build/sdk --control noclear
+```
+
+On a console, `--build-only --keep <folder>` leaves the discs in `<folder>/build/audio_stream_<name>.cue`, each with
+its figures on the screen and "complete!" at the end (`broken` ends with state 3, the others but `voice` with 2,
+`voice` with 0). "failed" must be 0 on all of them, and "underruns" too on all but `late`, whose results must be 0, 1, 1
+and 2. The `cost` discs show the time of an update. These are the SAROO's times or the drive's: only a disc burned to a
+CD-R and booted on the console's own drive says what the drive's seeks take from the margins (#324).
 
 On a console each disc shows its figures on one page ("complete!" at the bottom): every clip must say `= host` (the
 audio) or `= ffmpeg` (the video), and its times are the console's column #50 asks for. For the ABX listening,

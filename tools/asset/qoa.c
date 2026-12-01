@@ -3,7 +3,7 @@
  *    Description:  satasset's qoa format (#50): any audio file (a WAV, or through ffmpeg an MP3, an Ogg, a FLAC,
  *                  the sound of an MP4...) into a QOA file: resampled to the rate the Saturn plays, lowered to the
  *                  rate and the channels asked for, encoded, and measured against what went in.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      30-11-2026
  *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
@@ -45,8 +45,6 @@
 
 // The arguments before the options: the format, the input, the two outputs and the symbol.
 #define QOA_ARGS			6
-// The lowest rate a slot plays a sample at its own: the lowest octave, OCT -8 (ST-077-R2 p. 73), as pcm.c.
-#define RATE_MIN			((AUDIO_SCSP_RATE + 255) / 256)
 // The window the worst signal to noise ratio is looked for in, and the level under which a window is silence and
 // has no ratio worth the name: 60 dB under full scale.
 #define SNR_WINDOWS_A_SECOND		50
@@ -201,9 +199,9 @@ qoa_main(int argc, char **argv)
 		fprintf(stderr, "satasset: '%s' is not a C identifier\n", symbol);
 		return 2;
 	}
-	if (rate_most < RATE_MIN || rate_most > AUDIO_SCSP_RATE) {
+	if (rate_most < AUDIO_RATE_MIN || rate_most > AUDIO_SCSP_RATE) {
 		fprintf(stderr, "satasset: --rate %ld: a slot plays %d to %d Hz at a sample's own rate (ST-077-R2 p. 73)\n",
-			rate_most, RATE_MIN, AUDIO_SCSP_RATE);
+			rate_most, AUDIO_RATE_MIN, AUDIO_SCSP_RATE);
 		return 2;
 	}
 	if (channels_most < 1 || channels_most > AUDIO_CHANNELS_MAX) {
@@ -233,14 +231,9 @@ qoa_main(int argc, char **argv)
 	if (audio.channels > (unsigned)channels_most) {
 		audio_to_mono(&audio);
 	}
-	// Down to the most asked for, never up: a source under it has nothing above its own half rate to keep.
+	// Down to the most asked for, never up: a source under it has nothing above its own half rate to keep. Neither
+	// is under AUDIO_RATE_MIN, the lowest a slot plays: audio_read refuses a source that is.
 	const uint32_t rate = (audio.rate > (uint32_t)rate_most) ? (uint32_t)rate_most : audio.rate;
-	if (rate < RATE_MIN) {
-		fprintf(stderr, "satasset: %s: %lu Hz is under the %d Hz a slot plays at a sample's own rate\n", input,
-			(unsigned long)rate, RATE_MIN);
-		audio_free(&audio);
-		return 1;
-	}
 	if (audio_resample(&audio, rate) != 0) {
 		audio_free(&audio);
 		return 1;

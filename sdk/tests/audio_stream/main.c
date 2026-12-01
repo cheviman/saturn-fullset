@@ -1,0 +1,456 @@
+/**
+ *    Name:         main.c
+ *    Description:  The streamed sound test's discs (#17): each plays a QOA file from the disc through codec/stream.h and
+ *                  does what AST_DISC says (audio_stream_test.h). As each block of the feed is written, its samples
+ *                  are read back from sound RAM: the first ones are kept whole in VDP1 VRAM, and all of them hashed.
+ *                  sdk/tests/audio_stream.py checks those, the record and the sound; a console has the screen.
+ *    Version:      0.1.0
+ *    Created:      30-11-2026
+ *    Modified:     30-11-2026
+ *    Author:       Sebastian Toyos
+ */
+
+#include <janus.h>
+
+#include <codec/stream.h>
+#include <fs/cd/cdfs.h>
+
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+#include "audio_stream_test.h"
+
+#if AST_DISC == AST_READS
+#include <fs_load.h>
+#include <mm/lwram.h>
+#endif
+
+#define RECORD		((volatile uint32_t *)VDP2_VRAM_ADDR(0, AST_RECORD_OFFSET))
+// The back screen's colour word, the last word of bank B1 (tests/jobs's BACK_VRAM).
+#define BACK_VRAM	VDP2_VRAM_ADDR(3, 0x1FFFE)
+// VDP1 VRAM, cache-through (SCU User's Manual, Figure 1.5); nothing draws in these discs.
+#define COPY		((volatile uint32_t *)0x25C00000UL)
+#define COPY_WORDS	(AST_COPY_SIZE / 4)
+// Sound RAM, cache-through (the same figure).
+#define SOUND_RAM(x)	(0x25A00000UL + (x))
+
+#define SLOT		4
+#define BLOCK_WORDS	(SCSP_SOUND_RING_BLOCK / 2)
+#define SECTOR_WORDS	(CDFS_SECTOR_SIZE / 4)
+// Two counts of the FRT in a row are this many ticks apart at most, 38 us, and less than the 256 of a torn one.
+#define TICKS_NEAR	128
+// The frames between two updates of the screen.
+#define SHOW_FRAMES	30
+
+_Static_assert(AST_STATS_WORDS * sizeof(uint32_t) == sizeof(codec_stream_stats_t), "the record has every figure");
+_Static_assert(AST_RECORD_OFFSET + AST_RECORD_WORDS * sizeof(uint32_t) <= 0x60000, "the record ends in its bank");
+
+// A result that must be OK: the first one that isn't is kept, as its line.
+#define CHECK(condition)	_check((condition), __LINE__)
+
+static uint32_t _frames;
+static uint32_t _seen;
+static uint32_t _seen_place;
+static bool _look;
+static uint32_t _copied;
+static cpu_perf_t _wall __unused;
+static uint32_t _calls;
+static uint32_t _time;
+static uint32_t _longest;
+static bool _timing;
+static uint8_t _clock_div;
+static bool _held;
+
+static void
+_check(bool good, uint32_t line)
+{
+	if (!good && RECORD[AST_W_FAILED] == 0) {
+		RECORD[AST_W_FAILED] = line;
+	}
+}
+
+static uint32_t
+_hash(uint32_t hash, uint32_t word)
+{
+	return (hash ^ word) * AST_FNV_PRIME;
+}
+
+// The blocks of the play that were finished since the last look, as sound RAM has them.
+static void
+_blocks_look(void)
+{
+	const scsp_sound_feed_t * const feed = codec_stream_feed_get();
+
+	while (_look && (int16_t)(feed->block - (uint16_t)_seen) > 0) {
+		const uint32_t ring = _seen_place * BLOCK_WORDS * sizeof(uint32_t);
+
+		if ((uint16_t)(feed->block - _seen) >= feed->blocks) {
+			// The driver may have cleared it.
+			RECORD[AST_W_MISSED]++;
+		}
+		for (uint32_t c = 0; c < feed->channels; c++) {
+			const volatile uint32_t *word = (volatile uint32_t *)SOUND_RAM(feed->address +
+			    c * SCSP_SOUND_FEED_PART_SIZE((uint32_t)feed->blocks) + SCSP_SOUND_FEED_RING + ring);
+			const bool copy = _copied + BLOCK_WORDS <= COPY_WORDS;
+			uint32_t hash = AST_FNV_OFFSET;
+
+			for (uint32_t i = 0; i < BLOCK_WORDS; i++) {
+				const uint32_t samples = *word++;
+
+				hash = _hash(hash, samples);
+				if (copy) {
+					COPY[_copied + i] = samples;
+				}
+			}
+			if (copy) {
+				_copied += BLOCK_WORDS;
+			}
+			if (_seen * feed->channels + c < AST_HASHES_MAX) {
+				RECORD[AST_W_HASHES + _seen * feed->channels + c] = hash;
+			}
+		}
+		_seen++;
+		_seen_place = (_seen_place + 1) % feed->blocks;
+		RECORD[AST_W_SEEN] = _seen;
+	}
+}
+
+static void
+_record(void)
+{
+	const scsp_sound_feed_t * const feed = codec_stream_feed_get();
+	codec_stream_stats_t stats;
+	const uint32_t * const words = (const uint32_t *)&stats;
+
+	codec_stream_stats_get(&stats);
+	for (uint32_t i = 0; i < AST_STATS_WORDS; i++) {
+		RECORD[AST_W_STATS + i] = words[i];
+	}
+	RECORD[AST_W_STATE] = codec_stream_state_get();
+	RECORD[AST_W_FEED] = feed->address;
+	RECORD[AST_W_BLOCK] = feed->block;
+	RECORD[AST_W_OFFSET] = feed->offset;
+	RECORD[AST_W_ENTERED] = *(volatile uint16_t *)SOUND_RAM(feed->address + SCSP_SOUND_FEED_S_ENTERED);
+}
+
+// The whole screen is cleared first, and not the rest of each line (#383).
+static void
+_show(void)
+{
+	dbgio_printf("\x1b[2J\x1b[1;1Hstreamed sound 0.1.0 (#17), disc %d\n\n", AST_DISC);
+	dbgio_printf("state %lu  frame %lu  failed %lu\n", (unsigned long)RECORD[AST_W_STATE],
+	    (unsigned long)_frames, (unsigned long)RECORD[AST_W_FAILED]);
+	dbgio_printf("underruns %lu, silent blocks %lu\n", (unsigned long)RECORD[AST_W_STATS],
+	    (unsigned long)RECORD[AST_W_STATS + 1]);
+	dbgio_printf("samples ahead %lu, least %ld\n", (unsigned long)RECORD[AST_W_STATS + 2],
+	    (long)RECORD[AST_W_STATS + 3]);
+	dbgio_printf("sectors ahead %lu, least %ld\n", (unsigned long)RECORD[AST_W_STATS + 4],
+	    (long)RECORD[AST_W_STATS + 5]);
+	dbgio_printf("sectors %lu, loops %lu\n", (unsigned long)RECORD[AST_W_STATS + 6],
+	    (unsigned long)RECORD[AST_W_STATS + 7]);
+	dbgio_printf("resumed %lu, read again %lu\n", (unsigned long)RECORD[AST_W_STATS + 8],
+	    (unsigned long)RECORD[AST_W_STATS + 9]);
+	dbgio_printf("blocks seen %lu, missed %lu\n\nresults\n", (unsigned long)RECORD[AST_W_SEEN],
+	    (unsigned long)RECORD[AST_W_MISSED]);
+	for (uint32_t i = 0; i < AST_RESULTS; i++) {
+		dbgio_printf("%lu: %08lX\n", (unsigned long)i, (unsigned long)RECORD[AST_W_RESULTS + i]);
+	}
+	if (_calls != 0) {
+		dbgio_printf("\nupdates %lu, us: %lu\n  each, longest %lu, of %lu ms\n", (unsigned long)_calls,
+		    (unsigned long)(_time / _calls), (unsigned long)_longest,
+		    (unsigned long)(RECORD[AST_W_WALL] / 1000));
+	}
+	dbgio_printf("%s", (RECORD[AST_W_DONE] == AST_DONE) ? "complete!" : "");
+	dbgio_flush();
+}
+
+// The FRT's ticks. Two counts in a row that are near each other, or they are read again.
+// On the console FRC's two bytes are always the same count's (SH7604 hardware manual, 11.3, p. 304: reading the upper
+// one keeps the lower one in TEMP), but the native reads each as it is then, so a count can be 256 less than it was
+// (#395). //? One update came out as -44 ticks, 1,278 s: one of 212 with its end 256 less would. It wasn't traced.
+static uint32_t
+_ticks(void)
+{
+	uint32_t ticks;
+
+	do {
+		ticks = cpu_perf_count_get();
+	} while (cpu_perf_count_get() - ticks >= TICKS_NEAR);
+	return ticks;
+}
+
+static void
+_update(void)
+{
+	const uint32_t start = _timing ? _ticks() : 0;
+
+	codec_stream_update();
+	if (_timing) {
+		const uint32_t us = cpu_perf_ticks_us(_ticks() - start, _clock_div, cpu_perf_clock_get());
+
+		_calls++;
+		_time += us;
+		_longest = (us > _longest) ? us : _longest;
+	}
+	if (_held) {
+		// Whatever the drive was just asked to do stops before it reads a sector.
+		CHECK(cd_block_cdda_pause() == 0);
+	}
+	_blocks_look();
+}
+
+// A frame of the program's loop: with the sound's update, or without it.
+static void
+_frame(bool update)
+{
+	if (update) {
+		_update();
+		_record();
+	}
+	if (!_timing && _frames % SHOW_FRAMES == 0) {
+		_show();
+	}
+	_frames++;
+	vdp2_sync();
+	vdp2_sync_wait();
+}
+
+static void __unused
+_run(uint32_t frames)
+{
+	for (uint32_t i = 0; i < frames; i++) {
+		_frame(true);
+	}
+}
+
+// Runs until the sound is in that state, but not for ever.
+static void __unused
+_state_wait(codec_stream_state_t state, uint32_t frames)
+{
+	for (uint32_t i = 0; codec_stream_state_get() != state && i < frames; i++) {
+		_frame(true);
+	}
+	CHECK(codec_stream_state_get() == state);
+}
+
+static void __unused
+_play(const char *path, bool loop, uint32_t loop_start)
+{
+	codec_stream_file_t file;
+	const codec_stream_play_t play = { .level = 0, .pan = 0, .loop = loop, .loop_start = loop_start };
+
+	CHECK(codec_stream_file_open(path, &file) == CODEC_STREAM_OK);
+	CHECK(codec_stream_play(&file, &play) == CODEC_STREAM_OK);
+	_seen = 0;
+	_seen_place = 0;
+}
+
+#if AST_DISC == AST_READS
+// What a file's bytes hash to: whole words, the last one with zeros after the file's end.
+static uint32_t
+_file_hash(uint32_t *words, uint32_t size)
+{
+	uint32_t hash = AST_FNV_OFFSET;
+
+	for (uint32_t i = size; (i & 3) != 0; i++) {
+		((uint8_t *)words)[i] = 0;
+	}
+	for (uint32_t i = 0; i < (size + 3) / 4; i++) {
+		hash = _hash(hash, words[i]);
+		// Reading and hashing 1 MB takes longer than the sound can be left alone.
+		if (i % SECTOR_WORDS == 0) {
+			codec_stream_update();
+		}
+	}
+	return hash;
+}
+
+static void
+_reads(void)
+{
+	uint32_t * const data = lwram_malloc(AST_DATA_SIZE + CDFS_SECTOR_SIZE);
+	cdfs_path_entry_t entry;
+	size_t size = 0;
+
+	CHECK(data != NULL);
+	if (data == NULL) {
+		return;
+	}
+	_run(60);
+
+	// The whole file in one read: 3.3 s of a 2x drive, as long as the CD block's sectors for the sound last.
+	CHECK(cdfs_path_find("DATA.BIN", &entry) == 0 && entry.size == AST_DATA_SIZE);
+	CHECK(cd_block_sectors_read(entry.starting_fad, data, entry.size) == 0);
+	RECORD[AST_W_RESULTS + AST_READ_SECTORS] = _file_hash(data, AST_DATA_SIZE);
+	_run(30);
+
+	// Single sectors, each far from the one before.
+	uint32_t hash = AST_FNV_OFFSET;
+
+	for (uint32_t i = 0; i < AST_SMALL_READS; i++) {
+		CHECK(cd_block_sector_read(entry.starting_fad + i * AST_SMALL_STEP, data) == 0);
+		for (uint32_t w = 0; w < SECTOR_WORDS; w++) {
+			hash = _hash(hash, data[w]);
+		}
+		_run(2);
+	}
+	RECORD[AST_W_RESULTS + AST_READ_SMALL] = hash;
+
+	// The first fopen() calls cd_block_init(), which empties every partition, the sound's too; fread() then reads a
+	// sector at a time.
+	FILE * const f = fopen("DATA.BIN", "rb");
+
+	CHECK(f != NULL);
+	if (f != NULL) {
+		CHECK(fread(data, 1, AST_DATA_SIZE, f) == AST_DATA_SIZE);
+		fclose(f);
+		RECORD[AST_W_RESULTS + AST_READ_FOPEN] = _file_hash(data, AST_DATA_SIZE);
+	}
+	_run(30);
+
+	// A packed file: its read, and the time it takes to unpack.
+	CHECK(fs_load("PACK.BIN", data, AST_PACK_SIZE, &size) == FS_LOAD_OK && size == AST_PACK_SIZE);
+	RECORD[AST_W_RESULTS + AST_READ_FS_LOAD] = _file_hash(data, AST_PACK_SIZE);
+	_run(60);
+
+	// Every partition emptied again, with the read ahead done.
+	codec_stream_stats_t stats;
+
+	codec_stream_stats_get(&stats);
+	const uint32_t before = stats.read_again;
+
+	CHECK(cd_block_init() == 0);
+	_run(30);
+	codec_stream_stats_get(&stats);
+	RECORD[AST_W_RESULTS + AST_READ_EMPTIED] = stats.read_again - before;
+	_run(60);
+	lwram_free(data);
+}
+#endif
+
+#if AST_DISC == AST_LATE
+static void
+_late(void)
+{
+	static const struct {
+		uint32_t frames;
+		bool held;
+	} stages[AST_LATE_STAGES] = {
+		{ AST_LATE_STALL_SHORT, false },
+		{ AST_LATE_STALL_LONG, false },
+		{ AST_LATE_HOLD_SHORT, true },
+		{ AST_LATE_HOLD_LONG, true }
+	};
+	codec_stream_stats_t stats;
+
+	_state_wait(CODEC_STREAM_PLAYING, AST_LATE_BEFORE);
+	_run(AST_LATE_BEFORE);
+	for (uint32_t s = 0; s < AST_LATE_STAGES; s++) {
+		_held = stages[s].held;
+		for (uint32_t i = 0; i < stages[s].frames; i++) {
+			_frame(_held);
+		}
+		_held = false;
+		_run(AST_LATE_AFTER);
+		codec_stream_stats_get(&stats);
+		RECORD[AST_W_RESULTS + s] = stats.underruns;
+	}
+}
+#endif
+
+void
+user_init(void)
+{
+	vdp2_tvmd_display_res_set(VDP2_TVMD_INTERLACE_NONE, VDP2_TVMD_HORZ_NORMAL_A, VDP2_TVMD_VERT_224);
+	vdp2_scrn_back_color_set(BACK_VRAM, RGB1555(1, 0, 0, 8));
+	vdp2_tvmd_display_set();
+}
+
+void
+main(void)
+{
+	codec_stream_config_t config = CODEC_STREAM_CONFIG_DEFAULT;
+
+	dbgio_init();
+	dbgio_dev_default_init(DBGIO_DEV_VDP2_ASYNC);
+	dbgio_dev_font_load();
+	vdp2_sync();
+	vdp2_sync_wait();
+
+	for (uint32_t i = 0; i < AST_RECORD_WORDS; i++) {
+		RECORD[i] = 0;
+	}
+	RECORD[AST_W_MAGIC] = AST_MAGIC;
+	RECORD[AST_W_DISC] = AST_DISC;
+
+	cpu_perf_init();
+	scsp_sound_init();
+	CHECK(cd_block_init() == 0);
+
+	config.slot = SLOT;
+	config.blocks = (AST_DISC == AST_VOICE) ? AST_VOICE_BLOCKS : AST_BLOCKS;
+	if (AST_DISC == AST_SLAVE || AST_DISC == AST_COST_SLAVE) {
+		config.workers = CPU_JOB_SLAVE;
+	}
+	CHECK(codec_stream_init(&config) == CODEC_STREAM_OK);
+
+#if AST_DISC == AST_LOOP || AST_DISC == AST_SLAVE
+	_look = true;
+	_play("LONG.QOA", true, AST_LOOP_START);
+	_run(AST_LOOP_FRAMES);
+#elif AST_DISC == AST_WRONG_LOOP
+	_look = true;
+	_play("LONG.QOA", true, AST_LOOP_START + 1);
+	_run(AST_LOOP_FRAMES);
+#elif AST_DISC == AST_VOICE
+	_look = true;
+	_play("VOICE.QOA", false, 0);
+	_state_wait(CODEC_STREAM_STOPPED, 60 * 5);
+	_look = false;
+	_run(AST_GAP_FRAMES);
+	_play("LONG.QOA", true, 0);
+	_run(AST_STOP_FRAMES);
+	codec_stream_stop();
+	CHECK(codec_stream_state_get() == CODEC_STREAM_STOPPED);
+	_run(AST_GAP_FRAMES);
+	_play("VOICE.QOA", false, 0);
+	_state_wait(CODEC_STREAM_STOPPED, 60 * 5);
+#elif AST_DISC == AST_READS
+	_play("LONG.QOA", true, AST_LOOP_START);
+	_state_wait(CODEC_STREAM_PLAYING, 120);
+	_reads();
+#elif AST_DISC == AST_LATE
+	_play("LONG.QOA", true, AST_LOOP_START);
+	_late();
+#elif AST_DISC == AST_BROKEN
+	_play("BROKEN.QOA", true, 0);
+	_state_wait(CODEC_STREAM_FAILED, AST_BROKEN_FRAMES);
+#elif AST_DISC == AST_COST_MASTER || AST_DISC == AST_COST_SLAVE
+	_play("LONG.QOA", true, AST_LOOP_START);
+	_state_wait(CODEC_STREAM_PLAYING, 120);
+	_run(60);
+	_timing = true;
+	cpu_perf_clear(&_wall);
+	cpu_perf_start(&_wall);
+	// cpu_perf_start() writes the counter past the cache (cpu/perf.h), so it's read the same way.
+	_clock_div = ((volatile cpu_perf_t *)((uintptr_t)&_wall | CPU_CACHE_THROUGH))->clock_div;
+	_run(AST_COST_FRAMES);
+	cpu_perf_stop(&_wall);
+	_timing = false;
+	RECORD[AST_W_CALLS] = _calls;
+	RECORD[AST_W_TIME] = _time;
+	RECORD[AST_W_LONGEST] = _longest;
+	RECORD[AST_W_WALL] = cpu_perf_us_get(&_wall);
+#else
+#error "AST_DISC is none of audio_stream_test.h's"
+#endif
+
+	RECORD[AST_W_DONE] = AST_DONE;
+	_record();
+
+	while (true) {
+		_frame(true);
+	}
+}

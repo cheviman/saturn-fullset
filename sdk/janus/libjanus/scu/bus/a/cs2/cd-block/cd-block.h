@@ -79,6 +79,20 @@ extern int cd_block_sector_read(fad_t fad, void *output_buffer);
 extern int cd_block_sectors_read(fad_t fad, void *output_buffer, uint32_t length);
 
 /**
+ * What reads the disc all the time, such as a sound that plays from it (codec/stream.h), shares the drive's one
+ * pickup with the reads above, and with those that go through them (the file system's, fopen's, fs_load()'s), by
+ * taking their place (#17, Sebastian Toyos, 30-11-2026). While a hook is set, cd_block_sector_read() and
+ * cd_block_sectors_read() call it and return what it does, 0 or an error, and do nothing else.
+ *
+ * They couldn't be left to run while the drive reads for something else: they connect the drive to their filter
+ * before they give it their own range, so a sector of the other range that comes between the two goes to them as
+ * their file's first. With no hook (NULL, as at the program's start) they read as they always have.
+ */
+typedef int (*cd_block_read_hook_t)(fad_t fad, void *output_buffer, uint32_t length);
+
+extern void cd_block_read_hook_set(cd_block_read_hook_t hook);
+
+/**
  * The CD's audio (#108): Sebastian Toyos, 23-11-2026.
  *
  * The CD block plays the disc's audio tracks by itself: their samples go straight to the SCSP's external

@@ -140,6 +140,9 @@
 # The source is a dependency of the conversion, so changing it and building converts it again (#33); a
 # model's material files too, which only satasset knows from the OBJ: it writes them in a depfile (#85).
 #
+#   saturn_qoa_file(<variable> <sound>    # a sound to play from the disc (codec/stream.h, #17): <variable> gets
+#   	NAME <file>                       # the QOA file's path, for saturn_add_disc's FILES, whose name on the disc
+#   	[RATE <hz>] [CHANNELS 1|2])       # is <file>. RATE and CHANNELS as FORMAT qoa's. From the same folder.
 #   saturn_add_dsp_program(<name> <source.dsp>   # a program saturn_add_disc or saturn_add_program made, and
 #   	[NAME <symbol>])                  # the SCU DSP program's source; default: the file's name without its extension
 #
@@ -951,6 +954,37 @@ function(saturn_add_asset name source)
 		VERBATIM)
 	target_sources(${name} PRIVATE "${_dir}/${arg_NAME}.c")
 	target_include_directories(${name} PRIVATE "${_dir}")
+endfunction()
+
+# The QOA file alone, in the build's folder (#17): satasset's C header goes beside it and isn't used, since the
+# program reads the rate and the rest from the file.
+function(saturn_qoa_file variable source)
+	cmake_parse_arguments(PARSE_ARGV 2 arg "" "NAME;RATE;CHANNELS" "")
+	if(NOT arg_NAME OR arg_UNPARSED_ARGUMENTS)
+		message(FATAL_ERROR "saturn_qoa_file(${source}): it takes NAME <file>, and RATE and CHANNELS if wanted")
+	endif()
+	find_program(SATURN_SATASSET satasset HINTS "${SATURN_HOST_TOOLS}" ENV SATURN_HOST_TOOLS)
+	if(NOT SATURN_SATASSET)
+		message(FATAL_ERROR "satasset not found: build the host tools first (tools/README.md) and pass "
+			"-DSATURN_HOST_TOOLS=<their build folder>")
+	endif()
+	get_filename_component(_src "${source}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+	set(_options "")
+	foreach(_option IN ITEMS RATE CHANNELS)
+		if(arg_${_option})
+			string(TOLOWER "--${_option}" _flag)
+			list(APPEND _options "${_flag}" "${arg_${_option}}")
+		endif()
+	endforeach()
+	set(_qoa_dir "${CMAKE_CURRENT_BINARY_DIR}/qoa")
+	set(_qoa "${_qoa_dir}/${arg_NAME}")
+	add_custom_command(OUTPUT "${_qoa}"
+		COMMAND "${CMAKE_COMMAND}" -E make_directory "${_qoa_dir}"
+		COMMAND "${SATURN_SATASSET}" qoa "${_src}" "${_qoa}" "${_qoa}.h" sound ${_options}
+		DEPENDS "${_src}" "${SATURN_SATASSET}"
+		COMMENT "Encoding ${arg_NAME}"
+		VERBATIM)
+	set(${variable} "${_qoa}" PARENT_SCOPE)
 endfunction()
 
 function(saturn_add_dsp_program name source)

@@ -10,9 +10,9 @@
  *    Description:  The SH-2 side of Janus's sound driver (scsp.h): it loads the 68000 driver into sound
  *                  RAM, copies samples after it (a long one with its ring, #175), and sends commands through
  *                  the mailbox (scsp/sound.h); a song's image (scsp/song.h, #107) loads as a sample does.
- *    Version:      0.4.0
+ *    Version:      0.4.1
  *    Created:      23-11-2026
- *    Modified:     25-11-2026
+ *    Modified:     30-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -24,8 +24,7 @@
 #include <smpc/smc.h>
 #include <scu/map.h>
 
-// SCU User's Manual, Figure 1.5 ("Sound Region"): sound RAM is cache-through at 0x25A00000.
-#define SOUND_RAM(x) (0x25A00000UL + (x))
+#include "scsp-internal.h"
 
 // The driver's image, put there by saturn_add_sound_driver; 4-aligned, even size.
 extern const uint8_t janus_sound_driver_m68k[];
@@ -106,6 +105,25 @@ scsp_sound_queue_entry(const uint16_t *words)
 	mb[SCSP_SOUND_MB_HEAD / 2] = (head + 1) % SCSP_SOUND_QUEUE_LENGTH;
 
 	return SCSP_SOUND_OK;
+}
+
+int32_t
+__scsp_sound_queue(const uint16_t *words)
+{
+	return scsp_sound_queue_entry(words);
+}
+
+uint32_t
+__scsp_sound_take(uint32_t bytes)
+{
+	if (bytes > scsp_sound_free_get()) {
+		return 0;
+	}
+
+	const uint32_t address = _next;
+
+	_next += bytes;
+	return address;
 }
 
 void

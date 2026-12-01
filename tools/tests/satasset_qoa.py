@@ -4,7 +4,7 @@
                   of every kind the reader takes, and through ffmpeg where the machine has it; what the QOA file must
                   hold by the format, decoded by qoa_ref.py; the resampler against pure tones; and every input the
                   format refuses.
-    Version:      0.1.0
+    Version:      0.2.0
     Created:      30-11-2026
     Modified:     30-11-2026
     Author:       Sebastian Toyos
@@ -15,6 +15,11 @@
     written apart from the encoder's, to the samples satasset says it does.
 
     The control of the alias check: the same tone resampled by dropping samples, as no filter would, must fail it.
+
+    The malformed WAVs (#371) are made to have the resampler take the machine's memory, so satasset is given them under
+    a limit of memory and of time (memory_limit.py): each must be refused by its own message, which "out of memory"
+    isn't. The limit's own control: a command that takes more must fail under it, and one that takes less must not.
+    A system that can't hold the limit isn't given those files, and says so.
 """
 
 import math
@@ -23,7 +28,9 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 
+import memory_limit
 import qoa_ref
 
 SCSP_RATE = 44100
@@ -38,6 +45,16 @@ EDGE = 2000
 BAND_DB = 0.02
 TONE_SNR_DB = 80.0
 ALIAS_DB = -80.0
+
+# The rates satasset reads, and the largest float sample (tools/asset/audio.h): the SCSP's rate over 256, rounded up
+# (the lowest pitch of a slot, ST-077-R2 p. 73), eight times 48 kHz, and a 32-bit sample put in a float as it is.
+SOURCE_RATE_MIN = (SCSP_RATE + 255) // 256
+SOURCE_RATE_MAX = 384000
+SAMPLE_MAX = 2.0 ** 31
+# The limits the malformed files are read under: satasset takes a few megabytes and a moment for a good file this
+# short, and the file with a rate of 4e9 Hz asked for 61 GB before #371.
+LIMIT_MB = 512
+LIMIT_SECONDS = 60
 
 
 def _wav(path, rate, channels, frames, kind="pcm16"):
@@ -145,7 +162,108 @@ def _snr(source, decoded):
 	return 10 * math.log10(signal / noise) if noise else 999.0
 
 
-def check(run, tmp):
+def _limited(megabytes, command, cwd):
+	"""Runs a command under memory_limit.py: its CompletedProcess, or None when it took more than LIMIT_SECONDS."""
+	try:
+		return subprocess.run([sys.executable, memory_limit.__file__, str(megabytes), *command], cwd=cwd,
+			capture_output=True, text=True, timeout=LIMIT_SECONDS)
+	except subprocess.TimeoutExpired:
+		return None
+
+
+def _malformed(tmp, d, satasset):
+	"""The WAVs that can't be right (#371), each with the message that must refuse it, and the ones beside them that are
+	read: what fails."""
+	fails = []
+
+	def take(megabytes):
+		return [sys.executable, "-c", f"b = bytearray({megabytes} << 20)"]
+
+	over = _limited(LIMIT_MB, take(2 * LIMIT_MB), tmp)
+	if over is not None and over.returncode == memory_limit.NO_LIMIT:
+		print(f"satasset_qoa: the malformed WAVs are not checked: {over.stderr.strip()}")
+		return fails
+	under = _limited(LIMIT_MB, take(LIMIT_MB // 4), tmp)
+	if over is None or over.returncode == 0 or under is None or under.returncode != 0:
+		return [f"qoa: the control of the memory limit: {2 * LIMIT_MB} MB {over and over.returncode}, "
+			f"{LIMIT_MB // 4} MB {under and under.returncode}; the first must fail and the second must not"]
+
+	def chunk(name, data):
+		return name + struct.pack("<I", len(data)) + data
+
+	def fmt(rate=SCSP_RATE, channels=1, tag=1, bits=16, block=None):
+		block = channels * bits // 8 if block is None else block
+		return chunk(b"fmt ", struct.pack("<HHIIHH", tag, channels, rate, (rate * block) & 0xFFFFFFFF, block, bits))
+
+	def wav(*chunks):
+		body = b"WAVE" + b"".join(chunks)
+		return b"RIFF" + struct.pack("<I", len(body)) + body
+
+	def floats(kind, *values):
+		return struct.pack(f"<{len(values)}{kind}", *values)
+
+	ints = chunk(b"data", struct.pack("<100h", *range(100)))
+	float32 = fmt(tag=3, bits=32)
+	float64 = fmt(tag=3, bits=64)
+	nan = float("nan")
+	inf = float("inf")
+	rates = f"Hz is not a rate this tool reads, {SOURCE_RATE_MIN} to {SOURCE_RATE_MAX} Hz"
+	finite = "isn't a finite number"
+	large = "is past 2^31 times full scale"
+	shape = "not a WAV's"
+	for name, data, message in (
+			# The samples.
+			("a NaN in 32 bits", wav(float32, chunk(b"data", floats("f", 0.5, nan))), f"sample 1 of channel 0 {finite}"),
+			("a NaN in the second channel", wav(fmt(tag=3, bits=32, channels=2),
+				chunk(b"data", floats("f", 0.5, 0.5, 0.5, nan))), f"sample 1 of channel 1 {finite}"),
+			("a negative NaN in 64 bits", wav(float64, chunk(b"data", floats("d", math.copysign(nan, -1.0)))), finite),
+			("an infinity", wav(float32, chunk(b"data", floats("f", inf))), finite),
+			("a negative infinity in 64 bits", wav(float64, chunk(b"data", floats("d", -inf))), finite),
+			("a finite sample past a float's largest", wav(float64, chunk(b"data", floats("d", 1e300))), large),
+			("a float near its largest", wav(float32, chunk(b"data", floats("f", -3e38))), large),
+			# The rates. 4e9 and 44,100 have a common divisor, so the resampler makes a table; 3,999,999,979 has none.
+			("4,000,000,000 Hz", wav(fmt(4000000000), ints), rates),
+			("3,999,999,979 Hz", wav(fmt(3999999979), ints), rates),
+			("the largest rate a header holds", wav(fmt(0xFFFFFFFF), ints), rates),
+			("a Hz over the most", wav(fmt(SOURCE_RATE_MAX + 1), ints), rates),
+			("a Hz under the least", wav(fmt(SOURCE_RATE_MIN - 1), ints), rates),
+			("1 Hz", wav(fmt(1), ints), rates),
+			# The fields and the chunks.
+			("no rate", wav(fmt(0), ints), shape),
+			("no channels", wav(fmt(channels=0, block=2), ints), shape),
+			("a block align of 0", wav(fmt(block=0), ints), shape),
+			("a block align of another width", wav(fmt(block=3), ints), shape),
+			("65,535 channels in a block that can't hold them", wav(fmt(channels=65535, block=2), ints), shape),
+			("a short fmt chunk", wav(chunk(b"fmt ", bytes(14)), ints), "fmt chunk too short"),
+			("no fmt chunk", wav(ints), "without its fmt chunk"),
+			("no data chunk", wav(fmt()), "without its data chunk"),
+			("the data chunk first", wav(ints, fmt()), "without its fmt chunk"),
+			("a chunk longer than the file", wav(fmt(), b"LIST" + struct.pack("<I", 0xFFFFFFFF) + b"1234"), "truncated LIST chunk"),
+			("an fmt chunk longer than the file", wav(b"fmt " + struct.pack("<I", 0xFFFFFFF0) + fmt()[8:]), "truncated fmt  chunk"),
+			("less than a sample", wav(fmt(channels=2), chunk(b"data", b"123")), "no sound in it"),
+			# What is read: the last of each side, and a data chunk of the size a program that writes to a pipe leaves.
+			("the most", wav(fmt(SOURCE_RATE_MAX), ints), None),
+			("the least", wav(fmt(SOURCE_RATE_MIN), ints), None),
+			("a sample past full scale, held at it", wav(float32, chunk(b"data", floats("f", 1.5, -SAMPLE_MAX))), None),
+			("a data chunk with its size at the most", wav(fmt(), b"data" + struct.pack("<I", 0xFFFFFFFF) + ints[8:]), None)):
+		with open(os.path.join(d, "malformed.wav"), "wb") as f:
+			f.write(data)
+		for path in ("x.qoa", "x.h"):
+			if os.path.exists(os.path.join(d, path)):
+				os.remove(os.path.join(d, path))
+		r = _limited(LIMIT_MB, [satasset, "qoa", "qoa/malformed.wav", "qoa/x.qoa", "qoa/x.h", "sound"], tmp)
+		if r is None:
+			fails.append(f"qoa: a WAV with {name}: not done in {LIMIT_SECONDS} s")
+		elif message is None:
+			if r.returncode:
+				fails.append(f"qoa: a WAV with {name} (it must be read): exit {r.returncode}: {r.stderr.strip()!r}")
+		elif r.returncode != 1 or message not in r.stderr or os.path.exists(os.path.join(d, "x.qoa")):
+			fails.append(f"qoa: a WAV with {name}: exit {r.returncode}, {r.stderr.strip()!r}; expected exit 1, no file, "
+				f"and {message!r}")
+	return fails
+
+
+def check(run, tmp, satasset):
 	fails = []
 	d = os.path.join(tmp, "qoa")
 	os.makedirs(d)
@@ -308,4 +426,4 @@ def check(run, tmp):
 		r = run(*args)
 		if r.returncode != code:
 			fails.append(f"qoa: {what}: exit {r.returncode}, expected {code}: {r.stderr.strip()!r}")
-	return fails
+	return fails + _malformed(tmp, d, satasset)

@@ -1,0 +1,57 @@
+# Name:         CMakeLists.txt
+# Description:  The streamed sound test's discs (#17): one program built once for each thing it does (AST_DISC,
+#               audio_stream_test.h). sdk/tests/audio_stream.py writes the files they play and read, configures this
+#               project, runs the discs and checks the record, sound RAM and the sound.
+# Version:      0.1.0
+# Created:      30-11-2026
+# Modified:     30-11-2026
+# Author:       Sebastian Toyos
+
+# A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
+#   cmake -S sdk/tests/audio_stream -B <build> -G Ninja --toolchain <sdk>/cmake/sh2eb-elf.cmake
+#   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF -DSATURN_BUILD_TESTS=OFF
+#   	-DAST_FILES=<the folder audio_stream.py wrote: LONG.QOA, VOICE.QOA, BROKEN.QOA, DATA.BIN and PACK.BIN>
+#   	-DAST_DISCS=<the discs to build, of the names below>
+#   	[-DAST_DRIVER=<a folder with a driver's sources in the place of sdk/sound: a control's>]
+
+cmake_minimum_required(VERSION 3.21)
+project(audio_stream LANGUAGES C CXX ASM)
+
+if(NOT SATURN_SDK)
+	message(FATAL_ERROR "SATURN_SDK is not set: the repository's sdk/ folder")
+endif()
+if(NOT EXISTS "${AST_FILES}/LONG.QOA" OR NOT AST_DISCS)
+	message(FATAL_ERROR "AST_FILES is not the folder audio_stream.py writes, or AST_DISCS names no disc")
+endif()
+add_subdirectory("${SATURN_SDK}" sdk)
+
+if(AST_DRIVER)
+	# The symbols scsp_sound_init() copies the driver from are this target's name and _m68k.
+	saturn_add_m68k_program(janus_sound_driver
+		SOURCES "${AST_DRIVER}/vectors.sx" "${AST_DRIVER}/driver.c"
+		INCLUDE_DIRECTORIES "${AST_DRIVER}" "${SATURN_JANUS_STAGE}/include/janus")
+	add_dependencies(janus_sound_driver janus_stage)
+endif()
+
+foreach(_disc IN LISTS AST_DISCS)
+	set(_files "${AST_FILES}/LONG.QOA" "${AST_FILES}/VOICE.QOA" "${AST_FILES}/BROKEN.QOA")
+	set(_packed "")
+	if(_disc STREQUAL "reads")
+		list(APPEND _files "${AST_FILES}/DATA.BIN")
+		set(_packed COMPRESSED "${AST_FILES}/PACK.BIN")
+	endif()
+	saturn_add_disc(audio_stream_${_disc}
+		SOURCES main.c
+		LIBRARIES codec
+		FILES ${_files}
+		${_packed}
+		IP_TITLE "SATURN-FULLSET AUDIO STREAM"
+	)
+	string(TOUPPER "AST_${_disc}" _name)
+	target_compile_definitions(audio_stream_${_disc} PRIVATE AST_DISC=${_name})
+	if(AST_DRIVER)
+		saturn_embed_m68k_program(audio_stream_${_disc} janus_sound_driver)
+	else()
+		saturn_add_sound_driver(audio_stream_${_disc})
+	endif()
+endforeach()

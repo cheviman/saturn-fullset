@@ -4299,6 +4299,82 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     to itself, with no slot playing, so a console's figures can only be worse there. The issue's purposes (menu
     music, in-game music, effect, cutscene) aren't an option yet: `RATE` and `CHANNELS` are given by hand, and
     the listening will say what each purpose can do with.
+- **Streamed sound is QOA from the disc, through a ring that the 68000 clears behind the slots** (30-11-2026, #17's
+  audio half). `codec/stream.h` plays one sound at a time, looped to the sample; under it, `scsp_sound_feed_*`
+  (`scsp.h`) plays what a program writes. The costs are the native's (Windows, BIOS 1.01a (U)), at 26.8 MHz and for
+  44.1 kHz stereo; nothing is measured on the console yet.
+  - **What each part costs** (a scratch disc that timed each one 16 times, not kept): decoding takes 20.7% of an SH-2
+    (2.35 us a sample, #50's figure); decoding straight into sound RAM adds 4.3%, a copy of words 8.0% and one of
+    longwords 5.6%. On the console a longword written there takes 33.80 cycles and a word 18.54 (#117), so the order is
+    the same. **The copy of longwords is used**, for 1.3% over decoding straight into it: the ring's end, a block's edge
+    and a loop's sample can be at any sample, where the decoder writes 20 at a time, and the slave can decode. A command
+    to the CD block takes 0.38 ms and a sector 0.95 (two commands and 0.19 ms to move it), so the partition is looked
+    at every 4 updates while it has sectors. The emulator's SCU DMA (0.05 us a sample) isn't believed: the DMA's
+    timing is open there, and it wasn't tried on the console.
+  - **Who decodes**: the master, in the update, or the slave, as a job (#49). `audio_stream.py`'s cost discs, 600
+    updates at 60 a second: 30.2% of the master (5.0 ms an update, 8.2 the longest) or 10.4% (1.7 and 5.2) with the
+    slave. One run gave 1,278 s for a call and passed: a torn reading of FRC, worked out and not traced (#395). The
+    test now reads the count until two agree, and a time that can't be fails it. An update decodes what plays between two, and twice that when it's behind.
+  - **The buffers, and why three**: the CD block's own RAM holds 32 to 64 sectors of the file (1.8 to 3.7 s of
+    285 kbps) and costs the program nothing; work RAM holds 8 sectors, which a frame can't outgrow however it lies, and
+    the piece being decoded, 33 KB in all; and sound RAM holds the feed, 8 blocks of 4,096 samples (128 KB, 743 ms).
+    The first is for the drive being late and the last for the program. A whole second buffer in work RAM would only
+    repeat the first.
+  - **The margin from the real drive's rate**, not the emulator's nor the SAROO's (7 times faster, #34): 17.4
+    sectors a second of the 150 a 2x drive reads. The next 32 take 213 ms each 1.8 s, so the drive has 1.6 s to seek to
+    them, and with another read's 32 in between, two seeks have 1.4 s. //? How long a real drive's seek takes is in
+    no manual we have and isn't measured: it takes a CD-R (#324). The native's takes 7 ms.
+  - **A late program or drive is heard as silence, and never as old sound.** Only the 68000 can do it while the SH-2 is
+    busy, so the driver (0.6.0, `FEED_OPEN` and `FEED_START`) clears the ring when it opens it, and
+    each block once its slot has left it. It shares two counts with the SH-2, the block the slot is in (CA, p. 88) and
+    the blocks cleared, and the SH-2 writes only in clear blocks that are two or more ahead of the slot's. The two
+    never write in the same place, so there is nothing to lock. After a silence the sound goes on from its next sample,
+    three blocks ahead: with two, it stopped again after 3,600 samples. One silence is one underrun, however many times
+    the program comes to write during it.
+  - **The two slots of a stereo feed start at the same sample**, with one KYONEX (p. 35). Two plays in a row start a few
+    samples apart (#106's mix has 6).
+  - **The other reads go on**, and `cd_block_sector_read()` and `cd_block_sectors_read()` have a hook for it
+    (`cd_block_read_hook_set()`). It couldn't be only new functions: those two connect the drive to their filter before
+    they give it their range, so a sector of the sound that comes in between would be taken for their file's first, and
+    `fopen()`, `cdfs` and `fs_load()` all read through them. While a sound plays, the stream reads for them: it stops
+    the drive, waits until the drive says it has stopped, reads 32 sectors at a time while it keeps decoding, and goes
+    back for the sound when it has under 32 sectors. With no hook, as without this, they do what they did. Each 0x63
+    this code sends is for one sector, for the SAROO's sake; `cd_block_sectors_read()`'s own still asks for more (#392).
+  - **What is lost is found out by counting.** The sectors are a sequence, and each is known by its place in it. If the
+    partition has fewer than it had (the first `fopen()` calls `cd_block_init()`, #394) or more than were asked for,
+    or a command fails, or a frame's header isn't the one the file must have there, the drive is stopped, the
+    partition emptied, and the sequence read again from the next sector needed. The order matters: while the
+    first version emptied it with the drive still reading, sectors of the old range went in as the new one's (15 reads
+    again of a broken frame, where 3 are made).
+  - **The loop goes to the sample**: the frame with `loop_start` is read and decoded from its first sample, and the ones
+    before it aren't heard, in the same share of time an update has for any other. So a loop has a frame (5,120
+    samples) or more. //? A short loop also makes the drive seek at each turn.
+  - **The test** (`sdk/tests/audio_stream.py`): the reference is the file decoded in Python by the specification's
+    decoder. First sound RAM: the program reads back each block once it's written, the first 32 are compared whole and
+    all by a hash, and the ones ahead of the slots in the emulator's dump too. Then the output, sample for sample:
+    the sound is 44.1 kHz, so no output is between two samples and no model of the interpolation is needed (#376's
+    models aren't used). Each must be its sample times one gain, fitted to the first block, within 2 steps of 16 bits.
+    The loop disc gives 150 blocks of stereo and 588,465 samples in order, twice through the loop. With other reads (1
+    MB with `cd_block_sectors_read()`, 12 sectors far apart, the first `fopen()` and 1 MB with `fread()`, `fs_load()` of
+    60,000 bytes, and a `cd_block_init()` on purpose) there are 1,622,668 in order, no silence, and the bytes read are
+    the files'. With the delays there must be 0 underruns after 433 ms without an update, 1 after 1.5 s, the same 1 with
+    the drive held 1.7 s, and 2 after 7 s, the two silences where they are counted, and nothing lost or repeated.
+  - **Its controls**, each held to the failure it's for: a loop that begins a sample later fails in sound RAM and in
+    the output at the first sample of the second pass (the output at that very sample, sound RAM in its block); the late reads, checked as a sound that isn't late, fail as
+    underruns and as silences; and the same delays with a driver that doesn't clear are heard repeating an old lap.
+  - **What was there against 99fb11aa's SDK**, the same emulator and tools, the whole `--audio` of 13 discs: 5 are the
+    same bytes, 3 of them with no sound of their own. Another 5 have the same sound, moved whole: the two with the
+    16-bit long sample by 3 samples, and #106's three by 737, about a frame. The other 3, the songs, aren't the same
+    bytes. `song.py` passes with its controls, against the .mid and the .sf2. `song_play` has the same 332 events
+    with the same registers, but for the samples' address (the driver grew 2,180 bytes), and its key ons and offs
+    come up to 4 samples earlier against the first, of a 256-sample tick. The control, 99fb11aa's driver with a
+    short wait before its loop, moves 9 of the 160 by up to 3 samples either way. That is the loop's place against
+    the samples, and it explains part of this: here 110 move, 80 of them by 1. `slot_key_on`,
+    `stream_fill_step` and `song_key_off_voices` are the same instructions. //? What moves the 80 wasn't traced; the
+    song's code is inlined in `start()`, which changed. The mailbox's version stays 4: with a 5, satasset refused
+    the test's driver, and the new commands change nothing that a song uses.
+  - Not done: the console, Linux and macOS; more than one sound at a time; and a compressed format other than QOA. The
+    video half of #17 isn't started, and its title asks for formats that #50 rules out. #17 stays open.
 - **A modern video decoder doesn't fit in two SH-2 at a size worth playing** (30-11-2026, #50). `sdk/tests/video.py`
   encodes a clip with x264 as H.264 baseline (one I frame, then P frames with one reference), decodes it on the
   native with h264bsd (Android's decoder, 42bcb5d, Apache 2.0, cloned by `--fetch` and only measured) and checks the
