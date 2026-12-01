@@ -92,9 +92,17 @@ Sega's original headers was not checked: the original headers were not read.
   - The `list_*.txt` files are #271's: `list_frames` (each frame's tables), `list_sort` and
     `list_depth` (the order), `list_sprites` (one command for each call of the three sprite
     functions), `list_corners` (the corner a command starts at), `list_models`, `list_limits`,
-    `list_z` (what the calls return) and `list_sines` (`slDispSpriteHV`'s cosine and sine). Each one
+    `list_z` (what the calls return) and `list_sines` (the sizes of `slDispSpriteHV`'s cosine and
+    sine); `list_turns` is #361's (the same two with their sign, and turned sprites whose dots
+    depend on their last digit). Each one
     opens with how its lines are written; the calls have every argument as a value, and a model its
     points, faces and attributes.
+  - `event_open.txt` (#331) has the calls and what they left in the lists, in `event.md`'s notation.
+    The ones of #250 are `slScrMatSet.txt` (matrices and the rotation table they give),
+    `slConvert3Dto2DFX.txt`, `gouraud.txt`, `near_clip.txt` and `smpc_ports.txt` (the SMPC registers
+    each call writes). #251's are `gfs.txt`, `cdc.txt` (with the CD block's commands), `snd.txt`,
+    `pcm.txt` and `cpk.txt` (the movies' SHA-256, how they were made and each picture's CRC-32).
+    Each one opens with how its lines are written.
 
 ## How it is made
 
@@ -130,10 +138,11 @@ On the spec side's machine, outside this repository:
 The emulator is the native one. Where the console disagrees with it, the console wins (CLAUDE.md),
 and a measurement taken only on the native says so.
 
-## Where it stands (28-11-2026, and 30-11-2026 for #270 and #271)
+## Where it stands (28-11-2026; 30-11-2026 and 01-12-2026 for #270, #271, #361, #331, #250 and #251)
 
-- **118 of the 188 functions are measured**; 55 of those have a sentence checked against their
-  record (the 14 scroll functions of #270, the sprite functions of #271, the matrix functions, the scroll positions and scales, DMA, the polygons, perspective,
+- **`py spec/check.py` counts what is measured** and lists what is open. Some sections have a
+  sentence checked against their record (the 14 scroll functions of #270, the functions of #250's
+  last part, below, the sprite functions of #271, the matrix functions, the scroll positions and scales, DMA, the polygons, perspective,
   window, the display off, and the light, depth, flat color, Z display level and sprite command
   on a quad that uses them), the others have the records alone.
 - **Round 2 (#250)** is in 81 sections: one call per frame in one program, each argument changed
@@ -159,25 +168,62 @@ and a measurement taken only on the native says so.
   The text alone gives the 544 sprite calls and the 114 orders of `list_sort.txt`; with one bit
   turned over in each line, all 608 lines that hold a command or an order are reported (the other
   50 say "no command"). The native is the one of commit 64dd70a. What isn't a rule is `//?`:
-  `slDispSpriteHV`'s exact sine (#361, its values for 3039 angles are in the records), a
-  polygon's points far off the screen, the list when quads pass `MaxVertices`, and why
+  a polygon's points far off the screen, the list when quads pass `MaxVertices`, and why
   `SpriteBufSize` too small stops the program.
-- **70 are open (`//?`)**: the 51 SBL functions (GFS, CDC, CPK, SND, SYS), which need disc files, CD
-  audio, a movie or the sound driver in the probe (#251); and 19 SGL functions whose effect is
-  outside VDP2's registers, the VDP1 list and the probe's text, or needs a state the probe doesn't
-  set up yet: the port functions (`slSetPortData1`, `slSetPortData2`, `slSetPortDir1`,
-  `slSetPortExt1`, `slSetPortExt2`), the SMPC ones that lose the probe's text or stop the native
-  (`slCheckIntBackSet`, `slRequestCommand`, #252), the Gouraud tables (`slInitGouraud`,
-  `slSetGouraudTbl`, `slSetGouraudColor`: a Gouraud-shaded polygon is the case still to write),
-  `slCurColor` and `slCurRpara`, the PCM ones (`slPCMOff`, `slPCMParmChange`, #251), `slSynch`,
-  `slTVOn`, `slSlaveFunc`, `slIntFunction`, and `slRparaInitSet` (no case yet).
-- **Partial**: `slNearClipFlag` (a polygon crossing the near plane is still to measure).
-- **Where round 2 stops short**: some sweeps stop partway (a variant SGL doesn't come back from,
-  said in the section), the round-1 records of the functions that write VRAM (`slBack1ColSet`, the
-  rotation tables) have no sweep of their VRAM yet, and arguments are changed one at a time.
-- **Five SMPC functions** (`slCheckIntBackSet`, `slRequestCommand`, `slSetPortDir2`,
-  `slSetPortSelect1`, `slSetPortSelect2`): after them the probe's serial text came back with
-  characters lost, so their return values are not given. `//?` The cause is not known (#252).
+- **`slDispSpriteHV`'s sine, cosine and rounding (#361)** are exact rules now: the two values in
+  all 65535 angles that turn a sprite, and how its corners are rounded, read to 1/65536 (1080
+  readings), with 320 new commands and the 117 turned ones of #271. Written again from the text
+  alone, the rules give every line of the records, and five rules broken in one place each don't.
+- **The native of commit 99fb11aa (30-11-2026)**, the one #361 and what comes after it were measured
+  on: nine older programs (of #22, #255, #256, #306 and #271) run on it again print the same
+  text and leave the same VDP1 VRAM, VDP2 VRAM and color RAM. The seven first run on the native of
+  28-11-2026 leave another TVSTAT, 12787 other bytes of sound RAM and 3 of the SCSP's registers, the
+  same ones in all seven: they are what the BIOS left, and came with the native's own changes of 28
+  and 29-11-2026. The native of commit 64dd70a and this one give the same hashes in every frame of
+  the one run on both. The records are differences between two runs of the same native, so none changes; the
+  comparison of two IPs in `system.md` gives a few other numbers, and they are there.
+- **Round 2's last part (#250)**, on the native of commit 99fb11aa: the functions round 1 and its
+  sweeps showed nothing of. These are rules now, and each one gives every line of its record when it
+  is written again from the text alone, and doesn't when it is broken in one place:
+  - the rotation table of `slScrMatSet` in 480 cases (the coefficient address in 479, the other one
+    passes 32 bits), `slScrMatConv` (2000 matrices against `slInversMatrix`), `slMakeKtable`'s 32768
+    longwords, and `slConvert3Dto2DFX`'s 400 calls;
+  - Gouraud shading with `slPutPolygonX`: the index of 960 vertices, and the 256 words of 8 color
+    tables;
+  - the port functions, INTBACK and `slRequestCommand`: 116 lines. The ones that refuse return
+    FFFFFFFF while INTBACK runs, which is what #252 had found for four of them, and work after
+    `slIntBackCancel`.
+
+  The other ones have their text and record: `slRparaInitSet`, `slCurRpara`, `slBack1ColSet`'s color
+  in VRAM, `slCurColor`, `slTVOn`, `slTVOff`, `slSlaveFunc`, `slIntFunction`, what `slSynch` waits
+  for, and `slNearClipFlag`, whose moved corners aren't a rule yet.
+- **When a change is written**: VDP2's registers, in the transfer after V-blank-in (above), but
+  slTVOff writes TVMD in the call too. The rotation tables go to VDP2 VRAM in every V-blank. The
+  writes of `slBack1ColSet`, `slMakeKtable` and `slPrint` to VDP2 VRAM, and of the port functions to
+  the SMPC, are made in the call. `math.md`'s functions are over when they return: their records
+  read the matrix, or what they wrote, right after the call.
+- **What #250 still asks for**: a record per argument of the functions whose section has only
+  round 1's calls (`//?` in each one: `slMapNbg2`, `slLight`, `slSetAmbient`, `slSetDepthLimit`,
+  `slSetDepthTbl`, `slSetFlatColor`, `slZdspLevel`, `slPerspective` and some of `math.md`'s). Some
+  sweeps stop partway (a variant SGL doesn't come back from, said in the section), and arguments are
+  changed one at a time.
+- **The SBL functions and SGL's PCM (#251)**, on the native of commit 99fb11aa, with files, CD-DA
+  tracks and movies of the probe's own. The sound driver and its area map are Sega's, and only
+  where they go is given. Each of the 51 functions has its record:
+  - GFS's 15 functions: a model written from the text alone gives the record;
+  - CDC's five: the CD block command of each call, in 27 calls;
+  - SND's commands, which entry they take, and the CD's level and pan in the SCSP: 27 lines. What the
+    analysis gives with sound isn't measured;
+  - CPK's 19: a decoder written from Cinepak's public description and the colors in `cinepak.md`
+    gives the 90 pictures of the one-strip and two-strip movies, byte by byte. Pictures of three
+    strips come out wrong, and chunks with an odd size stop the program;
+  - `SYS_Exit` and `SYS_CheckTrack`, which end in the BIOS's CD player.
+
+  The PCM functions are measured with sounds that don't have to refill their buffer. A longer one
+  stops the program when it ends (`//?` in `slPCMOn`, #399).
+- **Open**: every function has a record now, but that doesn't mean all of it is known. What isn't is
+  `//?` in each section, and `py spec/check.py` lists the sections with one. Nothing has been
+  measured on the console.
 - **The judge's reference**: 35 of SaturnRingLib's 39 samples build with Sega's SGL and our
   toolchain and run 1500 frames on the native, and each gives the same per-frame hashes in two
   runs. Of the other four, one needs #248 and three need build steps the spec side's script

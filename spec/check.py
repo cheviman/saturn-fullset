@@ -2,9 +2,9 @@
 #	Name:         check.py
 #	Description:  Checks spec/ (#22): interface.json is well formed, every macro has its sentence, and every
 #	              function has its section in its module's file, measured or marked //?
-#	Version:      0.1.0
+#	Version:      0.2.0
 #	Created:      28-11-2026
-#	Modified:     28-11-2026
+#	Modified:     30-11-2026
 #	Author:       Sebastian Toyos
 #
 # It reads only spec/, so the implementation side (#18) can run it too. Exit 1 when something is missing;
@@ -17,6 +17,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SECTIONS = ('headers', 'functions', 'types', 'constants', 'macros', 'variables')
 # A function's section: "## `name`", up to the next "## " heading.
+# A record: "Measured:" or, with the issue that took it, "Measured (#250):".
+MEASURED = re.compile(r'Measured(?: [(]#[0-9]+[)])?:')
 HEADING = re.compile(r'^## `(\w+)`\s*$', re.M)
 
 
@@ -66,7 +68,7 @@ def main():
 			body = secs.get(n)
 			if body is None:
 				errors.append(f'{mod}.md: no section for {n}')
-			elif 'Measured:' in body:
+			elif MEASURED.search(body):
 				measured += 1
 				if '//?' in body:
 					open_items.append(f'{mod}.md {n}: measured, with open questions')

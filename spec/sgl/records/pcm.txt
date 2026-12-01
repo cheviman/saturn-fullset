@@ -1,0 +1,90 @@
+# SGL's PCM functions with Sega's sound driver (#251), as the probe printed it
+# Measured on the native emulator, commit 99fb11aa (saturn_headless.exe, SHA-256 68fe5cf8d5da0db5), BIOS 1.01a (U), with Sega's SGL and its sound driver (its bytes aren't here).
+# Sound started in SaturnRingLib's order: slSoundOffWait, SND_Init, SND_ChgMap(0), slInitSound, CDC_CdInit(0, 0, 5, 15), SND_SetCdDaLev(7, 7), slSoundOnWait and 30 frames.
+# The PCMs: channel c, level 127, pan 0, pitch 7000H (11025 Hz), 4096 samples of 16 bits (8192 bytes), mono, unless said. PCM_Work is 0x25A78000, PCM_WkSize 8000H. What each call returned is R0 as
+# a signed number (the header says bool for all of them but slPCMOn); where R0 was an address it isn't given. A "slot" line is an SCSP slot that changed since the last
+# look (its word at 0 left out of the comparison), and its 12 words.
+slPCMStat before -> 0
+slPCMOn(16 bit mono, channel 0, 4096 samples at 11025 Hz) -> 0
+slPCMStat at once -> 1
+slPCMStat 3 frames later -> 1
+  slot 0:0827C00000001FFF001F001F00000000700000000000E000
+slPCMStat gives 0 at frame -> 48
+slPCMOn again -> 0
+slPCMParmChange(level 60, pan 10) -> an address, not a number
+  slot 0:0827C00000001FFF001F001F007000007000000000006100
+slPCMParmChange(level 127, pan -10) -> an address, not a number
+  slot 0:0827C00000001FFF001F001F00700000700000000000F100
+slPCMParmChange(pitch 6800) -> an address, not a number
+  slot 0:0827C00000001FFF001F001F00700000680000000000E000
+slPCMOff -> -16
+slPCMStat at once -> 0
+slPCMStat 3 frames later -> 0
+slPCMOff with nothing playing -> 1
+slPCMParmChange with nothing playing -> an address, not a number
+size=00000000
+  slPCMOn -> 0
+  slPCMStat at once -> 1
+  slPCMStat gives 0 at frame -> 25
+size=00000100
+  slPCMOn -> 0
+  slPCMStat at once -> 1
+  slPCMStat gives 0 at frame -> 25
+size=000008FF
+  slPCMOn -> 0
+  slPCMStat at once -> 1
+  slPCMStat gives 0 at frame -> 25
+size=00000900
+  slPCMOn -> 0
+  slPCMStat at once -> 1
+  slPCMStat gives 0 at frame -> 25
+size=00000901
+  slPCMOn -> 0
+  slPCMStat at once -> 1
+  slPCMStat gives 0 at frame -> 25
+size=00001000
+  slPCMOn -> 0
+  slPCMStat at once -> 1
+  slPCMStat gives 0 at frame -> 25
+size=00002000
+  slPCMOn -> 0
+  slPCMStat at once -> 1
+  slPCMStat gives 0 at frame -> 47
+mode=00000010
+  slPCMOn, 4096 bytes -> 0
+  slot 0:0837E00000001FFF001F001F00000000700000000000E000
+  slPCMStat gives 0 at frame -> 47
+mode=00000080
+  slPCMOn, 4096 bytes -> 0
+  slot 0:0827800000001FFF001F001F00000000700000000000EF00
+  slot 1:0827C00000001FFF001F001F00000000700000000000FF00
+  slPCMStat gives 0 at frame -> 25
+mode=00000090
+  slPCMOn, 4096 bytes -> 0
+  slot 0:0837C00000001FFF001F001F00000000700000000000EF00
+  slot 1:0837E00000001FFF001F001F00000000700000000000FF00
+  slPCMStat gives 0 at frame -> 25
+0: slPCMOn on that channel -> 0
+1: slPCMOn on that channel -> 1
+2: slPCMOn on that channel -> -2
+3: slPCMOn on that channel -> -2
+slPCMOn on channel 0 while it plays -> -2
+  slot 0:0827C00000001FFF001F001F00000000700000000000E000
+  slot 2:0827800000001FFF001F001F00000000700000000000E000
+0: slPCMOff -> 1
+1: slPCMOff -> -13
+2: slPCMOff -> 1
+3: slPCMOff -> 1
+channel 9: slPCMOn -> 1
+  slPCMStat -> 1
+  slPCMOff -> -13
+
+# After a sound ends: one program each, with slInitSound alone, pitch 0 (44100 Hz); "n:s" is slPCMStat after n frames.
+size 4096, mode 0: slPCMOn -> 0; 10:1 20:0 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0
+size 8192, mode 0: slPCMOn -> 0; 10:1 20:0 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0
+size 8194, mode 0: slPCMOn -> 0; 10:1 20:0 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0
+size 16384, mode 0: slPCMOn -> 0; 10:1 and then nothing more: the program stopped
+size 4096, mode 16: slPCMOn -> 0; 10:1 20:0 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0
+size 8192, mode 16: slPCMOn -> 0; 10:1 and then nothing more: the program stopped
+size 8192, mode 128: slPCMOn -> 0; 10:1 20:0 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0
+size 16384, mode 128: slPCMOn -> 0; 10:1 20:0 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0

@@ -1,0 +1,312 @@
+# GFS on a disc of the probe's own files (#251), as the probe printed it
+# Measured on the native emulator, commit 99fb11aa (saturn_headless.exe, SHA-256 68fe5cf8d5da0db5), BIOS 1.01a (U), with Sega's GFS linked.
+# The files: byte i of file number n is (7 i + 13 (i >> 8) + n) & 255, with n and the size: A5000.BIN 1, 5000; B4096.BIN 2, 4096; C0.BIN 3, 0;
+# D1.BIN 4, 1; E204810.BIN 5, 204810; F2049.BIN 6, 2049; DIR1/SUB1.BIN 7, 3000; DIR1/SUB2.BIN 8, 2048; DIR1/DEEP/X.BIN 9, 100; DIR2/Y.BIN 10, 6144.
+# 0.BIN is the program, and ABS.TXT, BIB.TXT and CPY.TXT are there too. The folder in use is one of two tables of 24 names; GFS_Init takes 4 files.
+# "right n, written up to m" is of the buffer, filled with 5A before the read: its first n bytes are the file's from the place read, and the byte m
+# is the last one that isn't 5A. A listing has one line for each GFS_GetDirInfo(n): what it returned, dirrec's fields, and the table's name.
+# "tell" and "eof" are GFS_Tell and GFS_IsEof. GFS_GetFileSize and GFS_GetFileInfo print what they wrote, in the order of their arguments.
+# GFS_Load and GFS_Open are by the file's name: the id is GFS_NameToId's. The control, the same binary with prog off, prints nothing of this.
+GFS_Init(4, work, names) -> 14
+tbl.ndir after -> 24
+root
+  [0] 0 fad 173 size 2048 unit 0 gap 0 fn 0 atr 128 name .
+  [1] 0 fad 173 size 2048 unit 0 gap 0 fn 0 atr 128 name ..
+  [2] 0 fad 181 size 58738 unit 0 gap 0 fn 0 atr 0 name 0.BIN
+  [3] 0 fad 210 size 5000 unit 0 gap 0 fn 0 atr 0 name A5000.BIN
+  [4] 0 fad 213 size 6 unit 0 gap 0 fn 0 atr 0 name ABS.TXT
+  [5] 0 fad 214 size 4096 unit 0 gap 0 fn 0 atr 0 name B4096.BIN
+  [6] 0 fad 216 size 6 unit 0 gap 0 fn 0 atr 0 name BIB.TXT
+  [7] 0 fad 217 size 0 unit 0 gap 0 fn 0 atr 0 name C0.BIN
+  [8] 0 fad 218 size 0 unit 0 gap 0 fn 0 atr 0 name CPY.TXT
+  [9] 0 fad 219 size 1 unit 0 gap 0 fn 0 atr 0 name D1.BIN
+  [10] 0 fad 174 size 2048 unit 0 gap 0 fn 0 atr 128 name DIR1
+  [11] 0 fad 175 size 2048 unit 0 gap 0 fn 0 atr 128 name DIR2
+  [12] 0 fad 220 size 204810 unit 0 gap 0 fn 0 atr 0 name E204810.BIN
+  [13] 0 fad 321 size 2049 unit 0 gap 0 fn 0 atr 1 name F2049.BIN
+GFS_NameToId("A5000.BIN") -> 3
+GFS_NameToId("B4096.BIN") -> 5
+GFS_NameToId("C0.BIN") -> 7
+GFS_NameToId("D1.BIN") -> 9
+GFS_NameToId("E204810.BIN") -> 12
+GFS_NameToId("F2049.BIN") -> 13
+GFS_NameToId("DIR1") -> 10
+GFS_NameToId("DIR2") -> 11
+GFS_NameToId("0.BIN") -> 2
+GFS_NameToId("NOFILE.BIN") -> -9
+GFS_NameToId("a5000.bin") -> -9
+GFS_NameToId("A5000.BIN;1") -> -9
+GFS_NameToId(".") -> 0
+GFS_NameToId("..") -> 1
+GFS_NameToId("") -> -9
+GFS_NameToId("SUB1.BIN") -> -9
+[load]
+A5000.BIN ofs 0 size 5000 GFS_Load -> 5000
+  right 5000, written up to 5000
+A5000.BIN ofs 0 size 8192 GFS_Load -> 5000
+  right 5000, written up to 5000
+A5000.BIN ofs 1 size 3000 GFS_Load -> 2952
+  right 2952, written up to 2952
+A5000.BIN ofs 2 size 2048 GFS_Load -> 904
+  right 904, written up to 904
+A5000.BIN ofs 0 size 100 GFS_Load -> 100
+  right 100, written up to 100
+A5000.BIN ofs 0 size 2049 GFS_Load -> 2049
+  right 2049, written up to 2049
+A5000.BIN ofs 3 size 2048 GFS_Load -> 0
+  right 0, written up to 0
+B4096.BIN ofs 0 size 4096 GFS_Load -> 4096
+  right 4096, written up to 4096
+C0.BIN ofs 0 size 2048 GFS_Load -> 0
+  right 0, written up to 0
+D1.BIN ofs 0 size 1 GFS_Load -> 1
+  right 1, written up to 1
+D1.BIN ofs 0 size 2048 GFS_Load -> 1
+  right 1, written up to 1
+A5000.BIN ofs -1 size 2048 GFS_Load -> -15
+  right 0, written up to 0
+A5000.BIN ofs 0 size 0 GFS_Load -> 0
+  right 0, written up to 0
+GFS_Load(-1) -> -10
+GFS_Load(99) -> -10
+GFS_Load of a folder -> 2048
+[open]
+A5000.BIN opened
+  GFS_GetFileSize: 2048 3 904
+  GFS_GetFileInfo: 3 0 5000 0
+  tell -> 0
+  eof -> 0
+B4096.BIN opened
+  GFS_GetFileSize: 2048 2 2048
+  GFS_GetFileInfo: 5 0 4096 0
+  tell -> 0
+  eof -> 0
+C0.BIN opened
+  GFS_GetFileSize: 2048 0 2048
+  GFS_GetFileInfo: 7 0 0 0
+  tell -> 0
+  eof -> 1
+D1.BIN opened
+  GFS_GetFileSize: 2048 1 1
+  GFS_GetFileInfo: 9 0 1 0
+  tell -> 0
+  eof -> 0
+E204810.BIN opened
+  GFS_GetFileSize: 2048 101 10
+  GFS_GetFileInfo: 12 0 204810 0
+  tell -> 0
+  eof -> 0
+F2049.BIN opened
+  GFS_GetFileSize: 2048 2 1
+  GFS_GetFileInfo: 13 0 2049 1
+  tell -> 0
+  eof -> 0
+GFS_Open(-1) NULL
+GFS_Open(99) NULL
+opened at once, of 6, with 4 in GFS_Init -> 3
+opened again after closing -> 1
+[read]
+GFS_Open A5000.BIN
+GFS_Fread sct 1 bytes 2048 -> 2048
+  right 2048, written up to 2048
+  GFS_Tell -> 1
+  GFS_IsEof -> 0
+GFS_Fread sct 1 bytes 2048 -> 2048
+  right 2048, written up to 2048
+  GFS_Tell -> 2
+  GFS_IsEof -> 0
+GFS_Fread sct 1 bytes 2048 -> 904
+  right 904, written up to 904
+  GFS_Tell -> 3
+  GFS_IsEof -> 1
+GFS_Fread sct 1 bytes 2048 -> 0
+  right 0, written up to 0
+  GFS_Tell -> 3
+  GFS_IsEof -> 1
+GFS_Open A5000.BIN
+GFS_Fread sct 3 bytes 6144 -> 5000
+  right 5000, written up to 5000
+  GFS_Tell -> 3
+  GFS_IsEof -> 1
+GFS_Fread sct 1 bytes 2048 -> 0
+  right 0, written up to 0
+  GFS_Tell -> 3
+  GFS_IsEof -> 1
+GFS_Open A5000.BIN
+GFS_Fread sct 3 bytes 5000 -> 5000
+  right 5000, written up to 5000
+  GFS_Tell -> 3
+  GFS_IsEof -> 1
+GFS_Open A5000.BIN
+GFS_Fread sct 2 bytes 3000 -> 3000
+  right 3000, written up to 3000
+  GFS_Tell -> 2
+  GFS_IsEof -> 0
+GFS_Fread sct 1 bytes 2048 -> 904
+  right 904, written up to 904
+  GFS_Tell -> 3
+  GFS_IsEof -> 1
+GFS_Open A5000.BIN
+GFS_Fread sct 5 bytes 10240 -> 5000
+  right 5000, written up to 5000
+  GFS_Tell -> 3
+  GFS_IsEof -> 1
+GFS_Open B4096.BIN
+GFS_Fread sct 0 bytes 2048 -> 0
+  right 0, written up to 0
+  GFS_Tell -> 0
+  GFS_IsEof -> 0
+GFS_Fread sct 2 bytes 4096 -> 4096
+  right 4096, written up to 4096
+  GFS_Tell -> 2
+  GFS_IsEof -> 1
+GFS_Fread sct 1 bytes 2048 -> 0
+  right 0, written up to 0
+  GFS_Tell -> 2
+  GFS_IsEof -> 1
+GFS_Open C0.BIN
+GFS_Fread sct 1 bytes 2048 -> 0
+  right 0, written up to 0
+  GFS_Tell -> 0
+  GFS_IsEof -> 1
+[seek]
+GFS_Open E204810.BIN
+  GFS_GetFileSize: 2048 101 10
+  GFS_GetFileInfo: 12 0 204810 0
+GFS_Seek 5 SET -> 5
+  tell -> 5
+  eof -> 0
+GFS_Seek 2 CUR -> 7
+  tell -> 7
+  eof -> 0
+GFS_Seek -3 CUR -> 4
+  tell -> 4
+  eof -> 0
+GFS_Seek -1 END -> 100
+  tell -> 100
+  eof -> 0
+GFS_Seek 0 END -> 101
+  tell -> 101
+  eof -> 1
+GFS_Seek 0 SET -> 0
+  tell -> 0
+  eof -> 0
+GFS_Seek -1 SET -> -12
+  tell -> 0
+  eof -> 0
+GFS_Seek 100 SET -> 100
+  tell -> 100
+  eof -> 0
+GFS_Seek 101 SET -> 101
+  tell -> 101
+  eof -> 1
+GFS_Seek 102 SET -> -12
+  tell -> 101
+  eof -> 1
+GFS_Seek 50 SET -> 50
+  tell -> 50
+  eof -> 0
+GFS_Seek -60 CUR -> -12
+  tell -> 50
+  eof -> 0
+GFS_Seek 1 END -> -12
+  tell -> 50
+  eof -> 0
+GFS_Seek 3 9 -> -13
+  tell -> 50
+  eof -> 0
+GFS_Seek 7 SET -> 7
+GFS_Fread sct 2 bytes 4096 -> 4096
+  right 4096, written up to 4096
+  GFS_Tell -> 9
+  GFS_IsEof -> 0
+GFS_Seek 100 SET -> 100
+GFS_Fread sct 1 bytes 2048 -> 10
+  right 10, written up to 10
+  GFS_Tell -> 101
+  GFS_IsEof -> 1
+GFS_ByteToSct 0 -> 0
+GFS_ByteToSct 1 -> 1
+GFS_ByteToSct 2047 -> 1
+GFS_ByteToSct 2048 -> 1
+GFS_ByteToSct 2049 -> 2
+GFS_ByteToSct 4096 -> 2
+GFS_ByteToSct 5000 -> 3
+GFS_ByteToSct 204810 -> 101
+GFS_ByteToSct -1 -> 0
+GFS_Open E204810.BIN
+GFS_Fread of all 101 sectors -> 204810
+  right 204810, written up to 204810
+[folders]
+GFS_LoadDir(DIR1) -> 5
+before GFS_SetDir, SUB1.BIN -> -9
+before GFS_SetDir, A5000.BIN -> 3
+GFS_SetDir -> 0
+ndir -> 24
+  [0] 0 fad 174 size 2048 unit 0 gap 0 fn 0 atr 128 name .
+  [1] 0 fad 173 size 2048 unit 0 gap 0 fn 0 atr 128 name ..
+  [2] 0 fad 176 size 2048 unit 0 gap 0 fn 0 atr 128 name DEEP
+  [3] 0 fad 323 size 3000 unit 0 gap 0 fn 0 atr 0 name SUB1.BIN
+  [4] 0 fad 325 size 2048 unit 0 gap 0 fn 0 atr 1 name SUB2.BIN
+  [5] -10 fad 0 size 0 unit 0 gap 0 fn 0 atr 0 name 
+SUB1.BIN -> 3
+A5000.BIN -> -9
+SUB1.BIN ofs 0 size 3000 GFS_Load -> 3000
+  right 3000, written up to 3000
+GFS_LoadDir(DEEP) -> 3
+GFS_SetDir -> 0
+  [0] 0 fad 176 size 2048 unit 0 gap 0 fn 0 atr 128 name .
+  [1] 0 fad 174 size 2048 unit 0 gap 0 fn 0 atr 128 name ..
+  [2] 0 fad 329 size 100 unit 0 gap 0 fn 0 atr 1 name X.BIN
+  [3] -10 fad 0 size 0 unit 0 gap 0 fn 0 atr 0 name 
+X.BIN ofs 0 size 100 GFS_Load -> 100
+  right 100, written up to 100
+GFS_LoadDir(..) -> 5
+GFS_SetDir -> 0
+SUB2.BIN -> 4
+GFS_LoadDir(SUB2.BIN), a file -> -6
+GFS_LoadDir(-1) -> -10
+GFS_LoadDir(50) -> -10
+SUB2.BIN after them, no GFS_SetDir -> 4
+GFS_LoadDir(1), the parent -> 14
+GFS_SetDir -> 0
+A5000.BIN -> 3
+GFS_Open A5000.BIN
+GFS_LoadDir(0) with ndir 4 -> 4
+GFS_SetDir -> 0
+ndir -> 4
+A5000.BIN -> 3
+B4096.BIN -> -9
+  [0] 0 fad 173 size 2048 unit 0 gap 0 fn 0 atr 128 name .
+  [1] 0 fad 173 size 2048 unit 0 gap 0 fn 0 atr 128 name ..
+  [2] 0 fad 181 size 58738 unit 0 gap 0 fn 0 atr 0 name 0.BIN
+  [3] 0 fad 210 size 5000 unit 0 gap 0 fn 0 atr 1 name A5000.BIN
+  [4] -10 fad 0 size 0 unit 0 gap 0 fn 0 atr 0 name 
+  [5] -10 fad 0 size 0 unit 0 gap 0 fn 0 atr 0 name 
+GFS_Load(5) -> -10
+a file opened before the folder changed
+GFS_Fread sct 1 bytes 2048 -> 2048
+  right 2048, written up to 2048
+  GFS_Tell -> 1
+  GFS_IsEof -> 0
+[ids]
+GFS_LoadDir(0) by id -> 14
+GFS_SetDir -> 0
+ndir -> 24
+GFS_NameToId(A5000.BIN) -> -8
+  [0] 0 fad 173 size 2048 unit 0 gap 0 fn 0 atr 128 name 
+  [1] 0 fad 173 size 2048 unit 0 gap 0 fn 0 atr 128 name 
+  [2] 0 fad 181 size 58738 unit 0 gap 0 fn 0 atr 0 name 
+  [3] 0 fad 210 size 5000 unit 0 gap 0 fn 0 atr 0 name 
+GFS_Load(3) -> 5000
+  right 5000, written up to 5000
+GFS_GetDirInfo(-1) -> -10
+GFS_GetDirInfo(60) -> -10
+GFS_Init again -> 14
+A5000.BIN -> 3
+GFS_Init with ndir 3 -> 3
+A5000.BIN -> -9
+[errors of GFS_Init]
+GFS_Init(0) -> -5
+GFS_Init(25) -> -5
+GFS_Init, work + 1 -> -21

@@ -1,0 +1,632 @@
+# UseNearClip and slNearClipFlag (#250): a red quad 40 units square (Dual_Plane, SORT_CEN, no light), drawn with slPutPolygon in every frame
+# Measured on the native emulator, commit 99fb11aa (saturn_headless.exe, SHA-256 68fe5cf8d5da0db5), with Sega's SGL, TV_320x224.
+# after slTranslate(5.0, 3.0, z) and slRotX(angle). Each line: the part, the option in the ATTR ("plain": No_Option, "near": UseNearClip), z, the angle
+# (hex), then "->" and VDP1's table 3: CMDCTRL and the eight coordinates (decimal), or END. The parts are in the order they ran: "start", before any
+# slZdspLevel or slNearClipFlag; "level n", after slZdspLevel(n); then, at level 1 and with the quad 120 units wide and 240 high, "flag -1", before any
+# slNearClipFlag, "flag 0" and "flag 1", after that call. The parts "flag n, 40" are another program: the 40 unit quad, at level 1 from the start.
+start; plain z 30 angle 0000 -> END
+start; near z 30 angle 0000 -> END
+start; plain z 31 angle 0000 -> END
+start; near z 31 angle 0000 -> END
+start; plain z 32 angle 0000 -> END
+start; near z 32 angle 0000 -> END
+start; plain z 33 angle 0000 -> END
+start; near z 33 angle 0000 -> END
+start; plain z 34 angle 0000 -> END
+start; near z 34 angle 0000 -> END
+start; plain z 35 angle 0000 -> END
+start; near z 35 angle 0000 -> END
+start; plain z 36 angle 0000 -> END
+start; near z 36 angle 0000 -> END
+start; plain z 37 angle 0000 -> END
+start; near z 37 angle 0000 -> END
+start; plain z 38 angle 0000 -> END
+start; near z 38 angle 0000 -> END
+start; plain z 39 angle 0000 -> END
+start; near z 39 angle 0000 -> END
+start; plain z 40 angle 0000 -> END
+start; near z 40 angle 0000 -> END
+start; plain z 41 angle 0000 -> END
+start; near z 41 angle 0000 -> 0004 -59 -67 97 -67 97 89 -59 89
+start; plain z 42 angle 0000 -> END
+start; near z 42 angle 0000 -> 0004 -58 -65 95 -65 95 87 -58 87
+start; plain z 43 angle 0000 -> END
+start; near z 43 angle 0000 -> 0004 -56 -64 93 -64 93 85 -56 85
+start; plain z 44 angle 0000 -> END
+start; near z 44 angle 0000 -> 0004 -55 -62 90 -62 90 83 -55 83
+start; plain z 45 angle 0000 -> END
+start; near z 45 angle 0000 -> 0004 -54 -61 88 -61 88 81 -54 81
+start; plain z 46 angle 0000 -> END
+start; near z 46 angle 0000 -> 0004 -53 -60 86 -60 86 79 -53 79
+start; plain z 47 angle 0000 -> END
+start; near z 47 angle 0000 -> 0004 -52 -58 85 -58 85 78 -52 78
+start; plain z 48 angle 0000 -> END
+start; near z 48 angle 0000 -> 0004 -50 -57 83 -57 83 76 -50 76
+start; plain z 49 angle 0000 -> END
+start; near z 49 angle 0000 -> 0004 -49 -56 81 -56 81 75 -49 75
+start; plain z 50 angle 0000 -> END
+start; near z 50 angle 0000 -> 0004 -48 -55 79 -55 79 73 -48 73
+start; plain z 51 angle 0000 -> END
+start; near z 51 angle 0000 -> 0004 -48 -54 78 -54 78 72 -48 72
+start; plain z 52 angle 0000 -> END
+start; near z 52 angle 0000 -> 0004 -47 -53 76 -53 76 70 -47 70
+start; plain z 53 angle 0000 -> END
+start; near z 53 angle 0000 -> 0004 -46 -52 75 -52 75 69 -46 69
+start; plain z 54 angle 0000 -> END
+start; near z 54 angle 0000 -> 0004 -45 -51 74 -51 74 68 -45 68
+start; plain z 55 angle 0000 -> END
+start; near z 55 angle 0000 -> 0004 -44 -50 72 -50 72 66 -44 66
+start; plain z 56 angle 0000 -> END
+start; near z 56 angle 0000 -> 0004 -43 -49 71 -49 71 65 -43 65
+start; plain z 57 angle 0000 -> END
+start; near z 57 angle 0000 -> 0004 -43 -48 70 -48 70 64 -43 64
+start; plain z 58 angle 0000 -> END
+start; near z 58 angle 0000 -> 0004 -42 -47 68 -47 68 63 -42 63
+start; plain z 59 angle 0000 -> END
+start; near z 59 angle 0000 -> 0004 -41 -47 67 -47 67 62 -41 62
+start; plain z 60 angle 0000 -> END
+start; near z 60 angle 0000 -> 0004 -40 -46 66 -46 66 61 -40 61
+start; plain z 64 angle 0000 -> END
+start; near z 64 angle 0000 -> 0004 -38 -43 62 -43 62 57 -38 57
+start; plain z 68 angle 0000 -> END
+start; near z 68 angle 0000 -> 0004 -36 -40 58 -40 58 54 -36 54
+start; plain z 72 angle 0000 -> END
+start; near z 72 angle 0000 -> 0004 -34 -38 55 -38 55 51 -34 51
+start; plain z 76 angle 0000 -> END
+start; near z 76 angle 0000 -> 0004 -32 -36 52 -36 52 48 -32 48
+start; plain z 80 angle 0000 -> 0004 -30 -34 50 -34 50 46 -30 46
+start; near z 80 angle 0000 -> 0004 -30 -34 50 -34 50 46 -30 46
+start; plain z 84 angle 0000 -> 0004 -29 -33 47 -33 47 43 -29 43
+start; near z 84 angle 0000 -> 0004 -29 -33 47 -33 47 43 -29 43
+start; near z 36 angle 2000 -> END
+start; near z 37 angle 2000 -> END
+start; near z 38 angle 2000 -> END
+start; near z 39 angle 2000 -> END
+start; near z 40 angle 2000 -> END
+start; near z 41 angle 2000 -> 0004 -90 -67 148 -67 72 49 -44 49
+start; near z 42 angle 2000 -> 0004 -87 -64 143 -64 71 48 -43 48
+start; near z 43 angle 2000 -> 0004 -84 -62 138 -62 70 47 -43 47
+start; near z 44 angle 2000 -> 0004 -81 -60 133 -60 68 47 -42 47
+start; near z 45 angle 2000 -> 0004 -78 -58 129 -58 67 46 -41 46
+start; near z 46 angle 2000 -> 0004 -76 -56 125 -56 66 45 -40 45
+start; near z 47 angle 2000 -> 0004 -74 -55 121 -55 65 44 -40 44
+level 1; plain z 5 angle 0000 -> END
+level 1; near z 5 angle 0000 -> END
+level 1; plain z 10 angle 0000 -> END
+level 1; near z 10 angle 0000 -> END
+level 1; plain z 15 angle 0000 -> END
+level 1; near z 15 angle 0000 -> END
+level 1; plain z 20 angle 0000 -> END
+level 1; near z 20 angle 0000 -> END
+level 1; plain z 25 angle 0000 -> END
+level 1; near z 25 angle 0000 -> END
+level 1; plain z 30 angle 0000 -> END
+level 1; near z 30 angle 0000 -> END
+level 1; plain z 35 angle 0000 -> END
+level 1; near z 35 angle 0000 -> END
+level 1; plain z 40 angle 0000 -> END
+level 1; near z 40 angle 0000 -> END
+level 1; plain z 45 angle 0000 -> END
+level 1; near z 45 angle 0000 -> 0004 -54 -61 88 -61 88 81 -54 81
+level 1; plain z 50 angle 0000 -> END
+level 1; near z 50 angle 0000 -> 0004 -48 -55 79 -55 79 73 -48 73
+level 1; plain z 55 angle 0000 -> END
+level 1; near z 55 angle 0000 -> 0004 -44 -50 72 -50 72 66 -44 66
+level 1; plain z 60 angle 0000 -> END
+level 1; near z 60 angle 0000 -> 0004 -40 -46 66 -46 66 61 -40 61
+level 1; plain z 65 angle 0000 -> END
+level 1; near z 65 angle 0000 -> 0004 -37 -42 61 -42 61 56 -37 56
+level 1; plain z 70 angle 0000 -> END
+level 1; near z 70 angle 0000 -> 0004 -35 -39 57 -39 57 52 -35 52
+level 1; plain z 75 angle 0000 -> END
+level 1; near z 75 angle 0000 -> 0004 -32 -37 53 -37 53 49 -32 49
+level 1; plain z 80 angle 0000 -> 0004 -30 -34 50 -34 50 46 -30 46
+level 1; near z 80 angle 0000 -> 0004 -30 -34 50 -34 50 46 -30 46
+level 1; plain z 85 angle 0000 -> 0004 -29 -32 47 -32 47 43 -29 43
+level 1; near z 85 angle 0000 -> 0004 -29 -32 47 -32 47 43 -29 43
+level 2; plain z 5 angle 0000 -> END
+level 2; near z 5 angle 0000 -> END
+level 2; plain z 10 angle 0000 -> END
+level 2; near z 10 angle 0000 -> END
+level 2; plain z 15 angle 0000 -> END
+level 2; near z 15 angle 0000 -> END
+level 2; plain z 20 angle 0000 -> END
+level 2; near z 20 angle 0000 -> END
+level 2; plain z 25 angle 0000 -> END
+level 2; near z 25 angle 0000 -> 0004 -96 -109 159 -109 159 147 -96 147
+level 2; plain z 30 angle 0000 -> END
+level 2; near z 30 angle 0000 -> 0004 -80 -91 133 -91 133 122 -80 122
+level 2; plain z 35 angle 0000 -> END
+level 2; near z 35 angle 0000 -> 0004 -69 -78 114 -78 114 105 -69 105
+level 2; plain z 40 angle 0000 -> 0004 -60 -68 100 -68 100 92 -60 92
+level 2; near z 40 angle 0000 -> 0004 -60 -68 100 -68 100 92 -60 92
+level 2; plain z 45 angle 0000 -> 0004 -54 -61 88 -61 88 81 -54 81
+level 2; near z 45 angle 0000 -> 0004 -54 -61 88 -61 88 81 -54 81
+level 2; plain z 50 angle 0000 -> 0004 -48 -55 79 -55 79 73 -48 73
+level 2; near z 50 angle 0000 -> 0004 -48 -55 79 -55 79 73 -48 73
+level 2; plain z 55 angle 0000 -> 0004 -44 -50 72 -50 72 66 -44 66
+level 2; near z 55 angle 0000 -> 0004 -44 -50 72 -50 72 66 -44 66
+level 2; plain z 60 angle 0000 -> 0004 -40 -46 66 -46 66 61 -40 61
+level 2; near z 60 angle 0000 -> 0004 -40 -46 66 -46 66 61 -40 61
+level 2; plain z 65 angle 0000 -> 0004 -37 -42 61 -42 61 56 -37 56
+level 2; near z 65 angle 0000 -> 0004 -37 -42 61 -42 61 56 -37 56
+level 2; plain z 70 angle 0000 -> 0004 -35 -39 57 -39 57 52 -35 52
+level 2; near z 70 angle 0000 -> 0004 -35 -39 57 -39 57 52 -35 52
+level 2; plain z 75 angle 0000 -> 0004 -32 -37 53 -37 53 49 -32 49
+level 2; near z 75 angle 0000 -> 0004 -32 -37 53 -37 53 49 -32 49
+level 2; plain z 80 angle 0000 -> 0004 -30 -34 50 -34 50 46 -30 46
+level 2; near z 80 angle 0000 -> 0004 -30 -34 50 -34 50 46 -30 46
+level 2; plain z 85 angle 0000 -> 0004 -29 -32 47 -32 47 43 -29 43
+level 2; near z 85 angle 0000 -> 0004 -29 -32 47 -32 47 43 -29 43
+level 3; plain z 5 angle 0000 -> END
+level 3; near z 5 angle 0000 -> END
+level 3; plain z 10 angle 0000 -> END
+level 3; near z 10 angle 0000 -> END
+level 3; plain z 15 angle 0000 -> END
+level 3; near z 15 angle 0000 -> END
+level 3; plain z 20 angle 0000 -> 0004 -120 -136 200 -136 200 184 -120 184
+level 3; near z 20 angle 0000 -> END
+level 3; plain z 25 angle 0000 -> 0004 -96 -109 159 -109 159 147 -96 147
+level 3; near z 25 angle 0000 -> 0004 -96 -109 159 -109 159 147 -96 147
+level 3; plain z 30 angle 0000 -> 0004 -80 -91 133 -91 133 122 -80 122
+level 3; near z 30 angle 0000 -> 0004 -80 -91 133 -91 133 122 -80 122
+level 3; plain z 35 angle 0000 -> 0004 -69 -78 114 -78 114 105 -69 105
+level 3; near z 35 angle 0000 -> 0004 -69 -78 114 -78 114 105 -69 105
+level 3; plain z 40 angle 0000 -> 0004 -60 -68 100 -68 100 92 -60 92
+level 3; near z 40 angle 0000 -> 0004 -60 -68 100 -68 100 92 -60 92
+level 3; plain z 45 angle 0000 -> 0004 -54 -61 88 -61 88 81 -54 81
+level 3; near z 45 angle 0000 -> 0004 -54 -61 88 -61 88 81 -54 81
+level 3; plain z 50 angle 0000 -> 0004 -48 -55 79 -55 79 73 -48 73
+level 3; near z 50 angle 0000 -> 0004 -48 -55 79 -55 79 73 -48 73
+level 3; plain z 55 angle 0000 -> 0004 -44 -50 72 -50 72 66 -44 66
+level 3; near z 55 angle 0000 -> 0004 -44 -50 72 -50 72 66 -44 66
+level 3; plain z 60 angle 0000 -> 0004 -40 -46 66 -46 66 61 -40 61
+level 3; near z 60 angle 0000 -> 0004 -40 -46 66 -46 66 61 -40 61
+level 3; plain z 65 angle 0000 -> 0004 -37 -42 61 -42 61 56 -37 56
+level 3; near z 65 angle 0000 -> 0004 -37 -42 61 -42 61 56 -37 56
+level 3; plain z 70 angle 0000 -> 0004 -35 -39 57 -39 57 52 -35 52
+level 3; near z 70 angle 0000 -> 0004 -35 -39 57 -39 57 52 -35 52
+level 3; plain z 75 angle 0000 -> 0004 -32 -37 53 -37 53 49 -32 49
+level 3; near z 75 angle 0000 -> 0004 -32 -37 53 -37 53 49 -32 49
+level 3; plain z 80 angle 0000 -> 0004 -30 -34 50 -34 50 46 -30 46
+level 3; near z 80 angle 0000 -> 0004 -30 -34 50 -34 50 46 -30 46
+level 3; plain z 85 angle 0000 -> 0004 -29 -32 47 -32 47 43 -29 43
+level 3; near z 85 angle 0000 -> 0004 -29 -32 47 -32 47 43 -29 43
+flag -1; plain z 60 angle 2400 -> 0034 68 82 -58 82 -358 -477 422 -477
+flag -1; plain z 80 angle 2400 -> 0034 60 73 -51 73 -358 -477 422 -477
+flag -1; plain z 100 angle 2400 -> 0034 53 65 -46 65 -358 -477 422 -477
+flag -1; plain z 120 angle 2400 -> 0034 48 59 -42 59 -324 -430 381 -430
+flag -1; plain z 140 angle 2400 -> 0034 44 54 -38 54 -187 -248 220 -248
+flag -1; plain z 60 angle 2800 -> 0034 65 69 -56 69 -440 -510 487 -479
+flag -1; plain z 80 angle 2800 -> 0034 57 62 -49 62 -440 -510 487 -479
+flag -1; plain z 100 angle 2800 -> 0034 52 55 -45 55 -440 -510 487 -479
+flag -1; plain z 120 angle 2800 -> 0034 47 50 -41 50 -436 -504 481 -473
+flag -1; plain z 140 angle 2800 -> 0034 43 46 -37 46 -219 -254 258 -254
+flag -1; plain z 60 angle 2C00 -> 0034 62 57 -54 57 -440 -429 487 -404
+flag -1; plain z 80 angle 2C00 -> 0034 55 51 -48 51 -440 -429 487 -404
+flag -1; plain z 100 angle 2C00 -> 0034 50 46 -43 46 -440 -429 487 -404
+flag -1; plain z 120 angle 2C00 -> 0034 46 42 -39 42 -440 -429 487 -404
+flag -1; plain z 140 angle 2C00 -> 0034 42 38 -36 38 -258 -251 304 -251
+flag -1; plain z 60 angle 3000 -> 0034 60 45 -52 45 -440 -344 487 -323
+flag -1; plain z 80 angle 3000 -> 0034 54 41 -47 41 -440 -344 487 -323
+flag -1; plain z 100 angle 3000 -> 0034 49 37 -42 37 -440 -344 487 -323
+flag -1; plain z 120 angle 3000 -> 0034 45 33 -39 33 -440 -344 487 -323
+flag -1; plain z 140 angle 3000 -> 0034 41 31 -36 31 -303 -236 356 -236
+flag -1; plain z 60 angle 3400 -> 0034 59 34 -51 34 -440 -255 487 -240
+flag -1; plain z 80 angle 3400 -> 0034 53 31 -46 31 -440 -255 487 -240
+flag -1; plain z 100 angle 3400 -> 0034 48 28 -41 28 -440 -255 487 -240
+flag -1; plain z 120 angle 3400 -> 0034 44 25 -38 25 -440 -255 487 -240
+flag -1; plain z 140 angle 3400 -> 0034 40 23 -35 23 -350 -203 413 -203
+flag -1; near z 60 angle 2400 -> 0034 68 82 -58 82 -358 -477 422 -477
+flag -1; near z 80 angle 2400 -> 0034 60 73 -51 73 -358 -477 422 -477
+flag -1; near z 100 angle 2400 -> 0034 53 65 -46 65 -358 -477 422 -477
+flag -1; near z 120 angle 2400 -> 0034 48 59 -42 59 -324 -430 381 -430
+flag -1; near z 140 angle 2400 -> 0034 44 54 -38 54 -187 -248 220 -248
+flag -1; near z 60 angle 2800 -> 0034 65 69 -56 69 -440 -510 487 -479
+flag -1; near z 80 angle 2800 -> 0034 57 62 -49 62 -440 -510 487 -479
+flag -1; near z 100 angle 2800 -> 0034 52 55 -45 55 -440 -510 487 -479
+flag -1; near z 120 angle 2800 -> 0034 47 50 -41 50 -436 -504 481 -473
+flag -1; near z 140 angle 2800 -> 0034 43 46 -37 46 -219 -254 258 -254
+flag -1; near z 60 angle 2C00 -> 0034 62 57 -54 57 -440 -429 487 -404
+flag -1; near z 80 angle 2C00 -> 0034 55 51 -48 51 -440 -429 487 -404
+flag -1; near z 100 angle 2C00 -> 0034 50 46 -43 46 -440 -429 487 -404
+flag -1; near z 120 angle 2C00 -> 0034 46 42 -39 42 -440 -429 487 -404
+flag -1; near z 140 angle 2C00 -> 0034 42 38 -36 38 -258 -251 304 -251
+flag -1; near z 60 angle 3000 -> 0034 60 45 -52 45 -440 -344 487 -323
+flag -1; near z 80 angle 3000 -> 0034 54 41 -47 41 -440 -344 487 -323
+flag -1; near z 100 angle 3000 -> 0034 49 37 -42 37 -440 -344 487 -323
+flag -1; near z 120 angle 3000 -> 0034 45 33 -39 33 -440 -344 487 -323
+flag -1; near z 140 angle 3000 -> 0034 41 31 -36 31 -303 -236 356 -236
+flag -1; near z 60 angle 3400 -> 0034 59 34 -51 34 -440 -255 487 -240
+flag -1; near z 80 angle 3400 -> 0034 53 31 -46 31 -440 -255 487 -240
+flag -1; near z 100 angle 3400 -> 0034 48 28 -41 28 -440 -255 487 -240
+flag -1; near z 120 angle 3400 -> 0034 44 25 -38 25 -440 -255 487 -240
+flag -1; near z 140 angle 3400 -> 0034 40 23 -35 23 -350 -203 413 -203
+flag 0; plain z 60 angle 2400 -> 0034 68 82 -58 82 -440 -586 520 -586
+flag 0; plain z 80 angle 2400 -> 0034 60 73 -51 73 -440 -586 520 -586
+flag 0; plain z 100 angle 2400 -> 0034 53 65 -46 65 -440 -586 520 -586
+flag 0; plain z 120 angle 2400 -> 0034 48 59 -42 59 -324 -430 381 -430
+flag 0; plain z 140 angle 2400 -> 0034 44 54 -38 54 -187 -248 220 -248
+flag 0; plain z 60 angle 2800 -> 0034 65 69 -56 69 -440 -510 520 -510
+flag 0; plain z 80 angle 2800 -> 0034 57 62 -49 62 -440 -510 520 -510
+flag 0; plain z 100 angle 2800 -> 0034 52 55 -45 55 -440 -510 520 -510
+flag 0; plain z 120 angle 2800 -> 0034 47 50 -41 50 -436 -504 514 -504
+flag 0; plain z 140 angle 2800 -> 0034 43 46 -37 46 -219 -254 258 -254
+flag 0; plain z 60 angle 2C00 -> 0034 62 57 -54 57 -440 -429 520 -429
+flag 0; plain z 80 angle 2C00 -> 0034 55 51 -48 51 -440 -429 520 -429
+flag 0; plain z 100 angle 2C00 -> 0034 50 46 -43 46 -440 -429 520 -429
+flag 0; plain z 120 angle 2C00 -> 0034 46 42 -39 42 -440 -429 520 -429
+flag 0; plain z 140 angle 2C00 -> 0034 42 38 -36 38 -258 -251 304 -251
+flag 0; plain z 60 angle 3000 -> 0034 60 45 -52 45 -440 -344 520 -344
+flag 0; plain z 80 angle 3000 -> 0034 54 41 -47 41 -440 -344 520 -344
+flag 0; plain z 100 angle 3000 -> 0034 49 37 -42 37 -440 -344 520 -344
+flag 0; plain z 120 angle 3000 -> 0034 45 33 -39 33 -440 -344 520 -344
+flag 0; plain z 140 angle 3000 -> 0034 41 31 -36 31 -303 -236 356 -236
+flag 0; plain z 60 angle 3400 -> 0034 59 34 -51 34 -440 -255 520 -255
+flag 0; plain z 80 angle 3400 -> 0034 53 31 -46 31 -440 -255 520 -255
+flag 0; plain z 100 angle 3400 -> 0034 48 28 -41 28 -440 -255 520 -255
+flag 0; plain z 120 angle 3400 -> 0034 44 25 -38 25 -440 -255 520 -255
+flag 0; plain z 140 angle 3400 -> 0034 40 23 -35 23 -350 -203 413 -203
+flag 0; near z 60 angle 2400 -> 0034 68 82 -58 82 -440 -586 520 -586
+flag 0; near z 80 angle 2400 -> 0034 60 73 -51 73 -440 -586 520 -586
+flag 0; near z 100 angle 2400 -> 0034 53 65 -46 65 -440 -586 520 -586
+flag 0; near z 120 angle 2400 -> 0034 48 59 -42 59 -324 -430 381 -430
+flag 0; near z 140 angle 2400 -> 0034 44 54 -38 54 -187 -248 220 -248
+flag 0; near z 60 angle 2800 -> 0034 65 69 -56 69 -440 -510 520 -510
+flag 0; near z 80 angle 2800 -> 0034 57 62 -49 62 -440 -510 520 -510
+flag 0; near z 100 angle 2800 -> 0034 52 55 -45 55 -440 -510 520 -510
+flag 0; near z 120 angle 2800 -> 0034 47 50 -41 50 -436 -504 514 -504
+flag 0; near z 140 angle 2800 -> 0034 43 46 -37 46 -219 -254 258 -254
+flag 0; near z 60 angle 2C00 -> 0034 62 57 -54 57 -440 -429 520 -429
+flag 0; near z 80 angle 2C00 -> 0034 55 51 -48 51 -440 -429 520 -429
+flag 0; near z 100 angle 2C00 -> 0034 50 46 -43 46 -440 -429 520 -429
+flag 0; near z 120 angle 2C00 -> 0034 46 42 -39 42 -440 -429 520 -429
+flag 0; near z 140 angle 2C00 -> 0034 42 38 -36 38 -258 -251 304 -251
+flag 0; near z 60 angle 3000 -> 0034 60 45 -52 45 -440 -344 520 -344
+flag 0; near z 80 angle 3000 -> 0034 54 41 -47 41 -440 -344 520 -344
+flag 0; near z 100 angle 3000 -> 0034 49 37 -42 37 -440 -344 520 -344
+flag 0; near z 120 angle 3000 -> 0034 45 33 -39 33 -440 -344 520 -344
+flag 0; near z 140 angle 3000 -> 0034 41 31 -36 31 -303 -236 356 -236
+flag 0; near z 60 angle 3400 -> 0034 59 34 -51 34 -440 -255 520 -255
+flag 0; near z 80 angle 3400 -> 0034 53 31 -46 31 -440 -255 520 -255
+flag 0; near z 100 angle 3400 -> 0034 48 28 -41 28 -440 -255 520 -255
+flag 0; near z 120 angle 3400 -> 0034 44 25 -38 25 -440 -255 520 -255
+flag 0; near z 140 angle 3400 -> 0034 40 23 -35 23 -350 -203 413 -203
+flag 1; plain z 60 angle 2400 -> 0034 68 82 -58 82 -358 -477 422 -477
+flag 1; plain z 80 angle 2400 -> 0034 60 73 -51 73 -358 -477 422 -477
+flag 1; plain z 100 angle 2400 -> 0034 53 65 -46 65 -358 -477 422 -477
+flag 1; plain z 120 angle 2400 -> 0034 48 59 -42 59 -324 -430 381 -430
+flag 1; plain z 140 angle 2400 -> 0034 44 54 -38 54 -187 -248 220 -248
+flag 1; plain z 60 angle 2800 -> 0034 65 69 -56 69 -440 -510 487 -479
+flag 1; plain z 80 angle 2800 -> 0034 57 62 -49 62 -440 -510 487 -479
+flag 1; plain z 100 angle 2800 -> 0034 52 55 -45 55 -440 -510 487 -479
+flag 1; plain z 120 angle 2800 -> 0034 47 50 -41 50 -436 -504 481 -473
+flag 1; plain z 140 angle 2800 -> 0034 43 46 -37 46 -219 -254 258 -254
+flag 1; plain z 60 angle 2C00 -> 0034 62 57 -54 57 -440 -429 487 -404
+flag 1; plain z 80 angle 2C00 -> 0034 55 51 -48 51 -440 -429 487 -404
+flag 1; plain z 100 angle 2C00 -> 0034 50 46 -43 46 -440 -429 487 -404
+flag 1; plain z 120 angle 2C00 -> 0034 46 42 -39 42 -440 -429 487 -404
+flag 1; plain z 140 angle 2C00 -> 0034 42 38 -36 38 -258 -251 304 -251
+flag 1; plain z 60 angle 3000 -> 0034 60 45 -52 45 -440 -344 487 -323
+flag 1; plain z 80 angle 3000 -> 0034 54 41 -47 41 -440 -344 487 -323
+flag 1; plain z 100 angle 3000 -> 0034 49 37 -42 37 -440 -344 487 -323
+flag 1; plain z 120 angle 3000 -> 0034 45 33 -39 33 -440 -344 487 -323
+flag 1; plain z 140 angle 3000 -> 0034 41 31 -36 31 -303 -236 356 -236
+flag 1; plain z 60 angle 3400 -> 0034 59 34 -51 34 -440 -255 487 -240
+flag 1; plain z 80 angle 3400 -> 0034 53 31 -46 31 -440 -255 487 -240
+flag 1; plain z 100 angle 3400 -> 0034 48 28 -41 28 -440 -255 487 -240
+flag 1; plain z 120 angle 3400 -> 0034 44 25 -38 25 -440 -255 487 -240
+flag 1; plain z 140 angle 3400 -> 0034 40 23 -35 23 -350 -203 413 -203
+flag 1; near z 60 angle 2400 -> 0034 68 82 -58 82 -358 -477 422 -477
+flag 1; near z 80 angle 2400 -> 0034 60 73 -51 73 -358 -477 422 -477
+flag 1; near z 100 angle 2400 -> 0034 53 65 -46 65 -358 -477 422 -477
+flag 1; near z 120 angle 2400 -> 0034 48 59 -42 59 -324 -430 381 -430
+flag 1; near z 140 angle 2400 -> 0034 44 54 -38 54 -187 -248 220 -248
+flag 1; near z 60 angle 2800 -> 0034 65 69 -56 69 -440 -510 487 -479
+flag 1; near z 80 angle 2800 -> 0034 57 62 -49 62 -440 -510 487 -479
+flag 1; near z 100 angle 2800 -> 0034 52 55 -45 55 -440 -510 487 -479
+flag 1; near z 120 angle 2800 -> 0034 47 50 -41 50 -436 -504 481 -473
+flag 1; near z 140 angle 2800 -> 0034 43 46 -37 46 -219 -254 258 -254
+flag 1; near z 60 angle 2C00 -> 0034 62 57 -54 57 -440 -429 487 -404
+flag 1; near z 80 angle 2C00 -> 0034 55 51 -48 51 -440 -429 487 -404
+flag 1; near z 100 angle 2C00 -> 0034 50 46 -43 46 -440 -429 487 -404
+flag 1; near z 120 angle 2C00 -> 0034 46 42 -39 42 -440 -429 487 -404
+flag 1; near z 140 angle 2C00 -> 0034 42 38 -36 38 -258 -251 304 -251
+flag 1; near z 60 angle 3000 -> 0034 60 45 -52 45 -440 -344 487 -323
+flag 1; near z 80 angle 3000 -> 0034 54 41 -47 41 -440 -344 487 -323
+flag 1; near z 100 angle 3000 -> 0034 49 37 -42 37 -440 -344 487 -323
+flag 1; near z 120 angle 3000 -> 0034 45 33 -39 33 -440 -344 487 -323
+flag 1; near z 140 angle 3000 -> 0034 41 31 -36 31 -303 -236 356 -236
+flag 1; near z 60 angle 3400 -> 0034 59 34 -51 34 -440 -255 487 -240
+flag 1; near z 80 angle 3400 -> 0034 53 31 -46 31 -440 -255 487 -240
+flag 1; near z 100 angle 3400 -> 0034 48 28 -41 28 -440 -255 487 -240
+flag 1; near z 120 angle 3400 -> 0034 44 25 -38 25 -440 -255 487 -240
+flag 1; near z 140 angle 3400 -> 0034 40 23 -35 23 -350 -203 413 -203
+flag -1, 40; plain z 5 angle 0000 -> END
+flag -1, 40; plain z 15 angle 0000 -> END
+flag -1, 40; plain z 30 angle 0000 -> END
+flag -1, 40; plain z 60 angle 0000 -> END
+flag -1, 40; plain z 70 angle 0000 -> END
+flag -1, 40; plain z 79 angle 0000 -> END
+flag -1, 40; plain z 80 angle 0000 -> 0004 -30 -34 50 -34 50 46 -30 46
+flag -1, 40; plain z 81 angle 0000 -> 0004 -30 -34 49 -34 49 45 -30 45
+flag -1, 40; plain z 90 angle 0000 -> 0004 -27 -31 44 -31 44 40 -27 40
+flag -1, 40; plain z 100 angle 0000 -> 0004 -24 -28 39 -28 39 36 -24 36
+flag -1, 40; plain z 160 angle 0000 -> 0004 -15 -17 25 -17 25 23 -15 23
+flag -1, 40; plain z 200 angle 0000 -> 0004 -12 -14 19 -14 19 18 -12 18
+flag -1, 40; plain z 5 angle 1000 -> END
+flag -1, 40; plain z 15 angle 1000 -> END
+flag -1, 40; plain z 30 angle 1000 -> END
+flag -1, 40; plain z 60 angle 1000 -> END
+flag -1, 40; plain z 70 angle 1000 -> END
+flag -1, 40; plain z 79 angle 1000 -> END
+flag -1, 40; plain z 80 angle 1000 -> 0004 -34 -35 55 -35 45 39 -28 39
+flag -1, 40; plain z 81 angle 1000 -> 0004 -33 -34 54 -34 45 38 -28 38
+flag -1, 40; plain z 90 angle 1000 -> 0004 -30 -31 48 -31 40 35 -25 35
+flag -1, 40; plain z 100 angle 1000 -> 0004 -26 -27 43 -27 37 31 -23 31
+flag -1, 40; plain z 160 angle 1000 -> 0004 -16 -17 26 -17 23 20 -15 20
+flag -1, 40; plain z 200 angle 1000 -> 0004 -13 -13 20 -13 19 16 -12 16
+flag -1, 40; plain z 5 angle 2000 -> END
+flag -1, 40; plain z 15 angle 2000 -> END
+flag -1, 40; plain z 30 angle 2000 -> END
+flag -1, 40; plain z 60 angle 2000 -> END
+flag -1, 40; plain z 70 angle 2000 -> END
+flag -1, 40; plain z 79 angle 2000 -> END
+flag -1, 40; plain z 80 angle 2000 -> 0004 -37 -28 60 -28 42 29 -26 29
+flag -1, 40; plain z 81 angle 2000 -> 0004 -36 -27 59 -27 42 28 -26 28
+flag -1, 40; plain z 90 angle 2000 -> 0004 -32 -24 52 -24 38 26 -24 26
+flag -1, 40; plain z 100 angle 2000 -> 0004 -28 -21 46 -21 35 24 -22 24
+flag -1, 40; plain z 160 angle 2000 -> 0004 -17 -13 27 -13 22 15 -14 15
+flag -1, 40; plain z 200 angle 2000 -> 0004 -13 -10 21 -10 18 12 -12 12
+flag -1, 40; plain z 5 angle 3000 -> END
+flag -1, 40; plain z 15 angle 3000 -> END
+flag -1, 40; plain z 30 angle 3000 -> END
+flag -1, 40; plain z 60 angle 3000 -> END
+flag -1, 40; plain z 70 angle 3000 -> END
+flag -1, 40; plain z 79 angle 3000 -> END
+flag -1, 40; plain z 80 angle 3000 -> 0004 -40 -13 65 -13 40 17 -25 17
+flag -1, 40; plain z 81 angle 3000 -> 0004 -39 -12 63 -12 40 17 -25 17
+flag -1, 40; plain z 90 angle 3000 -> 0004 -34 -11 55 -11 36 15 -23 15
+flag -1, 40; plain z 100 angle 3000 -> 0004 -30 -10 49 -10 33 14 -21 14
+flag -1, 40; plain z 160 angle 3000 -> 0004 -17 -6 28 -6 22 9 -14 9
+flag -1, 40; plain z 200 angle 3000 -> 0004 -14 -5 22 -5 18 7 -11 7
+flag -1, 40; near z 5 angle 0000 -> END
+flag -1, 40; near z 15 angle 0000 -> END
+flag -1, 40; near z 30 angle 0000 -> END
+flag -1, 40; near z 60 angle 0000 -> 0004 -40 -46 66 -46 66 61 -40 61
+flag -1, 40; near z 70 angle 0000 -> 0004 -35 -39 57 -39 57 52 -35 52
+flag -1, 40; near z 79 angle 0000 -> 0004 -31 -35 50 -35 50 46 -31 46
+flag -1, 40; near z 80 angle 0000 -> 0004 -30 -34 50 -34 50 46 -30 46
+flag -1, 40; near z 81 angle 0000 -> 0004 -30 -34 49 -34 49 45 -30 45
+flag -1, 40; near z 90 angle 0000 -> 0004 -27 -31 44 -31 44 40 -27 40
+flag -1, 40; near z 100 angle 0000 -> 0004 -24 -28 39 -28 39 36 -24 36
+flag -1, 40; near z 160 angle 0000 -> 0004 -15 -17 25 -17 25 23 -15 23
+flag -1, 40; near z 200 angle 0000 -> 0004 -12 -14 19 -14 19 18 -12 18
+flag -1, 40; near z 5 angle 1000 -> END
+flag -1, 40; near z 15 angle 1000 -> END
+flag -1, 40; near z 30 angle 1000 -> END
+flag -1, 40; near z 60 angle 1000 -> 0004 -46 -48 76 -48 59 50 -36 50
+flag -1, 40; near z 70 angle 1000 -> 0004 -39 -40 64 -40 51 44 -31 44
+flag -1, 40; near z 79 angle 1000 -> 0004 -34 -35 56 -35 46 39 -28 39
+flag -1, 40; near z 80 angle 1000 -> 0004 -34 -35 55 -35 45 39 -28 39
+flag -1, 40; near z 81 angle 1000 -> 0004 -33 -34 54 -34 45 38 -28 38
+flag -1, 40; near z 90 angle 1000 -> 0004 -30 -31 48 -31 40 35 -25 35
+flag -1, 40; near z 100 angle 1000 -> 0004 -26 -27 43 -27 37 31 -23 31
+flag -1, 40; near z 160 angle 1000 -> 0004 -16 -17 26 -17 23 20 -15 20
+flag -1, 40; near z 200 angle 1000 -> 0004 -13 -13 20 -13 19 16 -12 16
+flag -1, 40; near z 5 angle 2000 -> END
+flag -1, 40; near z 15 angle 2000 -> END
+flag -1, 40; near z 30 angle 2000 -> END
+flag -1, 40; near z 60 angle 2000 -> 0004 -53 -39 87 -39 53 36 -33 36
+flag -1, 40; near z 70 angle 2000 -> 0004 -43 -32 71 -32 47 32 -29 32
+flag -1, 40; near z 79 angle 2000 -> 0004 -38 -28 61 -28 42 29 -26 29
+flag -1, 40; near z 80 angle 2000 -> 0004 -37 -28 60 -28 42 29 -26 29
+flag -1, 40; near z 81 angle 2000 -> 0004 -36 -27 59 -27 42 28 -26 28
+flag -1, 40; near z 90 angle 2000 -> 0004 -32 -24 52 -24 38 26 -24 26
+flag -1, 40; near z 100 angle 2000 -> 0004 -28 -21 46 -21 35 24 -22 24
+flag -1, 40; near z 160 angle 2000 -> 0004 -17 -13 27 -13 22 15 -14 15
+flag -1, 40; near z 200 angle 2000 -> 0004 -13 -10 21 -10 18 12 -12 12
+flag -1, 40; near z 5 angle 3000 -> END
+flag -1, 40; near z 15 angle 3000 -> END
+flag -1, 40; near z 30 angle 3000 -> END
+flag -1, 40; near z 60 angle 3000 -> 0004 -58 -18 96 -18 50 21 -31 21
+flag -1, 40; near z 70 angle 3000 -> 0004 -47 -15 77 -15 45 19 -28 19
+flag -1, 40; near z 79 angle 3000 -> 0004 -40 -13 66 -13 41 17 -25 17
+flag -1, 40; near z 80 angle 3000 -> 0004 -40 -13 65 -13 40 17 -25 17
+flag -1, 40; near z 81 angle 3000 -> 0004 -39 -12 63 -12 40 17 -25 17
+flag -1, 40; near z 90 angle 3000 -> 0004 -34 -11 55 -11 36 15 -23 15
+flag -1, 40; near z 100 angle 3000 -> 0004 -30 -10 49 -10 33 14 -21 14
+flag -1, 40; near z 160 angle 3000 -> 0004 -17 -6 28 -6 22 9 -14 9
+flag -1, 40; near z 200 angle 3000 -> 0004 -14 -5 22 -5 18 7 -11 7
+flag 0, 40; plain z 5 angle 0000 -> END
+flag 0, 40; plain z 15 angle 0000 -> END
+flag 0, 40; plain z 30 angle 0000 -> END
+flag 0, 40; plain z 60 angle 0000 -> END
+flag 0, 40; plain z 70 angle 0000 -> END
+flag 0, 40; plain z 79 angle 0000 -> END
+flag 0, 40; plain z 80 angle 0000 -> 0004 -30 -34 50 -34 50 46 -30 46
+flag 0, 40; plain z 81 angle 0000 -> 0004 -30 -34 49 -34 49 45 -30 45
+flag 0, 40; plain z 90 angle 0000 -> 0004 -27 -31 44 -31 44 40 -27 40
+flag 0, 40; plain z 100 angle 0000 -> 0004 -24 -28 39 -28 39 36 -24 36
+flag 0, 40; plain z 160 angle 0000 -> 0004 -15 -17 25 -17 25 23 -15 23
+flag 0, 40; plain z 200 angle 0000 -> 0004 -12 -14 19 -14 19 18 -12 18
+flag 0, 40; plain z 5 angle 1000 -> END
+flag 0, 40; plain z 15 angle 1000 -> END
+flag 0, 40; plain z 30 angle 1000 -> END
+flag 0, 40; plain z 60 angle 1000 -> END
+flag 0, 40; plain z 70 angle 1000 -> END
+flag 0, 40; plain z 79 angle 1000 -> END
+flag 0, 40; plain z 80 angle 1000 -> 0004 -34 -35 55 -35 45 39 -28 39
+flag 0, 40; plain z 81 angle 1000 -> 0004 -33 -34 54 -34 45 38 -28 38
+flag 0, 40; plain z 90 angle 1000 -> 0004 -30 -31 48 -31 40 35 -25 35
+flag 0, 40; plain z 100 angle 1000 -> 0004 -26 -27 43 -27 37 31 -23 31
+flag 0, 40; plain z 160 angle 1000 -> 0004 -16 -17 26 -17 23 20 -15 20
+flag 0, 40; plain z 200 angle 1000 -> 0004 -13 -13 20 -13 19 16 -12 16
+flag 0, 40; plain z 5 angle 2000 -> END
+flag 0, 40; plain z 15 angle 2000 -> END
+flag 0, 40; plain z 30 angle 2000 -> END
+flag 0, 40; plain z 60 angle 2000 -> END
+flag 0, 40; plain z 70 angle 2000 -> END
+flag 0, 40; plain z 79 angle 2000 -> END
+flag 0, 40; plain z 80 angle 2000 -> 0004 -37 -28 60 -28 42 29 -26 29
+flag 0, 40; plain z 81 angle 2000 -> 0004 -36 -27 59 -27 42 28 -26 28
+flag 0, 40; plain z 90 angle 2000 -> 0004 -32 -24 52 -24 38 26 -24 26
+flag 0, 40; plain z 100 angle 2000 -> 0004 -28 -21 46 -21 35 24 -22 24
+flag 0, 40; plain z 160 angle 2000 -> 0004 -17 -13 27 -13 22 15 -14 15
+flag 0, 40; plain z 200 angle 2000 -> 0004 -13 -10 21 -10 18 12 -12 12
+flag 0, 40; plain z 5 angle 3000 -> END
+flag 0, 40; plain z 15 angle 3000 -> END
+flag 0, 40; plain z 30 angle 3000 -> END
+flag 0, 40; plain z 60 angle 3000 -> END
+flag 0, 40; plain z 70 angle 3000 -> END
+flag 0, 40; plain z 79 angle 3000 -> END
+flag 0, 40; plain z 80 angle 3000 -> 0004 -40 -13 65 -13 40 17 -25 17
+flag 0, 40; plain z 81 angle 3000 -> 0004 -39 -12 63 -12 40 17 -25 17
+flag 0, 40; plain z 90 angle 3000 -> 0004 -34 -11 55 -11 36 15 -23 15
+flag 0, 40; plain z 100 angle 3000 -> 0004 -30 -10 49 -10 33 14 -21 14
+flag 0, 40; plain z 160 angle 3000 -> 0004 -17 -6 28 -6 22 9 -14 9
+flag 0, 40; plain z 200 angle 3000 -> 0004 -14 -5 22 -5 18 7 -11 7
+flag 0, 40; near z 5 angle 0000 -> END
+flag 0, 40; near z 15 angle 0000 -> END
+flag 0, 40; near z 30 angle 0000 -> END
+flag 0, 40; near z 60 angle 0000 -> 0004 -40 -46 66 -46 66 61 -40 61
+flag 0, 40; near z 70 angle 0000 -> 0004 -35 -39 57 -39 57 52 -35 52
+flag 0, 40; near z 79 angle 0000 -> 0004 -31 -35 50 -35 50 46 -31 46
+flag 0, 40; near z 80 angle 0000 -> 0004 -30 -34 50 -34 50 46 -30 46
+flag 0, 40; near z 81 angle 0000 -> 0004 -30 -34 49 -34 49 45 -30 45
+flag 0, 40; near z 90 angle 0000 -> 0004 -27 -31 44 -31 44 40 -27 40
+flag 0, 40; near z 100 angle 0000 -> 0004 -24 -28 39 -28 39 36 -24 36
+flag 0, 40; near z 160 angle 0000 -> 0004 -15 -17 25 -17 25 23 -15 23
+flag 0, 40; near z 200 angle 0000 -> 0004 -12 -14 19 -14 19 18 -12 18
+flag 0, 40; near z 5 angle 1000 -> END
+flag 0, 40; near z 15 angle 1000 -> END
+flag 0, 40; near z 30 angle 1000 -> END
+flag 0, 40; near z 60 angle 1000 -> 0004 -46 -48 76 -48 59 50 -36 50
+flag 0, 40; near z 70 angle 1000 -> 0004 -39 -40 64 -40 51 44 -31 44
+flag 0, 40; near z 79 angle 1000 -> 0004 -34 -35 56 -35 46 39 -28 39
+flag 0, 40; near z 80 angle 1000 -> 0004 -34 -35 55 -35 45 39 -28 39
+flag 0, 40; near z 81 angle 1000 -> 0004 -33 -34 54 -34 45 38 -28 38
+flag 0, 40; near z 90 angle 1000 -> 0004 -30 -31 48 -31 40 35 -25 35
+flag 0, 40; near z 100 angle 1000 -> 0004 -26 -27 43 -27 37 31 -23 31
+flag 0, 40; near z 160 angle 1000 -> 0004 -16 -17 26 -17 23 20 -15 20
+flag 0, 40; near z 200 angle 1000 -> 0004 -13 -13 20 -13 19 16 -12 16
+flag 0, 40; near z 5 angle 2000 -> END
+flag 0, 40; near z 15 angle 2000 -> END
+flag 0, 40; near z 30 angle 2000 -> END
+flag 0, 40; near z 60 angle 2000 -> 0004 -53 -39 87 -39 53 36 -33 36
+flag 0, 40; near z 70 angle 2000 -> 0004 -43 -32 71 -32 47 32 -29 32
+flag 0, 40; near z 79 angle 2000 -> 0004 -38 -28 61 -28 42 29 -26 29
+flag 0, 40; near z 80 angle 2000 -> 0004 -37 -28 60 -28 42 29 -26 29
+flag 0, 40; near z 81 angle 2000 -> 0004 -36 -27 59 -27 42 28 -26 28
+flag 0, 40; near z 90 angle 2000 -> 0004 -32 -24 52 -24 38 26 -24 26
+flag 0, 40; near z 100 angle 2000 -> 0004 -28 -21 46 -21 35 24 -22 24
+flag 0, 40; near z 160 angle 2000 -> 0004 -17 -13 27 -13 22 15 -14 15
+flag 0, 40; near z 200 angle 2000 -> 0004 -13 -10 21 -10 18 12 -12 12
+flag 0, 40; near z 5 angle 3000 -> END
+flag 0, 40; near z 15 angle 3000 -> END
+flag 0, 40; near z 30 angle 3000 -> END
+flag 0, 40; near z 60 angle 3000 -> 0004 -58 -18 96 -18 50 21 -31 21
+flag 0, 40; near z 70 angle 3000 -> 0004 -47 -15 77 -15 45 19 -28 19
+flag 0, 40; near z 79 angle 3000 -> 0004 -40 -13 66 -13 41 17 -25 17
+flag 0, 40; near z 80 angle 3000 -> 0004 -40 -13 65 -13 40 17 -25 17
+flag 0, 40; near z 81 angle 3000 -> 0004 -39 -12 63 -12 40 17 -25 17
+flag 0, 40; near z 90 angle 3000 -> 0004 -34 -11 55 -11 36 15 -23 15
+flag 0, 40; near z 100 angle 3000 -> 0004 -30 -10 49 -10 33 14 -21 14
+flag 0, 40; near z 160 angle 3000 -> 0004 -17 -6 28 -6 22 9 -14 9
+flag 0, 40; near z 200 angle 3000 -> 0004 -14 -5 22 -5 18 7 -11 7
+flag 1, 40; plain z 5 angle 0000 -> END
+flag 1, 40; plain z 15 angle 0000 -> END
+flag 1, 40; plain z 30 angle 0000 -> END
+flag 1, 40; plain z 60 angle 0000 -> END
+flag 1, 40; plain z 70 angle 0000 -> END
+flag 1, 40; plain z 79 angle 0000 -> END
+flag 1, 40; plain z 80 angle 0000 -> 0004 -30 -34 50 -34 50 46 -30 46
+flag 1, 40; plain z 81 angle 0000 -> 0004 -30 -34 49 -34 49 45 -30 45
+flag 1, 40; plain z 90 angle 0000 -> 0004 -27 -31 44 -31 44 40 -27 40
+flag 1, 40; plain z 100 angle 0000 -> 0004 -24 -28 39 -28 39 36 -24 36
+flag 1, 40; plain z 160 angle 0000 -> 0004 -15 -17 25 -17 25 23 -15 23
+flag 1, 40; plain z 200 angle 0000 -> 0004 -12 -14 19 -14 19 18 -12 18
+flag 1, 40; plain z 5 angle 1000 -> END
+flag 1, 40; plain z 15 angle 1000 -> END
+flag 1, 40; plain z 30 angle 1000 -> END
+flag 1, 40; plain z 60 angle 1000 -> END
+flag 1, 40; plain z 70 angle 1000 -> END
+flag 1, 40; plain z 79 angle 1000 -> END
+flag 1, 40; plain z 80 angle 1000 -> 0004 -34 -35 55 -35 45 39 -28 39
+flag 1, 40; plain z 81 angle 1000 -> 0004 -33 -34 54 -34 45 38 -28 38
+flag 1, 40; plain z 90 angle 1000 -> 0004 -30 -31 48 -31 40 35 -25 35
+flag 1, 40; plain z 100 angle 1000 -> 0004 -26 -27 43 -27 37 31 -23 31
+flag 1, 40; plain z 160 angle 1000 -> 0004 -16 -17 26 -17 23 20 -15 20
+flag 1, 40; plain z 200 angle 1000 -> 0004 -13 -13 20 -13 19 16 -12 16
+flag 1, 40; plain z 5 angle 2000 -> END
+flag 1, 40; plain z 15 angle 2000 -> END
+flag 1, 40; plain z 30 angle 2000 -> END
+flag 1, 40; plain z 60 angle 2000 -> END
+flag 1, 40; plain z 70 angle 2000 -> END
+flag 1, 40; plain z 79 angle 2000 -> END
+flag 1, 40; plain z 80 angle 2000 -> 0004 -37 -28 60 -28 42 29 -26 29
+flag 1, 40; plain z 81 angle 2000 -> 0004 -36 -27 59 -27 42 28 -26 28
+flag 1, 40; plain z 90 angle 2000 -> 0004 -32 -24 52 -24 38 26 -24 26
+flag 1, 40; plain z 100 angle 2000 -> 0004 -28 -21 46 -21 35 24 -22 24
+flag 1, 40; plain z 160 angle 2000 -> 0004 -17 -13 27 -13 22 15 -14 15
+flag 1, 40; plain z 200 angle 2000 -> 0004 -13 -10 21 -10 18 12 -12 12
+flag 1, 40; plain z 5 angle 3000 -> END
+flag 1, 40; plain z 15 angle 3000 -> END
+flag 1, 40; plain z 30 angle 3000 -> END
+flag 1, 40; plain z 60 angle 3000 -> END
+flag 1, 40; plain z 70 angle 3000 -> END
+flag 1, 40; plain z 79 angle 3000 -> END
+flag 1, 40; plain z 80 angle 3000 -> 0004 -40 -13 65 -13 40 17 -25 17
+flag 1, 40; plain z 81 angle 3000 -> 0004 -39 -12 63 -12 40 17 -25 17
+flag 1, 40; plain z 90 angle 3000 -> 0004 -34 -11 55 -11 36 15 -23 15
+flag 1, 40; plain z 100 angle 3000 -> 0004 -30 -10 49 -10 33 14 -21 14
+flag 1, 40; plain z 160 angle 3000 -> 0004 -17 -6 28 -6 22 9 -14 9
+flag 1, 40; plain z 200 angle 3000 -> 0004 -14 -5 22 -5 18 7 -11 7
+flag 1, 40; near z 5 angle 0000 -> END
+flag 1, 40; near z 15 angle 0000 -> END
+flag 1, 40; near z 30 angle 0000 -> END
+flag 1, 40; near z 60 angle 0000 -> 0004 -40 -46 66 -46 66 61 -40 61
+flag 1, 40; near z 70 angle 0000 -> 0004 -35 -39 57 -39 57 52 -35 52
+flag 1, 40; near z 79 angle 0000 -> 0004 -31 -35 50 -35 50 46 -31 46
+flag 1, 40; near z 80 angle 0000 -> 0004 -30 -34 50 -34 50 46 -30 46
+flag 1, 40; near z 81 angle 0000 -> 0004 -30 -34 49 -34 49 45 -30 45
+flag 1, 40; near z 90 angle 0000 -> 0004 -27 -31 44 -31 44 40 -27 40
+flag 1, 40; near z 100 angle 0000 -> 0004 -24 -28 39 -28 39 36 -24 36
+flag 1, 40; near z 160 angle 0000 -> 0004 -15 -17 25 -17 25 23 -15 23
+flag 1, 40; near z 200 angle 0000 -> 0004 -12 -14 19 -14 19 18 -12 18
+flag 1, 40; near z 5 angle 1000 -> END
+flag 1, 40; near z 15 angle 1000 -> END
+flag 1, 40; near z 30 angle 1000 -> END
+flag 1, 40; near z 60 angle 1000 -> 0004 -46 -48 76 -48 59 50 -36 50
+flag 1, 40; near z 70 angle 1000 -> 0004 -39 -40 64 -40 51 44 -31 44
+flag 1, 40; near z 79 angle 1000 -> 0004 -34 -35 56 -35 46 39 -28 39
+flag 1, 40; near z 80 angle 1000 -> 0004 -34 -35 55 -35 45 39 -28 39
+flag 1, 40; near z 81 angle 1000 -> 0004 -33 -34 54 -34 45 38 -28 38
+flag 1, 40; near z 90 angle 1000 -> 0004 -30 -31 48 -31 40 35 -25 35
+flag 1, 40; near z 100 angle 1000 -> 0004 -26 -27 43 -27 37 31 -23 31
+flag 1, 40; near z 160 angle 1000 -> 0004 -16 -17 26 -17 23 20 -15 20
+flag 1, 40; near z 200 angle 1000 -> 0004 -13 -13 20 -13 19 16 -12 16
+flag 1, 40; near z 5 angle 2000 -> END
+flag 1, 40; near z 15 angle 2000 -> END
+flag 1, 40; near z 30 angle 2000 -> END
+flag 1, 40; near z 60 angle 2000 -> 0004 -53 -39 87 -39 53 36 -33 36
+flag 1, 40; near z 70 angle 2000 -> 0004 -43 -32 71 -32 47 32 -29 32
+flag 1, 40; near z 79 angle 2000 -> 0004 -38 -28 61 -28 42 29 -26 29
+flag 1, 40; near z 80 angle 2000 -> 0004 -37 -28 60 -28 42 29 -26 29
+flag 1, 40; near z 81 angle 2000 -> 0004 -36 -27 59 -27 42 28 -26 28
+flag 1, 40; near z 90 angle 2000 -> 0004 -32 -24 52 -24 38 26 -24 26
+flag 1, 40; near z 100 angle 2000 -> 0004 -28 -21 46 -21 35 24 -22 24
+flag 1, 40; near z 160 angle 2000 -> 0004 -17 -13 27 -13 22 15 -14 15
+flag 1, 40; near z 200 angle 2000 -> 0004 -13 -10 21 -10 18 12 -12 12
+flag 1, 40; near z 5 angle 3000 -> END
+flag 1, 40; near z 15 angle 3000 -> END
+flag 1, 40; near z 30 angle 3000 -> END
+flag 1, 40; near z 60 angle 3000 -> 0004 -58 -18 96 -18 50 21 -31 21
+flag 1, 40; near z 70 angle 3000 -> 0004 -47 -15 77 -15 45 19 -28 19
+flag 1, 40; near z 79 angle 3000 -> 0004 -40 -13 66 -13 41 17 -25 17
+flag 1, 40; near z 80 angle 3000 -> 0004 -40 -13 65 -13 40 17 -25 17
+flag 1, 40; near z 81 angle 3000 -> 0004 -39 -12 63 -12 40 17 -25 17
+flag 1, 40; near z 90 angle 3000 -> 0004 -34 -11 55 -11 36 15 -23 15
+flag 1, 40; near z 100 angle 3000 -> 0004 -30 -10 49 -10 33 14 -21 14
+flag 1, 40; near z 160 angle 3000 -> 0004 -17 -6 28 -6 22 9 -14 9
+flag 1, 40; near z 200 angle 3000 -> 0004 -14 -5 22 -5 18 7 -11 7

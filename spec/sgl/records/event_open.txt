@@ -1,0 +1,106 @@
+# event.md's open questions (#331), as the probe printed them
+# Measured on the native emulator, commit 99fb11aa (saturn_headless.exe, SHA-256 68fe5cf8d5da0db5), with Sega's SGL; MaxEvents 64, MaxWorks 256,
+# RemainEvent 4352 longwords after RemainWork, 4 x MaxEvents bytes before EventBuf, and RemainWork 4 x MaxWorks bytes before WorkBuf.
+# Each part starts by writing A5 in every byte of EventBuf and WorkBuf, A5A5A5A5 in every entry of RemainEvent and RemainWork, and A5A5A5A5 or
+# A5A5 in EventTop, EventLast, EventNow, EventCount and WorkCount, and then calls slInitEvent ("init writes" calls it where it says). f and g are
+# two event functions that count their calls in "ran". With 3C in place of A5 the program prints the same text, 3C for A5. The control, the same
+# binary with the calls off, prints nothing of this.
+# En is &EventBuf[n], Wn is &WorkBuf[n], null is NULL, raw= is any other value (hex); "ec" and "wc" are EventCount and WorkCount as uint16_t.
+# "counts" prints ec and wc, "list" prints top, last and then each event from EventTop with its links; "now" is EventNow. Each part is its calls
+# and what it looks at (after each "|" it goes on), then "->" and what was printed, in that order.
+[empty run] slExecuteEvent(); now list counts | ran = 0; e1 = slSetEvent(f); e2 = slSetEvent(f); slExecuteEvent(); ran now | slCloseEvent(e1); slCloseEvent(e2); slExecuteEvent(); ran now | EventNow = 12345678; slExecuteEvent(); now
+    -> now=raw=A5A5A5A5 top=null last=null ec=64 wc=256 ran=2 now_after_two=E62 ran=2 now,_closed,_empty_run=E62 now_marked,_empty_run=12345678
+[init writes] (no slInitEvent yet) bytes changed in EventBuf and WorkBuf | slInitEvent(); the same two, now
+    -> events_before=0 works_before=0 events=0 works=0 now=A5A5A5A5
+[get work] w1 = slGetWork(); w2 = slGetWork(); w1 w2, bytes changed in WorkBuf, w1's first 8 bytes, RemainWork[255] and [254]
+    -> w1=W255 w2=W254 works=8 w1_head:00000000A5A5A5A5 rw255=W255 rw254=W254
+[get event, return event] g = slGetEvent(); g, bytes changed in EventBuf | RemainEvent[63] = the pattern; slReturnEvent(g); RemainEvent[63] counts, bytes changed in EventBuf, list
+    -> g=E63 events=0 re63=E63 ec=64 wc=256 events_after=0 top=null last=null
+[return event with works] g = slGetEvent(); w1 = slGetWork(); w2 = slGetWork(); g->work = w1; w1->next = w2; w2->next = NULL; RemainEvent[63], RemainWork[254] and [255] = the pattern; counts | slReturnEvent(g); counts, the three entries, g->work
+    -> ec=63 wc=254 ec=64 wc=254 re63=E63 rw254=raw=A5A5A5A5 rw255=raw=A5A5A5A5 g->work=W255
+[return event twice] g = slGetEvent(); slReturnEvent(g); RemainEvent[64], past the array (here it is EventBuf[0].work) | slReturnEvent(g); counts RemainEvent[63] and [64], bytes changed in EventBuf, its first 8 bytes
+    -> re64_before=A5A5A5A5 ec=65 wc=256 re63=E63 re64=E63 events=4 EventBuf[0]:06016480A5A5A5A5
+[return event in the list] e1 = slSetEvent(f); e2 = slSetEvent(g); e3 = slSetEvent(f); RemainEvent[61] = the pattern; slReturnEvent(e2); counts RemainEvent[61] list | slExecuteEvent(); ran | e4 = slSetEvent(g); e4 list
+    -> ec=62 wc=256 re61=E62 top=E63 last=E61 e=E63 before=null next=E62 e=E62 before=E63 next=E61 e=E61 before=E62 next=null ran=3 the_next_one_set=E62 top=E63 last=E62 e=E63 before=null next=E62 e=E62 before=E61 next=null
+[return work twice] w = slGetWork(); slReturnWork(w); RemainWork[256], past the array (here it is WorkBuf[0].next) | slReturnWork(w); counts RemainWork[255] and [256], WorkBuf[0]'s first 8 bytes
+    -> rw256_before=A5A5A5A5 ec=64 wc=257 rw255=W255 rw256=W255 WorkBuf[0]:060143C0A5A5A5A5
+[set next, the entry] e1 = slSetEvent(f); n = slSetEventNext(e1, g); n, its work, next and before, whether its exad is g, its bytes changed, those of user, its first 12 bytes
+    -> n=E62 n->work=null n->next=null n->before=E63 n->exad_is_f_b=1 n_changed=16 n_user_changed=0 n_head:000000000000000006016480
+[set next, none free] e1 = slSetEvent(f), and 63 more; n = slSetEventNext(e1, g); n, whether EventBuf is the same before and after, counts, top, last
+    -> n=null EventBuf_same=1 ec=0 wc=256 top=E63 last=E0
+[set next, not in the list, links null] e1 = slSetEvent(f); e2 = slSetEvent(g); q = slGetEvent(); q->next = q->before = NULL; n = slSetEventNext(q, g); q, n, their links, counts list
+    -> g=E61 n=E60 g->next=E60 g->before=null n->next=null n->before=E61 ec=60 wc=256 top=E63 last=E60 e=E63 before=null next=E62 e=E62 before=E63 next=null
+[set next, not in the list, links to entries not in the list] e1 = slSetEvent(f); e2 = slSetEvent(g); q = slGetEvent(); h = slGetEvent(); q->next = h; q->before = NULL; h->before = q; h->next = NULL; n = slSetEventNext(q, g); q, h, n, their links, counts list
+    -> g=E61 h=E60 n=E59 g->next=E59 n->next=E60 n->before=E61 h->before=E59 ec=59 wc=256 top=E63 last=E62 e=E63 before=null next=E62 e=E62 before=E63 next=null
+[set next, after the last] e1 = slSetEvent(f); n = slSetEventNext(e1, g); n's work and next, list
+    -> n->work=null n->next=null top=E63 last=E62 e=E63 before=null next=E62 e=E62 before=E63 next=null
+[close, the two stacks at one place, one work] e1 = slSetEvent(f); w1 = slGetWork(); w2 = slGetWork(); e1->work = w1; w1->next = NULL; w2->next = NULL; WorkCount = 4352 + EventCount, so RemainWork[WorkCount] is RemainEvent[EventCount]; RemainEvent[63] = the pattern; how far apart the arrays are, whether it is the same longword (1), counts | slCloseEvent(e1); counts, what RemainEvent[63] and the longword after it hold
+    -> entries_apart=4352 one_place=raw=00000001 ec=63 wc=4415 ec=64 wc=4416 the_place=W255 the_next_place=raw=A5A5A5A5
+[close, the two stacks at one place, two works] the same, with w1->next = w2
+    -> entries_apart=4352 one_place=raw=00000001 ec=63 wc=4415 ec=64 wc=4417 the_place=W255 the_next_place=W254
+[FFFF slSetEvent] e1 = slSetEvent(f); w1 = slGetWork(); RemainEvent[-2] = &EventBuf[20]; RemainEvent[65534] = &EventBuf[30]; EventCount = FFFF; r = slSetEvent(g); r counts, the two places (- and +)
+    -> returned=E20 ec=65534 wc=255 at_-=E20 at_+=E30
+[FFFF slSetEventNext] the same, with r = slSetEventNext(e1, g)
+    -> returned=E20 ec=65534 wc=255 at_-=E20 at_+=E30
+[FFFF slGetEvent] the same, with r = slGetEvent()
+    -> returned=E20 ec=65534 wc=255 at_-=E20 at_+=E30
+[FFFF slGetWork] the same with RemainWork, &WorkBuf[20], &WorkBuf[30], WorkCount = FFFF and r = slGetWork()
+    -> returned=W20 ec=63 wc=65534 at_-=W20 at_+=W30
+[FFFF slReturnEvent] e1 = slSetEvent(f); w1 = slGetWork(); RemainEvent[-1] and [65535] = the pattern; EventCount = FFFF; slReturnEvent(e1); counts, the two places (the line with count FFFF below says where it went)
+    -> ec=0 wc=255 at_-=raw=A5A5A5A5 at_+=raw=A5A5A5A5
+[FFFF slReturnWork] the same with RemainWork, WorkCount = FFFF and slReturnWork(w1)
+    -> ec=63 wc=0 at_-=W255 at_+=raw=A5A5A5A5
+[FFFF slCloseEvent] as slReturnEvent, with slCloseEvent(e1)
+    -> ec=0 wc=255 at_-=raw=A5A5A5A5 at_+=raw=A5A5A5A5
+# Where the entry given back is written, for each value of the count before the call: slInitEvent, e = slSetEvent(f), w = slGetWork(),
+# e->work = NULL (w in the last kind, with w->next = NULL), RemainEvent[63] = RemainWork[255] = NULL, the count set to that value, the call. The
+# whole of high work RAM was searched for the entry's address before and after it, and one new place held it in each line: the place is given as a
+# longword of RemainEvent (the two event kinds) or RemainWork, then the count after the call. The first count, 5, is the control of the search.
+push return event; count 0005 -> RemainEvent[5]; 0006
+push close event; count 0005 -> RemainEvent[5]; 0006
+push return work; count 0005 -> RemainWork[5]; 0006
+push close event, its work; count 0005 -> RemainWork[5]; 0006
+push return event; count 007F -> RemainEvent[127]; 0080
+push close event; count 007F -> RemainEvent[127]; 0080
+push return work; count 007F -> RemainWork[127]; 0080
+push close event, its work; count 007F -> RemainWork[127]; 0080
+push return event; count 0080 -> RemainEvent[128]; 0081
+push close event; count 0080 -> RemainEvent[128]; 0081
+push return work; count 0080 -> RemainWork[128]; 0081
+push close event, its work; count 0080 -> RemainWork[128]; 0081
+push return event; count 00FF -> RemainEvent[255]; 0100
+push close event; count 00FF -> RemainEvent[255]; 0100
+push return work; count 00FF -> RemainWork[255]; 0100
+push close event, its work; count 00FF -> RemainWork[255]; 0100
+push return event; count 0100 -> RemainEvent[0]; 0101
+push close event; count 0100 -> RemainEvent[0]; 0101
+push return work; count 0100 -> RemainWork[256]; 0101
+push close event, its work; count 0100 -> RemainWork[256]; 0101
+push return event; count 013F -> RemainEvent[63]; 0140
+push close event; count 013F -> RemainEvent[63]; 0140
+push return work; count 013F -> RemainWork[319]; 0140
+push close event, its work; count 013F -> RemainWork[319]; 0140
+push return event; count 07FF -> RemainEvent[255]; 0800
+push close event; count 07FF -> RemainEvent[255]; 0800
+push return work; count 07FF -> RemainWork[2047]; 0800
+push close event, its work; count 07FF -> RemainWork[2047]; 0800
+push return event; count 1FFF -> RemainEvent[255]; 2000
+push close event; count 1FFF -> RemainEvent[255]; 2000
+push return work; count 1FFF -> RemainWork[8191]; 2000
+push close event, its work; count 1FFF -> RemainWork[8191]; 2000
+push return event; count FFFF -> RemainEvent[255]; 0000
+push close event; count FFFF -> RemainEvent[255]; 0000
+push return work; count FFFF -> RemainWork[-1]; 0000
+push close event, its work; count FFFF -> RemainWork[65535]; 0000
+push return event; count FFFE -> RemainEvent[254]; FFFF
+push close event; count FFFE -> RemainEvent[254]; FFFF
+push return work; count FFFE -> RemainWork[-2]; FFFF
+push close event, its work; count FFFE -> RemainWork[65534]; FFFF
+push return event; count FFF0 -> RemainEvent[240]; FFF1
+push close event; count FFF0 -> RemainEvent[240]; FFF1
+push return work; count FFF0 -> RemainWork[-16]; FFF1
+push close event, its work; count FFF0 -> RemainWork[65520]; FFF1
+push return event; count F000 -> RemainEvent[0]; F001
+push close event; count F000 -> RemainEvent[0]; F001
+push return work; count F000 -> RemainWork[-4096]; F001
+push close event, its work; count F000 -> RemainWork[61440]; F001

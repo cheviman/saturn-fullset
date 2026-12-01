@@ -461,6 +461,8 @@ Argument 2, bit by bit against 0 (the register bits that change): none; no regis
 
 When: VDP2 got each change in SGL's transfer after V-blank-in, 160 to 160 master cycles after the V-blank-in interrupt (1 variants), never during the call.
 
+The VRAM (#250): the second argument's 16 bits go as they are to the word at the address, during the call, and nothing else in VDP2 VRAM changes, then or two frames later. Measured for 0000, 1234, 8000 and FFFF at 0x25E3FFFE, and for another value at each of 0x25E00000, 0x25E00002, 0x25E48000 and 0x25E7FFFE: the whole 512 KB was compared with a copy taken before each call, and the same steps without the calls changed nothing. That it happens during the call was read apart: the word, marked 5A5A before the call, held the color right after it, outside V-blank, and without the call it kept 5A5A for 300,000 turns of the reading loop. Native of commit 99fb11aa.
+
 //? Not measured: values outside the sweep, and arguments swept together.
 
 ## `slBitMapNbg0`
@@ -1355,7 +1357,11 @@ When: VDP2 got each change in SGL's transfer after V-blank-in, 151 to 160 master
 
 `void slCurRpara(uint16_t)`
 
-//? The case changed nothing the dump sees and printed no value: the calls `slCurRpara(0x01)`; `slCurRpara(0x02)`; `slCurRpara(0x03)`, then a dump at frame 1200 against the same program with the calls switched off.
+Chooses the rotation parameters slScrMatSet writes, until it is called again: RA (0) for table A, and any other value for table B. It changes no VDP2 register and nothing in VDP2 VRAM.
+
+Measured (#250): native emulator, commit 99fb11aa, Sega's SGL; after slRparaInitSet, with the whole of VDP2 VRAM compared before and after each step. slCurRpara(RA), (RB) and (2) changed nothing themselves. slScrMatSet after slCurRpara(RB) changed table B only. After slCurRpara(2) the same slScrMatSet changed nothing (B already had its values and A didn't), so 2 is B. After slCurRpara(RA) it changed table A. The same steps without the calls changed nothing, and VDP2's registers got the same writes from SGL's transfer as before the call.
+
+//? Not measured: other values than 0, 1 and 2, and which one is chosen before the first call.
 
 ## `slKtableRA`
 
@@ -1429,12 +1435,14 @@ When: VDP2 got each change in SGL's transfer after V-blank-in, 167 to 175 master
 
 `void slMakeKtable(void *)`
 
-Fills a rotation coefficient table: slMakeKtable(kt) wrote words FF000000 at the start of kt (the first 64 bytes printed, all FF000000).
+Fills a rotation coefficient table of 32768 longwords (131072 bytes) from the address given, during the call. The longword i, with n = i - 16384:
 
-Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slMakeKtable(kt)`.
-- wrote through its pointer (out1): FF000000FF000000FF000000FF000000FF000000FF000000FF000000FF000000FF000000FF000000FF000000FF000000...
+- for n less than 2 (i up to 16385) it is FF000000;
+- from n = 2 on, its low 24 bits are 800000H / n, rounded down, and its high byte is 127 - (n + 6) / 8, with the division rounded down, and never below 0. So n = 2 gives 7E400000, n = 10 gives 7D0CCCCC, and the last one, n = 16383, gives 00000200.
 
-//? Not measured: the table's length and what the rest holds (the case printed 64 bytes and a hash of 2 KB); what the value means as a coefficient.
+Measured (#250): native emulator, commit 99fb11aa, Sega's SGL; a table written at 0x25E40000 in the second half of VDP2 VRAM, whose 131072 bytes held 5A5A5A5A before: every longword changed, and the rule gives all 32768. Read from the text alone, the rule gives the same table (the SHA-256 of its 131072 bytes is `ff4858eb3fede4d878b97851d215a50ce21c0afac263d5b134cfcf19ba83bfde`), and with the high byte moved by one step it doesn't. Right after the call its first and last words already held their values, where they were 5A5A before it.
+
+//? Not measured: what is written before or after the 131072 bytes (the bytes around them weren't compared), and an address that isn't the start of a bank.
 
 ## `slMapNbg0`
 
@@ -2675,7 +2683,13 @@ When: VDP2 got each change in SGL's transfer after V-blank-in, 151 to 160 master
 
 `void slRparaInitSet(ROTSCROLL *)`
 
-//? Not measured: no probe case yet (it takes a ROTSCROLL structure to fill).
+Says where the two rotation parameter tables are, and starts them: table A at the address given and table B 80H bytes after it (ST-058-R2 6.3). RPTAU and RPTAL, as one longword, become the address shifted right by 1, in SGL's transfer at the next V-blank: 0x25E7FF00 gives 12F3 and FF80, 0x25E41000 gives 12F2 and 0800, 0x25E10080 gives 12F0 and 8040, and 0x25E20000 gives 12F1 and 0000. Both tables get the same values: dYst, dX, A, E, kx and ky are 1.0; Px, Py and Pz, and Cx, Cy and Cz, are 160, 112 and 160; KAst is C0800000; and the rest is 0.
+
+**When the tables are written.** Neither this function nor slScrMatSet writes VDP2 VRAM. SGL keeps both tables in work RAM and copies them to VDP2 VRAM in every V-blank, 60H bytes of each, whether they have changed or not: a longword marked by the program in either table holds SGL's value again after the next V-blank. The 80H bytes before table A, the 20H after table A's 60H and the 20H after table B's 60H aren't touched.
+
+Measured (#250): native emulator, commit 99fb11aa, Sega's SGL, TV_320x224. The four addresses above, with the native's chip-register events: the registers are written 3 times in the 3 frames after each call and never during it, against the same steps without the calls. The tables and the bytes around them were filled with 5A5A5A5A and read two slSynch later. A word of each table, and Px and Xst, were marked 5A5A and read again and again after each call: they still held 5A5A right after it and changed in the next V-blank (TVSTAT's V-blank bit was 1 at the change). With no call they changed in the next V-blank too.
+
+//? Not measured: other resolutions (so whether 160, 112 and 160 follow the screen and its distance), where in V-blank the copy is made, and what the tables hold before the first call (the round-1 record of slScrMatSet has them at 0x25E3FF00).
 
 ## `slRparaMode`
 
@@ -2755,23 +2769,27 @@ When: 11 of 11 variants wrote VDP2 during the call; the others in the transfer a
 
 `void slScrMatConv(void)`
 
-Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slScrMatConv()`; `slScrMatConv()`; `slScrMatConv()`.
-- VDP2 VRAM 0x25e3ff44, 1 bytes: 00 to FF
-- VDP2 VRAM 0x25e3ff48, 1 bytes: 00 to FF
-- VDP2 VRAM 0x25e3ff54, 12 bytes: C08000000000000000000000 to 7FFFFFFF7FFFFFFF7FFFFFFF
+Replaces the current matrix with its inverse, as slInversMatrix does, and then changes the sign of its third row. So the matrix turns the screen to the plane instead of the plane to the screen, for slScrMatSet. The translation row is the same as slInversMatrix's.
 
-//? The measured record above is what is known: with several calls the dump shows the state after the last one, so what each argument sets is not separated; other argument values, and when within the frame the change is written, are not measured.
+Measured (#250): native emulator, commit 99fb11aa, Sega's SGL: 2000 random matrices (translations, turns about one, two or three axes, and scales in half of them), each one given to slScrMatConv and to slInversMatrix, with slGetMatrix after each. The 12 values were slInversMatrix's with the third row's three signs changed in all 2000, and the same as slInversMatrix's in none. [`records/slScrMatSet.txt`](records/slScrMatSet.txt) has 240 of its inputs and outputs. The exact arithmetic of the inverse is slInversMatrix's (math.md), which isn't reached.
+
+//? Not measured: a matrix with no inverse.
 
 ## `slScrMatSet`
 
 `void slScrMatSet(void)`
 
-Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slScrMatSet()`.
-- VDP2 VRAM 0x25e3ff44, 1 bytes: 00 to FF
-- VDP2 VRAM 0x25e3ff48, 1 bytes: 00 to FF
-- VDP2 VRAM 0x25e3ff54, 12 bytes: C08000000000000000000000 to 7FFFFFFF7FFFFFFF7FFFFFFF
+Puts the current matrix in the rotation parameters slCurRpara chose, in SGL's copy of the tables, which the next V-blank takes to VDP2 VRAM (`slRparaInitSet`). In FIXED, with M the current matrix, its three rows being M00 M01 M02, M10 M11 M12 and M20 M21 M22, and (tx, ty, tz) its translation row:
 
-//? The measured record above is what is known: other argument values, and when within the frame the change is written, are not measured.
+- A, B and C are M00, M10 and M20, and D, E and F are M01, M11 and M21: the first two columns of the matrix.
+- Mx is tx - 160.0 and My is ty - 112.0: the translation less the center (Cx and Cy) that slRparaInitSet left.
+- KAst, dKAst and dKAx come from x = M02 and y = M12. q is (319 |x| + 223 |y|) / 511, rounded down, as integers in FIXED's units. dKAx is (x << 16) / q and dKAst is (y << 16) / q, both truncated toward 0; when tz is greater than 0 both change sign, and so do x and y for what follows. KAst is ((319 times -x when x is negative, plus 223 times -y when y is negative) << 16) / q, rounded down. So over the screen's four corners the coefficient's address goes from 0 to 511.
+- With q at 0 the three are 7FFFFFFF.
+- The rest of the table is left as it was.
+
+Measured (#250): native emulator, commit 99fb11aa, Sega's SGL, TV_320x224, with parameter A: 480 cases, 240 with slScrMatSet alone and 240 with slScrMatConv before it, each group with 60 rotations about X at six distances and 180 random matrices (translations, turns about one, two or three axes, and scales of up to 3 in half of them): [`records/slScrMatSet.txt`](records/slScrMatSet.txt) has the matrix and the whole table of each. The table was filled with 5A5A5A5A before each case and read two slSynch later, with no longword left at 5A5A5A5A. The rule gives A to F, Mx and My in the 480 cases, and KAst, dKAst and dKAx in 479: in the other one 319 |x| + 223 |y| passes 2^31. Written again from this text it gives the same, and it doesn't when the sign doesn't change with tz, or when q is one more. A matrix with x and y at 0 gave the three 7FFFFFFF, and after slCurRpara(RB) parameter B got the same Mx, My and 7FFFFFFF for a unit matrix as A did.
+
+//? Not measured: 319 |x| + 223 |y| from 2^31 on; x or y so small that q is 0 while they aren't; other resolutions (where the 160, 112, 319 and 223 come from); and slScrMatSet before slRparaInitSet, where the round-1 case changed the table at 0x25E3FF00 (Mx and My were -256.0 and -256.0 there).
 
 ## `slScrPosNbg0`
 

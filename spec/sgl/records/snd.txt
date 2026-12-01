@@ -1,0 +1,42 @@
+# SND's commands to the sound driver, and what the driver does with the CD's sound (#251)
+# Measured on the native emulator, commit 99fb11aa (saturn_headless.exe, SHA-256 68fe5cf8d5da0db5), BIOS 1.01a (U), with Sega's SND (LIBSND.A) and its sound driver
+# (its bytes and the map's aren't here, and nothing below comes from them).
+# First part: after SND_Init and 30 frames, the 68000 is stopped with the SMPC's SNDOFF (07H, ST-169-R1), so a command stays where it was
+# written. Each line is a call, what it returned, and each longword of sound RAM that it changed (its offset and its value, in hex; every one held 0),
+# out of all 512 KB; they are put back before the next one. "ten in a row" is SND_SetCdDaLev(i & 7, 0) with i from 0 to 9, not put back in between: its ten results first.
+# The line before the calls is the control: 5 frames with nothing called change nothing.
+[68000 off, nothing called] | longwords changed: 0
+SND_SetCdDaLev(7, 7) -> 0 | 0700: 8000E0E0 | longwords changed: 1
+SND_SetCdDaLev(0, 0) -> 0 | 0700: 80000000 | longwords changed: 1
+SND_SetCdDaLev(1, 2) -> 0 | 0700: 80002040 | longwords changed: 1
+SND_SetCdDaPan(0, 0) -> 0 | 0700: 81000000 | longwords changed: 1
+SND_SetCdDaPan(15, 31) -> 0 | 0700: 81000F1F | longwords changed: 1
+SND_SetCdDaPan(1, 2) -> 0 | 0700: 81000102 | longwords changed: 1
+SND_ChgEfct(1) -> 0 | 0700: 83000100 | longwords changed: 1
+SND_ChgEfct(5) -> 0 | 0700: 83000500 | longwords changed: 1
+SND_StartVlAnl() -> 0 | 0700: 0A000000 | longwords changed: 1
+SND_StopVlAnl() -> 0 | 0700: 0B000000 | longwords changed: 1
+[ten in a row, not put back] 0 0 0 0 0 0 0 1 1 1 | 0700: 80000000 | 0710: 80002000 | 0720: 80004000 | 0730: 80006000 | 0740: 80008000 | 0750: 8000A000 | 0760: 8000C000 | longwords changed: 7
+[which entry is free: its first longword set before the call]
+entry 0 at=00001234 SND_SetCdDaLev(7, 7) -> 0 0700=8000E0E0 0704=55667788 0710=00000000
+entry 0 at=00010000 SND_SetCdDaLev(7, 7) -> 0 0700=8000E0E0 0704=55667788 0710=00000000
+entry 0 at=01000000 SND_SetCdDaLev(7, 7) -> 0 0700=01000000 0704=55667788 0710=8000E0E0
+entry 0 at=00FF0000 SND_SetCdDaLev(7, 7) -> 0 0700=8000E0E0 0704=55667788 0710=00000000
+entries 0 to 6 but 4 taken SND_SetCdDaLev(7, 7) -> 0 0740=8000E0E0
+SND_ChgMap(0) doesn't return (4 seconds and more)
+# Second part: the 68000 running, after SND_Init and SND_ChgMap(0). Each line is the two arguments of SND_SetCdDaLev ("level") or of SND_SetCdDaPan ("pan",
+# after SND_SetCdDaLev(7, 7)), and the word at 16H of the SCSP's slots 16 and 17 (0x25B00216 and 0x25B00236) 10 frames later.
+7 7 level, slot 16=000000E0 slot 17=000000E0
+0 0 level, slot 16=00000000 slot 17=00000000
+1 2 level, slot 16=00000020 slot 17=00000040
+3 6 level, slot 16=00000060 slot 17=000000C0
+0 0 pan, slot 16=000000E0 slot 17=000000E0
+15 31 pan, slot 16=000000EF slot 17=000000FF
+1 2 pan, slot 16=000000E1 slot 17=000000E2
+16 8 pan, slot 16=000000F0 slot 17=000000E8
+
+# Third part: the 68000 running, as in the second one: the first longword of the first entry before SND_SetCdDaLev(7, 5), right after it and 10 frames
+# later, with the second entry's first longword and the same two registers, three times in a row.
+0700 before=00000000 | SND_SetCdDaLev(7, 5) -> 0 | 0700 at once=8000E0A0 | 0700 ten frames later=0000E0A0 | 0710=00000000 | slot 16=000000E0 | slot 17=000000A0
+0700 before=0000E0A0 | SND_SetCdDaLev(7, 5) -> 0 | 0700 at once=8000E0A0 | 0700 ten frames later=0000E0A0 | 0710=00000000 | slot 16=000000E0 | slot 17=000000A0
+0700 before=0000E0A0 | SND_SetCdDaLev(7, 5) -> 0 | 0700 at once=8000E0A0 | 0700 ten frames later=0000E0A0 | 0710=00000000 | slot 16=000000E0 | slot 17=000000A0
