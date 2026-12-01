@@ -35,7 +35,7 @@ __tlist_pieces_get(texture_slot_t texture_slot)
 }
 
 #ifdef DEBUG
-void __tlist_pieces_columns_overrun(uint32_t columns) __noreturn;
+__noreturn void __tlist_pieces_columns_overrun(uint32_t columns);
 #endif /* DEBUG */
 
 /* A row of pieces is TEXTURE_PIECES_COLUMNS_MAX of them at most, which is

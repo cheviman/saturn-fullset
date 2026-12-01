@@ -235,7 +235,7 @@ smpc_smc_sshon_call(void)
 /// @brief Call SMPC command to reset the system.
 ///
 /// @note Predictably, never returns.
-static inline void __always_inline __noreturn
+__noreturn static inline void __always_inline
 smpc_smc_sysres_call(void)
 {
         smpc_smc_wait(true);

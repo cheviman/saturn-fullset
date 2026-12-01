@@ -607,6 +607,21 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   for Janus's scripts). `LINKER_SCRIPT` writes `<program>.ld.specs`, which puts the script's folder in a
   `-L` in front of the link spec (with `SPECS`, which name the script) or replaces janus.specs' `-T`
   (without). Spaces are kept in one argument with gcc's own escape, a backslash.
+- **`janus.x` names its segments, and none is read, write and execute** (01-12-2026, #359). With no `PHDRS`,
+  ld made the segments itself and every SH-2 link warned "LOAD segment with RWX permissions", for two reasons read
+  with `sh2eb-elf-readelf -l` on hello: `.text`, `.rodata` and `.data` shared one LOAD segment (they are in one
+  page of ld's page size), and `.uncached` was `WAX` itself, as it held the shared variables (`__uncached`) and
+  the code that runs at the cache-through address (`__uncached_function`). Fixed in the script, not silenced:
+  `PHDRS` gives code and read-only data one segment, data and `.bss` another, and the cache-through partition's
+  variables and functions one each (`.uncached` and a `.uncached.function` output section right after it, at the
+  addresses one section gave them). The text segment's flags are set, `PF_R | PF_X`, because picolibc marks
+  exit's `.fini_array_onexit` writable and `janus-exit.x` puts it in `.rodata`; nothing writes it at run time.
+  The console doesn't care: the SH-2 has no MMU, and nothing here loads a program by its segments (the disc's
+  binary is `objcopy -O binary`, satsym reads sections and `___end`). Measured: hello's `.bin` is the same byte
+  for byte as before (SHA-1 51c2d048), every symbol at the same address, and its link gives no warning, while
+  the old script still gives the RWX one and a real ld warning still shows (`-Wl,-z,<unknown>`). The 68000's
+  sound driver keeps `--no-warn-rwx-segments` (`saturn_m68k.cmake`): there code and data share sound RAM in one
+  section. A program's own linker script without `PHDRS` still gets the warning, as ld lays out its segments.
 - **No legacy API: libyaul's `smpc_peripheral_intback_issue()` is not in Janus** (Sebas, 21-11-2026,
   #97). Since #36, Janus sends the SMPC's INTBACK itself from VBLANK-IN's handler, every frame, with
   acquisition time not optimized, and a program only calls `smpc_peripheral_process()`. A call kept for

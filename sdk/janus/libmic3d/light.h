@@ -55,7 +55,7 @@ __light_shading_slot_calculate(gst_slot_t gst_slot)
     return (light->slot_base + gst_slot);
 }
 
-void __light_gst_pool_overrun(void) __noreturn;
+__noreturn void __light_gst_pool_overrun(void);
 
 static inline gst_slot_t __always_inline
 __light_gst_alloc(void)

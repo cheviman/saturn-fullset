@@ -37,8 +37,12 @@ static void _slave_ici_handler(void);
 
 static void _default_entry(void);
 
-static cpu_dual_master_entry_t _master_entry = _default_entry;
-static cpu_dual_slave_entry_t _slave_entry __uncached = _default_entry;
+/* Both entries are volatile so their writes stay in order with the notifications, which are volatile writes
+ * (MINIT, SINIT, TIER): GCC keeps volatile accesses in their order but moves an ordinary write past them, and with
+ * LTO it moved cpu_dual_slave_set's write past cpu_dual_slave_notify, and dropped the first of two writes with only
+ * volatile accesses between them, so the slave ran the entry it had (#391) */
+static cpu_dual_master_entry_t volatile _master_entry = _default_entry;
+static cpu_dual_slave_entry_t volatile _slave_entry __uncached = _default_entry;
 
 /* The communication mode cpu_dual_comm_mode_set set last, for __cpu_dual_restart */
 static cpu_dual_comm_mode_t _comm_mode = CPU_DUAL_ENTRY_POLLING;
@@ -80,7 +84,10 @@ __cpu_dual_restart(void)
 
     cpu_intc_mask_set(15);
 
-    cpu_dual_master_set((_master_entry == _default_entry) ? NULL : _master_entry);
+    /* Read once, with interrupts masked as before: the entry is volatile (#391) */
+    const cpu_dual_master_entry_t master_entry = _master_entry;
+
+    cpu_dual_master_set((master_entry == _default_entry) ? NULL : master_entry);
 
     _slave_start();
 
@@ -111,11 +118,10 @@ cpu_dual_master_set(cpu_dual_master_entry_t entry)
     cpu_ioregs->tier &= ~0x80;
     cpu_ioregs->ftcsr &= ~0x80;
 
-    _master_entry = _default_entry;
+    /* One write: a volatile entry would otherwise be _default_entry in memory for a moment (#391) */
+    _master_entry = (entry != NULL) ? entry : _default_entry;
 
     if (entry != NULL) {
-        _master_entry = entry;
-
         cpu_ioregs->tier |= 0x80;
     }
 }
@@ -123,11 +129,8 @@ cpu_dual_master_set(cpu_dual_master_entry_t entry)
 void
 cpu_dual_slave_set(cpu_dual_slave_entry_t entry)
 {
-    _slave_entry = _default_entry;
-
-    if (entry != NULL) {
-        _slave_entry = entry;
-    }
+    /* One write, in memory before any volatile access after this call (#391) */
+    _slave_entry = (entry != NULL) ? entry : _default_entry;
 }
 
 void __noreturn __aligned(16) __used
