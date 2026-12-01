@@ -4,9 +4,9 @@
 #               masked memory compare, the walk of a VDP1 command list in VDP1 VRAM and the text Janus's
 #               dbgio leaves on the VDP2 (an assert's message, #120), #309's frame check at 8 bits a channel, and
 #               #344's check that the VDP2 makes dbgio's reads and no other.
-# Version:      0.5.0
+# Version:      0.5.1
 # Created:      21-11-2026
-# Modified:     29-11-2026
+# Modified:     01-12-2026
 # Author:       Sebastian Toyos
 
 import os
@@ -164,6 +164,11 @@ def run_frame(who, args, cue, out_dir, input_path=None, extra_args=None):
 	if code == 2:
 		sys.stderr.write(stderr)
 		sys.exit(2)
+	# A run that failed says so in a FAIL line, so a caller that reads only the lines (table_limit.py did) fails too
+	# (#405). The frame and the dump of an earlier run are gone before it (framecheck.run_emulator).
+	if code != 0 and not fail_lines:
+		fail_lines = ["FAIL the emulator ended with %d: %s" % (code, stderr.strip()[-500:])]
+		print(fail_lines[0])
 	return code, fail_lines, stderr
 
 

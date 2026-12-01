@@ -5,9 +5,9 @@ Description:  Builds sdk/tests/sound_stream, runs the five discs it makes in the
               checks the audio it writes and the results the program leaves in VDP2 VRAM: the samples
               come out as they were generated, interpolated, the ring wraps, and the controls play only
               the first part, and without interpolation.
-Version:      0.2.0
+Version:      0.2.1
 Created:      23-11-2026
-Modified:     30-11-2026
+Modified:     01-12-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #175): the test plays a sample longer than a slot's capacity through a
@@ -312,6 +312,8 @@ def main():
 			if not cue.is_file():
 				return test, None, f"{cue} is missing"
 
+			# An earlier run's sound goes first (#405): framecheck deletes the frame and the dump, --audio's is ours.
+			(out / "audio.wav").unlink(missing_ok=True)
 			code, lines, stderr = framecheck.run_emulator(run, cue, args.frames, out / "frame.png", None, out / "dump",
 				extra_args=["--audio", str(out / "audio.wav")])
 			if code not in (0, 1):

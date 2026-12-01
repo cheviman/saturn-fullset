@@ -224,6 +224,8 @@ class Disc:
 	def __init__(self, run, cue, frames, folder, h):
 		folder.mkdir(parents=True, exist_ok=True)
 		wav = folder / "audio.wav"
+		# An earlier run's sound goes first (#405): framecheck deletes the frame and the dump, --audio's is ours.
+		wav.unlink(missing_ok=True)
 		code, lines, stderr = framecheck.run_emulator(run, cue, frames, folder / "frame.png", None, folder / "dump",
 			extra_args=["--audio", str(wav)])
 		if code not in (0, 1) or not wav.is_file():
