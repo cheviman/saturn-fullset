@@ -3873,12 +3873,38 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     says of the CPU timing only that the VDP2 "approves access only in that timing" and that when the CPU asks for
     none, VRAM is not touched at any timing (p. 35), and draws it set in the same timings of both halves of a
     divided bank (Figure 3.7, p. 37); the display rule is the console's.
-    //? Which banks and which timings do it is `exception_screen_sgl_sweep2` (0.4.0): B0 alone or A0 and A1 alone
-    //? back to no access; CPU only at T3 and T7, or everywhere but; every timing CPU; NBG0's reads instead of
-    //? CPU; CPU in B1 beside NBG3's reads. Its reading, and the native's rule from it, go here.
-  - **Janus** (`kernel/reset-internal.c`): `__reset()` clears every bank's cycle pattern after it turns the screens
-    off, so the exception screen and an assert put dbgio's NBG3 up in a VRAM whose other banks hold no access,
-    the state the `janus` disc showed the legend under on the console. Not measured: Linux, macOS.
+  - **Which banks and which timings: the other half of the same VRAM, at the same timing, and only the CPU
+    command.** `exception_screen_sgl_sweep2` (0.4.0, 94cbff2, the ISO `971d5358`; Sebas's video, 01-12-2026, the
+    text read by the frames' texture, 0.5 to 0.7 without it and 2 to 24 with it): from the handler's state (A0, A1
+    and B0 at FEEE EEEE, B1 at 0447 55F3, NBG3's reads at T3 and T7 of B1) the legend shows with **B0 alone at no
+    access** (A0 and A1 still CPU at T1 to T7), with the three at CPU everywhere but T3 and T7, with the three at
+    NBG0's pattern name command (0) in every timing, and with the three at no access whatever B1 holds beside
+    NBG3's reads (CPU at T1 and T2, or nothing); it does not show with A0 and A1 at no access while B0 keeps its
+    CPU timings, with A0 alone or A1 alone at no access, with the three at CPU only at T3 and T7, or at CPU in
+    every timing. So the console's rule: **in a VRAM divided in two, a "CPU read/write" command (E) in one half at
+    timing T takes that timing from the other half: a screen's read set there at T is not performed, and a screen
+    left without the reads it needs is not displayed.** A0 and A1 take nothing from VRAM-B; a timing with no
+    access (F) or with another screen's read takes nothing; a CPU timing elsewhere in the same half takes nothing.
+    That is the manual's Figure 3.7 (p. 37) read as the chip does: the CPU timing drawn in the same T of both
+    halves of a divided bank is one timing of the bank. Not measured: B1 taking from B0, VRAM-A's halves, an
+    undivided VRAM (its second register is ignored, p. 40), and what the chip draws for a screen whose reads are
+    taken (the console showed the back screen, so nothing).
+  - **Janus** (`kernel/reset-internal.c`, 747e6e5): `__reset()` clears every bank's cycle pattern after it turns the
+    screens off, so the exception screen and an assert put dbgio's NBG3 up in a VRAM whose other banks hold no
+    access. **The console** (01-12-2026, Sebas's videos): `L-348 s9-fix 178aed8b` (#16's s9 with the fix) shows
+    Janus's exception screen with the registers; `K-348 exc-sgl-fix 62e9ef10` (the probe's `sgl` with the fix)
+    shows the legend and the CPU's row. **Linux** (WSL, 30-11-2026): the probe builds and its `sgl` disc on the
+    Linux headless ends `font ok pal ok page ok tail ok` with CYCA0/A1/B0 FFFF FFFF and CYCB1 FFF7 FFF3. macOS not
+    built.
+  - **The native** (`Vdp2::_checkCycles`): a read of one half of a divided VRAM at a timing the other half gives
+    the CPU is not counted, with a `cpu-timing` line in `--vdp2-reads`; the screen then lacks its reads and is
+    left out of the frame as the other short counts are. Banks RBG0 takes are no access there already
+    (`_readPatternsCycle`), so their CPU timings take nothing: #16's 18 discs keep their pages. Verified
+    (01-12-2026, build/emu-msvc of the worktree, MSVC, BIOS 1.01a U): `test_vdp2_cycles` 35 cases, the five of
+    this rule among them; and the console's discs at a frame inside each step read from `--vdp2-reads`'s last
+    frame, 19 of 19 as the console: #16's s9 without the fix green alone (`cpu-timing` at t3 and t7, then the
+    short counts), the first sweep's base and RDBS steps left out and its black, magenta and rose steps drawn,
+    the second sweep's eleven steps as the video, and the probe's `sgl` and #16's s9 with the fix drawn.
 
 ## Hardware on the bench
 
