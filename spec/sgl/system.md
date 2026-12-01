@@ -566,10 +566,18 @@ Measured (#250): native emulator, commit 99fb11aa, Sega's SGL, TV_320x224: the s
 
 `void SYS_CheckTrack(int32_t)`
 
-//? Not measured yet.
+Checks that the disc has the CD-DA track given. It ends the file transfer that may be going on (commands 75H and 06H), and then reads the disc's table of contents (02H, and 06H to end it). When the track is there, it moves the pickup to it (command 11H, with the track in CR2's high byte and index 0) and returns. When it isn't, it leaves for the BIOS's CD player, as SYS_Exit does: its commands go on with 00H, 04H and 75H, and it doesn't return.
+
+Measured (#251): native emulator, commit 99fb11aa, BIOS 1.01a (U), Sega's SYS with CDC linked: one program for each case, with the CD block's commands from the native's events between a mark before the call and one after it. With CDC's disc (tracks 2 and 3 are audio), track 2 returned after 1,741,614 cycles, with 1100 0200 0000 0000 as its last command, and the program went on. Track 5, which isn't on it, didn't return. Tracks 1 (data) and 2 on a disc with only its data track didn't either. The commands of the three that didn't return are the same, and at the end of two of them, the ones on the data disc, the picture is the BIOS's CD player.
+
+//? Not measured: whether a data track that is on the disc counts as there (1 is the only one tried, on a disc with nothing else), the other arguments, and whether the drive is still paused when the call returns. Nothing on the console.
 
 ## `SYS_Exit`
 
 `void SYS_Exit(int32_t)`
 
-//? Not measured yet.
+Leaves the program for the BIOS's CD player, and doesn't come back. 0 and 1 end in the same picture. The call starts by writing 0BE1 to HIRQ; its first commands to the CD block are then 00H, 04H (CDC_CdInit with zeros) and 75H.
+
+Measured (#251): native emulator, commit 99fb11aa, BIOS 1.01a (U), Sega's SYS (SEGA_SYS.A) with CDC (LIBCD.A) linked: one program for each argument. Between the mark before the call and the end of the run (frame 1300, over 600 frames after it) nothing after the call ran, and the last picture was the BIOS's CD player. The two arguments' pictures are equal.
+
+//? Not measured: the rest of what it does before the BIOS runs, other arguments, and what the argument means to the BIOS. Nothing on the console.

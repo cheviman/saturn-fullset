@@ -100,7 +100,9 @@ Sega's original headers was not checked: the original headers were not read.
   - `event_open.txt` (#331) has the calls and what they left in the lists, in `event.md`'s notation.
     The ones of #250 are `slScrMatSet.txt` (matrices and the rotation table they give),
     `slConvert3Dto2DFX.txt`, `gouraud.txt`, `near_clip.txt` and `smpc_ports.txt` (the SMPC registers
-    each call writes). Each one opens with how its lines are written.
+    each call writes). #251's are `gfs.txt`, `cdc.txt` (with the CD block's commands), `snd.txt`,
+    `pcm.txt` and `cpk.txt` (the movies' SHA-256, how they were made and each picture's CRC-32).
+    Each one opens with how its lines are written.
 
 ## How it is made
 
@@ -136,7 +138,7 @@ On the spec side's machine, outside this repository:
 The emulator is the native one. Where the console disagrees with it, the console wins (CLAUDE.md),
 and a measurement taken only on the native says so.
 
-## Where it stands (28-11-2026, and 30-11-2026 for #270 and #271)
+## Where it stands (28-11-2026; 30-11-2026 and 01-12-2026 for #270, #271, #361, #331, #250 and #251)
 
 - **`py spec/check.py` counts what is measured** and lists what is open. Some sections have a
   sentence checked against their record (the 14 scroll functions of #270, the functions of #250's
@@ -205,8 +207,23 @@ and a measurement taken only on the native says so.
   `slSetDepthTbl`, `slSetFlatColor`, `slZdspLevel`, `slPerspective` and some of `math.md`'s). Some
   sweeps stop partway (a variant SGL doesn't come back from, said in the section), and arguments are
   changed one at a time.
-- **Open**: the SBL functions (GFS, CDC, CPK, SND, SYS) and the two PCM ones, `slPCMOff` and
-  `slPCMParmChange`, which need disc files, CD audio, a movie or the sound driver in the probe (#251).
+- **The SBL functions and SGL's PCM (#251)**, on the native of commit 99fb11aa, with files, CD-DA
+  tracks and movies of the probe's own. The sound driver and its area map are Sega's, and only
+  where they go is given. Each of the 51 functions has its record:
+  - GFS's 15 functions: a model written from the text alone gives the record;
+  - CDC's five: the CD block command of each call, in 27 calls;
+  - SND's commands, which entry they take, and the CD's level and pan in the SCSP: 27 lines. What the
+    analysis gives with sound isn't measured;
+  - CPK's 19: a decoder written from Cinepak's public description and the colors in `cinepak.md`
+    gives the 90 pictures of the one-strip and two-strip movies, byte by byte. Pictures of three
+    strips come out wrong, and chunks with an odd size stop the program;
+  - `SYS_Exit` and `SYS_CheckTrack`, which end in the BIOS's CD player.
+
+  The PCM functions are measured with sounds that don't have to refill their buffer. A longer one
+  stops the program when it ends (`//?` in `slPCMOn`, #399).
+- **Open**: every function has a record now, but that doesn't mean all of it is known. What isn't is
+  `//?` in each section, and `py spec/check.py` lists the sections with one. Nothing has been
+  measured on the console.
 - **The judge's reference**: 35 of SaturnRingLib's 39 samples build with Sega's SGL and our
   toolchain and run 1500 frames on the native, and each gives the same per-frame hashes in two
   runs. Of the other four, one needs #248 and three need build steps the spec side's script

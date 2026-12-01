@@ -1,0 +1,710 @@
+# CPK on Cinepak movies of the probe's own (#251), as the probe printed it
+# Measured on the native emulator, commit 99fb11aa (saturn_headless.exe, SHA-256 68fe5cf8d5da0db5), BIOS 1.01a (U), with Sega's CPK (LIBCPK.A), GFS and SND linked.
+# The movies come from ffmpeg 8.0.1 (its encoder and its FILM muxer), 30 pictures of its own test pattern: testsrc2=size=160x112:rate=15:duration=2,
+# -threads 1 -c:v cinepak -f film_cpk, with:
+#   NOSND.CPK  -min_strips 2 -max_strips 2
+#   SND.CPK    the same, and sine=frequency=440:sample_rate=22050:duration=2 as -c:a pcm_s16be_planar -ac 1
+#   ONE.CPK    -min_strips 1 -max_strips 1 -g 8
+#   THREE.CPK  no strip options: 2 strips in the first two pictures, 3 from the third on
+#   ODD.CPK    NOSND.CPK as ffmpeg wrote it
+# and, except ODD.CPK, zero bytes added after each Cinepak chunk's data so its size is a multiple of 4, with the chunk, strip and frame sizes and the
+# sample table changed to match (ffmpeg leaves 20 to 31 of their chunks with an odd size). Their SHA-256:
+#   NOSND.CPK  97746dd6bc8dfd2150f62890bcde0b1b60d4f2d146dfa3a86597f48a91a7889e
+#   SND.CPK    87e04d7e50542f733d3b5387e3198214c521f4c0dcf68fc80e5b420c911973c5
+#   ONE.CPK    86f0ec778a05e897a8c2d42695b2f2deac15d529ed4f4a7acc7cdf2c125db221
+#   THREE.CPK  c54601fbe8a7005100a7b283a76fbed8dfe8ed87962424b81461e036cd385250
+#   ODD.CPK    a953266c7ec9f8441ad8ca85f322cb46d1fa91a45f04c4cac0ca8920e521fe93
+# Every turn of the loop calls CPK_Task, reads the state and, when CPK_IsDispTime is true, prints the picture (its number, the V-blanks since the loop started, CPK_GetTime and
+# the CRC-32 of the decoded picture, 0 when it wasn't worked out), calls CPK_CompleteDisp, and then slSynch. CPK_VblIn is called in every V-blank, by slIntFunction. "state" is
+# CPK_GetPlayStatus when it changes (its values are in interface.json). Ring buffer: 131072 bytes unless said. PCM buffer: 0x25A20000, 65536 bytes. Decode buffer:
+# 160 x 2 bytes a line (160 x 4 with 24 bits) unless said, filled with 5A before each movie. A "slot" line is the 12 words of an SCSP slot that is playing.
+[15 bits]
+CPK_Init -> 1
+NOSND.CPK created
+  state after the create -> 0
+  time -> 0
+  header before the preload: yes
+  CPK_PreloadHeader -> 2048
+  state -> 0
+  film=46494C4D
+544 size_header
+  version=312E3039
+160x112 color 24 channels 0 bits 0 compress 0 rate field =00000000
+  scale 15 samples 30
+state after CPK_Start -> 2
+ state 3 at 0
+ state 4 at 2
+ frame 0 at 3 time 0 crc=040DF631
+ frame 1 at 6 time 1 crc=A06258BA
+ frame 2 at 10 time 2 crc=55906D13
+ frame 3 at 14 time 3 crc=0201E3AC
+ frame 4 at 18 time 4 crc=7CD3167A
+ frame 5 at 22 time 5 crc=87B8BED2
+ frame 6 at 26 time 6 crc=AD99CB03
+ frame 7 at 30 time 7 crc=597D5A7C
+ frame 8 at 34 time 8 crc=07A7C466
+ frame 9 at 38 time 9 crc=57E76683
+ frame 10 at 42 time 10 crc=C2D5C598
+ frame 11 at 46 time 11 crc=38AB9001
+ frame 12 at 50 time 12 crc=69BE8EB6
+ frame 13 at 54 time 13 crc=98F247C3
+ frame 14 at 58 time 14 crc=8A1F6677
+ frame 15 at 62 time 15 crc=E003A933
+ frame 16 at 66 time 16 crc=3BA384A8
+ frame 17 at 70 time 17 crc=DDD3B1EB
+ frame 18 at 74 time 18 crc=68288627
+ frame 19 at 78 time 19 crc=1819846D
+ frame 20 at 82 time 20 crc=69F61620
+ frame 21 at 86 time 21 crc=60C02EFD
+ frame 22 at 90 time 22 crc=7222614C
+ frame 23 at 94 time 23 crc=20254028
+ frame 24 at 98 time 24 crc=D536E15A
+ frame 25 at 102 time 25 crc=F0ACCB58
+ frame 26 at 106 time 26 crc=936EDEA2
+ frame 27 at 110 time 27 crc=61E78D20
+ frame 28 at 114 time 28 crc=5B1B1B81
+ frame 29 at 118 time 29 crc=C4593437
+ state 5 at 122
+shown -> 30
+time at the end -> 30
+bytes written past the picture -> 0
+[lines of 512 bytes, then 24 bits]
+CPK_Init -> 1
+NOSND.CPK created
+  state after the create -> 0
+  time -> 0
+  header before the preload: yes
+  CPK_PreloadHeader -> 2048
+  state -> 0
+  film=46494C4D
+544 size_header
+  version=312E3039
+160x112 color 24 channels 0 bits 0 compress 0 rate field =00000000
+  scale 15 samples 30
+ state 3 at 0
+ state 4 at 1
+ frame 0 at 2 time 0 crc=00000000
+shown -> 1
+lines of 512 bytes: written in the first 320 of each -> 35840
+in the other 192 -> 0
+state after CPK_Stop -> 5
+NOSND.CPK created
+  state after the create -> 0
+  time -> 0
+  header before the preload: yes
+  CPK_PreloadHeader -> 2048
+  state -> 0
+  film=46494C4D
+544 size_header
+  version=312E3039
+160x112 color 24 channels 0 bits 0 compress 0 rate field =00000000
+  scale 15 samples 30
+ state 3 at 0
+ state 4 at 2
+ frame 0 at 3 time 0 crc=E79E1981
+ frame 1 at 7 time 1 crc=5505EBA2
+ frame 2 at 11 time 2 crc=9BB979C8
+shown -> 3
+[a movie with sound: volume, pan and pauses]
+CPK_Init -> 1
+SND.CPK created
+  state after the create -> 0
+  time -> 0
+  header before the preload: yes
+  CPK_PreloadHeader -> 2048
+  state -> 0
+  film=46494C4D
+1248 size_header
+  version=312E3039
+160x112 color 24 channels 1 bits 16 compress 0 rate field =56220000
+  scale 15 samples 74
+[5 frames]
+ state 3 at 1
+ state 4 at 2
+ frame 0 at 3 time 0 crc=040DF631
+ frame 1 at 7 time 1 crc=A06258BA
+ frame 2 at 11 time 2 crc=55906D13
+ frame 3 at 16 time 3 crc=0201E3AC
+ frame 4 at 20 time 4 crc=7CD3167A
+  slot 0:082200000000FFFF001F001F00000000780000000000E000
+[volume 3, pan 5, 2 frames]
+ state 4 at 0
+ frame 0 at 2 time 5 crc=87B8BED2
+ frame 1 at 6 time 6 crc=AD99CB03
+  slot 0:082200000000FFFF001F001F000000007800000000006500
+CPK_Pause(at once) -> 1
+[paused, 20 turns]
+state -> 1
+time moved in 10 frames -> 0
+CPK_Pause(off) -> 1
+[3 frames]
+ state 4 at 0
+ frame 0 at 2 time 7 crc=597D5A7C
+ frame 1 at 6 time 8 crc=07A7C466
+ frame 2 at 10 time 9 crc=57E76683
+CPK_Pause(on a key frame) -> 1
+[until it pauses]
+ time 10
+ time 11
+ time 12
+state -> 1
+CPK_Pause(off) -> 1
+[to the end]
+ state 4 at 0
+ frame 0 at 2 time 13 crc=98F247C3
+ frame 1 at 6 time 14 crc=8A1F6677
+ frame 2 at 10 time 15 crc=E003A933
+ frame 3 at 15 time 16 crc=3BA384A8
+ frame 4 at 19 time 17 crc=DDD3B1EB
+ frame 5 at 23 time 18 crc=68288627
+ frame 6 at 28 time 19 crc=1819846D
+ frame 7 at 32 time 20 crc=69F61620
+ frame 8 at 34 time 21 crc=60C02EFD
+ frame 9 at 39 time 22 crc=7222614C
+ frame 10 at 43 time 23 crc=20254028
+ frame 11 at 47 time 24 crc=D536E15A
+ frame 12 at 51 time 25 crc=F0ACCB58
+ frame 13 at 55 time 26 crc=936EDEA2
+ frame 14 at 59 time 27 crc=61E78D20
+ frame 15 at 63 time 28 crc=5B1B1B81
+ frame 16 at 67 time 29 crc=C4593437
+ state 5 at 71
+shown -> 17
+time at the end -> 30
+[speeds, NOSND.CPK each time]
+CPK_Init -> 1
+NOSND.CPK created
+  state after the create -> 0
+  time -> 0
+  header before the preload: yes
+  CPK_PreloadHeader -> 2048
+  state -> 0
+  film=46494C4D
+544 size_header
+  version=312E3039
+160x112 color 24 channels 0 bits 0 compress 0 rate field =00000000
+  scale 15 samples 30
+[speed=00000000
+ state 3 at 0
+ state 4 at 1
+ frame 0 at 2 time 0 crc=00000000
+ frame 1 at 5 time 1 crc=00000000
+ frame 2 at 9 time 2 crc=00000000
+ frame 3 at 13 time 3 crc=00000000
+ frame 4 at 17 time 4 crc=00000000
+ frame 5 at 21 time 5 crc=00000000
+ frame 6 at 25 time 6 crc=00000000
+ frame 7 at 29 time 7 crc=00000000
+ frame 8 at 33 time 8 crc=00000000
+ frame 9 at 37 time 9 crc=00000000
+ frame 10 at 41 time 10 crc=00000000
+ frame 11 at 45 time 11 crc=00000000
+ frame 12 at 49 time 12 crc=00000000
+ frame 13 at 53 time 13 crc=00000000
+ frame 14 at 57 time 14 crc=00000000
+ frame 15 at 61 time 15 crc=00000000
+ frame 16 at 65 time 16 crc=00000000
+ frame 17 at 69 time 17 crc=00000000
+ frame 18 at 73 time 18 crc=00000000
+ frame 19 at 77 time 19 crc=00000000
+ frame 20 at 81 time 20 crc=00000000
+ frame 21 at 85 time 21 crc=00000000
+ frame 22 at 89 time 22 crc=00000000
+ frame 23 at 93 time 23 crc=00000000
+ frame 24 at 97 time 24 crc=00000000
+ frame 25 at 101 time 25 crc=00000000
+ frame 26 at 105 time 26 crc=00000000
+ frame 27 at 109 time 27 crc=00000000
+ frame 28 at 113 time 28 crc=00000000
+ frame 29 at 117 time 29 crc=00000000
+ state 5 at 121
+shown -> 30
+time at the end -> 30
+NOSND.CPK created
+  state after the create -> 0
+  time -> 0
+  header before the preload: yes
+  CPK_PreloadHeader -> 2048
+  state -> 0
+  film=46494C4D
+544 size_header
+  version=312E3039
+160x112 color 24 channels 0 bits 0 compress 0 rate field =00000000
+  scale 15 samples 30
+[speed=00000100
+ state 3 at 0
+ state 4 at 2
+ frame 0 at 3 time 0 crc=00000000
+ frame 1 at 17 time 1 crc=00000000
+ frame 2 at 33 time 2 crc=00000000
+ frame 3 at 49 time 3 crc=00000000
+ frame 4 at 65 time 4 crc=00000000
+ frame 5 at 81 time 5 crc=00000000
+ frame 6 at 97 time 6 crc=00000000
+ frame 7 at 113 time 7 crc=00000000
+ frame 8 at 129 time 8 crc=00000000
+ frame 9 at 145 time 9 crc=00000000
+ frame 10 at 161 time 10 crc=00000000
+ frame 11 at 177 time 11 crc=00000000
+ frame 12 at 193 time 12 crc=00000000
+ frame 13 at 209 time 13 crc=00000000
+ frame 14 at 225 time 14 crc=00000000
+ frame 15 at 241 time 15 crc=00000000
+ frame 16 at 257 time 16 crc=00000000
+ frame 17 at 273 time 17 crc=00000000
+ frame 18 at 289 time 18 crc=00000000
+ frame 19 at 305 time 19 crc=00000000
+ frame 20 at 321 time 20 crc=00000000
+ frame 21 at 337 time 21 crc=00000000
+ frame 22 at 353 time 22 crc=00000000
+ frame 23 at 369 time 23 crc=00000000
+ frame 24 at 385 time 24 crc=00000000
+ frame 25 at 401 time 25 crc=00000000
+ frame 26 at 417 time 26 crc=00000000
+ frame 27 at 433 time 27 crc=00000000
+ frame 28 at 449 time 28 crc=00000000
+ frame 29 at 465 time 29 crc=00000000
+ state 5 at 481
+shown -> 30
+time at the end -> 30
+NOSND.CPK created
+  state after the create -> 0
+  time -> 0
+  header before the preload: yes
+  CPK_PreloadHeader -> 2048
+  state -> 0
+  film=46494C4D
+544 size_header
+  version=312E3039
+160x112 color 24 channels 0 bits 0 compress 0 rate field =00000000
+  scale 15 samples 30
+[speed=00000200
+ state 3 at 0
+ state 4 at 2
+ frame 0 at 3 time 0 crc=00000000
+ frame 1 at 9 time 1 crc=00000000
+ frame 2 at 17 time 2 crc=00000000
+ frame 3 at 25 time 3 crc=00000000
+ frame 4 at 33 time 4 crc=00000000
+ frame 5 at 41 time 5 crc=00000000
+ frame 6 at 49 time 6 crc=00000000
+ frame 7 at 57 time 7 crc=00000000
+ frame 8 at 65 time 8 crc=00000000
+ frame 9 at 73 time 9 crc=00000000
+ frame 10 at 81 time 10 crc=00000000
+ frame 11 at 89 time 11 crc=00000000
+ frame 12 at 97 time 12 crc=00000000
+ frame 13 at 105 time 13 crc=00000000
+ frame 14 at 113 time 14 crc=00000000
+ frame 15 at 121 time 15 crc=00000000
+ frame 16 at 129 time 16 crc=00000000
+ frame 17 at 137 time 17 crc=00000000
+ frame 18 at 145 time 18 crc=00000000
+ frame 19 at 153 time 19 crc=00000000
+ frame 20 at 161 time 20 crc=00000000
+ frame 21 at 169 time 21 crc=00000000
+ frame 22 at 177 time 22 crc=00000000
+ frame 23 at 185 time 23 crc=00000000
+ frame 24 at 193 time 24 crc=00000000
+ frame 25 at 201 time 25 crc=00000000
+ frame 26 at 209 time 26 crc=00000000
+ frame 27 at 217 time 27 crc=00000000
+ frame 28 at 225 time 28 crc=00000000
+ frame 29 at 233 time 29 crc=00000000
+ state 5 at 241
+shown -> 30
+time at the end -> 30
+NOSND.CPK created
+  state after the create -> 0
+  time -> 0
+  header before the preload: yes
+  CPK_PreloadHeader -> 2048
+  state -> 0
+  film=46494C4D
+544 size_header
+  version=312E3039
+160x112 color 24 channels 0 bits 0 compress 0 rate field =00000000
+  scale 15 samples 30
+[speed=00000400
+ state 3 at 0
+ state 4 at 2
+ frame 0 at 3 time 0 crc=00000000
+ frame 1 at 6 time 1 crc=00000000
+ frame 2 at 10 time 2 crc=00000000
+ frame 3 at 14 time 3 crc=00000000
+ frame 4 at 18 time 4 crc=00000000
+ frame 5 at 22 time 5 crc=00000000
+ frame 6 at 26 time 6 crc=00000000
+ frame 7 at 30 time 7 crc=00000000
+ frame 8 at 34 time 8 crc=00000000
+ frame 9 at 38 time 9 crc=00000000
+ frame 10 at 42 time 10 crc=00000000
+ frame 11 at 46 time 11 crc=00000000
+ frame 12 at 50 time 12 crc=00000000
+ frame 13 at 54 time 13 crc=00000000
+ frame 14 at 58 time 14 crc=00000000
+ frame 15 at 62 time 15 crc=00000000
+ frame 16 at 66 time 16 crc=00000000
+ frame 17 at 70 time 17 crc=00000000
+ frame 18 at 74 time 18 crc=00000000
+ frame 19 at 78 time 19 crc=00000000
+ frame 20 at 82 time 20 crc=00000000
+ frame 21 at 86 time 21 crc=00000000
+ frame 22 at 90 time 22 crc=00000000
+ frame 23 at 94 time 23 crc=00000000
+ frame 24 at 98 time 24 crc=00000000
+ frame 25 at 102 time 25 crc=00000000
+ frame 26 at 106 time 26 crc=00000000
+ frame 27 at 110 time 27 crc=00000000
+ frame 28 at 114 time 28 crc=00000000
+ frame 29 at 118 time 29 crc=00000000
+ state 5 at 122
+shown -> 30
+time at the end -> 30
+NOSND.CPK created
+  state after the create -> 0
+  time -> 0
+  header before the preload: yes
+  CPK_PreloadHeader -> 2048
+  state -> 0
+  film=46494C4D
+544 size_header
+  version=312E3039
+160x112 color 24 channels 0 bits 0 compress 0 rate field =00000000
+  scale 15 samples 30
+[speed=00000800
+ state 3 at 0
+ state 4 at 2
+ frame 0 at 3 time 0 crc=00000000
+ frame 1 at 4 time 1 crc=00000000
+ frame 2 at 6 time 2 crc=00000000
+ frame 3 at 8 time 3 crc=00000000
+ frame 4 at 10 time 4 crc=00000000
+ frame 5 at 12 time 5 crc=00000000
+ frame 6 at 14 time 6 crc=00000000
+ frame 7 at 16 time 7 crc=00000000
+ frame 8 at 18 time 8 crc=00000000
+ frame 9 at 20 time 9 crc=00000000
+ frame 10 at 22 time 10 crc=00000000
+ frame 11 at 24 time 11 crc=00000000
+ frame 12 at 26 time 12 crc=00000000
+ frame 13 at 28 time 13 crc=00000000
+ frame 14 at 30 time 14 crc=00000000
+ frame 15 at 32 time 15 crc=00000000
+ frame 16 at 34 time 16 crc=00000000
+ frame 17 at 36 time 17 crc=00000000
+ frame 18 at 38 time 18 crc=00000000
+ frame 19 at 40 time 19 crc=00000000
+ frame 20 at 42 time 20 crc=00000000
+ frame 21 at 44 time 21 crc=00000000
+ frame 22 at 46 time 22 crc=00000000
+ frame 23 at 48 time 23 crc=00000000
+ frame 24 at 50 time 24 crc=00000000
+ frame 25 at 52 time 25 crc=00000000
+ frame 26 at 54 time 26 crc=00000000
+ frame 27 at 56 time 27 crc=00000000
+ frame 28 at 58 time 28 crc=00000000
+ frame 29 at 60 time 29 crc=00000000
+ state 5 at 62
+shown -> 30
+time at the end -> 30
+NOSND.CPK created
+  state after the create -> 0
+  time -> 0
+  header before the preload: yes
+  CPK_PreloadHeader -> 2048
+  state -> 0
+  film=46494C4D
+544 size_header
+  version=312E3039
+160x112 color 24 channels 0 bits 0 compress 0 rate field =00000000
+  scale 15 samples 30
+[speed=00001000
+ state 3 at 0
+ state 4 at 2
+ frame 0 at 3 time 1 crc=00000000
+ frame 1 at 4 time 2 crc=00000000
+ frame 2 at 5 time 3 crc=00000000
+ frame 3 at 6 time 4 crc=00000000
+ frame 4 at 7 time 5 crc=00000000
+ frame 5 at 8 time 6 crc=00000000
+ frame 6 at 9 time 7 crc=00000000
+ frame 7 at 10 time 8 crc=00000000
+ frame 8 at 11 time 9 crc=00000000
+ frame 9 at 12 time 10 crc=00000000
+ frame 10 at 13 time 11 crc=00000000
+ frame 11 at 14 time 12 crc=00000000
+ frame 12 at 15 time 13 crc=00000000
+ frame 13 at 16 time 14 crc=00000000
+ frame 14 at 17 time 15 crc=00000000
+ frame 15 at 18 time 16 crc=00000000
+ frame 16 at 19 time 17 crc=00000000
+ frame 17 at 20 time 18 crc=00000000
+ frame 18 at 21 time 19 crc=00000000
+ frame 19 at 22 time 20 crc=00000000
+ frame 20 at 23 time 21 crc=00000000
+ frame 21 at 24 time 22 crc=00000000
+ frame 22 at 25 time 23 crc=00000000
+ frame 23 at 26 time 24 crc=00000000
+ frame 24 at 27 time 25 crc=00000000
+ frame 25 at 28 time 26 crc=00000000
+ frame 26 at 29 time 27 crc=00000000
+ frame 27 at 30 time 28 crc=00000000
+ frame 28 at 31 time 29 crc=00000000
+ frame 29 at 32 time 30 crc=00000000
+ state 5 at 33
+shown -> 30
+time at the end -> 30
+NOSND.CPK created
+  state after the create -> 0
+  time -> 0
+  header before the preload: yes
+  CPK_PreloadHeader -> 2048
+  state -> 0
+  film=46494C4D
+544 size_header
+  version=312E3039
+160x112 color 24 channels 0 bits 0 compress 0 rate field =00000000
+  scale 15 samples 30
+[speed=00010000
+ state 3 at 0
+ state 4 at 2
+ frame 0 at 3 time 1 crc=00000000
+ frame 1 at 4 time 2 crc=00000000
+ frame 2 at 5 time 3 crc=00000000
+ frame 3 at 6 time 4 crc=00000000
+ frame 4 at 7 time 5 crc=00000000
+ frame 5 at 8 time 6 crc=00000000
+ frame 6 at 9 time 7 crc=00000000
+ frame 7 at 10 time 8 crc=00000000
+ frame 8 at 11 time 9 crc=00000000
+ frame 9 at 12 time 10 crc=00000000
+ frame 10 at 13 time 11 crc=00000000
+ frame 11 at 14 time 13 crc=00000000
+ frame 12 at 15 time 14 crc=00000000
+ frame 13 at 16 time 15 crc=00000000
+ frame 14 at 17 time 16 crc=00000000
+ frame 15 at 18 time 17 crc=00000000
+ frame 16 at 19 time 18 crc=00000000
+ frame 17 at 20 time 19 crc=00000000
+ frame 18 at 21 time 20 crc=00000000
+ frame 19 at 22 time 21 crc=00000000
+ frame 20 at 23 time 22 crc=00000000
+ frame 21 at 24 time 23 crc=00000000
+ frame 22 at 25 time 25 crc=00000000
+ frame 23 at 26 time 26 crc=00000000
+ frame 24 at 27 time 27 crc=00000000
+ frame 25 at 28 time 28 crc=00000000
+ frame 26 at 29 time 29 crc=00000000
+ frame 27 at 30 time 30 crc=00000000
+ state 5 at 31
+shown -> 28
+time at the end -> 30
+[ring sizes; starting again after the end; a pause before CPK_Start]
+CPK_Init -> 1
+ring=00001000
+NOSND.CPK NULL
+ring=00004000
+NOSND.CPK NULL
+ring=00008000
+NOSND.CPK NULL
+ring=00010000
+NOSND.CPK created
+  state after the create -> 0
+  time -> 0
+  header before the preload: yes
+  CPK_PreloadHeader -> 2048
+  state -> 0
+  film=46494C4D
+544 size_header
+  version=312E3039
+160x112 color 24 channels 0 bits 0 compress 0 rate field =00000000
+  scale 15 samples 30
+ring=00020000
+NOSND.CPK created
+  state after the create -> 0
+  time -> 0
+  header before the preload: yes
+  CPK_PreloadHeader -> 2048
+  state -> 0
+  film=46494C4D
+544 size_header
+  version=312E3039
+160x112 color 24 channels 0 bits 0 compress 0 rate field =00000000
+  scale 15 samples 30
+NOSND.CPK created
+  state after the create -> 0
+  time -> 0
+  header before the preload: yes
+  CPK_PreloadHeader -> 2048
+  state -> 0
+  film=46494C4D
+544 size_header
+  version=312E3039
+160x112 color 24 channels 0 bits 0 compress 0 rate field =00000000
+  scale 15 samples 30
+ state 3 at 0
+ state 4 at 2
+ frame 0 at 3 time 0 crc=00000000
+ frame 1 at 6 time 1 crc=00000000
+ frame 2 at 10 time 2 crc=00000000
+ frame 3 at 14 time 3 crc=00000000
+ frame 4 at 18 time 4 crc=00000000
+ frame 5 at 22 time 5 crc=00000000
+ frame 6 at 26 time 6 crc=00000000
+ frame 7 at 30 time 7 crc=00000000
+ frame 8 at 34 time 8 crc=00000000
+ frame 9 at 38 time 9 crc=00000000
+ frame 10 at 42 time 10 crc=00000000
+ frame 11 at 46 time 11 crc=00000000
+ frame 12 at 50 time 12 crc=00000000
+ frame 13 at 54 time 13 crc=00000000
+ frame 14 at 58 time 14 crc=00000000
+ frame 15 at 62 time 15 crc=00000000
+ frame 16 at 66 time 16 crc=00000000
+ frame 17 at 70 time 17 crc=00000000
+ frame 18 at 74 time 18 crc=00000000
+ frame 19 at 78 time 19 crc=00000000
+ frame 20 at 82 time 20 crc=00000000
+ frame 21 at 86 time 21 crc=00000000
+ frame 22 at 90 time 22 crc=00000000
+ frame 23 at 94 time 23 crc=00000000
+ frame 24 at 98 time 24 crc=00000000
+ frame 25 at 102 time 25 crc=00000000
+ frame 26 at 106 time 26 crc=00000000
+ frame 27 at 110 time 27 crc=00000000
+ frame 28 at 114 time 28 crc=00000000
+ frame 29 at 118 time 29 crc=00000000
+ state 5 at 122
+shown -> 30
+CPK_Start after the end: state -> 2
+10 frames later: state -> 3
+time -> 0
+NOSND.CPK created
+  state after the create -> 0
+  time -> 0
+  header before the preload: yes
+  CPK_PreloadHeader -> 2048
+  state -> 0
+  film=46494C4D
+544 size_header
+  version=312E3039
+160x112 color 24 channels 0 bits 0 compress 0 rate field =00000000
+  scale 15 samples 30
+CPK_Pause(at once) before CPK_Start -> 0
+state -> 0
+state after CPK_Start -> 2
+30 frames later: state -> 4
+ state 4 at 0
+ frame 0 at 0 time 1 crc=00000000
+ frame 1 at 1 time 2 crc=00000000
+ frame 2 at 2 time 3 crc=00000000
+shown of 3 after CPK_PAUSE_OFF -> 3
+CPK_Stop: state -> 5
+time -> 3
+[one strip; three strips; odd chunks, where the master SH-2 took an address error and the program stopped there]
+CPK_Init -> 1
+ONE.CPK created
+  state after the create -> 0
+  time -> 0
+  header before the preload: yes
+  CPK_PreloadHeader -> 2048
+  state -> 0
+  film=46494C4D
+544 size_header
+  version=312E3039
+160x112 color 24 channels 0 bits 0 compress 0 rate field =00000000
+  scale 15 samples 30
+ state 3 at 0
+ state 4 at 1
+ frame 0 at 2 time 0 crc=4B0C71BD
+ frame 1 at 5 time 1 crc=D6B667DC
+ frame 2 at 9 time 2 crc=25B215E3
+ frame 3 at 13 time 3 crc=99F409F7
+ frame 4 at 17 time 4 crc=A94C1357
+ frame 5 at 21 time 5 crc=4121A209
+ frame 6 at 25 time 6 crc=274FBAA7
+ frame 7 at 29 time 7 crc=AC3DD7D9
+ frame 8 at 33 time 8 crc=6042A097
+ frame 9 at 37 time 9 crc=BAAB2EC2
+ frame 10 at 41 time 10 crc=81423BC3
+ frame 11 at 45 time 11 crc=0B32F1C3
+ frame 12 at 49 time 12 crc=79860E65
+ frame 13 at 53 time 13 crc=E0315B8E
+ frame 14 at 57 time 14 crc=39E2CFBD
+ frame 15 at 61 time 15 crc=F22BB6B6
+ frame 16 at 65 time 16 crc=AAFD7FEE
+ frame 17 at 69 time 17 crc=56C0C3CE
+ frame 18 at 73 time 18 crc=2771CE72
+ frame 19 at 77 time 19 crc=F994BE40
+ frame 20 at 81 time 20 crc=E4AC8C3E
+ frame 21 at 85 time 21 crc=19F32626
+ frame 22 at 89 time 22 crc=871DEB7C
+ frame 23 at 93 time 23 crc=CD12E7D5
+ frame 24 at 97 time 24 crc=DA0579F5
+ frame 25 at 101 time 25 crc=B78089F2
+ frame 26 at 105 time 26 crc=9FC046CE
+ frame 27 at 109 time 27 crc=479F03A4
+ frame 28 at 113 time 28 crc=5168DE62
+ frame 29 at 117 time 29 crc=CE107E6E
+ state 5 at 121
+shown -> 30
+time at the end -> 30
+THREE.CPK created
+  state after the create -> 0
+  time -> 0
+  header before the preload: yes
+  CPK_PreloadHeader -> 2048
+  state -> 0
+  film=46494C4D
+544 size_header
+  version=312E3039
+160x112 color 24 channels 0 bits 0 compress 0 rate field =00000000
+  scale 15 samples 30
+ state 3 at 0
+ state 4 at 2
+ frame 0 at 3 time 0 crc=4AA0ADC5
+ frame 1 at 6 time 1 crc=1C4F56AB
+ frame 2 at 10 time 2 crc=08C4B4F4
+ frame 3 at 14 time 3 crc=F5FF41E6
+ frame 4 at 18 time 4 crc=14A5CEB5
+ frame 5 at 22 time 5 crc=457CE46A
+ frame 6 at 26 time 6 crc=7E5AE126
+ frame 7 at 30 time 7 crc=5D87B54C
+ frame 8 at 34 time 8 crc=2565A14F
+ frame 9 at 38 time 9 crc=234392DF
+ frame 10 at 42 time 10 crc=FA11939F
+ frame 11 at 46 time 11 crc=7F1A7820
+ frame 12 at 50 time 12 crc=499B4DB9
+ frame 13 at 54 time 13 crc=6945DEED
+ frame 14 at 58 time 14 crc=5710FA3E
+ frame 15 at 62 time 15 crc=74E7105E
+ frame 16 at 66 time 16 crc=26629377
+ frame 17 at 70 time 17 crc=413A6C61
+ frame 18 at 74 time 18 crc=66E21339
+ frame 19 at 78 time 19 crc=5C75F9F9
+ frame 20 at 82 time 20 crc=7FD5B3E2
+ frame 21 at 86 time 21 crc=2FB147D0
+ frame 22 at 90 time 22 crc=B1E2003C
+ frame 23 at 94 time 23 crc=D5B32F94
+ frame 24 at 98 time 24 crc=3EA756F4
+ frame 25 at 102 time 25 crc=4A68A378
+ frame 26 at 106 time 26 crc=E15D798D
+ frame 27 at 110 time 27 crc=8FCA3E42
+ frame 28 at 114 time 28 crc=33C1426E
+ frame 29 at 118 time 29 crc=CF3A0A55
+ state 5 at 122
+shown -> 30
+time at the end -> 30
+ODD.CPK created
+  state after the create -> 0
+  time -> 0
+  header before the preload: yes
+  CPK_PreloadHeader -> 2048
+  state -> 0
+  film=46494C4D
+544 size_header
+  version=312E3039
+160x112 color 24 channels 0 bits 0 compress 0 rate field =00000000
+  scale 15 samples 30
+ state 3 at 0
