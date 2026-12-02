@@ -5294,6 +5294,15 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - **Not measured:** macOS; the console, which #392's one sector per read, #393's filters and #394's loading under
     a sound wait for; the make build; the emulator's ctest on Linux. The whole run wasn't repeated after 459ae41b:
     only what's named above.
+- **The native's SH-2 cache address array is the manual's, and #243's CCR-to-array delay is not modelled**
+  (02-12-2026, #311). The array landed with #116 (figure 8.11, p. 226; the way from CCR's W1-W0, 8.4.9, p. 225; a
+  write goes to the selected way, with no tag compare). `emu/tests/sh2/cache.cpp` now also checks table 8.3's LRU
+  bits through it and the written way (66 checks; with the partition sent to the bus, 24 fail). `sdk/tests/sh2_cache.py` on the native: its way read passes (ways 0 to 3 hold lines 3 to 0), and
+  the control disc's fails (way 0 holds none of the lines). `//?` The probe
+  (W1/W0 written, the array read on the next instruction): the console gave the way before in the control disc and
+  the way just selected in `sh2_cache`; the native gives the way before in both. The difference is inferred from
+  the two layouts (a fetch between the write and the read in one), not measured on its own, so it stays named at
+  `_addressArrayRead`.
 
 ## Hardware on the bench
 
