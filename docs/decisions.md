@@ -5306,6 +5306,21 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   line `f=N`'s `cr=` and `r2=` and not `f=N-1`'s; `--trace 1717`'s two blocks hash to their line's. ctest 38 of 38
   (a fresh build, the generated case files absent). Not run: Linux (the round's joint run) and macOS.
 
+- **SCU timer 1's interrupt comes at its dot, as a scheduler event** (02-12-2026, #287). Loaded at H-Blank-IN and
+  counted down one per dot (SCU User's Manual p.31): `EV_SCU_TIMER1` is set at the load's cycle plus the count left
+  times the dot's cycles, carried across lines when the count is longer than one, and a DMA level with start factor
+  100B starts there. TENB and the mode bit are read when the count reaches 0 (`//?`, the manual doesn't say), and the
+  SCU's own delay from the 0 to the SH-2 is taken as none (`//?`, not measured on the console). Save states are
+  version 5. Without a scheduler (unit rigs) the interrupt stays at H-Blank-IN.
+  Measured on Windows: `timers.cpp` 21 of 21; with the event replaced by the H-Blank-IN placement, eight of the nine
+  cycle cases fail (the ninth, a count of 427 dots, ends on the next H-Blank-IN, where both rules agree) and the
+  twelve of #275 pass both ways. ctest 38 of 38. A save state at frame 1500 of Street Fighter Alpha gives the same
+  300 frames and the same state at 1800. Ten games at four frames against 056effe5, with #272: 39 the same picture,
+  Street Fighter Alpha's 900 different. On that frame the rule off gives the base's picture and its 900 trace lines;
+  the event alone, with the interrupt left at H-Blank-IN, gives the full rule's picture: the title's animation is at
+  another phase once a CPU slice is cut at the timer's dot (traces part at frame 691, the first timer 1 interrupt).
+  Not run: Linux (the round's joint run), macOS, the console.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
