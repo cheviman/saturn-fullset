@@ -1555,10 +1555,13 @@ SCSP's timer A and the FRT. It shows, a page each 8 s once its 8 minutes are ove
 rate the sample and bits of the first change into the segment, the first past half the levels and the segment's end,
 then four whole curves, for a photo. Built as a project like field_length; `scsp_envelope_quick` is the same program
 with 4-tick windows, to see its pages on the native in a minute; `scsp_envelope_krs` measures key rate scaling (a
-release at RR 08H for seven KRS values at every OCT, FNS's top bit 0 and 1: 8 pages). What the console gave is in
-docs/decisions.md, and the native's envelope follows it, checked by `emu/tests/scsp/envelope.cpp` against the console's
-numbers. On the native the disc reads the native's envelope; its fast rates are blurred there, because the native's
-SCSP runs a block of samples a line and a loop of SCSP reads stretches its FRT (#197).
+release at RR 08H for seven KRS values at every OCT, FNS's top bit 0 and 1: 8 pages); `scsp_envelope_timer` times
+timer A alone, every slot keyed off, and prints 8 runs of 64 requests: the cycles a sample the SH-2 sees with no
+envelope in the loop (609.4 at NTSC 320, #221). What the console gave is in docs/decisions.md, and the native's
+envelope follows it, checked by `emu/tests/scsp/envelope.cpp` against the console's numbers. On the native the disc
+reads the native's envelope; its fast rates are blurred there, because the native's SCSP runs a block of samples a
+line. Its windows read about 8,400 cycles a sample on the native until the SH-2's FRT got its TEMP register: the
+disc's two byte reads of the FRC tore at a carry (#221, #313).
 
 ```
 python3 sdk/tests/frt_perf.py build/sdk
