@@ -3,9 +3,9 @@
  *    Description:  The performance meter's test (#29): the steps of its program, the marks it leaves for the
  *                  emulator and where it leaves what the meter said. The one source for times.c, screen.c and
  *                  sdk/tests/perf_meter.py, which reads it.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     02-12-2026 (#388: VDP2 VRAM, colour RAM, sound RAM and the cartridge)
  *    Author:       Sebastian Toyos
  */
 
@@ -88,6 +88,27 @@
 #define TEST_VDP1_CHARS		5000
 #define TEST_VDP1_LUTS		2
 #define TEST_VDP1_TABLES	3
+// #388. VDP2 VRAM: dbgio's 16 KB of VRAM-B1 (dbgio.h's DBGIO_VDP2_DEFAULT_SIZE), NBG0's bit map of 512 x 256 dots at
+// 16 colours (4 bits a dot, ST-058-R2 Table 4.10, p. 95) in VRAM-A0, where the record's bank B0 isn't, and the
+// program's own ranges: the record, the back screen's colour (in dbgio's 16 KB, so counted once) and
+// TEST_VDP2_OWN bytes nothing is written to.
+#define TEST_DBGIO_VRAM		0x4000
+#define TEST_BITMAP_WIDTH	512
+#define TEST_BITMAP_HEIGHT	256
+#define TEST_BITMAP_BYTES	(TEST_BITMAP_WIDTH * TEST_BITMAP_HEIGHT * 4 / 8)
+#define TEST_BITMAP_BANK	0
+#define TEST_BACK_OFFSET	0x7FFFE
+#define TEST_BACK_BYTES		2
+#define TEST_VDP2_OWN_OFFSET	0x30000
+#define TEST_VDP2_OWN		4660
+// Colour RAM, in mode 1 (Janus's): dbgio's 16 colours, the bit map's palette of 16 from entry 0 (two bytes an entry,
+// Figure 3.10, p. 44) and the program's own TEST_CRAM_OWN bytes.
+#define TEST_DBGIO_CRAM		32
+#define TEST_PALETTE_BYTES	32
+#define TEST_CRAM_OWN_OFFSET	0x400
+#define TEST_CRAM_OWN		166
+// The RAM cartridge's heap, when there is one.
+#define TEST_CART		54321
 
 // The reads of FRC that look for one that goes back, masked and one after another. FRC is read a byte at a time, the
 // upper one first, and its TEMP register keeps the lower one meanwhile (SH7604 hardware manual 11.3, p. 304). With

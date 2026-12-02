@@ -96,6 +96,7 @@ add_executable(satsym
 	sym/elf.c
 	sym/functions.c
 	sym/dwarf_line.c
+	sym/dwarf_info.c
 	sym/dwarf_frame.c
 	sym/rows.c
 	sym/jsym_write.c

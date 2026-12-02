@@ -2,9 +2,9 @@
  *    Name:         perf_meter.h
  *    Description:  The on-screen performance meter (#29): where each frame's time goes on both SH-2, what the VDP1
  *                  takes to draw, and the memory used and free in each zone, shown and hidden with a button.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     02-12-2026 (#388: VDP2 VRAM, colour RAM, the cartridge and sound RAM known)
  *    Author:       Sebastian Toyos
  *
  *    A program links it with LIBRARIES meter, starts it with one call and updates it once a frame:
@@ -74,10 +74,12 @@
  *    - low work RAM: its heap (mm/lwram.h), once the program has used it;
  *    - VDP1 VRAM: what sprite_vram (liblayer2d) has free, and the region outside vdp1_vram_partitions_set's four.
  *      The command tables' region is used;
- *    - sound RAM: what the sound driver has free (scsp_sound_free_get), once it is loaded.
- *      //? It gives 0 both when it isn't loaded and when nothing is free, so a full sound RAM shows '?';
- *    - VDP2 VRAM, colour RAM and the RAM cartridge have nothing that says what is used: only the size is known, and
- *      the rest is '?' (#388). The cartridge is only there after dram_cart_init found one.
+ *    - sound RAM: what the sound driver has free (scsp_sound_free_get), once it is loaded (scsp_sound_loaded, #388);
+ *    - VDP2 VRAM and colour RAM: what vdp2/usage.h was told (#388): dbgio's, the palettes' colour RAM, and the ranges
+ *      the program and its layers added (plane_layer_usage_add, rotation_layer_usage_add). What nobody told is free.
+ *      Colour RAM's size is its mode's: 800H bytes in mode 0;
+ *    - the RAM cartridge: its heap (mm/dram_cart_heap.h, #388), once the program has used it. The cartridge is only
+ *      there after dram_cart_init found one.
  *
  *    The text. By default it is dbgio's on the VDP2 (dbgio/dbgio.h): NBG3 at priority 7, its reads in VRAM-B1, and
  *    B1's last DBGIO_VDP2_DEFAULT_SIZE bytes, which the program leaves free. perf_meter_init takes them, with the

@@ -92,7 +92,8 @@ LIB_SRCS+= \
 # TLSF is required
 LIB_SRCS+= \
 	kernel/mm/tlsf.c \
-	kernel/mm/lwram.c
+	kernel/mm/lwram.c \
+	kernel/mm/dram_cart_heap.c
 
 LIB_SRCS+= \
 	libc/prng/prng_xorshift32.c \
@@ -200,6 +201,7 @@ LIB_SRCS+= \
 	scu/bus/b/vdp/vdp2_scrn_vcs.c \
 	scu/bus/b/vdp/vdp2_sprite.c \
 	scu/bus/b/vdp/vdp2_tvmd.c \
+	scu/bus/b/vdp/vdp2_usage.c \
 	scu/bus/b/vdp/vdp2_vram.c \
 	scu/bus/b/vdp/vdp_init.c \
 	scu/bus/b/vdp/vdp_sync.c \
@@ -313,7 +315,8 @@ INSTALL_HEADER_FILES+= \
 	./kernel/mm/:memb.h:janus/mm/ \
 	./kernel/mm/:pagep.h:janus/mm/ \
 	./kernel/mm/:mm_stats.h:janus/mm/ \
-	./kernel/mm/:lwram.h:janus/mm/
+	./kernel/mm/:lwram.h:janus/mm/ \
+	./kernel/mm/:dram_cart_heap.h:janus/mm/
 
 ifeq ($(strip $(JANUS_OPTION_MALLOC_IMPL)),tlsf)
 INSTALL_HEADER_FILES+= \
@@ -383,6 +386,7 @@ INSTALL_HEADER_FILES+= \
 	./scu/bus/b/vdp/vdp2/:scrn_shared.h:janus/vdp2/ \
 	./scu/bus/b/vdp/vdp2/:sprite.h:janus/vdp2/ \
 	./scu/bus/b/vdp/vdp2/:tvmd.h:janus/vdp2/ \
+	./scu/bus/b/vdp/vdp2/:usage.h:janus/vdp2/ \
 	./scu/bus/b/vdp/vdp2/:vram.h:janus/vdp2/
 
 INSTALL_HEADER_FILES+= \

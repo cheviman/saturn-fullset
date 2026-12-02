@@ -4,9 +4,9 @@ Name:         limits.py
 Description:  Checks libgame2d's limits (#46): each game2d_<limit> disc must stop on the assert that names what it
               went past, and each game2d_<limit>_in, one less, must run on with its green screen. Each pair is the
               other's control: the same program, one step apart.
-Version:      0.3.0
+Version:      0.3.1
 Created:      30-11-2026
-Modified:     01-12-2026 (#385: map_stale)
+Modified:     02-12-2026 (#352: sheet_align)
 Author:       Sebastian Toyos
 
 An assert leaves its message on dbgio's page (libc/exit/assert.c), which is read from VDP2 VRAM (chipcheck.py).
@@ -46,6 +46,8 @@ LIMITS = {
 	"action": "game2d: an action that isn't bound (bindAction)",
 	"map_vram": "plane_banks: NBG3's data fits in no bank",
 	"map_stale": "game2d: a tile map from before unloadTileMaps",
+	# A sheet whose frames are padded to 8 bytes, as satasset's were before #352: frame 1 starts off 20H.
+	"sheet_align": "draw_list: character base is not on a 20H-byte boundary",
 }
 # What Janus's _assert writes first (libc/exit/assert.c).
 ASSERTION = "Assertion"

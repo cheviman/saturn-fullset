@@ -2,9 +2,9 @@
  *    Name:         jsym_write.h
  *    Description:  The writer of the symbol table jsym.h describes: from the functions with their line
  *                  and unwind rows, the table's bytes.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      19-11-2026
- *    Modified:     19-11-2026
+ *    Modified:     02-12-2026 (#398: the table's version 2, with the inline rows)
  *    Author:       Sebastian Toyos
  */
 
@@ -31,6 +31,22 @@ typedef struct jsym_write_unwind {
 	int32_t r14_offset;		// r14 was saved at CFA + r14_offset; 0: r14 unchanged
 } jsym_write_unwind_t;
 
+// A range of code: from address, size bytes.
+typedef struct jsym_write_range {
+	uint32_t address;
+	uint32_t size;
+} jsym_write_range_t;
+
+// A call GCC inlined into the function (#398).
+typedef struct jsym_write_inline {
+	uint32_t parent;		// the index of the call it is in, among the function's (before its own), or JSYM_NONE
+	const char *name;		// the inlined function's
+	uint32_t call_file;		// index into jsym_write_table_t.files; not read when call_line is 0
+	uint32_t call_line;		// 0: no line for the call
+	jsym_write_range_t *ranges;	// inside the function, none empty
+	uint32_t range_count;
+} jsym_write_inline_t;
+
 typedef struct jsym_write_function {
 	uint32_t start;
 	uint32_t size;
@@ -39,6 +55,8 @@ typedef struct jsym_write_function {
 	uint32_t line_count;		// 0: the function has no line rows (JSYM_NONE)
 	jsym_write_unwind_t *unwinds;	// sorted by address, inside the function
 	uint32_t unwind_count;		// 0: the function has no unwind rows (JSYM_NONE)
+	jsym_write_inline_t *inlines;	// each after its parent
+	uint32_t inline_count;		// 0: the function has no inline rows (JSYM_NONE)
 } jsym_write_function_t;
 
 typedef struct jsym_write_table {

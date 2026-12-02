@@ -2,9 +2,9 @@
  *    Name:         sprite.c
  *    Description:  libgame2d's sprites (#46): satasset's sprite sheets placed in VDP1 VRAM and drawn a frame at a
  *                  time, at their size or scaled.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      30-11-2026
- *    Modified:     01-12-2026 (#406: the palette on dbgio's colours)
+ *    Modified:     02-12-2026 (#352: the sheet copied in one go)
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP1 User's Manual (ST-013-R3).
@@ -84,16 +84,16 @@ loadSprite(const SpriteAsset *asset)
 	assert((asset->frames > 0) && "loadSprite: a sheet with no frames");
 
 	Sprite sprite;
-	//? satasset pads a frame to 8 bytes and the draw list wants it on 20H (#352), so each one goes to the next
-	//? boundary. A sheet whose frames are whole boundaries is copied in one go.
-	const uint32_t stride = (asset->frameSize + CHAR_ALIGN - 1) & ~(uint32_t)(CHAR_ALIGN - 1);
-	const uint32_t size = asset->frames * stride;
+	// satasset pads every frame to CHAR_ALIGN (#352), so the sheet is copied as it is and each frame starts where
+	// the draw list takes it. A sheet whose frames aren't (one made by hand) stops on the draw list's assert when a
+	// frame off the boundary is drawn.
+	const uint32_t size = asset->frames * asset->frameSize;
 	void * const chars = sprite_vram_alloc(SPRITE_VRAM_CHAR, size, NULL);
 
 	assert((chars != NULL) && "loadSprite: no VDP1 VRAM for the sheet");
 	sprite.chars = (uint32_t)(uintptr_t)chars;
 	sprite.palette = 0;
-	sprite.frameSize = stride;
+	sprite.frameSize = asset->frameSize;
 	sprite.width = (short)asset->frameWidth;
 	sprite.height = (short)asset->frameHeight;
 	sprite.frames = (short)asset->frames;
@@ -108,14 +108,7 @@ loadSprite(const SpriteAsset *asset)
 	} else if (asset->bpp == BPP_BANK) {
 		sprite.palette = _palette_load(asset->palette);
 	}
-	if (stride == asset->frameSize) {
-		__game2d_load(sprite.chars, asset->data, size);
-	} else {
-		for (uint32_t i = 0; i < asset->frames; i++) {
-			__game2d_load(sprite.chars + (i * stride),
-			    (const uint8_t *)asset->data + (i * asset->frameSize), asset->frameSize);
-		}
-	}
+	__game2d_load(sprite.chars, asset->data, size);
 
 	return sprite;
 }

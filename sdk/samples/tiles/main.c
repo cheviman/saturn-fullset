@@ -5,9 +5,9 @@
  *                  sprite sheet's three frames drawn by the VDP1 through their lookup table. Its frame is
  *                  checked against the PNGs' own pixels, so it fails wherever a tile kept once or flipped
  *                  is drawn wrong.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      21-11-2026
- *    Modified:     23-11-2026
+ *    Modified:     02-12-2026 (#352: frames on 20H bytes)
  *    Author:       Sebastian Toyos
  */
 
@@ -86,8 +86,8 @@
 #define NBG1_PRIORITY 2
 #define SPRITE_PRIORITY 5
 
-// VDP1 VRAM: the sheet's frames one after another, SHEET_FRAME_SIZE bytes each (a multiple of 8, CMDSRCA's
-// unit), and the 16-word lookup table.
+// VDP1 VRAM: the sheet's frames one after another, SHEET_FRAME_SIZE bytes each (a multiple of 20H, where a
+// character starts: ST-013-R3 6.5, p. 103; #352), and the 16-word lookup table.
 #define SHEET_VRAM 0x10000
 #define SHEET_LUT_VRAM 0x18000
 
@@ -285,8 +285,8 @@ _sprites_set(void)
 	vdp2_sprite_priority_set(0, SPRITE_PRIORITY);
 
 	// The sheet's frames, one after another, copied word by word into VDP1 VRAM where CMDSRCA points.
-	// sheet[] is 4-byte aligned, so reading it as 16-bit words is safe; a frame is a multiple of 8
-	// bytes, CMDSRCA's unit, so every frame's base stays representable.
+	// sheet[] is 4-byte aligned, so reading it as 16-bit words is safe; a frame is a multiple of 20H
+	// bytes, so every frame starts where a character can (#352).
 	volatile uint16_t * const frame_dst = (volatile uint16_t *)VDP1_VRAM(SHEET_VRAM);
 	const uint16_t * const frame_src = (const uint16_t *)sheet;
 	for (uint32_t i = 0; i < SHEET_FRAMES * SHEET_FRAME_SIZE / 2; i++) {

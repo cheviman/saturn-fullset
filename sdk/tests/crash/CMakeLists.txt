@@ -1,9 +1,9 @@
 # Name:         CMakeLists.txt
 # Description:  The crash tests' project (#25, #368). sdk/tests/crash.py builds it, runs its discs and reads the
 #               screen and the SCIs.
-# Version:      0.1.1
+# Version:      0.1.2
 # Created:      30-11-2026
-# Modified:     01-12-2026
+# Modified:     02-12-2026 (#398: crash_inline)
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -48,6 +48,9 @@ if(NOT CRASH_OLD_SDK)
 	saturn_add_disc(crash_cxx SOURCES main.c cxx_frame.cpp ${_title} ${_symbols})
 	target_compile_definitions(crash_cxx PRIVATE DEBUG CRASH_CASE=16)
 	set_source_files_properties(cxx_frame.cpp PROPERTIES COMPILE_OPTIONS "-fexceptions")
+	# #398: a failure inside a static function inlined twice, in a function inlined into main (inline.c).
+	saturn_add_disc(crash_inline SOURCES inline.c ${_title} ${_symbols})
+	target_compile_definitions(crash_inline PRIVATE DEBUG)
 endif()
 saturn_add_disc(crash_nosymbols SOURCES main.c ${_title} ${_no_symbols})
 target_compile_definitions(crash_nosymbols PRIVATE DEBUG CRASH_CASE=0)

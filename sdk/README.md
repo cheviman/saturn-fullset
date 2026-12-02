@@ -189,7 +189,8 @@ come on top of this (the SDK milestone's issues).
    off the screen and past -1024..1023 (#373, with the commands each part adds), and a tile map loaded in the
    middle of a frame, in a scene's enter and after `unloadTileMaps` (#374), with its control discs: each control
    must fail with the text `features.py` names for it, so one that asserts or doesn't start fails the script. `limits.py` runs two discs for each limit, one past it, which must stop on the assert that names it, and
-   one at it, which must run. `cost.py` prints the cycles of `game2d.h`, with a loop of known cycles as its
+   one at it, which must run; `sheet_align`'s past disc is a sheet padded to 8 bytes, as satasset padded one before
+   #352, whose frame 1 the draw list refuses. `cost.py` prints the cycles of `game2d.h`, with a loop of known cycles as its
    control. In the controls below, one value changes and the check must fail on what it moves. The music, the
    Pong and the sounds are checked on the native only:
 
@@ -943,7 +944,7 @@ and the palette words to copy into colour RAM, index 0 the transparent code (the
 as VDP2 cells). `FORMAT tile4` and `FORMAT tile8` cut the PNG into a tile set of 8x8 tiles (or 16x16 with
 `CELL 16`), each kept once and, unless `NO_FLIP`, once for its flips too, and give the map as two-word
 pattern names; `FORMAT sprite4`, `sprite8` and `sprite16` cut a sheet into `FRAME <w>x<h>` VDP1 characters,
-each padded to the 8-dot width step, with its bank or lookup table (the tiles sample shows both; the
+each padded to the 8-dot width step and to 20H bytes, where a VDP1 character starts, with its bank or lookup table (the tiles sample shows both; the
 formats are in `docs/decisions.md`). `FORMAT pcm` takes a mono 8- or 16-bit WAV of 44.1 kHz or less and
 gives its samples as the SCSP reads them, with the OCT and FNS that play them at their rate; the program
 copies them into sound RAM (the pcm sample). `FORMAT font` takes a sheet of 8x8 or 8x16 glyphs (`GLYPH
@@ -1646,14 +1647,20 @@ The test, [`tests/perf_meter`](tests/perf_meter), has 13 steps with a known load
 them are a frame of three fields, one with nothing to draw, a drawing that is cut and one with the meter shown.
 `perf_meter.py` compares every figure with the emulator's own cycles, never the FRT: marks in `--events` for the
 master, the SCI's characters in `--sci-out` for the slave, and the start of the drawing and the end of the frame for
-the VDP1. It also checks the memory, the text on the screen and the costs, and compares dumps before the meter is
+the VDP1. It also checks the memory (the heaps against their blocks in the dumps, the rest against what
+`perf_meter_test.h` says the program takes: VDP1 VRAM's regions, dbgio's VDP2 VRAM and colours, a bit map's plane
+and its palette, the program's own ranges and a sound RAM it fills, #388), the text on the screen and the costs, and
+compares dumps before the meter is
 shown, while it is, and after it is hidden, in colour RAM modes 1 and 0. Its tolerances come from the FRT's tick and
 the cost of reading it, and were set before the results were seen. The native reads FRC 256 ticks low now and then
 (#313). The program looks for such reads, and a figure off by exactly that passes only if it finds some. On the
 native a drawing's time doesn't depend on its list (#387), so for the VDP1 the test checks the interval the machine
 gives, and not how long a list takes.
 
-Each control has to fail for its own reason: `stale` keeps the first frame's figures, `wrong_counter` reads FRC
+//? The native has no RAM cartridge (its `--cart` takes backup ones), so the cartridge's figure is measured nowhere.
+
+Each control has to fail for its own reason: `stale` keeps the first frame's figures and reads the memory before the
+program takes any (the sound RAM before its driver), `wrong_counter` reads FRC
 without its wraps, `colours` doesn't give the colours back, and `shown` leaves the meter on:
 
 ```
@@ -1894,6 +1901,18 @@ needs and never places it by address:
 | Low work RAM | 1 MB at `0x00200000` (`LWRAM`) | nothing | `lwram_malloc`, `lwram_memalign`, `lwram_realloc`, `lwram_free` (`<mm/lwram.h>`) |
 | VDP1 VRAM | 512 KB | the command tables, from `vdp1_vram_partitions_set` | `sprite_vram` (liblayer2d), `vram_pool` over any region |
 | VDP2 VRAM | 512 KB in four banks | dbgio's top 16 KB of bank B1 | liblayer2d's planes with `plane_banks`, which plans around the bytes a program keeps at a bank's end; `vram_pool` over a bank |
+| Colour RAM | 4 KB, 2 KB in mode 0 | dbgio's last 16 colours | liblayer2d's planes, rotation screens and sprite formats from the entries the program gives them |
+| Sound RAM | 512 KB | the sound driver, once `scsp_sound_init` loads it | `scsp_sound_sample_load` and the streams, after the driver |
+| RAM cartridge | 1 or 4 MB, once `dram_cart_init` finds it | nothing | `dram_cart_malloc`, `dram_cart_memalign`, `dram_cart_realloc`, `dram_cart_free` (`<mm/dram_cart_heap.h>`) |
+
+What is used of each (#388): the two work RAMs' and the cartridge's heaps walk with `mm_stats_walk` (the cartridge's
+as `MM_STATS_TYPE_DRAM_CART`), VDP1 VRAM's with `sprite_vram_free_get`, sound RAM's with `scsp_sound_free_get`, which is
+0 when it is full and before the driver, so `scsp_sound_loaded` tells the two apart. The VDP2 keeps no record of what
+is in its memories, so `vdp2/usage.h` counts what it is told, once where it overlaps: dbgio's own while it is
+started, the colour RAM the libraries' palettes take (what they tell dbgio, #355), and the ranges a program adds with
+`vdp2_usage_add`, its own and its layers' (`plane_layer_usage_add`, `rotation_layer_usage_add`, after each
+`plane_layer_set` or `rotation_layer_set`). It is a query and not a check of the memory: what nobody told is free.
+A program that calls none of these links none of them.
 
 dbgio's 16 KB are not all it needs on the VDP2. With its default parameters it also takes NBG3 and two timings of
 B1's cycle pattern, until `dbgio_dev_deinit`. It works beside a program's own planes (#345), and neither replaces
@@ -2081,8 +2100,11 @@ two with the log's FIFO full. Text that doesn't fit on the screen is on the SCI,
 - **A NULL pointer doesn't fault**: address 0 is the BIOS's ROM. When GCC sees the dereference, which it looks for in
   a Release build (-O2) and not in a Debug one (-Og), it calls `abort()`, and the first line is the dereference's.
   The others read the ROM, or their write is dropped, and go on.
-- **Names are the linker's.** A function that GCC inlined shows as the one it is in, with its own file and line, and a
-  C++ name is as the linker has it (`sh2eb-elf-c++filt` reads it).
+- **Names are the linker's.** A C++ name is as the linker has it (`sh2eb-elf-c++filt` reads it).
+- **A function GCC inlined is a frame of its own** (#398), at the same address, before the one it was inlined into:
+  each with its own name and line, the innermost first, and the function it is in at the line of the call. satsym
+  reads them from DWARF's `.debug_info` (`DW_TAG_inlined_subroutine`) into the table; `addr2line -f -i` says the
+  same.
 - **A failure on the slave stops the master too**, with an NMI that the slave asks the SMPC for (NMIREQ, which either
   SH-2 may issue, ST-169-R1, table 2.5, p. 20). It reaches a master that waits for a job, that is in a loop of its own
   or that has its interrupts masked. Nothing times a job, so one that takes long is never taken for a failed one.
@@ -2101,7 +2123,9 @@ and nothing at run time but setting the vectors at the start.
 `crash.py` builds and runs `tests/crash`. It works out what must be shown from the discs' sources, compares the text
 it reads out of VDP2 and the picture, dot by dot, and checks the addresses with `addr2line` and `nm`, and the
 registers with the emulator's. Its controls are in its header. `--sdk` with the sdk of a tree from before #25 must
-fail. It takes some ten minutes.
+fail. It takes some ten minutes. `crash_inline` fails inside a static function inlined twice, in a function inlined
+into `main`: its screen lists the three (#398), each checked against `addr2line -i` at its level; with a tree from
+before #398 the screen has one.
 
 ```
 python3 sdk/tests/crash.py build/sdk
@@ -2123,6 +2147,7 @@ them in `<folder>/release`:
 | `crash_broken` | `crash_address`'s text over a screen faded to black, in windows and with #348's cycle patterns |
 | `crash_place_*` | the first line's address is `_place_access`'s in that disc's map. `crash_place_two` says `near` |
 | `crash_job_slow_all` | the control: `the program runs`, and five seconds later `the job ended` |
+| `crash_inline` | `CPU address error`, and `inline_read`, `inline_sum` and `main` at the same address, each with the line of `inline.c` that its `frame` comment marks |
 
 ### clangd
 

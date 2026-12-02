@@ -4,9 +4,9 @@
  *                  load on each SH-2 and for the VDP1. It leaves what the meter said of every frame in VDP2 VRAM,
  *                  and marks that the emulator prints with its own cycles, which sdk/tests/perf_meter.py compares.
  *                  Built with TEST_CONSOLE, the same steps go round with the meter shown, for a console.
- *    Version:      0.1.1
+ *    Version:      0.2.0
  *    Created:      30-11-2026
- *    Modified:     01-12-2026
+ *    Modified:     02-12-2026 (#388: VDP2 VRAM, colour RAM, sound RAM and the cartridge taken)
  *    Author:       Sebastian Toyos
  */
 
@@ -14,8 +14,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <mm/dram_cart_heap.h>
 #include <mm/lwram.h>
 #include <perf_meter.h>
+#include <scroll_plane.h>
 #include <sprite_vram.h>
 
 #include "perf_meter_test.h"
@@ -504,6 +506,52 @@ _check(bool ok)
 	}
 }
 
+// #388: NBG0's bit map, left at 0, and its palette, whose colours nothing shows.
+static const uint16_t _palette[16];
+static const plane_t _bitmap = {
+	.screen = VDP2_SCRN_NBG0,
+	.colours = PLANE_BANKS_COLOURS_16,
+	.bitmap = true,
+	.picture = NULL,
+	.picture_width = TEST_BITMAP_WIDTH,
+	.picture_height = TEST_BITMAP_HEIGHT,
+	.palettes = _palette,
+	.palette_count = 1,
+	.priority = 1,
+	.pn_bank = PLANE_BANKS_ANY,
+	.cg_bank = TEST_BITMAP_BANK
+};
+static plane_layer_t _layer;
+// The owner of the program's own ranges (vdp2/usage.h).
+static const uint8_t _own;
+
+static void
+_vdp2_take(void)
+{
+	plane_layer_set(&_layer, &_bitmap, 1, &PLANE_LAYER_CONFIG_DEFAULT);
+	_check(plane_layer_usage_add(&_layer));
+	_check(vdp2_usage_add(&_own, VDP2_USAGE_VRAM, TEST_RECORD_OFFSET, 4 * TEST_RECORD_WORDS));
+	_check(vdp2_usage_add(&_own, VDP2_USAGE_VRAM, TEST_BACK_OFFSET, TEST_BACK_BYTES));
+	_check(vdp2_usage_add(&_own, VDP2_USAGE_VRAM, TEST_VDP2_OWN_OFFSET, TEST_VDP2_OWN));
+	_check(vdp2_usage_add(&_own, VDP2_USAGE_CRAM, TEST_CRAM_OWN_OFFSET, TEST_CRAM_OWN));
+}
+
+// #388: the driver, and 8-bit samples until nothing is free, which is what tells a full sound RAM from one with no
+// driver. The samples are high work RAM's first bytes: what they sound like doesn't matter.
+static void
+_sound_fill(void)
+{
+	scsp_sound_sample_t sample;
+
+	scsp_sound_init();
+	_check(scsp_sound_loaded());
+	for (uint32_t left = scsp_sound_free_get(); left != 0; left = scsp_sound_free_get()) {
+		const uint32_t length = (left < SCSP_SOUND_SAMPLES_MAX) ? left : SCSP_SOUND_SAMPLES_MAX;
+
+		_check(scsp_sound_sample_load(&sample, (const void *)HWRAM(0), length, true) == SCSP_SOUND_OK);
+	}
+}
+
 static void
 _memory_take(void)
 {
@@ -523,6 +571,15 @@ _memory_take(void)
 	}
 	for (uint32_t i = 0; i < TEST_VDP1_TABLES; i++) {
 		_check(sprite_vram_alloc(SPRITE_VRAM_GOURAUD, SPRITE_VRAM_GOURAUD_SIZE, NULL) != NULL);
+	}
+
+	_vdp2_take();
+	_sound_fill();
+	//? The native emulator has no RAM cartridge (machine.h's CART_OPTIONS are backup ones), so there this takes
+	// nothing and perf_meter.py sees none: the cartridge's figures are measured nowhere yet.
+	dram_cart_init();
+	if (dram_cart_size_get() != 0) {
+		_check(dram_cart_malloc(TEST_CART) != NULL);
 	}
 }
 
