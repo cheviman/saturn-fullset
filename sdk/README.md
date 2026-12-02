@@ -203,7 +203,7 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/game2d/primitives.py build/sdk/tests/game2d/primitives_sprite.cue --expect-fail "from (73, 129) to (82, 136)"
    py sdk/tests/game2d/primitives.py build/sdk/tests/game2d/primitives_camera.cue --expect-fail "from (7, 171) to (138, 190)"
    py sdk/tests/game2d/pong.py build/sdk/samples/pong/pong.cue
-   py sdk/tests/game2d/pong.py build/sdk/tests/game2d/pong_control.cue --expect-fail "frame 79 of the match differs"
+   py sdk/tests/game2d/pong.py build/sdk/tests/game2d/pong_control.cue --expect-fail "frame 147 of the match differs"
    py sdk/tests/game2d/features.py build/sdk/tests/game2d
    py sdk/tests/game2d/limits.py build/sdk/tests/game2d
    py sdk/tests/game2d/cost.py build/sdk/tests/game2d/game2d_cost.cue

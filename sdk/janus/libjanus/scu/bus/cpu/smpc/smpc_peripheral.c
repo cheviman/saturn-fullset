@@ -54,13 +54,13 @@
 #define CONT              0x80
 
 #define OREG_SET(x, y) do {                                                    \
-        _oreg_buf[(x)] = (y);                                                  \
+        _oreg_buf[_oreg_fill][(x)] = (y);                                      \
 } while(0)
 
-#define OREG_GET(x)     (_oreg_buf[(x)])
+#define OREG_GET(x)     (_oreg_buf[_oreg_read][(x)])
 /* SMEM1 in INTBACK's status (ST-169-R1 p.41) */
 #define OREG_SMEM1      12
-#define OREG_OFFSET(x)  (&_oreg_buf[(x)])
+#define OREG_OFFSET(x)  (&_oreg_buf[_oreg_read][(x)])
 
 /* 1st data byte */
 #define PC_GET_MULTITAP_ID(x)   ((OREG_GET((x)) >> 4) & 0x0F)
@@ -91,8 +91,19 @@ static bool _initialized = false;
 
 /* OREG buffer that can hold a maximum of 6 peripherals with a data size
  * of 255-bytes (+1 for alignment) as well as an entire buffer for SMPC
- * status (time, cartridge code, area code, etc.) */
-static uint8_t _oreg_buf[(MAX_PERIPHERALS * (MAX_PERIPHERAL_DATA_SIZE + 1)) + SMPC_OREGS];
+ * status (time, cartridge code, area code, etc.)
+ *
+ * Two of them (#423). The collection starts at VBLANK-OUT (ST-169, without acquisition time optimization), so its
+ * result comes in during the display, and a program that runs at 60 frames a second processes it after the next
+ * VBLANK-IN's handler has run. With one buffer that handler couldn't issue the INTBACK while the result was
+ * unprocessed, and the pads were read every other field (measured on the native: Pong's presses showed 2 or 3
+ * fields late by the field's parity). The handler fills _oreg_fill, the other one than the last complete
+ * (_oreg_ready); smpc_peripheral_process() reads _oreg_read, the complete one it took. A collection that completes
+ * before the program processed the one before replaces it: the newest pads win. */
+static uint8_t _oreg_buf[2][(MAX_PERIPHERALS * (MAX_PERIPHERAL_DATA_SIZE + 1)) + SMPC_OREGS];
+static volatile uint8_t _oreg_fill = 0;
+static volatile uint8_t _oreg_ready = 0;
+static uint8_t _oreg_read = 0;
 
 static void _port_peripherals_free(smpc_peripheral_port_t *per_port);
 static smpc_peripheral_t *_peripheral_alloc(void);
@@ -179,9 +190,6 @@ __smpc_peripheral_vblank_in(void)
         if (_intback_pending) {
                 return;
         }
-        if (_collection_complete) {
-                return;
-        }
         if (MEMORY_READ(8, SMPC(SF)) & SMPC_SF_BUSY) {
                 return;
         }
@@ -210,6 +218,10 @@ __smpc_peripheral_vblank_in(void)
         MEMORY_WRITE(8, SMPC(COMREG), SMPC_SMC_INTBACK);
 
         _continue_toggle = CONT;
+        // The result goes to the buffer the program isn't reading: a complete one it hasn't processed stays whole.
+        //? A program still in smpc_peripheral_process() at the VBLANK-IN after next could have its buffer filled
+        // under it, but the SMPC's data comes after VBLANK-OUT, a whole blank later than the process at VBLANK-IN.
+        _oreg_fill = _oreg_ready ^ 1;
         _intback_pending = true;
 }
 
@@ -220,6 +232,7 @@ smpc_peripheral_process(void)
                 return false;
         }
 
+        _oreg_read = _oreg_ready;
         _collection_complete = false;
 
         /* Ignore OREG0 */
@@ -442,13 +455,8 @@ _system_manager_handler(void)
 {
         static uint32_t offset = 0;
 
-        /* Prevent a buffer overrun if the user hasn't called to process the
-         * collection buffer */
-        if (_collection_complete) {
-            return;
-        }
-
-        assert(offset < sizeof(_oreg_buf));
+        /* A complete result the program hasn't processed is in the other buffer (#423) */
+        assert(offset < sizeof(_oreg_buf[0]));
 
         /* We don't have much time in the critical section. Just buffer the
          * registers */
@@ -462,6 +470,7 @@ _system_manager_handler(void)
                 if ((sr & NPE) == 0x00) {
                         /* Mark that SMPC status and peripheral data collection
                          * is complete */
+                        _oreg_ready = _oreg_fill;
                         _collection_complete = true;
                         _intback_pending = false;
 
