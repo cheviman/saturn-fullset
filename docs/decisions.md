@@ -1797,8 +1797,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     draws XB + 1 dots, as the figure's own examples (even widths) do; rounding to the nearest would draw XB + 2 for
     an odd XB. The native already dropped it.
   - **Issues:** a non-textured colour and an RGB word without the MSB treated as transparent (#282), the end codes in
-    64 and 128 colours and with inversion (#283), Gouraud's value at a vertex (#285); the vertex range is #146's.
-    Each has its `//?` in `vdp1.cpp`, and the test leaves those cases out.
+    64 and 128 colours and with inversion (#283), Gouraud's value at a vertex (#285): fixed or chosen on 02-12-2026
+    (the entry below), the test has their cases since; the vertex range is #146's.
   - `//?`: pages 77, 83, 86-88 and 90 are only pictures in the repository's copy of the manual (htmlsaturn's
     `docs/ST-013-R3-061694.md`); what the test takes from them is what the readable pages repeat (CMDCTRL's Dir
     bits, Figure 8.3 p.142; the SPD and ECD rows, p.147) and the code values decisions #129 already uses.
@@ -1808,6 +1808,52 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     (U) and 1.01 (J)): the 36 frames both builds write are the same pixel for pixel; Daytona USA, Sega Touring Car
     and Virtua Fighter 2 at 900 and Sonic 3D Blast at 1800 write no frame on either build, as before. Whether a
     game drew a table word 0000H that landed on a 0000H bank was not measured.
+- **The native VDP1's rules the console decides are taken from the manual's readable pages meanwhile** (02-12-2026,
+  #282, #283, #285). Native only. No console run backs them yet (#1-#3): each has its `//?` in `vdp1.cpp` naming the
+  disc its issue asks for, and the issues stay open until it runs.
+  - **A non-textured part has no transparent pixel** (#282). SPD and the transparent code are the character
+    pattern's (CMDPMOD bit 6, p.79, defines whether the character pattern's transparent pixel is disabled;
+    the SPD row, p.145-147), and the colour mode bits are valid only for sprites, 000B for non-textured
+    parts (p.89). The native skipped a polygon, polyline or line whose CMDCOLR had 0 in the colour mode's bits with
+    SPD 0, as Yabause does, so colour mode 000 lost RGB 8000H and FC00H; now every dot is drawn.
+  - **MSB on sets bit 15 under every dot of a non-textured part** (#282): p.97 says the non-textured colour
+    does not affect the drawing, so CMDCOLR 0000H doesn't keep it from setting the MSB, as the native did.
+  - **Chosen: an RGB word without the MSB stays transparent with SPD 0** (#282). The manual's transparent code for
+    RGB is on p.88, a picture in the repository's copy; Mode 5 says the most significant bit (value 1) encodes
+    the RGB colour (p.91), so a word lacking it is no colour of the mode, and Yabause keeps such words transparent
+    use them. Kept over "0000H only" for those two reasons; the native already did it.
+  - **Chosen: the end code of the 8-bit modes is the byte FFH, before the dot's upper bits are ignored** (#283).
+    pp.86-88 (Figure 6.10, the end code values) are pictures in the repository's copy. For the palette code, mode 2
+    discards the upper 2 bits and mode 3 the upper 1 bit (p.91); the end code is a value of the pattern. The native
+    compared the masked dot, as Yabause does: in 64 colours 3FH, 7FH, BFH and FFH were all
+    end codes, and Yabause, finding that cutting lines there dropped dots the console draws in Scud and that no end
+    code left white lines around its sprites, turned code 63 transparent; in 128 colours it compared the 7-bit dot
+    with FFH and found none. FFH alone fits both of Yabause's symptoms: 3FH, 7FH and BFH draw colour 63, FFH ends.
+  - **Chosen: an inverted line meets its end codes in the character's order** (#283). Figure 6.10's picture text
+    (p.87) reads "Drawing with no inversion (left to right)" and "Drawing with horizontal inversion (right to
+    left)", with the character's dots 0-F laid out F to 0: the inverted line is drawn from its right end. So the
+    first end code from the character's left is transparent and the second stops the drawing, leaving the dots
+    after it in the character, the line's left end on the screen. The native read the character from its right
+    end and met them in the reverse order. `_drawLine` finds them first, from the line's right end, since its walk
+    goes from the left.
+  - **Gouraud shading gives each vertex its own entry** (#285). The R, G, and B values computed by
+    interpolation across the four points (or two points for lines) are added to the colour (p.64, Table 5.3 p.65), so
+    the dot at a vertex takes that vertex's entry. The native stepped the colour before each dot and divided by the
+    dots (a line by its greedy walk's count, which it doesn't draw), so a line from 1FH to 00H over 16 dots began
+    at 1DH and a quad's last row and column stopped a step short of C and D. Now the first dot or row takes its
+    vertex's entry and the steps are the dots (rows) less one. `//?`: how the console steps between the vertices
+    (precision, rounding) the manual doesn't say; here a double per channel truncated, and the test checks the
+    vertices and that each channel stays between its two entries without turning back.
+  - Measured on Windows, the three with #281's SMPC change at the branch's last commit: `vdp1_commands` passes 86
+    of 86; the control, this test on the core before (9212ad39), fails the eight new cases (non-textured colours
+    with SPD 0 and MSB on over colour 0000H; the end codes in 64 and 128 colours with ECD 0 and with inversion;
+    Gouraud's vertices on a line, a polygon and a distorted sprite) and passes the other 78, the ECD 1 cases among
+    them. emu ctest 38 of 38. The README's VDP1 tests (mic3d, layer2d, model, game2d, sprite types, fx, gradation,
+    text, dbgio, the viewer, the VDP1 environment modes and the frame checks, 118 commands) pass, but
+    `fade_control`, the control that must fail, which fails on both builds; their frames are judged by their own
+    rules, not compared with the base's pixel for pixel. The games A/B (`build/i117_games_ab.py`, Virtua Cop, X-Men:
+    Children of the Atom, Street Fighter Alpha and Daytona USA, frames 900 to 3600, `--jobs 1`): 16 of 16 the same
+    pixel for pixel. Linux and macOS not run; no console run.
 - **A Janus disc's product ID is `saturn_add_disc`'s `IP_PRODUCT_ID`, `JANUS` by default** (23-11-2026, #167).
   libyaul's `ip.sx` fixed `T-99901G`, Real Bout Garou Densetsu's demo, which the native's table of games
   (`cart.cpp`'s `CART_GAMES`, from Mednafen's database) gives the 1 MB RAM cart: every Janus disc ran with a
@@ -3717,8 +3763,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     (p.17). bus.js gave it its 2000-cycle default (~75 us) because the only copy it had read the "320m" of p.12 as
     the status's time, which the games' ~0.8 INTBACK a frame ruled out; p.17 and p.36 make 320 ms the maximum of the
     whole INTBACK with its peripheral data. A peripheral batch keeps the 2000 cycles: on the console it waits for
-    V-BLANK-OUT, which the native doesn't (#281).
-  - RESD: manual says the default at power-on is disabled (p.33, p.34) and 1: Reset disable (default) (p.39);
+    V-BLANK-OUT, which the native didn't until #281.
+  - RESD: at power-on the setting is disabled by default (p.33, p.34) and "1: Reset disable (default)" (p.39);
     `smpcResetHab` started enabled (bus.js, a `//!wip` since 16-07-2026 for want of a way to measure the boot).
   - OREG10's bit 4 is "1B" in the manual (p.40), as bits 5 and 2; the native reported the slave there, as Mednafen
     does (Yabause keeps the 1). The manual is chosen over an emulator; a console reading of OREG10 with the slave off
@@ -3730,8 +3776,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     2.4 makes it type C, whose flow has no interrupt (p.13, figure 2.3). Two places against one: no interrupt.
   - Open, each with its issue and a `//?` at the spot: SYSRES does nothing (#278); CKCHG leaves VDP1, VDP2, SCU and
     SCSP as they were and gives the NMI at the write, and what MSHON (type A) does to a master that issues it is not
-    stated (#279); CDON and CDOFF don't reach the CD block (#280); the INTBACK peripheral session never ends and
-    doesn't wait for V-BLANK-OUT (#281). Also `//?`: commands the slave may not issue (Table 2.5, p.20) are executed,
+    stated (#279); CDON and CDOFF don't reach the CD block (#280); the INTBACK peripheral session never ended and
+    didn't wait for V-BLANK-OUT (#281). Also `//?`: commands the slave may not issue (Table 2.5, p.20) are executed,
     what the SMPC does then not being stated; SETTIME's day of the week is derived from the date, not kept.
   - Measured: `smpc_commands`, 78 checks and 4 open, passes on Windows and Linux (WSL), 25 of 25 tests each with the
     case files; macOS not run. The control, the same test on the core before: 6 fail, one or two per rule (SSHON's
@@ -3742,6 +3788,29 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     each, byte for byte). A build with only the INTBACK status time back at 2000 cycles gives the before's four
     frames byte for byte, so the 300 us explain them; builds with only the clock conversion or only RESD and OREG10
     back give the after's.
+
+- **The native SMPC's INTBACK peripheral session ends and collects from V-BLANK-OUT, as ST-169-R1 says**
+  (02-12-2026, #281). Native only; no console run backs the timing yet.
+  - **It ends three ways** (p.50): with all the data sent (once no peripheral data is left, the INTBACK command
+    ends, p.53), at V-BLANK-IN when the time is over, and with BREAK. The native kept the session open after the
+    last batch (NPE 0) and through V-BLANK-IN, so a continue after the last batch sent the stream again.
+    `SystemBus::_intbackBatch` closes it with the batch that has no data left, `_intbackEnd` with BREAK or V-BLANK-IN.
+  - **Collection begins at V-BLANK-OUT** (p.17, p.56). The native sent the first batch 2000 cycles after the status
+    (or the command, peripherals alone) wherever in the frame it was; now a batch asked before V-BLANK-OUT waits for
+    it, and one asked after it is sent at the command's latency.
+  - **SF stays busy between batches** (p.43: once the SMPC asks for an interrupt, SF switches to busy value '1'):
+    the status or a batch with more to come leaves SF at 1 until the next continue or BREAK, as Janus's handler
+    expects; the native cleared it with each interrupt.
+  - `//?`: what the SMPC writes to SR and whether it interrupts when the time is over at V-BLANK-IN, and what an
+    INTBACK issued between V-BLANK-OUT and V-BLANK-IN of another frame does, the manual doesn't say; a SAROO run
+    of a probe disc would.
+  - Measured on Windows: `smpc_commands` 83 checks, 0 failed, 3 open (#278-#280); the control, this test on the core
+    before (9212ad39), fails the five new checks. `smpc_peripherals` 37 of 37 on both. Janus's input layer
+    (`sdk/samples/input`, the README's 14 cases, the pad, the Arcade Racer (`wheel`) and the 6P multitap (`tap1`,
+    `tap2`) among them, one at a time) passes 14 of 14 on both builds. emu ctest 38 of 38. The games A/B (Virtua
+    Cop, whose logo htmlsaturn kept the session open for, X-Men: Children of the Atom, Street Fighter Alpha and
+    Daytona USA, frames 900 to 3600, `--jobs 1`): 16 of 16 the same pixel for pixel. Linux and macOS not run; no
+    console run.
 
 - **The native VDP2 composes the top image with its second image only, from the images it keeps at each pixel**
   (28-11-2026, #274). Checked against ST-058-R2's chapters 4 (bitmaps, transparent dots), 7 (back screen), 10-14
