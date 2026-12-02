@@ -63,7 +63,9 @@
 /* The test's pause (sdk/tests/crash, #411): built only into its copies of the entries. On the master, from where it
  * is it waits for the slave to have failed and then for CRASH_TEST_PAUSE_TURNS turns, which are past the slave's
  * NMI: the SMPC gives it in 30 us (ST-169-R1, table 2.1, p. 12), and a turn is a DT and a taken BF, 4 cycles
- * (SH7604 hardware manual, tables 2.13 and 2.16, pp. 36 and 38), so 250,000 turns are some 37 ms at 26.8 MHz */
+ * (SH7604 hardware manual, tables 2.13 and 2.16, pp. 36 and 38), so 250,000 turns are some 37 ms at 26.8 MHz.
+ *? A pause, not the NMI placed instruction by instruction: the native doesn't hold an interrupt back after LDC/STC
+ *? (table 4.10, p. 75), so it can't show the boundaries the chip has (#413) */
 #if defined(CRASH_TEST_ENTRY_PAUSE)
 #define CRASH_TEST_PAUSE_TURNS	250000
 
