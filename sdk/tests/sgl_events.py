@@ -2,11 +2,13 @@
 Name:         sgl_events.py
 Description:  libsgl's events and work memory test (#16) on the native emulator: builds sdk/tests/sgl_events from a
               reference build of the sdk, runs each scenario's disc with --sci-out and --dump, makes the control from
-              the s2 disc, and compares each scenario's lines with the records spec/sgl/event.md gives.
-Version:      0.2.1
+              the s2 disc, and compares each scenario's lines with the records spec/sgl/event.md gives; then the
+              open disc against spec/sgl/records/event_open.txt (#402), and its control.
+Version:      0.3.0
 Created:      29-11-2026
 Modified:     30-11-2026 (0.2.0: the discs' screen, for the console: its page set aside in the control's VDP2 VRAM,
               each scenario's FNV-1a printed, a --png of every run)
+              02-12-2026 (0.3.0: the open disc and its control, #402)
 Author:       Sebastian Toyos
 
 event.md's records are sentences, not lines: what each scenario must print is written here from the sentences
@@ -36,6 +38,14 @@ after a V-blank-in) are SGL's own code's; here s17 checks that no event runs whi
 three slSynch, and that both run inside the one slExecuteEvent. s9's address error is checked only by its effect
 (nothing printed after the close): the exception itself is not read here (--trace would show it; not done).
 The first draft of run_disc and main was the local worker's, reviewed.
+
+The open disc (#402, sgl_events/open.c) makes each part of records/event_open.txt again, #331's answers, and
+prints what the record's probe printed: its "OPEN n" line must be the record's n-th result token for token, and
+its "PUSH" lines the record's push lines. Three tokens hold an entry's absolute address (EventBuf[0]:, WorkBuf[0]:
+and n_head:), which is where the probe's arrays were and not where the disc's are: the rest of each is compared,
+and the addresses by their distances from the first one, which the record's header layout fixes (the disc lays
+its arrays out the same way). The control is the open disc with an event.c whose give back writes at
+RemainEvent[EventCount], the whole count, as before #331 (CMakeLists.txt): it must differ from the record.
 """
 
 import argparse
@@ -75,6 +85,15 @@ SCREEN_PAGE = (0x7E000, 0x7F000)
 # FNV-1a, 32 bits, of the scenario's SCI bytes: what main.c shows in every page's header (TEST_FNV_OFFSET).
 FNV_OFFSET = 0x811C9DC5
 FNV_PRIME = 0x01000193
+
+# The open disc (#402) and its record.
+OPEN_DISC = "sgl_events_open"
+OPEN_CONTROL = "sgl_events_open_control"
+OPEN_RECORD = ("spec", "sgl", "records", "event_open.txt")
+# The tokens with an entry's absolute address in them, and where in the token's hex digits it is: the first 8 bytes
+# of EventBuf[0] and of WorkBuf[0] begin with one, the first 12 of n end with its before.
+OPEN_ADDRESS_TOKENS = {"EventBuf[0]": 0, "WorkBuf[0]": 0, "n_head": 16}
+OPEN_ADDRESS_DIGITS = 8
 
 
 def fnv1a(data):
@@ -429,6 +448,81 @@ def scenario_lines(text, name):
 	return [line.rstrip("\r") for line in text.split("\n") if line.startswith(f"{name} ")]
 
 
+def open_record(path):
+	"""The record's results by part, from 1, and its push lines."""
+	parts, pushes = [], []
+	for line in path.read_text(encoding="utf-8").splitlines():
+		if line.startswith("    -> "):
+			parts.append(line[len("    -> "):].strip())
+		elif line.startswith("push "):
+			pushes.append(line.strip())
+	return parts, pushes
+
+
+def open_split(token):
+	"""An address token as (label, its hex digits without the address, the address), else None."""
+	label, colon, digits = token.partition(":")
+	if not colon or label not in OPEN_ADDRESS_TOKENS:
+		return None
+	at = OPEN_ADDRESS_TOKENS[label]
+	return label, digits[:at] + digits[at + OPEN_ADDRESS_DIGITS:], int(digits[at:at + OPEN_ADDRESS_DIGITS], 16)
+
+
+def compare_open(text, record, quiet=False):
+	"""The open disc's lines against the record. Returns (differences, the counts of what was compared)."""
+	parts, pushes = open_record(record)
+	got_parts, got_pushes, done = {}, [], False
+	for line in text.split("\n"):
+		line = line.rstrip("\r")
+		if line == "OPEN done":
+			done = True
+		elif line.startswith("OPEN "):
+			number, _, rest = line[len("OPEN "):].partition(" ")
+			got_parts[int(number)] = rest
+		elif line.startswith("PUSH "):
+			got_pushes.append(line[len("PUSH "):])
+	diffs = []
+	if not done:
+		diffs.append("the disc never printed OPEN done")
+	tokens = addresses = 0
+	want_at, got_at = [], []
+	for n, want in enumerate(parts, 1):
+		got = got_parts.get(n)
+		if got is None:
+			diffs.append("part %d: not printed" % n)
+			continue
+		w, g = want.split(), got.split()
+		if len(w) != len(g):
+			diffs.append("part %d: %d tokens, the record's %d\n    got  %s\n    want %s" % (n, len(g), len(w), got, want))
+			continue
+		for wt, gt in zip(w, g):
+			tokens += 1
+			ws, gs = open_split(wt), open_split(gt)
+			if ws is not None and gs is not None and ws[0] == gs[0]:
+				addresses += 1
+				want_at.append(ws[2])
+				got_at.append(gs[2])
+				wt, gt = "%s:%s" % ws[:2], "%s:%s" % gs[:2]
+			if wt != gt:
+				diffs.append("part %d: %s, the record's %s" % (n, gt, wt))
+	# The addresses by their distances from the first one.
+	for i in range(1, min(len(want_at), len(got_at))):
+		if want_at[i] - want_at[0] != got_at[i] - got_at[0]:
+			diffs.append("address %d is %X past the first, the record's %X" % (i, got_at[i] - got_at[0],
+				want_at[i] - want_at[0]))
+	for i, want in enumerate(pushes):
+		got = got_pushes[i] if i < len(got_pushes) else "(nothing)"
+		if got != want:
+			diffs.append("push %d: %s, the record's %s" % (i + 1, got, want))
+	if len(got_pushes) > len(pushes):
+		diffs.append("%d push lines more than the record's" % (len(got_pushes) - len(pushes)))
+	counts = (len(parts), tokens, addresses, len(pushes))
+	if not quiet:
+		for d in diffs:
+			print("DIFF open: %s" % d)
+	return diffs, counts
+
+
 def compare(texts, event_md):
 	"""Each scenario's lines against the lines expected_scenarios works out from event.md; returns the number of failures."""
 	try:
@@ -599,6 +693,27 @@ def main():
 		fnvs["control"] = fnv
 
 		failed = compare(texts, event_md)
+
+		# The open disc and its control (#402).
+		record = Path(__file__).resolve().parent.parent.parent.joinpath(*OPEN_RECORD)
+		for name in (OPEN_DISC, OPEN_CONTROL):
+			result = run_disc(run, dirs / f"{name}.cue", base / name)
+			if result is None:
+				return 1
+			diffs, (n_parts, n_tokens, n_addresses, n_pushes) = compare_open(result[0], record,
+				quiet=(name == OPEN_CONTROL))
+			if name == OPEN_DISC:
+				if diffs:
+					failed += 1
+				else:
+					print(f"ok   open: records/event_open.txt's {n_parts} parts ({n_tokens} tokens, {n_addresses} of "
+						f"them with an address, compared by their distances) and {n_pushes} push lines, 0 differences")
+			elif diffs:
+				print(f"ok   open control: event.c's old count rule differs from the record in {len(diffs)} places, "
+					f"the first {diffs[0]}")
+			else:
+				print("FAIL open control: event.c's old count rule gives the record")
+				failed += 1
 
 		# What every page's header shows on the screen: the console's photo against the native.
 		print("fnv (each page's header on the screen): " + " ".join(f"{name} {fnvs[name]:08X}" for name in fnvs))

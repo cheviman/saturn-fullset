@@ -80,7 +80,7 @@ WSL's.
 | module | functions | done | missing, and what each one waits for |
 |---|---|---|---|
 | system | 14 | 9 | slCheckIntBackSet (#252), slIntFunction, slSlaveFunc, SYS_CheckTrack and SYS_Exit (#250, #251): no record. slSynch's own `//?` are #257's |
-| event | 9 | 9 | #16 waits for its verdict; event.md's answers of #331 are #402 |
+| event | 9 | 9 | #16 waits for its verdict; #331's answers are in (#402), but a MaxEvents above 256 and a take above 7FFF other than FFFF, which event.md didn't run |
 | math | 25 | 23 | slCheckOnScreen and slConvert3Dto2DFX: no rule (#256); slInversMatrix and slLookAt aren't exact in every case (#256) |
 | scroll | 62 | 53 | slKtableRA, slKtableRB, slMakeKtable, slMapNbg2, slScrAutoDisp, slScrMatConv and slScrMatSet (#380); slCurRpara and slRparaInitSet (#250) |
 | sprite | 3 | 2, and slDispSpriteHV with angle 0 | slDispSpriteHV with a turn (#401) |
@@ -137,8 +137,11 @@ WSL's.
     the rest (several `next` and counts in the runs) worked out from its rules, not recorded. It is libsgl's own
     probe, not the spec side's: that probe built against libsgl and its verdict against Sega's SGL are still to
     be run, so #16 stays open. It also has a control (s2's disc with
-    its switch off) whose chips' dumps equal s2's. The answers event.md has since #331 aren't compared with libsgl yet (#402); s17's
-    cycle counts are SGL's own code's and are not compared.
+    its switch off) whose chips' dumps equal s2's. The same run replays `spec/sgl/records/event_open.txt` (#331's
+    answers, #402) with `sgl_events/open.c`: its 22 parts, 179 tokens (the three with an entry's absolute address
+    compared by their distances, as the disc lays its arrays out as the record's probe did) and 48 push lines,
+    with no difference; its control, event.c giving an event back at RemainEvent[EventCount] as before #331,
+    differs in 18. s17's cycle counts are SGL's own code's and are not compared.
   - **the list, sprite and polygon** (`list.c`, `sprite.c`, `polygon.c`, `list_internal.h`, #271): a call takes its
     place in the frame, slSynch draws the models, sorts each window's commands and leaves the list ready, and the
     V-blank-out that follows puts it in VDP1 VRAM from table 3 on, then END, with nothing written past it. The keys,
