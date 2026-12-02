@@ -2,9 +2,9 @@
 # Description:  The SCSP envelope's project (#202): an SH-2 program that plays every AR, D1R, D2R and RR value on
 #               slot 0, counts the SCSP's samples and records the monitor word's low bits, for a console's screen, its
 #               audio output and stdout.
-# Version:      0.2.1
+# Version:      0.2.2
 # Created:      26-11-2026
-# Modified:     30-11-2026
+# Modified:     02-12-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -39,3 +39,11 @@ saturn_add_disc(scsp_envelope_krs
 	IP_TITLE "SATURN-FULLSET SCSP KRS"
 )
 target_compile_definitions(scsp_envelope_krs PRIVATE SCSP_ENVELOPE_KRS)
+
+# Timer A alone (#221): every slot keyed off, timer A's requests timed by the FRT as the tests time them, 8 runs of
+# 64 ticks printed on stdout; the SH-2's side of the cycles a sample with no envelope in the loop. About 4 s.
+saturn_add_disc(scsp_envelope_timer
+	SOURCES main.c
+	IP_TITLE "SATURN-FULLSET SCSP TIMER A"
+)
+target_compile_definitions(scsp_envelope_timer PRIVATE SCSP_ENVELOPE_TIMER)
