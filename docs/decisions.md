@@ -5295,6 +5295,44 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     a sound wait for; the make build; the emulator's ctest on Linux. The whole run wasn't repeated after 459ae41b:
     only what's named above.
 
+- **The native's SYSRES, clock change and CDOFF/CDON reach the chips** (02-12-2026, #278, #279, #280;
+  ST-169-R1).
+  - **SYSRES** (p.29) powers the console on again when its 100 ms end: the machine takes the chips apart and wires
+    them as power-on does (#332's code, `machine.cpp`'s `systemReset`) and carries over the backup RAM, the SMPC's
+    SMEM and clock (only a cold reset clears them, p.44), the boot ROM, the region, the disc, the cartridge and the
+    controllers. The frame in progress ends there. `//?`: a RAM cartridge reads 0 after it and a backup cartridge
+    keeps its contents (p.29 names only the internal backup RAM); what the console's RAMs read is not measured.
+  - **CKCHG352/320** (p.30-31) put VDP1, VDP2, SCU and SCSP at their power-on values and the master gets its NMI
+    when the command ends (a type A command, p.13); work RAM, backup RAM and the CD block are kept. The power-on
+    values are the bus constructor's, copied from a bus built then. `//?`: where within the 100 ms the chips are
+    reset (here at the end; dotsel and the slave change at the write); what "VRAM: Not retained" reads as (zeros,
+    the framebuffer and the colour RAM with it); the sound RAM and the 68000 are in neither of p.30's lists and are
+    left as they are.
+  - **The VDP1's write-only registers keep what they held through the clock change; PTMR goes to 00B** (ST-013-R3,
+    section 4: apart from PTMR, the write-only registers hold undefined values following a reset or power-on; see
+    4.3 for PTMR). `//?`: what they hold on the console. Zeroing them was tried and dropped: Street Fighter Alpha
+    (one CKCHG352, at 316.6 M master cycles) then showed a band of stale sprites from frame 3480 to 3750; leaving
+    them alone gave the picture of a run without the chips' reset.
+  - **CDOFF** (p.28) holds the CD block: its state and buffer are dropped, its registers read 0, writes are lost.
+    **CDON** (p.27) releases a held block from the power-on state, the disc found as at power on. The block is on at
+    power on (p.2, Table 1.1), so only CDOFF holds it. `//?`, none of it measured on the console: what the block
+    does while held, the state and time CDON leaves. Janus's `__reset()` (crash and assert screens) sends CDOFF and
+    reads nothing from the disc after it.
+  - MSHON stays doing nothing: p.13 makes it type A and p.22 says only "Turns on master SH-2"; what a master that
+    issues it sees is not stated (`//?`).
+  - The save state is version 5 (the held CD block and the command pending its end).
+  - **Measured** (Windows, MSVC Release): `smpc_commands` 102 checks, 0 failed, 1 open (#281); ctest 39/39. Controls,
+    each put back alone and each failing: SYSRES doing nothing (4 checks), the clock change's reset left out (4), PTMR
+    left as it was (2), the NMI at the write too (3), the VDP objects kept (1), CDOFF only moving CDRES (3), the backup
+    RAM not carried over (1), SMEM not carried over (1).
+  - **The ten games** against 056effe5 (`build/i117_games_ab.py`, `--jobs 1`): 19 frames the same, 21 differ (daytona
+    1800/2700/3600, daytona-cce 2700/3600, rally 1800/2700/3600, sfa 900/3600, vcop 900/1800/2700/3600, vf2
+    1800/2700/3600, xmen 2700, xvsf 900/2700/3600). All 21 are the NMI's time: with the NMI back at the COMREG write
+    and the rest as now, the 21 are 056effe5's pictures; with the NMI at the command's end and no chip reset, the 21
+    are this version's, pixel for pixel. The game starts at least 100 ms (6 NTSC fields) later, so a sampled frame of
+    a moving scene is another moment of it (xvsf 2700 goes from a white screen to the fight). No sampled frame changes
+    from SYSRES, CDON/CDOFF or the chips' reset.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
