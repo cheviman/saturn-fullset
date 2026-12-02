@@ -588,7 +588,13 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 - **satasset's sprite frames are VDP1 characters** (21-11-2026, #129). A sheet is cut into `FRAME`s, left to
   right, top to bottom; each is padded on the right with the transparent code to a multiple of 8 dots, the
   width step CMDSIZE holds (width / 8 in bits 13-8, height in bits 7-0: at most 504x255), and with zero bytes
-  at its end to a multiple of 8 bytes, CMDSRCA's unit. One bank serves the whole sheet, numbered by first
+  at its end to a multiple of 20H bytes, where a character starts (02-12-2026, #352: CMDSRCA is the address / 8
+  with its low two bits 0, ST-013-R3 6.5, p. 103). Until #352 the padding was 8 bytes, CMDSRCA's unit, and a sheet
+  whose frame isn't a multiple of 32 bytes (12x10 at 4 bits: 80) couldn't be copied as it was and drawn through the
+  draw list, which asks for the 20H the same page gives: frame 1 stopped on its assert. The page is the one
+  description, so 20H is the boundary; the font's glyphs (32 and 64 bytes) don't change, and `loadSprite` copies a
+  sheet in one go. `//?` What the VDP1 does with a CMDSRCA whose low two bits aren't 0 isn't measured on the
+  console. One bank serves the whole sheet, numbered by first
   appearance frame by frame; at 4 bits the same 16 words are the colour bank and the lookup table, as an
   opaque word carries bit 15, which the VDP1's lookup table mode passes on as an RGB pixel (htmlsaturn
   vdp1.js). The end codes (dot 15 at 4 bits, 255 at 8) are colours like any other: a program that draws a
@@ -4953,8 +4959,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     come into view whenever it is called. Names read from one bank keep to p. 33's limit of two, and dbgio's are in
     that bank too, so an assert's screen reads its names from B1 alone (#344). `loadTileMap` turns the display off
     while it writes, because the other banks have no timing for the CPU. A map is shown in the frames that draw it.
-  - **Two limits of other parts**: satasset's frames start on 8 bytes and the draw list wants 20H (#352), so
-    `loadSprite` copies them one by one. The native's VCNT counts from VBLANK-IN (#357), so Janus's wait for line 0
+  - **Two limits of other parts**: satasset's frames started on 8 bytes and the draw list wants 20H (#352), so
+    `loadSprite` copied them one by one until satasset padded them to 20H (02-12-2026). The native's VCNT counts from VBLANK-IN (#357), so Janus's wait for line 0
     holds the CPU for the display. A loop that only waits closed 100 frames in 200 fields on the native and on
     htmlsaturn, and 200 on a scratch copy of htmlsaturn whose VCNT counts from the display's first line, its one
     change. So a frame is one field when its work fits. `//?` Not measured on the console, nor on a native with that

@@ -3,11 +3,13 @@
  *    Description:  libgame2d's limits (#46): with LIMIT_PAST the program goes one past LIMIT, and the library's
  *                  assert must stop it; without, it stays at the limit and must run on, with a green screen.
  *                  limits.py reads the screen and the assert's message.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      30-11-2026
- *    Modified:     01-12-2026 (#385: a map from before unloadTileMaps)
+ *    Modified:     02-12-2026 (#352: a sheet's frames off 20H bytes)
  *    Author:       Sebastian Toyos
  */
+
+#include <string.h>
 
 #include <game2d.h>
 
@@ -36,6 +38,11 @@
 #define LIMIT_ACTION		15
 #define LIMIT_MAP_VRAM		16
 #define LIMIT_MAP_STALE		17
+#define LIMIT_SHEET_ALIGN	18
+
+#if LIMIT == LIMIT_SHEET_ALIGN
+#include "sheet4.h"
+#endif
 
 // The maps that go over the sprites, and the ones whose tiles take a whole bank: VRAM-B1 has the names and the 16 KB
 // that aren't the maps', so one goes in each of the other three.
@@ -107,6 +114,19 @@ static const SoundAsset _block_sound = {
 };
 #endif
 
+#if LIMIT == LIMIT_SHEET_ALIGN
+// satasset's sheet of 12x10 frames at 4 bits, 16x10 padded: 80 bytes of dots, padded to 20H (96 bytes). Past the
+// limit it is the sheet as satasset wrote it before #352, each frame padded to 8 bytes only (80), so frame 1 starts
+// on 50H: the draw list's assert must stop it.
+#define SHEET_DOTS_SIZE		(SHEET4_FRAME_WIDTH * SHEET4_FRAME_HEIGHT * 4 / 8)
+#define SHEET_OLD_ALIGN		8
+#define SHEET_OLD_SIZE		((SHEET_DOTS_SIZE + SHEET_OLD_ALIGN - 1) / SHEET_OLD_ALIGN * SHEET_OLD_ALIGN)
+
+static uint8_t _old_sheet[SHEET4_FRAMES * SHEET_OLD_SIZE] __aligned(4);
+static SpriteAsset _align_sheet = SPRITE_ASSET(sheet4, SHEET4);
+static Sprite _align_sprite;
+#endif
+
 #if LIMIT == LIMIT_SOUNDS
 static Sound _sounds[GAME_SOUND_SLOTS + 1];
 // isSoundPlaying's answers were the ones they must be.
@@ -129,6 +149,15 @@ _load(void)
 	for (int i = 0; i < LIMIT_PAST; i++) {
 		(void)loadSprite(&_sheet);
 	}
+#elif LIMIT == LIMIT_SHEET_ALIGN
+	if (LIMIT_PAST) {
+		for (uint32_t i = 0; i < SHEET4_FRAMES; i++) {
+			memcpy(&_old_sheet[i * SHEET_OLD_SIZE], &sheet4[i * SHEET4_FRAME_SIZE], SHEET_OLD_SIZE);
+		}
+		_align_sheet.data = _old_sheet;
+		_align_sheet.frameSize = SHEET_OLD_SIZE;
+	}
+	_align_sprite = loadSprite(&_align_sheet);
 #elif LIMIT == LIMIT_SPRITE_VRAM
 	// 442,336 bytes less the font's 3,040: six blocks, and not a seventh.
 	for (int i = 0; i < 6 + LIMIT_PAST; i++) {
@@ -228,6 +257,12 @@ _draw(void)
 		// The frame's dots would be on the green that limits.py reads.
 		drawRectangle(0, 0, sprite.width, sprite.height, COLOR_GREEN);
 	}
+#elif LIMIT == LIMIT_SHEET_ALIGN
+	for (int i = 0; i < _align_sprite.frames; i++) {
+		drawSpriteFrame(_align_sprite, i, i * _align_sprite.width, 0, FLIP_NONE);
+	}
+	// The frames' dots would be on the green that limits.py reads.
+	drawRectangle(0, 0, _align_sprite.frames * _align_sprite.width, _align_sprite.height, COLOR_GREEN);
 #elif LIMIT == LIMIT_MAP_TWICE
 	for (int i = 0; i < 1 + LIMIT_PAST; i++) {
 		drawTileMap(_map, 0, 0);

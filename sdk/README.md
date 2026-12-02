@@ -189,7 +189,8 @@ come on top of this (the SDK milestone's issues).
    off the screen and past -1024..1023 (#373, with the commands each part adds), and a tile map loaded in the
    middle of a frame, in a scene's enter and after `unloadTileMaps` (#374), with its control discs: each control
    must fail with the text `features.py` names for it, so one that asserts or doesn't start fails the script. `limits.py` runs two discs for each limit, one past it, which must stop on the assert that names it, and
-   one at it, which must run. `cost.py` prints the cycles of `game2d.h`, with a loop of known cycles as its
+   one at it, which must run; `sheet_align`'s past disc is a sheet padded to 8 bytes, as satasset padded one before
+   #352, whose frame 1 the draw list refuses. `cost.py` prints the cycles of `game2d.h`, with a loop of known cycles as its
    control. In the controls below, one value changes and the check must fail on what it moves. The music, the
    Pong and the sounds are checked on the native only:
 
@@ -943,7 +944,7 @@ and the palette words to copy into colour RAM, index 0 the transparent code (the
 as VDP2 cells). `FORMAT tile4` and `FORMAT tile8` cut the PNG into a tile set of 8x8 tiles (or 16x16 with
 `CELL 16`), each kept once and, unless `NO_FLIP`, once for its flips too, and give the map as two-word
 pattern names; `FORMAT sprite4`, `sprite8` and `sprite16` cut a sheet into `FRAME <w>x<h>` VDP1 characters,
-each padded to the 8-dot width step, with its bank or lookup table (the tiles sample shows both; the
+each padded to the 8-dot width step and to 20H bytes, where a VDP1 character starts, with its bank or lookup table (the tiles sample shows both; the
 formats are in `docs/decisions.md`). `FORMAT pcm` takes a mono 8- or 16-bit WAV of 44.1 kHz or less and
 gives its samples as the SCSP reads them, with the OCT and FNS that play them at their rate; the program
 copies them into sound RAM (the pcm sample). `FORMAT font` takes a sheet of 8x8 or 8x16 glyphs (`GLYPH
