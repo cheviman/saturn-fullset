@@ -3,7 +3,7 @@
 	Description:  What spec/ is: the clean room's output for SGL and SBL (#22), and how it is made and read
 	Version:      0.1.0
 	Created:      28-11-2026
-	Modified:     30-11-2026
+	Modified:     01-12-2026
 	Author:       Sebastian Toyos
 -->
 # spec/: SGL and SBL, as behavior
@@ -194,12 +194,16 @@ and never from what a candidate does. A difference anywhere else, or against its
   The verdict says the cells were replaced: its EQUAL covers where they go, not the drawings libsgl ships.
   For a difference inside those two regions it gives only the count and the offsets, never a byte:
   the reference's bytes there are SGL's own.
-- **Three words of VDP1's command table 3, past END**, which the VDP1 doesn't read: 0x64, 0x68 and 0x7C
-  of VDP1 VRAM differ between two programs linked with SGL itself (`system.md`, "VDP1 VRAM"). The
-  longwords at 0x62 and 0x66 have to be the addresses of `SortList` and `Zbuffer` in each program's own
-  link, so the request names the candidate's ELF. 0x7C-0x7D is part of an address inside SGL's own code
-  and isn't compared. While those words differ, VDP1 VRAM's hash differs too. VDP1 VRAM is then compared
-  from dumps, and one dump answers for the frames around it only while neither side's hash changes.
+- **VDP1's command table 3, past END**, which the VDP1 doesn't read: after the END word SGL leaves
+  seven longwords, 0x62 to 0x7D of VDP1 VRAM, and three of their words differ between two programs
+  linked with SGL itself (`system.md`, "VDP1 VRAM"). The longwords at 0x62 and 0x66 have to be the
+  addresses of `SortList` and `Zbuffer` in each program's own link, so the request names the
+  candidate's ELF. The other five, 0x6A-0x7D (20 bytes), are addresses of SGL's own link, which a
+  program without SGL's code can't work out and the spec doesn't give: they aren't compared (Sebas,
+  01-12-2026, #412). What that lets through is a candidate that leaves anything in those 20 bytes,
+  which only a program that reads that VRAM back could tell. While the seven longwords differ, VDP1
+  VRAM's hash differs too. VDP1 VRAM is then compared from dumps, and one dump answers for the frames
+  around it only while neither side's hash changes.
   `//?` A program that changes VDP1 VRAM in every frame can't be judged this way yet.
 - **TVSTAT's bytes in the register dump (#363)**, 0x004-0x005: the register is read-only status
   (ST-058-R2), but the native's dump keeps what was last written there. They aren't compared until
@@ -218,7 +222,9 @@ the texture the sample loads flipped gives DIFFER at frame 696, one byte of VDP1
 texture reaches it. The rules' (30-11-2026): two programs linked with SGL, with `SortList` and
 `Zbuffer` in other places, are EQUAL; one byte flipped in a dump (VDP1 VRAM, VDP2 VRAM, its
 registers, color RAM and sound RAM), at each rule's edges and inside a compared address, is a
-DIFFER, and at the four bytes not compared it isn't; and a difference in the cells, also across
+DIFFER, and at the bytes not compared (table 3's 20 and TVSTAT's 2) it isn't; table 3's 20 bytes
+changed at once are still an EQUAL, and with the byte before or the byte after them a DIFFER (run
+again on 01-12-2026 with #412's rule); and a difference in the cells, also across
 their edges, shows none of their bytes. A memory dump after N+1 frames hashes as the trace's frame N and not as N-1, so the bytes
 given are the differing frame's. The script runs the reference, so it stays on the spec side's
 machine.
