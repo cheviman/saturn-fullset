@@ -3,7 +3,7 @@
  *    Description:  The on-screen performance meter (#29): perf_meter.h says what it counts and what it needs.
  *    Version:      0.1.0
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     02-12-2026
  *    Author:       Sebastian Toyos
  *
  *    It measures with what Janus has: the FRT counters (cpu/perf.h, #114), the job system's (cpu/job.h, #49), the
@@ -40,6 +40,7 @@
 // What only some programs use: a weak reference links none of it, and is NULL in a program without it.
 extern __typeof__(cpu_jobs_started) cpu_jobs_started __weak;
 extern __typeof__(cpu_jobs_perf_set) cpu_jobs_perf_set __weak;
+extern __typeof__(cpu_jobs_perf_enabled) cpu_jobs_perf_enabled __weak;
 extern __typeof__(cpu_jobs_perf_get) cpu_jobs_perf_get __weak;
 extern __typeof__(cpu_jobs_count_get) cpu_jobs_count_get __weak;
 extern __typeof__(dram_cart_size_get) dram_cart_size_get __weak;
@@ -59,8 +60,6 @@ extern __typeof__(sprite_vram_free_get) sprite_vram_free_get __weak;
 #define PERF_METER_COLOURS_RESTORE	1
 #endif
 
-// TIER's OVIE (SH7604 hardware manual 11.2.4, p. 300): the interrupt cpu_perf_init turns on to count FRC's wraps.
-#define TIER_OVIE		0x02
 // TCR's CKS1-0 (11.2.6, p. 302). 3 counts an external clock, which has no time.
 #define TCR_CKS_MASK		0x03
 #define TCR_CKS_EXTERNAL	0x03
@@ -164,7 +163,6 @@ static struct {
 	uint32_t begins;
 	uint32_t ends;
 	uint32_t ticks;
-	bool jobs_on;
 	uint32_t jobs;
 	uint32_t jobs_ticks;
 } _slave_read;
@@ -224,8 +222,8 @@ _part_set(part_t part, uint32_t *at)
 	return from;
 }
 
-// Calls what starts the master's count again from 0 wraps (cpu_perf_init, or cpu_jobs_perf_set, which calls it),
-// and moves the counts kept by as much. What the call takes isn't counted.
+// Calls what may start the master's count again from 0 wraps (cpu_perf_init, or cpu_jobs_perf_set, which calls it
+// when the master's wraps aren't counted), and moves the counts kept by as much. What the call takes isn't counted.
 static void
 _count_restart(void (*restart)(void))
 {
@@ -541,7 +539,7 @@ perf_meter_init(const perf_meter_config_t *config)
 		_screen_init();
 	}
 
-	if ((cpu_ioregs->tier & TIER_OVIE) == 0) {
+	if (!cpu_perf_counting()) {
 		cpu_perf_init();
 	}
 
@@ -593,15 +591,13 @@ perf_meter_wait_end(void)
 void
 perf_meter_slave_begin(void)
 {
-	volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
-
 	// What runs on either CPU may have the two calls.
 	if (cpu_dual_executor_get() != CPU_SLAVE) {
 		return;
 	}
 
 	// As the job system's slave does: cpu_dual's start of the slave turns it off.
-	if ((cpu_ioregs->tier & TIER_OVIE) == 0) {
+	if (!cpu_perf_counting()) {
 		cpu_perf_init();
 	}
 
@@ -643,8 +639,6 @@ _jobs_time_get(perf_meter_time_t *time)
 		_slave_read.jobs_ticks = 0;
 	}
 
-	const bool ran = (jobs != _slave_read.jobs);
-
 	time->ticks = ticks - _slave_read.jobs_ticks;
 	time->clock_div = _clock_div_get(perf);
 	time->mark = PERF_METER_EXACT;
@@ -652,12 +646,10 @@ _jobs_time_get(perf_meter_time_t *time)
 	_slave_read.jobs = jobs;
 	_slave_read.jobs_ticks = ticks;
 
-	// Jobs with no time: cpu_jobs_init turned the counters off.
-	//? The job system doesn't say whether they are on, and turning them on puts the count of wraps back to 0, so
-	//? this frame's time is lost (#390).
-	if (!_slave_read.jobs_on || (ran && (time->ticks == 0))) {
+	// Off: cpu_jobs_init turns them off, and the jobs since the last update had no time. This frame's can't be
+	// known, the next one's is (#390).
+	if (!cpu_jobs_perf_enabled()) {
 		_count_restart(_jobs_perf_on);
-		_slave_read.jobs_on = true;
 
 		return false;
 	}
@@ -994,7 +986,7 @@ perf_meter_update(void)
 	// The counts mean nothing if the divisor changed in the frame, if the FRT counts an external clock, if the
 	// wraps weren't counted (a cpu_frt_init of the program's) or if Janus's handlers aren't called from here.
 	const uint8_t clock_div = cpu_ioregs->tcr & TCR_CKS_MASK;
-	const bool counting = ((cpu_ioregs->tier & TIER_OVIE) != 0);
+	const bool counting = cpu_perf_counting();
 	const bool known = counting && (clock_div == _meter.clock_div) && (clock_div != TCR_CKS_EXTERNAL) &&
 	    (scu_ic_ihr_get(SCU_IC_INTERRUPT_VBLANK_IN) == _vblank_in) &&
 	    (scu_ic_ihr_get(SCU_IC_INTERRUPT_VBLANK_OUT) == _vblank_out);

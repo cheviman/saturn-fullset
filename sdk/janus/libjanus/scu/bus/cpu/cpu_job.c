@@ -4,7 +4,7 @@
  *                  DSP's one job, and the hand-off between them.
  *    Version:      0.2.0
  *    Created:      29-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     02-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -33,10 +33,6 @@ extern void __crash_slave_check(void);
 
 // FTCSR's ICF (SH7604 hardware manual 11.2.5, p.301): the input capture flag cpu_dual's notifications set.
 #define FTCSR_ICF		0x80
-// TIER's OVIE (11.2.4, p.300): cpu_perf_init turns this CPU's FRT overflow interrupt on to count its wraps, and
-// cpu_frt_init, which cpu_dual's start of the slave runs, turns it off.
-#define FRT_TIER_OVIE		0x02
-
 // A job's number is the count of jobs posted before it, in 31 bits, so it is never CPU_JOB_NONE. CPU_JOBS_MAX
 // divides the numbers' range, so a number's place in the table stays its remainder across the wrap.
 #define ID_MASK			0x7FFFFFFFUL
@@ -412,8 +408,9 @@ cpu_jobs_wait(void)
 void
 cpu_jobs_perf_set(bool enabled)
 {
-	if (enabled) {
-		// The master's wraps counted from here; the slave's at its next job (_slave_entry).
+	// The master's wraps counted from here, unless they are already: cpu_perf_init would put their count back to 0
+	// under an interval the program is measuring (#390). The slave's at its next job (_slave_entry).
+	if (enabled && !cpu_perf_counting()) {
 		cpu_perf_init();
 	}
 	_perf = enabled;
@@ -427,6 +424,12 @@ cpu_jobs_perf_clear(void)
 		cpu_perf_clear(&_perfs[w]);
 		_counts[w] = 0;
 	}
+}
+
+bool
+cpu_jobs_perf_enabled(void)
+{
+	return _perf;
 }
 
 const cpu_perf_t *
@@ -446,8 +449,6 @@ cpu_jobs_count_get(cpu_jobs_worker_t worker)
 static void
 _slave_entry(void)
 {
-	volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
-
 	for (;;) {
 		const uint32_t done = _shared.done;
 
@@ -464,8 +465,8 @@ _slave_entry(void)
 
 		if (perf) {
 			// The slave's counter of FRC's wraps, set again whenever cpu_dual has started the slave again
-			// (after a clock change, #238): its FRT's overflow interrupt is off then.
-			if ((cpu_ioregs->tier & FRT_TIER_OVIE) == 0) {
+			// (after a clock change, #238): cpu_frt_init turns its FRT's overflow interrupt off then.
+			if (!cpu_perf_counting()) {
 				cpu_perf_init();
 			}
 			cpu_perf_start(&_perfs[CPU_JOBS_WORKER_SLAVE]);

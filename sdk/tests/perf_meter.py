@@ -6,7 +6,7 @@ Description:  The performance meter's test (issue #29): builds sdk/tests/perf_me
               and hiding it leaves the program's planes, sprites and colours as they were.
 Version:      0.1.0
 Created:      30-11-2026
-Modified:     30-11-2026
+Modified:     02-12-2026
 Author:       Sebastian Toyos
 
 THE REFERENCE is the emulator's own cycles, never the FRT, which is what the meter reads:
@@ -574,6 +574,44 @@ def check_parts(report, names, steps, reference, frames, read):
 				f"{len(compared)} frames, meter/emulator in cycles: " + ", ".join(texts))
 
 
+def jobs_unknown(names, steps, frames):
+	"""#390: the frames of a JOB step that the comparison skips are known too, all but the first one after a
+	cpu_jobs_init (times.c's _step_run: a JOB step after one of another kind), whose jobs ran with the counters off
+	and that the meter can't know. What isn't as it must be."""
+	problems, at, previous = [], 0, "NONE"
+	for step in steps:
+		if step["slave"] == "JOB":
+			for k in range(min(names["TEST_SKIP"], step["frames"])):
+				mark = frames[at + k]["slave"]["mark"]
+				if mark != EXACT and not (k == 0 and previous != "JOB"):
+					problems.append(f"frame {at + k} ({step['name']}) is {MARK_NAMES[mark]}")
+		previous = step["slave"]
+		at += step["frames"]
+	return problems
+
+
+def check_jobs_unknown(report, names, steps, frames):
+	"""jobs_unknown on the run, and its control: the same frames with the second one after a cpu_jobs_init not known
+	either, which it must find."""
+	problems = jobs_unknown(names, steps, frames)
+	report.check(not problems, "slave: after each cpu_jobs_init only the first frame's jobs aren't known (#390)",
+		"slave after a cpu_jobs_init: " + "; ".join(problems[:3]))
+	at, previous, second = 0, "NONE", None
+	for step in steps:
+		if second is None and step["slave"] == "JOB" and previous != "JOB" and step["frames"] > 1:
+			second = at + 1
+		previous = step["slave"]
+		at += step["frames"]
+	if second is None:
+		report.fail("control: no JOB step after a cpu_jobs_init to break")
+		return
+	broken = [dict(frame, slave=dict(frame["slave"])) for frame in frames]
+	broken[second]["slave"]["mark"] = UNKNOWN
+	report.check(bool(jobs_unknown(names, steps, broken)),
+		f"control: frame {second} not known too, the second after a cpu_jobs_init, is found",
+		f"control: frame {second} not known too isn't found")
+
+
 def check_slave(report, names, steps, frames, loads, read):
 	tolerance = EDGES + 2 * READS_A_CHANGE * read
 	load, at = iter(loads), 0
@@ -603,6 +641,7 @@ def check_slave(report, names, steps, frames, loads, read):
 		else:
 			report.ok(f"slave {step['name']} ({step['slave']}), meter/emulator in cycles (+-{tolerance}): "
 				+ (", ".join(values[:4]) if values else "not known, as it must be"))
+	check_jobs_unknown(report, names, steps, frames)
 	return seen
 
 

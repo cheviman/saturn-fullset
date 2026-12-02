@@ -2,9 +2,9 @@
  *    Name:         perf_meter.h
  *    Description:  The on-screen performance meter (#29): where each frame's time goes on both SH-2, what the VDP1
  *                  takes to draw, and the memory used and free in each zone, shown and hidden with a button.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     02-12-2026
  *    Author:       Sebastian Toyos
  *
  *    A program links it with LIBRARIES meter, starts it with one call and updates it once a frame:
@@ -41,8 +41,9 @@
  *
  *    The slave's time is what ran on it between two updates, on its own FRT:
  *    - with the job system (cpu/job.h), the jobs that ended. The library turns its time counters on
- *      (cpu_jobs_perf_set) at the first update that finds it started, and again after a cpu_jobs_init. That calls
- *      cpu_perf_init, so the program must have no cpu_perf counter running across those updates;
+ *      (cpu_jobs_perf_set) at the first update that finds it started, and again after a cpu_jobs_init, which turns
+ *      them off: the jobs of the frame before that update ran untimed and aren't known ('?'). The call starts the
+ *      FRT's counting only where it isn't on, so a program's cpu_perf counter across it keeps its time (#390);
  *    - without it, or beside it, what the program puts between perf_meter_slave_begin and _end, in what the slave
  *      runs. In a frame with those calls they are the figure, and the jobs aren't added. What is still running at
  *      the update goes in the frame it ends in, and this one's is at least the one shown ('>').
