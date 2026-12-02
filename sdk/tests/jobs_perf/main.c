@@ -31,8 +31,9 @@
 static cpu_perf_t _a;
 static cpu_perf_t _b;
 
-// The display on, as frt_perf's: with it off VDP2 reads as in VBLANK all the time, and
-// vdp2_tvmd_vblank_in_next_wait waits for no field.
+// The display on, as frt_perf's: with it off vdp2_tvmd_vblank_in_next_wait waited for no field on the native (six
+// fields measured 82 ticks).
+//? Whether TVSTAT's VBLANK reads 1 all the time with DISP off on the console isn't checked.
 void
 user_init(void)
 {
