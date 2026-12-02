@@ -2082,8 +2082,11 @@ two with the log's FIFO full. Text that doesn't fit on the screen is on the SCI,
 - **A NULL pointer doesn't fault**: address 0 is the BIOS's ROM. When GCC sees the dereference, which it looks for in
   a Release build (-O2) and not in a Debug one (-Og), it calls `abort()`, and the first line is the dereference's.
   The others read the ROM, or their write is dropped, and go on.
-- **Names are the linker's.** A function that GCC inlined shows as the one it is in, with its own file and line, and a
-  C++ name is as the linker has it (`sh2eb-elf-c++filt` reads it).
+- **Names are the linker's.** A C++ name is as the linker has it (`sh2eb-elf-c++filt` reads it).
+- **A function GCC inlined is a frame of its own** (#398), at the same address, before the one it was inlined into:
+  each with its own name and line, the innermost first, and the function it is in at the line of the call. satsym
+  reads them from DWARF's `.debug_info` (`DW_TAG_inlined_subroutine`) into the table; `addr2line -f -i` says the
+  same.
 - **A failure on the slave stops the master too**, with an NMI that the slave asks the SMPC for (NMIREQ, which either
   SH-2 may issue, ST-169-R1, table 2.5, p. 20). It reaches a master that waits for a job, that is in a loop of its own
   or that has its interrupts masked. Nothing times a job, so one that takes long is never taken for a failed one.
@@ -2102,7 +2105,9 @@ and nothing at run time but setting the vectors at the start.
 `crash.py` builds and runs `tests/crash`. It works out what must be shown from the discs' sources, compares the text
 it reads out of VDP2 and the picture, dot by dot, and checks the addresses with `addr2line` and `nm`, and the
 registers with the emulator's. Its controls are in its header. `--sdk` with the sdk of a tree from before #25 must
-fail. It takes some ten minutes.
+fail. It takes some ten minutes. `crash_inline` fails inside a static function inlined twice, in a function inlined
+into `main`: its screen lists the three (#398), each checked against `addr2line -i` at its level; with a tree from
+before #398 the screen has one.
 
 ```
 python3 sdk/tests/crash.py build/sdk
@@ -2124,6 +2129,7 @@ them in `<folder>/release`:
 | `crash_broken` | `crash_address`'s text over a screen faded to black, in windows and with #348's cycle patterns |
 | `crash_place_*` | the first line's address is `_place_access`'s in that disc's map. `crash_place_two` says `near` |
 | `crash_job_slow_all` | the control: `the program runs`, and five seconds later `the job ended` |
+| `crash_inline` | `CPU address error`, and `inline_read`, `inline_sum` and `main` at the same address, each with the line of `inline.c` that its `frame` comment marks |
 
 ### clangd
 

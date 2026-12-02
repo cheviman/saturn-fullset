@@ -6,9 +6,9 @@ Description:  The crash screen's test (#25, #368): builds sdk/tests/crash and ru
               function and source line of the failure and of each caller, and send the same text through the SCI. A
               failure of the slave must be shown whatever the master is doing, and a job that only takes long isn't
               one.
-Version:      0.1.0
+Version:      0.2.0
 Created:      30-11-2026
-Modified:     30-11-2026
+Modified:     02-12-2026 (#398: the inlined functions' frames, crash_inline)
 Author:       Sebastian Toyos
 
 Why it is built this way: what must be shown is worked out from the sources, never from a run.
@@ -16,6 +16,9 @@ Why it is built this way: what must be shown is worked out from the sources, nev
   "CASE: frame N" is frame N, and the function around it is the frame's. The job system's own frame is found in
   Janus's source by its code.
 - The addresses are the build's, so each one is given to binutils' addr2line, which must say the same file and line.
+  A function GCC inlined is a frame of its own, at the same address as the frame after it (#398): addr2line -i says
+  where each of an address's inlined calls is, innermost first, and a frame's is the one its place in that run of
+  frames gives.
   The places an address error can come from (places.sx) are labels, and the addresses are compared with nm's.
 - The registers are compared with what nounwind.sx puts in them, and with what the emulator printed when it took
   the error.
@@ -178,6 +181,9 @@ def expected_of(name):
 	if name == "crash_cxx":
 		return Expected(ADDRESS, "master", marks("main.c", ["ADDRESS"])[:3] + [mark_line("cxx_frame.cpp", "CXX"),
 			mark_line("main.c", "CXX")])
+	# #398: inline_read inlined into inline_sum, inlined into main: three frames at one address.
+	if name == "crash_inline":
+		return Expected(ADDRESS, "master", marks("inline.c", ["INLINE"]))
 	if name == "crash_copy":
 		return Expected(ADDRESS, "master", [("no_unwind_copy", None, 0), ("pr?",) + mark_line("main.c", "COPY", 1)], "?")
 	m = re.fullmatch(r"crash_job_(assert|address)_(?:all|job|poll)", name)
@@ -217,7 +223,7 @@ def mark_line(source, case, frame=None):
 # The discs whose crash must be the one expected_of gives.
 PLAIN = ["crash_address", "crash_undefined", "crash_null", "crash_assert", "crash_unknown", "crash_wild", "crash_copy",
 	"crash_broken", "crash_interrupt", "crash_slave_masked", "crash_slave_clock",
-	"crash_slave_own_nmi", "crash_slave_abort", "crash_cfi", "crash_cxx"]
+	"crash_slave_own_nmi", "crash_slave_abort", "crash_cfi", "crash_cxx", "crash_inline"]
 JOBS = ["crash_job_%s_%s" % (case, wait) for case in ("assert", "address") for wait in ("all", "job", "poll")]
 SLOW = ["crash_job_slow_%s" % wait for wait in ("all", "job", "poll")]
 PLACES = ["row", "loaded", "branch", "slot", "call", "call_slot", "ret", "ret_slot", "ret_tail", "not_taken", "two"]
@@ -225,7 +231,8 @@ OTHERS = ["crash_registers", "crash_nosymbols", "crash_overwrite", "crash_nested
 	"crash_slave_master", "crash_slave_clock_master", "crash_slave_late", "crash_slave_stack", "crash_slave_own_nmi_out", "crash_slave_nmi",
 	"crash_oversize", "crash_heap"]
 # What a tree from before #25 has no symbols for.
-NEW_ONLY = ["crash_broken", "crash_overwrite", "crash_slave_late", "crash_oversize", "crash_heap", "crash_cfi", "crash_cxx"]
+NEW_ONLY = ["crash_broken", "crash_overwrite", "crash_slave_late", "crash_oversize", "crash_heap", "crash_cfi", "crash_cxx",
+	"crash_inline"]
 # #410: the symbols' size crash_heap's disc is run with, past high work RAM's 1 MB and a multiple of jsym.h's
 # JSYM_EMBED_ALIGN: the heap would start past its end, and the crash's sum would read past work RAM.
 HEAP_PAST_SIZE = 0x00200000
@@ -322,9 +329,15 @@ class Report:
 		self.frames = rest[1 + REGISTER_ROWS:]
 
 
-def addr2line(tools, elf, address):
-	r = subprocess.run([str(tools) + "addr2line", "-e", str(elf), "%x" % address], capture_output=True, text=True)
-	path, _, line = r.stdout.strip().split(" (")[0].rpartition(":")
+def addr2line(tools, elf, address, level=0):
+	"""The file and line of an address, or with a level, of its level-th inlined call out (addr2line -i's lines, the
+	innermost first; #398)."""
+	r = subprocess.run([str(tools) + "addr2line", "-i", "-e", str(elf), "%x" % address], capture_output=True,
+		text=True)
+	lines = r.stdout.strip().splitlines()
+	if level >= len(lines):
+		return None, 0
+	path, _, line = lines[level].split(" (")[0].rpartition(":")
 	return path.replace("\\", "/").rpartition("/")[2], int(line) if line.isdigit() else 0
 
 
@@ -342,6 +355,7 @@ def frames_problem(report, expected, tools, elf):
 		got = got[:-1]
 	if len(got) != len(expected.frames):
 		return "%d frames, not %d: %s" % (len(got), len(expected.frames), got)
+	previous, level = None, 0
 	for line, want in zip(got, expected.frames):
 		prefix = ""
 		if len(want) == 4:
@@ -351,8 +365,11 @@ def frames_problem(report, expected, tools, elf):
 		m = FRAME_RE.match(line)
 		if not m or (m.group(1), m.group(3), m.group(4)) != (prefix, function, where):
 			return "%r isn't %r" % (line, "%sXXXXXXXX %s%s" % (prefix, function, " " + where if where else ""))
-		if file and addr2line(tools, elf, int(m.group(2), 16)) != (file, number):
-			return "addr2line says %s for %r" % (addr2line(tools, elf, int(m.group(2), 16)), line)
+		# A frame at the address of the one before is the call that one was inlined in (#398).
+		level = level + 1 if m.group(2) == previous else 0
+		previous = m.group(2)
+		if file and addr2line(tools, elf, int(m.group(2), 16), level) != (file, number):
+			return "addr2line -i says %s for %r" % (addr2line(tools, elf, int(m.group(2), 16), level), line)
 	return None
 
 

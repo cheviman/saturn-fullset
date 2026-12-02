@@ -3067,8 +3067,33 @@ The frame of the project. The work itself lives in the repository's GitHub issue
       before them (`__exception_user_break_slave`). satsym now takes global symbols with no type that aren't inside
       a function with a size, and its test takes the same from readelf.
     - **LTO put `main` inside `__sys_init`** in some programs, so a list ended with `__sys_init main.c:80`. The start
-      calls it through a pointer GCC can't see through. satsym doesn't read the names of inlined functions (#398) or
-      `.eh_frame` (#397).
+      calls it through a pointer GCC can't see through. satsym didn't read `.eh_frame` (#397).
+    - **A function GCC inlined is a frame of its own** (02-12-2026, #398), as `addr2line -f -i` lists it: at the same
+      address, before the function it was inlined into, with its own name and line, and that function at the line of
+      the call. satsym reads `.debug_info`'s `DW_TAG_inlined_subroutine`s (`tools/sym/dwarf_info.c`: DWARF 2 to 5,
+      `DW_AT_ranges` from `.debug_rnglists` or `.debug_ranges`, the name through `DW_AT_abstract_origin` and
+      `DW_AT_specification`, the linkage name first, as binutils does, `DW_FORM_ref_addr` across units, as LTO
+      writes them). Which call an address is in is binutils' rule too: the smallest range that holds it, the later
+      one on a tie. The table (version 2) has a block of inline rows, one run a function: the calls, each its parent's
+      number (parents first), its name, its call's file and line and its ranges as offsets from the function's start,
+      in ULEB128s. Measured: `satsym_test.py`'s program, at -O2 and -Og, 239 and 240 of 743 and 740 addresses with
+      inlined functions, every frame as `addr2line -f -i` gives it; 9212ad39's satsym fails at exactly those.
+      hello (an LTO link): `satsym_test.py` passes on Linux's, every frame as binutils' Linux `addr2line` gives it
+      at all 23,084 addresses, 10,695 with inlined functions; on Windows' (its disc the same bytes), the Linux
+      `addr2line` and `llvm-symbolizer` 18 give satsym's frames at all of them. Not a reference there: the Windows
+      build of the same `addr2line` (2.44), which gives others at 66 of them, and others again when the same
+      addresses are asked in another order. The
+      crash screen: `crash_inline` fails in `inline_read`, inlined twice into `inline_sum`, itself inlined into
+      `main`, and `crash.py` reads the three frames at the same address; with `_frame_put`'s loop off it reads
+      one, "1 frames, not 3". The table, on the same Debug hello: 43,540 bytes with 9212ad39's satsym, 51,992
+      with the inline rows (454 calls), which `satsym embed --limit` (#410) takes; the 34,512 below was an
+      earlier, smaller hello.
+    - **Two functions on the same bytes** (GCC's `-fipa-icf`, as LTO links): satsym names them as functions.c's
+      rule keeps one (the first name in strcmp order), the DWARF says which one the code is. `satsym_test.py`
+      takes either for the outermost frame. A name `addr2line` takes from the ELF symbol is compared as satsym
+      writes it (`__deinit.lto_priv.1` is `_deinit`); where an address has no line at all, `addr2line` names the
+      nearest ELF symbol, an assembler label among them (`L_even` in newlib's memcpy), and the name isn't
+      compared there.
     - gas gives a source line to an instruction and not to a `.word`, so an undefined code written as one has the line
       before it, for `addr2line` too.
   - **The symbols are in the program's binary.** `satsym embed` adds the table at `___end`, which is where the binary

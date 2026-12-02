@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """
 Name:         satsym_test.py
-Description:  Test satsym against the toolchain's own readers: addr2line for the source lines, readelf
-              for the functions and the unwind rules, at every address of every function.
-Version:      0.3.0
+Description:  Test satsym against the toolchain's own readers: addr2line for the source lines and, with -f -i,
+              for the functions inlined at each address and the lines of their calls (#398), readelf for the
+              functions and the unwind rules, at every address of every function.
+Version:      0.4.0
 Created:      18-11-2026
-Modified:     01-12-2026
+Modified:     02-12-2026 (#398: the inlined functions)
 Author:       Sebastian Toyos
 
 Usage: satsym_test.py <satsym> <toolchain prefix, e.g. .../bin/sh2eb-elf-> [<elf>...]
@@ -19,6 +20,11 @@ Why addr2line and readelf: they are binutils' readers of the same DWARF, written
 against satsym's own output would fossilize its bugs. addr2line's rule for an address (the last row at
 an address wins, a row holds up to the next one) was checked against the line table on hello and tga
 before satsym was written: 10,117 and 10,301 addresses, no difference.
+
+The inlined functions (#398): at every address, the frames addr2line -f -i lists (each inlined call's function with
+its own line, then the function it is in with the line of the call) are the ones satsym's table gives: lookup's last
+column, the calls innermost first, and the address's line and function. The out-of-line function's name is the
+symbol's, as the crash screen prints it (cut at its first '.', so foo.constprop.0 is foo); addr2line's is DWARF's.
 """
 
 import os
@@ -35,10 +41,21 @@ PROGRAM = r"""
 
 volatile uint32_t sink;
 
-// Inlined: its lines show up inside its callers, under their symbol.
+// Inlined: its lines show up inside its callers, under their symbol, and its name is a frame of its own (#398).
 static inline uint32_t inl(uint32_t x)
 {
 	return x * 3u + 1u;
+}
+
+// Inlined into an inlined function, twice: two levels of calls at one address (#398).
+static inline __attribute__((always_inline)) uint32_t inl_inner(uint32_t x)
+{
+	return (x << 2) ^ sink;
+}
+
+static inline __attribute__((always_inline)) uint32_t inl_outer(uint32_t x)
+{
+	return inl_inner(x) + inl_inner(x + 7u);
 }
 
 // A leaf: no frame, PR never saved.
@@ -69,6 +86,11 @@ __attribute__((noinline)) uint32_t recurse(uint32_t n)
 	return n == 0 ? leaf(1) : inl(recurse(n - 1));
 }
 
+__attribute__((noinline)) uint32_t nested(uint32_t n)
+{
+	return inl_outer(n) - inl_outer(n * 5u);
+}
+
 // libgcc's division: assembly, with no unwind rows.
 uint32_t divide(uint32_t a, uint32_t b)
 {
@@ -86,7 +108,7 @@ uint32_t cfi_asm(uint32_t n);
 
 void start(void)
 {
-	sink = recurse(5) + with_vla(sink) + divide(sink, 7) + (uint32_t)divide64(sink, 7) + cfi_asm(sink);
+	sink = recurse(5) + with_vla(sink) + divide(sink, 7) + (uint32_t)divide64(sink, 7) + cfi_asm(sink) + nested(sink);
 	for(;;) {
 	}
 }
@@ -200,6 +222,87 @@ def lines(prefix, elf, addrs):
 	return out
 
 
+def location(path, line, root):
+	"""A file and line as satsym stores them: the path under root, or its bare name; "?" and 0 for none."""
+	if path.startswith("??") or not line.isdigit() or line == "0":
+		return ("?", 0)
+	if root:
+		p = path.replace("\\", "/")
+		rr = root.replace("\\", "/").rstrip("/") + "/"
+		return (p[len(rr):] if p.lower().startswith(rr.lower()) else base(p), int(line))
+	return (base(path), int(line))
+
+
+def inline_frames(prefix, elf, addrs, root):
+	"""addr2line -f -i's frames at each address: [(function, (file, line))], innermost first (#398)."""
+	r = run([prefix + "addr2line", "-f", "-i", "-a", "-e", elf], input="\n".join(f"{a:x}" for a in addrs) + "\n")
+	out = {}
+	frames = None
+	lines = r.stdout.splitlines()
+	i = 0
+	while i < len(lines):
+		if re.match(r"^0x[0-9a-f]+$", lines[i]):
+			frames = out.setdefault(int(lines[i], 16), [])
+			i += 1
+			continue
+		path, _, num = lines[i + 1].split(" (discriminator")[0].rpartition(":")
+		frames.append((lines[i], location(path, num, root)))
+		i += 2
+	return out
+
+
+def satsym_frames(row):
+	"""The frames lookup's columns give an address, as the crash screen lists them: each inlined call's function at
+	the line before it (the address's own for the innermost), then the symbol's, cut at its first '.', at the line of
+	the outermost call."""
+	frames = []
+	where = (row[3], int(row[4]))
+	for call in filter(None, row[6].split(";")) if len(row) > 6 else []:
+		name, file, line = call.rsplit(",", 2)
+		frames.append((name, where))
+		where = (file, int(line))
+	name = row[1]
+	cut = name.find(".", 1)
+	frames.append((name[:cut] if cut > 0 else name, where))
+	return frames
+
+
+def aliases(prefix, elf):
+	"""Every FUNC symbol's name by its address, as satsym_frames writes a name (one leading '_' off, cut at its
+	first '.'): GCC's identical code folding (-fipa-icf, LTO) leaves two functions on the same bytes, and which one
+	the DWARF says the code is (addr2line's outermost frame) needn't be the one functions.c's rule keeps."""
+	out = {}
+	for line in run([prefix + "readelf", "-sW", elf]).stdout.splitlines():
+		m = re.match(r"^\s*\d+:\s+([0-9a-f]{8})\s+\S+\s+FUNC\s+\w+\s+\w+\s+\d+ (.*)$", line)
+		if m:
+			out.setdefault(int(m.group(1), 16), set()).add(symbol_name(m.group(2)))
+	return out
+
+
+def symbol_name(name):
+	"""An ELF symbol's name as satsym writes it: one leading '_' off, cut at its first '.' after that
+	("__deinit.lto_priv.1" is "_deinit")."""
+	name = name[1:] if name.startswith("_") else name
+	cut = name.find(".", 1)
+	return name[:cut] if cut > 0 else name
+
+
+def frames_differ(want, got, outer=()):
+	"""Why satsym's frames aren't addr2line's, or None. A function addr2line names "??" matches any name, and one
+	with no DWARF name, which addr2line names by its ELF symbol, matches satsym's name as symbol_name() writes it
+	(addr2line on Linux names hello's "__deinit.lto_priv.1" so). Where there's no line either, addr2line's name is
+	the nearest ELF symbol of any kind, a local assembler label among them (newlib's memcpy at hello's 0x0600445e is "L_even", a NOTYPE LOCAL), not the
+	function: the name isn't compared there, the function table's test checks it. The outermost frame also takes
+	any name in outer: the other functions on the same bytes (aliases())."""
+	if len(want) != len(got):
+		return f"{len(got)} frames, not {len(want)}"
+	for i, ((wn, wl), (gn, gl)) in enumerate(zip(want, got)):
+		names = (gn,) + (tuple(outer) if i == len(got) - 1 else ())
+		if wl != gl or (wl != ("?", 0) and wn not in names and symbol_name(wn) not in names and not wn.startswith("??")):
+			return f"{gn} {gl[0]}:{gl[1]}, not {wn} {wl[0]}:{wl[1]}"
+	return None
+
+
 def unwind(prefix, elf):
 	"""Every FDE's rows from readelf --debug-dump=frames-interp: (start, end, [(loc, rule)]), where rule
 	is the text satsym lookup prints."""
@@ -287,21 +390,56 @@ def check_elf(satsym, prefix, elf, work, root=None):
 			else:
 				file = base(path) if path != "?" else "?"
 			want = [f"0x{a:08x}", fname, f"+0x{a - start:x}", file, str(line), rule_at(fdes, start, start + size, a)]
-			if g != want:
-				errors.append(f"0x{a:08x}: toolchain {want[1:]} / satsym {g[1:] if g else None}")
+			if g is None or g[:6] != want:
+				errors.append(f"0x{a:08x}: toolchain {want[1:]} / satsym {g[1:6] if g else None}")
 	if errors:
 		fail(f"{name}{' --root' if root else ''}: {len(errors)} of {len(addrs)} addresses differ; the first ones:\n    " + "\n    ".join(errors[:10]))
 	else:
 		print(f"ok   {name}{' --root ' + root if root else ''}: {len(funcs)} functions, {len(addrs)} addresses")
+	# The inlined functions at every address (#398), against addr2line -f -i.
+	ref_frames = inline_frames(prefix, elf, addrs, root)
+	folded = aliases(prefix, elf)
+	outer = lambda row: folded.get(int(row[0], 16) - int(row[2][1:], 16), set())
+	line_errors = errors
+	errors = []
+	inlined = 0
+	for a in addrs:
+		if a not in got:
+			continue
+		want = ref_frames.get(a, [])
+		inlined += len(want) > 1
+		why = frames_differ(want, satsym_frames(got[a]), outer(got[a]))
+		if why:
+			errors.append(f"0x{a:08x}: {why}")
+	if errors:
+		fail(f"{name}{' --root' if root else ''}: the inlined functions differ at {len(errors)} of {len(addrs)} addresses; the first ones:\n    " + "\n    ".join(errors[:10]))
+	elif inlined == 0:
+		fail(f"{name}: no address has an inlined function, so the frames' check reads nothing")
+	else:
+		print(f"ok   {name}{' --root ' + root if root else ''}: the frames at {len(addrs)} addresses, {inlined} with inlined functions")
+	# Nor is that comparison vacuous: a table with its inline rows block zeroed must give other frames.
+	if not root and not errors and inlined:
+		data = bytearray(open(table, "rb").read())
+		io, isz = int.from_bytes(data[48:52], "big"), int.from_bytes(data[52:56], "big")
+		data[io:io + isz] = bytes(isz)
+		bad = table + ".inline_control"
+		open(bad, "wb").write(data)
+		g3 = lookup(satsym, bad, addrs)
+		differ = sum(frames_differ(ref_frames.get(a, []), satsym_frames(g3[a]), outer(g3[a])) is not None
+			for a in addrs if a in g3)
+		if differ == 0:
+			fail(f"{name}: control: a table without inline rows gave the same frames")
+		else:
+			print(f"ok   {name}: control: without inline rows the frames differ at {differ} addresses")
 	# The comparison isn't vacuous: a table with its line rows block zeroed must give other answers.
-	if not root and not errors:
+	if not root and not line_errors:
 		data = bytearray(open(table, "rb").read())
 		lo, ls = int.from_bytes(data[32:36], "big"), int.from_bytes(data[36:40], "big")
 		data[lo:lo + ls] = bytes(ls)
 		bad = table + ".control"
 		open(bad, "wb").write(data)
 		g2 = lookup(satsym, bad, addrs)
-		if all(g2.get(a, [None] * 6)[3:5] == got[a][3:5] for a in addrs):
+		if all(g2.get(a, [None] * 7)[3:5] == got[a][3:5] for a in addrs):
 			fail(f"{name}: control: a table without line rows gave the same lines")
 	# verify: the same ELF matches; a changed byte doesn't.
 	if run([satsym, "verify", elf, table] + (["--root", root] if root else [])).returncode != 0:
