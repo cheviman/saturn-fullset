@@ -1756,8 +1756,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     draws XB + 1 dots, as the figure's own examples (even widths) do; rounding to the nearest would draw XB + 2 for
     an odd XB. The native already dropped it.
   - **Issues:** a non-textured colour and an RGB word without the MSB treated as transparent (#282), the end codes in
-    64 and 128 colours and with inversion (#283), Gouraud's value at a vertex (#285); the vertex range is #146's.
-    Each has its `//?` in `vdp1.cpp`, and the test leaves those cases out.
+    64 and 128 colours and with inversion (#283), Gouraud's value at a vertex (#285): fixed or chosen on 02-12-2026
+    (the entry below), the test has their cases since; the vertex range is #146's.
   - `//?`: pages 77, 83, 86-88 and 90 are only pictures in the repository's copy of the manual (htmlsaturn's
     `docs/ST-013-R3-061694.md`); what the test takes from them is what the readable pages repeat (CMDCTRL's Dir
     bits, Figure 8.3 p.142; the SPD and ECD rows, p.147) and the code values decisions #129 already uses.
@@ -1768,7 +1768,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     and Virtua Fighter 2 at 900 and Sonic 3D Blast at 1800 write no frame on either build, as before. Whether a
     game drew a table word 0000H that landed on a 0000H bank was not measured.
 - **The native VDP1's rules the console decides are taken from the manual's readable pages meanwhile** (02-12-2026,
-  #282, #283). Native only. No console run backs them yet (#1-#3): each has its `//?` in `vdp1.cpp` naming the
+  #282, #283, #285). Native only. No console run backs them yet (#1-#3): each has its `//?` in `vdp1.cpp` naming the
   disc its issue asks for, and the issues stay open until it runs.
   - **A non-textured part has no transparent pixel** (#282). SPD and the transparent code are the character
     pattern's (CMDPMOD bit 6, p.79, defines whether the character pattern's transparent pixel is disabled;
@@ -1795,6 +1795,24 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     after it in the character, the line's left end on the screen. The native read the character from its right
     end and met them in the reverse order. `_drawLine` finds them first, from the line's right end, since its walk
     goes from the left.
+  - **Gouraud shading gives each vertex its own entry** (#285). The R, G, and B values computed by
+    interpolation across the four points (or two points for lines) are added to the colour (p.64, Table 5.3 p.65), so
+    the dot at a vertex takes that vertex's entry. The native stepped the colour before each dot and divided by the
+    dots (a line by its greedy walk's count, which it doesn't draw), so a line from 1FH to 00H over 16 dots began
+    at 1DH and a quad's last row and column stopped a step short of C and D. Now the first dot or row takes its
+    vertex's entry and the steps are the dots (rows) less one. `//?`: how the console steps between the vertices
+    (precision, rounding) the manual doesn't say; here a double per channel truncated, and the test checks the
+    vertices and that each channel stays between its two entries without turning back.
+  - Measured on Windows, the three with #281's SMPC change at the branch's last commit: `vdp1_commands` passes 86
+    of 86; the control, this test on the core before (9212ad39), fails the eight new cases (non-textured colours
+    with SPD 0 and MSB on over colour 0000H; the end codes in 64 and 128 colours with ECD 0 and with inversion;
+    Gouraud's vertices on a line, a polygon and a distorted sprite) and passes the other 78, the ECD 1 cases among
+    them. emu ctest 38 of 38. The README's VDP1 tests (mic3d, layer2d, model, game2d, sprite types, fx, gradation,
+    text, dbgio, the viewer, the VDP1 environment modes and the frame checks, 118 commands) pass, but
+    `fade_control`, the control that must fail, which fails on both builds; their frames are judged by their own
+    rules, not compared with the base's pixel for pixel. The games A/B (`build/i117_games_ab.py`, Virtua Cop, X-Men:
+    Children of the Atom, Street Fighter Alpha and Daytona USA, frames 900 to 3600, `--jobs 1`): 16 of 16 the same
+    pixel for pixel. Linux and macOS not run; no console run.
 - **A Janus disc's product ID is `saturn_add_disc`'s `IP_PRODUCT_ID`, `JANUS` by default** (23-11-2026, #167).
   libyaul's `ip.sx` fixed `T-99901G`, Real Bout Garou Densetsu's demo, which the native's table of games
   (`cart.cpp`'s `CART_GAMES`, from Mednafen's database) gives the 1 MB RAM cart: every Janus disc ran with a
