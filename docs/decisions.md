@@ -3697,8 +3697,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     (p.17). bus.js gave it its 2000-cycle default (~75 us) because the only copy it had read the "320m" of p.12 as
     the status's time, which the games' ~0.8 INTBACK a frame ruled out; p.17 and p.36 make 320 ms the maximum of the
     whole INTBACK with its peripheral data. A peripheral batch keeps the 2000 cycles: on the console it waits for
-    V-BLANK-OUT, which the native doesn't (#281).
-  - RESD: manual says the default at power-on is disabled (p.33, p.34) and 1: Reset disable (default) (p.39);
+    V-BLANK-OUT, which the native didn't until #281.
+  - RESD: at power-on the setting is disabled by default (p.33, p.34) and "1: Reset disable (default)" (p.39);
     `smpcResetHab` started enabled (bus.js, a `//!wip` since 16-07-2026 for want of a way to measure the boot).
   - OREG10's bit 4 is "1B" in the manual (p.40), as bits 5 and 2; the native reported the slave there, as Mednafen
     does (Yabause keeps the 1). The manual is chosen over an emulator; a console reading of OREG10 with the slave off
@@ -3710,8 +3710,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     2.4 makes it type C, whose flow has no interrupt (p.13, figure 2.3). Two places against one: no interrupt.
   - Open, each with its issue and a `//?` at the spot: SYSRES does nothing (#278); CKCHG leaves VDP1, VDP2, SCU and
     SCSP as they were and gives the NMI at the write, and what MSHON (type A) does to a master that issues it is not
-    stated (#279); CDON and CDOFF don't reach the CD block (#280); the INTBACK peripheral session never ends and
-    doesn't wait for V-BLANK-OUT (#281). Also `//?`: commands the slave may not issue (Table 2.5, p.20) are executed,
+    stated (#279); CDON and CDOFF don't reach the CD block (#280); the INTBACK peripheral session never ended and
+    didn't wait for V-BLANK-OUT (#281). Also `//?`: commands the slave may not issue (Table 2.5, p.20) are executed,
     what the SMPC does then not being stated; SETTIME's day of the week is derived from the date, not kept.
   - Measured: `smpc_commands`, 78 checks and 4 open, passes on Windows and Linux (WSL), 25 of 25 tests each with the
     case files; macOS not run. The control, the same test on the core before: 6 fail, one or two per rule (SSHON's
@@ -3722,6 +3722,29 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     each, byte for byte). A build with only the INTBACK status time back at 2000 cycles gives the before's four
     frames byte for byte, so the 300 us explain them; builds with only the clock conversion or only RESD and OREG10
     back give the after's.
+
+- **The native SMPC's INTBACK peripheral session ends and collects from V-BLANK-OUT, as ST-169-R1 says**
+  (02-12-2026, #281). Native only; no console run backs the timing yet.
+  - **It ends three ways** (p.50): with all the data sent (once no peripheral data is left, the INTBACK command
+    ends, p.53), at V-BLANK-IN when the time is over, and with BREAK. The native kept the session open after the
+    last batch (NPE 0) and through V-BLANK-IN, so a continue after the last batch sent the stream again.
+    `SystemBus::_intbackBatch` closes it with the batch that has no data left, `_intbackEnd` with BREAK or V-BLANK-IN.
+  - **Collection begins at V-BLANK-OUT** (p.17, p.56). The native sent the first batch 2000 cycles after the status
+    (or the command, peripherals alone) wherever in the frame it was; now a batch asked before V-BLANK-OUT waits for
+    it, and one asked after it is sent at the command's latency.
+  - **SF stays busy between batches** (p.43: once the SMPC asks for an interrupt, SF switches to busy value '1'):
+    the status or a batch with more to come leaves SF at 1 until the next continue or BREAK, as Janus's handler
+    expects; the native cleared it with each interrupt.
+  - `//?`: what the SMPC writes to SR and whether it interrupts when the time is over at V-BLANK-IN, and what an
+    INTBACK issued between V-BLANK-OUT and V-BLANK-IN of another frame does, the manual doesn't say; a SAROO run
+    of a probe disc would.
+  - Measured on Windows: `smpc_commands` 83 checks, 0 failed, 3 open (#278-#280); the control, this test on the core
+    before (9212ad39), fails the five new checks. `smpc_peripherals` 37 of 37 on both. Janus's input layer
+    (`sdk/samples/input`, the README's 14 cases, the pad, the Arcade Racer (`wheel`) and the 6P multitap (`tap1`,
+    `tap2`) among them, one at a time) passes 14 of 14 on both builds. emu ctest 38 of 38. The games A/B (Virtua
+    Cop, whose logo htmlsaturn kept the session open for, X-Men: Children of the Atom, Street Fighter Alpha and
+    Daytona USA, frames 900 to 3600, `--jobs 1`): 16 of 16 the same pixel for pixel. Linux and macOS not run; no
+    console run.
 
 - **The native VDP2 composes the top image with its second image only, from the images it keeps at each pixel**
   (28-11-2026, #274). Checked against ST-058-R2's chapters 4 (bitmaps, transparent dots), 7 (back screen), 10-14
