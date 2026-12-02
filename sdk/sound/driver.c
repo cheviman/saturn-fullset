@@ -5,9 +5,9 @@
  *                  in the mailbox (scsp/sound.h) until the power is cut, keeps the rings of the long samples
  *                  it streams filled (#175), clears what the slots have played of the rings the SH-2 feeds (#17),
  *                  and plays a song's key ons and offs on the SCSP's timer A (#107).
- *    Version:      0.6.0
+ *    Version:      0.7.0
  *    Created:      23-11-2026
- *    Modified:     01-12-2026
+ *    Modified:     02-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -63,6 +63,7 @@ typedef struct stream {
 	uint16_t filled;	/* samples of it written so far */
 	uint16_t silent;	/* the refill began past a one-pass sample's end: all of it is silence */
 	uint16_t zeros;		/* block fills in a row that were all past a one-pass sample's end */
+	uint16_t ca_new;	/* CA has given 0 since the key on: what it gives now is this play's (#403) */
 } stream_t;
 
 static stream_t streams[SCSP_SLOT_COUNT];
@@ -85,7 +86,8 @@ typedef struct feed {
 	uint16_t clear;			/* the ring's block being cleared, or FILL_NONE */
 	uint16_t clear_done;		/* samples of it cleared so far */
 	uint16_t opening;		/* blocks of the first clearing left after that one */
-	uint16_t started;		/* keyed on: CA is this play's */
+	uint16_t started;		/* keyed on */
+	uint16_t ca_new;		/* CA has given 0 since the key on: what it gives now is this play's (#403) */
 } feed_t;
 
 static feed_t feeds[SCSP_SLOT_COUNT];
@@ -113,12 +115,66 @@ key_off(uint16_t slot)
 	SCSP_SLOT_REG(slot, SCSP_SLOT_CONTROL) = shadow[slot] | SCSP_KYONEX;
 }
 
-/* Where the slot reads, in units of 4096 samples from its SA: MSLC picks the slot, CA gives it (ST-077-R2 p. 88). */
+/* Where the slot reads, in units of 4096 samples from its SA: MSLC picks the slot, CA gives it (ST-077-R2 p. 28 for
+ * the register, p. 89 for what it gives). */
+#if defined(SOUND_DRIVER_MODEL_CA_STALE)
+/* For #403's test only, never in a program's driver: a model of a console whose CA still gives the slot's last play
+ * for a while after a key on, which the native doesn't do (its key on puts CA at 0 at once). After a key on, the
+ * first SOUND_DRIVER_MODEL_CA_STALE reads of the slot's CA give what the last read before the key on gave (0 for a
+ * slot never read), then the native's CA. Whether the console does anything like this isn't known (feed_start()). */
+static uint16_t ca_model_last[SCSP_SLOT_COUNT];
+static uint16_t ca_model_stale[SCSP_SLOT_COUNT];
+static uint16_t ca_model_old[SCSP_SLOT_COUNT];
+
+static void
+ca_model_key_on(uint16_t slot)
+{
+	ca_model_old[slot] = ca_model_last[slot];
+	ca_model_stale[slot] = SOUND_DRIVER_MODEL_CA_STALE;
+}
+#else
+static inline __attribute__((always_inline)) void
+ca_model_key_on(uint16_t slot)
+{
+	(void)slot;
+}
+#endif
+
 static uint16_t
 ca_read(uint16_t slot)
 {
 	SCSP_REG(SCSP_MONITOR) = slot << SCSP_MSLC_SHIFT;
-	return (SCSP_REG(SCSP_MONITOR) >> SCSP_CA_SHIFT) & SCSP_CA_MASK;
+	const uint16_t ca = (SCSP_REG(SCSP_MONITOR) >> SCSP_CA_SHIFT) & SCSP_CA_MASK;
+#if defined(SOUND_DRIVER_MODEL_CA_STALE)
+	ca_model_last[slot] = ca;
+	if (ca_model_stale[slot] != 0) {
+		ca_model_stale[slot]--;
+		return ca_model_old[slot];
+	}
+#endif
+	return ca;
+}
+
+/* Whether CA's ca can be taken as the play's that keyed the slot on last, *ca_new kept from one call to the next
+ * (0 at the key on). It can once CA has given 0 since the key on: a play starts at SA, and CA is 0 for its first 4096
+ * samples (p. 89). Before that, CA may still be the last play's (#403): the console's isn't known to change at the
+ * key on (feed_start()), and a block number from that play, taken as this one's, would move the driver on through
+ * blocks this play hasn't reached. //? This needs the driver to read CA within the play's first 4096 samples, which
+ * the services already need (a refill or a clearing has a block's time); if the console's CA kept the old value for
+ * longer than that, no reading of CA could tell the two plays apart. */
+static inline __attribute__((always_inline)) bool
+ca_is_new(uint16_t *ca_new, uint16_t ca)
+{
+#if defined(SOUND_DRIVER_TEST_CA_UNWAITED)
+	/* For #403's test only: the driver before #403, which took the first CA after the key on as the play's. */
+	(void)ca_new;
+	(void)ca;
+	return true;
+#else
+	if (!*ca_new && ca == 0)
+		*ca_new = 1;
+	return *ca_new != 0;
+#endif
 }
 
 /* Copy count of the sample's samples into the ring from the ring's sample first, the sample going on where the last
@@ -263,6 +319,7 @@ slot_key_on(uint16_t slot, uint32_t sa, uint16_t control, uint16_t lsa, uint16_t
 	uint16_t eg_release, uint16_t tl, uint16_t pitch, uint16_t dipan)
 {
 	slot_prepare(slot, sa, control, lsa, lea, eg_attack, eg_release, tl, pitch, dipan);
+	ca_model_key_on(slot);
 	SCSP_SLOT_REG(slot, SCSP_SLOT_CONTROL) = shadow[slot] | SCSP_KYONEX;
 }
 
@@ -302,8 +359,12 @@ static void
 stream_service(uint16_t slot)
 {
 	stream_t *s = &streams[slot];
-	uint16_t b = (ca_read(slot) == 1) ? 1 : 0;
+	const uint16_t ca = ca_read(slot);
+	uint16_t b = (ca == 1) ? 1 : 0;
 
+	/* Until CA is this play's, the slot is taken to be where the play starts: in block 0 (ca_is_new()). */
+	if (!ca_is_new(&s->ca_new, ca))
+		b = s->block;
 	if (b != s->block) {
 		stream_fill_finish(s);
 		stream_fill_start(s, s->block);
@@ -369,15 +430,18 @@ feed_service(uint16_t slot)
 	if (f->started) {
 		const uint16_t b = ca_read(slot);
 
-		/* CA past the ring can't be this slot's: nothing to follow it to. */
-		while (b < f->blocks && b != f->block) {
-			feed_clear_finish(f);
-			f->clear = f->block;
-			f->clear_done = 0;
-			if (++f->block == f->blocks)
-				f->block = 0;
-			f->entered++;
-			f->status[SCSP_SOUND_FEED_S_ENTERED / 2] = f->entered;
+		/* Nothing to follow before CA is this play's (ca_is_new()): the slot is in block 0 until then. Nor CA past
+		 * the ring, which can't be this slot's. */
+		if (ca_is_new(&f->ca_new, b)) {
+			while (b < f->blocks && b != f->block) {
+				feed_clear_finish(f);
+				f->clear = f->block;
+				f->clear_done = 0;
+				if (++f->block == f->blocks)
+					f->block = 0;
+				f->entered++;
+				f->status[SCSP_SOUND_FEED_S_ENTERED / 2] = f->entered;
+			}
 		}
 	}
 	if (f->clear != FILL_NONE)
@@ -411,6 +475,7 @@ feed_open(uint16_t slot, const volatile uint16_t *entry)
 	f->clear_done = 0;
 	f->opening = blocks - 1;
 	f->started = 0;
+	f->ca_new = 0;
 	f->status[SCSP_SOUND_FEED_S_ENTERED / 2] = 0;
 	f->status[SCSP_SOUND_FEED_S_CLEARED / 2] = 0;
 	f->status[SCSP_SOUND_FEED_S_TURN / 2] = entry[SCSP_SOUND_E_FEED_TURN / 2];
@@ -424,9 +489,12 @@ feed_open(uint16_t slot, const volatile uint16_t *entry)
 
 /* Key on the slots of a feed: one KYONEX starts every slot with its KYONB set (ST-077-R2 p. 35), so a stereo feed's
  * two sides start at the same sample and stay together. Refused when a slot has no part of a feed, or plays it.
- * //? feed_service reads CA from the next pass on, and when the console's CA leaves what the slot played before isn't
- * known: a block number from that play would clear blocks of this one (#403). The native's key on puts it at 0 at
- * once. */
+ * //? #403: when the console's CA leaves what the slot played before isn't known. ST-077-R2 says KYONEX executes the
+ * key on of every slot whose KYONB is set (p. 35, Figure 4.8) and that CA gives how many samples from SA the slot's
+ * output is, in units of 4096 (p. 89); neither page says when, after KYONEX, CA gives the new play's, and no console
+ * run has measured it. The native's key on puts it at 0 at once. So feed_service() and stream_service() don't follow
+ * CA until it has given 0 since the key on (ca_is_new()): a block number from the last play would otherwise clear
+ * blocks of this one and count them in ENTERED. sdk/tests/sound_replay shows it with a model of an old CA. */
 static __attribute__((noinline)) bool
 feed_start(uint16_t first, const volatile uint16_t *entry)
 {
@@ -448,6 +516,8 @@ feed_start(uint16_t first, const volatile uint16_t *entry)
 			SCSP_EG_FASTEST & SCSP_AR_MASK, SCSP_EG_FASTEST & SCSP_RR_MASK, entry[SCSP_SOUND_E_LEVEL / 2],
 			pitch, entry[((slot == first) ? SCSP_SOUND_E_PAN : SCSP_SOUND_E_FEED_PAN_2) / 2]);
 		f->started = 1;
+		f->ca_new = 0;
+		ca_model_key_on(slot);
 	}
 	SCSP_SLOT_REG(first, SCSP_SLOT_CONTROL) = shadow[first] | SCSP_KYONEX;
 	return true;
@@ -785,6 +855,7 @@ execute(const volatile uint16_t *entry)
 		s->loop = loop;
 		s->block = 0;
 		s->zeros = 0;
+		s->ca_new = 0;
 		s->active = 0;
 
 		/* The first block whole before the key on, so the slot starts on written samples; the second in steps

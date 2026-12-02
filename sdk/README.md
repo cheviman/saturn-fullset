@@ -1111,6 +1111,18 @@ fail for its own reason. `--discs DIR` takes the discs from a kept folder, so tw
 python3 sdk/tests/sound_stream.py build/sdk
 ```
 
+A sound played again on the slot that just played it starts from its first sample (#403). The driver follows a
+stream's or a feed's slot by its CA, and after a key on it waits until CA has given 0: when the console's CA stops
+giving the last play's isn't known. The check, [`tests/sound_replay`](tests/sound_replay), native only: a stream and
+a feed, each stopped with its CA past 0 and played again on the same slot beside a slot that never played, with four
+builds of the driver, one of them with a model of a CA that keeps the last play's value, and the control, the model
+with the driver as it was before #403, which must lose the replay's start on the slot that played and not on the
+other:
+
+```
+python3 sdk/tests/sound_replay.py build/sdk
+```
+
 ### A song from a .mid and its .sf2
 
 Sequenced music, the way most of the Saturn's music that isn't CD audio was made (#107): a Standard MIDI File and its
