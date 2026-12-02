@@ -4,7 +4,7 @@
  *                  master, and its text, the same on the SCI and on the screen
  *    Version:      0.1.1
  *    Created:      30-11-2026
- *    Modified:     01-12-2026
+ *    Modified:     02-12-2026
  *    Author:       Sebastian Toyos
  *
  *    Each CPU that fails goes through the same steps: its frames, its text on its own SCI, and then, the master, the
@@ -503,7 +503,8 @@ __crash(const cpu_registers_t *regs, crash_title_t title_put, const char *name, 
 	progress_t * const progress = &_progress[which];
 
 	if (which == CPU_MASTER) {
-		// From here on the NMI's entry doesn't take the slave's crash.
+		// From here on the NMI's entry doesn't take the slave's crash. Each entry in assembly has stored it already,
+		// before its jump to C (crash-asm.h, #411): this is a caller's from C.
 		__crash_master_state = CRASH_MASTER_TAKEN;
 	}
 

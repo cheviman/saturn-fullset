@@ -1,9 +1,9 @@
 # Name:         CMakeLists.txt
-# Description:  The crash tests' project (#25, #368). sdk/tests/crash.py builds it, runs its discs and reads the
-#               screen and the SCIs.
-# Version:      0.1.1
+# Description:  The crash tests' project (#25, #368, #411). sdk/tests/crash.py builds it, runs its discs and reads
+#               the screen and the SCIs.
+# Version:      0.1.2
 # Created:      30-11-2026
-# Modified:     01-12-2026
+# Modified:     02-12-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -86,6 +86,28 @@ foreach(_name IN ITEMS masked own_nmi own_nmi_out both master stack abort nmi cl
 	endif()
 	math(EXPR _case "${_case} + 1")
 endforeach()
+
+# #411: the slave's NMI while the master is in its own crash's entry. The discs have copies of Janus's entries,
+# assembled with kernel/crash/crash-asm.h's CRASH_TEST_ENTRY_PAUSE (1: at the entry's first instruction, 2: before
+# its call to C): a copy defines every symbol its libjanus member does, so ld never takes that member from the
+# archive (as cpu_dual_entry's control). `entry_out` is the control: the master waits as long in its own code before
+# it fails, and the slave's crash is the one shown.
+if(NOT CRASH_OLD_SDK)
+	set(_exceptions "${SATURN_SDK}/janus/libjanus/scu/bus/cpu/cpu_exceptions.sx")
+	set(_assert_entry "${SATURN_SDK}/janus/libjanus/libc/exit/assert_entry.sx")
+	saturn_add_disc(crash_slave_entry SOURCES slave.c ${_exceptions} ${_title} ${_symbols})
+	target_compile_definitions(crash_slave_entry PRIVATE DEBUG SLAVE_CASE=11 CRASH_TEST_ENTRY_PAUSE=1)
+	saturn_add_disc(crash_slave_entry_call SOURCES slave.c ${_exceptions} ${_title} ${_symbols})
+	target_compile_definitions(crash_slave_entry_call PRIVATE DEBUG SLAVE_CASE=11 CRASH_TEST_ENTRY_PAUSE=2)
+	saturn_add_disc(crash_slave_entry_assert SOURCES slave.c ${_assert_entry} ${_title} ${_symbols})
+	target_compile_definitions(crash_slave_entry_assert PRIVATE DEBUG SLAVE_CASE=12 CRASH_TEST_ENTRY_PAUSE=1)
+	saturn_add_disc(crash_slave_entry_out SOURCES slave.c ${_title} ${_symbols})
+	target_compile_definitions(crash_slave_entry_out PRIVATE DEBUG SLAVE_CASE=13)
+	foreach(_target IN ITEMS crash_slave_entry crash_slave_entry_call crash_slave_entry_assert)
+		# <crash/crash-asm.h>, as libjanus's own build finds it.
+		target_include_directories(${_target} PRIVATE "${SATURN_SDK}/janus/libjanus/kernel")
+	endforeach()
+endif()
 
 # jsym.h, which isn't installed.
 get_property(_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)

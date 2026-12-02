@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """
 Name:         crash.py
-Description:  The crash screen's test (#25, #368): builds sdk/tests/crash and runs its discs on the native emulator.
+Description:  The crash screen's test (#25, #368, #411): builds sdk/tests/crash and runs its discs on the native
+              emulator.
               A program that fails on either SH-2 must show what failed, on which CPU, its registers, and the
               function and source line of the failure and of each caller, and send the same text through the SCI. A
               failure of the slave must be shown whatever the master is doing, and a job that only takes long isn't
               one.
-Version:      0.1.0
+Version:      0.1.1
 Created:      30-11-2026
-Modified:     30-11-2026
+Modified:     02-12-2026
 Author:       Sebastian Toyos
 
 Why it is built this way: what must be shown is worked out from the sources, never from a run.
@@ -28,7 +29,10 @@ The controls run every time, and each one says what it must fail for:
 - a program with its own NMI handler: the job system still shows the slave's failure, and the same failure outside a
   job isn't shown, so what shows it in every other program is the NMI;
 - an NMI that isn't a crash's, which must go to the handler the vector had. The two discs at 352 dots need that too:
-  the crash's screen changes the clock back, and the BIOS waits for that change's NMI.
+  the crash's screen changes the clock back, and the BIOS waits for that change's NMI;
+- #411: the slave's NMI while the master is in its own crash's entry (copies of Janus's entries with a pause in
+  them) must show both crashes; the control has the master wait as long in its own code before it fails, and shows
+  the slave's alone. A tree from before #411, its entries with only the pause, shows the slave's alone on the three.
 --sdk <sdk> builds the discs with another tree's sdk: one from before #25 and #368 must fail (the project leaves out
 the three discs that need what this one has), and so must a copy of this one with a piece taken out.
 
@@ -223,9 +227,11 @@ SLOW = ["crash_job_slow_%s" % wait for wait in ("all", "job", "poll")]
 PLACES = ["row", "loaded", "branch", "slot", "call", "call_slot", "ret", "ret_slot", "ret_tail", "not_taken", "two"]
 OTHERS = ["crash_registers", "crash_nosymbols", "crash_overwrite", "crash_nested", "crash_default", "crash_slave_both",
 	"crash_slave_master", "crash_slave_clock_master", "crash_slave_late", "crash_slave_stack", "crash_slave_own_nmi_out", "crash_slave_nmi",
-	"crash_oversize", "crash_heap"]
+	"crash_oversize", "crash_heap", "crash_slave_entry", "crash_slave_entry_call", "crash_slave_entry_assert",
+	"crash_slave_entry_out"]
 # What a tree from before #25 has no symbols for.
-NEW_ONLY = ["crash_broken", "crash_overwrite", "crash_slave_late", "crash_oversize", "crash_heap", "crash_cfi", "crash_cxx"]
+NEW_ONLY = ["crash_broken", "crash_overwrite", "crash_slave_late", "crash_oversize", "crash_heap", "crash_cfi", "crash_cxx",
+	"crash_slave_entry", "crash_slave_entry_call", "crash_slave_entry_assert", "crash_slave_entry_out"]
 # #410: the symbols' size crash_heap's disc is run with, past high work RAM's 1 MB and a multiple of jsym.h's
 # JSYM_EMBED_ALIGN: the heap would start past its end, and the crash's sum would read past work RAM.
 HEAP_PAST_SIZE = 0x00200000
@@ -508,24 +514,36 @@ def check_nested(shown, glyphs):
 		"crash_nested: its three frames, with no names", "%r" % report.frames)
 
 
-def check_both(shown, glyphs):
-	"""Both CPUs fail: the master's crash, whole, and the slave's title and frames after it."""
-	text = check_text("crash_slave_both", shown, glyphs, "master")
+def check_both(shown, glyphs, name="crash_slave_both", case="CASE_BOTH", title=ILLEGAL, mark="MASTER"):
+	"""Both CPUs fail: the master's crash, whole, and the slave's title and frames after it. #411's discs have the
+	slave's NMI come while the master is in its crash's entry (slave.c's CASE_ENTRY)."""
+	text = check_text(name, shown, glyphs, "master")
 	if text is None:
 		return
 	tail = "The slave SH-2 failed too:"
 	lines = text.rstrip("\n").split("\n")
 	at = lines.index(tail) if tail in lines else len(lines)
 	report = Report("\n".join(lines[:at]))
-	want = frame_texts([mark_line("slave.c", "MASTER", 0), master_call("SLAVE_CASE == CASE_BOTH")])
+	want = frame_texts([mark_line("slave.c", mark, 0), master_call("SLAVE_CASE == " + case)])
 	got = [line.partition(" ")[2] for line in report.frames]
-	check((report.title, report.cpu) == (ILLEGAL, "master") and got == want, "crash_slave_both: the master's crash",
+	check((report.title, report.cpu) == (title, "master") and got == want, name + ": the master's crash",
 		"%r, %s, %r, not %r" % (report.title, report.cpu, got, want))
 	want = [ADDRESS] + frame_texts(marks("slave.c", ["ADDRESS"]))
 	got = lines[at + 1:at + 2] + [line.partition(" ")[2] for line in lines[at + 2:]]
-	check(got == want, "crash_slave_both: and the slave's after it", "%r, not %r" % (got, want))
-	check(shown.sci["slave"].startswith(ADDRESS + "\nOn the slave SH-2:\n"), "crash_slave_both: the slave sent its own",
+	check(got == want, name + ": and the slave's after it", "%r, not %r" % (got, want))
+	check(shown.sci["slave"].startswith(ADDRESS + "\nOn the slave SH-2:\n"), name + ": the slave sent its own",
 		"%r" % shown.sci["slave"][:80])
+
+
+def check_entry_out(shown, glyphs, tools):
+	"""#411's control: the master waits in its own code as long as the entry's pause, and the slave's NMI comes
+	before it fails. The slave's crash is shown alone, as the entry's discs would show it if the NMI's entry took it
+	there."""
+	name = "crash_slave_entry_out"
+	report = check_crash(name, shown, Expected(ADDRESS, "slave", marks("slave.c", ["ADDRESS"])), glyphs, tools)
+	check(report is not None and "The slave SH-2 failed too:" not in shown.sci["master"]
+		and "On the master SH-2:" not in shown.sci["master"],
+		"control: %s: the slave's crash alone, the master's never came" % name, "%r" % shown.sci["master"][:120])
 
 
 def check_master(name, shown, glyphs):
@@ -674,6 +692,13 @@ def run_release(run, build, tools, base, only, old):
 		"crash_heap": lambda s: check_unnamed("crash_heap", s, glyphs, "the symbols' size was overwritten", tools),
 		"crash_nested": lambda s: check_nested(s, glyphs),
 		"crash_slave_both": lambda s: check_both(s, glyphs),
+		# #411: the slave's NMI with the master in its crash's entry, at its first instruction, before its call to C
+		# and in an assert's; and the control, the master waiting in its own code.
+		"crash_slave_entry": lambda s: check_both(s, glyphs, "crash_slave_entry", "CASE_ENTRY"),
+		"crash_slave_entry_call": lambda s: check_both(s, glyphs, "crash_slave_entry_call", "CASE_ENTRY"),
+		"crash_slave_entry_assert": lambda s: check_both(s, glyphs, "crash_slave_entry_assert", "CASE_ENTRY_ASSERT",
+			assert_title("slave.c", "ENTRYASSERT", "value == (_zero + 1)"), "ENTRYASSERT"),
+		"crash_slave_entry_out": lambda s: check_entry_out(s, glyphs, tools),
 		"crash_slave_master": lambda s: check_master("crash_slave_master", s, glyphs),
 		"crash_slave_clock_master": lambda s: check_master("crash_slave_clock_master", s, glyphs),
 		"crash_slave_late": lambda s: check_master("crash_slave_late", s, glyphs),
@@ -688,7 +713,8 @@ def run_release(run, build, tools, base, only, old):
 		if wanted(name) and name == "crash_heap":
 			judge(Shown(run, heap_past(build, base, name), name, base, FRAMES))
 		elif wanted(name):
-			judge(show(name, FRAMES_LONG if name in ("crash_slave_stack", "crash_slave_both") else FRAMES))
+			judge(show(name, FRAMES_LONG if name in ("crash_slave_stack", "crash_slave_both") or name.startswith(
+				"crash_slave_entry") else FRAMES))
 
 
 def main():
