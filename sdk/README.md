@@ -789,7 +789,10 @@ come on top of this (the SDK milestone's issues).
    for the last frame. The command list is byte for byte the master's alone. A program can split only its big meshes, setting it mesh by mesh: on the native the
    hand-off costs about the work of 9 lit points or 16 unlit ones (docs/decisions.md). Every disc `main.c`
    makes, the subdivision discs and `mic3d_insert` (#375) have a split twin (`mic3d_f0_split`, ...); `split.py` runs each pair and checks the twin leaves VDP1
-   VRAM, VDP2 VRAM (but each disc's own times), CRAM and the frame byte for byte as its disc. `dual.c` draws
+   VRAM, VDP2 VRAM (but each disc's own times), CRAM and the frame byte for byte as its disc. A pair that stops on
+   a crash compares the screen's first failure, its CPU and the slave's failure line and title after it (#407); its
+   control takes a run's crash screen and must tell apart another first failure and the slave's failure in one
+   twin only. `dual.c` draws
    `dual.h`'s four lit grids at 32 steps, each step by the master alone and split in counterbalanced order, and
    `dual.py` checks each step's two lists are the same (hashed by the disc, the last one against the dump),
    reads the times step by step and prints the hashes a console's photo of the disc's first page is compared
@@ -1600,6 +1603,17 @@ python3 sdk/tests/jobs.py build/sdk --control out
 24` for the three ways, `probes right: slave 8, DSP 8 of 8`, the first hash 5EC6D1CA and the fold hash 38C9E27C; the
 two speedups there are what #49 asks for.
 
+`cpu_jobs_perf_set(true)` starts the FRT's counting (`cpu_perf_init`) only on a CPU where it isn't counting yet
+(`cpu_perf_counting`), so a program's `cpu_perf` interval on the master across the call keeps its wraps (#390), and
+`cpu_jobs_perf_enabled` says whether the job counters are on (libmeter reads it). The check,
+[`tests/jobs_perf`](tests/jobs_perf): two intervals of the same six fields, the second with the call in its middle,
+must give the same ticks within 2,000 (a wrap is 65,536); the control does `cpu_perf_init` there, what the call did
+before, and must come out short by whole wraps:
+
+```
+python3 sdk/tests/jobs_perf.py build/sdk
+```
+
 ### The performance meter
 
 libmeter shows where each frame's time goes and how much memory is used (#29), over a running program. A program
@@ -1652,6 +1666,9 @@ the cost of reading it, and were set before the results were seen. The native re
 (#313). The program looks for such reads, and a figure off by exactly that passes only if it finds some. On the
 native a drawing's time doesn't depend on its list (#387), so for the VDP1 the test checks the interval the machine
 gives, and not how long a list takes.
+
+The jobs on the slave are known on every frame but the first after a `cpu_jobs_init`, which turns the job counters
+off and whose jobs ran untimed (#390); its control marks the second frame unknown too, and must be found.
 
 Each control has to fail for its own reason: `stale` keeps the first frame's figures, `wrong_counter` reads FRC
 without its wraps, `colours` doesn't give the colours back, and `shown` leaves the meter on:
@@ -2100,7 +2117,13 @@ and nothing at run time but setting the vectors at the start.
 
 `crash.py` builds and runs `tests/crash`. It works out what must be shown from the discs' sources, compares the text
 it reads out of VDP2 and the picture, dot by dot, and checks the addresses with `addr2line` and `nm`, and the
-registers with the emulator's. Its controls are in its header. `--sdk` with the sdk of a tree from before #25 must
+registers with the emulator's. Its controls are in its header. When both SH-2 fail at once, the slave's NMI may come
+while the master is still in its crash's entry, before it says it took the screen: each entry in assembly says so
+before its first call to C, and the NMI returns at once when it comes in an entry before that (#411). The
+`crash_slave_entry` discs pause the master in copies of the entries (at the start, before the call to C, and in an
+assert's) until the slave's NMI comes, and must show both crashes; `crash_slave_entry_out`, the control, has the
+master wait as long in its own code, and shows the slave's alone. With `--sdk` of a tree from before #411 with only
+the pause in its entries, the three show the slave's alone. `--sdk` with the sdk of a tree from before #25 must
 fail. It takes some ten minutes.
 
 ```
