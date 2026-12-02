@@ -5303,6 +5303,18 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   the way just selected in `sh2_cache`; the native gives the way before in both. The difference is inferred from
   the two layouts (a fetch between the write and the read in one), not measured on its own, so it stays named at
   `_addressArrayRead`.
+- **The native SH-2 accepts no interrupt right after LDC, STC, LDS or STS** (02-12-2026, #413). SH7604 hardware
+  manual 4.6.2 and table 4.10 (p. 75): right after an instruction that disables interrupts (LDC and LDC.L, STC and
+  STC.L, LDS and LDS.L, STS and STS.L) interrupts are not accepted, though address errors are; 6.3.2 items 3 and 4
+  (p. 121) say the same of the user break. Each of the 24 handlers sets `Sh2::irqHold`, so it holds in a delay
+  slot and in a translated block too, and `_stepBegin`, the one acceptance point, takes it down at the next
+  boundary: no NMI, no request, no user break there. It is the core's boundary that is held, not the request's
+  model. A CPU marked idle with something to accept runs the held instruction. The flag is in the save state
+  (version 5). A delayed branch and its slot were already one step (4.6.1). Checks: `emu/tests/sh2/irq_hold.cpp`
+  (42 checks; with the hold taken out of `_stepBegin`, 34 fail and the 8 controls pass. `ubc.cpp`'s two "the break
+  is taken once LDC lowers the mask" cases encoded the old rule and now expect the PC one instruction later; with
+  the hold out, 4 of their checks fail). ctest 39 of 39 on Windows. The ten test games against 056effe5 (frames 900
+  to 3600 every 900): 40 of 40 the same picture. Console: not run; the disc #413 asks for is still to be written.
 
 ## Hardware on the bench
 
