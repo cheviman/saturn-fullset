@@ -449,6 +449,48 @@ render_sort_depth_set(sort_list_t *sort_list_buffer, uint16_t count)
     _sort_depth_update();
 }
 
+/* A program's point as __points_xform projects a mesh's (#396): with the
+ * perspective camera x = (d / z) * x and y = -(d / z) * y, with the
+ * orthographic one x = s * x and y = -s * y, each held at int16_t's end past
+ * it (_screen_coord_calculate, #142). gamemath's
+ * math3d_point_perspective_xform gives y without the sign and both wrap past
+ * int16_t, so a mark placed on a mesh's point with them was mirrored about the
+ * screen's middle row. depth_value is the perspective's d / z, or the
+ * orthographic camera's z, as gamemath's */
+static void
+_point_xform(const fix16_mat43_t *view_matrix, const fix16_vec3_t *point,
+    xform_t *xform)
+{
+    const render_t * const render = __state.render;
+
+    fix16_vec3_t p;
+
+    if (render->camera_type == CAMERA_TYPE_PERSPECTIVE) {
+        const fix16_vec3_t * const m0 = &view_matrix->rotation.row[0];
+        const fix16_vec3_t * const m1 = &view_matrix->rotation.row[1];
+        const fix16_vec3_t * const m2 = &view_matrix->rotation.row[2];
+
+        p.z = fix16_vec3_dot(m2, point) + view_matrix->translation.z;
+
+        cpu_divu_fix16_set(render->screen_distance, p.z);
+
+        p.x = fix16_vec3_dot(m0, point) + view_matrix->translation.x;
+        p.y = fix16_vec3_dot(m1, point) + view_matrix->translation.y;
+
+        const fix16_t depth_value = cpu_divu_quotient_get();
+
+        xform->screen_point.x = _screen_coord_calculate( depth_value, p.x);
+        xform->screen_point.y = _screen_coord_calculate(-depth_value, p.y);
+        xform->depth_value = depth_value;
+    } else {
+        fix16_mat43_pos3_mul(view_matrix, point, &p);
+
+        xform->screen_point.x = _screen_coord_calculate( render->ortho_size, p.x);
+        xform->screen_point.y = _screen_coord_calculate(-render->ortho_size, p.y);
+        xform->depth_value = p.z;
+    }
+}
+
 void
 render_point_xform(const fix16_mat43_t *world_matrix, const fix16_vec3_t *point,
     xform_t *xform)
@@ -457,19 +499,13 @@ render_point_xform(const fix16_mat43_t *world_matrix, const fix16_vec3_t *point,
     assert(point != NULL);
     assert(xform != NULL);
 
-    render_t * const render = __state.render;
-
     _display_check();
 
     fix16_mat43_t view_matrix;
 
     _view_matrix_calculate(world_matrix, &view_matrix);
 
-    if (render->camera_type == CAMERA_TYPE_PERSPECTIVE) {
-        math3d_point_perspective_xform(&view_matrix, render->screen_distance, point, xform);
-    } else {
-        math3d_point_orthographic_xform(&view_matrix, render->ortho_size,  point, xform);
-    }
+    _point_xform(&view_matrix, point, xform);
 }
 
 void
@@ -480,22 +516,14 @@ render_points_xform(const fix16_mat43_t *world_matrix, const fix16_vec3_t *point
     assert(points != NULL);
     assert(xforms != NULL);
 
-    render_t * const render = __state.render;
-
     _display_check();
 
     fix16_mat43_t view_matrix;
 
     _view_matrix_calculate(world_matrix, &view_matrix);
 
-    if (render->camera_type == CAMERA_TYPE_PERSPECTIVE) {
-        for (uint32_t i = 0; i < count; i++) {
-            math3d_point_perspective_xform(&view_matrix, render->screen_distance, &points[i], &xforms[i]);
-        }
-    } else {
-        for (uint32_t i = 0; i < count; i++) {
-            math3d_point_orthographic_xform(&view_matrix, render->ortho_size, &points[i], &xforms[i]);
-        }
+    for (uint32_t i = 0; i < count; i++) {
+        _point_xform(&view_matrix, &points[i], &xforms[i]);
     }
 }
 

@@ -23,10 +23,12 @@
 #               twin (#115, #375), which draws the same with each mesh's points split between the master and the
 #               slave; dual.c draws dual.h's grids both ways and measures them, and mic3d_dual_stale is its
 #               control. The slave's part of a mesh is a job of Janus's job system (#49), so the control leaves
-#               out the job system's purge.
-# Version:      0.14.0
+#               out the job system's purge. The points discs (#396) mark each point of a mesh with
+#               render_point_xform and render_points_xform, with both cameras and with dots that aren't square, and
+#               their control negates the marks' y.
+# Version:      0.15.0
 # Created:      21-11-2026
-# Modified:     01-12-2026
+# Modified:     02-12-2026
 # Author:       Sebastian Toyos
 
 # MIC3D_FRAME_INDEX picks the row of scene_frames the disc holds; mic3d.py --frame-index takes the same.
@@ -191,6 +193,25 @@ saturn_add_disc(mic3d_insert
 	LIBRARIES mic3d
 	IP_TITLE "SATURN-FULLSET MIC3D"
 )
+
+# render_point_xform and render_points_xform (#396): MIC3D_POINTS_CASE picks the row of points.h's
+# scene_points_cases, the camera and the display mode; points.c marks each point of its mesh with both functions,
+# and points.py checks each mark is on the mesh's vertex. mic3d_points_control negates the marks' y, as a y of the
+# wrong sign leaves them, and must fail.
+foreach(_case IN ITEMS 0 1 2 3)
+	saturn_add_disc(mic3d_points${_case}
+		SOURCES points.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D"
+	)
+	target_compile_definitions(mic3d_points${_case} PRIVATE MIC3D_POINTS_CASE=${_case})
+endforeach()
+saturn_add_disc(mic3d_points_control
+	SOURCES points.c
+	LIBRARIES mic3d
+	IP_TITLE "SATURN-FULLSET MIC3D"
+)
+target_compile_definitions(mic3d_points_control PRIVATE MIC3D_POINTS_CASE=0 MIC3D_POINTS_CONTROL=1)
 
 # The command table limit (#372): TABLE_LIMIT_CASE picks the row of table_limit.h's scene_limit_cases, the tables in
 # the program's region and the commands it inserts, the most that fit or one more, which must stop libmic3d;
