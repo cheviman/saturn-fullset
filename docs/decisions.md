@@ -1768,7 +1768,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     and Virtua Fighter 2 at 900 and Sonic 3D Blast at 1800 write no frame on either build, as before. Whether a
     game drew a table word 0000H that landed on a 0000H bank was not measured.
 - **The native VDP1's rules the console decides are taken from the manual's readable pages meanwhile** (02-12-2026,
-  #282). Native only. No console run backs them yet (#1-#3): each has its `//?` in `vdp1.cpp` naming the
+  #282, #283). Native only. No console run backs them yet (#1-#3): each has its `//?` in `vdp1.cpp` naming the
   disc its issue asks for, and the issues stay open until it runs.
   - **A non-textured part has no transparent pixel** (#282). SPD and the transparent code are the character
     pattern's (CMDPMOD bit 6, p.79, defines whether the character pattern's transparent pixel is disabled;
@@ -1781,6 +1781,20 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     RGB is on p.88, a picture in the repository's copy; Mode 5 says the most significant bit (value 1) encodes
     the RGB colour (p.91), so a word lacking it is no colour of the mode, and Yabause keeps such words transparent
     use them. Kept over "0000H only" for those two reasons; the native already did it.
+  - **Chosen: the end code of the 8-bit modes is the byte FFH, before the dot's upper bits are ignored** (#283).
+    pp.86-88 (Figure 6.10, the end code values) are pictures in the repository's copy. For the palette code, mode 2
+    discards the upper 2 bits and mode 3 the upper 1 bit (p.91); the end code is a value of the pattern. The native
+    compared the masked dot, as Yabause does: in 64 colours 3FH, 7FH, BFH and FFH were all
+    end codes, and Yabause, finding that cutting lines there dropped dots the console draws in Scud and that no end
+    code left white lines around its sprites, turned code 63 transparent; in 128 colours it compared the 7-bit dot
+    with FFH and found none. FFH alone fits both of Yabause's symptoms: 3FH, 7FH and BFH draw colour 63, FFH ends.
+  - **Chosen: an inverted line meets its end codes in the character's order** (#283). Figure 6.10's picture text
+    (p.87) reads "Drawing with no inversion (left to right)" and "Drawing with horizontal inversion (right to
+    left)", with the character's dots 0-F laid out F to 0: the inverted line is drawn from its right end. So the
+    first end code from the character's left is transparent and the second stops the drawing, leaving the dots
+    after it in the character, the line's left end on the screen. The native read the character from its right
+    end and met them in the reverse order. `_drawLine` finds them first, from the line's right end, since its walk
+    goes from the left.
 - **A Janus disc's product ID is `saturn_add_disc`'s `IP_PRODUCT_ID`, `JANUS` by default** (23-11-2026, #167).
   libyaul's `ip.sx` fixed `T-99901G`, Real Bout Garou Densetsu's demo, which the native's table of games
   (`cart.cpp`'s `CART_GAMES`, from Mednafen's database) gives the 1 MB RAM cart: every Janus disc ran with a
