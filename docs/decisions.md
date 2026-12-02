@@ -5262,6 +5262,38 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     frame, 19 of 19 as the console: #16's s9 without the fix green alone (`cpu-timing` at t3 and t7, then the
     short counts), the first sweep's base and RDBS steps left out and its black, magenta and rose steps drawn,
     the second sweep's eleven steps as the video, and the probe's `sgl` and #16's s9 with the fix drawn.
+- **The SDK's third round of 01-12-2026, joined and verified once for each platform** (#353-#356, #359, #379, #383-#385,
+  #389, #391, #393, #394, #397, #405, #406, #408-#410; #392 too, which stays open). Five implementation branches over
+  63de62c5, each one's measurements in its own commits: the CD block and loading (#392-#394, #409), the CPUs and the
+  link (#353, #354, #359, #391), the tools and the checks (#397, #405, #408, #410), the game libraries (#379, #385,
+  #406) and the VDPs and dbgio (#355, #356, #383, #384, #389). None changes `emu/`, so the emulator is 63de62c5's
+  (the main checkout's build/emu-msvc-b on Windows, the same source built on Linux) and its ctest and the ten games
+  weren't run again. 9efb4ecc is the tree that ran whole; 459ae41b came after it and what it changes was run again.
+  - **The joint run found that libmeter's programs differed between Windows and Linux** (#29). Its copy of
+    vdp_sync.c was included as `"../libjanus/..."`, Linux's GCC kept the `..` in the asserts' `__FILE__` (12 bytes
+    more) and Windows's didn't, so the rodata after it moved. No program of the SDK's build linked libmeter until
+    #406's five `game2d_meter_*` discs. 459ae41b includes it by name: on Windows the **559 programs are 9efb4ecc's,
+    byte for byte**, and on Linux they are **Windows's, byte for byte**. On Linux, perf_meter.py and game2d/meter.py
+    were run again with it.
+  - **Windows** (MSVC tools, Ninja SDK, BIOS 1.01a (U)): the SDK's build, 590 s, with no RWX segment (#359); an
+    installed Janus; the host tests; the README's commands and the round's own (cd_load, text/cut and its control,
+    game2d/meter, crash, audio_stream); and the save state on mic3d_fov0_split. Of 296 steps, 279 end ok and 14 give
+    what's expected: the controls that must fail, sgl_math's seven (#256) and satdisc_test's 77 without xorriso. A
+    power cut stopped the run at step 258 and it went on at the same tree. The other 3 fail, none from this round:
+  - **`cache_timing.py`'s `CACHED_S3`** (#404, open), on both platforms, as it moves with the layout.
+  - **`log.py`'s `log_buffer` and `perf_meter.py`'s `light_marked`: #313, the native FRT's missing TEMP** (open). The
+    field with nothing to do took 56,406 ticks in debug and 55,894 in release where the others took 56,150: 256 off,
+    an FRC read across a carry of its lower byte. In perf_meter, frame 8's parts add up to 2^32 + 112,293 ticks, a
+    part read 256 low wrapping below 0. Round 2's discs gave 56,150 and 56,151: the round's code moved where those
+    reads land. Both fail the same on Linux with the same bytes; perf_meter passed there only while libmeter's
+    discs differed.
+  - **Linux** (WSL, GCC, from a copy of 9efb4ecc): the tools, the emulator built with `-DSATURN_WINDOW=OFF` (the copy
+    has no SDL), the whole SDK and the host tests. Of 234 steps, 229 end ok and 2 give what's expected (sgl_math's
+    seven and sh2_exceptions' control). The other 3: `CACHED_S3`; `log_buffer` (#313); and assets_cc0.py, as the
+    copy has no repository, as in round 2.
+  - **Not measured:** macOS; the console, which #392's one sector per read, #393's filters and #394's loading under
+    a sound wait for; the make build; the emulator's ctest on Linux. The whole run wasn't repeated after 459ae41b:
+    only what's named above.
 
 ## Hardware on the bench
 
