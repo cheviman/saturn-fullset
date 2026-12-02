@@ -4,9 +4,9 @@
 #               binary inside an SH-2 program, which copies it into sound RAM; saturn_add_sound_driver():
 #               Janus's 68000 sound driver (sdk/sound) inside an SH-2 program, for libjanus's scsp_sound_*
 #               API (#106). No shell.
-# Version:      0.4.0
+# Version:      0.5.0
 # Created:      21-11-2026
-# Modified:     23-11-2026
+# Modified:     02-12-2026
 # Author:       Sebastian Toyos
 
 #   saturn_add_m68k_program(<name>
@@ -25,11 +25,14 @@
 # asset, between the symbols <name>_m68k and <name>_m68k_end (extern const uint8_t[] in C), and the program
 # copies it into sound RAM before SMPC's SNDON.
 #
-#   saturn_add_sound_driver(<program>)
+#   saturn_add_sound_driver(<program>
+#   	[COMPILE_OPTIONS <options>...])   # a test's driver models only (sdk/tests/sound_replay, #403)
 #
 # Builds Janus's sound driver (sdk/sound, installed in share/janus/sound) for <program> and puts it in the
 # program's .rodata between janus_sound_driver_m68k and janus_sound_driver_m68k_end, which scsp_sound_init()
-# copies into sound RAM. Called from the folder that made <program>, as saturn_embed_m68k_program.
+# copies into sound RAM. Called from the folder that made <program>, as saturn_embed_m68k_program. A program's
+# driver takes no COMPILE_OPTIONS: they are for a test that builds the driver with one of its test macros
+# (driver.c's SOUND_DRIVER_MODEL_CA_STALE and SOUND_DRIVER_TEST_CA_UNWAITED), which change what it does.
 #
 #   saturn_m68k_found(<var>)
 #
@@ -193,6 +196,10 @@ function(saturn_embed_m68k_program program name)
 endfunction()
 
 function(saturn_add_sound_driver program)
+	cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "COMPILE_OPTIONS")
+	if(arg_UNPARSED_ARGUMENTS)
+		message(FATAL_ERROR "saturn_add_sound_driver(${program}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
+	endif()
 	if(NOT TARGET ${program})
 		message(FATAL_ERROR "saturn_add_sound_driver: no program '${program}' (saturn_add_disc makes it)")
 	endif()
@@ -208,6 +215,7 @@ function(saturn_add_sound_driver program)
 	set(_driver ${program}_sound_driver)
 	saturn_add_m68k_program(${_driver}
 		SOURCES "${_sound}/vectors.sx" "${_sound}/driver.c"
+		COMPILE_OPTIONS ${arg_COMPILE_OPTIONS}
 		INCLUDE_DIRECTORIES "${_sound}" "${SATURN_JANUS_STAGE}/include/janus")
 	# scsp/sound.h is read from the stage, which janus_stage fills; an installed Janus has no such target.
 	if(TARGET janus_stage)

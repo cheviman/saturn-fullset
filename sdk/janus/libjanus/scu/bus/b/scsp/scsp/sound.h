@@ -5,7 +5,7 @@
  *                  Read by both compilers, so it holds only numbers: no types, no libc.
  *    Version:      0.5.0
  *    Created:      23-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     02-12-2026
  *    Author:       Sebastian Toyos
  *
  *    Every offset is in bytes and every field is a 16-bit word (a long where it says so), big endian as both
@@ -109,10 +109,10 @@
  * so a slot reaches 65,536 samples of a sample. Moving SA on while the slot plays can't be done at a sample: the
  * manual doesn't say when a slot reads SA (the native reads it at every sample), and the 68000 can't time a write
  * to one. So the slot loops over a ring with SA, LSA and LEA fixed, and the driver copies the sample into the half
- * the slot has left. Two blocks of 4096 samples, the unit in which CA tells where a slot reads (p. 88), so the
+ * the slot has left. Two blocks of 4096 samples, the unit in which CA tells where a slot reads (p. 89), so the
  * driver sees which block the slot is in; LSA 0 and LEA at the end of the second block, and one sample more there,
  * the same as the ring's first (p. 38: the data at SA+LSA and at SA+LEA are the same). */
-#define SCSP_SOUND_RING_BLOCK		4096	/* samples: CA's unit (ST-077-R2 p. 88) */
+#define SCSP_SOUND_RING_BLOCK		4096	/* samples: CA's unit (ST-077-R2 p. 89) */
 #define SCSP_SOUND_RING_LEA		(2 * SCSP_SOUND_RING_BLOCK)
 #define SCSP_SOUND_RING_SAMPLES		(SCSP_SOUND_RING_LEA + 1)
 

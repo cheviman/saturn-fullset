@@ -4508,6 +4508,48 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - **Video is its own issue, #400** (01-12-2026, Sebas). #17's title asked for STM and Cinepak, but #50 rules them
     out: Cinepak is only the yardstick. #17 is only streamed audio now. #400 is the player, for the codec of our
     own that #50 has to design, and it waits for that. Nothing of it is started.
+- **After a key on the driver follows CA only once it has given 0** (02-12-2026, #403). The driver finds where a
+  slot reads by its CA: a stream's ring is in block 0 or 1 by it, a feed's slot in block 0 to `blocks - 1`, and each
+  block the slot leaves is refilled or cleared (#175, #17). Right after a key on, CA could still be the last play's:
+  ST-077-R2 says KYONEX executes the key on of every slot whose KYONB is set (p. 35, Figure 4.8) and that CA gives how
+  far from SA the slot's output is, in units of 4096 samples (p. 89, the register on p. 28), and neither page says
+  when, after KYONEX, CA gives the new play's. No console run has measured it. The native's key on puts it at 0 at
+  once (`ScspEngine::_keyOn` sets `fcnt` to 0), so the native can't show what the console does.
+  - **What changed**: `feed_service()` and `stream_service()` take the slot to be in block 0, where every play starts,
+    until CA has given 0 since the key on (`ca_is_new()`, `driver.c`). A play is in block 0 for its first 4096
+    samples, 93 ms at 44.1 kHz, and the driver reads a slot's CA at every pass of its loop, far more often. Before,
+    a feed replayed on a slot stopped in block 2 would have taken an old CA of 2 as two blocks played: it would have
+    cleared blocks 0 and 1 of the new play while the slot played them, and counted them in ENTERED, which the SH-2
+    writes by.
+  - `//?` If the console kept the old CA for longer than a play's first block, no reading of CA could tell the two
+    plays apart, and the driver would need another clock (timer A counts samples). That is the console's run in
+    #403's Done when: a slot played until CA isn't 0, keyed off and on, its CA read again and again right away, with a
+    slot that never played beside it.
+  - **The check**, `sdk/tests/sound_replay.py` (native only): a sound played on slot 0 at 0.75 of its rate, stopped
+    in the ring's block 1 (a stream) or 2 (a feed of 6 blocks), and played again on slot 0 on the left beside slot 1,
+    which never played, on the right. Both channels must be the sound from its first sample, interpolated (#376), from
+    the frame they were keyed on. Four builds of the driver each: as programs have it; as it was before #403
+    (`SOUND_DRIVER_TEST_CA_UNWAITED`); with a model of an old CA (`SOUND_DRIVER_MODEL_CA_STALE`: after a key on, the
+    first 4 reads of a slot's CA give the last read before it); and the control, the model with the driver as it
+    was, whose left channel must lose the replay's start and whose right channel must not. The model is not the
+    console: it shows that the driver doesn't depend on when CA changes, and that the check sees it when it does.
+  - **The run** (native emulator, BIOS 1.01a (U), Windows, 02-12-2026, 1,600 frames a disc): every channel of the
+    three builds that must pass is the sound from its first sample to its last, in 23 blocks (the stream) or 14 (the
+    feed), the worst block's residual 5.5e-05 against the 0.001 bound, the floor model 0.66 off (#376). The driver as
+    it was before #403 passes too: on the native it can't lose a replay's start. The control's replayed slot loses
+    it, the left: the stream's first block 0.72 off the sound (45 failures), the feed's 1.0 (22 failures, its first
+    blocks cleared under the slot); its right channel, the slot that never played, is the sound whole, as in the
+    other builds. So with a CA that keeps the last play's for 4 reads, the driver of #403 starts the replay from its
+    first sample and the driver before it doesn't.
+  - Measured on the way, on the native: a stream's command keys its slot on after copying the ring's first block, so
+    the second of two `STREAM`s sounded 1,034 outputs (23 ms) after the first; a feed of 6 blocks was ready to key on
+    5 to 6 frames after its open (the driver clears 256 samples a pass), and two opened together 10 frames after.
+    `scsp.h` says "some 10 ms a channel for 8 blocks": `//?` the native is about ten times that, and whether the
+    native's 68000 or the figure is wrong isn't known (the console's own time isn't measured).
+  - **Linux** (WSL, gcc, its own tools and SDK, round 3's native): the same result, and the 8 discs' `A.BIN` and the
+    4 drivers byte for byte the Windows ones. `sound_stream`, `song`, `audio_stream` pass on both as before; on
+    Windows `sound_pcm`, `cdda`, `fs_load` and `audio_stream`'s three controls too.
+  - Not run: the console (#403's Done when, above); macOS.
 - **A modern video decoder doesn't fit in two SH-2 at a size worth playing** (30-11-2026, #50). `sdk/tests/video.py`
   encodes a clip with x264 as H.264 baseline (one I frame, then P frames with one reference), decodes it on the
   native with h264bsd (Android's decoder, 42bcb5d, Apache 2.0, cloned by `--fetch` and only measured) and checks the
