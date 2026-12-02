@@ -5,11 +5,11 @@
 #               and fails when it doesn't hold: every strip and white balance grey is the colour the program
 #               wrote, the back screen is its two greys, and both pages were seen. With --control, the
 #               control disc's patches must be the top image as it is.
-#               On the native the control's sprite patches of row A fail: #316 (palette sprites in colour RAM
-#               mode 2 lose their low 3 bits), so they read 248 for 255.
+#               Before #316 the native failed the control's sprite patches of row A: palette sprites in colour
+#               RAM mode 2 lost their low 3 bits and read 248 for 255.
 # Version:      0.1.0
 # Created:      29-11-2026
-# Modified:     29-11-2026
+# Modified:     02-12-2026
 # Author:       Sebastian Toyos
 #
 #   py sdk/tests/cc_ratio/cc_ratio.py build/sdk/tests/cc_ratio/cc_ratio.cue

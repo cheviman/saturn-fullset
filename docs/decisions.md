@@ -5301,6 +5301,15 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   arithmetic); with the shift put back its 4 mode 2 cases fail and the mode 0 one passes. `cc_ratio.py --control`
   passes (the base 056effe5 fails its 12 sprite patches of row A). Ten games, 40 frames: all the same as the base's.
   Not measured: Linux and macOS (the round's coordinator), the console.
+- **A line is cut only when it is longer than the vertex range** (#146, 02-12-2026): -1024..1023 (ST-013-R3 6.7,
+  p.105), so 2047 dots an axis, and the quad's edge buffers hold 2048. The 999-dot cut was htmlsaturn's; htmlsaturn
+  is legacy and keeps it. `emu/tests/vdp1/long_shapes.cpp`: with 999 put back 8 of its 10 cases fail and the two
+  999-dot ones pass; with the old 1024-entry edge buffers alone the two shapes over 1024 rows fail.
+  `mic3d_ortho1`'s table 5, which the console draws and the base left black, is drawn; `mic3d_ortho4` (control) gives
+  the base's frame. `mic3d.py` no longer excuses a face over 999 dots: the 18 modes whose discs had one pass
+  (the base fails modes 2 and 14 with the check strict). Ten games, 40 frames: all the same.
+  //? A vertex outside the range (bits 15-11 not copies of bit 10) is taken as 16 bits and its long lines are cut;
+  the manual doesn't say what the VDP1 does, and the console is unmeasured.
 
 ## Hardware on the bench
 
