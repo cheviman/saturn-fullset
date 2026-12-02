@@ -1647,14 +1647,20 @@ The test, [`tests/perf_meter`](tests/perf_meter), has 13 steps with a known load
 them are a frame of three fields, one with nothing to draw, a drawing that is cut and one with the meter shown.
 `perf_meter.py` compares every figure with the emulator's own cycles, never the FRT: marks in `--events` for the
 master, the SCI's characters in `--sci-out` for the slave, and the start of the drawing and the end of the frame for
-the VDP1. It also checks the memory, the text on the screen and the costs, and compares dumps before the meter is
+the VDP1. It also checks the memory (the heaps against their blocks in the dumps, the rest against what
+`perf_meter_test.h` says the program takes: VDP1 VRAM's regions, dbgio's VDP2 VRAM and colours, a bit map's plane
+and its palette, the program's own ranges and a sound RAM it fills, #388), the text on the screen and the costs, and
+compares dumps before the meter is
 shown, while it is, and after it is hidden, in colour RAM modes 1 and 0. Its tolerances come from the FRT's tick and
 the cost of reading it, and were set before the results were seen. The native reads FRC 256 ticks low now and then
 (#313). The program looks for such reads, and a figure off by exactly that passes only if it finds some. On the
 native a drawing's time doesn't depend on its list (#387), so for the VDP1 the test checks the interval the machine
 gives, and not how long a list takes.
 
-Each control has to fail for its own reason: `stale` keeps the first frame's figures, `wrong_counter` reads FRC
+//? The native has no RAM cartridge (its `--cart` takes backup ones), so the cartridge's figure is measured nowhere.
+
+Each control has to fail for its own reason: `stale` keeps the first frame's figures and reads the memory before the
+program takes any (the sound RAM before its driver), `wrong_counter` reads FRC
 without its wraps, `colours` doesn't give the colours back, and `shown` leaves the meter on:
 
 ```
@@ -1895,6 +1901,18 @@ needs and never places it by address:
 | Low work RAM | 1 MB at `0x00200000` (`LWRAM`) | nothing | `lwram_malloc`, `lwram_memalign`, `lwram_realloc`, `lwram_free` (`<mm/lwram.h>`) |
 | VDP1 VRAM | 512 KB | the command tables, from `vdp1_vram_partitions_set` | `sprite_vram` (liblayer2d), `vram_pool` over any region |
 | VDP2 VRAM | 512 KB in four banks | dbgio's top 16 KB of bank B1 | liblayer2d's planes with `plane_banks`, which plans around the bytes a program keeps at a bank's end; `vram_pool` over a bank |
+| Colour RAM | 4 KB, 2 KB in mode 0 | dbgio's last 16 colours | liblayer2d's planes, rotation screens and sprite formats from the entries the program gives them |
+| Sound RAM | 512 KB | the sound driver, once `scsp_sound_init` loads it | `scsp_sound_sample_load` and the streams, after the driver |
+| RAM cartridge | 1 or 4 MB, once `dram_cart_init` finds it | nothing | `dram_cart_malloc`, `dram_cart_memalign`, `dram_cart_realloc`, `dram_cart_free` (`<mm/dram_cart_heap.h>`) |
+
+What is used of each (#388): the two work RAMs' and the cartridge's heaps walk with `mm_stats_walk` (the cartridge's
+as `MM_STATS_TYPE_DRAM_CART`), VDP1 VRAM's with `sprite_vram_free_get`, sound RAM's with `scsp_sound_free_get`, which is
+0 when it is full and before the driver, so `scsp_sound_loaded` tells the two apart. The VDP2 keeps no record of what
+is in its memories, so `vdp2/usage.h` counts what it is told, once where it overlaps: dbgio's own while it is
+started, the colour RAM the libraries' palettes take (what they tell dbgio, #355), and the ranges a program adds with
+`vdp2_usage_add`, its own and its layers' (`plane_layer_usage_add`, `rotation_layer_usage_add`, after each
+`plane_layer_set` or `rotation_layer_set`). It is a query and not a check of the memory: what nobody told is free.
+A program that calls none of these links none of them.
 
 dbgio's 16 KB are not all it needs on the VDP2. With its default parameters it also takes NBG3 and two timings of
 B1's cycle pattern, until `dbgio_dev_deinit`. It works beside a program's own planes (#345), and neither replaces

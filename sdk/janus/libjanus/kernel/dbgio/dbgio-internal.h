@@ -57,6 +57,13 @@ extern void __dbgio_font_1bpp_4bpp_decompress(const dbgio_font_t *font, uint8_t 
  * text takes dbgio's colours (#355) */
 extern void __dbgio_vdp2_cram_claims_clear(void);
 
+/* What vdp2/usage.h reads of dbgio (#388), [first, end) as CPU addresses: the
+ * VDP2 VRAM and the colours the default parameters take while they are started
+ * (false when they aren't), and what a library told dbgio_vdp2_cram_claim last */
+extern bool __dbgio_vdp2_default_vram_get(uintptr_t *first, uintptr_t *end);
+extern bool __dbgio_vdp2_default_cram_get(vdp2_cram_t *first, vdp2_cram_t *end);
+extern void __dbgio_vdp2_cram_claim_get(dbgio_vdp2_cram_user_t user, vdp2_cram_t *first, vdp2_cram_t *end);
+
 __END_DECLS
 
 #endif /* !_KERNEL_DBGIO_INTERNAL_H_ */

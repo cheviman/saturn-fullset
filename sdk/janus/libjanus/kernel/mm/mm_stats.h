@@ -12,7 +12,9 @@ typedef enum mm_stats_type {
     MM_STATS_TYPE_JANUS,
     MM_STATS_TYPE_USER,
     /* Low work RAM's heap, mm/lwram.h (#39) */
-    MM_STATS_TYPE_LWRAM
+    MM_STATS_TYPE_LWRAM,
+    /* The RAM cartridge's heap, mm/dram_cart_heap.h (#388) */
+    MM_STATS_TYPE_DRAM_CART
 } mm_stats_type_t;
 
 typedef struct mm_stats_walk_entry {

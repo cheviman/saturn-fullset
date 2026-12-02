@@ -78,8 +78,12 @@ typedef void (*scsp_sound_init_hook_t)(void);
 
 void scsp_sound_init_hook_set(scsp_sound_init_hook_t hook);
 
-/* Bytes of sound RAM left for samples. 0 before scsp_sound_init(). */
+/* Bytes of sound RAM left for samples. 0 before scsp_sound_init(), and when sound RAM is full. */
 uint32_t scsp_sound_free_get(void);
+
+/* Whether scsp_sound_init() loaded the driver: what tells a full sound RAM, whose scsp_sound_free_get() is 0 too,
+ * from one with no driver (#388, Sebastian Toyos, 02-12-2026). */
+bool scsp_sound_loaded(void);
 
 /* Copies length samples from data (8-bit: bytes; 16-bit: words, as the SCSP reads them, data 2-aligned)
  * into sound RAM after the driver and what was loaded before, and fills sample. A sample longer than

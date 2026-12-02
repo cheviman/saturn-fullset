@@ -1,9 +1,9 @@
 /**
  *    Name:         perf_meter.c
  *    Description:  The on-screen performance meter (#29): perf_meter.h says what it counts and what it needs.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     02-12-2026 (#388: VDP2 VRAM, colour RAM, the cartridge and sound RAM known)
  *    Author:       Sebastian Toyos
  *
  *    It measures with what Janus has: the FRT counters (cpu/perf.h, #114), the job system's (cpu/job.h, #49), the
@@ -46,6 +46,7 @@ extern __typeof__(dram_cart_size_get) dram_cart_size_get __weak;
 extern __typeof__(input_count) input_count __weak;
 extern __typeof__(input_get) input_get __weak;
 extern __typeof__(scsp_sound_free_get) scsp_sound_free_get __weak;
+extern __typeof__(scsp_sound_loaded) scsp_sound_loaded __weak;
 extern __typeof__(sprite_vram_free_get) sprite_vram_free_get __weak;
 
 // The counter everything on the master is measured with. sdk/tests/perf_meter's control builds this file with
@@ -775,6 +776,7 @@ perf_meter_memory_get(perf_meter_zone_t zone, perf_meter_memory_t *memory)
 	assert(zone < PERF_METER_ZONE_COUNT);
 
 	vdp1_vram_partitions_t partitions;
+	vdp2_usage_t usage;
 
 	(void)memset(memory, 0, sizeof(*memory));
 	memory->present = true;
@@ -796,22 +798,25 @@ perf_meter_memory_get(perf_meter_zone_t zone, perf_meter_memory_t *memory)
 			memory->free += partitions.remaining_size;
 		}
 		break;
-	//? Nothing in the SDK says what is used of these three (#388).
+	// #388: what vdp2/usage.h was told, always known: dbgio's, the palettes' and what was added.
 	case PERF_METER_ZONE_VDP2_VRAM:
-		memory->size = VDP2_VRAM_SIZE;
-		break;
 	case PERF_METER_ZONE_CRAM:
-		memory->size = VDP2_CRAM_SIZE;
+		vdp2_usage_get((zone == PERF_METER_ZONE_CRAM) ? VDP2_USAGE_CRAM : VDP2_USAGE_VRAM, &usage);
+		memory->size = usage.size;
+		memory->free = usage.free;
+		memory->known = true;
 		break;
+	// The cartridge's heap (mm/dram_cart_heap.h), once the program has used it (#388).
 	case PERF_METER_ZONE_CART:
 		memory->size = (dram_cart_size_get != NULL) ? dram_cart_size_get() : 0;
 		memory->present = (memory->size != 0);
+		memory->known = memory->present && _heap_free_get(MM_STATS_TYPE_DRAM_CART, &memory->free);
 		break;
+	// A full sound RAM's free is 0 too: scsp_sound_loaded tells them apart (#388).
 	case PERF_METER_ZONE_SOUND_RAM:
 		memory->size = SCSP_SOUND_RAM_SIZE;
-		memory->free = (scsp_sound_free_get != NULL) ? scsp_sound_free_get() : 0;
-		//? It is 0 with no driver loaded too (#388).
-		memory->known = (memory->free != 0);
+		memory->known = (scsp_sound_loaded != NULL) && scsp_sound_loaded();
+		memory->free = memory->known ? scsp_sound_free_get() : 0;
 		break;
 	default:
 		break;

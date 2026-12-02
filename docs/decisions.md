@@ -721,6 +721,41 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   Measured on the native emulator with `sdk/tests/lwram` (576058c). Left aside: the same heap made at start in
   `__mm_init`, which measured the same layout (3,188 bytes of control block, 15 blocks of 64 KB) but changed every
   program's binary and wrote into low work RAM whether the program used it or not.
+- **What is used of the four memories without an allocator is read at run time, from those who place things there**
+  (02-12-2026, #388).
+  - **VDP2 VRAM and colour RAM: a query (`vdp2/usage.h`), not a build step and not a watch.** The places are worked
+    out as the program runs (`plane_layer_set` plans when it is called, dbgio takes its bytes when it starts), so no
+    tool sees them at build time; and the VDP2 keeps no record of its own. So it counts what it is told, once where
+    ranges overlap: dbgio's 16 KB and 16 colours while it is started with its default parameters, the colour RAM the
+    libraries' palettes take (the claims they already make to dbgio for #355, read back, so nothing new is asked of
+    them), and the ranges a program adds, its own and its layers' (`plane_layer_usage_add`, `rotation_layer_usage_add`,
+    called by the program after each set). Dead: liblayer2d adding its layers by itself in `plane_layer_set`, which
+    would change every program with planes, and #388 asks that a program that uses none of it doesn't change by a
+    byte. Colour RAM's size is its mode's: in mode 0 the VDP2 writes each entry in both halves (ST-058-R2 Figure 3.10,
+    p. 44), so it has 800H bytes and a range in the second half counts as the first's.
+    //? The coefficient table in colour RAM (RAMCTL CRKTE, p. 45) is nobody's claim: a program that puts it there
+    //? adds it itself.
+  - **The RAM cartridge gets a heap, as low work RAM has** (`mm/dram_cart_heap.h`): a TLSF pool over the cartridge
+    `dram_cart_init` found, from `dram_cart_area_get` for `dram_cart_size_get` bytes, made on the first call, its
+    blocks in `mm_stats_walk` as `MM_STATS_TYPE_DRAM_CART`. One pool for both sizes: Janus's detection gives the 1 MB
+    cartridge's last DRAM #0 mirror (0x22580000) as its area, right before DRAM #1 (0x22600000), one range of 1 MB
+    (`dram-cart.h`'s map). Before a cartridge is found the calls give NULL and the pool stays unmade, so a later
+    `dram_cart_init` still gets its heap. //? Not measured anywhere: the native emulator has no RAM cartridge
+    (`machine.h`'s `CART_OPTIONS` are backup ones), and no console run has had one.
+  - **Sound RAM: `scsp_sound_loaded`.** `scsp_sound_free_get` gives 0 both before the driver and when it is full;
+    the driver's end (`_next`) is never 0 once it is loaded, so that tells them apart.
+  - **What #388 adds to a library's file is at its end, its include with it.** A line added above moves the
+    `__LINE__` of every assert below it: with the three functions in the middle of dbgio's `vdp2.c`, hello, music
+    and the other programs with dbgio, none of them using #388, changed by 16 bytes: line numbers 719 and 730 became
+    764 and 775.
+  - Measured on the native emulator with `sdk/tests/perf_meter.py` (`perf_meter_times`): VDP2 VRAM 94,384 bytes
+    used of 524,288 (dbgio's 16 KB, a 512x256 bit map's 64 KB at 4 bits, the record's and the program's own
+    ranges), colour RAM 230 of 4,096, sound RAM 524,288 used and 0 free after the driver and samples until none
+    fits, each what `perf_meter_test.h` says; its stale control reads them before anything is taken (16,384,
+    32, and sound not known) and fails all three. The cartridge: none on the native, so not shown, and its
+    figures are measured nowhere. A program that uses none of it: of the SDK's 561 discs, built with and without
+    #388 at the same path, the 556 that don't link libmeter are the same byte for byte; the five
+    `game2d_meter` ones show the meter's memory, so they change.
 - **satasset's models come from Wavefront OBJ and MTL first, glTF next** (Sebas, 21-11-2026, #85). OBJ is
   plain text that every modelling tool writes, so its reader is a page of our own (`tools/asset/model.c`)
   and no third party's code comes in; glTF carries normals, materials and textures in one file at the price

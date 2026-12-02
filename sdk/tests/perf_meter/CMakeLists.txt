@@ -3,9 +3,9 @@
 #               (times.c) and that show and hide it over a program's own plane, sprites and colours (screen.c).
 #               sdk/tests/perf_meter.py configures it, runs the discs and compares them with the emulator's cycles
 #               and dumps.
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      30-11-2026
-# Modified:     30-11-2026
+# Modified:     02-12-2026 (#388: the times discs fill sound RAM)
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -22,25 +22,29 @@ add_subdirectory("${SATURN_SDK}" sdk)
 
 # A disc: its name, its sources and, after DEFINES, its program's definitions.
 function(_disc name)
-	cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "SOURCES;DEFINES")
+	cmake_parse_arguments(PARSE_ARGV 1 arg "SOUND" "" "SOURCES;DEFINES")
 	saturn_add_disc(${name}
 		SOURCES ${arg_SOURCES}
 		LIBRARIES meter layer2d
 		IP_TITLE "SATURN-FULLSET PERF METER"
 	)
 	target_compile_definitions(${name} PRIVATE ${arg_DEFINES})
+	# times.c fills sound RAM after the driver (#388).
+	if(arg_SOUND)
+		saturn_add_sound_driver(${name})
+	endif()
 endfunction()
 
 # The figures, with frt_perf's loops, whose cycles are the SH7604 manual's. perf_meter_times_console is the one for a
 # console: the steps go round with the meter shown, and START hides it.
 set(_times times.c "${SATURN_SDK}/tests/frt_perf/loops.sx")
-_disc(perf_meter_times SOURCES ${_times})
-_disc(perf_meter_times_console SOURCES ${_times} DEFINES TEST_CONSOLE=1)
+_disc(perf_meter_times SOUND SOURCES ${_times})
+_disc(perf_meter_times_console SOUND SOURCES ${_times} DEFINES TEST_CONSOLE=1)
 
 # Their controls: the program doesn't take the new figures, and the library (its source built in, so ld takes none
 # of libmeter's) counts with FRC alone.
-_disc(perf_meter_times_stale SOURCES ${_times} DEFINES TEST_CONTROL_STALE=1)
-_disc(perf_meter_times_wrong_counter SOURCES ${_times} meter_wrong_count.c)
+_disc(perf_meter_times_stale SOUND SOURCES ${_times} DEFINES TEST_CONTROL_STALE=1)
+_disc(perf_meter_times_wrong_counter SOUND SOURCES ${_times} meter_wrong_count.c)
 
 # Showing and hiding it, in colour RAM's modes 1 and 0. The _without ones are the same programs with no meter, and
 # perf_meter_screen_colours is the control whose library doesn't give the program its colours back.

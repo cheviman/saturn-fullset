@@ -5,9 +5,9 @@
  *                  works out their cycle patterns (plane_banks, #123) and streams a map into its page as the
  *                  plane scrolls. The pattern name rules are pattern_name.c's since #124. scroll_plane.h says where everything goes; sdk/tests/planes/planes_rules.py works
  *                  the same out apart.
- *    Version:      0.1.3
+ *    Version:      0.1.4
  *    Created:      23-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     02-12-2026 (#388: plane_layer_usage_add)
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2); each names its page, table or figure.
@@ -929,4 +929,44 @@ plane_vram_get(const plane_layer_t *layer, vdp2_scrn_t screen)
 
 	assert((state->plane != NULL) || !"plane: no plane on that screen");
 	return VDP2_VRAM_ADDR(0, state->cg_vram);
+}
+
+// #388's include is here and not with the others: a line added above would move the __LINE__ of every
+// assert below it, and a program that doesn't use what follows has to stay the same byte for byte.
+#include <vdp2/usage.h>
+
+// #388: the pieces as _place and plane_layer_set put them. The colour RAM isn't added: the palettes' is what
+// _cram_place told dbgio_vdp2_cram_claim, which vdp2_usage_get reads.
+bool
+plane_layer_usage_add(const plane_layer_t *layer)
+{
+	assert(layer != NULL);
+
+	bool kept = true;
+
+	vdp2_usage_clear(layer);
+	for (int k = 0; k < PLANE_SCREENS; k++) {
+		const plane_state_t * const state = &layer->nbg[k];
+		const plane_t * const plane = state->plane;
+
+		if (plane == NULL) {
+			continue;
+		}
+		if (plane->bitmap) {
+			kept = vdp2_usage_add(layer, VDP2_USAGE_VRAM, state->cg_vram, _bitmap_bytes(plane)) && kept;
+		} else {
+			kept = vdp2_usage_add(layer, VDP2_USAGE_VRAM, state->pn_vram, _page_bytes(plane, state->two_words)) &&
+			    kept;
+			kept = vdp2_usage_add(layer, VDP2_USAGE_VRAM, state->cg_vram,
+			    (uint32_t)plane->tile_count * _tile_bytes(plane)) && kept;
+		}
+		if ((k < 2) && plane->line_scroll) {
+			kept = vdp2_usage_add(layer, VDP2_USAGE_VRAM, state->lines_vram, _lines_room(layer)) && kept;
+		}
+	}
+	if (layer->columns_screens != 0) {
+		kept = vdp2_usage_add(layer, VDP2_USAGE_VRAM, layer->columns_vram, _columns_bytes(layer)) && kept;
+	}
+
+	return kept;
 }
