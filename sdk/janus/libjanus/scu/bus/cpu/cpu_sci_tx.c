@@ -76,8 +76,9 @@
 #define CHAR_BITS		12
 #define BIT_CYCLES(n, brr)	((128UL << (2 * (n))) * ((brr) + 1UL))
 
-// The counts are volatile because TXI's handler changes them too, and setting the interrupt level doesn't keep GCC
-// from moving other accesses across it (cpu_reg_sr_set's asm clobbers no memory, #358).
+// The counts are volatile because TXI's handler changes them too, and __cpu_sci_tx_flush reads them between its
+// sections, with interrupts on. Setting the interrupt level is a compiler barrier (cpu_reg_sr_set, #358), which
+// keeps the sections' own accesses in them.
 typedef struct fifo {
 	// The bytes that went in and came out since the start, so head - tail are the ones in it. The next byte goes
 	// into head % FIFO_SIZE, and the next one out is at tail % FIFO_SIZE.
