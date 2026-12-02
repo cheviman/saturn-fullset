@@ -102,6 +102,12 @@ extern void render_mesh_xform(const mesh_t *mesh,
 extern void render_cmdt_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z);
 extern void render_cmdt_nocheck_insert(const vdp1_cmdt_t *cmdt,
   fix16_t depth_z);
+/* A program's point projected as a mesh's point is (#396): with either camera
+ * its screen point is the vertex a mesh with that point and that world matrix
+ * would have, y included, so a command placed on it lands on the mesh; past
+ * int16_t's range it is held at the end it is past, as a mesh's is (#142).
+ * depth_value is the perspective's screen distance over z, or the
+ * orthographic camera's z */
 extern void render_point_xform(const fix16_mat43_t *world_matrix,
   const fix16_vec3_t *point, xform_t *xform);
 extern void render_points_xform(const fix16_mat43_t *world_matrix,

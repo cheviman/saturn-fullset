@@ -1,10 +1,10 @@
 /**
  *    Name:         sprite.c
- *    Description:  SGL's sprite module (#18, #271): slSetSprite, slDispSprite4P and slDispSpriteHV without a turn,
- *                  from spec/sgl/sprite.md
- *    Version:      0.1.0
+ *    Description:  SGL's sprite module (#18, #271, #401): slSetSprite, slDispSprite4P and slDispSpriteHV, from
+ *                  spec/sgl/sprite.md
+ *    Version:      0.2.0
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     02-12-2026 (0.2.0: slDispSpriteHV with a turn, by #361's sine and rounding, #401)
  *    Author:       Sebastian Toyos
  *
  *    Each call makes its command and takes its slot of the frame's list (list.c), which keeps its own copy: a
@@ -33,8 +33,61 @@
 /* pos, the first argument of slDispSpriteHV */
 enum { SGL_POS_X, SGL_POS_Y, SGL_POS_Z, SGL_POS_SCALE_X, SGL_POS_SCALE_Y };
 
+/* slDispSpriteHV's sine and cosine with a turn (sprite.md, "The sine and cosine", #361): the step i = angle >> 1
+ * (32768 a turn), its quarter i >> 13 and the step in the quarter k = i & 8191. v(k) is the true sine rounded
+ * down, the table of math.c's first quarter, plus 2 below k 4096 and plus 1 from there on. */
+#define SGL_HV_STEP_SHIFT	1
+#define SGL_HV_QUARTER_SHIFT	13
+#define SGL_HV_QUARTER_STEPS	8192
+#define SGL_HV_HALF_QUARTER	4096
+#define SGL_HV_LOW_ADD		2
+#define SGL_HV_HIGH_ADD		1
+/* The cosine is the sine a quarter turn on: 4000H in ANGLE's units. */
+#define SGL_HV_QUARTER_TURN	0x4000
+#define SGL_HV_ANGLE_MASK	0xFFFF
+
+/* The zoom point's code with a turn (sprite.md): bits 1-0 its column (1 left, 2 middle, 3 right) and bits 3-2 its
+ * row (1 top, 2 middle, 3 bottom); a code with either at 0 (0 to 4, 8, C) is invalid and is the center's, A. */
+#define SGL_HV_ZOOM_SHIFT	8
+#define SGL_HV_ZOOM_CODE_MASK	0x0F
+#define SGL_HV_ZOOM_COLUMN_MASK	0x03
+#define SGL_HV_ZOOM_ROW_SHIFT	2
+#define SGL_HV_ZOOM_CENTER_CODE	0x0A
+#define SGL_HV_ZOOM_NEAR	1
+#define SGL_HV_ZOOM_FAR		3
+
+/* v(k) for the step in a quarter, k from 0 to 8191: v(0) 2, v(4095) 46334, v(4096) 46341, v(8191) 65536. */
+static int32_t
+_sgl_hv_step(uint32_t k)
+{
+	const int32_t add = (k < SGL_HV_HALF_QUARTER) ? SGL_HV_LOW_ADD : SGL_HV_HIGH_ADD;
+
+	return (int32_t)_sgl_sine_quarter_get(k) + add;
+}
+
+/* The sine: v(k) in the first quarter, v(8191 - k) in the second, their NOT (-v - 1) in the third and fourth. A
+ * quarter goes down the one before it from its last step, so no quarter has a step of its own for the exact
+ * quarter turn, and 4000H is 65536 with a cosine of -3. */
+static FIXED
+_sgl_hv_sine(uint32_t angle)
+{
+	const uint32_t i = (angle & SGL_HV_ANGLE_MASK) >> SGL_HV_STEP_SHIFT;
+	const uint32_t quarter = i >> SGL_HV_QUARTER_SHIFT;
+	const uint32_t k = i & (SGL_HV_QUARTER_STEPS - 1);
+	const int32_t v = _sgl_hv_step(((quarter & 1) != 0) ? (SGL_HV_QUARTER_STEPS - 1 - k) : k);
+
+	return (quarter < 2) ? v : ~v;
+}
+
+/* [a]: a 16.16 product divided by 65536 and rounded down, as 64 bits (sprite.md). */
+static int64_t
+_sgl_hv_product(int64_t a, FIXED b)
+{
+	return (a * b) >> SGL_FIXED_SHIFT;
+}
+
 static bool
-_sgl_x_allowed(FIXED x, const sgl_window_t *window)
+_sgl_x_allowed(int64_t x, const sgl_window_t *window)
 {
 	const int64_t first = window->left - window->center_x - SGL_LIMIT_X;
 	const int64_t last = window->right + 1 - window->center_x + SGL_LIMIT_X;
@@ -43,7 +96,7 @@ _sgl_x_allowed(FIXED x, const sgl_window_t *window)
 }
 
 static bool
-_sgl_y_allowed(FIXED y, const sgl_window_t *window)
+_sgl_y_allowed(int64_t y, const sgl_window_t *window)
 {
 	const int64_t first = window->top - window->center_y - SGL_LIMIT_Y;
 	const int64_t last = window->bottom + 1 - window->center_y + SGL_LIMIT_Y;
@@ -164,9 +217,81 @@ _sgl_scaled_size(uint16_t size, FIXED scale)
 	return (dots > 0) ? (uint16_t)(dots - 1) : 0;
 }
 
-/* Angle 0 alone, the scaled sprite. //? With any other angle SGL draws a four-corner sprite with a sine spec/
- * gives exactly since #361, and libsgl doesn't have it yet (#401): until then nothing is drawn and it returns 0
- * here, as for a sprite that can't be drawn. */
+/* With a turn (sprite.md, "Any other angle gives a four-corner sprite", #361): the scaled size w x h turned
+ * around the zoom point (px, py), each product rounded down on its own, then each coordinate to a dot. */
+static bool
+_sgl_hv_turned(FIXED *pos, SPR_ATTR *attr, ANGLE angle, const sgl_window_t *window)
+{
+	const TEXTURE * const texture = &_sgl_system.textures[attr->texno];
+	const FIXED sine = _sgl_hv_sine((uint16_t)angle);
+	const FIXED cosine = _sgl_hv_sine((uint32_t)(uint16_t)angle + SGL_HV_QUARTER_TURN);
+
+	uint32_t code = (attr->dir >> SGL_HV_ZOOM_SHIFT) & SGL_HV_ZOOM_CODE_MASK;
+	uint32_t column = code & SGL_HV_ZOOM_COLUMN_MASK;
+	uint32_t row = code >> SGL_HV_ZOOM_ROW_SHIFT;
+
+	if ((column == 0) || (row == 0)) {
+		code = SGL_HV_ZOOM_CENTER_CODE;
+		column = code & SGL_HV_ZOOM_COLUMN_MASK;
+		row = code >> SGL_HV_ZOOM_ROW_SHIFT;
+	}
+
+	/* A negative scale gives a negative size. Half a size is exact for a side that is a multiple of 8 (sprite.md):
+	 * //? one that isn't isn't measured, and is halved towards 0 here. */
+	const int64_t w = (int64_t)texture->Hsize * pos[SGL_POS_SCALE_X];
+	const int64_t h = (int64_t)texture->Vsize * pos[SGL_POS_SCALE_Y];
+	const int64_t px = (w * (int64_t)(column - SGL_HV_ZOOM_NEAR)) / 2;
+	const int64_t py = (h * (int64_t)(row - SGL_HV_ZOOM_NEAR)) / 2;
+
+	/* //? A size or a product past 32 bits isn't measured (sprite.md): here they are 64 bits until the dot. */
+	int64_t corner[SGL_CORNERS][2];
+
+	corner[0][0] = pos[SGL_POS_X] + _sgl_hv_product(py, sine) - _sgl_hv_product(px, cosine);
+	corner[0][1] = pos[SGL_POS_Y] - _sgl_hv_product(px, sine) - _sgl_hv_product(py, cosine);
+	corner[1][0] = corner[0][0] + _sgl_hv_product(w, cosine);
+	corner[1][1] = corner[0][1] + _sgl_hv_product(w, sine);
+	corner[3][0] = corner[0][0] - _sgl_hv_product(h, sine);
+	corner[3][1] = corner[0][1] + _sgl_hv_product(h, cosine);
+	corner[2][0] = corner[1][0] - _sgl_hv_product(h, sine);
+	corner[2][1] = corner[1][1] + _sgl_hv_product(h, cosine);
+
+	for (uint32_t k = 0; k < SGL_CORNERS; k++) {
+		if (!_sgl_x_allowed(corner[k][0], window) || !_sgl_y_allowed(corner[k][1], window)) {
+			return false;
+		}
+	}
+
+	uint16_t * const command = _sgl_sprite_add(pos[SGL_POS_Z], window);
+
+	if (command == NULL) {
+		return false;
+	}
+
+	command[SGL_CMD_CTRL] = (uint16_t)((attr->dir & SGL_HV_DIR_MASK) | (code << SGL_HV_ZOOM_SHIFT));
+	_sgl_sprite_attributes(command, attr);
+	for (uint32_t k = 0; k < SGL_CORNERS; k++) {
+		command[SGL_CMD_XA + k * 2] = _sgl_dot((FIXED)corner[k][0]);
+		command[SGL_CMD_YA + k * 2] = _sgl_dot((FIXED)corner[k][1]);
+	}
+
+	/* The zoom point on the right turns the corners across, at the bottom down, before the corner inside the
+	 * window is looked for, each with its bit of CMDCTRL. A negative scale doesn't change CMDCTRL. */
+	if (column == SGL_HV_ZOOM_FAR) {
+		_sgl_words_swap(command, SGL_CMD_XA, SGL_CMD_XB);
+		_sgl_words_swap(command, SGL_CMD_XD, SGL_CMD_XC);
+		command[SGL_CMD_CTRL] ^= SGL_CTRL_FLIP_ACROSS;
+	}
+	if (row == SGL_HV_ZOOM_FAR) {
+		_sgl_words_swap(command, SGL_CMD_XA, SGL_CMD_XD);
+		_sgl_words_swap(command, SGL_CMD_XB, SGL_CMD_XC);
+		command[SGL_CMD_CTRL] ^= SGL_CTRL_FLIP_DOWN;
+	}
+	_sgl_list_corners_turn(command, window);
+
+	return true;
+}
+
+/* Angle 0 is the scaled sprite; any other the four-corner sprite of _sgl_hv_turned. */
 bool
 slDispSpriteHV(FIXED *pos, SPR_ATTR *attr, ANGLE angle)
 {
@@ -175,7 +300,7 @@ slDispSpriteHV(FIXED *pos, SPR_ATTR *attr, ANGLE angle)
 	const FIXED scale_y = pos[SGL_POS_SCALE_Y];
 
 	if (angle != 0) {
-		return false;
+		return _sgl_hv_turned(pos, attr, angle, window);
 	}
 
 	/* x by its whole part, y as it is, and the scales aren't looked at. */

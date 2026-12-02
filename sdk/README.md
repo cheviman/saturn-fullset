@@ -674,6 +674,20 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/insert.py build/sdk/tests/mic3d/mic3d_insert.cue
    ```
 
+   The points discs (#396), `mic3d_points0` to `mic3d_points3`, draw `points.h`'s mesh of six points and mark
+   each point with a polygon of the program's from `render_point_xform` and another from `render_points_xform`,
+   with the perspective and the orthographic camera, at 352x224 and at 320x448 in double-density interlace,
+   whose dots are half as tall as wide (#111); a line goes from point 0 to a point whose screen x is past
+   int16_t. `points.py` checks that every mark is on its point's vertex in the mesh's faces, within the dot
+   `mic3d.py` allows (#109), and that the line's far end is held at int16_t's end, as a mesh's vertex is (#142).
+   `mic3d_points_control` negates the marks' y and must fail on every mark. Built with the `render.c` before #396,
+   the perspective discs fail on every mark (y mirrored about the middle row) and all four on the far end (it
+   wrapped):
+
+   ```
+   py sdk/tests/mic3d/points.py build/sdk/tests/mic3d
+   ```
+
    `near_texture.py` measures, with no disc, what a cut textured face can draw, since the VDP1 takes no
    texture coordinates, and (#147) the same floor drawn as pieces of its character: the right pixels, the
    distance in texels from the perspective-correct picture, the quads and the VDP1 VRAM. It fails if the 4x4

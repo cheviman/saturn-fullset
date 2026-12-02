@@ -2,9 +2,9 @@
  *    Name:         math.c
  *    Description:  SGL's math module (#18): the matrix stack, the transforms and the point and vector
  *                  products, from spec/sgl/math.md
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      28-11-2026
- *    Modified:     28-11-2026
+ *    Modified:     02-12-2026 (0.1.1: the quarter wave for slDispSpriteHV's turn, #401)
  *    Author:       Sebastian Toyos
  *
  *    The conventions are math_internal.h's. What math.md doesn't settle is //? at its place, with its issue:
@@ -57,6 +57,12 @@ _sgl_sine_step(uint32_t i)
 	const FIXED value = (q == SGL_SINE_QUARTER) ? SGL_FIXED_ONE : (FIXED)_sgl_sine_quarter[q];
 
 	return (i < SGL_SINE_HALF) ? value : -value;
+}
+
+uint32_t
+_sgl_sine_quarter_get(uint32_t step)
+{
+	return _sgl_sine_quarter[step & (SGL_SINE_QUARTER - 1)];
 }
 
 void

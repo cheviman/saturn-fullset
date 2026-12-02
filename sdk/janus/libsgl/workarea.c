@@ -2,9 +2,9 @@
  *    Name:         workarea.c
  *    Description:  SGL's work area with SaturnRingLib's defaults (#269): the variables a program defines, given
  *                  here for a program that defines none, from spec/sgl/system.md
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      28-11-2026
- *    Modified:     28-11-2026
+ *    Modified:     02-12-2026 (0.1.1: SGL_WORK_EVENT_LISTS_OWN, #402)
  *    Author:       Sebastian Toyos
  *
  *    SGL's libraries leave these 22 variables to the program (system.md, "The symbols the libraries use and none
@@ -65,11 +65,15 @@ const void *SortList = _sgl_sort_list;
 const void *MasterStack = (const void *)SGL_MASTER_STACK;
 const void *TransList = (const void *)SGL_TRANS_LIST;
 
-/* //? What slInitSystem puts in the event and work lists is not in spec/ (#306). */
+/* //? What slInitSystem puts in the event and work lists is not in spec/ (#306). A program that places these four
+ * arrays itself, where their neighbours are its own (sdk/tests/sgl_events/open.c, #402), defines
+ * SGL_WORK_EVENT_LISTS_OWN and includes this file for the rest. */
+#ifndef SGL_WORK_EVENT_LISTS_OWN
 EVENT EventBuf[SGL_WORK_MAX_EVENTS];
 WORK WorkBuf[SGL_WORK_MAX_WORKS];
 EVENT *RemainEvent[SGL_WORK_MAX_EVENTS];
 WORK *RemainWork[SGL_WORK_MAX_WORKS];
+#endif
 
 const uint16_t EventSize = sizeof(EVENT);
 const uint16_t WorkSize = sizeof(WORK);

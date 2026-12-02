@@ -1,10 +1,10 @@
 /**
  *    Name:         event.c
  *    Description:  SGL's events and work memory (#16): the event list, the free stacks of EventBuf and WorkBuf and
- *                  the functions that use them, from spec/sgl/event.md (#306)
- *    Version:      0.1.0
+ *                  the functions that use them, from spec/sgl/event.md (#306, #331)
+ *    Version:      0.2.0
  *    Created:      29-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     02-12-2026 (0.2.0: #331's answers: the counts' sign and low byte, what each call writes, #402)
  *    Author:       Sebastian Toyos
  *
  *    The lists live in the program's work area (EventBuf, WorkBuf, RemainEvent, RemainWork, MaxEvents and
@@ -15,6 +15,13 @@
  *
  *    No function checks what it is given, as event.md measured SGL not to: an entry closed or given back twice is
  *    pushed again, an entry never linked is unlinked through whatever its links hold.
+ *
+ *    The counts are stored as uint16_t (interface.json) and each stack reads its own way (event.md, EventCount and
+ *    WorkCount, #331): a take refuses only a count of exactly 0 and reads the count less one as a signed 16-bit
+ *    index; an event given back goes at RemainEvent[EventCount & 255]; a work given back by slReturnWork at the
+ *    signed RemainWork[WorkCount], and by slCloseEvent at the unsigned one. Every count goes up or down in 16 bits.
+ *    //? A work area with MaxEvents above 256, and a take with a count above 7FFF other than FFFF, weren't run
+ *    (event.md): they follow the same rules here.
  */
 
 #include <stddef.h>
@@ -32,15 +39,14 @@ EVENT *EventNow;
 uint16_t EventCount;
 uint16_t WorkCount;
 
-/* //? EventCount and WorkCount are read as uint16_t; whether SGL treats them as signed is not measured (#331; event.md:
- * they never went below 0, and went past MaxEvents and MaxWorks only by an entry given back twice, s10, s11). */
+/* An event given back uses only EventCount's low byte, with no sign (event.md, EventCount: 13F gives entry 3F). */
+#define SGL_EVENT_GIVE_MASK	0x00FF
 
 void
 slInitEvent(void)
 {
 	/* event.md, slInitEvent (s1): both lists empty, both stacks full with entry i at place i. EventNow is not
-	 * written. //? Whether SGL writes the entries of EventBuf and WorkBuf themselves is not measured (#331): they
-	 * are left as they are (#306's probe read only their first 16 bytes, before the call). */
+	 * written, nor any byte of EventBuf or WorkBuf (#331). */
 	EventTop = NULL;
 	EventLast = NULL;
 
@@ -56,7 +62,8 @@ slInitEvent(void)
 }
 
 /* The next free entry, RemainEvent[EventCount - 1], or NULL with EventCount left at 0 when none is free
- * (event.md, slSetEvent and slGetEvent: s7). Taking only moves EventCount: RemainEvent is not written. */
+ * (event.md, slSetEvent and slGetEvent: s7). Only a count of exactly 0 refuses, and the index is signed: with
+ * FFFF it reads RemainEvent[-2] and leaves FFFE (#331). Taking only moves EventCount: RemainEvent is not written. */
 static EVENT *
 _sgl_take_event(void)
 {
@@ -66,15 +73,15 @@ _sgl_take_event(void)
 
 	EventCount--;
 
-	return RemainEvent[EventCount];
+	return RemainEvent[(int16_t)EventCount];
 }
 
-/* An entry given back: written at RemainEvent[EventCount], EventCount plus one, unchecked (event.md,
- * slCloseEvent: s4, s10). */
+/* An entry given back: written at RemainEvent[EventCount & 255], then the whole count plus one, unchecked
+ * (event.md, slCloseEvent and slReturnEvent: s4, s10, #331). With 256 or more free it goes on top of another one. */
 static void
 _sgl_give_event(EVENT *event)
 {
-	RemainEvent[EventCount] = event;
+	RemainEvent[EventCount & SGL_EVENT_GIVE_MASK] = event;
 	EventCount++;
 }
 
@@ -88,9 +95,8 @@ slGetEvent(void)
 void
 slReturnEvent(EVENT *event)
 {
-	/* event.md, slReturnEvent (s6): the list is not touched. //? Whether SGL writes the entry at
-	 * RemainEvent[EventCount] (#331) is not told apart from leaving it (s6's place already held it), nor what it does
-	 * with an entry still in the list or given back twice: written there, as slCloseEvent's push does. */
+	/* event.md, slReturnEvent (s6, #331): written at the low byte's place and nothing else, its works not given
+	 * back; an entry still in the list stays linked, and one given back twice is written past MaxEvents. */
 	_sgl_give_event(event);
 }
 
@@ -122,10 +128,10 @@ slSetEvent(void (*func)(void))
 EVENT *
 slSetEventNext(EVENT *after, void (*func)(void))
 {
-	/* event.md, slSetEventNext (s3, s15): linked right after the given event; after the last it becomes the
-	 * last. //? With no entry free, and with an event that is not in the list, not measured (#331): NULL as slSetEvent
-	 * gives, and the links are followed as they are. Its work is NULL as slSetEvent's: //? not measured either
-	 * (#331; s3 printed the links and the run's order). */
+	/* event.md, slSetEventNext (s3, s15, #331): linked right after the given event through that event's own next,
+	 * whether it is in the list or not; after the last (a next of NULL) it becomes EventLast. Its four fields are
+	 * written as slSetEvent writes them, work NULL included, and its user bytes are left. With no entry free it
+	 * returns NULL and changes nothing. */
 	EVENT * const event = _sgl_take_event();
 
 	if (event == NULL) {
@@ -169,13 +175,15 @@ slCloseEvent(EVENT *event)
 		next->before = before;
 	}
 
-	/* Its works go back first in the chain's order, each at RemainWork[WorkCount] (s5). //? The order of the
-	 * two pushes, works or entry first, is not seen (#331): they are different stacks. */
-	for (WORK *work = event->work; work != NULL; work = work->next) {
-		slReturnWork(work);
-	}
-
+	/* The entry goes back first, then its works in the chain's order (#331: with RemainWork[WorkCount] the same
+	 * longword as RemainEvent[EventCount], it held the first work after the call). A work goes at the unsigned
+	 * RemainWork[WorkCount], not slReturnWork's signed place: with FFFF, RemainWork[65535] (event.md, WorkCount). */
 	_sgl_give_event(event);
+
+	for (WORK *work = event->work; work != NULL; work = work->next) {
+		RemainWork[WorkCount] = work;
+		WorkCount++;
+	}
 }
 
 void
@@ -183,8 +191,8 @@ slExecuteEvent(void)
 {
 	/* event.md, slExecuteEvent (s2, s12 to s16): from EventTop along next, EventNow the running event, and the
 	 * walk goes on from that event's next as it is when its function returns: an event set or inserted after it
-	 * runs in the same run, one closed after it does not. EventNow keeps the last event that ran. //? An empty
-	 * list was not run in #306 (#331): nothing is called and EventNow is not written. */
+	 * runs in the same run, one closed after it does not. EventNow keeps the last event that ran. With an empty
+	 * list nothing is called and EventNow is not written (#331). */
 	for (EVENT *event = EventTop; event != NULL; event = event->next) {
 		EventNow = event;
 		event->exad();
@@ -194,22 +202,28 @@ slExecuteEvent(void)
 WORK *
 slGetWork(void)
 {
-	/* event.md, slGetWork (s5, s8): RemainWork[WorkCount - 1], or NULL with WorkCount left at 0. //? Whether SGL
-	 * writes the work's next is not measured (#331): nothing is written in it. */
+	/* event.md, slGetWork (s5, s8, #331): RemainWork[WorkCount - 1], or NULL with WorkCount left at 0. Only 0
+	 * refuses and the index is signed: with FFFF it reads RemainWork[-2] and leaves FFFE. The work's next is set to
+	 * NULL and nothing else is written; RemainWork isn't. */
 	if (WorkCount == 0) {
 		return NULL;
 	}
 
 	WorkCount--;
 
-	return RemainWork[WorkCount];
+	WORK * const work = RemainWork[(int16_t)WorkCount];
+
+	work->next = NULL;
+
+	return work;
 }
 
 void
 slReturnWork(WORK *work)
 {
-	/* event.md, slReturnWork (s5, s11): unchecked, so a work given back twice goes past MaxWorks and is written
-	 * past the program's RemainWork. //? What that write overwrites is the program's link's (#331). */
-	RemainWork[WorkCount] = work;
+	/* event.md, slReturnWork (s5, s11, #331): unchecked, so a work given back twice goes past MaxWorks and is
+	 * written past the program's RemainWork, over whatever its link puts there. The index has a sign: with FFFF
+	 * it is RemainWork[-1]. */
+	RemainWork[(int16_t)WorkCount] = work;
 	WorkCount++;
 }
