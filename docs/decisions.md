@@ -5295,6 +5295,17 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     a sound wait for; the make build; the emulator's ctest on Linux. The whole run wasn't repeated after 459ae41b:
     only what's named above.
 
+- **`saturn_headless --trace` hashes color RAM and VDP2's registers every frame** (02-12-2026, #272). The line ends
+  with `cr=` and `r2=` after `au=`: FNV-1a of color RAM's 4 KB and of VDP2's 0x200 register bytes, the bank `--dump`
+  writes as `vdp2-regs.bin` (so what it holds in the read-only registers, #363, is what both give). `--trace
+  <frame>` writes the two blocks as `cr_cpp_<frame>.bin` and `r2_cpp_<frame>.bin`. The earlier fields keep their
+  places; `perf_meter.py` reads `f=` and `mc=` by name, `power_on_again.py` compares up to ` an=`, and htmlsaturn's
+  side (`trace.mjs`) ends at `au=`.
+  Measured on Windows, 2400 frames of Daytona USA, Street Fighter Alpha and Sonic 3D Blast: every line equals the
+  build before's up to ` cr=`; on five frames where both fields change, a run of N+1 frames with `--dump` gives
+  line `f=N`'s `cr=` and `r2=` and not `f=N-1`'s; `--trace 1717`'s two blocks hash to their line's. ctest 38 of 38
+  (a fresh build, the generated case files absent). Not run: Linux (the round's joint run) and macOS.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
