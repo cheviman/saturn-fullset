@@ -13,6 +13,9 @@
 .type \symbol, @function
 
 \symbol:
+#if defined(CRASH_TEST_ENTRY_PAUSE) && (CRASH_TEST_ENTRY_PAUSE == 1)
+        MACRO_CRASH_TEST_PAUSE
+#endif
         /* At this point, PC and SR have been pushed onto the stack by
          * the CPU */
         sts.l pr, @-r15
@@ -26,6 +29,9 @@
         mov #0xF0, r14
         mov.l r13, @-r15
         ldc r14, sr
+
+        /* The master's crash is taken here, before any C (crash-asm.h, #411) */
+        MACRO_CRASH_MASTER_TAKE r14 r13
 
         mov.l 1f, r14
         mov.l r12, @-r15
@@ -43,6 +49,9 @@
         mov.l r2, @-r15
         mov.l r1, @-r15
         mov.l r0, @-r15
+#if defined(CRASH_TEST_ENTRY_PAUSE) && (CRASH_TEST_ENTRY_PAUSE == 2)
+        MACRO_CRASH_TEST_PAUSE
+#endif
         mova 2f, r0
         mov.l r13, @-r15
         mov r0, r5
@@ -56,57 +65,6 @@
 2: .asciz "\message"
 .size \symbol, . - \symbol
 .endm
-
-.text
-
-MACRO_EXCEPTION_TRAMPOLINE ___exception_illegal_instruction "Illegal instruction" CRASH_AT_PC
-MACRO_EXCEPTION_TRAMPOLINE ___exception_illegal_slot "Illegal slot" CRASH_AT_NEAR
-MACRO_EXCEPTION_TRAMPOLINE ___exception_cpu_address_error "CPU address error" CRASH_AT_ACCESS
-MACRO_EXCEPTION_TRAMPOLINE ___exception_dma_address_error "DMA address error" CRASH_AT_NEAR
-
-/* The master's NMI (vector 11, kernel/crash/crash.c, #368): the slave asks for it when it has failed. The rest, the
- * reset button's and a clock change's, go to the entry the vector had, with every register and the stack as the CPU
- * left them: the jump's delay slot takes R0 back. crash-asm.h says what each state does with one. The slave's can
- * come late, when the master has already seen its flag in the job system (cpu_job.c). */
-.align 4
-.global ___exception_nmi
-.type ___exception_nmi, @function
-
-___exception_nmi:
-        mov.l r0, @-r15
-        mov.l 1f, r0
-        mov.l @r0, r0
-        tst r0, r0
-        bt 5f
-        mov.l 2f, r0
-        mov.l @r0, r0
-        tst r0, r0              /* CRASH_MASTER_RUNS */
-        bt 7f
-        cmp/eq #CRASH_MASTER_TAKEN, r0
-        bt 6f
-5:
-        mov.l 4f, r0
-        mov.l @r0, r0
-        tst r0, r0
-        bt 6f
-        jmp @r0
-        mov.l @r15+, r0
-6:
-        mov.l @r15+, r0
-        rte
-        nop
-7:
-        mov.l 3f, r0
-        jmp @r0
-        nop
-
-.align 4
-
-1: .long ___crash_slave_failed
-2: .long ___crash_master_state
-3: .long ___crash_slave_take
-4: .long ___crash_nmi_previous
-.size ___exception_nmi, . - ___exception_nmi
 
 /* The user break (vector 12): the stack guard's (cpu_ubc.c, #194). Unlike the trampolines above it does
  * not build its frame where R15 is: when the guard asked for the break, R15 is in the stack's last 256
@@ -156,6 +114,8 @@ ___exception_nmi:
         add #84, r3
         mov.l r1, @r3
         mov.l r2, @(4, r3)
+        /* The master's crash is taken here, before any C (crash-asm.h, #411) */
+        MACRO_CRASH_MASTER_TAKE r1 r2
         mov.l 2f, r1
         mov r0, r15
         jsr @r1
@@ -168,5 +128,103 @@ ___exception_nmi:
 .size \symbol, . - \symbol
 .endm
 
+.text
+
+/* Every entry of a crash on the master that this file has, from here to .Lentries_end, so the NMI's entry can see
+ * that the master is in one (#411) */
+.Lentries_start:
+
+MACRO_EXCEPTION_TRAMPOLINE ___exception_illegal_instruction "Illegal instruction" CRASH_AT_PC
+MACRO_EXCEPTION_TRAMPOLINE ___exception_illegal_slot "Illegal slot" CRASH_AT_NEAR
+MACRO_EXCEPTION_TRAMPOLINE ___exception_cpu_address_error "CPU address error" CRASH_AT_ACCESS
+MACRO_EXCEPTION_TRAMPOLINE ___exception_dma_address_error "DMA address error" CRASH_AT_NEAR
+
 MACRO_USER_BREAK_TRAMPOLINE ___exception_user_break_master ___master_stack
 MACRO_USER_BREAK_TRAMPOLINE ___exception_user_break_slave ___slave_stack
+
+.Lentries_end:
+
+/* T is 0 when pc is in [start, end), unsigned. ra and rb: two registers to load them in */
+.macro MACRO_NMI_IN_ENTRY pc:req start:req end:req ra:req rb:req inside:req
+        mov.l \start, \ra
+        mov.l \end, \rb
+        cmp/hs \ra, \pc         /* T: pc >= start */
+        bf 99f
+        cmp/hs \rb, \pc         /* T: pc >= end */
+        bf \inside
+99:
+.endm
+
+/* The entries in other files, in a program that has them: a weak reference is 0 where it hasn't, and [0, 0) holds
+ * no PC (libc/exit/call_registers.inc) */
+.weak ___assert_func
+.weak ___assert_func_crash_end
+.weak _abort
+.weak _abort_crash_end
+
+/* The master's NMI (vector 11, kernel/crash/crash.c, #368): the slave asks for it when it has failed. The rest, the
+ * reset button's and a clock change's, go to the entry the vector had, with every register and the stack as the CPU
+ * left them: the jump's delay slot takes R0 back. crash-asm.h says what each state does with one. The slave's can
+ * come late, when the master has already seen its flag in the job system (cpu_job.c).
+ *
+ * With the master still RUNS, its crash is the slave's to take, unless the PC the NMI stacked is in one of the
+ * master's own entries, before the store of MACRO_CRASH_MASTER_TAKE (#411): then the NMI goes back to it, and the
+ * master's crash, once taken, shows the slave's after it (crash.c's _text_put). A reset button pressed then is
+ * lost: the master stops in its crash anyway. */
+.align 4
+.global ___exception_nmi
+.type ___exception_nmi, @function
+
+___exception_nmi:
+        mov.l r0, @-r15
+        mov.l 1f, r0
+        mov.l @r0, r0
+        tst r0, r0
+        bt 5f
+        mov.l 2f, r0
+        mov.l @r0, r0
+        tst r0, r0              /* CRASH_MASTER_RUNS */
+        bt 7f
+        cmp/eq #CRASH_MASTER_TAKEN, r0
+        bt 6f
+5:
+        mov.l 4f, r0
+        mov.l @r0, r0
+        tst r0, r0
+        bt 6f
+        jmp @r0
+        mov.l @r15+, r0
+6:
+        mov.l @r15+, r0
+        rte
+        nop
+7:
+        mov.l r1, @-r15
+        mov.l r2, @-r15
+        /* The PC the NMI stacked, past R2, R1 and R0 (SH7604 hardware manual, figure 5.6, p. 99) */
+        mov.l @(12, r15), r0
+        MACRO_NMI_IN_ENTRY r0 10f 11f r1 r2 8f
+        MACRO_NMI_IN_ENTRY r0 12f 13f r1 r2 8f
+        MACRO_NMI_IN_ENTRY r0 14f 15f r1 r2 8f
+        mov.l @r15+, r2
+        mov.l 3f, r0
+        jmp @r0
+        mov.l @r15+, r1
+8:
+        mov.l @r15+, r2
+        bra 6b
+        mov.l @r15+, r1
+
+.align 4
+
+1: .long ___crash_slave_failed
+2: .long ___crash_master_state
+3: .long ___crash_slave_take
+4: .long ___crash_nmi_previous
+10: .long .Lentries_start
+11: .long .Lentries_end
+12: .long ___assert_func
+13: .long ___assert_func_crash_end
+14: .long _abort
+15: .long _abort_crash_end
+.size ___exception_nmi, . - ___exception_nmi

@@ -3,7 +3,7 @@
  *    Description:  Time counters for either SH-2 on its own FRT (#114): see cpu/perf.h.
  *    Version:      0.1.0
  *    Created:      23-11-2026
- *    Modified:     23-11-2026
+ *    Modified:     02-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -63,6 +63,14 @@ cpu_perf_init(void)
 	_wraps[which] = 0;
 
 	cpu_frt_ovi_set((which == CPU_MASTER) ? _master_wrap : _slave_wrap);
+}
+
+bool
+cpu_perf_counting(void)
+{
+	const cpu_frt_ihr_t wrap = (cpu_dual_executor_get() == CPU_MASTER) ? _master_wrap : _slave_wrap;
+
+	return (cpu_frt_ovi_get() == wrap);
 }
 
 uint32_t

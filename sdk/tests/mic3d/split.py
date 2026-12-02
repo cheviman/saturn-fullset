@@ -6,9 +6,9 @@ Description:  Runs libmic3d's test discs that have a MIC3D_SPLIT twin, and their
               byte, vdp2-vram.bin but for the frame-time record (frame_time.h's FRAME_TIME_RECORD_OFFSET,
               FRAME_TIME_WORDS longwords). A twin draws the same frame with each mesh's points split between
               the master and the slave; it must leave what its master-only disc leaves.
-Version:      0.1.1
+Version:      0.1.2
 Created:      27-11-2026
-Modified:     30-11-2026
+Modified:     02-12-2026
 Author:       Sebastian Toyos
 
 Why it is built this way: CMakeLists.txt builds, for each disc of main.c, each subdivision disc and
@@ -17,12 +17,17 @@ is excluded from the vdp2-vram.bin comparison because it holds each disc's own t
 slave's ticks for the last frame). The sound RAM is not compared: mic3d_pool0 stops on libmic3d's assert, and
 the 68000's driver state in sound RAM depends on when the master gets there. The times are read from the two
 records and printed as info. A disc that stops on an assert shows its registers and its calls' addresses under it
-(#25), which are each program's own, so a crash's screen is compared up to them: what failed and on which SH-2.
+(#25), which are each program's own, so a crash's screen is compared up to them: what failed and on which SH-2. After
+them the master's own crash may say that the slave failed too, with the slave's failure and its title, and then the
+slave's calls: the line and the title are compared as well (#407), the calls aren't. The script's own controls,
+built from the first crash screen of the run, are three pairs that must differ: another first failure, the second
+failure in one twin only, and another title for it.
 
     py sdk/tests/mic3d/split.py <the SDK's build folder> [--out FOLDER] [emulator options]
 """
 
 import argparse
+import re
 import shutil
 import struct
 import sys
@@ -71,16 +76,65 @@ def read_frame_time_header(header):
 
 # Where a crash's screen says the CPU (kernel/crash/crash.c): the lines after it are its registers and its calls.
 CRASH_CPU = ("On the master SH-2:", "On the slave SH-2:")
+# The master's own crash, when the slave had failed too (crash.c's _text_put): the slave's title follows, and then its
+# calls.
+CRASH_SECOND = "The slave SH-2 failed too:"
+# A call's line starts with its address, after "near " or "pr? " (crash.c's _frames_put); "..." ends a list cut short.
+CRASH_FRAME_RE = re.compile(r"^(?:near |pr\? )?[0-9A-F]{8}(?: |$)")
+CRASH_MORE = "..."
+# The controls' first failures and the slave's title: two of crash.c's, one of them not the screen's.
+CONTROL_TITLES = ("Exception occurred: Illegal instruction", "Exception occurred: CPU address error")
 
 
 def crash_lines(folder):
-	"""A dump's crash screen up to its CPU, or None when the disc goes on."""
+	"""A dump's crash screen, its lines, or None when the disc goes on."""
 	vram = folder / "vdp2-vram.bin"
 	lines = chipcheck.dbgio_text(vram.read_bytes()) if vram.is_file() else []
-	for (i, line) in enumerate(lines):
-		if line in CRASH_CPU:
-			return lines[:i + 1]
-	return None
+	return lines if any(line in CRASH_CPU for line in lines) else None
+
+
+def crash_compared(lines):
+	"""What of a crash's screen the twins must share: up to the CPU, and the second CPU's failure with its title. The
+	registers and the calls are each program's own. None when there is no crash."""
+	if lines is None:
+		return None
+	cpu = next(i for (i, line) in enumerate(lines) if line in CRASH_CPU)
+	compared = lines[:cpu + 1]
+	if CRASH_SECOND in lines[cpu + 1:]:
+		at = lines.index(CRASH_SECOND, cpu + 1)
+		compared.append(CRASH_SECOND)
+		for line in lines[at + 1:]:
+			if not line or line == CRASH_MORE or CRASH_FRAME_RE.match(line):
+				break
+			compared.append(line)
+	return compared
+
+
+def check_controls(lines):
+	"""The comparison's controls, on a crash screen of the run: three pairs that crash_compared must tell apart, and
+	the screen against itself, which it must not. The number of them that failed."""
+	cpu = next(i for (i, line) in enumerate(lines) if line in CRASH_CPU)
+	other = next(t for t in CONTROL_TITLES if t != lines[0])
+	second = [CRASH_SECOND, CONTROL_TITLES[1], "06004000 ?"]
+	second_other = [CRASH_SECOND, CONTROL_TITLES[0], "06004000 ?"]
+	plain = lines[:lines.index(CRASH_SECOND, cpu + 1)] if CRASH_SECOND in lines[cpu + 1:] else list(lines)
+	while plain and not plain[-1]:
+		plain.pop()
+	pairs = [
+		("another first failure", plain, [other] + plain[1:], True),
+		("the slave's failure in one twin only", plain, plain + second, True),
+		("another title for the slave's failure", plain + second, plain + second_other, True),
+		("the same screen", plain + second, plain + second, False),
+	]
+	bad = 0
+	for (what, a, b, differ) in pairs:
+		told = crash_compared(a) != crash_compared(b)
+		if told == differ:
+			print(f"ok   control: {what}: {'told apart' if differ else 'the same'}, as it must")
+		else:
+			print(f"FAIL control: {what}: {'the same' if differ else 'told apart'}")
+			bad += 1
+	return bad
 
 
 def without_page(vram):
@@ -93,7 +147,7 @@ def compare_dumps(dir_a, dir_b, vram2_skip):
 	"""Compare the two dump folders. Returns (ok, diff_msg, times_a, times_b). times are (master_us, slave_us)
 	from each folder's vdp2-vram.bin frame-time record."""
 	vram2_offset, vram2_words = vram2_skip
-	crash_a, crash_b = crash_lines(dir_a), crash_lines(dir_b)
+	crash_a, crash_b = crash_compared(crash_lines(dir_a)), crash_compared(crash_lines(dir_b))
 	if crash_a != crash_b:
 		return False, f"the crash's screen differs: {crash_a} and {crash_b}", None, None
 	for fname in COMPARE_FILES:
@@ -193,6 +247,7 @@ def main():
 			print(f"split: no twin (*{SPLIT_SUFFIX}.cue) in {mic3d_dir}")
 			return 2
 		bad = 0
+		screen = None
 		for disc in discs:
 			cue_a = mic3d_dir / f"{disc}.cue"
 			cue_b = mic3d_dir / f"{disc}{SPLIT_SUFFIX}.cue"
@@ -221,6 +276,7 @@ def main():
 				print(f"FAIL: {disc} split: {run.kind} on {cue_b.name}, {FRAMES} frames (exit {code_b})")
 				return 1
 
+			screen = screen or crash_lines(dir_a)
 			ok, diff_msg, times_a, times_b = compare_dumps(dir_a, dir_b, vram2_skip)
 			if ok:
 				ta = f"alone {times_a[0]} us" if times_a else "alone ?"
@@ -230,8 +286,13 @@ def main():
 				print(f"FAIL {disc}: {diff_msg}")
 				bad += 1
 
+		if screen is None:
+			print("FAIL control: no disc stopped on a crash, and the controls are built from one's screen")
+			bad += 1
+		else:
+			bad += check_controls(screen)
 		if bad:
-			print(f"split: {bad} of {len(discs)} discs differ")
+			print(f"split: {bad} of {len(discs)} discs and the controls failed")
 			return 1
 		print("split: passed")
 		return 0

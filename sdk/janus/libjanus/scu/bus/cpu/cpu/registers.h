@@ -248,13 +248,20 @@ __END_ASM
 /// executing this inlined function on.
 ///
 /// @param reg_sr The 32-bit value.
+///
+/// @details A compiler barrier: setting the interrupt mask (cpu_intc_mask_set) opens and closes the critical
+/// sections around what an interrupt handler shares, and without the "memory" clobber GCC may move an ordinary
+/// load or store across the `ldc`, out of the section, or keep a value from before it (#358). With LTO it sees
+/// across files too. The SH-2 itself needs nothing more: it executes in order, and LDC only delays the
+/// acceptance of an interrupt by one instruction (SH7604 hardware manual, 4.6.2 and table 4.10, p. 75).
 __BEGIN_ASM
 static inline void __always_inline
 cpu_reg_sr_set(uint32_t reg_sr)
 {
         __declare_asm("ldc %0, sr"
             : /* No outputs */
-            : "r" (reg_sr));
+            : "r" (reg_sr)
+            : "memory");
 }
 __END_ASM
 

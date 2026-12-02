@@ -35,6 +35,9 @@ static void _slave_ovi_handler(void);
 #define IHR_INDEX_OCAI 2
 #define IHR_INDEX_OVI  3
 
+// TIER's OVIE: the OVI interrupt's enable (SH7604 hardware manual 11.2.4, p. 300).
+#define TIER_OVIE      0x02
+
 static cpu_frt_ihr_t _master_ihr_table[] = {
     __BIOS_DEFAULT_HANDLER,
     __BIOS_DEFAULT_HANDLER,
@@ -202,6 +205,21 @@ cpu_frt_ovi_set(cpu_frt_ihr_t ihr)
 
         cpu_ioregs->tier |= 0x02;
     }
+}
+
+cpu_frt_ihr_t
+cpu_frt_ovi_get(void)
+{
+    volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
+
+    // cpu_frt_ovi_set turns it on with a handler.
+    if ((cpu_ioregs->tier & TIER_OVIE) == 0) {
+        return NULL;
+    }
+
+    const cpu_frt_ihr_t ihr = _ihr_table_get()[IHR_INDEX_OVI];
+
+    return (ihr == __BIOS_DEFAULT_HANDLER) ? NULL : ihr;
 }
 
 static void __interrupt_handler

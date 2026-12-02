@@ -237,6 +237,11 @@ extern void cpu_frt_ocb_set(uint16_t count, cpu_frt_ihr_t ihr);
 /// @see cpu_frt_ovi_clear
 extern void cpu_frt_ovi_set(cpu_frt_ihr_t ihr);
 
+/// @ingroup CPU_INTC_HELPERS
+/// @brief The handler cpu_frt_ovi_set gave this CPU's OVI interrupt, or `NULL` when it has none or the interrupt is
+/// off (TIER's OVIE at 0, SH7604 hardware manual 11.2.4, p. 300), as cpu_frt_init leaves it (#390).
+extern cpu_frt_ihr_t cpu_frt_ovi_get(void);
+
 /// @}
 
 __END_DECLS
