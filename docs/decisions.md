@@ -1767,6 +1767,20 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     (U) and 1.01 (J)): the 36 frames both builds write are the same pixel for pixel; Daytona USA, Sega Touring Car
     and Virtua Fighter 2 at 900 and Sonic 3D Blast at 1800 write no frame on either build, as before. Whether a
     game drew a table word 0000H that landed on a 0000H bank was not measured.
+- **The native VDP1's rules the console decides are taken from the manual's readable pages meanwhile** (02-12-2026,
+  #282). Native only. No console run backs them yet (#1-#3): each has its `//?` in `vdp1.cpp` naming the
+  disc its issue asks for, and the issues stay open until it runs.
+  - **A non-textured part has no transparent pixel** (#282). SPD and the transparent code are the character
+    pattern's (CMDPMOD bit 6, p.79, defines whether the character pattern's transparent pixel is disabled;
+    the SPD row, p.145-147), and the colour mode bits are valid only for sprites, 000B for non-textured
+    parts (p.89). The native skipped a polygon, polyline or line whose CMDCOLR had 0 in the colour mode's bits with
+    SPD 0, as Yabause does, so colour mode 000 lost RGB 8000H and FC00H; now every dot is drawn.
+  - **MSB on sets bit 15 under every dot of a non-textured part** (#282): p.97 says the non-textured colour
+    does not affect the drawing, so CMDCOLR 0000H doesn't keep it from setting the MSB, as the native did.
+  - **Chosen: an RGB word without the MSB stays transparent with SPD 0** (#282). The manual's transparent code for
+    RGB is on p.88, a picture in the repository's copy; Mode 5 says the most significant bit (value 1) encodes
+    the RGB colour (p.91), so a word lacking it is no colour of the mode, and Yabause keeps such words transparent
+    use them. Kept over "0000H only" for those two reasons; the native already did it.
 - **A Janus disc's product ID is `saturn_add_disc`'s `IP_PRODUCT_ID`, `JANUS` by default** (23-11-2026, #167).
   libyaul's `ip.sx` fixed `T-99901G`, Real Bout Garou Densetsu's demo, which the native's table of games
   (`cart.cpp`'s `CART_GAMES`, from Mednafen's database) gives the 1 MB RAM cart: every Janus disc ran with a
