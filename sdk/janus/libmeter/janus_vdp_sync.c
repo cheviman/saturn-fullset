@@ -4,7 +4,7 @@
  *                  defines them under their own names around these. What the meter reads of its state is at the end.
  *    Version:      0.1.0
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     02-12-2026
  *    Author:       Sebastian Toyos
  *
  *    A program with libmeter takes this copy and not libjanus's, as -lmeter comes before -ljanus: every symbol
@@ -27,7 +27,11 @@
 #define vdp1_sync_cmdt_stride_put	__janus_vdp1_sync_cmdt_stride_put
 #define vdp2_sync_wait			__janus_vdp2_sync_wait
 
-#include "../libjanus/scu/bus/b/vdp/vdp_sync.c"
+// By name and not as "../libjanus/scu/bus/b/vdp/vdp_sync.c": libjanus's scu/bus/b/vdp is on this library's include
+// path, so __FILE__ in its asserts is the -I folder's, which -fmacro-prefix-map turns into libjanus/scu/bus/b/vdp/
+// vdp_sync.c on every platform. Through "../", Linux's GCC kept "libmeter/../libjanus/..." (12 bytes more) where
+// Windows's gave the short one, and the five game2d_meter_* discs differed (round 3's joint run, 01-12-2026).
+#include "vdp_sync.c"
 
 #include "janus_vdp_sync.h"
 
