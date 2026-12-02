@@ -83,7 +83,7 @@ WSL's.
 | event | 9 | 9 | #16 waits for its verdict; #331's answers are in (#402), but a MaxEvents above 256 and a take above 7FFF other than FFFF, which event.md didn't run |
 | math | 25 | 23 | slCheckOnScreen and slConvert3Dto2DFX: no rule (#256); slInversMatrix and slLookAt aren't exact in every case (#256) |
 | scroll | 62 | 53 | slKtableRA, slKtableRB, slMakeKtable, slMapNbg2, slScrAutoDisp, slScrMatConv and slScrMatSet (#380); slCurRpara and slRparaInitSet (#250) |
-| sprite | 3 | 2, and slDispSpriteHV with angle 0 | slDispSpriteHV with a turn (#401) |
+| sprite | 3 | 3 | none: slDispSpriteHV turns by #361's sine (#401) |
 | polygon | 17 | 2 (slWindow, slZdspLevel), and 4 written and checked outside libsgl.a (slPutPolygon, slPutPolygonS, slPutPolygonX, slDispPolygon) | those four: Single_Plane's value (#386); slPerspective: its rule (#386); the light, depth, Gouraud and near clip ones: no rule (#250) |
 | peripheral, print, sound, cd, cinepak | 67 | 0 | not written: most have no record (#250, #251, #252) |
 
@@ -146,16 +146,19 @@ WSL's.
     place in the frame, slSynch draws the models, sorts each window's commands and leaves the list ready, and the
     V-blank-out that follows puts it in VDP1 VRAM from table 3 on, then END, with nothing written past it. The keys,
     the near plane, the z and the coordinates that return 0, the corner a command starts at, the windows and the limits
-    of MaxPolygons, MaxVertices and SortListSize are sprite.md's. slDispSpriteHV draws only with angle 0: with any
-    other it draws nothing and returns 0: its sine is in `spec/` since #361, and it isn't written yet (#401). `polygon.c` has the
+    of MaxPolygons, MaxVertices and SortListSize are sprite.md's. slDispSpriteHV turns by sprite.md's rule (#401):
+    the sine of #361 from math.c's quarter table, each product rounded down on its own, the corners from A, and the
+    limits checked on the four corners. `polygon.c` has the
     flat models and isn't in `build-files.mk`, because it names `Single_Plane` and `spec/` doesn't give its value;
     `sgl_list.py` builds it with two made-up values. Its perspective and which Single_Plane faces it draws are what
     every record follows, not rules `spec/` states, and wait to be confirmed (#386). Textured, lit and shaded faces
     are drawn flat: `spec/` has no rule for them.
-    `py sdk/tests/sgl_list.py` replays the records, on the PC and on the native: 1063 scenarios with no difference,
-    27,250 words of 1970 commands, 23,657 colors in their order, 20,714 values returned and 2,359 ENDs. Left out, each
-    counted by its reason when it runs: the turned slDispSpriteHV (117 calls, 6 limits and all of
-    `list_sines.txt`), slPerspective (12 scenarios and 8 lines), 36 polygons with a point more than 512 dots out, one
+    `py sdk/tests/sgl_list.py` replays the records, on the PC and on the native, with no difference: their 4712
+    cases as it counts them, 33,805 words of 2407 commands, 23,657 colors in their order, 27,587 values returned
+    and 2,796 ENDs; on the PC also the SHA-256 of `list_turns.txt`'s 65535 angles (#401), which the native leaves
+    out for its time (millions of calls by halving). Its controls include a turn with the two products of each
+    corner rounded together, which fails in `list_turns.txt`. Left out, each counted by its reason when it runs:
+    slPerspective (12 scenarios and 8 lines), 36 polygons with a point more than 512 dots out, one
     model with several colors (2 scenarios), the lists when quads pass MaxVertices (6 scenarios) and after a
     SortListSize overflow (2 frames), the 5 scenarios that stop SGL's program, how many bytes SGL writes in its own
     buffers (21 lines), and 1596 words that can hold an earlier command's.

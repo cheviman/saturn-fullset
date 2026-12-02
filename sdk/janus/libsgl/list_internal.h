@@ -1,9 +1,9 @@
 /**
  *    Name:         list_internal.h
  *    Description:  What libsgl's drawing modules share (#18): the frame's VDP1 list, from spec/sgl/sprite.md
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     02-12-2026 (0.1.1: _sgl_words_swap, #401)
  *    Author:       Sebastian Toyos
  *
  *    A drawing call takes slots of the frame in call order: one for a sprite, with its command, or one for
@@ -110,6 +110,9 @@ FIXED _sgl_list_near_plane(void);
 
 /* The last z that is drawn: the near plane plus the window's fifth argument, as 64 bits so it can't overflow. */
 int64_t _sgl_list_far_plane(const sgl_window_t *window, FIXED near);
+
+/* Swaps two corners of a command, a and b its x words (SGL_CMD_XA...). */
+void _sgl_words_swap(uint16_t *command, uint32_t a, uint32_t b);
 
 /* The corner a four-corner command starts at (sprite.md): turns the corners and CMDCTRL. */
 void _sgl_list_corners_turn(uint16_t *command, const sgl_window_t *window);
