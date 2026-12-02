@@ -76,6 +76,28 @@ ones depend on SGL.
   priorities, memory dump). It may have a low-level CD block mode: to confirm.
 - **Mednafen** (basic debugger), **Kronos / Yabause** (older, limited debugger).
 - **Gap:** none can be driven from outside: no API, no MCP, no time travel, no automatic probes.
+- **YabaSanshiro's VDP1 on compute shaders** (blog, 09-05-2026): for each HD pixel it works out the
+  Saturn coordinate and tests whether it falls inside the VDP1's drawing cell. Another reading of how
+  the VDP1 rasterises; like every emulator, a reference to compare against, not the judge.
+
+## FPGA reimplementations (added 02-12-2026)
+
+What they are good for here: a second reading of a chip where the manuals fall short, and **demos and
+test programs** to check the native emulator's fidelity. They are other implementations, not the
+console: what they show is measured against the hardware before it is believed.
+
+- **Saturn_MiSTer** (srg320): the MiSTer core, playable since 2022; in 05-2026 it was optimised
+  because it barely fitted the DE10-Nano. Its HDL for the VDP1 and VDP2 is a cycle-level reading to
+  compare with ours when ST-013-R3 or ST-058-R2 leave a behaviour open. //? Its licence and how its
+  chips' timing was obtained: not read yet.
+- **INRESET** (@tellmit611, a small Japanese electronics company): its product is **Mark 16**, a Mega
+  Drive compatible console on a Tang Primer 25K (Gowin GW5A-25) with an RP2350 for the menu, SD and
+  USB, cores taken from MDTang, Genesis_MiSTer, fx68k and jotego's; crowdfunding planned for the first
+  half of 2027, source promised under the GPL. **Mark S**, "a console compatible with SEGA SATURN",
+  is only in its future plans (read 02-12-2026): no chips, no status, no repository. Its posts carry
+  Saturn test scenes (the high-resolution, high-load one with translucent sprites is #417); on what
+  they ran is not stated. To watch: if Mark S comes out with its source, it is another VDP1/VDP2 in
+  HDL, and its demos are test material.
 
 ## Hardware
 
@@ -180,6 +202,9 @@ ones depend on SGL.
 - diehard-stv-decomp: https://github.com/dnb4ever/diehard-stv-decomp
 - tgm2p-decomp: https://github.com/masonc15/tgm2p-decomp
 - Ymir: https://emulation.gametechwiki.com/index.php/Ymir
+- YabaSanshiro's VDP1 on compute shaders: https://www.yabasanshiro.com/blog/2026-05-09_vdp1_emulation_with_compute_shader
+- Saturn_MiSTer: https://github.com/srg320/Saturn_MiSTer — optimisations of 05-2026: https://www.segasaturnshiro.com/2026/05/08/saturn-mister-core-optimizations-overcome-chock-full-fpga/
+- INRESET (Mark 16, Mark S planned): https://ninjaops001.github.io/inreset/en/index.html — https://x.com/tellmit611
 - SAROO: https://github.com/tpunix/SAROO (board, FPGA and both firmwares, GPL-3.0)
 - SAROO-FW: https://github.com/deadpahn/SAROO-FW — review: https://www.timeextension.com/reviews/saroo-a-usd60-sega-saturn-flash-cart-thats-worth-every-penny
 - ODE comparisons: https://retrorgb.com/sega-saturn-ode-comparison.html and https://www.segasaturnshiro.com/2025/06/17/sega-saturn-ode-comparison-chart
