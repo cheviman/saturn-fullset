@@ -5294,6 +5294,13 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - **Not measured:** macOS; the console, which #392's one sector per read, #393's filters and #394's loading under
     a sound wait for; the make build; the emulator's ctest on Linux. The whole run wasn't repeated after 459ae41b:
     only what's named above.
+- **The VDP1's compositor takes palette sprites from colour RAM as the VDP2 does** (#316, 02-12-2026): one read,
+  `Vdp2::colorOfCram`, so colour RAM mode 2 keeps its 8 bits a channel (ST-058-R2 3.4, p.42: the colour RAM's data is
+  used for scroll screens and palette format sprites alike). `_cram5` cut them to 5.
+  `emu/tests/vdp1/cram_mode2.cpp` takes its values from the manual (adding and equal images, so none depends on #169's
+  arithmetic); with the shift put back its 4 mode 2 cases fail and the mode 0 one passes. `cc_ratio.py --control`
+  passes (the base 056effe5 fails its 12 sprite patches of row A). Ten games, 40 frames: all the same as the base's.
+  Not measured: Linux and macOS (the round's coordinator), the console.
 
 ## Hardware on the bench
 
