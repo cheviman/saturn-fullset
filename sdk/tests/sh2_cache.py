@@ -5,9 +5,9 @@ Description:  Builds sdk/tests/sh2_cache and runs its disc on the emulator (#237
               reads X through its cache, the master changes X, and the slave reads it again after the case's step;
               then the slave reads its cache's four ways with cpu_cache_data_way_read. This script checks each case's
               two reads, and each way's entry 0, against what the console must give.
-Version:      0.4.1
+Version:      0.4.2
 Created:      27-11-2026
-Modified:     29-11-2026
+Modified:     02-12-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (#237): the reference is the SH7604 hardware manual, not what an emulator gives: the cache
@@ -29,8 +29,8 @@ wants are what the console gave (SAROO, 28-11-2026): the CCR write isn't in effe
 The way read (#243, sh2_cache_test.h): after a purge the slave calls four functions a way's size apart, which load
 four lines into entry 0, and reads the four ways in the order 1, 2, 3, 0 with cpu_cache_data_way_read, each a way
 other than the one selected before it. After a purge the ways are replaced in the order 3, 2, 1, 0 (SH7604 hardware
-manual 8.4.5, p.222), so way w must hold line 3 - w, valid. It is open when no way holds any of the lines: the native
-has no address array (#311). The probe, W1/W0 written and entry 0 read on the next instruction with no read-back, is
+manual 8.4.5, p.222), so way w must hold line 3 - w, valid. It is open when no way holds any of the lines: an emulator
+with no address array (the native has it since #116; #311). The probe, W1/W0 written and entry 0 read on the next instruction with no read-back, is
 printed and not judged.
 
 --control changed runs sh2_cache_control, whose master writes the old value again as its change: every case that
@@ -262,7 +262,7 @@ def main():
 			print(f"      way {w} read 0x{record[h['SH2_CACHE_W_WAY_READ'] + w]:08X} line {read[w]} "
 				f"(wants {h['SH2_CACHE_WAY_LAST'] - w}); next 0x{record[h['SH2_CACHE_W_WAY_NEXT'] + w]:08X} "
 				f"line {nxt[w]}")
-		print(f"{ways:5} WAYS" + (" (no way holds any line: no address array, #311)" if ways == "open" else ""))
+		print(f"{ways:5} WAYS" + (" (no way holds any line: the emulator has no address array)" if ways == "open" else ""))
 
 		if args.control:
 			new_cases = [r for r in rows if r[3] == h["SH2_CACHE_NEW"]]
@@ -277,7 +277,7 @@ def main():
 			print("FAILED: " + ", ".join(failed))
 			return 1
 		print("PASS" + (f" ({', '.join(opened)} open: the cache held no data line, #116)" if opened else "")
-			+ (" (WAYS open until #311)" if ways == "open" else ""))
+			+ (" (WAYS open: the emulator has no address array)" if ways == "open" else ""))
 		return 0
 	finally:
 		if not keep:

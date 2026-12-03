@@ -5544,6 +5544,28 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   another phase once a CPU slice is cut at the timer's dot (traces part at frame 691, the first timer 1 interrupt).
   Not run: Linux (the round's joint run), macOS, the console.
 
+- **The native's SH-2 cache address array is the manual's, and #243's CCR-to-array delay is not modelled**
+  (02-12-2026, #311). The array landed with #116 (figure 8.11, p. 226; the way from CCR's W1-W0, 8.4.9, p. 225; a
+  write goes to the selected way, with no tag compare). `emu/tests/sh2/cache.cpp` now also checks table 8.3's LRU
+  bits through it and the written way (66 checks; with the partition sent to the bus, 24 fail). `sdk/tests/sh2_cache.py` on the native: its way read passes (ways 0 to 3 hold lines 3 to 0), and
+  the control disc's fails (way 0 holds none of the lines). `//?` The probe
+  (W1/W0 written, the array read on the next instruction): the console gave the way before in the control disc and
+  the way just selected in `sh2_cache`; the native gives the way before in both. The difference is inferred from
+  the two layouts (a fetch between the write and the read in one), not measured on its own, so it stays named at
+  `_addressArrayRead`.
+- **The native SH-2 accepts no interrupt right after LDC, STC, LDS or STS** (02-12-2026, #413). SH7604 hardware
+  manual 4.6.2 and table 4.10 (p. 75): right after an instruction that disables interrupts (LDC and LDC.L, STC and
+  STC.L, LDS and LDS.L, STS and STS.L) interrupts are not accepted, though address errors are; 6.3.2 items 3 and 4
+  (p. 121) say the same of the user break. Each of the 24 handlers sets `Sh2::irqHold`, so it holds in a delay
+  slot and in a translated block too, and `_stepBegin`, the one acceptance point, takes it down at the next
+  boundary: no NMI, no request, no user break there. It is the core's boundary that is held, not the request's
+  model. A CPU marked idle with something to accept runs the held instruction. The flag is in the save state
+  (version 5). A delayed branch and its slot were already one step (4.6.1). Checks: `emu/tests/sh2/irq_hold.cpp`
+  (42 checks; with the hold taken out of `_stepBegin`, 34 fail and the 8 controls pass. `ubc.cpp`'s two "the break
+  is taken once LDC lowers the mask" cases encoded the old rule and now expect the PC one instruction later; with
+  the hold out, 4 of their checks fail). ctest 39 of 39 on Windows. The ten test games against 056effe5 (frames 900
+  to 3600 every 900): 40 of 40 the same picture. Console: not run; the disc #413 asks for is still to be written.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

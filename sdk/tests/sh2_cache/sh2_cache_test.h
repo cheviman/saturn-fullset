@@ -107,8 +107,8 @@
 // the order 1, 2, 3, 0, so each read selects a way other than the one selected before it (W1/W0 start at 0), and its
 // entry 0, the first read after the write of W1/W0, is the one a write not yet in effect would give from the way
 // before. The read is judged: every way's entry 0 valid and holding its line's tag, by Janus's
-// cpu_cache_data_line_t (Figure 8.11, p.226). It is open when no way holds any of the lines: the native has no
-// address array (#311). The probe after it, shown and not judged, writes W1/W0 and reads entry 0 on the next
+// cpu_cache_data_line_t (Figure 8.11, p.226). It is open when no way holds any of the lines: an emulator with no
+// address array (the native has it since #116; #311). The probe after it, shown and not judged, writes W1/W0 and reads entry 0 on the next
 // instruction, in assembly, with no read-back, in the same order. The control (SH2_CACHE_CONTROL) calls one function
 // fewer, so way 0 holds no line and the read must fail.
 // On the console (SAROO, 29-11-2026, 0.4.0) the read gave 3, 2, 1, 0 in ways 0-3, and the control's -, 2, 1, 0 (red,
