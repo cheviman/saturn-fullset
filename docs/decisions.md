@@ -5729,6 +5729,26 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     1800 frames, interleaved ABBA.
   - Not run: Linux, macOS, the console. The fetch and dot costs are not a console measurement.
 
+- **VDP1_FB_WLS holds the console's 2.06; the 2.25 of 30-11 is not reproduced** (03-12-2026, #347).
+  `bus_timing.py`'s spaced longword write to the frame buffer measures:
+
+  | build | BIOS | VDP1_FB_WLS | off the console's 2.06 |
+  |---|---|---|---|
+  | 8e1ebd45 | US | 2.06 | 0.12% |
+  | #418 | US | 2.06 | 0.12% |
+  | #387 | US | 2.06 | 0.12% |
+  | #387 | JP | 2.09 | 1.64% |
+  | #387 | EUR | 2.03 | 1.40% |
+
+  - The JP and EUR figures are within the test's slack (1% plus two ticks). EUR fails the four VDP2 beam cases,
+    the same before #387: PAL boots, NTSC figures.
+  - With today's disc, the builds the issue named measure 2.03, not 2.25: c80a1d8, b6a2778e, c49f80b8 and 056effe5.
+    So the 2.25 went with the 30-11 disc, not with the emulator. `//?` Which part of that disc moved it is not known.
+  - One count of the case's timer (the FRT, 8 cycles over 256 iterations) is 0.031 an access. The spread from boot
+    to boot is that one count, and it is the same in every *_WLS case. Nothing that belongs to the VDP1 moves it.
+  - The frame change no longer comes at the frame's end (#387), and the case is unchanged by it.
+  - Not run: Linux. No fix was made, so there is no control that fails.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
