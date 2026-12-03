@@ -6113,6 +6113,41 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     same wait holding the SMPC's interrupt, not measured; #423 changes that collection and was not tried. In the
     automatic mode a list synced inside the V blank completes at the VBLANK-OUT without the callback (19 for 20).
   - **Not measured:** the console, for all of it.
+- **#321, libyaul-gdbstub's stack symbols are its host's, read from the host's build (03-12-2026).** The stub has
+  no stack of its own (`gdbstub.x` places none in its 8 KB; it runs on the R15 of the program that loads it), and
+  the four symbols reach its link only through libjanus's `cpu_dual.c` (assert, `__reset`, the slave's restart).
+  - **Decided:** `program_specs.py --gdbstub` takes `--gdbstub-host`, the host's folder (libyaul-examples' gdb),
+    and reads the two tops from its Makefile and the sizes from the installed Janus's `saturn_add_disc` defaults,
+    which the host's port takes; nothing is written as a constant. A host Makefile with its slave at 0x06001C00
+    gave `___slave_stack=0x06001c00` and `___slave_stack_end=0x06000c00`.
+  - **The stub still doesn't link, and that is #91's (its port), not this check's:** the step expects the failure
+    and prints `fails: #91` while ld names none of the four; the day it links, it fails with `builds now`.
+  - **Measured, Windows, Janus of this tree installed into a copy of the toolchain, the fork at 84cfb4e:** the
+    check passes (`fails: #91`); ld still names `___end`, `___slave_tls`, `__init_tls`, `__set_tls`, `_memcpy` and
+    `_memset`, and `.uncached.function` overlaps `.header` at 0x202FE000. Control (`--gdbstub-control`, the stub with
+    no stack symbols): ld names all four. The previous `program_specs.py` (constants) fails the run at
+    `gdbstub.elf` (exit 1) on the same link.
+  - **Not measured:** Linux and macOS; the stub on the console (#91, the link).
+- **#433, the SDK builds under a generator with several configurations (Ninja Multi-Config, 03-12-2026).** libjanus
+  and the libraries of its tree are compiled with each configuration's flags (Debug's, or Release's with `-DDEBUG`),
+  so a Debug program must link a Debug libjanus. CMake put each configuration's archive in `janus/lib/<config>/`
+  and the link asked for `janus/lib/libjanus.a`.
+  - **Decided:** under such a generator each configuration's archives and start objects go to
+    `janus/lib/<config>/` (`SATURN_JANUS_STAGE_BUILT`), which a program's `-B` and `-L` put ahead of `janus/lib/`;
+    the specs, scripts and headers stay where they were. A program's `.bin`, `.map`, CD files, image, cue and audio
+    tracks go to `<config>/` beside the `.elf` CMake puts there, so Debug and Release don't write over each other;
+    the IP.BIN and the packed files are shared. `cmake --install --config <c>` puts that configuration's archives in
+    `sh2eb-elf/lib/`. With one configuration every path is the one it was.
+  - **Measured, Windows:** `crash_symbols_default.py` builds `plain` (libjanus) and `sgl_plain` (libsgl) in Debug
+    and Release under Ninja Multi-Config: each map takes `libjanus.a`, `libsgl.a` and the start file from its
+    `lib/<config>/`, whose Debug and Release archives differ; Debug's `.bin`s carry a table (36512 and 38288 bytes)
+    after the program and its anchor written, Release's are objcopy's byte for byte with the anchor's size 0; the
+    install puts Release's `libjanus.a` in `lib/`. Control (the tree before #433): neither configuration builds
+    (`janus/lib/libjanus.a ... missing and no known rule`). `-G Ninja`, the sdk tree with samples and tests and
+    `sgl_math`, Release and Debug, before and after: the same 631 `.bin` and 631 `.elf` in each. The archives and
+    `init.o` differ between any two builds of the same tree, not by this change: GCC names an object's LTO sections
+    with a random suffix (`init.c` compiled twice with one command: `.gnu.lto_.decls.3d41cef2` and `.3d4187ff`).
+  - **Not measured:** Linux and macOS (#19), Visual Studio and Xcode, which have several configurations too.
 
 ## Hardware on the bench
 

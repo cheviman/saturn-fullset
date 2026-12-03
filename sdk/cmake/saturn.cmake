@@ -6,7 +6,7 @@
 #               its binary, as build.post.bin.mk stops; both take a program's own specs and linker
 #               script (SH_SPECS); saturn_add_asset(): a source asset the build converts into the program;
 #               saturn_add_dsp_program(): an SCU DSP program the build assembles into the program (#49).
-# Version:      0.12.2
+# Version:      0.12.3
 # Created:      17-11-2026
 # Modified:     03-12-2026
 # Author:       Sebastian Toyos
@@ -163,6 +163,28 @@ foreach(_var IN ITEMS SATURN_JANUS_STAGE SATURN_IP_SX SATURN_IP_DIR)
 	endif()
 endforeach()
 
+# What each configuration builds of libjanus (#433): its archives and start objects, which follow the configuration's
+# flags. In this repository's build under a generator with several configurations, libjanus.cmake gives each one its
+# folder, lib/<config>, and the link looks there before lib/, where the specs and scripts are. An installed Janus
+# holds the one configuration it was built in, in its lib/, as does a build with one configuration. A global
+# property, as the ones below (#99).
+if(NOT SATURN_JANUS_STAGE_BUILT)
+	set(SATURN_JANUS_STAGE_BUILT "${SATURN_JANUS_STAGE}/lib")
+endif()
+set_property(GLOBAL PROPERTY SATURN_JANUS_STAGE_BUILT "${SATURN_JANUS_STAGE_BUILT}")
+
+# Where a program's .bin, .map and disc go (#433). Under a generator with several configurations CMake puts each
+# configuration's .elf in <folder>/<config>, and what is made from it goes beside it, so that a Debug and a Release
+# build of one program don't write over each other's. With one configuration it is the program's folder, as before.
+function(_saturn_config_folder out_var)
+	get_property(_multi GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+	if(_multi)
+		set(${out_var} "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>" PARENT_SCOPE)
+	else()
+		set(${out_var} "${CMAKE_CURRENT_BINARY_DIR}" PARENT_SCOPE)
+	endif()
+endfunction()
+
 include(${CMAKE_CURRENT_LIST_DIR}/janus_flags.cmake)
 # The 68000's programs (saturn_add_m68k_program, saturn_embed_m68k_program), in a file of their own.
 include(${CMAKE_CURRENT_LIST_DIR}/saturn_m68k.cmake)
@@ -246,7 +268,11 @@ if(NOT TARGET saturn_program)
 	# since janus.h includes its headers by their bare names (<bios.h>).
 	target_include_directories(saturn_program SYSTEM INTERFACE "${SATURN_JANUS_STAGE}/include")
 	target_include_directories(saturn_program INTERFACE "${SATURN_JANUS_STAGE}/include/janus")
-	# build.pre.mk's SH_LDFLAGS.
+	# build.pre.mk's SH_LDFLAGS. A configuration's own folder first (#433), when it has one: gcc takes the start
+	# files from the first -B folder that holds them, and ld libjanus.a from the first -L.
+	if(NOT SATURN_JANUS_STAGE_BUILT STREQUAL "${SATURN_JANUS_STAGE}/lib")
+		target_link_options(saturn_program INTERFACE "-B${SATURN_JANUS_STAGE_BUILT}" "-L${SATURN_JANUS_STAGE_BUILT}")
+	endif()
 	target_link_options(saturn_program INTERFACE
 		"-B${SATURN_JANUS_STAGE}/lib"
 		"-L${SATURN_JANUS_STAGE}/lib"
@@ -346,7 +372,9 @@ function(_saturn_program caller name)
 	endif()
 
 	set(_out "${CMAKE_CURRENT_BINARY_DIR}")
-	set(_bin "${_out}/${name}.bin")
+	_saturn_config_folder(_config_out)
+	set(_bin "${_config_out}/${name}.bin")
+	get_property(_built GLOBAL PROPERTY SATURN_JANUS_STAGE_BUILT)
 
 	# a. The program. The specs in build.post.bin.mk's order: SH_SPECS (janus.specs, janus-main.specs, or the
 	# program's own), then SH_CXX_SPECS; janus-main-c++.specs replaces the lib spec of the specs before it (the
@@ -477,7 +505,7 @@ function(_saturn_program caller name)
 			break()
 		endif()
 	endforeach()
-	target_link_options(${name} PRIVATE ${_specs} "-Wl,-Map,${_out}/${name}.map")
+	target_link_options(${name} PRIVATE ${_specs} "-Wl,-Map,${_config_out}/${name}.map")
 
 	# The stage's files the link reads (#139), as libjanus's specs name them: janus-main.specs' startfile
 	# (janus-crt0%O, init%O) and lib (-ljanus); crti, crtbegin, crtend and crtn are the toolchain's. gcc finds them in the
@@ -489,11 +517,11 @@ function(_saturn_program caller name)
 	# can't read a specs file; a link more gives the same bytes, a link less leaves the program stale.
 	set(_stage_files "")
 	foreach(_file IN ITEMS janus-crt0.o init.o libjanus.a)
-		list(APPEND _stage_files "${SATURN_JANUS_STAGE}/lib/${_file}")
+		list(APPEND _stage_files "${_built}/${_file}")
 	endforeach()
 	# libsgl's start file and specs too (#269), staged with libsgl (libjanus.cmake).
 	if("sgl" IN_LIST arg_LIBRARIES)
-		list(APPEND _stage_files "${SATURN_JANUS_STAGE}/lib/sgl-crt0.o" "${SATURN_JANUS_STAGE}/lib/sgl-main.specs")
+		list(APPEND _stage_files "${_built}/sgl-crt0.o" "${SATURN_JANUS_STAGE}/lib/sgl-main.specs")
 	endif()
 	set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS ${_stage_files})
 	# Janus's linker scripts too (#188): janus.specs' -T ldscripts/janus.x and the fragments janus.x and a
@@ -525,7 +553,7 @@ function(_saturn_program caller name)
 		endif()
 		target_link_libraries(${name} PRIVATE "-l${_lib}")
 		# A bare -l is no file to CMake either (#139): the archive is, so a changed one links again.
-		set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS "${SATURN_JANUS_STAGE}/lib/lib${_lib}.a")
+		set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS "${_built}/lib${_lib}.a")
 	endforeach()
 
 	# a2. The program's files linked as they are (#89).
@@ -619,7 +647,8 @@ function(saturn_add_program name)
 	endif()
 	_saturn_program(saturn_add_program ${name} ${_args})
 	# build.post.bin.mk's last step: the binary, and nothing after it.
-	add_custom_target(${name}_bin ALL DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/${name}.bin")
+	_saturn_config_folder(_config_out)
+	add_custom_target(${name}_bin ALL DEPENDS "${_config_out}/${name}.bin")
 endfunction()
 
 function(saturn_add_disc name)
@@ -660,11 +689,14 @@ function(saturn_add_disc name)
 	endforeach()
 
 	set(_out "${CMAKE_CURRENT_BINARY_DIR}")
-	set(_bin "${_out}/${name}.bin")
+	# The program's binary, its CD's files, the image and its cue, and the audio tracks the cue names beside it, are
+	# each configuration's (#433); the IP.BIN and the packed and default files are the same in every one.
+	_saturn_config_folder(_config_out)
+	set(_bin "${_config_out}/${name}.bin")
 	set(_ip_dir "${_out}/${name}.ip")
-	set(_cd_dir "${_out}/${name}.cd")
-	set(_iso "${_out}/${name}.iso")
-	set(_cue "${_out}/${name}.cue")
+	set(_cd_dir "${_config_out}/${name}.cd")
+	set(_iso "${_config_out}/${name}.iso")
+	set(_cue "${_config_out}/${name}.cue")
 
 	# a, a2 and b: the program and its binary.
 	set(_args SOURCES ${arg_SOURCES} LIBRARIES ${arg_LIBRARIES} BUILTIN_ASSETS ${arg_BUILTIN_ASSETS} SPECS ${arg_SPECS})
@@ -831,7 +863,7 @@ function(saturn_add_disc name)
 	# The audio tracks go beside the cue, in a folder of this disc's own, because the cue names them by a
 	# path relative to itself; a folder of the sources' would be named from the build's (#177). Their names
 	# are their tracks' order: satdisc cue sorts by the leading number. Tracks 2 to 99 (a cue's TRACK 99).
-	set(_audio "${_out}/${name}.audio")
+	set(_audio "${_config_out}/${name}.audio")
 	list(LENGTH arg_AUDIO_TRACKS _tracks)
 	if(_tracks GREATER 98)
 		message(FATAL_ERROR "saturn_add_disc(${name}): ${_tracks} audio tracks; a disc holds tracks 1 to 99, so 98 at most")
@@ -857,7 +889,7 @@ function(saturn_add_disc name)
 		set(_iso_names "--full-names")
 	endif()
 	add_custom_command(OUTPUT "${_iso}" "${_cue}"
-		COMMAND "${SATURN_SATDISC}" iso ${_iso_names} "${_cd_dir}" "${_ip_dir}/IP.BIN" "${_out}" "${name}"
+		COMMAND "${SATURN_SATDISC}" iso ${_iso_names} "${_cd_dir}" "${_ip_dir}/IP.BIN" "${_config_out}" "${name}"
 		${_track_commands}
 		COMMAND "${SATURN_SATDISC}" cue "${_audio}" "${_iso}"
 		DEPENDS "${_cd_dir}/A.BIN" "${_ip_dir}/IP.BIN" "${SATURN_SATDISC}" ${_track_sources}

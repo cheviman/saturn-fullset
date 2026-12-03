@@ -1064,7 +1064,9 @@ after `main returns` (#206).
 The check, [`tests/program_specs.py`](tests/program_specs.py), reads each map against its script, the
 thread-local blocks of a script of the program's own inside its `.bss`, and links a control without the two
 INCLUDEs, which must fail naming those symbols; with `--gdbstub` it also builds libyaul-gdbstub to its
-`gdbstub.bin`, with the stacks of its host, libyaul-examples' gdb (#321):
+`gdbstub.bin`, with the stacks of its host, `--gdbstub-host`, libyaul-examples' gdb (#321). They are read from the
+host's build: the two tops from its Makefile (`IP_MASTER_STACK_ADDR`, `IP_SLAVE_STACK_ADDR`) and the sizes from the
+installed Janus's `saturn_add_disc` defaults, which its port takes. For that host it writes:
 
 ```cmake
 saturn_add_program(gdbstub SOURCES gdbstub.c sh2.c helpers.c exceptions.sx
@@ -1073,8 +1075,16 @@ target_link_options(gdbstub PRIVATE -Wl,--defsym=___master_stack=0x06004000 -Wl,
 	-Wl,--defsym=___master_stack_end=0x06001e00 -Wl,--defsym=___slave_stack_end=0x06000e00)
 ```
 
-It does not link yet: the stub's own specs and script lack picolibc and the thread-local fragments above, and
-linked with them it outgrows the 8 KB of its `gdbstub.x` (#91 decides its port).
+It does not link yet: the stub's own specs and script lack picolibc, the thread-local fragments above and
+`.uncached`, and linked with them it outgrows the 8 KB of its `gdbstub.x` (#91 ports it). The check expects that
+failure and prints `fails: #91`, as long as ld names none of the four stack symbols; once the stub links it fails
+with `builds now` until the test stops expecting it. `--gdbstub-control` links the stub with no stack symbols, as
+before #321, which must fail naming all four:
+
+```
+python3 sdk/tests/program_specs.py <installed Janus> --gdbstub <libyaul-gdbstub> --gdbstub-host <libyaul-examples>/gdb
+python3 sdk/tests/program_specs.py <installed Janus> --gdbstub <libyaul-gdbstub> --gdbstub-host <libyaul-examples>/gdb --gdbstub-control
+```
 
 A project can also keep this repository as a submodule and add `sdk/` to its own build, with no install.
 It configures with the repository's toolchain file and `SATURN_HOST_TOOLS`, as the repository's own build
@@ -2299,7 +2309,13 @@ python3 tools/tests/satsym_test.py build/tools/satsym ~/.local/x-tools/sh2eb-elf
 [`tests/crash_symbols_default.py`](tests/crash_symbols_default.py) checks the default's rule (#25): it configures
 Debug without `satsym`, Release, and Ninja Multi-Config, reads what ninja would run for each `.bin`, and builds the
 Debug program without `satsym` and then with it. It needs no emulator, and a Ninja reference build. Its control is
-`--sdk` on a tree from before 03-12-2026, which asked `CMAKE_BUILD_TYPE`:
+`--sdk` on a tree from before 03-12-2026, which asked `CMAKE_BUILD_TYPE`. Under Ninja Multi-Config it also builds
+`plain`, on libjanus, and `sgl_plain`, on libsgl, in Debug and in Release (#433): each links its configuration's
+`libjanus.a`, `libsgl.a` and start file, which the stage keeps in `janus/lib/<config>/` (the maps say which),
+each Debug `.bin` carries its symbols (the anchor `satsym embed` writes, and the table after the program) and
+each Release `.bin` is objcopy's, both kept in `<config>/` beside their `.elf`, and `cmake --install --config Release` puts Release's `libjanus.a` in `sh2eb-elf/lib`. With `-G Ninja`
+every file stays where it was. The control for #433 is `--sdk` on a tree from before it, whose link finds no
+`janus/lib/libjanus.a`:
 
 ```
 python3 sdk/tests/crash_symbols_default.py build/sdk
