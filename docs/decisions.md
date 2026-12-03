@@ -5679,6 +5679,51 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     bound and without the budget it fails on time (3,381 ms a frame in the last block against 1.6 in the first).
     ctest 56/56; the ten games against 8e1ebd45 (`build/i117_games_ab.py`, `--jobs 1`): 40 frames the same, 0 differ;
     Sega Rally's 3,600-frame `--trace` byte for byte. Not run on Linux or macOS here; nothing on the console.
+- **Daytona USA's race does not reach the console's rate on this machine; profile-guided optimisation is what moves
+  it, and it is an option of the build** (03-12-2026, #366, part: the rate in the window stays open). AMD Ryzen 9
+  5900XT, Windows 11, MSVC Release; #365's input, the race on screen by frame 9000. The heavy queue runs two jobs at
+  once here, so single runs vary a lot: runs interleaved and counterbalanced, signs read rep by rep.
+  - **The cause** (own sampling profiler, StackWalk64: WPR needs elevation), frames 8400-9600 of the core. Without
+    composing every frame: the SH-2s 51.9%, VDP1's plot 28.7%, the SCSP 5.8%, the 68000 3.0%, other 10.4% (mostly
+    the state's load). Composing every frame, as the window does: the SH-2s 39.8%, VDP1 23.1%, VDP2's composition
+    21.4%, the SCSP 4.2%, the 68000 2.2%, other 9.2%. The race gives every chip more work at once and all of it runs
+    on one thread: both SH-2s instruction by instruction, VDP1 pixel by pixel in line, then the composition. No one
+    function stands out: by self time `Sh2::step` with `_stepBegin`, `_stepEnd` and `readInstr`, VDP1's per-pixel
+    path (`_lineColumn`, `_figureDot`, `_getpixel`, `_putpixel`, `_drawLine`, `_iterateLine`, `_readPattern16`) and
+    `ScspEngine::_executeDsp` (4.5%). Nothing in the profile is a cost without a purpose that a local change removes.
+  - **Link-time optimisation alone** (frames 7800-9600, 6 reps, medians with the state's load): 52.8 against 57.4 fps
+    not composing (5 of 6 reps faster), 46.2 against 44.0 composing, and no difference in the window. Not made the
+    default.
+  - **Profile-guided optimisation.** `-DSATURN_EMU_PGO=GENERATE`, build, run it on discs of one's own **composing
+    every frame** (`--frame-hashes`; with MSVC `pgort140.dll` beside the program), `-DSATURN_EMU_PGO=USE`, remove the
+    program, build. Off by default: the profile is made from discs that aren't in the repository. Trained with `--png`
+    only (it composes the last frame alone) it gave 75.0 against 52.8 fps not composing and nothing composing (46.3
+    against 46.2): code the training never ran is optimised for size.
+  - **Measured** (trained on Sega Rally 2,400 frames, Virtua Fighter 2 1,800 and Sonic 3D Blast 1,800, never on
+    Daytona). The race alone, frames 9000-9600, 4 reps, median seconds with the state's load: 21.36 against 16.04 not
+    composing, 25.99 against 20.04 composing; PGO faster in every rep. Per frame, the state's load taken off (2.68 s
+    and 2.53 s with one frame, 6 reps): the core alone 31.2 ms (32 fps) without PGO and 22.6 ms (44 fps) with it;
+    composing and hashing every frame, 38.9 ms (26 fps) and 29.2 ms (34 fps). The window's runs below, at another
+    moment's load, are faster than the composing headless ones.
+  - **The window** (`saturn --dev --rate-log --load-state`, from frame 7800, sound on at volume 0; each build twice,
+    medians of the one-second lines): frames 7830-8180, 41.6 and 40.4 fps without, 54.8 and 53.8 with PGO; frames
+    8300-9000, 59.8-59.9 both, paced, 32-40 ms of sound queued ahead and no gap; the race from frame 9100, 36.3 and
+    36.5 without, **44.2 and 44.9 with PGO**. In the slow stretches the queue is empty at every frame (lead 0, one gap
+    a frame): the paced path (`core_thread.cpp`: 3 frames ahead, `CORE_WAIT_MS`) only waits while the queue is full,
+    and the limit is the core. **So the race neither plays at the console's rate nor keeps the sound whole here.** It
+    needs about 1.36 times this machine's single-thread speed with PGO (60/44), 1.7 times without, or the core
+    splitting VDP1 and VDP2's composition off the SH-2s' thread, which is not done. //? Neither is measured on a
+    faster machine.
+  - **The development layer** shows the sound queued ahead and the gaps beside the rate (the second's lowest, in ms,
+    and the frames whose sound found the queue empty; a pause or a loaded state counts none). `--rate-log` writes them
+    once a second; `--load-state` without `--frames` starts the window's first game from a state.
+  - **The picture and the machine unchanged:** the PGO build against 8e1ebd45, the ten games 40 sampled frames the
+    same, 0 differ; Daytona's 9,600-frame `--trace` from power-on
+    byte for byte (9,617 lines). The window's test `app_core_thread` passes, and the new row was seen on screen.
+  - Found on the way, not fixed: a state saved past about 2^31 master instructions (Daytona by frame 7800) is refused
+    on load ("master PC history count is out of range": `historyPcWritten`, an int32, wraps negative). The timing
+    runs that load a state were built without that check.
+  - Not run on Linux or macOS (their PGO flags either); nothing on the console.
 
 ## Hardware on the bench
 
