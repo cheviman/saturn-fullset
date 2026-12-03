@@ -2941,6 +2941,41 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     5-bit step, so the question stays #169's.
   - **Not set by Janus yet**: the special colour calculation modes (SFCCMD) and the gradation (CCCTL BOKEN), which
     no program has asked for.
+- **Translucency over libmic3d's scene in high resolution is a plane's colour calculation, not the sprite's**
+  (03-12-2026, #417). #417 asked for translucent VDP1 sprites over textured VDP1 polygons, their blend the VDP2's
+  colour calculation on the sprite layer. That can't be met as written:
+  - the VDP2 blends "the top image and the second image" (ST-058-R2 12.1, p. 234), two screens: a sprite dot is
+    blended with the screen under the sprite layer, never with another VDP1 dot, because the box's dot has already
+    taken the polygon's place in the frame buffer (#69's limits say the same);
+  - and at 640 and 704 dots the VDP1 can't blend either: ST-013-R3 section 6.3, p. 93 states that colour
+    calculation is unavailable at 8 bits/pixel, meaning high resolution or rotation 8, and chapter 9, p. 157
+    says only replace works. Chapter 9 also restricts to colour modes 0 through 4 and disallows RGB colours;
+    Gouraud shading, shadow and half-luminance are colour calculations, so they go too. Mesh isn't named anywhere: `//?`.
+  So `sdk/samples/hires` draws the boxes as a cell plane, NBG0, over the sprite, and the scene is the second image
+  under each box: ratio 15 by the top image (CCRTMD 0, CCMD 0, p. 241), top : second = 16 : 16 (the appendix's table
+  of CCRNA, p. 384). Its controls: the plane's enable bit off draws the boxes opaque; at 352 x 224 the same boxes as
+  VDP1 polygons with half-transparency (p. 94, half the sum) blend the same, half and half, where the manual says
+  both apply. They don't apply everywhere: the VDP1's half-transparency blends only over a frame buffer dot whose MSB
+  is 1; when the MSB is 0, replacement is performed instead (p. 94), so where no polygon is behind a box (the back screen
+  shows there) the 352 box is opaque and the 704 box, whose second image is then the back screen, still blends. The
+  check expects each where it belongs. Both are checked by pixel against a disc without the boxes. #417's Done when, as it can be met: "an SDK sample draws, in a 640- or 704-dot
+  mode, the screen covered by textured polygons in depth and translucent boxes over them whose blend is the VDP2's
+  colour calculation of a scroll plane over the sprite layer, the ratio named in the code with its manual and page".
+  - **Table 12.1 (p. 236), the colour calculations the high-resolution modes keep, is not in our copy of the
+    manual** (the page is a picture the text lost). The extended calculation isn't one (p. 241); the normal one is
+    taken to be, as the native does. `//?` in `hires.h`, until the table is read from the PDF.
+  - **704 dots against 352**: Hi-Res graphic B and Normal graphic B are the same line (p. 16), a 352 dot two 704
+    ones, so the scene and the boxes land in the same places in both, and the boxes' edges are on the plane's
+    8-dot cells.
+  - **Measured on the native** (control-8e1ebd45, 03-12-2026): at 352, 13440 box pixels, 11353 blended half and
+    half and 2087 replaced over the back screen, all as the manual says. At 704 the plane is drawn in the right
+    place at the right dot width (26880 box pixels, opaque in `hires_opaque` to the colour), but every box pixel is
+    the box blended with the back screen, whatever is behind: the native leaves the sprite out of the VDP2's images,
+    #294, so the 704 blend check fails on it until #294 is done. The controls fail as they must: `--control opaque`
+    26880 of 26880 pixels off, `--control low_bare` 13440 of 13440. Load: 1097 polygons a frame at 704 (1048
+    textured quads), 1111 at 352, 20 frames a second on the emulator in both (400 frames in 1200 fields), with the
+    native's VDP1 drawing in no time (#387): the CPU's cost, not the VDP1's. The console's numbers are #417's other
+    half.
 - **The 2D layer in every display mode, and what it refuses** (26-11-2026, #128). Its test is `sdk/tests/modes`, a
   scene made for every mode, not #119's scene: that one has RGB sprites, Gouraud and colour calculation, which the
   VDP1 manual forbids with 8 bits a dot (§6.3: colour calculation is not possible at 8 bits/pixel;
