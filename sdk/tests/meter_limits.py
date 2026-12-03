@@ -3,11 +3,11 @@ Name:         meter_limits.py
 Description:  The performance meter's limits (#29) on the native emulator: builds sdk/tests/meter_limits from a
               reference build of the sdk and runs its discs, reading the lines each writes to Mednafen's debug port.
               The fields disc: a frame of 999 fields shows " 999", and one of more shows ">999" and leaves "us"
-              before it as it was. The mic3d disc, with libmic3d built with MIC3D_PERF=1: a frame with mic3d_init()
-              in its middle gives the figures of one without it (#415 is what keeps it so). Its control, which calls
-              cpu_perf_init() after mic3d_init(), must not.
+              before it as it was. The mic3d disc: a frame with mic3d_init() in its middle gives the figures of one
+              without it (#415 kept it so in libmic3d built with MIC3D_PERF=1, a build gone since #430). Its
+              control, which calls cpu_perf_init() after mic3d_init(), must not.
               Control of the fields: --sdk a tree whose libmeter writes the count as it is; it must fail.
-Version:      0.1.0
+Version:      0.2.0
 Created:      03-12-2026
 Modified:     03-12-2026
 Author:       Sebastian Toyos

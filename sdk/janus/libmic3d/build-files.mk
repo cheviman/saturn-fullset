@@ -6,7 +6,6 @@ LIB_SRCS:= \
 	gst.c \
 	light.c \
 	mic3d.c \
-	perf.c \
 	render.c \
 	slave.c \
 	sort.c \

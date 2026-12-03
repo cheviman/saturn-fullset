@@ -1702,12 +1702,13 @@ before, and must come out short by whole wraps:
 python3 sdk/tests/jobs_perf.py build/sdk
 ```
 
-`libmic3d` counts the same way (#415): its slave, and its master when the library is built with `MIC3D_PERF=1`
-(`__perf_init` is empty otherwise), start the FRT's counting only where `cpu_perf_counting` says it isn't running, so
-a program's `cpu_perf` interval across `mic3d_init` keeps its wraps. The check,
-[`tests/mic3d_perf`](tests/mic3d_perf), builds the library with `MIC3D_PERF=1` and measures as `jobs_perf` does, with
-`mic3d_init` in the second interval's middle; the control calls `cpu_perf_init` after it, what `__perf_init` did
-before, and must come out short by whole wraps:
+`libmic3d` counts the same way (#415): its slave starts the FRT's counting only where `cpu_perf_counting` says it
+isn't running, and the master's side counts nothing of its own, so a program's `cpu_perf` interval across
+`mic3d_init` keeps its wraps. libmic3d's own master counters, built only with `MIC3D_PERF=1`, are gone (#430): no
+call read them, so a program times libmic3d with `cpu_perf` around its calls, as `tests/mic3d`'s scenes do
+(`frame_time.h`), and with `render_slave_perf_get` for the slave. The check, [`tests/mic3d_perf`](tests/mic3d_perf),
+measures as `jobs_perf` does, with `mic3d_init` in the second interval's middle; the control calls `cpu_perf_init`
+after it, what that build's `__perf_init` did before #415, and must come out short by whole wraps:
 
 ```
 python3 sdk/tests/mic3d_perf.py build/sdk
@@ -1755,8 +1756,8 @@ own way (`PERF_METER_OUTPUT_PROGRAM`, `perf_meter_row_get`).
 [`perf_meter.h`](janus/libmeter/perf_meter.h) says exactly what each figure counts and what each call costs. A
 program without libmeter doesn't change by a byte.
 
-A frame of more than 999 fields shows them as `>999`, and a frame with `mic3d_init` in it keeps its figures in a
-libmic3d built with `MIC3D_PERF=1` (#415, #29). [`tests/meter_limits`](tests/meter_limits) checks both on the native
+A frame of more than 999 fields shows them as `>999`, and a frame with `mic3d_init` in it keeps its figures (#415,
+#29, #430). [`tests/meter_limits`](tests/meter_limits) checks both on the native
 (`--mednafen-debug`), the second against a control that puts the FRT's count of wraps back to 0:
 
 ```

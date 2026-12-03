@@ -1,11 +1,11 @@
 /**
  *    Name:         mic3d.c
- *    Description:  libmic3d built with MIC3D_PERF=1 inside a measured frame (#29, #415): two frames of the same fields,
+ *    Description:  libmic3d's init inside a measured frame (#29, #415, #430): two frames of the same fields,
  *                  the second with mic3d_init() in its middle, and the figures the meter gives each, written to
  *                  Mednafen's debug port. A count of the FRT's wraps put back to 0 under the meter moves the second.
  *                  With METER_LIMITS_CONTROL the program calls cpu_perf_init() after mic3d_init(), what libmic3d's
- *                  __perf_init did before #415.
- *    Version:      0.1.0
+ *                  __perf_init did before #415, when it was built with MIC3D_PERF=1 (gone since #430).
+ *    Version:      0.2.0
  *    Created:      03-12-2026
  *    Modified:     03-12-2026
  *    Author:       Sebastian Toyos

@@ -277,9 +277,6 @@ static void _cmdts_insert(vdp1_cmdt_t *cmdt);
 
 static void _cpu_divu_ovfi_handler(void);
 
-static perf_counter_t _transform_pc __unused;
-static perf_counter_t _sort_pc __unused;
-
 void
 __render_init(void)
 {
@@ -322,9 +319,6 @@ __render_init(void)
     camera_type_set(CAMERA_TYPE_PERSPECTIVE);
 
     _render_reset();
-
-    __perf_counter_init(&_transform_pc);
-    __perf_counter_init(&_sort_pc);
 
     _vdp1_init();
 }
@@ -542,8 +536,6 @@ render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
 
     render->mesh = mesh;
     render->world_matrix = world_matrix;
-
-    __perf_counter_start(&_transform_pc);
 
     _view_matrix_calculate(world_matrix, render->view_matrix);
 
@@ -855,10 +847,7 @@ render_end(void)
         vdp1_sync_mode_set(VDP1_SYNC_MODE_ERASE_CHANGE);
     }
 
-    __perf_counter_start(&_sort_pc);
     __sort_iterate();
-    __perf_counter_end(&_sort_pc);
-    /* __perf_str(&_sort_pc, (void *)lwram); */
 
     vdp1_cmdt_t * const last_cmdt = render->sort_cmdt;
 

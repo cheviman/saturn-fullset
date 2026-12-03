@@ -6128,6 +6128,18 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     `scu_mac_control` (`--control`) and the refuse discs pass as before.
   - **Not measured:** the console.
 
+- **libmic3d's `MIC3D_PERF` counters are removed (03-12-2026, #430).** `perf.c` and `perf.h` kept two master counters
+  in `render.c`, `_transform_pc` and `_sort_pc`, built only with `MIC3D_PERF=1`, which nothing in the build set but
+  two tests; nothing read them (`__perf_str` was in a comment). A program times libmic3d with `cpu_perf` around its
+  calls, as `tests/mic3d`'s `frame_time.h` does, and its slave with `render_slave_perf_get`, so the code went rather
+  than a test of its own. `mic3d_perf` and `meter_limits_mic3d` keep their checks without the definition.
+  - **Measured:** viewer's and hires' five discs built before and after in the same folder: every `.bin` differs in
+    exactly 2 bytes, two literal-pool words that are `render.c` asserts' `__LINE__` (0x9C6 to 0x9BB, 0x955 to
+    0x94A: the 11 lines removed); the symbol tables are equal, LTO had already dropped the counters. `mic3d_perf.py`
+    passes (B 336899 ticks against A 336909; the control loses about 9 wraps) and `meter_limits.py` passes, its
+    mic3d control failing as it must.
+  - **Not measured:** the console; Linux and macOS.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
