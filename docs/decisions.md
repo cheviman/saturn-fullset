@@ -1876,6 +1876,21 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     base is still 2,131,636,333.
   - Full Release build on Windows, ctest 52 of 52; the games A/B against the build without the fix (`--jobs 1`, ten
     games at 900 to 3600 and `daytona-race` at 9000), 41 of 41 the same pixel for pixel. Linux and macOS not run.
+- **A short Start in Daytona USA's attract is acted on only at some moments; the pad path delivers it** (03-12-2026,
+  #432, open). Native only, BIOS 1.00a (U), pad 1 connected at frame 0; no console run.
+  - **The game reads the button.** With Start held from frame 2000 to 2020 on 8e1ebd45, 10 INTBACKs in `--events`
+    give the game F7H in port 1's first data byte (OREG2 in the layout read; ST-169-R1 figure 3.10), and the frames
+    hash the same as without the press up to 2900.
+  - **Both builds drop some presses.** One 20-frame Start every 40 frames from 1880 to 2640, each from a state saved
+    at 1840 (control: the run from that state without input hashes as the whole run, 960 frames, on both builds);
+    acted on = a frame within 40 of the press hashes differently. 8e1ebd45 acts on 1920, 1960, 2120, 2200 to 2280,
+    2360 to 2480 and 2600; the joined round (499f1f38) on 2000, 2040, 2120, 2200 to 2360 and 2640. The rest change
+    nothing up to 60 frames after the press. So the round did not fix the 2000: the moments moved.
+  - **A held Start is always taken, later:** held from 2000 on 8e1ebd45 the first different frame is 2081, held
+    from 2400 on the joined round 2443; both end in Mode Select at 2800.
+  - `//?` Why the game acts only at some moments is not proven. The presses and the holds fit a game that looks at
+    the button's level at sparse points, more than 20 frames apart in places, and latches nothing between them; its
+    code was not read. Whether a console drops the same taps is the test: short taps of Start along the attract.
 - **Daytona USA's race renders headless and its cars are drawn as their commands say; the 30-11 garbage is gone,
   its fix not proven** (03-12-2026, #365). Native only, BIOS 1.00a (U) unless said; no console run.
   - **The race headless:** pad connected at frame 0; Start at 1400, 2000, 2600, 3000 and 3400, C at 4200, 4800,
@@ -1883,7 +1898,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     Select at 6000 (its timer runs out), the rolling start at 9000. It is the A/B's `daytona-race`, frame 9000
     (`build/i117_games_ab.py`, with `build/daytona-race.json` beside it). The issue's script, without the Starts at
     3000 and 3400, stays in the attract on 8e1ebd45 (to 8400; to 9000 with 1.01a (U)) and on a build of round 4's
-    base (at 9000); why the Start at 2000 opens no menu was not measured.
+    base (at 9000); the Start at 2000 is read and not acted on (#432, above).
   - **The garbage:** the window's screenshot of 30-11 (core c80a1d8) has, at "ACCEL ON!", a block of noise under
     CONDITION and random colours along the car's sides. The same moment has neither on 8e1ebd45 (frame 9000) nor on
     534c3e3a (frame 6400, its timing). c80a1d8 headless never gets there: it hangs on Mission Select, the timer at
