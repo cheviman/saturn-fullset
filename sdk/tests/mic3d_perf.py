@@ -1,0 +1,201 @@
+"""
+Name:         mic3d_perf.py
+Description:  libmic3d built with MIC3D_PERF=1 not resetting the master's FRC wrap count in mic3d_init() (#415): builds
+              sdk/tests/mic3d_perf from a reference build of the sdk (Release, LTO, as the SDK builds a
+              program), runs its disc and its control with --sci-out, and checks that an interval spanning the call keeps
+              its ticks, and that the control (old code) loses wraps.
+Version:      0.1.0
+Created:      03-12-2026
+Modified:     03-12-2026
+Author:       Sebastian Toyos
+
+The disc's interval A has no call in it; interval B has mic3d_init() in its middle. Since #415, that call does not reset
+the FRC wrap count, so B's ticks equal A's within the polling tolerance. The control defines MIC3D_PERF_CONTROL, so it
+calls cpu_perf_init() after mic3d_init(), which does reset the count: B is A minus the wraps counted until the call.
+
+    py sdk/tests/mic3d_perf.py <reference build of the sdk> [--emulator ...]
+"""
+
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import buildlog
+import framecheck
+from sci_out import parse_sci_out, read_cache
+
+# SDK discs reach their program around frame 664 with the US BIOS; the two intervals take well under
+# a second, and the waits are short.
+FRAMES = 1500
+
+# A wrap is 65,536 ticks (cpu/perf.h).
+WRAP = 65536
+
+# Two intervals of the same fields, started and stopped on a VBLANK-IN wait, differ by the polling
+# of the wait, far less than a wrap.
+TOLERANCE = 2000
+
+DISC = "mic3d_perf"
+CONTROL = "mic3d_perf_control"
+
+
+def run_disc(run, out, base, disc):
+	"""The master's text of one disc, or None and a reason."""
+	cue = out / f"{disc}.cue"
+	if not cue.is_file():
+		return None, f"{cue} not found"
+	out_file = base / f"{disc}-sci-out.txt"
+	cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file)]
+	r = subprocess.run(cmd, capture_output=True, text=True)
+	if r.returncode != 0:
+		return None, f"exit {r.returncode}\n{r.stderr[-2000:]}"
+	try:
+		sci = parse_sci_out(out_file)
+	except (ValueError, OSError) as e:
+		return None, str(e)
+	text = bytes(b for (_frame, cpu, _cycle, b) in sci if cpu == "master").decode("ascii", errors="replace")
+	if "done" not in text.splitlines():
+		return None, f"the program did not reach its end\n{text[-200:]}"
+	return text, None
+
+
+def parse_intervals(text):
+	for line in text.splitlines():
+		m = re.match(r"intervals (\d+) (\d+)", line)
+		if m:
+			return int(m.group(1)), int(m.group(2))
+	return None
+
+
+def main():
+	parser = argparse.ArgumentParser(description="mic3d_init() not resetting the master's FRC wrap count (#415).")
+	parser.add_argument("reference", help="the reference build of the sdk (its CMakeCache.txt)")
+	parser.add_argument("--keep", metavar="FOLDER", help="run in this folder and keep it")
+	framecheck.add_emulator_args(parser)
+	args = parser.parse_args()
+
+	keep = Path(args.keep).resolve() if args.keep else None
+	try:
+		run = framecheck.resolve_run(args)
+	except ValueError as e:
+		print(f"mic3d_perf.py: {e}")
+		return 2
+	print(f"emulator: {run}")
+
+	if run.kind != "native":
+		print("mic3d_perf.py: --sci-out is the native emulator's (saturn_headless, #149); htmlsaturn stays as "
+			"it is", file=sys.stderr)
+		return 2
+
+	base = keep if keep else Path(tempfile.mkdtemp(prefix="janus-mic3d_perf-"))
+	base.mkdir(parents=True, exist_ok=True)
+	try:
+		build = Path(args.reference).resolve()
+		cache = build / "CMakeCache.txt"
+		if not cache.is_file():
+			print(f"not found: {cache}")
+			return 1
+		entries = read_cache(cache)
+
+		for name in ("CMAKE_HOME_DIRECTORY", "CMAKE_TOOLCHAIN_FILE", "CMAKE_GENERATOR"):
+			if not entries.get(name):
+				print(f"FAIL: {name} not in CMakeCache.txt")
+				return 1
+		sdk = Path(entries["CMAKE_HOME_DIRECTORY"])
+		project = Path(__file__).resolve().parent / "mic3d_perf"
+		print(f"sdk: {sdk}")
+
+		cmake = os.environ.get("CMAKE") or entries.get("CMAKE_COMMAND") or "cmake"
+		out = base / "build"
+
+		# The project builds only its discs: not the sdk's samples nor its tests.
+		configure = [cmake, "-S", str(project), "-B", str(out),
+			"-G", entries["CMAKE_GENERATOR"],
+			"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],
+			f"-DSATURN_SDK={sdk.as_posix()}",
+			"-DSATURN_BUILD_SAMPLES=OFF",
+			"-DSATURN_BUILD_TESTS=OFF"]
+		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
+			if entries.get(name):
+				configure.append(f"-D{name}={entries[name]}")
+
+		r = subprocess.run(configure, capture_output=True, text=True)
+		if r.returncode:
+			print(buildlog.command_failure(configure, r))
+			return 1
+
+		for disc in (DISC, CONTROL):
+			cmd = [cmake, "--build", str(out), "--target", f"{disc}_disc"]
+			r = subprocess.run(cmd, capture_output=True, text=True)
+			if r.returncode:
+				print(buildlog.command_failure(cmd, r))
+				return 1
+
+		failed = 0
+
+		# Disc
+		text, reason = run_disc(run, out, base, DISC)
+		if text is None:
+			print(f"FAIL {DISC}: {reason}")
+			failed += 1
+		else:
+			intervals = parse_intervals(text)
+			if intervals is None:
+				print(f"FAIL {DISC}: no intervals line\n{text.splitlines()[0] if text.splitlines() else ''}")
+				failed += 1
+			else:
+				a, b = intervals
+				if a > 4 * WRAP:
+					print(f"ok   {DISC}: interval A is over 4 wraps ({a} ticks)")
+				else:
+					print(f"FAIL {DISC}: interval A is not over 4 wraps ({a} ticks)")
+					failed += 1
+
+				if abs(b - a) <= TOLERANCE:
+					print(f"ok   {DISC}: interval across mic3d_init(): B {b} ticks, the same as A ({a}) to "
+						f"+-{TOLERANCE}")
+				else:
+					print(f"FAIL {DISC}: interval across mic3d_init(): B {b}, A {a}, difference {abs(b - a)} "
+						f"over {TOLERANCE}")
+					failed += 1
+
+		# Control
+		text, reason = run_disc(run, out, base, CONTROL)
+		if text is None:
+			print(f"FAIL {CONTROL}: {reason}")
+			failed += 1
+		else:
+			intervals = parse_intervals(text)
+			if intervals is None:
+				print(f"FAIL {CONTROL}: no intervals line\n{text.splitlines()[0] if text.splitlines() else ''}")
+				failed += 1
+			else:
+				a, b = intervals
+				d = (a - b) % 2 ** 32
+				if abs(b - a) <= TOLERANCE:
+					print(f"FAIL {CONTROL}: the test can't tell cpu_perf_init from mic3d_init (A {a}, B {b})")
+					failed += 1
+				elif d >= WRAP // 2 and d <= 2 ** 32 - WRAP // 2:
+					wraps = round(d / WRAP)
+					print(f"ok   {CONTROL}: B {b} is A {a} minus about {wraps} wraps (as it must)")
+				else:
+					print(f"FAIL {CONTROL}: d={d} is not at least {WRAP // 2} away from 0 and 2 ** 32")
+					failed += 1
+
+		if failed:
+			print(f"FAIL {failed} checks")
+			return 1
+		print("ok")
+		return 0
+	finally:
+		if not keep:
+			shutil.rmtree(base, ignore_errors=True)
+
+
+if __name__ == "__main__":
+	sys.exit(main())

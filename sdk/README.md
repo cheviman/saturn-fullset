@@ -1592,6 +1592,18 @@ python3 sdk/tests/field_length.py build/sdk
 python3 sdk/tests/field_length.py build/sdk --control swapped
 ```
 
+Waiting for fields with the display off (#416): with TVMD's DISP 0, TVSTAT's VBLANK reads 1 all the time (ST-058-R2,
+TVSTAT, p.21), so `vdp2_tvmd_vblank_in_next_wait` counts them by the V counter then, latched by reading EXTEN, against
+the lines VRESO says the display has. `vdp2_tvmd_vblank_in_wait` returns at once with the display off, and
+`vdp2_tvmd_vblank_out_wait` never returns. The check, [`tests/field_wait`](tests/field_wait), samples the flag and
+the V counter with the display on and off and times the same fields counted by the wait in both states, by the FRT,
+which must agree within 1 %; its control, the wait as it was, waits for no field with the display off. //? That the V
+counter runs with the display off is not measured on a console: the disc shows its numbers on the screen for that.
+
+```
+python3 sdk/tests/field_wait.py build/sdk
+```
+
 The SCSP's envelope rates, for the console (#202): [`tests/scsp_envelope`](tests/scsp_envelope) plays every AR, D1R,
 D2R and RR value on slot 0 with the 68000 stopped, and the master times every change of the slot's envelope in the
 monitor word's low bits ($408 bits 6-0: the segment and the level's top 5 bits, as the console showed), with the
@@ -1656,6 +1668,17 @@ before, and must come out short by whole wraps:
 
 ```
 python3 sdk/tests/jobs_perf.py build/sdk
+```
+
+`libmic3d` counts the same way (#415): its slave, and its master when the library is built with `MIC3D_PERF=1`
+(`__perf_init` is empty otherwise), start the FRT's counting only where `cpu_perf_counting` says it isn't running, so
+a program's `cpu_perf` interval across `mic3d_init` keeps its wraps. The check,
+[`tests/mic3d_perf`](tests/mic3d_perf), builds the library with `MIC3D_PERF=1` and measures as `jobs_perf` does, with
+`mic3d_init` in the second interval's middle; the control calls `cpu_perf_init` after it, what `__perf_init` did
+before, and must come out short by whole wraps:
+
+```
+python3 sdk/tests/mic3d_perf.py build/sdk
 ```
 
 ### The performance meter

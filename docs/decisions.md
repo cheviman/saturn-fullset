@@ -193,6 +193,15 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   must). On Linux the same six discs, 12 of 12 the same; hello's A.BIN is the same on both. `libnosys-saturn.a`
   came out the same bytes from the Windows and the Linux toolchain. macOS was not built (no toolchain for it yet,
   #19).
+  - **Run on the native** (03-12-2026, #247): `sdk/tests/nosys.py` builds `sdk/tests/nosys` with the toolchain alone,
+    linked as SaturnRingLib links (`-m2 -nostartfiles`, entry `___Start`, `-specs=nosys.specs`), as a disc folder with
+    the IP.BIN of the SDK's hello. The program writes `before abort` to the Mednafen debug port and calls `abort()`:
+    on Windows (round 4's emulator) the port holds that line alone and the run ends with the master's PC in `__exit`
+    and the interrupt mask at 15. Control: the same link without the specs fails on `__exit`. The default linker script
+    needs two things of a program run this way: its entry in `.text.unlikely` of the first object (in `.text` the
+    IP.BIN's loader jumped into `abort`; `-Ttext` doesn't move `.init`), and `objcopy -R .stack` (kept, the binary was
+    973 MB, up to 0x3FFFFF00). The shared Windows toolchain's installed `nosys.specs` and `libnosys-saturn.a` are the
+    repository's, byte for byte, so no toolchain was rebuilt.
 - **A program on the SGL face starts as SGL's does, not through Janus's start** (29-11-2026, #269). Janus's
   `__sys_init` starts every chip before `main` and clears VDP1 VRAM, both frame buffers, color RAM and VDP2 VRAM;
   SGL's start clears nothing and touches no chip before `main` (spec/sgl/system.md, "What SGL's start does before
@@ -5668,6 +5677,49 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     are this version's, pixel for pixel. The game starts at least 100 ms (6 NTSC fields) later, so a sampled frame of
     a moving scene is another moment of it (xvsf 2700 goes from a white screen to the fight). No sampled frame changes
     from SYSRES, CDON/CDOFF or the chips' reset.
+
+- **`cpu_instr_trapa` and `cpu_reg_vbr_set` are compiler barriers** (03-12-2026, #414; #358's class). TRAPA calls
+  the handler of its vector (SH7604 hardware manual 4.5.2, p. 74), which reads and writes memory GCC can't see, and
+  after `ldc ...,vbr` every exception and interrupt reads its vector from the new table (4.1.3, table 4.3, p. 69), so
+  the table's stores have to be done by then. Both asms now clobber `"memory"`; the SH-2 needs nothing more, as it
+  executes in order.
+  - **Seen with LTO** (`sh2eb-elf-gcc -m2 -mb -O2 -flto`, a partial link of a function for each, old header and new):
+    `shared = 1; trapa(32); shared = 2;` lost the store of 1 and started with the `trapa`; now it stores 1, traps and
+    stores 2. `table[67] = first; vbr_set(table); table[67] = second;` put the `ldc` first and stored only the second;
+    now first, `ldc`, second.
+  - **No SDK program calls either one** (only the definitions; tests/sh2_exceptions writes its TRAPA in assembly), so
+    nothing built changes: the 2333 `.bin` files of the SDK's Release build are byte for byte the same before and
+    after, with no new warning.
+
+- **libmic3d starts the FRT's counting only where it isn't running** (03-12-2026, #415; #390's rule). `__perf_init`
+  and the slave's start ask `cpu_perf_counting()` before `cpu_perf_init`, which puts that CPU's count of FRC wraps
+  back to 0; the slave's own copy of TIER's OVIE is gone. `__perf_init` is empty unless libmic3d is built with
+  `MIC3D_PERF=1`, which nothing in the build sets, so the master's side only showed in such a build.
+  - `tests/mic3d_perf.py` (a build with `MIC3D_PERF=1`): the interval across `mic3d_init` gave 4294714377 ticks
+    against 336901 before (9 wraps lost), and 336894 against 336890 now; the control, which calls `cpu_perf_init`
+    after `mic3d_init`, loses its wraps both times.
+  - `mic3d/split.py`, `mic3d/dual.py` (also `--stale`) and `perf_meter.py` pass before and after, with the same
+    verdicts. Their times moved both ways (measured with #416 in the same build, so not isolated): split's master
+    alone by -97 to +84 us a disc, its split frames by -68 to +142 us, its slave by -7 to +4 us; dual's speedup 1.14
+    both times.
+
+- **`vdp2_tvmd_vblank_in_next_wait` counts fields with the display off** (03-12-2026, #416). With TVMD's DISP 0,
+  TVSTAT's VBLANK reads 1 all the time (ST-058-R2, TVSTAT, p.21), which is what the native does; the wait skipped
+  VBLANK-OUT then and found VBLANK-IN's flag set. It now asks the V counter when the display is off, latched by a read
+  of EXTEN (p.19; VCNT p.24), against VRESO's 224, 240 or 256 lines (TVMD, p.17).
+  - **Chosen over documenting that it can't**: the V counter is the VDP2's own, needs no interrupt and no timer of the
+    program's, and Janus's start-up already waits for its line 0 with the display off (`_vdp1_init`). //? That it runs
+    with DISP 0 is not in the manual and not measured on a console: `tests/field_wait` shows it on the screen, and
+    #416 stays open for that run.
+  - **Janus's start-up takes longer**: `_vdp1_init`'s two waits of a field before each frame buffer change are made
+    with the display off and waited for nothing. They wait now, as their comment says; `vdp1_sync_interval_set` and
+    the crash screen wait too when the display is off.
+  - `vdp2_tvmd_vblank_in_wait` and `vdp2_tvmd_vblank_out_wait` keep reading the flag; `vdp2/tvmd.h` says what they do
+    with the display off.
+  - `tests/field_wait.py` on the native: six fields with the display off took 80 FRT ticks before and 336897 now,
+    336898 with it on; the control, the old wait, still takes 81. `jobs_perf.py`, `frt_perf.py` (and `--control slot`),
+    `field_length.py` (and `--control swapped`), `crash.py` and sh2_exceptions' disc pass; the SDK's build adds no
+    warning. The rest of the SDK's checks, which a boot two fields longer could move, weren't run.
 
 ## Hardware on the bench
 

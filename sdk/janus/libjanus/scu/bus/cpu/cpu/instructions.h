@@ -19,6 +19,11 @@ __BEGIN_DECLS
 
 /// @brief Emit a `trap` instruction.
 ///
+/// @details A compiler barrier: TRAPA stacks SR and PC and calls the handler of its vector (SH7604 hardware manual
+/// 4.5.2, p. 74), which may read what the caller wrote just before and write what it reads next, and the compiler
+/// sees none of that. Without the "memory" clobber GCC may move an ordinary load or store across the `trapa`, or
+/// keep a value from before it (#414).
+///
 /// @param vector Interrupt vector number (`rn`).
 __BEGIN_ASM
 static inline void __always_inline
@@ -26,7 +31,8 @@ cpu_instr_trapa(const uint8_t vector)
 {
     __declare_asm("trapa %[n]"
         : /* No outputs */
-        : [n] "n" (vector));
+        : [n] "n" (vector)
+        : "memory");
 }
 __END_ASM
 

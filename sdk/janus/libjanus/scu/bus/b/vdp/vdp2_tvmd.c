@@ -18,6 +18,12 @@
 volatile uint16_t __vdp2_tvstat_latched = 0;
 volatile uint16_t __vdp2_exten = 0;
 
+// TVMD's VRESO (bits 5-4): 00 224 lines, 01 240, 10 256 (PAL), 11 not allowed (ST-058-R2, TVMD, p.17).
+#define VDP2_TVMD_VRESO_SHIFT       4
+#define VDP2_TVMD_VRESO_MASK        0x0003
+#define VDP2_TVMD_VRESO_224_LINES   224
+#define VDP2_TVMD_VRESO_LINES_STEP  16
+
 void
 vdp2_tvmd_display_clear(void)
 {
@@ -156,15 +162,45 @@ vdp2_tvmd_display_res_set(vdp2_tvmd_interlace_t interlace, vdp2_tvmd_horz_t hori
     }
 }
 
+// Whether the beam is in the V blank. With the display on, TVSTAT's VBLANK says it. With DISP 0 that bit reads 1
+// all the time (ST-058-R2, TVSTAT, p.21), so the V counter says it: latched by a read of EXTEN (p.19), it counts the
+// display's lines from 0 (VCNT, p.24), and the lines from the display's count on (VRESO: 224, 240 or 256, TVMD,
+// p.17) are the V blank's. Asked at every poll, so a display turned on or off by an interrupt during a wait is
+// followed.
+//? That the V counter runs on with DISP 0 as it does with 1 is not said by the manual and not measured on a console
+//? (sdk/tests/field_wait is the disc, #416); the native counts it so. Janus's own start-up already waits for the V
+//? counter's line 0 with the display off (vdp_init.c, _vdp1_init), which a console passes.
+//? The exclusive monitor modes (HRESO 1xx) ignore VRESO: a line past the threshold still comes once a field, so
+//? the count of fields holds, but the wait may end at another line than the blank's first.
+static bool
+_vblank(void)
+{
+    if (vdp2_tvmd_display()) {
+        return vdp2_tvmd_vblank_in();
+    }
+
+    volatile vdp2_ioregs_t * const vdp2_ioregs = (volatile vdp2_ioregs_t *)VDP2_IOREG_BASE;
+
+    const uint16_t tvmd = vdp2_ioregs->tvmd;
+    const uint32_t vreso = (tvmd >> VDP2_TVMD_VRESO_SHIFT) & VDP2_TVMD_VRESO_MASK;
+    const uint32_t lines = VDP2_TVMD_VRESO_224_LINES + (vreso * VDP2_TVMD_VRESO_LINES_STEP);
+    // In double-density interlace VCNT holds the line a bit up (vdp2_tvmd_vcount_wait).
+    const uint32_t shift = (((tvmd >> VDP2_TVMD_LSMD_SHIFT) & VDP2_TVMD_LSMD_MASK) == VDP2_TVMD_LSMD_DOUBLE) ? 1 : 0;
+
+    vdp2_tvmd_extern_latch();
+
+    return ((uint32_t)(vdp2_tvmd_vcount_get() >> shift) >= lines);
+}
+
 void
 vdp2_tvmd_vblank_in_next_wait(uint32_t count)
 {
     for (uint32_t i = 0; i < count; i++) {
-        if (vdp2_tvmd_display()) {
-            vdp2_tvmd_vblank_out_wait();
+        while (_vblank()) {
         }
 
-        vdp2_tvmd_vblank_in_wait();
+        while (!_vblank()) {
+        }
     }
 }
 

@@ -3,9 +3,9 @@
  *    Description:  libmic3d on both SH-2 (#115): render_cpus_set, the slave's half of a mesh's points, posted and
  *                  waited for as a job of Janus's job system (cpu/job.h, #49), and the slave's time for its part of
  *                  a frame.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      27-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     03-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -24,9 +24,6 @@
 // partition (cpu/perf.h), so the master reads and clears what the slave counted.
 #define SLAVE_PERF_COUNTERS	2
 
-// TIER's OVIE (SH7604 hardware manual 11.2.4, p.300): cpu_perf_init turns this CPU's FRT overflow interrupt on to
-// count its wraps, and cpu_frt_init, which cpu_dual's start of the slave runs, turns it off.
-#define FRT_TIER_OVIE		0x02
 // DVCR's OVFIE (10.2.6, p.289): cpu_divu_ovfi_set turns this CPU's DIVU overflow interrupt on with its handler, and
 // the slave's start (cpu_dual's _slave_init, __cpu_divu_init) leaves it off.
 #define DIVU_DVCR_OVFIE		0x02
@@ -133,10 +130,11 @@ _slave_points(void *arg)
 
 	// The slave's counter and its DIVU overflow handler, set again whenever cpu_dual has started the slave again
 	// (after a clock change, #238), which a flag in work RAM, retained, wouldn't see: each interrupt is off then.
-	// Each by its own bit: the job system turns the FRT's on too when its own counters are (cpu/job.h).
+	// Each is asked about by itself: the job system starts the FRT's counting too when its own counters are on
+	// (cpu/job.h), and a cpu_perf interval of the program's on the slave keeps its wraps (#415).
 	volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
 
-	if ((cpu_ioregs->tier & FRT_TIER_OVIE) == 0) {
+	if (!cpu_perf_counting()) {
 		cpu_perf_init();
 	}
 	if ((cpu_ioregs->dvcr & DIVU_DVCR_OVFIE) == 0) {
