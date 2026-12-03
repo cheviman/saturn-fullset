@@ -6186,6 +6186,22 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - **Measured too:** the 12 build (`--only` with the 12: built 12, 0 reads left). **Not measured:** the other 11
     run, the whole build of the examples, the console.
 
+- **#425's refusal stops through an entry of its own, not `__assert_func` (03-12-2026, #425).** The refusal of a
+  vector outside `scu_ic_interrupt_t` called `__assert_func` in every build, so a program built with NDEBUG
+  (`-DLIBJANUS_DEBUG_RELEASE=0`) linked `assert.o`, its `Assertion "` text and `scu_ic.c`'s name, and `log.py`'s
+  noassert check failed in the round 5 and 6 joint runs (Windows and Linux). Of the two sides the check is right: a
+  build with NDEBUG has no trace of libjanus's asserts, and a refusal in every build is no assert. `scu_ic_refuse.sx`
+  takes the caller's registers as `abort`'s entry does (`call_registers.inc`), and `scu_ic.c`'s crash title says
+  "Vector refused: 0000004EH is not one of scu_ic_interrupt_t's (SCU User's Manual, Table 2.1, p.27), in
+  scu_ic_ihr_set": the vector, which the assert's text didn't give, and no file or line. The NMI entry lists its
+  range with abort's and `__assert_func`'s (#411). The refusal stays in every build, as #425 decided.
+  - **Measured, on the emulator of 8e1ebd45:** `log.py build/sdk` passes, its noassert check among them ("no assert.o,
+    none of the 104 expressions, no file and no message"; the release build's control has assert.o, 30 expressions,
+    14 files). `scu_mac_refuse_set` and `_get` stop with the new text, in the Release build and in one with NDEBUG,
+    whose disc has no `__assert_func` (nm); `scu_mac`, its control and its IST control give what they gave.
+    `crash.py build/sdk` passes, its NMI checks (#411) among them.
+  - **Not measured:** Linux and macOS, the console.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

@@ -189,8 +189,9 @@ come on top of this (the SDK milestone's issues).
    main loop sums 64 products with MAC.L again and again while a handler multiplies, SCU timer 0's once a frame and
    then external interrupt 0's (the CD block's Q subcode updates), and must have no wrong sum in either; the control
    sets the handlers with the BIOS's call alone and must have some in each. The refuse discs set 4EH, which is no
-   interrupt, and get 60H, past the table, and must stop as a failed assert does, in a libjanus built with
-   `-DLIBJANUS_DEBUG_RELEASE=0` (NDEBUG) too. External interrupt 00's handler also reads IST, without writing it
+   interrupt, and get 60H, past the table, and must stop with the crash's "Vector refused" report, in a libjanus
+   built with `-DLIBJANUS_DEBUG_RELEASE=0` (NDEBUG) too, where no assert is left (#425). External interrupt 00's
+   handler also reads IST, without writing it
    (the SCU bulletin's item 07 prohibits that), and its bit must be the one `SCU_IC_IST_EXTERNAL_00` names, bit 16
    (SCU User's Manual Table 2.1, p.27), and no other external bit; the IST control names it as libyaul did, bit
    31, and must fail (#434). It reads the native's `--mednafen-debug` and, for the refusals, `--sci-out`:

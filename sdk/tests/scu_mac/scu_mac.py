@@ -10,7 +10,7 @@
 #               Manual Table 2.1) must be set in every one and no other external bit in any (#434). The
 #               scu_mac_ist_control disc reads the bit libyaul's numbering named first (bit 31), and run like
 #               scu_mac must fail that check.
-# Version:      0.3.0
+# Version:      0.3.1
 # Created:      03-12-2026
 # Modified:     03-12-2026
 # Author:       Sebastian Toyos
@@ -36,10 +36,12 @@ HERE = pathlib.Path(__file__).resolve().parent
 
 # main.c's phases, in order.
 PHASES = ("timer0", "external0")
-# What a refused vector's crash says on the SCI (scu_ic.c's VECTOR_REFUSED, as __crash_assert writes it), and the
-# function that refused it.
-REFUSED_TEXT = "Assertion \"vector is one of scu_ic_interrupt_t's\" failed"
+# What a refused vector's crash says on the SCI (scu_ic.c's _refused_title_put), for each disc's vector and the
+# function that refused it (refuse.c's VECTOR_NO_FACTOR and VECTOR_PAST). Not an assert's text since #425's own
+# fix: a program built with NDEBUG has none (tests/log.py's noassert build).
+REFUSED_TEXT = "Vector refused: %08XH is not one of scu_ic_interrupt_t's (SCU User's Manual, Table 2.1, p.27), in %s"
 REFUSED_FUNCTION = {"set": "scu_ic_ihr_set", "get": "scu_ic_ihr_get"}
+REFUSED_VECTOR = {"set": 0x4E, "get": 0x60}
 
 
 def defines():
@@ -100,16 +102,19 @@ def sums_faults(debug_text, d, control):
 	return faults
 
 
+def refused_text(which):
+	return REFUSED_TEXT % (REFUSED_VECTOR[which], REFUSED_FUNCTION[which])
+
+
 def refused_faults(debug_text, sci_text, which):
 	faults = []
 	if "scu_mac refuse before" not in debug_text:
 		faults.append("the program never got to the call")
 	if "scu_mac refuse survived" in debug_text:
 		faults.append("the program went past the call: the vector was taken")
-	if REFUSED_TEXT not in sci_text:
-		faults.append("no %r on the SCI: %r" % (REFUSED_TEXT, sci_text[:300]))
-	elif REFUSED_FUNCTION[which] not in sci_text:
-		faults.append("the crash's text doesn't name %s: %r" % (REFUSED_FUNCTION[which], sci_text[:300]))
+	text = refused_text(which)
+	if text not in sci_text:
+		faults.append("no %r on the SCI: %r" % (text, sci_text[:300]))
 	return faults
 
 
@@ -161,7 +166,7 @@ def main():
 			return 1
 
 		if args.refused:
-			print("ok: %s refused the vector, with %s" % (REFUSED_FUNCTION[args.refused], REFUSED_TEXT))
+			print("ok: %s refused the vector, with %s" % (REFUSED_FUNCTION[args.refused], refused_text(args.refused)))
 		elif args.control:
 			print("ok: the control's wrong sums, in each phase, show the handler's MUL.L reaches the main loop")
 		else:

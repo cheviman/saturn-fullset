@@ -232,7 +232,8 @@ typedef void (*scu_ic_ihr_t)(void);
 /// (#424). The function should @em not use `rte` to return, unlike
 /// @ref cpu_intc_ihr_set. @p vector is one of @ref scu_ic_interrupt_t's, the
 /// A-Bus's external interrupts among them (#425): any other stops the program
-/// as a failed assert does, in every build, one with NDEBUG too. An external
+/// with the crash's report, "Vector refused: ...", in every build, one with
+/// NDEBUG too, and with no assert of its own (none is left there). An external
 /// interrupt's handler writes 1 to AIACK for the next one to come (SCU User's
 /// Manual, 3.6, p.61).
 //? Not seen on a console: that AIACK holds the next A-Bus interrupt back, which the native doesn't model (#288).
