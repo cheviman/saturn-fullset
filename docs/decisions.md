@@ -5552,6 +5552,17 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     for `janus/lib/libjanus.a`. So the rule under it is checked in the configure and in ninja's commands, not in a
     build.
   - **Not measured:** make, macOS, Linux, the console.
+- **libmeter shows a frame of more than 999 fields as ">999"** (#29, 03-12-2026): the field count has three columns,
+  and ">" is the meter's own mark for "at least". `perf_meter_frame_get` gives the count. libmic3d's build with
+  `MIC3D_PERF=1` resetting the meter's counts is fixed by #415 (round 6, ec3d138e): `__perf_init` starts the FRT only
+  when it isn't counting. Nothing in libmic3d changed here.
+  - **Measured** (Windows, `build/control-8e1ebd45`'s headless, BIOS 1.01a U): `sdk/tests/meter_limits.py`. A frame of
+    999 fields reads `999` (16,698,410 us) and one of 1005 `>999`; on f657af67's libmeter the second reads `us1005`.
+    A frame of 12 fields takes 200,576 us with and without `mic3d_init` in it, with #415's libmic3d applied over this
+    tree; without #415, and in the control disc, which puts the count back to 0, the frame with it reads 1,278,413,6xx
+    us. So the test passes only once round 6's #415 is under it. `perf_meter.py` passes without #415 and its four
+    controls are caught.
+  - **Not measured:** Linux, macOS, the console.
 
 ## Hardware on the bench
 

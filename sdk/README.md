@@ -1706,6 +1706,14 @@ own way (`PERF_METER_OUTPUT_PROGRAM`, `perf_meter_row_get`).
 [`perf_meter.h`](janus/libmeter/perf_meter.h) says exactly what each figure counts and what each call costs. A
 program without libmeter doesn't change by a byte.
 
+A frame of more than 999 fields shows them as `>999`, and a frame with `mic3d_init` in it keeps its figures in a
+libmic3d built with `MIC3D_PERF=1` (#415, #29). [`tests/meter_limits`](tests/meter_limits) checks both on the native
+(`--mednafen-debug`), the second against a control that puts the FRT's count of wraps back to 0:
+
+```
+python3 sdk/tests/meter_limits.py build/sdk
+```
+
 The test, [`tests/perf_meter`](tests/perf_meter), has 13 steps with a known load on each CPU and for the VDP1. Among
 them are a frame of three fields, one with nothing to draw, a drawing that is cut and one with the meter shown.
 `perf_meter.py` compares every figure with the emulator's own cycles, never the FRT: marks in `--events` for the

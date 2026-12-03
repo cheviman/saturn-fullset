@@ -2,9 +2,9 @@
  *    Name:         perf_meter.h
  *    Description:  The on-screen performance meter (#29): where each frame's time goes on both SH-2, what the VDP1
  *                  takes to draw, and the memory used and free in each zone, shown and hidden with a button.
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      30-11-2026
- *    Modified:     02-12-2026 (#388: VDP2 VRAM, colour RAM, the cartridge and sound RAM known; #390: cpu_jobs_perf_enabled)
+ *    Modified:     03-12-2026 (#29: a frame of more than 999 fields shows ">999")
  *    Author:       Sebastian Toyos
  *
  *    A program links it with LIBRARIES meter, starts it with one call and updates it once a frame:
@@ -189,7 +189,8 @@ typedef struct perf_meter_config {
 } perf_meter_config_t;
 
 // The text: the frame, the master in two rows, the slave, the VDP1, the memory's heading and a row a zone (empty with
-// no cartridge). Every row is PERF_METER_COLUMNS characters, so it covers what it showed before.
+// no cartridge). Every row is PERF_METER_COLUMNS characters, so it covers what it showed before. A frame of more
+// than 999 fields shows them as ">999"; perf_meter_frame_get gives the count.
 #define PERF_METER_ROW_FRAME	0
 #define PERF_METER_ROW_WORK	1
 #define PERF_METER_ROW_WAIT	2

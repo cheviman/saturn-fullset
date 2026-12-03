@@ -1,9 +1,9 @@
 /**
  *    Name:         perf_meter.c
  *    Description:  The on-screen performance meter (#29): perf_meter.h says what it counts and what it needs.
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      30-11-2026
- *    Modified:     02-12-2026 (#388: VDP2 VRAM, colour RAM, the cartridge and sound RAM known; #390: cpu_jobs_perf_enabled)
+ *    Modified:     03-12-2026 (#29: a frame of more than 999 fields shows ">999")
  *    Author:       Sebastian Toyos
  *
  *    It measures with what Janus has: the FRT counters (cpu/perf.h, #114), the job system's (cpu/job.h, #49), the
@@ -90,6 +90,9 @@ extern __typeof__(sprite_vram_free_get) sprite_vram_free_get __weak;
 #define COLUMN_FIELDS		24
 #define COLUMN_FIELDS_LABEL	28
 #define FIELDS_WIDTH		3
+// The most the field's digits hold: a longer frame shows ">999", its '>' in the column before them, as a time that is
+// at least the one shown does.
+#define FIELDS_MAX		999
 // A mark and the digits.
 #define TIME_WIDTH		9
 #define BYTES_WIDTH		9
@@ -864,6 +867,19 @@ _time_put(char *row, uint32_t column, const perf_meter_time_t *time)
 	_number_put(row, column + 1, TIME_WIDTH - 1, perf_meter_us_get(time));
 }
 
+// The frame's fields, in FIELDS_WIDTH columns. A longer frame, one the program didn't update for over 16 s, doesn't
+// write past them into "us".
+static void
+_fields_put(char *row, uint32_t fields)
+{
+	if (fields > FIELDS_MAX) {
+		row[COLUMN_FIELDS - 1] = '>';
+		fields = FIELDS_MAX;
+	}
+
+	_number_put(row, COLUMN_FIELDS, FIELDS_WIDTH, fields);
+}
+
 static void
 _zone_put(char *row, perf_meter_zone_t zone)
 {
@@ -898,7 +914,7 @@ _row_make(uint32_t n)
 		_text_put(row, 0, "FRAME");
 		_time_put(row, COLUMN_FIRST, &shot->total);
 		_text_put(row, COLUMN_UNIT, "us");
-		_number_put(row, COLUMN_FIELDS, FIELDS_WIDTH, shot->fields);
+		_fields_put(row, shot->fields);
 		_text_put(row, COLUMN_FIELDS_LABEL, "fields");
 		break;
 	case PERF_METER_ROW_WORK:
