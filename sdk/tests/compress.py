@@ -5,10 +5,11 @@ Description:  The compression test (#34) on the native emulator: writes the corp
               samples' CC0 assets and hello's A.BIN), compresses each file in every format with satpack, builds
               the disc, runs it and checks every output against its file, the flipped byte and the memcpy control
               (against the console's run of the disc), and prints the table. --build-only leaves the disc for a
-              console; --trace builds the disc that keeps the display on and names each step on the screen.
-Version:      0.2.2
+              console; --trace builds the disc that keeps the display on and names each step on the screen, and
+              checks its writes into VDP2 VRAM against the console's run of it (#228).
+Version:      0.2.3
 Created:      29-11-2026
-Modified:     30-11-2026 (0.2.0: --trace; 0.2.1: the memcpy control's reference is the console's figures;
+Modified:     03-12-2026 (0.2.3: --trace's console checks, #228; 0.2.0: --trace; 0.2.1: the memcpy control's reference is the console's figures;
               0.2.2: SATURN_BUILD_TESTS=OFF, #343)
 Author:       Sebastian Toyos
 
@@ -70,6 +71,19 @@ CORPUS = [
 	{"name": "MTEX", "format": "mesh", "kind": "texture", "source": "sdk/samples/viewer/model.obj", "options": [], "arrays": ["mtex_characters"], "symbol": "mtex"},
 	{"name": "ABIN", "format": None, "kind": "program", "source": None, "options": [], "arrays": [], "symbol": None},
 ]
+
+# The trace build's reference (#228): the console's run of compress 0.2.0's trace disc (`P-34 trace 6693c028`, US
+# Model 2, SAROO 0.9, 29-11-2026), CPU cycles a byte of output into VDP2 VRAM with the display on, each file's median.
+# Only the files whose bytes the tree can't change (A.BIN is hello's program) and the two decoders that never read
+# their output, so what they measure is the VDP2's write buffer: their runs last many fields.
+TRACE_CONSOLE_C_B = {("MTEX", "rle"): 53.4, ("MTEX", "huffman"): 217.7, ("PCM8", "rle"): 50.3, ("PCM8", "huffman"): 328.5}
+# The native is 0.5 to 1.9% off the four (#228); a write buffer one word deeper or shallower than the fitted one
+# puts a Huffman figure 7% off or more.
+TRACE_TOLERANCE = 0.05
+# The trace disc's memcpy into VDP2 VRAM with the display on, cycles a longword, the same run. Printed, not checked:
+# the copies last under a field, so the figure is set by where in the frame they start; the native gives -3.8 to 40.9
+# on one disc as that start moves over a field, about 2.2 a line (#228).
+TRACE_CONSOLE_MEMCPY_VDP2 = 28.16
 
 # The CRC-8 table, computed from the polynomial 0x07 (Janus's crc_calculate, libc/crc/crc.c).
 _CRC8_TABLE = []
@@ -378,6 +392,21 @@ def ctl_check(rec, h):
 	return results
 
 
+def trace_check(rec, h, corpus):
+	"""The trace build's checks: (name, measured, console, error, ok) per TRACE_CONSOLE_C_B entry, in cycles a byte."""
+	results = []
+	for f_idx, entry in enumerate(corpus):
+		for c_idx, (cand, _) in enumerate(CANDIDATES):
+			console = TRACE_CONSOLE_C_B.get((entry["name"], cand))
+			if console is None:
+				continue
+			median = statistics.median(rec["file"][f_idx]["cand"][c_idx]["unpack"][h["COMPRESS_DEST_VDP2"]])
+			measured = median * h["COMPRESS_TICK_CYCLES"] / entry["size"]
+			error = abs(measured - console) / console
+			results.append((f'{entry["name"]} {cand}', measured, console, error, error <= TRACE_TOLERANCE))
+	return results
+
+
 def table(rec, h, corpus, clock_hz):
 	"""Markdown lines: one row per file and candidate, then one summary row per candidate."""
 	lines = []
@@ -617,6 +646,15 @@ def main():
 
 		# memcpy control
 		ctl_results = ctl_check(rec, h)
+		if args.trace:
+			# The memcpy control's references are the display off's; into VDP2 VRAM the trace build's figure is the beam's.
+			for name, measured, _, _, _ in ctl_results:
+				if name == "vdp2":
+					print(f"info: ctl vdp2 {measured:.2f}, console {TRACE_CONSOLE_MEMCPY_VDP2:.2f} (beam-bound, not checked)")
+			ctl_results = [r for r in ctl_results if r[0] != "vdp2"]
+			for name, measured, console, error, ok in trace_check(rec, h, corpus):
+				print(f"{'ok' if ok else 'FAIL'}: vdp2 {name} {measured:.2f} c/B, console {console:.2f} ({error * 100:.2f}%)")
+				failed = failed or not ok
 		ctl_ok = True
 		for name, measured, expected, error, ok in ctl_results:
 			if ok:

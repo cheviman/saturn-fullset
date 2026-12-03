@@ -4089,7 +4089,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     emulator's 18 tests, `dispoff.bin` byte for byte as Windows', and the disc's four frames the same PNGs.
     macOS not run.
 - **The CPU's access to VDP2 VRAM with the display on waits for a CPU timing of its bank, or for a blanking**
-  (29-11-2026, #228). ST-058-R2 3.3: while the screen is displayed the VDP2 reads VRAM in a cycle of 8 timings (4 in
+  (29-11-2026, #228; the buffer's depth and the window were fitted again on 03-12-2026, at the end of this file).
+  ST-058-R2 3.3: while the screen is displayed the VDP2 reads VRAM in a cycle of 8 timings (4 in
   hi-res), the cycle pattern registers giving each bank's timings their access (p. 31), and the CPU's access "only in
   [the selected] timing", a read holding the CPU meanwhile, a write not while it fits in the buffer (pp. 35-36). The
   native (`SystemBus::slotWait`, `_vdp2VramOpen`): with the display off or in the V blank nothing is added; in a
@@ -5721,3 +5722,38 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   R0, the same calls print `FFFFFFFF`, and the probe, with its hex printer kept from assuming the range,
   prints the same. //? The console's text for those discs (#252 names them) says whether the console's R0
   is H'FFFFFFFF too; it does not change who dropped the characters.
+
+- **The VDP2's write buffer is 4 words and the CPU's window at a line's end 258 cycles** (03-12-2026, #228; before,
+  2 and 265). The native passed bus_timing's display-on cases and still made lone writes wait far longer than the
+  console: on the console's own disc (compress 0.2.0's trace build, `53bc4326`, A.BIN 88,248 B; run of 29-11-2026)
+  Huffman into VDP2 VRAM cost 331.72 cycles a byte on A.BIN against 250.4, 479.45 on PCM8 against 328.5, 282.54 on
+  MTEX against 217.7, with A.BIN's high work RAM figure at 197.45. **The cause is the buffer's depth**, which
+  29-11 left a `//?`: bus_timing can't tell it (it passes at every depth from 2 to 16: the blankings set its long
+  runs). Fitted on MTEX and PCM8 (a disc of the two, window 265, depths 2, 3, 4, 5, 6, 8, 16): Huffman MTEX 282.5, 248.2,
+  221.4, 198.1, 181.8, 160.8, 127.5 (console 217.7); PCM8 479.6, 388.1, 329.2, 304.4, 304.4, 304.4, 304.4 (328.5).
+  Only 4 puts both within 2%. ST-058-R2 p. 36 says only that some writes don't wait ("two word write access").
+  - **Checked on files the fit didn't use**, the console's disc, console | before | now: A.BIN huffman 250.4 |
+    331.72 | 245.89; rle 25.9 | 29.60 | 27.18; lz77 137.1 | 136.78 | 135.30; prs 150.3 | 148.76 | 148.65; lz4 196.1 |
+    189.87 | 195.54; lzsa2 203.6 | 203.87 | 203.61; copy 6.0 | 6.33 | 6.41. MTEX huffman 217.7 | 282.54 | 221.45,
+    rle 53.4 | 55.15 | 54.23; PCM8 huffman 328.5 | 479.45 | 330.04, rle 50.3 | 55.74 | 51.28.
+  - **The window**: with 4 words bus_timing's four pass from 255 to 272 cycles (250 fails all four), and the tree's
+    trace disc's memcpy into VDP2 VRAM gives 29.56 at 255, 28.46 at 258, 27.75 at 259-261, 25.82 at 270, 24.74 at
+    272 (console 28.16): 258.
+  - **That memcpy figure is the beam's, not a rate** (dead as a thing to fit a model on): its two runs last under a
+    field each. Moving the beam the VDP2 sees against the program by 0 to 260 lines in steps of 20 (a temporary
+    knob), the console's disc gives -3.76 to 38.84 and the tree's -3.78 to 40.92, about 2.2 a line near the native's
+    phase. At the native's phase: the console's disc 31.96 before (+13.5%; 29.53 on the 29-11 native, the same disc)
+    and 32.71 now (+16.1%), the tree's disc 27.76 before and 28.48 now (+1.1%). So #228's "within 5%" holds on the
+    tree's disc and not on the console's; a start two lines earlier would give it there. The huffman figures are
+    runs of many fields.
+  - **Measured** (Windows, MSVC): bus_timing.py passes (BIOS 1.00a (U)): ON_RL 237.54 (console 238.75), ON_WL -8.33
+    (-8.07), B1_RL 105.98 (105.87), B1_WL 5.61 (5.62); B0 with every timing the CPU's 40.97 and 5.60, the
+    display-off figures, which is the manual's and not measured on a console. The control, a build whose VDP2 VRAM
+    access charges the display-off figure, fails ON_RL (40.94), ON_WL (5.60) and B1_RL (40.97). compress.py
+    --trace (0.2.3) now checks MTEX's and PCM8's rle and huffman against the console within 5%: 1.59%, 1.73%,
+    1.99%, 0.49% (BIOS 1.01a (U)); the control, emu-r5-join (8e1ebd45), fails PCM8 rle (10.81%), PCM8 huffman
+    (46.00%) and MTEX huffman (29.78%). ctest 55/55; state_corrupt's too-long buffer is now one past the depth.
+    Not run on Linux or macOS here.
+  - //? Open on the console: the cycle-pattern-all-CPU rows (bus_timing's `VDP2 cpu`), and a copy into VDP2 VRAM
+    with the display on over many fields, which would pin the window without the beam's phase.
+
