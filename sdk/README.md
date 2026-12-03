@@ -2147,7 +2147,9 @@ two with the log's FIFO full. Text that doesn't fit on the screen is on the SCI,
 
 - **The symbols.** The functions and lines are in the program's own binary: `saturn_add_disc(... CRASH_SYMBOLS ON)`
   (and `saturn_add_program`) runs `satsym embed` on it, which puts the table after the program. They are on by
-  default in a Debug build and off in Release. The program loads them with the rest and its heap starts after them, so
+  default in a Debug build and off in Release, each configuration's own under a generator with several. Without
+  `satsym` a program with the default configures and its Debug `.bin` stops the build, naming it; one that asks for
+  `CRASH_SYMBOLS ON` stops the configure. The program loads them with the rest and its heap starts after them, so
   they cost high work RAM: 34,512 bytes for hello's 43,640 of code. Without them the screen has the registers and
   the address of the failure, which `satsym lookup` or `addr2line` turns into a line on the PC. A program that writes
   over them shows `the symbols were overwritten` and no names. A program built with make, or with `SPECS` or a
@@ -2202,6 +2204,15 @@ before #398 the screen has one. It takes some ten minutes.
 ```
 python3 sdk/tests/crash.py build/sdk
 python3 tools/tests/satsym_test.py build/tools/satsym ~/.local/x-tools/sh2eb-elf/bin/sh2eb-elf-
+```
+
+[`tests/crash_symbols_default.py`](tests/crash_symbols_default.py) checks the default's rule (#25): it configures
+Debug without `satsym`, Release, and Ninja Multi-Config, reads what ninja would run for each `.bin`, and builds the
+Debug program without `satsym` and then with it. It needs no emulator, and a Ninja reference build. Its control is
+`--sdk` on a tree from before 03-12-2026, which asked `CMAKE_BUILD_TYPE`:
+
+```
+python3 sdk/tests/crash_symbols_default.py build/sdk
 ```
 
 On a console, the photos of these discs are what #25 and #368 wait for. `crash.py build/sdk --keep <folder>` leaves

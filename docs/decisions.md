@@ -5537,6 +5537,21 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     `scu_ic.c` with NDEBUG, goes past the call and writes nothing.
   - **Not measured:** the console, with its AIACK and its CD block; external interrupts 01-15, which nothing on the
     native raises; Linux, macOS.
+- **`saturn_add_program`'s `CRASH_SYMBOLS` default follows each configuration, and needs satsym only when it builds**
+  (#25, 03-12-2026). The default is `$<CONFIG:Debug>`, the rule libjanus's flags follow, in place of
+  `CMAKE_BUILD_TYPE`, which a multi-config generator doesn't set. satsym only runs on the built `.bin`, so a Debug
+  configure without it goes on, and building a defaulted `.bin` stops, naming satsym, before objcopy writes it. A
+  program that asks for the symbols (`CRASH_SYMBOLS ON`) still stops the configure. Not chosen: a Debug `.bin` with
+  no symbols and no word about it, whose crash screen would give addresses alone.
+  - **Measured** (Windows, this tree's host tools): `sdk/tests/crash_symbols_default.py`, 19 of 19: the Debug build of
+    `plain.bin` without satsym fails and writes none, and with it `plain.bin` is 124,692 bytes against objcopy's
+    88,196. Its control, f657af67's `saturn.cmake`, fails 4: the Debug configure without satsym, the same under Ninja
+    Multi-Config with `CMAKE_BUILD_TYPE=Debug`, `fix16_mat33_cxx`'s, and Multi-Config's Debug `.bin`, which got no
+    symbols.
+  - **The SDK doesn't build under Ninja Multi-Config:** libjanus is written to `janus/lib/<config>/` and the link asks
+    for `janus/lib/libjanus.a`. So the rule under it is checked in the configure and in ninja's commands, not in a
+    build.
+  - **Not measured:** make, macOS, Linux, the console.
 
 ## Hardware on the bench
 

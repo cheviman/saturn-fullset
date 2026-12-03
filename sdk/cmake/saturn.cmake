@@ -6,9 +6,9 @@
 #               its binary, as build.post.bin.mk stops; both take a program's own specs and linker
 #               script (SH_SPECS); saturn_add_asset(): a source asset the build converts into the program;
 #               saturn_add_dsp_program(): an SCU DSP program the build assembles into the program (#49).
-# Version:      0.12.1
+# Version:      0.12.2
 # Created:      17-11-2026
-# Modified:     01-12-2026
+# Modified:     03-12-2026
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -94,6 +94,9 @@
 # crash screen names them. They are in high work RAM while the program runs, and the heap starts after them: some
 # 80 bytes for each 100 of code. ON by default when the build is Debug, but not for a program with SPECS or a
 # LINKER_SCRIPT of its own, which may not be linked with libjanus. In Release a game that has the memory asks for it.
+# Debug is each configuration's, under a generator with several too. satsym is run by the build: without it a program
+# that asks for CRASH_SYMBOLS ON stops the configure, and one with the default configures and stops when its Debug
+# .bin is built.
 # A program whose symbols would take it past its heap's end doesn't build, and the error gives both sizes (#410).
 #
 #   saturn_add_asset(<name> <source>      # a program saturn_add_disc or saturn_add_program made, and the asset's file
@@ -308,6 +311,18 @@ function(_saturn_builtin_asset caller program file symbol)
 	set_source_files_properties("${_builtin}/${symbol}.o" PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
 	# build.post.bin.mk adds each object to SH_SRCS, the program's link.
 	target_sources(${program} PRIVATE "${_builtin}/${symbol}.o")
+endfunction()
+
+# <out> gets one COMMAND of add_custom_command, `...`, that is run only in the configurations where <when> is 1:
+# each argument is its own generator expression, so in the others all of them are empty, CMake drops the empty
+# arguments, and a command left with none is no command. One argument per expression, because a path with a comma
+# would split a $<IF:>.
+function(_saturn_command_when when out)
+	set(_command COMMAND)
+	foreach(_arg IN LISTS ARGN)
+		list(APPEND _command "$<${when}:${_arg}>")
+	endforeach()
+	set(${out} ${_command} PARENT_SCOPE)
 endfunction()
 
 # What saturn_add_disc and saturn_add_program share: the program, its files linked in, and its binary
@@ -527,37 +542,58 @@ function(_saturn_program caller name)
 	# b. The binary: the program's sections from the lowest address its linker script gives them; on a disc,
 	# what the IP.BIN's loader reads to IP_1ST_READ_ADDR.
 	# CRASH_SYMBOLS (#25): the names and lines of a crash, after the program. They take the heap's memory, so a
-	# Release build has none unless the program asks.
+	# Release build has none unless the program asks. The default is the configuration's, asked as $<CONFIG:Debug>
+	# as libjanus's flags and the log's threshold ask it: CMAKE_BUILD_TYPE is empty under a generator with several
+	# configurations, whose Debug got no symbols, and one given there anyway named a configuration nothing built.
+	set(_symbols_when "")
 	if(NOT DEFINED arg_CRASH_SYMBOLS OR arg_CRASH_SYMBOLS STREQUAL "")
-		if(CMAKE_BUILD_TYPE STREQUAL "Debug" AND NOT arg_SPECS AND NOT arg_LINKER_SCRIPT)
-			set(arg_CRASH_SYMBOLS ON)
-		else()
-			set(arg_CRASH_SYMBOLS OFF)
+		if(NOT arg_SPECS AND NOT arg_LINKER_SCRIPT)
+			set(_symbols_when "$<CONFIG:Debug>")
 		endif()
+	elseif(arg_CRASH_SYMBOLS)
+		set(_symbols_when 1)
 	endif()
 	set(_symbols_command)
 	set(_symbols_depends)
-	if(arg_CRASH_SYMBOLS)
+	set(_symbols_missing)
+	if(NOT _symbols_when STREQUAL "")
 		find_program(SATURN_SATSYM satsym HINTS "${SATURN_HOST_TOOLS}" ENV SATURN_HOST_TOOLS)
-		if(NOT SATURN_SATSYM)
-			message(FATAL_ERROR "${caller}(${name}): CRASH_SYMBOLS: satsym not found: build the host tools first "
-				"(tools/README.md) and pass -DSATURN_HOST_TOOLS=<their build folder>")
+		set(_not_found "satsym not found: build the host tools first (tools/README.md) and configure with "
+			"-DSATURN_HOST_TOOLS=their build folder")
+		string(CONCAT _not_found ${_not_found})
+		# A program that asks for the symbols stops here, as one that asks for something satdisc or satpack makes
+		# does. The default doesn't: satsym is only run by the build, on the .bin, and which configuration that is
+		# may not be known yet, so a configure without it goes on and the build of a Debug .bin is what stops.
+		if(NOT SATURN_SATSYM AND arg_CRASH_SYMBOLS)
+			message(FATAL_ERROR "${caller}(${name}): CRASH_SYMBOLS: ${_not_found}")
 		endif()
-		# The heap's end, which the program and its symbols must not pass (#410, satsym embed --limit): the end of
-		# high work RAM for Janus's heap (kernel/mm/internal.c: HWRAM(HWRAM_SIZE), 0x06000000 + 0x100000, scu/map.h),
-		# the start of SGL's system area for a program on the SGL face (libsgl/preload.c: SGL_SYSTEM_START,
-		# libsgl/sgl_layout.h). Set here and not beside SATURN_AS: a project that adds the sdk as a subdirectory calls
-		# this function from its own scope, where that one's variables aren't. //? Written a second time, as numbers:
-		# an installed Janus has neither header beside this file to read them from.
-		if("sgl" IN_LIST arg_LIBRARIES)
-			set(_heap_end 0x060FB800)
+		if(SATURN_SATSYM)
+			# The heap's end, which the program and its symbols must not pass (#410, satsym embed --limit): the
+			# end of high work RAM for Janus's heap (kernel/mm/internal.c: HWRAM(HWRAM_SIZE), 0x06000000 +
+			# 0x100000, scu/map.h), the start of SGL's system area for a program on the SGL face
+			# (libsgl/preload.c: SGL_SYSTEM_START, libsgl/sgl_layout.h). Set here and not beside SATURN_AS: a
+			# project that adds the sdk as a subdirectory calls this function from its own scope, where that one's
+			# variables aren't. //? Written a second time, as numbers: an installed Janus has neither header beside
+			# this file to read them from.
+			if("sgl" IN_LIST arg_LIBRARIES)
+				set(_heap_end 0x060FB800)
+			else()
+				set(_heap_end 0x06100000)
+			endif()
+			set(_embed "${SATURN_SATSYM}" embed "$<TARGET_FILE:${name}>" "${_bin}" --limit ${_heap_end})
+			_saturn_command_when("${_symbols_when}" _symbols_command ${_embed})
+			set(_symbols_depends "$<${_symbols_when}:${SATURN_SATSYM}>")
 		else()
-			set(_heap_end 0x06100000)
+			# Ahead of objcopy, so no .bin without its symbols is left to be taken for one with them. No '>' in the
+			# message: it would end the generator expression around it.
+			_saturn_command_when("${_symbols_when}" _symbols_missing "${CMAKE_COMMAND}" -E echo
+				"${caller}(${name}): CRASH_SYMBOLS, on by default in Debug: ${_not_found}, or pass CRASH_SYMBOLS OFF")
+			_saturn_command_when("${_symbols_when}" _symbols_stop "${CMAKE_COMMAND}" -E false)
+			list(APPEND _symbols_missing ${_symbols_stop})
 		endif()
-		set(_symbols_command COMMAND "${SATURN_SATSYM}" embed "$<TARGET_FILE:${name}>" "${_bin}" --limit ${_heap_end})
-		set(_symbols_depends "${SATURN_SATSYM}")
 	endif()
 	add_custom_command(OUTPUT "${_bin}"
+		${_symbols_missing}
 		COMMAND "${CMAKE_OBJCOPY}" -O binary "$<TARGET_FILE:${name}>" "${_bin}"
 		${_symbols_command}
 		DEPENDS ${name} ${_symbols_depends}
