@@ -1,8 +1,8 @@
 /**
  *    Name:         scu_mac.h
- *    Description:  What main.c and scu_mac.py share (#424): the frames the test runs, the interrupts the program
+ *    Description:  What main.c and scu_mac.py share (#424, #425): the frames the test runs, the interrupts each phase
  *                  waits for before it writes its result, and the fewest sums that make the result mean something.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      03-12-2026
  *    Modified:     03-12-2026
  *    Author:       Sebastian Toyos
@@ -11,8 +11,9 @@
 #ifndef SCU_MAC_H
 #define SCU_MAC_H
 
-// SDK discs are still in the BIOS at 600 frames and start their program around frame 664: 1200 leaves room for the
-// interrupts below, one a frame.
+// SDK discs are still in the BIOS at 600 frames and start their program around frame 664: 1200 leaves room for both
+// phases' interrupts below, the timer's one a frame and the CD block's Q subcode updates, 75 a second at audio speed
+// or slower.
 #define SCU_MAC_FRAMES		1200
 #define SCU_MAC_INTERRUPTS	120
 // A sum takes a few hundred cycles and a frame some 447,000: far more than this many run between two interrupts.

@@ -1,16 +1,20 @@
 # Name:         scu_mac.py
-# Description:  The SCU interrupt entries' test (#424): runs the scu_mac disc, whose main loop sums 64 products
-#               with MAC.L again and again while SCU timer 0's handler multiplies once a frame, and reads the line
-#               the program writes to Mednafen's debug port. The disc must have no wrong sum. With --control, the
-#               control disc, whose handler is set with the BIOS's call alone and so leaves MACL changed under the
-#               sum, must have some.
-# Version:      0.1.0
+# Description:  The SCU interrupt entries' test (#424, #425): runs the scu_mac disc, whose main loop sums 64 products
+#               with MAC.L again and again while an interrupt's handler multiplies, SCU timer 0's once a frame and
+#               then the A-Bus's external interrupt 0's (the CD block's Q subcode updates), and reads the lines the
+#               program writes to Mednafen's debug port, one a phase. The disc must have no wrong sum. With
+#               --control, the control disc, whose handlers are set with the BIOS's call alone and so leave MACL
+#               changed under the sum, must have some in each phase. With --refused set or get, a scu_mac_refuse_ disc,
+#               which sets 4EH or gets 60H, must stop there with a failed assert's text on the SCI (#425).
+# Version:      0.2.0
 # Created:      03-12-2026
 # Modified:     03-12-2026
 # Author:       Sebastian Toyos
 #
 #   py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac.cue
 #   py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac_control.cue --control
+#   py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac_refuse_set.cue --refused set
+#   py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac_refuse_get.cue --refused get
 
 import argparse
 import os
@@ -21,8 +25,16 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import framecheck
+from sci_out import parse_sci_out
 
 HERE = pathlib.Path(__file__).resolve().parent
+
+# main.c's phases, in order.
+PHASES = ("timer0", "external0")
+# What a refused vector's crash says on the SCI (scu_ic.c's VECTOR_REFUSED, as __crash_assert writes it), and the
+# function that refused it.
+REFUSED_TEXT = "Assertion \"vector is one of scu_ic_interrupt_t's\" failed"
+REFUSED_FUNCTION = {"set": "scu_ic_ihr_set", "get": "scu_ic_ihr_get"}
 
 
 def defines():
@@ -35,10 +47,54 @@ def defines():
 	return values
 
 
+def phase_faults(name, result, d, control):
+	"""A list of what is wrong in one phase's line."""
+	runs, wrong, interrupts = result
+	print("%s: runs %d, wrong %d, interrupts %d" % (name, runs, wrong, interrupts))
+	faults = []
+	if interrupts < d["INTERRUPTS"]:
+		faults.append("%s: only %d interrupts, not %d: the handler didn't run" % (name, interrupts, d["INTERRUPTS"]))
+	if runs < d["RUNS_MIN"]:
+		faults.append("%s: only %d sums, not %d" % (name, runs, d["RUNS_MIN"]))
+	if not control and wrong != 0:
+		faults.append("%s: %d of %d sums wrong: an SCU handler changed MACH or MACL under the main loop"
+		              % (name, wrong, runs))
+	if control and wrong == 0:
+		faults.append("%s: the control had no wrong sum in %d: its handler's MUL.L changed nothing, so the test "
+		              "can't tell the entries from the BIOS's call alone" % (name, runs))
+	return faults
+
+
+def sums_faults(debug_text, d, control):
+	faults = []
+	for name in PHASES:
+		matches = re.findall(r"^scu_mac %s runs (\d+) wrong (\d+) interrupts (\d+)\s*$" % name, debug_text, re.M)
+		if not matches:
+			faults.append("the program wrote no %s line in %d frames" % (name, d["FRAMES"]))
+			continue
+		faults += phase_faults(name, tuple(map(int, matches[-1])), d, control)
+	return faults
+
+
+def refused_faults(debug_text, sci_text, which):
+	faults = []
+	if "scu_mac refuse before" not in debug_text:
+		faults.append("the program never got to the call")
+	if "scu_mac refuse survived" in debug_text:
+		faults.append("the program went past the call: the vector was taken")
+	if REFUSED_TEXT not in sci_text:
+		faults.append("no %r on the SCI: %r" % (REFUSED_TEXT, sci_text[:300]))
+	elif REFUSED_FUNCTION[which] not in sci_text:
+		faults.append("the crash's text doesn't name %s: %r" % (REFUSED_FUNCTION[which], sci_text[:300]))
+	return faults
+
+
 def main():
-	parser = argparse.ArgumentParser(description="SCU interrupt entries' test (#424)")
-	parser.add_argument("cue", help="scu_mac.cue or scu_mac_control.cue")
-	parser.add_argument("--control", action="store_true", help="run the control disc")
+	parser = argparse.ArgumentParser(description="SCU interrupt entries' test (#424, #425)")
+	parser.add_argument("cue", help="scu_mac.cue, scu_mac_control.cue or a scu_mac_refuse_ one")
+	mode = parser.add_mutually_exclusive_group()
+	mode.add_argument("--control", action="store_true", help="run the control disc")
+	mode.add_argument("--refused", choices=sorted(REFUSED_FUNCTION), help="run a scu_mac_refuse_ disc")
 	framecheck.add_emulator_args(parser)
 	args = parser.parse_args()
 
@@ -49,7 +105,7 @@ def main():
 		return 2
 
 	if run.kind != "native":
-		print("FAIL the test reads the native's --mednafen-debug, which the other emulator doesn't write")
+		print("FAIL the test reads the native's --mednafen-debug and --sci-out, which the other emulator doesn't write")
 		return 2
 
 	d = defines()
@@ -58,43 +114,34 @@ def main():
 	with tempfile.TemporaryDirectory() as tmp:
 		png = pathlib.Path(tmp) / "frame.png"
 		text = pathlib.Path(tmp) / "debug.txt"
+		sci = pathlib.Path(tmp) / "sci.txt"
 
-		code, _, stderr = framecheck.run_emulator(run, cue, d["FRAMES"], png,
-		                                          extra_args=["--mednafen-debug", str(text)])
+		extra = ["--mednafen-debug", str(text)]
+		if args.refused:
+			extra += ["--sci-out", str(sci)]
+		code, _, stderr = framecheck.run_emulator(run, cue, d["FRAMES"], png, extra_args=extra)
 		if code != 0:
 			print("FAIL the emulator ended with %d: %s" % (code, stderr.strip()[-400:]))
 			return 1
 
 		debug_text = text.read_bytes().decode("latin-1")
-		matches = re.findall(r"^scu_mac runs (\d+) wrong (\d+) interrupts (\d+)\s*$", debug_text, re.M)
-		if not matches:
-			print("FAIL the program wrote no result line in %d frames" % d["FRAMES"])
-			return 1
-
-		runs, wrong, interrupts = map(int, matches[-1])
-
-		print("runs %d, wrong %d, interrupts %d" % (runs, wrong, interrupts))
-
-		faults = []
-		if interrupts < d["INTERRUPTS"]:
-			faults.append("only %d interrupts, not %d: the handler didn't run" % (interrupts, d["INTERRUPTS"]))
-		if runs < d["RUNS_MIN"]:
-			faults.append("only %d sums, not %d" % (runs, d["RUNS_MIN"]))
-		if not args.control and wrong != 0:
-			faults.append("%d of %d sums wrong: an SCU handler changed MACH or MACL under the main loop" % (wrong, runs))
-		if args.control and wrong == 0:
-			faults.append("the control had no wrong sum in %d: its handler's MUL.L changed nothing, so the test "
-			              "can't tell the entries from the BIOS's call alone" % runs)
+		if args.refused:
+			sci_text = bytes(line[3] for line in parse_sci_out(sci)).decode("latin-1")
+			faults = refused_faults(debug_text, sci_text, args.refused)
+		else:
+			faults = sums_faults(debug_text, d, args.control)
 
 		for f in faults:
 			print("FAIL: %s" % f)
 		if faults:
 			return 1
 
-		if args.control:
-			print("ok: the control's %d wrong sums of %d show the handler's MUL.L reaches the main loop" % (wrong, runs))
+		if args.refused:
+			print("ok: %s refused the vector, with %s" % (REFUSED_FUNCTION[args.refused], REFUSED_TEXT))
+		elif args.control:
+			print("ok: the control's wrong sums, in each phase, show the handler's MUL.L reaches the main loop")
 		else:
-			print("ok: %d sums, none wrong, across %d interrupts" % (runs, interrupts))
+			print("ok: no wrong sum in either phase")
 		print("scu_mac: passed")
 		return 0
 

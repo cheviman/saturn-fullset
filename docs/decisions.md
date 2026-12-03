@@ -5713,10 +5713,53 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     at the loop; `music_mac_control`, the SMPC's handler set straight in the BIOS's table, fails at its start.
     scu_mac: no wrong sum of ~100,500 across 120 interrupts, its control 114. pong.py passes with one delay, 2 fields,
     for the whole match (566 frames), and pong_control fails at frame 147.
-  - **Entries only for the vectors `scu_ic_interrupt_t` names (40H-4DH):** the A-bus's external interrupts (50H-5FH,
-    SCU user's manual Table 2.1, p. 26-27) assert in `scu_ic_ihr_set`, where the BIOS's call took any vector. Nothing in
-    the SDK sets them.
+  - **Entries only for the vectors `scu_ic_interrupt_t` names**, where the BIOS's call took any vector: 40H-4DH at
+    580c6568, and the A-Bus's external ones too since #425, below.
   - **Not measured:** Linux (the round's join), macOS, the console; other BIOS revisions.
+- **The A-Bus's external interrupts are named in `scu_ic_interrupt_t`, 50H-5FH, and a vector outside it stops the
+  program in every build** (#425, 03-12-2026). SCU user's manual Table 2.1, p. 27: external 00-03 at level 7, 04-07
+  at 4, 08-15 at 1; bits 14 and 15 of the table have no factor, so 4EH and 4FH are no interrupt.
+  - **Named, not a raw vector:** the argument's type is the enum, the manual numbers the sixteen, and a raw vector
+    would need a cast at every call. One table of 32 entries covers 40H-5FH; the two in the middle are never set.
+  - **The refusal is `__assert_func`, not `assert`:** built with NDEBUG, `assert` is gone and a vector outside the
+    table would write past it. A libjanus with `assert` in and one with NDEBUG stop with the same text.
+  - **AIACK is the handler's:** once an A-Bus interrupt is taken, the others have no effect until the program writes 1
+    to AIACK (3.6, p. 61). //? Not seen on a console, and the native doesn't model it (#288).
+  - **libyaul's `SCU_IC_IST_EXTERNAL_` names number IST's bits 16-31 the other way** from the manual's external
+    numbers. They weren't changed.
+  - **Measured** (Windows, `build/control-8e1ebd45`'s headless, BIOS 1.01a U). `scu_mac`, whose second phase takes
+    external interrupt 0 from the CD block's Q subcode updates: no wrong sum in 101,320 across 120 interrupts
+    (101,324 in a libjanus built with NDEBUG), its control 115 wrong; timer 0's phase, 0 and 115. The two refuse
+    discs stop with the assert's text on the SCI, in both builds. Their control, the same discs on f657af67's
+    `scu_ic.c` with NDEBUG, goes past the call and writes nothing.
+  - **Not measured:** the console, with its AIACK and its CD block; external interrupts 01-15, which nothing on the
+    native raises; Linux, macOS.
+- **`saturn_add_program`'s `CRASH_SYMBOLS` default follows each configuration, and needs satsym only when it builds**
+  (#25, 03-12-2026). The default is `$<CONFIG:Debug>`, the rule libjanus's flags follow, in place of
+  `CMAKE_BUILD_TYPE`, which a multi-config generator doesn't set. satsym only runs on the built `.bin`, so a Debug
+  configure without it goes on, and building a defaulted `.bin` stops, naming satsym, before objcopy writes it. A
+  program that asks for the symbols (`CRASH_SYMBOLS ON`) still stops the configure. Not chosen: a Debug `.bin` with
+  no symbols and no word about it, whose crash screen would give addresses alone.
+  - **Measured** (Windows, this tree's host tools): `sdk/tests/crash_symbols_default.py`, 19 of 19: the Debug build of
+    `plain.bin` without satsym fails and writes none, and with it `plain.bin` is 124,692 bytes against objcopy's
+    88,196. Its control, f657af67's `saturn.cmake`, fails 4: the Debug configure without satsym, the same under Ninja
+    Multi-Config with `CMAKE_BUILD_TYPE=Debug`, `fix16_mat33_cxx`'s, and Multi-Config's Debug `.bin`, which got no
+    symbols.
+  - **The SDK doesn't build under Ninja Multi-Config:** libjanus is written to `janus/lib/<config>/` and the link asks
+    for `janus/lib/libjanus.a`. So the rule under it is checked in the configure and in ninja's commands, not in a
+    build.
+  - **Not measured:** make, macOS, Linux, the console.
+- **libmeter shows a frame of more than 999 fields as ">999"** (#29, 03-12-2026): the field count has three columns,
+  and ">" is the meter's own mark for "at least". `perf_meter_frame_get` gives the count. libmic3d's build with
+  `MIC3D_PERF=1` resetting the meter's counts is fixed by #415 (round 6, ec3d138e): `__perf_init` starts the FRT only
+  when it isn't counting. Nothing in libmic3d changed here.
+  - **Measured** (Windows, `build/control-8e1ebd45`'s headless, BIOS 1.01a U): `sdk/tests/meter_limits.py`. A frame of
+    999 fields reads `999` (16,698,410 us) and one of 1005 `>999`; on f657af67's libmeter the second reads `us1005`.
+    A frame of 12 fields takes 200,576 us with and without `mic3d_init` in it, with #415's libmic3d applied over this
+    tree; without #415, and in the control disc, which puts the count back to 0, the frame with it reads 1,278,413,6xx
+    us. So the test passes only once round 6's #415 is under it. `perf_meter.py` passes without #415 and its four
+    controls are caught.
+  - **Not measured:** Linux, macOS, the console.
 
 - **The VDP1's compositor takes palette sprites from colour RAM as the VDP2 does** (#316, 02-12-2026): one read,
   `Vdp2::colorOfCram`, so colour RAM mode 2 keeps its 8 bits a channel (ST-058-R2 3.4, p.42: the colour RAM's data is

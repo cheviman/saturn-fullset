@@ -162,13 +162,19 @@ come on top of this (the SDK milestone's issues).
 
    The SCU interrupt entries' test (#424): the BIOS's trampoline calls an SCU interrupt's handler as a function and
    keeps neither MACH nor MACL, which a handler in C may change, so `scu_ic_ihr_set()` gives the BIOS an entry of
-   Janus's that keeps them. `scu_mac`'s main loop sums 64 products with MAC.L again and again while SCU timer 0's
-   handler multiplies once a frame, and must have no wrong sum; the control sets the handler with the BIOS's call
-   alone and must have some. It reads the native's `--mednafen-debug`:
+   Janus's that keeps them, for the SCU's own vectors and the A-Bus's external ones, 50H-5FH (#425). `scu_mac`'s
+   main loop sums 64 products with MAC.L again and again while a handler multiplies, SCU timer 0's once a frame and
+   then external interrupt 0's (the CD block's Q subcode updates), and must have no wrong sum in either; the control
+   sets the handlers with the BIOS's call alone and must have some in each. The refuse discs set 4EH, which is no
+   interrupt, and get 60H, past the table, and must stop as a failed assert does, in a libjanus built with
+   `-DLIBJANUS_DEBUG_RELEASE=0` (NDEBUG) too. It reads the native's `--mednafen-debug` and, for the refusals,
+   `--sci-out`:
 
    ```
    py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac.cue
    py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac_control.cue --control
+   py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac_refuse_set.cue --refused set
+   py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac_refuse_get.cue --refused get
    ```
 
    The 2D layer's test (#119) draws `tests/layer2d/scene.h`: sprites and shapes through the layer's
@@ -1723,6 +1729,14 @@ own way (`PERF_METER_OUTPUT_PROGRAM`, `perf_meter_row_get`).
 [`perf_meter.h`](janus/libmeter/perf_meter.h) says exactly what each figure counts and what each call costs. A
 program without libmeter doesn't change by a byte.
 
+A frame of more than 999 fields shows them as `>999`, and a frame with `mic3d_init` in it keeps its figures in a
+libmic3d built with `MIC3D_PERF=1` (#415, #29). [`tests/meter_limits`](tests/meter_limits) checks both on the native
+(`--mednafen-debug`), the second against a control that puts the FRT's count of wraps back to 0:
+
+```
+python3 sdk/tests/meter_limits.py build/sdk
+```
+
 The test, [`tests/perf_meter`](tests/perf_meter), has 13 steps with a known load on each CPU and for the VDP1. Among
 them are a frame of three fields, one with nothing to draw, a drawing that is cut and one with the meter shown.
 `perf_meter.py` compares every figure with the emulator's own cycles, never the FRT: marks in `--events` for the
@@ -2164,7 +2178,9 @@ two with the log's FIFO full. Text that doesn't fit on the screen is on the SCI,
 
 - **The symbols.** The functions and lines are in the program's own binary: `saturn_add_disc(... CRASH_SYMBOLS ON)`
   (and `saturn_add_program`) runs `satsym embed` on it, which puts the table after the program. They are on by
-  default in a Debug build and off in Release. The program loads them with the rest and its heap starts after them, so
+  default in a Debug build and off in Release, each configuration's own under a generator with several. Without
+  `satsym` a program with the default configures and its Debug `.bin` stops the build, naming it; one that asks for
+  `CRASH_SYMBOLS ON` stops the configure. The program loads them with the rest and its heap starts after them, so
   they cost high work RAM: 34,512 bytes for hello's 43,640 of code. Without them the screen has the registers and
   the address of the failure, which `satsym lookup` or `addr2line` turns into a line on the PC. A program that writes
   over them shows `the symbols were overwritten` and no names. A program built with make, or with `SPECS` or a
@@ -2219,6 +2235,15 @@ before #398 the screen has one. It takes some ten minutes.
 ```
 python3 sdk/tests/crash.py build/sdk
 python3 tools/tests/satsym_test.py build/tools/satsym ~/.local/x-tools/sh2eb-elf/bin/sh2eb-elf-
+```
+
+[`tests/crash_symbols_default.py`](tests/crash_symbols_default.py) checks the default's rule (#25): it configures
+Debug without `satsym`, Release, and Ninja Multi-Config, reads what ninja would run for each `.bin`, and builds the
+Debug program without `satsym` and then with it. It needs no emulator, and a Ninja reference build. Its control is
+`--sdk` on a tree from before 03-12-2026, which asked `CMAKE_BUILD_TYPE`:
+
+```
+python3 sdk/tests/crash_symbols_default.py build/sdk
 ```
 
 On a console, the photos of these discs are what #25 and #368 wait for. `crash.py build/sdk --keep <folder>` leaves
