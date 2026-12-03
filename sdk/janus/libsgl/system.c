@@ -2,9 +2,9 @@
  *    Name:         system.c
  *    Description:  SGL's system module (#18): slInitSystem's base state, the frame and slSynch, the display on
  *                  and off, the DMA copies, from spec/sgl/system.md
- *    Version:      0.2.1
+ *    Version:      0.3.0
  *    Created:      28-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     03-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The base state is base_state.inc, written by gen_base_state.py from system.md's "The state slInitSystem
@@ -12,9 +12,11 @@
  *    only the words slInitSystem writes (#319).
  *
  *    What the BIOS left in VDP1 VRAM and color RAM is kept: a program on libsgl starts through libsgl's start, not
- *    Janus's, and slInitSystem starts Janus's chips without its clears (#269). //? SGL's own 19552 bytes of
- *    character data in VDP2 VRAM are not slInitSystem's to give: system.md gives them only as places, sizes and
- *    hashes, and libsgl leaves those regions zero.
+ *    Janus's, and slInitSystem starts Janus's chips without its clears (#269). SGL's own 19552 bytes of
+ *    character data in VDP2 VRAM are not libsgl's to give: system.md gives them only as places, sizes and hashes.
+ *    The two 9664-byte regions get libsgl's own cells instead (cells.inc, gen_cells.py, #362), one block in the
+ *    program that the judge can find and replace with SGL's on the spec side's machine; the two small tables are
+ *    base_state.inc's.
  */
 
 #include <stddef.h>
@@ -32,6 +34,7 @@
 #include "sgl_internal.h"
 
 #include "base_state.inc"
+#include "cells.inc"
 
 /* Janus's chips without its clears (kernel/sys/init.c, #269) */
 extern void __sys_init_kept(void);
@@ -122,6 +125,13 @@ static const uint16_t _sgl_heights[] = { 224, 240, 256, 256 };
 #define SGL_GREY_GROUP_WORDS	4
 
 #define SGL_VDP2_VRAM_BYTES	0x00080000
+
+/* The two regions slInitSystem fills with the same 9664 bytes of 8 by 8 cells (system.md, "VDP2 VRAM":
+ * 0x25E00040-0x25E025FF and 0x25E60040-0x25E625FF): libsgl's own cells there (#362). */
+#define SGL_CELLS_ADDRESS0	0x25E00040
+#define SGL_CELLS_ADDRESS1	0x25E60040
+#define SGL_CELLS_REGION_BYTES	9664
+_Static_assert(SGL_CELLS_BYTES == SGL_CELLS_REGION_BYTES, "cells.inc must fill a region exactly (gen_cells.py)");
 
 /* The DMA copies: the SH-2's DMA controller, channel 0. //? Which controller and channel SGL uses is not in
  * spec/ (#255); a DMA, not a CPU copy, is what slDMACopy's records need: its destination read back as it was
@@ -235,6 +245,10 @@ _sgl_base_state(uint16_t tv)
 	(void)memset((void *)VDP2_VRAM(0), 0, SGL_VDP2_VRAM_BYTES);
 	memcpy((void *)SGL_BASE_VRAM0_ADDRESS, _sgl_base_vram0, sizeof(_sgl_base_vram0));
 	memcpy((void *)SGL_BASE_VRAM1_ADDRESS, _sgl_base_vram1, sizeof(_sgl_base_vram1));
+	/* The same block to both regions, from its one copy in the program (#362): the judge finds it there by its
+	 * bytes, so it must not be built twice. Nothing in libsgl reads it back. */
+	memcpy((void *)SGL_CELLS_ADDRESS0, _sgl_cells, sizeof(_sgl_cells));
+	memcpy((void *)SGL_CELLS_ADDRESS1, _sgl_cells, sizeof(_sgl_cells));
 
 	switch (tv) {
 	case SGL_TV_320X224:

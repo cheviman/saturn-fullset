@@ -2,9 +2,9 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.4.0
+	Version:      0.5.0
 	Created:      28-11-2026
-	Modified:     30-11-2026
+	Modified:     03-12-2026
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -117,8 +117,21 @@ WSL's.
     they hold the BIOS's bytes, which follow the IP, and the record's program's own). `sgl_system.py` checks the start too: its `bios` disc (no start
     file) and its `pre` disc (stopped at `main`) hold the same VDP1 VRAM, VDP2 VRAM, color RAM and sound RAM, and
     its `start` disc reads SR 000000F0 and GBR 060FFC00 at `main` and a thread-local variable's initializer where
-    GBR points. SGL's own 19552 bytes of VDP2 VRAM data are still zero here, and color RAM follows the IP the disc
-    boots with (docs/decisions.md).
+    GBR points. Color RAM follows the IP the disc boots with (docs/decisions.md).
+  - **the cells** (`cells.bin`, `cells.inc`, `gen_cells.py`, #362): SGL's own 19552 bytes of VDP2 VRAM data are
+    SGL's, given in system.md only by place, size and hash, so the two 9664-byte regions (0x25E00040 and
+    0x25E60040) get libsgl's own cells: 151 cells of 256 colors drawn from Janus's dbgio font (libyaul's, MIT),
+    character k + 1 in cell k, a lit pixel color 1. `slInitSystem` copies the block, in the program once, to both;
+    nothing else reads it, so the judge can replace it with SGL's on the spec side's machine (#362).
+    `sgl_system.py` checks both regions against `cells.bin` and finds the block once in every mode's ISO; its
+    controls, `--control twice` (the block twice in the program) and `--control empty` (the second region cleared
+    after slInitSystem), must fail:
+
+    ```
+    py sdk/tests/sgl_system.py <reference>
+    py sdk/tests/sgl_system.py <reference> --control twice
+    py sdk/tests/sgl_system.py <reference> --control empty
+    ```
     `slCheckIntBackSet`, `slIntFunction`, `slSlaveFunc`, `SYS_CheckTrack` and `SYS_Exit` are not there: system.md
     has no record of them.
   - **scroll** (`scroll.c`): 53 of its 62 functions, each checked against its records by `py

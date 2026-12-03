@@ -4,9 +4,9 @@
 #	              "The state slInitSystem and the frames leave": VDP2's registers, the VDP1 command tables and
 #	              grey ramp, color RAM and the VDP2 VRAM bytes the spec gives, for each resolution it measured;
 #	              of the command tables, only the words slInitSystem writes (#319)
-#	Version:      0.2.0
+#	Version:      0.2.1
 #	Created:      28-11-2026
-#	Modified:     30-11-2026
+#	Modified:     03-12-2026
 #	Author:       Sebastian Toyos
 #
 #	    py sdk/janus/libsgl/gen_base_state.py           writes base_state.inc
@@ -14,7 +14,8 @@
 #
 #	Every value is read from system.md; the registers' offsets are Janus's (libjanus vdp2/map.h, the VDP2
 #	manual ST-058-R2 16.1 names). What system.md gives only as a place, a size and a hash (SGL's own 19552
-#	bytes of character data in VDP2 VRAM) is not here: it is SGL's, and libsgl leaves those regions zero.
+#	bytes of character data in VDP2 VRAM) is not here: it is SGL's, and libsgl puts its own cells there (gen_cells.py,
+#	#362).
 
 import argparse
 import os

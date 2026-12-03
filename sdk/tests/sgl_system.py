@@ -4,9 +4,9 @@ Description:  libsgl's base state test on the native emulator (#18, #255): build
               build of the sdk, runs each disc with --dump, and compares the chips' state with the records
               spec/sgl/system.md gives for that mode, and with what the BIOS left (#269); of VDP1's command
               tables, the words slInitSystem writes and the ones it leaves (#319).
-Version:      0.3.1
+Version:      0.4.0
 Created:      28-11-2026
-Modified:     30-11-2026
+Modified:     03-12-2026
 Author:       Sebastian Toyos
 
 The expected values are read from spec/sgl/system.md at run time, never copied into this script, because the
@@ -24,6 +24,14 @@ shown (the verdict compares both with Janus's IP, decisions.md). The start disc 
 thread-local variable, against system.md's "What SGL's start does before main". The fill disc fills VDP1's four
 command tables with a mark before slInitSystem: the words slInitSystem writes hold system.md's values, the others
 the mark (#319).
+
+SGL's own cells (#362): the two 9664-byte regions system.md gives only by hash hold libsgl's own block,
+sdk/janus/libsgl/cells.bin, after slInitSystem, and every mode's disc holds that block exactly once, the one the judge
+finds and replaces with SGL's (#362). The controls: --control twice builds the discs with a second copy of the block
+in the program, --control empty clears the region at 0x25E60040 after slInitSystem; each must fail.
+
+    py sdk/tests/sgl_system.py <reference> --control twice
+    py sdk/tests/sgl_system.py <reference> --control empty
 """
 
 import argparse
@@ -41,6 +49,11 @@ import framecheck
 from sci_out import read_cache
 
 FRAMES = 1200
+
+# libsgl's own cells (#362), the block slInitSystem copies to both regions, as the repository holds it.
+CELLS_BIN = Path(__file__).resolve().parent.parent / "janus" / "libsgl" / "cells.bin"
+# The controls (#362): the CMake project's SGL_SYSTEM_CONTROL (sgl_system/CMakeLists.txt).
+CONTROLS = ("twice", "empty")
 
 MODES = (
 	("224", "m224"),
@@ -259,7 +272,7 @@ def expected_state(system_md_path, map_h_path, run):
 	}
 
 
-def compare(dump_dir, expected):
+def compare(dump_dir, expected, cells):
 	results = []
 	dump_dir = Path(dump_dir)
 
@@ -358,18 +371,22 @@ def compare(dump_dir, expected):
 	else:
 		results.append(("VDP2 VRAM elsewhere", "ok", ""))
 
-	sgl_non_zero = False
+	# SGL's own data, which system.md gives only by hash: libsgl's own cells in each region (#362).
+	diffs = []
 	for off, size in expected["sgl_data"]:
-		for i in range(off, off + size):
-			if vdp2_vram[i] != 0:
-				sgl_non_zero = True
-				break
-		if sgl_non_zero:
-			break
-	if sgl_non_zero:
-		results.append(("VDP2 VRAM SGL's data", "DIFF", "SGL's own data, given only as a hash: libsgl leaves it zero"))
+		if size != len(cells):
+			diffs.append(f"region at {off:05X} is {size} bytes in system.md, the block {len(cells)}")
+			continue
+		got = vdp2_vram[off:off + size]
+		if got != cells:
+			count = sum(1 for a, b in zip(got, cells) if a != b)
+			diffs.append(f"region at {off:05X}: {count} bytes differ from cells.bin")
+	if not expected["sgl_data"]:
+		diffs.append("system.md gives no region by hash")
+	if diffs:
+		results.append(("VDP2 VRAM cells", "DIFF", "; ".join(diffs)))
 	else:
-		results.append(("VDP2 VRAM SGL's data", "ok", "SGL's own data, given only as a hash: libsgl leaves it zero"))
+		results.append(("VDP2 VRAM cells", "ok", f"{len(expected['sgl_data'])} regions hold cells.bin"))
 
 	return results
 
@@ -446,6 +463,9 @@ def main():
 	parser.add_argument("reference", nargs="?", help="the reference build of the sdk (its CMakeCache.txt)")
 	parser.add_argument("--discs", metavar="DIR", help="take the discs from DIR and build nothing")
 	parser.add_argument("--keep", metavar="FOLDER", help="run in this folder and keep it")
+	parser.add_argument("--control", choices=CONTROLS,
+		help="build the discs as a control that must fail (#362): twice, the block twice in the program; "
+		"empty, the region at 0x25E60040 cleared after slInitSystem")
 	framecheck.add_emulator_args(parser)
 	args = parser.parse_args()
 
@@ -492,7 +512,8 @@ def main():
 				"-G", entries["CMAKE_GENERATOR"],
 				"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],
 				f"-DSATURN_SDK={sdk.as_posix()}",
-				"-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF"]
+				"-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF",
+				f"-DSGL_SYSTEM_CONTROL={args.control or ''}"]
 			for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 				if entries.get(name):
 					configure.append(f"-D{name}={entries[name]}")
@@ -512,6 +533,12 @@ def main():
 		if not map_h.is_file():
 			print(f"FAIL: {map_h} not found")
 			return 1
+
+		if not CELLS_BIN.is_file():
+			print(f"FAIL: {CELLS_BIN} not found")
+			return 1
+		cells = CELLS_BIN.read_bytes()
+		print(f"cells.bin: {len(cells)} bytes, SHA-256 {hashlib.sha256(cells).hexdigest()}")
 
 		def dump(suffix):
 			cue = dirs / f"sgl_system_{suffix}.cue"
@@ -612,14 +639,32 @@ def main():
 			if dump_folder is None:
 				return 1
 
-			results = compare(dump_folder, expected)
+			results = compare(dump_folder, expected, cells)
 			for part, verdict, detail in results:
 				if verdict == "ok":
-					print(f"ok   {part}")
+					print(f"ok   {part}" + (f": {detail}" if detail else ""))
 				else:
-					if part != "VDP2 VRAM SGL's data":
-						failed += 1
+					failed += 1
 					print(f"{verdict} {part}: {detail}")
+
+			# The block is in the disc exactly once (#362): the judge looks for it by its bytes in the image and
+			# refuses none or more than one. An ISO's files are whole runs of 2048-byte sectors, so A.BIN's bytes
+			# are contiguous in it.
+			iso = dirs / f"sgl_system_{suffix}.iso"
+			if not iso.is_file():
+				print(f"FAIL: {iso} not found")
+				return 1
+			image = iso.read_bytes()
+			found = []
+			at = image.find(cells)
+			while at >= 0:
+				found.append(at)
+				at = image.find(cells, at + 1)
+			if len(found) != 1:
+				failed += 1
+				print(f"DIFF the block in {iso.name}: {len(found)} times, at {[hex(x) for x in found]}")
+			else:
+				print(f"ok   the block in {iso.name}: once, at {found[0]:#x}")
 
 			# Everywhere slInitSystem doesn't write, VDP1 VRAM and color RAM are what the BIOS left (system.md).
 			vdp1 = (dump_folder / "vdp1-vram.bin").read_bytes()

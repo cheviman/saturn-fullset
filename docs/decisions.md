@@ -256,6 +256,25 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   //? What the BIOS leaves in table 3 here (0028 8421 306E...) is not work RAM addresses, while the reference's
   are and grow with its program: so in SGL's run something of the program's writes them, likely SGL itself (#350);
   their values would be SGL's own layout, which libsgl hasn't, and the VDP1 never reads them.
+- **libsgl's own cells in SGL's two cell regions of VDP2 VRAM, one block the judge can replace** (03-12-2026,
+  #362). system.md gives the 9664 bytes at 0x25E00040 and at 0x25E60040 by place, size and hash only (SGL's data,
+  #255), so libsgl had left them zero and every verdict differed there. Sebas (30-11-2026, #16): libsgl gets cells of
+  its own and only the judge, on the spec side's machine, puts SGL's in their place. The block is
+  `sdk/janus/libsgl/cells.bin` (SHA-256 fbeb840c70078eff6660e1dfa459bf3a1f965c9b2b49114859000cff553f02ba), written
+  by `gen_cells.py` from Janus's dbgio font (`kernel/dbgio/font/default_font.c`, libyaul's, MIT), nothing drawn
+  after SGL's. The layout is a choice: 151 cells of 256 colors, character k + 1 in cell k (character c at 0x40 x c
+  from VRAM's start), a lit pixel color 1 (white in slInitSystem's color RAM), because system.md's CHCTLA (1010)
+  sets NBG0 and NBG1 to 256 colors and slPrint's pattern names step by 2 a character (print.md); //? what SGL uses
+  its cells for is not measured and nothing in libsgl reads them. The program holds the block once as a C array
+  (`cells.inc`, the same bytes; gcc doesn't pass -I to gas, so `.incbin` couldn't find the file from libsgl's
+  folder), and slInitSystem copies it to both regions. Measured on the native (control-8e1ebd45), BIOS 1.01a (U),
+  frame 1200, Janus's IP: `sgl_system.py` passes, both regions equal `cells.bin` in the four modes, and the block is
+  once in each mode's ISO (0 times in `pre` and `bios`, which never call slInitSystem). The controls fail where they
+  must and nowhere else: `--control twice` (the test program includes `cells.inc` again; `nm` shows the second copy
+  at 0x0600EAB4, the libsgl one at 0x0600B2E0 has no symbol after LTO) finds it twice in each of the four ISOs, and
+  `--control empty` (the second region cleared after slInitSystem) finds 2511 bytes of it differing, the block's
+  non-zero bytes. `gen_cells.py --check` runs in `sgl_interface.py`, which fails with one byte of `cells.bin`
+  flipped. Not measured: the judge's verdict with SGL's block put in (the spec side's), macOS, the console.
 - **scroll.md's round 2 is read as one program: a line keeps what the lines before it left** (30-11-2026, #270).
   Its sweeps are then one rule: a field goes to 0 and the argument, shifted to it, is ORed in whole, within its byte
   or word. 28-11's drafts of slPlaneRA, slOverRB, slColRAMMode, slColorCalc, slColOffsetAUse and slColOffsetBUse read

@@ -4,9 +4,9 @@
 #	              spec/sgl/interface.json, their layouts and values hold (interface_check.c, C), their macros do
 #	              what interface.json says (macro_check.cpp, C++), every header compiles from C and from C++,
 #	              and, given a SaturnRingLib checkout, every one of its samples compiles against them.
-#	Version:      0.1.1
+#	Version:      0.1.2
 #	Created:      28-11-2026
-#	Modified:     29-11-2026
+#	Modified:     03-12-2026
 #	Author:       Sebastian Toyos
 #
 #	    py sdk/tests/sgl_interface.py [--toolchain <dir with bin/sh2eb-elf-gcc>] [--srl <SaturnRingLib checkout>]
@@ -86,8 +86,8 @@ def run(cmd):
 
 def check_generated():
 	# The headers from interface.json, the sine table from math.md's rule (gen_sine.py checks it against the
-	# SHA-256 math.md gives before it compares the file).
-	for script in ("gen_interface.py", "gen_sine.py", "gen_base_state.py"):
+	# SHA-256 math.md gives before it compares the file), libsgl's own cells from dbgio's font (#362).
+	for script in ("gen_interface.py", "gen_sine.py", "gen_base_state.py", "gen_cells.py"):
 		code, out = run([sys.executable, os.path.join(LIBSGL, script), "--check"])
 		if code:
 			return False, out
