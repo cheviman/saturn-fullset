@@ -5523,6 +5523,18 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     nothing built changes: the 2333 `.bin` files of the SDK's Release build are byte for byte the same before and
     after, with no new warning.
 
+- **libmic3d starts the FRT's counting only where it isn't running** (03-12-2026, #415; #390's rule). `__perf_init`
+  and the slave's start ask `cpu_perf_counting()` before `cpu_perf_init`, which puts that CPU's count of FRC wraps
+  back to 0; the slave's own copy of TIER's OVIE is gone. `__perf_init` is empty unless libmic3d is built with
+  `MIC3D_PERF=1`, which nothing in the build sets, so the master's side only showed in such a build.
+  - `tests/mic3d_perf.py` (a build with `MIC3D_PERF=1`): the interval across `mic3d_init` gave 4294714377 ticks
+    against 336901 before (9 wraps lost), and 336894 against 336890 now; the control, which calls `cpu_perf_init`
+    after `mic3d_init`, loses its wraps both times.
+  - `mic3d/split.py`, `mic3d/dual.py` (also `--stale`) and `perf_meter.py` pass before and after, with the same
+    verdicts. Their times moved both ways (measured with #416 in the same build, so not isolated): split's master
+    alone by -97 to +84 us a disc, its split frames by -68 to +142 us, its slave by -7 to +4 us; dual's speedup 1.14
+    both times.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

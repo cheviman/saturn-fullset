@@ -1644,6 +1644,17 @@ before, and must come out short by whole wraps:
 python3 sdk/tests/jobs_perf.py build/sdk
 ```
 
+`libmic3d` counts the same way (#415): its slave, and its master when the library is built with `MIC3D_PERF=1`
+(`__perf_init` is empty otherwise), start the FRT's counting only where `cpu_perf_counting` says it isn't running, so
+a program's `cpu_perf` interval across `mic3d_init` keeps its wraps. The check,
+[`tests/mic3d_perf`](tests/mic3d_perf), builds the library with `MIC3D_PERF=1` and measures as `jobs_perf` does, with
+`mic3d_init` in the second interval's middle; the control calls `cpu_perf_init` after it, what `__perf_init` did
+before, and must come out short by whole wraps:
+
+```
+python3 sdk/tests/mic3d_perf.py build/sdk
+```
+
 ### The performance meter
 
 libmeter shows where each frame's time goes and how much memory is used (#29), over a running program. A program
