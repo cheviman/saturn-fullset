@@ -5754,6 +5754,106 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     `field_length.py` (and `--control swapped`), `crash.py` and sh2_exceptions' disc pass; the SDK's build adds no
     warning. The rest of the SDK's checks, which a boot two fields longer could move, weren't run.
 
+- **Every scheduler event is dispatched at its own cycle** (03-12-2026, #418). The frame loop runs the CPUs from
+  event to event, but after a segment `runFrame` added it to the clock without starting the segment's count again
+  (`markSegment`), so `cycleAlive()` counted the segment twice: a handler, and everything it started, saw its event
+  one segment late (on Street Fighter Alpha's H-Blank-IN about a line, 1709 cycles). #287 had worked around it for
+  timer 1 alone, with a `markSegment` in its handler; now `runFrame` starts the count again after every segment and
+  after the frame's last catch-up, and timer 1's own call is gone. The events themselves were already queued at their
+  cycles: what moved is what a handler reads as "now" (an event-factor SCU DMA's start, the write-time of what it
+  raises). The fix is the loop's, so it is the same for all six event types (H-Blank-IN, V-Blank-IN/OUT, CD sector,
+  SCU DMA end, timer 1); the test reaches three of them.
+  `//?` A segment that overshoots its event (`masterAhead`, an instruction longer than the cycles left) is still
+  dispatched at the overshoot's cycle, as before.
+  Measured on Windows (MSVC Release): `emu/tests/machine/event_cycle.cpp`, an SCU DMA level 0 started on V-Blank-IN,
+  V-Blank-OUT and timer 0 (SCU User's Manual p. 163), its first write read back from the run's progress: 0 cycles off
+  in all three; with the two `markSegment` calls taken out of `runFrame` (the control), all three fail, 1368 and 1369
+  cycles late. In the first field timer 0 counts from its power-on 0 (no V-Blank-OUT has cleared it yet, p. 55), so
+  its compare value N is met at line N - 1's H-Blank-IN. ctest 50 of 50. The ten games against 8e1ebd45 (four frames
+  each, `--jobs 1`): 40 of 40 the same picture (X-Men vs. Street Fighter's 1800 to 3600 are the BIOS CD player on
+  both sides, so only its 900 says anything). Speed: 89 fps before and after over the 80 runs (-0.2% of the time;
+  per game from -9.6% to +7.9%, the runs' own spread: before and after alternate but are not counterbalanced).
+  Not run: Linux, macOS, the console.
+
+- **The VDP1 draws its list on the system clock, from its trigger** (03-12-2026, #387). Before, the whole list was
+  drawn in one go at the frame's end, and CEF and the draw end interrupt came with it. Now:
+  - **The start.** A drawing starts at the PTMR write with PTM 01B (`Vdp1::trigger`, from the bus's PTMR hook), or
+    at the frame change with PTM 10B (`Vdp1::plot`), "starts drawing automatically with frame change" (ST-013-R3
+    4.3, p. 45). 10B starts only when the frame actually changes: X-Men: Children of the Atom (10B, FCM and FCT
+    written in its V-Blank-OUT handler once it reads CEF) stopped on a black screen when 10B started at every field.
+  - **The time.** Each table's fetch starts at the cycle the tables before it took: `VDP1_FETCH_CYCLES` (15) a
+    table and `VDP1_DOT_CYCLES` (1) a dot walked. Both are `//?` in `vdp1.h`: the manual gives no figure and the
+    console hasn't been measured (an issue of its own). COPR moves at each fetch (4.8, p. 55). The draw end
+    command's fetch ends on `EV_VDP1_END`, which sets CEF and raises the interrupt (4.6, p. 52).
+  - **Each table is read at its fetch's cycle** (`Vdp1::walkTo`). The SCU DMA is brought to that cycle first
+    (`SystemBus::scuDmaCatchUp`), and the next fetch is `EV_VDP1_END`'s wake. The first try walked the whole list at
+    the start, ahead of the clock. It missed Sega Rally's list: the game writes it by SCU DMA from V-Blank-IN, and
+    its 10B drawing starts a line later. The car was missing at frames 1800 and 2700 of the ten-game A/B; with the
+    walk on the clock it is back. `//?` A table's dots are put when its fetch starts, not one at a time.
+  - **The change** is at the H-Blank-IN one line after V-Blank-IN (`VDP1_CHANGE_LINE`). ST-013-R3 gives that line
+    for the VBE switch, the one that ends the display of a line right after the V-blank IN interrupt (System
+    Register Settings Switch Timing, p. 35). `//?` It is taken for the frame change too, because the programs bound
+    it from both sides:
+    - Janus's sync reads CEF in its V-Blank-IN handler and needs the change not done yet. With the change at
+      V-Blank-IN, perf_meter's disc never wrote its record.
+    - X-Men reads CEF in its V-Blank-OUT handler and needs the change done by then. With the change at V-Blank-OUT,
+      it stopped on a black screen.
+  - **A drawing the change finds unfinished is cut**: no interrupt, and BEF <- CEF (0) (4.6, p. 52-53). With FCM 1
+    and no change asked for, the drawing goes on in the next field (4.2, p. 39). A list that links to itself never
+    ends.
+  - **The order at the change**: the banks are swapped, then the new bank is erased and the 10B list is drawn into
+    it ("Erase by V-blank and change in next field", 4.2, p. 39). The first try drew before the swap, so the new list
+    was displayed at once, one frame ahead of the console.
+  - **VDP1 VRAM is kept across the clock change** (`SystemBus::_clockChangeReset`). `//?` Not measured on a console.
+    Street Fighter Alpha writes PTMR=1 after its CKCHG352 and counts lines until CEF; with VRAM cleared to zeros the
+    list has no draw end command (4.6, p. 53), and the game hung.
+  - **Without a scheduler** (a test's rig) the whole list is still drawn in `plot()`, as before.
+
+  **Measured** on Windows (MSVC Release):
+  - **`emu/tests/vdp1/draw_time.cpp`**: 13 of 13. Lists of 0, 8, 64 and 400 polygons take 4, 146, 1134 and 7062
+    loops of the program to their draw end. A list longer than its field is cut with no interrupt and EDSR 0. The
+    same list with no change asked for ends in the next field with CEF. A list that links to itself never ends.
+    The control (the draw at the frame's end: `plot()` always taking the rig's path, and the PTMR hook's start left
+    out) fails 7 of 13.
+  - **ctest**: 51 of 51.
+  - **`perf_meter.py`** passes. The VDP1's time from the start to the draw end interrupt, in cycles: END 67, FEW
+    2228, MANY 108460, CUT more than 746653, automatic 386528 (the meter 382624).
+  - **The ten games** against the #418 build (`--jobs 2`): 25 frames the same, 15 different. Each different frame
+    was looked at, and every one is a whole picture:
+    - Sega Rally 1800: the car is there on both sides; the dust is another moment. Rally 2700 and 3600 are another
+      moment.
+    - Daytona USA 1800, 2700 and 3600, and Daytona C.C.E. 2700 and 3600: the attract demo at another moment (3600's
+      ranking screen comes up earlier).
+    - Street Fighter Alpha 3600 and Virtua Cop 2700: the demo at another moment.
+    - X-Men 900: the same intro, a frame on.
+    - X-Men vs. Street Fighter 900: the intro at another moment. On the #418 build its 1800, 2700 and 3600 are the
+      BIOS CD player (it falls back about field 1340). With #387 they are the game: NOW LOADING, and the
+      Ryu/Cyclops handshake at 3600.
+    - Both X-Men games run.
+  - **Speed**: the #418 build 108.9 fps, this one 107.1 (-1.6%), over Rally, Daytona and Street Fighter Alpha at
+    1800 frames, interleaved ABBA.
+  - Not run: Linux, macOS, the console. The fetch and dot costs are not a console measurement.
+
+- **VDP1_FB_WLS holds the console's 2.06; the 2.25 of 30-11 is not reproduced** (03-12-2026, #347).
+  `bus_timing.py`'s spaced longword write to the frame buffer measures:
+
+  | build | BIOS | VDP1_FB_WLS | off the console's 2.06 |
+  |---|---|---|---|
+  | 8e1ebd45 | US | 2.06 | 0.12% |
+  | #418 | US | 2.06 | 0.12% |
+  | #387 | US | 2.06 | 0.12% |
+  | #387 | JP | 2.09 | 1.64% |
+  | #387 | EUR | 2.03 | 1.40% |
+
+  - The JP and EUR figures are within the test's slack (1% plus two ticks). EUR fails the four VDP2 beam cases,
+    the same before #387: PAL boots, NTSC figures.
+  - With today's disc, the builds the issue named measure 2.03, not 2.25: c80a1d8, b6a2778e, c49f80b8 and 056effe5.
+    So the 2.25 went with the 30-11 disc, not with the emulator. `//?` Which part of that disc moved it is not known.
+  - One count of the case's timer (the FRT, 8 cycles over 256 iterations) is 0.031 an access. The spread from boot
+    to boot is that one count, and it is the same in every *_WLS case. Nothing that belongs to the VDP1 moves it.
+  - The frame change no longer comes at the frame's end (#387), and the case is unchanged by it.
+  - Not run: Linux. No fix was made, so there is no control that fails.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

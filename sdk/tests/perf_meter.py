@@ -4,9 +4,9 @@ Name:         perf_meter.py
 Description:  The performance meter's test (issue #29): builds sdk/tests/perf_meter, runs its discs on the native
               emulator and compares what the meter says with what the emulator measured, and checks that showing
               and hiding it leaves the program's planes, sprites and colours as they were.
-Version:      0.2.0
+Version:      0.2.1
 Created:      30-11-2026
-Modified:     02-12-2026 (#388: VDP2 VRAM, colour RAM and sound RAM; #390: the frame after cpu_jobs_init)
+Modified:     03-12-2026 (#387: the VDP1 interval ends at the sprite draw end interrupt)
 Author:       Sebastian Toyos
 
 THE REFERENCE is the emulator's own cycles, never the FRT, which is what the meter reads:
@@ -16,11 +16,10 @@ THE REFERENCE is the emulator's own cycles, never the FRT, which is what the met
   parts are added up here from the marks, as perf_meter.h defines them;
 - the slave's load: --events has no slave cycles, so the slave sends a character before its load and another after
   it, and --sci-out gives the slave's cycles at each one's end. Both take as long, so the difference is the load;
-- the VDP1: from the write of 01B to PTMR, or VBLANK-OUT's interrupt in the automatic mode, to the end of the frame
-  (--trace's mc=), where the native draws the whole list, when a sprite draw end interrupt follows. A drawing with
-  no such interrupt was cut.
-  //? The native's drawing takes no time (#387): the end doesn't depend on the list. So this checks that the
-  //? meter measures the interval the machine gives, and not how long the VDP1 takes to draw one;
+- the VDP1: from the write of 01B to PTMR, or VBLANK-OUT's interrupt in the automatic mode, to the sprite draw end
+  interrupt, which the native raises when its list's time is up (#387). A drawing with no such interrupt was cut.
+  //? The native's time for a list is the manual's best case (a clock a dot, vdp1.h's VDP1_DOT_CYCLES) and an unmeasured
+  //? fetch: the console's, from perf_meter_times_console, is still to be read;
 - the memory: the heaps' blocks, walked here in the work RAM --trace dumps, and VDP1 VRAM's regions, worked out from
   perf_meter_test.h. VDP2 VRAM and colour RAM (#388): what perf_meter_test.h says dbgio, the bit map's plane and the
   program take, each size from its own definition there. Sound RAM: the program fills it after the driver, so it
@@ -419,15 +418,11 @@ class Reference:
 				irq_in = (mc, latency(i, mc))
 			elif kind == "irq" and value == VBLANK_OUT and automatic:
 				start, start_latency = mc, latency(i, mc)
-			elif kind == "frame" and start is not None and value >= EVENTS_FROM:
-				for e in events[i + 1:]:
-					if e[1] == "frame":
-						break
-					if e[1] == "irq" and e[2] == SPRITE_END:
-						drawings.append({"start": start, "end": mc, "seen": mc, "how": "drawn",
-							"latency": start_latency + latency(i, mc)})
-						start = None
-						break
+			elif kind == "irq" and value == SPRITE_END and start is not None:
+				# The native draws on its clock since #387: the drawing ends at its sprite draw end interrupt.
+				drawings.append({"start": start, "end": mc, "seen": mc, "how": "drawn",
+					"latency": start_latency + latency(i, mc)})
+				start = None
 		return drawings
 
 	def _entry(self, events):
