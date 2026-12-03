@@ -6114,6 +6114,20 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     automatic mode a list synced inside the V blank completes at the VBLANK-OUT without the callback (19 for 20).
   - **Not measured:** the console, for all of it.
 
+- **The SCU's external interrupts are named by the manual's numbers, 00 to 15 (03-12-2026, #434).** IST's bits 16-31
+  are external interrupts 00 to 15, vectors 50H-5FH (SCU User's Manual Table 2.1, p.27; Table 3.8, p.59); libyaul's
+  names counted Figure 3.22's callouts, 1 to 16 from bit 31 down, so its `_01` was bit 31 and external 00's bit was
+  `_16`. `SCU_IC_IST_EXTERNAL_00` is bit 16 and `_15` bit 31; the old names are gone, with no alias, and nothing in
+  `sdk/` used them.
+  - **The check is scu_mac's external interrupt 00** (the CD block's Q subcode updates): its handler reads IST,
+    without writing it (the SCU bulletin's item 07 prohibits that; on the native an IST bit stays 1 until a 0 is
+    written, #284), and counts the entries with the named bit set and with another external bit set.
+  - **Measured, on the emulator of 8e1ebd45:** `scu_mac` passes, external 00's handler 120 entries, the named bit set
+    in 120, another in 0. The control, `scu_mac_ist_control`, names it as libyaul did (bit 31): the named bit set in
+    0, another in 120, and it fails; objdump shows the two handlers test 0x00010000 and the carry of `shll` (bit 31).
+    `scu_mac_control` (`--control`) and the refuse discs pass as before.
+  - **Not measured:** the console.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

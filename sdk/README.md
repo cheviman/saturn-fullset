@@ -190,12 +190,15 @@ come on top of this (the SDK milestone's issues).
    then external interrupt 0's (the CD block's Q subcode updates), and must have no wrong sum in either; the control
    sets the handlers with the BIOS's call alone and must have some in each. The refuse discs set 4EH, which is no
    interrupt, and get 60H, past the table, and must stop as a failed assert does, in a libjanus built with
-   `-DLIBJANUS_DEBUG_RELEASE=0` (NDEBUG) too. It reads the native's `--mednafen-debug` and, for the refusals,
-   `--sci-out`:
+   `-DLIBJANUS_DEBUG_RELEASE=0` (NDEBUG) too. External interrupt 00's handler also reads IST, without writing it
+   (the SCU bulletin's item 07 prohibits that), and its bit must be the one `SCU_IC_IST_EXTERNAL_00` names, bit 16
+   (SCU User's Manual Table 2.1, p.27), and no other external bit; the IST control names it as libyaul did, bit
+   31, and must fail (#434). It reads the native's `--mednafen-debug` and, for the refusals, `--sci-out`:
 
    ```
    py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac.cue
    py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac_control.cue --control
+   py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac_ist_control.cue
    py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac_refuse_set.cue --refused set
    py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac_refuse_get.cue --refused get
    ```

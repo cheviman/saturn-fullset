@@ -8,7 +8,10 @@
  *                  wrong; the control sets it with the BIOS's call alone, as Janus did before, and its MUL.L changes
  *                  MACL under the sums it interrupts. The results go to Mednafen's debug port, which scu_mac.py reads
  *                  with the native's --mednafen-debug.
- *    Version:      0.2.0
+ *                  External interrupt 00's handler also reads IST, which must have SCU_IC_IST_EXTERNAL_00, bit 16,
+ *                  and no other external bit (#434); scu_mac_ist_control takes the name back to libyaul's numbering
+ *                  and must find it clear.
+ *    Version:      0.3.0
  *    Created:      03-12-2026
  *    Modified:     03-12-2026
  *    Author:       Sebastian Toyos
@@ -35,6 +38,18 @@
 #define CD_HIRQ_MASK	0x000C
 #define CD_HIRQ_SCDQ	0x0400
 
+// IST's sixteen external bits, 16-31 (SCU User's Manual Table 2.1, p.27): the ones that aren't external 00's must stay
+// clear, since nothing raises them here.
+#define IST_EXTERNAL_ALL	0xFFFF0000UL
+
+// The bit the test takes for external interrupt 00. The control is libyaul's numbering, which named IST's external bits
+// from bit 31 down after Figure 3.22's callouts: its lowest-numbered name, SCU_IC_IST_EXTERNAL_01, was bit 31 (#434).
+#ifdef SCU_MAC_IST_CONTROL
+#define IST_EXTERNAL_00_NAMED	0x80000000UL
+#else
+#define IST_EXTERNAL_00_NAMED	SCU_IC_IST_EXTERNAL_00
+#endif
+
 // AIACK's bit 0: the A-Bus's interrupts take effect again (SCU User's Manual, 3.6 and Table 3.9, p.61).
 #define AIACK_VALID	0x00000001
 
@@ -50,6 +65,9 @@ static volatile uint32_t _interrupts;
 static volatile int32_t _x = TERM_SEED;
 static volatile int32_t _y = TERM_STEP;
 static volatile int32_t _product;
+// External 00's handler entries whose IST had the named bit, and those with another external bit.
+static volatile uint32_t _ist_named;
+static volatile uint32_t _ist_other;
 
 static void
 _timer_handler(void)
@@ -61,6 +79,14 @@ _timer_handler(void)
 static void
 _external_handler(void)
 {
+	// IST is read, never written: Sega's SCU bulletin, item 07, forbids writing it (htmlsaturn's docs/Sattechs.md).
+	//? IST's bit stays 1 after the SH-2 takes the interrupt on the native, until a write of 0 (#284): each entry
+	//? sees it, the first one because of this interrupt.
+	const uint32_t ist = MEMORY_READ(32, SCU(IST));
+
+	_ist_named += ((ist & IST_EXTERNAL_00_NAMED) != 0) ? 1 : 0;
+	_ist_other += ((ist & IST_EXTERNAL_ALL & ~IST_EXTERNAL_00_NAMED) != 0) ? 1 : 0;
+
 	// The cause first, then the A-Bus's acknowledge, so the next one comes only from the next update.
 	MEMORY_WRITE(16, CD_BLOCK(CD_HIRQ), (uint16_t)~CD_HIRQ_SCDQ);
 	MEMORY_WRITE(32, SCU(AIACK), AIACK_VALID);
@@ -196,6 +222,10 @@ main(void)
 
 	_phase_run("timer0", _timer_start, _timer_stop, expected);
 	_phase_run("external0", _external_start, _external_stop, expected);
+
+	dbgio_printf("scu_mac ist external00 named %lu other %lu\n", (unsigned long)_ist_named,
+	    (unsigned long)_ist_other);
+	dbgio_flush();
 
 	for (;;) {
 	}
