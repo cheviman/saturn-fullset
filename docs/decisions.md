@@ -5751,3 +5751,25 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   R0, the same calls print `FFFFFFFF`, and the probe, with its hex printer kept from assuming the range,
   prints the same. //? The console's text for those discs (#252 names them) says whether the console's R0
   is H'FFFFFFFF too; it does not change who dropped the characters.
+- **The native's timing as the cause of Ryu's missing tiles in X-Men vs. Street Fighter's attract** (03-12-2026,
+  #322). The tiles go missing through a race in the game that the console has too. Measured on the switchable
+  merge-8 build (`m8-275diag`, INTBACK status at 265 us broken, 225 us whole, the issue's sweep), with write and
+  read watchpoints and the master's MACL at the exceptions:
+  - The game builds frame N's sprite list by copying frame N-1's sorted list (WRAM-H 0603B000, 8 bytes an entry:
+    x, y, pattern, attributes) into 0603D000. The copy's first source entry is R7 = `MULS.W R14,R7` (at 06023210)
+    then `STS MACL,R7` (06023212); with R7 = 0 it starts at 0603B140.
+  - At frame 3517 the SCU Timer 0 interrupt (level 12, vector 43H) is accepted at 06023212 in the broken run and
+    at 06023210 in the whole one, one instruction apart. MACL is 0 when it enters and 8 when the main code gets
+    back to 06023212: the Timer 0 handler uses the multiplier and its path doesn't save MACL (#227, #424). So
+    R7 = 8 and the copy starts one entry late. Ryu's first entry (pattern 7EH at x 6, his left edge) is dropped,
+    and every frame after copies the shorter list, so the loss lasts the scene (frames 3517 to 3640). Up to frame
+    3516 the two runs' WRAM-H is the same but stack residue.
+  - The SH-2 accepts an interrupt after MULS.W: table 4.10 (SH7604 manual 4.6, p. 75) holds interrupts back only
+    after a delayed branch or an LDC, STC, LDS or STS. The console takes the same exception at that boundary.
+  - So the picture depends only on whether Timer 0 is accepted at that boundary, which the INTBACK sweep moved in
+    and out of. With the INTBACK fix above, which brings the game back to its attract on this base, frames 3560 to
+    3640 are whole. They are whole in all 19 runs of two sweeps made with the same rule as a diagnostic switch
+    (its frames 3540-3640 equal the fix's byte for byte): INTBACK status at 75 to 450 us (10) and the peripheral
+    batch's latency at 500 to 12,000 cycles (9). There the status time no longer moves the game at all (byte for
+    byte; 20,000 us does). //? Whether the console falls in the window in that scene is not measured: a console capture
+    of the attract would show it, and a missing left edge on the console would be this same race.
