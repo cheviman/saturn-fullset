@@ -4745,6 +4745,51 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   machine back as it was. The bytes are the host's (all three platforms are little-endian). The measure is
   `emu/tests/compare/save_state.py`: the run saved at frame N and the run loaded from that state give the same frame
   hashes past N and the same whole state at the end, with the uninterrupted run twice as the control.
+- **A save state is untrusted input** (#333): a file players pass around. Every walk checks what it reads that a chip
+  later uses as an index, a count, a position, a shift, a divisor or a length against what it indexes, with `StateIo`'s
+  `require`, `ioIndex`, `ioCount`, `ioFixed`, `ioSized`, `ioMax`, `ioEachFixed` and `ioEachMax`; a value outside it is
+  a `StateError`, and `loadState` puts the machine back. A length is checked before anything is resized. The format
+  doesn't change and neither does what a valid state loads to. Checked:
+  - Every `bool` is read as a byte of 0 or 1, and saved as one; every vector's length fits the bytes left.
+  - **SH-2** (both): the PC history's position; the fetch shortcut's offset in the cache's data, its entry and way;
+    the FRT's, WDT's and refresh timer's shift (under 32) and period (1 shifted by it).
+  - **SCU DSP**: PC, TOP, the jump address (-1 or a program address), the data RAM's page and read address, CT0-3.
+  - **68000**: the interrupt mask (0-7).
+  - **Scheduler**: the queue's length (one event a type) and each event's type; the line count (0, as before
+    the first frame, to 313) and the line.
+  - **Machine**: the field's lines (0 to 313) and cycles; the master's PC history (its length, its count). With
+    VRESO at 11B, the VDP1's height no taller than the VDP2's, whose buffers its composition reads.
+  - **Bus**: the VDP1's VRAM, frame buffer and registers, the VDP2's VRAM, registers and color RAM at their sizes;
+    the sprite window's length; the SCU's interrupt table (its length, each bit under 32) and each DMA transfer's
+    level; every controller's kind; INTBACK's position in its collection; the line's cycles and the field's lines
+    (`latchFieldTiming`'s values); the VDP2's timings a cycle (4 or 8) and write buffer (2 words); the MIDI-OUT count.
+  - **CD block**: the sector buffers', partitions', filters' and TOC's lengths (a block the load itself makes gets
+    them too); the free list's and each partition's length and buffers; the filters' and the drive's connections
+    (none or 0-23); the first and last track; the transfer's list (its length, each buffer, none virtual in a write),
+    position, filter, and the words left against the buffer they are in; the file system's partition and buffer
+    position; the file table's count (254).
+  - **Cartridge**: the memory's length, which its type fixes.
+  - **VDP1**: the output's size and buffer; both banks (256 KB); the bank geometry (TVMR's three); the interlace
+    step, color RAM mode, character size and command count.
+  - **VDP2**: the size and every buffer of the frame by it; each composed image's screen; the field, first line, line
+    step, band and forced field; the 32-bit view's and the rotation latches' lengths, each latch's table and line colour.
+  - **SCSP**: the ring's positions and count; each slot's number, attenuation, attack accumulator, MDL, ISEL, IMXL,
+    frequency shift, LFO position, waveforms and sensitivities; the DSP program's IWA, EWA, MASA and CRA; the CDDA
+    ring's write offset and pending bytes; RBL and RBP.
+  Not checked, because every use masks them or compares them only: addresses (VRAM, RAM, the DSPs' and the SH-2's),
+  the VDP1's drawing position and return, the SCSP's modulation sources and TEMP addresses, switch values with a
+  default. The SCSP's decoded program is zeroed when the engine is made: before the first decode a state carried the
+  host's memory in it. A field added to a walk gets its check with it.
+  Measured (02-12-2026, Windows, `emu/tests/machine/state_corrupt.cpp`, ctest `machine_state_corrupt`): 140
+  corrupted states are each refused with the machine's state byte for byte as before, one more on a CD the load makes
+  itself, and the machine's own states load (before the first frame too). Under AddressSanitizer the same, with no
+  report. The control, that build with `StateIo::require` checking nothing: 137 of the 140 are accepted, and the bad
+  CD the load makes; the other 3 are still refused by #264's length check. Running 3 frames on each of the 137
+  (`--use`): 12 write outside their buffers by AddressSanitizer's report (the VDP1's frame buffer, output and display
+  bank, 9 of the VDP2's buffers), a band step of 0 hangs the run, and 124 run with no report. Why each of those 124 is
+  silent wasn't looked at one by one //? (an array inside a larger object, which the sanitizer doesn't guard, or a
+  field 3 frames of an idle loop never use). `save_state.py` (saved at frame 1000, compared to 1400) is the same on
+  ten games, seven of them on the US BIOS 1.00a and three on the Japanese 1.01: frames and final state byte for byte.
 - **The save state keeps the SCU DMA's transfers in flight** (version 3; #264, #326): the merge of #264 with #329
   compiled and left them out, since nothing makes a new member part of the walk. A loaded run would then have lost
   the end interrupt of a transfer still running, and started the next one before the engine was free.
