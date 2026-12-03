@@ -5649,6 +5649,27 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     a moving scene is another moment of it (xvsf 2700 goes from a white screen to the fight). No sampled frame changes
     from SYSRES, CDON/CDOFF or the chips' reset.
 
+- **Every scheduler event is dispatched at its own cycle** (03-12-2026, #418). The frame loop runs the CPUs from
+  event to event, but after a segment `runFrame` added it to the clock without starting the segment's count again
+  (`markSegment`), so `cycleAlive()` counted the segment twice: a handler, and everything it started, saw its event
+  one segment late (on Street Fighter Alpha's H-Blank-IN about a line, 1709 cycles). #287 had worked around it for
+  timer 1 alone, with a `markSegment` in its handler; now `runFrame` starts the count again after every segment and
+  after the frame's last catch-up, and timer 1's own call is gone. The events themselves were already queued at their
+  cycles: what moved is what a handler reads as "now" (an event-factor SCU DMA's start, the write-time of what it
+  raises). The fix is the loop's, so it is the same for all six event types (H-Blank-IN, V-Blank-IN/OUT, CD sector,
+  SCU DMA end, timer 1); the test reaches three of them.
+  `//?` A segment that overshoots its event (`masterAhead`, an instruction longer than the cycles left) is still
+  dispatched at the overshoot's cycle, as before.
+  Measured on Windows (MSVC Release): `emu/tests/machine/event_cycle.cpp`, an SCU DMA level 0 started on V-Blank-IN,
+  V-Blank-OUT and timer 0 (SCU User's Manual p. 163), its first write read back from the run's progress: 0 cycles off
+  in all three; with the two `markSegment` calls taken out of `runFrame` (the control), all three fail, 1368 and 1369
+  cycles late. In the first field timer 0 counts from its power-on 0 (no V-Blank-OUT has cleared it yet, p. 55), so
+  its compare value N is met at line N - 1's H-Blank-IN. ctest 50 of 50. The ten games against 8e1ebd45 (four frames
+  each, `--jobs 1`): 40 of 40 the same picture (X-Men vs. Street Fighter's 1800 to 3600 are the BIOS CD player on
+  both sides, so only its 900 says anything). Speed: 89 fps before and after over the 80 runs (-0.2% of the time;
+  per game from -9.6% to +7.9%, the runs' own spread: before and after alternate but are not counterbalanced).
+  Not run: Linux, macOS, the console.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
