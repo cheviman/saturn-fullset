@@ -3650,8 +3650,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   already holds that cycle: with the cache on the native charges the write its figure less the cycle and readInstr
   the cycle when the fetch is there (with the cache off the figure is kept whole, not measured). Charging both, as
   the rule's first version did (ede8280), gave the stores 3.73, 3.16, 2.57, 3.07. Stores with 1 or 2 NOPs after each
-  keep the bus's pace on the console (a loop of 33 cycles, as with none), which the write model doesn't carry over the
-  loop's branch: kept as known, #325. Variants measured and left: the cycle absorbed by a bus wait of the two
+  keep the bus's pace on the console (a loop of 33 cycles, as with none), which the write model didn't carry over the
+  loop's branch: #325, the next decision. Variants measured and left: the cycle absorbed by a bus wait of the two
   instructions between (loads at 0 and 1 NOPs fell to 1.22 and 1.49), and by the access's own wait (back-to-back
   writes fell to 3.47 against bus_timing's 3.60 and the holds would have to be fitted again for no case gained).
   - bus_timing: `HWRAM_CACHED_RL` 1.48 and `HWRAM_SWEEP` 9.15, the console's, out of the known list; the line fill
@@ -3663,6 +3663,50 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     frame 3620, against 489 without it), with this version and every variant tried (loads only, master only, half a
     cycle). The console pays the same cycle and runs the game whole, so the rule exposes another gap of the native:
     #326. The ten games' other changed frames with the first version were timing.
+- **A write goes through the bus state controller's one-level buffer, and the master's refresh takes the external
+  bus** (02-12-2026, #325; it replaces #117's "a write holds the bus B cycles from its start" and its fitted B).
+  The SH7604 manual 7.11.2 (pp. 210-211): the BSC provides a single write buffer level, so a store completes for
+  the CPU without waiting on the external cycle, and for reads the CPU must always wait until the operation ends.
+  So a write waits only until the buffer is free, which is when the external bus starts the write in it,
+  and a read or a fetch until every write has ended. 7.2.4 (p. 144) and 7.5.7 (p. 174, figure 7.25): a refresh
+  requested during an access runs after it; with the BIOS's registers (MCR H'0078, RTCSR H'0088, RTCOR H'36) it takes
+  six cycles every 216. The native works both from the master's registers, for both CPUs' writes.
+  - **The holds are the console's figures, not fitted any more.** A hold is the area's 8-writes-in-a-row figure plus
+    the loop frame's 4 states over 8 (0.50), less the refresh's share (210 / 216), which the bus adds back. High work
+    RAM comes to 3.99 / 4.00 / 3.99: the SDRAM write's four cycles (figure 7.18, Tr Tc Trwl Tap).
+  - Cycles a cached store, from `cache_timing`'s ticks (console 29-11-2026), N = 256:
+    | NOPs after each | console | native | native before | native, N = 1024 |
+    | --- | --- | --- | --- | --- |
+    | 0 | 3.609 | 3.594 | 3.586 | 3.60-3.61 |
+    | 1 | 2.605 | 2.602 | 2.859 | 2.61-2.62 |
+    | 2 | 1.676 | 1.656 | 1.867 | 1.67 |
+    | 3 | 2.102 | 2.074 | 2.074 | 2.09 |
+    `CACHED_S1` and `CACHED_S2` pass and left the known list, which is empty; the build before fails the two
+    (9.75% and 11.42%), and `--control flat` fails all 12. `bus_timing` passes, old and new. Its spaced writes moved
+    a little (native before, after, console): high work RAM 2.00, 2.03, 2.00; low 1.94, 1.97, 1.93; VDP1 frame buffer
+    2.06, 2.09, 2.06; colour RAM 2.06, 2.00, 2.03; sound RAM 15.44, 15.31, 15.37.
+  - **#227 stays open:** its Done when asks for 1% of each figure, and at N = 256 two and three NOPs are 1.17% and
+    1.30% off (they pass the test, whose tolerance is 1% and two ticks). The N = 1024 column is within 1%, the
+    console's side of it not measured.
+  - **Tried and dropped** (a simulation of the two discs' kernels): the buffer alone leaves two NOPs at 1.61
+    (the console's 1.68); freeing the buffer later in the external cycle breaks one NOP; a start latency on an idle
+    bus breaks one NOP; a longer hold without a refresh breaks zero and one NOP before two reach the console's.
+  - `//?` Reads take no refresh of their own: their figures were measured with it running and keep it inside. The
+    requests' phase is the system clock's multiples, not RTCNT's. Self-refresh takes nothing.
+  - **The ten games** (frames 900, 1800, 2700 and 3600, 8e1ebd45's emulator against this one, 02/03-12-2026): 23
+    pictures are the same and 17 differ. Each was upscaled and looked at against the open emulator issues; they are
+    the same programs reached at other frames.
+    - Daytona USA (1800, 2700, 3600) and its C.C.E. (2700, 3600): the cars elsewhere, "PRESS START BUTTON" in another
+      phase of its blink. 3600's car textures are #365's matter on both builds.
+    - Sega Rally (1800, 2700, 3600): the car and its dust elsewhere.
+    - Virtua Fighter 2 (1800, 2700, 3600): the intro runs about four frames ahead at 2700. Its arm over the whole
+      screen at 2688 and 2700 is the build before's 2692 and 2703 to 2705, pixel for pixel.
+    - X-Men: Children of the Atom (900, 2700, 3600): the attract runs ahead, a few frames at 2640 and more by 3500.
+      The black blocks at its 2640 are the game's own wipe (the stage gone at 2641, black at 2644; the build before
+      is black at 2650).
+    - X-Men vs. Street Fighter (1800, 2700, 3600): the build before is back in the BIOS's CD player (it returns there
+      near frame 1340, from #279's and #281's SMPC rules); this one goes on into the game. Those rules weren't
+      changed: only the timing moved, so these frames compare nothing.
 - **The 68000's address error frame stacks the full 32-bit access address; the native core and the
   differential's oracle both do now** (28-11-2026, #222). M68000UM (Motorola 1993, as Freescale serves it): the
   bus error frame saves "the address being accessed by the aborted bus cycle" (6.3.9.1, p.6-16) as two words,

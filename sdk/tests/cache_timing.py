@@ -4,9 +4,9 @@ Name:         cache_timing.py
 Description:  Builds sdk/tests/cache_timing and runs its disc on the emulator (#227): loads and stores that hit the
               SH-2's cache at 0 to 3 NOPs apart, and loads from the data array, each case's cycles an access checked
               against the console's figure.
-Version:      0.2.0
+Version:      0.2.1
 Created:      29-11-2026
-Modified:     29-11-2026
+Modified:     02-12-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (#227): the reference is the console, as bus_timing's (#117). The SH7604 manual says an
@@ -68,10 +68,6 @@ CONSOLE = {
 # What the native doesn't model yet, each with why and where it is pending: printed as "known" with its error, not
 # failed, and left out of the flat control.
 KNOWN = {
-	"CACHED_S1": "stores with a NOP after each keep the bus's pace on the console (a loop of 33 cycles, as with none); "
-		"the native's write model doesn't carry it over the loop's branch (#325)",
-	"CACHED_S2": "stores with two NOPs after each keep the bus's pace on the console (33.4 cycles a loop); the native's "
-		"write model doesn't carry it over the loop's branch (#325)",
 }
 
 
@@ -234,14 +230,14 @@ def main():
 				continue
 			e = per_access(h, h[kernel], *ticks)
 			if name in KNOWN:
-				print(f"known: {name}: measured {float(v):.2f} console {float(e):.2f}: {KNOWN[name]}")
+				print(f"known: {name}: measured {float(v):.2f} (ticks {n} {n2}) console {float(e):.2f}: {KNOWN[name]}")
 				continue
 			if args.control == "flat" and e == 1:
 				continue
 			judged.append(name)
 			ok = within(h, v, e)
-			print(f"{'ok' if ok else 'FAIL'}: {name}: measured {float(v):.2f} console {float(e):.2f} "
-				f"error {float(abs(v - e) / abs(e)) * 100:.2f}%")
+			print(f"{'ok' if ok else 'FAIL'}: {name}: measured {float(v):.3f} (ticks {n} {n2}) console {float(e):.3f} "
+				f"(ticks {ticks[0]} {ticks[1]}) error {float(abs(v - e) / abs(e)) * 100:.2f}%")
 			if not ok:
 				failed.append(name)
 		print(f"info: CCR {record[h['CT_W_CCR']]:02x}")
