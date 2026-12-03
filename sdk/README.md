@@ -147,9 +147,14 @@ come on top of this (the SDK milestone's issues).
    blend their boxes half and half with what `hires_bare` and `hires_low_bare` draw there, and that
    `hires_opaque` draws them opaque and fails the blend. At 352 the VDP1 replaces where no polygon is behind
    a box (the back screen shows there, p. 94), and the check expects that there. On the native the 704 blend
-   check fails until #294: the native blends a screen over the sprite with the image under the sprite. It also prints the load: the polygons in the
-   VDP1's list and the frames a second the program holds on the emulator, counted over 1200 fields. Each
-   `--control` must fail:
+   check fails until #294: the native blends a screen over the sprite with the image under the sprite. It also
+   prints the load: the polygons in the VDP1's list and the frames a second the program holds on the
+   emulator, counted over 1200 fields. For the console, where no dump is read, every disc shows its load on
+   its top line, about once a second: the commands libmic3d gave the VDP1 in the last frame
+   (`render_cmdt_count_get`) and the frames drawn in the fields since the last time. `hires.py` leaves that
+   line out of the comparison and checks the two numbers against its own: the list has at most libmic3d's
+   clear polygon more, and the rate is within a frame a second; each disc's number against the other's list
+   is their control. Each `--control` must fail:
 
    ```
    py sdk/samples/hires/hires.py build/sdk/samples/hires

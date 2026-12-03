@@ -7,9 +7,10 @@
  *                  calculation blends each box half and half with the scene under it. HIRES_CASE (hires.h) picks
  *                  the disc: translucent, the control with the plane's colour calculation off (opaque boxes), the
  *                  scene without boxes, and at 352 x 224 the same scene with the boxes as VDP1 polygons drawn with
- *                  half-transparency, and without them. The program counts the frames it draws in a record in
- *                  VDP2 VRAM, which hires.py reads for the load.
- *    Version:      0.1.0
+ *                  half-transparency, and without them. The program counts the frames it draws and the polygons
+ *                  of each in a record in VDP2 VRAM, which hires.py reads for the load, and shows them on the
+ *                  screen with dbgio for the console, where no dump is read.
+ *    Version:      0.1.1
  *    Created:      03-12-2026
  *    Modified:     03-12-2026
  *    Author:       Sebastian Toyos
@@ -109,8 +110,16 @@ static_assert(HIRES_STRIPE == PLANE_CELL_DOTS, "a stripe is one cell of the plan
 // A half turn of angle_t (65536 a turn, gamemath/angle.h).
 #define HALF_TURN 32768
 
+// The console's cursor escape, ESC [ row ; col H, counting from 1, as in the hello sample.
+#define STRINGIFY_(x) #x
+#define STRINGIFY(x) STRINGIFY_(x)
+#define AT(row, col) "\x1b[" STRINGIFY(row) ";" STRINGIFY(col) "H"
+
 // The world matrix every mesh is drawn with: the identity, as the meshes are built in place.
 static fix16_mat43_t _world;
+
+// The fields since the start, a V-blank-in each (_field_count), for the frame rate the screen shows.
+static volatile uint32_t _fields;
 
 // The work area: one pool per field of workarea_mic3d_t, as the viewer sample has it.
 static workarea_mic3d_depth_values_t _depth_values;
@@ -182,6 +191,7 @@ static uint16_t _box_palette[PALETTE_WORDS];
 static vdp1_cmdt_t _box_cmdts[BOX_POLYGONS];
 #endif
 
+static void _field_count(void *work);
 static void _textures_put(uint16_t bank);
 static uint8_t _texel(uint32_t texture, uint32_t x, uint32_t y);
 static void _floor_build(uint32_t half, uint16_t bank);
@@ -249,12 +259,23 @@ main(void)
 	vdp2_sprite_priority_set(0, HIRES_SPRITE_PRIORITY);
 #endif
 
+	// dbgio before the plane: once it is started, liblayer2d plans its planes around NBG3's reads and dbgio's bytes
+	// (dbgio_vdp2_default_started, #345).
+	//? At 704 dbgio's page, 64 cells of 8 dots, ends at dot 512 and its 1 x 1 plane starts again there, so the text
+	//? shows twice on the line (measured on the native, 03-12-2026); and its default font has no opaque background,
+	//? so the yellow text is weak over the arches' light stripes. Both are dbgio's, proposed as issues with #417.
+	dbgio_init();
+	dbgio_dev_default_init(DBGIO_DEV_VDP2_ASYNC);
+	dbgio_dev_font_load();
+
 #if PLANE_BOXES
 	_boxes_plane_set();
 #endif
 
 	vdp2_sync();
 	vdp2_sync_wait();
+
+	vdp_sync_vblank_in_set(_field_count, NULL);
 
 	mic3d_init(&_workarea);
 
@@ -313,8 +334,13 @@ main(void)
 
 	volatile uint32_t * const record = (volatile uint32_t *)VDP2_VRAM_ADDR(0, HIRES_RECORD_OFFSET);
 	uint32_t frames = 0;
+	// The window the screen's frame rate is counted over: its first frame and its first field.
+	uint32_t window_frames = 0;
+	uint32_t window_fields = _fields;
 
-	record[HIRES_W_FRAMES] = 0;
+	for (uint32_t i = 0; i < HIRES_RECORD_WORDS; i++) {
+		record[i] = 0;
+	}
 	record[HIRES_W_DONE] = HIRES_RECORD_DONE;
 
 	while (true) {
@@ -337,7 +363,33 @@ main(void)
 
 		frames++;
 		record[HIRES_W_FRAMES] = frames;
+
+		const uint32_t polygons = render_cmdt_count_get();
+		const uint32_t fields = _fields - window_fields;
+
+		record[HIRES_W_POLYGONS] = polygons;
+
+		if (fields >= HIRES_TEXT_FIELDS) {
+			const uint32_t drawn = frames - window_frames;
+
+			record[HIRES_W_WINDOW_FRAMES] = drawn;
+			record[HIRES_W_WINDOW_FIELDS] = fields;
+			window_frames = frames;
+			window_fields += fields;
+
+			dbgio_printf(AT(HIRES_TEXT_ROW, HIRES_TEXT_COL) "POLYGONS %4lu  FRAMES %3lu IN %3lu FIELDS",
+			    (unsigned long)polygons, (unsigned long)drawn, (unsigned long)fields);
+			dbgio_flush();
+			// The text's DMA goes at the next V-blank-in, with the VDP2's registers as they are.
+			vdp2_sync();
+		}
 	}
+}
+
+static void
+_field_count(void *work __unused)
+{
+	_fields++;
 }
 
 static rgb1555_t
@@ -658,7 +710,10 @@ _boxes_plane_set(void)
 	plane_layer_config_t config = PLANE_LAYER_CONFIG_DEFAULT;
 
 	config.cram_first = PLANE_CRAM;
-	config.cram_count = (uint16_t)(PLANE_LAYER_CONFIG_DEFAULT.cram_count - PLANE_CRAM);
+	// One block: dbgio's colours are the last of the colour RAM (dbgio.h), which a claim to its end would take.
+	config.cram_count = PLANE_CRAM_BLOCK;
+	// The record's bytes at the end of VRAM-B0 (hires.h).
+	config.reserved[HIRES_RECORD_BANK] = HIRES_RECORD_RESERVE;
 
 	static plane_layer_t layer;
 
