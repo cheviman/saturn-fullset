@@ -6128,6 +6128,26 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     no stack symbols): ld names all four. The previous `program_specs.py` (constants) fails the run at
     `gdbstub.elf` (exit 1) on the same link.
   - **Not measured:** Linux and macOS; the stub on the console (#91, the link).
+- **#433, the SDK builds under a generator with several configurations (Ninja Multi-Config, 03-12-2026).** libjanus
+  and the libraries of its tree are compiled with each configuration's flags (Debug's, or Release's with `-DDEBUG`),
+  so a Debug program must link a Debug libjanus. CMake put each configuration's archive in `janus/lib/<config>/`
+  and the link asked for `janus/lib/libjanus.a`.
+  - **Decided:** under such a generator each configuration's archives and start objects go to
+    `janus/lib/<config>/` (`SATURN_JANUS_STAGE_BUILT`), which a program's `-B` and `-L` put ahead of `janus/lib/`;
+    the specs, scripts and headers stay where they were. A program's `.bin`, `.map`, CD files, image, cue and audio
+    tracks go to `<config>/` beside the `.elf` CMake puts there, so Debug and Release don't write over each other;
+    the IP.BIN and the packed files are shared. `cmake --install --config <c>` puts that configuration's archives in
+    `sh2eb-elf/lib/`. With one configuration every path is the one it was.
+  - **Measured, Windows:** `crash_symbols_default.py` builds `plain` (libjanus) and `sgl_plain` (libsgl) in Debug
+    and Release under Ninja Multi-Config: each map takes `libjanus.a`, `libsgl.a` and the start file from its
+    `lib/<config>/`, whose Debug and Release archives differ; Debug's `.bin`s carry a table (36512 and 38288 bytes)
+    after the program and its anchor written, Release's are objcopy's byte for byte with the anchor's size 0; the
+    install puts Release's `libjanus.a` in `lib/`. Control (the tree before #433): neither configuration builds
+    (`janus/lib/libjanus.a ... missing and no known rule`). `-G Ninja`, the sdk tree with samples and tests and
+    `sgl_math`, Release and Debug, before and after: the same 631 `.bin` and 631 `.elf` in each. The archives and
+    `init.o` differ between any two builds of the same tree, not by this change: GCC names an object's LTO sections
+    with a random suffix (`init.c` compiled twice with one command: `.gnu.lto_.decls.3d41cef2` and `.3d4187ff`).
+  - **Not measured:** Linux and macOS (#19), Visual Studio and Xcode, which have several configurations too.
 
 ## Hardware on the bench
 

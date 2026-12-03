@@ -7,8 +7,14 @@ Description:  CRASH_SYMBOLS' default in sdk/cmake/saturn.cmake (#25): configures
               follows each configuration, with CMAKE_BUILD_TYPE given or not. Then (unless --no-build) it builds the
               Debug program without satsym, which fails and leaves no .bin, and again with the host tools, whose
               .bin is longer than objcopy's: the symbols are after the program.
+              Under Ninja Multi-Config (#433) it builds plain, on libjanus, and sgl_plain, on libsgl, in Debug and
+              in Release: each links its configuration's libjanus.a, libsgl.a and start file (the maps say which),
+              each Debug .bin is objcopy's with its anchor (__crash_symbols) written and the table after it, each
+              Release .bin is objcopy's with the anchor's size 0, both kept side by side;
+              and the install of Release puts that configuration's libjanus.a in lib/.
               Control: --sdk a tree whose saturn.cmake asks CMAKE_BUILD_TYPE (before 03-12-2026); it must fail.
-Version:      0.1.0
+              Control for #433: --sdk a tree before it (sdk-r5-join), whose Multi-Config link finds no libjanus.a.
+Version:      0.2.0
 Created:      03-12-2026
 Modified:     03-12-2026
 Author:       Sebastian Toyos
@@ -67,12 +73,103 @@ def bin_command(ninja, build, program, config, env):
 	return lines[-1]
 
 
+def objcopy_binary(objcopy, elf, out, env):
+	"""objcopy's own binary of an .elf, the program with nothing after it: None when objcopy fails."""
+	r = run([objcopy, "-O", "binary", elf, out], env)
+	return None if r.returncode else out.read_bytes()
+
+
+def loaded_from(map_text, name):
+	"""The folders the link took <name> from, as the map names them (LOAD lines and archive members)."""
+	folders = set()
+	for line in map_text.replace("\\", "/").splitlines():
+		for word in line.replace("(", " ").split():
+			if word.endswith("/" + name):
+				folders.add(word[:-len(name) - 1].rstrip("/"))
+	return folders
+
+
 def embeds(line):
 	return "satsym" in line and " embed " in line
 
 
 def stops(line):
 	return NOT_FOUND in line and DEFAULTED in line
+
+
+# The programs built in each configuration under Ninja Multi-Config (#433), and what each one's link must take from its
+# configuration's folder of the stage (libjanus.cmake: lib/<config>): the archives and the start file.
+MULTI_PROGRAMS = {
+	"plain": ("libjanus.a", "janus-crt0.o"),
+	"sgl_plain": ("libjanus.a", "libsgl.a", "sgl-crt0.o"),
+}
+MULTI_CONFIGS = ("Debug", "Release")
+# jsym.h's JSYM_EMBED_MARK, and the anchor as objcopy leaves it: the mark, a u32 size and a u32 sum, both 0.
+EMBED_MARK = b"JSEM"
+EMBED_ANCHOR = EMBED_MARK + bytes(8)
+
+
+def multi_build(check, cmake, multi, base, env):
+	"""#433: each program in each configuration, its link against its configuration, and Debug's symbols alone."""
+	# libjanus.cmake's stage: the top build folder's janus/, the project having added the sdk as a subdirectory.
+	stage = (multi / "janus" / "lib").resolve()
+	built = []
+	for config in MULTI_CONFIGS:
+		cmd = [cmake, "--build", multi, "--config", config, "--target"] + [f"{p}_bin" for p in MULTI_PROGRAMS]
+		r = run(cmd, env)
+		if check(r.returncode == 0, f"Multi-Config, {config}: plain.bin and sgl_plain.bin build",
+				buildlog.command_failure(cmd, r)):
+			built.append(config)
+	objcopy = read_cache(multi / "CMakeCache.txt")["CMAKE_OBJCOPY"]
+	# Read after both builds: a configuration that wrote over the other's .bin fails here.
+	for config in built:
+		folder = multi / config
+		for program, files in MULTI_PROGRAMS.items():
+			elf, binary, map_file = (folder / f"{program}.{s}" for s in ("elf", "bin", "map"))
+			if not check(elf.is_file() and binary.is_file() and map_file.is_file(),
+					f"  {config}: {program}.elf, .bin and .map in {config}/"):
+				continue
+			text = map_file.read_text(encoding="utf-8", errors="replace")
+			for name in files:
+				folders = {Path(f).resolve() for f in loaded_from(text, name)}
+				check(folders == {stage / config}, f"  {config}: {program} links {name} from lib/{config}",
+					f"  the map names {sorted(str(f) for f in folders) or 'none'}")
+			bare = objcopy_binary(objcopy, elf, folder / f"{program}.objcopy", env)
+			if not check(bare is not None, f"  {config}: objcopy's binary of {program}.elf"):
+				continue
+			data = binary.read_bytes()
+			# libjanus's anchor (kernel/crash/crash.c, __crash_symbols): the mark, then the table's size and sum,
+			# 0 in objcopy's binary, which satsym embed writes.
+			anchor = bare.find(EMBED_ANCHOR)
+			if not check(anchor >= 0 and bare.find(EMBED_ANCHOR, anchor + 1) < 0,
+					f"  {config}: one embed anchor (JSEM, size 0, sum 0) in objcopy's {program}"):
+				continue
+			fields = slice(anchor + len(EMBED_MARK), anchor + len(EMBED_ANCHOR))
+			size = int.from_bytes(data[fields][:4], "big")
+			if config == "Debug":
+				unwritten = data[:fields.start] + bytes(len(EMBED_ANCHOR) - len(EMBED_MARK)) + data[fields.stop:len(bare)]
+				check(len(data) > len(bare) and unwritten == bare and size > 0,
+					f"  Debug: {program}.bin is objcopy's, its anchor written (a table of {size} bytes) and the table "
+					f"after it: {len(data)} bytes, objcopy's {len(bare)}")
+			else:
+				check(data == bare and size == 0,
+					f"  {config}: {program}.bin is objcopy's, no symbols (anchor size 0): {len(data)} bytes, "
+					f"objcopy's {len(bare)}")
+	if "Release" not in built:
+		return
+	# The install of one configuration puts its archives where an installed Janus has them, in lib/ (sdk/CMakeLists.txt).
+	prefix = base / "multi-install"
+	shutil.rmtree(prefix, ignore_errors=True)
+	cmd = [cmake, "--install", multi, "--config", "Release", "--prefix", prefix]
+	r = run(cmd, env)
+	if check(r.returncode == 0, "Multi-Config: cmake --install --config Release", buildlog.command_failure(cmd, r)):
+		lib = prefix / "sh2eb-elf" / "lib"
+		installed = lib / "libjanus.a"
+		built_lib = stage / "Release" / "libjanus.a"
+		check(installed.is_file() and built_lib.is_file() and installed.read_bytes() == built_lib.read_bytes(),
+			"  sh2eb-elf/lib/libjanus.a is Release's")
+		# lib/ itself must be there, or the line below would hold for nothing.
+		check(lib.is_dir() and not any((lib / c).exists() for c in MULTI_CONFIGS), "  and no lib/Debug or lib/Release")
 
 
 def main():
@@ -160,7 +257,8 @@ def main():
 
 		# Several configurations, with CMAKE_BUILD_TYPE not given, and given as the one they must not all follow.
 		multi, cmd, r = configure("multi", project, "Ninja Multi-Config", tools)
-		if check(r.returncode == 0, "Multi-Config: configures", buildlog.command_failure(cmd, r)):
+		multi_ready = check(r.returncode == 0, "Multi-Config: configures", buildlog.command_failure(cmd, r))
+		if multi_ready:
 			line = bin_command(ninja, multi, "plain", "Debug", env)
 			check(embeds(line), "Multi-Config, Debug: plain.bin gets its symbols", line)
 			line = bin_command(ninja, multi, "plain", "Release", env)
@@ -203,6 +301,8 @@ def main():
 						with_symbols = (debug / "plain.bin").stat().st_size
 						check(with_symbols > bare.stat().st_size,
 							f"  plain.bin holds its symbols: {with_symbols} bytes, objcopy's {bare.stat().st_size}")
+		if not args.no_build and multi_ready:
+			multi_build(check, cmake, multi, base, env)
 	except RuntimeError as e:
 		check(False, "reading a .bin's commands", str(e))
 	finally:

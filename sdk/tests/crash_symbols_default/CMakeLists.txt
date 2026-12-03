@@ -2,8 +2,9 @@
 # Description:  CRASH_SYMBOLS' default (#25): programs saturn_add_program makes, which crash_symbols_default.py
 #               configures with and without satsym, in single and several configurations, and reads each .bin's
 #               commands. `plain` takes the default; `own_specs` has SPECS, so its default is OFF in Debug too;
-#               `asked`, with CRASH_ASKED ON, asks for the symbols.
-# Version:      0.1.0
+#               `asked`, with CRASH_ASKED ON, asks for the symbols. `sgl_plain`, on libsgl, takes the default
+#               too: under Ninja Multi-Config it and `plain` are built in Debug and in Release (#433).
+# Version:      0.1.1
 # Created:      03-12-2026
 # Modified:     03-12-2026
 # Author:       Sebastian Toyos
@@ -29,6 +30,10 @@ target_link_options(plain PRIVATE ${_stacks})
 
 saturn_add_program(own_specs SOURCES main.c SPECS janus.specs janus-main.specs)
 target_link_options(own_specs PRIVATE ${_stacks})
+
+# A program on the SGL face (#433): libsgl's archive and start file are built in each configuration too.
+saturn_add_program(sgl_plain SOURCES sgl_main.c LIBRARIES sgl)
+target_link_options(sgl_plain PRIVATE ${_stacks})
 
 option(CRASH_ASKED "A program that asks for CRASH_SYMBOLS" OFF)
 if(CRASH_ASKED)

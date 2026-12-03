@@ -2295,7 +2295,13 @@ python3 tools/tests/satsym_test.py build/tools/satsym ~/.local/x-tools/sh2eb-elf
 [`tests/crash_symbols_default.py`](tests/crash_symbols_default.py) checks the default's rule (#25): it configures
 Debug without `satsym`, Release, and Ninja Multi-Config, reads what ninja would run for each `.bin`, and builds the
 Debug program without `satsym` and then with it. It needs no emulator, and a Ninja reference build. Its control is
-`--sdk` on a tree from before 03-12-2026, which asked `CMAKE_BUILD_TYPE`:
+`--sdk` on a tree from before 03-12-2026, which asked `CMAKE_BUILD_TYPE`. Under Ninja Multi-Config it also builds
+`plain`, on libjanus, and `sgl_plain`, on libsgl, in Debug and in Release (#433): each links its configuration's
+`libjanus.a`, `libsgl.a` and start file, which the stage keeps in `janus/lib/<config>/` (the maps say which),
+each Debug `.bin` carries its symbols (the anchor `satsym embed` writes, and the table after the program) and
+each Release `.bin` is objcopy's, both kept in `<config>/` beside their `.elf`, and `cmake --install --config Release` puts Release's `libjanus.a` in `sh2eb-elf/lib`. With `-G Ninja`
+every file stays where it was. The control for #433 is `--sdk` on a tree from before it, whose link finds no
+`janus/lib/libjanus.a`:
 
 ```
 python3 sdk/tests/crash_symbols_default.py build/sdk
