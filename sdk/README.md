@@ -1910,6 +1910,13 @@ the full names one), and that folder without `--full-names` must be refused, as 
 python3 sdk/tests/long_names.py build/sdk
 ```
 
+The check of the file listing sample, [`tests/files_sample`](tests/files_sample): a port of libyaul-examples' cd-block, which lists the disc's root and scrolls it (#80). The program runs on discs of 8 and 154 entries, checking the initial listing and the scroll; the control is the SDK before the fix, where the 154-entry listing scrolls wrong.
+
+```
+python3 sdk/tests/files_sample.py build/sdk --emulator <saturn_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/files_sample.py <build of the SDK before #80> --control --emulator <saturn_headless> --bios us --bios-dir <folder>
+```
+
 A file can go on the disc compressed (#34): `saturn_add_disc(... COMPRESSED <file>...)` packs each with
 `satpack file` (`tools/pack`) and puts it in the disc's root under its own name, as `FILES` does, and the program
 loads it with one call, `fs_load(path, destination, destination_size, &size)` (libbcl's `fs_load.h`; a disc with

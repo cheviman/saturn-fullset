@@ -5506,6 +5506,22 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     #423 waits for it.
   - **Not measured:** macOS; the console, which #281's collection from V-BLANK-OUT, #282, #283 and #285's VDP1 dots,
     #289's timers and #295's zeroed RAMs wait for; the make build.
+- **#80, libyaul-examples' cd-block listing: the corrupted rows were the example's, and libmenu broke lists of more
+  than 128 entries (03-12-2026).** The example printed entries past `entries_count`, uninitialized `malloc` memory;
+  upstream had fixed that (libyaul-examples 5b430f1), and with today's example the listing is the disc's, name by
+  name. With the bounds check removed and the pool filled with `#`, rows 8 to 23 of an 8-entry disc fill with `#`.
+  - **Decided:** `menu_cursor_t`, and `scroll_menu`'s `view_height`, `top_index` and `bottom_index`, are `int16_t`.
+    With `int8_t` and 154 entries `bottom_index` went to -103: after 1, 2, 3 and 4 taps of Down the screen held 16,
+    0, 16 and 0 names. By reading the code, not run, it also lets `menu_update()`'s loop end past 127 entries. The
+    example is ported to `sdk/samples/files`.
+  - **Upstream's cdfs, compiled into the program (libyaul 06cd7d07), has three faults Janus doesn't:** the packed
+    `_sector` can land at an odd address and be written 16 bits at a time (CPU address error on every test disc;
+    #195); 11-character names cut a 30-character one at 24 and overwrite the entry (`ISO9660_FULL_NAMES`); and
+    `_dirent_walk` skips a record that ends at offset 2048 (51 of 52 entries). The patch and PR text for them and for
+    libmenu are written, not sent.
+  - **Measured, on the emulator of 8e1ebd45:** `sdk/tests/files_sample.py`, discs of 8 and 154 entries, passes; its
+    control (the SDK of 65586d8e) passes the first listings and shows the scrolled 154-entry listing wrong.
+  - **Not measured:** the console.
 
 ## Hardware on the bench
 
