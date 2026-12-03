@@ -5648,6 +5648,36 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     are this version's, pixel for pixel. The game starts at least 100 ms (6 NTSC fields) later, so a sampled frame of
     a moving scene is another moment of it (xvsf 2700 goes from a white screen to the fight). No sampled frame changes
     from SYSRES, CDON/CDOFF or the chips' reset.
+- **An INTBACK for the peripherals alone issued with the display active collects at once** (03-12-2026, #281,
+  #279; found under #322). A regression of the round 5 join (8e1ebd45): X-Men vs. Street Fighter went back to the
+  BIOS CD player at frame ~1340, so its 1800/2700/3600 frames in every A/B were the BIOS menu.
+  - Bisected by building each merge of the join: 24864852, 41bfd27b, 970bcef3 and e4c18169 reach the game, and so
+    does the smpc branch alone (18899322, without round 4). It is #281 and #279 together.
+  - The cause, from `--events`: after its CKCHG352 (NMI at frame 1328) the game's V-BLANK-OUT handler issues an
+    INTBACK for the peripherals alone (IREG1 08H). #281 answered it at the next V-BLANK-OUT, 478,700 cycles later
+    at 28.6 MHz. #279's NMI at the command's end moves the game's phase, so its main loop's wait on SF (about
+    18 x 14,560 cycles) starts in the middle of the field. It gives up at 602,646,268, ~6,000 cycles before the
+    answer, sends SSHOFF and calls the BIOS.
+  - ST-169-R1 gives the INTBACK a window, V-BLANK from 300 us after V-BLANK-IN to V-BLANK-OUT. That is p.17,
+    figure 2.5 and p.56's paragraph on the optimized collection; p.56's paragraph on the collection not optimized
+    says "after 300 us prior to V-BLANK-IN", the one place that reaches into the display, so three against one.
+    Collection begins at V-BLANK-OUT for an INTBACK issued in the window (#281, kept). One issued outside it is
+    not described.
+  - The game is the evidence for that case: it runs on the console, so the console answers well within its wait,
+    well before the next V-BLANK-OUT. So an INTBACK for the peripherals alone issued with TVSTAT's VBLANK at 0
+    (ST-058-R2 p.22, `BUS_TVSTAT_VBLANK`) collects at once, its batch at `SMPC_LATENCY_CMD` as every batch.
+    `//?`: the exact time; the game's wait is its upper bound. The continue of an INTBACK with the status still
+    waits for the next V-BLANK-OUT (no program seen that needs otherwise).
+  - Measured on Windows: `smpc_commands` 108 checks, 0 failed, 0 open; round 4's case (issued in V-BLANK, waits
+    for V-BLANK-OUT) now issues its INTBACK after `vblankIn()`, the window it names, and passes. The control, the
+    old rule put back alone (always wait for V-BLANK-OUT), fails the new case ("no interrupt without a
+    V-BLANK-OUT") and passes the rest. emu ctest 49 of 49 (the six tests with generated case files not
+    registered; none is the SMPC's).
+  - The ten games against control-8e1ebd45: (`build/i117_games_ab.py`, `--jobs 1`): 37 frames the same, 3 differ, all X-Men vs. Street Fighter (1800, 2700, 3600): the BIOS CD player before, the game after (loading, the fight, the attract); the rule is the change's only one. xvsf 3560-3640 on this build are byte for byte the frames of the diagnostic switch #322 used..
+  - A console probe would settle the time (to file): a disc that issues an INTBACK for the peripherals alone at a
+    known line after V-BLANK-OUT and records, on the FRT, when SF falls and the SMPC interrupt comes, with the
+    same INTBACK issued in V-BLANK as the control. Done when the console's figure is in this entry and the
+    native's latency matches it or carries the measured value.
 
 ## Hardware on the bench
 
