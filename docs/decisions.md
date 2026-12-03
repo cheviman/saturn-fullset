@@ -193,6 +193,15 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   must). On Linux the same six discs, 12 of 12 the same; hello's A.BIN is the same on both. `libnosys-saturn.a`
   came out the same bytes from the Windows and the Linux toolchain. macOS was not built (no toolchain for it yet,
   #19).
+  - **Run on the native** (03-12-2026, #247): `sdk/tests/nosys.py` builds `sdk/tests/nosys` with the toolchain alone,
+    linked as SaturnRingLib links (`-m2 -nostartfiles`, entry `___Start`, `-specs=nosys.specs`), as a disc folder with
+    the IP.BIN of the SDK's hello. The program writes `before abort` to the Mednafen debug port and calls `abort()`:
+    on Windows (round 4's emulator) the port holds that line alone and the run ends with the master's PC in `__exit`
+    and the interrupt mask at 15. Control: the same link without the specs fails on `__exit`. The default linker script
+    needs two things of a program run this way: its entry in `.text.unlikely` of the first object (in `.text` the
+    IP.BIN's loader jumped into `abort`; `-Ttext` doesn't move `.init`), and `objcopy -R .stack` (kept, the binary was
+    973 MB, up to 0x3FFFFF00). The shared Windows toolchain's installed `nosys.specs` and `libnosys-saturn.a` are the
+    repository's, byte for byte, so no toolchain was rebuilt.
 - **A program on the SGL face starts as SGL's does, not through Janus's start** (29-11-2026, #269). Janus's
   `__sys_init` starts every chip before `main` and clears VDP1 VRAM, both frame buffers, color RAM and VDP2 VRAM;
   SGL's start clears nothing and touches no chip before `main` (spec/sgl/system.md, "What SGL's start does before

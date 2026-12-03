@@ -1,0 +1,40 @@
+!    Name:         start.sx
+!    Description:  The entry of sdk/tests/nosys's program (#247), outside Janus: first in the binary, it zeroes the
+!                  BSS and calls main. The stack is the one the IP.BIN's loader leaves, below the program.
+!    Version:      0.1.0
+!    Created:      03-12-2026
+!    Modified:     03-12-2026
+!    Author:       Sebastian Toyos
+!
+! The symbol is SaturnRingLib's entry, ___Start (its link line, -Xlinker -e -Xlinker ___Start). __bss_start and
+! _end are the toolchain's default linker script's. It is in .text.unlikely, the first input sections that
+! script puts in .text, and start.o is first on the link line: in plain .text it came after abort (.text.unlikely) and
+! main (.text.startup), and the IP.BIN's loader jumped into abort.
+
+	.section .text.unlikely, "ax"
+	.align 1
+	.global	___Start
+	.type	___Start, @function
+___Start:
+	mov.l	.Lbss_start, r1
+	mov.l	.Lend, r2
+	mov	#0, r0
+.Lzero:
+	cmp/hs	r2, r1
+	bt	.Lcall
+	mov.b	r0, @r1
+	bra	.Lzero
+	add	#1, r1
+.Lcall:
+	mov.l	.Lmain, r1
+	jmp	@r1
+	nop
+
+	.align 2
+.Lbss_start:
+	.long	__bss_start
+.Lend:
+	.long	_end
+.Lmain:
+	.long	_main
+	.size	___Start, . - ___Start
