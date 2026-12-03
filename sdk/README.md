@@ -134,6 +134,29 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/framecheck.py build/sdk/samples/fade/fade_control.cue sdk/samples/fade/expected.json
    ```
 
+   The high-resolution sample (#417) draws a scene of textured polygons in depth with libmic3d at 704 x 224
+   (a floor of tiled quads to the horizon, two walls, arches overhead, small pyramids), with translucent
+   boxes over it. At 704 dots the VDP1 draws into its 8-bit frame buffer, where it can only replace
+   (ST-013-R3 p. 93), and the VDP2 blends a sprite dot only with the screen under the sprite, never with
+   another VDP1 dot (ST-058-R2 p. 234), so the boxes are a cell plane, NBG0, over the sprite, blended half
+   and half with the scene by its colour calculation (ratio 15, 16 : 16, p. 384). `hires.h` holds every
+   number. `hires.py` runs five discs: `hires`; `hires_opaque`, the control, the plane's colour calculation
+   off; `hires_bare`, the scene alone; and at 352 x 224 `hires_low`, the same boxes as VDP1 polygons with
+   half-transparency (p. 94), and `hires_low_bare`. It checks, pixel by pixel, that nothing outside the
+   boxes changes, that each box has the scene's edges and colours behind it, that `hires` and `hires_low`
+   blend their boxes half and half with what `hires_bare` and `hires_low_bare` draw there, and that
+   `hires_opaque` draws them opaque and fails the blend. At 352 the VDP1 replaces where no polygon is behind
+   a box (the back screen shows there, p. 94), and the check expects that there. On the native the 704 blend
+   check fails until #294: the native blends a screen over the sprite with the image under the sprite. It also prints the load: the polygons in the
+   VDP1's list and the frames a second the program holds on the emulator, counted over 1200 fields. Each
+   `--control` must fail:
+
+   ```
+   py sdk/samples/hires/hires.py build/sdk/samples/hires
+   py sdk/samples/hires/hires.py build/sdk/samples/hires --control opaque
+   py sdk/samples/hires/hires.py build/sdk/samples/hires --control low_bare
+   ```
+
    The stream sample (#175) plays `long8.wav` (`make_long.py` writes it), 80,641 samples at 11025 Hz, longer than
    a slot reaches, looped through the sound driver; the SDK's build adds it when the 68k toolchain is there, which
    the driver needs. `stream_sample.py` runs it on the native emulator and checks the audio against the WAV's
