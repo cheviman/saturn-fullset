@@ -10,9 +10,9 @@ Description:  Test satasset against pixels this script writes: the C and header 
               (pcm, #84); and a .mid with its .sf2 into a song for Janus's sound driver, its warnings for more than
               32 voices at once and for more than the sound RAM the driver leaves (#107), in satasset_song.py; and
               any audio file into a QOA file, resampled and lowered (#50), in satasset_qoa.py.
-Version:      0.7.0
+Version:      0.7.1
 Created:      18-11-2026
-Modified:     30-11-2026
+Modified:     02-12-2026 (#352: frames on 20H bytes)
 Author:       Sebastian Toyos
 
 Why the reference is this script's own pixels: the PNGs are written here, so the words and indices they must
@@ -163,11 +163,12 @@ PND_CHAR_MAX = 0x7FFF
 PND_CHAR_BYTES = 32
 PND_PALETTE_COLORS = 16
 CELL_SIDE = 8
-# The VDP1 character: 8 dots a width step up to 63 of them, 255 rows, and its address in 8 bytes.
+# The VDP1 character: 8 dots a width step up to 63 of them, 255 rows, and its address on 20H bytes (ST-013-R3
+# 6.5, p. 103: CMDSRCA is the address / 8 with its low two bits 0; #352).
 VDP1_WIDTH_STEP = 8
 VDP1_WIDTH_MAX = 0x3F * VDP1_WIDTH_STEP
 VDP1_HEIGHT_MAX = 0xFF
-VDP1_CHAR_ALIGN = 8
+VDP1_CHAR_ALIGN = 0x20
 TILE_BPP = {"tile4": 4, "tile8": 8}
 SPRITE_BPP = {"sprite4": 4, "sprite8": 8, "sprite16": 16}
 
@@ -665,11 +666,12 @@ def main():
 		refused("pal4", known, "--cell on pal4", "--cell", "16", code=2)
 		refused("tile4", known, "--frame on tile4", "--frame", "8x8", code=2)
 
-		# Sprite sheets: three frames of 6x5 dots, so each is padded to 8 dots and sprite4's 20 bytes to 24.
+		# Sprite sheets: three frames of 6x5 dots, so each is padded to 8 dots and sprite4's 20 bytes to 32, where the
+		# next VDP1 character can start (#352).
 		frame = lambda i: [[[R, G, B, W, Y, M][(x + y + i) % 6] if (x * y + i) % 4 else K for x in range(6)] for y in range(5)]
 		sheet = [sum((frame(i)[y] for i in range(3)), []) for y in range(5)]
 		model = sprite_sheet(sheet, 4, 6, 5)
-		if model is None or model[0] != 8 or model[1] != 24 or len(model[2]) != 72:
+		if model is None or model[0] != 8 or model[1] != 32 or len(model[2]) != 96:
 			fails.append("this test's own sprite sheet is wrong")
 		for fmt in SPRITE_BPP:
 			symbol = "sheet" + fmt[6:]

@@ -2,9 +2,9 @@
  *    Name:         math_internal.h
  *    Description:  The math module's state and helpers (#18): the matrix stack and the 16.16 products every
  *                  function of math.c uses, from spec/sgl/math.md
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      28-11-2026
- *    Modified:     28-11-2026
+ *    Modified:     02-12-2026 (0.1.1: _sgl_sine_quarter_get, #401)
  *    Author:       Sebastian Toyos
  *
  *    A matrix is FIXED [4][3] (the records print four rows of three): rows 0 to 2 the rotation and scale, row 3
@@ -67,6 +67,10 @@ _sgl_dot3(FIXED a0, FIXED b0, FIXED a1, FIXED b1, FIXED a2, FIXED b2)
 
 /* The sine and cosine SGL's rotations use, from math.md's table of 32768 steps (#256): math.c. */
 void _sgl_sincos(ANGLE angle, FIXED *sine, FIXED *cosine);
+
+/* The table's quarter wave, step 0 to 8191 of 32768: the sine rounded down, 16.16 (math.md, the first quarter has
+ * none of its two exceptions). slDispSpriteHV's own sine is built on it (sprite.c, #401). */
+uint32_t _sgl_sine_quarter_get(uint32_t step);
 
 /* m = a x b, for 4x3 matrices: a's transform first, then b's. m may be a or b. */
 /* (No const on the operands: C before C23 does not take a pointer to an array as one to a const array.) */

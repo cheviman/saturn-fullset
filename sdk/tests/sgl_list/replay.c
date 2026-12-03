@@ -3,9 +3,9 @@
  *    Description:  libsgl's VDP1 list against spec/sgl/records/list_*.txt (#18, #271): runs the cases
  *                  sgl_list.py writes, on the PC (SGL_HOST_TEST) or on the Saturn, and prints what differs and
  *                  how much was compared
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn through the coordinate limits, #401)
  *    Author:       Sebastian Toyos
  *
  *    On the PC the list goes to an array, and each frame is the two functions slSynch and the V-blank-out call.
@@ -255,6 +255,140 @@ replay_sweep(replay_call_t call, FIXED first, FIXED step, uint32_t count, uint32
 			expected |= (value >= run[r][0]) && (value <= run[r][1]);
 		}
 		replay_value(call, value, expected);
+	}
+}
+
+/* The sprite of list_turns.txt's and list_sines.txt's readings (replay_turns_setup). */
+static struct {
+	uint16_t texno;
+	uint16_t dir;
+	FIXED scale_x;
+	FIXED scale_y;
+	FIXED z;
+	FIXED limit_x;
+	FIXED limit_y;
+	uint16_t angle;
+	uint32_t calls;
+} _turn;
+
+void
+replay_turns_setup(uint16_t texno, FIXED scale_x, FIXED scale_y, uint16_t dir, FIXED z, FIXED limit_x, FIXED limit_y)
+{
+	_turn.texno = texno;
+	_turn.scale_x = scale_x;
+	_turn.scale_y = scale_y;
+	_turn.dir = dir;
+	_turn.z = z;
+	_turn.limit_x = limit_x;
+	_turn.limit_y = limit_y;
+}
+
+/* One call at (x, y); a frame every SWEEP_FRAME calls, as a sweep's, so the list never fills. */
+static int
+_turn_call(FIXED x, FIXED y)
+{
+	FIXED pos[5] = { x, y, _turn.z, _turn.scale_x, _turn.scale_y };
+	SPR_ATTR attr = { _turn.texno, 0, 0, 0, _turn.dir };
+	const int returned = slDispSpriteHV(pos, &attr, (ANGLE)_turn.angle);
+
+	_turn.calls++;
+	if ((_turn.calls % SWEEP_FRAME) == 0) {
+		replay_frame();
+	}
+
+	return returned;
+}
+
+/* The last value of one coordinate, from 0 (inside) towards outside, that returns 1, found by halving. */
+static FIXED
+_turn_edge(bool across, FIXED outside)
+{
+	int64_t inside = 0;
+	int64_t out = outside;
+
+	while ((out - inside > 1) || (inside - out > 1)) {
+		const int64_t middle = inside + (out - inside) / 2;
+
+		if (across ? _turn_call((FIXED)middle, 0) : _turn_call(0, (FIXED)middle)) {
+			inside = middle;
+		} else {
+			out = middle;
+		}
+	}
+
+	return (FIXED)inside;
+}
+
+/* Two dots past each limit is outside for any turn of a sprite whose sides are a dot or two. */
+#define TURN_OUTSIDE	(2 * 65536)
+
+/* The side past the limit's far end shows a positive value, the near end's a negative one; *both is set when the
+ * two show one. */
+static FIXED
+_turn_value(bool across, FIXED limit, bool *both)
+{
+	const FIXED up = limit - _turn_edge(across, limit + TURN_OUTSIDE);
+	const FIXED down = -limit - _turn_edge(across, -limit - TURN_OUTSIDE);
+
+	*both = (up != 0) && (down != 0);
+
+	return up + down;
+}
+
+static void
+_turn_read(uint16_t angle, FIXED *cosine, FIXED *sine, bool *both)
+{
+	bool across_both;
+	bool down_both;
+
+	_turn.angle = angle;
+	*cosine = _turn_value(true, _turn.limit_x, &across_both);
+	*sine = _turn_value(false, _turn.limit_y, &down_both);
+	*both = across_both || down_both;
+}
+
+void
+replay_turn(uint16_t angle, FIXED cosine, FIXED sine)
+{
+	FIXED c;
+	FIXED s;
+	bool both;
+
+	_turn_read(angle, &c, &s, &both);
+	_replay.values += 2;
+	if (both && _diff()) {
+		printf("angle %04X: both sides of an axis show a value\n", angle);
+	}
+	if (((c != cosine) || (s != sine)) && _diff()) {
+		printf("angle %04X gives %ld %ld where the record has %ld %ld\n", angle, (long)c, (long)s, (long)cosine,
+		    (long)sine);
+	}
+}
+
+void
+replay_turn_sizes(uint16_t angle, FIXED cosine, FIXED sine)
+{
+	_turn.angle = angle;
+	const FIXED c = _turn.limit_x - _turn_edge(true, _turn.limit_x + TURN_OUTSIDE);
+	const FIXED s = _turn.limit_y - _turn_edge(false, _turn.limit_y + TURN_OUTSIDE);
+
+	_replay.values += 2;
+	if (((c != cosine) || (s != sine)) && _diff()) {
+		printf("angle %04X gives sizes %ld %ld where the record has %ld %ld\n", angle, (long)c, (long)s,
+		    (long)cosine, (long)sine);
+	}
+}
+
+void
+replay_turns_all(void)
+{
+	for (uint32_t angle = 1; angle <= 0xFFFF; angle++) {
+		FIXED c;
+		FIXED s;
+		bool both;
+
+		_turn_read((uint16_t)angle, &c, &s, &both);
+		printf("TURN %04X %ld %ld%s\n", (unsigned)angle, (long)c, (long)s, both ? " both" : "");
 	}
 }
 

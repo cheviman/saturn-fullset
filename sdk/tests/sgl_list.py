@@ -4,9 +4,9 @@ Name:         sgl_list.py
 Description:  libsgl's VDP1 list, sprites and flat models against spec/sgl/records/list_*.txt (#18, #271): writes
               the records' calls as programs, runs them on the PC or on the native emulator, and compares VDP1's
               command tables word by word and what each call returned.
-Version:      0.1.1
+Version:      0.2.0
 Created:      30-11-2026
-Modified:     01-12-2026
+Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_sines.txt, #401)
 Author:       Sebastian Toyos
 
 The calls, their arguments, the models, the texture table and the expected values are read from spec/ at run time and
@@ -25,9 +25,15 @@ list_sprites.txt or list_corners.txt is one call in one frame. list_limits.txt's
 area's sizes: on the PC one program runs every file and changes the sizes, on the native each file and each part
 is a disc.
 
+list_turns.txt's cosines and sines and list_sines.txt's sizes are read as the records' program read them (#361, #271):
+one sprite whose corners are at the cosine and the sine from its position, moved by halving to the last position that
+returns 1 at each coordinate limit. On the PC every angle from 0001 to FFFF is read that way too, and the SHA-256 of
+the 65535 pairs must be the one list_turns.txt gives.
+
 Nothing is left out in silence: a file, a line or a call that can't be read fails with its place, a file whose kind of
 lines isn't known fails, and what isn't compared is counted by its reason and printed (Left):
-- slDispSpriteHV with a turn, list_sines.txt and list_turns.txt: libsgl doesn't draw the turn yet (#401);
+- on the native, the SHA-256 of list_turns.txt's 65535 angles: by halving they are about seven million calls, hours of
+  the emulator's frames; the PC reads them all, and the native the 167 turns and the 3039 sizes the records list;
 - slPerspective's scenarios: how it gets the screen's distance isn't in spec/;
 - polygons with a point more than 512 dots from the center: SGL brings them closer by a rule spec/ doesn't have;
 - one model for calls of several colors (L in list_frames.txt): when SGL reads it isn't in spec/;
@@ -50,6 +56,7 @@ file, a line or a value in the records), and each one must fail for its own reas
 """
 
 import argparse
+import hashlib
 import os
 import re
 import shutil
@@ -87,14 +94,14 @@ RETURNS_FRAME = 2
 SAFETY_FRAMES = 1500
 SWEEP_FRAME = 500	# replay.c's
 
-FILES = ("list_frames", "list_sort", "list_depth", "list_sprites", "list_corners", "list_models", "list_limits", "list_z")
-NOT_REPLAYED = {"list_sines": "libsgl doesn't have slDispSpriteHV's turn (#401)",
-	"list_turns": "libsgl doesn't have slDispSpriteHV's turn (#401)"}
+FILES = ("list_frames", "list_sort", "list_depth", "list_sprites", "list_corners", "list_models", "list_limits", "list_z",
+	"list_turns", "list_sines")
+NOT_REPLAYED = {}
 
 # The calls whose value the records print.
 RETURNING = r"(?:slSetSprite|slDispSpriteHV|slDispSprite4P|slPutPolygon|slPutPolygonS|slDispPolygon|S|H|D|P|L)"
 
-TURNED = "slDispSpriteHV with a turn, which libsgl doesn't have (#401)"
+TURNS_SHA = ("the SHA-256 of list_turns.txt's 65535 angles (millions of calls by halving: the PC run reads them all)")
 PERSPECTIVE = "scenarios with slPerspective, whose rule isn't in spec/"
 FAR = f"polygons with a point more than {FAR_DOTS} dots out, whose rule isn't in spec/"
 ONE_MODEL = "scenarios where one model has several colors (when SGL reads it isn't in spec/)"
@@ -116,6 +123,7 @@ class Counts:
 	def __init__(self):
 		for name in self.NAMES:
 			setattr(self, name, 0)
+		self.turn_cases = 0		# of the cases, the turns' readings, which take a frame at most (run_native)
 
 	def text(self):
 		return " ".join(f"{name} {getattr(self, name)}" for name in self.NAMES)
@@ -297,14 +305,17 @@ def call_code(text, where, models):
 	return code, name
 
 
-def command_words(writer, text, where, functions=()):
-	"""(mask, words) of a command's 15 words, drawn by one of these functions."""
+def command_words(writer, text, where, functions=(), turned=False):
+	"""(mask, words) of a command's 15 words, drawn by one of these functions; a turned slDispSpriteHV writes its four
+	corners (sprite.md)."""
 	words = text.split()
 	if len(words) != WORDS or not all(re.fullmatch(r"[0-9A-F]{4}|----", w) for w in words):
 		raise SpecError(f"{where}: can't be read: {text[:100]}")
 	kind = None if words[0] == "----" else int(words[0], 16) & TYPE_MASK
 	old = set()
-	if "slDispSpriteHV" in functions or (kind == TYPE_SCALED and "slSetSprite" not in functions):
+	if turned:
+		pass
+	elif "slDispSpriteHV" in functions or (kind == TYPE_SCALED and "slSetSprite" not in functions):
 		old = OLD_CORNERS
 	elif kind == TYPE_POLYGON and "slDispPolygon" in functions:
 		old = OLD_TEXTURE
@@ -557,45 +568,48 @@ def write_calls(writer, name):
 	for number, line in enumerate(read_lines(writer.spec, name), 1):
 		if not line or line.startswith("#"):
 			continue
-		where = f"records/{name}.txt:{number}"
-		m = need(re.fullmatch(r"(.*) -> returned ([01]); (.*)", line), where, line)
-		text, returned, result = m.groups()
-		m = re.fullmatch(r"((?:slWindow\([^)]*\); )?)slPutPolygon, points (.*)", text)
-		models = {}
-		if m:
-			points = [tuple(int(v) for v in p.split(",")) + (0,) for p in re.findall(r"\(([^)]*)\)", m.group(2))]
-			if len(points) != 4 or any(len(p) != 3 for p in points) or not quad:
-				raise SpecError(f"{where}: can't be read: {text[:100]}")
-			if any(abs(v) > FAR_DOTS for p in points for v in p):
-				writer.skip(FAR)
-				continue
-			normal, vertices, plane, sort, color, z = quad.groups()
-			writer.number += 1
-			models["m1"] = f"m1_{writer.number}"
-			write_model(writer, models["m1"], points, [(triple(normal), vertices.split())],
-				[attribute(plane, sort, f"{int(color):04X}")])
-			text = (f"{m.group(1)}slPushMatrix(); slTranslate(0, 0, {z}.0); slPutPolygon(&m1); slPopMatrix()")
-		else:
-			writer.number += 1
-		calls = statements(text)
-		turned = re.fullmatch(r"slDispSpriteHV\(.*, (0x[0-9A-F]+)\)", calls[-1])
-		if turned and int(turned.group(1), 16) != 0:
-			writer.skip(TURNED)
-			continue
-		made = [call_code(c, where, models) for c in calls]
-		case = f"line {number}"
-		code = [f"static void case{writer.number}(void)", "{", f'\treplay_case("{case}");']
-		writer.count.cases += 1
-		code += [f"\t{c}" for c, _n in made] + ["\treplay_frame();", f'\treplay_returns("{returned}", true);']
-		writer.count.values += 1
-		writer.count.ends += 1
-		if result == "no command":
-			code.append(f"\treplay_end({TABLE_FIRST});")
-		else:
-			mask, words = command_words(writer, result, where, {n for _c, n in made})
-			code += ["\t" + write_command(writer, TABLE_FIRST, mask, words, case), f"\treplay_end({TABLE_FIRST + 1});"]
-		writer.top += code + ["}", ""]
-		writer.body.append(f"\tcase{writer.number}();")
+		write_call_line(writer, name, number, line, quad)
+
+
+def write_call_line(writer, name, number, line, quad=None):
+	"""One line of list_sprites.txt, list_corners.txt or list_turns.txt: one call -> what it returned; its command."""
+	where = f"records/{name}.txt:{number}"
+	m = need(re.fullmatch(r"(.*) -> returned ([01]); (.*)", line), where, line)
+	text, returned, result = m.groups()
+	m = re.fullmatch(r"((?:slWindow\([^)]*\); )?)slPutPolygon, points (.*)", text)
+	models = {}
+	if m:
+		points = [tuple(int(v) for v in p.split(",")) + (0,) for p in re.findall(r"\(([^)]*)\)", m.group(2))]
+		if len(points) != 4 or any(len(p) != 3 for p in points) or not quad:
+			raise SpecError(f"{where}: can't be read: {text[:100]}")
+		if any(abs(v) > FAR_DOTS for p in points for v in p):
+			writer.skip(FAR)
+			return
+		normal, vertices, plane, sort, color, z = quad.groups()
+		writer.number += 1
+		models["m1"] = f"m1_{writer.number}"
+		write_model(writer, models["m1"], points, [(triple(normal), vertices.split())],
+			[attribute(plane, sort, f"{int(color):04X}")])
+		text = (f"{m.group(1)}slPushMatrix(); slTranslate(0, 0, {z}.0); slPutPolygon(&m1); slPopMatrix()")
+	else:
+		writer.number += 1
+	calls = statements(text)
+	turned = re.fullmatch(r"slDispSpriteHV\(.*, (0x[0-9A-F]+)\)", calls[-1])
+	turned = bool(turned) and int(turned.group(1), 16) != 0
+	made = [call_code(c, where, models) for c in calls]
+	case = f"line {number}"
+	code = [f"static void case{writer.number}(void)", "{", f'\treplay_case("{case}");']
+	writer.count.cases += 1
+	code += [f"\t{c}" for c, _n in made] + ["\treplay_frame();", f'\treplay_returns("{returned}", true);']
+	writer.count.values += 1
+	writer.count.ends += 1
+	if result == "no command":
+		code.append(f"\treplay_end({TABLE_FIRST});")
+	else:
+		mask, words = command_words(writer, result, where, {n for _c, n in made}, turned)
+		code += ["\t" + write_command(writer, TABLE_FIRST, mask, words, case), f"\treplay_end({TABLE_FIRST + 1});"]
+	writer.top += code + ["}", ""]
+	writer.body.append(f"\tcase{writer.number}();")
 
 
 def write_z(writer, name):
@@ -621,6 +635,9 @@ def write_z(writer, name):
 
 	hv = need(re.search(r"^slDispSpriteHV\(\(FIXED\[5\]\)\{ (.*?) \}(.*)$", definitions["H"]), "records/list_sort.txt's head", "H")
 	tail = hv.group(2).replace("c,", "1,")
+	if not tail.endswith(", 0)"):
+		raise SpecError(f"records/list_sort.txt's head: H's angle isn't 0: {tail}")
+	turned_tail = tail[:-len(", 0)")] + ", 0x2000)"
 	xa = need(re.search(r"^(slSetSprite\(&\(SPRITE\)\{ )(.*)( \}, )z\)$", definitions["S"]), "records/list_sort.txt's head", "S")
 	words = xa.group(2).replace("c", "1").split(", ")
 	words[6] = "(int16_t)(v >> 16)"		# XA
@@ -630,6 +647,7 @@ def write_z(writer, name):
 		"slDispSpriteHV, x, scales 4": f"slDispSpriteHV((FIXED[5]){{ v, 0, {z}, toFIXED(4.0), toFIXED(4.0) }}{tail}",
 		"slDispSpriteHV, y, scales 4": f"slDispSpriteHV((FIXED[5]){{ 0, v, {z}, toFIXED(4.0), toFIXED(4.0) }}{tail}",
 		"slDispSpriteHV, the horizontal scale": f"slDispSpriteHV((FIXED[5]){{ 0, 0, {z}, v, toFIXED(1.0) }}{tail}",
+		"slDispSpriteHV, x, angle 2000H": f"slDispSpriteHV((FIXED[5]){{ v, 0, {z}, toFIXED(1.0), toFIXED(1.0) }}{turned_tail}",
 		"slDispSprite4P, the first point's x": sprite4p(points({0}, set())),
 		"slDispSprite4P, the first point's y": sprite4p(points(set(), {0})),
 		"slDispSprite4P, every x": sprite4p(points({0, 1, 2, 3}, set())),
@@ -688,9 +706,6 @@ def write_z(writer, name):
 		m = need(re.fullmatch(r"(?:\(no window call\)|(slWindow\([^)]*\));) (sl.*): (?:([0-9A-F]{8}) to ([0-9A-F]{8}) \(.*\)|(any))",
 			line), where, line)
 		window, label, first, last, any_value = m.groups()
-		if label == "slDispSpriteHV, x, angle 2000H":
-			writer.skip(TURNED)
-			continue
 		if label not in functions:
 			raise SpecError(f"{where}: can't be read: {label}")
 		writer.count.cases += 1
@@ -705,6 +720,65 @@ def write_z(writer, name):
 			first, last = signed(first), signed(last)
 			values(functions[label], [(first - 1, 0), (first, 1), (last, 1), (last + 1, 0)])
 		writer.body.append(f"\t{RESET}")
+
+
+def write_turns(writer, name):
+	"""list_turns.txt (#361): each angle's cosine and sine with their sign, then calls as list_sprites.txt's; and
+	list_sines.txt (#271): each angle's two sizes. Both read through the coordinate limits as their heads say."""
+	lines = read_lines(writer.spec, name)
+	head = " ".join(line[1:].strip() for line in lines if line.startswith("#"))
+	limits = need(re.search(r"(\d+\.\d+) and (\d+\.\d+) on both sides" if name == "list_turns" else
+		r"each size is (\d+\.\d+) less the last x that returns 1 \(the cosine\), and (\d+\.\d+) less the last y", head),
+		f"records/{name}.txt's head", "the coordinate limits").groups()
+	if name == "list_turns":
+		m = need(re.search(r"read with texture (\d+) \(\d+ dots across\), the scale across 1/(\d+), the scale down (\d+), the zoom"
+			r" point at the top left \(dir ([0-9A-F]{4})\) and z (\d+\.\d+)", head), "records/list_turns.txt's head", "the reading")
+		texno, divisor, down, dir_, z = m.groups()
+		scale_x = f"(FIXED)(65536 / {divisor})"
+		writer.turns_sha = need(re.search(r"from angle 0001 on, is ([0-9a-f]{64})", head), "records/list_turns.txt's head",
+			"the SHA-256").group(1)
+	else:
+		m = need(re.search(r"read with texture (\d+) \(\d+ dots across\), the scale across (\d+\.\d+) and the scale down"
+			r" (\d+), at z (\d+\.\d+)", head), "records/list_sines.txt's head", "the reading")
+		texno, across, down, z = m.groups()
+		scale_x = f"toFIXED({across})"
+		# //? The head doesn't name dir: its corners at the cosine and the sine "plus and minus" from the position are the
+		# zoom point at the center's, which list_sort.txt's H has (dir 2, sprite.md: 0 is the center).
+		dir_ = need(re.search(r"&\(SPR_ATTR\)\{ \d+, \w+, c, \d+, (\d+) \}", writer.definitions["H"]),
+			"records/list_sort.txt's head", "H's dir").group(1)
+	writer.body.append(f"\treplay_turns_setup({texno}, {scale_x}, {down}, 0x{int(dir_, 16):04X}, toFIXED({z}),"
+		f" toFIXED({limits[0]}), toFIXED({limits[1]}));")
+	reading = False
+	for number, line in enumerate(lines, 1):
+		if not line or line.startswith("#"):
+			continue
+		where = f"records/{name}.txt:{number}"
+		pattern = r"turn ([0-9A-F]{4}) (-?\d+) (-?\d+)" if name == "list_turns" else r"([0-9A-F]{4}) (\d+) (\d+)"
+		m = re.fullmatch(pattern, line)
+		if not m:
+			if name == "list_sines":
+				raise SpecError(f"{where}: can't be read: {line[:100]}")
+			if reading:
+				# The readings' last calls are still in the frame's list.
+				writer.body.append(f"\t{RESET}")
+				reading = False
+			write_call_line(writer, name, number, line)
+			continue
+		reading = True
+		writer.count.turn_cases += 1
+		angle, cosine, sine = m.group(1), int(m.group(2)), int(m.group(3))
+		case = f"line {number}"
+		cosine = writer.maybe_wrong(cosine, case)
+		writer.count.cases += 1
+		writer.count.values += 2
+		function = "replay_turn" if name == "list_turns" else "replay_turn_sizes"
+		writer.body += [f'\treplay_case("{case}");', f"\t{function}(0x{angle}, {cosine}, {sine});"]
+	if name == "list_turns":
+		if writer.pc:
+			writer.body.append("\treplay_turns_all();")
+		else:
+			writer.skip(TURNS_SHA, 0xFFFF)
+	writer.body.append(f"\t{RESET}")
 
 
 # Between two states: the calls' list out, and slInitSystem's window and near plane back.
@@ -765,6 +839,8 @@ def write_run(writer, name, only_part=None):
 		write_calls(writer, name)
 	elif name == "list_z":
 		write_z(writer, name)
+	elif name in ("list_turns", "list_sines"):
+		write_turns(writer, name)
 	else:
 		state = {}
 		for number, scenario in scenarios(read_lines(writer.spec, name), name):
@@ -816,6 +892,8 @@ def check_files(spec):
 
 def new_writer(args):
 	writer = Writer(args.spec, args.wrong)
+	writer.pc = bool(args.cc)
+	writer.turns_sha = None
 	writer.definitions = read_definitions(writer)
 	return writer
 
@@ -846,6 +924,30 @@ def check_output(text, writers, wrong):
 		print("FAIL the program didn't reach its end")
 		bad += 1
 	return bad
+
+
+def check_turns(text, sha):
+	"""The 65535 angles replay_turns_all printed: each a cosine and a sine with one side of each axis at 0, and their
+	SHA-256 as list_turns.txt computes it (two big-endian 32-bit words an angle, from 0001 on)."""
+	if sha is None:
+		return 0
+	found = re.findall(r"^TURN ([0-9A-F]{4}) (-?\d+) (-?\d+)( both)?\r?$", text, re.M)
+	angles = [int(a, 16) for a, _c, _s, _b in found]
+	both = [a for a, _c, _s, b in found if b]
+	data = b"".join(int(c).to_bytes(4, "big", signed=True) + int(s).to_bytes(4, "big", signed=True) for _a, c, s, _b in found)
+	got = hashlib.sha256(data).hexdigest()
+	problems = []
+	if angles != list(range(1, 0x10000)):
+		problems.append(f"{len(angles)} angles printed, not 0001 to FFFF in order")
+	if both:
+		problems.append(f"{len(both)} angles show a value on both sides of an axis, the first {both[0]}")
+	if got != sha:
+		problems.append(f"their SHA-256 is {got}, where the record has {sha}")
+	print(f"{'FAIL' if problems else 'ok  '} list_turns: the {len(angles)} angles from 0001 to FFFF"
+		+ ("" if problems else f", SHA-256 {got[:16]}..., the record's"))
+	for problem in problems:
+		print(f"     {problem}")
+	return 1 if problems else 0
 
 
 def print_left(writers):
@@ -883,6 +985,7 @@ def run_pc(args, folder):
 		print(line)
 	print_left([writer])
 	bad = check_output(r.stdout, [writer], args.wrong)
+	bad += check_turns(r.stdout, writer.turns_sha)
 	if r.returncode:
 		print(f"FAIL the program ended with code {r.returncode}")
 		bad += 1
@@ -933,7 +1036,8 @@ def run_native(args, folder):
 	bad = 0
 	for name, writer in writers.items():
 		# A frame for each case and value the program tries, with its own, plus the boot and the serial output.
-		frames = SAFETY_FRAMES + sum(c.cases * (FRAMES + 4) + c.values // SWEEP_FRAME * 2 for c in writer.counts.values())
+		frames = SAFETY_FRAMES + sum((c.cases - c.turn_cases) * (FRAMES + 4) + c.turn_cases + c.values // SWEEP_FRAME * 2
+			for c in writer.counts.values())
 		out = folder / f"sci-{name}.txt"
 		r = subprocess.run([str(run.path), str(folder / "build" / f"sgl_list_{name}.cue"), str(frames), run.bios,
 			"--sci-out", str(out)], capture_output=True, text=True)
@@ -989,6 +1093,18 @@ BROKEN = (
 	("SORT_CEN, the mean of the four", "polygon.c", "return (FIXED)(sum >> 2);", "return (FIXED)(((int64_t)least + greatest) >> 1);",
 		"list_depth"),
 	("SORT_BFR without a face before", "polygon.c", "((sort == SORT_BFR) && !drawn)", "((sort == SORT_BFR) && false)", "list_depth"),
+	# slDispSpriteHV's turn (#401, sprite.md): #271's rule, a corner's two products rounded together; the second quarter
+	# from 8192 - k; a negative value only the opposite; v plus 1 everywhere; and the zoom point on the right not turning.
+	("each product rounded on its own", "sprite.c",
+		"corner[0][0] = pos[SGL_POS_X] + _sgl_hv_product(py, sine) - _sgl_hv_product(px, cosine);\n"
+		"\tcorner[0][1] = pos[SGL_POS_Y] - _sgl_hv_product(px, sine) - _sgl_hv_product(py, cosine);",
+		"corner[0][0] = pos[SGL_POS_X] + ((py * sine - px * cosine) >> SGL_FIXED_SHIFT);\n"
+		"\tcorner[0][1] = pos[SGL_POS_Y] + ((-px * sine - py * cosine) >> SGL_FIXED_SHIFT);", "list_turns"),
+	("the second quarter from 8191 - k", "sprite.c", "(SGL_HV_QUARTER_STEPS - 1 - k)", "(SGL_HV_QUARTER_STEPS - k)", "list_turns"),
+	("a negative value the NOT of the positive one", "sprite.c", "return (quarter < 2) ? v : ~v;", "return (quarter < 2) ? v : -v;",
+		"list_turns"),
+	("v plus 2 below 4096", "sprite.c", "#define SGL_HV_LOW_ADD\t\t2", "#define SGL_HV_LOW_ADD\t\t1", "list_sines"),
+	("the zoom point on the right turns across", "sprite.c", "if (column == SGL_HV_ZOOM_FAR) {", "if (false) {", "list_turns"),
 )
 
 

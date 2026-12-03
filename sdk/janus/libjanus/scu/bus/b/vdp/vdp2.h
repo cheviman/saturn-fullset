@@ -12,6 +12,7 @@
 #include <vdp2/scrn.h>
 #include <vdp2/sprite.h>
 #include <vdp2/tvmd.h>
+#include <vdp2/usage.h>
 #include <vdp2/vram.h>
 
 __BEGIN_DECLS

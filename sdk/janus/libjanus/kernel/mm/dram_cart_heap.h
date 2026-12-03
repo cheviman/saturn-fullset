@@ -1,0 +1,55 @@
+/**
+ *    Name:         dram_cart_heap.h
+ *    Description:  The RAM cartridge's allocator (#388): malloc's four calls for the cartridge dram_cart_init found,
+ *                  a heap of its own as low work RAM's is (mm/lwram.h).
+ *    Version:      0.1.0
+ *    Created:      02-12-2026
+ *    Modified:     02-12-2026
+ *    Author:       Sebastian Toyos
+ */
+
+#ifndef _JANUS_KERNEL_MM_DRAM_CART_HEAP_H_
+#define _JANUS_KERNEL_MM_DRAM_CART_HEAP_H_
+
+#include <stdbool.h>
+#include <stddef.h>
+
+#include <sys/cdefs.h>
+
+__BEGIN_DECLS
+
+/// @defgroup MM_DRAM_CART The RAM cartridge's allocator
+/// @{
+
+// The heap is a TLSF pool over the whole cartridge, from dram_cart_area_get for dram_cart_size_get's bytes (1 or 4
+// MB), made on the first call once dram_cart_init found a cartridge. Before that, or with none, every call gives
+// NULL and dram_cart_heap_present gives false. So a program that calls them gives the cartridge to the heap and
+// places nothing there by address; one that never calls them finds it as dram_cart_init left it. Its blocks are in
+// mm_stats_walk, as MM_STATS_TYPE_DRAM_CART.
+//
+// The addresses are dram_cart_area_get's, in the cache-through partition: the cartridge is on the A-bus, and
+// whether its reads may be cached isn't something this heap decides. Like malloc's, the heap has no lock: one CPU
+// calls it at a time.
+
+/// @brief A block of @p n bytes from the cartridge, 4-aligned (TLSF's alignment on a 32-bit CPU), or NULL when no
+/// block that big is free or there is no heap.
+extern void *dram_cart_malloc(size_t n);
+
+/// @brief A block of @p n bytes from the cartridge whose address is a multiple of @p align (a power of 2), or NULL.
+extern void *dram_cart_memalign(size_t align, size_t n);
+
+/// @brief @p old resized to @p n bytes, its bytes kept up to the smaller size, maybe moved; NULL leaves @p old as
+/// it was. @p old NULL is dram_cart_malloc.
+extern void *dram_cart_realloc(void *old, size_t n);
+
+/// @brief Gives back a block from dram_cart_malloc, dram_cart_memalign or dram_cart_realloc. NULL does nothing.
+extern void dram_cart_free(void *addr);
+
+/// @brief Whether the cartridge has a heap: false until dram_cart_init found one. Makes the heap when it can.
+extern bool dram_cart_heap_present(void);
+
+/// @}
+
+__END_DECLS
+
+#endif /* _JANUS_KERNEL_MM_DRAM_CART_HEAP_H_ */

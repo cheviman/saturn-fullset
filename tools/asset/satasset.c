@@ -9,9 +9,9 @@
  *                  libmic3d's mesh, in model.c (#85); a WAV into the SCSP's PCM samples, in pcm.c (#84); a .mid
  *                  and its .sf2 into a song for Janus's sound driver, in song.c (#107); any audio file into a QOA
  *                  file, in qoa.c (#50).
- *    Version:      0.7.0
+ *    Version:      0.7.1
  *    Created:      18-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     02-12-2026 (#352: frames on 20H bytes)
  *    Author:       Sebastian Toyos
  *
  *    Usage: satasset <format> <input.png> <output.c> <output.h> <symbol> [options]
@@ -98,12 +98,14 @@
 
 // The VDP1 character: CMDSIZE holds the width divided by 8 in bits 13-8 and the height in bits 7-0 (VDP1
 // User's Manual, character size; htmlsaturn vdp1.js, _commandCost), so a character is a multiple of 8 dots
-// wide, at most 63 * 8, and at most 255 rows. CMDSRCA holds the character's address divided by 8, so each
-// frame starts on 8 bytes (VDP1 User's Manual, character address; Janus's vdp1_cmdt_char_base_set).
+// wide, at most 63 * 8, and at most 255 rows. CMDSRCA holds the character's address divided by 8 with its low
+// two bits 0 (ST-013-R3 6.5, p. 103), so a character starts on 20H bytes and each frame is padded to that: a
+// sheet copied as it is keeps every frame where the draw list takes it (#352).
+//? What the VDP1 does with a CMDSRCA whose low two bits aren't 0 isn't measured on the console (#352).
 #define VDP1_WIDTH_STEP 8
 #define VDP1_WIDTH_MAX (0x3F * VDP1_WIDTH_STEP)
 #define VDP1_HEIGHT_MAX 0xFF
-#define VDP1_CHAR_ALIGN 8
+#define VDP1_CHAR_ALIGN 0x20
 
 // A font's glyph is 8 dots wide and 8 or 16 high, 4 bits a dot (#38). At 8 dots across, a VDP1 character's
 // rows (row after row, 4 bytes each) are the VDP2's cells stacked: an 8x16 glyph is the upper cell's 32 bytes,
@@ -571,8 +573,8 @@ tile_set_build(TileSet *ts, const Format *format, const uint16_t *rgb, int w, in
 	return 0;
 }
 
-// The VDP1 finds a character at an address divided by 8 (CMDSRCA; Janus's vdp1_cmdt_char_base_set), so a
-// frame's bytes are rounded up to a multiple of 8.
+// A character starts on 20H bytes (CMDSRCA, 6.5, p. 103), so a frame's bytes are rounded up to a multiple of 20H
+// and the next frame starts on one. A font's glyphs, 32 and 64 bytes, are already.
 static int
 char_align(int bytes)
 {

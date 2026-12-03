@@ -4,9 +4,9 @@ Name:         perf_meter.py
 Description:  The performance meter's test (issue #29): builds sdk/tests/perf_meter, runs its discs on the native
               emulator and compares what the meter says with what the emulator measured, and checks that showing
               and hiding it leaves the program's planes, sprites and colours as they were.
-Version:      0.1.0
+Version:      0.2.0
 Created:      30-11-2026
-Modified:     30-11-2026
+Modified:     02-12-2026 (#388: VDP2 VRAM, colour RAM and sound RAM; #390: the frame after cpu_jobs_init)
 Author:       Sebastian Toyos
 
 THE REFERENCE is the emulator's own cycles, never the FRT, which is what the meter reads:
@@ -22,7 +22,10 @@ THE REFERENCE is the emulator's own cycles, never the FRT, which is what the met
   //? The native's drawing takes no time (#387): the end doesn't depend on the list. So this checks that the
   //? meter measures the interval the machine gives, and not how long the VDP1 takes to draw one;
 - the memory: the heaps' blocks, walked here in the work RAM --trace dumps, and VDP1 VRAM's regions, worked out from
-  perf_meter_test.h.
+  perf_meter_test.h. VDP2 VRAM and colour RAM (#388): what perf_meter_test.h says dbgio, the bit map's plane and the
+  program take, each size from its own definition there. Sound RAM: the program fills it after the driver, so it
+  is known and nothing is free; before the driver it isn't known, which the stale control reads. The cartridge:
+  //? the native has no RAM cartridge (machine.h's CART_OPTIONS), so there is none and it isn't shown.
 
 THE TOLERANCES, set from the FRT and the cost of reading it before any result was looked at. An interval's two ends
 are each a tick (8 cycles) wide. The meter reads its count once for each change of part, between its own lines and
@@ -159,7 +162,10 @@ CONTROLS = {
 		r"FAIL load light to heavier: the master's work changed by \d+ cycles, and the meter's by 0$",
 		r"FAIL load light_marked to heavier: the slave's load changed by \d+ cycles, and the meter's by 0$",
 		r"FAIL memory WRAM-H: the meter's free is \d+, the heap's blocks \d+$",
-		r"FAIL memory VDP1: the meter's free is \d+, the program's own \d+$"]),
+		r"FAIL memory VDP1: the meter's free is \d+ \(not known\), the program's own \d+$",
+		r"FAIL memory VDP2: the meter's free is \d+, dbgio's, the bit map and the program's own \d+$",
+		r"FAIL memory COLOUR: the meter's free is \d+, dbgio's, the palette and the program's own \d+$",
+		r"FAIL memory SOUND: the meter's free is \d+ \(not known\), the driver and the samples 0$"]),
 	"wrong_counter": ("perf_meter_times_wrong_counter", [
 		r"FAIL counter: (\d+) of \1 frames over 65536 ticks are short by whole wraps of FRC$"]),
 	"colours": ("perf_meter_screen_colours", [
@@ -205,15 +211,19 @@ class Report:
 #   THE HEADER AND THE BUILD
 # ============================================================================
 def number(node, names):
-	"""A define's value from its parsed expression: integers, the defines before it, + and *. KeyError or ValueError
-	for anything else, which isn't a number."""
+	"""A define's value from its parsed expression: integers, the defines before it, +, -, * and a / that divides
+	exactly (TEST_BITMAP_BYTES, #388). KeyError or ValueError for anything else, which isn't a number."""
 	if isinstance(node, ast.Constant) and isinstance(node.value, int):
 		return node.value
 	if isinstance(node, ast.Name):
 		return names[node.id]
-	if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Mult)):
+	if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div)):
 		left, right = number(node.left, names), number(node.right, names)
-		return left + right if isinstance(node.op, ast.Add) else left * right
+		if isinstance(node.op, ast.Div):
+			if right == 0 or left % right:
+				raise ValueError(ast.dump(node))
+			return left // right
+		return {ast.Add: left + right, ast.Sub: left - right, ast.Mult: left * right}[type(node.op)]
 	raise ValueError(ast.dump(node))
 
 
@@ -221,8 +231,8 @@ def read_header(path):
 	"""perf_meter_test.h's numbers by name, and its steps as dicts."""
 	text = path.read_text(encoding="utf-8")
 	names = {}
-	for name, value in re.findall(r"^#define\s+(TEST_\w+)\s+([^\n/]+)", text, re.M):
-		value = re.sub(r"(?<=[0-9A-Fa-f])UL\b", "", value.split("//")[0]).strip()
+	for name, value in re.findall(r"^#define\s+(TEST_\w+)\s+([^\n]+)", text, re.M):
+		value = re.sub(r"(?<=[0-9A-Fa-f])UL\b", "", value.split("//")[0].split("/*")[0]).strip()
 		try:
 			names[name] = number(ast.parse(value, mode="eval").body, names)
 		except (KeyError, SyntaxError, ValueError):
@@ -574,6 +584,44 @@ def check_parts(report, names, steps, reference, frames, read):
 				f"{len(compared)} frames, meter/emulator in cycles: " + ", ".join(texts))
 
 
+def jobs_unknown(names, steps, frames):
+	"""#390: the frames of a JOB step that the comparison skips are known too, all but the first one after a
+	cpu_jobs_init (times.c's _step_run: a JOB step after one of another kind), whose jobs ran with the counters off
+	and that the meter can't know. What isn't as it must be."""
+	problems, at, previous = [], 0, "NONE"
+	for step in steps:
+		if step["slave"] == "JOB":
+			for k in range(min(names["TEST_SKIP"], step["frames"])):
+				mark = frames[at + k]["slave"]["mark"]
+				if mark != EXACT and not (k == 0 and previous != "JOB"):
+					problems.append(f"frame {at + k} ({step['name']}) is {MARK_NAMES[mark]}")
+		previous = step["slave"]
+		at += step["frames"]
+	return problems
+
+
+def check_jobs_unknown(report, names, steps, frames):
+	"""jobs_unknown on the run, and its control: the same frames with the second one after a cpu_jobs_init not known
+	either, which it must find."""
+	problems = jobs_unknown(names, steps, frames)
+	report.check(not problems, "slave: after each cpu_jobs_init only the first frame's jobs aren't known (#390)",
+		"slave after a cpu_jobs_init: " + "; ".join(problems[:3]))
+	at, previous, second = 0, "NONE", None
+	for step in steps:
+		if second is None and step["slave"] == "JOB" and previous != "JOB" and step["frames"] > 1:
+			second = at + 1
+		previous = step["slave"]
+		at += step["frames"]
+	if second is None:
+		report.fail("control: no JOB step after a cpu_jobs_init to break")
+		return
+	broken = [dict(frame, slave=dict(frame["slave"])) for frame in frames]
+	broken[second]["slave"]["mark"] = UNKNOWN
+	report.check(bool(jobs_unknown(names, steps, broken)),
+		f"control: frame {second} not known too, the second after a cpu_jobs_init, is found",
+		f"control: frame {second} not known too isn't found")
+
+
 def check_slave(report, names, steps, frames, loads, read):
 	tolerance = EDGES + 2 * READS_A_CHANGE * read
 	load, at = iter(loads), 0
@@ -603,6 +651,7 @@ def check_slave(report, names, steps, frames, loads, read):
 		else:
 			report.ok(f"slave {step['name']} ({step['slave']}), meter/emulator in cycles (+-{tolerance}): "
 				+ (", ".join(values[:4]) if values else "not known, as it must be"))
+	check_jobs_unknown(report, names, steps, frames)
 	return seen
 
 
@@ -669,10 +718,17 @@ def check_memory(report, names, zones, hwram_free, lwram_free):
 	cut = (n["TEST_VDP1_CMDTS"] + 1) * VDP1_TABLE
 	used = cut + -(-n["TEST_VDP1_CHARS"] // VDP1_CHAR_BLOCK) * VDP1_CHAR_BLOCK \
 		+ n["TEST_VDP1_LUTS"] * VDP1_CLUT + n["TEST_VDP1_TABLES"] * VDP1_GOURAUD
+	# #388: dbgio's 16 KB, the bit map and the program's ranges, the back screen's inside dbgio's; colour RAM's
+	# palettes, dbgio's 16 colours and the program's bytes; sound RAM full.
+	vdp2_used = n["TEST_DBGIO_VRAM"] + n["TEST_BITMAP_BYTES"] + 4 * n["TEST_RECORD_WORDS"] + n["TEST_VDP2_OWN"]
+	cram_used = n["TEST_DBGIO_CRAM"] + n["TEST_PALETTE_BYTES"] + n["TEST_CRAM_OWN"]
 	expected = {
 		"WRAM-H": (hwram_free, "the heap's blocks"),
 		"WRAM-L": (lwram_free, "the heap's blocks"),
-		"VDP1": (ZONE_SIZES[2] - used, "the program's own")}
+		"VDP1": (ZONE_SIZES[2] - used, "the program's own"),
+		"VDP2": (ZONE_SIZES[3] - vdp2_used, "dbgio's, the bit map and the program's own"),
+		"COLOUR": (ZONE_SIZES[4] - cram_used, "dbgio's, the palette and the program's own"),
+		"SOUND": (0, "the driver and the samples")}
 	for z, zone in enumerate(ZONES):
 		got = zones[z]
 		if zone == "CART":
@@ -686,7 +742,7 @@ def check_memory(report, names, zones, hwram_free, lwram_free):
 			free, what = expected[zone]
 			good = got["known"] and got["free"] == free and got["used"] == got["size"] - free
 			report.check(good, f"memory {zone}: used {got['used']}, free {got['free']}, as {what}",
-				f"memory {zone}: the meter's free is {got['free']}, {what} {free}")
+				f"memory {zone}: the meter's free is {got['free']}{'' if got['known'] else ' (not known)'}, {what} {free}")
 
 
 def check_text(report, names, steps, frames, zones, vram):

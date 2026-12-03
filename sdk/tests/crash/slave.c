@@ -1,15 +1,17 @@
 /**
  *    Name:         slave.c
  *    Description:  A failure on the slave SH-2 with the master in each state that could keep it from showing it
- *                  (#368): its interrupts masked, its own NMI handler, its own failure
- *    Version:      0.1.0
+ *                  (#368): its interrupts masked, its own NMI handler, its own failure, the NMI in its own failure's
+ *                  entry (#411)
+ *    Version:      0.2.0
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     02-12-2026
  *    Author:       Sebastian Toyos
  *
  *    Built once for each case (CMakeLists.txt). level.h says what the "frame N" marks are.
  */
 
+#include <assert.h>
 #include <stdint.h>
 #include <stdlib.h>
 
@@ -30,6 +32,9 @@
 #define CASE_CLOCK_MASTER 9	// as CASE_MASTER, at 352 dots
 #define CASE_LATE	10	// the slave's NMI comes late, once the master has taken a crash
 #define CASE_NMI	7	// the control: an NMI with no failure goes to the handler the vector had
+#define CASE_ENTRY	11	// the master fails and the slave's NMI comes while it is in its crash's entry (#411)
+#define CASE_ENTRY_ASSERT 12	// as CASE_ENTRY, the master's failure an assert
+#define CASE_ENTRY_OUT	13	// the control: the master waits as long, in its own code, before it fails
 
 #ifndef SLAVE_CASE
 #error "SLAVE_CASE is set by CMakeLists.txt: one of the cases above"
@@ -76,6 +81,20 @@ user_early_init(void)
 	cpu_intc_ihr_set(CPU_INTC_INTERRUPT_NMI, first_nmi);
 }
 #endif
+
+// The entry's pause (#411): CMakeLists.txt builds CASE_ENTRY's and CASE_ENTRY_ASSERT's discs with copies of
+// Janus's crash entries, assembled with CRASH_TEST_ENTRY_PAUSE (kernel/crash/crash-asm.h). On the master the entry
+// waits there until the slave has failed, and then for CRASH_TEST_PAUSE_TURNS turns, past the slave's NMI. At 1 the
+// pause is the entry's first instruction, where the NMI's entry finds the master's PC; at 2 it is the last before
+// the call to C, after the master's crash is taken. Before #411 the NMI took the slave's crash at either one and
+// never came back: only the slave's was shown.
+#if (SLAVE_CASE == CASE_ENTRY) || (SLAVE_CASE == CASE_ENTRY_ASSERT) || (SLAVE_CASE == CASE_ENTRY_OUT)
+extern volatile uint32_t __crash_slave_failed;
+#endif
+
+// CASE_ENTRY_OUT's pause: as long as the entry's, in turns of a loop of C that take more cycles than the entry's DT
+// and BF.
+#define OUT_TURNS	250000
 
 #if (SLAVE_CASE != CASE_MASTER) && (SLAVE_CASE != CASE_NMI) && (SLAVE_CASE != CASE_LATE)
 static uint32_t LEVEL
@@ -127,7 +146,8 @@ slave_entry(void)
 
 	__crash_slave_failed = 0;
 }
-#elif (SLAVE_CASE == CASE_MASKED) || (SLAVE_CASE == CASE_OWN_NMI_OUT) || (SLAVE_CASE == CASE_BOTH)
+#elif (SLAVE_CASE == CASE_MASKED) || (SLAVE_CASE == CASE_OWN_NMI_OUT) || (SLAVE_CASE == CASE_BOTH) || \
+    (SLAVE_CASE == CASE_ENTRY) || (SLAVE_CASE == CASE_ENTRY_ASSERT) || (SLAVE_CASE == CASE_ENTRY_OUT)
 static void
 slave_entry(void)
 {
@@ -149,11 +169,26 @@ job_run(void *arg)
 }
 #endif
 
-#if (SLAVE_CASE == CASE_BOTH) || (SLAVE_CASE == CASE_MASTER) || (SLAVE_CASE == CASE_LATE)
+#if (SLAVE_CASE == CASE_BOTH) || (SLAVE_CASE == CASE_MASTER) || (SLAVE_CASE == CASE_LATE) || \
+    (SLAVE_CASE == CASE_ENTRY) || (SLAVE_CASE == CASE_ENTRY_OUT)
 static uint32_t LEVEL
 master_fails(uint32_t value)
 {
+#if SLAVE_CASE == CASE_ENTRY_OUT
+	while (__crash_slave_failed == 0) {
+	}
+	for (volatile uint32_t turn = 0; turn < OUT_TURNS; turn++) {
+	}
+#endif
 	__asm__ volatile (OP_UNDEFINED);				// MASTER: frame 0
+
+	return (value + _zero);
+}
+#elif SLAVE_CASE == CASE_ENTRY_ASSERT
+static uint32_t LEVEL
+master_fails(uint32_t value)
+{
+	assert(value == (_zero + 1));					// ENTRYASSERT: frame 0
 
 	return (value + _zero);
 }
@@ -177,7 +212,8 @@ main(void)
 #endif
 
 #if (SLAVE_CASE == CASE_MASKED) || (SLAVE_CASE == CASE_OWN_NMI_OUT) || (SLAVE_CASE == CASE_BOTH) || \
-    (SLAVE_CASE == CASE_LATE)
+    (SLAVE_CASE == CASE_LATE) || (SLAVE_CASE == CASE_ENTRY) || (SLAVE_CASE == CASE_ENTRY_ASSERT) || \
+    (SLAVE_CASE == CASE_ENTRY_OUT)
 	(void)_out;
 	cpu_dual_slave_set(slave_entry);
 	cpu_intc_mask_set(15);
@@ -186,6 +222,14 @@ main(void)
 	// The slave has an NMI to ask for once its failure is known, and this fails first.
 	_zero = master_fails(_zero) & _zero;
 #elif SLAVE_CASE == CASE_LATE
+	_zero = master_fails(_zero) & _zero;
+#elif SLAVE_CASE == CASE_ENTRY
+	// Fails at once, and waits in its crash's entry for the slave's failure and its NMI.
+	_zero = master_fails(_zero) & _zero;
+#elif SLAVE_CASE == CASE_ENTRY_ASSERT
+	_zero = master_fails(_zero) & _zero;
+#elif SLAVE_CASE == CASE_ENTRY_OUT
+	// Waits for the slave's failure and its NMI before it fails: the slave's crash is the one shown.
 	_zero = master_fails(_zero) & _zero;
 #endif
 #else

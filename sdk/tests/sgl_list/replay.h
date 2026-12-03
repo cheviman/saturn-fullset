@@ -2,9 +2,9 @@
  *    Name:         replay.h
  *    Description:  What the cases sgl_list.py writes from spec/sgl/records/list_*.txt call (#18, #271): the calls
  *                  of each frame, and the comparison of VDP1's tables with the record
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn read through the coordinate limits, #401)
  *    Author:       Sebastian Toyos
  */
 
@@ -60,6 +60,18 @@ typedef int (*replay_call_t)(FIXED value);
 void replay_sweep(replay_call_t call, FIXED first, FIXED step, uint32_t count, uint32_t runs, const FIXED (*run)[2]);
 /* One value alone. */
 void replay_value(replay_call_t call, FIXED value, int expected);
+
+/* slDispSpriteHV's turn read as list_turns.txt and list_sines.txt were (#361, #271): one sprite at (x, y) with
+ * this texture, scales, dir and z, whose x and y are moved by halving to the last value that returns 1 on each
+ * side of each axis, the limits being limit_x and limit_y. */
+void replay_turns_setup(uint16_t texno, FIXED scale_x, FIXED scale_y, uint16_t dir, FIXED z, FIXED limit_x,
+    FIXED limit_y);
+/* The cosine and the sine with their sign: on each axis one side shows the value and the other 0. */
+void replay_turn(uint16_t angle, FIXED cosine, FIXED sine);
+/* Their sizes: each limit less the last value that returns 1 on its far side. */
+void replay_turn_sizes(uint16_t angle, FIXED cosine, FIXED sine);
+/* Prints "TURN aaaa cosine sine" for every angle from 0001 to FFFF, as replay_turn reads them. */
+void replay_turns_all(void);
 
 /* The quad of P and L, with this color: its own model (P), or the same one for every color (L). */
 PDATA *replay_quad(uint32_t color);

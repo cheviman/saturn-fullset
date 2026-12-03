@@ -6,9 +6,11 @@
  *                  The results go on the screen, a page each 8 s, for a photo, and through stdout (the master's SCI).
  *                  Built with SCSP_ENVELOPE_KRS (the scsp_envelope_krs disc) it measures key rate scaling instead: a
  *                  release at RR 08H for KRS 0, 1, 2, 4, 8, EH and FH at every OCT, FNS's top bit 0 and 1.
- *    Version:      0.4.1
+ *                  Built with SCSP_ENVELOPE_TIMER (the scsp_envelope_timer disc) it only times timer A, every slot
+ *                  keyed off: the SH-2's side of the cycles a sample, with no envelope running (#221).
+ *    Version:      0.4.2
  *    Created:      26-11-2026
- *    Modified:     26-11-2026
+ *    Modified:     02-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The SCSP User's Manual (ST-077-R2 p. 40-43) says only that rate 00H changes the level by nothing and 1FH by the
@@ -223,7 +225,7 @@ static uint16_t _slot_control[SLOT_COUNT];
 #define STRINGIFY(x)			STRINGIFY_(x)
 #define AT(row, col)			"\x1b[" STRINGIFY(row) ";" STRINGIFY(col) "H"
 #define CLEAR				"\x1b[2J"
-#define VERSION				"scsp_envelope 0.4.1 (#202)"
+#define VERSION				"scsp_envelope 0.4.2 (#202)"
 
 #define PAGE_FIELDS			480	// 8 s at 60 Hz
 #define CYCLES_SCALE			1000	// cycles a sample are shown to 3 decimals
@@ -280,9 +282,9 @@ _phase_set(uint16_t phase)
 }
 
 // When timer A's request hasn't come for TICK_TIMEOUT_FRT FRT ticks (about 0.5 s at NTSC 320's 26.8741 MHz / 8,
-// some 86 ticks' time; the native's FRT runs about 10 times fast against its samples while the SCSP is polled, #197,
-// and stays under it), the timer has stopped: the run notes the test and phase it stopped in, and every wait after
-// it ends at once, so the run still reaches its pages.
+// some 82 ticks' time; the native before its FRT had TEMP read about 14 times as many FRT ticks a tick, its byte
+// reads torn at a carry, #221, and stayed under it), the timer has stopped: the run notes the test and phase it
+// stopped in, and every wait after it ends at once, so the run still reaches its pages.
 #define TICK_TIMEOUT_FRT		1600000
 
 static bool _stalled;
@@ -1052,6 +1054,50 @@ _print_krs(void)
 #define KRS_DISC			false
 #endif
 
+// The timer disc (#221): timer A alone, every slot keyed off by _scsp_init, polled as the tests poll it, so its FRT
+// count over TIMER_TICKS requests is the cycles a sample with nothing of the envelope's in the loop. Printed as a
+// test's line is ("ticks N frt M"), so the same reading takes both.
+#ifdef SCSP_ENVELOPE_TIMER
+#define TIMER_DISC			true
+#else
+#define TIMER_DISC			false
+#endif
+#define TIMER_TICKS			64	// 16,384 samples, about 0.37 s
+#define TIMER_RUNS			8
+
+static void
+_run_timer(void)
+{
+	const uint8_t mask = cpu_intc_mask_get();
+
+	cpu_intc_mask_set(15);
+	// The first request after TIMA is written may come early: the ticks are counted from one.
+	_ticks_wait(1);
+
+	// The runs go back to back, each from a request to the one TIMER_TICKS later, and are printed after: a printf
+	// between them would put its own time, and a request that came during it, into the next run.
+	static uint32_t frt[TIMER_RUNS];
+
+	for (uint32_t run = 0; run < TIMER_RUNS; run++) {
+		const uint32_t start = _frt;
+
+		_ticks_wait(TIMER_TICKS);
+		frt[run] = _frt - start;
+	}
+
+	cpu_intc_mask_set(mask);
+
+	for (uint32_t run = 0; run < TIMER_RUNS; run++) {
+		printf("scsp_envelope_timer: run %lu ticks %lu frt %lu\n", (unsigned long)run, (unsigned long)TIMER_TICKS,
+		    (unsigned long)frt[run]);
+	}
+
+	printf("scsp_envelope_timer: done\n");
+	dbgio_printf(CLEAR AT(2, 2) VERSION AT(4, 2) "timer A: %lu runs of %lu ticks, on stdout", (unsigned long)TIMER_RUNS,
+	    (unsigned long)TIMER_TICKS);
+	_screen_show();
+}
+
 void
 main(void)
 {
@@ -1065,6 +1111,14 @@ main(void)
 	cpu_frt_init(CPU_FRT_CLOCK_DIV_8);
 	_frt_last = cpu_frt_count_get();
 	_scsp_init();
+
+	if (TIMER_DISC) {
+		_run_timer();
+
+		while (true) {
+			vdp2_tvmd_vblank_in_next_wait(PAGE_FIELDS);
+		}
+	}
 
 	if (KRS_DISC) {
 		_run_krs();

@@ -4,13 +4,14 @@
  *                  the clock in force, readable by the other CPU (#114).
  *    Version:      0.1.0
  *    Created:      23-11-2026
- *    Modified:     23-11-2026
+ *    Modified:     02-12-2026
  *    Author:       Sebastian Toyos
  */
 
 #ifndef _JANUS_CPU_PERF_H_
 #define _JANUS_CPU_PERF_H_
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include <sys/cdefs.h>
@@ -63,6 +64,13 @@ typedef struct cpu_perf {
 /// included) across more than one wrap loses the wraps after the first. One FRC wrap is 65536 ticks:
 /// 19.5 ms at phi/8 in NTSC 320 mode, 18.3 ms in NTSC 352 mode.
 void cpu_perf_init(void);
+
+/// @brief Whether this CPU's FRT overflow interrupt counts FRC's wraps: cpu_perf_init has run on this CPU, and no
+/// cpu_frt_init or cpu_frt_ovi_set has taken the interrupt since.
+///
+/// @details What calls cpu_perf_init only when this is false leaves this CPU's count as it runs: an interval
+/// another cpu_perf_start began stays right (#390).
+bool cpu_perf_counting(void);
 
 /// @brief This CPU's FRC extended to 32 bits by the wraps cpu_perf_init counts.
 uint32_t cpu_perf_count_get(void);

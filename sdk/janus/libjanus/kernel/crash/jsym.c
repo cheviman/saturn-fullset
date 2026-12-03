@@ -1,9 +1,9 @@
 /**
  *    Name:         jsym.c
  *    Description:  Reads the crash screen's symbol table (jsym.h), on the Saturn and in satsym.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      18-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     02-12-2026 (#398: the inlined calls)
  *    Author:       Sebastian Toyos
  */
 
@@ -120,6 +120,8 @@ typedef struct jsym_hdr {
 	uint32_t line_size;
 	uint32_t unwind_offset;
 	uint32_t unwind_size;
+	uint32_t inline_offset;
+	uint32_t inline_size;
 } jsym_hdr_t;
 
 // Re-read the header fields into a local; jsym_open already proved the table is big enough.
@@ -135,6 +137,8 @@ static void jsym_read_hdr(const jsym_t *sym, jsym_hdr_t *h) {
 	h->line_size = be32(p + 36);
 	h->unwind_offset = be32(p + 40);
 	h->unwind_size = be32(p + 44);
+	h->inline_offset = be32(p + 48);
+	h->inline_size = be32(p + 52);
 }
 
 // The function whose code covers the address: binary search for the last start <= address, then
@@ -194,6 +198,8 @@ bool jsym_open(jsym_t *sym, const void *table, uint32_t size) {
 	uint32_t ls = be32(p + 36);
 	uint32_t uo = be32(p + 40);
 	uint32_t us = be32(p + 44);
+	uint32_t io = be32(p + 48);
+	uint32_t is = be32(p + 52);
 	if (fc > size / JSYM_FUNCTION_SIZE || fo > size - fc * JSYM_FUNCTION_SIZE) {
 		sym->table = NULL;
 		sym->size = 0;
@@ -215,6 +221,11 @@ bool jsym_open(jsym_t *sym, const void *table, uint32_t size) {
 		return false;
 	}
 	if (uo > size || us > size - uo) {
+		sym->table = NULL;
+		sym->size = 0;
+		return false;
+	}
+	if (io > size || is > size - io) {
 		sym->table = NULL;
 		sym->size = 0;
 		return false;
@@ -351,5 +362,104 @@ bool jsym_rule(const jsym_t *sym, uint32_t address, jsym_rule_t *out) {
 	out->cfa_offset = held_cfa >> 1;
 	out->pr_offset = held_pr;
 	out->r14_offset = held_r14;
+	return true;
+}
+
+// One inlined call of a function's inline rows: what a lookup reads of it.
+typedef struct jsym_call {
+	uint32_t parent;		// the index of the call it is in, or JSYM_NONE
+	uint32_t name;			// offset in the strings
+	uint32_t line;
+	uint32_t file;			// JSYM_NONE when line is 0
+	uint32_t range_count;
+} jsym_call_t;
+
+// Reads a call's fields up to its ranges, which are left at the cursor. A parent at or after the call's own index
+// can only be damage: bad.
+static void jsym_call_read(cursor_t *c, uint32_t index, jsym_call_t *call) {
+	uint32_t parent = uleb128(c);
+
+	if (parent > index)
+		c->bad = true;
+	call->parent = (parent == 0u) ? JSYM_NONE : parent - 1u;
+	call->name = uleb128(c);
+	call->line = uleb128(c);
+	call->file = (call->line != 0u) ? uleb128(c) : JSYM_NONE;
+	call->range_count = uleb128(c);
+}
+
+bool jsym_inline(const jsym_t *sym, uint32_t address, uint32_t level, jsym_inline_t *out) {
+	if (sym->table == NULL)
+		return false;
+	int idx = jsym_find_function(sym, address);
+	if (idx < 0)
+		return false;
+	jsym_hdr_t h;
+	jsym_read_hdr(sym, &h);
+	const uint8_t *f = sym->table + h.function_offset + (uint32_t)idx * JSYM_FUNCTION_SIZE;
+	uint32_t start = be32(f);
+	uint32_t inline_off = be32(f + 20);
+	if (inline_off == JSYM_NONE || inline_off >= h.inline_size)
+		return false;
+	const uint8_t *rows = sym->table + h.inline_offset + inline_off;
+	const uint8_t *end = sym->table + h.inline_offset + h.inline_size;
+
+	// The innermost call: the smallest range that holds the address, the later call when two are as small.
+	cursor_t c = { rows, end, false };
+	uint32_t count = uleb128(&c);
+	uint32_t best = JSYM_NONE;
+	uint32_t best_size = 0u;
+	for (uint32_t i = 0u; (i < count) && !c.bad; i++) {
+		jsym_call_t call;
+		jsym_call_read(&c, i, &call);
+		for (uint32_t r = 0u; (r < call.range_count) && !c.bad; r++) {
+			uint32_t offset = uleb128(&c);
+			uint32_t size = uleb128(&c);
+			if (!c.bad && ((address - start - offset) < size) && ((best == JSYM_NONE) || (size <= best_size))) {
+				best = i;
+				best_size = size;
+			}
+		}
+	}
+	if (c.bad || (best == JSYM_NONE))
+		return false;
+
+	// Out from it, one call a level. Every parent comes before its call, so the walk ends.
+	jsym_call_t call;
+	uint32_t want = best;
+	for (uint32_t k = 0u; ; k++) {
+		c.p = rows;
+		c.bad = false;
+		(void)uleb128(&c);
+		for (uint32_t i = 0u; (i <= want) && !c.bad; i++) {
+			jsym_call_read(&c, i, &call);
+			for (uint32_t r = 0u; (r < call.range_count) && !c.bad; r++) {
+				(void)uleb128(&c);
+				(void)uleb128(&c);
+			}
+		}
+		if (c.bad)
+			return false;
+		if (k == level)
+			break;
+		if (call.parent == JSYM_NONE)
+			return false;
+		want = call.parent;
+	}
+
+	const char *name = jsym_string(sym, h.strings_offset, h.strings_size, call.name);
+	if (name == NULL)
+		return false;
+	out->function = name;
+	out->file = NULL;
+	out->line = 0u;
+	if ((call.line != 0u) && (call.file < h.file_count)) {
+		const char *path = jsym_string(sym, h.strings_offset, h.strings_size,
+			be32(sym->table + h.file_offset + call.file * 4u));
+		if (path != NULL) {
+			out->file = path;
+			out->line = call.line;
+		}
+	}
 	return true;
 }

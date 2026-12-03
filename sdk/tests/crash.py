@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """
 Name:         crash.py
-Description:  The crash screen's test (#25, #368): builds sdk/tests/crash and runs its discs on the native emulator.
+Description:  The crash screen's test (#25, #368, #411): builds sdk/tests/crash and runs its discs on the native
+              emulator.
               A program that fails on either SH-2 must show what failed, on which CPU, its registers, and the
               function and source line of the failure and of each caller, and send the same text through the SCI. A
               failure of the slave must be shown whatever the master is doing, and a job that only takes long isn't
               one.
-Version:      0.1.0
+Version:      0.2.1
 Created:      30-11-2026
-Modified:     30-11-2026
+Modified:     02-12-2026 (#398: the inlined functions' frames, crash_inline; #411: crash_slave_entry*)
 Author:       Sebastian Toyos
 
 Why it is built this way: what must be shown is worked out from the sources, never from a run.
@@ -16,6 +17,9 @@ Why it is built this way: what must be shown is worked out from the sources, nev
   "CASE: frame N" is frame N, and the function around it is the frame's. The job system's own frame is found in
   Janus's source by its code.
 - The addresses are the build's, so each one is given to binutils' addr2line, which must say the same file and line.
+  A function GCC inlined is a frame of its own, at the same address as the frame after it (#398): addr2line -i says
+  where each of an address's inlined calls is, innermost first, and a frame's is the one its place in that run of
+  frames gives.
   The places an address error can come from (places.sx) are labels, and the addresses are compared with nm's.
 - The registers are compared with what nounwind.sx puts in them, and with what the emulator printed when it took
   the error.
@@ -28,7 +32,10 @@ The controls run every time, and each one says what it must fail for:
 - a program with its own NMI handler: the job system still shows the slave's failure, and the same failure outside a
   job isn't shown, so what shows it in every other program is the NMI;
 - an NMI that isn't a crash's, which must go to the handler the vector had. The two discs at 352 dots need that too:
-  the crash's screen changes the clock back, and the BIOS waits for that change's NMI.
+  the crash's screen changes the clock back, and the BIOS waits for that change's NMI;
+- #411: the slave's NMI while the master is in its own crash's entry (copies of Janus's entries with a pause in
+  them) must show both crashes; the control has the master wait as long in its own code before it fails, and shows
+  the slave's alone. A tree from before #411, its entries with only the pause, shows the slave's alone on the three.
 --sdk <sdk> builds the discs with another tree's sdk: one from before #25 and #368 must fail (the project leaves out
 the three discs that need what this one has), and so must a copy of this one with a piece taken out.
 
@@ -178,6 +185,9 @@ def expected_of(name):
 	if name == "crash_cxx":
 		return Expected(ADDRESS, "master", marks("main.c", ["ADDRESS"])[:3] + [mark_line("cxx_frame.cpp", "CXX"),
 			mark_line("main.c", "CXX")])
+	# #398: inline_read inlined into inline_sum, inlined into main: three frames at one address.
+	if name == "crash_inline":
+		return Expected(ADDRESS, "master", marks("inline.c", ["INLINE"]))
 	if name == "crash_copy":
 		return Expected(ADDRESS, "master", [("no_unwind_copy", None, 0), ("pr?",) + mark_line("main.c", "COPY", 1)], "?")
 	m = re.fullmatch(r"crash_job_(assert|address)_(?:all|job|poll)", name)
@@ -217,15 +227,18 @@ def mark_line(source, case, frame=None):
 # The discs whose crash must be the one expected_of gives.
 PLAIN = ["crash_address", "crash_undefined", "crash_null", "crash_assert", "crash_unknown", "crash_wild", "crash_copy",
 	"crash_broken", "crash_interrupt", "crash_slave_masked", "crash_slave_clock",
-	"crash_slave_own_nmi", "crash_slave_abort", "crash_cfi", "crash_cxx"]
+	"crash_slave_own_nmi", "crash_slave_abort", "crash_cfi", "crash_cxx", "crash_inline"]
 JOBS = ["crash_job_%s_%s" % (case, wait) for case in ("assert", "address") for wait in ("all", "job", "poll")]
 SLOW = ["crash_job_slow_%s" % wait for wait in ("all", "job", "poll")]
 PLACES = ["row", "loaded", "branch", "slot", "call", "call_slot", "ret", "ret_slot", "ret_tail", "not_taken", "two"]
 OTHERS = ["crash_registers", "crash_nosymbols", "crash_overwrite", "crash_nested", "crash_default", "crash_slave_both",
 	"crash_slave_master", "crash_slave_clock_master", "crash_slave_late", "crash_slave_stack", "crash_slave_own_nmi_out", "crash_slave_nmi",
-	"crash_oversize", "crash_heap"]
+	"crash_oversize", "crash_heap", "crash_slave_entry", "crash_slave_entry_call", "crash_slave_entry_assert",
+	"crash_slave_entry_out"]
 # What a tree from before #25 has no symbols for.
-NEW_ONLY = ["crash_broken", "crash_overwrite", "crash_slave_late", "crash_oversize", "crash_heap", "crash_cfi", "crash_cxx"]
+NEW_ONLY = ["crash_broken", "crash_overwrite", "crash_slave_late", "crash_oversize", "crash_heap", "crash_cfi", "crash_cxx",
+	"crash_inline",
+	"crash_slave_entry", "crash_slave_entry_call", "crash_slave_entry_assert", "crash_slave_entry_out"]
 # #410: the symbols' size crash_heap's disc is run with, past high work RAM's 1 MB and a multiple of jsym.h's
 # JSYM_EMBED_ALIGN: the heap would start past its end, and the crash's sum would read past work RAM.
 HEAP_PAST_SIZE = 0x00200000
@@ -322,9 +335,15 @@ class Report:
 		self.frames = rest[1 + REGISTER_ROWS:]
 
 
-def addr2line(tools, elf, address):
-	r = subprocess.run([str(tools) + "addr2line", "-e", str(elf), "%x" % address], capture_output=True, text=True)
-	path, _, line = r.stdout.strip().split(" (")[0].rpartition(":")
+def addr2line(tools, elf, address, level=0):
+	"""The file and line of an address, or with a level, of its level-th inlined call out (addr2line -i's lines, the
+	innermost first; #398)."""
+	r = subprocess.run([str(tools) + "addr2line", "-i", "-e", str(elf), "%x" % address], capture_output=True,
+		text=True)
+	lines = r.stdout.strip().splitlines()
+	if level >= len(lines):
+		return None, 0
+	path, _, line = lines[level].split(" (")[0].rpartition(":")
 	return path.replace("\\", "/").rpartition("/")[2], int(line) if line.isdigit() else 0
 
 
@@ -342,6 +361,7 @@ def frames_problem(report, expected, tools, elf):
 		got = got[:-1]
 	if len(got) != len(expected.frames):
 		return "%d frames, not %d: %s" % (len(got), len(expected.frames), got)
+	previous, level = None, 0
 	for line, want in zip(got, expected.frames):
 		prefix = ""
 		if len(want) == 4:
@@ -351,8 +371,11 @@ def frames_problem(report, expected, tools, elf):
 		m = FRAME_RE.match(line)
 		if not m or (m.group(1), m.group(3), m.group(4)) != (prefix, function, where):
 			return "%r isn't %r" % (line, "%sXXXXXXXX %s%s" % (prefix, function, " " + where if where else ""))
-		if file and addr2line(tools, elf, int(m.group(2), 16)) != (file, number):
-			return "addr2line says %s for %r" % (addr2line(tools, elf, int(m.group(2), 16)), line)
+		# A frame at the address of the one before is the call that one was inlined in (#398).
+		level = level + 1 if m.group(2) == previous else 0
+		previous = m.group(2)
+		if file and addr2line(tools, elf, int(m.group(2), 16), level) != (file, number):
+			return "addr2line -i says %s for %r" % (addr2line(tools, elf, int(m.group(2), 16), level), line)
 	return None
 
 
@@ -508,24 +531,36 @@ def check_nested(shown, glyphs):
 		"crash_nested: its three frames, with no names", "%r" % report.frames)
 
 
-def check_both(shown, glyphs):
-	"""Both CPUs fail: the master's crash, whole, and the slave's title and frames after it."""
-	text = check_text("crash_slave_both", shown, glyphs, "master")
+def check_both(shown, glyphs, name="crash_slave_both", case="CASE_BOTH", title=ILLEGAL, mark="MASTER"):
+	"""Both CPUs fail: the master's crash, whole, and the slave's title and frames after it. #411's discs have the
+	slave's NMI come while the master is in its crash's entry (slave.c's CASE_ENTRY)."""
+	text = check_text(name, shown, glyphs, "master")
 	if text is None:
 		return
 	tail = "The slave SH-2 failed too:"
 	lines = text.rstrip("\n").split("\n")
 	at = lines.index(tail) if tail in lines else len(lines)
 	report = Report("\n".join(lines[:at]))
-	want = frame_texts([mark_line("slave.c", "MASTER", 0), master_call("SLAVE_CASE == CASE_BOTH")])
+	want = frame_texts([mark_line("slave.c", mark, 0), master_call("SLAVE_CASE == " + case)])
 	got = [line.partition(" ")[2] for line in report.frames]
-	check((report.title, report.cpu) == (ILLEGAL, "master") and got == want, "crash_slave_both: the master's crash",
+	check((report.title, report.cpu) == (title, "master") and got == want, name + ": the master's crash",
 		"%r, %s, %r, not %r" % (report.title, report.cpu, got, want))
 	want = [ADDRESS] + frame_texts(marks("slave.c", ["ADDRESS"]))
 	got = lines[at + 1:at + 2] + [line.partition(" ")[2] for line in lines[at + 2:]]
-	check(got == want, "crash_slave_both: and the slave's after it", "%r, not %r" % (got, want))
-	check(shown.sci["slave"].startswith(ADDRESS + "\nOn the slave SH-2:\n"), "crash_slave_both: the slave sent its own",
+	check(got == want, name + ": and the slave's after it", "%r, not %r" % (got, want))
+	check(shown.sci["slave"].startswith(ADDRESS + "\nOn the slave SH-2:\n"), name + ": the slave sent its own",
 		"%r" % shown.sci["slave"][:80])
+
+
+def check_entry_out(shown, glyphs, tools):
+	"""#411's control: the master waits in its own code as long as the entry's pause, and the slave's NMI comes
+	before it fails. The slave's crash is shown alone, as the entry's discs would show it if the NMI's entry took it
+	there."""
+	name = "crash_slave_entry_out"
+	report = check_crash(name, shown, Expected(ADDRESS, "slave", marks("slave.c", ["ADDRESS"])), glyphs, tools)
+	check(report is not None and "The slave SH-2 failed too:" not in shown.sci["master"]
+		and "On the master SH-2:" not in shown.sci["master"],
+		"control: %s: the slave's crash alone, the master's never came" % name, "%r" % shown.sci["master"][:120])
 
 
 def check_master(name, shown, glyphs):
@@ -674,6 +709,13 @@ def run_release(run, build, tools, base, only, old):
 		"crash_heap": lambda s: check_unnamed("crash_heap", s, glyphs, "the symbols' size was overwritten", tools),
 		"crash_nested": lambda s: check_nested(s, glyphs),
 		"crash_slave_both": lambda s: check_both(s, glyphs),
+		# #411: the slave's NMI with the master in its crash's entry, at its first instruction, before its call to C
+		# and in an assert's; and the control, the master waiting in its own code.
+		"crash_slave_entry": lambda s: check_both(s, glyphs, "crash_slave_entry", "CASE_ENTRY"),
+		"crash_slave_entry_call": lambda s: check_both(s, glyphs, "crash_slave_entry_call", "CASE_ENTRY"),
+		"crash_slave_entry_assert": lambda s: check_both(s, glyphs, "crash_slave_entry_assert", "CASE_ENTRY_ASSERT",
+			assert_title("slave.c", "ENTRYASSERT", "value == (_zero + 1)"), "ENTRYASSERT"),
+		"crash_slave_entry_out": lambda s: check_entry_out(s, glyphs, tools),
 		"crash_slave_master": lambda s: check_master("crash_slave_master", s, glyphs),
 		"crash_slave_clock_master": lambda s: check_master("crash_slave_clock_master", s, glyphs),
 		"crash_slave_late": lambda s: check_master("crash_slave_late", s, glyphs),
@@ -688,7 +730,8 @@ def run_release(run, build, tools, base, only, old):
 		if wanted(name) and name == "crash_heap":
 			judge(Shown(run, heap_past(build, base, name), name, base, FRAMES))
 		elif wanted(name):
-			judge(show(name, FRAMES_LONG if name in ("crash_slave_stack", "crash_slave_both") else FRAMES))
+			judge(show(name, FRAMES_LONG if name in ("crash_slave_stack", "crash_slave_both") or name.startswith(
+				"crash_slave_entry") else FRAMES))
 
 
 def main():

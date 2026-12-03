@@ -1036,3 +1036,48 @@ _shared_display_set(bool display)
 
 #include "vdp2.inc"
 #include "vdp2-async.inc"
+
+/* For vdp2/usage.h (#388): the VDP2 VRAM the default parameters take while
+ * they are started, [first, end) as CPU addresses, DBGIO_VDP2_DEFAULT_BANK's
+ * last DBGIO_VDP2_DEFAULT_SIZE bytes. false when they aren't */
+bool
+__dbgio_vdp2_default_vram_get(uintptr_t *first, uintptr_t *end)
+{
+    if (!_reads_owned) {
+        return false;
+    }
+
+    *end = VDP2_VRAM_ADDR(DBGIO_VDP2_DEFAULT_BANK + 1, 0);
+    *first = *end - DBGIO_VDP2_DEFAULT_SIZE;
+
+    return true;
+}
+
+/* For vdp2/usage.h (#388): the default parameters' colours while they are
+ * started, in the colour RAM mode in force, as _cram_overlaps looks for them.
+ * false when they aren't */
+bool
+__dbgio_vdp2_default_cram_get(vdp2_cram_t *first, vdp2_cram_t *end)
+{
+    if (!_reads_owned) {
+        return false;
+    }
+
+    const vdp2_cram_mode_t mode = vdp2_cram_mode_get();
+
+    *first = _default_palette_base(mode);
+    *end = *first + (DBGIO_VDP2_DEFAULT_COLOURS * _cram_entry_bytes(mode));
+
+    return true;
+}
+
+/* For vdp2/usage.h (#388): what a library told dbgio_vdp2_cram_claim last,
+ * empty when it told nothing */
+void
+__dbgio_vdp2_cram_claim_get(dbgio_vdp2_cram_user_t user, vdp2_cram_t *first, vdp2_cram_t *end)
+{
+    assert(user < DBGIO_VDP2_CRAM_USERS);
+
+    *first = _cram_claims[user].first;
+    *end = _cram_claims[user].end;
+}

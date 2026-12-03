@@ -588,7 +588,13 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 - **satasset's sprite frames are VDP1 characters** (21-11-2026, #129). A sheet is cut into `FRAME`s, left to
   right, top to bottom; each is padded on the right with the transparent code to a multiple of 8 dots, the
   width step CMDSIZE holds (width / 8 in bits 13-8, height in bits 7-0: at most 504x255), and with zero bytes
-  at its end to a multiple of 8 bytes, CMDSRCA's unit. One bank serves the whole sheet, numbered by first
+  at its end to a multiple of 20H bytes, where a character starts (02-12-2026, #352: CMDSRCA is the address / 8
+  with its low two bits 0, ST-013-R3 6.5, p. 103). Until #352 the padding was 8 bytes, CMDSRCA's unit, and a sheet
+  whose frame isn't a multiple of 32 bytes (12x10 at 4 bits: 80) couldn't be copied as it was and drawn through the
+  draw list, which asks for the 20H the same page gives: frame 1 stopped on its assert. The page is the one
+  description, so 20H is the boundary; the font's glyphs (32 and 64 bytes) don't change, and `loadSprite` copies a
+  sheet in one go. `//?` What the VDP1 does with a CMDSRCA whose low two bits aren't 0 isn't measured on the
+  console. One bank serves the whole sheet, numbered by first
   appearance frame by frame; at 4 bits the same 16 words are the colour bank and the lookup table, as an
   opaque word carries bit 15, which the VDP1's lookup table mode passes on as an RGB pixel (htmlsaturn
   vdp1.js). The end codes (dot 15 at 4 bits, 255 at 8) are colours like any other: a program that draws a
@@ -715,6 +721,41 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   Measured on the native emulator with `sdk/tests/lwram` (576058c). Left aside: the same heap made at start in
   `__mm_init`, which measured the same layout (3,188 bytes of control block, 15 blocks of 64 KB) but changed every
   program's binary and wrote into low work RAM whether the program used it or not.
+- **What is used of the four memories without an allocator is read at run time, from those who place things there**
+  (02-12-2026, #388).
+  - **VDP2 VRAM and colour RAM: a query (`vdp2/usage.h`), not a build step and not a watch.** The places are worked
+    out as the program runs (`plane_layer_set` plans when it is called, dbgio takes its bytes when it starts), so no
+    tool sees them at build time; and the VDP2 keeps no record of its own. So it counts what it is told, once where
+    ranges overlap: dbgio's 16 KB and 16 colours while it is started with its default parameters, the colour RAM the
+    libraries' palettes take (the claims they already make to dbgio for #355, read back, so nothing new is asked of
+    them), and the ranges a program adds, its own and its layers' (`plane_layer_usage_add`, `rotation_layer_usage_add`,
+    called by the program after each set). Dead: liblayer2d adding its layers by itself in `plane_layer_set`, which
+    would change every program with planes, and #388 asks that a program that uses none of it doesn't change by a
+    byte. Colour RAM's size is its mode's: in mode 0 the VDP2 writes each entry in both halves (ST-058-R2 Figure 3.10,
+    p. 44), so it has 800H bytes and a range in the second half counts as the first's.
+    //? The coefficient table in colour RAM (RAMCTL CRKTE, p. 45) is nobody's claim: a program that puts it there
+    //? adds it itself.
+  - **The RAM cartridge gets a heap, as low work RAM has** (`mm/dram_cart_heap.h`): a TLSF pool over the cartridge
+    `dram_cart_init` found, from `dram_cart_area_get` for `dram_cart_size_get` bytes, made on the first call, its
+    blocks in `mm_stats_walk` as `MM_STATS_TYPE_DRAM_CART`. One pool for both sizes: Janus's detection gives the 1 MB
+    cartridge's last DRAM #0 mirror (0x22580000) as its area, right before DRAM #1 (0x22600000), one range of 1 MB
+    (`dram-cart.h`'s map). Before a cartridge is found the calls give NULL and the pool stays unmade, so a later
+    `dram_cart_init` still gets its heap. //? Not measured anywhere: the native emulator has no RAM cartridge
+    (`machine.h`'s `CART_OPTIONS` are backup ones), and no console run has had one.
+  - **Sound RAM: `scsp_sound_loaded`.** `scsp_sound_free_get` gives 0 both before the driver and when it is full;
+    the driver's end (`_next`) is never 0 once it is loaded, so that tells them apart.
+  - **What #388 adds to a library's file is at its end, its include with it.** A line added above moves the
+    `__LINE__` of every assert below it: with the three functions in the middle of dbgio's `vdp2.c`, hello, music
+    and the other programs with dbgio, none of them using #388, changed by 16 bytes: line numbers 719 and 730 became
+    764 and 775.
+  - Measured on the native emulator with `sdk/tests/perf_meter.py` (`perf_meter_times`): VDP2 VRAM 94,384 bytes
+    used of 524,288 (dbgio's 16 KB, a 512x256 bit map's 64 KB at 4 bits, the record's and the program's own
+    ranges), colour RAM 230 of 4,096, sound RAM 524,288 used and 0 free after the driver and samples until none
+    fits, each what `perf_meter_test.h` says; its stale control reads them before anything is taken (16,384,
+    32, and sound not known) and fails all three. The cartridge: none on the native, so not shown, and its
+    figures are measured nowhere. A program that uses none of it: of the SDK's 561 discs, built with and without
+    #388 at the same path, the 556 that don't link libmeter are the same byte for byte; the five
+    `game2d_meter` ones show the meter's memory, so they change.
 - **satasset's models come from Wavefront OBJ and MTL first, glTF next** (Sebas, 21-11-2026, #85). OBJ is
   plain text that every modelling tool writes, so its reader is a page of our own (`tools/asset/model.c`)
   and no third party's code comes in; glTF carries normals, materials and textures in one file at the price
@@ -1756,8 +1797,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     draws XB + 1 dots, as the figure's own examples (even widths) do; rounding to the nearest would draw XB + 2 for
     an odd XB. The native already dropped it.
   - **Issues:** a non-textured colour and an RGB word without the MSB treated as transparent (#282), the end codes in
-    64 and 128 colours and with inversion (#283), Gouraud's value at a vertex (#285); the vertex range is #146's.
-    Each has its `//?` in `vdp1.cpp`, and the test leaves those cases out.
+    64 and 128 colours and with inversion (#283), Gouraud's value at a vertex (#285): fixed or chosen on 02-12-2026
+    (the entry below), the test has their cases since; the vertex range is #146's.
   - `//?`: pages 77, 83, 86-88 and 90 are only pictures in the repository's copy of the manual (htmlsaturn's
     `docs/ST-013-R3-061694.md`); what the test takes from them is what the readable pages repeat (CMDCTRL's Dir
     bits, Figure 8.3 p.142; the SPD and ECD rows, p.147) and the code values decisions #129 already uses.
@@ -1767,6 +1808,52 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     (U) and 1.01 (J)): the 36 frames both builds write are the same pixel for pixel; Daytona USA, Sega Touring Car
     and Virtua Fighter 2 at 900 and Sonic 3D Blast at 1800 write no frame on either build, as before. Whether a
     game drew a table word 0000H that landed on a 0000H bank was not measured.
+- **The native VDP1's rules the console decides are taken from the manual's readable pages meanwhile** (02-12-2026,
+  #282, #283, #285). Native only. No console run backs them yet (#1-#3): each has its `//?` in `vdp1.cpp` naming the
+  disc its issue asks for, and the issues stay open until it runs.
+  - **A non-textured part has no transparent pixel** (#282). SPD and the transparent code are the character
+    pattern's (CMDPMOD bit 6, p.79, defines whether the character pattern's transparent pixel is disabled;
+    the SPD row, p.145-147), and the colour mode bits are valid only for sprites, 000B for non-textured
+    parts (p.89). The native skipped a polygon, polyline or line whose CMDCOLR had 0 in the colour mode's bits with
+    SPD 0, as Yabause does, so colour mode 000 lost RGB 8000H and FC00H; now every dot is drawn.
+  - **MSB on sets bit 15 under every dot of a non-textured part** (#282): p.97 says the non-textured colour
+    does not affect the drawing, so CMDCOLR 0000H doesn't keep it from setting the MSB, as the native did.
+  - **Chosen: an RGB word without the MSB stays transparent with SPD 0** (#282). The manual's transparent code for
+    RGB is on p.88, a picture in the repository's copy; Mode 5 says the most significant bit (value 1) encodes
+    the RGB colour (p.91), so a word lacking it is no colour of the mode, and Yabause keeps such words transparent
+    use them. Kept over "0000H only" for those two reasons; the native already did it.
+  - **Chosen: the end code of the 8-bit modes is the byte FFH, before the dot's upper bits are ignored** (#283).
+    pp.86-88 (Figure 6.10, the end code values) are pictures in the repository's copy. For the palette code, mode 2
+    discards the upper 2 bits and mode 3 the upper 1 bit (p.91); the end code is a value of the pattern. The native
+    compared the masked dot, as Yabause does: in 64 colours 3FH, 7FH, BFH and FFH were all
+    end codes, and Yabause, finding that cutting lines there dropped dots the console draws in Scud and that no end
+    code left white lines around its sprites, turned code 63 transparent; in 128 colours it compared the 7-bit dot
+    with FFH and found none. FFH alone fits both of Yabause's symptoms: 3FH, 7FH and BFH draw colour 63, FFH ends.
+  - **Chosen: an inverted line meets its end codes in the character's order** (#283). Figure 6.10's picture text
+    (p.87) reads "Drawing with no inversion (left to right)" and "Drawing with horizontal inversion (right to
+    left)", with the character's dots 0-F laid out F to 0: the inverted line is drawn from its right end. So the
+    first end code from the character's left is transparent and the second stops the drawing, leaving the dots
+    after it in the character, the line's left end on the screen. The native read the character from its right
+    end and met them in the reverse order. `_drawLine` finds them first, from the line's right end, since its walk
+    goes from the left.
+  - **Gouraud shading gives each vertex its own entry** (#285). The R, G, and B values computed by
+    interpolation across the four points (or two points for lines) are added to the colour (p.64, Table 5.3 p.65), so
+    the dot at a vertex takes that vertex's entry. The native stepped the colour before each dot and divided by the
+    dots (a line by its greedy walk's count, which it doesn't draw), so a line from 1FH to 00H over 16 dots began
+    at 1DH and a quad's last row and column stopped a step short of C and D. Now the first dot or row takes its
+    vertex's entry and the steps are the dots (rows) less one. `//?`: how the console steps between the vertices
+    (precision, rounding) the manual doesn't say; here a double per channel truncated, and the test checks the
+    vertices and that each channel stays between its two entries without turning back.
+  - Measured on Windows, the three with #281's SMPC change at the branch's last commit: `vdp1_commands` passes 86
+    of 86; the control, this test on the core before (9212ad39), fails the eight new cases (non-textured colours
+    with SPD 0 and MSB on over colour 0000H; the end codes in 64 and 128 colours with ECD 0 and with inversion;
+    Gouraud's vertices on a line, a polygon and a distorted sprite) and passes the other 78, the ECD 1 cases among
+    them. emu ctest 38 of 38. The README's VDP1 tests (mic3d, layer2d, model, game2d, sprite types, fx, gradation,
+    text, dbgio, the viewer, the VDP1 environment modes and the frame checks, 118 commands) pass, but
+    `fade_control`, the control that must fail, which fails on both builds; their frames are judged by their own
+    rules, not compared with the base's pixel for pixel. The games A/B (`build/i117_games_ab.py`, Virtua Cop, X-Men:
+    Children of the Atom, Street Fighter Alpha and Daytona USA, frames 900 to 3600, `--jobs 1`): 16 of 16 the same
+    pixel for pixel. Linux and macOS not run; no console run.
 - **A Janus disc's product ID is `saturn_add_disc`'s `IP_PRODUCT_ID`, `JANUS` by default** (23-11-2026, #167).
   libyaul's `ip.sx` fixed `T-99901G`, Real Bout Garou Densetsu's demo, which the native's table of games
   (`cart.cpp`'s `CART_GAMES`, from Mednafen's database) gives the 1 MB RAM cart: every Janus disc ran with a
@@ -3061,8 +3148,33 @@ The frame of the project. The work itself lives in the repository's GitHub issue
       before them (`__exception_user_break_slave`). satsym now takes global symbols with no type that aren't inside
       a function with a size, and its test takes the same from readelf.
     - **LTO put `main` inside `__sys_init`** in some programs, so a list ended with `__sys_init main.c:80`. The start
-      calls it through a pointer GCC can't see through. satsym doesn't read the names of inlined functions (#398) or
-      `.eh_frame` (#397).
+      calls it through a pointer GCC can't see through. satsym didn't read `.eh_frame` (#397).
+    - **A function GCC inlined is a frame of its own** (02-12-2026, #398), as `addr2line -f -i` lists it: at the same
+      address, before the function it was inlined into, with its own name and line, and that function at the line of
+      the call. satsym reads `.debug_info`'s `DW_TAG_inlined_subroutine`s (`tools/sym/dwarf_info.c`: DWARF 2 to 5,
+      `DW_AT_ranges` from `.debug_rnglists` or `.debug_ranges`, the name through `DW_AT_abstract_origin` and
+      `DW_AT_specification`, the linkage name first, as binutils does, `DW_FORM_ref_addr` across units, as LTO
+      writes them). Which call an address is in is binutils' rule too: the smallest range that holds it, the later
+      one on a tie. The table (version 2) has a block of inline rows, one run a function: the calls, each its parent's
+      number (parents first), its name, its call's file and line and its ranges as offsets from the function's start,
+      in ULEB128s. Measured: `satsym_test.py`'s program, at -O2 and -Og, 239 and 240 of 743 and 740 addresses with
+      inlined functions, every frame as `addr2line -f -i` gives it; 9212ad39's satsym fails at exactly those.
+      hello (an LTO link): `satsym_test.py` passes on Linux's, every frame as binutils' Linux `addr2line` gives it
+      at all 23,084 addresses, 10,695 with inlined functions; on Windows' (its disc the same bytes), the Linux
+      `addr2line` and `llvm-symbolizer` 18 give satsym's frames at all of them. Not a reference there: the Windows
+      build of the same `addr2line` (2.44), which gives others at 66 of them, and others again when the same
+      addresses are asked in another order. The
+      crash screen: `crash_inline` fails in `inline_read`, inlined twice into `inline_sum`, itself inlined into
+      `main`, and `crash.py` reads the three frames at the same address; with `_frame_put`'s loop off it reads
+      one, "1 frames, not 3". The table, on the same Debug hello: 43,540 bytes with 9212ad39's satsym, 51,992
+      with the inline rows (454 calls), which `satsym embed --limit` (#410) takes; the 34,512 below was an
+      earlier, smaller hello.
+    - **Two functions on the same bytes** (GCC's `-fipa-icf`, as LTO links): satsym names them as functions.c's
+      rule keeps one (the first name in strcmp order), the DWARF says which one the code is. `satsym_test.py`
+      takes either for the outermost frame. A name `addr2line` takes from the ELF symbol is compared as satsym
+      writes it (`__deinit.lto_priv.1` is `_deinit`); where an address has no line at all, `addr2line` names the
+      nearest ELF symbol, an assembler label among them (`L_even` in newlib's memcpy), and the name isn't
+      compared there.
     - gas gives a source line to an instruction and not to a `.word`, so an undefined code written as one has the line
       before it, for `addr2line` too.
   - **The symbols are in the program's binary.** `satsym embed` adds the table at `___end`, which is where the binary
@@ -3651,8 +3763,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     (p.17). bus.js gave it its 2000-cycle default (~75 us) because the only copy it had read the "320m" of p.12 as
     the status's time, which the games' ~0.8 INTBACK a frame ruled out; p.17 and p.36 make 320 ms the maximum of the
     whole INTBACK with its peripheral data. A peripheral batch keeps the 2000 cycles: on the console it waits for
-    V-BLANK-OUT, which the native doesn't (#281).
-  - RESD: manual says the default at power-on is disabled (p.33, p.34) and 1: Reset disable (default) (p.39);
+    V-BLANK-OUT, which the native didn't until #281.
+  - RESD: at power-on the setting is disabled by default (p.33, p.34) and "1: Reset disable (default)" (p.39);
     `smpcResetHab` started enabled (bus.js, a `//!wip` since 16-07-2026 for want of a way to measure the boot).
   - OREG10's bit 4 is "1B" in the manual (p.40), as bits 5 and 2; the native reported the slave there, as Mednafen
     does (Yabause keeps the 1). The manual is chosen over an emulator; a console reading of OREG10 with the slave off
@@ -3664,8 +3776,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     2.4 makes it type C, whose flow has no interrupt (p.13, figure 2.3). Two places against one: no interrupt.
   - Open, each with its issue and a `//?` at the spot: SYSRES does nothing (#278); CKCHG leaves VDP1, VDP2, SCU and
     SCSP as they were and gives the NMI at the write, and what MSHON (type A) does to a master that issues it is not
-    stated (#279); CDON and CDOFF don't reach the CD block (#280); the INTBACK peripheral session never ends and
-    doesn't wait for V-BLANK-OUT (#281). Also `//?`: commands the slave may not issue (Table 2.5, p.20) are executed,
+    stated (#279); CDON and CDOFF don't reach the CD block (#280); the INTBACK peripheral session never ended and
+    didn't wait for V-BLANK-OUT (#281). Also `//?`: commands the slave may not issue (Table 2.5, p.20) are executed,
     what the SMPC does then not being stated; SETTIME's day of the week is derived from the date, not kept.
   - Measured: `smpc_commands`, 78 checks and 4 open, passes on Windows and Linux (WSL), 25 of 25 tests each with the
     case files; macOS not run. The control, the same test on the core before: 6 fail, one or two per rule (SSHON's
@@ -3676,6 +3788,29 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     each, byte for byte). A build with only the INTBACK status time back at 2000 cycles gives the before's four
     frames byte for byte, so the 300 us explain them; builds with only the clock conversion or only RESD and OREG10
     back give the after's.
+
+- **The native SMPC's INTBACK peripheral session ends and collects from V-BLANK-OUT, as ST-169-R1 says**
+  (02-12-2026, #281). Native only; no console run backs the timing yet.
+  - **It ends three ways** (p.50): with all the data sent (once no peripheral data is left, the INTBACK command
+    ends, p.53), at V-BLANK-IN when the time is over, and with BREAK. The native kept the session open after the
+    last batch (NPE 0) and through V-BLANK-IN, so a continue after the last batch sent the stream again.
+    `SystemBus::_intbackBatch` closes it with the batch that has no data left, `_intbackEnd` with BREAK or V-BLANK-IN.
+  - **Collection begins at V-BLANK-OUT** (p.17, p.56). The native sent the first batch 2000 cycles after the status
+    (or the command, peripherals alone) wherever in the frame it was; now a batch asked before V-BLANK-OUT waits for
+    it, and one asked after it is sent at the command's latency.
+  - **SF stays busy between batches** (p.43: once the SMPC asks for an interrupt, SF switches to busy value '1'):
+    the status or a batch with more to come leaves SF at 1 until the next continue or BREAK, as Janus's handler
+    expects; the native cleared it with each interrupt.
+  - `//?`: what the SMPC writes to SR and whether it interrupts when the time is over at V-BLANK-IN, and what an
+    INTBACK issued between V-BLANK-OUT and V-BLANK-IN of another frame does, the manual doesn't say; a SAROO run
+    of a probe disc would.
+  - Measured on Windows: `smpc_commands` 83 checks, 0 failed, 3 open (#278-#280); the control, this test on the core
+    before (9212ad39), fails the five new checks. `smpc_peripherals` 37 of 37 on both. Janus's input layer
+    (`sdk/samples/input`, the README's 14 cases, the pad, the Arcade Racer (`wheel`) and the 6P multitap (`tap1`,
+    `tap2`) among them, one at a time) passes 14 of 14 on both builds. emu ctest 38 of 38. The games A/B (Virtua
+    Cop, whose logo htmlsaturn kept the session open for, X-Men: Children of the Atom, Street Fighter Alpha and
+    Daytona USA, frames 900 to 3600, `--jobs 1`): 16 of 16 the same pixel for pixel. Linux and macOS not run; no
+    console run.
 
 - **The native VDP2 composes the top image with its second image only, from the images it keeps at each pixel**
   (28-11-2026, #274). Checked against ST-058-R2's chapters 4 (bitmaps, transparent dots), 7 (back screen), 10-14
@@ -4442,6 +4577,48 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - **Video is its own issue, #400** (01-12-2026, Sebas). #17's title asked for STM and Cinepak, but #50 rules them
     out: Cinepak is only the yardstick. #17 is only streamed audio now. #400 is the player, for the codec of our
     own that #50 has to design, and it waits for that. Nothing of it is started.
+- **After a key on the driver follows CA only once it has given 0** (02-12-2026, #403). The driver finds where a
+  slot reads by its CA: a stream's ring is in block 0 or 1 by it, a feed's slot in block 0 to `blocks - 1`, and each
+  block the slot leaves is refilled or cleared (#175, #17). Right after a key on, CA could still be the last play's:
+  ST-077-R2 says KYONEX executes the key on of every slot whose KYONB is set (p. 35, Figure 4.8) and that CA gives how
+  far from SA the slot's output is, in units of 4096 samples (p. 89, the register on p. 28), and neither page says
+  when, after KYONEX, CA gives the new play's. No console run has measured it. The native's key on puts it at 0 at
+  once (`ScspEngine::_keyOn` sets `fcnt` to 0), so the native can't show what the console does.
+  - **What changed**: `feed_service()` and `stream_service()` take the slot to be in block 0, where every play starts,
+    until CA has given 0 since the key on (`ca_is_new()`, `driver.c`). A play is in block 0 for its first 4096
+    samples, 93 ms at 44.1 kHz, and the driver reads a slot's CA at every pass of its loop, far more often. Before,
+    a feed replayed on a slot stopped in block 2 would have taken an old CA of 2 as two blocks played: it would have
+    cleared blocks 0 and 1 of the new play while the slot played them, and counted them in ENTERED, which the SH-2
+    writes by.
+  - `//?` If the console kept the old CA for longer than a play's first block, no reading of CA could tell the two
+    plays apart, and the driver would need another clock (timer A counts samples). That is the console's run in
+    #403's Done when: a slot played until CA isn't 0, keyed off and on, its CA read again and again right away, with a
+    slot that never played beside it.
+  - **The check**, `sdk/tests/sound_replay.py` (native only): a sound played on slot 0 at 0.75 of its rate, stopped
+    in the ring's block 1 (a stream) or 2 (a feed of 6 blocks), and played again on slot 0 on the left beside slot 1,
+    which never played, on the right. Both channels must be the sound from its first sample, interpolated (#376), from
+    the frame they were keyed on. Four builds of the driver each: as programs have it; as it was before #403
+    (`SOUND_DRIVER_TEST_CA_UNWAITED`); with a model of an old CA (`SOUND_DRIVER_MODEL_CA_STALE`: after a key on, the
+    first 4 reads of a slot's CA give the last read before it); and the control, the model with the driver as it
+    was, whose left channel must lose the replay's start and whose right channel must not. The model is not the
+    console: it shows that the driver doesn't depend on when CA changes, and that the check sees it when it does.
+  - **The run** (native emulator, BIOS 1.01a (U), Windows, 02-12-2026, 1,600 frames a disc): every channel of the
+    three builds that must pass is the sound from its first sample to its last, in 23 blocks (the stream) or 14 (the
+    feed), the worst block's residual 5.5e-05 against the 0.001 bound, the floor model 0.66 off (#376). The driver as
+    it was before #403 passes too: on the native it can't lose a replay's start. The control's replayed slot loses
+    it, the left: the stream's first block 0.72 off the sound (45 failures), the feed's 1.0 (22 failures, its first
+    blocks cleared under the slot); its right channel, the slot that never played, is the sound whole, as in the
+    other builds. So with a CA that keeps the last play's for 4 reads, the driver of #403 starts the replay from its
+    first sample and the driver before it doesn't.
+  - Measured on the way, on the native: a stream's command keys its slot on after copying the ring's first block, so
+    the second of two `STREAM`s sounded 1,034 outputs (23 ms) after the first; a feed of 6 blocks was ready to key on
+    5 to 6 frames after its open (the driver clears 256 samples a pass), and two opened together 10 frames after.
+    `scsp.h` says "some 10 ms a channel for 8 blocks": `//?` the native is about ten times that, and whether the
+    native's 68000 or the figure is wrong isn't known (the console's own time isn't measured).
+  - **Linux** (WSL, gcc, its own tools and SDK, round 3's native): the same result, and the 8 discs' `A.BIN` and the
+    4 drivers byte for byte the Windows ones. `sound_stream`, `song`, `audio_stream` pass on both as before; on
+    Windows `sound_pcm`, `cdda`, `fs_load` and `audio_stream`'s three controls too.
+  - Not run: the console (#403's Done when, above); macOS.
 - **A modern video decoder doesn't fit in two SH-2 at a size worth playing** (30-11-2026, #50). `sdk/tests/video.py`
   encodes a clip with x264 as H.264 baseline (one I frame, then P frames with one reference), decodes it on the
   native with h264bsd (Android's decoder, 42bcb5d, Apache 2.0, cloned by `--fetch` and only measured) and checks the
@@ -4953,8 +5130,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     come into view whenever it is called. Names read from one bank keep to p. 33's limit of two, and dbgio's are in
     that bank too, so an assert's screen reads its names from B1 alone (#344). `loadTileMap` turns the display off
     while it writes, because the other banks have no timing for the CPU. A map is shown in the frames that draw it.
-  - **Two limits of other parts**: satasset's frames start on 8 bytes and the draw list wants 20H (#352), so
-    `loadSprite` copies them one by one. The native's VCNT counts from VBLANK-IN (#357), so Janus's wait for line 0
+  - **Two limits of other parts**: satasset's frames started on 8 bytes and the draw list wants 20H (#352), so
+    `loadSprite` copied them one by one until satasset padded them to 20H (02-12-2026). The native's VCNT counts from VBLANK-IN (#357), so Janus's wait for line 0
     holds the CPU for the display. A loop that only waits closed 100 frames in 200 fields on the native and on
     htmlsaturn, and 200 on a scratch copy of htmlsaturn whose VCNT counts from the display's first line, its one
     change. So a frame is one field when its work fits. `//?` Not measured on the console, nor on a native with that
@@ -5294,6 +5471,35 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - **Not measured:** macOS; the console, which #392's one sector per read, #393's filters and #394's loading under
     a sound wait for; the make build; the emulator's ctest on Linux. The whole run wasn't repeated after 459ae41b:
     only what's named above.
+- **The SDK's fourth round of 02-12-2026, joined and verified once for each platform** (#221, #268, #281-#283, #285,
+  #289, #291, #295, #313, #352, #357, #358, #360, #363, #382, #388, #390, #396, #398, #401-#403, #407, #411). Seven
+  implementation branches over 056effe5, each one's measurements in its own commits: the native SH-2's on-chip modules
+  (#221, #268, #313, #360), the bus, the VDP2 and the SCSP (#289, #291, #295, #357, #363, #382), the native VDP1 and
+  SMPC (#281-#283, #285), the CPUs and the kernel (#358, #390, #407, #411), the libraries (#396, #401, #402), the
+  tools (#352, #388, #398) and the sound driver (#403). bd3c9ff0 is the tree that ran whole, emulator included: this
+  round changes `emu/`, so its ctest and the ten games ran again.
+  - **Windows** (MSVC emulator and tools, Ninja SDK, BIOS 1.01a (U)): the emulator's ctest (56 of 56), the SDK's
+    build, the host tests, the README's commands and the round's own, the 14 input cases, and the save state on
+    mic3d_fov0_split. Of 303 steps, 286 end ok and 14 give what's expected (the controls that must fail, sgl_math's
+    seven (#256), satdisc_test's 77 without xorriso). Of the other 3, log.py failed in its own build (`ranlib`
+    denied on libfiber.a, a file in use) and passed when run again; the two left are pong's.
+  - **Linux** (WSL, GCC, from a copy of bd3c9ff0): the tools, the emulator and its ctest, the whole SDK and the host
+    tests. Of 244 steps, 239 end ok and 2 give what's expected. The other 3: pong's two, and assets_cc0.py, as the
+    copy has no repository, as in rounds 2 and 3. The **566 programs are Windows's, byte for byte**.
+  - **The ten games, A/B against 056effe5's emulator:** 29 of 40 frames are the same and 11 are another moment of
+    the same attract mode, each one looked at frame by frame, none showing a fault.
+  - **Pong fails on both platforms, and it is #423, not a bug of the game library.** #357 made VCNT count from the
+    display's first line, so game2d runs at one field a frame (60 a second) where it ran at 30. Janus's INTBACK
+    doesn't start while the program hasn't processed the last result, so at 60 the pads were read every second field,
+    and pong.py's model, which reads them every frame, finds the match apart at frame 79. 962dafa7 (on
+    `sdk-r4-pads-423`, not in this round) double-buffers the OREGs so an INTBACK runs every field: with it pong passes
+    with one input delay for the whole match, pong_control fails at frame 147 as its model predicts, and the input
+    cases, game2d, text, save, smem_intback and perf_meter pass on both platforms. But music_sample.py and its control
+    then fail on both platforms and on 9212ad39's emulator too: the left channel's QOA decode goes wrong from output
+    sample 6478, a smooth decaying error as one wrong input byte gives. That is #424, open, with what was ruled out;
+    #423 waits for it.
+  - **Not measured:** macOS; the console, which #281's collection from V-BLANK-OUT, #282, #283 and #285's VDP1 dots,
+    #289's timers and #295's zeroed RAMs wait for; the make build.
 
 ## Hardware on the bench
 

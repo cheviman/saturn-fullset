@@ -2,9 +2,9 @@
  *    Name:         list.c
  *    Description:  SGL's VDP1 list (#18, #271): what a frame's sprites and models become, from spec/sgl/sprite.md's
  *                  "The list of a frame", with slWindow and slZdspLevel (spec/sgl/polygon.md)
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     02-12-2026 (0.1.1: _sgl_words_swap for slDispSpriteHV's turn, #401)
  *    Author:       Sebastian Toyos
  *
  *    Why this isn't liblayer2d's draw_list (#15): draw_list opens its list once and sorts all of it together,
@@ -238,7 +238,7 @@ slWindow(int16_t left, int16_t top, int16_t right, int16_t bottom, int16_t depth
 	return true;
 }
 
-static void
+void
 _sgl_words_swap(uint16_t *command, uint32_t a, uint32_t b)
 {
 	/* A corner is two words, x and y. */

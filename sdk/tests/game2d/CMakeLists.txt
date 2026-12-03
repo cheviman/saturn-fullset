@@ -5,9 +5,9 @@
 #               game2d_text is the text at the screen's edges (#373), for features.py. game2d_meter_<case> is
 #               libmeter beside the fourth palette and the fourth map, in both orders (#406), for meter.py.
 #               sdk/CMakeLists.txt adds this folder only when the 68k toolchain is there, as the sounds need it.
-# Version:      0.3.0
+# Version:      0.3.1
 # Created:      30-11-2026
-# Modified:     01-12-2026 (#385 map_stale, #406 the meter's discs)
+# Modified:     02-12-2026 (#352 sheet_align)
 # Author:       Sebastian Toyos
 
 set(_samples "${CMAKE_CURRENT_SOURCE_DIR}/../../samples")
@@ -49,7 +49,7 @@ saturn_add_sound_driver(pong_control)
 # The limits of limits.c, each with its number there.
 foreach(_limit IN ITEMS "commands=1" "text_colors=2" "sprite_palettes=3" "sprite_vram=4" "sounds=5" "sound_ram=6"
 		"radius=7" "line=8" "color=9" "camera_left_on=10" "frame=11" "maps=12" "front_maps=13" "map_twice=14"
-		"action=15" "map_vram=16" "map_stale=17")
+		"action=15" "map_vram=16" "map_stale=17" "sheet_align=18")
 	string(REPLACE "=" ";" _pair "${_limit}")
 	list(GET _pair 0 _name)
 	list(GET _pair 1 _number)
@@ -69,6 +69,10 @@ foreach(_limit IN ITEMS "commands=1" "text_colors=2" "sprite_palettes=3" "sprite
 		saturn_add_asset(${_disc} "${_samples}/tiles/big.png" FORMAT tile8 CELL 16)
 		saturn_add_asset(${_disc} "${_samples}/pcm/tone8.wav" FORMAT pcm NAME beep)
 		saturn_add_sound_driver(${_disc})
+		# A sheet of 80-byte frames, padded to 20H by satasset and to 8 bytes by the past disc (#352).
+		if(_name STREQUAL "sheet_align")
+			saturn_add_asset(${_disc} "${_samples}/tiles/sheet.png" FORMAT sprite4 FRAME 12x10 NAME sheet4)
+		endif()
 	endforeach()
 endforeach()
 

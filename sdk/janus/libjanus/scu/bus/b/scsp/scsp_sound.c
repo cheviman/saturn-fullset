@@ -10,9 +10,9 @@
  *    Description:  The SH-2 side of Janus's sound driver (scsp.h): it loads the 68000 driver into sound
  *                  RAM, copies samples after it (a long one with its ring, #175), and sends commands through
  *                  the mailbox (scsp/sound.h); a song's image (scsp/song.h, #107) loads as a sample does.
- *    Version:      0.4.2
+ *    Version:      0.4.3
  *    Created:      23-11-2026
- *    Modified:     01-12-2026
+ *    Modified:     02-12-2026 (#388: scsp_sound_loaded)
  *    Author:       Sebastian Toyos
  */
 
@@ -504,4 +504,12 @@ scsp_sound_song_tracks_set(uint32_t off)
 	e[E(SCSP_SOUND_E_TRACKS_LO)] = (uint16_t)off;
 
 	return scsp_sound_queue_entry(e);
+}
+
+// _next is past the driver from scsp_sound_init() on, never 0 then: what tells a full sound RAM (free 0) from one with
+// no driver (#388).
+bool
+scsp_sound_loaded(void)
+{
+	return (_next != 0);
 }

@@ -4,9 +4,9 @@
  *                  table its crash screen reads (build), checks a table against its ELF (verify),
  *                  looks up addresses in a table (lookup), and puts the table in the program's own
  *                  binary (embed), which is how it gets to the console.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      19-11-2026
- *    Modified:     01-12-2026
+ *    Modified:     02-12-2026 (#398: the inlined calls, from .debug_info)
  *    Author:       Sebastian Toyos
  */
 
@@ -16,6 +16,7 @@
 #include <string.h>
 
 #include "dwarf_frame.h"
+#include "dwarf_info.h"
 #include "dwarf_line.h"
 #include "elf.h"
 #include "functions.h"
@@ -40,9 +41,27 @@ typedef struct build_stats {
 	uint32_t functions;
 	uint32_t functions_with_lines;
 	uint32_t functions_with_unwinds;
+	uint32_t inlines;
 	uint32_t files;
 	uint32_t bytes;
 } build_stats_t;
+
+// The table's files as they are added: the DWARF files some line row or inlined call uses, by their stored names.
+typedef struct file_table {
+	const dwarf_line_t *lines;
+	const char *root;		// normalized, or NULL
+	uint32_t *map;			// for each DWARF file, its index in files, or FILE_MAP_NONE
+	const char **files;
+	uint32_t count;
+} file_table_t;
+
+// A piece of an inlined call's code inside one function (#398).
+typedef struct inline_piece {
+	uint32_t function;
+	uint32_t call;			// index into dwarf_info_t.inlines
+	uint32_t low;
+	uint32_t high;
+} inline_piece_t;
 
 static void usage(void)
 {
@@ -205,6 +224,202 @@ static char *normalize_root(const char *root)
 	return buf;
 }
 
+// The table's index of a DWARF file, adding its stored name when it is new. Two DWARF files with the same stored
+// name are one file of the table.
+static bool file_table_index(file_table_t *t, uint32_t dwarf_file, uint32_t *out, char *error, size_t error_size)
+{
+	const char *name;
+	const char **files;
+
+	if (dwarf_file >= t->lines->file_count) {
+		if (error != NULL && error_size > 0)
+			snprintf(error, error_size, "file index %" PRIu32 " out of range", dwarf_file);
+		return false;
+	}
+	if (t->map[dwarf_file] != FILE_MAP_NONE) {
+		*out = t->map[dwarf_file];
+		return true;
+	}
+	name = stored_name(t->lines->files[dwarf_file], t->root);
+	for (uint32_t k = 0; k < t->count; k++) {
+		if (strcmp(t->files[k], name) == 0) {
+			t->map[dwarf_file] = k;
+			*out = k;
+			return true;
+		}
+	}
+	files = realloc(t->files, (t->count + 1) * sizeof(char *));
+	if (files == NULL) {
+		if (error != NULL && error_size > 0)
+			snprintf(error, error_size, "no memory for file list");
+		return false;
+	}
+	t->files = files;
+	t->files[t->count] = name;
+	t->map[dwarf_file] = t->count;
+	*out = t->count;
+	t->count++;
+	return true;
+}
+
+static int uint32_compare(const void *a, const void *b)
+{
+	uint32_t x = *(const uint32_t *)a;
+	uint32_t y = *(const uint32_t *)b;
+
+	return x < y ? -1 : (x > y ? 1 : 0);
+}
+
+static int inline_piece_compare(const void *a, const void *b)
+{
+	const inline_piece_t *x = a;
+	const inline_piece_t *y = b;
+
+	if (x->function != y->function)
+		return x->function < y->function ? -1 : 1;
+	if (x->call != y->call)
+		return x->call < y->call ? -1 : 1;
+	if (x->low != y->low)
+		return x->low < y->low ? -1 : 1;
+	return 0;
+}
+
+// The inlined calls of each function (#398): every range of every call cut at the functions' edges and given to
+// the function it is in, then for each function its calls and the calls around them, in DWARF's order (so a call's
+// parent comes before it), their parents renumbered among the function's own.
+static bool inlines_assign(const dwarf_info_t *info, const functions_function_t *funcs, uint32_t func_count,
+	jsym_write_function_t *write_funcs, file_table_t *files, uint32_t *total, char *error, size_t error_size)
+{
+	inline_piece_t *pieces = NULL;
+	uint32_t piece_count = 0;
+	uint32_t piece_capacity = 0;
+	uint32_t *local = NULL;
+	uint32_t *ids = NULL;
+	bool ok = false;
+
+	*total = 0;
+	if (info->inline_count == 0 || func_count == 0)
+		return true;
+	local = malloc(info->inline_count * sizeof(uint32_t));
+	ids = malloc(info->inline_count * sizeof(uint32_t));
+	if (local == NULL || ids == NULL)
+		goto nomem;
+	for (uint32_t i = 0; i < info->inline_count; i++)
+		local[i] = FILE_MAP_NONE;
+
+	for (uint32_t c = 0; c < info->inline_count; c++) {
+		const dwarf_info_inline_t *call = &info->inlines[c];
+
+		for (uint32_t r = 0; r < call->range_count; r++) {
+			const dwarf_info_range_t *range = &info->ranges[call->range_first + r];
+			uint32_t lo = 0, hi = func_count;
+
+			// The first function that ends after the range's start.
+			while (lo < hi) {
+				uint32_t mid = lo + (hi - lo) / 2;
+
+				if (funcs[mid].start + funcs[mid].size <= range->low)
+					lo = mid + 1;
+				else
+					hi = mid;
+			}
+			for (uint32_t f = lo; f < func_count && funcs[f].start < range->high; f++) {
+				uint32_t low = range->low > funcs[f].start ? range->low : funcs[f].start;
+				uint32_t end = funcs[f].start + funcs[f].size;
+				uint32_t high = range->high < end ? range->high : end;
+
+				if (high <= low)
+					continue;
+				if (piece_count == piece_capacity) {
+					uint32_t next = piece_capacity ? piece_capacity * 2 : 256;
+					inline_piece_t *p = realloc(pieces, next * sizeof(*pieces));
+
+					if (p == NULL)
+						goto nomem;
+					pieces = p;
+					piece_capacity = next;
+				}
+				pieces[piece_count].function = f;
+				pieces[piece_count].call = c;
+				pieces[piece_count].low = low;
+				pieces[piece_count].high = high;
+				piece_count++;
+			}
+		}
+	}
+	if (piece_count == 0) {
+		ok = true;
+		goto done;
+	}
+	qsort(pieces, piece_count, sizeof(*pieces), inline_piece_compare);
+
+	for (uint32_t first = 0; first < piece_count;) {
+		uint32_t f = pieces[first].function;
+		uint32_t last = first;
+		uint32_t id_count = 0;
+		jsym_write_inline_t *calls;
+
+		while (last < piece_count && pieces[last].function == f)
+			last++;
+		// The function's calls and every call around one of them, marked, then numbered in DWARF's order. The pieces
+		// are sorted by call, so the marked calls come out sorted only after the walks up: they are sorted below.
+		for (uint32_t k = first; k < last; k++) {
+			for (uint32_t c = pieces[k].call; c != DWARF_INFO_NONE && local[c] == FILE_MAP_NONE;
+			    c = info->inlines[c].parent) {
+				local[c] = 0;
+				ids[id_count++] = c;
+			}
+		}
+		qsort(ids, id_count, sizeof(uint32_t), uint32_compare);
+		for (uint32_t k = 0; k < id_count; k++)
+			local[ids[k]] = k;
+		calls = calloc(id_count, sizeof(*calls));
+		if (calls == NULL)
+			goto nomem;
+		write_funcs[f].inlines = calls;
+		write_funcs[f].inline_count = id_count;
+		for (uint32_t k = 0; k < id_count; k++) {
+			const dwarf_info_inline_t *call = &info->inlines[ids[k]];
+
+			calls[k].parent = (call->parent != DWARF_INFO_NONE) ? local[call->parent] : JSYM_NONE;
+			calls[k].name = (call->name != NULL) ? call->name : "?";
+			calls[k].call_line = 0;
+			if (call->call_line != 0 && call->call_file != DWARF_INFO_NONE) {
+				if (!file_table_index(files, call->call_file, &calls[k].call_file, error, error_size))
+					goto done;
+				calls[k].call_line = call->call_line;
+			}
+		}
+		// The ranges, each piece to its call.
+		for (uint32_t k = first; k < last; k++) {
+			jsym_write_inline_t *call = &calls[local[pieces[k].call]];
+			jsym_write_range_t *r = realloc(call->ranges, (call->range_count + 1) * sizeof(*r));
+
+			if (r == NULL)
+				goto nomem;
+			call->ranges = r;
+			r[call->range_count].address = pieces[k].low;
+			r[call->range_count].size = pieces[k].high - pieces[k].low;
+			call->range_count++;
+		}
+		for (uint32_t k = 0; k < id_count; k++)
+			local[ids[k]] = FILE_MAP_NONE;
+		*total += id_count;
+		first = last;
+	}
+	ok = true;
+	goto done;
+
+nomem:
+	if (error != NULL && error_size > 0)
+		snprintf(error, error_size, "no memory for the inlined calls");
+done:
+	free(pieces);
+	free(local);
+	free(ids);
+	return ok;
+}
+
 static bool table_build(const char *elf_path, const char *root, uint8_t **table, uint32_t *size,
 	build_stats_t *stats, char *error, size_t error_size)
 {
@@ -213,13 +428,13 @@ static bool table_build(const char *elf_path, const char *root, uint8_t **table,
 	uint32_t func_count = 0;
 	dwarf_line_t lines;
 	dwarf_frame_t frames;
+	dwarf_info_t info;
+	dwarf_info_sections_t info_sections;
+	file_table_t file_table;
 	rows_segment_t *segments = NULL;
 	uint32_t segment_count = 0;
 	jsym_write_function_t *write_funcs = NULL;
 	jsym_write_table_t write_table;
-	const char **files = NULL;
-	uint32_t file_count = 0;
-	uint32_t *file_map = NULL;
 	uint32_t i;
 	char *norm_root = NULL;
 	const elf_section_t *sec_line;
@@ -233,12 +448,15 @@ static bool table_build(const char *elf_path, const char *root, uint8_t **table,
 	stats->functions = 0;
 	stats->functions_with_lines = 0;
 	stats->functions_with_unwinds = 0;
+	stats->inlines = 0;
 	stats->files = 0;
 	stats->bytes = 0;
 
 	memset(&elf, 0, sizeof(elf));
 	memset(&lines, 0, sizeof(lines));
 	memset(&frames, 0, sizeof(frames));
+	memset(&info, 0, sizeof(info));
+	memset(&file_table, 0, sizeof(file_table));
 
 	// 1. Load the ELF.
 	if (!elf_load(&elf, elf_path, error, error_size))
@@ -275,6 +493,32 @@ static bool table_build(const char *elf_path, const char *root, uint8_t **table,
 	sec_frame = elf_section_find(&elf, ".eh_frame");
 	if (sec_frame != NULL && sec_frame->data != NULL && sec_frame->size > 0) {
 		if (!dwarf_frame_read_eh(&frames, sec_frame->data, sec_frame->size, sec_frame->addr, error, error_size))
+			goto cleanup;
+	}
+
+	// 4b. Read the inlined calls (#398): .debug_info's DW_TAG_inlined_subroutine.
+	{
+		static const char *const names[] = {
+			".debug_info", ".debug_abbrev", ".debug_str", ".debug_line_str", ".debug_str_offsets",
+			".debug_addr", ".debug_ranges", ".debug_rnglists"
+		};
+		const uint8_t **data[] = {
+			&info_sections.info, &info_sections.abbrev, &info_sections.str, &info_sections.line_str,
+			&info_sections.str_offsets, &info_sections.addr, &info_sections.ranges, &info_sections.rnglists
+		};
+		size_t *sizes[] = {
+			&info_sections.info_size, &info_sections.abbrev_size, &info_sections.str_size,
+			&info_sections.line_str_size, &info_sections.str_offsets_size, &info_sections.addr_size,
+			&info_sections.ranges_size, &info_sections.rnglists_size
+		};
+
+		for (i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+			const elf_section_t *sec = elf_section_find(&elf, names[i]);
+
+			*data[i] = (sec != NULL) ? sec->data : NULL;
+			*sizes[i] = (sec != NULL && sec->data != NULL) ? sec->size : 0;
+		}
+		if (!dwarf_info_read(&info, &info_sections, &lines, error, error_size))
 			goto cleanup;
 	}
 
@@ -327,16 +571,16 @@ static bool table_build(const char *elf_path, const char *root, uint8_t **table,
 			stats->functions_with_unwinds++;
 	}
 
-	// 7. Build the file table: only the files some line row uses.
+	// 7. Build the file table: only the files some line row or inlined call uses, the line rows' first.
 	if (lines.file_count > 0) {
-		file_map = malloc(lines.file_count * sizeof(uint32_t));
-		if (file_map == NULL) {
+		file_table.map = malloc(lines.file_count * sizeof(uint32_t));
+		if (file_table.map == NULL) {
 			if (error != NULL && error_size > 0)
 				snprintf(error, error_size, "no memory for file map");
 			goto cleanup;
 		}
 		for (i = 0; i < lines.file_count; i++)
-			file_map[i] = FILE_MAP_NONE;
+			file_table.map[i] = FILE_MAP_NONE;
 	}
 
 	// Normalize the root for path comparison.
@@ -348,6 +592,8 @@ static bool table_build(const char *elf_path, const char *root, uint8_t **table,
 			goto cleanup;
 		}
 	}
+	file_table.lines = &lines;
+	file_table.root = norm_root;
 
 	// Walk the functions in order and their line rows in order; map each file.
 	{
@@ -358,61 +604,32 @@ static bool table_build(const char *elf_path, const char *root, uint8_t **table,
 				jsym_write_line_t *row = &write_funcs[f].lines[r];
 				if (row->line == 0)
 					continue;
-				if (row->file >= lines.file_count) {
-					if (error != NULL && error_size > 0)
-						snprintf(error, error_size, "file index %" PRIu32
-							" out of range in %s", row->file, write_funcs[f].name);
+				if (!file_table_index(&file_table, row->file, &row->file, error, error_size)) {
+					size_t used = strlen(error);
+					if (used < error_size)
+						snprintf(error + used, error_size - used, " in %s", write_funcs[f].name);
 					goto cleanup;
-				}
-				if (file_map[row->file] != FILE_MAP_NONE) {
-					row->file = file_map[row->file];
-					continue;
-				}
-				// First time this DWARF file is used: compute its stored name.
-				{
-					const char *dwarf_path = lines.files[row->file];
-					const char *name = stored_name(dwarf_path, norm_root);
-					bool found = false;
-					uint32_t k;
-					for (k = 0; k < file_count; k++) {
-						if (strcmp(files[k], name) == 0) {
-							found = true;
-							file_map[row->file] = k;
-							row->file = k;
-							break;
-						}
-					}
-					if (!found) {
-						const char **new_files;
-						new_files = realloc(files, (file_count + 1) * sizeof(char *));
-						if (new_files == NULL) {
-							if (error != NULL && error_size > 0)
-								snprintf(error, error_size, "no memory for file list");
-							goto cleanup;
-						}
-						files = new_files;
-						files[file_count] = name;
-						file_map[row->file] = file_count;
-						row->file = file_count;
-						file_count++;
-					}
 				}
 			}
 		}
 	}
 
+	// 7b. The inlined calls of each function; the files of their calls after the line rows'.
+	if (!inlines_assign(&info, funcs, func_count, write_funcs, &file_table, &stats->inlines, error, error_size))
+		goto cleanup;
+
 	// 8. Write the table.
 	memset(&write_table, 0, sizeof(write_table));
 	write_table.functions = write_funcs;
 	write_table.function_count = func_count;
-	write_table.files = (const char *const *)files;
-	write_table.file_count = file_count;
+	write_table.files = (const char *const *)file_table.files;
+	write_table.file_count = file_table.count;
 
 	if (!jsym_write(&write_table, table, size, error, error_size))
 		goto cleanup;
 
 	stats->functions = func_count;
-	stats->files = file_count;
+	stats->files = file_table.count;
 	stats->bytes = *size;
 	ok = true;
 
@@ -422,17 +639,21 @@ cleanup:
 		for (i = 0; i < func_count; i++) {
 			free(write_funcs[i].lines);
 			free(write_funcs[i].unwinds);
+			for (uint32_t k = 0; k < write_funcs[i].inline_count; k++)
+				free(write_funcs[i].inlines[k].ranges);
+			free(write_funcs[i].inlines);
 		}
 		free(write_funcs);
 	}
 	free(segments);
 	dwarf_frame_free(&frames);
+	dwarf_info_free(&info);
 	dwarf_line_free(&lines);
 	if (funcs != NULL)
 		free(funcs);
 	elf_free(&elf);
-	free(file_map);
-	free(files);
+	free(file_table.map);
+	free(file_table.files);
 	free(norm_root);
 
 	if (!ok && *table != NULL) {
@@ -481,9 +702,9 @@ static int cmd_build(const char *elf_path, const char *table_path, const char *r
 	}
 
 	printf("satsym: %s: %" PRIu32 " functions (%" PRIu32 " with lines, %" PRIu32
-		" with unwind rows), %" PRIu32 " files, %" PRIu32 " bytes\n",
+		" with unwind rows), %" PRIu32 " inlined calls, %" PRIu32 " files, %" PRIu32 " bytes\n",
 		table_path, stats.functions, stats.functions_with_lines, stats.functions_with_unwinds,
-		stats.files, stats.bytes);
+		stats.inlines, stats.files, stats.bytes);
 
 	free(table);
 	rc = EXIT_OK;
@@ -525,6 +746,20 @@ static int cmd_verify(const char *elf_path, const char *table_path, const char *
 	free(disk);
 	rc = EXIT_OK;
 	return rc;
+}
+
+// lookup's last column (#398): the functions inlined at the address, innermost first, each as its name, the file
+// and the line of its call, separated by ',', and the calls by ';'. Empty when nothing is inlined there. It ends the
+// line.
+static void inlines_print(const jsym_t *sym, uint32_t addr)
+{
+	jsym_inline_t call;
+
+	for (uint32_t level = 0; jsym_inline(sym, addr, level, &call); level++) {
+		printf("%s%s,%s,%" PRIu32, level > 0 ? ";" : "", call.function, call.file != NULL ? call.file : "?",
+			call.line);
+	}
+	printf("\n");
 }
 
 static int cmd_lookup(const char *table_path)
@@ -574,7 +809,7 @@ static int cmd_lookup(const char *table_path)
 		have_rule = jsym_rule(&sym, addr, &rule);
 
 		if (!have_where) {
-			printf("0x%08x\t?\t+0x0\t?\t0\tnone\n", addr);
+			printf("0x%08x\t?\t+0x0\t?\t0\tnone\t\n", addr);
 			continue;
 		}
 
@@ -588,8 +823,9 @@ static int cmd_lookup(const char *table_path)
 			char r14_buf[24];
 
 			if (!have_rule) {
-				printf("0x%08x\t%s\t+0x%x\t%s\t%" PRIu32 "\tnone\n",
+				printf("0x%08x\t%s\t+0x%x\t%s\t%" PRIu32 "\tnone\t",
 					addr, func_name, offset, file_name, line_num);
+				inlines_print(&sym, addr);
 				continue;
 			}
 
@@ -604,9 +840,10 @@ static int cmd_lookup(const char *table_path)
 			else
 				snprintf(r14_buf, sizeof(r14_buf), "r14@%+d", rule.r14_offset);
 
-			printf("0x%08x\t%s\t+0x%x\t%s\t%" PRIu32 "\t%s %s %s\n",
+			printf("0x%08x\t%s\t+0x%x\t%s\t%" PRIu32 "\t%s %s %s\t",
 				addr, func_name, offset, file_name, line_num,
 				cfa_buf, pr_buf, r14_buf);
+			inlines_print(&sym, addr);
 		}
 	}
 

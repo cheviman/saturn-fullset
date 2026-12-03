@@ -5,9 +5,9 @@
  *                  pattern names built, their banks and cycle patterns worked out (plane_banks, #123), and
  *                  scrolled each frame; a map larger than the plane is streamed into it as it scrolls. What a
  *                  screen can't take stops with an assert naming the screen and what it lacks.
- *    Version:      0.1.3
+ *    Version:      0.1.4
  *    Created:      23-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     02-12-2026 (#388: plane_layer_usage_add)
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2); each names its page, table or figure. Two
@@ -286,6 +286,12 @@ extern void plane_mosaic_set(plane_layer_t *layer, uint8_t screens, uint8_t h, u
 
 // The VDP2 address of the screen's characters, or of its bit map's top-left dot (a row is the bit map's width).
 extern vdp2_vram_t plane_vram_get(const plane_layer_t *layer, vdp2_scrn_t screen);
+
+// #388: adds the VDP2 VRAM the layer's pieces take to vdp2/usage.h's ranges, with the layer as their owner, in
+// place of what it added before: its pattern name tables and tile sets, or bit maps, and its line and cell scroll
+// tables. Called after plane_layer_set, again after each one. Its colour RAM is counted without it (the palettes'
+// claim, vdp2/usage.h). false when vdp2/usage.h kept no room for a piece. vdp2_usage_clear(layer) takes it away.
+extern bool plane_layer_usage_add(const plane_layer_t *layer);
 
 __END_DECLS
 

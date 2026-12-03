@@ -2,9 +2,9 @@
  *    Name:         crash.c
  *    Description:  A program's failure on either SH-2 (#25, #368): its report, the hand-off of the slave's to the
  *                  master, and its text, the same on the SCI and on the screen
- *    Version:      0.1.1
+ *    Version:      0.2.0
  *    Created:      30-11-2026
- *    Modified:     01-12-2026
+ *    Modified:     02-12-2026 (#398: the inlined functions' frames; #411: the master's crash taken before C)
  *    Author:       Sebastian Toyos
  *
  *    Each CPU that fails goes through the same steps: its frames, its text on its own SCI, and then, the master, the
@@ -228,8 +228,25 @@ _function_put(const char *name, crash_puts_t puts)
 	}
 }
 
+// " file.c:34" and the line's end, or " ?" when the table has no line.
+static void
+_line_put(const char *file, uint32_t line, crash_puts_t puts)
+{
+	if (file == NULL) {
+		puts(" ?\n");
+		return;
+	}
+
+	puts(" ");
+	puts(file);
+	puts(":");
+	_decimal_put(line, puts);
+	puts("\n");
+}
+
 // "0600512C function file.c:34", with a ? for the function or for the line the table doesn't have. No code is at an
-// odd address, whatever function is around it.
+// odd address, whatever function is around it. A function GCC inlined there is a line of its own, at the same
+// address, before the one it was inlined into, which is at the line of the call (#398).
 static void
 _frame_put(uint32_t address, const jsym_t *sym, crash_puts_t puts)
 {
@@ -242,19 +259,22 @@ _frame_put(uint32_t address, const jsym_t *sym, crash_puts_t puts)
 		return;
 	}
 
-	puts(" ");
-	_function_put(where.function, puts);
+	const char *file = where.file;
+	uint32_t line = where.line;
+	jsym_inline_t call;
 
-	if (where.file == NULL) {
-		puts(" ?\n");
-		return;
+	for (uint32_t level = 0; jsym_inline(sym, address, level, &call); level++) {
+		puts(" ");
+		_function_put(call.function, puts);
+		_line_put(file, line, puts);
+		__crash_hex_put(address, puts);
+		file = call.file;
+		line = call.line;
 	}
 
 	puts(" ");
-	puts(where.file);
-	puts(":");
-	_decimal_put(where.line, puts);
-	puts("\n");
+	_function_put(where.function, puts);
+	_line_put(file, line, puts);
 }
 
 static void
@@ -503,7 +523,8 @@ __crash(const cpu_registers_t *regs, crash_title_t title_put, const char *name, 
 	progress_t * const progress = &_progress[which];
 
 	if (which == CPU_MASTER) {
-		// From here on the NMI's entry doesn't take the slave's crash.
+		// From here on the NMI's entry doesn't take the slave's crash. Each entry in assembly has stored it already,
+		// before its jump to C (crash-asm.h, #411): this is a caller's from C.
 		__crash_master_state = CRASH_MASTER_TAKEN;
 	}
 

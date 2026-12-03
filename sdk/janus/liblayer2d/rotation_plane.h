@@ -6,9 +6,9 @@
  *                  view point and the shift and writes the rotation parameter table in the formats the VDP2 manual
  *                  gives; or a floor in perspective, a coefficient a line from a camera height and a horizon. What
  *                  a screen can't take stops with an assert naming it.
- *    Version:      0.1.2
+ *    Version:      0.1.3
  *    Created:      24-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     02-12-2026 (#388: rotation_layer_usage_add)
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2), chapter 6 (pp. 143-170) and section 4.10 (pp. 114-116);
@@ -308,6 +308,12 @@ extern void rotation_start_set(const rotation_layer_t *layer, rotation_param_t p
 
 // The VDP2 address of the screen's characters, or of its bit map's top-left dot (a row is 512 dots).
 extern vdp2_vram_t rotation_vram_get(const rotation_layer_t *layer, rotation_screen_t screen);
+
+// #388: adds the VDP2 VRAM the layer's pieces take to vdp2/usage.h's ranges, with the layer as their owner, in
+// place of what it added before: each screen's characters or bit map, its pattern name tables and the rotation
+// parameter and coefficient tables. Called after rotation_layer_set. Its colour RAM is counted without it (the
+// palettes' claim). false when vdp2/usage.h kept no room for a piece.
+extern bool rotation_layer_usage_add(const rotation_layer_t *layer);
 
 __END_DECLS
 

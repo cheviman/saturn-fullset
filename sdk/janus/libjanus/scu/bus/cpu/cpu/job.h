@@ -5,7 +5,7 @@
  *                  care of at the hand-off.
  *    Version:      0.1.0
  *    Created:      29-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     02-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -146,9 +146,13 @@ void cpu_jobs_wait(void);
 /// @brief Turns each worker's time counter on or off. On, every job is timed: the SH-2 that runs it on its own
 /// FRT (cpu/perf.h), the DSP by the master's FRT from the program's start to the master seeing its end.
 ///
-/// @details Turning it on calls cpu_perf_init on each CPU (the slave at its next job), which takes that CPU's FRT
-/// overflow interrupt.
+/// @details Turning it on calls cpu_perf_init on each CPU whose wraps aren't counted yet (cpu_perf_counting; the
+/// slave at its next job), which takes that CPU's FRT overflow interrupt. A CPU whose wraps are counted keeps its
+/// count, and an interval cpu_perf_start began on it stays right (#390). cpu_jobs_init turns them off.
 void cpu_jobs_perf_set(bool enabled);
+
+/// @brief Whether the workers' time counters are on: cpu_jobs_perf_set's last value since cpu_jobs_init (#390).
+bool cpu_jobs_perf_enabled(void);
 
 /// @brief Sets every worker's time and count of jobs to 0. With no job running.
 void cpu_jobs_perf_clear(void);

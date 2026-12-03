@@ -5,9 +5,9 @@
  *                  VDP2 register shadow, and writes the rotation parameter and coefficient tables for a view or a
  *                  floor. rotation_plane.h says where everything goes; sdk/tests/rotation/rotation_rules.py works the
  *                  same out apart.
- *    Version:      0.1.2
+ *    Version:      0.1.3
  *    Created:      24-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     02-12-2026 (#388: rotation_layer_usage_add)
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2); each names its page, table or figure. The registers
@@ -922,4 +922,52 @@ rotation_vram_get(const rotation_layer_t *layer, rotation_screen_t screen)
 	assert(((screen <= ROTATION_SCREEN_RBG1) && (layer->rbg[screen].plane != NULL)) ||
 	    !"rotation: no plane on that screen");
 	return VDP2_VRAM_ADDR(0, layer->rbg[screen].cg_vram);
+}
+
+// #388's include is here and not with the others: a line added above would move the __LINE__ of every
+// assert below it, and a program that doesn't use what follows has to stay the same byte for byte.
+#include <vdp2/usage.h>
+
+// #388: the pieces as rotation_layer_set puts them: each screen's characters or bit map, its pattern name tables
+// (one a rotation parameter it reads), and the parameter and coefficient tables, from table_vram to the end of the
+// second coefficient table. The colour RAM is the palettes' claim (vdp2/usage.h).
+bool
+rotation_layer_usage_add(const rotation_layer_t *layer)
+{
+	assert(layer != NULL);
+
+	bool kept = true;
+
+	vdp2_usage_clear(layer);
+	for (uint32_t s = 0; s < ROTATION_SCREENS; s++) {
+		const rotation_state_t * const state = &layer->rbg[s];
+		const rotation_plane_t * const plane = state->plane;
+
+		if (plane == NULL) {
+			continue;
+		}
+		if (plane->bitmap) {
+			kept = vdp2_usage_add(layer, VDP2_USAGE_VRAM, state->cg_vram, _bitmap_bytes(plane)) && kept;
+			continue;
+		}
+		kept = vdp2_usage_add(layer, VDP2_USAGE_VRAM, state->cg_vram,
+		    (uint32_t)plane->tile_count * _tile_bytes(plane)) && kept;
+		const uint8_t params = _params(plane);
+
+		for (uint8_t p = 0; p < ROTATION_PARAMS; p++) {
+			if ((params & (1U << p)) == 0) {
+				continue;
+			}
+			const rotation_image_t * const image = &plane->image[p];
+			const uint32_t pt = _page_tiles(plane);
+			const uint32_t pages = (image->map_width / pt) * (image->map_height / pt);
+
+			kept = vdp2_usage_add(layer, VDP2_USAGE_VRAM, state->pn_vram[p],
+			    pages * _page_bytes(plane, state->two_words)) && kept;
+		}
+	}
+	kept = vdp2_usage_add(layer, VDP2_USAGE_VRAM, layer->table_vram,
+	    layer->coef_vram[ROTATION_PARAM_B] + ROTATION_COEF_BYTES - layer->table_vram) && kept;
+
+	return kept;
 }

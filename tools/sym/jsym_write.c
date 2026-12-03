@@ -2,9 +2,9 @@
  *    Name:         jsym_write.c
  *    Description:  Builds the crash screen's symbol table (jsym.h) from the functions, lines and
  *                  unwinds jsym_write.h describes.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      19-11-2026
- *    Modified:     19-11-2026
+ *    Modified:     02-12-2026 (#398: the table's version 2, with the inline rows)
  *    Author:       Sebastian Toyos
  */
 
@@ -259,6 +259,27 @@ bool jsym_write(const jsym_write_table_t *in, uint8_t **out, uint32_t *out_size,
 				return false;
 			}
 		}
+		for (uint32_t j = 0u; j < f->inline_count; j++) {
+			const jsym_write_inline_t *call = &f->inlines[j];
+			if (call->name == NULL || (call->parent != JSYM_NONE && call->parent >= j)) {
+				err(error, error_size, "jsym_write: function %u inline %u has no name or a parent after it",
+					i, j);
+				return false;
+			}
+			if (call->call_line != 0u && call->call_file >= in->file_count) {
+				err(error, error_size, "jsym_write: function %u inline %u file index out of range", i, j);
+				return false;
+			}
+			for (uint32_t k = 0u; k < call->range_count; k++) {
+				const jsym_write_range_t *r = &call->ranges[k];
+				if (r->size == 0u || r->size > f->size || r->address < f->start ||
+				    r->address - f->start > f->size - r->size) {
+					err(error, error_size, "jsym_write: function %u inline %u range %u outside function",
+						i, j, k);
+					return false;
+				}
+			}
+		}
 	}
 	for (uint32_t i = 0u; i < in->file_count; i++) {
 		if (in->files[i] == NULL) {
@@ -268,6 +289,8 @@ bool jsym_write(const jsym_write_table_t *in, uint8_t **out, uint32_t *out_size,
 	}
 
 	uint32_t string_count = in->function_count + in->file_count;
+	for (uint32_t i = 0u; i < in->function_count; i++)
+		string_count += in->functions[i].inline_count;
 	strmap_t map;
 	if (!strmap_init(&map, string_count)) {
 		err(error, error_size, "jsym_write: out of memory");
@@ -282,9 +305,11 @@ bool jsym_write(const jsym_write_table_t *in, uint8_t **out, uint32_t *out_size,
 
 	uint32_t *func_line_off = (uint32_t *)calloc(in->function_count, sizeof(uint32_t));
 	uint32_t *func_unwind_off = (uint32_t *)calloc(in->function_count, sizeof(uint32_t));
-	if (func_line_off == NULL || func_unwind_off == NULL) {
+	uint32_t *func_inline_off = (uint32_t *)calloc(in->function_count, sizeof(uint32_t));
+	if (func_line_off == NULL || func_unwind_off == NULL || func_inline_off == NULL) {
 		free(func_line_off);
 		free(func_unwind_off);
+		free(func_inline_off);
 		free(map.offsets);
 		buf_fail(&b);
 		err(error, error_size, "jsym_write: out of memory");
@@ -307,6 +332,7 @@ bool jsym_write(const jsym_write_table_t *in, uint8_t **out, uint32_t *out_size,
 		buf_be32(&b, 0u);
 		buf_be32(&b, JSYM_NONE);
 		buf_be32(&b, JSYM_NONE);
+		buf_be32(&b, JSYM_NONE);
 	}
 
 	// 3. Files.
@@ -322,6 +348,9 @@ bool jsym_write(const jsym_write_table_t *in, uint8_t **out, uint32_t *out_size,
 		strmap_get_or_add(&map, &b, in->functions[i].name);
 	for (uint32_t i = 0u; i < in->file_count; i++)
 		strmap_get_or_add(&map, &b, in->files[i]);
+	for (uint32_t i = 0u; i < in->function_count; i++)
+		for (uint32_t j = 0u; j < in->functions[i].inline_count; j++)
+			strmap_get_or_add(&map, &b, in->functions[i].inlines[j].name);
 	if (b.failed)
 		goto fail;
 	uint32_t strings_size = b.size - strings_off;
@@ -403,6 +432,31 @@ bool jsym_write(const jsym_write_table_t *in, uint8_t **out, uint32_t *out_size,
 	}
 	uint32_t unwind_size = b.size - unwind_off;
 
+	// 7. Inline rows (#398). A name's offset is relative to the strings block, as a function's.
+	buf_pad4(&b);
+	uint32_t inline_off = b.size;
+	for (uint32_t i = 0u; i < in->function_count; i++) {
+		const jsym_write_function_t *f = &in->functions[i];
+		if (f->inline_count == 0u)
+			continue;
+		func_inline_off[i] = b.size - inline_off;
+		buf_uleb32(&b, f->inline_count);
+		for (uint32_t j = 0u; j < f->inline_count; j++) {
+			const jsym_write_inline_t *call = &f->inlines[j];
+			buf_uleb32(&b, (call->parent == JSYM_NONE) ? 0u : call->parent + 1u);
+			buf_uleb32(&b, strmap_get_or_add(&map, &b, call->name) - strings_off);
+			buf_uleb32(&b, call->call_line);
+			if (call->call_line != 0u)
+				buf_uleb32(&b, call->call_file);
+			buf_uleb32(&b, call->range_count);
+			for (uint32_t k = 0u; k < call->range_count; k++) {
+				buf_uleb32(&b, call->ranges[k].address - f->start);
+				buf_uleb32(&b, call->ranges[k].size);
+			}
+		}
+	}
+	uint32_t inline_size = b.size - inline_off;
+
 	// Patch line and unwind offsets into the function rows.
 	for (uint32_t i = 0u; i < in->function_count; i++) {
 		uint32_t pos = func_off + i * JSYM_FUNCTION_SIZE + 12u;
@@ -417,6 +471,12 @@ bool jsym_write(const jsym_write_table_t *in, uint8_t **out, uint32_t *out_size,
 		b.data[pos + 1u] = (uint8_t)((uv >> 16) & 0xFFu);
 		b.data[pos + 2u] = (uint8_t)((uv >> 8) & 0xFFu);
 		b.data[pos + 3u] = (uint8_t)(uv & 0xFFu);
+		pos = func_off + i * JSYM_FUNCTION_SIZE + 20u;
+		uint32_t iv = (in->functions[i].inline_count > 0u) ? func_inline_off[i] : JSYM_NONE;
+		b.data[pos + 0u] = (uint8_t)(iv >> 24);
+		b.data[pos + 1u] = (uint8_t)((iv >> 16) & 0xFFu);
+		b.data[pos + 2u] = (uint8_t)((iv >> 8) & 0xFFu);
+		b.data[pos + 3u] = (uint8_t)(iv & 0xFFu);
 	}
 
 	// Pad the whole table to a multiple of 4.
@@ -488,10 +548,21 @@ bool jsym_write(const jsym_write_table_t *in, uint8_t **out, uint32_t *out_size,
 		b.data[pos + 1u] = (uint8_t)((unwind_size >> 16) & 0xFFu);
 		b.data[pos + 2u] = (uint8_t)((unwind_size >> 8) & 0xFFu);
 		b.data[pos + 3u] = (uint8_t)(unwind_size & 0xFFu);
+		pos = hdr_off + 48u;
+		b.data[pos + 0u] = (uint8_t)(inline_off >> 24);
+		b.data[pos + 1u] = (uint8_t)((inline_off >> 16) & 0xFFu);
+		b.data[pos + 2u] = (uint8_t)((inline_off >> 8) & 0xFFu);
+		b.data[pos + 3u] = (uint8_t)(inline_off & 0xFFu);
+		pos = hdr_off + 52u;
+		b.data[pos + 0u] = (uint8_t)(inline_size >> 24);
+		b.data[pos + 1u] = (uint8_t)((inline_size >> 16) & 0xFFu);
+		b.data[pos + 2u] = (uint8_t)((inline_size >> 8) & 0xFFu);
+		b.data[pos + 3u] = (uint8_t)(inline_size & 0xFFu);
 	}
 
 	free(func_line_off);
 	free(func_unwind_off);
+	free(func_inline_off);
 	free(map.offsets);
 	*out = b.data;
 	*out_size = b.size;
@@ -500,6 +571,7 @@ bool jsym_write(const jsym_write_table_t *in, uint8_t **out, uint32_t *out_size,
 fail:
 	free(func_line_off);
 	free(func_unwind_off);
+	free(func_inline_off);
 	free(map.offsets);
 	if (b.data != NULL)
 		free(b.data);

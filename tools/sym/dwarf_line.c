@@ -2,9 +2,9 @@
  *    Name:         dwarf_line.c
  *    Description:  A reader for DWARF's line number programs (.debug_line, versions 2 to 5): every row
  *                  of every sequence, with the file's full path.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      19-11-2026
- *    Modified:     19-11-2026
+ *    Modified:     02-12-2026 (#398: each unit's file table, for the inlined calls' files)
  *    Author:       Sebastian Toyos
  */
 
@@ -807,6 +807,22 @@ static bool dwarf_line_read_unit(line_reader_t *r, const uint8_t *debug_line, si
 			pc.bad = false;
 			ok = program_run(r, &pc, &u);
 		}
+		// The unit's file table outlives it (#398): DW_AT_call_file numbers its entries.
+		if (ok) {
+			dwarf_line_unit_t *units = realloc(r->out->units, (r->out->unit_count + 1u) * sizeof(*units));
+
+			if (units == NULL) {
+				ok = fail(r, "no memory for the units' file tables");
+			} else {
+				r->out->units = units;
+				units[r->out->unit_count].offset = (uint32_t)*pos;
+				units[r->out->unit_count].version = version;
+				units[r->out->unit_count].files = u.files;
+				units[r->out->unit_count].file_count = u.file_count;
+				r->out->unit_count++;
+				u.files = NULL;
+			}
+		}
 		unit_free(&u);
 	}
 
@@ -856,5 +872,39 @@ void dwarf_line_free(dwarf_line_t *lines) {
 		free(lines->files[i]);
 	free(lines->files);
 	free(lines->rows);
+	for (i = 0; i < lines->unit_count; i++)
+		free(lines->units[i].files);
+	free(lines->units);
 	memset(lines, 0, sizeof(*lines));
+}
+
+bool dwarf_line_unit_file(const dwarf_line_t *lines, uint32_t unit_offset, uint32_t file, uint32_t *index) {
+	uint32_t lo = 0, hi = lines->unit_count;
+
+	while (lo < hi) {
+		uint32_t mid = lo + (hi - lo) / 2u;
+
+		if (lines->units[mid].offset < unit_offset)
+			lo = mid + 1u;
+		else
+			hi = mid;
+	}
+	if (lo == lines->unit_count || lines->units[lo].offset != unit_offset)
+		return false;
+	{
+		const dwarf_line_unit_t *u = &lines->units[lo];
+		uint32_t entry;
+
+		// Version 5 numbers the file entries from 0, the earlier versions from 1 (6.2.4, item 20; 6.2.5.1).
+		if (u->version >= DWARF_LINE_VERSION_FORMATS)
+			entry = file;
+		else if (file == 0u)
+			return false;
+		else
+			entry = file - 1u;
+		if (entry >= u->file_count)
+			return false;
+		*index = u->files[entry];
+	}
+	return true;
 }
