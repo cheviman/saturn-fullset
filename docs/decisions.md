@@ -3713,6 +3713,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   and a read or a fetch until every write has ended. 7.2.4 (p. 144) and 7.5.7 (p. 174, figure 7.25): a refresh
   requested during an access runs after it; with the BIOS's registers (MCR H'0078, RTCSR H'0088, RTCOR H'36) it takes
   six cycles every 216. The native works both from the master's registers, for both CPUs' writes.
+  - **Since r6's join this is SDRAM's rule only** (the last decision of 03-12-2026, #228): outside high work RAM the
+    buffer is free as the write ends, with the holds of before and no separate refresh.
   - **The holds are the console's figures, not fitted any more.** A hold is the area's 8-writes-in-a-row figure plus
     the loop frame's 4 states over 8 (0.50), less the refresh's share (210 / 216), which the bus adds back. High work
     RAM comes to 3.99 / 4.00 / 3.99: the SDRAM write's four cycles (figure 7.18, Tr Tc Trwl Tap).
@@ -6150,4 +6152,38 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     Not run on Linux or macOS here.
   - //? Open on the console: the cycle-pattern-all-CPU rows (bus_timing's `VDP2 cpu`), and a copy into VDP2 VRAM
     with the display on over many fields, which would pin the window without the beam's phase.
-
+- **#325's queued write buffer and separate refresh are SDRAM's; any other write keeps the buffer to its end**
+  (03-12-2026, #228, r6's join). On the join (499f1f38) `sdk/tests/compress.py`'s control failed: a memcpy into VDP2
+  VRAM, display off, 6.08 cycles a longword against the console's 6.22 (29-11-2026). The same disc on five builds:
+  8e1ebd45 6.23, #228's refit alone (6920e45f) 6.23, the join without #325 (e86dde4d) 6.23, #325 alone (1aef1723)
+  6.07, the join 6.08. The cause is #325's rule applied to every area; it was measured on high work RAM.
+  - **What each choice gave**, outside SDRAM, with a temporary switch on the join:
+    | the buffer is held until | memcpy into VDP2 VRAM | `bus_timing` |
+    | --- | --- | --- |
+    | the write starts (#325) | 6.08, fails | passes |
+    | halfway through it | 6.16, fails by 0.02% | passes |
+    | it ends, with #325's holds and refresh | 6.25 | fails VDP2 VRAM WB and WW, colour RAM WW, sound RAM WLS (1.9-3.9%) |
+    | it ends, holds and refresh as before #325 | 6.22 | passes |
+  - **The rule** (`BusWaits::sdram`, `Sh2::_busWaitAdd`): SDRAM's write leaves the buffer as the bus starts it, takes
+    the refresh by itself and has its holds without the refresh's share (#325). Any other write leaves it as it ends,
+    with the hold fitted that way before #325 (VDP2 VRAM bytes and words 5.37, colour RAM 5.31, sound RAM 19.01 and
+    19.02), the refresh inside it as inside the reads' figures. No new constant and no new save state field.
+  - **Measured** (Windows, MSVC, BIOS 1.01a (U)): compress.py: ctl 6.12 / 12.20 / 6.22 against 6.16 / 12.16 / 6.22;
+    the control, the join, fails VDP2 VRAM (6.08). bus_timing.py passes (the three known dual cases, #230).
+    cache_timing.py passes; the control, 8e1ebd45, fails CACHED_S1 and S2 (9.90%, 11.66%). compress.py --trace passes:
+    PCM8 rle 51.08 (console 50.30), PCM8 huffman 323.54 (328.50), MTEX rle 54.24 (53.40), MTEX huffman 211.41
+    (217.70, 2.89%). ctest 58/58. Not run on Linux or macOS here.
+  - **#228's refit holds on the join** without this change too (--trace there: within 3.01%), so the 4-word buffer and
+    the 258-cycle window stay. Its memcpy into VDP2 VRAM with the display on stays the beam's: console 28.16; the
+    tree's disc 25.48 on the join and 28.11 now, the console's own disc (53bc4326) 29.35 and 32.29.
+  - `//?` Why SDRAM differs is not in the SH7604 manual (7.11.2 says one level and no more); what is known is that its
+    write's last two cycles are the SDRAM's own (Trwl and Tap, figure 7.18). Outside SDRAM only the VDP2 VRAM memcpy
+    tells when the buffer is free; stores with one or two NOPs between them (as `cache_timing`'s on high work RAM) into
+    VDP2 VRAM, VDP1 VRAM, low work RAM and sound RAM have no console figure.
+  - **The ten games** (frames 900, 1800, 2700 and 3600, the join 499f1f38 against the join with this rule): 28
+    pictures the same, 12 differ, each upscaled and looked at. Daytona USA (1800, 2700, 3600): the cars elsewhere and
+    "PRESS START BUTTON" in another phase of its blink. Sega Touring Car (1800, 2700, 3600): only the "YES" of the
+    clock question in another phase of its blink. Virtua Fighter 2: the intro further along at 1800, and 2700 is
+    pixel for pixel frame 2703 of the join without #325 (e86dde4d), the arm over the whole screen. X-Men: Children of
+    the Atom (2700, 3600) and X-Men vs. Street Fighter (2700, 3600): the attract at another point; the squares on
+    Cyclops at 3600 are on both builds. Apart from VF2's 2700 the frames were not matched frame by frame.
