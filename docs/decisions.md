@@ -5648,6 +5648,37 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     are this version's, pixel for pixel. The game starts at least 100 ms (6 NTSC fields) later, so a sampled frame of
     a moving scene is another moment of it (xvsf 2700 goes from a white screen to the fight). No sampled frame changes
     from SYSRES, CDON/CDOFF or the chips' reset.
+- **A crashed program runs at a steady time per frame: the alerts written are bounded, and the doorbell's bursts
+  have a budget** (03-12-2026, #318, part 2; part 1, SSHON on a running slave, waits for the console). The issue's
+  disc is the spec side's (SGL linked), so the storm is a program of our own: both SH-2s on an undefined code from
+  every vector (`emu/tests/machine/exception_storm.cpp`), measured with a sampling profiler (StackWalk64 on the
+  emulator's thread, Release with symbols; WPR needs elevation here). With R15 on a multiple of four the storm
+  already ran flat (about 2 ms a frame for 1,000 frames, folded alerts). Two costs of the emulator's own appeared:
+  - **The log.** With R15 2 off a multiple of four every loop takes an address error at an address no one named
+    before, so no fold of equal alerts catches it: each was written whole with its dump (about 4 MB of stderr a
+    frame; profile: 46.6% in `NtWriteFile`, 12.9% in `warnFlush`, which walked up to 4,096 kept entries for each new
+    one, the rest formatting and freeing the strings). To NUL the frame stayed at 45-166 ms with no trend; **with the
+    output captured by the process that ran it, as the sweep runner does, it grew from 106 ms to 588 ms a frame in
+    400 frames** (2.2 GB captured), which is the issue's growth. //? That the SGL storm itself had a misaligned R15
+    is not shown: its report names address errors, and its disc is not run on this side.
+    - Now, for one kind of alert at one PC, the first 16 heads are written and the rest only counted; past 4,096
+      heads in all, new ones are counted (before, written whole and not kept, #196); `warnFlush` reads only the
+      entries with a count. Alerts under those limits are written as before.
+  - **The doorbell's burst.** Past that, the walk showed 3.4 s a frame from frame 890: the master's stack was
+    crossing 01000000H-017FFFFFH, where each write raises the slave's input capture and the bus runs the slave up to
+    400 instructions at once, beside its own time (the burst that lets a slave see two doorbells apart). About
+    28,000 exceptions a frame rang it without end: in one frame the slave ran 563,717,489 cycles against the
+    master's 449,184 (profile: 99.9% inclusive under `SystemBus::_mmioWriteDevice`).
+    - The bursts of one frame now get a frame's worth of SH-2 cycles at most; past it the write only raises the
+      capture. The most any of the ten games used in a frame (3,600 frames each) is 11,002 cycles (Sega Rally), and
+      Daytona USA's race 4,458, against a frame's 449,000: no game reaches it. The count is a frame's own, reset at
+      its start, so the save state is unchanged. //? On the console the slave runs beside the master all the time;
+      the burst stands for that and is not measured.
+  - **Measured** (Windows, MSVC Release): the storm's 1,000 frames take 1.45 to 3.2 ms a frame per block of 100,
+    18 KB of alerts. Controls: the same test against the base's `sh2.cpp` fails on the log (407 MB of alerts in the first 100 frames, 139 ms a frame); with the
+    bound and without the budget it fails on time (3,381 ms a frame in the last block against 1.6 in the first).
+    ctest 56/56; the ten games against 8e1ebd45 (`build/i117_games_ab.py`, `--jobs 1`): 40 frames the same, 0 differ;
+    Sega Rally's 3,600-frame `--trace` byte for byte. Not run on Linux or macOS here; nothing on the console.
 
 ## Hardware on the bench
 
