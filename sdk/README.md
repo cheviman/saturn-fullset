@@ -157,6 +157,17 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/music_sample.py build/sdk/samples/music/music_control.cue --control
    ```
 
+   The SCU interrupt entries' test (#424): the BIOS's trampoline calls an SCU interrupt's handler as a function and
+   keeps neither MACH nor MACL, which a handler in C may change, so `scu_ic_ihr_set()` gives the BIOS an entry of
+   Janus's that keeps them. `scu_mac`'s main loop sums 64 products with MAC.L again and again while SCU timer 0's
+   handler multiplies once a frame, and must have no wrong sum; the control sets the handler with the BIOS's call
+   alone and must have some. It reads the native's `--mednafen-debug`:
+
+   ```
+   py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac.cue
+   py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac_control.cue --control
+   ```
+
    The 2D layer's test (#119) draws `tests/layer2d/scene.h`: sprites and shapes through the layer's
    command list (#120: every colour mode, flip, zoom point, form, shape and colour calculation) and two
    cell planes by hand, their cycle patterns worked out by the layer (#123). `layer2d.py` works out from
