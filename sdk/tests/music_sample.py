@@ -4,9 +4,9 @@ Name:         music_sample.py
 Description:  Checks the music sample (issue #17) on the native emulator: the sound that comes out is its QOA file from
               the disc, once and then from the loop's sample on, with nothing lost or heard twice, and its screen says
               so.
-Version:      0.1.0
+Version:      0.1.1
 Created:      30-11-2026
-Modified:     30-11-2026
+Modified:     03-12-2026 (#424 the MAC control)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #17): the reference is the disc's own MUSIC.QOA, decoded here by the decoder written
@@ -18,7 +18,13 @@ run, and more of the loop.
 The control, --control with the music_control disc: its loop begins a step of the tune later, and the check must fail
 at the first sample that isn't the same. It passes when it does.
 
-    py sdk/tests/music_sample.py <build>/samples/music/music.cue [--control] [--emulator native|PATH] [--config INI]
+The MAC control, --mac-control with the music_mac_control disc (#424): the SMPC's handler is set straight in the
+BIOS's table, whose dispatcher doesn't keep MACH and MACL, and the handler multiplies; the QOA decoder it stops between
+a MULS.W and its STS MACL takes the handler's product, one wrong prediction the LMS carries. Where that lands depends
+on when the interrupts come, so the check must fail somewhere, not at a given sample. It passes when it does.
+
+    py sdk/tests/music_sample.py <build>/samples/music/music.cue [--control | --mac-control] [--emulator native|PATH]
+        [--config INI]
         [--bios us|eur|jp|PATH] [--bios-dir DIR]
 """
 
@@ -58,6 +64,8 @@ def main():
 	parser = argparse.ArgumentParser(description="The music sample (#17) on the native emulator.")
 	parser.add_argument("cue", help="the sample's disc, music.cue, or the control's, music_control.cue")
 	parser.add_argument("--control", action="store_true", help="the disc is the control: passes when its check fails as it must")
+	parser.add_argument("--mac-control", action="store_true",
+		help="the disc is the MAC control (#424): passes when the sound isn't the music's somewhere")
 	framecheck.add_emulator_args(parser)
 	args = parser.parse_args()
 	try:
@@ -96,6 +104,10 @@ def main():
 
 	player = Player(sound)
 	fail = player.begin(sides, STEP)
+	if fail and args.mac_control:
+		print(f"ok: the MAC control fails at its start: {fail}")
+		print("music_sample: passed")
+		return 0
 	if fail:
 		print(f"FAIL: {fail}")
 		return 1
@@ -104,6 +116,15 @@ def main():
 	heard = (len(sound.sides[0]) - start) // STEP
 	whole = player.at >= len(sound.sides[0])
 	what = f"{done} samples of {heard} heard are the music's, in order from output {start}; it loops at {length}"
+
+	if args.mac_control:
+		if whole:
+			print(f"FAIL: the MAC control is the music to the end: the check can't see the cause (#424): {what}")
+			return 1
+		print(f"ok: the MAC control fails at sample {done}, {player.values(player.at)} and not "
+			f"{tuple(side[done] for side in sides)}: {what}")
+		print("music_sample: passed")
+		return 0
 
 	if args.control:
 		wrong = sequence(samples, channels, count, h["WRONG_START"])

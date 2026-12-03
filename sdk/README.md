@@ -150,11 +150,14 @@ come on top of this (the SDK milestone's issues).
    stereo at 22,050 Hz, encoded as QOA by the build, with an introduction and a loop to the sample after it. It needs
    the 68k toolchain too. B reads a file meanwhile, and A stops and starts the music. `music_sample.py` holds the
    sound that comes out against the disc's file, decoded apart, past the point where it loops; the control disc's
-   loop begins in the wrong place, and its check must fail at the first sample of it:
+   loop begins in the wrong place, and its check must fail at the first sample of it. The MAC control (#424) sets
+   the SMPC's handler straight in the BIOS's table, without Janus's entry that keeps MACH and MACL, and the sound
+   must leave the music somewhere (it did at its start, 03-12-2026):
 
    ```
    py sdk/tests/music_sample.py build/sdk/samples/music/music.cue
    py sdk/tests/music_sample.py build/sdk/samples/music/music_control.cue --control
+   py sdk/tests/music_sample.py build/sdk/samples/music/music_mac_control.cue --mac-control
    ```
 
    The SCU interrupt entries' test (#424): the BIOS's trampoline calls an SCU interrupt's handler as a function and
