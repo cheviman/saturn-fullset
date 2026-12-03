@@ -5240,8 +5240,9 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     control, which failed before (#346), pass.
   - **The ten games** (`build/i117_games_ab.py`, frames 900, 1800, 2700 and 3600, 03a8500's emulator against this
     one): 38 of 40 frames are the same picture. The other two are Daytona USA's 2700 and 3600. Before, they were one
-    and the same picture, the demo frozen; now it goes on to "PRESS START BUTTON" and "Ranking", and neither frame
-    looks broken (looked at by eye). It is #327's FTCSR rule, which its session measured on its own (a freeze at 2382
+    and the same picture, the demo frozen; now it goes on to "PRESS START BUTTON" and "Ranking". "Neither frame
+    looks broken" was wrong: 3600's "Ranking" pass has #365's garbage-textured cars (corrected 03-12-2026, see
+    round 4's entry). It is #327's FTCSR rule, which its session measured on its own (a freeze at 2382
     before). Whole traces weren't compared, so #351 stays open for that part of its Done when.
   - **`VDP1_FB_WLS` (#347) passes, and that doesn't close it.** The console gives 2.06. The base's program gives 2.25
     on 03a8500's emulator and 2.22 on this one, and the round's gives 2.09 and 2.06, so most of the change comes from
@@ -5487,7 +5488,12 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     tests. Of 244 steps, 239 end ok and 2 give what's expected. The other 3: pong's two, and assets_cc0.py, as the
     copy has no repository, as in rounds 2 and 3. The **566 programs are Windows's, byte for byte**.
   - **The ten games, A/B against 056effe5's emulator:** 29 of 40 frames are the same and 11 are another moment of
-    the same attract mode, each one looked at frame by frame, none showing a fault.
+    the same attract mode. **Corrected on 03-12-2026 (Sebas): Daytona USA's 3600 shows a fault, on both emulators.**
+    The cars near the camera on the "Ranking" pass are drawn with garbage texture, and that is #365's error, in the
+    attract demo, with no input script. It was first called "no fault" here. It isn't round 4's: 9212ad39's emulator
+    draws it too. The Championship Circuit Edition draws its cars right. The other differing frames (Sega Touring
+    Car's clock a minute apart, Virtua Fighter 2's and X-Men vs. Street Fighter's attract further along) show none.
+    The attract moving in time isn't checked against the console.
   - **Pong fails on both platforms, and it is #423, not a bug of the game library.** #357 made VCNT count from the
     display's first line, so game2d runs at one field a frame (60 a second) where it ran at 30. Janus's INTBACK
     doesn't start while the program hasn't processed the last result, so at 60 the pads were read every second field,
