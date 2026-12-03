@@ -231,7 +231,7 @@ static const int16_t scene_cmdt_cases[] = {
 //     near plane, cut in every mode, and in none with a corner too near a plane for projection.py to decide. A mode
 //     disc's scale is this times the dots in a unit the finer way (2 at 640 and 704 and in double-density
 //     interlace), so the floor takes as many of those dots in every mode. With twice as many its untextured quad
-//     would have an edge over the 999 dots the emulators draw (#146).
+//     would have an edge over 999 dots, which the emulators didn't draw when the case was picked (#146).
 #define SCENE_ORTHO_CASE_FIELDS 4
 static const int32_t scene_ortho_cases[] = {
 	163840, 197, 99, 3,
