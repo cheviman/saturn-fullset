@@ -2,9 +2,9 @@
  *    Name:         cd_load_test.h
  *    Description:  The CD block and loading test's numbers (#392, #393, #394, #409): what each disc does, and the record
  *                  it leaves in VDP2 VRAM for sdk/tests/cd_load.py. Only numbers: the script reads it too.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      01-12-2026
- *    Modified:     01-12-2026
+ *    Modified:     03-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -15,7 +15,9 @@
 //  - FILTER (#393): Set Filter Mode and Set Filter Connection on two filters, each read back with the commands that
 //    get them, and filter 0's too;
 //  - SECTORS (#392): a file read whole with cd_block_sectors_read(), and the first CDL_ABIN_SIZE bytes of it, timed,
-//    then the whole file again with a busy VBLANK-IN; the script reads the CD block's commands in the native's --events;
+//    then the whole file again with a busy VBLANK-IN, then CDL_TRANSFER_SECTORS sectors with one call of
+//    cd_block_transfer_data() and one of cd_block_transfer_data_dmac(); the script reads the CD block's commands in the
+//    native's --events;
 //  - LOAD (#394): while a sound plays, an fopen() and a big packed file with fs_load(), and the sound's underruns;
 //  - NOINIT (#394): no cd_block_init(): fopen() and fs_load() as the program's first reads;
 //  - REINIT (#409): a sound plays, scsp_sound_init(), a sample loaded, the stream updated and read through;
@@ -114,6 +116,8 @@
 #define CDL_GET_MODE		0x4500
 #define CDL_GET_CONNECTION	0x4700
 #define CDL_MARK_FILTER		22
+// The second mark, right before the cd_block_transfer_data() reads: the same command for this filter.
+#define CDL_MARK_TRANSFER	21
 // Get Then Delete Sector Data, in CR1's high byte; the sectors it asks for are CR4 (#392).
 #define CDL_GET_DELETE		0x63
 
@@ -127,6 +131,14 @@
 #define CDL_S_BUSY_HASH		4
 #define CDL_S_BUSY_US		5
 #define CDL_BUSY_LOOPS		25000
+// SECT.BIN's first CDL_TRANSFER_SECTORS sectors with one cd_block_transfer_data() call, once the CD block holds them
+// all, and again with cd_block_transfer_data_dmac() on SH-2 DMAC channel CDL_DMAC_CHANNEL. Before #392's second
+// change (03-12-2026) each call took them with one 0x63 for them all, whatever the master was doing: the control that
+// doesn't depend on the busy VBLANK-IN.
+#define CDL_TRANSFER_SECTORS	4
+#define CDL_DMAC_CHANNEL	0
+#define CDL_S_TRANSFER_HASH	6
+#define CDL_S_DMAC_HASH		7
 
 // LOAD's and NOINIT's results.
 #define CDL_L_UNDERRUNS_BEFORE	0

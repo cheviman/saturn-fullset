@@ -5,9 +5,9 @@ Description:  The CD block and loading test (#392, #393, #394, #409) on the nati
               sdk/tests/cd_load's discs against a reference build of the SDK, runs them and checks their records.
               Against a reference of the SDK before those issues, --control checks that each disc's check fails as
               it must there.
-Version:      0.1.0
+Version:      0.2.0
 Created:      01-12-2026
-Modified:     01-12-2026
+Modified:     03-12-2026
 Author:       Sebastian Toyos
 
 The controls are the same discs built on the SDK before the fix; the reference for the filters and the 0x63 commands
@@ -158,6 +158,22 @@ def cd_commands(run, cue, frames):
 	return out
 
 
+def mark_at(commands, h, name):
+	"""Where the test's mark for this filter (cd_load_test.h's CDL_MARK_*) is in the commands, or None."""
+	for i, cmd in enumerate(commands):
+		if cmd[0] == h["GET_MODE"] and (cmd[2] >> 8) == h[name]:
+			return i
+	return None
+
+
+def transfer_gets(commands, h):
+	"""The 0x63 commands after the second mark: the cd_block_transfer_data() and _dmac() reads'. None with no mark."""
+	at = mark_at(commands, h, "MARK_TRANSFER")
+	if at is None:
+		return None
+	return [cmd for cmd in commands[at + 1:] if cmd[0] >> 8 == h["GET_DELETE"]]
+
+
 def check_filter(disc, h):
 	fails = disc.check_record()
 	for i, filt in enumerate((h["FILTER_A"], h["FILTER_B"])):
@@ -186,12 +202,12 @@ def check_sectors(disc, h, commands, sect):
 		fails.append(f"sectors: the busy read's hash {disc.result(h['S_BUSY_HASH']):08X}, not {fnv(h, sect):08X}")
 	if disc.result(h["S_ABIN_HASH"]) != fnv(h, sect[:h["ABIN_SIZE"]]):
 		fails.append(f"sectors: A.BIN size hash {disc.result(h['S_ABIN_HASH']):08X}, not {fnv(h, sect[:h['ABIN_SIZE']]):08X}")
+	transfer = sect[:h["TRANSFER_SECTORS"] * 2048]
+	for key, what in (("S_TRANSFER_HASH", "cd_block_transfer_data()"), ("S_DMAC_HASH", "cd_block_transfer_data_dmac()")):
+		if disc.result(h[key]) != fnv(h, transfer):
+			fails.append(f"sectors: {what}'s hash {disc.result(h[key]):08X}, not {fnv(h, transfer):08X}")
 
-	mark = None
-	for i, cmd in enumerate(commands):
-		if cmd[0] == h["GET_MODE"] and (cmd[2] >> 8) == h["MARK_FILTER"]:
-			mark = i
-			break
+	mark = mark_at(commands, h, "MARK_FILTER")
 	if mark is None:
 		fails.append("sectors: the mark isn't in the --events")
 		return fails
@@ -200,13 +216,20 @@ def check_sectors(disc, h, commands, sect):
 	asked = sum(cmd[3] for cmd in gets)
 	if any(cmd[3] != 1 for cmd in gets):
 		fails.append(f"sectors: a Get Then Delete Sector Data asked for {max(cmd[3] for cmd in gets)} sectors")
-	# The three reads: SECT.BIN, its first ABIN_SIZE bytes, and SECT.BIN again with the busy VBLANK-IN.
-	expected = 2 * h["SECT_SECTORS"] + math.ceil(h["ABIN_SIZE"] / 2048)
+	# The five reads: SECT.BIN, its first ABIN_SIZE bytes, SECT.BIN again with the busy VBLANK-IN, and the
+	# TRANSFER_SECTORS of cd_block_transfer_data() and of cd_block_transfer_data_dmac().
+	expected = 2 * h["SECT_SECTORS"] + math.ceil(h["ABIN_SIZE"] / 2048) + 2 * h["TRANSFER_SECTORS"]
 	if asked != expected:
 		fails.append(f"sectors: {asked} sectors asked, not {expected}")
+	tgets = transfer_gets(commands, h)
+	if tgets is None:
+		fails.append("sectors: the second mark isn't in the --events")
+		tgets = []
+	elif len(tgets) != 2 * h["TRANSFER_SECTORS"]:
+		fails.append(f"sectors: the two transfer calls sent {len(tgets)} 0x63, not {2 * h['TRANSFER_SECTORS']}")
 	print(f"  sectors: {len(gets)} 0x63 commands, most {max((cmd[3] for cmd in gets), default=0)}, "
 		f"{disc.result(h['S_US']) / 1000:.1f} ms and {disc.result(h['S_ABIN_US']) / 1000:.1f} ms, busy "
-		f"{disc.result(h['S_BUSY_US']) / 1000:.1f} ms")
+		f"{disc.result(h['S_BUSY_US']) / 1000:.1f} ms; the transfer calls' 0x63 counts {[cmd[3] for cmd in tgets]}")
 	return fails
 
 
@@ -328,20 +351,22 @@ def control_filter(disc, h):
 
 def control_sectors(disc, h, commands, sect):
 	fails = control_done(disc)
-	mark = None
-	for i, cmd in enumerate(commands):
-		if cmd[0] == h["GET_MODE"] and (cmd[2] >> 8) == h["MARK_FILTER"]:
-			mark = i
-			break
+	mark = mark_at(commands, h, "MARK_FILTER")
 	if mark is None:
 		fails.append("control: the mark isn't in the --events")
 		return fails
 	gets = [cmd for cmd in commands[mark + 1:] if cmd[0] >> 8 == h["GET_DELETE"]]
 	if not any(cmd[3] > 1 for cmd in gets):
 		fails.append("control: no 0x63 command asked for more than 1 sector")
+	# Before #392's second change each transfer call took its TRANSFER_SECTORS with one 0x63. A control SDK from
+	# before #392's first (63de62c5) has that too; it has the busy read's commands of 2 as well.
+	tgets = transfer_gets(commands, h)
+	counts = [cmd[3] for cmd in tgets] if tgets is not None else None
+	if counts != [h["TRANSFER_SECTORS"]] * 2:
+		fails.append(f"control: the transfer calls' 0x63 counts {counts}, not one of {h['TRANSFER_SECTORS']} each")
 	print(f"  control sectors: {len(gets)} 0x63 commands, most {max((cmd[3] for cmd in gets), default=0)}, "
 		f"{disc.result(h['S_US']) / 1000:.1f} ms and {disc.result(h['S_ABIN_US']) / 1000:.1f} ms, busy "
-		f"{disc.result(h['S_BUSY_US']) / 1000:.1f} ms")
+		f"{disc.result(h['S_BUSY_US']) / 1000:.1f} ms; the transfer calls' 0x63 counts {counts}")
 	return fails
 
 
