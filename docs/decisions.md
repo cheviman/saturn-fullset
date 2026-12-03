@@ -265,6 +265,55 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   //? What the BIOS leaves in table 3 here (0028 8421 306E...) is not work RAM addresses, while the reference's
   are and grow with its program: so in SGL's run something of the program's writes them, likely SGL itself (#350);
   their values would be SGL's own layout, which libsgl hasn't, and the VDP1 never reads them.
+- **libsgl's own cells in SGL's two cell regions of VDP2 VRAM, one block the judge can replace** (03-12-2026,
+  #362). system.md gives the 9664 bytes at 0x25E00040 and at 0x25E60040 by place, size and hash only (SGL's data,
+  #255), so libsgl had left them zero and every verdict differed there. Sebas (30-11-2026, #16): libsgl gets cells of
+  its own and only the judge, on the spec side's machine, puts SGL's in their place. The block is
+  `sdk/janus/libsgl/cells.bin` (SHA-256 fbeb840c70078eff6660e1dfa459bf3a1f965c9b2b49114859000cff553f02ba), written
+  by `gen_cells.py` from Janus's dbgio font (`kernel/dbgio/font/default_font.c`, libyaul's, MIT), nothing drawn
+  after SGL's. The layout is a choice: 151 cells of 256 colors, character k + 1 in cell k (character c at 0x40 x c
+  from VRAM's start), a lit pixel color 1 (white in slInitSystem's color RAM), because system.md's CHCTLA (1010)
+  sets NBG0 and NBG1 to 256 colors and slPrint's pattern names step by 2 a character (print.md); //? what SGL uses
+  its cells for is not measured and nothing in libsgl reads them. The program holds the block once as a C array
+  (`cells.inc`, the same bytes; gcc doesn't pass -I to gas, so `.incbin` couldn't find the file from libsgl's
+  folder), and slInitSystem copies it to both regions. Measured on the native (control-8e1ebd45), BIOS 1.01a (U),
+  frame 1200, Janus's IP: `sgl_system.py` passes, both regions equal `cells.bin` in the four modes, and the block is
+  once in each mode's ISO (0 times in `pre` and `bios`, which never call slInitSystem). The controls fail where they
+  must and nowhere else: `--control twice` (the test program includes `cells.inc` again; `nm` shows the second copy
+  at 0x0600EAB4, the libsgl one at 0x0600B2E0 has no symbol after LTO) finds it twice in each of the four ISOs, and
+  `--control empty` (the second region cleared after slInitSystem) finds 2511 bytes of it differing, the block's
+  non-zero bytes. `gen_cells.py --check` runs in `sgl_interface.py`, which fails with one byte of `cells.bin`
+  flipped. Not measured: the judge's verdict with SGL's block put in (the spec side's), macOS, the console.
+- **slInitSystem puts the 352 family on the 352 mode's clock, through the boot ROM's routine** (03-12-2026, #269).
+  m704's sound RAM and audio differed from the reference's (the judge's ref704 against cand704: 789, 24,962 and
+  28,139 bytes at frames 686, 800 and 1500, the first at 0x0781A) because libsgl wrote TV_704x480's TVMD (HRESO 011)
+  on the 320 mode's clock: the 352 and 704 modes need the 352 mode's 28.6364 MHz (SMPC ST-169-R1, Table 1.1), and
+  the clock changes only through the boot ROM's routine at 0x06000320 (p.30). The native's field is the console's,
+  449,204 cycles in the 320 family and 478,660 in the 352 one (#197), NTSC's 16.715 ms when each runs on its own
+  clock; on 26.8741 MHz m704's field lasted 17.81 ms and the SCSP and the 68000 ran 6.6% more a frame. Measured on
+  the native (control-8e1ebd45), BIOS 1.01a (U), before the fix: by frame 1200 m704 had given 909,603 samples and
+  m224 884,564 (+25,039, 34 fields), and m704's sound RAM against m224's, the same program in another mode, differed
+  by about what the judge found against the reference (972, 25,061 and 28,263 bytes at 686, 800 and 1500, the first
+  at 0x781A): the reference's m704 runs its sound as m224 does, so SGL's 704 is on the 352 clock. slInitSystem now
+  calls `bios_clock_speed_chg` when `bios_clock_speed_get` isn't the mode's clock, after RESENAB and before Janus's
+  chips are started (`__sys_init_kept`), so what the routine resets is started after it. //? Where SGL changes the
+  clock, and how (the routine or COMREG 0E itself), is not in spec/: system.md gives only m224's SMPC commands.
+  - **The routine, not COMREG 0E** (chosen: the manual's way). Written directly after Janus's start, 0E's NMI went to
+    Janus's crash handler, which chains to the BIOS's reset path (0x4DA: RESDIS, then CKCHG320); with an empty NMI
+    handler it ran, but on the native from before #279 (control-056effe5) its sound RAM was further from both m224's
+    and the old m704's than the routine's (884,190 samples to frame 1200 against the routine's 884,461 and m224's
+    884,564). With the routine, on that native, VDP1 VRAM, color RAM and VDP2 VRAM are the old m704's byte for byte
+    at frames 800 and 1500, and its sound RAM is about 520 bytes from m224's.
+  - **The test compares the rate, not the totals.** Right after the change VDP2 is at its power-on values until
+    slInitSystem writes TVMD (p.30), so the first fields are the 320 family's on the 352 clock and m704 ends 885
+    samples (1.2 fields) behind m224 by frame 1200. `sgl_system.py` compares the samples from frame 1200 to 1500:
+    221,141 samples in m224 and in m704 (+0), the whole test passing. Its control, the discs of fb17dc86 (#362, before the fix): m704 235,642 (+14,501, +48.3 a field, the 6.6% of 320's clock), the one part failing.
+  - **m704's VDP1 VRAM and color RAM don't keep the BIOS's bytes**: VRAM is "not retained" after the clock change
+    (p.30), and the native models it since #279 (18899322: the clock change resets the chips, VRAM included).
+    system.md's m704 keeps them because it was measured on a native from before #279; the manual is chosen, and
+    `sgl_system.py` only shows m704's count there (283,875 bytes of VDP1 VRAM and 3,262 of color RAM differ from
+    `pre`'s). The judge's m704 verdict needs a native with #279 on both sides.
+  Not measured: the console, the judge's verdict, macOS and Linux.
 - **scroll.md's round 2 is read as one program: a line keeps what the lines before it left** (30-11-2026, #270).
   Its sweeps are then one rule: a field goes to 0 and the argument, shifted to it, is ORed in whole, within its byte
   or word. 28-11's drafts of slPlaneRA, slOverRB, slColRAMMode, slColorCalc, slColOffsetAUse and slColOffsetBUse read
@@ -5382,8 +5431,9 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     control, which failed before (#346), pass.
   - **The ten games** (`build/i117_games_ab.py`, frames 900, 1800, 2700 and 3600, 03a8500's emulator against this
     one): 38 of 40 frames are the same picture. The other two are Daytona USA's 2700 and 3600. Before, they were one
-    and the same picture, the demo frozen; now it goes on to "PRESS START BUTTON" and "Ranking", and neither frame
-    looks broken (looked at by eye). It is #327's FTCSR rule, which its session measured on its own (a freeze at 2382
+    and the same picture, the demo frozen; now it goes on to "PRESS START BUTTON" and "Ranking". "Neither frame
+    looks broken" was wrong: 3600's "Ranking" pass has #365's garbage-textured cars (corrected 03-12-2026, see
+    round 4's entry). It is #327's FTCSR rule, which its session measured on its own (a freeze at 2382
     before). Whole traces weren't compared, so #351 stays open for that part of its Done when.
   - **`VDP1_FB_WLS` (#347) passes, and that doesn't close it.** The console gives 2.06. The base's program gives 2.25
     on 03a8500's emulator and 2.22 on this one, and the round's gives 2.09 and 2.06, so most of the change comes from
@@ -5629,7 +5679,12 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     tests. Of 244 steps, 239 end ok and 2 give what's expected. The other 3: pong's two, and assets_cc0.py, as the
     copy has no repository, as in rounds 2 and 3. The **566 programs are Windows's, byte for byte**.
   - **The ten games, A/B against 056effe5's emulator:** 29 of 40 frames are the same and 11 are another moment of
-    the same attract mode, each one looked at frame by frame, none showing a fault.
+    the same attract mode. **Corrected on 03-12-2026 (Sebas): Daytona USA's 3600 shows a fault, on both emulators.**
+    The cars near the camera on the "Ranking" pass are drawn with garbage texture, and that is #365's error, in the
+    attract demo, with no input script. It was first called "no fault" here. It isn't round 4's: 9212ad39's emulator
+    draws it too. The Championship Circuit Edition draws its cars right. The other differing frames (Sega Touring
+    Car's clock a minute apart, Virtua Fighter 2's and X-Men vs. Street Fighter's attract further along) show none.
+    The attract moving in time isn't checked against the console.
   - **Pong fails on both platforms, and it is #423, not a bug of the game library.** #357 made VCNT count from the
     display's first line, so game2d runs at one field a frame (60 a second) where it ran at 30. Janus's INTBACK
     doesn't start while the program hasn't processed the last result, so at 60 the pads were read every second field,

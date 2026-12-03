@@ -2,9 +2,9 @@
  *    Name:         system.c
  *    Description:  SGL's system module (#18): slInitSystem's base state, the frame and slSynch, the display on
  *                  and off, the DMA copies, from spec/sgl/system.md
- *    Version:      0.2.1
+ *    Version:      0.4.0
  *    Created:      28-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     03-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The base state is base_state.inc, written by gen_base_state.py from system.md's "The state slInitSystem
@@ -12,9 +12,14 @@
  *    only the words slInitSystem writes (#319).
  *
  *    What the BIOS left in VDP1 VRAM and color RAM is kept: a program on libsgl starts through libsgl's start, not
- *    Janus's, and slInitSystem starts Janus's chips without its clears (#269). //? SGL's own 19552 bytes of
- *    character data in VDP2 VRAM are not slInitSystem's to give: system.md gives them only as places, sizes and
- *    hashes, and libsgl leaves those regions zero.
+ *    Janus's, and slInitSystem starts Janus's chips without its clears (#269). SGL's own 19552 bytes of
+ *    character data in VDP2 VRAM are not libsgl's to give: system.md gives them only as places, sizes and hashes.
+ *    The two 9664-byte regions get libsgl's own cells instead (cells.inc, gen_cells.py, #362), one block in the
+ *    program that the judge can find and replace with SGL's on the spec side's machine; the two small tables are
+ *    base_state.inc's.
+ *
+ *    The 352 family of modes (352 and 704 dots) runs on the 352 mode's system clock, which slInitSystem sets through
+ *    the boot ROM's clock change routine before Janus's chips start (#269).
  */
 
 #include <stddef.h>
@@ -22,6 +27,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <bios.h>
 #include <cpu/dmac.h>
 #include <scu/dma.h>
 #include <smpc/smc.h>
@@ -32,6 +38,7 @@
 #include "sgl_internal.h"
 
 #include "base_state.inc"
+#include "cells.inc"
 
 /* Janus's chips without its clears (kernel/sys/init.c, #269) */
 extern void __sys_init_kept(void);
@@ -65,6 +72,15 @@ FIXED MsScreenDist;
 #define SGL_TV_HRESO_352	0x0004
 #define SGL_TV_HRESO_640	0x0008
 #define SGL_TV_INTERLACE	0x0010
+
+/* The system clock a mode runs on (SMPC User's Manual ST-169-R1, 1.1 and Table 1.1, p. 3): the 320 mode's,
+ * 26.8741 MHz on NTSC, for HRESO's 320 and 640 dots, and the 352 mode's, 28.6364 MHz, for 352 and 704, which the
+ * clock change command switches between (it toggles the horizontal resolution between 320 and 352 dot widths). The
+ * console's field takes 1708 cycles a line in the first and 1820 in the second (sdk/tests/field_length, #197),
+ * NTSC's 63.56 us line on both clocks; the 352 family on the 320 mode's clock gives a line of 67.72 us (14.77 kHz),
+ * a field of 17.81 ms instead of 16.72. bit 2 of slInitSystem's first argument is HRESO's bit 0 (system.md's
+ * sweep): set in the 352 family. Janus's bios.h names the two (CPU_CLOCK_SPEED_26MHZ and _28MHZ). */
+#define SGL_CLOCK_FOR(tv)	(((tv) & SGL_TV_HRESO_352) ? CPU_CLOCK_SPEED_28MHZ : CPU_CLOCK_SPEED_26MHZ)
 
 /* An interlaced frame's two fields (ST-058-R2, TVMD LSMD). */
 #define SGL_INTERLACE_FIELDS	2
@@ -122,6 +138,13 @@ static const uint16_t _sgl_heights[] = { 224, 240, 256, 256 };
 #define SGL_GREY_GROUP_WORDS	4
 
 #define SGL_VDP2_VRAM_BYTES	0x00080000
+
+/* The two regions slInitSystem fills with the same 9664 bytes of 8 by 8 cells (system.md, "VDP2 VRAM":
+ * 0x25E00040-0x25E025FF and 0x25E60040-0x25E625FF): libsgl's own cells there (#362). */
+#define SGL_CELLS_ADDRESS0	0x25E00040
+#define SGL_CELLS_ADDRESS1	0x25E60040
+#define SGL_CELLS_REGION_BYTES	9664
+_Static_assert(SGL_CELLS_BYTES == SGL_CELLS_REGION_BYTES, "cells.inc must fill a region exactly (gen_cells.py)");
 
 /* The DMA copies: the SH-2's DMA controller, channel 0. //? Which controller and channel SGL uses is not in
  * spec/ (#255); a DMA, not a CPU copy, is what slDMACopy's records need: its destination read back as it was
@@ -235,6 +258,10 @@ _sgl_base_state(uint16_t tv)
 	(void)memset((void *)VDP2_VRAM(0), 0, SGL_VDP2_VRAM_BYTES);
 	memcpy((void *)SGL_BASE_VRAM0_ADDRESS, _sgl_base_vram0, sizeof(_sgl_base_vram0));
 	memcpy((void *)SGL_BASE_VRAM1_ADDRESS, _sgl_base_vram1, sizeof(_sgl_base_vram1));
+	/* The same block to both regions, from its one copy in the program (#362): the judge finds it there by its
+	 * bytes, so it must not be built twice. Nothing in libsgl reads it back. */
+	memcpy((void *)SGL_CELLS_ADDRESS0, _sgl_cells, sizeof(_sgl_cells));
+	memcpy((void *)SGL_CELLS_ADDRESS1, _sgl_cells, sizeof(_sgl_cells));
 
 	switch (tv) {
 	case SGL_TV_320X224:
@@ -331,6 +358,20 @@ slInitSystem(uint16_t tv, TEXTURE *textures, int8_t frames)
 
 	/* RESENAB, the first SMPC command slInitSystem sends (system.md). */
 	smpc_smc_resenab_call();
+
+	/* The clock the mode runs on (SGL_CLOCK_FOR, #269), changed only through the boot ROM's routine: an application
+	 * may not issue this command itself; the SATURN boot ROM's clock change routine must be called instead (ST-169-R1,
+	 * CKCHG352 p. 30, CKCHG320 p. 31). The routine leaves VDP1, VDP2, the SCU and the SCSP at their power-on values
+	 * and the slave off (the same pages), so it goes before Janus's chips start, which __sys_init_kept does next,
+	 * the slave included; __vdp_init_kept doesn't change the clock back. Without it TV_704x480 ran on the 320 mode's
+	 * clock, every field 6.6% longer than NTSC's, and the sound CPU ran that much more in each (#269).
+	 * //? Where in slInitSystem SGL changes the clock, and what it does around the change, is not in spec/: system.md
+	 * gives m224's SMPC commands only, not m704's (#269). */
+	const uint32_t clock = SGL_CLOCK_FOR(tv);
+
+	if (bios_clock_speed_get() != clock) {
+		bios_clock_speed_chg((uint8_t)clock);
+	}
 
 	/* Janus's chips start here, not before main (#269): libsgl's start ran in place of __sys_init, as SGL's does
 	 * (start.sx, sgl-crt0.sx), so the CPU, the SCU, the V-blank handlers and the VDPs' state start now, without
