@@ -50,6 +50,9 @@ extern int cd_block_security_bypass(void);
 /**
  * Transfer data from CD-block buffer to memory.
  *
+ * One sector for each Get Then Delete Sector Data (0x63), however long the buffer: a SAROO may give old bytes
+ * for a command of several (#392). The sectors must be in the buffer already.
+ *
  * @param offset        Offset from current FAD.
  * @param buffer_number Number of buffer to start reading.
  * @param output_buffer Buffer where data will be recorded.
@@ -59,6 +62,9 @@ extern int cd_block_transfer_data(uint16_t offset, uint16_t buffer_number, uint8
 
 /**
  * Transfer data from CD-block buffer to memory using dmac.
+ *
+ * One sector for each Get Then Delete Sector Data (0x63), however long the buffer: a SAROO may give old bytes
+ * for a command of several (#392). The sectors must be in the buffer already.
  *
  * @param offset        Offset from current FAD.
  * @param buffer_number Number of buffer to start reading.

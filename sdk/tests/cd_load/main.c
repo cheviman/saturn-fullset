@@ -3,9 +3,9 @@
  *    Description:  The CD block and loading test's discs (#392, #393, #394, #409): each does what CDL_DISC says
  *                  (cd_load_test.h) and leaves its results in the record, which sdk/tests/cd_load.py checks; a console
  *                  has the screen.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      01-12-2026
- *    Modified:     01-12-2026
+ *    Modified:     03-12-2026
  *    Author:       Sebastian Toyos
  *
  *    Built against today's SDK and against the one before #392-#409 (the controls): CDL_NEW is 1 when the SDK has the
@@ -307,6 +307,36 @@ _sectors(const cdfs_path_entry_t *entry, uint8_t *data, uint32_t size, uint32_t 
 	RECORD[CDL_W_RESULTS + us_at] = cpu_perf_us_get(&perf);
 	RECORD[CDL_W_RESULTS + hash_at] = _bytes_hash(data, size);
 }
+
+// The file's first CDL_TRANSFER_SECTORS sectors played into partition 0 and left there until all of them are in.
+static void
+_transfer_play(const cdfs_path_entry_t *entry)
+{
+	CHECK(cd_block_cmd_selector_reset(0, 0) == 0);
+	CHECK(cd_block_cmd_cd_dev_connection_set(0) == 0);
+	CHECK(cd_block_cmd_disk_play(0, entry->starting_fad, CDL_TRANSFER_SECTORS) == 0);
+	while (cd_block_cmd_sector_number_get(0) < CDL_TRANSFER_SECTORS) {
+	}
+}
+
+// Those sectors with one cd_block_transfer_data() call, and with one cd_block_transfer_data_dmac() call: the DMAC
+// writes memory behind the cache, so it writes and the hash reads cache-through (SCU User's Manual, Figure 1.5).
+static void
+_transfer(const cdfs_path_entry_t *entry, uint8_t *data)
+{
+	uint8_t * const through = (uint8_t *)(CPU_CACHE_THROUGH | (uintptr_t)data);
+
+	_transfer_play(entry);
+	CHECK(cd_block_transfer_data(0, 0, data, CDL_TRANSFER_SECTORS * CDFS_SECTOR_SIZE) == 0);
+	RECORD[CDL_W_RESULTS + CDL_S_TRANSFER_HASH] = _bytes_hash(data, CDL_TRANSFER_SECTORS * CDFS_SECTOR_SIZE);
+	for (uint32_t i = 0; i < CDL_TRANSFER_SECTORS * CDFS_SECTOR_SIZE; i++) {
+		through[i] = 0;
+	}
+	_transfer_play(entry);
+	CHECK(cd_block_transfer_data_dmac(0, 0, through, CDL_TRANSFER_SECTORS * CDFS_SECTOR_SIZE,
+	    CDL_DMAC_CHANNEL) == 0);
+	RECORD[CDL_W_RESULTS + CDL_S_DMAC_HASH] = _bytes_hash(through, CDL_TRANSFER_SECTORS * CDFS_SECTOR_SIZE);
+}
 #endif
 
 #if CDL_DISC == CDL_REINIT
@@ -536,6 +566,9 @@ main(void)
 		vdp_sync_vblank_in_set(_busy, NULL);
 		_sectors(&entry, data, CDL_SECT_SIZE, CDL_S_BUSY_HASH, CDL_S_BUSY_US);
 		vdp_sync_vblank_in_clear();
+		_run(CDL_SETTLE_FRAMES);
+		(void)_raw_get(CDL_GET_MODE, CDL_MARK_TRANSFER);
+		_transfer(&entry, data);
 		free(data);
 	}
 #elif CDL_DISC == CDL_LOAD

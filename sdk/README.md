@@ -2032,6 +2032,20 @@ not packed and a path the disc doesn't have, each of which must give its named s
 python3 sdk/tests/fs_load.py build/sdk
 ```
 
+Every Get Then Delete Sector Data (0x63) Janus sends asks for one sector (#392): `cd_block_sectors_read()`,
+`cd_block_transfer_data()` and `cd_block_transfer_data_dmac()` take a longer read one sector a command, because a
+SAROO answers a command of several sectors with the first and loads the next ones while the SH-2 reads them. The
+check, [`tests/cd_load`](tests/cd_load) (native only: it reads `saturn_headless --events`), has a disc for each of
+#392, #393, #394 and #409; its `sectors` disc reads a file with `cd_block_sectors_read()` three ways and asks
+`cd_block_transfer_data()` and `cd_block_transfer_data_dmac()` for 4 sectors each, and every 0x63 in the native's
+command log must ask for 1, with the bytes right. The control is the SDK before the change (`--control`, given the
+build of that SDK), where each of the two transfer calls sends one 0x63 for its 4 sectors:
+
+```
+python3 sdk/tests/cd_load.py build/sdk
+python3 sdk/tests/cd_load.py <build of the SDK before #392> --control --disc sectors
+```
+
 ### Memory zones
 
 The console has several memories, and each has its own allocator (#39), so a program asks for memory in the zone it

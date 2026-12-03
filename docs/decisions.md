@@ -6249,3 +6249,22 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - //? Open on the console: the cycle-pattern-all-CPU rows (bus_timing's `VDP2 cpu`), and a copy into VDP2 VRAM
     with the display on over many fields, which would pin the window without the beam's phase.
 
+- **Every 0x63 Janus sends asks for one sector** (03-12-2026, #392's second change; the first, 41863cef, was
+  `cd_block_sectors_read()`). `cd_block_transfer_data()` and `cd_block_transfer_data_dmac()` worked out the command's
+  count from the caller's length, so a caller asking for more than 2,048 bytes got one Get Then Delete Sector Data for
+  them all. No caller in the tree does (`cd_block_sectors_read()`, `cd_block_sector_read()` and `codec/stream.c` pass a
+  sector or less), but both are public. Now each takes the length one sector a command, with the same offset for each
+  (every command deletes the sector it took, so the next one moves into its place). Why one: a SAROO answers a command
+  of several sectors with the first and loads the next from an interrupt while the SH-2 reads, and End Data Transfer
+  deletes all those asked for, read or not (`docs/research.md`). //? That race is still not measured on the board: #34's
+  console run read A.BIN's 44 sectors with the old code and got the right bytes, but how many sectors each of its
+  commands asked for there isn't known (the old code took every sector ready).
+  - **Measured on the native** (`build/control-8e1ebd45`, `sdk/tests/cd_load.py` 0.2.0, the `sectors` disc's
+    `--events` `ev cmd` lines after its marks): 252 0x63 commands, every one of 1 sector; the two transfer calls of 4
+    sectors sent 8, and both gave SECT.BIN's first 8,192 bytes (the DMAC's into a buffer cleared first, read
+    cache-through). The control, the same disc on the SDK before this change (a25d33d8, `--control --disc sectors`):
+    246 commands, the transfer calls one 0x63 of 4 each, the rest of 1. All seven `cd_load` discs pass.
+  - **The times don't move**: `cd_block_sectors_read()`'s three reads 671.5, 299.9 and 677.5 ms before and after. #34's
+    reads (`compress.py`, medians of 7 reps, read ms, before -> after): A.BIN (106,780 bytes today) copy 360.7 -> 360.7,
+    PCM8 275.2 -> 275.2, the corpus copy 815.6 -> 816.3 (+0.09%, inside the files' spreads), LZSA2 261.0 -> 260.6.
+  - Not measured: the SAROO with this code, left to a console session (#439); Linux and macOS.

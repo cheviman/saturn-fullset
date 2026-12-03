@@ -19,6 +19,10 @@
 #define FAKE_SECTOR_SIZE        2352
 #define FAKE_NUM_SECTORS        150
 
+/* The sectors each Get Then Delete Sector Data (0x63) asks for, in CR4: one, whatever the caller's length (#392,
+ * cd_block_transfer_data()). */
+#define GET_DELETE_SECTORS      1
+
 /* What takes the reads' place, or NULL (cd-block.h, #17). */
 static cd_block_read_hook_t _read_hook = NULL;
 
@@ -176,18 +180,70 @@ cd_block_security_bypass(void)
     return 0;
 }
 
+/* One sector for each Get Then Delete Sector Data (0x63), whatever length the caller asks for (#392, Sebastian
+ * Toyos, 03-12-2026). A SAROO answers the command with its first sector and loads the next ones from an interrupt
+ * while the SH-2 reads them, and End Data Transfer (0x06) deletes every sector the command asked for, read or not; an
+ * SH-2 that gets ahead reads old bytes with no error (docs/research.md; the race itself wasn't measured). The same
+ * offset serves every sector: each command deletes the one it took, so the next one moves into its place. A length
+ * that isn't whole sectors stops in the last one, as before. An error stops the transfer with the sectors before it
+ * already taken. */
+static int _sector_transfer(uint16_t offset, uint16_t buffer_number, uint8_t *output_buffer, uint32_t length);
+static int _sector_transfer_dmac(uint16_t offset, uint16_t buffer_number, uint8_t *output_buffer, uint32_t length,
+  cpu_dmac_channel_t ch);
+
 int
 cd_block_transfer_data(uint16_t offset, uint16_t buffer_number, uint8_t *output_buffer, uint32_t buffer_length)
 {
     assert(output_buffer != NULL);
     assert(buffer_length > 0);
 
-    const uint32_t sectors_to_read = (buffer_length + (CDFS_SECTOR_SIZE - 1)) / CDFS_SECTOR_SIZE;
+    while (buffer_length > 0) {
+        const uint32_t length = (buffer_length < CDFS_SECTOR_SIZE) ? buffer_length : CDFS_SECTOR_SIZE;
 
+        int ret;
+
+        if ((ret = _sector_transfer(offset, buffer_number, output_buffer, length)) != 0) {
+            return ret;
+        }
+
+        output_buffer += length;
+        buffer_length -= length;
+    }
+
+    return 0;
+}
+
+int
+cd_block_transfer_data_dmac(uint16_t offset, uint16_t buffer_number,
+  uint8_t *output_buffer, uint32_t buffer_length, cpu_dmac_channel_t ch)
+{
+    assert(output_buffer != NULL);
+    assert(buffer_length > 0);
+
+    while (buffer_length > 0) {
+        const uint32_t length = (buffer_length < CDFS_SECTOR_SIZE) ? buffer_length : CDFS_SECTOR_SIZE;
+
+        int ret;
+
+        if ((ret = _sector_transfer_dmac(offset, buffer_number, output_buffer, length, ch)) != 0) {
+            return ret;
+        }
+
+        output_buffer += length;
+        buffer_length -= length;
+    }
+
+    return 0;
+}
+
+/* A sector, or the first length bytes of it, with one 0x63 for one sector. */
+static int
+_sector_transfer(uint16_t offset, uint16_t buffer_number, uint8_t *output_buffer, uint32_t buffer_length)
+{
     int ret;
 
     /* Start transfer */
-    ret = cd_block_cmd_sector_data_get_delete(offset, buffer_number, sectors_to_read);
+    ret = cd_block_cmd_sector_data_get_delete(offset, buffer_number, GET_DELETE_SECTORS);
     if (ret != 0) {
         return ret;
     }
@@ -226,19 +282,15 @@ cd_block_transfer_data(uint16_t offset, uint16_t buffer_number, uint8_t *output_
     return 0;
 }
 
-int
-cd_block_transfer_data_dmac(uint16_t offset, uint16_t buffer_number,
+/* The same with the SH-2's DMAC. */
+static int
+_sector_transfer_dmac(uint16_t offset, uint16_t buffer_number,
   uint8_t *output_buffer, uint32_t buffer_length, cpu_dmac_channel_t ch)
 {
-    assert(output_buffer != NULL);
-    assert(buffer_length > 0);
-
-    const uint32_t sectors_to_read = (buffer_length + (CDFS_SECTOR_SIZE - 1)) / CDFS_SECTOR_SIZE;
-
     int ret;
 
     /* Start transfer */
-    ret = cd_block_cmd_sector_data_get_delete(offset, buffer_number, sectors_to_read);
+    ret = cd_block_cmd_sector_data_get_delete(offset, buffer_number, GET_DELETE_SECTORS);
     if (ret != 0) {
         return ret;
     }
