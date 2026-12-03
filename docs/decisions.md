@@ -5510,6 +5510,19 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - **Not measured:** macOS; the console, which #281's collection from V-BLANK-OUT, #282, #283 and #285's VDP1 dots,
     #289's timers and #295's zeroed RAMs wait for; the make build.
 
+- **`cpu_instr_trapa` and `cpu_reg_vbr_set` are compiler barriers** (03-12-2026, #414; #358's class). TRAPA calls
+  the handler of its vector (SH7604 hardware manual 4.5.2, p. 74), which reads and writes memory GCC can't see, and
+  after `ldc ...,vbr` every exception and interrupt reads its vector from the new table (4.1.3, table 4.3, p. 69), so
+  the table's stores have to be done by then. Both asms now clobber `"memory"`; the SH-2 needs nothing more, as it
+  executes in order.
+  - **Seen with LTO** (`sh2eb-elf-gcc -m2 -mb -O2 -flto`, a partial link of a function for each, old header and new):
+    `shared = 1; trapa(32); shared = 2;` lost the store of 1 and started with the `trapa`; now it stores 1, traps and
+    stores 2. `table[67] = first; vbr_set(table); table[67] = second;` put the `ldc` first and stored only the second;
+    now first, `ldc`, second.
+  - **No SDK program calls either one** (only the definitions; tests/sh2_exceptions writes its TRAPA in assembly), so
+    nothing built changes: the 2333 `.bin` files of the SDK's Release build are byte for byte the same before and
+    after, with no new warning.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
