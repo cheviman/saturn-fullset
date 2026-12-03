@@ -6071,6 +6071,48 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     to boot is that one count, and it is the same in every *_WLS case. Nothing that belongs to the VDP1 moves it.
   - The frame change no longer comes at the frame's end (#387), and the case is unchanged by it.
   - Not run: Linux. No fix was made, so there is no control that fails.
+- **#80, libyaul-examples' cd-block listing: the corrupted rows were the example's, and libmenu broke lists of more
+  than 128 entries (03-12-2026).** The example printed entries past `entries_count`, uninitialized `malloc` memory;
+  upstream had fixed that (libyaul-examples 5b430f1), and with today's example the listing is the disc's, name by
+  name. With the bounds check removed and the pool filled with `#`, rows 8 to 23 of an 8-entry disc fill with `#`.
+  - **Decided:** `menu_cursor_t`, and `scroll_menu`'s `view_height`, `top_index` and `bottom_index`, are `int16_t`.
+    With `int8_t` and 154 entries `bottom_index` went to -103: after 1, 2, 3 and 4 taps of Down the screen held 16,
+    0, 16 and 0 names. By reading the code, not run, it also lets `menu_update()`'s loop end past 127 entries. The
+    example is ported to `sdk/samples/files`.
+  - **Upstream's cdfs, compiled into the program (libyaul 06cd7d07), has three faults Janus doesn't:** the packed
+    `_sector` can land at an odd address and be written 16 bits at a time (CPU address error on every test disc;
+    #195); 11-character names cut a 30-character one at 24 and overwrite the entry (`ISO9660_FULL_NAMES`); and
+    `_dirent_walk` skips a record that ends at offset 2048 (51 of 52 entries). The patch and PR text for them and for
+    libmenu are written, not sent.
+  - **Measured, on the emulator of 8e1ebd45:** `sdk/tests/files_sample.py`, discs of 8 and 154 entries, passes; its
+    control (the SDK of 65586d8e) passes the first listings and shows the scrolled 154-entry listing wrong.
+  - **Not measured:** the console.
+- **#79, libyaul-examples' vdp1-software-blending: Janus and libyaul called the VDP1 render callback again at every
+  VBLANK-IN until the frame buffer change (03-12-2026).** The fixed and variable modes' VBLANK-IN handlers copy
+  `_state.vdp1.flags`, call the sprite end, which sets `VDP1_FLAG_LIST_COMMITTED` and runs the callback, and wrote
+  the stale copy back: 2 calls a synced list with -2, 3 with the fixed 1. The example's additive flare was added to
+  itself. The example's own faults: April 2023's revision aborts at boot (a `NULL` env_coords made a trap by GCC 14;
+  upstream fixed it in 5801e5b, and with only that it shows both flares), and today's clamps y to 512 - 64, writing
+  past the 256-line frame buffer (ST-013-R3's map, 25C80000H-25CBFFFFH).
+  - **Decided:** the handlers read the flags again after each sprite end call. The example is ported to
+    `sdk/samples/blend` with its own -2, clamped to the screen. The patches and PR texts for libyaul (the flag) and
+    libyaul-examples (the clamp) are written, not sent.
+  - **The sample waits one VBLANK-IN after `vdp1_sync_wait()` for the native emulator's sake,** marked `//?`: it
+    changes the frame buffers at the end of its frame, after drawing a list written to PTMR since the VBLANK-OUT, and
+    its manual erase (FCM 1, FCT 0) erases the buffer being drawn, where ST-013-R3 p.38-39 erases the one being
+    displayed and changes in the next field. Without the wait it shows only the VDP1's sprite. The double call hid
+    it. An emulator issue is proposed.
+  - **Measured, on the emulator of 8e1ebd45:** `sdk/tests/vdp1_callback.py`, 20 lists per mode: 20 calls in 0, -1,
+    -2, -3, 1 and 2. Control (65586d8e): 0 and -1 20 for 20; -2 3 calls and stuck after 1 list; -3 4 and stuck after
+    1; 1, 40 for 20; 2, 41 for 20. `sdk/tests/blend_sample.py` passes at start, after Down and after Down and Right;
+    with the SDK of 65586d8e the moved frames are 3096 dots wrong, with the example's clamp 3434 and 3096. The pad
+    that the fixed 1 lost with the blend in the callback (1 pass read Down held, of ~25) is read in all 51.
+  - **Open, an SDK issue is proposed:** with the ~190-line blend in the callback, which runs from VBLANK-IN, 0 never
+    returns from `vdp1_sync_wait()` (the CPU stays in the VBLANK-OUT handler's `vdp2_tvmd_vcount_wait(0)`, by the
+    trace), and -1 reads no pad (0 passes, against 100 with an empty callback). The pad's cause is inferred to be the
+    same wait holding the SMPC's interrupt, not measured; #423 changes that collection and was not tried. In the
+    automatic mode a list synced inside the V blank completes at the VBLANK-OUT without the callback (19 for 20).
+  - **Not measured:** the console, for all of it.
 
 ## Hardware on the bench
 
