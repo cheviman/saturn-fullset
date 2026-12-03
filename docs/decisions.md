@@ -5471,6 +5471,35 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - **Not measured:** macOS; the console, which #392's one sector per read, #393's filters and #394's loading under
     a sound wait for; the make build; the emulator's ctest on Linux. The whole run wasn't repeated after 459ae41b:
     only what's named above.
+- **The SDK's fourth round of 02-12-2026, joined and verified once for each platform** (#221, #268, #281-#283, #285,
+  #289, #291, #295, #313, #352, #357, #358, #360, #363, #382, #388, #390, #396, #398, #401-#403, #407, #411). Seven
+  implementation branches over 056effe5, each one's measurements in its own commits: the native SH-2's on-chip modules
+  (#221, #268, #313, #360), the bus, the VDP2 and the SCSP (#289, #291, #295, #357, #363, #382), the native VDP1 and
+  SMPC (#281-#283, #285), the CPUs and the kernel (#358, #390, #407, #411), the libraries (#396, #401, #402), the
+  tools (#352, #388, #398) and the sound driver (#403). bd3c9ff0 is the tree that ran whole, emulator included: this
+  round changes `emu/`, so its ctest and the ten games ran again.
+  - **Windows** (MSVC emulator and tools, Ninja SDK, BIOS 1.01a (U)): the emulator's ctest (56 of 56), the SDK's
+    build, the host tests, the README's commands and the round's own, the 14 input cases, and the save state on
+    mic3d_fov0_split. Of 303 steps, 286 end ok and 14 give what's expected (the controls that must fail, sgl_math's
+    seven (#256), satdisc_test's 77 without xorriso). Of the other 3, log.py failed in its own build (`ranlib`
+    denied on libfiber.a, a file in use) and passed when run again; the two left are pong's.
+  - **Linux** (WSL, GCC, from a copy of bd3c9ff0): the tools, the emulator and its ctest, the whole SDK and the host
+    tests. Of 244 steps, 239 end ok and 2 give what's expected. The other 3: pong's two, and assets_cc0.py, as the
+    copy has no repository, as in rounds 2 and 3. The **566 programs are Windows's, byte for byte**.
+  - **The ten games, A/B against 056effe5's emulator:** 29 of 40 frames are the same and 11 are another moment of
+    the same attract mode, each one looked at frame by frame, none showing a fault.
+  - **Pong fails on both platforms, and it is #423, not a bug of the game library.** #357 made VCNT count from the
+    display's first line, so game2d runs at one field a frame (60 a second) where it ran at 30. Janus's INTBACK
+    doesn't start while the program hasn't processed the last result, so at 60 the pads were read every second field,
+    and pong.py's model, which reads them every frame, finds the match apart at frame 79. 962dafa7 (on
+    `sdk-r4-pads-423`, not in this round) double-buffers the OREGs so an INTBACK runs every field: with it pong passes
+    with one input delay for the whole match, pong_control fails at frame 147 as its model predicts, and the input
+    cases, game2d, text, save, smem_intback and perf_meter pass on both platforms. But music_sample.py and its control
+    then fail on both platforms and on 9212ad39's emulator too: the left channel's QOA decode goes wrong from output
+    sample 6478, a smooth decaying error as one wrong input byte gives. That is #424, open, with what was ruled out;
+    #423 waits for it.
+  - **Not measured:** macOS; the console, which #281's collection from V-BLANK-OUT, #282, #283 and #285's VDP1 dots,
+    #289's timers and #295's zeroed RAMs wait for; the make build.
 
 ## Hardware on the bench
 
