@@ -1064,7 +1064,9 @@ after `main returns` (#206).
 The check, [`tests/program_specs.py`](tests/program_specs.py), reads each map against its script, the
 thread-local blocks of a script of the program's own inside its `.bss`, and links a control without the two
 INCLUDEs, which must fail naming those symbols; with `--gdbstub` it also builds libyaul-gdbstub to its
-`gdbstub.bin`, with the stacks of its host, libyaul-examples' gdb (#321):
+`gdbstub.bin`, with the stacks of its host, `--gdbstub-host`, libyaul-examples' gdb (#321). They are read from the
+host's build: the two tops from its Makefile (`IP_MASTER_STACK_ADDR`, `IP_SLAVE_STACK_ADDR`) and the sizes from the
+installed Janus's `saturn_add_disc` defaults, which its port takes. For that host it writes:
 
 ```cmake
 saturn_add_program(gdbstub SOURCES gdbstub.c sh2.c helpers.c exceptions.sx
@@ -1073,8 +1075,16 @@ target_link_options(gdbstub PRIVATE -Wl,--defsym=___master_stack=0x06004000 -Wl,
 	-Wl,--defsym=___master_stack_end=0x06001e00 -Wl,--defsym=___slave_stack_end=0x06000e00)
 ```
 
-It does not link yet: the stub's own specs and script lack picolibc and the thread-local fragments above, and
-linked with them it outgrows the 8 KB of its `gdbstub.x` (#91 decides its port).
+It does not link yet: the stub's own specs and script lack picolibc, the thread-local fragments above and
+`.uncached`, and linked with them it outgrows the 8 KB of its `gdbstub.x` (#91 ports it). The check expects that
+failure and prints `fails: #91`, as long as ld names none of the four stack symbols; once the stub links it fails
+with `builds now` until the test stops expecting it. `--gdbstub-control` links the stub with no stack symbols, as
+before #321, which must fail naming all four:
+
+```
+python3 sdk/tests/program_specs.py <installed Janus> --gdbstub <libyaul-gdbstub> --gdbstub-host <libyaul-examples>/gdb
+python3 sdk/tests/program_specs.py <installed Janus> --gdbstub <libyaul-gdbstub> --gdbstub-host <libyaul-examples>/gdb --gdbstub-control
+```
 
 A project can also keep this repository as a submodule and add `sdk/` to its own build, with no install.
 It configures with the repository's toolchain file and `SATURN_HOST_TOOLS`, as the repository's own build

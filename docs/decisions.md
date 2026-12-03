@@ -6113,6 +6113,21 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     same wait holding the SMPC's interrupt, not measured; #423 changes that collection and was not tried. In the
     automatic mode a list synced inside the V blank completes at the VBLANK-OUT without the callback (19 for 20).
   - **Not measured:** the console, for all of it.
+- **#321, libyaul-gdbstub's stack symbols are its host's, read from the host's build (03-12-2026).** The stub has
+  no stack of its own (`gdbstub.x` places none in its 8 KB; it runs on the R15 of the program that loads it), and
+  the four symbols reach its link only through libjanus's `cpu_dual.c` (assert, `__reset`, the slave's restart).
+  - **Decided:** `program_specs.py --gdbstub` takes `--gdbstub-host`, the host's folder (libyaul-examples' gdb),
+    and reads the two tops from its Makefile and the sizes from the installed Janus's `saturn_add_disc` defaults,
+    which the host's port takes; nothing is written as a constant. A host Makefile with its slave at 0x06001C00
+    gave `___slave_stack=0x06001c00` and `___slave_stack_end=0x06000c00`.
+  - **The stub still doesn't link, and that is #91's (its port), not this check's:** the step expects the failure
+    and prints `fails: #91` while ld names none of the four; the day it links, it fails with `builds now`.
+  - **Measured, Windows, Janus of this tree installed into a copy of the toolchain, the fork at 84cfb4e:** the
+    check passes (`fails: #91`); ld still names `___end`, `___slave_tls`, `__init_tls`, `__set_tls`, `_memcpy` and
+    `_memset`, and `.uncached.function` overlaps `.header` at 0x202FE000. Control (`--gdbstub-control`, the stub with
+    no stack symbols): ld names all four. The previous `program_specs.py` (constants) fails the run at
+    `gdbstub.elf` (exit 1) on the same link.
+  - **Not measured:** Linux and macOS; the stub on the console (#91, the link).
 
 ## Hardware on the bench
 
