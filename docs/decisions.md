@@ -5516,10 +5516,27 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     at the loop; `music_mac_control`, the SMPC's handler set straight in the BIOS's table, fails at its start.
     scu_mac: no wrong sum of ~100,500 across 120 interrupts, its control 114. pong.py passes with one delay, 2 fields,
     for the whole match (566 frames), and pong_control fails at frame 147.
-  - **Entries only for the vectors `scu_ic_interrupt_t` names (40H-4DH):** the A-bus's external interrupts (50H-5FH,
-    SCU user's manual Table 2.1, p. 26-27) assert in `scu_ic_ihr_set`, where the BIOS's call took any vector. Nothing in
-    the SDK sets them.
+  - **Entries only for the vectors `scu_ic_interrupt_t` names**, where the BIOS's call took any vector: 40H-4DH at
+    580c6568, and the A-Bus's external ones too since #425, below.
   - **Not measured:** Linux (the round's join), macOS, the console; other BIOS revisions.
+- **The A-Bus's external interrupts are named in `scu_ic_interrupt_t`, 50H-5FH, and a vector outside it stops the
+  program in every build** (#425, 03-12-2026). SCU user's manual Table 2.1, p. 27: external 00-03 at level 7, 04-07
+  at 4, 08-15 at 1; bits 14 and 15 of the table have no factor, so 4EH and 4FH are no interrupt.
+  - **Named, not a raw vector:** the argument's type is the enum, the manual numbers the sixteen, and a raw vector
+    would need a cast at every call. One table of 32 entries covers 40H-5FH; the two in the middle are never set.
+  - **The refusal is `__assert_func`, not `assert`:** built with NDEBUG, `assert` is gone and a vector outside the
+    table would write past it. A libjanus with `assert` in and one with NDEBUG stop with the same text.
+  - **AIACK is the handler's:** once an A-Bus interrupt is taken, the others have no effect until the program writes 1
+    to AIACK (3.6, p. 61). //? Not seen on a console, and the native doesn't model it (#288).
+  - **libyaul's `SCU_IC_IST_EXTERNAL_` names number IST's bits 16-31 the other way** from the manual's external
+    numbers. They weren't changed.
+  - **Measured** (Windows, `build/control-8e1ebd45`'s headless, BIOS 1.01a U). `scu_mac`, whose second phase takes
+    external interrupt 0 from the CD block's Q subcode updates: no wrong sum in 101,320 across 120 interrupts
+    (101,324 in a libjanus built with NDEBUG), its control 115 wrong; timer 0's phase, 0 and 115. The two refuse
+    discs stop with the assert's text on the SCI, in both builds. Their control, the same discs on f657af67's
+    `scu_ic.c` with NDEBUG, goes past the call and writes nothing.
+  - **Not measured:** the console, with its AIACK and its CD block; external interrupts 01-15, which nothing on the
+    native raises; Linux, macOS.
 
 ## Hardware on the bench
 

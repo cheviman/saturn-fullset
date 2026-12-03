@@ -1,12 +1,14 @@
 /**
  *    Name:         main.c
- *    Description:  The SCU interrupt entries' test (#424): the main loop sums SCU_MAC_TERMS products with MAC.L again
- *                  and again and counts the sums that aren't the one made with interrupts off, while SCU timer 0's
- *                  handler, once a frame, multiplies with MUL.L. Through scu_ic_ihr_set() the handler is called by an
- *                  entry that keeps MACH and MACL, and no sum is wrong; the control sets it with the BIOS's call alone,
- *                  as Janus did before, and its MUL.L changes MACL under the sums it interrupts. The result goes to
- *                  Mednafen's debug port, which scu_mac.py reads with the native's --mednafen-debug.
- *    Version:      0.1.0
+ *    Description:  The SCU interrupt entries' test (#424, #425): the main loop sums SCU_MAC_TERMS products with MAC.L
+ *                  again and again and counts the sums that aren't the one made with interrupts off, while an
+ *                  interrupt's handler multiplies with MUL.L: SCU timer 0's, once a frame, and then the A-Bus's
+ *                  external interrupt 0, which the CD block raises when it updates the Q subcode (HIRQ's SCDQ).
+ *                  Through scu_ic_ihr_set() the handler is called by an entry that keeps MACH and MACL, and no sum is
+ *                  wrong; the control sets it with the BIOS's call alone, as Janus did before, and its MUL.L changes
+ *                  MACL under the sums it interrupts. The results go to Mednafen's debug port, which scu_mac.py reads
+ *                  with the native's --mednafen-debug.
+ *    Version:      0.2.0
  *    Created:      03-12-2026
  *    Modified:     03-12-2026
  *    Author:       Sebastian Toyos
@@ -25,6 +27,17 @@
 // The SR mask that holds every interrupt off.
 #define MASK_ALL	15
 
+// The CD block's interrupt registers, from CD_BLOCK(0), and HIRQ's SCDQ bit, "Subcode Q update completed" (libyaul's
+// cd-block-internal.h, which Janus keeps to itself): HIRQ's bits are cleared by writing them 0, and the SCU's external
+// interrupt 0 is HIRQ and HIRQ_MASK.
+//? On a console: not run. The CD block's registers are in no manual the implementation side has.
+#define CD_HIRQ		0x0008
+#define CD_HIRQ_MASK	0x000C
+#define CD_HIRQ_SCDQ	0x0400
+
+// AIACK's bit 0: the A-Bus's interrupts take effect again (SCU User's Manual, 3.6 and Table 3.9, p.61).
+#define AIACK_VALID	0x00000001
+
 // Numbers whose products need both MACH and MACL: large, of both signs.
 #define TERM_SEED	0x12345679
 #define TERM_STEP	0x3B9ACA07
@@ -41,6 +54,16 @@ static volatile int32_t _product;
 static void
 _timer_handler(void)
 {
+	_product = _x * _y;
+	_interrupts++;
+}
+
+static void
+_external_handler(void)
+{
+	// The cause first, then the A-Bus's acknowledge, so the next one comes only from the next update.
+	MEMORY_WRITE(16, CD_BLOCK(CD_HIRQ), (uint16_t)~CD_HIRQ_SCDQ);
+	MEMORY_WRITE(32, SCU(AIACK), AIACK_VALID);
 	_product = _x * _y;
 	_interrupts++;
 }
@@ -70,16 +93,76 @@ _sum(void)
 	return ((uint64_t)high << 32) | low;
 }
 
+// The control's way: the same handler again, straight into the BIOS's table: no entry keeps MACH and MACL around it.
 static void
-_handler_set(void)
+_control_set(scu_ic_interrupt_t vector, scu_ic_ihr_t ihr)
 {
-	scu_timer_t0_set(_timer_handler);
 #ifdef SCU_MAC_CONTROL
-	// The same handler again, straight into the BIOS's table: no entry keeps MACH and MACL around it.
 	__register uint32_t * const bios_address = (uint32_t *)BIOS_IHR_SET;
 
-	((void (*)(uint32_t, void (*)(void)))*bios_address)(SCU_IC_INTERRUPT_TIMER_0, _timer_handler);
+	((void (*)(uint32_t, void (*)(void)))*bios_address)(vector, ihr);
+#else
+	(void)vector;
+	(void)ihr;
 #endif
+}
+
+static void
+_timer_start(void)
+{
+	scu_timer_t0_set(_timer_handler);
+	_control_set(SCU_IC_INTERRUPT_TIMER_0, _timer_handler);
+	scu_timer_t0_value_set(SCU_MAC_LINE);
+	scu_timer_enable();
+}
+
+static void
+_timer_stop(void)
+{
+	scu_timer_disable();
+	scu_timer_t0_set(NULL);
+}
+
+static void
+_external_start(void)
+{
+	MEMORY_WRITE(16, CD_BLOCK(CD_HIRQ_MASK), 0);
+	MEMORY_WRITE(16, CD_BLOCK(CD_HIRQ), (uint16_t)~CD_HIRQ_SCDQ);
+	scu_ic_ihr_set(SCU_IC_INTERRUPT_EXTERNAL_00, _external_handler);
+	_control_set(SCU_IC_INTERRUPT_EXTERNAL_00, _external_handler);
+	MEMORY_WRITE(32, SCU(AIACK), AIACK_VALID);
+	scu_ic_mask_chg((scu_ic_mask_t)~SCU_IC_MASK_A_BUS, SCU_IC_MASK_NONE);
+	MEMORY_WRITE(16, CD_BLOCK(CD_HIRQ_MASK), CD_HIRQ_SCDQ);
+}
+
+static void
+_external_stop(void)
+{
+	MEMORY_WRITE(16, CD_BLOCK(CD_HIRQ_MASK), 0);
+	scu_ic_mask_chg(SCU_IC_MASK_ALL, SCU_IC_MASK_A_BUS);
+	scu_ic_ihr_clear(SCU_IC_INTERRUPT_EXTERNAL_00);
+}
+
+// Sums until SCU_MAC_INTERRUPTS interrupts have come, and writes the line of the phase `name`.
+static void
+_phase_run(const char *name, void (*start)(void), void (*stop)(void), uint64_t expected)
+{
+	uint32_t runs = 0;
+	uint32_t wrong = 0;
+
+	_interrupts = 0;
+	start();
+
+	while (_interrupts < SCU_MAC_INTERRUPTS) {
+		wrong += (_sum() != expected) ? 1 : 0;
+		runs++;
+	}
+
+	stop();
+
+	dbgio_printf("scu_mac %s runs %lu wrong %lu interrupts %lu\n", name, (unsigned long)runs, (unsigned long)wrong,
+	    (unsigned long)_interrupts);
+	dbgio_flush();
 }
 
 void
@@ -111,22 +194,9 @@ main(void)
 	const uint64_t expected = _sum();
 	cpu_intc_mask_set(sr_mask);
 
-	_handler_set();
-	scu_timer_t0_value_set(SCU_MAC_LINE);
-	scu_timer_enable();
-
-	uint32_t runs = 0;
-	uint32_t wrong = 0;
-	bool written = false;
+	_phase_run("timer0", _timer_start, _timer_stop, expected);
+	_phase_run("external0", _external_start, _external_stop, expected);
 
 	for (;;) {
-		wrong += (_sum() != expected) ? 1 : 0;
-		runs++;
-		if (!written && _interrupts >= SCU_MAC_INTERRUPTS) {
-			dbgio_printf("scu_mac runs %lu wrong %lu interrupts %lu\n", (unsigned long)runs, (unsigned long)wrong,
-			    (unsigned long)_interrupts);
-			dbgio_flush();
-			written = true;
-		}
 	}
 }

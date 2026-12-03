@@ -162,13 +162,19 @@ come on top of this (the SDK milestone's issues).
 
    The SCU interrupt entries' test (#424): the BIOS's trampoline calls an SCU interrupt's handler as a function and
    keeps neither MACH nor MACL, which a handler in C may change, so `scu_ic_ihr_set()` gives the BIOS an entry of
-   Janus's that keeps them. `scu_mac`'s main loop sums 64 products with MAC.L again and again while SCU timer 0's
-   handler multiplies once a frame, and must have no wrong sum; the control sets the handler with the BIOS's call
-   alone and must have some. It reads the native's `--mednafen-debug`:
+   Janus's that keeps them, for the SCU's own vectors and the A-Bus's external ones, 50H-5FH (#425). `scu_mac`'s
+   main loop sums 64 products with MAC.L again and again while a handler multiplies, SCU timer 0's once a frame and
+   then external interrupt 0's (the CD block's Q subcode updates), and must have no wrong sum in either; the control
+   sets the handlers with the BIOS's call alone and must have some in each. The refuse discs set 4EH, which is no
+   interrupt, and get 60H, past the table, and must stop as a failed assert does, in a libjanus built with
+   `-DLIBJANUS_DEBUG_RELEASE=0` (NDEBUG) too. It reads the native's `--mednafen-debug` and, for the refusals,
+   `--sci-out`:
 
    ```
    py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac.cue
    py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac_control.cue --control
+   py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac_refuse_set.cue --refused set
+   py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac_refuse_get.cue --refused get
    ```
 
    The 2D layer's test (#119) draws `tests/layer2d/scene.h`: sprites and shapes through the layer's
