@@ -3,9 +3,9 @@
  *    Description:  The cache timing disc (#227): what a load or a store that hits the SH-2's cache costs at
  *                  different spacings, the kernels' states by the SH7604 manual, the cases and where it leaves the
  *                  ticks. The one source for main.c, loops.sx and sdk/tests/cache_timing.py, which reads it.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      29-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     02-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The question (#227): the SH7604 manual's tables give an access's states with no contention, and say they grow
@@ -43,6 +43,15 @@
 #define CT_FRAME_STATES		4	// DT 1 (table 2.13) + BF/S 2 when it branches (2.16) + NOP 1 (2.17)
 #define CT_ACCESSES		8
 #define CT_NOP_STATES		1	// table 2.17
+
+// ---------- The layout (#404) ----------
+// Bytes of NOPs linked ahead of the kernels, 0 for none: another layout of the same program. What a figure moves
+// with it is how far the code's place reaches, on the console as on the emulator (cache_timing.py --pad). Each kernel
+// still starts on a cache line, so the kernels move by whole lines.
+#ifndef CT_PADDING
+#define CT_PADDING		0
+#endif
+#define CT_INSTRUCTION_BYTES	2	// every SH-2 instruction is 16 bits (SH7604 manual 2.3, p. 19)
 
 // ---------- The areas ----------
 #define CT_AREA_CACHED		0	// main.c's buffer through the cache, read once before so every access hits

@@ -4,9 +4,9 @@
  *                  costs with 0 to 3 NOPs after it, and a load from the data array; writes the ticks to VDP2 VRAM
  *                  for sdk/tests/cache_timing.py and shows the figures on the screen for a console. bus_timing's
  *                  method and timing code (#117), its cases cut down to the cache's.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      29-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     02-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -23,7 +23,7 @@
 
 #define CLEAR			"\x1b[2J"
 #define ROW_AT			"\x1b[%lu;1H"
-#define VERSION			"cache_timing 0.1.0 (#227)"
+#define VERSION			"cache_timing 0.2.0 (#227)"
 
 // The first row of the cases on the page, and the last row's message.
 #define FIRST_ROW		4
@@ -184,6 +184,7 @@ _page(void)
 {
 	dbgio_printf(CLEAR AT(1, 1) VERSION);
 	dbgio_printf(AT(2, 1) "cycles an access, master alone, CCR %02lx", (unsigned long)_ccr);
+	dbgio_printf(AT(3, 1) "padding %lu bytes", (unsigned long)CT_PADDING);
 
 	for (uint32_t k = 0; k < CT_CASE_COUNT; k++) {
 		dbgio_printf(ROW_AT "%-10s", (unsigned long)(FIRST_ROW + k), _cases[k].name);

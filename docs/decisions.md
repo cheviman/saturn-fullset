@@ -3707,6 +3707,16 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     - X-Men vs. Street Fighter (1800, 2700, 3600): the build before is back in the BIOS's CD player (it returns there
       near frame 1340, from #279's and #281's SMPC rules); this one goes on into the game. Those rules weren't
       changed: only the timing moved, so these frames compare nothing.
+  - **#404, why `CACHED_S3` moves with the layout:** a case's figure is the difference of two runs, each in FRT ticks
+    of 8 cycles, and the tick's prescaler is not cleared by writing FRC, so where the code before lands moves each run
+    by a tick. Twelve copies of the case in one disc gave 1,438 or 1,439 and 2,870 or 2,871 ticks. The first copy's N
+    run gave 1,448: the N run also pays the kernel's cache misses when its lines aren't in the cache, which the 2N run
+    doesn't, and that is subtracted from the figure. With N = 1024 the native gives 2.09 (console 2.102 at N = 256).
+    With NOPs linked ahead of the kernels (`cache_timing.py --pad`: 4, 8, 12, 16, 32, 64, 1024, 4096, 8192, 8244
+    bytes) the native gives 2.074 or 2.078 and passes all; the build before, whose model is the same for this case,
+    fails it (2.070) with 32, 64 and 8192 bytes and passes with 4, 1024, 4096 and 8244.
+    `//?` The console's own move with the layout isn't measured: its disc has to run with two
+    layouts, so #404 stays open.
 - **The 68000's address error frame stacks the full 32-bit access address; the native core and the
   differential's oracle both do now** (28-11-2026, #222). M68000UM (Motorola 1993, as Freescale serves it): the
   bus error frame saves "the address being accessed by the aborted bus cycle" (6.3.9.1, p.6-16) as two words,

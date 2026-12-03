@@ -4,7 +4,7 @@ Name:         cache_timing.py
 Description:  Builds sdk/tests/cache_timing and runs its disc on the emulator (#227): loads and stores that hit the
               SH-2's cache at 0 to 3 NOPs apart, and loads from the data array, each case's cycles an access checked
               against the console's figure.
-Version:      0.2.1
+Version:      0.3.0
 Created:      29-11-2026
 Modified:     02-12-2026
 Author:       Sebastian Toyos
@@ -18,7 +18,10 @@ failed. --control flat expects every access to cost 1.00, the native before #227
 figure isn't 1.00 must then fail, and the run exits 0 when they all did.
 
     py sdk/tests/cache_timing.py <repository's build of the sdk> [--emulator native|htmlsaturn|PATH] [--config INI]
-        [--bios us|eur|jp|PATH] [--bios-dir DIR] [--keep <folder>] [--control flat]
+        [--bios us|eur|jp|PATH] [--bios-dir DIR] [--keep <folder>] [--control flat] [--pad BYTES]
+
+--pad links that many bytes of NOPs into the program, another layout of the same code (#404): the figures must hold
+with it, and the console's with the same disc say how far its own move.
 
 With --keep the disc stays in <folder>/build (cache_timing.cue), to burn or copy to the console's SAROO. The sdk, the
 toolchain and the other settings come from the reference's CMakeCache.txt, so the project is built as the reference
@@ -148,6 +151,8 @@ def main():
 	parser.add_argument("--keep", metavar="FOLDER", help="build and run in this folder and keep it")
 	parser.add_argument("--control", choices=["flat"],
 		help="flat: every access costs 1.00; every case whose console figure is not 1.00 must FAIL")
+	parser.add_argument("--pad", type=int, default=0, metavar="BYTES",
+		help="bytes of NOPs linked into the program, another layout of it (#404)")
 	framecheck.add_emulator_args(parser)
 	args = parser.parse_args()
 	keep = Path(args.keep).resolve() if args.keep else None
@@ -187,7 +192,7 @@ def main():
 			"-G", entries["CMAKE_GENERATOR"],
 			"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],
 			f"-DSATURN_SDK={sdk.as_posix()}",
-			"-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF"]
+			"-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF", f"-DCT_PADDING={args.pad}"]
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
