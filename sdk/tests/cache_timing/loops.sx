@@ -3,9 +3,9 @@
  *    Description:  The cache timing disc's kernels (#227): DT, 8 loads or stores each followed by 0 to 3 NOPs, BF/S
  *                  and its slot, whose states with no contention come from the SH7604 manual, so what an access adds
  *                  is what is left.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      29-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     02-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -15,6 +15,13 @@
  * starts on a cache line (.align 4: 16 bytes) so its loop is the same lines on every run, as bus_timing's. */
 
 	.text
+
+#if CT_PADDING > 0
+	/* Never run: the other layout's padding (cache_timing_test.h). */
+	.rept	CT_PADDING / CT_INSTRUCTION_BYTES
+	nop
+	.endr
+#endif
 
 	.macro	KERNEL_BEGIN name
 	.align	4
