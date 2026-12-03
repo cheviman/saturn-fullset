@@ -5939,6 +5939,83 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - The frame change no longer comes at the frame's end (#387), and the case is unchanged by it.
   - Not run: Linux. No fix was made, so there is no control that fails.
 
+- **The VDP1 charges no time until the console gives it; #428's disc measures it** (03-12-2026, r6-join's fix, #428).
+  Sebas, on the 15 cycles a table and 1 a dot of #387: "el costo de hardware por algo que inventamos, no tiene que
+  existir, tiene que ser como dice el hardware, porque sino no sirve como referencia para el emu".
+  - **What the native does until the console is measured.** `VDP1_FETCH_CYCLES` and `VDP1_DOT_CYCLES` are 0
+    (`vdp1.h`, `//?` #428). A list is walked whole at its start (the PTMR write, or the change with PTM 10B), its
+    tables read on that cycle after the SCU DMA is brought to it, and its draw end (CEF, COPR, the interrupt) comes
+    on the same cycle. No change finds a list unfinished, so none is cut.
+  - **A loop needs a bound, not a time.** A list that links back has no draw end to fetch. With no time a table, the
+    walk on the clock never reached the change and never returned: Sonic 3D Blast (all four frames) and Sega Rally
+    (2700, 3600) stopped the native in the A/B. The walk now stops after `VDP1_VRAM_TABLES` tables, the 16,384 that
+    VDP1 VRAM holds (tables every 20H, VRAM to 7FFFFH, ST-013-R3 5.4): past that the list has gone round. The drawing
+    waits, unfinished and CEF 0, for the change or a new start, as the console's does (4.6, p. 53). `//?` The console
+    draws a loop's parts again until the change; here 16,384 tables' worth (a half-transparent part can differ).
+  - **Why this invents the least.** The options, measured on r6-join (499f1f38) with each:
+
+    | option | what an unmeasured figure decides | measured |
+    |---|---|---|
+    | #387's 15 a table and 1 a dot | which tables a change cuts, when CEF and the interrupt come, which CPU and DMA writes a table sees | mic3d's near-clipped pieces lost (near1, near3, ortho0-3, subdivide, modes); a pre-clipping model (no time outside the area, the other field's lines free) brought mic3d back, but modes 21 and 22 still lost mesh 6's piece, by 786 cycles |
+    | the time kept, no cut at the change | when CEF and the interrupt come, which writes a table sees | not built: it keeps a figure the manual doesn't give |
+    | no time (chosen) | nothing | modes 89 of 89 (21 and 22 included), the mic3d steps, the ten games whole |
+
+    What it breaks of the manual: transfer-over (4.6, p. 52-53), a list too long for its field, never happens, and
+    LOPR at the change is always the draw end's table. A program that needs a drawing to take time (one that starts
+    a list and writes it after, or arms what the draw end interrupt sets only after its PTMR write) is not served:
+    the ten games have none.
+  - **What of #387 stands without a time, and what waits for one.**
+    - Stands: the start (PTMR 01B at its write, 10B at the change only when the frame changes), the change at
+      `VDP1_CHANGE_LINE`, BEF and LOPR at the change, the order at the change (swap, erase, draw), VDP1 VRAM kept
+      across the clock change, each table read on its fetch's cycle with the SCU DMA brought to it first. Sega Rally's
+      car (its list written by SCU DMA from V-Blank-IN, its 10B drawing a line later) is there at 1800, 2700 and 3600:
+      the DMA has landed by the change.
+    - Street Fighter Alpha writes PTMR=1 after its CKCHG352 and counts lines until CEF: it needs an order (CEF does
+      come), not a time. Its four frames are the same.
+    - Waits for a time: COPR's progress (it goes from the list's top to its draw end on one cycle), the draw end's
+      moment, transfer-over and the cut at the change. The walk on the clock (`Vdp1::walkTo`, `EV_VDP1_END`) is kept:
+      the console's figures go into the two constants.
+  - **The pre-clipping and interlace rules of the first fix are dropped.** They charged no time to dots outside the
+    system clipping area (Pclp 0, Figure 6.6, p. 83) and to the other field's lines (DIE, 4.2, p. 39). With no time at
+    all they change nothing, and how the console judges them is #428's disc's question (cases RIGHT, STRAD, BELOW and
+    ENTER, Pclp 0 and 1).
+  - **#428's disc** (`sdk/tests/vdp1_timing`, `sdk/tests/vdp1_timing.py`): 41 cases, three runs each, timed from the
+    PTMR write to the read that sees CEF on the master's FRT (phi/8), interrupts off, frame buffers in manual mode
+    (FCM 1, FCT 0) so no change cuts a drawing: the preamble and draw end alone (the floor), 16 to 1024 skipped tables
+    and local coordinate commands, polygons of 8 to 128 dots a side, 64-dot sprites in colour modes 0-5 and smaller
+    ones, shadow, half-luminance, half-transparency, Gouraud and mesh, polygons right of, across, below and coming
+    into the area with Pclp 0 and 1, and the 64-dot polygons with the poll loop slowed (16, 64, 256): the control that
+    the CPU's reads don't slow the drawing. COPR's changes are kept for SKIP_64, POLY_64 and SPR64_M5. On the native:
+    with #387's figures it gives them back (POLY_64 65,792 cycles, COPR every ~4,096); with none, every case ends at
+    16-32 cycles. `--control` (no draw end command) times out on all 123 runs. On the SAROO card as
+    `E:\SAROO\ISO\V-428 vdp1 timing` (vdp1_timing.iso SHA-1 83ad1f1f); its version line, "vdp1_timing 0.1.0 (#428)",
+    is on every page.
+
+  **Measured** on Windows (MSVC Release), the fix against r6-join (499f1f38):
+  - `emu/tests/vdp1/draw_time.cpp` 10 of 10: lists of 0, 8, 64 and 400 polygons reach their draw end at the same
+    count of the program's loops (1); ten screen-sized polygons in 1-cycle mode end in their field with BEF 1; a
+    self-linked list leaves CEF 0 and the machine runs on. The control, #387's figures, fails 5 (146, 1134 and 7062
+    loops; the ten polygons cut, EDSR 0). The control for `VDP1_VRAM_TABLES` is the A/B above: without it Sonic 3D
+    Blast and Rally never return a frame (600 s).
+  - ctest 57 of 57.
+  - `modes.py`: 89 discs passed (NTSC 0-27 with 21 and 22, and the rest); `--control`: caught.
+  - The mic3d steps (mic3d.py's 41 cases and the 11 other steps, subdivide): 52 of 52 as expected (the 6 that must fail fail, the 46 that must pass pass); subdivide passes.
+  - `perf_meter.py`: passed. The VDP1 time from the start to the draw end interrupt is now about 66 cycles for every list but the endless CUT one (the meter 376: its own reads); the automatic list, started at the change, 386,475 (the meter 382,632).
+  - The ten games, r6-join against the fix (`--jobs 2`): 30 the same, 10 different, each looked at, every one a
+    whole picture at another moment: Daytona USA 2700 and 3600 (3600: the ranking screen on r6-join, the demo on
+    the fix), Daytona C.C.E. 3600 (the same ranking over another moment of the track), Sega Rally 1800, 2700 and 3600
+    (the car there; the dust, the credits' background), Virtua Fighter 2 1800 and 2700 (the intro's other shots),
+    X-Men 2700 (the same attract, a frame on), X-Men vs. Street Fighter 3600 (r6-join's Ryu/Cyclops handshake with
+    Cyclops cut, the fix's demo fight: see below).
+  - **X-Men vs. Street Fighter's Cyclops** (cut at 3600 on r6-join) is the game's own race, not the VDP1's: its
+    Timer 0 handler clobbers MACL between the MULS.W at 06023210 and the STS MACL at 06023212, and its dispatcher
+    (0x060008F4) doesn't save MACH and MACL (#322, #326). #325's write buffer and refresh moved Timer 0 into that
+    window (one hit, at mc 1663541490, frame about 3553; Cyclops whole at 3552, cut at 3556). On a build with the
+    knobs: holding Timer 0 off that window, or the write buffer off, gives the whole Cyclops; the VDP1's figures
+    halved give r6-join's picture byte for byte (de6e1902). The VDP1 doesn't decide it. With this fix the game is at
+    another moment at 3600.
+  - Not run: Linux, macOS, the console (the disc waits for Sebas's photos).
+
 - **A crashed program runs at a steady time per frame: the alerts written are bounded, and the doorbell's bursts
   have a budget** (03-12-2026, #318, part 2; part 1, SSHON on a running slave, waits for the console). The issue's
   disc is the spec side's (SGL linked), so the storm is a program of our own: both SH-2s on an undefined code from
