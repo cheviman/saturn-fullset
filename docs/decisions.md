@@ -1912,6 +1912,19 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     rules, not compared with the base's pixel for pixel. The games A/B (`build/i117_games_ab.py`, Virtua Cop, X-Men:
     Children of the Atom, Street Fighter Alpha and Daytona USA, frames 900 to 3600, `--jobs 1`): 16 of 16 the same
     pixel for pixel. Linux and macOS not run; no console run.
+- **The master's PC history count wraps: a state the emulator wrote always loads** (03-12-2026, #431). `machine.cpp`'s
+  `historyPcWritten` counts every master step. It was an `int32_t`: past 2^31 it went negative, and the bound #333
+  put on the loaded state (`>= 0`) refused the state the same executable had saved (the cause r6-speed found). It is
+  unsigned and unbounded now: it is masked to the ring's 64 entries where it is used, 2^32 is a multiple of 64, and
+  the state's bytes don't change (same `STATE_VERSION`). `state_corrupt` loads counts of 80000005H and FFFFFFF0H,
+  saves them back the same and loads again a frame later: with the old `machine.cpp` those two fail (the control).
+  - Measured on the joined round (499f1f38), Daytona USA, `build/daytona-race.json`: at frame 8900 the count is
+    2,183,758,259. The build without the fix refuses its own state; the fixed one loads it and frames 8901 to 9000
+    hash as the uninterrupted run's. The two builds' whole runs hash the same on all 9000 frames and their states
+    saved at 8900 are the same bytes. At 8700, where the issue's state was refused on 8e1ebd45, the count of this
+    base is still 2,131,636,333.
+  - Full Release build on Windows, ctest 52 of 52; the games A/B against the build without the fix (`--jobs 1`, ten
+    games at 900 to 3600 and `daytona-race` at 9000), 41 of 41 the same pixel for pixel. Linux and macOS not run.
 - **Daytona USA's race renders headless and its cars are drawn as their commands say; the 30-11 garbage is gone,
   its fix not proven** (03-12-2026, #365). Native only, BIOS 1.00a (U) unless said; no console run.
   - **The race headless:** pad connected at frame 0; Start at 1400, 2000, 2600, 3000 and 3400, C at 4200, 4800,
@@ -6240,6 +6253,160 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     whose disc has no `__assert_func` (nm); `scu_mac`, its control and its IST control give what they gave.
     `crash.py build/sdk` passes, its NMI checks (#411) among them.
   - **Not measured:** Linux and macOS, the console.
+
+- **The VDP1 charges no time until the console gives it; #428's disc measures it** (03-12-2026, r6-join's fix, #428).
+  Sebas, on the 15 cycles a table and 1 a dot of #387: "el costo de hardware por algo que inventamos, no tiene que
+  existir, tiene que ser como dice el hardware, porque sino no sirve como referencia para el emu".
+  - **What the native does until the console is measured.** `VDP1_FETCH_CYCLES` and `VDP1_DOT_CYCLES` are 0
+    (`vdp1.h`, `//?` #428). A list is walked whole at its start (the PTMR write, or the change with PTM 10B), its
+    tables read on that cycle after the SCU DMA is brought to it, and its draw end (CEF, COPR, the interrupt) comes
+    on the same cycle. No change finds a list unfinished, so none is cut.
+  - **A loop needs a bound, not a time.** A list that links back has no draw end to fetch. With no time a table, the
+    walk on the clock never reached the change and never returned: Sonic 3D Blast (all four frames) and Sega Rally
+    (2700, 3600) stopped the native in the A/B. The walk now stops after `VDP1_VRAM_TABLES` tables, the 16,384 that
+    VDP1 VRAM holds (tables every 20H, VRAM to 7FFFFH, ST-013-R3 5.4): past that the list has gone round. The drawing
+    waits, unfinished and CEF 0, for the change or a new start, as the console's does (4.6, p. 53). `//?` The console
+    draws a loop's parts again until the change; here 16,384 tables' worth (a half-transparent part can differ).
+  - **Why this invents the least.** The options, measured on r6-join (499f1f38) with each:
+
+    | option | what an unmeasured figure decides | measured |
+    |---|---|---|
+    | #387's 15 a table and 1 a dot | which tables a change cuts, when CEF and the interrupt come, which CPU and DMA writes a table sees | mic3d's near-clipped pieces lost (near1, near3, ortho0-3, subdivide, modes); a pre-clipping model (no time outside the area, the other field's lines free) brought mic3d back, but modes 21 and 22 still lost mesh 6's piece, by 786 cycles |
+    | the time kept, no cut at the change | when CEF and the interrupt come, which writes a table sees | not built: it keeps a figure the manual doesn't give |
+    | no time (chosen) | nothing | modes 89 of 89 (21 and 22 included), the mic3d steps, the ten games whole |
+
+    What it breaks of the manual: transfer-over (4.6, p. 52-53), a list too long for its field, never happens, and
+    LOPR at the change is always the draw end's table. A program that needs a drawing to take time (one that starts
+    a list and writes it after, or arms what the draw end interrupt sets only after its PTMR write) is not served:
+    the ten games have none.
+  - **What of #387 stands without a time, and what waits for one.**
+    - Stands: the start (PTMR 01B at its write, 10B at the change only when the frame changes), the change at
+      `VDP1_CHANGE_LINE`, BEF and LOPR at the change, the order at the change (swap, erase, draw), VDP1 VRAM kept
+      across the clock change, each table read on its fetch's cycle with the SCU DMA brought to it first. Sega Rally's
+      car (its list written by SCU DMA from V-Blank-IN, its 10B drawing a line later) is there at 1800, 2700 and 3600:
+      the DMA has landed by the change.
+    - Street Fighter Alpha writes PTMR=1 after its CKCHG352 and counts lines until CEF: it needs an order (CEF does
+      come), not a time. Its four frames are the same.
+    - Waits for a time: COPR's progress (it goes from the list's top to its draw end on one cycle), the draw end's
+      moment, transfer-over and the cut at the change. The walk on the clock (`Vdp1::walkTo`, `EV_VDP1_END`) is kept:
+      the console's figures go into the two constants.
+  - **The pre-clipping and interlace rules of the first fix are dropped.** They charged no time to dots outside the
+    system clipping area (Pclp 0, Figure 6.6, p. 83) and to the other field's lines (DIE, 4.2, p. 39). With no time at
+    all they change nothing, and how the console judges them is #428's disc's question (cases RIGHT, STRAD, BELOW and
+    ENTER, Pclp 0 and 1).
+  - **#428's disc** (`sdk/tests/vdp1_timing`, `sdk/tests/vdp1_timing.py`): 41 cases, three runs each, timed from the
+    PTMR write to the read that sees CEF on the master's FRT (phi/8), interrupts off, frame buffers in manual mode
+    (FCM 1, FCT 0) so no change cuts a drawing: the preamble and draw end alone (the floor), 16 to 1024 skipped tables
+    and local coordinate commands, polygons of 8 to 128 dots a side, 64-dot sprites in colour modes 0-5 and smaller
+    ones, shadow, half-luminance, half-transparency, Gouraud and mesh, polygons right of, across, below and coming
+    into the area with Pclp 0 and 1, and the 64-dot polygons with the poll loop slowed (16, 64, 256): the control that
+    the CPU's reads don't slow the drawing. COPR's changes are kept for SKIP_64, POLY_64 and SPR64_M5. On the native:
+    with #387's figures it gives them back (POLY_64 65,792 cycles, COPR every ~4,096); with none, every case ends at
+    16-32 cycles. `--control` (no draw end command) times out on all 123 runs. On the SAROO card as
+    `E:\SAROO\ISO\V-428 vdp1 timing` (vdp1_timing.iso SHA-1 83ad1f1f); its version line, "vdp1_timing 0.1.0 (#428)",
+    is on every page.
+
+  **Measured** on Windows (MSVC Release), the fix against r6-join (499f1f38):
+  - `emu/tests/vdp1/draw_time.cpp` 10 of 10: lists of 0, 8, 64 and 400 polygons reach their draw end at the same
+    count of the program's loops (1); ten screen-sized polygons in 1-cycle mode end in their field with BEF 1; a
+    self-linked list leaves CEF 0 and the machine runs on. The control, #387's figures, fails 5 (146, 1134 and 7062
+    loops; the ten polygons cut, EDSR 0). The control for `VDP1_VRAM_TABLES` is the A/B above: without it Sonic 3D
+    Blast and Rally never return a frame (600 s).
+  - ctest 57 of 57.
+  - `modes.py`: 89 discs passed (NTSC 0-27 with 21 and 22, and the rest); `--control`: caught.
+  - The mic3d steps (mic3d.py's 41 cases and the 11 other steps, subdivide): 52 of 52 as expected (the 6 that must fail fail, the 46 that must pass pass); subdivide passes.
+  - `perf_meter.py`: passed. The VDP1 time from the start to the draw end interrupt is now about 66 cycles for every list but the endless CUT one (the meter 376: its own reads); the automatic list, started at the change, 386,475 (the meter 382,632).
+  - The ten games, r6-join against the fix (`--jobs 2`): 30 the same, 10 different, each looked at, every one a
+    whole picture at another moment: Daytona USA 2700 and 3600 (3600: the ranking screen on r6-join, the demo on
+    the fix), Daytona C.C.E. 3600 (the same ranking over another moment of the track), Sega Rally 1800, 2700 and 3600
+    (the car there; the dust, the credits' background), Virtua Fighter 2 1800 and 2700 (the intro's other shots),
+    X-Men 2700 (the same attract, a frame on), X-Men vs. Street Fighter 3600 (r6-join's Ryu/Cyclops handshake with
+    Cyclops cut, the fix's demo fight: see below).
+  - **X-Men vs. Street Fighter's Cyclops** (cut at 3600 on r6-join) is the game's own race, not the VDP1's: its
+    Timer 0 handler clobbers MACL between the MULS.W at 06023210 and the STS MACL at 06023212, and its dispatcher
+    (0x060008F4) doesn't save MACH and MACL (#322, #326). #325's write buffer and refresh moved Timer 0 into that
+    window (one hit, at mc 1663541490, frame about 3553; Cyclops whole at 3552, cut at 3556). On a build with the
+    knobs: holding Timer 0 off that window, or the write buffer off, gives the whole Cyclops; the VDP1's figures
+    halved give r6-join's picture byte for byte (de6e1902). The VDP1 doesn't decide it. With this fix the game is at
+    another moment at 3600.
+  - Not run: Linux, macOS, the console (the disc waits for Sebas's photos).
+
+- **A crashed program runs at a steady time per frame: the alerts written are bounded, and the doorbell's bursts
+  have a budget** (03-12-2026, #318, part 2; part 1, SSHON on a running slave, waits for the console). The issue's
+  disc is the spec side's (SGL linked), so the storm is a program of our own: both SH-2s on an undefined code from
+  every vector (`emu/tests/machine/exception_storm.cpp`), measured with a sampling profiler (StackWalk64 on the
+  emulator's thread, Release with symbols; WPR needs elevation here). With R15 on a multiple of four the storm
+  already ran flat (about 2 ms a frame for 1,000 frames, folded alerts). Two costs of the emulator's own appeared:
+  - **The log.** With R15 2 off a multiple of four every loop takes an address error at an address no one named
+    before, so no fold of equal alerts catches it: each was written whole with its dump (about 4 MB of stderr a
+    frame; profile: 46.6% in `NtWriteFile`, 12.9% in `warnFlush`, which walked up to 4,096 kept entries for each new
+    one, the rest formatting and freeing the strings). To NUL the frame stayed at 45-166 ms with no trend; **with the
+    output captured by the process that ran it, as the sweep runner does, it grew from 106 ms to 588 ms a frame in
+    400 frames** (2.2 GB captured), which is the issue's growth. //? That the SGL storm itself had a misaligned R15
+    is not shown: its report names address errors, and its disc is not run on this side.
+    - Now, for one kind of alert at one PC, the first 16 heads are written and the rest only counted; past 4,096
+      heads in all, new ones are counted (before, written whole and not kept, #196); `warnFlush` reads only the
+      entries with a count. Alerts under those limits are written as before.
+  - **The doorbell's burst.** Past that, the walk showed 3.4 s a frame from frame 890: the master's stack was
+    crossing 01000000H-017FFFFFH, where each write raises the slave's input capture and the bus runs the slave up to
+    400 instructions at once, beside its own time (the burst that lets a slave see two doorbells apart). About
+    28,000 exceptions a frame rang it without end: in one frame the slave ran 563,717,489 cycles against the
+    master's 449,184 (profile: 99.9% inclusive under `SystemBus::_mmioWriteDevice`).
+    - The bursts of one frame now get a frame's worth of SH-2 cycles at most; past it the write only raises the
+      capture. The most any of the ten games used in a frame (3,600 frames each) is 11,002 cycles (Sega Rally), and
+      Daytona USA's race 4,458, against a frame's 449,000: no game reaches it. The count is a frame's own, reset at
+      its start, so the save state is unchanged. //? On the console the slave runs beside the master all the time;
+      the burst stands for that and is not measured.
+  - **Measured** (Windows, MSVC Release): the storm's 1,000 frames take 1.45 to 3.2 ms a frame per block of 100,
+    18 KB of alerts. Controls: the same test against the base's `sh2.cpp` fails on the log (407 MB of alerts in the first 100 frames, 139 ms a frame); with the
+    bound and without the budget it fails on time (3,381 ms a frame in the last block against 1.6 in the first).
+    ctest 56/56; the ten games against 8e1ebd45 (`build/i117_games_ab.py`, `--jobs 1`): 40 frames the same, 0 differ;
+    Sega Rally's 3,600-frame `--trace` byte for byte. Not run on Linux or macOS here; nothing on the console.
+- **Daytona USA's race does not reach the console's rate on this machine; profile-guided optimisation is what moves
+  it, and it is an option of the build** (03-12-2026, #366, part: the rate in the window stays open). AMD Ryzen 9
+  5900XT, Windows 11, MSVC Release; #365's input, the race on screen by frame 9000. The heavy queue runs two jobs at
+  once here, so single runs vary a lot: runs interleaved and counterbalanced, signs read rep by rep.
+  - **The cause** (own sampling profiler, StackWalk64: WPR needs elevation), frames 8400-9600 of the core. Without
+    composing every frame: the SH-2s 51.9%, VDP1's plot 28.7%, the SCSP 5.8%, the 68000 3.0%, other 10.4% (mostly
+    the state's load). Composing every frame, as the window does: the SH-2s 39.8%, VDP1 23.1%, VDP2's composition
+    21.4%, the SCSP 4.2%, the 68000 2.2%, other 9.2%. The race gives every chip more work at once and all of it runs
+    on one thread: both SH-2s instruction by instruction, VDP1 pixel by pixel in line, then the composition. No one
+    function stands out: by self time `Sh2::step` with `_stepBegin`, `_stepEnd` and `readInstr`, VDP1's per-pixel
+    path (`_lineColumn`, `_figureDot`, `_getpixel`, `_putpixel`, `_drawLine`, `_iterateLine`, `_readPattern16`) and
+    `ScspEngine::_executeDsp` (4.5%). Nothing in the profile is a cost without a purpose that a local change removes.
+  - **Link-time optimisation alone** (frames 7800-9600, 6 reps, medians with the state's load): 52.8 against 57.4 fps
+    not composing (5 of 6 reps faster), 46.2 against 44.0 composing, and no difference in the window. Not made the
+    default.
+  - **Profile-guided optimisation.** `-DSATURN_EMU_PGO=GENERATE`, build, run it on discs of one's own **composing
+    every frame** (`--frame-hashes`; with MSVC `pgort140.dll` beside the program), `-DSATURN_EMU_PGO=USE`, remove the
+    program, build. Off by default: the profile is made from discs that aren't in the repository. Trained with `--png`
+    only (it composes the last frame alone) it gave 75.0 against 52.8 fps not composing and nothing composing (46.3
+    against 46.2): code the training never ran is optimised for size.
+  - **Measured** (trained on Sega Rally 2,400 frames, Virtua Fighter 2 1,800 and Sonic 3D Blast 1,800, never on
+    Daytona). The race alone, frames 9000-9600, 4 reps, median seconds with the state's load: 21.36 against 16.04 not
+    composing, 25.99 against 20.04 composing; PGO faster in every rep. Per frame, the state's load taken off (2.68 s
+    and 2.53 s with one frame, 6 reps): the core alone 31.2 ms (32 fps) without PGO and 22.6 ms (44 fps) with it;
+    composing and hashing every frame, 38.9 ms (26 fps) and 29.2 ms (34 fps). The window's runs below, at another
+    moment's load, are faster than the composing headless ones.
+  - **The window** (`saturn --dev --rate-log --load-state`, from frame 7800, sound on at volume 0; each build twice,
+    medians of the one-second lines): frames 7830-8180, 41.6 and 40.4 fps without, 54.8 and 53.8 with PGO; frames
+    8300-9000, 59.8-59.9 both, paced, 32-40 ms of sound queued ahead and no gap; the race from frame 9100, 36.3 and
+    36.5 without, **44.2 and 44.9 with PGO**. In the slow stretches the queue is empty at every frame (lead 0, one gap
+    a frame): the paced path (`core_thread.cpp`: 3 frames ahead, `CORE_WAIT_MS`) only waits while the queue is full,
+    and the limit is the core. **So the race neither plays at the console's rate nor keeps the sound whole here.** It
+    needs about 1.36 times this machine's single-thread speed with PGO (60/44), 1.7 times without, or the core
+    splitting VDP1 and VDP2's composition off the SH-2s' thread, which is not done. //? Neither is measured on a
+    faster machine.
+  - **The development layer** shows the sound queued ahead and the gaps beside the rate (the second's lowest, in ms,
+    and the frames whose sound found the queue empty; a pause or a loaded state counts none). `--rate-log` writes them
+    once a second; `--load-state` without `--frames` starts the window's first game from a state.
+  - **The picture and the machine unchanged:** the PGO build against 8e1ebd45, the ten games 40 sampled frames the
+    same, 0 differ; Daytona's 9,600-frame `--trace` from power-on
+    byte for byte (9,617 lines). The window's test `app_core_thread` passes, and the new row was seen on screen.
+  - Found on the way, not fixed: a state saved past about 2^31 master instructions (Daytona by frame 7800) is refused
+    on load ("master PC history count is out of range": `historyPcWritten`, an int32, wraps negative). The timing
+    runs that load a state were built without that check.
+  - Not run on Linux or macOS (their PGO flags either); nothing on the console.
 
 ## Hardware on the bench
 

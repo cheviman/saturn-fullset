@@ -1,9 +1,9 @@
 # Name:         CMakeLists.txt
 # Description:  Janus, the SDK: libjanus built with CMake (no make, no bash), the disc build, the samples,
 #               the test discs, and the install that projects outside the repository build against.
-# Version:      0.1.3
+# Version:      0.1.4
 # Created:      17-11-2026
-# Modified:     03-12-2026
+# Modified:     03-12-2026 (#433's configurations, #428's VDP1 timing disc)
 # Author:       Sebastian Toyos
 
 # Configure with the Saturn toolchain, and the host tools (tools/) already built:
@@ -86,6 +86,7 @@ if(SATURN_BUILD_TESTS)
 	add_subdirectory(tests/dbgio_colours)
 	add_subdirectory(tests/draw_list_heap)
 	add_subdirectory(tests/vdp1_env_modes)
+	add_subdirectory(tests/vdp1_timing)
 	add_subdirectory(tests/ramctl)
 	add_subdirectory(tests/text)
 	add_subdirectory(tests/cc_ratio)

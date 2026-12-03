@@ -6,7 +6,7 @@ Description:  The performance meter's test (issue #29): builds sdk/tests/perf_me
               and hiding it leaves the program's planes, sprites and colours as they were.
 Version:      0.2.1
 Created:      30-11-2026
-Modified:     03-12-2026 (#387: the VDP1 interval ends at the sprite draw end interrupt)
+Modified:     03-12-2026 (#428: the native charges the VDP1 no time until the console does)
 Author:       Sebastian Toyos
 
 THE REFERENCE is the emulator's own cycles, never the FRT, which is what the meter reads:
@@ -18,8 +18,8 @@ THE REFERENCE is the emulator's own cycles, never the FRT, which is what the met
   it, and --sci-out gives the slave's cycles at each one's end. Both take as long, so the difference is the load;
 - the VDP1: from the write of 01B to PTMR, or VBLANK-OUT's interrupt in the automatic mode, to the sprite draw end
   interrupt, which the native raises when its list's time is up (#387). A drawing with no such interrupt was cut.
-  //? The native's time for a list is the manual's best case (a clock a dot, vdp1.h's VDP1_DOT_CYCLES) and an unmeasured
-  //? fetch: the console's, from perf_meter_times_console, is still to be read;
+  //? The native charges a list no time until the console's figures are in (vdp1.h, #428): its interrupt comes at the
+  //? start, and only the endless CUT list goes without one;
 - the memory: the heaps' blocks, walked here in the work RAM --trace dumps, and VDP1 VRAM's regions, worked out from
   perf_meter_test.h. VDP2 VRAM and colour RAM (#388): what perf_meter_test.h says dbgio, the bit map's plane and the
   program take, each size from its own definition there. Sound RAM: the program fills it after the driver, so it

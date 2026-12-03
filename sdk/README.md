@@ -1620,6 +1620,22 @@ python3 sdk/tests/bus_timing.py build/sdk
 python3 sdk/tests/bus_timing.py build/sdk --control flat
 ```
 
+What the VDP1 takes to draw a list, for the console (#428): [`tests/vdp1_timing`](tests/vdp1_timing) starts the VDP1
+on lists of known commands by a PTMR write and times each on the master's FRT until EDSR's CEF says its draw end
+command was fetched, three runs a case, with interrupts off and the frame buffers in manual mode so no change cuts a
+drawing: the preamble and draw end alone (the floor), skipped tables and local coordinate commands (16 to 1024),
+polygons of 8 to 128 dots a side, 64-dot sprites in each colour mode and smaller ones in two, the colour calculations
+and mesh, polygons outside, across and coming into the system clipping area with pre-clipping on and off, and the
+same polygons with the poll loop slowed (the control that the reads don't slow the drawing). Three cases keep COPR's
+changes with their time. Its pages are for the console's photos; `tests/vdp1_timing.py` runs it on an emulator, checks
+that every run saw its draw end and prints the figures, to compare with the console's once they are in the script.
+`--control` runs the lists without their draw end command, and every run must time out:
+
+```
+python3 sdk/tests/vdp1_timing.py build/sdk/tests/vdp1_timing
+python3 sdk/tests/vdp1_timing.py build/sdk/tests/vdp1_timing --control
+```
+
 What a load or a store that hits the cache costs at different spacings (#227): [`tests/cache_timing`](tests/cache_timing)
 times kernels of 8 longword loads or stores on a cached line, each followed by 0 to 3 NOPs, and 8 loads from the data
 array, the master alone, with bus_timing's method, and shows each case's figure and ticks on one page. The SH7604
