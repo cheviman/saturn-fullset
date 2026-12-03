@@ -1863,6 +1863,39 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     rules, not compared with the base's pixel for pixel. The games A/B (`build/i117_games_ab.py`, Virtua Cop, X-Men:
     Children of the Atom, Street Fighter Alpha and Daytona USA, frames 900 to 3600, `--jobs 1`): 16 of 16 the same
     pixel for pixel. Linux and macOS not run; no console run.
+- **Daytona USA's race renders headless and its cars are drawn as their commands say; the 30-11 garbage is gone,
+  its fix not proven** (03-12-2026, #365). Native only, BIOS 1.00a (U) unless said; no console run.
+  - **The race headless:** pad connected at frame 0; Start at 1400, 2000, 2600, 3000 and 3400, C at 4200, 4800,
+    5400, 6000 and 6600, each held 20 frames. On 8e1ebd45: Mode Select at 3200, Circuit Select at 4600, Mission
+    Select at 6000 (its timer runs out), the rolling start at 9000. It is the A/B's `daytona-race`, frame 9000
+    (`build/i117_games_ab.py`, with `build/daytona-race.json` beside it). The issue's script, without the Starts at
+    3000 and 3400, stays in the attract on 8e1ebd45 (to 8400; to 9000 with 1.01a (U)) and on a build of round 4's
+    base (at 9000); why the Start at 2000 opens no menu was not measured.
+  - **The garbage:** the window's screenshot of 30-11 (core c80a1d8) has, at "ACCEL ON!", a block of noise under
+    CONDITION and random colours along the car's sides. The same moment has neither on 8e1ebd45 (frame 9000) nor on
+    534c3e3a (frame 6400, its timing). c80a1d8 headless never gets there: it hangs on Mission Select, the timer at
+    27, with C pressed there or not, with either BIOS (its own build, and 534c3e3a's tree with its `system_bus`).
+    534c3e3a, which changes the machine over c80a1d8 by #346's
+    read of DSTA (besides #49's observer of the SCU DSP and its reset of RA0 and WA0), reaches the race, and that
+    tree with c80a1d8's `system_bus` hangs again: #346 is what ended the hang. `//?` Which change removed the
+    garbage is not proven, as no headless run of c80a1d8 shows it: it is gone from 534c3e3a on, and #346 is the
+    likely one (with DSTA at 0 a program finds a level free while its transfer runs), unmeasured.
+  - **The attract's speckled cars** (frame 3600, on 9212ad39, 24864852 and 8e1ebd45): the near cars' textures, read
+    from that frame's VRAM through their lookup tables, are whole pictures (a green car's "23", sponsors' names,
+    wheels), drawn several times smaller with high-speed shrink: the colours are those textures' dots, sampled
+    (p.81, Figure 6.5 p.82). Not compared with a console.
+  - **The race's cars** are distorted sprites in colour mode 1 (Figure 6.18, p.101): at frame 9400, 604 of the
+    list's 618 drawing commands have CMDPMOD 14C8H (HSS, user clipping, ECD 1, SPD 1) and 9 1488H (SPD 0). The VDP1
+    needed no change. `vdp1_commands` has a case for each: 88 of 88; the controls fail them, HSS ignored (86 of
+    88, those two) and ECD ignored (83 of 88, those two and the three other ECD 1 cases).
+    The player's car at frame 9400 (commands 590 to 613) is those distorted sprites, some with the character
+    inverted, over one mesh polygon (CMDPMOD 05C0H, colour mode 0).
+  - **Measured with this change** (tests and docs only, the core is 8e1ebd45's): full Release build on Windows,
+    ctest 49 of 49, `test_vdp1_hss` with the main checkout's generated cases passes all four groups (536, 120,
+    824 and 74). The games A/B against `build/control-8e1ebd45` (`--jobs 1`, ten games at 900 to 3600 and
+    `daytona-race` at 9000): 41 of 41 the same pixel for pixel. X-Men vs. Street Fighter's 1800 to 3600 are the
+    BIOS CD player on both sides (it falls back there on this base), so they say nothing about the game.
+    Linux and macOS not run.
 - **A Janus disc's product ID is `saturn_add_disc`'s `IP_PRODUCT_ID`, `JANUS` by default** (23-11-2026, #167).
   libyaul's `ip.sx` fixed `T-99901G`, Real Bout Garou Densetsu's demo, which the native's table of games
   (`cart.cpp`'s `CART_GAMES`, from Mednafen's database) gives the 1 MB RAM cart: every Janus disc ran with a
