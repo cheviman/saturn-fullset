@@ -939,6 +939,11 @@ _vdp1_mode_fixed_vblank_in(void)
 
     if (transfer_status.cef && !list_committed) {
         _vdp1_sprite_end_call();
+
+        /* The sprite end sets VDP1_FLAG_LIST_COMMITTED in _state, and the copy
+         * is written back below: without reading it again the flag is lost and
+         * the render callback runs again at the next VBLANK-IN (#79) */
+        state_vdp1_flags = _state.vdp1.flags;
     }
 
     if ((_state.vdp1.frame_count + 1) == _state.vdp1.frame_rate) {
@@ -960,6 +965,8 @@ _vdp1_mode_fixed_vblank_in(void)
             vdp1_ioregs->ptmr = VDP1_PTMR_IDLE;
 
             _vdp1_sprite_end_call();
+
+            state_vdp1_flags = _state.vdp1.flags;
         }
 
         state_vdp1_flags |= VDP1_FLAG_REQUEST_CHANGE;
@@ -1057,6 +1064,12 @@ _vdp1_mode_variable_vblank_in(void)
         /* Avoid calling the sprite end mode callback more than once */
         if (!list_committed) {
             _vdp1_sprite_end_call();
+
+            /* VDP1_FLAG_LIST_COMMITTED, as in the fixed mode: with a frame rate
+             * cap (-2 and lower) this VBLANK-IN doesn't change the frame
+             * buffers, and the next one called the render callback again
+             * (#79) */
+            state_vdp1_flags = _state.vdp1.flags;
         }
 
         if ((frame_count + 1) == frame_rate) {

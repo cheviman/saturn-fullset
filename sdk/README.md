@@ -1917,6 +1917,21 @@ python3 sdk/tests/files_sample.py build/sdk --emulator <saturn_headless> --bios 
 python3 sdk/tests/files_sample.py <build of the SDK before #80> --control --emulator <saturn_headless> --bios us --bios-dir <folder>
 ```
 
+The check of the software blending sample, [`tests/blend_sample`](tests/blend_sample): a port of libyaul-examples' vdp1-software-blending, which moves an additive flare with the pad (#79). The test compares the frame dot by dot with a model at start, after Down held, and after Down and Right held; the control is the SDK before the fix, where the flare is added twice, and the control-clamp is the current SDK with the example's original clamp, where the writes go past the frame buffer.
+
+```
+python3 sdk/tests/blend_sample.py build/sdk --emulator <saturn_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/blend_sample.py <build of the SDK before #79> --control --emulator <saturn_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/blend_sample.py build/sdk --control-clamp --emulator <saturn_headless> --bios us --bios-dir <folder>
+```
+
+The check of the VDP1 render callback's count, [`tests/vdp1_callback`](tests/vdp1_callback): a program that syncs 20 lists per interval mode (0, -1, -2, -3, 1, 2) and counts the render callback's calls (#79). The fixed SDK gives 20 callbacks for 20 lists in every mode; the control is the SDK before the fix, where the count is wrong for modes -2, -3, 1, and 2.
+
+```
+python3 sdk/tests/vdp1_callback.py build/sdk --emulator <saturn_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/vdp1_callback.py <build of the SDK before #79> --control --emulator <saturn_headless> --bios us --bios-dir <folder>
+```
+
 A file can go on the disc compressed (#34): `saturn_add_disc(... COMPRESSED <file>...)` packs each with
 `satpack file` (`tools/pack`) and puts it in the disc's root under its own name, as `FILES` does, and the program
 loads it with one call, `fs_load(path, destination, destination_size, &size)` (libbcl's `fs_load.h`; a disc with
