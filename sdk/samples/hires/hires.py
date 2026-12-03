@@ -41,6 +41,11 @@ DISCS = ["hires", "hires_opaque", "hires_bare", "hires_low", "hires_low_bare"]
 
 # The blend tolerance: one 5-bit step, as neither manual says how the half rounds.
 BLEND_TOLERANCE = 1
+# The clear polygon libmic3d puts before its list when the erase doesn't reach every row (render.c, render_end).
+LIBMIC3D_CLEAR_POLYGONS = 1
+# The screen's frame rate against the run's, frames a second: its window is about a second against the run's twenty,
+# so a frame more or less in it is a frame a second.
+FRAME_RATE_TOLERANCE = 1
 
 # The minimum number of distinct 5-bit colours of the bare frame inside a box: the scene's textures have edges there.
 MIN_BEHIND_COLOURS = 3
@@ -109,7 +114,8 @@ def inside(H, x, y):
 
 
 def read_record(dump_dir, H):
-	"""The record from vdp2-vram.bin: (done, frames). Raises ValueError if the file is missing or the wrong size."""
+	"""The record from vdp2-vram.bin, its words by name: done, frames, polygons, window_frames, window_fields. Raises
+	ValueError if the file is missing or the wrong size."""
 	path = dump_dir / "vdp2-vram.bin"
 	if not path.is_file():
 		raise ValueError(f"no vdp2-vram.bin in {dump_dir}")
@@ -122,7 +128,8 @@ def read_record(dump_dir, H):
 	if len(raw) != words * 4:
 		raise ValueError(f"record at 0x{off:05X} is {len(raw)} bytes, not {words * 4}")
 	w = struct.unpack(f">{words}I", raw)
-	return (w[H["HIRES_W_DONE"]], w[H["HIRES_W_FRAMES"]])
+	return {name: w[H[f"HIRES_W_{name.upper()}"]] for name in ("done", "frames", "polygons", "window_frames",
+	                                                           "window_fields")}
 
 
 def count_commands(vram):
@@ -359,7 +366,8 @@ def main():
 		scale = 2 if w == H["HIRES_LOW_WIDTH"] else 1
 		diff = 0
 		first = None
-		for y in range(h):
+		# The text's lines show each disc's own numbers (hires.h, HIRES_TEXT_LINES).
+		for y in range(H["HIRES_TEXT_LINES"], h):
 			for x in range(w):
 				x2 = x * scale
 				if inside(H, x2, y) is not None:
@@ -440,11 +448,14 @@ def main():
 		print(f"ok: control: hires isn't opaque ({bad} of {total} pixels off)")
 
 	# Load: the record and the command list.
+	walks = {}
 	for disc in ("hires", "hires_low"):
 		if disc not in records or f"{disc}_later" not in records:
 			continue
-		done1, f1 = records[disc]
-		done2, f2 = records[f"{disc}_later"]
+		r1 = records[disc]
+		r2 = records[f"{disc}_later"]
+		done1, f1 = r1["done"], r1["frames"]
+		done2, f2 = r2["done"], r2["frames"]
 		if done1 != H["HIRES_RECORD_DONE"] or done2 != H["HIRES_RECORD_DONE"]:
 			print(f"FAIL: {disc}: the program never set the scene up")
 			failed = True
@@ -466,7 +477,26 @@ def main():
 					polygon = counts.get(4, 0)
 					other = sum(v for k, v in counts.items() if k not in (2, 4))
 					total_cmds = sum(counts.values())
+					walks[disc] = total_cmds
 					print(f"load: {disc}: {total_cmds} polygons per frame ({distorted} textured quads, {polygon} polygons, {other} other drawn commands), {f2 - f1} frames in {fields} fields, {rate:.2f} frames a second on the emulator")
+					# What the screen shows, for the console, against what this run measures from outside the program:
+					# the VDP1's list has libmic3d's commands and at most its clear polygon besides (render.c's
+					# render_end), and the program's window is the same frames over its own fields.
+					shown = r2["polygons"]
+					if not 0 <= total_cmds - shown <= LIBMIC3D_CLEAR_POLYGONS:
+						print(f"FAIL: {disc}: the screen shows {shown} polygons, the VDP1's list has {total_cmds}")
+						failed = True
+					else:
+						print(f"ok: {disc}: the screen shows {shown} polygons ({total_cmds - shown} clear polygon besides in the list)")
+					wf, wn = r2["window_frames"], r2["window_fields"]
+					if wn < H["HIRES_TEXT_FIELDS"] or wf == 0:
+						print(f"FAIL: {disc}: the screen's window is {wf} frames in {wn} fields")
+						failed = True
+					elif abs(wf * FIELDS_PER_SECOND / wn - rate) > FRAME_RATE_TOLERANCE:
+						print(f"FAIL: {disc}: the screen shows {wf} frames in {wn} fields, {wf * FIELDS_PER_SECOND / wn:.2f} a second, against {rate:.2f}")
+						failed = True
+					else:
+						print(f"ok: {disc}: the screen shows {wf} frames in {wn} fields, {wf * FIELDS_PER_SECOND / wn:.2f} a second")
 				except ValueError as e:
 					print(f"FAIL: {disc}: {e}")
 					failed = True
@@ -476,6 +506,17 @@ def main():
 		else:
 			print(f"FAIL: {disc}: no vdp1-vram.bin in the dump")
 			failed = True
+
+	# The control of the polygons the screen shows: each disc's number against the other disc's list, whose boxes
+	# are not its own (14 polygons at 352, none at 704), must fail the rule above.
+	if "hires" in walks and "hires_low" in walks:
+		for shown_by, listed_by in (("hires", "hires_low"), ("hires_low", "hires")):
+			d = walks[listed_by] - records[f"{shown_by}_later"]["polygons"]
+			if 0 <= d <= LIBMIC3D_CLEAR_POLYGONS:
+				print(f"FAIL: control: {shown_by}'s polygons pass against {listed_by}'s list (they shouldn't)")
+				failed = True
+			else:
+				print(f"ok: control: {shown_by}'s polygons against {listed_by}'s list are {d} off")
 
 	return 1 if failed else 0
 

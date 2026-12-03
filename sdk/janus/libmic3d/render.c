@@ -309,6 +309,7 @@ __render_init(void)
     cpu_divu_ovfi_set(_cpu_divu_ovfi_handler);
 
     render->sort_count = 0;
+    render->last_cmdt_count = 0;
 
     _display_set();
 
@@ -519,6 +520,12 @@ render_points_xform(const fix16_mat43_t *world_matrix, const fix16_vec3_t *point
     for (uint32_t i = 0; i < count; i++) {
         _point_xform(&view_matrix, &points[i], &xforms[i]);
     }
+}
+
+uint32_t
+render_cmdt_count_get(void)
+{
+    return __state.render->last_cmdt_count;
 }
 
 void
@@ -805,6 +812,8 @@ render_end(void)
     __slave_frame_end();
 
     const uint32_t cmdt_count = _cmdts_count_get();
+
+    render->last_cmdt_count = cmdt_count;
 
     /* Where the erase reaches every row the clear polygon has none to paint
      * (#111), so it is skipped as RENDER_FLAGS_NO_CLEAR's is */

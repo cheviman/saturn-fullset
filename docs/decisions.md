@@ -3067,6 +3067,10 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     textured quads), 1111 at 352, 20 frames a second on the emulator in both (400 frames in 1200 fields), with the
     native's VDP1 drawing in no time (#387): the CPU's cost, not the VDP1's. The console's numbers are #417's other
     half.
+  - **The console reads its load off the screen**: no dump is read there, so every disc shows on its top line
+    (dbgio, NBG3) the commands libmic3d gave the VDP1 in the last frame, which `render_cmdt_count_get` gives
+    (libmic3d had no count a program could read), and the frames drawn in the fields since the last time, counted
+    by a V-blank-in callback. The emulator's run checks both numbers against what it measures from outside.
 - **The 2D layer in every display mode, and what it refuses** (26-11-2026, #128). Its test is `sdk/tests/modes`, a
   scene made for every mode, not #119's scene: that one has RGB sprites, Gouraud and colour calculation, which the
   VDP1 manual forbids with 8 bits a dot (§6.3: colour calculation is not possible at 8 bits/pixel;

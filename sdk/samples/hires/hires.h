@@ -3,8 +3,8 @@
  *    Description:  The high-resolution sample's numbers (#417), read by main.c and by hires.py, which parses these
  *                  #define lines: one place for both. The scene (a floor of tiled quads to the horizon, two walls,
  *                  arches overhead and small pyramids), its camera, its textures' colours, the boxes over it and
- *                  the record the program leaves for the load measurement.
- *    Version:      0.1.0
+ *                  the record the program leaves for the load measurement, and the text it shows on the console.
+ *    Version:      0.1.1
  *    Created:      03-12-2026
  *    Modified:     03-12-2026
  *    Author:       Sebastian Toyos
@@ -160,13 +160,30 @@
 #define HIRES_CC_STEPS 32
 
 // The record main.c keeps for the load (hires.py reads it from the dump's VDP2 VRAM): HIRES_RECORD_DONE once the
-// scene is set up, then the frames drawn so far. At the start of VRAM-B1's top 16 KB, which the 2D layer keeps for
-// dbgio (scroll_plane.h's default config); this program starts no dbgio.
-#define HIRES_RECORD_OFFSET 0x7C000
+// scene is set up, the frames drawn so far, the commands libmic3d gave the VDP1 in the last frame
+// (render_cmdt_count_get), and the frames drawn in the last window of HIRES_TEXT_FIELDS fields or more with its
+// fields, which the screen shows. At the end of VRAM-B0 (offsets from the start of VDP2 VRAM, as the emulator's dump
+// is), in bytes the plane is told to keep (plane_layer_config_t.reserved): VRAM-B1's top 16 KB are dbgio's.
+#define HIRES_RECORD_OFFSET 0x5E000
+#define HIRES_RECORD_BANK 2
+#define HIRES_RECORD_RESERVE 0x2000
 #define HIRES_RECORD_DONE 0x48495245
-#define HIRES_RECORD_WORDS 2
+#define HIRES_RECORD_WORDS 5
 #define HIRES_W_DONE 0
 #define HIRES_W_FRAMES 1
+#define HIRES_W_POLYGONS 2
+#define HIRES_W_WINDOW_FRAMES 3
+#define HIRES_W_WINDOW_FIELDS 4
+
+// The load on the screen, for the console, where no dump is read (#417's other half): dbgio's text on NBG3 at
+// priority 7, over the scene and the boxes, on its first row of 8-line cells, the boxes' tops being lower
+// (HIRES_BOX_*'s second number). At the first frame past every HIRES_TEXT_FIELDS fields (a V-blank-in each) it shows
+// the polygons of the last frame and the frames drawn in the fields since the last time; hires.py leaves its lines
+// out of the comparison of the discs, whose numbers differ.
+#define HIRES_TEXT_ROW 1
+#define HIRES_TEXT_COL 2
+#define HIRES_TEXT_LINES 8
+#define HIRES_TEXT_FIELDS 60
 
 // The frames hires.py runs: an SDK disc's program starts near frame 664 (US BIOS), and the scene doesn't move, so
 // any frame after it is the same; the load is the frames drawn between the two.
