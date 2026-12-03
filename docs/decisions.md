@@ -5535,6 +5535,24 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     alone by -97 to +84 us a disc, its split frames by -68 to +142 us, its slave by -7 to +4 us; dual's speedup 1.14
     both times.
 
+- **`vdp2_tvmd_vblank_in_next_wait` counts fields with the display off** (03-12-2026, #416). With TVMD's DISP 0,
+  TVSTAT's VBLANK reads 1 all the time (ST-058-R2, TVSTAT, p.21), which is what the native does; the wait skipped
+  VBLANK-OUT then and found VBLANK-IN's flag set. It now asks the V counter when the display is off, latched by a read
+  of EXTEN (p.19; VCNT p.24), against VRESO's 224, 240 or 256 lines (TVMD, p.17).
+  - **Chosen over documenting that it can't**: the V counter is the VDP2's own, needs no interrupt and no timer of the
+    program's, and Janus's start-up already waits for its line 0 with the display off (`_vdp1_init`). //? That it runs
+    with DISP 0 is not in the manual and not measured on a console: `tests/field_wait` shows it on the screen, and
+    #416 stays open for that run.
+  - **Janus's start-up takes longer**: `_vdp1_init`'s two waits of a field before each frame buffer change are made
+    with the display off and waited for nothing. They wait now, as their comment says; `vdp1_sync_interval_set` and
+    the crash screen wait too when the display is off.
+  - `vdp2_tvmd_vblank_in_wait` and `vdp2_tvmd_vblank_out_wait` keep reading the flag; `vdp2/tvmd.h` says what they do
+    with the display off.
+  - `tests/field_wait.py` on the native: six fields with the display off took 80 FRT ticks before and 336897 now,
+    336898 with it on; the control, the old wait, still takes 81. `jobs_perf.py`, `frt_perf.py` (and `--control slot`),
+    `field_length.py` (and `--control swapped`), `crash.py` and sh2_exceptions' disc pass; the SDK's build adds no
+    warning. The rest of the SDK's checks, which a boot two fields longer could move, weren't run.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

@@ -1578,6 +1578,18 @@ python3 sdk/tests/field_length.py build/sdk
 python3 sdk/tests/field_length.py build/sdk --control swapped
 ```
 
+Waiting for fields with the display off (#416): with TVMD's DISP 0, TVSTAT's VBLANK reads 1 all the time (ST-058-R2,
+TVSTAT, p.21), so `vdp2_tvmd_vblank_in_next_wait` counts them by the V counter then, latched by reading EXTEN, against
+the lines VRESO says the display has. `vdp2_tvmd_vblank_in_wait` returns at once with the display off, and
+`vdp2_tvmd_vblank_out_wait` never returns. The check, [`tests/field_wait`](tests/field_wait), samples the flag and
+the V counter with the display on and off and times the same fields counted by the wait in both states, by the FRT,
+which must agree within 1 %; its control, the wait as it was, waits for no field with the display off. //? That the V
+counter runs with the display off is not measured on a console: the disc shows its numbers on the screen for that.
+
+```
+python3 sdk/tests/field_wait.py build/sdk
+```
+
 The SCSP's envelope rates, for the console (#202): [`tests/scsp_envelope`](tests/scsp_envelope) plays every AR, D1R,
 D2R and RR value on slot 0 with the 68000 stopped, and the master times every change of the slot's envelope in the
 monitor word's low bits ($408 bits 6-0: the segment and the level's top 5 bits, as the console showed), with the

@@ -31,9 +31,8 @@
 static cpu_perf_t _a;
 static cpu_perf_t _b;
 
-// The display on, as frt_perf's: with it off vdp2_tvmd_vblank_in_next_wait waited for no field on the native (six
-// fields measured 82 ticks).
-//? Whether TVSTAT's VBLANK reads 1 all the time with DISP off on the console isn't checked (#416).
+// The display on, as frt_perf's: when this test was written, with it off vdp2_tvmd_vblank_in_next_wait waited for no
+// field (six fields measured 82 ticks on the native); since #416 it counts them by the V counter.
 void
 user_init(void)
 {

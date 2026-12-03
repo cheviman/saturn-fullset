@@ -108,6 +108,8 @@ vdp2_tvmd_vblank_out(void)
     return ((vdp2_tvmd_tvstat_get() & 0x0008) == 0x0000);
 }
 
+// With the display off (TVMD's DISP 0) TVSTAT's VBLANK reads 1 all the time (ST-058-R2, TVSTAT, p.21): this wait
+// returns at once, and vdp2_tvmd_vblank_out_wait never returns. vdp2_tvmd_vblank_in_next_wait counts fields either way.
 static inline void __always_inline
 vdp2_tvmd_vblank_in_wait(void)
 {
@@ -239,6 +241,10 @@ extern void vdp2_tvmd_display_res_set(vdp2_tvmd_interlace_t interlace, vdp2_tvmd
   vdp2_tvmd_vert_t vertical);
 extern void vdp2_tvmd_border_set(bool enable);
 
+// Waits for the start of the V blank count times, from outside it: count fields, with the display on or off (#416).
+// On, by TVSTAT's VBLANK; off, when that bit reads 1 all the time, by the V counter, which it latches by reading
+// EXTEN (a Stunner's shot not yet taken is dropped, as in vdp2_tvmd_vcount_wait).
+//? The V counter running with the display off is not measured on a console (vdp2_tvmd.c).
 extern void vdp2_tvmd_vblank_in_next_wait(uint32_t count);
 
 // The Stunner's latch (#36, Stunner bulletin "Initialization" and "Reading Coordinates"): with enable, EXTEN's
