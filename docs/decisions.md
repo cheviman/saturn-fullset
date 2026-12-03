@@ -6169,6 +6169,23 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     give up on it at the next VBLANK-IN rather than stop reading the pads.
   - **Not measured:** the console; Linux and macOS.
 
+- **libyaul-examples' reads of `held` are rewritten as the edge they were (03-12-2026, #438).** libyaul computed a
+  digital pad's `held` as `diff & pressed`, the press's first read; Janus's has been a level since #36,
+  `pressed & previous.pressed`. Upstream's menus read `held` to act once a press: built against Janus they act at
+  every read the button stays down, and a press of one read never acts. `examples.py` rewrites each read as the SDK's
+  own edge, `pressed.button.X && !previous.pressed.button.X` (`held.raw` as `pressed.raw & ~previous.pressed.raw`),
+  as a ported program would be changed, and lists them after the table: 33 lines in 12 examples (cd-block,
+  dbgio-menu, scsp-ponesound-pcm8, vdp1-balls, vdp1-drawing, vdp1-interlace, vdp1-st-niccc, vdp1-uv-coords,
+  vdp1-zoom-sprite, vdp2-all-nbgs, vdp2-back-screen, vdp2-effect-tunnel; upstream 66b648e). A read of `held` the
+  entries don't match (after `.` or `->`) fails the check, since it builds and keeps the level. Upstream needs no
+  patch: its `held` is right for libyaul.
+  - **Measured, on the emulator of 8e1ebd45:** cd-block built by `examples.py --only cd-block` against an installed
+    Janus of this tree, its root listing four files, Down from frame 1000, shot at 1040: a one-frame tap moves the
+    cursor from A.BIN to ABS.TXT, and Down held moves it one entry too. The control, the same build without #438's
+    entries (34 reads left, exit 1): the tap moves nothing, Down held runs the cursor to CPY.TXT, the last entry.
+  - **Measured too:** the 12 build (`--only` with the 12: built 12, 0 reads left). **Not measured:** the other 11
+    run, the whole build of the examples, the console.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

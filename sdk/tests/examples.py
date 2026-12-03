@@ -4,9 +4,9 @@ Name:         examples.py
 Description:  A compile test: takes libyaul-examples, rebrands them to Janus, writes a CMakeLists.txt
               for each from its Makefile, and builds each one against an installed Janus, one at a time,
               reporting a table.
-Version:      0.5.1
+Version:      0.6.0
 Created:      20-11-2026
-Modified:     27-11-2026
+Modified:     03-12-2026
 Author:       Sebastian Toyos
 
 The examples are 47 Saturn programs written for libyaul; Janus is libyaul renamed in this repository
@@ -34,6 +34,14 @@ difference in its Janus API column:
                         port, in place of libyaul's stdout's write function, which picolibc's FILE lacks
     #191                a program's own specs and linker script name Janus's start file janus-crt0, not
                         crt0, which is picolibc's in the toolchain's sh2eb-elf/lib
+    #438                a read of a digital pad's held becomes the edge libyaul's held was (pressed now,
+                        not before): libyaul computed held as diff & pressed, Janus's held is a level
+                        since #36 (pressed now and before), so a menu that moves once a press moved
+                        every frame the button stayed down
+
+#438's lines are listed after the table, each example's file and upstream line, and so is any read of held
+the entries don't match (`held` after `.` or `->`): such a read builds and keeps Janus's level, so the check
+fails until an entry adapts it.
 
 What the table says of each example:
     built               it built, down to its disc image
@@ -45,7 +53,7 @@ What the table says of each example:
     py sdk/tests/examples.py <installed Janus> <libyaul-examples> <work folder> [--only <name>[,<name>...]] [--configure-only]
 
 <work folder> gets src/ (the rebranded examples and their CMakeLists), out/ (the build), logs/ (one log
-per step) and examples.md (the table). CMAKE in the environment picks the cmake to run (default: the one
+per step) and examples.md (the table and the lists). CMAKE in the environment picks the cmake to run (default: the one
 on PATH).
 """
 
@@ -146,7 +154,22 @@ JANUS_API = [
 		"its own stdout, a picolibc FILE whose put writes Mednafen's debug port"),
 	("#189", re.compile(rb"^[ \t]*__stdout_FILE\.write = _file_write;[ \t]*\r?\n", re.M), b"",
 		"libyaul's stdout's write function no longer set: picolibc's FILE has none"),
+	# #438: libyaul's held was diff & pressed, the press's first frame; Janus's is pressed & previous.pressed
+	# (#36), so a program that reads held to act once a press reads Janus's edge, the SDK's own idiom
+	# (samples/files/main.c): pressed now and not in the previous read. Only a digital pad's held, read
+	# through a variable's field (every upstream read is), is matched; LEFT_HELD lists any other.
+	("#438", re.compile(rb"\b([A-Za-z_]\w*)\.held\.button\.([a-z_]+)\b"),
+		rb"(\1.pressed.button.\2 && !\1.previous.pressed.button.\2)",
+		"a button's held read as the edge libyaul's was: pressed now and not in the previous read"),
+	("#438", re.compile(rb"\b([A-Za-z_]\w*)\.held\.raw\b"),
+		rb"(\1.pressed.raw & ~\1.previous.pressed.raw)",
+		"the buttons' held read as the edge libyaul's was: pressed now and not in the previous read"),
 ]
+
+# The entries whose every match is listed by file and upstream line after the table (#438 asks for it).
+LISTED = ("#438",)
+# A read of held that no entry adapted: it builds, with Janus's level where the program meant libyaul's edge.
+LEFT_HELD = re.compile(rb"(?:\.|->)held\b")
 
 # Each entry is a failure whose cause is understood and has its own issue: name -> (issue, a piece of text
 # its log has). Empty from #98 (a C++ program links with gcc, 21-11-2026) to #48's picolibc (24-11-2026), and
@@ -287,28 +310,44 @@ def cmake_quote(s):
 	return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+def line_of(data, offset):
+	return data.count(b"\n", 0, offset) + 1
+
+
 # Rewrites each example under src in place for the API Janus changed (JANUS_API); returns example -> the
-# sorted issues applied in it, for the table's Janus API column. Files are read and written as bytes, so no
-# line ending and no byte but the lines an entry matches changes.
+# sorted issues applied in it, for the table's Janus API column, the lines LISTED's entries matched (issue,
+# file under src, line in the upstream file, the entry's description) and the reads of held left (file, line
+# after adapting, the line's text). Files are read and written as bytes, so no line ending and no byte but
+# the lines an entry matches changes. LISTED's lines are counted in the file as upstream has it: no entry
+# before #438's adds or removes a line holding a read of held.
 def adapt_janus_api(src):
 	src = Path(src)
 	applied = {}
+	listed = []
+	left = []
 	for example in sorted(p for p in src.iterdir() if p.is_dir()):
 		issues = set()
 		for path in sorted(example.rglob("*")):
 			if not path.is_file() or not path.name.endswith(SRC_EXT + HDR_EXT + LINK_EXT):
 				continue
 			data = path.read_bytes()
+			name = path.relative_to(src).as_posix()
 			adapted = data
-			for issue, pattern, replacement, _ in JANUS_API:
+			for issue, pattern, replacement, description in JANUS_API:
+				if issue in LISTED:
+					listed += [(issue, name, line_of(data, m.start()), description) for m in pattern.finditer(data)]
 				adapted, count = pattern.subn(replacement, adapted)
 				if count:
 					issues.add(issue)
 			if adapted != data:
 				path.write_bytes(adapted)
+			for m in LEFT_HELD.finditer(adapted):
+				line = line_of(adapted, m.start())
+				text = adapted.split(b"\n")[line - 1].decode("utf-8", errors="replace").strip()
+				left.append((name, line, text))
 		if issues:
 			applied[example.name] = sorted(issues)
-	return applied
+	return applied, sorted(set(listed), key=lambda e: (e[1], e[2], e[0])), left
 
 
 def convert(root, name):
@@ -440,7 +479,7 @@ def main():
 	if r.returncode:
 		print("FAIL: rebrand.py\n" + (r.stdout + r.stderr)[-4000:])
 		return 1
-	api = adapt_janus_api(src)
+	api, listed, left = adapt_janus_api(src)
 
 	# 2. Parse and classify
 	names = sorted(n for n in os.listdir(src)
@@ -473,8 +512,8 @@ def main():
 		return 1
 
 	if configure_only:
-		print_table(names, disabled, {}, api, work)
-		return 0
+		print_table(names, disabled, {}, api, listed, left, work)
+		return 1 if left else 0
 
 	# 5. Build each ready example
 	targets = [n for n in ready if only is None or n in only]
@@ -503,13 +542,13 @@ def main():
 				results[n] = "FAILED: " + first_error_line(log_text)
 
 	# 7. Table
-	print_table(names, disabled, results, api, work)
+	print_table(names, disabled, results, api, listed, left, work)
 	# 8. Exit code
-	bad = any(v.startswith("FAILED") or v.startswith("builds now") for v in results.values())
+	bad = any(v.startswith("FAILED") or v.startswith("builds now") for v in results.values()) or bool(left)
 	return 1 if bad else 0
 
 
-def print_table(names, disabled, results, api, work):
+def print_table(names, disabled, results, api, listed, left, work):
 	lines = ["| Example | Result | Janus API |", "|---|---|---|"]
 	counts = {"built": 0, "known": 0, "builds_now": 0, "FAILED": 0, "disabled": 0, "skipped": 0}
 	for n in names:
@@ -531,6 +570,11 @@ def print_table(names, disabled, results, api, work):
 			counts["skipped"] += 1
 		lines.append(f"| {n} | {res} | {' '.join(api.get(n, []))} |")
 	lines.append(f"built {counts['built']}, known failures {counts['known']}, builds now {counts['builds_now']}, FAILED {counts['FAILED']}, disabled {counts['disabled']}, skipped {counts['skipped']}")
+	if listed:
+		lines += ["", "Lines adapted, by file and upstream line:"]
+		lines += [f"    {issue} {name}:{line}: {description}" for issue, name, line, description in listed]
+	lines += ["", f"Reads of held no entry adapted (FAIL, Janus's held is a level): {len(left)}"]
+	lines += [f"    {name}:{line}: {text}" for name, line, text in left]
 	text = "\n".join(lines) + "\n"
 	print(text)
 	(work / "examples.md").write_text(text, encoding="utf-8", newline="\n")

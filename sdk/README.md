@@ -1079,6 +1079,17 @@ target_link_options(gdbstub PRIVATE -Wl,--defsym=___master_stack=0x06004000 -Wl,
 It does not link yet: the stub's own specs and script lack picolibc and the thread-local fragments above, and
 linked with them it outgrows the 8 KB of its `gdbstub.x` (#91 decides its port).
 
+A program ported from libyaul reads a digital pad as it did, with one difference by decision (#36): `held` is a
+level in Janus, the buttons down in this read and in the one before, where libyaul's was the press's first read
+(`diff & pressed`). A program that acts once a press reads the edge, as [`samples/files`](samples/files) does:
+`pad.pressed.button.a && !pad.previous.pressed.button.a`. `tests/examples.py` rewrites libyaul-examples' 33 reads
+of `held`, in 12 examples, that way, and lists each after its table by file and upstream line; a read of `held` it
+doesn't rewrite fails the check, since it builds and keeps Janus's level (#438):
+
+```
+py sdk/tests/examples.py <installed Janus> <libyaul-examples> <work folder> --only cd-block
+```
+
 A project can also keep this repository as a submodule and add `sdk/` to its own build, with no install.
 It configures with the repository's toolchain file and `SATURN_HOST_TOOLS`, as the repository's own build
 does; `-DSATURN_BUILD_SAMPLES=OFF` leaves the samples out and `-DSATURN_BUILD_TESTS=OFF` the SDK's test discs, both
