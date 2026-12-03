@@ -5710,6 +5710,36 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     are this version's, pixel for pixel. The game starts at least 100 ms (6 NTSC fields) later, so a sampled frame of
     a moving scene is another moment of it (xvsf 2700 goes from a white screen to the fight). No sampled frame changes
     from SYSRES, CDON/CDOFF or the chips' reset.
+- **An INTBACK for the peripherals alone issued with the display active collects at once** (03-12-2026, #281,
+  #279; found under #322). A regression of the round 5 join (8e1ebd45): X-Men vs. Street Fighter went back to the
+  BIOS CD player at frame ~1340, so its 1800/2700/3600 frames in every A/B were the BIOS menu.
+  - Bisected by building each merge of the join: 24864852, 41bfd27b, 970bcef3 and e4c18169 reach the game, and so
+    does the smpc branch alone (18899322, without round 4). It is #281 and #279 together.
+  - The cause, from `--events`: after its CKCHG352 (NMI at frame 1328) the game's V-BLANK-OUT handler issues an
+    INTBACK for the peripherals alone (IREG1 08H). #281 answered it at the next V-BLANK-OUT, 478,700 cycles later
+    at 28.6 MHz. #279's NMI at the command's end moves the game's phase, so its main loop's wait on SF (about
+    18 x 14,560 cycles) starts in the middle of the field. It gives up at 602,646,268, ~6,000 cycles before the
+    answer, sends SSHOFF and calls the BIOS.
+  - ST-169-R1 gives the INTBACK a window, V-BLANK from 300 us after V-BLANK-IN to V-BLANK-OUT. That is p.17,
+    figure 2.5 and p.56's paragraph on the optimized collection; p.56's paragraph on the collection not optimized
+    says "after 300 us prior to V-BLANK-IN", the one place that reaches into the display, so three against one.
+    Collection begins at V-BLANK-OUT for an INTBACK issued in the window (#281, kept). One issued outside it is
+    not described.
+  - The game is the evidence for that case: it runs on the console, so the console answers well within its wait,
+    well before the next V-BLANK-OUT. So an INTBACK for the peripherals alone issued with TVSTAT's VBLANK at 0
+    (ST-058-R2 p.22, `BUS_TVSTAT_VBLANK`) collects at once, its batch at `SMPC_LATENCY_CMD` as every batch.
+    `//?`: the exact time; the game's wait is its upper bound. The continue of an INTBACK with the status still
+    waits for the next V-BLANK-OUT (no program seen that needs otherwise).
+  - Measured on Windows: `smpc_commands` 108 checks, 0 failed, 0 open; round 4's case (issued in V-BLANK, waits
+    for V-BLANK-OUT) now issues its INTBACK after `vblankIn()`, the window it names, and passes. The control, the
+    old rule put back alone (always wait for V-BLANK-OUT), fails the new case ("no interrupt without a
+    V-BLANK-OUT") and passes the rest. emu ctest 49 of 49 (the six tests with generated case files not
+    registered; none is the SMPC's).
+  - The ten games against control-8e1ebd45: (`build/i117_games_ab.py`, `--jobs 1`): 37 frames the same, 3 differ, all X-Men vs. Street Fighter (1800, 2700, 3600): the BIOS CD player before, the game after (loading, the fight, the attract); the rule is the change's only one. xvsf 3560-3640 on this build are byte for byte the frames of the diagnostic switch #322 used..
+  - A console probe would settle the time (to file): a disc that issues an INTBACK for the peripherals alone at a
+    known line after V-BLANK-OUT and records, on the FRT, when SF falls and the SMPC interrupt comes, with the
+    same INTBACK issued in V-BLANK as the control. Done when the console's figure is in this entry and the
+    native's latency matches it or carries the measured value.
 
 - **`cpu_instr_trapa` and `cpu_reg_vbr_set` are compiler barriers** (03-12-2026, #414; #358's class). TRAPA calls
   the handler of its vector (SH7604 hardware manual 4.5.2, p. 74), which reads and writes memory GCC can't see, and
@@ -5930,3 +5960,26 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   (03-12-2026). It was the SMPC handler changing MACL under the QOA decoder (above, in force): with the handler entered
   through Janus's entry and nothing changed in the stream or the feed, music_sample.py passes with #423's input every
   field, and with the handler straight in the BIOS's table it fails.
+
+- **The native's timing as the cause of Ryu's missing tiles in X-Men vs. Street Fighter's attract** (03-12-2026,
+  #322). The tiles go missing through a race in the game that the console has too. Measured on the switchable
+  merge-8 build (`m8-275diag`, INTBACK status at 265 us broken, 225 us whole, the issue's sweep), with write and
+  read watchpoints and the master's MACL at the exceptions:
+  - The game builds frame N's sprite list by copying frame N-1's sorted list (WRAM-H 0603B000, 8 bytes an entry:
+    x, y, pattern, attributes) into 0603D000. The copy's first source entry is R7 = `MULS.W R14,R7` (at 06023210)
+    then `STS MACL,R7` (06023212); with R7 = 0 it starts at 0603B140.
+  - At frame 3517 the SCU Timer 0 interrupt (level 12, vector 43H) is accepted at 06023212 in the broken run and
+    at 06023210 in the whole one, one instruction apart. MACL is 0 when it enters and 8 when the main code gets
+    back to 06023212: the Timer 0 handler uses the multiplier and its path doesn't save MACL (#227, #424). So
+    R7 = 8 and the copy starts one entry late. Ryu's first entry (pattern 7EH at x 6, his left edge) is dropped,
+    and every frame after copies the shorter list, so the loss lasts the scene (frames 3517 to 3640). Up to frame
+    3516 the two runs' WRAM-H is the same but stack residue.
+  - The SH-2 accepts an interrupt after MULS.W: table 4.10 (SH7604 manual 4.6, p. 75) holds interrupts back only
+    after a delayed branch or an LDC, STC, LDS or STS. The console takes the same exception at that boundary.
+  - So the picture depends only on whether Timer 0 is accepted at that boundary, which the INTBACK sweep moved in
+    and out of. With the INTBACK fix above, which brings the game back to its attract on this base, frames 3560 to
+    3640 are whole. They are whole in all 19 runs of two sweeps made with the same rule as a diagnostic switch
+    (its frames 3540-3640 equal the fix's byte for byte): INTBACK status at 75 to 450 us (10) and the peripheral
+    batch's latency at 500 to 12,000 cycles (9). There the status time no longer moves the game at all (byte for
+    byte; 20,000 us does). //? Whether the console falls in the window in that scene is not measured: a console capture
+    of the attract would show it, and a missing left edge on the console would be this same race.
