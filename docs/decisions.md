@@ -1863,6 +1863,19 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     rules, not compared with the base's pixel for pixel. The games A/B (`build/i117_games_ab.py`, Virtua Cop, X-Men:
     Children of the Atom, Street Fighter Alpha and Daytona USA, frames 900 to 3600, `--jobs 1`): 16 of 16 the same
     pixel for pixel. Linux and macOS not run; no console run.
+- **The master's PC history count wraps: a state the emulator wrote always loads** (03-12-2026, #431). `machine.cpp`'s
+  `historyPcWritten` counts every master step. It was an `int32_t`: past 2^31 it went negative, and the bound #333
+  put on the loaded state (`>= 0`) refused the state the same executable had saved (the cause r6-speed found). It is
+  unsigned and unbounded now: it is masked to the ring's 64 entries where it is used, 2^32 is a multiple of 64, and
+  the state's bytes don't change (same `STATE_VERSION`). `state_corrupt` loads counts of 80000005H and FFFFFFF0H,
+  saves them back the same and loads again a frame later: with the old `machine.cpp` those two fail (the control).
+  - Measured on the joined round (499f1f38), Daytona USA, `build/daytona-race.json`: at frame 8900 the count is
+    2,183,758,259. The build without the fix refuses its own state; the fixed one loads it and frames 8901 to 9000
+    hash as the uninterrupted run's. The two builds' whole runs hash the same on all 9000 frames and their states
+    saved at 8900 are the same bytes. At 8700, where the issue's state was refused on 8e1ebd45, the count of this
+    base is still 2,131,636,333.
+  - Full Release build on Windows, ctest 52 of 52; the games A/B against the build without the fix (`--jobs 1`, ten
+    games at 900 to 3600 and `daytona-race` at 9000), 41 of 41 the same pixel for pixel. Linux and macOS not run.
 - **Daytona USA's race renders headless and its cars are drawn as their commands say; the 30-11 garbage is gone,
   its fix not proven** (03-12-2026, #365). Native only, BIOS 1.00a (U) unless said; no console run.
   - **The race headless:** pad connected at frame 0; Start at 1400, 2000, 2600, 3000 and 3400, C at 4200, 4800,
