@@ -2,7 +2,7 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.5.0
+	Version:      0.6.0
 	Created:      28-11-2026
 	Modified:     03-12-2026
 	Author:       Sebastian Toyos
@@ -131,6 +131,17 @@ WSL's.
     py sdk/tests/sgl_system.py <reference>
     py sdk/tests/sgl_system.py <reference> --control twice
     py sdk/tests/sgl_system.py <reference> --control empty
+    ```
+    The 352 family (TV_704x480 among the modes whose HRESO is odd, #269): `slInitSystem` changes the clock to the 352
+    mode's 28.6364 MHz through the boot ROM's routine when the BIOS left the 320 mode's (SMPC ST-169-R1, Table 1.1
+    and p.30), so a field lasts NTSC's 16.715 ms in every mode. `sgl_system.py` compares m704's audio samples over
+    the 300 fields from frame 1200 to 1500 with m224's, and doesn't expect the BIOS's bytes in m704's VDP1 VRAM and
+    color RAM (VRAM is not retained after the clock change, p.30). Its control is the discs of a build from before
+    #269 (`git worktree add <dir> fb17dc86`, built as `sgl_system.py` builds them), which must fail the field's
+    length:
+
+    ```
+    py sdk/tests/sgl_system.py --discs <the control's discs>
     ```
     `slCheckIntBackSet`, `slIntFunction`, `slSlaveFunc`, `SYS_CheckTrack` and `SYS_Exit` are not there: system.md
     has no record of them.

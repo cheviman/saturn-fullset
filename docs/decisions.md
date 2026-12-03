@@ -275,6 +275,36 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `--control empty` (the second region cleared after slInitSystem) finds 2511 bytes of it differing, the block's
   non-zero bytes. `gen_cells.py --check` runs in `sgl_interface.py`, which fails with one byte of `cells.bin`
   flipped. Not measured: the judge's verdict with SGL's block put in (the spec side's), macOS, the console.
+- **slInitSystem puts the 352 family on the 352 mode's clock, through the boot ROM's routine** (03-12-2026, #269).
+  m704's sound RAM and audio differed from the reference's (the judge's ref704 against cand704: 789, 24,962 and
+  28,139 bytes at frames 686, 800 and 1500, the first at 0x0781A) because libsgl wrote TV_704x480's TVMD (HRESO 011)
+  on the 320 mode's clock: the 352 and 704 modes need the 352 mode's 28.6364 MHz (SMPC ST-169-R1, Table 1.1), and
+  the clock changes only through the boot ROM's routine at 0x06000320 (p.30). The native's field is the console's,
+  449,204 cycles in the 320 family and 478,660 in the 352 one (#197), NTSC's 16.715 ms when each runs on its own
+  clock; on 26.8741 MHz m704's field lasted 17.81 ms and the SCSP and the 68000 ran 6.6% more a frame. Measured on
+  the native (control-8e1ebd45), BIOS 1.01a (U), before the fix: by frame 1200 m704 had given 909,603 samples and
+  m224 884,564 (+25,039, 34 fields), and m704's sound RAM against m224's, the same program in another mode, differed
+  by about what the judge found against the reference (972, 25,061 and 28,263 bytes at 686, 800 and 1500, the first
+  at 0x781A): the reference's m704 runs its sound as m224 does, so SGL's 704 is on the 352 clock. slInitSystem now
+  calls `bios_clock_speed_chg` when `bios_clock_speed_get` isn't the mode's clock, after RESENAB and before Janus's
+  chips are started (`__sys_init_kept`), so what the routine resets is started after it. //? Where SGL changes the
+  clock, and how (the routine or COMREG 0E itself), is not in spec/: system.md gives only m224's SMPC commands.
+  - **The routine, not COMREG 0E** (chosen: the manual's way). Written directly after Janus's start, 0E's NMI went to
+    Janus's crash handler, which chains to the BIOS's reset path (0x4DA: RESDIS, then CKCHG320); with an empty NMI
+    handler it ran, but on the native from before #279 (control-056effe5) its sound RAM was further from both m224's
+    and the old m704's than the routine's (884,190 samples to frame 1200 against the routine's 884,461 and m224's
+    884,564). With the routine, on that native, VDP1 VRAM, color RAM and VDP2 VRAM are the old m704's byte for byte
+    at frames 800 and 1500, and its sound RAM is about 520 bytes from m224's.
+  - **The test compares the rate, not the totals.** Right after the change VDP2 is at its power-on values until
+    slInitSystem writes TVMD (p.30), so the first fields are the 320 family's on the 352 clock and m704 ends 885
+    samples (1.2 fields) behind m224 by frame 1200. `sgl_system.py` compares the samples from frame 1200 to 1500:
+    221,141 samples in m224 and in m704 (+0), the whole test passing. Its control, the discs of fb17dc86 (#362, before the fix): m704 235,642 (+14,501, +48.3 a field, the 6.6% of 320's clock), the one part failing.
+  - **m704's VDP1 VRAM and color RAM don't keep the BIOS's bytes**: VRAM is "not retained" after the clock change
+    (p.30), and the native models it since #279 (18899322: the clock change resets the chips, VRAM included).
+    system.md's m704 keeps them because it was measured on a native from before #279; the manual is chosen, and
+    `sgl_system.py` only shows m704's count there (283,875 bytes of VDP1 VRAM and 3,262 of color RAM differ from
+    `pre`'s). The judge's m704 verdict needs a native with #279 on both sides.
+  Not measured: the console, the judge's verdict, macOS and Linux.
 - **scroll.md's round 2 is read as one program: a line keeps what the lines before it left** (30-11-2026, #270).
   Its sweeps are then one rule: a field goes to 0 and the argument, shifted to it, is ORed in whole, within its byte
   or word. 28-11's drafts of slPlaneRA, slOverRB, slColRAMMode, slColorCalc, slColOffsetAUse and slColOffsetBUse read

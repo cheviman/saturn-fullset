@@ -4,7 +4,7 @@ Description:  libsgl's base state test on the native emulator (#18, #255): build
               build of the sdk, runs each disc with --dump, and compares the chips' state with the records
               spec/sgl/system.md gives for that mode, and with what the BIOS left (#269); of VDP1's command
               tables, the words slInitSystem writes and the ones it leaves (#319).
-Version:      0.4.0
+Version:      0.5.0
 Created:      28-11-2026
 Modified:     03-12-2026
 Author:       Sebastian Toyos
@@ -32,6 +32,20 @@ in the program, --control empty clears the region at 0x25E60040 after slInitSyst
 
     py sdk/tests/sgl_system.py <reference> --control twice
     py sdk/tests/sgl_system.py <reference> --control empty
+
+The field's length in the 352 family (#269): m224 and m704 also run with --audio to frame 1200 and to frame 1500, and
+the samples between the two, 300 fields after slInitSystem, must be as many in m704 as in m224, within a tenth of a
+field's. NTSC's field is the same time in both families when each runs on its own clock (the 320 mode's 26.8741 MHz
+and the 352 mode's 28.6364 MHz, ST-169-R1 Table 1.1; 449,204 and 478,660 cycles a field, measured on the console,
+sdk/tests/field_length, #197): 16.7151 ms both, half a sample apart over 300 fields. On the 320 mode's clock, which
+libsgl left before #269, each field of m704 lasted 6.6% longer, about 14,500 samples more over the 300. The totals
+are not compared: right after the clock change VDP2 is at its power-on values (ST-169-R1, CKCHG352 p.30), so its
+fields are the 320 family's on the 352 clock until slInitSystem writes TVMD. Its control is a build of the commit
+before #269's, given with --discs: its m704 must fail this part.
+
+After the clock change VRAM is "not retained" (ST-169-R1, CKCHG352 p.30), so in the 352 family (m704) the BIOS's
+bytes in VDP1 VRAM and color RAM are only shown, not expected (system.md's m704 keeps them: measured on a native
+whose clock change reset nothing, before #279).
 """
 
 import argparse
@@ -54,6 +68,28 @@ FRAMES = 1200
 CELLS_BIN = Path(__file__).resolve().parent.parent / "janus" / "libsgl" / "cells.bin"
 # The controls (#362): the CMake project's SGL_SYSTEM_CONTROL (sgl_system/CMakeLists.txt).
 CONTROLS = ("twice", "empty")
+
+# The field's length (#269): the system clocks (SMPC User's Manual ST-169-R1, Table 1.1, NTSC) and the cycles a field
+# takes in each family, measured on the console (sdk/tests/field_length, #197), and --audio's rate (the native's
+# help: a 32-bit float stereo WAV at 44,100 Hz).
+CLOCK_320_HZ = 26874100
+CLOCK_352_HZ = 28636400
+FIELD_CYCLES_320 = 449204
+FIELD_CYCLES_352 = 478660
+AUDIO_HZ = 44100
+AUDIO_FRAME_BYTES = 8
+# One field's samples at NTSC's field rate, in each family on its own clock (737.1 both).
+FIELD_SAMPLES = AUDIO_HZ * FIELD_CYCLES_320 / CLOCK_320_HZ
+FIELD_SAMPLES_352 = AUDIO_HZ * FIELD_CYCLES_352 / CLOCK_352_HZ
+# The second run's frame: the fields from FRAMES to it are compared, all of them well after slInitSystem.
+AUDIO_LATE_FRAMES = 1500
+# A tenth of a field over the 300: the two families' fields differ by half a sample there, the field's boundaries
+# fall on a sample either way, and the 352 family on the 320 mode's clock gains 48 samples in every field.
+FIELD_TOLERANCE = FIELD_SAMPLES / 10
+# The runs compared: the 352 family (m704) against the 320 one (m224).
+AUDIO_RUNS = ("224", "704")
+# The runs in the 352 family, which changes the clock: VRAM is not retained (ST-169-R1, CKCHG352 p.30).
+CLOCK_352_RUNS = ("m704",)
 
 MODES = (
 	("224", "m224"),
@@ -458,6 +494,22 @@ PROBE_TLS_VALUE = 0x1234ABCD
 JUDGED = ("vdp1-vram.bin", "vdp2-vram.bin", "cram.bin", "sound-ram.bin")
 
 
+def wav_samples(path):
+	# The sample frames of --audio's WAV: its data chunk's size over one frame's bytes (two 32-bit floats).
+	if not path.is_file():
+		return None
+	data = path.read_bytes()
+	if data[0:4] != b"RIFF" or data[8:12] != b"WAVE":
+		return None
+	at = 12
+	while at + 8 <= len(data):
+		size = int.from_bytes(data[at + 4:at + 8], "little")
+		if data[at:at + 4] == b"data":
+			return size // AUDIO_FRAME_BYTES
+		at += 8 + size + (size & 1)
+	return None
+
+
 def main():
 	parser = argparse.ArgumentParser(description="libsgl's base state test on the native emulator.")
 	parser.add_argument("reference", nargs="?", help="the reference build of the sdk (its CMakeCache.txt)")
@@ -548,6 +600,8 @@ def main():
 			dump_folder = base / f"dump_{suffix}"
 			dump_folder.mkdir(parents=True, exist_ok=True)
 			cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--dump", str(dump_folder)]
+			if suffix in AUDIO_RUNS:
+				cmd += ["--audio", str(dump_folder / "audio.wav")]
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode != 0:
 				print(f"FAIL: {cue.name}: exit {r.returncode}\n{r.stderr[-2000:]}")
@@ -672,7 +726,10 @@ def main():
 			for part, data, pre, skip in (("VDP1 VRAM", vdp1, pre_vdp1, VDP1_SGL_WRITES),
 					("color RAM", cram, pre_cram, CRAM_SGL_WRITES)):
 				count, first = differing_runs(pre, data, skip)
-				if count:
+				if count and run_name in CLOCK_352_RUNS:
+					print(f"--   {part}, the BIOS's bytes: {count} differ from pre's; not retained after the clock change "
+						"(ST-169-R1 p.30)")
+				elif count:
 					failed += 1
 					print(f"DIFF {part}, the BIOS's bytes: {count} differ from pre's, first at {[hex(x) for x in first]}")
 				else:
@@ -684,6 +741,33 @@ def main():
 				print(f"--   the {len(left_words())} words slInitSystem leaves: {count} bytes differ from the record's")
 				failed += hash_check("vdp1-vram m224", restored, True)
 			failed += hash_check("cram m224", cram, False)
+
+		# The field's length in the 352 family (#269): m704 against m224, the samples of the same 300 fields after
+		# slInitSystem, within a tenth of a field's.
+		print(f"== the field's length (m704 against m224, --audio, frames {FRAMES} to {AUDIO_LATE_FRAMES})")
+		counts = {}
+		for suffix in AUDIO_RUNS:
+			cue = dirs / f"sgl_system_{suffix}.cue"
+			late = base / f"audio_{suffix}_{AUDIO_LATE_FRAMES}.wav"
+			r = subprocess.run([str(run.path), str(cue), str(AUDIO_LATE_FRAMES), run.bios, "--audio", str(late)],
+				capture_output=True, text=True)
+			first = wav_samples(base / f"dump_{suffix}" / "audio.wav")
+			second = wav_samples(late) if r.returncode == 0 else None
+			if first is None or second is None:
+				failed += 1
+				print(f"DIFF no audio from sgl_system_{suffix} (exit {r.returncode})")
+				continue
+			counts[suffix] = second - first
+		if len(counts) == len(AUDIO_RUNS):
+			fields = AUDIO_LATE_FRAMES - FRAMES
+			extra = counts["704"] - counts["224"]
+			line = (f"m224 {counts['224']} samples, m704 {counts['704']} in {fields} fields: {extra:+d}, "
+				f"{extra / fields:+.2f} a field (NTSC's field: {FIELD_SAMPLES:.2f} and {FIELD_SAMPLES_352:.2f})")
+			if abs(extra) > FIELD_TOLERANCE:
+				failed += 1
+				print(f"DIFF {line}: m704's fields are not NTSC's (the 352 family on the 320 mode's clock?)")
+			else:
+				print(f"ok   {line}")
 
 		# The fill disc (#319): every word slInitSystem writes holds system.md's value, every other its mark.
 		print("== fill (the command tables marked before slInitSystem)")
