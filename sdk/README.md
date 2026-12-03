@@ -150,11 +150,25 @@ come on top of this (the SDK milestone's issues).
    stereo at 22,050 Hz, encoded as QOA by the build, with an introduction and a loop to the sample after it. It needs
    the 68k toolchain too. B reads a file meanwhile, and A stops and starts the music. `music_sample.py` holds the
    sound that comes out against the disc's file, decoded apart, past the point where it loops; the control disc's
-   loop begins in the wrong place, and its check must fail at the first sample of it:
+   loop begins in the wrong place, and its check must fail at the first sample of it. The MAC control (#424) sets
+   the SMPC's handler straight in the BIOS's table, without Janus's entry that keeps MACH and MACL, and the sound
+   must leave the music somewhere (it did at its start, 03-12-2026):
 
    ```
    py sdk/tests/music_sample.py build/sdk/samples/music/music.cue
    py sdk/tests/music_sample.py build/sdk/samples/music/music_control.cue --control
+   py sdk/tests/music_sample.py build/sdk/samples/music/music_mac_control.cue --mac-control
+   ```
+
+   The SCU interrupt entries' test (#424): the BIOS's trampoline calls an SCU interrupt's handler as a function and
+   keeps neither MACH nor MACL, which a handler in C may change, so `scu_ic_ihr_set()` gives the BIOS an entry of
+   Janus's that keeps them. `scu_mac`'s main loop sums 64 products with MAC.L again and again while SCU timer 0's
+   handler multiplies once a frame, and must have no wrong sum; the control sets the handler with the BIOS's call
+   alone and must have some. It reads the native's `--mednafen-debug`:
+
+   ```
+   py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac.cue
+   py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac_control.cue --control
    ```
 
    The 2D layer's test (#119) draws `tests/layer2d/scene.h`: sprites and shapes through the layer's
@@ -203,7 +217,7 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/game2d/primitives.py build/sdk/tests/game2d/primitives_sprite.cue --expect-fail "from (73, 129) to (82, 136)"
    py sdk/tests/game2d/primitives.py build/sdk/tests/game2d/primitives_camera.cue --expect-fail "from (7, 171) to (138, 190)"
    py sdk/tests/game2d/pong.py build/sdk/samples/pong/pong.cue
-   py sdk/tests/game2d/pong.py build/sdk/tests/game2d/pong_control.cue --expect-fail "frame 79 of the match differs"
+   py sdk/tests/game2d/pong.py build/sdk/tests/game2d/pong_control.cue --expect-fail "frame 147 of the match differs"
    py sdk/tests/game2d/features.py build/sdk/tests/game2d
    py sdk/tests/game2d/limits.py build/sdk/tests/game2d
    py sdk/tests/game2d/cost.py build/sdk/tests/game2d/game2d_cost.cue

@@ -6,7 +6,7 @@
  *                  libjanus, and a game can call those too (below).
  *    Version:      0.3.0
  *    Created:      30-11-2026
- *    Modified:     01-12-2026 (#379 drawText's cost, #385 a map from before unloadTileMaps, #406 libmeter)
+ *    Modified:     02-12-2026 (#379 drawText's cost, #385 a map from before unloadTileMaps, #406 libmeter; #423 60 on the native)
  *    Author:       Sebastian Toyos
  *
  *    A program that takes it with LIBRARIES game2d (saturn_add_disc, which adds liblayer2d) and draws a ball the pad
@@ -170,7 +170,8 @@ extern void initGame(void);
  * one, and reads the input layer's devices. The VDP1 draws while this call waits, not while the game runs: a frame
  * takes the fields the game's code and the VDP1's drawing need one after the other, and it is shown whole, never
  * cut. With both in a field, the game runs at 60 frames a second (50 on PAL).
- * //? Not measured on the console. On today's native it runs at 30, as its VCNT holds Janus's wait for line 0 (#357).
+ * //? Not measured on the console. The native runs it at 60 since its VCNT counts from the display's first line
+ * (#357); before, its VCNT held Janus's wait for line 0 and it ran at 30. At 60 the pads are read every field (#423).
  *
  * The frame buffer is cleared by the hardware during the blank for the 176 lines that fit on NTSC, and by a polygon
  * of 320 x 48 dots, the list's first command, for the rest (ST-013-R3, p. 49-50, Table 4.5).

@@ -4,9 +4,9 @@
  *                  (codec/stream.h) while the program's screen moves. It has an introduction and loops to the sample
  *                  after it. B reads a file meanwhile, as a game that loads does, and A stops the music and starts it
  *                  again. The screen has the stream's figures, and the time its update takes each frame.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     03-12-2026 (#424 the MAC control)
  *    Author:       Sebastian Toyos
  */
 
@@ -43,6 +43,11 @@
 #define LOOP_START	MUSIC_WRONG_START
 #else
 #define LOOP_START	MUSIC_LOOP_START
+#endif
+
+#ifdef MUSIC_MAC_CONTROL
+// The MAC control (#424): the BIOS's call that sets an SCU vector's handler (scu/ic.h), which this one calls itself.
+#define BIOS_SCU_IHR_SET	0x06000300
 #endif
 
 static const char * const _state_names[] = {
@@ -119,6 +124,13 @@ main(void)
 	dbgio_dev_font_load();
 	input_init();
 	cpu_perf_init();
+#ifdef MUSIC_MAC_CONTROL
+	// The SMPC's handler straight in the BIOS's table, without Janus's entry (scu_ic_entries.sx), as scu_ic_ihr_set
+	// set it before #424: the handler multiplies (smpc_peripheral.c's two buffers), and the QOA decoder it stops
+	// between a MULS.W and its STS MACL takes its product. The sample's check must fail.
+	((void (*)(uint32_t, scu_ic_ihr_t))*(volatile uint32_t *)BIOS_SCU_IHR_SET)(SCU_IC_INTERRUPT_SYSTEM_MANAGER,
+	    scu_ic_ihr_get(SCU_IC_INTERRUPT_SYSTEM_MANAGER));
+#endif
 
 	// The sound driver and the CD block first; then the file, found once; and its play.
 	config.slot = SLOT;

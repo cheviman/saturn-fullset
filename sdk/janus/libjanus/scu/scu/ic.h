@@ -184,8 +184,12 @@ typedef void (*scu_ic_ihr_t)(void);
 
 /// @brief Set the interrupt handler for the specified SCU related interrupt.
 ///
-/// @details This is a BIOS call. The function should @em not use `rte` to
-/// return, unlike @ref cpu_intc_ihr_set.
+/// @details The handler is called by the BIOS's trampoline, below, through an
+/// entry of Janus's (scu_ic_entries.sx) that keeps MACH and MACL: the
+/// trampoline doesn't, and GCC's ABI lets a function in C change them, so a
+/// handler that multiplies would change them under the code it interrupted
+/// (#424). The function should @em not use `rte` to return, unlike
+/// @ref cpu_intc_ihr_set. @p vector is one of @ref scu_ic_interrupt_t's.
 ///
 /// It's possible to use @ref cpu_intc_ihr_set to set an SCU related interrupt.
 /// However, the @ref IST, as well as the @ref IMS I/O registers need to be
@@ -266,13 +270,7 @@ typedef void (*scu_ic_ihr_t)(void);
 ///
 /// @param vector The vector number.
 /// @param ihr    The interrupt handler.
-static inline void __always_inline
-scu_ic_ihr_set(scu_ic_interrupt_t vector, scu_ic_ihr_t ihr)
-{
-    __register uint32_t * const bios_address = (uint32_t *)0x06000300;
-
-    ((void (*)(uint32_t, void (*)(void)))*bios_address)(vector, ihr);
-}
+extern void scu_ic_ihr_set(scu_ic_interrupt_t vector, scu_ic_ihr_t ihr);
 
 /// @brief Clear the interrupt handler for the specified SCU related interrupt.
 ///
@@ -291,16 +289,12 @@ scu_ic_ihr_clear(scu_ic_interrupt_t vector)
 
 /// @brief Obtain the interrupt handler for the specified SCU related interrupt.
 ///
-/// @details This is a BIOS call.
+/// @details The handler @ref scu_ic_ihr_set was given, not the entry that
+/// calls it (#424); what was set without it, such as the BIOS's default, is
+/// what the BIOS gives.
 ///
-/// @param vector The vector
-static inline scu_ic_ihr_t
-scu_ic_ihr_get(scu_ic_interrupt_t vector)
-{
-    __register uint32_t * const bios_address = (uint32_t *)0x06000304;
-
-    return ((void (*(*)(uint32_t))(void))*bios_address)(vector);
-}
+/// @param vector The vector, one of @ref scu_ic_interrupt_t's
+extern scu_ic_ihr_t scu_ic_ihr_get(scu_ic_interrupt_t vector);
 
 /// @brief Write a mask value the SCU I/O register @ref IMS.
 ///

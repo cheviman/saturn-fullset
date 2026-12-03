@@ -5545,6 +5545,26 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     #423 waits for it.
   - **Not measured:** macOS; the console, which #281's collection from V-BLANK-OUT, #282, #283 and #285's VDP1 dots,
     #289's timers and #295's zeroed RAMs wait for; the make build.
+- **Every SCU interrupt handler runs through an entry of Janus's that keeps MACH and MACL** (#424, 580c6568,
+  03-12-2026). `scu_ic_ihr_set` keeps the program's handler in a table (`scu/scu_ic.c`) and gives the BIOS that
+  vector's entry (`scu/scu_ic_entries.sx`), which saves PR, MACH and MACL around a JSR to it. The SH-2 saves only SR
+  and PC when it takes an interrupt (SH7604 hardware manual 4.1.2, p. 66), the BIOS's trampoline R0-R7, PR and GBR
+  (scu/ic.h has its disassembly), and GCC's SH ABI leaves MACH and MACL to the caller.
+  - **The cause of #424:** with #423's two buffers, `_system_manager_handler` indexes `_oreg_buf[_oreg_fill]` with
+    `mul.l r4,r1; sts macl,r0` for each byte it copies (music.elf's objdump), and the QOA decoder's prediction
+    (`libcodec/qoa_sh2.sx`, MULS.W then STS MACL) took the handler's product when the interrupt came between the two:
+    one wrong sample, carried by the LMS some hundred samples. It is why the double buffer failed with the old cadence
+    too, and why the buffer merely doubled (no index, no multiply) passed. The stream's window held MUSIC.QOA byte for
+    byte at frames 688-712 (580c6568's measurement).
+  - **Measured on Windows** (24864852's emulator built in a worktree, BIOS 1.01a (U); the shared `build/emu-msvc` was
+    from 30-11, before #357, and runs game2d at 30): music_sample.py passes with #423's input and its loop control fails
+    at the loop; `music_mac_control`, the SMPC's handler set straight in the BIOS's table, fails at its start.
+    scu_mac: no wrong sum of ~100,500 across 120 interrupts, its control 114. pong.py passes with one delay, 2 fields,
+    for the whole match (566 frames), and pong_control fails at frame 147.
+  - **Entries only for the vectors `scu_ic_interrupt_t` names (40H-4DH):** the A-bus's external interrupts (50H-5FH,
+    SCU user's manual Table 2.1, p. 26-27) assert in `scu_ic_ihr_set`, where the BIOS's call took any vector. Nothing in
+    the SDK sets them.
+  - **Not measured:** Linux (the round's join), macOS, the console; other BIOS revisions.
 
 - **The VDP1's compositor takes palette sprites from colour RAM as the VDP2 does** (#316, 02-12-2026): one read,
   `Vdp2::colorOfCram`, so colour RAM mode 2 keeps its 8 bits a channel (ST-058-R2 3.4, p.42: the colour RAM's data is
@@ -5721,3 +5741,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   R0, the same calls print `FFFFFFFF`, and the probe, with its hex printer kept from assuming the range,
   prints the same. //? The console's text for those discs (#252 names them) says whether the console's R0
   is H'FFFFFFFF too; it does not change who dropped the characters.
+- **#424 as a race in libcodec's stream (the CD window, `stream.c`) or in the feed's handshake (`scsp_feed.c`)**
+  (03-12-2026). It was the SMPC handler changing MACL under the QOA decoder (above, in force): with the handler entered
+  through Janus's entry and nothing changed in the stream or the feed, music_sample.py passes with #423's input every
+  field, and with the handler straight in the BIOS's table it fails.
