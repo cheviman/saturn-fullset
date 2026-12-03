@@ -6140,6 +6140,35 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     mic3d control failing as it must.
   - **Not measured:** the console; Linux and macOS.
 
+- **A VDP1 render callback longer than the V blank (03-12-2026, #437).** The callback runs in the VBLANK-IN handler,
+  at level F, above VBLANK-OUT's E and the SMPC's 8 (SCU User's Manual Table 2.1, p.27). One of ~190 lines holds the
+  VBLANK-OUT handler past the field's line 0, and the handler's `vdp2_tvmd_vcount_wait(0)` then waited a whole field
+  more at level E. In the automatic mode the next VBLANK-IN ran the callback again over that line 0 and the wait never
+  ended (#79's "0 never returns"). In -1 the SMPC's interrupt came after the next VBLANK-IN, when the INTBACK's
+  collection is over (time over, ST-169-R1 p.50): no answer, Janus's `_intback_pending` stayed set and no INTBACK went
+  out again, so the pads stayed as the last collection left them. Separately, the automatic mode ended a list synced
+  inside the V blank at the VBLANK-OUT without its callback.
+  - **Decided, in the SDK:** the VBLANK-OUT handlers wait for line 0 only while the V counter is still in the blank
+    (`__vdp2_tvmd_vcount_blank`, the old VCNT read of `_vblank`, which reads TVSTAT's VBLANK with the display on). The
+    fixed and variable modes mark a frame buffer change written after VBLANK-OUT (TVSTAT's VBLANK 0, ST-058-R2 p.21):
+    FCM and FCT are taken at the field change (ST-013-R3 4.2 p.38), so that change comes at the field's end, and the
+    VBLANK-OUT that runs late leaves the sync and VBE to the next VBLANK-OUT. The automatic mode calls the callback
+    once a committed list, and its VBLANK-OUT doesn't end a list synced but not yet committed. `vdp1.h` says it
+    before `vdp1_sync_render_set`. //? A callback longer than a whole field is not measured; where in the V blank
+    the console changes the buffers is not in the manual (the native, one line after VBLANK-IN, #387).
+  - **The pad's check reads a release:** Down held and read at every list proves nothing, since a collection that
+    stops leaves Down as it was; the long discs (`tests/vdp1_callback`) sync more lists after the counted 20 until
+    they read Down released at frame 900.
+  - **Measured, on the emulator of 8e1ebd45:** `vdp1_callback.py build/sdk` passes all 13 discs: 20 callbacks for 20
+    lists in every mode, base, long and vblank; in the long set Down read in 20 and its release at list 81 (48 for
+    -3 and 2). Against the SDK of a25d33d8 (before #437), `--set long` fails: 0 writes no `done`, -1 never reads the
+    release (-2, -3, 1, 2 pass); `--set vblank` fails with 0 callbacks for 20 lists. The blend sample built with -1:
+    before #437 Down held from 1000 to 1500 leaves the frame at 1600 as with no pad, after it the flare moves.
+    `blend_sample.py` passes and its `--control-clamp` fails as before (3434 and 3096 dots).
+  - **Open, an SDK issue is proposed:** a lost INTBACK answer leaves `_intback_pending` set for ever; Janus should
+    give up on it at the next VBLANK-IN rather than stop reading the pads.
+  - **Not measured:** the console; Linux and macOS.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

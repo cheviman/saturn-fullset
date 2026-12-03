@@ -2003,11 +2003,13 @@ python3 sdk/tests/blend_sample.py <build of the SDK before #79> --control --emul
 python3 sdk/tests/blend_sample.py build/sdk --control-clamp --emulator <saturn_headless> --bios us --bios-dir <folder>
 ```
 
-The check of the VDP1 render callback's count, [`tests/vdp1_callback`](tests/vdp1_callback): a program that syncs 20 lists per interval mode (0, -1, -2, -3, 1, 2) and counts the render callback's calls (#79). The fixed SDK gives 20 callbacks for 20 lists in every mode; the control is the SDK before the fix, where the count is wrong for modes -2, -3, 1, and 2.
+The check of the VDP1 render callback's count, [`tests/vdp1_callback`](tests/vdp1_callback): a program that syncs 20 lists per interval mode (0, -1, -2, -3, 1, 2) and counts the render callback's calls (#79). The fixed SDK gives 20 callbacks for 20 lists in every mode; the control is the SDK before the fix, where the count is wrong for modes -2, -3, 1, and 2. Two more sets check a render callback longer than the V blank (#437): `long` runs every mode with a callback of 190 lines and the pad's Down held, read at every list, then released after them while the disc syncs more lists until it reads the release; `vblank` syncs every list of the automatic mode inside the V blank. Every list must finish with one callback, and the long discs must read Down and its release. Their control is no flag: run against the SDK before #437, `--set long` must fail (0 never finishes its first list, -1 never reads the release) and so must `--set vblank` (no callback for its lists).
 
 ```
 python3 sdk/tests/vdp1_callback.py build/sdk --emulator <saturn_headless> --bios us --bios-dir <folder>
 python3 sdk/tests/vdp1_callback.py <build of the SDK before #79> --control --emulator <saturn_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/vdp1_callback.py <build of the SDK before #437> --set long --emulator <saturn_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/vdp1_callback.py <build of the SDK before #437> --set vblank --emulator <saturn_headless> --bios us --bios-dir <folder>
 ```
 
 A file can go on the disc compressed (#34): `saturn_add_disc(... COMPRESSED <file>...)` packs each with

@@ -1,7 +1,8 @@
 # Name:         CMakeLists.txt
-# Description:  The test project of the VDP1 render callback's count (#79). sdk/tests/vdp1_callback.py configures it
-#               and reads what its disc writes to the debug port.
-# Version:      0.1.0
+# Description:  The test project of the VDP1 render callback's count (#79), with a callback longer than the V blank
+#               and a list synced inside it (#437). sdk/tests/vdp1_callback.py configures it and reads what its discs
+#               write to the debug port.
+# Version:      0.2.0
 # Created:      03-12-2026
 # Modified:     03-12-2026
 # Author:       Sebastian Toyos
@@ -29,4 +30,20 @@ foreach(mode IN ITEMS auto:0 m1:-1 m2:-2 m3:-3 f1:1 f2:2)
 		IP_TITLE "SATURN-FULLSET VDP1 CB"
 	)
 	target_compile_definitions(vdp1_callback_${tag} PRIVATE "CALLBACK_INTERVAL=(${interval})")
+
+	# The same mode with a render callback of 190 lines, the blend sample's, longer than the V blank, and the pad
+	# read at every list (#437)
+	saturn_add_disc(vdp1_callback_long_${tag}
+		SOURCES main.c
+		IP_TITLE "SATURN-FULLSET VDP1 CB LONG"
+	)
+	target_compile_definitions(vdp1_callback_long_${tag} PRIVATE "CALLBACK_INTERVAL=(${interval})"
+		"CALLBACK_LINES=(190)")
 endforeach()
+
+# The automatic mode with every list synced inside the V blank, after VBLANK-IN (#437)
+saturn_add_disc(vdp1_callback_vblank_auto
+	SOURCES main.c
+	IP_TITLE "SATURN-FULLSET VDP1 CB VBLANK"
+)
+target_compile_definitions(vdp1_callback_vblank_auto PRIVATE "CALLBACK_INTERVAL=(0)" SYNC_IN_VBLANK)
