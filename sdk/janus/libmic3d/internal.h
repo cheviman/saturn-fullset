@@ -17,7 +17,6 @@
 #include "display.h"
 #include "light.h"
 #include "state.h"
-#include "perf.h"
 #include "gst.h"
 #include "points.h"
 #include "slave.h"

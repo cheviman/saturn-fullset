@@ -59,9 +59,9 @@ typedef enum scu_ic_interrupt {
     SCU_IC_INTERRUPT_SPRITE_END      = 0x4D,
     // The A-Bus's external interrupts, a cartridge's or the CD block's (external 00), as SCU User's Manual Table 2.1
     // (p.27) names them, with their levels: 50H-53H 7, 54H-57H 4, 58H-5FH 1. IMS bit 15 (SCU_IC_MASK_A_BUS) masks all
-    // sixteen (Figure 3.21, p.57); IST's bits 16-31 are theirs, which libyaul's SCU_IC_IST_EXTERNAL_ names number the
-    // other way. Once one is taken, the A-Bus's interrupts stay without effect until the program writes 1 to AIACK
-    // (3.6, p.61). 4EH and 4FH are no interrupt of the SCU: Table 2.1's bits 14 and 15 have no factor.
+    // sixteen (Figure 3.21, p.57); IST's bits 16-31 are theirs, SCU_IC_IST_EXTERNAL_00 to _15 (#434). Once one is
+    // taken, the A-Bus's interrupts stay without effect until the program writes 1 to AIACK (3.6, p.61). 4EH and 4FH
+    // are no interrupt of the SCU: Table 2.1's bits 14 and 15 have no factor.
     /// A-Bus external interrupt 00, level 7.
     SCU_IC_INTERRUPT_EXTERNAL_00     = 0x50,
     /// A-Bus external interrupt 01, level 7.
@@ -170,38 +170,42 @@ typedef enum scu_ic_status_reg_t {
     SCU_IC_IST_DMA_ILLEGAL     = 0x00001000UL,
     /// VDP1 sprite end status bit.
     SCU_IC_IST_SPRITE_END      = 0x00002000UL,
-    /// External interrupt status bit.
-    SCU_IC_IST_EXTERNAL_16     = 0x00010000UL,
-    /// External interrupt status bit.
-    SCU_IC_IST_EXTERNAL_15     = 0x00020000UL,
-    /// External interrupt status bit.
-    SCU_IC_IST_EXTERNAL_14     = 0x00040000UL,
-    /// External interrupt status bit.
-    SCU_IC_IST_EXTERNAL_13     = 0x00080000UL,
-    /// External interrupt status bit.
-    SCU_IC_IST_EXTERNAL_12     = 0x00100000UL,
-    /// External interrupt status bit.
-    SCU_IC_IST_EXTERNAL_11     = 0x00200000UL,
-    /// External interrupt status bit.
-    SCU_IC_IST_EXTERNAL_10     = 0x00400000UL,
-    /// External interrupt status bit.
-    SCU_IC_IST_EXTERNAL_09     = 0x00800000UL,
-    /// External interrupt status bit.
+    // IST bit 16 + n is the A-Bus's external interrupt n, at vector 50H + n: SCU User's Manual Table 2.1 (p.27),
+    // and Table 3.8 (p.59), "external interrupt 15 [...] to external interrupt 0" for bits 31-16. Figure 3.22's
+    // callouts number the same bits 1 to 16 from bit 31 down, which libyaul's names took, so its _16 was bit 16;
+    // these take the interrupt's own number, as scu_ic_interrupt_t does (#434).
+    /// External interrupt 00 status bit (vector 50H, level 7).
+    SCU_IC_IST_EXTERNAL_00     = 0x00010000UL,
+    /// External interrupt 01 status bit (vector 51H, level 7).
+    SCU_IC_IST_EXTERNAL_01     = 0x00020000UL,
+    /// External interrupt 02 status bit (vector 52H, level 7).
+    SCU_IC_IST_EXTERNAL_02     = 0x00040000UL,
+    /// External interrupt 03 status bit (vector 53H, level 7).
+    SCU_IC_IST_EXTERNAL_03     = 0x00080000UL,
+    /// External interrupt 04 status bit (vector 54H, level 4).
+    SCU_IC_IST_EXTERNAL_04     = 0x00100000UL,
+    /// External interrupt 05 status bit (vector 55H, level 4).
+    SCU_IC_IST_EXTERNAL_05     = 0x00200000UL,
+    /// External interrupt 06 status bit (vector 56H, level 4).
+    SCU_IC_IST_EXTERNAL_06     = 0x00400000UL,
+    /// External interrupt 07 status bit (vector 57H, level 4).
+    SCU_IC_IST_EXTERNAL_07     = 0x00800000UL,
+    /// External interrupt 08 status bit (vector 58H, level 1).
     SCU_IC_IST_EXTERNAL_08     = 0x01000000UL,
-    /// External interrupt status bit.
-    SCU_IC_IST_EXTERNAL_07     = 0x02000000UL,
-    /// External interrupt status bit.
-    SCU_IC_IST_EXTERNAL_06     = 0x04000000UL,
-    /// External interrupt status bit.
-    SCU_IC_IST_EXTERNAL_05     = 0x08000000UL,
-    /// External interrupt status bit.
-    SCU_IC_IST_EXTERNAL_04     = 0x10000000UL,
-    /// External interrupt status bit.
-    SCU_IC_IST_EXTERNAL_03     = 0x20000000UL,
-    /// External interrupt status bit.
-    SCU_IC_IST_EXTERNAL_02     = 0x40000000UL,
-    /// External interrupt status bit.
-    SCU_IC_IST_EXTERNAL_01     = 0x80000000UL
+    /// External interrupt 09 status bit (vector 59H, level 1).
+    SCU_IC_IST_EXTERNAL_09     = 0x02000000UL,
+    /// External interrupt 10 status bit (vector 5AH, level 1).
+    SCU_IC_IST_EXTERNAL_10     = 0x04000000UL,
+    /// External interrupt 11 status bit (vector 5BH, level 1).
+    SCU_IC_IST_EXTERNAL_11     = 0x08000000UL,
+    /// External interrupt 12 status bit (vector 5CH, level 1).
+    SCU_IC_IST_EXTERNAL_12     = 0x10000000UL,
+    /// External interrupt 13 status bit (vector 5DH, level 1).
+    SCU_IC_IST_EXTERNAL_13     = 0x20000000UL,
+    /// External interrupt 14 status bit (vector 5EH, level 1).
+    SCU_IC_IST_EXTERNAL_14     = 0x40000000UL,
+    /// External interrupt 15 status bit (vector 5FH, level 1).
+    SCU_IC_IST_EXTERNAL_15     = 0x80000000UL
 } scu_ic_status_reg_t;
 #pragma GCC diagnostic pop
 
@@ -228,7 +232,8 @@ typedef void (*scu_ic_ihr_t)(void);
 /// (#424). The function should @em not use `rte` to return, unlike
 /// @ref cpu_intc_ihr_set. @p vector is one of @ref scu_ic_interrupt_t's, the
 /// A-Bus's external interrupts among them (#425): any other stops the program
-/// as a failed assert does, in every build, one with NDEBUG too. An external
+/// with the crash's report, "Vector refused: ...", in every build, one with
+/// NDEBUG too, and with no assert of its own (none is left there). An external
 /// interrupt's handler writes 1 to AIACK for the next one to come (SCU User's
 /// Manual, 3.6, p.61).
 //? Not seen on a console: that AIACK holds the next A-Bus interrupt back, which the native doesn't model (#288).

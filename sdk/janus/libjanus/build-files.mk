@@ -233,6 +233,7 @@ LIB_SRCS+= \
 	scu/scu_dsp.c \
 	scu/scu_ic.c \
 	scu/scu_ic_entries.sx \
+	scu/scu_ic_refuse.sx \
 	scu/scu_timer.c
 
 HEADER_FILES:= \

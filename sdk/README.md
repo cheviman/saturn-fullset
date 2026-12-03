@@ -189,13 +189,17 @@ come on top of this (the SDK milestone's issues).
    main loop sums 64 products with MAC.L again and again while a handler multiplies, SCU timer 0's once a frame and
    then external interrupt 0's (the CD block's Q subcode updates), and must have no wrong sum in either; the control
    sets the handlers with the BIOS's call alone and must have some in each. The refuse discs set 4EH, which is no
-   interrupt, and get 60H, past the table, and must stop as a failed assert does, in a libjanus built with
-   `-DLIBJANUS_DEBUG_RELEASE=0` (NDEBUG) too. It reads the native's `--mednafen-debug` and, for the refusals,
-   `--sci-out`:
+   interrupt, and get 60H, past the table, and must stop with the crash's "Vector refused" report, in a libjanus
+   built with `-DLIBJANUS_DEBUG_RELEASE=0` (NDEBUG) too, where no assert is left (#425). External interrupt 00's
+   handler also reads IST, without writing it
+   (the SCU bulletin's item 07 prohibits that), and its bit must be the one `SCU_IC_IST_EXTERNAL_00` names, bit 16
+   (SCU User's Manual Table 2.1, p.27), and no other external bit; the IST control names it as libyaul did, bit
+   31, and must fail (#434). It reads the native's `--mednafen-debug` and, for the refusals, `--sci-out`:
 
    ```
    py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac.cue
    py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac_control.cue --control
+   py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac_ist_control.cue
    py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac_refuse_set.cue --refused set
    py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac_refuse_get.cue --refused get
    ```
@@ -1086,6 +1090,17 @@ python3 sdk/tests/program_specs.py <installed Janus> --gdbstub <libyaul-gdbstub>
 python3 sdk/tests/program_specs.py <installed Janus> --gdbstub <libyaul-gdbstub> --gdbstub-host <libyaul-examples>/gdb --gdbstub-control
 ```
 
+A program ported from libyaul reads a digital pad as it did, with one difference by decision (#36): `held` is a
+level in Janus, the buttons down in this read and in the one before, where libyaul's was the press's first read
+(`diff & pressed`). A program that acts once a press reads the edge, as [`samples/files`](samples/files) does:
+`pad.pressed.button.a && !pad.previous.pressed.button.a`. `tests/examples.py` rewrites libyaul-examples' 33 reads
+of `held`, in 12 examples, that way, and lists each after its table by file and upstream line; a read of `held` it
+doesn't rewrite fails the check, since it builds and keeps Janus's level (#438):
+
+```
+py sdk/tests/examples.py <installed Janus> <libyaul-examples> <work folder> --only cd-block
+```
+
 A project can also keep this repository as a submodule and add `sdk/` to its own build, with no install.
 It configures with the repository's toolchain file and `SATURN_HOST_TOOLS`, as the repository's own build
 does; `-DSATURN_BUILD_SAMPLES=OFF` leaves the samples out and `-DSATURN_BUILD_TESTS=OFF` the SDK's test discs, both
@@ -1709,12 +1724,13 @@ before, and must come out short by whole wraps:
 python3 sdk/tests/jobs_perf.py build/sdk
 ```
 
-`libmic3d` counts the same way (#415): its slave, and its master when the library is built with `MIC3D_PERF=1`
-(`__perf_init` is empty otherwise), start the FRT's counting only where `cpu_perf_counting` says it isn't running, so
-a program's `cpu_perf` interval across `mic3d_init` keeps its wraps. The check,
-[`tests/mic3d_perf`](tests/mic3d_perf), builds the library with `MIC3D_PERF=1` and measures as `jobs_perf` does, with
-`mic3d_init` in the second interval's middle; the control calls `cpu_perf_init` after it, what `__perf_init` did
-before, and must come out short by whole wraps:
+`libmic3d` counts the same way (#415): its slave starts the FRT's counting only where `cpu_perf_counting` says it
+isn't running, and the master's side counts nothing of its own, so a program's `cpu_perf` interval across
+`mic3d_init` keeps its wraps. libmic3d's own master counters, built only with `MIC3D_PERF=1`, are gone (#430): no
+call read them, so a program times libmic3d with `cpu_perf` around its calls, as `tests/mic3d`'s scenes do
+(`frame_time.h`), and with `render_slave_perf_get` for the slave. The check, [`tests/mic3d_perf`](tests/mic3d_perf),
+measures as `jobs_perf` does, with `mic3d_init` in the second interval's middle; the control calls `cpu_perf_init`
+after it, what that build's `__perf_init` did before #415, and must come out short by whole wraps:
 
 ```
 python3 sdk/tests/mic3d_perf.py build/sdk
@@ -1762,8 +1778,8 @@ own way (`PERF_METER_OUTPUT_PROGRAM`, `perf_meter_row_get`).
 [`perf_meter.h`](janus/libmeter/perf_meter.h) says exactly what each figure counts and what each call costs. A
 program without libmeter doesn't change by a byte.
 
-A frame of more than 999 fields shows them as `>999`, and a frame with `mic3d_init` in it keeps its figures in a
-libmic3d built with `MIC3D_PERF=1` (#415, #29). [`tests/meter_limits`](tests/meter_limits) checks both on the native
+A frame of more than 999 fields shows them as `>999`, and a frame with `mic3d_init` in it keeps its figures (#415,
+#29, #430). [`tests/meter_limits`](tests/meter_limits) checks both on the native
 (`--mednafen-debug`), the second against a control that puts the FRT's count of wraps back to 0:
 
 ```
@@ -2009,11 +2025,13 @@ python3 sdk/tests/blend_sample.py <build of the SDK before #79> --control --emul
 python3 sdk/tests/blend_sample.py build/sdk --control-clamp --emulator <saturn_headless> --bios us --bios-dir <folder>
 ```
 
-The check of the VDP1 render callback's count, [`tests/vdp1_callback`](tests/vdp1_callback): a program that syncs 20 lists per interval mode (0, -1, -2, -3, 1, 2) and counts the render callback's calls (#79). The fixed SDK gives 20 callbacks for 20 lists in every mode; the control is the SDK before the fix, where the count is wrong for modes -2, -3, 1, and 2.
+The check of the VDP1 render callback's count, [`tests/vdp1_callback`](tests/vdp1_callback): a program that syncs 20 lists per interval mode (0, -1, -2, -3, 1, 2) and counts the render callback's calls (#79). The fixed SDK gives 20 callbacks for 20 lists in every mode; the control is the SDK before the fix, where the count is wrong for modes -2, -3, 1, and 2. Two more sets check a render callback longer than the V blank (#437): `long` runs every mode with a callback of 190 lines and the pad's Down held, read at every list, then released after them while the disc syncs more lists until it reads the release; `vblank` syncs every list of the automatic mode inside the V blank. Every list must finish with one callback, and the long discs must read Down and its release. Their control is no flag: run against the SDK before #437, `--set long` must fail (0 never finishes its first list, -1 never reads the release) and so must `--set vblank` (no callback for its lists).
 
 ```
 python3 sdk/tests/vdp1_callback.py build/sdk --emulator <saturn_headless> --bios us --bios-dir <folder>
 python3 sdk/tests/vdp1_callback.py <build of the SDK before #79> --control --emulator <saturn_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/vdp1_callback.py <build of the SDK before #437> --set long --emulator <saturn_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/vdp1_callback.py <build of the SDK before #437> --set vblank --emulator <saturn_headless> --bios us --bios-dir <folder>
 ```
 
 A file can go on the disc compressed (#34): `saturn_add_disc(... COMPRESSED <file>...)` packs each with

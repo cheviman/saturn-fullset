@@ -1,0 +1,17 @@
+/*
+ *    Name:         scu_ic_refuse.sx
+ *    Description:  The entry of a vector scu_ic_ihr_set() or scu_ic_ihr_get() refuses (#425): the caller's registers go
+ *                  to the crash, as abort's do (abort_entry.sx); scu_ic.c has the rest
+ *    Version:      0.1.0
+ *    Created:      03-12-2026
+ *    Modified:     03-12-2026
+ *    Author:       Sebastian Toyos
+ */
+
+// Not __assert_func: the refusal is in every build, and a program built with NDEBUG has no trace of libjanus's asserts,
+// neither assert.o nor its "Assertion" text (tests/log.py's noassert build checks it).
+#include "../libc/exit/call_registers.inc"
+
+.text
+
+MACRO_CALL_REGISTERS ___scu_ic_refuse ___crash_scu_ic_refuse

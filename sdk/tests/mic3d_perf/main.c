@@ -1,13 +1,15 @@
 /**
  *    Name:         main.c
- *    Description:  libmic3d's init and a program's cpu_perf interval (#415): libmic3d built with MIC3D_PERF=1 called
- *                  cpu_perf_init() in mic3d_init every time, which puts the master's count of FRC wraps back to 0,
- *                  so a cpu_perf_start .. cpu_perf_stop interval on the master that spans it came out wrong by the
- *                  wraps counted until then. Now it calls cpu_perf_init() only when cpu_perf_counting() is false.
+ *    Description:  libmic3d's init and a program's cpu_perf interval (#415, #430): libmic3d built with
+ *                  MIC3D_PERF=1 called cpu_perf_init() in mic3d_init every time, which puts the master's count of
+ *                  FRC wraps back to 0, so a cpu_perf_start .. cpu_perf_stop interval on the master that spans it
+ *                  came out wrong by the wraps counted until then. #415 had it call cpu_perf_init() only when
+ *                  cpu_perf_counting() is false; #430 took the MIC3D_PERF build out, and mic3d_init() doesn't
+ *                  touch the master's count.
  *                  This program runs two intervals of the same fields, one with mic3d_init() in its middle, and
  *                  prints the ticks each got; sdk/tests/mic3d_perf.py builds it, runs it on the native emulator
  *                  with --sci-out and checks the lines.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      03-12-2026
  *    Modified:     03-12-2026
  *    Author:       Sebastian Toyos

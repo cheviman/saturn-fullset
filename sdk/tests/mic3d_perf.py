@@ -1,17 +1,18 @@
 """
 Name:         mic3d_perf.py
-Description:  libmic3d built with MIC3D_PERF=1 not resetting the master's FRC wrap count in mic3d_init() (#415): builds
+Description:  libmic3d not resetting the master's FRC wrap count in mic3d_init() (#415, #430): builds
               sdk/tests/mic3d_perf from a reference build of the sdk (Release, LTO, as the SDK builds a
               program), runs its disc and its control with --sci-out, and checks that an interval spanning the call keeps
               its ticks, and that the control (old code) loses wraps.
-Version:      0.1.0
+Version:      0.2.0
 Created:      03-12-2026
 Modified:     03-12-2026
 Author:       Sebastian Toyos
 
 The disc's interval A has no call in it; interval B has mic3d_init() in its middle. Since #415, that call does not reset
-the FRC wrap count, so B's ticks equal A's within the polling tolerance. The control defines MIC3D_PERF_CONTROL, so it
-calls cpu_perf_init() after mic3d_init(), which does reset the count: B is A minus the wraps counted until the call.
+the FRC wrap count (since #430 libmic3d has no MIC3D_PERF build, whose __perf_init it was), so B's ticks equal A's
+within the polling tolerance. The control defines MIC3D_PERF_CONTROL, so it calls cpu_perf_init() after
+mic3d_init(), which does reset the count: B is A minus the wraps counted until the call.
 
     py sdk/tests/mic3d_perf.py <reference build of the sdk> [--emulator ...]
 """

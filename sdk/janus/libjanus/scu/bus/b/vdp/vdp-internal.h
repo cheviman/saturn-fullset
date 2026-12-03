@@ -74,4 +74,6 @@ extern void __vdp_init(void);
 extern void __vdp2_commit(scu_dma_level_t level);
 extern void __vdp2_commit_wait(scu_dma_level_t level);
 
+extern bool __vdp2_tvmd_vcount_blank(void);
+
 #endif /* !_VDP_INTERNAL_H_ */

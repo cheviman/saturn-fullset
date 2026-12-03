@@ -5,7 +5,7 @@
  *                  saturation, where the pad puts it; libyaul-examples' vdp1-software-blending (Israel Jacquez)
  *                  ported to Janus (#79). The pad moves the second flare; sdk/tests/blend_sample.py checks the
  *                  frame dot by dot.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      03-12-2026
  *    Modified:     03-12-2026
  *    Author:       Sebastian Toyos
@@ -182,11 +182,10 @@ user_init(void)
 
 	/* The example's: variable rate, capped at one frame every two fields. _flare_blend() runs in the render callback,
 	 * from VBLANK-IN, and takes ~190 lines on the native emulator. Until #79 Janus ran that callback twice a frame
-	 * here, adding the flare to itself. With the others it is worse: with 0 the VBLANK-OUT handler waits for line 0
-	 * for ever and vdp1_sync_wait() never returns, and with -1 the pad is not read (0 passes of the loop read Down
-	 * held, against 100 with an empty callback).
-	 * //? the cause of the pad's loss with -1: inferred to be that same wait, entered late and at its interrupt's
-	 * level, holding the SMPC's interrupt; #423 changes the same collection and was not tried with it */
+	 * here, adding the flare to itself. Until #437 the others were worse with it: with 0 the VBLANK-OUT handler
+	 * waited for line 0 for ever and vdp1_sync_wait() never returned, and with -1 the pad was not read (Down held
+	 * from 1000 to 1500 left the frame at 1600 as it was). Since #437 -1 moves the flare with it, and 0 returns in
+	 * tests/vdp1_callback's long discs, not tried with this sample (vdp1.h, before vdp1_sync_render_set) */
 	vdp1_sync_interval_set(-2);
 
 	vdp2_tvmd_display_set();

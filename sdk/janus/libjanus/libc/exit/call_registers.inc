@@ -1,9 +1,10 @@
 /*
  *    Name:         call_registers.inc
- *    Description:  A function that never returns and needs its caller's registers (#25): abort and __assert_func
- *    Version:      0.1.0
+ *    Description:  A function that never returns and needs its caller's registers (#25): abort, __assert_func and
+ *                  scu_ic's refusal (#425); cpu_exceptions.sx's NMI entry lists each one's range
+ *    Version:      0.1.1
  *    Created:      30-11-2026
- *    Modified:     02-12-2026
+ *    Modified:     03-12-2026
  *    Author:       Sebastian Toyos
  *
  * The registers as they are at the function's start, which are the ones its call left, go on the stack as a

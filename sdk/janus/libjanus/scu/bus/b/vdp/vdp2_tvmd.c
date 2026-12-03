@@ -179,6 +179,14 @@ _vblank(void)
         return vdp2_tvmd_vblank_in();
     }
 
+    return __vdp2_tvmd_vcount_blank();
+}
+
+// Whether the V counter is past the display's lines, display on or off: _vblank()'s count for DISP 0, which
+// vdp_sync.c's VBLANK-OUT handlers also ask whether the field's line 0 has come yet (#437).
+bool
+__vdp2_tvmd_vcount_blank(void)
+{
     volatile vdp2_ioregs_t * const vdp2_ioregs = (volatile vdp2_ioregs_t *)VDP2_IOREG_BASE;
 
     const uint16_t tvmd = vdp2_ioregs->tvmd;

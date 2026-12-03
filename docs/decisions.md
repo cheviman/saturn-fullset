@@ -6149,6 +6149,94 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     with a random suffix (`init.c` compiled twice with one command: `.gnu.lto_.decls.3d41cef2` and `.3d4187ff`).
   - **Not measured:** Linux and macOS (#19), Visual Studio and Xcode, which have several configurations too.
 
+- **The SCU's external interrupts are named by the manual's numbers, 00 to 15 (03-12-2026, #434).** IST's bits 16-31
+  are external interrupts 00 to 15, vectors 50H-5FH (SCU User's Manual Table 2.1, p.27; Table 3.8, p.59); libyaul's
+  names counted Figure 3.22's callouts, 1 to 16 from bit 31 down, so its `_01` was bit 31 and external 00's bit was
+  `_16`. `SCU_IC_IST_EXTERNAL_00` is bit 16 and `_15` bit 31; the old names are gone, with no alias, and nothing in
+  `sdk/` used them.
+  - **The check is scu_mac's external interrupt 00** (the CD block's Q subcode updates): its handler reads IST,
+    without writing it (the SCU bulletin's item 07 prohibits that; on the native an IST bit stays 1 until a 0 is
+    written, #284), and counts the entries with the named bit set and with another external bit set.
+  - **Measured, on the emulator of 8e1ebd45:** `scu_mac` passes, external 00's handler 120 entries, the named bit set
+    in 120, another in 0. The control, `scu_mac_ist_control`, names it as libyaul did (bit 31): the named bit set in
+    0, another in 120, and it fails; objdump shows the two handlers test 0x00010000 and the carry of `shll` (bit 31).
+    `scu_mac_control` (`--control`) and the refuse discs pass as before.
+  - **Not measured:** the console.
+
+- **libmic3d's `MIC3D_PERF` counters are removed (03-12-2026, #430).** `perf.c` and `perf.h` kept two master counters
+  in `render.c`, `_transform_pc` and `_sort_pc`, built only with `MIC3D_PERF=1`, which nothing in the build set but
+  two tests; nothing read them (`__perf_str` was in a comment). A program times libmic3d with `cpu_perf` around its
+  calls, as `tests/mic3d`'s `frame_time.h` does, and its slave with `render_slave_perf_get`, so the code went rather
+  than a test of its own. `mic3d_perf` and `meter_limits_mic3d` keep their checks without the definition.
+  - **Measured:** viewer's and hires' five discs built before and after in the same folder: every `.bin` differs in
+    exactly 2 bytes, two literal-pool words that are `render.c` asserts' `__LINE__` (0x9C6 to 0x9BB, 0x955 to
+    0x94A: the 11 lines removed); the symbol tables are equal, LTO had already dropped the counters. `mic3d_perf.py`
+    passes (B 336899 ticks against A 336909; the control loses about 9 wraps) and `meter_limits.py` passes, its
+    mic3d control failing as it must.
+  - **Not measured:** the console; Linux and macOS.
+
+- **A VDP1 render callback longer than the V blank (03-12-2026, #437).** The callback runs in the VBLANK-IN handler,
+  at level F, above VBLANK-OUT's E and the SMPC's 8 (SCU User's Manual Table 2.1, p.27). One of ~190 lines holds the
+  VBLANK-OUT handler past the field's line 0, and the handler's `vdp2_tvmd_vcount_wait(0)` then waited a whole field
+  more at level E. In the automatic mode the next VBLANK-IN ran the callback again over that line 0 and the wait never
+  ended (#79's "0 never returns"). In -1 the SMPC's interrupt came after the next VBLANK-IN, when the INTBACK's
+  collection is over (time over, ST-169-R1 p.50): no answer, Janus's `_intback_pending` stayed set and no INTBACK went
+  out again, so the pads stayed as the last collection left them. Separately, the automatic mode ended a list synced
+  inside the V blank at the VBLANK-OUT without its callback.
+  - **Decided, in the SDK:** the VBLANK-OUT handlers wait for line 0 only while the V counter is still in the blank
+    (`__vdp2_tvmd_vcount_blank`, the old VCNT read of `_vblank`, which reads TVSTAT's VBLANK with the display on). The
+    fixed and variable modes mark a frame buffer change written after VBLANK-OUT (TVSTAT's VBLANK 0, ST-058-R2 p.21):
+    FCM and FCT are taken at the field change (ST-013-R3 4.2 p.38), so that change comes at the field's end, and the
+    VBLANK-OUT that runs late leaves the sync and VBE to the next VBLANK-OUT. The automatic mode calls the callback
+    once a committed list, and its VBLANK-OUT doesn't end a list synced but not yet committed. `vdp1.h` says it
+    before `vdp1_sync_render_set`. //? A callback longer than a whole field is not measured; where in the V blank
+    the console changes the buffers is not in the manual (the native, one line after VBLANK-IN, #387).
+  - **The pad's check reads a release:** Down held and read at every list proves nothing, since a collection that
+    stops leaves Down as it was; the long discs (`tests/vdp1_callback`) sync more lists after the counted 20 until
+    they read Down released at frame 900.
+  - **Measured, on the emulator of 8e1ebd45:** `vdp1_callback.py build/sdk` passes all 13 discs: 20 callbacks for 20
+    lists in every mode, base, long and vblank; in the long set Down read in 20 and its release at list 81 (48 for
+    -3 and 2). Against the SDK of a25d33d8 (before #437), `--set long` fails: 0 writes no `done`, -1 never reads the
+    release (-2, -3, 1, 2 pass); `--set vblank` fails with 0 callbacks for 20 lists. The blend sample built with -1:
+    before #437 Down held from 1000 to 1500 leaves the frame at 1600 as with no pad, after it the flare moves.
+    `blend_sample.py` passes and its `--control-clamp` fails as before (3434 and 3096 dots).
+  - **Open, an SDK issue is proposed:** a lost INTBACK answer leaves `_intback_pending` set for ever; Janus should
+    give up on it at the next VBLANK-IN rather than stop reading the pads.
+  - **Not measured:** the console; Linux and macOS.
+
+- **libyaul-examples' reads of `held` are rewritten as the edge they were (03-12-2026, #438).** libyaul computed a
+  digital pad's `held` as `diff & pressed`, the press's first read; Janus's has been a level since #36,
+  `pressed & previous.pressed`. Upstream's menus read `held` to act once a press: built against Janus they act at
+  every read the button stays down, and a press of one read never acts. `examples.py` rewrites each read as the SDK's
+  own edge, `pressed.button.X && !previous.pressed.button.X` (`held.raw` as `pressed.raw & ~previous.pressed.raw`),
+  as a ported program would be changed, and lists them after the table: 33 lines in 12 examples (cd-block,
+  dbgio-menu, scsp-ponesound-pcm8, vdp1-balls, vdp1-drawing, vdp1-interlace, vdp1-st-niccc, vdp1-uv-coords,
+  vdp1-zoom-sprite, vdp2-all-nbgs, vdp2-back-screen, vdp2-effect-tunnel; upstream 66b648e). A read of `held` the
+  entries don't match (after `.` or `->`) fails the check, since it builds and keeps the level. Upstream needs no
+  patch: its `held` is right for libyaul.
+  - **Measured, on the emulator of 8e1ebd45:** cd-block built by `examples.py --only cd-block` against an installed
+    Janus of this tree, its root listing four files, Down from frame 1000, shot at 1040: a one-frame tap moves the
+    cursor from A.BIN to ABS.TXT, and Down held moves it one entry too. The control, the same build without #438's
+    entries (34 reads left, exit 1): the tap moves nothing, Down held runs the cursor to CPY.TXT, the last entry.
+  - **Measured too:** the 12 build (`--only` with the 12: built 12, 0 reads left). **Not measured:** the other 11
+    run, the whole build of the examples, the console.
+
+- **#425's refusal stops through an entry of its own, not `__assert_func` (03-12-2026, #425).** The refusal of a
+  vector outside `scu_ic_interrupt_t` called `__assert_func` in every build, so a program built with NDEBUG
+  (`-DLIBJANUS_DEBUG_RELEASE=0`) linked `assert.o`, its `Assertion "` text and `scu_ic.c`'s name, and `log.py`'s
+  noassert check failed in the round 5 and 6 joint runs (Windows and Linux). Of the two sides the check is right: a
+  build with NDEBUG has no trace of libjanus's asserts, and a refusal in every build is no assert. `scu_ic_refuse.sx`
+  takes the caller's registers as `abort`'s entry does (`call_registers.inc`), and `scu_ic.c`'s crash title says
+  "Vector refused: 0000004EH is not one of scu_ic_interrupt_t's (SCU User's Manual, Table 2.1, p.27), in
+  scu_ic_ihr_set": the vector, which the assert's text didn't give, and no file or line. The NMI entry lists its
+  range with abort's and `__assert_func`'s (#411). The refusal stays in every build, as #425 decided.
+  - **Measured, on the emulator of 8e1ebd45:** `log.py build/sdk` passes, its noassert check among them ("no assert.o,
+    none of the 104 expressions, no file and no message"; the release build's control has assert.o, 30 expressions,
+    14 files). `scu_mac_refuse_set` and `_get` stop with the new text, in the Release build and in one with NDEBUG,
+    whose disc has no `__assert_func` (nm); `scu_mac`, its control and its IST control give what they gave.
+    `crash.py build/sdk` passes, its NMI checks (#411) among them.
+  - **Not measured:** Linux and macOS, the console.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

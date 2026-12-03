@@ -2,10 +2,10 @@
  *    Name:         refuse.c
  *    Description:  A vector scu_ic_ihr_set() and scu_ic_ihr_get() don't accept (#425): SCU_MAC_REFUSE_GET asks for the
  *                  handler of 60H, past the table, and without it 4EH, which is no interrupt (SCU User's Manual, Table
- *                  2.1, p.27), is set. Each must stop the program as a failed assert does, in a libjanus built with
- *                  NDEBUG too; scu_mac.py --refused reads the line before and the line after from Mednafen's debug port
- *                  and the crash's text from the SCI.
- *    Version:      0.1.0
+ *                  2.1, p.27), is set. Each must stop the program with the crash's "Vector refused" report, in a
+ *                  libjanus built with NDEBUG too; scu_mac.py --refused reads the line before and the line after from
+ *                  Mednafen's debug port and the crash's text from the SCI.
+ *    Version:      0.1.1
  *    Created:      03-12-2026
  *    Modified:     03-12-2026
  *    Author:       Sebastian Toyos

@@ -51,6 +51,5 @@ mic3d_init(workarea_mic3d_t *workarea)
     __sort_init();
     __tlist_init();
     __light_init();
-    __perf_init();
     __gst_init();
 }

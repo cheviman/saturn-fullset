@@ -6,13 +6,18 @@
 #               --control, the control disc, whose handlers are set with the BIOS's call alone and so leave MACL
 #               changed under the sum, must have some in each phase. With --refused set or get, a scu_mac_refuse_ disc,
 #               which sets 4EH or gets 60H, must stop there with a failed assert's text on the SCI (#425).
-# Version:      0.2.0
+#               External interrupt 00's handler reads IST at each entry: SCU_IC_IST_EXTERNAL_00 (bit 16, SCU User's
+#               Manual Table 2.1) must be set in every one and no other external bit in any (#434). The
+#               scu_mac_ist_control disc reads the bit libyaul's numbering named first (bit 31), and run like
+#               scu_mac must fail that check.
+# Version:      0.3.1
 # Created:      03-12-2026
 # Modified:     03-12-2026
 # Author:       Sebastian Toyos
 #
 #   py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac.cue
 #   py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac_control.cue --control
+#   py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac_ist_control.cue    (must FAIL: #434's control)
 #   py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac_refuse_set.cue --refused set
 #   py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac_refuse_get.cue --refused get
 
@@ -31,10 +36,12 @@ HERE = pathlib.Path(__file__).resolve().parent
 
 # main.c's phases, in order.
 PHASES = ("timer0", "external0")
-# What a refused vector's crash says on the SCI (scu_ic.c's VECTOR_REFUSED, as __crash_assert writes it), and the
-# function that refused it.
-REFUSED_TEXT = "Assertion \"vector is one of scu_ic_interrupt_t's\" failed"
+# What a refused vector's crash says on the SCI (scu_ic.c's _refused_title_put), for each disc's vector and the
+# function that refused it (refuse.c's VECTOR_NO_FACTOR and VECTOR_PAST). Not an assert's text since #425's own
+# fix: a program built with NDEBUG has none (tests/log.py's noassert build).
+REFUSED_TEXT = "Vector refused: %08XH is not one of scu_ic_interrupt_t's (SCU User's Manual, Table 2.1, p.27), in %s"
 REFUSED_FUNCTION = {"set": "scu_ic_ihr_set", "get": "scu_ic_ihr_get"}
+REFUSED_VECTOR = {"set": 0x4E, "get": 0x60}
 
 
 def defines():
@@ -65,6 +72,25 @@ def phase_faults(name, result, d, control):
 	return faults
 
 
+def ist_faults(debug_text):
+	"""#434: the IST bit named for external interrupt 00 is set at every entry of its handler, no other external one."""
+	external = re.findall(r"^scu_mac external0 runs \d+ wrong \d+ interrupts (\d+)\s*$", debug_text, re.M)
+	matches = re.findall(r"^scu_mac ist external00 named (\d+) other (\d+)\s*$", debug_text, re.M)
+	if not matches or not external:
+		return ["the program wrote no IST line"]
+	interrupts = int(external[-1])
+	named, other = map(int, matches[-1])
+	print("ist: external 00's handler ran %d times, its named bit set in %d, another external bit in %d"
+	      % (interrupts, named, other))
+	faults = []
+	if named != interrupts:
+		faults.append("IST's bit named SCU_IC_IST_EXTERNAL_00 was set in %d of external interrupt 00's %d entries: "
+		              "the name isn't IST's bit 16 (SCU User's Manual Table 2.1)" % (named, interrupts))
+	if other != 0:
+		faults.append("another of IST's external bits was set in %d of external interrupt 00's entries" % other)
+	return faults
+
+
 def sums_faults(debug_text, d, control):
 	faults = []
 	for name in PHASES:
@@ -76,16 +102,19 @@ def sums_faults(debug_text, d, control):
 	return faults
 
 
+def refused_text(which):
+	return REFUSED_TEXT % (REFUSED_VECTOR[which], REFUSED_FUNCTION[which])
+
+
 def refused_faults(debug_text, sci_text, which):
 	faults = []
 	if "scu_mac refuse before" not in debug_text:
 		faults.append("the program never got to the call")
 	if "scu_mac refuse survived" in debug_text:
 		faults.append("the program went past the call: the vector was taken")
-	if REFUSED_TEXT not in sci_text:
-		faults.append("no %r on the SCI: %r" % (REFUSED_TEXT, sci_text[:300]))
-	elif REFUSED_FUNCTION[which] not in sci_text:
-		faults.append("the crash's text doesn't name %s: %r" % (REFUSED_FUNCTION[which], sci_text[:300]))
+	text = refused_text(which)
+	if text not in sci_text:
+		faults.append("no %r on the SCI: %r" % (text, sci_text[:300]))
 	return faults
 
 
@@ -129,7 +158,7 @@ def main():
 			sci_text = bytes(line[3] for line in parse_sci_out(sci)).decode("latin-1")
 			faults = refused_faults(debug_text, sci_text, args.refused)
 		else:
-			faults = sums_faults(debug_text, d, args.control)
+			faults = sums_faults(debug_text, d, args.control) + ist_faults(debug_text)
 
 		for f in faults:
 			print("FAIL: %s" % f)
@@ -137,11 +166,11 @@ def main():
 			return 1
 
 		if args.refused:
-			print("ok: %s refused the vector, with %s" % (REFUSED_FUNCTION[args.refused], REFUSED_TEXT))
+			print("ok: %s refused the vector, with %s" % (REFUSED_FUNCTION[args.refused], refused_text(args.refused)))
 		elif args.control:
 			print("ok: the control's wrong sums, in each phase, show the handler's MUL.L reaches the main loop")
 		else:
-			print("ok: no wrong sum in either phase")
+			print("ok: no wrong sum in either phase, and IST's bit 16 named external interrupt 00's")
 		print("scu_mac: passed")
 		return 0
 
