@@ -4,11 +4,11 @@ Name:         log.py
 Description:  The log test (#26): builds sdk/tests/log in Debug, in Release, and in Release without libjanus's
               asserts, reads the binaries for the lines left out, and runs the discs on the native emulator with
               --sci-out: the levels, the FIFO, its overflow line and the time it takes, the log beside stdout and
-              dbgio, the slave, the lines still in the FIFO when the program ends, and an assert's text on the
-              SCI and on the screen.
-Version:      0.2.0
+              dbgio, the slave, the lines still in the FIFO when the program ends, an assert's text on the
+              SCI and on the screen, the screen as a second output, a program with TE at 0, and the log from C++.
+Version:      0.3.0
 Created:      30-11-2026
-Modified:     30-11-2026
+Modified:     03-12-2026
 Author:       Sebastian Toyos
 
 Why it is built this way: what the SCI must send is worked out here from the test's own sources and the level
@@ -90,6 +90,21 @@ TICK_RE = re.compile(r"warn: tick (\d\d) from interrupt\n")
 SLAVE_LINES = 5
 EXIT_LINES = 5
 BIG_SIZE = 1200
+
+# screen.c.
+FILL_LINES = 6
+FILL_DIGITS = 152
+LONG_DOTS = 100
+SCREEN_BOTH = "error: both\n"
+SCREEN_ONLY = "error: only the screen %s\n" % ("." * LONG_DOTS)
+SCREEN_AFTER = "error: after the output\n"
+
+# silent.c.
+SILENT_LINES = 40
+
+# cxx.cxx: what it sends, by the lines' levels, and whether the trace line's argument was evaluated.
+CXX_LINES = [("error", "constructor 7"), ("warn", "member 7"), ("error", "template 42"), ("error", "template 8"),
+	("trace", "trace 1")]
 # What a stopped CPU's SCI still sends: the characters in TSR and TDR.
 SCI_HOLDS = 2
 
@@ -245,6 +260,30 @@ def order_before_ticks(libjanus):
 ORDER_PRINTS = "".join(PRINT_LINE % i for i in range(PRINTS))
 ORDER_EXIT = "".join("error: exit line %d\n" % i for i in range(EXIT_LINES))
 ORDER_SLAVE = "".join("warn: slave line %d\n" % i for i in range(SLAVE_LINES)) + "slave stdout\nerror: slave end\n"
+
+
+def screen_rows(text):
+	"""The rows a text takes on dbgio's screen, a line at a time, wrapped at SCREEN_COLUMNS."""
+	return [line[at:at + SCREEN_COLUMNS].rstrip() for line in text.splitlines()
+		for at in range(0, len(line), SCREEN_COLUMNS)]
+
+
+def screen_expected():
+	"""What screen.c must send, and what its screen must hold. The line too long for the FIFO is only on the screen,
+	and the overflow line counts it."""
+	fill = "".join(log_text("error", "%0*d" % (FILL_DIGITS, i)) for i in range(FILL_LINES))
+	assert len(fill) + len(SCREEN_BOTH) <= FIFO_SIZE < len(fill) + len(SCREEN_BOTH) + len(SCREEN_ONLY) - LONG_DOTS // 2
+	return fill + SCREEN_BOTH + OVERFLOW % 1 + SCREEN_AFTER, screen_rows(SCREEN_BOTH + SCREEN_ONLY)
+
+
+def silent_expected():
+	"""What silent.c must send: the lines written with TE at 1, and nothing of the assert's, made with TE at 0."""
+	return "error: with the transmitter\nerror: transmitter back\n"
+
+
+def cxx_expected(threshold):
+	lines = "".join(log_text(level, text) for level, text in CXX_LINES if kept(level, threshold))
+	return lines + log_text("error", "evaluated %d" % kept("trace", threshold))
 
 
 # ============================================================================
@@ -415,6 +454,51 @@ def check_order(run, build, config, base):
 		difference(control, whole))
 
 
+def check_screen(run, build, config, base):
+	"""log_output_set: the screen gets the lines too, the SCI still does, and not once the output is taken away."""
+	sci, rows = screen_expected()
+	for name, there in (("log_screen", True), ("log_screen_control", False)):
+		lines, screen = run_disc(run, build, name, base, dump=True)
+		text = sent(lines, "master")[0]
+		shown = [row for row in screen if row]
+		label = "%s %s" % (config, name)
+		if there:
+			check(text == sci, label + ": the SCI has the lines the FIFO took and the overflow line", difference(text, sci))
+			check(shown == rows, label + ": the screen has the lines given to it, the discarded one too",
+				"expected %r, got %r" % (rows, shown))
+		else:
+			check(text == sci, "control: " + label + " sends the same", difference(text, sci))
+			check(not shown, "control: " + label + " with no output set shows none of them", "got %r" % shown)
+
+
+def check_silent(run, build, config, base):
+	"""TE at 0: nothing goes out and nothing waits, and an assert still reaches the screen."""
+	message = assert_text(ASSERT_FUNCTION, ASSERT_EXPRESSION).rstrip("\n")
+	rows = [message[i:i + SCREEN_COLUMNS].rstrip() for i in range(0, len(message), SCREEN_COLUMNS)]
+	lines, screen = run_disc(run, build, "log_silent", base, dump=True)
+	text = sent(lines, "master")[0]
+	check(text == silent_expected(), "%s log_silent: only the lines written with TE at 1" % config,
+		difference(text, silent_expected()))
+	check(screen[:len(rows) + 1] == rows + ["On the master SH-2:"], "%s log_silent: the assert on the screen" % config,
+		"expected %r, got %r" % (rows, [r for r in screen if r]))
+	lines, _ = run_disc(run, build, "log_silent_control", base)
+	control = sent(lines, "master")[0]
+	check(control != silent_expected() and "error: silent 00\n" in control and "silent stdout\n" in control
+		and "Assertion \"" in control, "control: %s log_silent_control, TE at 1, sends them and the assert" % config,
+		difference(control, silent_expected()))
+
+
+def check_cxx(run, build, config, base):
+	"""The log from C++: its lines at the build's threshold."""
+	program = BUILDS[config][2]
+	texts = {}
+	for name, threshold in (("log_cxx", program), ("log_cxx_trace", "trace")):
+		texts[name] = sent(run_disc(run, build, name, base)[0], "master")[0]
+		check(texts[name] == cxx_expected(threshold), "%s %s (%s): the C++ program's lines" % (config, name, threshold),
+			difference(texts[name], cxx_expected(threshold)))
+	check(texts["log_cxx_trace"] != cxx_expected(program), "control: %s log_cxx_trace is not log_cxx's" % config)
+
+
 def assert_expressions():
 	"""The expressions of libjanus's asserts of a line, as they are in the source and so in a binary."""
 	found = set()
@@ -431,7 +515,8 @@ def check_asserts(builds):
 	for config, there in (("noassert", False), ("release", True)):
 		build = builds[config]
 		binary = (build / "log_order.bin").read_bytes()
-		member = "libjanus.a(assert.c" in (build / "log_order.map").read_text(encoding="utf-8", errors="replace")
+		# assert.o and, since #25, assert_entry.o, where __assert_func is.
+		member = "libjanus.a(assert" in (build / "log_order.map").read_text(encoding="utf-8", errors="replace")
 		texts = [e for e in expressions if e.encode() in binary]
 		files = re.findall(rb"libjanus/[\w./-]+\.[ch]\0", binary)
 		if there:
@@ -528,6 +613,9 @@ def main():
 			check_levels(run, builds[config], config, base)
 			check_buffer(run, builds[config], config, base)
 			check_order(run, builds[config], config, base)
+			check_screen(run, builds[config], config, base)
+			check_silent(run, builds[config], config, base)
+			check_cxx(run, builds[config], config, base)
 		check_order(run, builds["noassert"], "noassert", base)
 		check_asserts(builds)
 	except (RuntimeError, ValueError, OSError) as e:

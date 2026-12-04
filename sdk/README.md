@@ -1922,7 +1922,8 @@ The check, [`tests/log`](tests/log), builds its discs in Debug, in Release, and 
 and with `LIBJANUS_LOG_LEVEL=debug`. What each must send is worked out from its source and libjanus's, and compared
 with `--sci-out`: the levels, the runtime threshold, a line cut at 160 characters, the assert's text (also on the
 screen, every character), full FIFOs and their counts, the order beside stdout, an interrupt, dbgio and the slave, and
-the lines left at `exit`. A program whose calls are all below the threshold must be byte for byte the one with none. A
+the lines left at `exit`, the screen as a second output, a program that clears TE and then asserts, and a C++ program.
+A program whose calls are all below the threshold must be byte for byte the one with none. A
 field that logs more than the FIFO holds must take what one that logs nothing does, within one FRT tick. Each check has a
 control that must fail it, which the script runs every time. It needs the native with the SCI's interrupts (#351).
 
