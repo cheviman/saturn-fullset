@@ -4212,6 +4212,30 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   frames; every memory the same at F1800), and the same broken picture comes without the rule too, with INTBACK's
   status at 150 or 180 us instead of 300 (with the rule: 265 to 315 us; both: 450). A timing window, #322.
 
+- **The SH-2 taking an SCU interrupt clears its IST bit; a write to IST loses rises on the console, not yet on the
+  native** (04-12-2026, #284). Measured on the console with `sdk/tests/scu_ist` 0.1.0 (Sebas's photo, SAROO,
+  4 runs a case), against the native before the change:
+  - **Timer 0 unmasked, taken on the SH-2's own vector**: IST bit 3 reads 0 at the handler's first read and after
+    it returns, in 4 of 4 runs, whether the handler writes IST or not, and the handler runs once (no request held
+    while the bit is 1). The native read 1 and 1 when the handler did not write it. The manual says only what a
+    write does (Table 3.8, p. 59); the console says the acknowledge is what clears it, which is how a program that
+    obeys the bulletin's item 07 is left clean.
+  - **Timer 0 masked**: the bit rises to 1 (4 of 4) and 1s written keep it (4 of 4, Table 3.8's control); unmasked,
+    it is taken once and reads 0 at the handler and after (the native read 1 and 1).
+  - **Rule in the native**: `Bus::externalInterruptTaken`, called by the SH-2 when it takes an external interrupt's
+    vector; the SCU clears the bit of the source with that vector, for the master SH-2 only. `//?` Only timer 0 was
+    measured; every SCU source is cleared the same way, the acknowledge being the SCU's for the vector it gives. The
+    A-bus ones also have AIACK (p. 61, #288).
+  - **Item 07 is real**: masked H-Blank-IN reset and polled, with 1s written to IST between the reads, rose a line
+    late in 87 of 1024 trials (most 103 ticks of 32 cycles, a line being 53); with reads only, 0 of 1024 (most 51).
+    The native loses none: the window around a write is not measured, so it is not modelled (#457).
+  Measured on Windows: `emu/tests/scu/interrupts.cpp`'s `acknowledge_clears_ist` (the SH-2 run on NOPs; its control,
+  the request held by SR, keeps the bit at 1) passes, and fails both ways with the call taken out; the SCU's
+  interrupts, timers and DMA levels and the SH-2's exceptions, IRQ level and IRQ hold tests pass. `scu_ist` on the
+  native now gives the console's screen, `ist@ent` 00000017 included, but for the race row (#457). The ten test
+  games (frames 1800 and 3600, Daytona's race at 9000, `--jobs 2`) against the same tree with the call taken out:
+  21 of 21 the same picture. Not run on Linux or macOS.
+
 - **The native SCSP's slots, timers and MIDI follow ST-077-R2** (28-11-2026, #277). Checked part by part against the
   manual, and where they parted, the manual's rule:
   - **Decay 1 hands over to decay 2 when the level's top 5 bits match DL** (p. 43), not when they reach it: a decay

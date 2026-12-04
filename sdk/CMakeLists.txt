@@ -99,6 +99,7 @@ if(SATURN_BUILD_TESTS)
 	add_subdirectory(tests/cc_ratio)
 	add_subdirectory(tests/dispoff)
 	add_subdirectory(tests/scu_mac)
+	add_subdirectory(tests/scu_ist)
 	# libgame2d's (#46) play sounds, so they need the 68k toolchain, as its samples.
 	saturn_m68k_found(_saturn_m68k_found)
 	if(_saturn_m68k_found)
