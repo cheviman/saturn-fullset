@@ -477,6 +477,16 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     ones that need it. hello's binary grew from 88,248 to 92,248 bytes with libjanus's asserts and from 80,376 to
     84,120 without them, 2,048 of them the two FIFOs: dbgio's table names the SCI device, so it links it.
     //? The rate and the framing the cable takes are #1's and #2's; the console, Linux and macOS are not measured.
+  - **Measured again after rounds r1 to r6** (03-12-2026, ec6e180b, Windows, the native of cce4f0e9), as #25, #358,
+    #411 and #425 changed the assert's and the FIFO's code since: `sdk/tests/log.py` passes, 85 checks and controls.
+    The fields with 41 lines, 10 and none are within one tick (Release 56,151, 56,150 and 56,150 at phi/8; Debug
+    56,151 each). Without libjanus's asserts: none of the 104 expressions and no `assert` member at all; with them,
+    `assert.c` and `assert_entry.sx` (the check now looks for both). Three programs cover what 6ff4fd56 left out:
+    `log_output_set` (the screen has the lines, one the FIFO discarded too, the SCI keeps its own; no output set, an
+    empty screen), TE at 0 (40 lines and a printf send nothing and nothing waits, the lines after TE is back go out,
+    and an assert with TE at 0 reaches the screen; with TE left at 1 they are all sent), and C++ (a global object's
+    constructor, a member and a template log; at trace the extra line and its argument's evaluation show). The
+    slave's assert is `crash.py`'s (#25). //? A crash's wait with an SCI on an external clock: the native has no SCK.
 - **A program starts and ends through GCC's start files, and its C++ runtime is libsupc++ and libstdc++**
   (24-11-2026, #48 step 4); `c++-support.cxx` is gone. The toolchain's GCC is built with
   `--disable-initfini-array` (`gcc -v`): constructors and destructors go in `.ctors` and `.dtors` (`.ctors.N`
