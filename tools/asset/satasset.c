@@ -101,7 +101,8 @@
 // wide, at most 63 * 8, and at most 255 rows. CMDSRCA holds the character's address divided by 8 with its low
 // two bits 0 (ST-013-R3 6.5, p. 103), so a character starts on 20H bytes and each frame is padded to that: a
 // sheet copied as it is keeps every frame where the draw list takes it (#352).
-//? What the VDP1 does with a CMDSRCA whose low two bits aren't 0 isn't measured on the console (#352).
+//? What the VDP1 does with a CMDSRCA whose low two bits aren't 0 isn't measured on the console (#352): the probe is
+// sdk/tests/vdp1_srca.
 #define VDP1_WIDTH_STEP 8
 #define VDP1_WIDTH_MAX (0x3F * VDP1_WIDTH_STEP)
 #define VDP1_HEIGHT_MAX 0xFF
