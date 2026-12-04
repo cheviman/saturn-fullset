@@ -6812,3 +6812,19 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     on (42H), bit 1 at 0 (00H). 108 checks, 0 failed (Windows, MSVC Release).
   - `//?` Not told apart: SAROO's firmware runs on the console before the disc and may send CDOFF or CDON itself;
     a disc booted from the drive would give the boot ROM's own state.
+- **The console round 1 of 04-12-2026, joined and verified once for each platform** (#249, #413, #420, #422). Four
+  branches over d3d71f50: the display-off frame's black measured on the console (#249, a comment), the interrupt
+  hold disc `sh2_irq_hold` (#413), the CDRES disc and OREG11 at power on (#420, comments in the native), and CCR's
+  way select landing with the longwords fetched after the write (#422, sh2.cpp 0.2.16, state version 19). a45ad17c
+  is the tree that ran; no join fix was needed. The control is a7ac8da9's emulator (d3d71f50 changes docs only).
+  - **Windows** (MSVC emulator and tools, Ninja SDK, BIOS 1.01a (U)): ctest 63 of 63; 594 programs built.
+    cdres.py, sh2_irq_hold's disc, ccr_way.py (8 cases, cached and through, as the console), sh2_cache.py,
+    cache_timing.py and bus_timing.py pass; sh2_irq_hold's control fails on both rows, sh2_cache's, cache_timing's
+    and bus_timing's controls catch (they exit 0 once caught; the run's own rule counted them as failures). On the
+    control emulator ccr_way fails 4 of 16 (NEXT_4N2 through, NOP1_4N, NOP1_4N2 and NOP2_4N cached), and only
+    sh2_cache's unjudged next-instruction probe moves; every other output is the control's line for line. The ten
+    games and Daytona's race against the control: 40 of 41 frames the same; Daytona 3600 (the Ranking pass) is
+    another moment of the attract, with #365's garbage-textured cars in both frames and no fault of its own.
+  - **Linux** (WSL, GCC, from a copy of a45ad17c): ctest 52 of 52 (no generated case files); the **594 programs
+    are Windows's, byte for byte**; the same tests give the same results, controls included.
+  - **Not measured:** macOS; the console (each branch carries its own console runs); the SDK README's whole list.
