@@ -2478,6 +2478,16 @@ python3 sdk/tests/relink.py build/sdk --control compile
 python3 sdk/tests/relink.py build/sdk --control ip
 ```
 
+And that two clean builds of the same tree give the same libraries and start files, byte for byte (#442): the
+sdk is built twice into the same folder of the test's own, without samples and tests, and every file of the stage
+is compared. Its control builds a copy of `sdk/` that gives no `-frandom-seed`, and must fail naming the
+libraries and `init.o`:
+
+```
+python3 sdk/tests/reproducible.py build/sdk
+python3 sdk/tests/reproducible.py build/sdk --control seed
+```
+
 The check of libjanus's arena and memb allocators, built with the PC's own compiler apart from the
 Saturn build: every block they hand out lies inside its buffer, is aligned, and never overlaps another
 live one ([`tests/mm/mm_test.c`](tests/mm/mm_test.c)):

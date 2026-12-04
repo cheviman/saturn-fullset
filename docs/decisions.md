@@ -6492,6 +6492,21 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   own 16 colours, which no dot of the font reads, and writes the colour there. Cells nothing was written to stay
   transparent.
 
+### Libraries and start files are the same between two builds (#442, 03-12-2026)
+
+- `libjanus.cmake` gives every source of Janus's libraries and start files `-frandom-seed=<its path inside
+  sdk/janus>`. The only thing that changed between two clean builds of one tree was the random suffix `-flto`
+  puts on each object's bytecode sections: `init.o` and the 11 libraries differed, `janus-crt0.o` and
+  `sgl-crt0.o` (assembly) didn't, and the archives' dates and owners are already zero (`gcc-ar`'s default, `D`).
+- Measured on Windows: with the seed, two clean Release builds give the same 186 files of the stage, and two
+  Debug ones too; without it (`sdk/tests/reproducible.py --control seed`), the same 12 files differ. The 581
+  `A.BIN` of the full build are identical before and after, and between two builds before it. Linux and macOS:
+  not measured.
+- **The same tree includes the same build folder.** Built into two different folders, those 12 files still
+  differ: `-g` records the build folder (`.debug_str` of `init.o`, the one string seen to differ), and the
+  checkout's own path is in the debug information on purpose (`-fmacro-prefix-map` maps only the macros, #103).
+  A before-and-after comparison of library hashes is made in one folder.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
