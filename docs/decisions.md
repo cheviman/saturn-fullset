@@ -4528,6 +4528,21 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   games (frames 1800 and 3600, Daytona's race at 9000, `--jobs 2`) against the same tree with the call taken out:
   21 of 21 the same picture. Not run on Linux or macOS.
 
+- **The SCU's DMA refuses a direct transfer from work RAM-H to work RAM-H with the DMA-illegal interrupt** (04-12-2026,
+  #286). The manual says only that the interrupt is raised by DMA transfers whose parameters are not valid for the
+  transfer (p. 33); the console says which. `sdk/tests/scu_dma_illegal` 0.1.0 on Sebas's console (photo of
+  04-12-2026): 64 bytes from work RAM-H to work RAM-H on level 2 raised the illegal interrupt (25 FRT ticks of 8
+  cycles from DxGO to the handler) and no end interrupt, and the destination kept all 16 of its long words; the same
+  transfer to VDP2 VRAM (the disc's other control) ended at 27 ticks and was copied. The native now refuses it when
+  the engine gets to it: the interrupt, no write, no end (`_scuDmaIllegal`, `emu/tests/scu/dma_levels.cpp`'s
+  `direct_wram_to_wram_illegal`). The cases of `dma_levels.cpp` that copied work RAM-H to work RAM-H to test
+  something else (counts, update bits, start factors) read from VDP1 VRAM now, and so do `dma_timing.cpp`'s into work
+  RAM-H and `interrupts.cpp`'s (the native's time counts the writes alone, so each case means what it did). Open, for the disc's 0.2.0: whether
+  the rule is "one bus" (VDP1 to VDP2, work RAM-L) or work RAM-H alone, what the bulletin's prohibited transfers do
+  (items 01, 02, 04, 16), and the indirect one, which never ended on the console (no interrupt the disc could show:
+  its screen goes out through Janus's own DMA, which waited behind it). On the same photo IST read 0004 after each
+  case: the taken level-end and illegal bits were not standing (#284's question).
+
 - **The native SCSP's slots, timers and MIDI follow ST-077-R2** (28-11-2026, #277). Checked part by part against the
   manual, and where they parted, the manual's rule:
   - **Decay 1 hands over to decay 2 when the level's top 5 bits match DL** (p. 43), not when they reach it: a decay
