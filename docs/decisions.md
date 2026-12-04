@@ -4121,6 +4121,52 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     900 to 3600 (`build/i117_games_ab.py`, `--jobs 1`): 40 of 40 the same pixel for pixel, so none of them shows a
     gradation at those frames. Not measured: the console, macOS.
 
+- **The sprite is one of the VDP2's images: one rule composes it with the scroll screens** (04-12-2026, #294). The
+  native composed the sprite layer in the VDP1 (`Vdp1::_composeOutput`) over the VDP2's finished frame, so a screen
+  in front of a sprite blended with the VDP2's image under it and not with the sprite, which is its second image
+  (ST-058-R2 12.1, p.234), and the extended color calculation (Figure 12.3, p.237, Table 12.2, p.238) never took the
+  sprite in, as the top, second or third image. Now the VDP2 reads the sprite layer as the chip does, from the VDP1's
+  frame buffer: `Vdp1::publishSpriteLayer` decodes the display bank's word under each screen pixel with SPCTL's type
+  and color mode (chapter 9, pp.200-210) into a `Vdp2SpriteDot` (its color, the priority number its PR bits pick in
+  PRISA-PRISD, the ratio its CC bits pick in CCRSA-CCRSD, its SPCCEN and SPCCCS/SPCCN condition, its RGB format, a
+  sprite shadow's own darkening, or a normal or transparent shadow), the same decoding the compositor did, and
+  `Vdp2::_spriteImages` puts each dot among `_images` with rank priority x 8 + 5 + 1, in front of RBG0 (order 4) at an
+  equal number (Table 11.1, p.224). `_resolveImages` composes it as any screen: as the top image with its ratio,
+  its second image (or the line color under SPLCEN, p.231), the extended color calculation and its color offset
+  (SPCOEN/SPCOSL, the top image's, p.251); as the second image with its ratio under CCRTMD (p.235); as the second
+  or third with its format and enable bit in Table 12.2. Each image carries its ratio, format and enable bit in its
+  entry (`ComposeEntry::ratio`, `VDP2_COMPOSE_RGB`, `VDP2_COMPOSE_CC_BIT`), so the scroll screens and the sprite are
+  read the same way. The normal and transparent shadows are no image: `_spriteShadows` halves the finished frame
+  under them where the top image's SDCTL bit accepts it and the shadow's number is not under the top's, after the
+  offset, as the compositor did. `machine::composeFrame` publishes the dots and renders; the VDP1 compositor,
+  `Vdp1::compose`, `render` and `_mixWithVdp2` are gone. The save state's images grew a byte (STATE_VERSION 19).
+  - `//?` Table 12.2 reads the second and third images' "color calculation enable bit": a sprite has SPCCEN and a
+    condition per dot (p.205); a dot whose condition is not met is read as bit 0.
+  - `//?` A sprite shadow's dot (MSB shadow, p.259) under another image is mixed in halved; as the top image it is
+    halved after its color calculation and offset, as before. The manual orders neither.
+  - `//?` The color calculation window (WCTLD) is not applied to the sprite, as the compositor never applied it.
+  - `//?` The gradation of the sprite (BOKN 000, p.240) is still not done: the sprite is an image now, but its dots
+    are not kept for the shading.
+  - Measured: `emu/tests/vdp2/compose.cpp` gets 12 frames worked out by hand: 7 of the rule (a screen over a sprite
+    blends with it; the sprite's offset not added where it is the second image; CCRTMD takes the sprite's ratio as
+    the second image's; Table 12.2 with the sprite as the top image, 2:2:0, as the second image, 2:2:0 and with
+    SPCCEN 0 4:0:0, and as the third image, 2:2:0) and 5 controls (the sprite under a screen without color
+    calculation, the sprite in front at an equal number, its offset where it is the top image, EXCCEN off, the
+    ratio changing the frame): 97 of 97 on Windows. Built with `-DCOMPOSE_BEFORE_294` against a7ac8da9's core, the 7
+    fail (35,840 of 71,680 dots each, the sprite's half) and the 5 controls and the 85 frames before pass. `sprite_layer.cpp` (the sprite's offset, window and color
+    calculation, #157/#159/#168) 27 of 27 on both cores (`-DSPRITE_LAYER_BEFORE_294` before); the shadows' frames of
+    `compose.cpp` (#292) pass on both. `cram_mode2.cpp` now composes through the VDP2 over the back screen; its case
+    with two equal 8-bit images is gone (the back screen has 5 bits a channel, p.176). ctest 52 of 52.
+  - The ten test discs at 900, 1800, 2700 and 3600 and Daytona's race at 9000 (`build/i117_games_ab.py`, `--jobs 1`,
+    a7ac8da9's control build before): 41 of 41 the same, so none of them blends a screen with a sprite under it at
+    those frames.
+  - The real program (#417): `py sdk/samples/hires/hires.py build/sdk/samples/hires` passes "hires blends", 26,880 of
+    26,880 box dots blended half and half with the sprite behind them (NBG0's color calculation at 704 x 224 over
+    the VDP1's 8-bit frame buffer), and all its other checks; with a7ac8da9's emulator the same discs fail it with
+    22,619 of 26,880 dots off, as #417 reported.
+  - Not measured: the console, Linux (the round's join runs it), macOS; a tie with RBG0 on a frame (the order is
+    the constant, checked with NBG0).
+
 - **The 2D layer turns the gradation calculation on for one screen and refuses what p.238 refuses** (29-11-2026,
   #308). `liblayer2d/gradation.h`: `gradation_set` writes BOKEN and BOKN (p.240) to Janus's register shadow, for
   NBG0 (or RBG1), NBG1, NBG2, NBG3, RBG0 or the sprite, and asserts on a hi-res or exclusive monitor mode, color
