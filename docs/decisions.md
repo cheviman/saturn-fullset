@@ -4494,6 +4494,37 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   to 0, **every frame hash is still the fresh run's**: only the end state tells, by the sound RAM and, without the
   counters, also by the master's cycles, one short in the last run. So `tests/compare/power_on_again.py` compares
   `--end-state` too.
+- **The power-on again measured whole, and the window changing the disc** (#332, 04-12-2026, on a7ac8da9). What
+  survives a power-on was listed from the compiler, not from a grep: every symbol in a writable section (`.data`,
+  `.bss`, `.tls`) of the objects of `saturn_core`, `saturn_machine`, `saturn_headless` and `saturn` (dumpbin's
+  symbol tables, demangled). The machine's mutable state is all in `machine.cpp` (the bus, the scheduler, both
+  SH-2, the VDPs, the 68000, the disc, the cartridge, the frame counter, the PC ring and its counter, the field's
+  lines and cycles, each CPU's overshoot, the two audio remainders, the regions, `m68kDied`, `built`), and
+  `powerOff()` puts each back; `cartOverride`, `unformattedBackup` and `fullNamesDisc` are the caller's settings and
+  stay. The rest is constant or rewritten before it is read: the SCSP's tables (built once at start-up from
+  constants), the SH-2 cycle table, `SMPC_TIME_US`, the BIOS PAL regex, `EV_NAMES`, the cartridge-by-serial and
+  region-name maps, `Cartridge::nameOfType`'s thread-local buffer, `CdReader::listFiles`'s `tempRoot` (its fields set
+  at each call), the headless's trace field table. `saturn`'s own statics are the interface's (the dev layer's rate
+  history, the keyboard's pad flag, the settings page's lists, the game bar's last move). No thread runs the
+  machine but the core thread, which `powerOnWith` joins before the next power-on (`vdp1_worker` and `vdp2_worker`
+  are built by no target; the library's, the covers' and the pictures' threads touch no machine state: `peekDisc`
+  makes its own reader).
+  `saturn_headless --power-on-first <disc>:<frames>` powers on with disc A and runs it, then powers on for its own
+  run; `tests/compare/power_on_first.py` compares B's whole stdout (`--trace`, audio included) and frame hashes
+  with B in a fresh process, and B twice fresh as the control. Daytona USA 600 frames then Sonic 3D Blast 1,200
+  (BIOS 1.00a (U)), and X-Men vs. Street Fighter (its 1 MB RAM cartridge) 600 then Virtua Fighter 2 1,200 (BIOS
+  1.01 (J)): both byte for byte, controls equal. Mutations: `powerOff` without building the bus anew fails from frame
+  0 (trace and hashes); without the two audio remainders back to 0 it fails at frame 5 (`an=738` against 737), the
+  pictures still equal. Without buildAnew's zeroing it now **passes**: since 7dea11b7 `SystemBus`'s constructor
+  fills work RAM-L, work RAM-H and the sound RAM with 0 itself, so that zeroing guards only fields a constructor
+  might leave out (a control that changes nothing, not a proof of anything).
+  The window changes the disc from File > Open disc with a game going (the notice to restart went with #263's
+  `powerOnWith`): `--pad-script`'s `open <disc>` gives the loop what the open dialog gives it, and `wait-game <n>`
+  waits for the game's own frames. Daytona USA run 600 frames in the window, then Sonic 3D Blast opened over it:
+  Sonic's 1,200 hashes are `saturn_headless`'s; X-Men vs. Street Fighter then Virtua Fighter 2 the same. Control:
+  the window built with `powerOff` not building the bus anew gives Sonic hashes that differ from frame 1.
+  `power_on_again.py` (Sonic, Daytona USA, Sonic again, 1,200 frames, `saturn`'s command line): 5 of 5. Windows MSVC
+  Release only; Linux is the round's joint run, macOS not built.
 - **SDL3, SDL_GPU and Dear ImGui** (#261): SDL3 (zlib) for the window, audio, gamepads and file dialogs; SDL_GPU to
   present (Direct3D 12 on Windows with Vulkan selectable, Vulkan on Linux, Metal on macOS); Dear ImGui (MIT, the
   docking branch, for #266's panels) through its SDL_GPU backend for every menu. Both are pinned submodules
