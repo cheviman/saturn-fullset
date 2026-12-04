@@ -6549,6 +6549,33 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     #9's Done when stays: the ten games boot with the SH-1 running a firmware, ours.
   - The high-level CD block is kept after that as an option, not removed, until ours boots the ten games.
 
+- **The colour calculation ratio is the manual's table: ratio n blends top : second = (31 - n) : (n + 1) in 32nds**
+  (04-12-2026, #169; ST-058-R2 pp. 243-244, the Color Calculation Ratio Register's table, 00000 = 31:1 to 11111 =
+  1:31). The native blended with titan.c's 8-bit alpha, (((~n & 31) << 1) + 1) << 2 | 3: one step of 1/32 above the
+  table at every ratio, and ratio 0 opaque. Both compositors now carry the ratio as the top image's share in 32nds,
+  31 - n (`Vdp2::_alphaOfRatio`, `Vdp1::_readRatiosSprite`), with 32 (`VDP2_ALPHA_OPAQUE`) for no colour calculation,
+  and `Vdp2::colorCalc` blends (top * share + second * (32 - share)) >> 5.
+  - **Measured on the console** (Model 2, SAROO, photos of a TV, 04-12-2026): `sdk/tests/cc_ratio` at d3d71f5 (disc
+    `169a-ratio d3d71f5`, ISO SHA-256 e6fbcb046ff5...). Each patch sits between a strip of the table's value (left)
+    and one of titan.c's (right), drawn by NBG3 with no colour calculation, so the camera's response is in the same
+    photo. In all 12 mid-tone patches (ratios 15 and 16, layer and sprite, rows white over black and black over white,
+    both pages) the patch is the left strip and the step falls between the patch and the right strip, with the sign
+    the table gives: the right strip brighter in row A (+5 to +14 photo levels), darker in row B (-8 to -28). The
+    uniform 128 grey of the same photos, read the same way, shows no step on its right (+0.1, +1.1), and edge halos
+    would give the opposite sign on both rows. The ends (ratios 0, 1, 30, 31) are not read: 8 levels of 255 near
+    black or white sit under the TV's reflections and clipping. The control `169b-control` (every colour calculation
+    off) shows every patch as its top image, as the native does.
+  - `//?` **The rounding is open**: a photo can't tell one level of 255. `colorCalc` truncates the sum once;
+    `cc_ratio.py` accepts the floor or the ceiling of the table's value. A lossless capture would settle it.
+  - Measured on the native: `cc_ratio.py` passes the 24 patches (all within the table's value rounded down) and the
+    control; titan.c's blend (the build before) fails all 36 patch readings. `emu/tests/vdp2/sprite_layer.cpp`'s six
+    ratio frames are worked out again from the table (27 of 27; the core before fails those 6).
+  - Games (`build/i117_games_ab.py`, the build before and after on the same tree, BIOS 1.00a (U)/1.01 (J)): of the
+    41 frames of the ten test discs none changes pixel by pixel; no game blends by ratio at 900-3600. The BIOS's boot
+    animation does: frame 340 (Sonic 3D Blast and Daytona USA C.C.E., the same BIOS frame) changes in 9,806 pixels,
+    the Saturn logo fading in over black, at most 6 levels darker (84, 90, 96 -> 78, 84, 90): the table's one step of
+    1/32 below titan.c's. Frames 400 and 500 are the same.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
