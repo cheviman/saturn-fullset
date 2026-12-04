@@ -3816,6 +3816,22 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - The ten test games against the native before (frames 900 to 3600 every 900): 16 the same picture, 20 different,
     4 with no picture on either side, none on one side only; the 20 are the same attract or demo at another moment
     (fade levels, demo positions, Touring Car's clock 12:00 against 12:01), none with missing or broken graphics.
+- **A CCR write lands with the longwords fetched after it, not with the instructions** (04-12-2026, #422). The
+  console's `ccr_way` 0.1.0 (SAROO): a tag in each way of one address array entry, way 1 selected and read back, way
+  2 written to W1-W0, the entry read after none, one or two NOPs, the write at 4n and at 4n+2, the code run through
+  the cache-through partition and from the cache (all hits). Through, the read saw the new way from the first longword
+  fetched after the write's own; cached, only from the second (2 NOPs after a write at 4n+2); CCR read back and 16
+  NOPs, the controls, gave the new way in both. The native lands a CCR write at the fetch of another longword when
+  that fetch reaches the bus, at the second such fetch when they are cache hits, and after 16 instructions at most.
+  It replaces "one instruction late" above, which #242's loads fit as well; it also gives sh2_cache 0.4.0's probe
+  as the console did in both its discs (#243, #311), which "one instruction late" did not.
+  - Checks: `emu/tests/sh2/cache.cpp` 82 checks, the console's sixteen cells among them; with the old landing (two
+    steps, no fetch count) four of those fail. `sdk/tests/ccr_way.py` on the native: all sixteen as the console;
+    `sh2_cache.py` passes and its control fails 7 of 7; `cache_timing.py` and `bus_timing.py` pass; the emulator's
+    ctest 52 of 52.
+  - //? Why a bus fetch lands it sooner than a hit (its time, most likely), a fetch that misses the cache, and a
+    write with no other longword fetched after it are not measured. The console's address array words carry bits
+    31-29, 3, 1 and 0 that figure 8.11 leaves out (E5000805, 6500080C, E5000807 for one tag); the native reads 0.
 - **A cached access meets the instruction fetch three instructions on, and the fetch waits a cycle: the console's
   spacings decide it** (29-11-2026, #227). The SH7604 hardware manual gives the facts, not the rule: the cache answers
   one access a cycle (8.4.1, figure 8.3, pp. 216-217), an instruction fetch is a longword (BBRA's note, 6.2.3,

@@ -4,7 +4,7 @@
  *                  write of CCR's W1-W0, by the instructions between them, the write's place in its longword and
  *                  whether the code runs cached or through the cache-through partition. The one source for main.c
  *                  and sdk/tests/ccr_way.py, which reads it.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      04-12-2026
  *    Modified:     04-12-2026
  *    Author:       Sebastian Toyos
@@ -68,6 +68,29 @@
 #define CCR_WAY_READBACK		6
 #define CCR_WAY_NOPS			7
 #define CCR_WAY_CASES			8
+
+// What the console gave (SAROO, 04-12-2026, ccr_way 0.1.0, #422; background green): the way each case's read saw,
+// cached and through. Through the cache-through partition the new way from the first longword fetched after the
+// write's own; cached, only from the second. sdk/tests/ccr_way.py judges every case against them; the disc itself
+// judges only the controls.
+#define CCR_WAY_NEXT_4N_CACHED		CCR_WAY_PREV
+#define CCR_WAY_NEXT_4N_THROUGH		CCR_WAY_PREV
+#define CCR_WAY_NEXT_4N2_CACHED		CCR_WAY_PREV
+#define CCR_WAY_NEXT_4N2_THROUGH	CCR_WAY_NEW
+#define CCR_WAY_NOP1_4N_CACHED		CCR_WAY_PREV
+#define CCR_WAY_NOP1_4N_THROUGH		CCR_WAY_NEW
+#define CCR_WAY_NOP1_4N2_CACHED		CCR_WAY_PREV
+#define CCR_WAY_NOP1_4N2_THROUGH	CCR_WAY_NEW
+#define CCR_WAY_NOP2_4N_CACHED		CCR_WAY_PREV
+#define CCR_WAY_NOP2_4N_THROUGH		CCR_WAY_NEW
+#define CCR_WAY_NOP2_4N2_CACHED		CCR_WAY_NEW
+#define CCR_WAY_NOP2_4N2_THROUGH	CCR_WAY_NEW
+#define CCR_WAY_READBACK_CACHED		CCR_WAY_NEW
+#define CCR_WAY_READBACK_THROUGH	CCR_WAY_NEW
+#define CCR_WAY_NOPS_CACHED		CCR_WAY_NEW
+#define CCR_WAY_NOPS_THROUGH		CCR_WAY_NEW
+//? The console's words also hold bits 31-29, 3, 1 and 0, which figure 8.11 (p.226) leaves out and which changed from
+//? case to case for one tag (E5000805, 6500080C, E5000807); the way is read from the tag and V only.
 
 // NOPS's count: twice the eight the manual asks after a write to another on-chip register, the frequency
 // modification register ("at least eight consecutive NOP instructions", 3.2.5, p.56).

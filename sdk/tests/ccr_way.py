@@ -3,17 +3,18 @@
 Name:         ccr_way.py
 Description:  Builds sdk/tests/ccr_way and runs its disc on the emulator (#422): eight probes write a tag into each
               way of one address array entry, select way 1, write way 2 to CCR's W1-W0 and read the entry after the
-              case's step, cached and through the cache-through partition. This script prints the way each read saw
-              and checks the two controls (CCR read back, and 16 NOPs), which must give the new way.
-Version:      0.1.0
+              case's step, cached and through the cache-through partition. This script checks the way each read saw
+              against what the console gave (ccr_way_test.h's CCR_WAY_<case>_CACHED and _THROUGH).
+Version:      0.2.0
 Created:      04-12-2026
 Modified:     04-12-2026
 Author:       Sebastian Toyos
 
-The reference is the console, not the emulator: the six measured cases are printed, not judged, until the console has
-given them (SAROO run of #422); a write to an on-chip module is reported done before it lands and a read of the same
-module waits for it (SH7604 hardware manual 7.11.2, pp.210-211), so the read-back control must give the new way, and
-so must a read long after the write. The run exits 0 when both controls gave it in both runs and the record is whole.
+The reference is the console, not the emulator (SAROO, 04-12-2026, #422): through the cache-through partition the read
+saw the new way from the first longword fetched after the write's own, cached only from the second. A write to an
+on-chip module is reported done before it lands and a read of the same module waits for it (SH7604 hardware manual
+7.11.2, pp.210-211), so the read-back control gives the new way, and so does a read long after the write. The run
+exits 0 when every case gave the console's way in both runs and the record is whole.
 
 It reuses sh2_cache.py's header reader and disc run, and frt_perf's CMakeCache reader.
 
@@ -132,13 +133,13 @@ def main():
 				entry = record[h["CCR_WAY_W_READ"] + h["CCR_WAY_RUNS"] * c + r]
 				w = way_of(h, entry)
 				cells.append(f"{run_name} {'-' if w is None else w} (0x{entry:08X})")
-				if case in CONTROLS and w != h["CCR_WAY_NEW"]:
+				if w != h[f"CCR_WAY_{case}_{run_name.upper()}"]:
 					failed.append(f"{case} {run_name}")
 			print(f"{'control' if case in CONTROLS else 'measure':8} {case:9} " + "  ".join(cells))
 		if failed:
 			print("FAILED: " + ", ".join(failed))
 			return 1
-		print("PASS (the controls gave the new way; the measured cases are the console's to judge)")
+		print("PASS (every case as the console gave it)")
 		return 0
 	finally:
 		if not keep:
