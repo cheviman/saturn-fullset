@@ -20,11 +20,14 @@
 #define FIX16_FRAC_BITS	16
 
 // libmic3d runs on the master, whose FRT Janus's start-up sets to phi/8 (cpu_init.c); cpu_perf_init counts its
-// wraps there. It no longer calls cpu_frt_init itself, which set FRC to 0 under any other reader of it.
+// wraps there, called only where they aren't counted yet: it puts the count back to 0, under a cpu_perf interval
+// the program began (#415). It no longer calls cpu_frt_init itself, which set FRC to 0 under any other reader of it.
 void
 __perf_init(void)
 {
-    cpu_perf_init();
+    if (!cpu_perf_counting()) {
+        cpu_perf_init();
+    }
 }
 
 void

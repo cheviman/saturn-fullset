@@ -39,7 +39,7 @@
 #               8 bits a dot. Every disc that draws has its clear polygon's corners checked (#381).
 # Version:      0.11.0
 # Created:      21-11-2026
-# Modified:     30-11-2026
+# Modified:     02-12-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -106,9 +106,6 @@ MODE_PAL, MODE_HRESO, MODE_VRESO, MODE_LSMD = 0, 1, 2, 3
 # VDP1 User's Manual (ST-013-R3), CMDCTRL's JP bits: 6, skip call: the clear polygon isn't drawn and the sorted
 # list is called all the same.
 CTRL_JP_SKIP_CALL = 0x6000
-# The emulators don't draw a shape with an edge longer than this, across or down (#146, emu/src/vdp1/vdp1.cpp
-# _iterateLine): its region in the frame is checked apart, and one it leaves out is known.
-DRAWN_EDGE_MAX, DRAWN_EDGE_ISSUE = 999, "#146"
 # A vertex of a mode disc: one libmic3d's floor takes off, and what its fix16 can be off before it, as
 # subdivide.py's, since a corner the guard planes make is far off the screen.
 MODE_VERTEX_TOLERANCE = VERTEX_TOLERANCE + projection.VERTEX_SLACK
@@ -387,22 +384,6 @@ def set_screen(mode):
 	"""The screen the frame's regions are looked for in: the VDP1's, in its own dots (#111)."""
 	global SCREEN_WIDTH, SCREEN_HEIGHT
 	SCREEN_WIDTH, SCREEN_HEIGHT = mode["width"], mode["height"]
-
-
-def longest_edge(face):
-	"""The longest of a face's edges, across or down, in the VDP1's dots."""
-	v = face["vertices"]
-	return max(max(abs(a[0] - b[0]), abs(a[1] - b[1])) for a, b in zip(v, v[1:] + v[:1]))
-
-
-def check_long_faces(png, regions):
-	"""The regions of the faces with an edge over DRAWN_EDGE_MAX (#146), checked apart from the others: each is as it
-	must be or, when the emulator leaves the face out, known."""
-	w, h, rgba = framecheck.read_rgba(str(png))
-	for region in regions:
-		_, lines = framecheck.check_frame(w, h, rgba, [region], None)
-		print(lines[0] if lines[0].startswith("ok") else "known %s: an edge over %d dots (%s)" % (lines[0][5:],
-			DRAWN_EDGE_MAX, DRAWN_EDGE_ISSUE))
 
 
 def display_regions(regions, mode):
@@ -1264,25 +1245,20 @@ def main(argv):
 	if args.control == "gouraud_unturned" and (turn_face is None or turn_face["order"] == TURN_ORDERS[0]):
 		print("mic3d: --control gouraud_unturned needs a turn or command disc whose face libmic3d turns")
 		return 2
-	long_regions = []
 	if args.mode_case is not None:
-		long_names = {"frame: " + f["name"] for f in proj["faces"] if longest_edge(f) > DRAWN_EDGE_MAX}
 		shown = [r["name"] for r in regions]
 		hidden = [f["name"] for f in proj["faces"] if f["srca"] is None
 			and (f["pmod"] & PMOD_CC_MASK) != PMOD_CC_GOURAUD and "frame: " + f["name"] not in shown]
 		print("faces with a region in the frame: %d; untextured ones with none (covered, off the screen or too "
 			"small): %s" % (len(shown), ", ".join(hidden) or "none"))
-		long_regions = display_regions([r for r in regions if r["name"] in long_names], mode)
-		regions = display_regions([r for r in regions if r["name"] not in long_names], mode)
+		regions = display_regions(regions, mode)
 		if not regions:
-			print("mic3d: no untextured face of %d dots or less shows a region of its own colour" % DRAWN_EDGE_MAX)
+			print("mic3d: no untextured face shows a region of its own colour")
 			return 2
 	(out / "expected.json").write_text(json.dumps({"frames": frames, "regions": regions}, indent=1))
 
 	code, fail_lines, stderr = chipcheck.run_frame("mic3d", args, str(disc), out)
 	dump = chipcheck.read_dump("mic3d", out, stderr)
-	if long_regions:
-		check_long_faces(out / "frame.png", long_regions)
 	if pool is not None and pool < tables:
 		# A short pool stops the program on its first frame, before it draws: there is no command list or
 		# frame to check (framecheck.py needs a region all the same, and its lines for them don't count), only

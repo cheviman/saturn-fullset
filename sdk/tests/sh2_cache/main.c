@@ -373,7 +373,7 @@ _way_line_of(uint32_t word)
 }
 
 // The way read: ' ' when every way holds the line the replacement order gives it, '*' when one doesn't, '?' when no
-// way holds any line (the native has no address array, #311).
+// way holds any line (an emulator with no address array).
 static char
 _ways_judge(void)
 {

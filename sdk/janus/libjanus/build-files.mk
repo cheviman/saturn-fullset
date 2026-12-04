@@ -231,6 +231,8 @@ LIB_SRCS+= \
 	scu/scu_init.c \
 	scu/scu_dma.c \
 	scu/scu_dsp.c \
+	scu/scu_ic.c \
+	scu/scu_ic_entries.sx \
 	scu/scu_timer.c
 
 HEADER_FILES:= \

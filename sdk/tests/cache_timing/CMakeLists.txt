@@ -2,9 +2,9 @@
 # Description:  The cache timing disc (#227): loads and stores that hit the SH-2's cache at different spacings, timed
 #               by the FRT counters (#114), shown on the screen for a console and left in VDP2 VRAM for
 #               sdk/tests/cache_timing.py, which runs it on the native emulator.
-# Version:      0.1.1
+# Version:      0.2.0
 # Created:      29-11-2026
-# Modified:     30-11-2026
+# Modified:     02-12-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -23,3 +23,7 @@ saturn_add_disc(cache_timing
 	SOURCES main.c loops.sx
 	IP_TITLE "SATURN-FULLSET CACHE TIMING"
 )
+
+# Bytes of NOPs in the program, another layout of it (#404); cache_timing.py's --pad.
+set(CT_PADDING 0 CACHE STRING "bytes of NOPs linked into the program")
+target_compile_definitions(cache_timing PRIVATE CT_PADDING=${CT_PADDING})

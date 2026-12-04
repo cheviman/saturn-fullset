@@ -100,13 +100,19 @@ __END_ASM
 /// executing this inlined function on.
 ///
 /// @param reg_vbr The 32-bit value.
+///
+/// @details A compiler barrier: from this instruction on, an exception or interrupt reads its vector at VBR plus
+/// the vector number times 4 (SH7604 hardware manual 4.1.3, table 4.3, p. 69), so a table the program has just
+/// written has to be in memory by then. Without the "memory" clobber GCC may move the table's stores past the
+/// `ldc` (#414). The SH-2 itself needs nothing more: it executes in order.
 __BEGIN_ASM
 static inline void __always_inline
 cpu_reg_vbr_set(uint32_t reg_vbr)
 {
         __declare_asm("ldc %0, vbr"
             : /* No outputs */
-            : "r" (reg_vbr));
+            : "r" (reg_vbr)
+            : "memory");
 }
 __END_ASM
 

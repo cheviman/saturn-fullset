@@ -1,0 +1,67 @@
+/**
+ *    Name:         scu_ic_entries.sx
+ *    Description:  The entries the BIOS's SCU interrupt trampoline calls in place of a program's handler, one for each
+ *                  vector: each one keeps MACH and MACL around the handler, which the trampoline doesn't (#424).
+ *    Version:      0.1.0
+ *    Created:      03-12-2026
+ *    Modified:     03-12-2026
+ *    Author:       Sebastian Toyos
+ */
+
+// Why. The BIOS's trampoline (scu/ic.h has its disassembly) pushes R0-R7, PR and GBR, and calls the handler with JSR,
+// as a function. GCC's SH ABI leaves MACH and MACL to the caller, so a handler in C that multiplies changes them under
+// whatever the interrupt stopped. That is what #424 measured: 962dafa7's system manager handler indexes its two OREG
+// buffers with a MUL.L, and music_sample's QOA decode, whose prediction is a MAC.L sum, got one wrong sample whenever
+// the interrupt came in the middle of one, which the LMS then carried for ~100 samples. The same handler without the
+// MUL.L played the whole music right.
+//
+// What runs. The BIOS calls __scu_ic_entry_N for vector SCU_IC_INTERRUPT_VBLANK_IN + N. It puts N * 4 in R0 (free:
+// the trampoline saved it, and the ABI doesn't keep it across a call) and branches to the common part, which keeps
+// PR (its own JSR changes it), MACH and MACL on the stack, calls __scu_ic_handlers[N], and gives them back.
+
+.macro MACRO_SCU_IC_ENTRY n:req
+.align 1
+.global __scu_ic_entry_\n
+.type __scu_ic_entry_\n, @function
+__scu_ic_entry_\n:
+        bra __scu_ic_entry_common
+        mov #(\n * 4), r0
+.size __scu_ic_entry_\n, . - __scu_ic_entry_\n
+.endm
+
+.section .text.__scu_ic_entries
+
+.irp n, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13
+MACRO_SCU_IC_ENTRY \n
+.endr
+
+.align 1
+.type __scu_ic_entry_common, @function
+__scu_ic_entry_common:
+        sts.l pr, @-r15
+        sts.l mach, @-r15
+        sts.l macl, @-r15
+        mov.l 1f, r1
+        mov.l @(r0, r1), r1
+        jsr @r1
+        nop
+        lds.l @r15+, macl
+        lds.l @r15+, mach
+        lds.l @r15+, pr
+        rts
+        nop
+
+.align 2
+1:      .long ___scu_ic_handlers
+.size __scu_ic_entry_common, . - __scu_ic_entry_common
+
+// The entries' addresses, by vector, for scu_ic.c.
+.section .rodata.__scu_ic_entries
+.align 2
+.global ___scu_ic_entries
+.type ___scu_ic_entries, @object
+___scu_ic_entries:
+.irp n, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13
+        .long __scu_ic_entry_\n
+.endr
+.size ___scu_ic_entries, . - ___scu_ic_entries

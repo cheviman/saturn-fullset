@@ -95,7 +95,8 @@ builds the library, installs it and the specs into `<toolchain>/sh2eb-elf/lib`, 
 `picolibc.specs`, and checks that a program reaching `_exit` only through `abort`, linked the way
 SaturnRingLib links (`-m2 -nostartfiles`, its entry, `-specs=nosys.specs`), links, and that the same
 link without the specs fails on `__exit` (the control). Janus's programs don't use either file: their
-binaries are the same with them installed (`docs/decisions.md`).
+binaries are the same with them installed (`docs/decisions.md`). [`../tests/nosys.py`](../tests/nosys.py)
+runs such a program on the native emulator too: `py sdk/tests/nosys.py <a build of the sdk>`.
 
 ## Windows
 

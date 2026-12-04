@@ -193,6 +193,15 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   must). On Linux the same six discs, 12 of 12 the same; hello's A.BIN is the same on both. `libnosys-saturn.a`
   came out the same bytes from the Windows and the Linux toolchain. macOS was not built (no toolchain for it yet,
   #19).
+  - **Run on the native** (03-12-2026, #247): `sdk/tests/nosys.py` builds `sdk/tests/nosys` with the toolchain alone,
+    linked as SaturnRingLib links (`-m2 -nostartfiles`, entry `___Start`, `-specs=nosys.specs`), as a disc folder with
+    the IP.BIN of the SDK's hello. The program writes `before abort` to the Mednafen debug port and calls `abort()`:
+    on Windows (round 4's emulator) the port holds that line alone and the run ends with the master's PC in `__exit`
+    and the interrupt mask at 15. Control: the same link without the specs fails on `__exit`. The default linker script
+    needs two things of a program run this way: its entry in `.text.unlikely` of the first object (in `.text` the
+    IP.BIN's loader jumped into `abort`; `-Ttext` doesn't move `.init`), and `objcopy -R .stack` (kept, the binary was
+    973 MB, up to 0x3FFFFF00). The shared Windows toolchain's installed `nosys.specs` and `libnosys-saturn.a` are the
+    repository's, byte for byte, so no toolchain was rebuilt.
 - **A program on the SGL face starts as SGL's does, not through Janus's start** (29-11-2026, #269). Janus's
   `__sys_init` starts every chip before `main` and clears VDP1 VRAM, both frame buffers, color RAM and VDP2 VRAM;
   SGL's start clears nothing and touches no chip before `main` (spec/sgl/system.md, "What SGL's start does before
@@ -1854,6 +1863,67 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     rules, not compared with the base's pixel for pixel. The games A/B (`build/i117_games_ab.py`, Virtua Cop, X-Men:
     Children of the Atom, Street Fighter Alpha and Daytona USA, frames 900 to 3600, `--jobs 1`): 16 of 16 the same
     pixel for pixel. Linux and macOS not run; no console run.
+- **The master's PC history count wraps: a state the emulator wrote always loads** (03-12-2026, #431). `machine.cpp`'s
+  `historyPcWritten` counts every master step. It was an `int32_t`: past 2^31 it went negative, and the bound #333
+  put on the loaded state (`>= 0`) refused the state the same executable had saved (the cause r6-speed found). It is
+  unsigned and unbounded now: it is masked to the ring's 64 entries where it is used, 2^32 is a multiple of 64, and
+  the state's bytes don't change (same `STATE_VERSION`). `state_corrupt` loads counts of 80000005H and FFFFFFF0H,
+  saves them back the same and loads again a frame later: with the old `machine.cpp` those two fail (the control).
+  - Measured on the joined round (499f1f38), Daytona USA, `build/daytona-race.json`: at frame 8900 the count is
+    2,183,758,259. The build without the fix refuses its own state; the fixed one loads it and frames 8901 to 9000
+    hash as the uninterrupted run's. The two builds' whole runs hash the same on all 9000 frames and their states
+    saved at 8900 are the same bytes. At 8700, where the issue's state was refused on 8e1ebd45, the count of this
+    base is still 2,131,636,333.
+  - Full Release build on Windows, ctest 52 of 52; the games A/B against the build without the fix (`--jobs 1`, ten
+    games at 900 to 3600 and `daytona-race` at 9000), 41 of 41 the same pixel for pixel. Linux and macOS not run.
+- **A short Start in Daytona USA's attract is acted on only at some moments; the pad path delivers it** (03-12-2026,
+  #432, open). Native only, BIOS 1.00a (U), pad 1 connected at frame 0; no console run.
+  - **The game reads the button.** With Start held from frame 2000 to 2020 on 8e1ebd45, 10 INTBACKs in `--events`
+    give the game F7H in port 1's first data byte (OREG2 in the layout read; ST-169-R1 figure 3.10), and the frames
+    hash the same as without the press up to 2900.
+  - **Both builds drop some presses.** One 20-frame Start every 40 frames from 1880 to 2640, each from a state saved
+    at 1840 (control: the run from that state without input hashes as the whole run, 960 frames, on both builds);
+    acted on = a frame within 40 of the press hashes differently. 8e1ebd45 acts on 1920, 1960, 2120, 2200 to 2280,
+    2360 to 2480 and 2600; the joined round (499f1f38) on 2000, 2040, 2120, 2200 to 2360 and 2640. The rest change
+    nothing up to 60 frames after the press. So the round did not fix the 2000: the moments moved.
+  - **A held Start is always taken, later:** held from 2000 on 8e1ebd45 the first different frame is 2081, held
+    from 2400 on the joined round 2443; both end in Mode Select at 2800.
+  - `//?` Why the game acts only at some moments is not proven. The presses and the holds fit a game that looks at
+    the button's level at sparse points, more than 20 frames apart in places, and latches nothing between them; its
+    code was not read. Whether a console drops the same taps is the test: short taps of Start along the attract.
+- **Daytona USA's race renders headless and its cars are drawn as their commands say; the 30-11 garbage is gone,
+  its fix not proven** (03-12-2026, #365). Native only, BIOS 1.00a (U) unless said; no console run.
+  - **The race headless:** pad connected at frame 0; Start at 1400, 2000, 2600, 3000 and 3400, C at 4200, 4800,
+    5400, 6000 and 6600, each held 20 frames. On 8e1ebd45: Mode Select at 3200, Circuit Select at 4600, Mission
+    Select at 6000 (its timer runs out), the rolling start at 9000. It is the A/B's `daytona-race`, frame 9000
+    (`build/i117_games_ab.py`, with `build/daytona-race.json` beside it). The issue's script, without the Starts at
+    3000 and 3400, stays in the attract on 8e1ebd45 (to 8400; to 9000 with 1.01a (U)) and on a build of round 4's
+    base (at 9000); the Start at 2000 is read and not acted on (#432, above).
+  - **The garbage:** the window's screenshot of 30-11 (core c80a1d8) has, at "ACCEL ON!", a block of noise under
+    CONDITION and random colours along the car's sides. The same moment has neither on 8e1ebd45 (frame 9000) nor on
+    534c3e3a (frame 6400, its timing). c80a1d8 headless never gets there: it hangs on Mission Select, the timer at
+    27, with C pressed there or not, with either BIOS (its own build, and 534c3e3a's tree with its `system_bus`).
+    534c3e3a, which changes the machine over c80a1d8 by #346's
+    read of DSTA (besides #49's observer of the SCU DSP and its reset of RA0 and WA0), reaches the race, and that
+    tree with c80a1d8's `system_bus` hangs again: #346 is what ended the hang. `//?` Which change removed the
+    garbage is not proven, as no headless run of c80a1d8 shows it: it is gone from 534c3e3a on, and #346 is the
+    likely one (with DSTA at 0 a program finds a level free while its transfer runs), unmeasured.
+  - **The attract's speckled cars** (frame 3600, on 9212ad39, 24864852 and 8e1ebd45): the near cars' textures, read
+    from that frame's VRAM through their lookup tables, are whole pictures (a green car's "23", sponsors' names,
+    wheels), drawn several times smaller with high-speed shrink: the colours are those textures' dots, sampled
+    (p.81, Figure 6.5 p.82). Not compared with a console.
+  - **The race's cars** are distorted sprites in colour mode 1 (Figure 6.18, p.101): at frame 9400, 604 of the
+    list's 618 drawing commands have CMDPMOD 14C8H (HSS, user clipping, ECD 1, SPD 1) and 9 1488H (SPD 0). The VDP1
+    needed no change. `vdp1_commands` has a case for each: 88 of 88; the controls fail them, HSS ignored (86 of
+    88, those two) and ECD ignored (83 of 88, those two and the three other ECD 1 cases).
+    The player's car at frame 9400 (commands 590 to 613) is those distorted sprites, some with the character
+    inverted, over one mesh polygon (CMDPMOD 05C0H, colour mode 0).
+  - **Measured with this change** (tests and docs only, the core is 8e1ebd45's): full Release build on Windows,
+    ctest 49 of 49, `test_vdp1_hss` with the main checkout's generated cases passes all four groups (536, 120,
+    824 and 74). The games A/B against `build/control-8e1ebd45` (`--jobs 1`, ten games at 900 to 3600 and
+    `daytona-race` at 9000): 41 of 41 the same pixel for pixel. X-Men vs. Street Fighter's 1800 to 3600 are the
+    BIOS CD player on both sides (it falls back there on this base), so they say nothing about the game.
+    Linux and macOS not run.
 - **A Janus disc's product ID is `saturn_add_disc`'s `IP_PRODUCT_ID`, `JANUS` by default** (23-11-2026, #167).
   libyaul's `ip.sx` fixed `T-99901G`, Real Bout Garou Densetsu's demo, which the native's table of games
   (`cart.cpp`'s `CART_GAMES`, from Mednafen's database) gives the 1 MB RAM cart: every Janus disc ran with a
@@ -3650,8 +3720,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   already holds that cycle: with the cache on the native charges the write its figure less the cycle and readInstr
   the cycle when the fetch is there (with the cache off the figure is kept whole, not measured). Charging both, as
   the rule's first version did (ede8280), gave the stores 3.73, 3.16, 2.57, 3.07. Stores with 1 or 2 NOPs after each
-  keep the bus's pace on the console (a loop of 33 cycles, as with none), which the write model doesn't carry over the
-  loop's branch: kept as known, #325. Variants measured and left: the cycle absorbed by a bus wait of the two
+  keep the bus's pace on the console (a loop of 33 cycles, as with none), which the write model didn't carry over the
+  loop's branch: #325, the next decision. Variants measured and left: the cycle absorbed by a bus wait of the two
   instructions between (loads at 0 and 1 NOPs fell to 1.22 and 1.49), and by the access's own wait (back-to-back
   writes fell to 3.47 against bus_timing's 3.60 and the holds would have to be fitted again for no case gained).
   - bus_timing: `HWRAM_CACHED_RL` 1.48 and `HWRAM_SWEEP` 9.15, the console's, out of the known list; the line fill
@@ -3663,6 +3733,62 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     frame 3620, against 489 without it), with this version and every variant tried (loads only, master only, half a
     cycle). The console pays the same cycle and runs the game whole, so the rule exposes another gap of the native:
     #326. The ten games' other changed frames with the first version were timing.
+- **A write goes through the bus state controller's one-level buffer, and the master's refresh takes the external
+  bus** (02-12-2026, #325; it replaces #117's "a write holds the bus B cycles from its start" and its fitted B).
+  The SH7604 manual 7.11.2 (pp. 210-211): the BSC provides a single write buffer level, so a store completes for
+  the CPU without waiting on the external cycle, and for reads the CPU must always wait until the operation ends.
+  So a write waits only until the buffer is free, which is when the external bus starts the write in it,
+  and a read or a fetch until every write has ended. 7.2.4 (p. 144) and 7.5.7 (p. 174, figure 7.25): a refresh
+  requested during an access runs after it; with the BIOS's registers (MCR H'0078, RTCSR H'0088, RTCOR H'36) it takes
+  six cycles every 216. The native works both from the master's registers, for both CPUs' writes.
+  - **Since r6's join this is SDRAM's rule only** (the last decision of 03-12-2026, #228): outside high work RAM the
+    buffer is free as the write ends, with the holds of before and no separate refresh.
+  - **The holds are the console's figures, not fitted any more.** A hold is the area's 8-writes-in-a-row figure plus
+    the loop frame's 4 states over 8 (0.50), less the refresh's share (210 / 216), which the bus adds back. High work
+    RAM comes to 3.99 / 4.00 / 3.99: the SDRAM write's four cycles (figure 7.18, Tr Tc Trwl Tap).
+  - Cycles a cached store, from `cache_timing`'s ticks (console 29-11-2026), N = 256:
+    | NOPs after each | console | native | native before | native, N = 1024 |
+    | --- | --- | --- | --- | --- |
+    | 0 | 3.609 | 3.594 | 3.586 | 3.60-3.61 |
+    | 1 | 2.605 | 2.602 | 2.859 | 2.61-2.62 |
+    | 2 | 1.676 | 1.656 | 1.867 | 1.67 |
+    | 3 | 2.102 | 2.074 | 2.074 | 2.09 |
+    `CACHED_S1` and `CACHED_S2` pass and left the known list, which is empty; the build before fails the two
+    (9.75% and 11.42%), and `--control flat` fails all 12. `bus_timing` passes, old and new. Its spaced writes moved
+    a little (native before, after, console): high work RAM 2.00, 2.03, 2.00; low 1.94, 1.97, 1.93; VDP1 frame buffer
+    2.06, 2.09, 2.06; colour RAM 2.06, 2.00, 2.03; sound RAM 15.44, 15.31, 15.37.
+  - **#227 stays open:** its Done when asks for 1% of each figure, and at N = 256 two and three NOPs are 1.17% and
+    1.30% off (they pass the test, whose tolerance is 1% and two ticks). The N = 1024 column is within 1%, the
+    console's side of it not measured.
+  - **Tried and dropped** (a simulation of the two discs' kernels): the buffer alone leaves two NOPs at 1.61
+    (the console's 1.68); freeing the buffer later in the external cycle breaks one NOP; a start latency on an idle
+    bus breaks one NOP; a longer hold without a refresh breaks zero and one NOP before two reach the console's.
+  - `//?` Reads take no refresh of their own: their figures were measured with it running and keep it inside. The
+    requests' phase is the system clock's multiples, not RTCNT's. Self-refresh takes nothing.
+  - **The ten games** (frames 900, 1800, 2700 and 3600, 8e1ebd45's emulator against this one, 02/03-12-2026): 23
+    pictures are the same and 17 differ. Each was upscaled and looked at against the open emulator issues; they are
+    the same programs reached at other frames.
+    - Daytona USA (1800, 2700, 3600) and its C.C.E. (2700, 3600): the cars elsewhere, "PRESS START BUTTON" in another
+      phase of its blink. 3600's car textures are #365's matter on both builds.
+    - Sega Rally (1800, 2700, 3600): the car and its dust elsewhere.
+    - Virtua Fighter 2 (1800, 2700, 3600): the intro runs about four frames ahead at 2700. Its arm over the whole
+      screen at 2688 and 2700 is the build before's 2692 and 2703 to 2705, pixel for pixel.
+    - X-Men: Children of the Atom (900, 2700, 3600): the attract runs ahead, a few frames at 2640 and more by 3500.
+      The black blocks at its 2640 are the game's own wipe (the stage gone at 2641, black at 2644; the build before
+      is black at 2650).
+    - X-Men vs. Street Fighter (1800, 2700, 3600): the build before is back in the BIOS's CD player (it returns there
+      near frame 1340, from #279's and #281's SMPC rules); this one goes on into the game. Those rules weren't
+      changed: only the timing moved, so these frames compare nothing.
+  - **#404, why `CACHED_S3` moves with the layout:** a case's figure is the difference of two runs, each in FRT ticks
+    of 8 cycles, and the tick's prescaler is not cleared by writing FRC, so where the code before lands moves each run
+    by a tick. Twelve copies of the case in one disc gave 1,438 or 1,439 and 2,870 or 2,871 ticks. The first copy's N
+    run gave 1,448: the N run also pays the kernel's cache misses when its lines aren't in the cache, which the 2N run
+    doesn't, and that is subtracted from the figure. With N = 1024 the native gives 2.09 (console 2.102 at N = 256).
+    With NOPs linked ahead of the kernels (`cache_timing.py --pad`: 4, 8, 12, 16, 32, 64, 1024, 4096, 8192, 8244
+    bytes) the native gives 2.074 or 2.078 and passes all; the build before, whose model is the same for this case,
+    fails it (2.070) with 32, 64 and 8192 bytes and passes with 4, 1024, 4096 and 8244.
+    `//?` The console's own move with the layout isn't measured: its disc has to run with two
+    layouts, so #404 stays open.
 - **The 68000's address error frame stacks the full 32-bit access address; the native core and the
   differential's oracle both do now** (28-11-2026, #222). M68000UM (Motorola 1993, as Freescale serves it): the
   bus error frame saves "the address being accessed by the aborted bus cycle" (6.3.9.1, p.6-16) as two words,
@@ -4089,7 +4215,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     emulator's 18 tests, `dispoff.bin` byte for byte as Windows', and the disc's four frames the same PNGs.
     macOS not run.
 - **The CPU's access to VDP2 VRAM with the display on waits for a CPU timing of its bank, or for a blanking**
-  (29-11-2026, #228). ST-058-R2 3.3: while the screen is displayed the VDP2 reads VRAM in a cycle of 8 timings (4 in
+  (29-11-2026, #228; the buffer's depth and the window were fitted again on 03-12-2026, at the end of this file).
+  ST-058-R2 3.3: while the screen is displayed the VDP2 reads VRAM in a cycle of 8 timings (4 in
   hi-res), the cycle pattern registers giving each bank's timings their access (p. 31), and the CPU's access "only in
   [the selected] timing", a read holding the CPU meanwhile, a write not while it fits in the buffer (pp. 35-36). The
   native (`SystemBus::slotWait`, `_vdp2VramOpen`): with the display off or in the V blank nothing is added; in a
@@ -4745,6 +4872,51 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   machine back as it was. The bytes are the host's (all three platforms are little-endian). The measure is
   `emu/tests/compare/save_state.py`: the run saved at frame N and the run loaded from that state give the same frame
   hashes past N and the same whole state at the end, with the uninterrupted run twice as the control.
+- **A save state is untrusted input** (#333): a file players pass around. Every walk checks what it reads that a chip
+  later uses as an index, a count, a position, a shift, a divisor or a length against what it indexes, with `StateIo`'s
+  `require`, `ioIndex`, `ioCount`, `ioFixed`, `ioSized`, `ioMax`, `ioEachFixed` and `ioEachMax`; a value outside it is
+  a `StateError`, and `loadState` puts the machine back. A length is checked before anything is resized. The format
+  doesn't change and neither does what a valid state loads to. Checked:
+  - Every `bool` is read as a byte of 0 or 1, and saved as one; every vector's length fits the bytes left.
+  - **SH-2** (both): the PC history's position; the fetch shortcut's offset in the cache's data, its entry and way;
+    the FRT's, WDT's and refresh timer's shift (under 32) and period (1 shifted by it).
+  - **SCU DSP**: PC, TOP, the jump address (-1 or a program address), the data RAM's page and read address, CT0-3.
+  - **68000**: the interrupt mask (0-7).
+  - **Scheduler**: the queue's length (one event a type) and each event's type; the line count (0, as before
+    the first frame, to 313) and the line.
+  - **Machine**: the field's lines (0 to 313) and cycles; the master's PC history (its length, its count). With
+    VRESO at 11B, the VDP1's height no taller than the VDP2's, whose buffers its composition reads.
+  - **Bus**: the VDP1's VRAM, frame buffer and registers, the VDP2's VRAM, registers and color RAM at their sizes;
+    the sprite window's length; the SCU's interrupt table (its length, each bit under 32) and each DMA transfer's
+    level; every controller's kind; INTBACK's position in its collection; the line's cycles and the field's lines
+    (`latchFieldTiming`'s values); the VDP2's timings a cycle (4 or 8) and write buffer (2 words); the MIDI-OUT count.
+  - **CD block**: the sector buffers', partitions', filters' and TOC's lengths (a block the load itself makes gets
+    them too); the free list's and each partition's length and buffers; the filters' and the drive's connections
+    (none or 0-23); the first and last track; the transfer's list (its length, each buffer, none virtual in a write),
+    position, filter, and the words left against the buffer they are in; the file system's partition and buffer
+    position; the file table's count (254).
+  - **Cartridge**: the memory's length, which its type fixes.
+  - **VDP1**: the output's size and buffer; both banks (256 KB); the bank geometry (TVMR's three); the interlace
+    step, color RAM mode, character size and command count.
+  - **VDP2**: the size and every buffer of the frame by it; each composed image's screen; the field, first line, line
+    step, band and forced field; the 32-bit view's and the rotation latches' lengths, each latch's table and line colour.
+  - **SCSP**: the ring's positions and count; each slot's number, attenuation, attack accumulator, MDL, ISEL, IMXL,
+    frequency shift, LFO position, waveforms and sensitivities; the DSP program's IWA, EWA, MASA and CRA; the CDDA
+    ring's write offset and pending bytes; RBL and RBP.
+  Not checked, because every use masks them or compares them only: addresses (VRAM, RAM, the DSPs' and the SH-2's),
+  the VDP1's drawing position and return, the SCSP's modulation sources and TEMP addresses, switch values with a
+  default. The SCSP's decoded program is zeroed when the engine is made: before the first decode a state carried the
+  host's memory in it. A field added to a walk gets its check with it.
+  Measured (02-12-2026, Windows, `emu/tests/machine/state_corrupt.cpp`, ctest `machine_state_corrupt`): 140
+  corrupted states are each refused with the machine's state byte for byte as before, one more on a CD the load makes
+  itself, and the machine's own states load (before the first frame too). Under AddressSanitizer the same, with no
+  report. The control, that build with `StateIo::require` checking nothing: 137 of the 140 are accepted, and the bad
+  CD the load makes; the other 3 are still refused by #264's length check. Running 3 frames on each of the 137
+  (`--use`): 12 write outside their buffers by AddressSanitizer's report (the VDP1's frame buffer, output and display
+  bank, 9 of the VDP2's buffers), a band step of 0 hangs the run, and 124 run with no report. Why each of those 124 is
+  silent wasn't looked at one by one //? (an array inside a larger object, which the sanitizer doesn't guard, or a
+  field 3 frames of an idle loop never use). `save_state.py` (saved at frame 1000, compared to 1400) is the same on
+  ten games, seven of them on the US BIOS 1.00a and three on the Japanese 1.01: frames and final state byte for byte.
 - **The save state keeps the SCU DMA's transfers in flight** (version 3; #264, #326): the merge of #264 with #329
   compiled and left them out, since nothing makes a new member part of the walk. A loaded run would then have lost
   the end interrupt of a transfer still running, and started the next one before the engine was free.
@@ -5506,6 +5678,476 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     #423 waits for it.
   - **Not measured:** macOS; the console, which #281's collection from V-BLANK-OUT, #282, #283 and #285's VDP1 dots,
     #289's timers and #295's zeroed RAMs wait for; the make build.
+- **Every SCU interrupt handler runs through an entry of Janus's that keeps MACH and MACL** (#424, 580c6568,
+  03-12-2026). `scu_ic_ihr_set` keeps the program's handler in a table (`scu/scu_ic.c`) and gives the BIOS that
+  vector's entry (`scu/scu_ic_entries.sx`), which saves PR, MACH and MACL around a JSR to it. The SH-2 saves only SR
+  and PC when it takes an interrupt (SH7604 hardware manual 4.1.2, p. 66), the BIOS's trampoline R0-R7, PR and GBR
+  (scu/ic.h has its disassembly), and GCC's SH ABI leaves MACH and MACL to the caller.
+  - **The cause of #424:** with #423's two buffers, `_system_manager_handler` indexes `_oreg_buf[_oreg_fill]` with
+    `mul.l r4,r1; sts macl,r0` for each byte it copies (music.elf's objdump), and the QOA decoder's prediction
+    (`libcodec/qoa_sh2.sx`, MULS.W then STS MACL) took the handler's product when the interrupt came between the two:
+    one wrong sample, carried by the LMS some hundred samples. It is why the double buffer failed with the old cadence
+    too, and why the buffer merely doubled (no index, no multiply) passed. The stream's window held MUSIC.QOA byte for
+    byte at frames 688-712 (580c6568's measurement).
+  - **Measured on Windows** (24864852's emulator built in a worktree, BIOS 1.01a (U); the shared `build/emu-msvc` was
+    from 30-11, before #357, and runs game2d at 30): music_sample.py passes with #423's input and its loop control fails
+    at the loop; `music_mac_control`, the SMPC's handler set straight in the BIOS's table, fails at its start.
+    scu_mac: no wrong sum of ~100,500 across 120 interrupts, its control 114. pong.py passes with one delay, 2 fields,
+    for the whole match (566 frames), and pong_control fails at frame 147.
+  - **Entries only for the vectors `scu_ic_interrupt_t` names (40H-4DH):** the A-bus's external interrupts (50H-5FH,
+    SCU user's manual Table 2.1, p. 26-27) assert in `scu_ic_ihr_set`, where the BIOS's call took any vector. Nothing in
+    the SDK sets them.
+  - **Not measured:** Linux (the round's join), macOS, the console; other BIOS revisions.
+
+- **The VDP1's compositor takes palette sprites from colour RAM as the VDP2 does** (#316, 02-12-2026): one read,
+  `Vdp2::colorOfCram`, so colour RAM mode 2 keeps its 8 bits a channel (ST-058-R2 3.4, p.42: the colour RAM's data is
+  used for scroll screens and palette format sprites alike). `_cram5` cut them to 5.
+  `emu/tests/vdp1/cram_mode2.cpp` takes its values from the manual (adding and equal images, so none depends on #169's
+  arithmetic); with the shift put back its 4 mode 2 cases fail and the mode 0 one passes. `cc_ratio.py --control`
+  passes (the base 056effe5 fails its 12 sprite patches of row A). Ten games, 40 frames: all the same as the base's.
+  Not measured: Linux and macOS (the round's coordinator), the console.
+- **A line is cut only when it is longer than the vertex range** (#146, 02-12-2026): -1024..1023 (ST-013-R3 6.7,
+  p.105), so 2047 dots an axis, and the quad's edge buffers hold 2048. The 999-dot cut was htmlsaturn's; htmlsaturn
+  is legacy and keeps it. `emu/tests/vdp1/long_shapes.cpp`: with 999 put back 8 of its 10 cases fail and the two
+  999-dot ones pass; with the old 1024-entry edge buffers alone the two shapes over 1024 rows fail.
+  `mic3d_ortho1`'s table 5, which the console draws and the base left black, is drawn; `mic3d_ortho4` (control) gives
+  the base's frame. `mic3d.py` no longer excuses a face over 999 dots: the 18 modes whose discs had one pass
+  (the base fails modes 2 and 14 with the check strict). Ten games, 40 frames: all the same.
+  //? A vertex outside the range (bits 15-11 not copies of bit 10) is taken as 16 bits and its long lines are cut;
+  the manual doesn't say what the VDP1 does, and the console is unmeasured.
+
+- **`saturn_headless --trace` hashes color RAM and VDP2's registers every frame** (02-12-2026, #272). The line ends
+  with `cr=` and `r2=` after `au=`: FNV-1a of color RAM's 4 KB and of VDP2's 0x200 register bytes, the bank `--dump`
+  writes as `vdp2-regs.bin` (so what it holds in the read-only registers, #363, is what both give). `--trace
+  <frame>` writes the two blocks as `cr_cpp_<frame>.bin` and `r2_cpp_<frame>.bin`. The earlier fields keep their
+  places; `perf_meter.py` reads `f=` and `mc=` by name, `power_on_again.py` compares up to ` an=`, and htmlsaturn's
+  side (`trace.mjs`) ends at `au=`.
+  Measured on Windows, 2400 frames of Daytona USA, Street Fighter Alpha and Sonic 3D Blast: every line equals the
+  build before's up to ` cr=`; on five frames where both fields change, a run of N+1 frames with `--dump` gives
+  line `f=N`'s `cr=` and `r2=` and not `f=N-1`'s; `--trace 1717`'s two blocks hash to their line's. ctest 38 of 38
+  (a fresh build, the generated case files absent). Not run: Linux (the round's joint run) and macOS.
+
+- **SCU timer 1's interrupt comes at its dot, as a scheduler event** (02-12-2026, #287). Loaded at H-Blank-IN and
+  counted down one per dot (SCU User's Manual p.31): `EV_SCU_TIMER1` is set at the load's cycle plus the count left
+  times the dot's cycles, carried across lines when the count is longer than one, and a DMA level with start factor
+  100B starts there. TENB and the mode bit are read when the count reaches 0 (`//?`, the manual doesn't say), and the
+  SCU's own delay from the 0 to the SH-2 is taken as none (`//?`, not measured on the console). Save states are
+  version 5. Without a scheduler (unit rigs) the interrupt stays at H-Blank-IN.
+  Measured on Windows: `timers.cpp` 21 of 21; with the event replaced by the H-Blank-IN placement, eight of the nine
+  cycle cases fail (the ninth, a count of 427 dots, ends on the next H-Blank-IN, where both rules agree) and the
+  twelve of #275 pass both ways. ctest 38 of 38. A save state at frame 1500 of Street Fighter Alpha gives the same
+  300 frames and the same state at 1800. Ten games at four frames against 056effe5, with #272: 39 the same picture,
+  Street Fighter Alpha's 900 different. On that frame the rule off gives the base's picture and its 900 trace lines;
+  the event alone, with the interrupt left at H-Blank-IN, gives the full rule's picture: the title's animation is at
+  another phase once a CPU slice is cut at the timer's dot (traces part at frame 691, the first timer 1 interrupt).
+  Not run: Linux (the round's joint run), macOS, the console.
+
+- **The native's SH-2 cache address array is the manual's, and #243's CCR-to-array delay is not modelled**
+  (02-12-2026, #311). The array landed with #116 (figure 8.11, p. 226; the way from CCR's W1-W0, 8.4.9, p. 225; a
+  write goes to the selected way, with no tag compare). `emu/tests/sh2/cache.cpp` now also checks table 8.3's LRU
+  bits through it and the written way (66 checks; with the partition sent to the bus, 24 fail). `sdk/tests/sh2_cache.py` on the native: its way read passes (ways 0 to 3 hold lines 3 to 0), and
+  the control disc's fails (way 0 holds none of the lines). `//?` The probe
+  (W1/W0 written, the array read on the next instruction): the console gave the way before in the control disc and
+  the way just selected in `sh2_cache`; the native gives the way before in both. The difference is inferred from
+  the two layouts (a fetch between the write and the read in one), not measured on its own, so it stays named at
+  `_addressArrayRead`.
+- **The native SH-2 accepts no interrupt right after LDC, STC, LDS or STS** (02-12-2026, #413). SH7604 hardware
+  manual 4.6.2 and table 4.10 (p. 75): right after an instruction that disables interrupts (LDC and LDC.L, STC and
+  STC.L, LDS and LDS.L, STS and STS.L) interrupts are not accepted, though address errors are; 6.3.2 items 3 and 4
+  (p. 121) say the same of the user break. Each of the 24 handlers sets `Sh2::irqHold`, so it holds in a delay
+  slot and in a translated block too, and `_stepBegin`, the one acceptance point, takes it down at the next
+  boundary: no NMI, no request, no user break there. It is the core's boundary that is held, not the request's
+  model. A CPU marked idle with something to accept runs the held instruction. The flag is in the save state
+  (version 5). A delayed branch and its slot were already one step (4.6.1). Checks: `emu/tests/sh2/irq_hold.cpp`
+  (42 checks; with the hold taken out of `_stepBegin`, 34 fail and the 8 controls pass. `ubc.cpp`'s two "the break
+  is taken once LDC lowers the mask" cases encoded the old rule and now expect the PC one instruction later; with
+  the hold out, 4 of their checks fail). ctest 39 of 39 on Windows. The ten test games against 056effe5 (frames 900
+  to 3600 every 900): 40 of 40 the same picture. Console: not run; the disc #413 asks for is still to be written.
+
+- **The native's SYSRES, clock change and CDOFF/CDON reach the chips** (02-12-2026, #278, #279, #280;
+  ST-169-R1).
+  - **SYSRES** (p.29) powers the console on again when its 100 ms end: the machine takes the chips apart and wires
+    them as power-on does (#332's code, `machine.cpp`'s `systemReset`) and carries over the backup RAM, the SMPC's
+    SMEM and clock (only a cold reset clears them, p.44), the boot ROM, the region, the disc, the cartridge and the
+    controllers. The frame in progress ends there. `//?`: a RAM cartridge reads 0 after it and a backup cartridge
+    keeps its contents (p.29 names only the internal backup RAM); what the console's RAMs read is not measured.
+  - **CKCHG352/320** (p.30-31) put VDP1, VDP2, SCU and SCSP at their power-on values and the master gets its NMI
+    when the command ends (a type A command, p.13); work RAM, backup RAM and the CD block are kept. The power-on
+    values are the bus constructor's, copied from a bus built then. `//?`: where within the 100 ms the chips are
+    reset (here at the end; dotsel and the slave change at the write); what "VRAM: Not retained" reads as (zeros,
+    the framebuffer and the colour RAM with it); the sound RAM and the 68000 are in neither of p.30's lists and are
+    left as they are.
+  - **The VDP1's write-only registers keep what they held through the clock change; PTMR goes to 00B** (ST-013-R3,
+    section 4: apart from PTMR, the write-only registers hold undefined values following a reset or power-on; see
+    4.3 for PTMR). `//?`: what they hold on the console. Zeroing them was tried and dropped: Street Fighter Alpha
+    (one CKCHG352, at 316.6 M master cycles) then showed a band of stale sprites from frame 3480 to 3750; leaving
+    them alone gave the picture of a run without the chips' reset.
+  - **CDOFF** (p.28) holds the CD block: its state and buffer are dropped, its registers read 0, writes are lost.
+    **CDON** (p.27) releases a held block from the power-on state, the disc found as at power on. The block is on at
+    power on (p.2, Table 1.1), so only CDOFF holds it. `//?`, none of it measured on the console: what the block
+    does while held, the state and time CDON leaves. Janus's `__reset()` (crash and assert screens) sends CDOFF and
+    reads nothing from the disc after it.
+  - MSHON stays doing nothing: p.13 makes it type A and p.22 says only "Turns on master SH-2"; what a master that
+    issues it sees is not stated (`//?`).
+  - The save state is version 5 (the held CD block and the command pending its end).
+  - **Measured** (Windows, MSVC Release): `smpc_commands` 102 checks, 0 failed, 1 open (#281); ctest 39/39. Controls,
+    each put back alone and each failing: SYSRES doing nothing (4 checks), the clock change's reset left out (4), PTMR
+    left as it was (2), the NMI at the write too (3), the VDP objects kept (1), CDOFF only moving CDRES (3), the backup
+    RAM not carried over (1), SMEM not carried over (1).
+  - **The ten games** against 056effe5 (`build/i117_games_ab.py`, `--jobs 1`): 19 frames the same, 21 differ (daytona
+    1800/2700/3600, daytona-cce 2700/3600, rally 1800/2700/3600, sfa 900/3600, vcop 900/1800/2700/3600, vf2
+    1800/2700/3600, xmen 2700, xvsf 900/2700/3600). All 21 are the NMI's time: with the NMI back at the COMREG write
+    and the rest as now, the 21 are 056effe5's pictures; with the NMI at the command's end and no chip reset, the 21
+    are this version's, pixel for pixel. The game starts at least 100 ms (6 NTSC fields) later, so a sampled frame of
+    a moving scene is another moment of it (xvsf 2700 goes from a white screen to the fight). No sampled frame changes
+    from SYSRES, CDON/CDOFF or the chips' reset.
+- **An INTBACK for the peripherals alone issued with the display active collects at once** (03-12-2026, #281,
+  #279; found under #322). A regression of the round 5 join (8e1ebd45): X-Men vs. Street Fighter went back to the
+  BIOS CD player at frame ~1340, so its 1800/2700/3600 frames in every A/B were the BIOS menu.
+  - Bisected by building each merge of the join: 24864852, 41bfd27b, 970bcef3 and e4c18169 reach the game, and so
+    does the smpc branch alone (18899322, without round 4). It is #281 and #279 together.
+  - The cause, from `--events`: after its CKCHG352 (NMI at frame 1328) the game's V-BLANK-OUT handler issues an
+    INTBACK for the peripherals alone (IREG1 08H). #281 answered it at the next V-BLANK-OUT, 478,700 cycles later
+    at 28.6 MHz. #279's NMI at the command's end moves the game's phase, so its main loop's wait on SF (about
+    18 x 14,560 cycles) starts in the middle of the field. It gives up at 602,646,268, ~6,000 cycles before the
+    answer, sends SSHOFF and calls the BIOS.
+  - ST-169-R1 gives the INTBACK a window, V-BLANK from 300 us after V-BLANK-IN to V-BLANK-OUT. That is p.17,
+    figure 2.5 and p.56's paragraph on the optimized collection; p.56's paragraph on the collection not optimized
+    says "after 300 us prior to V-BLANK-IN", the one place that reaches into the display, so three against one.
+    Collection begins at V-BLANK-OUT for an INTBACK issued in the window (#281, kept). One issued outside it is
+    not described.
+  - The game is the evidence for that case: it runs on the console, so the console answers well within its wait,
+    well before the next V-BLANK-OUT. So an INTBACK for the peripherals alone issued with TVSTAT's VBLANK at 0
+    (ST-058-R2 p.22, `BUS_TVSTAT_VBLANK`) collects at once, its batch at `SMPC_LATENCY_CMD` as every batch.
+    `//?`: the exact time; the game's wait is its upper bound. The continue of an INTBACK with the status still
+    waits for the next V-BLANK-OUT (no program seen that needs otherwise).
+  - Measured on Windows: `smpc_commands` 108 checks, 0 failed, 0 open; round 4's case (issued in V-BLANK, waits
+    for V-BLANK-OUT) now issues its INTBACK after `vblankIn()`, the window it names, and passes. The control, the
+    old rule put back alone (always wait for V-BLANK-OUT), fails the new case ("no interrupt without a
+    V-BLANK-OUT") and passes the rest. emu ctest 49 of 49 (the six tests with generated case files not
+    registered; none is the SMPC's).
+  - The ten games against control-8e1ebd45: (`build/i117_games_ab.py`, `--jobs 1`): 37 frames the same, 3 differ, all X-Men vs. Street Fighter (1800, 2700, 3600): the BIOS CD player before, the game after (loading, the fight, the attract); the rule is the change's only one. xvsf 3560-3640 on this build are byte for byte the frames of the diagnostic switch #322 used..
+  - A console probe would settle the time (to file): a disc that issues an INTBACK for the peripherals alone at a
+    known line after V-BLANK-OUT and records, on the FRT, when SF falls and the SMPC interrupt comes, with the
+    same INTBACK issued in V-BLANK as the control. Done when the console's figure is in this entry and the
+    native's latency matches it or carries the measured value.
+
+- **`cpu_instr_trapa` and `cpu_reg_vbr_set` are compiler barriers** (03-12-2026, #414; #358's class). TRAPA calls
+  the handler of its vector (SH7604 hardware manual 4.5.2, p. 74), which reads and writes memory GCC can't see, and
+  after `ldc ...,vbr` every exception and interrupt reads its vector from the new table (4.1.3, table 4.3, p. 69), so
+  the table's stores have to be done by then. Both asms now clobber `"memory"`; the SH-2 needs nothing more, as it
+  executes in order.
+  - **Seen with LTO** (`sh2eb-elf-gcc -m2 -mb -O2 -flto`, a partial link of a function for each, old header and new):
+    `shared = 1; trapa(32); shared = 2;` lost the store of 1 and started with the `trapa`; now it stores 1, traps and
+    stores 2. `table[67] = first; vbr_set(table); table[67] = second;` put the `ldc` first and stored only the second;
+    now first, `ldc`, second.
+  - **No SDK program calls either one** (only the definitions; tests/sh2_exceptions writes its TRAPA in assembly), so
+    nothing built changes: the 2333 `.bin` files of the SDK's Release build are byte for byte the same before and
+    after, with no new warning.
+
+- **libmic3d starts the FRT's counting only where it isn't running** (03-12-2026, #415; #390's rule). `__perf_init`
+  and the slave's start ask `cpu_perf_counting()` before `cpu_perf_init`, which puts that CPU's count of FRC wraps
+  back to 0; the slave's own copy of TIER's OVIE is gone. `__perf_init` is empty unless libmic3d is built with
+  `MIC3D_PERF=1`, which nothing in the build sets, so the master's side only showed in such a build.
+  - `tests/mic3d_perf.py` (a build with `MIC3D_PERF=1`): the interval across `mic3d_init` gave 4294714377 ticks
+    against 336901 before (9 wraps lost), and 336894 against 336890 now; the control, which calls `cpu_perf_init`
+    after `mic3d_init`, loses its wraps both times.
+  - `mic3d/split.py`, `mic3d/dual.py` (also `--stale`) and `perf_meter.py` pass before and after, with the same
+    verdicts. Their times moved both ways (measured with #416 in the same build, so not isolated): split's master
+    alone by -97 to +84 us a disc, its split frames by -68 to +142 us, its slave by -7 to +4 us; dual's speedup 1.14
+    both times.
+
+- **`vdp2_tvmd_vblank_in_next_wait` counts fields with the display off** (03-12-2026, #416). With TVMD's DISP 0,
+  TVSTAT's VBLANK reads 1 all the time (ST-058-R2, TVSTAT, p.21), which is what the native does; the wait skipped
+  VBLANK-OUT then and found VBLANK-IN's flag set. It now asks the V counter when the display is off, latched by a read
+  of EXTEN (p.19; VCNT p.24), against VRESO's 224, 240 or 256 lines (TVMD, p.17).
+  - **Chosen over documenting that it can't**: the V counter is the VDP2's own, needs no interrupt and no timer of the
+    program's, and Janus's start-up already waits for its line 0 with the display off (`_vdp1_init`). //? That it runs
+    with DISP 0 is not in the manual and not measured on a console: `tests/field_wait` shows it on the screen, and
+    #416 stays open for that run.
+  - **Janus's start-up takes longer**: `_vdp1_init`'s two waits of a field before each frame buffer change are made
+    with the display off and waited for nothing. They wait now, as their comment says; `vdp1_sync_interval_set` and
+    the crash screen wait too when the display is off.
+  - `vdp2_tvmd_vblank_in_wait` and `vdp2_tvmd_vblank_out_wait` keep reading the flag; `vdp2/tvmd.h` says what they do
+    with the display off.
+  - `tests/field_wait.py` on the native: six fields with the display off took 80 FRT ticks before and 336897 now,
+    336898 with it on; the control, the old wait, still takes 81. `jobs_perf.py`, `frt_perf.py` (and `--control slot`),
+    `field_length.py` (and `--control swapped`), `crash.py` and sh2_exceptions' disc pass; the SDK's build adds no
+    warning. The rest of the SDK's checks, which a boot two fields longer could move, weren't run.
+
+- **Every scheduler event is dispatched at its own cycle** (03-12-2026, #418). The frame loop runs the CPUs from
+  event to event, but after a segment `runFrame` added it to the clock without starting the segment's count again
+  (`markSegment`), so `cycleAlive()` counted the segment twice: a handler, and everything it started, saw its event
+  one segment late (on Street Fighter Alpha's H-Blank-IN about a line, 1709 cycles). #287 had worked around it for
+  timer 1 alone, with a `markSegment` in its handler; now `runFrame` starts the count again after every segment and
+  after the frame's last catch-up, and timer 1's own call is gone. The events themselves were already queued at their
+  cycles: what moved is what a handler reads as "now" (an event-factor SCU DMA's start, the write-time of what it
+  raises). The fix is the loop's, so it is the same for all six event types (H-Blank-IN, V-Blank-IN/OUT, CD sector,
+  SCU DMA end, timer 1); the test reaches three of them.
+  `//?` A segment that overshoots its event (`masterAhead`, an instruction longer than the cycles left) is still
+  dispatched at the overshoot's cycle, as before.
+  Measured on Windows (MSVC Release): `emu/tests/machine/event_cycle.cpp`, an SCU DMA level 0 started on V-Blank-IN,
+  V-Blank-OUT and timer 0 (SCU User's Manual p. 163), its first write read back from the run's progress: 0 cycles off
+  in all three; with the two `markSegment` calls taken out of `runFrame` (the control), all three fail, 1368 and 1369
+  cycles late. In the first field timer 0 counts from its power-on 0 (no V-Blank-OUT has cleared it yet, p. 55), so
+  its compare value N is met at line N - 1's H-Blank-IN. ctest 50 of 50. The ten games against 8e1ebd45 (four frames
+  each, `--jobs 1`): 40 of 40 the same picture (X-Men vs. Street Fighter's 1800 to 3600 are the BIOS CD player on
+  both sides, so only its 900 says anything). Speed: 89 fps before and after over the 80 runs (-0.2% of the time;
+  per game from -9.6% to +7.9%, the runs' own spread: before and after alternate but are not counterbalanced).
+  Not run: Linux, macOS, the console.
+
+- **The VDP1 draws its list on the system clock, from its trigger** (03-12-2026, #387). Before, the whole list was
+  drawn in one go at the frame's end, and CEF and the draw end interrupt came with it. Now:
+  - **The start.** A drawing starts at the PTMR write with PTM 01B (`Vdp1::trigger`, from the bus's PTMR hook), or
+    at the frame change with PTM 10B (`Vdp1::plot`), "starts drawing automatically with frame change" (ST-013-R3
+    4.3, p. 45). 10B starts only when the frame actually changes: X-Men: Children of the Atom (10B, FCM and FCT
+    written in its V-Blank-OUT handler once it reads CEF) stopped on a black screen when 10B started at every field.
+  - **The time.** Each table's fetch starts at the cycle the tables before it took: `VDP1_FETCH_CYCLES` (15) a
+    table and `VDP1_DOT_CYCLES` (1) a dot walked. Both are `//?` in `vdp1.h`: the manual gives no figure and the
+    console hasn't been measured (an issue of its own). COPR moves at each fetch (4.8, p. 55). The draw end
+    command's fetch ends on `EV_VDP1_END`, which sets CEF and raises the interrupt (4.6, p. 52).
+  - **Each table is read at its fetch's cycle** (`Vdp1::walkTo`). The SCU DMA is brought to that cycle first
+    (`SystemBus::scuDmaCatchUp`), and the next fetch is `EV_VDP1_END`'s wake. The first try walked the whole list at
+    the start, ahead of the clock. It missed Sega Rally's list: the game writes it by SCU DMA from V-Blank-IN, and
+    its 10B drawing starts a line later. The car was missing at frames 1800 and 2700 of the ten-game A/B; with the
+    walk on the clock it is back. `//?` A table's dots are put when its fetch starts, not one at a time.
+  - **The change** is at the H-Blank-IN one line after V-Blank-IN (`VDP1_CHANGE_LINE`). ST-013-R3 gives that line
+    for the VBE switch, the one that ends the display of a line right after the V-blank IN interrupt (System
+    Register Settings Switch Timing, p. 35). `//?` It is taken for the frame change too, because the programs bound
+    it from both sides:
+    - Janus's sync reads CEF in its V-Blank-IN handler and needs the change not done yet. With the change at
+      V-Blank-IN, perf_meter's disc never wrote its record.
+    - X-Men reads CEF in its V-Blank-OUT handler and needs the change done by then. With the change at V-Blank-OUT,
+      it stopped on a black screen.
+  - **A drawing the change finds unfinished is cut**: no interrupt, and BEF <- CEF (0) (4.6, p. 52-53). With FCM 1
+    and no change asked for, the drawing goes on in the next field (4.2, p. 39). A list that links to itself never
+    ends.
+  - **The order at the change**: the banks are swapped, then the new bank is erased and the 10B list is drawn into
+    it ("Erase by V-blank and change in next field", 4.2, p. 39). The first try drew before the swap, so the new list
+    was displayed at once, one frame ahead of the console.
+  - **VDP1 VRAM is kept across the clock change** (`SystemBus::_clockChangeReset`). `//?` Not measured on a console.
+    Street Fighter Alpha writes PTMR=1 after its CKCHG352 and counts lines until CEF; with VRAM cleared to zeros the
+    list has no draw end command (4.6, p. 53), and the game hung.
+  - **Without a scheduler** (a test's rig) the whole list is still drawn in `plot()`, as before.
+
+  **Measured** on Windows (MSVC Release):
+  - **`emu/tests/vdp1/draw_time.cpp`**: 13 of 13. Lists of 0, 8, 64 and 400 polygons take 4, 146, 1134 and 7062
+    loops of the program to their draw end. A list longer than its field is cut with no interrupt and EDSR 0. The
+    same list with no change asked for ends in the next field with CEF. A list that links to itself never ends.
+    The control (the draw at the frame's end: `plot()` always taking the rig's path, and the PTMR hook's start left
+    out) fails 7 of 13.
+  - **ctest**: 51 of 51.
+  - **`perf_meter.py`** passes. The VDP1's time from the start to the draw end interrupt, in cycles: END 67, FEW
+    2228, MANY 108460, CUT more than 746653, automatic 386528 (the meter 382624).
+  - **The ten games** against the #418 build (`--jobs 2`): 25 frames the same, 15 different. Each different frame
+    was looked at, and every one is a whole picture:
+    - Sega Rally 1800: the car is there on both sides; the dust is another moment. Rally 2700 and 3600 are another
+      moment.
+    - Daytona USA 1800, 2700 and 3600, and Daytona C.C.E. 2700 and 3600: the attract demo at another moment (3600's
+      ranking screen comes up earlier).
+    - Street Fighter Alpha 3600 and Virtua Cop 2700: the demo at another moment.
+    - X-Men 900: the same intro, a frame on.
+    - X-Men vs. Street Fighter 900: the intro at another moment. On the #418 build its 1800, 2700 and 3600 are the
+      BIOS CD player (it falls back about field 1340). With #387 they are the game: NOW LOADING, and the
+      Ryu/Cyclops handshake at 3600.
+    - Both X-Men games run.
+  - **Speed**: the #418 build 108.9 fps, this one 107.1 (-1.6%), over Rally, Daytona and Street Fighter Alpha at
+    1800 frames, interleaved ABBA.
+  - Not run: Linux, macOS, the console. The fetch and dot costs are not a console measurement.
+
+- **VDP1_FB_WLS holds the console's 2.06; the 2.25 of 30-11 is not reproduced** (03-12-2026, #347).
+  `bus_timing.py`'s spaced longword write to the frame buffer measures:
+
+  | build | BIOS | VDP1_FB_WLS | off the console's 2.06 |
+  |---|---|---|---|
+  | 8e1ebd45 | US | 2.06 | 0.12% |
+  | #418 | US | 2.06 | 0.12% |
+  | #387 | US | 2.06 | 0.12% |
+  | #387 | JP | 2.09 | 1.64% |
+  | #387 | EUR | 2.03 | 1.40% |
+
+  - The JP and EUR figures are within the test's slack (1% plus two ticks). EUR fails the four VDP2 beam cases,
+    the same before #387: PAL boots, NTSC figures.
+  - With today's disc, the builds the issue named measure 2.03, not 2.25: c80a1d8, b6a2778e, c49f80b8 and 056effe5.
+    So the 2.25 went with the 30-11 disc, not with the emulator. `//?` Which part of that disc moved it is not known.
+  - One count of the case's timer (the FRT, 8 cycles over 256 iterations) is 0.031 an access. The spread from boot
+    to boot is that one count, and it is the same in every *_WLS case. Nothing that belongs to the VDP1 moves it.
+  - The frame change no longer comes at the frame's end (#387), and the case is unchanged by it.
+  - Not run: Linux. No fix was made, so there is no control that fails.
+
+- **The VDP1 charges no time until the console gives it; #428's disc measures it** (03-12-2026, r6-join's fix, #428).
+  Sebas, on the 15 cycles a table and 1 a dot of #387: "el costo de hardware por algo que inventamos, no tiene que
+  existir, tiene que ser como dice el hardware, porque sino no sirve como referencia para el emu".
+  - **What the native does until the console is measured.** `VDP1_FETCH_CYCLES` and `VDP1_DOT_CYCLES` are 0
+    (`vdp1.h`, `//?` #428). A list is walked whole at its start (the PTMR write, or the change with PTM 10B), its
+    tables read on that cycle after the SCU DMA is brought to it, and its draw end (CEF, COPR, the interrupt) comes
+    on the same cycle. No change finds a list unfinished, so none is cut.
+  - **A loop needs a bound, not a time.** A list that links back has no draw end to fetch. With no time a table, the
+    walk on the clock never reached the change and never returned: Sonic 3D Blast (all four frames) and Sega Rally
+    (2700, 3600) stopped the native in the A/B. The walk now stops after `VDP1_VRAM_TABLES` tables, the 16,384 that
+    VDP1 VRAM holds (tables every 20H, VRAM to 7FFFFH, ST-013-R3 5.4): past that the list has gone round. The drawing
+    waits, unfinished and CEF 0, for the change or a new start, as the console's does (4.6, p. 53). `//?` The console
+    draws a loop's parts again until the change; here 16,384 tables' worth (a half-transparent part can differ).
+  - **Why this invents the least.** The options, measured on r6-join (499f1f38) with each:
+
+    | option | what an unmeasured figure decides | measured |
+    |---|---|---|
+    | #387's 15 a table and 1 a dot | which tables a change cuts, when CEF and the interrupt come, which CPU and DMA writes a table sees | mic3d's near-clipped pieces lost (near1, near3, ortho0-3, subdivide, modes); a pre-clipping model (no time outside the area, the other field's lines free) brought mic3d back, but modes 21 and 22 still lost mesh 6's piece, by 786 cycles |
+    | the time kept, no cut at the change | when CEF and the interrupt come, which writes a table sees | not built: it keeps a figure the manual doesn't give |
+    | no time (chosen) | nothing | modes 89 of 89 (21 and 22 included), the mic3d steps, the ten games whole |
+
+    What it breaks of the manual: transfer-over (4.6, p. 52-53), a list too long for its field, never happens, and
+    LOPR at the change is always the draw end's table. A program that needs a drawing to take time (one that starts
+    a list and writes it after, or arms what the draw end interrupt sets only after its PTMR write) is not served:
+    the ten games have none.
+  - **What of #387 stands without a time, and what waits for one.**
+    - Stands: the start (PTMR 01B at its write, 10B at the change only when the frame changes), the change at
+      `VDP1_CHANGE_LINE`, BEF and LOPR at the change, the order at the change (swap, erase, draw), VDP1 VRAM kept
+      across the clock change, each table read on its fetch's cycle with the SCU DMA brought to it first. Sega Rally's
+      car (its list written by SCU DMA from V-Blank-IN, its 10B drawing a line later) is there at 1800, 2700 and 3600:
+      the DMA has landed by the change.
+    - Street Fighter Alpha writes PTMR=1 after its CKCHG352 and counts lines until CEF: it needs an order (CEF does
+      come), not a time. Its four frames are the same.
+    - Waits for a time: COPR's progress (it goes from the list's top to its draw end on one cycle), the draw end's
+      moment, transfer-over and the cut at the change. The walk on the clock (`Vdp1::walkTo`, `EV_VDP1_END`) is kept:
+      the console's figures go into the two constants.
+  - **The pre-clipping and interlace rules of the first fix are dropped.** They charged no time to dots outside the
+    system clipping area (Pclp 0, Figure 6.6, p. 83) and to the other field's lines (DIE, 4.2, p. 39). With no time at
+    all they change nothing, and how the console judges them is #428's disc's question (cases RIGHT, STRAD, BELOW and
+    ENTER, Pclp 0 and 1).
+  - **#428's disc** (`sdk/tests/vdp1_timing`, `sdk/tests/vdp1_timing.py`): 41 cases, three runs each, timed from the
+    PTMR write to the read that sees CEF on the master's FRT (phi/8), interrupts off, frame buffers in manual mode
+    (FCM 1, FCT 0) so no change cuts a drawing: the preamble and draw end alone (the floor), 16 to 1024 skipped tables
+    and local coordinate commands, polygons of 8 to 128 dots a side, 64-dot sprites in colour modes 0-5 and smaller
+    ones, shadow, half-luminance, half-transparency, Gouraud and mesh, polygons right of, across, below and coming
+    into the area with Pclp 0 and 1, and the 64-dot polygons with the poll loop slowed (16, 64, 256): the control that
+    the CPU's reads don't slow the drawing. COPR's changes are kept for SKIP_64, POLY_64 and SPR64_M5. On the native:
+    with #387's figures it gives them back (POLY_64 65,792 cycles, COPR every ~4,096); with none, every case ends at
+    16-32 cycles. `--control` (no draw end command) times out on all 123 runs. On the SAROO card as
+    `E:\SAROO\ISO\V-428 vdp1 timing` (vdp1_timing.iso SHA-1 83ad1f1f); its version line, "vdp1_timing 0.1.0 (#428)",
+    is on every page.
+
+  **Measured** on Windows (MSVC Release), the fix against r6-join (499f1f38):
+  - `emu/tests/vdp1/draw_time.cpp` 10 of 10: lists of 0, 8, 64 and 400 polygons reach their draw end at the same
+    count of the program's loops (1); ten screen-sized polygons in 1-cycle mode end in their field with BEF 1; a
+    self-linked list leaves CEF 0 and the machine runs on. The control, #387's figures, fails 5 (146, 1134 and 7062
+    loops; the ten polygons cut, EDSR 0). The control for `VDP1_VRAM_TABLES` is the A/B above: without it Sonic 3D
+    Blast and Rally never return a frame (600 s).
+  - ctest 57 of 57.
+  - `modes.py`: 89 discs passed (NTSC 0-27 with 21 and 22, and the rest); `--control`: caught.
+  - The mic3d steps (mic3d.py's 41 cases and the 11 other steps, subdivide): 52 of 52 as expected (the 6 that must fail fail, the 46 that must pass pass); subdivide passes.
+  - `perf_meter.py`: passed. The VDP1 time from the start to the draw end interrupt is now about 66 cycles for every list but the endless CUT one (the meter 376: its own reads); the automatic list, started at the change, 386,475 (the meter 382,632).
+  - The ten games, r6-join against the fix (`--jobs 2`): 30 the same, 10 different, each looked at, every one a
+    whole picture at another moment: Daytona USA 2700 and 3600 (3600: the ranking screen on r6-join, the demo on
+    the fix), Daytona C.C.E. 3600 (the same ranking over another moment of the track), Sega Rally 1800, 2700 and 3600
+    (the car there; the dust, the credits' background), Virtua Fighter 2 1800 and 2700 (the intro's other shots),
+    X-Men 2700 (the same attract, a frame on), X-Men vs. Street Fighter 3600 (r6-join's Ryu/Cyclops handshake with
+    Cyclops cut, the fix's demo fight: see below).
+  - **X-Men vs. Street Fighter's Cyclops** (cut at 3600 on r6-join) is the game's own race, not the VDP1's: its
+    Timer 0 handler clobbers MACL between the MULS.W at 06023210 and the STS MACL at 06023212, and its dispatcher
+    (0x060008F4) doesn't save MACH and MACL (#322, #326). #325's write buffer and refresh moved Timer 0 into that
+    window (one hit, at mc 1663541490, frame about 3553; Cyclops whole at 3552, cut at 3556). On a build with the
+    knobs: holding Timer 0 off that window, or the write buffer off, gives the whole Cyclops; the VDP1's figures
+    halved give r6-join's picture byte for byte (de6e1902). The VDP1 doesn't decide it. With this fix the game is at
+    another moment at 3600.
+  - Not run: Linux, macOS, the console (the disc waits for Sebas's photos).
+
+- **A crashed program runs at a steady time per frame: the alerts written are bounded, and the doorbell's bursts
+  have a budget** (03-12-2026, #318, part 2; part 1, SSHON on a running slave, waits for the console). The issue's
+  disc is the spec side's (SGL linked), so the storm is a program of our own: both SH-2s on an undefined code from
+  every vector (`emu/tests/machine/exception_storm.cpp`), measured with a sampling profiler (StackWalk64 on the
+  emulator's thread, Release with symbols; WPR needs elevation here). With R15 on a multiple of four the storm
+  already ran flat (about 2 ms a frame for 1,000 frames, folded alerts). Two costs of the emulator's own appeared:
+  - **The log.** With R15 2 off a multiple of four every loop takes an address error at an address no one named
+    before, so no fold of equal alerts catches it: each was written whole with its dump (about 4 MB of stderr a
+    frame; profile: 46.6% in `NtWriteFile`, 12.9% in `warnFlush`, which walked up to 4,096 kept entries for each new
+    one, the rest formatting and freeing the strings). To NUL the frame stayed at 45-166 ms with no trend; **with the
+    output captured by the process that ran it, as the sweep runner does, it grew from 106 ms to 588 ms a frame in
+    400 frames** (2.2 GB captured), which is the issue's growth. //? That the SGL storm itself had a misaligned R15
+    is not shown: its report names address errors, and its disc is not run on this side.
+    - Now, for one kind of alert at one PC, the first 16 heads are written and the rest only counted; past 4,096
+      heads in all, new ones are counted (before, written whole and not kept, #196); `warnFlush` reads only the
+      entries with a count. Alerts under those limits are written as before.
+  - **The doorbell's burst.** Past that, the walk showed 3.4 s a frame from frame 890: the master's stack was
+    crossing 01000000H-017FFFFFH, where each write raises the slave's input capture and the bus runs the slave up to
+    400 instructions at once, beside its own time (the burst that lets a slave see two doorbells apart). About
+    28,000 exceptions a frame rang it without end: in one frame the slave ran 563,717,489 cycles against the
+    master's 449,184 (profile: 99.9% inclusive under `SystemBus::_mmioWriteDevice`).
+    - The bursts of one frame now get a frame's worth of SH-2 cycles at most; past it the write only raises the
+      capture. The most any of the ten games used in a frame (3,600 frames each) is 11,002 cycles (Sega Rally), and
+      Daytona USA's race 4,458, against a frame's 449,000: no game reaches it. The count is a frame's own, reset at
+      its start, so the save state is unchanged. //? On the console the slave runs beside the master all the time;
+      the burst stands for that and is not measured.
+  - **Measured** (Windows, MSVC Release): the storm's 1,000 frames take 1.45 to 3.2 ms a frame per block of 100,
+    18 KB of alerts. Controls: the same test against the base's `sh2.cpp` fails on the log (407 MB of alerts in the first 100 frames, 139 ms a frame); with the
+    bound and without the budget it fails on time (3,381 ms a frame in the last block against 1.6 in the first).
+    ctest 56/56; the ten games against 8e1ebd45 (`build/i117_games_ab.py`, `--jobs 1`): 40 frames the same, 0 differ;
+    Sega Rally's 3,600-frame `--trace` byte for byte. Not run on Linux or macOS here; nothing on the console.
+- **Daytona USA's race does not reach the console's rate on this machine; profile-guided optimisation is what moves
+  it, and it is an option of the build** (03-12-2026, #366, part: the rate in the window stays open). AMD Ryzen 9
+  5900XT, Windows 11, MSVC Release; #365's input, the race on screen by frame 9000. The heavy queue runs two jobs at
+  once here, so single runs vary a lot: runs interleaved and counterbalanced, signs read rep by rep.
+  - **The cause** (own sampling profiler, StackWalk64: WPR needs elevation), frames 8400-9600 of the core. Without
+    composing every frame: the SH-2s 51.9%, VDP1's plot 28.7%, the SCSP 5.8%, the 68000 3.0%, other 10.4% (mostly
+    the state's load). Composing every frame, as the window does: the SH-2s 39.8%, VDP1 23.1%, VDP2's composition
+    21.4%, the SCSP 4.2%, the 68000 2.2%, other 9.2%. The race gives every chip more work at once and all of it runs
+    on one thread: both SH-2s instruction by instruction, VDP1 pixel by pixel in line, then the composition. No one
+    function stands out: by self time `Sh2::step` with `_stepBegin`, `_stepEnd` and `readInstr`, VDP1's per-pixel
+    path (`_lineColumn`, `_figureDot`, `_getpixel`, `_putpixel`, `_drawLine`, `_iterateLine`, `_readPattern16`) and
+    `ScspEngine::_executeDsp` (4.5%). Nothing in the profile is a cost without a purpose that a local change removes.
+  - **Link-time optimisation alone** (frames 7800-9600, 6 reps, medians with the state's load): 52.8 against 57.4 fps
+    not composing (5 of 6 reps faster), 46.2 against 44.0 composing, and no difference in the window. Not made the
+    default.
+  - **Profile-guided optimisation.** `-DSATURN_EMU_PGO=GENERATE`, build, run it on discs of one's own **composing
+    every frame** (`--frame-hashes`; with MSVC `pgort140.dll` beside the program), `-DSATURN_EMU_PGO=USE`, remove the
+    program, build. Off by default: the profile is made from discs that aren't in the repository. Trained with `--png`
+    only (it composes the last frame alone) it gave 75.0 against 52.8 fps not composing and nothing composing (46.3
+    against 46.2): code the training never ran is optimised for size.
+  - **Measured** (trained on Sega Rally 2,400 frames, Virtua Fighter 2 1,800 and Sonic 3D Blast 1,800, never on
+    Daytona). The race alone, frames 9000-9600, 4 reps, median seconds with the state's load: 21.36 against 16.04 not
+    composing, 25.99 against 20.04 composing; PGO faster in every rep. Per frame, the state's load taken off (2.68 s
+    and 2.53 s with one frame, 6 reps): the core alone 31.2 ms (32 fps) without PGO and 22.6 ms (44 fps) with it;
+    composing and hashing every frame, 38.9 ms (26 fps) and 29.2 ms (34 fps). The window's runs below, at another
+    moment's load, are faster than the composing headless ones.
+  - **The window** (`saturn --dev --rate-log --load-state`, from frame 7800, sound on at volume 0; each build twice,
+    medians of the one-second lines): frames 7830-8180, 41.6 and 40.4 fps without, 54.8 and 53.8 with PGO; frames
+    8300-9000, 59.8-59.9 both, paced, 32-40 ms of sound queued ahead and no gap; the race from frame 9100, 36.3 and
+    36.5 without, **44.2 and 44.9 with PGO**. In the slow stretches the queue is empty at every frame (lead 0, one gap
+    a frame): the paced path (`core_thread.cpp`: 3 frames ahead, `CORE_WAIT_MS`) only waits while the queue is full,
+    and the limit is the core. **So the race neither plays at the console's rate nor keeps the sound whole here.** It
+    needs about 1.36 times this machine's single-thread speed with PGO (60/44), 1.7 times without, or the core
+    splitting VDP1 and VDP2's composition off the SH-2s' thread, which is not done. //? Neither is measured on a
+    faster machine.
+  - **The development layer** shows the sound queued ahead and the gaps beside the rate (the second's lowest, in ms,
+    and the frames whose sound found the queue empty; a pause or a loaded state counts none). `--rate-log` writes them
+    once a second; `--load-state` without `--frames` starts the window's first game from a state.
+  - **The picture and the machine unchanged:** the PGO build against 8e1ebd45, the ten games 40 sampled frames the
+    same, 0 differ; Daytona's 9,600-frame `--trace` from power-on
+    byte for byte (9,617 lines). The window's test `app_core_thread` passes, and the new row was seen on screen.
+  - Found on the way, not fixed: a state saved past about 2^31 master instructions (Daytona by frame 7800) is refused
+    on load ("master PC history count is out of range": `historyPcWritten`, an int32, wraps negative). The timing
+    runs that load a state were built without that check.
+  - Not run on Linux or macOS (their PGO flags either); nothing on the console.
+- **The emulator's fifth round and round 6 of 02/03-12-2026, joined and verified once for each platform** (#146,
+  #228, #247, #272, #278, #279, #287, #311, #316, #318, #322, #325, #333, #347, #365, #366, #387, #404, #413-#416,
+  #418, #423, #424, #431, #432). emu-r5's five branches over 24864852 (the SH-2, the SMPC, the SCU's trace, the native
+  VDP1, the save state) and round 6's eight over them (pads and QOA, the SDK, the events at their cycle and the VDP1
+  over time, speed, Daytona, X-Men vs. Street Fighter, the SH-2's writes, the VDP2's slots), each one's measurements
+  in its own commits, plus three fixes made at the join: the VDP1 charged no draw time until the console measures it
+  (65670194, #428: #387's guessed costs cut libmic3d's near-clipped pieces), the PC history's count in 64 bits
+  (33b559a4, #431), and #325's write-buffer rule kept to SDRAM (48edaf58, #228: compress.py's VDP2 control). 6ea59972
+  is the tree that ran.
+  - **Windows** (MSVC, VS 18 2026 x64, no window, no development layer): the emulator's ctest, 58 of 58.
+  - **Linux** (WSL, GCC, Ninja, from a copy of 6ea59972): the host tools, the emulator and its ctest (52 of 52: the
+    six tests on generated case files exist only in Windows's build folder), and the whole SDK (571 discs).
+  - **The ten games and Daytona's race, A/B against emu-r5's join (8e1ebd45):** 19 of 41 frames the same, 22 differ,
+    each looked at frame by frame: other moments of the same attract modes, none showing a fault. X-Men vs. Street
+    Fighter plays from 1800 to 3600, where 8e1ebd45 fell back to the BIOS's CD player (#281's INTBACK answered at the
+    next V-BLANK-OUT; fixed in round 6), and Cyclops is whole at 3600 (#427 is the game's own race). Daytona's race at
+    9000 looks the same on both: #365 stays open.
+  - **Not measured on this tree:** macOS; the console, which #404's cache_timing discs, #428's VDP1 timing disc,
+    #426, #427 and #432 wait for; the SDK's README run (the SDK round on top of this one runs it); bus_timing,
+    cache_timing and compress.py --trace, which passed on 48edaf58's branch with the same emulator code.
 
 ## Hardware on the bench
 
@@ -5579,3 +6221,100 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   R0, the same calls print `FFFFFFFF`, and the probe, with its hex printer kept from assuming the range,
   prints the same. //? The console's text for those discs (#252 names them) says whether the console's R0
   is H'FFFFFFFF too; it does not change who dropped the characters.
+- **#424 as a race in libcodec's stream (the CD window, `stream.c`) or in the feed's handshake (`scsp_feed.c`)**
+  (03-12-2026). It was the SMPC handler changing MACL under the QOA decoder (above, in force): with the handler entered
+  through Janus's entry and nothing changed in the stream or the feed, music_sample.py passes with #423's input every
+  field, and with the handler straight in the BIOS's table it fails.
+
+- **The native's timing as the cause of Ryu's missing tiles in X-Men vs. Street Fighter's attract** (03-12-2026,
+  #322). The tiles go missing through a race in the game that the console has too. Measured on the switchable
+  merge-8 build (`m8-275diag`, INTBACK status at 265 us broken, 225 us whole, the issue's sweep), with write and
+  read watchpoints and the master's MACL at the exceptions:
+  - The game builds frame N's sprite list by copying frame N-1's sorted list (WRAM-H 0603B000, 8 bytes an entry:
+    x, y, pattern, attributes) into 0603D000. The copy's first source entry is R7 = `MULS.W R14,R7` (at 06023210)
+    then `STS MACL,R7` (06023212); with R7 = 0 it starts at 0603B140.
+  - At frame 3517 the SCU Timer 0 interrupt (level 12, vector 43H) is accepted at 06023212 in the broken run and
+    at 06023210 in the whole one, one instruction apart. MACL is 0 when it enters and 8 when the main code gets
+    back to 06023212: the Timer 0 handler uses the multiplier and its path doesn't save MACL (#227, #424). So
+    R7 = 8 and the copy starts one entry late. Ryu's first entry (pattern 7EH at x 6, his left edge) is dropped,
+    and every frame after copies the shorter list, so the loss lasts the scene (frames 3517 to 3640). Up to frame
+    3516 the two runs' WRAM-H is the same but stack residue.
+  - The SH-2 accepts an interrupt after MULS.W: table 4.10 (SH7604 manual 4.6, p. 75) holds interrupts back only
+    after a delayed branch or an LDC, STC, LDS or STS. The console takes the same exception at that boundary.
+  - So the picture depends only on whether Timer 0 is accepted at that boundary, which the INTBACK sweep moved in
+    and out of. With the INTBACK fix above, which brings the game back to its attract on this base, frames 3560 to
+    3640 are whole. They are whole in all 19 runs of two sweeps made with the same rule as a diagnostic switch
+    (its frames 3540-3640 equal the fix's byte for byte): INTBACK status at 75 to 450 us (10) and the peripheral
+    batch's latency at 500 to 12,000 cycles (9). There the status time no longer moves the game at all (byte for
+    byte; 20,000 us does). //? Whether the console falls in the window in that scene is not measured: a console capture
+    of the attract would show it, and a missing left edge on the console would be this same race.
+
+
+- **The VDP2's write buffer is 4 words and the CPU's window at a line's end 258 cycles** (03-12-2026, #228; before,
+  2 and 265). The native passed bus_timing's display-on cases and still made lone writes wait far longer than the
+  console: on the console's own disc (compress 0.2.0's trace build, `53bc4326`, A.BIN 88,248 B; run of 29-11-2026)
+  Huffman into VDP2 VRAM cost 331.72 cycles a byte on A.BIN against 250.4, 479.45 on PCM8 against 328.5, 282.54 on
+  MTEX against 217.7, with A.BIN's high work RAM figure at 197.45. **The cause is the buffer's depth**, which
+  29-11 left a `//?`: bus_timing can't tell it (it passes at every depth from 2 to 16: the blankings set its long
+  runs). Fitted on MTEX and PCM8 (a disc of the two, window 265, depths 2, 3, 4, 5, 6, 8, 16): Huffman MTEX 282.5, 248.2,
+  221.4, 198.1, 181.8, 160.8, 127.5 (console 217.7); PCM8 479.6, 388.1, 329.2, 304.4, 304.4, 304.4, 304.4 (328.5).
+  Only 4 puts both within 2%. ST-058-R2 p. 36 says only that some writes don't wait ("two word write access").
+  - **Checked on files the fit didn't use**, the console's disc, console | before | now: A.BIN huffman 250.4 |
+    331.72 | 245.89; rle 25.9 | 29.60 | 27.18; lz77 137.1 | 136.78 | 135.30; prs 150.3 | 148.76 | 148.65; lz4 196.1 |
+    189.87 | 195.54; lzsa2 203.6 | 203.87 | 203.61; copy 6.0 | 6.33 | 6.41. MTEX huffman 217.7 | 282.54 | 221.45,
+    rle 53.4 | 55.15 | 54.23; PCM8 huffman 328.5 | 479.45 | 330.04, rle 50.3 | 55.74 | 51.28.
+  - **The window**: with 4 words bus_timing's four pass from 255 to 272 cycles (250 fails all four), and the tree's
+    trace disc's memcpy into VDP2 VRAM gives 29.56 at 255, 28.46 at 258, 27.75 at 259-261, 25.82 at 270, 24.74 at
+    272 (console 28.16): 258.
+  - **That memcpy figure is the beam's, not a rate** (dead as a thing to fit a model on): its two runs last under a
+    field each. Moving the beam the VDP2 sees against the program by 0 to 260 lines in steps of 20 (a temporary
+    knob), the console's disc gives -3.76 to 38.84 and the tree's -3.78 to 40.92, about 2.2 a line near the native's
+    phase. At the native's phase: the console's disc 31.96 before (+13.5%; 29.53 on the 29-11 native, the same disc)
+    and 32.71 now (+16.1%), the tree's disc 27.76 before and 28.48 now (+1.1%). So #228's "within 5%" holds on the
+    tree's disc and not on the console's; a start two lines earlier would give it there. The huffman figures are
+    runs of many fields.
+  - **Measured** (Windows, MSVC): bus_timing.py passes (BIOS 1.00a (U)): ON_RL 237.54 (console 238.75), ON_WL -8.33
+    (-8.07), B1_RL 105.98 (105.87), B1_WL 5.61 (5.62); B0 with every timing the CPU's 40.97 and 5.60, the
+    display-off figures, which is the manual's and not measured on a console. The control, a build whose VDP2 VRAM
+    access charges the display-off figure, fails ON_RL (40.94), ON_WL (5.60) and B1_RL (40.97). compress.py
+    --trace (0.2.3) now checks MTEX's and PCM8's rle and huffman against the console within 5%: 1.59%, 1.73%,
+    1.99%, 0.49% (BIOS 1.01a (U)); the control, emu-r5-join (8e1ebd45), fails PCM8 rle (10.81%), PCM8 huffman
+    (46.00%) and MTEX huffman (29.78%). ctest 55/55; state_corrupt's too-long buffer is now one past the depth.
+    Not run on Linux or macOS here.
+  - //? Open on the console: the cycle-pattern-all-CPU rows (bus_timing's `VDP2 cpu`), and a copy into VDP2 VRAM
+    with the display on over many fields, which would pin the window without the beam's phase.
+- **#325's queued write buffer and separate refresh are SDRAM's; any other write keeps the buffer to its end**
+  (03-12-2026, #228, r6's join). On the join (499f1f38) `sdk/tests/compress.py`'s control failed: a memcpy into VDP2
+  VRAM, display off, 6.08 cycles a longword against the console's 6.22 (29-11-2026). The same disc on five builds:
+  8e1ebd45 6.23, #228's refit alone (6920e45f) 6.23, the join without #325 (e86dde4d) 6.23, #325 alone (1aef1723)
+  6.07, the join 6.08. The cause is #325's rule applied to every area; it was measured on high work RAM.
+  - **What each choice gave**, outside SDRAM, with a temporary switch on the join:
+    | the buffer is held until | memcpy into VDP2 VRAM | `bus_timing` |
+    | --- | --- | --- |
+    | the write starts (#325) | 6.08, fails | passes |
+    | halfway through it | 6.16, fails by 0.02% | passes |
+    | it ends, with #325's holds and refresh | 6.25 | fails VDP2 VRAM WB and WW, colour RAM WW, sound RAM WLS (1.9-3.9%) |
+    | it ends, holds and refresh as before #325 | 6.22 | passes |
+  - **The rule** (`BusWaits::sdram`, `Sh2::_busWaitAdd`): SDRAM's write leaves the buffer as the bus starts it, takes
+    the refresh by itself and has its holds without the refresh's share (#325). Any other write leaves it as it ends,
+    with the hold fitted that way before #325 (VDP2 VRAM bytes and words 5.37, colour RAM 5.31, sound RAM 19.01 and
+    19.02), the refresh inside it as inside the reads' figures. No new constant and no new save state field.
+  - **Measured** (Windows, MSVC, BIOS 1.01a (U)): compress.py: ctl 6.12 / 12.20 / 6.22 against 6.16 / 12.16 / 6.22;
+    the control, the join, fails VDP2 VRAM (6.08). bus_timing.py passes (the three known dual cases, #230).
+    cache_timing.py passes; the control, 8e1ebd45, fails CACHED_S1 and S2 (9.90%, 11.66%). compress.py --trace passes:
+    PCM8 rle 51.08 (console 50.30), PCM8 huffman 323.54 (328.50), MTEX rle 54.24 (53.40), MTEX huffman 211.41
+    (217.70, 2.89%). ctest 58/58. Not run on Linux or macOS here.
+  - **#228's refit holds on the join** without this change too (--trace there: within 3.01%), so the 4-word buffer and
+    the 258-cycle window stay. Its memcpy into VDP2 VRAM with the display on stays the beam's: console 28.16; the
+    tree's disc 25.48 on the join and 28.11 now, the console's own disc (53bc4326) 29.35 and 32.29.
+  - `//?` Why SDRAM differs is not in the SH7604 manual (7.11.2 says one level and no more); what is known is that its
+    write's last two cycles are the SDRAM's own (Trwl and Tap, figure 7.18). Outside SDRAM only the VDP2 VRAM memcpy
+    tells when the buffer is free; stores with one or two NOPs between them (as `cache_timing`'s on high work RAM) into
+    VDP2 VRAM, VDP1 VRAM, low work RAM and sound RAM have no console figure.
+  - **The ten games** (frames 900, 1800, 2700 and 3600, the join 499f1f38 against the join with this rule): 28
+    pictures the same, 12 differ, each upscaled and looked at. Daytona USA (1800, 2700, 3600): the cars elsewhere and
+    "PRESS START BUTTON" in another phase of its blink. Sega Touring Car (1800, 2700, 3600): only the "YES" of the
+    clock question in another phase of its blink. Virtua Fighter 2: the intro further along at 1800, and 2700 is
+    pixel for pixel frame 2703 of the join without #325 (e86dde4d), the arm over the whole screen. X-Men: Children of
+    the Atom (2700, 3600) and X-Men vs. Street Fighter (2700, 3600): the attract at another point; the squares on
+    Cyclops at 3600 are on both builds. Apart from VF2's 2700 the frames were not matched frame by frame.

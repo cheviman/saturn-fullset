@@ -150,11 +150,25 @@ come on top of this (the SDK milestone's issues).
    stereo at 22,050 Hz, encoded as QOA by the build, with an introduction and a loop to the sample after it. It needs
    the 68k toolchain too. B reads a file meanwhile, and A stops and starts the music. `music_sample.py` holds the
    sound that comes out against the disc's file, decoded apart, past the point where it loops; the control disc's
-   loop begins in the wrong place, and its check must fail at the first sample of it:
+   loop begins in the wrong place, and its check must fail at the first sample of it. The MAC control (#424) sets
+   the SMPC's handler straight in the BIOS's table, without Janus's entry that keeps MACH and MACL, and the sound
+   must leave the music somewhere (it did at its start, 03-12-2026):
 
    ```
    py sdk/tests/music_sample.py build/sdk/samples/music/music.cue
    py sdk/tests/music_sample.py build/sdk/samples/music/music_control.cue --control
+   py sdk/tests/music_sample.py build/sdk/samples/music/music_mac_control.cue --mac-control
+   ```
+
+   The SCU interrupt entries' test (#424): the BIOS's trampoline calls an SCU interrupt's handler as a function and
+   keeps neither MACH nor MACL, which a handler in C may change, so `scu_ic_ihr_set()` gives the BIOS an entry of
+   Janus's that keeps them. `scu_mac`'s main loop sums 64 products with MAC.L again and again while SCU timer 0's
+   handler multiplies once a frame, and must have no wrong sum; the control sets the handler with the BIOS's call
+   alone and must have some. It reads the native's `--mednafen-debug`:
+
+   ```
+   py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac.cue
+   py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac_control.cue --control
    ```
 
    The 2D layer's test (#119) draws `tests/layer2d/scene.h`: sprites and shapes through the layer's
@@ -203,7 +217,7 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/game2d/primitives.py build/sdk/tests/game2d/primitives_sprite.cue --expect-fail "from (73, 129) to (82, 136)"
    py sdk/tests/game2d/primitives.py build/sdk/tests/game2d/primitives_camera.cue --expect-fail "from (7, 171) to (138, 190)"
    py sdk/tests/game2d/pong.py build/sdk/samples/pong/pong.cue
-   py sdk/tests/game2d/pong.py build/sdk/tests/game2d/pong_control.cue --expect-fail "frame 79 of the match differs"
+   py sdk/tests/game2d/pong.py build/sdk/tests/game2d/pong_control.cue --expect-fail "frame 147 of the match differs"
    py sdk/tests/game2d/features.py build/sdk/tests/game2d
    py sdk/tests/game2d/limits.py build/sdk/tests/game2d
    py sdk/tests/game2d/cost.py build/sdk/tests/game2d/game2d_cost.cue
@@ -1547,6 +1561,22 @@ python3 sdk/tests/bus_timing.py build/sdk
 python3 sdk/tests/bus_timing.py build/sdk --control flat
 ```
 
+What the VDP1 takes to draw a list, for the console (#428): [`tests/vdp1_timing`](tests/vdp1_timing) starts the VDP1
+on lists of known commands by a PTMR write and times each on the master's FRT until EDSR's CEF says its draw end
+command was fetched, three runs a case, with interrupts off and the frame buffers in manual mode so no change cuts a
+drawing: the preamble and draw end alone (the floor), skipped tables and local coordinate commands (16 to 1024),
+polygons of 8 to 128 dots a side, 64-dot sprites in each colour mode and smaller ones in two, the colour calculations
+and mesh, polygons outside, across and coming into the system clipping area with pre-clipping on and off, and the
+same polygons with the poll loop slowed (the control that the reads don't slow the drawing). Three cases keep COPR's
+changes with their time. Its pages are for the console's photos; `tests/vdp1_timing.py` runs it on an emulator, checks
+that every run saw its draw end and prints the figures, to compare with the console's once they are in the script.
+`--control` runs the lists without their draw end command, and every run must time out:
+
+```
+python3 sdk/tests/vdp1_timing.py build/sdk/tests/vdp1_timing
+python3 sdk/tests/vdp1_timing.py build/sdk/tests/vdp1_timing --control
+```
+
 What a load or a store that hits the cache costs at different spacings (#227): [`tests/cache_timing`](tests/cache_timing)
 times kernels of 8 longword loads or stores on a cached line, each followed by 0 to 3 NOPs, and 8 loads from the data
 array, the master alone, with bus_timing's method, and shows each case's figure and ticks on one page. The SH7604
@@ -1576,6 +1606,18 @@ native emulator with `--sci-out` (the discs print through the SCI): their ticks 
 ```
 python3 sdk/tests/field_length.py build/sdk
 python3 sdk/tests/field_length.py build/sdk --control swapped
+```
+
+Waiting for fields with the display off (#416): with TVMD's DISP 0, TVSTAT's VBLANK reads 1 all the time (ST-058-R2,
+TVSTAT, p.21), so `vdp2_tvmd_vblank_in_next_wait` counts them by the V counter then, latched by reading EXTEN, against
+the lines VRESO says the display has. `vdp2_tvmd_vblank_in_wait` returns at once with the display off, and
+`vdp2_tvmd_vblank_out_wait` never returns. The check, [`tests/field_wait`](tests/field_wait), samples the flag and
+the V counter with the display on and off and times the same fields counted by the wait in both states, by the FRT,
+which must agree within 1 %; its control, the wait as it was, waits for no field with the display off. //? That the V
+counter runs with the display off is not measured on a console: the disc shows its numbers on the screen for that.
+
+```
+python3 sdk/tests/field_wait.py build/sdk
 ```
 
 The SCSP's envelope rates, for the console (#202): [`tests/scsp_envelope`](tests/scsp_envelope) plays every AR, D1R,
@@ -1642,6 +1684,17 @@ before, and must come out short by whole wraps:
 
 ```
 python3 sdk/tests/jobs_perf.py build/sdk
+```
+
+`libmic3d` counts the same way (#415): its slave, and its master when the library is built with `MIC3D_PERF=1`
+(`__perf_init` is empty otherwise), start the FRT's counting only where `cpu_perf_counting` says it isn't running, so
+a program's `cpu_perf` interval across `mic3d_init` keeps its wraps. The check,
+[`tests/mic3d_perf`](tests/mic3d_perf), builds the library with `MIC3D_PERF=1` and measures as `jobs_perf` does, with
+`mic3d_init` in the second interval's middle; the control calls `cpu_perf_init` after it, what `__perf_init` did
+before, and must come out short by whole wraps:
+
+```
+python3 sdk/tests/mic3d_perf.py build/sdk
 ```
 
 ### The performance meter

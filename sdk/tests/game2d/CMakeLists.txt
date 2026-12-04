@@ -5,9 +5,9 @@
 #               game2d_text is the text at the screen's edges (#373), for features.py. game2d_meter_<case> is
 #               libmeter beside the fourth palette and the fourth map, in both orders (#406), for meter.py.
 #               sdk/CMakeLists.txt adds this folder only when the 68k toolchain is there, as the sounds need it.
-# Version:      0.3.1
+# Version:      0.3.2
 # Created:      30-11-2026
-# Modified:     02-12-2026 (#352 sheet_align)
+# Modified:     02-12-2026 (#352 sheet_align; #423 pong_control's frame at 60)
 # Author:       Sebastian Toyos
 
 set(_samples "${CMAKE_CURRENT_SOURCE_DIR}/../../samples")
@@ -35,7 +35,9 @@ foreach(_control IN ITEMS
 endforeach()
 
 # pong_control is the Pong sample with one number of its rules changed, what a paddle does to the ball: pong.py must
-# fail from the first ball a paddle returns.
+# fail from the first ball a paddle returns that the number sends elsewhere. At 60 frames a second (#357, #423) the
+# script's first return, frame 78's, divides to the same slope by 3 and by 4, so the check fails at frame 147, after
+# the second return; the rules' model in pong.py gives that frame by itself.
 saturn_add_disc(pong_control
 	SOURCES "${_samples}/pong/main.c"
 	LIBRARIES game2d

@@ -1,0 +1,132 @@
+/**
+ *    Name:         main.c
+ *    Description:  The SCU interrupt entries' test (#424): the main loop sums SCU_MAC_TERMS products with MAC.L again
+ *                  and again and counts the sums that aren't the one made with interrupts off, while SCU timer 0's
+ *                  handler, once a frame, multiplies with MUL.L. Through scu_ic_ihr_set() the handler is called by an
+ *                  entry that keeps MACH and MACL, and no sum is wrong; the control sets it with the BIOS's call alone,
+ *                  as Janus did before, and its MUL.L changes MACL under the sums it interrupts. The result goes to
+ *                  Mednafen's debug port, which scu_mac.py reads with the native's --mednafen-debug.
+ *    Version:      0.1.0
+ *    Created:      03-12-2026
+ *    Modified:     03-12-2026
+ *    Author:       Sebastian Toyos
+ */
+
+#include <janus.h>
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "scu_mac.h"
+
+// The BIOS's call that sets an SCU interrupt's handler (scu/ic.h has its disassembly): the control's way.
+#define BIOS_IHR_SET	0x06000300
+
+// The SR mask that holds every interrupt off.
+#define MASK_ALL	15
+
+// Numbers whose products need both MACH and MACL: large, of both signs.
+#define TERM_SEED	0x12345679
+#define TERM_STEP	0x3B9ACA07
+
+static int32_t _a[SCU_MAC_TERMS];
+static int32_t _b[SCU_MAC_TERMS];
+
+static volatile uint32_t _interrupts;
+// volatile, so the handler's product is a MUL.L at run time, which leaves its low half in MACL.
+static volatile int32_t _x = TERM_SEED;
+static volatile int32_t _y = TERM_STEP;
+static volatile int32_t _product;
+
+static void
+_timer_handler(void)
+{
+	_product = _x * _y;
+	_interrupts++;
+}
+
+// MACH:MACL after SCU_MAC_TERMS MAC.Ls of _a and _b, from CLRMAC: an interrupt in the loop that changes them shows.
+static uint64_t
+_sum(void)
+{
+	const int32_t *a = _a;
+	const int32_t *b = _b;
+	uint32_t n = SCU_MAC_TERMS;
+	uint32_t high;
+	uint32_t low;
+
+	__asm__ volatile (
+		"clrmac\n"
+		"1:\n\t"
+		"mac.l @%2+, @%3+\n\t"
+		"dt %4\n\t"
+		"bf 1b\n\t"
+		"sts mach, %0\n\t"
+		"sts macl, %1\n"
+		: "=r" (high), "=r" (low), "+r" (a), "+r" (b), "+r" (n)
+		:
+		: "mach", "macl", "t", "memory");
+
+	return ((uint64_t)high << 32) | low;
+}
+
+static void
+_handler_set(void)
+{
+	scu_timer_t0_set(_timer_handler);
+#ifdef SCU_MAC_CONTROL
+	// The same handler again, straight into the BIOS's table: no entry keeps MACH and MACL around it.
+	__register uint32_t * const bios_address = (uint32_t *)BIOS_IHR_SET;
+
+	((void (*)(uint32_t, void (*)(void)))*bios_address)(SCU_IC_INTERRUPT_TIMER_0, _timer_handler);
+#endif
+}
+
+void
+user_init(void)
+{
+	vdp2_tvmd_display_res_set(VDP2_TVMD_INTERLACE_NONE, VDP2_TVMD_HORZ_NORMAL_A, VDP2_TVMD_VERT_224);
+	vdp2_tvmd_display_set();
+}
+
+void
+main(void)
+{
+	uint32_t term = TERM_SEED;
+
+	for (uint32_t i = 0; i < SCU_MAC_TERMS; i++) {
+		_a[i] = (int32_t)term;
+		term = term * TERM_STEP + 1;
+		_b[i] = (int32_t)term;
+		term = term * TERM_STEP + 1;
+	}
+
+	dbgio_init();
+	dbgio_dev_default_init(DBGIO_DEV_MEDNAFEN_DEBUG);
+
+	// The reference, with nothing to interrupt it.
+	const uint8_t sr_mask = cpu_intc_mask_get();
+
+	cpu_intc_mask_set(MASK_ALL);
+	const uint64_t expected = _sum();
+	cpu_intc_mask_set(sr_mask);
+
+	_handler_set();
+	scu_timer_t0_value_set(SCU_MAC_LINE);
+	scu_timer_enable();
+
+	uint32_t runs = 0;
+	uint32_t wrong = 0;
+	bool written = false;
+
+	for (;;) {
+		wrong += (_sum() != expected) ? 1 : 0;
+		runs++;
+		if (!written && _interrupts >= SCU_MAC_INTERRUPTS) {
+			dbgio_printf("scu_mac runs %lu wrong %lu interrupts %lu\n", (unsigned long)runs, (unsigned long)wrong,
+			    (unsigned long)_interrupts);
+			dbgio_flush();
+			written = true;
+		}
+	}
+}

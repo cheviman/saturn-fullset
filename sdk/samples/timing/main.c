@@ -93,8 +93,8 @@ main(void)
 	dbgio_dev_default_init(DBGIO_DEV_VDP2_ASYNC);
 	dbgio_dev_font_load();
 
-	// The display goes on before measuring: vdp2_tvmd_vblank_in_next_wait waits for the end of a VBLANK
-	// only while the display is on, and with it off every call made inside a VBLANK returns at once.
+	// The display goes on before measuring, so the fields are counted by TVSTAT's VBLANK (with it off
+	// vdp2_tvmd_vblank_in_next_wait counts them by the V counter, #416).
 	vdp2_sync();
 	vdp2_sync_wait();
 
