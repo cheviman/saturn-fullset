@@ -88,6 +88,11 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/framecheck.py build/sdk/samples/tiles/tiles.cue sdk/samples/tiles/expected.json
    ```
 
+   `tests/vdp1_srca` is a console probe, not a check (#352): the target `vdp1_srca_disc` builds a disc that draws
+   one staircase character with CMDSRCA at its address / 8 plus 0, 1, 2, 3, 4 and 8. The top bar of each sprite has
+   one dot more for each 8 bytes the VDP1 started further on: 1, 5 and 9 dots at +0, +4 and +8 are its controls,
+   and +1 to +3 are the question (the manual fixes those two bits at 0, ST-013-R3 6.5, p. 103).
+
    The model viewer (#86) draws `samples/viewer/model.obj`, with its `model.mtl` and `model.png`, as the
    build converts them (`saturn_add_asset FORMAT mesh`), and the pad turns the model (the D-pad), moves the
    camera (B with the D-pad) and zooms (L and R); START goes back to the first view, where the front is
@@ -426,6 +431,25 @@ come on top of this (the SDK milestone's issues).
    ```
    py sdk/tests/dbgio_erase/dbgio_erase.py build/sdk/tests/dbgio_erase
    py sdk/tests/dbgio_erase/dbgio_erase.py build/sdk/tests/dbgio_erase --control --expect-fail "el0_col5: column 7"
+   ```
+
+   dbgio on a wide screen (#444), [`tests/dbgio_wide`](tests/dbgio_wide): its text at 352, 640 and 704 dots, and
+   on a screen that goes from 320 to 640, or from 352 to 704, with dbgio started. `dbgio_wide.py` checks that each text shows
+   once, every dot of the frame, NBG3's four planes, and the 8 KB under dbgio's 16: the program's at 352, a blank
+   page on a wide screen. The control puts the four planes back on the text's page and must fail:
+
+   ```
+   py sdk/tests/dbgio_wide/dbgio_wide.py build/sdk/tests/dbgio_wide
+   py sdk/tests/dbgio_wide/dbgio_wide.py build/sdk/tests/dbgio_wide --control
+   ```
+
+   dbgio's opaque background (#445), [`tests/dbgio_background`](tests/dbgio_background): its text over light
+   stripes with the background on, off, and set and cleared, and on in colour RAM mode 2. `dbgio_background.py`
+   checks every dot. The control judges the disc with the background off as the one with it on, and must fail:
+
+   ```
+   py sdk/tests/dbgio_background/dbgio_background.py build/sdk/tests/dbgio_background
+   py sdk/tests/dbgio_background/dbgio_background.py build/sdk/tests/dbgio_background --control
    ```
 
    dbgio's colours (#355), [`tests/dbgio_colours`](tests/dbgio_colours): in colour RAM modes 0, 1 and 2, with
@@ -1821,13 +1845,15 @@ the cost of reading it, and were set before the results were seen. The native re
 native a drawing's time doesn't depend on its list (#387), so for the VDP1 the test checks the interval the machine
 gives, and not how long a list takes.
 
-//? The native has no RAM cartridge (its `--cart` takes backup ones), so the cartridge's figure is measured nowhere.
+The figures disc runs with a 1 MB RAM cartridge in the slot (`--cart ram-1m`, the default; `ram-4m` and `none` are
+the others): the cartridge's heap is walked in its DRAM, which the native's `--dump` writes as `cart-dram.bin`, and its
+one used block is the program's (#388). //? The cartridge is the native's, measured on no console yet.
 
 The jobs on the slave are known on every frame but the first after a `cpu_jobs_init`, which turns the job counters
 off and whose jobs ran untimed (#390); its control marks the second frame unknown too, and must be found.
 
 Each control has to fail for its own reason: `stale` keeps the first frame's figures and reads the memory before the
-program takes any (the sound RAM before its driver), `wrong_counter` reads FRC
+program takes any (the sound RAM before its driver, the cartridge before `dram_cart_init`), `wrong_counter` reads FRC
 without its wraps, `colours` doesn't give the colours back, and `shown` leaves the meter on:
 
 ```
@@ -1922,7 +1948,8 @@ The check, [`tests/log`](tests/log), builds its discs in Debug, in Release, and 
 and with `LIBJANUS_LOG_LEVEL=debug`. What each must send is worked out from its source and libjanus's, and compared
 with `--sci-out`: the levels, the runtime threshold, a line cut at 160 characters, the assert's text (also on the
 screen, every character), full FIFOs and their counts, the order beside stdout, an interrupt, dbgio and the slave, and
-the lines left at `exit`. A program whose calls are all below the threshold must be byte for byte the one with none. A
+the lines left at `exit`, the screen as a second output, a program that clears TE and then asserts, and a C++ program.
+A program whose calls are all below the threshold must be byte for byte the one with none. A
 field that logs more than the FIFO holds must take what one that logs nothing does, within one FRT tick. Each check has a
 control that must fail it, which the script runs every time. It needs the native with the SCI's interrupts (#351).
 
@@ -2055,6 +2082,13 @@ python3 sdk/tests/vdp1_callback.py <build of the SDK before #437> --set long --e
 python3 sdk/tests/vdp1_callback.py <build of the SDK before #437> --set vblank --emulator <saturn_headless> --bios us --bios-dir <folder>
 ```
 
+The check of a lost INTBACK answer, [`tests/intback_drop`](tests/intback_drop) (#443): the `drop` disc reads the pad's Down, masks the SMPC's interrupt across one VBLANK-IN so that the INTBACK issued at the first gets no answer, counts the fields of the next 60 that complete a collection and waits for Down released; the `none` disc does the same without the mask. Both must read Down, complete collections after it and read the release. An INTBACK still pending at the VBLANK-IN after its own, with SF ready, ran out of time (ST-169-R1 p.50) and is dropped and issued again. The control is no flag: run against the SDK before #443, `drop` must fail (no collection after the drop, the release never read: the pads stay dead) and `none` pass.
+
+```
+python3 sdk/tests/intback_drop.py build/sdk --emulator <saturn_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/intback_drop.py <build of the SDK before #443> --emulator <saturn_headless> --bios us --bios-dir <folder>
+```
+
 A file can go on the disc compressed (#34): `saturn_add_disc(... COMPRESSED <file>...)` packs each with
 `satpack file` (`tools/pack`) and puts it in the disc's root under its own name, as `FILES` does, and the program
 loads it with one call, `fs_load(path, destination, destination_size, &size)` (libbcl's `fs_load.h`; a disc with
@@ -2105,7 +2139,7 @@ needs and never places it by address:
 | High work RAM | 1 MB at `0x06000000` (`HWRAM`) | the program from `0x06004000`, the stacks below it (the master's 8,704 bytes down from `0x06004000`, the slave's 4,096 down from `0x06001E00`: "The stacks and their guard"), its own 40 KB pool | `malloc` and its family, from the program's end to the RAM's |
 | Low work RAM | 1 MB at `0x00200000` (`LWRAM`) | nothing | `lwram_malloc`, `lwram_memalign`, `lwram_realloc`, `lwram_free` (`<mm/lwram.h>`) |
 | VDP1 VRAM | 512 KB | the command tables, from `vdp1_vram_partitions_set` | `sprite_vram` (liblayer2d), `vram_pool` over any region |
-| VDP2 VRAM | 512 KB in four banks | dbgio's top 16 KB of bank B1 | liblayer2d's planes with `plane_banks`, which plans around the bytes a program keeps at a bank's end; `vram_pool` over a bank |
+| VDP2 VRAM | 512 KB in four banks | dbgio's top 16 KB of bank B1, 24 KB at 640 and 704 dots | liblayer2d's planes with `plane_banks`, which plans around the bytes a program keeps at a bank's end; `vram_pool` over a bank |
 | Colour RAM | 4 KB, 2 KB in mode 0 | dbgio's last 16 colours | liblayer2d's planes, rotation screens and sprite formats from the entries the program gives them |
 | Sound RAM | 512 KB | the sound driver, once `scsp_sound_init` loads it | `scsp_sound_sample_load` and the streams, after the driver |
 | RAM cartridge | 1 or 4 MB, once `dram_cart_init` finds it | nothing | `dram_cart_malloc`, `dram_cart_memalign`, `dram_cart_realloc`, `dram_cart_free` (`<mm/dram_cart_heap.h>`) |
@@ -2119,17 +2153,23 @@ started, the colour RAM the libraries' palettes take (what they tell dbgio, #355
 `plane_layer_set` or `rotation_layer_set`). It is a query and not a check of the memory: what nobody told is free.
 A program that calls none of these links none of them.
 
+dbgio's text is a page of 64 columns, 512 dots. On a screen of 640 or 704 dots the page would start again at dot
+512, so dbgio shows a blank page there and takes 24 KB, not 16 (#444; `dbgio_vdp2_default_size`). Set a wide TV mode
+before dbgio and the planes: a program that goes wide with dbgio started has its data under dbgio's 16 KB written
+over at the next print. For text over a light picture, `dbgio_vdp2_background_set(colour)` before
+`dbgio_dev_font_load` makes every cell the text writes solid in that colour (#445).
+
 dbgio's 16 KB are not all it needs on the VDP2. With its default parameters it also takes NBG3 and two timings of
 B1's cycle pattern, until `dbgio_dev_deinit`. It works beside a program's own planes (#345), and neither replaces
 the other's reads:
 
 - **dbgio first, then the planes:** the planes are planned with dbgio's two reads, which fit in hi-res and on the
-  exclusive monitor too. `plane_layer_set` does it by itself, and keeps dbgio's 16 KB. A program that calls
+  exclusive monitor too. `plane_layer_set` does it by itself, and keeps dbgio's bytes. A program that calls
   `plane_banks_set` sets `plane_banks_screens_t.dbgio` to `dbgio_vdp2_default_started()`, and the wrong value
   stops it. If dbgio is started first, the plan can keep the planes' pattern names out of VRAM-A1, the bank that
   can't be read beside B1 (ST-058-R2, Figure 3.3). `dbgio_display_set(false)` hides the text until it is wanted.
 - **The planes first, then dbgio:** dbgio takes two free timings of B1 and moves nothing. The planes must have
-  left its 16 KB free, as `PLANE_LAYER_CONFIG_DEFAULT` does.
+  left its bytes free, as `PLANE_LAYER_CONFIG_DEFAULT` does, whose 16 KB the layer takes as 24 on a wide screen.
 
 What the VDP2 can't display stops with an assert that says why: pattern names in VRAM-A1, a plane on NBG3, no two
 timings free in B1, RBG0 in B1 or RBG1, or colours or a reduction that take NBG3 off the display. A program that
@@ -2444,6 +2484,16 @@ python3 sdk/tests/relink.py build/sdk --control scripts
 python3 sdk/tests/relink.py build/sdk --control specs
 python3 sdk/tests/relink.py build/sdk --control compile
 python3 sdk/tests/relink.py build/sdk --control ip
+```
+
+And that two clean builds of the same tree give the same libraries and start files, byte for byte (#442): the
+sdk is built twice into the same folder of the test's own, without samples and tests, and every file of the stage
+is compared. Its control builds a copy of `sdk/` that gives no `-frandom-seed`, and must fail naming the
+libraries and `init.o`:
+
+```
+python3 sdk/tests/reproducible.py build/sdk
+python3 sdk/tests/reproducible.py build/sdk --control seed
 ```
 
 The check of libjanus's arena and memb allocators, built with the PC's own compiler apart from the

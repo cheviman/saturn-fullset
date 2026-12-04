@@ -1,9 +1,9 @@
 # Name:         CMakeLists.txt
 # Description:  The log test's project (#26). sdk/tests/log.py builds it in Debug, in Release and in Release with
 #               LIBJANUS_DEBUG_RELEASE=0 and LIBJANUS_LOG_LEVEL=debug, runs its discs and reads its binaries.
-# Version:      0.1.0
+# Version:      0.2.0
 # Created:      30-11-2026
-# Modified:     30-11-2026
+# Modified:     03-12-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -54,7 +54,20 @@ target_compile_definitions(log_order_control_stdout PRIVATE ORDER_CONTROL_STDOUT
 saturn_add_disc(log_order_control_exit SOURCES order.c IP_TITLE "SATURN-FULLSET LOG")
 target_compile_definitions(log_order_control_exit PRIVATE ORDER_CONTROL_EXIT)
 
+# The screen as a second output, and a program with TE at 0. The controls: no output set, and TE left at 1.
+saturn_add_disc(log_screen SOURCES screen.c IP_TITLE "SATURN-FULLSET LOG")
+saturn_add_disc(log_screen_control SOURCES screen.c IP_TITLE "SATURN-FULLSET LOG")
+target_compile_definitions(log_screen_control PRIVATE SCREEN_CONTROL)
+saturn_add_disc(log_silent SOURCES silent.c IP_TITLE "SATURN-FULLSET LOG")
+saturn_add_disc(log_silent_control SOURCES silent.c IP_TITLE "SATURN-FULLSET LOG")
+target_compile_definitions(log_silent_control PRIVATE SILENT_CONTROL)
+
+# The log from C++. The control is the same program at another threshold.
+saturn_add_disc(log_cxx SOURCES cxx.cxx IP_TITLE "SATURN-FULLSET LOG")
+saturn_add_disc(log_cxx_trace SOURCES cxx.cxx IP_TITLE "SATURN-FULLSET LOG" LOG_LEVEL trace)
+
 foreach(_name IN ITEMS log_levels log_levels_error log_levels_trace log_quiet log_quiet_empty log_quiet_control
-		log_buffer log_order log_order_control_stdout log_order_control_exit)
+		log_buffer log_order log_order_control_stdout log_order_control_exit log_screen log_screen_control
+		log_silent log_silent_control log_cxx log_cxx_trace)
 	log_program(${_name})
 endforeach()

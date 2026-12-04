@@ -3,7 +3,7 @@
  *    Description:  libsgl's base state against spec/sgl/system.md (#18, #255): the records' control program,
  *                  slInitSystem, 8 frames, then slSynch in a loop, with nothing called; sgl_system.py dumps the
  *                  chips at frame 1200 and compares them with system.md's state for the disc's mode.
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      28-11-2026
  *    Modified:     03-12-2026
  *    Author:       Sebastian Toyos
@@ -16,9 +16,10 @@
  *    VDP1's four command tables with a mark before slInitSystem, so sgl_system.py can tell the words slInitSystem
  *    writes from the ones it leaves (#319).
  *
- *    The controls of libsgl's cells (#362), each of which sgl_system.py must fail: SGL_SYSTEM_CONTROL_TWICE puts a
- *    second copy of the block in the program, SGL_SYSTEM_CONTROL_EMPTY clears the region at 0x25E60040 after
- *    slInitSystem.
+ *    The controls, each of which sgl_system.py must fail: of libsgl's cells (#362), SGL_SYSTEM_CONTROL_TWICE puts a
+ *    second copy of the block in the program and SGL_SYSTEM_CONTROL_EMPTY clears the region at 0x25E60040 after
+ *    slInitSystem; of the command tables (#319), SGL_SYSTEM_CONTROL_WHOLE writes after slInitSystem every table
+ *    word libsgl leaves, as a base state that wrote the tables whole would.
  */
 
 #include <stdint.h>
@@ -76,6 +77,16 @@ static const uint8_t * volatile _cells_again = _sgl_cells;
 #define TEST_CELLS_BYTES	9664
 #endif
 
+#ifdef SGL_SYSTEM_CONTROL_WHOLE
+/* libsgl's own mask of the words it writes (base_state.inc, bit w of a table's mask is its word w): the control
+ * writes the others, 0000, each table's 16th word (the dummy, bit 15 never set) among them. */
+#include "base_state.inc"
+
+#define TEST_TABLE_ADDRESS	0x25C00000
+#define TEST_TABLE_COUNT	4
+#define TEST_TABLE_WORDS	16	/* 32 bytes a command table (ST-013-R3 chapter 6) */
+#endif
+
 int
 main(void)
 {
@@ -110,6 +121,17 @@ main(void)
 #endif
 #ifdef SGL_SYSTEM_CONTROL_EMPTY
 	(void)memset((void *)TEST_CELLS_ADDRESS1, 0, TEST_CELLS_BYTES);
+#endif
+#ifdef SGL_SYSTEM_CONTROL_WHOLE
+	volatile uint16_t * const words = (volatile uint16_t *)TEST_TABLE_ADDRESS;
+
+	for (uint32_t t = 0; t < TEST_TABLE_COUNT; t++) {
+		for (uint32_t w = 0; w < TEST_TABLE_WORDS; w++) {
+			if ((_sgl_base_vdp1_written[t] & (1U << w)) == 0) {
+				words[t * TEST_TABLE_WORDS + w] = 0x0000;
+			}
+		}
+	}
 #endif
 
 #ifdef SGL_SYSTEM_START

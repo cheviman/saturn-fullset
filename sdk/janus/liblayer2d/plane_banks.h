@@ -94,7 +94,8 @@ typedef struct plane_banks_screens {
 	uint32_t reserved[PLANE_BANKS_BANKS];
 	// dbgio is started with its default parameters, so its reads are planned with the screens' (#345). NBG3 is
 	// dbgio's, at 16 colours, with its pattern names and its characters in VRAM-B1. nbg[3] must be off.
-	// reserved[3] is taken as 4000H at least, dbgio's bytes. dbgio_vdp2_default_started() says whether it is
+	// reserved[3] is taken as dbgio_vdp2_default_size() at least, dbgio's bytes (4000H, 6000H on a screen of 640
+	// or 704 dots, #444). dbgio_vdp2_default_started() says whether it is
 	// started, and plane_banks_set refuses a set that says otherwise. plane_layer_set fills this in by itself.
 	bool dbgio;
 } plane_banks_screens_t;

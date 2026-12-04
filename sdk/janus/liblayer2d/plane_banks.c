@@ -224,10 +224,13 @@ _colours_2048_32768(const plane_banks_screen_t *s)
 }
 
 // The bytes kept in a bank that has dbgio's data, at its end (dbgio.h): the program's count them or are fewer.
+// They are more on a screen of 640 or 704 dots (#444).
 static uint32_t
 _kept_dbgio(uint32_t reserved)
 {
-	return (reserved < DBGIO_VDP2_DEFAULT_SIZE) ? DBGIO_VDP2_DEFAULT_SIZE : reserved;
+	const uint32_t dbgio = dbgio_vdp2_default_size();
+
+	return (reserved < dbgio) ? dbgio : reserved;
 }
 
 // The set with dbgio's screen in it (#345): NBG3 in VRAM-B1, where its data is in the bytes kept, so it takes
@@ -995,5 +998,9 @@ plane_banks_set(const plane_banks_screens_t *screens, plane_banks_plan_t *plan)
 uint32_t
 plane_banks_kept(uint8_t bank, uint32_t reserved)
 {
-	return ((bank == DBGIO_VDP2_DEFAULT_BANK) && dbgio_vdp2_default_started()) ? _kept_dbgio(reserved) : reserved;
+	// A program that keeps dbgio's bytes of a narrow screen, as the layer's default config does, for a dbgio
+	// started after its planes, keeps the ones of a wide screen on one (#444): dbgio moves nothing then.
+	const bool dbgio = dbgio_vdp2_default_started() || (reserved == DBGIO_VDP2_DEFAULT_SIZE);
+
+	return ((bank == DBGIO_VDP2_DEFAULT_BANK) && dbgio) ? _kept_dbgio(reserved) : reserved;
 }

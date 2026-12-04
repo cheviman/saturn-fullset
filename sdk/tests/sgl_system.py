@@ -4,7 +4,7 @@ Description:  libsgl's base state test on the native emulator (#18, #255): build
               build of the sdk, runs each disc with --dump, and compares the chips' state with the records
               spec/sgl/system.md gives for that mode, and with what the BIOS left (#269); of VDP1's command
               tables, the words slInitSystem writes and the ones it leaves (#319).
-Version:      0.5.0
+Version:      0.6.0
 Created:      28-11-2026
 Modified:     03-12-2026
 Author:       Sebastian Toyos
@@ -27,11 +27,15 @@ the mark (#319).
 
 SGL's own cells (#362): the two 9664-byte regions system.md gives only by hash hold libsgl's own block,
 sdk/janus/libsgl/cells.bin, after slInitSystem, and every mode's disc holds that block exactly once, the one the judge
-finds and replaces with SGL's (#362). The controls: --control twice builds the discs with a second copy of the block
-in the program, --control empty clears the region at 0x25E60040 after slInitSystem; each must fail.
+finds and replaces with SGL's (#362).
+
+The controls, each of which must fail: --control twice builds the discs with a second copy of the block in the
+program, --control empty clears the region at 0x25E60040 after slInitSystem (#362), --control whole writes after
+slInitSystem every command table word libsgl leaves (#319).
 
     py sdk/tests/sgl_system.py <reference> --control twice
     py sdk/tests/sgl_system.py <reference> --control empty
+    py sdk/tests/sgl_system.py <reference> --control whole
 
 The field's length in the 352 family (#269): m224 and m704 also run with --audio to frame 1200 and to frame 1500, and
 the samples between the two, 300 fields after slInitSystem, must be as many in m704 as in m224, within a tenth of a
@@ -66,8 +70,8 @@ FRAMES = 1200
 
 # libsgl's own cells (#362), the block slInitSystem copies to both regions, as the repository holds it.
 CELLS_BIN = Path(__file__).resolve().parent.parent / "janus" / "libsgl" / "cells.bin"
-# The controls (#362): the CMake project's SGL_SYSTEM_CONTROL (sgl_system/CMakeLists.txt).
-CONTROLS = ("twice", "empty")
+# The controls (#362, #319): the CMake project's SGL_SYSTEM_CONTROL (sgl_system/CMakeLists.txt).
+CONTROLS = ("twice", "empty", "whole")
 
 # The field's length (#269): the system clocks (SMPC User's Manual ST-169-R1, Table 1.1, NTSC) and the cycles a field
 # takes in each family, measured on the console (sdk/tests/field_length, #197), and --audio's rate (the native's
@@ -148,7 +152,7 @@ def written(table, word):
 
 
 def left_words():
-	"""(table, word) of the 15 words system.md gives that slInitSystem leaves."""
+	"""(table, word) of the words, among the 15 a table system.md gives, that slInitSystem leaves."""
 	return [(t, w) for t in range(TABLE_COUNT) for w in range(len(CMD_FIELDS)) if not written(t, w)]
 
 
@@ -516,8 +520,9 @@ def main():
 	parser.add_argument("--discs", metavar="DIR", help="take the discs from DIR and build nothing")
 	parser.add_argument("--keep", metavar="FOLDER", help="run in this folder and keep it")
 	parser.add_argument("--control", choices=CONTROLS,
-		help="build the discs as a control that must fail (#362): twice, the block twice in the program; "
-		"empty, the region at 0x25E60040 cleared after slInitSystem")
+		help="build the discs as a control that must fail: twice, the block twice in the program; "
+		"empty, the region at 0x25E60040 cleared after slInitSystem (#362); whole, the table words libsgl leaves "
+		"written after slInitSystem (#319)")
 	framecheck.add_emulator_args(parser)
 	args = parser.parse_args()
 

@@ -265,6 +265,12 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   //? What the BIOS leaves in table 3 here (0028 8421 306E...) is not work RAM addresses, while the reference's
   are and grow with its program: so in SGL's run something of the program's writes them, likely SGL itself (#350);
   their values would be SGL's own layout, which libsgl hasn't, and the VDP1 never reads them.
+  **The control is in the test** (03-12-2026, #319, on `ec6e180b`, after #269's clock and #362's cells):
+  `sgl_system.py --control whole` writes 0000 after slInitSystem to the 29 table words libsgl leaves, the four
+  16th words among them. Measured on the native (main cce4f0e9), BIOS 1.01a (U), frame 1200, Janus's IP: the test
+  passes (fill: 35 words system.md's, 29 the mark); the control fails 7 parts, the fill disc's four tables on those
+  29 words and 40 bytes of the BIOS's in each of m224, m240tex and m256 (m704's BIOS bytes aren't expected, #269).
+  Which words SGL writes is still not settled in `spec/`: #350's answer waits for its review (#412).
 - **libsgl's own cells in SGL's two cell regions of VDP2 VRAM, one block the judge can replace** (03-12-2026,
   #362). system.md gives the 9664 bytes at 0x25E00040 and at 0x25E60040 by place, size and hash only (SGL's data,
   #255), so libsgl had left them zero and every verdict differed there. Sebas (30-11-2026, #16): libsgl gets cells of
@@ -471,6 +477,16 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     ones that need it. hello's binary grew from 88,248 to 92,248 bytes with libjanus's asserts and from 80,376 to
     84,120 without them, 2,048 of them the two FIFOs: dbgio's table names the SCI device, so it links it.
     //? The rate and the framing the cable takes are #1's and #2's; the console, Linux and macOS are not measured.
+  - **Measured again after rounds r1 to r6** (03-12-2026, ec6e180b, Windows, the native of cce4f0e9), as #25, #358,
+    #411 and #425 changed the assert's and the FIFO's code since: `sdk/tests/log.py` passes, 85 checks and controls.
+    The fields with 41 lines, 10 and none are within one tick (Release 56,151, 56,150 and 56,150 at phi/8; Debug
+    56,151 each). Without libjanus's asserts: none of the 104 expressions and no `assert` member at all; with them,
+    `assert.c` and `assert_entry.sx` (the check now looks for both). Three programs cover what 6ff4fd56 left out:
+    `log_output_set` (the screen has the lines, one the FIFO discarded too, the SCI keeps its own; no output set, an
+    empty screen), TE at 0 (40 lines and a printf send nothing and nothing waits, the lines after TE is back go out,
+    and an assert with TE at 0 reaches the screen; with TE left at 1 they are all sent), and C++ (a global object's
+    constructor, a member and a template log; at trace the extra line and its argument's evaluation show). The
+    slave's assert is `crash.py`'s (#25). //? A crash's wait with an SCI on an external clock: the native has no SCK.
 - **A program starts and ends through GCC's start files, and its C++ runtime is libsupc++ and libstdc++**
   (24-11-2026, #48 step 4); `c++-support.cxx` is gone. The toolchain's GCC is built with
   `--disable-initfini-array` (`gcc -v`): constructors and destructors go in `.ctors` and `.dtors` (`.ctors.N`
@@ -652,7 +668,11 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   draw list, which asks for the 20H the same page gives: frame 1 stopped on its assert. The page is the one
   description, so 20H is the boundary; the font's glyphs (32 and 64 bytes) don't change, and `loadSprite` copies a
   sheet in one go. `//?` What the VDP1 does with a CMDSRCA whose low two bits aren't 0 isn't measured on the
-  console. One bank serves the whole sheet, numbered by first
+  console. Its probe is `sdk/tests/vdp1_srca` (03-12-2026): a staircase character drawn with CMDSRCA at its
+  address / 8 plus 0, 1, 2, 3, 4 and 8, as normal and scaled sprites, whose top bar has one dot more for each 8
+  bytes the VDP1 started further on. On the native (cce4f0e9) the top bars have 1, 2, 3, 4, 5 and 9 dots: it
+  reads from the address as written (`vdp1.cpp`'s `srca << 3`), which no manual page says and no console run
+  has shown. One bank serves the whole sheet, numbered by first
   appearance frame by frame; at 4 bits the same 16 words are the colour bank and the lookup table, as an
   opaque word carries bit 15, which the VDP1's lookup table mode passes on as an RGB pixel (htmlsaturn
   vdp1.js). The end codes (dot 15 at 4 bits, 255 at 8) are colours like any other: a program that draws a
@@ -798,8 +818,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     blocks in `mm_stats_walk` as `MM_STATS_TYPE_DRAM_CART`. One pool for both sizes: Janus's detection gives the 1 MB
     cartridge's last DRAM #0 mirror (0x22580000) as its area, right before DRAM #1 (0x22600000), one range of 1 MB
     (`dram-cart.h`'s map). Before a cartridge is found the calls give NULL and the pool stays unmade, so a later
-    `dram_cart_init` still gets its heap. //? Not measured anywhere: the native emulator has no RAM cartridge
-    (`machine.h`'s `CART_OPTIONS` are backup ones), and no console run has had one.
+    `dram_cart_init` still gets its heap. Measured on the native since 03-12-2026 (below); //? no console run has
+    had a RAM cartridge yet.
   - **Sound RAM: `scsp_sound_loaded`.** `scsp_sound_free_get` gives 0 both before the driver and when it is full;
     the driver's end (`_next`) is never 0 once it is loaded, so that tells them apart.
   - **What #388 adds to a library's file is at its end, its include with it.** A line added above moves the
@@ -810,10 +830,17 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     used of 524,288 (dbgio's 16 KB, a 512x256 bit map's 64 KB at 4 bits, the record's and the program's own
     ranges), colour RAM 230 of 4,096, sound RAM 524,288 used and 0 free after the driver and samples until none
     fits, each what `perf_meter_test.h` says; its stale control reads them before anything is taken (16,384,
-    32, and sound not known) and fails all three. The cartridge: none on the native, so not shown, and its
-    figures are measured nowhere. A program that uses none of it: of the SDK's 561 discs, built with and without
+    32, and sound not known) and fails all three. A program that uses none of it: of the SDK's 561 discs, built with and without
     #388 at the same path, the 556 that don't link libmeter are the same byte for byte; the five
     `game2d_meter` ones show the meter's memory, so they change.
+  - **The cartridge is measured on the native's RAM cartridges** (03-12-2026): `saturn_headless --cart ram-1m|ram-4m`
+    puts the RAM cart `cart.cpp` already had (its maps and IDs are Yabause's and Mednafen's, //? there) in the slot,
+    and `--dump` writes its DRAM as `cart-dram.bin`. `perf_meter.py` runs the figures disc with `--cart ram-1m` by
+    default and walks the heap's blocks in that DRAM from the buffer's first byte, where both areas Janus finds
+    start: 1 MB, used 57,524 and free 991,052; 4 MB, used 57,524 and free 4,136,780; in both the one used block is
+    the program's 54,321 bytes rounded to 54,324, and the meter's row is those figures. `--cart none`: no row. The
+    stale control, the memory read before `dram_cart_init`, fails it with both cartridges ("the meter shows none,
+    and the slot has a cartridge of 1048576 / 4194304 bytes"). Nothing in `sdk/janus` changed, so no other disc did.
 - **satasset's models come from Wavefront OBJ and MTL first, glTF next** (Sebas, 21-11-2026, #85). OBJ is
   plain text that every modelling tool writes, so its reader is a page of our own (`tools/asset/model.c`)
   and no third party's code comes in; glTF carries normals, materials and textures in one file at the price
@@ -6235,7 +6262,40 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     before #437 Down held from 1000 to 1500 leaves the frame at 1600 as with no pad, after it the flare moves.
     `blend_sample.py` passes and its `--control-clamp` fails as before (3434 and 3096 dots).
   - **Open, an SDK issue is proposed:** a lost INTBACK answer leaves `_intback_pending` set for ever; Janus should
-    give up on it at the next VBLANK-IN rather than stop reading the pads.
+    give up on it at the next VBLANK-IN rather than stop reading the pads. Done in #443, below.
+  - **Not measured:** the console; Linux and macOS.
+
+- **A lost INTBACK answer is dropped at the next VBLANK-IN and issued again (03-12-2026, #443).** Janus's VBLANK-IN
+  handler issued no INTBACK while `_intback_pending` was set, and only the SMPC's handler, at the answer's end,
+  cleared it: an answer that never came (the SMPC's interrupt masked, or held past the INTBACK's time as #437's was)
+  left the pads unread for the rest of the program.
+  - **The limit, from the manual:** the INTBACK that acquires peripheral data ends when the collection of that data
+    is not finished by V-BLANK-IN, that is, time over (ST-169-R1 p.50, termination condition 2), and its collection
+    starts at V-BLANK-OUT (p.17): one issued at a VBLANK-IN is over, complete or not, by the next. So
+    `INTBACK_TIME_OVER_FIELDS` is 1, counted at each VBLANK-IN from the issue. The command table's 320 msec maximum
+    (p.35) is the longer time the manual gives; it is not taken because p.50 is the condition of this use of the
+    command, and p.17 has the status alone end ~300 us after the issue. The drop also waits for SF ready (section
+    2.2): an INTBACK the SMPC still runs is never dropped, whatever the count, so nothing here assumes a time the
+    manual doesn't give.
+  - **Decided, in the SDK (`smpc_peripheral.c`):** at that VBLANK-IN, pending, past the limit and with SF ready, the
+    INTBACK is dropped: IST's System Manager bit is reset with a 0 (SCU User's Manual Table 3.8, p.59), so a request
+    of the lost one the SH-2 hasn't taken never reads the new INTBACK's OREGs as the rest of the old, the handler's
+    offset (a static inside it before, now `_oreg_fill_offset`) goes back to 0, and the INTBACK goes out again. The
+    VBLANK-IN handler (level 15) can preempt the SMPC's (level 8, Table 2.1 p.27), so the SMPC's handler takes the
+    INTBACK's issue count at entry and answers (complete, or CONTINUE) only if it is unchanged, with the SR's mask at
+    15 around that answer.
+  - **//? Open:** a lost INTBACK's last batch (NPE 0) that comes just before the VBLANK-IN and waits behind its
+    handler is dropped too, one field's pads: the manual doesn't say what SR reads after a time over, so it can't be
+    told from a collection cut short. The SCU bulletin's item 07 warns that writing IST can keep another bit from
+    rising; which and when is not stated.
+  - **Measured, on the shared emulator of cce4f0e9 (Windows):** `intback_drop.py build/sdk` passes: the drop disc
+    (SMPC interrupt masked across one VBLANK-IN) reads Down, 60 of the 60 fields after the drop complete a
+    collection, the release is read 58 fields after them; the none disc the same. Against the SDK of ec6e180b (before
+    #443) the drop disc fails, no collection in the 60 fields and the release never read, and the none disc passes:
+    the control changed only what the mask does. A variant without the IST reset also passes: the test doesn't reach
+    the stale request the reset is for, which rests on Table 3.8 alone. `pong.py` passes and `pong_control` fails at
+    frame 147 as it must; the 14 input cases pass; `vdp1_callback.py --set long` passes with #437's numbers (release
+    at list 81, 48 for -3 and 2); the host `smpc_test` passes.
   - **Not measured:** the console; Linux and macOS.
 
 - **libyaul-examples' reads of `held` are rewritten as the edge they were (03-12-2026, #438).** libyaul computed a
@@ -6444,6 +6504,35 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - **Not measured on this tree:** macOS; the console, which #404's cache_timing discs, #428's VDP1 timing disc,
     #426, #427 and #432 wait for; the SDK's README run (the SDK round on top of this one runs it); bus_timing,
     cache_timing and compress.py --trace, which passed on 48edaf58's branch with the same emulator code.
+
+- **On a screen of 640 or 704 dots dbgio's planes B and D are a blank page** (03-12-2026, #444). The cause: a normal
+  scroll screen's map is planes A and B over C and D (ST-058-R2 p. 84, Figure 4.15), and dbgio put all four on its one
+  page of 64 cells, 512 dots, so dots 512 to 703 showed the page's first columns again. A blank page needs 2000H bytes
+  on a multiple of 2000H (p. 83) in VRAM-B1, where NBG3's pattern names are read, and dbgio's 4000H bytes have none:
+  on a wide screen it takes the 2000H below them (`DBGIO_VDP2_WIDE_SIZE`, `dbgio_vdp2_default_size`), and the 2D layer
+  keeps them, also for planes set before dbgio with its default reserve. A narrow screen is as before. The text stays
+  64 columns on a wide screen. A window over NBG3 would take no VRAM, but takes one of the program's two windows.
+  - `//?` A program that goes from a narrow mode to a wide one with dbgio started has what it put in those 2000H bytes
+    written over at dbgio's next print.
+- **dbgio's opaque background is the default font on entry 8** (03-12-2026, #445). The font's 0 bits are code 0,
+  transparent (ST-058-R2 p. 57). With `dbgio_vdp2_background_set` the next font load draws them in entry 8 of dbgio's
+  own 16 colours, which no dot of the font reads, and writes the colour there. Cells nothing was written to stay
+  transparent.
+
+### Libraries and start files are the same between two builds (#442, 03-12-2026)
+
+- `libjanus.cmake` gives every source of Janus's libraries and start files `-frandom-seed=<its path inside
+  sdk/janus>`. The only thing that changed between two clean builds of one tree was the random suffix `-flto`
+  puts on each object's bytecode sections: `init.o` and the 11 libraries differed, `janus-crt0.o` and
+  `sgl-crt0.o` (assembly) didn't, and the archives' dates and owners are already zero (`gcc-ar`'s default, `D`).
+- Measured on Windows: with the seed, two clean Release builds give the same 186 files of the stage, and two
+  Debug ones too; without it (`sdk/tests/reproducible.py --control seed`), the same 12 files differ. The 581
+  `A.BIN` of the full build are identical before and after, and between two builds before it. Linux and macOS:
+  not measured.
+- **The same tree includes the same build folder.** Built into two different folders, those 12 files still
+  differ: `-g` records the build folder (`.debug_str` of `init.o`, the one string seen to differ), and the
+  checkout's own path is in the debug information on purpose (`-fmacro-prefix-map` maps only the macros, #103).
+  A before-and-after comparison of library hashes is made in one folder.
 
 ## Hardware on the bench
 
@@ -6666,3 +6755,19 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - **Not measured:** macOS; the console (#439 lists each run: #392's one sector on the SAROO, #417's on-screen
     load, #425's external interrupt, #29's meter); Linux after 002f22fd and ec6e180b; the ten games, which the
     emulator's round 6 ran on its own merge; the make build.
+- **The SDK's round 7 of 03/04-12-2026, joined and verified once for each platform** (#26, #319, #352, #388, #442,
+  #443, #444, #445). Seven branches over sdk-r6-join (ec6e180b): dbgio's text once on 640 and 704 dots and its
+  opaque background (#444, #445), the lost INTBACK answer issued again at the next VBLANK-IN (#443), the RAM
+  cartridge's heap on the native (#388), sgl_system.py's `--control whole` (#319), log.py's screen and C++ use (#26),
+  the same libraries between two clean builds (#442), and the console probe of CMDSRCA's low bits (#352), each one's
+  measurements in its own commits. bc31df67 is the tree that ran; no join fix was needed.
+  - **Windows** (MSVC emulator and tools, Ninja SDK, BIOS 1.01a (U)): 346 steps, 324 ok, 22 as expected (the
+    controls, sgl_math #256, hires #294, satdisc's skip). dbgio_wide's and dbgio_background's controls were first
+    counted as failures by the run's own rule (they exit 0 once their control has failed, printing `ok   control`);
+    the rule was fixed and the two ran again. The ten games and Daytona's race against the shared emulator at
+    cce4f0e9: 41 of 41 frames the same, as the round changes no emulator code.
+  - **Linux** (WSL, GCC, from a copy of bc31df67): 284 steps, 272 ok, 9 as expected, 3 counted as failed: the same
+    two dbgio controls (the rule, above; both print `ok   control`) and assets_cc0.py, as the copy has no repository.
+    The **592 programs are Windows's, byte for byte**.
+  - **Not measured:** macOS; the console (#352's vdp1_srca disc, #443's and #388's on real hardware, #26 through the
+    cable); #319 stays open on #412's review; the make build.

@@ -1,6 +1,6 @@
 # Name:         libjanus.cmake
 # Description:  Builds libjanus with CMake alone, as its GNU make build does, and stages it as libjanus installs itself.
-# Version:      0.2.1
+# Version:      0.2.2
 # Created:      17-11-2026
 # Modified:     03-12-2026
 # Author:       Sebastian Toyos
@@ -67,9 +67,25 @@ set(LIBJANUS_LOG_LEVEL "" CACHE STRING
 set_property(CACHE LIBJANUS_LOG_LEVEL PROPERTY STRINGS "" error warn info debug trace)
 janus_log_level_flag(_libjanus_log_level "LIBJANUS_LOG_LEVEL" "${LIBJANUS_LOG_LEVEL}")
 
+# Two clean builds of the same tree give the same libraries and start objects (#442). -flto names each object's
+# bytecode sections with a random suffix (.gnu.lto_.inline.3ed0891b in one build of init.o, .3ed4a6b1 in the next),
+# GCC's -frandom-seed gives it instead: one seed for each source, its path inside the tree, so two sources never share
+# one and the folder the tree sits in doesn't enter it. A source's property, since CMake has no flag per object; it
+# holds for the targets of this folder, where every library of the tree is made. Nothing else of those files changed
+# between two builds (the archives' dates and owners are already zero: gcc-ar's default, D), and no program's A.BIN
+# changes with the seed (docs/decisions.md, #442).
+function(_libjanus_random_seeds target)
+	get_target_property(_sources ${target} SOURCES)
+	foreach(_src IN LISTS _sources)
+		file(RELATIVE_PATH _rel "${LIBJANUS_DIR}" "${_src}")
+		set_property(SOURCE "${_src}" PROPERTY COMPILE_OPTIONS "-frandom-seed=${_rel}")
+	endforeach()
+endfunction()
+
 # Helper: apply libjanus's flags to a target.
 # env.mk compiles .sx with the C flags, so C and ASM share the same set.
 function(_libjanus_flags target)
+	_libjanus_random_seeds(${target})
 	target_compile_options(${target} PRIVATE
 		"${LIBJANUS_FLAGS_SHARED}"
 		"$<$<COMPILE_LANGUAGE:C,ASM>:${LIBJANUS_FLAGS_C}>"
