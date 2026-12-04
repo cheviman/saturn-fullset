@@ -1569,8 +1569,10 @@ py sdk/tests/cc_ratio/cc_ratio.py build/sdk/tests/cc_ratio/cc_ratio_control.cue 
 The pattern names are in VRAM-A0 and A1 only. The VDP2 reads them from two banks at most, one of A0 and B0 and one
 of A1 and B1 (ST-058-R2 p. 33, Figure 3.3); version 0.1 used all four, and the console lost NBG0's and NBG1's.
 `cc_ratio_swapped` breaks that rule on purpose, with NBG0 and NBG1 in VRAM-B and NBG2 and NBG3 in VRAM-A, to see on
-the console which screens lose their pattern names. It is no measurement of the ratio. On the native, which doesn't
-have the rule, it passes the same check as `cc_ratio`:
+the console which screens lose their pattern names. It is no measurement of the ratio. The console answered it
+(04-12-2026, #342): the A bank of each pair loses, so NBG2 and NBG3 draw nothing, NBG3's page marker included. The
+native does the same since #342, so the script sees no page and must fail with
+`FAIL pages seen [], not all 2: move CC_RATIO_FRAMES_*`; a pass means the native reads four banks again:
 
 ```
 py sdk/tests/cc_ratio/cc_ratio.py build/sdk/tests/cc_ratio/cc_ratio_swapped.cue
