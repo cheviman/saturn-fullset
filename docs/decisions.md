@@ -4971,6 +4971,14 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   489" is the run without the rule, another moment of the same animation). Timer
   0's long path still lands inside the decoder about 576 times in that stretch, so the race can come back with other
   timing, as it can on the console.
+  - **The console draws Ryu whole** (04-12-2026, #427): three boots of the attract on Sebas's Saturn (SAROO, the
+    game's 4 MB RAM cart), each power-cycled and filmed with a phone from the "バトル!!" screen to the title logo (50,
+    152 and 253 frames at ~29.5 fps, through WhatsApp), read frame by frame on a crop of Ryu's left side: his left
+    edge and lower left are whole in every frame of the red and the yellow handshake, with no 16x16 hole showing the
+    background. The native at a7ac8da9 agrees (frames 3517, 3560, 3600 and 3640 whole). Three boots do not rule out
+    the race on the console, only show it is not the common case; #322's capture-card take stays the finer test.
+    Not measured: a PAL console, a real drive's load times (the SAROO reads ~7x a 2x drive, so the attract reaches
+    the scene with other timing than a disc would).
 - **The picture edge to edge** (#261; Sebas, 29-11-2026: "no dejes margen de la pantalla con el output"): while a
   game runs in a window, the window keeps the picture's 4:3, so the picture touches every edge, and the in-game bar
   (play or pause, stop, development, full screen) floats over it and hides two seconds after the pointer stops.
