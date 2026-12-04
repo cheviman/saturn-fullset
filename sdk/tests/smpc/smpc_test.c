@@ -4,9 +4,9 @@
  *                  System Manager handler and checks that __smpc_peripheral_ports[0] and [1] list the
  *                  correct devices, catching issue #77 (peripherals behind a multitap missing from the
  *                  list).
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      20-11-2026
- *    Modified:     25-11-2026
+ *    Modified:     03-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -117,6 +117,23 @@ void scu_ic_mask_chg(uint32_t and_mask, uint32_t or_mask) {
 	// No interrupt controller on the PC; the test invokes g_handler directly.
 	(void)and_mask;
 	(void)or_mask;
+}
+
+// No interrupt controller on the PC, and the test never runs the VBLANK-IN path that drops a lost INTBACK (#443)
+void scu_ic_status_chg(uint32_t and_mask, uint32_t or_mask) {
+	(void)and_mask;
+	(void)or_mask;
+}
+
+// The SR's interrupt mask the handler raises around its answer (#443): a variable on the PC
+static uint8_t g_intc_mask = 0;
+
+uint8_t cpu_intc_mask_get(void) {
+	return g_intc_mask;
+}
+
+void cpu_intc_mask_set(uint8_t mask) {
+	g_intc_mask = mask;
 }
 
 // The Stunner's VDP2 latch (host/vdp2/tvmd.h): no VDP2 on the PC, and the test never runs the VBLANK-IN path

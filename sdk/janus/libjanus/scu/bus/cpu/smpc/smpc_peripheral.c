@@ -12,6 +12,8 @@
 
 #include <bios.h>
 
+#include <cpu/intc.h>
+
 #include <scu/ic.h>
 
 #include <smpc/peripheral.h>
@@ -53,6 +55,18 @@
 #define BR                0x40
 #define CONT              0x80
 
+//ok, 03-12-2026
+/* The fields an INTBACK has for its answer, counted at each VBLANK-IN from the one that issued it (#443). The INTBACK
+ * that acquires peripheral data ends when the data gathering was not finished by V-BLANK-IN, meaning time ran out
+ * (ST-169-R1 p.50, termination condition 2): its collection starts at V-BLANK-OUT (p.17), so an INTBACK the
+ * VBLANK-IN handler issued is over, complete or not, by the next VBLANK-IN. One still pending then lost its answer
+ * (an SMPC interrupt masked, or held by a handler past the time, as #437's was) and no more is coming.
+ * The command table's maximum execution time, 320 msec (p.35), is the longer one the manual gives; it is not the
+ * limit taken because p.50 is the condition of this use of the command, and p.17 has the status alone end ~300 us
+ * after the issue. The drop also waits for SF ready (section 2.2): an INTBACK the SMPC still runs is never dropped,
+ * whatever the count says. */
+#define INTBACK_TIME_OVER_FIELDS 1
+
 #define OREG_SET(x, y) do {                                                    \
         _oreg_buf[_oreg_fill][(x)] = (y);                                      \
 } while(0)
@@ -85,6 +99,14 @@ smpc_peripheral_port_t __smpc_peripheral_ports[2];
 
 static volatile bool _collection_complete = false;
 static volatile bool _intback_pending = false;
+/* VBLANK-INs since the pending INTBACK was issued (INTBACK_TIME_OVER_FIELDS) */
+static uint32_t _intback_fields = 0;
+/* The next byte the SMPC's handler writes in _oreg_fill: 0 at an INTBACK's start, and again when one is dropped */
+static volatile uint32_t _oreg_fill_offset = 0;
+/* Counts the INTBACKs issued. The VBLANK-IN handler (level 15) can drop and issue one while it has preempted the
+ * SMPC's (level 8, SCU User's Manual Table 2.1, p.27): the SMPC's handler that sees it changed leaves the new one's
+ * offset and IREG0 alone (#443) */
+static volatile uint8_t _intback_issue = 0;
 static volatile uint32_t _oreg_offset = 0;
 static volatile uint8_t _continue_toggle = 0;
 static bool _initialized = false;
@@ -188,10 +210,29 @@ __smpc_peripheral_vblank_in(void)
         _guns_vblank_in();
 
         if (_intback_pending) {
-                return;
+                _intback_fields++;
+
+                if (_intback_fields < INTBACK_TIME_OVER_FIELDS) {
+                        return;
+                }
         }
         if (MEMORY_READ(8, SMPC(SF)) & SMPC_SF_BUSY) {
                 return;
+        }
+        if (_intback_pending) {
+                /* Its time is over and the SMPC is ready: the answer is lost (#443). Before, nothing cleared
+                 * _intback_pending and no INTBACK went out again for the rest of the program.
+                 * A request of the lost INTBACK's the SH-2 hasn't taken (masked, or behind a handler) is reset with a
+                 * 0 in IST (SCU User's Manual Table 3.8, p.59), so that the handler never reads the new INTBACK's
+                 * OREGs as the rest of the old one. This field's level F handler runs over the SMPC's level 8.
+                 * //? If the lost INTBACK's last batch (NPE 0) came just before this VBLANK-IN and waits behind it,
+                 * that complete answer is dropped too: the manual doesn't say what SR reads after a time over, so it
+                 * can't be told apart from a collection cut short. One field's pads, not measured on the console.
+                 * //? The SCU bulletin's item 07 warns that writing IST can keep another bit from rising; which and
+                 * when is not stated. */
+                scu_ic_status_chg(~SCU_IC_IST_SYSTEM_MANAGER, SCU_IC_IST_NONE);
+                _oreg_fill_offset = 0;
+                _intback_pending = false;
         }
 
         uint8_t ireg1 = IREG1_PEN | IREG1_OPE_OFF;
@@ -222,6 +263,9 @@ __smpc_peripheral_vblank_in(void)
         //? A program still in smpc_peripheral_process() at the VBLANK-IN after next could have its buffer filled
         // under it, but the SMPC's data comes after VBLANK-OUT, a whole blank later than the process at VBLANK-IN.
         _oreg_fill = _oreg_ready ^ 1;
+        _oreg_fill_offset = 0;
+        _intback_fields = 0;
+        _intback_issue++;
         _intback_pending = true;
 }
 
@@ -453,7 +497,8 @@ _peripheral_update(smpc_peripheral_port_t *per_port_parent,
 static void
 _system_manager_handler(void)
 {
-        static uint32_t offset = 0;
+        const uint8_t issue = _intback_issue;
+        uint32_t offset = _oreg_fill_offset;
 
         /* A complete result the program hasn't processed is in the other buffer (#423) */
         assert(offset < sizeof(_oreg_buf[0]));
@@ -466,25 +511,35 @@ _system_manager_handler(void)
 
         const uint8_t sr = MEMORY_READ(8, SMPC(SR));
 
-        if ((sr & 0x80) == 0x80) {
-                if ((sr & NPE) == 0x00) {
+        /* What follows answers the INTBACK these OREGs belong to: with the VBLANK-IN handler held off, one it dropped
+         * and issued again meanwhile (#443) is left to the new one's own interrupt. Copied in the new one's buffer,
+         * these bytes are written over from its start. */
+        const uint8_t level = cpu_intc_mask_get();
+
+        cpu_intc_mask_set(CPU_INTC_PRIORITY_VBLANK_IN);
+
+        if (issue == _intback_issue) {
+                if (((sr & 0x80) == 0x80) && ((sr & NPE) == 0x00)) {
                         /* Mark that SMPC status and peripheral data collection
                          * is complete */
                         _oreg_ready = _oreg_fill;
                         _collection_complete = true;
                         _intback_pending = false;
 
-                        offset = 0;
+                        _oreg_fill_offset = 0;
 
                         /* Issue a "BREAK" for the "INTBACK" command */
                         MEMORY_WRITE(8, IREG(0), BR);
-                        return;
+                } else {
+                        _oreg_fill_offset = offset;
+
+                        /* Issue a "CONTINUE" for the "INTBACK" command */
+                        MEMORY_WRITE(8, IREG(0), _continue_toggle);
+                        _continue_toggle = (_continue_toggle & CONT) ? 0 : CONT;
                 }
         }
 
-        /* Issue a "CONTINUE" for the "INTBACK" command */
-        MEMORY_WRITE(8, IREG(0), _continue_toggle);
-        _continue_toggle = (_continue_toggle & CONT) ? 0 : CONT;
+        cpu_intc_mask_set(level);
 }
 
 const smpc_peripheral_gun_t *

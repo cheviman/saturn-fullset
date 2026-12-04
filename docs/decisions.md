@@ -6235,7 +6235,40 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     before #437 Down held from 1000 to 1500 leaves the frame at 1600 as with no pad, after it the flare moves.
     `blend_sample.py` passes and its `--control-clamp` fails as before (3434 and 3096 dots).
   - **Open, an SDK issue is proposed:** a lost INTBACK answer leaves `_intback_pending` set for ever; Janus should
-    give up on it at the next VBLANK-IN rather than stop reading the pads.
+    give up on it at the next VBLANK-IN rather than stop reading the pads. Done in #443, below.
+  - **Not measured:** the console; Linux and macOS.
+
+- **A lost INTBACK answer is dropped at the next VBLANK-IN and issued again (03-12-2026, #443).** Janus's VBLANK-IN
+  handler issued no INTBACK while `_intback_pending` was set, and only the SMPC's handler, at the answer's end,
+  cleared it: an answer that never came (the SMPC's interrupt masked, or held past the INTBACK's time as #437's was)
+  left the pads unread for the rest of the program.
+  - **The limit, from the manual:** the INTBACK that acquires peripheral data ends when the collection of that data
+    is not finished by V-BLANK-IN, that is, time over (ST-169-R1 p.50, termination condition 2), and its collection
+    starts at V-BLANK-OUT (p.17): one issued at a VBLANK-IN is over, complete or not, by the next. So
+    `INTBACK_TIME_OVER_FIELDS` is 1, counted at each VBLANK-IN from the issue. The command table's 320 msec maximum
+    (p.35) is the longer time the manual gives; it is not taken because p.50 is the condition of this use of the
+    command, and p.17 has the status alone end ~300 us after the issue. The drop also waits for SF ready (section
+    2.2): an INTBACK the SMPC still runs is never dropped, whatever the count, so nothing here assumes a time the
+    manual doesn't give.
+  - **Decided, in the SDK (`smpc_peripheral.c`):** at that VBLANK-IN, pending, past the limit and with SF ready, the
+    INTBACK is dropped: IST's System Manager bit is reset with a 0 (SCU User's Manual Table 3.8, p.59), so a request
+    of the lost one the SH-2 hasn't taken never reads the new INTBACK's OREGs as the rest of the old, the handler's
+    offset (a static inside it before, now `_oreg_fill_offset`) goes back to 0, and the INTBACK goes out again. The
+    VBLANK-IN handler (level 15) can preempt the SMPC's (level 8, Table 2.1 p.27), so the SMPC's handler takes the
+    INTBACK's issue count at entry and answers (complete, or CONTINUE) only if it is unchanged, with the SR's mask at
+    15 around that answer.
+  - **//? Open:** a lost INTBACK's last batch (NPE 0) that comes just before the VBLANK-IN and waits behind its
+    handler is dropped too, one field's pads: the manual doesn't say what SR reads after a time over, so it can't be
+    told from a collection cut short. The SCU bulletin's item 07 warns that writing IST can keep another bit from
+    rising; which and when is not stated.
+  - **Measured, on the shared emulator of cce4f0e9 (Windows):** `intback_drop.py build/sdk` passes: the drop disc
+    (SMPC interrupt masked across one VBLANK-IN) reads Down, 60 of the 60 fields after the drop complete a
+    collection, the release is read 58 fields after them; the none disc the same. Against the SDK of ec6e180b (before
+    #443) the drop disc fails, no collection in the 60 fields and the release never read, and the none disc passes:
+    the control changed only what the mask does. A variant without the IST reset also passes: the test doesn't reach
+    the stale request the reset is for, which rests on Table 3.8 alone. `pong.py` passes and `pong_control` fails at
+    frame 147 as it must; the 14 input cases pass; `vdp1_callback.py --set long` passes with #437's numbers (release
+    at list 81, 48 for -3 and 2); the host `smpc_test` passes.
   - **Not measured:** the console; Linux and macOS.
 
 - **libyaul-examples' reads of `held` are rewritten as the edge they were (03-12-2026, #438).** libyaul computed a
