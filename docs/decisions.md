@@ -1907,22 +1907,26 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     RGB is on p.88, a picture in the repository's copy; Mode 5 says the most significant bit (value 1) encodes
     the RGB colour (p.91), so a word lacking it is no colour of the mode, and Yabause keeps such words transparent
     use them. Kept over "0000H only" for those two reasons; the native already did it.
-  - **Chosen: the end code of the 8-bit modes is the byte FFH, before the dot's upper bits are ignored** (#283).
-    pp.86-88 (Figure 6.10, the end code values) are pictures in the repository's copy. For the palette code, mode 2
-    discards the upper 2 bits and mode 3 the upper 1 bit (p.91); the end code is a value of the pattern. The native
-    compared the masked dot, as Yabause does: in 64 colours 3FH, 7FH, BFH and FFH were all
+  - **Measured: the end code of the 8-bit modes is the byte FFH, before the dot's upper bits are ignored** (#283;
+    chosen 02-12, measured on the console 04-12-2026, the disc's sub-entry below). pp.86-88 (Figure 6.10, the end code values) are pictures in the repository's copy. p.91 says the upper 2 bits
+    (mode 2) or upper 1 bit (mode 3) are ignored, but that is said of the palette code; the end code is a value
+    of the pattern. The native compared the masked dot, as Yabause does: in 64 colours 3FH, 7FH, BFH and FFH were all
     end codes, and Yabause, finding that cutting lines there dropped dots the console draws in Scud and that no end
     code left white lines around its sprites, turned code 63 transparent; in 128 colours it compared the 7-bit dot
     with FFH and found none. FFH alone fits both of Yabause's symptoms: 3FH, 7FH and BFH draw colour 63, FFH ends.
-  - **Chosen: an inverted line meets its end codes in the character's order** (#283). Figure 6.10's picture text
-    (p.87) reads "Drawing with no inversion (left to right)" and "Drawing with horizontal inversion (right to
-    left)", with the character's dots 0-F laid out F to 0: the inverted line is drawn from its right end. So the
-    first end code from the character's left is transparent and the second stops the drawing, leaving the dots
-    after it in the character, the line's left end on the screen. The native read the character from its right
-    end and met them in the reverse order. `_drawLine` finds them first, from the line's right end, since its walk
-    goes from the left.
-  - **Gouraud shading gives each vertex its own entry** (#285). The R, G, and B values computed by
-    interpolation across the four points (or two points for lines) are added to the colour (p.64, Table 5.3 p.65), so
+  - **Measured: an inverted line meets its end codes in the line's order, the character's right end first** (#283,
+    04-12-2026). The 02-12 choice, the character's order read from Figure 6.10's picture text, is a dead hypothesis
+    (below); the native is back to what it did before b1fcc595, without `_drawLine`'s scan.
+  - **#283's disc, `vdp1_endcode` 0.1.0 (16962fae), on the console** (SAROO, 04-12-2026, one photo): 28 one-row
+    sprites 1 2 V 3 4 V 5...E drawn once with PTMR 01B in manual mode without change, the frame buffer read back.
+    Controls ok (16-colour FH with ECD 0 D800 and ECD 1 FFFF, the background, a second drawing the same). 64 and 128
+    colours: 3FH, 7FH and BFH draw (3FH; 7FH and 3FH in 128) with ECD 0 and 1, FFH ends the line with ECD 0 and draws
+    3FH/7FH with ECD 1; 256 colours: FFH ends, 7FH draws. Every inverted case (16 colours bank and table, 64, 128,
+    256 with FFH) keeps the character's dots 3, 4 and 6-F (1BFF). The native from this branch gives the same 28 rows.
+    `//?`: normal sprites only; a scaled or distorted sprite with mirrored vertices walks its line from the other
+    end, unmeasured.
+  - **Gouraud shading gives each vertex its own entry** (#285). Per channel (R, G and B), the manual adds to the
+    colour a value it interpolates across the four points, or two for a line (p.64, Table 5.3 p.65), so
     the dot at a vertex takes that vertex's entry. The native stepped the colour before each dot and divided by the
     dots (a line by its greedy walk's count, which it doesn't draw), so a line from 1FH to 00H over 16 dots began
     at 1DH and a quad's last row and column stopped a step short of C and D. Now the first dot or row takes its
@@ -6786,3 +6790,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     The **592 programs are Windows's, byte for byte**.
   - **Not measured:** macOS; the console (#352's vdp1_srca disc, #443's and #388's on real hardware, #26 through the
     cable); #319 stays open on #412's review; the make build.
+- **An inverted sprite line meets its end codes in the character's order** (02-12-2026, #283; killed 04-12-2026).
+  Read from Figure 6.10's picture text (p.87), "Drawing with horizontal inversion (right to left)" with the
+  character's dots laid out F to 0, as the line drawn from its right end. #283's disc on the console: every inverted
+  case keeps the character's dots 3, 4 and 6-F of 1 2 V 3 4 V 5...E, so the codes are met from the line's left end,
+  the character's right end first. Don't propose it again from the figure.
