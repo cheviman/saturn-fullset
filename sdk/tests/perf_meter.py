@@ -4,9 +4,9 @@ Name:         perf_meter.py
 Description:  The performance meter's test (issue #29): builds sdk/tests/perf_meter, runs its discs on the native
               emulator and compares what the meter says with what the emulator measured, and checks that showing
               and hiding it leaves the program's planes, sprites and colours as they were.
-Version:      0.2.1
+Version:      0.3.0
 Created:      30-11-2026
-Modified:     03-12-2026 (#428: the native charges the VDP1 no time until the console does)
+Modified:     03-12-2026 (#388: the RAM cartridge's heap, in a cartridge --cart puts in the slot)
 Author:       Sebastian Toyos
 
 THE REFERENCE is the emulator's own cycles, never the FRT, which is what the meter reads:
@@ -23,8 +23,11 @@ THE REFERENCE is the emulator's own cycles, never the FRT, which is what the met
 - the memory: the heaps' blocks, walked here in the work RAM --trace dumps, and VDP1 VRAM's regions, worked out from
   perf_meter_test.h. VDP2 VRAM and colour RAM (#388): what perf_meter_test.h says dbgio, the bit map's plane and the
   program take, each size from its own definition there. Sound RAM: the program fills it after the driver, so it
-  is known and nothing is free; before the driver it isn't known, which the stale control reads. The cartridge:
-  //? the native has no RAM cartridge (machine.h's CART_OPTIONS), so there is none and it isn't shown.
+  is known and nothing is free; before the driver it isn't known, which the stale control reads. The cartridge
+  (#388): the figures disc runs with the RAM cartridge --cart names in the slot (the native's machine.h
+  CART_OPTIONS), and its heap's blocks are walked in the cartridge's DRAM --dump writes (cart-dram.bin), as the
+  work RAM's are; the program's one block is TEST_CART's bytes. With --cart none there is none, and it isn't shown.
+  //? The cartridge is the native's (cart.cpp, Yabause's and Mednafen's maps), measured on no console yet.
 
 THE TOLERANCES, set from the FRT and the cost of reading it before any result was looked at. An interval's two ends
 are each a tick (8 cycles) wide. The meter reads its count once for each change of part, between its own lines and
@@ -54,7 +57,7 @@ THE CONTROLS. Each has to fail, and for its own reason, the lines CONTROLS names
 - shown: the last dump is taken with the text still shown, as A isn't pressed again.
 
     py sdk/tests/perf_meter.py <repository's build of the sdk> [--control NAME] [--keep FOLDER] [--build-only]
-        [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH] [--bios-dir DIR]
+        [--cart ram-1m|ram-4m|none] [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH] [--bios-dir DIR]
 
 The sdk, the toolchain and the other settings come from the reference's CMakeCache.txt, as in frt_perf.py. It needs
 the native emulator: htmlsaturn has no --sci-out. --build-only stops after the discs, the console's among them.
@@ -121,6 +124,12 @@ MARK_CHARS = {EXACT: "", AT_MOST: "<", AT_LEAST: ">"}
 TIMES = ["total", "work", "sync", "wait", "meter", "slave", "vdp1"]
 ZONES = ["WRAM-H", "WRAM-L", "VDP1", "VDP2", "COLOUR", "SOUND", "CART"]
 ZONE_SIZES = [0x100000, 0x100000, 0x80000, 0x80000, 0x1000, 0x80000]
+# The RAM cartridges --cart can put in the slot, by their bytes: dram_cart_size_get's for the two IDs Janus knows
+# (dram-cart.c), which are the sizes of the native's buffers (cart.cpp's CART_SPECS). //? No manual Sebas allows gives
+# them; the 8 Mbit and the 32 Mbit cartridge are named by their chips.
+CART_SIZES = {"ram-1m": 0x100000, "ram-4m": 0x400000, "none": 0}
+# TLSF rounds a block up to 4 bytes on a 32-bit CPU (kernel/mm/tlsf.c, ALIGN_SIZE).
+TLSF_ALIGN = 4
 
 # TLSF's layout on a 32-bit CPU (kernel/mm/tlsf.c): the pool is after the control block, which is the null block (16
 # bytes), the first level's bitmap, the second level's 24 and 24 x 32 list heads. A block's size word holds two
@@ -164,7 +173,8 @@ CONTROLS = {
 		r"FAIL memory VDP1: the meter's free is \d+ \(not known\), the program's own \d+$",
 		r"FAIL memory VDP2: the meter's free is \d+, dbgio's, the bit map and the program's own \d+$",
 		r"FAIL memory COLOUR: the meter's free is \d+, dbgio's, the palette and the program's own \d+$",
-		r"FAIL memory SOUND: the meter's free is \d+ \(not known\), the driver and the samples 0$"]),
+		r"FAIL memory SOUND: the meter's free is \d+ \(not known\), the driver and the samples 0$",
+		r"FAIL memory CART: the meter shows none, and the slot has a cartridge of \d+ bytes$"]),
 	"wrong_counter": ("perf_meter_times_wrong_counter", [
 		r"FAIL counter: (\d+) of \1 frames over 65536 ticks are short by whole wraps of FRC$"]),
 	"colours": ("perf_meter_screen_colours", [
@@ -277,14 +287,14 @@ def build(args, base):
 # ============================================================================
 #   THE EMULATOR'S SIDE
 # ============================================================================
-def run_times(run, cue, out):
-	"""Runs a figures disc. The events that count, in order: (mc, kind, value), kind one of "frame" (the frame's
-	end), "irq", "mark", "ptmr" and "dma2". --events prints every register access, some hundred megabytes, so it
-	is read as it comes."""
+def run_times(run, cue, out, cart):
+	"""Runs a figures disc, with that cartridge in the slot. The events that count, in order: (mc, kind, value),
+	kind one of "frame" (the frame's end), "irq", "mark", "ptmr" and "dma2". --events prints every register access,
+	some hundred megabytes, so it is read as it comes."""
 	out.mkdir(parents=True, exist_ok=True)
 	cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--trace", str(DUMP_FRAME),
 		f"--events={EVENTS_FROM}-{EVENTS_TO}", "--png", str(out / "frame.png"), "--dump", str(out / "dump"),
-		"--sci-out", str(out / "sci.txt")]
+		"--sci-out", str(out / "sci.txt"), "--cart", cart]
 	events = []
 	access = re.compile(r"ev ([rw])\d a=([0-9a-f]+) v=([0-9a-f]+) .*mc=(\d+)")
 	irq = re.compile(r"ev irq l=\d+ v=([0-9a-f]+) .*mc=(\d+)")
@@ -467,17 +477,24 @@ def slave_loads(path):
 	return loads, cost
 
 
-def heap_free(memory, pool):
-	"""The free bytes of the TLSF pool at an offset of a memory dump."""
-	free, at = 0, pool
+def heap_blocks(memory, pool):
+	"""The TLSF pool at an offset of a memory dump: its free bytes, and the sizes of its used blocks."""
+	free, used, at = 0, [], pool
 	while True:
 		word = int.from_bytes(memory[at:at + 4], "big")
 		size = word & ~TLSF_FLAGS
 		if size == 0:
-			return free
+			return free, used
 		if word & TLSF_FREE:
 			free += size
+		else:
+			used.append(size)
 		at += 4 + size
+
+
+def heap_free(memory, pool):
+	"""The free bytes of the TLSF pool at an offset of a memory dump."""
+	return heap_blocks(memory, pool)[0]
 
 
 def symbol(entries, elf, name):
@@ -708,7 +725,9 @@ def check_load(report, names, steps, reference, frames, read, slave):
 			EDGES + 2 * READS_A_CHANGE * read)
 
 
-def check_memory(report, names, zones, hwram_free, lwram_free):
+def check_memory(report, names, zones, hwram_free, lwram_free, cart_size, cart_heap):
+	"""Each zone's figures against the memory or what the program took. cart_heap is the cartridge's (free, used
+	blocks) walked in its DRAM, or None with no cartridge in the slot."""
 	n = names
 	cut = (n["TEST_VDP1_CMDTS"] + 1) * VDP1_TABLE
 	used = cut + -(-n["TEST_VDP1_CHARS"] // VDP1_CHAR_BLOCK) * VDP1_CHAR_BLOCK \
@@ -727,7 +746,7 @@ def check_memory(report, names, zones, hwram_free, lwram_free):
 	for z, zone in enumerate(ZONES):
 		got = zones[z]
 		if zone == "CART":
-			report.check(not got["present"], "memory CART: there is none, and it isn't shown")
+			check_cart(report, n, got, cart_size, cart_heap)
 			continue
 		if not got["present"] or got["size"] != ZONE_SIZES[z]:
 			report.fail(f"memory {zone}: size {got['size']}, not {ZONE_SIZES[z]}")
@@ -738,6 +757,28 @@ def check_memory(report, names, zones, hwram_free, lwram_free):
 			good = got["known"] and got["free"] == free and got["used"] == got["size"] - free
 			report.check(good, f"memory {zone}: used {got['used']}, free {got['free']}, as {what}",
 				f"memory {zone}: the meter's free is {got['free']}{'' if got['known'] else ' (not known)'}, {what} {free}")
+
+
+def check_cart(report, names, got, size, heap):
+	"""The cartridge's row (#388): shown only with a cartridge, its size the cartridge's, its free the heap's
+	blocks walked in its DRAM, and the one used block the program's TEST_CART bytes, rounded as TLSF rounds them."""
+	if not size:
+		report.check(not got["present"], "memory CART: there is none, and it isn't shown",
+			f"memory CART: the slot is empty, and the meter shows {got['size']} bytes")
+		return
+	if not got["present"]:
+		report.fail(f"memory CART: the meter shows none, and the slot has a cartridge of {size} bytes")
+		return
+	free, used = heap
+	block = -(-names["TEST_CART"] // TLSF_ALIGN) * TLSF_ALIGN
+	report.check(got["size"] == size, f"memory CART: size {size}, the cartridge's",
+		f"memory CART: size {got['size']}, not the cartridge's {size}")
+	report.check(used == [block], f"memory CART: the heap's one used block is the program's {block} bytes",
+		f"memory CART: the heap's used blocks are {used}, not the program's one of {block} bytes")
+	good = got["known"] and got["free"] == free and got["used"] == got["size"] - free
+	report.check(good, f"memory CART: used {got['used']}, free {got['free']}, as the heap's blocks",
+		f"memory CART: the meter's free is {got['free']}{'' if got['known'] else ' (not known)'}, the heap's blocks "
+		f"{free}")
 
 
 def check_text(report, names, steps, frames, zones, vram):
@@ -802,8 +843,8 @@ def check_costs(report, names, steps, reference, frames):
 		f"{sum(meter(shown)) // len(shown)} on average, the copies of the text among them: {copies}")
 
 
-def times(report, names, steps, run, disc, out, build_dir, entries):
-	events = run_times(run, build_dir / (disc + ".cue"), out)
+def times(report, names, steps, run, disc, out, build_dir, entries, cart):
+	events = run_times(run, build_dir / (disc + ".cue"), out, cart)
 	reference = Reference(names, events)
 	vram = (out / "dump" / "vdp2-vram.bin").read_bytes()
 	zones, frames, torn = read_record(names, vram)
@@ -836,7 +877,15 @@ def times(report, names, steps, run, disc, out, build_dir, entries):
 	end = symbol(entries, build_dir / (disc + ".elf"), "___end") - HWRAM
 	high = (out / f"wh_cpp_{DUMP_FRAME}.bin").read_bytes()
 	low = (out / f"wl_cpp_{DUMP_FRAME}.bin").read_bytes()
-	check_memory(report, names, zones, heap_free(high, end + TLSF_CONTROL), heap_free(low, TLSF_CONTROL))
+	cart_heap = None
+	if CART_SIZES[cart]:
+		dram = (out / "dump" / "cart-dram.bin").read_bytes()
+		if len(dram) != CART_SIZES[cart]:
+			raise RuntimeError(f"cart-dram.bin is {len(dram)} bytes, not {cart}'s {CART_SIZES[cart]}")
+		# The heap's pool starts at dram_cart_area_get, the buffer's first byte for both (cart.cpp's pages).
+		cart_heap = heap_blocks(dram, TLSF_CONTROL)
+	check_memory(report, names, zones, heap_free(high, end + TLSF_CONTROL), heap_free(low, TLSF_CONTROL),
+		CART_SIZES[cart], cart_heap)
 	check_text(report, names, steps, frames, zones, vram)
 	check_costs(report, names, steps, reference, frames)
 	print(f"cost: perf_meter_slave_begin and _end {slave_cost} of the slave's")
@@ -920,6 +969,8 @@ def main():
 	parser.add_argument("--keep", metavar="FOLDER", help="build and run in this folder and keep it")
 	parser.add_argument("--control", choices=sorted(CONTROLS), help="a control: it has to fail for its own reason")
 	parser.add_argument("--build-only", action="store_true", help="stop after building the discs")
+	parser.add_argument("--cart", choices=sorted(CART_SIZES), default="ram-1m",
+		help="the cartridge in the slot for the figures disc (#388; default ram-1m)")
 	framecheck.add_emulator_args(parser)
 	args = parser.parse_args()
 	keep = Path(args.keep).resolve() if args.keep else None
@@ -958,7 +1009,7 @@ def main():
 				if disc.startswith("perf_meter_screen"):
 					screen(report, run, disc, out, build_dir, args.control)
 				else:
-					times(report, names, steps, run, disc, out, build_dir, entries)
+					times(report, names, steps, run, disc, out, build_dir, entries, args.cart)
 			except (RuntimeError, OSError, StopIteration) as e:
 				print(f"perf_meter: {disc}: {e!r}")
 				return 2

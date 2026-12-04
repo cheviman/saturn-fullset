@@ -802,8 +802,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     blocks in `mm_stats_walk` as `MM_STATS_TYPE_DRAM_CART`. One pool for both sizes: Janus's detection gives the 1 MB
     cartridge's last DRAM #0 mirror (0x22580000) as its area, right before DRAM #1 (0x22600000), one range of 1 MB
     (`dram-cart.h`'s map). Before a cartridge is found the calls give NULL and the pool stays unmade, so a later
-    `dram_cart_init` still gets its heap. //? Not measured anywhere: the native emulator has no RAM cartridge
-    (`machine.h`'s `CART_OPTIONS` are backup ones), and no console run has had one.
+    `dram_cart_init` still gets its heap. Measured on the native since 03-12-2026 (below); //? no console run has
+    had a RAM cartridge yet.
   - **Sound RAM: `scsp_sound_loaded`.** `scsp_sound_free_get` gives 0 both before the driver and when it is full;
     the driver's end (`_next`) is never 0 once it is loaded, so that tells them apart.
   - **What #388 adds to a library's file is at its end, its include with it.** A line added above moves the
@@ -814,10 +814,17 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     used of 524,288 (dbgio's 16 KB, a 512x256 bit map's 64 KB at 4 bits, the record's and the program's own
     ranges), colour RAM 230 of 4,096, sound RAM 524,288 used and 0 free after the driver and samples until none
     fits, each what `perf_meter_test.h` says; its stale control reads them before anything is taken (16,384,
-    32, and sound not known) and fails all three. The cartridge: none on the native, so not shown, and its
-    figures are measured nowhere. A program that uses none of it: of the SDK's 561 discs, built with and without
+    32, and sound not known) and fails all three. A program that uses none of it: of the SDK's 561 discs, built with and without
     #388 at the same path, the 556 that don't link libmeter are the same byte for byte; the five
     `game2d_meter` ones show the meter's memory, so they change.
+  - **The cartridge is measured on the native's RAM cartridges** (03-12-2026): `saturn_headless --cart ram-1m|ram-4m`
+    puts the RAM cart `cart.cpp` already had (its maps and IDs are Yabause's and Mednafen's, //? there) in the slot,
+    and `--dump` writes its DRAM as `cart-dram.bin`. `perf_meter.py` runs the figures disc with `--cart ram-1m` by
+    default and walks the heap's blocks in that DRAM from the buffer's first byte, where both areas Janus finds
+    start: 1 MB, used 57,524 and free 991,052; 4 MB, used 57,524 and free 4,136,780; in both the one used block is
+    the program's 54,321 bytes rounded to 54,324, and the meter's row is those figures. `--cart none`: no row. The
+    stale control, the memory read before `dram_cart_init`, fails it with both cartridges ("the meter shows none,
+    and the slot has a cartridge of 1048576 / 4194304 bytes"). Nothing in `sdk/janus` changed, so no other disc did.
 - **satasset's models come from Wavefront OBJ and MTL first, glTF next** (Sebas, 21-11-2026, #85). OBJ is
   plain text that every modelling tool writes, so its reader is a page of our own (`tools/asset/model.c`)
   and no third party's code comes in; glTF carries normals, materials and textures in one file at the price
