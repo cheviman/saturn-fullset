@@ -9,9 +9,9 @@ Description:  A program is linked again when libjanus.a, one of libjanus's start
               CMake knows none of them, and the program keeps its old bytes while the archive it was linked
               against has changed. sdk/cmake/saturn.cmake ties the link to them with LINK_DEPENDS, the
               compile with OBJECT_DEPENDS, the IP.BIN with its command's DEPENDS.
-Version:      0.4.1
+Version:      0.4.2
 Created:      21-11-2026
-Modified:     27-11-2026
+Modified:     03-12-2026
 Author:       Sebastian Toyos
 
 Why both directions: a test that only checks that a changed libjanus.a links the program again passes when
@@ -56,10 +56,12 @@ import buildlog
 
 # sdk/cmake/saturn.cmake: the two LINK_DEPENDS lines the fix adds, one for libjanus's stage files
 # (janus-crt0.o, init.o, libjanus.a) and one per LIBRARIES archive. Removing both from the sdk copy
-# builds the program as CMake saw it before the fix, so the libjanus step must then fail.
+# builds the program as CMake saw it before the fix, so the libjanus step must then fail. Since #433 the archives
+# are named from _built, the stage's folder of what the configuration builds: with one configuration (this test
+# runs under Ninja alone) it is janus/lib, as before.
 CONTROL_LINES = (
 	"\tset_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS ${_stage_files})\n",
-	"\t\tset_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS \"${SATURN_JANUS_STAGE}/lib/lib${_lib}.a\")\n",
+	"\t\tset_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS \"${_built}/lib${_lib}.a\")\n",
 )
 
 # sdk/cmake/saturn.cmake: the line that lists the stage files LINK_DEPENDS ties the link to, and what

@@ -30,7 +30,9 @@
     .cycle_fn     = _cycle                                                     \
 }
 
-typedef int8_t menu_cursor_t;
+/* A cursor counts a list's entries, past 127 too: a root folder's files, say. It was int8_t, and a list
+ * of more than 128 left the bottom of a scroll menu negative, which blanked it on the first scroll (#80) */
+typedef int16_t menu_cursor_t;
 typedef struct menu menu_t;
 typedef struct menu_entry menu_entry_t;
 

@@ -161,6 +161,8 @@ MACRO_USER_BREAK_TRAMPOLINE ___exception_user_break_slave ___slave_stack
 .weak ___assert_func_crash_end
 .weak _abort
 .weak _abort_crash_end
+.weak ___scu_ic_refuse
+.weak ___scu_ic_refuse_crash_end
 
 /* The master's NMI (vector 11, kernel/crash/crash.c, #368): the slave asks for it when it has failed. The rest, the
  * reset button's and a clock change's, go to the entry the vector had, with every register and the stack as the CPU
@@ -206,6 +208,7 @@ ___exception_nmi:
         MACRO_NMI_IN_ENTRY r0 10f 11f r1 r2 8f
         MACRO_NMI_IN_ENTRY r0 12f 13f r1 r2 8f
         MACRO_NMI_IN_ENTRY r0 14f 15f r1 r2 8f
+        MACRO_NMI_IN_ENTRY r0 16f 17f r1 r2 8f
         mov.l @r15+, r2
         mov.l 3f, r0
         jmp @r0
@@ -227,4 +230,6 @@ ___exception_nmi:
 13: .long ___assert_func_crash_end
 14: .long _abort
 15: .long _abort_crash_end
+16: .long ___scu_ic_refuse
+17: .long ___scu_ic_refuse_crash_end
 .size ___exception_nmi, . - ___exception_nmi

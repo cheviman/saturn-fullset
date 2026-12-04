@@ -265,6 +265,55 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   //? What the BIOS leaves in table 3 here (0028 8421 306E...) is not work RAM addresses, while the reference's
   are and grow with its program: so in SGL's run something of the program's writes them, likely SGL itself (#350);
   their values would be SGL's own layout, which libsgl hasn't, and the VDP1 never reads them.
+- **libsgl's own cells in SGL's two cell regions of VDP2 VRAM, one block the judge can replace** (03-12-2026,
+  #362). system.md gives the 9664 bytes at 0x25E00040 and at 0x25E60040 by place, size and hash only (SGL's data,
+  #255), so libsgl had left them zero and every verdict differed there. Sebas (30-11-2026, #16): libsgl gets cells of
+  its own and only the judge, on the spec side's machine, puts SGL's in their place. The block is
+  `sdk/janus/libsgl/cells.bin` (SHA-256 fbeb840c70078eff6660e1dfa459bf3a1f965c9b2b49114859000cff553f02ba), written
+  by `gen_cells.py` from Janus's dbgio font (`kernel/dbgio/font/default_font.c`, libyaul's, MIT), nothing drawn
+  after SGL's. The layout is a choice: 151 cells of 256 colors, character k + 1 in cell k (character c at 0x40 x c
+  from VRAM's start), a lit pixel color 1 (white in slInitSystem's color RAM), because system.md's CHCTLA (1010)
+  sets NBG0 and NBG1 to 256 colors and slPrint's pattern names step by 2 a character (print.md); //? what SGL uses
+  its cells for is not measured and nothing in libsgl reads them. The program holds the block once as a C array
+  (`cells.inc`, the same bytes; gcc doesn't pass -I to gas, so `.incbin` couldn't find the file from libsgl's
+  folder), and slInitSystem copies it to both regions. Measured on the native (control-8e1ebd45), BIOS 1.01a (U),
+  frame 1200, Janus's IP: `sgl_system.py` passes, both regions equal `cells.bin` in the four modes, and the block is
+  once in each mode's ISO (0 times in `pre` and `bios`, which never call slInitSystem). The controls fail where they
+  must and nowhere else: `--control twice` (the test program includes `cells.inc` again; `nm` shows the second copy
+  at 0x0600EAB4, the libsgl one at 0x0600B2E0 has no symbol after LTO) finds it twice in each of the four ISOs, and
+  `--control empty` (the second region cleared after slInitSystem) finds 2511 bytes of it differing, the block's
+  non-zero bytes. `gen_cells.py --check` runs in `sgl_interface.py`, which fails with one byte of `cells.bin`
+  flipped. Not measured: the judge's verdict with SGL's block put in (the spec side's), macOS, the console.
+- **slInitSystem puts the 352 family on the 352 mode's clock, through the boot ROM's routine** (03-12-2026, #269).
+  m704's sound RAM and audio differed from the reference's (the judge's ref704 against cand704: 789, 24,962 and
+  28,139 bytes at frames 686, 800 and 1500, the first at 0x0781A) because libsgl wrote TV_704x480's TVMD (HRESO 011)
+  on the 320 mode's clock: the 352 and 704 modes need the 352 mode's 28.6364 MHz (SMPC ST-169-R1, Table 1.1), and
+  the clock changes only through the boot ROM's routine at 0x06000320 (p.30). The native's field is the console's,
+  449,204 cycles in the 320 family and 478,660 in the 352 one (#197), NTSC's 16.715 ms when each runs on its own
+  clock; on 26.8741 MHz m704's field lasted 17.81 ms and the SCSP and the 68000 ran 6.6% more a frame. Measured on
+  the native (control-8e1ebd45), BIOS 1.01a (U), before the fix: by frame 1200 m704 had given 909,603 samples and
+  m224 884,564 (+25,039, 34 fields), and m704's sound RAM against m224's, the same program in another mode, differed
+  by about what the judge found against the reference (972, 25,061 and 28,263 bytes at 686, 800 and 1500, the first
+  at 0x781A): the reference's m704 runs its sound as m224 does, so SGL's 704 is on the 352 clock. slInitSystem now
+  calls `bios_clock_speed_chg` when `bios_clock_speed_get` isn't the mode's clock, after RESENAB and before Janus's
+  chips are started (`__sys_init_kept`), so what the routine resets is started after it. //? Where SGL changes the
+  clock, and how (the routine or COMREG 0E itself), is not in spec/: system.md gives only m224's SMPC commands.
+  - **The routine, not COMREG 0E** (chosen: the manual's way). Written directly after Janus's start, 0E's NMI went to
+    Janus's crash handler, which chains to the BIOS's reset path (0x4DA: RESDIS, then CKCHG320); with an empty NMI
+    handler it ran, but on the native from before #279 (control-056effe5) its sound RAM was further from both m224's
+    and the old m704's than the routine's (884,190 samples to frame 1200 against the routine's 884,461 and m224's
+    884,564). With the routine, on that native, VDP1 VRAM, color RAM and VDP2 VRAM are the old m704's byte for byte
+    at frames 800 and 1500, and its sound RAM is about 520 bytes from m224's.
+  - **The test compares the rate, not the totals.** Right after the change VDP2 is at its power-on values until
+    slInitSystem writes TVMD (p.30), so the first fields are the 320 family's on the 352 clock and m704 ends 885
+    samples (1.2 fields) behind m224 by frame 1200. `sgl_system.py` compares the samples from frame 1200 to 1500:
+    221,141 samples in m224 and in m704 (+0), the whole test passing. Its control, the discs of fb17dc86 (#362, before the fix): m704 235,642 (+14,501, +48.3 a field, the 6.6% of 320's clock), the one part failing.
+  - **m704's VDP1 VRAM and color RAM don't keep the BIOS's bytes**: VRAM is "not retained" after the clock change
+    (p.30), and the native models it since #279 (18899322: the clock change resets the chips, VRAM included).
+    system.md's m704 keeps them because it was measured on a native from before #279; the manual is chosen, and
+    `sgl_system.py` only shows m704's count there (283,875 bytes of VDP1 VRAM and 3,262 of color RAM differ from
+    `pre`'s). The judge's m704 verdict needs a native with #279 on both sides.
+  Not measured: the console, the judge's verdict, macOS and Linux.
 - **scroll.md's round 2 is read as one program: a line keeps what the lines before it left** (30-11-2026, #270).
   Its sweeps are then one rule: a field goes to 0 and the argument, shifted to it, is ORed in whole, within its byte
   or word. 28-11's drafts of slPlaneRA, slOverRB, slColRAMMode, slColorCalc, slColOffsetAUse and slColOffsetBUse read
@@ -3011,6 +3060,45 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     5-bit step, so the question stays #169's.
   - **Not set by Janus yet**: the special colour calculation modes (SFCCMD) and the gradation (CCCTL BOKEN), which
     no program has asked for.
+- **Translucency over libmic3d's scene in high resolution is a plane's colour calculation, not the sprite's**
+  (03-12-2026, #417). #417 asked for translucent VDP1 sprites over textured VDP1 polygons, their blend the VDP2's
+  colour calculation on the sprite layer. That can't be met as written:
+  - the VDP2 blends "the top image and the second image" (ST-058-R2 12.1, p. 234), two screens: a sprite dot is
+    blended with the screen under the sprite layer, never with another VDP1 dot, because the box's dot has already
+    taken the polygon's place in the frame buffer (#69's limits say the same);
+  - and at 640 and 704 dots the VDP1 can't blend either: ST-013-R3 section 6.3, p. 93 states that colour
+    calculation is unavailable at 8 bits/pixel, meaning high resolution or rotation 8, and chapter 9, p. 157
+    says only replace works. Chapter 9 also restricts to colour modes 0 through 4 and disallows RGB colours;
+    Gouraud shading, shadow and half-luminance are colour calculations, so they go too. Mesh isn't named anywhere: `//?`.
+  So `sdk/samples/hires` draws the boxes as a cell plane, NBG0, over the sprite, and the scene is the second image
+  under each box: ratio 15 by the top image (CCRTMD 0, CCMD 0, p. 241), top : second = 16 : 16 (the appendix's table
+  of CCRNA, p. 384). Its controls: the plane's enable bit off draws the boxes opaque; at 352 x 224 the same boxes as
+  VDP1 polygons with half-transparency (p. 94, half the sum) blend the same, half and half, where the manual says
+  both apply. They don't apply everywhere: the VDP1's half-transparency blends only over a frame buffer dot whose MSB
+  is 1; when the MSB is 0, replacement is performed instead (p. 94), so where no polygon is behind a box (the back screen
+  shows there) the 352 box is opaque and the 704 box, whose second image is then the back screen, still blends. The
+  check expects each where it belongs. Both are checked by pixel against a disc without the boxes. #417's Done when, as it can be met: "an SDK sample draws, in a 640- or 704-dot
+  mode, the screen covered by textured polygons in depth and translucent boxes over them whose blend is the VDP2's
+  colour calculation of a scroll plane over the sprite layer, the ratio named in the code with its manual and page".
+  - **Table 12.1 (p. 236), the colour calculations the high-resolution modes keep, is not in our copy of the
+    manual** (the page is a picture the text lost). The extended calculation isn't one (p. 241); the normal one is
+    taken to be, as the native does. `//?` in `hires.h`, until the table is read from the PDF.
+  - **704 dots against 352**: Hi-Res graphic B and Normal graphic B are the same line (p. 16), a 352 dot two 704
+    ones, so the scene and the boxes land in the same places in both, and the boxes' edges are on the plane's
+    8-dot cells.
+  - **Measured on the native** (control-8e1ebd45, 03-12-2026): at 352, 13440 box pixels, 11353 blended half and
+    half and 2087 replaced over the back screen, all as the manual says. At 704 the plane is drawn in the right
+    place at the right dot width (26880 box pixels, opaque in `hires_opaque` to the colour), but every box pixel is
+    the box blended with the back screen, whatever is behind: the native leaves the sprite out of the VDP2's images,
+    #294, so the 704 blend check fails on it until #294 is done. The controls fail as they must: `--control opaque`
+    26880 of 26880 pixels off, `--control low_bare` 13440 of 13440. Load: 1097 polygons a frame at 704 (1048
+    textured quads), 1111 at 352, 20 frames a second on the emulator in both (400 frames in 1200 fields), with the
+    native's VDP1 drawing in no time (#387): the CPU's cost, not the VDP1's. The console's numbers are #417's other
+    half.
+  - **The console reads its load off the screen**: no dump is read there, so every disc shows on its top line
+    (dbgio, NBG3) the commands libmic3d gave the VDP1 in the last frame, which `render_cmdt_count_get` gives
+    (libmic3d had no count a program could read), and the frames drawn in the fields since the last time, counted
+    by a V-blank-in callback. The emulator's run checks both numbers against what it measures from outside.
 - **The 2D layer in every display mode, and what it refuses** (26-11-2026, #128). Its test is `sdk/tests/modes`, a
   scene made for every mode, not #119's scene: that one has RGB sprites, Gouraud and colour calculation, which the
   VDP1 manual forbids with 8 bits a dot (§6.3: colour calculation is not possible at 8 bits/pixel;
@@ -5694,10 +5782,53 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     at the loop; `music_mac_control`, the SMPC's handler set straight in the BIOS's table, fails at its start.
     scu_mac: no wrong sum of ~100,500 across 120 interrupts, its control 114. pong.py passes with one delay, 2 fields,
     for the whole match (566 frames), and pong_control fails at frame 147.
-  - **Entries only for the vectors `scu_ic_interrupt_t` names (40H-4DH):** the A-bus's external interrupts (50H-5FH,
-    SCU user's manual Table 2.1, p. 26-27) assert in `scu_ic_ihr_set`, where the BIOS's call took any vector. Nothing in
-    the SDK sets them.
+  - **Entries only for the vectors `scu_ic_interrupt_t` names**, where the BIOS's call took any vector: 40H-4DH at
+    580c6568, and the A-Bus's external ones too since #425, below.
   - **Not measured:** Linux (the round's join), macOS, the console; other BIOS revisions.
+- **The A-Bus's external interrupts are named in `scu_ic_interrupt_t`, 50H-5FH, and a vector outside it stops the
+  program in every build** (#425, 03-12-2026). SCU user's manual Table 2.1, p. 27: external 00-03 at level 7, 04-07
+  at 4, 08-15 at 1; bits 14 and 15 of the table have no factor, so 4EH and 4FH are no interrupt.
+  - **Named, not a raw vector:** the argument's type is the enum, the manual numbers the sixteen, and a raw vector
+    would need a cast at every call. One table of 32 entries covers 40H-5FH; the two in the middle are never set.
+  - **The refusal is `__assert_func`, not `assert`:** built with NDEBUG, `assert` is gone and a vector outside the
+    table would write past it. A libjanus with `assert` in and one with NDEBUG stop with the same text.
+  - **AIACK is the handler's:** once an A-Bus interrupt is taken, the others have no effect until the program writes 1
+    to AIACK (3.6, p. 61). //? Not seen on a console, and the native doesn't model it (#288).
+  - **libyaul's `SCU_IC_IST_EXTERNAL_` names number IST's bits 16-31 the other way** from the manual's external
+    numbers. They weren't changed.
+  - **Measured** (Windows, `build/control-8e1ebd45`'s headless, BIOS 1.01a U). `scu_mac`, whose second phase takes
+    external interrupt 0 from the CD block's Q subcode updates: no wrong sum in 101,320 across 120 interrupts
+    (101,324 in a libjanus built with NDEBUG), its control 115 wrong; timer 0's phase, 0 and 115. The two refuse
+    discs stop with the assert's text on the SCI, in both builds. Their control, the same discs on f657af67's
+    `scu_ic.c` with NDEBUG, goes past the call and writes nothing.
+  - **Not measured:** the console, with its AIACK and its CD block; external interrupts 01-15, which nothing on the
+    native raises; Linux, macOS.
+- **`saturn_add_program`'s `CRASH_SYMBOLS` default follows each configuration, and needs satsym only when it builds**
+  (#25, 03-12-2026). The default is `$<CONFIG:Debug>`, the rule libjanus's flags follow, in place of
+  `CMAKE_BUILD_TYPE`, which a multi-config generator doesn't set. satsym only runs on the built `.bin`, so a Debug
+  configure without it goes on, and building a defaulted `.bin` stops, naming satsym, before objcopy writes it. A
+  program that asks for the symbols (`CRASH_SYMBOLS ON`) still stops the configure. Not chosen: a Debug `.bin` with
+  no symbols and no word about it, whose crash screen would give addresses alone.
+  - **Measured** (Windows, this tree's host tools): `sdk/tests/crash_symbols_default.py`, 19 of 19: the Debug build of
+    `plain.bin` without satsym fails and writes none, and with it `plain.bin` is 124,692 bytes against objcopy's
+    88,196. Its control, f657af67's `saturn.cmake`, fails 4: the Debug configure without satsym, the same under Ninja
+    Multi-Config with `CMAKE_BUILD_TYPE=Debug`, `fix16_mat33_cxx`'s, and Multi-Config's Debug `.bin`, which got no
+    symbols.
+  - **The SDK doesn't build under Ninja Multi-Config:** libjanus is written to `janus/lib/<config>/` and the link asks
+    for `janus/lib/libjanus.a`. So the rule under it is checked in the configure and in ninja's commands, not in a
+    build.
+  - **Not measured:** make, macOS, Linux, the console.
+- **libmeter shows a frame of more than 999 fields as ">999"** (#29, 03-12-2026): the field count has three columns,
+  and ">" is the meter's own mark for "at least". `perf_meter_frame_get` gives the count. libmic3d's build with
+  `MIC3D_PERF=1` resetting the meter's counts is fixed by #415 (round 6, ec3d138e): `__perf_init` starts the FRT only
+  when it isn't counting. Nothing in libmic3d changed here.
+  - **Measured** (Windows, `build/control-8e1ebd45`'s headless, BIOS 1.01a U): `sdk/tests/meter_limits.py`. A frame of
+    999 fields reads `999` (16,698,410 us) and one of 1005 `>999`; on f657af67's libmeter the second reads `us1005`.
+    A frame of 12 fields takes 200,576 us with and without `mic3d_init` in it, with #415's libmic3d applied over this
+    tree; without #415, and in the control disc, which puts the count back to 0, the frame with it reads 1,278,413,6xx
+    us. So the test passes only once round 6's #415 is under it. `perf_meter.py` passes without #415 and its four
+    controls are caught.
+  - **Not measured:** Linux, macOS, the console.
 
 - **The VDP1's compositor takes palette sprites from colour RAM as the VDP2 does** (#316, 02-12-2026): one read,
   `Vdp2::colorOfCram`, so colour RAM mode 2 keeps its 8 bits a channel (ST-058-R2 3.4, p.42: the colour RAM's data is
@@ -5974,6 +6105,171 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     to boot is that one count, and it is the same in every *_WLS case. Nothing that belongs to the VDP1 moves it.
   - The frame change no longer comes at the frame's end (#387), and the case is unchanged by it.
   - Not run: Linux. No fix was made, so there is no control that fails.
+- **#80, libyaul-examples' cd-block listing: the corrupted rows were the example's, and libmenu broke lists of more
+  than 128 entries (03-12-2026).** The example printed entries past `entries_count`, uninitialized `malloc` memory;
+  upstream had fixed that (libyaul-examples 5b430f1), and with today's example the listing is the disc's, name by
+  name. With the bounds check removed and the pool filled with `#`, rows 8 to 23 of an 8-entry disc fill with `#`.
+  - **Decided:** `menu_cursor_t`, and `scroll_menu`'s `view_height`, `top_index` and `bottom_index`, are `int16_t`.
+    With `int8_t` and 154 entries `bottom_index` went to -103: after 1, 2, 3 and 4 taps of Down the screen held 16,
+    0, 16 and 0 names. By reading the code, not run, it also lets `menu_update()`'s loop end past 127 entries. The
+    example is ported to `sdk/samples/files`.
+  - **Upstream's cdfs, compiled into the program (libyaul 06cd7d07), has three faults Janus doesn't:** the packed
+    `_sector` can land at an odd address and be written 16 bits at a time (CPU address error on every test disc;
+    #195); 11-character names cut a 30-character one at 24 and overwrite the entry (`ISO9660_FULL_NAMES`); and
+    `_dirent_walk` skips a record that ends at offset 2048 (51 of 52 entries). The patch and PR text for them and for
+    libmenu are written, not sent.
+  - **Measured, on the emulator of 8e1ebd45:** `sdk/tests/files_sample.py`, discs of 8 and 154 entries, passes; its
+    control (the SDK of 65586d8e) passes the first listings and shows the scrolled 154-entry listing wrong.
+  - **Not measured:** the console.
+- **#79, libyaul-examples' vdp1-software-blending: Janus and libyaul called the VDP1 render callback again at every
+  VBLANK-IN until the frame buffer change (03-12-2026).** The fixed and variable modes' VBLANK-IN handlers copy
+  `_state.vdp1.flags`, call the sprite end, which sets `VDP1_FLAG_LIST_COMMITTED` and runs the callback, and wrote
+  the stale copy back: 2 calls a synced list with -2, 3 with the fixed 1. The example's additive flare was added to
+  itself. The example's own faults: April 2023's revision aborts at boot (a `NULL` env_coords made a trap by GCC 14;
+  upstream fixed it in 5801e5b, and with only that it shows both flares), and today's clamps y to 512 - 64, writing
+  past the 256-line frame buffer (ST-013-R3's map, 25C80000H-25CBFFFFH).
+  - **Decided:** the handlers read the flags again after each sprite end call. The example is ported to
+    `sdk/samples/blend` with its own -2, clamped to the screen. The patches and PR texts for libyaul (the flag) and
+    libyaul-examples (the clamp) are written, not sent.
+  - **The sample waits one VBLANK-IN after `vdp1_sync_wait()` for the native emulator's sake,** marked `//?`: it
+    changes the frame buffers at the end of its frame, after drawing a list written to PTMR since the VBLANK-OUT, and
+    its manual erase (FCM 1, FCT 0) erases the buffer being drawn, where ST-013-R3 p.38-39 erases the one being
+    displayed and changes in the next field. Without the wait it shows only the VDP1's sprite. The double call hid
+    it. An emulator issue is proposed.
+  - **Measured, on the emulator of 8e1ebd45:** `sdk/tests/vdp1_callback.py`, 20 lists per mode: 20 calls in 0, -1,
+    -2, -3, 1 and 2. Control (65586d8e): 0 and -1 20 for 20; -2 3 calls and stuck after 1 list; -3 4 and stuck after
+    1; 1, 40 for 20; 2, 41 for 20. `sdk/tests/blend_sample.py` passes at start, after Down and after Down and Right;
+    with the SDK of 65586d8e the moved frames are 3096 dots wrong, with the example's clamp 3434 and 3096. The pad
+    that the fixed 1 lost with the blend in the callback (1 pass read Down held, of ~25) is read in all 51.
+  - **Open, an SDK issue is proposed:** with the ~190-line blend in the callback, which runs from VBLANK-IN, 0 never
+    returns from `vdp1_sync_wait()` (the CPU stays in the VBLANK-OUT handler's `vdp2_tvmd_vcount_wait(0)`, by the
+    trace), and -1 reads no pad (0 passes, against 100 with an empty callback). The pad's cause is inferred to be the
+    same wait holding the SMPC's interrupt, not measured; #423 changes that collection and was not tried. In the
+    automatic mode a list synced inside the V blank completes at the VBLANK-OUT without the callback (19 for 20).
+  - **Not measured:** the console, for all of it.
+- **#321, libyaul-gdbstub's stack symbols are its host's, read from the host's build (03-12-2026).** The stub has
+  no stack of its own (`gdbstub.x` places none in its 8 KB; it runs on the R15 of the program that loads it), and
+  the four symbols reach its link only through libjanus's `cpu_dual.c` (assert, `__reset`, the slave's restart).
+  - **Decided:** `program_specs.py --gdbstub` takes `--gdbstub-host`, the host's folder (libyaul-examples' gdb),
+    and reads the two tops from its Makefile and the sizes from the installed Janus's `saturn_add_disc` defaults,
+    which the host's port takes; nothing is written as a constant. A host Makefile with its slave at 0x06001C00
+    gave `___slave_stack=0x06001c00` and `___slave_stack_end=0x06000c00`.
+  - **The stub still doesn't link, and that is #91's (its port), not this check's:** the step expects the failure
+    and prints `fails: #91` while ld names none of the four; the day it links, it fails with `builds now`.
+  - **Measured, Windows, Janus of this tree installed into a copy of the toolchain, the fork at 84cfb4e:** the
+    check passes (`fails: #91`); ld still names `___end`, `___slave_tls`, `__init_tls`, `__set_tls`, `_memcpy` and
+    `_memset`, and `.uncached.function` overlaps `.header` at 0x202FE000. Control (`--gdbstub-control`, the stub with
+    no stack symbols): ld names all four. The previous `program_specs.py` (constants) fails the run at
+    `gdbstub.elf` (exit 1) on the same link.
+  - **Not measured:** Linux and macOS; the stub on the console (#91, the link).
+- **#433, the SDK builds under a generator with several configurations (Ninja Multi-Config, 03-12-2026).** libjanus
+  and the libraries of its tree are compiled with each configuration's flags (Debug's, or Release's with `-DDEBUG`),
+  so a Debug program must link a Debug libjanus. CMake put each configuration's archive in `janus/lib/<config>/`
+  and the link asked for `janus/lib/libjanus.a`.
+  - **Decided:** under such a generator each configuration's archives and start objects go to
+    `janus/lib/<config>/` (`SATURN_JANUS_STAGE_BUILT`), which a program's `-B` and `-L` put ahead of `janus/lib/`;
+    the specs, scripts and headers stay where they were. A program's `.bin`, `.map`, CD files, image, cue and audio
+    tracks go to `<config>/` beside the `.elf` CMake puts there, so Debug and Release don't write over each other;
+    the IP.BIN and the packed files are shared. `cmake --install --config <c>` puts that configuration's archives in
+    `sh2eb-elf/lib/`. With one configuration every path is the one it was.
+  - **Measured, Windows:** `crash_symbols_default.py` builds `plain` (libjanus) and `sgl_plain` (libsgl) in Debug
+    and Release under Ninja Multi-Config: each map takes `libjanus.a`, `libsgl.a` and the start file from its
+    `lib/<config>/`, whose Debug and Release archives differ; Debug's `.bin`s carry a table (36512 and 38288 bytes)
+    after the program and its anchor written, Release's are objcopy's byte for byte with the anchor's size 0; the
+    install puts Release's `libjanus.a` in `lib/`. Control (the tree before #433): neither configuration builds
+    (`janus/lib/libjanus.a ... missing and no known rule`). `-G Ninja`, the sdk tree with samples and tests and
+    `sgl_math`, Release and Debug, before and after: the same 631 `.bin` and 631 `.elf` in each. The archives and
+    `init.o` differ between any two builds of the same tree, not by this change: GCC names an object's LTO sections
+    with a random suffix (`init.c` compiled twice with one command: `.gnu.lto_.decls.3d41cef2` and `.3d4187ff`).
+  - **Not measured:** Linux and macOS (#19), Visual Studio and Xcode, which have several configurations too.
+
+- **The SCU's external interrupts are named by the manual's numbers, 00 to 15 (03-12-2026, #434).** IST's bits 16-31
+  are external interrupts 00 to 15, vectors 50H-5FH (SCU User's Manual Table 2.1, p.27; Table 3.8, p.59); libyaul's
+  names counted Figure 3.22's callouts, 1 to 16 from bit 31 down, so its `_01` was bit 31 and external 00's bit was
+  `_16`. `SCU_IC_IST_EXTERNAL_00` is bit 16 and `_15` bit 31; the old names are gone, with no alias, and nothing in
+  `sdk/` used them.
+  - **The check is scu_mac's external interrupt 00** (the CD block's Q subcode updates): its handler reads IST,
+    without writing it (the SCU bulletin's item 07 prohibits that; on the native an IST bit stays 1 until a 0 is
+    written, #284), and counts the entries with the named bit set and with another external bit set.
+  - **Measured, on the emulator of 8e1ebd45:** `scu_mac` passes, external 00's handler 120 entries, the named bit set
+    in 120, another in 0. The control, `scu_mac_ist_control`, names it as libyaul did (bit 31): the named bit set in
+    0, another in 120, and it fails; objdump shows the two handlers test 0x00010000 and the carry of `shll` (bit 31).
+    `scu_mac_control` (`--control`) and the refuse discs pass as before.
+  - **Not measured:** the console.
+
+- **libmic3d's `MIC3D_PERF` counters are removed (03-12-2026, #430).** `perf.c` and `perf.h` kept two master counters
+  in `render.c`, `_transform_pc` and `_sort_pc`, built only with `MIC3D_PERF=1`, which nothing in the build set but
+  two tests; nothing read them (`__perf_str` was in a comment). A program times libmic3d with `cpu_perf` around its
+  calls, as `tests/mic3d`'s `frame_time.h` does, and its slave with `render_slave_perf_get`, so the code went rather
+  than a test of its own. `mic3d_perf` and `meter_limits_mic3d` keep their checks without the definition.
+  - **Measured:** viewer's and hires' five discs built before and after in the same folder: every `.bin` differs in
+    exactly 2 bytes, two literal-pool words that are `render.c` asserts' `__LINE__` (0x9C6 to 0x9BB, 0x955 to
+    0x94A: the 11 lines removed); the symbol tables are equal, LTO had already dropped the counters. `mic3d_perf.py`
+    passes (B 336899 ticks against A 336909; the control loses about 9 wraps) and `meter_limits.py` passes, its
+    mic3d control failing as it must.
+  - **Not measured:** the console; Linux and macOS.
+
+- **A VDP1 render callback longer than the V blank (03-12-2026, #437).** The callback runs in the VBLANK-IN handler,
+  at level F, above VBLANK-OUT's E and the SMPC's 8 (SCU User's Manual Table 2.1, p.27). One of ~190 lines holds the
+  VBLANK-OUT handler past the field's line 0, and the handler's `vdp2_tvmd_vcount_wait(0)` then waited a whole field
+  more at level E. In the automatic mode the next VBLANK-IN ran the callback again over that line 0 and the wait never
+  ended (#79's "0 never returns"). In -1 the SMPC's interrupt came after the next VBLANK-IN, when the INTBACK's
+  collection is over (time over, ST-169-R1 p.50): no answer, Janus's `_intback_pending` stayed set and no INTBACK went
+  out again, so the pads stayed as the last collection left them. Separately, the automatic mode ended a list synced
+  inside the V blank at the VBLANK-OUT without its callback.
+  - **Decided, in the SDK:** the VBLANK-OUT handlers wait for line 0 only while the V counter is still in the blank
+    (`__vdp2_tvmd_vcount_blank`, the old VCNT read of `_vblank`, which reads TVSTAT's VBLANK with the display on). The
+    fixed and variable modes mark a frame buffer change written after VBLANK-OUT (TVSTAT's VBLANK 0, ST-058-R2 p.21):
+    FCM and FCT are taken at the field change (ST-013-R3 4.2 p.38), so that change comes at the field's end, and the
+    VBLANK-OUT that runs late leaves the sync and VBE to the next VBLANK-OUT. The automatic mode calls the callback
+    once a committed list, and its VBLANK-OUT doesn't end a list synced but not yet committed. `vdp1.h` says it
+    before `vdp1_sync_render_set`. //? A callback longer than a whole field is not measured; where in the V blank
+    the console changes the buffers is not in the manual (the native, one line after VBLANK-IN, #387).
+  - **The pad's check reads a release:** Down held and read at every list proves nothing, since a collection that
+    stops leaves Down as it was; the long discs (`tests/vdp1_callback`) sync more lists after the counted 20 until
+    they read Down released at frame 900.
+  - **Measured, on the emulator of 8e1ebd45:** `vdp1_callback.py build/sdk` passes all 13 discs: 20 callbacks for 20
+    lists in every mode, base, long and vblank; in the long set Down read in 20 and its release at list 81 (48 for
+    -3 and 2). Against the SDK of a25d33d8 (before #437), `--set long` fails: 0 writes no `done`, -1 never reads the
+    release (-2, -3, 1, 2 pass); `--set vblank` fails with 0 callbacks for 20 lists. The blend sample built with -1:
+    before #437 Down held from 1000 to 1500 leaves the frame at 1600 as with no pad, after it the flare moves.
+    `blend_sample.py` passes and its `--control-clamp` fails as before (3434 and 3096 dots).
+  - **Open, an SDK issue is proposed:** a lost INTBACK answer leaves `_intback_pending` set for ever; Janus should
+    give up on it at the next VBLANK-IN rather than stop reading the pads.
+  - **Not measured:** the console; Linux and macOS.
+
+- **libyaul-examples' reads of `held` are rewritten as the edge they were (03-12-2026, #438).** libyaul computed a
+  digital pad's `held` as `diff & pressed`, the press's first read; Janus's has been a level since #36,
+  `pressed & previous.pressed`. Upstream's menus read `held` to act once a press: built against Janus they act at
+  every read the button stays down, and a press of one read never acts. `examples.py` rewrites each read as the SDK's
+  own edge, `pressed.button.X && !previous.pressed.button.X` (`held.raw` as `pressed.raw & ~previous.pressed.raw`),
+  as a ported program would be changed, and lists them after the table: 33 lines in 12 examples (cd-block,
+  dbgio-menu, scsp-ponesound-pcm8, vdp1-balls, vdp1-drawing, vdp1-interlace, vdp1-st-niccc, vdp1-uv-coords,
+  vdp1-zoom-sprite, vdp2-all-nbgs, vdp2-back-screen, vdp2-effect-tunnel; upstream 66b648e). A read of `held` the
+  entries don't match (after `.` or `->`) fails the check, since it builds and keeps the level. Upstream needs no
+  patch: its `held` is right for libyaul.
+  - **Measured, on the emulator of 8e1ebd45:** cd-block built by `examples.py --only cd-block` against an installed
+    Janus of this tree, its root listing four files, Down from frame 1000, shot at 1040: a one-frame tap moves the
+    cursor from A.BIN to ABS.TXT, and Down held moves it one entry too. The control, the same build without #438's
+    entries (34 reads left, exit 1): the tap moves nothing, Down held runs the cursor to CPY.TXT, the last entry.
+  - **Measured too:** the 12 build (`--only` with the 12: built 12, 0 reads left). **Not measured:** the other 11
+    run, the whole build of the examples, the console.
+
+- **#425's refusal stops through an entry of its own, not `__assert_func` (03-12-2026, #425).** The refusal of a
+  vector outside `scu_ic_interrupt_t` called `__assert_func` in every build, so a program built with NDEBUG
+  (`-DLIBJANUS_DEBUG_RELEASE=0`) linked `assert.o`, its `Assertion "` text and `scu_ic.c`'s name, and `log.py`'s
+  noassert check failed in the round 5 and 6 joint runs (Windows and Linux). Of the two sides the check is right: a
+  build with NDEBUG has no trace of libjanus's asserts, and a refusal in every build is no assert. `scu_ic_refuse.sx`
+  takes the caller's registers as `abort`'s entry does (`call_registers.inc`), and `scu_ic.c`'s crash title says
+  "Vector refused: 0000004EH is not one of scu_ic_interrupt_t's (SCU User's Manual, Table 2.1, p.27), in
+  scu_ic_ihr_set": the vector, which the assert's text didn't give, and no file or line. The NMI entry lists its
+  range with abort's and `__assert_func`'s (#411). The refusal stays in every build, as #425 decided.
+  - **Measured, on the emulator of 8e1ebd45:** `log.py build/sdk` passes, its noassert check among them ("no assert.o,
+    none of the 104 expressions, no file and no message"; the release build's control has assert.o, 30 expressions,
+    14 files). `scu_mac_refuse_set` and `_get` stop with the new text, in the Release build and in one with NDEBUG,
+    whose disc has no `__assert_func` (nm); `scu_mac`, its control and its IST control give what they gave.
+    `crash.py build/sdk` passes, its NMI checks (#411) among them.
+  - **Not measured:** Linux and macOS, the console.
 
 - **The VDP1 charges no time until the console gives it; #428's disc measures it** (03-12-2026, r6-join's fix, #428).
   Sebas, on the 15 cycles a table and 1 a dot of #387: "el costo de hardware por algo que inventamos, no tiene que
@@ -6283,6 +6579,26 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     Not run on Linux or macOS here.
   - //? Open on the console: the cycle-pattern-all-CPU rows (bus_timing's `VDP2 cpu`), and a copy into VDP2 VRAM
     with the display on over many fields, which would pin the window without the beam's phase.
+
+- **Every 0x63 Janus sends asks for one sector** (03-12-2026, #392's second change; the first, 41863cef, was
+  `cd_block_sectors_read()`). `cd_block_transfer_data()` and `cd_block_transfer_data_dmac()` worked out the command's
+  count from the caller's length, so a caller asking for more than 2,048 bytes got one Get Then Delete Sector Data for
+  them all. No caller in the tree does (`cd_block_sectors_read()`, `cd_block_sector_read()` and `codec/stream.c` pass a
+  sector or less), but both are public. Now each takes the length one sector a command, with the same offset for each
+  (every command deletes the sector it took, so the next one moves into its place). Why one: a SAROO answers a command
+  of several sectors with the first and loads the next from an interrupt while the SH-2 reads, and End Data Transfer
+  deletes all those asked for, read or not (`docs/research.md`). //? That race is still not measured on the board: #34's
+  console run read A.BIN's 44 sectors with the old code and got the right bytes, but how many sectors each of its
+  commands asked for there isn't known (the old code took every sector ready).
+  - **Measured on the native** (`build/control-8e1ebd45`, `sdk/tests/cd_load.py` 0.2.0, the `sectors` disc's
+    `--events` `ev cmd` lines after its marks): 252 0x63 commands, every one of 1 sector; the two transfer calls of 4
+    sectors sent 8, and both gave SECT.BIN's first 8,192 bytes (the DMAC's into a buffer cleared first, read
+    cache-through). The control, the same disc on the SDK before this change (a25d33d8, `--control --disc sectors`):
+    246 commands, the transfer calls one 0x63 of 4 each, the rest of 1. All seven `cd_load` discs pass.
+  - **The times don't move**: `cd_block_sectors_read()`'s three reads 671.5, 299.9 and 677.5 ms before and after. #34's
+    reads (`compress.py`, medians of 7 reps, read ms, before -> after): A.BIN (106,780 bytes today) copy 360.7 -> 360.7,
+    PCM8 275.2 -> 275.2, the corpus copy 815.6 -> 816.3 (+0.09%, inside the files' spreads), LZSA2 261.0 -> 260.6.
+  - Not measured: the SAROO with this code, left to a console session (#439); Linux and macOS.
 - **#325's queued write buffer and separate refresh are SDRAM's; any other write keeps the buffer to its end**
   (03-12-2026, #228, r6's join). On the join (499f1f38) `sdk/tests/compress.py`'s control failed: a memcpy into VDP2
   VRAM, display off, 6.08 cycles a longword against the console's 6.22 (29-11-2026). The same disc on five builds:
@@ -6318,3 +6634,35 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     pixel for pixel frame 2703 of the join without #325 (e86dde4d), the arm over the whole screen. X-Men: Children of
     the Atom (2700, 3600) and X-Men vs. Street Fighter (2700, 3600): the attract at another point; the squares on
     Cyclops at 3600 are on both builds. Apart from VF2's 2700 the frames were not matched frame by frame.
+- **The SDK's rounds 5 and 6 of 03-12-2026, joined and verified once for each platform** (#25, #29, #79, #80, #269,
+  #321, #362, #392, #417, #425, #430, #433, #434, #437, #438). Round 5's four branches (libsgl's cells and 704's
+  sound: #362, #269; crash symbols, the meter and the external SCU vectors: #25, #29, #425; libyaul's examples: #79,
+  #80; the high-resolution sample: #417) and round 6's three (one sector per 0x63: #392; the gdbstub's stacks and
+  Ninja Multi-Config: #321, #433; the IST names, the VDP1 callback, MIC3D_PERF and `held`: #434, #437, #430, #438)
+  were joined over the emulator's round 6, each one's measurements in its own commits. c053481f (the SDK's two rounds
+  over r6-join 635a264a) ran whole on both platforms; what failed was fixed and run again, and the emulator's final
+  round 6 (cce4f0e9) was merged in last.
+  - **Round 5 alone found the emulator's round 6 wrong, not the SDK.** Over r6-join 242f5ff6, mic3d's near and
+    orthographic cases, subdivide.py and modes.py failed on both platforms where round 4 passed them. The same discs
+    passed on 8e1ebd45's emulator (every NTSC mode; the A/B's PAL modes ran on a US BIOS and don't count), so the
+    cause was r6's: #387's guessed VDP1 draw costs (fixed by #428, 65670194, no time charged until the console
+    measures it). compress.py's VDP2 control (6.07 against the console's 6.22 cycles a longword) was #325's write
+    buffer on VDP2 writes, refitted by 48edaf58 (#228).
+  - **What the joint run found in the SDK, fixed before this merge:** #425's refusal called `__assert_func` in every
+    build, so an NDEBUG program linked `assert.o` and log.py's noassert check failed (5d8b23d3: its own stop entry,
+    the refusal kept in every build); scu_mac's IST control had no control flag and counted as a failure (acd980fc,
+    `--ist-control`); #433's `lib/<config>` took away the line relink.py's unlinked and libraries controls remove, so
+    they controlled nothing (d956aba4).
+  - **Windows** (MSVC emulator and tools, Ninja SDK, BIOS 1.01a (U)), c053481f: 337 steps, 316 ok, 16 as expected,
+    5 failed: scu_mac's IST control and relink's two controls (fixed above), compress.py's VDP2 control (#228), and
+    cc_ratio's control, which now passes where #316's row A made it fail (the emulator's round 6 fixed #316). After
+    the fixes (002f22fd) scu_mac's five commands and relink's eight give their expected result (13 ok, 7 as
+    expected). After cce4f0e9's merge (ec6e180b) the emulator's ctest and the tests that time the buses, the CPUs, the
+    CD and the sound ran again: the ctest (63 of 63) and
+    the 62 tests all pass, compress.py's VDP2 control among them, and the 581 programs are c053481f's.
+  - **Linux** (WSL, GCC, from a copy of c053481f): 276 steps, 266 ok, 7 as expected, 3 failed: scu_mac's IST control
+    and compress.py's VDP2 control (both above), and assets_cc0.py, as the copy has no repository. The **581 programs
+    are Windows's, byte for byte**.
+  - **Not measured:** macOS; the console (#439 lists each run: #392's one sector on the SAROO, #417's on-screen
+    load, #425's external interrupt, #29's meter); Linux after 002f22fd and ec6e180b; the ten games, which the
+    emulator's round 6 ran on its own merge; the make build.

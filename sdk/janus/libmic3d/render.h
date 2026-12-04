@@ -112,6 +112,9 @@ typedef struct render {
         /* The character of the piece being drawn, NULL for a whole face,
          * whose character is its texture slot's (#147) */
         const texture_t *piece_texture;
+        /* The commands the last render_end gave the VDP1, which
+         * render_cmdt_count_get answers (#417) */
+        uint32_t last_cmdt_count;
     };
 
     /* Matrices */

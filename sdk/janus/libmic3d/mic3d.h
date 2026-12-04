@@ -86,6 +86,10 @@ extern void render_near_level_set(uint32_t level);
 extern void render_far_level_set(uint32_t level);
 extern void render_sort_depth_set(sort_list_t *sort_list_buffer, uint16_t count);
 extern void render_end(void);
+/* The commands the last render_end gave the VDP1: the meshes' faces it drew
+ * (culled ones are not there) and the program's own (render_cmdt_insert), not
+ * the clear polygon nor the list's own commands; 0 before the first (#417) */
+extern uint32_t render_cmdt_count_get(void);
 extern void render_mesh_xform(const mesh_t *mesh,
   const fix16_mat43_t *world_matrix);
 /* A copy of cmdt goes in the sort at depth_z, a view-space z (negative in

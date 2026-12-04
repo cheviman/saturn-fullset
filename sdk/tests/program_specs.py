@@ -5,9 +5,9 @@ Description:  saturn_add_program builds a program to its .elf, .map and .bin alo
               no disc (#90); a program's own SPECS and LINKER_SCRIPT are what it links with, and with
               LINKER_SCRIPT alone Janus's specs link with that script. The reference is the linker
               scripts: each map must put the sections where its script says.
-Version:      0.2.2
+Version:      0.3.0
 Created:      21-11-2026
-Modified:     29-11-2026
+Modified:     03-12-2026
 Author:       Sebastian Toyos
 
 Why the maps and not a golden binary: the scripts say where the sections go, and a golden binary would
@@ -35,11 +35,17 @@ script's ORIGIN, the binary must start with the script's first LONG (the stub's 
 script's LENGTH. gdbstub.specs adds include folders through %:getenv(JANUS_INSTALL_ROOT ...) and
 %:getenv(JANUS_ARCH_SH_PREFIX ...), which gcc can't expand when they are not set: the build gets them,
 the installed Janus and sh2eb-elf, as a make build gets them from the environment. The stub has no stack of
-its own and links with the four stack symbols of the program that loads it (#321, GDBSTUB_HOST_*). It does not
-link yet: its specs and script lack picolibc and the thread-local fragments, and linked with them it outgrows
-gdbstub.x's 8 KB (#91 decides the stub's port).
+its own and links with the four stack symbols of the program that loads it (#321), read from that program's
+build: --gdbstub-host is its folder (libyaul-examples' gdb), whose Makefile gives the two tops, and the sizes
+are the installed Janus's saturn_add_disc defaults, which its port (examples.py) takes. It does not link yet:
+its specs and script lack picolibc, the thread-local fragments and .uncached, and linked with them it outgrows
+gdbstub.x's 8 KB (#91 ports the stub). That failure is expected and names #91, as long as ld names none of the
+four stack symbols; the day it links, the check fails ("builds now") until GDBSTUB_KNOWN is taken out.
+--gdbstub-control is the control: the stub linked with no stack symbols, as before #321, must fail naming all
+four.
 
-    py sdk/tests/program_specs.py <installed Janus> [--gdbstub <libyaul-gdbstub>] [--keep <folder>]
+    py sdk/tests/program_specs.py <installed Janus> [--gdbstub <libyaul-gdbstub> --gdbstub-host <host>
+        [--gdbstub-control]] [--keep <folder>]
 
 CMAKE in the environment picks the cmake to run (default: the one on PATH). SATURN_HOST_TOOLS in the
 environment, when set, is passed to the configure as -DSATURN_HOST_TOOLS.
@@ -56,6 +62,7 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+from examples import parse as parse_makefile
 
 # The map line that names an output section: the name at column 0, then its address and size in hex.
 SECTION_LINE = re.compile(r"^(\.[\w.]+)\s+0x([0-9a-fA-F]+)\s+0x([0-9a-fA-F]+)")
@@ -110,16 +117,51 @@ STACK_DEFSYMS = stack_defsyms(MASTER_STACK, SLAVE_STACK, MASTER_STACK_SIZE, SLAV
 # ends; cpu_exceptions.sx: both tops). One path of the stub reads them: an assert that fails in it calls __reset,
 # which sets 320x224, and when that changes the clock, cpu_dual starts the slave again on ___slave_stack, guarded
 # at ___slave_stack_end. That slave's stack is the host's, so the stub links with its host's four symbols. Its host
-# is the program that loads it, and the one it has is libyaul-examples' gdb, the "GDB example" its README names,
-# whose Makefile gives IP_MASTER_STACK_ADDR and IP_SLAVE_STACK_ADDR and no size: its port to Janus (examples.py's
-# saturn_add_disc) has saturn.cmake's sizes, MASTER_STACK_SIZE and SLAVE_STACK_SIZE.
+# is the program that loads it, and the one it has is libyaul-examples' gdb, the "GDB example" its README names.
+# They are read from the host's build (host_stacks): its Makefile's IP_MASTER_STACK_ADDR and IP_SLAVE_STACK_ADDR,
+# and the sizes its port gets from saturn_add_disc, which a libyaul Makefile has no variable for.
 #? A host with other stacks needs a stub linked with them, or a stub that links none of cpu_dual.c: #91 decides.
-GDBSTUB_HOST_MASTER_STACK = 0x06004000
-GDBSTUB_HOST_SLAVE_STACK = 0x06001E00
-GDBSTUB_STACK_DEFSYMS = stack_defsyms(GDBSTUB_HOST_MASTER_STACK, GDBSTUB_HOST_SLAVE_STACK,
-	MASTER_STACK_SIZE, SLAVE_STACK_SIZE)
-# The stub's sources and flags, from its Makefile (SH_SRCS, SH_CFLAGS: -g -Os -I.), and its host's stacks.
-GDBSTUB_CMAKELISTS = f"""\
+GDBSTUB_STACK_SYMBOLS = ("___master_stack", "___slave_stack", "___master_stack_end", "___slave_stack_end")
+# The issue the stub's link waits on: its port (specs, script, what of libjanus it links). Taken out when it links.
+GDBSTUB_KNOWN = "#91"
+# saturn_add_disc's defaults in the installed Janus's saturn.cmake: the stack sizes, and each IP_ key's default
+# ("IP_MASTER_STACK_ADDR=0x06004000"), which a Makefile that names no stack gets.
+SATURN_STACK_SIZE = re.compile(r"set\(SATURN_(MASTER|SLAVE)_STACK_SIZE\s+(0x[0-9A-Fa-f]+)\)")
+SATURN_IP_DEFAULT = re.compile(r'"IP_(MASTER|SLAVE)_STACK_ADDR=(0x[0-9A-Fa-f]+)"')
+
+
+def host_stacks(host, prefix):
+	"""The four stack values of the program that loads the stub, read from its build: (master, slave, master_size,
+	slave_size), and where each came from. None and the reason when a value isn't there."""
+	saturn_cmake = prefix / "share" / "janus" / "cmake" / "saturn.cmake"
+	makefile = host / "Makefile"
+	for path in (saturn_cmake, makefile):
+		if not path.is_file():
+			return None, f"not found: {path}"
+	text = saturn_cmake.read_text(encoding="utf-8")
+	sizes = {m.group(1): int(m.group(2), 16) for m in SATURN_STACK_SIZE.finditer(text)}
+	defaults = {m.group(1): int(m.group(2), 16) for m in SATURN_IP_DEFAULT.finditer(text)}
+	if set(sizes) != {"MASTER", "SLAVE"} or set(defaults) != {"MASTER", "SLAVE"}:
+		return None, f"{saturn_cmake} has no SATURN_*_STACK_SIZE or IP_*_STACK_ADDR default to read"
+	variables, _ = parse_makefile(makefile)
+	tops, said = {}, []
+	for cpu in ("MASTER", "SLAVE"):
+		key = f"IP_{cpu}_STACK_ADDR"
+		if variables.get(key):
+			tops[cpu] = int(variables[key], 0)
+			said.append(f"{key} {tops[cpu]:#010x} from {makefile}")
+		else:
+			tops[cpu] = defaults[cpu]
+			said.append(f"{key} {tops[cpu]:#010x}, saturn_add_disc's default")
+	said.append(f"sizes {sizes['MASTER']:#x} and {sizes['SLAVE']:#x}, saturn_add_disc's (SATURN_*_STACK_SIZE)")
+	return (tops["MASTER"], tops["SLAVE"], sizes["MASTER"], sizes["SLAVE"]), "; ".join(said)
+
+
+def gdbstub_cmakelists(defsyms):
+	"""The stub's project: its sources and flags, from its Makefile (SH_SRCS, SH_CFLAGS: -g -Os -I.), and the stack
+	symbols it links with (none for the control)."""
+	link = f"target_link_options(gdbstub PRIVATE {defsyms})\n" if defsyms else ""
+	return f"""\
 cmake_minimum_required(VERSION 3.21)
 project(gdbstub LANGUAGES C CXX ASM)
 find_package(Janus REQUIRED)
@@ -127,8 +169,9 @@ saturn_add_program(gdbstub SOURCES gdbstub.c sh2.c helpers.c exceptions.sx
 	SPECS gdbstub.specs LINKER_SCRIPT gdbstub.x)
 target_include_directories(gdbstub PRIVATE ${{CMAKE_CURRENT_SOURCE_DIR}})
 target_compile_options(gdbstub PRIVATE -g -Os)
-target_link_options(gdbstub PRIVATE {GDBSTUB_STACK_DEFSYMS})
-"""
+{link}"""
+
+
 # The fixture's own.specs, which saturn_add_program passes as -specs=<...>/own.specs.
 OWN_SPECS = "own.specs"
 # Janus's specs and one of libjanus's Release flags (janus_flags.cmake's LIBJANUS_FLAGS_RELEASE): a
@@ -182,25 +225,59 @@ def read_map(path):
 	return sections
 
 
-def build_gdbstub(checkout, prefix, toolchain, work, cmake, host_tools):
-	"""libyaul-gdbstub to its gdbstub.bin, and its map and binary against gdbstub.x. 0 when it holds."""
-	src = work / "gdbstub"
+def build_gdbstub(checkout, host, control, prefix, toolchain, work, cmake, host_tools):
+	"""libyaul-gdbstub to its gdbstub.bin, linked with its host's stacks, and its map and binary against gdbstub.x.
+	0 when it holds: while GDBSTUB_KNOWN stands, when the link fails naming none of the four stack symbols. The
+	control links with none, and holds when ld names all four."""
+	src = work / ("gdbstub-control" if control else "gdbstub")
 	r = subprocess.run([sys.executable, "-I", str(REBRAND), str(checkout), str(src), "--force"],
 		capture_output=True, text=True)
 	if r.returncode:
 		print(f"FAIL: rebrand.py {checkout}\n{(r.stdout + r.stderr)[-4000:]}")
 		return 1
-	(src / "CMakeLists.txt").write_text(GDBSTUB_CMAKELISTS, encoding="utf-8")
-	out = work / "gdbstub-build"
+	defsyms = ""
+	if not control:
+		stacks, said = host_stacks(host, prefix)
+		if stacks is None:
+			print(f"FAIL: the host's stacks: {said}")
+			return 1
+		defsyms = stack_defsyms(*stacks)
+		print(f"ok: the host's stacks, {said}: {defsyms}")
+	(src / "CMakeLists.txt").write_text(gdbstub_cmakelists(defsyms), encoding="utf-8")
+	out = work / ("gdbstub-control-build" if control else "gdbstub-build")
 	configure = [cmake, "-S", str(src), "-B", str(out), "-G", "Ninja", "--toolchain", str(toolchain)]
 	if host_tools:
 		configure.append(f"-DSATURN_HOST_TOOLS={host_tools}")
 	env = dict(os.environ, JANUS_INSTALL_ROOT=prefix.as_posix(), JANUS_ARCH_SH_PREFIX=ARCH_SH_PREFIX)
-	for cmd in (configure, [cmake, "--build", str(out)]):
-		r = subprocess.run(cmd, capture_output=True, text=True, env=env)
-		if r.returncode:
-			print(buildlog.command_failure(cmd, r))
+	r = subprocess.run(configure, capture_output=True, text=True, env=env)
+	if r.returncode:
+		print(buildlog.command_failure(configure, r))
+		return 1
+	build = [cmake, "--build", str(out)]
+	r = subprocess.run(build, capture_output=True, text=True, env=env)
+	log = r.stdout + r.stderr
+	named = [s for s in GDBSTUB_STACK_SYMBOLS if f"undefined reference to `{s}'" in log]
+	if control:
+		if r.returncode and len(named) == len(GDBSTUB_STACK_SYMBOLS):
+			print(f"ok: control, the stub with no stack symbols: ld names {', '.join(named)}")
+			return 0
+		print(f"FAIL: control, the stub with no stack symbols: {'it linked' if not r.returncode else 'ld names '}"
+			f"{', '.join(named) if r.returncode else ''}, not all of {', '.join(GDBSTUB_STACK_SYMBOLS)}")
+		print(buildlog.command_failure(build, r))
+		return 1
+	if r.returncode:
+		if named:
+			print(f"FAIL: the stub's link still lacks {', '.join(named)}, which its host's stacks give")
+			print(buildlog.command_failure(build, r))
 			return 1
+		if GDBSTUB_KNOWN:
+			undefined = sorted(set(re.findall(r"undefined reference to `(\w+)'", log)))
+			overflow = [line.strip() for line in log.splitlines() if "overflowed" in line or "overlaps" in line]
+			print(f"fails: {GDBSTUB_KNOWN} (the stub's port): ld names none of the stack symbols; it still lacks "
+				f"{', '.join(undefined) or 'nothing'}" + (f"; {overflow[0]}" if overflow else ""))
+			return 0
+		print(buildlog.command_failure(build, r))
+		return 1
 	for name in ("gdbstub.iso", "gdbstub.cue", "gdbstub.ip"):
 		if (out / name).exists():
 			print(f"FAIL: {name} was built; saturn_add_program stops at the binary")
@@ -222,6 +299,9 @@ def build_gdbstub(checkout, prefix, toolchain, work, cmake, host_tools):
 			f"LONG is {version:#010x} and its LENGTH {length:#x}")
 		return 1
 	print(f"ok: gdbstub.bin starts {version:#010x} and is {len(binary)} bytes, within {length:#x}")
+	if GDBSTUB_KNOWN:
+		print(f"FAIL: builds now: {GDBSTUB_KNOWN} expected the stub not to link; take GDBSTUB_KNOWN out")
+		return 1
 	return 0
 
 
@@ -261,15 +341,24 @@ def main():
 		keep = Path(args[i + 1]).resolve()
 		del args[i:i + 2]
 	gdbstub = None
-	if "--gdbstub" in args:
-		i = args.index("--gdbstub")
-		if i + 1 >= len(args):
-			print("--gdbstub needs a libyaul-gdbstub checkout")
-			return 2
-		gdbstub = Path(args[i + 1]).resolve()
-		del args[i:i + 2]
-	if len(args) != 1:
-		print(f"usage: {sys.argv[0]} <installed Janus> [--gdbstub <libyaul-gdbstub>] [--keep <folder>]")
+	gdbstub_host = None
+	for option in ("--gdbstub", "--gdbstub-host"):
+		if option in args:
+			i = args.index(option)
+			if i + 1 >= len(args):
+				print(f"{option} needs a folder")
+				return 2
+			if option == "--gdbstub":
+				gdbstub = Path(args[i + 1]).resolve()
+			else:
+				gdbstub_host = Path(args[i + 1]).resolve()
+			del args[i:i + 2]
+	gdbstub_control = "--gdbstub-control" in args
+	if gdbstub_control:
+		args.remove("--gdbstub-control")
+	if len(args) != 1 or bool(gdbstub) != bool(gdbstub_host) or (gdbstub_control and not gdbstub):
+		print(f"usage: {sys.argv[0]} <installed Janus> [--gdbstub <libyaul-gdbstub> --gdbstub-host <host> "
+			"[--gdbstub-control]] [--keep <folder>]")
 		return 2
 
 	prefix = Path(args[0]).resolve()
@@ -459,7 +548,9 @@ def main():
 			return 1
 		print(f"ok: notls, without the two INCLUDEs, doesn't link: ld names {', '.join(NOTLS_UNDEFINED)}")
 
-		if gdbstub and build_gdbstub(gdbstub, prefix, toolchain, work, cmake, host_tools):
+		if gdbstub and build_gdbstub(gdbstub, gdbstub_host, False, prefix, toolchain, work, cmake, host_tools):
+			return 1
+		if gdbstub_control and build_gdbstub(gdbstub, gdbstub_host, True, prefix, toolchain, work, cmake, host_tools):
 			return 1
 
 		print("program_specs: ok")

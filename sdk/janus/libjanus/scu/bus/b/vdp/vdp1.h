@@ -107,6 +107,18 @@ extern void vdp1_sync_render(void);
 
 extern void vdp1_sync_put_set(callback_handler_t callback_handler,
   void *work);
+
+/* The render callback runs once a synced list, from the VBLANK-IN handler, at
+ * its level (F, above VBLANK-OUT's E and the SMPC's 8), before the frame
+ * buffer change of the fixed and variable modes is written. It may take
+ * longer than the V blank (#437): the VBLANK-OUT handler runs late, after it,
+ * and the sync ends at the next VBLANK-OUT whose field the change came in;
+ * the SMPC's interrupt comes in time for the INTBACK and the pads are read.
+ * In the automatic mode the VDP1 changes the buffers by itself at every
+ * field (ST-013-R3 4.2): a callback that writes the frame buffer across a
+ * field change writes the other buffer past it.
+ *
+ * //? A callback longer than a whole field is not measured. */
 extern void vdp1_sync_render_set(callback_handler_t callback_handler,
   void *work);
 extern void vdp1_sync_transfer_over_set(callback_handler_t callback_handler,

@@ -1,9 +1,9 @@
 # Name:         CMakeLists.txt
 # Description:  Janus, the SDK: libjanus built with CMake (no make, no bash), the disc build, the samples,
 #               the test discs, and the install that projects outside the repository build against.
-# Version:      0.1.2
+# Version:      0.1.4
 # Created:      17-11-2026
-# Modified:     03-12-2026 (#428: the VDP1 timing disc)
+# Modified:     03-12-2026 (#433's configurations, #428's VDP1 timing disc)
 # Author:       Sebastian Toyos
 
 # Configure with the Saturn toolchain, and the host tools (tools/) already built:
@@ -44,6 +44,10 @@ if(SATURN_BUILD_SAMPLES)
 	add_subdirectory(samples/pcm)
 	add_subdirectory(samples/viewer)
 	add_subdirectory(samples/fade)
+	# The high-resolution sample (#417): libmic3d at 704 x 224 under translucent boxes.
+	add_subdirectory(samples/hires)
+	add_subdirectory(samples/files)
+	add_subdirectory(samples/blend)
 	# The stream sample (#175) plays through Janus's 68000 sound driver, which needs the 68k toolchain: built when
 	# it is there, as the SDK's build needs that toolchain for nothing else (saturn_m68k.cmake).
 	saturn_m68k_found(_saturn_m68k_found)
@@ -108,7 +112,20 @@ endif()
 #   share/janus/template               what janus new copies
 # The host tools (satdisc, janus) install from tools/ into bin/ of the same folder.
 include(CMakePackageConfigHelpers)
-install(DIRECTORY "${SATURN_JANUS_STAGE}/" DESTINATION sh2eb-elf)
+# Under a generator with several configurations the stage holds each one's archives and start objects in
+# lib/<config> (#433): the install takes the configuration asked of it (cmake --install --config <config>) into
+# lib/, where a single configuration's are, and none of the configurations' folders.
+get_property(_sdk_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if(_sdk_multi_config)
+	set(_sdk_config_folders "")
+	foreach(_config IN LISTS CMAKE_CONFIGURATION_TYPES)
+		list(APPEND _sdk_config_folders REGEX "/lib/${_config}$" EXCLUDE)
+	endforeach()
+	install(DIRECTORY "${SATURN_JANUS_STAGE}/" DESTINATION sh2eb-elf ${_sdk_config_folders})
+	install(DIRECTORY "${SATURN_JANUS_STAGE_BUILT}/" DESTINATION sh2eb-elf/lib)
+else()
+	install(DIRECTORY "${SATURN_JANUS_STAGE}/" DESTINATION sh2eb-elf)
+endif()
 # The blobs come from the libyaul submodule as they are, as the repository's build takes them
 # (docs/decisions.md): libyaul's own install copies them to share/janus/ip the same way.
 foreach(_file IN LISTS LIBJANUS_IP_FILES)

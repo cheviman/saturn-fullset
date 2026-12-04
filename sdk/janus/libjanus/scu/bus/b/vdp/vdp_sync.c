@@ -112,6 +112,9 @@ struct vdp1_state {
     unsigned int previous_fb_mode:1;
     unsigned int fb_mode:1;
     unsigned int frame_rate:5;
+    /* The frame buffer change asked for was written to FBCR in the display, after the VBLANK-OUT its field began with
+     * (#437): see _vdp1_change_requested() */
+    unsigned int change_late:1;
     int8_t frame_count;
     const struct vdp1_mode_table *current_mode;
 } __aligned(4);
@@ -176,6 +179,48 @@ _fbcr_field(void)
     }
 
     return _fbcr_bits[vdp2_tvmd_field_scan_get() & 0x1];
+}
+
+/* #437. The render callback runs in the VBLANK-IN handler, at level F, above
+ * VBLANK-OUT's E and the SMPC's 8 (SCU User's Manual Table 2.1, p.27): one that
+ * takes longer than the V blank holds the VBLANK-OUT handler past the field's
+ * line 0. That handler waited for line 0 with vdp2_tvmd_vcount_wait(0), so it
+ * waited a whole field more, at level E, and the SMPC's interrupt behind it
+ * came after the next VBLANK-IN, when the INTBACK's collection is over (time
+ * over, ST-169-R1 p.50): the pads were never read again. With the automatic
+ * mode the next VBLANK-IN ran the callback again over that line 0, and the
+ * wait never ended.
+ *
+ * The VBLANK-OUT handlers wait for line 0 only while the V counter is still in
+ * the blank; past it, line 0 has come. */
+static void
+_vdp1_line_0_wait(void)
+{
+    if (__vdp2_tvmd_vcount_blank()) {
+        vdp2_tvmd_vcount_wait(0);
+    }
+}
+
+/* #437. FCM and FCT are taken at the VDP1's field change (VDP1 User's Manual
+ * ST-013-R3, 4.2, p.38), and the manual asks for them right after VBLANK-OUT:
+ * a change written in a field's display comes at that field's end, not at the
+ * VBLANK-OUT already raised. The fixed and variable modes write it from the
+ * VBLANK-IN handler after the render callback: when the callback takes the V
+ * blank, the write lands in the next field's display (TVSTAT's VBLANK is 0 from
+ * VBLANK-OUT on, ST-058-R2 p.21), and the VBLANK-OUT handler that runs late
+ * after it must not take the change for done, nor clear VBE, whose erase the
+ * change asked for. The next VBLANK-IN clears the mark, and the VBLANK-OUT
+ * after it ends the sync.
+ *
+ * With the display off VBLANK reads 1 all the time and the mark is never set:
+ * the VBLANK-OUT ends the sync as before. */
+static void
+_vdp1_change_requested(void)
+{
+    //? Where in the V blank the console changes the frame buffers is not in the manual; the native changes
+    //? them one line after VBLANK-IN (emu/src/vdp1, #387). A write between that line and VBLANK-OUT is taken
+    //? for this blank's change here, and on the native it is the next one's.
+    _state.vdp1.change_late = vdp2_tvmd_vblank_out();
 }
 
 static void _vdp1_mode_auto_dma(void);
@@ -401,6 +446,7 @@ vdp1_sync_interval_set(int8_t interval)
     }
 
     _state.vdp1.interval_mode = mode;
+    _state.vdp1.change_late = 0;
 
     _state.vdp1.current_mode = &_vdp1_mode_table[mode];
 }
@@ -712,6 +758,7 @@ _vdp1_init(void)
     _state.vdp1.fb_mode = VDP1_FB_MODE_ERASE_CHANGE;
     _state.vdp1.frame_rate = 0;
     _state.vdp1.frame_count = 0;
+    _state.vdp1.change_late = 0;
 
     _state.vdp1.interval_mode = VDP1_INTERVAL_MODE_AUTO;
 
@@ -852,6 +899,12 @@ _vdp1_mode_auto_vblank_in(void)
         return;
     }
 
+    /* Once a list: a VBLANK-OUT held past line 0 by a long callback leaves the
+     * sync to the next one, and this VBLANK-IN came first (#437) */
+    if ((_state.vdp1.flags & VDP1_FLAG_LIST_COMMITTED) == VDP1_FLAG_LIST_COMMITTED) {
+        return;
+    }
+
     _vdp1_sprite_end_call();
 }
 
@@ -859,6 +912,17 @@ static void
 _vdp1_mode_auto_vblank_out(void)
 {
     volatile vdp1_ioregs_t * const vdp1_ioregs = (volatile vdp1_ioregs_t *)VDP1_IOREG_BASE;
+
+    /* A list synced inside the V blank, after VBLANK-IN, has had no render
+     * callback yet: it ends at the VBLANK-OUT after the next VBLANK-IN, which
+     * calls it. It ended here without one (19 calls for 20 lists, #79's test)
+     * (#437) */
+    const uint8_t state_vdp1_flags = _state.vdp1.flags;
+
+    if (((state_vdp1_flags & VDP1_FLAG_REQUEST_COMMIT_LIST) == VDP1_FLAG_REQUEST_COMMIT_LIST) &&
+        ((state_vdp1_flags & VDP1_FLAG_LIST_COMMITTED) != VDP1_FLAG_LIST_COMMITTED)) {
+        return;
+    }
 
     /* Going from manual to 1-cycle mode requires the FCM and FCT bits to be
      * cleared. Otherwise, we get weird behavior from the VDP1.
@@ -878,7 +942,7 @@ _vdp1_mode_auto_vblank_out(void)
 
     /* Wait until scanline #0 is reached to avoid the frame buffer change
      * from aborting plotting, resulting in a soft lock */
-    vdp2_tvmd_vcount_wait(0);
+    _vdp1_line_0_wait();
 
     _vdp1_transfer_over_process();
 
@@ -931,6 +995,14 @@ _vdp1_mode_fixed_vblank_in(void)
         return;
     }
 
+    /* A change asked for in the display comes in this V blank, and the
+     * VBLANK-OUT after it ends the sync: nothing to count or write (#437) */
+    if ((state_vdp1_flags & VDP1_FLAG_REQUEST_CHANGE) == VDP1_FLAG_REQUEST_CHANGE) {
+        _state.vdp1.change_late = 0;
+
+        return;
+    }
+
     const vdp1_transfer_status_t transfer_status =
       vdp1_transfer_status_get();
 
@@ -939,6 +1011,11 @@ _vdp1_mode_fixed_vblank_in(void)
 
     if (transfer_status.cef && !list_committed) {
         _vdp1_sprite_end_call();
+
+        /* The sprite end sets VDP1_FLAG_LIST_COMMITTED in _state, and the copy
+         * is written back below: without reading it again the flag is lost and
+         * the render callback runs again at the next VBLANK-IN (#79) */
+        state_vdp1_flags = _state.vdp1.flags;
     }
 
     if ((_state.vdp1.frame_count + 1) == _state.vdp1.frame_rate) {
@@ -960,11 +1037,15 @@ _vdp1_mode_fixed_vblank_in(void)
             vdp1_ioregs->ptmr = VDP1_PTMR_IDLE;
 
             _vdp1_sprite_end_call();
+
+            state_vdp1_flags = _state.vdp1.flags;
         }
 
         state_vdp1_flags |= VDP1_FLAG_REQUEST_CHANGE;
 
         vdp1_ioregs->fbcr = VDP1_FBCR_FCM_FCT | _fbcr_field();
+
+        _vdp1_change_requested();
     }
 
     _state.vdp1.flags = state_vdp1_flags;
@@ -986,12 +1067,17 @@ _vdp1_mode_fixed_vblank_out(void)
         return;
     }
 
+    /* The change comes at this field's end (#437) */
+    if (_state.vdp1.change_late) {
+        return;
+    }
+
     /* Wait until scanline #0 is reached to avoid the frame buffer change
      * from aborting plotting, resulting in a soft lock.
      *
      * This is for the case when a request to plot is started immediately
      * following the VBLANK-OUT interrupt */
-    vdp2_tvmd_vcount_wait(0);
+    _vdp1_line_0_wait();
 
     _vdp1_transfer_over_process();
 
@@ -1040,6 +1126,9 @@ _vdp1_mode_variable_vblank_in(void)
     }
 
     if ((state_vdp1_flags & VDP1_FLAG_REQUEST_CHANGE) == VDP1_FLAG_REQUEST_CHANGE) {
+        /* A change asked for in the display comes in this V blank (#437) */
+        _state.vdp1.change_late = 0;
+
         return;
     }
 
@@ -1057,6 +1146,12 @@ _vdp1_mode_variable_vblank_in(void)
         /* Avoid calling the sprite end mode callback more than once */
         if (!list_committed) {
             _vdp1_sprite_end_call();
+
+            /* VDP1_FLAG_LIST_COMMITTED, as in the fixed mode: with a frame rate
+             * cap (-2 and lower) this VBLANK-IN doesn't change the frame
+             * buffers, and the next one called the render callback again
+             * (#79) */
+            state_vdp1_flags = _state.vdp1.flags;
         }
 
         if ((frame_count + 1) == frame_rate) {
@@ -1083,6 +1178,8 @@ _vdp1_mode_variable_vblank_in(void)
 
             vdp1_ioregs->tvmr = _state_vdp1()->shadow_ioregs.tvmr;
             vdp1_ioregs->fbcr = VDP1_FBCR_FCM_FCT | _fbcr_field();
+
+            _vdp1_change_requested();
         }
     }
 
@@ -1108,6 +1205,12 @@ _vdp1_mode_variable_vblank_out(void)
         return;
     }
 
+    /* The change, and the erase VBE asked for with it, come at this field's
+     * end: VBE stays (#437) */
+    if (_state.vdp1.change_late) {
+        return;
+    }
+
     _state_vdp1()->shadow_ioregs.tvmr &= ~VDP1_TVMR_VBE;
 
     vdp1_ioregs->tvmr = _state_vdp1()->shadow_ioregs.tvmr;
@@ -1117,7 +1220,7 @@ _vdp1_mode_variable_vblank_out(void)
      *
      * This is for the case when a request to plot is started immediately
      * following the VBLANK-OUT interrupt */
-    vdp2_tvmd_vcount_wait(0);
+    _vdp1_line_0_wait();
 
     _state.flags &= ~SYNC_FLAG_VDP1_SYNC;
 

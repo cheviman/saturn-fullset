@@ -1,8 +1,8 @@
 # Name:         libjanus.cmake
 # Description:  Builds libjanus with CMake alone, as its GNU make build does, and stages it as libjanus installs itself.
-# Version:      0.2.0
+# Version:      0.2.1
 # Created:      17-11-2026
-# Modified:     30-11-2026
+# Modified:     03-12-2026
 # Author:       Sebastian Toyos
 
 if(NOT LIBJANUS_DIR)
@@ -118,11 +118,23 @@ endforeach()
 
 # Stage directory: the layout libjanus's specs files expect.
 set(SATURN_JANUS_STAGE "${CMAKE_BINARY_DIR}/janus" CACHE INTERNAL "")
+# What each configuration builds of it (#433): the archives and the start objects, whose flags follow the
+# configuration (_libjanus_flags: Debug's or Release's). Under a generator with several configurations (Ninja
+# Multi-Config, Visual Studio, Xcode) a Debug program must link a Debug libjanus, so each configuration has its
+# own folder, lib/<config>, which saturn.cmake puts ahead of lib/ in a program's -B and -L. The specs, the
+# linker scripts and the headers are the same in every configuration and stay in lib/ and include/. With one
+# configuration the folder is lib/ itself, as before: nothing in a single-configuration build moves.
+get_property(_libjanus_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if(_libjanus_multi_config)
+	set(SATURN_JANUS_STAGE_BUILT "${SATURN_JANUS_STAGE}/lib/$<CONFIG>" CACHE INTERNAL "")
+else()
+	set(SATURN_JANUS_STAGE_BUILT "${SATURN_JANUS_STAGE}/lib" CACHE INTERNAL "")
+endif()
 
 # Static library target.
 add_library(janus STATIC ${LIBJANUS_LIB_SRCS_FULL})
 set_target_properties(janus PROPERTIES
-	ARCHIVE_OUTPUT_DIRECTORY "${SATURN_JANUS_STAGE}/lib"
+	ARCHIVE_OUTPUT_DIRECTORY "${SATURN_JANUS_STAGE_BUILT}"
 	OUTPUT_NAME "janus"
 )
 _libjanus_flags(janus)
@@ -144,14 +156,14 @@ endforeach()
 set(_stage_outputs "")
 foreach(_src IN LISTS LIBJANUS_SUPPORT_SRCS_FULL)
 	get_filename_component(_stem "${_src}" NAME_WE)
-	list(APPEND _stage_outputs "${SATURN_JANUS_STAGE}/lib/${_stem}.o")
+	list(APPEND _stage_outputs "${SATURN_JANUS_STAGE_BUILT}/${_stem}.o")
 endforeach()
 
 add_custom_command(
 	OUTPUT ${_stage_outputs}
 	COMMAND "${CMAKE_COMMAND}"
 		"-DOBJECTS=$<TARGET_OBJECTS:janus_support>"
-		"-DDEST=${SATURN_JANUS_STAGE}/lib"
+		"-DDEST=${SATURN_JANUS_STAGE_BUILT}"
 		-P "${CMAKE_CURRENT_LIST_DIR}/libjanus_stage_objects.cmake"
 	DEPENDS $<TARGET_OBJECTS:janus_support>
 	# No COMMAND_EXPAND_LISTS: it would split "-DOBJECTS=a;b;c" into three arguments, and cmake -P would
@@ -232,7 +244,7 @@ function(_janus_optional_library project)
 	# janus_<name>: a program named tga or menu can't clash with the library's target.
 	add_library(janus_${_name} STATIC ${_srcs})
 	set_target_properties(janus_${_name} PROPERTIES
-		ARCHIVE_OUTPUT_DIRECTORY "${SATURN_JANUS_STAGE}/lib"
+		ARCHIVE_OUTPUT_DIRECTORY "${SATURN_JANUS_STAGE_BUILT}"
 		OUTPUT_NAME "${_name}")
 	_libjanus_flags(janus_${_name})
 	target_include_directories(janus_${_name} PRIVATE "${_dir}")
@@ -259,13 +271,13 @@ function(_janus_optional_library project)
 		set(_outputs "")
 		foreach(_src IN LISTS _support)
 			get_filename_component(_stem "${_src}" NAME_WE)
-			list(APPEND _outputs "${SATURN_JANUS_STAGE}/lib/${_stem}.o")
+			list(APPEND _outputs "${SATURN_JANUS_STAGE_BUILT}/${_stem}.o")
 		endforeach()
 		add_custom_command(
 			OUTPUT ${_outputs}
 			COMMAND "${CMAKE_COMMAND}"
 				"-DOBJECTS=$<TARGET_OBJECTS:janus_${_name}_support>"
-				"-DDEST=${SATURN_JANUS_STAGE}/lib"
+				"-DDEST=${SATURN_JANUS_STAGE_BUILT}"
 				-P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/libjanus_stage_objects.cmake"
 			DEPENDS $<TARGET_OBJECTS:janus_${_name}_support>
 			VERBATIM

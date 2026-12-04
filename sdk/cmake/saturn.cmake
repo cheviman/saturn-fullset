@@ -6,9 +6,9 @@
 #               its binary, as build.post.bin.mk stops; both take a program's own specs and linker
 #               script (SH_SPECS); saturn_add_asset(): a source asset the build converts into the program;
 #               saturn_add_dsp_program(): an SCU DSP program the build assembles into the program (#49).
-# Version:      0.12.1
+# Version:      0.12.3
 # Created:      17-11-2026
-# Modified:     01-12-2026
+# Modified:     03-12-2026
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -94,6 +94,9 @@
 # crash screen names them. They are in high work RAM while the program runs, and the heap starts after them: some
 # 80 bytes for each 100 of code. ON by default when the build is Debug, but not for a program with SPECS or a
 # LINKER_SCRIPT of its own, which may not be linked with libjanus. In Release a game that has the memory asks for it.
+# Debug is each configuration's, under a generator with several too. satsym is run by the build: without it a program
+# that asks for CRASH_SYMBOLS ON stops the configure, and one with the default configures and stops when its Debug
+# .bin is built.
 # A program whose symbols would take it past its heap's end doesn't build, and the error gives both sizes (#410).
 #
 #   saturn_add_asset(<name> <source>      # a program saturn_add_disc or saturn_add_program made, and the asset's file
@@ -159,6 +162,28 @@ foreach(_var IN ITEMS SATURN_JANUS_STAGE SATURN_IP_SX SATURN_IP_DIR)
 		message(FATAL_ERROR "saturn.cmake: ${_var} is not set")
 	endif()
 endforeach()
+
+# What each configuration builds of libjanus (#433): its archives and start objects, which follow the configuration's
+# flags. In this repository's build under a generator with several configurations, libjanus.cmake gives each one its
+# folder, lib/<config>, and the link looks there before lib/, where the specs and scripts are. An installed Janus
+# holds the one configuration it was built in, in its lib/, as does a build with one configuration. A global
+# property, as the ones below (#99).
+if(NOT SATURN_JANUS_STAGE_BUILT)
+	set(SATURN_JANUS_STAGE_BUILT "${SATURN_JANUS_STAGE}/lib")
+endif()
+set_property(GLOBAL PROPERTY SATURN_JANUS_STAGE_BUILT "${SATURN_JANUS_STAGE_BUILT}")
+
+# Where a program's .bin, .map and disc go (#433). Under a generator with several configurations CMake puts each
+# configuration's .elf in <folder>/<config>, and what is made from it goes beside it, so that a Debug and a Release
+# build of one program don't write over each other's. With one configuration it is the program's folder, as before.
+function(_saturn_config_folder out_var)
+	get_property(_multi GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+	if(_multi)
+		set(${out_var} "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>" PARENT_SCOPE)
+	else()
+		set(${out_var} "${CMAKE_CURRENT_BINARY_DIR}" PARENT_SCOPE)
+	endif()
+endfunction()
 
 include(${CMAKE_CURRENT_LIST_DIR}/janus_flags.cmake)
 # The 68000's programs (saturn_add_m68k_program, saturn_embed_m68k_program), in a file of their own.
@@ -243,7 +268,11 @@ if(NOT TARGET saturn_program)
 	# since janus.h includes its headers by their bare names (<bios.h>).
 	target_include_directories(saturn_program SYSTEM INTERFACE "${SATURN_JANUS_STAGE}/include")
 	target_include_directories(saturn_program INTERFACE "${SATURN_JANUS_STAGE}/include/janus")
-	# build.pre.mk's SH_LDFLAGS.
+	# build.pre.mk's SH_LDFLAGS. A configuration's own folder first (#433), when it has one: gcc takes the start
+	# files from the first -B folder that holds them, and ld libjanus.a from the first -L.
+	if(NOT SATURN_JANUS_STAGE_BUILT STREQUAL "${SATURN_JANUS_STAGE}/lib")
+		target_link_options(saturn_program INTERFACE "-B${SATURN_JANUS_STAGE_BUILT}" "-L${SATURN_JANUS_STAGE_BUILT}")
+	endif()
 	target_link_options(saturn_program INTERFACE
 		"-B${SATURN_JANUS_STAGE}/lib"
 		"-L${SATURN_JANUS_STAGE}/lib"
@@ -310,6 +339,18 @@ function(_saturn_builtin_asset caller program file symbol)
 	target_sources(${program} PRIVATE "${_builtin}/${symbol}.o")
 endfunction()
 
+# <out> gets one COMMAND of add_custom_command, `...`, that is run only in the configurations where <when> is 1:
+# each argument is its own generator expression, so in the others all of them are empty, CMake drops the empty
+# arguments, and a command left with none is no command. One argument per expression, because a path with a comma
+# would split a $<IF:>.
+function(_saturn_command_when when out)
+	set(_command COMMAND)
+	foreach(_arg IN LISTS ARGN)
+		list(APPEND _command "$<${when}:${_arg}>")
+	endforeach()
+	set(${out} ${_command} PARENT_SCOPE)
+endfunction()
+
 # What saturn_add_disc and saturn_add_program share: the program, its files linked in, and its binary
 # (build.pre.mk and build.post.bin.mk). <caller> names the public function in the errors; the rest are its
 # arguments.
@@ -331,7 +372,9 @@ function(_saturn_program caller name)
 	endif()
 
 	set(_out "${CMAKE_CURRENT_BINARY_DIR}")
-	set(_bin "${_out}/${name}.bin")
+	_saturn_config_folder(_config_out)
+	set(_bin "${_config_out}/${name}.bin")
+	get_property(_built GLOBAL PROPERTY SATURN_JANUS_STAGE_BUILT)
 
 	# a. The program. The specs in build.post.bin.mk's order: SH_SPECS (janus.specs, janus-main.specs, or the
 	# program's own), then SH_CXX_SPECS; janus-main-c++.specs replaces the lib spec of the specs before it (the
@@ -462,7 +505,7 @@ function(_saturn_program caller name)
 			break()
 		endif()
 	endforeach()
-	target_link_options(${name} PRIVATE ${_specs} "-Wl,-Map,${_out}/${name}.map")
+	target_link_options(${name} PRIVATE ${_specs} "-Wl,-Map,${_config_out}/${name}.map")
 
 	# The stage's files the link reads (#139), as libjanus's specs name them: janus-main.specs' startfile
 	# (janus-crt0%O, init%O) and lib (-ljanus); crti, crtbegin, crtend and crtn are the toolchain's. gcc finds them in the
@@ -474,11 +517,11 @@ function(_saturn_program caller name)
 	# can't read a specs file; a link more gives the same bytes, a link less leaves the program stale.
 	set(_stage_files "")
 	foreach(_file IN ITEMS janus-crt0.o init.o libjanus.a)
-		list(APPEND _stage_files "${SATURN_JANUS_STAGE}/lib/${_file}")
+		list(APPEND _stage_files "${_built}/${_file}")
 	endforeach()
 	# libsgl's start file and specs too (#269), staged with libsgl (libjanus.cmake).
 	if("sgl" IN_LIST arg_LIBRARIES)
-		list(APPEND _stage_files "${SATURN_JANUS_STAGE}/lib/sgl-crt0.o" "${SATURN_JANUS_STAGE}/lib/sgl-main.specs")
+		list(APPEND _stage_files "${_built}/sgl-crt0.o" "${SATURN_JANUS_STAGE}/lib/sgl-main.specs")
 	endif()
 	set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS ${_stage_files})
 	# Janus's linker scripts too (#188): janus.specs' -T ldscripts/janus.x and the fragments janus.x and a
@@ -510,7 +553,7 @@ function(_saturn_program caller name)
 		endif()
 		target_link_libraries(${name} PRIVATE "-l${_lib}")
 		# A bare -l is no file to CMake either (#139): the archive is, so a changed one links again.
-		set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS "${SATURN_JANUS_STAGE}/lib/lib${_lib}.a")
+		set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS "${_built}/lib${_lib}.a")
 	endforeach()
 
 	# a2. The program's files linked as they are (#89).
@@ -527,37 +570,58 @@ function(_saturn_program caller name)
 	# b. The binary: the program's sections from the lowest address its linker script gives them; on a disc,
 	# what the IP.BIN's loader reads to IP_1ST_READ_ADDR.
 	# CRASH_SYMBOLS (#25): the names and lines of a crash, after the program. They take the heap's memory, so a
-	# Release build has none unless the program asks.
+	# Release build has none unless the program asks. The default is the configuration's, asked as $<CONFIG:Debug>
+	# as libjanus's flags and the log's threshold ask it: CMAKE_BUILD_TYPE is empty under a generator with several
+	# configurations, whose Debug got no symbols, and one given there anyway named a configuration nothing built.
+	set(_symbols_when "")
 	if(NOT DEFINED arg_CRASH_SYMBOLS OR arg_CRASH_SYMBOLS STREQUAL "")
-		if(CMAKE_BUILD_TYPE STREQUAL "Debug" AND NOT arg_SPECS AND NOT arg_LINKER_SCRIPT)
-			set(arg_CRASH_SYMBOLS ON)
-		else()
-			set(arg_CRASH_SYMBOLS OFF)
+		if(NOT arg_SPECS AND NOT arg_LINKER_SCRIPT)
+			set(_symbols_when "$<CONFIG:Debug>")
 		endif()
+	elseif(arg_CRASH_SYMBOLS)
+		set(_symbols_when 1)
 	endif()
 	set(_symbols_command)
 	set(_symbols_depends)
-	if(arg_CRASH_SYMBOLS)
+	set(_symbols_missing)
+	if(NOT _symbols_when STREQUAL "")
 		find_program(SATURN_SATSYM satsym HINTS "${SATURN_HOST_TOOLS}" ENV SATURN_HOST_TOOLS)
-		if(NOT SATURN_SATSYM)
-			message(FATAL_ERROR "${caller}(${name}): CRASH_SYMBOLS: satsym not found: build the host tools first "
-				"(tools/README.md) and pass -DSATURN_HOST_TOOLS=<their build folder>")
+		set(_not_found "satsym not found: build the host tools first (tools/README.md) and configure with "
+			"-DSATURN_HOST_TOOLS=their build folder")
+		string(CONCAT _not_found ${_not_found})
+		# A program that asks for the symbols stops here, as one that asks for something satdisc or satpack makes
+		# does. The default doesn't: satsym is only run by the build, on the .bin, and which configuration that is
+		# may not be known yet, so a configure without it goes on and the build of a Debug .bin is what stops.
+		if(NOT SATURN_SATSYM AND arg_CRASH_SYMBOLS)
+			message(FATAL_ERROR "${caller}(${name}): CRASH_SYMBOLS: ${_not_found}")
 		endif()
-		# The heap's end, which the program and its symbols must not pass (#410, satsym embed --limit): the end of
-		# high work RAM for Janus's heap (kernel/mm/internal.c: HWRAM(HWRAM_SIZE), 0x06000000 + 0x100000, scu/map.h),
-		# the start of SGL's system area for a program on the SGL face (libsgl/preload.c: SGL_SYSTEM_START,
-		# libsgl/sgl_layout.h). Set here and not beside SATURN_AS: a project that adds the sdk as a subdirectory calls
-		# this function from its own scope, where that one's variables aren't. //? Written a second time, as numbers:
-		# an installed Janus has neither header beside this file to read them from.
-		if("sgl" IN_LIST arg_LIBRARIES)
-			set(_heap_end 0x060FB800)
+		if(SATURN_SATSYM)
+			# The heap's end, which the program and its symbols must not pass (#410, satsym embed --limit): the
+			# end of high work RAM for Janus's heap (kernel/mm/internal.c: HWRAM(HWRAM_SIZE), 0x06000000 +
+			# 0x100000, scu/map.h), the start of SGL's system area for a program on the SGL face
+			# (libsgl/preload.c: SGL_SYSTEM_START, libsgl/sgl_layout.h). Set here and not beside SATURN_AS: a
+			# project that adds the sdk as a subdirectory calls this function from its own scope, where that one's
+			# variables aren't. //? Written a second time, as numbers: an installed Janus has neither header beside
+			# this file to read them from.
+			if("sgl" IN_LIST arg_LIBRARIES)
+				set(_heap_end 0x060FB800)
+			else()
+				set(_heap_end 0x06100000)
+			endif()
+			set(_embed "${SATURN_SATSYM}" embed "$<TARGET_FILE:${name}>" "${_bin}" --limit ${_heap_end})
+			_saturn_command_when("${_symbols_when}" _symbols_command ${_embed})
+			set(_symbols_depends "$<${_symbols_when}:${SATURN_SATSYM}>")
 		else()
-			set(_heap_end 0x06100000)
+			# Ahead of objcopy, so no .bin without its symbols is left to be taken for one with them. No '>' in the
+			# message: it would end the generator expression around it.
+			_saturn_command_when("${_symbols_when}" _symbols_missing "${CMAKE_COMMAND}" -E echo
+				"${caller}(${name}): CRASH_SYMBOLS, on by default in Debug: ${_not_found}, or pass CRASH_SYMBOLS OFF")
+			_saturn_command_when("${_symbols_when}" _symbols_stop "${CMAKE_COMMAND}" -E false)
+			list(APPEND _symbols_missing ${_symbols_stop})
 		endif()
-		set(_symbols_command COMMAND "${SATURN_SATSYM}" embed "$<TARGET_FILE:${name}>" "${_bin}" --limit ${_heap_end})
-		set(_symbols_depends "${SATURN_SATSYM}")
 	endif()
 	add_custom_command(OUTPUT "${_bin}"
+		${_symbols_missing}
 		COMMAND "${CMAKE_OBJCOPY}" -O binary "$<TARGET_FILE:${name}>" "${_bin}"
 		${_symbols_command}
 		DEPENDS ${name} ${_symbols_depends}
@@ -583,7 +647,8 @@ function(saturn_add_program name)
 	endif()
 	_saturn_program(saturn_add_program ${name} ${_args})
 	# build.post.bin.mk's last step: the binary, and nothing after it.
-	add_custom_target(${name}_bin ALL DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/${name}.bin")
+	_saturn_config_folder(_config_out)
+	add_custom_target(${name}_bin ALL DEPENDS "${_config_out}/${name}.bin")
 endfunction()
 
 function(saturn_add_disc name)
@@ -624,11 +689,14 @@ function(saturn_add_disc name)
 	endforeach()
 
 	set(_out "${CMAKE_CURRENT_BINARY_DIR}")
-	set(_bin "${_out}/${name}.bin")
+	# The program's binary, its CD's files, the image and its cue, and the audio tracks the cue names beside it, are
+	# each configuration's (#433); the IP.BIN and the packed and default files are the same in every one.
+	_saturn_config_folder(_config_out)
+	set(_bin "${_config_out}/${name}.bin")
 	set(_ip_dir "${_out}/${name}.ip")
-	set(_cd_dir "${_out}/${name}.cd")
-	set(_iso "${_out}/${name}.iso")
-	set(_cue "${_out}/${name}.cue")
+	set(_cd_dir "${_config_out}/${name}.cd")
+	set(_iso "${_config_out}/${name}.iso")
+	set(_cue "${_config_out}/${name}.cue")
 
 	# a, a2 and b: the program and its binary.
 	set(_args SOURCES ${arg_SOURCES} LIBRARIES ${arg_LIBRARIES} BUILTIN_ASSETS ${arg_BUILTIN_ASSETS} SPECS ${arg_SPECS})
@@ -795,7 +863,7 @@ function(saturn_add_disc name)
 	# The audio tracks go beside the cue, in a folder of this disc's own, because the cue names them by a
 	# path relative to itself; a folder of the sources' would be named from the build's (#177). Their names
 	# are their tracks' order: satdisc cue sorts by the leading number. Tracks 2 to 99 (a cue's TRACK 99).
-	set(_audio "${_out}/${name}.audio")
+	set(_audio "${_config_out}/${name}.audio")
 	list(LENGTH arg_AUDIO_TRACKS _tracks)
 	if(_tracks GREATER 98)
 		message(FATAL_ERROR "saturn_add_disc(${name}): ${_tracks} audio tracks; a disc holds tracks 1 to 99, so 98 at most")
@@ -821,7 +889,7 @@ function(saturn_add_disc name)
 		set(_iso_names "--full-names")
 	endif()
 	add_custom_command(OUTPUT "${_iso}" "${_cue}"
-		COMMAND "${SATURN_SATDISC}" iso ${_iso_names} "${_cd_dir}" "${_ip_dir}/IP.BIN" "${_out}" "${name}"
+		COMMAND "${SATURN_SATDISC}" iso ${_iso_names} "${_cd_dir}" "${_ip_dir}/IP.BIN" "${_config_out}" "${name}"
 		${_track_commands}
 		COMMAND "${SATURN_SATDISC}" cue "${_audio}" "${_iso}"
 		DEPENDS "${_cd_dir}/A.BIN" "${_ip_dir}/IP.BIN" "${SATURN_SATDISC}" ${_track_sources}

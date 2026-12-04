@@ -277,9 +277,6 @@ static void _cmdts_insert(vdp1_cmdt_t *cmdt);
 
 static void _cpu_divu_ovfi_handler(void);
 
-static perf_counter_t _transform_pc __unused;
-static perf_counter_t _sort_pc __unused;
-
 void
 __render_init(void)
 {
@@ -312,6 +309,7 @@ __render_init(void)
     cpu_divu_ovfi_set(_cpu_divu_ovfi_handler);
 
     render->sort_count = 0;
+    render->last_cmdt_count = 0;
 
     _display_set();
 
@@ -322,9 +320,6 @@ __render_init(void)
     camera_type_set(CAMERA_TYPE_PERSPECTIVE);
 
     _render_reset();
-
-    __perf_counter_init(&_transform_pc);
-    __perf_counter_init(&_sort_pc);
 
     _vdp1_init();
 }
@@ -527,6 +522,12 @@ render_points_xform(const fix16_mat43_t *world_matrix, const fix16_vec3_t *point
     }
 }
 
+uint32_t
+render_cmdt_count_get(void)
+{
+    return __state.render->last_cmdt_count;
+}
+
 void
 render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
 {
@@ -542,8 +543,6 @@ render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
 
     render->mesh = mesh;
     render->world_matrix = world_matrix;
-
-    __perf_counter_start(&_transform_pc);
 
     _view_matrix_calculate(world_matrix, render->view_matrix);
 
@@ -814,6 +813,8 @@ render_end(void)
 
     const uint32_t cmdt_count = _cmdts_count_get();
 
+    render->last_cmdt_count = cmdt_count;
+
     /* Where the erase reaches every row the clear polygon has none to paint
      * (#111), so it is skipped as RENDER_FLAGS_NO_CLEAR's is */
     const bool clear =
@@ -855,10 +856,7 @@ render_end(void)
         vdp1_sync_mode_set(VDP1_SYNC_MODE_ERASE_CHANGE);
     }
 
-    __perf_counter_start(&_sort_pc);
     __sort_iterate();
-    __perf_counter_end(&_sort_pc);
-    /* __perf_str(&_sort_pc, (void *)lwram); */
 
     vdp1_cmdt_t * const last_cmdt = render->sort_cmdt;
 

@@ -134,6 +134,34 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/framecheck.py build/sdk/samples/fade/fade_control.cue sdk/samples/fade/expected.json
    ```
 
+   The high-resolution sample (#417) draws a scene of textured polygons in depth with libmic3d at 704 x 224
+   (a floor of tiled quads to the horizon, two walls, arches overhead, small pyramids), with translucent
+   boxes over it. At 704 dots the VDP1 draws into its 8-bit frame buffer, where it can only replace
+   (ST-013-R3 p. 93), and the VDP2 blends a sprite dot only with the screen under the sprite, never with
+   another VDP1 dot (ST-058-R2 p. 234), so the boxes are a cell plane, NBG0, over the sprite, blended half
+   and half with the scene by its colour calculation (ratio 15, 16 : 16, p. 384). `hires.h` holds every
+   number. `hires.py` runs five discs: `hires`; `hires_opaque`, the control, the plane's colour calculation
+   off; `hires_bare`, the scene alone; and at 352 x 224 `hires_low`, the same boxes as VDP1 polygons with
+   half-transparency (p. 94), and `hires_low_bare`. It checks, pixel by pixel, that nothing outside the
+   boxes changes, that each box has the scene's edges and colours behind it, that `hires` and `hires_low`
+   blend their boxes half and half with what `hires_bare` and `hires_low_bare` draw there, and that
+   `hires_opaque` draws them opaque and fails the blend. At 352 the VDP1 replaces where no polygon is behind
+   a box (the back screen shows there, p. 94), and the check expects that there. On the native the 704 blend
+   check fails until #294: the native blends a screen over the sprite with the image under the sprite. It also
+   prints the load: the polygons in the VDP1's list and the frames a second the program holds on the
+   emulator, counted over 1200 fields. For the console, where no dump is read, every disc shows its load on
+   its top line, about once a second: the commands libmic3d gave the VDP1 in the last frame
+   (`render_cmdt_count_get`) and the frames drawn in the fields since the last time. `hires.py` leaves that
+   line out of the comparison and checks the two numbers against its own: the list has at most libmic3d's
+   clear polygon more, and the rate is within a frame a second; each disc's number against the other's list
+   is their control. Each `--control` must fail:
+
+   ```
+   py sdk/samples/hires/hires.py build/sdk/samples/hires
+   py sdk/samples/hires/hires.py build/sdk/samples/hires --control opaque
+   py sdk/samples/hires/hires.py build/sdk/samples/hires --control low_bare
+   ```
+
    The stream sample (#175) plays `long8.wav` (`make_long.py` writes it), 80,641 samples at 11025 Hz, longer than
    a slot reaches, looped through the sound driver; the SDK's build adds it when the 68k toolchain is there, which
    the driver needs. `stream_sample.py` runs it on the native emulator and checks the audio against the WAV's
@@ -162,13 +190,23 @@ come on top of this (the SDK milestone's issues).
 
    The SCU interrupt entries' test (#424): the BIOS's trampoline calls an SCU interrupt's handler as a function and
    keeps neither MACH nor MACL, which a handler in C may change, so `scu_ic_ihr_set()` gives the BIOS an entry of
-   Janus's that keeps them. `scu_mac`'s main loop sums 64 products with MAC.L again and again while SCU timer 0's
-   handler multiplies once a frame, and must have no wrong sum; the control sets the handler with the BIOS's call
-   alone and must have some. It reads the native's `--mednafen-debug`:
+   Janus's that keeps them, for the SCU's own vectors and the A-Bus's external ones, 50H-5FH (#425). `scu_mac`'s main
+   loop sums 64 products with MAC.L again and again while a handler multiplies, SCU timer 0's once a frame and then
+   external interrupt 0's (the CD block's Q subcode updates), and must have no wrong sum in either; the control sets
+   the handlers with the BIOS's call alone and must have some in each. The refuse discs set 4EH, which is no
+   interrupt, and get 60H, past the table, and must stop with the crash's "Vector refused" report, in a libjanus
+   built with `-DLIBJANUS_DEBUG_RELEASE=0` (NDEBUG) too, where no assert is left (#425). External interrupt 00's
+   handler also reads IST, without writing it (the SCU bulletin's item 07 prohibits that), and its bit must be the
+   one `SCU_IC_IST_EXTERNAL_00` names, bit 16 (SCU User's Manual Table 2.1, p.27), and no other external bit; the IST
+   control names it as libyaul did, bit 31, and must fail run as `scu_mac` is, and pass with `--ist-control` (#434).
+   It reads the native's `--mednafen-debug` and, for the refusals, `--sci-out`:
 
    ```
    py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac.cue
    py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac_control.cue --control
+   py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac_ist_control.cue --ist-control
+   py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac_refuse_set.cue --refused set
+   py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac_refuse_get.cue --refused get
    ```
 
    The 2D layer's test (#119) draws `tests/layer2d/scene.h`: sprites and shapes through the layer's
@@ -1035,7 +1073,9 @@ after `main returns` (#206).
 The check, [`tests/program_specs.py`](tests/program_specs.py), reads each map against its script, the
 thread-local blocks of a script of the program's own inside its `.bss`, and links a control without the two
 INCLUDEs, which must fail naming those symbols; with `--gdbstub` it also builds libyaul-gdbstub to its
-`gdbstub.bin`, with the stacks of its host, libyaul-examples' gdb (#321):
+`gdbstub.bin`, with the stacks of its host, `--gdbstub-host`, libyaul-examples' gdb (#321). They are read from the
+host's build: the two tops from its Makefile (`IP_MASTER_STACK_ADDR`, `IP_SLAVE_STACK_ADDR`) and the sizes from the
+installed Janus's `saturn_add_disc` defaults, which its port takes. For that host it writes:
 
 ```cmake
 saturn_add_program(gdbstub SOURCES gdbstub.c sh2.c helpers.c exceptions.sx
@@ -1044,8 +1084,27 @@ target_link_options(gdbstub PRIVATE -Wl,--defsym=___master_stack=0x06004000 -Wl,
 	-Wl,--defsym=___master_stack_end=0x06001e00 -Wl,--defsym=___slave_stack_end=0x06000e00)
 ```
 
-It does not link yet: the stub's own specs and script lack picolibc and the thread-local fragments above, and
-linked with them it outgrows the 8 KB of its `gdbstub.x` (#91 decides its port).
+It does not link yet: the stub's own specs and script lack picolibc, the thread-local fragments above and
+`.uncached`, and linked with them it outgrows the 8 KB of its `gdbstub.x` (#91 ports it). The check expects that
+failure and prints `fails: #91`, as long as ld names none of the four stack symbols; once the stub links it fails
+with `builds now` until the test stops expecting it. `--gdbstub-control` links the stub with no stack symbols, as
+before #321, which must fail naming all four:
+
+```
+python3 sdk/tests/program_specs.py <installed Janus> --gdbstub <libyaul-gdbstub> --gdbstub-host <libyaul-examples>/gdb
+python3 sdk/tests/program_specs.py <installed Janus> --gdbstub <libyaul-gdbstub> --gdbstub-host <libyaul-examples>/gdb --gdbstub-control
+```
+
+A program ported from libyaul reads a digital pad as it did, with one difference by decision (#36): `held` is a
+level in Janus, the buttons down in this read and in the one before, where libyaul's was the press's first read
+(`diff & pressed`). A program that acts once a press reads the edge, as [`samples/files`](samples/files) does:
+`pad.pressed.button.a && !pad.previous.pressed.button.a`. `tests/examples.py` rewrites libyaul-examples' 33 reads
+of `held`, in 12 examples, that way, and lists each after its table by file and upstream line; a read of `held` it
+doesn't rewrite fails the check, since it builds and keeps Janus's level (#438):
+
+```
+py sdk/tests/examples.py <installed Janus> <libyaul-examples> <work folder> --only cd-block
+```
 
 A project can also keep this repository as a submodule and add `sdk/` to its own build, with no install.
 It configures with the repository's toolchain file and `SATURN_HOST_TOOLS`, as the repository's own build
@@ -1686,12 +1745,13 @@ before, and must come out short by whole wraps:
 python3 sdk/tests/jobs_perf.py build/sdk
 ```
 
-`libmic3d` counts the same way (#415): its slave, and its master when the library is built with `MIC3D_PERF=1`
-(`__perf_init` is empty otherwise), start the FRT's counting only where `cpu_perf_counting` says it isn't running, so
-a program's `cpu_perf` interval across `mic3d_init` keeps its wraps. The check,
-[`tests/mic3d_perf`](tests/mic3d_perf), builds the library with `MIC3D_PERF=1` and measures as `jobs_perf` does, with
-`mic3d_init` in the second interval's middle; the control calls `cpu_perf_init` after it, what `__perf_init` did
-before, and must come out short by whole wraps:
+`libmic3d` counts the same way (#415): its slave starts the FRT's counting only where `cpu_perf_counting` says it
+isn't running, and the master's side counts nothing of its own, so a program's `cpu_perf` interval across
+`mic3d_init` keeps its wraps. libmic3d's own master counters, built only with `MIC3D_PERF=1`, are gone (#430): no
+call read them, so a program times libmic3d with `cpu_perf` around its calls, as `tests/mic3d`'s scenes do
+(`frame_time.h`), and with `render_slave_perf_get` for the slave. The check, [`tests/mic3d_perf`](tests/mic3d_perf),
+measures as `jobs_perf` does, with `mic3d_init` in the second interval's middle; the control calls `cpu_perf_init`
+after it, what that build's `__perf_init` did before #415, and must come out short by whole wraps:
 
 ```
 python3 sdk/tests/mic3d_perf.py build/sdk
@@ -1738,6 +1798,14 @@ planes, sprites, colours and registers are as they were. A program that uses any
 own way (`PERF_METER_OUTPUT_PROGRAM`, `perf_meter_row_get`).
 [`perf_meter.h`](janus/libmeter/perf_meter.h) says exactly what each figure counts and what each call costs. A
 program without libmeter doesn't change by a byte.
+
+A frame of more than 999 fields shows them as `>999`, and a frame with `mic3d_init` in it keeps its figures (#415,
+#29, #430). [`tests/meter_limits`](tests/meter_limits) checks both on the native
+(`--mednafen-debug`), the second against a control that puts the FRT's count of wraps back to 0:
+
+```
+python3 sdk/tests/meter_limits.py build/sdk
+```
 
 The test, [`tests/perf_meter`](tests/perf_meter), has 13 steps with a known load on each CPU and for the VDP1. Among
 them are a frame of three fields, one with nothing to draw, a drawing that is cut and one with the meter shown.
@@ -1963,6 +2031,30 @@ the full names one), and that folder without `--full-names` must be refused, as 
 python3 sdk/tests/long_names.py build/sdk
 ```
 
+The check of the file listing sample, [`tests/files_sample`](tests/files_sample): a port of libyaul-examples' cd-block, which lists the disc's root and scrolls it (#80). The program runs on discs of 8 and 154 entries, checking the initial listing and the scroll; the control is the SDK before the fix, where the 154-entry listing scrolls wrong.
+
+```
+python3 sdk/tests/files_sample.py build/sdk --emulator <saturn_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/files_sample.py <build of the SDK before #80> --control --emulator <saturn_headless> --bios us --bios-dir <folder>
+```
+
+The check of the software blending sample, [`tests/blend_sample`](tests/blend_sample): a port of libyaul-examples' vdp1-software-blending, which moves an additive flare with the pad (#79). The test compares the frame dot by dot with a model at start, after Down held, and after Down and Right held; the control is the SDK before the fix, where the flare is added twice, and the control-clamp is the current SDK with the example's original clamp, where the writes go past the frame buffer.
+
+```
+python3 sdk/tests/blend_sample.py build/sdk --emulator <saturn_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/blend_sample.py <build of the SDK before #79> --control --emulator <saturn_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/blend_sample.py build/sdk --control-clamp --emulator <saturn_headless> --bios us --bios-dir <folder>
+```
+
+The check of the VDP1 render callback's count, [`tests/vdp1_callback`](tests/vdp1_callback): a program that syncs 20 lists per interval mode (0, -1, -2, -3, 1, 2) and counts the render callback's calls (#79). The fixed SDK gives 20 callbacks for 20 lists in every mode; the control is the SDK before the fix, where the count is wrong for modes -2, -3, 1, and 2. Two more sets check a render callback longer than the V blank (#437): `long` runs every mode with a callback of 190 lines and the pad's Down held, read at every list, then released after them while the disc syncs more lists until it reads the release; `vblank` syncs every list of the automatic mode inside the V blank. Every list must finish with one callback, and the long discs must read Down and its release. Their control is no flag: run against the SDK before #437, `--set long` must fail (0 never finishes its first list, -1 never reads the release) and so must `--set vblank` (no callback for its lists).
+
+```
+python3 sdk/tests/vdp1_callback.py build/sdk --emulator <saturn_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/vdp1_callback.py <build of the SDK before #79> --control --emulator <saturn_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/vdp1_callback.py <build of the SDK before #437> --set long --emulator <saturn_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/vdp1_callback.py <build of the SDK before #437> --set vblank --emulator <saturn_headless> --bios us --bios-dir <folder>
+```
+
 A file can go on the disc compressed (#34): `saturn_add_disc(... COMPRESSED <file>...)` packs each with
 `satpack file` (`tools/pack`) and puts it in the disc's root under its own name, as `FILES` does, and the program
 loads it with one call, `fs_load(path, destination, destination_size, &size)` (libbcl's `fs_load.h`; a disc with
@@ -1987,6 +2079,20 @@ not packed and a path the disc doesn't have, each of which must give its named s
 
 ```
 python3 sdk/tests/fs_load.py build/sdk
+```
+
+Every Get Then Delete Sector Data (0x63) Janus sends asks for one sector (#392): `cd_block_sectors_read()`,
+`cd_block_transfer_data()` and `cd_block_transfer_data_dmac()` take a longer read one sector a command, because a
+SAROO answers a command of several sectors with the first and loads the next ones while the SH-2 reads them. The
+check, [`tests/cd_load`](tests/cd_load) (native only: it reads `saturn_headless --events`), has a disc for each of
+#392, #393, #394 and #409; its `sectors` disc reads a file with `cd_block_sectors_read()` three ways and asks
+`cd_block_transfer_data()` and `cd_block_transfer_data_dmac()` for 4 sectors each, and every 0x63 in the native's
+command log must ask for 1, with the bytes right. The control is the SDK before the change (`--control`, given the
+build of that SDK), where each of the two transfer calls sends one 0x63 for its 4 sectors:
+
+```
+python3 sdk/tests/cd_load.py build/sdk
+python3 sdk/tests/cd_load.py <build of the SDK before #392> --control --disc sectors
 ```
 
 ### Memory zones
@@ -2180,7 +2286,9 @@ two with the log's FIFO full. Text that doesn't fit on the screen is on the SCI,
 
 - **The symbols.** The functions and lines are in the program's own binary: `saturn_add_disc(... CRASH_SYMBOLS ON)`
   (and `saturn_add_program`) runs `satsym embed` on it, which puts the table after the program. They are on by
-  default in a Debug build and off in Release. The program loads them with the rest and its heap starts after them, so
+  default in a Debug build and off in Release, each configuration's own under a generator with several. Without
+  `satsym` a program with the default configures and its Debug `.bin` stops the build, naming it; one that asks for
+  `CRASH_SYMBOLS ON` stops the configure. The program loads them with the rest and its heap starts after them, so
   they cost high work RAM: 34,512 bytes for hello's 43,640 of code. Without them the screen has the registers and
   the address of the failure, which `satsym lookup` or `addr2line` turns into a line on the PC. A program that writes
   over them shows `the symbols were overwritten` and no names. A program built with make, or with `SPECS` or a
@@ -2235,6 +2343,21 @@ before #398 the screen has one. It takes some ten minutes.
 ```
 python3 sdk/tests/crash.py build/sdk
 python3 tools/tests/satsym_test.py build/tools/satsym ~/.local/x-tools/sh2eb-elf/bin/sh2eb-elf-
+```
+
+[`tests/crash_symbols_default.py`](tests/crash_symbols_default.py) checks the default's rule (#25): it configures
+Debug without `satsym`, Release, and Ninja Multi-Config, reads what ninja would run for each `.bin`, and builds the
+Debug program without `satsym` and then with it. It needs no emulator, and a Ninja reference build. Its control is
+`--sdk` on a tree from before 03-12-2026, which asked `CMAKE_BUILD_TYPE`. Under Ninja Multi-Config it also builds
+`plain`, on libjanus, and `sgl_plain`, on libsgl, in Debug and in Release (#433): each links its configuration's
+`libjanus.a`, `libsgl.a` and start file, which the stage keeps in `janus/lib/<config>/` (the maps say which),
+each Debug `.bin` carries its symbols (the anchor `satsym embed` writes, and the table after the program) and
+each Release `.bin` is objcopy's, both kept in `<config>/` beside their `.elf`, and `cmake --install --config Release` puts Release's `libjanus.a` in `sh2eb-elf/lib`. With `-G Ninja`
+every file stays where it was. The control for #433 is `--sdk` on a tree from before it, whose link finds no
+`janus/lib/libjanus.a`:
+
+```
+python3 sdk/tests/crash_symbols_default.py build/sdk
 ```
 
 On a console, the photos of these discs are what #25 and #368 wait for. `crash.py build/sdk --keep <folder>` leaves

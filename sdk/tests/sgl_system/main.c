@@ -3,9 +3,9 @@
  *    Description:  libsgl's base state against spec/sgl/system.md (#18, #255): the records' control program,
  *                  slInitSystem, 8 frames, then slSynch in a loop, with nothing called; sgl_system.py dumps the
  *                  chips at frame 1200 and compares them with system.md's state for the disc's mode.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      28-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     03-12-2026
  *    Author:       Sebastian Toyos
  *
  *    SGL_SYSTEM_TV is the mode (CMakeLists.txt builds one disc per mode system.md measured). The modes other
@@ -15,9 +15,14 @@
  *    (system.md, "What SGL's start does before main", #260; the block where GBR points, #269). SGL_SYSTEM_FILL fills
  *    VDP1's four command tables with a mark before slInitSystem, so sgl_system.py can tell the words slInitSystem
  *    writes from the ones it leaves (#319).
+ *
+ *    The controls of libsgl's cells (#362), each of which sgl_system.py must fail: SGL_SYSTEM_CONTROL_TWICE puts a
+ *    second copy of the block in the program, SGL_SYSTEM_CONTROL_EMPTY clears the region at 0x25E60040 after
+ *    slInitSystem.
  */
 
 #include <stdint.h>
+#include <string.h>
 
 #include <janus.h>
 
@@ -57,6 +62,20 @@ static __thread volatile uint32_t _tls_word = TEST_TLS_VALUE;
 #define TEST_FILL_MARK		0xA500
 #endif
 
+#ifdef SGL_SYSTEM_CONTROL_TWICE
+/* libsgl's cells.inc a second time: its static array, kept by its address in a volatile pointer, which the
+ * compiler can't fold away, so the disc holds the block twice. */
+#include "cells.inc"
+
+static const uint8_t * volatile _cells_again = _sgl_cells;
+#endif
+
+#ifdef SGL_SYSTEM_CONTROL_EMPTY
+/* The second region system.md gives for SGL's cells (system.md, "VDP2 VRAM": 0x25E60040-0x25E625FF). */
+#define TEST_CELLS_ADDRESS1	0x25E60040
+#define TEST_CELLS_BYTES	9664
+#endif
+
 int
 main(void)
 {
@@ -85,6 +104,13 @@ main(void)
 #endif
 
 	slInitSystem(SGL_SYSTEM_TV, (SGL_SYSTEM_TV == TEST_TV_320X224) ? NULL : _textures, TEST_FRAMES);
+
+#ifdef SGL_SYSTEM_CONTROL_TWICE
+	(void)_cells_again;
+#endif
+#ifdef SGL_SYSTEM_CONTROL_EMPTY
+	(void)memset((void *)TEST_CELLS_ADDRESS1, 0, TEST_CELLS_BYTES);
+#endif
 
 #ifdef SGL_SYSTEM_START
 	/* After slInitSystem, which clears VDP2 VRAM. */
