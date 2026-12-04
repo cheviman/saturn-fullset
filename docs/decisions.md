@@ -6533,6 +6533,42 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   differ: `-g` records the build folder (`.debug_str` of `init.o`, the one string seen to differ), and the
   checkout's own path is in the debug information on purpose (`-fmacro-prefix-map` maps only the macros, #103).
   A before-and-after comparison of library hashes is made in one folder.
+- **The frame is composed on a thread apart from the core; the VDP1 draws where it did** (04-12-2026, #441, for
+  #366). `emu/src/vdp2_worker` held an unbuilt draft port of htmlsaturn's `vdp2-worker.js` (bands of lines among web
+  workers); it is replaced by `FrameComposer`: one thread that composes the whole frame, the VDP2's screens and the
+  VDP1's output over them, because the second reads what the first leaves.
+  - **What it gets:** at submit() the core waits for the frame before, copies what the composition reads (VDP2 VRAM,
+    colour RAM, VDP2 and VDP1 registers, the VDP1's framebuffer and display bank, the rotation tables as each line
+    read them) into a bus, a VDP2 and a VDP1 of the thread's own, and goes on. A source added to `Vdp2::render` or
+    `Vdp1::compose` goes into `submit()` or the chips' `copyComposeInput`.
+  - **The save state** holds the VDPs' output buffers: they stay in the thread's chips until `finishFrames()`, which
+    `saveState()` calls, so the state is byte for byte the one of composing in line.
+  - **Its life** is in `machine.cpp`: it starts at the first frame composed apart and ends in `powerOff()`; the other
+    places that replace or load the VDPs (`vdpPowerOn`, SYSRES, `loadState`) invalidate it. The window composes every
+    frame this way, and `--frame-hashes` in the headless (`--compose-inline` composes on the core's thread). `--png`
+    composes its one frame in line.
+  - **The VDP1 did not move.** Its drawing is on the system clock (EDSR, COPR, the draw end, #387): the program reads
+    it while it runs. Not measured.
+  - **Daytona, 9,600 frames from power-on** (`build/daytona-race.json`), a7ac8da9 against this, and this with
+    `--compose-inline`: the `--trace` (9,621 lines), the 9,600 frame hashes and the state saved at frame 9000
+    (9,814,511 bytes) byte for byte the same in the three.
+  - **The race headless, composing every frame** (frames 8901-10100 from one state, 6 reps interleaved and
+    counterbalanced, the load's time taken off, Ryzen 9 5900XT with two other jobs of the heavy queue running): median
+    26.7 fps before and 33.7 after, faster in 6 of 6 reps (1.19 to 1.33 times); the 1,200 hashes the same in all 12
+    runs. Not composing, the core runs what it ran: this changes nothing there.
+  - **Controls:** `ctest`'s `vdp2_compose_thread` (200 frames with a write right after each submit() give the state's
+    frame; the same write made before it changes the hash); and on Daytona, a build that handed the thread the colour
+    RAM one frame late changed frame 5987's hash within 6,700 frames.
+  - **The ten games** (`build/i117_games_ab.py`, against a7ac8da9): 41 of 41 pictures the same. Every frame hash of
+    the ten, 3,600 frames each, through the thread: 36,000 hashes the same, 0 differ; the
+    window's own `--frame-hashes` (3,600 frames of Daytona) the headless's.
+  - **The paced window** (`saturn --dev --rate-log --load-state` from frame 8900, volume 0, no PGO, nothing else in
+    the heavy queue; before/after interleaved, three runs each), frames 9060-9900: median 45.1, 44.7 and 44.7 fps
+    before, with the sound queue empty at 742-763 frames of about 820; 59.5, 59.6 and 59.6 after, with 28-37 empty
+    frames, all before frame 9540 (57-60 fps, the rolling start), and about 20 ms queued from there on. A short slow
+    stretch near frame 11000-11800 still empties it for a few frames. So on this machine the race plays at the
+    console's rate but for those stretches (#366).
+  - Windows only (ctest 59/59). Linux and macOS not run here; nothing on the console.
 
 ## Hardware on the bench
 
