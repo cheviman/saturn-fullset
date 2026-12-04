@@ -3,7 +3,9 @@
  *    Description:  What the SCSP readback disc (#291) writes and where the 68000 leaves what it read: the registers,
  *                  the two patterns each one is written with, the bits no pattern may change, and the mailbox in
  *                  sound RAM. Shared by the SH-2's program (main.c) and the 68000's (m68k.c).
- *    Version:      0.1.0
+ *                  0.2.0: the 68000 does one step at a time, when the SH-2 tells it to, and the registers the manual
+ *                  doesn't name go last (0.1.0 hung on the console after the 68000 started, 04-12-2026).
+ *    Version:      0.2.0
  *    Created:      04-12-2026
  *    Modified:     04-12-2026
  *    Author:       Sebastian Toyos
@@ -16,15 +18,17 @@
 
 // ---------- The registers ----------
 // The common control registers, $400-$42F (ST-077-R2 Figure 4.3), a word at a time: 24 words, every one written,
-// the four the manual leaves without a name ($40A-$410) too. Then the control: slot 0's SA[15:0] ($002), (R/W) in
-// the slot's text (ST-077-R2 p. 35), so it must read back what was written on both CPUs.
-#define RB_COMMON_FIRST		0x400
-#define RB_COMMON_WORDS		24
+// the four the manual leaves without a name ($40A-$410) too. The control first: slot 0's SA[15:0] ($002), (R/W) in
+// the slot's text (ST-077-R2 p. 35), so it must read back what was written on both CPUs. Then the named words in
+// address order (SCIEB before SCILV0-2, below), and the four unnamed ones last: what they do isn't known, and 0.1.0
+// hung somewhere in the 68000's pass, so a register that stops the bus there leaves every other row measured.
 #define RB_CONTROL_REG		0x002
-#define RB_REG_COUNT		(RB_COMMON_WORDS + 1)
-
-// The register of row i: the common words in address order, the control last.
-#define RB_REG(i)		(((i) < RB_COMMON_WORDS) ? (RB_COMMON_FIRST + 2 * (i)) : RB_CONTROL_REG)
+#define RB_REG_COUNT		25
+#define RB_REG_LIST		{ \
+	RB_CONTROL_REG, \
+	0x400, 0x402, 0x404, 0x406, 0x408, 0x412, 0x414, 0x416, 0x418, 0x41A, 0x41C, \
+	0x41E, 0x420, 0x422, 0x424, 0x426, 0x428, 0x42A, 0x42C, 0x42E, \
+	0x40A, 0x40C, 0x40E, 0x410 }
 
 // ---------- The patterns ----------
 // Two patterns a register: every bit at 1, then every bit at 0, except the bits below. A bit that reads 1 after
@@ -63,14 +67,16 @@
 
 // ---------- The 68000's mailbox ----------
 // In sound RAM, past the 68000's program (about 2 KB) and under 128 KB, as tests/m68k's counter. 16-bit words, the
-// 68000's own bus width to sound RAM: the SH-2 reads them a word at a time.
+// 68000's own bus width to sound RAM: the SH-2 reads them a word at a time. A step is row * RB_PATTERN_COUNT +
+// pattern; the SH-2 writes step + 1 in RB_M_COMMAND, the 68000 writes that register with that pattern, reads it, puts
+// the read in RB_M_RESULT and then step + 1 in RB_M_ANSWER. 0 is no step.
 #define RB_MAILBOX		0x010000
-#define RB_M_ALIVE		0	// RB_ALIVE once the 68000 runs
-#define RB_M_STEP		1	// the step in progress: row * RB_PATTERN_COUNT + pattern, RB_STEP_DONE at the end
-#define RB_M_RESULTS		2	// RB_REG_COUNT * RB_PATTERN_COUNT words: what each read gave
-#define RB_MAILBOX_WORDS	(RB_M_RESULTS + RB_REG_COUNT * RB_PATTERN_COUNT)
+#define RB_M_ALIVE		0	// RB_ALIVE once the 68000 runs, its interrupts off
+#define RB_M_COMMAND		1
+#define RB_M_ANSWER		2
+#define RB_M_RESULT		3
+#define RB_MAILBOX_WORDS	4
 #define RB_ALIVE		0x68AA
-#define RB_STEP_NONE		0xFFFF
-#define RB_STEP_DONE		0xD0E5
+#define RB_STEP_COUNT		(RB_REG_COUNT * RB_PATTERN_COUNT)
 
 #endif /* SCSP_READBACK_H */
