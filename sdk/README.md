@@ -1522,6 +1522,24 @@ python3 sdk/tests/framecheck.py build/sdk/tests/sh2_exceptions/sh2_exceptions.cu
 python3 sdk/tests/framecheck.py build/sdk/tests/sh2_exceptions/sh2_exceptions_control.cue sdk/tests/sh2_exceptions/expected.json
 ```
 
+### The interrupt hold after LDC, STC, LDS and STS, on the console
+
+[`tests/sh2_irq_hold`](tests/sh2_irq_hold) is a disc for the console as much as for the emulator (#413): no
+interrupt is accepted at the boundary right after LDC, STC, LDS or STS (each of the 24 forms the SH7604 manual's
+table 4.10 names) nor between a delayed branch and its slot; the request is taken one instruction later. Each row puts
+a request on that boundary, the user break of channel B (before the next instruction, or after the one under test)
+or the division unit's overflow request pending when LDC lowers the mask, and prints the vector, where the PC was
+stacked (`+0` at once, `+1` one instruction late) and R6, how many of the instructions after the boundary ran. The
+controls put the same request after an ordinary instruction (NOP, MOV.L, a NOP in the slot), where it is taken at
+once, or none that can be taken. Every row is judged against the manual and the back screen goes green, or red; the
+control, `sh2_irq_hold_control`, expects row 01's NOP to hold, and must fail. The NMI and the IRL requests, which the
+program cannot place to the instruction, are in `emu/tests/sh2/irq_hold.cpp` only.
+
+```
+python3 sdk/tests/framecheck.py build/sdk/tests/sh2_irq_hold/sh2_irq_hold.cue sdk/tests/sh2_irq_hold/expected.json
+python3 sdk/tests/framecheck.py build/sdk/tests/sh2_irq_hold/sh2_irq_hold_control.cue sdk/tests/sh2_irq_hold/expected.json
+```
+
 ### The colour calculation ratio, on the console
 
 [`tests/cc_ratio`](tests/cc_ratio) is a disc for the console (#169): which blend the VDP2 makes of each ratio
