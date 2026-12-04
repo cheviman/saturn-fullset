@@ -6554,6 +6554,10 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   and both screenshots are the same bytes.
 - The ten games A/B against `a7ac8da9`'s headless (04-12-2026, Windows): 41 of 41 frames the same picture. It says
   nothing moved, not that the frames are right: they were not reviewed for faults they already had.
+- **A client's paths are bounded**, since a client may have the tools allowed without asking: `screenshot`'s file
+  must be a new `.png` (it replaces nothing), and `load` takes only a 512 KB file as the BIOS, because what is
+  loaded there is read back from address 0. A new `.png` can still be written in any folder, and any 512 KB file
+  can still be read that way. The test's three refusals fail against the server without the bounds.
 - **Not served yet**: stepping one instruction, breakpoints, the 68000's and the DSPs' registers, writing registers,
   input, save states over MCP, loading an ELF or a bare binary (a disc folder is how a program runs), and filing
   what is missing as an issue (#11's second part).
