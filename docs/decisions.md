@@ -3816,6 +3816,22 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - The ten test games against the native before (frames 900 to 3600 every 900): 16 the same picture, 20 different,
     4 with no picture on either side, none on one side only; the 20 are the same attract or demo at another moment
     (fade levels, demo positions, Touring Car's clock 12:00 against 12:01), none with missing or broken graphics.
+- **A CCR write lands with the longwords fetched after it, not with the instructions** (04-12-2026, #422). The
+  console's `ccr_way` 0.1.0 (SAROO): a tag in each way of one address array entry, way 1 selected and read back, way
+  2 written to W1-W0, the entry read after none, one or two NOPs, the write at 4n and at 4n+2, the code run through
+  the cache-through partition and from the cache (all hits). Through, the read saw the new way from the first longword
+  fetched after the write's own; cached, only from the second (2 NOPs after a write at 4n+2); CCR read back and 16
+  NOPs, the controls, gave the new way in both. The native lands a CCR write at the fetch of another longword when
+  that fetch reaches the bus, at the second such fetch when they are cache hits, and after 16 instructions at most.
+  It replaces "one instruction late" above, which #242's loads fit as well; it also gives sh2_cache 0.4.0's probe
+  as the console did in both its discs (#243, #311), which "one instruction late" did not.
+  - Checks: `emu/tests/sh2/cache.cpp` 82 checks, the console's sixteen cells among them; with the old landing (two
+    steps, no fetch count) four of those fail. `sdk/tests/ccr_way.py` on the native: all sixteen as the console;
+    `sh2_cache.py` passes and its control fails 7 of 7; `cache_timing.py` and `bus_timing.py` pass; the emulator's
+    ctest 52 of 52.
+  - //? Why a bus fetch lands it sooner than a hit (its time, most likely), a fetch that misses the cache, and a
+    write with no other longword fetched after it are not measured. The console's address array words carry bits
+    31-29, 3, 1 and 0 that figure 8.11 leaves out (E5000805, 6500080C, E5000807 for one tag); the native reads 0.
 - **A cached access meets the instruction fetch three instructions on, and the fetch waits a cycle: the console's
   spacings decide it** (29-11-2026, #227). The SH7604 hardware manual gives the facts, not the rule: the cache answers
   one access a cycle (8.4.1, figure 8.3, pp. 216-217), an instruction fetch is a longword (BBRA's note, 6.2.3,
@@ -6786,3 +6802,29 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     The **592 programs are Windows's, byte for byte**.
   - **Not measured:** macOS; the console (#352's vdp1_srca disc, #443's and #388's on real hardware, #26 through the
     cable); #319 stays open on #412's review; the make build.
+- **CDRES reads 0 at power on, as the native had it; OREG11's reserved bit 1 reads 1** (04-12-2026, #420; console run
+  of sdk/tests/cdres, cold power-on with SAROO, folder `420a-cdres a6e4592`). ST-169-R1's Table 1.1 (p.2) gives the CD
+  block as on at power on; the console's first INTBACK a program can issue, after the boot ROM, reads OREG11 02H:
+  CDRES 0. Table 1.1's "on" is the block running, not the CDRES bit the status reports. The control on the same run:
+  CDOFF gives CDRES 0, CDON 1 (OREG11 42H), each echoed (09H, 08H). OREG0 80H, OREG9 04H and OREG10 3FH are the
+  native's too; OREG8 reads 01H with SAROO in the slot (the native, with no cartridge, 00H; cart.h's `//?`).
+  - `smpc_commands` checks the whole byte, 02H. Controls, each alone and each failing that check: CDRES at 1 at power
+    on (42H), bit 1 at 0 (00H). 108 checks, 0 failed (Windows, MSVC Release).
+  - `//?` Not told apart: SAROO's firmware runs on the console before the disc and may send CDOFF or CDON itself;
+    a disc booted from the drive would give the boot ROM's own state.
+- **The console round 1 of 04-12-2026, joined and verified once for each platform** (#249, #413, #420, #422). Four
+  branches over d3d71f50: the display-off frame's black measured on the console (#249, a comment), the interrupt
+  hold disc `sh2_irq_hold` (#413), the CDRES disc and OREG11 at power on (#420, comments in the native), and CCR's
+  way select landing with the longwords fetched after the write (#422, sh2.cpp 0.2.16, state version 19). a45ad17c
+  is the tree that ran; no join fix was needed. The control is a7ac8da9's emulator (d3d71f50 changes docs only).
+  - **Windows** (MSVC emulator and tools, Ninja SDK, BIOS 1.01a (U)): ctest 63 of 63; 594 programs built.
+    cdres.py, sh2_irq_hold's disc, ccr_way.py (8 cases, cached and through, as the console), sh2_cache.py,
+    cache_timing.py and bus_timing.py pass; sh2_irq_hold's control fails on both rows, sh2_cache's, cache_timing's
+    and bus_timing's controls catch (they exit 0 once caught; the run's own rule counted them as failures). On the
+    control emulator ccr_way fails 4 of 16 (NEXT_4N2 through, NOP1_4N, NOP1_4N2 and NOP2_4N cached), and only
+    sh2_cache's unjudged next-instruction probe moves; every other output is the control's line for line. The ten
+    games and Daytona's race against the control: 40 of 41 frames the same; Daytona 3600 (the Ranking pass) is
+    another moment of the attract, with #365's garbage-textured cars in both frames and no fault of its own.
+  - **Linux** (WSL, GCC, from a copy of a45ad17c): ctest 52 of 52 (no generated case files); the **594 programs
+    are Windows's, byte for byte**; the same tests give the same results, controls included.
+  - **Not measured:** macOS; the console (each branch carries its own console runs); the SDK README's whole list.
