@@ -652,7 +652,11 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   draw list, which asks for the 20H the same page gives: frame 1 stopped on its assert. The page is the one
   description, so 20H is the boundary; the font's glyphs (32 and 64 bytes) don't change, and `loadSprite` copies a
   sheet in one go. `//?` What the VDP1 does with a CMDSRCA whose low two bits aren't 0 isn't measured on the
-  console. One bank serves the whole sheet, numbered by first
+  console. Its probe is `sdk/tests/vdp1_srca` (03-12-2026): a staircase character drawn with CMDSRCA at its
+  address / 8 plus 0, 1, 2, 3, 4 and 8, as normal and scaled sprites, whose top bar has one dot more for each 8
+  bytes the VDP1 started further on. On the native (cce4f0e9) the top bars have 1, 2, 3, 4, 5 and 9 dots: it
+  reads from the address as written (`vdp1.cpp`'s `srca << 3`), which no manual page says and no console run
+  has shown. One bank serves the whole sheet, numbered by first
   appearance frame by frame; at 4 bits the same 16 words are the colour bank and the lookup table, as an
   opaque word carries bit 15, which the VDP1's lookup table mode passes on as an RGB pixel (htmlsaturn
   vdp1.js). The end codes (dot 15 at 4 bits, 255 at 8) are colours like any other: a program that draws a
