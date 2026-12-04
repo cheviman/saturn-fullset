@@ -6534,6 +6534,30 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   checkout's own path is in the debug information on purpose (`-fmacro-prefix-map` maps only the macros, #103).
   A before-and-after comparison of library hashes is made in one folder.
 
+### The debugging core and its MCP face (#11, 04-12-2026)
+
+- **The contract's calls are one C++ API**, `emu/src/debug/debugger.h`: free calls that observe the machine between
+  two frames (memory, the SH-2s' registers, the screenshot, memory writes), for whoever runs the loop (the window,
+  #152's pipe), and a `Session` (load, run, pause, resume) for a face with no loop of its own. `saturn_headless
+  --mcp` is the first face: MCP over stdio, one tool per call. No new dependency: the JSON parser `--input` had
+  (#154) moved to `machine/json.cpp`, with a writer.
+- **Memory is read from the chips' stores, never through the bus**: a bus read can move a chip. Register blocks give
+  their stores (a bit computed at the read, TVSTAT among them, is not what a program reads); the CD block's
+  registers and the SH-2s' own areas are refused, not made up.
+- **A screenshot saves the machine and puts it back.** Composing writes into members a save state keeps: measured,
+  the state was 71,680 bytes longer after a shot of a 320x224 frame (`bus.vdp2SpriteWin`, a byte a dot), and with
+  that alone put back 931,848 bytes still differed (the VDPs' output buffers). With `saveState`/`loadState` around
+  it, a run read and shot at every frame ends in the same state, byte for byte, as one nobody looked at
+  (`tests/debug/observe.cpp`; its controls: composing alone changes the state, one written byte changes the run).
+- Measured over MCP (`tests/debug/mcp.py`), against the command line's `--dump`, `--trace` and `--png`: on its own
+  counting ROM at frames 120 and 240, and on Sonic 3D Blast (BIOS 1.00a (U)) at 1800 and 3600, every memory read
+  and both screenshots are the same bytes.
+- The ten games A/B against `a7ac8da9`'s headless (04-12-2026, Windows): 41 of 41 frames the same picture. It says
+  nothing moved, not that the frames are right: they were not reviewed for faults they already had.
+- **Not served yet**: stepping one instruction, breakpoints, the 68000's and the DSPs' registers, writing registers,
+  input, save states over MCP, loading an ELF or a bare binary (a disc folder is how a program runs), and filing
+  what is missing as an issue (#11's second part).
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
