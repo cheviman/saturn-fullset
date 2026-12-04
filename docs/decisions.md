@@ -6122,6 +6122,26 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     on load ("master PC history count is out of range": `historyPcWritten`, an int32, wraps negative). The timing
     runs that load a state were built without that check.
   - Not run on Linux or macOS (their PGO flags either); nothing on the console.
+- **The emulator's fifth round and round 6 of 02/03-12-2026, joined and verified once for each platform** (#146,
+  #228, #247, #272, #278, #279, #287, #311, #316, #318, #322, #325, #333, #347, #365, #366, #387, #404, #413-#416,
+  #418, #423, #424, #431, #432). emu-r5's five branches over 24864852 (the SH-2, the SMPC, the SCU's trace, the native
+  VDP1, the save state) and round 6's eight over them (pads and QOA, the SDK, the events at their cycle and the VDP1
+  over time, speed, Daytona, X-Men vs. Street Fighter, the SH-2's writes, the VDP2's slots), each one's measurements
+  in its own commits, plus three fixes made at the join: the VDP1 charged no draw time until the console measures it
+  (65670194, #428: #387's guessed costs cut libmic3d's near-clipped pieces), the PC history's count in 64 bits
+  (33b559a4, #431), and #325's write-buffer rule kept to SDRAM (48edaf58, #228: compress.py's VDP2 control). 6ea59972
+  is the tree that ran.
+  - **Windows** (MSVC, VS 18 2026 x64, no window, no development layer): the emulator's ctest, 58 of 58.
+  - **Linux** (WSL, GCC, Ninja, from a copy of 6ea59972): the host tools, the emulator and its ctest (52 of 52: the
+    six tests on generated case files exist only in Windows's build folder), and the whole SDK (571 discs).
+  - **The ten games and Daytona's race, A/B against emu-r5's join (8e1ebd45):** 19 of 41 frames the same, 22 differ,
+    each looked at frame by frame: other moments of the same attract modes, none showing a fault. X-Men vs. Street
+    Fighter plays from 1800 to 3600, where 8e1ebd45 fell back to the BIOS's CD player (#281's INTBACK answered at the
+    next V-BLANK-OUT; fixed in round 6), and Cyclops is whole at 3600 (#427 is the game's own race). Daytona's race at
+    9000 looks the same on both: #365 stays open.
+  - **Not measured on this tree:** macOS; the console, which #404's cache_timing discs, #428's VDP1 timing disc,
+    #426, #427 and #432 wait for; the SDK's README run (the SDK round on top of this one runs it); bus_timing,
+    cache_timing and compress.py --trace, which passed on 48edaf58's branch with the same emulator code.
 
 ## Hardware on the bench
 
