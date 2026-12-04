@@ -6786,3 +6786,13 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     The **592 programs are Windows's, byte for byte**.
   - **Not measured:** macOS; the console (#352's vdp1_srca disc, #443's and #388's on real hardware, #26 through the
     cable); #319 stays open on #412's review; the make build.
+- **CDRES reads 0 at power on, as the native had it; OREG11's reserved bit 1 reads 1** (04-12-2026, #420; console run
+  of sdk/tests/cdres, cold power-on with SAROO, folder `420a-cdres a6e4592`). ST-169-R1's Table 1.1 (p.2) gives the CD
+  block as on at power on; the console's first INTBACK a program can issue, after the boot ROM, reads OREG11 02H:
+  CDRES 0. Table 1.1's "on" is the block running, not the CDRES bit the status reports. The control on the same run:
+  CDOFF gives CDRES 0, CDON 1 (OREG11 42H), each echoed (09H, 08H). OREG0 80H, OREG9 04H and OREG10 3FH are the
+  native's too; OREG8 reads 01H with SAROO in the slot (the native, with no cartridge, 00H; cart.h's `//?`).
+  - `smpc_commands` checks the whole byte, 02H. Controls, each alone and each failing that check: CDRES at 1 at power
+    on (42H), bit 1 at 0 (00H). 108 checks, 0 failed (Windows, MSVC Release).
+  - `//?` Not told apart: SAROO's firmware runs on the console before the disc and may send CDOFF or CDON itself;
+    a disc booted from the drive would give the boot ROM's own state.
