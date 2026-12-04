@@ -93,6 +93,12 @@ come on top of this (the SDK milestone's issues).
    one dot more for each 8 bytes the VDP1 started further on: 1, 5 and 9 dots at +0, +4 and +8 are its controls,
    and +1 to +3 are the question (the manual fixes those two bits at 0, ST-013-R3 6.5, p. 103).
 
+   `tests/vdp1_transp` is a console probe too (#282): the target `vdp1_transp_disc` builds a disc that fills
+   every case's dots with 0123H, draws polygons in colour mode 000 with CMDCOLR 8000H, FC00H and 0000H, MSB-on
+   polygons and an RGB sprite with words without the MSB, SPD 0 and 1, and prints the words read back from the
+   frame buffer. A colour with its low bits set, MSB on over the fill, RGB 0000H and a case nothing draws are its
+   controls on the same screen.
+
    The model viewer (#86) draws `samples/viewer/model.obj`, with its `model.mtl` and `model.png`, as the
    build converts them (`saturn_add_asset FORMAT mesh`), and the pad turns the model (the D-pad), moves the
    camera (B with the D-pad) and zooms (L and R); START goes back to the first view, where the front is
