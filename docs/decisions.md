@@ -4030,21 +4030,23 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     frames byte for byte, so the 300 us explain them; builds with only the clock conversion or only RESD and OREG10
     back give the after's.
 
-- **The native SMPC's INTBACK peripheral session ends and collects from V-BLANK-OUT, as ST-169-R1 says**
-  (02-12-2026, #281). Native only; no console run backs the timing yet.
+- **The native SMPC's INTBACK peripheral session ends as ST-169-R1 says, and its batches come when the console's do**
+  (02-12-2026, #281; the console's answer 04-12-2026).
   - **It ends three ways** (p.50): with all the data sent (once no peripheral data is left, the INTBACK command
     ends, p.53), at V-BLANK-IN when the time is over, and with BREAK. The native kept the session open after the
     last batch (NPE 0) and through V-BLANK-IN, so a continue after the last batch sent the stream again.
     `SystemBus::_intbackBatch` closes it with the batch that has no data left, `_intbackEnd` with BREAK or V-BLANK-IN.
   - **Collection begins at V-BLANK-OUT** (p.17, p.56). The native sent the first batch 2000 cycles after the status
     (or the command, peripherals alone) wherever in the frame it was; now a batch asked before V-BLANK-OUT waits for
-    it, and one asked after it is sent at the command's latency.
+    it, and one asked after it is sent at the command's latency. *Replaced on 04-12-2026 for OPE 0 by the console's
+    answer below: that is p.56's collection not optimized.*
   - **SF stays busy between batches** (p.43: once the SMPC asks for an interrupt, SF switches to busy value '1'):
     the status or a batch with more to come leaves SF at 1 until the next continue or BREAK, as Janus's handler
     expects; the native cleared it with each interrupt.
   - `//?`: what the SMPC writes to SR and whether it interrupts when the time is over at V-BLANK-IN, and what an
     INTBACK issued between V-BLANK-OUT and V-BLANK-IN of another frame does, the manual doesn't say; a SAROO run
-    of a probe disc would.
+    of a probe disc would. *Answered on 04-12-2026, below: no interrupt; the INTBACK issued in the display is
+    continued in the same field.*
   - Measured on Windows: `smpc_commands` 83 checks, 0 failed, 3 open (#278-#280); the control, this test on the core
     before (9212ad39), fails the five new checks. `smpc_peripherals` 37 of 37 on both. Janus's input layer
     (`sdk/samples/input`, the README's 14 cases, the pad, the Arcade Racer (`wheel`) and the 6P multitap (`tap1`,
@@ -4052,6 +4054,46 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     Cop, whose logo htmlsaturn kept the session open for, X-Men: Children of the Atom, Street Fighter Alpha and
     Daytona USA, frames 900 to 3600, `--jobs 1`): 16 of 16 the same pixel for pixel. Linux and macOS not run; no
     console run.
+  - **The console's answer (04-12-2026).** `sdk/tests/intback_session` 0.1.0 (1190beea) through SAROO (BIOS on the
+    console, a standard pad on port 1, port 2 empty, NTSC 320x224, the master's FRT at /128, 8 interleaved runs a
+    case, run 0's figures on the screen and every run's interrupt count) issues INTBACK with IREG0 01H and IREG1 08H
+    (status, then the peripherals, OPE 0) and times every interrupt and change of SF. Ticks of 128 cycles; the
+    console's VCNT reads 485-511 in V-BLANK (#453), the native's 224-262, the display 0-223 on both.
+    | case | console | native before (#426's 474229ea) | native after |
+    |---|---|---|---|
+    | status's interrupt, from COMREG | 56-57 ticks (~270 us) | 59-60 | 59-60 |
+    | SR after the status | 6FH | 60H | 6FH |
+    | SF from the status to the first IREG0 write | busy | busy | busy |
+    | end: continue in V-BLANK; batch after it | 2992, VCNT 207 | 249, VCNT 2 | 3011, VCNT 209 |
+    | end: a second continue after the last batch | nothing (2 interrupts) | nothing | nothing |
+    | brk: BREAK after the status, SF falls | 6, no interrupt | 1, none | 9, none |
+    | late: continue after the next V-BLANK-IN | none; SF fell at VCNT 224 | the same | the same |
+    | disp: continue at display line ~109 | 1297, VCNT 206 | 25, VCNT 111 | 1332, VCNT 209 |
+    | out: INTBACK at display line 16, continued | 2458, VCNT 206 | 3238, VCNT 2 (the next field) | 2492, VCNT 209 |
+    | same: IREG0 01H again, bit 7 not reversed | no batch; SF fell at V-BLANK-IN | taken as a continue | no batch; SF at V-BLANK-IN |
+
+    The three ends of p.50 hold. With OPE 0 a continue gets its batch at the optimized point (p.55-56), 931-1150 us
+    before V-BLANK-IN as #426 measured for the INTBACK for the peripherals alone, wherever the continue was before
+    it; the native now gives the first batch, at the command (peripherals alone) or at the continue, by one rule
+    (`SystemBus::_intbackFirstBatch`, #426's code moved there). A continue is a reversal of IREG0's bit 7 against the
+    INTBACK's own IREG0 (p.50). The status takes 270 us (`SMPC_TIME_INTBACK_STATUS_US`, p.17's "approximately 300
+    us"), counted from the write, and leaves SR 6FH; BREAK lowers SF ~29 us later with no interrupt. The native's
+    1-3 lines late (status 3 ticks, batches 19-35 ticks, BREAK 3) are the SMPC's end at the end of the CPU's segment,
+    #454. `//?`: one run of eight on the screen for the times and SRs; the status alone (IREG1 PEN 0), a continue
+    with OPE 1, one later than the optimized point and the next batches of a multi-batch collection are not measured
+    (the native: as the INTBACK for the peripherals alone, and 2000 cycles); an INTBACK whose status came in the
+    display with no continue isn't ended at that display's V-BLANK-IN.
+  - Measured on Windows (MSVC Release): `smpc_commands` 118 checks, 0 failed; the control, the same test on #426's
+    core (474229ea), fails the eight new or changed ones (the status's time and interrupt, its SR, BREAK's time, the
+    three continues at the optimized point, the bit 7 reversal). `smpc_peripherals` 37 of 37; emu ctest 52 of 52.
+    Janus's input layer (`sdk/samples/input`, 14 cases) 14 of 14 on both builds; `smem_intback`, `cart_intback`
+    and `intback_drop` pass. intback_session on the native gives the table's last column. The ten games against #426's 474229ea
+    (`build/i117_games_ab.py`, `--jobs 1`): 35 of 41 frames the same pixel for pixel, Virtua Cop's four among them; 6
+    differ, each the same picture a few frames off, found by `--frame-hashes` on both builds: daytona 3600 (the
+    before's 3594; the two first differ at frame 1758), sfa 3600 (3602; from 798), touring 900 (a black screen of
+    another length; from 898), xmen 2700 (2698-2699) and 3600 (3596; from 838), and the scripted daytona-race 9000:
+    from 1758 its frames are the before's shifted, so the presses of `daytona-race.json` fall on other moments of
+    the menus and the race starts about 34 s earlier (lap time 0'34"10 against 0'00"00). Linux and macOS not run.
 
 - **The native VDP2 composes the top image with its second image only, from the images it keeps at each pixel**
   (28-11-2026, #274). Checked against ST-058-R2's chapters 4 (bitmaps, transparent dots), 7 (back screen), 10-14
