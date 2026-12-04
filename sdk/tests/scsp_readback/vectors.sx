@@ -1,0 +1,26 @@
+/**
+ *    Name:         vectors.sx
+ *    Description:  The SCSP readback disc's 68000 vector table (#291), at sound RAM 0: the reset stack pointer and
+ *                  program counter, and every other vector on a loop that stops the 68000 there.
+ *    Version:      0.1.0
+ *    Created:      04-12-2026
+ *    Modified:     04-12-2026
+ *    Author:       Sebastian Toyos
+ */
+
+/* 256 longword vectors, 1 KB (tests/m68k/vectors.sx). The program never lowers its interrupt mask, so a vector past
+ * 1 taken is a fault: the 68000 stops at unexpected, the mailbox's step stops moving, and the SH-2's wait times out
+ * naming that step. */
+#define VECTOR_COUNT	256
+
+	.section .vectors, "a"
+	.long	__sound_ram_end		/* 0: the stack pointer at reset, the top of sound RAM (the link script) */
+	.long	start			/* 1: the program counter at reset (m68k.c) */
+	.rept	VECTOR_COUNT - 2
+	.long	unexpected
+	.endr
+
+	.text
+	.global	unexpected
+unexpected:
+	bra.s	unexpected
