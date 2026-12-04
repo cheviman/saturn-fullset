@@ -6976,3 +6976,26 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   character's dots laid out F to 0, as the line drawn from its right end. #283's disc on the console: every inverted
   case keeps the character's dots 3, 4 and 6-F of 1 2 V 3 4 V 5...E, so the codes are met from the line's left end,
   the character's right end first. Don't propose it again from the figure.
+- **The console round 2 of 04-12-2026, joined and verified once for each platform** (#169, #282, #283, #284, #342,
+  #419, #421, #426, #427). Nine branches over 87a514e7: the colour calculation ratio as the table (#169, vdp2.cpp),
+  the A bank losing pattern name reads of a pair (#342), the VDP1 vertex disc (#419), an RGB word's transparency
+  (#282), inverted lines' end codes (#283), the IST bit cleared by the acknowledge (#284), CKCHG and MSHON's leftovers
+  (#421), the peripherals-only INTBACK's latency (#426) and #427's console note. The control is 87a514e7's emulator
+  (con-r1-join's build of a45ad17c, docs apart). Two join fixes, after the first Windows run (a13c9ad4):
+  - `scu_mac` read IST's bit inside external 00's handler, where #284 now leaves it 0, as the console does: its three
+    discs failed on the joint native and passed on the control. #284's 9edc458a reads it with the A-Bus masked; the
+    three pass on both emulators, and the two runs without their flag still fail.
+  - `cc_ratio_swapped` breaks p. 33's two-bank rule on purpose; since #342 the native drops the A bank's reads as the
+    console did with it, NBG3's page marker included, so it fails with no page seen (the README said it passed).
+  - **Windows** (MSVC, Ninja SDK, BIOS 1.01a (U), tree a13c9ad4, scu_mac's steps again on 88a997fc): ctest 63 of 63;
+    601 programs. 188 steps pass; every control fails or catches by its own line. `hires` fails 704's blend only, as
+    since #417 (#294, fixed in emu-r8, not in this round), and its two controls catch. The round's unit tests on the
+    control core each fail on their ticket's cases (vdp1_commands 2, smpc_commands 9, scu_interrupts 2,
+    vdp2_cycles 2, vdp2_sprite_layer 4). The ten games and Daytona's race against the control: 38 of 41 frames the
+    same; X-Men vs. Street Fighter's 900, 2700 and 3600 are the control's frames 895, 2695 and 3595 to the pixel: the
+    game runs 5 frames later from boot, no frame draws differently.
+  - **Linux** (WSL, GCC, from a copy of 88a997fc): ctest 52 of 52 (no generated case files); the **601 programs
+    are Windows's, byte for byte**; the round's five console discs' last frames are Windows's; the same tests give
+    the same results, controls included, and `cc_ratio_swapped` fails as on Windows.
+  - **Not measured:** macOS; the console (each branch carries its own console runs); which of the round's SMPC
+    changes (#421, #426) moves X-Men vs. Street Fighter by 5 frames.
