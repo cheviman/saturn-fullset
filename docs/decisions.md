@@ -6009,7 +6009,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     are this version's, pixel for pixel. The game starts at least 100 ms (6 NTSC fields) later, so a sampled frame of
     a moving scene is another moment of it (xvsf 2700 goes from a white screen to the fight). No sampled frame changes
     from SYSRES, CDON/CDOFF or the chips' reset.
-- **An INTBACK for the peripherals alone issued with the display active collects at once** (03-12-2026, #281,
+- **An INTBACK for the peripherals alone issued with the display active doesn't wait for the next V-BLANK-OUT**
+  (03-12-2026, #281,
   #279; found under #322). A regression of the round 5 join (8e1ebd45): X-Men vs. Street Fighter went back to the
   BIOS CD player at frame ~1340, so its 1800/2700/3600 frames in every A/B were the BIOS menu.
   - Bisected by building each merge of the join: 24864852, 41bfd27b, 970bcef3 and e4c18169 reach the game, and so
@@ -6035,10 +6036,52 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     V-BLANK-OUT") and passes the rest. emu ctest 49 of 49 (the six tests with generated case files not
     registered; none is the SMPC's).
   - The ten games against control-8e1ebd45: (`build/i117_games_ab.py`, `--jobs 1`): 37 frames the same, 3 differ, all X-Men vs. Street Fighter (1800, 2700, 3600): the BIOS CD player before, the game after (loading, the fight, the attract); the rule is the change's only one. xvsf 3560-3640 on this build are byte for byte the frames of the diagnostic switch #322 used..
-  - A console probe would settle the time (to file): a disc that issues an INTBACK for the peripherals alone at a
-    known line after V-BLANK-OUT and records, on the FRT, when SF falls and the SMPC interrupt comes, with the
-    same INTBACK issued in V-BLANK as the control. Done when the console's figure is in this entry and the
-    native's latency matches it or carries the measured value.
+  - **The console's time, measured (04-12-2026, #426), replaces "at once, at `SMPC_LATENCY_CMD`".**
+    `sdk/tests/intback_display` 0.2.0 through SAROO (BIOS on the console, a standard pad on port 1, port 2 empty,
+    NTSC 320x224, the master's FRT at /32, 8 interleaved runs a case) issues the INTBACK at a line counted on the FRT
+    from TVSTAT's V-BLANK edges and times the SMPC interrupt and SF's fall. In FRT ticks of 32 cycles from COMREG:
+    | case | console | native before | native after |
+    |---|---|---|---|
+    | OPE 0, display line 16 | 10139-10310 | 58-60 | 10307 |
+    | OPE 0, display line 112 | 5063-5235 | 95-96 | 5219 |
+    | OPE 0, display line 200 | 396-561 | 75-76 | 555 |
+    | OPE 0, display line 222 | 380-381 | 83-84 | 404 |
+    | OPE 0, 2 lines into V-BLANK | 12971-13111 | 2082-2084 | 13131 |
+    | OPE 0, 16 lines into V-BLANK | 7419-12276 | 1340-1341 | 12389 |
+    | OPE 1, 16 lines into V-BLANK | 1484-1491 | 1339-1341 | 1500 |
+    | OPE 1, display line 16 | 370-371 | 58-60 | 379 |
+    | OPE 1, display line 112 | 370 | 95-96 | 415 |
+    SR C0H and OREG F1 02 FF FF in every case, on both; one interrupt a run, no BREAK needed, no wait timed out.
+  - **So IREG1's OPE (bit 1, ST-169-R1 p.38) decides it.** OPE 0, the acquisition time optimized: the interrupt
+    comes 931-1150 us before V-BLANK-IN, wherever in the field the INTBACK was issued, in the next field when issued
+    in V-BLANK; issued later than that point (line 222), 452-454 us after the command. That is p.55-56's
+    optimization, which places the start of peripheral data collection near V-BLANK-IN with a 1 msec margin. OPE 1,
+    not optimized: issued in V-BLANK, 298-307 us after V-BLANK-OUT (p.56: collection starts there); issued in the
+    display, 441-442 us after the command, wherever. X-Men vs. Street Fighter's INTBACK is IREG1 08H, OPE 0: on the
+    console it answers about 1 ms before V-BLANK-IN, inside the game's wait.
+  - **The native takes these** (`SMPC_PERIPH_COLLECT_US` 300, `SMPC_PERIPH_AT_ONCE_US` 441,
+    `SMPC_PERIPH_OPTIMIZED_MARGIN_US` 1000, `SMPC_PERIPH_OPTIMIZED_AT_ONCE_US` 453; the next V-BLANK-IN from the
+    scheduler, the frame's end), with the part of the CPU segment run before the COMREG write added: the SMPC's time
+    is ticked by segment, and without it the batch came up to a line early. It still comes at the end of the segment
+    it falls in, up to a line (53 ticks) late, as every SMPC command's end does (#454). A line after the switch
+    overwrote the batch's time with `SMPC_LATENCY_CMD` once the only batch had closed the phase; it now asks IREG1's
+    PEN. The save state is version 19 (the time from V-BLANK-OUT to the first batch).
+  - `//?`: the manual's optimization measures a first collection unoptimized and places the next ones (p.56); every
+    INTBACK of the disc, its first included, answered at the optimized point, so the native has no first
+    unoptimized one. Issued 16 lines into V-BLANK with OPE 0, the latest run answered at the optimized point but
+    the earliest about 90 lines before it, which isn't explained. Only one pad measured: a port's collection time by
+    kind and number of peripherals isn't. The INTBACK with the status and its continue keep `SMPC_LATENCY_CMD` from
+    V-BLANK-OUT (#281's console run measures that path).
+  - Found on the way: 0.1.0 waited for VCNT 240 and 226 and never left "measuring..." on the console: its VCNT
+    reads 0-511, the native's 0-262 (#453).
+  - Measured on Windows: `smpc_commands` 114 checks, 0 failed, 0 open; its seven #426 cases check the console's
+    ranges with the scheduler connected, and the control (d3d71f50's core with this test) fails those seven and
+    passes the rest. The round-4 case (issued in V-BLANK, waits for V-BLANK-OUT) now asks OPE 1, the not-optimized
+    collection it describes. emu ctest 52 of 52. The ten games against d3d71f50 (`build/i117_games_ab.py`,
+    `--jobs 1`): 38 frames the same, 3 differ, all X-Men vs. Street Fighter (900, 2700, 3600): the same scenes at
+    another moment (the intro's burst, a super in the attract, Ryu and Cyclops), each picture whole, looked at 2x;
+    its INTBACK now answers ~1 ms before V-BLANK-IN instead of 75 us after the command, which moves its phase.
+    Linux and macOS not run.
 
 - **`cpu_instr_trapa` and `cpu_reg_vbr_set` are compiler barriers** (03-12-2026, #414; #358's class). TRAPA calls
   the handler of its vector (SH7604 hardware manual 4.5.2, p. 74), which reads and writes memory GCC can't see, and
