@@ -6653,6 +6653,55 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 - **Not served yet**: stepping one instruction, breakpoints, the 68000's and the DSPs' registers, writing registers,
   input, save states over MCP, loading an ELF or a bare binary (a disc folder is how a program runs), and filing
   what is missing as an issue (#11's second part).
+- **The frame is composed on a thread apart from the core; the VDP1 draws where it did** (04-12-2026, #441, for
+  #366). `emu/src/vdp2_worker` held an unbuilt draft port of htmlsaturn's `vdp2-worker.js` (bands of lines among web
+  workers); it is replaced by `FrameComposer`: one thread that composes the whole frame (since #294's join, the
+  sprite's dots read from the VDP1's display bank and then the VDP2's frame over them and its screens).
+  - **What it gets:** at submit() the core waits for the frame before, copies what the composition reads (VDP2 VRAM,
+    colour RAM, VDP2 and VDP1 registers, the VDP1's framebuffer and display bank, the rotation tables as each line
+    read them) into a bus, a VDP2 and a VDP1 of the thread's own, and goes on. A source added to `Vdp2::render` or
+    `Vdp1::publishSpriteLayer` goes into `submit()` or the chips' `copyComposeInput`.
+  - **The save state** holds the VDPs' output buffers: they stay in the thread's chips until `finishFrames()`, which
+    `saveState()` calls, so the state is byte for byte the one of composing in line.
+  - **Its life** is in `machine.cpp`: it starts at the first frame composed apart and ends in `powerOff()`; the other
+    places that replace or load the VDPs (`vdpPowerOn`, SYSRES, `loadState`) invalidate it. The window composes every
+    frame this way, and `--frame-hashes` in the headless (`--compose-inline` composes on the core's thread). `--png`
+    composes its one frame in line.
+  - **The VDP1 did not move.** Its drawing is on the system clock (EDSR, COPR, the draw end, #387): the program reads
+    it while it runs. Not measured.
+  - **Daytona, 9,600 frames from power-on** (`build/daytona-race.json`), a7ac8da9 against this, and this with
+    `--compose-inline`: the `--trace` (9,621 lines), the 9,600 frame hashes and the state saved at frame 9000
+    (9,814,511 bytes) byte for byte the same in the three.
+  - **The race headless, composing every frame** (frames 8901-10100 from one state, 6 reps interleaved and
+    counterbalanced, the load's time taken off, Ryzen 9 5900XT with two other jobs of the heavy queue running): median
+    26.7 fps before and 33.7 after, faster in 6 of 6 reps (1.19 to 1.33 times); the 1,200 hashes the same in all 12
+    runs. Not composing, the core runs what it ran: this changes nothing there.
+  - **Controls:** `ctest`'s `vdp2_compose_thread` (200 frames with a write right after each submit() give the state's
+    frame; the same write made before it changes the hash); and on Daytona, a build that handed the thread the colour
+    RAM one frame late changed frame 5987's hash within 6,700 frames.
+  - **The ten games** (`build/i117_games_ab.py`, against a7ac8da9): 41 of 41 pictures the same. Every frame hash of
+    the ten, 3,600 frames each, through the thread: 36,000 hashes the same, 0 differ; the
+    window's own `--frame-hashes` (3,600 frames of Daytona) the headless's.
+  - **The paced window** (`saturn --dev --rate-log --load-state` from frame 8900, volume 0, no PGO, nothing else in
+    the heavy queue; before/after interleaved, three runs each), frames 9060-9900: median 45.1, 44.7 and 44.7 fps
+    before, with the sound queue empty at 742-763 frames of about 820; 59.5, 59.6 and 59.6 after, with 28-37 empty
+    frames, all before frame 9540 (57-60 fps, the rolling start), and about 20 ms queued from there on. In one of the three runs a short slow
+    stretch near frame 11000-11800 emptied it again for a few frames. So on this machine the race plays at the
+    console's rate but for those stretches (#366).
+  - Windows only (ctest 59/59). Linux and macOS not run here; nothing on the console.
+  - **Joined over #294, #332 and #11** (04-12-2026, `emu-r8-join` bdd9ae1f): the thread publishes the sprite's dots and
+    renders, and `--compose-inline` runs the same function. ctest 62/62, the window's subset 12/12, `vdp2_compose`
+    97/97, `sprite_layer` 27/27, #417's "hires blends" 26,880 of 26,880.
+      - Daytona 9,600 frames: trace, frame hashes and the state at 9000 the same, thread and in line. The ten games'
+        every frame to 3600: 36,000 the same, thread and in line; `i117_games_ab.py` against a7ac8da9: 41 of 41.
+      - Against a7ac8da9 the trace is the same and six boot frames of each disc differ (336-341 with the US BIOS,
+        344-349 with the Japanese): the BIOS logo's shards show over its dark shape, where a7ac8da9 drew the shape
+        alone. They are #294's: its own build (26c306e8) gives the merge's hashes. Not checked on the console.
+      - The race headless composing (8901-10100, interleaved; reps 3-6, the first two spoiled by a 16-20 s disc
+        load): a7ac8da9 41.0-43.9 fps, the merge in line 39.4-41.3 (#294 costs about 5%), the merge with the thread
+        50.5-57.8, 1.26 to 1.40 times in line.
+      - The paced window, frames 9060-9900: a7ac8da9 44.2, 43.3 and 43.7 fps with 768-854 empty-queue frames; the
+        merge 59.7, 59.5 and 55.7 with 34, 59 and 143. The third run's shortfall is not explained.
 
 ## Hardware on the bench
 
