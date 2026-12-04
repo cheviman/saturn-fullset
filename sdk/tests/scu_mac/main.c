@@ -8,12 +8,14 @@
  *                  wrong; the control sets it with the BIOS's call alone, as Janus did before, and its MUL.L changes
  *                  MACL under the sums it interrupts. The results go to Mednafen's debug port, which scu_mac.py reads
  *                  with the native's --mednafen-debug.
- *                  External interrupt 00's handler also reads IST, which must have SCU_IC_IST_EXTERNAL_00, bit 16,
- *                  and no other external bit (#434); scu_mac_ist_control takes the name back to libyaul's numbering
- *                  and must find it clear.
- *    Version:      0.3.0
+ *                  Then IST is read with the A-Bus masked, after each Q subcode update: it must have
+ *                  SCU_IC_IST_EXTERNAL_00, bit 16, and no other external bit (#434); scu_mac_ist_control takes the
+ *                  name back to libyaul's numbering and must find it clear.
+ *                  0.4.0: IST was read in external 00's handler, where the console has already cleared the bit: the
+ *                  SH-2 taking an SCU interrupt clears its IST bit (#284, measured with sdk/tests/scu_ist).
+ *    Version:      0.4.0
  *    Created:      03-12-2026
- *    Modified:     03-12-2026
+ *    Modified:     04-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -65,9 +67,10 @@ static volatile uint32_t _interrupts;
 static volatile int32_t _x = TERM_SEED;
 static volatile int32_t _y = TERM_STEP;
 static volatile int32_t _product;
-// External 00's handler entries whose IST had the named bit, and those with another external bit.
-static volatile uint32_t _ist_named;
-static volatile uint32_t _ist_other;
+// IST's samples with the A-Bus masked: how many rose, how many had the named bit, how many another external bit.
+static uint32_t _ist_samples;
+static uint32_t _ist_named;
+static uint32_t _ist_other;
 
 static void
 _timer_handler(void)
@@ -79,14 +82,6 @@ _timer_handler(void)
 static void
 _external_handler(void)
 {
-	// IST is read, never written: Sega's SCU bulletin, item 07, forbids writing it (htmlsaturn's docs/Sattechs.md).
-	//? IST's bit stays 1 after the SH-2 takes the interrupt on the native, until a write of 0 (#284): each entry
-	//? sees it, the first one because of this interrupt.
-	const uint32_t ist = MEMORY_READ(32, SCU(IST));
-
-	_ist_named += ((ist & IST_EXTERNAL_00_NAMED) != 0) ? 1 : 0;
-	_ist_other += ((ist & IST_EXTERNAL_ALL & ~IST_EXTERNAL_00_NAMED) != 0) ? 1 : 0;
-
 	// The cause first, then the A-Bus's acknowledge, so the next one comes only from the next update.
 	MEMORY_WRITE(16, CD_BLOCK(CD_HIRQ), (uint16_t)~CD_HIRQ_SCDQ);
 	MEMORY_WRITE(32, SCU(AIACK), AIACK_VALID);
@@ -169,6 +164,57 @@ _external_stop(void)
 	scu_ic_ihr_clear(SCU_IC_INTERRUPT_EXTERNAL_00);
 }
 
+// Waits for one of IST's external bits to rise, at most SCU_MAC_IST_WAIT_FIELDS V-BLANK-INs: IST once it did, 0 if not
+static uint32_t
+_ist_external_wait(void)
+{
+	uint32_t fields = 0;
+	bool vblank = vdp2_tvmd_vblank_in();
+
+	for (;;) {
+		const uint32_t ist = MEMORY_READ(32, SCU(IST));
+
+		if ((ist & IST_EXTERNAL_ALL) != 0) {
+			return ist;
+		}
+
+		const bool now = vdp2_tvmd_vblank_in();
+
+		if (now && !vblank && (++fields >= SCU_MAC_IST_WAIT_FIELDS)) {
+			return 0;
+		}
+		vblank = now;
+	}
+}
+
+// #434's name, read where the console leaves the bit: with the A-Bus masked in IMS (as _external_stop leaves it), a Q
+// subcode update raises IST's bit and nothing takes it (a masked source's bit rises and stays: sdk/tests/scu_ist on the
+// console, #284). In the handler it can't be read: the SH-2 taking the interrupt clears it. Each sample resets the
+// external bits with a 0 (Table 3.8, p.59) so that the next one is a new rise. The bulletin's item 07 forbids writing
+// IST, as a rise near the write is sometimes lost (#457): such a sample only waits for the next update.
+static void
+_ist_sample(void)
+{
+	MEMORY_WRITE(16, CD_BLOCK(CD_HIRQ), (uint16_t)~CD_HIRQ_SCDQ);
+	MEMORY_WRITE(32, SCU(IST), ~IST_EXTERNAL_ALL);
+	MEMORY_WRITE(16, CD_BLOCK(CD_HIRQ_MASK), CD_HIRQ_SCDQ);
+
+	for (uint32_t i = 0; i < SCU_MAC_INTERRUPTS; i++) {
+		const uint32_t ist = _ist_external_wait();
+
+		if (ist != 0) {
+			_ist_samples++;
+			_ist_named += ((ist & IST_EXTERNAL_00_NAMED) != 0) ? 1 : 0;
+			_ist_other += ((ist & IST_EXTERNAL_ALL & ~IST_EXTERNAL_00_NAMED) != 0) ? 1 : 0;
+		}
+
+		MEMORY_WRITE(16, CD_BLOCK(CD_HIRQ), (uint16_t)~CD_HIRQ_SCDQ);
+		MEMORY_WRITE(32, SCU(IST), ~IST_EXTERNAL_ALL);
+	}
+
+	MEMORY_WRITE(16, CD_BLOCK(CD_HIRQ_MASK), 0);
+}
+
 // Sums until SCU_MAC_INTERRUPTS interrupts have come, and writes the line of the phase `name`.
 static void
 _phase_run(const char *name, void (*start)(void), void (*stop)(void), uint64_t expected)
@@ -223,8 +269,10 @@ main(void)
 	_phase_run("timer0", _timer_start, _timer_stop, expected);
 	_phase_run("external0", _external_start, _external_stop, expected);
 
-	dbgio_printf("scu_mac ist external00 named %lu other %lu\n", (unsigned long)_ist_named,
-	    (unsigned long)_ist_other);
+	_ist_sample();
+
+	dbgio_printf("scu_mac ist external00 samples %lu named %lu other %lu\n", (unsigned long)_ist_samples,
+	    (unsigned long)_ist_named, (unsigned long)_ist_other);
 	dbgio_flush();
 
 	for (;;) {
