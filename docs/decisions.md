@@ -2032,11 +2032,13 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     acted on = a frame within 40 of the press hashes differently. 8e1ebd45 acts on 1920, 1960, 2120, 2200 to 2280,
     2360 to 2480 and 2600; the joined round (499f1f38) on 2000, 2040, 2120, 2200 to 2360 and 2640. The rest change
     nothing up to 60 frames after the press. So the round did not fix the 2000: the moments moved.
+  - **Quick taps are mostly dropped** (04-12-2026): a 6-frame Start every 20 frames from 1880 to 2640, from the same
+    kind of state on the joined round: 3 of 39 acted on (2180, 2280, 2360).
   - **A held Start is always taken, later:** held from 2000 on 8e1ebd45 the first different frame is 2081, held
     from 2400 on the joined round 2443; both end in Mode Select at 2800.
   - `//?` Why the game acts only at some moments is not proven. The presses and the holds fit a game that looks at
     the button's level at sparse points, more than 20 frames apart in places, and latches nothing between them; its
-    code was not read. Whether a console drops the same taps is the test: short taps of Start along the attract.
+    code was not read. Whether a console drops the same taps is the test: short taps of Start along the attract (the steps are in #432).
 - **Daytona USA's race renders headless and its cars are drawn as their commands say; the 30-11 garbage is gone,
   its fix not proven** (03-12-2026, #365). Native only, BIOS 1.00a (U) unless said; no console run.
   - **The race headless:** pad connected at frame 0; Start at 1400, 2000, 2600, 3000 and 3400, C at 4200, 4800,
