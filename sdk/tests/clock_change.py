@@ -35,7 +35,9 @@ POINTS = ["in", "right", "below", "far"]
 # 421b-ctrl at 89ad00f): after CKCHG352 every word of VDP1 VRAM, VDP2 VRAM and colour RAM is kept, the frame
 # buffer holds A's and B's patterns but for the erase area, which reads EWDR (else 15,812: the area's 15,808 and
 # words read while a bank changed), MODR reads 1000H, SF 0EH, and from the first field on the point inside the erase
-# area reads EWDR with PTMR at 00B. The NMI came 362,140 ticks after the COMREG write.
+# area reads EWDR with PTMR at 00B. The NMI came 362,140 and 362,162 ticks after the COMREG write (two runs). The
+# NMIREQ issued after the clock changes gives no NMI (SF 18H); the control's gives it after 181 ticks with SF still
+# busy (19H). MSHON gives no NMI and resets nothing on either (SF 00H). The times and the missing NMI are #452's.
 CONSOLE = {
 	"kept": {0: 0x40000, 2: 0x40000, 3: 0x800, 4: 0x800},
 	"fb_zero": 0,
