@@ -265,6 +265,12 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   //? What the BIOS leaves in table 3 here (0028 8421 306E...) is not work RAM addresses, while the reference's
   are and grow with its program: so in SGL's run something of the program's writes them, likely SGL itself (#350);
   their values would be SGL's own layout, which libsgl hasn't, and the VDP1 never reads them.
+  **The control is in the test** (03-12-2026, #319, on `ec6e180b`, after #269's clock and #362's cells):
+  `sgl_system.py --control whole` writes 0000 after slInitSystem to the 29 table words libsgl leaves, the four
+  16th words among them. Measured on the native (main cce4f0e9), BIOS 1.01a (U), frame 1200, Janus's IP: the test
+  passes (fill: 35 words system.md's, 29 the mark); the control fails 7 parts, the fill disc's four tables on those
+  29 words and 40 bytes of the BIOS's in each of m224, m240tex and m256 (m704's BIOS bytes aren't expected, #269).
+  Which words SGL writes is still not settled in `spec/`: #350's answer waits for its review (#412).
 - **libsgl's own cells in SGL's two cell regions of VDP2 VRAM, one block the judge can replace** (03-12-2026,
   #362). system.md gives the 9664 bytes at 0x25E00040 and at 0x25E60040 by place, size and hash only (SGL's data,
   #255), so libsgl had left them zero and every verdict differed there. Sebas (30-11-2026, #16): libsgl gets cells of
