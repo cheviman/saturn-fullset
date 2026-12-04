@@ -4121,6 +4121,52 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     900 to 3600 (`build/i117_games_ab.py`, `--jobs 1`): 40 of 40 the same pixel for pixel, so none of them shows a
     gradation at those frames. Not measured: the console, macOS.
 
+- **The sprite is one of the VDP2's images: one rule composes it with the scroll screens** (04-12-2026, #294). The
+  native composed the sprite layer in the VDP1 (`Vdp1::_composeOutput`) over the VDP2's finished frame, so a screen
+  in front of a sprite blended with the VDP2's image under it and not with the sprite, which is its second image
+  (ST-058-R2 12.1, p.234), and the extended color calculation (Figure 12.3, p.237, Table 12.2, p.238) never took the
+  sprite in, as the top, second or third image. Now the VDP2 reads the sprite layer as the chip does, from the VDP1's
+  frame buffer: `Vdp1::publishSpriteLayer` decodes the display bank's word under each screen pixel with SPCTL's type
+  and color mode (chapter 9, pp.200-210) into a `Vdp2SpriteDot` (its color, the priority number its PR bits pick in
+  PRISA-PRISD, the ratio its CC bits pick in CCRSA-CCRSD, its SPCCEN and SPCCCS/SPCCN condition, its RGB format, a
+  sprite shadow's own darkening, or a normal or transparent shadow), the same decoding the compositor did, and
+  `Vdp2::_spriteImages` puts each dot among `_images` with rank priority x 8 + 5 + 1, in front of RBG0 (order 4) at an
+  equal number (Table 11.1, p.224). `_resolveImages` composes it as any screen: as the top image with its ratio,
+  its second image (or the line color under SPLCEN, p.231), the extended color calculation and its color offset
+  (SPCOEN/SPCOSL, the top image's, p.251); as the second image with its ratio under CCRTMD (p.235); as the second
+  or third with its format and enable bit in Table 12.2. Each image carries its ratio, format and enable bit in its
+  entry (`ComposeEntry::ratio`, `VDP2_COMPOSE_RGB`, `VDP2_COMPOSE_CC_BIT`), so the scroll screens and the sprite are
+  read the same way. The normal and transparent shadows are no image: `_spriteShadows` halves the finished frame
+  under them where the top image's SDCTL bit accepts it and the shadow's number is not under the top's, after the
+  offset, as the compositor did. `machine::composeFrame` publishes the dots and renders; the VDP1 compositor,
+  `Vdp1::compose`, `render` and `_mixWithVdp2` are gone. The save state's images grew a byte (STATE_VERSION 19).
+  - `//?` Table 12.2 reads the second and third images' "color calculation enable bit": a sprite has SPCCEN and a
+    condition per dot (p.205); a dot whose condition is not met is read as bit 0.
+  - `//?` A sprite shadow's dot (MSB shadow, p.259) under another image is mixed in halved; as the top image it is
+    halved after its color calculation and offset, as before. The manual orders neither.
+  - `//?` The color calculation window (WCTLD) is not applied to the sprite, as the compositor never applied it.
+  - `//?` The gradation of the sprite (BOKN 000, p.240) is still not done: the sprite is an image now, but its dots
+    are not kept for the shading.
+  - Measured: `emu/tests/vdp2/compose.cpp` gets 12 frames worked out by hand: 7 of the rule (a screen over a sprite
+    blends with it; the sprite's offset not added where it is the second image; CCRTMD takes the sprite's ratio as
+    the second image's; Table 12.2 with the sprite as the top image, 2:2:0, as the second image, 2:2:0 and with
+    SPCCEN 0 4:0:0, and as the third image, 2:2:0) and 5 controls (the sprite under a screen without color
+    calculation, the sprite in front at an equal number, its offset where it is the top image, EXCCEN off, the
+    ratio changing the frame): 97 of 97 on Windows. Built with `-DCOMPOSE_BEFORE_294` against a7ac8da9's core, the 7
+    fail (35,840 of 71,680 dots each, the sprite's half) and the 5 controls and the 85 frames before pass. `sprite_layer.cpp` (the sprite's offset, window and color
+    calculation, #157/#159/#168) 27 of 27 on both cores (`-DSPRITE_LAYER_BEFORE_294` before); the shadows' frames of
+    `compose.cpp` (#292) pass on both. `cram_mode2.cpp` now composes through the VDP2 over the back screen; its case
+    with two equal 8-bit images is gone (the back screen has 5 bits a channel, p.176). ctest 52 of 52.
+  - The ten test discs at 900, 1800, 2700 and 3600 and Daytona's race at 9000 (`build/i117_games_ab.py`, `--jobs 1`,
+    a7ac8da9's control build before): 41 of 41 the same, so none of them blends a screen with a sprite under it at
+    those frames.
+  - The real program (#417): `py sdk/samples/hires/hires.py build/sdk/samples/hires` passes "hires blends", 26,880 of
+    26,880 box dots blended half and half with the sprite behind them (NBG0's color calculation at 704 x 224 over
+    the VDP1's 8-bit frame buffer), and all its other checks; with a7ac8da9's emulator the same discs fail it with
+    22,619 of 26,880 dots off, as #417 reported.
+  - Not measured: the console, Linux (the round's join runs it), macOS; a tie with RBG0 on a frame (the order is
+    the constant, checked with NBG0).
+
 - **The 2D layer turns the gradation calculation on for one screen and refuses what p.238 refuses** (29-11-2026,
   #308). `liblayer2d/gradation.h`: `gradation_set` writes BOKEN and BOKN (p.240) to Janus's register shadow, for
   NBG0 (or RBG1), NBG1, NBG2, NBG3, RBG0 or the sprite, and asserts on a hi-res or exclusive monitor mode, color
@@ -4494,6 +4540,37 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   to 0, **every frame hash is still the fresh run's**: only the end state tells, by the sound RAM and, without the
   counters, also by the master's cycles, one short in the last run. So `tests/compare/power_on_again.py` compares
   `--end-state` too.
+- **The power-on again measured whole, and the window changing the disc** (#332, 04-12-2026, on a7ac8da9). What
+  survives a power-on was listed from the compiler, not from a grep: every symbol in a writable section (`.data`,
+  `.bss`, `.tls`) of the objects of `saturn_core`, `saturn_machine`, `saturn_headless` and `saturn` (dumpbin's
+  symbol tables, demangled). The machine's mutable state is all in `machine.cpp` (the bus, the scheduler, both
+  SH-2, the VDPs, the 68000, the disc, the cartridge, the frame counter, the PC ring and its counter, the field's
+  lines and cycles, each CPU's overshoot, the two audio remainders, the regions, `m68kDied`, `built`), and
+  `powerOff()` puts each back; `cartOverride`, `unformattedBackup` and `fullNamesDisc` are the caller's settings and
+  stay. The rest is constant or rewritten before it is read: the SCSP's tables (built once at start-up from
+  constants), the SH-2 cycle table, `SMPC_TIME_US`, the BIOS PAL regex, `EV_NAMES`, the cartridge-by-serial and
+  region-name maps, `Cartridge::nameOfType`'s thread-local buffer, `CdReader::listFiles`'s `tempRoot` (its fields set
+  at each call), the headless's trace field table. `saturn`'s own statics are the interface's (the dev layer's rate
+  history, the keyboard's pad flag, the settings page's lists, the game bar's last move). No thread runs the
+  machine but the core thread, which `powerOnWith` joins before the next power-on (`vdp1_worker` and `vdp2_worker`
+  are built by no target; the library's, the covers' and the pictures' threads touch no machine state: `peekDisc`
+  makes its own reader).
+  `saturn_headless --power-on-first <disc>:<frames>` powers on with disc A and runs it, then powers on for its own
+  run; `tests/compare/power_on_first.py` compares B's whole stdout (`--trace`, audio included) and frame hashes
+  with B in a fresh process, and B twice fresh as the control. Daytona USA 600 frames then Sonic 3D Blast 1,200
+  (BIOS 1.00a (U)), and X-Men vs. Street Fighter (its 1 MB RAM cartridge) 600 then Virtua Fighter 2 1,200 (BIOS
+  1.01 (J)): both byte for byte, controls equal. Mutations: `powerOff` without building the bus anew fails from frame
+  0 (trace and hashes); without the two audio remainders back to 0 it fails at frame 5 (`an=738` against 737), the
+  pictures still equal. Without buildAnew's zeroing it now **passes**: since 7dea11b7 `SystemBus`'s constructor
+  fills work RAM-L, work RAM-H and the sound RAM with 0 itself, so that zeroing guards only fields a constructor
+  might leave out (a control that changes nothing, not a proof of anything).
+  The window changes the disc from File > Open disc with a game going (the notice to restart went with #263's
+  `powerOnWith`): `--pad-script`'s `open <disc>` gives the loop what the open dialog gives it, and `wait-game <n>`
+  waits for the game's own frames. Daytona USA run 600 frames in the window, then Sonic 3D Blast opened over it:
+  Sonic's 1,200 hashes are `saturn_headless`'s; X-Men vs. Street Fighter then Virtua Fighter 2 the same. Control:
+  the window built with `powerOff` not building the bus anew gives Sonic hashes that differ from frame 1.
+  `power_on_again.py` (Sonic, Daytona USA, Sonic again, 1,200 frames, `saturn`'s command line): 5 of 5. Windows MSVC
+  Release only; Linux is the round's joint run, macOS not built.
 - **SDL3, SDL_GPU and Dear ImGui** (#261): SDL3 (zlib) for the window, audio, gamepads and file dialogs; SDL_GPU to
   present (Direct3D 12 on Windows with Vulkan selectable, Vulkan on Linux, Metal on macOS); Dear ImGui (MIT, the
   docking branch, for #266's panels) through its SDL_GPU backend for every menu. Both are pinned submodules
@@ -6533,14 +6610,57 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   differ: `-g` records the build folder (`.debug_str` of `init.o`, the one string seen to differ), and the
   checkout's own path is in the debug information on purpose (`-fmacro-prefix-map` maps only the macros, #103).
   A before-and-after comparison of library hashes is made in one folder.
+- **The CD block stays high level until its firmware is in hand; then it goes low level through a clean room**
+  (04-12-2026, Sebas, #9). The CD block is an SH-1 (Hitachi SH7034) running Sega's firmware from its own ROM. We have
+  no dump of that ROM (`htmlsaturn/bios` holds only the SH-2 BIOSes), and it is Sega's code: neither shipped nor
+  read by the implementation side. Ymir's low-level CD block needs that ROM from its user and ships none, so it exists
+  out there, but we don't download it.
+  - **Until the ROM is in hand, the native's CD block is high level**: its commands answered by C++ as today. This is
+    the one place where the emulator is not LLE, said here so it is not taken for a shortcut: each rule it follows
+    names its source (the replies' layout, #236), and what no source settles is a `//?`.
+  - **With the ROM**, the CD block is done as SGL is (`docs/cleanroom.md`): the spec side reads the firmware and
+    measures the console (the SAROO stands on the drive's side, so both edges of the CD block can be watched) and
+    writes the CD block's behaviour into `spec/`; the implementation side writes **our** firmware for the SH-1 from
+    `spec/` alone, and the native runs it on an emulated SH-1 with the board around it. The judge: the same disc on
+    the native with Sega's firmware (on the spec side's machine) and with ours gives the same frames and state hash.
+    #9's Done when stays: the ten games boot with the SH-1 running a firmware, ours.
+  - The high-level CD block is kept after that as an option, not removed, until ours boots the ten games.
+
+### The debugging core and its MCP face (#11, 04-12-2026)
+
+- **The contract's calls are one C++ API**, `emu/src/debug/debugger.h`: free calls that observe the machine between
+  two frames (memory, the SH-2s' registers, the screenshot, memory writes), for whoever runs the loop (the window,
+  #152's pipe), and a `Session` (load, run, pause, resume) for a face with no loop of its own. `saturn_headless
+  --mcp` is the first face: MCP over stdio, one tool per call. No new dependency: the JSON parser `--input` had
+  (#154) moved to `machine/json.cpp`, with a writer.
+- **Memory is read from the chips' stores, never through the bus**: a bus read can move a chip. Register blocks give
+  their stores (a bit computed at the read, TVSTAT among them, is not what a program reads); the CD block's
+  registers and the SH-2s' own areas are refused, not made up.
+- **A screenshot saves the machine and puts it back.** Composing writes into members a save state keeps: measured,
+  the state was 71,680 bytes longer after a shot of a 320x224 frame (`bus.vdp2SpriteWin`, a byte a dot), and with
+  that alone put back 931,848 bytes still differed (the VDPs' output buffers). With `saveState`/`loadState` around
+  it, a run read and shot at every frame ends in the same state, byte for byte, as one nobody looked at
+  (`tests/debug/observe.cpp`; its controls: composing alone changes the state, one written byte changes the run).
+- Measured over MCP (`tests/debug/mcp.py`), against the command line's `--dump`, `--trace` and `--png`: on its own
+  counting ROM at frames 120 and 240, and on Sonic 3D Blast (BIOS 1.00a (U)) at 1800 and 3600, every memory read
+  and both screenshots are the same bytes.
+- The ten games A/B against `a7ac8da9`'s headless (04-12-2026, Windows): 41 of 41 frames the same picture. It says
+  nothing moved, not that the frames are right: they were not reviewed for faults they already had.
+- **A client's paths are bounded**, since a client may have the tools allowed without asking: `screenshot`'s file
+  must be a new `.png` (it replaces nothing), and `load` takes only a 512 KB file as the BIOS, because what is
+  loaded there is read back from address 0. A new `.png` can still be written in any folder, and any 512 KB file
+  can still be read that way. The test's three refusals fail against the server without the bounds.
+- **Not served yet**: stepping one instruction, breakpoints, the 68000's and the DSPs' registers, writing registers,
+  input, save states over MCP, loading an ELF or a bare binary (a disc folder is how a program runs), and filing
+  what is missing as an issue (#11's second part).
 - **The frame is composed on a thread apart from the core; the VDP1 draws where it did** (04-12-2026, #441, for
   #366). `emu/src/vdp2_worker` held an unbuilt draft port of htmlsaturn's `vdp2-worker.js` (bands of lines among web
-  workers); it is replaced by `FrameComposer`: one thread that composes the whole frame, the VDP2's screens and the
-  VDP1's output over them, because the second reads what the first leaves.
+  workers); it is replaced by `FrameComposer`: one thread that composes the whole frame (since #294's join, the
+  sprite's dots read from the VDP1's display bank and then the VDP2's frame over them and its screens).
   - **What it gets:** at submit() the core waits for the frame before, copies what the composition reads (VDP2 VRAM,
     colour RAM, VDP2 and VDP1 registers, the VDP1's framebuffer and display bank, the rotation tables as each line
     read them) into a bus, a VDP2 and a VDP1 of the thread's own, and goes on. A source added to `Vdp2::render` or
-    `Vdp1::compose` goes into `submit()` or the chips' `copyComposeInput`.
+    `Vdp1::publishSpriteLayer` goes into `submit()` or the chips' `copyComposeInput`.
   - **The save state** holds the VDPs' output buffers: they stay in the thread's chips until `finishFrames()`, which
     `saveState()` calls, so the state is byte for byte the one of composing in line.
   - **Its life** is in `machine.cpp`: it starts at the first frame composed apart and ends in `powerOff()`; the other
@@ -6565,10 +6685,23 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - **The paced window** (`saturn --dev --rate-log --load-state` from frame 8900, volume 0, no PGO, nothing else in
     the heavy queue; before/after interleaved, three runs each), frames 9060-9900: median 45.1, 44.7 and 44.7 fps
     before, with the sound queue empty at 742-763 frames of about 820; 59.5, 59.6 and 59.6 after, with 28-37 empty
-    frames, all before frame 9540 (57-60 fps, the rolling start), and about 20 ms queued from there on. A short slow
-    stretch near frame 11000-11800 still empties it for a few frames. So on this machine the race plays at the
+    frames, all before frame 9540 (57-60 fps, the rolling start), and about 20 ms queued from there on. In one of the three runs a short slow
+    stretch near frame 11000-11800 emptied it again for a few frames. So on this machine the race plays at the
     console's rate but for those stretches (#366).
   - Windows only (ctest 59/59). Linux and macOS not run here; nothing on the console.
+  - **Joined over #294, #332 and #11** (04-12-2026, `emu-r8-join` bdd9ae1f): the thread publishes the sprite's dots and
+    renders, and `--compose-inline` runs the same function. ctest 62/62, the window's subset 12/12, `vdp2_compose`
+    97/97, `sprite_layer` 27/27, #417's "hires blends" 26,880 of 26,880.
+      - Daytona 9,600 frames: trace, frame hashes and the state at 9000 the same, thread and in line. The ten games'
+        every frame to 3600: 36,000 the same, thread and in line; `i117_games_ab.py` against a7ac8da9: 41 of 41.
+      - Against a7ac8da9 the trace is the same and six boot frames of each disc differ (336-341 with the US BIOS,
+        344-349 with the Japanese): the BIOS logo's shards show over its dark shape, where a7ac8da9 drew the shape
+        alone. They are #294's: its own build (26c306e8) gives the merge's hashes. Not checked on the console.
+      - The race headless composing (8901-10100, interleaved; reps 3-6, the first two spoiled by a 16-20 s disc
+        load): a7ac8da9 41.0-43.9 fps, the merge in line 39.4-41.3 (#294 costs about 5%), the merge with the thread
+        50.5-57.8, 1.26 to 1.40 times in line.
+      - The paced window, frames 9060-9900: a7ac8da9 44.2, 43.3 and 43.7 fps with 768-854 empty-queue frames; the
+        merge 59.7, 59.5 and 55.7 with 34, 59 and 143. The third run's shortfall is not explained.
 
 ## Hardware on the bench
 
