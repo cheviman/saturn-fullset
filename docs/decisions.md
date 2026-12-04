@@ -1903,10 +1903,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     SPD 0, as Yabause does, so colour mode 000 lost RGB 8000H and FC00H; now every dot is drawn.
   - **MSB on sets bit 15 under every dot of a non-textured part** (#282): p.97 says the non-textured colour
     does not affect the drawing, so CMDCOLR 0000H doesn't keep it from setting the MSB, as the native did.
-  - **Chosen: an RGB word without the MSB stays transparent with SPD 0** (#282). The manual's transparent code for
-    RGB is on p.88, a picture in the repository's copy; Mode 5 says the most significant bit (value 1) encodes
-    the RGB colour (p.91), so a word lacking it is no colour of the mode, and Yabause keeps such words transparent
-    use them. Kept over "0000H only" for those two reasons; the native already did it.
+  - ~~Chosen: an RGB word without the MSB stays transparent with SPD 0~~ (#282): **dead, the console disproved it**
+    (below, 04-12-2026). It rested on Mode 5's statement (p.91) that an RGB code has a MSB of value 1, and on Yabause.
   - **Chosen: the end code of the 8-bit modes is the byte FFH, before the dot's upper bits are ignored** (#283).
     pp.86-88 (Figure 6.10, the end code values) are pictures in the repository's copy. For the palette code, mode 2
     discards the upper 2 bits and mode 3 the upper 1 bit (p.91); the end code is a value of the pattern. The native
@@ -6885,3 +6883,20 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - **Linux** (WSL, GCC, from a copy of a45ad17c): ctest 52 of 52 (no generated case files); the **594 programs
     are Windows's, byte for byte**; the same tests give the same results, controls included.
   - **Not measured:** macOS; the console (each branch carries its own console runs); the SDK README's whole list.
+- **The console decides #282: a non-textured colour is never transparent, and an RGB word is transparent with SPD 0
+  when its bits 15 and 14 are both 0** (04-12-2026, #282). The disc `sdk/tests/vdp1_transp` (1f777895, SAROO folder
+  `282a-transp 1f77789`) fills every case's dots with 0123H in manual mode, draws one list and reads the frame buffer
+  back after CEF and two fields. The console's photo:
+  - polygons in colour mode 000 with CMDCOLR 8000H, FC00H and 0000H, SPD 0 and 1: written as they are, as the native
+    already did (the 02-12 reading above stands);
+  - MSB on with colour 0000H, SPD 0 and 1, over 0123H: 8123H, as the native already did; the control (801FH) 8123H;
+  - an RGB sprite of 0000H, 0001H, 1234H, 7FFEH, 4210H, 8000H, FC00H, 801FH: with SPD 0, 0123H 0123H 0123H 7FFEH
+    4210H 8000H FC00H 801FH; with SPD 1, every word as it is. Not "0000H only" (p.147) and not "every word without
+    the MSB" (Yabause, and the native until now): 7FFEH and 4210H, which have bit 14, are drawn.
+  - the controls on the same screen: 801FH drawn as it is, a case nothing draws still 0123H, RGB 0000H left with
+    SPD 0 and written with SPD 1.
+  - **Chosen: bits 15-14 both 0.** The words left all have them 0 and the words drawn all have one of them. Not
+    measured: a word with bit 13 and not bit 14 (2000H-3FFFH), which would tell bits 15-14 from bits 15-13; its `//?`
+    is in `Vdp1::_getpixel` (#460).
+  - Also on the photo: the first EDSR read after the PTMR write was 0000H (CEF already cleared), and CEF came 248
+    FRT ticks (/8) later; the native's first read had CEF still 1 and CEF at once, the drawing time #428 measures.
