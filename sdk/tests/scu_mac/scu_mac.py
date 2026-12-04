@@ -6,14 +6,17 @@
 #               --control, the control disc, whose handlers are set with the BIOS's call alone and so leave MACL
 #               changed under the sum, must have some in each phase. With --refused set or get, a scu_mac_refuse_ disc,
 #               which sets 4EH or gets 60H, must stop there with a failed assert's text on the SCI (#425).
-#               External interrupt 00's handler reads IST at each entry: SCU_IC_IST_EXTERNAL_00 (bit 16, SCU User's
-#               Manual Table 2.1) must be set in every one and no other external bit in any (#434). The
-#               scu_mac_ist_control disc reads the bit libyaul's numbering named first (bit 31): run like scu_mac
-#               it must fail that check, and with --ist-control it passes only where it does, the named bit set
-#               in none of the entries and another external bit in all of them.
-# Version:      0.4.0
+#               Then the program samples IST with the A-Bus masked, once a Q subcode update has raised an external
+#               bit, as many times as the interrupts: SCU_IC_IST_EXTERNAL_00 (bit 16, SCU User's Manual Table 2.1)
+#               must be set in every sample and no other external bit in any (#434). The scu_mac_ist_control disc
+#               reads the bit libyaul's numbering named first (bit 31): run like scu_mac it must fail that check,
+#               and with --ist-control it passes only where it does, the named bit set in none of the samples and
+#               another external bit in all of them.
+#               0.5.0: the samples were read in external 00's handler, where the SH-2 taking the interrupt has
+#               already cleared the bit on the console (#284).
+# Version:      0.5.0
 # Created:      03-12-2026
-# Modified:     03-12-2026
+# Modified:     04-12-2026
 # Author:       Sebastian Toyos
 #
 #   py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac.cue
@@ -73,31 +76,34 @@ def phase_faults(name, result, d, control):
 	return faults
 
 
-def ist_faults(debug_text, ist_control):
-	"""#434: the IST bit named for external interrupt 00 is set at every entry of its handler, no other external one.
-	With ist_control, the control's numbering (libyaul's bit 31): its named bit set at no entry, another at all."""
-	external = re.findall(r"^scu_mac external0 runs \d+ wrong \d+ interrupts (\d+)\s*$", debug_text, re.M)
-	matches = re.findall(r"^scu_mac ist external00 named (\d+) other (\d+)\s*$", debug_text, re.M)
-	if not matches or not external:
+def ist_faults(debug_text, d, ist_control):
+	"""#434: the IST bit named for external interrupt 00 is set in every sample of IST taken with the A-Bus masked
+	after a Q subcode update, no other external one. With ist_control, the control's numbering (libyaul's bit 31):
+	its named bit set in no sample, another in all."""
+	matches = re.findall(r"^scu_mac ist external00 samples (\d+) named (\d+) other (\d+)\s*$", debug_text, re.M)
+	if not matches:
 		return ["the program wrote no IST line"]
-	interrupts = int(external[-1])
-	named, other = map(int, matches[-1])
-	print("ist: external 00's handler ran %d times, its named bit set in %d, another external bit in %d"
-	      % (interrupts, named, other))
+	samples, named, other = map(int, matches[-1])
+	wanted = d["INTERRUPTS"]
+	print("ist: %d of %d samples rose, the named bit set in %d, another external bit in %d"
+	      % (samples, wanted, named, other))
 	faults = []
+	if samples != wanted:
+		faults.append("only %d of %d IST samples saw an external bit rise within %d fields"
+		              % (samples, wanted, d["IST_WAIT_FIELDS"]))
 	if ist_control:
-		if interrupts == 0 or named != 0 or other != interrupts:
-			faults.append("the IST control's named bit was set in %d of %d entries and another external bit in %d: "
-			              "libyaul's numbering would give 0 and %d" % (named, interrupts, other, interrupts))
-		else:
-			print("control: IST's bit named as libyaul did (bit 31) was set in none of external interrupt 00's %d "
-			      "entries, another external bit in all of them, as it must" % interrupts)
+		if named != 0 or other != samples:
+			faults.append("the IST control's named bit was set in %d of %d samples and another external bit in %d: "
+			              "libyaul's numbering would give 0 and %d" % (named, samples, other, samples))
+		elif samples == wanted:
+			print("control: IST's bit named as libyaul did (bit 31) was set in none of the %d samples, another "
+			      "external bit in all of them, as it must" % samples)
 		return faults
-	if named != interrupts:
-		faults.append("IST's bit named SCU_IC_IST_EXTERNAL_00 was set in %d of external interrupt 00's %d entries: "
-		              "the name isn't IST's bit 16 (SCU User's Manual Table 2.1)" % (named, interrupts))
+	if named != samples:
+		faults.append("IST's bit named SCU_IC_IST_EXTERNAL_00 was set in %d of %d samples: the name isn't IST's "
+		              "bit 16 (SCU User's Manual Table 2.1)" % (named, samples))
 	if other != 0:
-		faults.append("another of IST's external bits was set in %d of external interrupt 00's entries" % other)
+		faults.append("another of IST's external bits was set in %d of the samples" % other)
 	return faults
 
 
@@ -169,7 +175,7 @@ def main():
 			sci_text = bytes(line[3] for line in parse_sci_out(sci)).decode("latin-1")
 			faults = refused_faults(debug_text, sci_text, args.refused)
 		else:
-			faults = sums_faults(debug_text, d, args.control) + ist_faults(debug_text, args.ist_control)
+			faults = sums_faults(debug_text, d, args.control) + ist_faults(debug_text, d, args.ist_control)
 
 		for f in faults:
 			print("FAIL: %s" % f)
