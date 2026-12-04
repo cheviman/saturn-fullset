@@ -2036,9 +2036,14 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     kind of state on the joined round: 3 of 39 acted on (2180, 2280, 2360).
   - **A held Start is always taken, later:** held from 2000 on 8e1ebd45 the first different frame is 2081, held
     from 2400 on the joined round 2443; both end in Mode Select at 2800.
-  - `//?` Why the game acts only at some moments is not proven. The presses and the holds fit a game that looks at
-    the button's level at sparse points, more than 20 frames apart in places, and latches nothing between them; its
-    code was not read. Whether a console drops the same taps is the test: short taps of Start along the attract (the steps are in #432).
+  - **Longer presses** (04-12-2026), the same sweep: 18 frames, 13 of 39 acted on; 30 frames, 22 of 39.
+  - **The console takes them** (04-12-2026, Sebas's videos of the TV and the pad, outside the repo): 10 of 10 quick
+    taps down in the Options menu (the control), and 5 of 5 voice-marked Starts on the attract's race demo, each with
+    the thumb on the button for up to about 0.3 to 0.5 s. At the native's rates five in a row would be about 0.4% to
+    5.5% likely, so the native most likely differs. Not known: where in the demo the console's taps fell, and whether
+    the disc was read by the SAROO or by the drive.
+  - `//?` The cause is open: what the native's game waits on between the moments it acts (up to about 100 frames
+    apart). Its code was not read.
 - **Daytona USA's race renders headless and its cars are drawn as their commands say; the 30-11 garbage is gone,
   its fix not proven** (03-12-2026, #365). Native only, BIOS 1.00a (U) unless said; no console run.
   - **The race headless:** pad connected at frame 0; Start at 1400, 2000, 2600, 3000 and 3400, C at 4200, 4800,
