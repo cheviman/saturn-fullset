@@ -13,6 +13,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include <gamemath/color.h>
 #include <vdp2/scrn.h>
 #include <vdp2/vram.h>
 
@@ -20,7 +21,15 @@ __BEGIN_DECLS
 
 // DBGIO_DEV_VDP2 and DBGIO_DEV_VDP2_ASYNC, with their default parameters, take NBG3 for themselves, at priority
 // 7, from dbgio_dev_init to dbgio_dev_deinit, which gives it back. Their characters and page are in VRAM-B1's
-// last DBGIO_VDP2_DEFAULT_SIZE bytes. NBG3 reads one pattern name and one character from B1 a cycle. Alone in a
+// last DBGIO_VDP2_DEFAULT_SIZE bytes. On a screen of 640 or 704 dots, wider than their page's 512, they take the
+// last DBGIO_VDP2_WIDE_SIZE: a blank page below shows there from dot 512, where the page started again and the
+// text showed twice (#444). The text is still the page's 64 columns. dbgio_vdp2_default_size() is the number for
+// the TV mode in force: a program with a wide mode sets it before it starts dbgio and places its own data. The 2D
+// layer does it by itself, and takes a reserve of DBGIO_VDP2_DEFAULT_SIZE in that bank, its default config's, as
+// dbgio's.
+//? A program that goes from a narrow mode to a wide one with dbgio started has its data below dbgio's bytes
+//? written over at dbgio's next print: nothing checks it.
+// NBG3 reads one pattern name and one character from B1 a cycle. Alone in a
 // normal mode these are in T7 and T3. In hi-res and exclusive monitor modes, where T4 to T7 don't exist, they
 // are in T0 and T1.
 //
@@ -70,6 +79,7 @@ __BEGIN_DECLS
 // bank's pattern, so its reads are dbgio's only (#344).
 #define DBGIO_VDP2_DEFAULT_BANK VDP2_VRAM_BANK_B1
 #define DBGIO_VDP2_DEFAULT_SIZE 0x4000UL
+#define DBGIO_VDP2_WIDE_SIZE 0x6000UL
 // The default font's colours: one 16-colour palette (font/default_font.c).
 #define DBGIO_VDP2_DEFAULT_COLOURS 16
 
@@ -125,6 +135,18 @@ extern dbgio_dev_t dbgio_dev_selected_get(void);
 // Whether a VDP2 device is started with its default parameters, so that NBG3, its two reads and its bytes in
 // DBGIO_VDP2_DEFAULT_BANK are dbgio's (#345). liblayer2d plans its planes by it.
 extern bool dbgio_vdp2_default_started(void);
+
+// The bytes at the end of DBGIO_VDP2_DEFAULT_BANK the default parameters take in the TV mode in force:
+// DBGIO_VDP2_WIDE_SIZE on a screen of 640 or 704 dots, DBGIO_VDP2_DEFAULT_SIZE on the others (#444).
+extern uint32_t dbgio_vdp2_default_size(void);
+
+// An opaque colour behind the default font's text (#445), for text over a light picture: every cell dbgio has
+// written, spaces too, is solid in it; the cells nothing was written to, or that were erased, stay transparent. Its
+// colour RAM entry is one of dbgio's DBGIO_VDP2_DEFAULT_COLOURS, so it takes no other. dbgio_vdp2_background_clear
+// goes back to the picture showing through, which is how dbgio starts. Both take effect at the next
+// dbgio_dev_font_load. The program's own parameters (dbgio_vdp2_t) have their font's bg_pal for this.
+extern void dbgio_vdp2_background_set(rgb1555_t colour);
+extern void dbgio_vdp2_background_clear(void);
 
 // The colour RAM a library's palettes take, [first, end) as CPU addresses (vdp2_cram_t), in place of what that
 // library told before; an empty range gives it all back. Called before the palettes are written: it stops with an

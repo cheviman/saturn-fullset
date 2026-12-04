@@ -184,8 +184,8 @@ typedef struct plane_layer_config {
 	// plane_banks_screens_t.reserved, which the plan goes around (#179), with the line scroll tables under
 	// them in lines_bank. Planes that fit in no bank beside them stop plane_layer_set with
 	// plane_banks_set's assert. A bit map takes a bank with bytes kept when its own bytes stop short of them
-	// (#214). While dbgio is started with its default parameters (#345), its 4000H bytes of VRAM-B1 are kept
-	// whatever is here, and its reads are planned with the planes'.
+	// (#214). While dbgio is started with its default parameters (#345), its bytes of VRAM-B1
+	// (dbgio_vdp2_default_size: 4000H, 6000H on a screen of 640 or 704 dots) are kept whatever is here, and its reads are planned with the planes'.
 	uint32_t reserved[PLANE_BANKS_BANKS];
 	// The banks the CPU reads or writes during the display (plane_banks_screens_t.cpu_banks).
 	uint8_t cpu_banks;

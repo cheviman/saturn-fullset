@@ -86,8 +86,10 @@ PAGE_DOTS = chipcheck.DBGIO_COLUMNS * CELL
 CELL_BYTES = {16: 32, 256: 64}
 # scene.h's planes: each one's colours.
 PLANE_COLOURS = (16, 256, 16)
-# What plane_layer_set keeps by default (PLANE_LAYER_CONFIG_DEFAULT): B1's last 4000H bytes.
+# What plane_layer_set keeps by default (PLANE_LAYER_CONFIG_DEFAULT): B1's last 4000H bytes, dbgio's. On a screen
+# wider than dbgio's page it is 6000H, with dbgio's blank page below (dbgio.h's DBGIO_VDP2_WIDE_SIZE, #444).
 KEPT = (0, 0, 0, 0x4000)
+KEPT_WIDE = (0, 0, 0, 0x6000)
 # dbgio's font (kernel/dbgio/font/default_font.c) has eight bytes a glyph, a row each, and the left dot is bit 0
 # (font.c's conversion). Its text colour is the palette's yellow and the rest of a glyph is transparent.
 FONT = pathlib.Path(__file__).resolve().parents[2] / "janus/libjanus/kernel/dbgio/font/default_font.c"
@@ -113,7 +115,7 @@ def text_lines(scene):
 
 def frame(scene, mode, shown):
 	"""scene.h's frame in 5 bits a channel: the text over plane 0, plane 1, plane 2 and the back screen. A screen
-	wider than its page shows the page again (its four planes are one page)."""
+	wider than dbgio's page shows its text once: past dot 512 are the blank planes B and D (#444)."""
 	width, height, _ = mode
 	planes = shown != "none"
 	glyphs = font()
@@ -122,8 +124,8 @@ def frame(scene, mode, shown):
 	colours = scene["colours"]
 
 	def dot(x, y):
-		row, col = (y % PAGE_DOTS) // CELL, (x % PAGE_DOTS) // CELL - scene["TEXT_COL"]
-		if row in lines and 0 <= col < len(lines[row]):
+		row, col = y // CELL, x // CELL - scene["TEXT_COL"]
+		if x < PAGE_DOTS and row in lines and 0 <= col < len(lines[row]):
 			if glyphs[ord(lines[row][col])][y % CELL] >> (x % CELL) & 1:
 				return TEXT_COLOUR
 		for k in range(scene["PLANES"] if planes else 0):
@@ -146,7 +148,7 @@ def screens(scene, mode, shown, banks):
 				cg_size=scene["TILES"] * CELL_BYTES[colours])
 			if banks == IN_B1 and k < 2:
 				nbg[k].update(pn_bank=plane_banks.DBGIO_BANK, cg_bank=plane_banks.DBGIO_BANK)
-	kept = list(KEPT)
+	kept = list(KEPT_WIDE if mode[0] > PAGE_DOTS else KEPT)
 	if banks == KEEP_A0:
 		kept[0] = plane_banks.BANK_SIZE
 	return plane_banks.screens(nbg, hires=mode[2], reserved=kept, dbgio=(shown != "apart"))

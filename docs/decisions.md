@@ -6445,6 +6445,20 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     #426, #427 and #432 wait for; the SDK's README run (the SDK round on top of this one runs it); bus_timing,
     cache_timing and compress.py --trace, which passed on 48edaf58's branch with the same emulator code.
 
+- **On a screen of 640 or 704 dots dbgio's planes B and D are a blank page** (03-12-2026, #444). The cause: a normal
+  scroll screen's map is planes A and B over C and D (ST-058-R2 p. 84, Figure 4.15), and dbgio put all four on its one
+  page of 64 cells, 512 dots, so dots 512 to 703 showed the page's first columns again. A blank page needs 2000H bytes
+  on a multiple of 2000H (p. 83) in VRAM-B1, where NBG3's pattern names are read, and dbgio's 4000H bytes have none:
+  on a wide screen it takes the 2000H below them (`DBGIO_VDP2_WIDE_SIZE`, `dbgio_vdp2_default_size`), and the 2D layer
+  keeps them, also for planes set before dbgio with its default reserve. A narrow screen is as before. The text stays
+  64 columns on a wide screen. A window over NBG3 would take no VRAM, but takes one of the program's two windows.
+  - `//?` A program that goes from a narrow mode to a wide one with dbgio started has what it put in those 2000H bytes
+    written over at dbgio's next print.
+- **dbgio's opaque background is the default font on entry 8** (03-12-2026, #445). The font's 0 bits are code 0,
+  transparent (ST-058-R2 p. 57). With `dbgio_vdp2_background_set` the next font load draws them in entry 8 of dbgio's
+  own 16 colours, which no dot of the font reads, and writes the colour there. Cells nothing was written to stay
+  transparent.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

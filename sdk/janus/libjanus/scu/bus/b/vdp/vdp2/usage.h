@@ -26,7 +26,7 @@ __BEGIN_DECLS
 // - the ranges added with vdp2_usage_add: the program's own (a back screen's table, a bit map placed by address),
 //   and a layer's, which plane_layer_usage_add and rotation_layer_usage_add (liblayer2d) add from where its pieces
 //   went;
-// - dbgio's while it is started with its default parameters: DBGIO_VDP2_DEFAULT_BANK's last DBGIO_VDP2_DEFAULT_SIZE
+// - dbgio's while it is started with its default parameters: DBGIO_VDP2_DEFAULT_BANK's last dbgio_vdp2_default_size()
 //   bytes, and its 16 colours (dbgio.h);
 // - the colour RAM the libraries' palettes take: what liblayer2d's planes, rotation screens and sprite formats told
 //   dbgio_vdp2_cram_claim, which they do whatever the program asks;
