@@ -6755,3 +6755,19 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - **Not measured:** macOS; the console (#439 lists each run: #392's one sector on the SAROO, #417's on-screen
     load, #425's external interrupt, #29's meter); Linux after 002f22fd and ec6e180b; the ten games, which the
     emulator's round 6 ran on its own merge; the make build.
+- **The SDK's round 7 of 03/04-12-2026, joined and verified once for each platform** (#26, #319, #352, #388, #442,
+  #443, #444, #445). Seven branches over sdk-r6-join (ec6e180b): dbgio's text once on 640 and 704 dots and its
+  opaque background (#444, #445), the lost INTBACK answer issued again at the next VBLANK-IN (#443), the RAM
+  cartridge's heap on the native (#388), sgl_system.py's `--control whole` (#319), log.py's screen and C++ use (#26),
+  the same libraries between two clean builds (#442), and the console probe of CMDSRCA's low bits (#352), each one's
+  measurements in its own commits. bc31df67 is the tree that ran; no join fix was needed.
+  - **Windows** (MSVC emulator and tools, Ninja SDK, BIOS 1.01a (U)): 346 steps, 324 ok, 22 as expected (the
+    controls, sgl_math #256, hires #294, satdisc's skip). dbgio_wide's and dbgio_background's controls were first
+    counted as failures by the run's own rule (they exit 0 once their control has failed, printing `ok   control`);
+    the rule was fixed and the two ran again. The ten games and Daytona's race against the shared emulator at
+    cce4f0e9: 41 of 41 frames the same, as the round changes no emulator code.
+  - **Linux** (WSL, GCC, from a copy of bc31df67): 284 steps, 272 ok, 9 as expected, 3 counted as failed: the same
+    two dbgio controls (the rule, above; both print `ok   control`) and assets_cc0.py, as the copy has no repository.
+    The **592 programs are Windows's, byte for byte**.
+  - **Not measured:** macOS; the console (#352's vdp1_srca disc, #443's and #388's on real hardware, #26 through the
+    cable); #319 stays open on #412's review; the make build.
