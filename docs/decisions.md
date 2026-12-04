@@ -6634,3 +6634,35 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     pixel for pixel frame 2703 of the join without #325 (e86dde4d), the arm over the whole screen. X-Men: Children of
     the Atom (2700, 3600) and X-Men vs. Street Fighter (2700, 3600): the attract at another point; the squares on
     Cyclops at 3600 are on both builds. Apart from VF2's 2700 the frames were not matched frame by frame.
+- **The SDK's rounds 5 and 6 of 03-12-2026, joined and verified once for each platform** (#25, #29, #79, #80, #269,
+  #321, #362, #392, #417, #425, #430, #433, #434, #437, #438). Round 5's four branches (libsgl's cells and 704's
+  sound: #362, #269; crash symbols, the meter and the external SCU vectors: #25, #29, #425; libyaul's examples: #79,
+  #80; the high-resolution sample: #417) and round 6's three (one sector per 0x63: #392; the gdbstub's stacks and
+  Ninja Multi-Config: #321, #433; the IST names, the VDP1 callback, MIC3D_PERF and `held`: #434, #437, #430, #438)
+  were joined over the emulator's round 6, each one's measurements in its own commits. c053481f (the SDK's two rounds
+  over r6-join 635a264a) ran whole on both platforms; what failed was fixed and run again, and the emulator's final
+  round 6 (cce4f0e9) was merged in last.
+  - **Round 5 alone found the emulator's round 6 wrong, not the SDK.** Over r6-join 242f5ff6, mic3d's near and
+    orthographic cases, subdivide.py and modes.py failed on both platforms where round 4 passed them. The same discs
+    passed on 8e1ebd45's emulator (every NTSC mode; the A/B's PAL modes ran on a US BIOS and don't count), so the
+    cause was r6's: #387's guessed VDP1 draw costs (fixed by #428, 65670194, no time charged until the console
+    measures it). compress.py's VDP2 control (6.07 against the console's 6.22 cycles a longword) was #325's write
+    buffer on VDP2 writes, refitted by 48edaf58 (#228).
+  - **What the joint run found in the SDK, fixed before this merge:** #425's refusal called `__assert_func` in every
+    build, so an NDEBUG program linked `assert.o` and log.py's noassert check failed (5d8b23d3: its own stop entry,
+    the refusal kept in every build); scu_mac's IST control had no control flag and counted as a failure (acd980fc,
+    `--ist-control`); #433's `lib/<config>` took away the line relink.py's unlinked and libraries controls remove, so
+    they controlled nothing (d956aba4).
+  - **Windows** (MSVC emulator and tools, Ninja SDK, BIOS 1.01a (U)), c053481f: 337 steps, 316 ok, 16 as expected,
+    5 failed: scu_mac's IST control and relink's two controls (fixed above), compress.py's VDP2 control (#228), and
+    cc_ratio's control, which now passes where #316's row A made it fail (the emulator's round 6 fixed #316). After
+    the fixes (002f22fd) scu_mac's five commands and relink's eight give their expected result (13 ok, 7 as
+    expected). After cce4f0e9's merge (ec6e180b) the emulator's ctest and the tests that time the buses, the CPUs, the
+    CD and the sound ran again: the ctest (63 of 63) and
+    the 62 tests all pass, compress.py's VDP2 control among them, and the 581 programs are c053481f's.
+  - **Linux** (WSL, GCC, from a copy of c053481f): 276 steps, 266 ok, 7 as expected, 3 failed: scu_mac's IST control
+    and compress.py's VDP2 control (both above), and assets_cc0.py, as the copy has no repository. The **581 programs
+    are Windows's, byte for byte**.
+  - **Not measured:** macOS; the console (#439 lists each run: #392's one sector on the SAROO, #417's on-screen
+    load, #425's external interrupt, #29's meter); Linux after 002f22fd and ec6e180b; the ten games, which the
+    emulator's round 6 ran on its own merge; the make build.
