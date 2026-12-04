@@ -8,16 +8,17 @@
 #               which sets 4EH or gets 60H, must stop there with a failed assert's text on the SCI (#425).
 #               External interrupt 00's handler reads IST at each entry: SCU_IC_IST_EXTERNAL_00 (bit 16, SCU User's
 #               Manual Table 2.1) must be set in every one and no other external bit in any (#434). The
-#               scu_mac_ist_control disc reads the bit libyaul's numbering named first (bit 31), and run like
-#               scu_mac must fail that check.
-# Version:      0.3.1
+#               scu_mac_ist_control disc reads the bit libyaul's numbering named first (bit 31): run like scu_mac
+#               it must fail that check, and with --ist-control it passes only where it does, the named bit set
+#               in none of the entries and another external bit in all of them.
+# Version:      0.4.0
 # Created:      03-12-2026
 # Modified:     03-12-2026
 # Author:       Sebastian Toyos
 #
 #   py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac.cue
 #   py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac_control.cue --control
-#   py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac_ist_control.cue    (must FAIL: #434's control)
+#   py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac_ist_control.cue --ist-control
 #   py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac_refuse_set.cue --refused set
 #   py sdk/tests/scu_mac/scu_mac.py build/sdk/tests/scu_mac/scu_mac_refuse_get.cue --refused get
 
@@ -72,8 +73,9 @@ def phase_faults(name, result, d, control):
 	return faults
 
 
-def ist_faults(debug_text):
-	"""#434: the IST bit named for external interrupt 00 is set at every entry of its handler, no other external one."""
+def ist_faults(debug_text, ist_control):
+	"""#434: the IST bit named for external interrupt 00 is set at every entry of its handler, no other external one.
+	With ist_control, the control's numbering (libyaul's bit 31): its named bit set at no entry, another at all."""
 	external = re.findall(r"^scu_mac external0 runs \d+ wrong \d+ interrupts (\d+)\s*$", debug_text, re.M)
 	matches = re.findall(r"^scu_mac ist external00 named (\d+) other (\d+)\s*$", debug_text, re.M)
 	if not matches or not external:
@@ -83,6 +85,14 @@ def ist_faults(debug_text):
 	print("ist: external 00's handler ran %d times, its named bit set in %d, another external bit in %d"
 	      % (interrupts, named, other))
 	faults = []
+	if ist_control:
+		if interrupts == 0 or named != 0 or other != interrupts:
+			faults.append("the IST control's named bit was set in %d of %d entries and another external bit in %d: "
+			              "libyaul's numbering would give 0 and %d" % (named, interrupts, other, interrupts))
+		else:
+			print("control: IST's bit named as libyaul did (bit 31) was set in none of external interrupt 00's %d "
+			      "entries, another external bit in all of them, as it must" % interrupts)
+		return faults
 	if named != interrupts:
 		faults.append("IST's bit named SCU_IC_IST_EXTERNAL_00 was set in %d of external interrupt 00's %d entries: "
 		              "the name isn't IST's bit 16 (SCU User's Manual Table 2.1)" % (named, interrupts))
@@ -124,6 +134,7 @@ def main():
 	mode = parser.add_mutually_exclusive_group()
 	mode.add_argument("--control", action="store_true", help="run the control disc")
 	mode.add_argument("--refused", choices=sorted(REFUSED_FUNCTION), help="run a scu_mac_refuse_ disc")
+	mode.add_argument("--ist-control", action="store_true", help="run the scu_mac_ist_control disc (#434)")
 	framecheck.add_emulator_args(parser)
 	args = parser.parse_args()
 
@@ -158,7 +169,7 @@ def main():
 			sci_text = bytes(line[3] for line in parse_sci_out(sci)).decode("latin-1")
 			faults = refused_faults(debug_text, sci_text, args.refused)
 		else:
-			faults = sums_faults(debug_text, d, args.control) + ist_faults(debug_text)
+			faults = sums_faults(debug_text, d, args.control) + ist_faults(debug_text, args.ist_control)
 
 		for f in faults:
 			print("FAIL: %s" % f)
@@ -167,6 +178,8 @@ def main():
 
 		if args.refused:
 			print("ok: %s refused the vector, with %s" % (REFUSED_FUNCTION[args.refused], refused_text(args.refused)))
+		elif args.ist_control:
+			print("ok: no wrong sum in either phase, and the IST control's bit isn't external interrupt 00's")
 		elif args.control:
 			print("ok: the control's wrong sums, in each phase, show the handler's MUL.L reaches the main loop")
 		else:
