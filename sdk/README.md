@@ -2055,6 +2055,13 @@ python3 sdk/tests/vdp1_callback.py <build of the SDK before #437> --set long --e
 python3 sdk/tests/vdp1_callback.py <build of the SDK before #437> --set vblank --emulator <saturn_headless> --bios us --bios-dir <folder>
 ```
 
+The check of a lost INTBACK answer, [`tests/intback_drop`](tests/intback_drop) (#443): the `drop` disc reads the pad's Down, masks the SMPC's interrupt across one VBLANK-IN so that the INTBACK issued at the first gets no answer, counts the fields of the next 60 that complete a collection and waits for Down released; the `none` disc does the same without the mask. Both must read Down, complete collections after it and read the release. An INTBACK still pending at the VBLANK-IN after its own, with SF ready, ran out of time (ST-169-R1 p.50) and is dropped and issued again. The control is no flag: run against the SDK before #443, `drop` must fail (no collection after the drop, the release never read: the pads stay dead) and `none` pass.
+
+```
+python3 sdk/tests/intback_drop.py build/sdk --emulator <saturn_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/intback_drop.py <build of the SDK before #443> --emulator <saturn_headless> --bios us --bios-dir <folder>
+```
+
 A file can go on the disc compressed (#34): `saturn_add_disc(... COMPRESSED <file>...)` packs each with
 `satpack file` (`tools/pack`) and puts it in the disc's root under its own name, as `FILES` does, and the program
 loads it with one call, `fs_load(path, destination, destination_size, &size)` (libbcl's `fs_load.h`; a disc with
