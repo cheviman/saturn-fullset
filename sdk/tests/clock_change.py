@@ -8,7 +8,7 @@ Description:  The clock change disc's script (#421): runs sdk/tests/clock_change
               kept, MODR as it was set, NMIREQ must give its NMI, and the 1-cycle mode's erase must write EWDR
               inside the erase area only. That is what proves the disc's readout; the clock change's own figures
               are compared with CONSOLE, the console's, from the disc's pages on the SAROO.
-Version:      0.1.0
+Version:      0.1.1
 Created:      04-12-2026
 Modified:     04-12-2026
 Author:       Sebastian Toyos
@@ -31,9 +31,21 @@ MEMS = ["VDP1 VRAM", "VDP1 FB", "VDP2 VRAM", "CRAM as is", "CRAM CRMD 1"]
 MEM_WORDS = [0x40000, 0x20000, 0x40000, 0x800, 0x800]
 POINTS = ["in", "right", "below", "far"]
 
-# The console's answer, from the photos of the disc's pages (#421).
-#? None yet: the disc has not been run on a console.
-CONSOLE = {}
+# The console's answer, from the photos of the disc's pages on the SAROO (#421, 04-12-2026, 421a-ckchg and
+# 421b-ctrl at 89ad00f): after CKCHG352 every word of VDP1 VRAM, VDP2 VRAM and colour RAM is kept, the frame
+# buffer holds A's and B's patterns but for the erase area, which reads EWDR (else 15,812: the area's 15,808 and
+# words read while a bank changed), MODR reads 1000H, SF 0EH, and from the first field on the point inside the erase
+# area reads EWDR with PTMR at 00B. The NMI came 362,140 ticks after the COMREG write.
+CONSOLE = {
+	"kept": {0: 0x40000, 2: 0x40000, 3: 0x800, 4: 0x800},
+	"fb_zero": 0,
+	"fb_else": 15812,
+	"modr_after": 0x1000,
+	"sf": 0x0E,
+	"ckchg_ticks": 362140,
+}
+# How far the frame buffer's else count may be from the console's: the words a bank change catches mid-count.
+FB_ELSE_TOLERANCE = 16
 
 
 def parse_header(path):
@@ -196,8 +208,30 @@ def main(argv=None):
 	if not r["ckchg_nmi"]:
 		print("clock_change: FAIL: CKCHG352 gave the master no NMI")
 		return 1
-	if not CONSOLE:
-		print("clock_change: no console figures yet (#421): the emulator's are printed, not compared")
+	fails = []
+	for m, words_kept in CONSOLE["kept"].items():
+		if r["mems"][m][0] != words_kept:
+			fails.append("%s: %d words kept, the console keeps %d" % (MEMS[m], r["mems"][m][0], words_kept))
+	if r["mems"][1][2] != CONSOLE["fb_zero"]:
+		fails.append("VDP1 FB: %d words zero, the console's none" % r["mems"][1][2])
+	if abs(r["mems"][1][3] - CONSOLE["fb_else"]) > FB_ELSE_TOLERANCE:
+		fails.append("VDP1 FB: %d words else, the console's %d" % (r["mems"][1][3], CONSOLE["fb_else"]))
+	if r["modr"][1] != CONSOLE["modr_after"]:
+		fails.append("MODR after %04X, the console's %04X" % (r["modr"][1], CONSOLE["modr_after"]))
+	if words[d["CC_W_CKCHG"] + 2] != CONSOLE["sf"]:
+		fails.append("SF %02X, the console's %02X" % (words[d["CC_W_CKCHG"] + 2], CONSOLE["sf"]))
+	for ph in range(d["CC_PHASES"]):
+		for f, values in enumerate(r["samples"][ph]):
+			if values[0] != d["CC_EWDR"]:
+				fails.append("phase %d field %d: the point inside the erase area reads %04X, the console's EWDR"
+					% (ph + 1, f, values[0]))
+	#? The NMI's time is printed, not compared: when within the command the clock changes is not known (#421).
+	print("CKCHG's NMI: %d ticks, the console's %d" % (words[d["CC_W_CKCHG"]], CONSOLE["ckchg_ticks"]))
+	for line in fails:
+		print("clock_change: FAIL: " + line)
+	if fails:
+		return 1
+	print("clock_change: passed: the memories, MODR, SF and the erase as the console has them")
 	return 0
 
 
