@@ -80,6 +80,13 @@ dbgio_vdp2_default_started(void)
 	return _dbgio_started;
 }
 
+// Stands in for Janus's (#444): the test's sets are of the narrow modes' bytes, DBGIO_BYTES.
+uint32_t
+dbgio_vdp2_default_size(void)
+{
+	return 0x4000UL;
+}
+
 // dbgio's screen, its bank and its bytes there (dbgio/dbgio.h), written here apart from plane_banks.c.
 #define DBGIO_SCREEN	3
 #define DBGIO_BANK	3

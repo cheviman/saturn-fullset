@@ -428,6 +428,16 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/dbgio_erase/dbgio_erase.py build/sdk/tests/dbgio_erase --control --expect-fail "el0_col5: column 7"
    ```
 
+   dbgio on a wide screen (#444), [`tests/dbgio_wide`](tests/dbgio_wide): its text at 352, 640 and 704 dots, and
+   on a screen that goes from 320 to 640, or from 352 to 704, with dbgio started. `dbgio_wide.py` checks that each text shows
+   once, every dot of the frame, NBG3's four planes, and the 8 KB under dbgio's 16: the program's at 352, a blank
+   page on a wide screen. The control puts the four planes back on the text's page and must fail:
+
+   ```
+   py sdk/tests/dbgio_wide/dbgio_wide.py build/sdk/tests/dbgio_wide
+   py sdk/tests/dbgio_wide/dbgio_wide.py build/sdk/tests/dbgio_wide --control
+   ```
+
    dbgio's colours (#355), [`tests/dbgio_colours`](tests/dbgio_colours): in colour RAM modes 0, 1 and 2, with
    NBG3's colour RAM address offset left where a plane had it, the text's dots must read the font's colours by
    the VDP2's rules (RAMCTL, CRAOFA, PNCN3 and the pattern names, ST-058-R2 pp. 43-45 and 217), and the three frames
@@ -2105,7 +2115,7 @@ needs and never places it by address:
 | High work RAM | 1 MB at `0x06000000` (`HWRAM`) | the program from `0x06004000`, the stacks below it (the master's 8,704 bytes down from `0x06004000`, the slave's 4,096 down from `0x06001E00`: "The stacks and their guard"), its own 40 KB pool | `malloc` and its family, from the program's end to the RAM's |
 | Low work RAM | 1 MB at `0x00200000` (`LWRAM`) | nothing | `lwram_malloc`, `lwram_memalign`, `lwram_realloc`, `lwram_free` (`<mm/lwram.h>`) |
 | VDP1 VRAM | 512 KB | the command tables, from `vdp1_vram_partitions_set` | `sprite_vram` (liblayer2d), `vram_pool` over any region |
-| VDP2 VRAM | 512 KB in four banks | dbgio's top 16 KB of bank B1 | liblayer2d's planes with `plane_banks`, which plans around the bytes a program keeps at a bank's end; `vram_pool` over a bank |
+| VDP2 VRAM | 512 KB in four banks | dbgio's top 16 KB of bank B1, 24 KB at 640 and 704 dots | liblayer2d's planes with `plane_banks`, which plans around the bytes a program keeps at a bank's end; `vram_pool` over a bank |
 | Colour RAM | 4 KB, 2 KB in mode 0 | dbgio's last 16 colours | liblayer2d's planes, rotation screens and sprite formats from the entries the program gives them |
 | Sound RAM | 512 KB | the sound driver, once `scsp_sound_init` loads it | `scsp_sound_sample_load` and the streams, after the driver |
 | RAM cartridge | 1 or 4 MB, once `dram_cart_init` finds it | nothing | `dram_cart_malloc`, `dram_cart_memalign`, `dram_cart_realloc`, `dram_cart_free` (`<mm/dram_cart_heap.h>`) |
@@ -2119,17 +2129,22 @@ started, the colour RAM the libraries' palettes take (what they tell dbgio, #355
 `plane_layer_set` or `rotation_layer_set`). It is a query and not a check of the memory: what nobody told is free.
 A program that calls none of these links none of them.
 
+dbgio's text is a page of 64 columns, 512 dots. On a screen of 640 or 704 dots the page would start again at dot
+512, so dbgio shows a blank page there and takes 24 KB, not 16 (#444; `dbgio_vdp2_default_size`). Set a wide TV mode
+before dbgio and the planes: a program that goes wide with dbgio started has its data under dbgio's 16 KB written
+over at the next print.
+
 dbgio's 16 KB are not all it needs on the VDP2. With its default parameters it also takes NBG3 and two timings of
 B1's cycle pattern, until `dbgio_dev_deinit`. It works beside a program's own planes (#345), and neither replaces
 the other's reads:
 
 - **dbgio first, then the planes:** the planes are planned with dbgio's two reads, which fit in hi-res and on the
-  exclusive monitor too. `plane_layer_set` does it by itself, and keeps dbgio's 16 KB. A program that calls
+  exclusive monitor too. `plane_layer_set` does it by itself, and keeps dbgio's bytes. A program that calls
   `plane_banks_set` sets `plane_banks_screens_t.dbgio` to `dbgio_vdp2_default_started()`, and the wrong value
   stops it. If dbgio is started first, the plan can keep the planes' pattern names out of VRAM-A1, the bank that
   can't be read beside B1 (ST-058-R2, Figure 3.3). `dbgio_display_set(false)` hides the text until it is wanted.
 - **The planes first, then dbgio:** dbgio takes two free timings of B1 and moves nothing. The planes must have
-  left its 16 KB free, as `PLANE_LAYER_CONFIG_DEFAULT` does.
+  left its bytes free, as `PLANE_LAYER_CONFIG_DEFAULT` does, whose 16 KB the layer takes as 24 on a wide screen.
 
 What the VDP2 can't display stops with an assert that says why: pattern names in VRAM-A1, a plane on NBG3, no two
 timings free in B1, RBG0 in B1 or RBG1, or colours or a reduction that take NBG3 off the display. A program that

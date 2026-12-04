@@ -83,7 +83,7 @@
  *      there after dram_cart_init found one.
  *
  *    The text. By default it is dbgio's on the VDP2 (dbgio/dbgio.h): NBG3 at priority 7, its reads in VRAM-B1, and
- *    B1's last DBGIO_VDP2_DEFAULT_SIZE bytes, which the program leaves free. perf_meter_init takes them, with the
+ *    B1's last dbgio_vdp2_default_size() bytes, which the program leaves free. perf_meter_init takes them, with the
  *    text hidden, so that the planes set later are planned beside them (#345); dbgio's own asserts say what can't
  *    be done. dbgio must not be the program's then. Showing it turns NBG3 on and puts dbgio's 16 colours in colour
  *    RAM's bytes FE0H to FFFH (#355). Hiding it turns NBG3 off and gives the program its 16 colours back, except

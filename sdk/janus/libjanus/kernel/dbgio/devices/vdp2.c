@@ -47,6 +47,25 @@ typedef enum state_flags {
 #define DEFAULT_NBGX_MAP_PLANE_B VDP2_VRAM_ADDR(DEFAULT_NBGX_PND_BANK, 0x1E000)
 #define DEFAULT_NBGX_MAP_PLANE_C VDP2_VRAM_ADDR(DEFAULT_NBGX_PND_BANK, 0x1E000)
 #define DEFAULT_NBGX_MAP_PLANE_D VDP2_VRAM_ADDR(DEFAULT_NBGX_PND_BANK, 0x1E000)
+/* A normal scroll screen's map is two planes by two, A and B over C and D
+ * (ST-058-R2 p. 84, Figure 4.15), and dbgio's plane is one page of 64 cells of
+ * 8 dots: 512 dots each way. With all four planes on the text's page, a screen
+ * of 640 or 704 dots showed the text a second time from dot 512 (#444), so B
+ * and D take a page of blank pattern names there. It is the page below dbgio's
+ * characters, as a page of one-word names starts on a multiple of its 2000H
+ * bytes (p. 83), and the last 4000H bytes have no room: DBGIO_VDP2_WIDE_SIZE */
+#define DEFAULT_NBGX_BLANK_PAGE  VDP2_VRAM_ADDR(DEFAULT_NBGX_PND_BANK, 0x1A000)
+#define DEFAULT_NBGX_PAGE_DOTS   512
+/* The map's planes B and D, as vdp2_scrn_map_plane_set numbers them */
+#define DEFAULT_PLANE_B          1
+#define DEFAULT_PLANE_D          3
+/* A page of one-word pattern names and 8x8 characters: 64 x 64 of them (p. 83),
+ * all written, as exclusive modes show up to 480 lines */
+#define DEFAULT_NBGX_PAGE_NAMES  (64 * 64)
+
+static_assert((VDP2_VRAM_ADDR(DEFAULT_NBGX_CPD_BANK + 1, 0) - DEFAULT_NBGX_BLANK_PAGE) == DBGIO_VDP2_WIDE_SIZE,
+  "the blank page is where DBGIO_VDP2_WIDE_SIZE says");
+
 /* Colour RAM (ST-058-R2, 3.4 and Figures 3.9 and 3.10, pp. 43-44): 1024
  * entries in modes 0 and 2, 2048 in mode 1; a word an entry in modes 0 and 1,
  * a long word in mode 2. Mode 0 writes each word to both halves, 800H apart */
@@ -511,10 +530,23 @@ _reads_check(void)
     }
 }
 
+/* Whether the screen is wider than the default parameters' page (#444) */
+static bool
+_wider_than_page(uint16_t width)
+{
+    return width > DEFAULT_NBGX_PAGE_DOTS;
+}
+
 bool
 dbgio_vdp2_default_started(void)
 {
     return _reads_owned;
+}
+
+uint32_t
+dbgio_vdp2_default_size(void)
+{
+    return _wider_than_page(_state_vdp2()->tv.resolution.x) ? DBGIO_VDP2_WIDE_SIZE : DBGIO_VDP2_DEFAULT_SIZE;
 }
 
 static uint32_t
@@ -775,6 +807,36 @@ _dev_state_init(const dbgio_vdp2_t *params)
     _dev_state->tv_resolution = _state_vdp2()->tv.resolution;
 }
 
+//ok, 04-12-2026
+/* The default parameters' map for the screen's width: on a wide one, the blank
+ * page is written first and planes B and D take it. Called at the start, and
+ * when the resolution changes */
+static void
+_default_map_set(void)
+{
+    if (!_dev_state->default_params) {
+        return;
+    }
+
+    const bool wide = _wider_than_page(_dev_state->tv_resolution.x);
+
+    if (wide) {
+        volatile uint16_t * const page = (volatile uint16_t *)DEFAULT_NBGX_BLANK_PAGE;
+        const uint16_t blank = _dev_state->font_charmap['\0'].pnd;
+
+        for (uint32_t i = 0; i < DEFAULT_NBGX_PAGE_NAMES; i++) {
+            page[i] = blank;
+        }
+    }
+
+    const vdp2_scrn_cell_format_t * const cell_format = _dev_state->params.cell_format;
+
+    vdp2_scrn_map_plane_set(cell_format, DEFAULT_PLANE_B,
+      wide ? DEFAULT_NBGX_BLANK_PAGE : DEFAULT_NBGX_MAP_PLANE_B);
+    vdp2_scrn_map_plane_set(cell_format, DEFAULT_PLANE_D,
+      wide ? DEFAULT_NBGX_BLANK_PAGE : DEFAULT_NBGX_MAP_PLANE_D);
+}
+
 static inline void __always_inline
 _scroll_screen_init(const dbgio_vdp2_t *params)
 {
@@ -788,6 +850,9 @@ _scroll_screen_init(const dbgio_vdp2_t *params)
       params->normal_map;
 
     vdp2_scrn_cell_format_set(cell_format, normal_map);
+
+    // The default parameters' planes B and D depend on the screen's width (#444).
+    _default_map_set();
 
     // The pattern names' palette numbers count from colour RAM entry 0, so the screen's colour RAM address offset
     // (CRAOFA, p. 217) is 0. A plane on this screen before dbgio could have left its own (#355).
@@ -918,6 +983,8 @@ _shared_test(void)
         _cons_dimensions_calculate(&cols, &rows);
 
         __cons_resize(cols, rows);
+
+        _default_map_set();
     }
 }
 
@@ -1039,7 +1106,7 @@ _shared_display_set(bool display)
 
 /* For vdp2/usage.h (#388): the VDP2 VRAM the default parameters take while
  * they are started, [first, end) as CPU addresses, DBGIO_VDP2_DEFAULT_BANK's
- * last DBGIO_VDP2_DEFAULT_SIZE bytes. false when they aren't */
+ * last dbgio_vdp2_default_size() bytes. false when they aren't */
 bool
 __dbgio_vdp2_default_vram_get(uintptr_t *first, uintptr_t *end)
 {
@@ -1048,7 +1115,7 @@ __dbgio_vdp2_default_vram_get(uintptr_t *first, uintptr_t *end)
     }
 
     *end = VDP2_VRAM_ADDR(DBGIO_VDP2_DEFAULT_BANK + 1, 0);
-    *first = *end - DBGIO_VDP2_DEFAULT_SIZE;
+    *first = *end - dbgio_vdp2_default_size();
 
     return true;
 }

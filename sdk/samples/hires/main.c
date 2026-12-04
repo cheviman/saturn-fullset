@@ -261,9 +261,8 @@ main(void)
 
 	// dbgio before the plane: once it is started, liblayer2d plans its planes around NBG3's reads and dbgio's bytes
 	// (dbgio_vdp2_default_started, #345).
-	//? At 704 dbgio's page, 64 cells of 8 dots, ends at dot 512 and its 1 x 1 plane starts again there, so the text
-	//? shows twice on the line (measured on the native, 03-12-2026); and its default font has no opaque background,
-	//? so the yellow text is weak over the arches' light stripes. Both are dbgio's, proposed as issues with #417.
+	//? dbgio's default font has no opaque background, so the yellow text is weak over the arches' light stripes
+	//? (#445).
 	dbgio_init();
 	dbgio_dev_default_init(DBGIO_DEV_VDP2_ASYNC);
 	dbgio_dev_font_load();
