@@ -498,8 +498,8 @@ _menu(void)
 		(void)smpc_peripheral_process();
 		smpc_peripheral_digital_port(1, &_digital);
 
-		// A port with nothing in it reports its button bytes as 0, which read inverted as every button held
-		// (the native without a pad picked A): only a connected pad chooses.
+		//? A port with nothing in it reports its button bytes as 0, which Janus reads inverted as every button
+		//? held (the native without a pad picked A): only a connected pad chooses, until #461.
 		const uint32_t held = !_digital.connected ? 0 : _digital.held.button.a ? 1 : _digital.held.button.b ? 2 :
 		    _digital.held.button.c ? 3 : _digital.held.button.x ? 4 : _digital.held.button.y ? 5 : 0;
 
