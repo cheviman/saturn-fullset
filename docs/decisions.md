@@ -6454,6 +6454,10 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   64 columns on a wide screen. A window over NBG3 would take no VRAM, but takes one of the program's two windows.
   - `//?` A program that goes from a narrow mode to a wide one with dbgio started has what it put in those 2000H bytes
     written over at dbgio's next print.
+- **dbgio's opaque background is the default font on entry 8** (03-12-2026, #445). The font's 0 bits are code 0,
+  transparent (ST-058-R2 p. 57). With `dbgio_vdp2_background_set` the next font load draws them in entry 8 of dbgio's
+  own 16 colours, which no dot of the font reads, and writes the colour there. Cells nothing was written to stay
+  transparent.
 
 ## Hardware on the bench
 

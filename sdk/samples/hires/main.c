@@ -10,7 +10,7 @@
  *                  half-transparency, and without them. The program counts the frames it draws and the polygons
  *                  of each in a record in VDP2 VRAM, which hires.py reads for the load, and shows them on the
  *                  screen with dbgio for the console, where no dump is read.
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      03-12-2026
  *    Modified:     03-12-2026
  *    Author:       Sebastian Toyos
@@ -172,6 +172,8 @@ static const uint8_t _colours[HIRES_CODES][3] = {
 	{ HIRES_COLOUR_13 }, { HIRES_COLOUR_14 }, { HIRES_COLOUR_15 }, { HIRES_COLOUR_16 }
 };
 
+static const uint8_t _text_background[3] = { HIRES_TEXT_BACKGROUND };
+
 #if PLANE_BOXES || POLYGON_BOXES
 static const int16_t _boxes[HIRES_BOXES][HIRES_BOX_FIELDS] = {
 	{ HIRES_BOX_0 }, { HIRES_BOX_1 }, { HIRES_BOX_2 }
@@ -261,10 +263,10 @@ main(void)
 
 	// dbgio before the plane: once it is started, liblayer2d plans its planes around NBG3's reads and dbgio's bytes
 	// (dbgio_vdp2_default_started, #345).
-	//? dbgio's default font has no opaque background, so the yellow text is weak over the arches' light stripes
-	//? (#445).
+	// The text's cells are solid: its yellow is weak over the arches' light stripes on a photo of the TV (#445).
 	dbgio_init();
 	dbgio_dev_default_init(DBGIO_DEV_VDP2_ASYNC);
+	dbgio_vdp2_background_set(_colour(_text_background));
 	dbgio_dev_font_load();
 
 #if PLANE_BOXES

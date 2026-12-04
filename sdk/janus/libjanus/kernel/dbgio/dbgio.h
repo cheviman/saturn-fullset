@@ -13,6 +13,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include <gamemath/color.h>
 #include <vdp2/scrn.h>
 #include <vdp2/vram.h>
 
@@ -138,6 +139,14 @@ extern bool dbgio_vdp2_default_started(void);
 // The bytes at the end of DBGIO_VDP2_DEFAULT_BANK the default parameters take in the TV mode in force:
 // DBGIO_VDP2_WIDE_SIZE on a screen of 640 or 704 dots, DBGIO_VDP2_DEFAULT_SIZE on the others (#444).
 extern uint32_t dbgio_vdp2_default_size(void);
+
+// An opaque colour behind the default font's text (#445), for text over a light picture: every cell dbgio has
+// written, spaces too, is solid in it; the cells nothing was written to, or that were erased, stay transparent. Its
+// colour RAM entry is one of dbgio's DBGIO_VDP2_DEFAULT_COLOURS, so it takes no other. dbgio_vdp2_background_clear
+// goes back to the picture showing through, which is how dbgio starts. Both take effect at the next
+// dbgio_dev_font_load. The program's own parameters (dbgio_vdp2_t) have their font's bg_pal for this.
+extern void dbgio_vdp2_background_set(rgb1555_t colour);
+extern void dbgio_vdp2_background_clear(void);
 
 // The colour RAM a library's palettes take, [first, end) as CPU addresses (vdp2_cram_t), in place of what that
 // library told before; an empty range gives it all back. Called before the palettes are written: it stops with an

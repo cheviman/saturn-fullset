@@ -66,6 +66,12 @@ typedef enum state_flags {
 static_assert((VDP2_VRAM_ADDR(DEFAULT_NBGX_CPD_BANK + 1, 0) - DEFAULT_NBGX_BLANK_PAGE) == DBGIO_VDP2_WIDE_SIZE,
   "the blank page is where DBGIO_VDP2_WIDE_SIZE says");
 
+/* The entry of the default font's colours that holds the colour behind the text
+ * (dbgio_vdp2_background_set, #445). The font's glyphs are drawn in entry 11 on
+ * entry 0, the transparent code; entry 8 holds 0000H, as entry 0, and no dot of
+ * the font reads it (font/default_font.c) */
+#define DEFAULT_BACKGROUND_ENTRY 8
+
 /* Colour RAM (ST-058-R2, 3.4 and Figures 3.9 and 3.10, pp. 43-44): 1024
  * entries in modes 0 and 2, 2048 in mode 1; a word an entry in modes 0 and 1,
  * a long word in mode 2. Mode 0 writes each word to both halves, 800H apart */
@@ -249,6 +255,13 @@ static struct {
 /* Whether a library keeps dbgio's colours and the palettes apart itself
  * (dbgio_vdp2_cram_shared_set): the claims then stop nothing */
 static bool _cram_shared;
+
+/* The colour behind the default font's text (dbgio_vdp2_background_set, #445).
+ * It isn't in dev_state: it is set before dbgio is started or after */
+static struct {
+    bool opaque;
+    rgb1555_t colour;
+} _background;
 
 static void _buffer_clear(void);
 static void _buffer_area_clear(int16_t col_start, int16_t col_end, int16_t row_start, int16_t row_end);
@@ -547,6 +560,19 @@ uint32_t
 dbgio_vdp2_default_size(void)
 {
     return _wider_than_page(_state_vdp2()->tv.resolution.x) ? DBGIO_VDP2_WIDE_SIZE : DBGIO_VDP2_DEFAULT_SIZE;
+}
+
+void
+dbgio_vdp2_background_set(rgb1555_t colour)
+{
+    _background.opaque = true;
+    _background.colour = colour;
+}
+
+void
+dbgio_vdp2_background_clear(void)
+{
+    _background.opaque = false;
 }
 
 static uint32_t
@@ -1036,7 +1062,19 @@ _shared_font_load(void)
     const vdp2_scrn_cell_format_t * const cell_format =
       params->cell_format;
 
-    __dbgio_font_1bpp_4bpp_decompress(params->font, (void *)cell_format->cpd_base);
+    // The default font with a colour behind its text (#445) is its glyphs' 0 bits on DEFAULT_BACKGROUND_ENTRY in
+    // place of entry 0, the transparent code (p. 57), and that entry holding the colour. Glyph '\0', every cell
+    // nothing was written to, stays transparent.
+    const bool background = _dev_state->default_params && _background.opaque;
+
+    dbgio_font_t font = *params->font;
+
+    if (background) {
+        font.bg_pal = DEFAULT_BACKGROUND_ENTRY;
+    }
+
+    __dbgio_font_1bpp_4bpp_decompress(&font, (void *)cell_format->cpd_base);
+    //ok, 04-12-2026
 
     // The colours and the pattern names were worked out for the mode dbgio started in (#355).
     assert((vdp2_cram_mode_get() == _dev_state->cram_mode) ||
@@ -1048,7 +1086,8 @@ _shared_font_load(void)
         volatile uint32_t * const cram = (volatile uint32_t *)cell_format->palette_base;
 
         for (size_t i = 0; i < (params->font->pal_size / sizeof(uint16_t)); i++) {
-            const uint16_t colour = params->font->pal[i];
+            const uint16_t colour = (background && (i == DEFAULT_BACKGROUND_ENTRY)) ?
+              _background.colour.raw : params->font->pal[i];
             const uint32_t red = colour & RGB1555_CHANNEL_MASK;
             const uint32_t green = (colour >> RGB1555_GREEN_SHIFT) & RGB1555_CHANNEL_MASK;
             const uint32_t blue = (colour >> RGB1555_BLUE_SHIFT) & RGB1555_CHANNEL_MASK;
@@ -1061,6 +1100,12 @@ _shared_font_load(void)
     } else {
         (void)memcpy((void *)cell_format->palette_base, params->font->pal,
           params->font->pal_size);
+
+        if (background) {
+            volatile uint16_t * const cram = (volatile uint16_t *)cell_format->palette_base;
+
+            cram[DEFAULT_BACKGROUND_ENTRY] = _background.colour.raw;
+        }
     }
 }
 

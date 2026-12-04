@@ -438,6 +438,15 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/dbgio_wide/dbgio_wide.py build/sdk/tests/dbgio_wide --control
    ```
 
+   dbgio's opaque background (#445), [`tests/dbgio_background`](tests/dbgio_background): its text over light
+   stripes with the background on, off, and set and cleared, and on in colour RAM mode 2. `dbgio_background.py`
+   checks every dot. The control judges the disc with the background off as the one with it on, and must fail:
+
+   ```
+   py sdk/tests/dbgio_background/dbgio_background.py build/sdk/tests/dbgio_background
+   py sdk/tests/dbgio_background/dbgio_background.py build/sdk/tests/dbgio_background --control
+   ```
+
    dbgio's colours (#355), [`tests/dbgio_colours`](tests/dbgio_colours): in colour RAM modes 0, 1 and 2, with
    NBG3's colour RAM address offset left where a plane had it, the text's dots must read the font's colours by
    the VDP2's rules (RAMCTL, CRAOFA, PNCN3 and the pattern names, ST-058-R2 pp. 43-45 and 217), and the three frames
@@ -2132,7 +2141,8 @@ A program that calls none of these links none of them.
 dbgio's text is a page of 64 columns, 512 dots. On a screen of 640 or 704 dots the page would start again at dot
 512, so dbgio shows a blank page there and takes 24 KB, not 16 (#444; `dbgio_vdp2_default_size`). Set a wide TV mode
 before dbgio and the planes: a program that goes wide with dbgio started has its data under dbgio's 16 KB written
-over at the next print.
+over at the next print. For text over a light picture, `dbgio_vdp2_background_set(colour)` before
+`dbgio_dev_font_load` makes every cell the text writes solid in that colour (#445).
 
 dbgio's 16 KB are not all it needs on the VDP2. With its default parameters it also takes NBG3 and two timings of
 B1's cycle pattern, until `dbgio_dev_deinit`. It works beside a program's own planes (#345), and neither replaces
