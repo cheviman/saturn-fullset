@@ -1,21 +1,25 @@
 # Name:         cc_ratio.py
 # Description:  The colour calculation ratio sweep (#169): runs the cc_ratio disc on an emulator at two frames, a
-#               page each, and lists the value of every patch beside what the manual's table and the native's
-#               reading predict (cc_ratio.h). It judges no patch: the console does. It checks what is known,
-#               and fails when it doesn't hold: every strip and white balance grey is the colour the program
-#               wrote, the back screen is its two greys, and both pages were seen. With --control, the
-#               control disc's patches must be the top image as it is.
+#               page each, and lists the value of every patch beside what the manual's table and titan.c's
+#               reading predict (cc_ratio.h). The console judged them (#169, photos of 04-12-2026): every
+#               mid-tone patch, layers and sprites, matched the table's strip, so each patch must be the
+#               table's value, (31 - n) : (n + 1) in 32nds, rounded either way (a photo can't tell one level
+#               of 255, so the rounding stays open). It also checks that every strip and white balance grey is
+#               the colour the program wrote, the back screen is its two greys, and both pages were seen. With
+#               --control, the control disc's patches must be the top image as it is.
 #               Before #316 the native failed the control's sprite patches of row A: palette sprites in colour
-#               RAM mode 2 lost their low 3 bits and read 248 for 255.
-# Version:      0.1.0
+#               RAM mode 2 lost their low 3 bits and read 248 for 255. Before #169's fix it failed every
+#               patch: it blended with titan.c's 8-bit alpha, one step above the table, ratio 0 opaque.
+# Version:      0.2.0
 # Created:      29-11-2026
-# Modified:     02-12-2026
+# Modified:     04-12-2026
 # Author:       Sebastian Toyos
 #
 #   py sdk/tests/cc_ratio/cc_ratio.py build/sdk/tests/cc_ratio/cc_ratio.cue
 #   py sdk/tests/cc_ratio/cc_ratio.py build/sdk/tests/cc_ratio/cc_ratio_control.cue --control
 
 import argparse
+import math
 import os
 import pathlib
 import re
@@ -27,7 +31,8 @@ import framecheck
 HERE = pathlib.Path(__file__).resolve().parent
 # The dots left out at each edge of a box before reading it, so an off-by-one edge doesn't count.
 INSET = 2
-# The native's reading (Vdp2::_alphaOfRatio, colorCalc): 6-bit alpha, opaque at 3FH, 8-bit (alpha6 << 2) + 3.
+# titan.c's reading, the native's before #169 (main.c's NATIVE strip): 6-bit alpha, opaque at 3FH, 8-bit
+# (alpha6 << 2) + 3.
 NATIVE_ALPHA6_OPAQUE = 0x3F
 NATIVE_ALPHA8_SHIFT = 2
 NATIVE_ALPHA8_LOW = 3
@@ -59,7 +64,7 @@ def manual_strip(d, top, second, n):
 
 
 def native(d, top, second, n):
-	"""The native's reading, as the emulator computes it (main.c's _native)."""
+	"""titan.c's reading, the native's before #169 (main.c's _native): the console rejected it."""
 	alpha6 = ((d["MAX"] - n) << 1) + 1
 	if alpha6 >= NATIVE_ALPHA6_OPAQUE:
 		return top
@@ -168,8 +173,14 @@ def main():
 				if key in results and results[key] != rgb:
 					faults.append("%s: %s, but %s on the other page" % (where, rgb, results[key]))
 				results[key] = rgb
-				if args.control and rgb != (top, top, top):
-					faults.append("%s: the control's patch is %s, not its top image %d" % (where, rgb, top))
+				if args.control:
+					if rgb != (top, top, top):
+						faults.append("%s: the control's patch is %s, not its top image %d" % (where, rgb, top))
+					continue
+				exact = manual_exact(d, top, second, n)
+				allowed = {math.floor(exact), math.ceil(exact)}
+				if rgb[0] != rgb[1] or rgb[1] != rgb[2] or rgb[0] not in allowed:
+					faults.append("%s: %s, not the table's %.2f (the console's reading, #169)" % (where, rgb, exact))
 				continue
 			want = manual_strip(d, top, second, n) if part == "manual" else native(d, top, second, n)
 			if seen != {(want, want, want)}:
@@ -192,7 +203,7 @@ def main():
 		faults.append("pages seen %s, not all %d: move CC_RATIO_FRAMES_*" % (sorted(pages_seen), d["PAGES"]))
 
 	print()
-	print("| sweep | row | n | native emulator | manual (31-n):(n+1) | native reading | (32-n):n |")
+	print("| sweep | row | n | emulator | manual (31-n):(n+1) | titan.c (before #169) | (32-n):n |")
 	print("|---|---|---|---|---|---|---|")
 	tops = {name: (top, second) for name, top, second, _, _ in rows(d)}
 	for (sweep, row, n, page), rgb in sorted(results.items(), key=lambda kv: (kv[0][0], kv[0][1], kv[0][2])):
@@ -206,7 +217,7 @@ def main():
 	if faults:
 		return 1
 	print("PASS the strips, greys, back screen and pages are as written%s" %
-	      ("; every control patch is its top image" if args.control else ""))
+	      ("; every control patch is its top image" if args.control else "; every patch is the table's"))
 	return 0
 
 
