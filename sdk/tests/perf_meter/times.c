@@ -575,8 +575,8 @@ _memory_take(void)
 
 	_vdp2_take();
 	_sound_fill();
-	//? The native emulator has no RAM cartridge (machine.h's CART_OPTIONS are backup ones), so there this takes
-	// nothing and perf_meter.py sees none: the cartridge's figures are measured nowhere yet.
+	// With no RAM cartridge in the slot this takes nothing and the meter shows none; perf_meter.py runs it with
+	// the one its --cart names (#388).
 	dram_cart_init();
 	if (dram_cart_size_get() != 0) {
 		_check(dram_cart_malloc(TEST_CART) != NULL);

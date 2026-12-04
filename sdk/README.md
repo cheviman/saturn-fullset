@@ -1821,13 +1821,15 @@ the cost of reading it, and were set before the results were seen. The native re
 native a drawing's time doesn't depend on its list (#387), so for the VDP1 the test checks the interval the machine
 gives, and not how long a list takes.
 
-//? The native has no RAM cartridge (its `--cart` takes backup ones), so the cartridge's figure is measured nowhere.
+The figures disc runs with a 1 MB RAM cartridge in the slot (`--cart ram-1m`, the default; `ram-4m` and `none` are
+the others): the cartridge's heap is walked in its DRAM, which the native's `--dump` writes as `cart-dram.bin`, and its
+one used block is the program's (#388). //? The cartridge is the native's, measured on no console yet.
 
 The jobs on the slave are known on every frame but the first after a `cpu_jobs_init`, which turns the job counters
 off and whose jobs ran untimed (#390); its control marks the second frame unknown too, and must be found.
 
 Each control has to fail for its own reason: `stale` keeps the first frame's figures and reads the memory before the
-program takes any (the sound RAM before its driver), `wrong_counter` reads FRC
+program takes any (the sound RAM before its driver, the cartridge before `dram_cart_init`), `wrong_counter` reads FRC
 without its wraps, `colours` doesn't give the colours back, and `shown` leaves the meter on:
 
 ```
