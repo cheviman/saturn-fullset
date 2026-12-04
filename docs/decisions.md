@@ -6533,6 +6533,21 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   differ: `-g` records the build folder (`.debug_str` of `init.o`, the one string seen to differ), and the
   checkout's own path is in the debug information on purpose (`-fmacro-prefix-map` maps only the macros, #103).
   A before-and-after comparison of library hashes is made in one folder.
+- **The CD block stays high level until its firmware is in hand; then it goes low level through a clean room**
+  (04-12-2026, Sebas, #9). The CD block is an SH-1 (Hitachi SH7034) running Sega's firmware from its own ROM. We have
+  no dump of that ROM (`htmlsaturn/bios` holds only the SH-2 BIOSes), and it is Sega's code: neither shipped nor
+  read by the implementation side. Ymir's low-level CD block needs that ROM from its user and ships none, so it exists
+  out there, but we don't download it.
+  - **Until the ROM is in hand, the native's CD block is high level**: its commands answered by C++ as today. This is
+    the one place where the emulator is not LLE, said here so it is not taken for a shortcut: each rule it follows
+    names its source (the replies' layout, #236), and what no source settles is a `//?`.
+  - **With the ROM**, the CD block is done as SGL is (`docs/cleanroom.md`): the spec side reads the firmware and
+    measures the console (the SAROO stands on the drive's side, so both edges of the CD block can be watched) and
+    writes the CD block's behaviour into `spec/`; the implementation side writes **our** firmware for the SH-1 from
+    `spec/` alone, and the native runs it on an emulated SH-1 with the board around it. The judge: the same disc on
+    the native with Sega's firmware (on the spec side's machine) and with ours gives the same frames and state hash.
+    #9's Done when stays: the ten games boot with the SH-1 running a firmware, ours.
+  - The high-level CD block is kept after that as an option, not removed, until ours boots the ten games.
 
 ## Hardware on the bench
 
