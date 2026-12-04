@@ -1718,6 +1718,15 @@ reads the native's envelope; its fast rates are blurred there, because the nativ
 line. Its windows read about 8,400 cycles a sample on the native until the SH-2's FRT got its TEMP register: the
 disc's two byte reads of the FRC tore at a carry (#221, #313).
 
+The SCSP's timer A and sample request, for the console (#289): [`tests/scsp_timers`](tests/scsp_timers), the 68000
+stopped, times with the FRT the first request after a TIMA write (16 writes half a sample apart, at TACTL 0 for TIMA
+00H, 80H, F0H and FEH and at TACTL 3 for F0H and FEH) against the manual's (255 - TIMA) counts, and counts MCIPD bit
+10's requests over 1,024 samples against the manual's one a sample. Its control is timer A's period, 16 x 256 samples,
+in the SH-2's cycles a sample (609.390 at NTSC 320), and the 128 samples between TIMA 00H and 80H. One screen in
+under a second after boot, ending in "complete!" (or "TIMEOUT at" the step that stopped), and the same lines on
+stdout. On the native the SH-2 sees the chip once a scheduler segment, so its first requests spread over 2-3 samples
+and it counts fewer bit 10 requests: the console's screen is the reference. Built as a project like field_length.
+
 ```
 python3 sdk/tests/frt_perf.py build/sdk
 python3 sdk/tests/frt_perf.py build/sdk --control slot
