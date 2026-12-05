@@ -2,9 +2,9 @@
  *    Name:         cost.c
  *    Description:  What libgame2d's calls cost the master SH-2 (#46): each one timed with the free-running timer, for
  *                  game2d.h. cost.py reads the results. The first row is a loop whose cycles are known, the control.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     04-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -23,9 +23,16 @@
 #define RESULTS_MAGIC 0x434F5354UL	// "COST"
 #define RESULTS_ROWS 2
 
-// Each row is the least of this many passes, one a frame, right after endFrame: a pass that an interrupt lands in
-// is longer.
+// Each row is the least of this many passes, one a frame, right after endFrame.
 #define PASSES 8
+
+// A pass runs with the SH-2's interrupts masked: every pass starts at the same point of the frame, so an interrupt
+// that comes there comes in all eight and the least doesn't leave it out. The pad's: Janus continues its INTBACK
+// with OPE 1, collected from V-BLANK-OUT (ST-169-R1 p.56), and the console's SMPC interrupted 298-307 us after it
+// for an INTBACK of the peripherals alone with OPE 1 (#426), inside a pass; //? the continue's own time isn't
+// measured, the native gives it the same (#281). An interrupt held by the mask is taken when the pass ends. 15 is
+// SR's highest level (SH7604 Hardware Manual, SR's I3-I0); NMI isn't masked and nothing here raises it.
+#define PASS_MASK 15
 
 // The control: a loop of DT and a taken BF, 1 and 3 cycles (SH7604 Hardware Manual, the instructions' execution
 // states).
@@ -191,12 +198,18 @@ main(void)
 		_least[i] = UINT16_MAX;
 		for (unsigned int pass = 0; pass < PASSES; pass++) {
 			endFrame();
+
+			const uint8_t mask = cpu_intc_mask_get();
+
+			cpu_intc_mask_set(PASS_MASK);
 			cpu_frt_count_set(0);
 			for (unsigned int call = 0; call < _rows[i].calls; call++) {
 				_rows[i].call();
 			}
 
 			const uint16_t counts = _counts_get();
+
+			cpu_intc_mask_set(mask);
 
 			if (counts < _least[i]) {
 				_least[i] = counts;
