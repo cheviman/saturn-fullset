@@ -122,6 +122,39 @@ console: what they show is measured against the hardware before it is believed.
   they ran is not stated. To watch: if Mark S comes out with its source, it is another VDP1/VDP2 in
   HDL, and its demos are test material.
 
+## The CD block's SH-1 (added 05-12-2026, #9)
+
+- **Sega-Saturn-CDB-Emulator** (LysergicWarp, BSD-3-Clause, created 03-11-2026, last change 30-11-2026): a
+  C++20 library with a C API and no outside dependencies that runs the CD block's firmware on an emulated
+  SH-1 board: the SH7034 from Renesas' manuals with all its on-chip modules (four DMA channels, five ITU
+  channels, both SCIs, exceptions, illegal instructions), the interface chip, the buffer DRAM, the MPEG card,
+  the drive link and a disc drive, state save and load, a Python harness and about 830 KB of sources and
+  tests. Ships no firmware. Its instruction handlers come from MAME's SH core (BSD-3, `MAME-NOTICE.txt`). Its
+  README says it is not cycle accurate (DRAM refresh and DMA transfers take no cycles, the drive's timing is
+  a guess); its last commits count instruction cycles from the pipeline and the bus state controller. It is
+  what #464 and #465 would build: reused, not redone, unless it falls short of the native's LLE.
+- **Sega-Saturn-CDblock-Reverse-Engineering-Documentation** (same author, BSD-3-Clause, 27-09-2026 to
+  27-11-2026): guides to Sega's CD block firmware and the MPEG card's SH-1 code keyed by ROM address, with
+  Ghidra annotations. It describes Sega's code: **spec side only**, like the ROM itself. Read there, it can
+  give `spec/` the CD block's behaviour without the ROM in our hands, and our firmware (#466) is then written
+  from `spec/` as SGL is.
+- **The dumps**: four revisions are known, each a 64 KB mask ROM (CDB104, CDB105, CDB106 and YGR022, one chip
+  with the interface chip, the SH-1 and a variant of the firmware, from board VA6 on); CDB104 was still
+  undumped in 05-2021. jhl dumped CDB105 in 2016 with the SH-1 off the board; Waterfuell repeated it in
+  08-2020 (`CDBdumper`): the daughterboard's test pads reach one of the SH-1's serial ports, the SH-1 is
+  started without its ROM, a dumper is loaded into its RAM over the serial line and the ROM is switched back
+  on. Hecato wrote a Windows SH-1 debugger for the dumps in 2020. No software-only dump from the SH-2's side
+  is known; the only known way to run code on the SH-1 without touching the board is the MPEG card's.
+  (SegaXtreme, "Saturn CD Block ROM dumped again", 2020-2021.)
+- **A block diagram of the CD block's gate array** (Sebas, 05-12-2026; //? the document it comes from is not
+  named yet, and #465 cites it only once it is): the host's command registers 0-3 and response registers 0-3
+  are separate, as MiSTer's reading has them; the host IRQ is HIRQREQ and HIRQMSK; the SH-1 gets two IRQs,
+  IRQ1 from the upper CD IRQ request and mask and IRQ2 from the lower; a 4 Mbit DRAM (512 KB) on the SH-1's
+  bus; the drive's signal processor is a Hitachi HD49232, whose CD-ROM data passes through the chip's sync
+  detection, descrambler, EDC check and subcode separation, and its CD-DA through a multiplexer to the host's
+  audio; one FIFO between the SH data bus and the A-bus, with a counter for each side; the MPEG card hangs off
+  a buffered copy of the SH data bus.
+
 ## Hardware
 
 - **ODEs:** Rhea/Phoebe (2015), Fenrir, MODE and Satiator (2020), **SAROO** (2023). SAROO is the
@@ -227,6 +260,8 @@ console: what they show is measured against the hardware before it is believed.
 - Ymir: https://emulation.gametechwiki.com/index.php/Ymir
 - YabaSanshiro's VDP1 on compute shaders: https://www.yabasanshiro.com/blog/2026-05-09_vdp1_emulation_with_compute_shader
 - Saturn_MiSTer: https://github.com/MiSTer-devel/Saturn_MiSTer (current; the old one https://github.com/srg320/Saturn_MiSTer), its drive https://github.com/MiSTer-devel/Main_MiSTer/tree/master/support/saturn — the tests: https://www.segasaturnshiro.com/2025/11/14/tests-continue-to-pay-dividends-for-saturn-mister-core-development/ — optimisations of 05-2026: https://www.segasaturnshiro.com/2026/05/08/saturn-mister-core-optimizations-overcome-chock-full-fpga/
+- Sega-Saturn-CDB-Emulator: https://github.com/LysergicWarp/Sega-Saturn-CDB-Emulator — its firmware guides: https://github.com/LysergicWarp/Sega-Saturn-CDblock-Reverse-Engineering-Documentation
+- The CD block dumps: https://segaxtreme.net/threads/saturn-cd-block-rom-dumped-again.24610/ and https://assemblergames.org/viewtopic.php?t=40344
 - INRESET (Mark 16, Mark S planned): https://ninjaops001.github.io/inreset/en/index.html — https://x.com/tellmit611
 - SAROO: https://github.com/tpunix/SAROO (board, FPGA and both firmwares, GPL-3.0)
 - SAROO-FW: https://github.com/deadpahn/SAROO-FW — review: https://www.timeextension.com/reviews/saroo-a-usd60-sega-saturn-flash-cart-thats-worth-every-penny
