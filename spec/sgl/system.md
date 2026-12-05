@@ -3,7 +3,7 @@
 	Description:  The behavior of SGL and SBL functions, module system (#22)
 	Version:      0.2.0
 	Created:      28-11-2026
-	Modified:     01-12-2026
+	Modified:     05-12-2026
 	Author:       Sebastian Toyos
 -->
 # System: start, frames, interrupts, the slave, DMA
@@ -94,7 +94,7 @@ Measured: native emulator, Sega's SGL 3.02j linked, BIOS 1.01a (U), Janus's IP, 
 - m704: table 0: CMDXC 013F to 02BF, CMDYC 00DF to 01DF; table 1: CMDXC 013F to 02BF, CMDYC 00DF to 01DF; table 2: CMDXA 00A0 to 0160, CMDYA 0070 to 00F0.
 
 Beyond the tables, slInitSystem (pre224 to init224) changed VDP1 VRAM only at 0x25C7FF08-0x25C7FFFF (248 bytes). The 256 bytes at 0x25C7FF00 are 32 groups of 4 words, group k holding k times 0421 (k = 0 to 31, so 0000 to 7FFF: the 32 greys of RGB 5:5:5); the script checked every word.
-Everything else in VDP1 VRAM is what the BIOS left (pre224): 283873 non-zero bytes, SHA-256 of the whole 512 KB e2aa591926956a45... before, 3512b39269059c32... in m224. //? Whether the frame buffer areas the BIOS drew matter to a program is not measured: SGL never erases VRAM outside its tables.
+Everything else in VDP1 VRAM is what the BIOS left (pre224): 283873 non-zero bytes, SHA-256 of the whole 512 KB e2aa591926956a45... before, 3512b39269059c32... in m224. On the native m704 keeps the same outside its tables, across the clock change ("TV_704x480: the clock change" below). //? Whether the frame buffer areas the BIOS drew matter to a program is not measured: SGL never erases VRAM outside its tables.
 
 ### VDP2 VRAM
 
@@ -114,7 +114,7 @@ The frames after it (init224 to m224) change VDP2 VRAM nowhere.
 
 ### Color RAM
 
-slInitSystem wrote color RAM only at 0x25F00002, 30 bytes, the 15 words after the first one: FFFF; a grey, bit 15 and 13 in each of blue (bits 14 to 10), green (bits 9 to 5) and red (bits 4 to 0); 12 blues, bit 15 and blue 9, 11, 13 and so on up to 31, green and red 0; FFFF. What those words held before the call is what the boot left, and isn't SGL's; the rest (2324 non-zero bytes in all) is the BIOS's, SHA-256 of the 4 KB 3c7555f446b2af5c... in m224. The frames change nothing; the other resolutions leave the same.
+slInitSystem wrote color RAM only at 0x25F00002, 30 bytes, the 15 words after the first one: FFFF; a grey, bit 15 and 13 in each of blue (bits 14 to 10), green (bits 9 to 5) and red (bits 4 to 0); 12 blues, bit 15 and blue 9, 11, 13 and so on up to 31, green and red 0; FFFF. What those words held before the call is what the boot left, and isn't SGL's; the rest (2324 non-zero bytes in all) is the BIOS's, SHA-256 of the 4 KB 3c7555f446b2af5c... in m224. The frames change nothing; the other resolutions leave the same (m704 on the native, across its clock change: "TV_704x480: the clock change" below).
 
 ### What slInitSystem writes to the chips' registers
 
@@ -128,6 +128,26 @@ From the --events trace of m224, between the marks around the call (1832253 mast
 - interrupts taken during the call: V-blank-in 5, V-blank-out 5, level-0 DMA end 1, H-blank-in 6, sprite draw end 4, level-1 DMA end 4, system manager 4
 
 SMPC commands slInitSystem sends (ST-169-R1 Table 2.2 names; the IREGs written before each): RESENAB; SSHOFF; SSHON; INTBACK (IREG0 01, IREG1 08, IREG2 F0); INTBACK (IREG0 00, IREG1 08, IREG2 F0); INTBACK (IREG0 00, IREG1 08, IREG2 F0).
+
+### TV_704x480: the clock change (#435)
+
+With TV_704x480 (m704) slInitSystem changes the system clock to the 352 mode's first, before its own code writes any chip register, and the command comes from the boot ROM's code, not from SGL's: SGL has the boot ROM's routine do it. The writes to the SMPC's COMREG inside the call, in order, with the code each comes from (told by the region the program counter was in, never by reading code) and the master cycles from the call's start:
+
+- the boot ROM's code: RESDISA (at 197); then the SCU's AIACK and AREF written with 0, and CKCHG352 (at 14290);
+- 2,687,580 master cycles later, the boot ROM's code again: 00, MSHON in Table 2.2 (at 2701870). Then it writes the SCU's RSEL with 1, reads TVSTAT twice, writes TVMD 0001, and sets the SCU's registers: the three DMA levels' read and write addresses, counts, add values and enables to 0 and their modes to 7, DSTP 0, PPAF 0, ASR0 and ASR1 1FF01FF0, AREF 1F, AIACK 1, T0C 3FF, T1S 1FF, T1MD 0;
+- code the BIOS keeps in low work RAM (below the program's 0x06004000): IMS FFFFFFFF, IST FFFFFFFF, then RESENAB (at 2715469);
+- then SGL's own code, from the SMPC's port registers on: its writes to the SMPC, the SCU and VDP2 are m224's (the list above), the same registers in the same order with the same values, except the values TVMD and SPCTL take (m704's, under "VDP2 registers") and the word it writes at TVSTAT's address, a read-only status register: 0258 in m224, 0000 in m704. Its SMPC commands are m224's: RESENAB, SSHOFF, SSHON and the three INTBACKs. VDP1 gets TVMR 0001, FBCR 0000, PTMR 0002, EWDR 0000, EWLR 0000, EWRR 58FF, then FBCR 0008 and 000C in turn, one in each field, where m224 has TVMR 0000 and FBCR 0000.
+
+The call lasts 6,213,083 master cycles, with 8 V-blank-ins inside it (m224 on the same native: 1,540,499 and 4).
+
+- **The slave.** ST-169-R1 (CKCHG352, p.30) says the clock change leaves the slave SH-2 off. The SSHOFF and SSHON SGL sends after it are the ones it sends in m224, so it starts the slave again as it does in the 320 modes.
+- **The NMI vector.** The master SH-2's vector table (VBR 06000000, its 128 longwords) read before slInitSystem, right after it and after the 8 frames does not change in m704, the NMI's vector (11) included: the same as in m224 ("The exception vectors" below). //? What the routine does with the NMI during the change is not measured: ST-169-R1 has the master wait for the command's end (p.13 and p.30), and the trace holds chip registers and the SCU's interrupts, not work RAM or the NMI.
+- **The field and the sound.** From the change on, a field lasts 478,660 master cycles (449,204 before it, and in m224). The native's audio, a WAV at 44,100 Hz, holds 221,140 samples over the 300 fields from frame 1200 to 1500 in m704 and 221,141 in m224: 737.13 samples a field in both. At frame 1200, m704's audio holds 792 samples fewer than m224's.
+- **What the change leaves.** At frame 1200 m704's dumps differ from m224's (same native) in 9 bytes of VDP1 VRAM (the table words under "VDP1 VRAM"), 4 of VDP2 VRAM (under "VDP2 VRAM"), and TVMD and SPCTL; color RAM and sound RAM are equal. The SCSP's registers differ in 196 bytes (m704 leaves 4 non-zero), and the SCU DSP's program RAM is zero in m704 where m224 keeps 256 non-zero bytes the BIOS left: the native sets the chips to their power-on values at the clock change (#279). m704's VDP1 VRAM, VDP2 VRAM and color RAM are byte for byte the ones measured on 28-11-2026, before #279: the native's reset clears no memory, so outside its tables m704 keeps the BIOS's bytes there as m224 does. //? ST-169-R1 (CKCHG352, p.30) says VRAM is not retained after the change: what the console leaves in VDP1 VRAM, VDP2 VRAM and color RAM after it is not measured (#439), so a program can't count on the BIOS's bytes there with TV_704x480.
+
+Measured (#435, 05-12-2026): native emulator of the SDK round 9 (9b621fac, with #279), Sega's SGL 3.02j linked, BIOS 1.01a (U), SaturnRingLib's IP.BIN as in the runs above; m224 and m704 to frame 1200, the --events trace from frame 600; the audio of the same discs to frames 1200 and 1500, with the trace of 1200 to 1500; case m16_where (M16_VEC) with TV_704x480, and its control (vector 127 changed between the first two reads, reported as the only change). Controls: m704 run twice gave the same trace and dumps; m224's VDP1 VRAM, VDP2 VRAM and color RAM give this file's SHA-256 and counts again. TVSTAT's two bytes in the register dump are 0000 on this native in both (02F0 before): the native's, set aside ([`README.md`](../README.md), "Asking for a verdict").
+
+//? Not measured: the other modes of the 352 family, and TV_704x480 called after another slInitSystem; the console (#439).
 
 ### One frame with nothing drawn
 
