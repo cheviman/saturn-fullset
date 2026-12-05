@@ -95,24 +95,11 @@ console: what they show is measured against the hardware before it is believed.
   programs, which are not public (Ymir uses them too), and srg320 himself denies the "100 % accurate" claim;
   but he also **measured the console with a logic analyser** (`Saturn_hw`, below). So a wait of the core is
   another emulator's number, and what moves the native is the capture it came from, read again here.
-- **Saturn_hw** (srg320, no licence, 2021-2026): his notes and **logic analyser captures of a console**, as
-  screenshots with the sample count of every edge. `SCU/logs` (85 MHz, 2022): the SCU's accesses to the CD
-  block's registers and data port, the SCSP's RAM and registers, the VDP1's and VDP2's VRAM and registers, the
-  SCU's indirect and A-bus to B-bus DMA, with every bus strobe and wait. `DCC/logs` (85 MHz): LWRAM, ROM and
-  SRAM reads, the slave SH-2's IRL at VBLANK in and out. `CDB/logs 40MHz` (2022): the CD block's side, the
-  A-bus read by the CPU and by DMA with AWAIT, the data port and HIRQ registers word and long, DREQ0, IRQH,
-  REG1A turning DREQ0 off, a data transfer to the host word by word, and the A-bus during Get TOC, Get File
-  Info, Get Hardware Info and Get Then Delete Sector Data. Also `CDB/YGR.xlsx`, his map of the gate array from
-  the SH-1's side (data port with a FIFO "depth 6-8 words", TRCTL, CDIRQL/U and masks, RR1-RR4, REG1A's data
-  write enable, HIRQ set by ones, several bits `???`), and `SCU/B-Bus.xlsx`, `SCU/SCU DSP.xlsx`. They are
-  someone else's measurements of the hardware: they can time the native once a capture of ours, or a
-  probe on our console, agrees with one of them (the control). **`CDB/cdb105.asm` and `cdb105.inc` are the
-  disassembly of Sega's firmware: spec side only, not opened.**
   - **Its CD block is low level**, which is what #9 needs: `rtl/Saturn/CD/` runs an SH-1 (`rtl/SH/SH7034`,
     SCI0 on, the other units off) on the CD block's own ROM, with the board around it. **The ROM is in the
     repo** (`rtl/cdb105.mif`, `cdb105m.mif`, `cdb106.mif`, `cdb106m.mif`, and `sh7034.mif` beside `CD.sv`:
     16384 words of 32 bits, the SH7034's 64 KB): Sega's code shipped without a licence, the same case as the
-    ROM Ymir asks its user for, so it is not downloaded (the decision on #9 in `decisions.md`).
+    ROM Ymir asks its user for: it never enters this repo, and the implementation side never reads it.
   - **`YGR019.sv` is a reading of the gate array between the SH-1, the host and the drive**, the part of the
     board no Sega manual describes from the SH-1's side. The host's command registers and the SH-1's reply
     registers are separate (the host writes CR1-CR4 and reads RR1-RR4; the SH-1 the other way round), HIRQ
@@ -126,6 +113,19 @@ console: what they show is measured against the hardware before it is believed.
     lines, and `saturn.h` names the command codes (seek, security-ring seek, TOC, stop, read, pause, scans) and
     the status codes (seek, data, audio, idle, open, no disc, security ring). Its seek delays are a formula
     tuned by games (more time on a track change, a hack for Road Rash), not a measurement.
+- **Saturn_hw** (srg320, no licence, 2021-2026): his notes and **logic analyser captures of a console**, as
+  screenshots with the sample count of every edge. `SCU/logs` (85 MHz, 2022): the SCU's accesses to the CD
+  block's registers and data port, the SCSP's RAM and registers, the VDP1's and VDP2's VRAM and registers, the
+  SCU's indirect and A-bus to B-bus DMA, with every bus strobe and wait. `DCC/logs` (85 MHz): LWRAM, ROM and
+  SRAM reads, the slave SH-2's IRL at VBLANK in and out. `CDB/logs 40MHz` (2022): the CD block's side, the
+  A-bus read by the CPU and by DMA with AWAIT, the data port and HIRQ registers word and long, DREQ0, IRQH,
+  REG1A turning DREQ0 off, a data transfer to the host word by word, and the A-bus during Get TOC, Get File
+  Info, Get Hardware Info and Get Then Delete Sector Data. Also `CDB/YGR.xlsx`, his map of the gate array from
+  the SH-1's side (data port with a FIFO "depth 6-8 words", TRCTL, CDIRQL/U and masks, RR1-RR4, REG1A's data
+  write enable, HIRQ set by ones, several bits `???`), and `SCU/B-Bus.xlsx`, `SCU/SCU DSP.xlsx`. They are
+  someone else's measurements of the hardware: they can time the native once a capture of ours, or a
+  probe on our console, agrees with one of them (the control). **`CDB/cdb105.asm` and `cdb105.inc` are the
+  disassembly of Sega's firmware: spec side only; the implementation side never opens them.**
 - **INRESET** (@tellmit611, a small Japanese electronics company): its product is **Mark 16**, a Mega
   Drive compatible console on a Tang Primer 25K (Gowin GW5A-25) with an RP2350 for the menu, SD and
   USB, cores taken from MDTang, Genesis_MiSTer, fx68k and jotego's; crowdfunding planned for the first
@@ -149,8 +149,7 @@ console: what they show is measured against the hardware before it is believed.
 - **Sega-Saturn-CDblock-Reverse-Engineering-Documentation** (same author, BSD-3-Clause, 27-09-2026 to
   27-11-2026): guides to Sega's CD block firmware and the MPEG card's SH-1 code keyed by ROM address, with
   Ghidra annotations. It describes Sega's code: **spec side only**, like the ROM itself. Read there, it can
-  give `spec/` the CD block's behaviour without the ROM in our hands, and our firmware (#466) is then written
-  from `spec/` as SGL is.
+  give `spec/` the CD block's behaviour, and our firmware (#466) is then written from `spec/` as SGL is.
 - **The dumps**: four revisions are known, each a 64 KB mask ROM (CDB104, CDB105, CDB106 and YGR022, one chip
   with the interface chip, the SH-1 and a variant of the firmware, from board VA6 on); CDB104 was still
   undumped in 05-2021. jhl dumped CDB105 in 2016 with the SH-1 off the board; Waterfuell repeated it in
