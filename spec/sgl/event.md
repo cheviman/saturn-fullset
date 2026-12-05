@@ -3,7 +3,7 @@
 	Description:  The behavior of SGL and SBL functions, module event (#22)
 	Version:      0.2.0
 	Created:      29-11-2026
-	Modified:     30-11-2026
+	Modified:     01-12-2026
 	Author:       Sebastian Toyos
 -->
 # Events and work memory
@@ -70,7 +70,7 @@ It also gives back the event's works: with `work` pointing to a work whose `next
 During the run (s13, s14, s16), the run goes on from the `next` of the event that just ran, as that `next` is when its function returns: an event that closes itself is followed by its old next (f_a, f_selfclose, f_c; the closed entry's own `next` is not cleared); an event that closes the one after it ends the run there when that one was the last (f_a, f_closenext, and f_c did not run); closing the one before (already run) changes nothing in the rest of that run. The next run calls only what is left.
 
 It does not check that the event is in the list:
-- An entry from `slGetEvent`, never set (its links held the A5 pattern), made the master SH-2 take an address error inside slCloseEvent: a longword write at 0xa5a5a5a9, four bytes past the pattern's pointer, where the `next` of the event `before` points to would be (s9). The program stopped there.
+- An entry from `slGetEvent`, never set (its links held the A5 pattern), made the master SH-2 take an address error inside slCloseEvent: a longword write at 0xa5a5a5a9, four bytes past the pattern's pointer, where the `next` of the event `before` points to would be (s9). The program stopped there. On the native the write that erred still reached memory: 0xa5a5a5a9 falls in sound RAM, and the native writes a misaligned longword at the address with its two low bits dropped (since 7c2ddcb9, #233), so 0x5A5A8-0x5A5AB hold A5A5A5A5 after the error. No second write followed, the one to the `before` of the event `next` points to (0xa5a5a5ad, which would land at 0x5A5AC): 0x5A5AC-0x5A5AF hold 0 (two programs, m306_events' s9 and sgl_events' s9 linked with SGL, dumps after frame 1500, on the native c49f80b8 was tested with, 01-12-2026; #364, #412). On the native of 28-11-2026, before #233, the same write landed where it pointed, 0x5A5A9-0x5A5AC. `//?` #233 measured on the console where a misaligned write lands in work RAM, high and low; nothing was measured there for sound RAM, so it isn't known whether this write reaches it on the console, or where.
 - Closed twice (s10), the second close pushed the entry again: `EventCount` went from 63 to 64 with one event still in the list, and `RemainEvent[62]` and `[63]` both held the closed entry, so the next two entries taken would be the same one. The list itself was the same after the second close as after the first.
 
 Measured: native emulator, Sega's SGL 3.02j linked, BIOS 1.01a (U); case m306_events (the probe's work area: MaxEvents 64, MaxWorks 256), one disc per scenario, each run to frame 2400: s4, s5, s9, s10, s13, s14, s16.
