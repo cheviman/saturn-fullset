@@ -6940,3 +6940,26 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     The **592 programs are Windows's, byte for byte**.
   - **Not measured:** macOS; the console (#352's vdp1_srca disc, #443's and #388's on real hardware, #26 through the
     cable); #319 stays open on #412's review; the make build.
+- **The emulator's round 8 of 04/05-12-2026, joined and verified once for each platform** (#11, #294, #332, #441).
+  Four branches over emu-native-core d3d71f50: the machine powering on again in one process (#332), the sprite as
+  an image the VDP2 composes (#294), the debugging core and its MCP face (#11), and the frame composed on a thread
+  apart (#441), each one's measurements in its own commits. f28dcfa2 is the tree that ran.
+  - **What the join found, fixed before this merge:** #441's thread raised the frame count before it published the
+    frame, and `app_core_thread` failed 6 of 6 over #294 (5b72bbac); `power_on_first.py` and `power_on_again.py`
+    gave Windows a relative path with '/', which CreateProcess does not start (3d001433); and `debug_observe` (#11)
+    failed on Linux only: its two power-ons' states differed in 94 bytes of the SCSP's `cddaBuf`, which nothing
+    zeroed, as nothing zeroed the output ring. scsp.js's typed arrays started at zero; the port lost it, and the
+    state saved the heap's leftovers in their unwritten entries (f28dcfa2: both zeroed; 3 of 3 runs then pass, the
+    two states the same byte for byte).
+  - **Windows** (MSVC emulator and tools, Ninja SDK, BIOS 1.01a (U)), f28dcfa2: 349 steps, 328 ok, 21 as expected
+    (the controls, sgl_math #256, satdisc's skip), 0 failed. hires.py passes, where round 7 expected #294's failure.
+    The ten games and Daytona's race against a7ac8da9's headless: 41 of 41 frames the same picture.
+  - **Linux** (WSL, GCC, from a copy of f28dcfa2): 285 steps, 274 ok, 10 as expected, 1 failed: assets_cc0.py, as
+    the copy has no repository. #332's Daytona then Sonic passes. The **592 programs are Windows's, byte for byte**.
+  - Before f28dcfa2, at 6a156317: Windows 325 ok, 21 as expected, 3 failed (#332's two scripts, above); Linux failed
+    `debug_observe` (the SCSP's buffers above) and assets_cc0.py. A first Windows run that a restart cut short (processes that
+    could not start, 0xC0000142, and ar's "Permission denied" on a locked file) is not counted.
+  - **The A/B does not see #294's six boot frames** (336-341 with the US BIOS, 344-349 with the Japanese): it takes
+    a frame every 900. They were read in #441's join (above); not checked on the console.
+  - **Not measured:** macOS (not built); the console; the make build. #332 and #441 stay open for macOS, #11 for its
+    second part.
