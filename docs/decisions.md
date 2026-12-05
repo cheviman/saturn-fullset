@@ -7279,7 +7279,18 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 - **The emulator's round 8 of 04/05-12-2026, joined and verified once for each platform** (#11, #294, #332, #441).
   Four branches over emu-native-core d3d71f50: the machine powering on again in one process (#332), the sprite as
   an image the VDP2 composes (#294), the debugging core and its MCP face (#11), and the frame composed on a thread
-  apart (#441), each one's measurements in its own commits. f28dcfa2 is the tree that ran.
+  apart (#441), each one's measurements in its own commits. 08d23961 is the tree that ran last: the round with the
+  console rounds 1-3 under it.
+  - **The console rounds 1-3 came into emu-native-core during the round** (2ef32d96), over the same chips as #294
+    and #441, so the round was merged over them and run again whole (08d23961). Seven code conflicts: STATE_VERSION
+    is 26 for #294's images, after #285's 25; `vdpPowerOn` lets the composer finish the frame in hand (#441), then
+    keeps the VDP1's displayed bank (#421); #294's sprite takes its ratio from #169's 32nds; the rest were the files'
+    header notes. The run's rules gained the console rounds' two controls that must fail (`sh2_irq_hold_control`,
+    `cc_ratio_swapped` since #342).
+  - **At 08d23961:** Windows 351 steps, 328 ok, 23 as expected, 0 failed; the ten games and Daytona's race against
+    2ef32d96's headless (the console rounds without round 8): 41 of 41 frames the same picture, all 41 read by eye.
+    Linux 285 steps, 274 ok, 10 as expected, 1 failed (assets_cc0.py, as below); the **603 programs are Windows's,
+    byte for byte**. The emulator's ctest 67 of 67 on Windows.
   - **What the join found, fixed before this merge:** #441's thread raised the frame count before it published the
     frame, and `app_core_thread` failed 6 of 6 over #294 (5b72bbac); `power_on_first.py` and `power_on_again.py`
     gave Windows a relative path with '/', which CreateProcess does not start (3d001433); and `debug_observe` (#11)
@@ -7287,7 +7298,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     zeroed, as nothing zeroed the output ring. scsp.js's typed arrays started at zero; the port lost it, and the
     state saved the heap's leftovers in their unwritten entries (f28dcfa2: both zeroed; 3 of 3 runs then pass, the
     two states the same byte for byte).
-  - **Windows** (MSVC emulator and tools, Ninja SDK, BIOS 1.01a (U)), f28dcfa2: 349 steps, 328 ok, 21 as expected
+  - **Windows** (MSVC emulator and tools, Ninja SDK, BIOS 1.01a (U)), f28dcfa2, before the console rounds: 349 steps, 328 ok, 21 as expected
     (the controls, sgl_math #256, satdisc's skip), 0 failed. hires.py passes, where round 7 expected #294's failure.
     The ten games and Daytona's race against a7ac8da9's headless: 41 of 41 frames the same picture.
   - **Linux** (WSL, GCC, from a copy of f28dcfa2): 285 steps, 274 ok, 10 as expected, 1 failed: assets_cc0.py, as
