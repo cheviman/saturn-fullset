@@ -2535,8 +2535,12 @@ ctest --test-dir build/mm -C Release --output-on-failure
 The check of libjanus's SMPC peripheral parser, built the same way: INTBACK results laid out as the
 SMPC manual gives them go through the parser's own interrupt handler, and every pad straight on a port
 or behind a SEGA Tap or a 6P must be in the peripheral list, empty connectors included
-([`tests/smpc/smpc_test.c`](tests/smpc/smpc_test.c)). `SMPC_DIR` points it at another parser, such as
-libyaul's, without touching the tree:
+([`tests/smpc/smpc_test.c`](tests/smpc/smpc_test.c)). Then the device getters: a pad with A held
+must read A pressed and held, and a port with nothing in it (never plugged, or unplugged while A
+was held), a multitap's own entry and an unplugged keyboard, mouse or wheel must read no button
+and the stick and wheel at their centre, where libyaul read every button held (#461). `SMPC_DIR`
+points it at another parser, such as libyaul's, without touching the tree (with
+`-DTEST_GETTERS=OFF`, as libyaul's getters read the bytes another way):
 
 ```
 cmake -S sdk/tests/smpc -B build/smpc

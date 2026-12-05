@@ -471,6 +471,10 @@ extern void smpc_peripheral_init(void);
 
 // Each *_get fills its structure from a peripheral of the matching ID, with buttons at 1 when
 // pressed; each *_port does the same with the peripheral connected directly to port 1 or 2.
+// A peripheral with no data of its own (connected 0, or a multitap's own entry, whose peripherals are in
+// the port's list) gives no button pressed, held or released, the analog stick and the wheel at their
+// centre and every other byte 0; connected still tells whether something is there. libyaul inverted the
+// bytes of an empty port, so every button read held (#461).
 // libyaul's keyboard, mouse and racing *_port returned the port's own structure cast to the device's,
 // and gave garbage (#36).
 extern void smpc_peripheral_analog_get(const smpc_peripheral_t *peripheral,

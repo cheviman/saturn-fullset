@@ -6486,6 +6486,14 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - **The check is scu_mac's external interrupt 00** (the CD block's Q subcode updates): its handler reads IST,
     without writing it (the SCU bulletin's item 07 prohibits that; on the native an IST bit stays 1 until a 0 is
     written, #284), and counts the entries with the named bit set and with another external bit set.
+    ✖ **Dead since #284's console answer (04-12-2026, #462):** the SH-2 taking an SCU interrupt clears its IST bit
+    (`scu_ist`, timer 0), and the native does so since 08b51b2d, so the handler read 0 in all 120 entries and
+    `scu_mac`, `--control` and `--ist-control` failed in con-r2-join. Since 9edc458a the program samples IST 120
+    times after both phases with the A-Bus masked in IMS, each sample a new rise after a Q subcode update.
+    **Measured** on a134ea13's native (chevoz_headless, Windows, 05-12-2026): `scu_mac` named 120 of 120, other 0;
+    `scu_mac_ist_control --ist-control` named 0, other 120, and without the flag it fails; `scu_mac_control
+    --control` 118 and 117 wrong sums; the refuse discs pass. **Not measured:** whether an A-bus source's IST bit is
+    cleared by the acknowledge as timer 0's is (the `//?` in `SystemBus::externalInterruptTaken`); the console.
   - **Measured, on the emulator of 8e1ebd45:** `scu_mac` passes, external 00's handler 120 entries, the named bit set
     in 120, another in 0. The control, `scu_mac_ist_control`, names it as libyaul did (bit 31): the named bit set in
     0, another in 120, and it fails; objdump shows the two handlers test 0x00010000 and the carry of `shll` (bit 31).
