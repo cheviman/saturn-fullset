@@ -6838,6 +6838,24 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     the native with Sega's firmware (on the spec side's machine) and with ours gives the same frames and state hash.
     #9's Done when stays: the ten games boot with the SH-1 running a firmware, ours.
   - The high-level CD block is kept after that as an option, not removed, until ours boots the ten games.
+  - **Changed 05-12-2026 (Sebas, #9): the board and our firmware are built now, without waiting for the ROM.**
+    Dumping it means desoldering the SH-1 or a fake MPEG card (the only known dumps, `research.md`), and neither
+    will be done; the MiSTer core carries the ROM in its repo, which stays undownloaded. So the low-level CD block
+    is built without Sega's firmware ever being run:
+    - **The board in the native**: an SH7034 (the SH-2 core's interpreter restricted to the SH-1's instructions,
+      with the SH7034's on-chip units from Hitachi's manual), the YGR019 between the host, the SH-1 and the drive,
+      the buffer RAM and the drive on the other end of the serial link. MiSTer's `YGR019.sv` and `saturncdd.cpp`
+      are a second reading (`research.md`), never the source: what only they say is a `//?`.
+    - **Our firmware** answers the host as the high-level CD block does today: its rules, with their sources,
+      are the specification, written as C for the SH-1 behind a thin hardware layer, so its logic is also tested
+      on the host.
+    - **The judge without Sega's firmware**: the ten games boot on the low-level CD block, their frames A/B against
+      the high-level one are checked, and what the console shows from the SH-2's side (command answer times, the
+      periodic report) is what times both. A delay of our firmware nobody measured is ours, not the console's, and
+      says so with a `//?`; the same holds for the high-level one today.
+    - **The toolchain generates no SH-1 code**: `sh2eb-elf-gcc -m1` is "not supported by this configuration"
+      (05-12-2026, GCC 14.3.0, one multilib), and `-m2` code uses SH-2-only instructions (`mul.l`, `dt`).
+      `sh2eb-elf-as -isa=sh` does reject them, which is how a firmware image is checked to hold SH-1 code only.
 
 - **The colour calculation ratio is the manual's table: ratio n blends top : second = (31 - n) : (n + 1) in 32nds**
   (04-12-2026, #169; ST-058-R2 pp. 243-244, the Color Calculation Ratio Register's table, 00000 = 31:1 to 11111 =
