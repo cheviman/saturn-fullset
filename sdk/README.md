@@ -93,6 +93,12 @@ come on top of this (the SDK milestone's issues).
    one dot more for each 8 bytes the VDP1 started further on: 1, 5 and 9 dots at +0, +4 and +8 are its controls,
    and +1 to +3 are the question (the manual fixes those two bits at 0, ST-013-R3 6.5, p. 103).
 
+   `tests/vdp1_transp` is a console probe too (#282): the target `vdp1_transp_disc` builds a disc that fills
+   every case's dots with 0123H, draws polygons in colour mode 000 with CMDCOLR 8000H, FC00H and 0000H, MSB-on
+   polygons and an RGB sprite with words without the MSB, SPD 0 and 1, and prints the words read back from the
+   frame buffer. A colour with its low bits set, MSB on over the fill, RGB 0000H and a case nothing draws are its
+   controls on the same screen.
+
    The model viewer (#86) draws `samples/viewer/model.obj`, with its `model.mtl` and `model.png`, as the
    build converts them (`saturn_add_asset FORMAT mesh`), and the pad turns the model (the D-pad), moves the
    camera (B with the D-pad) and zooms (L and R); START goes back to the first view, where the front is
@@ -1522,6 +1528,24 @@ python3 sdk/tests/framecheck.py build/sdk/tests/sh2_exceptions/sh2_exceptions.cu
 python3 sdk/tests/framecheck.py build/sdk/tests/sh2_exceptions/sh2_exceptions_control.cue sdk/tests/sh2_exceptions/expected.json
 ```
 
+### The interrupt hold after LDC, STC, LDS and STS, on the console
+
+[`tests/sh2_irq_hold`](tests/sh2_irq_hold) is a disc for the console as much as for the emulator (#413): no
+interrupt is accepted at the boundary right after LDC, STC, LDS or STS (each of the 24 forms the SH7604 manual's
+table 4.10 names) nor between a delayed branch and its slot; the request is taken one instruction later. Each row puts
+a request on that boundary, the user break of channel B (before the next instruction, or after the one under test)
+or the division unit's overflow request pending when LDC lowers the mask, and prints the vector, where the PC was
+stacked (`+0` at once, `+1` one instruction late) and R6, how many of the instructions after the boundary ran. The
+controls put the same request after an ordinary instruction (NOP, MOV.L, a NOP in the slot), where it is taken at
+once, or none that can be taken. Every row is judged against the manual and the back screen goes green, or red; the
+control, `sh2_irq_hold_control`, expects row 01's NOP to hold, and must fail. The NMI and the IRL requests, which the
+program cannot place to the instruction, are in `emu/tests/sh2/irq_hold.cpp` only.
+
+```
+python3 sdk/tests/framecheck.py build/sdk/tests/sh2_irq_hold/sh2_irq_hold.cue sdk/tests/sh2_irq_hold/expected.json
+python3 sdk/tests/framecheck.py build/sdk/tests/sh2_irq_hold/sh2_irq_hold_control.cue sdk/tests/sh2_irq_hold/expected.json
+```
+
 ### The colour calculation ratio, on the console
 
 [`tests/cc_ratio`](tests/cc_ratio) is a disc for the console (#169): which blend the VDP2 makes of each ratio
@@ -1545,8 +1569,10 @@ py sdk/tests/cc_ratio/cc_ratio.py build/sdk/tests/cc_ratio/cc_ratio_control.cue 
 The pattern names are in VRAM-A0 and A1 only. The VDP2 reads them from two banks at most, one of A0 and B0 and one
 of A1 and B1 (ST-058-R2 p. 33, Figure 3.3); version 0.1 used all four, and the console lost NBG0's and NBG1's.
 `cc_ratio_swapped` breaks that rule on purpose, with NBG0 and NBG1 in VRAM-B and NBG2 and NBG3 in VRAM-A, to see on
-the console which screens lose their pattern names. It is no measurement of the ratio. On the native, which doesn't
-have the rule, it passes the same check as `cc_ratio`:
+the console which screens lose their pattern names. It is no measurement of the ratio. The console answered it
+(04-12-2026, #342): the A bank of each pair loses, so NBG2 and NBG3 draw nothing, NBG3's page marker included. The
+native does the same since #342, so the script sees no page and must fail with
+`FAIL pages seen [], not all 2: move CC_RATIO_FRAMES_*`; a pass means the native reads four banks again:
 
 ```
 py sdk/tests/cc_ratio/cc_ratio.py build/sdk/tests/cc_ratio/cc_ratio_swapped.cue
