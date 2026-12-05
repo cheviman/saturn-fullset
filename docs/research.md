@@ -86,10 +86,33 @@ What they are good for here: a second reading of a chip where the manuals fall s
 test programs** to check the native emulator's fidelity. They are other implementations, not the
 console: what they show is measured against the hardware before it is believed.
 
-- **Saturn_MiSTer** (srg320): the MiSTer core, playable since 2022; in 05-2026 it was optimised
-  because it barely fitted the DE10-Nano. Its HDL for the VDP1 and VDP2 is a cycle-level reading to
-  compare with ours when ST-013-R3 or ST-058-R2 leave a behaviour open. //? Its licence and how its
-  chips' timing was obtained: not read yet.
+- **Saturn_MiSTer** (srg320, Sergiy Dvodnenko): the MiSTer core, playable since 2022; in 05-2026 it was
+  optimised because it barely fitted the DE10-Nano (98-99 % of its logic). Its HDL for the VDP1 and VDP2 is a
+  cycle-level reading to compare with ours when ST-013-R3 or ST-058-R2 leave a behaviour open. Read
+  05-12-2026: the work moved from srg320's repo (last push 10-2023) to MiSTer-devel's (last push 04-11-2026,
+  also an ST-V build). **No licence** in either: no LICENSE and no notice in its own files, so it is read for
+  facts and nothing of it is copied. **Its timings** were refined against "sstests", Celeriyacon's test
+  programs, which are not public (Ymir uses them too); no source says they or the core were measured on a
+  console, and srg320 himself denies the "100 % accurate" claim. So its waits and delays are another
+  emulator's numbers: they move nothing in the native until the console measures them.
+  - **Its CD block is low level**, which is what #9 needs: `rtl/Saturn/CD/` runs an SH-1 (`rtl/SH/SH7034`,
+    SCI0 on, the other units off) on the CD block's own ROM, with the board around it. **The ROM is in the
+    repo** (`rtl/cdb105.mif`, `cdb105m.mif`, `cdb106.mif`, `cdb106m.mif`, and `sh7034.mif` beside `CD.sv`:
+    16384 words of 32 bits, the SH7034's 64 KB): Sega's code shipped without a licence, the same case as the
+    ROM Ymir asks its user for, so it is not downloaded (the decision on #9 in `decisions.md`).
+  - **`YGR019.sv` is a reading of the gate array between the SH-1, the host and the drive**, the part of the
+    board no Sega manual describes from the SH-1's side. The host's command registers and the SH-1's reply
+    registers are separate (the host writes CR1-CR4 and reads RR1-RR4; the SH-1 the other way round), HIRQ
+    bits are set by the SH-1 writing ones and cleared by the host writing zeros, the data port goes through a
+    six-word FIFO fed by the SH-1's DMA channel 1, the drive's sectors reach DMA channel 0 one 16-bit word at
+    a time and raise an SH-1 interrupt after the sync and header, and the A-bus waits are fixed counts. Two
+    registers answer constants with no explanation (one SH-1 register reads 0x0016, the MPEG card 0x006C) and
+    the A-bus RQT pin is a TODO. A second reading to compare with what the spec side measures, not a source.
+  - **The drive is emulated in software on the ARM side** (`Main_MiSTer`, `support/saturn/saturncdd.cpp`): the
+    SH-1 and the drive swap 12-byte command and status frames over the SH-1's serial port with two handshake
+    lines, and `saturn.h` names the command codes (seek, security-ring seek, TOC, stop, read, pause, scans) and
+    the status codes (seek, data, audio, idle, open, no disc, security ring). Its seek delays are a formula
+    tuned by games (more time on a track change, a hack for Road Rash), not a measurement.
 - **INRESET** (@tellmit611, a small Japanese electronics company): its product is **Mark 16**, a Mega
   Drive compatible console on a Tang Primer 25K (Gowin GW5A-25) with an RP2350 for the menu, SD and
   USB, cores taken from MDTang, Genesis_MiSTer, fx68k and jotego's; crowdfunding planned for the first
@@ -203,7 +226,7 @@ console: what they show is measured against the hardware before it is believed.
 - tgm2p-decomp: https://github.com/masonc15/tgm2p-decomp
 - Ymir: https://emulation.gametechwiki.com/index.php/Ymir
 - YabaSanshiro's VDP1 on compute shaders: https://www.yabasanshiro.com/blog/2026-05-09_vdp1_emulation_with_compute_shader
-- Saturn_MiSTer: https://github.com/srg320/Saturn_MiSTer — optimisations of 05-2026: https://www.segasaturnshiro.com/2026/05/08/saturn-mister-core-optimizations-overcome-chock-full-fpga/
+- Saturn_MiSTer: https://github.com/MiSTer-devel/Saturn_MiSTer (current; the old one https://github.com/srg320/Saturn_MiSTer), its drive https://github.com/MiSTer-devel/Main_MiSTer/tree/master/support/saturn — the tests: https://www.segasaturnshiro.com/2025/11/14/tests-continue-to-pay-dividends-for-saturn-mister-core-development/ — optimisations of 05-2026: https://www.segasaturnshiro.com/2026/05/08/saturn-mister-core-optimizations-overcome-chock-full-fpga/
 - INRESET (Mark 16, Mark S planned): https://ninjaops001.github.io/inreset/en/index.html — https://x.com/tellmit611
 - SAROO: https://github.com/tpunix/SAROO (board, FPGA and both firmwares, GPL-3.0)
 - SAROO-FW: https://github.com/deadpahn/SAROO-FW — review: https://www.timeextension.com/reviews/saroo-a-usd60-sega-saturn-flash-cart-thats-worth-every-penny
