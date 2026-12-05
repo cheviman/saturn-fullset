@@ -5568,6 +5568,16 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     1.01a (U): every script of `sdk/tests/game2d`, with its controls (`sdk/README.md` has the commands). The
     costs in `game2d.h` are `cost.py`'s; its control took 16,040 cycles, 15,998 of them the loop's by the SH7604's
     manual. Not run: the console, Linux, macOS, htmlsaturn and the GNU make build.
+  - **`cost.c` times each pass with the SH-2's interrupts masked** (04-12-2026, #281). Every pass starts right
+    after endFrame, at the same point of the frame, so the least of eight doesn't leave out an interrupt that comes
+    there. Since #281 the native sends the batch of Janus's INTBACK continue (OPE 1) from V-BLANK-OUT plus the 300
+    us #426 measured on the console for the peripherals alone; before, 2,000 cycles after the continue. Its
+    interrupt (SCU vector 47) moved from 3,419 cycles after V-BLANK-OUT, while the program waits, to 8,542, inside
+    the pass, and the control took 17,232 cycles. Measured on Windows (MSVC Release, the native of f4ddd0b8 and of
+    #426's 474229ea): the masked test 16,048 on both; the old one 17,232 on f4ddd0b8 (FAIL) and 16,048 on
+    474229ea. Every other row of the masked test is within 9 cycles of the old test on 474229ea; the old test on
+    f4ddd0b8 also had the interrupt in a tile map's column (27,414 cycles; 21,797 masked, 21,806 on 474229ea).
+    `//?` The continue's own time with OPE 1 isn't measured on the console.
 
 - **A misaligned access reaches the bus at the address its size aligns, and a longword in area 0 as two words at A
   and A|2** (30-11-2026, #233). The SH7604 manual leaves a misaligned word's or longword's data open ("the data
