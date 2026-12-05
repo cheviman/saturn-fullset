@@ -3,7 +3,7 @@
 	Description:  The behavior of SGL and SBL functions, module system (#22)
 	Version:      0.2.0
 	Created:      28-11-2026
-	Modified:     30-11-2026
+	Modified:     01-12-2026
 	Author:       Sebastian Toyos
 -->
 # System: start, frames, interrupts, the slave, DMA
