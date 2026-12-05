@@ -1883,7 +1883,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     an odd XB. The native already dropped it.
   - **Issues:** a non-textured colour and an RGB word without the MSB treated as transparent (#282), the end codes in
     64 and 128 colours and with inversion (#283), Gouraud's value at a vertex (#285): fixed or chosen on 02-12-2026
-    (the entry below), the test has their cases since; the vertex range is #146's.
+    (the entry below; #285's stepping measured on the console 04-12-2026), the test has their cases since; the vertex range is #146's.
   - `//?`: pages 77, 83, 86-88 and 90 are only pictures in the repository's copy of the manual (htmlsaturn's
     `docs/ST-013-R3-061694.md`); what the test takes from them is what the readable pages repeat (CMDCTRL's Dir
     bits, Figure 8.3 p.142; the SPD and ECD rows, p.147) and the code values decisions #129 already uses.
@@ -1923,14 +1923,34 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     256 with FFH) keeps the character's dots 3, 4 and 6-F (1BFF). The native from this branch gives the same 28 rows.
     `//?`: normal sprites only; a scaled or distorted sprite with mirrored vertices walks its line from the other
     end, unmeasured.
-  - **Gouraud shading gives each vertex its own entry** (#285). Per channel (R, G and B), the manual adds to the
-    colour a value it interpolates across the four points, or two for a line (p.64, Table 5.3 p.65), so
-    the dot at a vertex takes that vertex's entry. The native stepped the colour before each dot and divided by the
-    dots (a line by its greedy walk's count, which it doesn't draw), so a line from 1FH to 00H over 16 dots began
-    at 1DH and a quad's last row and column stopped a step short of C and D. Now the first dot or row takes its
-    vertex's entry and the steps are the dots (rows) less one. `//?`: how the console steps between the vertices
-    (precision, rounding) the manual doesn't say; here a double per channel truncated, and the test checks the
-    vertices and that each channel stays between its two entries without turning back.
+  - **Gouraud shading steps as the console does: a character of the entries' values, drawn by Figure 6.5's
+    rules** (#285; 02-12-2026, measured on the console 04-12-2026). The manual says only that the R, G, and B values
+    are interpolated between the four points (two points for lines) (p.64, Table 5.3
+    p.65). #285's disc (`sdk/tests/vdp1_gouraud`, SAROO folder `285a-gouraud 8df9371`) draws lines of 16, 32 and 64
+    dots (both ways, vertical and slanted), polygons and a distorted sprite of 16 x 16 and 32 x 64 with 00H, 1FH and
+    10H at the vertices over the colour 10H a channel, reads the frame buffer back and prints each walk's channels
+    and a box sum. What the console drew: for a walk of n dots between entries a and b, the u = |b - a| + 1 values
+    from the lower entry to the higher are a character u dots wide drawn n dots long, each dot the character's dot
+    Figure 6.5 gives (p.82, `_figureDot`: reduced, the centre of its share; enlarged, the nearest), read from the
+    walk's start when the channel rises and from its end when it falls. So 00H to 1FH over 16 dots is 01H, 03H ...
+    1FH and 1FH to 00H is 1FH, 1DH ... 01H: a vertex takes its own entry only when the walk is at least as long as
+    the values; over 64 dots, 00H 00H 01H 01H ... 1FH 1FH, and 00H to 01H turns at the middle dot. A quad takes A to
+    D and B to C over its rows by the same rule, then each row from its left entry to its right: the polygon's
+    corner A reads FC21H (R 01H, G 01H), not A's entry. The sprite drew the polygon's dots exactly. The ten parts
+    whose dots sit where the native puts them give the console's box sums dot for dot (the eleventh, a slanted
+    line, has the same values in other rows: #458).
+    - **Dead: each vertex takes its own entry, the steps a double from it** (02-12-2026, 2c237b69). It read
+      "interpolated between the points" as reaching each point; the console's first dot of a 00H-1FH line over 16
+      dots is 01H. The test it brought (each corner its entry, each channel monotonic between) checked that reading,
+      not the console.
+    - `//?`: a tie in the enlarged rule (a half going down) never came up in the disc's walks, and neither did a
+      slanted quad's row, whose greedy dots are counted as the texture counts them (`_drawQuad`).
+    - Measured on Windows: `vdp1_commands` passes 95 of 95, the ten console sums among them; the control, this
+      test on the core before (8df93710), fails the seven parts with a gradient and passes LK, PK and PF, whose
+      tables are flat. emu ctest 52 of 52. The disc on the native gives the console's summary page but LD32 (#458);
+      its draw end comes after 1 FRT tick, the console's after 1214 (#428). The games A/B (`build/i117_games_ab.py`,
+      the eleven runs, `--jobs 2`): 41 of 41 frames the same pixel for pixel; whether those frames draw Gouraud at
+      all wasn't looked at. Linux and macOS not run.
   - Measured on Windows, the three with #281's SMPC change at the branch's last commit: `vdp1_commands` passes 86
     of 86; the control, this test on the core before (9212ad39), fails the eight new cases (non-textured colours
     with SPD 0 and MSB on over colour 0000H; the end codes in 64 and 128 colours with ECD 0 and with inversion;
