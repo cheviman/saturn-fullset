@@ -103,7 +103,7 @@ def main():
 		print(f"meter_limits.py: {e}")
 		return 2
 	if run.kind != "native":
-		print("meter_limits.py: --mednafen-debug is the native emulator's (saturn_headless)")
+		print("meter_limits.py: --mednafen-debug is the native emulator's (chevoz_headless)")
 		return 2
 	print(f"emulator: {run}")
 

@@ -14,7 +14,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 
-// The Mednafen debug port, a byte written there is captured by saturn_headless --mednafen-debug.
+// The Mednafen debug port, a byte written there is captured by chevoz_headless --mednafen-debug.
 #define DEBUG_PORT	(*(volatile uint8_t *)0x22100001UL)
 
 static void

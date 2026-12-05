@@ -348,7 +348,7 @@ def run(path, screen, names, buttons=(), function="drawScene"):
 		raise ValueError("%s: an if without its end" % path)
 
 
-# The FNV-1a hash of saturn_headless's --frame-hashes (emu/src/headless/headless.cpp, fnv1a), over the frame's RGBA
+# The FNV-1a hash of chevoz_headless's --frame-hashes (emu/src/headless/headless.cpp, fnv1a), over the frame's RGBA
 # bytes, each channel its 5 bits with three zeros under them and the alpha 255.
 FNV_OFFSET = 0x811C9DC5
 FNV_PRIME = 0x01000193

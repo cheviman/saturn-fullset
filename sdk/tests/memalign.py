@@ -150,7 +150,7 @@ def main():
 		return 2
 	print(f"emulator: {run}")
 	if run.kind != "native":
-		print("memalign: --sci-out is the native emulator's (saturn_headless, #149)", file=sys.stderr)
+		print("memalign: --sci-out is the native emulator's (chevoz_headless, #149)", file=sys.stderr)
 		return 2
 
 	cache = Path(args.build).resolve() / "CMakeCache.txt"

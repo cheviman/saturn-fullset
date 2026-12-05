@@ -6943,6 +6943,33 @@ The frame of the project. The work itself lives in the repository's GitHub issue
       - The paced window, frames 9060-9900: a7ac8da9 44.2, 43.3 and 43.7 fps with 768-854 empty-queue frames; the
         merge 59.7, 59.5 and 55.7 with 34, 59 and 143. The third run's shortfall is not explained.
 
+### The native emulator is chevoz (#459, 05-12-2026)
+
+- **"saturn" was a generic name** for the program (Sebas, 04-12-2026), the same word as the console it emulates.
+  The emulator is **chevoz**: the window `chevoz`, the headless `chevoz_headless`, the CMake project `chevoz_emu`,
+  the targets `chevoz_core`, `chevoz_machine`, `chevoz_imgui` and `chevoz_stb_image`, and the build options
+  `CHEVOZ_WINDOW`, `CHEVOZ_DEV_LAYER`, `CHEVOZ_PROGRAMS`, `CHEVOZ_PGO` and `CHEVOZ_CORE_BEFORE_1FD8DA5` (they
+  were `SATURN_WINDOW`, `SATURN_DEV_LAYER` and `SATURN_EMU_*`). The window's title and brand, its messages'
+  prefix, its log (`chevoz.log`), its library cache's header and its data folder
+  (`%APPDATA%\saturn-fullset\chevoz` and the same under Linux's and macOS's data folders) change with it.
+- **What stays "saturn":** what names the console. Every "Saturn" in the docs, the SDK's tools and presets
+  (`cmake --preset saturn`, `saturn.cmake`, `SATURN_*` of the SDK's build), the repository, and the C++
+  namespace `saturn`. The namespace is the emulated machine's (`saturn::machine`, the chips), not the program's,
+  and renaming it would move every source file for no change in behaviour.
+- **History keeps the old names:** the entries above and the SGL spec's records quote the commands as they ran.
+- **The old data folder is not moved:** a window that ran before finds an empty `chevoz` folder (settings, library
+  folders, save states and backup memories start over). Moving `saturn-fullset\saturn` to `saturn-fullset\chevoz`
+  by hand keeps them; the library cache rebuilds by itself, as its header changed.
+- **Measured, 05-12-2026:**
+  - **Windows** (MSVC): the build gives `chevoz.exe` and `chevoz_headless.exe` and no `saturn*`, and ctest
+    passes 67 of 67. The SDK README's emulator commands pass on `chevoz_headless`, over round 8's SDK build:
+    `files_sample`, `blend_sample`, `vdp1_callback`, and `framecheck` through `emulator.ini` (sh2_exceptions,
+    input's pad). `power_on_first` passes on Daytona then Sonic. The ten games and Daytona's race match
+    a03f59c9's `saturn_headless`: 41 of 41 frames the same picture.
+  - **Linux** (WSL, GCC): the build gives `chevoz` and `chevoz_headless`, ctest passes 61 of 61 (the six tests
+    that need the generated case files don't register there), and `power_on_first` passes.
+  - **Not measured:** macOS; the SDK's full joint run, which the rename doesn't change (no SDK program).
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

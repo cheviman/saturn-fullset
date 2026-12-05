@@ -1000,7 +1000,7 @@ def run_native(args, folder):
 	run = framecheck.resolve_run(args)
 	print(f"emulator: {run}")
 	if run.kind != "native":
-		print("sgl_list.py: --sci-out is the native emulator's (saturn_headless, #149)")
+		print("sgl_list.py: --sci-out is the native emulator's (chevoz_headless, #149)")
 		return 1
 	cases = folder / "cases"
 	cases.mkdir(exist_ok=True)

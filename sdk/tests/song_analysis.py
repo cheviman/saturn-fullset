@@ -2,7 +2,7 @@
 Name:         song_analysis.py
 Description:  The analysis of the sequence test (#107), which song.py runs: every note of song.mid, as
               song_reference.py reads it with song.sf2, must key a slot on in the native emulator's record of the
-              SCSP's key ons and offs (saturn_headless --scsp-keys, #200) within a tick of its time, with the pitch,
+              SCSP's key ons and offs (chevoz_headless --scsp-keys, #200) within a tick of its time, with the pitch,
               level, place, loop and sample the files ask for, and key it off within a tick of its end; a tempo set
               while the song plays scales the times after it, and a track turned off has its sounding note keyed off
               and none keyed on until it is on again. What changes a sounding note (#203): every pitch bend, fade and

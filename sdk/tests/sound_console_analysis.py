@@ -10,7 +10,7 @@ Created:      27-11-2026
 Modified:     27-11-2026
 Author:       Sebastian Toyos
 
-The reference is the program's results (main.c) and the SCSP's key ons (saturn_headless --scsp-keys, #200): the
+The reference is the program's results (main.c) and the SCSP's key ons (chevoz_headless --scsp-keys, #200): the
 origin is the tone16's key on, and each part's window is cut from the audio around its frames, never from the
 emulator's clock. The kinds' numbers are main.c's, and the controls (KIND_PCM_MIX_SWAPPED, KIND_CD_SIDES_SWAPPED)
 are kinds the program never writes, to check the sides are not exchanged.

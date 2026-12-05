@@ -19,7 +19,7 @@ nothing may leave TxD, so its file must be empty.
 The first draft of this script was the local worker's, reviewed.
 
 The discs are either built from sdk/tests/stdio (the reference build of the sdk gives the toolchain and the
-settings, as sci_out.py does) or taken from --discs. The emulator is the native one (saturn_headless),
+settings, as sci_out.py does) or taken from --discs. The emulator is the native one (chevoz_headless),
 as --sci-out is its option; htmlsaturn has no such option and stays as it is.
 
     py sdk/tests/stdio.py [reference] [--discs DIR] [--emulator native|htmlsaturn|PATH]
@@ -118,7 +118,7 @@ def main():
 	print(f"emulator: {run}")
 
 	if run.kind != "native":
-		print("stdio.py: --sci-out is the native emulator's (saturn_headless, #149); htmlsaturn stays as it is", file=sys.stderr)
+		print("stdio.py: --sci-out is the native emulator's (chevoz_headless, #149); htmlsaturn stays as it is", file=sys.stderr)
 		return 2
 
 	base = keep if keep else Path(tempfile.mkdtemp(prefix="janus-stdio-"))

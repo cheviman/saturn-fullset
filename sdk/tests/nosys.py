@@ -44,7 +44,7 @@ def main():
 	print(f"emulator: {run}")
 
 	if run.kind != "native":
-		print("nosys.py: --mednafen-debug and the end's registers are the native emulator's (saturn_headless); "
+		print("nosys.py: --mednafen-debug and the end's registers are the native emulator's (chevoz_headless); "
 			"htmlsaturn stays as it is", file=sys.stderr)
 		return 2
 

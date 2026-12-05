@@ -17,7 +17,7 @@ the emulator's SCI matches the hardware's timing. The control disc runs the same
 TDRE stays at 1 (SH7604 manual, 13.2.6, TE) and nothing may leave TxD, so its file must be empty.
 
 The discs are either built from sdk/tests/sci (the reference build of the sdk gives the toolchain and the
-settings, as m68k_counter.py does) or taken from --discs. The emulator is the native one (saturn_headless),
+settings, as m68k_counter.py does) or taken from --discs. The emulator is the native one (chevoz_headless),
 as --sci-out is its option; htmlsaturn has no such option and stays as it is.
 
     py sdk/tests/sci_out.py [reference] [--discs DIR] [--emulator native|htmlsaturn|PATH]
@@ -209,7 +209,7 @@ def main():
 	print(f"emulator: {run}")
 
 	if run.kind != "native":
-		print("sci_out.py: --sci-out is the native emulator's (saturn_headless, #149); htmlsaturn stays as it is", file=sys.stderr)
+		print("sci_out.py: --sci-out is the native emulator's (chevoz_headless, #149); htmlsaturn stays as it is", file=sys.stderr)
 		return 2
 
 	base = keep if keep else Path(tempfile.mkdtemp(prefix="janus-sci-"))

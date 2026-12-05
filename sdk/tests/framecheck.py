@@ -3,7 +3,7 @@
 # Description:  Checks a frame against expected.json, the same way on every emulator (#154): the whole frame against
 #               a reference PNG (its pixels of alpha 0 left undecided, #120) and/or named regions, in 5 bits a
 #               channel. The emulator only runs the disc and writes the frame, the dump and the input steps; the
-#               check is here once, so htmlsaturn's frame.mjs and the native saturn_headless are judged alike.
+#               check is here once, so htmlsaturn's frame.mjs and the native chevoz_headless are judged alike.
 #               Every run starts with no frame and no dump from an earlier one (#405).
 # Version:      0.1.2
 # Created:      22-11-2026
@@ -276,7 +276,7 @@ BIOS_FILES = {
 
 
 class Run:
-	"""What a test runs on: kind is "native" (path the saturn_headless executable) or "htmlsaturn" (path the
+	"""What a test runs on: kind is "native" (path the chevoz_headless executable) or "htmlsaturn" (path the
 	checkout), bios the BIOS file."""
 	def __init__(self, kind, path, bios):
 		self.kind, self.path, self.bios = kind, path, bios
@@ -288,7 +288,7 @@ class Run:
 def add_emulator_args(parser):
 	"""The options every frame-checked test takes: they override emulator.ini."""
 	parser.add_argument("--emulator", metavar="native|htmlsaturn|PATH",
-		help="the emulator: native or htmlsaturn (its path from the config), or a path: saturn_headless, or "
+		help="the emulator: native or htmlsaturn (its path from the config), or a path: chevoz_headless, or "
 		"htmlsaturn's checkout folder (default: the config's [emulator] use)")
 	parser.add_argument("--config", metavar="INI", help="the parameters file (default: %s)" % DEFAULT_CONFIG.name)
 	parser.add_argument("--bios", metavar="us|eur|jp|PATH", help="the BIOS (default: the config's [bios] default, else us)")
@@ -326,7 +326,7 @@ def resolve_run(args):
 	if kind == "htmlsaturn" and not (path / "headless.mjs").is_file():
 		raise ValueError("%s: not an htmlsaturn checkout (no headless.mjs)" % path)
 	if kind == "native" and not path.is_file():
-		raise ValueError("%s: no such saturn_headless" % path)
+		raise ValueError("%s: no such chevoz_headless" % path)
 
 	bios = args.bios or get("bios", "default") or DEFAULT_BIOS
 	if bios in BIOS_FILES:

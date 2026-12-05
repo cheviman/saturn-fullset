@@ -100,7 +100,7 @@ def main():
 	print(f"emulator: {run}")
 
 	if run.kind != "native":
-		print("long_names.py: --sci-out is the native emulator's (saturn_headless, #149)", file=sys.stderr)
+		print("long_names.py: --sci-out is the native emulator's (chevoz_headless, #149)", file=sys.stderr)
 		return 2
 
 	base = keep if keep else Path(tempfile.mkdtemp(prefix="janus-long-names-"))

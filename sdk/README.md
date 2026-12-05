@@ -13,7 +13,7 @@ come on top of this (the SDK milestone's issues).
 | `cmake/` | the toolchain file, libjanus's build in CMake, and `saturn_add_disc` |
 | `samples/` | the samples, each one with the `expected*.json` its frame is checked against |
 | `template/` | what `janus new` copies into a new project (`.in` files get the project's name, title and Janus's folder) |
-| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`saturn_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/`, `sprite_types/` and `modes/` its fades and windows, its scroll planes, its rotation planes, its sprites over planes and its display modes; `cc_ratio/` a colour calculation ratio sweep for the console (#169); `mm/`, `smpc/`, `vdp2/`, `sprite_vram/` and `plane_banks/` build parts of Janus on the PC and check them |
+| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`chevoz_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/`, `sprite_types/` and `modes/` its fades and windows, its scroll planes, its rotation planes, its sprites over planes and its display modes; `cc_ratio/` a colour calculation ratio sweep for the console (#169); `mm/`, `smpc/`, `vdp2/`, `sprite_vram/` and `plane_banks/` build parts of Janus on the PC and check them |
 
 ## From nothing to a disc
 
@@ -1203,7 +1203,7 @@ scsp_sound_level_set(0, 0x10, 0x0F);       // TL 6 dB down; only the right chann
 scsp_sound_stop(0);
 ```
 
-The check, [`tests/sound`](tests/sound), native only (it reads the audio of `saturn_headless --audio`):
+The check, [`tests/sound`](tests/sound), native only (it reads the audio of `chevoz_headless --audio`):
 five discs from one program, a 16-bit and an 8-bit sample each played, changed in level and pan and stopped,
 both mixed, and two controls (no play; the 68000 stopped, so the commands wait in the queue). The output is
 compared against the samples the program generated and the manual's rate, TL and pan, never against an
@@ -1279,7 +1279,7 @@ voices at once (it gives the newest note the voice of the oldest) and when it do
 leaves, with the numbers; it says what of the .mid and the .sf2 it doesn't carry (envelopes, filters, LFOs, modulation
 and the other controllers, pressure; docs/decisions.md).
 
-The check, [`tests/song`](tests/song), native only (it reads `saturn_headless --scsp-keys`, #200): four discs from
+The check, [`tests/song`](tests/song), native only (it reads `chevoz_headless --scsp-keys`, #200): four discs from
 one program play [`make_song.py`](tests/song/make_song.py)'s song (six tracks, three tempos, layered and stereo
 instruments, drums, and a track of pitch bends, the sustain pedal, a fade and a pan, and a note bent and faded in
 its 2-second release) as written, with its tempo
@@ -1434,7 +1434,7 @@ cd_block_cdda_stop();                                     // the motor stops
 
 One pickup: a data read while a track plays stops the track, and it doesn't come back by itself.
 
-The check, [`tests/cdda`](tests/cdda), native only (it reads `saturn_headless --audio`): seven discs from one
+The check, [`tests/cdda`](tests/cdda), native only (it reads `chevoz_headless --audio`): seven discs from one
 program, each with a data track and a 4-second audio track of known samples (a played track, played twice
 with its level halved, paused and stopped, a data read while it plays, two controls: no level, no play, and a
 track repeated twice with a Reset Selector in its third pass, when the CD block's reports carry the repeat
@@ -1479,7 +1479,7 @@ part, blinking while frames come. At the end every part says "ok" when its comma
 refused ("complete! page 1 of 1").
 
 `sound_console.py` writes the audio track, builds the disc and runs it on the native emulator (native only: it
-reads `saturn_headless --scsp-keys`, #200), and checks the audio part by part against the parts' kinds the program
+reads `chevoz_headless --scsp-keys`, #200), and checks the audio part by part against the parts' kinds the program
 writes into VDP2 VRAM: silence, a centred sound, half the amplitude (TL 10H), one side alone (DIPAN 0FH and 1FH),
 each tone on its side and the CD's channels by their pitch (Goertzel), all from the tones' and the track's own
 periods and the manual, never an earlier output; and every run also checks the check, with the run's own audio
@@ -1493,7 +1493,7 @@ python3 sdk/tests/sound_console.py build/sdk --keep build/sound_console
 
 ### What the SCI sends
 
-The native emulator writes every character the SH-2s' serial port (SCI) sends: `saturn_headless
+The native emulator writes every character the SH-2s' serial port (SCI) sends: `chevoz_headless
 --sci-out <file>`, one line `<frame> <master|slave> <cycle> <byte>` each, the cycle the character's last
 stop bit ended on that CPU's counter (#149). A program's serial output, the SDK's own included (#26),
 is checked against that file. The check of the emulator itself, [`tests/sci`](tests/sci): the master sends
@@ -1762,7 +1762,7 @@ function to read what it leaves there.
 
 The DSP's programs are written in the SCU User's Manual's mnemonics and assembled by `satdsp` (`tools/README.md`).
 `saturn_add_dsp_program(<program> <source.dsp>)` does it in the build: the program includes `<symbol>.h` for the
-words `scu_dsp_program_load` takes and each label's address. `saturn_headless --dump` writes the DSP's registers,
+words `scu_dsp_program_load` takes and each label's address. `chevoz_headless --dump` writes the DSP's registers,
 its data RAM, and its program as `satdsp` reads it; `--scu-dsp-trace` and `--scu-dsp-break` follow it command by
 command (`emu/README.md`).
 
@@ -2087,32 +2087,32 @@ python3 sdk/tests/long_names.py build/sdk
 The check of the file listing sample, [`tests/files_sample`](tests/files_sample): a port of libyaul-examples' cd-block, which lists the disc's root and scrolls it (#80). The program runs on discs of 8 and 154 entries, checking the initial listing and the scroll; the control is the SDK before the fix, where the 154-entry listing scrolls wrong.
 
 ```
-python3 sdk/tests/files_sample.py build/sdk --emulator <saturn_headless> --bios us --bios-dir <folder>
-python3 sdk/tests/files_sample.py <build of the SDK before #80> --control --emulator <saturn_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/files_sample.py build/sdk --emulator <chevoz_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/files_sample.py <build of the SDK before #80> --control --emulator <chevoz_headless> --bios us --bios-dir <folder>
 ```
 
 The check of the software blending sample, [`tests/blend_sample`](tests/blend_sample): a port of libyaul-examples' vdp1-software-blending, which moves an additive flare with the pad (#79). The test compares the frame dot by dot with a model at start, after Down held, and after Down and Right held; the control is the SDK before the fix, where the flare is added twice, and the control-clamp is the current SDK with the example's original clamp, where the writes go past the frame buffer.
 
 ```
-python3 sdk/tests/blend_sample.py build/sdk --emulator <saturn_headless> --bios us --bios-dir <folder>
-python3 sdk/tests/blend_sample.py <build of the SDK before #79> --control --emulator <saturn_headless> --bios us --bios-dir <folder>
-python3 sdk/tests/blend_sample.py build/sdk --control-clamp --emulator <saturn_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/blend_sample.py build/sdk --emulator <chevoz_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/blend_sample.py <build of the SDK before #79> --control --emulator <chevoz_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/blend_sample.py build/sdk --control-clamp --emulator <chevoz_headless> --bios us --bios-dir <folder>
 ```
 
 The check of the VDP1 render callback's count, [`tests/vdp1_callback`](tests/vdp1_callback): a program that syncs 20 lists per interval mode (0, -1, -2, -3, 1, 2) and counts the render callback's calls (#79). The fixed SDK gives 20 callbacks for 20 lists in every mode; the control is the SDK before the fix, where the count is wrong for modes -2, -3, 1, and 2. Two more sets check a render callback longer than the V blank (#437): `long` runs every mode with a callback of 190 lines and the pad's Down held, read at every list, then released after them while the disc syncs more lists until it reads the release; `vblank` syncs every list of the automatic mode inside the V blank. Every list must finish with one callback, and the long discs must read Down and its release. Their control is no flag: run against the SDK before #437, `--set long` must fail (0 never finishes its first list, -1 never reads the release) and so must `--set vblank` (no callback for its lists).
 
 ```
-python3 sdk/tests/vdp1_callback.py build/sdk --emulator <saturn_headless> --bios us --bios-dir <folder>
-python3 sdk/tests/vdp1_callback.py <build of the SDK before #79> --control --emulator <saturn_headless> --bios us --bios-dir <folder>
-python3 sdk/tests/vdp1_callback.py <build of the SDK before #437> --set long --emulator <saturn_headless> --bios us --bios-dir <folder>
-python3 sdk/tests/vdp1_callback.py <build of the SDK before #437> --set vblank --emulator <saturn_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/vdp1_callback.py build/sdk --emulator <chevoz_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/vdp1_callback.py <build of the SDK before #79> --control --emulator <chevoz_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/vdp1_callback.py <build of the SDK before #437> --set long --emulator <chevoz_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/vdp1_callback.py <build of the SDK before #437> --set vblank --emulator <chevoz_headless> --bios us --bios-dir <folder>
 ```
 
 The check of a lost INTBACK answer, [`tests/intback_drop`](tests/intback_drop) (#443): the `drop` disc reads the pad's Down, masks the SMPC's interrupt across one VBLANK-IN so that the INTBACK issued at the first gets no answer, counts the fields of the next 60 that complete a collection and waits for Down released; the `none` disc does the same without the mask. Both must read Down, complete collections after it and read the release. An INTBACK still pending at the VBLANK-IN after its own, with SF ready, ran out of time (ST-169-R1 p.50) and is dropped and issued again. The control is no flag: run against the SDK before #443, `drop` must fail (no collection after the drop, the release never read: the pads stay dead) and `none` pass.
 
 ```
-python3 sdk/tests/intback_drop.py build/sdk --emulator <saturn_headless> --bios us --bios-dir <folder>
-python3 sdk/tests/intback_drop.py <build of the SDK before #443> --emulator <saturn_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/intback_drop.py build/sdk --emulator <chevoz_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/intback_drop.py <build of the SDK before #443> --emulator <chevoz_headless> --bios us --bios-dir <folder>
 ```
 
 A file can go on the disc compressed (#34): `saturn_add_disc(... COMPRESSED <file>...)` packs each with
@@ -2144,7 +2144,7 @@ python3 sdk/tests/fs_load.py build/sdk
 Every Get Then Delete Sector Data (0x63) Janus sends asks for one sector (#392): `cd_block_sectors_read()`,
 `cd_block_transfer_data()` and `cd_block_transfer_data_dmac()` take a longer read one sector a command, because a
 SAROO answers a command of several sectors with the first and loads the next ones while the SH-2 reads them. The
-check, [`tests/cd_load`](tests/cd_load) (native only: it reads `saturn_headless --events`), has a disc for each of
+check, [`tests/cd_load`](tests/cd_load) (native only: it reads `chevoz_headless --events`), has a disc for each of
 #392, #393, #394 and #409; its `sectors` disc reads a file with `cd_block_sectors_read()` three ways and asks
 `cd_block_transfer_data()` and `cd_block_transfer_data_dmac()` for 4 sectors each, and every 0x63 in the native's
 command log must ask for 1, with the bytes right. The control is the SDK before the change (`--control`, given the

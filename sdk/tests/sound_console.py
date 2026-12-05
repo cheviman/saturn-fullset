@@ -12,7 +12,7 @@ Modified:     27-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #13): the test plays a sound disc through the SCSP. The reference is the program's
-results (main.c) and the SCSP's key ons (saturn_headless --scsp-keys, #200). The check is against what the program
+results (main.c) and the SCSP's key ons (chevoz_headless --scsp-keys, #200). The check is against what the program
 was given, not against a second build. The keys are read from the --scsp-keys record the emulator writes (#200),
 and the audio from the WAV the emulator writes (--audio, #105). The VDP2 VRAM results are read from the raw dump
 the emulator writes after the frames it runs (--dump, #154).
