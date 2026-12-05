@@ -92,9 +92,22 @@ console: what they show is measured against the hardware before it is believed.
   05-12-2026: the work moved from srg320's repo (last push 10-2023) to MiSTer-devel's (last push 04-11-2026,
   also an ST-V build). **No licence** in either: no LICENSE and no notice in its own files, so it is read for
   facts and nothing of it is copied. **Its timings** were refined against "sstests", Celeriyacon's test
-  programs, which are not public (Ymir uses them too); no source says they or the core were measured on a
-  console, and srg320 himself denies the "100 % accurate" claim. So its waits and delays are another
-  emulator's numbers: they move nothing in the native until the console measures them.
+  programs, which are not public (Ymir uses them too), and srg320 himself denies the "100 % accurate" claim;
+  but he also **measured the console with a logic analyser** (`Saturn_hw`, below). So a wait of the core is
+  another emulator's number, and what moves the native is the capture it came from, read again here.
+- **Saturn_hw** (srg320, no licence, 2021-2026): his notes and **logic analyser captures of a console**, as
+  screenshots with the sample count of every edge. `SCU/logs` (85 MHz, 2022): the SCU's accesses to the CD
+  block's registers and data port, the SCSP's RAM and registers, the VDP1's and VDP2's VRAM and registers, the
+  SCU's indirect and A-bus to B-bus DMA, with every bus strobe and wait. `DCC/logs` (85 MHz): LWRAM, ROM and
+  SRAM reads, the slave SH-2's IRL at VBLANK in and out. `CDB/logs 40MHz` (2022): the CD block's side, the
+  A-bus read by the CPU and by DMA with AWAIT, the data port and HIRQ registers word and long, DREQ0, IRQH,
+  REG1A turning DREQ0 off, a data transfer to the host word by word, and the A-bus during Get TOC, Get File
+  Info, Get Hardware Info and Get Then Delete Sector Data. Also `CDB/YGR.xlsx`, his map of the gate array from
+  the SH-1's side (data port with a FIFO "depth 6-8 words", TRCTL, CDIRQL/U and masks, RR1-RR4, REG1A's data
+  write enable, HIRQ set by ones, several bits `???`), and `SCU/B-Bus.xlsx`, `SCU/SCU DSP.xlsx`. They are
+  someone else's measurements of the hardware: they can time the native once a capture of ours, or a
+  probe on our console, agrees with one of them (the control). **`CDB/cdb105.asm` and `cdb105.inc` are the
+  disassembly of Sega's firmware: spec side only, not opened.**
   - **Its CD block is low level**, which is what #9 needs: `rtl/Saturn/CD/` runs an SH-1 (`rtl/SH/SH7034`,
     SCI0 on, the other units off) on the CD block's own ROM, with the board around it. **The ROM is in the
     repo** (`rtl/cdb105.mif`, `cdb105m.mif`, `cdb106.mif`, `cdb106m.mif`, and `sh7034.mif` beside `CD.sv`:
@@ -260,6 +273,7 @@ console: what they show is measured against the hardware before it is believed.
 - Ymir: https://emulation.gametechwiki.com/index.php/Ymir
 - YabaSanshiro's VDP1 on compute shaders: https://www.yabasanshiro.com/blog/2026-05-09_vdp1_emulation_with_compute_shader
 - Saturn_MiSTer: https://github.com/MiSTer-devel/Saturn_MiSTer (current; the old one https://github.com/srg320/Saturn_MiSTer), its drive https://github.com/MiSTer-devel/Main_MiSTer/tree/master/support/saturn — the tests: https://www.segasaturnshiro.com/2025/11/14/tests-continue-to-pay-dividends-for-saturn-mister-core-development/ — optimisations of 05-2026: https://www.segasaturnshiro.com/2026/05/08/saturn-mister-core-optimizations-overcome-chock-full-fpga/
+- Saturn_hw (logic analyser captures): https://github.com/srg320/Saturn_hw
 - Sega-Saturn-CDB-Emulator: https://github.com/LysergicWarp/Sega-Saturn-CDB-Emulator — its firmware guides: https://github.com/LysergicWarp/Sega-Saturn-CDblock-Reverse-Engineering-Documentation
 - The CD block dumps: https://segaxtreme.net/threads/saturn-cd-block-rom-dumped-again.24610/ and https://assemblergames.org/viewtopic.php?t=40344
 - INRESET (Mark 16, Mark S planned): https://ninjaops001.github.io/inreset/en/index.html — https://x.com/tellmit611
