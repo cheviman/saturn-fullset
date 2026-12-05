@@ -3617,6 +3617,32 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - The test, `emu/tests/cd/cr_latches.cpp` 0.3.0: the disc's rows against the console column above, and the native
     before 1fd8da5 as its control, which fails all eight. #232's third check (a misaligned longword at 0x25890027
     changes nothing) is gone: the console proved it wrong.
+- **The console's CD block under CDOFF and CDON: held it reads FFFF, released it comes up in ~27 fields**
+  (04-12-2026, #280). Asked of the console's own block by `sdk/tests/cd_onoff` 0.1.0 through SAROO's switch, as
+  cr_latches did (SS_CTRL B000 -> 3000, CDON; no disc in the drive), photographed 04-12-2026. The native's column is
+  the same disc on `saturn_headless` (US BIOS 1.01a, 2400 frames), no SAROO:
+  | step | console | native before | native |
+  |---|---|---|---|
+  | controls: OREG31 08/09 (Table 2.2), OREG10 3F (p.40) | ok | ok | ok |
+  | CDOFF: CR1-CR4 and HIRQ, at once and 1 s later | `FFFF` each | `0000` | `FFFF` |
+  | CDOFF: CR1 after the host wrote 1234; Get CD Status | `FFFF`; CMOK at once (HIRQ reads FFFF), CRs `FFFF` | `0000`; no CMOK | as the console |
+  | CDRES (OREG11 b6) after CDOFF / CDON | 0 / 1 | 0 / 1 | 0 / 1 |
+  | CDON: CR1-CR4 and HIRQ at the disc's first look | `0000` | the signature, HIRQ `0FE1` | `0000` |
+  | CDON: fields from the first look to "CDBLOCK" | 24, HIRQ `0BE1` | 0 | 24, HIRQ `0BE1` |
+  | CDON: filter 0's range; the sector put; free blocks | `000000/000000`; gone; 200 | the same | the same |
+  | CDON with the block on: a signature; filter 0 | none in 120 fields; kept | the same | the same |
+  - What the native does now: `_cdHold` leaves every register reading `CD_HELD_READ` (FFFF) and drops writes;
+    `_cdRelease` starts `CD_BOOT_FIELDS` (27) fields during which every register reads 0 and writes are dropped,
+    counted by `cdPeriodic`; `_cdBootEnd` gives the constructor's registers (the signature, HIRQ 0BE1, which is what
+    the console showed) and mounts the disc in the drive. The next field's periodic adds SCDQ (#234 read `0FE1` later).
+  - `//?` Measured for CR1-CR4 and HIRQ only: the data register and HIRQ's mask read the same by choice. 27 fields is
+    the console's time to its signature within a field or two (the disc counts from its first look, a few fields after
+    CDON) with an empty drive; with a disc, and what a disc being read does through CDOFF, were not measured (SAROO
+    leaves the console's drive empty). Writes while the block comes up: dropped, not asked.
+  - Get Hardware Info answered `0002 0000 FF00` in CR2-CR4 before and after, where the native gives `0201 0000 0400`
+    (Yabause's, which the BIOS needs to boot): #456.
+  - The test, `emu/tests/smpc/commands.cpp` 0.2.3, section 17: held FFFF, 0 for 24 fields after CDON, the signature
+    with HIRQ 0BE1 by 28. The control, the same test against the core of d3d71f50, fails those three.
 - **Janus's start file is `janus-crt0.o`, not `crt0.o`** (27-11-2026, #191). The toolchain's picolibc (since
   43bda08) installs its own `crt0.o` in `sh2eb-elf/lib`, where an install of Janus puts its start files, and the
   README says to install Janus into the toolchain's own folder: there Janus's replaced picolibc's, and a program
