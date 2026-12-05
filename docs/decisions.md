@@ -7097,3 +7097,28 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     the same results, controls included, and `cc_ratio_swapped` fails as on Windows.
   - **Not measured:** macOS; the console (each branch carries its own console runs); which of the round's SMPC
     changes (#421, #426) moves X-Men vs. Street Fighter by 5 frames.
+- **The console round 3 of 04/05-12-2026, joined and verified once for each platform** (#280, #281, #285). Three
+  branches over b94c603c: SMPC CDOFF and CDON holding and releasing the CD block (#280), the INTBACK with the status
+  as the console runs it (#281) and Gouraud shading stepped as the console draws it (#285). The control is b94c603c's
+  emulator (con-r2-join's build of 88a997fc, whose emu/ and tools/ are b94c603c's). The merges met only the state
+  version (25 now), the test list and #285's constant against #282's; the merged emulator diff was read for merge
+  mistakes (none). One join fix, after the first Windows run (c7b2c979):
+  - `game2d/cost.py`'s control, 4,000 turns of DT and BF, took 17232 cycles for 15998 expected: #281 sends Janus's
+    continue batch at V-BLANK-OUT + 300 us, so its interrupt fell inside every pass, the same point after endFrame.
+    #281's build gave 17232, #280's and the control 16048. ad71a4c1 (#281) times each pass with SR masked; 16048 on
+    the joint and on the control.
+  - **Windows** (MSVC, Ninja SDK, BIOS 1.01a (U), tree c7b2c979, cost's disc and steps again on 147dc0f1): ctest 63
+    of 63; 603 programs, round 2's 601 the same but game2d_cost's (the fix) and the round's two discs new. 236
+    steps pass or fail by their own line; `hires` fails 704's blend only (#294) and its two controls catch. The
+    round's unit tests on the control core fail their ticket's cases (vdp1_commands 7 of 97, smpc_commands 11 of
+    119). The ten games and Daytona's race against the control: 35 of 41 frames the same. The six others come from
+    #281 (con-281's own A/B against 474229ea gives the same six) and are its pad batch moving the games' input by a
+    frame or more: Daytona's 3600 is the control's 3597, Street Fighter Alpha's 3600 the control's 3602, X-Men's
+    2700 the control's 2698 and 2699 and its 3600 the control's 3596, each pixel for pixel (`build/con-r3/
+    shift_check.py`); Touring Car's 900 is a black screen of another length; Daytona's race diverges from frame
+    1758, its scripted presses landing elsewhere.
+  - **Linux** (WSL, GCC, from a copy of 147dc0f1): ctest 52 of 52; the **603 programs are Windows's, byte for
+    byte**; the six console discs' last frames are Windows's; the same tests give the same results, and
+    `cc_ratio_swapped` fails as on Windows (#342).
+  - **Not measured:** macOS; the console (each branch carries its own console runs); Daytona's race frame 9000
+    against a shifted control frame (its race starts at another time).
