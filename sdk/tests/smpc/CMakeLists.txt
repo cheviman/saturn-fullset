@@ -1,10 +1,11 @@
 # Name:         CMakeLists.txt
 # Description:  smpc_test: Janus's SMPC peripheral parser built for the PC and fed INTBACK results batch by
 #               batch through its own interrupt handler, to check the peripheral list it builds behind a
-#               multitap (#77) against a pad straight on the port.
-# Version:      0.1.0
+#               multitap (#77) against a pad straight on the port, and the device getters on a port with
+#               something on it and on one with nothing (#461).
+# Version:      0.2.0
 # Created:      20-11-2026
-# Modified:     20-11-2026
+# Modified:     05-12-2026
 # Author:       Sebastian Toyos
 
 # With the PC's own compiler, apart from the Saturn build:
@@ -27,11 +28,20 @@ set(SMPC_DIR "${LIBJANUS}/scu/bus/cpu/smpc" CACHE PATH "folder with the smpc_per
 # libyaul inverted every data byte as it parsed it; Janus keeps them as the SMPC sends them (#36). 0xFF
 # when SMPC_DIR is libyaul's parser, so the test compares the same bytes.
 set(TEST_DATA_XOR "0x00" CACHE STRING "XOR the parser applies to every data byte")
+# The getters (smpc_peripherals.c beside the parser) are checked against ST-169's data formats (#461). OFF
+# for a parser whose getters read the bytes another way, such as libyaul's, which inverted them as it parsed.
+option(TEST_GETTERS "check the *_get and *_port getters of SMPC_DIR's smpc_peripherals.c" ON)
 
 add_executable(smpc_test
 	smpc_test.c
 	"${SMPC_DIR}/smpc_peripheral.c"
 	"${LIBJANUS}/kernel/mm/memb.c")
+if(TEST_GETTERS)
+	target_sources(smpc_test PRIVATE "${SMPC_DIR}/smpc_peripherals.c")
+	target_compile_definitions(smpc_test PRIVATE TEST_GETTERS=1)
+else()
+	target_compile_definitions(smpc_test PRIVATE TEST_GETTERS=0)
+endif()
 # host/ first: its scu/map.h puts the SMPC's registers in an array the test owns, and its scu/ic.h hands
 # the test the interrupt handler smpc_peripheral_init() installs. ../mm/host gives memb.c its internal.h
 # and the sys/cdefs.h every Janus header needs. Janus's libc folder is never on the path, so assert.h,
