@@ -20,7 +20,6 @@ How it is built on Linux and on Windows, with what was measured: [`../README.md`
 | Platform        | Configuration file                         | Build type | Working? |
 |-----------------|--------------------------------------------|------------|----------|
 | Linux           | `sh2eb-elf/native-linux.config`            | Native     | Yes      |
-| Linux           | `sh2eb-elf/host-i686-pc-linux-gnu.config`  | Canadian   | Yes      |
 | Windows (MinGW) | `sh2eb-elf/host-x86_64-w64-mingw32.config` | Canadian   | Yes      |
 | Windows (WSL2)  | `sh2eb-elf/host-x86_64-w64-mingw32.config` | Canadian   | Yes      |
 

@@ -5,7 +5,8 @@ its C library and libstdc++ built against it (#48), from GNU's sources with **li
 configuration**, not a configuration of ours: nothing twice. It is in
 [`janus-build-scripts`](janus-build-scripts/README.md): libyaul-build-scripts at commit 10cc8fb
 (22-02-2026), renamed for Janus, whose changes to the configurations are the bug report URL the tools
-print (https://github.com/cheviman/saturn-fullset/issues) and the C library below. crosstool-ng is a submodule at
+print (https://github.com/cheviman/saturn-fullset/issues), the C library below and the SH-1's multilib
+([The SH-1](#the-sh-1-the--m1-multilib), #463). crosstool-ng is a submodule at
 `janus-build-scripts/crosstool-ng`, pinned to its release 1.29.0 (d7a90ff1), not to the commit
 libyaul-build-scripts pins (70c2b00): picolibc 1.8.10 and later need it (#48). With the
 configurations unchanged, the SDK's 245 program binaries (81 discs' A.BIN and IP.BIN, and every `.bin`)
@@ -42,6 +43,55 @@ Building the toolchain needs a POSIX shell: crosstool-ng and GCC's `configure` a
 That's the toolchain's own build, not the SDK's. Building a game needs no shell. Prebuilt
 toolchains for the three platforms are issue #19.
 
+## The SH-1: the `-m1` multilib
+
+The CD block's firmware of ours runs on an SH-1 (SH7034, `docs/decisions.md`), so the toolchain compiles
+for it too (#463): `sh2eb-elf-gcc -m1` generates SH-1 code and links the libraries built for it, in `m1/`.
+`-m2`, the default, keeps the default folder (`.`). Two changes to the two `sh2eb-elf` configurations
+(native Linux and Windows-hosted; there is no 32-bit-hosted one, see below):
+
+- `CT_CC_GCC_MULTILIB_LIST="m1,m2"`, which crosstool-ng passes as GCC's `--with-multilib-list`. Empty, GCC
+  builds for the target's own CPU only, `m2`. `m2` is named too: GCC's `config/sh/t-sh`
+  (`MULTILIB_MATCHES`) gives each CPU that has no library of its own the one of a CPU listed before it,
+  so with `m1` alone `-m2` would take the SH-1's.
+- Two patches of ours to GCC, in
+  [`janus-build-scripts/patches/gcc/14.3.0`](janus-build-scripts/patches/gcc/14.3.0), applied after
+  crosstool-ng's own (`CT_GCC_PATCH_ORDER="bundled,local"`, `CT_LOCAL_PATCH_DIR="${CT_TOP_DIR}/patches"`:
+  the `patches` folder is copied beside `.config`). Without them the build stops in the `m1` libgcc with
+  `Error: opcode not valid for this cpu variant`, on SH-2 instructions that GCC's sources write by hand.
+  Both change something only where `__sh1__` is defined, which is `-m1` alone:
+  - `0001`: libgcc assembles the SH-4's block move (`_movmem_i4`, with `dt` and delayed branches) for every
+    multilib. GCC calls those routines for the SH-4 alone; the patch leaves them out of the SH-1's.
+    `-m2`'s object of that file is the same bytes with the patch and without it. GCC's master has no such
+    guard (read 05-12-2026).
+  - `0002`: `crtbegin.o` and `crtend.o` call from `.init` and `.fini` through an `asm` of
+    `config/sh/sh.h` (`CRT_CALL_STATIC_FUNCTION`) that uses `braf`. For the SH-1 the patch adds the
+    offset to the literal's own address and leaves with `jmp`. Checked by linking those objects and
+    computing where each of the three calls lands and where it returns.
+
+The check, on any of the platforms:
+
+```
+py sdk/toolchain/sh1/check.py --toolchain <the toolchain's folder>
+```
+
+(`python3` outside Windows; without `--toolchain`, SATURN_TOOLCHAIN or `~/.local/x-tools/sh2eb-elf`.) It
+builds [`sh1/sample.c`](sh1/sample.c), freestanding, with multiplications, divisions and counted loops,
+with `-m1 -O2`, as an object and linked with libgcc; turns each disassembly back into assembler source,
+literal pools as data; requires that source to assemble back to the same bytes with `--isa=any`, and to
+assemble with `--isa=sh`. The control is the same program with `-m2`, which the assembler must refuse on
+the SH-2's `mul.l` and `dt`.
+
+What it costs (05-12-2026, 32 threads, other builds running beside them): the toolchain built in 1071 s on
+Linux and 1997 s for Windows, and `m1/` adds 28 MB (libgcc, picolibc's libc, libm and `crt0.o`, libsupc++
+and libstdc++, all of them for the SH-1). The default multilib is what it was: the SDK built with the
+toolchain before the change and with the one after it, copied to one path, gave the same 2466 `.bin` files
+byte for byte, 603 of them discs' programs (`A.BIN`), on Linux and on Windows.
+
+**No 32-bit tools** (06-12-2026, Sebas's rule): libyaul-build-scripts also had `host-i686-pc-linux-gnu.config`,
+a toolchain that runs on a 32-bit Linux, with its helper `target-i686-pc-linux-gnu.config`. Janus drops
+both: every tool of the SDK is built and run 64-bit, so there is no `-m1` build to make or check there.
+
 ## Linux (and WSL on Windows)
 
 1. The packages crosstool-ng asks for (Ubuntu 24.04):
@@ -66,11 +116,13 @@ toolchains for the three platforms are issue #19.
    ```
    mkdir -p build/toolchain/linux && cd build/toolchain/linux
    cp ../../../sdk/toolchain/janus-build-scripts/configs/sh2eb-elf/native-linux.config .config
+   cp -r ../../../sdk/toolchain/janus-build-scripts/patches .
    ../../../sdk/toolchain/janus-build-scripts/crosstool-ng/ct-ng build
    ```
 
    It installs into `~/.local/x-tools/sh2eb-elf` (the configuration's `CT_PREFIX_DIR`), which is
-   where `sdk/cmake/sh2eb-elf.cmake` looks by default. The source tarballs stay in `~/src`.
+   where `sdk/cmake/sh2eb-elf.cmake` looks by default. With `CT_PREFIX=<folder>` in the environment it
+   installs into `<folder>/sh2eb-elf` instead, beside the one in use. The source tarballs stay in `~/src`.
 
 4. `nosys.specs`, from the repository's root (below):
 
@@ -83,7 +135,8 @@ toolchains for the three platforms are issue #19.
 SaturnRingLib links with `-specs=nosys.specs` when its GCC is 14 (`saturnringlib/shared.mk`), newlib's
 stubs, and picolibc has no such file: gcc stops with "cannot read spec file 'nosys.specs'". And picolibc
 leaves `_exit` to the system: its `abort` and `raise` call it, Janus gives it, and a program that doesn't
-link Janus has none (#247). [`nosys/`](nosys/) carries both: `nosys.specs`, which adds
+link Janus has none (#247). The files are for the default multilib: the SH-1's has no copy of its own (an
+`-m1` link with the specs would take the `-m2` library). [`nosys/`](nosys/) carries both: `nosys.specs`, which adds
 `libnosys-saturn.a` to the link's group with libc and libgcc, as newlib's adds `-lnosys`, and that
 library, whose one member is `_exit` (`nosys/_exit.c`): the interrupt mask to 15 and a loop, as Janus's
 `_exit` does, so only NMI is taken after it (the SH7604 manual's facts are in the file).
@@ -130,7 +183,17 @@ binutils 2.44, gdb 16.3, mingw-w64 GCC 13.
    ```
    mkdir -p build/toolchain/windows && cd build/toolchain/windows
    cp ../../../sdk/toolchain/janus-build-scripts/configs/sh2eb-elf/host-x86_64-w64-mingw32.config .config
+   cp -r ../../../sdk/toolchain/janus-build-scripts/patches .
    ../../../sdk/toolchain/janus-build-scripts/crosstool-ng/ct-ng build
+   ```
+
+   Windows programs must not run inside WSL during this build (`janus-build-scripts/README.md` turns
+   WSL's `binfmt_misc` off for the whole system, with `sudo`). Without root and for the build alone
+   (#463), the same build in a mount namespace of its own, where the sockets WSL runs them through are
+   hidden (the Windows toolchain of 05-12-2026 was built so):
+
+   ```
+   unshare --mount --map-current-user --keep-caps sh -c 'mount -t tmpfs none /run/WSL && exec ../../../sdk/toolchain/janus-build-scripts/crosstool-ng/ct-ng build'
    ```
 
 4. The LTO plugin, rebuilt with a 64-bit off_t. binutils is configured with _FILE_OFFSET_BITS=64
@@ -254,3 +317,8 @@ CMake uses.
 
 crosstool-ng runs on macOS with Homebrew's packages; janus-build-scripts has no configuration for
 it yet. It comes with #19.
+
+So there is no `-m1` multilib on macOS yet either. The configuration #19 adds needs what the Linux and Windows
+ones have ([The SH-1](#the-sh-1-the--m1-multilib)): `CT_CC_GCC_MULTILIB_LIST="m1,m2"` and the local patches,
+copied beside `.config`. [`sh1/check.py`](sh1/check.py) uses Python's standard library alone; it has not
+run on macOS.
