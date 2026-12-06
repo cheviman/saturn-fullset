@@ -3,7 +3,7 @@
 	Description:  What spec/ is: the clean room's output for SGL and SBL (#22), and how it is made and read
 	Version:      0.2.0
 	Created:      28-11-2026
-	Modified:     01-12-2026
+	Modified:     05-12-2026
 	Author:       Sebastian Toyos
 -->
 # spec/: SGL and SBL, as behavior
@@ -291,8 +291,11 @@ For #16's discs the frames are compared from 683 on, when both programs have sta
 request, the verdict gives the frame it starts at and how it was found. The replacement's check, on a
 program linked with SGL that copies a random block over both regions: its VDP2 VRAM differs from the
 reference in 19232 bytes before the replacement and in none of the 512 KB after it; with one byte of
-the replaced block flipped, it differs in exactly two, one in each region. `//?` It hasn't been run
-on a libsgl disc, since libsgl has no block yet (#362).
+the replaced block flipped, it differs in exactly two, one in each region. On libsgl's discs (#362,
+05-12-2026: the records' event probe, its 21 discs built against libsgl at 9b621fac and run on that
+commit's native): the block is found once in each disc; after the replacement both regions equal the
+reference's in all 21; without it they differ in 5522 bytes inside the two regions (s2); and with one
+byte of the replaced block flipped, in exactly two, one in each region.
 
 The judge's own controls, measured on SaturnRingLib's `VDP1 - Sprites` (28-11-2026): the reference
 disc against itself gives EQUAL over the 1500 frames, image included; the same disc with one byte of
