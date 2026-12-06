@@ -7783,7 +7783,10 @@ The frame of the project. The work itself lives in the repository's GitHub issue
       1.676, 1.63% where 1% and two ticks are allowed. Round 8 gave 1.652 (1081, 2144), which passed. The join's disc
       on sdk-r9-base's emulator gives the same 2143, so the round's larger Janus moved the code, not the emulator:
       #404's layout sensitivity, now in S2. The margin isn't widened.
-    - sh4zam on Linux, until WSL has g++ 14.
+    - sh4zam on Linux passed afterwards, at 11022042 with g++ 14.2 in WSL (06-12-2026), as on Windows: host 429
+      cases (6 SKIP), the six discs 278 cases, the control failing. Its first rerun failed in CMake's configure
+      because the kept build folder was g++ 13's: a changed compiler makes CMake drop the cache and configure again
+      without the `-D` values. A fresh folder passed.
   - **Not measured:** macOS (not built); the console (sound_ca for #403, sh2_write_error for #364, the Jo Engine
     discs and the spec side's X399 go to #439); crash.py's and meter_limits.py's `--make` builds (#25, #29), which
-    need a POSIX make by hand; Mednafen for #68 (not installed).
+    need a POSIX make by hand; Mednafen for #68 was not run in the join. It was run afterwards, on 06-12-2026: hello's disc boots on Mednafen 1.29.0 with BIOS 1.01a (U). From frame 700, its picture has the native's two colours in 5 bits, and the text covers the same 0.692% of it. A BIOS frame used as the control fails the same count.
