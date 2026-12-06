@@ -7374,6 +7374,28 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   the DIVU, with what gamemath lacks (a 4x4 matrix) added to gamemath; each fixed-point function against cglm with
   its tolerance; the benchmark against `SHZ_SW`. **Not measured:** Linux and macOS; the console.
 
+### The SCSP's timers take a TIMx write at their next count, as the console does (#289, 06-12-2026)
+
+- **What the console answered** (`sdk/tests/scsp_timers` 0.1.0, US Model 2, SAROO, photo of its screen): the first
+  request of timer A after a TIMA write, 16 writes half a sample apart, came 255.28-255.98 samples after it for TIMA
+  00H at TACTL 0, 127.25-128.05 for 80H, 15.37-16.06 for F0H, 1.29-1.96 for FEH; at TACTL 3, 120.47-127.44 for F0H
+  and 8.32-15.87 for FEH. Its controls: timer A's period gave 609.393 SH-2 cycles a sample (the clocks give 609.390),
+  and 00H and 80H stand 128 samples apart. MCIPD bit 10, polled 5,377 times over 1,024 samples, came 1,024 times.
+- **So p. 94's "Counting begins immediately" is one count early**: the request comes (255 - TIMx) counts after the
+  first count that follows the write, never sooner, and the write doesn't restart the prescaler (TACTL 3's spread
+  is a whole 8 samples). The native takes the write as a reload its next count loads, as htmlsaturn and the native
+  did before b6de3b72 (`SystemBus::scspWrite`, `scspTick`; STATE_VERSION 27); `emu/tests/scsp/timers.cpp`'s
+  `tmr_period_p93` checks the console's window, (255 - TIMx) * 2^t + 1 to (256 - TIMx) * 2^t samples, and fails with
+  the count set at the write. A count set at the write that requests on passing FFH would give the same requests;
+  nothing a program reads tells them apart.
+- **Bit 10 every sample** stays as b6de3b72 made it (the console's 1,024), and the 68000 at sample grain with it.
+  The SH-2 still sees the chip once a segment: the disc counts 366 on the native (#515).
+- **Sega Rally's countdown** (Championship Plus Netlink Edition, USA; Start three times, C at SELECT GAME, phone video
+  with sound): one count, 3, 2, 1, GO!, its beeps 1.115, 1.085 and 1.055 s apart on the console, 1.104, 1.103 and
+  1.069 on the native (frames 5422, 5488, 5554, 5618 of that input), 3.255 s and 3.276 s from 3 to GO. The doubled
+  count htmlsaturn saw in 07-2026 isn't there on either. The native reaches the race since #281's INTBACK fix; before
+  it the pad did nothing in Rally or Daytona.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
@@ -7381,6 +7403,10 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   work: each SAROO firmware is known to break games.
 
 ## Dead hypotheses
+
+- **The SCSP timers' count set at the TIMx write, as ST-077-R2 p. 94 reads** (06-12-2026, #289). b6de3b72 made it
+  so, and `scsp_timers` on the console put every first request one count later: 255.28-255.98 samples for TIMA 00H
+  at TACTL 0, where the count from the write gives 254-255. The write is taken by the timer's next count.
 
 - **render_t's members from #111 and #417 moved to its end, to put the hot ones back within MOV.L's short reach**
   (05-12-2026, #111). The display block (display_t, clip_x/clip_y, fov_angle, ortho_scale, near_level, far_level,

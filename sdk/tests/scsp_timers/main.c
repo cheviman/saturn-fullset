@@ -15,8 +15,9 @@
  *      give the SH-2's cycles a sample, which the clocks give (26.8741 MHz at NTSC 320 over 44,100 Hz: 609.390).
  *    - Per p. 94, once TIMA, TIMB and TIMC are written the counter starts right away: the first request
  *      comes (255 - TIMA) counts after the write. At TACTL 0 that is (254 - TIMA, 255 - TIMA] samples, the part of a
- *      sample being where in it the write fell; the native before #289 took one count more. The control is the
- *      difference between TIMA 00H and 80H, which must be 128 samples whatever the rule.
+ *      sample being where in it the write fell. The control is the difference between TIMA 00H and 80H, which must
+ *      be 128 samples whatever the rule. The console answered one count later (0.1.0, 06-12-2026: 255.28-255.98
+ *      samples for 00H, so the timer's next count takes the write: docs/decisions.md, #289).
  *    - //? Whether a TIMA write restarts TACTL's prescaler isn't in the manual. At TACTL 3 a prescaler that runs on
  *      puts the first request anywhere in ((254 - TIMA) * 8, (255 - TIMA) * 8] samples; one restarted by the write
  *      within a sample of (255 - TIMA) * 8. The 16 writes of each line fall half a sample apart, over 8 samples, so
