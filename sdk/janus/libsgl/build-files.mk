@@ -42,7 +42,8 @@ INSTALL_HEADER_FILES:= \
 	./include/:sega_sys.h:./sgl/ \
 	./include/:sega_sys_macros.h:./sgl/ \
 	./include/:sgl_cpk.h:./sgl/ \
-	./include/:sgl_cpk_macros.h:./sgl/
+	./include/:sgl_cpk_macros.h:./sgl/ \
+	./include/:libsgl.h:./sgl/
 
 USER_FILES:= \
 	build/build.sgl.mk

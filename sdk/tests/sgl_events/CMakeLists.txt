@@ -4,9 +4,9 @@
 #               --dump, makes the control from the s2 disc, and compares the lines with event.md. The open disc
 #               (#402) makes each part of spec/sgl/records/event_open.txt again with libsgl, and its control links
 #               a copy of event.c that gives an event back with the old count rule, which must fail.
-# Version:      0.2.0
+# Version:      0.3.0
 # Created:      29-11-2026
-# Modified:     02-12-2026
+# Modified:     05-12-2026 (0.3.0: s9's two controls, plain link stores and the crash screen asked for, #364)
 # Author:       Sebastian Toyos
 
 cmake_minimum_required(VERSION 3.21)
@@ -72,3 +72,37 @@ saturn_add_disc(sgl_events_open_control
 	IP_TITLE "SATURN-FULLSET SGL EVENTS"
 )
 target_include_directories(sgl_events_open_control PRIVATE "${_libsgl}")
+
+# s9's controls (#364). sgl_events_s9_plain: event.c with slCloseEvent's two link writes as plain C stores, as
+# before #364, which the compiler is free to put in a delay slot: the second one must go out and fail s9's sound
+# RAM check. The copy is made the same way as the open disc's control's.
+file(READ "${_event_source}" _event_plain)
+foreach(_link "before->next = next" "next->before = before")
+	string(REPLACE " = " ";" _sides "${_link}")
+	list(GET _sides 0 _field)
+	list(GET _sides 1 _value)
+	set(_call "_sgl_link_write(&${_field}, ${_value});")
+	string(FIND "${_event_plain}" "${_call}" _at)
+	if(_at EQUAL -1)
+		message(FATAL_ERROR "sgl_events_s9_plain: ${_event_source} has no '${_call}' to change")
+	endif()
+	string(REPLACE "${_call}" "${_link}; /* sgl_events_s9_plain: a plain store */" _event_plain "${_event_plain}")
+endforeach()
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/event_plain_links.c" CONTENT "${_event_plain}" @ONLY
+	NEWLINE_STYLE UNIX)
+saturn_add_disc(sgl_events_s9_plain
+	SOURCES main.c "${CMAKE_CURRENT_BINARY_DIR}/event_plain_links.c"
+	LIBRARIES sgl
+	IP_TITLE "SATURN-FULLSET SGL EVENTS"
+)
+target_include_directories(sgl_events_s9_plain PRIVATE "${_libsgl}")
+target_compile_definitions(sgl_events_s9_plain PRIVATE TEST_SCENARIO=9 TEST_SCENARIO_FILL=1)
+
+# sgl_events_s9_crash: s9 with Janus's crash screen asked for before slInitSystem (libsgl.h): the vector table
+# changes, which system.md says SGL doesn't do, and its line must fail.
+saturn_add_disc(sgl_events_s9_crash
+	SOURCES main.c
+	LIBRARIES sgl
+	IP_TITLE "SATURN-FULLSET SGL EVENTS"
+)
+target_compile_definitions(sgl_events_s9_crash PRIVATE TEST_SCENARIO=9 TEST_SCENARIO_FILL=1 TEST_CRASH_SCREEN=1)

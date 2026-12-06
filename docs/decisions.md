@@ -284,6 +284,41 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   given, so libsgl doesn't. The new control, `--control word`, writes 0000 to table 0's CMDXA (a word the rule
   leaves) after slInitSystem and must fail. The m224 whole-VRAM hash is shown, not counted: with the program's own
   addresses at 0x62-0x69 it can't be the record's.
+- **libsgl leaves the master's CPU exception vectors as the BIOS had them; Janus's crash screen is the program's
+  choice** (05-12-2026, #364). system.md: slInitSystem and the 8 frames after it change none of the master's 128
+  vectors (VBR 06000000), so a program on SGL has the BIOS's handlers for vectors 4 to 12. Janus's start writes its
+  own there (`__cpu_init`: 4, 6, 9, 10; `__crash_init`: 11; `cpu_ubc.c`: 12, with the stack guard on channel A), so
+  slInitSystem keeps the BIOS's 4 to 12 before `__sys_init_kept`, keeps Janus's after it, and puts the BIOS's back
+  through the BIOS's own `cpu_intc_ihr_set` (only where they differ), and clears the stack guard. A program that
+  wants Janus's exception screen calls `sgl_crash_screen_set()` (`libsgl.h`), before slInitSystem or after it: it
+  puts Janus's handlers back and arms the guard again. The slave's table is left as Janus's: //? system.md gives
+  the master's only. `sgl_events.py` checks it on every disc (the line `frames vectors changed=...`, the vectors
+  whose longword differs after the 8 frames from before slInitSystem), and its control `sgl_events_s9_crash` asks
+  for the crash screen and must fail: on the native it lists 4, 6, 9-12 too and prints Janus's "Exception occurred:
+  CPU address error" after `s9 close`. //? The on-chip interrupts are a known difference: 11 of the master's
+  vectors, SCI's four (0x60-0x63), FRT's three (0x64-0x66), WDT's (0x68), DMAC's two and DIVU's (0x6C-0x6E), stay
+  Janus's after slInitSystem (measured, every scenario of sgl_events on the native), where system.md says SGL
+  changes none of the 128. Janus's services run on them (the log's FIFO on TXI, the slave's notice on FRT ICI, the
+  others calling the program's handler or the BIOS's), so libsgl keeps them; the test lists exactly these and fails
+  on any other, and the question is its own issue (proposed with #364's round report).
+- **slCloseEvent's link writes can't be followed by another write before their error is taken** (05-12-2026, #364).
+  #16's verdict: with libsgl's plain C the compiler put the first link write in a branch's delay slot and the second
+  right after it, and on the native both went out (s9: 0x5A5AC-0x5A5AF written), where SGL's left the second unwritten
+  (event.md). A late address error (#162) lets the next instruction complete, and one more in a delay slot: so each
+  link write is now its own asm statement (GCC puts none in a delay slot, and the "memory" clobber keeps other
+  memory accesses on their side) followed by `SGL_LINK_GUARD` (4) NOPs. Checked in the object code (sh2eb-elf-gcc
+  -O2): both `mov.l` stores of slCloseEvent outside any delay slot, each followed by four `nop`. `sgl_events.py`
+  checks s9 in sound RAM, from event.md: 0x5A5A8-0x5A5AB A5A5A5A5 (the write that erred, on the native), 0x5A5AC-
+  0x5A5AF 0, nothing printed after `s9 close`; its control `sgl_events_s9_plain` links event.c with the plain C
+  stores and must fail. **The console probe** is `sdk/tests/sh2_write_error` (sh2_exceptions' harness, its own
+  vector 9 handler reading the memory back): on the native (sdk-r9-base's, 9b621fac, BIOS 1.01a (U), frame 1900)
+  a misaligned longword write to sound RAM at +1, +2 and +3 lands aligned down (C1C2C3C4 at +0) with R6 1, as in
+  work RAM; in a BRA's delay slot R6 is 2, in both memories; a second write four bytes on right after the one that
+  errs goes out (D1D2D3D4 at +4, R6 0), and so does one at the branch's target after a slot write (R6 1); s9's own
+  address 0xA5A5A5A9 behaves as sound RAM +1 there (SUM 547DD0C8, back screen green, the control red). //? On the
+  console: whether sound RAM, on the B-bus, takes the misaligned longword at all, and where; whether a slot write's
+  error lets two run as a slot read's does (#162 row 17); whether the 101 partition reaches sound RAM. So the guard's
+  4 is more than any count measured or shown on the native (2), and the photo of the probe says whether it is enough.
 - **libsgl's own cells in SGL's two cell regions of VDP2 VRAM, one block the judge can replace** (03-12-2026,
   #362). system.md gives the 9664 bytes at 0x25E00040 and at 0x25E60040 by place, size and hash only (SGL's data,
   #255), so libsgl had left them zero and every verdict differed there. Sebas (30-11-2026, #16): libsgl gets cells of

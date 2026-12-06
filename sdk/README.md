@@ -1528,6 +1528,31 @@ python3 sdk/tests/framecheck.py build/sdk/tests/sh2_exceptions/sh2_exceptions.cu
 python3 sdk/tests/framecheck.py build/sdk/tests/sh2_exceptions/sh2_exceptions_control.cue sdk/tests/sh2_exceptions/expected.json
 ```
 
+### A write that takes an address error, on the console
+
+[`tests/sh2_write_error`](tests/sh2_write_error) is a disc for the console (#364), on `sh2_exceptions`' harness: where
+a longword write that takes a CPU address error lands and what runs after it, the questions libsgl's `slCloseEvent`
+leans on (`spec/sgl/event.md`'s s9: SGL's write at 0xa5a5a5a9, on the native in sound RAM at 0x5A5A8, and no second
+write). Each row fills three longwords with 80818283 84858687 88898A8B, makes its write (C1C2C3C4) at the middle one,
+and shows the vector, R6 (how many of the three ADD #1,R6 after the write ran) and the three longwords as its own
+vector 9 handler read them back, then puts them back. `W` is high work RAM through the cache-through partition, `S`
+sound RAM at 0x25A5A5A8; `+n` the write's offset into the middle longword; `SL` the write in a BRA's delay slot; `2ND`
+a second longword write (D1D2D3D4) four bytes on right after it, `SL2` both, the second at the branch's target, as
+the plain C `slCloseEvent` compiled; row 13 is s9's own address, 0xA5A5A5A9. Judged: TRAPA, `W+1 LW` (#233's
+console: aligned down, vector 09, R6 01) and `S+0 LW` (aligned: no exception, R6 03); the rest is shown with `?`.
+The back screen is green when the judged rows are as expected; the control, `sh2_write_error_control`, expects
+TRAPA's vector one off and must come out red. The rows go over the SCI too (`wr NN ...`), for the native.
+
+```
+python3 sdk/tests/framecheck.py build/sdk/tests/sh2_write_error/sh2_write_error.cue sdk/tests/sh2_write_error/expected.json
+python3 sdk/tests/framecheck.py build/sdk/tests/sh2_write_error/sh2_write_error_control.cue sdk/tests/sh2_write_error/expected.json
+```
+
+On the console: burn `sh2_write_error.iso` (or put it in its own SAROO folder, with first characters no other folder
+shares), boot it, and once the back screen is green or red (the rows take a fraction of a second after the BIOS) take
+one photo of the whole screen: the rows 01-13, the summary and the `SUM` line. A console that hangs shows `NN>` on
+the row it hung on. Read each row against the native's frame of the same disc (`--png`), longword by longword.
+
 ### The interrupt hold after LDC, STC, LDS and STS, on the console
 
 [`tests/sh2_irq_hold`](tests/sh2_irq_hold) is a disc for the console as much as for the emulator (#413): no
