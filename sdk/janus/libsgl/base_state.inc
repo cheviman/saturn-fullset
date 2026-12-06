@@ -30,10 +30,12 @@ typedef struct { uint16_t offset; uint16_t value; } sgl_base_reg_t;
 typedef struct { uint8_t table; uint8_t word; uint16_t value; } sgl_base_cmdt_t;
 typedef struct { uint32_t address; uint8_t count; uint8_t bytes[8]; } sgl_base_vram_t;
 
-/* The command tables 0 to 3 at VDP1 VRAM's start in m224, CMDCTRL to CMDGRDA, the words slInitSystem
- * writes (#319): bit w of a table's mask is its word w. The others keep what was in VDP1 VRAM and are 0
- * here; why each is left is in gen_base_state.py, VDP1_WRITTEN. */
-static const uint16_t _sgl_base_vdp1_written[4] = { 0x7FFF, 0x7FFF, 0x00C3, 0x0001 };
+/* The command tables 0 to 3 at VDP1 VRAM's start in m224, CMDCTRL to CMDGRDA, and the words slInitSystem
+ * writes (system.md, "Which of those words SGL writes", #350, #319): bit w of a table's mask is its word w.
+ * The others keep what was in VDP1 VRAM and are 0 here. Table 3's words after CMDCTRL are addresses
+ * (list.c, _sgl_list_end_write) and 0 here. */
+#define SGL_BASE_END_TABLE	3
+static const uint16_t _sgl_base_vdp1_written[4] = { 0x0C03, 0x0CC3, 0x00C3, 0x7FFF };
 static const uint16_t _sgl_base_vdp1_tables[4][15] = {
 	{ 0x1009, 0x0004, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x013F, 0x00DF, 0x0000, 0x0000, 0x0000 },
 	{ 0x1008, 0x0008, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x013F, 0x00DF, 0x0000, 0x0000, 0x0000 },

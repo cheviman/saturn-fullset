@@ -2,9 +2,9 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.6.0
+	Version:      0.6.1
 	Created:      28-11-2026
-	Modified:     03-12-2026
+	Modified:     05-12-2026
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -48,8 +48,8 @@ layer's setters, not on them:
   is. `draw_list` opens its list once and sorts all of it together; a frame of SGL's can have a second window in
   the middle, with two tables of its own, and each window is sorted alone. `draw_list` stops the program with an
   assert on a full list or a coordinate out of range, where SGL's calls return 0. It writes its three opening tables
-  and the end whole, and libsgl leaves the words slInitSystem leaves (#319). And it makes every table from its own
-  description, so it can't hold a SPRITE's words as they are given, or a model that is read only at slSynch.
+  and the end whole, and libsgl writes the words system.md's rule gives and leaves the others (#319, #350). And it
+  makes every table from its own description, so it can't hold a SPRITE's words as they are given, or a model that is read only at slSynch.
   libsgl's list uses the program's work area: 72 bytes of SpriteBuf for each command, SortList for the SCU's
   indirect table (12 bytes for each one), and 16 bytes of Pbuffer for each point.
 

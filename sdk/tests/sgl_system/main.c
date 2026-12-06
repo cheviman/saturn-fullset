@@ -3,9 +3,9 @@
  *    Description:  libsgl's base state against spec/sgl/system.md (#18, #255): the records' control program,
  *                  slInitSystem, 8 frames, then slSynch in a loop, with nothing called; sgl_system.py dumps the
  *                  chips at frame 1200 and compares them with system.md's state for the disc's mode.
- *    Version:      0.5.0
+ *    Version:      0.6.0
  *    Created:      28-11-2026
- *    Modified:     03-12-2026
+ *    Modified:     05-12-2026
  *    Author:       Sebastian Toyos
  *
  *    SGL_SYSTEM_TV is the mode (CMakeLists.txt builds one disc per mode system.md measured). The modes other
@@ -19,7 +19,8 @@
  *    The controls, each of which sgl_system.py must fail: of libsgl's cells (#362), SGL_SYSTEM_CONTROL_TWICE puts a
  *    second copy of the block in the program and SGL_SYSTEM_CONTROL_EMPTY clears the region at 0x25E60040 after
  *    slInitSystem; of the command tables (#319), SGL_SYSTEM_CONTROL_WHOLE writes after slInitSystem every table
- *    word libsgl leaves, as a base state that wrote the tables whole would.
+ *    word libsgl leaves, as a base state that wrote the tables whole would, and SGL_SYSTEM_CONTROL_WORD writes one
+ *    word more than system.md says slInitSystem writes (#350): table 0's CMDXA, which libsgl wrote before that.
  */
 
 #include <stdint.h>
@@ -87,6 +88,14 @@ static const uint8_t * volatile _cells_again = _sgl_cells;
 #define TEST_TABLE_WORDS	16	/* 32 bytes a command table (ST-013-R3 chapter 6) */
 #endif
 
+#ifdef SGL_SYSTEM_CONTROL_WORD
+/* Table 0's CMDXA: word 6 of the command table at VDP1 VRAM's start (ST-013-R3 chapter 6, +0C), which slInitSystem
+ * doesn't write (system.md, "Which of those words SGL writes"); 0000 is what system.md's m224 lists there, the value
+ * libsgl wrote before #350's answer. The frames don't write table 0, so the word stays. */
+#define TEST_WORD_ADDRESS	0x25C0000C
+#define TEST_WORD_VALUE		0x0000
+#endif
+
 int
 main(void)
 {
@@ -121,6 +130,9 @@ main(void)
 #endif
 #ifdef SGL_SYSTEM_CONTROL_EMPTY
 	(void)memset((void *)TEST_CELLS_ADDRESS1, 0, TEST_CELLS_BYTES);
+#endif
+#ifdef SGL_SYSTEM_CONTROL_WORD
+	*(volatile uint16_t *)TEST_WORD_ADDRESS = TEST_WORD_VALUE;
 #endif
 #ifdef SGL_SYSTEM_CONTROL_WHOLE
 	volatile uint16_t * const words = (volatile uint16_t *)TEST_TABLE_ADDRESS;

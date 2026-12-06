@@ -271,6 +271,19 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   passes (fill: 35 words system.md's, 29 the mark); the control fails 7 parts, the fill disc's four tables on those
   29 words and 40 bytes of the BIOS's in each of m224, m240tex and m256 (m704's BIOS bytes aren't expected, #269).
   Which words SGL writes is still not settled in `spec/`: #350's answer waits for its review (#412).
+  **system.md's rule, word by word** (05-12-2026, #319, #350, on 9b621fac's reviewed spec): slInitSystem writes
+  table 0's words of mask 0C03 (CTRL, LINK, XC, YC), table 1's 0CC3 (CTRL, LINK, XA, YA, XC, YC), table 2's 00C3
+  (CTRL, LINK, XA, YA) and table 3's 15 words CMDCTRL to CMDGRDA (7FFF): END, the addresses of the program's own
+  `SortList` and `Zbuffer` at 0x62 and 0x66, and five link longwords at 0x6A-0x7D, which a verdict leaves out.
+  `gen_base_state.py` reads the list from system.md (and fails if a line's byte ranges and its fields disagree) and
+  checks list.c's opening tables against it; `sgl_system.py` reads the same list, takes `_SortList` and `_Zbuffer`
+  from each disc's ELF, and leaves the link longwords out. libsgl writes the 15 words at slInitSystem and after the
+  last command of every frame (`_sgl_list_end_write`), the links as 0: //? what SGL puts there is its own layout,
+  not given. Tables 1 and 2's CTRL and LINK are written again every frame, as system.md says SGL's frames do.
+  //? With slInitSystem's frame count -1 SGL's frames write table 4's first 15 words too (fm1); with what isn't
+  given, so libsgl doesn't. The new control, `--control word`, writes 0000 to table 0's CMDXA (a word the rule
+  leaves) after slInitSystem and must fail. The m224 whole-VRAM hash is shown, not counted: with the program's own
+  addresses at 0x62-0x69 it can't be the record's.
 - **libsgl's own cells in SGL's two cell regions of VDP2 VRAM, one block the judge can replace** (03-12-2026,
   #362). system.md gives the 9664 bytes at 0x25E00040 and at 0x25E60040 by place, size and hash only (SGL's data,
   #255), so libsgl had left them zero and every verdict differed there. Sebas (30-11-2026, #16): libsgl gets cells of

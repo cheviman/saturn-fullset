@@ -1075,8 +1075,8 @@ BROKEN = (
 	("a second window's tables", "list.c", "\t\t\t_sgl_list_second_window_add();", "\t\t\t;", "list_frames"),
 	("the first window holds", "list.c", "_sgl_list.first_window = _sgl_list.windows[0];",
 		"_sgl_list.first_window = _sgl_list.windows[0] = _sgl_list.windows[_sgl_list.window];", "list_frames"),
-	("nothing written past END", "list.c", "_sgl_list_word_write(SGL_TABLE_FIRST + _sgl_list.transfer_count, SGL_CMD_CTRL, SGL_CTRL_END);",
-		"_sgl_list_word_write(SGL_TABLE_FIRST + _sgl_list.transfer_count, SGL_CMD_CTRL, SGL_CTRL_END);\n"
+	("nothing written past END", "list.c", "_sgl_list_end_write(SGL_TABLE_FIRST + _sgl_list.transfer_count);",
+		"_sgl_list_end_write(SGL_TABLE_FIRST + _sgl_list.transfer_count);\n"
 		"\t_sgl_list_word_write(SGL_TABLE_FIRST + _sgl_list.transfer_count + 1, SGL_CMD_COLR, 0);", "list_frames"),
 	("MaxPolygons", "list.c", "(slots > (MaxPolygons - _sgl_list.slot_count))", "(slots > (MaxPolygons + 1 - _sgl_list.slot_count))",
 		"list_limits:polygons"),
