@@ -6987,6 +6987,32 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     that need the generated case files don't register there), and `power_on_first` passes.
   - **Not measured:** macOS; the SDK's full joint run, which the rename doesn't change (no SDK program).
 
+- **libyaul-examples on SDK round 9's base: all that build upstream's pinned commit build (05-12-2026, #88).**
+  `sdk/tests/examples.py` on Windows against Janus installed from 9b621fac.
+  - **At upstream 66b648e** (the commit #88's work measured): built 45, failed 0, disabled by upstream 2
+    (fileserver, scu-timers), no read of `held` left unadapted. The 18 that waited on #89 #90 #97-#100 are among
+    them, so no example needs the reference build there.
+  - **At upstream's `develop`, bc6ced0**, which adds scsp-adpcm and scsp-tone: built 45, failed 2. The reference for
+    the two is the same compiler (GCC 14.3) on libyaul's own headers with no Janus, syntax only
+    (`-fsyntax-only`, `env.mk`'s include folders): libyaul's make isn't run on code fetched for a test.
+  - **scsp-adpcm's fault is its own.** `HWRAM(x)` is an integer and the demo passes it to `adpcm_load_file` and
+    `memcpy` as a pointer: the same 5 `-Wint-conversion` errors on libyaul's headers at 6012f79 and at 06cd7d07. A
+    patch of 5 casts for the fork is prepared and not sent; with it libyaul's headers accept the file and Janus
+    compiles and links the demo. **Then its disc fails in Janus**: `rebrand.py` renames `cd/yaul_p1.adp` ...
+    `yaul_p22.adp` to `janus_p*`, 9 characters from `p10` on, and ISO 9660 Level 1 makes `janus_p1.adp` and
+    `janus_p10.adp` one name (`satdisc` refuses). A rebrand that renames a program's data files is a gap of ours.
+  - **scsp-tone needs an API Janus doesn't have**: `scsp_init`, `scsp_slot_word_set`, `SCSP_SLOT_COUNT` and
+    `scsp/slot.h` come with libyaul's 7895ade4, after Janus's base. On libyaul's headers the example compiles at
+    06cd7d07 and gives the same missing names at 6012f79.
+  - **libyaul has fixed bugs since Janus's base that Janus still has** (read in the source, not measured):
+    `fix16_overflow_add` and `_sub` test the sign of the output pointer (97403f46), `fix16_lerp8`'s weights
+    (7f7712a4), `fix16_high_mul` cuts the high word to 16 bits (6f49abf9) and `fix16_atan2` returns only multiples
+    of 45 degrees through it (a86fc8d7).
+  - **macOS: nothing run**, the toolchain isn't built there (#19). The check is Python and CMake; Windows' file
+    system ignores case as macOS' default does, and it passed on it. **Linux:** not run in this round.
+  - **#88 stays open:** the examples aren't in the repository (upstream has no LICENSE, so the submodule on the fork
+    waits on that), and macOS and Linux.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
