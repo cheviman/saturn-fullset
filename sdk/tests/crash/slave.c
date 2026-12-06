@@ -2,10 +2,10 @@
  *    Name:         slave.c
  *    Description:  A failure on the slave SH-2 with the master in each state that could keep it from showing it
  *                  (#368): its interrupts masked, its own NMI handler, its own failure, the NMI in its own failure's
- *                  entry (#411)
- *    Version:      0.2.0
+ *                  entry (#411), its own NMI handler and master entry (#25)
+ *    Version:      0.3.0
  *    Created:      30-11-2026
- *    Modified:     02-12-2026
+ *    Modified:     05-12-2026 (#25: CASE_OWN_ENTRY)
  *    Author:       Sebastian Toyos
  *
  *    Built once for each case (CMakeLists.txt). level.h says what the "frame N" marks are.
@@ -35,6 +35,8 @@
 #define CASE_ENTRY	11	// the master fails and the slave's NMI comes while it is in its crash's entry (#411)
 #define CASE_ENTRY_ASSERT 12	// as CASE_ENTRY, the master's failure an assert
 #define CASE_ENTRY_OUT	13	// the control: the master waits as long, in its own code, before it fails
+#define CASE_OWN_ENTRY	14	// as CASE_OWN_NMI_OUT, with its own master entry (cpu_dual_master_set) and the master's
+				// interrupts unmasked: the slave's last call, the notification, comes to that entry (#25)
 
 #ifndef SLAVE_CASE
 #error "SLAVE_CASE is set by CMakeLists.txt: one of the cases above"
@@ -58,10 +60,24 @@
 static volatile uint32_t _address = MISALIGNED_ADDRESS;
 static volatile uint32_t _zero;
 
-#if (SLAVE_CASE == CASE_OWN_NMI) || (SLAVE_CASE == CASE_OWN_NMI_OUT)
+#if (SLAVE_CASE == CASE_OWN_NMI) || (SLAVE_CASE == CASE_OWN_NMI_OUT) || (SLAVE_CASE == CASE_OWN_ENTRY)
 static void __interrupt_handler
 own_nmi(void)
 {
+}
+#endif
+
+#if SLAVE_CASE == CASE_OWN_ENTRY
+// What the program's own entry says it took. Before #25's check in cpu_dual.c, the failed slave's notification came
+// here as one of the program's, and the crash was never shown.
+#define ENTRY_TEXT		"the master's entry took a notification"
+
+static volatile uint32_t _entries;
+
+static void
+own_entry(void)
+{
+	_entries = _entries + 1;
 }
 #endif
 
@@ -147,7 +163,8 @@ slave_entry(void)
 	__crash_slave_failed = 0;
 }
 #elif (SLAVE_CASE == CASE_MASKED) || (SLAVE_CASE == CASE_OWN_NMI_OUT) || (SLAVE_CASE == CASE_BOTH) || \
-    (SLAVE_CASE == CASE_ENTRY) || (SLAVE_CASE == CASE_ENTRY_ASSERT) || (SLAVE_CASE == CASE_ENTRY_OUT)
+    (SLAVE_CASE == CASE_ENTRY) || (SLAVE_CASE == CASE_ENTRY_ASSERT) || (SLAVE_CASE == CASE_ENTRY_OUT) || \
+    (SLAVE_CASE == CASE_OWN_ENTRY)
 static void
 slave_entry(void)
 {
@@ -207,7 +224,7 @@ main(void)
 	vdp2_sync();
 	vdp2_sync_wait();
 
-#if (SLAVE_CASE == CASE_OWN_NMI) || (SLAVE_CASE == CASE_OWN_NMI_OUT)
+#if (SLAVE_CASE == CASE_OWN_NMI) || (SLAVE_CASE == CASE_OWN_NMI_OUT) || (SLAVE_CASE == CASE_OWN_ENTRY)
 	cpu_intc_ihr_set(CPU_INTC_INTERRUPT_NMI, own_nmi);
 #endif
 
@@ -232,6 +249,19 @@ main(void)
 	// Waits for the slave's failure and its NMI before it fails: the slave's crash is the one shown.
 	_zero = master_fails(_zero) & _zero;
 #endif
+#elif SLAVE_CASE == CASE_OWN_ENTRY
+	(void)_out;
+	cpu_dual_master_set(own_entry);
+	cpu_dual_slave_set(slave_entry);
+	cpu_dual_slave_notify();
+	// Unmasked, so the notification's interrupt comes. With #25's check the slave's crash is taken in it and this
+	// never ends.
+	while (_entries == 0) {
+	}
+	dbgio_puts(ENTRY_TEXT "\n");
+	dbgio_flush();
+	vdp2_sync();
+	vdp2_sync_wait();
 #else
 	cpu_jobs_init();
 

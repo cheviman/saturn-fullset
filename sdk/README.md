@@ -2357,8 +2357,10 @@ two with the log's FIFO full. Text that doesn't fit on the screen is on the SCI,
   `CRASH_SYMBOLS ON` stops the configure. The program loads them with the rest and its heap starts after them, so
   they cost high work RAM: 34,512 bytes for hello's 43,640 of code. Without them the screen has the registers and
   the address of the failure, which `satsym lookup` or `addr2line` turns into a line on the PC. A program that writes
-  over them shows `the symbols were overwritten` and no names. A program built with make, or with `SPECS` or a
-  `LINKER_SCRIPT` of its own, can run `satsym embed <program>.elf <program>.bin` before it makes its disc, if it is
+  over them shows `the symbols were overwritten` and no names. A program built with make asks for them with
+  `CRASH_SYMBOLS=1` (`build.post.bin.mk` runs `satsym embed`, from the toolchain's `bin/` or `SATSYM`, and
+  `CRASH_SYMBOLS_LIMIT` is the heap's end, 0x060FB800 on the SGL face), off by default (#25). One with `SPECS` or a
+  `LINKER_SCRIPT` of its own can run `satsym embed <program>.elf <program>.bin` before it makes its disc, if it is
   linked with libjanus.
 - **What isn't known is a `?`.** In a function's place, the address is in none of the program's. In a line's, the
   function has none (assembly without debug information). As the last line, the last frame's caller isn't known:
@@ -2385,7 +2387,9 @@ two with the log's FIFO full. Text that doesn't fit on the screen is on the SCI,
   CPU.
 - **A program with an NMI handler of its own** (`cpu_intc_ihr_set(CPU_INTC_INTERRUPT_NMI, ...)`) takes Janus's out of
   the vector. The job system still shows the slave's failure (`cpu_jobs_wait`, `cpu_jobs_job_wait` and
-  `cpu_jobs_done` look for it), but outside a job only the slave's SCI says it. The NMIs that aren't a crash's, the
+  `cpu_jobs_done` look for it), and so does a master entry of the program's own (`cpu_dual_master_set`), which never
+  takes the failed slave's notification for one of the program's (#25); elsewhere only the slave's SCI says it. The
+  NMIs that aren't a crash's, the
   reset button's and a clock change's, go to the handler the vector had before Janus's.
 - **The screen needs little of the program**: no heap, no dbgio, and none of the program's VDP2 registers. It shows
   over a fade to black, over windows and in any colour RAM mode.
@@ -2426,6 +2430,11 @@ every file stays where it was. The control for #433 is `--sdk` on a tree from be
 python3 sdk/tests/crash_symbols_default.py build/sdk
 ```
 
+The make build (#25): Janus installed by make (`sdk/janus/Makefile`, `libjanus-install-release`, with
+`LIBYAUL_IP_DIR` when the libyaul submodule isn't beside it) builds `tests/crash/make/Makefile`, crash_address's
+case, with its symbols and, with `CRASH_SYMBOLS=0`, without them; its header has the two commands.
+`crash.py build/sdk --make <folder>` runs both and checks them as `crash_address` and `crash_nosymbols`.
+
 On a console, the photos of these discs are what #25 and #368 wait for. `crash.py build/sdk --keep <folder>` leaves
 them in `<folder>/release`:
 
@@ -2438,6 +2447,9 @@ them in `<folder>/release`:
 | `crash_job_address_all`, `crash_job_assert_job` | the slave's failure: `On the slave SH-2:`, with `job_level_three`, `job_level_two`, `job_run` and `_slave_entry` |
 | `crash_slave_masked` | the same with no job and the master's interrupts masked: `slave_fails` and `slave_entry`. If it stays on `the program runs`, the slave's NMIREQ doesn't reach the master there |
 | `crash_slave_clock` | the same from 352 dots, on a picture of 320 |
+| `crash_slave_own_entry` | the same with the program's own NMI handler and its own master entry (`cpu_dual_master_set`), the master's interrupts on: the crash comes a few tenths of a second later than `crash_slave_masked`'s, after the four NMIs nobody answers. If it shows `the master's entry took a notification`, the slave's notification reached the program's entry (#25) |
+| `crash_clock_vector` | no crash: the lines `nmi entry`, `352: ... changed, 11 is` and `320: ... changed, 11 is`, and `control: 11 written 0600FFFF, read 0600FFFF`. Vector 11 must be the `nmi entry` address on all three; a line `352: vector 11 ...` or `320: vector 11 ...` says the boot ROM's clock change wrote it (#25) |
+| `crash_stack_address`, `crash_stack_assert` | `crash_address`'s and `crash_assert`'s screens: the stack below `main` is painted before the failure, which only `crash.py` reads |
 | `crash_broken` | `crash_address`'s text over a screen faded to black, in windows and with #348's cycle patterns |
 | `crash_place_*` | the first line's address is `_place_access`'s in that disc's map. `crash_place_two` says `near` |
 | `crash_job_slow_all` | the control: `the program runs`, and five seconds later `the job ended` |

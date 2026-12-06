@@ -119,9 +119,27 @@ endif
 
 .build: $(OUTPUT_FILES)
 
+# CRASH_SYMBOLS=1 puts the program's functions and source lines after it in its .bin (satsym embed, #25), as
+# saturn_add_program's CRASH_SYMBOLS does (sdk/cmake/saturn.cmake), so that the crash screen names them. Off unless
+# asked: the make build has no Debug of its own for a program. satsym is one of the host tools (tools/README.md),
+# installed in the same bin/ as the tool-chain, or named by SATSYM. CRASH_SYMBOLS_LIMIT is the heap's end, which the
+# program and its symbols must not pass (#410): the end of high work RAM for Janus's heap, 0x06100000
+# (kernel/mm/internal.c, scu/map.h); 0x060FB800, the start of SGL's system area, for a program on the SGL face
+# (libsgl/sgl_layout.h). A .bin whose symbols failed is removed, so none without them is taken for one with them.
+CRASH_SYMBOLS?= 0
+SATSYM?= $(JANUS_INSTALL_ROOT)/bin/satsym$(EXE_EXT)
+CRASH_SYMBOLS_LIMIT?= 0x06100000
+
+ifeq ($(strip $(CRASH_SYMBOLS)),1)
+$(SH_BUILD_PATH)/$(SH_PROGRAM).bin: $(SATSYM)
+endif
+
 $(SH_BUILD_PATH)/$(SH_PROGRAM).bin: $(SH_BUILD_PATH)/$(SH_PROGRAM).elf
 	@printf -- "$(V_BEGIN_YELLOW)$(@F)$(V_END)\n"
 	$(ECHO)$(SH_OBJCOPY) -O binary $< $@
+ifeq ($(strip $(CRASH_SYMBOLS)),1)
+	$(ECHO)$(SATSYM) embed $< $@ --limit $(CRASH_SYMBOLS_LIMIT) || { rm -f $@; exit 1; }
+endif
 	@[ -z "${SILENT}" ] && du -hs $@ | awk '{ print $$1; }' || true
 
 $(SH_BUILD_PATH)/$(SH_PROGRAM).elf: $(SH_OBJS_UNIQ)
