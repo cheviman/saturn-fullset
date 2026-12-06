@@ -2,10 +2,11 @@
  *    Name:         list.c
  *    Description:  SGL's VDP1 list (#18, #271): what a frame's sprites and models become, from spec/sgl/sprite.md's
  *                  "The list of a frame", with slWindow and slZdspLevel (spec/sgl/polygon.md)
- *    Version:      0.2.1
+ *    Version:      0.2.2
  *    Created:      30-11-2026
  *    Modified:     05-12-2026 (0.2.0: END's 15 words and the opening tables' CTRL and LINK in every frame, #319)
  *                  05-12-2026 (0.2.1: slZdspLevel's levels never measured and _sgl_list_open's wait, marked, #18)
+ *                  06-12-2026 (0.2.2: the four corners outside, measured with no rule, marked, #386)
  *    Author:       Sebastian Toyos
  *
  *    Why this isn't liblayer2d's draw_list (#15): draw_list opens its list once and sorts all of it together,
@@ -303,8 +304,9 @@ _sgl_list_corners_turn(uint16_t *command, const sgl_window_t *window)
 	}
 
 	/* The first corner inside becomes A: B is across from it, D down and C both. With none inside, across
-	 * when they are all left of the window and down when they are all above it. //? The four outside in
-	 * different directions aren't measured: each direction on its own here. */
+	 * when they are all left of the window and down when they are all above it: #271's quads, not a rule.
+	 * //? sprite.md (#386 item 8) has no rule for the four outside: records/list_corners_out.txt's 6144 calls
+	 * start at any of the four, by where the corners are, and this reading gives 2856 of them. */
 	const bool none = (inside == SGL_CORNERS);
 	const bool across = none ? all_left : ((inside == 1) || (inside == 2));
 	const bool down = none ? all_above : ((inside == 2) || (inside == 3));

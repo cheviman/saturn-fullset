@@ -5,15 +5,13 @@ LIB_SRCS:= \
 	interface_check.c \
 	list.c \
 	math.c \
+	polygon.c \
 	preload.c \
 	scroll.c \
 	sprite.c \
 	start.sx \
 	system.c \
 	workarea.c
-
-# polygon.c isn't built: spec/ doesn't give Single_Plane's value (#386), so sl_def.h doesn't have it.
-# sdk/tests/sgl_list.py builds and checks it.
 
 # A program on the SGL face starts as SGL's start does (#269): libsgl's start file and the specs that link it
 # in place of Janus's, staged beside libjanus's (sdk/cmake/libjanus.cmake)

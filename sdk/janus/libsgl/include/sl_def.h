@@ -1,6 +1,6 @@
 /**
  *    Name:         sl_def.h
- *    Description:  SGL's header of this name, the 321 names of it interface.json gives
+ *    Description:  SGL's header of this name, the 323 names of it interface.json gives
  *    Version:      0.1.0
  *    Created:      28-11-2026
  *    Modified:     28-11-2026
@@ -43,6 +43,7 @@ extern "C" {
 #define COL_TYPE_16 0
 #define CRM16_2048 1
 #define CURRENT 0
+#define Dual_Plane 1
 #define ECdis 128
 #define ECenb 0
 #define FUNC_Line 6
@@ -85,6 +86,7 @@ extern "C" {
 #define RBG0ON 16
 #define SPRON 64
 #define SPdis 64
+#define Single_Plane 0
 #define SoundRAM 0x25A00000
 #define SpriteVRAM 0x25C00000
 #define UseClip 64

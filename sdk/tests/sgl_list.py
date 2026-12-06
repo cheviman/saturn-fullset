@@ -4,11 +4,12 @@ Name:         sgl_list.py
 Description:  libsgl's VDP1 list, sprites and flat models against spec/sgl/records/list_*.txt (#18, #271): writes
               the records' calls as programs, runs them on the PC or on the native emulator, and compares VDP1's
               command tables word by word and what each call returned.
-Version:      0.3.0
+Version:      0.4.0
 Created:      30-11-2026
 Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_sines.txt, #401)
               05-12-2026 (0.3.0: what is left out is a counted result, LEFT_EXPECTED; nothing written past END
               is the END table's block now, #18, #319)
+              06-12-2026 (0.4.0: polygon.c is in libsgl.a with sl_def.h's Single_Plane and Dual_Plane, #386)
 Author:       Sebastian Toyos
 
 The calls, their arguments, the models, the texture table and the expected values are read from spec/ at run time and
@@ -51,9 +52,6 @@ less fails, and a control adds one:
   the other system tables' CMDCTRL and CMDLINK, which slInitSystem writes (sgl_system.py), and past END only CMDCTRL of
   an old END.
 
-polygon.c isn't in libsgl.a yet, since spec/ doesn't give Single_Plane and Dual_Plane's values: it is built here with
-two made-up values (PLANES). They check the rules, and say nothing about SGL's values.
-
 --wrong turns one bit over in one expected value of each file: the run must report those and nothing else. --controls
 runs this script on copies of the records and of libsgl with one thing wrong in each (a rule broken in the code, a
 file, a line or a value in the records), and each one must fail for its own reason.
@@ -74,9 +72,6 @@ ROOT = HERE.parent.parent
 SPEC_ROOT = ROOT / "spec"
 LIBSGL = ROOT / "sdk" / "janus" / "libsgl"
 PROJECT = HERE / "sgl_list"
-
-# ATTR's flag for the two planes: not SGL's values (see above).
-PLANES = {"Single_Plane": 0x5A, "Dual_Plane": 0xA5}
 
 # A model's point more than this from the center, in dots, has no rule (polygon.md, "Points very far out").
 FAR_DOTS = 512
@@ -1019,7 +1014,7 @@ def run_pc(args, folder):
 	exe = folder / ("t.exe" if os.name == "nt" else "t")
 	includes = [x for path in (PROJECT, folder, libsgl, libsgl / "include") for x in ("-I", str(path))]
 	cmd = [args.cc, "-std=c11", "-O1", "-DSGL_HOST_TEST", "-Wall", "-Wno-int-to-pointer-cast",
-		*[f"-D{k}={v}" for k, v in PLANES.items()], "-o", str(exe), *includes, str(cases),
+		"-o", str(exe), *includes, str(cases),
 		str(PROJECT / "replay.c"), str(PROJECT / "work.c"),
 		*[str(libsgl / f"{name}.c") for name in ("list", "sprite", "polygon", "math")]]
 	r = subprocess.run(cmd, capture_output=True, text=True)
@@ -1061,10 +1056,9 @@ def run_native(args, folder):
 		for file, part in runs:
 			write_run(writer, file, part)
 		(cases / f"cases_{name}.c").write_text(program(writer), encoding="utf-8", newline="\n")
-	planes = " ".join(f"{k}={v}" for k, v in PLANES.items())
 	(cases / "programs.cmake").write_text("set(SGL_LIST_PROGRAMS\n" + "".join(
 		f"\t{name}:{s['polygons']}:{s['vertices']}:{s['sort']}:{s['sprite']}\n" for name, s, _r in programs)
-		+ f")\nset(SGL_LIST_PLANES {planes})\n", encoding="utf-8", newline="\n")
+		+ ")\n", encoding="utf-8", newline="\n")
 
 	entries = read_cache(Path(args.reference).resolve() / "CMakeCache.txt")
 	cmake = os.environ.get("CMAKE") or entries.get("CMAKE_COMMAND") or "cmake"

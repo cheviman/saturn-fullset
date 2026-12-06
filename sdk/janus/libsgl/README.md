@@ -2,9 +2,9 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.6.1
+	Version:      0.6.2
 	Created:      28-11-2026
-	Modified:     05-12-2026
+	Modified:     06-12-2026
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -85,7 +85,7 @@ WSL's.
 | math | 25 | 23 | slCheckOnScreen and slConvert3Dto2DFX: no rule (#256); slInversMatrix and slLookAt aren't exact in every case (#256) |
 | scroll | 62 | 53 | slKtableRA, slKtableRB, slMakeKtable, slMapNbg2, slScrAutoDisp, slScrMatConv and slScrMatSet (#380); slCurRpara and slRparaInitSet (#250) |
 | sprite | 3 | 3 | none: slDispSpriteHV turns by #361's sine (#401) |
-| polygon | 17 | 2 (slWindow, slZdspLevel), and 4 written and checked outside libsgl.a (slPutPolygon, slPutPolygonS, slPutPolygonX, slDispPolygon) | those four: Single_Plane's value (#386); slPerspective: its rule (#386); the light, depth, Gouraud and near clip ones: no rule (#250) |
+| polygon | 17 | 6 (slWindow, slZdspLevel, slPutPolygon, slPutPolygonS, slPutPolygonX, slDispPolygon) | slPerspective, and the options of a model's faces (#386); the light, depth, Gouraud and near clip ones (#250) |
 | peripheral, print, sound, cd, cinepak | 67 | 0 | not written: most have no record (#250, #251, #252) |
 
 - The interface: 197 functions, 97 types, 144 constants, 43 macros, 34 variables, as `interface.json` has
@@ -174,10 +174,10 @@ WSL's.
     of MaxPolygons, MaxVertices and SortListSize are sprite.md's. slDispSpriteHV turns by sprite.md's rule (#401):
     the sine of #361 from math.c's quarter table, each product rounded down on its own, the corners from A, and the
     limits checked on the four corners. `polygon.c` has the
-    flat models and isn't in `build-files.mk`, because it names `Single_Plane` and `spec/` doesn't give its value;
-    `sgl_list.py` builds it with two made-up values. Its perspective and which Single_Plane faces it draws are what
-    every record follows, not rules `spec/` states, and wait to be confirmed (#386). Textured, lit and shaded faces
-    are drawn flat: `spec/` has no rule for them.
+    flat models, in libsgl.a since `interface.json` gives Single_Plane 0 and Dual_Plane 1 (#386); only the flag's
+    bit 0 counts. Its projection and which Single_Plane faces it draws are polygon.md's (#386), but for the
+    distance's fraction, which only slPerspective would give. Textured, lit and shaded faces are drawn flat:
+    polygon.md's "Options in a model" (#386) isn't followed yet.
     `py sdk/tests/sgl_list.py` replays the records, on the PC and on the native, with no difference: their 4712
     cases as it counts them, 33,805 words of 2407 commands, 23,657 colors in their order, 27,587 values returned
     and 2,796 ENDs; on the PC also the SHA-256 of `list_turns.txt`'s 65535 angles (#401), which the native leaves
