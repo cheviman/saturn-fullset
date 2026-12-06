@@ -5820,7 +5820,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - **The refusal is `__assert_func`, not `assert`:** built with NDEBUG, `assert` is gone and a vector outside the
     table would write past it. A libjanus with `assert` in and one with NDEBUG stop with the same text.
   - **AIACK is the handler's:** once an A-Bus interrupt is taken, the others have no effect until the program writes 1
-    to AIACK (3.6, p. 61). //? Not seen on a console, and the native doesn't model it (#288).
+    to AIACK (3.6, p. 61). //? Not seen on a console, and the native doesn't model it: with SAROO no A-Bus interrupt
+    reaches the SH-2 (#288, below).
   - **libyaul's `SCU_IC_IST_EXTERNAL_` names number IST's bits 16-31 the other way** from the manual's external
     numbers. They weren't changed.
   - **Measured** (Windows, `build/control-8e1ebd45`'s headless, BIOS 1.01a U). `scu_mac`, whose second phase takes
@@ -6223,6 +6224,30 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     0, another in 120, and it fails; objdump shows the two handlers test 0x00010000 and the carry of `shll` (bit 31).
     `scu_mac_control` (`--control`) and the refuse discs pass as before.
   - **Not measured:** the console.
+
+- **AIACK reads the A-Bus's request as IMS lets it through, not what was written (06-12-2026, #288).** The manual has
+  AIACK's bit 0 read and written (Figure 3.23, Table 3.9, p. 61); the console doesn't read back the write. The native's
+  read is `SystemBus::_scuAiack`: bit 0 is 1 while the CD block's request (HIRQ & HIRQ_MASK, the A-Bus's one source
+  here) is up and IMS bit 15 is 0, and 0 otherwise; a write is kept and not read back.
+  - **Measured on the console** (US Model 2, SAROO in the CD block's place, cold power-on, `sdk/tests/scu_aiack`):
+    0.1.0 (91881767) read 0 at the program's start and after a write of 1; 0.2.0 (77646b8b), seven steps twice: with
+    the request off (HIRQ_MASK 0) a write of 1, 0, 1 read 0, 0, 0 (the manual: 1, 0, 1); with it on, 0 with IMS bit 15
+    masked and 1 with it open, with no write before; off again, a write of 1 read 0. At the start HIRQ 0FC1, mask 0000.
+  - **No A-Bus interrupt reached the SH-2 on the console with SAROO**: with the request up and unmasked for ~4.8 ms,
+    with SR open, IST's external bits stayed 0000 and the handler never ran, in both discs and every repeat. SAROO's
+    FPGA drives its line as `(HIRQ & HIRQ_MASK) != 0` (tpunix/SAROO `FPGA/SSMaster.v`), which the AIACK read above
+    follows, and decodes no acknowledge cycle (it never looks at FC0), so it supplies no classification data: why
+    nothing is raised is not settled.
+  - **Not chosen:** AIACK as a stored bit, the manual's reading (the console didn't read the write back); holding the
+    A-Bus's delivery on AIACK, or stopping it as SAROO's console does: the native's CD block is the console's own,
+    whose line and classification data are not measured, so it delivers as before. //? Whether the last write gates
+    the read is not measured (every step that read 1 followed a write of 1); bits 1-31 read 0 with the request down.
+    The hold and the delivery are #518.
+  - **Measured on the native** (Windows, this tree): `emu/tests/scu/interrupts.cpp`'s `aiack_reads_the_request`
+    passes with the console's steps (11 of 11 cases); scu_aiack 0.2.0 reads AIACK as the console does in every step
+    but `cpu`, where the native delivers the interrupt and its handler takes the request away (the console: no
+    entry). The ten test games, before and after at 900/1800/2700/3600 (Daytona's race at 9000): 45 frames the same,
+    none differ. Not measured: Linux, macOS.
 
 - **libmic3d's `MIC3D_PERF` counters are removed (03-12-2026, #430).** `perf.c` and `perf.h` kept two master counters
   in `render.c`, `_transform_pc` and `_sort_pc`, built only with `MIC3D_PERF=1`, which nothing in the build set but
