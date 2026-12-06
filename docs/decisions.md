@@ -6987,6 +6987,67 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     that need the generated case files don't register there), and `power_on_first` passes.
   - **Not measured:** macOS; the SDK's full joint run, which the rename doesn't change (no SDK program).
 
+### The CD block's SH-1 board is in the tree (#464, 05-12-2026)
+
+- **LysergicWarp's Sega-Saturn-CDB-Emulator, commit 303de90** (30-11-2026), is in `emu/third_party/cdblock`, built
+  by the native's CMake as the static library `cdblock` with C++20 (the rest of `emu/` stays C++17), its 146 C++
+  tests as `cdblock_board` in ctest. Nothing links it yet: #465 wires it into the machine.
+- **A vendored copy, not a submodule**, though the other third-party libraries are submodules: upstream holds, beside
+  the board, material about Sega's firmware (per-revision code listings of the firmware in its Python harness,
+  firmware tests and example extensions on it, README terms taken from it). A submodule would check that out on the
+  implementation side. The copy keeps `include/`, `src/`, `tests/emulator/`, its `CMakeLists.txt`, `LICENSE`,
+  `CREDITS.md` and `MAME-NOTICE.txt`; `emu/third_party/cdblock/VENDORED.md` lists what is left out and the one local
+  change. Comments in `src/` and the tests also describe the firmware in places: they are the library's, and #466
+  takes the firmware's behaviour from `spec/cdblock`, not from them.
+- **The one local change**: `tests/emulator/board.cpp`'s helper `exchange` is `link_exchange`. With MSVC 19.50 the
+  call `exchange(b, standard)` finds `std::exchange` by argument-dependent lookup (a `std::vector` argument), a
+  better match for a non-const `Board`, and the file does not compile (C2679). The library's own sources compile
+  unchanged. To be offered upstream with Sebas's OK.
+- **The SH-1-only check** (`emu/tests/cdblock`): `sh1_only.s`, assembled with `sh2eb-elf-as -isa=sh` at build time,
+  runs on the board through the C API. The encodings of MUL.L and DT are general illegal instructions (vector 4,
+  each saving its own address) and DT in a delay slot a slot illegal instruction (vector 6, saving the branch's
+  branch destination; SH7032/SH7034 Hardware Manual REJ09B0272-0700, 4.5.3-4.5.4, p. 62, vectors Table 4.2,
+  p. 54; the encodings SH-2 only in the SH-1/SH-2/SH-DSP Software Manual REJ09B0171-0500O, 6.1.22 p. 170 and
+  6.1.39 p. 216), none of them executed (MACL, r1 and T as they were); the
+  control, the same image with the three words made NOPs, takes no exception and ends the same. `cdblock_sh1_isa`:
+  the assembler refuses `mul.l` and `dt` under `-isa=sh` and takes them under `-isa=sh2`; a known-bad input (an
+  SH-1 `mulu`) fails it. Both need the sh2eb-elf binutils, looked for as the SDK's toolchain file does; without them
+  they are not registered and configure says so.
+- **Gaps against the native's LLE**, each an issue; none is fixed in this copy yet:
+  - **DMA transfers take no cycles** (#469). Measured: an auto-request transfer of 1, 16 or 1024 words, memory to
+    memory, in cycle-steal and in burst mode, leaves the board's clock at the same 42 cycles at the loop after it;
+    the last word has arrived with TE set. The whole count moves inside the write of DMAOR. The native's SH-2 charges
+    its DMAC's bus cycles.
+  - **DRAM refresh takes no cycles** (#470): RCR, RTCSR, RTCNT and RTCOR are storage behind their password write,
+    nothing counts or refreshes (read in `src/sh7034/sh7034.cpp`; the header says so). The native's SH-2 counts its
+    refresh (#229).
+  - **The drive's timing is a guess** (its README) (#471): to be read against srg320's captures of the CD block.
+  - **What its clock leaves unconfirmed** (#472): the multiplier's states, the MPEG card's access time, the wait of
+    an IRQ and of a user break on data, and the exception entry's fetch.
+  - What it does count since its last commits: each instruction's states from the pipeline, with its fetch and data
+    accesses at the bus state controller's waits for the memory each goes to, and an interrupt's and an exception's
+    entry.
+  - What the SH7032/SH7034 Hardware Manual (REJ09B0272-0700) asks for them, read for #464 (the issues have it):
+    a dual address DMA unit is a read and a write bus cycle at WCR1's states, a single address one a bus cycle at
+    WCR2's (9.3.4-9.3.5, pp. 201-208), the bus back to the CPU after each unit in cycle-steal mode and not before
+    the end in burst mode (pp. 205-206); a CAS-before-RAS refresh is TRp, TRr and TRc, three states plus RCR's RLW
+    waits when WCR1's RW1 is set, each time RTCNT matches RTCOR (8.2.6 p. 119, 8.5.6 pp. 158-159, Figure 8.30).
+    `//?` How soon an auto-request DMA starts after DE and DME are set: 9.3.4-9.3.5 don't say.
+- **Measured, 05-12-2026:**
+  - **Windows** (MSVC 19.50, VS 18 2026 x64, a fresh `build/emu-msvc`): the build passes; ctest passes 64 of 64,
+    `cdblock_board` (146 tests, 18858 assertions), `cdblock_sh1_only` and `cdblock_sh1_isa` among them (the six
+    tests that need generated case files don't register in a fresh build). The library's warnings at /W3: one C4146
+    (`instructions.cpp`, a unary minus on an unsigned, as intended); its `fopen` C4996s are silenced as
+    `satdisc_iso`'s are.
+  - **Linux** (WSL, GCC 13.3, Ninja): ctest passes 64 of 64, the three `cdblock` tests among them, with no warning
+    from the library or its tests under `-Wall -Wextra`.
+  - **The ten games** (`build/i117_games_ab.py`, the headless of origin/emu-native-core 9b621fac built from a
+    `git archive` against this branch's, BIOS 1.00a (U)/1.01 (J)): 45 of 45 frames the same picture, Daytona's race
+    and Sonic R included. Nothing links the board, so no frame could change; the A/B says the build didn't either.
+  - **Not measured:** macOS (no machine here). The library is C++20 with no platform code but its export macro
+    (`__declspec(dllexport)` only for its own DLL build, `visibility("default")` elsewhere, which Apple's Clang takes
+    as GCC does); `cdblock_sh1_isa` and `cdblock_sh1_only` need the sh2eb-elf binutils built there.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
