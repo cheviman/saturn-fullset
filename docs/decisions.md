@@ -7057,8 +7057,10 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     - **vdp2 plane** differs in dots of the rotated floor (6.9%). The other differing samples weren't looked at.
   - **Sound:** 57 of 59 give the same 11 of 57 blocks of 100 ms apart: they are the BIOS's boot sound, whose first
     second (blocks 18 to 28) decays on the native (-41.8 dB at block 19) where the recording holds (-20.5), with the
-    US and European BIOS alike; from block 29 on they agree (median +1.3 dB). Only the first person shooter (76 of
+    US and European BIOS alike; from block 29 on they agree (median +1.3 dB). Only the first person shooter (77 of
     143 blocks apart) and video (35 of 99) have sound of their own after 10 s: not looked into.
+  - **The committed check, run once more:** 62 of 62 build with 0 warnings; the first person shooter, whose music is
+    a track, gives the same frames with its WAV header taken off.
   - **Not measured:** Linux, macOS (no toolchain there, #19), the console, Jo's test ROM (`tests/rom`).
   - **#81 stays open:** the console, Linux and macOS.
 
