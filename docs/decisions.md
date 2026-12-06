@@ -6845,6 +6845,122 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     another moment at 3600.
   - Not run: Linux, macOS, the console (the disc waits for Sebas's photos).
 
+- **The VDP1 takes the console's time for what #428's disc drew, and its table's time for the rest** (06-12-2026,
+  #428; it replaces the first bullet of the decision of 03-12 above: "no time until the console gives it" now holds
+  only for what the disc didn't draw).
+  - **The figures.** `vdp1_timing` 0.1.0 on the SAROO console, 06-12-2026: 41 lists, three runs each, from the PTMR
+    write to the read that sees CEF on the master's FRT (phi/8, so cycles are FRT ticks x 8). The table, transcribed
+    from Sebas's photos, is on #428 and in `sdk/tests/vdp1_timing.py`'s CONSOLE (least, most, reads). One pass of a
+    case's poll loop is its least over its reads, about 96 cycles (132 for the COPR timeline runs). That pass is what
+    the console can't tell apart.
+  - **The arithmetic** (`vdp1.h` has each figure beside its macro, in ten-thousandths of a cycle, `VDP1_COST_UNIT`).
+    The walk keeps the fraction between tables (`_drawFrac`, in the save state: `STATE_VERSION` 27).
+    - **A table: 16.471 cycles**, whatever it holds. SKIP_n and LOCAL_n end together at 16, 64, 256 and 1024. A
+      least squares line through their least figures gives residuals of 13, -10, -4 and 2 cycles. That is about one
+      16-bit word of the table's 16 a cycle (VRAM read "using burst transfer", ST-013-R3 2.2). SKIP_64's COPR
+      timeline steps 10 tables in 152-160 cycles.
+    - **A colour lookup table: one more table's fetch.** SPR64_M1 is 288 cycles over SPR64_M0, 18 a sprite.
+    - **A Gouraud table: a quarter of a table** (8 bytes, read once a command, 3.1 step 5).
+    - **A part: 19.346**, and **a line: 12.175 + 1.2027 a dot walked.** POLY_64 (64 lines of 64 dots, 5,724.8 a
+      polygon), POLY_128 (21,282.8) and ENTER_PC1 (64 lines of 472 dots, all walked, 37,129.8) solved together.
+      POLY_64's COPR timeline steps 5,727 a polygon on average.
+    - **Short lines take longer.** A line takes the longer of that time and a front time:
+      - 29.52 + 0.520 a dot for a polygon's line;
+      - 34.77 + 0.520 a dot for a sprite's line.
+      Both come from POLY_8/16 and SPR8_M5/SPR16_M0, with the same slope from both pairs. At 32 dots the sprite's
+      front time is the longer and the polygon's the shorter. Colour modes 0-5 cost the same; mode 1 adds its table.
+    - **Shadow and half-transparency: 8.306 a dot walked**, in place of 1.2027. POLY64_SHAD and POLY64_HTRN both
+      take 557,400: the frame buffer's dot is read before it is written (6.4).
+    - **Half-luminance and mesh cost nothing extra.** POLY64_HLUM and POLY64_MESH end with POLY_64 (91,888): the dots
+      walked count, not the dots written.
+    - **Gouraud: 4.717 a line.** POLY64_GOUR is 306 a polygon over POLY_64; that less its table, over 64 lines.
+    - **Clipping** (Pclp, CMDPMOD bit 11, Figure 6.6 p. 83):
+      - With pre-clipping on (Pclp 0), a line that never enters the area costs 20.616 (RIGHT_PC0, BELOW_PC0).
+      - Dots before the area aren't walked: ENTER_PC0 is its 72 dots inside plus 5.660 a line.
+      - A line that leaves the area is not walked further, Pclp 0 or 1: STRAD_PC0 and STRAD_PC1 end together, the
+        dots inside plus 3.846.
+      - With pre-clipping off (Pclp 1), a line that never enters is walked whole: BELOW_PC1 is 89.06 a line, the
+        model's 89.15.
+    - **The CPU's polling doesn't slow the drawing.** POLY64_GAP16, GAP64 and GAP256 (the poll loop slowed) are 8,
+      240 and 1,472 cycles over POLY_64. Each is within one pass of its own loop (254, 731 and 2,593 cycles).
+    - **The frame buffer guess was wrong.** The guess was "64 x 64 = 4,096 dots ≈ 92,000 cycles ≈ 22 a dot", but
+      91,888 is for 16 polygons: 5,725 a polygon is 1.40 a dot, lines included, and the dot itself is 1.20. That is
+      about the manual's "1 pixel at a time" (1.1) on the VDP clock.
+      - The frame buffer is DRAM ("VRAM and frame buffer (both DRAM)", 2.2). A read before the write (shadow,
+        half-transparency) adds about 7 cycles a dot.
+      - The table's 16 cycles are VRAM's burst: one word a cycle.
+      - Nothing in ST-013-R3 gives a figure: these are the console's.
+  - **What the model fits.** 38 of the 41 cases within the console's pass plus the native's. Two are not fitted (`//?`,
+    `NOT_COMPARED`):
+    - **POLY_32:** the model is 248-261 cycles under (16 a polygon). No rule found fits it with the 8, 16, 64 and 128
+      cases.
+    - **RIGHT_PC1:** 85.96 a line, 3.19 under the model (3,277-3,312 cycles of the case). Why a line right of the area
+      costs less than one below it is not known, and one case is no rule.
+
+    END isn't compared either: its one read saw CEF already set.
+  - **What the disc didn't draw costs its table only** (`Vdp1::_partTimed`, #524). The figures are charged to a
+    polygon or a normal sprite drawn into a 16-bit frame buffer without double interlace, with user clipping and MSB
+    on off: the setting of every case (TVMR 0, FBCR 2, CMDPMOD without bits 10 and 15). These cost a skipped table's
+    16.471 and nothing more, as lines and polylines do:
+    - scaled and distorted sprites;
+    - 8-bit frame buffers;
+    - double interlace;
+    - user clipping;
+    - MSB on.
+
+    The first version charged them the polygon's and sprite's figures, and the measurements turned that down:
+    - **mic3d's `modes.py`: 18 checks failed.** It lost mesh 6's last piece in the 16 modes with an 8-bit frame buffer
+      (NTSC 14-23, PAL 48, 51, 54, 57, 60 and 63): the list ran past the change. This is 65670194's failure again,
+      from figures the console didn't give for that buffer.
+    - **Daytona USA's race at 9000 came out with the player's car and the condition map garbled.** The textures were
+      already wrong at 6500, when the race starts, and stay wrong.
+    - **What the Daytona hunt found**, on a diagnostic build (not committed):
+      - The texture data the CPU reads from the CD block is the same in both runs: 1,712 transfers, the same words,
+        no read with no transfer open.
+      - No SCU or SH-2 DMA writes the texture area during the load.
+      - With the costs divided by 2, 4 or 100 the textures are right.
+      - The race, started from a state with good textures, draws right with the full costs up to 7000.
+      - Full costs only in a window: only cycles 0.90-1.96 G (frames about 1,960-4,100) break it. There the game
+        restarts a list of 376 distorted sprites with user clipping every field. On those figures the list took about
+        500,000 cycles, so the change cut it every field at table 338 (1,764 cuts), and its draw end never came.
+      - The game reacts to that later: the race's textures land in other places. How it reacts was not traced.
+      - Making the loop bound unlimited changed nothing: the CPU never rewrites table 338 in the field.
+  - **What stays `//?`** (`vdp1.h`):
+    - why a line has two times, and the two misses above;
+    - shadow, half-transparency and Gouraud measured at one size;
+    - clipping measured on 64-dot lines and the right, left and bottom edges;
+    - whether a part wholly outside is rejected at once (its lines are charged);
+    - slanted parts, high speed shrink, end codes and transparent dots, charged by the dots walked;
+    - everything in #524.
+
+    A table's dots are still put when its fetch starts (a host grain).
+  - **The checks** go against the console's numbers, not the native's own output:
+    - `emu/tests/vdp1/draw_time.cpp` builds the disc's lists and checks each case's time over SKIP_16's against the
+      console's least over SKIP_16's, within the two cases' passes. It also checks two lists against SKIP_16's: POLY_64
+      as distorted sprites, and POLY_64 with user clipping.
+    - `vdp1_timing.py` compares the native's min and max with the console's, within the console's pass plus the
+      native's.
+
+  **Measured** on Windows (MSVC Release), the change against 53936a8e (base: no time):
+  - `draw_time.cpp`: every check passes. The control (the same test on the base core) fails 36:
+    - 34 of the 35 cases compared (LOCAL_16 passes, 0 against 0);
+    - the ten screen-sized polygons' two (they end in their field).
+    The self-linked list and the two untimed lists pass on both.
+  - ctest 57 of 57.
+  - `vdp1_timing.py`: passed, 38 of 41 within the console's figures (POLY_32 -248 and RIGHT_PC1 +3,312 not compared, as above; END not compared). POLY_64's COPR steps 5,737 a polygon on the native, 5,727 on the console. `--control` (no draw end command) timed out on all 123 runs; it ran on the first version (the rule above doesn't touch that disc's lists).
+  - The mic3d steps on sdk-r9-join's discs: `mic3d.py`'s near 0-6 and ortho 0-4, `subdivide.py` and `split.py` pass; `modes.py` 89 of 89 (the first version: 18 checks failed, above; its `--control` was caught).
+  - `perf_meter.py`: passed (the VDP1's time to the draw end: 5,196 cycles for the light lists, 256,572 for MANY, the meter within 310 of each). `vdp1_callback.py`: passed (20 callbacks for 20 of 20 lists). `modes.py`: passed (64 scenes).
+  - The ten games, base against the change (`--jobs 2`): 42 the same, 3 different. Each was looked at, and every one is a whole picture at another moment:
+    - Daytona USA 3600: the same ranking, the flyover a frame on.
+    - X-Men 2700: "PRESS 1 OR 2 START BUTTON" in the other half of its blink.
+    - Daytona's race at 9000: the car whole and its textures right; some of its dots differ, and the rev counter's needle.
+
+    The first version: 38 the same, 7 different, the race garbled (above).
+  - **Re-checked from 65670194:**
+    - mic3d's near-clipped pieces: near 0-6, ortho 0-4 and subdivide pass, and mesh 6 is whole in all 89 of `modes.py`'s modes.
+    - Sonic 3D Blast and Sega Rally: the same picture as the base in all eight frames; neither stops.
+  - **Not run:** Linux, macOS; the console for #524's cases.
+
 - **A crashed program runs at a steady time per frame: the alerts written are bounded, and the doorbell's bursts
   have a budget** (03-12-2026, #318, part 2; part 1, SSHON on a running slave, waits for the console). The issue's
   disc is the spec side's (SGL linked), so the storm is a program of our own: both SH-2s on an undefined code from

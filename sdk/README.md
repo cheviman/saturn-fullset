@@ -1743,8 +1743,11 @@ polygons of 8 to 128 dots a side, 64-dot sprites in each colour mode and smaller
 and mesh, polygons outside, across and coming into the system clipping area with pre-clipping on and off, and the
 same polygons with the poll loop slowed (the control that the reads don't slow the drawing). Three cases keep COPR's
 changes with their time. Its pages are for the console's photos; `tests/vdp1_timing.py` runs it on an emulator, checks
-that every run saw its draw end and prints the figures, to compare with the console's once they are in the script.
-`--control` runs the lists without their draw end command, and every run must time out:
+that every run saw its draw end and compares each case with the console's figures (its least and most cycles, from a
+SAROO console's run on 06-12-2026, #428) within one pass of the console's poll loop and one of the emulator's (each
+case's cycles over its reads); END (its one read saw CEF already set) and the native model's two misses, POLY_32 and
+RIGHT_PC1, are printed with their difference and not counted. `--control` runs the lists without their draw end
+command, and every run must time out:
 
 ```
 python3 sdk/tests/vdp1_timing.py build/sdk/tests/vdp1_timing
