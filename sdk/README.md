@@ -1857,6 +1857,10 @@ A frame of more than 999 fields shows them as `>999`, and a frame with `mic3d_in
 python3 sdk/tests/meter_limits.py build/sdk
 ```
 
+The make build (#29): with libjanus, libmeter, liblayer2d and libmic3d installed by make (`sdk/janus/Makefile`,
+`<library>-install-release`), [`tests/meter_limits/make/Makefile`](tests/meter_limits/make/Makefile) builds the same
+two discs, and `meter_limits.py build/sdk --make <folder>` checks them as the CMake ones.
+
 The test, [`tests/perf_meter`](tests/perf_meter), has 13 steps with a known load on each CPU and for the VDP1. Among
 them are a frame of three fields, one with nothing to draw, a drawing that is cut and one with the meter shown.
 `perf_meter.py` compares every figure with the emulator's own cycles, never the FRT: marks in `--events` for the
@@ -1889,6 +1893,11 @@ python3 sdk/tests/perf_meter.py build/sdk --control wrong_counter
 python3 sdk/tests/perf_meter.py build/sdk --control colours
 python3 sdk/tests/perf_meter.py build/sdk --control shown
 ```
+
+With `--bios eur` it runs on PAL (#29): the events' window starts earlier, as the program's first frame comes at
+about the same time and so at a lower frame number at 50 fields, and the microseconds are checked at PAL's 320-dot
+clock, 26.6875 MHz. The run's own `detected region` line must agree with the BIOS taken, or the test stops. A Debug
+reference build (`-DCMAKE_BUILD_TYPE=Debug`) runs the discs in Debug.
 
 For a console, `perf_meter.py build/sdk --build-only --keep <folder>` leaves `perf_meter_times_console.cue` in
 `<folder>/build`. It repeats the steps with the meter shown, for 300 frames each, and START hides it and shows it.

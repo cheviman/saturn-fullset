@@ -7020,6 +7020,30 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `crash.py --sdk <9b621fac>/sdk --only crash_slave_own_entry` fails as above. Not measured: the console, Linux,
   macOS.
 
+### The performance meter on PAL, in Debug, by make and beside libgame2d (#29, 05-12-2026)
+
+- **PAL:** `perf_meter.py --bios eur` stopped at 112 frames recorded and 89 in the events: the window of
+  `--events` started at frame 640, and the program's first mark comes at about the same time on both standards
+  (310.8 M master cycles on PAL, 305.2 M on NTSC), so near frame 582 at 50 fields and 680 at 60. The window starts at
+  530 on PAL, chosen by the BIOS (the EUR file), and the run's own `detected region` line must agree. The
+  microseconds are checked at PAL's 320-dot clock, 26.6875 MHz (ST-169-R1 p. 3, table 1.1), as the meter itself
+  turns ticks by the console's clock (cpu_perf.c).
+- **Debug:** the test walked the high work RAM heap from `___end`, where a Debug build's symbols are
+  (CRASH_SYMBOLS, #25), and found 5,152 free bytes for the meter's 716,748. Janus starts the heap after them
+  (`__mm_init`: `__end` plus `__crash_symbols`' size), so the test reads that size from the same dump: 0 without
+  symbols, and the Release figures didn't move (815,712 free, as before).
+- **make:** libmeter, liblayer2d and libmic3d build and install with make; `tests/meter_limits/make/Makefile`
+  builds the fields and mic3d discs, and `meter_limits.py --make` checks them as the CMake ones.
+- **libgame2d:** `tests/game2d/meter.py` passes its five cases (the four orders that must stop, and `shown`).
+- **MIC3D_PERF:** the build is gone since #430; meter_limits' mic3d disc and its control cover a frame with
+  `mic3d_init` in it. **VDP1:** the native charges a list no time (#387, #428), so the VDP1 figure is checked
+  against the interval the machine gives; nothing here works around that.
+- **Measured, 05-12-2026** (Windows, the round's chevoz_headless at 9b621fac): perf_meter passes on NTSC
+  Release, PAL Release and NTSC Debug (84 checks each); `--control stale` is caught, its memory lines failing for
+  WRAM-H and WRAM-L; meter_limits passes with the make discs, its control failing; game2d/meter.py passes. Not
+  measured: the console, Linux, macOS, the other three controls after this change (it touches the memory's heap
+  start and PAL alone).
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
