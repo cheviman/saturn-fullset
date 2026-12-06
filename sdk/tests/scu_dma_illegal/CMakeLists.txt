@@ -4,7 +4,7 @@
 #               IST and what its destination holds, behind legal controls across buses. Shown on the screen for a
 #               console; the pad chooses which risky case runs first. The back colour, written by the CPU, says
 #               where a case that never comes back stands.
-# Version:      0.3.0
+# Version:      0.4.0
 # Created:      04-12-2026
 # Modified:     06-12-2026
 # Author:       Sebastian Toyos

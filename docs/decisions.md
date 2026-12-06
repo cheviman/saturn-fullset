@@ -4546,16 +4546,26 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   RAM-H to work RAM-H to test something else (counts, update bits, start factors) read from VDP1 VRAM now, and so do
   `dma_timing.cpp`'s into work RAM-H and `interrupts.cpp`'s (the native's time counts the writes alone, so each case
   means what it did).
-  Open: indirect transfers, which the native makes as asked. The indirect control (work RAM-H to VDP2 VRAM) ended on
-  0.2.0; the indirect work RAM-H to work RAM-H never came back on either disc, and on 0.2.0 not even the disc's own
-  time out ran (no red screen): the CPU was held or kept in a handler, or the time out itself is wrong, which 0.2.0
-  never ran on a known answer. Disc 0.3.0 tells which by the back colour the CPU writes, behind a time-out control
-  (`c-to`, which the native times out and frees),
-  and runs the A-bus writes (item 01) 0.2.0 never reached. Not measured: when the illegal interrupt rises (here when
-  the engine gets to the transfer) and whether the update bits write DxR and DxW then (here they don't). The
-  console's ticks to a legal end (31-37) are near twice the native's (17-20), interrupt dispatch included: data for
-  the DMA's time (#326), not used here. IST read 0004 (0.1.0) and 0084 (0.2.0) after each case, the bits a handler
-  took not standing (the native keeps them: 0287): #284's question.
+  **An indirect entry with a pair the direct rule refuses holds the engine and the master** (0.3.0, 06-12-2026). The
+  bulletin's item 24 says indirect mode raises no illegal interrupt; on the console an indirect work RAM-L to VDP2
+  VRAM (lwr-in) raised none and never let the CPU out of its wait: the back colour the CPU writes stayed on the one it
+  wrote before DxGO, while the same disc's time-out control (c-to: a start factor that never comes) timed out, was
+  freed by a probe on level 0 and went on. The indirect work RAM-H to work RAM-H never came back on 0.1.0 or 0.2.0.
+  Made, indirect: work RAM-H to VDP2 VRAM (c-in), VDP2 VRAM to work RAM-H (v2r-in), and the A-bus written, direct and
+  indirect (abw-d, abw-in, item 01: ended at 104 ticks, what was written is not read back). The native: such an entry
+  writes nothing and raises nothing, the level stays in operation (DSTA), what waits behind it never begins, and the
+  master SH-2 stops for good, as on a TAS.B the console hangs on (#164) (`_scuDmaHold`, `dma_timing.cpp`'s
+  `indirect_refused_entry_holds` beside a made control; it fails with the hold taken out). The state is version 19.
+  `dma_levels.cpp`'s and `dma_timing.cpp`'s indirect cases that went work RAM-H to work RAM-H read from VDP1 VRAM now.
+  Open, disc 0.4.0: i-in (work RAM-H to work RAM-H) by default, whether it is the same hold or a handler called without
+  end; with a button, the indirect VDP1 to VDP2 and work RAM-L written, which the native takes from the direct rule.
+  Not measured: whether the slave SH-2 and the master's cache hits go on (an SCU that keeps the CPU bus would stop
+  external accesses only), whether the hold ever ends, whether entries before a held one are made.
+  Not measured either: when the illegal interrupt rises (here when the engine gets to the transfer) and whether the
+  update bits write DxR and DxW then (here they don't). The console's ticks to a legal end (29-37) are near twice the
+  native's (17-20), interrupt dispatch included, and the A-bus writes' 104 against the native's 17: data for the DMA's
+  time (#326), not used here. IST read 0004 (0.1.0) and 0084 (0.2.0, 0.3.0) after each case, the bits a handler took
+  not standing (the native keeps them: 0287): #284's question.
 
 - **The native SCSP's slots, timers and MIDI follow ST-077-R2** (28-11-2026, #277). Checked part by part against the
   manual, and where they parted, the manual's rule:

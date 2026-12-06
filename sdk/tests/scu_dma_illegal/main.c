@@ -19,7 +19,11 @@
  *                  the CPU into VDP2 VRAM (no DMA), says where a case stands: running, timed out, a handler that
  *                  keeps being called, the engine held, all done. A time-out control (c-to, a start factor that never
  *                  comes) runs the time out on a known answer, and i-in runs last.
- *    Version:      0.3.0
+ *                  0.4.0: 0.3.0 on the console (06-12-2026) timed c-to out as it should, made v2r-in and the A-bus
+ *                  writes, and stopped in lwr-in (indirect, work RAM-L read) on magenta: the CPU never left its wait.
+ *                  Now the made risky cases run as controls and one last case, the pad's choice, ends the disc: i-in
+ *                  (indirect work RAM-H to work RAM-H) by default, or the indirect forms of the other refused pairs.
+ *    Version:      0.4.0
  *    Created:      04-12-2026
  *    Modified:     06-12-2026
  *    Author:       Sebastian Toyos
@@ -27,7 +31,7 @@
 
 #include <janus.h>
 
-#define VERSION			"scu_dma_illegal 0.3.0 (#286)"
+#define VERSION			"scu_dma_illegal 0.4.0 (#286)"
 
 // ---------- The screen (intback_display's escapes) ----------
 #define STRINGIFY_(x)		#x
@@ -167,21 +171,26 @@ static const case_def_t _direct[] = {
 	{ "c-to",   0, AREA_HW, AREA_V2, DXAD_RA_4 | DXAD_WA_2, 1 },	// control: times out, then freed ("TF")
 };
 
-// The risky cases: an indirect transfer raises no illegal interrupt (the bulletin's item 24), and the indirect work
-// RAM-H to work RAM-H never came back on 0.1.0 or 0.2.0 (06-12-2026, after c-in ended); the A-bus write was never
-// reached. In the order least likely to hang first, i-in last; the indirect control first by default.
+// The indirect and A-bus cases the console made on 0.3.0 (06-12-2026), run again as controls.
 static const case_def_t _risky[] = {
-	{ "c-in",   1, AREA_HW, AREA_V2, DXAD_RA_4 | DXAD_WA_2, 0 },	// control: indirect, across buses (0.2.0: ended)
+	{ "c-in",   1, AREA_HW, AREA_V2, DXAD_RA_4 | DXAD_WA_2, 0 },	// control: indirect, across buses
 	{ "v2r-in", 1, AREA_V2, AREA_HW, DXAD_RA_4 | DXAD_WA_4, 0 },	// items 02 + 24
 	{ "abw-d",  0, AREA_HW, AREA_AB, DXAD_RA_4 | DXAD_WA_4, 0 },	// item 01: A-bus written
 	{ "abw-in", 1, AREA_HW, AREA_AB, DXAD_RA_4 | DXAD_WA_4, 0 },	// items 01 + 24
-	{ "lwr-in", 1, AREA_LW, AREA_V2, DXAD_RA_4 | DXAD_WA_2, 0 },	// items 04 + 24: refused direct on 0.2.0
-	{ "i-in",   1, AREA_HW, AREA_HW, DXAD_RA_4 | DXAD_WA_4, 0 },	// one bus, indirect: 0.1.0's and 0.2.0's hang
+};
+
+// The last case, the pad's choice: the indirect form of a pair the engine refuses direct. 0.3.0's lwr-in held the CPU
+// in its wait (magenta); one of these is expected to stop the disc too, so only one runs.
+static const case_def_t _last[] = {
+	{ "i-in",   1, AREA_HW, AREA_HW, DXAD_RA_4 | DXAD_WA_4, 0 },	// one bus: 0.1.0's and 0.2.0's hang, colour unknown
+	{ "v1v2in", 1, AREA_V1, AREA_V2, DXAD_RA_4 | DXAD_WA_2, 0 },	// one bus, the B-bus
+	{ "lww-in", 1, AREA_V1, AREA_LW, DXAD_RA_4 | DXAD_WA_4, 0 },	// work RAM-L written
+	{ "lwr-in", 1, AREA_LW, AREA_V2, DXAD_RA_4 | DXAD_WA_2, 0 },	// work RAM-L read: 0.3.0's magenta, again
 };
 
 #define DIRECT_COUNT		(sizeof(_direct) / sizeof(_direct[0]))
 #define RISKY_COUNT		(sizeof(_risky) / sizeof(_risky[0]))
-#define CASE_COUNT		(DIRECT_COUNT + RISKY_COUNT)
+#define LAST_COUNT		(sizeof(_last) / sizeof(_last[0]))
 
 typedef struct result {
 	uint16_t first_ticks;
@@ -519,15 +528,13 @@ _case(uint32_t row, const case_def_t *c)
 	return true;
 }
 
-// The pad for MENU_FIELDS fields: A, B, C, X or Y put the 2nd to 6th risky case first; else the order as listed.
+// The pad for MENU_FIELDS fields: A, B or C choose the 2nd to 4th last case; else the first.
 static uint32_t
 _menu(void)
 {
-	// Which case each button puts first, by name: _risky[1] to _risky[5]; no button keeps _risky[0] first.
-	dbgio_printf(ROW_AT CLEAR_LINE "first: A %s B %s C %s", (unsigned long)(MODE_ROW - 1), _risky[1].name,
-	    _risky[2].name, _risky[3].name);
-	dbgio_printf(ROW_AT CLEAR_LINE "X %s Y %s, none %s", (unsigned long)MODE_ROW, _risky[4].name, _risky[5].name,
-	    _risky[0].name);
+	dbgio_printf(ROW_AT CLEAR_LINE "last: none %s, A %s", (unsigned long)(MODE_ROW - 1), _last[0].name,
+	    _last[1].name);
+	dbgio_printf(ROW_AT CLEAR_LINE "B %s, C %s", (unsigned long)MODE_ROW, _last[2].name, _last[3].name);
 	dbgio_printf(ROW_AT CLEAR_LINE "hold a button to choose (5 s)", (unsigned long)STATUS_ROW);
 	_screen_show();
 
@@ -538,9 +545,9 @@ _menu(void)
 		//? A port with nothing in it reports its button bytes as 0, which Janus reads inverted as every button
 		//? held (the native without a pad picked A): only a connected pad chooses, until #461.
 		const uint32_t held = !_digital.connected ? 0 : _digital.held.button.a ? 1 : _digital.held.button.b ? 2 :
-		    _digital.held.button.c ? 3 : _digital.held.button.x ? 4 : _digital.held.button.y ? 5 : 0;
+		    _digital.held.button.c ? 3 : 0;
 
-		if ((held != 0) && (held < RISKY_COUNT)) {
+		if ((held != 0) && (held < LAST_COUNT)) {
 			return held;
 		}
 
@@ -564,10 +571,10 @@ main(void)
 	dbgio_printf(CLEAR AT(1, 1) VERSION);
 	dbgio_printf(AT(HEAD_ROW, 1) "case   EI ticks IST  as un dst[0]   fl");
 
-	const uint32_t first_risky = _menu();
+	const uint32_t last = _menu();
 
 	dbgio_printf(ROW_AT CLEAR_LINE, (unsigned long)(MODE_ROW - 1));
-	dbgio_printf(ROW_AT CLEAR_LINE "risky first: %s", (unsigned long)MODE_ROW, _risky[first_risky].name);
+	dbgio_printf(ROW_AT CLEAR_LINE "last: %s", (unsigned long)MODE_ROW, _last[last].name);
 
 	uint32_t row = FIRST_ROW;
 	bool alive = true;
@@ -576,7 +583,10 @@ main(void)
 		alive = _case(row++, &_direct[i]);
 	}
 	for (uint32_t i = 0; alive && (i < RISKY_COUNT); i++) {
-		alive = _case(row++, &_risky[(first_risky + i) % RISKY_COUNT]);
+		alive = _case(row++, &_risky[i]);
+	}
+	if (alive) {
+		alive = _case(row++, &_last[last]);
 	}
 
 	if (!alive) {
