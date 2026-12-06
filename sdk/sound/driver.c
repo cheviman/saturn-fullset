@@ -5,9 +5,9 @@
  *                  in the mailbox (scsp/sound.h) until the power is cut, keeps the rings of the long samples
  *                  it streams filled (#175), clears what the slots have played of the rings the SH-2 feeds (#17),
  *                  and plays a song's key ons and offs on the SCSP's timer A (#107).
- *    Version:      0.7.0
+ *    Version:      0.7.1
  *    Created:      23-11-2026
- *    Modified:     02-12-2026
+ *    Modified:     05-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -962,7 +962,11 @@ start(void)
 		}
 
 		/* The streams: each one's ring refilled behind its slot, a step each. And the feeds' parts (#17): each
-		 * one's ring cleared behind its slot. */
+		 * one's ring cleared behind its slot. The song's tick is looked at after each slot's step, not once after
+		 * all of them: a step is 256 samples copied or cleared, and on the native a stereo feed's two steps took
+		 * up to 70 samples of output, so a tick's notes came that late (sdk/tests/song.py's song_feed, 05-12-2026,
+		 * #17). Each feed or stream more would add its step, and a pass longer than a tick loses one. Now a tick
+		 * waits for one step at most, however many slots stream. */
 		if (active_mask) {
 			for (uint16_t slot = 0; slot < SCSP_SLOT_COUNT; slot++) {
 				if (active_mask & ((uint32_t)1 << slot)) {
@@ -970,6 +974,7 @@ start(void)
 						feed_service(slot);
 					else
 						stream_service(slot);
+					song_service();
 				}
 			}
 		}

@@ -5068,6 +5068,52 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     4 drivers byte for byte the Windows ones. `sound_stream`, `song`, `audio_stream` pass on both as before; on
     Windows `sound_pcm`, `cdda`, `fs_load` and `audio_stream`'s three controls too.
   - Not run: the console (#403's Done when, above); macOS.
+- **A song's tick waits for one slot's step of a feed or a stream, not for all of them** (05-12-2026, #17). The
+  driver's loop gives each streaming slot a step (256 samples copied or cleared) and then looks at timer A's request
+  (`song_service()`, polled: scsp/song.h). The review of 01-12 guessed that notes could start up to 26 samples late
+  while a stereo feed plays; it was never run. `sdk/tests/song.py`'s fifth disc, `song_feed`, plays `song_play`'s song
+  while a stereo feed of 8 blocks plays on slots 30 and 31, written at every frame (never an underrun).
+  - **Measured** (the native, round 9's shared build of 9b621fac, BIOS 1.01a (U), Windows): the first key on or off of
+    each of the song's 49 ticks came up to 7 samples after the tick in `song_play` (median 1), and up to 70 in
+    `song_feed` (median 15). A tick's 17 events take some 89 samples one after the other in both, so its last came
+    149 samples in. The cause: both slots' steps come before the look at the timer, and one channel's step took up
+    to about 35 samples of output on the native's 68000.
+  - **What changed**: `song_service()` is called after each slot's step too (`driver.c` 0.7.1), so a tick waits for
+    one step at most, however many feeds and streams play: the first event of a tick now comes up to 47 samples in
+    (median 7), the last of the 17 at 102. A pass longer than a tick would have lost a tick and moved the rest of the
+    song; four stereo feeds at the old rate would have come near it. //? The console's 68000 step isn't measured;
+    the fix doesn't depend on it.
+  - **The check's tick** (`song_analysis.py`'s `tick_phase()`): it took the earliest line within half a tick of the
+    first, which holds only while every line comes less than half a tick after its own. With the feed, before the
+    fix, they spread over 149 samples and a chord late in its tick was read as the next tick's: four failures, none
+    of them the driver's. It now puts the tick right before the first line after the longest stretch of the tick with
+    no line. Its control: the old rule fails on that run (4 failures) and the new one passes; on `song_play`,
+    `song_tempo` and `song_tracks`, and on `song_feed` with the new driver, both give the same tick.
+  - `song_play`, `song_tempo` and `song_tracks` keep the same 160, 160 and 154 events in the same order with the new
+    driver; their places in the tick move from -2 to +2 samples (the driver's code moved, as in the entry above). The
+    other checks of the driver pass with it: `audio_stream.py` and its five controls, `sound_replay.py`,
+    `sound_stream.py`, `sound_pcm.py`, `music_sample.py` and its control.
+- **`audio_stream.py` checks the play's gain against the manual's level math** (05-12-2026, #17). It fitted the gain
+  and checked only that it was above 0. Now: the slot's sample times what each stage leaves, the envelope at the top of
+  its fastest attack held there by D1R and D2R at 0 (p. 40-41), TL (p. 72, Table 4.18), DISDL 7 (p. 86, Table 4.27, 0
+  dB), DIPAN on its own side (Table 4.28, 0 dB) and MVOL 15, within half of TL's finest step (0.2 dB). //? The manual
+  gives no levels for MVOL: 15, the loudest, is taken as 0 dB. The native gives -0.0085 dB on every disc that plays at
+  TL 0. Its control, `--control level`, plays the loop at TL 0x10 (6 dB down, half the wave, p. 72, Figure 4.50): held
+  to TL 0 it fails at -6.038 dB, held to its own TL it passes.
+- **satasset's resampler reads each channel's samples in a row and adds stereo's two sums in one pass** (05-12-2026,
+  #17). It was slow above 48 kHz because a kernel has as many taps as the input's rate asks (419 at 96 kHz, 836 at
+  192 kHz, 105 at 48 kHz), each one tested against both ends of the sound, and the samples interleaved. Now the taps
+  past either end are left out before the loop, each channel is copied in a row (the interleaved samples freed first,
+  so it takes no more memory), and stereo's two sums are added in the same pass, each in its own order. The bytes
+  are the same: the QOA file and `--wav`'s output of 30 s of stereo noise at 48, 96 and 192 kHz to 44.1 kHz, 12 runs
+  of each interleaved and counterbalanced with the old build, every run the same hash; and one run each of 48 kHz to
+  39,999 Hz (the kernel worked out at each sample), 96 kHz to mono and 48 kHz to 22,050 Hz mono. The time of a whole
+  `satasset qoa` (Windows, MSVC, the emulator running beside it): 1.55 to 1.0 s, 2.43 to 1.25 s and 4.6 to 2.0 s, the
+  new one faster in every pair. `satasset_test.py` passes.
+- **More than one streamed sound at a time is its own issue** (05-12-2026, #17): `codec/stream.h` plays one sound
+  through one partition of the CD block and one read ahead, and the drive reads one place at a time. Two sounds from
+  the disc need either the read ahead to take turns between two files, with a seek each time, or the two interleaved
+  in one file at build time, with none. Proposed as an issue with its Done when, not built.
 - **A modern video decoder doesn't fit in two SH-2 at a size worth playing** (30-11-2026, #50). `sdk/tests/video.py`
   encodes a clip with x264 as H.264 baseline (one I frame, then P frames with one reference), decodes it on the
   native with h264bsd (Android's decoder, 42bcb5d, Apache 2.0, cloned by `--fetch` and only measured) and checks the
