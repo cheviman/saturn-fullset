@@ -4,9 +4,9 @@ Name:         perf_meter.py
 Description:  The performance meter's test (issue #29): builds sdk/tests/perf_meter, runs its discs on the native
               emulator and compares what the meter says with what the emulator measured, and checks that showing
               and hiding it leaves the program's planes, sprites and colours as they were.
-Version:      0.3.0
+Version:      0.3.1
 Created:      30-11-2026
-Modified:     03-12-2026 (#388: the RAM cartridge's heap, in a cartridge --cart puts in the slot)
+Modified:     05-12-2026 (#29: PAL's events window and clock; the heap after a Debug build's symbols)
 Author:       Sebastian Toyos
 
 THE REFERENCE is the emulator's own cycles, never the FRT, which is what the meter reads:
@@ -85,8 +85,14 @@ PROJECT = "perf_meter"
 # times.c reaches main() around frame 664 with the US BIOS, and ends before 900.
 FRAMES = 1100
 DUMP_FRAME = FRAMES - 1
-EVENTS_FROM = 640
+# Where --events starts, by the TV standard (#29): the program's first mark comes at about the same time on both, 11.4
+# and 11.6 s of master cycles on the native, which is frame ~680 at 60 fields and ~582 at 50, so the NTSC window's
+# start, 640, misses PAL's first 23 frames. PAL's starts 50 frames before its first mark, as NTSC's starts 40 before
+# its own. The standard is the BIOS's: the EUR file is PAL, the others NTSC; the run's own region line is checked
+# against it (the native's "detected region").
+EVENTS_FROM = {False: 640, True: 530}
 EVENTS_TO = 1000
+REGION_RE = re.compile(r"detected region = \w+ \(esPal=(true|false)\)")
 
 # A tick of the FRT at phi/8, in cycles, and the two ends of an interval.
 TICK = 8
@@ -105,8 +111,11 @@ READS_A_CHANGE = 2
 # and between the two calls of each of the two marked waits (times.c, _step_frame).
 UNMARKED_CHANGES = 10
 
-# NTSC at 320 dots (ST-169-R1 p. 3, table 1.1), the mode the discs set.
-CLOCK_HZ = 26874100
+# The clock at 320 dots, the mode the discs set, NTSC's and PAL's (ST-169-R1 p. 3, table 1.1; cpu/frt.h's
+# CPU_CLOCK_NTSC_320_HZ and CPU_CLOCK_PAL_320_HZ): the meter turns ticks into microseconds by the console's own.
+CLOCK_HZ = {False: 26874100, True: 26687500}
+# The run's standard: True for PAL. Set by run_times from the BIOS and checked against the run.
+pal = False
 
 # The addresses --events prints (27 bits): T0C, DMA level 2's registers and DSTA (SCU map.h), and PTMR.
 T0C = 0x05FE0090
@@ -139,6 +148,9 @@ TLSF_CONTROL = 16 + 4 + 4 * TLSF_FIRST_LEVELS + 4 * TLSF_FIRST_LEVELS * 32
 TLSF_FREE = 1
 TLSF_FLAGS = 3
 HWRAM = 0x06000000
+# Where satsym embed writes the symbols' size: the symbol, and the bytes of its mark before the size (crash.c).
+CRASH_SYMBOLS = "___crash_symbols"
+SYMBOLS_MARK = 4
 
 # VDP1 VRAM (vdp1/vram.h, liblayer2d/sprite_vram.h): a table of 32 bytes is Janus's own, and the regions' entries.
 VDP1_TABLE = 32
@@ -291,9 +303,11 @@ def run_times(run, cue, out, cart):
 	"""Runs a figures disc, with that cartridge in the slot. The events that count, in order: (mc, kind, value),
 	kind one of "frame" (the frame's end), "irq", "mark", "ptmr" and "dma2". --events prints every register access,
 	some hundred megabytes, so it is read as it comes."""
+	global pal
 	out.mkdir(parents=True, exist_ok=True)
+	pal = Path(run.bios).name == framecheck.BIOS_FILES["eur"]
 	cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--trace", str(DUMP_FRAME),
-		f"--events={EVENTS_FROM}-{EVENTS_TO}", "--png", str(out / "frame.png"), "--dump", str(out / "dump"),
+		f"--events={EVENTS_FROM[pal]}-{EVENTS_TO}", "--png", str(out / "frame.png"), "--dump", str(out / "dump"),
 		"--sci-out", str(out / "sci.txt"), "--cart", cart]
 	events = []
 	access = re.compile(r"ev ([rw])\d a=([0-9a-f]+) v=([0-9a-f]+) .*mc=(\d+)")
@@ -319,6 +333,10 @@ def run_times(run, cue, out, cart):
 		code = proc.wait()
 	if code != 0:
 		raise RuntimeError(f"the emulator exited {code}: see {out / 'stderr.txt'}")
+	region = REGION_RE.search((out / "stderr.txt").read_text(encoding="utf-8", errors="replace"))
+	if region is None or (region.group(1) == "true") != pal:
+		raise RuntimeError(f"the run's region is {region.group(0) if region else 'not printed'}, and the BIOS "
+			f"{Path(run.bios).name} was taken for {'PAL' if pal else 'NTSC'}: see {out / 'stderr.txt'}")
 	return events
 
 
@@ -537,7 +555,7 @@ def cycles(time):
 
 
 def us(time):
-	return (cycles(time) * 1000000 * 2 + CLOCK_HZ) // (2 * CLOCK_HZ)
+	return (cycles(time) * 1000000 * 2 + CLOCK_HZ[pal]) // (2 * CLOCK_HZ[pal])
 
 
 def check_counter(report, reference, frames):
@@ -876,6 +894,11 @@ def times(report, names, steps, run, disc, out, build_dir, entries, cart):
 
 	end = symbol(entries, build_dir / (disc + ".elf"), "___end") - HWRAM
 	high = (out / f"wh_cpp_{DUMP_FRAME}.bin").read_bytes()
+	# The heap starts after the program's symbols when `satsym embed` added them (CRASH_SYMBOLS, on in Debug): their
+	# size is the word after ___crash_symbols' 4-byte mark (kernel/crash/crash.c's symbols_t), which satsym writes and
+	# __mm_init adds to __end (kernel/mm/internal.c). 0 without them (#29: the Debug run walked the symbols).
+	symbols = symbol(entries, build_dir / (disc + ".elf"), CRASH_SYMBOLS) - HWRAM + SYMBOLS_MARK
+	end += int.from_bytes(high[symbols:symbols + 4], "big")
 	low = (out / f"wl_cpp_{DUMP_FRAME}.bin").read_bytes()
 	cart_heap = None
 	if CART_SIZES[cart]:

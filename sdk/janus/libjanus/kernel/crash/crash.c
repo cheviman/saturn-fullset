@@ -2,9 +2,9 @@
  *    Name:         crash.c
  *    Description:  A program's failure on either SH-2 (#25, #368): its report, the hand-off of the slave's to the
  *                  master, and its text, the same on the SCI and on the screen
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      30-11-2026
- *    Modified:     02-12-2026 (#398: the inlined functions' frames; #411: the master's crash taken before C)
+ *    Modified:     05-12-2026 (#25: SF_PASSES, the notification taken by cpu_dual too)
  *    Author:       Sebastian Toyos
  *
  *    Each CPU that fails goes through the same steps: its frames, its text on its own SCI, and then, the master, the
@@ -51,9 +51,16 @@
 // SF's bit (ST-169-R1, p. 6, and figure 2.1, p. 14): 1 while the SMPC runs a command. The rest of SF is undefined.
 #define SMPC_SF_BUSY		0x01
 
-// How many passes of a loop the slave waits for SF, and for the master to answer the NMI. A pass reads a register
-// or memory past the cache, ten cycles or more, so this is a tenth of a second or more at 28.6 MHz: what the SMPC's
-// longest commands, the reset's and the clock change's, take at least (ST-169-R1, table 2.1, p. 12).
+// How many passes of its loop the slave waits for SF: past the SMPC's longest commands, the reset's and the clock
+// change's, "100 msec +" (ST-169-R1, table 2.1, p. 12), 101.2 ms on a console for a CKCHG352 (#421's 362,162 FRT
+// ticks at phi/8, emu/src/system_bus/system_bus.cpp). A pass is five instructions, MOV.B, TST #imm, BT/S not taken,
+// DT in its slot and BF taken: 7 states at least (SH7604 hardware manual, table 2.17, pp. 35-41), and more by the
+// SMPC's bus cycle, which no manual gives (//?). At 7 states and the fastest clock, 28.6364 MHz (ST-169-R1, table
+// 1.1, p. 3), a million passes are 244 ms, twice the console's figure and some. 300,000 were 73 ms at that bound,
+// under it (#25, 05-12-2026). A longer wait costs nothing while the SMPC answers: the loop ends when SF clears.
+#define SF_PASSES		1000000UL
+// How many passes the slave waits for the master to answer the NMI, past NMIREQ's 30 us (table 2.1): 73 ms or more
+// by the same count, as this loop is five instructions of the same states, its read the uncached flag.
 #define ANSWER_PASSES		300000UL
 // A command is lost if the master issues its own between this CPU's look at SF and its write, so it is asked again.
 #define NMI_TRIES		4
@@ -378,7 +385,7 @@ _master_ask(void)
 	volatile uint8_t * const sf = (volatile uint8_t *)SMPC(SF);
 
 	for (uint32_t i = 0; i < NMI_TRIES; i++) {
-		for (uint32_t pass = 0; (pass < ANSWER_PASSES) && ((*sf & SMPC_SF_BUSY) != 0); pass++) {
+		for (uint32_t pass = 0; (pass < SF_PASSES) && ((*sf & SMPC_SF_BUSY) != 0); pass++) {
 		}
 
 		// The master may have failed by itself, and it is showing its own crash: this one's text goes with it.
@@ -397,7 +404,8 @@ _master_ask(void)
 	}
 
 	// No answer: the program has its own NMI handler. A master that waits in the job system watches for the
-	// slave's notification too, and looks at the flag (cpu_job.c).
+	// slave's notification too, and looks at the flag (cpu_job.c). So does the notification's handler of a program
+	// with its own master entry, before it calls that entry (cpu_dual.c, cpu_dual_master_set).
 	cpu_dual_master_notify();
 }
 
@@ -598,7 +606,7 @@ __crash_slave_take(void)
 	_run(CPU_MASTER);
 }
 
-// __used: a copy of cpu_job.c that a program builds calls this once LTO has dropped it.
+// __used: a copy of cpu_job.c or cpu_dual.c that a program builds calls this once LTO has dropped it.
 void __used
 __crash_slave_check(void)
 {

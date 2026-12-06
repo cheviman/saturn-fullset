@@ -86,8 +86,16 @@ $(foreach SPECS,$(SPECS_all), \
 $(foreach LDSCRIPT,$(LDSCRIPTS_all), \
 	$(eval $(call macro-generate-install-file-rule,$(LDSCRIPT),$(notdir $(LDSCRIPT)),$(JANUS_ARCH_SH_PREFIX)/lib/ldscripts,$(TYPE),444)))
 
-$(foreach IP,$(IP_FILES_all), \
+$(foreach IP,$(filter-out ip/blobs/%,$(IP_FILES_all)), \
 	$(eval $(call macro-generate-install-file-rule,$(IP),$(IP),share/$(TARGET),$(TYPE),444)))
+
+# The IP.BIN's security and area codes are not in this tree (../README.md): they come from the libyaul submodule as
+# they are, as the CMake build takes them (sdk/CMakeLists.txt, LIBYAUL_IP_DIR), and go beside ip.sx, where its .incbin
+# finds them (#25). A worktree without the submodule gives the folder: make LIBYAUL_IP_DIR=<libyaul>/libyaul/ip.
+LIBYAUL_IP_DIR?= $(THIS_ROOT)/../libyaul/libyaul/ip
+
+$(foreach IP,$(filter ip/blobs/%,$(IP_FILES_all)), \
+	$(eval $(call macro-generate-install-file-rule,$(LIBYAUL_IP_DIR)/$(patsubst ip/%,%,$(IP)),$(IP),share/$(TARGET),$(TYPE),444)))
 
 $(foreach USER_FILE,$(USER_FILES_all), \
 	$(eval $(call macro-generate-install-file-rule,$(USER_FILE),$(notdir $(USER_FILE)),share,$(TYPE),444)))

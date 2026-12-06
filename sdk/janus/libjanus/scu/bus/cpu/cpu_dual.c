@@ -27,6 +27,9 @@
 extern void __slave_polling_entry_trampoline(void);
 extern void __slave_ici_entry_trampoline(void);
 
+/* kernel/crash/crash.c: takes the slave's crash if it has failed (#25) */
+extern void __crash_slave_check(void);
+
 typedef void (*slave_entry_t)(void);
 
 static void _slave_init(void);
@@ -197,6 +200,13 @@ _master_ici_handler(void)
 
     cpu_ioregs->tier &= ~0x80;
     cpu_ioregs->ftcsr &= ~0x80;
+
+    /* A slave that failed in a program with an NMI handler of its own tells
+     * the master with this notification once its NMIs go unanswered
+     * (kernel/crash/crash.c, _master_ask). It is the slave's crash, not one
+     * of the program's notifications: the crash is taken here, and the
+     * program's entry never runs for it (#25) */
+    __crash_slave_check();
 
     _master_entry();
 

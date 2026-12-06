@@ -7108,6 +7108,63 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     that need the generated case files don't register there), and `power_on_first` passes.
   - **Not measured:** macOS; the SDK's full joint run, which the rename doesn't change (no SDK program).
 
+### The crash screen's open questions, settled on the native (#25, 05-12-2026)
+
+- **The slave's wait for SF outlasts the SMPC's longest command.** ST-169-R1 (table 2.1, p. 12) gives SYSRES and
+  CKCHG "100 msec +", and the console took 101.2 ms for a CKCHG352 (#421's 362,162 FRT ticks at phi/8). A pass of
+  the loop is MOV.B, TST #imm, BT/S, DT and BF taken, 7 states at least (SH7604 manual, table 2.17), more by the
+  SMPC's bus cycle, which no manual gives (`//?`). 300,000 passes (ANSWER_PASSES) were 73 ms at the fastest clock,
+  under the console's figure, so the SF wait has its own count, SF_PASSES = 1,000,000: 244 ms at that bound. The
+  wait for the master's answer keeps 300,000 (NMIREQ is 30 us). Not measured per pass on the native or the console.
+- **The boot ROM's clock change doesn't write vector 11.** `crash_clock_vector` reads the whole table at VBR past
+  the cache before and after a change to 352 dots and back to 320, on the native's LLE run of the US BIOS 1.01a:
+  vector 11 stays Janus's NMI entry on both, and its control (a write of vector 11, read back) is seen. The one word
+  that changes is the table's 201st, 0x06000324: the ROM's own work area under VBR 0x06000000, 1 at 352 and 0 at
+  320. The console's run of the same disc is left (the photo the README's table describes).
+- **A crash takes 716 bytes of stack in Release and 760 in Debug** (-Og), below the failure's sp, for an address
+  error and an assert (`crash_stack_address`, `crash_stack_assert`: the master's stack painted below main, read back
+  through the MCP after the crash). CRASH_STACK_ROOM's 1024 stays. The earlier ~650 was read from unwind rows.
+- **A program's own master entry no longer takes the failed slave's notification.** After four unanswered NMIs the
+  slave uses `cpu_dual_master_notify()`; `cpu_dual.c`'s handler now calls `__crash_slave_check()` before the
+  program's entry (`cpu_dual_master_set`), as the job system's waits do. `crash_slave_own_entry` shows the slave's
+  crash; on 9b621fac's sdk the same disc stays on `the program runs` (the control).
+- **The make build builds and shows the crash.** It had never been run: libjanus's install needed the IP.BIN's
+  blobs from the libyaul submodule (`LIBYAUL_IP_DIR`, as CMake takes them), and no program linked, as `ip.bin.mk`
+  gave no `___master_stack_end`/`___slave_stack_end` (#194's stack guard); both added, with saturn_add_disc's
+  default sizes and its multiple-of-0x100 rule. `build.post.bin.mk` runs `satsym embed` with `CRASH_SYMBOLS=1`,
+  off by default (make has no Debug of its own for a program). `tests/crash/make/Makefile` builds crash_address's
+  case with and without symbols, and `crash.py --make` checks them as the CMake discs. Controls: a symbol limit
+  below the program fails and leaves no `.bin`; a stack size of 0x2210 stops the build. Built on Windows with
+  devkitPro's MSYS2 make 4.4.1; not on Linux or macOS. `make tools` stops at satconv, which Janus doesn't copy.
+- **Measured, 05-12-2026** (Windows, the round's chevoz_headless at 9b621fac): `crash.py build/sdk` passes every
+  check, Release and Debug, every control failing its own; `crash.py --make` passes; the control
+  `crash.py --sdk <9b621fac>/sdk --only crash_slave_own_entry` fails as above. Not measured: the console, Linux,
+  macOS.
+
+### The performance meter on PAL, in Debug, by make and beside libgame2d (#29, 05-12-2026)
+
+- **PAL:** `perf_meter.py --bios eur` stopped at 112 frames recorded and 89 in the events: the window of
+  `--events` started at frame 640, and the program's first mark comes at about the same time on both standards
+  (310.8 M master cycles on PAL, 305.2 M on NTSC), so near frame 582 at 50 fields and 680 at 60. The window starts at
+  530 on PAL, chosen by the BIOS (the EUR file), and the run's own `detected region` line must agree. The
+  microseconds are checked at PAL's 320-dot clock, 26.6875 MHz (ST-169-R1 p. 3, table 1.1), as the meter itself
+  turns ticks by the console's clock (cpu_perf.c).
+- **Debug:** the test walked the high work RAM heap from `___end`, where a Debug build's symbols are
+  (CRASH_SYMBOLS, #25), and found 5,152 free bytes for the meter's 716,748. Janus starts the heap after them
+  (`__mm_init`: `__end` plus `__crash_symbols`' size), so the test reads that size from the same dump: 0 without
+  symbols, and the Release figures didn't move (815,712 free, as before).
+- **make:** libmeter, liblayer2d and libmic3d build and install with make; `tests/meter_limits/make/Makefile`
+  builds the fields and mic3d discs, and `meter_limits.py --make` checks them as the CMake ones.
+- **libgame2d:** `tests/game2d/meter.py` passes its five cases (the four orders that must stop, and `shown`).
+- **MIC3D_PERF:** the build is gone since #430; meter_limits' mic3d disc and its control cover a frame with
+  `mic3d_init` in it. **VDP1:** the native charges a list no time (#387, #428), so the VDP1 figure is checked
+  against the interval the machine gives; nothing here works around that.
+- **Measured, 05-12-2026** (Windows, the round's chevoz_headless at 9b621fac): perf_meter passes on NTSC
+  Release, PAL Release and NTSC Debug (84 checks each); `--control stale` is caught, its memory lines failing for
+  WRAM-H and WRAM-L; meter_limits passes with the make discs, its control failing; game2d/meter.py passes. Not
+  measured: the console, Linux, macOS, the other three controls after this change (it touches the memory's heap
+  start and PAL alone).
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
@@ -7115,6 +7172,19 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   work: each SAROO firmware is known to break games.
 
 ## Dead hypotheses
+
+- **render_t's members from #111 and #417 moved to its end, to put the hot ones back within MOV.L's short reach**
+  (05-12-2026, #111). The display block (display_t, clip_x/clip_y, fov_angle, ortho_scale, near_level, far_level,
+  sort_count) sits between the settings and the rendering block, so mesh, cmdts and the rest moved past the 60
+  bytes MOV.L @(disp,Rn) reaches (SH7604 manual: a 4-bit displacement times 4). Layout B put the display block and
+  last_cmdt_count after the sorting block; layout C the display block alone. On the native (the round's
+  chevoz_headless, 9b621fac), 38 of tests/mic3d's discs, ABBA and BAAB, master FRT ticks of the timed frame from
+  frame_time.h's record: every run of a build gave the same figure, and the VDP1 VRAM hash was the same for A and B
+  on every disc. B: mean -0.18%, median -0.43%, faster on 23 of 34, slower on 11; the cmdt discs 0.9% to 1.9%
+  slower, light3 and light4 0.6% and 0.9%. C: mean -0.19%, the cmdt discs as slow, so last_cmdt_count's place isn't
+  their cause. Neither is faster everywhere, so the layout stays as #111 left it. mic3d_pool0 and pool2 differ in
+  the frame and VDP2 only by their assert screen's registers and addresses (the same assertion). Not measured on a
+  console.
 
 - **`mic3d_dual`'s split master at #244 as the native's uniform shortfall, or as the master's loss to the slave's
   fetches** (29-11-2026, #323, #328). With #323's charges the native's split master still gains 299 us at #244
