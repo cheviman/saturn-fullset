@@ -649,4 +649,6 @@ Clears the translation of the current matrix and keeps its rotation: after slTra
 Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slUnitTranslate(CURRENT)`.
 - wrote the matrix (out1), rows as 16.16 fixed point: 0.7071 0.7071 0.0000; -0.7071 0.7071 0.0000; 0.0000 0.0000 1.0000; 0.0000 0.0000 0.0000 (hex 0000B5030000B50400000000FFFF4AFC0000B50300000000000000000000000000010000000000000000000000000000)
 
-//? Not measured: the argument other than CURRENT.
+With a matrix of the program's it clears that matrix's translation and keeps its rotation, and the current matrix doesn't change: slUnitTranslate(m), with m the unit matrix translated by (7, -2, 5.5), left m the unit matrix, and the current matrix kept its rotation by 30 degrees about Z and its translation (3, 4, 5).
+
+Measured (round 9): native emulator, commit 9b621fac, Sega's SGL: [`records/misc9.txt`](records/misc9.txt) (#250), its first three lines.

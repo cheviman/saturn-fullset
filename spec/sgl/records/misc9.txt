@@ -1,0 +1,24 @@
+# slUnitTranslate with a matrix of the program's, and slDMACopy, slDMAWait and DMA_ScuMemCopy on a block of 32 KB (#250, #251, round 9)
+# Native emulator, commit 9b621fac (chevoz_headless.exe, SHA-256 4ea8e15de924fa0e), BIOS 1.01a (U), Sega's SGL. Matrices are printed as 12 longwords,
+# 16.16 fixed point, row by row (the fourth row is the translation). The blocks: src holds k + i in its longword i, dst 5A5A5A5A in every
+# longword, both at multiples of 16 in work RAM-H, read through the cache-through address. "a loop later" is after a loop over all 8192
+# longwords that counts the right ones. The control (the same binary with the calls off) printed only start and end.
+start
+m after slUnitTranslate(m):000100000000000000000000000000000001000000000000000000000000000000010000000000000000000000000000
+the current matrix after it:0000DDB800007FF800000000FFFF80080000DDB800000000000000000000000000010000000300000004000000050000
+the current matrix after slUnitTranslate(CURRENT):0000DDB800007FF800000000FFFF80080000DDB800000000000000000000000000010000000000000000000000000000
+slDMACopy: first longword at the return=11000000
+last longword at the return=11001FFF
+DSTA at the return=00000000
+longwords right, a loop later=00002000
+after slDMAWait=00002000
+DMA_ScuMemCopy: first longword at the return=5A5A5A5A
+last longword at the return=5A5A5A5A
+DSTA at the return=00000010
+longwords right, a loop later=00001FF4
+end
+
+# From --events, the program's reads of 25FE0080 between the steps, and the SCU registers written between them:
+# - slDMACopy(src, dst, 32768) and the three reads after it: 242 master cycles, and no write to the SCU's DMA registers.
+# - DMA_ScuMemCopy(dst, src, 32768) and the three reads after it: 217 master cycles. Inside the call, the SCU's level 0: D0R the address
+#   of src, D0W the address of dst, D0C 00008000, D0AD 00000102, D0MD 00000007, then D0EN 00000101.
