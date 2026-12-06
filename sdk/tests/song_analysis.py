@@ -8,10 +8,11 @@ Description:  The analysis of the sequence test (#107), which song.py runs: ever
               and none keyed on until it is on again. What changes a sounding note (#203): every pitch bend, fade and
               pan the reference works out must reach the slot of its note in the tick it is due in (the record's
               "set" lines), its release included until the slot's release ends (the record's "end" lines) or
-              another note takes the slot (#208), and no other change may.
-Version:      0.3.0
+              another note takes the slot (#208), and no other change may. With a stereo feed playing beside the
+              song (#17) the same holds, and latencies() gives how far into its tick each key on and off came.
+Version:      0.4.0
 Created:      25-11-2026
-Modified:     27-11-2026
+Modified:     05-12-2026
 Author:       Sebastian Toyos
 
 The reference is the .mid and the .sf2 read by song_reference.py, the SCSP's manual for the slot's words, and the
@@ -59,11 +60,11 @@ H_VOICES, H_TRACKS = 0x04, 0x06
 # The program's results (sdk/tests/song/main.c), uint32_t words in VDP2 VRAM bank 2.
 RES = dict(magic=0, test=1, free_before=2, err_load=3, song_addr=4, song_size=5, voices=6, tracks=7, free_after=8,
 	frame_play=9, frame_change1=10, frame_change2=11, err_play=12, err_change1=13, err_change2=14, sent=15, phase=16,
-	frame_now=17, done=18)
+	frame_now=17, done=18, feed_err=19, frame_feed=20, feed_underruns=21)
 MAGIC = 0x534E4731
 PHASE_DONE = 0x00D0D0D0
 EVENT_NONE = 0xFFFFFFFF
-RESULTS_WORDS = 19
+RESULTS_WORDS = 22
 
 # The tests (main.c): the frames after the play the program sends its other commands at, the tempo and the track.
 TEMPO_FRAMES = 240
@@ -71,7 +72,10 @@ TEMPO_FAST = 0x0180 / 0x0100
 TRACK_OFF_FRAMES = 200
 TRACK_ON_FRAMES = 300
 TRACK_LEAD = 1
-SENT = {1: 1, 2: 2, 3: 3, 4: 0}
+# Test 5 (#17): the play, and the feed's open (a command a channel) and start (one for both).
+SENT = {1: 1, 2: 2, 3: 3, 4: 0, 5: 4}
+# Test 5's feed (main.c): its first slot; the song's voices must stay below it.
+FEED_SLOT = 30
 
 
 # --scsp-keys's kinds of line: a key on, a key off, a sounding slot's pitch, level or place written (#203), and a
@@ -145,10 +149,30 @@ def due_tick(t, change=None, scale=1.0):
 	return change + math.ceil((t - change * TICK) / (TICK * scale))
 
 
+def latencies(keys, vram):
+	"""Where each of the song's key ons and offs falls in its tick, in samples after the tick (#17): the 68000 polls
+	timer A's request (scsp/song.h), so this is how long its loop took to come back to the song. In the record's order,
+	with the slot and whether it is a key on."""
+	res = results_of(vram)
+	ons, offs, _, _ = song_lines(keys, res)
+	if not ons:
+		return []
+	origin = ons[0]["sample"]
+	tick0 = origin + tick_phase(ons + offs, origin)
+	return [((k["sample"] - tick0) % TICK, k["slot"], k["on"]) for k in sorted(ons + offs, key=lambda k: (k["sample"], k["slot"]))]
+
+
 def tick_phase(lines, origin):
-	"""Where the ticks fall against the first line: the earliest of every line's place in its tick, the lines read
-	modulo a tick around the first line (none comes before its tick)."""
-	return min(((k["sample"] - origin + TICK // 2) % TICK) - TICK // 2 for k in lines)
+	"""Where the ticks fall against the first line: right before the first line after the longest stretch of a tick
+	where no line falls, the lines read modulo a tick (none comes before its tick, so the stretch before a tick has
+	none). Until 05-12-2026 it was the earliest place within half a tick of the first line, which holds only while
+	every line comes less than half a tick after its own: with a feed playing beside the song (#17) they spread over
+	more, and a chord late in its tick was read as the next one's."""
+	places = sorted({(k["sample"] - origin) % TICK for k in lines})
+	gaps = [((places[(i + 1) % len(places)] - places[i]) % TICK or TICK, places[(i + 1) % len(places)])
+		for i in range(len(places))]
+	after = max(gaps)[1]
+	return after - TICK if after > TICK // 2 else after
 
 
 def match(notes, ons, offs, sound_ram, tick0, due, cut=None):
@@ -276,6 +300,18 @@ def check_results(test, res, sound_ram):
 	if (voices, tracks) != (res[RES["voices"]], res[RES["tracks"]]):
 		fails.append("the image in sound RAM has %d voices and %d tracks, the load said %d and %d" % (voices, tracks,
 			res[RES["voices"]], res[RES["tracks"]]))
+	if test == 5:
+		# The feed (#17): keyed on before the song's play, with no error, never ran out, and on slots the song
+		# doesn't use.
+		if res[RES["feed_err"]] != 0:
+			fails.append("the feed's alloc, open or start failed: %d" % (res[RES["feed_err"]] - (1 << 32)))
+		if res[RES["frame_feed"]] == EVENT_NONE or res[RES["frame_feed"]] > res[RES["frame_play"]]:
+			fails.append("the feed was keyed on at frame 0x%X, the song played at %d: the feed must play first"
+				% (res[RES["frame_feed"]], res[RES["frame_play"]]))
+		if res[RES["feed_underruns"]] != 0:
+			fails.append("the feed ran out %d times: it must play all along" % res[RES["feed_underruns"]])
+		if res[RES["voices"]] > FEED_SLOT:
+			fails.append("the song's %d voices reach the feed's slot %d" % (res[RES["voices"]], FEED_SLOT))
 	if res[RES["free_before"]] - res[RES["free_after"]] != (res[RES["song_size"]] + 3) & ~3:
 		fails.append("the load took %d bytes of sound RAM for a %d-byte song" % (res[RES["free_before"]] -
 			res[RES["free_after"]], res[RES["song_size"]]))
@@ -291,6 +327,9 @@ def analyse(test, ref, keys, sound_ram, vram, audio, expect=None):
 	"""Every check of one run; returns the failures. expect is the test whose expectations the run is held to (the
 	run's own unless a control of the check gives another)."""
 	expect = expect or test
+	if expect == 5:
+		# The song as written, with a feed beside it (#17).
+		expect = 1
 	res = results_of(vram)
 	fails = check_results(test, res, sound_ram)
 	ons, offs, sets, ends = song_lines(keys, res)

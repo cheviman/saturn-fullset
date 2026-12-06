@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""
+Name:         sound_ca.py
+Description:  Builds sdk/tests/sound_ca, the CA probe (#403), runs its two discs in the native emulator and reads
+              what the 68000 read: how many reads of CA, right after a slot that played is keyed on again, still give
+              the last play's value, beside a slot that never played. --build-only leaves the disc for the console.
+Version:      0.1.1
+Created:      05-12-2026
+Modified:     05-12-2026
+Author:       Sebastian Toyos
+
+Why it is built this way (issue #403): the sound driver finds where a slot reads by its CA (ST-077-R2 p. 88-89), and
+after a key on it waits for CA to give 0 before it believes it (driver.c's ca_is_new()), because neither page says
+when, after KYONEX (p. 35), CA gives the new play's. The native's key on puts CA at 0 at once, so only the console
+can answer; this disc asks it. Its 68000 program (probe.c) plays a slot until CA is 2, keys it off and on again (once
+after the release is over, once at once, as the driver's two ways), and reads the word at $408 as fast as its loop
+goes for 6,144 samples, keeping every change of CA and the read it came at; a slot that never played is keyed on and
+read the same way first. It also keeps the read its first tick came at, so its reads over its 23 ticks give a read's time.
+
+What the check holds the native to is the manual and the probe's own frame, not the native's answer: the 68000 ran to
+the end; each replayed slot was at CA 2 before its key off; the slot that never played gives 0 from its first read
+(a play starts at SA, p. 89); and every slot's CA goes from 0 to 1 within a tick of 4096 samples after its key on
+(p. 89, the unit), which says the probe reads CA's bits and counts its ticks right. What it reports is the answer:
+the reads, and the samples, that each replayed slot's CA kept its old value.
+
+Its control is the second disc, sound_ca_model, whose probe gives the last play's CA for the first 4 reads after a
+key on (probe.c's SCA_MODEL_STALE, as driver.c's model): the check must find exactly 4 stale reads in both replays
+and none in the slot that never played. So the reading of the record is seen to find a stale CA when there is one.
+
+    py sdk/tests/sound_ca.py <repository's build of the sdk> [--build-only] [--keep <folder>] [--frames N]
+        [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH] [--bios-dir DIR]
+
+The sdk, the toolchain and the other settings come from the reference's CMakeCache.txt, as song.py takes them; CMAKE
+in the environment overrides its CMAKE_COMMAND.
+"""
+
+import argparse
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import buildlog
+import framecheck
+from audio_codecs import read_header
+from frt_perf import read_cache
+
+# The program reaches main() around frame 664 with the US BIOS; the probe takes about a second after that.
+RUN_FRAMES = 1300
+
+DISCS = ("sound_ca", "sound_ca_model")
+# The control's stale reads: CMakeLists.txt's SCA_MODEL_STALE.
+MODEL_STALE = 4
+
+
+class Record:
+	"""What the probe wrote in sound RAM, by sound_ca.h's layout."""
+	def __init__(self, ram, h):
+		self.h = h
+		self.words = struct.unpack_from(f">{h['RESULTS_WORDS']}H", ram, h["RESULTS"])
+
+	def word(self, w):
+		return self.words[w]
+
+	def long(self, w):
+		return (self.words[w] << 16) | self.words[w + 1]
+
+	def case(self, c):
+		h = self.h
+		base = h["W_CASES"] + c * h["CASE_WORDS"]
+		w = lambda i: self.words[base + i]  # noqa: E731
+		changes = []
+		for i in range(min(w(h["C_CHANGES"]), h["CHANGES_MAX"])):
+			at = base + h["C_CHANGE"] + i * h["CHANGE_WORDS"]
+			changes.append((self.words[at], self.long(at + 1), self.words[at + 3]))
+		reads = self.long(base + h["C_READS"])
+		per_tick = (reads - self.long(base + h["C_TICK_READ"])) / (h["READ_TICKS"] - 1)
+		return {"slot": w(h["C_SLOT"]), "ca_before": w(h["C_CA_BEFORE"]), "ca_key_on": w(h["C_CA_KEY_ON"]),
+			"first": w(h["C_FIRST"]), "reads": reads, "per_tick": per_tick, "lost": w(h["C_LOST"]),
+			"changes": changes}
+
+
+def stale_reads(case):
+	"""The reads right after the key on that gave a CA other than 0, before the first that gave 0; None if none gave 0."""
+	for ca, read, _ in case["changes"]:
+		if ca == 0:
+			return read
+	return None
+
+
+def check(record, h, model):
+	"""The disc's run against the manual and the probe's frame; returns (failures, the stale reads of each case)."""
+	fails = []
+	if record.word(h["W_MAGIC"]) != h["MAGIC"]:
+		return [f"the 68000 never ran: magic {record.word(h['W_MAGIC']):04X}"], None
+	if record.word(h["W_STATE"]) != h["STATE_DONE"]:
+		fails.append(f"the probe didn't finish: state {record.word(h['W_STATE']):04X}")
+	if record.word(h["W_MODEL"]) != (MODEL_STALE if model else 0):
+		fails.append(f"the disc's model is {record.word(h['W_MODEL'])}, not {MODEL_STALE if model else 0}")
+	ticks_per_block = h["BLOCK"] // h["TICK"]
+	stale = []
+	names = {h["CASE_CONTROL"]: "never played", h["CASE_RELEASED"]: "replayed after its release",
+		h["CASE_AT_ONCE"]: "replayed at once"}
+	for c in range(h["CASES"]):
+		case = record.case(c)
+		name = f"{names[c]} (slot {case['slot']})"
+		if case["per_tick"] <= 0:
+			fails.append(f"{name}: its reads after its first tick are {case['per_tick']:.1f} a tick")
+		if not case["changes"] or case["lost"]:
+			fails.append(f"{name}: {len(case['changes'])} changes kept, {case['lost']} lost")
+			stale.append(None)
+			continue
+		if c != h["CASE_CONTROL"] and case["ca_before"] != h["CA_PLAYED"]:
+			fails.append(f"{name}: CA was {case['ca_before']} before the key off, not {h['CA_PLAYED']}")
+		n = stale_reads(case)
+		stale.append(n)
+		if n is None:
+			fails.append(f"{name}: CA never gave 0 after the key on: {case['changes']}")
+			continue
+		# The probe's frame: CA's first change to 1 comes in the block's last tick or the one after (p. 89: 4096
+		# samples a unit; the key on comes right after a tick, so the 4096th sample is in tick 15 or 16).
+		to_one = next((t for ca, _, t in case["changes"] if ca == 1), None)
+		if to_one is None or not ticks_per_block - 1 <= to_one <= ticks_per_block:
+			fails.append(f"{name}: CA went to 1 at tick {to_one}, not at {ticks_per_block - 1} or {ticks_per_block}: "
+				f"{case['changes']}")
+		if c == h["CASE_CONTROL"] and n != 0:
+			fails.append(f"{name}: its first {n} reads gave {case['changes'][0][0]}, not 0 (a play starts at SA)")
+		if model and c != h["CASE_CONTROL"] and n != MODEL_STALE:
+			fails.append(f"{name}: the model's {MODEL_STALE} stale reads were read as {n}")
+	return fails, stale
+
+
+def report(record, h, stale):
+	for c in range(h["CASES"]):
+		case = record.case(c)
+		n = stale[c] if stale else None
+		per_tick = case["per_tick"]
+		time = f", {n / per_tick * h['TICK']:.2f} samples" if n and per_tick > 0 else ""
+		print(f"  case {c}, slot {case['slot']}: CA {case['ca_before']} before, {case['ca_key_on']} at the key on; "
+			f"first word {case['first']:04X}; {case['reads']} reads, {per_tick:.1f} a tick "
+			f"({per_tick / h['TICK']:.2f} a sample); stale reads {n}{time}; changes (CA, read, tick) "
+			f"{case['changes'][:6]}")
+
+
+def main():
+	parser = argparse.ArgumentParser(description="The CA probe (issue #403) on the native emulator.")
+	parser.add_argument("build", help="the repository's build of the sdk (its CMakeCache.txt)")
+	parser.add_argument("--build-only", action="store_true", help="build the discs and stop, for the console")
+	parser.add_argument("--keep", metavar="FOLDER", help="build and run in this folder and keep it")
+	parser.add_argument("--frames", type=int, default=RUN_FRAMES, help=f"the frames to run (default {RUN_FRAMES})")
+	framecheck.add_emulator_args(parser)
+	args = parser.parse_args()
+
+	run = None
+	if not args.build_only:
+		try:
+			run = framecheck.resolve_run(args)
+		except ValueError as e:
+			print(f"sound_ca: {e}")
+			return 2
+		if run.kind != "native":
+			print("sound_ca: the check reads the native's dump of sound RAM")
+			return 2
+		print(f"emulator: {run}")
+
+	cache = Path(args.build).resolve() / "CMakeCache.txt"
+	if not cache.is_file():
+		print(f"FAIL: {cache} not found")
+		return 1
+	entries = read_cache(cache)
+	for name in ("CMAKE_HOME_DIRECTORY", "CMAKE_TOOLCHAIN_FILE", "CMAKE_GENERATOR"):
+		if not entries.get(name):
+			print(f"FAIL: {name} not in CMakeCache.txt")
+			return 1
+	sdk = Path(entries["CMAKE_HOME_DIRECTORY"])
+	project = sdk / "tests" / "sound_ca"
+	cmake = os.environ.get("CMAKE") or entries.get("CMAKE_COMMAND") or "cmake"
+	h = read_header(project / "sound_ca.h", "SCA")
+
+	keep = Path(args.keep).resolve() if args.keep else None
+	base = keep or Path(tempfile.mkdtemp(prefix="janus-sound-ca-"))
+	base.mkdir(parents=True, exist_ok=True)
+	try:
+		configure = [cmake, "-S", str(project), "-B", str(base / "build"), "-G", entries["CMAKE_GENERATOR"],
+			"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"], f"-DSATURN_SDK={sdk.as_posix()}",
+			"-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF"]
+		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR",
+				"SATURN_M68K_TOOLCHAIN"):
+			if entries.get(name):
+				configure.append(f"-D{name}={entries[name]}")
+		for cmd in (configure, [cmake, "--build", str(base / "build")]):
+			r = subprocess.run(cmd, capture_output=True, text=True)
+			if r.returncode:
+				print(buildlog.command_failure(cmd, r))
+				return 1
+		if args.build_only:
+			for disc in DISCS:
+				print(f"sound_ca: {base / 'build' / (disc + '.cue')}")
+			return 0
+
+		def one(disc):
+			out = base / f"run-{disc}"
+			out.mkdir(parents=True, exist_ok=True)
+			cue = base / "build" / f"{disc}.cue"
+			code, lines, stderr = framecheck.run_emulator(run, cue, args.frames, out / "frame.png", None, out / "dump")
+			ram = out / "dump" / "sound-ram.bin"
+			if code not in (0, 1) or not ram.is_file():
+				return None, f"{cue.name}, {args.frames} frames (exit {code}): " + "\n".join(lines) + stderr[-2000:]
+			return Record(ram.read_bytes(), h), None
+
+		failures = 0
+		with ThreadPoolExecutor(max_workers=2) as executor:
+			for disc, future in zip(DISCS, [executor.submit(one, d) for d in DISCS]):
+				record, err = future.result()
+				print(f"{disc}:")
+				if err:
+					print(f"FAIL {disc}: {err}")
+					failures += 1
+					continue
+				fails, stale = check(record, h, disc == "sound_ca_model")
+				report(record, h, stale)
+				for f in fails:
+					print(f"FAIL {disc}: {f}")
+				failures += len(fails)
+				if disc == "sound_ca_model" and not fails:
+					print(f"control: the model's {MODEL_STALE} stale reads are found in both replays, and none in the "
+						"slot that never played")
+	finally:
+		if not keep:
+			shutil.rmtree(base, ignore_errors=True)
+	print("sound_ca: " + ("FAIL" if failures else "passed"))
+	return 1 if failures else 0
+
+
+if __name__ == "__main__":
+	sys.exit(main())

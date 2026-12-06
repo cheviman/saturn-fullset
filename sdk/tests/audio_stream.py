@@ -4,9 +4,9 @@ Name:         audio_stream.py
 Description:  Streamed sound (issue #17) on the native emulator: builds sdk/tests/audio_stream's discs, each of which
               plays a QOA file from the disc through codec/stream.h, and checks what they wrote to sound RAM, the
               sound that came out, the figures of each play, and what the other reads of the disc gave meanwhile.
-Version:      0.2.0
+Version:      0.3.0
 Created:      30-11-2026
-Modified:     01-12-2026
+Modified:     05-12-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #17): the reference is the files decoded here by the decoder written from QOA's
@@ -20,7 +20,8 @@ the end, over and over. It's checked in this order:
    between two of its samples, and it needs no model of how the SCSP interpolates (#376). Each output is a sample times
    one gain, the whole play's, which is fitted to the first block: every output must be within 2 of 32768 of the
    file's sample times that gain, which leaves room for how the SCSP rounds to 16 bits and no more. How it rounds isn't
-   modelled. VOICE.QOA plays at half the rate, so every second output is one of its samples. Only the key on's attack (its first 24 outputs, docs/decisions.md, #202) isn't compared.
+   modelled. The gain itself must be what the manual's level math gives for the play's settings (LEVEL_TL and
+   gain_expected()), within half of TL's finest step (#17). VOICE.QOA plays at half the rate, so every second output is one of its samples. Only the key on's attack (its first 24 outputs, docs/decisions.md, #202) isn't compared.
    A silence is accepted only if the disc's figures count it, and what comes after it must be the next sample: so
    nothing can be lost, nor heard twice.
 3. The figures: no underrun where there must be none, and each one counted where the disc makes it.
@@ -40,11 +41,14 @@ The controls, each of which passes only when the check it's for fails for its ow
     --control lea      the voice, with a libjanus whose feed writes a wrong sample at LEA (scsp_feed.c, made here):
                        the output halfway at the end of the lap must fail, naming LEA.
     --control lea_ram  the loop with that libjanus: the dump's sample at LEA must fail.
+    --control level    the loop played at TL 0x10, 6 dB down (ST-077-R2 p. 72, Figure 4.50: half the wave), checked as
+                       one played at TL 0: the gain must fail, and the same sound held to its own TL must pass.
 
 The times, of the program and of the drive, are the native's. Its drive reads 150 sectors a second, as a 2x drive does,
 but takes 7 ms to seek any distance: how long a real drive takes isn't measured (#324).
 
-    py sdk/tests/audio_stream.py <repository's build of the sdk> [--disc NAME]... [--control loop|late|noclear]
+    py sdk/tests/audio_stream.py <repository's build of the sdk> [--disc NAME]...
+        [--control loop|late|noclear|lea|lea_ram|level]
         [--build-only] [--keep <folder>] [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH]
         [--bios-dir DIR]
 
@@ -53,6 +57,7 @@ the reference was. CMAKE in the environment overrides its CMAKE_COMMAND. --build
 """
 
 import argparse
+import math
 import os
 import re
 import shutil
@@ -110,9 +115,22 @@ ATTACK = 24
 # How far an output may be from its sample times the gain, in 16-bit steps: its rounding.
 STEP = 1.0 / 32768
 NEAR = 2 * STEP
-# The samples the gain is fitted to, after the attack; it must be near 1 (TL 0, DISDL 7 and MVOL 15 take nothing off),
-# for one slot on its own side.
+# The samples the gain is fitted to, after the attack.
 FIT = 4096
+# The gain the level math of ST-077-R2 gives (#17): an output is the slot's sample times what each stage leaves of it,
+# in dB: the envelope at the top of its fastest attack, which D1R and D2R at 0 hold there (slot.h, p. 40-41), 0; TL,
+# each of its bits its own step down (p. 72, Table 4.18); DISDL 7, 0 (p. 86, Table 4.27); DIPAN on the slot's own side
+# only, 0 there (p. 86, Table 4.28: the feed's 0x1F and 0x0F, scsp.h); and MVOL 15, 0.
+# //? The manual gives no levels for MVOL (p. 88 says only that it's the master volume): 15, the loudest, is taken to
+# take nothing off. A 16-bit sample at 0 dB is the same 16-bit output, STEP each.
+TL_BIT_DB = (0.4, 0.8, 1.5, 3, 6, 12, 24, 48)	# bit 0 to bit 7
+# main.c's play: TL 0 (AST_LEVEL, which --control level sets).
+LEVEL_TL = 0
+# How far the fitted gain may be from the level math: half of TL's finest step (bit 0, 0.4 dB), so the next level
+# the slot could be set to is outside it.
+GAIN_TOLERANCE_DB = TL_BIT_DB[0] / 2
+# --control level's TL: bit 4, 6 dB down, half the wave (p. 72, Figure 4.50).
+CONTROL_LEVEL = 0x10
 # An output is silence under this, and a silence is this many of them in a row or more: no sound here has two
 # samples of 0 together (sounds_make() makes sure of it).
 SILENCE = 1e-9
@@ -339,10 +357,16 @@ def check_sound_ram(disc, sides, blocks_min):
 	return fails
 
 
+def gain_expected(tl):
+	"""The gain of a slot at TL tl on its own side, DISDL 7 and MVOL 15, by the manual's level math (FIT's comment)."""
+	db = sum(step for bit, step in enumerate(TL_BIT_DB) if tl & (1 << bit))
+	return STEP * 10 ** (-db / 20)
+
+
 class Player:
 	"""2: the sound that came out, side by side with what it must be. at is the place in the output."""
-	def __init__(self, disc):
-		self.disc, self.at, self.gain = disc, BIOS_END, None
+	def __init__(self, disc, level=LEVEL_TL):
+		self.disc, self.at, self.gain, self.level = disc, BIOS_END, None, level
 		self.sound_skip()
 
 	def silent(self, at):
@@ -377,6 +401,12 @@ class Player:
 			gain = sum(o * v for o, v in out) / sum(v * v for _, v in out)
 			if gain > 0 and all(abs(o - gain * v) < NEAR for o, v in out):
 				self.at, self.gain = start, gain
+				# The play's level (#17): the fit above takes any gain, so its value is checked on its own.
+				db = 20 * math.log10(gain / STEP)
+				want = 20 * math.log10(gain_expected(self.level) / STEP)
+				if abs(db - want) > GAIN_TOLERANCE_DB:
+					return (f"sound: gain {db:+.3f} dB, where the manual's level math gives {want:+.3f} dB for TL "
+						f"0x{self.level:02X} (within {GAIN_TOLERANCE_DB} dB)")
 				return None
 		return f"sound: nothing like its start at output {heard}"
 
@@ -405,9 +435,10 @@ class Player:
 		return tuple(round(side[at] / self.gain, 1) for side in self.disc.sides)
 
 
-def check_loop_sound(disc, sides, underruns=0, silent_blocks=0):
-	"""The sound of a play that goes on to the end of the run, with its silences: what fails, and the silences."""
-	player = Player(disc)
+def check_loop_sound(disc, sides, underruns=0, silent_blocks=0, level=LEVEL_TL):
+	"""The sound of a play that goes on to the end of the run, with its silences: what fails, and the silences. level is
+	the TL it is held to."""
+	player = Player(disc, level)
 	fail = player.begin(sides)
 	if fail:
 		return [fail], []
@@ -441,7 +472,8 @@ def check_loop_sound(disc, sides, underruns=0, silent_blocks=0):
 		fails.append(f"sound: {len(silences)} silences {silences}, where the play counts {underruns} underruns")
 	elif sum((length + 4095) // 4096 for _, length in silences) != silent_blocks:
 		fails.append(f"sound: silences {silences}, where the play counts {silent_blocks} silent blocks")
-	print(f"  sound: {done} samples in order from output {start}, gain {player.gain / STEP:.6f}, silences {silences}")
+	print(f"  sound: {done} samples in order from output {start}, gain {player.gain / STEP:.6f} "
+		f"({20 * math.log10(player.gain / STEP):+.4f} dB), silences {silences}")
 	return fails, silences
 
 
@@ -680,14 +712,31 @@ def control_lea_ram(disc, h, sounds):
 	return fails
 
 
+def control_level(disc, h, sounds):
+	"""#17: the loop played at CONTROL_LEVEL, held to LEVEL_TL, must fail at its gain; held to its own, it must pass."""
+	sides = long_sequence(h, sounds)
+	fails = disc.check_record("playing")
+	held = check_loop_sound(disc, sides)[0]
+	if not held or not held[0].startswith("sound: gain "):
+		fails.append(f"control: the play at TL 0x{CONTROL_LEVEL:02X} held to TL 0x{LEVEL_TL:02X} doesn't fail at its gain: {held}")
+	own = check_loop_sound(disc, sides, level=CONTROL_LEVEL)[0]
+	if own:
+		fails.append(f"control: the play at TL 0x{CONTROL_LEVEL:02X} held to its own TL fails: {own}")
+	if not fails:
+		print(f"ok: the play at TL 0x{CONTROL_LEVEL:02X} fails at TL 0x{LEVEL_TL:02X} ({held[0]}) and passes at its own")
+	return fails
+
+
 # Each control: the disc, its frames, what of the SDK it replaces (None, "driver": the sound driver that doesn't clear,
-# "feed": the SH-2's feed that writes a wrong sample at LEA), and its check.
+# "feed": the SH-2's feed that writes a wrong sample at LEA, "level": the play's TL set to CONTROL_LEVEL), and its
+# check.
 CONTROLS = {
 	"loop": (*WRONG_LOOP, None, control_loop),
 	"late": ("late", DISCS["late"], None, control_late),
 	"noclear": ("late", DISCS["late"], "driver", control_noclear),
 	"lea": ("voice", DISCS["voice"], "feed", control_lea),
 	"lea_ram": ("loop", DISCS["loop"], "feed", control_lea_ram),
+	"level": ("loop", DISCS["loop"], "level", control_level),
 }
 
 # What --control lea and lea_ram add to the sample the SH-2 writes at LEA (scsp_feed.c): a quarter of the full scale,
@@ -783,6 +832,8 @@ def main():
 			configure.append(f"-DAST_DRIVER={driver_without_clear(sdk, base / 'driver').as_posix()}")
 		elif replaced == "feed":
 			configure.append(f"-DAST_FEED={feed_wrong_lea(sdk, base / 'feed').as_posix()}")
+		elif replaced == "level":
+			configure.append(f"-DAST_LEVEL={CONTROL_LEVEL}")
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR",
 				"SATURN_M68K_TOOLCHAIN"):
 			if entries.get(name):

@@ -4,9 +4,9 @@
  *                  does what AST_DISC says (audio_stream_test.h). As each block of the feed is written, its samples
  *                  are read back from sound RAM: the first ones are kept whole in VDP1 VRAM, and all of them hashed.
  *                  sdk/tests/audio_stream.py checks those, the record and the sound; a console has the screen.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     05-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -21,6 +21,11 @@
 #include <stdlib.h>
 
 #include "audio_stream_test.h"
+
+// The play's TL: 0, the loudest, unless audio_stream.py's --control level sets it (#17).
+#ifndef AST_LEVEL
+#define AST_LEVEL 0
+#endif
 
 #if AST_DISC == AST_READS
 #include <fs_load.h>
@@ -239,7 +244,7 @@ static void __unused
 _play(const char *path, bool loop, uint32_t loop_start)
 {
 	codec_stream_file_t file;
-	const codec_stream_play_t play = { .level = 0, .pan = 0, .loop = loop, .loop_start = loop_start };
+	const codec_stream_play_t play = { .level = AST_LEVEL, .pan = 0, .loop = loop, .loop_start = loop_start };
 
 	CHECK(codec_stream_file_open(path, &file) == CODEC_STREAM_OK);
 	CHECK(codec_stream_play(&file, &play) == CODEC_STREAM_OK);

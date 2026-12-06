@@ -57,8 +57,8 @@ RUN_FRAMES = 2000
 # The results' offset in vdp2-vram.bin: VDP2_VRAM_ADDR(2, 0), SH-2 address 0x25E40000.
 RESULTS_OFFSET = 0x40000
 
-# The results: 19 big-endian longs, as the program writes them.
-RESULTS_COUNT = 19
+# The results: 22 big-endian longs, as the program writes them.
+RESULTS_COUNT = 22
 
 
 def read_cache(cache):
@@ -132,7 +132,7 @@ def main():
 				print(buildlog.command_failure(cmd, r))
 				return 1
 
-		discs = {1: "song_play", 2: "song_tempo", 3: "song_tracks", 4: "song_control"}
+		discs = {1: "song_play", 2: "song_tempo", 3: "song_tracks", 4: "song_control", 5: "song_feed"}
 		runs = {}
 		failed = False
 
@@ -203,7 +203,7 @@ def main():
 
 		n_failures = 0
 
-		for test in (1, 2, 3, 4):
+		for test in (1, 2, 3, 4, 5):
 			disc_name = discs[test]
 			keys_text, sound_ram, vram_results, left, right = runs[test]
 			keys = song_analysis.parse_keys(keys_text)
@@ -215,6 +215,23 @@ def main():
 				failed = True
 			else:
 				print(f"{disc_name}: ok")
+
+		# Do the notes move when a feed plays (#17)? Where each key on and off falls in its tick, the song alone and
+		# with the feed: the same events in the same order.
+		lat_play = song_analysis.latencies(song_analysis.parse_keys(runs[1][0]), runs[1][2])
+		lat_feed = song_analysis.latencies(song_analysis.parse_keys(runs[5][0]), runs[5][2])
+		if [(slot, on) for _, slot, on in lat_play] != [(slot, on) for _, slot, on in lat_feed]:
+			print(f"FAIL song_feed: its {len(lat_feed)} key ons and offs aren't song_play's {len(lat_play)} in order")
+			n_failures += 1
+			failed = True
+		else:
+			diffs = [f - p for (p, _, _), (f, _, _) in zip(lat_play, lat_feed)]
+			hist = {}
+			for d in diffs:
+				hist[d] = hist.get(d, 0) + 1
+			print(f"song_feed: {len(diffs)} key ons and offs; samples into the tick: song_play {min(p for p, _, _ in lat_play)}"
+				f" to {max(p for p, _, _ in lat_play)}, song_feed {min(f for f, _, _ in lat_feed)} to {max(f for f, _, _ in lat_feed)};"
+				f" song_feed minus song_play: " + ", ".join(f"{d:+d} x{n}" for d, n in sorted(hist.items())))
 
 		if all(t in runs for t in (1, 2, 3, 4)):
 			controls = []

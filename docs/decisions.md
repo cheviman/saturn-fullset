@@ -4937,6 +4937,43 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     to itself, with no slot playing, so a console's figures can only be worse there. The issue's purposes (menu
     music, in-game music, effect, cutscene) aren't an option yet: `RATE` and `CHANNELS` are given by hand, and
     the listening will say what each purpose can do with.
+- **Vorbis at the issue's 256 kbps doesn't fit either, and each use of sound has its setting** (05-12-2026, #50).
+  The table above asked libvorbis for 256 kbps and got 285. `audio_codecs.py`'s `V236` asks 236k, which comes to 258
+  over the same four tracks. The run: the native (round 9's shared build of 9b621fac, BIOS 1.01a (U), Windows), the
+  same four tracks' 10 s and Daytona USA's first 3 s on the discs, `--disc qoa --disc vorbis`:
+
+  | candidate | kHz, channels | kbps | CPU | start | program, heap, stack | SNR | NMR | disturbed |
+  |---|---|---|---|---|---|---|---|---|
+  | QOA, SH-2 assembly | 39.6, 2 | 256 | 18.8% | 5 ms | 8.5, 0, 0.1 KB | 26.2 dB | -11.0 dB | 19.6% |
+  | Vorbis, 236 kbps asked | 44.1, 2 | 258 | 213.5% | 457 ms | 101, 216, 3.8 KB | 25.5 dB | -14.5 dB | 0% |
+
+  - At the same rate Vorbis keeps its noise 3.5 dB further under the mask and disturbs no frame, and it takes 11.4
+    times QOA's time: more than both SH-2 together. It stays out, as at 285. The other rows came out as on 30-11,
+    QOA's CPU within 0.1 point; Vorbis's `V256` took 221.7% against 226% then (another build of the toolchain and of
+    the native), in the same order.
+  - **The metric** is `codecs/host/quality.c` (SNR and an NMR after ITU-R BS.1387-1, the entry above): a host tool
+    that `audio_codecs.py` builds with CMake and the machine's own compiler, no shell. Its control passed again (the
+    same noise beside a tone -26.1 dB and 0% disturbed, far from it +25.3 dB and 100%). Run on Windows; Linux and
+    macOS weren't run in this round.
+  - **A setting for each use**, from the table's three limits: an SH-2's time, the drive (2x: 300 KB/s, which a
+    stream shares with the game's loads) and sound RAM (512 KB, where the slots play from):
+
+    | use | setting | why |
+    |---|---|---|
+    | menu music | QOA 44.1 kHz stereo: 285 kbps, 20.9% of an SH-2 | a menu has the SH-2s and the drive to itself: QOA's best, NMR -12.3 dB, 10.8% of frames disturbed. Vorbis is better and takes 2.2 SH-2 |
+    | in-game music | QOA 39.6 kHz stereo: 256 kbps, 18.8%, on the slave (#49) | 2.1 points of an SH-2 and 29 kbps less than 44.1, at 19.6% disturbed against 10.8%. 32 kHz saves 3.6 points more and disturbs half the frames (51.1%): only for a game that can't give 18.8% |
+    | effect | 16-bit PCM in sound RAM, mono (`FORMAT pcm`) | a slot plays it from sound RAM as often as it's asked, with no SH-2 time: no codec. QOA would only shrink it on the disc, decoded once when it's loaded |
+    | voice | QOA 22.05 kHz mono: 71 kbps, 5.3% | the cheapest stream, beside the music. `//?` The table's quality is music's (99.9% disturbed at 22.05 kHz, 59% at 32): how much of speech's narrower band it disturbs wasn't measured, and the listening decides between it and 32 kHz mono (104 kbps, 7.6%) |
+
+    Music and a voice streamed at once is the issue proposed in #17 (the entry on more than one streamed sound,
+    below). An effect's rate is what its band needs: not measured.
+  - **The listening (ABX) is Sebas's.** `audio_codecs.py <build> --music <wav>... --disc qoa --disc vorbis --keep
+    <folder>` leaves each setting's sound of each track decoded by the host's decoder, as the table measured it, in
+    `<folder>/sound<i>/<setting>.wav` (the tracks in `--music`'s order), beside the 10 s originals. In foobar2000 with
+    the ABX Comparator (`foo_abx`): an original against `Q44S.wav`, 16 trials; 12 or more right is p < 0.05, a
+    difference heard. Then `Q39S` (in-game music), `Q32S`, and `Q22M` and `Q32M` against a voice. Each file plays at
+    its own rate (39.6, 32, 22.05 kHz), which the player resamples for the output, as the SCSP's slots do to 44.1 kHz.
+    Not done: the listening, and a voice track to measure and listen to.
 - **Streamed sound is QOA from the disc, through a ring that the 68000 clears behind the slots** (30-11-2026,
   #17). `codec/stream.h` plays one sound at a time, looped to the sample; under it, `scsp_sound_feed_*`
   (`scsp.h`) plays what a program writes. The costs are the native's (Windows, BIOS 1.01a (U)), at 26.8 MHz and for
@@ -5068,6 +5105,82 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     4 drivers byte for byte the Windows ones. `sound_stream`, `song`, `audio_stream` pass on both as before; on
     Windows `sound_pcm`, `cdda`, `fs_load` and `audio_stream`'s three controls too.
   - Not run: the console (#403's Done when, above); macOS.
+- **The console's run for #403 is a disc of its own, `sound_ca`** (05-12-2026, #403). Its 68000 program
+  (`sdk/tests/sound_ca/probe.c`) asks the console what the entry above couldn't: after KYONEX (ST-077-R2 p. 35), how
+  many reads of the word at $408 (MSLC, CA, p. 88-89) still give the last play's CA. Three cases, each read for 24
+  ticks of timer A (6,144 samples) right after its key on, as fast as its loop goes, every change of CA kept with its
+  read and its tick: slot 31, never played since power on (the US BIOS keys only slot 0, the native's `--scsp-keys`;
+  `//?` the other BIOSes weren't looked at); slot 1 played to CA 2, keyed off, 8 ticks for its release and keyed on;
+  slot 2 played to CA 2 and keyed off and on at once, after its registers, as `slot_prepare()` does. A read's time is
+  the case's own: the reads from its first tick to its last over 23 ticks.
+  - **The check on the native**, `sdk/tests/sound_ca.py`: the 68000 ran to the end; each replay was at CA 2 before
+    its key off; slot 31 gives 0 from its first read (a play starts at SA, p. 89); and every case's CA goes to 1 at
+    tick 15 or 16, 4,096 samples after its key on (p. 89's unit), which says the probe reads CA's bits and counts its
+    ticks right. The control, `sound_ca_model`, built with `SCA_MODEL_STALE` 4, gives the last play's CA for the first
+    4 reads after a key on (as `SOUND_DRIVER_MODEL_CA_STALE`); the check must find 4 stale reads in both replays and
+    none on slot 31. `nm`: the model's probe has its three `model_` variables, the plain one none.
+  - **The run** (native, round 9's shared build of 9b621fac, BIOS 1.01a (U), Windows): passed. The probe: 0 stale
+    reads in the three cases (the native's key on puts CA at 0 at once), 496 reads a tick (1.94 a sample), CA to 1 at
+    read 7,931 to 7,932, 16.0 ticks. The control: 4 stale reads in both replays, 2.75 samples at its 372 reads a tick,
+    none on slot 31.
+  - Found on the way, in the probe: the case keyed off and on at once found timer A's request from its play still
+    pending and counted it as a tick at its first read (CA to 1 at tick 17); it clears it before the key on now,
+    without waiting for a tick. And a calibration loop that did nothing with CA went 1.8 times as fast as the reads'
+    loop (911 reads a tick against 496): the compiler had dropped the comparison. Each case's own reads give the time
+    now.
+  - **On the console** (#439): boot `sound_ca.cue` (`sound_ca.py build/sdk --build-only --keep <folder>`) and
+    photograph the screen once it says "done", about a second after the program starts. What it answers: a replay
+    whose first change is to CA 2, then 0 at read N, kept the old CA for N reads, N / (reads a tick) x 256 samples. If
+    every case's first change is to 0, the console's CA is the new play's from the first read, as the native's. If the
+    old CA lasted a whole block (4,096 samples), CA alone can't tell the two plays apart and `ca_is_new()` needs
+    another clock (the entry above's `//?`). `//?` The console's 68000 reads $408 at its own speed: the 496 reads a
+    tick are the native's.
+- **A song's tick waits for one slot's step of a feed or a stream, not for all of them** (05-12-2026, #17). The
+  driver's loop gives each streaming slot a step (256 samples copied or cleared) and then looks at timer A's request
+  (`song_service()`, polled: scsp/song.h). The review of 01-12 guessed that notes could start up to 26 samples late
+  while a stereo feed plays; it was never run. `sdk/tests/song.py`'s fifth disc, `song_feed`, plays `song_play`'s song
+  while a stereo feed of 8 blocks plays on slots 30 and 31, written at every frame (never an underrun).
+  - **Measured** (the native, round 9's shared build of 9b621fac, BIOS 1.01a (U), Windows): the first key on or off of
+    each of the song's 49 ticks came up to 7 samples after the tick in `song_play` (median 1), and up to 70 in
+    `song_feed` (median 15). A tick's 17 events take some 89 samples one after the other in both, so its last came
+    149 samples in. The cause: both slots' steps come before the look at the timer, and one channel's step took up
+    to about 35 samples of output on the native's 68000.
+  - **What changed**: `song_service()` is called after each slot's step too (`driver.c` 0.7.1), so a tick waits for
+    one step at most, however many feeds and streams play: the first event of a tick now comes up to 47 samples in
+    (median 7), the last of the 17 at 102. A pass longer than a tick would have lost a tick and moved the rest of the
+    song; four stereo feeds at the old rate would have come near it. //? The console's 68000 step isn't measured;
+    the fix doesn't depend on it.
+  - **The check's tick** (`song_analysis.py`'s `tick_phase()`): it took the earliest line within half a tick of the
+    first, which holds only while every line comes less than half a tick after its own. With the feed, before the
+    fix, they spread over 149 samples and a chord late in its tick was read as the next tick's: four failures, none
+    of them the driver's. It now puts the tick right before the first line after the longest stretch of the tick with
+    no line. Its control: the old rule fails on that run (4 failures) and the new one passes; on `song_play`,
+    `song_tempo` and `song_tracks`, and on `song_feed` with the new driver, both give the same tick.
+  - `song_play`, `song_tempo` and `song_tracks` keep the same 160, 160 and 154 events in the same order with the new
+    driver; their places in the tick move from -2 to +2 samples (the driver's code moved, as in the entry above). The
+    other checks of the driver pass with it: `audio_stream.py` and its five controls, `sound_replay.py`,
+    `sound_stream.py`, `sound_pcm.py`, `music_sample.py` and its control.
+- **`audio_stream.py` checks the play's gain against the manual's level math** (05-12-2026, #17). It fitted the gain
+  and checked only that it was above 0. Now: the slot's sample times what each stage leaves, the envelope at the top of
+  its fastest attack held there by D1R and D2R at 0 (p. 40-41), TL (p. 72, Table 4.18), DISDL 7 (p. 86, Table 4.27, 0
+  dB), DIPAN on its own side (Table 4.28, 0 dB) and MVOL 15, within half of TL's finest step (0.2 dB). //? The manual
+  gives no levels for MVOL: 15, the loudest, is taken as 0 dB. The native gives -0.0085 dB on every disc that plays at
+  TL 0. Its control, `--control level`, plays the loop at TL 0x10 (6 dB down, half the wave, p. 72, Figure 4.50): held
+  to TL 0 it fails at -6.038 dB, held to its own TL it passes.
+- **satasset's resampler reads each channel's samples in a row and adds stereo's two sums in one pass** (05-12-2026,
+  #17). It was slow above 48 kHz because a kernel has as many taps as the input's rate asks (419 at 96 kHz, 836 at
+  192 kHz, 105 at 48 kHz), each one tested against both ends of the sound, and the samples interleaved. Now the taps
+  past either end are left out before the loop, each channel is copied in a row (the interleaved samples freed first,
+  so it takes no more memory), and stereo's two sums are added in the same pass, each in its own order. The bytes
+  are the same: the QOA file and `--wav`'s output of 30 s of stereo noise at 48, 96 and 192 kHz to 44.1 kHz, 12 runs
+  of each interleaved and counterbalanced with the old build, every run the same hash; and one run each of 48 kHz to
+  39,999 Hz (the kernel worked out at each sample), 96 kHz to mono and 48 kHz to 22,050 Hz mono. The time of a whole
+  `satasset qoa` (Windows, MSVC, the emulator running beside it): 1.55 to 1.0 s, 2.43 to 1.25 s and 4.6 to 2.0 s, the
+  new one faster in every pair. `satasset_test.py` passes.
+- **More than one streamed sound at a time is its own issue** (05-12-2026, #17): `codec/stream.h` plays one sound
+  through one partition of the CD block and one read ahead, and the drive reads one place at a time. Two sounds from
+  the disc need either the read ahead to take turns between two files, with a seek each time, or the two interleaved
+  in one file at build time, with none. Proposed as an issue with its Done when, not built.
 - **A modern video decoder doesn't fit in two SH-2 at a size worth playing** (30-11-2026, #50). `sdk/tests/video.py`
   encodes a clip with x264 as H.264 baseline (one I frame, then P frames with one reference), decodes it on the
   native with h264bsd (Android's decoder, 42bcb5d, Apache 2.0, cloned by `--fetch` and only measured) and checks the
