@@ -67,6 +67,9 @@ SETTINGS = {
 	"Q32M": ("qoa", 32000, 1, []),
 	"Q22M": ("qoa", 22050, 1, []),
 	"V256": ("ogg", 44100, 2, ["-c:a", "libvorbis", "-b:a", "256k"]),
+	# The issue's 256 kbps itself (#50, 05-12-2026): libvorbis asked 256k gives 285 kbps over the four tracks' 10 s
+	# (docs/decisions.md), and asked 236k 257, beside QOA's Q39S at 256.
+	"V236": ("ogg", 44100, 2, ["-c:a", "libvorbis", "-b:a", "236k"]),
 	"V128": ("ogg", 44100, 2, ["-c:a", "libvorbis", "-b:a", "128k"]),
 	"V32S": ("ogg", 32000, 2, ["-c:a", "libvorbis", "-q:a", "1"]),
 	"V32M": ("ogg", 32000, 1, ["-c:a", "libvorbis", "-q:a", "2"]),

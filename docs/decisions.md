@@ -4937,6 +4937,43 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     to itself, with no slot playing, so a console's figures can only be worse there. The issue's purposes (menu
     music, in-game music, effect, cutscene) aren't an option yet: `RATE` and `CHANNELS` are given by hand, and
     the listening will say what each purpose can do with.
+- **Vorbis at the issue's 256 kbps doesn't fit either, and each use of sound has its setting** (05-12-2026, #50).
+  The table above asked libvorbis for 256 kbps and got 285. `audio_codecs.py`'s `V236` asks 236k, which comes to 258
+  over the same four tracks. The run: the native (round 9's shared build of 9b621fac, BIOS 1.01a (U), Windows), the
+  same four tracks' 10 s and Daytona USA's first 3 s on the discs, `--disc qoa --disc vorbis`:
+
+  | candidate | kHz, channels | kbps | CPU | start | program, heap, stack | SNR | NMR | disturbed |
+  |---|---|---|---|---|---|---|---|---|
+  | QOA, SH-2 assembly | 39.6, 2 | 256 | 18.8% | 5 ms | 8.5, 0, 0.1 KB | 26.2 dB | -11.0 dB | 19.6% |
+  | Vorbis, 236 kbps asked | 44.1, 2 | 258 | 213.5% | 457 ms | 101, 216, 3.8 KB | 25.5 dB | -14.5 dB | 0% |
+
+  - At the same rate Vorbis keeps its noise 3.5 dB further under the mask and disturbs no frame, and it takes 11.4
+    times QOA's time: more than both SH-2 together. It stays out, as at 285. The other rows came out as on 30-11,
+    QOA's CPU within 0.1 point; Vorbis's `V256` took 221.7% against 226% then (another build of the toolchain and of
+    the native), in the same order.
+  - **The metric** is `codecs/host/quality.c` (SNR and an NMR after ITU-R BS.1387-1, the entry above): a host tool
+    that `audio_codecs.py` builds with CMake and the machine's own compiler, no shell. Its control passed again (the
+    same noise beside a tone -26.1 dB and 0% disturbed, far from it +25.3 dB and 100%). Run on Windows; Linux and
+    macOS weren't run in this round.
+  - **A setting for each use**, from the table's three limits: an SH-2's time, the drive (2x: 300 KB/s, which a
+    stream shares with the game's loads) and sound RAM (512 KB, where the slots play from):
+
+    | use | setting | why |
+    |---|---|---|
+    | menu music | QOA 44.1 kHz stereo: 285 kbps, 20.9% of an SH-2 | a menu has the SH-2s and the drive to itself: QOA's best, NMR -12.3 dB, 10.8% of frames disturbed. Vorbis is better and takes 2.2 SH-2 |
+    | in-game music | QOA 39.6 kHz stereo: 256 kbps, 18.8%, on the slave (#49) | 2.1 points of an SH-2 and 29 kbps less than 44.1, at 19.6% disturbed against 10.8%. 32 kHz saves 3.6 points more and disturbs half the frames (51.1%): only for a game that can't give 18.8% |
+    | effect | 16-bit PCM in sound RAM, mono (`FORMAT pcm`) | a slot plays it from sound RAM as often as it's asked, with no SH-2 time: no codec. QOA would only shrink it on the disc, decoded once when it's loaded |
+    | voice | QOA 22.05 kHz mono: 71 kbps, 5.3% | the cheapest stream, beside the music. `//?` The table's quality is music's (99.9% disturbed at 22.05 kHz, 59% at 32): how much of speech's narrower band it disturbs wasn't measured, and the listening decides between it and 32 kHz mono (104 kbps, 7.6%) |
+
+    Music and a voice streamed at once is the issue proposed in #17 (the entry on more than one streamed sound,
+    below). An effect's rate is what its band needs: not measured.
+  - **The listening (ABX) is Sebas's.** `audio_codecs.py <build> --music <wav>... --disc qoa --disc vorbis --keep
+    <folder>` leaves each setting's sound of each track decoded by the host's decoder, as the table measured it, in
+    `<folder>/sound<i>/<setting>.wav` (the tracks in `--music`'s order), beside the 10 s originals. In foobar2000 with
+    the ABX Comparator (`foo_abx`): an original against `Q44S.wav`, 16 trials; 12 or more right is p < 0.05, a
+    difference heard. Then `Q39S` (in-game music), `Q32S`, and `Q22M` and `Q32M` against a voice. Each file plays at
+    its own rate (39.6, 32, 22.05 kHz), which the player resamples for the output, as the SCSP's slots do to 44.1 kHz.
+    Not done: the listening, and a voice track to measure and listen to.
 - **Streamed sound is QOA from the disc, through a ring that the 68000 clears behind the slots** (30-11-2026,
   #17). `codec/stream.h` plays one sound at a time, looped to the sample; under it, `scsp_sound_feed_*`
   (`scsp.h`) plays what a program writes. The costs are the native's (Windows, BIOS 1.01a (U)), at 26.8 MHz and for
