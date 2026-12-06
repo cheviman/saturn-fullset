@@ -1,0 +1,75 @@
+# #399: whether a program goes on after a PCM sound ends (spec side, round 9). One program a sound: m251_snd.c PART 8,
+# slInitSound alone, then slPCMOn on channel 0, level 127, pan 0; "n:s" is slPCMStat after n frames, as in pcm.txt.
+# Native emulator, commit 9b621fac (chevoz_headless.exe, SHA-256 4ea8e15de924fa0e), BIOS 1.01a (U), Sega's SGL and its sound driver (its bytes aren't here).
+# Mode: 0 mono 16 bits, 16 mono 8 bits, 128 stereo 16 bits, 144 stereo 8 bits.
+# Pitch 0 is 44100 Hz, 7000H about 11025 Hz.
+
+size 4096, mode 0, pitch 0000: 10:1 20:0 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0
+size 16384, mode 0, pitch 0000: 10:1 and then nothing more: the program stopped
+size 16384, mode 0, pitch 7000: 10:1 20:1 and then nothing more: the program stopped
+size 32768, mode 0, pitch 7000: 10:1 20:1 30:1 40:1 50:1 60:1 70:1 and then nothing more: the program stopped
+size 8192, mode 16, pitch 0000: 10:1 and then nothing more: the program stopped
+size 8192, mode 16, pitch 7000: 10:1 20:1 and then nothing more: the program stopped
+size 16368, mode 0, pitch 0000: 10:1 20:1 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0
+size 16400, mode 0, pitch 0000: 10:1 20:1 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0
+size 19232, mode 0, pitch 0000: 10:1 20:1 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0
+size 20480, mode 0, pitch 0000: 10:1 20:1 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0
+size 24576, mode 0, pitch 0000: 10:1 20:1 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0
+size 32768, mode 0, pitch 0000: 10:1 20:1 and then nothing more: the program stopped
+size 19232, mode 16, pitch 7000: 10:1 20:1 30:1 40:1 50:1 60:1 70:1 80:1 90:1 100:1 110:1 120:1
+size 19232, mode 16, pitch 0000: 10:1 20:1 30:1 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0
+size 12288, mode 16, pitch 0000: 10:1 20:1 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0
+size 8208, mode 16, pitch 0000: 10:1 20:1 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0
+size 16382, mode 0, pitch 0000: 10:1 20:1 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0
+size 16386, mode 0, pitch 0000: 10:1 and then nothing more: the program stopped
+size 32768, mode 128, pitch 0000: 10:1 and then nothing more: the program stopped
+size 24576, mode 128, pitch 0000: 10:1 20:0 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0
+size 16384, mode 16, pitch 0000: 10:1 20:1 and then nothing more: the program stopped
+size 16384, mode 144, pitch 0000: 10:1 and then nothing more: the program stopped
+size 65536, mode 0, pitch 0000: 10:1 20:1 30:1 40:1 50:1 60:0 70:0 80:0 90:0 100:0 110:0 120:0
+size 16388, mode 0, pitch 0000: 10:1 and then nothing more: the program stopped
+size 16390, mode 0, pitch 0000: 10:1 20:1 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0
+size 16392, mode 0, pitch 0000: 10:1 20:1 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0
+size 16394, mode 0, pitch 0000: 10:1 20:1 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0
+size 16396, mode 0, pitch 0000: 10:1 20:1 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0
+size 16398, mode 0, pitch 0000: 10:1 20:1 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0
+
+# The level-2 DMA transfers SGL starts in the frame the sound ends, from --trace --events: the bytes each one moves,
+# the master cycles from the write that starts it (D2EN) to its end interrupt, and where the master took that interrupt:
+# "+k" is k instructions after the one that started the transfer, "later" a place outside that sequence.
+
+size 16384, mode 0: 2 bytes, end after 2 cycles, taken +0; stopped
+size 8192, mode 16: 1 bytes, end after 2 cycles, taken +0; stopped
+size 16400, mode 0: 18 bytes, end after 9 cycles, taken later; goes on
+size 8208, mode 16: 17 bytes, end after 9 cycles, taken later; goes on
+size 16382, mode 0: no transfer under 256 bytes; goes on
+size 16386, mode 0: 4 bytes, end after 2 cycles, taken +0; stopped
+size 16388, mode 0: 6 bytes, end after 3 cycles, taken +1; stopped
+size 16390, mode 0: 8 bytes, end after 5 cycles, taken +2; goes on
+size 16392, mode 0: 10 bytes, end after 5 cycles, taken +2; goes on
+size 16394, mode 0: 12 bytes, end after 8 cycles, taken later; goes on
+size 16396, mode 0: 14 bytes, end after 8 cycles, taken later; goes on
+size 16398, mode 0: 16 bytes, end after 8 cycles, taken later; goes on
+
+# The level-2 DMA registers after each frame, read with the native's debugging interface (--mcp), size 16384, mode 0, pitch 0:
+# the frame, D2R as the place in the sound's data (or "own" for a buffer outside it), D2W as a sound RAM address, and D2C. IMS is FFFFF17C
+# after every frame until 758, where the program stopped: IMS FFFFF1FF, IST 00002006 and the master in one place from then on.
+frame 746: data + 0H, sound RAM 7CC00H, 1536 bytes
+frame 747: data + 600H, sound RAM 7D200H, 1536 bytes
+frame 748: data + C00H, sound RAM 7D800H, 1536 bytes
+frame 749: data + 1200H, sound RAM 7DE00H, 1536 bytes
+frame 750: data + 1800H, sound RAM 7E400H, 1536 bytes
+frame 751: data + 1E00H, sound RAM 7EA00H, 1536 bytes
+frame 752: data + 2400H, sound RAM 7F000H, 1536 bytes
+frame 753: data + 2A00H, sound RAM 7F600H, 1536 bytes
+frame 754: data + 3000H, sound RAM 7FC00H, 1024 bytes
+frame 755: data + 33FEH, sound RAM 7C000H, 1536 bytes
+frame 756: data + 39FEH, sound RAM 7C600H, 1536 bytes
+frame 757: data + 3FFEH, sound RAM 7CC00H, 2 bytes
+frame 758: data + 3FFEH, sound RAM 7CC00H, 2 bytes
+frame 759: data + 3FFEH, sound RAM 7CC00H, 2 bytes
+
+# SaturnRingLib's Sound - PCM sample (built with build_srl.py, Sega's SGL and driver), 3600 frames on the same native:
+# from --scsp-keys, the 19232 bytes mono 8 bits played whole three times (key on at frames 993, 2036, 3078, off 135 frames
+# later), the 620972 bytes stereo 16 bits whole twice (1128 to 1998, 2171 to 3041) and was playing again from 3212, the 4621
+# bytes mono 8 bits whole twice (1998 to 2035, 3041 to 3077), all at 11025 Hz; its frame went on changing to the last frame.

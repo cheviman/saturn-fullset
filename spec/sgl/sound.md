@@ -3,7 +3,7 @@
 	Description:  The behavior of SGL and SBL functions, module sound (#22)
 	Version:      0.2.0
 	Created:      28-11-2026
-	Modified:     30-11-2026
+	Modified:     05-12-2026
 	Author:       Sebastian Toyos
 -->
 # Sound
@@ -42,8 +42,14 @@ With Sega's driver, a mono sound on channel 0 plays on SCSP slot 0 and one on ch
 
 Measured (#251): native emulator, commit 99fb11aa, Sega's SGL and its driver, started in SaturnRingLib's order: [`records/pcm.txt`](records/pcm.txt) has the calls, what they returned, the frame slPCMStat gave 0 and the SCSP slots that changed. Without a driver, round 1 and round 2's sweep had returned FFFFFFFE (-2) for every size.
 
+While the sound plays, SGL copies it into sound RAM in every V-blank-in, with the SCU's level-2 DMA from the program's data. For one mono sound of 16 bits at 44100 Hz it copies the next 1536 bytes each frame (768 for 8 bits) into 16384 bytes of sound RAM, 7C000H to 7FFFFH with this PCM_Work, going round them; for 16 bits, each time it goes round it starts again 2 bytes back, with the last sample it had sent. In the V-blank-in where the data runs out, it first fills the rest of the frame's bytes from a buffer of its own, and then sends the sound's last piece as a transfer of its own. In that V-blank-in, inside its interrupt, it waits for the end interrupt of each of these two transfers, with every other SCU interrupt masked (IMS FFFFF1FF leaves the DMA ends).
+
+On the native, the program stops there when that last piece is 1 to 6 bytes (#399). Its transfer ends 2 or 3 master cycles after the write that starts it (D2EN), and its end interrupt is taken before SGL has gone two instructions past that write. From then on the master stays in one place in SGL's wait, no other end interrupt comes, and with the V-blank interrupts masked nothing else runs. With a last piece of 8 bytes or more (its end 5 cycles or more after the start), or with none (a sound that ends where a frame's copy ends), it goes on. In mono at 44100 Hz, 16384, 16386, 16388 and 32768 bytes of 16 bits, and 8192 or 16384 bytes of 8 bits stopped the program; 16382, the even sizes from 16390 to 16400, 19232 to 24576 and 65536 bytes of 16 bits, and 8208 to 19232 of 8 bits, didn't. In stereo, 32768 bytes of 16 bits and 16384 of 8 bits stopped it, and 24576 of 16 bits didn't. At 11025 Hz (pitch 7000H), 16384 and 32768 bytes of 16 bits and 8192 of 8 bits stopped it too, later. SaturnRingLib's Sound - PCM sample played its three sounds whole, again and again, to its last frame on the same native.
+
+Measured (#399): native emulator, commit 9b621fac, Sega's SGL and its driver: one program a sound, with its level-2 DMA registers after each frame and the chip events of the frames where the sound ends ([`records/pcm_end.txt`](records/pcm_end.txt)), and SaturnRingLib's sample run 3600 frames.
+
 //? Not measured: the sound that comes out, the slots and the pitch at other rates, what the level and pan of slPCMOn itself change (level 127 and pan 0 here), and the effect fields. Nothing on the console.
-//? A sound that needs its buffer filled again stops the program (#399). One program for each size, with slInitSound alone and at 44100 Hz: in mono, 16384 bytes of 16 bits or 8192 of 8 bits stop it some 10 to 20 frames after slPCMOn, about when the sound ends, and 8194 and 4096 don't. In stereo of 16 bits 16384 bytes are fine. The V-blank interrupts stop too, and the program waits inside SGL's handler. It is the same on the natives of 28-11-2026, of commit 64dd70a and of this one. Whether it is the probe, the native or SGL isn't known, and SaturnRingLib plays longer sounds.
+//? On the console: how long a level-2 transfer of 1 to 6 bytes into sound RAM takes from its start to its end interrupt. The native's figure is one write a cycle and no start time, #329's best case, never measured; if the console's end comes 5 cycles or more after the start, as the native's does for 8 bytes, these sounds don't stop a program.
 
 ## `slPCMParmChange`
 
