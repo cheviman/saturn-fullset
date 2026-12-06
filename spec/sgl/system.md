@@ -1,9 +1,9 @@
 <!--
 	Name:         system.md
 	Description:  The behavior of SGL and SBL functions, module system (#22)
-	Version:      0.2.0
+	Version:      0.3.0
 	Created:      28-11-2026
-	Modified:     01-12-2026
+	Modified:     05-12-2026
 	Author:       Sebastian Toyos
 -->
 # System: start, frames, interrupts, the slave, DMA
@@ -366,7 +366,9 @@ Right after slInitSystem it held 160.0 (16.16 fixed point, 00A00000) with TV_320
 
 Writing it does not change the projection and does not last: written to 01000000 (256.0), it held through 6 V-blank-ins with no slSynch, and the next slSynch left 00A00000 again (v_dist); written to 01400000 (320.0) before the round-2 quad in every frame, the quad's corners in VDP1 command table 3 were (-8, -12), (23, -12), (23, 19), (-8, 19), as without the write ((-8, -12), (23, -12), (23, 19), (-8, 19)), where slPerspective(DEGtoANG(60.0)) gave (-14, -21), (41, -21), (41, 34), (-14, 34) (case m257_dist, the dump at frame 1200). SaturnRingLib's own code names it only where it declares it.
 
-//? Not measured: how slPerspective computes it from the angle (160 / tan(30 degrees) is 277.128, it left 277.2104); where slSynch takes the value it puts back from; what reads MsScreenDist; other resolutions (640 and 352 wide).
+slPerspective's rule, from the angle to this value, is in polygon.md (#386): 277.2104 comes from the half angle taken in steps of 8 and its tangent rounded down, not from the true tangent (160 / tan(30 degrees) is 277.128).
+
+//? Not measured: where slSynch takes the value it puts back from; what reads MsScreenDist; other resolutions (640 and 352 wide).
 
 ## `DMA_ScuMemCopy`
 
@@ -561,6 +563,8 @@ Waits for the end of the frame, and also for the slave's functions. It returns 7
 Measured (#255): native emulator, the --events traces of "slSynch and slInitSystem's third argument", at the head of this file. The round-1 case, three calls of slSynch against the same program without them, changed nothing in the dumps at frame 1200.
 
 Measured (#250): native emulator, commit 99fb11aa: the slave's function in slSlaveFunc's record.
+
+**A slSynch that returns at once (#18).** Only a slSynch that waits for a V-blank gets its frame's list to the VDP1. Where SynchCount goes below 0 (SynchCount, above), the slSynch calls after a late frame that return at once, with no V-blank-in, leave nothing of their lists: the next V-blank sends the list of the slSynch that waited for it, and the lists made before it since the last one sent are never in VDP1 VRAM. With SynchConst 2 and a frame made 5 V-blank-ins late, the late frame's own slSynch and the next one returned at once (SynchCount -1, then 1), table 3 still held the list of the frame before the late one after both, and after the next slSynch, which waited one V-blank-in, it held that slSynch's own list: of the lists 10A, 10B and 10C, only 10C was ever in VRAM. The same with the second late frame. With SynchConst 1 no slSynch returned at once, and every frame's list was in VRAM after its slSynch, the late one's included. So a list waiting for a V-blank is replaced by the next slSynch's when that one comes before the V-blank. (One slSetSprite in every frame of 40, its color the frame's number, two frames made late on purpose by a loop that counts V-blank-ins with slIntFunction; after each slSynch: SynchCount, the V-blank-ins counted, VCNT and tables 3 and 4. Native emulator, commit 9b621fac, Sega's SGL.)
 
 //? Not measured: what the wait for the slave does to the number of frames when the slave's function takes longer than one, and on the console.
 

@@ -2,7 +2,7 @@
 # Measured on the native emulator, commit 64dd70a (build/emu-msvc of 30-11-2026), with Sega's SGL (#271). The calls are made before every slSynch;
 # VDP1 VRAM was read by the SH-2 some 60,000 cycles after each slSynch returned, 4 frames in a row (6 in the overflow runs); frame 0 is the first.
 # Between two scenarios two frames draw nothing. The control, the same program drawing nothing, has only tables 0 to 2 and END in every frame.
-# The calls are written short, a color c and a z (a FIXED, 16.16, in hex):
+# The calls are written short, a color c (decimal, or hex with 0x) and a z (a FIXED, 16.16, in hex):
 #   S(c, z)  slSetSprite(&(SPRITE){ 0, 0, 0x00A8, c, 0x4000, 0x0210, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, z)
 #   H(c, z)  slDispSpriteHV((FIXED[5]){ 0, 0, z, 1.0, 1.0 }, &(SPR_ATTR){ 0, 0x00A8, c, 0, 2 }, 0)
 #   D(c, z)  slDispSprite4P((FIXED[8]){ -20.0, -20.0, 20.0, -20.0, 20.0, 20.0, -20.0, 20.0 }, z, &(SPR_ATTR){ 0, 0x00A8, c, 0, 2 })
@@ -181,7 +181,7 @@
       0A01 0000 00A8 0003 4000 0210 0000 0000 000F 000F 0014 0014 FFEC 0014 0000
       0002 0000 00A8 0004 4000 0210 FFEC FFEC 0014 FFEC 0014 0014 FFEC 0014 0000
       0000 0000 00A8 0006 4000 0210 0000 0000 0000 0000 0000 0000 0000 0000 0000
-[18] frame 0: S(0100, 0x00640000); S(0101, 0x006E0000); S(0102, 0x00780000); S(0103, 0x00820000); | frame 1: S(0200, 0x00640000); | frame 2: S(0300, 0x00640000); S(0301, 0x006E0000); S(0302, 0x00780000); | frame 3: S(0400, 0x00640000); S(0401, 0x006E0000);
+[18] frame 0: S(0x0100, 0x00640000); S(0x0101, 0x006E0000); S(0x0102, 0x00780000); S(0x0103, 0x00820000); | frame 1: S(0x0200, 0x00640000); | frame 2: S(0x0300, 0x00640000); S(0x0301, 0x006E0000); S(0x0302, 0x00780000); | frame 3: S(0x0400, 0x00640000); S(0x0401, 0x006E0000);
     returned 1 1 1 (in frame 2)
     frame 0: 4 commands, END in table 7
       0000 0000 00A8 0103 4000 0210 0000 0000 0000 0000 0000 0000 0000 0000 0000
@@ -209,7 +209,7 @@
       past END, table 6: an old END (CMDCTRL 8000)
       past END, table 7: an old END (CMDCTRL 8000)
       past END, table 8: 0A01 0000 00A8 0003 4000 0210 0000 0000 000F 000F 0014 0014 FFEC 0014 0000
-[19] frame 0: P(0010, 0x00640000); P(0011, 0x006E0000); P(0012, 0x00780000); P(0013, 0x00820000); | frame 1: P(0020, 0x00640000); | frame 2: P(0030, 0x00640000); P(0031, 0x006E0000); P(0032, 0x00780000); | frame 3: P(0040, 0x00640000); P(0041, 0x006E0000);
+[19] frame 0: P(0x0010, 0x00640000); P(0x0011, 0x006E0000); P(0x0012, 0x00780000); P(0x0013, 0x00820000); | frame 1: P(0x0020, 0x00640000); | frame 2: P(0x0030, 0x00640000); P(0x0031, 0x006E0000); P(0x0032, 0x00780000); | frame 3: P(0x0040, 0x00640000); P(0x0041, 0x006E0000);
     returned 1 1 1 (in frame 2)
     frame 0: 4 commands, END in table 7
       0004 0000 0028 0013 0000 0000 FFE7 FFE7 0018 FFE7 0018 0018 FFE7 0018 0000
@@ -237,7 +237,7 @@
       past END, table 6: an old END (CMDCTRL 8000)
       past END, table 7: an old END (CMDCTRL 8000)
       past END, table 8: 0A01 0000 00A8 0003 4000 0210 0000 0000 000F 000F 0014 0014 FFEC 0014 0000
-[20] frame 0: S(0100, 0x00640000); S(0101, 0x006E0000); S(0102, 0x00780000); S(0103, 0x00820000); S(0104, 0x008C0000); | frame 1: (no calls) | frame 2: (no calls) | frame 3: (no calls)
+[20] frame 0: S(0x0100, 0x00640000); S(0x0101, 0x006E0000); S(0x0102, 0x00780000); S(0x0103, 0x00820000); S(0x0104, 0x008C0000); | frame 1: (no calls) | frame 2: (no calls) | frame 3: (no calls)
     frame 0: 5 commands, END in table 8
       0000 0000 00A8 0104 4000 0210 0000 0000 0000 0000 0000 0000 0000 0000 0000
       0000 0000 00A8 0103 4000 0210 0000 0000 0000 0000 0000 0000 0000 0000 0000
