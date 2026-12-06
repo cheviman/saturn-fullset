@@ -1279,11 +1279,12 @@ voices at once (it gives the newest note the voice of the oldest) and when it do
 leaves, with the numbers; it says what of the .mid and the .sf2 it doesn't carry (envelopes, filters, LFOs, modulation
 and the other controllers, pressure; docs/decisions.md).
 
-The check, [`tests/song`](tests/song), native only (it reads `chevoz_headless --scsp-keys`, #200): four discs from
+The check, [`tests/song`](tests/song), native only (it reads `chevoz_headless --scsp-keys`, #200): five discs from
 one program play [`make_song.py`](tests/song/make_song.py)'s song (six tracks, three tempos, layered and stereo
 instruments, drums, and a track of pitch bends, the sustain pedal, a fade and a pan, and a note bent and faded in
 its 2-second release) as written, with its tempo
-changed while it plays, with a track turned off and on again, and the control that never plays it.
+changed while it plays, with a track turned off and on again, as written while a stereo feed plays beside it
+(`song_feed`, #17: the song's key ons must not wait for the feed's steps), and the control that never plays it.
 [`song_reference.py`](tests/song_reference.py) reads the .mid and the .sf2 itself, never satasset's output, and every
 note must key its slot on in the driver's tick it is due in, with the pitch, level, place and sample the files ask
 for, every bend, fade and pan must reach its notes' slots in its tick (the record's `set` lines, #203), in their
@@ -1387,15 +1388,18 @@ plays, whatever makes it. The sound driver clears what the slots have played.
 [`audio_stream.py`](tests/audio_stream.py) (native only) plays a sound that loops, decoded by the master and by the
 slave, a voice that ends, and a play that is stopped. It reads the disc in five ways meanwhile, delays the program and
 the drive, breaks a frame of the file, and measures what it costs. It compares sound RAM with the file first, byte for
-byte, and then the sound that came out, sample for sample, and ends with `audio_stream: passed`. So must its
-controls, which pass when the check each is for fails for its own reason: a loop from a wrong sample, a read that
-comes late, and a driver that doesn't clear what was played, which must be heard repeating an old lap:
+byte, and then the sound that came out, sample for sample, at the gain the manual's level math gives for the play's
+TL (ST-077-R2 p. 72, within 0.2 dB, #17), and ends with `audio_stream: passed`. So must its controls, which pass when
+the check each is for fails for its own reason: a loop from a wrong sample, a read that comes late, a driver that
+doesn't clear what was played, which must be heard repeating an old lap, and a play 6 dB down (TL 0x10), whose gain
+must fail held to TL 0:
 
 ```
 python3 sdk/tests/audio_stream.py build/sdk
 python3 sdk/tests/audio_stream.py build/sdk --control loop
 python3 sdk/tests/audio_stream.py build/sdk --control late
 python3 sdk/tests/audio_stream.py build/sdk --control noclear
+python3 sdk/tests/audio_stream.py build/sdk --control level
 ```
 
 On a console, `--build-only --keep <folder>` leaves the discs in `<folder>/build/audio_stream_<name>.cue`, each with
