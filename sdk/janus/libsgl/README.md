@@ -21,7 +21,7 @@ hardware manuals and Janus, never from Sega's material.
 | `include/<header>.h` | the headers a program includes by name (`sgl.h`, `sl_def.h`, `sega_gfs.h`...): types, enumerations, constants, prototypes, variables | written by `gen_interface.py` from `spec/sgl/interface.json`; never edited by hand |
 | `include/<header>_macros.h` | each header's macros, included at its end | written by hand from the behavior `interface.json` gives each macro in words |
 | `interface_check.c` | every structure's size and member offsets, every enumeration and every constant's value, size and signedness, asserted at compile time | `gen_interface.py`; built into the library, so every build checks the layouts |
-| `include/libsgl.h` | libsgl's own functions, which SGL doesn't have: `sgl_crash_screen_set` (#364) | by hand; `gen_interface.py` doesn't write or check it |
+| `include/libsgl.h` | libsgl's own functions, which SGL doesn't have: `sgl_crash_screen_set` (#364), and what the drawing calls wait for (#18) | by hand; `gen_interface.py` doesn't write or check it |
 | `macro_check.cpp` | which field each accessor names and what the computed macros give, asserted at compile time | by hand, from `interface.json`'s sentences |
 
 A program asks for it as `LIBRARIES sgl` (`saturn_add_disc`), which adds `include/sgl/` to its include

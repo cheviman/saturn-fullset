@@ -2,9 +2,10 @@
  *    Name:         list.c
  *    Description:  SGL's VDP1 list (#18, #271): what a frame's sprites and models become, from spec/sgl/sprite.md's
  *                  "The list of a frame", with slWindow and slZdspLevel (spec/sgl/polygon.md)
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      30-11-2026
  *    Modified:     05-12-2026 (0.2.0: END's 15 words and the opening tables' CTRL and LINK in every frame, #319)
+ *                  05-12-2026 (0.2.1: slZdspLevel's levels never measured and _sgl_list_open's wait, marked, #18)
  *    Author:       Sebastian Toyos
  *
  *    Why this isn't liblayer2d's draw_list (#15): draw_list opens its list once and sorts all of it together,
@@ -75,7 +76,12 @@
 
 /* 80.0 after slInitSystem, the same as slZdspLevel(1) gives: 160.0 shifted once (sprite.md). */
 #define SGL_ZDSP_LEVEL_START	1
-/* A FIXED has no more to shift out. //? slZdspLevel was measured at 1, 2, 3 and 7. */
+/* The near plane is the screen's distance shifted right by the level (sprite.md: 80.0 with 1, 40.0 with 2, 20.0 with
+ * 3, 1.25 with 7; polygon.md, the same planes in what is drawn at 1, 2, 3 and 7). Every other level is this rule
+ * carried on, not a measurement (#18): //? level 0, 4 to 6 and 8 up were never measured drawing anything;
+ * polygon.md's slZdspLevel(0x8000) and slZdspLevel(0xFFFF) were called in a case that drew nothing and the dump
+ * showed no change, so what SGL makes of them is not known. A shift of 32 or more is undefined in C, so the level
+ * stops at 31, where a FIXED has nothing left to shift out: that is C's limit, not SGL's. */
 #define SGL_ZDSP_LEVEL_MAX	31
 
 /* The key is sorted a byte at a time. */
@@ -147,7 +153,8 @@ _sgl_list_init(uint16_t width, uint16_t height)
 }
 
 /* The first call of a frame: the frame before has to be out of SpriteBuf and SortList, which it is when slSynch
- * has waited for a V-blank-out. When slSynch returned at once (SynchCount below 0), it is waited for here. */
+ * has waited for a V-blank-out. When slSynch returned at once (SynchCount below 0), it is waited for here, with no
+ * limit: from a V-blank handler, or with the V-blank-out masked, it never returns (#18; libsgl.h says where). */
 static void
 _sgl_list_open(void)
 {

@@ -4,9 +4,11 @@ Name:         sgl_list.py
 Description:  libsgl's VDP1 list, sprites and flat models against spec/sgl/records/list_*.txt (#18, #271): writes
               the records' calls as programs, runs them on the PC or on the native emulator, and compares VDP1's
               command tables word by word and what each call returned.
-Version:      0.2.0
+Version:      0.3.0
 Created:      30-11-2026
 Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_sines.txt, #401)
+              05-12-2026 (0.3.0: what is left out is a counted result, LEFT_EXPECTED; nothing written past END
+              is the END table's block now, #18, #319)
 Author:       Sebastian Toyos
 
 The calls, their arguments, the models, the texture table and the expected values are read from spec/ at run time and
@@ -31,7 +33,9 @@ returns 1 at each coordinate limit. On the PC every angle from 0001 to FFFF is r
 the 65535 pairs must be the one list_turns.txt gives.
 
 Nothing is left out in silence: a file, a line or a call that can't be read fails with its place, a file whose kind of
-lines isn't known fails, and what isn't compared is counted by its reason and printed (Left):
+lines isn't known fails, and what isn't compared is counted by its reason, printed (left lines) and checked against
+LEFT_EXPECTED, which counts it from the records by this script's rules (0.3.0, #18): a run that leaves out more or
+less fails, and a control adds one:
 - on the native, the SHA-256 of list_turns.txt's 65535 angles: by halving they are about seven million calls, hours of
   the emulator's frames; the PC reads them all, and the native the 167 turns and the 3039 sizes the records list;
 - slPerspective's scenarios: how it gets the screen's distance isn't in spec/;
@@ -110,6 +114,25 @@ OLD_LIST = "frames' lists where SGL still shows an earlier frame's after SortLis
 STOPPED = "scenarios that stop SGL's program"
 OLD_WORDS = "words that can hold an earlier command's (spec/ gives no rule for them)"
 BYTES = "lines with how many bytes of SortList or SpriteBuf SGL wrote (libsgl's use of them is its own)"
+
+# What each run must leave out, by file and reason (#18): counted from spec/'s records at 9b621fac by this script's
+# own rules, not by a run. A run that leaves out more or less fails, so a record that changes, or a rule that starts
+# leaving out more, shows until this follows it. The native leaves out list_turns.txt's SHA-256 too (TURNS_SHA).
+LEFT_EXPECTED = {
+	("list_corners", FAR): 33,
+	("list_depth", PERSPECTIVE): 12,
+	("list_frames", ONE_MODEL): 2,
+	("list_frames", OLD_WORDS): 472,
+	("list_limits", OLD_LIST): 2,
+	("list_limits", BYTES): 21,
+	("list_limits", STOPPED): 5,
+	("list_limits", VERTICES): 6,
+	("list_models", FAR): 3,
+	("list_models", OLD_WORDS): 480,
+	("list_sprites", OLD_WORDS): 644,
+	("list_z", PERSPECTIVE): 8,
+}
+LEFT_NATIVE = {("list_turns", TURNS_SHA): 0xFFFF}
 
 
 class SpecError(Exception):
@@ -950,13 +973,38 @@ def check_turns(text, sha):
 	return 1 if problems else 0
 
 
-def print_left(writers):
+def left_totals(writers):
+	"""What the writers left out, {(file, reason): how many}, summed over the programs (the native's are several)."""
+	totals = {}
 	for writer in writers:
 		for file, reasons in writer.left.items():
 			for reason, count in reasons.items():
-				print(f"left {file}: {count} {reason}")
+				totals[(file, reason)] = totals.get((file, reason), 0) + count
+	return totals
+
+
+def check_left(totals, native, quiet=False):
+	"""What was left out against LEFT_EXPECTED (and LEFT_NATIVE on the native), pair by pair (#18): how many
+	problems there are. Each is printed as a left line, so the count stays in the output."""
+	expected = {**LEFT_EXPECTED, **(LEFT_NATIVE if native else {})}
+	problems = []
+	for key in sorted(set(totals) | set(expected)):
+		file, reason = key
+		got, want = totals.get(key, 0), expected.get(key, 0)
+		if not quiet:
+			print(f"left {file}: {got} {reason}" + ("" if got == want else f" (LEFT_EXPECTED: {want})"))
+		if got != want:
+			problems.append(f"{file}: {got} {reason}, where LEFT_EXPECTED has {want}")
 	for name, reason in NOT_REPLAYED.items():
-		print(f"left {name}: all of it, {reason}")
+		if not quiet:
+			print(f"left {name}: all of it, {reason}")
+		problems.append(f"{name}: not replayed, which LEFT_EXPECTED has no place for")
+	if not quiet:
+		print(f"{'FAIL' if problems else 'ok  '} left: {sum(totals.values())} things in {len(totals)} (file, reason) "
+			f"pairs" + ("" if problems else ", each LEFT_EXPECTED's"))
+		for problem in problems:
+			print(f"     {problem}")
+	return len(problems)
 
 
 def run_pc(args, folder):
@@ -983,8 +1031,8 @@ def run_pc(args, folder):
 	r = subprocess.run([str(exe)], capture_output=True, text=True)
 	for line in [line for line in r.stdout.splitlines() if line.startswith("DIFF")][:args.errors]:
 		print(line)
-	print_left([writer])
-	bad = check_output(r.stdout, [writer], args.wrong)
+	bad = check_left(left_totals([writer]), native=False)
+	bad += check_output(r.stdout, [writer], args.wrong)
 	bad += check_turns(r.stdout, writer.turns_sha)
 	if r.returncode:
 		print(f"FAIL the program ended with code {r.returncode}")
@@ -1032,8 +1080,7 @@ def run_native(args, folder):
 			print(buildlog.command_failure(cmd, r))
 			return 1
 
-	print_left(writers.values())
-	bad = 0
+	bad = check_left(left_totals(writers.values()), native=True)
 	for name, writer in writers.items():
 		# A frame for each case and value the program tries, with its own, plus the boot and the serial output.
 		frames = SAFETY_FRAMES + sum((c.cases - c.turn_cases) * (FRAMES + 4) + c.turn_cases + c.values // SWEEP_FRAME * 2
@@ -1188,6 +1235,18 @@ def controls(args):
 	on_records("a model left out of records/list_models.txt",
 		lambda records: replace_line(records, "list_models", "    m1: points", None),
 		[r"^FAIL records/list_models\.txt:\d+: .* uses m1, which isn't given"])
+
+	# What is left out, one more of one pair than LEFT_EXPECTED has (#18): the check must report it.
+	writer = new_writer(args)
+	for name in FILES:
+		write_run(writer, name)
+	totals = left_totals([writer])
+	first = sorted(totals)[0]
+	totals[first] += 1
+	found = check_left(totals, native=False, quiet=True)
+	print(f"{'ok  ' if found == 1 else 'FAIL'} control one more {first[0]} left out than LEFT_EXPECTED says: "
+		f"{found} problems, where it must be 1")
+	bad += found != 1
 
 	r = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--cc", args.cc, "--wrong", "--spec", str(args.spec),
 		"--libsgl", str(args.libsgl)], capture_output=True, text=True)
