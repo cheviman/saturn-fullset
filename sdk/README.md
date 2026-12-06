@@ -2087,7 +2087,11 @@ Six suites run (scalar, trig, vector, quat, matrix, complex) and each gives the 
 same status; the XMTRX suite's disc overflows high work RAM, and the memory suite's `.bss` runs past its end, which
 the linker script doesn't check, so neither runs. The benchmarks are off on both sides. The control links the scalar
 suite with [`tests/sh4zam/control_mulsf3.c`](tests/sh4zam/control_mulsf3.c), a `__mulsf3` one unit in the last
-place off, and must fail `shz_scalar_test_suite::sqrtf`.
+place off, and must fail `shz_scalar_test_suite::sqrtf`. The host's run is C++23 too and includes `<print>`, so it
+needs a host compiler whose library has it: on Windows MSVC from Visual Studio 2022 17.7; on Linux GCC 14 or later
+(Ubuntu 24.04's g++ is 13: `apt install g++-14`), or clang with libc++ 18 or later; on macOS Xcode 16's clang is
+not confirmed (the script's header says why). The script tries CMake's default compiler, then `g++-14`, `g++-15`
+and `clang++` with libc++, each with a one-line test compile, and fails in one line when none has `<print>`.
 
 ```
 python3 sdk/tests/sh4zam.py build/sdk --sh4zam <fork> --libgimbal <fork> --cglm <cglm>
