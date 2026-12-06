@@ -7242,6 +7242,90 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - **Not measured:** Linux, macOS (no toolchain there, #19), the console, Jo's test ROM (`tests/rom`).
   - **#81 stays open:** the console, Linux and macOS.
 
+### libGimbal on the Saturn: threadless, aligned, a disc per range of its suites (#95, 05-12-2026)
+
+- **The fork** (cheviman/libgimbal, branch `saturn`, from upstream f00a037, MIT) gets a platform, `GBL_SATURN`, from
+  `__SH2__` and from CMake's `CMAKE_SYSTEM_PROCESSOR` `sh2`. Before it, Janus's GCC landed on the bare SuperH path
+  with no platform (`docs/research.md`). Its submodules keep their licences: tinycthread zlib, tiny-regex-c public
+  domain, lz4's lib BSD-2.
+- **Threads: none.** Janus offers libfiber, cooperative fibers that yield to a named fiber, with no scheduler and no
+  mutex; tinycthread's threads need both. libGimbal is built with `TINYCTHREAD_ENABLE_THREADS` off, the threadless
+  mode its GameCube and Wii builds use, and thread-local storage empty (as the PSP). A program that wants libGimbal
+  from two fibers serializes them itself. libfiber under tinycthread was not chosen: it would be a scheduler that
+  Janus doesn't have, written to make libGimbal's mutexes mean something.
+- **Atomics: inline.** tinycthread's threadless mode still counts with `__atomic_fetch_add`, which GCC lowers to
+  `__atomic_*_2` calls that neither libgcc nor Janus gives on sh2eb-elf (undefined at link). tinycthread is compiled
+  with `-matomic-model=soft-imask`: the SH-2 has no atomic instruction but `TAS.B`, and GCC's soft-imask model masks
+  interrupts in SR around the operation, inline. Janus giving the `__atomic_*` calls is an issue proposed in #95's
+  report.
+- **Unaligned words through `memcpy`:** the SH-2 takes an address error on a longword access off a 4-byte boundary
+  (SH7604 hardware manual, table 4.6, p. 71), and libGimbal's murmur hash loaded words from any offset of its key.
+  `GBL_STRICT_ALIGNMENT` is 1 on the Saturn (and the Dreamcast, GameCube and Vita, which have the same rule).
+- **A disc per range of suites:** GimbalTests is 2.2 MB of suites and 1 MB of library code at -O2, past the 1 MB of
+  high work RAM a program lives in (one disc overflowed `ram` by 1,599,396 bytes). The fork's
+  `test/CMakeLists.txt` makes a disc per range, `GBL_TEST_FIRST` to `GBL_TEST_LAST` in the scenario's order, each
+  about 250 KB of its suites' code; GblRandomTestSuite has a disc of its own, as its duplicate search runs some
+  18,600 frames. The ranges' reports one after the other are the scenario's.
+- **What the discs need from Janus, given here until Janus has it** (issues proposed in #95's report):
+  `tests/libgimbal/clock_gap.c` makes `gettimeofday` and `clock_gettime` fail with `ENOSYS`, as picolibc's `time()`
+  and `timespec_get()` call them and Janus defines neither (the times the tests print are meaningless on the
+  Saturn); the fork's `gimbal_test_main.c` gives the scenario `argc` 0 and an `argv` holding only `NULL` (C17
+  5.1.2.2.1), as Janus calls `main(void)` and the scenario read `argv` from whatever the registers held (an address
+  error in `strlen` of 0xFFFFFFE0); and `tests/libgimbal/CMakeLists.txt` gives libGimbal's libraries the program's
+  compile (`SATURN_PROGRAM_COMPILE_OPTIONS`, the specs), for which the SDK has no function.
+- **One suite doesn't run on the Saturn:** GblBitViewTestSuite's own INIT skips it on a big-endian CPU
+  ("Unimplemented for big endian!"). The check expects that suite and no other skipped whole; GblBitView on a
+  big-endian CPU is an issue proposed for the fork.
+- **The check** (`sdk/tests/libgimbal.py`): the 13 discs against the host's run of the same fork, built by its own
+  CMake with the host's compiler and threads off. The control is the range that holds GblHashTestSuite built with
+  `LIBGIMBAL_CONTROL=ON` (`GBL_STRICT_ALIGNMENT=0`): only `GblHashTestSuite_murmur_` changes (nm: 0x320 to 0x2dc
+  bytes), and the disc stops with the CPU's address error at 0x06008244, inside `GblHashTestSuite::murmur`, after
+  the same cases as the check's disc.
+- **Measured, 05-12-2026:**
+  - **Windows** (MSVC host, Ninja SDK, the round's `chevoz_headless`, BIOS 1.01a (U)): the host passes 1125 cases
+    (1123 PASS, 2 SKIP, the date and time's two that need a clock), 52 suites. The 13 discs give 1121 cases, the
+    host's in its order and with the same status, every disc's verdict PASS; the 4 cases short are BitView's. The
+    control stops where it must. RAM: `docs/research.md`.
+  - **Not measured:** Linux and macOS (the host control with GCC or Clang, and the SDK's build there); the console.
+
+### sh4zam on the Saturn: the SHZ_SH2 target, its float tests first (#96, 05-12-2026)
+
+- **The fork** (cheviman/sh4zam, branch `saturn`, from upstream, MIT; its test submodules pin libGimbal f00a037,
+  the base of #95's fork, and cglm b9b570b, MIT) gets a target, `SHZ_SH2` (9), from `__SH2__`, read before
+  `__sh__`, which sh4zam took as the SH-4. Its back end is `SHZ_SH2`: every function sh4zam has for the SH-4's FPU
+  falls to its C code on `float`, which on the SH-2 is libgcc's soft float, as the `SHZ_SW` back end does; thread-local
+  storage is off, as Janus has no threads. The Saturn's own API, fixed point over gamemath and the DIVU, is the next
+  step of #96 and is not written yet.
+- **sh4zam's own tests on the float API, first:** they are what the fixed-point functions will be judged by, with
+  cglm on `float` as the reference. They are C++23 (`std::print`, concepts) on #95's libGimbal; Janus gives a
+  program `-std=c++17` as its first own option, so the fork's Saturn discs add `-std=gnu++23` after it. Two of
+  their lines clashed with picolibc: its `<math.h>` defines `isinff` as a macro (the test's variadic `isinff`
+  expanded as one), and an unqualified `isinf` was ambiguous with picolibc's `isinf(double)`; the fork undefines
+  the macro and writes `std::isinf`.
+- **A disc per suite:** the eight suites are 1.8 MB of SH-2 code at -Os without the benchmarks, past the 1 MB of
+  high work RAM, so the fork's `test/CMakeLists.txt` makes a disc per suite (`SHZ_TEST_FIRST`/`SHZ_TEST_LAST`, as
+  #95's ranges). The benchmarks are off on the Saturn and on the host: they time with the host's clock or the
+  SH-4's performance counters, and the Saturn has neither yet.
+- **Two suites don't run, each for an SDK gap** (issues proposed in #96's report): the XMTRX suite's disc overflows
+  `ram` by 294,736 bytes at -O2 and by 180,112 at -Os (Janus links a program into high work RAM only); the memory
+  suite's links, but its `.bss` (266,344 bytes, 240 KB of them the suite's buffers) ends at 06132840H, past high work
+  RAM's end at 06100000H, and the disc prints nothing: `janus.x` places `.bss` with no region, so ld doesn't see it
+  overflow.
+- **The check** (`sdk/tests/sh4zam.py`, reusing `libgimbal.py`'s report reader and disc runner): each disc against
+  the host's run of the same suites, built from the same project without the toolchain. The control is the scalar
+  suite's disc linked with `tests/sh4zam/control_mulsf3.c`, a `__mulsf3` whose every product is one unit in the
+  last place off (nm: 0x64 bytes against libgcc's 0x11c): it must fail, and fails `shz::sqrtf(1.0f) == 1.0f`
+  (`shz_scalar_test_suite::sqrtf`) after the same 12 cases as the check's disc. Its first version recursed: GCC
+  narrowed `(float)((double)a * (double)b)` back into a float product, that is a call to itself.
+- **Measured, 05-12-2026, Windows** (MSVC host from `sdk/tests/sh4zam` without the toolchain, Ninja SDK, the
+  round's `chevoz_headless`, BIOS 1.01a (U)): the host passes 429 cases (423 PASS, 6 SKIP). The six discs that run
+  (scalar, trig, vector, quat, matrix, complex) give the host's 278 cases for their suites, in its order and with
+  the same status, each disc's verdict PASS; the slowest's last line leaves at frame 2861. The XMTRX and memory
+  suites' 151 host cases are not compared.
+- **Not done in #96 yet:** the fixed-point API over gamemath and
+  the DIVU, with what gamemath lacks (a 4x4 matrix) added to gamemath; each fixed-point function against cglm with
+  its tolerance; the benchmark against `SHZ_SW`. **Not measured:** Linux and macOS; the console.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

@@ -2098,6 +2098,50 @@ stack holds (#194). The control wraps `strtod` so that every number cJSON reads 
 python3 sdk/tests/cjson.py build/sdk
 ```
 
+An extended standard library builds against Janus with a Saturn platform and its own tests pass (#95): libGimbal
+(MIT), taken from the fork cheviman/libgimbal, branch saturn, a checkout given as `--libgimbal DIR` with its three
+submodules tinycthread, tiny-regex-c and lz4. The fork's Saturn platform is `GBL_SATURN`, set from `__SH2__` (and from
+`CMAKE_SYSTEM_PROCESSOR sh2` in its CMake). Janus has libfiber, cooperative fibers with no scheduler and no mutex, so
+libGimbal is built threadless: tinycthread's `TINYCTHREAD_ENABLE_THREADS` off, as libGimbal's GameCube and Wii builds
+do, and tinycthread compiled with `-matomic-model=soft-imask`, since Janus has no `__atomic_*` functions. Loads of
+unaligned words go through `memcpy` on the Saturn (`GBL_STRICT_ALIGNMENT`), since the SH-2 takes an address error on a
+longword access off a 4-byte boundary. The suite is libGimbal's own GimbalTests, 52 suites and 1125 cases on the host;
+it does not fit in the 1 MB of high work RAM (about 2.2 MB of suites and 1 MB of library code), so the fork's
+`test/CMakeLists.txt` makes 13 discs, one per range of suites in the scenario's order (`GimbalTests_<first>_<last>`),
+and the ranges' reports one after the other must be the host's report case for case, in order, and every disc's verdict
+must pass. One suite runs none of its cases on the Saturn, `GblBitViewTestSuite`, whose own INIT skips it on a
+big-endian CPU; the check expects that and nothing else, so 1121 cases run on the Saturn against the host's 1125. The
+host control is the fork's own CMake build with the host's compiler, threads off as well. A program needs a clock for
+picolibc's `time()` and `timespec_get()`: Janus gives none, so the discs link
+[`tests/libgimbal/clock_gap.c`](tests/libgimbal/clock_gap.c), where `gettimeofday` and `clock_gettime` fail with
+`ENOSYS`, and the test times printed are therefore meaningless on the Saturn. Janus calls `main(void)`: the fork's
+`gimbal_test_main.c` gives the scenario argc 0 and an argv holding only NULL. The control is the range that holds
+`GblHashTestSuite` built with `LIBGIMBAL_CONTROL=ON`, which puts back the plain unaligned load; only
+`GblHashTestSuite_murmur_` changes (0x320 to 0x2dc bytes), and the disc must stop with the CPU's address error inside
+`GblHashTestSuite::murmur`, after the same cases as the check's disc. [`tests/libgimbal/ram.c`](tests/libgimbal/ram.c)
+registers libGimbal's types against the same program without the call: `.text` +337,288 bytes, `.rodata` +25,116,
+`.data` +1,968, `.bss` +960; the type registry's init takes 55 heap blocks, 15,244 bytes, for 19 types.
+
+```
+python3 sdk/tests/libgimbal.py build/sdk --libgimbal <fork>
+```
+
+The linear algebra of sh4zam (MIT) builds on its Saturn target and its own tests pass on the float API (#96): the
+fork cheviman/sh4zam, branch saturn, given as `--sh4zam DIR`, with the libGimbal fork above as its test framework
+and cglm (MIT, at the commit sh4zam's submodule pins, `--cglm DIR`) as its reference. On `__SH2__` the fork's target
+is `SHZ_SH2`: its float functions are sh4zam's C code, which the SH-2 runs on libgcc's soft float; the Saturn's own
+fixed-point functions, over gamemath and the DIVU, are not written yet. The tests are C++23, which the fork's discs
+compile with `-std=gnu++23` after Janus's `-std=c++17`, and a disc per suite, as the eight are 1.8 MB of code at -Os.
+Six suites run (scalar, trig, vector, quat, matrix, complex) and each gives the host's cases, in order and with the
+same status; the XMTRX suite's disc overflows high work RAM, and the memory suite's `.bss` runs past its end, which
+the linker script doesn't check, so neither runs. The benchmarks are off on both sides. The control links the scalar
+suite with [`tests/sh4zam/control_mulsf3.c`](tests/sh4zam/control_mulsf3.c), a `__mulsf3` one unit in the last
+place off, and must fail `shz_scalar_test_suite::sqrtf`.
+
+```
+python3 sdk/tests/sh4zam.py build/sdk --sh4zam <fork> --libgimbal <fork> --cglm <cglm>
+```
+
 A program reads the disc's files with stdio (#195): `fopen(path, "rb")`, `fread`, `fseek`, `ftell` and `fclose`
 are picolibc's, over libjanus's `open`, `read`, `lseek` and `close`, which find the path with `cdfs_path_find`
 (`kernel/fs/cd/cdfs.h`) and read the file a sector at a time through the CD block (the first `open` initializes
