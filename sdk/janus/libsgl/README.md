@@ -170,7 +170,8 @@ WSL's.
   - **the list, sprite and polygon** (`list.c`, `sprite.c`, `polygon.c`, `list_internal.h`, #271): a call takes its
     place in the frame, slSynch draws the models, sorts each window's commands and leaves the list ready, and the
     V-blank-out that follows puts it in VDP1 VRAM from table 3 on, then END, with nothing written past it. The keys,
-    the near plane, the z and the coordinates that return 0, the corner a command starts at, the windows and the limits
+    the near plane, the z and the coordinates that return 0, the corner a command starts at (with the four outside
+    too, #386: records/list_corners_out.txt's 8191 calls), the windows and the limits
     of MaxPolygons, MaxVertices and SortListSize are sprite.md's. slDispSpriteHV turns by sprite.md's rule (#401):
     the sine of #361 from math.c's quarter table, each product rounded down on its own, the corners from A, and the
     limits checked on the four corners. `polygon.c` has the

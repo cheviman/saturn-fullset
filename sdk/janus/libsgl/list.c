@@ -2,11 +2,12 @@
  *    Name:         list.c
  *    Description:  SGL's VDP1 list (#18, #271): what a frame's sprites and models become, from spec/sgl/sprite.md's
  *                  "The list of a frame", with slWindow and slZdspLevel (spec/sgl/polygon.md)
- *    Version:      0.2.2
+ *    Version:      0.3.0
  *    Created:      30-11-2026
  *    Modified:     05-12-2026 (0.2.0: END's 15 words and the opening tables' CTRL and LINK in every frame, #319)
  *                  05-12-2026 (0.2.1: slZdspLevel's levels never measured and _sgl_list_open's wait, marked, #18)
  *                  06-12-2026 (0.2.2: the four corners outside, measured with no rule, marked, #386)
+ *                  06-12-2026 (0.3.0: sprite.md's corner put first when all four are outside, #386)
  *    Author:       Sebastian Toyos
  *
  *    Why this isn't liblayer2d's draw_list (#15): draw_list opens its list once and sorts all of it together,
@@ -281,6 +282,47 @@ _sgl_words_swap(uint16_t *command, uint32_t a, uint32_t b)
 	}
 }
 
+/* A coordinate as the rule for four corners outside weighs it (sprite.md, "The corner a command starts at", #386
+ * item 8): v at 0 or more, -v - 1 below 0. */
+static int32_t
+_sgl_corner_weight(int32_t v)
+{
+	return (v >= 0) ? v : (-v - 1);
+}
+
+/* The corner put first when all four are outside the window (sprite.md, "The corner a command starts at", #386
+ * item 8; the 8191 calls of records/list_corners_out.txt): A stays first when its x and y have different signs,
+ * 0 counting with the positives. If not, the one of B, C and D with the least x' + y' (_sgl_corner_weight), the
+ * earliest of them on a tie; A isn't compared with them. x and y are the command's, whole dots from the
+ * window's center. //? Measured with slDispSprite4P and slPutPolygon quads only: slDispSpriteHV with an angle
+ * wasn't measured with the four outside, and 9 of 15 quads with a point SGL brings closer don't follow it
+ * (polygon.md, "Points very far out", which polygon.c doesn't do either). */
+static uint32_t
+_sgl_corner_outside_first(const uint16_t *command)
+{
+	const int32_t xa = (int16_t)command[SGL_CMD_XA];
+	const int32_t ya = (int16_t)command[SGL_CMD_YA];
+
+	if ((xa < 0) != (ya < 0)) {
+		return 0;
+	}
+
+	uint32_t first = 1;
+	int32_t least = INT32_MAX;
+
+	for (uint32_t k = 1; k < SGL_CORNERS; k++) {
+		const int32_t weight = _sgl_corner_weight((int16_t)command[SGL_CMD_XA + k * 2]) +
+		    _sgl_corner_weight((int16_t)command[SGL_CMD_YA + k * 2]);
+
+		if (weight < least) {
+			least = weight;
+			first = k;
+		}
+	}
+
+	return first;
+}
+
 void
 _sgl_list_corners_turn(uint16_t *command, const sgl_window_t *window)
 {
@@ -288,28 +330,24 @@ _sgl_list_corners_turn(uint16_t *command, const sgl_window_t *window)
 	const int32_t right = window->right - window->center_x;
 	const int32_t top = window->top - window->center_y;
 	const int32_t bottom = window->bottom - window->center_y;
-	uint32_t inside = SGL_CORNERS;
-	bool all_left = true;
-	bool all_above = true;
+	uint32_t first = SGL_CORNERS;
 
 	for (uint32_t k = SGL_CORNERS; k > 0; k--) {
 		const int32_t x = (int16_t)command[SGL_CMD_XA + (k - 1) * 2];
 		const int32_t y = (int16_t)command[SGL_CMD_YA + (k - 1) * 2];
 
 		if ((x >= left) && (x <= right) && (y >= top) && (y <= bottom)) {
-			inside = k - 1;
+			first = k - 1;
 		}
-		all_left = all_left && (x < left);
-		all_above = all_above && (y < top);
+	}
+	if (first == SGL_CORNERS) {
+		first = _sgl_corner_outside_first(command);
 	}
 
-	/* The first corner inside becomes A: B is across from it, D down and C both. With none inside, across
-	 * when they are all left of the window and down when they are all above it: #271's quads, not a rule.
-	 * //? sprite.md (#386 item 8) has no rule for the four outside: records/list_corners_out.txt's 6144 calls
-	 * start at any of the four, by where the corners are, and this reading gives 2856 of them. */
-	const bool none = (inside == SGL_CORNERS);
-	const bool across = none ? all_left : ((inside == 1) || (inside == 2));
-	const bool down = none ? all_above : ((inside == 2) || (inside == 3));
+	/* The first corner inside, or the rule's with none inside, becomes A: B is across from it, D down and C
+	 * both, and CMDCTRL's direction bits turn over with it (sprite.md). */
+	const bool across = (first == 1) || (first == 2);
+	const bool down = (first == 2) || (first == 3);
 
 	if (across) {
 		_sgl_words_swap(command, SGL_CMD_XA, SGL_CMD_XB);

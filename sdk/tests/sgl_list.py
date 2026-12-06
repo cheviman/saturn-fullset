@@ -4,12 +4,13 @@ Name:         sgl_list.py
 Description:  libsgl's VDP1 list, sprites and flat models against spec/sgl/records/list_*.txt (#18, #271): writes
               the records' calls as programs, runs them on the PC or on the native emulator, and compares VDP1's
               command tables word by word and what each call returned.
-Version:      0.4.0
+Version:      0.5.0
 Created:      30-11-2026
 Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_sines.txt, #401)
               05-12-2026 (0.3.0: what is left out is a counted result, LEFT_EXPECTED; nothing written past END
               is the END table's block now, #18, #319)
               06-12-2026 (0.4.0: polygon.c is in libsgl.a with sl_def.h's Single_Plane and Dual_Plane, #386)
+              06-12-2026 (0.5.0: list_corners_out.txt, the corner put first with all four outside, #386)
 Author:       Sebastian Toyos
 
 The calls, their arguments, the models, the texture table and the expected values are read from spec/ at run time and
@@ -24,7 +25,8 @@ records, how much of it was compared, which must be what this script counted whe
 
 Each file is one run from slInitSystem's window and near plane, its scenarios in their order. A scenario's calls are
 made in 4 frames (6 in the overflow runs), with two frames without calls before the next one; a line of
-list_sprites.txt or list_corners.txt is one call in one frame. list_limits.txt's parts are programs with their work
+list_sprites.txt or list_corners.txt is one call in one frame. list_corners_out.txt's lines are 32 calls a frame, all
+at the record's z, so their commands are in call order: the record compares CMDCTRL and the four corners. list_limits.txt's parts are programs with their work
 area's sizes: on the PC one program runs every file and changes the sizes, on the native each file and each part
 is a disc.
 
@@ -94,7 +96,7 @@ SAFETY_FRAMES = 1500
 SWEEP_FRAME = 500	# replay.c's
 
 FILES = ("list_frames", "list_sort", "list_depth", "list_sprites", "list_corners", "list_models", "list_limits", "list_z",
-	"list_turns", "list_sines")
+	"list_turns", "list_sines", "list_corners_out")
 NOT_REPLAYED = {}
 
 # The calls whose value the records print.
@@ -588,6 +590,108 @@ def write_calls(writer, name):
 			continue
 		write_call_line(writer, name, number, line, quad)
 
+# list_corners_out.txt's calls in each frame: the record had 512 or 256, all at one z, so their commands are in call
+# order (sprite.md); fewer here keep each frame's DIFF lines short. A frame never mixes the two windows.
+CORNERS_OUT_GROUP = 32
+# The words the record gives of each command: CMDCTRL and the four corners (bits 0 and 6 to 13).
+CORNERS_OUT_MASK = 0x3FC1
+
+
+def write_corners_out(writer, name):
+	"""list_corners_out.txt (#386 item 8): slDispSprite4P with all four corners outside the window -> the command's
+	CMDCTRL, whose direction bits say which of the call's corners it starts at. Written as a table and a loop, since
+	8191 cases of their own don't fit in work RAM."""
+	lines = read_lines(writer.spec, name)
+	head = " ".join(line[1:].strip() for line in lines if line.startswith("#") and not line.startswith("# from here"))
+	where = f"records/{name}.txt's head"
+	texno, atrb, dir_, z = need(re.search(r"Every call: texno (\d+), atrb ([0-9A-F]{4}), colno its number, dir ([0-9A-F]{4}),"
+		r" z (\d+\.\d+)", head), where, "the call").groups()
+	orders = dict(re.findall(r"([0-9A-F]{4}): ([A-D](?: [A-D]){3})", head))
+	if "0002: as given" not in head or len(orders) != 3:
+		raise SpecError(f"{where}: the corners' order for each CMDCTRL isn't given")
+	orders["0002"] = "A B C D"
+	orders = {int(ctrl, 16): ["ABCD".index(c) for c in order.split()] for ctrl, order in orders.items()}
+	places = {p: (int(x), int(y)) for p, x, y in
+		re.findall(r"\b(LT|LB|RT|RB|L|R|T|B) \((-?\d+), (-?\d+)\)", need(re.search(r"in all \d+ ways: (.*?)\. The second part",
+		head), where, "the 8 places").group(1))}
+	if len(places) != 8:
+		raise SpecError(f"{where}: {len(places)} places, not 8")
+	order_rows = sorted({tuple(o) for o in orders.values()})
+	entries, groups, window = [], [], None
+	for number, line in enumerate(lines, 1):
+		m = re.fullmatch(r"# from here: (slWindow\([-\d, x0-9A-F]*\)) at the head of each frame", line)
+		if m:
+			window = m.group(1)
+			continue
+		if not line or line.startswith("#"):
+			continue
+		at = f"records/{name}.txt:{number}"
+		m = need(re.fullmatch(r"(.*) -> ([0-9A-F]{4})", line), at, line)
+		text, ctrl = m.group(1), int(m.group(2), 16)
+		if text.startswith("("):
+			corners = [(int(x), int(y)) for x, y in re.findall(r"\((-?\d+), (-?\d+)\)", text)]
+		else:
+			corners = [places.get(p) for p in text.split()]
+		if len(corners) != 4 or None in corners or ctrl not in orders:
+			raise SpecError(f"{at}: can't be read: {line[:100]}")
+		if not groups or len(groups[-1]["entries"]) == CORNERS_OUT_GROUP or groups[-1]["window"] != window:
+			groups.append({"name": f"line {number}", "window": window, "entries": []})
+		row = order_rows.index(tuple(orders[ctrl]))
+		ctrl = writer.maybe_wrong(ctrl, groups[-1]["name"])
+		groups[-1]["entries"].append(len(entries))
+		entries.append((corners, ctrl, row))
+	if window is None:
+		raise SpecError(f"records/{name}.txt: the part in another window isn't marked")
+	windows = sorted({g["window"] for g in groups if g["window"]})
+	out = ["typedef struct {", "\tint16_t corners[8];\t/* the call's, A to D, x and y */",
+		"\tuint16_t ctrl;\t\t/* the command's CMDCTRL, as the record has it */",
+		"\tuint8_t order;\t\t/* corners_out_orders' row: the call's corner each of the command's A to D is */",
+		"} corners_out_t;", "",
+		"typedef struct {", "\tconst char *name;", "\tconst char *returns;", "\tuint16_t first;", "\tuint16_t count;",
+		"\tuint8_t window;\t\t/* 0, or 1 + corners_out_window's case */", "} corners_out_group_t;", "",
+		"static const uint8_t corners_out_orders[][4] = { "
+		+ ", ".join("{ " + ", ".join(str(c) for c in row) + " }" for row in order_rows) + " };", "",
+		"static const corners_out_t corners_out[] = {"]
+	for corners, ctrl, row in entries:
+		out.append("\t{ { " + ", ".join(f"{v}" for c in corners for v in c) + f" }}, 0x{ctrl:04X}, {row} }},")
+	out += ["};", "", "static const corners_out_group_t corners_out_groups[] = {"]
+	for g in groups:
+		returns = " ".join("1" for _e in g["entries"])
+		out.append(f'\t{{ "{g["name"]}", "{returns}", {g["entries"][0]}, {len(g["entries"])}, '
+			f'{windows.index(g["window"]) + 1 if g["window"] else 0} }},')
+	out += ["};", "", "static void", "corners_out_window(uint32_t window)", "{", "\tswitch (window) {"]
+	for k, w in enumerate(windows, 1):
+		out += [f"\tcase {k}:", f"\t\t{w};", "\t\tbreak;"]
+	out += ["\tdefault:", "\t\tbreak;", "\t}", "}", "",
+		"static void", "corners_out_run(void)", "{",
+		"\tfor (uint32_t g = 0; g < sizeof(corners_out_groups) / sizeof(corners_out_groups[0]); g++) {",
+		"\t\tconst corners_out_group_t * const group = &corners_out_groups[g];", "",
+		"\t\treplay_case(group->name);", "\t\tcorners_out_window(group->window);",
+		"\t\tfor (uint32_t k = 0; k < group->count; k++) {",
+		"\t\t\tconst corners_out_t * const call = &corners_out[group->first + k];",
+		"\t\t\tFIXED points[8];", "",
+		"\t\t\tfor (uint32_t j = 0; j < 8; j++) {", "\t\t\t\tpoints[j] = (FIXED)call->corners[j] * 65536;", "\t\t\t}",
+		f"\t\t\treplay_returned(slDispSprite4P(points, toFIXED({z}), &(SPR_ATTR){{ {texno}, 0x{atrb},"
+		f" (uint16_t)(group->first + k), 0, 0x{dir_} }}));",
+		"\t\t}", "\t\treplay_frame();", "\t\treplay_returns(group->returns, true);",
+		"\t\tfor (uint32_t k = 0; k < group->count; k++) {",
+		"\t\t\tconst corners_out_t * const call = &corners_out[group->first + k];",
+		f"\t\t\treplay_command_t expected = {{ 0x{CORNERS_OUT_MASK:04X}, {{ 0 }} }};", "",
+		"\t\t\texpected.words[0] = call->ctrl;",
+		"\t\t\tfor (uint32_t j = 0; j < 4; j++) {",
+		"\t\t\t\tconst uint32_t corner = corners_out_orders[call->order][j];", "",
+		"\t\t\t\texpected.words[6 + j * 2] = (uint16_t)call->corners[corner * 2];",
+		"\t\t\t\texpected.words[7 + j * 2] = (uint16_t)call->corners[corner * 2 + 1];", "\t\t\t}",
+		f"\t\t\treplay_command({TABLE_FIRST} + k, &expected);", "\t\t}",
+		f"\t\treplay_end({TABLE_FIRST} + group->count);", "\t}", "}", ""]
+	writer.top += out
+	writer.body.append("\tcorners_out_run();")
+	writer.count.cases += len(groups)
+	writer.count.ends += len(groups)
+	writer.count.values += len(entries)
+	writer.count.commands += len(entries)
+	writer.count.words += len(entries) * bin(CORNERS_OUT_MASK).count("1")
+
 
 def write_call_line(writer, name, number, line, quad=None):
 	"""One line of list_sprites.txt, list_corners.txt or list_turns.txt: one call -> what it returned; its command."""
@@ -857,6 +961,8 @@ def write_run(writer, name, only_part=None):
 		write_calls(writer, name)
 	elif name == "list_z":
 		write_z(writer, name)
+	elif name == "list_corners_out":
+		write_corners_out(writer, name)
 	elif name in ("list_turns", "list_sines"):
 		write_turns(writer, name)
 	else:
@@ -1111,6 +1217,11 @@ BROKEN = (
 	("the corner inside the window", "list.c", "(x <= right) && (y >= top)", "(x < right) && (y >= top)", "list_corners"),
 	("CMDCTRL turned over across", "list.c", "command[SGL_CMD_CTRL] ^= SGL_CTRL_FLIP_ACROSS;", "", "list_corners"),
 	("CMDCTRL turned over down", "list.c", "command[SGL_CMD_CTRL] ^= SGL_CTRL_FLIP_DOWN;", "", "list_corners"),
+	("the four outside: -v - 1 below 0", "list.c", "return (v >= 0) ? v : (-v - 1);", "return (v >= 0) ? v : -v;",
+		"list_corners_out"),
+	("the four outside: the earliest on a tie", "list.c", "if (weight < least) {", "if (weight <= least) {",
+		"list_corners_out"),
+	("the four outside: A by its signs", "list.c", "if ((xa < 0) != (ya < 0)) {", "if (false) {", "list_corners_out"),
 	("a scaled size less 1", "sprite.c", "(uint16_t)(dots - 1) : 0", "(uint16_t)dots : 0", "list_sprites"),
 	("slSetSprite's own LINK", "sprite.c", "command[SGL_CMD_LINK] = sprite->LINK;", "", "list_sprites"),
 	("a second window's tables", "list.c", "\t\t\t_sgl_list_second_window_add();", "\t\t\t;", "list_frames"),
