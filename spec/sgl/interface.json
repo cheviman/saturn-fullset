@@ -36,7 +36,7 @@
 			"provides": 47
 		},
 		"sl_def.h": {
-			"provides": 323
+			"provides": 324
 		}
 	},
 	"functions": {
@@ -5813,6 +5813,13 @@
 			"type": "signed",
 			"size": 4,
 			"srl": 1
+		},
+		"COL_TYPE_256": {
+			"header": "sl_def.h",
+			"value": 16,
+			"type": "signed",
+			"size": 4,
+			"srl": 0
 		},
 		"CPK_15WORK_BSIZE": {
 			"header": "sgl_cpk.h",

@@ -1,0 +1,183 @@
+# GFS's open questions on a disc of the probe's own files (#251, round 9), as the probe printed it
+# Measured on the native emulator, commit 9b621fac (chevoz_headless.exe, SHA-256 4ea8e15de924fa0e), BIOS 1.01a (U), with Sega's GFS linked.
+# The files are gfs.txt's, with the same formula, and two more entries in the root: ABCDEFGH.BIN (n 11, 300 bytes, a name of 12 characters), and the folder
+# DIRBIG/F000.BIN to F089.BIN (n 20 to 109, 10 to 99 bytes), a folder of 92 entries whose records take two sectors. The folder in use is one of
+# two tables of 24 names; DIRBIG goes in a table of 100. GFS_Init takes 4 files. "right n, written up to m", "GFS_Tell" and "GFS_IsEof" are as in
+# gfs.txt. GFS_NwGetStat prints what it wrote: the access mode and the bytes moved. The control (the same binary with the calls off) printed
+# only start and end.
+start
+GFS_Init -> 16
+[names]
+GFS_NameToId("ABCDEFGH.BIN") -> 4
+GFS_NameToId("ABCDEFGH.BINX") -> 4
+GFS_NameToId("ABCDEFGH.BIN;1") -> 4
+GFS_NameToId("ABCDEFGH.BINABCDEFGH") -> 4
+GFS_NameToId("A5000.BIN") -> 3
+GFS_NameToId("A5000.BINXXXX") -> -9
+GFS_NameToId("ABCDEFGH.BI") -> -9
+GFS_NameToId("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") -> -9
+GFS_NameToId("DIRBIG") -> 13
+GFS_NameToId("DIRBIGXXXXXXX") -> -9
+[open a folder]
+GFS_Open(DIR1) opened
+  GFS_GetFileSize 2048 1 2048
+  GFS_Tell -> 0
+  GFS_IsEof -> 0
+  GFS_Fread 1 sector -> 2048
+  first bytes 34 0 24 0 
+  GFS_Tell -> 1
+  GFS_IsEof -> 1
+[close twice]
+opened -> 1
+closed once
+closed twice
+then opened at once, of 6 -> 4
+GFS_Load after them -> 5000
+  right 5000, written up to 5000
+[a read going on]
+GFS_NwFread 50 sectors -> 0
+  GFS_NwIsComplete -> 0
+  GFS_NwGetStat 1 0
+  GFS_Tell -> 0
+  GFS_IsEof -> 0
+  GFS_NwExecOne -> 1
+  GFS_NwGetStat 1 0
+  GFS_Tell -> 0
+  GFS_IsEof -> 0
+  turns of GFS_NwExecOne to complete -> 140
+  GFS_NwGetStat 0 102400
+  GFS_Tell -> 50
+  GFS_IsEof -> 0
+  right 102400, written up to 102400
+  GFS_Fread 1 sector after it -> 2048
+  GFS_Tell -> 51
+  GFS_IsEof -> 0
+GFS_NwFread 50 sectors, then GFS_Close -> 0
+  GFS_NwGetStat 1 0
+  closed
+  GFS_Load after it -> 5000
+  right 5000, written up to 5000
+  GFS_Open after it -> 1
+  GFS_Fread 2 sectors -> 4096
+  right 4096, written up to 4096
+  GFS_Tell -> 2
+  GFS_IsEof -> 1
+[fread less than a sector, several sectors]
+GFS_Fread sct 2 bytes 1000 -> 1000
+  right 1000, written up to 1000
+  GFS_Tell -> 2
+  GFS_IsEof -> 0
+  then GFS_Fread 1 sector -> 904
+  right 904, written up to 904
+GFS_Fread sct 3 bytes 100 -> 100
+  right 100, written up to 100
+  GFS_Tell -> 3
+  GFS_IsEof -> 1
+  then GFS_Fread 1 sector -> 0
+  right 0, written up to 0
+GFS_Fread sct 3 bytes 2047 -> 2047
+  right 2047, written up to 2047
+  GFS_Tell -> 3
+  GFS_IsEof -> 1
+  then GFS_Fread 1 sector -> 0
+  right 0, written up to 0
+GFS_Fread sct 2 bytes 1 -> 1
+  right 1, written up to 1
+  GFS_Tell -> 2
+  GFS_IsEof -> 0
+  then GFS_Fread 1 sector -> 904
+  right 904, written up to 904
+[load]
+GFS_Load E204810 whole -> 204810
+  right 204810, written up to 204810
+GFS_Load E204810 from 7, 20000 bytes -> 20000
+  right 20000, written up to 20000
+GFS_Load A5000 from 3 (its end) -> 0
+  right 0, written up to 0
+GFS_Load A5000 from 4 -> -15
+  right 0, written up to 0
+GFS_Load A5000 from 100 -> -15
+  right 0, written up to 0
+GFS_Load E204810 from 101 (its end) -> 0
+GFS_Load E204810 from 102 -> -15
+[byte to sector]
+GFS_ByteToSct -2 -> 0
+GFS_ByteToSct -2047 -> 0
+GFS_ByteToSct -2048 -> 2097151
+GFS_ByteToSct -2049 -> 2097151
+GFS_ByteToSct -4096 -> 2097150
+GFS_ByteToSct -100000 -> 2097104
+GFS_ByteToSct -2147483648 -> 1048576
+GFS_ByteToSct 2147483647 -> 1048576
+GFS_ByteToSct 2147481600 -> 1048575
+[a big folder]
+GFS_LoadDir(DIRBIG) -> 92
+GFS_SetDir -> 0
+GFS_GetDirInfo(0), the folder's own record -> 0
+  size 4096
+F000.BIN id -> 2
+  GFS_Load -> 10
+  right 11, written up to 10
+F040.BIN id -> 42
+  GFS_Load -> 50
+  right 50, written up to 50
+F041.BIN id -> 43
+  GFS_Load -> 51
+  right 51, written up to 51
+F042.BIN id -> 44
+  GFS_Load -> 52
+  right 52, written up to 52
+F060.BIN id -> 62
+  GFS_Load -> 70
+  right 70, written up to 70
+F089.BIN id -> 91
+  GFS_Load -> 99
+  right 99, written up to 99
+F090.BIN id -> -9
+  [85] 0 size 93 atr 0 name F083.BIN
+  [86] 0 size 94 atr 0 name F084.BIN
+  [87] 0 size 95 atr 0 name F085.BIN
+  [88] 0 size 96 atr 0 name F086.BIN
+  [89] 0 size 97 atr 0 name F087.BIN
+  [90] 0 size 98 atr 0 name F088.BIN
+  [91] 0 size 99 atr 1 name F089.BIN
+  [92] -10 size 0 atr 0 name 
+  [93] -10 size 0 atr 0 name 
+GFS_LoadDir(1), the root, into the table in use, without clearing it -> 16
+  A5000.BIN before GFS_SetDir -> 3
+  F000.BIN before GFS_SetDir -> -9
+  F050.BIN before GFS_SetDir -> -9
+  GFS_SetDir -> 0
+  A5000.BIN -> 3
+  F050.BIN -> -9
+  GFS_Load A5000.BIN -> 5000
+  right 5000, written up to 5000
+[a table with no folder]
+GFS_SetDir of a table never read, ndir 24 -> 0
+  A5000.BIN -> -9
+  . -> -9
+  GFS_GetDirInfo(0) -> 0
+  GFS_Load(2) -> 0
+  GFS_Open(2) -> 1
+GFS_SetDir of a table with ndir 0 -> 0
+  A5000.BIN -> -9
+GFS_Init again -> 16
+  A5000.BIN -> 3
+GFS_LoadDir(-1) into a new table -> -10
+  GFS_SetDir of it -> 0
+  A5000.BIN -> -9
+GFS_Init again -> 16
+[NULL pointers]
+GFS_GetFileSize(h, NULL, &b, NULL): b 3
+GFS_GetFileSize(h, &a, NULL, &c): a 2048 c 904
+GFS_GetFileInfo(h, NULL, &b, NULL, &d): b 0 d 0
+GFS_GetFileInfo(h, &a, NULL, &c, NULL): a 3 c 5000
+end
+
+# Three other programs, the same one with a part added (each in its own folder):
+# - with a GFS_Seek(h, 70, GFS_SEEK_SET) after the first GFS_NwExecOne of "a read going on": it printed up to "GFS_IsEof -> 0" after the seek
+#   (GFS_Seek returned 70, GFS_Tell 70), and the next GFS_NwExecOne ended in an address error on the master SH-2: a longword write into the
+#   buffer, at an address that isn't a multiple of 4 (30 sectors and 10 bytes from the buffer's start).
+# - with GFS_Fread(h, 2, buf + 2, 4096) at the end, buf being a multiple of 4: an address error on the master SH-2 inside the call, a longword
+#   write at an address 2 mod 4 in the buffer. Nothing was printed after "[2 mod 4]".
+# - with GFS_Load(A5000.BIN, 0, buf + 2, 4096) at the end instead: the same, an address error inside the call.

@@ -697,6 +697,7 @@ _Static_assert(CL_Trans == 3 && sizeof(CL_Trans) == 4 && (0 * CL_Trans - 1) < 0,
 _Static_assert(CN_10BIT == 0 && sizeof(CN_10BIT) == 4 && (0 * CN_10BIT - 1) < 0, "CN_10BIT");
 _Static_assert(CN_12BIT == 16384 && sizeof(CN_12BIT) == 4 && (0 * CN_12BIT - 1) < 0, "CN_12BIT");
 _Static_assert(COL_TYPE_16 == 0 && sizeof(COL_TYPE_16) == 4 && (0 * COL_TYPE_16 - 1) < 0, "COL_TYPE_16");
+_Static_assert(COL_TYPE_256 == 16 && sizeof(COL_TYPE_256) == 4 && (0 * COL_TYPE_256 - 1) < 0, "COL_TYPE_256");
 _Static_assert(CPK_15WORK_BSIZE == 8652 && sizeof(CPK_15WORK_BSIZE) == 4 && (0 * CPK_15WORK_BSIZE - 1) > 0, "CPK_15WORK_BSIZE");
 _Static_assert(CPK_15WORK_DSIZE == 2163 && sizeof(CPK_15WORK_DSIZE) == 4 && (0 * CPK_15WORK_DSIZE - 1) > 0, "CPK_15WORK_DSIZE");
 _Static_assert(CPK_24WORK_BSIZE == 16844 && sizeof(CPK_24WORK_BSIZE) == 4 && (0 * CPK_24WORK_BSIZE - 1) > 0, "CPK_24WORK_BSIZE");

@@ -5,9 +5,9 @@ Description:  libsgl's register functions against spec/'s records (#18, #270): f
               makes its calls in order from slInitSystem's base state (spec/sgl/system.md, m224) and compares
               SGL's copy of the registers after each with what the record says differs from the base, every one
               of the 144 words. Built and run on the PC.
-Version:      0.2.0
+Version:      0.2.1
 Created:      28-11-2026
-Modified:     30-11-2026 (0.2.0: #270's runs; whatever can't be replayed fails; --controls)
+Modified:     06-12-2026 (0.2.1: slCharNbg3's round 1 replays, COL_TYPE_256 being in interface.json since #380)
 Author:       Sebastian Toyos
 
 The calls, their arguments and the expected values are read from spec/ at run time, never copied into this script
@@ -80,10 +80,9 @@ LEFT = {
 	},
 }
 
-# The runs of the old records that can't be replayed whole, by function and run, with the reason.
-LEFT_STEPS = {
-	("slCharNbg3", "round 1"): "its last call names COL_TYPE_256, which interface.json doesn't have (#380)",
-}
+# The runs of the old records that can't be replayed whole, by function and run, with the reason. None since #380
+# put COL_TYPE_256 in interface.json, which slCharNbg3's round 1 names.
+LEFT_STEPS = {}
 
 # What a record's call may name besides the headers' constants: the probe's own conversions. toFIXED as the
 # records use it cuts towards zero (math.md, slCalcPoint's toFIXED(-0.2) = FFFFCCCD); DEGtoANG likewise.

@@ -399,7 +399,11 @@ Copies its third argument's count of bytes from its second argument to its first
 Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `DMA_ScuMemCopy(dst_buf, src_buf, 64)`.
 - wrote through its pointer (out1): A5A5A5A5A5A5A5A6A5A5A5A7A5A5A5A8A5A5A5A9A5A5A5AAA5A5A5ABA5A5A5ACA5A5A5ADA5A5A5AEA5A5A5AFA5A5A5B0...
 
-//? Not shown: whether the copy is complete when it returns or the SCU's DMA is still running; other sizes and alignments.
+It copies with the SCU's level-0 DMA and returns without waiting for it: inside the call it writes D0R (the source), D0W (the destination), D0C (the count), D0AD 0102 (both addresses move, 4 bytes a write), D0MD 0007 (started by D0EN) and D0EN 0101. With 32768 bytes, at its return DSTA was 0010 (level 0 in operation) and the destination's first and last longwords were still as they were, and a loop over the block later 8180 of its 8192 longwords were copied.
+
+Measured (round 9): native emulator, commit 9b621fac, Sega's SGL: [`records/misc9.txt`](records/misc9.txt) (#251), its DMA_ScuMemCopy lines.
+
+//? Not measured: other sizes and alignments.
 
 ## `slCheckIntBackSet`
 
@@ -447,7 +451,11 @@ Measured: round 2, one call per variant (each argument changed alone from the fi
 Argument 3, bit by bit against 0 (the register bits that change): none; no register bit changes for bits 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 31.
 
 //? Not measured: values outside the sweep, and arguments swept together.
-//? Not shown: whether the copy is complete when slDMACopy returns, without slDMAWait; what src_buf held after these calls (the case did not print it).
+It doesn't use the SCU's DMA: copying 32768 bytes it wrote none of its registers. On the native the call and three reads after it took 242 master cycles, and the 32 KB were all copied at its return, before slDMAWait.
+
+Measured (round 9): native emulator, commit 9b621fac, Sega's SGL: [`records/misc9.txt`](records/misc9.txt) (#250), its slDMACopy lines.
+
+//? Not shown: whether the copy is complete at the return on the console. The native makes an SH-2 DMAC transfer whole when it starts (docs/decisions.md), and what does the copy here isn't seen: 32 KB in 242 cycles isn't a copy by the CPU. What src_buf held after the round-1 calls (the case did not print it).
 
 ## `slDMAWait`
 
@@ -458,7 +466,11 @@ After slDMACopy(src, dst, 8) and slDMAWait(), dst held src's 8 bytes, 1234 5678 
 Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `slDMAWait()`.
 - wrote through its pointer (out1): 123456789ABCDEF0
 
-//? Not shown: whether dst held them already before slDMAWait, so what the wait itself changes is not measured.
+With 32768 bytes copied by slDMACopy, dst held all of them before slDMAWait on the native, and slDMAWait changed nothing in it.
+
+Measured (round 9): native emulator, commit 9b621fac, Sega's SGL: [`records/misc9.txt`](records/misc9.txt) (#250), its slDMACopy lines.
+
+//? Not shown: what the wait waits for on the console, where the copy takes its time (see slDMACopy).
 
 ## `slDynamicFrame`
 
@@ -559,7 +571,13 @@ Measured (#250): native emulator, commit 99fb11aa, Sega's SGL; the function coun
 - Inside it TVSTAT's V-blank bit is 1 and SR's interrupt mask is 0, so any interrupt can come in. Its marks fall 265 to 378 cycles after the V-blank-in interrupt, in 16 calls.
 - After a second slIntFunction the first function wasn't called again, and the second one was, once for each of 4 slSynch. After slIntFunction(NULL), neither was called again in 4 slSynch.
 
-//? Not measured: its order with what SGL does in V-blank (the register transfer comes some 150 to 170 cycles after the interrupt, before these marks), other values of slInitSystem's third argument, and what happens when the function takes longer than the V-blank.
+Its place in SGL's V-blank-in work: the interrupt, SGL's transfer of the VDP2 registers (its 144 writes end 155 to 176 cycles after the interrupt), then the function, then the rest of SGL's work, whose SMPC command (its writes to SF, IREG2 to IREG0 and COMREG) came some 11400 cycles after the interrupt with a short function, and some 3000 cycles after the function's end with a long one. The V-blank-out interrupt came 66612 cycles after the V-blank-in one (TV_320x224), and the SCU's level-1 DMA some 220 cycles after it.
+
+With slInitSystem's third argument at 2 the function is called in every V-blank-in too: 12 times in 6 slSynch.
+
+A function may last past the V-blank, but not past the V-blank-out. One that ended 58854 or 64908 cycles after the interrupt went on as a short one: a call for each slSynch, and the V-blank-out interrupt in every frame. One that ended 68944 cycles after it, past the V-blank-out, stopped the program: no V-blank-out interrupt was taken from then on, nor the level-1 DMA SGL starts in it, and slSynch never returned; the function went on being called in every V-blank-in, and SGL's VDP2 transfer and SMPC command went on too. After the function SGL writes 0080 to the SCU's IST. One of some 121000 cycles did the same. With the third argument at 2, the V-blank-out after the first such call was taken, right after the function, and none after the second.
+
+Measured (#250, round 9): native emulator, commit 9b621fac, Sega's SGL: one program a run, with its function's marks, SGL's V-blank interrupts and its chip writes from --events ([`records/intf.txt`](records/intf.txt)).
 
 ## `slSlaveFunc`
 
