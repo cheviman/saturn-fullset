@@ -1,6 +1,6 @@
 /**
  *    Name:         sl_def.h
- *    Description:  SGL's header of this name, the 323 names of it interface.json gives
+ *    Description:  SGL's header of this name, the 324 names of it interface.json gives
  *    Version:      0.1.0
  *    Created:      28-11-2026
  *    Modified:     28-11-2026
@@ -41,6 +41,7 @@ extern "C" {
 #define CN_10BIT 0
 #define CN_12BIT 0x4000
 #define COL_TYPE_16 0
+#define COL_TYPE_256 16
 #define CRM16_2048 1
 #define CURRENT 0
 #define Dual_Plane 1
