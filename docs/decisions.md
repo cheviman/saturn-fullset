@@ -7028,6 +7028,19 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 
 ## Dead hypotheses
 
+- **render_t's members from #111 and #417 moved to its end, to put the hot ones back within MOV.L's short reach**
+  (05-12-2026, #111). The display block (display_t, clip_x/clip_y, fov_angle, ortho_scale, near_level, far_level,
+  sort_count) sits between the settings and the rendering block, so mesh, cmdts and the rest moved past the 60
+  bytes MOV.L @(disp,Rn) reaches (SH7604 manual: a 4-bit displacement times 4). Layout B put the display block and
+  last_cmdt_count after the sorting block; layout C the display block alone. On the native (the round's
+  chevoz_headless, 9b621fac), 38 of tests/mic3d's discs, ABBA and BAAB, master FRT ticks of the timed frame from
+  frame_time.h's record: every run of a build gave the same figure, and the VDP1 VRAM hash was the same for A and B
+  on every disc. B: mean -0.18%, median -0.43%, faster on 23 of 34, slower on 11; the cmdt discs 0.9% to 1.9%
+  slower, light3 and light4 0.6% and 0.9%. C: mean -0.19%, the cmdt discs as slow, so last_cmdt_count's place isn't
+  their cause. Neither is faster everywhere, so the layout stays as #111 left it. mic3d_pool0 and pool2 differ in
+  the frame and VDP2 only by their assert screen's registers and addresses (the same assertion). Not measured on a
+  console.
+
 - **`mic3d_dual`'s split master at #244 as the native's uniform shortfall, or as the master's loss to the slave's
   fetches** (29-11-2026, #323, #328). With #323's charges the native's split master still gains 299 us at #244
   where the console's gains 1,174. A diagnostic build charging every instruction fetched from the cache 20% more
