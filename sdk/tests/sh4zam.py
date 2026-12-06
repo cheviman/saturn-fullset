@@ -5,9 +5,9 @@ Description:  sh4zam's own unit tests (Sh4zamTests) on the native emulator (#96)
               with the host run of the same tests as the control: each suite's disc must give the host's cases for
               that suite, in the same order and with the same status, and the control disc, whose float products are
               one unit in the last place off, must fail the scalar suite.
-Version:      0.1.0
+Version:      0.1.1
 Created:      05-12-2026
-Modified:     05-12-2026
+Modified:     06-12-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #96): the judge is sh4zam's own suite, with cglm on float as its reference, and its
@@ -17,6 +17,14 @@ benchmarks are off in both (they need a clock the Saturn doesn't have yet). Two 
 gap named in NOT_RUN; their host cases are listed, not compared. The control is the scalar suite's disc linked with
 control_mulsf3.c: nm must show its __mulsf3 is not libgcc's, and the disc must fail, its first failure in the scalar
 suite after the same cases as the check's disc. libgimbal.py's report reader and disc runner are reused.
+
+The host control is C++23 and includes <print>, so it needs a host compiler whose library has it; the script tries
+CMake's default, then g++-14, g++-15 and clang++ with libc++, and fails in one line when none has it:
+- Windows: MSVC, Visual Studio 2022 17.7 or later (MSVC STL 19.37); measured with the round's MSVC.
+- Linux: GCC 14 or later (libstdc++ 14), e.g. `apt install g++-14` on Ubuntu 24.04, whose g++ 13 lacks it; or clang
+  with libc++ 18 or later.
+- macOS: //? Xcode 16's clang: cppreference lists Apple Clang 15.0.0 and 16.0.0 for <print> with notes that were not
+  read, and Xcode's release notes didn't say which libc++ it ships; not measured.
 
     py sdk/tests/sh4zam.py <reference> --sh4zam DIR --libgimbal DIR --cglm DIR [--host-exe PATH] [--keep FOLDER]
         [--jobs N] [--emulator native|htmlsaturn|PATH] [--config INI] [--bios us|eur|jp|PATH] [--bios-dir DIR]
@@ -50,6 +58,60 @@ NOT_RUN = {
 CONTROL_PLACE = 0
 CONTROL_SUITE = "shz_scalar_test_suite"
 CONTROL_CASE = "sqrtf"
+
+
+# The host control needs a C++ compiler whose library has C++23's <print> (P2093R14): sh4zam's test/shz_test.hpp
+# includes it. The first versions, from cppreference's C++23 support table and libc++'s C++23 status page (read
+# 06-12-2026): libstdc++ 14 (GCC 14), libc++ 18 (complete; 17 was partial), MSVC STL 19.37 (Visual Studio 2022
+# 17.7). Each candidate is tried in this order with a one-line test compile, through CMake with the generator the host
+# build uses, so the probe compiles as the build does: CMake's default first (Windows: MSVC; Linux: $CXX, else c++;
+# macOS: Xcode's clang), then the newer GCCs, then clang with libc++. The first that compiles builds the host.
+# Each entry: (name, C++ compiler, C compiler of the same toolchain, extra C++ flags).
+HOST_CXX_CANDIDATES = [
+	("g++-14", "g++-14", "gcc-14", ""),
+	("g++-15", "g++-15", "gcc-15", ""),
+	("clang++ with libc++", "clang++", "clang", "-stdlib=libc++"),
+]
+HOST_CXX_NEED = "C++23 <print> (GCC 14+, clang with libc++ 18+, or MSVC 19.37+)"
+
+PROBE_CMAKE = """cmake_minimum_required(VERSION 3.21)
+project(print_probe LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+add_executable(print_probe probe.cpp)
+"""
+PROBE_SOURCE = "#include <print>\nint main() { std::print(\"{}\\n\", 23); }\n"
+
+
+def host_cxx(cmake, base):
+	"""The CMake defines of the first host C++ compiler that has <print> ([] for CMake's default), or None."""
+	candidates = [("default", [])]
+	for name, cxx, cc, flags in HOST_CXX_CANDIDATES:
+		if shutil.which(cxx) is None:
+			continue
+		defines = [f"-DCMAKE_CXX_COMPILER={cxx}"]
+		if shutil.which(cc):
+			defines.append(f"-DCMAKE_C_COMPILER={cc}")
+		if flags:
+			defines.append(f"-DCMAKE_CXX_FLAGS={flags}")
+		candidates.append((name, defines))
+	source = base / "print-probe"
+	source.mkdir(parents=True, exist_ok=True)
+	(source / "CMakeLists.txt").write_text(PROBE_CMAKE, encoding="utf-8")
+	(source / "probe.cpp").write_text(PROBE_SOURCE, encoding="utf-8")
+	tried = []
+	for n, (name, defines) in enumerate(candidates):
+		probe = base / f"print-probe-{n}"
+		ok = all(subprocess.run(cmd, capture_output=True, text=True).returncode == 0 for cmd in (
+			[cmake, "-S", str(source), "-B", str(probe), "-DCMAKE_BUILD_TYPE=Release"] + defines,
+			[cmake, "--build", str(probe), "--config", "Release"]))
+		shutil.rmtree(probe, ignore_errors=True)
+		if ok:
+			print(f"host C++: {name} has <print>" + (f" ({' '.join(defines)})" if defines else ""))
+			return defines
+		tried.append(name)
+	print(f"FAIL: no host C++ compiler has {HOST_CXX_NEED}; tried: {', '.join(tried)}")
+	return None
 
 
 def scenario_suites(sh4zam):
@@ -119,7 +181,10 @@ def main():
 		host_exe = Path(args.host_exe).resolve() if args.host_exe else None
 		if host_exe is None:
 			host = base / "host"
-			if not build(cmake, ([cmake, "-S", str(project), "-B", str(host), "-DCMAKE_BUILD_TYPE=Release"] + dir_defines,
+			cxx_defines = host_cxx(cmake, base)
+			if cxx_defines is None:
+				return 1
+			if not build(cmake, ([cmake, "-S", str(project), "-B", str(host), "-DCMAKE_BUILD_TYPE=Release"] + dir_defines + cxx_defines,
 					[cmake, "--build", str(host), "--config", "Release", "--target", "Sh4zamTests"])):
 				return 1
 			test_dir = host / "sh4zam" / "test"
