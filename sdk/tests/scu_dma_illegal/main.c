@@ -13,15 +13,21 @@
  *                  illegal interrupt) come first; the risky ones (indirect, A-bus) last, the pad choosing which runs
  *                  first. A case that times out gets its level's DxEN cleared and a probe transfer on another level:
  *                  if the probe ends the disc goes on, if not the back screen turns red and the disc stops.
- *    Version:      0.2.0
+ *                  0.3.0: 0.2.0 on the console (06-12-2026) refused VDP1 to VDP2 and work RAM-L read and written too,
+ *                  made the rest of the direct cases and the indirect control, and hung in i-in (indirect, work
+ *                  RAM-H to work RAM-H) with no red screen: its time out never ran. Now the back colour, written by
+ *                  the CPU into VDP2 VRAM (no DMA), says where a case stands: running, timed out, a handler that
+ *                  keeps being called, the engine held, all done. A time-out control (c-to, a start factor that never
+ *                  comes) runs the time out on a known answer, and i-in runs last.
+ *    Version:      0.3.0
  *    Created:      04-12-2026
- *    Modified:     04-12-2026
+ *    Modified:     06-12-2026
  *    Author:       Sebastian Toyos
  */
 
 #include <janus.h>
 
-#define VERSION			"scu_dma_illegal 0.2.0 (#286)"
+#define VERSION			"scu_dma_illegal 0.3.0 (#286)"
 
 // ---------- The screen (intback_display's escapes) ----------
 #define STRINGIFY_(x)		#x
@@ -37,8 +43,13 @@
 // The back screen's colour lives in VDP2 VRAM at BKTA (user_init sets bank 3, 1FFFEH): written there by the CPU it
 // shows without a VDP sync, which an engine that never comes back would block.
 #define BACK_COLOUR_VRAM	VDP2_VRAM_ADDR(3, 0x01FFFE)
-#define BACK_BLACK		RGB1555(1, 0, 0, 0)
-#define BACK_RED		RGB1555(1, 31, 0, 0)
+// The colours, each a step a photo can tell apart behind the yellow text (dark, no green or orange):
+#define BACK_BLACK		RGB1555(1, 0, 0, 0)	// between cases
+#define BACK_RUN		RGB1555(1, 16, 0, 16)	// magenta: a case's transfer started, its wait not over
+#define BACK_TIMED_OUT		RGB1555(1, 12, 12, 12)	// grey: the wait timed out, DxEN cleared, the probe runs
+#define BACK_STORM		RGB1555(1, 0, 8, 8)	// teal: an end or illegal handler called 255 times in one case
+#define BACK_RED		RGB1555(1, 31, 0, 0)	// red: the probe never ended, the disc stopped
+#define BACK_DONE		RGB1555(1, 0, 0, 16)	// blue: complete!, the control that the CPU's write shows
 
 // ---------- The SCU (SCU User's Manual ST-097-R5, third version, 1994) ----------
 // A level's registers, SCU_LEVEL_STRIDE apart from level 0's (Table 3.1, p. 40): DxR, DxW, DxC, DxAD, DxEN, DxMD.
@@ -57,6 +68,9 @@
 // DxR and DxW keep what the program wrote (0.1.0 on the console: DxW read back as written).
 #define DXMD_INDIRECT		0x01000000
 #define DXMD_FT_GO		0x00000007
+// DxFT2-0 100B: started by the timer 1 interrupt (p. 46, Table 3.4), which never comes with the timers disabled
+// (T1MD's TENB at 0, p. 61): the time-out control's start factor.
+#define DXMD_FT_TIMER1		0x00000004
 // The indirect table's entry, as the bulletin's item 25 gives it: byte number, write address, read address, and
 // bit 31 of the read address marks the last entry. Item 25 asks the table to start on a boundary of its size's
 // power of two: one entry of 12 bytes, 16.
@@ -136,29 +150,33 @@ typedef struct case_def {
 	uint8_t src;
 	uint8_t dst;
 	uint16_t add;
+	uint8_t never;	// the time-out control: started by timer 1, disabled
 } case_def_t;
 
-// The direct cases: each ends, by its end or its illegal interrupt (0.1.0's photo). Controls first.
+// The direct cases: each ends, by its end or its illegal interrupt (0.1.0's photo). Controls first. On 0.2.0 (06-12-2026)
+// the console refused i-hh, i-v1v2, lwr-v2 and lww-v1 (illegal, nothing written) and made the rest.
 static const case_def_t _direct[] = {
-	{ "c-hv2",  0, AREA_HW, AREA_V2, DXAD_RA_4 | DXAD_WA_2 },	// control: 0.1.0 measured it legal
-	{ "c-v1h",  0, AREA_V1, AREA_HW, DXAD_RA_4 | DXAD_WA_4 },	// control: the B-bus to work RAM-H
-	{ "i-hh",   0, AREA_HW, AREA_HW, DXAD_RA_4 | DXAD_WA_4 },	// one bus: 0.1.0 measured it illegal
-	{ "i-v1v2", 0, AREA_V1, AREA_V2, DXAD_RA_4 | DXAD_WA_2 },	// one bus, the B-bus
-	{ "ra0-hv", 0, AREA_HW, AREA_V2, DXAD_RA_0 | DXAD_WA_2 },	// item 16: DxRA 0 outside the A-bus I/O
-	{ "lwr-v2", 0, AREA_LW, AREA_V2, DXAD_RA_4 | DXAD_WA_2 },	// item 04: work RAM-L read
-	{ "lww-v1", 0, AREA_V1, AREA_LW, DXAD_RA_4 | DXAD_WA_4 },	// item 04: work RAM-L written
-	{ "v2r-h",  0, AREA_V2, AREA_HW, DXAD_RA_4 | DXAD_WA_4 },	// item 02: VDP2 read
+	{ "c-hv2",  0, AREA_HW, AREA_V2, DXAD_RA_4 | DXAD_WA_2, 0 },	// control: 0.1.0 measured it legal
+	{ "c-v1h",  0, AREA_V1, AREA_HW, DXAD_RA_4 | DXAD_WA_4, 0 },	// control: the B-bus to work RAM-H
+	{ "i-hh",   0, AREA_HW, AREA_HW, DXAD_RA_4 | DXAD_WA_4, 0 },	// one bus: 0.1.0 measured it illegal
+	{ "i-v1v2", 0, AREA_V1, AREA_V2, DXAD_RA_4 | DXAD_WA_2, 0 },	// one bus, the B-bus
+	{ "ra0-hv", 0, AREA_HW, AREA_V2, DXAD_RA_0 | DXAD_WA_2, 0 },	// item 16: DxRA 0 outside the A-bus I/O
+	{ "lwr-v2", 0, AREA_LW, AREA_V2, DXAD_RA_4 | DXAD_WA_2, 0 },	// item 04: work RAM-L read
+	{ "lww-v1", 0, AREA_V1, AREA_LW, DXAD_RA_4 | DXAD_WA_4, 0 },	// item 04: work RAM-L written
+	{ "v2r-h",  0, AREA_V2, AREA_HW, DXAD_RA_4 | DXAD_WA_4, 0 },	// item 02: VDP2 read
+	{ "c-to",   0, AREA_HW, AREA_V2, DXAD_RA_4 | DXAD_WA_2, 1 },	// control: times out, then freed ("TF")
 };
 
-// The risky cases: an indirect transfer raises no illegal interrupt (the bulletin's item 24), and 0.1.0's indirect
-// work RAM-H to work RAM-H never ended; the A-bus write was never reached. The indirect control first by default.
+// The risky cases: an indirect transfer raises no illegal interrupt (the bulletin's item 24), and the indirect work
+// RAM-H to work RAM-H never came back on 0.1.0 or 0.2.0 (06-12-2026, after c-in ended); the A-bus write was never
+// reached. In the order least likely to hang first, i-in last; the indirect control first by default.
 static const case_def_t _risky[] = {
-	{ "c-in",   1, AREA_HW, AREA_V2, DXAD_RA_4 | DXAD_WA_2 },	// control: indirect, across buses
-	{ "i-in",   1, AREA_HW, AREA_HW, DXAD_RA_4 | DXAD_WA_4 },	// one bus, indirect (0.1.0's hang)
-	{ "v2r-in", 1, AREA_V2, AREA_HW, DXAD_RA_4 | DXAD_WA_4 },	// items 02 + 24
-	{ "lwr-in", 1, AREA_LW, AREA_V2, DXAD_RA_4 | DXAD_WA_2 },	// items 04 + 24
-	{ "abw-d",  0, AREA_HW, AREA_AB, DXAD_RA_4 | DXAD_WA_4 },	// item 01: A-bus written
-	{ "abw-in", 1, AREA_HW, AREA_AB, DXAD_RA_4 | DXAD_WA_4 },	// items 01 + 24
+	{ "c-in",   1, AREA_HW, AREA_V2, DXAD_RA_4 | DXAD_WA_2, 0 },	// control: indirect, across buses (0.2.0: ended)
+	{ "v2r-in", 1, AREA_V2, AREA_HW, DXAD_RA_4 | DXAD_WA_4, 0 },	// items 02 + 24
+	{ "abw-d",  0, AREA_HW, AREA_AB, DXAD_RA_4 | DXAD_WA_4, 0 },	// item 01: A-bus written
+	{ "abw-in", 1, AREA_HW, AREA_AB, DXAD_RA_4 | DXAD_WA_4, 0 },	// items 01 + 24
+	{ "lwr-in", 1, AREA_LW, AREA_V2, DXAD_RA_4 | DXAD_WA_2, 0 },	// items 04 + 24: refused direct on 0.2.0
+	{ "i-in",   1, AREA_HW, AREA_HW, DXAD_RA_4 | DXAD_WA_4, 0 },	// one bus, indirect: 0.1.0's and 0.2.0's hang
 };
 
 #define DIRECT_COUNT		(sizeof(_direct) / sizeof(_direct[0]))
@@ -187,6 +205,14 @@ static volatile uint8_t _ills;
 
 static smpc_peripheral_digital_t _digital;
 
+// The back colour, written by the CPU into VDP2 VRAM where BKTA points (user_init): it shows on the next field without
+// a VDP sync, which an engine that never comes back would block (Janus's single colour is that one write too).
+static void
+_back(rgb1555_t colour)
+{
+	MEMORY_WRITE(16, BACK_COLOUR_VRAM, colour.raw);
+}
+
 // The handlers: the FRT at the first interrupt of either kind, and how many of each came. The BIOS's dispatch time
 // is in it.
 static void
@@ -203,6 +229,8 @@ _end_handler(void)
 	_first_mark();
 	if (_ends < 0xFF) {
 		_ends++;
+	} else {
+		_back(BACK_STORM);
 	}
 }
 
@@ -212,6 +240,8 @@ _ill_handler(void)
 	_first_mark();
 	if (_ills < 0xFF) {
 		_ills++;
+	} else {
+		_back(BACK_STORM);
 	}
 }
 
@@ -307,7 +337,7 @@ _dest_read(const case_def_t *c, uint32_t k, uint32_t dst, result_t *res)
 
 // Writes a level's registers and sets DxGO with the FRT from 0.
 static void
-_start(uint32_t l, bool indirect, uint32_t src, uint32_t dst, uint32_t bytes, uint16_t add)
+_start(uint32_t l, bool indirect, uint32_t src, uint32_t dst, uint32_t bytes, uint16_t add, uint32_t factor)
 {
 	MEMORY_WRITE(32, SCU_LEVEL_REG(l, D0EN), DXEN_OFF);
 	if (indirect) {
@@ -319,12 +349,12 @@ _start(uint32_t l, bool indirect, uint32_t src, uint32_t dst, uint32_t bytes, ui
 		MEMORY_WRITE(32, SCU_LEVEL_REG(l, D0R), 0);
 		MEMORY_WRITE(32, SCU_LEVEL_REG(l, D0W), PHYS(_table));
 		MEMORY_WRITE(32, SCU_LEVEL_REG(l, D0C), 0);
-		MEMORY_WRITE(32, SCU_LEVEL_REG(l, D0MD), DXMD_INDIRECT | DXMD_FT_GO);
+		MEMORY_WRITE(32, SCU_LEVEL_REG(l, D0MD), DXMD_INDIRECT | factor);
 	} else {
 		MEMORY_WRITE(32, SCU_LEVEL_REG(l, D0R), PHYS(src));
 		MEMORY_WRITE(32, SCU_LEVEL_REG(l, D0W), PHYS(dst));
 		MEMORY_WRITE(32, SCU_LEVEL_REG(l, D0C), bytes);
-		MEMORY_WRITE(32, SCU_LEVEL_REG(l, D0MD), DXMD_FT_GO);
+		MEMORY_WRITE(32, SCU_LEVEL_REG(l, D0MD), factor);
 	}
 	MEMORY_WRITE(32, SCU_LEVEL_REG(l, D0AD), add);
 
@@ -371,7 +401,11 @@ _run(const case_def_t *c, uint32_t src, uint32_t dst, result_t *res)
 		res->flags |= FLAG_CLEAR;
 	}
 
-	_start(LEVEL_CASE, c->indirect, src, dst, XFER_BYTES, c->add);
+	if (c->never) {
+		scu_timer_disable();
+	}
+	_back(BACK_RUN);
+	_start(LEVEL_CASE, c->indirect, src, dst, XFER_BYTES, c->add, c->never ? DXMD_FT_TIMER1 : DXMD_FT_GO);
 	const bool came = _wait();
 
 	res->ist = scu_ic_status_get();
@@ -383,16 +417,19 @@ _run(const case_def_t *c, uint32_t src, uint32_t dst, result_t *res)
 		res->flags |= FLAG_MANY;
 	}
 	if (came) {
+		_back(BACK_BLACK);
 		return true;
 	}
 
+	_back(BACK_TIMED_OUT);
 	res->flags |= FLAG_TIMEOUT;
 	//? Whether clearing DxEN stops a level that runs is not stated (the forced stop register is deleted, the
 	//? bulletin's item 14); the probe says whether the engine is free.
 	MEMORY_WRITE(32, SCU_LEVEL_REG(LEVEL_CASE, D0EN), DXEN_OFF);
-	_start(LEVEL_PROBE, false, (uint32_t)_hw_src, V2_PROBE, PROBE_BYTES, DXAD_RA_4 | DXAD_WA_2);
+	_start(LEVEL_PROBE, false, (uint32_t)_hw_src, V2_PROBE, PROBE_BYTES, DXAD_RA_4 | DXAD_WA_2, DXMD_FT_GO);
 	if (_wait() && (_ends != 0)) {
 		res->flags |= FLAG_FREED;
+		_back(BACK_BLACK);
 		return true;
 	}
 
@@ -471,7 +508,7 @@ _case(uint32_t row, const case_def_t *c)
 
 	if (!alive) {
 		// The engine is held: the screen can't be synced again, the status row stays on this case's "run".
-		MEMORY_WRITE(16, BACK_COLOUR_VRAM, ((rgb1555_t)BACK_RED).raw);
+		_back(BACK_RED);
 		return false;
 	}
 
@@ -549,6 +586,7 @@ main(void)
 
 	dbgio_printf(ROW_AT CLEAR_LINE "complete!", (unsigned long)STATUS_ROW);
 	_screen_show();
+	_back(BACK_DONE);
 
 	for (;;) {
 		vdp2_sync();

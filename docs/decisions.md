@@ -4528,20 +4528,34 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   games (frames 1800 and 3600, Daytona's race at 9000, `--jobs 2`) against the same tree with the call taken out:
   21 of 21 the same picture. Not run on Linux or macOS.
 
-- **The SCU's DMA refuses a direct transfer from work RAM-H to work RAM-H with the DMA-illegal interrupt** (04-12-2026,
-  #286). The manual says only that the interrupt is raised by DMA transfers whose parameters are not valid for the
-  transfer (p. 33); the console says which. `sdk/tests/scu_dma_illegal` 0.1.0 on Sebas's console (photo of
-  04-12-2026): 64 bytes from work RAM-H to work RAM-H on level 2 raised the illegal interrupt (25 FRT ticks of 8
-  cycles from DxGO to the handler) and no end interrupt, and the destination kept all 16 of its long words; the same
-  transfer to VDP2 VRAM (the disc's other control) ended at 27 ticks and was copied. The native now refuses it when
-  the engine gets to it: the interrupt, no write, no end (`_scuDmaIllegal`, `emu/tests/scu/dma_levels.cpp`'s
-  `direct_wram_to_wram_illegal`). The cases of `dma_levels.cpp` that copied work RAM-H to work RAM-H to test
-  something else (counts, update bits, start factors) read from VDP1 VRAM now, and so do `dma_timing.cpp`'s into work
-  RAM-H and `interrupts.cpp`'s (the native's time counts the writes alone, so each case means what it did). Open, for the disc's 0.2.0: whether
-  the rule is "one bus" (VDP1 to VDP2, work RAM-L) or work RAM-H alone, what the bulletin's prohibited transfers do
-  (items 01, 02, 04, 16), and the indirect one, which never ended on the console (no interrupt the disc could show:
-  its screen goes out through Janus's own DMA, which waited behind it). On the same photo IST read 0004 after each
-  case: the taken level-end and illegal bits were not standing (#284's question).
+- **The SCU's DMA refuses a direct transfer with work RAM-L at either end, or with both ends on one bus, with the
+  DMA-illegal interrupt** (04-12-2026, 06-12-2026, #286). The manual says only that the interrupt fires when a DMA
+  transfer is requested with certain invalid parameters (p. 33); the console says which. `sdk/tests/scu_dma_illegal` on
+  Sebas's console (0.1.0 on 04-12-2026, 0.2.0 on 06-12-2026, photos), direct transfers of 64 bytes on level 2:
+  - refused (the illegal interrupt, no end interrupt, the destination kept all 16 long words): work RAM-H to work
+    RAM-H (both discs), VDP1 VRAM to VDP2 VRAM, work RAM-L to VDP2 VRAM, VDP1 VRAM to work RAM-L. 24 to 26 FRT ticks
+    of 8 cycles from DxGO to the handler.
+  - made (the end interrupt, all 16 copied): work RAM-H to VDP2 VRAM, VDP1 VRAM to work RAM-H, VDP2 VRAM to work
+    RAM-H (the bulletin's item 02 prohibits that read; the console did it), and DxRA 0 from work RAM-H, which wrote
+    the first long word 16 times (item 16 allows DxRA 0 only in the A-bus I/O area). 31 to 37 ticks.
+  The native refuses those when the engine gets to them (`_scuDmaIllegal`): work RAM-L at either end, both ends in
+  work RAM-H, both ends on the B-bus. The B-bus is one pair measured, taken for the whole bus because the two
+  one-bus pairs measured, one on each bus, were both refused; A-bus to A-bus and the CPU bus's other areas are made
+  as asked. `emu/tests/scu/dma_levels.cpp` has every measured pair, refused and made, with the disc's addresses; the
+  three refused pairs 0.2.0 added fail against the rule before it (work RAM-H alone). Its cases that copied work
+  RAM-H to work RAM-H to test something else (counts, update bits, start factors) read from VDP1 VRAM now, and so do
+  `dma_timing.cpp`'s into work RAM-H and `interrupts.cpp`'s (the native's time counts the writes alone, so each case
+  means what it did).
+  Open: indirect transfers, which the native makes as asked. The indirect control (work RAM-H to VDP2 VRAM) ended on
+  0.2.0; the indirect work RAM-H to work RAM-H never came back on either disc, and on 0.2.0 not even the disc's own
+  time out ran (no red screen): the CPU was held or kept in a handler, or the time out itself is wrong, which 0.2.0
+  never ran on a known answer. Disc 0.3.0 tells which by the back colour the CPU writes, behind a time-out control
+  (`c-to`, which the native times out and frees),
+  and runs the A-bus writes (item 01) 0.2.0 never reached. Not measured: when the illegal interrupt rises (here when
+  the engine gets to the transfer) and whether the update bits write DxR and DxW then (here they don't). The
+  console's ticks to a legal end (31-37) are near twice the native's (17-20), interrupt dispatch included: data for
+  the DMA's time (#326), not used here. IST read 0004 (0.1.0) and 0084 (0.2.0) after each case, the bits a handler
+  took not standing (the native keeps them: 0287): #284's question.
 
 - **The native SCSP's slots, timers and MIDI follow ST-077-R2** (28-11-2026, #277). Checked part by part against the
   manual, and where they parted, the manual's rule:
