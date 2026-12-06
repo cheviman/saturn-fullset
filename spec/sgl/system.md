@@ -1,9 +1,9 @@
 <!--
 	Name:         system.md
 	Description:  The behavior of SGL and SBL functions, module system (#22)
-	Version:      0.2.0
+	Version:      0.3.0
 	Created:      28-11-2026
-	Modified:     30-11-2026
+	Modified:     05-12-2026
 	Author:       Sebastian Toyos
 -->
 # System: start, frames, interrupts, the slave, DMA
@@ -29,6 +29,8 @@ The runs (all of them the control program, nothing called):
 | f2, f3, fm1, fm2 | TV_320x240, the table, and 2, 3, -1, -2 | the third argument |
 
 Controls: two runs of the records' control binary gave dumps equal to the byte. The runs that trace (m224 and the rest) read the SCU's version register as marks around slInitSystem and slSynch, which makes the program 0x20 bytes longer; against the plain control their dumps differ only in VDP1 VRAM at 0x65, 0x69, 0x7d (see VDP1 VRAM below: words past the END command that follow the program's own addresses).
+
+pre224's program never reached main: GCC dropped slInitSystem after an endless loop, and the program ended at address 0 (found on 30-11-2026, #16). It was run again with the same IP and to the same frame, stopped in main by a loop GCC keeps, its SCI text showing it got there. VDP1 VRAM, VDP2 VRAM, VDP2's registers, color RAM and sound RAM came out byte for byte the same as pre224's, so every value below that comes from pre224 stands.
 
 ### VDP2 registers
 
@@ -68,16 +70,31 @@ The command tables SGL leaves at the start of VDP1 VRAM (0x25C00000, 32 bytes ea
 - table 0 (0x25C00000): system clipping: CMDCTRL 1009, CMDLINK 0004, CMDPMOD 0000, CMDCOLR 0000, CMDSRCA 0000, CMDSIZE 0000, CMDXA 0000, CMDYA 0000, CMDXB 0000, CMDYB 0000, CMDXC 013F, CMDYC 00DF, CMDXD 0000, CMDYD 0000, CMDGRDA 0000
 - table 1 (0x25C00020): user clipping: CMDCTRL 1008, CMDLINK 0008, CMDPMOD 0000, CMDCOLR 0000, CMDSRCA 0000, CMDSIZE 0000, CMDXA 0000, CMDYA 0000, CMDXB 0000, CMDYB 0000, CMDXC 013F, CMDYC 00DF, CMDXD 0000, CMDYD 0000, CMDGRDA 0000
 - table 2 (0x25C00040): local coordinates: CMDCTRL 100A, CMDLINK 000C, CMDPMOD 0000, CMDCOLR 0000, CMDSRCA 0000, CMDSIZE 0000, CMDXA 00A0, CMDYA 0070, CMDXB 0000, CMDYB 0000, CMDXC 0000, CMDYC 0000, CMDXD 0000, CMDYD 0000, CMDGRDA 0000
-- table 3 (0x25C00060): END: CMDCTRL 8000, CMDLINK 0600, CMDPMOD 92F4, CMDCOLR 0600, CMDSRCA 92F0; CMDSIZE to CMDGRDA (0x6A-0x7D) hold addresses of SGL's own link, which this file doesn't give
+- table 3 (0x25C00060): END: CMDCTRL 8000. The 14 words after it (0x62-0x7D) are no command's parameters: they are seven longwords, addresses of the program's own link, under "Which of those words SGL writes" below
 
 Past the END command (table 3) the VDP1 reads nothing (ST-013-R3, END). Its other words are not constant: between the plain control and the traced run (0x20 bytes longer) the words at +64, +68, +7C each grew by 0x20, the low halves of work RAM addresses (0600xxxx), so they follow the program's own layout. With the frame count -1 (fm1) table 3's words past END differ again (0x60-0x9D).
+
+Which of those words SGL writes (#350, 30-11-2026), the same in the four resolutions (TV_320x224, 320x240, 320x256 and 704x480):
+
+- slInitSystem writes these, and no other word from 0x25C00000 to 0x25C003FF:
+  - table 0: CMDCTRL, CMDLINK, CMDXC, CMDYC (0x00-0x03, 0x14-0x17);
+  - table 1: CMDCTRL, CMDLINK, CMDXA, CMDYA, CMDXC, CMDYC (0x20-0x23, 0x2C-0x2F, 0x34-0x37);
+  - table 2: CMDCTRL, CMDLINK, CMDXA, CMDYA (0x40-0x43, 0x4C-0x4F);
+  - table 3: its 15 words, CMDCTRL to CMDGRDA (0x60-0x7D).
+- The frames write the same words of tables 1, 2 and 3 again, and none of table 0. With the frame count -1 (fm1, TV_320x224) slInitSystem writes the same words as above, and the frames also write 0x80-0x9D, the first 15 words of a fifth table.
+- Every other word keeps what was there before slInitSystem, the 16th of each table (+1E) included: the 0000 the list above gives for such a word is what the BIOS had left, not a value of SGL's. In table 2 they include the 17 bytes that follow the IP ("SaturnRingLib's IP.BIN and Janus's IP").
+- The written words of tables 0, 1 and 2 have the values given above for each resolution. In table 3, CMDCTRL is 8000 and the rest, past END, are seven longwords. The ones at 0x62 and 0x66 are the addresses of the program's `SortList` and `Zbuffer` variables (the variables', not their buffers'). The other five (0x6A-0x7D, 20 bytes) are addresses of SGL's own link, and this file doesn't give them (Sebas, 01-12-2026, #412): the four at 0x6A, 0x6E, 0x72 and 0x76 held the same values in every run, also with `MasterStack` somewhere else, and the one at 0x7A is an address inside SLPROG, where SGL's own code is linked, with bit 31 set, its low half changing from one link to another. None has a value a program without SGL's code could work out, the VDP1 reads none of them (they are past END), and a verdict doesn't compare them ([`README.md`](../README.md), "Asking for a verdict"). The 30 bytes of table 3 are also in each program's own image, exactly once and inside SLPROG: what SGL leaves there is a copy of 30 bytes of its own section, the END word and what the link put after it.
+
+Measured: native emulator, Sega's SGL 3.02j linked, BIOS 1.01a (U), Janus's IP, to frame 1200; case m16_where. Each word from 0x25C00000 to 0x25C003FF is filled with 5A5A in one run and C3C3 in another, before slInitSystem (read right after it, and after the frames) or right after it (read after the frames: what the frames alone write). A word is written when both runs leave the same value, and kept when each holds its pattern; none was neither. Controls: the program stopped in main right after the fill, its SCI text showing it got there, keeps the 512 words, in each resolution with the fill before slInitSystem and in TV_320x224 with the fill after it. `SortList` and `Zbuffer`: the two longwords equal the symbols' addresses in the 16 runs filled before slInitSystem (four resolutions, two patterns, with and without frames) and in one of fm1's right after slInitSystem. They also follow the two variables when the work area puts them 68 bytes apart and in the other order. `MasterStack` (01-12-2026, #412, the same case, native build and frame count, TV_320x224): with it at 060FFB00 and at 060FE000 instead of 060FFC00 the stack pointer in main moved with it (060FFAE8 and 060FDFE8 against 060FFBE8) and table 3's 30 bytes stayed the same, so no longword there follows it; the control, the same program without the line that prints the stack pointer, gave the bytes of 30-11-2026 again. The copy: in 24 programs (these and the runs above) table 3's 30 bytes are in the image the disc holds exactly once, inside SLPROG; the 30 bytes of table 2, which SGL builds from the screen's size, are in none of 8 (the control).
+
+//? Not measured: what table 3's longwords are for, the longwords after the frames with fm1, and fm1 in the other resolutions.
 
 - m240tex: table 0: CMDYC 00DF to 00EF; table 1: CMDYC 00DF to 00EF; table 2: CMDYA 0070 to 0078.
 - m256: table 0: CMDYC 00DF to 00FF; table 1: CMDYC 00DF to 00FF; table 2: CMDYA 0070 to 0080.
 - m704: table 0: CMDXC 013F to 02BF, CMDYC 00DF to 01DF; table 1: CMDXC 013F to 02BF, CMDYC 00DF to 01DF; table 2: CMDXA 00A0 to 0160, CMDYA 0070 to 00F0.
 
-Beyond the tables, slInitSystem (pre224 to init224) wrote VDP1 VRAM only at 0x25C7FF08-0x25C7FFFF (248 bytes). The 256 bytes at 0x25C7FF00 are 32 groups of 4 words, group k holding k times 0421 (k = 0 to 31, so 0000 to 7FFF: the 32 greys of RGB 5:5:5); the script checked every word.
-Everything else in VDP1 VRAM is what the BIOS left (pre224): 283873 non-zero bytes, SHA-256 of the whole 512 KB e2aa591926956a45... before, 3512b39269059c32... in m224. //? Whether the frame buffer areas the BIOS drew matter to a program is not measured: SGL never erases VRAM outside its tables.
+Beyond the tables, slInitSystem (pre224 to init224) changed VDP1 VRAM only at 0x25C7FF08-0x25C7FFFF (248 bytes). The 256 bytes at 0x25C7FF00 are 32 groups of 4 words, group k holding k times 0421 (k = 0 to 31, so 0000 to 7FFF: the 32 greys of RGB 5:5:5); the script checked every word.
+Everything else in VDP1 VRAM is what the BIOS left (pre224): 283873 non-zero bytes, SHA-256 of the whole 512 KB e2aa591926956a45... before, 3512b39269059c32... in m224. On the native m704 keeps the same outside its tables, across the clock change ("TV_704x480: the clock change" below). //? Whether the frame buffer areas the BIOS drew matter to a program is not measured: SGL never erases VRAM outside its tables.
 
 ### VDP2 VRAM
 
@@ -97,7 +114,7 @@ The frames after it (init224 to m224) change VDP2 VRAM nowhere.
 
 ### Color RAM
 
-slInitSystem wrote color RAM only at 0x25F00002, 30 bytes, the 15 words after the first one: FFFF; a grey, bit 15 and 13 in each of blue (bits 14 to 10), green (bits 9 to 5) and red (bits 4 to 0); 12 blues, bit 15 and blue 9, 11, 13 and so on up to 31, green and red 0; FFFF. What those words held before the call is what the boot left, and isn't SGL's; the rest (2324 non-zero bytes in all) is the BIOS's, SHA-256 of the 4 KB 3c7555f446b2af5c... in m224. The frames change nothing; the other resolutions leave the same.
+slInitSystem wrote color RAM only at 0x25F00002, 30 bytes, the 15 words after the first one: FFFF; a grey, bit 15 and 13 in each of blue (bits 14 to 10), green (bits 9 to 5) and red (bits 4 to 0); 12 blues, bit 15 and blue 9, 11, 13 and so on up to 31, green and red 0; FFFF. What those words held before the call is what the boot left, and isn't SGL's; the rest (2324 non-zero bytes in all) is the BIOS's, SHA-256 of the 4 KB 3c7555f446b2af5c... in m224. The frames change nothing; the other resolutions leave the same (m704 on the native, across its clock change: "TV_704x480: the clock change" below).
 
 ### What slInitSystem writes to the chips' registers
 
@@ -111,6 +128,26 @@ From the --events trace of m224, between the marks around the call (1832253 mast
 - interrupts taken during the call: V-blank-in 5, V-blank-out 5, level-0 DMA end 1, H-blank-in 6, sprite draw end 4, level-1 DMA end 4, system manager 4
 
 SMPC commands slInitSystem sends (ST-169-R1 Table 2.2 names; the IREGs written before each): RESENAB; SSHOFF; SSHON; INTBACK (IREG0 01, IREG1 08, IREG2 F0); INTBACK (IREG0 00, IREG1 08, IREG2 F0); INTBACK (IREG0 00, IREG1 08, IREG2 F0).
+
+### TV_704x480: the clock change (#435)
+
+With TV_704x480 (m704) slInitSystem changes the system clock to the 352 mode's first, before its own code writes any chip register, and the command comes from the boot ROM's code, not from SGL's: SGL has the boot ROM's routine do it. The writes to the SMPC's COMREG inside the call, in order, with the code each comes from (told by the region the program counter was in, never by reading code) and the master cycles from the call's start:
+
+- the boot ROM's code: RESDISA (at 197); then the SCU's AIACK and AREF written with 0, and CKCHG352 (at 14290);
+- 2,687,580 master cycles later, the boot ROM's code again: 00, MSHON in Table 2.2 (at 2701870). Then it writes the SCU's RSEL with 1, reads TVSTAT twice, writes TVMD 0001, and sets the SCU's registers: the three DMA levels' read and write addresses, counts, add values and enables to 0 and their modes to 7, DSTP 0, PPAF 0, ASR0 and ASR1 1FF01FF0, AREF 1F, AIACK 1, T0C 3FF, T1S 1FF, T1MD 0;
+- code the BIOS keeps in low work RAM (below the program's 0x06004000): IMS FFFFFFFF, IST FFFFFFFF, then RESENAB (at 2715469);
+- then SGL's own code, from the SMPC's port registers on: its writes to the SMPC, the SCU and VDP2 are m224's (the list above), the same registers in the same order with the same values, except the values TVMD and SPCTL take (m704's, under "VDP2 registers") and the word it writes at TVSTAT's address, a read-only status register: 0258 in m224, 0000 in m704. Its SMPC commands are m224's: RESENAB, SSHOFF, SSHON and the three INTBACKs. VDP1 gets TVMR 0001, FBCR 0000, PTMR 0002, EWDR 0000, EWLR 0000, EWRR 58FF, then FBCR 0008 and 000C in turn, one in each field, where m224 has TVMR 0000 and FBCR 0000.
+
+The call lasts 6,213,083 master cycles, with 8 V-blank-ins inside it (m224 on the same native: 1,540,499 and 4).
+
+- **The slave.** ST-169-R1 (CKCHG352, p.30) says the clock change leaves the slave SH-2 off. The SSHOFF and SSHON SGL sends after it are the ones it sends in m224, so it starts the slave again as it does in the 320 modes.
+- **The NMI vector.** The master SH-2's vector table (VBR 06000000, its 128 longwords) read before slInitSystem, right after it and after the 8 frames does not change in m704, the NMI's vector (11) included: the same as in m224 ("The exception vectors" below). //? What the routine does with the NMI during the change is not measured: ST-169-R1 has the master wait for the command's end (p.13 and p.30), and the trace holds chip registers and the SCU's interrupts, not work RAM or the NMI.
+- **The field and the sound.** From the change on, a field lasts 478,660 master cycles (449,204 before it, and in m224). The native's audio, a WAV at 44,100 Hz, holds 221,140 samples over the 300 fields from frame 1200 to 1500 in m704 and 221,141 in m224: 737.13 samples a field in both. At frame 1200, m704's audio holds 792 samples fewer than m224's.
+- **What the change leaves.** At frame 1200 m704's dumps differ from m224's (same native) in 9 bytes of VDP1 VRAM (the table words under "VDP1 VRAM"), 4 of VDP2 VRAM (under "VDP2 VRAM"), and TVMD and SPCTL; color RAM and sound RAM are equal. The SCSP's registers differ in 196 bytes (m704 leaves 4 non-zero), and the SCU DSP's program RAM is zero in m704 where m224 keeps 256 non-zero bytes the BIOS left: the native sets the chips to their power-on values at the clock change (#279). m704's VDP1 VRAM, VDP2 VRAM and color RAM are byte for byte the ones measured on 28-11-2026, before #279: the native's reset clears no memory, so outside its tables m704 keeps the BIOS's bytes there as m224 does. //? ST-169-R1 (CKCHG352, p.30) says VRAM is not retained after the change: what the console leaves in VDP1 VRAM, VDP2 VRAM and color RAM after it is not measured (#439), so a program can't count on the BIOS's bytes there with TV_704x480.
+
+Measured (#435, 05-12-2026): native emulator of the SDK round 9 (9b621fac, with #279), Sega's SGL 3.02j linked, BIOS 1.01a (U), SaturnRingLib's IP.BIN as in the runs above; m224 and m704 to frame 1200, the --events trace from frame 600; the audio of the same discs to frames 1200 and 1500, with the trace of 1200 to 1500; case m16_where (M16_VEC) with TV_704x480, and its control (vector 127 changed between the first two reads, reported as the only change). Controls: m704 run twice gave the same trace and dumps; m224's VDP1 VRAM, VDP2 VRAM and color RAM give this file's SHA-256 and counts again. TVSTAT's two bytes in the register dump are 0000 on this native in both (02F0 before): the native's, set aside ([`README.md`](../README.md), "Asking for a verdict").
+
+//? Not measured: the other modes of the 352 family, and TV_704x480 called after another slInitSystem; the console (#439).
 
 ### One frame with nothing drawn
 
@@ -216,6 +253,14 @@ srl_probe has a global constructor, which SaturnRingLib's start file runs after 
 - Chip registers: between a read of the SCU's version register at the end of the constructor and one at the start of main (134 master cycles apart in the --events trace) there is no access to any chip register: SGL's start sends no SMPC command, starts no slave and sets no interrupt; slInitSystem does that (the traced run printed the same SCI text as the run quoted here).
 
 //? Not measured: how SGL's start reaches main (a jump or a call), and what happens if main returns.
+
+### The exception vectors (#364)
+
+slInitSystem and the 8 frames after it change none of the 128 longwords of the master SH-2's vector table (VBR 06000000, 06000000 to 060001FF). The CPU's exceptions, vectors 4 to 12 (the address error is 9), stay as the BIOS left them, and so do the interrupts' there.
+
+Measured: native emulator, Sega's SGL 3.02j linked, BIOS 1.01a (U), Janus's IP, TV_320x224; case m16_where (M16_VEC): the table read before slInitSystem, right after it and after the 8 frames. The control, vector 127 changed on purpose between the first two reads, is reported as the only change.
+
+//? Not measured: the slave SH-2's table, later frames, the other resolutions, and what slIntFunction or another call changes. Nor the console.
 
 ### The work area with SaturnRingLib's defaults
 
@@ -341,7 +386,9 @@ Right after slInitSystem it held 160.0 (16.16 fixed point, 00A00000) with TV_320
 
 Writing it does not change the projection and does not last: written to 01000000 (256.0), it held through 6 V-blank-ins with no slSynch, and the next slSynch left 00A00000 again (v_dist); written to 01400000 (320.0) before the round-2 quad in every frame, the quad's corners in VDP1 command table 3 were (-8, -12), (23, -12), (23, 19), (-8, 19), as without the write ((-8, -12), (23, -12), (23, 19), (-8, 19)), where slPerspective(DEGtoANG(60.0)) gave (-14, -21), (41, -21), (41, 34), (-14, 34) (case m257_dist, the dump at frame 1200). SaturnRingLib's own code names it only where it declares it.
 
-//? Not measured: how slPerspective computes it from the angle (160 / tan(30 degrees) is 277.128, it left 277.2104); where slSynch takes the value it puts back from; what reads MsScreenDist; other resolutions (640 and 352 wide).
+slPerspective's rule, from the angle to this value, is in polygon.md (#386): 277.2104 comes from the half angle taken in steps of 8 and its tangent rounded down, not from the true tangent (160 / tan(30 degrees) is 277.128).
+
+//? Not measured: where slSynch takes the value it puts back from; what reads MsScreenDist; other resolutions (640 and 352 wide).
 
 ## `DMA_ScuMemCopy`
 
@@ -536,6 +583,8 @@ Waits for the end of the frame, and also for the slave's functions. It returns 7
 Measured (#255): native emulator, the --events traces of "slSynch and slInitSystem's third argument", at the head of this file. The round-1 case, three calls of slSynch against the same program without them, changed nothing in the dumps at frame 1200.
 
 Measured (#250): native emulator, commit 99fb11aa: the slave's function in slSlaveFunc's record.
+
+**A slSynch that returns at once (#18).** Only a slSynch that waits for a V-blank gets its frame's list to the VDP1. Where SynchCount goes below 0 (SynchCount, above), the slSynch calls after a late frame that return at once, with no V-blank-in, leave nothing of their lists: the next V-blank sends the list of the slSynch that waited for it, and the lists made before it since the last one sent are never in VDP1 VRAM. With SynchConst 2 and a frame made 5 V-blank-ins late, the late frame's own slSynch and the next one returned at once (SynchCount -1, then 1), table 3 still held the list of the frame before the late one after both, and after the next slSynch, which waited one V-blank-in, it held that slSynch's own list: of the lists 10A, 10B and 10C, only 10C was ever in VRAM. The same with the second late frame. With SynchConst 1 no slSynch returned at once, and every frame's list was in VRAM after its slSynch, the late one's included. So a list waiting for a V-blank is replaced by the next slSynch's when that one comes before the V-blank. (One slSetSprite in every frame of 40, its color the frame's number, two frames made late on purpose by a loop that counts V-blank-ins with slIntFunction; after each slSynch: SynchCount, the V-blank-ins counted, VCNT and tables 3 and 4. Native emulator, commit 9b621fac, Sega's SGL.)
 
 //? Not measured: what the wait for the slave does to the number of frames when the slave's function takes longer than one, and on the console.
 

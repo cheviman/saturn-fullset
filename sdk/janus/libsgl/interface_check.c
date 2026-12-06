@@ -704,6 +704,7 @@ _Static_assert(CPK_24WORK_DSIZE == 4211 && sizeof(CPK_24WORK_DSIZE) == 4 && (0 *
 _Static_assert(CPK_BSIZE_CODE1BOOK == 2048 && sizeof(CPK_BSIZE_CODE1BOOK) == 4 && (0 * CPK_BSIZE_CODE1BOOK - 1) < 0, "CPK_BSIZE_CODE1BOOK");
 _Static_assert(CRM16_2048 == 1 && sizeof(CRM16_2048) == 4 && (0 * CRM16_2048 - 1) < 0, "CRM16_2048");
 _Static_assert(CURRENT == 0 && sizeof(CURRENT) == 4 && (0 * CURRENT - 1) < 0, "CURRENT");
+_Static_assert(Dual_Plane == 1 && sizeof(Dual_Plane) == 4 && (0 * Dual_Plane - 1) < 0, "Dual_Plane");
 _Static_assert(ECdis == 128 && sizeof(ECdis) == 4 && (0 * ECdis - 1) < 0, "ECdis");
 _Static_assert(ECenb == 0 && sizeof(ECenb) == 4 && (0 * ECenb - 1) < 0, "ECenb");
 _Static_assert(FUNC_Line == 6 && sizeof(FUNC_Line) == 4 && (0 * FUNC_Line - 1) < 0, "FUNC_Line");
@@ -775,6 +776,7 @@ _Static_assert(RBG0ON == 16 && sizeof(RBG0ON) == 4 && (0 * RBG0ON - 1) < 0, "RBG
 _Static_assert(SND_KD_DSP_PRG == 2 && sizeof(SND_KD_DSP_PRG) == 4 && (0 * SND_KD_DSP_PRG - 1) < 0, "SND_KD_DSP_PRG");
 _Static_assert(SPRON == 64 && sizeof(SPRON) == 4 && (0 * SPRON - 1) < 0, "SPRON");
 _Static_assert(SPdis == 64 && sizeof(SPdis) == 4 && (0 * SPdis - 1) < 0, "SPdis");
+_Static_assert(Single_Plane == 0 && sizeof(Single_Plane) == 4 && (0 * Single_Plane - 1) < 0, "Single_Plane");
 _Static_assert(SoundRAM == 631242752 && sizeof(SoundRAM) == 4 && (0 * SoundRAM - 1) < 0, "SoundRAM");
 _Static_assert(SpriteVRAM == 633339904 && sizeof(SpriteVRAM) == 4 && (0 * SpriteVRAM - 1) < 0, "SpriteVRAM");
 _Static_assert(UseClip == 64 && sizeof(UseClip) == 4 && (0 * UseClip - 1) < 0, "UseClip");

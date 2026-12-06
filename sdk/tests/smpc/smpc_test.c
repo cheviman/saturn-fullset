@@ -3,10 +3,11 @@
  *    Description:  Host-side tests for the SMPC peripheral parser: feeds INTBACK frames through the
  *                  System Manager handler and checks that __smpc_peripheral_ports[0] and [1] list the
  *                  correct devices, catching issue #77 (peripherals behind a multitap missing from the
- *                  list).
- *    Version:      0.1.2
+ *                  list); then the *_get and *_port getters on a connected peripheral with known bytes and
+ *                  on one with no data of its own, which libyaul read as every button held (#461).
+ *    Version:      0.2.0
  *    Created:      20-11-2026
- *    Modified:     03-12-2026
+ *    Modified:     05-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -212,6 +213,11 @@ static void deliver_frame(const uint8_t *bytes, size_t count) {
 #define MAX_EXPECTED_DATA	6
 #define MAX_CONNECTORS		6
 #define CASE_COUNT			10
+#if TEST_GETTERS
+#define GETTER_CASE_COUNT	9
+#else
+#define GETTER_CASE_COUNT	0
+#endif
 
 typedef struct expected_device {
 	uint8_t connector;		// 1-based connector on the multitap; 0 when straight on the port
@@ -536,6 +542,268 @@ static const expected_port_t case10_port2 = {
 	.kind = EXPECT_NOTHING,
 };
 
+#if TEST_GETTERS
+// --- Getters (#461) ---
+// What the getters give is worked out here from ST-169's data formats, not read back from Janus: a pad
+// button is 0 when pressed (section 3.3), a mouse button 1 (table 3.16), an axis or the wheel a plain value.
+
+#define PAD_A_HELD_BYTE0	0xFB	/* byte 1 of a standard pad with A pressed: bit 2 is A, 0 when pressed */
+#define PAD_NONE_BYTE1		0xFC	/* byte 2 with no button pressed; bits 0 to 2 are extension data */
+#define PAD_RIGHT_B_BYTE0	0x7E	/* byte 1 with Right (bit 7) and B (bit 0) pressed: case 4's first pad */
+#define PAD_RIGHT_UP_BYTE0	0x6F	/* byte 1 with Right (bit 7) and Up (bit 4) pressed: case 8's port 2 */
+#define AXIS_CENTER		127		/* the 3D pad's stick at rest (libyaul's PERIPHERAL_ANALOG_*_AXIS_CENTER) */
+#define WHEEL_CENTER_BYTE	0x7F	/* the Arcade Racer's wheel at its centre (Arcade Racer bulletin) */
+
+static bool digital_is(const char *name, const char *what, const smpc_peripheral_digital_t *d,
+		       bool connected, uint16_t pressed, uint16_t held, uint16_t released) {
+	if ((d->connected != 0) != connected) {
+		failf(name, "%s: connected is %d, expected %d", what, (int)d->connected, (int)connected);
+		return false;
+	}
+	if (d->pressed.raw != pressed || d->held.raw != held || d->released.raw != released) {
+		failf(name, "%s: pressed 0x%04X held 0x%04X released 0x%04X, expected 0x%04X 0x%04X 0x%04X", what,
+		      (unsigned)d->pressed.raw, (unsigned)d->held.raw, (unsigned)d->released.raw,
+		      (unsigned)pressed, (unsigned)held, (unsigned)released);
+		return false;
+	}
+	return true;
+}
+
+static bool bytes_are(const char *name, const char *what, const uint8_t *got, const uint8_t *expected, int count) {
+	for (int i = 0; i < count; i++) {
+		if (got[i] != expected[i]) {
+			failf(name, "%s: byte %d is 0x%02X, expected 0x%02X", what, i, (unsigned)got[i], (unsigned)expected[i]);
+			return false;
+		}
+	}
+	return true;
+}
+
+static bool analog_is(const char *name, const char *what, const smpc_peripheral_analog_t *a, bool connected,
+		      const uint8_t pressed[ANALOG_PAD_DATA_SIZE], const uint8_t previous[ANALOG_PAD_DATA_SIZE],
+		      uint16_t held, uint16_t released) {
+	if ((a->connected != 0) != connected) {
+		failf(name, "%s: connected is %d, expected %d", what, (int)a->connected, (int)connected);
+		return false;
+	}
+	if (!bytes_are(name, what, a->pressed.raw, pressed, ANALOG_PAD_DATA_SIZE) ||
+	    !bytes_are(name, what, a->previous.pressed.raw, previous, ANALOG_PAD_DATA_SIZE)) {
+		return false;
+	}
+	if (a->held.raw != held || a->released.raw != released) {
+		failf(name, "%s: held 0x%04X released 0x%04X, expected 0x%04X 0x%04X", what,
+		      (unsigned)a->held.raw, (unsigned)a->released.raw, (unsigned)held, (unsigned)released);
+		return false;
+	}
+	return true;
+}
+
+static const uint8_t g_analog_rest[ANALOG_PAD_DATA_SIZE] = { 0x00, 0x00, AXIS_CENTER, AXIS_CENTER, 0x00, 0x00 };
+
+// A pad on port 1 with A pressed in two frames running; nothing on port 2, which earlier cases left with a
+// pad's bytes (case 8). The control: a connected pad whose answer is known.
+static const uint8_t getters_pad_bytes[] = {
+	PORT_DIRECT, ID_PAD_BYTE, PAD_A_HELD_BYTE0, PAD_NONE_BYTE1,
+	PORT_NOTHING
+};
+
+static void getters_pad(void) {
+	const char *name = "getters_pad_a_held_control";
+	smpc_peripheral_digital_t d;
+
+	deliver_frame(getters_pad_bytes, sizeof getters_pad_bytes);
+	deliver_frame(getters_pad_bytes, sizeof getters_pad_bytes);
+	smpc_peripheral_digital_port(1, &d);
+	if (!digital_is(name, "port 1", &d, true, PERIPHERAL_DIGITAL_A, PERIPHERAL_DIGITAL_A, 0)) {
+		return;
+	}
+	ok(name);
+
+	name = "getters_digital_port_empty_after_a_pad";
+	smpc_peripheral_digital_port(2, &d);
+	if (digital_is(name, "port 2", &d, false, 0, 0, 0)) {
+		ok(name);
+	}
+}
+
+// The pad on port 1 unplugged while A was held: the port keeps the pad's last bytes and size.
+static const uint8_t getters_nothing_bytes[] = {
+	PORT_NOTHING,
+	PORT_NOTHING
+};
+
+static void getters_unplugged(void) {
+	const char *name = "getters_digital_unplugged_while_held";
+	smpc_peripheral_digital_t d;
+
+	deliver_frame(getters_nothing_bytes, sizeof getters_nothing_bytes);
+	smpc_peripheral_digital_port(1, &d);
+	if (digital_is(name, "port 1", &d, false, 0, 0, 0)) {
+		ok(name);
+	}
+}
+
+// A port nothing was ever plugged in to: every byte 0, as the parser's pool starts (#461's native run).
+static void getters_never_connected(void) {
+	const char *name = "getters_never_connected";
+	smpc_peripheral_t p;
+	memset(&p, 0, sizeof p);
+	p.port = 1;
+
+	smpc_peripheral_digital_t d;
+	smpc_peripheral_digital_get(&p, &d);
+	if (!digital_is(name, "digital", &d, false, 0, 0, 0)) {
+		return;
+	}
+
+	smpc_peripheral_analog_t a;
+	smpc_peripheral_analog_get(&p, &a);
+	if (!analog_is(name, "analog", &a, false, g_analog_rest, g_analog_rest, 0, 0)) {
+		return;
+	}
+
+	static const uint8_t zero[4] = { 0 };
+	smpc_peripheral_keyboard_t k;
+	smpc_peripheral_keyboard_get(&p, &k);
+	if (k.connected || !bytes_are(name, "keyboard", k.raw, zero, (int)sizeof k.raw)) {
+		if (k.connected) failf(name, "keyboard: connected");
+		return;
+	}
+
+	smpc_peripheral_mouse_t m;
+	smpc_peripheral_mouse_get(&p, &m);
+	if (m.connected || !bytes_are(name, "mouse", m.raw, zero, (int)sizeof m.raw)) {
+		if (m.connected) failf(name, "mouse: connected");
+		return;
+	}
+
+	static const uint8_t racing_rest[3] = { 0x00, 0x00, WHEEL_CENTER_BYTE };
+	smpc_peripheral_racing_t r;
+	smpc_peripheral_racing_get(&p, &r);
+	if (r.connected || !bytes_are(name, "racing", r.raw, racing_rest, (int)sizeof r.raw)) {
+		if (r.connected) failf(name, "racing: connected");
+		return;
+	}
+	ok(name);
+}
+
+// A 3D pad on port 2 with known bytes (the control), then unplugged.
+static const uint8_t getters_analog_bytes[] = {
+	PORT_NOTHING,
+	PORT_DIRECT, ID_3D_PAD_BYTE, PAD_RIGHT_UP_BYTE0, PAD_NONE_BYTE1, 0x80, 0x81, 0x10, 0x20
+};
+
+static void getters_analog(void) {
+	const char *name = "getters_analog_control";
+	smpc_peripheral_analog_t a;
+
+	deliver_frame(getters_analog_bytes, sizeof getters_analog_bytes);
+	deliver_frame(getters_analog_bytes, sizeof getters_analog_bytes);
+	smpc_peripheral_analog_port(2, &a);
+	// Buttons inverted, the axes and triggers as sent; held in the digital layout: Right 0x8000, Up 0x1000.
+	static const uint8_t pressed[ANALOG_PAD_DATA_SIZE] = {
+		(uint8_t)~PAD_RIGHT_UP_BYTE0, (uint8_t)~PAD_NONE_BYTE1, 0x80, 0x81, 0x10, 0x20
+	};
+	if (!analog_is(name, "port 2", &a, true, pressed, pressed, PERIPHERAL_DIGITAL_RIGHT | PERIPHERAL_DIGITAL_UP, 0)) {
+		return;
+	}
+	ok(name);
+
+	name = "getters_analog_unplugged";
+	deliver_frame(getters_nothing_bytes, sizeof getters_nothing_bytes);
+	smpc_peripheral_analog_port(2, &a);
+	if (analog_is(name, "port 2", &a, false, g_analog_rest, g_analog_rest, 0, 0)) {
+		ok(name);
+	}
+}
+
+// A SEGA Tap on port 1 (case 4's frame): the port's own entry has no pad data; its first pad has.
+static void getters_tap(void) {
+	const char *name = "getters_tap_entry";
+	smpc_peripheral_digital_t d;
+
+	deliver_frame(case4_bytes, sizeof case4_bytes);
+	const int listed = (int)smpc_peripheral_raw_port(1)->peripheral->connected;
+	if (listed != 4) {
+		failf(name, "port 1: the tap's entry counts %d pads, expected 4", listed);
+		return;
+	}
+	smpc_peripheral_digital_port(1, &d);
+	if (!digital_is(name, "port 1", &d, true, 0, 0, 0)) {
+		return;
+	}
+	const smpc_peripheral_t *first = TAILQ_FIRST(&smpc_peripheral_raw_port(1)->peripherals);
+	if (first == NULL) {
+		failf(name, "port 1: no pad listed behind the tap");
+		return;
+	}
+	smpc_peripheral_digital_get(first, &d);
+	//? Only pressed: a pad behind a multitap gets another connector's previous bytes, so its held and
+	//? released are another pad's (#467).
+	if (!d.connected || d.pressed.raw != (PERIPHERAL_DIGITAL_RIGHT | PERIPHERAL_DIGITAL_B)) {
+		failf(name, "connector 1 (control): connected %d pressed 0x%04X, expected 1 0x%04X", (int)d.connected,
+		      (unsigned)d.pressed.raw, (unsigned)(PERIPHERAL_DIGITAL_RIGHT | PERIPHERAL_DIGITAL_B));
+		return;
+	}
+	ok(name);
+}
+
+// Keyboard, mouse and racing from a peripheral built by hand: connected with known bytes (the control),
+// then the same bytes with connected 0, as a port keeps them after the device is unplugged.
+static void getters_devices(void) {
+	const char *name = "getters_devices_control";
+	smpc_peripheral_t p;
+	memset(&p, 0, sizeof p);
+	p.connected = 1;
+	p.port = 1;
+
+	// Keyboard (ST-169 table 3.20): two button bytes, the flag byte, the key number. Make flag and KEY_A.
+	static const uint8_t keyboard_data[4] = { 0xFF, 0xFF, 0x0E, 0x1C };
+	static const uint8_t keyboard_got[4] = { 0x00, 0x00, 0x0E, 0x1C };
+	// Mouse (table 3.16): left button and X sign, then X and Y; already 1 when set.
+	static const uint8_t mouse_data[3] = { 0x11, 0xF0, 0x05 };
+	// Arcade Racer: Start pressed (bit 3 of byte 1 is 0), the wheel a little right of centre.
+	static const uint8_t racing_data[3] = { 0xF7, 0xFF, 0x90 };
+	static const uint8_t racing_got[3] = { 0x08, 0x00, 0x90 };
+
+	smpc_peripheral_keyboard_t k;
+	smpc_peripheral_mouse_t m;
+	smpc_peripheral_racing_t r;
+
+	memcpy(p.data, keyboard_data, sizeof keyboard_data);
+	p.size = sizeof keyboard_data;
+	smpc_peripheral_keyboard_get(&p, &k);
+	if (!bytes_are(name, "keyboard", k.raw, keyboard_got, (int)sizeof k.raw)) return;
+	memcpy(p.data, mouse_data, sizeof mouse_data);
+	p.size = sizeof mouse_data;
+	smpc_peripheral_mouse_get(&p, &m);
+	if (!bytes_are(name, "mouse", m.raw, mouse_data, (int)sizeof m.raw)) return;
+	memcpy(p.data, racing_data, sizeof racing_data);
+	p.size = sizeof racing_data;
+	smpc_peripheral_racing_get(&p, &r);
+	if (!bytes_are(name, "racing", r.raw, racing_got, (int)sizeof r.raw)) return;
+	ok(name);
+
+	name = "getters_devices_unplugged";
+	p.connected = 0;
+	static const uint8_t zero[4] = { 0 };
+	static const uint8_t racing_rest[3] = { 0x00, 0x00, WHEEL_CENTER_BYTE };
+	memcpy(p.data, keyboard_data, sizeof keyboard_data);
+	p.size = sizeof keyboard_data;
+	smpc_peripheral_keyboard_get(&p, &k);
+	if (!bytes_are(name, "keyboard", k.raw, zero, (int)sizeof k.raw)) return;
+	memcpy(p.data, mouse_data, sizeof mouse_data);
+	p.size = sizeof mouse_data;
+	smpc_peripheral_mouse_get(&p, &m);
+	if (!bytes_are(name, "mouse", m.raw, zero, (int)sizeof m.raw)) return;
+	memcpy(p.data, racing_data, sizeof racing_data);
+	p.size = sizeof racing_data;
+	smpc_peripheral_racing_get(&p, &r);
+	if (!bytes_are(name, "racing", r.raw, racing_rest, (int)sizeof r.raw)) return;
+	ok(name);
+}
+#endif
+
 // --- main ---
 
 int main(void) {
@@ -553,8 +821,19 @@ int main(void) {
 	run_case("two_taps", case9_bytes, sizeof case9_bytes, &case9_port1, &case9_port2);
 	run_case("control_direct_pad_port1_again", case10_bytes, sizeof case10_bytes, &case10_port1, &case10_port2);
 
+#if TEST_GETTERS
+	getters_pad();
+	getters_unplugged();
+	getters_never_connected();
+	getters_analog();
+	getters_tap();
+	getters_devices();
+#else
+	printf("skip getters: TEST_GETTERS is off\n");
+#endif
+
 	if (g_failed) {
-		printf("%d of %d checks failed\n", g_fail_count, CASE_COUNT);
+		printf("%d of %d checks failed\n", g_fail_count, CASE_COUNT + GETTER_CASE_COUNT);
 	}
 	return g_failed ? 1 : 0;
 }

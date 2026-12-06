@@ -1,0 +1,393 @@
+/**
+ *    Name:         cases.sx
+ *    Description:  The interrupt hold test's cases (#413): the harness that runs each case with its own VBR and SR,
+ *                  the two handlers that record what the CPU stacked, and one block of code per case. Each case puts
+ *                  an interrupt's request on one boundary: the user break of channel B (6.3.2, p. 121), which
+ *                  main.c aims at one instruction, or the division unit's overflow request, already pending when an
+ *                  LDC lowers the mask. After that boundary come ADD #1,R6 only, so R6 says how many ran before the
+ *                  interrupt was taken.
+ *    Version:      0.1.0
+ *    Created:      04-12-2026
+ *    Modified:     04-12-2026
+ *    Author:       Sebastian Toyos
+ *
+ *    The harness is sh2_exceptions/cases.sx's (#161), with the case's SR passed in and the on-chip state the cases
+ *    set taken down before the mask comes back.
+ */
+
+/* SR_UBC: IMASK 14, every other bit 0 (SR, 2.1.3). The user break is an interrupt of level 15 (6.3.1 item 3,
+ * p. 120): IMASK 14 lets it in and holds off every request but the level 15 ones, and main.c masks the SCU's. */
+#define SR_UBC	0x000000E0
+/* SR_DIV_MASKED: IMASK 15, the request waits. SR_DIV_OPEN: IMASK 13, below the request's level (main.c's
+ * DIV_LEVEL, 14). SR_DIV_EQUAL: IMASK 14, the request's level: not accepted (5.4.2, a level above the mask). */
+#define SR_DIV_MASKED	0x000000F0
+#define SR_DIV_OPEN	0x000000D0
+#define SR_DIV_EQUAL	0x000000E0
+/* VEC_NONE: what _irq_none records as the vector. */
+#define VEC_NONE	0xFFFFFFFF
+/* VEC_USER_BREAK: table 5.4 (p. 87). VEC_DIVU: what main.c puts in VCRDIV, Janus's CPU_INTC_INTERRUPT_DIVU_OVFI. */
+#define VEC_USER_BREAK	12
+#define VEC_DIVU	0x6E
+/* The division unit (section 10, table 10.1): divisor, 32-bit dividend (a write starts a 32 / 32 division) and
+ * control, OVF bit 0, OVFIE bit 1 (10.2.4). */
+#define DVSR	0xFFFFFF00
+#define DVDNT	0xFFFFFF04
+#define DVCR	0xFFFFFF08
+#define DVCR_OVF	0x01
+#define DVCR_OVFIE	0x02
+/* DIV_WAIT_READS: reads of DVCR, at most, waiting for OVF; a division takes 39 cycles (10.3.1). */
+#define DIV_WAIT_READS	64
+/* BBRB: channel B's break bus cycle register (table 6.1); 0 breaks on nothing. */
+#define BBRB	0xFFFFFF68
+/* TAIL_ADDS: the ADD #1,R6 after every case's boundary; R6 counts the ones that ran. */
+#define TAIL_ADDS	4
+/* SETTLE_NOPS: what runs between taking the division's request down and lowering the mask again. #162 found the
+ * console accepting an address error up to two instructions after an on-chip write; four is more than that. */
+#define SETTLE_NOPS	4
+
+	.data
+
+	.align	2
+	.global	_irq_rec
+_irq_rec:
+	.long	0			/* vector */
+	.long	0			/* pc */
+	.long	0			/* sr */
+	.long	0			/* sp_drop */
+	.long	0			/* count: R6, the TAIL_ADDS that ran */
+
+/* Operands of the load and store forms: what LDC.L @R1+,SR and LDC.L @R1+,VBR load must be the values in force. */
+	.align	2
+	.global	_irq_word_sr
+_irq_word_sr:
+	.long	SR_UBC
+	.global	_irq_word_vbr
+_irq_word_vbr:
+	.long	_irq_vbr_table
+	.global	_irq_word_any
+_irq_word_any:
+	.long	0x12345678
+	.global	_irq_scratch
+_irq_scratch:
+	.long	0, 0, 0, 0
+	.global	_irq_scratch_end
+_irq_scratch_end:
+
+	.align	2
+_irq_saved_sp:
+	.long	0
+_irq_saved_sr:
+	.long	0
+_irq_saved_vbr:
+	.long	0
+
+	.text
+	.align	2
+
+/* void irq_run(void (*entry)(void), uint32_t sr): entry in r4, the case's SR in r5. Saves the caller's SR, VBR, SP,
+ * GBR, MACH and MACL (cases load them), points VBR at the C table and SR at r5, then jumps into the case, which
+ * never returns: its tail jumps to _irq_none, or the interrupt's handler to _irq_common. */
+	.global	_irq_run
+	.type	_irq_run, @function
+_irq_run:
+	mov.l	r14,@-r15
+	mov.l	r13,@-r15
+	mov.l	r12,@-r15
+	mov.l	r11,@-r15
+	mov.l	r10,@-r15
+	mov.l	r9,@-r15
+	mov.l	r8,@-r15
+	sts.l	pr,@-r15
+	stc.l	gbr,@-r15
+	sts.l	mach,@-r15
+	sts.l	macl,@-r15
+
+	stc	sr,r0
+	mov.l	1f,r1
+	mov.l	r0,@r1
+	stc	vbr,r0
+	mov.l	2f,r1
+	mov.l	r0,@r1
+	mov	r15,r0
+	mov.l	3f,r1
+	mov.l	r0,@r1
+
+	mov.l	4f,r1
+	ldc	r1,vbr
+	ldc	r5,sr
+
+	jmp	@r4
+	mov	#0,r6			/* the count of the tail's ADDs starts at 0 */
+	.align	2
+1:	.long	_irq_saved_sr
+2:	.long	_irq_saved_vbr
+3:	.long	_irq_saved_sp
+4:	.long	_irq_vbr_table
+
+/* _irq_resume: reached by a jump, never called. Masks everything (IMASK 15), takes down what a case left asking for
+ * an interrupt (channel B's break, the division's OVFIE and OVF), lets the writes settle, then restores SP, VBR and
+ * SR and the registers _irq_run pushed. */
+	.global	_irq_resume
+	.type	_irq_resume, @function
+_irq_resume:
+	mov.l	5f,r0
+	ldc	r0,sr
+	mov.l	6f,r1
+	mov	#0,r0
+	mov.w	r0,@r1
+	mov.l	7f,r1
+	mov.l	r0,@r1
+	mov.l	@r1,r0			/* read back: the write has reached the module */
+	.rept	SETTLE_NOPS
+	nop
+	.endr
+	mov.l	1f,r15
+	mov.l	@r15,r15
+	mov.l	2f,r1
+	mov.l	@r1,r1
+	ldc	r1,vbr
+	mov.l	3f,r1
+	mov.l	@r1,r1
+	ldc	r1,sr
+	lds.l	@r15+,macl		/* the reverse of _irq_run's pushes */
+	lds.l	@r15+,mach
+	ldc.l	@r15+,gbr
+	lds.l	@r15+,pr
+	mov.l	@r15+,r8
+	mov.l	@r15+,r9
+	mov.l	@r15+,r10
+	mov.l	@r15+,r11
+	mov.l	@r15+,r12
+	mov.l	@r15+,r13
+	mov.l	@r15+,r14
+	rts
+	nop
+	.align	2
+1:	.long	_irq_saved_sp
+2:	.long	_irq_saved_vbr
+3:	.long	_irq_saved_sr
+5:	.long	SR_DIV_MASKED
+6:	.long	BBRB
+7:	.long	DVCR
+
+/* Handlers: main.c puts their addresses in _irq_vbr_table. Each passes its vector in r0 to _irq_common. */
+	.global	_irq_vec_ubc
+	.type	_irq_vec_ubc, @function
+_irq_vec_ubc:
+	bra	_irq_common
+	mov	#VEC_USER_BREAK,r0
+
+	.global	_irq_vec_divu
+	.type	_irq_vec_divu, @function
+_irq_vec_divu:
+	bra	_irq_common
+	mov	#VEC_DIVU,r0
+
+/* _irq_common: r0 = vector, r15 points at the stacked PC, r15 + 4 at the stacked SR. */
+	.global	_irq_common
+	.type	_irq_common, @function
+_irq_common:
+	mov.l	1f,r1
+	mov.l	r0,@r1
+	mov.l	@r15,r0
+	mov.l	r0,@(4,r1)
+	mov.l	@(4,r15),r0
+	mov.l	r0,@(8,r1)
+	mov.l	2f,r0
+	mov.l	@r0,r0
+	sub	r15,r0
+	mov.l	r0,@(12,r1)
+	mov.l	r6,@(16,r1)
+	mov.l	3f,r2
+	jmp	@r2
+	nop
+	.align	2
+1:	.long	_irq_rec
+2:	.long	_irq_saved_sp
+3:	.long	_irq_resume
+
+/* _irq_none: a case's tail jumps here when no interrupt was taken. */
+	.global	_irq_none
+	.type	_irq_none, @function
+_irq_none:
+	mov.l	1f,r1
+	mov.l	2f,r0
+	mov.l	r0,@r1
+	mov	#0,r0
+	mov.l	r0,@(4,r1)
+	stc	sr,r0
+	mov.l	r0,@(8,r1)
+	mov.l	3f,r0
+	mov.l	@r0,r0
+	sub	r15,r0
+	mov.l	r0,@(12,r1)
+	mov.l	r6,@(16,r1)
+	mov.l	4f,r2
+	jmp	@r2
+	nop
+	.align	2
+1:	.long	_irq_rec
+2:	.long	VEC_NONE
+3:	.long	_irq_saved_sp
+4:	.long	_irq_resume
+
+/* TAIL: the boundary's far side, _case_\nn\()_t, where every case expects the interrupt: TAIL_ADDS ADD #1,R6, then a
+ * jump to _irq_none. */
+	.macro	TAIL nn
+	.global	_case_\nn\()_t
+_case_\nn\()_t:
+	.rept	TAIL_ADDS
+	add	#1,r6
+	.endr
+	mov.l	.Ltail\@,r2
+	jmp	@r2
+	nop
+	.align	2
+.Ltail\@:
+	.long	_irq_none
+	.endm
+
+/* HOLD: R1 loaded with OPND, then INSN at _case_\nn\()_i, then the tail. main.c breaks before the tail's first
+ * instruction, or after INSN. */
+	.macro	HOLD nn, opnd, insn:vararg
+	.global	_case_\nn
+_case_\nn:
+	mov.l	.Lop\@,r1
+	bra	.Lgo\@
+	nop
+	.align	2
+.Lop\@:
+	.long	\opnd
+.Lgo\@:
+	.global	_case_\nn\()_i
+_case_\nn\()_i:
+	\insn
+	TAIL	\nn
+	.endm
+
+/* Rows 01 and 02, the controls: an ordinary instruction before the boundary, NOP and a load (MOV.L @R1+,R2, the
+ * form beside LDC.L's). Taken at once (6.3.2 item 3). */
+	HOLD	01, _irq_word_any, nop
+	HOLD	02, _irq_word_any, mov.l @r1+,r2
+
+/* Rows 03-26: the instructions table 4.10 (note 2, p. 75) names, each of their forms: no interrupt at the boundary
+ * after them. */
+	HOLD	03, 0, stc sr,r2
+	HOLD	04, 0, stc gbr,r2
+	HOLD	05, 0, stc vbr,r2
+	HOLD	06, 0, sts mach,r2
+	HOLD	07, 0, sts macl,r2
+	HOLD	08, 0, sts pr,r2
+	HOLD	09, SR_UBC, ldc r1,sr
+	HOLD	10, 0x12345678, ldc r1,gbr
+	HOLD	11, _irq_vbr_table, ldc r1,vbr
+	HOLD	12, 0x12345678, lds r1,mach
+	HOLD	13, 0x12345678, lds r1,macl
+	HOLD	14, 0x12345678, lds r1,pr
+	HOLD	15, _irq_scratch_end, stc.l sr,@-r1
+	HOLD	16, _irq_scratch_end, stc.l gbr,@-r1
+	HOLD	17, _irq_scratch_end, stc.l vbr,@-r1
+	HOLD	18, _irq_scratch_end, sts.l mach,@-r1
+	HOLD	19, _irq_scratch_end, sts.l macl,@-r1
+	HOLD	20, _irq_scratch_end, sts.l pr,@-r1
+	HOLD	21, _irq_word_sr, ldc.l @r1+,sr
+	HOLD	22, _irq_word_any, ldc.l @r1+,gbr
+	HOLD	23, _irq_word_vbr, ldc.l @r1+,vbr
+	HOLD	24, _irq_word_any, lds.l @r1+,mach
+	HOLD	25, _irq_word_any, lds.l @r1+,macl
+	HOLD	26, _irq_word_any, lds.l @r1+,pr
+
+/* Rows 27 and 28: the break after the instruction (PCBB, 6.2.9 and 6.3.2 item 4): after STC, held to the same
+ * boundary; after NOP, the control, taken there. main.c aims them at _case_27_i and _case_28_i. */
+	HOLD	27, 0, stc sr,r2
+	HOLD	28, 0, nop
+
+/* Rows 29 and 30: a delay slot. BRA and its slot are one unit (4.6.2): an LDC in the slot holds the boundary at the
+ * branch's target, the tail; a NOP there, the control, does not. The break is before the target. */
+	.macro	SLOT nn, insn:vararg
+	.global	_case_\nn
+_case_\nn:
+	mov	#0,r1
+	.global	_case_\nn\()_i
+_case_\nn\()_i:
+	bra	_case_\nn\()_t
+	\insn
+	nop				/* skipped: the branch goes over it */
+	nop
+	TAIL	\nn
+	.endm
+
+	SLOT	29, ldc r1,gbr
+	SLOT	30, nop
+
+/* Row 31: two in a row. The break is before the second STC: the first holds that boundary, the second STC runs and
+ * holds the next, so the interrupt waits for the tail's first ADD to run. */
+	.global	_case_31
+_case_31:
+	stc	sr,r2
+	.global	_case_31_i
+_case_31_i:
+	stc	sr,r2
+	TAIL	31
+
+/* DIV_PENDING: the division unit's overflow request made while IMASK is 15 (the case starts at SR_DIV_MASKED):
+ * DVCR cleared, OVFIE set (or not, with OVFIE 0), a division by zero (10.3.2: overflow), then DVCR read until OVF.
+ * R4 is left at 0. */
+	.macro	DIV_PENDING ovfie
+	mov.l	.Ldvcr\@,r3
+	mov	#0,r0
+	mov.l	r0,@r3
+	mov	#\ovfie,r0
+	mov.l	r0,@r3
+	mov.l	.Ldvsr\@,r4
+	mov	#0,r0
+	mov.l	r0,@r4
+	mov.l	.Ldvdnt\@,r4
+	mov	#1,r0
+	mov.l	r0,@r4
+	mov	#DIV_WAIT_READS,r7
+.Lwait\@:
+	mov.l	@r3,r0
+	tst	#DVCR_OVF,r0
+	bf	.Ldone\@
+	dt	r7
+	bf	.Lwait\@
+.Ldone\@:
+	bra	.Lgo\@
+	mov	#0,r4
+	.align	2
+.Ldvcr\@:
+	.long	DVCR
+.Ldvsr\@:
+	.long	DVSR
+.Ldvdnt\@:
+	.long	DVDNT
+.Lgo\@:
+	.endm
+
+/* DIV: the request pending, then R5 = the SR LDC loads, then LDC R5,SR at _case_\nn\()_i, MORE after it, the tail. */
+	.macro	DIV nn, ovfie, sr, more:vararg
+	.global	_case_\nn
+_case_\nn:
+	DIV_PENDING \ovfie
+	mov.l	.Lsr\@,r5
+	bra	.Lgo2\@
+	nop
+	.align	2
+.Lsr\@:
+	.long	\sr
+.Lgo2\@:
+	.global	_case_\nn\()_i
+_case_\nn\()_i:
+	ldc	r5,sr
+	\more
+	TAIL	\nn
+	.endm
+
+/* Row 32: the usual way to open the mask, a request already pending: taken after the instruction that follows LDC
+ * (4.6.2, table 4.10). Row 33: LDC, then STC: both hold, so the tail's first ADD runs. Rows 34 and 35, the controls:
+ * the mask lowered to the request's level (not accepted), and no request (OVFIE 0): no interrupt at all. */
+	DIV	32, DVCR_OVFIE, SR_DIV_OPEN
+	DIV	33, DVCR_OVFIE, SR_DIV_OPEN, stc sr,r2
+	DIV	34, DVCR_OVFIE, SR_DIV_EQUAL
+	DIV	35, 0, SR_DIV_OPEN

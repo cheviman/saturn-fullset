@@ -20,7 +20,7 @@ else()
 endif()
 
 # emu/'s core alone: its runner and its tests are emu/'s own build's.
-set(SATURN_EMU_PROGRAMS OFF CACHE BOOL "" FORCE)
+set(CHEVOZ_PROGRAMS OFF CACHE BOOL "" FORCE)
 add_subdirectory(../emu emu)
 
 # The translator. It decodes with emu/'s sh2-ops.def, the table the interpreter's handlers are declared from.
@@ -61,7 +61,7 @@ endforeach()
 
 # The translated blocks against the interpreter: the oracle's cases through them, every opcode, and the sequences.
 add_executable(test_sh2_translated tests/translated.cpp ${block_files})
-target_link_libraries(test_sh2_translated PRIVATE saturn_core)
+target_link_libraries(test_sh2_translated PRIVATE chevoz_core)
 # A table of 4,096 blocks (opcodes_X.cpp) passes the 65,279 sections of MSVC's default object format: error C1128 on
 # opcodes_1.cpp, 29-11-2026 (#226). /bigobj lifts the limit; GCC and Clang have none.
 if(MSVC)

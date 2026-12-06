@@ -5,9 +5,9 @@ Description:  Measures the audio codecs a Saturn could play (issue #50): encodes
               lowered setting, decodes it on this machine and on the native emulator with the same decoders, checks
               that both give the same samples, and prints the table: bit rate, CPU for each second of sound, RAM, and
               the quality against the original. --build-only leaves the discs for a console.
-Version:      0.1.0
+Version:      0.1.1
 Created:      30-11-2026
-Modified:     30-11-2026
+Modified:     05-12-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #50): each disc's samples are checked by a hash of them all against the host's
@@ -67,6 +67,9 @@ SETTINGS = {
 	"Q32M": ("qoa", 32000, 1, []),
 	"Q22M": ("qoa", 22050, 1, []),
 	"V256": ("ogg", 44100, 2, ["-c:a", "libvorbis", "-b:a", "256k"]),
+	# The issue's 256 kbps itself (#50, 05-12-2026): libvorbis asked 256k gives 285 kbps over the four tracks' 10 s
+	# (docs/decisions.md), and asked 236k 257, beside QOA's Q39S at 256.
+	"V236": ("ogg", 44100, 2, ["-c:a", "libvorbis", "-b:a", "236k"]),
 	"V128": ("ogg", 44100, 2, ["-c:a", "libvorbis", "-b:a", "128k"]),
 	"V32S": ("ogg", 32000, 2, ["-c:a", "libvorbis", "-q:a", "1"]),
 	"V32M": ("ogg", 32000, 1, ["-c:a", "libvorbis", "-q:a", "2"]),
@@ -111,7 +114,7 @@ def read_header(path, prefix):
 	"""A test header's <prefix>_ defines, values resolved and the names without the prefix."""
 	raw = {}
 	for line in path.read_text(encoding="utf-8").splitlines():
-		match = re.match(rf"#define\s+({prefix}_\w+)\s+(.+)", re.sub(r"//.*", "", line))
+		match = re.match(rf"#define\s+({prefix}_\w+)\s+(.+)", re.sub(r"//.*|/\*.*?\*/", "", line))
 		if match:
 			raw[match.group(1)] = match.group(2).strip()
 

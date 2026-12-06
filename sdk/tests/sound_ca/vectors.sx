@@ -1,0 +1,25 @@
+/**
+ *    Name:         vectors.sx
+ *    Description:  The CA probe's 68000 vector table (#403), at sound RAM 0, as tests/m68k's: the stack pointer and
+ *                  the program counter the 68000 reads at reset, and every other vector on a loop that stops it.
+ *    Version:      0.1.0
+ *    Created:      05-12-2026
+ *    Modified:     05-12-2026
+ *    Author:       Sebastian Toyos
+ */
+
+/* 256 longword vectors, 1 KB. The probe enables no interrupt: a vector past 1 taken is a fault, and it stops at
+ * unexpected, where a debugger finds it. */
+#define VECTOR_COUNT	256
+
+	.section .vectors, "a"
+	.long	__sound_ram_end		/* 0: the stack pointer at reset, the top of sound RAM (the link script) */
+	.long	start			/* 1: the program counter at reset (probe.c) */
+	.rept	VECTOR_COUNT - 2
+	.long	unexpected
+	.endr
+
+	.text
+	.global	unexpected
+unexpected:
+	bra.s	unexpected

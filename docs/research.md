@@ -24,8 +24,8 @@ against Sega's manuals by the spec side of the clean room (see `cleanroom.md`).
 | **libyaul** | Open, MIT, branch `develop`, last change 23-10-2025 | The only one open end to end. Low level |
 | **libyaul-examples** | 48 examples, branch `develop`, last change 05-03-2025; **no LICENSE file**, though its sources point to one | Janus's compile test (#88). 16 need builtin assets (#89), 2 their own specs (#90) |
 | **libyaul-gdbstub** | MIT, last change 22-10-2022 | gdb stub for the SH-2, transport left to the program; software breakpoints only, UBC not done (#91) |
-| **libgimbal** | MIT, C17, last change 25-10-2026 | Extended standard library for consoles (Dreamcast, GameCube, PSP): containers, strings, allocators, a GObject-style type system and a unit-test framework. Janus's GCC 14.3 defines `__sh__` and no `__DREAMCAST__`, so it lands on the bare SuperH path with no platform; its core takes threads (tinycthread) in the type registry, the quarks and the logger, and the Saturn has no OS: it needs a Saturn platform, threadless or on libfiber. RAM it takes out of the 2 MB: not measured (#95) |
-| **sh4zam** | MIT, last change 20-11-2026 | Float linear algebra built on the Dreamcast SH-4's FPU (`fsca`, `fsrra`, `fipr`, `ftrv`, the XMTRX back bank). **The SH-2 has no FPU**: Janus's GCC defines `__sh__`, which sh4zam reads as SH4, and without `__SH4_SINGLE__` it falls to its C backend on `float`, that is libgcc soft float. What carries over is the API shape and its tests, on libgimbal's test framework with cglm as the reference; a Saturn backend is fixed point, over gamemath (fix16 vec, mat33, mat43, quat) and the DIVU (#96) |
+| **libgimbal** | MIT, C17, last change 25-10-2026 | Extended standard library for consoles (Dreamcast, GameCube, PSP): containers, strings, allocators, a GObject-style type system and a unit-test framework. Janus's GCC 14.3 defines `__sh__` and no `__DREAMCAST__`, so it lands on the bare SuperH path with no platform; its core takes threads (tinycthread) in the type registry, the quarks and the logger, and the Saturn has no OS: it needs a Saturn platform, threadless or on libfiber. RAM it takes, measured on Janus (#95, 05-12-2026, -O2 with LTO, `tests/libgimbal/ram.c`: a program that registers its types against the same program without the call): **.text +337,288 bytes, .rodata +25,116, .data +1,968, .bss +960**, and the type registry's init **55 heap blocks, 15,244 bytes** (TLSF's used blocks, `mm_stats_walk`) for 19 types; out of the 1 MB of high work RAM a program lives in. Its own GimbalTests are 2.2 MB of suites and do not fit one program: 13 discs, one per range of suites. The fork's Saturn platform is threadless (Janus's libfiber is cooperative, with no scheduler or mutex) |
+| **sh4zam** | MIT, last change 20-11-2026 | Float linear algebra built on the Dreamcast SH-4's FPU (`fsca`, `fsrra`, `fipr`, `ftrv`, the XMTRX back bank). **The SH-2 has no FPU**: Janus's GCC defines `__sh__`, which sh4zam reads as SH4, and without `__SH4_SINGLE__` it falls to its C backend on `float`, that is libgcc soft float. What carries over is the API shape and its tests, on libgimbal's test framework with cglm as the reference; a Saturn backend is fixed point, over gamemath (fix16 vec, mat33, mat43, quat) and the DIVU (#96). On Janus (05-12-2026): the fork's `SHZ_SH2` target compiles the float API on the C back end, and its C++23 tests build (GCC 14.3, `-std=gnu++23`) as a disc per suite; the XMTRX suite's disc overflows high work RAM by 180,112 bytes even at -Os |
 | **Jo Engine** | Very active (v2025.1, docs 2026.11.1, serial link cable in 10-2025) | Runs on top of SGL |
 | **SaturnRingLib** | Public since 04-2025, modern C++ | Runs on top of SGL |
 | **SaturnSDK** | Build scripts for GCC sh2-elf | Used by the others |
@@ -86,10 +86,46 @@ What they are good for here: a second reading of a chip where the manuals fall s
 test programs** to check the native emulator's fidelity. They are other implementations, not the
 console: what they show is measured against the hardware before it is believed.
 
-- **Saturn_MiSTer** (srg320): the MiSTer core, playable since 2022; in 05-2026 it was optimised
-  because it barely fitted the DE10-Nano. Its HDL for the VDP1 and VDP2 is a cycle-level reading to
-  compare with ours when ST-013-R3 or ST-058-R2 leave a behaviour open. //? Its licence and how its
-  chips' timing was obtained: not read yet.
+- **Saturn_MiSTer** (srg320, Sergiy Dvodnenko): the MiSTer core, playable since 2022; in 05-2026 it was
+  optimised because it barely fitted the DE10-Nano (98-99 % of its logic). Its HDL for the VDP1 and VDP2 is a
+  cycle-level reading to compare with ours when ST-013-R3 or ST-058-R2 leave a behaviour open. Read
+  05-12-2026: the work moved from srg320's repo (last push 10-2023) to MiSTer-devel's (last push 04-11-2026,
+  also an ST-V build). **No licence** in either: no LICENSE and no notice in its own files, so it is read for
+  facts and nothing of it is copied. **Its timings** were refined against "sstests", Celeriyacon's test
+  programs, which are not public (Ymir uses them too), and srg320 himself denies the "100 % accurate" claim;
+  but he also **measured the console with a logic analyser** (`Saturn_hw`, below). So a wait of the core is
+  another emulator's number, and what moves the native is the capture it came from, read again here.
+  - **Its CD block is low level**, which is what #9 needs: `rtl/Saturn/CD/` runs an SH-1 (`rtl/SH/SH7034`,
+    SCI0 on, the other units off) on the CD block's own ROM, with the board around it. **The ROM is in the
+    repo** (`rtl/cdb105.mif`, `cdb105m.mif`, `cdb106.mif`, `cdb106m.mif`, and `sh7034.mif` beside `CD.sv`:
+    16384 words of 32 bits, the SH7034's 64 KB): Sega's code shipped without a licence, the same case as the
+    ROM Ymir asks its user for: it never enters this repo, and the implementation side never reads it.
+  - **`YGR019.sv` is a reading of the gate array between the SH-1, the host and the drive**, the part of the
+    board no Sega manual describes from the SH-1's side. The host's command registers and the SH-1's reply
+    registers are separate (the host writes CR1-CR4 and reads RR1-RR4; the SH-1 the other way round), HIRQ
+    bits are set by the SH-1 writing ones and cleared by the host writing zeros, the data port goes through a
+    six-word FIFO fed by the SH-1's DMA channel 1, the drive's sectors reach DMA channel 0 one 16-bit word at
+    a time and raise an SH-1 interrupt after the sync and header, and the A-bus waits are fixed counts. Two
+    registers answer constants with no explanation (one SH-1 register reads 0x0016, the MPEG card 0x006C) and
+    the A-bus RQT pin is a TODO. A second reading to compare with what the spec side measures, not a source.
+  - **The drive is emulated in software on the ARM side** (`Main_MiSTer`, `support/saturn/saturncdd.cpp`): the
+    SH-1 and the drive swap 12-byte command and status frames over the SH-1's serial port with two handshake
+    lines, and `saturn.h` names the command codes (seek, security-ring seek, TOC, stop, read, pause, scans) and
+    the status codes (seek, data, audio, idle, open, no disc, security ring). Its seek delays are a formula
+    tuned by games (more time on a track change, a hack for Road Rash), not a measurement.
+- **Saturn_hw** (srg320, no licence, 2021-2026): his notes and **logic analyser captures of a console**, as
+  screenshots with the sample count of every edge. `SCU/logs` (85 MHz, 2022): the SCU's accesses to the CD
+  block's registers and data port, the SCSP's RAM and registers, the VDP1's and VDP2's VRAM and registers, the
+  SCU's indirect and A-bus to B-bus DMA, with every bus strobe and wait. `DCC/logs` (85 MHz): LWRAM, ROM and
+  SRAM reads, the slave SH-2's IRL at VBLANK in and out. `CDB/logs 40MHz` (2022): the CD block's side, the
+  A-bus read by the CPU and by DMA with AWAIT, the data port and HIRQ registers word and long, DREQ0, IRQH,
+  REG1A turning DREQ0 off, a data transfer to the host word by word, and the A-bus during Get TOC, Get File
+  Info, Get Hardware Info and Get Then Delete Sector Data. Also `CDB/YGR.xlsx`, his map of the gate array from
+  the SH-1's side (data port with a FIFO "depth 6-8 words", TRCTL, CDIRQL/U and masks, RR1-RR4, REG1A's data
+  write enable, HIRQ set by ones, several bits `???`), and `SCU/B-Bus.xlsx`, `SCU/SCU DSP.xlsx`. They are
+  someone else's measurements of the hardware: they can time the native once a capture of ours, or a
+  probe on our console, agrees with one of them (the control). **`CDB/cdb105.asm` and `cdb105.inc` are the
+  disassembly of Sega's firmware: spec side only; the implementation side never opens them.**
 - **INRESET** (@tellmit611, a small Japanese electronics company): its product is **Mark 16**, a Mega
   Drive compatible console on a Tang Primer 25K (Gowin GW5A-25) with an RP2350 for the menu, SD and
   USB, cores taken from MDTang, Genesis_MiSTer, fx68k and jotego's; crowdfunding planned for the first
@@ -98,6 +134,38 @@ console: what they show is measured against the hardware before it is believed.
   Saturn test scenes (the high-resolution, high-load one with translucent sprites is #417); on what
   they ran is not stated. To watch: if Mark S comes out with its source, it is another VDP1/VDP2 in
   HDL, and its demos are test material.
+
+## The CD block's SH-1 (added 05-12-2026, #9)
+
+- **Sega-Saturn-CDB-Emulator** (LysergicWarp, BSD-3-Clause, created 03-11-2026, last change 30-11-2026): a
+  C++20 library with a C API and no outside dependencies that runs the CD block's firmware on an emulated
+  SH-1 board: the SH7034 from Renesas' manuals with all its on-chip modules (four DMA channels, five ITU
+  channels, both SCIs, exceptions, illegal instructions), the interface chip, the buffer DRAM, the MPEG card,
+  the drive link and a disc drive, state save and load, a Python harness and about 830 KB of sources and
+  tests. Ships no firmware. Its instruction handlers come from MAME's SH core (BSD-3, `MAME-NOTICE.txt`). Its
+  README says it is not cycle accurate (DRAM refresh and DMA transfers take no cycles, the drive's timing is
+  a guess); its last commits count instruction cycles from the pipeline and the bus state controller. It is
+  what #464 and #465 would build: reused, not redone, unless it falls short of the native's LLE.
+- **Sega-Saturn-CDblock-Reverse-Engineering-Documentation** (same author, BSD-3-Clause, 27-09-2026 to
+  27-11-2026): guides to Sega's CD block firmware and the MPEG card's SH-1 code keyed by ROM address, with
+  Ghidra annotations. It describes Sega's code: **spec side only**, like the ROM itself. Read there, it can
+  give `spec/` the CD block's behaviour, and our firmware (#466) is then written from `spec/` as SGL is.
+- **The dumps**: four revisions are known, each a 64 KB mask ROM (CDB104, CDB105, CDB106 and YGR022, one chip
+  with the interface chip, the SH-1 and a variant of the firmware, from board VA6 on); CDB104 was still
+  undumped in 05-2021. jhl dumped CDB105 in 2016 with the SH-1 off the board; Waterfuell repeated it in
+  08-2020 (`CDBdumper`): the daughterboard's test pads reach one of the SH-1's serial ports, the SH-1 is
+  started without its ROM, a dumper is loaded into its RAM over the serial line and the ROM is switched back
+  on. Hecato wrote a Windows SH-1 debugger for the dumps in 2020. No software-only dump from the SH-2's side
+  is known; the only known way to run code on the SH-1 without touching the board is the MPEG card's.
+  (SegaXtreme, "Saturn CD Block ROM dumped again", 2020-2021.)
+- **A block diagram of the CD block's gate array** (Sebas, 05-12-2026; //? the document it comes from is not
+  named yet, and #465 cites it only once it is): the host's command registers 0-3 and response registers 0-3
+  are separate, as MiSTer's reading has them; the host IRQ is HIRQREQ and HIRQMSK; the SH-1 gets two IRQs,
+  IRQ1 from the upper CD IRQ request and mask and IRQ2 from the lower; a 4 Mbit DRAM (512 KB) on the SH-1's
+  bus; the drive's signal processor is a Hitachi HD49232, whose CD-ROM data passes through the chip's sync
+  detection, descrambler, EDC check and subcode separation, and its CD-DA through a multiplexer to the host's
+  audio; one FIFO between the SH data bus and the A-bus, with a counter for each side; the MPEG card hangs off
+  a buffered copy of the SH data bus.
 
 ## Hardware
 
@@ -203,7 +271,10 @@ console: what they show is measured against the hardware before it is believed.
 - tgm2p-decomp: https://github.com/masonc15/tgm2p-decomp
 - Ymir: https://emulation.gametechwiki.com/index.php/Ymir
 - YabaSanshiro's VDP1 on compute shaders: https://www.yabasanshiro.com/blog/2026-05-09_vdp1_emulation_with_compute_shader
-- Saturn_MiSTer: https://github.com/srg320/Saturn_MiSTer — optimisations of 05-2026: https://www.segasaturnshiro.com/2026/05/08/saturn-mister-core-optimizations-overcome-chock-full-fpga/
+- Saturn_MiSTer: https://github.com/MiSTer-devel/Saturn_MiSTer (current; the old one https://github.com/srg320/Saturn_MiSTer), its drive https://github.com/MiSTer-devel/Main_MiSTer/tree/master/support/saturn — the tests: https://www.segasaturnshiro.com/2025/11/14/tests-continue-to-pay-dividends-for-saturn-mister-core-development/ — optimisations of 05-2026: https://www.segasaturnshiro.com/2026/05/08/saturn-mister-core-optimizations-overcome-chock-full-fpga/
+- Saturn_hw (logic analyser captures): https://github.com/srg320/Saturn_hw
+- Sega-Saturn-CDB-Emulator: https://github.com/LysergicWarp/Sega-Saturn-CDB-Emulator — its firmware guides: https://github.com/LysergicWarp/Sega-Saturn-CDblock-Reverse-Engineering-Documentation
+- The CD block dumps: https://segaxtreme.net/threads/saturn-cd-block-rom-dumped-again.24610/ and https://assemblergames.org/viewtopic.php?t=40344
 - INRESET (Mark 16, Mark S planned): https://ninjaops001.github.io/inreset/en/index.html — https://x.com/tellmit611
 - SAROO: https://github.com/tpunix/SAROO (board, FPGA and both firmwares, GPL-3.0)
 - SAROO-FW: https://github.com/deadpahn/SAROO-FW — review: https://www.timeextension.com/reviews/saroo-a-usd60-sega-saturn-flash-cart-thats-worth-every-penny

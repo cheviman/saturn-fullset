@@ -13,7 +13,7 @@ come on top of this (the SDK milestone's issues).
 | `cmake/` | the toolchain file, libjanus's build in CMake, and `saturn_add_disc` |
 | `samples/` | the samples, each one with the `expected*.json` its frame is checked against |
 | `template/` | what `janus new` copies into a new project (`.in` files get the project's name, title and Janus's folder) |
-| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`saturn_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/`, `sprite_types/` and `modes/` its fades and windows, its scroll planes, its rotation planes, its sprites over planes and its display modes; `cc_ratio/` a colour calculation ratio sweep for the console (#169); `mm/`, `smpc/`, `vdp2/`, `sprite_vram/` and `plane_banks/` build parts of Janus on the PC and check them |
+| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`chevoz_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/`, `sprite_types/` and `modes/` its fades and windows, its scroll planes, its rotation planes, its sprites over planes and its display modes; `cc_ratio/` a colour calculation ratio sweep for the console (#169); `mm/`, `smpc/`, `vdp2/`, `sprite_vram/` and `plane_banks/` build parts of Janus on the PC and check them |
 
 ## From nothing to a disc
 
@@ -92,6 +92,12 @@ come on top of this (the SDK milestone's issues).
    one staircase character with CMDSRCA at its address / 8 plus 0, 1, 2, 3, 4 and 8. The top bar of each sprite has
    one dot more for each 8 bytes the VDP1 started further on: 1, 5 and 9 dots at +0, +4 and +8 are its controls,
    and +1 to +3 are the question (the manual fixes those two bits at 0, ST-013-R3 6.5, p. 103).
+
+   `tests/vdp1_transp` is a console probe too (#282): the target `vdp1_transp_disc` builds a disc that fills
+   every case's dots with 0123H, draws polygons in colour mode 000 with CMDCOLR 8000H, FC00H and 0000H, MSB-on
+   polygons and an RGB sprite with words without the MSB, SPD 0 and 1, and prints the words read back from the
+   frame buffer. A colour with its low bits set, MSB on over the fill, RGB 0000H and a case nothing draws are its
+   controls on the same screen.
 
    The model viewer (#86) draws `samples/viewer/model.obj`, with its `model.mtl` and `model.png`, as the
    build converts them (`saturn_add_asset FORMAT mesh`), and the pad turns the model (the D-pad), moves the
@@ -1145,6 +1151,23 @@ saturn_add_disc(mygame
 )
 ```
 
+### Jo Engine's samples, witnesses of the toolchain and of the native
+
+Jo Engine (MIT, https://github.com/johannes-fetz/joengine) runs no Sega library: its own startup, linker script, 68k sound driver and CD file system, and only libgcc, libc and libstdc++ from the toolchain (#81). So it asks of us what a program of no SDK asks: a compiler, a linker, a disc and a machine. Its makefile is never run: a reader of the part of GNU make it uses reads what it would compile and with which flags, so the lists are never copied by hand and a sample's makefile says what it says. The makefile is read as on Windows (OS=Windows_NT), whatever the system: that branch takes the headers and libraries of the compiler, where the others take Jo Engine's own newlib from Compiler/WINDOWS/sh-elf, and so the three platforms compile the same program.
+
+Jo Engine's boot area (Compiler/COMMON/IP.BIN and ip.S) is not read: its discs carry the IP.BIN Janus builds, with the sample's title, version, date and peripherals (saturn_make_ip.cmake, as saturn_add_disc runs it). The image is satdisc's, in 2048-byte sectors with full ISO 9660 names; the files' order is satdisc's, not cd.sort's, which only places them for the drive's seeks. Its audio tracks are WAVs, which `satdisc track` doesn't read (it takes the samples alone, #177): they go in without their headers, after a check that they hold CD audio.
+
+```
+python3 sdk/tests/jo_engine.py <installed Janus> <joengine> <work folder> [--only <sample>[,<sample>...]] [-j N]
+                              [--run [--control]] [--window <before>,<after>] [--emulator ...] [--bios ...] [--bios-dir ...]
+```
+
+<installed Janus> is the toolchain folder Janus was installed into (as examples.py takes it). <joengine> is a checkout, which this never writes. <work folder> gets a folder per sample (objects, game.elf, game.map, the disc, build.log, shots/) and jo_engine.md, the table. CMAKE in the environment picks the cmake that fills the IP.BIN. Exit 0: every sample asked for built (and, with --run, every one with references matched them all).
+
+With --run, the native's frames are held against tests/golden/samples/<sample>/frame_NNNNN.png, Mednafen 1.29's recordings, and its sound against audio.json. The two boot the BIOS in a different number of frames, so each reference is looked for in a window of the native's frames around its number, frame by frame until one is the same dot for dot; what is reported is the nearest and how far from the reference's number it is. The sound is judged as Jo Engine judges it, in 100 ms blocks of loudness, at the shift where fewest differ. A recording is 704x480; a picture of half its width or height or less was doubled on that axis, and sits centred. Pixels are compared in 5 bits a channel, as the SDK's other frame checks do (framecheck.py): the two emulators widen RGB555 to 8 bits differently. "same" is at most SAME_PERCENT of the pixels apart, Jo's own tolerance (tests/config.json, image_max_pixels_percent).
+
+--control holds each sample's frames against another sample's references, which must come out apart: a comparison that found them there too would prove nothing. It leaves the sound out, since nearly every reference holds the BIOS's boot sound and silence after it (only the first person shooter's and the video's have sound of their own after 10 s).
+
 ### The 68000
 
 The sound CPU's programs are built with `m68k-elf-gcc` ([`toolchain/README.md`](toolchain/README.md)),
@@ -1197,7 +1220,7 @@ scsp_sound_level_set(0, 0x10, 0x0F);       // TL 6 dB down; only the right chann
 scsp_sound_stop(0);
 ```
 
-The check, [`tests/sound`](tests/sound), native only (it reads the audio of `saturn_headless --audio`):
+The check, [`tests/sound`](tests/sound), native only (it reads the audio of `chevoz_headless --audio`):
 five discs from one program, a 16-bit and an 8-bit sample each played, changed in level and pan and stopped,
 both mixed, and two controls (no play; the 68000 stopped, so the commands wait in the queue). The output is
 compared against the samples the program generated and the manual's rate, TL and pan, never against an
@@ -1238,6 +1261,25 @@ other:
 python3 sdk/tests/sound_replay.py build/sdk
 ```
 
+When the console's CA stops giving the last play's is what [`tests/sound_ca`](tests/sound_ca) asks it (#403): its
+68000 program keys on a slot that never played, then plays a slot until CA is 2, keys it off and, its release over,
+on again, and plays another to CA 2 and keys it off and on at once, as the driver replaces a play; after each key on
+it reads CA as fast as its loop goes for 24 ticks of timer A (6,144 samples), keeping every change and the read it
+came at, and the read its first tick came at, which makes a read a time. On the native the check holds the run to the
+manual and to the probe's own frame (CA 2 before each replay, 0 from the first read on the slot that never played, 1
+at tick 15 or 16, 4,096 samples after the key on); the control disc, `sound_ca_model`, keeps the last play's CA for
+its first 4 reads, which the check must find in both replays and not on the other slot:
+
+```
+python3 sdk/tests/sound_ca.py build/sdk
+```
+
+On a console, `--build-only --keep <folder>` leaves `<folder>/build/sound_ca.cue`. Its screen, a second after the
+program starts: "done", and for each case the CA before the key off, the first word read, the reads, the read the
+first tick came at and the changes of CA, each with its read and tick. A replay whose first change is not to CA 0
+kept the old play's CA for that many reads; the reads from the first tick to the end over 23 ticks give a read's time
+(the native's 68000: 496 reads a tick).
+
 ### A song from a .mid and its .sf2
 
 Sequenced music, the way most of the Saturn's music that isn't CD audio was made (#107): a Standard MIDI File and its
@@ -1273,11 +1315,12 @@ voices at once (it gives the newest note the voice of the oldest) and when it do
 leaves, with the numbers; it says what of the .mid and the .sf2 it doesn't carry (envelopes, filters, LFOs, modulation
 and the other controllers, pressure; docs/decisions.md).
 
-The check, [`tests/song`](tests/song), native only (it reads `saturn_headless --scsp-keys`, #200): four discs from
+The check, [`tests/song`](tests/song), native only (it reads `chevoz_headless --scsp-keys`, #200): five discs from
 one program play [`make_song.py`](tests/song/make_song.py)'s song (six tracks, three tempos, layered and stereo
 instruments, drums, and a track of pitch bends, the sustain pedal, a fade and a pan, and a note bent and faded in
 its 2-second release) as written, with its tempo
-changed while it plays, with a track turned off and on again, and the control that never plays it.
+changed while it plays, with a track turned off and on again, as written while a stereo feed plays beside it
+(`song_feed`, #17: the song's key ons must not wait for the feed's steps), and the control that never plays it.
 [`song_reference.py`](tests/song_reference.py) reads the .mid and the .sf2 itself, never satasset's output, and every
 note must key its slot on in the driver's tick it is due in, with the pitch, level, place and sample the files ask
 for, every bend, fade and pan must reach its notes' slots in its tick (the record's `set` lines, #203), in their
@@ -1381,15 +1424,18 @@ plays, whatever makes it. The sound driver clears what the slots have played.
 [`audio_stream.py`](tests/audio_stream.py) (native only) plays a sound that loops, decoded by the master and by the
 slave, a voice that ends, and a play that is stopped. It reads the disc in five ways meanwhile, delays the program and
 the drive, breaks a frame of the file, and measures what it costs. It compares sound RAM with the file first, byte for
-byte, and then the sound that came out, sample for sample, and ends with `audio_stream: passed`. So must its
-controls, which pass when the check each is for fails for its own reason: a loop from a wrong sample, a read that
-comes late, and a driver that doesn't clear what was played, which must be heard repeating an old lap:
+byte, and then the sound that came out, sample for sample, at the gain the manual's level math gives for the play's
+TL (ST-077-R2 p. 72, within 0.2 dB, #17), and ends with `audio_stream: passed`. So must its controls, which pass when
+the check each is for fails for its own reason: a loop from a wrong sample, a read that comes late, a driver that
+doesn't clear what was played, which must be heard repeating an old lap, and a play 6 dB down (TL 0x10), whose gain
+must fail held to TL 0:
 
 ```
 python3 sdk/tests/audio_stream.py build/sdk
 python3 sdk/tests/audio_stream.py build/sdk --control loop
 python3 sdk/tests/audio_stream.py build/sdk --control late
 python3 sdk/tests/audio_stream.py build/sdk --control noclear
+python3 sdk/tests/audio_stream.py build/sdk --control level
 ```
 
 On a console, `--build-only --keep <folder>` leaves the discs in `<folder>/build/audio_stream_<name>.cue`, each with
@@ -1428,7 +1474,7 @@ cd_block_cdda_stop();                                     // the motor stops
 
 One pickup: a data read while a track plays stops the track, and it doesn't come back by itself.
 
-The check, [`tests/cdda`](tests/cdda), native only (it reads `saturn_headless --audio`): seven discs from one
+The check, [`tests/cdda`](tests/cdda), native only (it reads `chevoz_headless --audio`): seven discs from one
 program, each with a data track and a 4-second audio track of known samples (a played track, played twice
 with its level halved, paused and stopped, a data read while it plays, two controls: no level, no play, and a
 track repeated twice with a Reset Selector in its third pass, when the CD block's reports carry the repeat
@@ -1473,7 +1519,7 @@ part, blinking while frames come. At the end every part says "ok" when its comma
 refused ("complete! page 1 of 1").
 
 `sound_console.py` writes the audio track, builds the disc and runs it on the native emulator (native only: it
-reads `saturn_headless --scsp-keys`, #200), and checks the audio part by part against the parts' kinds the program
+reads `chevoz_headless --scsp-keys`, #200), and checks the audio part by part against the parts' kinds the program
 writes into VDP2 VRAM: silence, a centred sound, half the amplitude (TL 10H), one side alone (DIPAN 0FH and 1FH),
 each tone on its side and the CD's channels by their pitch (Goertzel), all from the tones' and the track's own
 periods and the manual, never an earlier output; and every run also checks the check, with the run's own audio
@@ -1487,7 +1533,7 @@ python3 sdk/tests/sound_console.py build/sdk --keep build/sound_console
 
 ### What the SCI sends
 
-The native emulator writes every character the SH-2s' serial port (SCI) sends: `saturn_headless
+The native emulator writes every character the SH-2s' serial port (SCI) sends: `chevoz_headless
 --sci-out <file>`, one line `<frame> <master|slave> <cycle> <byte>` each, the cycle the character's last
 stop bit ended on that CPU's counter (#149). A program's serial output, the SDK's own included (#26),
 is checked against that file. The check of the emulator itself, [`tests/sci`](tests/sci): the master sends
@@ -1522,6 +1568,49 @@ python3 sdk/tests/framecheck.py build/sdk/tests/sh2_exceptions/sh2_exceptions.cu
 python3 sdk/tests/framecheck.py build/sdk/tests/sh2_exceptions/sh2_exceptions_control.cue sdk/tests/sh2_exceptions/expected.json
 ```
 
+### A write that takes an address error, on the console
+
+[`tests/sh2_write_error`](tests/sh2_write_error) is a disc for the console (#364), on `sh2_exceptions`' harness: where
+a longword write that takes a CPU address error lands and what runs after it, the questions libsgl's `slCloseEvent`
+leans on (`spec/sgl/event.md`'s s9: SGL's write at 0xa5a5a5a9, on the native in sound RAM at 0x5A5A8, and no second
+write). Each row fills three longwords with 80818283 84858687 88898A8B, makes its write (C1C2C3C4) at the middle one,
+and shows the vector, R6 (how many of the three ADD #1,R6 after the write ran) and the three longwords as its own
+vector 9 handler read them back, then puts them back. `W` is high work RAM through the cache-through partition, `S`
+sound RAM at 0x25A5A5A8; `+n` the write's offset into the middle longword; `SL` the write in a BRA's delay slot; `2ND`
+a second longword write (D1D2D3D4) four bytes on right after it, `SL2` both, the second at the branch's target, as
+the plain C `slCloseEvent` compiled; row 13 is s9's own address, 0xA5A5A5A9. Judged: TRAPA, `W+1 LW` (#233's
+console: aligned down, vector 09, R6 01) and `S+0 LW` (aligned: no exception, R6 03); the rest is shown with `?`.
+The back screen is green when the judged rows are as expected; the control, `sh2_write_error_control`, expects
+TRAPA's vector one off and must come out red. The rows go over the SCI too (`wr NN ...`), for the native.
+
+```
+python3 sdk/tests/framecheck.py build/sdk/tests/sh2_write_error/sh2_write_error.cue sdk/tests/sh2_write_error/expected.json
+python3 sdk/tests/framecheck.py build/sdk/tests/sh2_write_error/sh2_write_error_control.cue sdk/tests/sh2_write_error/expected.json
+```
+
+On the console: burn `sh2_write_error.iso` (or put it in its own SAROO folder, with first characters no other folder
+shares), boot it, and once the back screen is green or red (the rows take a fraction of a second after the BIOS) take
+one photo of the whole screen: the rows 01-13, the summary and the `SUM` line. A console that hangs shows `NN>` on
+the row it hung on. Read each row against the native's frame of the same disc (`--png`), longword by longword.
+
+### The interrupt hold after LDC, STC, LDS and STS, on the console
+
+[`tests/sh2_irq_hold`](tests/sh2_irq_hold) is a disc for the console as much as for the emulator (#413): no
+interrupt is accepted at the boundary right after LDC, STC, LDS or STS (each of the 24 forms the SH7604 manual's
+table 4.10 names) nor between a delayed branch and its slot; the request is taken one instruction later. Each row puts
+a request on that boundary, the user break of channel B (before the next instruction, or after the one under test)
+or the division unit's overflow request pending when LDC lowers the mask, and prints the vector, where the PC was
+stacked (`+0` at once, `+1` one instruction late) and R6, how many of the instructions after the boundary ran. The
+controls put the same request after an ordinary instruction (NOP, MOV.L, a NOP in the slot), where it is taken at
+once, or none that can be taken. Every row is judged against the manual and the back screen goes green, or red; the
+control, `sh2_irq_hold_control`, expects row 01's NOP to hold, and must fail. The NMI and the IRL requests, which the
+program cannot place to the instruction, are in `emu/tests/sh2/irq_hold.cpp` only.
+
+```
+python3 sdk/tests/framecheck.py build/sdk/tests/sh2_irq_hold/sh2_irq_hold.cue sdk/tests/sh2_irq_hold/expected.json
+python3 sdk/tests/framecheck.py build/sdk/tests/sh2_irq_hold/sh2_irq_hold_control.cue sdk/tests/sh2_irq_hold/expected.json
+```
+
 ### The colour calculation ratio, on the console
 
 [`tests/cc_ratio`](tests/cc_ratio) is a disc for the console (#169): which blend the VDP2 makes of each ratio
@@ -1545,8 +1634,10 @@ py sdk/tests/cc_ratio/cc_ratio.py build/sdk/tests/cc_ratio/cc_ratio_control.cue 
 The pattern names are in VRAM-A0 and A1 only. The VDP2 reads them from two banks at most, one of A0 and B0 and one
 of A1 and B1 (ST-058-R2 p. 33, Figure 3.3); version 0.1 used all four, and the console lost NBG0's and NBG1's.
 `cc_ratio_swapped` breaks that rule on purpose, with NBG0 and NBG1 in VRAM-B and NBG2 and NBG3 in VRAM-A, to see on
-the console which screens lose their pattern names. It is no measurement of the ratio. On the native, which doesn't
-have the rule, it passes the same check as `cc_ratio`:
+the console which screens lose their pattern names. It is no measurement of the ratio. The console answered it
+(04-12-2026, #342): the A bank of each pair loses, so NBG2 and NBG3 draw nothing, NBG3's page marker included. The
+native does the same since #342, so the script sees no page and must fail with
+`FAIL pages seen [], not all 2: move CC_RATIO_FRAMES_*`; a pass means the native reads four banks again:
 
 ```
 py sdk/tests/cc_ratio/cc_ratio.py build/sdk/tests/cc_ratio/cc_ratio_swapped.cue
@@ -1745,7 +1836,7 @@ function to read what it leaves there.
 
 The DSP's programs are written in the SCU User's Manual's mnemonics and assembled by `satdsp` (`tools/README.md`).
 `saturn_add_dsp_program(<program> <source.dsp>)` does it in the build: the program includes `<symbol>.h` for the
-words `scu_dsp_program_load` takes and each label's address. `saturn_headless --dump` writes the DSP's registers,
+words `scu_dsp_program_load` takes and each label's address. `chevoz_headless --dump` writes the DSP's registers,
 its data RAM, and its program as `satdsp` reads it; `--scu-dsp-trace` and `--scu-dsp-break` follow it command by
 command (`emu/README.md`).
 
@@ -1840,6 +1931,10 @@ A frame of more than 999 fields shows them as `>999`, and a frame with `mic3d_in
 python3 sdk/tests/meter_limits.py build/sdk
 ```
 
+The make build (#29): with libjanus, libmeter, liblayer2d and libmic3d installed by make (`sdk/janus/Makefile`,
+`<library>-install-release`), [`tests/meter_limits/make/Makefile`](tests/meter_limits/make/Makefile) builds the same
+two discs, and `meter_limits.py build/sdk --make <folder>` checks them as the CMake ones.
+
 The test, [`tests/perf_meter`](tests/perf_meter), has 13 steps with a known load on each CPU and for the VDP1. Among
 them are a frame of three fields, one with nothing to draw, a drawing that is cut and one with the meter shown.
 `perf_meter.py` compares every figure with the emulator's own cycles, never the FRT: marks in `--events` for the
@@ -1872,6 +1967,11 @@ python3 sdk/tests/perf_meter.py build/sdk --control wrong_counter
 python3 sdk/tests/perf_meter.py build/sdk --control colours
 python3 sdk/tests/perf_meter.py build/sdk --control shown
 ```
+
+With `--bios eur` it runs on PAL (#29): the events' window starts earlier, as the program's first frame comes at
+about the same time and so at a lower frame number at 50 fields, and the microseconds are checked at PAL's 320-dot
+clock, 26.6875 MHz. The run's own `detected region` line must agree with the BIOS taken, or the test stops. A Debug
+reference build (`-DCMAKE_BUILD_TYPE=Debug`) runs the discs in Debug.
 
 For a console, `perf_meter.py build/sdk --build-only --keep <folder>` leaves `perf_meter_times_console.cue` in
 `<folder>/build`. It repeats the steps with the meter shown, for 300 frames each, and START hides it and shows it.
@@ -2032,6 +2132,54 @@ stack holds (#194). The control wraps `strtod` so that every number cJSON reads 
 python3 sdk/tests/cjson.py build/sdk
 ```
 
+An extended standard library builds against Janus with a Saturn platform and its own tests pass (#95): libGimbal
+(MIT), taken from the fork cheviman/libgimbal, branch saturn, a checkout given as `--libgimbal DIR` with its three
+submodules tinycthread, tiny-regex-c and lz4. The fork's Saturn platform is `GBL_SATURN`, set from `__SH2__` (and from
+`CMAKE_SYSTEM_PROCESSOR sh2` in its CMake). Janus has libfiber, cooperative fibers with no scheduler and no mutex, so
+libGimbal is built threadless: tinycthread's `TINYCTHREAD_ENABLE_THREADS` off, as libGimbal's GameCube and Wii builds
+do, and tinycthread compiled with `-matomic-model=soft-imask`, since Janus has no `__atomic_*` functions. Loads of
+unaligned words go through `memcpy` on the Saturn (`GBL_STRICT_ALIGNMENT`), since the SH-2 takes an address error on a
+longword access off a 4-byte boundary. The suite is libGimbal's own GimbalTests, 52 suites and 1125 cases on the host;
+it does not fit in the 1 MB of high work RAM (about 2.2 MB of suites and 1 MB of library code), so the fork's
+`test/CMakeLists.txt` makes 13 discs, one per range of suites in the scenario's order (`GimbalTests_<first>_<last>`),
+and the ranges' reports one after the other must be the host's report case for case, in order, and every disc's verdict
+must pass. One suite runs none of its cases on the Saturn, `GblBitViewTestSuite`, whose own INIT skips it on a
+big-endian CPU; the check expects that and nothing else, so 1121 cases run on the Saturn against the host's 1125. The
+host control is the fork's own CMake build with the host's compiler, threads off as well. A program needs a clock for
+picolibc's `time()` and `timespec_get()`: Janus gives none, so the discs link
+[`tests/libgimbal/clock_gap.c`](tests/libgimbal/clock_gap.c), where `gettimeofday` and `clock_gettime` fail with
+`ENOSYS`, and the test times printed are therefore meaningless on the Saturn. Janus calls `main(void)`: the fork's
+`gimbal_test_main.c` gives the scenario argc 0 and an argv holding only NULL. The control is the range that holds
+`GblHashTestSuite` built with `LIBGIMBAL_CONTROL=ON`, which puts back the plain unaligned load; only
+`GblHashTestSuite_murmur_` changes (0x320 to 0x2dc bytes), and the disc must stop with the CPU's address error inside
+`GblHashTestSuite::murmur`, after the same cases as the check's disc. [`tests/libgimbal/ram.c`](tests/libgimbal/ram.c)
+registers libGimbal's types against the same program without the call: `.text` +337,288 bytes, `.rodata` +25,116,
+`.data` +1,968, `.bss` +960; the type registry's init takes 55 heap blocks, 15,244 bytes, for 19 types.
+
+```
+python3 sdk/tests/libgimbal.py build/sdk --libgimbal <fork>
+```
+
+The linear algebra of sh4zam (MIT) builds on its Saturn target and its own tests pass on the float API (#96): the
+fork cheviman/sh4zam, branch saturn, given as `--sh4zam DIR`, with the libGimbal fork above as its test framework
+and cglm (MIT, at the commit sh4zam's submodule pins, `--cglm DIR`) as its reference. On `__SH2__` the fork's target
+is `SHZ_SH2`: its float functions are sh4zam's C code, which the SH-2 runs on libgcc's soft float; the Saturn's own
+fixed-point functions, over gamemath and the DIVU, are not written yet. The tests are C++23, which the fork's discs
+compile with `-std=gnu++23` after Janus's `-std=c++17`, and a disc per suite, as the eight are 1.8 MB of code at -Os.
+Six suites run (scalar, trig, vector, quat, matrix, complex) and each gives the host's cases, in order and with the
+same status; the XMTRX suite's disc overflows high work RAM, and the memory suite's `.bss` runs past its end, which
+the linker script doesn't check, so neither runs. The benchmarks are off on both sides. The control links the scalar
+suite with [`tests/sh4zam/control_mulsf3.c`](tests/sh4zam/control_mulsf3.c), a `__mulsf3` one unit in the last
+place off, and must fail `shz_scalar_test_suite::sqrtf`. The host's run is C++23 too and includes `<print>`, so it
+needs a host compiler whose library has it: on Windows MSVC from Visual Studio 2022 17.7; on Linux GCC 14 or later
+(Ubuntu 24.04's g++ is 13: `apt install g++-14`), or clang with libc++ 18 or later; on macOS Xcode 16's clang is
+not confirmed (the script's header says why). The script tries CMake's default compiler, then `g++-14`, `g++-15`
+and `clang++` with libc++, each with a one-line test compile, and fails in one line when none has `<print>`.
+
+```
+python3 sdk/tests/sh4zam.py build/sdk --sh4zam <fork> --libgimbal <fork> --cglm <cglm>
+```
+
 A program reads the disc's files with stdio (#195): `fopen(path, "rb")`, `fread`, `fseek`, `ftell` and `fclose`
 are picolibc's, over libjanus's `open`, `read`, `lseek` and `close`, which find the path with `cdfs_path_find`
 (`kernel/fs/cd/cdfs.h`) and read the file a sector at a time through the CD block (the first `open` initializes
@@ -2070,32 +2218,32 @@ python3 sdk/tests/long_names.py build/sdk
 The check of the file listing sample, [`tests/files_sample`](tests/files_sample): a port of libyaul-examples' cd-block, which lists the disc's root and scrolls it (#80). The program runs on discs of 8 and 154 entries, checking the initial listing and the scroll; the control is the SDK before the fix, where the 154-entry listing scrolls wrong.
 
 ```
-python3 sdk/tests/files_sample.py build/sdk --emulator <saturn_headless> --bios us --bios-dir <folder>
-python3 sdk/tests/files_sample.py <build of the SDK before #80> --control --emulator <saturn_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/files_sample.py build/sdk --emulator <chevoz_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/files_sample.py <build of the SDK before #80> --control --emulator <chevoz_headless> --bios us --bios-dir <folder>
 ```
 
 The check of the software blending sample, [`tests/blend_sample`](tests/blend_sample): a port of libyaul-examples' vdp1-software-blending, which moves an additive flare with the pad (#79). The test compares the frame dot by dot with a model at start, after Down held, and after Down and Right held; the control is the SDK before the fix, where the flare is added twice, and the control-clamp is the current SDK with the example's original clamp, where the writes go past the frame buffer.
 
 ```
-python3 sdk/tests/blend_sample.py build/sdk --emulator <saturn_headless> --bios us --bios-dir <folder>
-python3 sdk/tests/blend_sample.py <build of the SDK before #79> --control --emulator <saturn_headless> --bios us --bios-dir <folder>
-python3 sdk/tests/blend_sample.py build/sdk --control-clamp --emulator <saturn_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/blend_sample.py build/sdk --emulator <chevoz_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/blend_sample.py <build of the SDK before #79> --control --emulator <chevoz_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/blend_sample.py build/sdk --control-clamp --emulator <chevoz_headless> --bios us --bios-dir <folder>
 ```
 
 The check of the VDP1 render callback's count, [`tests/vdp1_callback`](tests/vdp1_callback): a program that syncs 20 lists per interval mode (0, -1, -2, -3, 1, 2) and counts the render callback's calls (#79). The fixed SDK gives 20 callbacks for 20 lists in every mode; the control is the SDK before the fix, where the count is wrong for modes -2, -3, 1, and 2. Two more sets check a render callback longer than the V blank (#437): `long` runs every mode with a callback of 190 lines and the pad's Down held, read at every list, then released after them while the disc syncs more lists until it reads the release; `vblank` syncs every list of the automatic mode inside the V blank. Every list must finish with one callback, and the long discs must read Down and its release. Their control is no flag: run against the SDK before #437, `--set long` must fail (0 never finishes its first list, -1 never reads the release) and so must `--set vblank` (no callback for its lists).
 
 ```
-python3 sdk/tests/vdp1_callback.py build/sdk --emulator <saturn_headless> --bios us --bios-dir <folder>
-python3 sdk/tests/vdp1_callback.py <build of the SDK before #79> --control --emulator <saturn_headless> --bios us --bios-dir <folder>
-python3 sdk/tests/vdp1_callback.py <build of the SDK before #437> --set long --emulator <saturn_headless> --bios us --bios-dir <folder>
-python3 sdk/tests/vdp1_callback.py <build of the SDK before #437> --set vblank --emulator <saturn_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/vdp1_callback.py build/sdk --emulator <chevoz_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/vdp1_callback.py <build of the SDK before #79> --control --emulator <chevoz_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/vdp1_callback.py <build of the SDK before #437> --set long --emulator <chevoz_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/vdp1_callback.py <build of the SDK before #437> --set vblank --emulator <chevoz_headless> --bios us --bios-dir <folder>
 ```
 
 The check of a lost INTBACK answer, [`tests/intback_drop`](tests/intback_drop) (#443): the `drop` disc reads the pad's Down, masks the SMPC's interrupt across one VBLANK-IN so that the INTBACK issued at the first gets no answer, counts the fields of the next 60 that complete a collection and waits for Down released; the `none` disc does the same without the mask. Both must read Down, complete collections after it and read the release. An INTBACK still pending at the VBLANK-IN after its own, with SF ready, ran out of time (ST-169-R1 p.50) and is dropped and issued again. The control is no flag: run against the SDK before #443, `drop` must fail (no collection after the drop, the release never read: the pads stay dead) and `none` pass.
 
 ```
-python3 sdk/tests/intback_drop.py build/sdk --emulator <saturn_headless> --bios us --bios-dir <folder>
-python3 sdk/tests/intback_drop.py <build of the SDK before #443> --emulator <saturn_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/intback_drop.py build/sdk --emulator <chevoz_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/intback_drop.py <build of the SDK before #443> --emulator <chevoz_headless> --bios us --bios-dir <folder>
 ```
 
 A file can go on the disc compressed (#34): `saturn_add_disc(... COMPRESSED <file>...)` packs each with
@@ -2127,7 +2275,7 @@ python3 sdk/tests/fs_load.py build/sdk
 Every Get Then Delete Sector Data (0x63) Janus sends asks for one sector (#392): `cd_block_sectors_read()`,
 `cd_block_transfer_data()` and `cd_block_transfer_data_dmac()` take a longer read one sector a command, because a
 SAROO answers a command of several sectors with the first and loads the next ones while the SH-2 reads them. The
-check, [`tests/cd_load`](tests/cd_load) (native only: it reads `saturn_headless --events`), has a disc for each of
+check, [`tests/cd_load`](tests/cd_load) (native only: it reads `chevoz_headless --events`), has a disc for each of
 #392, #393, #394 and #409; its `sectors` disc reads a file with `cd_block_sectors_read()` three ways and asks
 `cd_block_transfer_data()` and `cd_block_transfer_data_dmac()` for 4 sectors each, and every 0x63 in the native's
 command log must ask for 1, with the bytes right. The control is the SDK before the change (`--control`, given the
@@ -2340,8 +2488,10 @@ two with the log's FIFO full. Text that doesn't fit on the screen is on the SCI,
   `CRASH_SYMBOLS ON` stops the configure. The program loads them with the rest and its heap starts after them, so
   they cost high work RAM: 34,512 bytes for hello's 43,640 of code. Without them the screen has the registers and
   the address of the failure, which `satsym lookup` or `addr2line` turns into a line on the PC. A program that writes
-  over them shows `the symbols were overwritten` and no names. A program built with make, or with `SPECS` or a
-  `LINKER_SCRIPT` of its own, can run `satsym embed <program>.elf <program>.bin` before it makes its disc, if it is
+  over them shows `the symbols were overwritten` and no names. A program built with make asks for them with
+  `CRASH_SYMBOLS=1` (`build.post.bin.mk` runs `satsym embed`, from the toolchain's `bin/` or `SATSYM`, and
+  `CRASH_SYMBOLS_LIMIT` is the heap's end, 0x060FB800 on the SGL face), off by default (#25). One with `SPECS` or a
+  `LINKER_SCRIPT` of its own can run `satsym embed <program>.elf <program>.bin` before it makes its disc, if it is
   linked with libjanus.
 - **What isn't known is a `?`.** In a function's place, the address is in none of the program's. In a line's, the
   function has none (assembly without debug information). As the last line, the last frame's caller isn't known:
@@ -2368,7 +2518,9 @@ two with the log's FIFO full. Text that doesn't fit on the screen is on the SCI,
   CPU.
 - **A program with an NMI handler of its own** (`cpu_intc_ihr_set(CPU_INTC_INTERRUPT_NMI, ...)`) takes Janus's out of
   the vector. The job system still shows the slave's failure (`cpu_jobs_wait`, `cpu_jobs_job_wait` and
-  `cpu_jobs_done` look for it), but outside a job only the slave's SCI says it. The NMIs that aren't a crash's, the
+  `cpu_jobs_done` look for it), and so does a master entry of the program's own (`cpu_dual_master_set`), which never
+  takes the failed slave's notification for one of the program's (#25); elsewhere only the slave's SCI says it. The
+  NMIs that aren't a crash's, the
   reset button's and a clock change's, go to the handler the vector had before Janus's.
 - **The screen needs little of the program**: no heap, no dbgio, and none of the program's VDP2 registers. It shows
   over a fade to black, over windows and in any colour RAM mode.
@@ -2409,6 +2561,11 @@ every file stays where it was. The control for #433 is `--sdk` on a tree from be
 python3 sdk/tests/crash_symbols_default.py build/sdk
 ```
 
+The make build (#25): Janus installed by make (`sdk/janus/Makefile`, `libjanus-install-release`, with
+`LIBYAUL_IP_DIR` when the libyaul submodule isn't beside it) builds `tests/crash/make/Makefile`, crash_address's
+case, with its symbols and, with `CRASH_SYMBOLS=0`, without them; its header has the two commands.
+`crash.py build/sdk --make <folder>` runs both and checks them as `crash_address` and `crash_nosymbols`.
+
 On a console, the photos of these discs are what #25 and #368 wait for. `crash.py build/sdk --keep <folder>` leaves
 them in `<folder>/release`:
 
@@ -2421,6 +2578,9 @@ them in `<folder>/release`:
 | `crash_job_address_all`, `crash_job_assert_job` | the slave's failure: `On the slave SH-2:`, with `job_level_three`, `job_level_two`, `job_run` and `_slave_entry` |
 | `crash_slave_masked` | the same with no job and the master's interrupts masked: `slave_fails` and `slave_entry`. If it stays on `the program runs`, the slave's NMIREQ doesn't reach the master there |
 | `crash_slave_clock` | the same from 352 dots, on a picture of 320 |
+| `crash_slave_own_entry` | the same with the program's own NMI handler and its own master entry (`cpu_dual_master_set`), the master's interrupts on: the crash comes a few tenths of a second later than `crash_slave_masked`'s, after the four NMIs nobody answers. If it shows `the master's entry took a notification`, the slave's notification reached the program's entry (#25) |
+| `crash_clock_vector` | no crash: the lines `nmi entry`, `352: ... changed, 11 is` and `320: ... changed, 11 is`, and `control: 11 written 0600FFFF, read 0600FFFF`. Vector 11 must be the `nmi entry` address on all three; a line `352: vector 11 ...` or `320: vector 11 ...` says the boot ROM's clock change wrote it (#25) |
+| `crash_stack_address`, `crash_stack_assert` | `crash_address`'s and `crash_assert`'s screens: the stack below `main` is painted before the failure, which only `crash.py` reads |
 | `crash_broken` | `crash_address`'s text over a screen faded to black, in windows and with #348's cycle patterns |
 | `crash_place_*` | the first line's address is `_place_access`'s in that disc's map. `crash_place_two` says `near` |
 | `crash_job_slow_all` | the control: `the program runs`, and five seconds later `the job ended` |
@@ -2518,8 +2678,12 @@ ctest --test-dir build/mm -C Release --output-on-failure
 The check of libjanus's SMPC peripheral parser, built the same way: INTBACK results laid out as the
 SMPC manual gives them go through the parser's own interrupt handler, and every pad straight on a port
 or behind a SEGA Tap or a 6P must be in the peripheral list, empty connectors included
-([`tests/smpc/smpc_test.c`](tests/smpc/smpc_test.c)). `SMPC_DIR` points it at another parser, such as
-libyaul's, without touching the tree:
+([`tests/smpc/smpc_test.c`](tests/smpc/smpc_test.c)). Then the device getters: a pad with A held
+must read A pressed and held, and a port with nothing in it (never plugged, or unplugged while A
+was held), a multitap's own entry and an unplugged keyboard, mouse or wheel must read no button
+and the stick and wheel at their centre, where libyaul read every button held (#461). `SMPC_DIR`
+points it at another parser, such as libyaul's, without touching the tree (with
+`-DTEST_GETTERS=OFF`, as libyaul's getters read the bytes another way):
 
 ```
 cmake -S sdk/tests/smpc -B build/smpc

@@ -1,9 +1,9 @@
 # Name:         CMakeLists.txt
 # Description:  The crash tests' project (#25, #368, #411). sdk/tests/crash.py builds it, runs its discs and reads
 #               the screen and the SCIs.
-# Version:      0.1.3
+# Version:      0.1.4
 # Created:      30-11-2026
-# Modified:     02-12-2026 (#398: crash_inline; #411: crash_slave_entry*)
+# Modified:     05-12-2026 (#25: crash_slave_own_entry)
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -89,6 +89,19 @@ foreach(_name IN ITEMS masked own_nmi own_nmi_out both master stack abort nmi cl
 	endif()
 	math(EXPR _case "${_case} + 1")
 endforeach()
+# #25: as own_nmi_out, with the program's own master entry (cpu_dual_master_set) and the master's interrupts
+# unmasked, where the slave's notification ends up once its NMIs go unanswered.
+saturn_add_disc(crash_slave_own_entry SOURCES slave.c ${_title} ${_symbols})
+target_compile_definitions(crash_slave_own_entry PRIVATE DEBUG SLAVE_CASE=14)
+
+# #25: what the boot ROM's clock change does to the master's vector table (clock_vector.c), and how much stack a crash
+# takes, an address error's and an assert's, with the stack below main painted (main.c's CRASH_STACK_PAINT).
+saturn_add_disc(crash_clock_vector SOURCES clock_vector.c ${_title} ${_symbols})
+target_compile_definitions(crash_clock_vector PRIVATE DEBUG)
+saturn_add_disc(crash_stack_address SOURCES main.c nounwind.sx ${_title} ${_symbols})
+target_compile_definitions(crash_stack_address PRIVATE DEBUG CRASH_CASE=0 CRASH_STACK_PAINT)
+saturn_add_disc(crash_stack_assert SOURCES main.c nounwind.sx ${_title} ${_symbols})
+target_compile_definitions(crash_stack_assert PRIVATE DEBUG CRASH_CASE=3 CRASH_STACK_PAINT)
 
 # #411: the slave's NMI while the master is in its own crash's entry. The discs have copies of Janus's entries,
 # assembled with kernel/crash/crash-asm.h's CRASH_TEST_ENTRY_PAUSE (1: at the entry's first instruction, 2: before

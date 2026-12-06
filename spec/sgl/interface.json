@@ -36,7 +36,7 @@
 			"provides": 47
 		},
 		"sl_def.h": {
-			"provides": 321
+			"provides": 323
 		}
 	},
 	"functions": {
@@ -5863,6 +5863,13 @@
 			"size": 4,
 			"srl": 3
 		},
+		"Dual_Plane": {
+			"header": "sl_def.h",
+			"value": 1,
+			"type": "signed",
+			"size": 4,
+			"srl": 0
+		},
 		"ECdis": {
 			"header": "sl_def.h",
 			"value": 128,
@@ -6356,6 +6363,13 @@
 		"SPdis": {
 			"header": "sl_def.h",
 			"value": 64,
+			"type": "signed",
+			"size": 4,
+			"srl": 0
+		},
+		"Single_Plane": {
+			"header": "sl_def.h",
+			"value": 0,
 			"type": "signed",
 			"size": 4,
 			"srl": 0

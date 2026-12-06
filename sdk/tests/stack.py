@@ -38,7 +38,7 @@ The first draft of this script was the local worker's, reviewed; its last lines,
 by hand.
 
 The discs are either built from sdk/tests/stack (the reference build of the sdk gives the toolchain and the
-settings, as sci_out.py does) or taken from --discs. The emulator is the native one (saturn_headless), as
+settings, as sci_out.py does) or taken from --discs. The emulator is the native one (chevoz_headless), as
 --sci-out is its option; htmlsaturn has no such option and stays as it is.
 
     py sdk/tests/stack.py [reference] [--discs DIR] [--emulator native|htmlsaturn|PATH]
@@ -203,7 +203,7 @@ def main():
 	print(f"emulator: {run}")
 
 	if run.kind != "native":
-		print("stack.py: --sci-out is the native emulator's (saturn_headless, #149); htmlsaturn stays as it is", file=sys.stderr)
+		print("stack.py: --sci-out is the native emulator's (chevoz_headless, #149); htmlsaturn stays as it is", file=sys.stderr)
 		return 2
 
 	base = keep if keep else Path(tempfile.mkdtemp(prefix="janus-stack-"))

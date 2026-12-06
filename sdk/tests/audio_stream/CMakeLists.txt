@@ -2,9 +2,9 @@
 # Description:  The streamed sound test's discs (#17): one program built once for each thing it does (AST_DISC,
 #               audio_stream_test.h). sdk/tests/audio_stream.py writes the files they play and read, configures this
 #               project, runs the discs and checks the record, sound RAM and the sound.
-# Version:      0.1.1
+# Version:      0.1.2
 # Created:      30-11-2026
-# Modified:     01-12-2026
+# Modified:     05-12-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -14,6 +14,7 @@
 #   	-DAST_DISCS=<the discs to build, of the names below>
 #   	[-DAST_DRIVER=<a folder with a driver's sources in the place of sdk/sound: a control's>]
 #   	[-DAST_FEED=<a scsp_feed.c in the place of libjanus's: a control's, #408>]
+#   	[-DAST_LEVEL=<the play's TL: a control's, #17>]
 
 cmake_minimum_required(VERSION 3.21)
 project(audio_stream LANGUAGES C CXX ASM)
@@ -63,6 +64,9 @@ foreach(_disc IN LISTS AST_DISCS)
 	)
 	string(TOUPPER "AST_${_disc}" _name)
 	target_compile_definitions(audio_stream_${_disc} PRIVATE AST_DISC=${_name})
+	if(DEFINED AST_LEVEL)
+		target_compile_definitions(audio_stream_${_disc} PRIVATE AST_LEVEL=${AST_LEVEL})
+	endif()
 	if(AST_DRIVER)
 		saturn_embed_m68k_program(audio_stream_${_disc} janus_sound_driver)
 	else()

@@ -2,9 +2,9 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.6.0
+	Version:      0.6.2
 	Created:      28-11-2026
-	Modified:     03-12-2026
+	Modified:     06-12-2026
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -21,6 +21,7 @@ hardware manuals and Janus, never from Sega's material.
 | `include/<header>.h` | the headers a program includes by name (`sgl.h`, `sl_def.h`, `sega_gfs.h`...): types, enumerations, constants, prototypes, variables | written by `gen_interface.py` from `spec/sgl/interface.json`; never edited by hand |
 | `include/<header>_macros.h` | each header's macros, included at its end | written by hand from the behavior `interface.json` gives each macro in words |
 | `interface_check.c` | every structure's size and member offsets, every enumeration and every constant's value, size and signedness, asserted at compile time | `gen_interface.py`; built into the library, so every build checks the layouts |
+| `include/libsgl.h` | libsgl's own functions, which SGL doesn't have: `sgl_crash_screen_set` (#364), and what the drawing calls wait for (#18) | by hand; `gen_interface.py` doesn't write or check it |
 | `macro_check.cpp` | which field each accessor names and what the computed macros give, asserted at compile time | by hand, from `interface.json`'s sentences |
 
 A program asks for it as `LIBRARIES sgl` (`saturn_add_disc`), which adds `include/sgl/` to its include
@@ -48,8 +49,8 @@ layer's setters, not on them:
   is. `draw_list` opens its list once and sorts all of it together; a frame of SGL's can have a second window in
   the middle, with two tables of its own, and each window is sorted alone. `draw_list` stops the program with an
   assert on a full list or a coordinate out of range, where SGL's calls return 0. It writes its three opening tables
-  and the end whole, and libsgl leaves the words slInitSystem leaves (#319). And it makes every table from its own
-  description, so it can't hold a SPRITE's words as they are given, or a model that is read only at slSynch.
+  and the end whole, and libsgl writes the words system.md's rule gives and leaves the others (#319, #350). And it
+  makes every table from its own description, so it can't hold a SPRITE's words as they are given, or a model that is read only at slSynch.
   libsgl's list uses the program's work area: 72 bytes of SpriteBuf for each command, SortList for the SCU's
   indirect table (12 bytes for each one), and 16 bytes of Pbuffer for each point.
 
@@ -84,7 +85,7 @@ WSL's.
 | math | 25 | 23 | slCheckOnScreen and slConvert3Dto2DFX: no rule (#256); slInversMatrix and slLookAt aren't exact in every case (#256) |
 | scroll | 62 | 53 | slKtableRA, slKtableRB, slMakeKtable, slMapNbg2, slScrAutoDisp, slScrMatConv and slScrMatSet (#380); slCurRpara and slRparaInitSet (#250) |
 | sprite | 3 | 3 | none: slDispSpriteHV turns by #361's sine (#401) |
-| polygon | 17 | 2 (slWindow, slZdspLevel), and 4 written and checked outside libsgl.a (slPutPolygon, slPutPolygonS, slPutPolygonX, slDispPolygon) | those four: Single_Plane's value (#386); slPerspective: its rule (#386); the light, depth, Gouraud and near clip ones: no rule (#250) |
+| polygon | 17 | 6 (slWindow, slZdspLevel, slPutPolygon, slPutPolygonS, slPutPolygonX, slDispPolygon) | slPerspective, and the options of a model's faces (#386); the light, depth, Gouraud and near clip ones (#250) |
 | peripheral, print, sound, cd, cinepak | 67 | 0 | not written: most have no record (#250, #251, #252) |
 
 - The interface: 197 functions, 97 types, 144 constants, 43 macros, 34 variables, as `interface.json` has
@@ -169,14 +170,15 @@ WSL's.
   - **the list, sprite and polygon** (`list.c`, `sprite.c`, `polygon.c`, `list_internal.h`, #271): a call takes its
     place in the frame, slSynch draws the models, sorts each window's commands and leaves the list ready, and the
     V-blank-out that follows puts it in VDP1 VRAM from table 3 on, then END, with nothing written past it. The keys,
-    the near plane, the z and the coordinates that return 0, the corner a command starts at, the windows and the limits
+    the near plane, the z and the coordinates that return 0, the corner a command starts at (with the four outside
+    too, #386: records/list_corners_out.txt's 8191 calls), the windows and the limits
     of MaxPolygons, MaxVertices and SortListSize are sprite.md's. slDispSpriteHV turns by sprite.md's rule (#401):
     the sine of #361 from math.c's quarter table, each product rounded down on its own, the corners from A, and the
     limits checked on the four corners. `polygon.c` has the
-    flat models and isn't in `build-files.mk`, because it names `Single_Plane` and `spec/` doesn't give its value;
-    `sgl_list.py` builds it with two made-up values. Its perspective and which Single_Plane faces it draws are what
-    every record follows, not rules `spec/` states, and wait to be confirmed (#386). Textured, lit and shaded faces
-    are drawn flat: `spec/` has no rule for them.
+    flat models, in libsgl.a since `interface.json` gives Single_Plane 0 and Dual_Plane 1 (#386); only the flag's
+    bit 0 counts. Its projection and which Single_Plane faces it draws are polygon.md's (#386), but for the
+    distance's fraction, which only slPerspective would give. Textured, lit and shaded faces are drawn flat:
+    polygon.md's "Options in a model" (#386) isn't followed yet.
     `py sdk/tests/sgl_list.py` replays the records, on the PC and on the native, with no difference: their 4712
     cases as it counts them, 33,805 words of 2407 commands, 23,657 colors in their order, 27,587 values returned
     and 2,796 ENDs; on the PC also the SHA-256 of `list_turns.txt`'s 65535 angles (#401), which the native leaves

@@ -7,9 +7,9 @@ Description:  The crash screen's test (#25, #368, #411): builds sdk/tests/crash 
               function and source line of the failure and of each caller, and send the same text through the SCI. A
               failure of the slave must be shown whatever the master is doing, and a job that only takes long isn't
               one.
-Version:      0.2.1
+Version:      0.2.3
 Created:      30-11-2026
-Modified:     02-12-2026 (#398: the inlined functions' frames, crash_inline; #411: crash_slave_entry*)
+Modified:     05-12-2026 (#25: crash_slave_own_entry, the make build's discs)
 Author:       Sebastian Toyos
 
 Why it is built this way: what must be shown is worked out from the sources, never from a run.
@@ -30,7 +30,9 @@ The controls run every time, and each one says what it must fail for:
 - a program without symbols, one whose symbols were overwritten, and the same expectation a line off;
 - a job that takes five seconds and ends, for each way the master waits, which must not be a crash;
 - a program with its own NMI handler: the job system still shows the slave's failure, and the same failure outside a
-  job isn't shown, so what shows it in every other program is the NMI;
+  job isn't shown, so what shows it in every other program is the NMI; and (#25) with its own master entry too, the
+  slave's last call, its notification, shows the crash and never reaches that entry (a tree from before it shows
+  the entry's line);
 - an NMI that isn't a crash's, which must go to the handler the vector had. The two discs at 352 dots need that too:
   the crash's screen changes the clock back, and the BIOS waits for that change's NMI;
 - #411: the slave's NMI while the master is in its own crash's entry (copies of Janus's entries with a pause in
@@ -40,13 +42,17 @@ The controls run every time, and each one says what it must fail for:
 the three discs that need what this one has), and so must a copy of this one with a piece taken out.
 
     py sdk/tests/crash.py <reference> [--keep <folder>] [--jobs N] [--only <name>...] [--sdk <sdk>]
-        [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH] [--bios-dir DIR]
+        [--make <folder>] [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH] [--bios-dir DIR]
+
+--make runs the make build's program too (crash/make/Makefile, its header says how to build it), with its symbols
+and without them, the control: the make build needs make and a POSIX shell, so it is built by hand and not here.
 
 <reference> is a build of the sdk: the toolchain and the settings come from its CMakeCache.txt. Only the native
 emulator takes the exceptions and has --sci-out.
 """
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -64,6 +70,7 @@ HERE = Path(__file__).resolve().parent
 PROJECT = HERE / "crash"
 LIBJANUS = HERE.parent / "janus" / "libjanus"
 CPU_JOB_C = LIBJANUS / "scu" / "bus" / "cpu" / "cpu_job.c"
+CRASH_C = LIBJANUS / "kernel" / "crash" / "crash.c"
 FONT_C = LIBJANUS / "kernel" / "dbgio" / "font" / "default_font.c"
 
 # The program starts about frame 664 with the US BIOS. A crash's text takes a second on the SCI before the screen,
@@ -198,7 +205,7 @@ def expected_of(name):
 		return Expected(ADDRESS, "slave", frames)
 	if name == "crash_interrupt":
 		return Expected(ADDRESS, "master", marks("main.c", ["INTERRUPT"]), "?")
-	if name in ("crash_slave_masked", "crash_slave_clock"):
+	if name in ("crash_slave_masked", "crash_slave_clock", "crash_slave_own_entry"):
 		return Expected(ADDRESS, "slave", marks("slave.c", ["ADDRESS"]))
 	if name == "crash_slave_own_nmi":
 		return Expected(ADDRESS, "slave", [mark_line("slave.c", "ADDRESS", 0), mark_line("slave.c", "ANY", 1), job_frame()])
@@ -226,7 +233,7 @@ def mark_line(source, case, frame=None):
 
 # The discs whose crash must be the one expected_of gives.
 PLAIN = ["crash_address", "crash_undefined", "crash_null", "crash_assert", "crash_unknown", "crash_wild", "crash_copy",
-	"crash_broken", "crash_interrupt", "crash_slave_masked", "crash_slave_clock",
+	"crash_broken", "crash_interrupt", "crash_slave_masked", "crash_slave_clock", "crash_slave_own_entry",
 	"crash_slave_own_nmi", "crash_slave_abort", "crash_cfi", "crash_cxx", "crash_inline"]
 JOBS = ["crash_job_%s_%s" % (case, wait) for case in ("assert", "address") for wait in ("all", "job", "poll")]
 SLOW = ["crash_job_slow_%s" % wait for wait in ("all", "job", "poll")]
@@ -244,6 +251,22 @@ NEW_ONLY = ["crash_broken", "crash_overwrite", "crash_slave_late", "crash_oversi
 HEAP_PAST_SIZE = 0x00200000
 # jsym.h's JSYM_EMBED_MARK, which ___crash_symbols starts with: then the size and the sum, big-endian.
 EMBED_MARK = b"JSEM"
+# #25: main.c's CRASH_STACK_PAINT. The discs whose stack below main is painted, and the disc each one's crash is.
+PAINT_WORD = 0x5AA5C33C
+STACK_DISCS = {"crash_stack_address": "crash_address", "crash_stack_assert": "crash_assert"}
+# The native's read_memory reads at most this many bytes at once (emu/src/headless/mcp.cpp, kMaxReadBytes).
+MCP_READ_MAX = 65536
+MCP_SECONDS = 600
+# #25: clock_vector.c's output, and what its control writes.
+CLOCK_CHANGES = ("352", "320")
+CLOCK_CONTROL = 0x0600FFFF
+# #25: the make build's program (crash/make/Makefile), crash_address's case, built into --make's folder: with its
+# symbols, and without them, the control. Each folder is that build's SH_BUILD_DIR.
+MAKE_DISCS = ("crash_make", "crash_make_nosymbols")
+MAKE_PROGRAM = "crash_make"
+# What a disc folder holds beside IP.BIN and the program (build.post.iso-cue.mk writes them so): the native boots
+# none without them.
+DISC_TEXTS = ("ABS.TXT", "BIB.TXT", "CPY.TXT")
 
 
 # ============================================================================
@@ -252,12 +275,13 @@ EMBED_MARK = b"JSEM"
 class Shown:
 	"""A disc's run: each CPU's SCI text, the screen's rows, the frame and the dump."""
 
-	def __init__(self, run, build, name, base, frames):
+	def __init__(self, run, build, name, base, frames, disc=None, elf=None):
 		out = base / ("%s-%s" % (build.name, name))
 		shutil.rmtree(out, ignore_errors=True)
 		out.mkdir(parents=True)
 		sci = out / "sci.txt"
-		code, lines, stderr = framecheck.run_emulator(run, build / (name + ".cue"), frames, out / "frame.png",
+		disc = disc or build / (name + ".cue")
+		code, lines, stderr = framecheck.run_emulator(run, disc, frames, out / "frame.png",
 			dump_dir=out, extra_args=["--sci-out", sci])
 		if code != 0 or not sci.is_file():
 			raise RuntimeError("%s: exit %d\n%s\n%s" % (name, code, "\n".join(lines), stderr[-2000:]))
@@ -266,7 +290,7 @@ class Shown:
 		self.rows = chipcheck.dbgio_text((out / "vdp2-vram.bin").read_bytes())
 		self.regs = (out / "vdp2-regs.bin").read_bytes()
 		self.width, self.height, self.rgba = framecheck.read_rgba(out / "frame.png")
-		self.elf = build / (name + ".elf")
+		self.elf = elf or build / (name + ".elf")
 		self.warnings = stderr
 
 
@@ -610,9 +634,139 @@ def check_quiet(name, shown, more, why):
 		"%s, %r" % (problem, shown.sci["master"][:80]))
 
 
+def stack_room():
+	"""CRASH_STACK_ROOM, the stack kernel/crash/crash.c lets the crash take below its registers."""
+	m = re.search(r"#define CRASH_STACK_ROOM\s+(\d+)UL", CRASH_C.read_text(encoding="utf-8"))
+	if m is None:
+		raise ValueError("%s: no CRASH_STACK_ROOM" % CRASH_C)
+	return int(m.group(1))
+
+
+def memory_after(run, cue, frames, reads):
+	"""The native's memory after `frames` frames of the disc, through its MCP server (#11): the bytes of each
+	(address, length). --dump has no work RAM."""
+	process = subprocess.Popen([str(run.path), "--mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+		stderr=subprocess.DEVNULL)
+	count = [0]
+
+	def call(method, params=None):
+		count[0] += 1
+		message = {"jsonrpc": "2.0", "id": count[0], "method": method}
+		if params is not None:
+			message["params"] = params
+		process.stdin.write(json.dumps(message).encode("utf-8") + b"\n")
+		process.stdin.flush()
+		reply = json.loads(process.stdout.readline().decode("utf-8"))
+		if reply.get("id") != count[0] or "error" in reply:
+			raise RuntimeError("mcp %s: %s" % (method, json.dumps(reply)[:300]))
+		return reply["result"]
+
+	def tool(name, arguments):
+		result = call("tools/call", {"name": name, "arguments": arguments})
+		if result.get("isError"):
+			raise RuntimeError("mcp %s: %s" % (name, json.dumps(result)[:300]))
+		return result["content"][0]["text"]
+
+	try:
+		call("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+			"clientInfo": {"name": "crash.py", "version": "0.2.2"}})
+		process.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}).encode("utf-8") + b"\n")
+		tool("load", {"bios": str(run.bios), "disc": str(cue)})
+		tool("run", {"frames": frames})
+		out = []
+		for (address, length) in reads:
+			data = bytearray()
+			while len(data) < length:
+				n = min(MCP_READ_MAX, length - len(data))
+				data += bytes.fromhex(json.loads(tool("read_memory", {"address": "%08X" % (address + len(data)),
+					"length": n}))["hex"])
+			out.append(bytes(data))
+		return out
+	finally:
+		process.stdin.close()
+		process.wait(timeout=MCP_SECONDS)
+
+
+def check_stack_room(run, build, name, glyphs, tools, config):
+	"""#25: the stack a crash takes, from the paint main.c's CRASH_STACK_PAINT leaves below main: the lowest word
+	written over, from the failing code's stack pointer (the report's sp, which the crash's registers are below), and
+	it must fit in CRASH_STACK_ROOM. The figure is a bound: the registers' block is in it. Its controls: the crash
+	is the plain disc's, the paint was reached and not used up, and Release's figure is the ~650 bytes the unwind
+	rows gave in #368's round (docs/decisions.md)."""
+	shown = Shown(run, build, name, build.parent, FRAMES)
+	report = check_crash(name, shown, expected_of(STACK_DISCS[name]), glyphs, tools)
+	if report is None or "sp" not in report.registers:
+		return None
+	symbols = nm(tools, shown.elf)
+	places = [symbols["_crash_paint_top"], symbols["_crash_paint_bottom"]]
+	words = memory_after(run, build / (name + ".cue"), FRAMES, [(a, 4) for a in places])
+	top, bottom = (int.from_bytes(w, "big") for w in words)
+	paint = memory_after(run, build / (name + ".cue"), FRAMES, [(bottom, top - bottom)])[0]
+	lowest = next((bottom + i for i in range(0, len(paint), 4)
+		if int.from_bytes(paint[i:i + 4], "big") != PAINT_WORD), None)
+	sp = report.registers["sp"]
+	if not check(lowest is not None and bottom < lowest < sp <= top, "%s (%s): the paint was reached and not used up"
+		% (name, config), "paint %08X-%08X, lowest written %s, sp %08X" % (bottom, top,
+		"%08X" % lowest if lowest is not None else "none", sp)):
+		return None
+	used = sp - lowest
+	room = stack_room()
+	check(used <= room, "%s (%s): the crash took %d bytes of stack below the failure's sp, within CRASH_STACK_ROOM's %d"
+		% (name, config, used, room), "%d bytes" % used)
+	return used
+
+
+def check_clock_vector(shown):
+	"""#25: what the boot ROM's clock change did to the master's vector table (clock_vector.c). Vector 11 must still
+	be Janus's NMI entry after each change, or a slave's crash after a clock change would go to the ROM's handler.
+	Its control: the program's own write of vector 11 is read back. The screen has the same text, for the console."""
+	name = "crash_clock_vector"
+	text = shown.sci["master"]
+	print("\n".join("  " + line for line in text.rstrip("\n").split("\n")))
+	m = re.search(r"^nmi entry ([0-9A-F]{8}), 11 is ([0-9A-F]{8})$", text, re.M)
+	if not check(m is not None and m.group(1) == m.group(2), name + ": vector 11 is Janus's NMI entry before", "%r" % text[:120]):
+		return
+	entry = m.group(1)
+	m = re.search(r"^control: 11 written ([0-9A-F]{8}), read ([0-9A-F]{8})$", text, re.M)
+	check(m is not None and int(m.group(1), 16) == int(m.group(2), 16) == CLOCK_CONTROL,
+		"control: %s: a write of vector 11 is read back" % name, "%r" % (m.group(0) if m else text[-120:]))
+	for change in CLOCK_CHANGES:
+		m = re.search(r"^%s: (\d+) changed, 11 is ([0-9A-F]{8})$" % change, text, re.M)
+		check(m is not None and m.group(2) == entry, "%s: vector 11 is still Janus's NMI entry after the change to %s dots"
+			% (name, change), "%r" % (m.group(0) if m else text[-120:]))
+
+
 # ============================================================================
 #   THE RUN
 # ============================================================================
+def run_make(run, folder, tools, base):
+	"""#25: the make build's discs. crash/make/Makefile built each into its folder under --make, by hand, with
+	Janus installed by make (sdk/janus/Makefile): the make build needs make and a POSIX shell, which this test doesn't.
+	Each is put on a disc folder as the iso step would (build.post.iso-cue.mk) and must show crash_address's crash,
+	its functions and lines checked as the CMake disc's are; the one without symbols must say it has none."""
+	glyphs = font()
+	for name in MAKE_DISCS:
+		built = folder / name
+		program = built / (MAKE_PROGRAM + ".bin")
+		ip = built / "IP.BIN"
+		if not (program.is_file() and ip.is_file()):
+			check(False, name + ": the make build's output", "no %s or %s: build crash/make/Makefile with "
+				"SH_BUILD_DIR=%s first" % (program, ip, built))
+			continue
+		disc = base / ("disc-" + name)	# Shown runs in <folder name>-<name>
+		shutil.rmtree(disc, ignore_errors=True)
+		disc.mkdir(parents=True)
+		shutil.copyfile(ip, disc / "IP.BIN")
+		shutil.copyfile(program, disc / "A.BIN")
+		for text in DISC_TEXTS:
+			(disc / text).write_text("empty\n")
+		shown = Shown(run, folder, name, base, FRAMES, disc=disc, elf=built / (MAKE_PROGRAM + ".elf"))
+		if name == MAKE_PROGRAM:
+			check_crash(name, shown, expected_of("crash_address"), glyphs, tools)
+		else:
+			check_unnamed(name, shown, glyphs, "this program has no symbols", tools)
+
+
 def has_symbols(sdk):
 	"""Whether that sdk knows CRASH_SYMBOLS: one from before #25 doesn't."""
 	return "CRASH_SYMBOLS" in (sdk / "cmake" / "saturn.cmake").read_text(encoding="utf-8")
@@ -726,6 +880,11 @@ def run_release(run, build, tools, base, only, old):
 			"the NMIs that aren't a crash's go to the handler the vector had"),
 	}
 	assert sorted(others) == sorted(OTHERS)
+	if wanted("crash_clock_vector"):
+		check_clock_vector(show("crash_clock_vector", FRAMES))
+	for name in STACK_DISCS:
+		if wanted(name):
+			check_stack_room(run, build, name, glyphs, tools, "Release")
 	for name, judge in others.items():
 		if wanted(name) and name == "crash_heap":
 			judge(Shown(run, heap_past(build, base, name), name, base, FRAMES))
@@ -741,6 +900,8 @@ def main():
 	parser.add_argument("--jobs", type=int, metavar="N", help="cmake --build's -j")
 	parser.add_argument("--only", nargs="+", metavar="NAME", help="the Release discs to run; none of the Debug's")
 	parser.add_argument("--sdk", metavar="SDK", help="another tree's sdk to build the discs with, and no Debug build")
+	parser.add_argument("--make", metavar="FOLDER", help="also run the make build's discs, built by crash/make/Makefile "
+		"into FOLDER/crash_make and, with CRASH_SYMBOLS=0, FOLDER/crash_make_nosymbols")
 	framecheck.add_emulator_args(parser)
 	args = parser.parse_args()
 
@@ -763,6 +924,8 @@ def main():
 		if built is None:
 			return 1
 		run_release(run, built[0], built[1], base, args.only, not has_symbols(sdk))
+		if args.make:
+			run_make(run, Path(args.make).resolve(), built[1], base)
 		if not args.only and not args.sdk:
 			# Debug has the symbols without being asked, and its own code (-Og). Not crash_null's: GCC looks for a
 			# NULL dereference at -O2, and at -Og the program reads the BIOS's ROM and goes on.
@@ -773,6 +936,9 @@ def main():
 			for name in ("crash_default", "crash_undefined", "crash_assert", "crash_job_address_all"):
 				shown = Shown(run, built[0], name, base, FRAMES)
 				check_crash(name, shown, expected_of(name), glyphs, built[1])
+			# #25: Debug's code (-Og) takes more stack than Release's.
+			for name in STACK_DISCS:
+				check_stack_room(run, built[0], name, glyphs, built[1], "Debug")
 	except (RuntimeError, ValueError, OSError, KeyError) as e:
 		print("FAIL: %s: %s" % (type(e).__name__, e))
 		return 1

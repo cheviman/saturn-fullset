@@ -2,12 +2,13 @@
  *    Name:         main.c
  *    Description:  Failures on the master SH-2 (#25): the screen must say the exception, the registers, and the
  *                  function and source line of the failure and of each caller
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      30-11-2026
- *    Modified:     01-12-2026
+ *    Modified:     05-12-2026 (#25: CRASH_STACK_PAINT)
  *    Author:       Sebastian Toyos
  *
- *    Built once for each case (CMakeLists.txt). level.h says what the "frame N" marks are.
+ *    Built once for each case (CMakeLists.txt). level.h says what the "frame N" marks are. With CRASH_STACK_PAINT the
+ *    stack below main is painted before the failure, for crash.py to read how much of it the crash took.
  */
 
 #include <assert.h>
@@ -45,6 +46,38 @@
 
 static volatile uint32_t _address = MISALIGNED_ADDRESS;
 static volatile uint32_t _zero;
+
+#ifdef CRASH_STACK_PAINT
+// #25: how much stack a crash's own code takes, against CRASH_STACK_ROOM (kernel/crash/crash.c). The words below
+// stack_paint's stack pointer are painted with the interrupts masked, so that only the failure and the crash write
+// there, and crash.py reads after the crash how far down the paint was written over. 4 KB, within the master's
+// stack below main (0x2200 bytes, saturn.cmake's IP_MASTER_STACK_SIZE).
+#define STACK_PAINT_BYTES	0x1000
+#define STACK_PAINT_WORD	0x5AA5C33CUL
+#define MASK_ALL		15	// SR's I3-I0: every interrupt but the NMI
+
+// Where the paint is, for crash.py, which finds them with nm.
+volatile uint32_t __used crash_paint_top;
+volatile uint32_t __used crash_paint_bottom;
+
+static void LEVEL
+stack_paint(void)
+{
+	uint32_t sp;
+
+	__asm__ volatile ("mov r15, %0" : "=r" (sp));
+
+	cpu_intc_mask_set(MASK_ALL);
+
+	volatile uint32_t *word = (volatile uint32_t *)(sp & ~3UL);
+
+	crash_paint_top = (uint32_t)word;
+	for (uint32_t i = 0; i < (STACK_PAINT_BYTES / sizeof(uint32_t)); i++) {
+		*--word = STACK_PAINT_WORD;
+	}
+	crash_paint_bottom = (uint32_t)word;
+}
+#endif
 
 #if (CRASH_CASE == CASE_ADDRESS) || (CRASH_CASE == CASE_BROKEN) || (CRASH_CASE == CASE_OVERWRITE) || \
     (CRASH_CASE == CASE_OVERSIZE) || (CRASH_CASE == CASE_HEAP) || (CRASH_CASE == CASE_CFI) || \
@@ -222,6 +255,10 @@ main(void)
 	dbgio_flush();
 	vdp2_sync();
 	vdp2_sync_wait();
+
+#ifdef CRASH_STACK_PAINT
+	stack_paint();
+#endif
 
 #if CRASH_CASE == CASE_ADDRESS
 	value = level_one(value + 5);					// ADDRESS: frame 3

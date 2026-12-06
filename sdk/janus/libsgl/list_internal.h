@@ -128,5 +128,7 @@ void _sgl_list_close(void);
 
 /* The V-blank-out's: puts the list slSynch left ready in VDP1 VRAM. */
 void _sgl_list_upload(void);
+/* END's 15 words in a command table (list.c): slInitSystem's table 3 and each frame's last (system.md, #350). */
+void _sgl_list_end_write(uint32_t table);
 
 #endif /* _JANUS_SGL_LIST_INTERNAL_H_ */

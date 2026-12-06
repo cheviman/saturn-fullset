@@ -4,7 +4,7 @@
  *                  harness, runs it N frames with the input steps given, writes the frame as a PNG and, with
  *                  --dump, the chips' memories: sound RAM, the SCSP's registers and its slots as htmlsaturn
  *                  decodes them too (#84). The check of the frame is not here: sdk/tests/framecheck.py does it
- *                  for both emulators (#154), and the native saturn_headless takes the same arguments.
+ *                  for both emulators (#154), and the native chevoz_headless takes the same arguments.
  *    Version:      0.5.0
  *    Created:      17-11-2026
  *    Modified:     22-11-2026

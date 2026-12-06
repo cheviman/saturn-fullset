@@ -2,16 +2,20 @@
  *    Name:         list.c
  *    Description:  SGL's VDP1 list (#18, #271): what a frame's sprites and models become, from spec/sgl/sprite.md's
  *                  "The list of a frame", with slWindow and slZdspLevel (spec/sgl/polygon.md)
- *    Version:      0.1.1
+ *    Version:      0.3.0
  *    Created:      30-11-2026
- *    Modified:     02-12-2026 (0.1.1: _sgl_words_swap for slDispSpriteHV's turn, #401)
+ *    Modified:     05-12-2026 (0.2.0: END's 15 words and the opening tables' CTRL and LINK in every frame, #319)
+ *                  05-12-2026 (0.2.1: slZdspLevel's levels never measured and _sgl_list_open's wait, marked, #18)
+ *                  06-12-2026 (0.2.2: the four corners outside, measured with no rule, marked, #386)
+ *                  06-12-2026 (0.3.0: sprite.md's corner put first when all four are outside, #386)
  *    Author:       Sebastian Toyos
  *
  *    Why this isn't liblayer2d's draw_list (#15): draw_list opens its list once and sorts all of it together,
  *    and SGL's has a second window in the middle, with its own two tables, and sorts each window alone. draw_list
  *    stops the program on a list that is full or a coordinate out of range, where SGL's calls return 0. It
- *    writes its three opening tables whole and an END of 32 bytes, and libsgl leaves the words slInitSystem
- *    leaves (#319) and END's other words. It also makes each command from its own description, so it couldn't
+ *    writes its three opening tables whole and an END of 32 bytes, and libsgl writes only the words system.md
+ *    says SGL's frames write (#319, #350): END's 15 and not its 16th. It also makes each command from its own
+ *    description, so it couldn't
  *    hold slSetSprite's words as they are given, or a model that is only read at slSynch. Nothing of its
  *    behaviour changes: what both need is the sort by depth, and this one links the slots instead of sorting an
  *    array of indices.
@@ -47,12 +51,39 @@
 #define SGL_CTRL_USER_CLIP	0x0008
 #define SGL_CTRL_LOCAL		0x000A
 
+/* The first window's two tables as slInitSystem writes them and the frames write again (system.md, "VDP1 VRAM", m224
+ * and "Which of those words SGL writes", #350): user clipping CMDCTRL 1008 CMDLINK 0008, local coordinates 100A
+ * and 000C. gen_base_state.py checks them against system.md. */
+#define SGL_FIRST_USER_CLIP_CTRL	0x1008
+#define SGL_FIRST_USER_CLIP_LINK	0x0008
+#define SGL_FIRST_LOCAL_CTRL		0x100A
+#define SGL_FIRST_LOCAL_LINK		0x000C
+
+/* END, in table 3 after slInitSystem and in the table after a frame's last command (system.md, "VDP1 VRAM", "Which
+ * of those words SGL writes", #350): SGL writes its 15 words, CMDCTRL 8000 and seven longwords past it, and not
+ * the 16th (+1E). The longwords at +02 and +06 are the addresses of the program's SortList and Zbuffer variables;
+ * the five from +0A to +1D are addresses of SGL's own link. */
+#define SGL_END_WORDS		15
+#define SGL_END_SORT_LIST	1	/* the word index of the longword at +02 */
+#define SGL_END_ZBUFFER		3	/* at +06 */
+#define SGL_END_LINK		5	/* +0A, the first of the five */
+/* //? The five longwords of SGL's link: system.md doesn't give them and a verdict doesn't compare them (spec/README.md,
+ * "Asking for a verdict", Sebas 01-12-2026, #412); no address of libsgl's stands for them. libsgl writes them, as
+ * SGL does, so what was there doesn't show through, with 0. */
+#define SGL_END_LINK_VALUE	0x0000
+#define SGL_WORD_BITS		16
+
 #define SGL_WINDOWS		2	/* a frame's (CGADDRESS's sentence in interface.json) */
 #define SGL_WINDOW_COMMANDS	2	/* the second one's user clipping and local coordinates */
 
 /* 80.0 after slInitSystem, the same as slZdspLevel(1) gives: 160.0 shifted once (sprite.md). */
 #define SGL_ZDSP_LEVEL_START	1
-/* A FIXED has no more to shift out. //? slZdspLevel was measured at 1, 2, 3 and 7. */
+/* The near plane is the screen's distance shifted right by the level (sprite.md: 80.0 with 1, 40.0 with 2, 20.0 with
+ * 3, 1.25 with 7; polygon.md, the same planes in what is drawn at 1, 2, 3 and 7). Every other level is this rule
+ * carried on, not a measurement (#18): //? level 0, 4 to 6 and 8 up were never measured drawing anything;
+ * polygon.md's slZdspLevel(0x8000) and slZdspLevel(0xFFFF) were called in a case that drew nothing and the dump
+ * showed no change, so what SGL makes of them is not known. A shift of 32 or more is undefined in C, so the level
+ * stops at 31, where a FIXED has nothing left to shift out: that is C's limit, not SGL's. */
 #define SGL_ZDSP_LEVEL_MAX	31
 
 /* The key is sorted a byte at a time. */
@@ -124,7 +155,8 @@ _sgl_list_init(uint16_t width, uint16_t height)
 }
 
 /* The first call of a frame: the frame before has to be out of SpriteBuf and SortList, which it is when slSynch
- * has waited for a V-blank-out. When slSynch returned at once (SynchCount below 0), it is waited for here. */
+ * has waited for a V-blank-out. When slSynch returned at once (SynchCount below 0), it is waited for here, with no
+ * limit: from a V-blank handler, or with the V-blank-out masked, it never returns (#18; libsgl.h says where). */
 static void
 _sgl_list_open(void)
 {
@@ -250,6 +282,47 @@ _sgl_words_swap(uint16_t *command, uint32_t a, uint32_t b)
 	}
 }
 
+/* A coordinate as the rule for four corners outside weighs it (sprite.md, "The corner a command starts at", #386
+ * item 8): v at 0 or more, -v - 1 below 0. */
+static int32_t
+_sgl_corner_weight(int32_t v)
+{
+	return (v >= 0) ? v : (-v - 1);
+}
+
+/* The corner put first when all four are outside the window (sprite.md, "The corner a command starts at", #386
+ * item 8; the 8191 calls of records/list_corners_out.txt): A stays first when its x and y have different signs,
+ * 0 counting with the positives. If not, the one of B, C and D with the least x' + y' (_sgl_corner_weight), the
+ * earliest of them on a tie; A isn't compared with them. x and y are the command's, whole dots from the
+ * window's center. //? Measured with slDispSprite4P and slPutPolygon quads only: slDispSpriteHV with an angle
+ * wasn't measured with the four outside, and 9 of 15 quads with a point SGL brings closer don't follow it
+ * (polygon.md, "Points very far out", which polygon.c doesn't do either). */
+static uint32_t
+_sgl_corner_outside_first(const uint16_t *command)
+{
+	const int32_t xa = (int16_t)command[SGL_CMD_XA];
+	const int32_t ya = (int16_t)command[SGL_CMD_YA];
+
+	if ((xa < 0) != (ya < 0)) {
+		return 0;
+	}
+
+	uint32_t first = 1;
+	int32_t least = INT32_MAX;
+
+	for (uint32_t k = 1; k < SGL_CORNERS; k++) {
+		const int32_t weight = _sgl_corner_weight((int16_t)command[SGL_CMD_XA + k * 2]) +
+		    _sgl_corner_weight((int16_t)command[SGL_CMD_YA + k * 2]);
+
+		if (weight < least) {
+			least = weight;
+			first = k;
+		}
+	}
+
+	return first;
+}
+
 void
 _sgl_list_corners_turn(uint16_t *command, const sgl_window_t *window)
 {
@@ -257,27 +330,24 @@ _sgl_list_corners_turn(uint16_t *command, const sgl_window_t *window)
 	const int32_t right = window->right - window->center_x;
 	const int32_t top = window->top - window->center_y;
 	const int32_t bottom = window->bottom - window->center_y;
-	uint32_t inside = SGL_CORNERS;
-	bool all_left = true;
-	bool all_above = true;
+	uint32_t first = SGL_CORNERS;
 
 	for (uint32_t k = SGL_CORNERS; k > 0; k--) {
 		const int32_t x = (int16_t)command[SGL_CMD_XA + (k - 1) * 2];
 		const int32_t y = (int16_t)command[SGL_CMD_YA + (k - 1) * 2];
 
 		if ((x >= left) && (x <= right) && (y >= top) && (y <= bottom)) {
-			inside = k - 1;
+			first = k - 1;
 		}
-		all_left = all_left && (x < left);
-		all_above = all_above && (y < top);
+	}
+	if (first == SGL_CORNERS) {
+		first = _sgl_corner_outside_first(command);
 	}
 
-	/* The first corner inside becomes A: B is across from it, D down and C both. With none inside, across
-	 * when they are all left of the window and down when they are all above it. //? The four outside in
-	 * different directions aren't measured: each direction on its own here. */
-	const bool none = (inside == SGL_CORNERS);
-	const bool across = none ? all_left : ((inside == 1) || (inside == 2));
-	const bool down = none ? all_above : ((inside == 2) || (inside == 3));
+	/* The first corner inside, or the rule's with none inside, becomes A: B is across from it, D down and C
+	 * both, and CMDCTRL's direction bits turn over with it (sprite.md). */
+	const bool across = (first == 1) || (first == 2);
+	const bool down = (first == 2) || (first == 3);
 
 	if (across) {
 		_sgl_words_swap(command, SGL_CMD_XA, SGL_CMD_XB);
@@ -434,13 +504,34 @@ _sgl_list_word_write(uint32_t table, uint32_t word, uint16_t value)
 }
 
 void
+_sgl_list_end_write(uint32_t table)
+{
+	const uint32_t sort_list = (uint32_t)(uintptr_t)&SortList;
+	const uint32_t zbuffer = (uint32_t)(uintptr_t)&Zbuffer;
+
+	_sgl_list_word_write(table, SGL_CMD_CTRL, SGL_CTRL_END);
+	_sgl_list_word_write(table, SGL_END_SORT_LIST, (uint16_t)(sort_list >> SGL_WORD_BITS));
+	_sgl_list_word_write(table, SGL_END_SORT_LIST + 1, (uint16_t)sort_list);
+	_sgl_list_word_write(table, SGL_END_ZBUFFER, (uint16_t)(zbuffer >> SGL_WORD_BITS));
+	_sgl_list_word_write(table, SGL_END_ZBUFFER + 1, (uint16_t)zbuffer);
+	for (uint32_t w = SGL_END_LINK; w < SGL_END_WORDS; w++) {
+		_sgl_list_word_write(table, w, SGL_END_LINK_VALUE);
+	}
+}
+
+void
 _sgl_list_upload(void)
 {
 	if (!_sgl_list.ready) {
 		return;
 	}
 
-	/* The first window's words, in the tables slInitSystem wrote: the others stay as they are (#319). */
+	/* The first window's tables: the words slInitSystem writes in them, which the frames write again (system.md,
+	 * #350); the others stay as they are (#319). */
+	_sgl_list_word_write(SGL_TABLE_USER_CLIP, SGL_CMD_CTRL, SGL_FIRST_USER_CLIP_CTRL);
+	_sgl_list_word_write(SGL_TABLE_USER_CLIP, SGL_CMD_LINK, SGL_FIRST_USER_CLIP_LINK);
+	_sgl_list_word_write(SGL_TABLE_LOCAL, SGL_CMD_CTRL, SGL_FIRST_LOCAL_CTRL);
+	_sgl_list_word_write(SGL_TABLE_LOCAL, SGL_CMD_LINK, SGL_FIRST_LOCAL_LINK);
 	_sgl_list_word_write(SGL_TABLE_USER_CLIP, SGL_CMD_XA, (uint16_t)_sgl_list.first_window.left);
 	_sgl_list_word_write(SGL_TABLE_USER_CLIP, SGL_CMD_YA, (uint16_t)_sgl_list.first_window.top);
 	_sgl_list_word_write(SGL_TABLE_USER_CLIP, SGL_CMD_XC, (uint16_t)_sgl_list.first_window.right);
@@ -448,8 +539,10 @@ _sgl_list_upload(void)
 	_sgl_list_word_write(SGL_TABLE_LOCAL, SGL_CMD_XA, (uint16_t)_sgl_list.first_window.center_x);
 	_sgl_list_word_write(SGL_TABLE_LOCAL, SGL_CMD_YA, (uint16_t)_sgl_list.first_window.center_y);
 
-	/* END after the last command, its CMDCTRL alone: nothing past it is written (sprite.md). */
-	_sgl_list_word_write(SGL_TABLE_FIRST + _sgl_list.transfer_count, SGL_CMD_CTRL, SGL_CTRL_END);
+	/* END after the last command, its 15 words: nothing past it is written (sprite.md, system.md). //? With slInitSystem's
+	 * frame count -1 SGL's frames also write the first 15 words of table 4 (system.md, fm1, TV_320x224); with what,
+	 * and in the other resolutions, isn't given, so libsgl doesn't. */
+	_sgl_list_end_write(SGL_TABLE_FIRST + _sgl_list.transfer_count);
 
 #if SGL_INTERRUPTS
 	if (_sgl_list.transfer_count > 0) {

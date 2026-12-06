@@ -146,7 +146,7 @@ def main():
 	print(f"emulator: {run}")
 
 	if run.kind != "native":
-		print("fix16_mat33_cxx.py: --sci-out is the native emulator's (saturn_headless, #149); htmlsaturn stays as "
+		print("fix16_mat33_cxx.py: --sci-out is the native emulator's (chevoz_headless, #149); htmlsaturn stays as "
 			"it is", file=sys.stderr)
 		return 2
 

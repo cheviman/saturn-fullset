@@ -2,9 +2,9 @@
  *    Name:         work.c
  *    Description:  The work area of libsgl's list test (#18, #271): the 22 variables a program defines
  *                  (spec/sgl/system.md, #260), with the sizes of one of list_limits.txt's programs
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     06-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The buffers have the sizes of libsgl's own work area (workarea.c), whatever the variables say, as the
@@ -35,6 +35,11 @@ static _Alignas(BUF_ALIGN) uint8_t _pbuffer[USUAL_PBUFFER_SIZE * HOST_TIMES];
 static _Alignas(BUF_ALIGN) uint8_t _sprite_buf[USUAL_SPRITE_BUF_SIZE * HOST_TIMES];
 static _Alignas(BUF_ALIGN) uint8_t _sort_list[USUAL_SORT_LIST_SIZE * HOST_TIMES];
 
+/* Zbuffer is only an address on the PC: list.c writes &Zbuffer into a table's link longwords (#319), which
+ * sgl_list.py leaves out, and nothing of libsgl's reads the buffer (as the disc's, below). */
+static _Alignas(BUF_ALIGN) uint8_t _zbuffer[BUF_ALIGN];
+
+const void *Zbuffer = _zbuffer;
 const void *Pbuffer = _pbuffer;
 const void *SpriteBuf = _sprite_buf;
 const void *SortList = _sort_list;

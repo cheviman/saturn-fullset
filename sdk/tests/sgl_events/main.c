@@ -4,9 +4,10 @@
  *                  event.md's records, each the records' control program (slInitSystem, 8 frames, the case, more
  *                  frames) around one case, which prints the lists over the master's SCI; sgl_events.py reads
  *                  them from --sci-out and compares them with event.md.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      29-11-2026
  *    Modified:     30-11-2026 (0.2.0: the lines on the screen too, for the console)
+ *                  05-12-2026 (0.3.0: the master's vector table before slInitSystem and after the frames, #364)
  *    Author:       Sebastian Toyos
  *
  *    0.2.0: every line still goes out over the SCI as 0.1.0 printed it, and a copy stays in _store: the console
@@ -18,8 +19,14 @@
  *    libsgl's copy of the VDP2 registers to Janus's shadow at the V-blank-in, which would cover dbgio's. The
  *    lists are done by then, so what the test measures is as in 0.1.0; what the screen writes (the font at
  *    VDP2 VRAM 0x7C000, the page at 0x7E000, color RAM's palette 127) is what sgl_events.py sets aside when it
- *    compares the control's dumps with s2's. s9 stops in its address error before the screen: the native shows
- *    Janus's exception screen there; the console showed only its green back colour (30-11-2026, //? #348).
+ *    compares the control's dumps with s2's. s9 stops in its address error before the screen. Until 0.3.0 the native
+ *    showed Janus's exception screen there and the console only its green back colour (30-11-2026, //? #348); since
+ *    #364 libsgl leaves the BIOS's exception vectors, as SGL does, and the screen is the BIOS handler's.
+ *
+ *    0.3.0 (#364): the 128 longwords of the master's vector table (at VBR) are read before slInitSystem and again
+ *    after the 8 frames, and "<scenario> frames vectors changed=" lists the vectors that differ (system.md, "The
+ *    exception vectors": none). TEST_CRASH_SCREEN 1 asks libsgl for Janus's crash screen first (libsgl.h): the
+ *    vectors control, whose line must list the exceptions Janus writes.
  *
  *    Written from event.md's description of #306's probe, not from that probe (the spec side's, which this side
  *    doesn't read): before slInitSystem every byte of EventBuf and WorkBuf, the five list variables and every
@@ -50,6 +57,7 @@
 #include <janus.h>
 
 #include <sgl.h>
+#include <libsgl.h>
 
 #ifndef TEST_SCENARIO
 #error "TEST_SCENARIO is set by CMakeLists.txt: the scenario of event.md's records"
@@ -58,6 +66,13 @@
 #ifndef TEST_SCENARIO_FILL
 #define TEST_SCENARIO_FILL	1
 #endif
+
+#ifndef TEST_CRASH_SCREEN
+#define TEST_CRASH_SCREEN	0
+#endif
+
+/* The master's vector table: 128 longwords at VBR (SH7604 hardware manual, 4.1.3 and table 4.3, pp. 64-66). */
+#define TEST_VECTORS		128
 
 /* The records' control program (event.md, "How these were measured"): slInitSystem(TV_320x224, NULL, 1), then 8
  * frames before the case. */
@@ -619,6 +634,44 @@ _fill(void)
 }
 #endif
 
+/* The master's vector table before slInitSystem (0.3.0, #364). */
+static uint32_t _vectors[TEST_VECTORS];
+
+static const uint32_t *
+_vbr_table(void)
+{
+	uint32_t vbr;
+
+	__asm__ volatile ("stc vbr, %0" : "=r" (vbr));
+
+	return (const uint32_t *)vbr;
+}
+
+static void
+_vectors_keep(void)
+{
+	memcpy(_vectors, _vbr_table(), sizeof(_vectors));
+}
+
+/* The vectors whose longword differs from _vectors', as their numbers. */
+static void
+_print_vectors(const char *step)
+{
+	const uint32_t * const table = _vbr_table();
+	uint32_t n = 0;
+
+	for (uint32_t v = 0; v < TEST_VECTORS; v++) {
+		if (table[v] != _vectors[v]) {
+			_tokens[n].kind = TEST_TOKEN_INDEX;
+			_tokens[n].index = (int32_t)v;
+			n++;
+		}
+	}
+	char *out = _text;
+	_runs_write(&out, _tokens, n);
+	_say("%s %s vectors changed=%s\n", TEST_NAME, step, _text);
+}
+
 /* What slInitSystem and the frames leave (event.md: in all 18 scenarios, before slInitEvent). */
 static void
 _print_untouched(const char *step)
@@ -941,6 +994,10 @@ main(void)
 #if TEST_SCENARIO_FILL
 	_fill();
 #endif
+#if TEST_CRASH_SCREEN
+	sgl_crash_screen_set();
+#endif
+	_vectors_keep();
 
 	slInitSystem(TEST_TV_320X224, NULL, TEST_FRAMES);
 	_print_untouched("init");
@@ -949,6 +1006,7 @@ main(void)
 		slSynch();
 	}
 	_print_untouched("frames");
+	_print_vectors("frames");
 
 	_say("%s start\n", TEST_NAME);
 	if (_test_switch.on) {

@@ -2,28 +2,29 @@
  *    Name:         polygon.c
  *    Description:  SGL's flat models (#18, #271): slPutPolygon, slPutPolygonS, slPutPolygonX and slDispPolygon, from
  *                  spec/sgl/polygon.md, with each rule's records in spec/sgl/records/
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     06-12-2026 (0.2.0: in libsgl.a, with Single_Plane's value and only the flag's bit 0, #386)
  *    Author:       Sebastian Toyos
  *
- *    //? Not in libsgl.a yet (build-files.mk): a face's plane is ATTR's flag, and spec/ names Single_Plane and
- *    Dual_Plane without their values (#386). This file names Single_Plane, so it builds once sl_def.h has it.
- *    sdk/tests/sgl_list.py checks it meanwhile with two values of its own, which say nothing about SGL's.
+ *    A face's plane is ATTR's flag: Single_Plane 0 and Dual_Plane 1 (interface.json), and only its bit 0 counts
+ *    (polygon.md, "The ATTR's flag").
  *
  *    A call keeps the matrix, the near plane and the screen's distance, and SGL reads the model after it returns
  *    (sprite.md, "When SGL reads a model"): here slSynch does, with the points transformed in Pbuffer, 16
  *    bytes each (MaxVertices of them, system.md).
  *
- *    Two rules are the ones every flat model of the records follows, and spec/ doesn't state them (#386):
- *    - The perspective: the scale is the screen's distance over z, cut to 16.16, and each coordinate times it is
+ *    Two rules every flat model of the records follows, which polygon.md states since #386:
+ *    - The projection: the scale is the screen's distance over z, cut to 16.16, and each coordinate times it is
  *      rounded down. At z 100 a quad of 40 by 40 goes from -32 to 31, and the exact division would give 32.
- *    - A Single_Plane face with perspective is drawn when its normal points at the eye: the dot product of the
- *      normal and the face's first point, both after the matrix, is negative. Without perspective it is the
- *      normal's z.
- *    Textured, lit, shaded and depth-shaded faces, and UseNearClip, have no rule in spec/ for a model: their
- *    options in ATTR's sort byte aren't looked at, and the command is the flat one. //? A point further than 512
- *    dots from the center isn't brought closer, as SGL does by a rule spec/ doesn't have.
+ *      //? polygon.md clears the distance's fraction first: the same while the distance is slInitSystem's 160.0,
+ *      the only one libsgl has, since slPerspective isn't written (#386).
+ *    - Which side is the front: a Single_Plane face with perspective is drawn when its normal points at the eye,
+ *      the dot product of the normal and the point its Vertices[0] names, both after the matrix, negative.
+ *      Without perspective it is the normal's z.
+ *    //? Textured, lit, shaded and depth-shaded faces, and UseNearClip: their options in ATTR's sort byte aren't
+ *    looked at, and the command is the flat one; polygon.md's "Options in a model" (#386) isn't followed yet. A
+ *    point further than 512 dots from the center isn't brought closer, as SGL does by a rule spec/ doesn't have.
  */
 
 #include <stddef.h>
@@ -38,6 +39,10 @@
 
 /* ATTR's sort byte: its SORT_ value (interface.json), the bits under UseTexture. */
 #define SGL_SORT_MASK		(UseTexture - 1)
+
+/* ATTR's flag: only bit 0 counts, 1 drawn from both sides and 0 from the front only; bits 1 to 7 changed nothing
+ * (polygon.md, "The ATTR's flag", 1024 faces). Dual_Plane is that bit. */
+#define SGL_PLANE_MASK		Dual_Plane
 
 /* slDispPolygon's second argument: 0 uses the first ATTR for every face, and 1, 2, 3, 5 and 6 each face's own.
  * //? The other values aren't measured: each face's own. */
@@ -187,7 +192,7 @@ _sgl_model_draw(sgl_slot_t *first)
 
 		/* SORT_BFR has no key of its own: it takes the last drawn face's, and without one isn't drawn. */
 		if (((sort == SORT_BFR) && !drawn) || !_sgl_face_depths(depths, corners, model.near, far) ||
-		    ((attr->flag == Single_Plane) && _sgl_face_away(face, corners[0], &model))) {
+		    (((attr->flag & SGL_PLANE_MASK) == Single_Plane) && _sgl_face_away(face, corners[0], &model))) {
 			continue;
 		}
 		if (sort != SORT_BFR) {

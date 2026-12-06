@@ -21,7 +21,7 @@ Some tests print lines of their own between Unity's, which Unity doesn't judge, 
 The first draft of this script was the local worker's, reviewed.
 
 The discs are either built from sdk/tests/cjson (the reference build of the sdk gives the toolchain and the
-settings, as stdio.py does) or taken from --discs. The emulator is the native one (saturn_headless),
+settings, as stdio.py does) or taken from --discs. The emulator is the native one (chevoz_headless),
 as --sci-out is its option; htmlsaturn has no such option and stays as it is.
 
     py sdk/tests/cjson.py [reference] [--discs DIR] [--emulator native|htmlsaturn|PATH]
@@ -266,7 +266,7 @@ def main():
 	print(f"emulator: {run}")
 
 	if run.kind != "native":
-		print("cjson.py: --sci-out is the native emulator's (saturn_headless, #149); htmlsaturn stays as it is", file=sys.stderr)
+		print("cjson.py: --sci-out is the native emulator's (chevoz_headless, #149); htmlsaturn stays as it is", file=sys.stderr)
 		return 2
 
 	base = keep if keep else Path(tempfile.mkdtemp(prefix="janus-cjson-"))

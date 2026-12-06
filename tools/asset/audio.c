@@ -2,9 +2,9 @@
  *    Name:         audio.c
  *    Description:  satasset's audio input (#50): see audio.h. The WAV reader, the hand-off to ffmpeg for every
  *                  other format, the resampler and the conversion to 16-bit PCM.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     05-12-2026
  *    Author:       Sebastian Toyos
  *
  *    Written from the RIFF/WAVE format and from the Kaiser window's design formulas (J. F. Kaiser, "Nonrecursive
@@ -449,12 +449,24 @@ audio_resample(Audio *audio, uint32_t rate)
 	// Every phase's taps when there are few phases, or one phase's worked out again at each output sample.
 	const int tabulated = (step_den <= RESAMPLE_PHASES_MAX && step_den <= out_frames);
 	double *table = malloc((size_t)(tabulated ? step_den : 1) * (size_t)count * sizeof(double));
-	if (!out || !table) {
+	// Each channel's samples one after the other, so a tap's sample is the next one in memory: 96 and 192 kHz take two
+	// and four times the taps of 48 kHz (#17).
+	float *planes = malloc(((size_t)audio->frames * channels + 1) * sizeof(float));
+	if (!out || !table || !planes) {
 		fprintf(stderr, "satasset: out of memory\n");
 		free(out);
 		free(table);
+		free(planes);
 		return 1;
 	}
+	for (unsigned c = 0; c < channels; c++) {
+		for (unsigned long f = 0; f < audio->frames; f++) {
+			planes[(size_t)c * audio->frames + f] = audio->samples[(size_t)f * channels + c];
+		}
+	}
+	// Nothing reads the interleaved samples from here on: freed now, the copy takes no more memory than they did.
+	free(audio->samples);
+	audio->samples = NULL;
 	if (tabulated) {
 		for (uint64_t phase = 0; phase < step_den; phase++) {
 			phase_taps(&kernel, (double)phase / (double)step_den, table + (size_t)phase * (size_t)count);
@@ -472,21 +484,41 @@ audio_resample(Audio *audio, uint32_t rate)
 		} else {
 			phase_taps(&kernel, (double)phase / (double)step_den, table);
 		}
+		// Past either end the sound is silence: the taps there are left out, which adds the others in the same order as
+		// a test at each tap did, so the sums are the same numbers (#17).
+		const int64_t first = centre - kernel.half;
+		const int from = (first < 0) ? (int)-first : 0;
+		int to = count;
+		if (first + count > (int64_t)audio->frames) {
+			to = (int)((int64_t)audio->frames - first);
+		}
+		// Stereo's two sums in the same pass over the taps: each is still added in its own order, and the processor
+		// can work on the two at once.
+		if (channels == 2) {
+			const float *left = planes;
+			const float *right = planes + audio->frames;
+			double sum_left = 0.0;
+			double sum_right = 0.0;
+			for (int i = from; i < to; i++) {
+				sum_left += taps[i] * left[first + i];
+				sum_right += taps[i] * right[first + i];
+			}
+			out[(size_t)n * 2] = (float)sum_left;
+			out[(size_t)n * 2 + 1] = (float)sum_right;
+			continue;
+		}
 		for (unsigned c = 0; c < channels; c++) {
+			const float *plane = planes + (size_t)c * audio->frames;
 			double sum = 0.0;
-			// Past either end the sound is silence.
-			for (int i = 0; i < count; i++) {
-				const int64_t at = centre + i - kernel.half;
-				if (at >= 0 && (uint64_t)at < audio->frames) {
-					sum += taps[i] * audio->samples[(size_t)at * channels + c];
-				}
+			for (int i = from; i < to; i++) {
+				sum += taps[i] * plane[first + i];
 			}
 			out[(size_t)n * channels + c] = (float)sum;
 		}
 	}
 
+	free(planes);
 	free(table);
-	free(audio->samples);
 	audio->samples = out;
 	audio->frames = out_frames;
 	audio->rate = rate;

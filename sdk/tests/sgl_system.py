@@ -4,9 +4,9 @@ Description:  libsgl's base state test on the native emulator (#18, #255): build
               build of the sdk, runs each disc with --dump, and compares the chips' state with the records
               spec/sgl/system.md gives for that mode, and with what the BIOS left (#269); of VDP1's command
               tables, the words slInitSystem writes and the ones it leaves (#319).
-Version:      0.6.0
+Version:      0.7.0
 Created:      28-11-2026
-Modified:     03-12-2026
+Modified:     05-12-2026
 Author:       Sebastian Toyos
 
 The expected values are read from spec/sgl/system.md at run time, never copied into this script, because the
@@ -23,19 +23,25 @@ IP the disc boots with (system.md, #260), and system.md's reference booted with 
 shown (the verdict compares both with Janus's IP, decisions.md). The start disc reads SR and GBR at main and a
 thread-local variable, against system.md's "What SGL's start does before main". The fill disc fills VDP1's four
 command tables with a mark before slInitSystem: the words slInitSystem writes hold system.md's values, the others
-the mark (#319).
+the mark (#319). Which words slInitSystem writes is read from system.md ("Which of those words SGL writes", #350): of
+table 3, END, its CMDCTRL is system.md's, the longwords at 0x62 and 0x66 the addresses of the disc's own SortList and
+Zbuffer variables (read from its ELF), and the five after them, SGL's link's, are only checked written (the mark gone):
+a verdict doesn't compare them (spec/README.md, #412). The whole VDP1 VRAM's hash system.md gives for m224 is only shown
+since then: no bytes put back can make it, those longwords being the record's own program's.
 
 SGL's own cells (#362): the two 9664-byte regions system.md gives only by hash hold libsgl's own block,
 sdk/janus/libsgl/cells.bin, after slInitSystem, and every mode's disc holds that block exactly once, the one the judge
 finds and replaces with SGL's (#362).
 
 The controls, each of which must fail: --control twice builds the discs with a second copy of the block in the
-program, --control empty clears the region at 0x25E60040 after slInitSystem (#362), --control whole writes after
-slInitSystem every command table word libsgl leaves (#319).
+program, --control empty clears the region at 0x25E60040 after slInitSystem (#362), --control word writes after
+slInitSystem one word more than system.md's (#319, #350: table 0's CMDXA, which libsgl wrote before #350's answer),
+--control whole every command table word libsgl leaves (#319).
 
     py sdk/tests/sgl_system.py <reference> --control twice
     py sdk/tests/sgl_system.py <reference> --control empty
     py sdk/tests/sgl_system.py <reference> --control whole
+    py sdk/tests/sgl_system.py <reference> --control word
 
 The field's length in the 352 family (#269): m224 and m704 also run with --audio to frame 1200 and to frame 1500, and
 the samples between the two, 300 fields after slInitSystem, must be as many in m704 as in m224, within a tenth of a
@@ -71,7 +77,7 @@ FRAMES = 1200
 # libsgl's own cells (#362), the block slInitSystem copies to both regions, as the repository holds it.
 CELLS_BIN = Path(__file__).resolve().parent.parent / "janus" / "libsgl" / "cells.bin"
 # The controls (#362, #319): the CMake project's SGL_SYSTEM_CONTROL (sgl_system/CMakeLists.txt).
-CONTROLS = ("twice", "empty", "whole")
+CONTROLS = ("twice", "empty", "whole", "word")
 
 # The field's length (#269): the system clocks (SMPC User's Manual ST-169-R1, Table 1.1, NTSC) and the cycles a field
 # takes in each family, measured on the console (sdk/tests/field_length, #197), and --audio's rate (the native's
@@ -128,27 +134,95 @@ CMD_FIELDS = (
 TABLE_WORDS = 16
 TABLE_COUNT = 4
 
-# The words of each table slInitSystem writes (#319); the others keep what was in VDP1 VRAM. system.md gives the
-# tables as SGL leaves them, not which words SGL writes:
-# - tables 0 and 1: every word it gives. Their CMDXC and CMDYC follow slInitSystem's first argument ("VDP1 VRAM",
-#   m240tex to m704), so SGL writes them; the rest hold the record's values with either IP ("SaturnRingLib's IP.BIN
-#   and Janus's IP" puts the 17 bytes the IP changes in table 2). //? Word by word (#350).
-# - table 2: "the words of VDP1 command table 2 SGL does not write" follow the IP, unnamed. CMDXA and CMDYA follow
-#   the first argument; //? CMDCTRL and CMDLINK written, the eleven the local coordinate set command ignores left
-#   (ST-013-R3 7.3; #350).
-# - table 3, END: past it the VDP1 reads nothing, and its words are not constant: they follow the program's layout
-#   ("VDP1 VRAM"; ST-013-R3 7.10). Only CMDCTRL. //? Whether SGL writes the others (#350).
-# - every table's 16th word: system.md doesn't give it and libsgl doesn't write it.
-TABLE_WRITTEN = (
-	CMD_FIELDS,
-	CMD_FIELDS,
-	("CMDCTRL", "CMDLINK", "CMDXA", "CMDYA"),
-	("CMDCTRL",),
-)
+# The words of each table slInitSystem writes are read from system.md ("VDP1 VRAM", "Which of those words SGL
+# writes", #350) when the script starts, into TABLE_WRITTEN; the others keep what was in VDP1 VRAM, every table's
+# 16th word among them.
+WRITTEN_HEAD = "- slInitSystem writes these, and no other word"
+TABLE_BYTES = 2 * TABLE_WORDS
+TABLE_WRITTEN = None
+# Table 3 is END: its CMDCTRL is the value system.md gives, and of the seven longwords after it, two are the addresses
+# of program variables system.md names (read into END_ADDRESSES: their byte offset in VDP1 VRAM and the variable),
+# and the rest are addresses of SGL's own link, which a verdict doesn't compare (spec/README.md, "Asking for a
+# verdict", #412): only that they are written.
+END_TABLE = 3
+END_ADDRESSES = None
+# The symbols' prefix in an SH ELF (GCC's __USER_LABEL_PREFIX__ for sh-elf).
+SYMBOL_PREFIX = "_"
+
+
+def read_written(system_md_path):
+	"""TABLE_WRITTEN and END_ADDRESSES from system.md: for each table, the fields slInitSystem writes, each line's byte
+	ranges checked against its fields; and the two longwords after END that are a program's variables."""
+	global TABLE_WRITTEN, END_ADDRESSES
+	text = Path(system_md_path).read_text(encoding="utf-8")
+	sec = text[text.index("### VDP1 VRAM"):text.index("### VDP2 VRAM")]
+	found = {}
+	for k, names, ranges in re.findall(r"\n  - table (\d): ([^\n(]+?) \(([^)]+)\)[;.]", sec[sec.index(WRITTEN_HEAD):]):
+		span = re.fullmatch(r"its (\d+) words, (CMD[A-Z]+) to (CMD[A-Z]+)", names.strip())
+		if span:
+			fields = CMD_FIELDS[CMD_FIELDS.index(span.group(2)):CMD_FIELDS.index(span.group(3)) + 1]
+			if len(fields) != int(span.group(1)):
+				raise ValueError(f"table {k}: {names} isn't {span.group(1)} words")
+		else:
+			fields = tuple(names.strip().split(", "))
+		got = set()
+		for r in ranges.split(", "):
+			a, b = (int(x, 16) for x in r.split("-"))
+			got |= set(range(a, b + 1))
+		want = {int(k) * TABLE_BYTES + 2 * CMD_FIELDS.index(f) + i for f in fields for i in range(2)}
+		if got != want:
+			raise ValueError(f"table {k}: the fields {names} aren't the bytes ({ranges})")
+		found[int(k)] = tuple(fields)
+	if sorted(found) != list(range(TABLE_COUNT)):
+		raise ValueError(f"the list of the words slInitSystem writes has tables {sorted(found)}")
+	TABLE_WRITTEN = tuple(found[k] for k in range(TABLE_COUNT))
+	m = re.search(r"The ones at 0x([0-9A-F]+) and 0x([0-9A-F]+) are the addresses of the program's `(\w+)` and "
+		r"`(\w+)` variables", sec)
+	if not m:
+		raise ValueError("system.md names no program variables after END")
+	END_ADDRESSES = ((int(m.group(1), 16), m.group(3)), (int(m.group(2), 16), m.group(4)))
 
 
 def written(table, word):
 	return word < len(CMD_FIELDS) and CMD_FIELDS[word] in TABLE_WRITTEN[table]
+
+
+def elf_symbols(path, names):
+	"""The addresses of the named symbols in a 32-bit big-endian ELF (the SH-2's), from its symbol table."""
+	data = Path(path).read_bytes()
+	if data[:4] != b"\x7fELF" or data[4] != 1 or data[5] != 2:
+		raise ValueError(f"{path}: not a 32-bit big-endian ELF")
+	def u(fmt_size, at):
+		return int.from_bytes(data[at:at + fmt_size], "big")
+	shoff, shentsize, shnum = u(4, 0x20), u(2, 0x2E), u(2, 0x30)
+	sections = [(u(4, shoff + i * shentsize + 4), u(4, shoff + i * shentsize + 16), u(4, shoff + i * shentsize + 20),
+		u(4, shoff + i * shentsize + 24), u(4, shoff + i * shentsize + 36)) for i in range(shnum)]
+	found = {}
+	for kind, offset, size, link, entsize in sections:
+		if kind != 2:		# SHT_SYMTAB
+			continue
+		strtab = sections[link][1]
+		for at in range(offset, offset + size, entsize):
+			name_at = strtab + u(4, at)
+			name = data[name_at:data.index(b"\0", name_at)].decode("ascii", "replace")
+			if name in names:
+				found[name] = u(4, at + 4)
+	missing = [n for n in names if n not in found]
+	if missing:
+		raise ValueError(f"{path}: no symbol {', '.join(missing)}")
+	return found
+
+
+def end_expected(elf):
+	"""{word index of table 3: value} for the longwords after END that system.md names, from the disc's ELF."""
+	names = [SYMBOL_PREFIX + name for _at, name in END_ADDRESSES]
+	symbols = elf_symbols(elf, names)
+	out = {}
+	for (at, name), symbol in zip(END_ADDRESSES, names):
+		w = (at - END_TABLE * TABLE_BYTES) // 2
+		out[w] = symbols[symbol] >> 16
+		out[w + 1] = symbols[symbol] & 0xFFFF
+	return out
 
 
 def left_words():
@@ -214,7 +288,8 @@ def expected_state(system_md_path, map_h_path, run):
 	sec_end = section.index("### VDP2 VRAM")
 	sec = section[sec_start:sec_end]
 	for k in range(4):
-		m = re.search(rf"- table {k} \(0x[0-9A-Fa-f]+\):.*: (.*)", sec)
+		# The table's name, then its words up to the line's end: table 3's line goes on past END's word with prose.
+		m = re.search(rf"- table {k} \(0x[0-9A-Fa-f]+\): [^:\n]+: (.*)", sec)
 		if m:
 			vals = []
 			for field in CMD_FIELDS:
@@ -250,14 +325,7 @@ def expected_state(system_md_path, map_h_path, run):
 	if m:
 		grey = (int(m.group(1), 16), int(m.group(2)) + 1)
 
-	cram = (0, b"")
-	m = re.search(r"wrote color RAM only at (0x25F000[0-9A-Fa-f]{2}), (\d+) bytes:.*to ([0-9A-Fa-f]+)", section)
-	if m:
-		offset = int(m.group(1), 16) - CROM_BASE
-		count = int(m.group(2))
-		new_hex = m.group(3)
-		if len(new_hex) >= count * 2:
-			cram = (offset, bytes.fromhex(new_hex[:count * 2]))
+	cram = cram_rule(section)
 
 	vram = []
 	sgl_data = []
@@ -312,7 +380,44 @@ def expected_state(system_md_path, map_h_path, run):
 	}
 
 
-def compare(dump_dir, expected, cells):
+def table_expected(table, word, tables, end_words):
+	"""What a written word must hold: system.md's value, or for table 3 past END a variable's address from the ELF;
+	None for the longwords of SGL's link, which aren't compared."""
+	if table != END_TABLE or word == 0:
+		return tables[table][word]
+	return end_words.get(word)
+
+
+# system.md's color RAM rule (#412): white, a grey of one level in each of blue, green and red, a row of blues with
+# green and red 0, white; each word RGB 5:5:5 with bit 15 (ST-058-R2, color RAM modes 0 and 1).
+CRAM_RULE = (r"slInitSystem wrote color RAM only at 0x([0-9A-F]+), (\d+) bytes, the (\d+) words after the first one: "
+	r"([0-9A-F]{4}); a grey, bit (\d+) and (\d+) in each of blue \(bits 14 to 10\), green \(bits 9 to 5\) and red "
+	r"\(bits 4 to 0\); (\d+) blues, bit (\d+) and blue (\d+), (\d+), (\d+) and so on up to (\d+), green and red 0; "
+	r"([0-9A-F]{4})\.")
+CRAM_BLUE_SHIFT = 10
+CRAM_GREEN_SHIFT = 5
+
+
+def cram_rule(section):
+	"""(offset in color RAM, bytes) of the words system.md's rule makes."""
+	m = re.search(CRAM_RULE, section)
+	if not m:
+		raise ValueError("system.md's color RAM rule can't be read")
+	address, size, count = int(m.group(1), 16), int(m.group(2)), int(m.group(3))
+	first, grey_bit, level, blues, blue_bit, b0, b1, b2, last_blue, last = (m.group(k) for k in range(4, 14))
+	level = int(level)
+	grey = (1 << int(grey_bit)) | (level << CRAM_BLUE_SHIFT) | (level << CRAM_GREEN_SHIFT) | level
+	step = int(b1) - int(b0)
+	levels = list(range(int(b0), int(last_blue) + 1, step))
+	if int(b2) - int(b1) != step or len(levels) != int(blues):
+		raise ValueError("system.md's blues aren't a row of one step")
+	words = [int(first, 16), grey] + [(1 << int(blue_bit)) | (b << CRAM_BLUE_SHIFT) for b in levels] + [int(last, 16)]
+	if len(words) != count or 2 * count != size:
+		raise ValueError(f"the color RAM rule makes {len(words)} words, system.md says {count}")
+	return address - CROM_BASE, b"".join(w.to_bytes(2, "big") for w in words)
+
+
+def compare(dump_dir, expected, cells, end_words):
 	results = []
 	dump_dir = Path(dump_dir)
 
@@ -333,23 +438,25 @@ def compare(dump_dir, expected, cells):
 	else:
 		results.append(("VDP2 registers", "ok", ""))
 
-	# Only the words slInitSystem writes (TABLE_WRITTEN, #319): the others hold what was there, which the BIOS's
+	# Only the words slInitSystem writes (TABLE_WRITTEN, #319, #350): the others hold what was there, which the BIOS's
 	# bytes check below compares with pre's.
 	vdp1_vram = (dump_dir / "vdp1-vram.bin").read_bytes()
 	for k in range(TABLE_COUNT):
-		base = 2 * TABLE_WORDS * k
+		base = TABLE_BYTES * k
 		diffs = []
+		compared = 0
 		for i, field in enumerate(CMD_FIELDS):
-			if not written(k, i):
+			exp = table_expected(k, i, expected["tables"], end_words) if written(k, i) else None
+			if exp is None:
 				continue
-			exp = expected["tables"][k][i]
+			compared += 1
 			got = (vdp1_vram[base + 2 * i] << 8) | vdp1_vram[base + 2 * i + 1]
 			if got != exp:
-				diffs.append(f"{field} {got:04X} where system.md has {exp:04X}")
+				diffs.append(f"{field} {got:04X} where it must be {exp:04X}")
 		if diffs:
 			results.append((f"VDP1 table {k}", "DIFF", "; ".join(diffs)))
 		else:
-			results.append((f"VDP1 table {k}", "ok", ""))
+			results.append((f"VDP1 table {k}", "ok", f"{compared} words"))
 
 	step, count = expected["grey"]
 	diffs = []
@@ -369,14 +476,11 @@ def compare(dump_dir, expected, cells):
 
 	cram = (dump_dir / "cram.bin").read_bytes()
 	cram_off, cram_bytes = expected["cram"]
-	if cram_bytes:
-		got = cram[cram_off:cram_off + len(cram_bytes)]
-		if got != cram_bytes:
-			results.append(("color RAM", "DIFF", f"bytes at {cram_off:04X} differ"))
-		else:
-			results.append(("color RAM", "ok", ""))
+	got = cram[cram_off:cram_off + len(cram_bytes)]
+	if got != cram_bytes:
+		results.append(("color RAM", "DIFF", f"bytes at {cram_off:04X} differ"))
 	else:
-		results.append(("color RAM", "ok", ""))
+		results.append(("color RAM", "ok", f"{len(cram_bytes)} bytes at {cram_off:04X}"))
 
 	vdp2_vram = (dump_dir / "vdp2-vram.bin").read_bytes()
 	diffs = []
@@ -460,8 +564,11 @@ def differing_runs(a, b, skip=()):
 
 # What slInitSystem writes in VDP1 VRAM and color RAM (system.md): the command tables' words it writes
 # (TABLE_WRITTEN, #319), the grey ramp at 0x7FF00, and color RAM's 30 bytes at 0x002. The rest is what the BIOS left.
-VDP1_SGL_WRITES = tuple((2 * (TABLE_WORDS * t + w), 2 * (TABLE_WORDS * t + w) + 2)
-	for t in range(TABLE_COUNT) for w in range(TABLE_WORDS) if written(t, w)) + ((0x7FF00, 0x80000),)
+def vdp1_sgl_writes():
+	return tuple((2 * (TABLE_WORDS * t + w), 2 * (TABLE_WORDS * t + w) + 2)
+		for t in range(TABLE_COUNT) for w in range(TABLE_WORDS) if written(t, w)) + ((0x7FF00, 0x80000),)
+
+
 CRAM_SGL_WRITES = ((0x002, 0x020),)
 
 def with_record(vdp1, tables):
@@ -521,7 +628,8 @@ def main():
 	parser.add_argument("--keep", metavar="FOLDER", help="run in this folder and keep it")
 	parser.add_argument("--control", choices=CONTROLS,
 		help="build the discs as a control that must fail: twice, the block twice in the program; "
-		"empty, the region at 0x25E60040 cleared after slInitSystem (#362); whole, the table words libsgl leaves "
+		"empty, the region at 0x25E60040 cleared after slInitSystem (#362); word, one table word more than system.md's "
+		"written after slInitSystem (#319); whole, the table words libsgl leaves "
 		"written after slInitSystem (#319)")
 	framecheck.add_emulator_args(parser)
 	args = parser.parse_args()
@@ -540,7 +648,7 @@ def main():
 	print(f"emulator: {run}")
 
 	if run.kind != "native":
-		print("sgl_system.py: --dump is the native emulator's (saturn_headless, #149); htmlsaturn stays as it is", file=sys.stderr)
+		print("sgl_system.py: --dump is the native emulator's (chevoz_headless, #149); htmlsaturn stays as it is", file=sys.stderr)
 		return 2
 
 	base = keep if keep else Path(tempfile.mkdtemp(prefix="janus-sgl_system-"))
@@ -596,6 +704,17 @@ def main():
 			return 1
 		cells = CELLS_BIN.read_bytes()
 		print(f"cells.bin: {len(cells)} bytes, SHA-256 {hashlib.sha256(cells).hexdigest()}")
+		try:
+			read_written(system_md)
+		except ValueError as e:
+			print(f"FAIL: system.md, \"Which of those words SGL writes\": {e}")
+			return 1
+		print("written: " + "; ".join(f"table {t} {len(f)} words" for t, f in enumerate(TABLE_WRITTEN)) +
+			"; after END " + ", ".join(f"{at:#04x} {name}" for at, name in END_ADDRESSES))
+
+		def end_words(suffix):
+			"""The words after END that are the disc's own variables' addresses, from its ELF."""
+			return end_expected(dirs / f"sgl_system_{suffix}.elf")
 
 		def dump(suffix):
 			cue = dirs / f"sgl_system_{suffix}.cue"
@@ -698,7 +817,7 @@ def main():
 			if dump_folder is None:
 				return 1
 
-			results = compare(dump_folder, expected, cells)
+			results = compare(dump_folder, expected, cells, end_words(suffix))
 			for part, verdict, detail in results:
 				if verdict == "ok":
 					print(f"ok   {part}" + (f": {detail}" if detail else ""))
@@ -728,7 +847,7 @@ def main():
 			# Everywhere slInitSystem doesn't write, VDP1 VRAM and color RAM are what the BIOS left (system.md).
 			vdp1 = (dump_folder / "vdp1-vram.bin").read_bytes()
 			cram = (dump_folder / "cram.bin").read_bytes()
-			for part, data, pre, skip in (("VDP1 VRAM", vdp1, pre_vdp1, VDP1_SGL_WRITES),
+			for part, data, pre, skip in (("VDP1 VRAM", vdp1, pre_vdp1, vdp1_sgl_writes()),
 					("color RAM", cram, pre_cram, CRAM_SGL_WRITES)):
 				count, first = differing_runs(pre, data, skip)
 				if count and run_name in CLOCK_352_RUNS:
@@ -740,11 +859,12 @@ def main():
 				else:
 					print(f"ok   {part}, the BIOS's bytes")
 			if run_name == "m224":
-				# The words slInitSystem leaves hold the BIOS's bytes here, the record's in system.md's (its IP and its
-				# program's layout, #319): with the record's put back in them, the rest must hash as system.md's.
+				# The words slInitSystem leaves hold the BIOS's bytes here, the record's in system.md's (its IP, #319). The
+				# whole VDP1 VRAM's hash is only shown: table 3's longwords after END are the record's program's own
+				# addresses, which system.md no longer gives (#350, #412), so no bytes put back can make its hash.
 				restored, count = with_record(vdp1, expected["tables"])
 				print(f"--   the {len(left_words())} words slInitSystem leaves: {count} bytes differ from the record's")
-				failed += hash_check("vdp1-vram m224", restored, True)
+				failed += hash_check("vdp1-vram m224", restored, False)
 			failed += hash_check("cram m224", cram, False)
 
 		# The field's length in the 352 family (#269): m704 against m224, the samples of the same 300 fields after
@@ -774,12 +894,14 @@ def main():
 			else:
 				print(f"ok   {line}")
 
-		# The fill disc (#319): every word slInitSystem writes holds system.md's value, every other its mark.
+		# The fill disc (#319, #350): every word slInitSystem writes holds its value (system.md's, or a variable's address
+		# after END), or for SGL's link after END anything but the mark; every other word its mark.
 		print("== fill (the command tables marked before slInitSystem)")
 		fill_dump = dump("fill")
 		if fill_dump is None:
 			return 1
 		expected = expected_state(system_md, map_h, "m224")
+		fill_end = end_words("fill")
 		vdp1 = (fill_dump / "vdp1-vram.bin").read_bytes()
 		for t in range(TABLE_COUNT):
 			diffs = []
@@ -788,8 +910,12 @@ def main():
 				got = int.from_bytes(vdp1[2 * k:2 * k + 2], "big")
 				name = CMD_FIELDS[w] if w < len(CMD_FIELDS) else "+1E"
 				if written(t, w):
-					if got != expected["tables"][t][w]:
-						diffs.append(f"{name} {got:04X} where system.md has {expected['tables'][t][w]:04X}")
+					exp = table_expected(t, w, expected["tables"], fill_end)
+					if exp is None:
+						if got == FILL_MARK | k:
+							diffs.append(f"{name} still holds the mark, where SGL writes it")
+					elif got != exp:
+						diffs.append(f"{name} {got:04X} where it must be {exp:04X}")
 				elif got != FILL_MARK | k:
 					diffs.append(f"{name} {got:04X} where the mark was {FILL_MARK | k:04X}")
 			if diffs:

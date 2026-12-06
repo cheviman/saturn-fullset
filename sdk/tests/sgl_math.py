@@ -213,7 +213,7 @@ def main():
 	print(f"emulator: {run}")
 
 	if run.kind != "native":
-		print("sgl_math.py: --sci-out is the native emulator's (saturn_headless, #149); htmlsaturn stays as it is", file=sys.stderr)
+		print("sgl_math.py: --sci-out is the native emulator's (chevoz_headless, #149); htmlsaturn stays as it is", file=sys.stderr)
 		return 2
 
 	base = keep if keep else Path(tempfile.mkdtemp(prefix="janus-sgl_math-"))
