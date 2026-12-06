@@ -7754,3 +7754,36 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     a frame every 900. They were read in #441's join (above); not checked on the console.
   - **Not measured:** macOS (not built); the console; the make build. #332 and #441 stay open for macOS, #11 for its
     second part.
+- **The SDK's round 9 of 05/06-12-2026, joined and verified once for each platform** (#17, #18, #25, #29, #50, #81,
+  #88, #95, #96, #111, #319, #364, #386, #403, #412, #417). Five implementation branches (audio, crash, witness,
+  libs, libsgl) and three spec branches Sebas reviewed (verdicts, 704, list) over emu-native-core 824e545b, which
+  holds #461, #462 and #468. The round changes no `emu/` file, so the games A/B was not run; the control emulator is
+  sdk-r9-base's (9b621fac). 9eddae5a is the tree that ran last.
+  - **What the join found, fixed before this merge:**
+    - spec-r9-list's spec brought two names, Single_Plane and Dual_Plane, which libsgl's generated headers didn't
+      have (`gen_interface.py --check`, `sgl_interface.py`), and a record, `list_corners_out.txt`, which nothing
+      replayed. spec/ had no rule for it, and libsgl's best candidate missed 2232 of 6144 calls. The spec side
+      measured 2048 more calls and found the rule (70edc4dc, 8191 of 8191, the 2047 held out included; one random
+      call dropped by Sebas's decision, as its bytes met a counter-like place of Sega's files by chance). libsgl
+      follows it (5f329eea), and its three controls fail on the native.
+    - sgl_list's PC run didn't link on Linux: list.c writes &Zbuffer into the table words since #319, and the PC
+      work area didn't define it (9eddae5a). Windows has no host gcc, so only Linux showed it.
+    - sh4zam's host control needs C++23 `<print>`, which WSL's g++ 13.3 lacks. sh4zam.py now looks for a host
+      compiler that has it, and fails in one line when none does (bb60bf3d).
+  - **Windows** (MSVC emulator and tools, Ninja SDK, BIOS 1.01a (U)): at 928cf618, 356 steps: 326 ok, 24 as
+    expected, 6 failed. Five of them were from the list above. The sixth was `sh2_write_error_control`, which fails as it
+    must; its rule reached the run list after the run started. The libsgl and sh4zam steps ran again at 6e53f5d0 and
+    5f329eea: 13 ok, 5 as expected, 0 failed. The emulator's ctest 68 of 68; 605 programs.
+  - **Linux** (WSL, GCC, from copies of 928cf618, 6e53f5d0, 5f329eea and 9eddae5a): at 928cf618, 295 steps: 276 ok,
+    11 as expected, 8 failed. Five were from the list above. The other three: CACHED_S2, assets_cc0.py (the copy has
+    no repository, as in round 8) and sh4zam (g++ 13). At 9eddae5a the four sgl_list runs pass, `--cc gcc --controls`
+    included. The emulator's ctest 57 of 57. The **605 programs are Windows's, byte for byte**, at every tree.
+  - **Left failing, each with its issue:**
+    - `cache_timing.py`'s CACHED_S2, on both platforms: 1.648 cycles from 1081 and 2143 ticks, against the console's
+      1.676, 1.63% where 1% and two ticks are allowed. Round 8 gave 1.652 (1081, 2144), which passed. The join's disc
+      on sdk-r9-base's emulator gives the same 2143, so the round's larger Janus moved the code, not the emulator:
+      #404's layout sensitivity, now in S2. The margin isn't widened.
+    - sh4zam on Linux, until WSL has g++ 14.
+  - **Not measured:** macOS (not built); the console (sound_ca for #403, sh2_write_error for #364, the Jo Engine
+    discs and the spec side's X399 go to #439); crash.py's and meter_limits.py's `--make` builds (#25, #29), which
+    need a POSIX make by hand; Mednafen for #68 (not installed).
