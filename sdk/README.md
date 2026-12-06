@@ -2077,6 +2077,22 @@ registers libGimbal's types against the same program without the call: `.text` +
 python3 sdk/tests/libgimbal.py build/sdk --libgimbal <fork>
 ```
 
+The linear algebra of sh4zam (MIT) builds on its Saturn target and its own tests pass on the float API (#96): the
+fork cheviman/sh4zam, branch saturn, given as `--sh4zam DIR`, with the libGimbal fork above as its test framework
+and cglm (MIT, at the commit sh4zam's submodule pins, `--cglm DIR`) as its reference. On `__SH2__` the fork's target
+is `SHZ_SH2`: its float functions are sh4zam's C code, which the SH-2 runs on libgcc's soft float; the Saturn's own
+fixed-point functions, over gamemath and the DIVU, are not written yet. The tests are C++23, which the fork's discs
+compile with `-std=gnu++23` after Janus's `-std=c++17`, and a disc per suite, as the eight are 1.8 MB of code at -Os.
+Six suites run (scalar, trig, vector, quat, matrix, complex) and each gives the host's cases, in order and with the
+same status; the XMTRX suite's disc overflows high work RAM, and the memory suite's `.bss` runs past its end, which
+the linker script doesn't check, so neither runs. The benchmarks are off on both sides. The control links the scalar
+suite with [`tests/sh4zam/control_mulsf3.c`](tests/sh4zam/control_mulsf3.c), a `__mulsf3` one unit in the last
+place off, and must fail `shz_scalar_test_suite::sqrtf`.
+
+```
+python3 sdk/tests/sh4zam.py build/sdk --sh4zam <fork> --libgimbal <fork> --cglm <cglm>
+```
+
 A program reads the disc's files with stdio (#195): `fopen(path, "rb")`, `fread`, `fseek`, `ftell` and `fclose`
 are picolibc's, over libjanus's `open`, `read`, `lseek` and `close`, which find the path with `cdfs_path_find`
 (`kernel/fs/cd/cdfs.h`) and read the file a sector at a time through the CD block (the first `open` initializes

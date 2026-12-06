@@ -7033,6 +7033,44 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     control stops where it must. RAM: `docs/research.md`.
   - **Not measured:** Linux and macOS (the host control with GCC or Clang, and the SDK's build there); the console.
 
+### sh4zam on the Saturn: the SHZ_SH2 target, its float tests first (#96, 05-12-2026)
+
+- **The fork** (cheviman/sh4zam, branch `saturn`, from upstream, MIT; its test submodules pin libGimbal f00a037,
+  the base of #95's fork, and cglm b9b570b, MIT) gets a target, `SHZ_SH2` (9), from `__SH2__`, read before
+  `__sh__`, which sh4zam took as the SH-4. Its back end is `SHZ_SH2`: every function sh4zam has for the SH-4's FPU
+  falls to its C code on `float`, which on the SH-2 is libgcc's soft float, as the `SHZ_SW` back end does; thread-local
+  storage is off, as Janus has no threads. The Saturn's own API, fixed point over gamemath and the DIVU, is the next
+  step of #96 and is not written yet.
+- **sh4zam's own tests on the float API, first:** they are what the fixed-point functions will be judged by, with
+  cglm on `float` as the reference. They are C++23 (`std::print`, concepts) on #95's libGimbal; Janus gives a
+  program `-std=c++17` as its first own option, so the fork's Saturn discs add `-std=gnu++23` after it. Two of
+  their lines clashed with picolibc: its `<math.h>` defines `isinff` as a macro (the test's variadic `isinff`
+  expanded as one), and an unqualified `isinf` was ambiguous with picolibc's `isinf(double)`; the fork undefines
+  the macro and writes `std::isinf`.
+- **A disc per suite:** the eight suites are 1.8 MB of SH-2 code at -Os without the benchmarks, past the 1 MB of
+  high work RAM, so the fork's `test/CMakeLists.txt` makes a disc per suite (`SHZ_TEST_FIRST`/`SHZ_TEST_LAST`, as
+  #95's ranges). The benchmarks are off on the Saturn and on the host: they time with the host's clock or the
+  SH-4's performance counters, and the Saturn has neither yet.
+- **Two suites don't run, each for an SDK gap** (issues proposed in #96's report): the XMTRX suite's disc overflows
+  `ram` by 294,736 bytes at -O2 and by 180,112 at -Os (Janus links a program into high work RAM only); the memory
+  suite's links, but its `.bss` (266,344 bytes, 240 KB of them the suite's buffers) ends at 06132840H, past high work
+  RAM's end at 06100000H, and the disc prints nothing: `janus.x` places `.bss` with no region, so ld doesn't see it
+  overflow.
+- **The check** (`sdk/tests/sh4zam.py`, reusing `libgimbal.py`'s report reader and disc runner): each disc against
+  the host's run of the same suites, built from the same project without the toolchain. The control is the scalar
+  suite's disc linked with `tests/sh4zam/control_mulsf3.c`, a `__mulsf3` whose every product is one unit in the
+  last place off (nm: 0x64 bytes against libgcc's 0x11c): it must fail, and fails `shz::sqrtf(1.0f) == 1.0f`
+  (`shz_scalar_test_suite::sqrtf`) after the same 12 cases as the check's disc. Its first version recursed: GCC
+  narrowed `(float)((double)a * (double)b)` back into a float product, that is a call to itself.
+- **Measured, 05-12-2026, Windows** (MSVC host from `sdk/tests/sh4zam` without the toolchain, Ninja SDK, the
+  round's `chevoz_headless`, BIOS 1.01a (U)): the host passes 429 cases (423 PASS, 6 SKIP). The six discs that run
+  (scalar, trig, vector, quat, matrix, complex) give the host's 278 cases for their suites, in its order and with
+  the same status, each disc's verdict PASS; the slowest's last line leaves at frame 2861. The XMTRX and memory
+  suites' 151 host cases are not compared.
+- **Not done in #96 yet:** the fixed-point API over gamemath and
+  the DIVU, with what gamemath lacks (a 4x4 matrix) added to gamemath; each fixed-point function against cglm with
+  its tolerance; the benchmark against `SHZ_SW`. **Not measured:** Linux and macOS; the console.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
