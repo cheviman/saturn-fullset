@@ -224,11 +224,13 @@ and a measurement taken only on the native says so.
     strips come out wrong, and chunks with an odd size stop the program;
   - `SYS_Exit` and `SYS_CheckTrack`, which end in the BIOS's CD player.
 
-  The PCM functions are measured with sounds that don't have to refill their buffer. A longer one
-  stops the program when it ends (`//?` in `slPCMOn`, #399).
+  The PCM functions are measured with sounds that don't have to refill their buffer. On the native
+  a longer one whose last piece is 1 to 6 bytes stops the program when it ends. On the console it
+  goes on, so that is the native's SCU DMA timing (`slPCMOn`, #399).
 - **Open**: every function has a record now, but that doesn't mean all of it is known. What isn't is
-  `//?` in each section, and `py spec/check.py` lists the sections with one. Nothing has been
-  measured on the console.
+  `//?` in each section, and `py spec/check.py` lists the sections with one in three kinds: open
+  (the native can still answer something), console only, and generic (only the sweep's edge, which
+  no measurement closes). The one thing measured on the console is #399 (06-12-2026).
 - **The judge's reference**: 35 of SaturnRingLib's 39 samples build with Sega's SGL and our
   toolchain and run 1500 frames on the native, and each gives the same per-frame hashes in two
   runs. Of the other four, one needs #248 and three need build steps the spec side's script
@@ -319,4 +321,7 @@ machine.
 
 `py spec/check.py` checks that `interface.json` is well formed, that every function has its
 section in its module's file, measured or marked `//?`, and that every variable with a `module` has
-its section there. It prints what is still open.
+its section there. It prints what is still open, in three kinds: "open" when a `//?` asks
+something the native can answer, "console only" when every `//?` left asks only for the console
+(they wait for a console probe or the cable, #1 and #2), and "generic" when the only one left is
+"values outside the sweep, and arguments swept together", which no measurement closes.
