@@ -2,9 +2,10 @@
  *    Name:         event.c
  *    Description:  SGL's events and work memory (#16): the event list, the free stacks of EventBuf and WorkBuf and
  *                  the functions that use them, from spec/sgl/event.md (#306, #331)
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      29-11-2026
  *    Modified:     02-12-2026 (0.2.0: #331's answers: the counts' sign and low byte, what each call writes, #402)
+ *                  05-12-2026 (0.3.0: slCloseEvent's link writes, each the last write before its error is taken, #364)
  *    Author:       Sebastian Toyos
  *
  *    The lists live in the program's work area (EventBuf, WorkBuf, RemainEvent, RemainWork, MaxEvents and
@@ -41,6 +42,31 @@ uint16_t WorkCount;
 
 /* An event given back uses only EventCount's low byte, with no sign (event.md, EventCount: 13F gives entry 3F). */
 #define SGL_EVENT_GIVE_MASK	0x00FF
+
+/* What follows a link write that takes an address error (#364). The SH-2 takes a CPU address error late: the
+ * console completes one more instruction after a MOV's write, two after a word write at an odd address in the first
+ * half of its fetch longword, one more when the write is in a delay slot (#162, #233; docs/decisions.md), and the
+ * native does the same. s9's first link write errs (event.md, slCloseEvent), and with SGL nothing written after it
+ * reached memory: with libsgl's plain C the compiler put that write in a branch's delay slot and the second link
+ * write right after it, and both went out (#16's verdict, 29-11-2026). So each link write is its own asm statement,
+ * which GCC never puts in a delay slot and can't move other memory accesses across (the "memory" clobber), followed
+ * by SGL_LINK_GUARD instructions that write nothing. //? 4 is more than any count measured (two, three in a slot);
+ * what the console completes after this write, in sound RAM where s9's lands, is #364's console probe
+ * (sdk/tests/sh2_write_error). */
+#define SGL_LINK_GUARD		4
+#define SGL_STR(x)		#x
+#define SGL_XSTR(x)		SGL_STR(x)
+
+static inline void __attribute__((always_inline))
+_sgl_link_write(EVENT **link, EVENT *value)
+{
+	__asm__ volatile (
+		"mov.l	%1,@%0\n"
+		"\t.rept	" SGL_XSTR(SGL_LINK_GUARD) "\n"
+		"\tnop\n"
+		"\t.endr"
+		: : "r" (link), "r" (value) : "memory");
+}
 
 void
 slInitEvent(void)
@@ -158,21 +184,22 @@ slCloseEvent(EVENT *event)
 {
 	/* event.md, slCloseEvent (s4, s9, s10): unlinked through its own links, unchecked. The link of the event
 	 * before is written first: an entry never linked (its links the probe's A5 pattern) made the master take its
-	 * address error on a longword write four bytes past that pointer, where that event's next would be (s9). The
-	 * closed entry's own links and user bytes are not cleared (s13, s4). */
+	 * address error on a longword write four bytes past that pointer, where that event's next would be (s9), and
+	 * nothing after it was written: the link writes go through _sgl_link_write (#364). The closed entry's own links
+	 * and user bytes are not cleared (s13, s4). */
 	EVENT * const before = event->before;
 	EVENT * const next = event->next;
 
 	if (before == NULL) {
 		EventTop = next;
 	} else {
-		before->next = next;
+		_sgl_link_write(&before->next, next);
 	}
 
 	if (next == NULL) {
 		EventLast = before;
 	} else {
-		next->before = before;
+		_sgl_link_write(&next->before, before);
 	}
 
 	/* The entry goes back first, then its works in the chain's order (#331: with RemainWork[WorkCount] the same

@@ -3,10 +3,10 @@
 #	Description:  Writes base_state.inc, the state slInitSystem leaves (#18, #255), from spec/sgl/system.md's
 #	              "The state slInitSystem and the frames leave": VDP2's registers, the VDP1 command tables and
 #	              grey ramp, color RAM and the VDP2 VRAM bytes the spec gives, for each resolution it measured;
-#	              of the command tables, only the words slInitSystem writes (#319)
-#	Version:      0.2.1
+#	              of the command tables, only the words system.md says slInitSystem writes (#319, #350)
+#	Version:      0.3.0
 #	Created:      28-11-2026
-#	Modified:     03-12-2026
+#	Modified:     05-12-2026
 #	Author:       Sebastian Toyos
 #
 #	    py sdk/janus/libsgl/gen_base_state.py           writes base_state.inc
@@ -38,33 +38,17 @@ VDP2_REG_COUNT = 144		# 0x000 to 0x11E, the registers the frame writes (system.m
 # it is not in spec/ (#255).
 VDP2_RESERVED = {0x00C: 0x0100, 0x0FE: 0x0000}
 VDP1_TABLE_WORDS = 15		# CMDCTRL to CMDGRDA; the 16th word (dummy) isn't given
+VDP1_TABLE_BYTES = 32		# a command table, 16 words (ST-013-R3 chapter 6)
 VDP1_TABLE_FIELDS = ("CMDCTRL", "CMDLINK", "CMDPMOD", "CMDCOLR", "CMDSRCA", "CMDSIZE", "CMDXA", "CMDYA",
 	"CMDXB", "CMDYB", "CMDXC", "CMDYC", "CMDXD", "CMDYD", "CMDGRDA")
-# The words of each command table slInitSystem writes (#319); every other word keeps what was in VDP1 VRAM,
-# which since #269 is what the BIOS left. system.md gives the four tables as SGL leaves them, not word by word
-# which SGL writes, so where it doesn't settle a word the choice is marked //? and asked of the spec side
-# (#350).
-VDP1_WRITTEN = (
-	# Table 0, system clipping, and table 1, user clipping: every word system.md gives. Their CMDXC and CMDYC
-	# follow slInitSystem's first argument (system.md, "VDP1 VRAM", m240tex to m704, and slInitSystem), so SGL
-	# writes them. //? The others (#350): system.md puts the 17 bytes of VDP1 VRAM the IP changes in table 2
-	# ("SaturnRingLib's IP.BIN and Janus's IP"), so these hold the record's values with either IP it measured,
-	# and writing them leaves what SGL leaves on both.
-	VDP1_TABLE_FIELDS,
-	VDP1_TABLE_FIELDS,
-	# Table 2, local coordinates: CMDXA and CMDYA follow the first argument, so SGL writes them. system.md
-	# ("SaturnRingLib's IP.BIN and Janus's IP"): the words of table 2 SGL doesn't write keep the BIOS's bytes,
-	# which follow the IP, but it doesn't name them. //? Which they are (#350): CMDCTRL and CMDLINK are written,
-	# the command and the link the list goes on by, and the other eleven are left, the words the local coordinate
-	# set command ignores (ST-013-R3 7.3, p. 116: it reads CMDCTRL, CMDLINK, CMDXA and CMDYA).
-	("CMDCTRL", "CMDLINK", "CMDXA", "CMDYA"),
-	# Table 3, END: CMDCTRL alone. system.md ("VDP1 VRAM"): past the END command the VDP1 reads nothing, and the
-	# other words are not constant: three grew by 0x20 with the program's layout, the low halves of work RAM
-	# addresses, and the frame count -1 (fm1) changed them again; ST-013-R3 7.10 (p. 132): the draw end command
-	# is CMDCTRL 8000, its other words ignored. They are the record's program's own, not a value of SGL's to
-	# copy. //? Whether SGL writes them, with values of its own layout, is not in spec/ (#350).
-	("CMDCTRL",),
-)
+# The words of each command table slInitSystem writes are read from system.md's "Which of those words SGL writes"
+# (#350, #319), never copied here: every other word keeps what was in VDP1 VRAM, which since #269 is what the BIOS
+# left, each table's 16th word (+1E) among them.
+WRITTEN_HEAD = "- slInitSystem writes these, and no other word"
+# Table 3 is END (system.md, "VDP1 VRAM"): its CMDCTRL is the value system.md gives, and the 14 words after it, which
+# slInitSystem writes too, are seven longwords of addresses. libsgl writes the whole table with list.c's
+# _sgl_list_end_write, in slInitSystem and in every frame, so base_state.inc gives only its CMDCTRL.
+END_TABLE = 3
 
 
 def section():
@@ -111,7 +95,7 @@ def vdp1_tables(text):
 	for k in range(4):
 		m = re.search(rf"- table {k} \(0x[0-9A-F]+\): [^:]+: ([^\n]+)", vdp1)
 		fields = dict(re.findall(r"(CMD[A-Z]+) ([0-9A-F]{4})", m.group(1)))
-		tables.append([int(fields[f], 16) for f in VDP1_TABLE_FIELDS])
+		tables.append([int(fields[f], 16) if f in fields else None for f in VDP1_TABLE_FIELDS])
 	diffs = {}
 	for tv, run in RUNS[1:]:
 		m = re.search(rf"- {run}: ([^\n]+)", vdp1)
@@ -131,14 +115,85 @@ def vdp1_tables(text):
 	return tables, diffs, int(grey.group(1), 16), int(grey.group(2)) + 1
 
 
-def written_masks():
-	"""VDP1_WRITTEN as one mask per table, bit w for word w of VDP1_TABLE_FIELDS."""
-	return [sum(1 << VDP1_TABLE_FIELDS.index(f) for f in fields) for fields in VDP1_WRITTEN]
+def written_fields(text):
+	"""system.md's list of the words slInitSystem writes (#350): for each table, the fields, in VDP1_TABLE_FIELDS's
+	order. Each line's byte ranges must be the fields' own, so a field misread fails here."""
+	vdp1 = subsection(text, "VDP1 VRAM")
+	head = vdp1.index(WRITTEN_HEAD)
+	found = {}
+	for k, names, ranges in re.findall(r"\n  - table (\d): ([^\n(]+?) \(([^)]+)\)[;.]", vdp1[head:]):
+		names = names.strip()
+		span = re.fullmatch(r"its (\d+) words, (CMD[A-Z]+) to (CMD[A-Z]+)", names)
+		if span:
+			first, last = VDP1_TABLE_FIELDS.index(span.group(2)), VDP1_TABLE_FIELDS.index(span.group(3))
+			fields = list(range(first, last + 1))
+			if len(fields) != int(span.group(1)):
+				raise SystemExit(f"gen_base_state: table {k}: {names} isn't {span.group(1)} words")
+		else:
+			fields = sorted(VDP1_TABLE_FIELDS.index(f) for f in names.split(", "))
+		base = int(k) * VDP1_TABLE_BYTES
+		got = set()
+		for r in ranges.split(", "):
+			a, b = (int(x, 16) for x in r.split("-"))
+			got |= set(range(a, b + 1))
+		want = {base + 2 * w + i for w in fields for i in range(2)}
+		if got != want:
+			raise SystemExit(f"gen_base_state: table {k}: the fields {names} aren't the bytes ({ranges})")
+		found[int(k)] = fields
+	if sorted(found) != list(range(4)):
+		raise SystemExit(f"gen_base_state: system.md's list of the words slInitSystem writes has tables {sorted(found)}")
+	return [found[k] for k in range(4)]
+
+
+def written_masks(fields):
+	"""One mask per table, bit w for word w of VDP1_TABLE_FIELDS."""
+	return [sum(1 << w for w in words) for words in fields]
+
+
+# list.c writes the first window's CMDCTRL and CMDLINK in every frame (system.md: the frames write the words of
+# tables 1 and 2 again): its macros must be system.md's values.
+LIST_C = os.path.join(HERE, "list.c")
+LIST_FIRST = (("SGL_FIRST_USER_CLIP_CTRL", 1, 0), ("SGL_FIRST_USER_CLIP_LINK", 1, 1), ("SGL_FIRST_LOCAL_CTRL", 2, 0),
+	("SGL_FIRST_LOCAL_LINK", 2, 1))
+
+
+def check_list_c(tables):
+	text = open(LIST_C, encoding="utf-8").read()
+	for name, t, w in LIST_FIRST:
+		m = re.search(rf"#define {name}\s+0x([0-9A-F]{{4}})", text)
+		if not m or int(m.group(1), 16) != tables[t][w]:
+			raise SystemExit(f"gen_base_state: list.c's {name} isn't system.md's table {t} {VDP1_TABLE_FIELDS[w]}")
+
+
+# system.md's color RAM rule (#412): "only at <address>, <n> bytes, the <k> words after the first one: FFFF; a grey,
+# bit <msb> and <level> in each of blue (bits 14 to 10), green (bits 9 to 5) and red (bits 4 to 0); <c> blues, bit 15 and
+# blue <first>, <second>, ... up to <last>, green and red 0; FFFF". RGB 5:5:5 (ST-058-R2, color RAM modes 0 and 1).
+CRAM_RULE = (r"slInitSystem wrote color RAM only at 0x([0-9A-F]+), (\d+) bytes, the (\d+) words after the first one: "
+	r"([0-9A-F]{4}); a grey, bit (\d+) and (\d+) in each of blue \(bits 14 to 10\), green \(bits 9 to 5\) and red "
+	r"\(bits 4 to 0\); (\d+) blues, bit 15 and blue (\d+), (\d+), (\d+) and so on up to (\d+), green and red 0; "
+	r"([0-9A-F]{4})\.")
+CRAM_BLUE_SHIFT = 10
+CRAM_GREEN_SHIFT = 5
+CRAM_MSB = 15		# the bit "bit 15" names in the blues, which the rule gives without a variable
 
 
 def color_ram(text):
-	m = re.search(r"slInitSystem wrote color RAM only at 0x([0-9A-F]+), (\d+) bytes: [0-9A-F]+ to ([0-9A-F]+);", text)
-	return int(m.group(1), 16), bytes.fromhex(m.group(3))
+	"""The words slInitSystem writes to color RAM, made from system.md's rule (#412)."""
+	m = re.search(CRAM_RULE, text)
+	if not m:
+		raise SystemExit("gen_base_state: system.md's color RAM rule can't be read")
+	address, size, count = int(m.group(1), 16), int(m.group(2)), int(m.group(3))
+	(first_word, msb, level, blues, blue0, blue1, blue2, blue_last, last_word) = (m.group(k) for k in range(4, 13))
+	level = int(level)
+	grey = (1 << int(msb)) | (level << CRAM_BLUE_SHIFT) | (level << CRAM_GREEN_SHIFT) | level
+	step = int(blue1) - int(blue0)
+	levels = list(range(int(blue0), int(blue_last) + 1, step))
+	if int(blue2) - int(blue1) != step or len(levels) != int(blues) or levels[-1] != int(blue_last):
+		raise SystemExit("gen_base_state: system.md's blues aren't a row of the step it gives")
+	words = [int(first_word, 16), grey] + [(1 << CRAM_MSB) | (b << CRAM_BLUE_SHIFT) for b in levels] + [int(last_word, 16)]
+	if len(words) != count or 2 * count != size:
+		raise SystemExit(f"gen_base_state: the color RAM rule makes {len(words)} words, system.md says {count}")
+	return address, b"".join(w.to_bytes(2, "big") for w in words)
 
 
 def vdp2_vram(text):
@@ -192,19 +247,26 @@ def write_text(text, offsets):
 	o.append("typedef struct { uint8_t table; uint8_t word; uint16_t value; } sgl_base_cmdt_t;")
 	o.append("typedef struct { uint32_t address; uint8_t count; uint8_t bytes[8]; } sgl_base_vram_t;")
 	o.append("")
-	written = written_masks()
+	written = written_masks(written_fields(text))
+	check_list_c(tables)
+	for t in range(4):
+		for w in range(VDP1_TABLE_WORDS):
+			if written[t] & (1 << w) and tables[t][w] is None and not (t == END_TABLE and w > 0):
+				raise SystemExit(f"gen_base_state: system.md gives no value for table {t} {VDP1_TABLE_FIELDS[w]}, which is written")
 	for tv, d in table_diffs.items():
 		for t, w, _v in d:
 			if not written[t] & (1 << w):
 				raise SystemExit(f"gen_base_state: {tv} changes table {t} {VDP1_TABLE_FIELDS[w]}, which isn't written")
-	o.append(f"/* The command tables 0 to 3 at VDP1 VRAM's start in m224, CMDCTRL to CMDGRDA, the words slInitSystem")
-	o.append(f" * writes (#319): bit w of a table's mask is its word w. The others keep what was in VDP1 VRAM and are 0")
-	o.append(f" * here; why each is left is in gen_base_state.py, VDP1_WRITTEN. */")
+	o.append(f"/* The command tables 0 to 3 at VDP1 VRAM's start in m224, CMDCTRL to CMDGRDA, and the words slInitSystem")
+	o.append(f" * writes (system.md, \"Which of those words SGL writes\", #350, #319): bit w of a table's mask is its word w.")
+	o.append(f" * The others keep what was in VDP1 VRAM and are 0 here. Table {END_TABLE}'s words after CMDCTRL are addresses")
+	o.append(f" * (list.c, _sgl_list_end_write) and 0 here. */")
+	o.append(f"#define SGL_BASE_END_TABLE	{END_TABLE}")
 	o.append(f"static const uint16_t _sgl_base_vdp1_written[4] = {{ " +
 		", ".join(f"0x{m:04X}" for m in written) + " };")
 	o.append(f"static const uint16_t _sgl_base_vdp1_tables[4][{VDP1_TABLE_WORDS}] = {{")
 	for t, values in enumerate(tables):
-		o.append("\t{ " + ", ".join(f"0x{v if written[t] & (1 << w) else 0:04X}" for w, v in enumerate(values)) + " },")
+		o.append("\t{ " + ", ".join(f"0x{(v or 0) if written[t] & (1 << w) else 0:04X}" for w, v in enumerate(values)) + " },")
 	o.append("};")
 	o.append("")
 	o.append(f"/* The grey ramp at the end of VDP1 VRAM: {grey_count} groups of 4 words, group k holding k * 0x{grey_step:04X}. */")

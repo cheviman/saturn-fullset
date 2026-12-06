@@ -1,0 +1,295 @@
+/**
+ *    Name:         cases.sx
+ *    Description:  The SH-2 write error probe's cases (#364): the harness that runs each case with its own VBR and SR,
+ *                  the handlers that record what the CPU stacked and read the target's memory back, and the writes:
+ *                  a longword write alone, in a delay slot, and each followed by a second write four bytes on.
+ *    Version:      0.1.0
+ *    Created:      05-12-2026
+ *    Modified:     05-12-2026
+ *    Author:       Sebastian Toyos
+ *
+ *    The harness is sh2_exceptions' (#161, cases.sx 0.4.0: _exc_run, _exc_resume, the handlers, _exc_common,
+ *    _exc_none and NONE), renamed _wr_ so both discs can be read side by side; what is new is that the handlers and
+ *    _wr_none read the three longwords at _wr_args' readback address into the record before anything else runs, so
+ *    the row shows the memory as the exception left it.
+ */
+
+/* SR_CASE: M=1, Q=1, I3-I0=1111, S=1, T=1 (SR layout, SH7604 manual 2.1.3): IMASK 15 holds off every interrupt but
+ * NMI while a case runs (sh2_exceptions' SR_CASE). */
+#define SR_CASE	0x000003F3
+/* VEC_NONE: what _wr_none records as the vector. */
+#define VEC_NONE	0xFFFFFFFF
+/* TRAPA_IMM: the TRAPA control's vector (vectors 32-255 are TRAPA's, table 4.3). */
+#define TRAPA_IMM	32
+/* NONE_ADDS: the ADD #1,R6 at the start of every case's end; R6 counts the ones that ran (sh2_exceptions 0.2.0). */
+#define NONE_ADDS	3
+/* SECOND_OFFSET: the second write's distance from the first, s9's (event.md, slCloseEvent: 0xa5a5a5a9, then
+ * 0xa5a5a5ad). MOV.L Rm,@(disp,Rn) scales disp by 4 (SH7604 manual, table 2.9). */
+#define SECOND_OFFSET	4
+
+	.data
+
+	.align	2
+	.global	_wr_rec
+_wr_rec:
+	.long	0			/* vector */
+	.long	0			/* pc */
+	.long	0			/* sr */
+	.long	0			/* sp_drop */
+	.long	0			/* count: R6, the NONE_ADDS that ran */
+	.long	0			/* mem[0]: the readback address's first longword */
+	.long	0			/* mem[1] */
+	.long	0			/* mem[2] */
+
+/* _wr_args: set by main.c before each row. */
+	.align	2
+	.global	_wr_args
+_wr_args:
+	.long	0			/* the first write's address */
+	.long	0			/* the first write's value */
+	.long	0			/* the second write's value */
+	.long	0			/* the readback address: three longwords, aligned */
+
+	.align	2
+	.global	_wr_saved_sp
+_wr_saved_sp:
+	.long	0
+
+	.global	_wr_saved_sr
+_wr_saved_sr:
+	.long	0
+
+	.global	_wr_saved_vbr
+_wr_saved_vbr:
+	.long	0
+
+	.text
+	.align	2
+
+/* void wr_run(void (*entry)(void)): entry in r4. Saves the caller's SR/VBR/SP, points VBR at the C table and SR at
+ * SR_CASE, loads the case's registers from _wr_args (r1 the address, r2 the value, r3 the second value) and jumps
+ * into the case. The case never returns here: its end jumps to _wr_resume. */
+	.global	_wr_run
+	.type	_wr_run, @function
+_wr_run:
+	mov.l	r14,@-r15
+	mov.l	r13,@-r15
+	mov.l	r12,@-r15
+	mov.l	r11,@-r15
+	mov.l	r10,@-r15
+	mov.l	r9,@-r15
+	mov.l	r8,@-r15
+	sts.l	pr,@-r15
+
+	stc	sr,r0
+	mov.l	1f,r1
+	mov.l	r0,@r1
+	stc	vbr,r0
+	mov.l	2f,r1
+	mov.l	r0,@r1
+	mov	r15,r0
+	mov.l	3f,r1
+	mov.l	r0,@r1
+
+	mov.l	4f,r1
+	ldc	r1,vbr
+	mov.l	5f,r1
+	ldc	r1,sr
+
+	mov.l	6f,r0
+	mov.l	@(4,r0),r2
+	mov.l	@(8,r0),r3
+	mov.l	@r0,r1
+	jmp	@r4
+	mov	#0,r6			/* the count of NONE's ADDs starts at 0 */
+	.align	2
+1:	.long	_wr_saved_sr
+2:	.long	_wr_saved_vbr
+3:	.long	_wr_saved_sp
+4:	.long	_wr_vbr_table
+5:	.long	SR_CASE
+6:	.long	_wr_args
+
+/* _wr_resume: reached by a jump from _wr_common and _wr_none, never called. Restores SP first (the exception stack is
+ * discarded), then VBR and SR, then the registers _wr_run pushed, and returns to _wr_run's caller. */
+	.global	_wr_resume
+	.type	_wr_resume, @function
+_wr_resume:
+	mov.l	1f,r15
+	mov.l	@r15,r15
+	mov.l	2f,r1
+	mov.l	@r1,r1
+	ldc	r1,vbr
+	mov.l	3f,r1
+	mov.l	@r1,r1
+	ldc	r1,sr
+	lds.l	@r15+,pr		/* the reverse of _wr_run's pushes: r8 was pushed last */
+	mov.l	@r15+,r8
+	mov.l	@r15+,r9
+	mov.l	@r15+,r10
+	mov.l	@r15+,r11
+	mov.l	@r15+,r12
+	mov.l	@r15+,r13
+	mov.l	@r15+,r14
+	rts
+	nop
+	.align	2
+1:	.long	_wr_saved_sp
+2:	.long	_wr_saved_vbr
+3:	.long	_wr_saved_sr
+
+/* READBACK: the three longwords at _wr_args' readback address into _wr_rec's mem[0..2]; r1 = _wr_rec. Uses r0, r2,
+ * r4 and r5, which no case's record needs. */
+	.macro	READBACK
+	mov.l	.Largs\@,r2
+	mov.l	@(12,r2),r2
+	mov.l	@r2,r4
+	mov.l	r4,@(20,r1)
+	mov.l	@(4,r2),r4
+	mov.l	r4,@(24,r1)
+	mov.l	@(8,r2),r4
+	mov.l	r4,@(28,r1)
+	bra	.Lread_end\@
+	nop
+	.align	2
+.Largs\@:
+	.long	_wr_args
+.Lread_end\@:
+	.endm
+
+/* Handlers: C puts their addresses in _wr_vbr_table. Each passes its vector in r0 to _wr_common. */
+	.global	_wr_vec4
+	.type	_wr_vec4, @function
+_wr_vec4:
+	bra	_wr_common
+	mov	#4,r0
+
+	.global	_wr_vec6
+	.type	_wr_vec6, @function
+_wr_vec6:
+	bra	_wr_common
+	mov	#6,r0
+
+	.global	_wr_vec9
+	.type	_wr_vec9, @function
+_wr_vec9:
+	bra	_wr_common
+	mov	#9,r0
+
+	.global	_wr_vec10
+	.type	_wr_vec10, @function
+_wr_vec10:
+	bra	_wr_common
+	mov	#10,r0
+
+	.global	_wr_vec32
+	.type	_wr_vec32, @function
+_wr_vec32:
+	bra	_wr_common
+	mov	#32,r0
+
+/* _wr_common: r0 = vector, r15 points at the stacked PC, r15+4 at the stacked SR. The memory is read back first. */
+	.global	_wr_common
+	.type	_wr_common, @function
+_wr_common:
+	mov.l	1f,r1
+	mov.l	r0,@r1
+	READBACK
+	mov.l	@r15,r0
+	mov.l	r0,@(4,r1)
+	mov.l	@(4,r15),r0
+	mov.l	r0,@(8,r1)
+	mov.l	2f,r0
+	mov.l	@r0,r0
+	sub	r15,r0
+	mov.l	r0,@(12,r1)
+	mov.l	r6,@(16,r1)
+	mov.l	3f,r2
+	jmp	@r2
+	nop
+	.align	2
+1:	.long	_wr_rec
+2:	.long	_wr_saved_sp
+3:	.long	_wr_resume
+
+/* _wr_none: a case jumps here when it took no exception. */
+	.global	_wr_none
+	.type	_wr_none, @function
+_wr_none:
+	mov.l	1f,r1
+	READBACK
+	mov.l	r6,@(16,r1)
+	mov.l	2f,r0
+	mov.l	r0,@r1
+	mov	#0,r0
+	mov.l	r0,@(4,r1)
+	stc	sr,r0
+	mov.l	r0,@(8,r1)
+	mov.l	3f,r0
+	mov.l	@r0,r0
+	sub	r15,r0
+	mov.l	r0,@(12,r1)
+	mov.l	4f,r2
+	jmp	@r2
+	nop
+	.align	2
+1:	.long	_wr_rec
+2:	.long	VEC_NONE
+3:	.long	_wr_saved_sp
+4:	.long	_wr_resume
+
+/* NONE: the end of every case: NONE_ADDS ADD #1,R6 (what ran after the write), then a jump to _wr_none. */
+	.macro	NONE
+	.rept	NONE_ADDS
+	add	#1,r6
+	.endr
+	mov.l	.Lnone\@,r2
+	jmp	@r2
+	nop
+	.align	2
+.Lnone\@:
+	.long	_wr_none
+	.endm
+
+/* TRAPA #32: the control, vector 32 (table 4.3). */
+	.global	_case_trapa
+_case_trapa:
+	trapa	#TRAPA_IMM
+	NONE
+
+/* A longword write at r1, right before NONE, as sh2_exceptions' cases 08-13 and 53-82: the late address error
+ * (#162) lets the first ADD run. */
+	.global	_case_lw
+_case_lw:
+	mov.l	r2,@r1
+	NONE
+
+/* The same write in a BRA's delay slot, as sh2_exceptions' case 17 (a read there): the branch skips the two NOPs. */
+	.global	_case_lw_slot
+_case_lw_slot:
+	bra	1f
+	mov.l	r2,@r1
+	nop
+	nop
+1:
+	NONE
+
+/* The write, then a second longword write SECOND_OFFSET bytes on, as slCloseEvent's two link writes in s9 with
+ * nothing between them. */
+	.global	_case_lw_second
+_case_lw_second:
+	mov.l	r2,@r1
+	mov.l	r3,@(SECOND_OFFSET,r1)
+	NONE
+
+/* The write in a BRA's delay slot, the second write the branch's target: #16's verdict found libsgl's plain C
+ * slCloseEvent compiled this way, and both writes went out on the native. */
+	.global	_case_lw_slot_second
+_case_lw_slot_second:
+	bra	1f
+	mov.l	r2,@r1
+	nop
+	nop
+1:
+	mov.l	r3,@(SECOND_OFFSET,r1)
+	NONE

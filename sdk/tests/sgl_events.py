@@ -4,11 +4,13 @@ Description:  libsgl's events and work memory test (#16) on the native emulator:
               reference build of the sdk, runs each scenario's disc with --sci-out and --dump, makes the control from
               the s2 disc, and compares each scenario's lines with the records spec/sgl/event.md gives; then the
               open disc against spec/sgl/records/event_open.txt (#402), and its control.
-Version:      0.3.0
+Version:      0.4.0
 Created:      29-11-2026
 Modified:     30-11-2026 (0.2.0: the discs' screen, for the console: its page set aside in the control's VDP2 VRAM,
               each scenario's FNV-1a printed, a --png of every run)
               02-12-2026 (0.3.0: the open disc and its control, #402)
+              05-12-2026 (0.4.0: the master's vector table after the frames, s9's two link writes in sound RAM and
+              s9's two controls, #364)
 Author:       Sebastian Toyos
 
 event.md's records are sentences, not lines: what each scenario must print is written here from the sentences
@@ -36,7 +38,16 @@ console printing the native's bytes.
 What isn't checked: the master cycles of s17's trace (79 and 1256 cycles after the mark, 1819 in all, 273310
 after a V-blank-in) are SGL's own code's; here s17 checks that no event runs while the program polls and through
 three slSynch, and that both run inside the one slExecuteEvent. s9's address error is checked only by its effect
-(nothing printed after the close): the exception itself is not read here (--trace would show it; not done).
+(nothing printed after the close) and by its writes: the one that erred holds what event.md gives in sound RAM,
+and the second link write, which would land four bytes on, holds 0 (#364). The exception itself is not read here
+(--trace would show it; not done).
+
+The vector table (#364): every disc prints which of the master's 128 vectors differ after the 8 frames from
+before slInitSystem, and system.md says none (VECTORS_SAID, checked there word for word): the line must list only
+the on-chip interrupts libsgl leaves as Janus's (VECTORS_JANUS, a known difference with its own issue), so the CPU's
+exceptions, 4 to 12, must be the BIOS's. Two controls of s9 must
+fail: sgl_events_s9_plain links an event.c whose link writes are plain C stores, as before #364 (the second goes
+out), and sgl_events_s9_crash asks for Janus's crash screen (libsgl.h), which sets Janus's handlers.
 The first draft of run_disc and main was the local worker's, reviewed.
 
 The open disc (#402, sgl_events/open.c) makes each part of records/event_open.txt again, #331's answers, and
@@ -94,6 +105,33 @@ OPEN_RECORD = ("spec", "sgl", "records", "event_open.txt")
 # of EventBuf[0] and of WorkBuf[0] begin with one, the first 12 of n end with its before.
 OPEN_ADDRESS_TOKENS = {"EventBuf[0]": 0, "WorkBuf[0]": 0, "n_head": 16}
 OPEN_ADDRESS_DIGITS = 8
+
+# The master's vector table after slInitSystem and the 8 frames (#364): system.md says none of its 128 longwords
+# changes, and main.c prints the ones that did (0.3.0). The sentence is checked in system.md word for word.
+VECTORS_SAID = ("slInitSystem and the 8 frames after it change none of the 128 longwords of the master SH-2's "
+	"vector table")
+# The CPU's exceptions, which must stay the BIOS's (system.md: "vectors 4 to 12"): libsgl puts them back (#364).
+VECTORS_EXCEPTIONS = range(4, 13)
+# The on-chip modules' interrupts libsgl leaves as Janus's start set them, against VECTORS_SAID: SCI ERI, RXI, TXI
+# and TEI (0x60-0x63), FRT ICI, OCI and OVI (0x64-0x66), WDT ITI (0x68), DMAC0, DMAC1 and DIVU OVFI (0x6C-0x6E)
+# (libjanus cpu_sci.c, cpu_frt.c, cpu_dual.c, cpu_wdt.c, cpu_dmac.c, cpu_divu.c). Janus's own services run on them:
+# the log's FIFO sends on TXI, the slave is told through FRT ICI, and each other one calls the program's handler or
+# the BIOS's. //? A known difference from SGL, its own issue (#364's report proposes it): the test shows it and
+# fails if any other vector changes, or one of these stops changing.
+VECTORS_JANUS = (0x60, 0x61, 0x62, 0x63, 0x64, 0x65, 0x66, 0x68, 0x6C, 0x6D, 0x6E)
+
+# s9's link writes in sound RAM (#364): event.md gives where the write that erred landed and what it held, and
+# where the second write would land and that it holds 0. Read from event.md, compared with the s9 run's
+# sound-ram.bin.
+S9_SCENARIO = "s9"
+S9_ERRED = re.compile(r"so (0x[0-9A-Fa-f]+)-(0x[0-9A-Fa-f]+) hold ([0-9A-Fa-f]{8}) after the error")
+S9_SECOND = re.compile(r"(0x[0-9A-Fa-f]+)-(0x[0-9A-Fa-f]+) hold 0 \(")
+S9_LINE_CLOSE = "s9 close"
+
+# s9's controls (#364, CMakeLists.txt 0.3.0): with plain C link stores the compiler puts the first in a delay slot
+# and the second goes out (#16's verdict); with Janus's crash screen asked for, the vector table changes.
+S9_PLAIN = "sgl_events_s9_plain"
+S9_CRASH = "sgl_events_s9_crash"
 
 
 def fnv1a(data):
@@ -161,6 +199,10 @@ class Expect:
 				f"re={runs([p] * self.events)} rw={runs([p] * self.works)}")
 			for what in ("e0", f"e{self.events - 1}", "w0", f"w{self.works - 1}"):
 				self.add(f"{step} peek {what}={FILL_PEEK if filled else ZERO_PEEK}")
+		# system.md, "The exception vectors" (#364): none of the master's 128 vectors changed (VECTORS_SAID), but for
+		# the on-chip interrupts libsgl leaves as Janus's (VECTORS_JANUS, a known difference); 4 to 12 never.
+		assert not set(VECTORS_JANUS) & set(VECTORS_EXCEPTIONS)
+		self.add(f"frames vectors changed={runs(list(VECTORS_JANUS))}")
 
 	def state(self, step, top, last, now, ec, wc, lst, fn, re_=None, rw=None, work=None, back=None):
 		re_ = list(range(self.events)) if re_ is None else re_
@@ -559,6 +601,48 @@ def compare(texts, event_md):
 
 
 
+def s9_sound_ram(event_md):
+	"""event.md's s9 in sound RAM: ((first, last, value) of the write that erred, (first, last) of the second write,
+	which holds 0)."""
+	text = event_md.read_text(encoding="utf-8")
+	erred = S9_ERRED.search(text)
+	second = S9_SECOND.search(text)
+	if not erred or not second:
+		raise ValueError("event.md: s9's sound RAM sentences (\"... hold A5A5A5A5 after the error\", \"... hold 0 (\") "
+			"not found")
+	return ((int(erred.group(1), 16), int(erred.group(2), 16), int(erred.group(3), 16)),
+		(int(second.group(1), 16), int(second.group(2), 16)))
+
+
+def check_s9(name, text, dump, said, quiet=False):
+	"""s9's write that erred and the second write in sound RAM, and nothing printed after the close (#364). Returns
+	the differences."""
+	(e_first, e_last, e_value), (s_first, s_last) = said
+	diffs = []
+	path = dump / "sound-ram.bin"
+	if not path.is_file():
+		return [f"{name}: sound-ram.bin missing"]
+	ram = path.read_bytes()
+	erred = int.from_bytes(ram[e_first:e_last + 1], "big")
+	second = int.from_bytes(ram[s_first:s_last + 1], "big")
+	if erred != e_value:
+		diffs.append(f"{name}: sound RAM 0x{e_first:X}-0x{e_last:X} holds {erred:08X}, event.md {e_value:08X}")
+	if second != 0:
+		diffs.append(f"{name}: sound RAM 0x{s_first:X}-0x{s_last:X} holds {second:08X}: the second link write went "
+			f"out, event.md 0")
+	lines = [line.rstrip("\r") for line in text.split("\n")]
+	if S9_LINE_CLOSE in lines:
+		after = [line for line in lines[lines.index(S9_LINE_CLOSE) + 1:] if line.strip()]
+		if after:
+			diffs.append(f"{name}: {len(after)} lines printed after the close, the first {after[0]!r}")
+	else:
+		diffs.append(f"{name}: no {S9_LINE_CLOSE!r} line")
+	if not quiet:
+		for d in diffs:
+			print(f"DIFF s9: {d}")
+	return diffs
+
+
 def run_disc(run, cue, folder):
 	if not cue.is_file():
 		print(f"FAIL: {cue} not found")
@@ -693,6 +777,41 @@ def main():
 		fnvs["control"] = fnv
 
 		failed = compare(texts, event_md)
+
+		# The vector table's sentence (#364): the lines expect "frames vectors changed=none" because of it.
+		system_md = event_md.parent / "system.md"
+		if VECTORS_SAID not in system_md.read_text(encoding="utf-8"):
+			print(f"FAIL vectors: system.md no longer says: {VECTORS_SAID}")
+			failed += 1
+
+		# s9 in sound RAM, and its two controls (#364).
+		try:
+			said = s9_sound_ram(event_md)
+		except ValueError as err:
+			print(f"FAIL {err}")
+			return 1
+		diffs = check_s9(S9_SCENARIO, texts[S9_SCENARIO], dumps[S9_SCENARIO], said)
+		if diffs:
+			failed += 1
+		else:
+			print(f"ok   s9: sound RAM 0x{said[0][0]:X}-0x{said[0][1]:X} {said[0][2]:08X} (the write that erred), "
+				f"0x{said[1][0]:X}-0x{said[1][1]:X} 0 (no second write), nothing printed after the close")
+		want = expected_scenarios(event_md)[2][S9_SCENARIO].lines
+		for name in (S9_PLAIN, S9_CRASH):
+			result = run_disc(run, dirs / f"{name}.cue", base / name)
+			if result is None:
+				return 1
+			text, dump, _fnv = result
+			got = scenario_lines(text, S9_SCENARIO)
+			wrong = [f"got {g!r}, want {w!r}" for g, w in zip(got, want) if g != w]
+			if len(got) != len(want):
+				wrong.append(f"{len(got)} lines, want {len(want)}")
+			diffs = check_s9(name, text, dump, said, quiet=True) + wrong
+			if diffs:
+				print(f"ok   {name} control: {len(diffs)} differences, the first {diffs[0]}")
+			else:
+				print(f"FAIL {name} control: passes s9's checks")
+				failed += 1
 
 		# The open disc and its control (#402).
 		record = Path(__file__).resolve().parent.parent.parent.joinpath(*OPEN_RECORD)

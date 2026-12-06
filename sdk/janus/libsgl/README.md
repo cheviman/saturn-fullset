@@ -2,9 +2,9 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.6.0
+	Version:      0.6.1
 	Created:      28-11-2026
-	Modified:     03-12-2026
+	Modified:     05-12-2026
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -21,6 +21,7 @@ hardware manuals and Janus, never from Sega's material.
 | `include/<header>.h` | the headers a program includes by name (`sgl.h`, `sl_def.h`, `sega_gfs.h`...): types, enumerations, constants, prototypes, variables | written by `gen_interface.py` from `spec/sgl/interface.json`; never edited by hand |
 | `include/<header>_macros.h` | each header's macros, included at its end | written by hand from the behavior `interface.json` gives each macro in words |
 | `interface_check.c` | every structure's size and member offsets, every enumeration and every constant's value, size and signedness, asserted at compile time | `gen_interface.py`; built into the library, so every build checks the layouts |
+| `include/libsgl.h` | libsgl's own functions, which SGL doesn't have: `sgl_crash_screen_set` (#364), and what the drawing calls wait for (#18) | by hand; `gen_interface.py` doesn't write or check it |
 | `macro_check.cpp` | which field each accessor names and what the computed macros give, asserted at compile time | by hand, from `interface.json`'s sentences |
 
 A program asks for it as `LIBRARIES sgl` (`saturn_add_disc`), which adds `include/sgl/` to its include
@@ -48,8 +49,8 @@ layer's setters, not on them:
   is. `draw_list` opens its list once and sorts all of it together; a frame of SGL's can have a second window in
   the middle, with two tables of its own, and each window is sorted alone. `draw_list` stops the program with an
   assert on a full list or a coordinate out of range, where SGL's calls return 0. It writes its three opening tables
-  and the end whole, and libsgl leaves the words slInitSystem leaves (#319). And it makes every table from its own
-  description, so it can't hold a SPRITE's words as they are given, or a model that is read only at slSynch.
+  and the end whole, and libsgl writes the words system.md's rule gives and leaves the others (#319, #350). And it
+  makes every table from its own description, so it can't hold a SPRITE's words as they are given, or a model that is read only at slSynch.
   libsgl's list uses the program's work area: 72 bytes of SpriteBuf for each command, SortList for the SCU's
   indirect table (12 bytes for each one), and 16 bytes of Pbuffer for each point.
 
