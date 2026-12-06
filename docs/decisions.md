@@ -6987,6 +6987,52 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     that need the generated case files don't register there), and `power_on_first` passes.
   - **Not measured:** macOS; the SDK's full joint run, which the rename doesn't change (no SDK program).
 
+### libGimbal on the Saturn: threadless, aligned, a disc per range of its suites (#95, 05-12-2026)
+
+- **The fork** (cheviman/libgimbal, branch `saturn`, from upstream f00a037, MIT) gets a platform, `GBL_SATURN`, from
+  `__SH2__` and from CMake's `CMAKE_SYSTEM_PROCESSOR` `sh2`. Before it, Janus's GCC landed on the bare SuperH path
+  with no platform (`docs/research.md`). Its submodules keep their licences: tinycthread zlib, tiny-regex-c public
+  domain, lz4's lib BSD-2.
+- **Threads: none.** Janus offers libfiber, cooperative fibers that yield to a named fiber, with no scheduler and no
+  mutex; tinycthread's threads need both. libGimbal is built with `TINYCTHREAD_ENABLE_THREADS` off, the threadless
+  mode its GameCube and Wii builds use, and thread-local storage empty (as the PSP). A program that wants libGimbal
+  from two fibers serializes them itself. libfiber under tinycthread was not chosen: it would be a scheduler that
+  Janus doesn't have, written to make libGimbal's mutexes mean something.
+- **Atomics: inline.** tinycthread's threadless mode still counts with `__atomic_fetch_add`, which GCC lowers to
+  `__atomic_*_2` calls that neither libgcc nor Janus gives on sh2eb-elf (undefined at link). tinycthread is compiled
+  with `-matomic-model=soft-imask`: the SH-2 has no atomic instruction but `TAS.B`, and GCC's soft-imask model masks
+  interrupts in SR around the operation, inline. Janus giving the `__atomic_*` calls is an issue proposed in #95's
+  report.
+- **Unaligned words through `memcpy`:** the SH-2 takes an address error on a longword access off a 4-byte boundary
+  (SH7604 hardware manual, table 4.6, p. 71), and libGimbal's murmur hash loaded words from any offset of its key.
+  `GBL_STRICT_ALIGNMENT` is 1 on the Saturn (and the Dreamcast, GameCube and Vita, which have the same rule).
+- **A disc per range of suites:** GimbalTests is 2.2 MB of suites and 1 MB of library code at -O2, past the 1 MB of
+  high work RAM a program lives in (one disc overflowed `ram` by 1,599,396 bytes). The fork's
+  `test/CMakeLists.txt` makes a disc per range, `GBL_TEST_FIRST` to `GBL_TEST_LAST` in the scenario's order, each
+  about 250 KB of its suites' code; GblRandomTestSuite has a disc of its own, as its duplicate search runs some
+  18,600 frames. The ranges' reports one after the other are the scenario's.
+- **What the discs need from Janus, given here until Janus has it** (issues proposed in #95's report):
+  `tests/libgimbal/clock_gap.c` makes `gettimeofday` and `clock_gettime` fail with `ENOSYS`, as picolibc's `time()`
+  and `timespec_get()` call them and Janus defines neither (the times the tests print are meaningless on the
+  Saturn); the fork's `gimbal_test_main.c` gives the scenario `argc` 0 and an `argv` holding only `NULL` (C17
+  5.1.2.2.1), as Janus calls `main(void)` and the scenario read `argv` from whatever the registers held (an address
+  error in `strlen` of 0xFFFFFFE0); and `tests/libgimbal/CMakeLists.txt` gives libGimbal's libraries the program's
+  compile (`SATURN_PROGRAM_COMPILE_OPTIONS`, the specs), for which the SDK has no function.
+- **One suite doesn't run on the Saturn:** GblBitViewTestSuite's own INIT skips it on a big-endian CPU
+  ("Unimplemented for big endian!"). The check expects that suite and no other skipped whole; GblBitView on a
+  big-endian CPU is an issue proposed for the fork.
+- **The check** (`sdk/tests/libgimbal.py`): the 13 discs against the host's run of the same fork, built by its own
+  CMake with the host's compiler and threads off. The control is the range that holds GblHashTestSuite built with
+  `LIBGIMBAL_CONTROL=ON` (`GBL_STRICT_ALIGNMENT=0`): only `GblHashTestSuite_murmur_` changes (nm: 0x320 to 0x2dc
+  bytes), and the disc stops with the CPU's address error at 0x06008244, inside `GblHashTestSuite::murmur`, after
+  the same cases as the check's disc.
+- **Measured, 05-12-2026:**
+  - **Windows** (MSVC host, Ninja SDK, the round's `chevoz_headless`, BIOS 1.01a (U)): the host passes 1125 cases
+    (1123 PASS, 2 SKIP, the date and time's two that need a clock), 52 suites. The 13 discs give 1121 cases, the
+    host's in its order and with the same status, every disc's verdict PASS; the 4 cases short are BitView's. The
+    control stops where it must. RAM: `docs/research.md`.
+  - **Not measured:** Linux and macOS (the host control with GCC or Clang, and the SDK's build there); the console.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
