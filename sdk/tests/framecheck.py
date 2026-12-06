@@ -5,9 +5,9 @@
 #               channel. The emulator only runs the disc and writes the frame, the dump and the input steps; the
 #               check is here once, so htmlsaturn's frame.mjs and the native chevoz_headless are judged alike.
 #               Every run starts with no frame and no dump from an earlier one (#405).
-# Version:      0.1.2
+# Version:      0.1.3
 # Created:      22-11-2026
-# Modified:     01-12-2026
+# Modified:     06-12-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -277,12 +277,14 @@ BIOS_FILES = {
 
 class Run:
 	"""What a test runs on: kind is "native" (path the chevoz_headless executable) or "htmlsaturn" (path the
-	checkout), bios the BIOS file."""
-	def __init__(self, kind, path, bios):
-		self.kind, self.path, self.bios = kind, path, bios
+	checkout), bios the BIOS file, cdblock_firmware the CD block's SH-1 firmware the native runs its board with
+	(#465), None for its high-level CD block."""
+	def __init__(self, kind, path, bios, cdblock_firmware=None):
+		self.kind, self.path, self.bios, self.cdblock_firmware = kind, path, bios, cdblock_firmware
 
 	def __repr__(self):
-		return "%s %s, BIOS %s" % (self.kind, self.path, self.bios)
+		board = ", CD block firmware %s" % self.cdblock_firmware if self.cdblock_firmware else ""
+		return "%s %s, BIOS %s%s" % (self.kind, self.path, self.bios, board)
 
 
 def add_emulator_args(parser):
@@ -294,6 +296,8 @@ def add_emulator_args(parser):
 	parser.add_argument("--bios", metavar="us|eur|jp|PATH", help="the BIOS (default: the config's [bios] default, else us)")
 	parser.add_argument("--bios-dir", metavar="DIR", help="where us, eur and jp are (default: the config's [bios] dir; "
 		"for htmlsaturn, its bios folder)")
+	parser.add_argument("--cdblock-firmware", metavar="FILE", help="the native's CD block on its SH-1 board with this "
+		"firmware (#465); 'none' for the high-level CD block (default: the config's [cdblock] firmware, else none)")
 
 
 def _config_path(value):
@@ -338,7 +342,15 @@ def resolve_run(args):
 		bios = str(_config_path(bios_dir) / BIOS_FILES[bios])
 	if not pathlib.Path(bios).is_file():
 		raise ValueError("%s: no such BIOS" % bios)
-	return Run(kind, path, bios)
+
+	firmware = getattr(args, "cdblock_firmware", None) or get("cdblock", "firmware")
+	if firmware == "none":
+		firmware = None
+	if firmware is not None:
+		if kind != "native":
+			raise ValueError("--cdblock-firmware: the CD block's SH-1 board is the native's (#465), not %s's" % kind)
+		firmware = str(_config_path(firmware))
+	return Run(kind, path, bios, firmware)
 
 
 # ============================================================================
@@ -364,6 +376,8 @@ def run_emulator(run, cue, frames, out_png, input_path=None, dump_dir=None, extr
 		cmd += ["--input", str(input_path)]
 	if dump_dir:
 		cmd += ["--dump", str(dump_dir)]
+	if getattr(run, "cdblock_firmware", None):
+		cmd += ["--cdblock-firmware", run.cdblock_firmware]
 	if extra_args:
 		cmd += [str(a) for a in extra_args]
 	outputs_clear(out_png, dump_dir)

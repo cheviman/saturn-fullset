@@ -7048,6 +7048,53 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     (`__declspec(dllexport)` only for its own DLL build, `visibility("default")` elsewhere, which Apple's Clang takes
     as GCC does); `cdblock_sh1_isa` and `cdblock_sh1_only` need the sh2eb-elf binutils built there.
 
+### The native runs its CD block on the SH-1 board, beside the high-level one (#465, 06-12-2026)
+
+- **The option**: `chevoz_headless --cdblock-firmware <file>` (and `[cdblock] firmware` in `sdk/tests/emulator.ini`,
+  which `framecheck.py` passes on to the native) makes the board from a 64 KB SH-1 firmware image; without it, or
+  with a file that can't be read or the library refuses, the high-level CD block, the default. The headless says
+  which one runs. The board is `emu/src/cd/cd_board.{h,cpp}` (`CdBoard`), the bus's `cdBoard`, made by
+  `machine::build()` from `machine::cdblockFirmware` before the disc is mounted.
+- **The host side**: the A-bus CS2 accesses go through the high-level block's decode (`_cdRegister`: A5-A2 pick the
+  register, a longword two cycles) to the board: HIRQ is the library's flags (a host write clears the bits written
+  0, as the high-level block's), HIRQ's mask this side's (the library has none), CR1-CR4 the SH-1's response latches
+  on a read and the host's command on a write, sent whole at CR4's write (the library takes the four words at once:
+  `//?` the SH-1 can't see CR1-CR3 before it), the data register and the data port at 25818000H the interface chip's
+  FIFO (`CDBLOCK_DEVICE_TIMING`). `//?` An empty FIFO gives 0 and a full one drops the word: the A-bus wait is not
+  modelled. The interface chip's other host registers are plain storage (`//?`).
+- **The interrupt**: SCU external 0 while (flags & mask), raised at the high-level block's moments: a host write to
+  HIRQ or its mask, and after a run in which the SH-1 wrote HIRQ (the library's `CDBLOCK_LOG_HOST_FLAGS` log).
+- **Time**: the board runs its share of each scheduler segment (`advancePeripherals`, beside `cdTick`) at
+  `CD_BOARD_SH1_HZ`, 20 MHz: the clock the library's drive counts its defaults in. `//?` The CD block's crystal was
+  not measured. A run ends at an instruction's end, so the overshoot carries to the next segment; a sleeping SH-1
+  skips to its next event. `//?` A host access sees the board as of the segment before: it does not catch it up.
+- **The A-bus waits: none charged, as for the high-level block** (#475). srg320's captures (a data port word read
+  with AWAIT low inside the strobe, a word write held 1.16 us, a register read 15.5 MCLK on the C-bus) are another
+  console's under other A-bus settings; the board's waits follow our own capture under Janus's.
+- **The drive**: the library's disc drive at its defaults (a JVC ENR-013A's timing, #471), its tracks from
+  `CdReader` (frame address = LBA + 150, control/ADR 41H data, 01H audio, the lead-out after the last sector), its
+  sectors from the image through the sector provider as it reads them, so the board's state holds no disc. CD-DA:
+  the library's audio sink to `ScspEngine::receiveCdda`, as the high-level block's sectors go. A disc mounted before
+  the board's first cycle is the one in it at power on; a change later opens the tray, puts the disc in and closes
+  it; `ejectDisc` leaves the tray open (`//?` the native has no lid of its own).
+- **SMPC**: CDOFF holds the SH-1 (the host reads the held block's FFFF and its writes are lost, as measured for the
+  high-level block, #280); CDON and the reset restart it from its reset vector. No `CD_BOOT_FIELDS` wait on the
+  board: how long it takes to come up is its firmware's.
+- **The save state** (version 27): whether the CD block is the board, then the board's bytes (`cdblock_state_save`)
+  and this side's registers. A state of one CD block does not load into the other, and the library refuses a state
+  of another firmware (it names the ROM by its CRC-32).
+- **The test** (`cd_host_board`): `emu/tests/cdblock/host_board.s`, assembled with `sh2eb-elf-as -isa=sh` at build
+  time, is a test firmware with its own protocol (not the CD block's: #466 is written from `spec/cdblock`): it answers
+  a command at CR1-CR4 with the words inverted and HIRQ bit 0, and for 06xx sends the drive command 06 over the link
+  (SCI0 on COMREQ's strobes), takes the sector whose header the host gave by DMA channel 0 and hands its 1170 words to
+  the host through the FIFO with HIRQ bit 2. Through the native's bus: the answer, HIRQ, the SCU interrupt with the
+  mask and not without (the control), sector 20 of a test image byte for byte, the state saved mid-read and loaded
+  into another bus ending the read the same, another firmware's board and the high-level block refusing it (the
+  control), CDOFF's FFFF and lost command, CDON's restart.
+- **Measured**: `cd_host_board`'s 24 checks pass on Windows (MSVC) and Linux (GCC, WSL); with the option off the ten
+  games' A/B (`build/i117_games_ab.py`, #464's build against this one, 45 frames) is 45 the same picture, 0 differ.
+  Not measured: macOS, and a commercial disc on the board (that needs #466's firmware).
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
