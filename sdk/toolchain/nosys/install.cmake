@@ -3,7 +3,7 @@
 #               nosys.specs into the sh2eb-elf toolchain's library folder, then checks a program links with them.
 # Version:      0.1.0
 # Created:      28-11-2026
-# Modified:     28-11-2026
+# Modified:     05-12-2026
 # Author:       Sebastian Toyos
 #
 #     cmake [-DSATURN_TOOLCHAIN=<toolchain>] [-DBUILD_DIR=<folder>] -P sdk/toolchain/nosys/install.cmake
@@ -14,9 +14,10 @@
 # alone, no shell, so the same step runs on the three platforms (sdk/toolchain/README.md).
 #
 # The files go into <toolchain>/sh2eb-elf/lib: the folder gcc looks in for a -specs file by name (its startfile
-# prefix, $tooldir/lib) and ld for a -l library, and the toolchain's only multilib (-print-multi-lib: ".", the
-# -m2 -mb that SaturnRingLib links with). The archive is written without dates or owners (ar's D), so the same
-# toolchain gives the same bytes on every host.
+# prefix, $tooldir/lib) and ld for a -l library, and the default multilib's folder (-print-multi-lib: ".", the
+# -m2 -mb that SaturnRingLib links with). The SH-1's multilib (m1, #463) gets no copy of its own: an -m1 link that
+# asked for the specs would take this -m2 object. The archive is written without dates or owners (ar's D), so the
+# same toolchain gives the same bytes on every host.
 
 cmake_minimum_required(VERSION 3.21)
 

@@ -1,0 +1,30 @@
+libgcc, SH: leave movmem_i4 out of the SH1's libgcc
+
+With m1 in --with-multilib-list, libgcc's build stops on the m1 multilib: LIB1ASMFUNCS (config/sh/t-sh)
+assembles _movmem_i4 for every multilib, and its dt, bt/s and bf/s are not SH1 instructions
+("lib1funcs.S:933: Error: opcode not valid for this cpu variant", GCC 14.3.0, binutils 2.44). The
+routines are called for the SH4 only (config/sh/sh-mem.cc, TARGET_HARD_SH4). Not fixed in GCC's master
+(read 05-12-2026). The other multilibs' code is the same: __sh1__ is defined by -m1 alone.
+
+saturn-fullset #463. The code patched is GCC's, under GCC's license (GPL 3 with the runtime exception).
+
+--- a/libgcc/config/sh/lib1funcs.S
++++ b/libgcc/config/sh/lib1funcs.S
+@@ -894,6 +894,9 @@
+ #endif
+ 
+ #ifdef L_movmem_i4
++/* SH4 only: GCC calls these for TARGET_HARD_SH4 alone (gcc/config/sh/sh-mem.cc),
++   and the SH1 has no dt, bt/s or bf/s: -m1's assembler (--isa=sh) refuses them.  */
++#ifndef __sh1__
+ 	.text
+ 	.global	GLOBAL(movmem_i4_even)
+ 	.global	GLOBAL(movmem_i4_odd)
+@@ -960,6 +963,7 @@
+ 	mov.l	r2,@(8,r4)
+ 
+ 	ENDFUNC(GLOBAL(movmemSI12_i4))
++#endif /* ! __sh1__ */
+ #endif
+ 
+ #ifdef L_mulsi3

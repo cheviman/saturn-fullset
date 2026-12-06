@@ -7024,6 +7024,13 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     - **The toolchain generates no SH-1 code**: `sh2eb-elf-gcc -m1` is "not supported by this configuration"
       (05-12-2026, GCC 14.3.0, one multilib), and `-m2` code uses SH-2-only instructions (`mul.l`, `dt`).
       `sh2eb-elf-as -isa=sh` does reject them, which is how a firmware image is checked to hold SH-1 code only.
+      **No 32-bit tools** (06-12-2026, Sebas): `host-i686-pc-linux-gnu.config` (a toolchain hosted on a 32-bit
+      Linux) and its helper, both from libyaul-build-scripts, were removed; the toolchain has the native Linux
+      and the Windows-hosted (x86_64) configurations only.
+      Since #463 the two sh2eb-elf configurations build an `m1` multilib (`"m1,m2"`, `m2` still the default),
+      with two patches of ours to GCC: without them the `m1` libgcc does not assemble, on SH-2 instructions that
+      GCC's sources write by hand (`_movmem_i4`, and `braf` in `crtstuff`'s calls). `sdk/toolchain/sh1/check.py`
+      is the check (`sdk/toolchain/README.md`).
 
 - **The colour calculation ratio is the manual's table: ratio n blends top : second = (31 - n) : (n + 1) in 32nds**
   (04-12-2026, #169; ST-058-R2 pp. 243-244, the Color Calculation Ratio Register's table, 00000 = 31:1 to 11111 =
