@@ -1151,6 +1151,23 @@ saturn_add_disc(mygame
 )
 ```
 
+### Jo Engine's samples, witnesses of the toolchain and of the native
+
+Jo Engine (MIT, https://github.com/johannes-fetz/joengine) runs no Sega library: its own startup, linker script, 68k sound driver and CD file system, and only libgcc, libc and libstdc++ from the toolchain (#81). So it asks of us what a program of no SDK asks: a compiler, a linker, a disc and a machine. Its makefile is never run: a reader of the part of GNU make it uses reads what it would compile and with which flags, so the lists are never copied by hand and a sample's makefile says what it says. The makefile is read as on Windows (OS=Windows_NT), whatever the system: that branch takes the headers and libraries of the compiler, where the others take Jo Engine's own newlib from Compiler/WINDOWS/sh-elf, and so the three platforms compile the same program.
+
+Jo Engine's boot area (Compiler/COMMON/IP.BIN and ip.S) is not read: its discs carry the IP.BIN Janus builds, with the sample's title, version, date and peripherals (saturn_make_ip.cmake, as saturn_add_disc runs it). The image is satdisc's, in 2048-byte sectors with full ISO 9660 names; the files' order is satdisc's, not cd.sort's, which only places them for the drive's seeks. Its audio tracks are WAVs, which `satdisc track` doesn't read (it takes the samples alone, #177): they go in without their headers, after a check that they hold CD audio.
+
+```
+python3 sdk/tests/jo_engine.py <installed Janus> <joengine> <work folder> [--only <sample>[,<sample>...]] [-j N]
+                              [--run [--control]] [--window <before>,<after>] [--emulator ...] [--bios ...] [--bios-dir ...]
+```
+
+<installed Janus> is the toolchain folder Janus was installed into (as examples.py takes it). <joengine> is a checkout, which this never writes. <work folder> gets a folder per sample (objects, game.elf, game.map, the disc, build.log, shots/) and jo_engine.md, the table. CMAKE in the environment picks the cmake that fills the IP.BIN. Exit 0: every sample asked for built (and, with --run, every one with references matched them all).
+
+With --run, the native's frames are held against tests/golden/samples/<sample>/frame_NNNNN.png, Mednafen 1.29's recordings, and its sound against audio.json. The two boot the BIOS in a different number of frames, so each reference is looked for in a window of the native's frames around its number, frame by frame until one is the same dot for dot; what is reported is the nearest and how far from the reference's number it is. The sound is judged as Jo Engine judges it, in 100 ms blocks of loudness, at the shift where fewest differ. A recording is 704x480; a picture of half its width or height or less was doubled on that axis, and sits centred. Pixels are compared in 5 bits a channel, as the SDK's other frame checks do (framecheck.py): the two emulators widen RGB555 to 8 bits differently. "same" is at most SAME_PERCENT of the pixels apart, Jo's own tolerance (tests/config.json, image_max_pixels_percent).
+
+--control holds each sample's frames against another sample's references, which must come out apart: a comparison that found them there too would prove nothing. It leaves the sound out, since nearly every reference holds the BIOS's boot sound and silence after it (only the first person shooter's and the video's have sound of their own after 10 s).
+
 ### The 68000
 
 The sound CPU's programs are built with `m68k-elf-gcc` ([`toolchain/README.md`](toolchain/README.md)),

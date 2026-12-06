@@ -7013,6 +7013,55 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - **#88 stays open:** the examples aren't in the repository (upstream has no LICENSE, so the submodule on the fork
     waits on that), and macOS and Linux.
 
+- **Jo Engine's samples as witnesses: its sources unchanged build with our toolchain, and found two faults in the
+  native's SCU DSP (05-12-2026, #81).** `sdk/tests/jo_engine.py` (the README says how) on Jo Engine 0887e82e (MIT,
+  fetched outside the repository; its checkout unchanged after the runs), our `sh2eb-elf` GCC 14.3, Janus installed
+  from 9b621fac, the native of 9b621fac with the US BIOS, Windows.
+  - **Its makefile is read, never run**, as on Windows on every system, so the three platforms compile one program.
+    **Our discs carry Janus's IP.BIN.** The other option is Jo's own `ip.S` and `Compiler/COMMON/IP.BIN`, which
+    hold Sega's boot area and weren't read; the two weren't compared on the console.
+  - **All 62 samples build, with no warning.** 61 in the full run; "demo - audio" after: its CD track is a WAV and
+    `satdisc track` takes the samples alone (#177), so the check strips the header (a WAV whose size divides by 4
+    would have gone in with its header as sound). Programs are within -3.9% and +7.1% of the sizes Jo's tests
+    record for its own GCC, but "demo - visual novel", +35.1% (`.text`; `.rodata` and `.bss` alike): not looked into.
+  - **Frames against Jo's Mednafen 1.29 recordings: 30 of the 59 samples with references give every frame within
+    0.05%** (8bits tga, analog and its mission stick and wheel, audio, background, bullet, debug console,
+    filesystem, gamepad, gouraud shading, hardcoded image, line scroll, map, minimal, mode7, mouse, nbg2 font,
+    paint, simple water effect, software rendering, sonic, sprite animation, tileset, vcd card, vdp2 map, video,
+    visual novel, voxel, demo1). The control, `--control` (another sample's references) on minimal and
+    filesystem: no frame found, 7.6% to 99.95% apart.
+  - **The 29 that part, as far as they were looked at:**
+    - **benchmark: the native's SCU DSP is wrong twice.** Its multiplier takes RX and RY as unsigned
+      (`scu.h` declares them `uint32_t`; htmlsaturn's `scu.js:426` multiplies them signed, so the port did it,
+      ad9ef00f): the DSP's 1512 results equal the sum of the unsigned products, 204 of them the CPU's. And the DMA
+      from data RAM with its count in data RAM (`_dspDma04`) steps `add` longs where the immediate count's
+      (`_dspDma02`) steps `add >> 1`, though the SCU manual gives both one rule (pp. 133, 135): with add 2 it writes
+      every other long and past the array, over the program's mesh pointers, and the sample dies with an address
+      error near frame 695. Control: a copy of the disc whose DSP program has add 1 doesn't crash and its results
+      are where they belong. `//?` The manual's pages give the add for the A- and B-bus, not for work RAM.
+    - **backup:** Jo arms the SH-2's user break controller on data accesses to 0-0FFFH, and the native takes one
+      break, with the PC in the BIOS ROM (0007D618H) and PR after Jo's call through the BIOS's vector at 06000358H,
+      the backup library's init (`jo_engine/backup.c`). Mednafen's recording shows none.
+      The console decides.
+    - **display modes, frames 1980 to 2700:** the native leaves NBG2 off the screen where the recording draws it.
+      Its report (`--vdp2-reads`, frame 1967) says why: "t6 of vram-b1 taken by cpu read/write in vram-b0", so NBG2
+      has one of the two character reads its colours need. That is the rule #348 measured on the console (with
+      NBG3's reads at T3 and T7). The console says what this disc shows.
+    - **VDP1 textured sprites:** in "advanced 3D", a still scene, geometry, text and the untextured polygon are the
+      recording's and texels of the textured ones differ (8.45%); "3D" (22.8%, no nearer frame from 220 before to
+      60 after), render to image and sprite pack look alike. The console decides.
+    - **fighters (704x480):** the native shows flat blue in the sky past a column that moves with the camera, where
+      the recording has the mountains across (RBG0, rotation parameter B, cells, PLSZ 4400H, RPMD 2). Cause not
+      found.
+    - **printf and multitap are settings:** the date (the recording's 2000, ours 1996) and a second pad in port 2.
+    - **vdp2 plane** differs in dots of the rotated floor (6.9%). The other differing samples weren't looked at.
+  - **Sound:** 57 of 59 give the same 11 of 57 blocks of 100 ms apart: they are the BIOS's boot sound, whose first
+    second (blocks 18 to 28) decays on the native (-41.8 dB at block 19) where the recording holds (-20.5), with the
+    US and European BIOS alike; from block 29 on they agree (median +1.3 dB). Only the first person shooter (76 of
+    143 blocks apart) and video (35 of 99) have sound of their own after 10 s: not looked into.
+  - **Not measured:** Linux, macOS (no toolchain there, #19), the console, Jo's test ROM (`tests/rom`).
+  - **#81 stays open:** the console, Linux and macOS.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
