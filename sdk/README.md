@@ -1244,6 +1244,25 @@ other:
 python3 sdk/tests/sound_replay.py build/sdk
 ```
 
+When the console's CA stops giving the last play's is what [`tests/sound_ca`](tests/sound_ca) asks it (#403): its
+68000 program keys on a slot that never played, then plays a slot until CA is 2, keys it off and, its release over,
+on again, and plays another to CA 2 and keys it off and on at once, as the driver replaces a play; after each key on
+it reads CA as fast as its loop goes for 24 ticks of timer A (6,144 samples), keeping every change and the read it
+came at, and the read its first tick came at, which makes a read a time. On the native the check holds the run to the
+manual and to the probe's own frame (CA 2 before each replay, 0 from the first read on the slot that never played, 1
+at tick 15 or 16, 4,096 samples after the key on); the control disc, `sound_ca_model`, keeps the last play's CA for
+its first 4 reads, which the check must find in both replays and not on the other slot:
+
+```
+python3 sdk/tests/sound_ca.py build/sdk
+```
+
+On a console, `--build-only --keep <folder>` leaves `<folder>/build/sound_ca.cue`. Its screen, a second after the
+program starts: "done", and for each case the CA before the key off, the first word read, the reads, the read the
+first tick came at and the changes of CA, each with its read and tick. A replay whose first change is not to CA 0
+kept the old play's CA for that many reads; the reads from the first tick to the end over 23 ticks give a read's time
+(the native's 68000: 496 reads a tick).
+
 ### A song from a .mid and its .sf2
 
 Sequenced music, the way most of the Saturn's music that isn't CD audio was made (#107): a Standard MIDI File and its

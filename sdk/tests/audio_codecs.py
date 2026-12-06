@@ -5,9 +5,9 @@ Description:  Measures the audio codecs a Saturn could play (issue #50): encodes
               lowered setting, decodes it on this machine and on the native emulator with the same decoders, checks
               that both give the same samples, and prints the table: bit rate, CPU for each second of sound, RAM, and
               the quality against the original. --build-only leaves the discs for a console.
-Version:      0.1.0
+Version:      0.1.1
 Created:      30-11-2026
-Modified:     30-11-2026
+Modified:     05-12-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #50): each disc's samples are checked by a hash of them all against the host's
@@ -111,7 +111,7 @@ def read_header(path, prefix):
 	"""A test header's <prefix>_ defines, values resolved and the names without the prefix."""
 	raw = {}
 	for line in path.read_text(encoding="utf-8").splitlines():
-		match = re.match(rf"#define\s+({prefix}_\w+)\s+(.+)", re.sub(r"//.*", "", line))
+		match = re.match(rf"#define\s+({prefix}_\w+)\s+(.+)", re.sub(r"//.*|/\*.*?\*/", "", line))
 		if match:
 			raw[match.group(1)] = match.group(2).strip()
 

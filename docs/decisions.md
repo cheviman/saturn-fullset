@@ -5068,6 +5068,36 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     4 drivers byte for byte the Windows ones. `sound_stream`, `song`, `audio_stream` pass on both as before; on
     Windows `sound_pcm`, `cdda`, `fs_load` and `audio_stream`'s three controls too.
   - Not run: the console (#403's Done when, above); macOS.
+- **The console's run for #403 is a disc of its own, `sound_ca`** (05-12-2026, #403). Its 68000 program
+  (`sdk/tests/sound_ca/probe.c`) asks the console what the entry above couldn't: after KYONEX (ST-077-R2 p. 35), how
+  many reads of the word at $408 (MSLC, CA, p. 88-89) still give the last play's CA. Three cases, each read for 24
+  ticks of timer A (6,144 samples) right after its key on, as fast as its loop goes, every change of CA kept with its
+  read and its tick: slot 31, never played since power on (the US BIOS keys only slot 0, the native's `--scsp-keys`;
+  `//?` the other BIOSes weren't looked at); slot 1 played to CA 2, keyed off, 8 ticks for its release and keyed on;
+  slot 2 played to CA 2 and keyed off and on at once, after its registers, as `slot_prepare()` does. A read's time is
+  the case's own: the reads from its first tick to its last over 23 ticks.
+  - **The check on the native**, `sdk/tests/sound_ca.py`: the 68000 ran to the end; each replay was at CA 2 before
+    its key off; slot 31 gives 0 from its first read (a play starts at SA, p. 89); and every case's CA goes to 1 at
+    tick 15 or 16, 4,096 samples after its key on (p. 89's unit), which says the probe reads CA's bits and counts its
+    ticks right. The control, `sound_ca_model`, built with `SCA_MODEL_STALE` 4, gives the last play's CA for the first
+    4 reads after a key on (as `SOUND_DRIVER_MODEL_CA_STALE`); the check must find 4 stale reads in both replays and
+    none on slot 31. `nm`: the model's probe has its three `model_` variables, the plain one none.
+  - **The run** (native, round 9's shared build of 9b621fac, BIOS 1.01a (U), Windows): passed. The probe: 0 stale
+    reads in the three cases (the native's key on puts CA at 0 at once), 496 reads a tick (1.94 a sample), CA to 1 at
+    read 7,931 to 7,932, 16.0 ticks. The control: 4 stale reads in both replays, 2.75 samples at its 372 reads a tick,
+    none on slot 31.
+  - Found on the way, in the probe: the case keyed off and on at once found timer A's request from its play still
+    pending and counted it as a tick at its first read (CA to 1 at tick 17); it clears it before the key on now,
+    without waiting for a tick. And a calibration loop that did nothing with CA went 1.8 times as fast as the reads'
+    loop (911 reads a tick against 496): the compiler had dropped the comparison. Each case's own reads give the time
+    now.
+  - **On the console** (#439): boot `sound_ca.cue` (`sound_ca.py build/sdk --build-only --keep <folder>`) and
+    photograph the screen once it says "done", about a second after the program starts. What it answers: a replay
+    whose first change is to CA 2, then 0 at read N, kept the old CA for N reads, N / (reads a tick) x 256 samples. If
+    every case's first change is to 0, the console's CA is the new play's from the first read, as the native's. If the
+    old CA lasted a whole block (4,096 samples), CA alone can't tell the two plays apart and `ca_is_new()` needs
+    another clock (the entry above's `//?`). `//?` The console's 68000 reads $408 at its own speed: the 496 reads a
+    tick are the native's.
 - **A song's tick waits for one slot's step of a feed or a stream, not for all of them** (05-12-2026, #17). The
   driver's loop gives each streaming slot a step (256 samples copied or cleared) and then looks at timer A's request
   (`song_service()`, polled: scsp/song.h). The review of 01-12 guessed that notes could start up to 26 samples late
