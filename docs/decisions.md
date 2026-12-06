@@ -7002,7 +7002,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 - **The one local change**: `tests/emulator/board.cpp`'s helper `exchange` is `link_exchange`. With MSVC 19.50 the
   call `exchange(b, standard)` finds `std::exchange` by argument-dependent lookup (a `std::vector` argument), a
   better match for a non-const `Board`, and the file does not compile (C2679). The library's own sources compile
-  unchanged. To be offered upstream with Sebas's OK.
+  unchanged. Offered upstream as LysergicWarp/Sega-Saturn-CDB-Emulator#23; #469 and #470 as its #24 and #25.
 - **The SH-1-only check** (`emu/tests/cdblock`): `sh1_only.s`, assembled with `sh2eb-elf-as -isa=sh` at build time,
   runs on the board through the C API. The encodings of MUL.L and DT are general illegal instructions (vector 4,
   each saving its own address) and DT in a delay slot a slot illegal instruction (vector 6, saving the branch's
