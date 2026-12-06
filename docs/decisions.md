@@ -2022,8 +2022,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     base is still 2,131,636,333.
   - Full Release build on Windows, ctest 52 of 52; the games A/B against the build without the fix (`--jobs 1`, ten
     games at 900 to 3600 and `daytona-race` at 9000), 41 of 41 the same pixel for pixel. Linux and macOS not run.
-- **A short Start in Daytona USA's attract is acted on only at some moments; the pad path delivers it** (03-12-2026,
-  #432, open). Native only, BIOS 1.00a (U), pad 1 connected at frame 0; no console run.
+- **A short Start in Daytona USA's attract was acted on only at some moments; today's native takes every one** (03-12-2026,
+  #432, closed 06-12-2026). Native only, BIOS 1.00a (U), pad 1 connected at frame 0; the console in the bullet below.
   - **The game reads the button.** With Start held from frame 2000 to 2020 on 8e1ebd45, 10 INTBACKs in `--events`
     give the game F7H in port 1's first data byte (OREG2 in the layout read; ST-169-R1 figure 3.10), and the frames
     hash the same as without the press up to 2900.
@@ -2042,8 +2042,16 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     the thumb on the button for up to about 0.3 to 0.5 s. At the native's rates five in a row would be about 0.4% to
     5.5% likely, so the native most likely differs. Not known: where in the demo the console's taps fell, and whether
     the disc was read by the SAROO or by the drive.
-  - `//?` The cause is open: what the native's game waits on between the moments it acts (up to about 100 frames
-    apart). Its code was not read.
+  - **Gone on today's native** (06-12-2026): the same 6-frame sweep (`build/p432-recheck/sweep.py`) on emu-native-core
+    94e68f0a, whose emulator differs from main's 53936a8e only in the CD block on the SH-1 board (#463 to #465, off
+    without `--cdblock-firmware`): 39 of 39 acted on. The control, the build the 04-12 sweep used, gives 3 of 39 again,
+    on 2180, 2280 and 2360; both runs' loaded state hashes as the whole run, 960 frames. The 04-12 session had a fix
+    left uncommitted (the continue after the status collecting at once with the display active, not at the next
+    V-BLANK-OUT); today's native acts within 5 frames of where that fix did, on all 39, so it is dropped.
+  - `//?` What changed between the two is not bisected. The likeliest is #281: a continue's first batch now comes at
+    the optimized point before that field's V-BLANK-IN, wherever the continue was, as the console's intback_session
+    gave (VCNT 209 for a continue in the display), not held to the next V-BLANK-OUT. The 18- and 30-frame sweeps were
+    not run again.
 - **Daytona USA's race renders headless and its cars are drawn as their commands say; the 30-11 garbage is gone,
   its fix not proven** (03-12-2026, #365). Native only, BIOS 1.00a (U) unless said; no console run.
   - **The race headless:** pad connected at frame 0; Start at 1400, 2000, 2600, 3000 and 3400, C at 4200, 4800,
