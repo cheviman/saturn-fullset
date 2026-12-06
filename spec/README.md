@@ -153,6 +153,11 @@ and a measurement taken only on the native says so.
   For every function that changes VDP2's registers it came out the same: SGL writes its copy of
   the registers to VDP2 in the transfer after V-blank-in, about 150 to 170 master cycles after the
   V-blank-in interrupt, and never during the call.
+  Nothing is set back between the calls of that program, so a line also keeps what the lines
+  before it left, as #270's lines do. "Argument 1, bit by bit against 0" lists what differs from
+  the line with the argument at 0, so a bit there may be one a line before it set and its own
+  call didn't clear: `slPlaneRA`'s "bit 3: PLSZ 0C00" is bit 3 setting 0800 with 0400 left by
+  bit 2's line, and #270's records give `slPlaneRA(3)` alone as PLSZ 0300 (#380).
 - **The scroll functions that take an address or a buffer (#270)**: the 14 whose records passed the
   probe's own buffers now have each call with every argument as a value, the address changed one bit
   at a time (and `sl16MapRA` and `sl16MapRB`'s 16 bytes one bit at a time), every page size and
