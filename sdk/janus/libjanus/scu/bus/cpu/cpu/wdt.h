@@ -100,11 +100,18 @@ cpu_wdt_count_get(void)
         return cpu_ioregs->wtcntr;
 }
 
+/// @brief The master's ITI vector to Janus's handler (cpu_wdt.c, #504).
+extern void __cpu_wdt_claim(void);
+
 /// @brief Enable the CPU-WDT.
 static inline void __always_inline
 cpu_wdt_enable(void)
 {
         volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
+
+        /* In interval timer mode the overflow asks for ITI as soon as TME runs the count (SH7604 hardware manual,
+         * WTCSR, 12.2.2): the master's vector is Janus's before it (__cpu_intc_master_claim, #504) */
+        __cpu_wdt_claim();
 
         uint8_t wtcr_bits;
         wtcr_bits = cpu_ioregs->wtcsrr;

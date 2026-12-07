@@ -12,8 +12,25 @@
 
 #include <scu-internal.h>
 
+#include <cpu/dual.h>
+#include <cpu/intc.h>
 #include <cpu/map.h>
 #include <cpu/registers.h>
+
+/* A vector of the master's on-chip modules (SCI, FRT, WDT, DMAC, DIVU: 0x60-0x66, 0x68, 0x6C-0x6E, the numbers
+ * Janus gives their VCRs) is Janus's from the call that asks for its service on, not from Janus's start: so a program
+ * that asks for none of them keeps the BIOS's there, as SGL keeps all 128 of the master's vectors (spec/sgl/system.md,
+ * "The exception vectors", #504). A service asks before it turns its interrupt on, so its interrupt never reaches
+ * the BIOS's handler. The slave's table still gets Janus's handlers at the start, from the master: set from the
+ * slave, the BIOS's call leaves the slave's table as it was (#26). On the slave this does nothing. Through the BIOS's
+ * calls, as Janus writes every vector, and only when the vector holds another handler */
+static inline void __always_inline
+__cpu_intc_master_claim(cpu_intc_interrupt_t vector, cpu_intc_ihr_t ihr)
+{
+    if ((cpu_dual_executor_get() == CPU_MASTER) && (cpu_intc_ihr_get(vector) != ihr)) {
+        cpu_intc_ihr_set(vector, ihr);
+    }
+}
 
 extern void __cpu_init(void);
 extern void __cpu_divu_init(void);
@@ -21,6 +38,8 @@ extern void __cpu_dual_restart(void);
 extern void __cpu_dmac_init(void);
 extern void __cpu_sci_init(void);
 extern void __cpu_sci_stdio_init(void);
+/* The master's TXI vector to cpu_sci.c's handler, which the FIFO below sends with (__cpu_intc_master_claim, #504) */
+extern void __cpu_sci_txi_claim(void);
 
 /* What the SDK sends through the SCI of the CPU that calls (cpu_sci_tx.c, #26). These are the only ones that write
  * its TDR: anything else would put its characters inside a line */

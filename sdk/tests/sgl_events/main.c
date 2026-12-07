@@ -4,10 +4,11 @@
  *                  event.md's records, each the records' control program (slInitSystem, 8 frames, the case, more
  *                  frames) around one case, which prints the lists over the master's SCI; sgl_events.py reads
  *                  them from --sci-out and compares them with event.md.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      29-11-2026
  *    Modified:     30-11-2026 (0.2.0: the lines on the screen too, for the console)
  *                  05-12-2026 (0.3.0: the master's vector table before slInitSystem and after the frames, #364)
+ *                  07-12-2026 (0.4.0: TEST_JANUS_SERVICES, the on-chip vectors' control, #504)
  *    Author:       Sebastian Toyos
  *
  *    0.2.0: every line still goes out over the SCI as 0.1.0 printed it, and a copy stays in _store: the console
@@ -27,6 +28,13 @@
  *    after the 8 frames, and "<scenario> frames vectors changed=" lists the vectors that differ (system.md, "The
  *    exception vectors": none). TEST_CRASH_SCREEN 1 asks libsgl for Janus's crash screen first (libsgl.h): the
  *    vectors control, whose line must list the exceptions Janus writes.
+ *
+ *    0.4.0 (#504): TEST_JANUS_SERVICES 1 asks, right after slInitSystem and before anything is printed, for each of
+ *    Janus's services that runs on one of the master's on-chip interrupts, with a handler that does nothing, and
+ *    turns each off again: the slave's notice (FRT ICI), FRT's compare A (OCI) and overflow (OVI), the WDT's interval
+ *    timer (ITI), the DIVU's overflow (OVFI), both DMAC channels' ends, and the SCI's four. Before #504 Janus's start
+ *    wrote those 11 vectors itself; since then the service writes its own when asked, so this disc's line must list
+ *    exactly those 11 (sgl_events.py's VECTORS_JANUS) where the others list none.
  *
  *    Written from event.md's description of #306's probe, not from that probe (the spec side's, which this side
  *    doesn't read): before slInitSystem every byte of EventBuf and WorkBuf, the five list variables and every
@@ -69,6 +77,10 @@
 
 #ifndef TEST_CRASH_SCREEN
 #define TEST_CRASH_SCREEN	0
+#endif
+
+#ifndef TEST_JANUS_SERVICES
+#define TEST_JANUS_SERVICES	0
 #endif
 
 /* The master's vector table: 128 longwords at VBR (SH7604 hardware manual, 4.1.3 and table 4.3, pp. 64-66). */
@@ -672,6 +684,64 @@ _print_vectors(const char *step)
 	_say("%s %s vectors changed=%s\n", TEST_NAME, step, _text);
 }
 
+#if TEST_JANUS_SERVICES
+/* stdout's own SCI setup (cpu_sci.c): cpu_sci_config_set below turns the SCI off and sets its format, so stdout's
+ * is set again after it, before the first character. */
+extern void __cpu_sci_stdio_init(void);
+
+/* FRT's compare A at 1: any count but 0 sets it (cpu_frt_oca_set). */
+#define TEST_FRT_COUNT		1
+
+static void
+_no_service(void)
+{
+}
+
+static void
+_no_service_work(void *work __unused)
+{
+}
+
+/* 0.4.0 (#504): each service that runs on an on-chip interrupt of the master, asked for and turned off again. */
+static void
+_janus_services_ask(void)
+{
+	cpu_dual_master_set(_no_service);
+	cpu_dual_master_set(NULL);
+
+	cpu_frt_oca_set(TEST_FRT_COUNT, _no_service);
+	cpu_frt_oca_set(0, NULL);
+	cpu_frt_ovi_set(_no_service);
+	cpu_frt_ovi_set(NULL);
+
+	/* TME stays 0: cpu_wdt_timer_mode_set clears it, and nothing starts the timer here. */
+	cpu_wdt_timer_mode_set(CPU_WDT_MODE_INTERVAL, _no_service);
+
+	cpu_divu_ovfi_set(_no_service);
+	cpu_divu_ovfi_set(NULL);
+
+	/* DE stays 0: cpu_dmac_channel_config_set doesn't start the channel, and libsgl's next copy sets it again. */
+	for (uint32_t ch = 0; ch < CPU_DMAC_CHANNEL_COUNT; ch++) {
+		const cpu_dmac_cfg_t cfg = {
+			.channel = ch,
+			.ihr = _no_service_work
+		};
+
+		cpu_dmac_channel_config_set(&cfg);
+	}
+
+	const cpu_sci_cfg_t sci = {
+		.ihr_eri = _no_service_work,
+		.ihr_rxi = _no_service_work,
+		.ihr_txi = _no_service_work,
+		.ihr_tei = _no_service_work
+	};
+
+	cpu_sci_config_set(&sci);
+	__cpu_sci_stdio_init();
+}
+#endif
+
 /* What slInitSystem and the frames leave (event.md: in all 18 scenarios, before slInitEvent). */
 static void
 _print_untouched(const char *step)
@@ -1000,6 +1070,9 @@ main(void)
 	_vectors_keep();
 
 	slInitSystem(TEST_TV_320X224, NULL, TEST_FRAMES);
+#if TEST_JANUS_SERVICES
+	_janus_services_ask();
+#endif
 	_print_untouched("init");
 
 	for (uint32_t i = 0; i < TEST_WARM_UP; i++) {

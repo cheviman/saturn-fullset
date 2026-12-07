@@ -2,10 +2,11 @@
  *    Name:         system.c
  *    Description:  SGL's system module (#18): slInitSystem's base state, the frame and slSynch, the display on
  *                  and off, the DMA copies, from spec/sgl/system.md
- *    Version:      0.5.0
+ *    Version:      0.5.1
  *    Created:      28-11-2026
  *    Modified:     05-12-2026 (0.4.1: #350's table words and END's 15, #319)
  *                  05-12-2026 (0.5.0: the BIOS's exception vectors and sgl_crash_screen_set, #364)
+ *                  07-12-2026 (0.5.1: the on-chip vectors are Janus's services' when asked for, #504)
  *    Author:       Sebastian Toyos
  *
  *    The base state is base_state.inc, written by gen_base_state.py from system.md's "The state slInitSystem
@@ -55,11 +56,10 @@ extern void __sys_init_kept(void);
  * handler. Janus's chips start with its own handlers there, for its crash screen (cpu_init.c, cpu_ubc.c,
  * crash.c's NMI), and slInitSystem puts the BIOS's back unless the program asked for Janus's (sgl_crash_screen_set,
  * libsgl.h). //? The slave's table, the frames after the eighth and the console are not measured (system.md): the
- * slave keeps Janus's. //? The on-chip modules' interrupts (SCI, FRT, WDT, DMAC, DIVU: 0x60-0x66, 0x68,
- * 0x6C-0x6E) stay Janus's too, where system.md says SGL changes none of the 128: Janus's own services run on them
- * (the log's FIFO on TXI, the slave's notice on FRT ICI, the others call the program's handler or the BIOS's), so
- * putting the BIOS's back would stop them. A known difference, its own issue (#364's report proposes it);
- * sgl_events.py lists them (VECTORS_JANUS). */
+ * slave keeps Janus's. The on-chip modules' interrupts (SCI, FRT, WDT, DMAC, DIVU: 0x60-0x66, 0x68, 0x6C-0x6E)
+ * need nothing here: Janus's start leaves the BIOS's there, and each of Janus's services writes its own only when
+ * the program asks for it (__cpu_intc_master_claim, cpu-internal.h, #504), which a program that calls only SGL
+ * never does (libsgl's copies use the DMAC without its interrupt). sgl_events.py checks none changes. */
 #define SGL_EXCEPTION_FIRST	4
 #define SGL_EXCEPTION_LAST	12
 #define SGL_EXCEPTION_COUNT	(SGL_EXCEPTION_LAST - SGL_EXCEPTION_FIRST + 1)

@@ -4,13 +4,14 @@ Description:  libsgl's events and work memory test (#16) on the native emulator:
               reference build of the sdk, runs each scenario's disc with --sci-out and --dump, makes the control from
               the s2 disc, and compares each scenario's lines with the records spec/sgl/event.md gives; then the
               open disc against spec/sgl/records/event_open.txt (#402), and its control.
-Version:      0.4.0
+Version:      0.5.0
 Created:      29-11-2026
 Modified:     30-11-2026 (0.2.0: the discs' screen, for the console: its page set aside in the control's VDP2 VRAM,
               each scenario's FNV-1a printed, a --png of every run)
               02-12-2026 (0.3.0: the open disc and its control, #402)
               05-12-2026 (0.4.0: the master's vector table after the frames, s9's two link writes in sound RAM and
               s9's two controls, #364)
+              07-12-2026 (0.5.0: no vector changes, the on-chip ones included, and their control, #504)
 Author:       Sebastian Toyos
 
 event.md's records are sentences, not lines: what each scenario must print is written here from the sentences
@@ -43,11 +44,14 @@ and the second link write, which would land four bytes on, holds 0 (#364). The e
 (--trace would show it; not done).
 
 The vector table (#364): every disc prints which of the master's 128 vectors differ after the 8 frames from
-before slInitSystem, and system.md says none (VECTORS_SAID, checked there word for word): the line must list only
-the on-chip interrupts libsgl leaves as Janus's (VECTORS_JANUS, a known difference with its own issue), so the CPU's
-exceptions, 4 to 12, must be the BIOS's. Two controls of s9 must
+before slInitSystem, and system.md says none (VECTORS_SAID, checked there word for word): the line must say "none",
+the CPU's exceptions (4 to 12) and the on-chip modules' interrupts included (#504). Two controls of s9 must
 fail: sgl_events_s9_plain links an event.c whose link writes are plain C stores, as before #364 (the second goes
-out), and sgl_events_s9_crash asks for Janus's crash screen (libsgl.h), which sets Janus's handlers.
+out), and sgl_events_s9_crash asks for Janus's crash screen (libsgl.h), which sets Janus's handlers. The on-chip
+vectors' control (#504), sgl_events_s2_services, asks for each of Janus's services that runs on one of the master's
+on-chip interrupts right after slInitSystem: its line must list exactly VECTORS_JANUS, the 11 vectors Janus's start
+wrote itself until #504 (every scenario listed them then), which shows the line sees each of them and each service
+still sets its own when asked.
 The first draft of run_disc and main was the local worker's, reviewed.
 
 The open disc (#402, sgl_events/open.c) makes each part of records/event_open.txt again, #331's answers, and
@@ -110,15 +114,14 @@ OPEN_ADDRESS_DIGITS = 8
 # changes, and main.c prints the ones that did (0.3.0). The sentence is checked in system.md word for word.
 VECTORS_SAID = ("slInitSystem and the 8 frames after it change none of the 128 longwords of the master SH-2's "
 	"vector table")
-# The CPU's exceptions, which must stay the BIOS's (system.md: "vectors 4 to 12"): libsgl puts them back (#364).
-VECTORS_EXCEPTIONS = range(4, 13)
-# The on-chip modules' interrupts libsgl leaves as Janus's start set them, against VECTORS_SAID: SCI ERI, RXI, TXI
-# and TEI (0x60-0x63), FRT ICI, OCI and OVI (0x64-0x66), WDT ITI (0x68), DMAC0, DMAC1 and DIVU OVFI (0x6C-0x6E)
-# (libjanus cpu_sci.c, cpu_frt.c, cpu_dual.c, cpu_wdt.c, cpu_dmac.c, cpu_divu.c). Janus's own services run on them:
-# the log's FIFO sends on TXI, the slave is told through FRT ICI, and each other one calls the program's handler or
-# the BIOS's. //? A known difference from SGL, its own issue (#364's report proposes it): the test shows it and
-# fails if any other vector changes, or one of these stops changing.
+# The on-chip modules' interrupts Janus's services run on: SCI ERI, RXI, TXI and TEI (0x60-0x63), FRT ICI, OCI and
+# OVI (0x64-0x66), WDT ITI (0x68), DMAC0, DMAC1 and DIVU OVFI (0x6C-0x6E) (libjanus cpu_sci.c, cpu_frt.c, cpu_dual.c,
+# cpu_wdt.c, cpu_dmac.c, cpu_divu.c). Janus's start wrote them until #504, against VECTORS_SAID; since then each
+# service writes its own when the program asks for it (__cpu_intc_master_claim), and the control asks for all of them.
 VECTORS_JANUS = (0x60, 0x61, 0x62, 0x63, 0x64, 0x65, 0x66, 0x68, 0x6C, 0x6D, 0x6E)
+# The control (#504): s2 with every one of those services asked for (main.c 0.4.0).
+SERVICES_CONTROL = "sgl_events_s2_services"
+SERVICES_SCENARIO = "s2"
 
 # s9's link writes in sound RAM (#364): event.md gives where the write that erred landed and what it held, and
 # where the second write would land and that it holds 0. Read from event.md, compared with the s9 run's
@@ -199,10 +202,9 @@ class Expect:
 				f"re={runs([p] * self.events)} rw={runs([p] * self.works)}")
 			for what in ("e0", f"e{self.events - 1}", "w0", f"w{self.works - 1}"):
 				self.add(f"{step} peek {what}={FILL_PEEK if filled else ZERO_PEEK}")
-		# system.md, "The exception vectors" (#364): none of the master's 128 vectors changed (VECTORS_SAID), but for
-		# the on-chip interrupts libsgl leaves as Janus's (VECTORS_JANUS, a known difference); 4 to 12 never.
-		assert not set(VECTORS_JANUS) & set(VECTORS_EXCEPTIONS)
-		self.add(f"frames vectors changed={runs(list(VECTORS_JANUS))}")
+		# system.md, "The exception vectors" (#364): none of the master's 128 vectors changed (VECTORS_SAID), the
+		# on-chip interrupts included (#504).
+		self.add(f"frames vectors changed={runs([])}")
 
 	def state(self, step, top, last, now, ec, wc, lst, fn, re_=None, rw=None, work=None, back=None):
 		re_ = list(range(self.events)) if re_ is None else re_
@@ -812,6 +814,19 @@ def main():
 			else:
 				print(f"FAIL {name} control: passes s9's checks")
 				failed += 1
+
+		# The on-chip vectors' control (#504): every service asked for, so the 11 change, and nothing else does.
+		result = run_disc(run, dirs / f"{SERVICES_CONTROL}.cue", base / SERVICES_CONTROL)
+		if result is None:
+			return 1
+		got = [line for line in scenario_lines(result[0], SERVICES_SCENARIO) if " frames vectors changed=" in line]
+		want = f"{SERVICES_SCENARIO} frames vectors changed={runs(list(VECTORS_JANUS))}"
+		if got == [want]:
+			print(f"ok   {SERVICES_CONTROL} control: {want.split(' ', 1)[1]} (the 11 Janus's start wrote before "
+				f"#504), where the scenarios give none")
+		else:
+			print(f"FAIL {SERVICES_CONTROL} control: got {got!r}, want [{want!r}]")
+			failed += 1
 
 		# The open disc and its control (#402).
 		record = Path(__file__).resolve().parent.parent.parent.joinpath(*OPEN_RECORD)

@@ -17,6 +17,8 @@
 #include <cpu/map.h>
 #include <cpu/which.h>
 
+#include "cpu-internal.h"
+
 static void _master_ovfi_handler(void);
 static void _slave_ovfi_handler(void);
 
@@ -41,7 +43,7 @@ __cpu_divu_init(void)
     const cpu_which_t which_cpu = cpu_dual_executor_get();
 
     if (which_cpu == CPU_MASTER) {
-        cpu_intc_ihr_set(CPU_INTC_INTERRUPT_DIVU_OVFI, _master_ovfi_handler);
+        /* The master's own are set when the service is asked for (__cpu_intc_master_claim, #504) */
         cpu_intc_ihr_set(CPU_INTC_INTERRUPT_DIVU_OVFI + CPU_INTC_INTERRUPT_SLAVE_BASE,
           _slave_ovfi_handler);
     }
@@ -60,6 +62,8 @@ cpu_divu_ovfi_set(cpu_divu_ihr_t ihr)
 
     if (ihr != NULL) {
         *ovfi_ihr = ihr;
+
+        __cpu_intc_master_claim(CPU_INTC_INTERRUPT_DIVU_OVFI, _master_ovfi_handler);
 
         cpu_ioregs->dvcr |= 0x00000002;
     }

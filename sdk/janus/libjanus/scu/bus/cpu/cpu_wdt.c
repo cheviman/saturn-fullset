@@ -15,6 +15,8 @@
 #include <cpu/map.h>
 #include <cpu/wdt.h>
 
+#include "cpu-internal.h"
+
 static void _master_iti_handler(void);
 static void _slave_iti_handler(void);
 
@@ -43,7 +45,7 @@ cpu_wdt_init(cpu_wdt_clock_t clock_div)
     const cpu_which_t which_cpu = cpu_dual_executor_get();
 
     if (which_cpu == CPU_MASTER) {
-        cpu_intc_ihr_set(CPU_INTC_INTERRUPT_WDT_ITI, _master_iti_handler);
+        /* The master's own are set when the service is asked for (__cpu_intc_master_claim, #504) */
         cpu_intc_ihr_set(CPU_INTC_INTERRUPT_WDT_ITI + CPU_INTC_INTERRUPT_SLAVE_BASE,
           _slave_iti_handler);
     }
@@ -67,6 +69,10 @@ cpu_wdt_timer_mode_set(cpu_wdt_mode_t mode, cpu_wdt_ihr_t ihr)
     cpu_ioregs->rstcsrw = CPU_WDT_CLEAR_WOVF_RSTCSR;
     cpu_ioregs->rstcsrw = CPU_WDT_CLEAR_RSTCSR(0x00);
 
+    /* With or without a handler: in interval timer mode ITI has no enable bit of its own (TME starts it), and
+     * Janus's handler is what clears its flag (#504) */
+    __cpu_wdt_claim();
+
     cpu_wdt_ihr_t * const iti_ihr = _iti_ihr_get();
 
     *iti_ihr = __BIOS_DEFAULT_HANDLER;
@@ -82,6 +88,12 @@ static void __interrupt_handler
 _master_iti_handler(void)
 {
     _iti_handler(_iti_ihr_table[CPU_MASTER]);
+}
+
+void
+__cpu_wdt_claim(void)
+{
+    __cpu_intc_master_claim(CPU_INTC_INTERRUPT_WDT_ITI, _master_iti_handler);
 }
 
 static void __interrupt_handler

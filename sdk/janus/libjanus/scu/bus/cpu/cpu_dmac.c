@@ -58,9 +58,7 @@ __cpu_dmac_init(void)
     const cpu_which_t which_cpu = cpu_dual_executor_get();
 
     if (which_cpu == CPU_MASTER) {
-        cpu_intc_ihr_set(CPU_INTC_INTERRUPT_DMAC0, _master_ch0_ihr_handler);
-        cpu_intc_ihr_set(CPU_INTC_INTERRUPT_DMAC1, _master_ch1_ihr_handler);
-
+        /* The master's own are set when the service is asked for (__cpu_intc_master_claim, #504) */
         cpu_intc_ihr_set(CPU_INTC_INTERRUPT_DMAC0 + CPU_INTC_INTERRUPT_SLAVE_BASE,
           _slave_ch0_ihr_handler);
         cpu_intc_ihr_set(CPU_INTC_INTERRUPT_DMAC1 + CPU_INTC_INTERRUPT_SLAVE_BASE,
@@ -189,6 +187,12 @@ cpu_dmac_channel_config_set(const cpu_dmac_cfg_t *cfg)
 
         /* Set interrupt handling routine */
         callback_set(ihr_callback, cfg->ihr, cfg->ihr_work);
+
+        if (cfg->channel == IHR_INDEX_CH0) {
+            __cpu_intc_master_claim(CPU_INTC_INTERRUPT_DMAC0, _master_ch0_ihr_handler);
+        } else {
+            __cpu_intc_master_claim(CPU_INTC_INTERRUPT_DMAC1, _master_ch1_ihr_handler);
+        }
     }
 
     volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;

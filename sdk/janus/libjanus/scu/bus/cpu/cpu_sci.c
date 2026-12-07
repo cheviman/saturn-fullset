@@ -58,6 +58,8 @@ static callback_t * const _ihr_callbacks[] = {
 
 static callback_t *_ihr_callbacks_get(void);
 
+static void _master_claim(void);
+
 void
 __cpu_sci_init(void)
 {
@@ -70,12 +72,9 @@ __cpu_sci_init(void)
 
     const cpu_which_t which_cpu = cpu_dual_executor_get();
 
+    /* The master's own four are set when a handler is given (_master_claim) or the log's FIFO starts
+     * (__cpu_sci_txi_claim), not here (__cpu_intc_master_claim, #504) */
     if (which_cpu == CPU_MASTER) {
-        cpu_intc_ihr_set(CPU_INTC_INTERRUPT_SCI_ERI, _eri_ihr_handler);
-        cpu_intc_ihr_set(CPU_INTC_INTERRUPT_SCI_RXI, _rxi_ihr_handler);
-        cpu_intc_ihr_set(CPU_INTC_INTERRUPT_SCI_TXI, _txi_ihr_handler);
-        cpu_intc_ihr_set(CPU_INTC_INTERRUPT_SCI_TEI, _tei_ihr_handler);
-
         cpu_intc_ihr_set(CPU_INTC_INTERRUPT_SCI_ERI + CPU_INTC_INTERRUPT_SLAVE_BASE,
           _eri_ihr_handler);
         cpu_intc_ihr_set(CPU_INTC_INTERRUPT_SCI_RXI + CPU_INTC_INTERRUPT_SLAVE_BASE,
@@ -172,6 +171,10 @@ cpu_sci_config_set(const cpu_sci_cfg_t *cfg)
         callback_set(ihr_callback, cfg->ihr_tei, NULL);
     }
 
+    if ((cfg->ihr_eri != NULL) || (cfg->ihr_rxi != NULL) || (cfg->ihr_txi != NULL) || (cfg->ihr_tei != NULL)) {
+        _master_claim();
+    }
+
     cpu_sci_disable();
 
     cpu_ioregs->smr = reg_smr;
@@ -205,6 +208,10 @@ cpu_sci_with_dmac_enable(const cpu_sci_cfg_t *cfg)
         reg_scr |= 0x08;
     }
 
+    if (ihrs_used) {
+        _master_claim();
+    }
+
     reg_scr |= 0x30; /* Enable RX & TX */
 
     cpu_ioregs->scr = reg_scr & 0xCF;
@@ -213,6 +220,24 @@ cpu_sci_with_dmac_enable(const cpu_sci_cfg_t *cfg)
     cpu_instr_nop();
     cpu_instr_nop();
     cpu_ioregs->scr = reg_scr;
+}
+
+/* The master's four vectors, when the program asks for any of the SCI's interrupts: RIE turns RXI and ERI on
+ * together (SH7604 hardware manual, SCR, 13.2.6, pp. 339-341), and a source without a handler of the program's goes
+ * to Janus's, which clears its flag, as when Janus's start set all four (__cpu_intc_master_claim, #504) */
+static void
+_master_claim(void)
+{
+    __cpu_intc_master_claim(CPU_INTC_INTERRUPT_SCI_ERI, _eri_ihr_handler);
+    __cpu_intc_master_claim(CPU_INTC_INTERRUPT_SCI_RXI, _rxi_ihr_handler);
+    __cpu_intc_master_claim(CPU_INTC_INTERRUPT_SCI_TXI, _txi_ihr_handler);
+    __cpu_intc_master_claim(CPU_INTC_INTERRUPT_SCI_TEI, _tei_ihr_handler);
+}
+
+void
+__cpu_sci_txi_claim(void)
+{
+    __cpu_intc_master_claim(CPU_INTC_INTERRUPT_SCI_TXI, _txi_ihr_handler);
 }
 
 static void __interrupt_handler

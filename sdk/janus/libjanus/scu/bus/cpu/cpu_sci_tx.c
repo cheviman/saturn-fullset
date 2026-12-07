@@ -234,8 +234,8 @@ __cpu_sci_tx_interrupt(void)
 //
 // The level and the vector, registers of each CPU's own, are set at each start and not once: an SSHON starts the
 // slave again with them reset, and __cpu_sci_init sets only the master's. The handler is cpu_sci.c's, which the
-// master sets in both CPUs' tables: set from the slave, the BIOS's call left the slave's entry as it was
-// (sdk/tests/log). While the FIFO has characters TXI is the FIFO's and TIE is cleared after the last one, so a
+// master sets in the slave's table at its start (set from the slave, the BIOS's call left the slave's entry as it
+// was, sdk/tests/log) and in its own here, at the first start (#504). While the FIFO has characters TXI is the FIFO's and TIE is cleared after the last one, so a
 // program that uses TXI itself can't log on the same CPU.
 static void
 _fifo_start(fifo_t *fifo)
@@ -250,6 +250,8 @@ _fifo_start(fifo_t *fifo)
 	    ? TXI_PRIORITY_MASTER : TXI_PRIORITY_SLAVE);
 
 	cpu_ioregs->vcrb = (CPU_INTC_INTERRUPT_SCI_TXI << VCRB_TXI_SHIFT) | CPU_INTC_INTERRUPT_SCI_TEI;
+	// On the master the vector too: Janus's start leaves the BIOS's there until a service asks for it (#504).
+	__cpu_sci_txi_claim();
 
 	cpu_ioregs->scr = cpu_ioregs->scr | SCR_TIE;
 
