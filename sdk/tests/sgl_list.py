@@ -12,7 +12,8 @@ Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_
               06-12-2026 (0.4.0: polygon.c is in libsgl.a with sl_def.h's Single_Plane and Dual_Plane, #386)
               06-12-2026 (0.5.0: list_corners_out.txt, the corner put first with all four outside, #386)
               07-12-2026 (0.6.0: #386's items 10 to 14 and 16 compared: each line's frames with SpriteBuf's history,
-              each file's texture table, dir 0012, 0022 and 0032 turned over, SpriteBuf's halves, #511, #509)
+              each file's texture table, dir 0012, 0022 and 0032 turned over; the late frame on the native, #511,
+              #509, #510)
 Author:       Sebastian Toyos
 
 The calls, their arguments, the models, the texture table and the expected values are read from spec/ at run time and
@@ -56,6 +57,9 @@ less fails, and a control adds one:
 - in a command, the words the records mark with "----"; table 0 and the other system tables' CMDCTRL and CMDLINK,
   which slInitSystem writes (sgl_system.py); and past END only CMDCTRL of an old END. Every other word is compared,
   the 16th (0, #386 item 14) and the ones a command doesn't write included (0.6.0).
+
+On the native the run ends with late.c's disc (#510): a frame made late with SynchConst 2, judged by system.md's
+"A slSynch that returns at once", and two controls that send the list where slSynch returns at once, which must fail.
 
 --wrong turns one bit over in one expected value of each file: the run must report those and nothing else. --controls
 runs this script on copies of the records and of libsgl with one thing wrong in each (a rule broken in the code, a
@@ -1381,6 +1385,96 @@ def run_native(args, folder):
 		for line in [line for line in text.splitlines() if line.startswith("DIFF")][:args.errors]:
 			print(line)
 		bad += check_output(text, [writer], args.wrong)
+	bad += run_late(run, folder)
+	return bad
+
+
+# The late frame (#510, sgl_list/late.c): spec/sgl/system.md's run of "A slSynch that returns at once", on the native.
+LATE_FRAMES = 40
+LATE = (10, 25)			# late.c's TEST_LATE_FIRST and TEST_LATE_SECOND
+LATE_SYNCH_CONST = 2
+# The spec's run: the late frame's slSynch and the next returned at once, leaving SynchCount at -1 and then 1, and
+# the slSynch after them waited one V-blank-in.
+LATE_COUNTS = (-1, 1)
+LATE_WAITED = 1
+CTRL_END = 0x8000
+# late.c's discs, and whether each must pass: the controls send the list where slSynch returns at once, for the
+# next V-blank-out (sent) or into VDP1 VRAM at once (now).
+LATE_DISCS = (("late", True), ("late_sent", False), ("late_now", False))
+
+
+def check_late(text):
+	"""What late.c printed against system.md: [problems]."""
+	rows = {}
+	for line in text.splitlines():
+		m = re.fullmatch(r"LATE (\d+) (-?\d+) (-?\d+) (\d+) ([0-9A-F]{4}) ([0-9A-F]{4}) ([0-9A-F]{4})", line.strip())
+		if m:
+			frame, before, after, ins = (int(v) for v in m.groups()[:4])
+			rows[frame] = (before, after, ins) + tuple(int(v, 16) for v in m.groups()[4:])
+	if sorted(rows) != list(range(LATE_FRAMES)) or "done" not in text.split():
+		return [f"the program printed {len(rows)} frames of {LATE_FRAMES}" + ("" if "done" in text.split() else ", and no done")]
+	problems = []
+	sent = None		# the color of the last frame whose slSynch waited, the list in VRAM
+	for frame in range(LATE_FRAMES):
+		before, after, ins, color_before, color_after, end = rows[frame]
+		at_once = before < 0
+		# slSynch (system.md, SynchCount): below 0 it returns at once leaving c + SynchConst, else waits and leaves
+		# SynchConst - 1.
+		if at_once and (ins != 0 or after != before + LATE_SYNCH_CONST):
+			problems.append(f"frame {frame}: slSynch with SynchCount {before} took {ins} V-blank-ins and left {after}")
+		if not at_once and (ins == 0 or after != LATE_SYNCH_CONST - 1):
+			problems.append(f"frame {frame}: slSynch with SynchCount {before} took {ins} V-blank-ins and left {after}")
+		# Only a slSynch that waits gets its list to VRAM, and the lists made since the last one sent are never there.
+		if sent is not None and color_before != sent:
+			problems.append(f"frame {frame}: before slSynch table 3 has color {color_before:04X}, where the last list sent was {sent:04X}")
+		if not at_once:
+			sent = frame
+		if sent is not None and color_after != sent:
+			problems.append(f"frame {frame}: after slSynch table 3 has color {color_after:04X}, where {sent:04X} is the last list sent")
+		if end != CTRL_END:
+			problems.append(f"frame {frame}: table 4's CMDCTRL is {end:04X}, not END")
+		late_part = [k for late in LATE for k in (late, late + 1, late + 2) if k == frame]
+		if not late_part and at_once:
+			problems.append(f"frame {frame}: slSynch returned at once, where only the late frames are late")
+	for late in LATE:
+		# The spec's run, as it gives it.
+		counts = (rows[late][1], rows[late + 1][1])
+		if counts != LATE_COUNTS or rows[late][2] or rows[late + 1][2]:
+			problems.append(f"frames {late} and {late + 1}: slSynch left {counts[0]} and {counts[1]} after "
+				f"{rows[late][2]} and {rows[late + 1][2]} V-blank-ins, where the spec's run returned at once leaving -1 and 1")
+		if rows[late + 2][2] != LATE_WAITED:
+			problems.append(f"frame {late + 2}: slSynch waited {rows[late + 2][2]} V-blank-ins, where the spec's run waited one")
+		if (rows[late][4], rows[late + 1][4], rows[late + 2][4]) != (late - 1, late - 1, late + 2):
+			problems.append(f"frames {late} to {late + 2}: table 3 after each slSynch has colors "
+				f"{rows[late][4]:04X} {rows[late + 1][4]:04X} {rows[late + 2][4]:04X}, where the spec's run had "
+				f"{late - 1:04X} {late - 1:04X} {late + 2:04X}")
+	return problems
+
+
+def run_late(run, folder):
+	"""late.c's disc and its two controls on the native: the disc must pass and each control fail."""
+	from sci_out import parse_sci_out
+
+	bad = 0
+	for name, passes in LATE_DISCS:
+		out = folder / f"sci-{name}.txt"
+		r = subprocess.run([str(run.path), str(folder / "build" / f"sgl_list_{name}.cue"), str(SAFETY_FRAMES), run.bios,
+			"--sci-out", str(out)], capture_output=True, text=True)
+		if r.returncode or not out.is_file():
+			print(f"FAIL {name}: the emulator ended with code {r.returncode}\n{r.stderr[-1000:]}")
+			bad += 1
+			continue
+		text = bytes(byte for (_f, cpu, _c, byte) in parse_sci_out(out) if cpu == "master").decode("ascii", "replace")
+		problems = check_late(text)
+		if passes:
+			for problem in problems:
+				print(f"DIFF {name} {problem}")
+			print(f"{'FAIL' if problems else 'ok  '} {name}: {LATE_FRAMES} frames, the late ones {LATE[0]} and {LATE[1]}, "
+				f"{len(problems)} differences")
+			bad += bool(problems)
+		else:
+			print(f"{'ok  ' if problems else 'FAIL'} control {name}: " + (problems[0] if problems else "nothing differs"))
+			bad += not problems
 	return bad
 
 
