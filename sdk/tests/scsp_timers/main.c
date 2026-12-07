@@ -5,7 +5,7 @@
  *                  periods. The results go on the screen, for a photo, and through stdout (the master's SCI).
  *    Version:      0.1.0
  *    Created:      04-12-2026
- *    Modified:     04-12-2026
+ *    Modified:     07-12-2026
  *    Author:       Sebastian Toyos
  *
  *    What the SCSP User's Manual (ST-077-R2) says, and what each line of the screen checks:
@@ -24,8 +24,8 @@
  *      the spread of min..max says which.
  *    - MCIPD bit 10 is "one interrupt each sample" (p. 98, Table 4.38): over 4 periods of timer A (1024 samples) the
  *      SH-2, polling MCIPD and clearing it in MCIRE (pp. 96-97), counts 1024 when its loop is faster than a sample
- *      (the polls line says how many reads it made). The native's SH-2 sees the chip once a scheduler segment (2-3
- *      samples, #289's commit), so there it counts fewer: the console's count is the answer.
+ *      (the polls line says how many reads it made). The native's SH-2 saw the chip once a scheduler segment (2-3
+ *      samples) and counted 366; since #515 it sees every sample and counts 1,024, as the console does.
  *
  *    The 68000 is stopped (SNDOFF) and no slot is keyed on: nothing else writes the SCSP while the disc measures.
  *    Every wait ends after WAIT_TIMEOUT_FRT and the screen names the step that timed out.

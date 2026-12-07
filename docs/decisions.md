@@ -7785,7 +7785,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   the count set at the write. A count set at the write that requests on passing FFH would give the same requests;
   nothing a program reads tells them apart.
 - **Bit 10 every sample** stays as b6de3b72 made it (the console's 1,024), and the 68000 at sample grain with it.
-  The SH-2 still sees the chip once a segment: the disc counts 366 on the native (#515).
+  The SH-2 still saw the chip once a segment: the disc counted 366 on the native, 1,024 since #515.
 - **Sega Rally's countdown** (Championship Plus Netlink Edition, USA; Start three times, C at SELECT GAME, phone video
   with sound): one count, 3, 2, 1, GO!, its beeps 1.115, 1.085 and 1.055 s apart on the console, 1.104, 1.103 and
   1.069 on the native (frames 5422, 5488, 5554, 5618 of that input), 3.255 s and 3.276 s from 3 to GO. The doubled
@@ -7915,6 +7915,54 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   the rule's and the 32-bit sum here doesn't give them); slScrMatConv in the cases where libsgl's slInversMatrix
   isn't SGL's (#256: 3 of records/slScrMatSet.txt's 240 checked, 237 counted as not reached); slScrAutoDisp, whose
   rule for the cycle patterns isn't derived (#522, `LEFT`).
+
+### The SH-2s see the SCSP at sample grain: their segments end at every sample (#515, 07-12-2026)
+
+- **What was wrong**: the scheduler's segment runs to the next event (a line, 1,708 cycles at NTSC 320), and the
+  chip stepped the segment's 2-3 samples after both SH-2s had run it. A master polling MCIPD and clearing bit 10
+  through MCIRE ("one interrupt each sample", ST-077-R2 p. 98, Table 4.38) counted one edge a segment:
+  `sdk/tests/scsp_timers` 0.1.0 read 365 over 1,024 samples on the round's base (977c661d; the issue's 366), where
+  the console reads 1,024 (#289's run, 06-12-2026). #289 had brought the 68000 to sample grain (`scspRun`).
+- **The choice: the segment ends at the chip's next sample too** (`runFrame`, `cyclesToNextSample`, 609.39 SH-2
+  cycles a sample at 26.8741 MHz over 44.1 kHz). Both SH-2s run their share between two samples and the chip,
+  the 68000, the CD and the SMPC step at the same cuts. The other way, bringing the chip up to an SH-2's cycle when
+  it reads or writes it, was not taken: the master runs its segment before the slave, so a chip brought up to the
+  master's cycle stands in the slave's future, and its catch-up has to run the 68000 too (they share sound RAM and
+  the registers); and the SCSP's requests to the SCU (Sound Request) would still land at segment grain. The cut is
+  the LLE one; its cost is below.
+- **A second cause the cut exposed: the idle loop's proof spanned the cut.** `stepsBlock` cleared `idle` at each
+  segment but kept the loop's snapshot, so the pass that straddled the cut, whose read came before the chip's
+  sample, matched the snapshot and proved the loop idle; the CPU then jumped the whole segment without reading
+  again. With sample cuts the master missed 8 of 7,371 bit 10 edges, each where an event cut a segment a cycle before
+  a sample. The snapshot is dropped at every segment (`idleBackPC = -1`), so only a pass made inside the segment
+  proves the loop idle. Before the cut the same latch let a spin on memory another chip changed at the segment's
+  end skip one more segment.
+- **Measured** (Windows, the native at this commit against r10-base's exe):
+  - `scsp_timers` 0.1.0: bit 10 **1,024** over 1,024 samples (base 365, console 1,024), 15,352 polls. First
+    request after the TIMA write, samples, native after / base / console: TACTL 0 00H 255.46-255.99 /
+    253.68-258.02 / 255.28-255.98; 80H 127.45-128.00 / 126.24-128.90 / 127.25-128.05; F0H 15.46-16.02 /
+    14.12-16.80 / 15.37-16.06; FEH 1.46-2.00 / 0.16-2.73 / 1.29-1.96; TACTL 3 F0H 120.47-127.46 / 119.65-125.76 /
+    120.47-127.44; FEH 8.49-15.92 / 8.99-16.87 / 8.32-15.87: every case within a sample of the console's. The
+    control, timer A's period: 609.389 cycles a sample (base 609.229, the clocks 609.390, the console 609.393).
+  - `emu/tests/machine/scsp_sample_grain`: an SH-2 program polling MCIPD counts 7,371 edges in 7,371 samples over
+    ten fields; its control, `scspSampleGrain` false (the segments cut at the events only), 2,630 (one a line).
+    With the idle snapshot kept across the cut it counts 7,363.
+  - The ten games (`build/i117_games_ab.py`, `--jobs 1`, before = r10-base's exe): 31 frames the same, 14 changed,
+    every one a coherent picture of its scene at another moment: Daytona USA 1800-3600 (the title and the attract a
+    few frames apart) and its race at 9000 (the same stretch, the countdown at 21 for 20), Sega Rally 1800-3600,
+    Virtua Cop 1800 and 2700, Virtua Fighter 2 1800-3600, X-Men vs. Street Fighter 2700 and 3600 (other scenes of the
+    attract; #322's missing tiles at 3560-3640 are not in either frame). Daytona CCE, Touring Car, Sonic 3D, SF
+    Alpha, X-Men and Sonic R are the same at every frame. Per-frame hashes, the cut alone and the idle snapshot alone
+    against the base: in every changed game the first frame that moves is the cut's (Rally 1256, a fade one step
+    apart; Virtua Cop 865; X-Men vs. SF 1000; VF2 1088; Daytona 1733, the title against black; its race 1733), and
+    every changed frame of the A/B comes after it. The idle snapshot alone moves nothing in Rally, Daytona's attract
+    or Virtua Cop up to their frames, and moves VF2 at 1744, X-Men vs. SF at 2471-2539 and Daytona's race at
+    1889-1891: the latch skipped a segment there before the cut. Which timing is the console's isn't measured.
+  - The cost per frame, the process's CPU time (user + kernel; wall time moved up to 70% with the other sessions'
+    load), 1,800 frames, four reps with the order rotated, the median of the reps' differences: SF Alpha +0.31 ms
+    (+2.7%, slower in 3 of 4), Daytona USA +0.21 ms (+2.6%, 3 of 4), Sega Rally +0.06 ms (+0.5%, 3 of 4), Virtua
+    Fighter 2 nothing measurable (1 of 4). The SH-2s run about three times as many segments (a field's 263 lines
+    and 735 samples), and an idle loop is proved again in each.
 
 ## Hardware on the bench
 
