@@ -4,9 +4,10 @@
 #               --dump, makes the control from the s2 disc, and compares the lines with event.md. The open disc
 #               (#402) makes each part of spec/sgl/records/event_open.txt again with libsgl, and its control links
 #               a copy of event.c that gives an event back with the old count rule, which must fail.
-# Version:      0.3.0
+# Version:      0.4.0
 # Created:      29-11-2026
 # Modified:     05-12-2026 (0.3.0: s9's two controls, plain link stores and the crash screen asked for, #364)
+#               07-12-2026 (0.4.0: sgl_events_s2_services, the on-chip vectors' control, #504)
 # Author:       Sebastian Toyos
 
 cmake_minimum_required(VERSION 3.21)
@@ -106,3 +107,13 @@ saturn_add_disc(sgl_events_s9_crash
 	IP_TITLE "SATURN-FULLSET SGL EVENTS"
 )
 target_compile_definitions(sgl_events_s9_crash PRIVATE TEST_SCENARIO=9 TEST_SCENARIO_FILL=1 TEST_CRASH_SCREEN=1)
+
+# sgl_events_s2_services (#504): s2 with each of Janus's services that runs on an on-chip interrupt of the master asked
+# for right after slInitSystem (main.c 0.4.0): the 11 vectors Janus's start wrote itself before #504, which system.md
+# says SGL doesn't change, so its vectors line must list them and fail the "none" the scenarios give.
+saturn_add_disc(sgl_events_s2_services
+	SOURCES main.c
+	LIBRARIES sgl
+	IP_TITLE "SATURN-FULLSET SGL EVENTS"
+)
+target_compile_definitions(sgl_events_s2_services PRIVATE TEST_SCENARIO=2 TEST_SCENARIO_FILL=1 TEST_JANUS_SERVICES=1)

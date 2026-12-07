@@ -19,6 +19,8 @@
 
 #include <vdp2/tvmd.h>
 
+#include "cpu-internal.h"
+
 static cpu_frt_ihr_t *_ihr_table_get(void);
 
 static void _frt_oci_handler(cpu_frt_ihr_t *ihr_table);
@@ -81,9 +83,7 @@ cpu_frt_init(uint8_t clock_div)
     const cpu_which_t which_cpu = cpu_dual_executor_get();
 
     if (which_cpu == CPU_MASTER) {
-        cpu_intc_ihr_set(CPU_INTC_INTERRUPT_FRT_OCI, _master_oci_handler);
-        cpu_intc_ihr_set(CPU_INTC_INTERRUPT_FRT_OVI, _master_ovi_handler);
-
+        /* The master's own are set when the service is asked for (__cpu_intc_master_claim, #504) */
         cpu_intc_ihr_set(CPU_INTC_INTERRUPT_FRT_OCI + CPU_INTC_INTERRUPT_SLAVE_BASE,
           _slave_oci_handler);
         cpu_intc_ihr_set(CPU_INTC_INTERRUPT_FRT_OVI + CPU_INTC_INTERRUPT_SLAVE_BASE,
@@ -148,6 +148,8 @@ cpu_frt_oca_set(uint16_t count, cpu_frt_ihr_t ihr)
         cpu_ioregs->ocrah = (uint8_t)(count >> 8);
         cpu_ioregs->ocral = (uint8_t)(count & 0xFF);
 
+        __cpu_intc_master_claim(CPU_INTC_INTERRUPT_FRT_OCI, _master_oci_handler);
+
         /* Compare on match A */
         cpu_ioregs->tocr |= 0x02;
         cpu_ioregs->tier |= 0x08;
@@ -181,6 +183,8 @@ cpu_frt_ocb_set(uint16_t count, cpu_frt_ihr_t ihr)
         cpu_ioregs->ocrbh = (uint8_t)(count >> 8);
         cpu_ioregs->ocrbl = (uint8_t)(count & 0xFF);
 
+        __cpu_intc_master_claim(CPU_INTC_INTERRUPT_FRT_OCI, _master_oci_handler);
+
         cpu_ioregs->tocr |= 0x01;
         cpu_ioregs->tier |= 0x04;
 
@@ -202,6 +206,8 @@ cpu_frt_ovi_set(cpu_frt_ihr_t ihr)
 
     if (ihr != NULL) {
         ihr_table[IHR_INDEX_OVI] = ihr;
+
+        __cpu_intc_master_claim(CPU_INTC_INTERRUPT_FRT_OVI, _master_ovi_handler);
 
         cpu_ioregs->tier |= 0x02;
     }

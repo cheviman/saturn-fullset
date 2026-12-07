@@ -4,9 +4,9 @@ Description:  libsgl's base state test on the native emulator (#18, #255): build
               build of the sdk, runs each disc with --dump, and compares the chips' state with the records
               spec/sgl/system.md gives for that mode, and with what the BIOS left (#269); of VDP1's command
               tables, the words slInitSystem writes and the ones it leaves (#319).
-Version:      0.7.0
+Version:      0.8.0
 Created:      28-11-2026
-Modified:     05-12-2026
+Modified:     07-12-2026 (0.8.0: the clock change's order with TV_704x480, and its control, #514)
 Author:       Sebastian Toyos
 
 The expected values are read from spec/sgl/system.md at run time, never copied into this script, because the
@@ -42,6 +42,16 @@ slInitSystem one word more than system.md's (#319, #350: table 0's CMDXA, which 
     py sdk/tests/sgl_system.py <reference> --control empty
     py sdk/tests/sgl_system.py <reference> --control whole
     py sdk/tests/sgl_system.py <reference> --control word
+    py sdk/tests/sgl_system.py <reference> --control order
+
+The clock change's order (#514): m704 runs again with --events over the frames around slInitSystem, which the
+program marks with a read of the SCU's version register right before the call. From the mark, the writes to the
+SMPC's COMREG must be system.md's ("TV_704x480: the clock change"), each from the code system.md names, told by
+where the master's program counter is (the boot ROM's area, the BIOS's code below the program, or the program):
+RESDISA, CKCHG352 and MSHON from the boot ROM's, RESENAB from the BIOS's, and then the program's own commands,
+RESENAB, SSHOFF and SSHON; and the program writes no chip register between the mark and RESDISA. The sentences the
+order is taken from are checked in system.md word for word. Its control, --control order, sends RESENAB between the
+mark and slInitSystem, libsgl's order before #514, and must fail this part.
 
 The field's length in the 352 family (#269): m224 and m704 also run with --audio to frame 1200 and to frame 1500, and
 the samples between the two, 300 fields after slInitSystem, must be as many in m704 as in m224, within a tenth of a
@@ -77,7 +87,7 @@ FRAMES = 1200
 # libsgl's own cells (#362), the block slInitSystem copies to both regions, as the repository holds it.
 CELLS_BIN = Path(__file__).resolve().parent.parent / "janus" / "libsgl" / "cells.bin"
 # The controls (#362, #319): the CMake project's SGL_SYSTEM_CONTROL (sgl_system/CMakeLists.txt).
-CONTROLS = ("twice", "empty", "whole", "word")
+CONTROLS = ("twice", "empty", "whole", "word", "order")
 
 # The field's length (#269): the system clocks (SMPC User's Manual ST-169-R1, Table 1.1, NTSC) and the cycles a field
 # takes in each family, measured on the console (sdk/tests/field_length, #197), and --audio's rate (the native's
@@ -100,6 +110,49 @@ FIELD_TOLERANCE = FIELD_SAMPLES / 10
 AUDIO_RUNS = ("224", "704")
 # The runs in the 352 family, which changes the clock: VRAM is not retained (ST-169-R1, CKCHG352 p.30).
 CLOCK_352_RUNS = ("m704",)
+
+# The clock change's order (#514): system.md's sentences, checked there word for word, and the order they give, in
+# COMREG writes from the mark before slInitSystem: (whose code, command). The commands' codes are ST-169-R1's
+# Table 2.2 (Janus's smpc/smc.h): RESDISA 1A, CKCHG352 0E, MSHON 00, RESENAB 19, SSHOFF 03, SSHON 02.
+ORDER_SAID = (
+	"changes the system clock to the 352 mode's first, before its own code writes any chip register",
+	"the boot ROM's code: RESDISA (at 197); then the SCU's AIACK and AREF written with 0, and CKCHG352 (at 14290);",
+	"the boot ROM's code again: 00, MSHON in Table 2.2",
+	"code the BIOS keeps in low work RAM (below the program's 0x06004000): IMS FFFFFFFF, IST FFFFFFFF, then RESENAB",
+	"Its SMPC commands are m224's: RESENAB, SSHOFF, SSHON and the three INTBACKs.",
+)
+SMC_NAMES = {0x1A: "RESDISA", 0x0E: "CKCHG352", 0x00: "MSHON", 0x19: "RESENAB", 0x03: "SSHOFF", 0x02: "SSHON",
+	0x10: "INTBACK"}
+BOOT_ROM, BIOS_CODE, PROGRAM = "the boot ROM's code", "the BIOS's code below the program", "the program's code"
+ORDER = (
+	(BOOT_ROM, "RESDISA"),
+	(BOOT_ROM, "CKCHG352"),
+	(BOOT_ROM, "MSHON"),
+	(BIOS_CODE, "RESENAB"),
+	(PROGRAM, "RESENAB"),
+	(PROGRAM, "SSHOFF"),
+	(PROGRAM, "SSHON"),
+)
+# Where each code is (system.md: "told by the region the program counter was in"), in the 27 bits the native's
+# --events prints: the boot ROM's area runs up to the SMPC's registers at 00100000H (Janus's smpc/map.h, SMPC() at
+# 20100000H through the cache), the BIOS keeps code in high work RAM below 06004000H, where the IP's first read address
+# puts the program (make_ip.py's IP_1ST_READ_ADDR), and the program runs from there to the end of high work RAM
+# (Janus's scu/map.h: HWRAM at 06000000H, 1 MiB).
+ADDRESS_BITS = 0x07FFFFFF
+SMPC_BASE = 0x00100000
+HWRAM_BASE = 0x06000000
+PROGRAM_BASE = 0x06004000
+HWRAM_END = 0x06100000
+# The registers: COMREG, 01FH from the SMPC's base (Janus's smpc/map.h), and the mark, the SCU's VER (scu/map.h).
+COMREG_ADDRESS = SMPC_BASE + 0x01F
+MARK_ADDRESS = 0x05FE00C8
+# The frames the --events window covers in m704: the program reaches main near frame 664 (sgl_math.py, SDK discs)
+# and slInitSystem lasts some 14 fields with TV_704x480 (system.md: 6,213,083 master cycles, 8 V-blank-ins); the
+# window's lines are read as they come. //? The start frame moves with the BIOS's boot of the disc: a mark that isn't
+# in the window fails the part, it isn't missed.
+ORDER_EVENTS_FROM = 600
+ORDER_EVENTS_TO = 760
+ORDER_RUN = "704"
 
 MODES = (
 	("224", "m224"),
@@ -621,6 +674,55 @@ def wav_samples(path):
 	return None
 
 
+def code_of(pc):
+	"""Whose code a master program counter is in (ORDER's names), or None for anywhere else."""
+	pc &= ADDRESS_BITS
+	if pc < SMPC_BASE:
+		return BOOT_ROM
+	if HWRAM_BASE <= pc < PROGRAM_BASE:
+		return BIOS_CODE
+	if PROGRAM_BASE <= pc < HWRAM_END:
+		return PROGRAM
+	return None
+
+
+def clock_order(run, cue, out):
+	"""m704's chip writes from the mark before slInitSystem (#514), from the native's --events: the COMREG writes in
+	order as (whose code, command name, master cycles from the mark), up to len(ORDER) of them, and the program's
+	chip writes before the first COMREG write, as (address, value). None when the mark isn't in the window."""
+	out.mkdir(parents=True, exist_ok=True)
+	cmd = [str(run.path), str(cue), str(ORDER_EVENTS_TO), run.bios, f"--events={ORDER_EVENTS_FROM}-{ORDER_EVENTS_TO}"]
+	access = re.compile(r"ev ([rw])\d a=([0-9a-f]+) v=([0-9a-f]+) m=([0-9a-f]+) mc=(\d+)")
+	mark = None
+	commands, before = [], []
+	with open(out / "stderr.txt", "w", encoding="utf-8") as err:
+		proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=err, text=True, cwd=out)
+		for line in proc.stdout:
+			if len(commands) >= len(ORDER) or not line.startswith("ev "):
+				continue
+			m = access.match(line)
+			if m is None:
+				continue
+			kind, address, value, pc, mc = m.group(1), int(m.group(2), 16), int(m.group(3), 16), int(m.group(4), 16), \
+				int(m.group(5))
+			if mark is None:
+				if kind == "r" and address == MARK_ADDRESS and code_of(pc) == PROGRAM:
+					mark = mc
+				continue
+			if kind != "w":
+				continue
+			if address == COMREG_ADDRESS:
+				commands.append((code_of(pc), SMC_NAMES.get(value & 0xFF, f"{value & 0xFF:02X}"), mc - mark))
+			elif not commands and code_of(pc) == PROGRAM:
+				before.append((address, value))
+		code = proc.wait()
+	if code != 0:
+		raise RuntimeError(f"the emulator exited {code}: see {out / 'stderr.txt'}")
+	if mark is None:
+		return None
+	return commands, before
+
+
 def main():
 	parser = argparse.ArgumentParser(description="libsgl's base state test on the native emulator.")
 	parser.add_argument("reference", nargs="?", help="the reference build of the sdk (its CMakeCache.txt)")
@@ -630,7 +732,7 @@ def main():
 		help="build the discs as a control that must fail: twice, the block twice in the program; "
 		"empty, the region at 0x25E60040 cleared after slInitSystem (#362); word, one table word more than system.md's "
 		"written after slInitSystem (#319); whole, the table words libsgl leaves "
-		"written after slInitSystem (#319)")
+		"written after slInitSystem (#319); order, RESENAB sent before slInitSystem's clock change (#514)")
 	framecheck.add_emulator_args(parser)
 	args = parser.parse_args()
 
@@ -893,6 +995,40 @@ def main():
 				print(f"DIFF {line}: m704's fields are not NTSC's (the 352 family on the 320 mode's clock?)")
 			else:
 				print(f"ok   {line}")
+
+		# The clock change's order with TV_704x480 (#514): system.md's COMREG writes from the call's start, each from its
+		# code, and no chip write of the program's own before the boot ROM's RESDISA.
+		print(f"== the clock change's order (m{ORDER_RUN}, --events {ORDER_EVENTS_FROM}-{ORDER_EVENTS_TO})")
+		said = system_md.read_text(encoding="utf-8")
+		unsaid = [s for s in ORDER_SAID if s not in said]
+		if unsaid:
+			failed += 1
+			print(f"DIFF system.md no longer says: {unsaid[0]}")
+		else:
+			try:
+				result = clock_order(run, dirs / f"sgl_system_{ORDER_RUN}.cue", base / f"order_{ORDER_RUN}")
+			except RuntimeError as e:
+				print(f"FAIL: {e}")
+				return 1
+			if result is None:
+				failed += 1
+				print(f"DIFF no mark (the SCU's VER read by the program) in frames {ORDER_EVENTS_FROM}-{ORDER_EVENTS_TO}")
+			else:
+				commands, before = result
+				got = [(who, name) for who, name, _mc in commands]
+				shown = ", ".join(f"{name} ({who}, +{mc})" for who, name, mc in commands)
+				if before:
+					failed += 1
+					print(f"DIFF the program writes {len(before)} chip registers before the clock change, the first "
+						f"{before[0][0]:08X} = {before[0][1]:X}; then {shown}")
+				elif got != list(ORDER):
+					failed += 1
+					wrong = next(i for i in range(len(ORDER)) if i >= len(got) or got[i] != ORDER[i])
+					want = f"{ORDER[wrong][1]} from {ORDER[wrong][0]}"
+					print(f"DIFF COMREG write {wrong + 1} is not {want}: {shown}")
+				else:
+					print(f"ok   no chip write of the program's before the boot ROM's RESDISA; COMREG from the mark: "
+						f"{shown} (master cycles)")
 
 		# The fill disc (#319, #350): every word slInitSystem writes holds its value (system.md's, or a variable's address
 		# after END), or for SGL's link after END anything but the mark; every other word its mark.

@@ -295,12 +295,40 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   the master's only. `sgl_events.py` checks it on every disc (the line `frames vectors changed=...`, the vectors
   whose longword differs after the 8 frames from before slInitSystem), and its control `sgl_events_s9_crash` asks
   for the crash screen and must fail: on the native it lists 4, 6, 9-12 too and prints Janus's "Exception occurred:
-  CPU address error" after `s9 close`. //? The on-chip interrupts are a known difference: 11 of the master's
-  vectors, SCI's four (0x60-0x63), FRT's three (0x64-0x66), WDT's (0x68), DMAC's two and DIVU's (0x6C-0x6E), stay
-  Janus's after slInitSystem (measured, every scenario of sgl_events on the native), where system.md says SGL
-  changes none of the 128. Janus's services run on them (the log's FIFO on TXI, the slave's notice on FRT ICI, the
-  others calling the program's handler or the BIOS's), so libsgl keeps them; the test lists exactly these and fails
-  on any other, and the question is its own issue (proposed with #364's round report).
+  CPU address error" after `s9 close`. The on-chip interrupts, 11 more of the master's vectors that libsgl changed
+  until #504, are the next decision.
+- **Janus's start leaves the master's on-chip vectors as the BIOS had them; each service sets its own when asked
+  for** (07-12-2026, #504). system.md: slInitSystem and the 8 frames after it change none of the master's 128 vectors,
+  and libsgl after #364 still changed 11, SCI's four (0x60-0x63), FRT's three (0x64-0x66), WDT's (0x68), DMAC's two and
+  DIVU's (0x6C-0x6E), which Janus's start (`__cpu_init`) wrote for its services. What each needs, read in libjanus: the
+  log's FIFO sends on TXI (`cpu_sci_tx.c`), the slave tells the master through FRT ICI only when the program gives the
+  master an entry (`cpu_dual_master_set`: TIER's ICIE stays 0 without one, and the job system and the slave's crash
+  look at the flag, not the interrupt), FRT's compares and overflow call the program's handler (`cpu_frt_oca_set`,
+  `ocb_set`, `ovi_set`, the meter's `cpu_perf`), the WDT's interval timer, the DIVU's overflow and the DMAC's channel
+  ends likewise, and the SCI's four the program's (`cpu_sci_config_set`); none of them is on unless asked for, and
+  libsgl asks for none (its copies use the DMAC without its interrupt, its divisions the DIVU without OVFI).
+  - **Chosen: on demand, in Janus, for every program** (`__cpu_intc_master_claim`, cpu-internal.h): the start writes
+    only the slave's table (from the master: set from the slave, the BIOS's call leaves it, #26), and the master's
+    vector is set by the call that turns the service's interrupt on, before it does: `cpu_dual_master_set` with an
+    entry, `cpu_frt_oca_set`/`ocb_set`/`ovi_set` with a handler, `cpu_wdt_timer_mode_set` and `cpu_wdt_enable` (ITI
+    has no enable bit of its own), `cpu_divu_ovfi_set` and `cpu_dmac_channel_config_set` with a handler,
+    `cpu_sci_config_set`/`cpu_sci_with_dmac_enable` with any of the SCI's (all four: RIE turns RXI and ERI on
+    together), and the log's FIFO at each start (TXI). Through the BIOS's calls, only when the vector holds another
+    handler. Rejected: libsgl putting the BIOS's 11 back after Janus's start, as it does with 4 to 12 (#364): a libsgl
+    program that logged or used a timer would then send the interrupt to the BIOS's handler, which isn't Janus's
+    and //? isn't known to clear the source's flag; and polling for the log: its lines would wait for the wire,
+    which the FIFO exists to avoid.
+  - **Measured** (native, the round's chevoz_headless at 977c661d, BIOS 1.01a (U)): `sgl_events.py` passes with
+    every scenario's line at `frames vectors changed=none` (s0 to s17 and s0_nofill); its control
+    `sgl_events_s2_services` asks for every one of those services right after slInitSystem and lists exactly
+    `96..102,104,108..110`, the 11; the same script
+    on the discs of 977c661d (today's code before #504) fails on that line alone, in all 20 (the 19 scenarios and
+    the control). Janus's own tests of those services pass: log.py (the FIFO on TXI, and its controls),
+    cpu_dual_entry.py (the master's entry on ICI), jobs.py, frt_perf.py, crash.py (every check, every control
+    failing its own), crash_symbols_default.py, perf_meter.py (cpu_perf on FRT OVI) and hello's framecheck.
+  //? The VCRs and IPRs: Janus's start still writes the on-chip modules' vector numbers and levels (VCRA-VCRWDT,
+  IPRA, IPRB); what SGL leaves there is not in spec/ (the --events trace holds no on-chip register). Not measured: the
+  console, Linux and macOS.
 - **slCloseEvent's link writes can't be followed by another write before their error is taken** (05-12-2026, #364).
   #16's verdict: with libsgl's plain C the compiler put the first link write in a branch's delay slot and the second
   right after it, and on the native both went out (s9: 0x5A5AC-0x5A5AF written), where SGL's left the second unwritten
@@ -349,9 +377,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   m224 884,564 (+25,039, 34 fields), and m704's sound RAM against m224's, the same program in another mode, differed
   by about what the judge found against the reference (972, 25,061 and 28,263 bytes at 686, 800 and 1500, the first
   at 0x781A): the reference's m704 runs its sound as m224 does, so SGL's 704 is on the 352 clock. slInitSystem now
-  calls `bios_clock_speed_chg` when `bios_clock_speed_get` isn't the mode's clock, after RESENAB and before Janus's
-  chips are started (`__sys_init_kept`), so what the routine resets is started after it. //? Where SGL changes the
-  clock, and how (the routine or COMREG 0E itself), is not in spec/: system.md gives only m224's SMPC commands.
+  calls `bios_clock_speed_chg` when `bios_clock_speed_get` isn't the mode's clock, before Janus's chips are started
+  (`__sys_init_kept`), so what the routine resets is started after it. Where in the call, the next sub-point (#514).
   - **The routine, not COMREG 0E** (chosen: the manual's way). Written directly after Janus's start, 0E's NMI went to
     Janus's crash handler, which chains to the BIOS's reset path (0x4DA: RESDIS, then CKCHG320); with an empty NMI
     handler it ran, but on the native from before #279 (control-056effe5) its sound RAM was further from both m224's
@@ -367,6 +394,22 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     system.md's m704 keeps them because it was measured on a native from before #279; the manual is chosen, and
     `sgl_system.py` only shows m704's count there (283,875 bytes of VDP1 VRAM and 3,262 of color RAM differ from
     `pre`'s). The judge's m704 verdict needs a native with #279 on both sides.
+  - **The clock change is slInitSystem's first act** (07-12-2026, #514). system.md (#435, "TV_704x480: the clock
+    change") gives SGL's order: the routine first, before SGL's own code writes any chip register (the boot ROM's code
+    sends RESDISA, CKCHG352 and, after the command's end, 00; the BIOS's code below the program sends RESENAB), then
+    SGL's own commands from RESENAB on. libsgl sent its RESENAB first, and the m704 verdict had its CKCHG352 35,889
+    master cycles before SGL's, with sound RAM differing from frame 679 on. The call now starts with the clock
+    change, and the RESENAB of libsgl's own follows it. `sgl_system.py` checks the order on m704's --events (frames
+    600-760, from a read of the SCU's VER the disc makes right before the call, each COMREG write told by where the
+    master's PC is), the sentences checked in system.md word for word: no chip write of the program's before
+    RESDISA, then RESDISA (+77 master cycles from the mark), CKCHG352 (+14,171), MSHON (+2,701,822) from the boot
+    ROM's code, RESENAB (+2,715,420) from the BIOS's, and the program's RESENAB (+2,715,925), SSHOFF and SSHON.
+    system.md's, from SGL's call's start: 197, 14,290, 2,701,870 and 2,715,469, so libsgl's come 120 to 48 cycles
+    sooner (its mark is not the call's start, and what SGL does before the routine isn't given). Its control,
+    `--control order`, sends RESENAB between the mark and the call, the old order, and fails that part alone (the
+    program's SF and RESENAB at +54, then RESDISA at +1,552). The whole test passes otherwise (the field's length: +0 samples over 300 fields). //? The judge's m704 verdict after the change
+    (sound RAM and audio from frame 679) is the spec side's to give; the 224 control's sound RAM difference is not
+    this one.
   Not measured: the console, the judge's verdict, macOS and Linux.
 - **scroll.md's round 2 is read as one program: a line keeps what the lines before it left** (30-11-2026, #270).
   Its sweeps are then one rule: a field goes to 0 and the argument, shifted to it, is ORed in whole, within its byte

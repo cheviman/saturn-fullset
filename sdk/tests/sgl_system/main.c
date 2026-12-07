@@ -3,9 +3,9 @@
  *    Description:  libsgl's base state against spec/sgl/system.md (#18, #255): the records' control program,
  *                  slInitSystem, 8 frames, then slSynch in a loop, with nothing called; sgl_system.py dumps the
  *                  chips at frame 1200 and compares them with system.md's state for the disc's mode.
- *    Version:      0.6.0
+ *    Version:      0.7.0
  *    Created:      28-11-2026
- *    Modified:     05-12-2026
+ *    Modified:     07-12-2026 (0.7.0: the marks around slInitSystem and the order control, #514)
  *    Author:       Sebastian Toyos
  *
  *    SGL_SYSTEM_TV is the mode (CMakeLists.txt builds one disc per mode system.md measured). The modes other
@@ -21,6 +21,11 @@
  *    slInitSystem; of the command tables (#319), SGL_SYSTEM_CONTROL_WHOLE writes after slInitSystem every table
  *    word libsgl leaves, as a base state that wrote the tables whole would, and SGL_SYSTEM_CONTROL_WORD writes one
  *    word more than system.md says slInitSystem writes (#350): table 0's CMDXA, which libsgl wrote before that.
+ *
+ *    0.7.0 (#514): the program reads the SCU's version register right before slInitSystem and right after it, the
+ *    marks system.md's runs read around the call, so sgl_system.py finds the call in the native's --events and checks
+ *    the order of TV_704x480's clock change there. Its control, SGL_SYSTEM_CONTROL_ORDER, sends RESENAB between the
+ *    first mark and slInitSystem: the order libsgl had before #514, its own RESENAB before the boot ROM's routine.
  */
 
 #include <stdint.h>
@@ -88,6 +93,10 @@ static const uint8_t * volatile _cells_again = _sgl_cells;
 #define TEST_TABLE_WORDS	16	/* 32 bytes a command table (ST-013-R3 chapter 6) */
 #endif
 
+/* The marks around slInitSystem (#514): a read of the SCU's version register (SCU User's Manual, the register map:
+ * VER at 25FE00C8H; Janus's scu/map.h), which no code of Janus's or libsgl's reads, as system.md's runs mark the call. */
+#define TEST_MARK()		((void)MEMORY_READ(32, SCU(VER)))
+
 #ifdef SGL_SYSTEM_CONTROL_WORD
 /* Table 0's CMDXA: word 6 of the command table at VDP1 VRAM's start (ST-013-R3 chapter 6, +0C), which slInitSystem
  * doesn't write (system.md, "Which of those words SGL writes"); 0000 is what system.md's m224 lists there, the value
@@ -123,7 +132,12 @@ main(void)
 	}
 #endif
 
+	TEST_MARK();
+#ifdef SGL_SYSTEM_CONTROL_ORDER
+	smpc_smc_resenab_call();
+#endif
 	slInitSystem(SGL_SYSTEM_TV, (SGL_SYSTEM_TV == TEST_TV_320X224) ? NULL : _textures, TEST_FRAMES);
+	TEST_MARK();
 
 #ifdef SGL_SYSTEM_CONTROL_TWICE
 	(void)_cells_again;

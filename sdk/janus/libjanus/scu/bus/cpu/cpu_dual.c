@@ -100,8 +100,7 @@ __cpu_dual_restart(void)
 static void
 _slave_start(void)
 {
-    cpu_intc_ihr_set(CPU_INTC_INTERRUPT_FRT_ICI, _master_ici_handler);
-
+    /* The master's ICI is set by cpu_dual_master_set when it gets an entry (__cpu_intc_master_claim, #504) */
     smpc_smc_sshoff_call();
 
     cpu_intc_ihr_set(CPU_INTC_INTERRUPT_SLAVE_BASE + CPU_INTC_INTERRUPT_FRT_ICI,
@@ -125,6 +124,8 @@ cpu_dual_master_set(cpu_dual_master_entry_t entry)
     _master_entry = (entry != NULL) ? entry : _default_entry;
 
     if (entry != NULL) {
+        __cpu_intc_master_claim(CPU_INTC_INTERRUPT_FRT_ICI, _master_ici_handler);
+
         cpu_ioregs->tier |= 0x80;
     }
 }
