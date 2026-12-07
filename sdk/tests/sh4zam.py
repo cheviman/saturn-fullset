@@ -5,7 +5,7 @@ Description:  sh4zam's own unit tests (Sh4zamTests) on the native emulator (#96)
               with the host run of the same tests as the control: each suite's disc must give the host's cases for
               that suite, in the same order and with the same status, and the control disc, whose float products are
               one unit in the last place off, must fail the scalar suite.
-Version:      0.1.2
+Version:      0.2.0
 Created:      05-12-2026
 Modified:     07-12-2026
 Author:       Sebastian Toyos
@@ -13,8 +13,8 @@ Author:       Sebastian Toyos
 Why it is built this way (issue #96): the judge is sh4zam's own suite, with cglm on float as its reference, and its
 host run, never the emulator. sdk/tests/sh4zam builds both: without the toolchain it is the host's Sh4zamTests, with
 it a disc per suite (the fork's test/CMakeLists.txt), the libGimbal fork of #95 as the framework in both. The
-benchmarks are off in both (they need a clock the Saturn doesn't have yet). Two suites don't run, each for an SDK
-gap named in NOT_RUN; their host cases are listed, not compared. The control is the scalar suite's disc linked with
+benchmarks are off in both (they need a clock the Saturn doesn't have yet). One suite doesn't run, for an SDK
+gap named in NOT_RUN; its host cases are listed, not compared. The control is the scalar suite's disc linked with
 control_mulsf3.c: nm must show its __mulsf3 is not libgcc's, and the disc must fail, its first failure in the scalar
 suite after the same cases as the check's disc. libgimbal.py's report reader and disc runner are reused.
 
@@ -49,8 +49,8 @@ from sci_out import read_cache
 FRAMES = 4200
 
 # The suites whose discs don't run, by their place in the scenario, with why (issues proposed in #96's report).
+# The XMTRX suite (4) runs since #502, its xmtrx functions and tables in low work RAM (sh4zam/CMakeLists.txt).
 NOT_RUN = {
-	4: "its disc overflows high work RAM, by 180,112 bytes at -Os (Janus links a program there only)",
 	6: "its .bss ends past high work RAM's end (06132840H at -Os, 05-12-2026), so its link stops (janus.x, #501)",
 }
 

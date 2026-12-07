@@ -93,6 +93,7 @@ LIB_SRCS+= \
 LIB_SRCS+= \
 	kernel/mm/tlsf.c \
 	kernel/mm/lwram.c \
+	kernel/mm/lwram_image.c \
 	kernel/mm/dram_cart_heap.c
 
 LIB_SRCS+= \

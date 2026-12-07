@@ -2,9 +2,9 @@
  *    Name:         lwram.h
  *    Description:  Low work RAM's allocator (#39): malloc's four calls for the 1 MB at 0x00200000, a heap of its
  *                  own beside malloc's in high work RAM.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      25-11-2026
- *    Modified:     27-11-2026
+ *    Modified:     07-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -26,7 +26,8 @@ __BEGIN_DECLS
 // The SCU's DMA doesn't reach low work RAM (#110): a block that a DMA reads or writes comes from malloc.
 //
 // The heap is a TLSF pool over the whole MB, as malloc's is over high work RAM from the program's end, made on
-// the first call. So a program that calls them gives low work RAM to the heap and places nothing there by
+// the first call. A program with sections of its own in low work RAM (saturn_add_disc's LOW_WORK_RAM, #502) has
+// them at its start, and the heap starts after them (janus.x's ___lwram_end); below, LWRAM(0) is that start. So a program that calls them gives low work RAM to the heap and places nothing there by
 // address; one that never calls them finds low work RAM as the BIOS left it.
 //
 // When a CPU's stack top is in low work RAM (IP_MASTER_STACK_ADDR or IP_SLAVE_STACK_ADDR there, as the cJSON

@@ -1091,9 +1091,10 @@ Since #48 a program's own specs and script need what Janus's give a program (#18
   sizes are multiples of 256 and a size at least 512, as `saturn_add_disc` checks; its defaults, as a program
   gives them:
   `-Wl,--defsym=___master_stack=0x06004000 -Wl,--defsym=___master_stack_end=0x06001E00
-  -Wl,--defsym=___slave_stack=0x06001E00 -Wl,--defsym=___slave_stack_end=0x06000E00`. Without the two ends
-  the link fails, ld naming them from `cpu_ubc.c`. A program with no stack of its own, which runs on the stacks
-  of the program that loads it (libyaul-gdbstub), gives that program's four (#321).
+  -Wl,--defsym=___slave_stack=0x06001E00 -Wl,--defsym=___slave_stack_end=0x06000E00`. Without them the link
+  fails, ld naming them (`janus.x`'s low work RAM checks read all four, `cpu_ubc.c` the two ends). A program with
+  no stack of its own, which runs on the stacks of the program that loads it (libyaul-gdbstub), gives that
+  program's four (#321).
 
 `tests/examples.py` ports libyaul-examples' netlink-template and overlay this way.
 [`tests/cxx_runtime.py`](tests/cxx_runtime.py) links its C++ program with a script of its own too, `janus.x`'s
@@ -2169,9 +2170,12 @@ and cglm (MIT, at the commit sh4zam's submodule pins, `--cglm DIR`) as its refer
 is `SHZ_SH2`: its float functions are sh4zam's C code, which the SH-2 runs on libgcc's soft float; the Saturn's own
 fixed-point functions, over gamemath and the DIVU, are not written yet. The tests are C++23, which the fork's discs
 compile with `-std=gnu++23` after Janus's `-std=c++17`, and a disc per suite, as the eight are 1.8 MB of code at -Os.
-Six suites run (scalar, trig, vector, quat, matrix, complex) and each gives the host's cases, in order and with the
-same status; the XMTRX suite's disc overflows high work RAM, and the memory suite's `.bss` runs past its end, so its
-link stops (#501): neither runs. The benchmarks are off on both sides. The control links the scalar
+Seven suites run (scalar, trig, vector, quat, matrix, XMTRX, complex) and each gives the host's cases, in order and
+with the same status. The XMTRX suite's disc is larger than high work RAM, by 183,120 bytes at Release: every disc
+puts the functions and tables whose names hold `xmtrx` in low work RAM (`LOW_WORK_RAM_SECTIONS`, below, #502), and
+libstdc++'s ryu tables too, which leave that disc's heap 138 KB (21 KB with the first alone, not enough for
+libGimbal), with the master's stack, 640 KB, above them. The memory suite's `.bss` runs past high work RAM's end, so its link stops
+(#501) and it doesn't run. The benchmarks are off on both sides. The control links the scalar
 suite with [`tests/sh4zam/control_mulsf3.c`](tests/sh4zam/control_mulsf3.c), a `__mulsf3` one unit in the last
 place off, and must fail `shz_scalar_test_suite::sqrtf`. The host's run is C++23 too and includes `<print>`, so it
 needs a host compiler whose library has it: on Windows MSVC from Visual Studio 2022 17.7; on Linux GCC 14 or later
@@ -2297,7 +2301,7 @@ needs and never places it by address:
 | Zone | Where and how much | What Janus puts there | Allocator |
 |---|---|---|---|
 | High work RAM | 1 MB at `0x06000000` (`HWRAM`) | the program from `0x06004000`, the stacks below it (the master's 8,704 bytes down from `0x06004000`, the slave's 4,096 down from `0x06001E00`: "The stacks and their guard"), its own 40 KB pool | `malloc` and its family, from the program's end to the RAM's |
-| Low work RAM | 1 MB at `0x00200000` (`LWRAM`) | nothing | `lwram_malloc`, `lwram_memalign`, `lwram_realloc`, `lwram_free` (`<mm/lwram.h>`) |
+| Low work RAM | 1 MB at `0x00200000` (`LWRAM`) | nothing, but the sections a program places there ("A program larger than high work RAM") | `lwram_malloc`, `lwram_memalign`, `lwram_realloc`, `lwram_free` (`<mm/lwram.h>`), after those sections |
 | VDP1 VRAM | 512 KB | the command tables, from `vdp1_vram_partitions_set` | `sprite_vram` (liblayer2d), `vram_pool` over any region |
 | VDP2 VRAM | 512 KB in four banks | dbgio's top 16 KB of bank B1, 24 KB at 640 and 704 dots | liblayer2d's planes with `plane_banks`, which plans around the bytes a program keeps at a bank's end; `vram_pool` over a bank |
 | Colour RAM | 4 KB, 2 KB in mode 0 | dbgio's last 16 colours | liblayer2d's planes, rotation screens and sprite formats from the entries the program gives them |
@@ -2371,8 +2375,47 @@ end with `janus.x`'s ASSERT on the program's end, which ld reads on the layout i
 1 MB, of `.bss` and of `__uncached` data, which must not; its control links the same two with `janus.x` as it was
 before #501, and nm must show them past the end.
 
+What doesn't fit goes to low work RAM (#502), with `LOW_WORK_RAM` or `LOW_WORK_RAM_SECTIONS` in `saturn_add_disc`:
+
+```cmake
+saturn_add_disc(mygame SOURCES main.c LOW_WORK_RAM_SECTIONS .text.*physics* .rodata.*physics*)
+```
+
+- **In the source**: a function or variable in one of the sections `janus.x` puts there, `.lwram.text.<name>`,
+  `.lwram.rodata.<name>`, `.lwram.data.<name>` or `.lwram.bss.<name>` (zeroed), e.g.
+  `__attribute__((section(".lwram.text.solve"))) void solve(void)`. The program then says `LOW_WORK_RAM`.
+- **By name**: `LOW_WORK_RAM_SECTIONS` takes ld's input section patterns. Janus compiles with
+  `-ffunction-sections` and `-fdata-sections`, so every function and variable is a section named after it,
+  `.text.<name>` and `.rodata.<name>` (LTO keeps the names), and a library's code goes there unchanged. It implies
+  `LOW_WORK_RAM`. The program links with its own copy of `janus.x`, the patterns in its `.lwram.sections`,
+  ahead of `.text`'s, so they take the sections they name first; a program with its own `LINKER_SCRIPT` or `SPECS`
+  puts them in its own script, as `janus.x` does.
+
+The binary leaves those sections out, and the build writes the loaded ones (all but `.lwram.bss`) as `LWRAM.BIN` in
+the disc's root, a name a program's own file can't take. libjanus reads it back into low work RAM and zeroes
+`.lwram.bss` before the program's constructors (`kernel/mm/lwram_image.c`, a constructor of priority 100, which GCC
+keeps for the implementation), so `main`, C++'s static objects and constructors of priority 101 and up find them
+there; `user_early_init` runs before. A disc whose `LWRAM.BIN` is missing or of another size stops there with the
+assert screen. Two links stop with `janus.x`'s word: sections there without `LOW_WORK_RAM`, which nothing would load,
+and a stack in low work RAM over them (`IP_MASTER_STACK_ADDR` or `IP_SLAVE_STACK_ADDR` there): a stack goes above
+them. `lwram_malloc`'s heap starts after them. Nothing of Janus is in low work RAM; //? whether a BIOS call writes
+there is not known (the cJSON, libGimbal and sh4zam discs ran with a stack over all of it on the native emulator,
+never measured on the console). Low work RAM's bus is 16 bits wide, a longword two accesses (#117), and the SCU's DMA
+doesn't reach it (#110): hot code, and what a DMA moves, stay in high work RAM.
+
+The check, [`tests/lwram_sections`](tests/lwram_sections): a disc with a function, read-only data, data and zeroed
+data placed in the source, and a function and a table placed by name; `user_early_init` writes a pattern over the
+data and the zeroed data before the loader runs, then a constructor of priority 101 and `main` call the functions and
+read everything back, and `lwram_malloc`'s block must be between the sections' end and the stack's (512 KB at the top
+of low work RAM). `lwram_sections.py` reads the addresses with nm (each in low work RAM, below `___lwram_end`),
+`LWRAM.BIN`'s size against `___lwram_image_end`, and the disc's thirteen checks over the SCI. The control is the same
+program with nothing placed there: nm must show it all in high work RAM, and on the native the six address checks,
+the data's and the zeroed data's must fail while the other five pass. Two programs must not link: the first without
+`LOW_WORK_RAM`, and one with its stack over all of low work RAM.
+
 ```
 python3 sdk/tests/bss_overflow.py build/sdk
+python3 sdk/tests/lwram_sections.py build/sdk
 ```
 
 ### Saving
