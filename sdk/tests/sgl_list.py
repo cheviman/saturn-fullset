@@ -4,13 +4,16 @@ Name:         sgl_list.py
 Description:  libsgl's VDP1 list, sprites and flat models against spec/sgl/records/list_*.txt (#18, #271): writes
               the records' calls as programs, runs them on the PC or on the native emulator, and compares VDP1's
               command tables word by word and what each call returned.
-Version:      0.5.0
+Version:      0.8.0
 Created:      30-11-2026
 Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_sines.txt, #401)
               05-12-2026 (0.3.0: what is left out is a counted result, LEFT_EXPECTED; nothing written past END
               is the END table's block now, #18, #319)
               06-12-2026 (0.4.0: polygon.c is in libsgl.a with sl_def.h's Single_Plane and Dual_Plane, #386)
               06-12-2026 (0.5.0: list_corners_out.txt, the corner put first with all four outside, #386)
+              07-12-2026 (0.6.0: slPerspective's scenarios, and slZdspLevel's levels from polygon.md, #506)
+              07-12-2026 (0.7.0: polygon.md's faces drawn by their key across the near plane and the far limit, #507)
+              07-12-2026 (0.8.0: polygon.md's lit, depth and textured quads, #508)
 Author:       Sebastian Toyos
 
 The calls, their arguments, the models, the texture table and the expected values are read from spec/ at run time and
@@ -30,6 +33,16 @@ at the record's z, so their commands are in call order: the record compares CMDC
 area's sizes: on the PC one program runs every file and changes the sizes, on the native each file and each part
 is a disc.
 
+slZdspLevel's levels aren't in a record: polygon.md's "Levels" gives the near plane slSetSprite's return showed after
+slZdspLevel(3) and then each value, 1 to 7 and the ones that change nothing (#386). list_z's run reads that sentence and
+replays it, the z at the near plane and the next FIXED up.
+
+Faces with corners on both sides of the near plane or the far limit aren't in a record either: polygon.md's "Near and far
+are the key's" gives the key of four such quads and whether each was drawn, and of two across slWindow's far limit
+(#386). list_models' run reads those sentences and replays them as scenarios of its own. So it does with the quads
+polygon.md gives for slLight and slSetDepthLimit (CMDCOLR, CMDPMOD and CMDGRDA, #386), and with a textured face, whose
+CMDCTRL, CMDSRCA and CMDSIZE "Options in a model" gives as the ATTR's dir and the texture table entry's (#508).
+
 list_turns.txt's cosines and sines and list_sines.txt's sizes are read as the records' program read them (#361, #271):
 one sprite whose corners are at the cosine and the sine from its position, moved by halving to the last position that
 returns 1 at each coordinate limit. On the PC every angle from 0001 to FFFF is read that way too, and the SHA-256 of
@@ -41,7 +54,6 @@ LEFT_EXPECTED, which counts it from the records by this script's rules (0.3.0, #
 less fails, and a control adds one:
 - on the native, the SHA-256 of list_turns.txt's 65535 angles: by halving they are about seven million calls, hours of
   the emulator's frames; the PC reads them all, and the native the 167 turns and the 3039 sizes the records list;
-- slPerspective's scenarios: how it gets the screen's distance isn't in spec/;
 - polygons with a point more than 512 dots from the center: SGL brings them closer by a rule spec/ doesn't have;
 - one model for calls of several colors (L in list_frames.txt): when SGL reads it isn't in spec/;
 - the list of a frame whose quads pass MaxVertices (what the calls return is compared), a list that SGL leaves
@@ -103,7 +115,6 @@ NOT_REPLAYED = {}
 RETURNING = r"(?:slSetSprite|slDispSpriteHV|slDispSprite4P|slPutPolygon|slPutPolygonS|slDispPolygon|S|H|D|P|L)"
 
 TURNS_SHA = ("the SHA-256 of list_turns.txt's 65535 angles (millions of calls by halving: the PC run reads them all)")
-PERSPECTIVE = "scenarios with slPerspective, whose rule isn't in spec/"
 FAR = f"polygons with a point more than {FAR_DOTS} dots out, whose rule isn't in spec/"
 ONE_MODEL = "scenarios where one model has several colors (when SGL reads it isn't in spec/)"
 VERTICES = "scenarios' lists where quads pass MaxVertices (no rule in spec/; the returns are compared)"
@@ -117,7 +128,6 @@ BYTES = "lines with how many bytes of SortList or SpriteBuf SGL wrote (libsgl's 
 # leaving out more, shows until this follows it. The native leaves out list_turns.txt's SHA-256 too (TURNS_SHA).
 LEFT_EXPECTED = {
 	("list_corners", FAR): 33,
-	("list_depth", PERSPECTIVE): 12,
 	("list_frames", ONE_MODEL): 2,
 	("list_frames", OLD_WORDS): 472,
 	("list_limits", OLD_LIST): 2,
@@ -127,7 +137,6 @@ LEFT_EXPECTED = {
 	("list_models", FAR): 3,
 	("list_models", OLD_WORDS): 480,
 	("list_sprites", OLD_WORDS): 644,
-	("list_z", PERSPECTIVE): 8,
 }
 LEFT_NATIVE = {("list_turns", TURNS_SHA): 0xFFFF}
 
@@ -221,8 +230,8 @@ def statements(text):
 
 
 def fixed(text):
-	"""The records' decimal values are FIXED."""
-	return re.sub(r"(?<![\w.])(-?\d+\.\d+)\b", r"toFIXED(\1)", text)
+	"""The records' decimal values are FIXED, but DEGtoANG's degrees (replay.h)."""
+	return re.sub(r"(?<![\w.])(?<!DEGtoANG\()(-?\d+\.\d+)\b", r"toFIXED(\1)", text)
 
 
 def read_definitions(writer):
@@ -281,16 +290,17 @@ def read_model(line, where):
 	if len(faces) != m.group(3).count("[") or any(len(v) != 4 for _n, v in faces):
 		raise SpecError(f"{where}: can't be read: the faces of {m.group(1)}")
 	attributes = []
-	found = re.findall(r"\[(\w+_Plane) (SORT_\w+) color ([0-9A-F]{4})\]", m.group(4))
+	found = re.findall(r"\[(\w+_Plane) (SORT_\w+(?:\|Use\w+)*) color ([0-9A-F]{4})(?: texture (\d+))?\]", m.group(4))
 	if len(found) != m.group(4).count("[") or len(found) < len(faces):
 		raise SpecError(f"{where}: can't be read: the attributes of {m.group(1)}")
-	for plane, sort, color in found:
-		attributes.append((plane, sort, color))
+	for plane, sort, color, texture in found:
+		# A textured face is a distorted sprite (polygon.md, "Options in a model": sprNoflip, CMDCTRL 0002).
+		attributes.append((plane, sort, color) if not texture else (plane, sort, color, "CL32KRGB", "sprNoflip", texture))
 	return m.group(1), points, faces, attributes
 
 
-def attribute(plane, sort, color, mode="CL32KRGB", direction="sprPolygon"):
-	return f"{{ {plane}, {sort}, 0, {mode}, 0x{color}, 0, (uint16_t){direction} }}"
+def attribute(plane, sort, color, mode="CL32KRGB", direction="sprPolygon", texture="0"):
+	return f"{{ {plane}, {sort}, {texture}, {mode}, 0x{color}, 0, (uint16_t){direction} }}"
 
 
 def color_value(text):
@@ -320,7 +330,7 @@ def call_code(text, where, models):
 	if re.fullmatch(RETURNING, name):
 		code = f"replay_returned({name}({args}));"
 	elif name not in ("slPushMatrix", "slPopMatrix", "slTranslate", "slRotX", "slRotY", "slRotZ", "slScale", "slWindow",
-			"slZdspLevel", "slPutPolygonX"):
+			"slZdspLevel", "slPerspective", "slLight", "slSetDepthLimit", "slPutPolygonX"):
 		raise SpecError(f"{where}: can't be read: the call {name}")
 	return code, name
 
@@ -466,15 +476,6 @@ def write_scenario(writer, name, number, lines, state):
 		raise SpecError(f"{where}: the lists aren't one for each frame")
 
 	flat = [c for frame in calls for c in frame]
-	angles = [c for c in flat if c.startswith("slPerspective")]
-	if angles:
-		# Until the one that gives the distance slInitSystem leaves (system.md, MsScreenDist: 90 degrees).
-		state["perspective"] = angles[-1] != "slPerspective(DEGtoANG(90.0))"
-		writer.skip(PERSPECTIVE)
-		return
-	if state.get("perspective"):
-		writer.skip(PERSPECTIVE)
-		return
 	if any(c.startswith("L(") for c in flat):
 		writer.skip(ONE_MODEL)
 		return
@@ -564,6 +565,128 @@ def frame_code(writer, entry, calls, models, case):
 	return out
 
 
+def write_key_planes(writer, name):
+	"""polygon.md's "Near and far are the key's" (#386, #507): a quad of 40 units with corners on both sides of the
+	near plane, with SORT_CEN and with UseNearClip, and on both sides of slWindow's far limit, drawn or not by its
+	key alone. The text gives each one's key and whether it was drawn: the key is worked out here and must be the
+	text's."""
+	path = Path(writer.spec) / "sgl" / "polygon.md"
+	if not path.exists():
+		raise SpecError("polygon.md is missing")
+	text = " ".join(path.read_text(encoding="utf-8").split())
+	where = "polygon.md's \"Near and far are the key's\""
+	m = need(re.search(r"A quad of (\d+) units with each of its corners at \d+ or (\d+), \d+ or \2 and \d+ or \2 about the near"
+		r" plane (\d+), in the 16 ways, and at (\d+) or (\d+) about the far limit (\d+) \(slWindow's fifth argument (\d+)\)",
+		text), where, "the quads")
+	size, far_z, near, inner, outer, limit, depth = (int(v) for v in m.groups())
+	if limit != near + depth:
+		raise SpecError(f"{where}: the far limit {limit} isn't the near plane {near} plus {depth}")
+	m = need(re.search(r"With SORT_CEN and the near corners at (\d+), one corner near gives the key (\d+), drawn, and two"
+		r" give (\d+), not drawn; with UseNearClip three near give (\d+), not drawn, and two give (\d+), drawn\.", text),
+		where, "the near corners")
+	near_z, key1, key2, clip3, clip2 = (int(v) for v in m.groups())
+	m = need(re.search(r"a face's key exactly at the far limit \((\d+) was drawn and (\d+) wasn't\)", text), where, "the far keys")
+	far_drawn, far_not = (int(v) for v in m.groups())
+	# (corners at the first z, the sort, drawn, the text's key, the near z, the other z, the window)
+	window = f"slWindow(0, 0, 319, 223, {depth}, 160, 112)"
+	cases = [(1, "SORT_CEN", True, key1, near_z, far_z, None), (2, "SORT_CEN", False, key2, near_z, far_z, None),
+		(3, "SORT_CEN|UseNearClip", False, clip3, near_z, far_z, None), (2, "SORT_CEN|UseNearClip", True, clip2, near_z, far_z, None),
+		(3, "SORT_CEN", True, far_drawn, inner, outer, window), (2, "SORT_CEN", False, far_not, inner, outer, window)]
+	half = size // 2
+	corners = ((-half, -half), (half, -half), (half, half), (-half, half))
+	for number, (first, sort, drawn, key, z1, z2, win) in enumerate(cases, 1):
+		zs = [z1] * first + [z2] * (len(corners) - first)
+		if sum(zs) // len(zs) != key:
+			raise SpecError(f"{where}: the corners at {zs} give the key {sum(zs) // len(zs)}, where it says {key}")
+		points = " ".join(f"({x}, {y}, {z})" for (x, y), z in zip(corners, zs))
+		calls = (f"{win}; " if win else "") + "slPutPolygon(&m1)"
+		write_scenario(writer, name, 0, [f"[polygon.md, key {key} {'drawn' if drawn else 'not drawn'}, {sort}] {calls}",
+			f"    m1: points {points}; faces [normal (0, 0, -1) vertices 0 1 2 3]; attributes [Dual_Plane {sort} color 0001]",
+			f"    every frame: {'0001' if drawn else '0 commands, END in table 3'}"], {})
+
+
+def write_options(writer, name):
+	"""polygon.md's quads with an option in their ATTR (#386, #508): slLight's colors and slSetDepthLimit's levels for
+	the round-2 quad, and a textured face by "Options in a model"'s words. Each light and limit holds until the next
+	call, so the ones before any call come first, and slSetDepthLimit's starting values are put back at the end."""
+	path = Path(writer.spec) / "sgl" / "polygon.md"
+	if not path.exists():
+		raise SpecError("polygon.md is missing")
+	text = " ".join(path.read_text(encoding="utf-8").split())
+	where = "polygon.md's slLight, slSetDepthLimit and \"Options in a model\""
+	m = need(re.search(r"on the round-1 red quad \((\d+) units square, color ([0-9A-F]{4}), at x (\d+), y (\d+), z (\d+) unless said\)",
+		text), where, "the round-2 quad")
+	size, color, qx, qy, qz = int(m.group(1)), m.group(2), m.group(3), m.group(4), int(m.group(5))
+	m = need(re.search(r"without any slLight call the quad's CMDCOLR is ([0-9A-F]{4}) \(" + color + r" without UseLight\);"
+		r" slLight\(\(([^)]*)\)\) left \1 \(the same as without the call\), slLight\(\(([^)]*)\)\) gave ([0-9A-F]{4}), and"
+		r" slLight\(\(([^)]*)\)\) gave ([0-9A-F]{4})\. The quad's normal is \(([^)]*)\)\.", text), where, "slLight's colors")
+	start_lit, light1, light2, lit2, light3, lit3, normal = m.groups()
+	m = need(re.search(r"With UseDepth in the quad's sort byte the polygon is drawn in Gouraud mode: CMDPMOD ([0-9A-F]{4}) and"
+		r" CMDGRDA ([0-9A-F]{4}) where the plain quad has ([0-9A-F]{4]) and ([0-9A-F]{4})\. slSetDepthLimit\((\d+), (\d+), (\d+)\)"
+		r" changed CMDGRDA from \2 to ([0-9A-F]{4})\.".replace("{4]", "{4}"), text), where, "slSetDepthLimit's quad")
+	depth_pmod, depth_grda, plain_pmod, _plain_grda, n1, d1, s1, grda1 = m.groups()
+	m = need(re.search(r"Before any call the levels are those of slSetDepthLimit\((\d+), (\d+), (\d+)\)", text), where,
+		"slSetDepthLimit's starting values")
+	start_limit = ", ".join(m.groups())
+	m = need(re.search(r"near is in whole units, not 16\.16: with (\d+) a face at z (\d+) got (\d+) and one at (\d+) got (\d+)",
+		text), where, "the levels in whole units")
+	near2, z_one, level_one, z_zero, level_zero = m.groups()
+	m = need(re.search(r"\(" + near2 + r", (\d+), (\d+)\)", text), where, f"the call with near {near2}")
+	limit2 = f"{near2}, {m.group(1)}, {m.group(2)}"
+	m = need(re.search(r"With UseTexture, CMDCTRL is the ATTR's dir as it is \(([0-9A-F]{4}) with sprNoflip, a distorted sprite\),"
+		r" CMDSRCA and CMDSIZE are the texture table entry's CGadr and HVsize, and CMDPMOD, CMDCOLR and CMDGRDA are the"
+		r" ATTR's atrb, color and gstb as they are\.", text), where, "UseTexture's words")
+	textured_ctrl = m.group(1)
+	textures = re.findall(r"\{ (\d+), (\d+), 0x([0-9A-F]{4}), 0x([0-9A-F]{4}) \}", writer.definitions["textures"])
+	if len(textures) < 2:
+		raise SpecError("records/list_sort.txt's head: the texture table has fewer than 2 entries")
+
+	half = size // 2
+	points = f"(-{half}, -{half}, 0) ({half}, -{half}, 0) ({half}, {half}, 0) (-{half}, {half}, 0)"
+	# The scenarios before these leave slWindow's second window: polygon.md's quads were drawn without one.
+	writer.body.append(f"	{RESET}")
+
+	def light(vector):
+		# Decimals: call_code makes them FIXED, as it does every call's.
+		return "slLight((FIXED[3]){ " + ", ".join(v.strip() if "." in v else v.strip() + ".0"
+			for v in vector.split(",")) + " })"
+
+	def word(value):
+		return f"{value:04X}" if isinstance(value, int) else value
+
+	def hexfixed(units):
+		# The records' slTranslate takes 16.16 in hex (far_model reads it so).
+		return f"0x{int(units) << 16:08X}"
+
+	def quad(label, sort, calls, z, pmod="----", colr="----", grda="----", ctrl="----", srca="----", size_word="----",
+			texture=None):
+		words = [ctrl, "----", pmod, colr, srca, size_word] + ["----"] * 8 + [grda]
+		attribute_text = f"Single_Plane {sort} color {color}" + (f" texture {texture}" if texture is not None else "")
+		write_scenario(writer, name, 0, [f"[polygon.md, {label}] " + "".join(f"{c}; " for c in calls)
+			+ f"slPushMatrix(); slTranslate({hexfixed(qx)}, {hexfixed(qy)}, {hexfixed(z)}); slPutPolygon(&m1); slPopMatrix()",
+			f"    m1: points {points}; faces [normal ({normal}) vertices 0 1 2 3]; attributes [{attribute_text}]",
+			"    every frame: 1 command, END in table 4", "      " + " ".join(word(w) for w in words)], {})
+
+	quad("UseLight before any slLight", "SORT_CEN|UseLight", [], qz, plain_pmod, start_lit)
+	quad("UseDepth before any slSetDepthLimit", "SORT_CEN|UseDepth", [], qz, depth_pmod, grda=depth_grda)
+	quad(f"slLight(({light1}))", "SORT_CEN|UseLight", [light(light1)], qz, plain_pmod, start_lit)
+	quad(f"slLight(({light2}))", "SORT_CEN|UseLight", [light(light2)], qz, plain_pmod, lit2)
+	quad(f"slLight(({light3}))", "SORT_CEN|UseLight", [light(light3)], qz, plain_pmod, lit3)
+	# The light the first call gave, the same as none (polygon.md), put back for the cases after these.
+	quad(f"slLight(({light1})) back", "SORT_CEN|UseLight", [light(light1)], qz, plain_pmod, start_lit)
+	quad(f"slSetDepthLimit({n1}, {d1}, {s1})", "SORT_CEN|UseDepth", [f"slSetDepthLimit({n1}, {d1}, {s1})"], qz, depth_pmod,
+		grda=grda1)
+	quad(f"slSetDepthLimit({limit2}), z {z_one}", "SORT_CEN|UseDepth", [f"slSetDepthLimit({limit2})"], int(z_one), depth_pmod,
+		grda=int(level_one))
+	quad(f"slSetDepthLimit({limit2}), z {z_zero}", "SORT_CEN|UseDepth", [f"slSetDepthLimit({limit2})"], int(z_zero),
+		depth_pmod, grda=int(level_zero))
+	quad(f"slSetDepthLimit({start_limit}) back", "SORT_CEN|UseDepth", [f"slSetDepthLimit({start_limit})"], qz, depth_pmod,
+		grda=depth_grda)
+	_w, _h, cgadr, hvsize = textures[1]
+	quad("UseTexture, texture 1", "SORT_CEN|UseTexture", [], qz, plain_pmod, color, "0000", textured_ctrl, cgadr, hvsize,
+		texture=1)
+
+
 def write_sort(writer, name):
 	"""list_sort.txt: calls -> colors."""
 	for number, line in enumerate(read_lines(writer.spec, name), 1):
@@ -571,10 +694,6 @@ def write_sort(writer, name):
 			continue
 		where = f"records/{name}.txt:{number}"
 		m = need(re.fullmatch(r"(.*) -> ([0-9A-F]{4}(?: [0-9A-F]{4})*)", line), where, line)
-		calls = statements(m.group(1))
-		if any(c.startswith("slPerspective") for c in calls):
-			writer.skip(PERSPECTIVE)
-			continue
 		write_scenario(writer, name, number, [f"[line {number}] {m.group(1)}", f"    every frame: {m.group(2)}"], {})
 
 
@@ -802,9 +921,6 @@ def write_z(writer, name):
 			state, function, result = m.groups()
 			if function not in z_calls:
 				raise SpecError(f"{where}: can't be read: {function}")
-			if state.startswith("slPerspective"):
-				writer.skip(PERSPECTIVE)
-				continue
 			r = need(re.fullmatch(rf"(-?\d+) to (-?\d+) \(steps of {step1}\), (-?\d+) to (-?\d+) \(steps of {step2}\)"
 				r"(?:, every value of both sweeps|; first ([0-9A-F]{8}), last ([0-9A-F]{8}))", result), where, result)
 			runs = [[int(v) * 65536 for v in r.groups()[:2]], [int(v) * 65536 for v in r.groups()[2:4]]]
@@ -842,6 +958,44 @@ def write_z(writer, name):
 			first, last = signed(first), signed(last)
 			values(functions[label], [(first - 1, 0), (first, 1), (last, 1), (last + 1, 0)])
 		writer.body.append(f"\t{RESET}")
+
+	# slZdspLevel's levels (polygon.md, "Levels", #386, #506): slSetSprite returns 0 at the near plane and 1 at the
+	# next FIXED up (sprite.md), after slZdspLevel(base) and then each level.
+	base, planes, unchanged = zdsp_levels(writer.spec)
+	for level in sorted(planes) + unchanged:
+		near = planes.get(level, planes[base])
+		writer.count.cases += 1
+		writer.body.append(f'\treplay_case("slZdspLevel({base}) then slZdspLevel(0x{level:X})");')
+		writer.body.append(f"\tslZdspLevel({base}); slZdspLevel(0x{level:X});")
+		values(functions["slSetSprite"], [(near, 0), (near + 1, 1)])
+		writer.body.append(f"\t{RESET}")
+
+
+def zdsp_levels(spec):
+	"""polygon.md's slZdspLevel levels: the level set first, the near plane of each level from 1 to 7, and the values
+	that change nothing (0 and the ones above 7 measured)."""
+	path = Path(spec) / "sgl" / "polygon.md"
+	if not path.exists():
+		raise SpecError("polygon.md is missing")
+	text = " ".join(path.read_text(encoding="utf-8").split())
+	where = "polygon.md's slZdspLevel \"Levels\""
+	m = need(re.search(r"Only (\d) to (\d) are taken: slZdspLevel\((\d)\), and every value above \d measured \(([^)]*)\),"
+		r" changed nothing, and the level set before stayed\. \(The near plane read through slSetSprite's return,"
+		r" halving over the FIXED values, after slZdspLevel\((\d)\) and then each value: \1 to \2 gave ([0-9A-F]{8}) to"
+		r" ([0-9A-F]{8}), each half the one before, and the rest ([0-9A-F]{8}), level \5's\.\)", text), where, "the levels")
+	low, high, zero, measured, base, first, last, rest = m.groups()
+	low, high, base = int(low), int(high), int(base)
+	planes = {level: int(first, 16) >> (level - low) for level in range(low, high + 1)}
+	if planes[high] != int(last, 16) or planes[base] != int(rest, 16):
+		raise SpecError(f"{where}: the planes don't halve from {first} to {last} with level {base}'s {rest}")
+	unchanged = [int(zero)]
+	for item in re.split(r", | and ", measured):
+		r = need(re.fullmatch(r"(\d+) to (\d+)|(\d+)|([0-9A-F]+)H", item), where, item)
+		if r.group(1):
+			unchanged += range(int(r.group(1)), int(r.group(2)) + 1)
+		else:
+			unchanged.append(int(r.group(3)) if r.group(3) else int(r.group(4), 16))
+	return base, planes, unchanged
 
 
 def write_turns(writer, name):
@@ -903,8 +1057,8 @@ def write_turns(writer, name):
 	writer.body.append(f"\t{RESET}")
 
 
-# Between two states: the calls' list out, and slInitSystem's window and near plane back.
-RESET = "replay_quiet(); _sgl_list_init(320, 224);"
+# Between two states: the calls' list out, and slInitSystem's window, near plane and screen distance back.
+RESET = "replay_quiet(); replay_reset();"
 
 # list_limits.txt's parts: a regular expression of the comment each one starts with, and its name here.
 LIMIT_PARTS = (
@@ -970,6 +1124,9 @@ def write_run(writer, name, only_part=None):
 		for number, scenario in scenarios(read_lines(writer.spec, name), name):
 			if scenario is not None:
 				write_scenario(writer, name, number, scenario, state)
+		if name == "list_models":
+			write_key_planes(writer, name)
+			write_options(writer, name)
 	if writer.count.cases == 0:
 		raise SpecError(f"records/{name}.txt has no case")
 	writer.close_run()
@@ -1122,7 +1279,7 @@ def run_pc(args, folder):
 	cmd = [args.cc, "-std=c11", "-O1", "-DSGL_HOST_TEST", "-Wall", "-Wno-int-to-pointer-cast",
 		"-o", str(exe), *includes, str(cases),
 		str(PROJECT / "replay.c"), str(PROJECT / "work.c"),
-		*[str(libsgl / f"{name}.c") for name in ("list", "sprite", "polygon", "math")]]
+		*[str(libsgl / f"{name}.c") for name in ("list", "sprite", "polygon", "perspective", "math")]]
 	r = subprocess.run(cmd, capture_output=True, text=True)
 	if r.returncode:
 		print("FAIL it doesn't build:\n" + (r.stdout + r.stderr)[-4000:])
@@ -1236,15 +1393,44 @@ BROKEN = (
 		"(points >= (MaxVertices - _sgl_list.point_count))", "list_limits:vertices"),
 	("SortListSize", "list.c", "if (count >= (SortListSize / SGL_TRANSFER_BYTES))",
 		"if (count > (SortListSize / SGL_TRANSFER_BYTES))", "list_limits:sort_list"),
-	("the perspective's scale cut to 16.16", "polygon.c", "point->x = (int16_t)(_sgl_mul(point->view[SGL_X], scale) >> SGL_FIXED_SHIFT);",
-		"point->x = (int16_t)((int64_t)point->view[SGL_X] * model->screen_dist / point->view[SGL_Z] >> SGL_FIXED_SHIFT);",
+	("the perspective's scale cut to 16.16", "polygon.c", "point->x = (int16_t)(((int64_t)point->view[SGL_X] * scale) >> 32);",
+		"point->x = (int16_t)((int64_t)point->view[SGL_X] * dist / point->view[SGL_Z] >> SGL_FIXED_SHIFT);",
 		"list_models"),
+	# Near and far by the key alone (#507, polygon.md): the rule before it left out a face with any corner at the near
+	# plane or nearer, or past the far limit; and UseNearClip's half of the near plane.
+	("near and far by the key", "polygon.c", "if (!_sgl_key_drawn(face_key,",
+		"if ((depths[0] <= model.near) || (depths[1] <= model.near) || (depths[2] <= model.near) || (depths[3] <= model.near)"
+		" || (depths[0] > far) || (depths[1] > far) || (depths[2] > far) || (depths[3] > far) || !_sgl_key_drawn(face_key,",
+		"list_models"),
+	("UseNearClip above half the near plane", "polygon.c", "(attr->sort & UseNearClip) != 0", "false", "list_models"),
+	("the far limit by the key", "polygon.c", "return (depth <= far);", "return true;", "list_models"),
+	# A face's options (#508, polygon.md): the light's index from the front and from the back, each channel moved by
+	# it, the depth's level, Gouraud's bit with UseDepth, and the texture's words.
+	("the light's index from the front", "polygon.c", "(away ? d : -(int64_t)d)", "(away ? -(int64_t)d : d)", "list_models"),
+	("each channel moved by the light", "polygon.c", "+ index - SGL_LIGHT_INDEX_MIDDLE;", "+ index;", "list_models"),
+	("the depth's level by the shift", "polygon.c", "(over >> shift)", "over", "list_models"),
+	("Gouraud's bit with UseDepth", "polygon.c", "command[SGL_CMD_PMOD] |= CL_Gouraud;", "", "list_models"),
+	("the texture's words", "polygon.c", "command[SGL_CMD_SRCA] = texture->CGadr;", "", "list_models"),
 	("the normal against the first point", "polygon.c", "return (dot >= 0);", "return (normal[SGL_Z] >= 0);", "list_models"),
 	("slDispPolygon without perspective", "polygon.c", "return _sgl_model_add(model, false,", "return _sgl_model_add(model, true,",
 		"list_models"),
 	("SORT_CEN, the mean of the four", "polygon.c", "return (FIXED)(sum >> 2);", "return (FIXED)(((int64_t)least + greatest) >> 1);",
 		"list_depth"),
-	("SORT_BFR without a face before", "polygon.c", "((sort == SORT_BFR) && !drawn)", "((sort == SORT_BFR) && false)", "list_depth"),
+	# A SORT_BFR face with no drawn face before it has key 0, which the near plane leaves out too since #507: the
+	# control draws it with a key just past the near plane instead, as if it had one.
+	("SORT_BFR without a face before", "polygon.c", "if ((sort == SORT_BFR) && !drawn) {\n\t\t\tcontinue;",
+		"if ((sort == SORT_BFR) && !drawn) {\n\t\t\tkey = (uint16_t)((model.near >> SGL_FIXED_SHIFT) + 1);", "list_depth"),
+	# slPerspective and slZdspLevel (#506, polygon.md): the half angle (a + 4) / 8, the true tangent up to 45 degrees
+	# and the record's above, and the levels 1 to 7 only (the rule before #506 took any level, up to 31).
+	("slPerspective's half angle from a + 4", "perspective.c", "#define SGL_PERSPECTIVE_HALF_ROUND\t4",
+		"#define SGL_PERSPECTIVE_HALF_ROUND\t0", "list_z"),
+	("the true tangent up to 45 degrees", "perspective.c", "const FIXED t = _sgl_tan_table[j];",
+		"const FIXED t = _sgl_tan_table[j] + (j < 2048);", "list_z"),
+	("the record's tangent above 45 degrees", "perspective.c", "const FIXED t = _sgl_tan_table[j];",
+		"const FIXED t = _sgl_tan_table[j] + (j > 2048);", "list_z"),
+	("slZdspLevel takes 1 to 7 only", "list.c",
+		"if ((level >= SGL_ZDSP_LEVEL_MIN) && (level <= SGL_ZDSP_LEVEL_MAX)) {\n\t\t_sgl_list.zdsp_level = level;",
+		"{\n\t\t_sgl_list.zdsp_level = (level > 31) ? 31 : level;", "list_z"),
 	# slDispSpriteHV's turn (#401, sprite.md): #271's rule, a corner's two products rounded together; the second quarter
 	# from 8192 - k; a negative value only the opposite; v plus 1 everywhere; and the zoom point on the right not turning.
 	("each product rounded on its own", "sprite.c",

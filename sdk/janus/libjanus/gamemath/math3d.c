@@ -98,6 +98,29 @@ math3d_point_perspective_xform(const fix16_mat43_t *view_matrix, fix16_t view_di
     result->screen_point.y = fix16_high_mul(result->depth_value, p.y);
 }
 
+/* The division and products math3d_point_perspective_xform makes after its
+ * matrix, for a point a caller has put in view space itself (#507: libsgl's
+ * polygons, whose points keep the fraction its own matrix gives). The divider
+ * is the SH-2's 64 by 32 bits (cpu/divu.h), which cuts the quotient towards
+ * zero; fix16_high_mul is dmuls.l's high 32 bits, the product divided by 2^32
+ * and rounded down. math3d_point_perspective_xform keeps its own copy of these
+ * three steps, as libmic3d's _point_xform does: both start the division before
+ * the x and y dot products, so that the divider works while they are made */
+void
+math3d_view_point_project(fix16_t view_distance, const fix16_vec3_t *view_point,
+    xform_t *result)
+{
+    assert(view_point != NULL);
+    assert(result != NULL);
+
+    cpu_divu_fix16_set(view_distance, view_point->z);
+
+    result->depth_value = cpu_divu_quotient_get();
+
+    result->screen_point.x = fix16_high_mul(result->depth_value, view_point->x);
+    result->screen_point.y = fix16_high_mul(result->depth_value, view_point->y);
+}
+
 void
 math3d_point_orthographic_xform(const fix16_mat43_t *view_matrix,
     fix16_t ortho_size, const fix16_vec3_t *point, xform_t *result)

@@ -2,12 +2,13 @@
  *    Name:         list.c
  *    Description:  SGL's VDP1 list (#18, #271): what a frame's sprites and models become, from spec/sgl/sprite.md's
  *                  "The list of a frame", with slWindow and slZdspLevel (spec/sgl/polygon.md)
- *    Version:      0.3.0
+ *    Version:      0.3.1
  *    Created:      30-11-2026
  *    Modified:     05-12-2026 (0.2.0: END's 15 words and the opening tables' CTRL and LINK in every frame, #319)
  *                  05-12-2026 (0.2.1: slZdspLevel's levels never measured and _sgl_list_open's wait, marked, #18)
  *                  06-12-2026 (0.2.2: the four corners outside, measured with no rule, marked, #386)
  *                  06-12-2026 (0.3.0: sprite.md's corner put first when all four are outside, #386)
+ *                  07-12-2026 (0.3.1: slZdspLevel takes 1 to 7 only, as polygon.md measures since #386, #506)
  *    Author:       Sebastian Toyos
  *
  *    Why this isn't liblayer2d's draw_list (#15): draw_list opens its list once and sorts all of it together,
@@ -79,12 +80,12 @@
 /* 80.0 after slInitSystem, the same as slZdspLevel(1) gives: 160.0 shifted once (sprite.md). */
 #define SGL_ZDSP_LEVEL_START	1
 /* The near plane is the screen's distance shifted right by the level (sprite.md: 80.0 with 1, 40.0 with 2, 20.0 with
- * 3, 1.25 with 7; polygon.md, the same planes in what is drawn at 1, 2, 3 and 7). Every other level is this rule
- * carried on, not a measurement (#18): //? level 0, 4 to 6 and 8 up were never measured drawing anything;
- * polygon.md's slZdspLevel(0x8000) and slZdspLevel(0xFFFF) were called in a case that drew nothing and the dump
- * showed no change, so what SGL makes of them is not known. A shift of 32 or more is undefined in C, so the level
- * stops at 31, where a FIXED has nothing left to shift out: that is C's limit, not SGL's. */
-#define SGL_ZDSP_LEVEL_MAX	31
+ * 3, 1.25 with 7). Only 1 to 7 are taken (polygon.md, slZdspLevel's "Levels", #386): read through slSetSprite's
+ * return after slZdspLevel(3) and then each value, 1 to 7 gave 00500000 to 00014000, each half the one before,
+ * and 0 and every value above 7 measured (8 to 17, 20, 24, 31, 32, 33, 63, 64, 255, 256, 7FFFH, 8000H and FFFFH)
+ * left level 3's 00140000. */
+#define SGL_ZDSP_LEVEL_MIN	1
+#define SGL_ZDSP_LEVEL_MAX	7
 
 /* The key is sorted a byte at a time. */
 #define SGL_SORT_BUCKETS	256
@@ -233,7 +234,9 @@ _sgl_list_model_draw_set(sgl_model_draw_t draw)
 void
 slZdspLevel(uint16_t level)
 {
-	_sgl_list.zdsp_level = (level > SGL_ZDSP_LEVEL_MAX) ? SGL_ZDSP_LEVEL_MAX : level;
+	if ((level >= SGL_ZDSP_LEVEL_MIN) && (level <= SGL_ZDSP_LEVEL_MAX)) {
+		_sgl_list.zdsp_level = level;
+	}
 }
 
 /* Before any command of the frame it replaces the first window, tables 1 and 2's; after one it is the
