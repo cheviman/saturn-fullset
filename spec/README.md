@@ -1,9 +1,9 @@
 <!--
 	Name:         README.md
 	Description:  What spec/ is: the clean room's output for SGL and SBL (#22), and how it is made and read
-	Version:      0.2.0
+	Version:      0.2.1
 	Created:      28-11-2026
-	Modified:     05-12-2026
+	Modified:     07-12-2026
 	Author:       Sebastian Toyos
 -->
 # spec/: SGL and SBL, as behavior
@@ -48,7 +48,12 @@ Sega's original headers was not checked: the original headers were not read.
     as their witness.
   - `types`: typedefs, structures, unions and enumerations, with every member's offset and the
     structure's size, as GCC 14 for the SH-2 lays them out.
-  - `constants`: object-like macros with their value, signedness and size in bytes.
+  - `constants`: object-like macros with their value, signedness and size in bytes. An enumeration's
+    names are not here but in its `values` under `types` (#523): `ON` and `OFF`, which system.md's
+    records pass to slDynamicFrame, are `enum booleanSwitch`'s 1 and 0, from `sl_def.h`. In C each
+    is a constant of type int (signed, 4 bytes), and none is a macro: with Sega's headers `#ifdef ON`
+    and `#ifdef OFF` are false (the compiler, 07-12-2026). So a header that also defined one as a
+    macro would turn its name inside the enumeration into a number.
   - `macros`: the rest of the macros (function-like ones, and the ones without a constant value),
     each with its behavior in one sentence.
   - `variables`: what the headers declare `extern`, and who defines it. `program`: the program

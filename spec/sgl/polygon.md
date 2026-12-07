@@ -1,9 +1,9 @@
 <!--
 	Name:         polygon.md
 	Description:  The behavior of SGL and SBL functions, module polygon (#22)
-	Version:      0.3.0
+	Version:      0.3.1
 	Created:      28-11-2026
-	Modified:     05-12-2026
+	Modified:     07-12-2026
 	Author:       Sebastian Toyos
 -->
 # 3D: polygons, perspective, lights, Gouraud
@@ -27,7 +27,7 @@ What the polygon functions draw for a model, measured as "The list of a frame" i
 - **SORT_BFR** gives a face the key of the last face drawn before it in the same model, so it goes right after it when nothing else has that key. A face that isn't drawn (its normal) doesn't count, and the next SORT_BFR takes the one before. With no face drawn before it in its model, a SORT_BFR face isn't drawn. Nothing carries over from another model or from the sprites (6 scenarios of models among 15 sprites).
 - **slPutPolygonS and slPutPolygonX** gave slPutPolygon's commands word by word for the 10 models of cubes and quads. **slDispPolygon** draws without perspective, and its second argument chooses the attributes: 0 uses the first ATTR for every face, and 1, 2, 3, 5 and 6 each face's own. The faces still sort by depth. //? Other values of the second argument aren't measured, nor what its bits are.
 - **What they return.** The functions that return a value return 1 for a model with every face turned away, off the screen or too near, and 0 only for the limits in sprite.md. A cube at z 30, 10 or -300 had no command. The cubes moved off the screen, up to 1000 units across at z 300, still had their commands.
-- **Points very far out.** SGL brings a polygon's far points closer to the center. With one point moved, the corner across stays where it is at 512 dots or less, (600, -20) gave (487, -17) and (1000, -20) gave (500, -10); with the whole quad moved it already changed for a corner at 520. //? The rule isn't known: it isn't the same factor for the points near each other or on both sides, so only the records give it, with the corner a command starts at for the same quads ([`records/list_corners.txt`](records/list_corners.txt)).
+- **Points very far out.** SGL brings a polygon's far points closer to the center. With one point moved, the corner across stays where it is at 512 dots or less, (600, -20) gave (487, -17) and (1000, -20) gave (500, -10); with the whole quad moved it already changed for a corner at 520. //? The rule isn't known: it isn't the same factor for the points near each other or on both sides, so only the records give it ([`records/list_corners.txt`](records/list_corners.txt)). The corner such a command starts at follows the polygons' rule (sprite.md, "The corner a command starts at"), on the corners where SGL brought them (#513).
 
 - **Options in a model (#386).** A cube of six Dual_Plane faces, drawn with slPutPolygon at z 300 turned three ways, each face with its own texno (0 to 3), color mode (CL16Bnk, CL16Look, CL256Bnk and CL32KRGB in turn), color and gstb (E000 plus the face). With UseTexture, CMDCTRL is the ATTR's dir as it is (0002 with sprNoflip, a distorted sprite), CMDSRCA and CMDSIZE are the texture table entry's CGadr and HVsize, and CMDPMOD, CMDCOLR and CMDGRDA are the ATTR's atrb, color and gstb as they are. With UseGouraud and CL_Gouraud in atrb, CMDCTRL is 0004 (from sprPolygon), CMDPMOD atrb with its Gouraud bit, CMDCOLR the color and CMDGRDA the gstb; CMDSRCA and CMDSIZE aren't written (they keep what the entry held, "The tables" in sprite.md). Both together give the textured command with atrb's Gouraud bit. With UseNearClip alone the words are those without it, CMDGRDA the gstb too. The corners are the projection's in all of them (72 commands). UseLight and UseDepth are in slLight and slSetDepthLimit below.
 
