@@ -8087,3 +8087,21 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - **Not measured:** macOS (not built); the console (sound_ca for #403, sh2_write_error for #364, the Jo Engine
     discs and the spec side's X399 go to #439); crash.py's and meter_limits.py's `--make` builds (#25, #29), which
     need a POSIX make by hand; Mednafen for #68 was not run in the join. It was run afterwards, on 06-12-2026: hello's disc boots on Mednafen 1.29.0 with BIOS 1.01a (U). From frame 700, its picture has the native's two colours in 5 bits, and the text covers the same 0.692% of it. A BIOS frame used as the control fails the same count.
+- **The console round 4 of 06/07-12-2026, joined and checked once for each platform** (#288, #289, #291, #428). Four
+  branches over emu-native-core 681f3d46: AIACK read as the console reads it (#288), the SCSP's timers taking a TIMx
+  write at their next count (#289), the SCSP's write-only bits read as the console reads them (#291) and the VDP1's
+  drawing time per table and per line from the console (#428), each one's console runs and measurements in its own
+  commits. #286 waits for its last console photo and joins later. The merges met #288's AIACK comment and test against
+  #284's IST ones (both kept, #288's test is case 11) and the state version: 28 for #289, 29 for #428, over 681f3d46's
+  27 (#465). The tree is 6bd535f1. A shorter join than rounds 1-3's: no round script ran on the joint and on a control.
+  - **Windows** (MSVC 19.50, Ninja SDK): the emulator builds and ctest passes 72 of 72; the tools and the whole SDK
+    build. The ten games and Daytona's race against 681f3d46's headless (`build/con-r4`): 41 of 45 frames the same.
+    Three of the four are #428's own A/B's three (con-428 against 53936a8e gave the same three): Daytona's 3600 is the
+    control's 3603 pixel for pixel; X-Men's 2700 shows the "PRESS 1 OR 2 START BUTTON" blink, the nearest control
+    frames 2699 and 2700 without it (835 pixels); Daytona's race at 9000 has the lap clock at 0'34"20 against 0'34"10, the car's texture
+    whole, the nearest control frame 9006 at 1011 pixels. The fourth, Virtua Fighter 2's 1800, is #289's: #289's
+    build alone gives the joint's frame pixel for pixel, and the control's 1799 differs from it in one band of five
+    lines (y 79-84) across Akira's headband, 257 pixels.
+  - **Linux** (WSL, GCC 13.3, Ninja, from a `git archive` of 6bd535f1): the emulator builds and ctest passes 61 of 61.
+  - **Not measured:** macOS; the SDK on Linux and the programs' hashes against Windows; the round's scripts and discs
+    on the joint and on a control (each branch ran its own); the console (each branch carries its own runs).
