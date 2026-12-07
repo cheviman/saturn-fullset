@@ -386,6 +386,53 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   #386). ATTR's `flag` holds it, and the records name Single_Plane and Dual_Plane without a value. A value taken from
   memory would break the clean room. The code names the constant, so it builds once `sl_def.h` has it;
   `sgl_list.py` builds it with two made-up values, which check the rules and say nothing about SGL's values.
+- **slPerspective is polygon.md's rule, with slTan's table generated from the record** (07-12-2026, #506, #386).
+  `libsgl/gen_tan.py` writes `tan_table.inc`, T(j) for j from 0 to 8192: up to 2048 the true tangent of pi j / 8192
+  times 65536, rounded down, worked out in decimal to 60 digits (j 0 and 2048 are the only whole values, any
+  other one near a whole number stops it), and from 2049 on `records/slPerspective.txt`'s values, never pasted
+  by hand; it checks the SHA-256 of the 65535 distances with W 160 against the record's (b033e332...). The table
+  is SGL's own (#484): Janus's `math3d_view_distance_calc` takes its own sine table and clamps the angle to 20 to
+  120 degrees, so `perspective.c` stays in libsgl, a file of its own so the 32 KB come only into a program that
+  calls slPerspective. slZdspLevel takes 1 to 7 and leaves the level as it was for 0 and anything above 7
+  (polygon.md, "Levels"); it clamped to 31 before. Measured on the PC (MinGW-w64 gcc 16.2.0): `sgl_list.py`
+  replays list_depth's 12 slPerspective scenarios and list_z's 8 lines, and 30 level cases (1 to 7, 0, 8 to 17,
+  20 to FFFF, each read through slSetSprite at the near plane and one past it) with no difference, and
+  slPerspective is out of LEFT_EXPECTED. Its four controls each fail list_z: the half angle not rounded (+4
+  dropped), the true tangent above 2048, the record's below it, and the clamp at 31.
+- **A model's projection is Janus's `math3d_view_point_project`; near and far go by the face's key** (07-12-2026,
+  #507, #386, #484). polygon.md's projection is a generic one (f = (D << 16) / z cut towards 0, each corner x f >> 32),
+  so it went into gamemath beside `math3d_point_perspective_xform`, which keeps its own copy, interleaved with its
+  dot products so the divider works under them; libsgl passes the screen's distance with its fraction cleared,
+  which is SGL's. A face is drawn by its key alone: at least the near plane (more than half of it with
+  UseNearClip) and not past the near plane plus slWindow's fifth argument; its corners are never moved or cut.
+  //? UseNearClip's half is from level 1's quads; polygon.md's level-3 sentence doesn't fit it. Measured on the PC
+  (MinGW-w64 gcc 16.2.0): `sgl_list.py` replays list_models and list_depth with no difference, with list_models'
+  run adding polygon.md's six "Near and far are the key's" quads (keys 80 and 60 at the near plane 80, 60 and 40
+  with UseNearClip, 175 and 200 about the far limit 180); the rule before it (a corner past either plane left the
+  face out) differs there, and so do the controls without UseNearClip's half and without the far limit. //? The
+  records can't tell the distance's fraction cleared from kept: no record has slPerspective with a model's corners
+  compared (#386's 735 projection quads and 576 near and far faces aren't records), so that control passes. The
+  control of a SORT_BFR face with no face drawn before it can't fail as it did: that face's key is 0, which the near
+  plane leaves out too; it now draws the face at a key just past the near plane, and list_depth differs in 44.
+- **A face's options are polygon.md's words: UseTexture, UseLight, UseDepth, and slLight and slSetDepthLimit**
+  (07-12-2026, #508, #386). UseTexture puts the texture table entry's CGadr and HVsize in CMDSRCA and CMDSIZE.
+  UseLight moves each 5-bit channel of the color by the light's index less 16, kept from 0 to 31: the index is
+  65536 less (from the back, plus) the light turned into the model's axes times the face's normal, over 4096,
+  rounded down, kept from 0 to 31; before any slLight the light is (0, 0, 1), as polygon.md's quads read the same
+  with and without that call. UseDepth ORs Gouraud's code into CMDPMOD and puts slSetDepthLimit's level in
+  CMDGRDA: (key - near) >> (depth - step), from 0 to 2^step - 1, and the top one with depth below step; before any
+  call the limit is (0, 10, 5). All of it is SGL's own (#484): no Janus library has a light or depth rule. //? The
+  table slSetDepthTbl would give is taken as 0; lit and depth faces in a model of several faces, and with a texture
+  or Gouraud, aren't measured. Measured on the PC (MinGW-w64 gcc 16.2.0): `sgl_list.py`'s list_models run adds
+  polygon.md's quads (slLight none, (0, 0, 1), (0, 0, -1), (0.7071, 0, 0.7071); UseDepth by default,
+  slSetDepthLimit(0, 4, 5), near 100 at z 134 and 118; a textured face) with no difference, and its controls fail
+  there: the light's index from the front, the channel not moved by 16, the level without the shift, without
+  Gouraud's bit, without the texture's words. The cubes' verdict is the spec side's: `sdk/tests/sgl_cubes` (three
+  cubes, one disc per option and its control), `sgl_cubes.py` checks on the native only that each option's disc
+  differs from its control in VDP1 VRAM: at frame 1500 by 34 bytes (light), 58 (depth) and 66 (texture), and the
+  light and depth controls, the same plain cubes, have one VDP1 VRAM. On the native (r10-base's chevoz_headless,
+  BIOS 1.01a (U)) `sgl_list.py` replays every file with the PC's counts and no difference. //? Two bytes of sound
+  RAM (0x7843 and 0x9FFF) differ between these discs, which never touch the sound: the judge compares sound RAM.
 - **The event list's variables are libsgl's own objects, not at SGL's addresses** (29-11-2026, #16). SGL keeps
   `EventTop`, `EventLast`, `EventNow`, `EventCount` and `WorkCount` at 060FFC00 to 060FFC0F (interface.json's
   `library_address`); libsgl's start puts the master's thread-local block there (above), so the five live in
@@ -8140,4 +8187,14 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   calls by sprite.md's rule, which the script reads from sprite.md's own sentence (item 16: #386's 128 calls aren't in
   a record). Measured (PC): 5295 cases, 183,678 words of 14,611 commands, 0 differences, 92 things left out (was
   1688), and `--controls` 69 of 69, each failing for its own reason (items 10, 11, 13 and 16 in the records and
-  sprite.md, the program start moved a line, and each rule broken in the code). Native: the same counts, 0 differences in the 14 programs.
+  sprite.md, the program start moved a line, and each rule broken in the code). Native: the same counts, 0
+  differences in the 14 programs.
+- **#509-#511 joined with #506-#508** (07-12-2026, r10-sgl-poly into r10-sgl-list). Both sides' rules kept: the
+  entries, halves and 4-frame replay, and slPerspective, slZdspLevel's levels, near and far by the key and a face's
+  options. polygon.md's textured quad reads its texture table entry from the table its run gave slInitSystem
+  (list_models' own since #511), not list_sort's: the rule is the entry's words, whichever table. Measured (PC,
+  MinGW-w64 gcc): 5362 cases, 183,826 words of 14,655 commands, 25,581 colors, 44,587 values, 7,323 ENDs, 0
+  differences, 72 things left out (the 20 slPerspective scenarios are replayed now), and `--controls` 81 of 81.
+  Native (r10-base's chevoz_headless, BIOS 1.01a (U)): 0 differences in the 14 programs, late.c ok and its two
+  controls failing; `sgl_cubes.py`: each option differs from its control (35, 58 and 66 bytes of VDP1 VRAM), the
+  light and depth controls equal; `sgl_interface.py` ok (without --srl). Not measured: Linux, macOS, the console.

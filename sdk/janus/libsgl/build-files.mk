@@ -5,6 +5,7 @@ LIB_SRCS:= \
 	interface_check.c \
 	list.c \
 	math.c \
+	perspective.c \
 	polygon.c \
 	preload.c \
 	scroll.c \
