@@ -5,9 +5,9 @@ Description:  saturn_add_program builds a program to its .elf, .map and .bin alo
               no disc (#90); a program's own SPECS and LINKER_SCRIPT are what it links with, and with
               LINKER_SCRIPT alone Janus's specs link with that script. The reference is the linker
               scripts: each map must put the sections where its script says.
-Version:      0.3.0
+Version:      0.3.1
 Created:      21-11-2026
-Modified:     03-12-2026
+Modified:     07-12-2026
 Author:       Sebastian Toyos
 
 Why the maps and not a golden binary: the scripts say where the sections go, and a golden binary would
@@ -388,15 +388,16 @@ def main():
 	try:
 		shutil.copytree(fixture, src)
 
-		# moved.x: janus.x's text with its one ORIGIN moved, so .text at MOVED_ORIGIN can only come from it.
+		# moved.x: janus.x's text with its program's start moved, so .text at MOVED_ORIGIN can only come from it.
+		# Since #501 the start is a symbol MEMORY's ORIGIN names, and ram's LENGTH follows it to high work RAM's end.
 		janus_text = janus_x.read_text(encoding="utf-8", errors="replace")
-		origin = f"ORIGIN = {JANUS_ORIGIN:#010x}"
+		origin = f"___janus_program_start = {JANUS_ORIGIN:#010x};"
 		found = janus_text.count(origin)
 		if found != 1:
 			print(f"FAIL: {janus_x} has {found} occurrences of {origin!r}, expected 1")
 			return 1
 		(src / "moved.x").write_text(
-			janus_text.replace(origin, f"ORIGIN = {MOVED_ORIGIN:#010x}"), encoding="utf-8")
+			janus_text.replace(origin, f"___janus_program_start = {MOVED_ORIGIN:#010x};"), encoding="utf-8")
 		(src / "CMakeLists.txt").write_text(CMAKELISTS, encoding="utf-8")
 
 		configure = [cmake, "-S", str(src), "-B", str(out), "-G", "Ninja",

@@ -12,8 +12,29 @@ EXTERN (_start)
 ENTRY (_start)
 SEARCH_DIR ("$JANUS_INSTALL_ROOT/$JANUS_ARCH_SH_PREFIX/lib");
 
+/* High work RAM, 1 MB at 06000000H (SCU User's Manual, third version, 1.2 "SCU Mapping", figure 1.3, p. 4; map.h's
+ * HWRAM and HWRAM_SIZE). A linker script has no macros: these are symbols, which MEMORY's expressions can name
+ * when they are assigned before it. */
+___janus_hwram_start = 0x06000000;
+___janus_hwram_size = 0x00100000;
+
+/* The program from 06004000H, where the IP.BIN's loader puts the first read file (saturn_add_disc's
+ * IP_1ST_READ_ADDR): below it are the BIOS's work area, the IP.BIN and the stacks (saturn.cmake, #194). */
+___janus_program_start = 0x06004000;
+
+/* Low work RAM, 1 MB at 00200000H (the same figure; map.h's LWRAM and LWRAM_SIZE), for what a program places there
+ * (#502, below). Janus itself puts nothing there; lwram_malloc's heap and a stack a disc puts there come after the
+ * program's sections, and the link checks the stacks. //? Whether a BIOS call writes low work RAM is not known:
+ * nothing in the manuals read says so, and the cJSON, libGimbal and sh4zam discs ran with a stack over all of it on
+ * the native emulator (never measured on the console). */
+___janus_lwram_start = 0x00200000;
+___janus_lwram_size = 0x00100000;
+
+/* lwram has no attributes, so ld puts there only what names it: the sections below and a program's own
+ * LOW_WORK_RAM_SECTIONS (saturn.cmake), never a section by its flags. */
 MEMORY {
-  ram (Wx) : ORIGIN = 0x06004000, LENGTH = 0x000FC000
+  ram (Wx) : ORIGIN = ___janus_program_start, LENGTH = ___janus_hwram_start + ___janus_hwram_size - ___janus_program_start
+  lwram : ORIGIN = ___janus_lwram_start, LENGTH = ___janus_lwram_size
 }
 
 /* The program's segments (#359). With none named, ld made them itself and warned at every link ("LOAD segment
@@ -35,10 +56,22 @@ PHDRS {
   data PT_LOAD;
   uncached_data PT_LOAD;
   uncached_text PT_LOAD;
+  lwram PT_LOAD;
 }
 
 SECTIONS
 {
+  /* Where a program's LOW_WORK_RAM_SECTIONS go (#502): saturn.cmake links such a program with its own copy of this
+   * script, the comment below replaced by its patterns. First of all sections, so its patterns take their input
+   * sections before .text's and .rodata's do (ld gives an input section to the first pattern that names it, in
+   * the script's order). Empty here, so ld removes it and it places nothing. Not an INSERT script beside this
+   * one: INSERT moves every statement parsed before it, this script's too when it comes after it, and the link
+   * spec's -T is always first on ld's line ("not found for insert", 07-12-2026). */
+  .lwram.sections :
+  {
+     /* LOW_WORK_RAM_SECTIONS */
+  } > lwram :lwram
+
   .text :
   {
      *(.text)
@@ -99,7 +132,14 @@ SECTIONS
    * .bss (janus-tls-blocks.x). Fragments, so a program's own script places them as this one does (#188). */
   INCLUDE ldscripts/janus-tls.x
 
-  /* After the template, at an explicit address (#220): with none, ld placed .bss at the region's next free
+  /* In no region: ld checks a section against a region only when it names one or takes its address from it, so
+   * .bss, at an explicit address, isn't checked here; the ASSERT on ___end, after the cache-through partition, is
+   * its check (#501). sh4zam's memory suite had .bss up to 06132840H, past high work RAM's end, and linked with no
+   * word; __sys_init's clear then wrote past the end. Not `> ram`: ld checks a region in each of its sizing passes,
+   * and stopped sh4zam's XMTRX disc naming .bss at 06105A10H, when the layout it kept, the same with the region and
+   * without it, ends .bss at 060FAB10H and the program at 060FAD7CH (07-12-2026). An ASSERT is read on the last.
+   *
+   * After the template, at an explicit address (#220): with none, ld placed .bss at the region's next free
    * address rounded up to .bss's alignment (32), which does not count .tdata, itself at an explicit address.
    * It fell past the template only when the rounding happened to skip it: tests/tls's program had .data end
    * at 0600ED88H, .tdata at 0600ED90H and .bss at 0600EDA0H; 1 KB more of code (#194) put .data's end at
@@ -146,4 +186,59 @@ SECTIONS
 
   /* Back to cached addresses */
   ___end = LOADADDR (.uncached.function) + SIZEOF (.uncached.function);
+
+  /* The program, loaded, must end in high work RAM (#501): .bss and the cache-through partition, loaded after it,
+   * are in no region (the partition's addresses are its own), so this is their check. ld reads an ASSERT on the
+   * layout it keeps, not on its earlier sizing passes (.bss says why that matters). */
+  ASSERT (___end <= ___janus_hwram_start + ___janus_hwram_size,
+    "janus.x: the program runs past high work RAM's end: .bss, or the cache-through partition loaded after it")
+
+  /* What a program places in low work RAM (#502): code, read-only data and data in .lwram, which the build writes
+   * as a file of the disc's own, LWRAM.BIN, since the IP.BIN's loader reads one file, the first read file, into
+   * high work RAM; and .lwram.bss, which is zeroed. libjanus's loader (kernel/mm/lwram_image.c) reads the file and
+   * zeroes .lwram.bss before the program's constructors. Sections a program names with LOW_WORK_RAM_SECTIONS go in
+   * .lwram.sections (above), at the region's start; .lwram follows them, so the loaded part runs from the region's start to ___lwram_image_end.
+   * cpu/cache.h's partitions hold for these addresses as for high work RAM's. */
+  .lwram :
+  {
+     *(.lwram.text .lwram.text.*)
+     *(.lwram.rodata .lwram.rodata.*)
+     *(.lwram.data .lwram.data.*)
+
+     . = ALIGN (4);
+     ___lwram_image_end = .;
+  } > lwram :lwram
+
+  .lwram.bss (NOLOAD) :
+  {
+     ___lwram_bss_start = .;
+
+     *(.lwram.bss .lwram.bss.*)
+
+     . = ALIGN (4);
+     ___lwram_bss_end = .;
+  } > lwram :lwram
+
+  /* Where lwram_malloc's heap starts (kernel/mm/lwram.c) */
+  ___lwram_end = ___lwram_bss_end;
+
+  /* Nothing reads LWRAM.BIN or zeroes .lwram.bss in a program that doesn't link the loader, which
+   * saturn_add_disc's LOW_WORK_RAM brings in: without it the sections would be there in the ELF and not in the
+   * console's memory. */
+  ASSERT (___lwram_end == ___janus_lwram_start || DEFINED (___lwram_image_load),
+    "janus.x: sections in low work RAM need their loader: give saturn_add_disc or saturn_add_program LOW_WORK_RAM")
+
+  /* A stack in low work RAM (IP_MASTER_STACK_ADDR and IP_SLAVE_STACK_ADDR there, #194) is above the program's
+   * sections: from its end, its lowest address, up to its top, it must not hold them. Every program defines the
+   * four symbols, its IP.BIN's or its own --defsym (sdk/README.md, #235). Not DEFINED (x) ? ... : 1: a --defsym
+   * comes after this script on ld's line, and DEFINED is true only of what is defined before it, so it was false
+   * and the check passed a stack over the sections (07-12-2026, tests/lwram_sections.py's over_stack). A stack
+   * given in another partition is the same memory (A31-A29, SH7604 hardware manual, table 8.2, p. 216), so the
+   * partition is masked. */
+  ASSERT ((___master_stack_end & ~0xE0000000) >= ___lwram_end
+      || (___master_stack & ~0xE0000000) <= ___janus_lwram_start,
+    "janus.x: the master's stack is over the program's sections in low work RAM: its end must be at or above ___lwram_end")
+  ASSERT ((___slave_stack_end & ~0xE0000000) >= ___lwram_end
+      || (___slave_stack & ~0xE0000000) <= ___janus_lwram_start,
+    "janus.x: the slave's stack is over the program's sections in low work RAM: its end must be at or above ___lwram_end")
 }

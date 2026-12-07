@@ -5,10 +5,11 @@
 #               BUILTIN_ASSETS (bin2o) links them; saturn_add_program(): the same program stopped at
 #               its binary, as build.post.bin.mk stops; both take a program's own specs and linker
 #               script (SH_SPECS); saturn_add_asset(): a source asset the build converts into the program;
-#               saturn_add_dsp_program(): an SCU DSP program the build assembles into the program (#49).
-# Version:      0.12.3
+#               saturn_add_dsp_program(): an SCU DSP program the build assembles into the program (#49);
+#               saturn_target_compile(): an outside library's targets compiled as a program's sources (#500).
+# Version:      0.14.0
 # Created:      17-11-2026
-# Modified:     03-12-2026
+# Modified:     07-12-2026
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -31,6 +32,8 @@
 #   	                                  # meter (#29), and game2d, which brings layer2d in (#46)
 #   	[SPECS <files>...]                # in place of janus.specs and janus-main.specs (#90)
 #   	[LINKER_SCRIPT <file>]            # the program's own linker script (#90)
+#   	[LOW_WORK_RAM]                    # the program has sections in low work RAM: their loader (#502)
+#   	[LOW_WORK_RAM_SECTIONS <patterns>...]   # input sections put in low work RAM, by ld's patterns (#502)
 #   	[LOG_LEVEL error|warn|info|debug|trace]   # the log lines kept (#26); default: debug in Debug, else warn
 #   	[CRASH_SYMBOLS ON|OFF]            # a crash shows functions and lines (#25); default: ON in Debug, else OFF
 #   	[IP_TITLE <text>]                 # default: <name>
@@ -61,7 +64,7 @@
 #   saturn_add_program(<name>
 #   	SOURCES <files>...                # required
 #   	[BUILTIN_ASSETS <file> <symbol>...] [LIBRARIES <names>...]
-#   	[SPECS <files>...] [LINKER_SCRIPT <file>]
+#   	[SPECS <files>...] [LINKER_SCRIPT <file>] [LOW_WORK_RAM] [LOW_WORK_RAM_SECTIONS <patterns>...]
 #   	[LOG_LEVEL error|warn|info|debug|trace] [CRASH_SYMBOLS ON|OFF])
 #
 # The program alone, as build.post.bin.mk builds it: writes <name>.elf, <name>.map and <name>.bin in the
@@ -86,6 +89,23 @@
 # so that name, and the files the script INCLUDEs, resolve there. With no SPECS, it replaces janus.specs'
 # `-T ldscripts/janus.x`. Either way, changing the script, or a specs file, links the program again.
 #
+# LOW_WORK_RAM (#502) is for a program larger than high work RAM, which the IP.BIN's loader fills with one file
+# from 06004000H: part of it goes to low work RAM, the second MB at 00200000H, which nothing of Janus uses. Code and
+# data get there two ways. In the source, with the sections janus.x places there: .lwram.text.<name>, .lwram.rodata,
+# .lwram.data and .lwram.bss (zeroed), through __attribute__((section(".lwram.text.my_function"))) and the like.
+# Or by name with LOW_WORK_RAM_SECTIONS, ld's input section patterns, e.g. `.text.*xmtrx* .rodata.*xmtrx*`: with
+# janus.specs' -ffunction-sections and -fdata-sections every function and variable is a section named after it
+# (LTO keeps the names), so a library's code goes there unchanged. Either way the program's binary leaves those
+# sections out and the build writes the loaded ones as LWRAM.BIN, which saturn_add_disc puts in the disc's root
+# (saturn_add_program leaves it beside the .bin, <name>.lwram/LWRAM.BIN); libjanus reads it back and zeroes
+# .lwram.bss before the program's constructors, so main, C++'s static objects and the constructors of priority 101
+# and up find them there; user_early_init runs before. A program with sections there and without LOW_WORK_RAM
+# doesn't link (janus.x says why), nor one whose stack in low work RAM holds them: a stack there goes above them.
+# lwram_malloc's heap starts after them. Low work RAM's bus is 16 bits wide and slower than high work RAM's
+# (docs/decisions.md, #117) and the SCU's DMA doesn't reach it (#110): hot code, and what a DMA moves, stay in high
+# work RAM. LOW_WORK_RAM_SECTIONS links the program with its own copy of janus.x, the patterns in its .lwram.sections,
+# so it doesn't go with LINKER_SCRIPT or SPECS: such a program names those sections in its own script, as janus.x does.
+#
 # LOG_LEVEL is the threshold of the program's own log lines (<sys/log.h>, #26): the ones below it, more detailed, are
 # not in the program at all. `debug` when the build is Debug and `warn` when it isn't, unless it is given, whatever
 # specs the program has. libjanus's lines have their own (LIBJANUS_LOG_LEVEL, libjanus.cmake).
@@ -98,6 +118,21 @@
 # that asks for CRASH_SYMBOLS ON stops the configure, and one with the default configures and stops when its Debug
 # .bin is built.
 # A program whose symbols would take it past its heap's end doesn't build, and the error gives both sizes (#410).
+#
+#   saturn_target_compile(<target>...)    # an outside library's own targets, compiled as a program's sources (#500)
+#
+# A library that brings its own CMake (add_subdirectory of its checkout: libGimbal, sh4zam, cglm) makes its targets
+# with the toolchain alone, so they would compile with none of what a program's sources get. This gives each target
+# saturn_add_disc's compile for a program with no SPECS of its own: Janus's compile options and its Release or Debug
+# flags (SATURN_PROGRAM_COMPILE_OPTIONS, SATURN_PROGRAM_JANUS_FLAGS, below), janus.specs and janus-assert.specs (NDEBUG
+# unless DEBUG), the stage's include folders and definitions (saturn_program's), and the stage built before the target
+# compiles. Not the log's threshold, which is a program's (LOG_LEVEL): a library's own log lines take <sys/log.h>'s
+# default. The include folders, definitions and the order are taken from saturn_program as properties, PRIVATE, and
+# not by linking it: a library that installs and exports its target (cglm) can't name saturn_program in its link,
+# since the export would need saturn_program in it too, and a library's CMake may link with either signature, which
+# CMake doesn't let one target mix (libGimbal the plain one, sh4zam the keyword one). The discs link saturn_program
+# themselves. The stage's include/ stays a system folder, as a program's: the library's warnings about Janus's headers
+# stay out. Call it after the library's add_subdirectory, with the targets that compile (not INTERFACE ones).
 #
 #   saturn_add_asset(<name> <source>      # a program saturn_add_disc or saturn_add_program made, and the asset's file
 #   	FORMAT rgb555|pal4|pal8|tile4|tile8|sprite4|sprite8|sprite16|mesh|pcm|font|strings|song|qoa
@@ -355,7 +390,8 @@ endfunction()
 # (build.pre.mk and build.post.bin.mk). <caller> names the public function in the errors; the rest are its
 # arguments.
 function(_saturn_program caller name)
-	cmake_parse_arguments(PARSE_ARGV 2 arg "" "LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS" "SOURCES;LIBRARIES;BUILTIN_ASSETS;SPECS")
+	cmake_parse_arguments(PARSE_ARGV 2 arg "LOW_WORK_RAM" "LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS"
+		"SOURCES;LIBRARIES;BUILTIN_ASSETS;SPECS;LOW_WORK_RAM_SECTIONS")
 	if(NOT arg_SOURCES)
 		message(FATAL_ERROR "${caller}(${name}): SOURCES is required")
 	endif()
@@ -451,11 +487,54 @@ function(_saturn_program caller name)
 	# only in the -L folders given before it (janus-stage.specs says the same of Janus's own scripts). A specs
 	# file of the program's own puts the script's folder there: in front of the program's specs' link spec,
 	# which names the script; with none, in place of janus.specs' -T ldscripts/janus.x.
-	if(arg_LINKER_SCRIPT)
+	#
+	# LOW_WORK_RAM_SECTIONS (#502) is a script of the program's own too: the stage's janus.x with the patterns in
+	# its .lwram.sections, which comes before .text, so they take the input sections they name before .text's and
+	# .rodata's patterns do. A program with its own LINKER_SCRIPT or SPECS names them in its own script.
+	set(_ld "")
+	if(arg_LOW_WORK_RAM_SECTIONS)
+		if(arg_LINKER_SCRIPT OR arg_SPECS)
+			message(FATAL_ERROR "${caller}(${name}): LOW_WORK_RAM_SECTIONS puts sections in janus.x's .lwram.sections: "
+				"a program with its own LINKER_SCRIPT or SPECS puts them in its own script")
+		endif()
+		foreach(_pattern IN LISTS arg_LOW_WORK_RAM_SECTIONS)
+			if(_pattern MATCHES "[ 	()\"]")
+				message(FATAL_ERROR "${caller}(${name}): LOW_WORK_RAM_SECTIONS: '${_pattern}' is not one input "
+					"section pattern (no spaces, parentheses or quotes)")
+			endif()
+		endforeach()
+		string(JOIN " " _patterns ${arg_LOW_WORK_RAM_SECTIONS})
+		set(_janus_x "${SATURN_JANUS_STAGE}/lib/ldscripts/janus.x")
+		file(READ "${_janus_x}" _script)
+		set(_marker "/* LOW_WORK_RAM_SECTIONS */")
+		string(FIND "${_script}" "${_marker}" _first)
+		string(FIND "${_script}" "${_marker}" _last REVERSE)
+		if(_first EQUAL -1 OR NOT _first EQUAL _last)
+			message(FATAL_ERROR "${caller}(${name}): LOW_WORK_RAM_SECTIONS: ${_janus_x} doesn't hold its "
+				".lwram.sections' comment once")
+		endif()
+		# Its end rounded to 4, as .lwram's is: the loaded part's end, ___lwram_image_end, is then where the file
+		# the build writes ends, whichever of the two sections holds the last byte.
+		string(REPLACE "${_marker}" "*(${_patterns})\n     . = ALIGN (4);" _script "${_script}")
+		set(_ld "${_out}/${name}.lwram.x")
+		set(_content "/* Written by saturn.cmake for ${name}: janus.x with its LOW_WORK_RAM_SECTIONS (#502). */\n\n${_script}")
+		set(_old "")
+		if(EXISTS "${_ld}")
+			file(READ "${_ld}" _old)
+		endif()
+		if(NOT _old STREQUAL _content)
+			file(WRITE "${_ld}" "${_content}")
+		endif()
+		# A changed janus.x writes the copy again (in this repository libjanus.cmake copies it to the stage at
+		# configure, before this reads it).
+		set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_janus_x}")
+	elseif(arg_LINKER_SCRIPT)
 		get_filename_component(_ld "${arg_LINKER_SCRIPT}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
 		if(NOT EXISTS "${_ld}" OR IS_DIRECTORY "${_ld}")
 			message(FATAL_ERROR "${caller}(${name}): LINKER_SCRIPT: no file ${_ld}")
 		endif()
+	endif()
+	if(_ld)
 		get_filename_component(_ld_dir "${_ld}" DIRECTORY)
 		# In gcc's spec language a space ends an argument and % starts a directive; a backslash makes the
 		# character after it an ordinary one (gcc.cc's do_spec_1), so a folder with spaces stays one argument.
@@ -472,7 +551,7 @@ function(_saturn_program caller name)
 		# Written as it is (file(CONFIGURE) would read an @NAME@ in the path as a variable), and only when it
 		# changes, so the program isn't linked again at every configure.
 		set(_ld_specs "${_out}/${name}.ld.specs")
-		set(_content "# Written by saturn.cmake for ${name}: its LINKER_SCRIPT, ${_ld} (#90).\n\n${_link}")
+		set(_content "# Written by saturn.cmake for ${name}: its linker script, ${_ld} (#90).\n\n${_link}")
 		set(_old "")
 		if(EXISTS "${_ld_specs}")
 			file(READ "${_ld_specs}" _old)
@@ -567,6 +646,17 @@ function(_saturn_program caller name)
 		endforeach()
 	endif()
 
+	# a3. Low work RAM (#502): LOW_WORK_RAM links libjanus's loader (kernel/mm/lwram_image.c), which janus.x
+	# requires of a program with sections there. LOW_WORK_RAM_SECTIONS implies it (its script is above, with
+	# LINKER_SCRIPT's).
+	set(_lwram_image "")
+	if(arg_LOW_WORK_RAM OR arg_LOW_WORK_RAM_SECTIONS)
+		set(_lwram_image "${_config_out}/${name}.lwram/LWRAM.BIN")
+		# janus.x's lwram segment holds code and data together (a pattern may name either), so ld warns that it is
+		# writable and executable at every link. The SH-2 has no MMU: nothing reads a segment's flags.
+		target_link_options(${name} PRIVATE "-Wl,--undefined=___lwram_image_load" "-Wl,--no-warn-rwx-segments")
+	endif()
+
 	# b. The binary: the program's sections from the lowest address its linker script gives them; on a disc,
 	# what the IP.BIN's loader reads to IP_1ST_READ_ADDR.
 	# CRASH_SYMBOLS (#25): the names and lines of a crash, after the program. They take the heap's memory, so a
@@ -620,9 +710,25 @@ function(_saturn_program caller name)
 			list(APPEND _symbols_missing ${_symbols_stop})
 		endif()
 	endif()
-	add_custom_command(OUTPUT "${_bin}"
+	# With LOW_WORK_RAM (#502) the sections in low work RAM are left out of the binary, which would otherwise run
+	# from 00200000H to the program's end in high work RAM, and the loaded ones are their own file, LWRAM.BIN, which
+	# saturn_add_disc puts in the disc's root. Without it nothing is there (janus.x stops such a link), so the
+	# command is as it was and the binary is the same.
+	set(_lwram_outputs "")
+	set(_lwram_commands "")
+	set(_objcopy_remove "")
+	if(_lwram_image)
+		get_filename_component(_lwram_dir "${_lwram_image}" DIRECTORY)
+		set(_lwram_outputs "${_lwram_image}")
+		set(_objcopy_remove -R ".lwram*")
+		set(_lwram_commands
+			COMMAND "${CMAKE_COMMAND}" -E make_directory "${_lwram_dir}"
+			COMMAND "${CMAKE_OBJCOPY}" -O binary -j ".lwram*" "$<TARGET_FILE:${name}>" "${_lwram_image}")
+	endif()
+	add_custom_command(OUTPUT "${_bin}" ${_lwram_outputs}
 		${_symbols_missing}
-		COMMAND "${CMAKE_OBJCOPY}" -O binary "$<TARGET_FILE:${name}>" "${_bin}"
+		COMMAND "${CMAKE_OBJCOPY}" -O binary ${_objcopy_remove} "$<TARGET_FILE:${name}>" "${_bin}"
+		${_lwram_commands}
 		${_symbols_command}
 		DEPENDS ${name} ${_symbols_depends}
 		COMMENT "Binary ${name}.bin"
@@ -630,11 +736,16 @@ function(_saturn_program caller name)
 endfunction()
 
 function(saturn_add_program name)
-	cmake_parse_arguments(PARSE_ARGV 1 arg "" "LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS" "SOURCES;LIBRARIES;BUILTIN_ASSETS;SPECS")
+	cmake_parse_arguments(PARSE_ARGV 1 arg "LOW_WORK_RAM" "LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS"
+		"SOURCES;LIBRARIES;BUILTIN_ASSETS;SPECS;LOW_WORK_RAM_SECTIONS")
 	if(arg_UNPARSED_ARGUMENTS)
 		message(FATAL_ERROR "saturn_add_program(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
 	endif()
-	set(_args SOURCES ${arg_SOURCES} LIBRARIES ${arg_LIBRARIES} BUILTIN_ASSETS ${arg_BUILTIN_ASSETS} SPECS ${arg_SPECS})
+	set(_args SOURCES ${arg_SOURCES} LIBRARIES ${arg_LIBRARIES} BUILTIN_ASSETS ${arg_BUILTIN_ASSETS} SPECS ${arg_SPECS}
+		LOW_WORK_RAM_SECTIONS ${arg_LOW_WORK_RAM_SECTIONS})
+	if(arg_LOW_WORK_RAM)
+		list(APPEND _args LOW_WORK_RAM)
+	endif()
 	# A one-value keyword with nothing after it is a warning (CMP0174), so LINKER_SCRIPT goes only when given.
 	if(arg_LINKER_SCRIPT)
 		list(APPEND _args LINKER_SCRIPT "${arg_LINKER_SCRIPT}")
@@ -652,9 +763,9 @@ function(saturn_add_program name)
 endfunction()
 
 function(saturn_add_disc name)
-	cmake_parse_arguments(PARSE_ARGV 1 arg "ISO9660_FULL_NAMES"
+	cmake_parse_arguments(PARSE_ARGV 1 arg "ISO9660_FULL_NAMES;LOW_WORK_RAM"
 		"LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS;IP_TITLE;IP_PRODUCT_ID;IP_VERSION;IP_RELEASE_DATE;IP_AREAS;IP_PERIPHERALS;IP_MASTER_STACK_ADDR;IP_SLAVE_STACK_ADDR;IP_MASTER_STACK_SIZE;IP_SLAVE_STACK_SIZE;IP_1ST_READ_ADDR;IP_1ST_READ_SIZE"
-		"SOURCES;FILES;FOLDERS;COMPRESSED;LIBRARIES;BUILTIN_ASSETS;SPECS;AUDIO_TRACKS")
+		"SOURCES;FILES;FOLDERS;COMPRESSED;LIBRARIES;BUILTIN_ASSETS;SPECS;AUDIO_TRACKS;LOW_WORK_RAM_SECTIONS")
 	if(arg_UNPARSED_ARGUMENTS)
 		message(FATAL_ERROR "saturn_add_disc(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
 	endif()
@@ -699,7 +810,11 @@ function(saturn_add_disc name)
 	set(_cue "${_config_out}/${name}.cue")
 
 	# a, a2 and b: the program and its binary.
-	set(_args SOURCES ${arg_SOURCES} LIBRARIES ${arg_LIBRARIES} BUILTIN_ASSETS ${arg_BUILTIN_ASSETS} SPECS ${arg_SPECS})
+	set(_args SOURCES ${arg_SOURCES} LIBRARIES ${arg_LIBRARIES} BUILTIN_ASSETS ${arg_BUILTIN_ASSETS} SPECS ${arg_SPECS}
+		LOW_WORK_RAM_SECTIONS ${arg_LOW_WORK_RAM_SECTIONS})
+	if(arg_LOW_WORK_RAM)
+		list(APPEND _args LOW_WORK_RAM)
+	endif()
 	# A one-value keyword with nothing after it is a warning (CMP0174), so LINKER_SCRIPT goes only when given.
 	if(arg_LINKER_SCRIPT)
 		list(APPEND _args LINKER_SCRIPT "${arg_LINKER_SCRIPT}")
@@ -780,6 +895,15 @@ function(saturn_add_disc name)
 		list(APPEND _files "${_file}")
 		list(APPEND _names "${_fname}")
 	endforeach()
+	# The program's sections in low work RAM (#502), the file libjanus's loader reads from the root by this name.
+	if(arg_LOW_WORK_RAM OR arg_LOW_WORK_RAM_SECTIONS)
+		if("LWRAM.BIN" IN_LIST _names)
+			message(FATAL_ERROR "saturn_add_disc(${name}): LWRAM.BIN is the program's sections in low work RAM, "
+				"written by the build with LOW_WORK_RAM: a program's file can't take its name in the root")
+		endif()
+		list(APPEND _files "${_config_out}/${name}.lwram/LWRAM.BIN")
+		list(APPEND _names "LWRAM.BIN")
+	endif()
 	# The COMPRESSED files (#34): each packed by `satpack file` (its header and the stream in the one format
 	# sdk/janus/libbcl/fs_pack.h names, FS_PACK_FORMAT) into the build's folder, and put in the root under the
 	# source's own name, as FILES are; fs_load("<name>", ...) reads one back. The format is named there only, so
@@ -896,6 +1020,31 @@ function(saturn_add_disc name)
 		COMMENT "Disc image ${name}.iso"
 		VERBATIM)
 	add_custom_target(${name}_disc ALL DEPENDS "${_iso}" "${_cue}")
+endfunction()
+
+function(saturn_target_compile)
+	if(NOT ARGN)
+		message(FATAL_ERROR "saturn_target_compile: no target given")
+	endif()
+	get_property(_options GLOBAL PROPERTY SATURN_PROGRAM_COMPILE_OPTIONS)
+	get_property(_janus_flags GLOBAL PROPERTY SATURN_PROGRAM_JANUS_FLAGS)
+	foreach(_target IN LISTS ARGN)
+		if(NOT TARGET ${_target})
+			message(FATAL_ERROR "saturn_target_compile: no target ${_target}")
+		endif()
+		get_target_property(_type ${_target} TYPE)
+		if(_type STREQUAL "INTERFACE_LIBRARY")
+			message(FATAL_ERROR "saturn_target_compile: ${_target} is an INTERFACE library, which compiles nothing")
+		endif()
+		# _saturn_program's compile for a program with no SPECS, in its order.
+		target_compile_options(${_target} PRIVATE "${_options}" "${_janus_flags}" "-B${SATURN_JANUS_STAGE}/lib"
+			-specs=janus.specs "-specs=${CMAKE_CURRENT_FUNCTION_LIST_DIR}/janus-assert.specs")
+		target_include_directories(${_target} SYSTEM PRIVATE
+			"$<TARGET_PROPERTY:saturn_program,INTERFACE_SYSTEM_INCLUDE_DIRECTORIES>")
+		target_include_directories(${_target} PRIVATE "$<TARGET_PROPERTY:saturn_program,INTERFACE_INCLUDE_DIRECTORIES>")
+		target_compile_definitions(${_target} PRIVATE "$<TARGET_PROPERTY:saturn_program,INTERFACE_COMPILE_DEFINITIONS>")
+		add_dependencies(${_target} saturn_program)
+	endforeach()
 endfunction()
 
 function(saturn_add_asset name source)

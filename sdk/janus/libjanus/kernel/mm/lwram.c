@@ -1,10 +1,11 @@
 /**
  *    Name:         lwram.c
  *    Description:  Low work RAM's allocator (#39): a TLSF pool over the whole MB, or over the part below a stack
- *                  that is there (#218), made on the first call; see mm/lwram.h.
- *    Version:      0.2.0
+ *                  that is there (#218) and above the program's own sections there (#502), made on the first call;
+ *                  see mm/lwram.h.
+ *    Version:      0.3.0
  *    Created:      25-11-2026
- *    Modified:     27-11-2026
+ *    Modified:     07-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -36,8 +37,15 @@ typedef enum lwram_state {
 
 static lwram_state_t _state = LWRAM_STATE_UNMADE;
 static tlsf_t _tlsf;
-// The pool's bytes, from LWRAM(0): the whole MB, or up to the lowest end of a stack in low work RAM (#218).
+// The pool's start: LWRAM(0), or the end of the program's sections in low work RAM (#502).
+static uintptr_t _start;
+// The pool's bytes, from _start: up to the MB's end, or up to the lowest end of a stack in low work RAM (#218).
 static size_t _size;
+
+// janus.x's end of the program's sections in low work RAM, a multiple of 4 (TLSF's alignment on a 32-bit CPU), and
+// LWRAM(0) when there are none (#502). Weak: a program linked with a script of its own that doesn't define it has
+// none there, and the address is then 0.
+extern uint8_t __lwram_end[] __weak;
 
 static mm_stats_walker_t _walker;
 static mm_stats_walk_entry_t _entry;
@@ -76,13 +84,21 @@ _heap(void)
 		end = _heap_end_lower(end, cpu_dual_master_stack_get(), cpu_dual_master_stack_end_get());
 		end = _heap_end_lower(end, cpu_dual_slave_stack_get(), cpu_dual_slave_stack_end_get());
 
+		// After the program's own sections there: janus.x stops a link whose stack in low work RAM holds them, so
+		// a stack's end is at or above this start.
+		_start = LWRAM(0);
+
+		if ((uintptr_t)__lwram_end > LWRAM(0)) {
+			_start = (uintptr_t)__lwram_end;
+		}
+
 		// tlsf_pool_create doesn't check its size: the control, the pool's two headers and one block of TLSF's
-		// smallest have to fit, or there is no heap (a stack's end at or below LWRAM(0) leaves nothing).
+		// smallest have to fit, or there is no heap (a stack's end at or below the start leaves nothing).
 		const size_t least = tlsf_size() + tlsf_pool_overhead() + tlsf_block_size_min();
 
-		if ((end > LWRAM(0)) && ((end - LWRAM(0)) >= least)) {
-			_size = end - LWRAM(0);
-			_tlsf = tlsf_pool_create((void *)LWRAM(0), _size);
+		if ((end > _start) && ((end - _start) >= least)) {
+			_size = end - _start;
+			_tlsf = tlsf_pool_create((void *)_start, _size);
 			_state = LWRAM_STATE_PRESENT;
 		} else {
 			_state = LWRAM_STATE_ABSENT;
@@ -153,7 +169,7 @@ __mm_stats_lwram_walk(mm_stats_walker_t walker, void *work)
 
 	_walker = walker;
 	_entry.pool_type = MM_STATS_TYPE_LWRAM;
-	_entry.pool_address = LWRAM(0);
+	_entry.pool_address = _start;
 	_entry.pool_size = _size;
 	_entry.work = work;
 

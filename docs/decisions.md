@@ -7667,6 +7667,100 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   count htmlsaturn saw in 07-2026 isn't there on either. The native reaches the race since #281's INTBACK fix; before
   it the pad did nothing in Rally or Daytona.
 
+### janus.x checks the program against high work RAM's end (#501, 07-12-2026)
+
+- **The gap:** ld checks a section against a memory region only when the section names one or takes its address
+  from it. `janus.x`'s `.text`, `.rodata` and `.data` take `ram` and were checked (a 2 MB `.rodata` stops with
+  "will not fit in region `ram'"); `.bss`, at an explicit address after the TLS template (#220), and the
+  cache-through partition's sections, at addresses in that partition, were in no region. sh4zam's memory suite
+  linked with `.bss` up to 06132840H (#96) and printed nothing: `__sys_init`'s clear wrote past high work RAM.
+- **Now:** an ASSERT on `___end`, the end of the program as loaded (the partition is loaded after `.bss`), stops the
+  link past high work RAM's end. High work RAM's address and size, 1 MB at 06000000H, are symbols with their source
+  (SCU User's Manual, third version, 1.2 "SCU Mapping", figure 1.3, p. 4): a linker script has no macros, and MEMORY
+  can name symbols assigned before it. `ram` runs from `___janus_program_start`, 06004000H, to that end, its LENGTH
+  computed rather than written as 000FC000H.
+- **Not `.bss` in `ram`:** that was the first version, and ld stopped sh4zam's XMTRX disc (#502) naming `.bss` at
+  06105A10H, when the layout it kept, the same with the region and without it (both maps), ends `.bss` at 060FAB10H
+  and the program at 060FAD7CH. ld checks a region in each of its sizing passes, and an earlier one is larger than
+  the last; an ASSERT is read on the last. Which of ld's passes it was is not measured.
+- **The check** (`sdk/tests/bss_overflow.py`): a program with a 512 KB `.bss` array links, its `___end` at 060975ECH;
+  the same with 1 MB of `.bss`, and with 1 MB of `__uncached` data, stops with the ASSERT's message. The control
+  links the two with `janus.x` as it was before (the ASSERT undone by text replacement, found exactly once), and nm
+  shows them past the end: `___bss_end` 06117380H, and `___end` 061175ECH with `.bss` ending at 06017380H.
+  `program_specs.py`'s moved script now moves `___janus_program_start`.
+- **Measured, 07-12-2026, Windows** (Ninja, Release): `bss_overflow.py` passes on this change alone and with #502 on
+  top. With #502 on top, `program_specs.py` passes against an installed SDK, and hello, pong and music's `.bin` are
+  byte-identical to 977c661d's; on this change alone neither was run. **Not measured:** Linux and macOS.
+
+### Code and data in low work RAM: a second file and its loader (#502, 07-12-2026)
+
+- **One file, one RAM:** the IP.BIN's loader reads the first read file into high work RAM from 06004000H, so a
+  program larger than about 1 MB needs a second file. The build writes what goes to low work RAM (00200000H, 1 MB,
+  SCU User's Manual, figure 1.3, p. 4) as `LWRAM.BIN`, which `saturn_add_disc` puts in the disc's root; libjanus's
+  loader (`kernel/mm/lwram_image.c`, a constructor of priority 100) finds it with `cdfs_path_find`, reads it with
+  `cd_block_sectors_read`, which writes exactly the bytes asked for, zeroes `.lwram.bss` and purges the cache. A
+  missing file or one of another size stops on the assert screen. `lwram_malloc`'s heap starts after the sections.
+- **Two ways in:** sections `janus.x` places there by name (`.lwram.text.*`, `.lwram.rodata.*`, `.lwram.data.*`,
+  `.lwram.bss.*`, with `LOW_WORK_RAM`), and `LOW_WORK_RAM_SECTIONS`, ld's input section patterns: Janus compiles
+  with `-ffunction-sections -fdata-sections`, and the names survive LTO (`.text.<name>` in the map), so a library's
+  code goes there unchanged. `janus.x` stops a link with sections there and no loader, and one whose stack in low
+  work RAM is over them.
+- **The patterns go in a copy of janus.x, not an INSERT script:** ld gives an input section to the first pattern
+  that names it, in the script's order, so the patterns must come before `.text`'s. An INSERT script after
+  `janus.x` (the link spec's -T is always first on ld's line, and a -T gcc is given comes after it) fails with
+  "not found for insert": INSERT moves every statement parsed before it, `janus.x`'s too. Before `janus.x` it
+  would name the `lwram` region before MEMORY declares it (ld warns of a redeclaration). So `saturn.cmake` writes
+  the stage's `janus.x` with the patterns in its empty `.lwram.sections`, the first section, and links with it as
+  `LINKER_SCRIPT` links (07-12-2026, each tried on ld 2.44).
+- **DEFINED is false of a --defsym:** the stack check first said `DEFINED (___master_stack_end) ? ... : 1`, and a
+  stack over the sections linked. A --defsym comes after the script on ld's line and DEFINED is true only of what
+  is defined before it; every program defines the four stack symbols (#235), so the check reads them directly.
+- **The check** (`sdk/tests/lwram_sections.py`): a disc with a function, read-only data, data and zeroed data
+  placed in the source and a function and a table placed by name. nm puts all six in low work RAM below
+  `___lwram_end` 0020046CH, `LWRAM.BIN` is 108 bytes, `___lwram_image_end` - 00200000H, and on the native the
+  disc's 13 checks pass. The control, the same program with nothing placed, has the six in high work RAM, no
+  `LWRAM.BIN`, and fails the 8 checks of where things are and what the loader wrote (the 5 others pass). The
+  disc with no loader and the one with its stack over the sections don't link, `janus.x` saying why.
+- **sh4zam's XMTRX suite runs** (#96): its disc was 183,120 bytes past high work RAM. With the functions and tables
+  whose names hold `xmtrx` in low work RAM (241,740 bytes of code, 21,463 of tables) it linked and stopped at its
+  first case, libGimbal's allocator failing: malloc's heap, from the program's end to 06100000H, had 21,124 bytes,
+  where the six discs that ran had 217,876 to 316,724. libstdc++'s ryu tables (`std::to_chars` for floats,
+  137,623 bytes) go there too, which leaves 138,308; the section is 379,484 bytes, and the master's stack, 640 KB,
+  ends at 00260000H above it. How much heap the suite needs, and how deep the stack goes, are not measured.
+- **Low work RAM is slower:** its bus is 16 bits wide (#117) and the SCU's DMA doesn't reach it (#110). Whether a
+  BIOS call writes there is not known: the cJSON, libGimbal and sh4zam discs ran with a stack over all of it on
+  the native, never measured on the console.
+- **Measured, 07-12-2026, Windows** (Ninja, Release, the round's `chevoz_headless`, BIOS 1.01a (U)):
+  `lwram_sections.py` passes; `sh4zam.py` passes with seven suites (415 cases, the XMTRX disc's 137 as on the host,
+  its last line at frame 2700) and the control failing; `lwram.py` and its malloc control, `bss_overflow.py` and
+  `program_specs.py` against an installed SDK pass; hello, pong and music's `.bin` are byte-identical to 977c661d's.
+  **Not measured:** Linux and macOS; the console; `LOW_WORK_RAM_SECTIONS` from an installed SDK.
+
+### saturn_target_compile: a library's own CMake targets compile as a program's sources (#500, 07-12-2026)
+
+- **The gap:** a library added with `add_subdirectory` (libGimbal, sh4zam, cglm) makes its targets with the
+  toolchain alone, without Janus's options, flags, specs, include folders or definitions. `tests/libgimbal` and
+  `tests/sh4zam` each wrote the same loop by hand (#95, #96), in three forms: linking `saturn_program` with the plain
+  signature (libGimbal's CMake links its libraries with it), with the keyword one (sh4zam's), and, for cglm, which
+  installs and exports its target, taking `saturn_program`'s properties, since the export would need
+  `saturn_program` in it.
+- **Now** `saturn_target_compile(<target>...)` in `saturn.cmake` gives every target the third form, which serves all
+  three: `_saturn_program`'s compile for a program with no SPECS (SATURN_PROGRAM_COMPILE_OPTIONS,
+  SATURN_PROGRAM_JANUS_FLAGS, `-B` the stage, `janus.specs`, `janus-assert.specs`), `saturn_program`'s include folders
+  (its system ones as system) and definitions as PRIVATE properties, and `add_dependencies` on it. A program's log
+  threshold is not given: a library's log lines take `<sys/log.h>`'s default. A name that is no target, and an
+  INTERFACE library, stop the configure.
+- **What changed in the compiles** (`ninja -t compdb` of both projects, configured before and after, the build
+  folder and libGimbal's build time taken out): of 306 objects of `tests/libgimbal` 174 have the same command and
+  132 the same flags in another order; of 361 of `tests/sh4zam`, 235 the same, 80 another order, and cglm's 46 take
+  the stage's `include` with `-isystem` where they had `-I`. The order: the stage's `include/janus` now comes before
+  tinycthread's `source`, which libGimbal's objects get from linking tinycthread; the two folders have no file name
+  in common, so no `#include` finds another file.
+- **Measured, 07-12-2026, Windows** (Ninja, Release, the round's `chevoz_headless`, BIOS 1.01a (U)): `libgimbal.py`
+  passes (13 discs, 1121 cases as on the host, the control stopping in GblHashTestSuite, the registry's 55 blocks
+  and 15,244 bytes as before); `sh4zam.py` passes (7 discs, 415 cases, the control failing). **Not measured:** Linux
+  and macOS.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
