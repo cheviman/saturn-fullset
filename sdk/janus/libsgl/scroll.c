@@ -1,15 +1,24 @@
 /**
  *    Name:         scroll.c
  *    Description:  SGL's scroll module (#18): the scroll screens' registers, from spec/sgl/scroll.md
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      28-11-2026
- *    Modified:     30-11-2026 (0.2.0: the 14 functions of #270 and 22 more; the rules of six others rewritten)
+ *    Modified:     07-12-2026 (0.3.0: #380's rules, the rotation parameter tables and their eight functions, the
+ *                  bytes past 11FH, the VDP2's own rules from Janus's vdp2/fields.h, #521)
  *    Author:       Sebastian Toyos
  *
  *    Every function changes SGL's copy of VDP2's registers (sgl_internal.h), which the frame writes to VDP2
  *    after V-blank-in, never during the call. Each rule gives every record of its section, which
  *    sdk/tests/sgl_registers.py checks register by register: the 14 functions of #270 have their rule stated in
- *    scroll.md, and the others' come from round 1 and round 2.
+ *    scroll.md, and the others' come from round 1 and round 2, with #380's rules where it gives one.
+ *
+ *    What is the VDP2's (where a field is, how an address becomes a page, a bank or a coefficient's number, the
+ *    rotation parameter table's layout) comes from Janus's vdp2/fields.h (#484); what stays here is SGL's: which
+ *    bits it ORs past a field, which byte a number names, its tables' copy and how it fills them.
+ *
+ *    The rotation parameter tables (#380, #250): SGL keeps both in its own memory and every V-blank-in copies
+ *    their 60H bytes each to where RPTA points (scroll.md, slRparaInitSet). slRparaInitSet, slScrMatSet and
+ *    slKtableRA/RB change that copy, slMakeKtable writes VDP2 VRAM during the call.
  *
  *    Round 2 makes its calls in one program, so a line keeps what the lines before it left (as scroll.md says
  *    of #270's). Read that way its sweeps are one simple rule: a field goes to 0 and the argument, shifted to
@@ -18,20 +27,24 @@
  *    (slPlaneRA as its highest argument bit, for one), which gave the same states in the sweep's order; #270's
  *    runs call slPlaneRA(3) and give PLSZ 0300, where that rule gave 0200.
  *
- *    "When" differs in two sections: slPlaneNbg0's says its 8 variants that change VDP2 wrote it during the call.
- *    #270's runs have the same call in slMapNbg0's lines, with no write to VDP2 during any of them, and that
- *    is what this module does (#380).
+ *    "When": round 2 says slPlaneNbg0's 8 variants and slColOffsetBUse's wrote VDP2 during the call; #380's sweeps
+ *    of the same calls saw no write to VDP2 during any of 1080 and 408, and #270's runs none either. This module
+ *    writes only the copy.
  *
- *    //? Not here, with the record each one waits for in sdk/tests/sgl_registers.py (LEFT, #380): slCurRpara,
- *    slKtableRA, slKtableRB, slMakeKtable, slMapNbg2, slRparaInitSet, slScrAutoDisp, slScrMatConv, slScrMatSet.
+ *    //? Not here: slScrAutoDisp, whose rule for choosing the cycle patterns isn't derived (scroll.md, #522;
+ *    sdk/tests/sgl_registers.py's LEFT).
  */
 
 #include <stdint.h>
 
+#include <vdp2/fields.h>
+
 #include "sgl_internal.h"
+#include "math_internal.h"
 
 #define SGL_BYTE_BITS	8
 #define SGL_BYTE_MASK	0x00FF
+#define SGL_WORD_MASK	0xFFFF
 #define SGL_FIXED_BITS	16	/* a FIXED's fraction */
 
 /* A field of a register of the copy goes to 0 and the value is ORed in, with any bit it has outside the field. */
@@ -44,14 +57,22 @@ _sgl_field_or(uint32_t offset, uint16_t field, uint32_t value)
 }
 
 /* One byte of the copy, by its byte offset: its bits outside keep go to 0 and the value's low byte is ORed in.
- * slPriority, slColRate, slBMPalette and slZoomMode take the byte's number as an argument, and round 2 finds
- * the byte at any offset, before the registers the function is for and after them too.
- * //? Past the copy's end a number names memory that isn't VDP2's registers (round 2 shows no register change
- * there), and what SGL writes it on isn't in spec/ (#380): here nothing is written. */
+ * slPriority, slColRate, slBMPalette and slZoomMode take the byte's number as an argument and check nothing: the
+ * byte is the copy's start + the function's own base + the number, before the registers the function is for and
+ * after them too (scroll.md, #380).
+ *
+ * Where this differs from SGL, on purpose: SGL writes the byte wherever the number lands, past 11FH in the work
+ * memory after its copy, and before the copy with a negative number (scroll.md measured 1, 2 and 20H bytes before
+ * it written, and 4 before it stopping the program). That memory is SGL's own, and libsgl doesn't lay out its
+ * memory as SGL does, so the same write here would land on something else of libsgl's or the program's. So past
+ * the copy's last register, and before its first, nothing is written: Sebas's decision of 06-12-2026 (#521).
+ * sdk/tests/sgl_registers.py checks it with #380's offsets and guard bytes around the copy. */
+#define SGL_COPY_BYTES	((int32_t)(SGL_VDP2_REG_COUNT * sizeof(uint16_t)))
+
 static void
 _sgl_byte_or(int32_t offset, uint16_t keep, uint16_t value)
 {
-	if ((offset < 0) || (offset >= (int32_t)(SGL_VDP2_REG_COUNT * sizeof(uint16_t)))) {
+	if ((offset < 0) || (offset >= SGL_COPY_BYTES)) {
 		return;
 	}
 
@@ -118,74 +139,64 @@ slCharRbg0(uint16_t type, uint16_t size)
 	_sgl_field_or(CHCTLB, SGL_CHAR_RBG0, ((uint32_t)(type | size) << SGL_CHAR_RBG0_SHIFT) & SGL_CHAR_RBG0);
 }
 
-/* PLSZ's fields, two bits each (ST-058-R2, PLSZ): the plane size of NBG0 to NBG3 from bit 0 and of rotation
- * parameters A and B from bits 8 and 12, and the screen-over of A and B from bits 10 and 14. */
-#define SGL_PLSZ_FIELD		0x0003
-#define SGL_PLSZ_NBG0_SHIFT	0
-#define SGL_PLSZ_NBG1_SHIFT	2
-#define SGL_PLSZ_NBG2_SHIFT	4
-#define SGL_PLSZ_NBG3_SHIFT	6
-#define SGL_PLSZ_RA_SHIFT	8
-#define SGL_PLSZ_RA_OVER_SHIFT	10
-#define SGL_PLSZ_RB_SHIFT	12
-#define SGL_PLSZ_RB_OVER_SHIFT	14
-
-/* A two-bit field of PLSZ goes to 0 and the argument is ORed into the field's byte from its first bit: round 2's
- * argument bits past the field reach the next fields of the byte and stay, and none reaches the other byte. */
+/* A two-bit field of PLSZ (vdp2/fields.h) goes to 0 and the argument shifted to it is ORed into the field's byte,
+ * bits 7 to 0 or 15 to 8: what the shift takes past that byte is lost and every other bit stays, so slPlaneNbg0(0x10)
+ * sets bit 4 and slPlaneNbg1(0x40) nothing past its field (scroll.md, #380: 432 lines from PLSZ 0000, FFFF, 5555 and
+ * AAAA; a copy that lets the shift reach the other byte misses 64). */
 static void
 _sgl_plsz_or(uint32_t shift, uint16_t value)
 {
 	const uint32_t byte = (shift < SGL_BYTE_BITS) ? SGL_BYTE_MASK : (SGL_BYTE_MASK << SGL_BYTE_BITS);
 
-	_sgl_field_or(PLSZ, (uint16_t)(SGL_PLSZ_FIELD << shift), ((uint32_t)value << shift) & byte);
+	_sgl_field_or(PLSZ, (uint16_t)(VDP2_FIELDS_PLSZ_FIELD << shift), ((uint32_t)value << shift) & byte);
 }
 
 void
 slPlaneNbg0(uint16_t size)
 {
-	_sgl_plsz_or(SGL_PLSZ_NBG0_SHIFT, size);
+	_sgl_plsz_or(VDP2_FIELDS_PLSZ_NBG_SHIFT(0), size);
 }
 
 void
 slPlaneNbg1(uint16_t size)
 {
-	_sgl_plsz_or(SGL_PLSZ_NBG1_SHIFT, size);
+	_sgl_plsz_or(VDP2_FIELDS_PLSZ_NBG_SHIFT(1), size);
 }
 
 void
 slPlaneNbg2(uint16_t size)
 {
-	_sgl_plsz_or(SGL_PLSZ_NBG2_SHIFT, size);
+	_sgl_plsz_or(VDP2_FIELDS_PLSZ_NBG_SHIFT(2), size);
 }
 
 void
 slPlaneNbg3(uint16_t size)
 {
-	_sgl_plsz_or(SGL_PLSZ_NBG3_SHIFT, size);
+	_sgl_plsz_or(VDP2_FIELDS_PLSZ_NBG_SHIFT(3), size);
 }
 
 void
 slPlaneRA(uint16_t size)
 {
-	_sgl_plsz_or(SGL_PLSZ_RA_SHIFT, size);
+	_sgl_plsz_or(VDP2_FIELDS_PLSZ_RA_SHIFT, size);
 }
 
 void
 slPlaneRB(uint16_t size)
 {
-	_sgl_plsz_or(SGL_PLSZ_RB_SHIFT, size);
+	_sgl_plsz_or(VDP2_FIELDS_PLSZ_RB_SHIFT, size);
 }
 
 void
 slOverRA(uint16_t mode)
 {
-	_sgl_plsz_or(SGL_PLSZ_RA_OVER_SHIFT, mode);
+	_sgl_plsz_or(VDP2_FIELDS_PLSZ_RA_OVER_SHIFT, mode);
 }
 
 void
 slOverRB(uint16_t mode)
 {
-	_sgl_plsz_or(SGL_PLSZ_RB_OVER_SHIFT, mode);
+	_sgl_plsz_or(VDP2_FIELDS_PLSZ_RB_OVER_SHIFT, mode);
 }
 
 /* Each argument bit is the register's, round 2. */
@@ -203,57 +214,13 @@ slOverPatRB(uint16_t pattern)
 
 /* -- Maps, pages and bit maps (#270: the rules are scroll.md's) -- */
 
-/* A page's size in bytes, as a shift: 2000H with one-word pattern names and 1 by 1 cells, twice that with two
- * words, and a quarter with 2 by 2 cells. The registers are read when the call is made, as slChar and slPage
- * left them, and the plane size changes nothing. */
-#define SGL_PAGE_SHIFT		13
-#define SGL_PAGE_2WORD_SHIFT	1
-#define SGL_PAGE_2X2_SHIFT	2
-#define SGL_PNC_1WORD		0x8000	/* PNCNx and PNCR's bit 15 (ST-058-R2) */
-/* The character size bits of CHCTLA and CHCTLB (ST-058-R2) */
-#define SGL_NBG0_2X2		0x0001
-#define SGL_NBG1_2X2		0x0100
-#define SGL_NBG2_2X2		0x0001
-#define SGL_NBG3_2X2		0x0010
-#define SGL_RBG0_2X2		0x0100
-
-#define SGL_PLANE_MASK		0x3F	/* a plane's number in MPxxxx, 6 bits (ST-058-R2) */
-#define SGL_PLANE_BITS		6
-#define SGL_PLANE_PAIR_SHIFT	8	/* the second plane of each pair is in the high byte */
-
-/* The map offsets, four bits apart with three used: NBG0, NBG1 and NBG3's in MPOFN, rotation parameter A and
- * B's in MPOFR (ST-058-R2). A map call clears the fourth. */
-#define SGL_MAP_OFFSET_FIELD	0x000F
-#define SGL_MAP_OFFSET_MASK	0x0007
-#define SGL_MPOFN_NBG0_SHIFT	0
-#define SGL_MPOFN_NBG1_SHIFT	4
-#define SGL_MPOFN_NBG3_SHIFT	12
-#define SGL_MPOFR_RA_SHIFT	0
-#define SGL_MPOFR_RB_SHIFT	4
-#define SGL_ROTATION_PLANES	16
-
-/* RAMCTL's use of the four VRAM banks, two bits each from A0's (ST-058-R2, RAMCTL): pattern names and character
- * patterns of RBG0. The bank of an address is its bits 18 and 17. */
-#define SGL_BANK_COUNT		4
-#define SGL_BANK_FIELD_BITS	2
-#define SGL_BANK_FIELD		0x0003
-#define SGL_BANK_PATTERN_NAME	2
-#define SGL_BANK_CHARACTER	3
-#define SGL_BANK_ADDRESS_SHIFT	17
-
+/* The page size SGL's copy gives when the call is made, as slChar and slPage left the registers: the VDP2's rule
+ * (vdp2/fields.h, Table 4.8). The plane size changes nothing. */
 static uint32_t
 _sgl_page_shift(uint32_t pnc, uint32_t chctl, uint16_t size_bit)
 {
-	uint32_t shift = SGL_PAGE_SHIFT;
-
-	if ((*_sgl_vdp2_reg(pnc) & SGL_PNC_1WORD) == 0) {
-		shift += SGL_PAGE_2WORD_SHIFT;
-	}
-	if ((*_sgl_vdp2_reg(chctl) & size_bit) != 0) {
-		shift -= SGL_PAGE_2X2_SHIFT;
-	}
-
-	return shift;
+	return vdp2_fields_page_shift((*_sgl_vdp2_reg(pnc) & VDP2_FIELDS_PNC_1WORD) == 0,
+	    (*_sgl_vdp2_reg(chctl) & size_bit) != 0);
 }
 
 static uint32_t
@@ -262,29 +229,37 @@ _sgl_address(const void *address)
 	return (uint32_t)(uintptr_t)address;
 }
 
+#define SGL_ROTATION_PLANES	16	/* MPABRA to MPOPRA: 16 planes, two to a register */
+
+/* A map call clears the whole four-bit field of the map offset, the bit the VDP2 doesn't use included. */
 static void
 _sgl_map_offset(uint32_t reg, uint32_t shift, uint32_t value)
 {
-	_sgl_field_or(reg, (uint16_t)(SGL_MAP_OFFSET_FIELD << shift), (value & SGL_MAP_OFFSET_MASK) << shift);
+	_sgl_field_or(reg, (uint16_t)(VDP2_FIELDS_MAP_OFFSET_FIELD << shift),
+	    (value & VDP2_FIELDS_MAP_OFFSET_MASK) << shift);
 }
 
-/* Each bank field that holds the use goes to 0, and then the bank's gets it, whatever it held. */
+/* Each bank field that holds the use goes to 0, and then the bank's gets it, whatever it held: SGL's way, where the
+ * VDP2 itself would take several banks for one use (sl1MapRA, slPageRbg0 and slKtableRA's rule, #270, #380). */
 static void
 _sgl_bank_use(uint32_t bank, uint32_t use)
 {
 	uint16_t * const ramctl = _sgl_vdp2_reg(RAMCTL);
 
-	for (uint32_t k = 0; k < SGL_BANK_COUNT; k++) {
-		const uint32_t shift = k * SGL_BANK_FIELD_BITS;
-
-		if (((*ramctl >> shift) & SGL_BANK_FIELD) == use) {
-			*ramctl &= (uint16_t)~(SGL_BANK_FIELD << shift);
+	for (uint32_t k = 0; k < VDP2_FIELDS_BANK_COUNT; k++) {
+		if (vdp2_fields_rdbs_get(*ramctl, k) == use) {
+			*ramctl = vdp2_fields_rdbs_set(*ramctl, k, VDP2_FIELDS_RDBS_UNUSED);
 		}
 	}
 
-	const uint32_t shift = (bank & (SGL_BANK_COUNT - 1)) * SGL_BANK_FIELD_BITS;
+	*ramctl = vdp2_fields_rdbs_set(*ramctl, bank, use);
+}
 
-	*ramctl = (uint16_t)((*ramctl & ~(SGL_BANK_FIELD << shift)) | (use << shift));
+static uint16_t
+_sgl_plane_pair(uint32_t page_shift, const void *first, const void *second)
+{
+	return (uint16_t)((vdp2_fields_plane(vdp2_fields_page_number(_sgl_address(second), page_shift)) <<
+	    VDP2_FIELDS_PLANE_PAIR_SHIFT) | vdp2_fields_plane(vdp2_fields_page_number(_sgl_address(first), page_shift)));
 }
 
 /* The four planes of a normal screen, and the map offset, which is the first plane's alone. The whole address
@@ -293,89 +268,98 @@ static void
 _sgl_map_nbg(uint32_t mpab, uint32_t offset_shift, uint32_t page_shift, const void *a, const void *b, const void *c,
     const void *d)
 {
-	const uint32_t page = _sgl_address(a) >> page_shift;
-
-	*_sgl_vdp2_reg(mpab) = (uint16_t)((((_sgl_address(b) >> page_shift) & SGL_PLANE_MASK) << SGL_PLANE_PAIR_SHIFT) |
-	    (page & SGL_PLANE_MASK));
-	*_sgl_vdp2_reg(mpab + sizeof(uint16_t)) = (uint16_t)(
-	    (((_sgl_address(d) >> page_shift) & SGL_PLANE_MASK) << SGL_PLANE_PAIR_SHIFT) |
-	    ((_sgl_address(c) >> page_shift) & SGL_PLANE_MASK));
-	_sgl_map_offset(MPOFN, offset_shift, page >> SGL_PLANE_BITS);
+	*_sgl_vdp2_reg(mpab) = _sgl_plane_pair(page_shift, a, b);
+	*_sgl_vdp2_reg(mpab + sizeof(uint16_t)) = _sgl_plane_pair(page_shift, c, d);
+	_sgl_map_offset(MPOFN, offset_shift, vdp2_fields_map_offset(vdp2_fields_page_number(_sgl_address(a),
+	    page_shift)));
 }
 
 void
 slMapNbg0(void *a, void *b, void *c, void *d)
 {
-	_sgl_map_nbg(MPABN0, SGL_MPOFN_NBG0_SHIFT, _sgl_page_shift(PNCN0, CHCTLA, SGL_NBG0_2X2), a, b, c, d);
+	_sgl_map_nbg(MPABN0, VDP2_FIELDS_MPOFN_SHIFT(0), _sgl_page_shift(PNCN0, CHCTLA, VDP2_FIELDS_CHCTLA_N0CHSZ),
+	    a, b, c, d);
 }
 
 void
 slMapNbg1(void *a, void *b, void *c, void *d)
 {
-	_sgl_map_nbg(MPABN1, SGL_MPOFN_NBG1_SHIFT, _sgl_page_shift(PNCN1, CHCTLA, SGL_NBG1_2X2), a, b, c, d);
+	_sgl_map_nbg(MPABN1, VDP2_FIELDS_MPOFN_SHIFT(1), _sgl_page_shift(PNCN1, CHCTLA, VDP2_FIELDS_CHCTLA_N1CHSZ),
+	    a, b, c, d);
+}
+
+/* slMapNbg0's rule with NBG2's registers, and it never writes PNCN2 (scroll.md, #380: 339 lines; round 1's PNCN2
+ * 0000 is slPageNbg2's, from three calls its record doesn't list). */
+void
+slMapNbg2(void *a, void *b, void *c, void *d)
+{
+	_sgl_map_nbg(MPABN2, VDP2_FIELDS_MPOFN_SHIFT(2), _sgl_page_shift(PNCN2, CHCTLB, VDP2_FIELDS_CHCTLB_N2CHSZ),
+	    a, b, c, d);
 }
 
 void
 slMapNbg3(void *a, void *b, void *c, void *d)
 {
-	_sgl_map_nbg(MPABN3, SGL_MPOFN_NBG3_SHIFT, _sgl_page_shift(PNCN3, CHCTLB, SGL_NBG3_2X2), a, b, c, d);
+	_sgl_map_nbg(MPABN3, VDP2_FIELDS_MPOFN_SHIFT(3), _sgl_page_shift(PNCN3, CHCTLB, VDP2_FIELDS_CHCTLB_N3CHSZ),
+	    a, b, c, d);
 }
 
 /* All 16 planes of a rotation parameter at one address, and its pattern name bank. */
 static void
 _sgl_map_rotation_1(uint32_t mpab, uint32_t offset_shift, const void *map)
 {
-	const uint32_t page = _sgl_address(map) >> _sgl_page_shift(PNCR, CHCTLB, SGL_RBG0_2X2);
-	const uint32_t plane = page & SGL_PLANE_MASK;
+	const uint32_t page = vdp2_fields_page_number(_sgl_address(map),
+	    _sgl_page_shift(PNCR, CHCTLB, VDP2_FIELDS_CHCTLB_R0CHSZ));
+	const uint32_t plane = vdp2_fields_plane(page);
 
 	for (uint32_t k = 0; k < SGL_ROTATION_PLANES; k += 2) {
-		*_sgl_vdp2_reg(mpab + k) = (uint16_t)((plane << SGL_PLANE_PAIR_SHIFT) | plane);
+		*_sgl_vdp2_reg(mpab + k) = (uint16_t)((plane << VDP2_FIELDS_PLANE_PAIR_SHIFT) | plane);
 	}
-	_sgl_map_offset(MPOFR, offset_shift, page >> SGL_PLANE_BITS);
-	_sgl_bank_use(_sgl_address(map) >> SGL_BANK_ADDRESS_SHIFT, SGL_BANK_PATTERN_NAME);
+	_sgl_map_offset(MPOFR, offset_shift, vdp2_fields_map_offset(page));
+	_sgl_bank_use(vdp2_fields_vram_bank(_sgl_address(map)), VDP2_FIELDS_RDBS_PATTERN_NAME);
 }
 
 void
 sl1MapRA(void *map)
 {
-	_sgl_map_rotation_1(MPABRA, SGL_MPOFR_RA_SHIFT, map);
+	_sgl_map_rotation_1(MPABRA, VDP2_FIELDS_MPOFR_RA_SHIFT, map);
 }
 
 void
 sl1MapRB(void *map)
 {
-	_sgl_map_rotation_1(MPABRB, SGL_MPOFR_RB_SHIFT, map);
+	_sgl_map_rotation_1(MPABRB, VDP2_FIELDS_MPOFR_RB_SHIFT, map);
 }
 
-/* sl16MapRA and sl16MapRB's bytes count units of 800H bytes, so a bank has 64 of them. */
+/* sl16MapRA and sl16MapRB's bytes count units of 800H bytes, so a bank has 64 of them: SGL's unit. */
 #define SGL_LAYOUT_UNIT_SHIFT	11
-#define SGL_LAYOUT_BANK_SHIFT	(SGL_BANK_ADDRESS_SHIFT - SGL_LAYOUT_UNIT_SHIFT)
+#define SGL_LAYOUT_BANK_SHIFT	(VDP2_FIELDS_BANK_SHIFT - SGL_LAYOUT_UNIT_SHIFT)
 
 /* The 16 planes of a rotation parameter from 16 bytes, not limited to 6 bits. first is the first byte as the
  * map offset takes it: 0 to 255 for sl16MapRA and -128 to 127 for sl16MapRB, where a division rounds down. */
 static void
 _sgl_map_rotation_16(uint32_t mpab, uint32_t offset_shift, const uint8_t *layout, int32_t first)
 {
-	const uint32_t shift = _sgl_page_shift(PNCR, CHCTLB, SGL_RBG0_2X2) - SGL_LAYOUT_UNIT_SHIFT;
+	const uint32_t shift = _sgl_page_shift(PNCR, CHCTLB, VDP2_FIELDS_CHCTLB_R0CHSZ) - SGL_LAYOUT_UNIT_SHIFT;
 
 	for (uint32_t k = 0; k < SGL_ROTATION_PLANES; k += 2) {
-		*_sgl_vdp2_reg(mpab + k) = (uint16_t)(((uint32_t)(layout[k + 1] >> shift) << SGL_PLANE_PAIR_SHIFT) |
-		    (uint32_t)(layout[k] >> shift));
+		*_sgl_vdp2_reg(mpab + k) = (uint16_t)(((uint32_t)(layout[k + 1] >> shift) <<
+		    VDP2_FIELDS_PLANE_PAIR_SHIFT) | (uint32_t)(layout[k] >> shift));
 	}
-	_sgl_map_offset(MPOFR, offset_shift, (uint32_t)(first >> (shift + SGL_PLANE_BITS)));
-	_sgl_bank_use((uint32_t)layout[0] >> SGL_LAYOUT_BANK_SHIFT, SGL_BANK_PATTERN_NAME);
+	_sgl_map_offset(MPOFR, offset_shift, (uint32_t)(first >> (shift + VDP2_FIELDS_PLANE_BITS)));
+	_sgl_bank_use((uint32_t)layout[0] >> SGL_LAYOUT_BANK_SHIFT, VDP2_FIELDS_RDBS_PATTERN_NAME);
 }
 
 void
 sl16MapRA(uint8_t *layout)
 {
-	_sgl_map_rotation_16(MPABRA, SGL_MPOFR_RA_SHIFT, layout, layout[0]);
+	_sgl_map_rotation_16(MPABRA, VDP2_FIELDS_MPOFR_RA_SHIFT, layout, layout[0]);
 }
 
 void
 sl16MapRB(uint8_t *layout)
 {
-	_sgl_map_rotation_16(MPABRB, SGL_MPOFR_RB_SHIFT, layout, (int8_t)layout[0]);
+	_sgl_map_rotation_16(MPABRB, VDP2_FIELDS_MPOFR_RB_SHIFT, layout, (int8_t)layout[0]);
 }
 
 /* slPage's bits of PNCNx and PNCR, 7 to 5 for the palette and 4 to 0 for the character (ST-058-R2, the pattern
@@ -413,34 +397,34 @@ _sgl_page(uint32_t pnc, uint32_t chctl, uint16_t size_bit, const void *cells, co
 void
 slPageNbg0(void *cells, void *colors, uint16_t data)
 {
-	_sgl_page(PNCN0, CHCTLA, SGL_NBG0_2X2, cells, colors, data);
+	_sgl_page(PNCN0, CHCTLA, VDP2_FIELDS_CHCTLA_N0CHSZ, cells, colors, data);
 }
 
 void
 slPageNbg1(void *cells, void *colors, uint16_t data)
 {
-	_sgl_page(PNCN1, CHCTLA, SGL_NBG1_2X2, cells, colors, data);
+	_sgl_page(PNCN1, CHCTLA, VDP2_FIELDS_CHCTLA_N1CHSZ, cells, colors, data);
 }
 
 void
 slPageNbg2(void *cells, void *colors, uint16_t data)
 {
-	_sgl_page(PNCN2, CHCTLB, SGL_NBG2_2X2, cells, colors, data);
+	_sgl_page(PNCN2, CHCTLB, VDP2_FIELDS_CHCTLB_N2CHSZ, cells, colors, data);
 }
 
-/* //? The other four functions' rule: it gives each of this one's records (round 1, round 2 and the calls in
- * slMapNbg3's run), but its two addresses and the cell size haven't been swept (#380). */
+/* slPageNbg0's rule with NBG3's registers: the cell size is CHCTLB's bit 4 as slCharNbg3 left it, the color RAM
+ * mode RAMCTL's bit 13 (scroll.md, #380: 438 lines, every bit of both addresses, both cell sizes and color counts). */
 void
 slPageNbg3(void *cells, void *colors, uint16_t data)
 {
-	_sgl_page(PNCN3, CHCTLB, SGL_NBG3_2X2, cells, colors, data);
+	_sgl_page(PNCN3, CHCTLB, VDP2_FIELDS_CHCTLB_N3CHSZ, cells, colors, data);
 }
 
 void
 slPageRbg0(void *cells, void *colors, uint16_t data)
 {
-	_sgl_page(PNCR, CHCTLB, SGL_RBG0_2X2, cells, colors, data);
-	_sgl_bank_use(_sgl_address(cells) >> SGL_BANK_ADDRESS_SHIFT, SGL_BANK_CHARACTER);
+	_sgl_page(PNCR, CHCTLB, VDP2_FIELDS_CHCTLB_R0CHSZ, cells, colors, data);
+	_sgl_bank_use(vdp2_fields_vram_bank(_sgl_address(cells)), VDP2_FIELDS_RDBS_CHARACTER);
 }
 
 /* The bits slBitMap clears before its two arguments are ORed in whole (scroll.md): 6 to 1 of NBG0's CHCTLA,
@@ -455,20 +439,20 @@ static void
 _sgl_bitmap_nbg(uint16_t field, uint32_t char_shift, uint32_t offset_shift, uint32_t mode, const void *bitmap)
 {
 	_sgl_field_or(CHCTLA, field, mode << char_shift);
-	_sgl_field_or(MPOFN, (uint16_t)(SGL_MAP_OFFSET_FIELD << offset_shift),
-	    ((_sgl_address(bitmap) >> SGL_BITMAP_OFFSET_SHIFT) & SGL_MAP_OFFSET_FIELD) << offset_shift);
+	_sgl_field_or(MPOFN, (uint16_t)(VDP2_FIELDS_MAP_OFFSET_FIELD << offset_shift),
+	    ((_sgl_address(bitmap) >> SGL_BITMAP_OFFSET_SHIFT) & VDP2_FIELDS_MAP_OFFSET_FIELD) << offset_shift);
 }
 
 void
 slBitMapNbg0(uint16_t type, uint16_t size, void *bitmap)
 {
-	_sgl_bitmap_nbg(SGL_BITMAP_NBG0, 0, SGL_MPOFN_NBG0_SHIFT, type | size, bitmap);
+	_sgl_bitmap_nbg(SGL_BITMAP_NBG0, 0, VDP2_FIELDS_MPOFN_SHIFT(0), type | size, bitmap);
 }
 
 void
 slBitMapNbg1(uint16_t type, uint16_t size, void *bitmap)
 {
-	_sgl_bitmap_nbg(SGL_BITMAP_NBG1, SGL_CHAR_NBG1_SHIFT, SGL_MPOFN_NBG1_SHIFT, type | size, bitmap);
+	_sgl_bitmap_nbg(SGL_BITMAP_NBG1, SGL_CHAR_NBG1_SHIFT, VDP2_FIELDS_MPOFN_SHIFT(1), type | size, bitmap);
 }
 
 void
@@ -478,12 +462,13 @@ slBitMapRbg0(uint16_t type, uint16_t size, void *bitmap)
 	*_sgl_vdp2_reg(MPOFR) = (uint16_t)(_sgl_address(bitmap) >> SGL_BITMAP_OFFSET_SHIFT);
 }
 
-/* The byte slBMPalette writes keeps bits 5 and 4, the priority and color calculation bits of BMPNA's bytes
- * (ST-058-R2, BMPNA): round 2, 001FH and then 0 left 10H, and 0020H and then 0040H left 30H and 70H. */
+/* The byte slBMPalette writes keeps bits 5 and 4 once set, the priority and color calculation bits of BMPNA's
+ * bytes (ST-058-R2, BMPNA), and everything else is the argument's: (old byte AND 30H) OR the argument's low byte
+ * (scroll.md, #380; round 2's 001FH and then 0 leave 10H). */
 #define SGL_BMP_KEEP	0x0030
 
-/* //? Which screen a number is for isn't what the records read as: 0 is BMPNA's high byte, NBG1's, and 1 its
- * low one, NBG0's. */
+/* The number names the byte at BMPNA's high byte + the number, and on past BMPNB: 0 is BMPNA's high byte (NBG1's),
+ * 1 its low one (NBG0's), 4 PNCN0's high byte (scroll.md, #380). From F4H on it is past 11FH: _sgl_byte_or. */
 void
 slBMPalette(uint16_t number, uint16_t palette)
 {
@@ -492,9 +477,10 @@ slBMPalette(uint16_t number, uint16_t palette)
 
 /* -- The scroll position and scale -- */
 
-/* //? The fraction goes whole to SCXDNx and SCYDNx, as slScrScaleNbg0's does to ZMXDN0 (AAAA). The records have
- * fractions of 0, .5 and .75 only, so whether the low byte, which the VDP2 ignores, is written isn't in
- * spec/ (#380). */
+/* A FIXED in a register pair: its high 16 bits in the first, its low 16 in the second, all of them. The low byte,
+ * which the VDP2 doesn't use for SCXDNx, SCYDNx and ZMxDNx, is the fraction's low byte, not 0 (scroll.md, #380:
+ * 164 lines of slScrPosNbg0/1, one with the low byte at 0 misses 60). //? Which bits of SCXDN and SCYDN the picture
+ * uses on the console isn't measured (ST-058-R2 says the high byte). */
 static void
 _sgl_fixed_write(uint32_t offset, FIXED value)
 {
@@ -533,9 +519,13 @@ slScrPosNbg3(FIXED x, FIXED y)
 
 #define SGL_ONE_OVER_FIXED	((int64_t)1 << (2 * SGL_FIXED_BITS))
 
-/* The step for each dot is 1 / scale, cut toward zero: 1.5 gives 0000.AAAA and -100.25 FFFF.FD73. A scale of 0
- * gives 7FFF.FFFF. //? A scale so near 0 that 1 / scale doesn't fit isn't measured (#380): the nearest value
- * that fits, as for 0. */
+/* The coordinate increment for each dot is 1 / scale (ST-058-R2 5.2, Coordinate Increment Register): SGL takes it
+ * as 2^32 / scale, both signed, cut toward zero, as the SH-2's 64 by 32 bit division gives it, so 1.5 gives
+ * 0000.AAAA and -100.25 FFFF.FD73. A quotient that doesn't fit in 32 signed bits is 7FFFFFFF: scales 0, 1 and 2;
+ * -2 gives 80000000, which fits (scroll.md, #380: 328 lines; one that divides unsigned misses 104).
+ * //? The scale -1 (FFFFFFFF): its quotient, -2^32, doesn't fit either. The native gave 0, because its divider
+ * doesn't flag that overflow (#519), and the console's value isn't measured (scroll.md leaves it as a //?): here
+ * the nearest value that fits, 80000000, until the console says. */
 static FIXED
 _sgl_scale_step(FIXED scale)
 {
@@ -566,7 +556,8 @@ slScrScaleNbg1(FIXED x, FIXED y)
 	_sgl_fixed_write(ZMYIN1, _sgl_scale_step(y));
 }
 
-/* Byte number of ZMCTL: 0 its high byte, 1 its low one (round 2; the byte is replaced whole). */
+/* The number names the byte at ZMCTL's high byte + the number, replaced whole: 0 its high byte, 1 its low one
+ * (round 2), and from 88H on it is past 11FH: _sgl_byte_or (scroll.md, #380). */
 void
 slZoomMode(uint16_t number, uint16_t mode)
 {
@@ -575,14 +566,16 @@ slZoomMode(uint16_t number, uint16_t mode)
 
 /* -- Priority, color calculation and color offset -- */
 
-/* Byte number of PRINA and PRINB, and before and after them: -1 is PRISD's low byte (round 2). */
+/* The number, signed, names the byte at PRINA's high byte + the number: -1 is PRISD's low byte (round 2), and from
+ * 28H on, or before -F8H, it is outside the copy: _sgl_byte_or (scroll.md, #380). */
 void
 slPriority(int16_t number, uint16_t priority)
 {
 	_sgl_byte_or((int32_t)PRINA + number, 0, priority);
 }
 
-/* Byte number of CCRNA and CCRNB, and before and after them: -1 is CCRSD's low byte (round 2). */
+/* The number, signed, names the byte at CCRNA's high byte + the number: -1 is CCRSD's low byte (round 2), and from
+ * 18H on, or before -108H, it is outside the copy: _sgl_byte_or (scroll.md, #380). */
 void
 slColRate(int16_t number, uint16_t rate)
 {
@@ -635,7 +628,8 @@ slColorCalc(uint16_t mode)
 	_sgl_field_or(CCCTL, SGL_CCCTL_REPLACED, mode);
 }
 
-/* //? The high byte is 0 in all of its records, so whether it stays or goes to 0 isn't in spec/ (#380). */
+/* CCCTL's low byte becomes the argument's low byte, its high byte stays (scroll.md, #380: 102 lines from CCCTL
+ * FFFF, 0000, FF00, 00FF, 8000 and 5A5A; a copy that writes all 16 bits misses 83). */
 void
 slColorCalcOn(uint16_t screens)
 {
@@ -675,19 +669,26 @@ slColOffsetOn(uint16_t screens)
 	*_sgl_vdp2_reg(CLOFEN) = screens;
 }
 
-/* ORed into CLOFEN (round 2: 1, 0, 2 and 4 give 0001, 0001, 0003 and 0007). //? CLOFSL, the choice of offset,
- * is 0 in all of its records, so whether the screens' bits go to 0 there isn't in spec/ (#380). */
+/* The screens get color offset A: their bits ORed into CLOFEN and taken off CLOFSL, so a screen given offset B
+ * loses it; every other bit of both stays (scroll.md, #380: 153 lines from nine pairs of CLOFEN and CLOFSL; a copy
+ * that leaves CLOFSL alone misses 72). */
 void
 slColOffsetAUse(uint16_t screens)
 {
 	*_sgl_vdp2_reg(CLOFEN) |= screens;
+	*_sgl_vdp2_reg(CLOFSL) &= (uint16_t)~screens;
 }
 
-/* The argument in CLOFEN, and ORed into CLOFSL (round 2: 1, 0 and 2 give 0001, 0001 and 0003 there). */
+/* The screens get color offset B: their bits ORed into both CLOFEN and CLOFSL; every other bit stays (scroll.md,
+ * #380: 153 lines; a copy that clears them in CLOFSL, as slColOffsetAUse does, misses 144). The section's round 2
+ * disagrees: there CLOFEN is the argument alone (1, 0 and 2 gave 0001, 0000 and 0002). #380 is the one chosen: it is
+ * the later sweep, on a named build, from nine starting pairs, forward and reversed, and its "When" (no VDP2 write
+ * during any of 408 calls) contradicts round 2's (18 of 18 during) too, as slPlaneNbg0's does: round 2's program
+ * for this function didn't see what #380 saw. //? Why round 2 saw CLOFEN replaced isn't known (spec side). */
 void
 slColOffsetBUse(uint16_t screens)
 {
-	*_sgl_vdp2_reg(CLOFEN) = screens;
+	*_sgl_vdp2_reg(CLOFEN) |= screens;
 	*_sgl_vdp2_reg(CLOFSL) |= screens;
 }
 
@@ -699,15 +700,297 @@ slRparaMode(uint16_t mode)
 	*_sgl_vdp2_reg(RPMD) = mode;
 }
 
-/* The color at the address, and the address in words in BKTAU and BKTAL: 25E3FFFEH gives 12F1 and FFFF, which is
- * BKTAL's base value. Round 1 gives the color at two addresses. //? One address's registers are measured, so
- * whether the address is cut to the 18 bits the VDP2 reads, or BKTAU's bit 15 stays, isn't in spec/ (#380). */
+/* The color at the address, and BKTAU and BKTAL, as one longword, the address in words (vdp2/fields.h), all 32
+ * bits: nothing of the old BKTA stays, BKTAU's bit 15 included, and the address isn't cut to the bits the VDP2 reads
+ * (scroll.md, #380: 0x25E3FFFE gives 12F1 and FFFF, 0x05E3FFFE 02F1 and FFFF; 125 lines). //? An address with bit
+ * 31 or bit 0 set isn't measured: here the shift is logical, and the color is written at the address as given. */
 void
 slBack1ColSet(void *address, uint16_t color)
 {
-	const uint32_t words = _sgl_address(address) / sizeof(uint16_t);
+	const uint32_t words = vdp2_fields_word_address(_sgl_address(address));
 
 	_sgl_bus_write16(_sgl_address(address), color);
 	*_sgl_vdp2_reg(BKTAU) = (uint16_t)(words >> SGL_FIXED_BITS);
 	*_sgl_vdp2_reg(BKTAL) = (uint16_t)words;
+}
+
+/* -- The rotation parameter tables and the coefficient table (#380, #250) -- */
+
+/* SGL's copy of the two tables, A and B, in the VDP2's layout (vdp2/fields.h), each value a longword as the VDP2
+ * reads it. Every V-blank-in takes both to VDP2 VRAM, 60H bytes each, table A where slRparaInitSet was told and B
+ * 80H after it, whether they changed or not; the 20H after each isn't written (scroll.md, slRparaInitSet: a
+ * longword the program marked in VRAM holds SGL's value again after the next V-blank). Until slRparaInitSet the
+ * tables are slInitSystem's, where RPTA points. */
+#define SGL_RPARA_A		0
+#define SGL_RPARA_B		1
+#define SGL_RPARA_COUNT		2
+#define SGL_LONG_BYTES		4
+#define SGL_FIXED_ONE_UNIT	0x00010000	/* 1.0 */
+
+static uint32_t _sgl_rotation[SGL_RPARA_COUNT][VDP2_FIELDS_RPT_LONGS];
+static uint32_t _sgl_rotation_address;
+static uint32_t _sgl_rotation_current = SGL_RPARA_A;
+
+void
+_sgl_rotation_init(uint32_t address, const uint8_t *tables)
+{
+	for (uint32_t t = 0; t < SGL_RPARA_COUNT; t++) {
+		const uint8_t * const table = &tables[t * VDP2_FIELDS_RPT_B_OFFSET];
+
+		for (uint32_t k = 0; k < VDP2_FIELDS_RPT_LONGS; k++) {
+			const uint8_t * const b = &table[k * SGL_LONG_BYTES];
+
+			_sgl_rotation[t][k] = ((uint32_t)b[0] << 24) | ((uint32_t)b[1] << 16) | ((uint32_t)b[2] << 8) |
+			    (uint32_t)b[3];
+		}
+	}
+	_sgl_rotation_address = address;
+	_sgl_rotation_current = SGL_RPARA_A;
+}
+
+void
+_sgl_rotation_commit(void)
+{
+	for (uint32_t t = 0; t < SGL_RPARA_COUNT; t++) {
+		const uint32_t table = _sgl_rotation_address + t * VDP2_FIELDS_RPT_B_OFFSET;
+
+		for (uint32_t k = 0; k < VDP2_FIELDS_RPT_LONGS; k++) {
+			const uint32_t value = _sgl_rotation[t][k];
+
+			_sgl_bus_write16(table + k * SGL_LONG_BYTES, (uint16_t)(value >> VDP2_FIELDS_RPT_HIGH_SHIFT));
+			_sgl_bus_write16(table + k * SGL_LONG_BYTES + sizeof(uint16_t), (uint16_t)value);
+		}
+	}
+}
+
+static uint32_t
+_sgl_rpt_pair(uint32_t high, uint32_t low)
+{
+	return ((high & SGL_WORD_MASK) << VDP2_FIELDS_RPT_HIGH_SHIFT) | (low & SGL_WORD_MASK);
+}
+
+/* Table A at the address and B 80H after it; RPTAU and RPTAL, as one longword, the address in words, all 32 bits
+ * (0x25E7FF00 gives 12F3 and FF80). Both tables get the same values: dYst, dX, A, E, kx and ky 1.0, Px and Cx half
+ * the screen's width and Py and Cy half its height, Pz and Cz the screen's distance (slPerspective's), and 0 in the
+ * rest, but KAst, dKAst and dKAx, which keep what the tables held (scroll.md, #250, #380: the 22 resolutions).
+ * //? The distance's fraction: every distance measured was whole, and Pz is whole dots (ST-058-R2 Figure 6.2):
+ * here it is cut. Whether SGL's V-blank copy goes where RPTA says or to an address kept beside it isn't measured;
+ * both are the same address here. */
+void
+slRparaInitSet(ROTSCROLL *address)
+{
+	const uint32_t a = _sgl_address(address);
+	const uint32_t words = vdp2_fields_word_address(a);
+	const uint32_t half_width = _sgl_system.width / 2;
+	const uint32_t half_height = _sgl_system.height / 2;
+	const uint32_t distance = (uint32_t)_sgl_system.screen_dist >> SGL_FIXED_BITS;
+
+	*_sgl_vdp2_reg(RPTAU) = (uint16_t)(words >> SGL_FIXED_BITS);
+	*_sgl_vdp2_reg(RPTAL) = (uint16_t)words;
+	_sgl_rotation_address = a;
+
+	for (uint32_t t = 0; t < SGL_RPARA_COUNT; t++) {
+		uint32_t * const r = _sgl_rotation[t];
+
+		for (uint32_t k = 0; k < VDP2_FIELDS_RPT_KAST; k++) {
+			r[k] = 0;
+		}
+		r[VDP2_FIELDS_RPT_DYST] = SGL_FIXED_ONE_UNIT;
+		r[VDP2_FIELDS_RPT_DX] = SGL_FIXED_ONE_UNIT;
+		r[VDP2_FIELDS_RPT_A] = SGL_FIXED_ONE_UNIT;
+		r[VDP2_FIELDS_RPT_E] = SGL_FIXED_ONE_UNIT;
+		r[VDP2_FIELDS_RPT_KX] = SGL_FIXED_ONE_UNIT;
+		r[VDP2_FIELDS_RPT_KY] = SGL_FIXED_ONE_UNIT;
+		r[VDP2_FIELDS_RPT_PX_PY] = _sgl_rpt_pair(half_width, half_height);
+		r[VDP2_FIELDS_RPT_CX_CY] = _sgl_rpt_pair(half_width, half_height);
+		r[VDP2_FIELDS_RPT_PZ] = _sgl_rpt_pair(distance, 0);
+		r[VDP2_FIELDS_RPT_CZ] = _sgl_rpt_pair(distance, 0);
+	}
+}
+
+/* 0 chooses table A for slScrMatSet, and every other value B; A before any call (scroll.md, #250, #380). */
+void
+slCurRpara(uint16_t which)
+{
+	_sgl_rotation_current = (which == 0) ? SGL_RPARA_A : SGL_RPARA_B;
+}
+
+/* The dot and line slScrMatSet's coefficient addresses span: the screen's last ones, but in the widths of 640 and
+ * 704 half the width less 1 and half the height less 1 (scroll.md, #380: 22 resolutions; with 319 and 223 in every
+ * one it misses 96 of 198 tables). */
+#define SGL_KTABLE_SPAN		511	/* the coefficient's address goes from 0 to 511 over the screen's corners */
+#define SGL_KTABLE_NONE		0x7FFFFFFF	/* KAst, dKAst and dKAx with q at 0 */
+#define SGL_HIRES_640		640
+#define SGL_HIRES_704		704
+
+static void
+_sgl_screen_last(uint32_t *w, uint32_t *h)
+{
+	if ((_sgl_system.width == SGL_HIRES_640) || (_sgl_system.width == SGL_HIRES_704)) {
+		*w = _sgl_system.width / 2 - 1;
+		*h = _sgl_system.height / 2 - 1;
+	} else {
+		*w = _sgl_system.width - 1u;
+		*h = _sgl_system.height - 1u;
+	}
+}
+
+static uint32_t
+_sgl_abs(FIXED v)
+{
+	return (v < 0) ? (uint32_t)0 - (uint32_t)v : (uint32_t)v;
+}
+
+/* The current matrix, M, in the table slCurRpara chose (scroll.md, #250, #380; records/slScrMatSet.txt):
+ * - A, B and C are M00, M10 and M20, D, E and F M01, M11 and M21;
+ * - Mx and My the translation less the table's Cx and Cy;
+ * - KAst, dKAst and dKAx from x = M02 and y = M12, with W and H the screen's last dot and line (_sgl_screen_last):
+ *   q = (W |x| + H |y|) / 511, rounded down, in FIXED's units; dKAx = (x << 16) / q and dKAst = (y << 16) / q, cut
+ *   toward 0, both with their signs changed when tz is above 0, as x and y are for KAst; KAst = ((W (-x) when x is
+ *   negative + H (-y) when y is negative) << 16) / q; all three 7FFFFFFF with q at 0;
+ * - the rest of the table stays.
+ * //? W |x| + H |y| from 2^31 on isn't measured: in records/slScrMatSet.txt's one such case SGL's KAst, dKAst and
+ * dKAx aren't the rule's (KAst 01FF0005, dKAst FFFFFFFE, dKAx 00020B41), and the 32-bit unsigned sum here doesn't
+ * give them either; sgl_registers checks that case without those three. Whether Mx reads the table's Cx or a center
+ * kept beside it isn't measured (the same in every case). */
+void
+slScrMatSet(void)
+{
+	FIXED (* const m)[SGL_MATRIX_COLS] = SGL_CURRENT_MATRIX;
+	uint32_t * const r = _sgl_rotation[_sgl_rotation_current];
+	const int32_t cx = (int16_t)(r[VDP2_FIELDS_RPT_CX_CY] >> VDP2_FIELDS_RPT_HIGH_SHIFT);
+	const int32_t cy = (int16_t)(r[VDP2_FIELDS_RPT_CX_CY] & SGL_WORD_MASK);
+	FIXED x = m[0][2];
+	FIXED y = m[1][2];
+	uint32_t w, h;
+
+	r[VDP2_FIELDS_RPT_A] = (uint32_t)m[0][0];
+	r[VDP2_FIELDS_RPT_B] = (uint32_t)m[1][0];
+	r[VDP2_FIELDS_RPT_C] = (uint32_t)m[2][0];
+	r[VDP2_FIELDS_RPT_D] = (uint32_t)m[0][1];
+	r[VDP2_FIELDS_RPT_E] = (uint32_t)m[1][1];
+	r[VDP2_FIELDS_RPT_F] = (uint32_t)m[2][1];
+	r[VDP2_FIELDS_RPT_MX] = (uint32_t)m[SGL_MATRIX_ROW_T][0] - ((uint32_t)cx << SGL_FIXED_BITS);
+	r[VDP2_FIELDS_RPT_MY] = (uint32_t)m[SGL_MATRIX_ROW_T][1] - ((uint32_t)cy << SGL_FIXED_BITS);
+
+	_sgl_screen_last(&w, &h);
+
+	const uint32_t q = (w * _sgl_abs(x) + h * _sgl_abs(y)) / SGL_KTABLE_SPAN;
+
+	if (q == 0) {
+		r[VDP2_FIELDS_RPT_KAST] = SGL_KTABLE_NONE;
+		r[VDP2_FIELDS_RPT_DKAST] = SGL_KTABLE_NONE;
+		r[VDP2_FIELDS_RPT_DKAX] = SGL_KTABLE_NONE;
+		return;
+	}
+
+	if (m[SGL_MATRIX_ROW_T][2] > 0) {
+		x = (FIXED)((uint32_t)0 - (uint32_t)x);
+		y = (FIXED)((uint32_t)0 - (uint32_t)y);
+	}
+
+	const uint32_t start = ((x < 0) ? w * _sgl_abs(x) : 0) + ((y < 0) ? h * _sgl_abs(y) : 0);
+
+	r[VDP2_FIELDS_RPT_DKAX] = (uint32_t)(int32_t)(((int64_t)x * SGL_FIXED_ONE_UNIT) / (int64_t)q);
+	r[VDP2_FIELDS_RPT_DKAST] = (uint32_t)(int32_t)(((int64_t)y * SGL_FIXED_ONE_UNIT) / (int64_t)q);
+	r[VDP2_FIELDS_RPT_KAST] = (uint32_t)(((uint64_t)start << SGL_FIXED_BITS) / q);
+}
+
+/* The current matrix becomes its inverse, as slInversMatrix makes it, and then its third row changes sign, so it
+ * turns the screen to the plane for slScrMatSet; the translation row is slInversMatrix's (scroll.md, #250: 2000
+ * matrices). Its arithmetic is slInversMatrix's (math.c), with what that one doesn't reach yet (#256). */
+void
+slScrMatConv(void)
+{
+	FIXED (* const m)[SGL_MATRIX_COLS] = SGL_CURRENT_MATRIX;
+
+	slInversMatrix();
+	for (uint32_t j = 0; j < SGL_MATRIX_COLS; j++) {
+		m[2][j] = (FIXED)((uint32_t)0 - (uint32_t)m[2][j]);
+	}
+}
+
+/* slKtableRA and slKtableRB's mode: its bit 1 is the VDP2's coefficient size bit (RxKDBS, vdp2/fields.h), and its
+ * bit 5, K_DOT, which isn't one of KTCTL's, is what makes SGL give the coefficient's bank to the coefficient table
+ * in RAMCTL (scroll.md, #380). */
+#define SGL_KTABLE_DOT		0x0020
+
+/* The coefficient table at the address for one rotation parameter (scroll.md, #380: 552 lines from seven RAMCTL
+ * values and KTCTL and KTAOF FFFF and 5A5A; a copy that leaves RAMCTL alone misses 272, one with the word size
+ * turned over gets 170 tables wrong):
+ * - KTCTL's byte for the parameter is cleared and the mode ORed over it: for A all 16 bits of the mode (bits 8 and
+ *   up reach B's byte), for B its low byte shifted into the high one;
+ * - KTAOF's byte for the parameter is cleared and gets the coefficient's number's bits 18 to 16, and the table's
+ *   KAst its bits 15 to 0 (vdp2/fields.h);
+ * - with the mode's bit 5, RAMCTL gives the address's bank to the coefficient table (_sgl_bank_use);
+ * - nothing in the other table, and nothing in VDP2 during the call.
+ * //? An address outside VDP2 VRAM isn't measured. */
+static void
+_sgl_ktable(uint32_t table, uint32_t byte_mask, uint32_t shift, uint32_t mode_mask, const void *address,
+    uint16_t mode)
+{
+	const uint32_t a = _sgl_address(address);
+	const uint32_t number = vdp2_fields_coefficient_number(a, (mode & VDP2_FIELDS_KTCTL_KDBS) != 0);
+	uint16_t * const ktctl = _sgl_vdp2_reg(KTCTL);
+	uint16_t * const ktaof = _sgl_vdp2_reg(KTAOF);
+
+	*ktctl = (uint16_t)((*ktctl & ~byte_mask) | (((uint32_t)mode & mode_mask) << shift));
+	*ktaof = (uint16_t)((*ktaof & ~byte_mask) | (vdp2_fields_ktaos(number) << shift));
+	if ((mode & SGL_KTABLE_DOT) != 0) {
+		_sgl_bank_use(vdp2_fields_vram_bank(a), VDP2_FIELDS_RDBS_COEFFICIENT);
+	}
+	_sgl_rotation[table][VDP2_FIELDS_RPT_KAST] = vdp2_fields_kast(number);
+}
+
+void
+slKtableRA(void *address, uint16_t mode)
+{
+	_sgl_ktable(SGL_RPARA_A, VDP2_FIELDS_KTCTL_RA_MASK, 0, SGL_WORD_MASK, address, mode);
+}
+
+void
+slKtableRB(void *address, uint16_t mode)
+{
+	_sgl_ktable(SGL_RPARA_B, VDP2_FIELDS_KTCTL_RA_MASK << VDP2_FIELDS_KTCTL_RB_SHIFT, VDP2_FIELDS_KTCTL_RB_SHIFT,
+	    SGL_BYTE_MASK, address, mode);
+}
+
+/* SGL's perspective coefficient table, 32768 two-word coefficients written to the address during the call
+ * (scroll.md, #250: its SHA-256; #380: the same in four resolutions and two perspectives, and off a bank's start).
+ * Longword i, with n = i - 16384: the transparency bit and all seven line color bits for n below 2; from 2 on, the
+ * coefficient 800000H / n (128 / n), rounded down, with 127 - (n + 6) / 8, never below 0, as its line color
+ * (ST-058-R2 Figure 6.7). //? An address that isn't a multiple of 4 isn't measured. */
+#define SGL_KTABLE_LONGS	32768
+#define SGL_KTABLE_MIDDLE	16384
+#define SGL_KTABLE_FIRST_N	2
+#define SGL_KTABLE_NUMERATOR	0x800000L
+#define SGL_KTABLE_LINE_TOP	127
+#define SGL_KTABLE_LINE_ROUND	6
+#define SGL_KTABLE_LINE_STEP	8
+#define SGL_KTABLE_LINE_ALL	0x7FUL
+
+void
+slMakeKtable(void *address)
+{
+	const uint32_t a = _sgl_address(address);
+
+	for (int32_t i = 0; i < SGL_KTABLE_LONGS; i++) {
+		const int32_t n = i - SGL_KTABLE_MIDDLE;
+		uint32_t value;
+
+		if (n < SGL_KTABLE_FIRST_N) {
+			value = VDP2_FIELDS_COEFF_TRANSPARENT | (SGL_KTABLE_LINE_ALL << VDP2_FIELDS_COEFF_LINE_SHIFT);
+		} else {
+			int32_t line = SGL_KTABLE_LINE_TOP - (n + SGL_KTABLE_LINE_ROUND) / SGL_KTABLE_LINE_STEP;
+
+			if (line < 0) {
+				line = 0;
+			}
+			value = ((uint32_t)line << VDP2_FIELDS_COEFF_LINE_SHIFT) |
+			    ((uint32_t)(SGL_KTABLE_NUMERATOR / n) & VDP2_FIELDS_COEFF_VALUE_MASK);
+		}
+
+		_sgl_bus_write16(a + (uint32_t)i * SGL_LONG_BYTES, (uint16_t)(value >> VDP2_FIELDS_RPT_HIGH_SHIFT));
+		_sgl_bus_write16(a + (uint32_t)i * SGL_LONG_BYTES + sizeof(uint16_t), (uint16_t)value);
+	}
 }

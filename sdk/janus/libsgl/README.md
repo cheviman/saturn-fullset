@@ -44,7 +44,9 @@ layer's setters, not on them:
   `plane_banks_check` to judge a set of cycle patterns by Table 3.4 and Figure 3.5 of ST-058-R2. Where
   `spec/` gives SGL a value the hardware's rule doesn't, `spec/` wins: the face is judged against SGL. So
   slPage doesn't use `pattern_name.h`: which address bits it takes don't depend on the character number's size,
-  as the hardware's do. None of the 53 scroll functions needs any of these.
+  as the hardware's do. None of the 61 scroll functions needs any of these. The VDP2's own field and address rules
+  (where a field is, an address's bank, page and coefficient number, the rotation table's layout) are Janus's
+  `vdp2/fields.h` (#484), which `scroll.c` calls; what is SGL's stays in `scroll.c`.
 - **The VDP1's list is libsgl's own** (`list.c`, #271), not the layer's `draw_list`, whose behavior stays as it
   is. `draw_list` opens its list once and sorts all of it together; a frame of SGL's can have a second window in
   the middle, with two tables of its own, and each window is sorted alone. `draw_list` stops the program with an
@@ -74,16 +76,16 @@ The first replays scroll.md's records on the PC, register by register. The other
 `spec/sgl/records/list_*.txt` on the PC and on the native, comparing VDP1's tables word by word and what each call
 returns. Both read the calls and the values from `spec/` when they run. Anything they can't read or replay fails
 unless it is listed with its reason, and each run's counts must be the ones its records have. On Windows, gcc is
-WSL's.
+WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`).
 
-## Where it stands (30-11-2026)
+## Where it stands (30-11-2026; scroll 07-12-2026)
 
 | module | functions | done | missing, and what each one waits for |
 |---|---|---|---|
 | system | 14 | 9 | slCheckIntBackSet (#252), slIntFunction, slSlaveFunc, SYS_CheckTrack and SYS_Exit (#250, #251): no record. slSynch's own `//?` are #257's |
 | event | 9 | 9 | #16 waits for its verdict; #331's answers are in (#402), but a MaxEvents above 256 and a take above 7FFF other than FFFF, which event.md didn't run |
 | math | 25 | 23 | slCheckOnScreen and slConvert3Dto2DFX: no rule (#256); slInversMatrix and slLookAt aren't exact in every case (#256) |
-| scroll | 62 | 53 | slKtableRA, slKtableRB, slMakeKtable, slMapNbg2, slScrAutoDisp, slScrMatConv and slScrMatSet (#380); slCurRpara and slRparaInitSet (#250) |
+| scroll | 62 | 61 | slScrAutoDisp: the rule that chooses its cycle patterns isn't derived (#522) |
 | sprite | 3 | 3 | none: slDispSpriteHV turns by #361's sine (#401) |
 | polygon | 17 | 6 (slWindow, slZdspLevel, slPutPolygon, slPutPolygonS, slPutPolygonX, slDispPolygon) | slPerspective, and the options of a model's faces (#386); the light, depth, Gouraud and near clip ones (#250) |
 | peripheral, print, sound, cd, cinepak | 67 | 0 | not written: most have no record (#250, #251, #252) |
@@ -146,12 +148,18 @@ WSL's.
     ```
     `slCheckIntBackSet`, `slIntFunction`, `slSlaveFunc`, `SYS_CheckTrack` and `SYS_Exit` are not there: system.md
     has no record of them.
-  - **scroll** (`scroll.c`): 53 of its 62 functions, each checked against its records by `py
-    sdk/tests/sgl_registers.py --cc gcc` (built and run on the PC, the copy of the registers in an array): every
-    call of round 1 and round 2, and #270's runs, replayed in order from the base state, with all 144 registers
-    compared after each: 6797 states, #270's 5928 of 5928 among them, with no difference. Round 2's lines keep
-    what the ones before them left, which 28-11's drafts of six functions hadn't taken into account
-    (`scroll.c`'s header). What the functions still leave as `//?`, and the nine that aren't there, are in #380.
+  - **scroll** (`scroll.c`): 61 of its 62 functions, each checked against its records and its rules by `py
+    sdk/tests/sgl_registers.py --cc gcc` (built and run on the PC, the copy of the registers in an array between
+    guard words): every call of round 1 and round 2, #270's runs, and the sweeps of #380's rules, replayed in order
+    from the base state, with all 144 registers compared after each, and the rotation tables in VRAM after the
+    V-blank's copy: 18863 states in 64 runs (07-12-2026, Windows), #270's 5928 of 5928 among them, with no
+    difference. Round 2's lines keep what the ones before them left, which 28-11's drafts of six functions hadn't
+    taken into account (`scroll.c`'s header). The rotation parameter functions (#521): slRparaInitSet, slCurRpara,
+    slScrMatSet (records/slScrMatSet.txt's 480 tables; the one past 2^31 without KAst, dKAst and dKAx), slScrMatConv
+    (3 of the 240 cases checked, the others need slInversMatrix's #256), slKtableRA/RB, slMakeKtable (its SHA-256)
+    and slMapNbg2. A number past 11FH writes nothing (docs/decisions.md). slColOffsetBUse follows #380, which its
+    round 2 contradicts (set aside, with the reason). `--controls` also runs 16 copies of `scroll.c` with one rule
+    broken in each, which must fail. slScrAutoDisp isn't there: its rule for the cycle patterns isn't derived (#522).
   - **event** (`event.c`, #16): all nine of event.md's functions (slInitEvent, slSetEvent, slSetEventNext,
     slCloseEvent, slExecuteEvent, slGetEvent, slReturnEvent, slGetWork, slReturnWork) and the list's five
     variables (EventTop, EventLast, EventNow, EventCount, WorkCount), in libsgl's own memory, not at SGL's
