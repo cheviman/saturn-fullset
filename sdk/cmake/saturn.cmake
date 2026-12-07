@@ -5,8 +5,9 @@
 #               BUILTIN_ASSETS (bin2o) links them; saturn_add_program(): the same program stopped at
 #               its binary, as build.post.bin.mk stops; both take a program's own specs and linker
 #               script (SH_SPECS); saturn_add_asset(): a source asset the build converts into the program;
-#               saturn_add_dsp_program(): an SCU DSP program the build assembles into the program (#49).
-# Version:      0.13.0
+#               saturn_add_dsp_program(): an SCU DSP program the build assembles into the program (#49);
+#               saturn_target_compile(): an outside library's targets compiled as a program's sources (#500).
+# Version:      0.14.0
 # Created:      17-11-2026
 # Modified:     07-12-2026
 # Author:       Sebastian Toyos
@@ -117,6 +118,21 @@
 # that asks for CRASH_SYMBOLS ON stops the configure, and one with the default configures and stops when its Debug
 # .bin is built.
 # A program whose symbols would take it past its heap's end doesn't build, and the error gives both sizes (#410).
+#
+#   saturn_target_compile(<target>...)    # an outside library's own targets, compiled as a program's sources (#500)
+#
+# A library that brings its own CMake (add_subdirectory of its checkout: libGimbal, sh4zam, cglm) makes its targets
+# with the toolchain alone, so they would compile with none of what a program's sources get. This gives each target
+# saturn_add_disc's compile for a program with no SPECS of its own: Janus's compile options and its Release or Debug
+# flags (SATURN_PROGRAM_COMPILE_OPTIONS, SATURN_PROGRAM_JANUS_FLAGS, below), janus.specs and janus-assert.specs (NDEBUG
+# unless DEBUG), the stage's include folders and definitions (saturn_program's), and the stage built before the target
+# compiles. Not the log's threshold, which is a program's (LOG_LEVEL): a library's own log lines take <sys/log.h>'s
+# default. The include folders, definitions and the order are taken from saturn_program as properties, PRIVATE, and
+# not by linking it: a library that installs and exports its target (cglm) can't name saturn_program in its link,
+# since the export would need saturn_program in it too, and a library's CMake may link with either signature, which
+# CMake doesn't let one target mix (libGimbal the plain one, sh4zam the keyword one). The discs link saturn_program
+# themselves. The stage's include/ stays a system folder, as a program's: the library's warnings about Janus's headers
+# stay out. Call it after the library's add_subdirectory, with the targets that compile (not INTERFACE ones).
 #
 #   saturn_add_asset(<name> <source>      # a program saturn_add_disc or saturn_add_program made, and the asset's file
 #   	FORMAT rgb555|pal4|pal8|tile4|tile8|sprite4|sprite8|sprite16|mesh|pcm|font|strings|song|qoa
@@ -1004,6 +1020,31 @@ function(saturn_add_disc name)
 		COMMENT "Disc image ${name}.iso"
 		VERBATIM)
 	add_custom_target(${name}_disc ALL DEPENDS "${_iso}" "${_cue}")
+endfunction()
+
+function(saturn_target_compile)
+	if(NOT ARGN)
+		message(FATAL_ERROR "saturn_target_compile: no target given")
+	endif()
+	get_property(_options GLOBAL PROPERTY SATURN_PROGRAM_COMPILE_OPTIONS)
+	get_property(_janus_flags GLOBAL PROPERTY SATURN_PROGRAM_JANUS_FLAGS)
+	foreach(_target IN LISTS ARGN)
+		if(NOT TARGET ${_target})
+			message(FATAL_ERROR "saturn_target_compile: no target ${_target}")
+		endif()
+		get_target_property(_type ${_target} TYPE)
+		if(_type STREQUAL "INTERFACE_LIBRARY")
+			message(FATAL_ERROR "saturn_target_compile: ${_target} is an INTERFACE library, which compiles nothing")
+		endif()
+		# _saturn_program's compile for a program with no SPECS, in its order.
+		target_compile_options(${_target} PRIVATE "${_options}" "${_janus_flags}" "-B${SATURN_JANUS_STAGE}/lib"
+			-specs=janus.specs "-specs=${CMAKE_CURRENT_FUNCTION_LIST_DIR}/janus-assert.specs")
+		target_include_directories(${_target} SYSTEM PRIVATE
+			"$<TARGET_PROPERTY:saturn_program,INTERFACE_SYSTEM_INCLUDE_DIRECTORIES>")
+		target_include_directories(${_target} PRIVATE "$<TARGET_PROPERTY:saturn_program,INTERFACE_INCLUDE_DIRECTORIES>")
+		target_compile_definitions(${_target} PRIVATE "$<TARGET_PROPERTY:saturn_program,INTERFACE_COMPILE_DEFINITIONS>")
+		add_dependencies(${_target} saturn_program)
+	endforeach()
 endfunction()
 
 function(saturn_add_asset name source)

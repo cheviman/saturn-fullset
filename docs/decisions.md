@@ -7736,6 +7736,31 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `program_specs.py` against an installed SDK pass; hello, pong and music's `.bin` are byte-identical to 977c661d's.
   **Not measured:** Linux and macOS; the console; `LOW_WORK_RAM_SECTIONS` from an installed SDK.
 
+### saturn_target_compile: a library's own CMake targets compile as a program's sources (#500, 07-12-2026)
+
+- **The gap:** a library added with `add_subdirectory` (libGimbal, sh4zam, cglm) makes its targets with the
+  toolchain alone, without Janus's options, flags, specs, include folders or definitions. `tests/libgimbal` and
+  `tests/sh4zam` each wrote the same loop by hand (#95, #96), in three forms: linking `saturn_program` with the plain
+  signature (libGimbal's CMake links its libraries with it), with the keyword one (sh4zam's), and, for cglm, which
+  installs and exports its target, taking `saturn_program`'s properties, since the export would need
+  `saturn_program` in it.
+- **Now** `saturn_target_compile(<target>...)` in `saturn.cmake` gives every target the third form, which serves all
+  three: `_saturn_program`'s compile for a program with no SPECS (SATURN_PROGRAM_COMPILE_OPTIONS,
+  SATURN_PROGRAM_JANUS_FLAGS, `-B` the stage, `janus.specs`, `janus-assert.specs`), `saturn_program`'s include folders
+  (its system ones as system) and definitions as PRIVATE properties, and `add_dependencies` on it. A program's log
+  threshold is not given: a library's log lines take `<sys/log.h>`'s default. A name that is no target, and an
+  INTERFACE library, stop the configure.
+- **What changed in the compiles** (`ninja -t compdb` of both projects, configured before and after, the build
+  folder and libGimbal's build time taken out): of 306 objects of `tests/libgimbal` 174 have the same command and
+  132 the same flags in another order; of 361 of `tests/sh4zam`, 235 the same, 80 another order, and cglm's 46 take
+  the stage's `include` with `-isystem` where they had `-I`. The order: the stage's `include/janus` now comes before
+  tinycthread's `source`, which libGimbal's objects get from linking tinycthread; the two folders have no file name
+  in common, so no `#include` finds another file.
+- **Measured, 07-12-2026, Windows** (Ninja, Release, the round's `chevoz_headless`, BIOS 1.01a (U)): `libgimbal.py`
+  passes (13 discs, 1121 cases as on the host, the control stopping in GblHashTestSuite, the registry's 55 blocks
+  and 15,244 bytes as before); `sh4zam.py` passes (7 discs, 415 cases, the control failing). **Not measured:** Linux
+  and macOS.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

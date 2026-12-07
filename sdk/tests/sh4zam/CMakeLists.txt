@@ -2,7 +2,7 @@
 # Description:  sh4zam's own unit tests on Janus (#96): the fork's Sh4zamTests, built by the fork's CMake on the
 #               Saturn target (SHZ_SH2) into a disc per suite, with the libGimbal fork (#95) as their framework and
 #               cglm as their reference; each report goes out through printf and --sci-out.
-# Version:      0.2.0
+# Version:      0.3.0
 # Created:      05-12-2026
 # Modified:     07-12-2026
 # Author:       Sebastian Toyos
@@ -86,23 +86,6 @@ if(NOT _saturn)
 	return()
 endif()
 
-#? The libraries take Janus's compile as a program's sources do, as tests/libgimbal does it (the SDK has no
-#  function for it; the issue is proposed in #95's report).
-get_property(_options GLOBAL PROPERTY SATURN_PROGRAM_COMPILE_OPTIONS)
-get_property(_janus_flags GLOBAL PROPERTY SATURN_PROGRAM_JANUS_FLAGS)
-foreach(_lib IN ITEMS libGimbal tinycthread TinyRegexC lz4_static cglm sh4zam)
-	target_compile_options(${_lib} PRIVATE "${_options}" "${_janus_flags}" "-B${SATURN_JANUS_STAGE}/lib" -specs=janus.specs
-		"-specs=${SATURN_SDK}/cmake/janus-assert.specs")
-	# saturn_program's include folders, definitions and the stage built first. cglm installs and exports its
-	# target, and an export can't name saturn_program, so cglm takes them as properties; sh4zam links with the
-	# keyword signature (its CMakeLists.txt), the others with the plain one.
-	if(_lib STREQUAL "cglm")
-		target_include_directories(${_lib} PRIVATE $<TARGET_PROPERTY:saturn_program,INTERFACE_INCLUDE_DIRECTORIES>)
-		target_compile_definitions(${_lib} PRIVATE $<TARGET_PROPERTY:saturn_program,INTERFACE_COMPILE_DEFINITIONS>)
-		add_dependencies(${_lib} saturn_program)
-	elseif(_lib STREQUAL "sh4zam")
-		target_link_libraries(${_lib} PRIVATE saturn_program)
-	else()
-		target_link_libraries(${_lib} saturn_program)
-	endif()
-endforeach()
+# The libraries take Janus's compile, as a program's sources do (saturn_target_compile, #500), cglm too: it installs
+# and exports its target, which the function's properties leave as it is.
+saturn_target_compile(libGimbal tinycthread TinyRegexC lz4_static cglm sh4zam)

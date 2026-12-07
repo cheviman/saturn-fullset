@@ -2164,6 +2164,21 @@ registers libGimbal's types against the same program without the call: `.text` +
 python3 sdk/tests/libgimbal.py build/sdk --libgimbal <fork>
 ```
 
+A library that brings its own CMake, added with `add_subdirectory`, makes its targets with the toolchain alone, so
+they would compile with none of what a program's sources get. `saturn_target_compile(<target>...)` (#500) gives each
+target a program's compile: Janus's options and its Release or Debug flags, `janus.specs` and `janus-assert.specs`,
+the stage's include folders (system folders, as a program's are) and definitions, and the stage built before it; not
+a program's log threshold, so a library's log lines take `<sys/log.h>`'s default. It takes them as properties and
+doesn't link `saturn_program`, so it serves a library that installs and exports its target (cglm, whose export would
+need `saturn_program` too) and one whose CMake links with either signature of `target_link_libraries` (libGimbal the
+plain one, sh4zam the keyword one), which CMake doesn't let one target mix; the discs link `saturn_program`
+themselves. It refuses a name that is no target and an INTERFACE library, which compiles nothing.
+
+```cmake
+add_subdirectory("${LIBGIMBAL_DIR}" libgimbal)
+saturn_target_compile(libGimbal tinycthread TinyRegexC lz4_static)
+```
+
 The linear algebra of sh4zam (MIT) builds on its Saturn target and its own tests pass on the float API (#96): the
 fork cheviman/sh4zam, branch saturn, given as `--sh4zam DIR`, with the libGimbal fork above as its test framework
 and cglm (MIT, at the commit sh4zam's submodule pins, `--cglm DIR`) as its reference. On `__SH2__` the fork's target
