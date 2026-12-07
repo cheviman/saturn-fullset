@@ -2,9 +2,9 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.6.2
+	Version:      0.6.3
 	Created:      28-11-2026
-	Modified:     06-12-2026
+	Modified:     07-12-2026 (0.6.3: SpriteBuf's entries and halves, sgl_list.py's counts, #509, #511)
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -51,8 +51,10 @@ layer's setters, not on them:
   assert on a full list or a coordinate out of range, where SGL's calls return 0. It writes its three opening tables
   and the end whole, and libsgl writes the words system.md's rule gives and leaves the others (#319, #350). And it
   makes every table from its own description, so it can't hold a SPRITE's words as they are given, or a model that is read only at slSynch.
-  libsgl's list uses the program's work area: 72 bytes of SpriteBuf for each command, SortList for the SCU's
-  indirect table (12 bytes for each one), and 16 bytes of Pbuffer for each point.
+  libsgl's list uses the program's work area as sprite.md says SGL does (#509): each command is built in a 36-byte
+  entry of SpriteBuf, in the half of the frame (two halves that alternate at each slSynch), SortList holds the SCU's
+  indirect table (12 bytes for each command), and Pbuffer 16 bytes for each point. The models a frame draws at
+  slSynch are kept on Janus's heap, not in SpriteBuf, whose words SGL leaves as they were.
 
 ## Checking it
 
@@ -179,14 +181,14 @@ WSL's.
     bit 0 counts. Its projection and which Single_Plane faces it draws are polygon.md's (#386), but for the
     distance's fraction, which only slPerspective would give. Textured, lit and shaded faces are drawn flat:
     polygon.md's "Options in a model" (#386) isn't followed yet.
-    `py sdk/tests/sgl_list.py` replays the records, on the PC and on the native, with no difference: their 4712
-    cases as it counts them, 33,805 words of 2407 commands, 23,657 colors in their order, 27,587 values returned
-    and 2,796 ENDs; on the PC also the SHA-256 of `list_turns.txt`'s 65535 angles (#401), which the native leaves
+    `py sdk/tests/sgl_list.py` replays the records, on the PC and on the native, with no difference: their 5295
+    cases as it counts them, 183,678 words of 14,611 commands (each line's command in 4 frames, the words it keeps
+    from SpriteBuf included, #511), 23,657 colors in their order, 39,921 values returned and 7,207 ENDs; on the PC also the SHA-256 of `list_turns.txt`'s 65535 angles (#401), which the native leaves
     out for its time (millions of calls by halving). Its controls include a turn with the two products of each
     corner rounded together, which fails in `list_turns.txt`. Left out, each counted by its reason when it runs:
     slPerspective (12 scenarios and 8 lines), 36 polygons with a point more than 512 dots out, one
     model with several colors (2 scenarios), the lists when quads pass MaxVertices (6 scenarios) and after a
     SortListSize overflow (2 frames), the 5 scenarios that stop SGL's program, how many bytes SGL writes in its own
-    buffers (21 lines), and 1596 words that can hold an earlier command's.
+    buffers (21 lines).
   - The other modules aren't written: peripheral, print, sound, cd and cinepak. Most of their functions have no
     record (#250, #251, #252).

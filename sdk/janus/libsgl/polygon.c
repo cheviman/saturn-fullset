@@ -2,9 +2,10 @@
  *    Name:         polygon.c
  *    Description:  SGL's flat models (#18, #271): slPutPolygon, slPutPolygonS, slPutPolygonX and slDispPolygon, from
  *                  spec/sgl/polygon.md, with each rule's records in spec/sgl/records/
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      30-11-2026
  *    Modified:     06-12-2026 (0.2.0: in libsgl.a, with Single_Plane's value and only the flag's bit 0, #386)
+ *                  07-12-2026 (0.2.1: each face drawn in its SpriteBuf entry, the words it doesn't write kept, #509)
  *    Author:       Sebastian Toyos
  *
  *    A face's plane is ATTR's flag: Single_Plane 0 and Dual_Plane 1 (interface.json), and only its bit 0 counts
@@ -12,7 +13,11 @@
  *
  *    A call keeps the matrix, the near plane and the screen's distance, and SGL reads the model after it returns
  *    (sprite.md, "When SGL reads a model"): here slSynch does, with the points transformed in Pbuffer, 16
- *    bytes each (MaxVertices of them, system.md).
+ *    bytes each (MaxVertices of them, system.md). Each face drawn takes its entry of SpriteBuf then, slPutPolygon's
+ *    from the half's start and slDispPolygon's from its end, and CMDLINK, CMDSRCA and CMDSIZE keep what the entry
+ *    held (sprite.md, "Where a command is built", #386 item 12). //? slDispPolygon's faces take their entries
+ *    after all the frame's sprites here: whether SGL gives them theirs among the sprites in call order isn't in
+ *    spec/.
  *
  *    Two rules every flat model of the records follows, which polygon.md states since #386:
  *    - The projection: the scale is the screen's distance over z, cut to 16.16, and each coordinate times it is
@@ -165,18 +170,16 @@ _sgl_face_depth(const FIXED depths[SGL_CORNERS], uint32_t sort)
 }
 
 static void
-_sgl_model_draw(sgl_slot_t *first)
+_sgl_model_draw(sgl_model_t *kept)
 {
-	/* A copy: the first face's command is written over it. */
-	sgl_model_t model = first->as.model;
+	sgl_model_t model = *kept;
 	const PDATA * const data = model.data;
-	const sgl_window_t * const window = _sgl_list_window_at(first->window);
+	const sgl_window_t * const window = _sgl_list_window_at(model.window);
 	const int64_t far = _sgl_list_far_plane(window, model.near);
 	sgl_point_t * const points = (sgl_point_t *)(uintptr_t)Pbuffer;
 	bool drawn = false;
 	uint16_t key = 0;
 
-	first->kind = SGL_SLOT_NONE;
 	_sgl_points_place(points, data, &model);
 
 	for (uint32_t k = 0; k < model.faces; k++) {
@@ -200,13 +203,8 @@ _sgl_model_draw(sgl_slot_t *first)
 		}
 		drawn = true;
 
-		uint16_t * const command = first[k].as.command;
+		uint16_t * const command = _sgl_list_face(&model, key);
 
-		first[k].kind = SGL_SLOT_COMMAND;
-		first[k].key = key;
-		for (uint32_t w = 0; w < SGL_CMD_WORDS; w++) {
-			command[w] = 0;
-		}
 		command[SGL_CMD_CTRL] = attr->dir;
 		command[SGL_CMD_PMOD] = attr->atrb;
 		command[SGL_CMD_COLR] = attr->colno;
@@ -225,9 +223,10 @@ static bool
 _sgl_model_add(const void *model, bool perspective, bool own_attributes)
 {
 	const PDATA * const data = model;
-	sgl_slot_t * const first = _sgl_list_take(data->nbPolygon, data->nbPoint);
+	/* slDispPolygon, the one without perspective, takes its faces' entries from the half's end (#509). */
+	sgl_model_t * const kept = _sgl_list_model_take(data->nbPolygon, data->nbPoint, !perspective);
 
-	if (first == NULL) {
+	if (kept == NULL) {
 		return false;
 	}
 	if (data->nbPolygon == 0) {
@@ -235,14 +234,12 @@ _sgl_model_add(const void *model, bool perspective, bool own_attributes)
 	}
 
 	_sgl_list_model_draw_set(_sgl_model_draw);
-	first->kind = SGL_SLOT_MODEL;
-	_sgl_matrix_copy(first->as.model.matrix, SGL_CURRENT_MATRIX);
-	first->as.model.data = data;
-	first->as.model.screen_dist = _sgl_system.screen_dist;
-	first->as.model.near = _sgl_list_near_plane();
-	first->as.model.faces = (uint16_t)data->nbPolygon;
-	first->as.model.perspective = perspective;
-	first->as.model.own_attributes = own_attributes;
+	_sgl_matrix_copy(kept->matrix, SGL_CURRENT_MATRIX);
+	kept->data = data;
+	kept->screen_dist = _sgl_system.screen_dist;
+	kept->near = _sgl_list_near_plane();
+	kept->perspective = perspective;
+	kept->own_attributes = own_attributes;
 
 	return true;
 }

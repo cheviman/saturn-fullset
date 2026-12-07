@@ -488,10 +488,15 @@ slSynch(void)
 	/* MsScreenDist written by the program does not last: slSynch puts back slPerspective's (#257). */
 	MsScreenDist = _sgl_system.screen_dist;
 
+	/* A slSynch that returns at once leaves its list unsent: only one that waits for a V-blank gets its frame's
+	 * list to the VDP1 (system.md, slSynch, "A slSynch that returns at once", #510). //? Measured with the next
+	 * slSynch made before any V-blank; that a V-blank-out between the two sends nothing is the spec's sentence. */
 	if (c < 0) {
 		SynchCount = (int8_t)(c + k);
 		return;
 	}
+
+	_sgl_list_send();
 
 	const bool stays_at_zero = !_sgl_synch_count_goes_on();
 

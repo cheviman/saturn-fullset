@@ -8105,3 +8105,25 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - **Linux** (WSL, GCC 13.3, Ninja, from a `git archive` of 6bd535f1): the emulator builds and ctest passes 61 of 61.
   - **Not measured:** macOS; the SDK on Linux and the programs' hashes against Windows; the round's scripts and discs
     on the joint and on a control (each branch ran its own); the console (each branch carries its own runs).
+- **libsgl builds each command in its SpriteBuf entry, in two halves, and sends a list only from a slSynch that waits**
+  (07-12-2026, #509, #510, from #386's sprite.md and system.md). A frame's commands are 36-byte entries of SpriteBuf:
+  32 bytes of table, then the sort key and the order's link in the 4 bytes SGL doesn't write (list_limits.txt's byte
+  counts are 180 + N x 36 - 4). The frame after the n-th slSynch builds in half n mod 2; slPutPolygon's faces take the
+  half's entries from its start in drawn order, the sprites and slDispPolygon's faces from its last entry down; a word
+  the command doesn't write keeps what the entry held, and the 16th is 0. The sort links entry numbers (int16) and
+  moves nothing. Since the entries' words must stay as SGL left them, the models a frame draws at slSynch are kept in
+  a record of libsgl's own on Janus's heap (doubling from 16, abort() where it can't grow, //?). The drawing calls no
+  longer wait for the frame before to go out (`libsgl.h`): the other half is free, and slSynch waits for the transfer
+  before it writes SortList again. slSynch closes, sorts and moves to the other half every frame, and only the one
+  that waits for a V-blank sends its list (system.md, "A slSynch that returns at once"); //? that a V-blank-out between
+  a slSynch that returned at once and the next one sends nothing is the spec's sentence, which its run backs only as
+  far as its reads went, and that the halves move at a slSynch that returns at once is the sentence's reading. Not in
+  Janus (#484): the entry layout, the halves and the send rule are SGL's own; the transfer is Janus's scu_dma.
+  Measured (PC, MinGW gcc): `sgl_list.py` 14 runs, 0 differences, the halves read from SpriteBuf filled with a
+  pattern as sprite.md's probe did (list_sprites' `[halves]` cases), and its controls: no halves, sprites from the
+  start, words cleared, a 16th word of 1 each fail. Native (r10-base's chevoz_headless, BIOS 1.01a (U)): the same
+  14 programs with 0 differences, and `sgl_list/late.c`, the spec's run made again (SynchConst 2, one slSetSprite a
+  frame, frames 10 and 25 late until SynchCount is -3): their slSynch and the next returned at once leaving -1 and 1,
+  table 3 kept frame 9's list through both and through the V-blank-out before frame 12's slSynch, which waited one
+  V-blank-in and showed frame 12's. Its controls fail: sending the list where slSynch returns at once shows frame 11's
+  (000B) before frame 12's slSynch, and copying it at once shows frame 10's (000A) after its own.
