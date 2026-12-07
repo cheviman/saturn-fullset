@@ -2,10 +2,11 @@
  *    Name:         system.c
  *    Description:  SGL's system module (#18): slInitSystem's base state, the frame and slSynch, the display on
  *                  and off, the DMA copies, from spec/sgl/system.md
- *    Version:      0.5.0
+ *    Version:      0.5.1
  *    Created:      28-11-2026
  *    Modified:     05-12-2026 (0.4.1: #350's table words and END's 15, #319)
  *                  05-12-2026 (0.5.0: the BIOS's exception vectors and sgl_crash_screen_set, #364)
+ *                  07-12-2026 (0.5.1: the tv modes in sgl_internal.h, which list.c reads too, #505)
  *    Author:       Sebastian Toyos
  *
  *    The base state is base_state.inc, written by gen_base_state.py from system.md's "The state slInitSystem
@@ -114,15 +115,6 @@ uint8_t SynchConst;
 int8_t SynchCount;
 FIXED MsScreenDist;
 
-/* slInitSystem's first argument, bit by bit (system.md's sweep): bit 0 sets TVMD's VRESO 240 lines (TVMD
- * 0010), bit 1 VRESO 256 (0020), bit 2 HRESO 352 (0001), bit 3 HRESO 640 (0002, and SPCTL 000C), bit 4 LSMD
- * double interlace (00C0); bits 5 to 11 change no register. */
-#define SGL_TV_VRESO_240	0x0001
-#define SGL_TV_VRESO_256	0x0002
-#define SGL_TV_HRESO_352	0x0004
-#define SGL_TV_HRESO_640	0x0008
-#define SGL_TV_INTERLACE	0x0010
-
 /* The system clock a mode runs on (SMPC User's Manual ST-169-R1, 1.1 and Table 1.1, p. 3): the 320 mode's,
  * 26.8741 MHz on NTSC, for HRESO's 320 and 640 dots, and the 352 mode's, 28.6364 MHz, for 352 and 704, which the
  * clock change command switches between (it toggles the horizontal resolution between 320 and 352 dot widths). The
@@ -149,13 +141,6 @@ FIXED MsScreenDist;
 /* SPCTL with an HRESO of 640 or 704 dots, and without (system.md: m224's 0023, m704's 000C). */
 #define SPCTL_NORMAL		0x0023
 #define SPCTL_HIGH		0x000C
-
-/* The modes system.md measured whole (its runs m224, m240tex, m256 and m704), as SaturnRingLib passes them:
- * the bits above. */
-#define SGL_TV_320X224		0x0000
-#define SGL_TV_320X240		(SGL_TV_VRESO_240)
-#define SGL_TV_320X256		(SGL_TV_VRESO_256)
-#define SGL_TV_704X480		(SGL_TV_VRESO_240 | SGL_TV_HRESO_352 | SGL_TV_HRESO_640 | SGL_TV_INTERLACE)
 
 /* The display's sizes by HRESO (320, 352, 640, 704 dots) and VRESO (224, 240, 256 lines), ST-058-R2 TVMD. */
 static const uint16_t _sgl_widths[] = { 320, 352, 640, 704 };

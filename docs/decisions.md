@@ -8210,3 +8210,21 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   chevoz_headless, BIOS 1.01a (U)), measured with #505's commit: 0 differences in the 14 programs, so the BIOS
   leaves 0 in the 16th words the records' tables use. //? The SCU's indirect DMA with a count of 30 bytes, not a
   multiple of 4, is measured on the native only.
+- **A negative frame count: the clearing command in table 3, the list from table 4** (07-12-2026, #505; system.md
+  as spec-r10-a gives it). The //? of #319's entry (fm1 writes table 4 too) is answered: with -1 or -2, in
+  TV_320x224, 320x240 and 320x256, every frame writes SGL's command in table 3 (CMDCTRL 0501, CMDLINK 0000, CMDPMOD
+  0040, CMDCOLR 0000, CMDSRCA FFE0, CMDSIZE 0101, the zoom point at minus the local coordinates and the size table
+  0's CMDXC and CMDYC) and puts its list from table 4 on, END after it; TV_704x480 with -1 has none. libsgl does
+  that in `_sgl_list_upload`, from `_sgl_system.frames` and `.tv` (the tv modes moved from system.c to
+  sgl_internal.h for it), and gives the command in every other mode with a negative count (//?, not measured). The
+  five words system.md leaves out, CMDXC to CMDGRDA, the VDP1 doesn't read for this command (ST-013-R3 7.5, 6.3):
+  SGL's bytes there are its own section's, so libsgl writes 0, as for END's link. `sgl_list/negative.c` makes
+  system.md's run again (VRAM's first 0x400 bytes filled with 5A5A before slInitSystem, 16 frames of 0 to 5
+  slSetSprite, slWindow at the head of the ninth) in TV_320x224 with -1 and -2, 320x240 and 320x256 with -1,
+  704x480 with -1, and 320x224 with 1, whose answer is known; `sgl_list.py` reads the rule from system.md and
+  compares tables 3 to END after each frame: the command's 10 words and its 16th, each command's CMDCTRL, CMDCOLR and
+  16th, and END. Measured: PC (MinGW-w64 gcc) and native (r10-base's chevoz_headless, BIOS 1.01a (U)), each of the
+  six 0 differences (55 tables and 277 words with the command, 39 and 101 without); its controls fail, on the
+  native as discs from copies of list.c (no command: END in table 3; the size not less 1: 0140 for 013F; the 16th
+  written 0: 0000 for 5A5A) and on the PC in `--controls` (no command, the size, and a command in TV_704x480 too).
+  Not measured: the console, Linux, macOS.

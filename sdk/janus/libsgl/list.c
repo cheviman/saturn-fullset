@@ -2,7 +2,7 @@
  *    Name:         list.c
  *    Description:  SGL's VDP1 list (#18, #271): what a frame's sprites and models become, from spec/sgl/sprite.md's
  *                  "The list of a frame", with slWindow and slZdspLevel (spec/sgl/polygon.md)
- *    Version:      0.5.0
+ *    Version:      0.6.0
  *    Created:      30-11-2026
  *    Modified:     05-12-2026 (0.2.0: END's 15 words and the opening tables' CTRL and LINK in every frame, #319)
  *                  05-12-2026 (0.2.1: slZdspLevel's levels never measured and _sgl_list_open's wait, marked, #18)
@@ -13,6 +13,8 @@
  *                  waits, #510)
  *                  07-12-2026 (0.4.1: #506's slZdspLevel and #509's entries joined)
  *                  07-12-2026 (0.5.0: a table's 16th word never written, as sprite.md corrects #386 item 14, #509)
+ *                  07-12-2026 (0.6.0: with a negative frame count, the clearing command in table 3 and the frame's
+ *                  list from table 4, #505)
  *    Author:       Sebastian Toyos
  *
  *    Why this isn't liblayer2d's draw_list (#15): draw_list opens its list once and sorts all of it together,
@@ -72,6 +74,29 @@
  * a multiple of 4 is run on the native only, not on the console. */
 #define SGL_SENT_WORDS		15
 #define SGL_SENT_BYTES		(SGL_SENT_WORDS * sizeof(uint16_t))
+
+/* With a negative frame count every frame's list starts with a command of SGL's own in table 3, which clears the
+ * frame buffer with a draw, and the frame's commands go from table 4 on (system.md, "Frames with a negative frame
+ * count", #505): TV_320x224, TV_320x240 and TV_320x256 with -1 and -2 measured, and not TV_704x480 with -1, whose
+ * frames' tables are those of the frame count 1. //? Why TV_704x480 has none, the other modes and frame counts
+ * below -2 aren't measured: libsgl gives the command in every mode but TV_704x480. Its words (ST-013-R3): a scaled
+ * sprite with its zoom point at the character's upper left (command 1, zoom point 5H, 7.5 and Figure 6.1), jump
+ * 0; SPD alone in CMDPMOD, so color 0 is drawn (6.3); color bank 0; the character at 0x7FF00 (CMDSRCA FFE0 times
+ * 8), the first group of slInitSystem's 32 greys, 4 words of 0000 (system.md, "Beyond the tables"); 8 dots by 1
+ * line; the zoom point at minus the local coordinates (table 2's), the screen's top left, and the display's width
+ * and height as table 0 gives them, its CMDXC and CMDYC. */
+#define SGL_CLEAR_TABLE		SGL_TABLE_FIRST
+#define SGL_CLEAR_CTRL		0x0501
+#define SGL_CLEAR_LINK		0x0000
+#define SGL_CLEAR_PMOD		0x0040
+#define SGL_CLEAR_COLR		0x0000
+#define SGL_CLEAR_SRCA		0xFFE0
+#define SGL_CLEAR_SIZE		0x0101
+/* CMDXC to CMDGRDA: the VDP1 doesn't read them for this command (a zoom point leaves out +14H to +1AH, 7.5;
+ * CMDGRDA serves only Gouraud's color calculation, 6.3). SGL's 10 bytes there are a copy of its own section, which
+ * system.md doesn't give and a verdict doesn't compare (as END's link, above): libsgl's own choice is 0, written,
+ * so what was there doesn't show through. */
+#define SGL_CLEAR_UNREAD	0x0000
 
 /* CMDCTRL of the list's end, and of a second window's two tables, whose jump bits are 0 (sprite.md and
  * records/list_frames.txt). */
@@ -225,6 +250,20 @@ _sgl_entry_take(int32_t number, uint16_t key)
 	entry->key = key;
 
 	return entry->command;
+}
+
+/* Whether the frames start with the clearing command (SGL_CLEAR_CTRL's comment). */
+static bool
+_sgl_list_clears(void)
+{
+	return (_sgl_system.frames < 0) && (_sgl_system.tv != SGL_TV_704X480);
+}
+
+/* The table of the frame's first command: after the clearing command when there is one. */
+static uint32_t
+_sgl_list_first_table(void)
+{
+	return _sgl_list_clears() ? (SGL_CLEAR_TABLE + 1) : SGL_TABLE_FIRST;
 }
 
 /* An entry at the end of a window's order. */
@@ -615,7 +654,7 @@ _sgl_list_transfer_add(const uint16_t *command)
 
 	transfers[count] = (sgl_transfer_t){
 		.bytes = SGL_SENT_BYTES,
-		.destination = SGL_VDP1_VRAM + (SGL_TABLE_FIRST + count) * SGL_TABLE_BYTES,
+		.destination = SGL_VDP1_VRAM + (_sgl_list_first_table() + count) * SGL_TABLE_BYTES,
 		.source = (uintptr_t)command
 	};
 	_sgl_list.transfer_count = count + 1;
@@ -724,6 +763,26 @@ _sgl_list_end_write(uint32_t table)
 	}
 }
 
+/* The clearing command's 15 words (SGL_CLEAR_CTRL's comment); the 16th isn't written. */
+static void
+_sgl_list_clear_write(void)
+{
+	_sgl_list_word_write(SGL_CLEAR_TABLE, SGL_CMD_CTRL, SGL_CLEAR_CTRL);
+	_sgl_list_word_write(SGL_CLEAR_TABLE, SGL_CMD_LINK, SGL_CLEAR_LINK);
+	_sgl_list_word_write(SGL_CLEAR_TABLE, SGL_CMD_PMOD, SGL_CLEAR_PMOD);
+	_sgl_list_word_write(SGL_CLEAR_TABLE, SGL_CMD_COLR, SGL_CLEAR_COLR);
+	_sgl_list_word_write(SGL_CLEAR_TABLE, SGL_CMD_SRCA, SGL_CLEAR_SRCA);
+	_sgl_list_word_write(SGL_CLEAR_TABLE, SGL_CMD_SIZE, SGL_CLEAR_SIZE);
+	_sgl_list_word_write(SGL_CLEAR_TABLE, SGL_CMD_XA, (uint16_t)-_sgl_list.first_window.center_x);
+	_sgl_list_word_write(SGL_CLEAR_TABLE, SGL_CMD_YA, (uint16_t)-_sgl_list.first_window.center_y);
+	/* Table 0's CMDXC and CMDYC, which slInitSystem writes from the mode's size (system.c). */
+	_sgl_list_word_write(SGL_CLEAR_TABLE, SGL_CMD_XB, (uint16_t)(_sgl_system.width - 1));
+	_sgl_list_word_write(SGL_CLEAR_TABLE, SGL_CMD_YB, (uint16_t)(_sgl_system.height - 1));
+	for (uint32_t w = SGL_CMD_XC; w <= SGL_CMD_GRDA; w++) {
+		_sgl_list_word_write(SGL_CLEAR_TABLE, w, SGL_CLEAR_UNREAD);
+	}
+}
+
 void
 _sgl_list_upload(void)
 {
@@ -744,10 +803,12 @@ _sgl_list_upload(void)
 	_sgl_list_word_write(SGL_TABLE_LOCAL, SGL_CMD_XA, (uint16_t)_sgl_list.first_window.center_x);
 	_sgl_list_word_write(SGL_TABLE_LOCAL, SGL_CMD_YA, (uint16_t)_sgl_list.first_window.center_y);
 
-	/* END after the last command, its 15 words: nothing past it is written (sprite.md, system.md). //? With slInitSystem's
-	 * frame count -1 SGL's frames also write the first 15 words of table 4 (system.md, fm1, TV_320x224); with what,
-	 * and in the other resolutions, isn't given, so libsgl doesn't. */
-	_sgl_list_end_write(SGL_TABLE_FIRST + _sgl_list.transfer_count);
+	/* The clearing command, and END after the last command, its 15 words: nothing past it is written (sprite.md,
+	 * system.md). */
+	if (_sgl_list_clears()) {
+		_sgl_list_clear_write();
+	}
+	_sgl_list_end_write(_sgl_list_first_table() + _sgl_list.transfer_count);
 
 #if SGL_INTERRUPTS
 	if (_sgl_list.transfer_count > 0) {

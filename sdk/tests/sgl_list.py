@@ -4,7 +4,7 @@ Name:         sgl_list.py
 Description:  libsgl's VDP1 list, sprites and flat models against spec/sgl/records/list_*.txt (#18, #271): writes
               the records' calls as programs, runs them on the PC or on the native emulator, and compares VDP1's
               command tables word by word and what each call returned.
-Version:      0.10.0
+Version:      0.11.0
 Created:      30-11-2026
 Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_sines.txt, #401)
               05-12-2026 (0.3.0: what is left out is a counted result, LEFT_EXPECTED; nothing written past END
@@ -21,6 +21,8 @@ Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_
               whose libsgl side is #526)
               07-12-2026 (0.10.0: the 16th word as sprite.md corrects it, what VDP1 VRAM held, with a case that
               marks it, #509, #511)
+              07-12-2026 (0.11.0: system.md's frames with a negative frame count, negative.c on the PC and the
+              native, #505)
 Author:       Sebastian Toyos
 
 The calls, their arguments, the models, the texture table and the expected values are read from spec/ at run time and
@@ -1549,6 +1551,8 @@ def run_pc(args, folder):
 	if r.returncode:
 		print(f"FAIL the program ended with code {r.returncode}")
 		bad += 1
+	if not args.wrong:
+		bad += run_negative_pc(args, folder, libsgl, includes)
 	return bad
 
 
@@ -1575,7 +1579,8 @@ def run_native(args, folder):
 		(cases / f"cases_{name}.c").write_text(program(writer), encoding="utf-8", newline="\n")
 	(cases / "programs.cmake").write_text("set(SGL_LIST_PROGRAMS\n" + "".join(
 		f"\t{name}:{s['polygons']}:{s['vertices']}:{s['sort']}:{s['sprite']}\n" for name, s, _r in programs)
-		+ ")\n", encoding="utf-8", newline="\n")
+		+ ")\nset(SGL_LIST_NEGATIVE\n" + "".join(f"\t{r[0]}:0x{r[1]:04X}:{r[2]}\n" for r in NEGATIVE_RUNS) + ")\n",
+		encoding="utf-8", newline="\n")
 
 	entries = read_cache(Path(args.reference).resolve() / "CMakeCache.txt")
 	cmake = os.environ.get("CMAKE") or entries.get("CMAKE_COMMAND") or "cmake"
@@ -1609,6 +1614,182 @@ def run_native(args, folder):
 			print(line)
 		bad += check_output(text, [writer], args.wrong)
 	bad += run_late(run, folder)
+	bad += run_negative_native(args, run, folder)
+	return bad
+
+
+# The frames with a negative frame count (#505, sgl_list/negative.c): system.md's run of "Frames with a negative
+# frame count" made again, on the PC and on the native, in each mode it measured with -1, with -2, and with the frame
+# count 1, whose answer is known (no clearing command). (name, slInitSystem's first argument as system.c's SGL_TV_*
+# give it, its third, the display's size the mode gives, system.md's name of the mode.)
+NEGATIVE_RUNS = (
+	("224_m1", 0x0000, -1, 320, 224, "TV_320x224"),
+	("224_m2", 0x0000, -2, 320, 224, "TV_320x224"),
+	("240_m1", 0x0001, -1, 320, 240, "TV_320x240"),
+	("256_m1", 0x0002, -1, 320, 256, "TV_320x256"),
+	("704_m1", 0x001D, -1, 704, 480, "TV_704x480"),
+	("224_p1", 0x0000, 1, 320, 224, "TV_320x224"),
+)
+# The native's controls (CMakeLists.txt makes each from a copy of list.c), run as 224_m1 and each of which must fail.
+NEGATIVE_CONTROLS = ("none", "size", "word16")
+# The words negative.c gives each command (its SPRITE_COLOR): the frame's number above, the command's below.
+NEGATIVE_COLOR = lambda frame, k: ((frame + 1) << 8) | (k + 1)  # noqa: E731
+ORDINALS = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7, "eighth": 8,
+	"ninth": 9, "tenth": 10, "eleventh": 11, "twelfth": 12, "thirteenth": 13, "fourteenth": 14, "fifteenth": 15,
+	"sixteenth": 16}
+
+
+def negative_rule(spec):
+	"""system.md's "Frames with a negative frame count" (#505): what sgl_list.py compares, read from its sentences."""
+	path = Path(spec) / "sgl" / "system.md"
+	if not path.exists():
+		raise SpecError("system.md is missing")
+	text = " ".join(path.read_text(encoding="utf-8").split())
+	where = "system.md's \"Frames with a negative frame count\""
+	hexw = r"([0-9A-F]{4})"
+	m = need(re.search(r"With slInitSystem's third argument -1 \(fm1\) or -2, in (TV_\w+), (TV_\w+) and (TV_\w+), every"
+		r" frame's list starts with a command of SGL's own in table 3, and the frame's commands go one table later:"
+		r" from table 4 on", text), where, "the modes with the command")
+	rule = {"with": set(m.groups())}
+	m = need(re.search(r"With (TV_\w+) and -1 there is no such command: its frames' tables are those of the frame count"
+		r" 1", text), where, "the mode without it")
+	rule["without"] = m.group(1)
+	words = []
+	for name in ("CMDCTRL", "CMDLINK", "CMDPMOD", "CMDCOLR", "CMDSRCA", "CMDSIZE"):
+		words.append(int(need(re.search(rf"- {name} {hexw}[:.]", text), where, name).group(1), 16))
+	rule["words"] = words
+	m = need(re.search(rf"- CMDXA and CMDYA: the zoom point at minus table 2's local coordinates, the screen's top left:"
+		rf" {hexw} and {hexw} with TV_320x224's \d+ and \d+, {hexw} and {hexw} in TV_320x240, {hexw} and {hexw} in"
+		rf" TV_320x256, and {hexw} and {hexw} in each after (slWindow\([^)]*\))", text), where, "CMDXA and CMDYA")
+	v = [int(x, 16) for x in m.groups()[:8]]
+	rule["corner"] = {"TV_320x224": v[0:2], "TV_320x240": v[2:4], "TV_320x256": v[4:6], "window": v[6:8]}
+	rule["window"] = m.group(9)
+	m = need(re.search(rf"- CMDXB and CMDYB: the display width, table 0's CMDXC and CMDYC: {hexw} and {hexw} in"
+		rf" TV_320x224, {hexw} and {hexw} in TV_320x240, {hexw} and {hexw} in TV_320x256, the same after the"
+		r" slWindow", text), where, "CMDXB and CMDYB")
+	v = [int(x, 16) for x in m.groups()]
+	rule["size"] = {"TV_320x224": v[0:2], "TV_320x240": v[2:4], "TV_320x256": v[4:6]}
+	need(re.search(r"- CMDXC to CMDGRDA \(0x74-0x7D, 10 bytes\): the VDP1 doesn't read them for this command", text),
+		where, "the words not compared")
+	need(re.search(r"- The 16th word \(\+1E\) isn't written: it keeps what was there\.", text), where, "the 16th word")
+	m = need(re.search(r"VDP1 VRAM's first 0x400 bytes and its last 0x100 are filled with ([0-9A-F]{4}) in one run",
+		text), where, "the pattern")
+	rule["fill"] = int(m.group(1), 16)
+	m = need(re.search(r"the frames drawing ((?:\d+, )+\d+ and \d+) slSetSprite commands \(z (\d+), each its own color\),"
+		r" with (slWindow\([^)]*\)) at the head of the (\w+)\.", text), where, "the frames")
+	rule["sprites"] = [int(c) for c in re.findall(r"\d+", m.group(1))]
+	if m.group(3) != rule["window"] or m.group(4) not in ORDINALS:
+		raise SpecError(f"{where}: can't be read: the frame with {m.group(3)}")
+	rule["window_frame"] = ORDINALS[m.group(4)] - 1
+	return rule
+
+
+def check_negative(text, run, rule):
+	"""What negative.c printed against system.md's rule (negative_rule): ([problems], tables, words compared)."""
+	name, _tv, frames_count, _w, _h, mode = run
+	if frames_count < 0 and mode in rule["with"]:
+		clears = True
+	elif mode == rule["without"] and frames_count == -1 or frames_count > 0:
+		clears = False
+	else:
+		raise SpecError(f"negative {name}: system.md doesn't say whether {mode} with {frames_count} has the command")
+	rows = {}
+	fill = None
+	for line in text.splitlines():
+		parts = line.split()
+		if parts[:2] == ["NEG", "fill"]:
+			fill = int(parts[2], 16)
+		elif parts[:1] == ["NEG"] and len(parts) > 1:
+			rows[int(parts[1])] = [[int(t[k:k + 4], 16) for k in range(0, 64, 4)] for t in parts[2:]]
+	count = len(rule["sprites"])
+	if sorted(rows) != list(range(count)) or "done" not in text.split():
+		return [f"the program printed {len(rows)} frames of {count}" + ("" if "done" in text.split() else ", and no done")], 0, 0
+	if fill != rule["fill"]:
+		return [f"the program filled VDP1 VRAM with {fill}, where system.md's run used {rule['fill']:04X}"], 0, 0
+	problems, tables, words = [], 0, 0
+
+	def compare(frame, table, got, expected):
+		nonlocal words
+		for k, want in expected.items():
+			words += 1
+			if got[k] != want:
+				problems.append(f"frame {frame}: table {table} word {k} is {got[k]:04X} where system.md gives {want:04X}")
+
+	for frame in range(count):
+		window = frame >= rule["window_frame"]
+		expected = []		# {word: value} for each table from 3 to END
+		if clears:
+			xa, ya = rule["corner"]["window" if window else mode]
+			xb, yb = rule["size"][mode]
+			expected.append({**dict(enumerate(rule["words"] + [xa, ya, xb, yb])), WORD_LAST: fill})
+		for k in range(rule["sprites"][frame]):
+			expected.append({0: 0, 3: NEGATIVE_COLOR(frame, k), WORD_LAST: fill})
+		expected.append({0: CTRL_END, WORD_LAST: fill})
+		got = rows[frame]
+		if len(got) != len(expected):
+			problems.append(f"frame {frame}: END in table {TABLE_FIRST + len(got) - 1}, where system.md's rule puts it"
+				f" in table {TABLE_FIRST + len(expected) - 1}")
+		for k, (table_got, table_expected) in enumerate(zip(got, expected)):
+			tables += 1
+			compare(frame, TABLE_FIRST + k, table_got, table_expected)
+	return problems, tables, words
+
+
+def print_negative(name, problems, tables, words, passes, errors):
+	"""One line for a run of negative.c, or a control's: 1 if it went wrong."""
+	if passes:
+		for problem in problems[:errors]:
+			print(f"DIFF negative {name} {problem}")
+		print(f"{'FAIL negative:' if problems else 'ok   negative'} {name}: {tables} tables, {words} words, "
+			f"{len(problems)} differences")
+		return int(bool(problems))
+	print(f"{'ok  ' if problems else 'FAIL'} control negative {name}: " + (problems[0] if problems else "nothing differs"))
+	return int(not problems)
+
+
+def run_negative_pc(args, folder, libsgl, includes):
+	"""negative.c built on the PC for each of NEGATIVE_RUNS."""
+	rule = negative_rule(args.spec)
+	bad = 0
+	for run in NEGATIVE_RUNS:
+		name, tv, frames, width, height, _mode = run
+		exe = folder / (f"negative_{name}.exe" if os.name == "nt" else f"negative_{name}")
+		cmd = [args.cc, "-std=c11", "-O1", "-DSGL_HOST_TEST", f"-DTEST_TV=0x{tv:04X}", f"-DTEST_FRAME_COUNT={frames}",
+			f"-DTEST_WIDTH={width}", f"-DTEST_HEIGHT={height}", "-Wall", "-Wno-int-to-pointer-cast", "-o", str(exe),
+			*includes, str(PROJECT / "negative.c"), str(PROJECT / "work.c"),
+			*[str(libsgl / f"{n}.c") for n in ("list", "sprite", "polygon", "perspective", "math")]]
+		r = subprocess.run(cmd, capture_output=True, text=True)
+		if r.returncode:
+			print(f"FAIL negative: {name} doesn't build:\n" + (r.stdout + r.stderr)[-4000:])
+			bad += 1
+			continue
+		r = subprocess.run([str(exe)], capture_output=True, text=True)
+		problems, tables, words = check_negative(r.stdout, run, rule)
+		if r.returncode:
+			problems.append(f"the program ended with code {r.returncode}")
+		bad += print_negative(name, problems, tables, words, True, args.errors)
+	return bad
+
+
+def run_negative_native(args, run, folder):
+	"""negative.c's discs on the native, and its controls, which must fail."""
+	from sci_out import parse_sci_out
+
+	rule = negative_rule(args.spec)
+	first = NEGATIVE_RUNS[0]
+	discs = [(r[0], r, True) for r in NEGATIVE_RUNS] + [(c, first, False) for c in NEGATIVE_CONTROLS]
+	bad = 0
+	for name, negative_run, passes in discs:
+		out = folder / f"sci-negative-{name}.txt"
+		r = subprocess.run([str(run.path), str(folder / "build" / f"sgl_list_negative_{name}.cue"), str(SAFETY_FRAMES),
+			run.bios, "--sci-out", str(out)], capture_output=True, text=True)
+		if r.returncode or not out.is_file():
+			print(f"FAIL negative: {name}: the emulator ended with code {r.returncode}\n{r.stderr[-1000:]}")
+			bad += 1
+			continue
+		text = bytes(byte for (_f, cpu, _c, byte) in parse_sci_out(out) if cpu == "master").decode("ascii", "replace")
+		problems, tables, words = check_negative(text, negative_run, rule)
+		bad += print_negative(name, problems, tables, words, passes, args.errors)
 	return bad
 
 
@@ -1730,12 +1911,20 @@ BROKEN = (
 	("the 16th word not written", "list.c", "transfers[count] = (sgl_transfer_t){\n\t\t.bytes = SGL_SENT_BYTES,",
 		"((uint16_t *)(uintptr_t)command)[SGL_CMD_WORDS - 1] = 0;\n\ttransfers[count] = (sgl_transfer_t){\n"
 		"\t\t.bytes = SGL_TABLE_BYTES,", "list_sprites"),
+	# The clearing command with a negative frame count (#505, system.md): none at all, its size the width and height
+	# (not less 1), and one in TV_704x480 too, each failing negative.c's runs.
+	("the clearing command", "list.c", "return (_sgl_system.frames < 0) && (_sgl_system.tv != SGL_TV_704X480);",
+		"return false;", "negative"),
+	("the clearing command's size less 1", "list.c", "(uint16_t)(_sgl_system.width - 1));", "(uint16_t)_sgl_system.width);",
+		"negative"),
+	("no clearing command in TV_704x480", "list.c", "return (_sgl_system.frames < 0) && (_sgl_system.tv != SGL_TV_704X480);",
+		"return (_sgl_system.frames < 0);", "negative"),
 	("a second window's tables", "list.c", "\t\t\t_sgl_list_second_window_add();", "\t\t\t;", "list_frames"),
 	("the first window holds", "list.c", "_sgl_list.first_window = _sgl_list.windows[0];",
 		"_sgl_list.first_window = _sgl_list.windows[0] = _sgl_list.windows[_sgl_list.window];", "list_frames"),
-	("nothing written past END", "list.c", "_sgl_list_end_write(SGL_TABLE_FIRST + _sgl_list.transfer_count);",
-		"_sgl_list_end_write(SGL_TABLE_FIRST + _sgl_list.transfer_count);\n"
-		"\t_sgl_list_word_write(SGL_TABLE_FIRST + _sgl_list.transfer_count + 1, SGL_CMD_COLR, 0);", "list_frames"),
+	("nothing written past END", "list.c", "_sgl_list_end_write(_sgl_list_first_table() + _sgl_list.transfer_count);",
+		"_sgl_list_end_write(_sgl_list_first_table() + _sgl_list.transfer_count);\n"
+		"\t_sgl_list_word_write(_sgl_list_first_table() + _sgl_list.transfer_count + 1, SGL_CMD_COLR, 0);", "list_frames"),
 	("MaxPolygons", "list.c", "(commands <= (MaxPolygons - _sgl_list.commands))", "(commands <= (MaxPolygons + 1 - _sgl_list.commands))",
 		"list_limits:polygons"),
 	("MaxVertices", "list.c", "(points <= (MaxVertices - _sgl_list.point_count))",

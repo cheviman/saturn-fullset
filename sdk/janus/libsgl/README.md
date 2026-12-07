@@ -2,11 +2,12 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.7.2
+	Version:      0.8.0
 	Created:      28-11-2026
 	Modified:     07-12-2026 (0.6.3: SpriteBuf's entries and halves, sgl_list.py's counts, #509, #511; 0.7.0:
 	              slPerspective, the projection, the options of a face, #506, #507, #508; 0.7.1: both joined; 0.7.2:
-	              a table's 16th word never written, #509, #511)
+	              a table's 16th word never written, #509, #511; 0.8.0: a negative frame count's clearing command,
+	              #505)
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -58,7 +59,10 @@ layer's setters, not on them:
   indirect table (12 bytes for each command), and Pbuffer 16 bytes for each point. The models a frame draws at
   slSynch are kept on Janus's heap, not in SpriteBuf, whose words SGL leaves as they were. A table's 16th word,
   which the VDP1 doesn't read, is never written: it keeps what VDP1 VRAM held (sprite.md, #505, #513), so each
-  command goes to VRAM as 30 bytes.
+  command goes to VRAM as 30 bytes. With a negative frame count every frame's list starts with SGL's own command in
+  table 3, a scaled 8x1 character of color 0 stretched over the screen, and the frame's commands go from table 4 on
+  (system.md, "Frames with a negative frame count", #505); not in TV_704x480, as measured. `sdk/tests/sgl_list/negative.c`
+  makes system.md's run again, on the PC and on the native, which `sgl_list.py` judges.
 
 ## Checking it
 

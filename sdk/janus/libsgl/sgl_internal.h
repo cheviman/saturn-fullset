@@ -2,9 +2,9 @@
  *    Name:         sgl_internal.h
  *    Description:  What libsgl's modules share (#18): the system state slInitSystem sets and SGL's copy of VDP2's
  *                  registers, from spec/sgl/system.md
- *    Version:      0.3.0
+ *    Version:      0.3.1
  *    Created:      28-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     07-12-2026 (0.3.1: the tv modes, from system.c, which list.c reads too, #505)
  *    Author:       Sebastian Toyos
  *
  *    SGL keeps a copy of VDP2's registers 0x000 to 0x11E and writes it to VDP2 in the transfer after
@@ -22,6 +22,22 @@
 #include <stdint.h>
 
 #include "include/sl_def.h"
+
+/* slInitSystem's first argument, bit by bit (system.md's sweep): bit 0 sets TVMD's VRESO 240 lines (TVMD
+ * 0010), bit 1 VRESO 256 (0020), bit 2 HRESO 352 (0001), bit 3 HRESO 640 (0002, and SPCTL 000C), bit 4 LSMD
+ * double interlace (00C0); bits 5 to 11 change no register. */
+#define SGL_TV_VRESO_240	0x0001
+#define SGL_TV_VRESO_256	0x0002
+#define SGL_TV_HRESO_352	0x0004
+#define SGL_TV_HRESO_640	0x0008
+#define SGL_TV_INTERLACE	0x0010
+
+/* The modes system.md measured whole (its runs m224, m240tex, m256 and m704), as SaturnRingLib passes them:
+ * the bits above. */
+#define SGL_TV_320X224		0x0000
+#define SGL_TV_320X240		(SGL_TV_VRESO_240)
+#define SGL_TV_320X256		(SGL_TV_VRESO_256)
+#define SGL_TV_704X480		(SGL_TV_VRESO_240 | SGL_TV_HRESO_352 | SGL_TV_HRESO_640 | SGL_TV_INTERLACE)
 
 /* The registers the frame writes: 0x000 to 0x11E (system.md). */
 #define SGL_VDP2_REG_COUNT	144
