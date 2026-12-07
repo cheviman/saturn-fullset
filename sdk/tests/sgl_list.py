@@ -4,7 +4,7 @@ Name:         sgl_list.py
 Description:  libsgl's VDP1 list, sprites and flat models against spec/sgl/records/list_*.txt (#18, #271): writes
               the records' calls as programs, runs them on the PC or on the native emulator, and compares VDP1's
               command tables word by word and what each call returned.
-Version:      0.7.0
+Version:      0.8.0
 Created:      30-11-2026
 Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_sines.txt, #401)
               05-12-2026 (0.3.0: what is left out is a counted result, LEFT_EXPECTED; nothing written past END
@@ -13,6 +13,7 @@ Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_
               06-12-2026 (0.5.0: list_corners_out.txt, the corner put first with all four outside, #386)
               07-12-2026 (0.6.0: slPerspective's scenarios, and slZdspLevel's levels from polygon.md, #506)
               07-12-2026 (0.7.0: polygon.md's faces drawn by their key across the near plane and the far limit, #507)
+              07-12-2026 (0.8.0: polygon.md's lit, depth and textured quads, #508)
 Author:       Sebastian Toyos
 
 The calls, their arguments, the models, the texture table and the expected values are read from spec/ at run time and
@@ -38,7 +39,9 @@ replays it, the z at the near plane and the next FIXED up.
 
 Faces with corners on both sides of the near plane or the far limit aren't in a record either: polygon.md's "Near and far
 are the key's" gives the key of four such quads and whether each was drawn, and of two across slWindow's far limit
-(#386). list_models' run reads those sentences and replays them as scenarios of its own.
+(#386). list_models' run reads those sentences and replays them as scenarios of its own. So it does with the quads
+polygon.md gives for slLight and slSetDepthLimit (CMDCOLR, CMDPMOD and CMDGRDA, #386), and with a textured face, whose
+CMDCTRL, CMDSRCA and CMDSIZE "Options in a model" gives as the ATTR's dir and the texture table entry's (#508).
 
 list_turns.txt's cosines and sines and list_sines.txt's sizes are read as the records' program read them (#361, #271):
 one sprite whose corners are at the cosine and the sine from its position, moved by halving to the last position that
@@ -287,16 +290,17 @@ def read_model(line, where):
 	if len(faces) != m.group(3).count("[") or any(len(v) != 4 for _n, v in faces):
 		raise SpecError(f"{where}: can't be read: the faces of {m.group(1)}")
 	attributes = []
-	found = re.findall(r"\[(\w+_Plane) (SORT_\w+(?:\|Use\w+)*) color ([0-9A-F]{4})\]", m.group(4))
+	found = re.findall(r"\[(\w+_Plane) (SORT_\w+(?:\|Use\w+)*) color ([0-9A-F]{4})(?: texture (\d+))?\]", m.group(4))
 	if len(found) != m.group(4).count("[") or len(found) < len(faces):
 		raise SpecError(f"{where}: can't be read: the attributes of {m.group(1)}")
-	for plane, sort, color in found:
-		attributes.append((plane, sort, color))
+	for plane, sort, color, texture in found:
+		# A textured face is a distorted sprite (polygon.md, "Options in a model": sprNoflip, CMDCTRL 0002).
+		attributes.append((plane, sort, color) if not texture else (plane, sort, color, "CL32KRGB", "sprNoflip", texture))
 	return m.group(1), points, faces, attributes
 
 
-def attribute(plane, sort, color, mode="CL32KRGB", direction="sprPolygon"):
-	return f"{{ {plane}, {sort}, 0, {mode}, 0x{color}, 0, (uint16_t){direction} }}"
+def attribute(plane, sort, color, mode="CL32KRGB", direction="sprPolygon", texture="0"):
+	return f"{{ {plane}, {sort}, {texture}, {mode}, 0x{color}, 0, (uint16_t){direction} }}"
 
 
 def color_value(text):
@@ -326,7 +330,7 @@ def call_code(text, where, models):
 	if re.fullmatch(RETURNING, name):
 		code = f"replay_returned({name}({args}));"
 	elif name not in ("slPushMatrix", "slPopMatrix", "slTranslate", "slRotX", "slRotY", "slRotZ", "slScale", "slWindow",
-			"slZdspLevel", "slPerspective", "slPutPolygonX"):
+			"slZdspLevel", "slPerspective", "slLight", "slSetDepthLimit", "slPutPolygonX"):
 		raise SpecError(f"{where}: can't be read: the call {name}")
 	return code, name
 
@@ -599,6 +603,88 @@ def write_key_planes(writer, name):
 		write_scenario(writer, name, 0, [f"[polygon.md, key {key} {'drawn' if drawn else 'not drawn'}, {sort}] {calls}",
 			f"    m1: points {points}; faces [normal (0, 0, -1) vertices 0 1 2 3]; attributes [Dual_Plane {sort} color 0001]",
 			f"    every frame: {'0001' if drawn else '0 commands, END in table 3'}"], {})
+
+
+def write_options(writer, name):
+	"""polygon.md's quads with an option in their ATTR (#386, #508): slLight's colors and slSetDepthLimit's levels for
+	the round-2 quad, and a textured face by "Options in a model"'s words. Each light and limit holds until the next
+	call, so the ones before any call come first, and slSetDepthLimit's starting values are put back at the end."""
+	path = Path(writer.spec) / "sgl" / "polygon.md"
+	if not path.exists():
+		raise SpecError("polygon.md is missing")
+	text = " ".join(path.read_text(encoding="utf-8").split())
+	where = "polygon.md's slLight, slSetDepthLimit and \"Options in a model\""
+	m = need(re.search(r"on the round-1 red quad \((\d+) units square, color ([0-9A-F]{4}), at x (\d+), y (\d+), z (\d+) unless said\)",
+		text), where, "the round-2 quad")
+	size, color, qx, qy, qz = int(m.group(1)), m.group(2), m.group(3), m.group(4), int(m.group(5))
+	m = need(re.search(r"without any slLight call the quad's CMDCOLR is ([0-9A-F]{4}) \(" + color + r" without UseLight\);"
+		r" slLight\(\(([^)]*)\)\) left \1 \(the same as without the call\), slLight\(\(([^)]*)\)\) gave ([0-9A-F]{4}), and"
+		r" slLight\(\(([^)]*)\)\) gave ([0-9A-F]{4})\. The quad's normal is \(([^)]*)\)\.", text), where, "slLight's colors")
+	start_lit, light1, light2, lit2, light3, lit3, normal = m.groups()
+	m = need(re.search(r"With UseDepth in the quad's sort byte the polygon is drawn in Gouraud mode: CMDPMOD ([0-9A-F]{4}) and"
+		r" CMDGRDA ([0-9A-F]{4}) where the plain quad has ([0-9A-F]{4]) and ([0-9A-F]{4})\. slSetDepthLimit\((\d+), (\d+), (\d+)\)"
+		r" changed CMDGRDA from \2 to ([0-9A-F]{4})\.".replace("{4]", "{4}"), text), where, "slSetDepthLimit's quad")
+	depth_pmod, depth_grda, plain_pmod, _plain_grda, n1, d1, s1, grda1 = m.groups()
+	m = need(re.search(r"Before any call the levels are those of slSetDepthLimit\((\d+), (\d+), (\d+)\)", text), where,
+		"slSetDepthLimit's starting values")
+	start_limit = ", ".join(m.groups())
+	m = need(re.search(r"near is in whole units, not 16\.16: with (\d+) a face at z (\d+) got (\d+) and one at (\d+) got (\d+)",
+		text), where, "the levels in whole units")
+	near2, z_one, level_one, z_zero, level_zero = m.groups()
+	m = need(re.search(r"\(" + near2 + r", (\d+), (\d+)\)", text), where, f"the call with near {near2}")
+	limit2 = f"{near2}, {m.group(1)}, {m.group(2)}"
+	m = need(re.search(r"With UseTexture, CMDCTRL is the ATTR's dir as it is \(([0-9A-F]{4}) with sprNoflip, a distorted sprite\),"
+		r" CMDSRCA and CMDSIZE are the texture table entry's CGadr and HVsize, and CMDPMOD, CMDCOLR and CMDGRDA are the"
+		r" ATTR's atrb, color and gstb as they are\.", text), where, "UseTexture's words")
+	textured_ctrl = m.group(1)
+	textures = re.findall(r"\{ (\d+), (\d+), 0x([0-9A-F]{4}), 0x([0-9A-F]{4}) \}", writer.definitions["textures"])
+	if len(textures) < 2:
+		raise SpecError("records/list_sort.txt's head: the texture table has fewer than 2 entries")
+
+	half = size // 2
+	points = f"(-{half}, -{half}, 0) ({half}, -{half}, 0) ({half}, {half}, 0) (-{half}, {half}, 0)"
+	# The scenarios before these leave slWindow's second window: polygon.md's quads were drawn without one.
+	writer.body.append(f"	{RESET}")
+
+	def light(vector):
+		# Decimals: call_code makes them FIXED, as it does every call's.
+		return "slLight((FIXED[3]){ " + ", ".join(v.strip() if "." in v else v.strip() + ".0"
+			for v in vector.split(",")) + " })"
+
+	def word(value):
+		return f"{value:04X}" if isinstance(value, int) else value
+
+	def hexfixed(units):
+		# The records' slTranslate takes 16.16 in hex (far_model reads it so).
+		return f"0x{int(units) << 16:08X}"
+
+	def quad(label, sort, calls, z, pmod="----", colr="----", grda="----", ctrl="----", srca="----", size_word="----",
+			texture=None):
+		words = [ctrl, "----", pmod, colr, srca, size_word] + ["----"] * 8 + [grda]
+		attribute_text = f"Single_Plane {sort} color {color}" + (f" texture {texture}" if texture is not None else "")
+		write_scenario(writer, name, 0, [f"[polygon.md, {label}] " + "".join(f"{c}; " for c in calls)
+			+ f"slPushMatrix(); slTranslate({hexfixed(qx)}, {hexfixed(qy)}, {hexfixed(z)}); slPutPolygon(&m1); slPopMatrix()",
+			f"    m1: points {points}; faces [normal ({normal}) vertices 0 1 2 3]; attributes [{attribute_text}]",
+			"    every frame: 1 command, END in table 4", "      " + " ".join(word(w) for w in words)], {})
+
+	quad("UseLight before any slLight", "SORT_CEN|UseLight", [], qz, plain_pmod, start_lit)
+	quad("UseDepth before any slSetDepthLimit", "SORT_CEN|UseDepth", [], qz, depth_pmod, grda=depth_grda)
+	quad(f"slLight(({light1}))", "SORT_CEN|UseLight", [light(light1)], qz, plain_pmod, start_lit)
+	quad(f"slLight(({light2}))", "SORT_CEN|UseLight", [light(light2)], qz, plain_pmod, lit2)
+	quad(f"slLight(({light3}))", "SORT_CEN|UseLight", [light(light3)], qz, plain_pmod, lit3)
+	# The light the first call gave, the same as none (polygon.md), put back for the cases after these.
+	quad(f"slLight(({light1})) back", "SORT_CEN|UseLight", [light(light1)], qz, plain_pmod, start_lit)
+	quad(f"slSetDepthLimit({n1}, {d1}, {s1})", "SORT_CEN|UseDepth", [f"slSetDepthLimit({n1}, {d1}, {s1})"], qz, depth_pmod,
+		grda=grda1)
+	quad(f"slSetDepthLimit({limit2}), z {z_one}", "SORT_CEN|UseDepth", [f"slSetDepthLimit({limit2})"], int(z_one), depth_pmod,
+		grda=int(level_one))
+	quad(f"slSetDepthLimit({limit2}), z {z_zero}", "SORT_CEN|UseDepth", [f"slSetDepthLimit({limit2})"], int(z_zero),
+		depth_pmod, grda=int(level_zero))
+	quad(f"slSetDepthLimit({start_limit}) back", "SORT_CEN|UseDepth", [f"slSetDepthLimit({start_limit})"], qz, depth_pmod,
+		grda=depth_grda)
+	_w, _h, cgadr, hvsize = textures[1]
+	quad("UseTexture, texture 1", "SORT_CEN|UseTexture", [], qz, plain_pmod, color, "0000", textured_ctrl, cgadr, hvsize,
+		texture=1)
 
 
 def write_sort(writer, name):
@@ -1040,6 +1126,7 @@ def write_run(writer, name, only_part=None):
 				write_scenario(writer, name, number, scenario, state)
 		if name == "list_models":
 			write_key_planes(writer, name)
+			write_options(writer, name)
 	if writer.count.cases == 0:
 		raise SpecError(f"records/{name}.txt has no case")
 	writer.close_run()
@@ -1317,6 +1404,13 @@ BROKEN = (
 		"list_models"),
 	("UseNearClip above half the near plane", "polygon.c", "(attr->sort & UseNearClip) != 0", "false", "list_models"),
 	("the far limit by the key", "polygon.c", "return (depth <= far);", "return true;", "list_models"),
+	# A face's options (#508, polygon.md): the light's index from the front and from the back, each channel moved by
+	# it, the depth's level, Gouraud's bit with UseDepth, and the texture's words.
+	("the light's index from the front", "polygon.c", "(away ? d : -(int64_t)d)", "(away ? -(int64_t)d : d)", "list_models"),
+	("each channel moved by the light", "polygon.c", "+ index - SGL_LIGHT_INDEX_MIDDLE;", "+ index;", "list_models"),
+	("the depth's level by the shift", "polygon.c", "(over >> shift)", "over", "list_models"),
+	("Gouraud's bit with UseDepth", "polygon.c", "command[SGL_CMD_PMOD] |= CL_Gouraud;", "", "list_models"),
+	("the texture's words", "polygon.c", "command[SGL_CMD_SRCA] = texture->CGadr;", "", "list_models"),
 	("the normal against the first point", "polygon.c", "return (dot >= 0);", "return (normal[SGL_Z] >= 0);", "list_models"),
 	("slDispPolygon without perspective", "polygon.c", "return _sgl_model_add(model, false,", "return _sgl_model_add(model, true,",
 		"list_models"),

@@ -414,6 +414,25 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   compared (#386's 735 projection quads and 576 near and far faces aren't records), so that control passes. The
   control of a SORT_BFR face with no face drawn before it can't fail as it did: that face's key is 0, which the near
   plane leaves out too; it now draws the face at a key just past the near plane, and list_depth differs in 44.
+- **A face's options are polygon.md's words: UseTexture, UseLight, UseDepth, and slLight and slSetDepthLimit**
+  (07-12-2026, #508, #386). UseTexture puts the texture table entry's CGadr and HVsize in CMDSRCA and CMDSIZE.
+  UseLight moves each 5-bit channel of the color by the light's index less 16, kept from 0 to 31: the index is
+  65536 less (from the back, plus) the light turned into the model's axes times the face's normal, over 4096,
+  rounded down, kept from 0 to 31; before any slLight the light is (0, 0, 1), as polygon.md's quads read the same
+  with and without that call. UseDepth ORs Gouraud's code into CMDPMOD and puts slSetDepthLimit's level in
+  CMDGRDA: (key - near) >> (depth - step), from 0 to 2^step - 1, and the top one with depth below step; before any
+  call the limit is (0, 10, 5). All of it is SGL's own (#484): no Janus library has a light or depth rule. //? The
+  table slSetDepthTbl would give is taken as 0; lit and depth faces in a model of several faces, and with a texture
+  or Gouraud, aren't measured. Measured on the PC (MinGW-w64 gcc 16.2.0): `sgl_list.py`'s list_models run adds
+  polygon.md's quads (slLight none, (0, 0, 1), (0, 0, -1), (0.7071, 0, 0.7071); UseDepth by default,
+  slSetDepthLimit(0, 4, 5), near 100 at z 134 and 118; a textured face) with no difference, and its controls fail
+  there: the light's index from the front, the channel not moved by 16, the level without the shift, without
+  Gouraud's bit, without the texture's words. The cubes' verdict is the spec side's: `sdk/tests/sgl_cubes` (three
+  cubes, one disc per option and its control), `sgl_cubes.py` checks on the native only that each option's disc
+  differs from its control in VDP1 VRAM: at frame 1500 by 34 bytes (light), 58 (depth) and 66 (texture), and the
+  light and depth controls, the same plain cubes, have one VDP1 VRAM. On the native (r10-base's chevoz_headless,
+  BIOS 1.01a (U)) `sgl_list.py` replays every file with the PC's counts and no difference. //? Two bytes of sound
+  RAM (0x7843 and 0x9FFF) differ between these discs, which never touch the sound: the judge compares sound RAM.
 - **The event list's variables are libsgl's own objects, not at SGL's addresses** (29-11-2026, #16). SGL keeps
   `EventTop`, `EventLast`, `EventNow`, `EventCount` and `WorkCount` at 060FFC00 to 060FFC0F (interface.json's
   `library_address`); libsgl's start puts the master's thread-local block there (above), so the five live in
