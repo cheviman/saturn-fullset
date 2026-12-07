@@ -7484,9 +7484,9 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   5.1.2.2.1), as Janus calls `main(void)` and the scenario read `argv` from whatever the registers held (an address
   error in `strlen` of 0xFFFFFFE0); and `tests/libgimbal/CMakeLists.txt` gives libGimbal's libraries the program's
   compile (`SATURN_PROGRAM_COMPILE_OPTIONS`, the specs), for which the SDK has no function.
-- **One suite doesn't run on the Saturn:** GblBitViewTestSuite's own INIT skips it on a big-endian CPU
-  ("Unimplemented for big endian!"). The check expects that suite and no other skipped whole; GblBitView on a
-  big-endian CPU is an issue proposed for the fork.
+- **One suite didn't run on the Saturn until #503:** GblBitViewTestSuite's own INIT skipped it on a big-endian CPU
+  ("Unimplemented for big endian!", there since upstream's first GblBitView, f1112b8; no upstream branch changes
+  it). See #503's entry below: the fork runs it, and the check now expects no suite skipped whole.
 - **The check** (`sdk/tests/libgimbal.py`): the 13 discs against the host's run of the same fork, built by its own
   CMake with the host's compiler and threads off. The control is the range that holds GblHashTestSuite built with
   `LIBGIMBAL_CONTROL=ON` (`GBL_STRICT_ALIGNMENT=0`): only `GblHashTestSuite_murmur_` changes (nm: 0x320 to 0x2dc
@@ -7498,6 +7498,41 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     host's in its order and with the same status, every disc's verdict PASS; the 4 cases short are BitView's. The
     control stops where it must. RAM: `docs/research.md`.
   - **Not measured:** Linux and macOS (the host control with GCC or Clang, and the SDK's build there); the console.
+
+### GblBitView on a big-endian CPU: nothing to change but the skip (#503, 07-12-2026)
+
+- **The cause:** the skip was a precaution, not a bug guarded against. GblBitView reads and writes one byte at a
+  time: bit `i` of a view is bit `i & 7` of byte `i >> 3` (`GblBitView_at`, and `set`, `reset`, `flip`, the masks
+  are bytes); the union's `pWords` and `GBL_BIT_VIEW_BPW` are declared and used by nothing. A byte has no byte
+  order, so the CPU's doesn't change which bit an index names. Upstream (gyrovorbis/libgimbal) has had the skip
+  since GblBitView's first commit (f1112b8) and none of its branches touches it.
+- **The fork** (cd19b7f on `saturn`, over b4c5d87; the library untouched) drops the skip and adds a case,
+  `wordBoundary`: a view of 40 bits over a word-aligned buffer whose
+  bits 24 to 39 straddle the first 32-bit word's end (bytes 3 and 4, 0xc5 and 0x3a). A view that read 32-bit words
+  would find those bits in bytes 3 and 4 on a little-endian CPU and in bytes 0 and 7 on a big-endian one; the
+  suite's other four cases already span two bytes, which a word read on a big-endian CPU also gets wrong.
+  `sdk/tests/libgimbal.py` expects no suite skipped whole any more (`SUITE_SKIPS` is empty).
+- **Controls** (the disc that holds the suite, `GimbalTests_42_45`, and the host, built from the fork):
+  - **A read by words** (`GblBitView_at` taking the 32-bit word that holds the bit, through `memcpy`, so no
+    address error): the host still passes all 1126 cases, as its words are little-endian; on the native the disc's
+    verdict is FAIL, in `GblBitViewTestSuite::fromBuffer`, the suite's first case. nm: only `GblBitView_at` changes,
+    664 to 676 bytes. So the suite, run on the SH-2, sees a byte-order dependence the host can't.
+  - **The old file put back** (b4c5d87's suite, skip and all): `libgimbal.py` exits 1, "GblBitViewTestSuite
+    skipped whole", 1121 cases on the Saturn against the host's 1125.
+- **Measured, 07-12-2026, Windows** (MSVC host, Ninja SDK, the round's `chevoz_headless` at 977c661d, BIOS 1.01a
+  (U)), `py sdk/tests/libgimbal.py build/sdk --libgimbal <fork> --keep build/i503/full --jobs 5`: PASS host (1126
+  cases, 2 SKIP, the clock's), PASS saturn (13 discs, the same 1126 in order, none skipped whole; GblBitView's
+  disc `GimbalTests_42_45` ends at frame 2143), PASS control, PASS ram; exit 0, 18 minutes.
+- **No other big-endian CPU:** the only big-endian control is the SH-2 on the native emulator; no big-endian host
+  (qemu, a PowerPC or s390x machine) was run.
+- **Not fixed here, as they are no byte-order matter** (they are wrong on every CPU, and no case tests them):
+  `GblBitView_count` sets the bits it should count and returns 0 (so `any`, `all` and `none` too); `set`, `reset`
+  and `flip` take the masks the other way round (the first byte gets the bits below the range's start, the last
+  byte the bits from its end up, and a range inside one byte the union of the two where it is their intersection:
+  `set(view, 0, 4)` on a byte of 0 ORs `0x01 | 0xf0`, 0xf1, so bits 0 and 4 to 7 are on and 1 to 3 off);
+  `assign`, which `setString` and `setUint64` call once per bit, defaults its count to 0, which those masks turn
+  into the whole byte; and the `flip` default macro calls `GblBitView_filpDefault__`, which doesn't exist. Proposed
+  as an issue for the fork.
 
 ### sh4zam on the Saturn: the SHZ_SH2 target, its float tests first (#96, 05-12-2026)
 

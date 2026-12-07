@@ -5,9 +5,9 @@ Description:  libGimbal's own unit tests (GimbalTests) on the native emulator (#
               tests as the control: the Saturn discs, one per range of suites, must give the host's cases in the
               same order and with the same status, the control disc must stop inside GblHashTestSuite, and the ram
               disc says what libGimbal's type registry takes against the baseline.
-Version:      0.1.0
+Version:      0.2.0
 Created:      05-12-2026
-Modified:     05-12-2026
+Modified:     07-12-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #95): the judge is libGimbal's own suite and its own host run, never the emulator.
@@ -56,9 +56,10 @@ FRAMES_LONG = {"GimbalTests_48_48": 21500}
 FRAMES_RAM = 1500
 
 # A suite whose INIT skips it on the Saturn runs none of its cases, which the host does run: each such suite, with
-# why. libGimbal's GblBitViewTestSuite skips itself on a big-endian machine ("Unimplemented for big endian!", its
-# GBL_TEST_INIT); the SH-2 is big endian. Any other suite skipped whole is a failure.
-SUITE_SKIPS = {"GblBitViewTestSuite": "its INIT skips it on a big-endian CPU (GblBitView is little-endian only)"}
+# why. Any other suite skipped whole is a failure. None is expected: GblBitViewTestSuite skipped itself on a
+# big-endian CPU until #503 ("Unimplemented for big endian!" in its GBL_TEST_INIT), but GblBitView only reads and
+# writes bytes, so the CPU's byte order doesn't change it, and the fork runs the suite there.
+SUITE_SKIPS = {}
 
 # The suite the control stops in, and the line libgimbal_ram prints about its heap.
 CONTROL_SUITE = "GblHashTestSuite"

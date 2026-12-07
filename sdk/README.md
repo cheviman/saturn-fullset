@@ -2143,12 +2143,13 @@ submodules tinycthread, tiny-regex-c and lz4. The fork's Saturn platform is `GBL
 libGimbal is built threadless: tinycthread's `TINYCTHREAD_ENABLE_THREADS` off, as libGimbal's GameCube and Wii builds
 do, and tinycthread compiled with `-matomic-model=soft-imask`, since Janus has no `__atomic_*` functions. Loads of
 unaligned words go through `memcpy` on the Saturn (`GBL_STRICT_ALIGNMENT`), since the SH-2 takes an address error on a
-longword access off a 4-byte boundary. The suite is libGimbal's own GimbalTests, 52 suites and 1125 cases on the host;
+longword access off a 4-byte boundary. The suite is libGimbal's own GimbalTests, 52 suites and 1126 cases on the host;
 it does not fit in the 1 MB of high work RAM (about 2.2 MB of suites and 1 MB of library code), so the fork's
 `test/CMakeLists.txt` makes 13 discs, one per range of suites in the scenario's order (`GimbalTests_<first>_<last>`),
 and the ranges' reports one after the other must be the host's report case for case, in order, and every disc's verdict
-must pass. One suite runs none of its cases on the Saturn, `GblBitViewTestSuite`, whose own INIT skips it on a
-big-endian CPU; the check expects that and nothing else, so 1121 cases run on the Saturn against the host's 1125. The
+must pass; a suite skipped whole fails the check. `GblBitViewTestSuite` used to skip itself on a big-endian CPU, but
+GblBitView only reads and writes bytes, so the fork runs it on the SH-2 too, with a case across a 32-bit word's end
+that a read by words would get wrong on a big-endian CPU (#503): the Saturn runs all 1126 of the host's cases. The
 host control is the fork's own CMake build with the host's compiler, threads off as well. A program needs a clock for
 picolibc's `time()` and `timespec_get()`: Janus gives none, so the discs link
 [`tests/libgimbal/clock_gap.c`](tests/libgimbal/clock_gap.c), where `gettimeofday` and `clock_gettime` fail with
