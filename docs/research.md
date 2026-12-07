@@ -68,7 +68,31 @@ ones depend on SGL.
 - **Gap:** every runtime is written by hand for the games it runs (HLE BIOS, a machine of its own, the
   slave as a coroutine), and the closest to a reference is a comparison with an emulator that isn't
   hardware-checked (Mednafen, Ymir). None runs on an LLE emulator checked against the console, with the
-  real BIOS, which is what `emu/` is for (#55).
+  real BIOS, which is what `emu/` is for: since 07-12-2026 as one of the references a port is measured
+  against (#529), no longer its runtime (#55, closed).
+- **zeranemesis/ctrnative** (MIT; Nintendo 3DS, read on 07-12-2026 at its README, `docs/PLAN-ZERO-EMULATION.md`
+  and one of `tools/engine_overrides/`): 3DS games as native executables. **fearkov/3dsrecomp** translates the
+  ARM code to C ahead of time, built into a DLL; the kernel and the system services are rewritten in C++ (HLE,
+  no cycle count, fastmem); **zeranemesis/picanative** draws the PICA200 on WebGPU. 63 games in its regression
+  suite (fixed step, screens compared with its own references). What it gives the recompiler out of the Saturn
+  (taken as ideas in #54, #56-#60 and #528-#530; its code is for another CPU and GPU):
+  - **The graphics library replaced natively:** 28 functions of Nintendo's `nn::gx` and `nw::lyt`, recognized
+    by one signature per generation of the SDK, never an address of one game. What SGL is to #59.
+  - **What is still emulated is counted, never hidden:** `PN_REG_STATS` counts the GPU command words the
+    game's own code still writes; a game is done when only its markers are left.
+  - **A/B with and without the native functions** (`tools/ab_natives.py`, byte for byte at a fixed step), and
+    `CTRN_NO_NATIVES=n,m` to give them back to the game's code one by one and find the one that draws wrong.
+  - **Scripted input** per span of frames (`CTRN_INPUT_SCRIPT`) and a fixed step where the game's time only
+    advances when no thread can run.
+  - **The user's ROM translated on the user's machine**, in the background, cached by title and code hash;
+    shader pipelines built in the same pass, and at exit the count of those built during play (target zero).
+    It asks for LLVM and Python installed.
+  - **What the launcher finds that the translator can't see:** C++ constructors, jump tables, hand-written
+    assembly calls.
+  - **Per-game code where the generic layer stops:** `tools/engine_overrides/`, a C file per title with the
+    game's addresses, for its 120/144 Hz mode.
+  - Its references are its own earlier screens, which keep whatever bug they had: here the reference is the
+    one the port's user chooses (#529).
 
 ## Emulation
 
@@ -266,6 +290,8 @@ console: what they show is measured against the hardware before it is believed.
 - saturn-recomp: https://github.com/callumjenkins/saturn-recomp
 - satrecomp: https://github.com/tmcleroy/satrecomp
 - SaturnRecomp: https://github.com/sonsegajp/SaturnRecomp
+- ctrnative: https://github.com/zeranemesis/ctrnative — 3dsrecomp: https://github.com/fearkov/3dsrecomp —
+  picanative: https://github.com/zeranemesis/picanative
 - segarally-decomp: https://github.com/indieindie7/segarally-decomp
 - diehard-stv-decomp: https://github.com/dnb4ever/diehard-stv-decomp
 - tgm2p-decomp: https://github.com/masonc15/tgm2p-decomp

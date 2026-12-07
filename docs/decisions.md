@@ -106,10 +106,11 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 - **The circle closes with static recompilation, both ways** (Sebas, 17-11-2026, `recomp.md`).
   **Into the Saturn**, porting a game doesn't require decompiling it first: a generic tool
   recompiles its binary for the SH-2, and decompiling is the optional layer of improvements;
-  OutRunners is the special case, decompiled and ported by hand. **Out of the Saturn**, only the
-  SH-2 is translated and the rest of the machine is `emu/`'s core, so `recomp/` is GPL v2 or later
-  like `emu/`. The repository never holds a game's code or data: the tools run on the user's own
-  ROM or disc image, with the user's BIOS.
+  OutRunners is the special case, decompiled and ported by hand. **Out of the Saturn**, a
+  pseudo-automatic recompiler for fast ports, on a native runtime of its own (since 07-12-2026, the
+  entry "The recompiler out of the Saturn is pseudo-automatic"; until then only the SH-2 was translated
+  and the rest of the machine was `emu/`'s core). The repository never holds a game's code or data: the
+  tools run on the user's own ROM or disc image, with the user's BIOS.
 - **Designing a board is the last stage** (Sebas, 16-11-2026): our Wi-Fi cartridge, the NetLink
   modem emulation and the link cable adapter wait until the software is done. Until then the
   console is reached with what can be bought or wired: the USB serial cable to the rear port and a
@@ -3499,12 +3500,16 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     reads it through the bus as the interpreter does.
   - **Not taken: their runtimes.** HLE boot and BIOS, the slave as a coroutine, interrupts at safe points with
     no cycle counts (saturn-recomp), a machine that models only its games (satrecomp): the runtime here is the
-    circuit, `emu/` (#55).
+    circuit, `emu/` (#55). Changed on 07-12-2026: the port has a native runtime of its own (#528), and
+    translating each instruction to C of its own, set aside above, is #56's road now (the entry "The
+    recompiler out of the Saturn is pseudo-automatic").
   - **To read again for #54 and #60:** saturn-recomp's function discovery (recursive descent, constant
     propagation for register calls, the four switch forms; MIT, so it may be taken with its notice) and
     satrecomp's recorded block database, with every fallback counted: the two ways of knowing which code exists.
   - **Nothing from SaturnRecomp**: no emitter yet, and no license.
-- **The SH-2 translator emits blocks of the interpreter's own handlers** (26-11-2026, #56; `recomp/README.md`):
+- **The SH-2 translator emits blocks of the interpreter's own handlers** (26-11-2026, #56; `recomp/README.md`;
+  replaced on 07-12-2026 by C of the translator's own, on the port's runtime: the entry "The recompiler out of
+  the Saturn is pseudo-automatic". sh2c stays as it is until #56 rewrites it):
   - **One table of the instructions, `emu/src/sh2/sh2-ops.def`**: the manual's 142 codes (tables 2.12-2.17), each
     with its handler, its states by table 2.17 and its mnemonic. `sh2.h` declares the handlers from it, `sh2.cpp`
     builds SH2_CYCLES from it (before, a list of its own: the same states, checked code by code when the table was
@@ -7373,6 +7378,41 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 - **Not done in #96 yet:** the fixed-point API over gamemath and
   the DIVU, with what gamemath lacks (a 4x4 matrix) added to gamemath; each fixed-point function against cglm with
   its tolerance; the benchmark against `SHZ_SW`. **Not measured:** Linux and macOS; the console.
+
+### The recompiler out of the Saturn is pseudo-automatic, on its own runtime (Recompilation, 07-12-2026)
+
+- **What it is for** (Sebas, 07-12-2026, after reading ctrnative, `research.md`): a "pseudo-automatic recompiler"
+  for fast ports. The tool translates a game and ports what it can alone; what it can't is done per game by
+  measurement, and how much per-game work a port took (its lines, its time) is the measure of "fast".
+- **The port doesn't run on chevoz's machine.** It replaces 17-11-2026's "only the SH-2 is translated and the rest
+  of the machine is `emu/`'s core" and #55 (closed, not planned). The port has a native runtime of its own (#528):
+  native memory, both SH-2s, the hardware the game still touches answered by the runtime, a fallback interpreter
+  for the code the map misses. What isn't native yet is counted, never hidden.
+- **chevoz is a reference, not a part.** Whoever ports a game chooses what it is measured against: chevoz through
+  its MCP (#11), the console (a SAROO disc and a capture), or none (played). The recompiler's own MCP (#529)
+  runs the port and serves the counters and the A/B; the porting skill (#530) is the method an agent follows
+  with it. Every report names its reference: the project's rule that the hardware is the source of truth holds
+  through the reference, and a port compared only with its own earlier frames keeps its bugs (ctrnative's
+  regression suite is that).
+- **What follows for the issues:**
+  - **#56:** the translator emits C of its own, not chevoz's handlers around `step()` (26-11-2026's entry). #53
+    set that road aside as a second model of the SH-2; it stays checked because chevoz's interpreter is still the
+    reference of every translator test (the 6,770 oracle cases, every opcode, the sequences), as a separate
+    program, never linked into the port. Literal pools are still read at run time (Sonic 3D, #54).
+  - **#59:** SGL recognized by signature and replaced natively is the main road of the automatic part, no longer
+    the optional layer of improvements: each replaced function is hardware access the game's code no longer makes,
+    with no per-game code. Its clean-room question (whether a signature may enter the repo) now blocks it.
+  - **#57:** the user's discs are translated on the user's machine, in the background, cached by the disc's hash,
+    as ctrnative does.
+  - **#54:** the code map is what makes a port automatic; its probe also counts the waits each CPU spins on, which
+    the runtime has to answer by event.
+- **Open** (`//?` in #528, #56 and #57): how the two SH-2s are scheduled without a cycle count and the handshakes
+  still hold (htmlsaturn's first lesson: lower CMOK → write → wait for CMOK); sound (the 68000 driver translated,
+  or the SCSP and its 68000 emulated); the BIOS calls answered without running the BIOS; which compiler the user's
+  machine needs; and `recomp/`'s license, GPL v2 or later today because sh2c's blocks call chevoz's handlers: once
+  #56 emits its own C nothing of chevoz is in the port, and the license is Sebas's call.
+- **Into the Saturn (#61, #62) doesn't change:** a game recompiled to the Saturn is checked in chevoz, which is the
+  machine it targets.
 
 ## Hardware on the bench
 

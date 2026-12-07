@@ -6,8 +6,8 @@ document is the idea and the frame.
 - **Into the Saturn:** a game from another machine reaches the Saturn **without being decompiled
   first**: any2saturn recompiles its binary to C for the SH-2, and decompiling it becomes optional (#61,
   #62).
-- **Out of the Saturn:** Saturn games turned into native executables for Windows, Linux and macOS,
-  with the architecture of N64Recomp (#53–#60).
+- **Out of the Saturn:** Saturn games turned into native executables for Windows, Linux and macOS by a
+  pseudo-automatic recompiler, for fast ports (#53–#60, #528–#530).
 
 The idea was first written down in htmlsaturn (`saturn-recomp/`, 22-10-2026) and moved here
 (17-11-2026), when it joined the circle.
@@ -41,53 +41,62 @@ source CPU ──frontend──► IR / C ──passes for the Saturn──► C
 
 The first notes of this direction are htmlsaturn's `saturn-recomp/ANY2SATURN.md` (22-10-2026).
 
-## Out of the Saturn
+## Out of the Saturn: a pseudo-automatic recompiler
 
-## The difference with the N64
+**For fast ports** (Sebas, 07-12-2026; `decisions.md`). The tool translates a game and ports what it can
+alone; what it can't is done per game, by measurement, and the per-game work a port took (its lines, its
+time) is what "fast" is measured by. The model is ctrnative's for the 3DS (`research.md`): the code
+translated ahead of time, a native runtime, the graphics library recognized and replaced natively, and
+what is still emulated counted.
 
-On the N64 the base layer is generic because almost every game runs on the same operating system
-(libultra) and sends the RSP **display lists with 3D geometry**. Rewriting the OS natively
-(ultramodern) and drawing the lists on the GPU (RT64) was enough.
+Until 07-12-2026 the port was to run on `emu/`'s machine with only the SH-2 translated (#55, closed). It
+doesn't: the port has its own runtime, and chevoz is one of the references it can be measured against.
 
-**The Saturn has no common OS.** SGL and SBL exist, but many games talk to the hardware directly. So
-**the base layer has to be the circuit itself**, and that is `emu/`: the piece the N64 had to write
-from scratch already exists here, ported from htmlsaturn and checked against it.
+## The difference with the 3DS and the N64
+
+On the N64 almost every game runs on libultra and sends the RSP display lists; on the 3DS every game talks
+to a kernel and its services through IPC. Rewriting that layer natively (ultramodern, ctrnative's kernel)
+was enough for most games.
+
+**The Saturn has no common OS.** SGL and SBL exist, but many games talk to the hardware directly, and the
+two SH-2s wait on each other. So the automatic part goes as far as two things reach: **SGL replaced**
+(#59), which covers the games that link it, and **the runtime answering the hardware** the game still
+touches (#528). The rest is the per-game layer, found by the counters and written by the skill's method.
 
 ## The layers
 
-| N64Recomp | what it does | here | where it comes from |
+| ctrnative / N64Recomp | what it does | here | issue |
 |---|---|---|---|
-| N64Recomp | MIPS → C | SH-2 → C, with cycles per block | the existing recompilers (#53), the decompilation kit's IR; #56 |
-| ultramodern + librecomp | native OS, overlays, function pointers | **the circuit**: `emu/` with the SH-2 behind an interface | `emu/`; #55 |
-| RT64 | display lists → Vulkan/D3D12 | VDP1 commands + VDP2 → GPU | new; the software render is its oracle; #58 |
-| audio | | SCSP + 68000 emulated, as in `emu/` | `emu/` |
-| menus | | the same: nothing Saturn about them | new; #57 |
-| Zelda64Recomp, etc. | per game | per game | #60 |
+| 3dsrecomp / N64Recomp | CPU → C | SH-2 → C of the translator's own | #56 |
+| ctrnative's kernel and services / ultramodern | native OS | the native runtime: memory, both SH-2s, the hardware answered | #528 |
+| ctrnative's 28 natives / RT64 | the graphics library natively | SGL recognized and replaced | #59 |
+| picanative / RT64 | GPU commands → GPU | VDP1 commands + VDP2 → GPU | #58 |
+| `PN_REG_STATS`, `ab_natives.py`, `CTRN_NO_NATIVES` | measure what is still emulated | the recompiler's MCP: counters, A/B, switches | #529 |
+| ctrnative's plan / per-game overrides | per game | the porting skill and the per-game layer | #530, #60 |
+| the menu | the shell | the user's discs translated in the background | #57 |
 
-## The rules, from the project's
+## The rules
 
-- **The emulator is the reference.** It plays the role MAME played for SegaSonic: a recompiled game
-  is checked frame by frame (state, image, sound) against `emu/`, and `emu/` against htmlsaturn and
-  the hardware. A recompiled game that "works" but gives another hash is different behavior.
-- **Translated code takes as long as the SH-2 does.** Cycles per block, from the manual's table.
-  Native code without a cycle count breaks the handshakes.
-- **Only the SH-2 is translated.** Everything else stays the emulated circuit (LLE). Our models, not
-  another emulator's: going back to Yabause, Mednafen or Ymir means getting back the bugs htmlsaturn
-  already removed.
-- **The fallback interpreter is `emu/`'s SH-2**, the same semantics as the translator: otherwise the
-  differences between two models mix with the translator's bugs and can't be told apart.
-- **Base layer and per-game layer.** The base layer (runtime, translator, GPU render, menus) never
-  names a game. The per-game layer (widescreen, 60 fps, mods, the code map) never corrects the base
-  layer: if a game needs the runtime to do something else, the runtime is wrong and the circuit is
-  fixed.
-- **The render is decoupled.** The GPU, the menus, interpolation and widescreen only compose the
-  output and never move the emulation.
+- **What isn't native is counted, never hidden.** The runtime counts the code that falls back to its
+  interpreter and the hardware writes the game's own code makes, by register and by caller. A game is done
+  when, along its scenarios, nothing of the game's own is left.
+- **The reference is the user's choice, and it is named.** chevoz through its MCP, the console (a SAROO
+  disc and a capture), or none (the port is played). A port compared only with its own earlier frames
+  keeps its bugs: every stored reference says what produced it.
+- **chevoz is a separate program**, never linked into the port. Its interpreter is still the reference of
+  every translator test (#56).
+- **Base layer and per-game layer.** The base layer (runtime, translator, SGL replacement, render, menus)
+  never names a game. The per-game layer (the code map, overrides, widescreen, 60 fps) never corrects the
+  base layer: if a game needs the runtime to do something else, that is the runtime's issue.
+- **Per game, data first:** the code map, the signatures found, the scenarios. An override is code only
+  where data can't say it, with the counter that asked for it.
+- **The improvements are options, off by default:** without them the port looks and runs as the console.
 
 ## No game in the repository
 
-The translator runs on the user's own disc image, and the BIOS is the user's. The repository holds
-the tools, the runtime and the per-game configuration (symbols, the code map, patches), **never the
-generated C, the game's code or its data**: they are someone else's work.
+The translator runs on the user's own disc image, on the user's machine, and the BIOS is the user's. The
+repository holds the tools, the runtime and the per-game configuration (the code map, signatures,
+overrides), **never the generated C, the game's code or its data**: they are someone else's work.
 
 The recompilation side reads disassembly of commercial games, and some of it is Sega's. **A session
 working on the recompiler never writes in `sdk/` or `spec/`** (`cleanroom.md`).
@@ -95,9 +104,9 @@ working on the recompiler never writes in `sdk/` or `spec/`** (`cleanroom.md`).
 ## What can rule it out: which code exists
 
 A ROM holds all its code. A Saturn game brings it from the CD in pieces and overwrites it live (the
-SF Alpha and Sonic 3D cases are in #54). A recompiler needs, per game, the map of which code lives
-where and when, and an interpreter for what isn't in it. **Not measured yet**: #54 measures it
-before the translator is written.
+SF Alpha and Sonic 3D cases are in #54). The translator needs, per game, the map of which code lives
+where and when; what it misses runs through the runtime's fallback interpreter and is counted. **Not
+measured yet**: #54 measures it before the translator is rewritten.
 
 ## Video: what is generic and what is per game
 
@@ -109,16 +118,25 @@ before the translator is written.
   sees the 3D before the projection, and those improvements become generic for every SGL game. How
   many games link it: not measured.
 
+## Open
+
+- How the two SH-2s are scheduled with no cycle count while their handshakes still hold (#528).
+- Sound: the 68000 driver translated, or the SCSP and its 68000 emulated (#528).
+- The BIOS calls answered without running the BIOS (#528).
+- The compiler the user's machine needs (#57).
+- Whether an SGL signature may enter the repository (#59, `cleanroom.md`).
+
 ## License
 
-`recomp/` will be **GPL v2 or later**, like `emu/`: the runtime is `emu/`'s core, which carries the
-lineage of EstyJS, Yabause and Mednafen.
+`recomp/` is **GPL v2 or later** today, like `emu/`: sh2c's blocks call chevoz's own handlers. Once #56
+emits C of its own, nothing of chevoz is in the port, and the license is Sebas's call.
 
 ## What exists
 
 - **Recompilers:** callumjenkins/saturn-recomp, tmcleroy/satrecomp, sonsegajp/SaturnRecomp
   (`research.md`), read for #53: what is taken and what isn't is in `decisions.md`.
-- **Ours:** `recomp/`'s sh2c (#56), whose blocks call `emu/`'s own instruction handlers.
+- **Ours:** `recomp/`'s sh2c (#56), whose blocks call `emu/`'s own instruction handlers until #56 rewrites it.
+- **ctrnative** (3DS): the model of this recompiler (`research.md`).
 - **Ports by recompilation in progress:** DoDonPachi, Deep Fear, Virtual Hydlide (`research.md`);
   Sonic 3D by Mr. Matt (07-2026, early, no build); Panzer Dragoon Saga by yaz0r (playable up to the
   Arachnoth; no major update in about six months, as of early 2026).
