@@ -399,6 +399,21 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   20 to FFFF, each read through slSetSprite at the near plane and one past it) with no difference, and
   slPerspective is out of LEFT_EXPECTED. Its four controls each fail list_z: the half angle not rounded (+4
   dropped), the true tangent above 2048, the record's below it, and the clamp at 31.
+- **A model's projection is Janus's `math3d_view_point_project`; near and far go by the face's key** (07-12-2026,
+  #507, #386, #484). polygon.md's projection is a generic one (f = (D << 16) / z cut towards 0, each corner x f >> 32),
+  so it went into gamemath beside `math3d_point_perspective_xform`, which keeps its own copy, interleaved with its
+  dot products so the divider works under them; libsgl passes the screen's distance with its fraction cleared,
+  which is SGL's. A face is drawn by its key alone: at least the near plane (more than half of it with
+  UseNearClip) and not past the near plane plus slWindow's fifth argument; its corners are never moved or cut.
+  //? UseNearClip's half is from level 1's quads; polygon.md's level-3 sentence doesn't fit it. Measured on the PC
+  (MinGW-w64 gcc 16.2.0): `sgl_list.py` replays list_models and list_depth with no difference, with list_models'
+  run adding polygon.md's six "Near and far are the key's" quads (keys 80 and 60 at the near plane 80, 60 and 40
+  with UseNearClip, 175 and 200 about the far limit 180); the rule before it (a corner past either plane left the
+  face out) differs there, and so do the controls without UseNearClip's half and without the far limit. //? The
+  records can't tell the distance's fraction cleared from kept: no record has slPerspective with a model's corners
+  compared (#386's 735 projection quads and 576 near and far faces aren't records), so that control passes. The
+  control of a SORT_BFR face with no face drawn before it can't fail as it did: that face's key is 0, which the near
+  plane leaves out too; it now draws the face at a key just past the near plane, and list_depth differs in 44.
 - **The event list's variables are libsgl's own objects, not at SGL's addresses** (29-11-2026, #16). SGL keeps
   `EventTop`, `EventLast`, `EventNow`, `EventCount` and `WorkCount` at 060FFC00 to 060FFC0F (interface.json's
   `library_address`); libsgl's start puts the master's thread-local block there (above), so the five live in

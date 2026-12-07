@@ -2,7 +2,7 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.6.3
+	Version:      0.6.4
 	Created:      28-11-2026
 	Modified:     07-12-2026
 	Author:       Sebastian Toyos
@@ -177,8 +177,9 @@ WSL's.
     limits checked on the four corners. slPerspective (`perspective.c`, #506) is polygon.md's rule, with the
     tangent table `gen_tan.py` writes from `records/slPerspective.txt`; slZdspLevel takes 1 to 7. `polygon.c` has the
     flat models, in libsgl.a since `interface.json` gives Single_Plane 0 and Dual_Plane 1 (#386); only the flag's
-    bit 0 counts. Its projection and which Single_Plane faces it draws are polygon.md's (#386), but for the
-    distance's fraction, which only slPerspective would give. Textured, lit and shaded faces are drawn flat:
+    bit 0 counts. Its projection (through Janus's `math3d_view_point_project`, the distance's fraction cleared),
+    which Single_Plane faces it draws and near and far by the face's key are polygon.md's (#386, #507). Textured,
+    lit and shaded faces are drawn flat:
     polygon.md's "Options in a model" (#386) isn't followed yet.
     `py sdk/tests/sgl_list.py` replays the records, on the PC and on the native, with no difference: their 4712
     cases as it counts them, 33,805 words of 2407 commands, 23,657 colors in their order, 27,587 values returned

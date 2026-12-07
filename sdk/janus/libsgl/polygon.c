@@ -2,9 +2,11 @@
  *    Name:         polygon.c
  *    Description:  SGL's flat models (#18, #271): slPutPolygon, slPutPolygonS, slPutPolygonX and slDispPolygon, from
  *                  spec/sgl/polygon.md, with each rule's records in spec/sgl/records/
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      30-11-2026
  *    Modified:     06-12-2026 (0.2.0: in libsgl.a, with Single_Plane's value and only the flag's bit 0, #386)
+ *                  07-12-2026 (0.3.0: the projection with the distance's fraction cleared, through Janus's
+ *                  math3d_view_point_project, and near and far by the key alone, #507)
  *    Author:       Sebastian Toyos
  *
  *    A face's plane is ATTR's flag: Single_Plane 0 and Dual_Plane 1 (interface.json), and only its bit 0 counts
@@ -14,14 +16,18 @@
  *    (sprite.md, "When SGL reads a model"): here slSynch does, with the points transformed in Pbuffer, 16
  *    bytes each (MaxVertices of them, system.md).
  *
- *    Two rules every flat model of the records follows, which polygon.md states since #386:
- *    - The projection: the scale is the screen's distance over z, cut to 16.16, and each coordinate times it is
- *      rounded down. At z 100 a quad of 40 by 40 goes from -32 to 31, and the exact division would give 32.
- *      //? polygon.md clears the distance's fraction first: the same while the distance is slInitSystem's 160.0,
- *      the only one libsgl has, since slPerspective isn't written (#386).
+ *    The rules polygon.md states since #386:
+ *    - The projection: each point after the matrix keeps its 16.16 fraction; the scale f is the screen's distance
+ *      with its fraction cleared, times 65536, over z, and each corner is x and y times f, divided by 2^32 and
+ *      rounded down (735 of 735 quads). At z 100 a quad of 40 by 40 goes from -32 to 31, and the exact division
+ *      would give 32. The division and the products are Janus's math3d_view_point_project (#484): only the
+ *      distance's fraction cleared and the matrix's layout are SGL's.
  *    - Which side is the front: a Single_Plane face with perspective is drawn when its normal points at the eye,
  *      the dot product of the normal and the point its Vertices[0] names, both after the matrix, negative.
  *      Without perspective it is the normal's z.
+ *    - Near and far are the key's: a face is drawn or not by its key alone, at least the near plane, or above 40
+ *      with UseNearClip, and not past the near plane plus slWindow's fifth argument; its corners are never moved
+ *      to a plane (576 faces).
  *    //? Textured, lit, shaded and depth-shaded faces, and UseNearClip: their options in ATTR's sort byte aren't
  *    looked at, and the command is the flat one; polygon.md's "Options in a model" (#386) isn't followed yet. A
  *    point further than 512 dots from the center isn't brought closer, as SGL does by a rule spec/ doesn't have.
@@ -34,11 +40,23 @@
 #include "list_internal.h"
 
 #ifndef SGL_HOST_TEST
-#include <cpu/divu.h>
+#include <gamemath/math3d.h>
 #endif
 
 /* ATTR's sort byte: its SORT_ value (interface.json), the bits under UseTexture. */
 #define SGL_SORT_MASK		(UseTexture - 1)
+
+/* The projection takes the screen's distance with its fraction cleared (polygon.md, "The projection": after
+ * slPerspective(DEGtoANG(60.0)) the distance is 01150000 where MsScreenDist holds 011535DB; with the fraction kept
+ * 5 of the 735 quads miss). */
+#define SGL_DIST_WHOLE_MASK	((FIXED)0xFFFF0000)
+
+/* With UseNearClip a face is drawn when its key is above half the near plane (polygon.md, "Near and far are the
+ * key's": above 40 with the near plane 80, 576 faces). Half is chosen over a fixed 40 because it also gives
+ * slNearClipFlag's level 2 (polygon.md: a flat quad, whose key is its z, drawn at 25 and not at 20, near plane
+ * 40). //? Level 3 isn't half (drawn at 25 and not at 20 where half is 10), and what UseNearClip's 40 follows
+ * with another level isn't measured (polygon.md). */
+#define SGL_NEAR_CLIP_SHIFT	1
 
 /* ATTR's flag: only bit 0 counts, 1 drawn from both sides and 0 from the front only; bits 1 to 7 changed nothing
  * (polygon.md, "The ATTR's flag", 1024 faces). Dual_Plane is that bit. */
@@ -59,18 +77,37 @@ typedef struct {
 	int16_t y;
 } sgl_point_t;
 
-/* a / b in 16.16, cut towards zero. */
-static FIXED
-_sgl_ratio_fixed(FIXED a, FIXED b)
-{
 #ifdef SGL_HOST_TEST
-	return (FIXED)(((int64_t)a * SGL_FIXED_ONE) / b);
-#else
-	cpu_divu_fix16_set(a, b);
+/* math3d_view_point_project's division and products on the PC (sdk/tests/sgl_list.py), whose divider is C's: the
+ * quotient cut towards zero as the SH-2's. //? The divider's overflow, z 0 or a quotient past 32 bits, isn't
+ * measured on the console (#519): here it is held at the end the quotient's sign gives. */
+static void
+_sgl_point_project(FIXED dist, sgl_point_t *point)
+{
+	const FIXED z = point->view[SGL_Z];
+	const int64_t dividend = (int64_t)dist * SGL_FIXED_ONE;
+	int64_t scale = (z == 0) ? ((dividend < 0) ? INT32_MIN : INT32_MAX) : (dividend / z);
 
-	return (FIXED)cpu_divu_quotient_get();
-#endif
+	scale = (scale > INT32_MAX) ? INT32_MAX : ((scale < INT32_MIN) ? INT32_MIN : scale);
+	point->x = (int16_t)(((int64_t)point->view[SGL_X] * scale) >> 32);
+	point->y = (int16_t)(((int64_t)point->view[SGL_Y] * scale) >> 32);
 }
+#else
+static void
+_sgl_point_project(FIXED dist, sgl_point_t *point)
+{
+	const fix16_vec3_t view = {
+		.x = point->view[SGL_X],
+		.y = point->view[SGL_Y],
+		.z = point->view[SGL_Z]
+	};
+	xform_t screen;
+
+	math3d_view_point_project(dist, &view, &screen);
+	point->x = screen.screen_point.x;
+	point->y = screen.screen_point.y;
+}
+#endif
 
 static void
 _sgl_vector_turn(FIXED *out, const FIXED *in, sgl_model_t *model)
@@ -81,9 +118,17 @@ _sgl_vector_turn(FIXED *out, const FIXED *in, sgl_model_t *model)
 	}
 }
 
+/* Each point after the matrix, in 16.16 (polygon.md, "The projection": its component k is the point times column k,
+ * the products added in 64 bits with the translation times 65536, then divided by 65536 and rounded down, which is
+ * _sgl_dot3 plus the translation), and where the projection puts it. Every point gets its place, the ones nearer
+ * than the near plane too: a face drawn by its key keeps its corners where the projection puts them (polygon.md,
+ * "Near and far are the key's"). //? A point at z 0 or behind the eye in a face that is drawn isn't measured: it
+ * is divided like the others. */
 static void
 _sgl_points_place(sgl_point_t *points, const PDATA *data, sgl_model_t *model)
 {
+	const FIXED dist = model->screen_dist & SGL_DIST_WHOLE_MASK;
+
 	for (uint32_t k = 0; k < data->nbPoint; k++) {
 		sgl_point_t * const point = &points[k];
 
@@ -92,18 +137,12 @@ _sgl_points_place(sgl_point_t *points, const PDATA *data, sgl_model_t *model)
 			point->view[j] += model->matrix[SGL_MATRIX_ROW_T][j];
 		}
 
-		/* A point at the near plane or nearer keeps its face from being drawn, so it needs no place. */
-		if (point->view[SGL_Z] <= model->near) {
-			point->x = 0;
-			point->y = 0;
-			continue;
+		if (model->perspective) {
+			_sgl_point_project(dist, point);
+		} else {
+			point->x = (int16_t)(point->view[SGL_X] >> SGL_FIXED_SHIFT);
+			point->y = (int16_t)(point->view[SGL_Y] >> SGL_FIXED_SHIFT);
 		}
-
-		const FIXED scale = model->perspective ?
-		    _sgl_ratio_fixed(model->screen_dist, point->view[SGL_Z]) : SGL_FIXED_ONE;
-
-		point->x = (int16_t)(_sgl_mul(point->view[SGL_X], scale) >> SGL_FIXED_SHIFT);
-		point->y = (int16_t)(_sgl_mul(point->view[SGL_Y], scale) >> SGL_FIXED_SHIFT);
 	}
 }
 
@@ -123,20 +162,26 @@ _sgl_face_away(const POLYGON *face, const sgl_point_t *point, sgl_model_t *model
 	return (dot >= 0);
 }
 
-/* The face's corners and the z its key comes from, or false when a corner is out of the depths that are drawn.
- * //? Only models wholly nearer than the near plane are measured, and one quad past slWindow's depth: a face
- * with some of its corners out isn't drawn here. */
+/* Whether a face of this key is drawn (polygon.md, "Near and far are the key's", 576 faces): at least the near
+ * plane, or above half of it with UseNearClip (SGL_NEAR_CLIP_SHIFT), and not past the near plane plus slWindow's
+ * fifth argument. The key is a whole number and the planes keep their fraction: 46 isn't at least 46.175, slPerspective
+ * (DEGtoANG(120.0))'s near plane. //? That comparison against a plane with a fraction, and a key exactly at the far
+ * limit (175 was drawn and 200 wasn't with the limit 180), aren't measured: the far limit is taken as the sprites'
+ * (sprite.md: the z equal to it is drawn). */
 static bool
-_sgl_face_depths(FIXED depths[SGL_CORNERS], const sgl_point_t *corners[SGL_CORNERS], FIXED near, int64_t far)
+_sgl_key_drawn(uint16_t key, bool near_clip, FIXED near, int64_t far)
 {
-	for (uint32_t k = 0; k < SGL_CORNERS; k++) {
-		depths[k] = corners[k]->view[SGL_Z];
-		if ((depths[k] <= near) || (depths[k] > far)) {
+	const int64_t depth = (int64_t)key * SGL_FIXED_ONE;
+
+	if (near_clip) {
+		if (depth <= (near >> SGL_NEAR_CLIP_SHIFT)) {
 			return false;
 		}
+	} else if (depth < near) {
+		return false;
 	}
 
-	return true;
+	return (depth <= far);
 }
 
 /* polygon.md, "The depth of the key": the least z of the corners, the greatest, or the mean of the four, the
@@ -188,16 +233,21 @@ _sgl_model_draw(sgl_slot_t *first)
 
 		for (uint32_t c = 0; c < SGL_CORNERS; c++) {
 			corners[c] = &points[face->Vertices[c]];
+			depths[c] = corners[c]->view[SGL_Z];
 		}
 
 		/* SORT_BFR has no key of its own: it takes the last drawn face's, and without one isn't drawn. */
-		if (((sort == SORT_BFR) && !drawn) || !_sgl_face_depths(depths, corners, model.near, far) ||
+		if ((sort == SORT_BFR) && !drawn) {
+			continue;
+		}
+
+		const uint16_t face_key = (sort == SORT_BFR) ? key : (uint16_t)(_sgl_face_depth(depths, sort) >> SGL_FIXED_SHIFT);
+
+		if (!_sgl_key_drawn(face_key, (attr->sort & UseNearClip) != 0, model.near, far) ||
 		    (((attr->flag & SGL_PLANE_MASK) == Single_Plane) && _sgl_face_away(face, corners[0], &model))) {
 			continue;
 		}
-		if (sort != SORT_BFR) {
-			key = (uint16_t)(_sgl_face_depth(depths, sort) >> SGL_FIXED_SHIFT);
-		}
+		key = face_key;
 		drawn = true;
 
 		uint16_t * const command = first[k].as.command;

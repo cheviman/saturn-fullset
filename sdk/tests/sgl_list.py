@@ -4,7 +4,7 @@ Name:         sgl_list.py
 Description:  libsgl's VDP1 list, sprites and flat models against spec/sgl/records/list_*.txt (#18, #271): writes
               the records' calls as programs, runs them on the PC or on the native emulator, and compares VDP1's
               command tables word by word and what each call returned.
-Version:      0.6.0
+Version:      0.7.0
 Created:      30-11-2026
 Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_sines.txt, #401)
               05-12-2026 (0.3.0: what is left out is a counted result, LEFT_EXPECTED; nothing written past END
@@ -12,6 +12,7 @@ Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_
               06-12-2026 (0.4.0: polygon.c is in libsgl.a with sl_def.h's Single_Plane and Dual_Plane, #386)
               06-12-2026 (0.5.0: list_corners_out.txt, the corner put first with all four outside, #386)
               07-12-2026 (0.6.0: slPerspective's scenarios, and slZdspLevel's levels from polygon.md, #506)
+              07-12-2026 (0.7.0: polygon.md's faces drawn by their key across the near plane and the far limit, #507)
 Author:       Sebastian Toyos
 
 The calls, their arguments, the models, the texture table and the expected values are read from spec/ at run time and
@@ -34,6 +35,10 @@ is a disc.
 slZdspLevel's levels aren't in a record: polygon.md's "Levels" gives the near plane slSetSprite's return showed after
 slZdspLevel(3) and then each value, 1 to 7 and the ones that change nothing (#386). list_z's run reads that sentence and
 replays it, the z at the near plane and the next FIXED up.
+
+Faces with corners on both sides of the near plane or the far limit aren't in a record either: polygon.md's "Near and far
+are the key's" gives the key of four such quads and whether each was drawn, and of two across slWindow's far limit
+(#386). list_models' run reads those sentences and replays them as scenarios of its own.
 
 list_turns.txt's cosines and sines and list_sines.txt's sizes are read as the records' program read them (#361, #271):
 one sprite whose corners are at the cosine and the sine from its position, moved by halving to the last position that
@@ -282,7 +287,7 @@ def read_model(line, where):
 	if len(faces) != m.group(3).count("[") or any(len(v) != 4 for _n, v in faces):
 		raise SpecError(f"{where}: can't be read: the faces of {m.group(1)}")
 	attributes = []
-	found = re.findall(r"\[(\w+_Plane) (SORT_\w+) color ([0-9A-F]{4})\]", m.group(4))
+	found = re.findall(r"\[(\w+_Plane) (SORT_\w+(?:\|Use\w+)*) color ([0-9A-F]{4})\]", m.group(4))
 	if len(found) != m.group(4).count("[") or len(found) < len(faces):
 		raise SpecError(f"{where}: can't be read: the attributes of {m.group(1)}")
 	for plane, sort, color in found:
@@ -554,6 +559,46 @@ def frame_code(writer, entry, calls, models, case):
 	out.append(f"\treplay_end({end});")
 	writer.count.ends += 1
 	return out
+
+
+def write_key_planes(writer, name):
+	"""polygon.md's "Near and far are the key's" (#386, #507): a quad of 40 units with corners on both sides of the
+	near plane, with SORT_CEN and with UseNearClip, and on both sides of slWindow's far limit, drawn or not by its
+	key alone. The text gives each one's key and whether it was drawn: the key is worked out here and must be the
+	text's."""
+	path = Path(writer.spec) / "sgl" / "polygon.md"
+	if not path.exists():
+		raise SpecError("polygon.md is missing")
+	text = " ".join(path.read_text(encoding="utf-8").split())
+	where = "polygon.md's \"Near and far are the key's\""
+	m = need(re.search(r"A quad of (\d+) units with each of its corners at \d+ or (\d+), \d+ or \2 and \d+ or \2 about the near"
+		r" plane (\d+), in the 16 ways, and at (\d+) or (\d+) about the far limit (\d+) \(slWindow's fifth argument (\d+)\)",
+		text), where, "the quads")
+	size, far_z, near, inner, outer, limit, depth = (int(v) for v in m.groups())
+	if limit != near + depth:
+		raise SpecError(f"{where}: the far limit {limit} isn't the near plane {near} plus {depth}")
+	m = need(re.search(r"With SORT_CEN and the near corners at (\d+), one corner near gives the key (\d+), drawn, and two"
+		r" give (\d+), not drawn; with UseNearClip three near give (\d+), not drawn, and two give (\d+), drawn\.", text),
+		where, "the near corners")
+	near_z, key1, key2, clip3, clip2 = (int(v) for v in m.groups())
+	m = need(re.search(r"a face's key exactly at the far limit \((\d+) was drawn and (\d+) wasn't\)", text), where, "the far keys")
+	far_drawn, far_not = (int(v) for v in m.groups())
+	# (corners at the first z, the sort, drawn, the text's key, the near z, the other z, the window)
+	window = f"slWindow(0, 0, 319, 223, {depth}, 160, 112)"
+	cases = [(1, "SORT_CEN", True, key1, near_z, far_z, None), (2, "SORT_CEN", False, key2, near_z, far_z, None),
+		(3, "SORT_CEN|UseNearClip", False, clip3, near_z, far_z, None), (2, "SORT_CEN|UseNearClip", True, clip2, near_z, far_z, None),
+		(3, "SORT_CEN", True, far_drawn, inner, outer, window), (2, "SORT_CEN", False, far_not, inner, outer, window)]
+	half = size // 2
+	corners = ((-half, -half), (half, -half), (half, half), (-half, half))
+	for number, (first, sort, drawn, key, z1, z2, win) in enumerate(cases, 1):
+		zs = [z1] * first + [z2] * (len(corners) - first)
+		if sum(zs) // len(zs) != key:
+			raise SpecError(f"{where}: the corners at {zs} give the key {sum(zs) // len(zs)}, where it says {key}")
+		points = " ".join(f"({x}, {y}, {z})" for (x, y), z in zip(corners, zs))
+		calls = (f"{win}; " if win else "") + "slPutPolygon(&m1)"
+		write_scenario(writer, name, 0, [f"[polygon.md, key {key} {'drawn' if drawn else 'not drawn'}, {sort}] {calls}",
+			f"    m1: points {points}; faces [normal (0, 0, -1) vertices 0 1 2 3]; attributes [Dual_Plane {sort} color 0001]",
+			f"    every frame: {'0001' if drawn else '0 commands, END in table 3'}"], {})
 
 
 def write_sort(writer, name):
@@ -993,6 +1038,8 @@ def write_run(writer, name, only_part=None):
 		for number, scenario in scenarios(read_lines(writer.spec, name), name):
 			if scenario is not None:
 				write_scenario(writer, name, number, scenario, state)
+		if name == "list_models":
+			write_key_planes(writer, name)
 	if writer.count.cases == 0:
 		raise SpecError(f"records/{name}.txt has no case")
 	writer.close_run()
@@ -1259,15 +1306,26 @@ BROKEN = (
 		"(points >= (MaxVertices - _sgl_list.point_count))", "list_limits:vertices"),
 	("SortListSize", "list.c", "if (count >= (SortListSize / SGL_TRANSFER_BYTES))",
 		"if (count > (SortListSize / SGL_TRANSFER_BYTES))", "list_limits:sort_list"),
-	("the perspective's scale cut to 16.16", "polygon.c", "point->x = (int16_t)(_sgl_mul(point->view[SGL_X], scale) >> SGL_FIXED_SHIFT);",
-		"point->x = (int16_t)((int64_t)point->view[SGL_X] * model->screen_dist / point->view[SGL_Z] >> SGL_FIXED_SHIFT);",
+	("the perspective's scale cut to 16.16", "polygon.c", "point->x = (int16_t)(((int64_t)point->view[SGL_X] * scale) >> 32);",
+		"point->x = (int16_t)((int64_t)point->view[SGL_X] * dist / point->view[SGL_Z] >> SGL_FIXED_SHIFT);",
 		"list_models"),
+	# Near and far by the key alone (#507, polygon.md): the rule before it left out a face with any corner at the near
+	# plane or nearer, or past the far limit; and UseNearClip's half of the near plane.
+	("near and far by the key", "polygon.c", "if (!_sgl_key_drawn(face_key,",
+		"if ((depths[0] <= model.near) || (depths[1] <= model.near) || (depths[2] <= model.near) || (depths[3] <= model.near)"
+		" || (depths[0] > far) || (depths[1] > far) || (depths[2] > far) || (depths[3] > far) || !_sgl_key_drawn(face_key,",
+		"list_models"),
+	("UseNearClip above half the near plane", "polygon.c", "(attr->sort & UseNearClip) != 0", "false", "list_models"),
+	("the far limit by the key", "polygon.c", "return (depth <= far);", "return true;", "list_models"),
 	("the normal against the first point", "polygon.c", "return (dot >= 0);", "return (normal[SGL_Z] >= 0);", "list_models"),
 	("slDispPolygon without perspective", "polygon.c", "return _sgl_model_add(model, false,", "return _sgl_model_add(model, true,",
 		"list_models"),
 	("SORT_CEN, the mean of the four", "polygon.c", "return (FIXED)(sum >> 2);", "return (FIXED)(((int64_t)least + greatest) >> 1);",
 		"list_depth"),
-	("SORT_BFR without a face before", "polygon.c", "((sort == SORT_BFR) && !drawn)", "((sort == SORT_BFR) && false)", "list_depth"),
+	# A SORT_BFR face with no drawn face before it has key 0, which the near plane leaves out too since #507: the
+	# control draws it with a key just past the near plane instead, as if it had one.
+	("SORT_BFR without a face before", "polygon.c", "if ((sort == SORT_BFR) && !drawn) {\n\t\t\tcontinue;",
+		"if ((sort == SORT_BFR) && !drawn) {\n\t\t\tkey = (uint16_t)((model.near >> SGL_FIXED_SHIFT) + 1);", "list_depth"),
 	# slPerspective and slZdspLevel (#506, polygon.md): the half angle (a + 4) / 8, the true tangent up to 45 degrees
 	# and the record's above, and the levels 1 to 7 only (the rule before #506 took any level, up to 31).
 	("slPerspective's half angle from a + 4", "perspective.c", "#define SGL_PERSPECTIVE_HALF_ROUND\t4",
