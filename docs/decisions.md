@@ -8198,3 +8198,15 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   Native (r10-base's chevoz_headless, BIOS 1.01a (U)): 0 differences in the 14 programs, late.c ok and its two
   controls failing; `sgl_cubes.py`: each option differs from its control (35, 58 and 66 bytes of VDP1 VRAM), the
   light and depth controls equal; `sgl_interface.py` ok (without --srl). Not measured: Linux, macOS, the console.
+- **A table's 16th word is never written** (07-12-2026, #509, #511). sprite.md as spec-r10-a corrects it (#505,
+  #513): SGL doesn't write the 16th word of any command or window table, which keeps what VDP1 VRAM held; the 0000
+  #386 item 14 read was VRAM's. libsgl wrote 0 there since #509: now each transfer is the table's first 15 words
+  (30 bytes), and an entry's 16th is left as it was. The records still compare it as 0, what their VRAM held, and
+  no record can tell a 0 written from one kept: list_sprites' run has one case more, `[the 16th word]`, which puts a
+  mark in VRAM's 16th words of tables 3 to 10 before its frames (scaled sprites, and a second window's two tables)
+  and puts VRAM's 0 back after them. Its control, the 16th written 0 as before, fails only there; #509's control
+  "the 16th word 0" (written 1) goes with the rule it checked. Measured (PC,
+  MinGW-w64 gcc): 5363 cases, 183,840 words of 14,669 commands, 7,327 ENDs, 0 differences. Native (r10-base's
+  chevoz_headless, BIOS 1.01a (U)), measured with #505's commit: 0 differences in the 14 programs, so the BIOS
+  leaves 0 in the 16th words the records' tables use. //? The SCU's indirect DMA with a count of 30 bytes, not a
+  multiple of 4, is measured on the native only.

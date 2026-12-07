@@ -1,10 +1,11 @@
 /**
  *    Name:         list_internal.h
  *    Description:  What libsgl's drawing modules share (#18): the frame's VDP1 list, from spec/sgl/sprite.md
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      30-11-2026
  *    Modified:     02-12-2026 (0.1.1: _sgl_words_swap, #401)
  *                  07-12-2026 (0.2.0: the commands in SpriteBuf's entries and halves, the models kept apart, #509)
+ *                  07-12-2026 (0.2.1: the 16th word never written, #509)
  *    Author:       Sebastian Toyos
  *
  *    A sprite's command is built in an entry of SpriteBuf when it is called; a model is kept as the call left it,
@@ -94,8 +95,8 @@ typedef struct {
  * level. */
 void _sgl_list_init(uint16_t width, uint16_t height);
 
-/* A sprite's command in this frame's list with this key: its entry, taken from the half's end, with the 16th word
- * 0 and the others as the entry held them; or NULL past MaxPolygons, with nothing taken. */
+/* A sprite's command in this frame's list with this key: its entry, taken from the half's end, with the words as the
+ * entry held them (the 16th is never sent, list.c); or NULL past MaxPolygons, with nothing taken. */
 uint16_t *_sgl_list_sprite_take(uint16_t key);
 
 /* A model of faces faces and points points in this frame's list, in call order: its record, with faces, the window
@@ -104,7 +105,7 @@ uint16_t *_sgl_list_sprite_take(uint16_t key);
 sgl_model_t *_sgl_list_model_take(uint32_t faces, uint32_t points, bool from_end);
 
 /* What the model's draw calls for each face it draws, in the order they are drawn: the face's command in the next
- * entry with this key, the 16th word 0 and the others as the entry held them. */
+ * entry with this key, the words as the entry held them. */
 uint16_t *_sgl_list_face(const sgl_model_t *model, uint16_t key);
 
 /* The window the calls are in, and one of the frame's by its number (sgl_model_t's window). */

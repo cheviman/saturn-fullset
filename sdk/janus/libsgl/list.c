@@ -2,7 +2,7 @@
  *    Name:         list.c
  *    Description:  SGL's VDP1 list (#18, #271): what a frame's sprites and models become, from spec/sgl/sprite.md's
  *                  "The list of a frame", with slWindow and slZdspLevel (spec/sgl/polygon.md)
- *    Version:      0.4.1
+ *    Version:      0.5.0
  *    Created:      30-11-2026
  *    Modified:     05-12-2026 (0.2.0: END's 15 words and the opening tables' CTRL and LINK in every frame, #319)
  *                  05-12-2026 (0.2.1: slZdspLevel's levels never measured and _sgl_list_open's wait, marked, #18)
@@ -12,6 +12,7 @@
  *                  07-12-2026 (0.4.0: SpriteBuf's entries and halves, #509; a list is sent only by a slSynch that
  *                  waits, #510)
  *                  07-12-2026 (0.4.1: #506's slZdspLevel and #509's entries joined)
+ *                  07-12-2026 (0.5.0: a table's 16th word never written, as sprite.md corrects #386 item 14, #509)
  *    Author:       Sebastian Toyos
  *
  *    Why this isn't liblayer2d's draw_list (#15): draw_list opens its list once and sorts all of it together,
@@ -64,6 +65,13 @@
 #define SGL_TABLE_USER_CLIP	1
 #define SGL_TABLE_LOCAL		2
 #define SGL_TABLE_FIRST		3	/* a frame's commands: tables 0 to 2 are the system ones (system.md) */
+/* What goes to a table: its first 15 words. SGL doesn't write the 16th (+1E), which the VDP1 doesn't read, in any
+ * command or window table: it keeps what VDP1 VRAM held (sprite.md, "Where a command is built", #505, #513: VRAM
+ * filled with a pattern before slInitSystem kept it there in every command and window table measured; the 0000
+ * #386 item 14 read was VRAM's). So a transfer is 30 bytes. //? The SCU's indirect DMA with a count that isn't
+ * a multiple of 4 is run on the native only, not on the console. */
+#define SGL_SENT_WORDS		15
+#define SGL_SENT_BYTES		(SGL_SENT_WORDS * sizeof(uint16_t))
 
 /* CMDCTRL of the list's end, and of a second window's two tables, whose jump bits are 0 (sprite.md and
  * records/list_frames.txt). */
@@ -208,14 +216,13 @@ _sgl_entry_from_start(void)
 	return (int32_t)_sgl_list.from_start++;
 }
 
-/* A command of the frame in its entry: the key, the 16th word 0 (sprite.md, #386 item 14), the rest as it was. */
+/* A command of the frame in its entry: the key, the rest as it was. The 16th word isn't sent (SGL_SENT_WORDS). */
 static uint16_t *
 _sgl_entry_take(int32_t number, uint16_t key)
 {
 	sgl_entry_t * const entry = _sgl_entry(number);
 
 	entry->key = key;
-	entry->command[SGL_CMD_WORDS - 1] = 0;
 
 	return entry->command;
 }
@@ -607,7 +614,7 @@ _sgl_list_transfer_add(const uint16_t *command)
 	}
 
 	transfers[count] = (sgl_transfer_t){
-		.bytes = SGL_TABLE_BYTES,
+		.bytes = SGL_SENT_BYTES,
 		.destination = SGL_VDP1_VRAM + (SGL_TABLE_FIRST + count) * SGL_TABLE_BYTES,
 		.source = (uintptr_t)command
 	};
@@ -764,7 +771,7 @@ _sgl_list_upload(void)
 	for (uint32_t k = 0; k < _sgl_list.transfer_count; k++) {
 		const uint16_t * const words = (const uint16_t *)transfers[k].source;
 
-		for (uint32_t w = 0; w < SGL_CMD_WORDS; w++) {
+		for (uint32_t w = 0; w < (transfers[k].bytes / sizeof(uint16_t)); w++) {
 			_sgl_bus_write16(transfers[k].destination + w * sizeof(uint16_t), words[w]);
 		}
 	}

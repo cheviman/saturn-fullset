@@ -4,7 +4,7 @@ Name:         sgl_list.py
 Description:  libsgl's VDP1 list, sprites and flat models against spec/sgl/records/list_*.txt (#18, #271): writes
               the records' calls as programs, runs them on the PC or on the native emulator, and compares VDP1's
               command tables word by word and what each call returned.
-Version:      0.9.1
+Version:      0.10.0
 Created:      30-11-2026
 Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_sines.txt, #401)
               05-12-2026 (0.3.0: what is left out is a counted result, LEFT_EXPECTED; nothing written past END
@@ -19,6 +19,8 @@ Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_
               the native, #511, #509, #510; joined with 0.6.0 to 0.8.0)
               07-12-2026 (0.9.1: NOT_REPLAYED an expected list, as LEFT_EXPECTED: sprite.md's two records of #513,
               whose libsgl side is #526)
+              07-12-2026 (0.10.0: the 16th word as sprite.md corrects it, what VDP1 VRAM held, with a case that
+              marks it, #509, #511)
 Author:       Sebastian Toyos
 
 The calls, their arguments, the models, the texture table and the expected values are read from spec/ at run time and
@@ -102,9 +104,11 @@ FAR_DOTS = 512
 SCREEN_DIST = 160
 
 WORDS = 15
-# The 16th word, which the records don't give: 0000 in every command and in a second window's tables (sprite.md,
-# "Where a command is built", #386 item 14). Not in tables 0 to 2, which keep what was there before slInitSystem
-# (system.md, "Which of those words SGL writes").
+# The 16th word, which the records don't give: SGL doesn't write it, in any command or window table, and it keeps
+# what VDP1 VRAM held there, 0 in the records (sprite.md, "Where a command is built" and slSetSprite, #505, #513;
+# the 0000 #386 item 14 read was VRAM's). Compared as 0 in the records' cases, whose VRAM held 0 there, and as a
+# mark in write_vram's. Not in tables 0 to 2, which keep what was there before slInitSystem (system.md, "Which of
+# those words SGL writes").
 WORD_LAST = 15
 WORD_LAST_BIT = 1 << WORD_LAST
 TYPE_MASK = 0xF
@@ -401,7 +405,7 @@ def call_code(text, where, models):
 
 
 def command_words(text, where):
-	"""(mask, words) of a command's 15 words and its 16th, 0 (WORD_LAST). Every word the record gives is compared,
+	"""(mask, words) of a command's 15 words and its 16th, 0 as the records' VRAM held it (WORD_LAST). Every word the record gives is compared,
 	the ones the command's type doesn't read too: they are what the command's SpriteBuf entry held (sprite.md, "Where
 	a command is built", #386 item 12), which libsgl keeps as SGL does."""
 	words = text.split()
@@ -417,7 +421,7 @@ def command_words(text, where):
 
 def write_command(writer, table, mask, values, case):
 	values = list(values)
-	first = next(k for k in range(WORDS) if mask >> k & 1)
+	first = next(k for k in range(WORDS + 1) if mask >> k & 1)
 	values[first] = writer.maybe_wrong(values[first], case)
 	writer.count.commands += 1
 	writer.count.words += bin(mask).count("1")
@@ -793,6 +797,7 @@ def write_calls(writer, name):
 	# After the records' lines, whose history the pattern would change.
 	if name == "list_sprites":
 		write_halves(writer)
+		write_vram(writer)
 
 
 # sprite.md's SpriteBuf (#386 item 12, #509): its probe filled SpriteBuf with a pattern that names each word right
@@ -861,6 +866,55 @@ def write_halves(writer):
 			writer.count.ends += 1
 		writer.top += code + ["\treplay_quiet();", "}", ""]
 		writer.body.append(f"\tcase{writer.number}();")
+
+
+# sprite.md's 16th word (#505, #513): SGL doesn't write it, so a table's 16th is what VDP1 VRAM held there. The records'
+# VRAM held 0 there, so no record can tell a 0 written from one kept: this case puts a mark in VRAM's 16th words
+# before its frames, which every command, window table and END must keep, and VRAM's 0 back after them.
+LAST_WORD_RULE = (
+	"The 16th word isn't written, in any command or window table: it keeps what VDP1 VRAM held there",
+	"isn't written: it keeps what VDP1 VRAM held there, 0 in these records",
+)
+LAST_WORD_MARK = 0xA500		# with the table's number in the low byte (replay_vram_last)
+LAST_WORD_TABLES = 8		# tables 3 to 10, more than a frame here reaches
+# Each frame's calls: scaled sprites, and in the third a second window between two, its two tables in the list.
+LAST_WORD_FRAMES = (("H",), ("H", "H"), ("H", "slWindow", "H"), ("H", "H", "H"))
+LAST_WORD_WINDOW = "slWindow(0, 0, 319, 223, 0x7FFF, 160, 112)"
+
+
+def write_vram(writer):
+	"""A case of list_sprites' run where VDP1 VRAM's 16th words hold a mark before the frames (LAST_WORD_RULE)."""
+	text = " ".join((Path(writer.spec) / "sgl" / "sprite.md").read_text(encoding="utf-8").split())
+	for sentence in LAST_WORD_RULE:
+		if sentence not in text:
+			raise SpecError(f"sprite.md: can't be read: the sentence \"{sentence[:60]}...\"")
+	if len(LAST_WORD_FRAMES) != FRAMES:
+		raise SpecError("write_vram: a case is FRAMES frames")
+	writer.number += 1
+	case = "[the 16th word] (sprite.md's rule)"
+	code = [f"static void case{writer.number}(void)", "{", f'\treplay_case("{case}");',
+		f"\treplay_vram_last({TABLE_FIRST}, {LAST_WORD_TABLES}, 0x{LAST_WORD_MARK:04X});"]
+	writer.count.cases += 1
+	for frame, calls in enumerate(LAST_WORD_FRAMES):
+		code.append(f"\t/* frame {frame} */")
+		tables = 0
+		for call in calls:
+			if call == "slWindow":
+				code.append(f"\t{LAST_WORD_WINDOW};")
+				tables += 2
+			else:
+				code.append("\tCALL_H(1, toFIXED(100.0));")
+				tables += 1
+		code += ["\treplay_frame();", '\treplay_returns("", false);']
+		# The commands, the second window's tables and END.
+		for table in range(TABLE_FIRST, TABLE_FIRST + tables + 1):
+			words = [0] * WORD_LAST + [LAST_WORD_MARK | table]
+			code.append("\t" + write_command(writer, table, WORD_LAST_BIT, words, case))
+		code.append(f"\treplay_end({TABLE_FIRST + tables});")
+		writer.count.ends += 1
+	code += [f"\treplay_vram_last({TABLE_FIRST}, {LAST_WORD_TABLES}, 0);", "\treplay_quiet();", "}", ""]
+	writer.top += code
+	writer.body.append(f"\tcase{writer.number}();")
 
 
 # dir 0002, a four-corner sprite with no turn, and the three dirs #386 item 16 measured turned over (sprite.md).
@@ -1671,6 +1725,11 @@ BROKEN = (
 	("the four outside: A by its signs", "list.c", "if ((xa < 0) != (ya < 0)) {", "if (false) {", "list_corners_out"),
 	("a scaled size less 1", "sprite.c", "(uint16_t)(dots - 1) : 0", "(uint16_t)dots : 0", "list_sprites"),
 	("slSetSprite's own LINK", "sprite.c", "command[SGL_CMD_LINK] = sprite->LINK;", "", "list_sprites"),
+	# The 16th word (#509, sprite.md): written 0 as #386 item 14 read it. No record fails it, as their VRAM held 0
+	# there: write_vram's mark does.
+	("the 16th word not written", "list.c", "transfers[count] = (sgl_transfer_t){\n\t\t.bytes = SGL_SENT_BYTES,",
+		"((uint16_t *)(uintptr_t)command)[SGL_CMD_WORDS - 1] = 0;\n\ttransfers[count] = (sgl_transfer_t){\n"
+		"\t\t.bytes = SGL_TABLE_BYTES,", "list_sprites"),
 	("a second window's tables", "list.c", "\t\t\t_sgl_list_second_window_add();", "\t\t\t;", "list_frames"),
 	("the first window holds", "list.c", "_sgl_list.first_window = _sgl_list.windows[0];",
 		"_sgl_list.first_window = _sgl_list.windows[0] = _sgl_list.windows[_sgl_list.window];", "list_frames"),
@@ -1683,13 +1742,12 @@ BROKEN = (
 		"(points < (MaxVertices - _sgl_list.point_count))", "list_limits:vertices"),
 	# #386's items 10, 12, 14 and 16 (sprite.md, polygon.md): each broken in one place.
 	("slDispPolygon's second argument", "polygon.c", "attributes != SGL_DISP_FIRST_ATTR", "false", "list_models"),
-	("the words a command doesn't write kept", "list.c", "\tentry->command[SGL_CMD_WORDS - 1] = 0;",
-		"\tfor (uint32_t w = 0; w < SGL_CMD_WORDS; w++) {\n\t\tentry->command[w] = 0;\n\t}", "list_frames"),
+	("the words a command doesn't write kept", "list.c", "\tentry->key = key;\n\n\treturn entry->command;",
+		"\tentry->key = key;\n\tfor (uint32_t w = 0; w < SGL_CMD_WORDS; w++) {\n\t\tentry->command[w] = 0;\n\t}\n\n"
+		"\treturn entry->command;", "list_frames"),
 	("the halves alternating", "list.c", "\t_sgl_list.half ^= 1;", "\t_sgl_list.half ^= 0;", "list_sprites"),
 	("slPutPolygon's faces from the half's start", "list.c", "model->from_end ? _sgl_entry_from_end() : _sgl_entry_from_start()",
 		"_sgl_entry_from_end()", "list_models"),
-	("the 16th word 0", "list.c", "entry->command[SGL_CMD_WORDS - 1] = 0;", "entry->command[SGL_CMD_WORDS - 1] = 1;",
-		"list_frames"),
 	("dir's direction bits turned over, not set", "list.c", "command[SGL_CMD_CTRL] ^= SGL_CTRL_FLIP_ACROSS;",
 		"command[SGL_CMD_CTRL] |= SGL_CTRL_FLIP_ACROSS;", "list_corners"),
 	("SortListSize", "list.c", "if (count >= (SortListSize / SGL_TRANSFER_BYTES))",

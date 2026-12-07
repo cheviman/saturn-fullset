@@ -2,10 +2,11 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.7.1
+	Version:      0.7.2
 	Created:      28-11-2026
 	Modified:     07-12-2026 (0.6.3: SpriteBuf's entries and halves, sgl_list.py's counts, #509, #511; 0.7.0:
-	              slPerspective, the projection, the options of a face, #506, #507, #508; 0.7.1: both joined)
+	              slPerspective, the projection, the options of a face, #506, #507, #508; 0.7.1: both joined; 0.7.2:
+	              a table's 16th word never written, #509, #511)
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -55,7 +56,9 @@ layer's setters, not on them:
   libsgl's list uses the program's work area as sprite.md says SGL does (#509): each command is built in a 36-byte
   entry of SpriteBuf, in the half of the frame (two halves that alternate at each slSynch), SortList holds the SCU's
   indirect table (12 bytes for each command), and Pbuffer 16 bytes for each point. The models a frame draws at
-  slSynch are kept on Janus's heap, not in SpriteBuf, whose words SGL leaves as they were.
+  slSynch are kept on Janus's heap, not in SpriteBuf, whose words SGL leaves as they were. A table's 16th word,
+  which the VDP1 doesn't read, is never written: it keeps what VDP1 VRAM held (sprite.md, #505, #513), so each
+  command goes to VRAM as 30 bytes.
 
 ## Checking it
 
@@ -186,10 +189,10 @@ WSL's.
     the texture table entry's words, each color channel moved by the light's index, and the depth's level in
     CMDGRDA with Gouraud's bit. `sdk/tests/sgl_cubes` holds the discs for the judge's verdict on cubes with each
     option (`sgl_cubes.py` builds and runs them).
-    `py sdk/tests/sgl_list.py` replays the records, on the PC and on the native, with no difference: their 5362
-    cases as it counts them (with polygon.md's own quads, #507 and #508), 183,826 words of 14,655 commands (each
+    `py sdk/tests/sgl_list.py` replays the records, on the PC and on the native, with no difference: their 5363
+    cases as it counts them (with polygon.md's own quads, #507 and #508), 183,840 words of 14,669 commands (each
     line's command in 4 frames, the words it keeps from SpriteBuf included, #511), 25,581 colors in their order,
-    44,587 values returned and 7,323 ENDs; on the PC also the SHA-256 of `list_turns.txt`'s 65535 angles (#401),
+    44,587 values returned and 7,327 ENDs; on the PC also the SHA-256 of `list_turns.txt`'s 65535 angles (#401),
     which the native leaves out for its time (millions of calls by halving). Its controls include a turn with the two products of each
     corner rounded together, which fails in `list_turns.txt`. Left out, each counted by its reason when it runs:
     36 polygons with a point more than 512 dots out, one

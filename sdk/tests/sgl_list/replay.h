@@ -6,7 +6,7 @@
  *    Created:      30-11-2026
  *    Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn read through the coordinate limits, #401)
  *                  07-12-2026 (0.3.0: each file's texture table, the 16 words compared, a program's start, #511;
- *                  DEGtoANG as the records use it, #506)
+ *                  DEGtoANG as the records use it, #506; replay_vram_last, #509)
  *    Author:       Sebastian Toyos
  */
 
@@ -48,6 +48,9 @@ void replay_work_clear(void);
 void replay_work_pattern(void);
 /* A program of the records' starts (sgl_list.py's PROGRAM_STARTS): SpriteBuf cleared, slInitSystem's list. */
 void replay_program_start(void);
+/* The 16th word of count tables from first, as VDP1 VRAM holds it before a frame: mark | the table's number, or
+ * 0 with a mark of 0 (sgl_list.py's write_vram). */
+void replay_vram_last(uint32_t first, uint32_t count, uint16_t mark);
 /* After the file's cases: prints what was compared. */
 void replay_file_end(void);
 
