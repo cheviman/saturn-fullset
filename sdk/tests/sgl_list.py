@@ -4,7 +4,7 @@ Name:         sgl_list.py
 Description:  libsgl's VDP1 list, sprites and flat models against spec/sgl/records/list_*.txt (#18, #271): writes
               the records' calls as programs, runs them on the PC or on the native emulator, and compares VDP1's
               command tables word by word and what each call returned.
-Version:      0.9.0
+Version:      0.9.1
 Created:      30-11-2026
 Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_sines.txt, #401)
               05-12-2026 (0.3.0: what is left out is a counted result, LEFT_EXPECTED; nothing written past END
@@ -17,6 +17,8 @@ Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_
               07-12-2026 (0.9.0: #386's items 10 to 14 and 16 compared: each line's frames with SpriteBuf's history,
               each file's texture table, dir 0012, 0022 and 0032 turned over, SpriteBuf's halves; the late frame on
               the native, #511, #509, #510; joined with 0.6.0 to 0.8.0)
+              07-12-2026 (0.9.1: NOT_REPLAYED an expected list, as LEFT_EXPECTED: sprite.md's two records of #513,
+              whose libsgl side is #526)
 Author:       Sebastian Toyos
 
 The calls, their arguments, the models, the texture table and the expected values are read from spec/ at run time and
@@ -116,7 +118,15 @@ SWEEP_FRAME = 500	# replay.c's
 
 FILES = ("list_frames", "list_sort", "list_depth", "list_sprites", "list_corners", "list_models", "list_limits", "list_z",
 	"list_turns", "list_sines", "list_corners_out")
-NOT_REPLAYED = {}
+# The records nothing replays yet, each with its reason: a list checked as LEFT_EXPECTED is, so a record that appears
+# and isn't here fails the run (check_files), and so does one of these that is missing; --drop-not-replayed is the
+# controls' way to take one out, which must fail too.
+NOT_REPLAYED = {
+	"list_corners_quads": "slPutPolygon's corner put first with all four outside (sprite.md, #513), which libsgl doesn't"
+		" do yet (#526)",
+	"list_corners_turned": "slDispSpriteHV's corner put first with an angle and all four outside (sprite.md, #513), which"
+		" libsgl doesn't do yet (#526)",
+}
 
 # The calls whose value the records print.
 RETURNING = r"(?:slSetSprite|slDispSpriteHV|slDispSprite4P|slPutPolygon|slPutPolygonS|slDispPolygon|S|H|D|P|L)"
@@ -1447,7 +1457,6 @@ def check_left(totals, native, quiet=False):
 	for name, reason in NOT_REPLAYED.items():
 		if not quiet:
 			print(f"left {name}: all of it, {reason}")
-		problems.append(f"{name}: not replayed, which LEFT_EXPECTED has no place for")
 	if not quiet:
 		print(f"{'FAIL' if problems else 'ok  '} left: {sum(totals.values())} things in {len(totals)} (file, reason) "
 			f"pairs" + ("" if problems else ", each LEFT_EXPECTED's"))
@@ -1741,10 +1750,11 @@ BROKEN = (
 def controls(args):
 	bad = 0
 
-	def run_on(name, expect, spec=None, libsgl=None, code=1):
+	def run_on(name, expect, spec=None, libsgl=None, code=1, extra=()):
 		nonlocal bad
 		r = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--cc", args.cc, "--errors", "1000000",
-			"--spec", str(spec or args.spec), "--libsgl", str(libsgl or args.libsgl)], capture_output=True, text=True)
+			"--spec", str(spec or args.spec), "--libsgl", str(libsgl or args.libsgl), *extra], capture_output=True,
+			text=True)
 		out = r.stdout + r.stderr
 		problems = [f"nothing says {e}" for e in expect if not re.search(e, out, re.M)]
 		if r.returncode != code:
@@ -1791,6 +1801,9 @@ def controls(args):
 	for name in FILES + tuple(NOT_REPLAYED):
 		on_records(f"records/{name}.txt left out", lambda records, n=name: (records / f"{n}.txt").unlink(),
 			[rf"^FAIL records/{name}\.txt is missing$"])
+	for name in NOT_REPLAYED:
+		run_on(f"records/{name}.txt out of NOT_REPLAYED", [rf"^FAIL records/{name}\.txt: nothing replays it$"], code=2,
+			extra=("--drop-not-replayed", name))
 	on_records("a file of the list's that nothing replays",
 		lambda records: shutil.copy(records / "list_z.txt", records / "list_more.txt"),
 		[r"^FAIL records/list_more\.txt: nothing replays it$"])
@@ -1875,6 +1888,7 @@ def main():
 	parser.add_argument("--errors", type=int, default=40, help="how many differences to print")
 	parser.add_argument("--wrong", action="store_true", help="a wrong value in each file: only those must differ")
 	parser.add_argument("--controls", action="store_true", help="run the controls, on the PC")
+	parser.add_argument("--drop-not-replayed", metavar="NAME", help="a control's: the run without NAME in NOT_REPLAYED")
 	if "--cc" not in sys.argv:
 		import framecheck
 		framecheck.add_emulator_args(parser)
@@ -1885,6 +1899,10 @@ def main():
 		if not args.cc:
 			parser.error("--controls needs --cc")
 		return controls(args)
+	if args.drop_not_replayed:
+		if args.drop_not_replayed not in NOT_REPLAYED:
+			parser.error(f"{args.drop_not_replayed} isn't in NOT_REPLAYED")
+		del NOT_REPLAYED[args.drop_not_replayed]
 
 	folder = Path(args.keep).resolve() if args.keep else Path(tempfile.mkdtemp(prefix="sgl-list-"))
 	folder.mkdir(parents=True, exist_ok=True)
