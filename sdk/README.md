@@ -2170,8 +2170,8 @@ is `SHZ_SH2`: its float functions are sh4zam's C code, which the SH-2 runs on li
 fixed-point functions, over gamemath and the DIVU, are not written yet. The tests are C++23, which the fork's discs
 compile with `-std=gnu++23` after Janus's `-std=c++17`, and a disc per suite, as the eight are 1.8 MB of code at -Os.
 Six suites run (scalar, trig, vector, quat, matrix, complex) and each gives the host's cases, in order and with the
-same status; the XMTRX suite's disc overflows high work RAM, and the memory suite's `.bss` runs past its end, which
-the linker script doesn't check, so neither runs. The benchmarks are off on both sides. The control links the scalar
+same status; the XMTRX suite's disc overflows high work RAM, and the memory suite's `.bss` runs past its end, so its
+link stops (#501): neither runs. The benchmarks are off on both sides. The control links the scalar
 suite with [`tests/sh4zam/control_mulsf3.c`](tests/sh4zam/control_mulsf3.c), a `__mulsf3` one unit in the last
 place off, and must fail `shz_scalar_test_suite::sqrtf`. The host's run is C++23 too and includes `<print>`, so it
 needs a host compiler whose library has it: on Windows MSVC from Visual Studio 2022 17.7; on Linux GCC 14 or later
@@ -2359,6 +2359,20 @@ other six pass.
 ```
 python3 sdk/tests/lwram.py build/sdk
 python3 sdk/tests/lwram.py build/sdk --control malloc
+```
+
+#### A program larger than high work RAM
+
+The IP.BIN's loader reads one file, the program's binary, into high work RAM from `0x06004000`, so a program's code,
+data and `.bss` must end by `0x06100000` (1 MB at `0x06000000`, SCU User's Manual, figure 1.3, p. 4). The link checks
+it: `.text`, `.rodata` and `.data` in ld's region, and a `.bss` or a cache-through partition (`__uncached`) past that
+end with `janus.x`'s ASSERT on the program's end, which ld reads on the layout it keeps (#501).
+[`tests/bss_overflow.py`](tests/bss_overflow.py) links a program with 512 KB of `.bss`, which must link, and two with
+1 MB, of `.bss` and of `__uncached` data, which must not; its control links the same two with `janus.x` as it was
+before #501, and nm must show them past the end.
+
+```
+python3 sdk/tests/bss_overflow.py build/sdk
 ```
 
 ### Saving

@@ -12,8 +12,18 @@ EXTERN (_start)
 ENTRY (_start)
 SEARCH_DIR ("$JANUS_INSTALL_ROOT/$JANUS_ARCH_SH_PREFIX/lib");
 
+/* High work RAM, 1 MB at 06000000H (SCU User's Manual, third version, 1.2 "SCU Mapping", figure 1.3, p. 4; map.h's
+ * HWRAM and HWRAM_SIZE). A linker script has no macros: these are symbols, which MEMORY's expressions can name
+ * when they are assigned before it. */
+___janus_hwram_start = 0x06000000;
+___janus_hwram_size = 0x00100000;
+
+/* The program from 06004000H, where the IP.BIN's loader puts the first read file (saturn_add_disc's
+ * IP_1ST_READ_ADDR): below it are the BIOS's work area, the IP.BIN and the stacks (saturn.cmake, #194). */
+___janus_program_start = 0x06004000;
+
 MEMORY {
-  ram (Wx) : ORIGIN = 0x06004000, LENGTH = 0x000FC000
+  ram (Wx) : ORIGIN = ___janus_program_start, LENGTH = ___janus_hwram_start + ___janus_hwram_size - ___janus_program_start
 }
 
 /* The program's segments (#359). With none named, ld made them itself and warned at every link ("LOAD segment
@@ -99,7 +109,14 @@ SECTIONS
    * .bss (janus-tls-blocks.x). Fragments, so a program's own script places them as this one does (#188). */
   INCLUDE ldscripts/janus-tls.x
 
-  /* After the template, at an explicit address (#220): with none, ld placed .bss at the region's next free
+  /* In no region: ld checks a section against a region only when it names one or takes its address from it, so
+   * .bss, at an explicit address, isn't checked here; the ASSERT on ___end, after the cache-through partition, is
+   * its check (#501). sh4zam's memory suite had .bss up to 06132840H, past high work RAM's end, and linked with no
+   * word; __sys_init's clear then wrote past the end. Not `> ram`: ld checks a region in each of its sizing passes,
+   * and stopped sh4zam's XMTRX disc naming .bss at 06105A10H, when the layout it kept, the same with the region and
+   * without it, ends .bss at 060FAB10H and the program at 060FAD7CH (07-12-2026). An ASSERT is read on the last.
+   *
+   * After the template, at an explicit address (#220): with none, ld placed .bss at the region's next free
    * address rounded up to .bss's alignment (32), which does not count .tdata, itself at an explicit address.
    * It fell past the template only when the rounding happened to skip it: tests/tls's program had .data end
    * at 0600ED88H, .tdata at 0600ED90H and .bss at 0600EDA0H; 1 KB more of code (#194) put .data's end at
@@ -146,4 +163,10 @@ SECTIONS
 
   /* Back to cached addresses */
   ___end = LOADADDR (.uncached.function) + SIZEOF (.uncached.function);
+
+  /* The program, loaded, must end in high work RAM (#501): .bss and the cache-through partition, loaded after it,
+   * are in no region (the partition's addresses are its own), so this is their check. ld reads an ASSERT on the
+   * layout it keeps, not on its earlier sizing passes (.bss says why that matters). */
+  ASSERT (___end <= ___janus_hwram_start + ___janus_hwram_size,
+    "janus.x: the program runs past high work RAM's end: .bss, or the cache-through partition loaded after it")
 }

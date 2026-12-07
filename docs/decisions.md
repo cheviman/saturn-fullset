@@ -7667,6 +7667,31 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   count htmlsaturn saw in 07-2026 isn't there on either. The native reaches the race since #281's INTBACK fix; before
   it the pad did nothing in Rally or Daytona.
 
+### janus.x checks the program against high work RAM's end (#501, 07-12-2026)
+
+- **The gap:** ld checks a section against a memory region only when the section names one or takes its address
+  from it. `janus.x`'s `.text`, `.rodata` and `.data` take `ram` and were checked (a 2 MB `.rodata` stops with
+  "will not fit in region `ram'"); `.bss`, at an explicit address after the TLS template (#220), and the
+  cache-through partition's sections, at addresses in that partition, were in no region. sh4zam's memory suite
+  linked with `.bss` up to 06132840H (#96) and printed nothing: `__sys_init`'s clear wrote past high work RAM.
+- **Now:** an ASSERT on `___end`, the end of the program as loaded (the partition is loaded after `.bss`), stops the
+  link past high work RAM's end. High work RAM's address and size, 1 MB at 06000000H, are symbols with their source
+  (SCU User's Manual, third version, 1.2 "SCU Mapping", figure 1.3, p. 4): a linker script has no macros, and MEMORY
+  can name symbols assigned before it. `ram` runs from `___janus_program_start`, 06004000H, to that end, its LENGTH
+  computed rather than written as 000FC000H.
+- **Not `.bss` in `ram`:** that was the first version, and ld stopped sh4zam's XMTRX disc (#502) naming `.bss` at
+  06105A10H, when the layout it kept, the same with the region and without it (both maps), ends `.bss` at 060FAB10H
+  and the program at 060FAD7CH. ld checks a region in each of its sizing passes, and an earlier one is larger than
+  the last; an ASSERT is read on the last. Which of ld's passes it was is not measured.
+- **The check** (`sdk/tests/bss_overflow.py`): a program with a 512 KB `.bss` array links, its `___end` at 060975ECH;
+  the same with 1 MB of `.bss`, and with 1 MB of `__uncached` data, stops with the ASSERT's message. The control
+  links the two with `janus.x` as it was before (the ASSERT undone by text replacement, found exactly once), and nm
+  shows them past the end: `___bss_end` 06117380H, and `___end` 061175ECH with `.bss` ending at 06017380H.
+  `program_specs.py`'s moved script now moves `___janus_program_start`.
+- **Measured, 07-12-2026, Windows** (Ninja, Release): `bss_overflow.py` passes on this change alone and with #502 on
+  top. With #502 on top, `program_specs.py` passes against an installed SDK, and hello, pong and music's `.bin` are
+  byte-identical to 977c661d's; on this change alone neither was run. **Not measured:** Linux and macOS.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
