@@ -7725,6 +7725,18 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   phase is now read from every line the driver writes at a tick, the sets (#203) too, never the ends the chip makes
   on its own (#208); the window stays a tick. song.py passes on this commit, the join, base and #520, every control
   failing as it must (the same twelve as on base).
+- **`sdk/tests/sound_replay.py`'s stream window took the 68000 to see the two commands at once** (the joint run,
+  07-12-2026). replay_stream_control's never played slot sounded from output 532,432, past the window of 6 frames
+  after its key on's frame (526,995-532,140); base and #520 alone passed. A probe of the 68000's reads of the queue's
+  HEAD (sound RAM $408, scsp/sound.h) on that disc: at segment grain, as base, it read HEAD 2 then 4, both commands at
+  once; at sample grain it read 3 at output 529,268, between the SH-2's two commands, executed the replayed slot's
+  PLAY (key on 530,303), made a pass of its loop's services, and read 4 only at 531,397 (530,382 in the driver's
+  build). In the control that pass refills a block of the replayed slot's ring, its stale CA saying the slot is in
+  the other block, so the never played slot's key on came 2,129 outputs after the replayed one's (1,115 in the
+  driver's build, 1,036 on base). The 68000 runs beside the SH-2 on the console and the queue is published entry by
+  entry, so reading HEAD between the two is the console's to do too; the window is now 7 frames for the stream, a
+  frame for that pass's block (the feed's 4 unchanged). sound_replay passes on this branch, the join, base and #520,
+  both controls' replayed slots losing their start as they must.
 
 ## Hardware on the bench
 
