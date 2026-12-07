@@ -2,9 +2,10 @@
  *    Name:         replay.h
  *    Description:  What the cases sgl_list.py writes from spec/sgl/records/list_*.txt call (#18, #271): the calls
  *                  of each frame, and the comparison of VDP1's tables with the record
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      30-11-2026
  *    Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn read through the coordinate limits, #401)
+ *                  07-12-2026 (0.3.0: each file's texture table, the 16 words compared, a program's start, #511)
  *    Author:       Sebastian Toyos
  */
 
@@ -20,7 +21,7 @@
 /* toFIXED as the records use it (math.md: cut towards zero). */
 #define toFIXED(a)	((FIXED)((a) * 65536.0))
 
-#define REPLAY_WORDS	15	/* a command's, CMDCTRL to CMDGRDA */
+#define REPLAY_WORDS	16	/* a command's, CMDCTRL to CMDGRDA, and the 16th, which the VDP1 doesn't read */
 
 /* A command as the record gives it: the words of the mask are compared (bit k is word k). */
 typedef struct {
@@ -28,11 +29,18 @@ typedef struct {
 	uint16_t words[REPLAY_WORDS];
 } replay_command_t;
 
-/* The texture table the records' program gave slInitSystem (sgl_list.py writes it from the records). */
+/* The texture table given to slInitSystem, which keeps it (system.md, "The texture table"): replay_file puts each
+ * file's in it (sgl_list.py writes them from the records). */
 extern TEXTURE replay_textures[];
 
-/* A file of records: slInitSystem's window, near plane and matrix. */
-void replay_file(const char *name);
+/* A file of records: its texture table, slInitSystem's window, near plane and matrix, and SpriteBuf cleared. */
+void replay_file(const char *name, const TEXTURE *textures, uint32_t count);
+/* SpriteBuf as a program starts with it (work.c). */
+void replay_work_clear(void);
+/* SpriteBuf's words each holding its number from SpriteBuf's start, cut to 16 bits (sgl_list.py's write_halves). */
+void replay_work_pattern(void);
+/* A program of the records' starts (sgl_list.py's PROGRAM_STARTS): SpriteBuf cleared, slInitSystem's list. */
+void replay_program_start(void);
 /* After the file's cases: prints what was compared. */
 void replay_file_end(void);
 

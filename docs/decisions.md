@@ -8127,3 +8127,17 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   table 3 kept frame 9's list through both and through the V-blank-out before frame 12's slSynch, which waited one
   V-blank-in and showed frame 12's. Its controls fail: sending the list where slSynch returns at once shows frame 11's
   (000B) before frame 12's slSynch, and copying it at once shows frame 10's (000A) after its own.
+- **sgl_list.py replays each record line as the records' program ran it** (07-12-2026, #511). A line's call goes in 4
+  frames and two empty ones, SpriteBuf cleared at each file's start, so the words a command doesn't write are compared
+  with what the earlier lines left (#386 item 12): the 1596 words left out before are compared now. Two things the
+  records don't say were read from their values, //? until spec/ marks them: programs that started again at
+  list_sprites.txt's lines 252 and 381 and list_models.txt's 641 (a word the line before wrote in both halves reads
+  0000 there), and list_depth.txt's [poly 76] to [poly 93], which ran between list_models.txt's [poly 75] and
+  [poly 94] (their sprites left the 4000 0210 that slDispPolygon's faces keep from [poly 96] on). Each file runs with
+  the texture table its own head gives (item 13); list_z, list_sines and list_corners_out give none and take list_sort's,
+  list_turns' and list_sort's, for the reasons TEXTURES_FROM says. slDispPolygon without its second argument and a hex
+  color without 0x can't be read (items 10, 11). dir 0012, 0022 and 0032 are made from list_corners.txt's 102 dir-0002
+  calls by sprite.md's rule, which the script reads from sprite.md's own sentence (item 16: #386's 128 calls aren't in
+  a record). Measured (PC): 5295 cases, 183,678 words of 14,611 commands, 0 differences, 92 things left out (was
+  1688), and `--controls` 69 of 69, each failing for its own reason (items 10, 11, 13 and 16 in the records and
+  sprite.md, the program start moved a line, and each rule broken in the code). Native: the same counts, 0 differences in the 14 programs.
