@@ -7989,6 +7989,41 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   games' A/B (`build/i117_games_ab.py`, the round's base exe against this one): 45 the same picture, 0 differ. Not
   measured: the result registers on the console (the disc is on #439's list), Linux and macOS (the round's join).
 
+### A level-2 DMA into sound RAM takes the console's time (#520, 07-12-2026)
+
+- **What the console measured** (`spec/sgl/records/pcm_console.txt`, Saturn with SAROO, 06-12-2026): level 2, direct,
+  from work RAM-H into sound RAM (D2W 05A7F000H, D2AD 101H, D2MD 7, IMS only bit 9, SR I=5), the master counting adds
+  from its cache from the D2EN write to the end interrupt: 45-47 for 1 or 2 bytes, 53-62 for 4, 70-74 for 6, 77-85
+  for 8, 134-142 for 16, 455-471 for 64, and 512 adds and L711-L720 rounds of a 6-instruction loop for 1024. The
+  native gave 0, 0, 1, 1, 2, 5, 29 and 509 (#329's write a cycle, no start).
+- **The cause**: a write into sound RAM waits for the SCSP. It holds the ready signal until its internal processing
+  ends (ST-077-R2 3.1, caution (2), p. 18), a sound memory access among 128 memory cycles a sample that the sound
+  generator, the DSP, the refresh and the SCSP's DMA come before (3.2, Figure 3.2, pp. 19-20). The manuals give no
+  cycles, so the figures are fitted: `SCU_DMA_SOUND_START_CYCLES` 34 and `SCU_DMA_SOUND_WRITE_HUNDREDTHS` 1347
+  (`system_bus.cpp`), for this transfer alone, on 1 to 64 bytes only, with the console disc's own code (the spec
+  side gave its loop and the order before D2EN; the test puts the loop 4 bytes into a cache line, as it was).
+  Every straight line that puts those sizes in the console's ranges on the native has a start of 34 or 35 and a
+  write of 13.19 to 13.49 cycles; 34 and 13.47 sit nearest the middles.
+- **1024 bytes don't fit at the manual's minimum, a `//?`**: the pair puts them at 6930 cycles from D2EN. The
+  console's loop (MOV.L of the flag, TST, BF, ADD, CMP/HS, BF) is 8 states a round at least (SH7604 tables
+  2.12-2.16, pp. 33-39), so its 512 adds and L711-L720 are 6200-6272 cycles, and the native, which runs the loop in
+  8 there, counts L802: 656-728 cycles (some 11%) long. At 9 states a round the console's count is 6911-6992 and
+  the model is inside. Note 2 under the tables (p. 32) adds states for TST using the register just loaded and for a
+  data read contending with a fetch, without a number: that extra is the difference, not measured, and the pair is
+  not moved for it. The test checks only the side the manual bounds (no fewer than L711) and prints the distance.
+- **Left at the best case, `//?`**: the other levels, indirect transfers, other sources (A-bus), the other B-bus
+  chips and work RAM-H as destination (#286's 64 bytes to VDP2 VRAM took 31 FRT ticks there, not fitted), the
+  SCSP's slots, DSP and 68000 taking memory cycles, the SCSP's memory-cycle phase (the console's spread of a few
+  adds), and the SH-2 clock the probe ran at.
+- **Measured** (Windows, MSVC, over r10-base 977c661d): `emu/tests/scu/dma_sound_count.cpp` runs the console's count
+  on the native (ROM program, no Sega code): 45, 45, 58, 72, 85, 139 and 463 adds from 1 to 64 bytes, both sources,
+  three runs each, all in range; 1024 L802; and the two controls as on the console (masked: no interrupt, IST bit 9
+  set; D2EN 0: none). With the best case put back it fails every size (0, 0, 1, 2, 3, 6, 30 adds; 1024 under 512). `sdk/tests/pcm_dma_end` (Janus only) copies a
+  16384-byte mono 16-bit sound in SGL's pattern (spec/sgl/sound.md), its last piece 2 bytes awaited after D2EN:
+  green at frame 1200 on the new native, stopped (blue) on r10-base's. ctest 68 of 68. The ten test games at 900,
+  1800, 2700 and 3600 and Daytona's race: 45 of 45 frames the same as r10-base's (whether any of them makes such a
+  transfer wasn't counted). Not run: Linux and macOS, and the console with the native's figures.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

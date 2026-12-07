@@ -1,9 +1,9 @@
 # Name:         CMakeLists.txt
 # Description:  Janus, the SDK: libjanus built with CMake (no make, no bash), the disc build, the samples,
 #               the test discs, and the install that projects outside the repository build against.
-# Version:      0.1.4
+# Version:      0.1.5
 # Created:      17-11-2026
-# Modified:     03-12-2026 (#433's configurations, #428's VDP1 timing disc)
+# Modified:     07-12-2026 (#520's PCM end DMA disc)
 # Author:       Sebastian Toyos
 
 # Configure with the Saturn toolchain, and the host tools (tools/) already built:
@@ -107,6 +107,7 @@ if(SATURN_BUILD_TESTS)
 	add_subdirectory(tests/scu_mac)
 	add_subdirectory(tests/scu_ist)
 	add_subdirectory(tests/scu_aiack)
+	add_subdirectory(tests/pcm_dma_end)
 	# libgame2d's (#46) play sounds, so they need the 68k toolchain, as its samples.
 	saturn_m68k_found(_saturn_m68k_found)
 	if(_saturn_m68k_found)
