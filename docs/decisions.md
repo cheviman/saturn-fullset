@@ -7667,6 +7667,31 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   count htmlsaturn saw in 07-2026 isn't there on either. The native reaches the race since #281's INTBACK fix; before
   it the pad did nothing in Rally or Daytona.
 
+### The division unit flags every quotient outside signed 32 bits (#519, 07-12-2026)
+
+- **The rule** (SH7604 hardware manual 10.3.3, p. 293): a division overflows when its quotient is outside signed 32
+  bits, when the divisor is 0, and when two negative numbers give the maximum quotient with a negative remainder. OVF
+  is set and, with OVFIE, the interrupt held. With OVFIE at 0 DVDNTL takes H'7FFFFFFF to the plus side and H'80000000
+  to the minus side; DVDNTH, and DVDNTL with OVFIE at 1, hold the operation's result "until overflow generation is
+  detected" (table 10.2, p. 294), which the manual doesn't give.
+- **The cause**: `Sh2::divide64` flagged the minus side only below -2^32 (`(q >> 32) < -1`), so the quotients from
+  -2^31-1 down to -2^32 came back as their low 32 bits with OVF at 0: 2^32 / -1 gave 0, slScrScale's scale of -1
+  (`spec/sgl/scroll.md`, #380). Two more gaps came out of the same reading: the manual's two negatives were never
+  flagged, and -2^63 / -1 (64/32) and H'80000000 / -1 (32/32) went to the host's division, which traps on them
+  (STATUS_INTEGER_OVERFLOW, 0xC0000095): a program that divides them kills the emulator.
+- **Now**: all of them set OVF. DVDNTL takes the side's value where table 10.2 states it (OVFIE at 0). Where it doesn't
+  (DVDNTH everywhere, DVDNTL with OVFIE at 1) the registers stay what the native gave before, each a `//?` naming the
+  console probe; the two traps take the plus side's values the other overflows already used.
+- **The console probe**: `sdk/tests/sh2_divu` (15 divisions, OVF and DVDNTL judged against the manual, DVDNTH and
+  DVDNT shown; `sdk/README.md` has the steps). On the native after #519: green, 15 of 15, SUM 025B1EED; its control,
+  `sh2_divu_control` (the rule before #519), red. On the round's base exe the disc gets rows 04-07 wrong and the
+  process dies at row 11, -2^63 / -1.
+- **Measured**: `emu/tests/sh2/divu.cpp` (ctest `sh2_divu`, 48 checks) passes; with the old condition put back it
+  fails the 17 checks of #519's range and the two negatives, and without the two guards it dies with 0xC0000095.
+  `sh2_differential` passes, and ctest is 63 of 63 (of the six case files only sh2-differential.txt copied). The ten
+  games' A/B (`build/i117_games_ab.py`, the round's base exe against this one): 45 the same picture, 0 differ. Not
+  measured: the result registers on the console (the disc is on #439's list), Linux and macOS (the round's join).
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

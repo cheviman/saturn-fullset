@@ -1611,6 +1611,32 @@ python3 sdk/tests/framecheck.py build/sdk/tests/sh2_irq_hold/sh2_irq_hold.cue sd
 python3 sdk/tests/framecheck.py build/sdk/tests/sh2_irq_hold/sh2_irq_hold_control.cue sdk/tests/sh2_irq_hold/expected.json
 ```
 
+### The division unit's overflow, on the console
+
+[`tests/sh2_divu`](tests/sh2_divu) is a disc for the console (#519): which divisions set the division unit's OVF and
+what DVDNTH, DVDNTL and DVDNT hold after them. The SH7604 manual says a quotient outside signed 32 bits overflows, and
+a division of two negative numbers whose quotient is H'7FFFFFFF with a negative remainder (10.3.3, p. 293); with
+OVFIE at 0 DVDNTL takes H'7FFFFFFF to the plus side and H'80000000 to the minus side, and the rest of the result
+registers hold an intermediate value it doesn't give (table 10.2, p. 294). Each row is one division with the
+interrupts masked: its number, a label, OVF, DVDNTH, DVDNTL and DVDNT. Rows 01-03 and 13 fit (the controls: quotient
+and remainder judged), 04-07 and 14 are the quotients from -2^31-1 down to -2^32 the native flagged only since #519
+(2^32 / -1 first), 08-09 overflowed before as well, 10 and 15 are the manual's two negatives, 11 is -2^63 / -1 and 12
+H'80000000 / -1 in a 32/32 division. OVF is judged everywhere and DVDNTL where the manual states it; the rest is
+shown. The back screen is green when every judged value is as expected; the control, `sh2_divu_control`, expects the
+native's rule before #519 (rows 04-07 and 14 not flagged) and must come out red. The rows go over the SCI too (`dv NN
+...`), for the native.
+
+```
+python3 sdk/tests/framecheck.py build/sdk/tests/sh2_divu/sh2_divu.cue sdk/tests/sh2_divu/expected.json
+python3 sdk/tests/framecheck.py build/sdk/tests/sh2_divu/sh2_divu_control.cue sdk/tests/sh2_divu/expected.json
+```
+
+On the console: burn `sh2_divu.iso` (or put it in its own SAROO folder, with first characters no other folder shares),
+boot it, and once the back screen is green or red take one photo of the whole screen: rows 01-15, the summary and the
+`SUM` line. A console that hangs shows `NN>` on the row it hung on. Read each row against the native's frame of the
+same disc (`--png`), register by register: DVDNTH and DVDNT of the rows that overflow, and DVDNTL of rows 14 and 15,
+are what the native's `//?` in `Sh2::divide64` and `Sh2::divide32` wait for.
+
 ### The colour calculation ratio, on the console
 
 [`tests/cc_ratio`](tests/cc_ratio) is a disc for the console (#169): which blend the VDP2 makes of each ratio
