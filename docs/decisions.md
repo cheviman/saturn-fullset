@@ -7714,6 +7714,17 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     (+2.7%, slower in 3 of 4), Daytona USA +0.21 ms (+2.6%, 3 of 4), Sega Rally +0.06 ms (+0.5%, 3 of 4), Virtua
     Fighter 2 nothing measurable (1 of 4). The SH-2s run about three times as many segments (a field's 263 lines
     and 735 samples), and an idle loop is proved again in each.
+- **`sdk/tests/song.py` read the ticks' phase from the key ons and offs alone, and #515 moved them a sample** (the
+  round's joint run, 07-12-2026). song_play failed on this commit, and on the join of it with #520, with track 5's
+  pitch change at driver tick 1396 "one sample before its tick" (sample 357,375 from the first tick); base and #520
+  alone passed. A probe of timer A's request (the sample a write right after it is stamped with, the same as
+  `--scsp-keys`'s) on the same disc: at sample grain that change came **1 sample after** the request, inside its
+  tick, and the earliest key on or off 2 samples after; at segment grain 2 and 1. The 68000 never wrote before the
+  request: `tick_phase` put the tick at the earliest key on or off, and a key on's line comes three register writes
+  after a lone pitch change's would (the driver's slot_key_on: TL, OCT/FNS, DISDL/DIPAN, then the control word). The
+  phase is now read from every line the driver writes at a tick, the sets (#203) too, never the ends the chip makes
+  on its own (#208); the window stays a tick. song.py passes on this commit, the join, base and #520, every control
+  failing as it must (the same twelve as on base).
 
 ## Hardware on the bench
 
