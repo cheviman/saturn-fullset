@@ -4,10 +4,11 @@
 #               two that stop before it, for what the BIOS left, and one that reads the start's registers (#269);
 #               sgl_system.py builds this project, dumps each disc at frame 1200 and compares it with system.md
 #               and with the two. fill fills VDP1's command tables with a mark first (#319). SGL_SYSTEM_CONTROL
-#               builds them as one of the controls: of libsgl's cells (#362) or of the command tables (#319).
-# Version:      0.6.0
+#               builds them as one of the controls: of libsgl's cells (#362), of the command tables (#319) or of
+#               the clock change's order (#514).
+# Version:      0.7.0
 # Created:      28-11-2026
-# Modified:     05-12-2026
+# Modified:     07-12-2026 (0.7.0: the order control, #514)
 # Author:       Sebastian Toyos
 
 cmake_minimum_required(VERSION 3.21)
@@ -29,7 +30,7 @@ add_subdirectory("${SATURN_SDK}" sdk)
 # (SGL_SYSTEM_CONTROL_EMPTY). The control of the command tables (#319): whole writes after slInitSystem every table
 # word libsgl leaves (SGL_SYSTEM_CONTROL_WHOLE, main.c), word one word more than system.md's (SGL_SYSTEM_CONTROL_WORD,
 # #350). Empty, the default, is the test itself.
-set(SGL_SYSTEM_CONTROL "" CACHE STRING "a control: twice, empty (#362), whole, word (#319), or nothing")
+set(SGL_SYSTEM_CONTROL "" CACHE STRING "a control: twice, empty (#362), whole, word (#319), order (#514), or nothing")
 if(SGL_SYSTEM_CONTROL STREQUAL "twice")
 	set(_control SGL_SYSTEM_CONTROL_TWICE)
 elseif(SGL_SYSTEM_CONTROL STREQUAL "empty")
@@ -38,10 +39,12 @@ elseif(SGL_SYSTEM_CONTROL STREQUAL "whole")
 	set(_control SGL_SYSTEM_CONTROL_WHOLE)
 elseif(SGL_SYSTEM_CONTROL STREQUAL "word")
 	set(_control SGL_SYSTEM_CONTROL_WORD)
+elseif(SGL_SYSTEM_CONTROL STREQUAL "order")
+	set(_control SGL_SYSTEM_CONTROL_ORDER)
 elseif(SGL_SYSTEM_CONTROL STREQUAL "")
 	set(_control "")
 else()
-	message(FATAL_ERROR "SGL_SYSTEM_CONTROL: twice, empty, whole, word or nothing, not '${SGL_SYSTEM_CONTROL}'")
+	message(FATAL_ERROR "SGL_SYSTEM_CONTROL: twice, empty, whole, word, order or nothing, not '${SGL_SYSTEM_CONTROL}'")
 endif()
 
 foreach(_mode IN ITEMS "224:0x0000" "240:0x0001" "256:0x0002" "704:0x001D" "pre:0x0000" "start:0x0000" "fill:0x0000")

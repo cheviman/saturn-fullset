@@ -377,9 +377,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   m224 884,564 (+25,039, 34 fields), and m704's sound RAM against m224's, the same program in another mode, differed
   by about what the judge found against the reference (972, 25,061 and 28,263 bytes at 686, 800 and 1500, the first
   at 0x781A): the reference's m704 runs its sound as m224 does, so SGL's 704 is on the 352 clock. slInitSystem now
-  calls `bios_clock_speed_chg` when `bios_clock_speed_get` isn't the mode's clock, after RESENAB and before Janus's
-  chips are started (`__sys_init_kept`), so what the routine resets is started after it. //? Where SGL changes the
-  clock, and how (the routine or COMREG 0E itself), is not in spec/: system.md gives only m224's SMPC commands.
+  calls `bios_clock_speed_chg` when `bios_clock_speed_get` isn't the mode's clock, before Janus's chips are started
+  (`__sys_init_kept`), so what the routine resets is started after it. Where in the call, the next sub-point (#514).
   - **The routine, not COMREG 0E** (chosen: the manual's way). Written directly after Janus's start, 0E's NMI went to
     Janus's crash handler, which chains to the BIOS's reset path (0x4DA: RESDIS, then CKCHG320); with an empty NMI
     handler it ran, but on the native from before #279 (control-056effe5) its sound RAM was further from both m224's
@@ -395,6 +394,22 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     system.md's m704 keeps them because it was measured on a native from before #279; the manual is chosen, and
     `sgl_system.py` only shows m704's count there (283,875 bytes of VDP1 VRAM and 3,262 of color RAM differ from
     `pre`'s). The judge's m704 verdict needs a native with #279 on both sides.
+  - **The clock change is slInitSystem's first act** (07-12-2026, #514). system.md (#435, "TV_704x480: the clock
+    change") gives SGL's order: the routine first, before SGL's own code writes any chip register (the boot ROM's code
+    sends RESDISA, CKCHG352 and, after the command's end, 00; the BIOS's code below the program sends RESENAB), then
+    SGL's own commands from RESENAB on. libsgl sent its RESENAB first, and the m704 verdict had its CKCHG352 35,889
+    master cycles before SGL's, with sound RAM differing from frame 679 on. The call now starts with the clock
+    change, and the RESENAB of libsgl's own follows it. `sgl_system.py` checks the order on m704's --events (frames
+    600-760, from a read of the SCU's VER the disc makes right before the call, each COMREG write told by where the
+    master's PC is), the sentences checked in system.md word for word: no chip write of the program's before
+    RESDISA, then RESDISA (+77 master cycles from the mark), CKCHG352 (+14,171), MSHON (+2,701,822) from the boot
+    ROM's code, RESENAB (+2,715,420) from the BIOS's, and the program's RESENAB (+2,715,925), SSHOFF and SSHON.
+    system.md's, from SGL's call's start: 197, 14,290, 2,701,870 and 2,715,469, so libsgl's come 120 to 48 cycles
+    sooner (its mark is not the call's start, and what SGL does before the routine isn't given). Its control,
+    `--control order`, sends RESENAB between the mark and the call, the old order, and fails that part alone (the
+    program's SF and RESENAB at +54, then RESDISA at +1,552). The whole test passes otherwise (the field's length: +0 samples over 300 fields). //? The judge's m704 verdict after the change
+    (sound RAM and audio from frame 679) is the spec side's to give; the 224 control's sound RAM difference is not
+    this one.
   Not measured: the console, the judge's verdict, macOS and Linux.
 - **scroll.md's round 2 is read as one program: a line keeps what the lines before it left** (30-11-2026, #270).
   Its sweeps are then one rule: a field goes to 0 and the argument, shifted to it, is ORed in whole, within its byte

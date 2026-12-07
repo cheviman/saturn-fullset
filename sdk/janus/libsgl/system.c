@@ -2,11 +2,12 @@
  *    Name:         system.c
  *    Description:  SGL's system module (#18): slInitSystem's base state, the frame and slSynch, the display on
  *                  and off, the DMA copies, from spec/sgl/system.md
- *    Version:      0.5.1
+ *    Version:      0.6.0
  *    Created:      28-11-2026
  *    Modified:     05-12-2026 (0.4.1: #350's table words and END's 15, #319)
  *                  05-12-2026 (0.5.0: the BIOS's exception vectors and sgl_crash_screen_set, #364)
  *                  07-12-2026 (0.5.1: the on-chip vectors are Janus's services' when asked for, #504)
+ *                  07-12-2026 (0.6.0: the clock change first, as system.md gives it, #514)
  *    Author:       Sebastian Toyos
  *
  *    The base state is base_state.inc, written by gen_base_state.py from system.md's "The state slInitSystem
@@ -392,6 +393,24 @@ _sgl_base_state(uint16_t tv)
 void
 slInitSystem(uint16_t tv, TEXTURE *textures, int8_t frames)
 {
+	/* The clock the mode runs on (SGL_CLOCK_FOR, #269), changed only through the boot ROM's routine: an application
+	 * may not issue this command itself; the SATURN boot ROM's clock change routine must be called instead (ST-169-R1,
+	 * CKCHG352 p. 30, CKCHG320 p. 31). It is the first thing slInitSystem does, before its own code writes any chip
+	 * register (system.md, "TV_704x480: the clock change", #435, #514): the boot ROM's code sends RESDISA, sets the
+	 * SCU's AIACK and AREF to 0 and sends CKCHG352; after the command's end it sets the SCU up again, and the BIOS's
+	 * code in low work RAM masks and clears the SCU's interrupts and sends RESENAB. The routine leaves VDP1, VDP2, the
+	 * SCU and the SCSP at their power-on values and the slave off (ST-169-R1, the same pages), so it goes before
+	 * Janus's chips start, which __sys_init_kept does below, the slave included; __vdp_init_kept doesn't change the
+	 * clock back. Without it TV_704x480 ran on the 320 mode's clock, every field 6.6% longer than NTSC's, and the sound
+	 * CPU ran that much more in each (#269). Until #514 libsgl sent its RESENAB first, and the verdict had its
+	 * CKCHG352 35,889 master cycles before SGL's. //? Only TV_704x480 is measured (system.md): the other modes of the
+	 * 352 family, and a second slInitSystem, change the clock here too. */
+	const uint32_t clock = SGL_CLOCK_FOR(tv);
+
+	if (bios_clock_speed_get() != clock) {
+		bios_clock_speed_chg((uint8_t)clock);
+	}
+
 	_sgl_system.tv = tv;
 	_sgl_system.textures = textures;
 	_sgl_system.frames = frames;
@@ -411,22 +430,9 @@ slInitSystem(uint16_t tv, TEXTURE *textures, int8_t frames)
 	_sgl_matrix_level = SGL_MATRIX_START_LEVEL;
 	_sgl_matrix_unit(SGL_CURRENT_MATRIX);
 
-	/* RESENAB, the first SMPC command slInitSystem sends (system.md). */
+	/* RESENAB, the first SMPC command slInitSystem's own code sends (system.md): after the clock change, whose
+	 * routine sends one of its own at its end. */
 	smpc_smc_resenab_call();
-
-	/* The clock the mode runs on (SGL_CLOCK_FOR, #269), changed only through the boot ROM's routine: an application
-	 * may not issue this command itself; the SATURN boot ROM's clock change routine must be called instead (ST-169-R1,
-	 * CKCHG352 p. 30, CKCHG320 p. 31). The routine leaves VDP1, VDP2, the SCU and the SCSP at their power-on values
-	 * and the slave off (the same pages), so it goes before Janus's chips start, which __sys_init_kept does next,
-	 * the slave included; __vdp_init_kept doesn't change the clock back. Without it TV_704x480 ran on the 320 mode's
-	 * clock, every field 6.6% longer than NTSC's, and the sound CPU ran that much more in each (#269).
-	 * //? Where in slInitSystem SGL changes the clock, and what it does around the change, is not in spec/: system.md
-	 * gives m224's SMPC commands only, not m704's (#269). */
-	const uint32_t clock = SGL_CLOCK_FOR(tv);
-
-	if (bios_clock_speed_get() != clock) {
-		bios_clock_speed_chg((uint8_t)clock);
-	}
 
 	/* Janus's chips start here, not before main (#269): libsgl's start ran in place of __sys_init, as SGL's does
 	 * (start.sx, sgl-crt0.sx), so the CPU, the SCU, the V-blank handlers and the VDPs' state start now, without
