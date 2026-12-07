@@ -6,6 +6,8 @@
  *    Version:      0.2.0
  *    Created:      30-11-2026
  *    Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn through the coordinate limits, #401)
+ *                  07-12-2026 (0.2.1: replay_reset puts slInitSystem's screen distance back too, as slPerspective
+ *                  is replayed, #506)
  *    Author:       Sebastian Toyos
  *
  *    On the PC the list goes to an array, and each frame is the two functions slSynch and the V-blank-out call.
@@ -24,6 +26,8 @@
 #define TEST_TV_320X224		0x0000
 #define TEST_WIDTH		320
 #define TEST_HEIGHT		224
+/* slInitSystem's screen distance with 320 dots across: 160.0 (system.md, MsScreenDist). */
+#define TEST_SCREEN_DIST	((TEST_WIDTH / 2) * SGL_FIXED_ONE)
 #define TEST_FRAMES		1
 #define TEST_WARM_UP		8
 
@@ -42,6 +46,7 @@
 #define VRAM_START		0x25C00000UL
 
 sgl_system_t _sgl_system;
+FIXED MsScreenDist;
 static uint16_t _vram[VRAM_BYTES / sizeof(uint16_t)];
 
 void
@@ -112,7 +117,18 @@ replay_file(const char *name)
 	_replay.colors = _replay.values = _replay.diffs = 0;
 	_replay.frame = 1;
 	replay_quiet();
+	replay_reset();
+}
+
+/* slInitSystem's window, near plane and screen distance (MsScreenDist, slPerspective's) back, between two states
+ * of the records that are each their own program. The distance is set where slSynch takes it from, as a program
+ * that writes MsScreenDist doesn't change it (system.md). */
+void
+replay_reset(void)
+{
 	_sgl_list_init(TEST_WIDTH, TEST_HEIGHT);
+	_sgl_system.screen_dist = TEST_SCREEN_DIST;
+	MsScreenDist = TEST_SCREEN_DIST;
 }
 
 void
@@ -397,8 +413,9 @@ main(void)
 {
 #ifdef SGL_HOST_TEST
 	_sgl_system.textures = replay_textures;
-	_sgl_system.screen_dist = (TEST_WIDTH / 2) * SGL_FIXED_ONE;
-	_sgl_list_init(TEST_WIDTH, TEST_HEIGHT);
+	_sgl_system.width = TEST_WIDTH;
+	_sgl_system.height = TEST_HEIGHT;
+	replay_reset();
 #else
 	slInitSystem(TEST_TV_320X224, replay_textures, TEST_FRAMES);
 	for (uint32_t k = 0; k < TEST_WARM_UP; k++) {

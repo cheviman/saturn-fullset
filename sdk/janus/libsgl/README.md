@@ -2,9 +2,9 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.6.2
+	Version:      0.6.3
 	Created:      28-11-2026
-	Modified:     06-12-2026
+	Modified:     07-12-2026
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -85,7 +85,7 @@ WSL's.
 | math | 25 | 23 | slCheckOnScreen and slConvert3Dto2DFX: no rule (#256); slInversMatrix and slLookAt aren't exact in every case (#256) |
 | scroll | 62 | 53 | slKtableRA, slKtableRB, slMakeKtable, slMapNbg2, slScrAutoDisp, slScrMatConv and slScrMatSet (#380); slCurRpara and slRparaInitSet (#250) |
 | sprite | 3 | 3 | none: slDispSpriteHV turns by #361's sine (#401) |
-| polygon | 17 | 6 (slWindow, slZdspLevel, slPutPolygon, slPutPolygonS, slPutPolygonX, slDispPolygon) | slPerspective, and the options of a model's faces (#386); the light, depth, Gouraud and near clip ones (#250) |
+| polygon | 17 | 7 (slWindow, slZdspLevel, slPerspective, slPutPolygon, slPutPolygonS, slPutPolygonX, slDispPolygon) | the options of a model's faces (#386); the light, depth, Gouraud and near clip ones (#250) |
 | peripheral, print, sound, cd, cinepak | 67 | 0 | not written: most have no record (#250, #251, #252) |
 
 - The interface: 197 functions, 97 types, 144 constants, 43 macros, 34 variables, as `interface.json` has
@@ -174,7 +174,8 @@ WSL's.
     too, #386: records/list_corners_out.txt's 8191 calls), the windows and the limits
     of MaxPolygons, MaxVertices and SortListSize are sprite.md's. slDispSpriteHV turns by sprite.md's rule (#401):
     the sine of #361 from math.c's quarter table, each product rounded down on its own, the corners from A, and the
-    limits checked on the four corners. `polygon.c` has the
+    limits checked on the four corners. slPerspective (`perspective.c`, #506) is polygon.md's rule, with the
+    tangent table `gen_tan.py` writes from `records/slPerspective.txt`; slZdspLevel takes 1 to 7. `polygon.c` has the
     flat models, in libsgl.a since `interface.json` gives Single_Plane 0 and Dual_Plane 1 (#386); only the flag's
     bit 0 counts. Its projection and which Single_Plane faces it draws are polygon.md's (#386), but for the
     distance's fraction, which only slPerspective would give. Textured, lit and shaded faces are drawn flat:
@@ -184,7 +185,7 @@ WSL's.
     and 2,796 ENDs; on the PC also the SHA-256 of `list_turns.txt`'s 65535 angles (#401), which the native leaves
     out for its time (millions of calls by halving). Its controls include a turn with the two products of each
     corner rounded together, which fails in `list_turns.txt`. Left out, each counted by its reason when it runs:
-    slPerspective (12 scenarios and 8 lines), 36 polygons with a point more than 512 dots out, one
+    36 polygons with a point more than 512 dots out, one
     model with several colors (2 scenarios), the lists when quads pass MaxVertices (6 scenarios) and after a
     SortListSize overflow (2 frames), the 5 scenarios that stop SGL's program, how many bytes SGL writes in its own
     buffers (21 lines), and 1596 words that can hold an earlier command's.

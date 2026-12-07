@@ -386,6 +386,19 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   #386). ATTR's `flag` holds it, and the records name Single_Plane and Dual_Plane without a value. A value taken from
   memory would break the clean room. The code names the constant, so it builds once `sl_def.h` has it;
   `sgl_list.py` builds it with two made-up values, which check the rules and say nothing about SGL's values.
+- **slPerspective is polygon.md's rule, with slTan's table generated from the record** (07-12-2026, #506, #386).
+  `libsgl/gen_tan.py` writes `tan_table.inc`, T(j) for j from 0 to 8192: up to 2048 the true tangent of pi j / 8192
+  times 65536, rounded down, worked out in decimal to 60 digits (j 0 and 2048 are the only whole values, any
+  other one near a whole number stops it), and from 2049 on `records/slPerspective.txt`'s values, never pasted
+  by hand; it checks the SHA-256 of the 65535 distances with W 160 against the record's (b033e332...). The table
+  is SGL's own (#484): Janus's `math3d_view_distance_calc` takes its own sine table and clamps the angle to 20 to
+  120 degrees, so `perspective.c` stays in libsgl, a file of its own so the 32 KB come only into a program that
+  calls slPerspective. slZdspLevel takes 1 to 7 and leaves the level as it was for 0 and anything above 7
+  (polygon.md, "Levels"); it clamped to 31 before. Measured on the PC (MinGW-w64 gcc 16.2.0): `sgl_list.py`
+  replays list_depth's 12 slPerspective scenarios and list_z's 8 lines, and 30 level cases (1 to 7, 0, 8 to 17,
+  20 to FFFF, each read through slSetSprite at the near plane and one past it) with no difference, and
+  slPerspective is out of LEFT_EXPECTED. Its four controls each fail list_z: the half angle not rounded (+4
+  dropped), the true tangent above 2048, the record's below it, and the clamp at 31.
 - **The event list's variables are libsgl's own objects, not at SGL's addresses** (29-11-2026, #16). SGL keeps
   `EventTop`, `EventLast`, `EventNow`, `EventCount` and `WorkCount` at 060FFC00 to 060FFC0F (interface.json's
   `library_address`); libsgl's start puts the master's thread-local block there (above), so the five live in

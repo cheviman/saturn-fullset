@@ -4,13 +4,14 @@ Name:         sgl_list.py
 Description:  libsgl's VDP1 list, sprites and flat models against spec/sgl/records/list_*.txt (#18, #271): writes
               the records' calls as programs, runs them on the PC or on the native emulator, and compares VDP1's
               command tables word by word and what each call returned.
-Version:      0.5.0
+Version:      0.6.0
 Created:      30-11-2026
 Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_sines.txt, #401)
               05-12-2026 (0.3.0: what is left out is a counted result, LEFT_EXPECTED; nothing written past END
               is the END table's block now, #18, #319)
               06-12-2026 (0.4.0: polygon.c is in libsgl.a with sl_def.h's Single_Plane and Dual_Plane, #386)
               06-12-2026 (0.5.0: list_corners_out.txt, the corner put first with all four outside, #386)
+              07-12-2026 (0.6.0: slPerspective's scenarios, and slZdspLevel's levels from polygon.md, #506)
 Author:       Sebastian Toyos
 
 The calls, their arguments, the models, the texture table and the expected values are read from spec/ at run time and
@@ -30,6 +31,10 @@ at the record's z, so their commands are in call order: the record compares CMDC
 area's sizes: on the PC one program runs every file and changes the sizes, on the native each file and each part
 is a disc.
 
+slZdspLevel's levels aren't in a record: polygon.md's "Levels" gives the near plane slSetSprite's return showed after
+slZdspLevel(3) and then each value, 1 to 7 and the ones that change nothing (#386). list_z's run reads that sentence and
+replays it, the z at the near plane and the next FIXED up.
+
 list_turns.txt's cosines and sines and list_sines.txt's sizes are read as the records' program read them (#361, #271):
 one sprite whose corners are at the cosine and the sine from its position, moved by halving to the last position that
 returns 1 at each coordinate limit. On the PC every angle from 0001 to FFFF is read that way too, and the SHA-256 of
@@ -41,7 +46,6 @@ LEFT_EXPECTED, which counts it from the records by this script's rules (0.3.0, #
 less fails, and a control adds one:
 - on the native, the SHA-256 of list_turns.txt's 65535 angles: by halving they are about seven million calls, hours of
   the emulator's frames; the PC reads them all, and the native the 167 turns and the 3039 sizes the records list;
-- slPerspective's scenarios: how it gets the screen's distance isn't in spec/;
 - polygons with a point more than 512 dots from the center: SGL brings them closer by a rule spec/ doesn't have;
 - one model for calls of several colors (L in list_frames.txt): when SGL reads it isn't in spec/;
 - the list of a frame whose quads pass MaxVertices (what the calls return is compared), a list that SGL leaves
@@ -103,7 +107,6 @@ NOT_REPLAYED = {}
 RETURNING = r"(?:slSetSprite|slDispSpriteHV|slDispSprite4P|slPutPolygon|slPutPolygonS|slDispPolygon|S|H|D|P|L)"
 
 TURNS_SHA = ("the SHA-256 of list_turns.txt's 65535 angles (millions of calls by halving: the PC run reads them all)")
-PERSPECTIVE = "scenarios with slPerspective, whose rule isn't in spec/"
 FAR = f"polygons with a point more than {FAR_DOTS} dots out, whose rule isn't in spec/"
 ONE_MODEL = "scenarios where one model has several colors (when SGL reads it isn't in spec/)"
 VERTICES = "scenarios' lists where quads pass MaxVertices (no rule in spec/; the returns are compared)"
@@ -117,7 +120,6 @@ BYTES = "lines with how many bytes of SortList or SpriteBuf SGL wrote (libsgl's 
 # leaving out more, shows until this follows it. The native leaves out list_turns.txt's SHA-256 too (TURNS_SHA).
 LEFT_EXPECTED = {
 	("list_corners", FAR): 33,
-	("list_depth", PERSPECTIVE): 12,
 	("list_frames", ONE_MODEL): 2,
 	("list_frames", OLD_WORDS): 472,
 	("list_limits", OLD_LIST): 2,
@@ -127,7 +129,6 @@ LEFT_EXPECTED = {
 	("list_models", FAR): 3,
 	("list_models", OLD_WORDS): 480,
 	("list_sprites", OLD_WORDS): 644,
-	("list_z", PERSPECTIVE): 8,
 }
 LEFT_NATIVE = {("list_turns", TURNS_SHA): 0xFFFF}
 
@@ -221,8 +222,8 @@ def statements(text):
 
 
 def fixed(text):
-	"""The records' decimal values are FIXED."""
-	return re.sub(r"(?<![\w.])(-?\d+\.\d+)\b", r"toFIXED(\1)", text)
+	"""The records' decimal values are FIXED, but DEGtoANG's degrees (replay.h)."""
+	return re.sub(r"(?<![\w.])(?<!DEGtoANG\()(-?\d+\.\d+)\b", r"toFIXED(\1)", text)
 
 
 def read_definitions(writer):
@@ -320,7 +321,7 @@ def call_code(text, where, models):
 	if re.fullmatch(RETURNING, name):
 		code = f"replay_returned({name}({args}));"
 	elif name not in ("slPushMatrix", "slPopMatrix", "slTranslate", "slRotX", "slRotY", "slRotZ", "slScale", "slWindow",
-			"slZdspLevel", "slPutPolygonX"):
+			"slZdspLevel", "slPerspective", "slPutPolygonX"):
 		raise SpecError(f"{where}: can't be read: the call {name}")
 	return code, name
 
@@ -466,15 +467,6 @@ def write_scenario(writer, name, number, lines, state):
 		raise SpecError(f"{where}: the lists aren't one for each frame")
 
 	flat = [c for frame in calls for c in frame]
-	angles = [c for c in flat if c.startswith("slPerspective")]
-	if angles:
-		# Until the one that gives the distance slInitSystem leaves (system.md, MsScreenDist: 90 degrees).
-		state["perspective"] = angles[-1] != "slPerspective(DEGtoANG(90.0))"
-		writer.skip(PERSPECTIVE)
-		return
-	if state.get("perspective"):
-		writer.skip(PERSPECTIVE)
-		return
 	if any(c.startswith("L(") for c in flat):
 		writer.skip(ONE_MODEL)
 		return
@@ -571,10 +563,6 @@ def write_sort(writer, name):
 			continue
 		where = f"records/{name}.txt:{number}"
 		m = need(re.fullmatch(r"(.*) -> ([0-9A-F]{4}(?: [0-9A-F]{4})*)", line), where, line)
-		calls = statements(m.group(1))
-		if any(c.startswith("slPerspective") for c in calls):
-			writer.skip(PERSPECTIVE)
-			continue
 		write_scenario(writer, name, number, [f"[line {number}] {m.group(1)}", f"    every frame: {m.group(2)}"], {})
 
 
@@ -802,9 +790,6 @@ def write_z(writer, name):
 			state, function, result = m.groups()
 			if function not in z_calls:
 				raise SpecError(f"{where}: can't be read: {function}")
-			if state.startswith("slPerspective"):
-				writer.skip(PERSPECTIVE)
-				continue
 			r = need(re.fullmatch(rf"(-?\d+) to (-?\d+) \(steps of {step1}\), (-?\d+) to (-?\d+) \(steps of {step2}\)"
 				r"(?:, every value of both sweeps|; first ([0-9A-F]{8}), last ([0-9A-F]{8}))", result), where, result)
 			runs = [[int(v) * 65536 for v in r.groups()[:2]], [int(v) * 65536 for v in r.groups()[2:4]]]
@@ -842,6 +827,44 @@ def write_z(writer, name):
 			first, last = signed(first), signed(last)
 			values(functions[label], [(first - 1, 0), (first, 1), (last, 1), (last + 1, 0)])
 		writer.body.append(f"\t{RESET}")
+
+	# slZdspLevel's levels (polygon.md, "Levels", #386, #506): slSetSprite returns 0 at the near plane and 1 at the
+	# next FIXED up (sprite.md), after slZdspLevel(base) and then each level.
+	base, planes, unchanged = zdsp_levels(writer.spec)
+	for level in sorted(planes) + unchanged:
+		near = planes.get(level, planes[base])
+		writer.count.cases += 1
+		writer.body.append(f'\treplay_case("slZdspLevel({base}) then slZdspLevel(0x{level:X})");')
+		writer.body.append(f"\tslZdspLevel({base}); slZdspLevel(0x{level:X});")
+		values(functions["slSetSprite"], [(near, 0), (near + 1, 1)])
+		writer.body.append(f"\t{RESET}")
+
+
+def zdsp_levels(spec):
+	"""polygon.md's slZdspLevel levels: the level set first, the near plane of each level from 1 to 7, and the values
+	that change nothing (0 and the ones above 7 measured)."""
+	path = Path(spec) / "sgl" / "polygon.md"
+	if not path.exists():
+		raise SpecError("polygon.md is missing")
+	text = " ".join(path.read_text(encoding="utf-8").split())
+	where = "polygon.md's slZdspLevel \"Levels\""
+	m = need(re.search(r"Only (\d) to (\d) are taken: slZdspLevel\((\d)\), and every value above \d measured \(([^)]*)\),"
+		r" changed nothing, and the level set before stayed\. \(The near plane read through slSetSprite's return,"
+		r" halving over the FIXED values, after slZdspLevel\((\d)\) and then each value: \1 to \2 gave ([0-9A-F]{8}) to"
+		r" ([0-9A-F]{8}), each half the one before, and the rest ([0-9A-F]{8}), level \5's\.\)", text), where, "the levels")
+	low, high, zero, measured, base, first, last, rest = m.groups()
+	low, high, base = int(low), int(high), int(base)
+	planes = {level: int(first, 16) >> (level - low) for level in range(low, high + 1)}
+	if planes[high] != int(last, 16) or planes[base] != int(rest, 16):
+		raise SpecError(f"{where}: the planes don't halve from {first} to {last} with level {base}'s {rest}")
+	unchanged = [int(zero)]
+	for item in re.split(r", | and ", measured):
+		r = need(re.fullmatch(r"(\d+) to (\d+)|(\d+)|([0-9A-F]+)H", item), where, item)
+		if r.group(1):
+			unchanged += range(int(r.group(1)), int(r.group(2)) + 1)
+		else:
+			unchanged.append(int(r.group(3)) if r.group(3) else int(r.group(4), 16))
+	return base, planes, unchanged
 
 
 def write_turns(writer, name):
@@ -903,8 +926,8 @@ def write_turns(writer, name):
 	writer.body.append(f"\t{RESET}")
 
 
-# Between two states: the calls' list out, and slInitSystem's window and near plane back.
-RESET = "replay_quiet(); _sgl_list_init(320, 224);"
+# Between two states: the calls' list out, and slInitSystem's window, near plane and screen distance back.
+RESET = "replay_quiet(); replay_reset();"
 
 # list_limits.txt's parts: a regular expression of the comment each one starts with, and its name here.
 LIMIT_PARTS = (
@@ -1122,7 +1145,7 @@ def run_pc(args, folder):
 	cmd = [args.cc, "-std=c11", "-O1", "-DSGL_HOST_TEST", "-Wall", "-Wno-int-to-pointer-cast",
 		"-o", str(exe), *includes, str(cases),
 		str(PROJECT / "replay.c"), str(PROJECT / "work.c"),
-		*[str(libsgl / f"{name}.c") for name in ("list", "sprite", "polygon", "math")]]
+		*[str(libsgl / f"{name}.c") for name in ("list", "sprite", "polygon", "perspective", "math")]]
 	r = subprocess.run(cmd, capture_output=True, text=True)
 	if r.returncode:
 		print("FAIL it doesn't build:\n" + (r.stdout + r.stderr)[-4000:])
@@ -1245,6 +1268,17 @@ BROKEN = (
 	("SORT_CEN, the mean of the four", "polygon.c", "return (FIXED)(sum >> 2);", "return (FIXED)(((int64_t)least + greatest) >> 1);",
 		"list_depth"),
 	("SORT_BFR without a face before", "polygon.c", "((sort == SORT_BFR) && !drawn)", "((sort == SORT_BFR) && false)", "list_depth"),
+	# slPerspective and slZdspLevel (#506, polygon.md): the half angle (a + 4) / 8, the true tangent up to 45 degrees
+	# and the record's above, and the levels 1 to 7 only (the rule before #506 took any level, up to 31).
+	("slPerspective's half angle from a + 4", "perspective.c", "#define SGL_PERSPECTIVE_HALF_ROUND\t4",
+		"#define SGL_PERSPECTIVE_HALF_ROUND\t0", "list_z"),
+	("the true tangent up to 45 degrees", "perspective.c", "const FIXED t = _sgl_tan_table[j];",
+		"const FIXED t = _sgl_tan_table[j] + (j < 2048);", "list_z"),
+	("the record's tangent above 45 degrees", "perspective.c", "const FIXED t = _sgl_tan_table[j];",
+		"const FIXED t = _sgl_tan_table[j] + (j > 2048);", "list_z"),
+	("slZdspLevel takes 1 to 7 only", "list.c",
+		"if ((level >= SGL_ZDSP_LEVEL_MIN) && (level <= SGL_ZDSP_LEVEL_MAX)) {\n\t\t_sgl_list.zdsp_level = level;",
+		"{\n\t\t_sgl_list.zdsp_level = (level > 31) ? 31 : level;", "list_z"),
 	# slDispSpriteHV's turn (#401, sprite.md): #271's rule, a corner's two products rounded together; the second quarter
 	# from 8192 - k; a negative value only the opposite; v plus 1 everywhere; and the zoom point on the right not turning.
 	("each product rounded on its own", "sprite.c",

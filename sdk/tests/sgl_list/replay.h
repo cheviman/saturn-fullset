@@ -20,6 +20,12 @@
 /* toFIXED as the records use it (math.md: cut towards zero). */
 #define toFIXED(a)	((FIXED)((a) * 65536.0))
 
+/* DEGtoANG as the records use it, sgl_math's and sgl_registers.py's: the degrees times 65536 / 360, cut towards
+ * zero. //? Its value is not in spec/ (interface.json doesn't have the macro, #256). For the records' 60, 90 and
+ * 120 degrees, cut or rounded give the same half angle in slPerspective's steps of 8 (polygon.md): 1365, 2048 and
+ * 2731. */
+#define DEGtoANG(d)	((ANGLE)((d) * 65536.0 / 360.0))
+
 #define REPLAY_WORDS	15	/* a command's, CMDCTRL to CMDGRDA */
 
 /* A command as the record gives it: the words of the mask are compared (bit k is word k). */
@@ -39,6 +45,8 @@ void replay_file_end(void);
 void replay_case(const char *name);
 /* The two frames that draw nothing between two scenarios. */
 void replay_quiet(void);
+/* slInitSystem's window, near plane and screen distance back. */
+void replay_reset(void);
 
 /* What a call returned, as a bool. */
 void replay_returned(int value);
