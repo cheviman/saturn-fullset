@@ -1,9 +1,9 @@
 <!--
 	Name:         system.md
 	Description:  The behavior of SGL and SBL functions, module system (#22)
-	Version:      0.3.0
+	Version:      0.3.1
 	Created:      28-11-2026
-	Modified:     05-12-2026
+	Modified:     07-12-2026
 	Author:       Sebastian Toyos
 -->
 # System: start, frames, interrupts, the slave, DMA
@@ -72,7 +72,7 @@ The command tables SGL leaves at the start of VDP1 VRAM (0x25C00000, 32 bytes ea
 - table 2 (0x25C00040): local coordinates: CMDCTRL 100A, CMDLINK 000C, CMDPMOD 0000, CMDCOLR 0000, CMDSRCA 0000, CMDSIZE 0000, CMDXA 00A0, CMDYA 0070, CMDXB 0000, CMDYB 0000, CMDXC 0000, CMDYC 0000, CMDXD 0000, CMDYD 0000, CMDGRDA 0000
 - table 3 (0x25C00060): END: CMDCTRL 8000. The 14 words after it (0x62-0x7D) are no command's parameters: they are seven longwords, addresses of the program's own link, under "Which of those words SGL writes" below
 
-Past the END command (table 3) the VDP1 reads nothing (ST-013-R3, END). Its other words are not constant: between the plain control and the traced run (0x20 bytes longer) the words at +64, +68, +7C each grew by 0x20, the low halves of work RAM addresses (0600xxxx), so they follow the program's own layout. With the frame count -1 (fm1) table 3's words past END differ again (0x60-0x9D).
+Past the END command (table 3) the VDP1 reads nothing (ST-013-R3, END). Its other words are not constant: between the plain control and the traced run (0x20 bytes longer) the words at +64, +68, +7C each grew by 0x20, the low halves of work RAM addresses (0600xxxx), so they follow the program's own layout. With the frame count -1 (fm1) the frames put a command of SGL's own in table 3 and END in table 4 ("Frames with a negative frame count (#505)" below).
 
 Which of those words SGL writes (#350, 30-11-2026), the same in the four resolutions (TV_320x224, 320x240, 320x256 and 704x480):
 
@@ -81,19 +81,36 @@ Which of those words SGL writes (#350, 30-11-2026), the same in the four resolut
   - table 1: CMDCTRL, CMDLINK, CMDXA, CMDYA, CMDXC, CMDYC (0x20-0x23, 0x2C-0x2F, 0x34-0x37);
   - table 2: CMDCTRL, CMDLINK, CMDXA, CMDYA (0x40-0x43, 0x4C-0x4F);
   - table 3: its 15 words, CMDCTRL to CMDGRDA (0x60-0x7D).
-- The frames write the same words of tables 1, 2 and 3 again, and none of table 0. With the frame count -1 (fm1, TV_320x224) slInitSystem writes the same words as above, and the frames also write 0x80-0x9D, the first 15 words of a fifth table.
+- The frames write the same words of tables 1, 2 and 3 again, and none of table 0. With the frame count -1 (fm1, TV_320x224) slInitSystem writes the same words as above, and the frames also write 0x80-0x9D, the first 15 words of a fifth table (table 4: "Frames with a negative frame count (#505)" below).
 - Every other word keeps what was there before slInitSystem, the 16th of each table (+1E) included: the 0000 the list above gives for such a word is what the BIOS had left, not a value of SGL's. In table 2 they include the 17 bytes that follow the IP ("SaturnRingLib's IP.BIN and Janus's IP").
 - The written words of tables 0, 1 and 2 have the values given above for each resolution. In table 3, CMDCTRL is 8000 and the rest, past END, are seven longwords. The ones at 0x62 and 0x66 are the addresses of the program's `SortList` and `Zbuffer` variables (the variables', not their buffers'). The other five (0x6A-0x7D, 20 bytes) are addresses of SGL's own link, and this file doesn't give them (Sebas, 01-12-2026, #412): the four at 0x6A, 0x6E, 0x72 and 0x76 held the same values in every run, also with `MasterStack` somewhere else, and the one at 0x7A is an address inside SLPROG, where SGL's own code is linked, with bit 31 set, its low half changing from one link to another. None has a value a program without SGL's code could work out, the VDP1 reads none of them (they are past END), and a verdict doesn't compare them ([`README.md`](../README.md), "Asking for a verdict"). The 30 bytes of table 3 are also in each program's own image, exactly once and inside SLPROG: what SGL leaves there is a copy of 30 bytes of its own section, the END word and what the link put after it.
 
 Measured: native emulator, Sega's SGL 3.02j linked, BIOS 1.01a (U), Janus's IP, to frame 1200; case m16_where. Each word from 0x25C00000 to 0x25C003FF is filled with 5A5A in one run and C3C3 in another, before slInitSystem (read right after it, and after the frames) or right after it (read after the frames: what the frames alone write). A word is written when both runs leave the same value, and kept when each holds its pattern; none was neither. Controls: the program stopped in main right after the fill, its SCI text showing it got there, keeps the 512 words, in each resolution with the fill before slInitSystem and in TV_320x224 with the fill after it. `SortList` and `Zbuffer`: the two longwords equal the symbols' addresses in the 16 runs filled before slInitSystem (four resolutions, two patterns, with and without frames) and in one of fm1's right after slInitSystem. They also follow the two variables when the work area puts them 68 bytes apart and in the other order. `MasterStack` (01-12-2026, #412, the same case, native build and frame count, TV_320x224): with it at 060FFB00 and at 060FE000 instead of 060FFC00 the stack pointer in main moved with it (060FFAE8 and 060FDFE8 against 060FFBE8) and table 3's 30 bytes stayed the same, so no longword there follows it; the control, the same program without the line that prints the stack pointer, gave the bytes of 30-11-2026 again. The copy: in 24 programs (these and the runs above) table 3's 30 bytes are in the image the disc holds exactly once, inside SLPROG; the 30 bytes of table 2, which SGL builds from the screen's size, are in none of 8 (the control).
 
-//? Not measured: what table 3's longwords are for, the longwords after the frames with fm1, and fm1 in the other resolutions.
+**Frames with a negative frame count (#505, 07-12-2026).** With slInitSystem's third argument -1 (fm1) or -2, in TV_320x224, TV_320x240 and TV_320x256, every frame's list starts with a command of SGL's own in table 3, and the frame's commands go one table later: from table 4 on, in the order of "The list of a frame" (sprite.md), with END in the table after the last. So table 4's first 15 words are those of the frame's first command, and with nothing drawn they are what table 3 holds with the frame count 1: END and the seven longwords above, the same 30 bytes. slInitSystem itself leaves table 3 as with 1 (END and the longwords); the command comes with the first frame, and every frame has it. Tables 0 to 2 are as with 1. Table 3's command, word by word (ST-013-R3):
+
+- CMDCTRL 0501: a scaled sprite (command 1, 7.5) with its zoom point (bits 11 to 8) at 5H, the character's upper left (6.1, Figure 6.1), read direction 0 and jump 0, so the VDP1 goes on to table 4.
+- CMDLINK 0000.
+- CMDPMOD 0040: only SPD (bit 6) set, transparent pixels drawn (6.3); color mode 0 (16 colors, color bank), color calculation 0 (replace), no clipping bit.
+- CMDCOLR 0000: color bank 0.
+- CMDSRCA FFE0: the character at 0x7FF00 (FFE0 times 8), where slInitSystem leaves the first group of its 32 greys, 4 words of 0000 ("Beyond the tables", below).
+- CMDSIZE 0101: 8 dots across and 1 line.
+- CMDXA and CMDYA: the zoom point at minus table 2's local coordinates, the screen's top left: FF60 and FF90 with TV_320x224's 160 and 112, FF60 and FF88 in TV_320x240, FF60 and FF80 in TV_320x256, and FF9C and FFB0 in each after slWindow(40, 30, 279, 193, 0x7FFF, 100, 80) moved them to 100 and 80.
+- CMDXB and CMDYB: the display width, table 0's CMDXC and CMDYC: 013F and 00DF in TV_320x224, 013F and 00EF in TV_320x240, 013F and 00FF in TV_320x256, the same after the slWindow.
+- CMDXC to CMDGRDA (0x74-0x7D, 10 bytes): the VDP1 doesn't read them for this command (with a zoom point it ignores +14H to +1AH, 7.5, and CMDGRDA serves only the Gouraud modes of color calculation, 6.3). They held the same 10 bytes in every run, and those 10 bytes are in each program's image exactly once, inside SLPROG: a copy of SGL's own section, which this file doesn't give, like table 3's longwords (above); a verdict doesn't compare them.
+- The 16th word (+1E) isn't written: it keeps what was there.
+
+So such a frame clears the frame buffer with a draw: a character of 8 by 1 dots of color 0, which SPD draws instead of leaving out, stretched over the whole screen before the frame's own commands. With TV_704x480 and -1 there is no such command: its frames' tables are those of the frame count 1, the frame's commands from table 3 on.
+
+Measured (#505): native emulator, commit 977c661d (chevoz_headless.exe of r10-base), Sega's SGL 3.02j linked, SaturnRingLib's IP, to frame 1500; case c505 (spec side). VDP1 VRAM's first 0x400 bytes and its last 0x100 are filled with 5A5A in one run and C3C3 in another before slInitSystem; tables 3 and 4 are read right after slInitSystem, and then in 16 frames, each read after its slSynch, the frames drawing 0, 1, 3, 0, 2, 5, 1, 0, 0, 2, 1, 4, 0, 3, 0 and 1 slSetSprite commands (z 200, each its own color), with slWindow(40, 30, 279, 193, 0x7FFF, 100, 80) at the head of the ninth. The rule above, as a model, gives tables 3 to END of all 224 frames: the 128 with the command (TV_320x224 with -1 and both fills, with -2, and with -1 and SpriteBuf filled with a pattern before each frame's calls; TV_320x240 and TV_320x256 with -1 and both fills), and the 96 without it (the frame count 1 in the four resolutions, and TV_704x480 with -1 and both fills). Its broken copies miss: without the command 0 of the 128, with slInitSystem's local coordinates for CMDXA and CMDYA 32, and with the width and height one more 0. SpriteBuf's pattern shows in none of the command's words.
+
+//? Not measured: what table 3's longwords are for, frame counts below -2, and why TV_704x480 has no such command.
 
 - m240tex: table 0: CMDYC 00DF to 00EF; table 1: CMDYC 00DF to 00EF; table 2: CMDYA 0070 to 0078.
 - m256: table 0: CMDYC 00DF to 00FF; table 1: CMDYC 00DF to 00FF; table 2: CMDYA 0070 to 0080.
 - m704: table 0: CMDXC 013F to 02BF, CMDYC 00DF to 01DF; table 1: CMDXC 013F to 02BF, CMDYC 00DF to 01DF; table 2: CMDXA 00A0 to 0160, CMDYA 0070 to 00F0.
 
-Beyond the tables, slInitSystem (pre224 to init224) changed VDP1 VRAM only at 0x25C7FF08-0x25C7FFFF (248 bytes). The 256 bytes at 0x25C7FF00 are 32 groups of 4 words, group k holding k times 0421 (k = 0 to 31, so 0000 to 7FFF: the 32 greys of RGB 5:5:5); the script checked every word.
+Beyond the tables, slInitSystem (pre224 to init224) changed VDP1 VRAM only at 0x25C7FF08-0x25C7FFFF (248 bytes). The 256 bytes at 0x25C7FF00 are 32 groups of 4 words, group k holding k times 0421 (k = 0 to 31, so 0000 to 7FFF: the 32 greys of RGB 5:5:5); the script checked every word. The first group's 8 bytes are written too: with the 256 bytes filled with 5A5A or C3C3 before slInitSystem, all 256 held the groups right after it, in TV_320x224, 320x240, 320x256 and 704x480, with the frame count 1, -1 and -2, and the frames didn't change them (case c505, #505).
 Everything else in VDP1 VRAM is what the BIOS left (pre224): 283873 non-zero bytes, SHA-256 of the whole 512 KB e2aa591926956a45... before, 3512b39269059c32... in m224. On the native m704 keeps the same outside its tables, across the clock change ("TV_704x480: the clock change" below). //? Whether the frame buffer areas the BIOS drew matter to a program is not measured: SGL never erases VRAM outside its tables.
 
 ### VDP2 VRAM
