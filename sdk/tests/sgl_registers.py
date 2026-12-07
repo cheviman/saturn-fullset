@@ -5,9 +5,10 @@ Description:  libsgl's register functions against spec/'s records (#18, #270): f
               makes its calls in order from slInitSystem's base state (spec/sgl/system.md, m224) and compares
               SGL's copy of the registers after each with what the record says differs from the base, every one
               of the 144 words. Built and run on the PC.
-Version:      0.2.1
+Version:      0.3.0
 Created:      28-11-2026
-Modified:     06-12-2026 (0.2.1: slCharNbg3's round 1 replays, COL_TYPE_256 being in interface.json since #380)
+Modified:     07-12-2026 (0.3.0: the rotation parameter functions, #380's rules, the bytes past 11FH and the
+              controls on copies of scroll.c, #521)
 Author:       Sebastian Toyos
 
 The calls, their arguments and the expected values are read from spec/ at run time, never copied into this script
@@ -21,23 +22,32 @@ ones before it left:
 - #270's, for its 14 functions: the section's lines, then records/<function>.txt's, then the section's under "The
   bytes" (spec/README.md and each section's "Measured (#270)"). A line is one or more statements: calls, a write
   to SGL's copy of a register (VDP2_RAMCTL = 0x1327) or to the work RAM a call reads (memcpy);
-- records/scroll_mixed.txt, scroll_kept.txt and scroll_color_mode.txt: a run each, with several functions.
+- records/scroll_mixed.txt, scroll_kept.txt and scroll_color_mode.txt: a run each, with several functions;
+- the rules a section states without a file of records, over the sweep it describes (#380, #250, #521; OTHER_RUNS):
+  slRparaInitSet, slCurRpara, slKtableRA/RB, slMapNbg2, slColOffsetAUse/BUse, and the numbers past 11FH of
+  slBMPalette, slColRate, slPriority and slZoomMode, which must write nothing outside SGL's copy (guard words
+  around it, sgl_internal.h); slMakeKtable's table against the SHA-256 scroll.md gives; and
+  records/slScrMatSet.txt, for slScrMatSet and slScrMatConv. The rotation tables are compared in VDP2 VRAM after
+  the V-blank's copy (_sgl_rotation_commit).
 
 Nothing is left out in silence. These fail, with the file and the line: a section or a file of records that is
 missing, a line that can't be read, a call the headers can't make, a run whose number of lines isn't the one spec/
 gives for it, a file of #270's records no run replays, and a total that isn't spec/README.md's. A program that
 checks fewer states than its run has fails too. What isn't replayed is in LEFT and LEFT_STEPS with its reason,
-printed each time, and an entry that no longer applies fails.
+printed each time, and an entry that no longer applies fails. A run of an old record that a later rule of its
+section contradicts is in SET_ASIDE with its reason, and the later rule has its own run.
 
     py sdk/tests/sgl_registers.py [--module scroll] [--function NAME] [--source FILE] [--cc gcc] [--keep DIR]
     py sdk/tests/sgl_registers.py --controls [--cc gcc]
 
 --source compiles that file instead of libsgl's module; --spec reads another copy of spec/ (the controls'); --cc
 is the PC's C compiler (cc, gcc or clang; cl is not taken: the test needs C11). --controls runs this script on
-copies of spec/ with one thing wrong in each, and every one must fail for its own reason (CONTROLS).
+copies of spec/ with one thing wrong in each, and on copies of libsgl's scroll.c with one rule broken in each
+(source_control), and every one must fail for its own reason.
 """
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -50,7 +60,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 SPEC_ROOT = os.path.join(ROOT, "spec")
 LIBSGL = os.path.join(ROOT, "sdk", "janus", "libsgl")
-VDP2_MAP = os.path.join(ROOT, "sdk", "janus", "libjanus", "scu", "bus", "b", "vdp", "vdp2", "map.h")
+JANUS_VDP = os.path.join(ROOT, "sdk", "janus", "libjanus", "scu", "bus", "b", "vdp")
+VDP2_MAP = os.path.join(JANUS_VDP, "vdp2", "map.h")
 
 # Counters and status, read at the dump's moment, not part of SGL's copy (system.md).
 SKIP_REGS = {"HCNT", "VCNT", "TVSTAT"}
@@ -68,15 +79,8 @@ README_LINES = r"gives the registers of all (\d+)\s+lines"
 # The functions libsgl doesn't have: what spec/ doesn't give for them, and the issue that asks for it.
 LEFT = {
 	"scroll": {
-		"slCurRpara": "no record (#250)",
-		"slKtableRA": "KTCTL, KTAOF and RAMCTL are in its record, the table address it writes in VDP2 VRAM isn't (#380)",
-		"slKtableRB": "as slKtableRA (#380)",
-		"slMakeKtable": "its record is the first bytes of the table it writes, without a rule (#380)",
-		"slMapNbg2": "its record is the state after two calls, and PNCN2 goes to 0 in it without a rule (#380)",
-		"slRparaInitSet": "no record (#250)",
-		"slScrAutoDisp": "its record has one screen at a time, and the cycle patterns come from all of them (#380)",
-		"slScrMatConv": "its record is the rotation table after one state, without a rule (#380)",
-		"slScrMatSet": "as slScrMatConv (#380)",
+		"slScrAutoDisp": "the rule that chooses its cycle patterns isn't derived yet: scroll.md has the record of"
+			" them, not the rule (#522)",
 	},
 }
 
@@ -84,10 +88,21 @@ LEFT = {
 # put COL_TYPE_256 in interface.json, which slCharNbg3's round 1 names.
 LEFT_STEPS = {}
 
-# What a record's call may name besides the headers' constants: the probe's own conversions. toFIXED as the
+# The runs of the old records that read, and that a later rule of the same section contradicts: libsgl follows the
+# later rule, which has its own run, and the run of the old record isn't made. An entry whose run doesn't read fails.
+SET_ASIDE = {
+	("slColOffsetBUse", "round 2"): "its CLOFEN is the argument alone (1, 0 and 2 give 0001, 0000 and 0002), where"
+		" #380's rule, measured from CLOFEN FFFF, 0000 and 5A5A, ORs the argument in and keeps every other bit:"
+		" libsgl follows #380, whose run below checks it; why round 2 saw otherwise isn't known (spec side)",
+}
+
+# What a record's call may name besides the headers' constants: C23's nullptr, and the probe's own conversions. toFIXED as the
 # records use it cuts towards zero (math.md, slCalcPoint's toFIXED(-0.2) = FFFFCCCD); DEGtoANG likewise.
 # //? DEGtoANG's value is not in spec/ (#256).
 PRELUDE = """
+#if !defined(__STDC_VERSION__) || __STDC_VERSION__ < 202311L
+#define nullptr ((void *)0)	/* the records write C23's nullptr (slKtableRA's round 1) */
+#endif
 #define toFIXED(a) ((FIXED)((a) * 65536.0))
 #define DEGtoANG(d) ((ANGLE)((d) * 65536.0 / 360.0))
 """
@@ -99,6 +114,13 @@ WORK_RAM_BYTES = 0x10000
 WORK_RAM_ALIGN = 0x100
 VDP2_VRAM_START = 0x25E00000
 VDP2_VRAM_BYTES = 0x80000
+# Where slInitSystem leaves the rotation parameter tables (system.md, RPTA 0001FF80) and the resolution of the base
+# state (m224): libsgl's copy of the tables starts from them.
+BASE_TABLES = 0x25E3FF00
+BASE_WIDTH = 320
+BASE_HEIGHT = 224
+# What the words around SGL's copy hold, so that a write outside it is seen (#521, sgl_internal.h).
+GUARD = 0xA55A
 
 
 class SpecError(Exception):
@@ -106,24 +128,31 @@ class SpecError(Exception):
 
 
 class Step:
-	def __init__(self, where, text, code, expected, vram=None):
+	def __init__(self, where, text, code, expected, vram=None, check=None, files=None):
 		self.where = where		# the file and line it was read from
 		self.text = text		# as the record gives it
 		self.code = code		# its C statements
 		self.expected = expected	# {register offset: value}, or None: no state to compare here
 		self.vram = vram or []		# [(address, old bytes, new bytes)]
+		self.check = check		# C that checks one state of its own (checked++, and fails++ with a DIFF)
+		self.files = files or []	# [(file the program writes, its SHA-256 as spec/ gives it)]
+
+	def is_state(self):
+		return self.expected is not None or self.check is not None
 
 
 class Run:
-	def __init__(self, name, label, steps, count=None, says=None):
+	def __init__(self, name, label, steps, count=None, says=None, setup=None, unreached=None):
 		self.name = name	# the function, or the file of several functions
 		self.label = label
 		self.steps = steps
 		self.count = count	# how many states spec/ says it has, and where it says so
 		self.says = says
+		self.setup = setup or []	# C before the first step, after the base state
+		self.unreached = unreached	# why a state may print UNREACHED instead of being checked, or None
 
 	def states(self):
-		return sum(step.expected is not None for step in self.steps)
+		return sum(step.is_state() for step in self.steps)
 
 
 def offsets():
@@ -245,14 +274,33 @@ def round1(name, start, lines, regs, known, notes):
 			else:
 				raise SpecError(f"scroll.md:{start + n}: can't be read: {bullet[:80]}")
 		if other:
-			notes.append(f"left {name} round 1: it printed values this function doesn't return; its round 2 is replayed")
+			then = "its #380 rule is checked" if (name, "round 2") in SET_ASIDE else "its round 2 is replayed"
+			notes.append(f"left {name} round 1: it printed values this function doesn't return; {then}")
 			return None
 		if not calls:
 			raise SpecError(f"{where}: no call can be read")
+		calls = earlier_calls(start, lines) + calls
 		steps = [Step(where, c, line_code(c, where, regs, known), None) for c in calls]
 		steps[-1].expected, steps[-1].vram = state, vram
 		return Run(name, "round 1", steps)
 	return None
+
+
+NUMBER_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9}
+
+
+def earlier_calls(start, lines):
+	"""The calls a round-1 record's program made before the ones it lists, where its section says so (slMapNbg2,
+	#380: "made three calls before the two it lists, `...`, `...` and `...`: ")."""
+	for k, line in enumerate(lines):
+		m = re.search(r"made (\w+) calls before the \w+ it lists, (.+?): ", line)
+		if not m:
+			continue
+		calls = re.findall(r"`([^`]+)`", m.group(2))
+		if NUMBER_WORDS.get(m.group(1)) != len(calls):
+			raise SpecError(f"scroll.md:{start + k}: it says {m.group(1)} calls and lists {len(calls)}")
+		return calls
+	return []
 
 
 def round2(name, start, lines, regs, known):
@@ -317,6 +365,594 @@ def run270(spec, name, start, lines, regs, known):
 	return Run(name, "#270", steps, int(count.group(1)), f"its section in scroll.md (line {start + first})")
 
 
+def hex_number(text):
+	"""A number as spec/ writes it: 10H, 0x10 or 16."""
+	text = text.strip()
+	if text.endswith("H"):
+		return int(text[:-1], 16)
+	return int(text, 0)
+
+
+def listed(text):
+	"""The items of "a, b and c" or "a, b or c"."""
+	return [t.strip() for t in re.split(r", | and | or ", text) if t.strip()]
+
+
+def section_text(lines):
+	return "\n".join(lines)
+
+
+def search(pattern, text, where, what):
+	m = re.search(pattern, text, re.S)
+	if not m:
+		raise SpecError(f"{where}: {what} can't be read")
+	return m
+
+
+# The rotation parameter table's members as scroll.md names them, and their names in interface.json's struct rdat,
+# which gives each one's offset and size.
+TABLE_NAMES = {"Xst": "XST", "Yst": "YST", "Zst": "ZST", "dXst": "DXST", "dYst": "DYST", "dX": "DX", "dY": "DY",
+	"A": "MATA", "B": "MATB", "C": "MATC", "D": "MATD", "E": "MATE", "F": "MATF", "Px": "PX", "Py": "PY", "Pz": "PZ",
+	"Cx": "CX", "Cy": "CY", "Cz": "CZ", "Mx": "MX", "My": "MY", "kx": "KX", "ky": "KY", "KAst": "KAST",
+	"dKAst": "DKAST", "dKAx": "DKA"}
+TABLE_LONGS = 24
+TABLE_B = 0x80
+
+
+def table_members(spec):
+	"""{member: (offset, bytes)} of struct rdat (interface.json), the rotation parameter table."""
+	data = json.load(open(os.path.join(spec, "sgl", "interface.json"), encoding="utf-8"))
+	members = data["types"]["struct rdat"]["members"]
+	return {m["name"]: (m["offset"], 2 if m["type"] in ("int16_t", "uint16_t") else 4) for m in members}
+
+
+def table_longs(spec, values):
+	"""The 24 longwords of a table from {member: value}: an int16_t in its half of its longword."""
+	longs = [0] * TABLE_LONGS
+	for name, (offset, size) in table_members(spec).items():
+		value = values.get(name, 0)
+		if size == 2:
+			longs[offset // 4] |= (value & 0xFFFF) << (16 if offset % 4 == 0 else 0)
+		else:
+			longs[offset // 4] = value & 0xFFFFFFFF
+	return longs
+
+
+def tv_size(tv):
+	m = re.fullmatch(r"TV_(\d+)x(\d+)", tv)
+	return int(m.group(1)), int(m.group(2))
+
+
+def system_code(width, height):
+	"""SGL's state slInitSystem leaves for this resolution, as scroll.md's rules read it: the screen's size, and the
+	screen's distance half its width (slRparaInitSet, math.md's slConvert3Dto2DFX)."""
+	return [f"_sgl_system.width = {width}", f"_sgl_system.height = {height}",
+		f"_sgl_system.screen_dist = {width // 2} << 16"]
+
+
+def compare_tables(address, want, kept=None, saved_from=0, skip=()):
+	"""C that compares the table at address (after the V-blank's copy) with want's 24 longwords; the indices in kept
+	are compared with saved[] instead, what they held before the call."""
+	out = ["_sgl_rotation_commit();", "checked++;", f"static const uint32_t want[{TABLE_LONGS}] = {{ "
+		+ ", ".join(f"0x{v:08X}" for v in want) + " };"]
+	kept_list = ", ".join(str(k) for k in (kept or [])) or "-1"
+	out += [f"static const int kept[] = {{ {kept_list} }};",
+		f"for (int k = 0; k < {TABLE_LONGS}; k++) {{"]
+	out += [f"\tif (k == {k}) continue;" for k in skip]
+	out += [
+		"\tuint32_t expected = want[k];",
+		"\tfor (unsigned j = 0; j < sizeof(kept) / sizeof(kept[0]); j++) if (kept[j] == k)"
+		f" expected = saved[{saved_from} + k];",
+		f"\tconst uint32_t got = long_at(0x{address:X} + 4 * k);",
+		"\tif (got != expected) {",
+		"\t\tfails++;",
+		f'\t\tprintf("DIFF %s: the table at {address:08X}, longword %d, is %08X where the rule gives %08X\\n",'
+		" label, k, (unsigned)got, (unsigned)expected);",
+		"\t\tbreak;",
+		"\t}",
+		"}"]
+	return out
+
+
+def rpara_init_runs(spec, name, start, lines, regs, known, secs):
+	"""slRparaInitSet (#250, #380): RPTAU and RPTAL for the addresses its section gives, then both tables in each
+	resolution it names, with KAst, dKAst and dKAx kept from what slScrMatSet left in them."""
+	text = section_text(lines)
+	where = f"scroll.md:{start}"
+	pairs = re.findall(r"(0x[0-9A-F]{8}) gives ([0-9A-F]{4}) and ([0-9A-F]{4})", text)
+	if not pairs:
+		raise SpecError(f"{where}: slRparaInitSet's RPTA values can't be read")
+	steps = []
+	for address, high, low in pairs:
+		call = f"slRparaInitSet((ROTSCROLL *){address})"
+		steps.append(Step(where, call, line_code(call, where, regs, known),
+			{regs["RPTAU"]: int(high, 16), regs["RPTAL"]: int(low, 16)}))
+	m = search(r"Both tables get the same values: (.+?) are 1\.0; Px and Cx are half the screen's width and Py and Cy"
+		r" half its height \((.+?)\); Pz and Cz are the screen's distance \((.+?)\); and the rest is 0, but (.+?),"
+		r" which the call doesn't write", text, where, "slRparaInitSet's table rule")
+	ones, sizes, distance, kept = m.group(1), m.group(2), m.group(3), m.group(4)
+	unknown = [n for n in listed(ones) + listed(kept) if n not in TABLE_NAMES]
+	if unknown:
+		raise SpecError(f"{where}: names {', '.join(unknown)}, which aren't the table's")
+	sizes = re.findall(r"(\d+) and (\d+) in (TV_\d+x\d+)", sizes)
+	example = search(r"half the width after slInitSystem, so (\d+) in (TV_\d+x\d+)", distance, where,
+		"the screen's distance")
+	if int(example.group(1)) != tv_size(example.group(2))[0] // 2:
+		raise SpecError(f"{where}: the distance's example isn't half the width")
+	members = table_members(spec)
+	kept_index = sorted(members[TABLE_NAMES[n]][0] // 4 for n in listed(kept))
+	address = int(pairs[0][0], 16)
+	for px, py, tv in sizes:
+		width, height = tv_size(tv)
+		if (int(px), int(py)) != (width // 2, height // 2):
+			raise SpecError(f"{where}: {px} and {py} aren't half of {tv}")
+		values = {TABLE_NAMES[n]: 0x10000 for n in listed(ones)}
+		values.update({"PX": int(px), "CX": int(px), "PY": int(py), "CY": int(py), "PZ": width // 2, "CZ": width // 2})
+		want = table_longs(spec, values)
+		call = f"slRparaInitSet((ROTSCROLL *)0x{address:08X})"
+		code = system_code(width, height) + [f"slRparaInitSet((ROTSCROLL *)0x{BASE_TABLES:X})",
+			"slLoadMatrix(matrix)", "slCurRpara(0)", "slScrMatSet()", "slCurRpara(1)", "slScrMatSet()",
+			"_sgl_rotation_commit()",
+			f"for (int k = 0; k < 2 * {TABLE_LONGS}; k++) saved[k] = long_at(0x{BASE_TABLES:X} + 4 * (k % {TABLE_LONGS})"
+			f" + 0x{TABLE_B:X} * (k / {TABLE_LONGS}))",
+			call]
+		for table in (0, TABLE_B):
+			check = compare_tables(address + table, want, kept_index, TABLE_LONGS * (table // TABLE_B))
+			steps.append(Step(where, f"{tv}: {call}, table {'AB'[table // TABLE_B]}", code if table == 0 else [],
+				None, check=check))
+	# A matrix whose third column isn't 0, so that slScrMatSet gives KAst, dKAst and dKAx values of its own.
+	setup = ["static FIXED matrix[4][3] = { { 0x10000, 0, 0 }, { 0, 0xFEC4, 0x1917 },"
+		" { 0, 0xFFFFE6E9, 0xFEC4 }, { 0x30000, 0x50000, 0 } };"]
+	return Run(name, "#250, #380", steps, setup=setup)
+
+
+def cur_rpara_runs(spec, name, start, lines, regs, known, secs):
+	"""slCurRpara (#250, #380): which table slScrMatSet writes, before any call and after each value the section
+	names."""
+	text = section_text(lines)
+	where = f"scroll.md:{start}"
+	m = search(r"before any slCurRpara, slScrMatSet writes table (A|B); after slCurRpara with (.+?) it writes (A|B),"
+		r" and with (.+?) it writes (A|B)", text, where, "slCurRpara's tables")
+	cases = [(None, m.group(1))] + [(hex_number(v), m.group(3)) for v in listed(m.group(2))] + \
+		[(hex_number(v), m.group(5)) for v in listed(m.group(4))]
+	steps = []
+	for k, (value, table) in enumerate(cases, 1):
+		code = ["_sgl_rotation_commit()", f"memcpy(snap, &vram[0x{BASE_TABLES - VDP2_VRAM_START:X}], 0xE0)"]
+		code += [] if value is None else [f"slCurRpara(0x{value:X})"]
+		code += [f"matrix[3][0] = {k} << 16", "slLoadMatrix(matrix)", "slScrMatSet()"]
+		want_a, want_b = table == "A", table == "B"
+		check = ["_sgl_rotation_commit();", "checked++;",
+			f"const int a = memcmp(snap, &vram[0x{BASE_TABLES - VDP2_VRAM_START:X}], 0x60) != 0;",
+			f"const int b = memcmp(snap + 0x80, &vram[0x{BASE_TABLES - VDP2_VRAM_START + TABLE_B:X}], 0x60) != 0;",
+			f"if (a != {int(want_a)} || b != {int(want_b)}) {{",
+			"\tfails++;",
+			'\tprintf("DIFF %s: table A %s and table B %s, where slScrMatSet must write table ' + table + '\\n",'
+			' label, a ? "changed" : "stayed", b ? "changed" : "stayed");',
+			"}"]
+		text_call = "slScrMatSet() before any slCurRpara" if value is None else f"slCurRpara(0x{value:X}); slScrMatSet()"
+		steps.append(Step(where, text_call, code, None, check=check))
+	setup = ["static uint8_t snap[0xE0];", "static FIXED matrix[4][3] = { { 0x10000, 0, 0 }, { 0, 0x10000, 0 },"
+		" { 0, 0, 0x10000 }, { 0, 0, 0 } };"]
+	return Run(name, "#250, #380", steps, setup=setup)
+
+
+def make_ktable_runs(spec, name, start, lines, regs, known, secs):
+	"""slMakeKtable (#250, #380): the table's SHA-256 as its section gives it, at both addresses it names, and the
+	bytes around the second one left as they were."""
+	text = section_text(lines)
+	where = f"scroll.md:{start}"
+	digest = search(r"the SHA-256 of its (\d+) bytes is `([0-9a-f]{64})`", text, where, "the table's SHA-256")
+	size = int(digest.group(1))
+	first = search(r"a table written at (0x[0-9A-F]{8})", text, where, "the table's address")
+	other = search(r"and at (0x[0-9A-F]{8}), [0-9A-F]+H past a bank's start, as at (0x[0-9A-F]{8})\. The ([0-9A-F]+)H"
+		r" bytes before and after the table, marked ([0-9A-F]{8}), stayed", text, where, "the second address")
+	if other.group(2) != first.group(1):
+		raise SpecError(f"{where}: the second address isn't compared with the first")
+	margin = int(other.group(3), 16)
+	marker = int(other.group(4), 16)
+	steps = []
+	for k, address in enumerate((int(first.group(1), 16), int(other.group(1), 16))):
+		offset = address - VDP2_VRAM_START
+		fill = f"for (uint32_t k = 0x{offset - margin:X}; k < 0x{offset + size + margin:X}; k++) " \
+			f"vram[k] = (uint8_t)(0x{marker:08X}UL >> (8 * (3 - (k & 3))))"
+		call = f"slMakeKtable((void *)0x{address:08X})"
+		check = [f'save("ktable_{k}.bin", 0x{address:X}, {size});', "checked++;",
+			f"for (uint32_t k = 0x{offset - margin:X}; k < 0x{offset + size + margin:X}; k++) {{",
+			f"\tif (k >= 0x{offset:X} && k < 0x{offset + size:X}) continue;",
+			f"\tif (vram[k] != (uint8_t)(0x{marker:08X}UL >> (8 * (3 - (k & 3))))) {{",
+			"\t\tfails++;",
+			'\t\tprintf("DIFF %s: VDP2 VRAM %08X, outside the table, is %02X\\n", label,'
+			f" (unsigned)(0x{VDP2_VRAM_START:X} + k), vram[k]);",
+			"\t\tbreak;",
+			"\t}",
+			"}"]
+		steps.append(Step(where, call, [fill, call], None, check=check, files=[(f"ktable_{k}.bin", digest.group(2))]))
+	return Run(name, "#250, #380", steps)
+
+
+def matset_cases(spec):
+	"""records/slScrMatSet.txt: [(where, kind, before, after or None, table)], and the resolution its header names."""
+	shown = "records/slScrMatSet.txt"
+	text = read_text(os.path.join(spec, "sgl", "records", "slScrMatSet.txt"), shown)
+	tv = re.search(r"\b(TV_\d+x\d+)\b", text)
+	if not tv:
+		raise SpecError(f"{shown}: its resolution can't be read")
+	cases = []
+	for number, line in enumerate(text.split("\n"), 1):
+		if not line or line.startswith("#"):
+			continue
+		where = f"{shown}:{number}"
+		m = re.fullmatch(r"(set|conv) ((?:[0-9A-F]{8} (?:\| )?)+)-> ((?:[0-9A-F]{8} ?)+)", line.strip())
+		words = m and m.group(2).replace("|", " ").split()
+		table = m and m.group(3).split()
+		if not m or len(table) != TABLE_LONGS or len(words) != (12 if m.group(1) == "set" else 24):
+			raise SpecError(f"{where}: can't be read: {line[:80]}")
+		words = [int(w, 16) for w in words]
+		cases.append((where, m.group(1), words[:12], words[12:] or None, [int(w, 16) for w in table]))
+	return cases, tv_size(tv.group(1))
+
+
+def matset_counts(secs):
+	start, lines = secs["slScrMatSet"]
+	m = search(r"(\d+) cases, (\d+) with slScrMatSet alone and (\d+) with slScrMatConv before it",
+		section_text(lines), f"scroll.md:{start}", "how many cases records/slScrMatSet.txt has")
+	return int(m.group(1)), int(m.group(3)), f"slScrMatSet's section in scroll.md (line {start})"
+
+
+def fixed_matrix(words):
+	return "{ " + ", ".join("{ " + ", ".join(f"(FIXED)0x{w:08X}" for w in words[r * 3:r * 3 + 3]) + " }"
+		for r in range(4)) + " }"
+
+
+# slScrMatSet's cases start from slRparaInitSet in the record's resolution: the tables' Px, Py, Cx and Cy are half
+# the screen's (A0H and 70H in TV_320x224, slRparaInitSet's rule), and slCurRpara(RA) as the header says.
+def matset_setup(width, height):
+	return [f"{c};" for c in system_code(width, height)] + [f"slRparaInitSet((ROTSCROLL *)0x{BASE_TABLES:X});",
+		"slCurRpara(0);", "static FIXED matrix[4][3];", "static FIXED got[4][3];"]
+
+
+def matset_runs(spec, name, start, lines, regs, known, secs):
+	"""slScrMatSet (#250, #380): every table of records/slScrMatSet.txt, from the matrix the case gave slScrMatSet
+	(for a "conv" case, the one slScrMatConv left, so that this run doesn't depend on slInversMatrix, #256)."""
+	cases, (width, height) = matset_cases(spec)
+	count, _conv, says = matset_counts(secs)
+	start, lines = secs["slScrMatSet"]
+	where = f"scroll.md:{start}"
+	m = search(r"and KAst, dKAst and dKAx in (\d+): in the other one (\d+) \|x\| \+ (\d+) \|y\| passes 2\^31",
+		section_text(lines), where, "the cases the rule leaves out")
+	ruled, w, h = int(m.group(1)), int(m.group(2)), int(m.group(3))
+	if (w, h) != (width - 1, height - 1):
+		raise SpecError(f"{where}: {w} and {h} aren't the last dot and line of the record's resolution")
+	members = table_members(spec)
+	k_index = sorted(members[n][0] // 4 for n in ("KAST", "DKAST", "DKA"))
+	steps, past = [], 0
+	for where, kind, before, after, table in cases:
+		given = after if kind == "conv" else before
+		signed = [v - (1 << 32) if v & 0x80000000 else v for v in given]
+		over = w * abs(signed[2]) + h * abs(signed[5]) >= 1 << 31
+		past += over
+		code = [f"memcpy(matrix, (FIXED[4][3]){fixed_matrix(given)}, sizeof(matrix))", "slLoadMatrix(matrix)",
+			"slScrMatSet()"]
+		text = f"{kind}: slScrMatSet()" + (", without KAst, dKAst and dKAx: past 2^31" if over else "")
+		steps.append(Step(where, text, code, None,
+			check=compare_tables(BASE_TABLES, table, skip=k_index if over else ())))
+	if len(cases) - past != ruled:
+		raise SpecError(f"scroll.md:{start}: the rule gives KAst, dKAst and dKAx in {ruled} cases, and"
+			f" {len(cases) - past} of records/slScrMatSet.txt's don't pass 2^31")
+	print(f"     slScrMatSet: {past} case past 2^31 checked without KAst, dKAst and dKAx (scroll.md: not measured)")
+	return Run(name, "records/slScrMatSet.txt", steps, count, says, setup=matset_setup(width, height))
+
+
+def matconv_runs(spec, name, start, lines, regs, known, secs):
+	"""slScrMatConv (#250): the matrix it leaves in every "conv" case of records/slScrMatSet.txt, where libsgl's
+	slInversMatrix gives the case's inverse (the matrix after slScrMatConv with its third row's signs changed
+	back). In the others what differs is slInversMatrix's arithmetic, which math.md doesn't reach yet (#256): those
+	cases print UNREACHED and are counted, not checked."""
+	cases, (width, height) = matset_cases(spec)
+	_count, conv, says = matset_counts(secs)
+	steps = []
+	for where, kind, before, after, _table in cases:
+		if kind != "conv":
+			continue
+		inverse = after[:6] + [(-w) & 0xFFFFFFFF for w in after[6:9]] + after[9:]
+		code = [f"memcpy(matrix, (FIXED[4][3]){fixed_matrix(before)}, sizeof(matrix))", "slLoadMatrix(matrix)",
+			"slInversMatrix()", "slGetMatrix(got)"]
+		check = [f"static const FIXED inverse[4][3] = {fixed_matrix(inverse)};",
+			f"static const FIXED after[4][3] = {fixed_matrix(after)};",
+			"if (memcmp(got, inverse, sizeof(got)) != 0) {",
+			'	printf("UNREACHED %d\\n", current_run);',
+			"} else {",
+			"	slLoadMatrix(matrix);",
+			"	slScrMatConv();",
+			"	slGetMatrix(got);",
+			"	checked++;",
+			"	for (int k = 0; k < 12; k++) {",
+			"		if (got[k / 3][k % 3] != after[k / 3][k % 3]) {",
+			"			fails++;",
+			'			printf("DIFF %s: element %d of the matrix is %08X where the record has %08X\\n", label, k,'
+			" (unsigned)got[k / 3][k % 3], (unsigned)after[k / 3][k % 3]);",
+			"			break;",
+			"		}",
+			"	}",
+			"}"]
+		steps.append(Step(where, "conv: slScrMatConv()", code, None, check=check))
+	return Run(name, "records/slScrMatSet.txt", steps, conv, says, setup=matset_setup(width, height),
+		unreached="libsgl's slInversMatrix doesn't give the record's inverse there (#256)")
+
+
+def past_copy_runs(spec, name, start, lines, regs, known, secs):
+	"""Past 11FH (#521): the numbers #380 swept past the copy's last register and before its first. SGL writes
+	there, in its own memory; libsgl writes nothing (Sebas, 06-12-2026: scroll.c, _sgl_byte_or), and the
+	numbers that still name the copy write its byte by the section's rule. Every state also checks the guard
+	words around the copy (sgl_internal.h)."""
+	text = section_text(lines)
+	where = f"scroll.md:{start}"
+	m = search(r"The number, past the registers \(#380\): the call writes the argument's low byte(.*?) to the byte at"
+		r" SGL's copy of the registers \(the `VDP2_\*` symbols\) \+ ([0-9A-F]+)H \+ the number", text, where,
+		"the byte the number names")
+	base = int(m.group(2), 16)
+	keep = 0
+	if m.group(1).strip():
+		keep_text = search(r"becomes \(old byte AND ([0-9A-F]+)H\) OR the argument's low byte", text, where,
+			"the bits the byte keeps")
+		keep = int(keep_text.group(1), 16)
+	sweep = search(r"offsets (.+?), each with ([0-9A-F]+)H and then ([0-9A-F]+)H", text, where, "the offsets")
+	offsets = []
+	for item in listed(sweep.group(1)):
+		ends = [int(e[:-1], 16) for e in item.split(" to ")]
+		offsets += list(range(ends[0], ends[-1] + 1))
+	before = re.search(r"lands before the copy: (.+?) bytes before it got the argument", text)
+	offsets += [-hex_number(b) for b in listed(before.group(1))] if before else []
+	values = [int(sweep.group(2), 16), int(sweep.group(3), 16)]
+	state = base_regs()
+	steps = []
+	for offset in offsets:
+		for value in values:
+			number = offset - base
+			call = f"{name}({number}, 0x{value:02X})"
+			if 0 <= offset < 2 * REG_COUNT:
+				shift = 8 if offset % 2 == 0 else 0
+				old = (state[offset // 2] >> shift) & 0xFF
+				new = (old & keep) | value
+				state[offset // 2] = (state[offset // 2] & ~(0xFF << shift)) | (new << shift)
+			expected = {2 * k: v for k, v in enumerate(state) if v != base_regs()[k]}
+			steps.append(Step(where, call, line_code(call, where, regs, known), expected))
+	return Run(name, "past 11FH (#521)", steps)
+
+
+# The rules of #380 for CLOFEN and CLOFSL, as scroll.md words them, and what each gives from (CLOFEN, CLOFSL, the
+# argument). A section whose rule reads otherwise fails: the rule changed and this test must follow it.
+CLOF_RULES = {
+	"slColOffsetAUse": ("CLOFEN gets the argument's bits ORed in, and CLOFSL loses them (CLOFSL AND NOT the argument):"
+		" a screen given to offset A is taken off offset B; every other bit of both stays.",
+		lambda en, sl, a: (en | a, sl & ~a & 0xFFFF)),
+	"slColOffsetBUse": ("CLOFEN and CLOFSL both get the argument's bits ORed in; every other bit of both stays.",
+		lambda en, sl, a: (en | a, sl | a)),
+}
+
+
+def clof_runs(spec, name, start, lines, regs, known, secs):
+	"""slColOffsetAUse and slColOffsetBUse (#380): every line of the sweep the section describes, CLOFEN and CLOFSL set
+	before each call to each pair of the values it names, with the argument 0 and each of its bits alone."""
+	text = section_text(lines)
+	where = f"scroll.md:{start}"
+	m = search(r"The rule \(#380\): (.+?) Measured \(#380\): [^:]+: (\d+) lines, CLOFEN and CLOFSL set before each"
+		r" call to (.+?) each \((\w+) pairs\), each with the argument 0 and each of its bits alone", text, where,
+		f"{name}'s rule and its sweep")
+	sentence, rule = CLOF_RULES[name]
+	if m.group(1) != sentence:
+		raise SpecError(f"{where}: {name}'s rule reads \"{m.group(1)}\", where this test has \"{sentence}\"")
+	values = [int(v, 16) for v in listed(m.group(3))]
+	pairs = [(en, sl) for en in values for sl in values]
+	if NUMBER_WORDS.get(m.group(4)) != len(pairs) and m.group(4) != str(len(pairs)):
+		raise SpecError(f"{where}: it says {m.group(4)} pairs, and {len(values)} values make {len(pairs)}")
+	steps = []
+	for en, sl in pairs:
+		for arg in [0] + [1 << b for b in range(16)]:
+			call = f"{name}(0x{arg:X})"
+			code = [f"*_sgl_vdp2_reg(0x{regs['CLOFEN']:X}) = 0x{en:04X}", f"*_sgl_vdp2_reg(0x{regs['CLOFSL']:X}) = 0x{sl:04X}"]
+			code += line_code(call, where, regs, known)
+			new_en, new_sl = rule(en, sl, arg)
+			base = base_regs()
+			expected = {off: v for off, v in ((regs["CLOFEN"], new_en), (regs["CLOFSL"], new_sl)) if v != base[off >> 1]}
+			steps.append(Step(where, f"CLOFEN {en:04X}, CLOFSL {sl:04X}: {call}", code, expected))
+	return Run(name, "#380", steps, int(m.group(2)), f"its section in scroll.md (line {start})")
+
+
+# The rule of #380 for slKtableRA and slKtableRB, as scroll.md words it: the words each section must have, and what
+# they give. (KTCTL, KTAOF, the high byte's shift, the mode's mask, the table's index.)
+KTABLE_WORDS = {
+	"slKtableRA": ["KTCTL = (old KTCTL AND FF00H) OR the mode, all 16 bits of the mode",
+		"KTAOF = (old KTAOF AND FF00H) OR the offset.", "In SGL's copy of rotation parameter table A"],
+	"slKtableRB": ["KTCTL = (old KTCTL AND 00FFH) OR the mode shifted left by 8, in 16 bits",
+		"KTAOF = (old KTAOF AND 00FFH) OR the offset shifted left by 8.",
+		"In SGL's copy of rotation parameter table B"],
+}
+KTABLE_SHARED = ["(address >> 18) AND 7 with 2-word coefficients, and (address >> 17) AND 7 when the mode's bit 1 is set",
+	"RAMCTL changes only when the mode's bit 5 is set: of its four 2-bit bank fields, the one of bank (address >> 17)"
+	" AND 3 gets 01 (coefficient table), any other that held 01 gets 00, and bits 15 to 8 stay",
+	"KAst becomes ((address >> 2) AND FFFFH) << 16 with 2-word coefficients and ((address >> 1) AND FFFFH) << 16 with"
+	" 1-word ones", "Nothing else in either table changes."]
+
+
+def ktable_rule(name, ramctl, ktctl, ktaof, address, mode):
+	"""(RAMCTL, KTCTL, KTAOF, KAst) after the call, by the rule KTABLE_WORDS reads."""
+	one_word = mode & 0x2
+	offset = (address >> (17 if one_word else 18)) & 7
+	if name == "slKtableRA":
+		ktctl = (ktctl & 0xFF00) | mode
+		ktaof = (ktaof & 0xFF00) | offset
+	else:
+		ktctl = ((ktctl & 0x00FF) | (mode << 8)) & 0xFFFF
+		ktaof = (ktaof & 0x00FF) | (offset << 8)
+	if mode & 0x20:
+		bank = (address >> 17) & 3
+		for f in range(4):
+			field = (ramctl >> (2 * f)) & 3
+			if f == bank:
+				field = 1
+			elif field == 1:
+				field = 0
+			ramctl = (ramctl & ~(3 << (2 * f))) | (field << (2 * f))
+	kast = ((address >> (1 if one_word else 2)) & 0xFFFF) << 16
+	return ramctl, ktctl, ktaof, kast
+
+
+def ktable_rule_runs(spec, name, start, lines, regs, known, secs):
+	"""slKtableRA and slKtableRB (#380): the rule over the sweep its section describes: from each starting RAMCTL,
+	KTCTL and KTAOF it names, the mode 0, each bit alone and every combination of bits 6 to 0 at 0x25E00000, then
+	each address it names with each 2-word and 1-word mode. After each call the registers, and both tables in VRAM
+	after the V-blank's copy: the call's table with the KAst the rule gives, the rest as slInitSystem left it."""
+	text = section_text(lines)
+	where = f"scroll.md:{start}"
+	for words in KTABLE_WORDS[name] + KTABLE_SHARED:
+		if words not in text:
+			raise SpecError(f"{where}: {name}'s rule doesn't say \"{words}\" any more: this test must follow it")
+	m = search(r"each starting from RAMCTL ([0-9A-F]{4}), KTCTL 0 and KTAOF 0 \(or from RAMCTL (.+?), or KTCTL and"
+		r" KTAOF (.+?)\): the mode 0 and each bit alone, every combination of its bits 6 to 0, and the address"
+		r" (0x[0-9A-F]{8}) with each of its bits (\d+) to (\d+) alone and (.+?) with modes (.+?);"
+		r" then \d+ lines in a program of \d+ with 1-word modes \((.+?)\)", text, where, f"{name}'s sweep")
+	first = int(m.group(1), 16)
+	starts = [(int(v, 16), 0, 0) for v in [m.group(1)] + listed(m.group(2))]
+	starts += [(first, int(v, 16), int(v, 16)) for v in listed(m.group(3))]
+	base_address = int(m.group(4), 16)
+	addresses = [base_address | (1 << b) for b in range(int(m.group(5)), int(m.group(6)) + 1)]
+	addresses += [int(v, 16) for v in listed(m.group(7))]
+	modes = [int(v, 16) for v in listed(m.group(8))] + [int(v, 16) for v in listed(m.group(9))]
+	calls = [(base_address, mode) for mode in sorted(set([0] + [1 << b for b in range(16)] + list(range(128))))]
+	calls += [(address, mode) for address in addresses for mode in modes]
+	table = 0 if name == "slKtableRA" else 1
+	kast = table * TABLE_LONGS + table_members(spec)["KAST"][0] // 4
+	tables = base_vram0()
+	base = base_regs()
+	steps = []
+	for ramctl, ktctl, ktaof in starts:
+		for address, mode in calls:
+			call = f"{name}((void *)0x{address:08X}, 0x{mode:04X})"
+			code = [f"*_sgl_vdp2_reg(0x{regs[r]:X}) = 0x{v:04X}" for r, v in
+				(("RAMCTL", ramctl), ("KTCTL", ktctl), ("KTAOF", ktaof))] + line_code(call, where, regs, known)
+			r, c, o, k = ktable_rule(name, ramctl, ktctl, ktaof, address, mode)
+			expected = {regs[n]: v for n, v in (("RAMCTL", r), ("KTCTL", c), ("KTAOF", o)) if v != base[regs[n] >> 1]}
+			text_step = f"RAMCTL {ramctl:04X}, KTCTL {ktctl:04X}, KTAOF {ktaof:04X}: {call}"
+			steps.append(Step(where, text_step, code, expected))
+			want = []
+			for t in range(2):
+				for j in range(TABLE_LONGS):
+					b = tables[t * TABLE_B + 4 * j:t * TABLE_B + 4 * j + 4]
+					want.append((b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3])
+			want[kast] = k
+			check = ["_sgl_rotation_commit();", "checked++;",
+				f"static const uint32_t want[{2 * TABLE_LONGS}] = {{ " + ", ".join(f"0x{v:08X}" for v in want) + " };",
+				f"for (int k = 0; k < {2 * TABLE_LONGS}; k++) {{",
+				f"\tconst uint32_t got = long_at(0x{BASE_TABLES:X} + 4 * (k % {TABLE_LONGS}) + 0x{TABLE_B:X} * (k / {TABLE_LONGS}));",
+				"\tif (got != want[k]) {",
+				"\t\tfails++;",
+				'\t\tprintf("DIFF %s: longword %d is %08X where the rule gives %08X\\n", label, k,'
+				" (unsigned)got, (unsigned)want[k]);",
+				"\t\tbreak;",
+				"\t}",
+				"}"]
+			steps.append(Step(where, text_step + ", the tables", [], None, check=check))
+	return Run(name, "#380 rule", steps)
+
+
+# slMapNbg0's rule (scroll.md), which slMapNbg2's names with NBG2's registers: the page size from the pattern name
+# size and the cell size, the words each section must have.
+MAP_WORDS = {
+	"slMapNbg0": ["plane = (address / page size) & 63, B and A in the high and low byte of MPABN0, D and C in MPCDN0",
+		"The map offset (bits 2 to 0 of MPOFN) is bits 2 to 0 of A / page size / 64; B, C and D don't reach it; bit 3"
+		" goes to 0 and the other bits of MPOFN stay",
+		"2000H bytes with 1-word pattern names (bit 15 of PNCN0 at 1) and 1 by 1 cells (bit 0 of CHCTLA at 0), 4000H"
+		" with 2 words and 1 by 1, 800H with 1 word and 2 by 2, 1000H with 2 words and 2 by 2"],
+	"slMapNbg2": ["The rule (#380): slMapNbg0's, with NBG2's registers: the page size from PNCN2's bit 15 (the pattern"
+		" name size) and CHCTLB's bit 0 (the cell size) as SGL keeps them, the map offset in MPOFN's bits 10 to 8,"
+		" and the four planes in MPABN2 and MPCDN2. The call never writes PNCN2."],
+}
+
+
+def map_nbg2_rule(pncn, chctlb, mpofn, a, b, c, d):
+	"""(MPABN2, MPCDN2, MPOFN) by slMapNbg0's rule with NBG2's registers."""
+	page = {(True, False): 0x2000, (False, False): 0x4000, (True, True): 0x800, (False, True): 0x1000}[
+		(bool(pncn & 0x8000), bool(chctlb & 0x1))]
+	plane = lambda address: (address // page) & 63
+	offset = (a // page // 64) & 7
+	return (plane(b) << 8) | plane(a), (plane(d) << 8) | plane(c), (mpofn & ~0x0F00) | (offset << 8)
+
+
+def map_nbg2_runs(spec, name, start, lines, regs, known, secs):
+	"""slMapNbg2 (#380): its two calls from the base state, as the section gives them, and slMapNbg0's rule with
+	NBG2's registers over SGL's copies of PNCN2 and CHCTLB set to each value the section names before them, with
+	those two calls and slMapNbg0's example address (25E00000H), the one of them that reaches the map offset."""
+	text = section_text(lines)
+	where = f"scroll.md:{start}"
+	for words in MAP_WORDS[name]:
+		if words not in text:
+			raise SpecError(f"{where}: {name}'s rule doesn't say \"{words}\" any more: this test must follow it")
+	n0_start, n0_lines = secs["slMapNbg0"]
+	for words in MAP_WORDS["slMapNbg0"]:
+		if words not in section_text(n0_lines):
+			raise SpecError(f"scroll.md:{n0_start}: slMapNbg0's rule doesn't say \"{words}\" any more")
+	# The example of slMapNbg0's section, the one address that reaches the map offset: given as A, B, C and D.
+	example = search(r"with ([0-9A-F]+)H-byte pages ([0-9A-F]{8})H gives the offset (\d+)", section_text(n0_lines),
+		f"scroll.md:{n0_start}", "slMapNbg0's example of the map offset")
+	example_address = int(example.group(2), 16)
+	if (example_address // int(example.group(1), 16) // 64) & 7 != int(example.group(3)):
+		raise SpecError(f"scroll.md:{n0_start}: the rule doesn't give slMapNbg0's example")
+	calls = re.findall(r"`(slMapNbg2\(\(void\*\)0x[0-9A-F]+, \(void\*\)0x[0-9A-F]+, \(void\*\)0x[0-9A-F]+,"
+		r" \(void\*\)0x[0-9A-F]+\))`", text)
+	if len(calls) != 2:
+		raise SpecError(f"{where}: slMapNbg2's two calls can't be read")
+	args = [[int(v, 16) for v in re.findall(r"0x([0-9A-F]+)", call)] for call in calls]
+	sweep_calls = calls + [f"slMapNbg2((void*)0x{example_address:08X}, (void*)0x{example_address:08X},"
+		f" (void*)0x{example_address:08X}, (void*)0x{example_address:08X})"]
+	sweep_args = args + [[example_address] * 4]
+	m = search(r"from the base state \(PNCN2 ([0-9A-F]{4}), ([0-9A-F]+)H pages\) the same two calls give ([0-9A-F]{4})"
+		r" and ([0-9A-F]{4})", text, where, "the two calls from the base state")
+	base = base_regs()
+	pncn, chctlb, mpofn = (base[regs[r] >> 1] for r in ("PNCN2", "CHCTLB", "MPOFN"))
+	if int(m.group(1), 16) != pncn:
+		raise SpecError(f"{where}: the base state's PNCN2 is {pncn:04X}, not {m.group(1)}")
+	steps = []
+	for k, call in enumerate(calls):
+		ab, cd, of = map_nbg2_rule(pncn, chctlb, mpofn, *args[k])
+		if k == len(calls) - 1 and (ab, cd) != (int(m.group(3), 16), int(m.group(4), 16)):
+			raise SpecError(f"{where}: the rule gives {ab:04X} and {cd:04X} from the base state, not {m.group(3)}"
+				f" and {m.group(4)}")
+		expected = {regs[n]: v for n, v in (("MPABN2", ab), ("MPCDN2", cd), ("MPOFN", of)) if v != base[regs[n] >> 1]}
+		steps.append(Step(where, f"from the base state: {call}", line_code(call, where, regs, known), expected))
+	m = search(r"with SGL's copies of PNCN2 \((.+?)\) and CHCTLB \((.+?)\) set before the call", text, where,
+		"the PNCN2 and CHCTLB values")
+	for p in [int(v, 16) for v in listed(m.group(1))]:
+		for c in [int(v, 16) for v in listed(m.group(2))]:
+			for k, call in enumerate(sweep_calls):
+				code = [f"*_sgl_vdp2_reg(0x{regs['PNCN2']:X}) = 0x{p:04X}", f"*_sgl_vdp2_reg(0x{regs['CHCTLB']:X}) = 0x{c:04X}"]
+				code += line_code(call, where, regs, known)
+				ab, cd, of = map_nbg2_rule(p, c, mpofn, *sweep_args[k])
+				values = (("PNCN2", p), ("CHCTLB", c), ("MPABN2", ab), ("MPCDN2", cd), ("MPOFN", of))
+				expected = {regs[n]: v for n, v in values if v != base[regs[n] >> 1]}
+				steps.append(Step(where, f"PNCN2 {p:04X}, CHCTLB {c:04X}: {call}", code, expected))
+	return Run(name, "#380", steps)
+
+
+# What some functions have besides round 1 and round 2: (label, reader).
+OTHER_RUNS = {
+	"slRparaInitSet": rpara_init_runs,
+	"slCurRpara": cur_rpara_runs,
+	"slMakeKtable": make_ktable_runs,
+	"slScrMatSet": matset_runs,
+	"slScrMatConv": matconv_runs,
+	"slBMPalette": past_copy_runs,
+	"slColRate": past_copy_runs,
+	"slPriority": past_copy_runs,
+	"slZoomMode": past_copy_runs,
+	"slColOffsetAUse": clof_runs,
+	"slKtableRA": ktable_rule_runs,
+	"slMapNbg2": map_nbg2_runs,
+	"slKtableRB": ktable_rule_runs,
+	"slColOffsetBUse": clof_runs,
+}
+
+
 def read_runs(spec, module, regs, known, only):
 	"""Every run of the module's records, what isn't replayed ([notes]) and what is wrong ([errors])."""
 	runs, notes, errors = [], [], []
@@ -353,14 +989,30 @@ def read_runs(spec, module, regs, known, only):
 				continue
 			if key in LEFT_STEPS:
 				errors.append(f"{name} {label} can be replayed, and LEFT_STEPS leaves it out")
+			if run and key in SET_ASIDE:
+				notes.append(f"set aside {name} {label}: {SET_ASIDE[key]}")
+				found.append(run)
+				continue
 			if run:
 				runs.append(run)
 				found.append(run)
+		if name in OTHER_RUNS and module == "scroll":
+			try:
+				run = OTHER_RUNS[name](spec, name, start, lines, regs, known, secs)
+				runs.append(run)
+				found.append(run)
+			except SpecError as error:
+				errors.append(str(error))
+				found.append(None)
 		if not found:
 			errors.append(f"{module}.md:{start}: {name} has no record of registers")
 	for name in left:
 		if name not in secs:
 			errors.append(f"{name}, in LEFT, has no section in {module}.md")
+	for name, label in SET_ASIDE:
+		if not any(f"set aside {name} {label}:" in note for note in notes) and (not only or name in only) \
+				and module == "scroll":
+			errors.append(f"{name} {label}, in SET_ASIDE, isn't a run that reads")
 	if module != "scroll":
 		return runs, notes, errors, None
 
@@ -401,6 +1053,13 @@ def base_regs():
 	return [int(v, 16) for v in re.findall(r"0x([0-9A-F]{4})", body)]
 
 
+def base_vram0():
+	"""The 224 bytes slInitSystem leaves at 0x25E3FF00 in m224: both rotation parameter tables (system.md)."""
+	text = open(os.path.join(LIBSGL, "base_state.inc"), encoding="utf-8").read()
+	body = re.search(r"_sgl_base_vram0\[\d+\] = \{(.*?)\};", text, re.S).group(1)
+	return [int(v, 16) for v in re.findall(r"0x([0-9A-F]{2})", body)]
+
+
 def c_string(text):
 	return text.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%")
 
@@ -410,13 +1069,31 @@ def harness(runs, regs):
 	checked."""
 	inv = {v: k for k, v in regs.items()}
 	skip = {regs[r] for r in SKIP_REGS}
-	lines = ["#include <stdint.h>", "#include <stdio.h>", "#include <stdlib.h>", "#include <string.h>",
-		'#include "sgl.h"', PRELUDE,
-		f"uint16_t _sgl_vdp2_copy[{REG_COUNT}];",
-		f"static const uint16_t base[{REG_COUNT}] = {{ {', '.join(f'0x{v:04X}' for v in base_regs())} }};",
-		f"static _Alignas({WORK_RAM_ALIGN}) uint8_t work_ram_bytes[{WORK_RAM_BYTES}];",
+	tables = base_vram0()
+	# fopen is the C standard's: MSVC's headers mark it deprecated, which the test doesn't follow.
+	lines = ["#define _CRT_SECURE_NO_WARNINGS", "#include <stdint.h>", "#include <stdio.h>", "#include <stdlib.h>", "#include <string.h>",
+		'#include "sgl.h"', '#include "sgl_internal.h"', PRELUDE,
 		f"static uint8_t vram[{VDP2_VRAM_BYTES}], vram_want[{VDP2_VRAM_BYTES}];",
 		"static int fails, checked;",
+		"static __attribute__((unused)) int current_run;",
+		f"static __attribute__((unused)) uint32_t saved[2 * {TABLE_LONGS}];",
+		f"uint16_t _sgl_host_vdp2_memory[SGL_HOST_GUARD_WORDS + {REG_COUNT} + SGL_HOST_GUARD_WORDS];",
+		"sgl_system_t _sgl_system;",
+		f"static const uint16_t base[{REG_COUNT}] = {{ {', '.join(f'0x{v:04X}' for v in base_regs())} }};",
+		f"static const uint8_t base_tables[{len(tables)}] = {{ {', '.join(f'0x{v:02X}' for v in tables)} }};",
+		"static __attribute__((unused)) uint32_t long_at(uint32_t address) {",
+		f"\tconst uint8_t *b = &vram[address - 0x{VDP2_VRAM_START:X}];",
+		"\treturn ((uint32_t)b[0] << 24) | ((uint32_t)b[1] << 16) | ((uint32_t)b[2] << 8) | b[3];",
+		"}",
+		"static __attribute__((unused)) void save(const char *name, uint32_t address, uint32_t count) {",
+		'\tFILE *f = fopen(name, "wb");',
+		f"\tif (!f || fwrite(&vram[address - 0x{VDP2_VRAM_START:X}], 1, count, f) != count) {{",
+		'\t\tprintf("DIFF %s is not written\\n", name);',
+		"\t\tfails++;",
+		"\t}",
+		"\tif (f) fclose(f);",
+		"}",
+		f"static _Alignas({WORK_RAM_ALIGN}) uint8_t work_ram_bytes[{WORK_RAM_BYTES}];",
 		"static __attribute__((unused)) uint8_t *work_ram(uint32_t address, uint32_t count) {",
 		f"\tif (address < 0x{WORK_RAM_START:X} || address + count > 0x{WORK_RAM_START + WORK_RAM_BYTES:X}) {{",
 		'\t\tprintf("DIFF work RAM address %08X is outside the array\\n", (unsigned)address);',
@@ -434,8 +1111,24 @@ def harness(runs, regs):
 		f"\tvram[address - 0x{VDP2_VRAM_START:X}] = value >> 8;",
 		f"\tvram[address - 0x{VDP2_VRAM_START:X} + 1] = (uint8_t)value;",
 		"}",
+		"static void guards(const char *label) {",
+		"\tfor (int k = 0; k < SGL_HOST_GUARD_WORDS; k++) {",
+		"\t\tconst int after = SGL_HOST_GUARD_WORDS + " + str(REG_COUNT) + " + k;",
+		f"\t\tif (_sgl_host_vdp2_memory[k] != 0x{GUARD:04X}) {{",
+		"\t\t\tfails++;",
+		'\t\t\tprintf("DIFF %s: the word %03XH before the copy is %04X: written outside it\\n", label,'
+		" (SGL_HOST_GUARD_WORDS - k) * 2, _sgl_host_vdp2_memory[k]);",
+		"\t\t}",
+		f"\t\tif (_sgl_host_vdp2_memory[after] != 0x{GUARD:04X}) {{",
+		"\t\t\tfails++;",
+		'\t\t\tprintf("DIFF %s: the byte %03XH of the copy, past 11FH, is %04X: written outside it\\n", label,'
+		f" {REG_COUNT * 2} + k * 2, _sgl_host_vdp2_memory[after]);",
+		"\t\t}",
+		"\t}",
+		"}",
 		"static void expect(const char *label, const uint16_t *want) {",
 		"\tchecked++;",
+		"\tguards(label);",
 		f"\tfor (int k = 0; k < {REG_COUNT}; k++) {{",
 		f"\t\tif ({' || '.join(f'k == {o >> 1}' for o in sorted(skip))}) continue;",
 		"\t\tif (_sgl_vdp2_copy[k] != want[k]) {",
@@ -446,21 +1139,35 @@ def harness(runs, regs):
 	for index, run in enumerate(runs):
 		lines += [f"static void run{index}(void) {{", f"\tuint16_t want[{REG_COUNT}];",
 			"\tfails = checked = 0;",
+			f"\tcurrent_run = {index};",
+			f"\tfor (int k = 0; k < SGL_HOST_GUARD_WORDS * 2 + {REG_COUNT}; k++) _sgl_host_vdp2_memory[k] = 0x{GUARD:04X};",
 			f"\tmemcpy(_sgl_vdp2_copy, base, sizeof(base)); /* {run.name}, {run.label} */",
-			"\tmemset(vram, 0, sizeof(vram));"]
+			"\tmemset(vram, 0, sizeof(vram));",
+			f"\tmemcpy(&vram[0x{BASE_TABLES - VDP2_VRAM_START:X}], base_tables, sizeof(base_tables));",
+			f"\t_sgl_rotation_init(0x{BASE_TABLES:X}, &vram[0x{BASE_TABLES - VDP2_VRAM_START:X}]);",
+			f"\t_sgl_system.width = {BASE_WIDTH};",
+			f"\t_sgl_system.height = {BASE_HEIGHT};",
+			f"\t_sgl_system.screen_dist = {BASE_WIDTH // 2} << 16;"]
 		vram = [entry for step in run.steps for entry in step.vram]
 		for address, old, _new in vram:
 			for k in range(len(old) // 2):
 				lines.append(f"\tvram[0x{address - VDP2_VRAM_START + k:X}] = 0x{old[2 * k:2 * k + 2]};")
 		lines.append("\tmemcpy(vram_want, vram, sizeof(vram));")
+		lines += [f"\t{code}" for code in run.setup]
 		for step in run.steps:
 			lines += [f"\t{code};" for code in step.code]
+			if step.check is not None:
+				label = c_string(f"{run.name} {run.label} {step.where}: {step.text[-110:]}")
+				lines += ["\t{", f'\t\tconst char *label = "{label}";', "\t\tguards(label);"]
+				lines += [f"\t\t{code}" for code in step.check] + ["\t}"]
+				continue
 			if step.expected is None:
 				continue
 			lines.append("\tmemcpy(want, base, sizeof(base));")
 			lines += [f"\twant[{off >> 1}] = 0x{val:04X}; /* {inv[off]} */" for off, val in sorted(step.expected.items())]
 			lines.append(f'\texpect("{c_string(f"{run.name} {run.label} {step.where}: {step.text[-110:]}")}", want);')
 			if step.vram:
+				lines.append("\t_sgl_rotation_commit(); /* the V-blank before the record's frames */")
 				for address, _old, new in step.vram:
 					for k in range(len(new) // 2):
 						lines.append(f"\tvram_want[0x{address - VDP2_VRAM_START + k:X}] = 0x{new[2 * k:2 * k + 2]};")
@@ -483,13 +1190,15 @@ def write_host_map(folder, regs):
 
 def compile_and_run(cc, folder, sources):
 	exe = os.path.join(folder, "t.exe" if os.name == "nt" else "t")
-	inc = ["-I", os.path.join(LIBSGL, "include"), "-I", LIBSGL, "-I", folder]
+	inc = ["-I", os.path.join(LIBSGL, "include"), "-I", LIBSGL, "-I", folder, "-I", JANUS_VDP]
 	# The records' addresses are 32 bits, the PC's pointers usually 64.
-	cmd = [cc, "-std=c11", "-DSGL_HOST_TEST", "-Wall", "-Wno-int-to-pointer-cast", "-o", exe] + inc + sources + ["-lm"]
+	# Windows' C runtime has the maths in it, and its linker has no libm to take (clang there links with MSVC's).
+	libm = [] if os.name == "nt" else ["-lm"]
+	cmd = [cc, "-std=c11", "-DSGL_HOST_TEST", "-Wall", "-Wno-int-to-pointer-cast", "-o", exe] + inc + sources + libm
 	r = subprocess.run(cmd, capture_output=True, text=True)
 	if r.returncode:
 		return 2, (r.stdout + r.stderr)[-3000:]
-	r = subprocess.run([exe], capture_output=True, text=True)
+	r = subprocess.run([exe], capture_output=True, text=True, cwd=folder)
 	return r.returncode, r.stdout + r.stderr
 
 
@@ -497,9 +1206,30 @@ def check_group(args, folder, source, regs, runs):
 	"""Builds and runs one program with these runs: ([(run, states checked, differences)], [its other lines])."""
 	h = os.path.join(folder, f"h_{runs[0].name}.c")
 	open(h, "w", encoding="utf-8").write(harness(runs, regs))
-	code, out = compile_and_run(args.cc, folder, [h, source])
+	code, out = compile_and_run(args.cc, folder, [h, source, os.path.join(LIBSGL, "math.c")])
 	done = {int(i): (int(c), int(f)) for i, c, f in re.findall(r"^RUN (\d+) (\d+) (\d+)$", out, re.M)}
-	other = [line for line in out.strip().splitlines() if not line.startswith("RUN ")]
+	unreached = {}
+	for i in re.findall(r"^UNREACHED (\d+)$", out, re.M):
+		unreached[int(i)] = unreached.get(int(i), 0) + 1
+	other = [line for line in out.strip().splitlines() if not line.startswith(("RUN ", "UNREACHED "))]
+	for index, run in enumerate(runs):
+		checked_states, fails = done.get(index, (0, 0))
+		if unreached.get(index) and not run.unreached:
+			other.append(f"{run.label}: {unreached[index]} states printed UNREACHED, which nothing allows")
+		elif run.unreached:
+			reached = checked_states + unreached.get(index, 0)
+			done[index] = (reached, fails)
+			if not checked_states:
+				other.append(f"{run.label}: none of its states could be checked")
+			print(f"     {run.name} {run.label}: {checked_states} checked, {unreached.get(index, 0)} not: {run.unreached}")
+		for step in run.steps:
+			for file, digest in step.files:
+				path = os.path.join(folder, file)
+				got = hashlib.sha256(open(path, "rb").read()).hexdigest() if os.path.exists(path) else "no file"
+				if got != digest:
+					done[index] = (done.get(index, (0, 0))[0], done.get(index, (0, 0))[1] + 1)
+					other.append(f"DIFF {run.name} {run.label} {step.where}: {file}'s SHA-256 is {got}, where spec/"
+						f" gives {digest}")
 	if code == 2:
 		other = ["it doesn't build:"] + other
 	elif code:
@@ -717,6 +1447,81 @@ def controls(args):
 		lambda spec: [edit_section(spec, "slPlaneNbg1", "^Measured: round 2", 0, lambda l, n: "Round 2:")
 			and edit_section(spec, "slPlaneNbg1", "^Measured: native", 0, lambda l, n: "Round 1:")
 			and r"^FAIL scroll\.md:\d+: slPlaneNbg1 has no record of registers$"], [], 0, 2)
+
+	# Copies of libsgl's scroll.c with one rule broken in each (#521): the runs of the function must find it.
+	def source_control(name, functions, old, new, expect):
+		nonlocal bad
+		folder = tempfile.mkdtemp(prefix="sgl-registers-source-")
+		try:
+			text = open(os.path.join(LIBSGL, "scroll.c"), encoding="utf-8").read()
+			problems = []
+			if text.count(old) != 1:
+				problems.append(f"scroll.c has {text.count(old)} of the text it changes")
+			source = os.path.join(folder, "scroll.c")
+			open(source, "w", encoding="utf-8", newline="\n").write(text.replace(old, new))
+			command = [sys.executable, os.path.abspath(__file__), "--source", source, "--cc", args.cc]
+			for function in functions:
+				command += ["--function", function]
+			changed = subprocess.run(command, capture_output=True, text=True)
+			out = changed.stdout + changed.stderr
+			problems += [f"nothing says {e}" for e in expect if not re.search(e, out, re.M)][:3]
+			if changed.returncode != 1:
+				problems.append(f"it ended with code {changed.returncode}, not 1")
+			differences = len(re.findall(r"^ +DIFF ", out, re.M))
+			print(f"{'FAIL' if problems else 'ok  '} control {name}: " + ("; ".join(problems) or
+				f"it fails as it must, {differences} differences"))
+			bad += bool(problems)
+		finally:
+			shutil.rmtree(folder, ignore_errors=True)
+
+	source_control("slKtableRA and RB leave RAMCTL alone", ["slKtableRA", "slKtableRB"],
+		"\t\t_sgl_bank_use(vdp2_fields_vram_bank(a), VDP2_FIELDS_RDBS_COEFFICIENT);\n\t}\n\t_sgl_rotation[table]",
+		"\t}\n\t_sgl_rotation[table]",
+		[r"DIFF slKtableRA .*register 0x00E", r"DIFF slKtableRB .*register 0x00E"])
+	source_control("slKtableRA and RB with the word size turned over", ["slKtableRA", "slKtableRB"],
+		"(mode & VDP2_FIELDS_KTCTL_KDBS) != 0", "(mode & VDP2_FIELDS_KTCTL_KDBS) == 0",
+		[r"DIFF slKtableRA .*(register 0x0B6|longword 21 is)", r"DIFF slKtableRB .*(register 0x0B6|longword 45 is)"])
+	source_control("slKtableRB writing the mode in KTCTL's low byte", ["slKtableRB"],
+		"VDP2_FIELDS_KTCTL_RB_SHIFT,\n\t    SGL_BYTE_MASK, address, mode);", "0,\n\t    SGL_BYTE_MASK, address, mode);",
+		[r"DIFF slKtableRB .*register 0x0B4"])
+	source_control("slMakeKtable's line colour one step off", ["slMakeKtable"],
+		"(n + SGL_KTABLE_LINE_ROUND) / SGL_KTABLE_LINE_STEP", "(n + SGL_KTABLE_LINE_ROUND + 1) / SGL_KTABLE_LINE_STEP",
+		[r"DIFF slMakeKtable .*ktable_0\.bin's SHA-256", r"DIFF slMakeKtable .*ktable_1\.bin's SHA-256"])
+	source_control("slMakeKtable writing past its table", ["slMakeKtable"],
+		"i < SGL_KTABLE_LONGS;", "i <= SGL_KTABLE_LONGS;", [r"DIFF slMakeKtable .*outside the table"])
+	source_control("slMapNbg2 with NBG3's map offset field", ["slMapNbg2"],
+		"_sgl_map_nbg(MPABN2, VDP2_FIELDS_MPOFN_SHIFT(2),", "_sgl_map_nbg(MPABN2, VDP2_FIELDS_MPOFN_SHIFT(3),",
+		[r"DIFF slMapNbg2 .*register 0x03C"])
+	source_control("slRparaInitSet writing KAst, dKAst and dKAx", ["slRparaInitSet"],
+		"k < VDP2_FIELDS_RPT_KAST; k++", "k < VDP2_FIELDS_RPT_LONGS; k++",
+		[r"DIFF slRparaInitSet .*longword 2[123],"])
+	source_control("slRparaInitSet without the screen's distance", ["slRparaInitSet"],
+		"r[VDP2_FIELDS_RPT_PZ] = _sgl_rpt_pair(distance, 0);", "r[VDP2_FIELDS_RPT_PZ] = 0;",
+		[r"DIFF slRparaInitSet .*longword 14,"])
+	source_control("slCurRpara taking 2 for table A", ["slCurRpara"],
+		"(which == 0) ? SGL_RPARA_A", "(which != 1) ? SGL_RPARA_A",
+		[r"DIFF slCurRpara .*must write table B"])
+	source_control("slScrMatConv without the third row's sign", ["slScrMatConv"],
+		"m[2][j] = (FIXED)((uint32_t)0 - (uint32_t)m[2][j]);", "m[2][j] = m[2][j];",
+		[r"DIFF slScrMatConv .*element [678] "])
+	source_control("slScrMatSet with q one more", ["slScrMatSet"],
+		"/ SGL_KTABLE_SPAN;", "/ SGL_KTABLE_SPAN + 1;", [r"DIFF slScrMatSet .*longword 2[123],"])
+	source_control("slScrMatSet without tz's sign", ["slScrMatSet"],
+		"if (m[SGL_MATRIX_ROW_T][2] > 0) {", "if (0) {", [r"DIFF slScrMatSet .*longword 2[123],"])
+	source_control("slScrMatSet taking Cy for Mx", ["slScrMatSet"],
+		"(uint32_t)m[SGL_MATRIX_ROW_T][0] - ((uint32_t)cx << SGL_FIXED_BITS)",
+		"(uint32_t)m[SGL_MATRIX_ROW_T][0] - ((uint32_t)cy << SGL_FIXED_BITS)", [r"DIFF slScrMatSet .*longword 17,"])
+	source_control("past 11FH written into the memory after the copy",
+		["slBMPalette", "slColRate", "slPriority", "slZoomMode"],
+		"if ((offset < 0) || (offset >= SGL_COPY_BYTES)) {", "if (offset < 0) {",
+		[r"DIFF slBMPalette .*written outside it", r"DIFF slColRate .*written outside it",
+			r"DIFF slPriority .*written outside it", r"DIFF slZoomMode .*written outside it"])
+	source_control("slColOffsetAUse leaving CLOFSL alone", ["slColOffsetAUse"],
+		"\t*_sgl_vdp2_reg(CLOFSL) &= (uint16_t)~screens;\n", "", [r"DIFF slColOffsetAUse #380 .*register 0x112"])
+	source_control("slColOffsetBUse as round 2 saw it, CLOFEN the argument alone", ["slColOffsetBUse"],
+		"\t*_sgl_vdp2_reg(CLOFEN) |= screens;\n\t*_sgl_vdp2_reg(CLOFSL) |= screens;",
+		"\t*_sgl_vdp2_reg(CLOFEN) = screens;\n\t*_sgl_vdp2_reg(CLOFSL) |= screens;",
+		[r"DIFF slColOffsetBUse #380 .*register 0x110"])
 	print("ok" if bad == 0 else f"FAIL {bad} controls")
 	return 1 if bad else 0
 

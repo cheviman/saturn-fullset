@@ -380,6 +380,7 @@ INSTALL_HEADER_FILES+= \
 	./scu/bus/b/vdp/vdp1/:vram.h:janus/vdp1/ \
 	./scu/bus/b/vdp/:vdp2.h:janus/ \
 	./scu/bus/b/vdp/vdp2/:cram.h:janus/vdp2/ \
+	./scu/bus/b/vdp/vdp2/:fields.h:janus/vdp2/ \
 	./scu/bus/b/vdp/vdp2/:map.h:janus/vdp2/ \
 	./scu/bus/b/vdp/vdp2/:scrn.h:janus/vdp2/ \
 	./scu/bus/b/vdp/vdp2/:scrn_bitmap.h:janus/vdp2/ \

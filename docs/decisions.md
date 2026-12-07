@@ -7886,6 +7886,36 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   and 15,244 bytes as before); `sh4zam.py` passes (7 discs, 415 cases, the control failing). **Not measured:** Linux
   and macOS.
 
+### libsgl's scroll module whole but slScrAutoDisp; nothing past 11FH; the VDP2's rules in Janus (#521, 07-12-2026)
+
+- **Past 11FH libsgl writes nothing** (Sebas, 06-12-2026). slBMPalette, slColRate, slPriority and slZoomMode take a
+  number that names a byte of SGL's copy of the registers, and #380 swept numbers past its last byte (11FH) and
+  before its first: SGL writes there, into whatever its own memory holds next. libsgl's copy is its own object and
+  what follows it isn't SGL's, so a number outside 000H-11FH is dropped (`scroll.c`, `_sgl_byte_or`); the ones
+  inside follow each section's rule. `sgl_registers.py` puts 200H bytes of guard words on each side of the copy on
+  the PC (`sgl_internal.h`, `SGL_HOST_GUARD_WORDS`) and checks them after every state; its control removes the bound
+  and fails in all four functions.
+- **The VDP2's own rules are Janus's, SGL's are libsgl's** (#484): where a field is, how an address becomes a bank,
+  a page number, a coefficient's number, KTAOS and KAst, the rotation parameter table's layout and the coefficient
+  word's bits go in `libjanus/scu/bus/b/vdp/vdp2/fields.h` (staged as `<vdp2/fields.h>`), each with its page and
+  table of ST-058-R2, pure inline functions with no state. `scroll.c` keeps what is SGL's: which bits it ORs past a
+  field, which byte a number names, its copy of the two rotation tables and the V-blank that takes them to VRAM.
+- **The rotation tables are SGL's copy, taken to VRAM every V-blank-in** (scroll.md, slRparaInitSet): slInitSystem
+  starts the copy from the 0xE0 bytes it leaves at 0x25E3FF00 (`system.c`), slRparaInitSet, slScrMatSet and
+  slKtableRA/RB change it, and the V-blank-in writes both tables' 60H bytes where RPTA points. Nothing reaches VRAM
+  during those calls; slMakeKtable alone writes VRAM during the call.
+- **slColOffsetBUse follows #380, not its round 2.** Round 2 has CLOFEN as the argument alone (1, 0 and 2 give 0001,
+  0000 and 0002); #380's 153 lines, from CLOFEN and CLOFSL at FFFF, 0000 and 5A5A, OR the argument into both and keep
+  every other bit. #380 is chosen: the later sweep, on a named build, from nine starting pairs, forward and reversed,
+  and round 2's "When" (18 of 18 during the call) is contradicted by #380's (none of 408) too, as slPlaneNbg0's is.
+  `sgl_registers.py` sets round 2 aside (`SET_ASIDE`) with that reason and runs #380's sweep; why round 2 saw CLOFEN
+  replaced is the spec side's to find.
+- **What stays `//?`**: slScrScale with a scale of -1 (80000000, as spec/ leaves it, #519); slScrMatSet when
+  W |x| + H |y| passes 2^31 (the one record case is checked without KAst, dKAst and dKAx: SGL's values there aren't
+  the rule's and the 32-bit sum here doesn't give them); slScrMatConv in the cases where libsgl's slInversMatrix
+  isn't SGL's (#256: 3 of records/slScrMatSet.txt's 240 checked, 237 counted as not reached); slScrAutoDisp, whose
+  rule for the cycle patterns isn't derived (#522, `LEFT`).
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

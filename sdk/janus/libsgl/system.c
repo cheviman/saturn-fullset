@@ -238,6 +238,11 @@ _sgl_vblank_in(void *work __unused)
 		_sgl_system.commit_due = false;
 	}
 
+	/* The rotation parameter tables go to VDP2 VRAM in every V-blank, slSynch or not (scroll.md, slRparaInitSet;
+	 * scroll.c, #521). //? Where in V-blank SGL copies them isn't measured: here before Janus commits the
+	 * registers. */
+	_sgl_rotation_commit();
+
 	_sgl_synch_count_step();
 	_sgl_system.vblank_in_count++;
 }
@@ -337,6 +342,10 @@ _sgl_base_state(uint16_t tv)
 	}
 
 	_sgl_tv_regs(tv);
+
+	/* SGL's copy of the rotation parameter tables starts as the tables just written where RPTA points (scroll.md,
+	 * slRparaInitSet, #521). */
+	_sgl_rotation_init(SGL_BASE_VRAM0_ADDRESS, (const uint8_t *)SGL_BASE_VRAM0_ADDRESS);
 
 	if ((tv != SGL_TV_320X224) && (tv != SGL_TV_320X240) && (tv != SGL_TV_320X256) && (tv != SGL_TV_704X480)) {
 		const uint16_t right = _sgl_system.width - 1;
