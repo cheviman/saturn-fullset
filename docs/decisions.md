@@ -5796,6 +5796,42 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     in 0.2.0: one tenth, a reading off a photo), Huffman's 205 now printed whole. The bars, then black with the SAROO's
     light blinking, then the pages, as 0.2.0, the first page at 1:58 from the launch (by hand). The photos are beside
     the disc in `build/console-1130/34/photos` (outside the repo).
+  - **The console's run of 08-12-2026** (`I-392 compress 83546f0`, 0.2.1 built from 83546f08: #392's one sector per
+    0x63 and #389's RAMCTL; 70 of the 84 streams byte for byte 30-11's, A.BIN 107,372 bytes and SPR4 changed; the
+    table and the native beside it on #34). `files 12 failures 0`, every status `00`, the flipped byte LZ4 1 and
+    LZSA2 2. **The CPU figures are 30-11's**: on the long identical files to the tenth, on the 32-128 byte ones
+    within 3%. **The decision stands, LZSA2**, with A.BIN's margin moved toward LZ4: LZSA2 23.0 c/B into high work
+    RAM against LZ4's 16.5 (+39%, 26.0 ms at 26.85 MHz), 79.8 against 74.3 into VDP1 VRAM and 65.3 against 60.2
+    into VDP2 VRAM, for a stream 11.5% smaller (39,804 against 44,991). The break-even is 134.6 cycles a stream
+    byte, so at a 2x drive's nominal 87.4 LZ4 loads A.BIN ~9 ms sooner (~4%), and the native's drive model agrees
+    (219.0 against 231.4 ms; 30-11's A.BIN gave LZSA2 the 1.8 ms). The corpus, weighed by bytes: LZ4 13.13 against
+    LZSA2 14.56 into high work RAM, 70.0 against 53.5 into VDP1 VRAM, 56.2 against 43.5 into VDP2 VRAM, LZSA2 12.0%
+    less disc. #324 decides as before.
+    - **The native against the console**: 210 of 252 unpack figures within 5% (and the last digit shown), 59 within
+      1%. Beyond 5%: the copies from a source not in the cache (into high work RAM the native 7-13% fast, into VDP1
+      VRAM 11-23% slow, where the control with its source in the cache agrees within 0.8%: the console's line fill
+      is paid in full before a high work RAM store and hidden under a VDP1 VRAM one, the native adds it to both);
+      the LZ decoders into VDP1 VRAM, whose back references read what they just wrote (the native 5-13% fast, LZ77
+      on PCM8, PCM16 and MTEX ~12%); six figures of RLE and LZSA2 on files of 32 to 576 bytes, and PCM16's LZSA2
+      into high work RAM (8%, `//?`). No open Emulator issue covered the first two (#116 and #117 closed, #227 the
+      cache hits, #478 low work RAM): proposed in con-r5's report.
+    - **The memcpy control into VDP2 VRAM read 6.15 against its 6.22 (1.13%, OFF)**, with high work RAM (6.15) and
+      VDP1 VRAM (12.15) where they were. The 6.22 of 29-11 and 30-11 was measured with RAMCTL 0301H, the 6.15 with
+      1300H (#389: CRMD 0 -> 1, RDBSA0 01B -> 00B, A0 no longer RBG0's coefficient table bank; A0 is the copy's
+      destination); the cycle patterns are the same in both (`__vdp_init`'s clear). ST-058-R2 p. 45: the RDBS bits
+      apply only while the rotation scroll screen is shown, and nothing is. `sdk/tests/rdbs_cpu`
+      times the same copy into high work RAM, A0, A1 and B0 under 1300H, 1301H, 0300H and 0301H in turn, for the
+      console to say which field, if either; `COMPRESS_CTL_CYCLES_X100_VDP2` stays 0301H's 622 until it has run.
+      On the native the four arms give one figure (6.09 into high work RAM, 6.22 into A0, A1 and B0: its CPU access
+      to VDP2 VRAM has no RDBS rule), and the copy's figure moves with the program: compress's disc gives 6.12 and
+      6.20 there, with memcpy at the same 16-byte alignment (060045C0H; 30-11's at 060043A0H). So the console's 6.22
+      -> 6.15 may be the program as well: if the four arms agree on the console, it is (`//?` what in the program),
+      and the control's reference is per program.
+    - **The SAROO's reads**: ~1.06 ms a sector on long streams (#392's entry); MAP8's RLE and LZSA2 streams each had
+      one rep of the 7 at ~19 and ~9 ms against a 0.2 ms median (spreads 9708% and 4506%; MAP8's LZSA2 did it in
+      all three console runs, at LBA 240 then and 299 now). The same code makes the 453 other reads of the 65
+      one-sector streams without it, and the native spreads 2.5-5.5% on MAP8: the SAROO's (`//?` its SD or its
+      firmware).
   - Not measured: the load time on a real drive (#324); macOS; the slave SH-2 or the SCU's DMA beside the unpack;
     LZSA2 and LZ4 with other settings (LZSA's favour-speed flag, LZ4's levels); files over 88 KB; ZX0 (LZSA2 was
     taken for the "LZSA2 or ZX0" slot); the native's run to the second (compress.py runs 6,000 frames and doubles
