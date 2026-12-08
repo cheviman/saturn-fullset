@@ -4,7 +4,7 @@
  *                  The disc draws a screen for HOLD_FRAMES frames, a counter running, and then stops calling endFrame;
  *                  the control never stops. game2d_hold_erase puts the erase area back over lines 0 to 175 with
  *                  libgame2d's sync as it is now (no VBE). Photos of the screens after the counter stops are the answer.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      08-12-2026
  *    Modified:     08-12-2026
  *    Author:       Sebastian Toyos
@@ -17,10 +17,11 @@
  *    blinked but UNDER THE ERASE AREA, and once stopped only that line was left (photo L-46-hold.jpg). The control
  *    counted about 3.7 frames a second (FRAME 1124 to 1199 in 20 s of N-46-holdcontrol.mp4) and its lines stayed on
  *    the screen most of the time. libgame2d since runs with no VBE and its erase area off the screen (frame.c).
- *    //? What makes the console erase the displayed frame buffer is open: VBE still 1 at a blank with no change
- *    //? (Janus keeps it a field more when it takes a change for late), or FCM 1 with FCT used up at the change, the
- *    //? manual erase (ST-013-R3 4.2, p. 38-39). The native erases on FBCR's write alone and shows every disc here
- *    //? whole. The next run tells them apart:
+ *    What made the console erase the displayed frame buffer was open: VBE still 1 at a blank with no change (Janus
+ *    keeps it a field more when it takes a change for late), or FCM 1 with FCT used up at the change, the manual
+ *    erase (ST-013-R3 4.2, p. 38-39). The native erases on FBCR's write alone and shows every disc here whole. The
+ *    second run (08-12-2026, W-46 hold, Y-46 holderase and Z-46 holdcontrol, 8174aa6) answered VBE: all three discs
+ *    kept their three lines, game2d_hold_erase too, and the control didn't flicker (docs/decisions.md). The discs:
  *    - game2d_hold keeps its three lines under both: no VBE and no erase area on the screen.
  *    - game2d_hold_erase, no VBE and the erase area over lines 0 to 175: three lines if VBE was the cause; only the
  *      bottom line, and the blink while counting, if FCM 1 with FCT used up erases.

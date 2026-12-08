@@ -8578,7 +8578,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 - **What is left open.** Old libgame2d set VBE with each change, and Janus keeps VBE a field more when it takes a
   change for late (`vdp_sync.c`, #437, #527). VBE still 1 at a blank with no change fits the photo and the games.
   FCM 1 with FCT used up, with VBE 0, fits the photo only if the games avoid it in a way not seen yet.
-  `game2d_hold_erase` (below) tells them apart. The native stays as it was until the console says.
+  `game2d_hold_erase` (below) tells them apart. The native stays as it was until the console says. (The second run
+  below: VBE.)
 - **The fix, in libgame2d** (`frame.c`). It avoids both readings. It runs Janus's variable mode with
   `VDP1_SYNC_MODE_CHANGE_ONLY` (no VBE), puts its erase area on dots 0 to 7 of frame buffer line 255, which the
   224-line display never shows, and opens each list with a polygon over the whole 320 x 224 screen. What that polygon
@@ -8593,6 +8594,24 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   field before endFrame, and the Pong. `game2d_hold` must keep its three lines and not blink. If `game2d_hold_erase`
   (no VBE, erase area over lines 0 to 175) keeps its three lines, VBE was the cause. If it is left with the bottom
   line and blinks, FCM 1 with FCT used up erases. The Pong must no longer blink.
+- **The second console run settles it: VBE** (08-12-2026, SD folders `W-46 hold`, `Y-46 holderase` and
+  `Z-46 holdcontrol`, 8174aa6).
+  - `W-46-hold.jpg`: stopped at FRAME 120, all three lines on the screen; Sebas: no blink.
+  - `Y-46-holderase.jpg`: no VBE and the erase area back over lines 0 to 175, the rectangle that left `L-46` black:
+    stopped at FRAME 120 with all three lines on the screen. A field with no change and VBE 0 doesn't erase the
+    displayed frame buffer, so the FCM 1 with FCT used up reading is dead, and the old blink was VBE kept set at a
+    blank with no change. That is Janus's `vdp_sync.c` keeping VBE a field more when CEF still reads 1 at VBLANK-OUT
+    (#527's guard; O-554 read TVSTAT's VBLANK 0 at no VBLANK-IN, so #437's check never fired), which #111 has
+    (mic3d's top rows blank one field in two, seen in a 240 fps capture). In the photo "FRAME" is dim and "120"
+    bright on the same line, and "AREA", under the erase area, is dim too (glyph peaks about 140 against 240 in the
+    same photo): the camera or the TV, not an erase, which would take the whole line.
+  - `Z-46-holdcontrol.mp4`: no flicker. Text pixels counted in each of the clip's 606 frames, per line: no frame of
+    any line under half its median. The same count on `N-46-holdcontrol.mp4`, the control of this measure: the top
+    line under half in 127 of 614 frames and the counter in 280; the line under the erase area in none.
+  - The control counts FRAME 25 at 0.5 s, 214 at 10 s and 413 at 20 s: 19.9 frames a second, three fields a frame.
+    One is the wait before endFrame and one the change Janus asks for late (#554, the same three fields as
+    `P-554 fieldscontrol`); the native runs the disc at two. From about 3.7 frames a second with VBE (N) to 19.9
+    without it.
 
 ## Hardware on the bench
 
