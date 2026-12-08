@@ -8999,3 +8999,37 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     sample-grain SCSP: be9a20f7 and 960346cc, each backed by a probe; the emulator was right). The three pass on
     both platforms. They change tests only: no SDK or emulator file.
   - **Not measured:** macOS; the console (#512 #516 #517 #518 #524 wait for it).
+- **Round 11 of 08-12-2026, joined and checked once for each platform** (20 issues that need no console, chosen for
+  what they close). Seven branches over bb545e51: picolibc's main, atomics and clocks (#497 #498 #499, with
+  libGimbal's fork at b643496), low work RAM and sgl.x (#532 #533 #534), libyaul's fix16 fixes and CD names (#495
+  #496, toward #88), the SMPC's multitap (#467), libsgl's slScrAutoDisp, corners and slIntFunction (#531 #526 #547),
+  game2d's VDP1 sync (#527), and the emulator's SCU DSP (#450 #489 #490). The joint run was on tree 99689666
+  (48c393e3). One fix came after it (below), and the spec side's verdicts branch (#508 #509 #514) waits for Sebas's
+  review, outside this tree.
+  - **Windows** (MSVC, Ninja SDK): the emulator's ctest passes. 379 steps: 344 pass, 26 are controls and known
+    failures, and 9 failed. The ten games, r11-base's headless against the join's: 42 of 45 PNGs are byte-equal.
+    The three that differ are Sonic R's 1800, 2700 and 3600, whose title logo is drawn now: #489's signed
+    multiplier, as r11-emu-dsp's own A/B gave them.
+  - **Linux** (WSL, GCC 13.3, Ninja): the emulator's ctest passes; the 609 programs hash the same as on Windows (0
+    differing). 315 steps: 293 pass, 12 are controls and known failures, and 10 failed.
+  - **The failures, all explained or open with their issue:**
+    - **smpc_test's host build** (both platforms): #498's RTC getter in smpc_peripheral.c includes cpu/cache.h, which
+      the test's host/ didn't stand in for. Fixed in 4dcb4155 (CPU_CACHE_THROUGH 0 on the PC); it builds and passes
+      with MSVC /WX and gcc -Werror, and fails without the stub.
+    - **atomics `--control plain` and clocks `--control none`** (both): the run's judge was wrong, not the tests.
+      These controls exit 0 when they fail as they must ("both sums came out short", "13 of 14 checks failed"),
+      and the run's rule asked for a non-zero exit.
+    - **slIntFunction's intf_f1_6400** (both), with the extra part it adds to sgl_system's whole run and to its
+      `twice`, `empty` and `word` controls (5 and 2 parts for 4 and 1): six slSynch calls in the mid step see
+      SynchCount move 7 where records/intf.txt gives 6. It is #527's VBLANK-OUT guard (05e27f63's sync ending only
+      once CEF reads 0): the join's discs differ the same on r11-base's emulator. Rebuilt in the join's tree with
+      both halves of 05e27f63 reverted, and with the CEF guard alone reverted, all six runs match. #547 ran before
+      game2d's branch joined. In #527's own halves the order alone passed game2d's features; the guard is there so
+      that Janus holds whichever change a write inside the V blank reaches, which the console hasn't measured
+      (ST-013-R3 4.2 p.38). Open as #551.
+    - **bus_timing's dual S_NOPS_CT_M_HWRAM_RL** (both): #347's program-dependent error, 16.63 against 18.21 as in
+      round 10. The known M_HWRAM_RL_S_NOPS_CT (#230, not compared) reads 12.79 where round 10 read 13.00. r11-base's
+      emulator and the join's give the same 12.79 on the join's discs, so the move is the SDK side's program and not
+      the DSP change. Not bisected further.
+    - **assets_cc0** fails on Linux as before this round.
+  - **Not measured:** macOS; the console (#489's last item; #498's status INTBACK and RTC against the FRT).
