@@ -8644,7 +8644,12 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     A commercial game on the same TV (Golden Axe The Duel's intro, `goldenaxe-frame.jpg`) fills it with a black band
     of about 5.2% of the screen's height at the top and 3.7% at the bottom; B's page puts its 224 lines with 6.7% and
     4.4%. The picture's centre sits within about a line and a half of the game's, under what the photos measure.
-    Sebas meant lower: "B and C looked lower to me". To the eye lower, measured within the photos' error (about two
+    Frame by frame at the bottom (`A-46-pong-paddledown.mp4`, frames 82 to 106 at rest, 960 wide): the paddle is 61
+    rows tall and the net's full dashes 12 to 14 rows for 8 lines, 26.5 rows apart for 16: the paddle shows 36.7 lines
+    of its 36, whole, and the last dash 6 rows, the 4 lines (220 to 223) the display leaves of it. Nothing is cut; the
+    native draws the same (pong.py). The court has no bottom wall, so the paddle stops at the picture's last line with
+    nothing under it but the TV's black band.
+    Sebas meant lower: "B and C looked lower to me", "because the paddle was cut". To the eye lower, measured within the photos' error (about two
     lines). The pages' text starts at dot 8 and line 16, outside the usual title-safe inset of a tenth of the picture.
 
 ## Hardware on the bench
