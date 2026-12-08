@@ -6687,7 +6687,11 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     libmenu are written, not sent.
   - **Measured, on the emulator of 8e1ebd45:** `sdk/tests/files_sample.py`, discs of 8 and 154 entries, passes; its
     control (the SDK of 65586d8e) passes the first listings and shows the scrolled 154-entry listing wrong.
-  - **Not measured:** the console.
+  - **The console (08-12-2026, SAROO, discs of 83546f08, SD folders `T-80 files8 83546f0` and `U-80 files154
+    83546f0`):** every name is the ISO 9660 root's, in record order. 8 entries (A.BIN to Z.TXT, "8 entries");
+    ABCDEFGH.TXT opened reads "13 bytes" and its text, the file's 13 bytes. 154 entries: the first page A.BIN, ABS.TXT,
+    BIB.TXT, CPY.TXT, G100-G111.DAT; scrolled to the end G234-G249.DAT with the cursor on G249, "154 entries" on both.
+    The same as the native's run of the same discs. The upstream PR is yaul-org/libyaul#123.
 - **#79, libyaul-examples' vdp1-software-blending: Janus and libyaul called the VDP1 render callback again at every
   VBLANK-IN until the frame buffer change (03-12-2026).** The fixed and variable modes' VBLANK-IN handlers copy
   `_state.vdp1.flags`, call the sprite end, which sets `VDP1_FLAG_LIST_COMMITTED` and runs the callback, and wrote
