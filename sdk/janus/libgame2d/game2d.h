@@ -4,9 +4,9 @@
  *                  a thing, in immediate mode: each draw call adds commands to the frame's VDP1 list, and endFrame
  *                  closes the list, changes the frame buffers and reads the pads. It stands on liblayer2d and
  *                  libjanus, and a game can call those too (below).
- *    Version:      0.3.1
+ *    Version:      0.3.2
  *    Created:      30-11-2026
- *    Modified:     08-12-2026 (#46 the console runs the Pong at 30; 02-12: #379, #385, #406, #423 60 on the native)
+ *    Modified:     08-12-2026 (#46 the console runs the Pong at 30, the clear by polygon; 02-12: #379, #385, #406, #423 60 on the native)
  *    Author:       Sebastian Toyos
  *
  *    A program that takes it with LIBRARIES game2d (saturn_add_disc, which adds liblayer2d) and draws a ball the pad
@@ -175,10 +175,10 @@ extern void initGame(void);
  * counts from the display's first line (#357). Which of Janus's ways to keep a sync a second field the console takes
  * is open: sdk/tests/game2d/fields.c is the disc that tells (#46, #554). At 60 the pads are read every field (#423).
  *
- * The frame buffer is cleared by the hardware during the blank for the 176 lines that fit on NTSC, and by a polygon
- * of 320 x 48 dots, the list's first command, for the rest (ST-013-R3, p. 49-50, Table 4.5).
+ * The frame buffer is cleared by a polygon of 320 x 224 dots, the list's first command. Not by the VDP1's erase: with
+ * it the console erased the frame buffer on the screen, and frames of more than a field blinked (frame.c, #46).
  *
- * Cost: the wait; a command and 15,360 dots for the clear; a read of work RAM a command.
+ * Cost: the wait; a command and 71,680 dots for the clear; a read of work RAM a command.
  *
  * Example: the one at this file's start.
  */

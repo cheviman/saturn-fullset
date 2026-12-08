@@ -5,7 +5,7 @@
  *                  the Pong at 30 frames a second (08-12-2026, SD folder P-46 pong 83546f0), the native at 60: this
  *                  disc says which of Janus's two ways to keep a sync a field more the console takes.
  *                  After FIELDS_MEASURED fields it writes its record (fields_test.h) and shows it on the screen.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      08-12-2026
  *    Modified:     08-12-2026
  *    Author:       Sebastian Toyos
@@ -132,6 +132,9 @@ _vblank_out(void *work)
 
 	if (_asked_pending) {
 		_asked_pending = false;
+		if (status.bef) {
+			_record_words[FIELDS_W_BEF_OUT]++;
+		}
 		if (status.cef) {
 			_record_words[FIELDS_W_LATE]++;
 		} else {
@@ -256,6 +259,7 @@ _results_draw(void)
 	_line_draw(5, "CHANGES ASKED ", FIELDS_W_ASKED, -1);
 	_line_draw(6, "CEF AT OUT 1 0 ", FIELDS_W_LATE, FIELDS_W_ON_TIME);
 	_line_draw(7, "CEF 1 AT ANY OUT ", FIELDS_W_CEF_OUT, -1);
+	_line_draw(12, "BEF 1 AT OUT AFTER ASK ", FIELDS_W_BEF_OUT, -1);
 	_line_draw(8, "VBLANK 0 AT IN ", FIELDS_W_VBLANK_0, -1);
 	_line_draw(9, "VCNT AT IN ", FIELDS_W_VCNT_IN_MIN, FIELDS_W_VCNT_IN_MAX);
 	_line_draw(10, "VCNT AT OUT ", FIELDS_W_VCNT_OUT_MIN, FIELDS_W_VCNT_OUT_MAX);

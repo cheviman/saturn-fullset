@@ -3,7 +3,7 @@
  *    Description:  The fields probe's record (#46, #554): how many fields each libgame2d frame takes, and at the
  *                  VBLANK-OUT after each change Janus asked for whether the VDP1 had changed its frame buffers yet.
  *                  Shared by fields.c and sdk/tests/game2d/fields.py, which parses this file.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      08-12-2026
  *    Modified:     08-12-2026
  *    Author:       Sebastian Toyos
@@ -49,11 +49,16 @@
 #define FIELDS_W_VCNT_OUT_MAX	15
 #define FIELDS_W_VCNT_CALL_MIN	16
 #define FIELDS_W_VCNT_CALL_MAX	17
-// Every VBLANK-OUT whose callback read CEF 1, a change asked for or not. The control's list, started after its
-// VBLANK-IN, is drawn in the blank with no change asked for: CEF reads 1 at one VBLANK-OUT a frame, which shows that
-// the read sees a 1.
+// Every VBLANK-OUT whose callback read CEF 1, a change asked for or not. With libgame2d's VBE erase (discs up to
+// 2d0e8a85) the control's list, started after its VBLANK-IN, was drawn in the blank, and CEF read 1 at one VBLANK-OUT
+// a frame; its clear by a 320 x 224 polygon since (#46) doesn't fit in the blank on the native, and reads 0 there.
 #define FIELDS_W_CEF_OUT	18
-#define FIELDS_RECORD_WORDS	19
+// Of the VBLANK-OUTs after a change asked for, the ones whose EDSR read BEF 1: the change copies CEF, 1 with the list
+// ended, to BEF (BEF is set to the CEF value upon a frame buffer change, ST-013-R3 4.6, p. 52), so
+// one a frame reads 1 and shows that the read sees a 1. A change not made yet by that VBLANK-OUT (LATE) reads the BEF
+// the change before it wrote, also 1: Janus asks for a change only with the list ended (vdp_sync.c).
+#define FIELDS_W_BEF_OUT	19
+#define FIELDS_RECORD_WORDS	20
 
 // The frames run before measuring (initGame takes up to three fields, game2d.h), and the VBLANK-INs measured: ten
 // seconds on NTSC.

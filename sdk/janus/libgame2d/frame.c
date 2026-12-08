@@ -2,9 +2,9 @@
  *    Name:         frame.c
  *    Description:  libgame2d's frame (#46): initGame, endFrame, which closes the frame's list and changes the frame
  *                  buffers, the background, the camera and the copies to VDP1 VRAM.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      30-11-2026
- *    Modified:     01-12-2026 (#406: dbgio started beside the palette on its colours)
+ *    Modified:     08-12-2026 (#46: the list clears the whole screen, no VDP1 erase; 01-12: #406)
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP1 User's Manual (ST-013-R3) and the VDP2 User's Manual (ST-058-R2); each names its
@@ -28,13 +28,24 @@
 // change at every field, would cut it.
 #define SYNC_INTERVAL		(-1)
 
-// That change erases the buffer to draw in next during the vertical blank (VBE, FCM and FCT 1, 4.2), which on NTSC
-// takes 58,812 dots of 320 x 224's 71,680 (Table 4.5, p. 50), 183 lines. What the blank doesn't reach is for the
-// list to cover with polygons before it draws anything else (p. 49), so the blank erases ERASE_LINES lines, under
-// those 183, and the list opens with a polygon over the rest. Its colour is 0000H, the word the VDP2 shows nothing
-// for.
-#define ERASE_LINES		176
+// The change alone, with no erase (VDP1_SYNC_MODE_CHANGE_ONLY: VBE stays 0), and the erase area off the screen. With
+// VBE's erase over lines 0 to 175 the console erased the displayed frame buffer: a program stopped after a change kept
+// on the screen only what lies under the erase area, and its frames blinked in it, as the Pong's did (#46,
+// sdk/tests/game2d/hold.c, 08-12-2026, SD folder L-46 hold 2d0e8a8). What makes the console erase it is not known.
+//? Two readings fit the photo: VBE still 1 at a blank with no change (Janus keeps VBE a field more when it takes a
+//? change for late, vdp_sync.c, #437, #527), or FCM 1 with FCT used up at the change, the manual erase of the display
+//? frame buffer (ST-013-R3 4.2, p. 38-39). Commercial games that change every two or three fields with VBE 0 and the
+//? erase area over the whole screen (Daytona USA, Virtua Cop) don't blink, which argues against the second for VBE 0.
+// Neither can reach the picture here: no VBE, and an erase area the display never shows. The list opens with a polygon
+// over the whole screen, colour 0000H, the word the VDP2 shows nothing for.
+//? A polygon of 320 x 224 dots costs the VDP1 more than VBE's 176 lines did (the blank's erase was free); on the
+//? console it is not measured (#428 has the drawing's times); on the native it doesn't fit in the blank.
 #define ERASE_COLOR		0x0000
+// The erase area: dots 0 to 7 of the frame buffer's last line, 255 (512 x 256 in 16 bits a dot, Table 4.2, p. 36),
+// under the 224 lines shown. If the erase/write region lies inside the visible screen, operations outside it are
+// ignored (4.4, p. 47): the manual erase in the display writes nothing.
+#define ERASE_LINE		255
+#define ERASE_LAST_X		7
 // Under everything: the largest depth, and the first command of the list at it.
 #define ERASE_DEPTH		UINT16_MAX
 
@@ -85,7 +96,7 @@ _drawn(void *work)
 	__vdp2_commit_wait(COMMIT_LEVEL);
 }
 
-// Opens the frame's list: the preamble, and the polygon over the lines the blank didn't erase.
+// Opens the frame's list: the preamble, and the polygon over the whole screen, the frame's clear.
 static void
 _list_begin(void)
 {
@@ -94,9 +105,9 @@ _list_begin(void)
 	memset(&shape, 0, sizeof(shape));
 	shape.kind = DRAW_LIST_SHAPE_POLYGON;
 	shape.points[0].x = 0;
-	shape.points[0].y = ERASE_LINES;
+	shape.points[0].y = 0;
 	shape.points[1].x = SCREEN_LAST_X;
-	shape.points[1].y = ERASE_LINES;
+	shape.points[1].y = 0;
 	shape.points[2].x = SCREEN_LAST_X;
 	shape.points[2].y = SCREEN_LAST_Y;
 	shape.points[3].x = 0;
@@ -131,10 +142,11 @@ initGame(void)
 
 	vdp1_env_default_init(&env);
 	env.color_mode = VDP1_ENV_COLOR_MODE_RGB_PALETTE;
+	env.erase_color.raw = ERASE_COLOR;
 	env.erase_points[0].x = 0;
-	env.erase_points[0].y = 0;
-	env.erase_points[1].x = SCREEN_LAST_X;
-	env.erase_points[1].y = ERASE_LINES - 1;
+	env.erase_points[0].y = ERASE_LINE;
+	env.erase_points[1].x = ERASE_LAST_X;
+	env.erase_points[1].y = ERASE_LINE;
 	vdp1_env_set(&env);
 	sprite_format_set(&__game2d.format, &request, priorities, NULL, 0, CRAM_SPRITES_FIRST);
 
@@ -149,6 +161,7 @@ initGame(void)
 	__game2d_text_init();
 
 	vdp1_sync_interval_set(SYNC_INTERVAL);
+	vdp1_sync_mode_set(VDP1_SYNC_MODE_CHANGE_ONLY);
 	vdp1_sync_render_set(_drawn, NULL);
 	vdp2_tvmd_display_set();
 	vdp2_sync();

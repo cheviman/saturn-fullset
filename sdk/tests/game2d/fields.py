@@ -5,16 +5,18 @@ Description:  The fields probe's record (#46, #554): runs the disc, reads its re
               prints every word, then checks the counters: the magic, the control word, that the frames add up,
               that enough fields were measured, that the VBLANK-OUTs cover the frames, that every VBLANK-OUT after
               a change request is counted as late or on time, and that the control's frames took two fields or more
-              and read CEF 1 at one VBLANK-OUT each.
-Version:      0.1.0
+              and read BEF 1 at the VBLANK-OUT after each change asked.
+Version:      0.2.0
 Created:      08-12-2026
 Modified:     08-12-2026
 Author:       Sebastian Toyos
 
 Nothing here checks what the numbers say about the VDP1's change: the console's photo of the results' screen is the
 answer. The script proves the counters work: the control, whose frames wait a field more by construction, must show
-no frame of one field, and a CEF of 1 at each frame's VBLANK-OUT (its list drawn in the blank). The probe disc run
-as if it were the control fails all three of the control's checks.
+no frame of one field, and a BEF of 1 at the VBLANK-OUT after each change asked (the change copies CEF to BEF). The
+probe disc run as if it were the control fails the control word's and the frames' checks.
+Until 2d0e8a85 the control read CEF 1 at each frame's VBLANK-OUT, its list drawn in the blank; libgame2d's clear by
+polygon since (#46) doesn't fit in the blank on the native, and the BEF read took its place.
 
     py sdk/tests/game2d/fields.py <build of the sdk>/tests/game2d/game2d_fields.cue [--out DIR] [the emulator's options]
 """
@@ -140,12 +142,12 @@ def main(argv=None):
 	# The control: one must be 0.
 	if control and one != 0:
 		fails.append("FAIL: the control's frames took one field: the counter doesn't see the extra wait")
-	# The control's list is drawn in the blank after its VBLANK-IN, with no change asked for: CEF is 1 at the
-	# VBLANK-OUT of every frame (fields_test.h).
-	cef_out = words[d["FIELDS_W_CEF_OUT"]]
-	if control and cef_out != frames:
-		fails.append("FAIL: the control read CEF 1 at %d VBLANK-OUTs, not at its %d frames': the CEF read doesn't see "
-			"the list drawn in the blank" % (cef_out, frames))
+	# The change copies CEF, 1 with the list ended, to BEF (fields_test.h): the control reads BEF 1 at the VBLANK-OUT
+	# after every change asked, which shows that the EDSR read sees a 1.
+	bef_out = words[d["FIELDS_W_BEF_OUT"]]
+	if control and bef_out != asked:
+		fails.append("FAIL: the control read BEF 1 at %d VBLANK-OUTs after a change asked, not at its %d: the EDSR read "
+			"doesn't see a 1" % (bef_out, asked))
 
 	print("fields per frame: %.2f" % (outs / frames if frames else 0.0))
 

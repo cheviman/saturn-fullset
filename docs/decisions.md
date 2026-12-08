@@ -8563,7 +8563,36 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   chevoz_headless of 63888e98, BIOS 1.01a (U), 1,400 frames): the probe's last 300 frames hash alike and show the
   three lines at FRAME 120; the control counts 713 frames in 713 fields. On the console, the three lines on the
   stopped probe rule the candidate out; the line under the erase area alone confirms it.
-- **Not measured:** the console's run of the hold probe (next console disc).
+- **The console's answer** (08-12-2026, SD folders `L-46 hold` and `N-46 holdcontrol`, 2d0e8a8). During the count
+  everything blinked but `UNDER THE ERASE AREA` (Sebas), and once the counter stopped only that line was left, on
+  black (`L-46-hold.jpg`): the console erased the displayed frame buffer's erase area with no change and no FBCR
+  write after the last one. The control counted about 3.7 frames a second (FRAME 1124 to 1199 in 20 s of
+  `N-46-holdcontrol.mp4`; 60 on the native), a list of three lines of text: what keeps a libgame2d frame so many
+  fields on the console is #554's question. Its lines stayed on the screen most of the time.
+- **Not every field with no change erases.** The native tried that reading (FCM 1 with FCT used up at the change, the
+  manual erase, at every field with no change) and the games A/B ruled it out. Daytona USA and Virtua Cop lost their
+  3D pictures at 1800, 2700, 3600 and the race's 9000 (Sonic R moved too), and on the console they don't blink. Traced
+  on the native, Daytona writes FBCR 3 once a frame of three fields, TVMR 0 (no VBE), with the erase area over the
+  whole screen (EWLR 0000H, EWRR 50DFH). The holdcontrol's lines, on the screen through about 16 fields a frame,
+  say the same. The change was reverted.
+- **What is left open.** Old libgame2d set VBE with each change, and Janus keeps VBE a field more when it takes a
+  change for late (`vdp_sync.c`, #437, #527). VBE still 1 at a blank with no change fits the photo and the games.
+  FCM 1 with FCT used up, with VBE 0, fits the photo only if the games avoid it in a way not seen yet.
+  `game2d_hold_erase` (below) tells them apart. The native stays as it was until the console says.
+- **The fix, in libgame2d** (`frame.c`). It avoids both readings. It runs Janus's variable mode with
+  `VDP1_SYNC_MODE_CHANGE_ONLY` (no VBE), puts its erase area on dots 0 to 7 of frame buffer line 255, which the
+  224-line display never shows, and opens each list with a polygon over the whole 320 x 224 screen. What that polygon
+  costs the VDP1 on the console isn't measured (#428 has the drawing's times); on the native it doesn't fit in the
+  blank. Pong and the fields probe still run one field a frame there. `primitives.py`, `pong.py`, `features.py`,
+  `cost.py`, `limits.py` and `meter.py` pass on the native.
+- **fields.py's control.** With the old clear its list was drawn inside the blank and read CEF 1 at its VBLANK-OUT;
+  the new polygon doesn't fit there. The control now reads BEF 1 at the VBLANK-OUT after each change asked: the
+  change copies CEF to BEF (ST-013-R3 4.6, p. 52), word 19 of the record. Reading CEF there in its place, done once
+  by hand, makes the control fail (0 of 300). Words 0 to 18 keep their meaning.
+- **The next console run.** `game2d_hold`, `game2d_hold_erase` and `game2d_hold_control`, each frame now waiting a
+  field before endFrame, and the Pong. `game2d_hold` must keep its three lines and not blink. If `game2d_hold_erase`
+  (no VBE, erase area over lines 0 to 175) keeps its three lines, VBE was the cause. If it is left with the bottom
+  line and blinks, FCM 1 with FCT used up erases. The Pong must no longer blink.
 
 ## Hardware on the bench
 
