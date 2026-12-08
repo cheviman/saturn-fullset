@@ -8502,6 +8502,45 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   again once it was taken out. Linux (WSL, cmake 3.28.3, the same toolchain built for Linux, the sources
   from the Windows tree) gives the same lines. **Not measured:** macOS.
 
+### draw_list's windows and its refusing mode (#572, 08-12-2026)
+
+- **A frame's list can hold more than one window** (`draw_list_window_open`): each window is a user clipping
+  coordinate set and a local coordinate set (ST-013-R3 §7.2, p. 112; §7.3, p. 116), then its tables, sorted by depth
+  among themselves alone, and the windows are drawn in the order they were opened. The preamble's user clip and
+  local coordinates are the first window's. A window opened while the one before it has no table writes its two
+  tables over that one's: the drawing is the same, as a set command only changes what is drawn after it (p. 113,
+  p. 117), and the list keeps two tables. Each window has a far limit: a table of a larger depth isn't added and the
+  call returns false, in either mode, as a cull and not an error.
+- **The window's clip is checked against the commands' fields and the manual's conditions**: X 0..1023 and Y 0..511
+  (CMDXA/CMDXC's upper 6 bits and CMDYA/CMDYC's upper 7 are 0, p. 112), upper-left not past lower-right, inside
+  the system clip ("Operation cannot be guaranteed" otherwise, p. 113). The local coordinates are -1024..1023, the
+  code extension of a vertex (p. 116, §6.7 p. 105). The clip is in frame buffer coordinates: the local coordinates
+  are not added to it (p. 117), and it clips only tables whose CMDPMOD has Clip set (p. 84, p. 113).
+- **The program chooses what a full list or a coordinate out of range does** (`draw_list_mode_set`):
+  `DRAW_LIST_MODE_STOP`, the default and draw_list's only behaviour before, stops on the assert that names it, with
+  the same message as before (layer2d_overflow and game2d's limits.py look for it); `DRAW_LIST_MODE_REFUSE` adds
+  nothing and returns false, and `draw_list_refused_get` counts them. Every other assert (a prohibited draw mode, a
+  misaligned address, draw_list_begin not called) stops the program in both modes: those are a program's errors,
+  not a frame that has too much in it. `draw_list_sprite_add` and `draw_list_shape_add` now return bool, so every
+  caller compiles unchanged.
+- **libsgl keeps its own list** (`list.c` unchanged): windows and returning 0 were two of the reasons it couldn't
+  call draw_list, and they are gone; the rest stay (SGL's work area and the words it leaves unwritten, a SPRITE's
+  words as given, models read at slSynch, slZdspLevel's shift), `libsgl/README.md`.
+- **The control** is the test's program over a copy of `draw_list.c` that CMake writes at configure time with the
+  second window's user clip write turned into a local coordinate write (configure fails if that line isn't found),
+  so the library carries no test hook.
+- **What an add costs** (game2d's `cost.py` on the native, 08-12-2026, against 83546f08's build): drawRectangle
+  410 to 423 cycles (+13), drawLine +16, drawSprite +15, drawCircle of radius 111 59862 to 61597 (+2.9%, one add a
+  span), drawText of 10 characters +147; the calls that don't add move by -33 to +1 with the layout. The +13 is the
+  far limit's compare and one more register saved. The first version cost +86 an add, a call per vertex for the
+  check: every vertex of an add is now one OR and one branch (a coordinate minus -1024 is below 2048 only in range),
+  with the assert or the refusal out of line.
+- **Measured** (Windows, the native, 08-12-2026): `draw_list_windows.py` passes (32 tables, the six result words,
+  every dot of the frame), and its control fails on table 6 and on 2560 dots, the four regions the first window's
+  clip changes (its `draw_list_window_open` is 0x2C0 bytes against 0x2C8: the rule reached the binary). layer2d with
+  its seven controls, draw_list_heap with its control, primitives with its six, features and limits pass as on
+  83546f08. **Not measured:** Linux and macOS (the round's join).
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

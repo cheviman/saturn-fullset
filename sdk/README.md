@@ -479,6 +479,18 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/draw_list_heap/draw_list_heap.py build/sdk/tests/draw_list_heap --control --expect-fail "draw_list_heap_control: table 1 CTRL"
    ```
 
+   `draw_list`'s windows and its refusing mode (#572), [`tests/draw_list_windows`](tests/draw_list_windows): two
+   windows in a frame, each with its own user clip and local coordinates, sprites across each clip, each window
+   sorted alone, one sprite past the first window's far limit, a sprite and a window that must be refused, and the
+   list filled until it refuses. The script works out every table, the calls' results and every dot of the frame
+   from `scene.h` and the VDP1 manual. The control's `draw_list.c` writes no user clip for the second window, which
+   is then clipped by the first one's:
+
+   ```
+   py sdk/tests/draw_list_windows/draw_list_windows.py build/sdk/tests/draw_list_windows
+   py sdk/tests/draw_list_windows/draw_list_windows.py build/sdk/tests/draw_list_windows --control
+   ```
+
    Janus's default VDP1 environment in each TV mode (#384), [`tests/vdp1_env_modes`](tests/vdp1_env_modes): one
    disc a clock sets its modes and records MODR and the TVMR, EWLR and EWRR Janus wrote (`vdp1_env_regs_get`, the
    registers are write-only). On the exclusive monitor the VDP1 must be in HDTV with the erase area of its own
