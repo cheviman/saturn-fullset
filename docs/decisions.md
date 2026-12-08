@@ -5512,8 +5512,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     runs and Daytona's race at 9,000, same 45, differ 0.
   - **Not this ticket's**, each an issue of its own: the first word 0014 is the attack (segment 0) at level 14H, the
     start (280H): on the console the attack at AR 1FH hadn't stepped at a read about 1.8 samples or more after
-    KYONEX; the native's 000C and 000A are 7 to 10 of its steps. And the console's 68000 loop makes 353 reads a tick
-    to the native's 496: 185.7 cycles a pass where the native charges the instruction times alone, 132.
+    KYONEX; the native's 000C and 000A are 7 to 10 of its steps (#595). And the console's 68000 loop makes 353 reads a tick
+    to the native's 496 (#594): 185.7 cycles a pass where the native charges the instruction times alone, 132.
 - **A song's tick waits for one slot's step of a feed or a stream, not for all of them** (05-12-2026, #17). The
   driver's loop gives each streaming slot a step (256 samples copied or cleared) and then looks at timer A's request
   (`song_service()`, polled: scsp/song.h). The review of 01-12 guessed that notes could start up to 26 samples late
@@ -6034,7 +6034,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
       the LZ decoders into VDP1 VRAM, whose back references read what they just wrote (the native 5-13% fast, LZ77
       on PCM8, PCM16 and MTEX ~12%); six figures of RLE and LZSA2 on files of 32 to 576 bytes, and PCM16's LZSA2
       into high work RAM (8%, `//?`). No open Emulator issue covered the first two (#116 and #117 closed, #227 the
-      cache hits, #478 low work RAM): proposed in con-r5's report.
+      cache hits, #478 low work RAM): #592.
     - **The memcpy control into VDP2 VRAM read 6.15 against its 6.22 (1.13%, OFF)**, with high work RAM (6.15) and
       VDP1 VRAM (12.15) where they were. The 6.22 of 29-11 and 30-11 was measured with RAMCTL 0301H, the 6.15 with
       1300H (#389: CRMD 0 -> 1, RDBSA0 01B -> 00B, A0 no longer RBG0's coefficient table bank; A0 is the copy's
