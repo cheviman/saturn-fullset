@@ -7963,6 +7963,29 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     (+2.7%, slower in 3 of 4), Daytona USA +0.21 ms (+2.6%, 3 of 4), Sega Rally +0.06 ms (+0.5%, 3 of 4), Virtua
     Fighter 2 nothing measurable (1 of 4). The SH-2s run about three times as many segments (a field's 263 lines
     and 735 samples), and an idle loop is proved again in each.
+- **`sdk/tests/song.py` read the ticks' phase from the key ons and offs alone, and #515 moved them a sample** (the
+  round's joint run, 07-12-2026). song_play failed on this commit, and on the join of it with #520, with track 5's
+  pitch change at driver tick 1396 "one sample before its tick" (sample 357,375 from the first tick); base and #520
+  alone passed. A probe of timer A's request (the sample a write right after it is stamped with, the same as
+  `--scsp-keys`'s) on the same disc: at sample grain that change came **1 sample after** the request, inside its
+  tick, and the earliest key on or off 2 samples after; at segment grain 2 and 1. The 68000 never wrote before the
+  request: `tick_phase` put the tick at the earliest key on or off, and a key on's line comes three register writes
+  after a lone pitch change's would (the driver's slot_key_on: TL, OCT/FNS, DISDL/DIPAN, then the control word). The
+  phase is now read from every line the driver writes at a tick, the sets (#203) too, never the ends the chip makes
+  on its own (#208); the window stays a tick. song.py passes on this commit, the join, base and #520, every control
+  failing as it must (the same twelve as on base).
+- **`sdk/tests/sound_replay.py`'s stream window took the 68000 to see the two commands at once** (the joint run,
+  07-12-2026). replay_stream_control's never played slot sounded from output 532,432, past the window of 6 frames
+  after its key on's frame (526,995-532,140); base and #520 alone passed. A probe of the 68000's reads of the queue's
+  HEAD (sound RAM $408, scsp/sound.h) on that disc: at segment grain, as base, it read HEAD 2 then 4, both commands at
+  once; at sample grain it read 3 at output 529,268, between the SH-2's two commands, executed the replayed slot's
+  PLAY (key on 530,303), made a pass of its loop's services, and read 4 only at 531,397 (530,382 in the driver's
+  build). In the control that pass refills a block of the replayed slot's ring, its stale CA saying the slot is in
+  the other block, so the never played slot's key on came 2,129 outputs after the replayed one's (1,115 in the
+  driver's build, 1,036 on base). The 68000 runs beside the SH-2 on the console and the queue is published entry by
+  entry, so reading HEAD between the two is the console's to do too; the window is now 7 frames for the stream, a
+  frame for that pass's block (the feed's 4 unchanged). sound_replay passes on this branch, the join, base and #520,
+  both controls' replayed slots losing their start as they must.
 
 ### The division unit flags every quotient outside signed 32 bits (#519, 07-12-2026)
 

@@ -10,9 +10,9 @@ Description:  The analysis of the sequence test (#107), which song.py runs: ever
               "set" lines), its release included until the slot's release ends (the record's "end" lines) or
               another note takes the slot (#208), and no other change may. With a stereo feed playing beside the
               song (#17) the same holds, and latencies() gives how far into its tick each key on and off came.
-Version:      0.4.0
+Version:      0.4.1
 Created:      25-11-2026
-Modified:     05-12-2026
+Modified:     07-12-2026 (#515: the ticks' phase from the driver's set lines too)
 Author:       Sebastian Toyos
 
 The reference is the .mid and the .sf2 read by song_reference.py, the SCSP's manual for the slot's words, and the
@@ -154,11 +154,11 @@ def latencies(keys, vram):
 	timer A's request (scsp/song.h), so this is how long its loop took to come back to the song. In the record's order,
 	with the slot and whether it is a key on."""
 	res = results_of(vram)
-	ons, offs, _, _ = song_lines(keys, res)
+	ons, offs, sets, _ = song_lines(keys, res)
 	if not ons:
 		return []
 	origin = ons[0]["sample"]
-	tick0 = origin + tick_phase(ons + offs, origin)
+	tick0 = origin + tick_phase(ons + offs + sets, origin)
 	return [((k["sample"] - tick0) % TICK, k["slot"], k["on"]) for k in sorted(ons + offs, key=lambda k: (k["sample"], k["slot"]))]
 
 
@@ -167,7 +167,14 @@ def tick_phase(lines, origin):
 	where no line falls, the lines read modulo a tick (none comes before its tick, so the stretch before a tick has
 	none). Until 05-12-2026 it was the earliest place within half a tick of the first line, which holds only while
 	every line comes less than half a tick after its own: with a feed playing beside the song (#17) they spread over
-	more, and a chord late in its tick was read as the next one's."""
+	more, and a chord late in its tick was read as the next one's.
+
+	The lines are every one the driver writes at a tick: the key ons and offs and the sets (#203), never the ends,
+	which the chip makes on its own (#208). Until 07-12-2026 they were the key ons and offs alone, but a key on's line
+	comes three register writes after a lone pitch change's would (KEY_ON_SETS: TL, OCT/FNS and DISDL/DIPAN, then the
+	control word): with the 68000 at sample grain against the SH-2s too (#515), song_play's earliest key on or off
+	came 2 samples after timer A's request and a pitch change 1 sample after it (a probe of the request, 07-12-2026),
+	so the phase from the key ons and offs put that change in the tick before its own."""
 	places = sorted({(k["sample"] - origin) % TICK for k in lines})
 	gaps = [((places[(i + 1) % len(places)] - places[i]) % TICK or TICK, places[(i + 1) % len(places)])
 		for i in range(len(places))]
@@ -345,7 +352,7 @@ def analyse(test, ref, keys, sound_ram, vram, audio, expect=None):
 	if not ons:
 		return fails + ["no note of the song keyed on"]
 	origin = ons[0]["sample"]
-	tick0 = origin + tick_phase(ons + offs, origin)
+	tick0 = origin + tick_phase(ons + offs + sets, origin)
 	length = ref["length"]
 	if expect == 1:
 		fails += match(notes, ons, offs, sound_ram, tick0, due_tick)

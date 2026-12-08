@@ -5,9 +5,9 @@ Description:  Builds sdk/tests/sound_replay, runs its eight discs in the native 
               that a sound played again on the slot that just played it starts from its first sample, as it does
               on a slot that never played: a stream and a feed, each with four builds of the 68000 driver, one of
               them the control that must lose the replay's start.
-Version:      0.1.0
+Version:      0.1.1
 Created:      02-12-2026
-Modified:     02-12-2026
+Modified:     07-12-2026 (#515: the stream's window, a pass of the driver's loop between its two commands)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #403): the driver follows where a slot reads by its CA (ST-077-R2 p. 89), and
@@ -100,8 +100,16 @@ SEARCH_AFTER_STOP = 3
 # 2,572 outputs after the frame began, and the slot after it, whose command waits for the first's, 3,606. A feed's
 # key on comes after the SH-2 has written its rings in the frame (two of 6 blocks, some 31 ms at 0.64 us a sample,
 # scsp.h): 1,841 outputs (02-12-2026).
+# The 68000 runs beside the SH-2, so it may read the queue's HEAD between the stream's two commands (scsp/sound.h
+# publishes them entry by entry): then it executes the first, makes a pass of its loop's services (one step a
+# streaming slot, driver.c's main loop), and only then reads the second. In the control that pass refills a block
+# of the replayed slot's ring, as its stale CA says the slot is in the other block: on the native at sample grain
+# (#515, 07-12-2026, a probe of the 68000's reads of HEAD) the 68000 read HEAD 3 at output 529,268 and 4 only at
+# 531,397, and the never played slot sounded 4,702 outputs after its frame began (the driver's build 3,688, as the
+# pass refilled nothing). At segment grain it saw both commands at once (HEAD 2 then 4), as the window of 6 frames
+# took. A frame more holds that pass's block.
 ONSET_FRAMES_BEFORE = 1
-ONSET_FRAMES_AFTER = {1: 6, 2: 4}
+ONSET_FRAMES_AFTER = {1: 7, 2: 4}
 # The two feeds' FEED_START commands go one after the other in the same frame, and the driver executes the queue in
 # one pass, so their slots start a few outputs apart: 5 to 8 on the native (02-12-2026), the bound twice that. The
 # stream's are two commands, each of which fills the first block of its ring before its key on (some 4096 samples
