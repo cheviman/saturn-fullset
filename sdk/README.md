@@ -996,7 +996,7 @@ saturn_add_disc(mygame
 ```
 
 Janus's optional libraries (libtga, libbcl, libmic3d, libfiber, libmenu: libyaul's own; liblayer2d, the 2D
-layer, libcodec, the sound decoder, and libmeter, the performance meter, ours; each built from its own `build-files.mk`) go in by name,
+layer, libcodec, the sound decoder, libmeter, the performance meter, and libtask, a frame's task list, ours; each built from its own `build-files.mk`) go in by name,
 `LIBRARIES tga` in `saturn_add_disc`, and `janus add <library>` writes them there:
 
 ```
@@ -2046,6 +2046,22 @@ Under the meter it gives the step's name and its loops, before the list, after i
   `nothing` shows `-`, and `cut` shows `>`.
 - **`sync`** has to be well under the native's 14,351 us, as VCNT reads 0 on the display's first line (#357).
 - **`FRC reads that go back`** has to be 0 (#313).
+
+### A frame's task list
+
+libtask (`LIBRARIES task`, `#include <task_list.h>`, #570) keeps a list of tasks that `task_list_run` calls in the
+list's order, where the program calls it: each task a function given its own task, with memory of its own
+(`task_memory`), added at the end (`task_list_add`) or after another (`task_list_add_after`), and closed
+(`task_close`), also by itself while the list runs. A pool of work blocks of one size goes with the list: a task
+takes one (`task_block_take`) and gives it back (`task_block_give`), and closing a task gives back what it holds.
+`TASK_LIST_STORAGE` declares the memory; nothing is malloc'd. [`task_list.h`](janus/libtask/task_list.h) says
+what a run calls when a task adds or closes during it, and which entry or block each take returns.
+[`tests/task_list`](tests/task_list) checks every order and count it states on the native, with a control whose
+run stops at a task that closed itself:
+
+```
+python3 sdk/tests/task_list.py build/sdk
+```
 
 ### The C library, and each SH-2's thread-local storage
 

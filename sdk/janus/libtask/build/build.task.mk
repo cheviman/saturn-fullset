@@ -1,0 +1,8 @@
+TASK:= task
+
+TASK_CFLAGS_shared:= -I$(JANUS_INSTALL_ROOT)/$(JANUS_ARCH_SH_PREFIX)/include/task
+
+TASK_CFLAGS:= $(TASK_CFLAGS_shared)
+TASK_CXXFLAGS:= $(TASK_CFLAGS_shared)
+
+TASK_LDFLAGS:= -ltask

@@ -206,7 +206,12 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     answers, #402) with `sgl_events/open.c`: its 22 parts, 179 tokens (the three with an entry's absolute address
     compared by their distances, as the disc lays its arrays out as the record's probe did) and 48 push lines,
     with no difference; its control, event.c giving an event back at RemainEvent[EventCount] as before #331,
-    differs in 18. s17's cycle counts are SGL's own code's and are not compared.
+    differs in 18. s17's cycle counts are SGL's own code's and are not compared. event.c doesn't call libtask's
+    task list (`task_list.h`, #570), which gives a program the same capability with our names: a program on
+    SGL's face reads `EventNow`, an EVENT's `work` and `user` and a WORK's `next` where SGL's layout has them, and
+    which entry a take returns (the RemainEvent and RemainWork stacks' order) and how the counts index them are
+    SGL's interface (event.md, #331). libtask's tasks are taken by memb's mark and its functions get their task as
+    their argument: neither its layout nor its order is SGL's, so event.c stays SGL's own.
   - **the list, sprite and polygon** (`list.c`, `sprite.c`, `polygon.c`, `list_internal.h`, #271): a call takes its
     place in the frame, slSynch draws the models, sorts each window's commands and leaves the list ready, and the
     V-blank-out that follows puts it in VDP1 VRAM from table 3 on, then END, with nothing written past it. The keys,

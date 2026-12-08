@@ -9,6 +9,7 @@ PROJECTS:= \
 	libcodec \
 	libgame2d \
 	libmeter \
+	libtask \
 	libsgl
 
 include env.mk

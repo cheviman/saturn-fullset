@@ -8502,6 +8502,36 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   again once it was taken out. Linux (WSL, cmake 3.28.3, the same toolchain built for Linux, the sources
   from the Windows tree) gives the same lines. **Not measured:** macOS.
 
+### A frame's task list is libtask, a library of its own over memb (#570, 08-12-2026)
+
+- **What:** `sdk/janus/libtask` (`LIBRARIES task`, `task_list.h`): tasks run in the list's order by
+  `task_list_run`, each a function given its own task, with `memory_size` bytes of its own; added at the end or
+  after a task; closed from outside or inside a run, also by itself; and a pool of work blocks of one size a task
+  takes and gives back, closing a task giving back its blocks. What SGL's events and work memory let a program do
+  (event.md), with our names. The header states every order and count: the run's rule (it goes on with what follows
+  the running task when its function returns), and which entry or block a take returns (memb's mark).
+- **A library of its own, not libjanus's kernel.** The kernel's lists are what Janus itself runs:
+  `callback_list` is vdp_sync's slots, filled at the first empty one and run by slot (no order of adds, no insert
+  after, no close while it runs), and changing it changes its caller; nothing in libjanus would run a task list.
+  The task list is a program's tool it opts into, as libfiber is. It needs only public kernel pieces: both pools are
+  `memb_t`s set over the program's memory as the `MEMB` macro sets one (static, no malloc), so memb's take order is
+  the header's, stated once. `libfiber` is coroutines with their own stacks, another thing.
+- **The run keeps where it goes on in the list** (`run_next`), updated by an add at the end (when nothing was left),
+  an add after the running task and a close of that next task. So a closed entry is never read again by the run,
+  and a task that closes itself and adds another, which takes the closed entry back, still runs right.
+- **libsgl keeps its own `event.c`** and says why in its README: SGL's EVENT and WORK layouts, the RemainEvent and
+  RemainWork stacks' order and the counts' indexing are its interface (event.md, #331); libtask's are not SGL's.
+- **Measured** (`py sdk/tests/task_list.py <build>`, Windows, the round's native `s484-base`, BIOS 1.01a U): the
+  disc over libtask.a and the one over a copy of `task_list.c` built into the program each give the 91 lines
+  task_list.h's rules give (written from the header, not from a run): adds at the end and after a task, closes from
+  outside (first, middle, last) and from inside (itself, the next one before its turn, one that already ran), the
+  last task adding or closing itself and adding, an add after a task that already ran, both pools taken until NULL
+  and refilled, a close giving back eight blocks the last taken first, a block given back to the wrong task refused.
+  The control, the copy with the run's step taken from the running task's own link, stops the run at a task that
+  closed itself (`run inside1: A`), and its program differs from the copy's. `py sdk/tests/sgl_names.py <build>`
+  passes with libtask in it. **Not measured:** the cycles of each call (task_list.h says so); Linux and macOS (the
+  join's).
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
