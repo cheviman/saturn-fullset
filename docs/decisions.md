@@ -8544,8 +8544,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   19,196; the native 17,953), split master 16,897 (16,880 to 16,919; 15,609), slave 2,280 (2,139): 0 in the 16 steps
   drawn split first on both, 4,561 on average in the other 16 (4,279). Speedup 1.13 (1.15). `dual.py`'s CONSOLE
   takes this run's two pairs in place of be84574's, so `--console` checks the discs as they are built now.
-- **The split's hand-off timed: `mic3d_dual_costs` and its control (#328, 08-12-2026; the native only, the console's
-  run to come).** `cpu_job.c` 0.3.0 counts, with the job system's counters on: the master's wait in `_idle` for the
+- **The split's hand-off timed: `mic3d_dual_costs` and its control (#328, 08-12-2026; the native, then the
+  console below).** `cpu_job.c` 0.3.0 counts, with the job system's counters on: the master's wait in `_idle` for the
   slave or the DSP, its purge of a job's out, the slave's purge of a job's argument block, and the slave's start,
   from the master's notification (the slave's FRT latches FRC in its input capture register on the notification's
   edge, SH7604 manual 11.2.3, p. 299; the slave reads it first and FRC at its first job's start). The costs disc
@@ -8560,6 +8560,29 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   placement, above). The start has no control of its own: the pad moves it from 33.42 to 38.20 ticks. `mic3d_dual`
   with this `cpu_job.c`: 18,086 / 15,874 / 4,272 us (1.14), the same hashes; at 83546f08 18,026 / 15,768 / 4,279,
   0.3% and 0.7% apart, inside what placement moves here.
+  - **On the console** (SD folders `U-328 costs 89674af` and `V-328 costspad 89674af`, 08-12-2026; the costs disc's
+    four pages, the pad's first), a step, the native in brackets: lists equal 32 of 32, 8495AA7A and E476C468, every
+    step's hashes equal; the master alone 20,142 us (18,756; 20,132 to 20,161 step by step), split master 18,143
+    (16,840), slave 4,587 (4,175), speedup 1.11 (1.11); the wait 983 (267), its own work 17,160 (16,573); the
+    job system's purges 0 and 122 us (0 and 149); a start 50.59 ticks (33.42); the mesh purge x64 11,068 ticks
+    (10,654). The control passes there too: the pad's wait is 23,336 us, the costs disc's plus 22,353 against the
+    pads' 22,349, and its own work 16,426 moves by -734 us as its master alone, 19,388, by -754 (the native's -592
+    and -566: the same placement, the same sign). The start moves with the pad on both (56.61 ticks, the native
+    38.20), so it has no control of its own.
+  - **What #328's gap is:** the native's master waits 716 us a step less than the console's, and its own work is
+    3.4% short of the console's where its master alone is 6.9% short. The two nearly cancel on this disc, whose
+    speedup is the console's; on `mic3d_dual`, whose code falls elsewhere, they don't (1.14 against 1.11). Of the
+    716 us, the parts measured apart: the slave 9.0% short (412 us, 96 more than at the master's 6.9%), its starts
+    19 us short, its purges 27 us long, render.c's purges within 4%. The rest, about 600 us, is the master's own
+    half of the points ending earlier on the console than the slave's same half: the slave's half against the
+    master's whole own work is 0.267 on the console and 0.252 on the native. `//?` Taking the start, the purges
+    and the notification back to cost the same on both CPUs, the console's master does its half of a mesh's
+    points in about 900 us where its slave takes 1,147, and the native's in about 977 against 1,044: the console's
+    slave about 27% slower than its master on the same code, the native's about 7%. Why is not measured; the
+    slave's lower bus priority while both run is one candidate, a probe of the same loop on both CPUs at once
+    is what would tell. The native is within 5% on its own work and render.c's purges, not on the wait, the slave
+    (9%) or the start, so #328 stays open with this as its cause to find. Not run: the costs discs at 0d9b6e9's
+    code (#328's Done when asks for both sides of #244), and the 171b543 control.
 
 ## Hardware on the bench
 
