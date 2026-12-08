@@ -1,7 +1,7 @@
 <!--
 	Name:         README.md
 	Description:  What spec/ is: the clean room's output for SGL and SBL (#22), and how it is made and read
-	Version:      0.2.2
+	Version:      0.2.3
 	Created:      28-11-2026
 	Modified:     08-12-2026
 	Author:       Sebastian Toyos
@@ -312,6 +312,16 @@ and never from what a candidate does. A difference anywhere else, or against its
 - **TVSTAT's bytes in the register dump (#363)**, 0x004-0x005: the register is read-only status
   (ST-058-R2), but the native's dump keeps what was last written there. They aren't compared until
   #363 is done.
+- **A second window's local coordinates command, words 10 and 11** (#509, Sebas, 08-12-2026): in a
+  frame with two windows SGL leaves there an address of its own work area (`sgl/sprite.md`, "A
+  second window's two commands"), which a program without SGL's code can't work out. In every table
+  from 3 on whose CMDCTRL is 000A in the reference, in the frame's list or left behind its END, the
+  four bytes +0x14 to +0x17 aren't compared; such tables are found in the reference only. What that
+  lets through is anything the candidate leaves in those 4 bytes. The rule's controls, on the
+  records' probes of #386 items 7 and 12 linked with SGL (a frame with two windows, and a command
+  left behind END): one byte changed at +0x14 or +0x17 is no difference, at +0x00, +0x12, +0x13,
+  +0x18 and +0x19 a DIFFER, and each image against itself is EQUAL. The three cubes and m224 and m704
+  hold no such table.
 
 For #16's discs the frames are compared from 683 on, when both programs have started. In another
 request, the verdict gives the frame it starts at and how it was found. The replacement's check, on a
