@@ -8602,6 +8602,51 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   its seven controls, draw_list_heap with its control, primitives with its six, features and limits pass as on
   83546f08. **Not measured:** Linux and macOS (the round's join).
 
+### gamemath's matrix stack; libsgl's matrix functions over it (#569, 08-12-2026)
+
+- **gamemath has a stack of `fix16_mat43_t` and transforms that change a matrix in place**
+  (`gamemath/fix16/fix16_mat43_stack.h`): `fix16_mat43_stack_init`, `_push`, `_identity_push`, `_pop`, `_top`,
+  and `fix16_mat43_inplace_mul`, `_translate`, `_scale`, `_x_sincos_rotate`, `_y_sincos_rotate`,
+  `_z_sincos_rotate` (a turn by a given sine and cosine). Each transform goes before the matrix (m becomes m x T).
+  What gamemath already had is called, not redone: the product and the move are `fix16_mat43_mul` and
+  `fix16_mat43_pos3_mul` into a copy, the unit matrix and its parts `fix16_mat43_identity`,
+  `fix16_mat33_identity`, `fix16_vec3_zero`, the transpose `fix16_mat33_inplace_transpose`, a point and a vector
+  `fix16_mat43_pos3_mul` and `fix16_mat43_vec3_mul`. The stack's storage and depth are its owner's.
+- **The rounding the header states:** every element is one sum of the exact 64-bit products floored by 2^16, its low
+  32 bits kept: mac.l's 64-bit sum (SH7604 Hardware Manual, Table 2.13 p.36) with SR's S bit clear, which Table 2.1
+  (p.17) leaves undefined after a reset and both starts clear (janus-crt0.sx and libsgl's start.sx write F0H). Two
+  overflows are named and neither saturates: the 64-bit sum past 2^63 (three products of -32768.0 by -32768.0)
+  wraps and its bits 16 to 47 are still the exact sum's; a floored sum or a translation past fix16 wraps modulo
+  2^32. A rotation's negated sine is negated as a word (-32768.0 stays itself).
+- **libsgl's 20 matrix functions call it** (slPushMatrix, slPushUnitMatrix, slPopMatrix, slGetMatrix,
+  slLoadMatrix, slUnitMatrix, slUnitAngle, slUnitTranslate, slMultiMatrix, slTranslate, slScale, slRotXSC,
+  slRotYSC, slRotZSC, slRotX, slRotY, slRotZ, slTransposeMatrix's rotation, slCalcPoint, slCalcVector), the layout
+  turned where a matrix crosses SGL's face: SGL's `MATRIX` m[i][j] (i < 3) is `rotation.row[j]`'s component i, row
+  3 the translation. polygon.c and scroll.c (slScrMatSet, slScrMatConv) read and write the current matrix with
+  slGetMatrix and slLoadMatrix. SGL's own, marked in `math.c`: the sine (#256), the depth and start level (#255),
+  slTransposeMatrix's cleared translation, slRotAX, slInversMatrix, slLookAt, slCalcPoint's returned address.
+- **On the PC** the libsgl checks built with `--cc` compile gamemath's `fix16_mat43_stack.c` over
+  `sdk/tests/gamemath_host/` (gamemath's types, mac.l's and dmuls.l's arithmetic and the eleven functions math.c
+  and the stack call, in C): gamemath's headers are the SH-2's inline assembly and DIVU. The SH-2's own code is what
+  the native runs measure.
+- **Measured** (Windows, the native emulator of `build/s484-base`, 08-12-2026): `py sdk/tests/fix16_mat43_stack.py
+  <build>` 507 cases of six transforms exact against Python's integers (edges up to +-32768.0, the four named
+  overflows, 48 random over 32 bits and 16 small a transform) and the stack's sequence of eight calls as expected;
+  its control, each sum rounded to the nearest step, misses 66 to 76 cases a transform and none of the five whole-step
+  ones. `sgl_math.py`: the same 23 of math.md's 30 and the same differences word for word before and after;
+  `sgl_math_records.py`: slInversMatrix 492 of 646 (6904 of 7752 words), slLookAt 46 of 83 (856 of 996 words), as
+  before. A slRotY + slTranslate + slCalcPoint loop (`sgl_math`'s cost, 256 loops a pass, FRT at phi/8): 579.2
+  cycles a loop before, 499.2 after (-80, -13.8%), with the same matrix and point at the end of a pass.
+  The same loop timed four times interleaved (before, after, before, after, from the same discs) gives the same
+  ticks each time: the emulator is deterministic there. With `--cc gcc` on the PC, `sgl_math_records.py`,
+  `sgl_registers.py` and `--controls` (#270: 5928 states), `sgl_list.py` and `--controls` print the same lines
+  before and after, and `sgl_list.py` on the native is the same. `sgl_cubes.py` passes before and after; its
+  VDP1 VRAM hashes change only in the words at 0x2A4 to 0x2A9, the addresses of SortList and Zbuffer that libsgl
+  writes there, which moved when the stack's data changed size. `sgl_system.py`: its m224 VDP1 VRAM hash changes
+  in the same address words; its one failure before, #551's `intf_f1_6400` mid case, passes after, a change of
+  layout and timing and not a fix: #551 stays open.
+  **Not measured:** Linux and macOS (the join's), the console.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

@@ -459,8 +459,7 @@ slInitSystem(uint16_t tv, TEXTURE *textures, int8_t frames)
 	SynchCount = (int8_t)(SynchConst - 1);
 
 	/* The stack holds only the current matrix, the unit one (system.md, "The matrix stack"). */
-	_sgl_matrix_level = SGL_MATRIX_START_LEVEL;
-	_sgl_matrix_unit(SGL_CURRENT_MATRIX);
+	_sgl_matrix_reset();
 
 	/* RESENAB, the first SMPC command slInitSystem's own code sends (system.md): after the clock change, whose
 	 * routine sends one of its own at its end. */

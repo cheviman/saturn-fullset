@@ -3,13 +3,17 @@ Name:         sgl_math.py
 Description:  libsgl's math test (#18) on the native emulator: builds sdk/tests/sgl_math from a reference build
               of the sdk, runs the disc with --sci-out, and compares each case's line with the record
               spec/sgl/math.md gives for it.
-Version:      0.1.1
+Version:      0.1.2
 Created:      28-11-2026
-Modified:     30-11-2026
+Modified:     08-12-2026 (0.1.2: the cost of slRotY, slTranslate and slCalcPoint, #569)
 Author:       Sebastian Toyos
 
 The expected values are read from spec/sgl/math.md at run time, never copied into this script, because the
 spec is the reference (the clean room, docs/cleanroom.md).
+
+The program also times passes of slRotY, slTranslate and slCalcPoint (main.c's _cost, #569) and prints the
+matrix and point the last pass left ("costsum"): the cycles are information, not a check, and the sum is what two
+builds of libsgl that give the same products must both print.
 
     py sdk/tests/sgl_math.py [reference] [--discs DIR] [--keep FOLDER] [emulator options]
 """
@@ -191,6 +195,45 @@ def compare(text, expected):
 	return results
 
 
+# The FRT's divisor by TCR's CKS1-0: phi/8, /32, /128 (SH7604 hardware manual, TCR, p.302).
+FRT_DIVISORS = {0: 8, 1: 32, 2: 128}
+# One FRC wrap, FRC being 16 bits (11.2.1, p.298): a pass must take fewer ticks (main.c's _cost note).
+FRC_WRAP_TICKS = 0x10000
+
+
+def report_cost(text):
+	"""Prints the cost line's cycles and the costsum; returns a problem or None."""
+	cost = None
+	costsum = None
+	for line in text.splitlines():
+		fields = line.split(" ")
+		if fields[0] == "cost":
+			cost = fields[1:]
+		elif fields[0] == "costsum" and len(fields) == 2:
+			costsum = fields[1]
+	if cost is None or len(cost) < 3:
+		return f"no cost line: {cost}"
+	try:
+		iterations, cks = int(cost[0]), int(cost[1])
+		passes = [(field[0], int(field[1:])) for field in cost[2:]]
+	except (ValueError, IndexError):
+		return f"the cost line is not numbers: {cost}"
+	if cks not in FRT_DIVISORS:
+		return f"the FRT counted with CKS1-0 {cks}, not phi/8, /32 or /128"
+	if any(t >= FRC_WRAP_TICKS for _, t in passes):
+		return f"a pass took {max(t for _, t in passes)} ticks, one FRC wrap or more"
+	calls = [t for kind, t in passes if kind == "s"]
+	empty = [t for kind, t in passes if kind == "e"]
+	if not calls or not empty:
+		return f"the cost line lacks the calls' or the baseline's passes: {cost}"
+	divisor = FRT_DIVISORS[cks]
+	print(f"cost: {iterations} loops a pass, ticks at phi/{divisor} in pass order {' '.join(cost[2:])}")
+	print(f"  slRotY + slTranslate + slCalcPoint: {calls[-1] * divisor / iterations:.1f} cycles a loop, "
+		f"{(calls[-1] - empty[-1]) * divisor / iterations:.1f} without the loop's own (last passes)")
+	print(f"costsum {costsum}")
+	return None
+
+
 def main():
 	parser = argparse.ArgumentParser(description="libsgl's math test (#18) on the native emulator.")
 	parser.add_argument("reference", nargs="?", help="the reference build of the sdk (its CMakeCache.txt)")
@@ -287,7 +330,10 @@ def main():
 			return 1
 
 		results = compare(text, expected)
-		failed = 0
+		cost_problem = report_cost(text)
+		if cost_problem:
+			print(f"FAIL {cost_problem}")
+		failed = 1 if cost_problem else 0
 		for case, verdict, detail in results:
 			if verdict == "ok":
 				print(f"ok   {case}")

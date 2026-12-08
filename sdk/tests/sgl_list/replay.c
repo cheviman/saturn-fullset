@@ -176,7 +176,7 @@ replay_case(const char *name)
 	_replay.frame = 0;
 	_replay.returned = 0;
 	_replay.cases++;
-	_sgl_matrix_unit(SGL_CURRENT_MATRIX);
+	slUnitMatrix(CURRENT);
 }
 
 void

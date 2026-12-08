@@ -158,6 +158,7 @@ LIB_SRCS+= \
 	gamemath/fix16/fix16.c \
 	gamemath/fix16/fix16_mat33.c \
 	gamemath/fix16/fix16_mat43.c \
+	gamemath/fix16/fix16_mat43_stack.c \
 	gamemath/fix16/fix16_plane.c \
 	gamemath/fix16/fix16_sqrt.c \
 	gamemath/fix16/fix16_str.c \
@@ -293,6 +294,7 @@ INSTALL_HEADER_FILES+= \
 	./gamemath/gamemath/:fix16.h:janus/gamemath/ \
 	./gamemath/gamemath/fix16/:fix16_mat33.h:janus/gamemath/fix16/ \
 	./gamemath/gamemath/fix16/:fix16_mat43.h:janus/gamemath/fix16/ \
+	./gamemath/gamemath/fix16/:fix16_mat43_stack.h:janus/gamemath/fix16/ \
 	./gamemath/gamemath/fix16/:fix16_plane.h:janus/gamemath/fix16/ \
 	./gamemath/gamemath/fix16/:fix16_quat.h:janus/gamemath/fix16/ \
 	./gamemath/gamemath/fix16/:fix16_trig.h:janus/gamemath/fix16/ \
