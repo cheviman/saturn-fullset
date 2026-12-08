@@ -920,14 +920,20 @@ come on top of this (the SDK milestone's issues).
    console both give 7AE2063A and 4B9F85C8, equal in 32 of 32, 18,246 us alone against 16,006 us split with the
    slave at 4,534 us on the console (1.13); the native charges the slave's fetches from the bus since #323, and
    the split master's remaining step is #328. Since #381 moved the clear polygon's first row, which the hashes
-   include, the native gives 8495AA7A and E476C468; the console hasn't run that disc yet:
+   include, the native gives 8495AA7A and E476C468, and so did the console on 08-12-2026 (19,368 us alone, 17,307
+   split, the slave 4,610, 1.11), with `mic3d_dual_stale`'s 4F578417 and C73AA111, equal in 0 of 32, as the
+   native's; `--console` checks those two pairs. `mic3d_dual_costs` (#328) also times the split's hand-off on page 1:
+   the master's wait for the slave, its own work, the job system's purges, the slave's start from the master's
+   notification (its FRT's input capture) and render.c's purges of the slave's half timed apart;
+   `mic3d_dual_costs_pad`, its control, spins the slave 20,000 FRT ticks after each job, so the master's wait must
+   grow by those four pads and its own work stay:
 
    ```
    py sdk/tests/mic3d/split.py build/sdk
    py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual.cue
    py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_stale.cue --stale
-   py sdk/tests/mic3d/dual.py <be84574's build>/sdk/tests/mic3d/mic3d_dual.cue --console
-   py sdk/tests/mic3d/dual.py <be84574's build>/sdk/tests/mic3d/mic3d_dual_stale.cue --stale --console
+   py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual.cue --console
+   py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_stale.cue --stale --console
    ```
 
    `tests/chipcheck.py` holds what both scripts share: the `scene.h` reader, the frame check's run, the

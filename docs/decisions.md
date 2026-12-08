@@ -8537,7 +8537,29 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   E476C468, page 4's scene the native's as far as the photo tells. A step: the master alone 19,368 us (the native
   18,026), split master 17,307 (15,768), slave 4,610 (4,279), speedup 1.11 (1.14). Were the native short on the split
   master by its master-alone ratio (0.931) it would give 16,108 us: the 340 us it lacks are #328's. **Not run on the console:**
-  `mic3d_dual_stale`, the cost of polling the DSP's end. macOS not run.
+  the cost of polling the DSP's end. macOS not run.
+- `mic3d_dual_stale` on the same day (SD folder `R-49 dualstale 83546f0`, four pages): lists equal 0 of 32, first hash
+  4F578417, fold C73AA111, the native's (the same disc on r11-join's `chevoz_headless`, frames 1300 to 2700: the same
+  four values, and page 4's two shapes where the photo has them). A step: the master alone 19,187 us (19,177 to
+  19,196; the native 17,953), split master 16,897 (16,880 to 16,919; 15,609), slave 2,280 (2,139): 0 in the 16 steps
+  drawn split first on both, 4,561 on average in the other 16 (4,279). Speedup 1.13 (1.15). `dual.py`'s CONSOLE
+  takes this run's two pairs in place of be84574's, so `--console` checks the discs as they are built now.
+- **The split's hand-off timed: `mic3d_dual_costs` and its control (#328, 08-12-2026; the native only, the console's
+  run to come).** `cpu_job.c` 0.3.0 counts, with the job system's counters on: the master's wait in `_idle` for the
+  slave or the DSP, its purge of a job's out, the slave's purge of a job's argument block, and the slave's start,
+  from the master's notification (the slave's FRT latches FRC in its input capture register on the notification's
+  edge, SH7604 manual 11.2.3, p. 299; the slave reads it first and FRC at its first job's start). The costs disc
+  keeps them for each step's split frame and times render.c's three purges of a mesh's slave half apart, 64 times.
+  On the native (r11-join's `chevoz_headless`, frame 1300): lists equal 32 of 32, 8495AA7A and E476C468; the master
+  alone 18,756 us, split master 16,840 (1.11), of which the wait 267 and its own work 16,573; the job system's
+  purges 0 on the master (libmic3d's jobs have no out) and 149 us on the slave; 4 starts a step, 33.42 ticks each;
+  the mesh purge x64 10,654 ticks (46 us a mesh, 186 a step). The control, `mic3d_dual_costs_pad`, spins the slave
+  20,000 ticks after each job: the wait grows by 22,362 us, the four pads' 80,000 ticks (22,349 us) and 13 more;
+  the split master 38,609, its own work 15,981, 592 us under the costs disc, as its master alone (18,190, 566 under),
+  whose code is the same: the two builds' code falls in other cache lines (the native moves that much with
+  placement, above). The start has no control of its own: the pad moves it from 33.42 to 38.20 ticks. `mic3d_dual`
+  with this `cpu_job.c`: 18,086 / 15,874 / 4,272 us (1.14), the same hashes; at 83546f08 18,026 / 15,768 / 4,279,
+  0.3% and 0.7% apart, inside what placement moves here.
 
 ## Hardware on the bench
 

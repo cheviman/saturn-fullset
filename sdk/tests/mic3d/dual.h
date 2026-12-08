@@ -1,10 +1,11 @@
 /**
  *    Name:         dual.h
  *    Description:  libmic3d on both SH-2's test disc (#115, #14): its scene, its steps and where it leaves what it
- *                  measured. The one source for dual.c and dual.py, which reads it.
- *    Version:      0.1.1
+ *                  measured, and mic3d_dual_costs' hand-off costs (#328). The one source for dual.c and dual.py,
+ *                  which reads it.
+ *    Version:      0.2.0
  *    Created:      27-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     08-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -96,6 +97,27 @@
 #define DUAL_STEP_WORDS		7
 #define DUAL_W_DONE		(DUAL_W_STEP + DUAL_STEPS * DUAL_STEP_WORDS)
 #define DUAL_RECORD_WORDS	(DUAL_W_DONE + 1)
+// mic3d_dual_costs (#328) writes after the record, a step at DUAL_W_COSTS + k * DUAL_COSTS_WORDS, what the split
+// frame's hand-off cost (cpu/job.h's cpu_jobs_cost_get and cpu_jobs_slave_start_get), in FRT ticks:
+//	  DUAL_C_WAIT		the master waiting for the slave
+//	  DUAL_C_MASTER_PURGE	the master purging the slave's results
+//	  DUAL_C_SLAVE_PURGE	the slave purging its jobs' argument blocks (its FRT)
+//	  DUAL_C_START		the slave's starts, from the master's notification (its FRT)
+//	  DUAL_C_STARTS		how many starts
+#define DUAL_W_COSTS		DUAL_RECORD_WORDS
+#define DUAL_C_WAIT		0
+#define DUAL_C_MASTER_PURGE	1
+#define DUAL_C_SLAVE_PURGE	2
+#define DUAL_C_START		3
+#define DUAL_C_STARTS		4
+#define DUAL_COSTS_WORDS	5
+// Then one word: the master's ticks for dual.c's DUAL_PURGE_REPS times render.c's purges of a mesh's slave half.
+#define DUAL_W_PURGE		(DUAL_W_COSTS + DUAL_STEPS * DUAL_COSTS_WORDS)
+// mic3d_dual_costs_pad, the control: the slave spins this many of its FRT ticks after each job it runs, so its half
+// outlasts the master's and the master waits for it. 20,000 ticks at phi/8 (DUAL_S_CLOCK_DIV) are 5.96 ms at
+// 26.8 MHz: a mesh's slave half is about 1.15 ms on the console (4,610 us for DUAL_GRIDS meshes, 08-12-2026), so
+// the slave's four end well after the master's 17.3 ms. Below 2^16, the FRC's span.
+#define DUAL_PAD_TICKS		20000
 #define DUAL_DONE		0x4455414CUL	/* "DUAL" */
 
 // FNV-1a's 32-bit offset basis and prime (tests/cdda's).
