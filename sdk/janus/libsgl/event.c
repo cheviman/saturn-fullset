@@ -2,10 +2,11 @@
  *    Name:         event.c
  *    Description:  SGL's events and work memory (#16): the event list, the free stacks of EventBuf and WorkBuf and
  *                  the functions that use them, from spec/sgl/event.md (#306, #331)
- *    Version:      0.3.0
+ *    Version:      0.3.1
  *    Created:      29-11-2026
  *    Modified:     02-12-2026 (0.2.0: #331's answers: the counts' sign and low byte, what each call writes, #402)
  *                  05-12-2026 (0.3.0: slCloseEvent's link writes, each the last write before its error is taken, #364)
+ *                  08-12-2026 (0.3.1: the guard's comment, after the console's answer, #364)
  *    Author:       Sebastian Toyos
  *
  *    The lists live in the program's work area (EventBuf, WorkBuf, RemainEvent, RemainWork, MaxEvents and
@@ -50,9 +51,11 @@ uint16_t WorkCount;
  * reached memory: with libsgl's plain C the compiler put that write in a branch's delay slot and the second link
  * write right after it, and both went out (#16's verdict, 29-11-2026). So each link write is its own asm statement,
  * which GCC never puts in a delay slot and can't move other memory accesses across (the "memory" clobber), followed
- * by SGL_LINK_GUARD instructions that write nothing. //? 4 is more than any count measured (two, three in a slot);
- * what the console completes after this write, in sound RAM where s9's lands, is #364's console probe
- * (sdk/tests/sh2_write_error). */
+ * by SGL_LINK_GUARD instructions that write nothing. The console's answer (#364, sdk/tests/sh2_write_error 0.1.0,
+ * 08-12-2026): a second write right after the one that errs goes out, in work RAM and in sound RAM, in a slot's
+ * branch target too, so the guard is needed; a longword write lets one instruction complete, in a slot too, and one
+ * more when a second write errs right after it. s9's own address is in the 101 partition, which reaches no memory on
+ * the console; sgl_events.py checks the guard with s9_sound. //? 4 is more than any count measured (two). */
 #define SGL_LINK_GUARD		4
 #define SGL_STR(x)		#x
 #define SGL_XSTR(x)		SGL_STR(x)

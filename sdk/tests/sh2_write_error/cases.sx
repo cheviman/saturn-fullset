@@ -3,9 +3,9 @@
  *    Description:  The SH-2 write error probe's cases (#364): the harness that runs each case with its own VBR and SR,
  *                  the handlers that record what the CPU stacked and read the target's memory back, and the writes:
  *                  a longword write alone, in a delay slot, and each followed by a second write four bytes on.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      05-12-2026
- *    Modified:     05-12-2026
+ *    Modified:     08-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The harness is sh2_exceptions' (#161, cases.sx 0.4.0: _exc_run, _exc_resume, the handlers, _exc_common,
@@ -292,4 +292,53 @@ _case_lw_slot_second:
 	nop
 1:
 	mov.l	r3,@(SECOND_OFFSET,r1)
+	NONE
+
+/* 0.2.0's cases (#364, after 0.1.0 on the console). */
+
+/* 2ND with the first write in the second half of its fetch longword and the second write in the first half of the
+ * next: #364's two candidate rules for rows 09-13 part here (sh2.cpp's AE_REARM_OWN). */
+	.align	2
+	.global	_case_lw_second_h1
+_case_lw_second_h1:
+	nop
+	mov.l	r2,@r1
+	mov.l	r3,@(SECOND_OFFSET,r1)
+	NONE
+
+/* SL2 with the slot write in the first half of a fetch longword and the second write, the target, in its second
+ * half: BRA's displacement 0 is the instruction right after the slot. The other half of the same test. */
+	.align	2
+	.global	_case_lw_slot_second_h0
+_case_lw_slot_second_h0:
+	nop
+	bra	1f
+	mov.l	r2,@r1
+1:
+	mov.l	r3,@(SECOND_OFFSET,r1)
+	NONE
+
+/* A longword read in a BRA's slot, R3 loaded from r1: #162's row 17 read a word in a slot (R6 = 2) and #364's rows
+ * 07-08 wrote a longword there (R6 = 1). */
+	.align	2
+	.global	_case_lr_slot
+_case_lr_slot:
+	bra	1f
+	mov.l	@r1,r3
+	nop
+	nop
+1:
+	NONE
+
+/* The faulting write, then an aligned write to the next longword, which does not err: is rows 09-10's one more the
+ * second error's, or the second write's? */
+	.align	2
+	.global	_case_lw_then_aligned
+_case_lw_then_aligned:
+	mov	r1,r4
+	mov	#-4,r0
+	and	r0,r4
+	add	#SECOND_OFFSET,r4
+	mov.l	r2,@r1
+	mov.l	r3,@r4
 	NONE

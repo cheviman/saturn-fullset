@@ -4,7 +4,7 @@ Description:  libsgl's events and work memory test (#16) on the native emulator:
               reference build of the sdk, runs each scenario's disc with --sci-out and --dump, makes the control from
               the s2 disc, and compares each scenario's lines with the records spec/sgl/event.md gives; then the
               open disc against spec/sgl/records/event_open.txt (#402), and its control.
-Version:      0.5.0
+Version:      0.6.0
 Created:      29-11-2026
 Modified:     30-11-2026 (0.2.0: the discs' screen, for the console: its page set aside in the control's VDP2 VRAM,
               each scenario's FNV-1a printed, a --png of every run)
@@ -12,6 +12,7 @@ Modified:     30-11-2026 (0.2.0: the discs' screen, for the console: its page se
               05-12-2026 (0.4.0: the master's vector table after the frames, s9's two link writes in sound RAM and
               s9's two controls, #364)
               07-12-2026 (0.5.0: no vector changes, the on-chip ones included, and their control, #504)
+              08-12-2026 (0.6.0: s9's writes reach no memory, and the guard checked by s9_sound, #364)
 Author:       Sebastian Toyos
 
 event.md's records are sentences, not lines: what each scenario must print is written here from the sentences
@@ -39,19 +40,26 @@ console printing the native's bytes.
 What isn't checked: the master cycles of s17's trace (79 and 1256 cycles after the mark, 1819 in all, 273310
 after a V-blank-in) are SGL's own code's; here s17 checks that no event runs while the program polls and through
 three slSynch, and that both run inside the one slExecuteEvent. s9's address error is checked only by its effect
-(nothing printed after the close) and by its writes: the one that erred holds what event.md gives in sound RAM,
-and the second link write, which would land four bytes on, holds 0 (#364). The exception itself is not read here
-(--trace would show it; not done).
+(nothing printed after the close) and by its writes: neither the one that erred nor the second reaches sound RAM
+where event.md's sentences place them (both still 0). event.md says the native put the first there (A5A5A5A5);
+the console doesn't (#364, sdk/tests/sh2_write_error 0.1.0's row 13, con-r5 of 08-12-2026: s9's address is in the
+101 partition, which reaches no memory), and the native follows the console since then, so only event.md's
+addresses are read. The exception itself is not read here (--trace would show it; not done).
+
+slCloseEvent's guard (#364) is checked by s9_sound (main.c 0.5.0), not one of event.md's scenarios: s9 with the
+entry's links one byte past two longwords of sound RAM, where the console lands such a write at its longword and
+lets a second write right after it go out (sh2_write_error 0.1.0, rows 04, 10 and 12). The first link write must
+land and the second must not, as event.md's s9 has SGL leave it (no second write); its control,
+sgl_events_s9_sound_plain, links an event.c whose link writes are plain C stores, as before #364, and must fail.
 
 The vector table (#364): every disc prints which of the master's 128 vectors differ after the 8 frames from
 before slInitSystem, and system.md says none (VECTORS_SAID, checked there word for word): the line must say "none",
 the CPU's exceptions (4 to 12) and the on-chip modules' interrupts included (#504). Two controls of s9 must
-fail: sgl_events_s9_plain links an event.c whose link writes are plain C stores, as before #364 (the second goes
-out), and sgl_events_s9_crash asks for Janus's crash screen (libsgl.h), which sets Janus's handlers. The on-chip
-vectors' control (#504), sgl_events_s2_services, asks for each of Janus's services that runs on one of the master's
-on-chip interrupts right after slInitSystem: its line must list exactly VECTORS_JANUS, the 11 vectors Janus's start
-wrote itself until #504 (every scenario listed them then), which shows the line sees each of them and each service
-still sets its own when asked.
+fail: sgl_events_s9_sound_plain (above), and sgl_events_s9_crash asks for Janus's crash screen (libsgl.h), which
+sets Janus's handlers. The on-chip vectors' control (#504), sgl_events_s2_services, asks for each of Janus's
+services that runs on one of the master's on-chip interrupts right after slInitSystem: its line must list exactly
+VECTORS_JANUS, the 11 vectors Janus's start wrote itself until #504 (every scenario listed them then), which shows
+the line sees each of them and each service still sets its own when asked.
 The first draft of run_disc and main was the local worker's, reviewed.
 
 The open disc (#402, sgl_events/open.c) makes each part of records/event_open.txt again, #331's answers, and
@@ -123,18 +131,28 @@ VECTORS_JANUS = (0x60, 0x61, 0x62, 0x63, 0x64, 0x65, 0x66, 0x68, 0x6C, 0x6D, 0x6
 SERVICES_CONTROL = "sgl_events_s2_services"
 SERVICES_SCENARIO = "s2"
 
-# s9's link writes in sound RAM (#364): event.md gives where the write that erred landed and what it held, and
-# where the second write would land and that it holds 0. Read from event.md, compared with the s9 run's
-# sound-ram.bin.
+# s9's link writes in sound RAM (#364): event.md gives where the write that erred landed on the native and where
+# the second write would land. Only the addresses are read: on the console the 101 partition reaches no memory
+# (S9_UNWRITTEN), so both hold 0 in the s9 run's sound-ram.bin.
 S9_SCENARIO = "s9"
 S9_ERRED = re.compile(r"so (0x[0-9A-Fa-f]+)-(0x[0-9A-Fa-f]+) hold ([0-9A-Fa-f]{8}) after the error")
 S9_SECOND = re.compile(r"(0x[0-9A-Fa-f]+)-(0x[0-9A-Fa-f]+) hold 0 \(")
 S9_LINE_CLOSE = "s9 close"
+S9_UNWRITTEN = 0
 
-# s9's controls (#364, CMakeLists.txt 0.3.0): with plain C link stores the compiler puts the first in a delay slot
-# and the second goes out (#16's verdict); with Janus's crash screen asked for, the vector table changes.
-S9_PLAIN = "sgl_events_s9_plain"
+# s9's control (#364): with Janus's crash screen asked for, the vector table changes.
 S9_CRASH = "sgl_events_s9_crash"
+
+# slCloseEvent's guard (#364, main.c 0.5.0): s9_sound's line gives the two longwords and the values; sound RAM's dump
+# is at 0x25A00000's offset 0 (SCU User's Manual, figure 1.5, p. 6). Its control links plain C link stores
+# (CMakeLists.txt 0.5.0): the compiler puts the first in a delay slot and the second goes out.
+S9_SOUND = "sgl_events_s9_sound"
+S9_SOUND_PLAIN = "sgl_events_s9_sound_plain"
+S9_SOUND_LINE = re.compile(r"^s9_sound links first=([0-9A-F]{8}) second=([0-9A-F]{8}) next=([0-9A-F]{8}) "
+	r"before=([0-9A-F]{8})$", re.M)
+SOUND_RAM_BASE = 0x25A00000
+SOUND_RAM_MASK = 0x0007FFFF
+S9_SOUND_FILL = 0xA5A5A5A5
 
 
 def fnv1a(data):
@@ -627,8 +645,9 @@ def check_s9(name, text, dump, said, quiet=False):
 	ram = path.read_bytes()
 	erred = int.from_bytes(ram[e_first:e_last + 1], "big")
 	second = int.from_bytes(ram[s_first:s_last + 1], "big")
-	if erred != e_value:
-		diffs.append(f"{name}: sound RAM 0x{e_first:X}-0x{e_last:X} holds {erred:08X}, event.md {e_value:08X}")
+	if erred != S9_UNWRITTEN:
+		diffs.append(f"{name}: sound RAM 0x{e_first:X}-0x{e_last:X} holds {erred:08X}: the write through the 101 "
+			f"partition reached it, the console {S9_UNWRITTEN:08X} (event.md's native {e_value:08X})")
 	if second != 0:
 		diffs.append(f"{name}: sound RAM 0x{s_first:X}-0x{s_last:X} holds {second:08X}: the second link write went "
 			f"out, event.md 0")
@@ -642,6 +661,28 @@ def check_s9(name, text, dump, said, quiet=False):
 	if not quiet:
 		for d in diffs:
 			print(f"DIFF s9: {d}")
+	return diffs
+
+
+def check_s9_sound(name, text, dump):
+	"""s9_sound (#364): the first link write lands at its longword, the second leaves its longword as filled.
+	Returns the differences."""
+	found = S9_SOUND_LINE.search(text.replace("\r", ""))
+	if not found:
+		return [f"{name}: no 's9_sound links' line"]
+	first, second, nxt, before = (int(found.group(i), 16) for i in range(1, 5))
+	path = dump / "sound-ram.bin"
+	if not path.is_file():
+		return [f"{name}: sound-ram.bin missing"]
+	ram = path.read_bytes()
+	diffs = []
+	at_first = int.from_bytes(ram[(first - SOUND_RAM_BASE) & SOUND_RAM_MASK:][:4], "big")
+	at_second = int.from_bytes(ram[(second - SOUND_RAM_BASE) & SOUND_RAM_MASK:][:4], "big")
+	if at_first != nxt:
+		diffs.append(f"{name}: 0x{first:08X} holds {at_first:08X}: the first link write ({nxt:08X}) didn't land")
+	if at_second != S9_SOUND_FILL:
+		diffs.append(f"{name}: 0x{second:08X} holds {at_second:08X}: the second link write went out "
+			f"(it would write {before:08X})")
 	return diffs
 
 
@@ -796,10 +837,10 @@ def main():
 		if diffs:
 			failed += 1
 		else:
-			print(f"ok   s9: sound RAM 0x{said[0][0]:X}-0x{said[0][1]:X} {said[0][2]:08X} (the write that erred), "
-				f"0x{said[1][0]:X}-0x{said[1][1]:X} 0 (no second write), nothing printed after the close")
+			print(f"ok   s9: sound RAM 0x{said[0][0]:X}-0x{said[0][1]:X} and 0x{said[1][0]:X}-0x{said[1][1]:X} "
+				f"{S9_UNWRITTEN:08X} (no write through the 101 partition), nothing printed after the close")
 		want = expected_scenarios(event_md)[2][S9_SCENARIO].lines
-		for name in (S9_PLAIN, S9_CRASH):
+		for name in (S9_CRASH,):
 			result = run_disc(run, dirs / f"{name}.cue", base / name)
 			if result is None:
 				return 1
@@ -813,6 +854,24 @@ def main():
 				print(f"ok   {name} control: {len(diffs)} differences, the first {diffs[0]}")
 			else:
 				print(f"FAIL {name} control: passes s9's checks")
+				failed += 1
+
+		# slCloseEvent's guard, and its control (#364).
+		for name, control in ((S9_SOUND, False), (S9_SOUND_PLAIN, True)):
+			result = run_disc(run, dirs / f"{name}.cue", base / name)
+			if result is None:
+				return 1
+			diffs = check_s9_sound(name, result[0], result[1])
+			if not control and diffs:
+				for d in diffs:
+					print(f"DIFF s9_sound: {d}")
+				failed += 1
+			elif not control:
+				print(f"ok   {name}: the first link write landed, the second didn't go out")
+			elif diffs:
+				print(f"ok   {name} control: {len(diffs)} differences, the first {diffs[0]}")
+			else:
+				print(f"FAIL {name} control: passes s9_sound's check")
 				failed += 1
 
 		# The on-chip vectors' control (#504): every service asked for, so the 11 change, and nothing else does.
