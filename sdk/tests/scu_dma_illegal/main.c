@@ -25,7 +25,7 @@
  *                  (indirect work RAM-H to work RAM-H) by default, or the indirect forms of the other refused pairs.
  *    Version:      0.4.0
  *    Created:      04-12-2026
- *    Modified:     06-12-2026
+ *    Modified:     08-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -542,10 +542,9 @@ _menu(void)
 		(void)smpc_peripheral_process();
 		smpc_peripheral_digital_port(1, &_digital);
 
-		//? A port with nothing in it reports its button bytes as 0, which Janus reads inverted as every button
-		//? held (the native without a pad picked A): only a connected pad chooses, until #461.
-		const uint32_t held = !_digital.connected ? 0 : _digital.held.button.a ? 1 : _digital.held.button.b ? 2 :
-		    _digital.held.button.c ? 3 : 0;
+		// A port with nothing in it gives no button held (#461): no pad starts the first case.
+		const uint32_t held = _digital.held.button.a ? 1 : _digital.held.button.b ? 2 : _digital.held.button.c ? 3 :
+		    0;
 
 		if ((held != 0) && (held < LAST_COUNT)) {
 			return held;
