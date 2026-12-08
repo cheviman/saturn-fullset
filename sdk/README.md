@@ -1283,8 +1283,9 @@ python3 sdk/tests/sound_stream.py build/sdk
 ```
 
 A sound played again on the slot that just played it starts from its first sample (#403). The driver follows a
-stream's or a feed's slot by its CA, and after a key on it waits until CA has given 0: when the console's CA stops
-giving the last play's isn't known. The check, [`tests/sound_replay`](tests/sound_replay), native only: a stream and
+stream's or a feed's slot by its CA, and after a key on it waits until CA has given 0. On the console CA gives 0 from
+the first read after the key on (`tests/sound_ca`, below), so the wait never holds there; it stays as a guard. The
+check, [`tests/sound_replay`](tests/sound_replay), native only: a stream and
 a feed, each stopped with its CA past 0 and played again on the same slot beside a slot that never played, with four
 builds of the driver, one of them with a model of a CA that keeps the last play's value, and the control, the model
 with the driver as it was before #403, which must lose the replay's start on the slot that played and not on the
@@ -1311,7 +1312,13 @@ On a console, `--build-only --keep <folder>` leaves `<folder>/build/sound_ca.cue
 program starts: "done", and for each case the CA before the key off, the first word read, the reads, the read the
 first tick came at and the changes of CA, each with its read and tick. A replay whose first change is not to CA 0
 kept the old play's CA for that many reads; the reads from the first tick to the end over 23 ticks give a read's time
-(the native's 68000: 496 reads a tick).
+(the native's 68000: 496 reads a tick). The "at key on" of the case keyed off and on at once is not a read: it repeats
+the CA before its key off.
+
+The console's answer (08-12-2026, a US Model 2 with a SAROO): every case's first read gave CA 0 and CA went to 1 at
+tick 16, so no read kept an old CA; the slot replayed after its release read CA 0 before its key on, its release
+over (#517); the console's 68000 made 353 reads a tick. The check now holds the native to those figures:
+`docs/decisions.md` has the run.
 
 ### A song from a .mid and its .sf2
 

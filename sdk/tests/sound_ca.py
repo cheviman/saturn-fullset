@@ -4,9 +4,9 @@ Name:         sound_ca.py
 Description:  Builds sdk/tests/sound_ca, the CA probe (#403), runs its two discs in the native emulator and reads
               what the 68000 read: how many reads of CA, right after a slot that played is keyed on again, still give
               the last play's value, beside a slot that never played. --build-only leaves the disc for the console.
-Version:      0.1.1
+Version:      0.2.0
 Created:      05-12-2026
-Modified:     05-12-2026
+Modified:     08-12-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #403): the sound driver finds where a slot reads by its CA (ST-077-R2 p. 88-89), and
@@ -23,9 +23,18 @@ the end; each replayed slot was at CA 2 before its key off; the slot that never 
 (p. 89, the unit), which says the probe reads CA's bits and counts its ticks right. What it reports is the answer:
 the reads, and the samples, that each replayed slot's CA kept its old value.
 
+0.2.0: the console's answer (08-12-2026, US Model 2, SAROO folder "E-403 soundca 83546f0", the disc built from
+83546f08; docs/decisions.md): in all three cases the first read after the key on gave CA 0 and CA went to 1 at tick
+16, so no read kept an old CA (#403); and the slot replayed after its release read CA 0 in the read before its key on,
+the release over, where the native gave the 2 its phase stopped at (#517). The plain disc is held to both: no stale
+read in any case, and CA_KEY_ON 0 in the replayed case (the model's disc too: its model only acts after a key on).
+The case keyed off and on at once doesn't read CA before its key on: its "at key on" is the CA before its key off.
+
 Its control is the second disc, sound_ca_model, whose probe gives the last play's CA for the first 4 reads after a
-key on (probe.c's SCA_MODEL_STALE, as driver.c's model): the check must find exactly 4 stale reads in both replays
-and none in the slot that never played. So the reading of the record is seen to find a stale CA when there is one.
+key on (probe.c's SCA_MODEL_STALE, as driver.c's model): the check must find exactly 4 stale reads where the read
+before the key on gave a CA other than 0, and none where it gave 0 (the slot that never played, and since 0.2.0 the
+slot replayed after its release, whose old CA is 0 as on the console). So the reading of the record is seen to find a
+stale CA when there is one.
 
     py sdk/tests/sound_ca.py <repository's build of the sdk> [--build-only] [--keep <folder>] [--frames N]
         [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH] [--bios-dir DIR]
@@ -55,6 +64,10 @@ RUN_FRAMES = 1300
 DISCS = ("sound_ca", "sound_ca_model")
 # The control's stale reads: CMakeLists.txt's SCA_MODEL_STALE.
 MODEL_STALE = 4
+# The console's answer, 08-12-2026 (SAROO folder "E-403 soundca 83546f0"): the reads after a key on that kept an old CA
+# (#403), and the CA of the slot replayed after its release, read before its key on with its release over (#517).
+CONSOLE_STALE = 0
+CONSOLE_CA_RELEASED = 0
 
 
 class Record:
@@ -129,8 +142,15 @@ def check(record, h, model):
 				f"{case['changes']}")
 		if c == h["CASE_CONTROL"] and n != 0:
 			fails.append(f"{name}: its first {n} reads gave {case['changes'][0][0]}, not 0 (a play starts at SA)")
-		if model and c != h["CASE_CONTROL"] and n != MODEL_STALE:
-			fails.append(f"{name}: the model's {MODEL_STALE} stale reads were read as {n}")
+		# The model gives the read before the key on for its first reads (probe.c): stale only if that wasn't 0. The
+		# case at once has no such read: its copy is the CA before the key off, the model's last read.
+		expected = MODEL_STALE if case["ca_key_on"] != 0 else 0
+		if model and c != h["CASE_CONTROL"] and n != expected:
+			fails.append(f"{name}: the model's {expected} stale reads were read as {n}")
+		if not model and n != CONSOLE_STALE:
+			fails.append(f"{name}: {n} reads kept the old CA, the console's {CONSOLE_STALE}")
+		if c == h["CASE_RELEASED"] and case["ca_key_on"] != CONSOLE_CA_RELEASED:
+			fails.append(f"{name}: CA {case['ca_key_on']} with its release over, the console's {CONSOLE_CA_RELEASED}")
 	return fails, stale
 
 
@@ -140,7 +160,9 @@ def report(record, h, stale):
 		n = stale[c] if stale else None
 		per_tick = case["per_tick"]
 		time = f", {n / per_tick * h['TICK']:.2f} samples" if n and per_tick > 0 else ""
-		print(f"  case {c}, slot {case['slot']}: CA {case['ca_before']} before, {case['ca_key_on']} at the key on; "
+		# The case keyed off and on at once doesn't read CA between the two: its word is a copy of the one before.
+		key_on = "not read" if c == h["CASE_AT_ONCE"] else case["ca_key_on"]
+		print(f"  case {c}, slot {case['slot']}: CA {case['ca_before']} before, {key_on} at the key on; "
 			f"first word {case['first']:04X}; {case['reads']} reads, {per_tick:.1f} a tick "
 			f"({per_tick / h['TICK']:.2f} a sample); stale reads {n}{time}; changes (CA, read, tick) "
 			f"{case['changes'][:6]}")
@@ -227,8 +249,8 @@ def main():
 					print(f"FAIL {disc}: {f}")
 				failures += len(fails)
 				if disc == "sound_ca_model" and not fails:
-					print(f"control: the model's {MODEL_STALE} stale reads are found in both replays, and none in the "
-						"slot that never played")
+					print(f"control: the model's {MODEL_STALE} stale reads are found where the CA before the key on "
+						"wasn't 0, and none where it was")
 	finally:
 		if not keep:
 			shutil.rmtree(base, ignore_errors=True)

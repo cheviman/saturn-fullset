@@ -5,9 +5,9 @@
  *                  in the mailbox (scsp/sound.h) until the power is cut, keeps the rings of the long samples
  *                  it streams filled (#175), clears what the slots have played of the rings the SH-2 feeds (#17),
  *                  and plays a song's key ons and offs on the SCSP's timer A (#107).
- *    Version:      0.7.1
+ *    Version:      0.7.2
  *    Created:      23-11-2026
- *    Modified:     05-12-2026
+ *    Modified:     08-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -121,7 +121,8 @@ key_off(uint16_t slot)
 /* For #403's test only, never in a program's driver: a model of a console whose CA still gives the slot's last play
  * for a while after a key on, which the native doesn't do (its key on puts CA at 0 at once). After a key on, the
  * first SOUND_DRIVER_MODEL_CA_STALE reads of the slot's CA give what the last read before the key on gave (0 for a
- * slot never read), then the native's CA. Whether the console does anything like this isn't known (feed_start()). */
+ * slot never read), then the native's CA. The console doesn't: its CA is the new play's from the first read
+ * (feed_start()). */
 static uint16_t ca_model_last[SCSP_SLOT_COUNT];
 static uint16_t ca_model_stale[SCSP_SLOT_COUNT];
 static uint16_t ca_model_old[SCSP_SLOT_COUNT];
@@ -157,11 +158,10 @@ ca_read(uint16_t slot)
 
 /* Whether CA's ca can be taken as the play's that keyed the slot on last, *ca_new kept from one call to the next
  * (0 at the key on). It can once CA has given 0 since the key on: a play starts at SA, and CA is 0 for its first 4096
- * samples (p. 89). Before that, CA may still be the last play's (#403): the console's isn't known to change at the
- * key on (feed_start()), and a block number from that play, taken as this one's, would move the driver on through
- * blocks this play hasn't reached. //? This needs the driver to read CA within the play's first 4096 samples, which
- * the services already need (a refill or a clearing has a block's time); if the console's CA kept the old value for
- * longer than that, no reading of CA could tell the two plays apart. */
+ * samples (p. 89). On the console that is the first read after the key on (feed_start(), #403's run): the wait never
+ * holds there, and it guards the driver against an emulator or a chip that answered otherwise, at the cost of a
+ * compare. It needs the driver to read CA within the play's first 4096 samples, which the services already need (a
+ * refill or a clearing has a block's time). */
 static inline __attribute__((always_inline)) bool
 ca_is_new(uint16_t *ca_new, uint16_t ca)
 {
@@ -489,12 +489,18 @@ feed_open(uint16_t slot, const volatile uint16_t *entry)
 
 /* Key on the slots of a feed: one KYONEX starts every slot with its KYONB set (ST-077-R2 p. 35), so a stereo feed's
  * two sides start at the same sample and stay together. Refused when a slot has no part of a feed, or plays it.
- * //? #403: when the console's CA leaves what the slot played before isn't known. ST-077-R2 says KYONEX executes the
- * key on of every slot whose KYONB is set (p. 35, Figure 4.8) and that CA gives how many samples from SA the slot's
- * output is, in units of 4096 (p. 89); neither page says when, after KYONEX, CA gives the new play's, and no console
- * run has measured it. The native's key on puts it at 0 at once. So feed_service() and stream_service() don't follow
- * CA until it has given 0 since the key on (ca_is_new()): a block number from the last play would otherwise clear
- * blocks of this one and count them in ENTERED. sdk/tests/sound_replay shows it with a model of an old CA. */
+ *
+ * After the KYONEX below, the slot's CA is the new play's from the driver's first read (#403). ST-077-R2 says KYONEX
+ * executes the key on of every slot whose KYONB is set (p. 35, Figure 4.8) and that CA gives how many samples from SA
+ * the slot's output is, in units of 4096 (p. 89); neither page says when CA gives the new play's. The console does at
+ * once: sdk/tests/sound_ca 0.1.0 (08-12-2026, US Model 2, SAROO folder "E-403 soundca 83546f0") read CA at $408 from
+ * its 68000 right after each key on, some 470 cycles of the 68000's instruction times after the KYONEX write (its
+ * calls and its loop's set-up, waits not counted), then once every 0.73 samples for 6,144 samples. A slot played to
+ * CA 2 and keyed off and on at once, as slot_prepare() does here, gave 0 at its first read; so did one replayed after
+ * its release (which read 0 already, #517) and one that never played; all three went to 1 at tick 16, 4096 samples
+ * on. The driver reads CA later than that probe: KYONEX is this function's last write, and the command's return and
+ * the loop come before feed_service() or stream_service() reads it. ca_is_new() stays as the guard it is
+ * (sdk/tests/sound_replay's model of an old CA). */
 static __attribute__((noinline)) bool
 feed_start(uint16_t first, const volatile uint16_t *entry)
 {
