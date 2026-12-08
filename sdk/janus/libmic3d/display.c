@@ -45,9 +45,9 @@
 #define ERASE_RASTERS_NTSC	263
 #define ERASE_RASTERS_PAL	313
 #define ERASE_AREA_UNIT		8
-//? Table 4.5's figures are "in Non-Interlace Display" (p. 50); with interlace a whole raster is taken off, which no
-//? manual says. The console erased as much with single-density interlace as without (#381, 08-12-2026: about 186
-//? rows at 352x224, the manual 175.5), so it leaves no row, and the figures stay as the time the manual guarantees.
+//? Table 4.5's figures are "in Non-Interlace Display" (p. 50); with interlace a whole raster is taken off. On the
+//? console (#111, #381, 08-12-2026) single-density interlace's erase fit 262 rasters in four modes (one in 263), as
+//? NTSC's fields alternate; every reach was past these figures' rows, which stay as the time the manual guarantees.
 #define ERASE_INTERLACED_RASTERS 1
 
 // What render_orthographic_set divides by its scale (render.c): the screen's width times its width over its height,

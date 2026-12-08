@@ -1207,16 +1207,38 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     185.8, 190.9 and 107.6. The manual's Table 4.4 form has 200 for the 60 and no - 1.
   - The two 352 points alone need the - 1: their ratio, 1.728, is 38 rasters to 22, not 39 to 23. From the three
     points the dots lost a raster are 60.3, 61.1 and 59.4.
-  - With interlace nothing more is lost, against libmic3d's ERASE_INTERLACED_RASTERS.
+  - With interlace nothing more is lost, against libmic3d's ERASE_INTERLACED_RASTERS. (Corrected below: that is
+    one field of two.)
   So every row libmic3d's polygon starts at is past the last erased row, by about 10 rows at 224 lines and 4 at
   240. libmic3d keeps the manual's figures, the time it guarantees, since nothing was kept.
   //? The same points fit 352 or 320 dots a row with about 100 dots lost a raster; every NTSC mode's width in units
-  is one of the two, so it changes no row by half a row. Double density and 640/704 aren't measured.
+  is one of the two, so it changes no row by half a row. Double density and 640/704: #111's batch, below.
   **SPD 0 leaves the clear polygon undrawn** (`mic3d_clear_nospd6`, SD folder `K-111 nospd6 5939fd7`, phone video,
   08-12-2026). It is libmic3d's polygon from row 175 with ECD and SPD off. Every frame has the comb from row 186
   down (by the ruler, 185.6 to 186.2 in seven frames), the rows erase6 leaves with no polygon at all, so a polygon
   of colour 0 with SPD 0 writes no dot (chapter 9's rule, p. 157). libmic3d's has SPD on, set by
   `vdp1_cmdt_draw_mode_set`, and with it the console kept no row in modes 6 and 7. That closes #381.
+  **#111's console batch: no row keeps the frame before** (`mic3d_clear_rows<N>` from 3f7457e, SD folders
+  `<c>-111 rows<N> 3f7457e`, 08-12-2026, a photo each and a 240 fps video of 2, 5, 9, 11 and 14). No picture has a
+  comb, in modes 0 to 5, 8 to 14 and 18 so far, double density included. The native check of every disc's polygon is
+  `clear_probe.py --rows` (24 of 24, each with its control).
+  - In every mode but double density, a bar of the frame before shows from one row down: the V-blank erase's reach
+    (below). Double density takes the automatic erase and shows no such row.
+  - That row measures the erase in more modes: 193.6 at 320x224, 111.05 at 320x240, 108.3 at 352x240, 191.3 at
+    640x224 and 186.3 at 704x224. 640 and 704 erase as 320 and 352, as libmic3d takes them.
+  - Single-density interlace: 184.7 (320x224), 105.1 (320x240), 102.8 (352x240) and 184.4 (640x224) fit the rule
+    with one raster less, 185.9, 105.5, 102.7 and 185.9; erase7's 186 fits the whole 263. NTSC's interlaced fields
+    alternate 263 and 262 rasters, and a picture catches one. So libmic3d's ERASE_INTERLACED_RASTERS is right for
+    the short field, and it stays. //? Which field each picture caught isn't measured; nor why 320x224 gave 193.6
+    in `rows0` and 191 in `erase0`.
+  - Every reach is past libmic3d's polygon rows (179, 174, 105, 101, 175, 171, 103, 99), so nothing changes in it.
+  **The row is a flicker of Janus's variable interval, not a kept row.** The 240 fps video of `rows9` (456 captures
+  of 1/240 s) has, over about a field, the frame before's bar alone from row 108 down with nothing above it; of the
+  bars starting mid-screen in captures with the whole ruler, 19 of 60 start at rows 108-110, the rest where the
+  TV's scan crosses. So in a field with no change the V-blank erase blanked rows 0 to its reach of the buffer on
+  screen: a 30 fps program shows those rows one field of two. #46's hold disc saw the same with libgame2d's erase
+  area, and its fields probe found CEF still 1 at the VBLANK-OUT after 300 of 600 changes, which is where
+  `_vdp1_mode_variable_vblank_out` keeps VBE a field longer (#527). It's its own issue, in Janus's sync.
 - **libmic3d follows the VDP2's display mode, in units of the dots of 320 and 352** (01-12-2026, #111). It had one
   mode, 352x224, in two macros (`SCREEN_WIDTH` and `SCREEN_HEIGHT`, gone). `sdk/janus/libmic3d/display.c` works out
   each mode from TVMD.
