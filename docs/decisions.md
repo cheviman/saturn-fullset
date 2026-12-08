@@ -1219,19 +1219,27 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   of colour 0 with SPD 0 writes no dot (chapter 9's rule, p. 157). libmic3d's has SPD on, set by
   `vdp1_cmdt_draw_mode_set`, and with it the console kept no row in modes 6 and 7. That closes #381.
   **#111's console batch: no row keeps the frame before** (`mic3d_clear_rows<N>` from 3f7457e, SD folders
-  `<c>-111 rows<N> 3f7457e`, 08-12-2026, a photo each and a 240 fps video of 2, 5, 9, 11 and 14). No picture has a
-  comb, in modes 0 to 5, 8 to 14 and 18 so far, double density included. The native check of every disc's polygon is
-  `clear_probe.py --rows` (24 of 24, each with its control).
+  `<c>-111 rows<N> 3f7457e`, 08-12-2026, a photo each, and a video of 2, 5, 8, 9, 11, 14, 15, 17, 20 and 23, at
+  240 fps from 9 on). No picture has a comb in any of the 22 modes, with 6 and 7 from con-r5 all 24 NTSC modes of an
+  ordinary TV, double density included. The native check of every disc's polygon is `clear_probe.py --rows`
+  (24 of 24, each with its control).
   - In every mode but double density, a bar of the frame before shows from one row down: the V-blank erase's reach
     (below). Double density takes the automatic erase and shows no such row.
   - That row measures the erase in more modes: 193.6 at 320x224, 111.05 at 320x240, 108.3 at 352x240, 191.3 at
-    640x224 and 186.3 at 704x224. 640 and 704 erase as 320 and 352, as libmic3d takes them.
-  - Single-density interlace: 184.7 (320x224), 105.1 (320x240), 102.8 (352x240) and 184.4 (640x224) fit the rule
-    with one raster less, 185.9, 105.5, 102.7 and 185.9; erase7's 186 fits the whole 263. NTSC's interlaced fields
-    alternate 263 and 262 rasters, and a picture catches one. So libmic3d's ERASE_INTERLACED_RASTERS is right for
-    the short field, and it stays. //? Which field each picture caught isn't measured; nor why 320x224 gave 193.6
-    in `rows0` and 191 in `erase0`.
+    640x224, 110.7 at 640x240, 186.3 at 704x224 and 108.0 at 704x240. 640 and 704 erase as 320 and 352, as
+    libmic3d takes them.
+  - Single-density interlace: 184.7 (320x224), 105.1 (320x240), 102.8 (352x240), 184.4 (640x224), 105.6
+    (640x240), 181.6 (704x224) and 103.4 (704x240) fit the rule with one raster less: 185.9, 105.5, 102.7, 185.9,
+    105.5, 180.9 and 102.7. erase7's 186 fits the whole 263. NTSC's interlaced fields alternate 263 and 262
+    rasters, and a picture catches one. So libmic3d's ERASE_INTERLACED_RASTERS is right for the short field, and
+    it stays. //? Which field each picture caught isn't measured; nor why 320x224 gave 193.6 in `rows0` and 191
+    in `erase0`.
+  - Double density's pictures (2, 5, 8, 11, 14, 17, 20, 23) have two or three bars a step apart, full height.
+    Their cuts and fades are where the TV's scan crosses: they move from capture to capture, and fade over tens of
+    rows where the erase's row is one.
   - Every reach is past libmic3d's polygon rows (179, 174, 105, 101, 175, 171, 103, 99), so nothing changes in it.
+  That closes #111's console part: libmic3d's clear row is right on the console in every NTSC mode. //? PAL (the
+  erase reaches every row there, by the manual and the rule) and the exclusive monitor's modes aren't filmed.
   **The row is a flicker of Janus's variable interval, not a kept row.** The 240 fps video of `rows9` (456 captures
   of 1/240 s) has, over about a field, the frame before's bar alone from row 108 down with nothing above it; of the
   bars starting mid-screen in captures with the whole ruler, 19 of 60 start at rows 108-110, the rest where the
