@@ -4124,8 +4124,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     With NOPs linked ahead of the kernels (`cache_timing.py --pad`: 4, 8, 12, 16, 32, 64, 1024, 4096, 8192, 8244
     bytes) the native gives 2.074 or 2.078 and passes all; the build before, whose model is the same for this case,
     fails it (2.070) with 32, 64 and 8192 bytes and passes with 4, 1024, 4096 and 8244.
-    `//?` The console's own move with the layout isn't measured: its disc has to run with two
-    layouts, so #404 stays open.
+    The console's own move was measured on 08-12-2026: one tick (the decision "`cache_timing`'s console figure is
+    the range of its runs").
 - **The 68000's address error frame stacks the full 32-bit access address; the native core and the
   differential's oracle both do now** (28-11-2026, #222). M68000UM (Motorola 1993, as Freescale serves it): the
   bus error frame saves "the address being accessed by the aborted bus cycle" (6.3.9.1, p.6-16) as two words,
@@ -8501,6 +8501,42 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   call to slSynch added to liblayer2d's `fade.c` failed the build at liblayer2d.a naming it, and the build passed
   again once it was taken out. Linux (WSL, cmake 3.28.3, the same toolchain built for Linux, the sources
   from the Windows tree) gives the same lines. **Not measured:** macOS.
+- **`cache_timing`'s console figure is the range of its runs, and the check allows the one tick they move by**
+  (08-12-2026, #404). The console ran cache_timing 0.2.0, built from 83546f08, twice: with no padding and with
+  `--pad 1024` (con-r5: `build/con-r5/photos/F-404-cache-pad0.jpg` and `H-404-cache-pad1024.jpg`; the SAROO, the
+  master alone, CCR 01). Every digit of both pages reads clearly. 2N − N in ticks:
+  | case | console 29-11 (0.1.0) | console pad 0 | console pad 1024 | native pad 0 | native pad 1024 |
+  | --- | --- | --- | --- | --- | --- |
+  | CACHED_L0 / L1 / L2 / L3 | 507 / 893 / 1020 / 1404 | 507 / 892 / 1020 / 1404 | the same | 507 / 892 / 1021 / 1404 | 506 / 893 / 1021 / 1404 |
+  | CACHED_S0 / S1 / S2 / S3 | 1052 / 1051 / 1069 / 1434 | 1052 / 1050 / 1035 / 1434 | 1052 / 1051 / 1036 / 1433 | 1048 / 1050 / 1064 / 1427 | 1049 / 1051 / 1064 / 1428 |
+  | ARRAY_L0 / L1 / L2 / L3 | 512 / 896 / 1024 / 1408 | 512 / 896 / 1024 / 1407 | 512 / 896 / 1024 / 1408 | 512 / 895 / 1024 / 1408 | 512 / 896 / 1024 / 1408 |
+  The native's columns are 63888e98's emulator on the same discs (BIOS 1.01a (U)). A tick is 0.0039 cycles an
+  access.
+  - **`--pad 1024` is the same layout for the cache, another start.** It moves the whole program by 0x400 bytes (nm:
+    the kernels 0x06004120 → 0x06004520), and an entry is A9-A4 (SH7604 hardware manual 8.1, p. 213). Between the
+    two, the console's difference moves by one tick at most (S1, S2, S3, ARRAY_L3), and so does the native's: each
+    run's tick phase, as the #404 bullet of the #325 decision says. Against 0.1.0's disc, another program around the
+    same kernels, it moves by one tick again (L1, S1, ARRAY_L3), except S2.
+  - **The check** (`cache_timing.py` 0.4.0): a case's console figure is the range of the console's runs
+    (`CONSOLE_RUNS`). The native must be within 1% of it (#227's) plus one tick (`CONSOLE_SPREAD_TICKS`, the spread
+    measured here). That replaces one run's figure with bus_timing's two ticks, which were a guess.
+  - **CACHED_S3's 5 to 8 ticks under the console are outside its one-tick spread, so they aren't the layout.**
+    That's #227's gap (0.9-1.3%). It passes the check at 2.074 and 2.078. Its 2.070 (1426, the disc that failed in
+    #404) fails, being 7 ticks from the console's range.
+  - **The N run pays the kernel's misses on the console too** (#446). Each CACHED_Lk's 2N run is its ARRAY_Lk's to
+    the tick in all three console runs, and its N run is 3 to 5 ticks longer. The ARRAY cases run the same kernels
+    later, warm. The native gives the same (3 to 6 ticks). For the stores the console's misses aren't measured.
+  - `//?` **CACHED_S2 isn't a steady rate at N = 256 on the console:** 1.676 on 0.1.0's disc, 1.543 and 1.547 on
+    0.2.0's. Its N run got longer (1070 → 1081) and its 2N run shorter (2139 → 2116). Its N − (2N − N) is 1 tick,
+    then 46, where the other stores give 17-25. The native's is steady: 1.656, N − (2N − N) 16. The check takes the
+    console's range, so the native's S2 passes inside it. Why the console's runs move isn't known. The loop is at
+    the bus's pace (S0 and S1 at 32.85 cycles an iteration, S2 at 33.4 or 32.3), and the refresh's phase is one
+    candidate; #446's disc (warm-up, N repeated, N = 1024, pad 32) is what measures it.
+  - **Measured with the new check** (Windows, 63888e98's emulator, BIOS 1.01a (U), 08-12-2026). The programs of
+    no padding and `--pad 1024` are the console's discs' byte for byte (`cache_timing.bin`). Each passes all 12
+    cases, and so does `--pad 32`, which moves each kernel two entries (nm: 0x06004140). S3 gives 2.074, 2.078 and
+    2.074, 1.12%, 0.93% and 1.12% under the console's range. S2 gives 1.656, 1.656 and 1.652. `--control flat`
+    fails 12 of 12. Not measured: Linux and macOS, and bus_timing, which this doesn't touch.
 
 ## Hardware on the bench
 
