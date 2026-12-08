@@ -3,11 +3,14 @@
  *    Description:  libsgl's VDP1 list against spec/sgl/records/list_*.txt (#18, #271): runs the cases
  *                  sgl_list.py writes, on the PC (SGL_HOST_TEST) or on the Saturn, and prints what differs and
  *                  how much was compared
- *    Version:      0.2.0
+ *    Version:      0.4.0
  *    Created:      30-11-2026
  *    Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn through the coordinate limits, #401)
  *                  07-12-2026 (0.2.1: replay_reset puts slInitSystem's screen distance back too, as slPerspective
  *                  is replayed, #506)
+ *                  07-12-2026 (0.3.0: each file's texture table, SpriteBuf cleared where a program starts, a frame
+ *                  sent as slSynch sends it, #509, #511)
+ *                  07-12-2026 (0.4.0: replay_vram_last, the 16th word VDP1 VRAM holds, #509)
  *    Author:       Sebastian Toyos
  *
  *    On the PC the list goes to an array, and each frame is the two functions slSynch and the V-blank-out call.
@@ -110,13 +113,25 @@ _diff(void)
 }
 
 void
-replay_file(const char *name)
+replay_file(const char *name, const TEXTURE *textures, uint32_t count)
 {
+	for (uint32_t k = 0; k < count; k++) {
+		replay_textures[k] = textures[k];
+	}
 	_replay.file = name;
 	_replay.cases = _replay.commands = _replay.words = _replay.ends = 0;
 	_replay.colors = _replay.values = _replay.diffs = 0;
 	_replay.frame = 1;
 	replay_quiet();
+	replay_program_start();
+}
+
+/* A program of the records' starts: SpriteBuf as the program found it (cleared before slInitSystem), and
+ * slInitSystem's list, window, near plane and screen distance (replay_reset). */
+void
+replay_program_start(void)
+{
+	replay_work_clear();
 	replay_reset();
 }
 
@@ -129,6 +144,21 @@ replay_reset(void)
 	_sgl_list_init(TEST_WIDTH, TEST_HEIGHT);
 	_sgl_system.screen_dist = TEST_SCREEN_DIST;
 	MsScreenDist = TEST_SCREEN_DIST;
+}
+
+/* The 16th word of count tables from first as VDP1 VRAM holds it before a frame: mark with the table's number in
+ * its low byte, or 0 with a mark of 0, which is what the records' VRAM held there (sprite.md). */
+void
+replay_vram_last(uint32_t first, uint32_t count, uint16_t mark)
+{
+	for (uint32_t table = first; table < (first + count); table++) {
+		const uint16_t value = mark ? (uint16_t)(mark | table) : 0;
+#ifdef SGL_HOST_TEST
+		_vram[table * TABLE_WORDS + TABLE_WORDS - 1] = value;
+#else
+		((volatile uint16_t *)VDP1_VRAM(0))[table * TABLE_WORDS + TABLE_WORDS - 1] = value;
+#endif
+	}
 }
 
 void
@@ -170,6 +200,7 @@ replay_frame(void)
 {
 #ifdef SGL_HOST_TEST
 	_sgl_list_close();
+	_sgl_list_send();
 	_sgl_list_upload();
 #else
 	slSynch();

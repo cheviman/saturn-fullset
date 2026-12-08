@@ -2,9 +2,11 @@
 # Description:  libsgl's VDP1 list test (#18, #271): a disc for each program sgl_list.py writes from
 #               spec/sgl/records/list_*.txt (SGL_LIST_CASES, a folder with a cases_<name>.c for each of them, and
 #               programs.cmake, which names them with their work area's sizes).
-# Version:      0.2.0
+# Version:      0.4.0
 # Created:      30-11-2026
 # Modified:     06-12-2026 (0.2.0: polygon.c comes in libsgl.a, #386)
+#               07-12-2026 (0.3.0: the late frame's disc and its two controls, #510)
+#               07-12-2026 (0.4.0: negative.c's discs and three controls, #505)
 # Author:       Sebastian Toyos
 
 cmake_minimum_required(VERSION 3.21)
@@ -38,4 +40,91 @@ foreach(_program IN LISTS SGL_LIST_PROGRAMS)
 		WORK_SORT_LIST_SIZE=${_sort_list}
 		WORK_SPRITE_BUF_SIZE=${_sprite_buf}
 	)
+endforeach()
+
+# The late frame (#510, late.c): spec/sgl/system.md's run of "A slSynch that returns at once", with the work area at
+# the usual sizes. Its two controls link a copy of system.c changed where slSynch returns at once, made at configure
+# time as sgl_events' controls are (a system.c without the text stops the configure): sgl_list_late_sent sends the
+# list there, for the next V-blank-out (the 01-12 review's reading of libsgl: a list waiting for a V-blank replaced
+# by the next one's), and sgl_list_late_now sends it and copies it to VDP1 VRAM at once. Both must fail.
+set(_late_work WORK_MAX_POLYGONS=1700 WORK_MAX_VERTICES=2500 WORK_SORT_LIST_SIZE=20472 WORK_SPRITE_BUF_SIZE=122832)
+set(_system_source "${_libsgl}/system.c")
+set(_system_at_once "\t\tSynchCount = (int8_t)(c + k);\n\t\treturn;")
+file(READ "${_system_source}" _system)
+string(FIND "${_system}" "${_system_at_once}" _at)
+if(_at EQUAL -1)
+	message(FATAL_ERROR "sgl_list_late's controls: ${_system_source} has no slSynch return at once to change")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_system_source}")
+set(_late_sent "\t\tSynchCount = (int8_t)(c + k);\n\t\t_sgl_list_send(); /* sgl_list_late_sent */\n\t\treturn;")
+set(_late_now
+	"\t\tSynchCount = (int8_t)(c + k);\n\t\t_sgl_list_send(); _sgl_list_upload(); /* sgl_list_late_now */\n\t\treturn;")
+saturn_add_disc(sgl_list_late
+	SOURCES late.c work.c
+	LIBRARIES sgl
+	IP_TITLE "SATURN-FULLSET SGL LIST"
+)
+target_include_directories(sgl_list_late PRIVATE "${_libsgl}")
+target_compile_definitions(sgl_list_late PRIVATE ${_late_work})
+foreach(_name IN ITEMS sent now)
+	string(REPLACE "${_system_at_once}" "${_late_${_name}}" _changed "${_system}")
+	# file(CONFIGURE) and not file(WRITE), which ends the lines with CR LF on Windows (tests/file).
+	file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/system_late_${_name}.c" CONTENT "${_changed}" @ONLY
+		NEWLINE_STYLE UNIX)
+	saturn_add_disc(sgl_list_late_${_name}
+		SOURCES late.c work.c "${CMAKE_CURRENT_BINARY_DIR}/system_late_${_name}.c"
+		LIBRARIES sgl
+		IP_TITLE "SATURN-FULLSET SGL LIST"
+	)
+	target_include_directories(sgl_list_late_${_name} PRIVATE "${_libsgl}")
+	target_compile_definitions(sgl_list_late_${_name} PRIVATE ${_late_work})
+endforeach()
+
+# negative.c (#505): system.md's frames with a negative frame count, one disc for each of sgl_list.py's
+# NEGATIVE_RUNS (name:slInitSystem's first argument:its third, in programs.cmake), and three controls run as the
+# first, each from a copy of list.c with one rule broken: no clearing command, its size the width and height, and
+# the 16th word written 0 (#509).
+set(_list_source "${_libsgl}/list.c")
+file(READ "${_list_source}" _list)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_list_source}")
+foreach(_run IN LISTS SGL_LIST_NEGATIVE)
+	string(REPLACE ":" ";" _fields "${_run}")
+	list(GET _fields 0 _name)
+	list(GET _fields 1 _tv)
+	list(GET _fields 2 _frames)
+	saturn_add_disc(sgl_list_negative_${_name}
+		SOURCES negative.c work.c
+		LIBRARIES sgl
+		IP_TITLE "SATURN-FULLSET SGL LIST"
+	)
+	target_include_directories(sgl_list_negative_${_name} PRIVATE "${_libsgl}")
+	target_compile_definitions(sgl_list_negative_${_name} PRIVATE ${_late_work} TEST_TV=${_tv} TEST_FRAME_COUNT=${_frames})
+endforeach()
+list(GET SGL_LIST_NEGATIVE 0 _first)
+string(REPLACE ":" ";" _fields "${_first}")
+list(GET _fields 1 _first_tv)
+list(GET _fields 2 _first_frames)
+set(_negative_none_old "return (_sgl_system.frames < 0) && (_sgl_system.tv != SGL_TV_704X480);")
+set(_negative_none_new "return false; /* sgl_list_negative_none */")
+set(_negative_size_old "(uint16_t)(_sgl_system.width - 1));")
+set(_negative_size_new "(uint16_t)_sgl_system.width); /* sgl_list_negative_size */")
+set(_negative_word16_old "transfers[count] = (sgl_transfer_t){\n\t\t.bytes = SGL_SENT_BYTES,")
+set(_negative_word16_new
+	"((uint16_t *)(uintptr_t)command)[SGL_CMD_WORDS - 1] = 0; /* sgl_list_negative_word16 */\n\ttransfers[count] = (sgl_transfer_t){\n\t\t.bytes = SGL_TABLE_BYTES,")
+foreach(_name IN ITEMS none size word16)
+	string(FIND "${_list}" "${_negative_${_name}_old}" _at)
+	if(_at EQUAL -1)
+		message(FATAL_ERROR "sgl_list_negative_${_name}: ${_list_source} has no text to change")
+	endif()
+	string(REPLACE "${_negative_${_name}_old}" "${_negative_${_name}_new}" _changed "${_list}")
+	file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/list_negative_${_name}.c" CONTENT "${_changed}" @ONLY
+		NEWLINE_STYLE UNIX)
+	saturn_add_disc(sgl_list_negative_${_name}
+		SOURCES negative.c work.c "${CMAKE_CURRENT_BINARY_DIR}/list_negative_${_name}.c"
+		LIBRARIES sgl
+		IP_TITLE "SATURN-FULLSET SGL LIST"
+	)
+	target_include_directories(sgl_list_negative_${_name} PRIVATE "${_libsgl}")
+	target_compile_definitions(sgl_list_negative_${_name} PRIVATE ${_late_work} TEST_TV=${_first_tv}
+		TEST_FRAME_COUNT=${_first_frames})
 endforeach()

@@ -1,15 +1,17 @@
 /**
  *    Name:         list_internal.h
  *    Description:  What libsgl's drawing modules share (#18): the frame's VDP1 list, from spec/sgl/sprite.md
- *    Version:      0.1.1
+ *    Version:      0.2.1
  *    Created:      30-11-2026
  *    Modified:     02-12-2026 (0.1.1: _sgl_words_swap, #401)
+ *                  07-12-2026 (0.2.0: the commands in SpriteBuf's entries and halves, the models kept apart, #509)
+ *                  07-12-2026 (0.2.1: the 16th word never written, #509)
  *    Author:       Sebastian Toyos
  *
- *    A drawing call takes slots of the frame in call order: one for a sprite, with its command, or one for
- *    each face of a model, the first one with what the model needs to be drawn later. slSynch closes the
- *    frame: the models become commands, each window's commands are sorted, and the list goes to VDP1 VRAM in
- *    the V-blank-out that follows (list.c).
+ *    A sprite's command is built in an entry of SpriteBuf when it is called; a model is kept as the call left it,
+ *    and slSynch draws it: each face drawn takes its entry then (sprite.md, "Where a command is built", #386
+ *    item 12). slSynch also sorts each window's commands, and the list goes to VDP1 VRAM in the V-blank-out
+ *    that follows a slSynch that waits for one (list.c, system.md's slSynch).
  */
 
 #ifndef _JANUS_SGL_LIST_INTERNAL_H_
@@ -45,42 +47,37 @@
 
 #define SGL_CORNERS	4
 
+/* An entry of SpriteBuf (sprite.md, "Where a command is built", #386 item 12): 36 bytes, whose first 32 are the
+ * VDP1 table. SGL doesn't write its last 4: with SpriteBufSize 360 the bytes of SpriteBuf it wrote went to 536,
+ * 572 and 896 for 10, 11 and 20 polygons in the half at 180 (list_limits.txt), 4 short of each frame's last entry's
+ * end. libsgl keeps there what the frame's order needs (list.c); no table reads them, and the verdict doesn't
+ * compare work RAM (spec/README.md). */
+#define SGL_ENTRY_BYTES	36
+
+typedef struct {
+	uint16_t command[SGL_CMD_WORDS];
+	uint16_t key;
+	int16_t next;		/* the next entry of the window's order, by its number in the half */
+} sgl_entry_t;
+
+_Static_assert(sizeof(sgl_entry_t) == SGL_ENTRY_BYTES, "an entry is not the 36 bytes SGL builds a command in");
+
 /* A model waiting for slSynch: SGL reads it after the call returns (sprite.md, "When SGL reads a model"), so
- * what the call fixes is kept with it. */
+ * what the call fixes is kept with it. libsgl's own record, kept in Janus's heap and not in the work area: an
+ * entry's words that the face's command doesn't write are what it held before (#509), so the model can't wait
+ * in its faces' entries, as a 72-byte slot of SpriteBuf did before. */
 typedef struct {
 	sgl_matrix_t matrix;
 	const void *data;	/* a PDATA, or an XPDATA, which starts the same way */
 	FIXED screen_dist;
 	FIXED near;
+	uint32_t sprites_before;	/* the frame's sprites called before it: where it goes in the call order */
 	uint16_t faces;
+	uint8_t window;
 	bool perspective;
 	bool own_attributes;	/* each face's, or the first one for all of them */
+	bool from_end;		/* its faces take their entries from the half's end, as the sprites (slDispPolygon) */
 } sgl_model_t;
-
-typedef enum {
-	SGL_SLOT_NONE,		/* a model's face that isn't drawn, or that its first slot stands for */
-	SGL_SLOT_COMMAND,
-	SGL_SLOT_MODEL
-} sgl_slot_kind_t;
-
-/* One of the frame's MaxPolygons commands, 72 bytes: as many as SpriteBufSize gives each of SaturnRingLib's
- * MaxPolygons + 6 (system.md, "The work area with SaturnRingLib's defaults": 122832 bytes for 1700). */
-typedef struct sgl_slot sgl_slot_t;
-
-struct sgl_slot {
-	sgl_slot_t *next;	/* the order */
-	uint16_t key;
-	uint8_t kind;		/* sgl_slot_kind_t */
-	uint8_t window;
-	union {
-		uint16_t command[SGL_CMD_WORDS];
-		sgl_model_t model;
-	} as;
-};
-
-#ifndef SGL_HOST_TEST
-_Static_assert(sizeof(sgl_slot_t) == 72, "a slot is not the 72 bytes SpriteBuf has for each command");
-#endif
 
 /* slWindow's (polygon.md): the edges and the center, in dots of the screen. */
 typedef struct {
@@ -94,14 +91,24 @@ typedef struct {
 	bool limited;		/* depth is slWindow's: without one, the greatest FIXED is drawn */
 } sgl_window_t;
 
-/* slInitSystem's: an empty frame, the screen as its window, slZdspLevel's first level. */
+/* slInitSystem's: an empty frame in SpriteBuf's first half, the screen as its window, slZdspLevel's first
+ * level. */
 void _sgl_list_init(uint16_t width, uint16_t height);
 
-/* slots and points more of this frame's, in call order: the first slot (the next ones follow it), or NULL past
- * MaxPolygons or MaxVertices, with nothing taken. */
-sgl_slot_t *_sgl_list_take(uint32_t slots, uint32_t points);
+/* A sprite's command in this frame's list with this key: its entry, taken from the half's end, with the words as the
+ * entry held them (the 16th is never sent, list.c); or NULL past MaxPolygons, with nothing taken. */
+uint16_t *_sgl_list_sprite_take(uint16_t key);
 
-/* The window the calls are in, and one of the frame's by its number (sgl_slot_t's window). */
+/* A model of faces faces and points points in this frame's list, in call order: its record, with faces, the window
+ * and its place in the order set, or NULL past MaxPolygons or MaxVertices, with nothing taken. The faces take their
+ * entries when slSynch draws them, from the half's end if from_end. A model of no faces only counts its points. */
+sgl_model_t *_sgl_list_model_take(uint32_t faces, uint32_t points, bool from_end);
+
+/* What the model's draw calls for each face it draws, in the order they are drawn: the face's command in the next
+ * entry with this key, the words as the entry held them. */
+uint16_t *_sgl_list_face(const sgl_model_t *model, uint16_t key);
+
+/* The window the calls are in, and one of the frame's by its number (sgl_model_t's window). */
 const sgl_window_t *_sgl_list_window(void);
 const sgl_window_t *_sgl_list_window_at(uint32_t number);
 
@@ -117,16 +124,21 @@ void _sgl_words_swap(uint16_t *command, uint32_t a, uint32_t b);
 /* The corner a four-corner command starts at (sprite.md): turns the corners and CMDCTRL. */
 void _sgl_list_corners_turn(uint16_t *command, const sgl_window_t *window);
 
-/* What slSynch calls for each model of the frame: from the model's first slot, writes the command of each face
- * that is drawn in the model's slots. polygon.c sets it, so a program that draws no models doesn't link it. */
-typedef void (*sgl_model_draw_t)(sgl_slot_t *first);
+/* What slSynch calls for each model of the frame, in call order: draws its faces through _sgl_list_face.
+ * polygon.c sets it, so a program that draws no models doesn't link it. */
+typedef void (*sgl_model_draw_t)(sgl_model_t *model);
 
 void _sgl_list_model_draw_set(sgl_model_draw_t draw);
 
-/* slSynch's: ends the frame's calls and leaves its list ready. */
+/* slSynch's: ends the frame's calls, draws the models and sorts the list in this frame's half, and moves to the
+ * other half for the next frame. The list isn't sent yet. */
 void _sgl_list_close(void);
 
-/* The V-blank-out's: puts the list slSynch left ready in VDP1 VRAM. */
+/* A slSynch that waits for a V-blank's: the list _sgl_list_close left goes to VDP1 VRAM in the next V-blank-out.
+ * A slSynch that returns at once doesn't call it, and its list is never sent (system.md, slSynch, #510). */
+void _sgl_list_send(void);
+
+/* The V-blank-out's: puts the list _sgl_list_send gave in VDP1 VRAM. */
 void _sgl_list_upload(void);
 /* END's 15 words in a command table (list.c): slInitSystem's table 3 and each frame's last (system.md, #350). */
 void _sgl_list_end_write(uint32_t table);

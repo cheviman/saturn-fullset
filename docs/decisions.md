@@ -8462,3 +8462,79 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - **Linux** (WSL, GCC 13.3, Ninja, from a `git archive` of 6bd535f1): the emulator builds and ctest passes 61 of 61.
   - **Not measured:** macOS; the SDK on Linux and the programs' hashes against Windows; the round's scripts and discs
     on the joint and on a control (each branch ran its own); the console (each branch carries its own runs).
+- **libsgl builds each command in its SpriteBuf entry, in two halves, and sends a list only from a slSynch that waits**
+  (07-12-2026, #509, #510, from #386's sprite.md and system.md). A frame's commands are 36-byte entries of SpriteBuf:
+  32 bytes of table, then the sort key and the order's link in the 4 bytes SGL doesn't write (list_limits.txt's byte
+  counts are 180 + N x 36 - 4). The frame after the n-th slSynch builds in half n mod 2; slPutPolygon's faces take the
+  half's entries from its start in drawn order, the sprites and slDispPolygon's faces from its last entry down; a word
+  the command doesn't write keeps what the entry held, and the 16th is 0. The sort links entry numbers (int16) and
+  moves nothing. Since the entries' words must stay as SGL left them, the models a frame draws at slSynch are kept in
+  a record of libsgl's own on Janus's heap (doubling from 16, abort() where it can't grow, //?). The drawing calls no
+  longer wait for the frame before to go out (`libsgl.h`): the other half is free, and slSynch waits for the transfer
+  before it writes SortList again. slSynch closes, sorts and moves to the other half every frame, and only the one
+  that waits for a V-blank sends its list (system.md, "A slSynch that returns at once"); //? that a V-blank-out between
+  a slSynch that returned at once and the next one sends nothing is the spec's sentence, which its run backs only as
+  far as its reads went, and that the halves move at a slSynch that returns at once is the sentence's reading. Not in
+  Janus (#484): the entry layout, the halves and the send rule are SGL's own; the transfer is Janus's scu_dma.
+  Measured (PC, MinGW gcc): `sgl_list.py` 14 runs, 0 differences, the halves read from SpriteBuf filled with a
+  pattern as sprite.md's probe did (list_sprites' `[halves]` cases), and its controls: no halves, sprites from the
+  start, words cleared, a 16th word of 1 each fail. Native (r10-base's chevoz_headless, BIOS 1.01a (U)): the same
+  14 programs with 0 differences, and `sgl_list/late.c`, the spec's run made again (SynchConst 2, one slSetSprite a
+  frame, frames 10 and 25 late until SynchCount is -3): their slSynch and the next returned at once leaving -1 and 1,
+  table 3 kept frame 9's list through both and through the V-blank-out before frame 12's slSynch, which waited one
+  V-blank-in and showed frame 12's. Its controls fail: sending the list where slSynch returns at once shows frame 11's
+  (000B) before frame 12's slSynch, and copying it at once shows frame 10's (000A) after its own.
+- **sgl_list.py replays each record line as the records' program ran it** (07-12-2026, #511). A line's call goes in 4
+  frames and two empty ones, SpriteBuf cleared at each file's start, so the words a command doesn't write are compared
+  with what the earlier lines left (#386 item 12): the 1596 words left out before are compared now. Two things the
+  records don't say were read from their values, //? until spec/ marks them: programs that started again at
+  list_sprites.txt's lines 252 and 381 and list_models.txt's 641 (a word the line before wrote in both halves reads
+  0000 there), and list_depth.txt's [poly 76] to [poly 93], which ran between list_models.txt's [poly 75] and
+  [poly 94] (their sprites left the 4000 0210 that slDispPolygon's faces keep from [poly 96] on). Each file runs with
+  the texture table its own head gives (item 13); list_z, list_sines and list_corners_out give none and take list_sort's,
+  list_turns' and list_sort's, for the reasons TEXTURES_FROM says. slDispPolygon without its second argument and a hex
+  color without 0x can't be read (items 10, 11). dir 0012, 0022 and 0032 are made from list_corners.txt's 102 dir-0002
+  calls by sprite.md's rule, which the script reads from sprite.md's own sentence (item 16: #386's 128 calls aren't in
+  a record). Measured (PC): 5295 cases, 183,678 words of 14,611 commands, 0 differences, 92 things left out (was
+  1688), and `--controls` 69 of 69, each failing for its own reason (items 10, 11, 13 and 16 in the records and
+  sprite.md, the program start moved a line, and each rule broken in the code). Native: the same counts, 0
+  differences in the 14 programs.
+- **#509-#511 joined with #506-#508** (07-12-2026, r10-sgl-poly into r10-sgl-list). Both sides' rules kept: the
+  entries, halves and 4-frame replay, and slPerspective, slZdspLevel's levels, near and far by the key and a face's
+  options. polygon.md's textured quad reads its texture table entry from the table its run gave slInitSystem
+  (list_models' own since #511), not list_sort's: the rule is the entry's words, whichever table. Measured (PC,
+  MinGW-w64 gcc): 5362 cases, 183,826 words of 14,655 commands, 25,581 colors, 44,587 values, 7,323 ENDs, 0
+  differences, 72 things left out (the 20 slPerspective scenarios are replayed now), and `--controls` 81 of 81.
+  Native (r10-base's chevoz_headless, BIOS 1.01a (U)): 0 differences in the 14 programs, late.c ok and its two
+  controls failing; `sgl_cubes.py`: each option differs from its control (35, 58 and 66 bytes of VDP1 VRAM), the
+  light and depth controls equal; `sgl_interface.py` ok (without --srl). Not measured: Linux, macOS, the console.
+- **A table's 16th word is never written** (07-12-2026, #509, #511). sprite.md as spec-r10-a corrects it (#505,
+  #513): SGL doesn't write the 16th word of any command or window table, which keeps what VDP1 VRAM held; the 0000
+  #386 item 14 read was VRAM's. libsgl wrote 0 there since #509: now each transfer is the table's first 15 words
+  (30 bytes), and an entry's 16th is left as it was. The records still compare it as 0, what their VRAM held, and
+  no record can tell a 0 written from one kept: list_sprites' run has one case more, `[the 16th word]`, which puts a
+  mark in VRAM's 16th words of tables 3 to 10 before its frames (scaled sprites, and a second window's two tables)
+  and puts VRAM's 0 back after them. Its control, the 16th written 0 as before, fails only there; #509's control
+  "the 16th word 0" (written 1) goes with the rule it checked. Measured (PC,
+  MinGW-w64 gcc): 5363 cases, 183,840 words of 14,669 commands, 7,327 ENDs, 0 differences. Native (r10-base's
+  chevoz_headless, BIOS 1.01a (U)), measured with #505's commit: 0 differences in the 14 programs, so the BIOS
+  leaves 0 in the 16th words the records' tables use. //? The SCU's indirect DMA with a count of 30 bytes, not a
+  multiple of 4, is measured on the native only.
+- **A negative frame count: the clearing command in table 3, the list from table 4** (07-12-2026, #505; system.md
+  as spec-r10-a gives it). The //? of #319's entry (fm1 writes table 4 too) is answered: with -1 or -2, in
+  TV_320x224, 320x240 and 320x256, every frame writes SGL's command in table 3 (CMDCTRL 0501, CMDLINK 0000, CMDPMOD
+  0040, CMDCOLR 0000, CMDSRCA FFE0, CMDSIZE 0101, the zoom point at minus the local coordinates and the size table
+  0's CMDXC and CMDYC) and puts its list from table 4 on, END after it; TV_704x480 with -1 has none. libsgl does
+  that in `_sgl_list_upload`, from `_sgl_system.frames` and `.tv` (the tv modes moved from system.c to
+  sgl_internal.h for it), and gives the command in every other mode with a negative count (//?, not measured). The
+  five words system.md leaves out, CMDXC to CMDGRDA, the VDP1 doesn't read for this command (ST-013-R3 7.5, 6.3):
+  SGL's bytes there are its own section's, so libsgl writes 0, as for END's link. `sgl_list/negative.c` makes
+  system.md's run again (VRAM's first 0x400 bytes filled with 5A5A before slInitSystem, 16 frames of 0 to 5
+  slSetSprite, slWindow at the head of the ninth) in TV_320x224 with -1 and -2, 320x240 and 320x256 with -1,
+  704x480 with -1, and 320x224 with 1, whose answer is known; `sgl_list.py` reads the rule from system.md and
+  compares tables 3 to END after each frame: the command's 10 words and its 16th, each command's CMDCTRL, CMDCOLR and
+  16th, and END. Measured: PC (MinGW-w64 gcc) and native (r10-base's chevoz_headless, BIOS 1.01a (U)), each of the
+  six 0 differences (55 tables and 277 words with the command, 39 and 101 without); its controls fail, on the
+  native as discs from copies of list.c (no command: END in table 3; the size not less 1: 0140 for 013F; the 16th
+  written 0: 0000 for 5A5A) and on the PC in `--controls` (no command, the size, and a command in TV_704x480 too).
+  Not measured: the console, Linux, macOS.

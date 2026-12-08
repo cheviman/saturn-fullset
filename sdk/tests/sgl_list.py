@@ -4,7 +4,7 @@ Name:         sgl_list.py
 Description:  libsgl's VDP1 list, sprites and flat models against spec/sgl/records/list_*.txt (#18, #271): writes
               the records' calls as programs, runs them on the PC or on the native emulator, and compares VDP1's
               command tables word by word and what each call returned.
-Version:      0.8.0
+Version:      0.11.0
 Created:      30-11-2026
 Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_sines.txt, #401)
               05-12-2026 (0.3.0: what is left out is a counted result, LEFT_EXPECTED; nothing written past END
@@ -14,6 +14,15 @@ Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_
               07-12-2026 (0.6.0: slPerspective's scenarios, and slZdspLevel's levels from polygon.md, #506)
               07-12-2026 (0.7.0: polygon.md's faces drawn by their key across the near plane and the far limit, #507)
               07-12-2026 (0.8.0: polygon.md's lit, depth and textured quads, #508)
+              07-12-2026 (0.9.0: #386's items 10 to 14 and 16 compared: each line's frames with SpriteBuf's history,
+              each file's texture table, dir 0012, 0022 and 0032 turned over, SpriteBuf's halves; the late frame on
+              the native, #511, #509, #510; joined with 0.6.0 to 0.8.0)
+              07-12-2026 (0.9.1: NOT_REPLAYED an expected list, as LEFT_EXPECTED: sprite.md's two records of #513,
+              whose libsgl side is #526)
+              07-12-2026 (0.10.0: the 16th word as sprite.md corrects it, what VDP1 VRAM held, with a case that
+              marks it, #509, #511)
+              07-12-2026 (0.11.0: system.md's frames with a negative frame count, negative.c on the PC and the
+              native, #505)
 Author:       Sebastian Toyos
 
 The calls, their arguments, the models, the texture table and the expected values are read from spec/ at run time and
@@ -26,9 +35,13 @@ records, how much of it was compared, which must be what this script counted whe
     py sdk/tests/sgl_list.py --cc gcc --controls                            the controls, on the PC
     py sdk/tests/sgl_list.py <reference> --wrong                            the native's control
 
-Each file is one run from slInitSystem's window and near plane, its scenarios in their order. A scenario's calls are
-made in 4 frames (6 in the overflow runs), with two frames without calls before the next one; a line of
-list_sprites.txt or list_corners.txt is one call in one frame. list_corners_out.txt's lines are 32 calls a frame, all
+Each file is one run from slInitSystem's window and near plane, SpriteBuf cleared and the file's own texture table,
+its scenarios in their order. A scenario's calls are made in 4 frames (6 in the overflow runs), with two frames without
+calls before the next one; a line of list_sprites.txt or list_corners.txt is one call in each of 4 frames, so a word a
+command doesn't write is what the program's earlier commands left in its SpriteBuf entry (sprite.md, #386 item 12).
+Where the records' lines came from another program (PROGRAM_STARTS) or another file's scenarios ran in the middle
+(SHARED_PROGRAM), the run does the same. Each slDispSprite4P call of list_corners.txt with dir 0002 is made again with
+dir 0012, 0022 and 0032, its CMDCTRL turned over by sprite.md's rule (#386 item 16). list_corners_out.txt's lines are 32 calls a frame, all
 at the record's z, so their commands are in call order: the record compares CMDCTRL and the four corners. list_limits.txt's parts are programs with their work
 area's sizes: on the PC one program runs every file and changes the sizes, on the native each file and each part
 is a disc.
@@ -59,12 +72,12 @@ less fails, and a control adds one:
 - the list of a frame whose quads pass MaxVertices (what the calls return is compared), a list that SGL leaves
   from an earlier frame after SortListSize, how many bytes SGL writes in SortList and SpriteBuf, and the
   scenarios that stop SGL's program;
-- in a command, the words sprite.md says can hold an earlier command's: XC, YC, XD and YD of a scaled sprite that
-  slSetSprite didn't give, and SRCA and SIZE of slDispPolygon's polygons (the VDP1 doesn't read them); and XC, YC, XD
-  and YD of slDispSpriteHV's without a turn whose dir asks for another type, which its type can read, but the records
-  show the same old values and spec/ gives no rule for them. Also the words the records mark with "----", table 0 and
-  the other system tables' CMDCTRL and CMDLINK, which slInitSystem writes (sgl_system.py), and past END only CMDCTRL of
-  an old END.
+- in a command, the words the records mark with "----"; table 0 and the other system tables' CMDCTRL and CMDLINK,
+  which slInitSystem writes (sgl_system.py); and past END only CMDCTRL of an old END. Every other word is compared,
+  the 16th (0, #386 item 14) and the ones a command doesn't write included (0.6.0).
+
+On the native the run ends with late.c's disc (#510): a frame made late with SynchConst 2, judged by system.md's
+"A slSynch that returns at once", and two controls that send the list where slSynch returns at once, which must fail.
 
 --wrong turns one bit over in one expected value of each file: the run must report those and nothing else. --controls
 runs this script on copies of the records and of libsgl with one thing wrong in each (a rule broken in the code, a
@@ -93,12 +106,14 @@ FAR_DOTS = 512
 SCREEN_DIST = 160
 
 WORDS = 15
-WORD_LINK = 1
-OLD_CORNERS = {10, 11, 12, 13}	# XC, YC, XD, YD
-OLD_TEXTURE = {4, 5}			# SRCA, SIZE
+# The 16th word, which the records don't give: SGL doesn't write it, in any command or window table, and it keeps
+# what VDP1 VRAM held there, 0 in the records (sprite.md, "Where a command is built" and slSetSprite, #505, #513;
+# the 0000 #386 item 14 read was VRAM's). Compared as 0 in the records' cases, whose VRAM held 0 there, and as a
+# mark in write_vram's. Not in tables 0 to 2, which keep what was there before slInitSystem (system.md, "Which of
+# those words SGL writes").
+WORD_LAST = 15
+WORD_LAST_BIT = 1 << WORD_LAST
 TYPE_MASK = 0xF
-TYPE_SCALED = 1
-TYPE_POLYGON = 4
 TABLE_FIRST = 3
 FRAMES = 4
 RETURNS_FRAME = 2
@@ -109,7 +124,15 @@ SWEEP_FRAME = 500	# replay.c's
 
 FILES = ("list_frames", "list_sort", "list_depth", "list_sprites", "list_corners", "list_models", "list_limits", "list_z",
 	"list_turns", "list_sines", "list_corners_out")
-NOT_REPLAYED = {}
+# The records nothing replays yet, each with its reason: a list checked as LEFT_EXPECTED is, so a record that appears
+# and isn't here fails the run (check_files), and so does one of these that is missing; --drop-not-replayed is the
+# controls' way to take one out, which must fail too.
+NOT_REPLAYED = {
+	"list_corners_quads": "slPutPolygon's corner put first with all four outside (sprite.md, #513), which libsgl doesn't"
+		" do yet (#526)",
+	"list_corners_turned": "slDispSpriteHV's corner put first with an angle and all four outside (sprite.md, #513), which"
+		" libsgl doesn't do yet (#526)",
+}
 
 # The calls whose value the records print.
 RETURNING = r"(?:slSetSprite|slDispSpriteHV|slDispSprite4P|slPutPolygon|slPutPolygonS|slDispPolygon|S|H|D|P|L)"
@@ -120,7 +143,6 @@ ONE_MODEL = "scenarios where one model has several colors (when SGL reads it isn
 VERTICES = "scenarios' lists where quads pass MaxVertices (no rule in spec/; the returns are compared)"
 OLD_LIST = "frames' lists where SGL still shows an earlier frame's after SortListSize (not explained in spec/)"
 STOPPED = "scenarios that stop SGL's program"
-OLD_WORDS = "words that can hold an earlier command's (spec/ gives no rule for them)"
 BYTES = "lines with how many bytes of SortList or SpriteBuf SGL wrote (libsgl's use of them is its own)"
 
 # What each run must leave out, by file and reason (#18): counted from spec/'s records at 9b621fac by this script's
@@ -129,16 +151,33 @@ BYTES = "lines with how many bytes of SortList or SpriteBuf SGL wrote (libsgl's 
 LEFT_EXPECTED = {
 	("list_corners", FAR): 33,
 	("list_frames", ONE_MODEL): 2,
-	("list_frames", OLD_WORDS): 472,
 	("list_limits", OLD_LIST): 2,
 	("list_limits", BYTES): 21,
 	("list_limits", STOPPED): 5,
 	("list_limits", VERTICES): 6,
 	("list_models", FAR): 3,
-	("list_models", OLD_WORDS): 480,
-	("list_sprites", OLD_WORDS): 644,
 }
 LEFT_NATIVE = {("list_turns", TURNS_SHA): 0xFFFF}
+
+# Where a file's lines came from more than one program, which the records don't say (#386 item 12 makes it show):
+# a word a command doesn't write holds what the program's earlier commands left in its SpriteBuf entry, and the
+# program cleared SpriteBuf before slInitSystem. list_sprites.txt's line 251, slSetSprite, wrote XC..YD (0055 0066
+# 0077 0088) in the last entry of both halves, and line 252's scaled sprite, which doesn't write them (line 254
+# keeps 253's), has 0000 there; line 381's has 0000 where 380 left FFE0 FFDF 0020 FFE0. Both are the first line of a
+# run of calls (252 the first slDispSpriteHV after the slSetSprite ones, 381 the first with texture 1), so a program
+# starts at each: SpriteBuf cleared and slInitSystem's list, as at the start of a file. list_models.txt's line 641,
+# [poly2 0], numbers its scenarios from 0 again, and its slDispPolygon faces have SRCA and SIZE 0000 where
+# list_depth's sprites (SHARED_PROGRAM) left 4000 0210 in the same entries: a program starts there too.
+# //? Read from the values, not given by the records: spec/'s records should mark where their program started.
+PROGRAM_STARTS = {"list_sprites": (252, 381), "list_models": (641,)}
+
+# Scenarios another file holds that ran in the middle of a file's program: list_models.txt's [poly N] go from 75 to
+# 94, and list_depth.txt's [poly 76] to [poly 93] fill the gap, so the program ran them between [poly 75] and
+# [poly 94]. Their sprites, from SpriteBuf's last entries down, left the SRCA and SIZE (4000 0210) that
+# slDispPolygon's faces from [poly 96] on keep (#386 item 12). Replayed there for their history only: their lists
+# are compared in list_depth's run.
+# //? Read from the numbers, not said by the records.
+SHARED_PROGRAM = {"list_models": ("list_depth", "poly")}
 
 
 class SpecError(Exception):
@@ -184,7 +223,11 @@ class Writer:
 		self.run = name
 		self.counts[name] = Counts()
 		self.wrong_done = not self.wrong
-		self.body.append(f'\treplay_file("{name}");')
+		table = texture_table(self.spec, name.split(":")[0])
+		self.number += 1
+		self.top += [f"static const TEXTURE textures{self.number}[] = {{ " +
+			", ".join(f"{{ {w}, {h}, 0x{a:04X}, 0x{s:04X} }}" for w, h, a, s in table) + " };", ""]
+		self.body.append(f'\treplay_file("{name}", textures{self.number}, {len(table)});')
 
 	def close_run(self):
 		self.body.append("\treplay_file_end();")
@@ -234,8 +277,38 @@ def fixed(text):
 	return re.sub(r"(?<![\w.])(?<!DEGtoANG\()(-?\d+\.\d+)\b", r"toFIXED(\1)", text)
 
 
+# The files whose head gives no texture table, and the file whose table their program had (#386 item 13):
+# list_z.txt says its other arguments are list_sort.txt's S, H and D; list_sines.txt was read as list_turns.txt
+# was (texture 0, 16 dots across, checked against that table); list_corners_out.txt gives texno 0 and no table, and
+# compares only CMDCTRL and the corners, which slDispSprite4P takes from the call (sprite.md), not from the table.
+TEXTURES_FROM = {"list_z": "list_sort", "list_sines": "list_turns", "list_corners_out": "list_sort"}
+TEXTURES_MAX = 16	# replay_textures' entries: more than any record's table
+
+
+def texture_table(spec, name):
+	"""The texture table a file's program gave slInitSystem: [(width, height, CGadr, HV)], from its head."""
+	source = TEXTURES_FROM.get(name, name)
+	where = f"records/{source}.txt's head"
+	head = " ".join(line[1:].strip() for line in read_lines(spec, source) if line.startswith("#"))
+	m = re.search(r"The texture table given to slInitSystem: (\{.*?\})\.", head)
+	if not m:
+		# list_turns.txt: "as in list_sprites.txt, the same texture table ({ .. }, .. { .. })"
+		m = need(re.search(r"the same texture table \((\{.*?\})\)", head), where, "the texture table")
+	entries = re.findall(r"\{ ?(\d+), (\d+), (0x[0-9A-F]{4}), (0x[0-9A-F]{4}) ?\}", m.group(1))
+	if not entries or len(entries) != m.group(1).count("{") or len(entries) > TEXTURES_MAX:
+		raise SpecError(f"{where}: can't be read: {m.group(1)[:100]}")
+	table = [tuple(int(v, 0) for v in e) for e in entries]
+	if name == "list_sines":
+		m = need(re.search(r"read with texture (\d+) \((\d+) dots across\)", " ".join(
+			line[1:].strip() for line in read_lines(spec, name) if line.startswith("#"))), f"records/{name}.txt's head",
+			"the texture it was read with")
+		if table[int(m.group(1))][0] != int(m.group(2)):
+			raise SpecError(f"records/{name}.txt's head: texture {m.group(1)} isn't {m.group(2)} dots across in {source}'s table")
+	return table
+
+
 def read_definitions(writer):
-	"""S, H, D and P's definitions and the texture table, from the head of list_sort.txt."""
+	"""S, H, D and P's definitions, from the head of list_sort.txt."""
 	where = "records/list_sort.txt's head"
 	head = "\n".join(line[1:].strip() for line in read_lines(writer.spec, "list_sort") if line.startswith("#"))
 	out = {}
@@ -247,8 +320,6 @@ def read_definitions(writer):
 		r" color c \((\w+), (\w+)\);", head, re.M), where, "P(c, z)")
 	out["quad"] = {"points": points_of(m.group(1), where), "normal": triple(m.group(2)), "vertices": m.group(3).split(),
 		"plane": m.group(4), "sort": m.group(5), "mode": m.group(6), "dir": m.group(7)}
-	m = need(re.search(r"^The texture table given to slInitSystem: (.*)\.$", head, re.M), where, "the texture table")
-	out["textures"] = m.group(1)
 	return out
 
 
@@ -303,17 +374,18 @@ def attribute(plane, sort, color, mode="CL32KRGB", direction="sprPolygon", textu
 	return f"{{ {plane}, {sort}, {texture}, {mode}, 0x{color}, 0, (uint16_t){direction} }}"
 
 
-def color_value(text):
-	"""A color of S(c, z) and the others: decimal, but for list_frames.txt's four-digit ones that start with 0,
-	which are hex (its own lists show them: S(0100, ...) gives 0100)."""
-	return int(text, 16) if re.fullmatch(r"0\d{3}", text) else int(text, 0)
+def color_value(text, where):
+	"""A color of S(c, z) and the others: hex with 0x, or decimal (#386 item 11 wrote the 0x list_frames.txt's hex
+	ones lacked). A decimal one that starts with 0 could be either, so it can't be read."""
+	m = need(re.fullmatch(r"0x([0-9A-F]{1,4})|([1-9]\d*|0)", text), where, f"the color {text}")
+	return int(m.group(1), 16) if m.group(1) else int(m.group(2))
 
 
 def call_code(text, where, models):
 	"""One statement of a scenario's calls, as C."""
 	m = re.fullmatch(r"([SHDPL])\((\w+), (0x[0-9A-F]{8})\)", text)
 	if m:
-		return f"replay_returned(CALL_{m.group(1)}(0x{color_value(m.group(2)):X}, (FIXED){m.group(3)}));", m.group(1)
+		return f"replay_returned(CALL_{m.group(1)}(0x{color_value(m.group(2), where):X}, (FIXED){m.group(3)}));", m.group(1)
 	m = need(re.fullmatch(r"(\w+)\((.*)\)", text), where, text)
 	name, args = m.groups()
 	args = fixed(args)
@@ -322,10 +394,9 @@ def call_code(text, where, models):
 		args = re.sub(r"\blight\b", "replay_light", args)
 	else:
 		args = re.sub(r"&(m\d+)", lambda k: f"(PDATA *)&{models[k.group(1)]}", args)
-	if name == "slDispPolygon" and "," not in args.split(")")[-1]:
-		# //? list_models.txt writes slDispPolygon(&m1) without the second argument. Their colors are all the
-		# first ATTR's, which is what polygon.md says 0 does.
-		args += ", 0"
+	if name == "slDispPolygon" and not re.fullmatch(r"&m\d+, \d+", m.group(2)):
+		# Its second argument, which #386 item 10 wrote in the records: a call without it can't be replayed.
+		raise SpecError(f"{where}: can't be read: {text[:100]}")
 	code = f"{name}({args});"
 	if re.fullmatch(RETURNING, name):
 		code = f"replay_returned({name}({args}));"
@@ -335,32 +406,24 @@ def call_code(text, where, models):
 	return code, name
 
 
-def command_words(writer, text, where, functions=(), turned=False):
-	"""(mask, words) of a command's 15 words, drawn by one of these functions; a turned slDispSpriteHV writes its four
-	corners (sprite.md)."""
+def command_words(text, where):
+	"""(mask, words) of a command's 15 words and its 16th, 0 as the records' VRAM held it (WORD_LAST). Every word the record gives is compared,
+	the ones the command's type doesn't read too: they are what the command's SpriteBuf entry held (sprite.md, "Where
+	a command is built", #386 item 12), which libsgl keeps as SGL does."""
 	words = text.split()
 	if len(words) != WORDS or not all(re.fullmatch(r"[0-9A-F]{4}|----", w) for w in words):
 		raise SpecError(f"{where}: can't be read: {text[:100]}")
-	kind = None if words[0] == "----" else int(words[0], 16) & TYPE_MASK
-	old = set()
-	if turned:
-		pass
-	elif "slDispSpriteHV" in functions or (kind == TYPE_SCALED and "slSetSprite" not in functions):
-		old = OLD_CORNERS
-	elif kind == TYPE_POLYGON and "slDispPolygon" in functions:
-		old = OLD_TEXTURE
-	writer.skip(OLD_WORDS, len(old))
-	mask, values = 0, []
+	mask, values = WORD_LAST_BIT, []
 	for k, word in enumerate(words):
-		if word != "----" and k not in old:
+		if word != "----":
 			mask |= 1 << k
 		values.append(0 if word == "----" else int(word, 16))
-	return mask, values
+	return mask, values + [0]
 
 
 def write_command(writer, table, mask, values, case):
 	values = list(values)
-	first = next(k for k in range(WORDS) if mask >> k & 1)
+	first = next(k for k in range(WORDS + 1) if mask >> k & 1)
 	values[first] = writer.maybe_wrong(values[first], case)
 	writer.count.commands += 1
 	writer.count.words += bin(mask).count("1")
@@ -432,8 +495,9 @@ def scenarios(lines, name):
 	return out
 
 
-def write_scenario(writer, name, number, lines, state):
-	"""One scenario of the [..] kind: its calls in each frame, what they return and the lists."""
+def write_scenario(writer, name, number, lines, state, history=False):
+	"""One scenario of the [..] kind: its calls in each frame, what they return and the lists. With history, only its
+	calls (SHARED_PROGRAM): nothing compared, nothing left out."""
 	where = f"records/{name}.txt:{number}"
 	m = need(re.fullmatch(r"\[([^\]]+)\] (.*)", lines[0]), where, lines[0])
 	case, calls_text = m.groups()
@@ -454,6 +518,8 @@ def write_scenario(writer, name, number, lines, state):
 			writer.skip(BYTES)
 			continue
 		if line == "    the program stopped in this scenario before it printed anything":
+			if history:
+				raise SpecError(f"{at}: a scenario that stopped can't be another file's history")
 			writer.skip(STOPPED)
 			return
 		m = re.fullmatch(r"    (every frame|frames? (\d+(?: \d+)*)): (.*)", line)
@@ -476,6 +542,11 @@ def write_scenario(writer, name, number, lines, state):
 		raise SpecError(f"{where}: the lists aren't one for each frame")
 
 	flat = [c for frame in calls for c in frame]
+	if history and (far_model(flat, models) or
+			any(c.startswith(("slPerspective", "slZdspLevel", "slWindow", "L(")) for c in flat)):
+		# slPerspective, slZdspLevel and slWindow hold into the scenarios after them: another file's history with
+		# them would change the run's own state.
+		raise SpecError(f"{where}: a scenario this script doesn't replay whole can't be another file's history")
 	if any(c.startswith("L(") for c in flat):
 		writer.skip(ONE_MODEL)
 		return
@@ -496,12 +567,18 @@ def write_scenario(writer, name, number, lines, state):
 	quads_past = state.get("vertices") and returns and "0" in returns and any(c.startswith("P(") for c in flat)
 	if quads_past:
 		writer.skip(VERTICES)
-	code = [f"static void case{writer.number}(void)", "{", f'\treplay_case("[{case}]");']
+	label = f"[{case}]" + (f" (records/{name}.txt's, run before the next)" if history else "")
+	code = [f"static void case{writer.number}(void)", "{", f'\treplay_case("{label}");']
 	writer.count.cases += 1
+	if number in PROGRAM_STARTS.get(name, ()):
+		code.append("\treplay_program_start();")
 	for frame in range(frames):
 		made = [call_code(c, where, names)[0] for c in calls[frame]]
 		code += [f"\t/* frame {frame} */"] + [f"\t{c}" for c in made]
 		code.append("\treplay_frame();")
+		if history:
+			code.append('\treplay_returns("", false);')
+			continue
 		compared = frame == RETURNS_FRAME and returns is not None
 		if compared:
 			writer.count.values += len(returns.split())
@@ -522,7 +599,7 @@ def frame_code(writer, entry, calls, models, case):
 		if not re.fullmatch(r"[0-9A-F]{4}(?: [0-9A-F]{4})*", text) or tables:
 			raise SpecError(f"{at}: can't be read: {text[:100]}")
 		colors = [int(c, 16) for c in text.split()]
-		own = {color_value(m) for c in calls for m in re.findall(r"^[SHDPL]\((\w+),", c)}
+		own = {color_value(m, at) for c in calls for m in re.findall(r"^[SHDPL]\((\w+),", c)}
 		own |= {int(a[2], 16) for c in calls for k in re.findall(r"&(m\d+)\b", c) for a in models[k][2]}
 		if not set(colors) <= own:
 			writer.skip(OLD_LIST)
@@ -540,7 +617,7 @@ def frame_code(writer, entry, calls, models, case):
 				out.append(f"\treplay_end({m.group(1)});")
 				writer.count.ends += 1
 			else:
-				mask, words = command_words(writer, m.group(2), where)
+				mask, words = command_words(m.group(2), where)
 				out.append("\t" + write_command(writer, int(m.group(1)), mask, words, case))
 			continue
 		m = re.fullmatch(r"table (\d+): (.*)", line)
@@ -549,12 +626,12 @@ def frame_code(writer, entry, calls, models, case):
 		table = int(m.group(1)) if m else TABLE_FIRST + given
 		if table != given + (0 if system else TABLE_FIRST):
 			raise SpecError(f"{where}: the tables aren't in order")
-		functions = {"slDispPolygon"} if any(c.startswith("slDispPolygon(") for c in calls) else ()
-		mask, words = command_words(writer, m.group(2) if m else line, where, functions)
+		mask, words = command_words(m.group(2) if m else line, where)
 		if table < TABLE_FIRST:
 			# slInitSystem writes table 0, and CMDCTRL and CMDLINK of the other two (sgl_system.py checks them):
-			# it doesn't run on the PC, so only the words the list writes are compared, the window's.
-			mask = mask & ~0b11 if table else 0
+			# it doesn't run on the PC, so only the words the list writes are compared, the window's; their 16th
+			# word is what was there before slInitSystem.
+			mask = mask & ~0b11 & ~WORD_LAST_BIT if table else 0
 		given += 1
 		if mask:
 			out.append("\t" + write_command(writer, table, mask, words, case))
@@ -637,9 +714,10 @@ def write_options(writer, name):
 		r" CMDSRCA and CMDSIZE are the texture table entry's CGadr and HVsize, and CMDPMOD, CMDCOLR and CMDGRDA are the"
 		r" ATTR's atrb, color and gstb as they are\.", text), where, "UseTexture's words")
 	textured_ctrl = m.group(1)
-	textures = re.findall(r"\{ (\d+), (\d+), 0x([0-9A-F]{4}), 0x([0-9A-F]{4}) \}", writer.definitions["textures"])
+	# The texture table is the one this run gave slInitSystem (its file's, #511): polygon.md's rule is the entry's words.
+	textures = texture_table(writer.spec, name)
 	if len(textures) < 2:
-		raise SpecError("records/list_sort.txt's head: the texture table has fewer than 2 entries")
+		raise SpecError(f"records/{TEXTURES_FROM.get(name, name)}.txt's head: the texture table has fewer than 2 entries")
 
 	half = size // 2
 	points = f"(-{half}, -{half}, 0) ({half}, -{half}, 0) ({half}, {half}, 0) (-{half}, {half}, 0)"
@@ -704,16 +782,173 @@ def write_calls(writer, name):
 	if name == "list_corners":
 		quad = need(re.search(r"has the four points given at z 0, one face \(normal \(([^)]*)\), vertices ([\d ]+), (\w+_Plane),"
 			r" (SORT_\w+), color (\d+)\) and is drawn at z (\d+),", head), "records/list_corners.txt's head", "the quad")
+	turned = dir_turns(writer.spec) if name == "list_corners" else None
 	for number, line in enumerate(read_lines(writer.spec, name), 1):
 		if not line or line.startswith("#"):
 			continue
 		write_call_line(writer, name, number, line, quad)
+		m = turned and re.fullmatch(r"(.*slDispSprite4P\(.*&\(SPR_ATTR\)\{ [^}]*, )0x0002( \}\)) -> returned 1; "
+			r"([0-9A-F]{4})( .*)", line)
+		if m:
+			# The same call with dir 0012, 0022 and 0032 (#386 item 16): its corners as with 0002 (dir's direction
+			# bits don't choose the corner put first, sprite.md), and CMDCTRL dir with the bits 0002's case turned.
+			for direction in DIRS_TURNED:
+				ctrl = direction ^ (int(m.group(3), 16) ^ DIR_FOUR_CORNERS)
+				write_call_line(writer, name, number, f"{m.group(1)}0x{direction:04X}{m.group(2)} -> returned 1; "
+					f"{ctrl:04X}{m.group(4)}", quad, f"line {number} with dir {direction:04X} (sprite.md's rule)")
+	# After the records' lines, whose history the pattern would change.
+	if name == "list_sprites":
+		write_halves(writer)
+		write_vram(writer)
+
+
+# sprite.md's SpriteBuf (#386 item 12, #509): its probe filled SpriteBuf with a pattern that names each word right
+# after the slSynch before the frame, and every word a command doesn't write came from the entry and half its rule
+# gives. No record has those frames (the records' words a command doesn't write are the same in both halves), so
+# list_sprites' run makes them from the rule, which must be in sprite.md as these sentences say it.
+HALVES_RULE = (
+	"each slSynch moves to the other half: the frame after the n-th slSynch since slInitSystem builds in half n mod 2"
+	" (half 0 at the start)",
+	"the faces of slPutPolygon take the entries from the first one on, one each in the order they are drawn, and the"
+	" sprites (slSetSprite, slDispSpriteHV and slDispSprite4P) and slDispPolygon's faces take them from the last one down",
+	"CMDLINK in every command but slSetSprite's, CMDSRCA and CMDSIZE in the polygons, and XC, YC, XD and YD in the"
+	" scaled sprites",
+)
+ENTRY_BYTES = 36
+WORD_BYTES = 2
+# The words each kind keeps from its entry (HALVES_RULE's third sentence): CMDLINK, and XC to YD or SRCA and SIZE.
+KEPT_SCALED = (1, 10, 11, 12, 13)
+KEPT_POLYGON = (1, 4, 5)
+# The frames' calls: a scaled sprite (H, from the last entry), with slDispPolygon's face (the entry above it) or
+# slPutPolygon's (the first entry); the polygon at z 1000 goes first in the list, the sprite at 100 after it.
+HALVES_CASES = ((), ("slDispPolygon",), ("slPutPolygon",))
+
+
+def write_halves(writer):
+	"""Frames of list_sprites' run where SpriteBuf holds replay_work_pattern's pattern (each word its number from
+	SpriteBuf's start), so the words a command keeps say which entry of which half it was built in."""
+	text = (Path(writer.spec) / "sgl" / "sprite.md").read_text(encoding="utf-8")
+	for sentence in HALVES_RULE:
+		if " ".join(sentence.split()) not in " ".join(text.split()):
+			raise SpecError(f"sprite.md: can't be read: the sentence \"{sentence[:60]}...\"")
+	half_bytes = USUAL["sprite"] // 2
+	last = half_bytes // ENTRY_BYTES - 1
+	quad = writer.definitions["quad"]
+	writer.number += 1
+	model = f"halves_{writer.number}"
+	write_model(writer, model, quad["points"], [(quad["normal"], quad["vertices"])],
+		[attribute("Dual_Plane", "SORT_CEN", "0002")])
+	for k, kinds in enumerate(HALVES_CASES):
+		writer.number += 1
+		case = f"[halves {k}] (sprite.md's rule)"
+		code = [f"static void case{writer.number}(void)", "{", f'\treplay_case("{case}");']
+		writer.count.cases += 1
+		if k == 0:
+			code.append("\treplay_program_start();")
+		# Each case is FRAMES frames and two quiet ones, an even number: its frame f builds in half f mod 2.
+		for frame in range(FRAMES):
+			half = frame % 2
+			code += [f"\t/* frame {frame}, half {half} */", "\treplay_work_pattern();", "\tCALL_H(1, toFIXED(100.0));"]
+			listed = []		# (entry, kept words) in the list's order
+			if "slDispPolygon" in kinds:
+				code += ["\tslPushMatrix();", "\tslTranslate(0, 0, toFIXED(1000.0));",
+					f"\tslDispPolygon((PDATA *)&{model}, 0);", "\tslPopMatrix();"]
+				listed.append((last - 1, KEPT_POLYGON))
+			if "slPutPolygon" in kinds:
+				code.append("\tCALL_P(2, toFIXED(1000.0));")
+				listed.append((0, KEPT_POLYGON))
+			listed.append((last, KEPT_SCALED))
+			code += ["\treplay_frame();", '\treplay_returns("", false);']
+			for table, (entry, kept) in enumerate(listed):
+				start = (half * half_bytes + entry * ENTRY_BYTES) // WORD_BYTES
+				words = [(start + w) & 0xFFFF if w in kept else 0 for w in range(WORDS + 1)]
+				mask = sum(1 << w for w in kept) | WORD_LAST_BIT
+				code.append("\t" + write_command(writer, TABLE_FIRST + table, mask, words, case))
+			code.append(f"\treplay_end({TABLE_FIRST + len(listed)});")
+			writer.count.ends += 1
+		writer.top += code + ["\treplay_quiet();", "}", ""]
+		writer.body.append(f"\tcase{writer.number}();")
+
+
+# sprite.md's 16th word (#505, #513): SGL doesn't write it, so a table's 16th is what VDP1 VRAM held there. The records'
+# VRAM held 0 there, so no record can tell a 0 written from one kept: this case puts a mark in VRAM's 16th words
+# before its frames, which every command, window table and END must keep, and VRAM's 0 back after them.
+LAST_WORD_RULE = (
+	"The 16th word isn't written, in any command or window table: it keeps what VDP1 VRAM held there",
+	"isn't written: it keeps what VDP1 VRAM held there, 0 in these records",
+)
+LAST_WORD_MARK = 0xA500		# with the table's number in the low byte (replay_vram_last)
+LAST_WORD_TABLES = 8		# tables 3 to 10, more than a frame here reaches
+# Each frame's calls: scaled sprites, and in the third a second window between two, its two tables in the list.
+LAST_WORD_FRAMES = (("H",), ("H", "H"), ("H", "slWindow", "H"), ("H", "H", "H"))
+LAST_WORD_WINDOW = "slWindow(0, 0, 319, 223, 0x7FFF, 160, 112)"
+
+
+def write_vram(writer):
+	"""A case of list_sprites' run where VDP1 VRAM's 16th words hold a mark before the frames (LAST_WORD_RULE)."""
+	text = " ".join((Path(writer.spec) / "sgl" / "sprite.md").read_text(encoding="utf-8").split())
+	for sentence in LAST_WORD_RULE:
+		if sentence not in text:
+			raise SpecError(f"sprite.md: can't be read: the sentence \"{sentence[:60]}...\"")
+	if len(LAST_WORD_FRAMES) != FRAMES:
+		raise SpecError("write_vram: a case is FRAMES frames")
+	writer.number += 1
+	case = "[the 16th word] (sprite.md's rule)"
+	code = [f"static void case{writer.number}(void)", "{", f'\treplay_case("{case}");',
+		f"\treplay_vram_last({TABLE_FIRST}, {LAST_WORD_TABLES}, 0x{LAST_WORD_MARK:04X});"]
+	writer.count.cases += 1
+	for frame, calls in enumerate(LAST_WORD_FRAMES):
+		code.append(f"\t/* frame {frame} */")
+		tables = 0
+		for call in calls:
+			if call == "slWindow":
+				code.append(f"\t{LAST_WORD_WINDOW};")
+				tables += 2
+			else:
+				code.append("\tCALL_H(1, toFIXED(100.0));")
+				tables += 1
+		code += ["\treplay_frame();", '\treplay_returns("", false);']
+		# The commands, the second window's tables and END.
+		for table in range(TABLE_FIRST, TABLE_FIRST + tables + 1):
+			words = [0] * WORD_LAST + [LAST_WORD_MARK | table]
+			code.append("\t" + write_command(writer, table, WORD_LAST_BIT, words, case))
+		code.append(f"\treplay_end({TABLE_FIRST + tables});")
+		writer.count.ends += 1
+	code += [f"\treplay_vram_last({TABLE_FIRST}, {LAST_WORD_TABLES}, 0);", "\treplay_quiet();", "}", ""]
+	writer.top += code
+	writer.body.append(f"\tcase{writer.number}();")
+
+
+# dir 0002, a four-corner sprite with no turn, and the three dirs #386 item 16 measured turned over (sprite.md).
+DIR_FOUR_CORNERS = 0x0002
+DIRS_TURNED = (0x0012, 0x0022, 0x0032)
+
+
+def dir_turns(spec):
+	"""sprite.md's sentence on dir 0012, 0022 and 0032 read against its rule (the bits of 0002's case turned over),
+	with the corner each CMDCTRL of 0002's case puts first from list_corners_out.txt's head. True, or SpecError."""
+	text = (Path(spec) / "sgl" / "sprite.md").read_text(encoding="utf-8")
+	where = "sprite.md"
+	m = need(re.search(r"the bits that turn are those of 0002's case and each one goes the other way where dir has it: "
+		r"B first gives (\w{4}) from 0012 and (\w{4}) from 0032, C first (\w{4}) from 0012 and (\w{4}) from 0032, "
+		r"D first (\w{4}) from 0012 and (\w{4}) from 0032", text), where, "dir 0012, 0022 and 0032 turned over")
+	given = [int(v, 16) for v in m.groups()]
+	head = " ".join(line[1:].strip() for line in read_lines(spec, "list_corners_out") if line.startswith("#"))
+	orders = need(re.search(r"\((00[0-9A-F]{2}): ([ABCD]) [ABCD] [ABCD] [ABCD], (00[0-9A-F]{2}): ([ABCD]) [ABCD] [ABCD] [ABCD], "
+		r"(00[0-9A-F]{2}): ([ABCD]) [ABCD] [ABCD] [ABCD], 0002: as given\)", head), "records/list_corners_out.txt's head",
+		"the corner each CMDCTRL puts first").groups()
+	first = {orders[k + 1]: int(orders[k], 16) for k in range(0, len(orders), 2)}
+	for k, corner in enumerate("BCD"):
+		turn = first[corner] ^ DIR_FOUR_CORNERS
+		if given[2 * k:2 * k + 2] != [0x0012 ^ turn, 0x0032 ^ turn]:
+			raise SpecError(f"{where}: {corner} first doesn't turn 0002's bits over (the rule sgl_list.py replays)")
+	return True
 
 # list_corners_out.txt's calls in each frame: the record had 512 or 256, all at one z, so their commands are in call
 # order (sprite.md); fewer here keep each frame's DIFF lines short. A frame never mixes the two windows.
 CORNERS_OUT_GROUP = 32
-# The words the record gives of each command: CMDCTRL and the four corners (bits 0 and 6 to 13).
-CORNERS_OUT_MASK = 0x3FC1
+# The words the record gives of each command: CMDCTRL and the four corners (bits 0 and 6 to 13), and the 16th.
+CORNERS_OUT_MASK = 0x3FC1 | WORD_LAST_BIT
 
 
 def write_corners_out(writer, name):
@@ -812,7 +1047,7 @@ def write_corners_out(writer, name):
 	writer.count.words += len(entries) * bin(CORNERS_OUT_MASK).count("1")
 
 
-def write_call_line(writer, name, number, line, quad=None):
+def write_call_line(writer, name, number, line, quad=None, case=None):
 	"""One line of list_sprites.txt, list_corners.txt or list_turns.txt: one call -> what it returned; its command."""
 	where = f"records/{name}.txt:{number}"
 	m = need(re.fullmatch(r"(.*) -> returned ([01]); (.*)", line), where, line)
@@ -835,21 +1070,26 @@ def write_call_line(writer, name, number, line, quad=None):
 	else:
 		writer.number += 1
 	calls = statements(text)
-	turned = re.fullmatch(r"slDispSpriteHV\(.*, (0x[0-9A-F]+)\)", calls[-1])
-	turned = bool(turned) and int(turned.group(1), 16) != 0
 	made = [call_code(c, where, models) for c in calls]
-	case = f"line {number}"
+	case = case or f"line {number}"
 	code = [f"static void case{writer.number}(void)", "{", f'\treplay_case("{case}");']
 	writer.count.cases += 1
-	code += [f"\t{c}" for c, _n in made] + ["\treplay_frame();", f'\treplay_returns("{returned}", true);']
-	writer.count.values += 1
-	writer.count.ends += 1
-	if result == "no command":
-		code.append(f"\treplay_end({TABLE_FIRST});")
-	else:
-		mask, words = command_words(writer, result, where, {n for _c, n in made}, turned)
-		code += ["\t" + write_command(writer, TABLE_FIRST, mask, words, case), f"\treplay_end({TABLE_FIRST + 1});"]
-	writer.top += code + ["}", ""]
+	if number in PROGRAM_STARTS.get(name, ()):
+		code.append("\treplay_program_start();")
+	# As the records' program: the call before each of FRAMES slSynch, its command the same after each, and two frames
+	# without calls before the next line. So a word the command doesn't write is what the line before left in its
+	# SpriteBuf entry, in both halves (sprite.md, "Where a command is built", #386 item 12).
+	mask, words = command_words(result, where) if result != "no command" else (None, None)
+	for frame in range(FRAMES):
+		code += [f"\t/* frame {frame} */"] + [f"\t{c}" for c, _n in made]
+		code += ["\treplay_frame();", f'\treplay_returns("{returned}", true);']
+		writer.count.values += 1
+		writer.count.ends += 1
+		if mask is None:
+			code.append(f"\treplay_end({TABLE_FIRST});")
+		else:
+			code += ["\t" + write_command(writer, TABLE_FIRST, mask, words, case), f"\treplay_end({TABLE_FIRST + 1});"]
+	writer.top += code + ["\treplay_quiet();", "}", ""]
 	writer.body.append(f"\tcase{writer.number}();")
 
 
@@ -1121,9 +1361,26 @@ def write_run(writer, name, only_part=None):
 		write_turns(writer, name)
 	else:
 		state = {}
+		shared, last = {}, None
+		if name in SHARED_PROGRAM:
+			other, kind = SHARED_PROGRAM[name]
+			for number, scenario in scenarios(read_lines(writer.spec, other), other):
+				m = scenario and re.match(rf"\[{kind} (\d+)\]", scenario[0])
+				if m:
+					shared[int(m.group(1))] = (number, scenario)
 		for number, scenario in scenarios(read_lines(writer.spec, name), name):
-			if scenario is not None:
-				write_scenario(writer, name, number, scenario, state)
+			if scenario is None:
+				continue
+			m = shared and re.match(rf"\[{SHARED_PROGRAM[name][1]} (\d+)\]", scenario[0])
+			if m:
+				at = int(m.group(1))
+				if last is not None:
+					for k in range(last + 1, at):
+						if k not in shared:
+							raise SpecError(f"records/{name}.txt:{number}: [{SHARED_PROGRAM[name][1]} {k}] is in no file")
+						write_scenario(writer, SHARED_PROGRAM[name][0], *shared[k], {}, history=True)
+				last = at
+			write_scenario(writer, name, number, scenario, state)
 		if name == "list_models":
 			write_key_planes(writer, name)
 			write_options(writer, name)
@@ -1141,7 +1398,7 @@ def program(writer):
 		"void replay_sizes(uint32_t polygons, uint32_t vertices, uint32_t sort_list, uint32_t sprite_buf);",
 		"#define REPLAY_SIZES(p, v, l, s)\treplay_sizes(p, v, l, s)", "#else",
 		"#define REPLAY_SIZES(p, v, l, s)\tdo { } while (0)\t/* the disc's own (work.c) */", "#endif", "",
-		f"TEXTURE replay_textures[] __attribute__((aligned(4))) = {{ {d['textures']} }};",
+		f"TEXTURE replay_textures[{TEXTURES_MAX}] __attribute__((aligned(4)));",
 		"static FIXED replay_light[] __attribute__((unused)) = { 0, 0, toFIXED(1.0) };", "",
 		f"#define CALL_S(c, z)\t{d['S']}", f"#define CALL_H(c, z)\t{d['H']}", f"#define CALL_D(c, z)\t{d['D']}", "",
 		f"static POINT quad_points[] = {{ {', '.join(units(p) for p in quad['points'])} }};",
@@ -1256,7 +1513,6 @@ def check_left(totals, native, quiet=False):
 	for name, reason in NOT_REPLAYED.items():
 		if not quiet:
 			print(f"left {name}: all of it, {reason}")
-		problems.append(f"{name}: not replayed, which LEFT_EXPECTED has no place for")
 	if not quiet:
 		print(f"{'FAIL' if problems else 'ok  '} left: {sum(totals.values())} things in {len(totals)} (file, reason) "
 			f"pairs" + ("" if problems else ", each LEFT_EXPECTED's"))
@@ -1295,6 +1551,8 @@ def run_pc(args, folder):
 	if r.returncode:
 		print(f"FAIL the program ended with code {r.returncode}")
 		bad += 1
+	if not args.wrong:
+		bad += run_negative_pc(args, folder, libsgl, includes)
 	return bad
 
 
@@ -1321,7 +1579,8 @@ def run_native(args, folder):
 		(cases / f"cases_{name}.c").write_text(program(writer), encoding="utf-8", newline="\n")
 	(cases / "programs.cmake").write_text("set(SGL_LIST_PROGRAMS\n" + "".join(
 		f"\t{name}:{s['polygons']}:{s['vertices']}:{s['sort']}:{s['sprite']}\n" for name, s, _r in programs)
-		+ ")\n", encoding="utf-8", newline="\n")
+		+ ")\nset(SGL_LIST_NEGATIVE\n" + "".join(f"\t{r[0]}:0x{r[1]:04X}:{r[2]}\n" for r in NEGATIVE_RUNS) + ")\n",
+		encoding="utf-8", newline="\n")
 
 	entries = read_cache(Path(args.reference).resolve() / "CMakeCache.txt")
 	cmake = os.environ.get("CMAKE") or entries.get("CMAKE_COMMAND") or "cmake"
@@ -1354,18 +1613,284 @@ def run_native(args, folder):
 		for line in [line for line in text.splitlines() if line.startswith("DIFF")][:args.errors]:
 			print(line)
 		bad += check_output(text, [writer], args.wrong)
+	bad += run_late(run, folder)
+	bad += run_negative_native(args, run, folder)
+	return bad
+
+
+# The frames with a negative frame count (#505, sgl_list/negative.c): system.md's run of "Frames with a negative
+# frame count" made again, on the PC and on the native, in each mode it measured with -1, with -2, and with the frame
+# count 1, whose answer is known (no clearing command). (name, slInitSystem's first argument as system.c's SGL_TV_*
+# give it, its third, the display's size the mode gives, system.md's name of the mode.)
+NEGATIVE_RUNS = (
+	("224_m1", 0x0000, -1, 320, 224, "TV_320x224"),
+	("224_m2", 0x0000, -2, 320, 224, "TV_320x224"),
+	("240_m1", 0x0001, -1, 320, 240, "TV_320x240"),
+	("256_m1", 0x0002, -1, 320, 256, "TV_320x256"),
+	("704_m1", 0x001D, -1, 704, 480, "TV_704x480"),
+	("224_p1", 0x0000, 1, 320, 224, "TV_320x224"),
+)
+# The native's controls (CMakeLists.txt makes each from a copy of list.c), run as 224_m1 and each of which must fail.
+NEGATIVE_CONTROLS = ("none", "size", "word16")
+# The words negative.c gives each command (its SPRITE_COLOR): the frame's number above, the command's below.
+NEGATIVE_COLOR = lambda frame, k: ((frame + 1) << 8) | (k + 1)  # noqa: E731
+ORDINALS = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7, "eighth": 8,
+	"ninth": 9, "tenth": 10, "eleventh": 11, "twelfth": 12, "thirteenth": 13, "fourteenth": 14, "fifteenth": 15,
+	"sixteenth": 16}
+
+
+def negative_rule(spec):
+	"""system.md's "Frames with a negative frame count" (#505): what sgl_list.py compares, read from its sentences."""
+	path = Path(spec) / "sgl" / "system.md"
+	if not path.exists():
+		raise SpecError("system.md is missing")
+	text = " ".join(path.read_text(encoding="utf-8").split())
+	where = "system.md's \"Frames with a negative frame count\""
+	hexw = r"([0-9A-F]{4})"
+	m = need(re.search(r"With slInitSystem's third argument -1 \(fm1\) or -2, in (TV_\w+), (TV_\w+) and (TV_\w+), every"
+		r" frame's list starts with a command of SGL's own in table 3, and the frame's commands go one table later:"
+		r" from table 4 on", text), where, "the modes with the command")
+	rule = {"with": set(m.groups())}
+	m = need(re.search(r"With (TV_\w+) and -1 there is no such command: its frames' tables are those of the frame count"
+		r" 1", text), where, "the mode without it")
+	rule["without"] = m.group(1)
+	words = []
+	for name in ("CMDCTRL", "CMDLINK", "CMDPMOD", "CMDCOLR", "CMDSRCA", "CMDSIZE"):
+		words.append(int(need(re.search(rf"- {name} {hexw}[:.]", text), where, name).group(1), 16))
+	rule["words"] = words
+	m = need(re.search(rf"- CMDXA and CMDYA: the zoom point at minus table 2's local coordinates, the screen's top left:"
+		rf" {hexw} and {hexw} with TV_320x224's \d+ and \d+, {hexw} and {hexw} in TV_320x240, {hexw} and {hexw} in"
+		rf" TV_320x256, and {hexw} and {hexw} in each after (slWindow\([^)]*\))", text), where, "CMDXA and CMDYA")
+	v = [int(x, 16) for x in m.groups()[:8]]
+	rule["corner"] = {"TV_320x224": v[0:2], "TV_320x240": v[2:4], "TV_320x256": v[4:6], "window": v[6:8]}
+	rule["window"] = m.group(9)
+	m = need(re.search(rf"- CMDXB and CMDYB: the display width, table 0's CMDXC and CMDYC: {hexw} and {hexw} in"
+		rf" TV_320x224, {hexw} and {hexw} in TV_320x240, {hexw} and {hexw} in TV_320x256, the same after the"
+		r" slWindow", text), where, "CMDXB and CMDYB")
+	v = [int(x, 16) for x in m.groups()]
+	rule["size"] = {"TV_320x224": v[0:2], "TV_320x240": v[2:4], "TV_320x256": v[4:6]}
+	need(re.search(r"- CMDXC to CMDGRDA \(0x74-0x7D, 10 bytes\): the VDP1 doesn't read them for this command", text),
+		where, "the words not compared")
+	need(re.search(r"- The 16th word \(\+1E\) isn't written: it keeps what was there\.", text), where, "the 16th word")
+	m = need(re.search(r"VDP1 VRAM's first 0x400 bytes and its last 0x100 are filled with ([0-9A-F]{4}) in one run",
+		text), where, "the pattern")
+	rule["fill"] = int(m.group(1), 16)
+	m = need(re.search(r"the frames drawing ((?:\d+, )+\d+ and \d+) slSetSprite commands \(z (\d+), each its own color\),"
+		r" with (slWindow\([^)]*\)) at the head of the (\w+)\.", text), where, "the frames")
+	rule["sprites"] = [int(c) for c in re.findall(r"\d+", m.group(1))]
+	if m.group(3) != rule["window"] or m.group(4) not in ORDINALS:
+		raise SpecError(f"{where}: can't be read: the frame with {m.group(3)}")
+	rule["window_frame"] = ORDINALS[m.group(4)] - 1
+	return rule
+
+
+def check_negative(text, run, rule):
+	"""What negative.c printed against system.md's rule (negative_rule): ([problems], tables, words compared)."""
+	name, _tv, frames_count, _w, _h, mode = run
+	if frames_count < 0 and mode in rule["with"]:
+		clears = True
+	elif mode == rule["without"] and frames_count == -1 or frames_count > 0:
+		clears = False
+	else:
+		raise SpecError(f"negative {name}: system.md doesn't say whether {mode} with {frames_count} has the command")
+	rows = {}
+	fill = None
+	for line in text.splitlines():
+		parts = line.split()
+		if parts[:2] == ["NEG", "fill"]:
+			fill = int(parts[2], 16)
+		elif parts[:1] == ["NEG"] and len(parts) > 1:
+			rows[int(parts[1])] = [[int(t[k:k + 4], 16) for k in range(0, 64, 4)] for t in parts[2:]]
+	count = len(rule["sprites"])
+	if sorted(rows) != list(range(count)) or "done" not in text.split():
+		return [f"the program printed {len(rows)} frames of {count}" + ("" if "done" in text.split() else ", and no done")], 0, 0
+	if fill != rule["fill"]:
+		return [f"the program filled VDP1 VRAM with {fill}, where system.md's run used {rule['fill']:04X}"], 0, 0
+	problems, tables, words = [], 0, 0
+
+	def compare(frame, table, got, expected):
+		nonlocal words
+		for k, want in expected.items():
+			words += 1
+			if got[k] != want:
+				problems.append(f"frame {frame}: table {table} word {k} is {got[k]:04X} where system.md gives {want:04X}")
+
+	for frame in range(count):
+		window = frame >= rule["window_frame"]
+		expected = []		# {word: value} for each table from 3 to END
+		if clears:
+			xa, ya = rule["corner"]["window" if window else mode]
+			xb, yb = rule["size"][mode]
+			expected.append({**dict(enumerate(rule["words"] + [xa, ya, xb, yb])), WORD_LAST: fill})
+		for k in range(rule["sprites"][frame]):
+			expected.append({0: 0, 3: NEGATIVE_COLOR(frame, k), WORD_LAST: fill})
+		expected.append({0: CTRL_END, WORD_LAST: fill})
+		got = rows[frame]
+		if len(got) != len(expected):
+			problems.append(f"frame {frame}: END in table {TABLE_FIRST + len(got) - 1}, where system.md's rule puts it"
+				f" in table {TABLE_FIRST + len(expected) - 1}")
+		for k, (table_got, table_expected) in enumerate(zip(got, expected)):
+			tables += 1
+			compare(frame, TABLE_FIRST + k, table_got, table_expected)
+	return problems, tables, words
+
+
+def print_negative(name, problems, tables, words, passes, errors):
+	"""One line for a run of negative.c, or a control's: 1 if it went wrong."""
+	if passes:
+		for problem in problems[:errors]:
+			print(f"DIFF negative {name} {problem}")
+		print(f"{'FAIL negative:' if problems else 'ok   negative'} {name}: {tables} tables, {words} words, "
+			f"{len(problems)} differences")
+		return int(bool(problems))
+	print(f"{'ok  ' if problems else 'FAIL'} control negative {name}: " + (problems[0] if problems else "nothing differs"))
+	return int(not problems)
+
+
+def run_negative_pc(args, folder, libsgl, includes):
+	"""negative.c built on the PC for each of NEGATIVE_RUNS."""
+	rule = negative_rule(args.spec)
+	bad = 0
+	for run in NEGATIVE_RUNS:
+		name, tv, frames, width, height, _mode = run
+		exe = folder / (f"negative_{name}.exe" if os.name == "nt" else f"negative_{name}")
+		cmd = [args.cc, "-std=c11", "-O1", "-DSGL_HOST_TEST", f"-DTEST_TV=0x{tv:04X}", f"-DTEST_FRAME_COUNT={frames}",
+			f"-DTEST_WIDTH={width}", f"-DTEST_HEIGHT={height}", "-Wall", "-Wno-int-to-pointer-cast", "-o", str(exe),
+			*includes, str(PROJECT / "negative.c"), str(PROJECT / "work.c"),
+			*[str(libsgl / f"{n}.c") for n in ("list", "sprite", "polygon", "perspective", "math")]]
+		r = subprocess.run(cmd, capture_output=True, text=True)
+		if r.returncode:
+			print(f"FAIL negative: {name} doesn't build:\n" + (r.stdout + r.stderr)[-4000:])
+			bad += 1
+			continue
+		r = subprocess.run([str(exe)], capture_output=True, text=True)
+		problems, tables, words = check_negative(r.stdout, run, rule)
+		if r.returncode:
+			problems.append(f"the program ended with code {r.returncode}")
+		bad += print_negative(name, problems, tables, words, True, args.errors)
+	return bad
+
+
+def run_negative_native(args, run, folder):
+	"""negative.c's discs on the native, and its controls, which must fail."""
+	from sci_out import parse_sci_out
+
+	rule = negative_rule(args.spec)
+	first = NEGATIVE_RUNS[0]
+	discs = [(r[0], r, True) for r in NEGATIVE_RUNS] + [(c, first, False) for c in NEGATIVE_CONTROLS]
+	bad = 0
+	for name, negative_run, passes in discs:
+		out = folder / f"sci-negative-{name}.txt"
+		r = subprocess.run([str(run.path), str(folder / "build" / f"sgl_list_negative_{name}.cue"), str(SAFETY_FRAMES),
+			run.bios, "--sci-out", str(out)], capture_output=True, text=True)
+		if r.returncode or not out.is_file():
+			print(f"FAIL negative: {name}: the emulator ended with code {r.returncode}\n{r.stderr[-1000:]}")
+			bad += 1
+			continue
+		text = bytes(byte for (_f, cpu, _c, byte) in parse_sci_out(out) if cpu == "master").decode("ascii", "replace")
+		problems, tables, words = check_negative(text, negative_run, rule)
+		bad += print_negative(name, problems, tables, words, passes, args.errors)
+	return bad
+
+
+# The late frame (#510, sgl_list/late.c): spec/sgl/system.md's run of "A slSynch that returns at once", on the native.
+LATE_FRAMES = 40
+LATE = (10, 25)			# late.c's TEST_LATE_FIRST and TEST_LATE_SECOND
+LATE_SYNCH_CONST = 2
+# The spec's run: the late frame's slSynch and the next returned at once, leaving SynchCount at -1 and then 1, and
+# the slSynch after them waited one V-blank-in.
+LATE_COUNTS = (-1, 1)
+LATE_WAITED = 1
+CTRL_END = 0x8000
+# late.c's discs, and whether each must pass: the controls send the list where slSynch returns at once, for the
+# next V-blank-out (sent) or into VDP1 VRAM at once (now).
+LATE_DISCS = (("late", True), ("late_sent", False), ("late_now", False))
+
+
+def check_late(text):
+	"""What late.c printed against system.md: [problems]."""
+	rows = {}
+	for line in text.splitlines():
+		m = re.fullmatch(r"LATE (\d+) (-?\d+) (-?\d+) (\d+) ([0-9A-F]{4}) ([0-9A-F]{4}) ([0-9A-F]{4})", line.strip())
+		if m:
+			frame, before, after, ins = (int(v) for v in m.groups()[:4])
+			rows[frame] = (before, after, ins) + tuple(int(v, 16) for v in m.groups()[4:])
+	if sorted(rows) != list(range(LATE_FRAMES)) or "done" not in text.split():
+		return [f"the program printed {len(rows)} frames of {LATE_FRAMES}" + ("" if "done" in text.split() else ", and no done")]
+	problems = []
+	sent = None		# the color of the last frame whose slSynch waited, the list in VRAM
+	for frame in range(LATE_FRAMES):
+		before, after, ins, color_before, color_after, end = rows[frame]
+		at_once = before < 0
+		# slSynch (system.md, SynchCount): below 0 it returns at once leaving c + SynchConst, else waits and leaves
+		# SynchConst - 1.
+		if at_once and (ins != 0 or after != before + LATE_SYNCH_CONST):
+			problems.append(f"frame {frame}: slSynch with SynchCount {before} took {ins} V-blank-ins and left {after}")
+		if not at_once and (ins == 0 or after != LATE_SYNCH_CONST - 1):
+			problems.append(f"frame {frame}: slSynch with SynchCount {before} took {ins} V-blank-ins and left {after}")
+		# Only a slSynch that waits gets its list to VRAM, and the lists made since the last one sent are never there.
+		if sent is not None and color_before != sent:
+			problems.append(f"frame {frame}: before slSynch table 3 has color {color_before:04X}, where the last list sent was {sent:04X}")
+		if not at_once:
+			sent = frame
+		if sent is not None and color_after != sent:
+			problems.append(f"frame {frame}: after slSynch table 3 has color {color_after:04X}, where {sent:04X} is the last list sent")
+		if end != CTRL_END:
+			problems.append(f"frame {frame}: table 4's CMDCTRL is {end:04X}, not END")
+		late_part = [k for late in LATE for k in (late, late + 1, late + 2) if k == frame]
+		if not late_part and at_once:
+			problems.append(f"frame {frame}: slSynch returned at once, where only the late frames are late")
+	for late in LATE:
+		# The spec's run, as it gives it.
+		counts = (rows[late][1], rows[late + 1][1])
+		if counts != LATE_COUNTS or rows[late][2] or rows[late + 1][2]:
+			problems.append(f"frames {late} and {late + 1}: slSynch left {counts[0]} and {counts[1]} after "
+				f"{rows[late][2]} and {rows[late + 1][2]} V-blank-ins, where the spec's run returned at once leaving -1 and 1")
+		if rows[late + 2][2] != LATE_WAITED:
+			problems.append(f"frame {late + 2}: slSynch waited {rows[late + 2][2]} V-blank-ins, where the spec's run waited one")
+		if (rows[late][4], rows[late + 1][4], rows[late + 2][4]) != (late - 1, late - 1, late + 2):
+			problems.append(f"frames {late} to {late + 2}: table 3 after each slSynch has colors "
+				f"{rows[late][4]:04X} {rows[late + 1][4]:04X} {rows[late + 2][4]:04X}, where the spec's run had "
+				f"{late - 1:04X} {late - 1:04X} {late + 2:04X}")
+	return problems
+
+
+def run_late(run, folder):
+	"""late.c's disc and its two controls on the native: the disc must pass and each control fail."""
+	from sci_out import parse_sci_out
+
+	bad = 0
+	for name, passes in LATE_DISCS:
+		out = folder / f"sci-{name}.txt"
+		r = subprocess.run([str(run.path), str(folder / "build" / f"sgl_list_{name}.cue"), str(SAFETY_FRAMES), run.bios,
+			"--sci-out", str(out)], capture_output=True, text=True)
+		if r.returncode or not out.is_file():
+			print(f"FAIL {name}: the emulator ended with code {r.returncode}\n{r.stderr[-1000:]}")
+			bad += 1
+			continue
+		text = bytes(byte for (_f, cpu, _c, byte) in parse_sci_out(out) if cpu == "master").decode("ascii", "replace")
+		problems = check_late(text)
+		if passes:
+			for problem in problems:
+				print(f"DIFF {name} {problem}")
+			print(f"{'FAIL' if problems else 'ok  '} {name}: {LATE_FRAMES} frames, the late ones {LATE[0]} and {LATE[1]}, "
+				f"{len(problems)} differences")
+			bad += bool(problems)
+		else:
+			print(f"{'ok  ' if problems else 'FAIL'} control {name}: " + (problems[0] if problems else "nothing differs"))
+			bad += not problems
 	return bad
 
 
 # A rule broken in the code, in one place each: (the rule, the file, the text, what it becomes, the run that must
 # report it first among the ones that do).
 BROKEN = (
-	("equal keys in call order", "list.c", "for (uint32_t k = 0; k < _sgl_list.slot_count; k++) {\n\t\tsgl_slot_t * const slot = &_sgl_list.slots[k];",
-		"for (uint32_t k = 0; k < _sgl_list.slot_count; k++) {\n\t\tsgl_slot_t * const slot = &_sgl_list.slots[_sgl_list.slot_count - 1 - k];",
-		"list_sort"),
-	("the greatest key first", "list.c", "for (uint32_t k = SGL_SORT_BUCKETS; k > 0; k--) {\n\t\t\tif (_sgl_sort_tails[k - 1]",
-		"for (uint32_t j = SGL_SORT_BUCKETS, k = 1; j > 0; j--, k++) {\n\t\t\tif (_sgl_sort_tails[k - 1]", "list_sort"),
-	("the key less the near plane", "sprite.c", "slot->key = _sgl_dot(z - near);", "slot->key = _sgl_dot(z);", "list_depth"),
+	("equal keys in call order", "list.c", "\t_sgl_entry(number)->next = SGL_ENTRY_NONE;\n\tif (order->first == SGL_ENTRY_NONE) {",
+		"\t_sgl_entry(number)->next = order->first;\n\torder->first = (int16_t)number;\n\treturn;\n\tif (order->first == SGL_ENTRY_NONE) {", "list_sort"),
+	("the greatest key first", "list.c", "for (uint32_t k = SGL_SORT_BUCKETS; k > 0; k--) {\n\t\t\tif (_sgl_sort_heads[k - 1]",
+		"for (uint32_t j = SGL_SORT_BUCKETS, k = 1; j > 0; j--, k++) {\n\t\t\tif (_sgl_sort_heads[k - 1]", "list_sort"),
+	("the key less the near plane", "sprite.c", "_sgl_list_sprite_take(_sgl_dot(z - near));", "_sgl_list_sprite_take(_sgl_dot(z));",
+		"list_depth"),
 	("z greater than the near plane", "sprite.c", "if ((z <= near) ||", "if ((z < near) ||", "list_z"),
 	("slWindow's depth", "list.c", "near + (int64_t)window->depth", "(int64_t)window->depth", "list_z"),
 	("the limit across", "sprite.c", "#define SGL_LIMIT_X\t320", "#define SGL_LIMIT_X\t321", "list_z"),
@@ -1381,16 +1906,39 @@ BROKEN = (
 	("the four outside: A by its signs", "list.c", "if ((xa < 0) != (ya < 0)) {", "if (false) {", "list_corners_out"),
 	("a scaled size less 1", "sprite.c", "(uint16_t)(dots - 1) : 0", "(uint16_t)dots : 0", "list_sprites"),
 	("slSetSprite's own LINK", "sprite.c", "command[SGL_CMD_LINK] = sprite->LINK;", "", "list_sprites"),
+	# The 16th word (#509, sprite.md): written 0 as #386 item 14 read it. No record fails it, as their VRAM held 0
+	# there: write_vram's mark does.
+	("the 16th word not written", "list.c", "transfers[count] = (sgl_transfer_t){\n\t\t.bytes = SGL_SENT_BYTES,",
+		"((uint16_t *)(uintptr_t)command)[SGL_CMD_WORDS - 1] = 0;\n\ttransfers[count] = (sgl_transfer_t){\n"
+		"\t\t.bytes = SGL_TABLE_BYTES,", "list_sprites"),
+	# The clearing command with a negative frame count (#505, system.md): none at all, its size the width and height
+	# (not less 1), and one in TV_704x480 too, each failing negative.c's runs.
+	("the clearing command", "list.c", "return (_sgl_system.frames < 0) && (_sgl_system.tv != SGL_TV_704X480);",
+		"return false;", "negative"),
+	("the clearing command's size less 1", "list.c", "(uint16_t)(_sgl_system.width - 1));", "(uint16_t)_sgl_system.width);",
+		"negative"),
+	("no clearing command in TV_704x480", "list.c", "return (_sgl_system.frames < 0) && (_sgl_system.tv != SGL_TV_704X480);",
+		"return (_sgl_system.frames < 0);", "negative"),
 	("a second window's tables", "list.c", "\t\t\t_sgl_list_second_window_add();", "\t\t\t;", "list_frames"),
 	("the first window holds", "list.c", "_sgl_list.first_window = _sgl_list.windows[0];",
 		"_sgl_list.first_window = _sgl_list.windows[0] = _sgl_list.windows[_sgl_list.window];", "list_frames"),
-	("nothing written past END", "list.c", "_sgl_list_end_write(SGL_TABLE_FIRST + _sgl_list.transfer_count);",
-		"_sgl_list_end_write(SGL_TABLE_FIRST + _sgl_list.transfer_count);\n"
-		"\t_sgl_list_word_write(SGL_TABLE_FIRST + _sgl_list.transfer_count + 1, SGL_CMD_COLR, 0);", "list_frames"),
-	("MaxPolygons", "list.c", "(slots > (MaxPolygons - _sgl_list.slot_count))", "(slots > (MaxPolygons + 1 - _sgl_list.slot_count))",
+	("nothing written past END", "list.c", "_sgl_list_end_write(_sgl_list_first_table() + _sgl_list.transfer_count);",
+		"_sgl_list_end_write(_sgl_list_first_table() + _sgl_list.transfer_count);\n"
+		"\t_sgl_list_word_write(_sgl_list_first_table() + _sgl_list.transfer_count + 1, SGL_CMD_COLR, 0);", "list_frames"),
+	("MaxPolygons", "list.c", "(commands <= (MaxPolygons - _sgl_list.commands))", "(commands <= (MaxPolygons + 1 - _sgl_list.commands))",
 		"list_limits:polygons"),
-	("MaxVertices", "list.c", "(points > (MaxVertices - _sgl_list.point_count))",
-		"(points >= (MaxVertices - _sgl_list.point_count))", "list_limits:vertices"),
+	("MaxVertices", "list.c", "(points <= (MaxVertices - _sgl_list.point_count))",
+		"(points < (MaxVertices - _sgl_list.point_count))", "list_limits:vertices"),
+	# #386's items 10, 12, 14 and 16 (sprite.md, polygon.md): each broken in one place.
+	("slDispPolygon's second argument", "polygon.c", "attributes != SGL_DISP_FIRST_ATTR", "false", "list_models"),
+	("the words a command doesn't write kept", "list.c", "\tentry->key = key;\n\n\treturn entry->command;",
+		"\tentry->key = key;\n\tfor (uint32_t w = 0; w < SGL_CMD_WORDS; w++) {\n\t\tentry->command[w] = 0;\n\t}\n\n"
+		"\treturn entry->command;", "list_frames"),
+	("the halves alternating", "list.c", "\t_sgl_list.half ^= 1;", "\t_sgl_list.half ^= 0;", "list_sprites"),
+	("slPutPolygon's faces from the half's start", "list.c", "model->from_end ? _sgl_entry_from_end() : _sgl_entry_from_start()",
+		"_sgl_entry_from_end()", "list_models"),
+	("dir's direction bits turned over, not set", "list.c", "command[SGL_CMD_CTRL] ^= SGL_CTRL_FLIP_ACROSS;",
+		"command[SGL_CMD_CTRL] |= SGL_CTRL_FLIP_ACROSS;", "list_corners"),
 	("SortListSize", "list.c", "if (count >= (SortListSize / SGL_TRANSFER_BYTES))",
 		"if (count > (SortListSize / SGL_TRANSFER_BYTES))", "list_limits:sort_list"),
 	("the perspective's scale cut to 16.16", "polygon.c", "point->x = (int16_t)(((int64_t)point->view[SGL_X] * scale) >> 32);",
@@ -1449,10 +1997,11 @@ BROKEN = (
 def controls(args):
 	bad = 0
 
-	def run_on(name, expect, spec=None, libsgl=None, code=1):
+	def run_on(name, expect, spec=None, libsgl=None, code=1, extra=()):
 		nonlocal bad
 		r = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--cc", args.cc, "--errors", "1000000",
-			"--spec", str(spec or args.spec), "--libsgl", str(libsgl or args.libsgl)], capture_output=True, text=True)
+			"--spec", str(spec or args.spec), "--libsgl", str(libsgl or args.libsgl), *extra], capture_output=True,
+			text=True)
 		out = r.stdout + r.stderr
 		problems = [f"nothing says {e}" for e in expect if not re.search(e, out, re.M)]
 		if r.returncode != code:
@@ -1480,12 +2029,12 @@ def controls(args):
 		finally:
 			shutil.rmtree(folder, ignore_errors=True)
 
-	def on_records(name, change, expect):
+	def on_records(name, change, expect, code=2):
 		folder = Path(tempfile.mkdtemp(prefix="sgl-list-control-"))
 		try:
 			shutil.copytree(args.spec, folder / "spec")
 			change(folder / "spec" / "sgl" / "records")
-			run_on(name, expect, spec=folder / "spec", code=2)
+			run_on(name, expect, spec=folder / "spec", code=code)
 		finally:
 			shutil.rmtree(folder, ignore_errors=True)
 
@@ -1499,6 +2048,9 @@ def controls(args):
 	for name in FILES + tuple(NOT_REPLAYED):
 		on_records(f"records/{name}.txt left out", lambda records, n=name: (records / f"{n}.txt").unlink(),
 			[rf"^FAIL records/{name}\.txt is missing$"])
+	for name in NOT_REPLAYED:
+		run_on(f"records/{name}.txt out of NOT_REPLAYED", [rf"^FAIL records/{name}\.txt: nothing replays it$"], code=2,
+			extra=("--drop-not-replayed", name))
 	on_records("a file of the list's that nothing replays",
 		lambda records: shutil.copy(records / "list_z.txt", records / "list_more.txt"),
 		[r"^FAIL records/list_more\.txt: nothing replays it$"])
@@ -1526,6 +2078,31 @@ def controls(args):
 	on_records("a model left out of records/list_models.txt",
 		lambda records: replace_line(records, "list_models", "    m1: points", None),
 		[r"^FAIL records/list_models\.txt:\d+: .* uses m1, which isn't given"])
+	# #386's items 10, 11, 13 and 16 in the records and sprite.md: each record read as it is, or not at all.
+	on_records("slDispPolygon without its second argument in records/list_models.txt (#386 item 10)",
+		lambda records: replace_line(records, "list_models", "slDispPolygon(&m1, 0)",
+			lambda line: line.replace("slDispPolygon(&m1, 0)", "slDispPolygon(&m1)", 1)),
+		[r"^FAIL records/list_models\.txt:\d+: can't be read: slDispPolygon\(&m1\)"])
+	on_records("a hex color without 0x in records/list_frames.txt (#386 item 11)",
+		lambda records: replace_line(records, "list_frames", "S(0x0100,", lambda line: line.replace("S(0x0100,", "S(0100,", 1)),
+		[r"^FAIL records/list_frames\.txt:\d+: can't be read: the color 0100"])
+	on_records("records/list_sprites.txt's texture table with texture 0 moved (#386 item 13)",
+		lambda records: (records / "list_sprites.txt").write_text((records / "list_sprites.txt").read_text(encoding="utf-8")
+			.replace("# The texture table given to slInitSystem: { 16, 16, 0x4000, 0x0210 }",
+			"# The texture table given to slInitSystem: { 16, 16, 0x4004, 0x0210 }", 1), encoding="utf-8", newline="\n"),
+		[r"^DIFF list_sprites ", r"^FAIL list_sprites: "], code=1)
+	on_records("records/list_models.txt without its texture table (#386 item 13)",
+		lambda records: (records / "list_models.txt").write_text("\n".join(line for line in
+			(records / "list_models.txt").read_text(encoding="utf-8").split("\n")
+			if not line.startswith("# The texture table")), encoding="utf-8", newline="\n"),
+		[r"^FAIL records/list_models\.txt's head: can't be read: the texture table"])
+	on_records("sprite.md's dir 0012 with B first set, not turned over (#386 item 16)",
+		lambda records: (records.parent / "sprite.md").write_text((records.parent / "sprite.md").read_text(encoding="utf-8")
+			.replace("B first gives 0002 from 0012", "B first gives 0012 from 0012"), encoding="utf-8", newline="\n"),
+		[r"^FAIL sprite\.md: B first doesn't turn 0002's bits over"])
+	on_records("the program start at records/list_sprites.txt's line 252 moved a line on (#386 item 12)",
+		lambda records: replace_line(records, "list_sprites", "slSetSprite(", lambda line: line + "\n" + line),
+		[r"^DIFF list_sprites ", r"^FAIL list_sprites: "], code=1)
 
 	# What is left out, one more of one pair than LEFT_EXPECTED has (#18): the check must report it.
 	writer = new_writer(args)
@@ -1558,6 +2135,7 @@ def main():
 	parser.add_argument("--errors", type=int, default=40, help="how many differences to print")
 	parser.add_argument("--wrong", action="store_true", help="a wrong value in each file: only those must differ")
 	parser.add_argument("--controls", action="store_true", help="run the controls, on the PC")
+	parser.add_argument("--drop-not-replayed", metavar="NAME", help="a control's: the run without NAME in NOT_REPLAYED")
 	if "--cc" not in sys.argv:
 		import framecheck
 		framecheck.add_emulator_args(parser)
@@ -1568,6 +2146,10 @@ def main():
 		if not args.cc:
 			parser.error("--controls needs --cc")
 		return controls(args)
+	if args.drop_not_replayed:
+		if args.drop_not_replayed not in NOT_REPLAYED:
+			parser.error(f"{args.drop_not_replayed} isn't in NOT_REPLAYED")
+		del NOT_REPLAYED[args.drop_not_replayed]
 
 	folder = Path(args.keep).resolve() if args.keep else Path(tempfile.mkdtemp(prefix="sgl-list-"))
 	folder.mkdir(parents=True, exist_ok=True)

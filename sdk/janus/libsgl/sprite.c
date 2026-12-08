@@ -2,14 +2,17 @@
  *    Name:         sprite.c
  *    Description:  SGL's sprite module (#18, #271, #401): slSetSprite, slDispSprite4P and slDispSpriteHV, from
  *                  spec/sgl/sprite.md
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      30-11-2026
  *    Modified:     02-12-2026 (0.2.0: slDispSpriteHV with a turn, by #361's sine and rounding, #401)
+ *                  07-12-2026 (0.3.0: the command built in its SpriteBuf entry, the words it doesn't write kept, #509)
  *    Author:       Sebastian Toyos
  *
- *    Each call makes its command and takes its slot of the frame's list (list.c), which keeps its own copy: a
- *    SPRITE, a SPR_ATTR and the FIXED array can change as soon as the call returns. Each one returns 1 when the
- *    command is in the list and 0 when it isn't. sdk/tests/sgl_list.py checks them against the records.
+ *    Each call makes its command in its entry of the frame's half of SpriteBuf (list.c), from the half's end: a
+ *    SPRITE, a SPR_ATTR and the FIXED array can change as soon as the call returns. The words a call doesn't write
+ *    keep what the entry held (sprite.md, "Where a command is built", #386 item 12): CMDLINK in all but
+ *    slSetSprite's, and XC, YC, XD and YD in slDispSpriteHV's scaled sprite. Each one returns 1 when the command is
+ *    in the list and 0 when it isn't. sdk/tests/sgl_list.py checks them against the records.
  */
 
 #include <stddef.h>
@@ -111,8 +114,8 @@ _sgl_dot(FIXED value)
 	return (uint16_t)((uint32_t)value >> SGL_FIXED_SHIFT);
 }
 
-/* The sprite's command in the frame's list at z, with its 16 words at 0, or NULL when its z or MaxPolygons
- * refuses it. The key is the whole part of z less the near plane. */
+/* The sprite's command in the frame's list at z, with its 16th word 0 and the others as its entry held them, or
+ * NULL when its z or MaxPolygons refuses it. The key is the whole part of z less the near plane. */
 static uint16_t *
 _sgl_sprite_add(FIXED z, const sgl_window_t *window)
 {
@@ -122,19 +125,7 @@ _sgl_sprite_add(FIXED z, const sgl_window_t *window)
 		return NULL;
 	}
 
-	sgl_slot_t * const slot = _sgl_list_take(1, 0);
-
-	if (slot == NULL) {
-		return NULL;
-	}
-
-	slot->kind = SGL_SLOT_COMMAND;
-	slot->key = _sgl_dot(z - near);
-	for (uint32_t k = 0; k < SGL_CMD_WORDS; k++) {
-		slot->as.command[k] = 0;
-	}
-
-	return slot->as.command;
+	return _sgl_list_sprite_take(_sgl_dot(z - near));
 }
 
 /* The words slDispSprite4P and slDispSpriteHV share. The table's entry is read here, when it draws (system.md,

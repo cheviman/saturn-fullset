@@ -1,19 +1,16 @@
 /**
  *    Name:         libsgl.h
  *    Description:  libsgl's own functions, which SGL doesn't have (#364): written by hand, not by gen_interface.py
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      05-12-2026
  *    Modified:     05-12-2026 (0.1.1: what the drawing calls wait for, #18)
+ *                  07-12-2026 (0.1.2: they wait for nothing, SpriteBuf's halves, #509)
  *    Author:       Sebastian Toyos
  *
- *    What libsgl's drawing calls wait for (#18). The first drawing call of a frame (slPutPolygon, slPutPolygonS,
- *    slPutPolygonX, slDispPolygon, the sprite calls, slSetSprite and slWindow) waits until the frame before has
- *    gone to VDP1 VRAM, which libsgl does in the V-blank-out after slSynch (list.c, _sgl_list_open). It never gives
- *    up waiting: a drawing call made where the V-blank-out can't be taken waits forever. That is from a V-blank-in
- *    or V-blank-out handler, from any handler at a priority level at or above
- *    the V-blank-out's, or with the SR's interrupt mask there, whenever slSynch has closed a frame that hasn't gone
- *    out yet (slSynch returned at once, SynchCount below 0, or the call comes between slSynch and the V-blank-out).
- *    //? Whether SGL waits there too, and for how long, isn't in spec/: libsgl doesn't refuse the call, it waits.
+ *    What libsgl's drawing calls wait for (#18, #509): nothing. A frame builds its commands in the half of SpriteBuf
+ *    the one before didn't use (spec/sgl/sprite.md, "Where a command is built"), so a frame that slSynch closed can
+ *    go to VDP1 VRAM at the next V-blank-out while the next one is made. Only slSynch waits, before it writes
+ *    SortList again, for the transfer that the V-blank-out started from it to end (list.c, _sgl_list_close).
  */
 
 #ifndef LIBSGL_H
