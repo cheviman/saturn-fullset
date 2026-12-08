@@ -2160,6 +2160,24 @@ python3 sdk/tests/main_args.py build/sdk
 python3 sdk/tests/main_args.py build/sdk --control old-call
 ```
 
+C11's atomics link and work (#497): GCC's default atomic model on the SH-2 is none, so every read-modify-write of an
+`_Atomic` object, and every load or store wider than a word, is a call to an `__atomic_*` or `__sync_*` function,
+and libjanus gives them all ([`libc/atomic/atomic.c`](janus/libjanus/libc/atomic/atomic.c)), for 1, 2, 4 and 8 bytes
+and the generic size. Each one masks its CPU's interrupts (SR's mask at 15) and takes a lock byte with `TAS.B`, whose
+read and write the bus doesn't let the other SH-2 between (SH7604 hardware manual 7.10, p. 202), so an operation is
+atomic against both an interrupt and the other CPU. The cache has no snooping (8.5.3, p. 227): an object both CPUs
+share is reached through its cache-through address (`__uncached`, or `CPU_CACHE_THROUGH`), as any data the two
+share. `atomic_flag` is a `TAS.B` of its own byte, lock-free; `atomic_is_lock_free` says no for the rest. The check,
+[`tests/atomics`](tests/atomics): every operation at every size against the value C11 gives (97 cases), and two races
+of `atomic_fetch_add` on one counter, the main program against an FRT interrupt and the master against the slave,
+whose sum must be every add; the control, `--control plain`, links an `__atomic_fetch_add_4` that is a plain read,
+add and write, and both sums must come out short.
+
+```
+python3 sdk/tests/atomics.py build/sdk
+python3 sdk/tests/atomics.py build/sdk --control plain
+```
+
 An existing C library builds against Janus as it is and its own tests pass (#48): cJSON (MIT), at the commit the
 submodule [`tests/cjson/cJSON`](tests/cjson) pins (v1.7.19; `git submodule update --init sdk/tests/cjson/cJSON`).
 Its Unity suite is one disc per test program, as cJSON's own CMake makes one executable per test, with Janus's
@@ -2183,7 +2201,7 @@ An extended standard library builds against Janus with a Saturn platform and its
 submodules tinycthread, tiny-regex-c and lz4. The fork's Saturn platform is `GBL_SATURN`, set from `__SH2__` (and from
 `CMAKE_SYSTEM_PROCESSOR sh2` in its CMake). Janus has libfiber, cooperative fibers with no scheduler and no mutex, so
 libGimbal is built threadless: tinycthread's `TINYCTHREAD_ENABLE_THREADS` off, as libGimbal's GameCube and Wii builds
-do, and tinycthread compiled with `-matomic-model=soft-imask`, since Janus has no `__atomic_*` functions. Loads of
+do; its atomics are Janus's `__atomic_*` calls (#497). Loads of
 unaligned words go through `memcpy` on the Saturn (`GBL_STRICT_ALIGNMENT`), since the SH-2 takes an address error on a
 longword access off a 4-byte boundary. The suite is libGimbal's own GimbalTests, 52 suites and 1126 cases on the host;
 it does not fit in the 1 MB of high work RAM (about 2.2 MB of suites and 1 MB of library code), so the fork's

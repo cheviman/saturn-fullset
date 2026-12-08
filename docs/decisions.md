@@ -7563,7 +7563,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `__atomic_*_2` calls that neither libgcc nor Janus gives on sh2eb-elf (undefined at link). tinycthread is compiled
   with `-matomic-model=soft-imask`: the SH-2 has no atomic instruction but `TAS.B`, and GCC's soft-imask model masks
   interrupts in SR around the operation, inline. Janus giving the `__atomic_*` calls is an issue proposed in #95's
-  report.
+  report. **Since #497** (08-12-2026) Janus gives them and the fork compiles tinycthread with GCC's default model.
 - **Unaligned words through `memcpy`:** the SH-2 takes an address error on a longword access off a 4-byte boundary
   (SH7604 hardware manual, table 4.6, p. 71), and libGimbal's murmur hash loaded words from any offset of its key.
   `GBL_STRICT_ALIGNMENT` is 1 on the Saturn (and the Dreamcast, GameCube and Vita, which have the same rule).
@@ -8103,6 +8103,31 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `--control old-call` fails 4 of 5 (argc 101608404, argv 0), as it must. libGimbal's fork drops its own argc and
   argv (b643496, branch `r11-libc-saturn`) and its 13 discs pass as before. Not measured: Linux and macOS (the
   round's join), the console.
+
+### C11's atomics are libjanus's calls, under a TAS.B lock with interrupts masked (#497, 08-12-2026)
+
+- **Chosen: Janus gives the `__atomic_*_N` and `__sync_*_N` calls** (`libc/atomic/atomic.c`), and GCC's default
+  atomic model for sh2eb-elf, none, stays. Not chosen: a default `-matomic-model`. `soft-imask` masks the CPU's own
+  interrupts and nothing more, so it is no atomic between the master and the slave, and even with it the 8-byte and
+  generic sizes and `__atomic_is_lock_free` stay calls; `soft-gusa` and `soft-tcb` need a kernel's cooperation that
+  Janus doesn't have, `hard-llcs` an SH-4A instruction.
+- **Why it holds** (SH7604 hardware manual): `TAS.B` doesn't release the bus between its read and its write (7.10,
+  p. 202), so it is the one instruction both SH-2s can't interleave; its read is always cache-through and its write
+  updates a matching cache line (8.4.4, p. 221); the cache has no snooping (8.5.3, p. 227), so the lock byte is
+  reached through its cache-through alias (address | 20000000H, table 7.3, p. 134). Each call raises SR's mask to 15
+  (2.1.2, p. 16; the NMI, level 16, can't be masked, 4.4.1, p. 72), takes the lock, does the operation and gives
+  both back. `atomic_flag` is `TAS.B` on its own byte (`__GCC_ATOMIC_TEST_AND_SET_TRUEVAL` is 128, the bit `TAS.B`
+  sets) and needs no lock. Data both CPUs share must be read and written through the cache-through partition, as
+  always; the calls don't purge caches.
+- **The check** (`sdk/tests/atomics.py`): 97 cases, every operation at 1, 2, 4 and 8 bytes, a 12-byte struct,
+  `atomic_flag`, `__sync` and `is_lock_free` against C11's values; 200,000 adds against an FRT interrupt every 50
+  ticks (`irq 200000 27303 227303`) and 200,000 a CPU against the slave (`cpus 200000 200000 400000`, the slave at 17
+  of its adds when the master started): 104 checks pass. The control, an `__atomic_fetch_add_4` that is a plain read,
+  add and write, ends both races short (202,116 of 203,607 and 252,140 of 400,000) with both races run. 45 atomic
+  and sync symbols are in the program. libGimbal's fork drops its `-matomic-model=soft-imask` (ab010cb, branch
+  `r11-libc-saturn` on `saturn`'s cd19b7f): `sdk/tests/libgimbal.py` passes as before, 13 discs and 1126 cases as the
+  host's, the control and the ram discs, and GimbalTests_0_6 calls Janus's `___atomic_fetch_add_2`. Not measured:
+  Linux and macOS, the console.
 
 ## Hardware on the bench
 
