@@ -8561,3 +8561,28 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   native as discs from copies of list.c (no command: END in table 3; the size not less 1: 0140 for 013F; the 16th
   written 0: 0000 for 5A5A) and on the PC in `--controls` (no command, the size, and a command in TV_704x480 too).
   Not measured: the console, Linux, macOS.
+- **Round 10 of 07-12-2026, joined and checked once for each platform** (#500-#523 that need no console). Eleven
+  branches over 977c661d: the link (#500 #501 #502), libgimbal's fork (#503), libsgl's system, polygons, lists and
+  scroll (#504 #506 #507 #508 #509 #510 #511 #514 #521), the emulator's SCSP at sample grain (#515), its DMA timing
+  (#520) and the DIVU's flag (#519), and the spec side's #505, #513, #522 and #523. The joint run was on tree 5dde6b54;
+  three tests changed after it (below), and the final tree is 196760dc.
+  - **Windows** (MSVC 19.50, Ninja SDK): the emulator's ctest passes 75 of 75. 366 steps: 330 pass, 26 are controls
+    and known failures, and 10 failed. Four of the 10 were the run's PATH, not the SDK: sgl_list and sgl_registers
+    on the host's MinGW gcc, each with and without its controls, need `D:/msys64/mingw64/bin` on PATH for its DLLs,
+    and the run's PATH lacked it. Rerun with it, all four pass (#270: 5928 states of the 5928). subdir_project
+    failed in ar ("could not create temporary file ... Permission denied") while the run was building, and
+    passed alone. The ten games, run before the joint run on 9922a75e (every emulator branch in, sgl-list touches
+    no emu/ file), against 977c661d's headless: 31 of 45 frames the same and 14 differ. 44 of the 45 PNGs are
+    byte-equal to r10-emu-scsp's own A/B, whose report explains its differences: #515's segment cut moves the
+    moment. The 45th, Daytona's 3600, differs from scsp's alone too: the same attract scene a moment apart, #520's
+    DMA timing on top of #515.
+  - **Linux** (WSL, GCC 13.3, Ninja): the emulator's ctest passes 64 of 64; the 609 programs hash the same as on
+    Windows. 302 steps: 284 pass, 12 are controls and known failures, and 6 failed.
+  - **The failures on both platforms:** game2d's features (the text with A down) fails on 977c661d too, from an
+    emulator change between 0deaa7d8 and 977c661d: #527, not this round's. bus_timing's dual S_NOPS_CT_M_HWRAM_RL is
+    #347's program-dependent error. assets_cc0 fails on Linux as before this round. Three tests were fixed after
+    the run and rerun alone, on both platforms, on the final tree: fix16_mat33_cxx (its rows control met #502's
+    stack ASSERT before ld named the constructor; it is a disc now), song.py and sound_replay.py (#515's
+    sample-grain SCSP: be9a20f7 and 960346cc, each backed by a probe; the emulator was right). The three pass on
+    both platforms. They change tests only: no SDK or emulator file.
+  - **Not measured:** macOS; the console (#512 #516 #517 #518 #524 wait for it).
