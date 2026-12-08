@@ -8641,7 +8641,11 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     (12 lines a row, 8 dots a letter), shows the TV's screen from about dot -28 to 341 and line -17 to 234, the Pong's
     -23 to 343 and -20 to 235, and `O-554`'s left edge at about dot -26: the same framing. The pages draw nothing
     outside 320 x 224 (text from dot 8, lines 16 to 191).
-    //? What Sebas calls going past the margin on B and C isn't known: no edge of the picture moved.
+    A commercial game on the same TV (Golden Axe The Duel's intro, `goldenaxe-frame.jpg`) fills it with a black band
+    of about 5.2% of the screen's height at the top and 3.7% at the bottom; B's page puts its 224 lines with 6.7% and
+    4.4%. The picture's centre sits within about a line and a half of the game's, under what the photos measure.
+    //? What Sebas calls going past the margin on B and C isn't known: no edge of the picture moved. The pages' text
+    //? starts at dot 8 and line 16, outside the usual title-safe inset of a tenth of the picture; on this TV all of it shows.
 
 ## Hardware on the bench
 
