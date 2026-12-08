@@ -28,6 +28,19 @@ extern void vdp_sync_vblank_in_set(callback_handler_t callback_handler,
 extern void vdp_sync_vblank_out_set(callback_handler_t callback_handler,
   void *work);
 
+/* The VBLANK-IN interrupt's last callback (#547, #484): called at the end of
+ * the handler, after the VDP2 registers' commit and the transfers it waits
+ * for, where vdp_sync_vblank_in_set's callback comes before them. It runs in
+ * the interrupt, at its level; a callback may lower the CPU's interrupt mask.
+ * libsgl's slIntFunction (spec/sgl/system.md) calls the program's function
+ * from it, after the transfer as SGL does. */
+#define vdp_sync_vblank_in_after_clear() do {                                  \
+    vdp_sync_vblank_in_after_set(NULL, NULL);                                  \
+} while (false)
+
+extern void vdp_sync_vblank_in_after_set(callback_handler_t callback_handler,
+  void *work);
+
 /* The queue runs on SCU DMA level 1, whose transfer byte count is 12 bits: one
  * transfer moves at most 4 KB, a count of 0 being the 4 KB, and a longer count
  * keeps its low 12 bits (the native emulator's SystemBus::_scuDmaCount, which

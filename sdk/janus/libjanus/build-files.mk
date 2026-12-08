@@ -382,10 +382,12 @@ INSTALL_HEADER_FILES+= \
 	./scu/bus/b/vdp/:vdp.h:janus/ \
 	./scu/bus/b/vdp/:vdp1.h:janus/ \
 	./scu/bus/b/vdp/vdp1/:cmdt.h:janus/vdp1/ \
+	./scu/bus/b/vdp/vdp1/:corners.h:janus/vdp1/ \
 	./scu/bus/b/vdp/vdp1/:env.h:janus/vdp1/ \
 	./scu/bus/b/vdp/vdp1/:map.h:janus/vdp1/ \
 	./scu/bus/b/vdp/vdp1/:vram.h:janus/vdp1/ \
 	./scu/bus/b/vdp/:vdp2.h:janus/ \
+	./scu/bus/b/vdp/vdp2/:access.h:janus/vdp2/ \
 	./scu/bus/b/vdp/vdp2/:cram.h:janus/vdp2/ \
 	./scu/bus/b/vdp/vdp2/:fields.h:janus/vdp2/ \
 	./scu/bus/b/vdp/vdp2/:map.h:janus/vdp2/ \

@@ -4,7 +4,7 @@ Name:         sgl_list.py
 Description:  libsgl's VDP1 list, sprites and flat models against spec/sgl/records/list_*.txt (#18, #271): writes
               the records' calls as programs, runs them on the PC or on the native emulator, and compares VDP1's
               command tables word by word and what each call returned.
-Version:      0.11.0
+Version:      0.12.0
 Created:      30-11-2026
 Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_sines.txt, #401)
               05-12-2026 (0.3.0: what is left out is a counted result, LEFT_EXPECTED; nothing written past END
@@ -23,6 +23,8 @@ Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_
               marks it, #509, #511)
               07-12-2026 (0.11.0: system.md's frames with a negative frame count, negative.c on the PC and the
               native, #505)
+              08-12-2026 (0.12.0: #513's two records replayed, list_corners_turned.txt and list_corners_quads.txt;
+              NOT_REPLAYED empty; Janus's VDP headers on the PC, broken in the controls with --janus-vdp, #526)
 Author:       Sebastian Toyos
 
 The calls, their arguments, the models, the texture table and the expected values are read from spec/ at run time and
@@ -42,7 +44,11 @@ command doesn't write is what the program's earlier commands left in its SpriteB
 Where the records' lines came from another program (PROGRAM_STARTS) or another file's scenarios ran in the middle
 (SHARED_PROGRAM), the run does the same. Each slDispSprite4P call of list_corners.txt with dir 0002 is made again with
 dir 0012, 0022 and 0032, its CMDCTRL turned over by sprite.md's rule (#386 item 16). list_corners_out.txt's lines are 32 calls a frame, all
-at the record's z, so their commands are in call order: the record compares CMDCTRL and the four corners. list_limits.txt's parts are programs with their work
+at the record's z, so their commands are in call order: the record compares CMDCTRL and the four corners.
+list_corners_turned.txt's lines are slDispSpriteHV calls with an angle, 32 a frame the same way: the command's words
+are computed here from sprite.md's sine and corners, in the order the line's CMDCTRL gives. list_corners_quads.txt's
+lines are the corners the projection gave: each quad is its own model at z 160 with the unit matrix, where a unit is
+a dot, so the command gets the line's corners (#526). list_limits.txt's parts are programs with their work
 area's sizes: on the PC one program runs every file and changes the sizes, on the native each file and each part
 is a disc.
 
@@ -86,6 +92,7 @@ file, a line or a value in the records), and each one must fail for its own reas
 
 import argparse
 import hashlib
+import math
 import os
 import re
 import shutil
@@ -98,6 +105,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 SPEC_ROOT = ROOT / "spec"
 LIBSGL = ROOT / "sdk" / "janus" / "libsgl"
+# Janus's VDP headers, which libsgl's list and sprite modules include (vdp1/corners.h, #484, #526).
+JANUS_VDP = ROOT / "sdk" / "janus" / "libjanus" / "scu" / "bus" / "b" / "vdp"
 PROJECT = HERE / "sgl_list"
 
 # A model's point more than this from the center, in dots, has no rule (polygon.md, "Points very far out").
@@ -123,16 +132,11 @@ SAFETY_FRAMES = 1500
 SWEEP_FRAME = 500	# replay.c's
 
 FILES = ("list_frames", "list_sort", "list_depth", "list_sprites", "list_corners", "list_models", "list_limits", "list_z",
-	"list_turns", "list_sines", "list_corners_out")
+	"list_turns", "list_sines", "list_corners_out", "list_corners_turned", "list_corners_quads")
 # The records nothing replays yet, each with its reason: a list checked as LEFT_EXPECTED is, so a record that appears
 # and isn't here fails the run (check_files), and so does one of these that is missing; --drop-not-replayed is the
-# controls' way to take one out, which must fail too.
-NOT_REPLAYED = {
-	"list_corners_quads": "slPutPolygon's corner put first with all four outside (sprite.md, #513), which libsgl doesn't"
-		" do yet (#526)",
-	"list_corners_turned": "slDispSpriteHV's corner put first with an angle and all four outside (sprite.md, #513), which"
-		" libsgl doesn't do yet (#526)",
-}
+# controls' way to take one out, which must fail too. Empty since #526 replays sprite.md's two records of #513.
+NOT_REPLAYED = {}
 
 # The calls whose value the records print.
 RETURNING = r"(?:slSetSprite|slDispSpriteHV|slDispSprite4P|slPutPolygon|slPutPolygonS|slDispPolygon|S|H|D|P|L)"
@@ -281,7 +285,11 @@ def fixed(text):
 # list_z.txt says its other arguments are list_sort.txt's S, H and D; list_sines.txt was read as list_turns.txt
 # was (texture 0, 16 dots across, checked against that table); list_corners_out.txt gives texno 0 and no table, and
 # compares only CMDCTRL and the corners, which slDispSprite4P takes from the call (sprite.md), not from the table.
-TEXTURES_FROM = {"list_z": "list_sort", "list_sines": "list_turns", "list_corners_out": "list_sort"}
+# list_corners_quads.txt draws no texture. list_corners_turned.txt's head gives its three textures in words of its own
+# ("0 is 16 by 16 dots (CGadr 3550, HVsize 0210), ..."), read by TEXTURES_LISTED.
+TEXTURES_FROM = {"list_z": "list_sort", "list_sines": "list_turns", "list_corners_out": "list_sort",
+	"list_corners_quads": "list_sort"}
+TEXTURES_LISTED = r"(\d+) is (\d+) by (\d+)(?: dots)? \((?:CGadr )?([0-9A-F]{4}), (?:HVsize )?([0-9A-F]{4})\)"
 TEXTURES_MAX = 16	# replay_textures' entries: more than any record's table
 
 
@@ -290,6 +298,12 @@ def texture_table(spec, name):
 	source = TEXTURES_FROM.get(name, name)
 	where = f"records/{source}.txt's head"
 	head = " ".join(line[1:].strip() for line in read_lines(spec, source) if line.startswith("#"))
+	listed = re.search(r"one of (\w+) textures: (.*?\))\.", head)
+	if listed:
+		found = re.findall(TEXTURES_LISTED, listed.group(2))
+		if [int(f[0]) for f in found] != list(range(len(found))) or not found or len(found) > TEXTURES_MAX:
+			raise SpecError(f"{where}: can't be read: {listed.group(2)[:100]}")
+		return [(int(w), int(h), int(c, 16), int(s, 16)) for _n, w, h, c, s in found]
 	m = re.search(r"The texture table given to slInitSystem: (\{.*?\})\.", head)
 	if not m:
 		# list_turns.txt: "as in list_sprites.txt, the same texture table ({ .. }, .. { .. })"
@@ -1047,6 +1061,269 @@ def write_corners_out(writer, name):
 	writer.count.words += len(entries) * bin(CORNERS_OUT_MASK).count("1")
 
 
+# #513's two records (#526): the corner put first with all four outside, for slDispSpriteHV with an angle and for
+# slPutPolygon. Both are frames of calls at one z, so their commands are in call order, CORNERS_OUT_GROUP a frame;
+# "# part N" goes back to slInitSystem's window, "# from here: slWindow(...)" sets one at the head of each frame.
+# The words compared: CMDCTRL, the four corners and the 16th; for the sprites also CMDPMOD, CMDCOLR, CMDSRCA,
+# CMDSIZE and CMDGRDA, which the head gives (the call's atrb, its number, the texture's, gstb).
+TURNED_MASK = 0x7FFD | WORD_LAST_BIT
+QUADS_Z = 160		# where a unit is a dot: the screen's distance after slInitSystem (polygon.md, "The projection")
+QUADS_PER_FRAME = CORNERS_OUT_GROUP
+
+# sprite.md's sine (#361), as its section states it: the step i = angle >> 1, its quarter i >> 13 and k = i & 8191;
+# v(k) the true sine 65536 sin(2 pi k / 32768) rounded down, plus 2 below 4096 and 1 from it; the second and fourth
+# quarters go down from 8191 - k, the third and fourth are the NOT of the first two's. The cosine is the sine of the
+# angle plus 4000H.
+HV_QUARTER_STEPS = 8192
+HV_HALF_QUARTER = 4096
+HV_STEPS = 32768
+HV_LOW_ADD = 2
+HV_HIGH_ADD = 1
+HV_QUARTER_TURN = 0x4000
+# dir's bits 11 to 8, the zoom point: its column (left, middle, right: 1 to 3) in the low two bits, its row (top,
+# middle, bottom) in the high two; a code with either 0 is invalid and takes A, the center (sprite.md).
+HV_ZOOM_CENTER = 0xA
+CTRL_TURNS = 0x0030	# CMDCTRL's bits 4 (across) and 5 (down)
+
+
+def hv_sine(angle):
+	i = (angle & 0xFFFF) >> 1
+	quarter, k = i >> 13, i & (HV_QUARTER_STEPS - 1)
+	step = (HV_QUARTER_STEPS - 1 - k) if quarter & 1 else k
+	v = math.floor(65536 * math.sin(2 * math.pi * step / HV_STEPS)) + (HV_LOW_ADD if step < HV_HALF_QUARTER else HV_HIGH_ADD)
+	return v if quarter < 2 else ~v
+
+
+def hv_corners(x, y, sx, sy, angle, code, width, height):
+	"""sprite.md's four corners of slDispSpriteHV with an angle, A to D before the zoom point's turn, in FIXED."""
+	s, c = hv_sine(angle), hv_sine(angle + HV_QUARTER_TURN)
+	w, h = width * sx, height * sy
+	half = lambda v: -(-v // 2) if v < 0 else v // 2  # noqa: E731	C's division by 2, as sprite.c's (exact: sides of 8)
+	px, py = half(w * ((code & 3) - 1)), half(h * ((code >> 2) - 1))
+	p = lambda a, b: (a * b) >> 16  # noqa: E731	[a b]: divided by 65536 and rounded down
+	a = (x + p(py, s) - p(px, c), y - p(px, s) - p(py, c))
+	b = (a[0] + p(w, c), a[1] + p(w, s))
+	d = (a[0] - p(h, s), a[1] + p(h, c))
+	cc = (b[0] - p(h, s), b[1] + p(h, c))
+	return [a, b, cc, d]
+
+
+def corner_order(turns):
+	"""The call's corner each of the command's A to D is, after the turns CMDCTRL shows (sprite.md)."""
+	order = [0, 1, 2, 3]
+	if turns & 0x10:
+		order = [order[1], order[0], order[3], order[2]]
+	if turns & 0x20:
+		order = [order[3], order[2], order[1], order[0]]
+	return order
+
+
+def corners_parts(lines, name):
+	"""[(line number, window or None, text)] of a #513 record, its "# part" and "# from here" marks followed."""
+	out, window, marks = [], None, 0
+	for number, line in enumerate(lines, 1):
+		m = re.fullmatch(r"# from here: (slWindow\([-\d, x0-9A-F]*\))", line)
+		if m:
+			window, marks = m.group(1), marks + 1
+			continue
+		if re.fullmatch(r"# part \d+", line):
+			window = None
+			continue
+		if line and not line.startswith("#"):
+			out.append((number, window, line))
+	if not marks:
+		raise SpecError(f"records/{name}.txt: the part in another window isn't marked")
+	return out
+
+
+def corners_groups(parts):
+	"""The lines in frames of CORNERS_OUT_GROUP, a frame never across a window's change."""
+	groups = []
+	for number, window, line in parts:
+		if not groups or len(groups[-1]["lines"]) == CORNERS_OUT_GROUP or groups[-1]["window"] != window:
+			groups.append({"name": f"line {number}", "window": window, "lines": []})
+		groups[-1]["lines"].append((number, line))
+	return groups
+
+
+def corners_window_code(prefix, groups):
+	"""The C that sets a frame's window: slInitSystem's back (replay_reset) or the record's slWindow."""
+	windows = sorted({g["window"] for g in groups if g["window"]})
+	out = ["static void", f"{prefix}_window(uint32_t window)", "{", "\tswitch (window) {", "\tcase 0:",
+		"\t\treplay_reset();\t/* slInitSystem's window */", "\t\tbreak;"]
+	for k, w in enumerate(windows, 1):
+		out += [f"\tcase {k}:", f"\t\t{w};", "\t\tbreak;"]
+	return out + ["\tdefault:", "\t\tbreak;", "\t}", "}", ""], windows
+
+
+def write_corners_turned(writer, name):
+	"""list_corners_turned.txt (#513): slDispSpriteHV with an angle and all four corners outside -> its CMDCTRL, or
+	"returned 0". The command's corners are sprite.md's, in the order CMDCTRL's turns say."""
+	lines = read_lines(writer.spec, name)
+	head = " ".join(line[1:].strip() for line in lines if line.startswith("#") and not line.startswith("# from here"))
+	where = f"records/{name}.txt's head"
+	z, atrb, gstb = need(re.search(r"Every call: z (\d+\.\d+), atrb ([0-9A-F]{4}), gstb (\d+),", head), where,
+		"the call").groups()
+	table = texture_table(writer.spec, name)
+	groups = corners_groups(corners_parts(lines, name))
+	entries = []
+	for g in groups:
+		g["first"], g["returns"] = len(entries), []
+		for number, line in g["lines"]:
+			at = f"records/{name}.txt:{number}"
+			m = need(re.fullmatch(r"([0-9A-F]{8}) ([0-9A-F]{8}) ([0-9A-F]{8}) ([0-9A-F]{8}) ([0-9A-F]{4}) ([0-9A-F]{4})"
+				r" (\d+) -> (?:([0-9A-F]{4})|returned 0)", line), at, line)
+			x, y, sx, sy = (int(v, 16) - (1 << 32) * (int(v, 16) >> 31) for v in m.groups()[:4])
+			angle, dir_, texno = int(m.group(5), 16), int(m.group(6), 16), int(m.group(7))
+			if texno >= len(table) or angle == 0:
+				raise SpecError(f"{at}: texture {texno} isn't in the head's table, or the angle is 0")
+			code = (dir_ >> 8) & 0xF
+			code = code if (code & 3) and (code >> 2) else HV_ZOOM_CENTER
+			drawn = m.group(8) is not None
+			ctrl, words = 0, [0] * 8
+			if drawn:
+				ctrl = int(m.group(8), 16)
+				base = (dir_ & 0xFF) | (code << 8)
+				if (ctrl ^ base) & ~CTRL_TURNS:
+					raise SpecError(f"{at}: CMDCTRL {ctrl:04X} isn't dir's low byte and zoom point with its turns")
+				corners = hv_corners(x, y, sx, sy, angle, code, table[texno][0], table[texno][1])
+				order = corner_order(ctrl ^ base)
+				words = [(corners[order[j]][i] >> 16) & 0xFFFF for j in range(4) for i in range(2)]
+				ctrl = writer.maybe_wrong(ctrl, g["name"])
+			g["returns"].append("1" if drawn else "0")
+			entries.append((x, y, sx, sy, angle, dir_, texno, ctrl, words, drawn))
+	window_code, windows = corners_window_code("corners_turned", groups)
+	out = ["typedef struct {", "\tFIXED x, y, sx, sy;", "\tuint16_t angle, dir;", "\tuint8_t texno, drawn;",
+		"\tuint16_t ctrl;\t\t/* the command's CMDCTRL, as the record has it */",
+		"\tuint16_t corners[8];\t/* its corners, A to D, x and y: sprite.md's in CMDCTRL's order */",
+		"} corners_turned_t;", "", "static const corners_turned_t corners_turned[] = {"]
+	for x, y, sx, sy, angle, dir_, texno, ctrl, words, drawn in entries:
+		out.append(f"\t{{ {x}, {y}, {sx}, {sy}, 0x{angle:04X}, 0x{dir_:04X}, {texno}, {int(drawn)}, 0x{ctrl:04X},"
+			" { " + ", ".join(f"0x{v:04X}" for v in words) + " } },")
+	out += ["};", "", "typedef struct {", "\tconst char *name;", "\tconst char *returns;", "\tuint16_t first;",
+		"\tuint16_t count;", "\tuint8_t window;", "} corners_turned_group_t;", "",
+		"static const corners_turned_group_t corners_turned_groups[] = {"]
+	for g in groups:
+		out.append(f'\t{{ "{g["name"]}", "{" ".join(g["returns"])}", {g["first"]}, {len(g["lines"])}, '
+			f'{windows.index(g["window"]) + 1 if g["window"] else 0} }},')
+	out += ["};", ""] + window_code + [
+		"static void", "corners_turned_run(void)", "{",
+		"\tfor (uint32_t g = 0; g < sizeof(corners_turned_groups) / sizeof(corners_turned_groups[0]); g++) {",
+		"\t\tconst corners_turned_group_t * const group = &corners_turned_groups[g];",
+		"\t\tuint32_t table = 0;", "",
+		"\t\treplay_case(group->name);", "\t\tcorners_turned_window(group->window);",
+		"\t\tfor (uint32_t k = 0; k < group->count; k++) {",
+		"\t\t\tconst corners_turned_t * const call = &corners_turned[group->first + k];",
+		f"\t\t\tFIXED pos[5] = {{ call->x, call->y, toFIXED({z}), call->sx, call->sy }};", "",
+		f"\t\t\treplay_returned(slDispSpriteHV(pos, &(SPR_ATTR){{ call->texno, 0x{atrb}, (uint16_t)(group->first + k),"
+		f" {gstb}, call->dir }}, (ANGLE)call->angle));",
+		"\t\t}", "\t\treplay_frame();", "\t\treplay_returns(group->returns, true);",
+		"\t\tfor (uint32_t k = 0; k < group->count; k++) {",
+		"\t\t\tconst corners_turned_t * const call = &corners_turned[group->first + k];",
+		f"\t\t\treplay_command_t expected = {{ 0x{TURNED_MASK:04X}, {{ 0 }} }};", "",
+		"\t\t\tif (!call->drawn) {", "\t\t\t\tcontinue;", "\t\t\t}",
+		"\t\t\texpected.words[0] = call->ctrl;",
+		f"\t\t\texpected.words[2] = 0x{atrb};",
+		"\t\t\texpected.words[3] = (uint16_t)(group->first + k);",
+		"\t\t\texpected.words[4] = replay_textures[call->texno].CGadr;",
+		"\t\t\texpected.words[5] = replay_textures[call->texno].HVsize;",
+		"\t\t\tfor (uint32_t j = 0; j < 8; j++) {", "\t\t\t\texpected.words[6 + j] = call->corners[j];", "\t\t\t}",
+		f"\t\t\texpected.words[14] = {gstb};",
+		f"\t\t\treplay_command({TABLE_FIRST} + table++, &expected);", "\t\t}",
+		f"\t\treplay_end({TABLE_FIRST} + table);", "\t}", "}", ""]
+	drawn = sum(e[9] for e in entries)
+	writer.top += out
+	writer.body.append("\tcorners_turned_run();")
+	writer.count.cases += len(groups)
+	writer.count.ends += len(groups)
+	writer.count.values += len(entries)
+	writer.count.commands += drawn
+	writer.count.words += drawn * bin(TURNED_MASK).count("1")
+
+
+def write_corners_quads(writer, name):
+	"""list_corners_quads.txt (#513): slPutPolygon quads with all four corners outside -> the command's CMDCTRL.
+	The line gives the corners the projection gave, not the points, so each quad is put where a unit is a dot (z at
+	the screen's distance, the unit matrix): its command gets the line's corners, which are what the rule reads."""
+	lines = read_lines(writer.spec, name)
+	head = " ".join(line[1:].strip() for line in lines if line.startswith("#") and not line.startswith("# from here"))
+	where = f"records/{name}.txt's head"
+	face = need(re.search(r"one face \(normal \(([^)]*)\), vertices ([\d ]+), (\w+_Plane), (SORT_\w+), (\w+),"
+		r" its color the call's number, dir (\w+)\), the unit matrix", head), where, "the quad's face")
+	normal, vertices, plane, sort, mode, direction = face.groups()
+	orders = dict(re.findall(r"([0-9A-F]{4}): ([A-D](?: [A-D]){3})", head))
+	ctrl_as_given = need(re.search(r"([0-9A-F]{4}): as given\)", head), where, "the CMDCTRL with the corners as given")
+	if len(orders) != 3:
+		raise SpecError(f"{where}: the corners' order for each CMDCTRL isn't given")
+	orders[ctrl_as_given.group(1)] = "A B C D"
+	orders = {int(ctrl, 16): ["ABCD".index(c) for c in order.split()] for ctrl, order in orders.items()}
+	groups = corners_groups(corners_parts(lines, name))
+	entries = []
+	for g in groups:
+		g["first"] = len(entries)
+		for number, line in g["lines"]:
+			at = f"records/{name}.txt:{number}"
+			m = need(re.fullmatch(r"((?:\((-?\d+), (-?\d+)\) ?){4}) -> ([0-9A-F]{4})", line), at, line)
+			corners = [(int(x), int(y)) for x, y in re.findall(r"\((-?\d+), (-?\d+)\)", m.group(1))]
+			ctrl = int(m.group(4), 16)
+			if len(corners) != 4 or ctrl not in orders:
+				raise SpecError(f"{at}: can't be read: {line[:100]}")
+			words = [corners[orders[ctrl][j]][i] & 0xFFFF for j in range(4) for i in range(2)]
+			entries.append((corners, writer.maybe_wrong(ctrl, g["name"]), words))
+	window_code, windows = corners_window_code("corners_quads", groups)
+	out = ["typedef struct {", "\tint16_t points[8];\t/* the call's corners, A to D, x and y */",
+		"\tuint16_t ctrl;\t\t/* the command's CMDCTRL, as the record has it */",
+		"\tuint16_t corners[8];\t/* the command's corners, in CMDCTRL's order */", "} corners_quads_t;", "",
+		"static const corners_quads_t corners_quads[] = {"]
+	for corners, ctrl, words in entries:
+		out.append("\t{ { " + ", ".join(str(v) for c in corners for v in c) + f" }}, 0x{ctrl:04X}, {{ "
+			+ ", ".join(f"0x{v:04X}" for v in words) + " } },")
+	out += ["};", "", "typedef struct {", "\tconst char *name;", "\tconst char *returns;", "\tuint16_t first;",
+		"\tuint16_t count;", "\tuint8_t window;", "} corners_quads_group_t;", "",
+		"static const corners_quads_group_t corners_quads_groups[] = {"]
+	for g in groups:
+		out.append(f'\t{{ "{g["name"]}", "{" ".join("1" for _l in g["lines"])}", {g["first"]}, {len(g["lines"])}, '
+			f'{windows.index(g["window"]) + 1 if g["window"] else 0} }},')
+	out += ["};", "",
+		"/* One model a call: SGL reads it at slSynch (sprite.md, \"When SGL reads a model\"). */",
+		f"static POINT corners_quads_points[{QUADS_PER_FRAME}][4];",
+		f"static POLYGON corners_quads_faces[{QUADS_PER_FRAME}];",
+		f"static ATTR corners_quads_attributes[{QUADS_PER_FRAME}];",
+		f"static PDATA corners_quads_models[{QUADS_PER_FRAME}];", ""] + window_code + [
+		"static void", "corners_quads_run(void)", "{",
+		"\tfor (uint32_t g = 0; g < sizeof(corners_quads_groups) / sizeof(corners_quads_groups[0]); g++) {",
+		"\t\tconst corners_quads_group_t * const group = &corners_quads_groups[g];", "",
+		"\t\treplay_case(group->name);", "\t\tcorners_quads_window(group->window);",
+		"\t\tslPushMatrix();", "\t\tslUnitMatrix(CURRENT);",
+		"\t\tfor (uint32_t k = 0; k < group->count; k++) {",
+		"\t\t\tconst corners_quads_t * const call = &corners_quads[group->first + k];", "",
+		"\t\t\tfor (uint32_t j = 0; j < 4; j++) {",
+		"\t\t\t\tcorners_quads_points[k][j][0] = (FIXED)call->points[j * 2] * 65536;",
+		"\t\t\t\tcorners_quads_points[k][j][1] = (FIXED)call->points[j * 2 + 1] * 65536;",
+		f"\t\t\t\tcorners_quads_points[k][j][2] = toFIXED({float(QUADS_Z)});", "\t\t\t}",
+		f"\t\t\tcorners_quads_faces[k] = (POLYGON){{ {units(triple(normal))}, {{ {', '.join(vertices.split())} }} }};",
+		f"\t\t\tcorners_quads_attributes[k] = (ATTR){{ {plane}, {sort}, 0, {mode}, (uint16_t)(group->first + k), 0,"
+		f" (uint16_t){direction} }};",
+		"\t\t\tcorners_quads_models[k] = (PDATA){ corners_quads_points[k], 4, &corners_quads_faces[k], 1,",
+		"\t\t\t    &corners_quads_attributes[k] };",
+		"\t\t\treplay_returned(slPutPolygon(&corners_quads_models[k]));",
+		"\t\t}", "\t\tslPopMatrix();", "\t\treplay_frame();", "\t\treplay_returns(group->returns, true);",
+		"\t\tfor (uint32_t k = 0; k < group->count; k++) {",
+		"\t\t\tconst corners_quads_t * const call = &corners_quads[group->first + k];",
+		f"\t\t\treplay_command_t expected = {{ 0x{CORNERS_OUT_MASK:04X}, {{ 0 }} }};", "",
+		"\t\t\texpected.words[0] = call->ctrl;",
+		"\t\t\tfor (uint32_t j = 0; j < 8; j++) {", "\t\t\t\texpected.words[6 + j] = call->corners[j];", "\t\t\t}",
+		f"\t\t\treplay_command({TABLE_FIRST} + k, &expected);", "\t\t}",
+		f"\t\treplay_end({TABLE_FIRST} + group->count);", "\t}", "}", ""]
+	writer.top += out
+	writer.body.append("\tcorners_quads_run();")
+	writer.count.cases += len(groups)
+	writer.count.ends += len(groups)
+	writer.count.values += len(entries)
+	writer.count.commands += len(entries)
+	writer.count.words += len(entries) * bin(CORNERS_OUT_MASK).count("1")
+
+
 def write_call_line(writer, name, number, line, quad=None, case=None):
 	"""One line of list_sprites.txt, list_corners.txt or list_turns.txt: one call -> what it returned; its command."""
 	where = f"records/{name}.txt:{number}"
@@ -1357,6 +1634,10 @@ def write_run(writer, name, only_part=None):
 		write_z(writer, name)
 	elif name == "list_corners_out":
 		write_corners_out(writer, name)
+	elif name == "list_corners_turned":
+		write_corners_turned(writer, name)
+	elif name == "list_corners_quads":
+		write_corners_quads(writer, name)
 	elif name in ("list_turns", "list_sines"):
 		write_turns(writer, name)
 	else:
@@ -1531,7 +1812,7 @@ def run_pc(args, folder):
 	(folder / "sgl_host_map.h").write_text("/* none */\n", encoding="utf-8")
 	libsgl = Path(args.libsgl)
 	exe = folder / ("t.exe" if os.name == "nt" else "t")
-	includes = [x for path in (PROJECT, folder, libsgl, libsgl / "include") for x in ("-I", str(path))]
+	includes = [x for path in (PROJECT, folder, libsgl, libsgl / "include", Path(args.janus_vdp)) for x in ("-I", str(path))]
 	cmd = [args.cc, "-std=c11", "-O1", "-DSGL_HOST_TEST", "-Wall", "-Wno-int-to-pointer-cast",
 		"-o", str(exe), *includes, str(cases),
 		str(PROJECT / "replay.c"), str(PROJECT / "work.c"),
@@ -1896,14 +2177,43 @@ BROKEN = (
 	("the limit across", "sprite.c", "#define SGL_LIMIT_X\t320", "#define SGL_LIMIT_X\t321", "list_z"),
 	("slDispSpriteHV's x by its whole part", "sprite.c", "_sgl_x_allowed(whole_x, window)",
 		"_sgl_x_allowed(pos[SGL_POS_X], window)", "list_z"),
-	("the corner inside the window", "list.c", "(x <= right) && (y >= top)", "(x < right) && (y >= top)", "list_corners"),
-	("CMDCTRL turned over across", "list.c", "command[SGL_CMD_CTRL] ^= SGL_CTRL_FLIP_ACROSS;", "", "list_corners"),
-	("CMDCTRL turned over down", "list.c", "command[SGL_CMD_CTRL] ^= SGL_CTRL_FLIP_DOWN;", "", "list_corners"),
+	("the corner inside the window", "janus/vdp1/corners.h", "(x <= right) && (y >= top)", "(x < right) && (y >= top)",
+		"list_corners"),
+	("CMDCTRL turned over across", "janus/vdp1/corners.h", "table[VDP1_CORNERS_CTRL_WORD] ^= VDP1_CORNERS_DIR_ACROSS;", "",
+		"list_corners"),
+	("CMDCTRL turned over down", "janus/vdp1/corners.h", "table[VDP1_CORNERS_CTRL_WORD] ^= VDP1_CORNERS_DIR_DOWN;", "",
+		"list_corners"),
 	("the four outside: -v - 1 below 0", "list.c", "return (v >= 0) ? v : (-v - 1);", "return (v >= 0) ? v : -v;",
 		"list_corners_out"),
 	("the four outside: the earliest on a tie", "list.c", "if (weight < least) {", "if (weight <= least) {",
 		"list_corners_out"),
-	("the four outside: A by its signs", "list.c", "if ((xa < 0) != (ya < 0)) {", "if (false) {", "list_corners_out"),
+	("the four outside: A by its signs", "list.c",
+		"if ((vdp1_corners_x(command, VDP1_CORNERS_A) < 0) != (vdp1_corners_y(command, VDP1_CORNERS_A) < 0)) {",
+		"if (false) {", "list_corners_out"),
+	# #513's records (#526, sprite.md): slDispSpriteHV with an angle takes the sprites' rule after the zoom point's
+	# turn, slPutPolygon the polygons' rule; each broken as sprite.md's controls were.
+	("the turned four outside: -v - 1 below 0", "list.c", "return (v >= 0) ? v : (-v - 1);", "return (v >= 0) ? v : -v;",
+		"list_corners_turned"),
+	("the turned four outside: the earliest on a tie", "list.c", "if (weight < least) {", "if (weight <= least) {",
+		"list_corners_turned"),
+	("the turned four outside: after the zoom point's turn", "sprite.c",
+		"\tif (column == SGL_HV_ZOOM_FAR) {\n\t\tvdp1_corners_start_at(command, VDP1_CORNERS_B);\n\t}\n"
+		"\tif (row == SGL_HV_ZOOM_FAR) {\n\t\tvdp1_corners_start_at(command, VDP1_CORNERS_D);\n\t}\n"
+		"\t_sgl_list_corners_turn(command, window, false);\n",
+		"\t_sgl_list_corners_turn(command, window, false);\n"
+		"\tif (column == SGL_HV_ZOOM_FAR) {\n\t\tvdp1_corners_start_at(command, VDP1_CORNERS_B);\n\t}\n"
+		"\tif (row == SGL_HV_ZOOM_FAR) {\n\t\tvdp1_corners_start_at(command, VDP1_CORNERS_D);\n\t}\n",
+		"list_corners_turned"),
+	("the quads' four outside: -v - 1 below 0", "list.c", "return (v >= 0) ? v : (-v - 1);", "return (v >= 0) ? v : -v;",
+		"list_corners_quads"),
+	("the quads' four outside: the earliest on a tie", "list.c", "if (weight < smallest) {", "if (weight <= smallest) {",
+		"list_corners_quads"),
+	("the quads' four outside: A compared too", "list.c",
+		"for (uint32_t k = VDP1_CORNERS_A; k < VDP1_CORNERS_COUNT; k++) {",
+		"for (uint32_t k = VDP1_CORNERS_B; k < VDP1_CORNERS_COUNT; k++) {", "list_corners_quads"),
+	("the quads' four outside: the polygons' rule, not the sprites'", "list.c",
+		"first = polygon ? _sgl_corner_outside_polygon(command) : _sgl_corner_outside_sprite(command);",
+		"first = _sgl_corner_outside_sprite(command);", "list_corners_quads"),
 	("a scaled size less 1", "sprite.c", "(uint16_t)(dots - 1) : 0", "(uint16_t)dots : 0", "list_sprites"),
 	("slSetSprite's own LINK", "sprite.c", "command[SGL_CMD_LINK] = sprite->LINK;", "", "list_sprites"),
 	# The 16th word (#509, sprite.md): written 0 as #386 item 14 read it. No record fails it, as their VRAM held 0
@@ -1937,8 +2247,9 @@ BROKEN = (
 	("the halves alternating", "list.c", "\t_sgl_list.half ^= 1;", "\t_sgl_list.half ^= 0;", "list_sprites"),
 	("slPutPolygon's faces from the half's start", "list.c", "model->from_end ? _sgl_entry_from_end() : _sgl_entry_from_start()",
 		"_sgl_entry_from_end()", "list_models"),
-	("dir's direction bits turned over, not set", "list.c", "command[SGL_CMD_CTRL] ^= SGL_CTRL_FLIP_ACROSS;",
-		"command[SGL_CMD_CTRL] |= SGL_CTRL_FLIP_ACROSS;", "list_corners"),
+	("dir's direction bits turned over, not set", "janus/vdp1/corners.h",
+		"table[VDP1_CORNERS_CTRL_WORD] ^= VDP1_CORNERS_DIR_ACROSS;", "table[VDP1_CORNERS_CTRL_WORD] |= VDP1_CORNERS_DIR_ACROSS;",
+		"list_corners"),
 	("SortListSize", "list.c", "if (count >= (SortListSize / SGL_TRANSFER_BYTES))",
 		"if (count > (SortListSize / SGL_TRANSFER_BYTES))", "list_limits:sort_list"),
 	("the perspective's scale cut to 16.16", "polygon.c", "point->x = (int16_t)(((int64_t)point->view[SGL_X] * scale) >> 32);",
@@ -1997,10 +2308,11 @@ BROKEN = (
 def controls(args):
 	bad = 0
 
-	def run_on(name, expect, spec=None, libsgl=None, code=1, extra=()):
+	def run_on(name, expect, spec=None, libsgl=None, code=1, extra=(), janus_vdp=None):
 		nonlocal bad
 		r = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--cc", args.cc, "--errors", "1000000",
-			"--spec", str(spec or args.spec), "--libsgl", str(libsgl or args.libsgl), *extra], capture_output=True,
+			"--spec", str(spec or args.spec), "--libsgl", str(libsgl or args.libsgl), "--janus-vdp",
+			str(janus_vdp or args.janus_vdp), *extra], capture_output=True,
 			text=True)
 		out = r.stdout + r.stderr
 		problems = [f"nothing says {e}" for e in expect if not re.search(e, out, re.M)]
@@ -2017,7 +2329,9 @@ def controls(args):
 		folder = Path(tempfile.mkdtemp(prefix="sgl-list-control-"))
 		try:
 			shutil.copytree(args.libsgl, folder / "libsgl")
-			source = folder / "libsgl" / file
+			shutil.copytree(args.janus_vdp, folder / "vdp")
+			# "janus/..." is a file of Janus's VDP headers (the generic part, #484), the rest libsgl's.
+			source = (folder / "vdp" / file[len("janus/"):]) if file.startswith("janus/") else (folder / "libsgl" / file)
 			text = source.read_text(encoding="utf-8")
 			if text.count(old) != 1:
 				print(f"FAIL control {rule}: {file} has its text {text.count(old)} times")
@@ -2025,7 +2339,7 @@ def controls(args):
 				continue
 			source.write_text(text.replace(old, new), encoding="utf-8", newline="\n")
 			run_on(f"the code without {rule}", [rf"^DIFF {re.escape(where)} ", rf"^FAIL {re.escape(where)}: "],
-				libsgl=folder / "libsgl")
+				libsgl=folder / "libsgl", janus_vdp=folder / "vdp")
 		finally:
 			shutil.rmtree(folder, ignore_errors=True)
 
@@ -2117,7 +2431,7 @@ def controls(args):
 	bad += found != 1
 
 	r = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--cc", args.cc, "--wrong", "--spec", str(args.spec),
-		"--libsgl", str(args.libsgl)], capture_output=True, text=True)
+		"--libsgl", str(args.libsgl), "--janus-vdp", str(args.janus_vdp)], capture_output=True, text=True)
 	print(f"{'FAIL' if r.returncode else 'ok  '} control a wrong value in each file:")
 	print("\n".join("     " + line for line in r.stdout.splitlines() if line.startswith(("ok", "FAIL", "     "))))
 	bad += r.returncode != 0
@@ -2131,6 +2445,8 @@ def main():
 	parser.add_argument("--cc", help="on the PC, with this C compiler (gcc or clang)")
 	parser.add_argument("--spec", default=str(SPEC_ROOT), help="read this copy of spec/ (the controls')")
 	parser.add_argument("--libsgl", default=str(LIBSGL), help="on the PC, build this copy of libsgl (the controls')")
+	parser.add_argument("--janus-vdp", default=str(JANUS_VDP), help="on the PC, with this copy of Janus's VDP headers"
+		" (the controls')")
 	parser.add_argument("--keep", help="work in this folder and keep it")
 	parser.add_argument("--errors", type=int, default=40, help="how many differences to print")
 	parser.add_argument("--wrong", action="store_true", help="a wrong value in each file: only those must differ")

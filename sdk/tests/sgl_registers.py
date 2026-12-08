@@ -5,10 +5,11 @@ Description:  libsgl's register functions against spec/'s records (#18, #270): f
               makes its calls in order from slInitSystem's base state (spec/sgl/system.md, m224) and compares
               SGL's copy of the registers after each with what the record says differs from the base, every one
               of the 144 words. Built and run on the PC.
-Version:      0.3.0
+Version:      0.4.0
 Created:      28-11-2026
-Modified:     07-12-2026 (0.3.0: the rotation parameter functions, #380's rules, the bytes past 11FH and the
-              controls on copies of scroll.c, #521)
+Modified:     08-12-2026 (0.4.0: slScrAutoDisp's two records, forward and reversed, and its broken copies with the
+              lines scroll.md says each misses, #531), 07-12-2026 (0.3.0: the rotation parameter functions, #380's
+              rules, the bytes past 11FH and the controls on copies of scroll.c, #521)
 Author:       Sebastian Toyos
 
 The calls, their arguments and the expected values are read from spec/ at run time, never copied into this script
@@ -28,7 +29,10 @@ ones before it left:
   slBMPalette, slColRate, slPriority and slZoomMode, which must write nothing outside SGL's copy (guard words
   around it, sgl_internal.h); slMakeKtable's table against the SHA-256 scroll.md gives; and
   records/slScrMatSet.txt, for slScrMatSet and slScrMatConv. The rotation tables are compared in VDP2 VRAM after
-  the V-blank's copy (_sgl_rotation_commit).
+  the V-blank's copy (_sgl_rotation_commit);
+- slScrAutoDisp (#522, #531): records/slScrAutoDisp.txt and slScrAutoDisp_banks.txt, every line from the base state
+  (in the resolution it names), forward and reversed, its return as the header's bool and every register; a call
+  that didn't return must fail and write nothing.
 
 Nothing is left out in silence. These fail, with the file and the line: a section or a file of records that is
 missing, a line that can't be read, a call the headers can't make, a run whose number of lines isn't the one spec/
@@ -43,7 +47,8 @@ section contradicts is in SET_ASIDE with its reason, and the later rule has its 
 --source compiles that file instead of libsgl's module; --spec reads another copy of spec/ (the controls'); --cc
 is the PC's C compiler (cc, gcc or clang; cl is not taken: the test needs C11). --controls runs this script on
 copies of spec/ with one thing wrong in each, and on copies of libsgl's scroll.c with one rule broken in each
-(source_control), and every one must fail for its own reason.
+(source_control), and every one must fail for its own reason; slScrAutoDisp's broken copies must miss as many
+lines of its records as scroll.md says each of them misses.
 """
 
 import argparse
@@ -78,10 +83,7 @@ README_LINES = r"gives the registers of all (\d+)\s+lines"
 
 # The functions libsgl doesn't have: what spec/ doesn't give for them, and the issue that asks for it.
 LEFT = {
-	"scroll": {
-		"slScrAutoDisp": "the rule that chooses its cycle patterns isn't derived yet: scroll.md has the record of"
-			" them, not the rule (#522)",
-	},
+	"scroll": {},
 }
 
 # The runs of the old records that can't be replayed whole, by function and run, with the reason. None since #380
@@ -934,8 +936,93 @@ def map_nbg2_runs(spec, name, start, lines, regs, known, secs):
 	return Run(name, "#380", steps)
 
 
+# The resolutions records/slScrAutoDisp_banks.txt's lines name, as TVMD's fields (ST-058-R2 2.4, TV Screen Mode
+# Register: HRESO, bits 2 to 0, 0 to 3 for 320, 352, 640 and 704 dots; LSMD, bits 7 and 6, 3 for double-density
+# interlace, 448 lines with VRESO 0), set over the base state's TVMD (m224, 8100H: HRESO, LSMD and VRESO 0). What
+# the call reads of TVMD is HRESO (scroll.md); the other registers a resolution's base state has (SPCTL) are left as
+# m224's in both the copy and what it is compared with.
+TVMD_HRESO_MASK = 0x0007
+TVMD_LSMD_SHIFT = 6
+TVMD_LSMD_MASK = 0x00C0
+RESOLUTIONS = {"TV_320x224": (0, 0), "TV_352x224": (1, 0), "TV_640x224": (2, 0), "TV_704x224": (3, 0),
+	"TV_320x448": (0, 3)}
+AUTO_FILES = ("slScrAutoDisp", "slScrAutoDisp_banks")
+AUTO_RETURNS = {"00000000": "false", "FFFFFFFF": "true"}
+AUTO_NO_RETURN = "did not return within 120 frames"
+
+
+def auto_disp_line(line, where, regs, known, base):
+	"""One line of slScrAutoDisp's records: (its text, C, the registers that differ from the base state). Each line
+	starts from the base state; the call's 32 bits are checked as the header's bool (FFFFFFFFH true, 0 false), and a
+	call that didn't return must fail (true) and write nothing (scroll.md: the rule fails every one)."""
+	m = re.fullmatch(r"(?:\[(\w+)\] )?(.*) -> (.*)", line)
+	if not m or (m.group(1) and m.group(1) not in RESOLUTIONS):
+		raise SpecError(f"{where}: can't be read: {line[:80]}")
+	parts = statements(m.group(2))
+	call = parts[-1]
+	if not re.fullmatch(r"slScrAutoDisp\(0x[0-9A-F]+\)", call):
+		raise SpecError(f"{where}: its last statement isn't a call of slScrAutoDisp: {call[:80]}")
+	code = [f"memcpy(_sgl_vdp2_copy, base, sizeof(base)) /* the base state before every line */"]
+	expected = {}
+	tvmd = base[regs["TVMD"] >> 1]
+	if m.group(1):
+		hreso, lsmd = RESOLUTIONS[m.group(1)]
+		tvmd = (tvmd & ~(TVMD_HRESO_MASK | TVMD_LSMD_MASK)) | hreso | (lsmd << TVMD_LSMD_SHIFT)
+		code.append(f"_sgl_vdp2_copy[0x{regs['TVMD']:03X} >> 1] = 0x{tvmd:04X} /* {m.group(1)} */")
+	code += [statement_code(s, where, regs, known) for s in parts[:-1]]
+	if m.group(3) == AUTO_NO_RETURN:
+		want = "true"
+		for s in parts[:-1]:
+			w = re.fullmatch(r"VDP2_([A-Z0-9]+) = 0x([0-9A-F]+)", s)
+			if not w:
+				raise SpecError(f"{where}: a statement this test can't follow: {s[:80]}")
+			expected[regs[w.group(1)]] = int(w.group(2), 16)
+	else:
+		r = re.fullmatch(r"returns ([0-9A-F]{8})(?:; (.*))?", m.group(3))
+		if not r or r.group(1) not in AUTO_RETURNS:
+			raise SpecError(f"{where}: can't be read: {m.group(3)[:80]}")
+		want = AUTO_RETURNS[r.group(1)]
+		# Two lines of the banks' record say "no register differs" where the others say "no VDP2 register differs".
+		state = r.group(2) or "no VDP2 register differs"
+		expected = line_state("no VDP2 register differs" if state == "no register differs" else state, where, regs)
+	if tvmd != base[regs["TVMD"] >> 1]:
+		expected.setdefault(regs["TVMD"], tvmd)
+	expected = {off: v for off, v in expected.items() if v != base[off >> 1]}
+	label = c_string(f"{where}: {call}")
+	code.append(f'{{ const bool r = {call}; if (r != {want}) {{ fails++; printf("DIFF slScrAutoDisp {label}: returns'
+		f' %d where the record gives {want}\\n", (int)r); }} }}')
+	return line, code, expected
+
+
+def auto_disp_runs(spec, name, start, lines, regs, known, secs):
+	"""slScrAutoDisp (#522, #531): each line of its two records from the base state, forward and reversed, the
+	return and every register compared. How many lines each has is what its section says."""
+	text = section_text(lines)
+	where = f"scroll.md:{start}"
+	first = int(search(r"The record has the (\d+) distinct lines", text, where, "records/slScrAutoDisp.txt's lines")
+		.group(1))
+	both = int(search(r"and the (\d+) lines of the two records", text, where, "the two records' lines").group(1))
+	counts = {"slScrAutoDisp": first, "slScrAutoDisp_banks": both - first}
+	base = base_regs()
+	runs = []
+	for file in AUTO_FILES:
+		shown = f"records/{file}.txt"
+		steps = []
+		for number, line in enumerate(read_text(os.path.join(spec, "sgl", "records", f"{file}.txt"), shown)
+				.split("\n"), 1):
+			if line.startswith("#") or not line:
+				continue
+			text_, code, expected = auto_disp_line(line, f"{shown}:{number}", regs, known, base)
+			steps.append(Step(f"{shown}:{number}", text_, code, expected))
+		for label, order in (("forward", steps), ("reversed", steps[::-1])):
+			runs.append(Run(name, f"{file} {label}", list(order), counts[file], f"its section in scroll.md"
+				f" (line {start})"))
+	return runs
+
+
 # What some functions have besides round 1 and round 2: (label, reader).
 OTHER_RUNS = {
+	"slScrAutoDisp": auto_disp_runs,
 	"slRparaInitSet": rpara_init_runs,
 	"slCurRpara": cur_rpara_runs,
 	"slMakeKtable": make_ktable_runs,
@@ -999,8 +1086,10 @@ def read_runs(spec, module, regs, known, only):
 		if name in OTHER_RUNS and module == "scroll":
 			try:
 				run = OTHER_RUNS[name](spec, name, start, lines, regs, known, secs)
-				runs.append(run)
-				found.append(run)
+				# A reader gives one run, or several (slScrAutoDisp's two records, forward and reversed).
+				more = run if isinstance(run, list) else [run]
+				runs += more
+				found += more
 			except SpecError as error:
 				errors.append(str(error))
 				found.append(None)
@@ -1449,7 +1538,9 @@ def controls(args):
 			and r"^FAIL scroll\.md:\d+: slPlaneNbg1 has no record of registers$"], [], 0, 2)
 
 	# Copies of libsgl's scroll.c with one rule broken in each (#521): the runs of the function must find it.
-	def source_control(name, functions, old, new, expect):
+	def source_control(name, functions, old, new, expect, lines=None):
+		"""lines: how many distinct lines of slScrAutoDisp's records the broken copy must miss, as scroll.md
+		gives it for that copy."""
 		nonlocal bad
 		folder = tempfile.mkdtemp(prefix="sgl-registers-source-")
 		try:
@@ -1462,9 +1553,15 @@ def controls(args):
 			command = [sys.executable, os.path.abspath(__file__), "--source", source, "--cc", args.cc]
 			for function in functions:
 				command += ["--function", function]
+			if lines is not None:
+				command += ["--errors", "1000000"]
 			changed = subprocess.run(command, capture_output=True, text=True)
 			out = changed.stdout + changed.stderr
 			problems += [f"nothing says {e}" for e in expect if not re.search(e, out, re.M)][:3]
+			if lines is not None:
+				missed = set(re.findall(r"^ +DIFF .*?(records/slScrAutoDisp\w*\.txt:\d+):", out, re.M))
+				if len(missed) != lines:
+					problems.append(f"it misses {len(missed)} lines of the records, where scroll.md says {lines}")
 			if changed.returncode != 1:
 				problems.append(f"it ended with code {changed.returncode}, not 1")
 			differences = len(re.findall(r"^ +DIFF ", out, re.M))
@@ -1522,6 +1619,46 @@ def controls(args):
 		"\t*_sgl_vdp2_reg(CLOFEN) |= screens;\n\t*_sgl_vdp2_reg(CLOFSL) |= screens;",
 		"\t*_sgl_vdp2_reg(CLOFEN) = screens;\n\t*_sgl_vdp2_reg(CLOFSL) |= screens;",
 		[r"DIFF slColOffsetBUse #380 .*register 0x110"])
+	# slScrAutoDisp (#531): the broken copies of its rule that scroll.md's "Measured (#522)" names, each with the
+	# number of lines of the two records it says that copy misses.
+	auto = section_text(secs["slScrAutoDisp"][1])
+
+	def auto_misses(words):
+		m = re.search(re.escape(words) + r", (\d+)", auto)
+		if not m:
+			raise AssertionError(f"scroll.md's slScrAutoDisp doesn't say \"{words}\" any more")
+		return int(m.group(1))
+
+	auto_diff = [r"DIFF slScrAutoDisp .*records/slScrAutoDisp"]
+	source_control("slScrAutoDisp, VRAM-B with the manual's table", ["slScrAutoDisp"],
+		"if (bank_b && !four && (pnd == SGL_AUTO_B_EXTRA_PND)) {", "if (0) {", auto_diff,
+		auto_misses("VRAM-B with the manual's table"))
+	source_control("slScrAutoDisp, VRAM-A with VRAM-B's table", ["slScrAutoDisp"],
+		"if (bank_b && !four && (pnd == SGL_AUTO_B_EXTRA_PND)) {", "if (!four && (pnd == SGL_AUTO_B_EXTRA_PND)) {",
+		auto_diff, auto_misses("VRAM-A with VRAM-B's table"))
+	source_control("slScrAutoDisp, a character read against its screen's last pattern name read", ["slScrAutoDisp"],
+		"first_pnd + (int32_t)(k / (cpd / pnd))", "first_pnd + (int32_t)(pnd - 1)", auto_diff,
+		auto_misses("or against the last one"))
+	source_control("slScrAutoDisp, a timing a read leaves set back to E", ["slScrAutoDisp"],
+		"\t\t\ttaken &= ~(1UL << at[i]);\n",
+		"\t\t\ttaken &= ~(1UL << at[i]);\n\t\t\trow[at[i]] = VDP2_VRAM_CYCP_CPU_RW;\n",
+		auto_diff, auto_misses("a timing a read leaves set back to E"))
+	source_control("slScrAutoDisp without F", ["slScrAutoDisp"],
+		"\t\trow[last + 1] = VDP2_VRAM_CYCP_NO_ACCESS;\n", "", auto_diff, auto_misses("no F"))
+	source_control("slScrAutoDisp with VRAM-B's row in CYCB0", ["slScrAutoDisp"],
+		"_sgl_auto_write(CYCB0L, CYCB0U, other_b);\n\t_sgl_auto_write(CYCB1L, CYCB1U, row_b);",
+		"_sgl_auto_write(CYCB1L, CYCB1U, other_b);\n\t_sgl_auto_write(CYCB0L, CYCB0U, row_b);", auto_diff,
+		auto_misses("VRAM-B's row in CYCB0"))
+	source_control("slScrAutoDisp with 1/2 winning over 1/4", ["slScrAutoDisp"],
+		"*reduction = quarter ? VDP2_ACCESS_REDUCTION_QUARTER : (half ? VDP2_ACCESS_REDUCTION_HALF :",
+		"*reduction = half ? VDP2_ACCESS_REDUCTION_HALF : (quarter ? VDP2_ACCESS_REDUCTION_QUARTER :", auto_diff,
+		auto_misses("the reduction bit for 1/2 winning over the one for 1/4"))
+	source_control("slScrAutoDisp with eight timings whatever the width", ["slScrAutoDisp"],
+		"== VDP2_ACCESS_HRESO_HIRES) ? VDP2_ACCESS_TIMINGS_HIRES :", "== VDP2_ACCESS_HRESO_HIRES) ? VDP2_ACCESS_TIMINGS :",
+		auto_diff, auto_misses("eight timings whatever the width"))
+	source_control("slScrAutoDisp with the blocks interleaved", ["slScrAutoDisp"],
+		"first_pnd + (int32_t)(k / (cpd / pnd))", "first_pnd + (int32_t)(k % pnd)", auto_diff,
+		auto_misses("the blocks interleaved (character read k to pattern name read k mod n)"))
 	print("ok" if bad == 0 else f"FAIL {bad} controls")
 	return 1 if bad else 0
 

@@ -6,9 +6,10 @@
 #               and with the two. fill fills VDP1's command tables with a mark first (#319). SGL_SYSTEM_CONTROL
 #               builds them as one of the controls: of libsgl's cells (#362), of the command tables (#319) or of
 #               the clock change's order (#514).
-# Version:      0.7.0
+# Version:      0.8.0
 # Created:      28-11-2026
 # Modified:     07-12-2026 (0.7.0: the order control, #514)
+#               08-12-2026 (0.8.0: slIntFunction's discs from records/intf.txt and their two controls, #547)
 # Author:       Sebastian Toyos
 
 cmake_minimum_required(VERSION 3.21)
@@ -30,8 +31,12 @@ add_subdirectory("${SATURN_SDK}" sdk)
 # (SGL_SYSTEM_CONTROL_EMPTY). The control of the command tables (#319): whole writes after slInitSystem every table
 # word libsgl leaves (SGL_SYSTEM_CONTROL_WHOLE, main.c), word one word more than system.md's (SGL_SYSTEM_CONTROL_WORD,
 # #350). Empty, the default, is the test itself.
-set(SGL_SYSTEM_CONTROL "" CACHE STRING "a control: twice, empty (#362), whole, word (#319), order (#514), or nothing")
-if(SGL_SYSTEM_CONTROL STREQUAL "twice")
+set(SGL_SYSTEM_CONTROL "" CACHE STRING
+	"a control: twice, empty (#362), whole, word (#319), order (#514), intf_once, intf_null, intf_ist (#547), or nothing")
+if(SGL_SYSTEM_CONTROL MATCHES "^intf_")
+	# slIntFunction's controls change only the intf discs, below.
+	set(_control "")
+elseif(SGL_SYSTEM_CONTROL STREQUAL "twice")
 	set(_control SGL_SYSTEM_CONTROL_TWICE)
 elseif(SGL_SYSTEM_CONTROL STREQUAL "empty")
 	set(_control SGL_SYSTEM_CONTROL_EMPTY)
@@ -44,7 +49,53 @@ elseif(SGL_SYSTEM_CONTROL STREQUAL "order")
 elseif(SGL_SYSTEM_CONTROL STREQUAL "")
 	set(_control "")
 else()
-	message(FATAL_ERROR "SGL_SYSTEM_CONTROL: twice, empty, whole, word, order or nothing, not '${SGL_SYSTEM_CONTROL}'")
+	message(FATAL_ERROR "SGL_SYSTEM_CONTROL: twice, empty, whole, word, order, intf_once, intf_null, intf_ist or nothing, not "
+		"'${SGL_SYSTEM_CONTROL}'")
+endif()
+
+# slIntFunction (#547, intf.c): records/intf.txt's runs, a disc each (sgl_system_intf_0 and on), built when
+# sgl_system.py gives the folder of the header it writes from the record (SGL_SYSTEM_INTF_DIR) and how many runs it
+# has (SGL_SYSTEM_INTF_RUNS). Its controls link a copy of libsgl's system.c changed at configure time, as
+# sgl_list_late's are (a system.c without the text stops the configure): intf_once calls the function once less (not
+# the first time), intf_null still calls the last one after slIntFunction(NULL), intf_ist doesn't write the SCU's IST
+# after the function (system.md's 0080). All three must fail.
+set(SGL_SYSTEM_INTF_DIR "" CACHE PATH "the folder of sgl_system.py's intf_runs.h, or nothing")
+set(SGL_SYSTEM_INTF_RUNS "0" CACHE STRING "how many runs intf_runs.h has")
+if(SGL_SYSTEM_INTF_DIR)
+	set(_libsgl "${SATURN_SDK}/janus/libsgl")
+	set(_intf_system "")
+	if(SGL_SYSTEM_CONTROL MATCHES "^intf_")
+		set(_intf_once_from "\tfunction();\n\tscu_ic_status_set(SGL_INTF_IST);")
+		set(_intf_once_to
+			"\tstatic uint32_t _sgl_intf_calls; /* intf_once */\n\n\tif (_sgl_intf_calls++ != 0) {\n\t\tfunction();\n\t}\n\tscu_ic_status_set(SGL_INTF_IST);")
+		set(_intf_null_from "\t_sgl_system.int_function = function;\n")
+		set(_intf_null_to "\tif (function != NULL) { /* intf_null */\n\t\t_sgl_system.int_function = function;\n\t}\n")
+		set(_intf_ist_from "\tscu_ic_status_set(SGL_INTF_IST);\n\tcpu_intc_mask_set(mask);")
+		set(_intf_ist_to "\tcpu_intc_mask_set(mask); /* intf_ist */")
+		file(READ "${_libsgl}/system.c" _system)
+		string(FIND "${_system}" "${_${SGL_SYSTEM_CONTROL}_from}" _at)
+		if(_at EQUAL -1)
+			message(FATAL_ERROR "${SGL_SYSTEM_CONTROL}: ${_libsgl}/system.c has no text to change")
+		endif()
+		set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_libsgl}/system.c")
+		string(REPLACE "${_${SGL_SYSTEM_CONTROL}_from}" "${_${SGL_SYSTEM_CONTROL}_to}" _changed "${_system}")
+		# file(CONFIGURE) and not file(WRITE), which ends the lines with CR LF on Windows (tests/file).
+		set(_intf_system "${CMAKE_CURRENT_BINARY_DIR}/system_${SGL_SYSTEM_CONTROL}.c")
+		file(CONFIGURE OUTPUT "${_intf_system}" CONTENT "${_changed}" @ONLY NEWLINE_STYLE UNIX)
+	endif()
+	math(EXPR _intf_last "${SGL_SYSTEM_INTF_RUNS} - 1")
+	foreach(_k RANGE ${_intf_last})
+		saturn_add_disc(sgl_system_intf_${_k}
+			SOURCES intf.c ${_intf_system}
+			LIBRARIES sgl
+			IP_TITLE "SATURN-FULLSET SGL SYSTEM"
+		)
+		target_compile_definitions(sgl_system_intf_${_k} PRIVATE INTF_RUN=${_k})
+		target_include_directories(sgl_system_intf_${_k} PRIVATE "${SGL_SYSTEM_INTF_DIR}")
+		if(_intf_system)
+			target_include_directories(sgl_system_intf_${_k} PRIVATE "${_libsgl}")
+		endif()
+	endforeach()
 endif()
 
 foreach(_mode IN ITEMS "224:0x0000" "240:0x0001" "256:0x0002" "704:0x001D" "pre:0x0000" "start:0x0000" "fill:0x0000")

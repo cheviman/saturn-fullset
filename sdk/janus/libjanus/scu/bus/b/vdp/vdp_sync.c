@@ -148,6 +148,7 @@ static callback_t _vdp1_put_callback;
 static callback_t _vdp1_render_callback;
 static callback_t _vdp1_transfer_over_callback;
 static callback_t _vblank_in_callback;
+static callback_t _vblank_in_after_callback;
 static callback_t _vblank_out_callback;
 static callback_list_t *_dma_callback_list;
 
@@ -313,6 +314,7 @@ void
 __vdp_sync_init(void)
 {
     callback_init(&_vblank_in_callback);
+    callback_init(&_vblank_in_after_callback);
     callback_init(&_vblank_out_callback);
 
     _state.flags = SYNC_FLAG_NONE;
@@ -322,6 +324,7 @@ __vdp_sync_init(void)
     _vdp2_init();
 
     vdp_sync_vblank_in_clear();
+    vdp_sync_vblank_in_after_clear();
     vdp_sync_vblank_out_clear();
 
     scu_ic_ihr_set(SCU_IC_INTERRUPT_VBLANK_IN, _vblank_in_handler);
@@ -668,6 +671,12 @@ void
 vdp_sync_vblank_out_set(callback_handler_t callback_handler, void *work)
 {
     callback_set(&_vblank_out_callback, callback_handler, work);
+}
+
+void
+vdp_sync_vblank_in_after_set(callback_handler_t callback_handler, void *work)
+{
+    callback_set(&_vblank_in_after_callback, callback_handler, work);
 }
 
 static void
@@ -1343,6 +1352,10 @@ _vblank_in_handler(void)
     state_flags &= ~SYNC_FLAG_VDP2_SYNC;
 
     _state.flags = state_flags;
+
+    /* Last, after the VDP2 registers' commit (#547): the callback may lower
+     * the interrupt mask, and by then this handler's own work is done. */
+    callback_call(&_vblank_in_after_callback);
 
     DEBUG_PRINTF("%s: Exit L%i\n", __function_name, __LINE__);
 }

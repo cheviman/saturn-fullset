@@ -2,10 +2,11 @@
  *    Name:         sgl_internal.h
  *    Description:  What libsgl's modules share (#18): the system state slInitSystem sets and SGL's copy of VDP2's
  *                  registers, from spec/sgl/system.md
- *    Version:      0.4.1
+ *    Version:      0.4.2
  *    Created:      28-11-2026
  *    Modified:     07-12-2026 (0.4.0: the copy between guard words on the PC, the rotation tables' copy, #521)
  *                  07-12-2026 (0.4.1: the tv modes, from system.c, which list.c reads too, #505)
+ *                  08-12-2026 (0.4.2: slIntFunction's function in the system state, #547)
  *    Author:       Sebastian Toyos
  *
  *    SGL keeps a copy of VDP2's registers 0x000 to 0x11E and writes it to VDP2 in the transfer after
@@ -99,6 +100,7 @@ typedef struct {
 	volatile bool commit_due;	/* slSynch asked for the copy at the next V-blank-in */
 	volatile uint32_t vblank_in_count;
 	volatile uint32_t vblank_out_count;
+	void (*volatile int_function)(void);	/* slIntFunction's, or NULL (system.md, #547) */
 } sgl_system_t;
 
 extern sgl_system_t _sgl_system;

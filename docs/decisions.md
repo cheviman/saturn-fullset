@@ -8307,6 +8307,66 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   toolchain: `program_specs.py` passes, `lwsec`'s function at 00200000H and its array at 00200028H, `LWRAM.BIN` 40
   bytes; `lwctl`'s at 06004A2CH and 0600CFF0H. **Not measured:** Linux and macOS.
 
+### slScrAutoDisp by #522's rule; the VDP2's access limits in Janus (#531, 08-12-2026)
+
+- **The VDP2's limits are Janus's, SGL's choice within them libsgl's** (#484). How many pattern-name and character
+  reads a screen needs by its reduction and colors (ST-058-R2 Tables 3.2 and 3.3, p.33-34), which timings a
+  character read may take after its pattern-name read (Table 3.4, p.34, and its four timings in high resolution),
+  the access codes (Table 3.5, p.40) and the packing of a cycle-pattern register go in
+  `libjanus/scu/bus/b/vdp/vdp2/access.h` (staged as `<vdp2/access.h>`), pure inline functions; `vram.h`'s codes
+  moved there. `scroll.c` keeps what scroll.md gives as SGL's: the banks' order, earliest-free placement with
+  backtracking, VRAM-B's extra timing, the codes a timing keeps, where F goes and which registers take the rows.
+- **Measured** (PC, `py sdk/tests/sgl_registers.py --cc gcc`, MinGW's gcc, 08-12-2026): both records, every line from
+  the base state in its resolution, forward and reversed: 6707 states with no difference (round 2's 19, the slScrAutoDisp
+  record 427 + 427, the banks record 2917 + 2917); the whole run 25570 states in 69 runs, #270's 5928 of 5928. The nine
+  broken copies of the rule, each read from scroll.md, miss as many lines as scroll.md gives: 249, 8, 94, 239, 2010,
+  1594, 250, 632 and 38.
+- **What stays `//?`**: the time a read takes (scroll.md doesn't model it: the placement is the search alone) and
+  HRESO 4 to 7, which take the 8 timings of the normal modes.
+
+### The corner put first with all four outside, for the turned sprites and the polygons (#526, 08-12-2026)
+
+- **The VDP1's rule is Janus's, SGL's choice libsgl's** (#484). Where a four-corner command's corners are, whether a
+  point is inside a rectangle and how a command starts at another corner and draws the same (the corners change
+  places and Dir turns over: ST-013-R3 7.6, p.124, "the inversions cancel each other out") go in
+  `libjanus/scu/bus/b/vdp/vdp1/corners.h` (staged as `<vdp1/corners.h>`). `list.c` keeps sprite.md's two rules for
+  which corner goes first with all four outside: the sprites' (A by its signs, then the least x' + y' of B, C and D)
+  and the polygons' (the least x' + y' of all four, A included); `sprite.c` turns slDispSpriteHV's corners for its
+  zoom point before either rule, through the same Janus function.
+- **Measured** (PC, `py sdk/tests/sgl_list.py --cc gcc`, 08-12-2026): records/list_corners_turned.txt's 3072 calls,
+  3071 commands with 15 words each and one return of 0, and records/list_corners_quads.txt's 3072 quads, CMDCTRL and
+  the corners, with no difference; every other record as before. The turned calls' corners are computed by the
+  script from sprite.md's sine and corners (not read from libsgl), and each quad is put where a unit is a dot (z 160,
+  the unit matrix), so its command gets the line's corners. `--controls`: 93 controls
+  fail as they must; the seven new ones (the turned rule's v', tie and zoom turn; the quads' v', tie, A compared and
+  the polygons' rule against the sprites') each fail in their record, and the four whose text moved to corners.h
+  break a copy of Janus's headers (`--janus-vdp`).
+- **Native** (`py sdk/tests/sgl_list.py <build/sdk-r11>`, r11-base's chevoz_headless, 08-12-2026): the same counts, 0
+  differences in both records and in every other file; late.c (#510) counts its V-blank-ins with slIntFunction now
+  (#547) and passes, its two controls failing as before.
+
+### slIntFunction from Janus's last V-blank-in callback (#547, 08-12-2026)
+
+- **The call is Janus's, its order SGL's** (#484). Janus's V-blank-in handler calls the program's callback before
+  its VDP2 commit; system.md puts SGL's function after the transfer of the registers, so Janus gets a second callback
+  at the handler's end (`vdp.h`, `vdp_sync_vblank_in_after_set`), and libsgl calls the function from it at interrupt
+  mask 0, then writes 0080 to the SCU's IST, as system.md gives it.
+- **The replay's functions last what the record measured**, not LOOPS turns: a turn of Sega's compiled loop isn't one
+  of ours. `sgl_system.py` reads each step's first call from its start mark to its end mark (121115, 58557, 64611,
+  68647 and 1044 master cycles) and intf.c waits that long on the FRT.
+- **Measured** (`py sdk/tests/sgl_system.py <build/sdk-r11> --intf-only`, r11-base's chevoz_headless, 08-12-2026):
+  all six runs print the record's lines: the counts (6 or 12 in 6 slSynch, 0 after NULL) and where the program stops,
+  after quick in intf_f1, intf_f1_6800 and intf_f2_6800, to the end in the other three. The stop is the chips' answer
+  to libsgl doing what SGL does: with `--control intf_ist` (no IST write) those three go on to the end, their mid
+  function called twice a frame. `--control intf_once` (the function called once less) fails in all six,
+  `--control intf_null` (still called after NULL) in the three that reach NULL.
+- **intf.c's lines go to VDP2 VRAM, not the SCI**: sent over the SCI between steps they took V-blank-ins, SynchCount
+  went below 0 with the third argument at 2 and the next step's slSynch returned at once (11 and 10 calls in place of
+  12; 5 in place of 6 in quick with 1), where the record's program printed without changing its counts. The dump at
+  frame 1200 holds them, a run that stops included.
+- **What stays `//?`**: whether SGL writes the IST with no function set, and whether its mask goes back before or
+  after that write; what a function that ends past the V-blank-out does is the chips' answer to these writes.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

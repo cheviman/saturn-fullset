@@ -14,6 +14,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+#include <vdp2/access.h>
 #include <vdp2/map.h>
 
 __BEGIN_DECLS
@@ -90,27 +91,7 @@ typedef struct vdp2_vram_ctl {
     vdp2_vram_ctl_mode_t vram_mode;
 } __aligned(4) vdp2_vram_ctl_t;
 
-#define VDP2_VRAM_CYCP_PNDR_NBG0   0x0 /* NBG0 pattern name data read */
-#define VDP2_VRAM_CYCP_PNDR_NBG1   0x1 /* NBG1 pattern name data read */
-#define VDP2_VRAM_CYCP_PNDR_NBG2   0x2 /* NBG2 pattern name data read */
-#define VDP2_VRAM_CYCP_PNDR_NBG3   0x3 /* NBG3 pattern name data read */
-#define VDP2_VRAM_CYCP_CHPNDR_NBG0 0x4 /* NBG0 character pattern name data read */
-#define VDP2_VRAM_CYCP_CHPNDR_NBG1 0x5 /* NBG1 character pattern name data read */
-#define VDP2_VRAM_CYCP_CHPNDR_NBG2 0x6 /* NBG2 character pattern name data read */
-#define VDP2_VRAM_CYCP_CHPNDR_NBG3 0x7 /* NBG3 character pattern name data read */
-#define VDP2_VRAM_CYCP_VCSTDR_NBG0 0xC /* NBG0 vertical cell scroll table data read */
-#define VDP2_VRAM_CYCP_VCSTDR_NBG1 0xD /* NBG0 vertical cell scroll table data read */
-#define VDP2_VRAM_CYCP_CPU_RW      0xE /* CPU read/write */
-#define VDP2_VRAM_CYCP_NO_ACCESS   0xF /* No access */
-
-/* Pattern name data read */
-#define VDP2_VRAM_CYCP_PNDR(n) ((n) & 0x03)
-
-/* Character pattern name data read */
-#define VDP2_VRAM_CYCP_CHPNDR(n)        (((n) & 0x03) + 0x04)
-
-/* Vertical cell scroll table data read */
-#define VDP2_VRAM_CYCP_VCSTDR(n)        (((n) & 0x01) + 0x0C)
+/* The access commands (VDP2_VRAM_CYCP_*) are in <vdp2/access.h>, with the rules of the timings (#531). */
 
 typedef struct vdp2_vram_cycp_bank {
     /*

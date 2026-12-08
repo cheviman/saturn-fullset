@@ -2,12 +2,14 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.8.0
+	Version:      0.9.0
 	Created:      28-11-2026
 	Modified:     07-12-2026 (0.6.3: SpriteBuf's entries and halves, sgl_list.py's counts, #509, #511; 0.7.0:
 	              slPerspective, the projection, the options of a face, #506, #507, #508; 0.7.1: both joined; 0.7.2:
 	              a table's 16th word never written, #509, #511; 0.8.0: a negative frame count's clearing command,
 	              #505)
+	              08-12-2026 (0.9.0: slScrAutoDisp, #531; the corners with all four outside, #526; slIntFunction,
+	              #547)
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -88,14 +90,14 @@ returns. Both read the calls and the values from `spec/` when they run. Anything
 unless it is listed with its reason, and each run's counts must be the ones its records have. On Windows, gcc is
 WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`).
 
-## Where it stands (30-11-2026; scroll 07-12-2026)
+## Where it stands (30-11-2026; scroll 08-12-2026)
 
 | module | functions | done | missing, and what each one waits for |
 |---|---|---|---|
-| system | 14 | 9 | slCheckIntBackSet (#252), slIntFunction, slSlaveFunc, SYS_CheckTrack and SYS_Exit (#250, #251): no record. slSynch's own `//?` are #257's |
+| system | 14 | 10 | slCheckIntBackSet, slSlaveFunc, SYS_CheckTrack and SYS_Exit: system.md has their sections now (#250, #251, #252), libsgl doesn't have them yet. slSynch's own `//?` are #257's |
 | event | 9 | 9 | #16 waits for its verdict; #331's answers are in (#402), but a MaxEvents above 256 and a take above 7FFF other than FFFF, which event.md didn't run |
 | math | 25 | 23 | slCheckOnScreen and slConvert3Dto2DFX: no rule (#256); slInversMatrix and slLookAt aren't exact in every case (#256) |
-| scroll | 62 | 61 | slScrAutoDisp: the rule that chooses its cycle patterns isn't derived (#522) |
+| scroll | 62 | 62 | none: slScrAutoDisp by #522's rule (#531) |
 | sprite | 3 | 3 | none: slDispSpriteHV turns by #361's sine (#401) |
 | polygon | 17 | 9 (slWindow, slZdspLevel, slPerspective, slLight, slSetDepthLimit, slPutPolygon, slPutPolygonS, slPutPolygonX, slDispPolygon) | slSetDepthTbl, slNearClipFlag, slSetAmbient, slSetFlatColor and the Gouraud ones (#250); lit and depth faces in a model of several faces wait for the judge (#508) |
 | peripheral, print, sound, cd, cinepak | 67 | 0 | not written: most have no record (#250, #251, #252) |
@@ -156,20 +158,28 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     ```
     py sdk/tests/sgl_system.py --discs <the control's discs>
     ```
-    `slCheckIntBackSet`, `slIntFunction`, `slSlaveFunc`, `SYS_CheckTrack` and `SYS_Exit` are not there: system.md
-    has no record of them.
-  - **scroll** (`scroll.c`): 61 of its 62 functions, each checked against its records and its rules by `py
+    `slIntFunction` (#547): the program's function from the end of Janus's V-blank-in handler (`vdp.h`,
+    `vdp_sync_vblank_in_after_set`), after the VDP2 registers' commit, at interrupt mask 0, then 0080 to the SCU's
+    IST, as system.md gives it; `sgl_system.py` replays `records/intf.txt`'s six runs, and its controls
+    `--control intf_once` (the function called once less), `--control intf_null` (still called after NULL) and
+    `--control intf_ist` (no IST write: the three runs that stop in the record go on) must fail.
+    `slCheckIntBackSet`, `slSlaveFunc`, `SYS_CheckTrack` and `SYS_Exit` are not there yet: system.md has their sections
+    now (#250, #251, #252).
+  - **scroll** (`scroll.c`): all 62 of its functions, each checked against its records and its rules by `py
     sdk/tests/sgl_registers.py --cc gcc` (built and run on the PC, the copy of the registers in an array between
     guard words): every call of round 1 and round 2, #270's runs, and the sweeps of #380's rules, replayed in order
     from the base state, with all 144 registers compared after each, and the rotation tables in VRAM after the
-    V-blank's copy: 18863 states in 64 runs (07-12-2026, Windows), #270's 5928 of 5928 among them, with no
+    V-blank's copy: 25570 states in 69 runs (08-12-2026, Windows), #270's 5928 of 5928 among them, with no
     difference. Round 2's lines keep what the ones before them left, which 28-11's drafts of six functions hadn't
     taken into account (`scroll.c`'s header). The rotation parameter functions (#521): slRparaInitSet, slCurRpara,
     slScrMatSet (records/slScrMatSet.txt's 480 tables; the one past 2^31 without KAst, dKAst and dKAx), slScrMatConv
     (3 of the 240 cases checked, the others need slInversMatrix's #256), slKtableRA/RB, slMakeKtable (its SHA-256)
     and slMapNbg2. A number past 11FH writes nothing (docs/decisions.md). slColOffsetBUse follows #380, which its
     round 2 contradicts (set aside, with the reason). `--controls` also runs 16 copies of `scroll.c` with one rule
-    broken in each, which must fail. slScrAutoDisp isn't there: its rule for the cycle patterns isn't derived (#522).
+    broken in each, which must fail. slScrAutoDisp (#531): both of its records, every line from the base state in the
+    resolution it names, forward and reversed, its return and all 144 registers; the cycle patterns' rule is SGL's
+    choice within the VDP2's limits, which are Janus's `vdp2/access.h`; `--controls` runs nine broken copies of it,
+    each of which must miss as many lines as scroll.md says (249, 8, 94, 239, 2010, 1594, 250, 632 and 38).
   - **event** (`event.c`, #16): all nine of event.md's functions (slInitEvent, slSetEvent, slSetEventNext,
     slCloseEvent, slExecuteEvent, slGetEvent, slReturnEvent, slGetWork, slReturnWork) and the list's five
     variables (EventTop, EventLast, EventNow, EventCount, WorkCount), in libsgl's own memory, not at SGL's
@@ -189,7 +199,9 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     place in the frame, slSynch draws the models, sorts each window's commands and leaves the list ready, and the
     V-blank-out that follows puts it in VDP1 VRAM from table 3 on, then END, with nothing written past it. The keys,
     the near plane, the z and the coordinates that return 0, the corner a command starts at (with the four outside
-    too, #386: records/list_corners_out.txt's 8191 calls), the windows and the limits
+    too, #386: records/list_corners_out.txt's 8191 calls; slDispSpriteHV with an angle and slPutPolygon's own rule,
+    #526: records/list_corners_turned.txt's 3072 calls and records/list_corners_quads.txt's 3072 quads; the VDP1's
+    part, a command started at another corner, is Janus's `vdp1/corners.h`), the windows and the limits
     of MaxPolygons, MaxVertices and SortListSize are sprite.md's. slDispSpriteHV turns by sprite.md's rule (#401):
     the sine of #361 from math.c's quarter table, each product rounded down on its own, the corners from A, and the
     limits checked on the four corners. slPerspective (`perspective.c`, #506) is polygon.md's rule, with the
@@ -201,10 +213,10 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     the texture table entry's words, each color channel moved by the light's index, and the depth's level in
     CMDGRDA with Gouraud's bit. `sdk/tests/sgl_cubes` holds the discs for the judge's verdict on cubes with each
     option (`sgl_cubes.py` builds and runs them).
-    `py sdk/tests/sgl_list.py` replays the records, on the PC and on the native, with no difference: their 5363
-    cases as it counts them (with polygon.md's own quads, #507 and #508), 183,840 words of 14,669 commands (each
+    `py sdk/tests/sgl_list.py` replays the records, on the PC and on the native, with no difference: their 5555
+    cases as it counts them (with polygon.md's own quads, #507 and #508), 260,625 words of 20,812 commands (each
     line's command in 4 frames, the words it keeps from SpriteBuf included, #511), 25,581 colors in their order,
-    44,587 values returned and 7,327 ENDs; on the PC also the SHA-256 of `list_turns.txt`'s 65535 angles (#401),
+    50,731 values returned and 7,519 ENDs (native, 08-12-2026, #526); on the PC also the SHA-256 of `list_turns.txt`'s 65535 angles (#401),
     which the native leaves out for its time (millions of calls by halving). Its controls include a turn with the two products of each
     corner rounded together, which fails in `list_turns.txt`. Left out, each counted by its reason when it runs:
     36 polygons with a point more than 512 dots out, one
