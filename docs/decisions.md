@@ -8194,6 +8194,69 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   of 1708 cycles, 16.715 ms at the 26.8741 MHz of NTSC 320. Over 30 of its RTC's seconds CLOCK_MONOTONIC counted
   30.0538 s (+53.8 ms, +0.18 %). The FRT side is the hardware's; the emulator's RTC is an issue (proposed in #498's
   report). Not measured: Linux and macOS, the console (the RTC against the FRT, the status INTBACK's time).
+### Zeroed data in low work RAM by name: a .bss pattern goes to .lwram.bss, in no file (#532, 08-12-2026)
+
+- **The gap:** `LOW_WORK_RAM_SECTIONS`' patterns all went in `.lwram.sections`, which is loaded: a `.bss` section
+  there is its zeros in `LWRAM.BIN`, read from the disc. sh4zam's memory suite (#96) needed its buffers out of high
+  work RAM, and as data they would have been 211 KB of zeros on the disc.
+- **Sorted by name, not by type:** ld's patterns can't select an input section by its type (NOBITS), and `.data` and
+  `.bss` have the same flags (SHF_ALLOC | SHF_WRITE), so `INPUT_SECTION_FLAGS` can't tell them apart either.
+  `saturn.cmake` sorts each pattern by the text before its first wildcard: one that starts with a name GCC and
+  `janus.x` give zeroed sections (`.bss`, `.sbss`, `.lwram.bss`, `.gnu.linkonce.b.`, `.gnu.linkonce.sb.`, `COMMON`)
+  names only those, and goes in `.lwram.bss`; one whose text could still become one of them (`*foo*`, `.b*`) would
+  name both, and stops the configure; the rest are loaded.
+- **`.lwram` and `.lwram.bss` move to the script's start**, after `.lwram.sections`: the `.bss` patterns must take
+  their sections before `.bss`'s do (the first pattern in the script's order wins), and the region places its
+  sections in the script's order, so `.lwram`, loaded, still comes first in the address too and `LWRAM.BIN` has no
+  hole. The addresses of a program without patterns are the same: hello, pong, music and sgl_cubes_light's `.bin` are
+  byte-identical to bb545e51's. The loader zeroes `.lwram.bss` whole, so it needs no change (nor crt0).
+- **The check** (`sdk/tests/lwram_sections.py`): the disc places a 16 KB array by name with `.bss.*lwram_sections_by_name*`.
+  nm puts it in `.lwram.bss` at 0020046CH, past `___lwram_image_end` 0020006CH, and `LWRAM.BIN` stays 108 bytes, as
+  in #502; on the native the disc's 15 checks pass, the array zero after `user_early_init`'s pattern. The `as_data`
+  control links the same patterns all in the loaded part, as #502 placed them: the array at 00200024H and
+  `LWRAM.BIN` 16,492 bytes, 16,384 more. The control with nothing placed fails the 10 checks of where things are and
+  what the loader wrote. A pattern `*lwram_sections_by_name*` stops the configure, naming it.
+- **sh4zam's memory suite links:** its `.bss` ran 93,132 bytes past high work RAM (`___end` 06116BCCH). Its buffers
+  are the function-local statics of its memcpy templates, and `.bss._ZZ*memcpy_verify*`, `.bss._ZZ*memcpy_bench*`
+  and `.bss._ZZ*memcpy_offset_bench*` put 211,456 bytes of them in `.lwram.bss` (0021D300H to 00250D00H): `___end`
+  060E31ACH, `LWRAM.BIN` 119,536 bytes, the loaded patterns' alone. Not the alignment sweeps' 4,608 bytes, which a
+  wider `.bss._ZZ*memcpy*` took too: `memcpy_alignment_sweep_full`'s 33,792 copies over them took 1,667 frames from low
+  work RAM and 1,224 from high work RAM, the suite ending at frame 4,769 against 4,144 (the native; the console's
+  speeds are not measured, #117). The suite's 14 cases then pass as on the host (12 PASS, 2 SKIP), and `sh4zam.py`'s
+  FRAMES goes from 4200, which cut the last case, to 5500.
+- **Measured, 08-12-2026, Windows** (Ninja, Release, r11-base's `chevoz_headless`, BIOS 1.01a (U)):
+  `lwram_sections.py` passes; `sh4zam.py` passes with eight suites, 429 cases as on the host, the memory disc's 14
+  among them (its last line at frame 4246), and the control failing; hello, pong, music and sgl_cubes_light's `.bin`
+  are byte-identical to bb545e51's. **Not measured:** Linux and macOS; the console.
+
+### An SGL program stops at SGL's system area (#533, 08-12-2026)
+
+- **The gap:** `janus.x` stops a program past high work RAM's end (#501), and a program with `LIBRARIES sgl` has
+  SGL's system area below it, 060FB800H to 060FFC00H (`spec/sgl/system.md`, "The memory map": `TransList` at its
+  start, the master's stack below its end): its `.bss` could run into it and link.
+- **sgl.x, an added script:** `sgl-main.specs` puts libsgl's `sgl.x` after the end files, a file ld reads as a
+  script that adds to the one `-T` gives, so the program keeps `janus.x` (or its own, or a `LOW_WORK_RAM_SECTIONS`
+  copy) and gets an ASSERT on `___end` against `___janus_sgl_system_start`, 060FB800H, the spec's value. Not a copy of
+  `janus.x` with another limit: two scripts to keep alike. Staged and installed as the specs are (libsgl's SPECS list),
+  and a link dependency of every SGL program.
+- **The check** (`sdk/tests/bss_overflow.py`): an SGL program with a 16-byte array says where such a program ends, and
+  three are sized from it. Ending 8 KB into the system area, the link stops with `sgl.x`'s message and not
+  `janus.x`'s; 8 KB below it (`___end` 060F980CH), it links. Without libsgl, the same end (060FD80CH) links. The
+  control links the first with `sgl-main.specs`' end files as they were, without `sgl.x`: `___end` 060FD80CH, in the
+  system area.
+- **Measured, 08-12-2026, Windows** (Ninja, Release): `bss_overflow.py` passes, #501's cases too; sgl_cubes_light's
+  `.bin` is byte-identical to bb545e51's, its map showing `sgl.x` loaded and its ASSERT met. **Not measured:** Linux
+  and macOS.
+
+### LOW_WORK_RAM_SECTIONS from an installed SDK (#534, 08-12-2026)
+
+- **The check** (`sdk/tests/program_specs.py`): `lwsec`, linked against Janus installed in a copy of the toolchain,
+  with a `.text` and a `.bss` pattern; nm puts its function in low work RAM's loaded part and its zeroed array in
+  `.lwram.bss`, and `LWRAM.BIN` beside its `.bin` is the loaded part's size. `lwctl`, the same program without the
+  patterns, has both in high work RAM and no `LWRAM.BIN`.
+- **Measured, 08-12-2026, Windows**, against Janus installed with `cmake --install build/sdk` into a copy of the
+  toolchain: `program_specs.py` passes, `lwsec`'s function at 00200000H and its array at 00200028H, `LWRAM.BIN` 40
+  bytes; `lwctl`'s at 06004A2CH and 0600CFF0H. **Not measured:** Linux and macOS.
 
 ## Hardware on the bench
 

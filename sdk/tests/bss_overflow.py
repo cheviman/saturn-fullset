@@ -3,10 +3,11 @@
 Name:         bss_overflow.py
 Description:  A program that runs past high work RAM's end doesn't link (#501): its .bss, or its cache-through
               partition loaded after .bss, which janus.x's ASSERT on ___end stops. One that fits links. The control
-              is janus.x as it was before #501: the same two programs link there.
-Version:      0.2.0
+              is janus.x as it was before #501: the same two programs link there. A program on the SGL face that
+              runs into SGL's system area, 060FB800H, doesn't link either (#533), sgl.x saying so.
+Version:      0.3.0
 Created:      07-12-2026
-Modified:     07-12-2026
+Modified:     08-12-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (#501): janus.x placed .bss at an explicit address and in no memory region, so ld never
@@ -22,6 +23,18 @@ memory map: high work RAM is 1 MB at 06000000H (third version, 1.2 "SCU Mapping"
   writes that script from janus.x and stops when the check isn't there once). They must link, and nm must
   show what the checks are for: past_before_501's ___bss_end past the end, uncached_before_501's ___end past it with
   its ___bss_end below, so the ASSERT is the only check that sees it.
+
+#533: a program with LIBRARIES sgl has SGL's system area from 060FB800H to 060FFC00H (spec/sgl/system.md, "The
+memory map": TransList at its start, the master's stack below its end), which janus.x's limit doesn't see. libsgl's
+sgl.x, which sgl-main.specs puts on ld's line, stops it. sgl_probe, an SGL program with a 16-byte array, gives where
+such a program's sections end; the script sizes the next arrays from it and configures again:
+
+- sgl_fits, ending 8 KB below the system area: must link;
+- sgl_past, ending 8 KB into it: must not link, sgl.x's message and not janus.x's;
+- sgl_past_before_533, the control: sgl_past linked with sgl-main.specs' *endfile as it was before #533, without
+  sgl.x (the project writes it, and stops when sgl.x isn't there once): must link, nm showing its ___end in the
+  system area, below high work RAM's end;
+- plain_past, the same end without libsgl: must link, high work RAM's end still its limit.
 
     py sdk/tests/bss_overflow.py <repository's build of the sdk> [--keep <folder>]
 
@@ -46,6 +59,14 @@ FITS_SIZE = 0x80000
 PAST_SIZE = 0x100000
 # janus.x's ASSERT message, which both stops give.
 ASSERT_MESSAGE = "janus.x: the program runs past high work RAM's end"
+# SGL's system area's start (spec/sgl/system.md, "The memory map", SYSTEM_START), which libsgl's sgl.x checks (#533).
+SGL_SYSTEM_START = 0x060FB800
+# How far below and past it the SGL programs end: 8 KB each side, inside the 18 KB up to HWRAM_END.
+SGL_MARGIN = 0x2000
+# The probe's array, tests/bss_overflow/CMakeLists.txt's BSS_OVERFLOW_PROBE.
+PROBE_SIZE = 16
+# sgl.x's ASSERT message.
+SGL_MESSAGE = "sgl.x: the program runs into SGL's system area"
 
 
 def nm_symbols(nm, elf):
@@ -59,6 +80,104 @@ def nm_symbols(nm, elf):
 		elif len(f) == 3:
 			symbols[f[2]] = (int(f[0], 16), None)
 	return symbols
+
+
+def sgl_phase(cmake, configure, out, nm):
+	"""#533: a program on the SGL face that runs into SGL's system area doesn't link, sgl.x and not janus.x saying so;
+	one that fits links, and so do the control (sgl.x taken out) and the same end without libsgl. True when something
+	failed."""
+	failed = False
+	cmd = [cmake, "--build", str(out), "--target", "bss_overflow_sgl_probe_bin"]
+	r = subprocess.run(cmd, capture_output=True, text=True)
+	if r.returncode:
+		print(buildlog.command_failure(cmd, r))
+		return True
+
+	# Where an SGL program's own sections end: the probe's ___end less its array. The sizes below are built from it,
+	# so libsgl growing moves them with it.
+	probe = nm_symbols(nm, out / "bss_overflow_sgl_probe.elf")
+	for name in ("___end", "_bss_overflow_array"):
+		if name not in probe:
+			print(f"FAIL sgl_probe: no {name} in its .elf (nm)")
+			return True
+	base = probe["___end"][0] - PROBE_SIZE
+
+	# The non-SGL base, from fits' ___end minus its array's size.
+	plain = nm_symbols(nm, out / "bss_overflow_fits.elf")
+	for name in ("___end", "_bss_overflow_array"):
+		if name not in plain:
+			print(f"FAIL fits: no {name} in its .elf (nm)")
+			return True
+	plain_base = plain["___end"][0] - FITS_SIZE
+
+	# Each size rounded up to 16 bytes; the 8 KB margins leave room for the rounding and the .bss's alignment.
+	sgl_fits = (SGL_SYSTEM_START - SGL_MARGIN - base + 15) & ~15
+	sgl_past = (SGL_SYSTEM_START + SGL_MARGIN - base + 15) & ~15
+	plain_past = (SGL_SYSTEM_START + SGL_MARGIN - plain_base + 15) & ~15
+
+	# Reconfigure with the computed sizes, then build the three that must link.
+	reconfigure = configure + [f"-DBSS_OVERFLOW_SGL_FITS={sgl_fits}", f"-DBSS_OVERFLOW_SGL_PAST={sgl_past}",
+		f"-DBSS_OVERFLOW_PLAIN_PAST={plain_past}"]
+	build = [cmake, "--build", str(out), "--target", "bss_overflow_sgl_fits_bin",
+		"bss_overflow_sgl_past_before_533_bin", "bss_overflow_plain_past_bin"]
+	for cmd in (reconfigure, build):
+		r = subprocess.run(cmd, capture_output=True, text=True)
+		if r.returncode:
+			print(buildlog.command_failure(cmd, r))
+			return True
+
+	# sgl_past must fail with sgl.x's message, not janus.x's: sgl.x is the one that checks the system area.
+	cmd = [cmake, "--build", str(out), "--target", "bss_overflow_sgl_past"]
+	r = subprocess.run(cmd, capture_output=True, text=True)
+	text = (r.stdout or "") + (r.stderr or "")
+	if r.returncode != 0 and SGL_MESSAGE in text and ASSERT_MESSAGE not in text:
+		print(f"PASS sgl_past: the link stops: {SGL_MESSAGE!r}")
+	else:
+		failed = True
+		print(f"FAIL sgl_past: exit {r.returncode}, ld said none of ({SGL_MESSAGE!r}, not {ASSERT_MESSAGE!r})")
+		print(text[-2000:])
+
+	# Read back the symbols of the three that linked.
+	symbols = {n: nm_symbols(nm, out / f"bss_overflow_{n}.elf")
+		for n in ("sgl_fits", "sgl_past_before_533", "plain_past")}
+	for n in symbols:
+		for name in ("_bss_overflow_array", "___end"):
+			if name not in symbols[n]:
+				print(f"FAIL {n}: no {name} in its .elf (nm)")
+				return True
+
+	# sgl_fits: the array ends at or below SGL's system area, so it links.
+	sgl_fits_sym = symbols["sgl_fits"]
+	if (sgl_fits_sym["_bss_overflow_array"][1] == sgl_fits
+			and sgl_fits_sym["___end"][0] <= SGL_SYSTEM_START):
+		print(f"PASS sgl_fits: links, ___end {sgl_fits_sym['___end'][0]:#010x} at or below SGL's system area")
+	else:
+		failed = True
+		print(f"FAIL sgl_fits: array {sgl_fits_sym['_bss_overflow_array']}, ___end {sgl_fits_sym['___end'][0]:#010x}")
+
+	# The control: sgl.x taken out, so the program links even though ___end is in SGL's system area.
+	sgl_past_ctrl = symbols["sgl_past_before_533"]
+	if (sgl_past_ctrl["_bss_overflow_array"][1] == sgl_past
+			and SGL_SYSTEM_START < sgl_past_ctrl["___end"][0] <= HWRAM_END):
+		print(f"PASS control sgl_past_before_533: links without sgl.x, ___end {sgl_past_ctrl['___end'][0]:#010x} "
+			f"in SGL's system area")
+	else:
+		failed = True
+		print(f"FAIL control sgl_past_before_533: array {sgl_past_ctrl['_bss_overflow_array']}, "
+			f"___end {sgl_past_ctrl['___end'][0]:#010x}")
+
+	# Without libsgl, high work RAM's end is still the limit: ___end past SGL's start but within HWRAM_END.
+	plain_past_sym = symbols["plain_past"]
+	if (plain_past_sym["_bss_overflow_array"][1] == plain_past
+			and SGL_SYSTEM_START < plain_past_sym["___end"][0] <= HWRAM_END):
+		print(f"PASS plain_past: links: without libsgl high work RAM's end is still the limit, "
+			f"___end {plain_past_sym['___end'][0]:#010x}")
+	else:
+		failed = True
+		print(f"FAIL plain_past: array {plain_past_sym['_bss_overflow_array']}, "
+			f"___end {plain_past_sym['___end'][0]:#010x}")
+
+	return failed
 
 
 def main():
@@ -150,9 +269,13 @@ def main():
 			failed = True
 			print(f"FAIL control uncached_before_501: array {unc['_bss_overflow_array']}, ___bss_end "
 				f"{unc['___bss_end'][0]:#010x}, ___end {unc['___end'][0]:#010x}")
+		# 4. #533: programs on the SGL face, against SGL's system area.
+		if sgl_phase(cmake, configure, out, nm):
+			failed = True
 		if failed:
 			return 1
-		print("bss_overflow: a program past high work RAM's end doesn't link, and links with janus.x before #501")
+		print("bss_overflow: a program past high work RAM's end doesn't link, and links with janus.x before #501; "
+			"an SGL program in SGL's system area doesn't link, and links without sgl.x")
 		return 0
 	finally:
 		if not keep:

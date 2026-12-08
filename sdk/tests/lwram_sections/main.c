@@ -1,12 +1,13 @@
 /**
  *    Name:         main.c
- *    Description:  sdk/tests/lwram_sections' program (#502): code, read-only data, data and zeroed data placed in
- *                  low work RAM, in the source (janus.x's .lwram.* sections) and by name (LOW_WORK_RAM_SECTIONS),
- *                  read back by a constructor and by main; each check's result goes out through printf over the
- *                  master's SCI. With LWRAM_SECTIONS_CONTROL nothing is placed there (the control).
- *    Version:      0.1.0
+ *    Description:  sdk/tests/lwram_sections' program (#502, #532): code, read-only data, data and zeroed data
+ *                  placed in low work RAM, in the source (janus.x's .lwram.* sections) and by name
+ *                  (LOW_WORK_RAM_SECTIONS, zeroed data too), read back by a constructor and by main; each check's
+ *                  result goes out through printf over the master's SCI. With LWRAM_SECTIONS_CONTROL nothing is
+ *                  placed there (the control).
+ *    Version:      0.2.0
  *    Created:      07-12-2026
- *    Modified:     07-12-2026
+ *    Modified:     08-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -59,6 +60,10 @@ lwram_sections_by_name_mul(int x)
 	return lwram_sections_by_name_table[x % LWRAM_SECTIONS_TABLE_SIZE] * x;
 }
 
+// Zeroed data placed by name (#532): .bss.lwram_sections_by_name_zeroed, which a .bss pattern sends to .lwram.bss,
+// zeroed by the loader and in no file.
+uint32_t lwram_sections_by_name_zeroed[LWRAM_SECTIONS_ZEROED_WORDS];
+
 // What the constructor saw, in high work RAM: the loader runs at priority 100, before it.
 static int _ctor_sum;
 static int _ctor_mul;
@@ -80,6 +85,7 @@ user_early_init(void)
 {
 	volatile uint32_t *data = lwram_sections_data;
 	volatile uint32_t *bss = lwram_sections_bss;
+	volatile uint32_t *zeroed = lwram_sections_by_name_zeroed;
 
 	for (size_t i = 0; i < LWRAM_SECTIONS_WORDS; i++) {
 		data[i] = LWRAM_SECTIONS_FILL;
@@ -87,6 +93,10 @@ user_early_init(void)
 
 	for (size_t i = 0; i < LWRAM_SECTIONS_BSS_WORDS; i++) {
 		bss[i] = LWRAM_SECTIONS_FILL;
+	}
+
+	for (size_t i = 0; i < LWRAM_SECTIONS_ZEROED_WORDS; i++) {
+		zeroed[i] = LWRAM_SECTIONS_FILL;
 	}
 }
 
@@ -110,6 +120,7 @@ main(void)
 	const volatile uint32_t *rodata = lwram_sections_rodata;
 	const volatile uint32_t *data = lwram_sections_data;
 	const volatile uint32_t *bss = lwram_sections_bss;
+	const volatile uint32_t *zeroed = lwram_sections_by_name_zeroed;
 
 	_check("addr_text", _in_lwram((const void *)_add), (uint32_t)(uintptr_t)_add);
 	_check("addr_by_name_text", _in_lwram((const void *)_mul), (uint32_t)(uintptr_t)_mul);
@@ -118,6 +129,7 @@ main(void)
 	_check("addr_rodata", _in_lwram(rodata), (uint32_t)(uintptr_t)rodata);
 	_check("addr_data", _in_lwram(data), (uint32_t)(uintptr_t)data);
 	_check("addr_bss", _in_lwram(bss), (uint32_t)(uintptr_t)bss);
+	_check("addr_by_name_bss", _in_lwram(zeroed), (uint32_t)(uintptr_t)zeroed);
 
 	const int sum = _add(LWRAM_SECTIONS_ADD_A, LWRAM_SECTIONS_ADD_B);
 	_check("call_text", sum == LWRAM_SECTIONS_ADD_SUM, (uint32_t)sum);
@@ -157,6 +169,17 @@ main(void)
 		}
 	}
 	_check("bss_zero", bss_ok, bss_bad);
+
+	bool zeroed_ok = true;
+	uint32_t zeroed_bad = 0;
+
+	for (size_t i = 0; i < LWRAM_SECTIONS_ZEROED_WORDS; i++) {
+		if (zeroed[i] != 0) {
+			zeroed_ok = false;
+			zeroed_bad = zeroed[i];
+		}
+	}
+	_check("by_name_bss_zero", zeroed_ok, zeroed_bad);
 
 	// The heap starts after the program's sections there (janus.x's ___lwram_end) and ends at the stack's end.
 	extern uint8_t __lwram_end[];

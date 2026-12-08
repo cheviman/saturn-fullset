@@ -2,9 +2,9 @@
 # Description:  sh4zam's own unit tests on Janus (#96): the fork's Sh4zamTests, built by the fork's CMake on the
 #               Saturn target (SHZ_SH2) into a disc per suite, with the libGimbal fork (#95) as their framework and
 #               cglm as their reference; each report goes out through printf and --sci-out.
-# Version:      0.3.0
+# Version:      0.4.0
 # Created:      05-12-2026
-# Modified:     07-12-2026
+# Modified:     08-12-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as tests/libgimbal is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory;
@@ -54,11 +54,20 @@ endif()
 # 640 KB of it, its end at 00260000H, leaves them 384 KB.
 #? The stack's depth is not measured; 640 KB of low work RAM leaves the question out of the test, as the whole MB did.
 #? How much heap the XMTRX suite needs is not measured either: 21,124 bytes weren't enough and 138,308 were.
+# The memory suite's .bss ran 93,132 bytes past high work RAM's end (___end 06116BCCH, its map, 08-12-2026): its
+# buffers are the function-local statics of its memcpy templates, .bss._ZZ<...>memcpy_verify<...>, memcpy_bench and
+# memcpy_offset_bench, 211,456 bytes. Their .bss patterns put them in low work RAM's zeroed part, in no file (#532),
+# beside the 119,536 bytes of the loaded patterns, below the stack's end. Not the alignment sweeps' 4,608 bytes, which
+# a wider .bss._ZZ*memcpy* also took: memcpy_alignment_sweep_full's 33,792 copies over them ran 1,667 frames from low
+# work RAM, its 16-bit bus, and 1,224 from high work RAM, and the suite ended at frame 4,769 against 4,144 (the
+# native, 08-12-2026).
+#? Low work RAM's speed against high work RAM's is the native's; the console's is not measured (#117).
 set(SHZ_SATURN_DISC_OPTIONS
 	IP_TITLE "SATURN-FULLSET SH4ZAM"
 	IP_MASTER_STACK_ADDR 0x00300000
 	IP_MASTER_STACK_SIZE 0x000A0000
-	LOW_WORK_RAM_SECTIONS .text.*xmtrx* .text.*XMTRX* .rodata.*xmtrx* .rodata.*XMTRX* .rodata.*ryu*)
+	LOW_WORK_RAM_SECTIONS .text.*xmtrx* .text.*XMTRX* .rodata.*xmtrx* .rodata.*XMTRX* .rodata.*ryu*
+		.bss._ZZ*memcpy_verify* .bss._ZZ*memcpy_bench* .bss._ZZ*memcpy_offset_bench*)
 
 # The control: every float product one unit in the last place off (control_mulsf3.c), which the scalar suite must
 # fail; sdk/tests/sh4zam.py builds only that suite's disc with it.

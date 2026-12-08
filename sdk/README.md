@@ -2266,12 +2266,14 @@ and cglm (MIT, at the commit sh4zam's submodule pins, `--cglm DIR`) as its refer
 is `SHZ_SH2`: its float functions are sh4zam's C code, which the SH-2 runs on libgcc's soft float; the Saturn's own
 fixed-point functions, over gamemath and the DIVU, are not written yet. The tests are C++23, which the fork's discs
 compile with `-std=gnu++23` after Janus's `-std=c++17`, and a disc per suite, as the eight are 1.8 MB of code at -Os.
-Seven suites run (scalar, trig, vector, quat, matrix, XMTRX, complex) and each gives the host's cases, in order and
-with the same status. The XMTRX suite's disc is larger than high work RAM, by 183,120 bytes at Release: every disc
-puts the functions and tables whose names hold `xmtrx` in low work RAM (`LOW_WORK_RAM_SECTIONS`, below, #502), and
-libstdc++'s ryu tables too, which leave that disc's heap 138 KB (21 KB with the first alone, not enough for
-libGimbal), with the master's stack, 640 KB, above them. The memory suite's `.bss` runs past high work RAM's end, so its link stops
-(#501) and it doesn't run. The benchmarks are off on both sides. The control links the scalar
+The eight suites run (scalar, trig, vector, quat, matrix, XMTRX, memory, complex) and each gives the host's cases,
+in order and with the same status. The XMTRX suite's disc is larger than high work RAM, by 183,120 bytes at Release:
+every disc puts the functions and tables whose names hold `xmtrx` in low work RAM (`LOW_WORK_RAM_SECTIONS`, below,
+#502), and libstdc++'s ryu tables too, which leave that disc's heap 138 KB (21 KB with the first alone, not enough for
+libGimbal), with the master's stack, 640 KB, above them. The memory suite's `.bss` ran 93 KB past high work RAM's
+end: its memcpy buffers, 211 KB, go to low work RAM's zeroed part with `.bss` patterns (#532), but those its
+alignment sweeps copy over 33,792 times, which run faster from high work RAM. The benchmarks are
+off on both sides. The control links the scalar
 suite with [`tests/sh4zam/control_mulsf3.c`](tests/sh4zam/control_mulsf3.c), a `__mulsf3` one unit in the last
 place off, and must fail `shz_scalar_test_suite::sqrtf`. The host's run is C++23 too and includes `<print>`, so it
 needs a host compiler whose library has it: on Windows MSVC from Visual Studio 2022 17.7; on Linux GCC 14 or later
@@ -2471,6 +2473,15 @@ end with `janus.x`'s ASSERT on the program's end, which ld reads on the layout i
 1 MB, of `.bss` and of `__uncached` data, which must not; its control links the same two with `janus.x` as it was
 before #501, and nm must show them past the end.
 
+A program on the SGL face (`LIBRARIES sgl`) ends sooner: SGL's system area runs from `0x060FB800` to `0x060FFC00`
+(`spec/sgl/system.md`, "The memory map": `TransList` at its start, the master's stack below its end), and the heap
+from the program's end up to it. `sgl-main.specs` puts libsgl's `sgl.x` on ld's line, a script that adds an ASSERT
+to `janus.x`'s, so such a program's link stops past `0x060FB800` naming SGL's system area (#533); one without libsgl
+keeps `0x06100000`. `bss_overflow.py` links an SGL program with a small array to see where its sections end, and
+sizes three more from it: one ending 8 KB below the system area, which must link; one ending 8 KB into it, which must
+not, with `sgl.x`'s message; and the same end without libsgl, which must link. The control links the second with
+`sgl-main.specs` as it was before #533, without `sgl.x`: nm must show its end in the system area.
+
 What doesn't fit goes to low work RAM (#502), with `LOW_WORK_RAM` or `LOW_WORK_RAM_SECTIONS` in `saturn_add_disc`:
 
 ```cmake
@@ -2482,10 +2493,13 @@ saturn_add_disc(mygame SOURCES main.c LOW_WORK_RAM_SECTIONS .text.*physics* .rod
   `__attribute__((section(".lwram.text.solve"))) void solve(void)`. The program then says `LOW_WORK_RAM`.
 - **By name**: `LOW_WORK_RAM_SECTIONS` takes ld's input section patterns. Janus compiles with
   `-ffunction-sections` and `-fdata-sections`, so every function and variable is a section named after it,
-  `.text.<name>` and `.rodata.<name>` (LTO keeps the names), and a library's code goes there unchanged. It implies
-  `LOW_WORK_RAM`. The program links with its own copy of `janus.x`, the patterns in its `.lwram.sections`,
-  ahead of `.text`'s, so they take the sections they name first; a program with its own `LINKER_SCRIPT` or `SPECS`
-  puts them in its own script, as `janus.x` does.
+  `.text.<name>`, `.rodata.<name>` and `.bss.<name>` (LTO keeps the names), and a library's code goes there
+  unchanged. It implies `LOW_WORK_RAM`. The program links with its own copy of `janus.x`, the patterns in its
+  `.lwram.sections`, ahead of `.text`'s, so they take the sections they name first; a program with its own
+  `LINKER_SCRIPT` or `SPECS` puts them in its own script, as `janus.x` does. A pattern that starts with `.bss` (or
+  `.sbss`, `COMMON`) names zeroed data and goes in `.lwram.bss` instead, ahead of `.bss`'s, so its zeros are in no
+  file (#532): `.bss.*buffers*`. ld can't tell a `.bss` section from a `.data` one by its flags, so the build sorts the
+  patterns by the name they start with, and one that could name both, as `*buffers*` could, stops the configure.
 
 The binary leaves those sections out, and the build writes the loaded ones (all but `.lwram.bss`) as `LWRAM.BIN` in
 the disc's root, a name a program's own file can't take. libjanus reads it back into low work RAM and zeroes
@@ -2500,14 +2514,18 @@ never measured on the console). Low work RAM's bus is 16 bits wide, a longword t
 doesn't reach it (#110): hot code, and what a DMA moves, stay in high work RAM.
 
 The check, [`tests/lwram_sections`](tests/lwram_sections): a disc with a function, read-only data, data and zeroed
-data placed in the source, and a function and a table placed by name; `user_early_init` writes a pattern over the
-data and the zeroed data before the loader runs, then a constructor of priority 101 and `main` call the functions and
-read everything back, and `lwram_malloc`'s block must be between the sections' end and the stack's (512 KB at the top
-of low work RAM). `lwram_sections.py` reads the addresses with nm (each in low work RAM, below `___lwram_end`),
-`LWRAM.BIN`'s size against `___lwram_image_end`, and the disc's thirteen checks over the SCI. The control is the same
-program with nothing placed there: nm must show it all in high work RAM, and on the native the six address checks,
-the data's and the zeroed data's must fail while the other five pass. Two programs must not link: the first without
-`LOW_WORK_RAM`, and one with its stack over all of low work RAM.
+data placed in the source, and a function, a table and a 16 KB zeroed array placed by name; `user_early_init` writes
+a pattern over the data and both zeroed arrays before the loader runs, then a constructor of priority 101 and `main`
+call the functions and read everything back, and `lwram_malloc`'s block must be between the sections' end and the
+stack's (512 KB at the top of low work RAM). `lwram_sections.py` reads the addresses with nm (each in low work RAM,
+below `___lwram_end`, the zeroed array in `.lwram.bss`, past the loaded part), `LWRAM.BIN`'s size against
+`___lwram_image_end`, and the disc's fifteen checks over the SCI. The control is the same program with nothing placed
+there: nm must show it all in high work RAM, and on the native the seven address checks, the data's and both zeroed
+arrays' must fail while the other five pass. A second control, `as_data`, puts the zeroed array's pattern in the
+loaded part, as #502 did: its `LWRAM.BIN` must be larger by the array. Two programs must not link: the first without
+`LOW_WORK_RAM`, and one with its stack over all of low work RAM. [`tests/program_specs.py`](tests/program_specs.py)
+links a program with `LOW_WORK_RAM_SECTIONS` against an installed Janus (#534): nm must show its function in low work
+RAM's loaded part and its zeroed array in `.lwram.bss`, and its control, without the patterns, both in high work RAM.
 
 ```
 python3 sdk/tests/bss_overflow.py build/sdk

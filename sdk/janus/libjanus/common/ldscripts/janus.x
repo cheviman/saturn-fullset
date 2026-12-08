@@ -72,6 +72,41 @@ SECTIONS
      /* LOW_WORK_RAM_SECTIONS */
   } > lwram :lwram
 
+  /* What a program places in low work RAM (#502): code, read-only data and data in .lwram, which the build writes
+   * as a file of the disc's own, LWRAM.BIN, since the IP.BIN's loader reads one file, the first read file, into
+   * high work RAM; and .lwram.bss, which is zeroed. libjanus's loader (kernel/mm/lwram_image.c) reads the file and
+   * zeroes .lwram.bss before the program's constructors. Sections a program names with LOW_WORK_RAM_SECTIONS go in
+   * .lwram.sections (above), at the region's start; .lwram follows them, so the loaded part runs from the region's
+   * start to ___lwram_image_end. cpu/cache.h's partitions hold for these addresses as for high work RAM's.
+   *
+   * Here, ahead of .text and .bss, and not at the script's end: the .bss sections a program names with
+   * LOW_WORK_RAM_SECTIONS go in .lwram.bss (#532), which must take them before .bss's patterns do, and the region
+   * places its sections in the script's order, so .lwram, loaded, has to come before it. The addresses are those
+   * of the script's end: nothing else goes to lwram. */
+  .lwram :
+  {
+     *(.lwram.text .lwram.text.*)
+     *(.lwram.rodata .lwram.rodata.*)
+     *(.lwram.data .lwram.data.*)
+
+     . = ALIGN (4);
+     ___lwram_image_end = .;
+  } > lwram :lwram
+
+  /* NOLOAD, so it is in no file: a .bss pattern among LOW_WORK_RAM_SECTIONS (saturn.cmake sorts them by the name
+   * they start with) goes in here and not in .lwram.sections, where its zeros would be part of LWRAM.BIN and read
+   * from the disc (#532: sh4zam's memory suite's buffers, 211,456 bytes). The loader zeroes all of it. */
+  .lwram.bss (NOLOAD) :
+  {
+     ___lwram_bss_start = .;
+
+     *(.lwram.bss .lwram.bss.*)
+     /* LOW_WORK_RAM_SECTIONS_BSS */
+
+     . = ALIGN (4);
+     ___lwram_bss_end = .;
+  } > lwram :lwram
+
   .text :
   {
      *(.text)
@@ -193,33 +228,7 @@ SECTIONS
   ASSERT (___end <= ___janus_hwram_start + ___janus_hwram_size,
     "janus.x: the program runs past high work RAM's end: .bss, or the cache-through partition loaded after it")
 
-  /* What a program places in low work RAM (#502): code, read-only data and data in .lwram, which the build writes
-   * as a file of the disc's own, LWRAM.BIN, since the IP.BIN's loader reads one file, the first read file, into
-   * high work RAM; and .lwram.bss, which is zeroed. libjanus's loader (kernel/mm/lwram_image.c) reads the file and
-   * zeroes .lwram.bss before the program's constructors. Sections a program names with LOW_WORK_RAM_SECTIONS go in
-   * .lwram.sections (above), at the region's start; .lwram follows them, so the loaded part runs from the region's start to ___lwram_image_end.
-   * cpu/cache.h's partitions hold for these addresses as for high work RAM's. */
-  .lwram :
-  {
-     *(.lwram.text .lwram.text.*)
-     *(.lwram.rodata .lwram.rodata.*)
-     *(.lwram.data .lwram.data.*)
-
-     . = ALIGN (4);
-     ___lwram_image_end = .;
-  } > lwram :lwram
-
-  .lwram.bss (NOLOAD) :
-  {
-     ___lwram_bss_start = .;
-
-     *(.lwram.bss .lwram.bss.*)
-
-     . = ALIGN (4);
-     ___lwram_bss_end = .;
-  } > lwram :lwram
-
-  /* Where lwram_malloc's heap starts (kernel/mm/lwram.c) */
+  /* Where lwram_malloc's heap starts (kernel/mm/lwram.c); .lwram and .lwram.bss are at the script's start */
   ___lwram_end = ___lwram_bss_end;
 
   /* Nothing reads LWRAM.BIN or zeroes .lwram.bss in a program that doesn't link the loader, which

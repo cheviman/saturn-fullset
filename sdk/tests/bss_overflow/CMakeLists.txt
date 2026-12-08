@@ -1,10 +1,12 @@
 # Name:         CMakeLists.txt
-# Description:  sdk/tests/bss_overflow.py's project (#501): programs whose .bss, or cache-through partition, fits in
-#               high work RAM or runs past its end, linked with janus.x and with janus.x as it was before #501 (the
-#               control). The script builds each one's target alone, since two of them must not link.
-# Version:      0.2.0
+# Description:  sdk/tests/bss_overflow.py's project (#501, #533): programs whose .bss, or cache-through partition,
+#               fits in high work RAM or runs past its end, linked with janus.x and with janus.x as it was before #501
+#               (the control); and programs on the SGL face whose .bss fits below SGL's system area or runs into it,
+#               with sgl.x and without it (the control). The script builds each one's target alone, since three of
+#               them must not link.
+# Version:      0.3.0
 # Created:      07-12-2026
-# Modified:     07-12-2026
+# Modified:     08-12-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is (tests/tls is the same): SATURN_SDK is the repository's sdk/ folder.
@@ -67,4 +69,50 @@ foreach(_case IN ITEMS "fits|${BSS_OVERFLOW_FITS}|0|" "past|${BSS_OVERFLOW_PAST}
 		target_compile_definitions(bss_overflow_${_name} PRIVATE BSS_OVERFLOW_UNCACHED)
 	endif()
 	target_link_options(bss_overflow_${_name} PRIVATE ${_stacks})
+endforeach()
+
+# #533: a program on the SGL face ends below SGL's system area, 060FB800H (spec/sgl/system.md, "The memory map"),
+# which libsgl's sgl.x checks. sgl_probe, with a 16-byte array, says where such a program's own sections end; with
+# its ___end bss_overflow.py works out the arrays that put the next three in the 18 KB between 060FB800H and
+# high work RAM's end, and configures again with them: sgl_fits ends 8 KB below the system area and must link,
+# sgl_past 8 KB into it and must not, sgl.x naming it, and plain_past, the same end without libsgl, must link, as
+# high work RAM's end is still its limit. sgl_past_before_533 is the control: sgl_past linked with sgl-main.specs as
+# it was before #533, without sgl.x, which must link, its ___end in the system area. Its specs are written from
+# sgl-main.specs, which must name sgl.x once, or the control would not be the old rule.
+set(_sgl_main_specs "${SATURN_SDK}/janus/libsgl/specs/sgl-main.specs")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_sgl_main_specs}")
+file(READ "${_sgl_main_specs}" _specs)
+string(FIND "${_specs}" " sgl.x%s" _first)
+string(FIND "${_specs}" " sgl.x%s" _last REVERSE)
+if(_first EQUAL -1 OR NOT _first EQUAL _last)
+	message(FATAL_ERROR "${_sgl_main_specs}: ' sgl.x%s' must be there once")
+endif()
+string(REGEX MATCH "\\*endfile:\n[^\n]*\n" _endfile "${_specs}")
+if(NOT _endfile MATCHES " sgl\\.x%s")
+	message(FATAL_ERROR "${_sgl_main_specs}: its *endfile doesn't name sgl.x")
+endif()
+string(REPLACE " sgl.x%s" "" _endfile "${_endfile}")
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/before_533.specs" "# sgl-main.specs' *endfile before #533\n\n${_endfile}")
+
+set(BSS_OVERFLOW_PROBE 16)
+saturn_add_program(bss_overflow_sgl_probe SOURCES main.c LIBRARIES sgl CRASH_SYMBOLS OFF)
+target_compile_definitions(bss_overflow_sgl_probe PRIVATE BSS_OVERFLOW_SIZE=${BSS_OVERFLOW_PROBE})
+target_link_options(bss_overflow_sgl_probe PRIVATE ${_stacks})
+foreach(_case IN ITEMS "sgl_fits|BSS_OVERFLOW_SGL_FITS|sgl|" "sgl_past|BSS_OVERFLOW_SGL_PAST|sgl|"
+		"sgl_past_before_533|BSS_OVERFLOW_SGL_PAST|sgl|before_533.specs" "plain_past|BSS_OVERFLOW_PLAIN_PAST||")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _size)
+	list(GET _case 2 _libraries)
+	list(GET _case 3 _specs_file)
+	if(NOT DEFINED ${_size})
+		continue()
+	endif()
+	saturn_add_program(bss_overflow_${_name} SOURCES main.c LIBRARIES ${_libraries} CRASH_SYMBOLS OFF)
+	target_compile_definitions(bss_overflow_${_name} PRIVATE BSS_OVERFLOW_SIZE=${${_size}})
+	target_link_options(bss_overflow_${_name} PRIVATE ${_stacks})
+	# After saturn.cmake's specs on the link line, so its *endfile replaces sgl-main.specs'.
+	if(_specs_file)
+		target_link_options(bss_overflow_${_name} PRIVATE "-specs=${CMAKE_CURRENT_BINARY_DIR}/${_specs_file}")
+	endif()
 endforeach()

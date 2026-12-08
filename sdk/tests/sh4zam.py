@@ -5,16 +5,16 @@ Description:  sh4zam's own unit tests (Sh4zamTests) on the native emulator (#96)
               with the host run of the same tests as the control: each suite's disc must give the host's cases for
               that suite, in the same order and with the same status, and the control disc, whose float products are
               one unit in the last place off, must fail the scalar suite.
-Version:      0.2.0
+Version:      0.3.0
 Created:      05-12-2026
-Modified:     07-12-2026
+Modified:     08-12-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #96): the judge is sh4zam's own suite, with cglm on float as its reference, and its
 host run, never the emulator. sdk/tests/sh4zam builds both: without the toolchain it is the host's Sh4zamTests, with
 it a disc per suite (the fork's test/CMakeLists.txt), the libGimbal fork of #95 as the framework in both. The
-benchmarks are off in both (they need a clock the Saturn doesn't have yet). One suite doesn't run, for an SDK
-gap named in NOT_RUN; its host cases are listed, not compared. The control is the scalar suite's disc linked with
+benchmarks are off in both (they need a clock the Saturn doesn't have yet). All eight suites run; a suite that
+can't, for an SDK gap, goes in NOT_RUN with why, its host cases listed and not compared. The control is the scalar suite's disc linked with
 control_mulsf3.c: nm must show its __mulsf3 is not libgcc's, and the disc must fail, its first failure in the scalar
 suite after the same cases as the check's disc. libgimbal.py's report reader and disc runner are reused.
 
@@ -44,15 +44,15 @@ import framecheck
 from libgimbal import build, parse_report, run_disc
 from sci_out import read_cache
 
-# The discs start about frame 691 and the slowest's last line leaves at frame 2861 (the complex suite, the round's
-# chevoz_headless, 05-12-2026): FRAMES gives some 1300 frames more.
-FRAMES = 4200
+# The discs start about frame 691 and the slowest's last line leaves at frame 4144 (the memory suite, whose
+# memcpy_alignment_sweep_full alone takes 1,224 frames; r11-base's chevoz_headless, 08-12-2026): FRAMES gives some
+# 1300 frames more, as it did over the complex suite's 2861 before the memory suite ran (#532).
+FRAMES = 5500
 
 # The suites whose discs don't run, by their place in the scenario, with why (issues proposed in #96's report).
-# The XMTRX suite (4) runs since #502, its xmtrx functions and tables in low work RAM (sh4zam/CMakeLists.txt).
-NOT_RUN = {
-	6: "its .bss ends past high work RAM's end (06132840H at -Os, 05-12-2026), so its link stops (janus.x, #501)",
-}
+# The XMTRX suite (4) runs since #502, its xmtrx functions and tables in low work RAM, and the memory suite (6) since
+# #532, its memcpy buffers in low work RAM's zeroed part (sh4zam/CMakeLists.txt).
+NOT_RUN = {}
 
 # The control's suite and the case it must fail first: shz::sqrtf(1.0f) == 1.0f, the first exact product check.
 CONTROL_PLACE = 0
