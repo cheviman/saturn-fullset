@@ -1,9 +1,9 @@
 <!--
 	Name:         README.md
 	Description:  What spec/ is: the clean room's output for SGL and SBL (#22), and how it is made and read
-	Version:      0.2.1
+	Version:      0.2.2
 	Created:      28-11-2026
-	Modified:     07-12-2026
+	Modified:     08-12-2026
 	Author:       Sebastian Toyos
 -->
 # spec/: SGL and SBL, as behavior
@@ -294,7 +294,21 @@ and never from what a candidate does. A difference anywhere else, or against its
   which only a program that reads that VRAM back could tell. While the seven longwords differ, VDP1
   VRAM's hash differs too. VDP1 VRAM is then compared from dumps, and one dump answers for the frames
   around it only while neither side's hash changes.
-  `//?` A program that changes VDP1 VRAM in every frame can't be judged this way yet.
+  A program that draws ends its list at a later table, and SGL leaves the same seven longwords after
+  that END word. So the rule is applied, in each frame, at the END of the frame's list (the first
+  table from 3 on whose CMDCTRL has END) and at every table the reference left with END and its own
+  `SortList` and `Zbuffer` at +2 and +6 (an earlier frame's END that a shorter list left behind):
+  +2 and +6 have to be each program's own addresses, and +0x0A to +0x1D aren't compared. Those
+  tables are found in the reference only, never in the candidate. (#509's verdict, 08-12-2026: the
+  three cubes of `sdk/tests/sgl_cubes` and the list probes of #386 items 7 and 12, linked with SGL,
+  hold the two addresses there and nowhere else.)
+  For a program whose VDP1 VRAM changes in every frame, the spec side reads VDP1 VRAM, color RAM
+  and VDP2's registers after every frame through the native's MCP (#11) and applies the rules to
+  each frame, so no halving is needed for those two either. The read after N frames is the trace's
+  frame N - 1, as a dump is. Measured on the native at bb545e51: the read after 1500 frames equals
+  the dump byte for byte; the reference against a second run of itself is EQUAL in every frame; and
+  one byte changed in an END table is a DIFFER at +0x00, +0x01, +0x1E and +0x1F, a wrong address at
+  +0x02 and +0x09, and no difference from +0x0A to +0x1D.
 - **TVSTAT's bytes in the register dump (#363)**, 0x004-0x005: the register is read-only status
   (ST-058-R2), but the native's dump keeps what was last written there. They aren't compared until
   #363 is done.
