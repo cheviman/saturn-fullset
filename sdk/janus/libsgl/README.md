@@ -2,14 +2,15 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.10.0
+	Version:      0.11.0
 	Created:      28-11-2026
 	Modified:     07-12-2026 (0.6.3: SpriteBuf's entries and halves, sgl_list.py's counts, #509, #511; 0.7.0:
 	              slPerspective, the projection, the options of a face, #506, #507, #508; 0.7.1: both joined; 0.7.2:
 	              a table's 16th word never written, #509, #511; 0.8.0: a negative frame count's clearing command,
 	              #505)
 	              08-12-2026 (0.9.0: slScrAutoDisp, #531; the corners with all four outside, #526; slIntFunction,
-	              #547; 0.10.0: libsgl as SGL's face over our libraries, and the build's check of SGL's names, #484)
+	              #547; 0.10.0: libsgl as SGL's face over our libraries, and the build's check of SGL's names, #484;
+	              0.11.0: the VDP2's registers are Janus's shadow, and which scroll functions call Janus, #571)
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -48,12 +49,13 @@ those headers or defines or calls one of those names.
 The 2D layer (`liblayer2d`, #15) and libsgl both stand on Janus's raw VDP1 and VDP2; libsgl stands beside the
 layer's setters, not on them:
 
-- **The VDP2's registers.** SGL keeps its own copy of registers 0x000 to 0x11E and every scroll function
-  changes that copy, never the VDP2 during the call; the V-blank-in after `slSynch` copies it whole over
-  Janus's register shadow (`sgl_internal.h`, `system.c`, from `spec/sgl/system.md`). So libsgl's scroll
-  module writes the copy, and a register the layer's `plane_layer_set`, `rotation_layer_set`, `window_*` or
-  `fade_*` put in Janus's shadow is overwritten at the next hand-over: a program sets the VDP2's registers
-  through one face or the other, not both.
+- **The VDP2's registers.** SGL's copy of registers 0x000 to 0x11E is Janus's register shadow (`vdp2_regs_shadow`,
+  `vdp2_ioregs_t`: the same 288 bytes in the same order), not a second image (#571). Every scroll function changes
+  the shadow, never the VDP2 during the call, and the V-blank-in after `slSynch` sends its 144 words to the VDP2
+  from libsgl's own callback (`system.c`), as `spec/sgl/system.md`'s transfer gives them; Janus's `vdp2_sync` isn't
+  used, because a request made inside Janus's V-blank-in callback is lost and it would add an FBCR write SGL's frame
+  doesn't have (`docs/decisions.md`). A register the layer's `plane_layer_set`, `rotation_layer_set`, `window_*`
+  or `fade_*` put in the shadow is the same word SGL's functions change, and goes out with SGL's frame.
 - **What it takes from the layer** is what is the hardware's rule and keeps no state, called instead of
   written again: the pattern name words and their supplement (`pattern_name.h`), a sprite's colour word for
   its type and the normal shadow's dot colour (`sprite_format_colour`, `sprite_format_normal_shadow`), and
@@ -82,6 +84,41 @@ layer's setters, not on them:
   (system.md, "Frames with a negative frame count", #505); not in TV_704x480, as measured. `sdk/tests/sgl_list/negative.c`
   makes system.md's run again, on the PC and on the native, which `sgl_list.py` judges.
 
+## The scroll functions and Janus (#571)
+
+Each of scroll.c's 62 functions, and slTVOff and slTVOn, calls Janus's setter where the registers come out the same
+in every state of `spec/`'s records, and keeps SGL's rule where they don't. Which is which was decided by swapping
+each candidate setter into a copy of `scroll.c` and replaying all 25570 states (`sgl_janus_candidates.py`), not by
+reading: a setter that misses one state stays out, with the state it misses.
+
+| functions | calls | why |
+|---|---|---|
+| slScrPosNbg0 to slScrPosNbg3 | `vdp2_scrn_scroll_x_set`, `vdp2_scrn_scroll_y_set` | every state SGL's: NBG0 and NBG1's whole FIXED in sc0 and sc1, NBG2 and NBG3's whole part rounded down |
+| slScrScaleNbg0, slScrScaleNbg1 | `vdp2_scrn_reduction_x_set`, `vdp2_scrn_reduction_y_set` | every state SGL's, with SGL's step (`_sgl_scale_step`) as the argument |
+| slScrTransparent | `vdp2_scrn_display_get`, `vdp2_scrn_display_set` | every state SGL's: BGON's high byte from the argument, its low byte kept |
+| slOverRA, slOverRB | `vdp2_scrn_rotation_sop_set` | every state SGL's: RAOVR and RBOVR cleared and the mode ORed in |
+| slOverPatRA, slOverPatRB | `vdp2_scrn_rotation_over_pattern_set` (new, #571) | every state SGL's: OVPNRA and OVPNRB whole (ST-058-R2 4.10, p. 115-116) |
+| slTVOn | `vdp2_tvmd_display_set` | DISP set in the shadow and nothing written during the call, as system.md gives it (`sgl_handover.py`) |
+| slTVOff | SGL's | TVMD written during the call with DISP cleared and the other bits kept (system.md, #250); `vdp2_tvmd_display_clear` clears BDCLMD too (0000 where system.md has 0100) and writes nothing during the call |
+| slColOffsetA, slColOffsetB | SGL's | each colour written whole, 16 bits (-1 gives FFFF); `vdp2_scrn_coff_rgb_set` keeps 9 (01FF): 29 and 26 differences |
+| slColOffsetOn | SGL's | CLOFEN is the argument whole, 0x80 and 0x100 included; `vdp2_scrn_coff_set` and `_unset` keep the screens' bits alone: 9 differences |
+| slColOffsetAUse, slColOffsetBUse | SGL's | CLOFEN and CLOFSL changed by the argument whole (#380); `vdp2_scrn_coff_set` keeps the screens' bits alone: 90 and 84 of #380's 153 states differ |
+| slRparaMode | SGL's | RPMD is the argument (4 gives 0004); `vdp2_scrn_rotation_rp_mode_set` changes the mode and keeps bit 1 (0006): 15 differences |
+| slColRAMMode | SGL's | RAMCTL's mode changed in the shadow alone; `vdp2_cram_mode_set` writes RAMCTL to the VDP2 during the call: 19 differences |
+| slCharNbg0, slCharNbg1, slCharNbg2, slCharNbg3, slCharRbg0 | SGL's | the two arguments ORed whole into the screen's byte of CHCTLA or CHCTLB, the type shifted SGL's way for NBG2 and NBG3, and every bit past the field stays (round 2). Janus's `vdp2_scrn_char_size_set` and `vdp2_scrn_cell_ccc_set` take a whole `vdp2_scrn_cell_format_t` and write the field alone |
+| slPlaneNbg0 to slPlaneNbg3, slPlaneRA, slPlaneRB | SGL's | the field cleared and the argument ORed into the field's byte, past the field included (#380, 432 lines); `vdp2_scrn_plane_size_set` takes a cell format and writes the field alone |
+| slMapNbg0 to slMapNbg3, sl1MapRA, sl1MapRB, sl16MapRA, sl16MapRB | SGL's | the planes from the address as SGL divides it, the whole address and not its place in VRAM, the map offset's unused bit cleared, and sl1Map's bank taken from every other bank first (#270, #380); `vdp2_scrn_map_set` and `vdp2_scrn_map_plane_set` take a cell format and a VRAM offset, and the rotation map's own copy of MPABRA (`vdp2_scrn_rotation_cell_format_set`) writes every register a cell format names |
+| slPageNbg0 to slPageNbg3, slPageRbg0 | SGL's | slPage's address bits: which bits are the palette and the character doesn't depend on the character number's size, as the VDP2's does (scroll.md, #270, #380); `vdp2_scrn_pnd_set` writes the hardware's supplement |
+| slBitMapNbg0, slBitMapNbg1, slBitMapRbg0 | SGL's | its bits cleared and the arguments ORed in whole, the map offset from the address's bits 20 to 17 (#270); `vdp2_scrn_bitmap_format_set` writes a whole bitmap format, and asserts where SGL writes |
+| slBMPalette, slPriority, slColRate, slZoomMode | SGL's | the byte the number names, from the register the function is for on into the registers after it, and nothing past 11FH or before 000H (#380, #521); `vdp2_scrn_priority_set`, `vdp2_scrn_cc_ratio_set` and `vdp2_scrn_reduction_set` take a screen and mask the value to its field |
+| slSpriteCCalcNum, slSpriteCCalcCond | SGL's | the argument with its bytes swapped, ORed into SPCTL, the field's other bits kept (round 2); `vdp2_sprite_cc_condition_set` asserts on the arguments SGL takes |
+| slColorCalc, slColorCalcOn | SGL's | CCCTL's bits 11 to 0 replaced, or its low byte replaced whole, the other bits kept (#380); `vdp2_scrn_cc_set` sets one screen's bit, and asserts on the back screen, which CCCTL's low byte has a bit for in SGL's argument |
+| slBack1ColSet | SGL's | the color written at the address as given and BKTAU and BKTAL the whole address in words, BKTAU's bit 15 cleared (#380: 0x25E3FFFE gives 12F1 FFFF); `vdp2_scrn_back_color_set` writes the bank's bits and clears the rest, and keeps its color in a buffer of its own |
+| slKtableRA, slKtableRB | SGL's | KTCTL's and KTAOF's bits from the mode and the address as #380's rule gives them, and the rotation tables' copy; `vdp2_scrn_rotation_coeff_params_set` writes KTCTL from a whole parameter set |
+| slRparaInitSet, slCurRpara, slScrMatSet, slScrMatConv | SGL's | the rotation parameter tables' own copy in libsgl's memory, which every V-blank-in copies to where RPTA points (scroll.md, #250); Janus's `vdp2_scrn_rotation_rp_table_set` sets RPTA for one table in VRAM |
+| slMakeKtable | SGL's | writes the coefficient table to VDP2 VRAM during the call, by SGL's arithmetic (#380) |
+| slScrAutoDisp | SGL's | SGL's choice of cycle patterns (scroll.md, #522, #531); the VDP2's access limits are Janus's `vdp2/access.h`, which it calls |
+
 ## Checking it
 
 ```
@@ -97,12 +134,18 @@ py sdk/tests/sgl_names.py <build>               (no other library uses SGL's nam
 py sdk/tests/sgl_registers.py --cc gcc          (and --controls)
 py sdk/tests/sgl_list.py --cc gcc               (and --controls)
 py sdk/tests/sgl_list.py <reference>            (and --wrong)
+py sdk/tests/sgl_janus_candidates.py            (which scroll functions call Janus; one control)
+py sdk/tests/sgl_handover.py <reference>        (and --control lost|quiet|clear)
 ```
 
 The first replays scroll.md's records on the PC, register by register. The others replay
 `spec/sgl/records/list_*.txt` on the PC and on the native, comparing VDP1's tables word by word and what each call
 returns. Both read the calls and the values from `spec/` when they run. Anything they can't read or replay fails
-unless it is listed with its reason, and each run's counts must be the ones its records have. On Windows, gcc is
+unless it is listed with its reason, and each run's counts must be the ones its records have.
+`sgl_janus_candidates.py` swaps each Janus setter into a copy of `scroll.c` and runs `sgl_registers.py` on it: it
+fails when a setter that leaves every state SGL's isn't called, or one that misses a state is; its control (NBG3's
+setter in slScrPosNbg2) must miss. `sgl_handover.py` runs system.md's hand-over on the native (#571): the 144 words
+of the frame after V-blank-in, each run's registers at its end, and slTVOff and slTVOn by #250's steps. On Windows, gcc is
 WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`).
 
 ## Where it stands (30-11-2026; scroll 08-12-2026)

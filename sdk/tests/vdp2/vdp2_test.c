@@ -9,10 +9,11 @@
  *                  set (#122), that the VRAM control vdp2_vram_control_set keeps is the one it was
  *                  given (#187), that the colour calculation setters write their bits where ST-058-R2
  *                  puts them, nothing else, and stop on what the VDP2 has no bits for (#69), and that
- *                  vdp2_vram_control_set leaves RAMCTL's colour RAM mode and RDBS fields alone (#389).
- *    Version:      0.7.0
+ *                  vdp2_vram_control_set leaves RAMCTL's colour RAM mode and RDBS fields alone (#389), and that
+ *                  vdp2_scrn_rotation_over_pattern_set writes OVPNRA or OVPNRB whole, nothing else (#571).
+ *    Version:      0.8.0
  *    Created:      20-11-2026
- *    Modified:     01-12-2026
+ *    Modified:     08-12-2026 (0.8.0: the screen-over pattern name setter, #571)
  *    Author:       Sebastian Toyos
  */
 
@@ -867,6 +868,64 @@ static void cc_checks(void) {
 }
 #endif
 
+#ifdef VDP2_TEST_OVPNR
+// The screen-over pattern name registers (#571): OVPNRA at 1800B8H for rotation parameter A, OVPNRB at 1800BAH for
+// B, bits 15-0 each (ST-058-R2, 4.10, p. 116). Every register starts at OVPNR_START, so a setter that writes the
+// other one, or any other register, shows.
+#define OVPNR_START	0x5A5A
+
+static const uint16_t ovpnr_values[] = { 0x0000, 0xFFFF, 0x8001, 0x1234 };
+
+// One register word of a register file by its byte offset, as read_reg reads it.
+static void write_reg_word(vdp2_ioregs_t *regs, size_t offset, uint16_t value) {
+	memcpy((uint8_t *)regs + offset, &value, sizeof value);
+}
+
+static void ovpnr_reset(void) {
+	reset_state();
+	for (size_t offset = 0; offset < sizeof(vdp2_ioregs_t); offset += sizeof(uint16_t)) {
+		write_reg_word(&__state_vdp2.shadow_regs, offset, OVPNR_START);
+	}
+}
+
+// Whether each value lands whole in the register at offset, and nothing else changes.
+static bool ovpnr_case(vdp2_scrn_t screen, size_t offset) {
+	bool ok = true;
+	for (size_t i = 0; i < sizeof ovpnr_values / sizeof ovpnr_values[0]; i++) {
+		vdp2_ioregs_t expected;
+		ovpnr_reset();
+		memcpy(&expected, &__state_vdp2.shadow_regs, sizeof expected);
+		write_reg_word(&expected, offset, ovpnr_values[i]);
+		vdp2_scrn_rotation_over_pattern_set(screen, ovpnr_values[i]);
+		if (!regs_equal(&expected, &__state_vdp2.shadow_regs)) {
+			printf("     0x%04X: OVPNRA 0x%04X, OVPNRB 0x%04X\n", ovpnr_values[i],
+			    read_reg(&__state_vdp2.shadow_regs, offsetof(vdp2_ioregs_t, ovpnra)),
+			    read_reg(&__state_vdp2.shadow_regs, offsetof(vdp2_ioregs_t, ovpnrb)));
+			ok = false;
+		}
+	}
+	return ok;
+}
+
+static void ovpnr_nbg0(void) { ovpnr_reset(); vdp2_scrn_rotation_over_pattern_set(VDP2_SCRN_NBG0, 1); }
+static void ovpnr_rbg0(void) { ovpnr_reset(); vdp2_scrn_rotation_over_pattern_set(VDP2_SCRN_RBG0, 1); }
+static void ovpnr_both(void) {
+	ovpnr_reset();
+	vdp2_scrn_rotation_over_pattern_set((vdp2_scrn_t)(VDP2_SCRN_RBG0_PA | VDP2_SCRN_RBG0_PB), 1);
+}
+
+static void ovpnr_checks(void) {
+	check("RBG0_PA", "vdp2_scrn_rotation_over_pattern_set writes OVPNRA whole, nothing else",
+	    ovpnr_case(VDP2_SCRN_RBG0_PA, offsetof(vdp2_ioregs_t, ovpnra)));
+	check("RBG0_PB", "vdp2_scrn_rotation_over_pattern_set writes OVPNRB whole, nothing else",
+	    ovpnr_case(VDP2_SCRN_RBG0_PB, offsetof(vdp2_ioregs_t, ovpnrb)));
+	check("NBG0", "vdp2_scrn_rotation_over_pattern_set asserts", asserts(ovpnr_nbg0, "VDP2_SCRN_RBG0_PA"));
+	check("RBG0", "vdp2_scrn_rotation_over_pattern_set asserts (no parameter named)",
+	    asserts(ovpnr_rbg0, "VDP2_SCRN_RBG0_PA"));
+	check("RBG0_PA|RBG0_PB", "vdp2_scrn_rotation_over_pattern_set asserts", asserts(ovpnr_both, "VDP2_SCRN_RBG0_PA"));
+}
+#endif
+
 int main(void) {
 	for (size_t s = 0; s < SCREEN_COUNT; s++) {
 		const screen_info_t *info = &screens[s];
@@ -944,6 +1003,13 @@ int main(void) {
 	cc_checks();
 #else
 	printf("skipped: the colour calculation checks (no vdp2_scrn_cc.c in VDP_DIR)\n");
+#endif
+
+	// The screen-over pattern name (#571), when the setters measured have it.
+#ifdef VDP2_TEST_OVPNR
+	ovpnr_checks();
+#else
+	printf("skipped: the screen-over pattern name checks (no vdp2_scrn_rotation_over_pattern_set in VDP_DIR)\n");
 #endif
 
 	if (g_failures == 0) {

@@ -2,19 +2,23 @@
  *    Name:         sgl_internal.h
  *    Description:  What libsgl's modules share (#18): the system state slInitSystem sets and SGL's copy of VDP2's
  *                  registers, from spec/sgl/system.md
- *    Version:      0.4.2
+ *    Version:      0.5.0
  *    Created:      28-11-2026
  *    Modified:     07-12-2026 (0.4.0: the copy between guard words on the PC, the rotation tables' copy, #521)
  *                  07-12-2026 (0.4.1: the tv modes, from system.c, which list.c reads too, #505)
  *                  08-12-2026 (0.4.2: slIntFunction's function in the system state, #547)
+ *                  08-12-2026 (0.5.0: SGL's copy is Janus's register shadow, one image, #571)
  *    Author:       Sebastian Toyos
  *
  *    SGL keeps a copy of VDP2's registers 0x000 to 0x11E and writes it to VDP2 in the transfer after
  *    V-blank-in, once each SynchConst V-blank-ins (system.md, "One frame with nothing drawn", VDP2_RAMCTL;
  *    spec/README.md, round 2: every function that changes VDP2's registers changes this copy, never VDP2
  *    during the call). Two of its words are variables a program names: VDP2_EXTEN at 0x002 and VDP2_RAMCTL at
- *    0x00E (#257). So the copy is libsgl's own object, and the V-blank-in after each slSynch hands it to
- *    Janus's shadow of the registers, which Janus's handler commits in that same V-blank-in (system.c).
+ *    0x00E (#257). Janus's register shadow (vdp2/map.h, vdp2_ioregs_t) is the same 144 registers in the same
+ *    order. So SGL's copy is that shadow, one image (#571): libsgl and Janus's setters write the same words, the
+ *    two variables are symbols inside it, and the V-blank-in after each slSynch sends it to VDP2 (system.c). Until
+ *    0.5.0 libsgl kept a copy of its own and handed it to the shadow in the V-blank-in's callback, with a vdp2_sync
+ *    that Janus's handler lost: nothing reached VDP2 after slInitSystem (#571, measured on the native).
  */
 
 #ifndef _JANUS_SGL_INTERNAL_H_
@@ -41,18 +45,29 @@
 #define SGL_TV_320X256		(SGL_TV_VRESO_256)
 #define SGL_TV_704X480		(SGL_TV_VRESO_240 | SGL_TV_HRESO_352 | SGL_TV_HRESO_640 | SGL_TV_INTERLACE)
 
-/* The registers the frame writes: 0x000 to 0x11E (system.md). */
+/* The registers the frame writes: 0x000 to 0x11E (system.md), vdp2_ioregs_t's 144 words. */
 #define SGL_VDP2_REG_COUNT	144
 
 #ifdef SGL_HOST_TEST
 /* sdk/tests/sgl_registers.py builds the register functions on the PC and checks them against spec/'s records. The
- * copy sits between two guards of 200H bytes there, which the test checks after each call: libsgl writes nothing
- * outside its copy (#521). */
+ * shadow sits between two guards of 200H bytes there, which the test checks after each call: libsgl writes nothing
+ * outside it (#521). The test's own vdp-internal.h puts Janus's state there too, so Janus's setters write the same
+ * words (#571). */
 #define SGL_HOST_GUARD_WORDS	0x100
 extern uint16_t _sgl_host_vdp2_memory[SGL_HOST_GUARD_WORDS + SGL_VDP2_REG_COUNT + SGL_HOST_GUARD_WORDS];
-#define _sgl_vdp2_copy		(&_sgl_host_vdp2_memory[SGL_HOST_GUARD_WORDS])
+#define _sgl_vdp2_words		(&_sgl_host_vdp2_memory[SGL_HOST_GUARD_WORDS])
+/* Where the Saturn's register word k is in the PC's shadow. Janus writes some registers as one 32-bit member
+ * (vdp2_ioregs_t's sc0, zm0, bkta...): the PC stores its low half first, the Saturn its high one, so those pairs are
+ * swapped there. The test fills the table from vdp2_ioregs_t's members, by offsetof. A word past the shadow stays
+ * where it is, so a write there lands in the guard and the test sees it (#521). */
+extern uint8_t _sgl_host_word[SGL_VDP2_REG_COUNT];
+#define SGL_HOST_WORD(k)	(((uint32_t)(k) < SGL_VDP2_REG_COUNT) ? (uint32_t)_sgl_host_word[k] : (uint32_t)(k))
 #else
-extern uint16_t _sgl_vdp2_copy[SGL_VDP2_REG_COUNT];
+#include <vdp.h>
+
+/* Janus's register shadow, word by word (#571), in the registers' order. */
+#define _sgl_vdp2_words		(vdp2_regs_shadow.buffer)
+#define SGL_HOST_WORD(k)	(k)
 #endif
 
 /* SGL's copy of the two rotation parameter tables, which every V-blank-in takes to VDP2 VRAM (scroll.md,
@@ -73,8 +88,6 @@ _sgl_bus_write16(uint32_t address, uint16_t value)
 	_sgl_host_write16(address, value);
 }
 #else
-#include <vdp.h>
-
 static inline void
 _sgl_bus_write16(uint32_t address, uint16_t value)
 {
@@ -82,11 +95,11 @@ _sgl_bus_write16(uint32_t address, uint16_t value)
 }
 #endif
 
-/* A register of SGL's copy by its byte offset (Janus's vdp2/map.h names: TVMD, BGON...). */
+/* A register of SGL's copy, Janus's shadow, by its byte offset (Janus's vdp2/map.h names: TVMD, BGON...). */
 static inline uint16_t *
 _sgl_vdp2_reg(uint32_t offset)
 {
-	return &_sgl_vdp2_copy[offset >> 1];
+	return &_sgl_vdp2_words[SGL_HOST_WORD(offset >> 1)];
 }
 
 typedef struct {
@@ -97,9 +110,9 @@ typedef struct {
 	uint16_t width;			/* the display's size the tv mode gives */
 	uint16_t height;
 	FIXED screen_dist;		/* the distance slPerspective last left, which slSynch puts back (#257) */
-	volatile bool commit_due;	/* slSynch asked for the copy at the next V-blank-in */
 	volatile uint32_t vblank_in_count;
 	volatile uint32_t vblank_out_count;
+	volatile bool commit_due;	/* slSynch asked for the registers at the next V-blank-in */
 	void (*volatile int_function)(void);	/* slIntFunction's, or NULL (system.md, #547) */
 } sgl_system_t;
 
