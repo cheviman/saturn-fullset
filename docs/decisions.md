@@ -8598,7 +8598,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `Z-46 holdcontrol`, 8174aa6).
   - `W-46-hold.jpg`: stopped at FRAME 120, all three lines on the screen; Sebas: no blink.
   - `Y-46-holderase.jpg`: no VBE and the erase area back over lines 0 to 175, the rectangle that left `L-46` black:
-    stopped at FRAME 120 with all three lines on the screen. A field with no change and VBE 0 doesn't erase the
+    stopped at FRAME 120 with all three lines on the screen, and Sebas: it never blinked, counting (a field with no
+    change every frame, FCM|FCT written in the next) or stopped. A field with no change and VBE 0 doesn't erase the
     displayed frame buffer, so the FCM 1 with FCT used up reading is dead, and the old blink was VBE kept set at a
     blank with no change. That is Janus's `vdp_sync.c` keeping VBE a field more when CEF still reads 1 at VBLANK-OUT
     (#527's guard; O-554 read TVSTAT's VBLANK 0 at no VBLANK-IN, so #437's check never fired), which #111 has
