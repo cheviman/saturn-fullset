@@ -1,9 +1,9 @@
 <!--
 	Name:         system.md
 	Description:  The behavior of SGL and SBL functions, module system (#22)
-	Version:      0.3.1
+	Version:      0.3.2
 	Created:      28-11-2026
-	Modified:     07-12-2026
+	Modified:     08-12-2026
 	Author:       Sebastian Toyos
 -->
 # System: start, frames, interrupts, the slave, DMA
@@ -160,6 +160,7 @@ The call lasts 6,213,083 master cycles, with 8 V-blank-ins inside it (m224 on th
 - **The slave.** ST-169-R1 (CKCHG352, p.30) says the clock change leaves the slave SH-2 off. The SSHOFF and SSHON SGL sends after it are the ones it sends in m224, so it starts the slave again as it does in the 320 modes.
 - **The NMI vector.** The master SH-2's vector table (VBR 06000000, its 128 longwords) read before slInitSystem, right after it and after the 8 frames does not change in m704, the NMI's vector (11) included: the same as in m224 ("The exception vectors" below). //? What the routine does with the NMI during the change is not measured: ST-169-R1 has the master wait for the command's end (p.13 and p.30), and the trace holds chip registers and the SCU's interrupts, not work RAM or the NMI.
 - **The field and the sound.** From the change on, a field lasts 478,660 master cycles (449,204 before it, and in m224). The native's audio, a WAV at 44,100 Hz, holds 221,140 samples over the 300 fields from frame 1200 to 1500 in m704 and 221,141 in m224: 737.13 samples a field in both. At frame 1200, m704's audio holds 792 samples fewer than m224's.
+- **The first VDP2 write (#514's verdict, 08-12-2026).** SGL's first write to a VDP2 register in the call is TVMD with the call's mode and DISP (bit 15) at 0: 01D3 in m704, 18,818 master cycles after MSHON, before the call's next V-blank-in; 0100 in m224, 4,416 after the call's start, before its first V-blank-in. DISP comes on after a V-blank-in (81D3, 8100), and later fields write the same value again. On the native the first field after the change already lasts 478,660 master cycles. (m704 and m224 linked with SGL, native at bb545e51, --events from frame 600 to 800; m224 twice, the same cycles; m704 again with the call 53,863 master cycles later: 01D3 at 19,475 after MSHON, the first field 478,659.)
 - **What the change leaves.** At frame 1200 m704's dumps differ from m224's (same native) in 9 bytes of VDP1 VRAM (the table words under "VDP1 VRAM"), 4 of VDP2 VRAM (under "VDP2 VRAM"), and TVMD and SPCTL; color RAM and sound RAM are equal. The SCSP's registers differ in 196 bytes (m704 leaves 4 non-zero), and the SCU DSP's program RAM is zero in m704 where m224 keeps 256 non-zero bytes the BIOS left: the native sets the chips to their power-on values at the clock change (#279). m704's VDP1 VRAM, VDP2 VRAM and color RAM are byte for byte the ones measured on 28-11-2026, before #279: the native's reset clears no memory, so outside its tables m704 keeps the BIOS's bytes there as m224 does. //? ST-169-R1 (CKCHG352, p.30) says VRAM is not retained after the change: what the console leaves in VDP1 VRAM, VDP2 VRAM and color RAM after it is not measured (#439), so a program can't count on the BIOS's bytes there with TV_704x480.
 
 Measured (#435, 05-12-2026): native emulator of the SDK round 9 (9b621fac, with #279), Sega's SGL 3.02j linked, BIOS 1.01a (U), SaturnRingLib's IP.BIN as in the runs above; m224 and m704 to frame 1200, the --events trace from frame 600; the audio of the same discs to frames 1200 and 1500, with the trace of 1200 to 1500; case m16_where (M16_VEC) with TV_704x480, and its control (vector 127 changed between the first two reads, reported as the only change). Controls: m704 run twice gave the same trace and dumps; m224's VDP1 VRAM, VDP2 VRAM and color RAM give this file's SHA-256 and counts again. TVSTAT's two bytes in the register dump are 0000 on this native in both (02F0 before): the native's, set aside ([`README.md`](../README.md), "Asking for a verdict").

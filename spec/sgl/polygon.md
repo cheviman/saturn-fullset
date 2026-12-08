@@ -1,9 +1,9 @@
 <!--
 	Name:         polygon.md
 	Description:  The behavior of SGL and SBL functions, module polygon (#22)
-	Version:      0.3.1
+	Version:      0.3.2
 	Created:      28-11-2026
-	Modified:     07-12-2026
+	Modified:     08-12-2026
 	Author:       Sebastian Toyos
 -->
 # 3D: polygons, perspective, lights, Gouraud
@@ -109,9 +109,9 @@ With UseLight in the quad's sort byte, the light's direction sets the polygon's 
 
 Measured: round 2, the case in every frame on the round-1 red quad (40 units square, color 801F, at x 10, y 5, z 200 unless said) with an option in its ATTR sort byte, against the same quad with the same option and without the call; VDP1's command table 3 is the quad's.
 
-**The rule (#386).** A face with UseLight gets in CMDCOLR its ATTR's color with each of its three 5-bit channels c made c + i - 16, kept from 0 to 31, and bit 15 as it is. i is the index of slInitGouraud's rule (below) for the face: the light turned into the model's axes (component k is row k of the matrix times the light, the 3 products added and then divided by 65536 and rounded down), d that times the face's normal the same way, and i = (10000H - d) / 1000H rounded down and kept from 0 to 31, for a face seen from the front ("Which side is the front", at the head of this file). For a face seen from the back, drawn because it is Dual_Plane, the normal counts the other way: i = (10000H + d) / 1000H. So a normal against the light, seen from the front, adds 15, and one along it takes 16 away. The three directions above are this rule's. (300 quads with CL32KRGB and random colors, normals, turns about up to three axes and lights, one light for each frame of 20, all with Dual_Plane, 153 seen from the front and 147 from the back: the rule gives every CMDCOLR. Each product rounded on its own gives the same index in all 300, so that rounding isn't told apart.)
+**The rule (#386).** A face with UseLight gets in CMDCOLR its ATTR's color with each of its three 5-bit channels c made c + i - 16, kept from 0 to 31, and bit 15 at 1, whatever the color's is, in every color mode. i is the index of slInitGouraud's rule (below) for the face: the light turned into the model's axes (component k is row k of the matrix times the light, the 3 products added and then divided by 65536 and rounded down), d that times the face's normal the same way, and i = (10000H - d) / 1000H rounded down and kept from 0 to 31, for a face seen from the front ("Which side is the front", at the head of this file). For a face seen from the back, drawn because it is Dual_Plane, the normal counts the other way: i = (10000H + d) / 1000H. So a normal against the light, seen from the front, adds 15, and one along it takes 16 away. The three directions above are this rule's. (300 quads with CL32KRGB and random colors, normals, turns about up to three axes and lights, one light for each frame of 20, all with Dual_Plane, 153 seen from the front and 147 from the back: the rule gives every CMDCOLR. Each product rounded on its own gives the same index in all 300, so that rounding isn't told apart.) Bit 15 and the color modes (#508's verdict, round 11, native at bb545e51): 960 quads in two runs with other random colors, normals, turns and lights, a quarter in each of CL16Bnk, CL16Look, CL256Bnk and CL32KRGB, half of them with bit 15 at 0 in the color, 474 seen from the front and 486 from the back: the rule gives all 960 CMDCOLR, and with bit 15 as the color has it 480 miss. The three cubes' lit faces of `sdk/tests/sgl_cubes`, linked with SGL, have bit 15 at 1 in all 18.
 
-//? Not measured: a light set with a matrix other than the unit one (here slLight came before slPushMatrix); a color mode other than CL32KRGB, or bit 15 at 0; a light set once rather than every frame.
+//? Not measured: a light set with a matrix other than the unit one (here slLight came before slPushMatrix); a light set once rather than every frame.
 //? The case changed nothing the dump sees and printed no value: the calls `slLight(dir)`, then the case in every frame, a dump at frame 1200 against the same program with the calls switched off.
 
 ## `slNearClipFlag`
