@@ -7563,7 +7563,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `__atomic_*_2` calls that neither libgcc nor Janus gives on sh2eb-elf (undefined at link). tinycthread is compiled
   with `-matomic-model=soft-imask`: the SH-2 has no atomic instruction but `TAS.B`, and GCC's soft-imask model masks
   interrupts in SR around the operation, inline. Janus giving the `__atomic_*` calls is an issue proposed in #95's
-  report.
+  report. **Since #497** (08-12-2026) Janus gives them and the fork compiles tinycthread with GCC's default model.
 - **Unaligned words through `memcpy`:** the SH-2 takes an address error on a longword access off a 4-byte boundary
   (SH7604 hardware manual, table 4.6, p. 71), and libGimbal's murmur hash loaded words from any offset of its key.
   `GBL_STRICT_ALIGNMENT` is 1 on the Saturn (and the Dreamcast, GameCube and Vita, which have the same rule).
@@ -7578,7 +7578,9 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   Saturn); the fork's `gimbal_test_main.c` gives the scenario `argc` 0 and an `argv` holding only `NULL` (C17
   5.1.2.2.1), as Janus calls `main(void)` and the scenario read `argv` from whatever the registers held (an address
   error in `strlen` of 0xFFFFFFE0); and `tests/libgimbal/CMakeLists.txt` gives libGimbal's libraries the program's
-  compile (`SATURN_PROGRAM_COMPILE_OPTIONS`, the specs), for which the SDK has no function.
+  compile (`SATURN_PROGRAM_COMPILE_OPTIONS`, the specs), for which the SDK has no function. **Since #498 and #499**
+  (08-12-2026) `clock_gap.c` and the fork's argc and argv are gone: Janus has the clocks and passes argc 0 and
+  argv `{ NULL }` itself (#500 gave the compile, `saturn_target_compile`).
 - **One suite didn't run on the Saturn until #503:** GblBitViewTestSuite's own INIT skipped it on a big-endian CPU
   ("Unimplemented for big endian!", there since upstream's first GblBitView, f1112b8; no upstream branch changes
   it). See #503's entry below: the fork runs it, and the check now expects no suite skipped whole.
@@ -8115,6 +8117,83 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   #56 emits its own C nothing of chevoz is in the port, and the license is Sebas's call.
 - **Into the Saturn (#61, #62) doesn't change:** a game recompiled to the Saturn is checked in chevoz, which is the
   machine it targets.
+
+### main gets argc 0 and argv {NULL} (#499, 08-12-2026)
+
+- **The rule** (C17 5.1.2.2.1): with no command line, a hosted `main(int argc, char *argv[])` gets argc 0 and
+  argv[0] a null pointer, and argv's strings and array are the program's to modify. Janus's start declared
+  `int main(void)` and called it so: a `main(int, char *[])` took whatever r4 and r5 held.
+- **Measured before the change** (bb545e51's `init.c` put back, the link's `-Werror` dropped in a scratch copy): argc
+  0x060E6BD4, argv NULL, on the native. libGimbal's scenario read a string at 0xFFFFFFE0 from such an argv (#95).
+- **Now**: `__sys_init` declares `extern int main();`, with no prototype, which both of C's forms are compatible with
+  (C17 6.7.6.3p15), and calls it through a pointer with argc 0 and a writable `{ NULL }`. A prototyped
+  `main(int, char *[])` declaration gave every `main(void)` program `-Wlto-type-mismatch`; the unprototyped one
+  gives none (checked on the blend, files and hello samples).
+- **The check** (`sdk/tests/main_args.py`): three discs with `-Werror` at compile and link, `main(int, char **)`,
+  `main(void)`, and the control, which calls the same `main` with r4 and r5 as the old start left them. 6 checks pass;
+  `--control old-call` fails 4 of 5 (argc 101608404, argv 0), as it must. libGimbal's fork drops its own argc and
+  argv (b643496, branch `r11-libc-saturn`) and its 13 discs pass as before. Not measured: Linux and macOS (the
+  round's join), the console.
+
+### C11's atomics are libjanus's calls, under a TAS.B lock with interrupts masked (#497, 08-12-2026)
+
+- **Chosen: Janus gives the `__atomic_*_N` and `__sync_*_N` calls** (`libc/atomic/atomic.c`), and GCC's default
+  atomic model for sh2eb-elf, none, stays. Not chosen: a default `-matomic-model`. `soft-imask` masks the CPU's own
+  interrupts and nothing more, so it is no atomic between the master and the slave, and even with it the 8-byte and
+  generic sizes and `__atomic_is_lock_free` stay calls; `soft-gusa` and `soft-tcb` need a kernel's cooperation that
+  Janus doesn't have, `hard-llcs` an SH-4A instruction.
+- **Why it holds** (SH7604 hardware manual): `TAS.B` doesn't release the bus between its read and its write (7.10,
+  p. 202), so it is the one instruction both SH-2s can't interleave; its read is always cache-through and its write
+  updates a matching cache line (8.4.4, p. 221); the cache has no snooping (8.5.3, p. 227), so the lock byte is
+  reached through its cache-through alias (address | 20000000H, table 7.3, p. 134). Each call raises SR's mask to 15
+  (2.1.2, p. 16; the NMI, level 16, can't be masked, 4.4.1, p. 72), takes the lock, does the operation and gives
+  both back. `atomic_flag` is `TAS.B` on its own byte (`__GCC_ATOMIC_TEST_AND_SET_TRUEVAL` is 128, the bit `TAS.B`
+  sets) and needs no lock. Data both CPUs share must be read and written through the cache-through partition, as
+  always; the calls don't purge caches.
+- **The check** (`sdk/tests/atomics.py`): 97 cases, every operation at 1, 2, 4 and 8 bytes, a 12-byte struct,
+  `atomic_flag`, `__sync` and `is_lock_free` against C11's values; 200,000 adds against an FRT interrupt every 50
+  ticks (`irq 200000 27303 227303`) and 200,000 a CPU against the slave (`cpus 200000 200000 400000`, the slave at 17
+  of its adds when the master started): 104 checks pass. The control, an `__atomic_fetch_add_4` that is a plain read,
+  add and write, ends both races short (202,116 of 203,607 and 252,140 of 400,000) with both races run. 45 atomic
+  and sync symbols are in the program. libGimbal's fork drops its `-matomic-model=soft-imask` (ab010cb, branch
+  `r11-libc-saturn` on `saturn`'s cd19b7f): `sdk/tests/libgimbal.py` passes as before, 13 discs and 1126 cases as the
+  host's, the control and the ram discs, and GimbalTests_0_6 calls Janus's `___atomic_fetch_add_2`. Not measured:
+  Linux and macOS, the console.
+
+### picolibc's clocks: the RTC for the date, the FRT for CLOCK_MONOTONIC (#498, 08-12-2026)
+
+- **CLOCK_REALTIME, `time()`, `gettimeofday`, `timespec_get(TIME_UTC)`**: the SMPC's RTC, the console's only
+  calendar clock (ST-169-R1, 2.5), a second at a time, taken as UTC (it has no time zone). With the pads' collection
+  running it is the newest INTBACK's OREG1-7 (p. 39), read through the cache-through partition, so the slave reads it
+  too (`__smpc_rtc_latest_get`). With none running, `time()` sends an INTBACK for the status alone (IREG0 01H, IREG1
+  00H, p. 42) and polls SF for it. Two readings of when it may go out: the INTBACK window (p. 17, figure 2.5: 300 us
+  after V-BLANK-IN to V-BLANK-OUT), whose reason is the peripheral collection's start at V-BLANK-OUT, or the rule
+  for every command (not within 300 us of V-BLANK-IN, figure 2.7). The window is chosen: it is legal under both, and
+  costs a wait of up to a frame, whose answer is then given again for 16 ms (under a field) by CLOCK_MONOTONIC.
+  OREG0's STE at 0 (p. 39) or an SF that doesn't clear in 3 ms is `EIO`. The SMPC's interrupt request the INTBACK
+  leaves in IST is withdrawn, so a collection started later never takes it for one of its own.
+- **The display off**: TVSTAT's VBLANK then reads 1 all the time (ST-058-R2, p. 21; the console, #249), so no
+  V-BLANK-IN is seen and `time()` gives `EAGAIN`: at once when Janus's shadow of TVMD has DISP 0, after 6 ms of
+  blanking (the longest, PAL's 89 lines) when the display was set and not yet synced. Whether the SMPC still sees a
+  V-BLANK-IN with DISP 0 is not known (`//?`).
+- **CLOCK_MONOTONIC**: the FRT of the CPU that asks (TCR's CKS, 11.2.6, p. 302), with cpu_perf's count of its wraps,
+  which `cpu_perf_init` starts if it isn't running (it takes the FRT's overflow interrupt); each read adds its ticks at
+  the clock in force, so a resolution change changes the rate from then on and it never goes back. It starts at 0 on
+  each CPU. `clock_getres` gives 1 s and one FRT tick (298 ns at phi/8 in NTSC 320). The external clock (CKS 3) and
+  any other clock id are `EINVAL`.
+- **The check** (`sdk/tests/clocks.py`), against chevoz's RTC (1996-01-01 12:00:00 UTC at power on, 1001/60 ms a
+  frame): two discs, one asking the SMPC and one with the pads' collection (whose first `time()` waits for its first
+  INTBACK), 14 checks each, all pass: the display off gives `EAGAIN` in 28 us and, unsynced, in 6,020 us; the first
+  `time()` is 820497611, the RTC of its line's frame; `gmtime` is 1996-01-01 12:00:11 Monday; the monotonic time
+  between two RTC seconds 5 apart is 4.981111 s (asking) and 4.997835 s (pads), within the 50 ms the two ends' frames
+  allow; no read of 14,947 and 47,543 went back. The control (no clocks, `ENOSYS`) fails 13 of 14. libGimbal's
+  13 discs (their `clock_gap.c` gone, and with it `ENOSYS`) pass as before: they never turn the display on, so their
+  clocks give `EAGAIN` and the cases that need one skip, as on the host. `sdk/tests/sh4zam.py`, whose discs took
+  `clock_gap.c` too, passes as before: 7 discs, 415 cases as the host's, its control failing.
+- **The emulator's RTC runs 0.19 % slow against its CPU**: chevoz adds 16.683 ms a frame, but its frame is 263 lines
+  of 1708 cycles, 16.715 ms at the 26.8741 MHz of NTSC 320. Over 30 of its RTC's seconds CLOCK_MONOTONIC counted
+  30.0538 s (+53.8 ms, +0.18 %). The FRT side is the hardware's; the emulator's RTC is an issue (proposed in #498's
+  report). Not measured: Linux and macOS, the console (the RTC against the FRT, the status INTBACK's time).
 
 ## Hardware on the bench
 

@@ -101,10 +101,14 @@ LIB_SRCS+= \
 	libc/prng/prng_xorwow.c
 
 LIB_SRCS+= \
+	libc/atomic/atomic.c
+
+LIB_SRCS+= \
 	libc/stdio/stdio.c
 
 LIB_SRCS+= \
-	libc/sys/file.c
+	libc/sys/file.c \
+	libc/sys/time.c
 
 LIB_SRCS+= \
 	libc/exit/abort.c \

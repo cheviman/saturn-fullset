@@ -2,9 +2,9 @@
 # Description:  libGimbal's own unit tests on Janus (#95): the fork's GimbalTests, built by the fork's CMake with its
 #               Saturn platform (GBL_SATURN) into one disc, whose report goes out through printf and --sci-out.
 #               sdk/tests/libgimbal.py configures it, runs the disc and compares the report with the host's.
-# Version:      0.2.0
+# Version:      0.3.0
 # Created:      05-12-2026
-# Modified:     07-12-2026
+# Modified:     08-12-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is (tests/cjson is the same): SATURN_SDK is the repository's sdk/ folder, added
@@ -38,11 +38,6 @@ set(GBL_SATURN_DISC_OPTIONS
 	IP_MASTER_STACK_ADDR 0x00300000
 	IP_MASTER_STACK_SIZE 0x00100000)
 
-#? clock_gap.c: the calls picolibc's time() and timespec_get() make, which Janus doesn't give (the issue proposed in
-#  #95's report). libGimbal's tests ask the time; the file says no clock is there. Every disc of the fork's
-#  GimbalTests takes it (GBL_SATURN_DISC_SOURCES).
-set(GBL_SATURN_DISC_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/clock_gap.c")
-
 set(GBL_ENABLE_TESTS ON CACHE BOOL "Enable LibGimbal unit tests" FORCE)
 add_subdirectory("${LIBGIMBAL_DIR}" libgimbal)
 
@@ -51,10 +46,10 @@ add_subdirectory("${LIBGIMBAL_DIR}" libgimbal)
 saturn_target_compile(libGimbal tinycthread TinyRegexC lz4_static GimbalTestSuites)
 
 # What the type registry takes (ram.c): the program that initializes it, and the same program without the call, whose
-# sections' difference is libGimbal's code and data in a program. Both take clock_gap.c, so it is not in the difference.
-saturn_add_disc(libgimbal_ram SOURCES ram.c clock_gap.c IP_TITLE "SATURN-FULLSET LIBGIMBAL RAM")
+# sections' difference is libGimbal's code and data in a program.
+saturn_add_disc(libgimbal_ram SOURCES ram.c IP_TITLE "SATURN-FULLSET LIBGIMBAL RAM")
 target_link_libraries(libgimbal_ram PRIVATE libGimbal)
-saturn_add_disc(libgimbal_ram_baseline SOURCES ram.c clock_gap.c IP_TITLE "SATURN-FULLSET LIBGIMBAL RAM")
+saturn_add_disc(libgimbal_ram_baseline SOURCES ram.c IP_TITLE "SATURN-FULLSET LIBGIMBAL RAM")
 target_compile_definitions(libgimbal_ram_baseline PRIVATE RAM_BASELINE)
 
 # The control: libGimbal built with GBL_STRICT_ALIGNMENT at 0, the load gblHashMurmur's body makes as every other

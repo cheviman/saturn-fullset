@@ -2145,6 +2145,60 @@ writing what the standard gives for the same operations.
 python3 sdk/tests/cxx_new.py build/sdk
 ```
 
+`main` takes either of C's two forms (#499): `main(void)`, or `main(int argc, char *argv[])`, which gets what C17
+5.1.2.2.1 gives a host with no command line, argc 0 and argv an array of one null pointer, the program's own to
+modify. Janus's start declares `main` without a prototype, which both forms are compatible with, so LTO takes
+either without a type warning. The check, [`tests/main_args`](tests/main_args): a `main(int, char *[])` prints
+argc, argv and argv[0] and writes argv[0] and reads it back, and `main_args.py` checks them against the standard and
+work RAM's bounds; every disc links with `-Werror`, a `main(void)` among them, so a declaration LTO took for another
+type would stop the build (the start before #499, which declared `main(void)`, fails it). The control,
+`--control old-call`, calls the same `main` as the old start did, with r4 and r5 as that start left them on the
+native (0x060E6BD4 and 0), and the argc and argv checks must fail.
+
+```
+python3 sdk/tests/main_args.py build/sdk
+python3 sdk/tests/main_args.py build/sdk --control old-call
+```
+
+C11's atomics link and work (#497): GCC's default atomic model on the SH-2 is none, so every read-modify-write of an
+`_Atomic` object, and every load or store wider than a word, is a call to an `__atomic_*` or `__sync_*` function,
+and libjanus gives them all ([`libc/atomic/atomic.c`](janus/libjanus/libc/atomic/atomic.c)), for 1, 2, 4 and 8 bytes
+and the generic size. Each one masks its CPU's interrupts (SR's mask at 15) and takes a lock byte with `TAS.B`, whose
+read and write the bus doesn't let the other SH-2 between (SH7604 hardware manual 7.10, p. 202), so an operation is
+atomic against both an interrupt and the other CPU. The cache has no snooping (8.5.3, p. 227): an object both CPUs
+share is reached through its cache-through address (`__uncached`, or `CPU_CACHE_THROUGH`), as any data the two
+share. `atomic_flag` is a `TAS.B` of its own byte, lock-free; `atomic_is_lock_free` says no for the rest. The check,
+[`tests/atomics`](tests/atomics): every operation at every size against the value C11 gives (97 cases), and two races
+of `atomic_fetch_add` on one counter, the main program against an FRT interrupt and the master against the slave,
+whose sum must be every add; the control, `--control plain`, links an `__atomic_fetch_add_4` that is a plain read,
+add and write, and both sums must come out short.
+
+```
+python3 sdk/tests/atomics.py build/sdk
+python3 sdk/tests/atomics.py build/sdk --control plain
+```
+
+picolibc's clocks have a source (#498, [`libc/sys/time.c`](janus/libjanus/libc/sys/time.c)): `time()`,
+`gettimeofday`, `timespec_get(TIME_UTC)` and `clock_gettime(CLOCK_REALTIME)` read the SMPC's RTC, a second at a time
+and taken as UTC; `clock_gettime(CLOCK_MONOTONIC)` and `timespec_get(TIME_MONOTONIC)` count the FRT of the CPU that
+asks, from 0 at its first read, in nanoseconds at the CPU clock in force (which takes the FRT's overflow interrupt,
+as `cpu_perf` does); `clock_getres` gives 1 s and one FRT tick. A program that reads the pads has the RTC from every
+frame's INTBACK; one that doesn't has `time()` ask the SMPC for its status in the window ST-169-R1 gives an INTBACK
+(300 us after V-BLANK-IN to V-BLANK-OUT), a wait of up to a frame, whose answer it gives again for the rest of the
+frame. With the display off there is no V-BLANK-IN to see: `time()` gives -1 with `EAGAIN`. `CLOCK_MONOTONIC` needs
+`_GNU_SOURCE`: picolibc's `time.h` shows it to a GNU program or where `_POSIX_MONOTONIC_CLOCK` is defined, which
+picolibc's `sys/features.h` does only for RTEMS. The check,
+[`tests/clocks`](tests/clocks), against the emulator's RTC: the first `time()` within the frames its line left in,
+the other calls against it and `gmtime` against Python's, the resolutions, an unsupported clock's `EINVAL`, the
+display off's `EAGAIN` within 12 ms, and the monotonic time between two of the RTC's seconds five apart within three
+frames of 5 s, on a disc that asks the SMPC and one that reads the pads; the control, `--control none`, has the
+clocks Janus had before, none, and every check but the last line must fail.
+
+```
+python3 sdk/tests/clocks.py build/sdk
+python3 sdk/tests/clocks.py build/sdk --control none
+```
+
 An existing C library builds against Janus as it is and its own tests pass (#48): cJSON (MIT), at the commit the
 submodule [`tests/cjson/cJSON`](tests/cjson) pins (v1.7.19; `git submodule update --init sdk/tests/cjson/cJSON`).
 Its Unity suite is one disc per test program, as cJSON's own CMake makes one executable per test, with Janus's
@@ -2168,7 +2222,7 @@ An extended standard library builds against Janus with a Saturn platform and its
 submodules tinycthread, tiny-regex-c and lz4. The fork's Saturn platform is `GBL_SATURN`, set from `__SH2__` (and from
 `CMAKE_SYSTEM_PROCESSOR sh2` in its CMake). Janus has libfiber, cooperative fibers with no scheduler and no mutex, so
 libGimbal is built threadless: tinycthread's `TINYCTHREAD_ENABLE_THREADS` off, as libGimbal's GameCube and Wii builds
-do, and tinycthread compiled with `-matomic-model=soft-imask`, since Janus has no `__atomic_*` functions. Loads of
+do; its atomics are Janus's `__atomic_*` calls (#497). Loads of
 unaligned words go through `memcpy` on the Saturn (`GBL_STRICT_ALIGNMENT`), since the SH-2 takes an address error on a
 longword access off a 4-byte boundary. The suite is libGimbal's own GimbalTests, 52 suites and 1126 cases on the host;
 it does not fit in the 1 MB of high work RAM (about 2.2 MB of suites and 1 MB of library code), so the fork's
@@ -2177,11 +2231,10 @@ and the ranges' reports one after the other must be the host's report case for c
 must pass; a suite skipped whole fails the check. `GblBitViewTestSuite` used to skip itself on a big-endian CPU, but
 GblBitView only reads and writes bytes, so the fork runs it on the SH-2 too, with a case across a 32-bit word's end
 that a read by words would get wrong on a big-endian CPU (#503): the Saturn runs all 1126 of the host's cases. The
-host control is the fork's own CMake build with the host's compiler, threads off as well. A program needs a clock for
-picolibc's `time()` and `timespec_get()`: Janus gives none, so the discs link
-[`tests/libgimbal/clock_gap.c`](tests/libgimbal/clock_gap.c), where `gettimeofday` and `clock_gettime` fail with
-`ENOSYS`, and the test times printed are therefore meaningless on the Saturn. Janus calls `main(void)`: the fork's
-`gimbal_test_main.c` gives the scenario argc 0 and an argv holding only NULL. The control is the range that holds
+host control is the fork's own CMake build with the host's compiler, threads off as well. The discs never turn the
+display on, so picolibc's `time()` and `timespec_get(TIME_UTC)` give `EAGAIN` (#498), and the test times printed
+are meaningless on the Saturn (GblTimer times with `TIME_UTC`, the RTC's whole seconds even with the display on).
+The scenario gets argc 0 and an argv holding only NULL from Janus's start (#499). The control is the range that holds
 `GblHashTestSuite` built with `LIBGIMBAL_CONTROL=ON`, which puts back the plain unaligned load; only
 `GblHashTestSuite_murmur_` changes (0x320 to 0x2dc bytes), and the disc must stop with the CPU's address error inside
 `GblHashTestSuite::murmur`, after the same cases as the check's disc. [`tests/libgimbal/ram.c`](tests/libgimbal/ram.c)

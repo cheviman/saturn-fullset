@@ -12,6 +12,7 @@
 
 #include <bios.h>
 
+#include <cpu/cache.h>
 #include <cpu/intc.h>
 
 #include <scu/ic.h>
@@ -699,4 +700,41 @@ _guns_vblank_in(void)
 
         _exle = 1 << _gun_turn;
         MEMORY_WRITE(8, SMPC(EXLE1), _exle);
+}
+
+/* The SMPC's clock as the newest complete INTBACK gave it (OREG1-7, ST-169-R1 p.39), whether or not the program has
+ * processed that collection: time() reads it (libc/sys/time.c, #498), and once smpc_peripheral_init has started the
+ * collection there is one every frame, read or not, since VBLANK-IN's handler asks for the SMPC status with every
+ * INTBACK. The buffer, the index and
+ * _initialized are read through the cache-through partition, so the slave reads what the master wrote and not its
+ * own cache's copy (SH7604 hardware manual 8.5.3, p.227); at the VBLANK-IN's level neither handler can change them
+ * on the master meanwhile. NONE when no collection runs: time() then asks the SMPC itself, which it may not do while
+ * the collection's INTBACKs go out. PENDING until the first INTBACK is complete: its buffer is still all 0, and the
+ * RTC's year is never 0 (a cold reset starts it at 1993, ST-169-R1 p.46). */
+smpc_rtc_latest_t
+__smpc_rtc_latest_get(smpc_time_t *time)
+{
+        if (!*(volatile bool *)(CPU_CACHE_THROUGH | (uintptr_t)&_initialized)) {
+                return SMPC_RTC_LATEST_NONE;
+        }
+
+        const uint8_t level = cpu_intc_mask_get();
+
+        cpu_intc_mask_set(CPU_INTC_PRIORITY_VBLANK_IN);
+
+        const uint8_t ready = *(volatile uint8_t *)(CPU_CACHE_THROUGH | (uintptr_t)&_oreg_ready);
+        const volatile uint8_t * const oreg =
+            (const volatile uint8_t *)(CPU_CACHE_THROUGH | (uintptr_t)_oreg_buf[ready]);
+
+        time->year = (oreg[1] << 8) | oreg[2];
+        time->week_day = oreg[3] >> 4;
+        time->month = oreg[3] & 0x0F;
+        time->day = oreg[4];
+        time->hours = oreg[5];
+        time->minutes = oreg[6];
+        time->seconds = oreg[7];
+
+        cpu_intc_mask_set(level);
+
+        return (time->year != 0) ? SMPC_RTC_LATEST_READ : SMPC_RTC_LATEST_PENDING;
 }

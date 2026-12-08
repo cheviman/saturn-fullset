@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+"""
+Name:         clocks.py
+Description:  The test of the C library's clocks on Janus (#498) on the native emulator: builds sdk/tests/clocks, runs
+              its discs with --sci-out and checks time(), gettimeofday, timespec_get, gmtime, clock_getres and the
+              monotonic clock against the emulator's RTC and the frame each line left the master's SCI in
+Version:      0.1.0
+Created:      08-12-2026
+Modified:     08-12-2026
+Author:       Sebastian Toyos
+
+Why it is built this way (#498): the reference is external, the emulator's RTC, never what the program read. chevoz
+starts its RTC at 1996-01-01 12:00:00 UTC and adds one frame of emulated time at the end of each frame, 1001/60 ms
+on NTSC and 20 ms on PAL (emu/src/system_bus/system_bus.cpp, rtcTick), so during frame f it reads
+RTC_START + floor(f * ms per frame) ms. Janus reads it through an INTBACK after a VBLANK-IN, so time() is that value
+of a frame a little before the one its line left in: the window is RTC_LAG_FRAMES. The monotonic clock is the FRT:
+its time between two of the RTC's seconds SPAN apart must be SPAN seconds, give or take the frame or so each end is
+seen late by (SPAN_TOLERANCE_FRAMES). Both discs are checked the same way: clocks, whose time() asks the SMPC for its
+status itself, and clocks_pads, whose time() takes the answer of the pads' INTBACK each frame. Before the display is
+on, time() must give EAGAIN soon. The control, --control none, links the clocks as Janus had them before, none
+(ENOSYS): every check but the done line must fail.
+
+    py sdk/tests/clocks.py <repository's build of the sdk> [--control none] [--keep <folder>]
+        [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH] [--bios-dir DIR]
+"""
+
+import argparse
+import datetime
+import re
+import sys
+
+import framecheck
+import sci_project
+
+
+# SDK discs leave the BIOS near frame 664 (at 600 they are still in it); the program's span is SPAN seconds after.
+FRAMES = 1800
+
+# The emulator's RTC at power on: Date.UTC(1996, 0, 1, 12, 0, 0) in seconds (system_bus.cpp, rtcMs's start).
+RTC_START_SECONDS = 820497600
+
+# Emulated time per frame, as rtcTick adds it: NTSC 1001000/60000 ms, PAL 20 ms, as (numerator, denominator) in ms.
+MS_PER_FRAME = {"ntsc": (1001, 60), "pal": (20, 1)}
+
+# cpu_perf_clock_get()'s values (cpu/perf.h) and their CPU clock in Hz (cpu/frt.h's CPU_CLOCK_* table).
+CLOCKS = {0: ("ntsc", 26874100), 1: ("ntsc", 28636400), 2: ("pal", 26687500), 3: ("pal", 28437500)}
+
+# FRT ticks are 8 << (2 * CKS) CPU cycles (SH7604 hardware manual, 11.2.6, p. 302).
+FRT_DIV_BASE = 8
+
+# How many frames before its line's first character a time() may have read: the INTBACK's answer is the one of the
+# VBLANK-IN before (one frame), it is read some time later (another), and the line is printed after it.
+RTC_LAG_FRAMES = 4
+
+# The span main.c times, and how far its monotonic time may be from it: each end is seen at the first time() past an
+# RTC second, which is at most a frame after the frame the second changed in, plus the INTBACK's frame.
+# chevoz's RTC adds 1001/60 ms a frame (rtcTick), but its frame is 263 lines of 1708 cycles, 16.715 ms at the
+# 26.8741 MHz cpu/frt.h gives NTSC 320: against the emulated CPU its RTC runs 0.19 % slow, measured as +53.8 ms of
+# CLOCK_MONOTONIC over 30 of its seconds (08-12-2026). Over SPAN_SECONDS that is 9.5 ms, under a frame.
+SPAN_SECONDS = 5
+SPAN_TOLERANCE_FRAMES = 3
+
+# The fewest monotonic reads the waits for the RTC's seconds must make: one with every time(), which with no pads'
+# INTBACK asks the SMPC once a frame, so at least the frames of the span at 50 Hz.
+MIN_MONOTONIC_READS = SPAN_SECONDS * 50
+
+NS_PER_SECOND = 1_000_000_000
+
+# With the display off, time() with no pads' INTBACK gives EAGAIN once TVSTAT's VBLANK has read 1 for longer than the
+# longest vertical blanking, 6 ms (libc/sys/time.c's VBLANK_LONGEST_US): twice that is soon, against the 100 ms it
+# waits for a V-BLANK-IN otherwise (RTC_WAIT_MS).
+DISPLAY_OFF_LIMIT_US = 12000
+# picolibc's EAGAIN (errno.h)
+EAGAIN = 11
+
+DISPLAY_OFF = re.compile(r'^display (off|unsynced) (-?\d+) (\d+) (\d+)$')
+TIME = re.compile(r'^time (-?\d+) (\d+)$')
+GETTIMEOFDAY = re.compile(r'^gettimeofday (-?\d+) (-?\d+) (-?\d+)$')
+UTC = re.compile(r'^timespec_get utc (-?\d+) (-?\d+) (-?\d+)$')
+GMTIME = re.compile(r'^gmtime (\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d) (\d+) (\d+)$')
+CLOCK = re.compile(r'^clock (\d+) (\d+)$')
+GETRES = re.compile(r'^getres (realtime|monotonic) (-?\d+) (-?\d+) (-?\d+)$')
+UNSUPPORTED = re.compile(r'^unsupported (-?\d+) (\d+)$')
+MONO_BASE = re.compile(r'^timespec_get monotonic (-?\d+)$')
+SPAN = re.compile(r'^span (\d+) (\d+) (\d+)\.(\d{9}) (\d+)\.(\d{9})$')
+MONOTONIC = re.compile(r'^monotonic (\d+) (\d+)$')
+DONE = "clocks: done"
+
+
+def rtc_seconds(frame, standard):
+	"""The emulator's RTC during frame, in seconds since 1970."""
+	num, den = MS_PER_FRAME[standard]
+	return RTC_START_SECONDS + (frame * num // den) // 1000
+
+
+def find(lines, pattern):
+	"""The first (frame, match) of pattern in lines, or (None, None)."""
+	for frame, line in lines:
+		m = pattern.match(line)
+		if m:
+			return frame, m
+	return None, None
+
+
+def check(lines):
+	"""The checks: a list of (name, passed, detail)."""
+	results = []
+	_, clock = find(lines, CLOCK)
+	clock_id = int(clock.group(1)) if clock else None
+	standard, hz = CLOCKS.get(clock_id, ("ntsc", None))
+	cks = int(clock.group(2)) if clock else None
+
+	# off: Janus's shadow of TVMD says so; unsynced: the shadow says on and TVMD is still off, so only the blanking's
+	# length tells.
+	for state in ("off", "unsynced"):
+		m = next((mm for mm in (DISPLAY_OFF.match(line) for (_, line) in lines) if mm and mm.group(1) == state), None)
+		results.append((f"time() with the display {state} fails soon",
+			m is not None and (int(m.group(2)), int(m.group(3))) == (-1, EAGAIN) and
+			int(m.group(4)) <= DISPLAY_OFF_LIMIT_US,
+			f"{m.group(0)}, want -1 {EAGAIN} in {DISPLAY_OFF_LIMIT_US} us at most" if m else f"no display {state} line"))
+
+	frame, m = find(lines, TIME)
+	t0 = None
+	if m is None or frame is None:
+		results.append(("time() reads the RTC", False, "no time line"))
+	else:
+		t0 = int(m.group(1))
+		low, high = rtc_seconds(max(frame - RTC_LAG_FRAMES, 0), standard), rtc_seconds(frame, standard)
+		results.append(("time() reads the RTC", low <= t0 <= high,
+			f"{t0} (errno {m.group(2)}), the RTC was {low}..{high} (frames {frame - RTC_LAG_FRAMES}..{frame})"))
+
+	_, m = find(lines, GETTIMEOFDAY)
+	ok = m is not None and t0 is not None and int(m.group(1)) == 0 and t0 <= int(m.group(2)) <= t0 + 1 \
+		and int(m.group(3)) == 0
+	results.append(("gettimeofday", ok, m.group(0) if m else "no gettimeofday line"))
+
+	_, m = find(lines, UTC)
+	# C17 7.27.2.5: timespec_get returns base when it succeeds; the RTC has whole seconds, so nsec is 0.
+	ok = m is not None and t0 is not None and int(m.group(1)) == 1 and t0 <= int(m.group(2)) <= t0 + 1 \
+		and int(m.group(3)) == 0
+	results.append(("timespec_get(TIME_UTC)", ok, m.group(0) if m else "no timespec_get utc line"))
+
+	_, m = find(lines, GMTIME)
+	if m is None or t0 is None:
+		results.append(("gmtime of time()", False, "no gmtime line"))
+	else:
+		d = datetime.datetime.fromtimestamp(t0, datetime.timezone.utc)
+		want = (d.year, d.month, d.day, d.hour, d.minute, d.second, (d.weekday() + 1) % 7,
+			d.timetuple().tm_yday - 1)
+		got = tuple(int(g) for g in m.groups())
+		results.append(("gmtime of time()", got == want, f"{got}, want {want}"))
+
+	_, m = next(((f, mm) for (f, mm) in ((f, GETRES.match(line)) for (f, line) in lines)
+		if mm and mm.group(1) == "realtime"), (None, None))
+	results.append(("clock_getres(CLOCK_REALTIME) is 1 s",
+		m is not None and (int(m.group(2)), int(m.group(3)), int(m.group(4))) == (0, 1, 0),
+		m.group(0) if m else "no getres realtime line"))
+
+	_, m = next(((f, mm) for (f, mm) in ((f, GETRES.match(line)) for (f, line) in lines)
+		if mm and mm.group(1) == "monotonic"), (None, None))
+	if m is None or hz is None or cks is None or cks > 2:
+		results.append(("clock_getres(CLOCK_MONOTONIC) is an FRT tick", False,
+			f"{m.group(0) if m else 'no getres monotonic line'}, clock {clock_id} CKS {cks}"))
+	else:
+		cycles = FRT_DIV_BASE << (2 * cks)
+		want_ns = -(-cycles * NS_PER_SECOND // hz)
+		got = (int(m.group(2)), int(m.group(3)), int(m.group(4)))
+		results.append(("clock_getres(CLOCK_MONOTONIC) is an FRT tick", got == (0, 0, want_ns),
+			f"{got}, want (0, 0, {want_ns}): {cycles} cycles at {hz} Hz"))
+
+	_, m = find(lines, UNSUPPORTED)
+	results.append(("an unsupported clock fails with EINVAL", m is not None and m.groups() == ("-1", "1"),
+		m.group(0) if m else "no unsupported line"))
+
+	_, m = find(lines, MONO_BASE)
+	# picolibc's TIME_MONOTONIC is 2 (time.h); timespec_get returns it when clock_gettime(CLOCK_MONOTONIC) succeeds.
+	results.append(("timespec_get(TIME_MONOTONIC)", m is not None and int(m.group(1)) == 2,
+		m.group(0) if m else "no timespec_get monotonic line"))
+
+	_, m = find(lines, SPAN)
+	if m is None:
+		results.append(("the RTC ticks seconds", False, "span none"))
+		results.append(("the monotonic clock keeps the RTC's time", False, "span none"))
+	else:
+		s1, s2 = int(m.group(1)), int(m.group(2))
+		m1 = int(m.group(3)) * NS_PER_SECOND + int(m.group(4))
+		m2 = int(m.group(5)) * NS_PER_SECOND + int(m.group(6))
+		num, den = MS_PER_FRAME[standard]
+		tolerance = SPAN_TOLERANCE_FRAMES * num * 1_000_000 // den
+		error = (m2 - m1) - SPAN_SECONDS * NS_PER_SECOND
+		results.append(("the RTC ticks seconds", s2 - s1 == SPAN_SECONDS, f"{s1} to {s2}"))
+		results.append(("the monotonic clock keeps the RTC's time", s2 - s1 == SPAN_SECONDS and abs(error) <= tolerance,
+			f"{(m2 - m1) / NS_PER_SECOND:.6f} s over {s2 - s1} RTC seconds, off by {error / 1e6:+.3f} ms, "
+			f"tolerance {tolerance / 1e6:.3f} ms"))
+		print(f"clocks: span {(m2 - m1) / NS_PER_SECOND:.9f} s over {s2 - s1} RTC seconds ({error / 1e6:+.3f} ms)")
+
+	_, m = find(lines, MONOTONIC)
+	ok = m is not None and int(m.group(1)) >= MIN_MONOTONIC_READS and int(m.group(2)) == 0
+	results.append(("monotonic reads never decrease", ok,
+		f"{m.group(1)} reads, {m.group(2)} decreases" if m else "no monotonic line"))
+
+	results.append(("done", any(line == DONE for (_, line) in lines), "no done line"))
+	return results
+
+
+def main():
+	parser = argparse.ArgumentParser(description="The test of the C library's clocks on Janus (#498) on the native "
+		"emulator.")
+	parser.add_argument("build", help="the repository's build of the sdk (its CMakeCache.txt)")
+	parser.add_argument("--keep", metavar="FOLDER", help="build and run in this folder and keep it")
+	parser.add_argument("--control", choices=["none"],
+		help="none: the control, the clocks as Janus had them before #498 (ENOSYS); every check but done must FAIL")
+	framecheck.add_emulator_args(parser)
+	args = parser.parse_args()
+	try:
+		run = framecheck.resolve_run(args)
+	except ValueError as e:
+		print(f"clocks: {e}")
+		return 2
+	print(f"emulator: {run}")
+	if run.kind != "native":
+		print("clocks: --sci-out is the native emulator's (chevoz_headless, #149)", file=sys.stderr)
+		return 2
+
+	base = None
+	discs = ["clocks_control"] if args.control else ["clocks", "clocks_pads"]
+	outputs = {}
+	try:
+		sdk, entries = sci_project.sdk_folder(args.build)
+		base = sci_project.folder(args.keep, "janus-clocks-")
+		sci_project.build(entries, sdk / "tests" / "clocks", base)
+		for disc in discs:
+			outputs[disc] = sci_project.run_disc_frames(run, base, disc, FRAMES)
+	except (sci_project.ProjectError, OSError) as e:
+		print(e)
+		return 1
+	finally:
+		if base is not None:
+			sci_project.remove(args.keep, base)
+
+	total = 0
+	failures = 0
+	for disc in discs:
+		lines = outputs[disc]
+		for frame, line in lines:
+			if line:
+				print(f"  {disc} [{frame}] {line}")
+		results = check(lines)
+		for name, passed, detail in results:
+			print(f"{'ok  ' if passed else 'FAIL'} {disc}: {name}" + ("" if passed else f": {detail}"))
+		failed = {name for (name, passed, _) in results if not passed}
+		total += len(results)
+		failures += len(failed)
+
+		if args.control:
+			want = {name for (name, _, _) in results} - {"done"}
+			if failed != want:
+				print(f"FAIL control: failed {sorted(failed)}, want every check but done")
+				return 1
+			print(f"clocks: control: {len(failed)} of {len(results)} checks failed without the clocks, as they must")
+			return 0
+	if failures:
+		print(f"clocks: {failures} of {total} checks failed")
+		return 1
+	print(f"clocks: {total} checks passed ({', '.join(discs)})")
+	return 0
+
+
+if __name__ == "__main__":
+	sys.exit(main())

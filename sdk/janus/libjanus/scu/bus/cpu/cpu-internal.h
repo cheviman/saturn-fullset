@@ -66,6 +66,11 @@ extern void __cpu_sci_tx_crash_puts(const char *text);
 /* The user break controller of the CPU that calls it: its stack guard on channel A (cpu_ubc.c, #194) */
 extern void __cpu_ubc_init(void);
 
+/* This CPU's FRC with cpu_perf_init's wraps above it, 48 bits, and the clock in force in hertz (cpu_perf.c): what
+ * libc/sys/time.c's CLOCK_MONOTONIC counts with (#498) */
+extern uint64_t __cpu_perf_count_wide_get(void);
+extern uint32_t __cpu_perf_clock_hz_get(void);
+
 /* An exception of the CPU that calls it: its crash, which doesn't return (cpu_init.c). `at` is what its saved PC
  * says, a CRASH_AT_* (crash/crash-asm.h) */
 __noreturn extern void __exception_assert(const cpu_registers_t * restrict regs, const char * restrict exception_name,
