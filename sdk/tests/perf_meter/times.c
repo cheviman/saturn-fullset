@@ -4,9 +4,9 @@
  *                  load on each SH-2 and for the VDP1. It leaves what the meter said of every frame in VDP2 VRAM,
  *                  and marks that the emulator prints with its own cycles, which sdk/tests/perf_meter.py compares.
  *                  Built with TEST_CONSOLE, the same steps go round with the meter shown, for a console.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      30-11-2026
- *    Modified:     02-12-2026 (#388: VDP2 VRAM, colour RAM, sound RAM and the cartridge taken)
+ *    Modified:     08-12-2026 (#29: TEST_CART_WAIT_OFF, the console control with CS0's external wait off)
  *    Author:       Sebastian Toyos
  */
 
@@ -29,6 +29,10 @@
 // and the memory's are read before the program takes any.
 #ifndef TEST_CONTROL_STALE
 #define TEST_CONTROL_STALE	0
+#endif
+// #29's console control: the cartridge read with CS0's external wait off, as 83546f08's dram_cart_init left it.
+#ifndef TEST_CART_WAIT_OFF
+#define TEST_CART_WAIT_OFF	0
 #endif
 
 // Each step's frames on a console, about 10 seconds at two fields a frame.
@@ -578,6 +582,9 @@ _memory_take(void)
 	// With no RAM cartridge in the slot this takes nothing and the meter shows none; perf_meter.py runs it with
 	// the one its --cart names (#388).
 	dram_cart_init();
+#if TEST_CART_WAIT_OFF
+	MEMORY_WRITE(32, SCU(ASR0), TEST_CART_ASR0_WAIT_OFF);
+#endif
 	if (dram_cart_size_get() != 0) {
 		_check(dram_cart_malloc(TEST_CART) != NULL);
 	}
