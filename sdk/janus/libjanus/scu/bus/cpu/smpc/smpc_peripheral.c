@@ -127,9 +127,8 @@ static volatile uint8_t _oreg_fill = 0;
 static volatile uint8_t _oreg_ready = 0;
 static uint8_t _oreg_read = 0;
 
-static void _port_peripherals_free(smpc_peripheral_port_t *per_port);
+static void _connectors_empty(uint32_t port_idx, uint32_t first);
 static smpc_peripheral_t *_peripheral_alloc(void);
-static void _peripheral_free(smpc_peripheral_t *peripheral);
 static int32_t _peripheral_update(smpc_peripheral_port_t *per_port_parent,
     smpc_peripheral_t *peripheral, uint8_t port);
 
@@ -171,6 +170,16 @@ static void _guns_vblank_in(void);
  * connected at one time */
 MEMB(_peripherals_memb, smpc_peripheral_t, (2 * MAX_PERIPHERALS) + MAX_PORTS, 4);
 
+//ok, 08-12-2026
+/* The peripheral of each connector of a port's multitap, the same one INTBACK after INTBACK, so its previous bytes
+ * are its own (#467). A multitap's port status gives its connectors, and each one's SATURN peripheral ID and data
+ * follow in connector order, an empty connector's ID FFH with no data (ST-169-R1 figure 3.14 and table 3.7, pp.67-68;
+ * figures 3.19 and 3.20, p.73; table 3.17, p.82): a connector is the place a pad's bytes belong to. Before, the
+ * peripherals behind a multitap were freed and allocated again at every INTBACK, and a pad took as its previous bytes
+ * those of whatever connector had last used its pool block (connector 4's on connector 1, measured by smpc_test).
+ * Allocated once by smpc_peripheral_init(); the port's list holds the connected ones, in connector order. */
+static smpc_peripheral_t *_connectors[MAX_PORTS][MAX_PERIPHERALS];
+
 void
 smpc_peripheral_init(void)
 {
@@ -183,6 +192,12 @@ smpc_peripheral_init(void)
         __smpc_peripheral_ports[1].peripheral = _peripheral_alloc();
         TAILQ_INIT(&__smpc_peripheral_ports[1].peripherals);
         __smpc_peripheral_ports[1].status = PORT_STATUS_NOTHING;
+
+        for (uint32_t port_idx = 0; port_idx < MAX_PORTS; port_idx++) {
+                for (uint32_t connector = 0; connector < MAX_PERIPHERALS; connector++) {
+                        _connectors[port_idx][connector] = _peripheral_alloc();
+                }
+        }
 
         /* Set both ports to "SMPC" control mode */
         MEMORY_WRITE(8, SMPC(EXLE1), 0x00);
@@ -311,7 +326,7 @@ smpc_peripheral_process(void)
                         /* Left out of the result (ST-169 figure 3.11): its Stunner is read at VBLANK-IN */
                         per_port->peripheral->connected = 0;
                         per_port->peripheral->capacity = 0;
-                        _port_peripherals_free(per_port);
+                        _connectors_empty(port_idx, 0);
                         continue;
                 }
 
@@ -327,24 +342,22 @@ smpc_peripheral_process(void)
                         /* Couldn't parse data; invalid peripheral */
                         per_port->peripheral->connected = 0;
                         per_port->peripheral->capacity = 0;
-                        _port_peripherals_free(per_port);
+                        _connectors_empty(port_idx, 0);
                         continue;
                 }
 
-                _port_peripherals_free(per_port);
-
                 if (capacity > 1) {
-                        int32_t sub_port;
+                        /* The list is built again; each connector's peripheral still holds last INTBACK's bytes and
+                         * whether it had any, which _peripheral_update() takes as its previous ones (#467). */
+                        TAILQ_INIT(&per_port->peripherals);
 
                         per_port->peripheral->connected = 0;
-                        for (sub_port = 1; capacity > 0; capacity--, sub_port++) {
-                                smpc_peripheral_t *peripheral;
-
-                                peripheral = _peripheral_alloc();
-                                assert(peripheral != NULL);
+                        for (int32_t sub_port = 1; sub_port <= capacity; sub_port++) {
+                                smpc_peripheral_t * const peripheral = _connectors[port_idx][sub_port - 1];
 
                                 if ((_peripheral_update(/* parent = */ per_port, peripheral, sub_port)) < 0) {
-                                        _peripheral_free(peripheral);
+                                        /* Empty, or a device the SMPC doesn't know: no bytes of its own this time */
+                                        peripheral->connected = 0;
                                         continue;
                                 }
 
@@ -353,26 +366,30 @@ smpc_peripheral_process(void)
 
                                 per_port->peripheral->connected++;
                         }
+
+                        /* A multitap with fewer connectors than the one before (a SEGA Tap after a 6P) */
+                        _connectors_empty(port_idx, (uint32_t)capacity);
+                } else {
+                        _connectors_empty(port_idx, 0);
                 }
         }
 
         return true;
 }
 
+/* The connectors of the port's multitap from the `first`th (0-based) on had nothing this INTBACK, so a peripheral
+ * there next time has no previous bytes; with `first` 0 the port has no multitap and its list is emptied. */
 static void
-_port_peripherals_free(smpc_peripheral_port_t *per_port)
+_connectors_empty(uint32_t port_idx, uint32_t first)
 {
-        assert(per_port != NULL);
+        assert(port_idx < MAX_PORTS);
 
-        smpc_peripheral_t *peripheral;
-        smpc_peripheral_t *tmp_peripheral;
+        if (first == 0) {
+                TAILQ_INIT(&__smpc_peripheral_ports[port_idx].peripherals);
+        }
 
-        for (peripheral = TAILQ_FIRST(&per_port->peripherals);
-             (peripheral != NULL) && (tmp_peripheral = TAILQ_NEXT(peripheral, peripherals), 1);
-             peripheral = tmp_peripheral) {
-                TAILQ_REMOVE(&per_port->peripherals, peripheral, peripherals);
-
-                _peripheral_free(peripheral);
+        for (uint32_t connector = first; connector < MAX_PERIPHERALS; connector++) {
+                _connectors[port_idx][connector]->connected = 0;
         }
 }
 
@@ -388,16 +405,6 @@ _peripheral_alloc(void)
         peripheral->connected = 0;
 
         return peripheral;
-}
-
-static void
-_peripheral_free(smpc_peripheral_t *peripheral)
-{
-        assert(peripheral != NULL);
-
-        int ret __unused;
-        ret = memb_free(&_peripherals_memb, peripheral);
-        assert(ret == 0);
 }
 
 static int32_t
@@ -473,13 +480,30 @@ _peripheral_update(smpc_peripheral_port_t *per_port_parent,
                 _oreg_offset++;
         }
 
+        //ok, 08-12-2026
+        /* Whether the peripheral had bytes of its own the INTBACK before, on this port or this connector of its
+         * multitap: still the last INTBACK's connected and capacity, which are set below. Nothing there, a device the
+         * SMPC didn't know, or a multitap's own entry (capacity 2 to 6) had none. */
+        const bool had_data = (peripheral->connected != 0) && (peripheral->capacity <= 1);
+
         /* Copy the data bytes as they are: a pad button is 0 when pressed, a mouse button or a
          * keyboard flag 1 when set, and an axis is an unsigned value (ST-169 section 3.3). The
          * *_get functions in the header turn the buttons around; libyaul inverted every byte here,
-         * axes included (#36). */
+         * axes included (#36).
+         * With no bytes the INTBACK before, nothing was pressed then: the button bytes, which held and released are
+         * read from, go in released, and the other bytes, with no earlier reading, as this INTBACK's (#467). Before,
+         * they were the bytes of the last peripheral there, so a pad plugged in again held what it held when it was
+         * pulled out. */
         for (uint32_t i = 0; i < size; i++) {
-                peripheral->previous_data[i] = peripheral->data[i];
-                peripheral->data[i] = PC_GET_DATA_BYTE(_oreg_offset, i);
+                const uint8_t byte = PC_GET_DATA_BYTE(_oreg_offset, i);
+
+                if (had_data) {
+                        peripheral->previous_data[i] = peripheral->data[i];
+                } else {
+                        peripheral->previous_data[i] = (i < SMPC_PAD_BUTTON_BYTES) ?
+                            SMPC_PAD_BUTTON_BYTE_RELEASED : byte;
+                }
+                peripheral->data[i] = byte;
         }
 
         peripheral->connected = 1;

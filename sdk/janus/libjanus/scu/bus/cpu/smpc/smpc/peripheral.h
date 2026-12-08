@@ -450,7 +450,9 @@ struct smpc_peripheral {
         // *_get functions below turn the buttons around; libyaul inverted every byte here, axes included
         // (#36).
         uint8_t data[MAX_PERIPHERAL_DATA_SIZE + 1];
-        /* Previous frame peripheral data table */
+        // Previous frame peripheral data table: this port's, or this connector's of its multitap (#467). A
+        // peripheral with no bytes of its own the INTBACK before (nothing there, or a multitap's own entry)
+        // has its two button bytes released and its other bytes as data's.
         uint8_t previous_data[MAX_PERIPHERAL_DATA_SIZE + 1];
         /* NULL if this peripheral is directly connected */
         smpc_peripheral_port_t *parent;

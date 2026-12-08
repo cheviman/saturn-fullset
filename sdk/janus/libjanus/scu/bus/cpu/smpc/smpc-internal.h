@@ -23,6 +23,13 @@ extern bool __smpc_smem_read;
 
 extern smpc_peripheral_port_t __smpc_peripheral_ports[];
 
+//ok, 08-12-2026
+/* The two pad button bytes every digital, analog, racing and keyboard format starts with, a button 0 when pushed and
+ * 1 when released (ST-169-R1 tables 3.10, 3.11 and 3.13, pp.76-79): the getters turn them around, and the parser
+ * gives a peripheral with no previous INTBACK on its connector these bytes released (#467). */
+#define SMPC_PAD_BUTTON_BYTES           2
+#define SMPC_PAD_BUTTON_BYTE_RELEASED   0xFF
+
 extern void __smpc_init(void);
 
 #endif /* !_SMPC_INTERNAL_H_ */

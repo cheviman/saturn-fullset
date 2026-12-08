@@ -8052,6 +8052,35 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   1800, 2700 and 3600 and Daytona's race: 45 of 45 frames the same as r10-base's (whether any of them makes such a
   transfer wasn't counted). Not run: Linux and macOS, and the console with the native's figures.
 
+### A pad keeps its own previous bytes: behind a multitap, per connector (#467, 08-12-2026)
+
+- **The rule** (ST-169-R1 figure 3.14 and table 3.7, pp.67-68; figures 3.19 and 3.20, p.73; table 3.17, p.82): a
+  multitap's port status gives its connectors, and each connector's SATURN peripheral ID and data follow in connector
+  order, FFH for an empty one. A pad button is 0 when pushed and 1 when released (tables 3.10, 3.11 and 3.13,
+  pp.76-79). So a pad's previous bytes are the ones its connector had the INTBACK before; a connector that was empty
+  then had no button pushed.
+- **The cause**: `smpc_peripheral_process` freed every peripheral behind a multitap and allocated them again from the
+  memb pool at each INTBACK, and `_peripheral_update` took the block's old bytes as the previous ones. The pool doesn't
+  give a connector its block back: with a SEGA Tap of four pads delivered twice, connector 1 read connector 4's bytes
+  (held 0x8000, released 0x0800 for its own Right and B). A pad straight on the port kept its block, but took the
+  bytes of whatever was there last, even across frames with nothing on the port: plugged in again, it held what it held
+  when pulled out.
+- **Now**: each port has one peripheral per connector (six), allocated once by `smpc_peripheral_init` from the same
+  pool (fourteen blocks, the sizes it always had); the port's list is rebuilt each INTBACK with the connected ones, in
+  connector order. A peripheral that had no bytes of its own the INTBACK before (nothing there, a device the SMPC
+  didn't know, a connector past a smaller multitap's last, or a multitap's own entry) gets its two button bytes
+  released (FFH) and its other bytes as this INTBACK's: held and released read only the button bytes, and the other
+  bytes have no earlier reading. Applied to the port's own peripheral too, by the same rule.
+- **Measured**: `sdk/tests/smpc` 0.3.0 (host, MSVC and MinGW gcc), 22 of 22. Three new checks: three frames to a SEGA
+  Tap whose four connectors change buttons, lose and get back a pad (`getters_tap_frames_own_previous`); a 6P pad on
+  connector 5 after a SEGA Tap (`getters_sixp_connector_past_a_tap`); a pad plugged in again on the port
+  (`getters_digital_plugged_again`); and `getters_tap_entry` checks connector 1's held again. Controls, the same test
+  with `-DSMPC_DIR` at another parser: bb545e51's fails those four (8 failed checks), connector 1 with connector 4's
+  bytes in every frame; this parser without the "none" rule fails the same four, only where a pad had nothing before
+  it (6 checks), and passes frame B; this parser without emptying the connectors past a smaller multitap fails only
+  connector 5 after the tap (1 check). libjanus builds for the SH-2 with no new warning. Not measured: a multitap on
+  the console, Linux and macOS (the round's join).
+
 ### The recompiler out of the Saturn is pseudo-automatic, on its own runtime (Recompilation, 07-12-2026)
 
 - **What it is for** (Sebas, 07-12-2026, after reading ctrnative, `research.md`): a "pseudo-automatic recompiler"

@@ -4,10 +4,12 @@
  *                  System Manager handler and checks that __smpc_peripheral_ports[0] and [1] list the
  *                  correct devices, catching issue #77 (peripherals behind a multitap missing from the
  *                  list); then the *_get and *_port getters on a connected peripheral with known bytes and
- *                  on one with no data of its own, which libyaul read as every button held (#461).
- *    Version:      0.2.0
+ *                  on one with no data of its own, which libyaul read as every button held (#461); and the
+ *                  held and released of each pad behind a multitap across INTBACKs, from its own connector's
+ *                  previous bytes (#467).
+ *    Version:      0.3.0
  *    Created:      20-11-2026
- *    Modified:     05-12-2026
+ *    Modified:     08-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -214,7 +216,7 @@ static void deliver_frame(const uint8_t *bytes, size_t count) {
 #define MAX_CONNECTORS		6
 #define CASE_COUNT			10
 #if TEST_GETTERS
-#define GETTER_CASE_COUNT	9
+#define GETTER_CASE_COUNT	12
 #else
 #define GETTER_CASE_COUNT	0
 #endif
@@ -641,6 +643,15 @@ static void getters_unplugged(void) {
 	if (digital_is(name, "port 1", &d, false, 0, 0, 0)) {
 		ok(name);
 	}
+
+	// Plugged in again with A pressed: the port had nothing the frame before, so nothing was pressed then and
+	// A is not held yet (#467). Before, the previous bytes were the unplugged pad's, A held.
+	name = "getters_digital_plugged_again";
+	deliver_frame(getters_pad_bytes, sizeof getters_pad_bytes);
+	smpc_peripheral_digital_port(1, &d);
+	if (digital_is(name, "port 1", &d, true, PERIPHERAL_DIGITAL_A, 0, 0)) {
+		ok(name);
+	}
 }
 
 // A port nothing was ever plugged in to: every byte 0, as the parser's pool starts (#461's native run).
@@ -737,15 +748,189 @@ static void getters_tap(void) {
 		failf(name, "port 1: no pad listed behind the tap");
 		return;
 	}
+	// Port 1 had nothing the frame before (getters_analog_unplugged): Right and B pressed, not held yet.
 	smpc_peripheral_digital_get(first, &d);
-	//? Only pressed: a pad behind a multitap gets another connector's previous bytes, so its held and
-	//? released are another pad's (#467).
-	if (!d.connected || d.pressed.raw != (PERIPHERAL_DIGITAL_RIGHT | PERIPHERAL_DIGITAL_B)) {
-		failf(name, "connector 1 (control): connected %d pressed 0x%04X, expected 1 0x%04X", (int)d.connected,
-		      (unsigned)d.pressed.raw, (unsigned)(PERIPHERAL_DIGITAL_RIGHT | PERIPHERAL_DIGITAL_B));
+	bool all = digital_is(name, "connector 1, first frame", &d, true, PERIPHERAL_DIGITAL_RIGHT | PERIPHERAL_DIGITAL_B,
+			      0, 0);
+	// The same frame again: held from connector 1's own previous bytes (#467).
+	deliver_frame(case4_bytes, sizeof case4_bytes);
+	first = TAILQ_FIRST(&smpc_peripheral_raw_port(1)->peripherals);
+	if (first == NULL) {
+		failf(name, "port 1: no pad listed behind the tap the second time");
 		return;
 	}
-	ok(name);
+	smpc_peripheral_digital_get(first, &d);
+	all &= digital_is(name, "connector 1, second frame", &d, true, PERIPHERAL_DIGITAL_RIGHT | PERIPHERAL_DIGITAL_B,
+			  PERIPHERAL_DIGITAL_RIGHT | PERIPHERAL_DIGITAL_B, 0);
+	if (all) {
+		ok(name);
+	}
+}
+
+// --- A pad behind a multitap keeps its own previous bytes (#467) ---
+// A multitap's connectors come in connector order, each with its own SATURN peripheral ID, FFH for an empty one
+// (ST-169-R1 figure 3.14 and table 3.7, pp.67-68; figure 3.19, p.73; table 3.17, p.82): a pad's previous bytes are
+// those its connector had the INTBACK before, none when the connector was empty. Each frame gives every connector
+// different buttons, so a pad that took another connector's previous bytes has the wrong held or released.
+
+#define PAD_RIGHT_C_BYTE0	0x7D	/* Right (bit 7) and C (bit 1) pressed */
+#define PAD_RIGHT_A_BYTE0	0x7B	/* Right (bit 7) and A (bit 2) pressed */
+#define PAD_RIGHT_START_BYTE0	0x77	/* Right (bit 7) and Start (bit 3) pressed */
+#define PAD_RIGHT_C_B_BYTE0	0x7C	/* Right, C and B pressed */
+#define PAD_C_BYTE0		0xFD	/* C alone */
+#define PAD_RIGHT_BYTE0		0x7F	/* Right alone */
+#define PAD_A_BYTE0		0xFB	/* A alone */
+#define PAD_NONE_BYTE0		0xFF	/* no button */
+
+#define BTN_RIGHT_B	(PERIPHERAL_DIGITAL_RIGHT | PERIPHERAL_DIGITAL_B)
+#define BTN_RIGHT_C	(PERIPHERAL_DIGITAL_RIGHT | PERIPHERAL_DIGITAL_C)
+#define BTN_RIGHT_A	(PERIPHERAL_DIGITAL_RIGHT | PERIPHERAL_DIGITAL_A)
+#define BTN_RIGHT_START	(PERIPHERAL_DIGITAL_RIGHT | PERIPHERAL_DIGITAL_START)
+#define BTN_RIGHT_C_B	(PERIPHERAL_DIGITAL_RIGHT | PERIPHERAL_DIGITAL_C | PERIPHERAL_DIGITAL_B)
+
+typedef struct tap_pad {
+	uint8_t connector;	// 1-based
+	uint16_t pressed;
+	uint16_t held;
+	uint16_t released;
+} tap_pad_t;
+
+// The pads listed behind port 1's multitap are exactly `pads`, in connector order, with these buttons.
+static bool tap_pads_are(const char *name, const char *frame, const tap_pad_t *pads, int count) {
+	const smpc_peripheral_port_t *pp = smpc_peripheral_raw_port(1);
+	const smpc_peripheral_t *p;
+	int listed = 0;
+	TAILQ_FOREACH(p, &pp->peripherals, peripherals) {
+		if (listed >= count) {
+			failf(name, "%s: more than %d pads listed", frame, count);
+			return false;
+		}
+		if ((int)p->port != (int)pads[listed].connector) {
+			failf(name, "%s: pad %d is on connector %d, expected %d", frame, listed + 1, (int)p->port,
+			      (int)pads[listed].connector);
+			return false;
+		}
+		char what[48];
+		snprintf(what, sizeof what, "%s, connector %d", frame, (int)p->port);
+		smpc_peripheral_digital_t d;
+		smpc_peripheral_digital_get(p, &d);
+		if (!digital_is(name, what, &d, true, pads[listed].pressed, pads[listed].held, pads[listed].released)) {
+			return false;
+		}
+		listed++;
+	}
+	if (listed != count) {
+		failf(name, "%s: %d pads listed, expected %d", frame, listed, count);
+		return false;
+	}
+	return true;
+}
+
+// Frame A: a SEGA Tap on port 1 with four pads, after a frame with nothing: none held or released yet.
+static const uint8_t tap_frame_a[] = {
+	PORT_SEGA_TAP,
+		ID_PAD_BYTE, PAD_RIGHT_B_BYTE0, PAD_NONE_BYTE1,
+		ID_PAD_BYTE, PAD_RIGHT_C_BYTE0, PAD_NONE_BYTE1,
+		ID_PAD_BYTE, PAD_RIGHT_A_BYTE0, PAD_NONE_BYTE1,
+		ID_PAD_BYTE, PAD_RIGHT_START_BYTE0, PAD_NONE_BYTE1,
+	PORT_NOTHING
+};
+static const tap_pad_t tap_pads_a[] = {
+	{ 1, BTN_RIGHT_B, 0, 0 },
+	{ 2, BTN_RIGHT_C, 0, 0 },
+	{ 3, BTN_RIGHT_A, 0, 0 },
+	{ 4, BTN_RIGHT_START, 0, 0 },
+};
+
+// Frame B: connector 1 adds C, 2 lets go of Right, 3 is pulled out, 4 lets go of Start.
+static const uint8_t tap_frame_b[] = {
+	PORT_SEGA_TAP,
+		ID_PAD_BYTE, PAD_RIGHT_C_B_BYTE0, PAD_NONE_BYTE1,
+		ID_PAD_BYTE, PAD_C_BYTE0, PAD_NONE_BYTE1,
+		ID_EMPTY_BYTE,
+		ID_PAD_BYTE, PAD_RIGHT_BYTE0, PAD_NONE_BYTE1,
+	PORT_NOTHING
+};
+static const tap_pad_t tap_pads_b[] = {
+	{ 1, BTN_RIGHT_C_B, BTN_RIGHT_B, 0 },
+	{ 2, PERIPHERAL_DIGITAL_C, PERIPHERAL_DIGITAL_C, PERIPHERAL_DIGITAL_RIGHT },
+	{ 4, PERIPHERAL_DIGITAL_RIGHT, PERIPHERAL_DIGITAL_RIGHT, PERIPHERAL_DIGITAL_START },
+};
+
+// Frame C: connector 3 plugged in again with A pressed (empty the frame before: A not held), 4 lets go of
+// everything, 1 and 2 as in frame B.
+static const uint8_t tap_frame_c[] = {
+	PORT_SEGA_TAP,
+		ID_PAD_BYTE, PAD_RIGHT_C_B_BYTE0, PAD_NONE_BYTE1,
+		ID_PAD_BYTE, PAD_C_BYTE0, PAD_NONE_BYTE1,
+		ID_PAD_BYTE, PAD_A_BYTE0, PAD_NONE_BYTE1,
+		ID_PAD_BYTE, PAD_NONE_BYTE0, PAD_NONE_BYTE1,
+	PORT_NOTHING
+};
+static const tap_pad_t tap_pads_c[] = {
+	{ 1, BTN_RIGHT_C_B, BTN_RIGHT_C_B, 0 },
+	{ 2, PERIPHERAL_DIGITAL_C, PERIPHERAL_DIGITAL_C, 0 },
+	{ 3, PERIPHERAL_DIGITAL_A, 0, 0 },
+	{ 4, 0, 0, PERIPHERAL_DIGITAL_RIGHT },
+};
+
+static void getters_tap_frames(void) {
+	const char *name = "getters_tap_frames_own_previous";
+
+	// Every frame is checked, so a failure in one doesn't hide the next: A and C's connector 3 need "none"
+	// after an empty connector, B and C's other connectors each connector's own bytes.
+	bool all = true;
+	deliver_frame(getters_nothing_bytes, sizeof getters_nothing_bytes);
+	deliver_frame(tap_frame_a, sizeof tap_frame_a);
+	all &= tap_pads_are(name, "frame A", tap_pads_a, (int)(sizeof tap_pads_a / sizeof tap_pads_a[0]));
+	deliver_frame(tap_frame_b, sizeof tap_frame_b);
+	all &= tap_pads_are(name, "frame B", tap_pads_b, (int)(sizeof tap_pads_b / sizeof tap_pads_b[0]));
+	deliver_frame(tap_frame_c, sizeof tap_frame_c);
+	all &= tap_pads_are(name, "frame C", tap_pads_c, (int)(sizeof tap_pads_c / sizeof tap_pads_c[0]));
+	if (all) {
+		ok(name);
+	}
+}
+
+// A 6P with a pad on connector 5, then a SEGA Tap (four connectors: none 5th), then the 6P again: the pad on
+// connector 5 had nothing the frame before, so A is not held (#467). The 6P is read in 15-byte port mode
+// (ST-169-R1 table 3.9, p.72); each frame keeps the port under 15 bytes.
+static const uint8_t sixp_c5_bytes[] = {
+	PORT_6P,
+		ID_EMPTY_BYTE,
+		ID_EMPTY_BYTE,
+		ID_EMPTY_BYTE,
+		ID_EMPTY_BYTE,
+		ID_PAD_BYTE, PAD_A_BYTE0, PAD_NONE_BYTE1,
+		ID_EMPTY_BYTE,
+	PORT_NOTHING
+};
+static const uint8_t tap_c1_bytes[] = {
+	PORT_SEGA_TAP,
+		ID_PAD_BYTE, PAD_A_BYTE0, PAD_NONE_BYTE1,
+		ID_EMPTY_BYTE,
+		ID_EMPTY_BYTE,
+		ID_EMPTY_BYTE,
+	PORT_NOTHING
+};
+
+static void getters_sixp_after_tap(void) {
+	const char *name = "getters_sixp_connector_past_a_tap";
+
+	bool all = true;
+	deliver_frame(sixp_c5_bytes, sizeof sixp_c5_bytes);
+	deliver_frame(sixp_c5_bytes, sizeof sixp_c5_bytes);
+	static const tap_pad_t held_c5[] = { { 5, PERIPHERAL_DIGITAL_A, PERIPHERAL_DIGITAL_A, 0 } };
+	all &= tap_pads_are(name, "6P twice (control)", held_c5, 1);
+	deliver_frame(tap_c1_bytes, sizeof tap_c1_bytes);
+	static const tap_pad_t tap_c1[] = { { 1, PERIPHERAL_DIGITAL_A, 0, 0 } };
+	all &= tap_pads_are(name, "SEGA Tap", tap_c1, 1);
+	deliver_frame(sixp_c5_bytes, sizeof sixp_c5_bytes);
+	static const tap_pad_t again_c5[] = { { 5, PERIPHERAL_DIGITAL_A, 0, 0 } };
+	all &= tap_pads_are(name, "6P again", again_c5, 1);
+	if (all) {
+		ok(name);
+	}
 }
 
 // Keyboard, mouse and racing from a peripheral built by hand: connected with known bytes (the control),
@@ -827,6 +1012,8 @@ int main(void) {
 	getters_never_connected();
 	getters_analog();
 	getters_tap();
+	getters_tap_frames();
+	getters_sixp_after_tap();
 	getters_devices();
 #else
 	printf("skip getters: TEST_GETTERS is off\n");
