@@ -2,11 +2,13 @@
  *    Name:         sprite.c
  *    Description:  SGL's sprite module (#18, #271, #401): slSetSprite, slDispSprite4P and slDispSpriteHV, from
  *                  spec/sgl/sprite.md
- *    Version:      0.3.1
+ *    Version:      0.4.0
  *    Created:      30-11-2026
  *    Modified:     02-12-2026 (0.2.0: slDispSpriteHV with a turn, by #361's sine and rounding, #401)
  *                  07-12-2026 (0.3.0: the command built in its SpriteBuf entry, the words it doesn't write kept, #509)
  *                  08-12-2026 (0.3.1: the zoom point's turn by Janus's vdp1/corners.h, #526)
+ *                  08-12-2026 (0.4.0: slDispSpriteHV's corners by liblayer2d's sprite_turn_fine with SGL's choices,
+ *                  #577)
  *    Author:       Sebastian Toyos
  *
  *    Each call makes its command in its entry of the frame's half of SpriteBuf (list.c), from the half's end: a
@@ -20,6 +22,9 @@
 #include <stdint.h>
 
 #include <vdp1/corners.h>
+
+/* liblayer2d's turned sprite (#577), as libgame2d includes liblayer2d: by its path in Janus's tree. */
+#include "../liblayer2d/sprite_turn_fine.h"
 
 #include "sgl_internal.h"
 #include "list_internal.h"
@@ -59,7 +64,6 @@ enum { SGL_POS_X, SGL_POS_Y, SGL_POS_Z, SGL_POS_SCALE_X, SGL_POS_SCALE_Y };
 #define SGL_HV_ZOOM_COLUMN_MASK	0x03
 #define SGL_HV_ZOOM_ROW_SHIFT	2
 #define SGL_HV_ZOOM_CENTER_CODE	0x0A
-#define SGL_HV_ZOOM_NEAR	1
 #define SGL_HV_ZOOM_FAR		3
 
 /* v(k) for the step in a quarter, k from 0 to 8191: v(0) 2, v(4095) 46334, v(4096) 46341, v(8191) 65536. */
@@ -83,13 +87,6 @@ _sgl_hv_sine(uint32_t angle)
 	const int32_t v = _sgl_hv_step(((quarter & 1) != 0) ? (SGL_HV_QUARTER_STEPS - 1 - k) : k);
 
 	return (quarter < 2) ? v : ~v;
-}
-
-/* [a]: a 16.16 product divided by 65536 and rounded down, as 64 bits (sprite.md). */
-static int64_t
-_sgl_hv_product(int64_t a, FIXED b)
-{
-	return (a * b) >> SGL_FIXED_SHIFT;
 }
 
 static bool
@@ -211,8 +208,10 @@ _sgl_scaled_size(uint16_t size, FIXED scale)
 	return (dots > 0) ? (uint16_t)(dots - 1) : 0;
 }
 
-/* With a turn (sprite.md, "Any other angle gives a four-corner sprite", #361): the scaled size w x h turned
- * around the zoom point (px, py), each product rounded down on its own, then each coordinate to a dot. */
+/* With a turn (sprite.md, "Any other angle gives a four-corner sprite", #361): liblayer2d's corners (#577) with
+ * SGL's choices: the scaled size w x h whole (Hsize and Vsize times the scales), the zoom point at half of it, each
+ * product rounded down on its own and the corners walked from A, then each coordinate rounded down to a dot; and
+ * SGL's sine. The window's limits are compared with the corners to 1/65536 of a dot (sprite.md). */
 static bool
 _sgl_hv_turned(FIXED *pos, SPR_ATTR *attr, ANGLE angle, const sgl_window_t *window)
 {
@@ -231,26 +230,24 @@ _sgl_hv_turned(FIXED *pos, SPR_ATTR *attr, ANGLE angle, const sgl_window_t *wind
 	}
 
 	/* A negative scale gives a negative size. Half a size is exact for a side that is a multiple of 8 (sprite.md):
-	 * //? one that isn't isn't measured, and is halved towards 0 here. */
-	const int64_t w = (int64_t)texture->Hsize * pos[SGL_POS_SCALE_X];
-	const int64_t h = (int64_t)texture->Vsize * pos[SGL_POS_SCALE_Y];
-	const int64_t px = (w * (int64_t)(column - SGL_HV_ZOOM_NEAR)) / 2;
-	const int64_t py = (h * (int64_t)(row - SGL_HV_ZOOM_NEAR)) / 2;
+	 * //? one that isn't isn't measured, and is halved towards 0 (SPRITE_TURN_CENTER_HALF). //? A size or a product
+	 * past 32 bits isn't measured (sprite.md): liblayer2d keeps them in 64 bits until the dot. */
+	const sprite_turn_fine_t turn = {
+		.x = pos[SGL_POS_X],
+		.y = pos[SGL_POS_Y],
+		.zoom_point = code,
+		.scale_x = pos[SGL_POS_SCALE_X],
+		.scale_y = pos[SGL_POS_SCALE_Y],
+		.rounding = SPRITE_TURN_ROUND_FLOOR_EACH,
+		.extent = SPRITE_TURN_EXTENT_EXCLUSIVE,
+		.center = SPRITE_TURN_CENTER_HALF
+	};
+	sprite_turn_fine_corner_t corner[SGL_CORNERS];
 
-	/* //? A size or a product past 32 bits isn't measured (sprite.md): here they are 64 bits until the dot. */
-	int64_t corner[SGL_CORNERS][2];
-
-	corner[0][0] = pos[SGL_POS_X] + _sgl_hv_product(py, sine) - _sgl_hv_product(px, cosine);
-	corner[0][1] = pos[SGL_POS_Y] - _sgl_hv_product(px, sine) - _sgl_hv_product(py, cosine);
-	corner[1][0] = corner[0][0] + _sgl_hv_product(w, cosine);
-	corner[1][1] = corner[0][1] + _sgl_hv_product(w, sine);
-	corner[3][0] = corner[0][0] - _sgl_hv_product(h, sine);
-	corner[3][1] = corner[0][1] + _sgl_hv_product(h, cosine);
-	corner[2][0] = corner[1][0] - _sgl_hv_product(h, sine);
-	corner[2][1] = corner[1][1] + _sgl_hv_product(h, cosine);
+	sprite_turn_fine_corners(&turn, texture->Hsize, texture->Vsize, sine, cosine, corner);
 
 	for (uint32_t k = 0; k < SGL_CORNERS; k++) {
-		if (!_sgl_x_allowed(corner[k][0], window) || !_sgl_y_allowed(corner[k][1], window)) {
+		if (!_sgl_x_allowed(corner[k].x, window) || !_sgl_y_allowed(corner[k].y, window)) {
 			return false;
 		}
 	}
@@ -264,8 +261,8 @@ _sgl_hv_turned(FIXED *pos, SPR_ATTR *attr, ANGLE angle, const sgl_window_t *wind
 	command[SGL_CMD_CTRL] = (uint16_t)((attr->dir & SGL_HV_DIR_MASK) | (code << SGL_HV_ZOOM_SHIFT));
 	_sgl_sprite_attributes(command, attr);
 	for (uint32_t k = 0; k < SGL_CORNERS; k++) {
-		command[SGL_CMD_XA + k * 2] = _sgl_dot((FIXED)corner[k][0]);
-		command[SGL_CMD_YA + k * 2] = _sgl_dot((FIXED)corner[k][1]);
+		command[SGL_CMD_XA + k * 2] = (uint16_t)sprite_turn_fine_dot(turn.rounding, corner[k].x);
+		command[SGL_CMD_YA + k * 2] = (uint16_t)sprite_turn_fine_dot(turn.rounding, corner[k].y);
 	}
 
 	/* The zoom point on the right turns the corners across, at the bottom down, before the corner inside the

@@ -8759,6 +8759,57 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 - **The checks** (`sdk/README.md`'s mic3d list on the native, 58 runs with their controls): all pass on 83546f08 and
   with this change, and face_shade's two with it.
 
+### sprite_turn's rounding, extent and center are choices; slDispSpriteHV calls it (#577, 08-12-2026)
+
+- **The arithmetic is `liblayer2d/sprite_turn_fine.h`**, a level under `sprite_turn.h`: the corners to 1/65536 of a
+  dot (fix16_t's unit) in 64 bits, the position a fix16_t, the sine and cosine given. It includes only `<stdint.h>`
+  (and its .c only `vdp1/corners.h`, itself stdint-only), so it builds on the PC as it is, which `sgl_list.py`'s PC
+  run needs: `sprite_turn.h` includes gamemath's and the VDP1's headers, which don't. `sprite_turn_corners_sincos`
+  calls it with the position in whole dots and rounds its corners to dots.
+- **Three choices, each stated by its arithmetic, each 0 the default** (`sprite_turn_t` gains the three fields):
+  the rounding (the sum of each corner's two whole products rounded once to the nearest dot; or every product rounded
+  down to 1/65536 on its own, the corners walked from A, B = A + the turned side, D = A + the other, C = B + it, and
+  the dot rounded down: what plain 16.16 multiplies and shifts give, six products and not eight, and an exact
+  parallelogram); the extent (the far corner at the last dot, w - 1, Figure 6.2; or at w, the whole size); the
+  middle zoom point (the dot the VDP1 draws there, (w - 1) / 2 with the fraction dropped; or half the scaled side,
+  towards 0). A far zoom point is at the far corner either way. The corners walked from A are part of the rounding
+  down: with every product floored, which products there are is the rule, so it isn't a fourth choice.
+- **Why a lower level and not only the options in `sprite_turn_t`**: SGL's position has a fraction, and its limits
+  are compared with the corners before their dot (sprite.md: the fraction of a turned corner decides one record's
+  return), and a scaled side can pass 32 bits. Our whole-dot call can't give either. The products are 32 x 32
+  (dmuls.l) when the offsets fit 32 bits, 64 x 32 when they don't.
+- **The defaults are unchanged**: the default's dot is floor(fine / 2^16 + 1/2) with fine = P + floor(sum / 2^16),
+  which is floor((P + sum) / 2^32 + 1/2), the rounding of #573, because the half is a whole number of fine units.
+  The one assert that moved: a scaled offset of 32768 dots or more is no longer stopped by itself, only a corner
+  outside int16_t is (the fine level takes sides up to 2^29 dots).
+- **libsgl's slDispSpriteHV calls `sprite_turn_fine_corners`** with SGL's three choices and SGL's sine (#361's, still
+  libsgl's until #576), checks its limits on the fine corners as before and takes each dot with
+  `sprite_turn_fine_dot`. sprite.c keeps SGL's sine, its zoom code (the invalid ones the center), its limits, CMDCTRL
+  and the corner put first; the corner arithmetic and `_sgl_hv_product` are gone. It includes the header by its
+  path in Janus's tree, as libgame2d includes liblayer2d's, and `saturn.cmake` links liblayer2d after libsgl for a
+  program that takes sgl.
+- **Measured** (Windows, 08-12-2026, s484-base's chevoz_headless, 1200 frames):
+  `py sdk/tests/sprite_turn/sprite_turn.py build/sdk --controls`: ok. The default disc as before (18432 entries,
+  every corner the header's rule and within half a dot of the true rotation; tables and frame), and three discs,
+  sprite_turn_floor, sprite_turn_exclusive and sprite_turn_half, each 18432 entries of its choice's rule worked out in
+  Python (`corners_rule`), within a dot (rounding down) or half a dot (the others) of the true rotation of its own
+  corners, with its six sprites' tables and frame; `corners_rule` with the defaults equals `corners_header` in all
+  18432 entries. Controls: the old three as before (apart 10316 entries, 13664 far; moved fails all six tables and
+  frames; corners_apart against the real dump 10316), and each choice's dump against the default rule fails in
+  exactly the entries the script predicts: 18151 (rounding down), 18432 (whole size), 7581 (half). nm: LTO puts
+  `sprite_turn_fine_corners` inside `sprite_turn_corners_sincos`, which every disc but apart has. On the PC, gcc's
+  build of `sprite_turn_fine.c` gives Python's rule in all 18432 entries for the defaults, each choice and the three
+  together. `py sdk/tests/sgl_list.py --cc gcc`: its output is the same, line for line, before and after (list_turns'
+  1280 commands and the 65535 angles' SHA-256, list_sines' 3039 cases, list_corners_turned's 3071 commands, 0
+  differences). `py sdk/tests/sgl_list.py build/sdk` (native): ok, the same counts and 0 differences in every record
+  (list_turns' 1280 commands, list_sines' 3039 cases, list_corners_turned's 3071 commands; the SHA-256 left out, as
+  always). `py sdk/tests/sgl_list.py --cc gcc --controls`: ok, 95 controls failing as they must (93 at cd610b07, the
+  old "each product rounded on its own" control now three: sprite.c passing liblayer2d's default in place of each of
+  SGL's choices, each failing in list_turns, list_sprites and list_corners_turned). `py sdk/tests/sgl_names.py build/sdk`: liblayer2d has no SGL name.
+  **Not measured:** Linux and macOS (the join's); the console; the cycles of slDispSpriteHV before and after (it now
+  calls through a function and checks which multiply each call takes; its products were all 64 x 32 before, and are
+  32 x 32 now when they fit).
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

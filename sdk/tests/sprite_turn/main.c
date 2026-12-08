@@ -7,10 +7,11 @@
  *                  their corners. The controls (SPRITE_TURN_CONTROL) change what the program does and must fail:
  *                  APART computes every corner here instead, each product rounded to a dot on its own before
  *                  the two are added (the rule the header's rounding of the sum replaces); MOVED draws each
- *                  sprite one dot right of where its turn says, the grid as it is.
- *    Version:      0.1.0
+ *                  sprite one dot right of where its turn says, the grid as it is. SPRITE_TURN_OPTION turns the
+ *                  grid and the sprites with one of sprite_turn_fine.h's choices (#577).
+ *    Version:      0.2.0
  *    Created:      08-12-2026
- *    Modified:     08-12-2026
+ *    Modified:     08-12-2026 (0.2.0: the discs of the three choices, SPRITE_TURN_OPTION, #577)
  *    Author:       Sebastian Toyos
  */
 
@@ -38,6 +39,33 @@
 
 #ifndef SPRITE_TURN_CONTROL
 #define SPRITE_TURN_CONTROL		SPRITE_TURN_CONTROL_NONE
+#endif
+
+// The choice of sprite_turn_fine.h this disc turns with, grid and sprites (#577): none (the defaults), the products
+// rounded down each, the far corner at the whole size, or a middle zoom point at half the scaled side.
+#define SPRITE_TURN_OPTION_NONE		0
+#define SPRITE_TURN_OPTION_FLOOR	1
+#define SPRITE_TURN_OPTION_EXCLUSIVE	2
+#define SPRITE_TURN_OPTION_HALF		3
+
+#ifndef SPRITE_TURN_OPTION
+#define SPRITE_TURN_OPTION		SPRITE_TURN_OPTION_NONE
+#endif
+
+#if SPRITE_TURN_OPTION == SPRITE_TURN_OPTION_FLOOR
+#define TURN_ROUNDING			SPRITE_TURN_ROUND_FLOOR_EACH
+#else
+#define TURN_ROUNDING			SPRITE_TURN_ROUND_ONCE
+#endif
+#if SPRITE_TURN_OPTION == SPRITE_TURN_OPTION_EXCLUSIVE
+#define TURN_EXTENT			SPRITE_TURN_EXTENT_EXCLUSIVE
+#else
+#define TURN_EXTENT			SPRITE_TURN_EXTENT_INCLUSIVE
+#endif
+#if SPRITE_TURN_OPTION == SPRITE_TURN_OPTION_HALF
+#define TURN_CENTER			SPRITE_TURN_CENTER_HALF
+#else
+#define TURN_CENTER			SPRITE_TURN_CENTER_DOT
 #endif
 
 #define COUNT_OF(t)			(sizeof(t) / sizeof((t)[0]))
@@ -138,7 +166,10 @@ _grid_write(void)
 						.zoom_point = (vdp1_cmdt_zoom_point_t)scene_grid_zooms[z],
 						.scale_x = scene_grid_scales[c],
 						.scale_y = scene_grid_scales[c + 1],
-						.angle = (angle_t)(a * SCENE_GRID_ANGLE_STEP)
+						.angle = (angle_t)(a * SCENE_GRID_ANGLE_STEP),
+						.rounding = TURN_ROUNDING,
+						.extent = TURN_EXTENT,
+						.center = TURN_CENTER
 					};
 					int16_vec2_t corners[VDP1_CORNERS_COUNT];
 
@@ -214,7 +245,10 @@ main(void)
 				.zoom_point = (vdp1_cmdt_zoom_point_t)f[2],
 				.scale_x = f[3],
 				.scale_y = f[4],
-				.angle = (angle_t)f[5]
+				.angle = (angle_t)f[5],
+				.rounding = TURN_ROUNDING,
+				.extent = TURN_EXTENT,
+				.center = TURN_CENTER
 			};
 
 			_sprite_add(&sprite, &turn, (uint16_t)(1 + (i / SCENE_SPRITE_FIELDS)));
