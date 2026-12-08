@@ -31,11 +31,9 @@
 // The change alone, with no erase (VDP1_SYNC_MODE_CHANGE_ONLY: VBE stays 0), and the erase area off the screen. With
 // VBE's erase over lines 0 to 175 the console erased the displayed frame buffer: a program stopped after a change kept
 // on the screen only what lies under the erase area, and its frames blinked in it, as the Pong's did (#46,
-// sdk/tests/game2d/hold.c, 08-12-2026, SD folder L-46 hold 2d0e8a8). What makes the console erase it is not known.
-//? Two readings fit the photo: VBE still 1 at a blank with no change (Janus keeps VBE a field more when it takes a
-//? change for late, vdp_sync.c, #437, #527), or FCM 1 with FCT used up at the change, the manual erase of the display
-//? frame buffer (ST-013-R3 4.2, p. 38-39). Commercial games that change every two or three fields with VBE 0 and the
-//? erase area over the whole screen (Daytona USA, Virtua Cop) don't blink, which argues against the second for VBE 0.
+// sdk/tests/game2d/hold.c, 08-12-2026, SD folder L-46 hold 2d0e8a8).
+//? The console erased it because Janus kept VBE set over a blank with no change (vdp_sync.c, #593); with VBE 0, a
+//? field with no change erases nothing on screen (SD Y-46 holderase, 8174aa6).
 // Neither can reach the picture here: no VBE, and an erase area the display never shows. The list opens with a polygon
 // over the whole screen, colour 0000H, the word the VDP2 shows nothing for.
 //? A polygon of 320 x 224 dots costs the VDP1 more than VBE's 176 lines did (the blank's erase was free); on the

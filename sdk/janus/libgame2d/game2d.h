@@ -172,8 +172,8 @@ extern void initGame(void);
  * cut. With both in a field, the native runs the game at 60 frames a second (50 on PAL); the console, at 30.
  * //? The console runs the Pong at 30 frames a second, two fields a frame (08-12-2026, SAROO, SD folder
  * P-46 pong 83546f0: the ball's 4-dot steps come 29.6 to 29.9 times a second), and the native at 60, since its VCNT
- * counts from the display's first line (#357). Which of Janus's ways to keep a sync a second field the console takes
- * is open: sdk/tests/game2d/fields.c is the disc that tells (#46, #554). At 60 the pads are read every field (#423).
+ * counts from the display's first line (#357). The console takes the change Janus asks for at VBLANK-IN only at the
+ * next blank (fields.c, SD O-554), so every frame takes two fields (#604). At 60 the pads are read every field (#423).
  *
  * The frame buffer is cleared by a polygon of 320 x 224 dots, the list's first command. Not by the VDP1's erase: with
  * it the console erased the frame buffer on the screen, and frames of more than a field blinked (frame.c, #46).
