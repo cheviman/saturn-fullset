@@ -8383,6 +8383,37 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   differences in both records and in every other file; late.c (#510) counts its V-blank-ins with slIntFunction now
   (#547) and passes, its two controls failing as before.
 
+### A turned sprite is four corner dots, each sum rounded once (#573, 08-12-2026)
+
+- **liblayer2d turns a sprite about its zoom point** (`sprite_turn.h`, `sprite_turn.c`): the four corners of a
+  w x h character, scaled, mirrored by a negative scale and turned by an angle with Janus's `fix16_sincos`, added as
+  a distorted sprite through `draw_list_sprite_add` (`DRAW_LIST_FORM_DISTORTED`); `draw_list.c` is not touched.
+- **The corners are the VDP1's corner dots, not the character's outer edges.** A scaled sprite from a zoom point
+  covers Figure 6.2's drawing area (ST-013-R3 6.1, p. 75), edges included, so the character at its own size is the
+  area with the display width w - 1: the zoom dot is the character's dot 0, (w - 1) / 2 (the fraction dropped,
+  "rounded off") or w - 1, and the corners A to D are the corner dots' offsets from it. At angle 0 and scales 1 the
+  four corners are that area exactly; a scale multiplies the corner dots' distances (scale 2 draws 2w - 1 dots
+  across). The other description, the outer edges scaled (2w dots at scale 2, SGL's B at A plus the whole size),
+  was set aside: its corner dots inside a turned rectangle need a second rounding the manual doesn't give.
+- **Each corner's two products are taken whole and their sum rounded once**, to the nearest dot with a half up
+  (floor(sum / 2^32 + 1/2)): the rounding closest to the true rotation. #573's text named the control "the products
+  rounded together", which is this rule itself, so the control is the other one: each product rounded on its own
+  (what libsgl's slDispSpriteHV does, floored, #401).
+- **libsgl keeps its own turn** (`libsgl/README.md`): SGL's sine (32768 a turn), each product floored alone, B at
+  A plus the scaled size and the center at half of it change its corners against ours, so it can't call this.
+- **Measured** (`py sdk/tests/sprite_turn/sprite_turn.py build/sdk --controls`, Windows, s484-base's
+  chevoz_headless, 1200 frames, 08-12-2026): the grid's 18432 entries (every 256th angle, the nine zoom points, four
+  scale pairs, 24 x 13 and 8 x 8) are the header's rule in every corner, and every corner is within half a dot (plus
+  the table's 2^-17) of the true rotation by math.sin; the six drawn sprites' command tables hold their corners and
+  the frame has each corner dot in the sprite's colour and no sprite dot outside its corners' box. Controls: the
+  disc rounding each product on its own differs in 10316 entries (the number the script predicts for that rule),
+  13664 of its corners are more than half a dot from the true rotation, and two of its sprites move in the frame;
+  the disc drawing each sprite a dot right fails all six tables and frames with its grid passing; the other rule
+  against the real dump differs in 10316. nm: the rounding control has its own `_control_corners` and no
+  `sprite_turn_corners_sincos`, the other two have the library's. `sgl_names.py` keeps liblayer2d free of SGL's
+  names. **Not measured:** Linux and macOS (the join's), the console, the function's cycles (libsgl doesn't call
+  it, so nothing of libsgl's moves).
+
 ### slIntFunction from Janus's last V-blank-in callback (#547, 08-12-2026)
 
 - **The call is Janus's, its order SGL's** (#484). Janus's V-blank-in handler calls the program's callback before

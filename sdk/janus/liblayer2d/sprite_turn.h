@@ -1,0 +1,99 @@
+/**
+ *    Name:         sprite_turn.h
+ *    Description:  A sprite scaled, flipped and turned about its zoom point (#573, #484): the four corners of a
+ *                  character turned by an angle with Janus's sine, drawn as a distorted sprite through
+ *                  draw_list_sprite_add. The VDP1 scales a sprite from a zoom point but doesn't turn one; four
+ *                  corners do.
+ *    Version:      0.1.0
+ *    Created:      08-12-2026
+ *    Modified:     08-12-2026
+ *    Author:       Sebastian Toyos
+ *
+ *    The corners. A w x h character drawn at its own size from a zoom point covers the drawing area of
+ *    ST-013-R3 6.1, Figure 6.2, p. 75, with the display width XB = w - 1 and YB = h - 1: the dot the zoom point
+ *    names (its column, row) is drawn at the zoom point's coordinates, and the edges are inclusive. So the zoom
+ *    dot is the character's dot
+ *
+ *        zx = 0, (w - 1) / 2 or w - 1   (left, center, right; p. 75 rounds off what it calls the left of the
+ *        zy = 0, (h - 1) / 2 or h - 1    decimal point, read as the division dropping the fraction)
+ *
+ *    and the corners A, B, C, D are the character's corner dots, as offsets from it:
+ *
+ *        A (-zx, -zy)   B (w - 1 - zx, -zy)   C (w - 1 - zx, h - 1 - zy)   D (-zx, h - 1 - zy)
+ *
+ *    which is the order of a distorted sprite's vertices: A the character's upper left, B its upper right, C its
+ *    lower right, D its lower left (ST-013-R3 7.6, p. 124). Each offset is scaled, then turned about the zoom
+ *    point:
+ *
+ *        ox' = scale_x * ox, oy' = scale_y * oy                   (fix16_t, exact: a whole number times fix16)
+ *        X = position.x + round((ox' * cos - oy' * sin) / 2^32)
+ *        Y = position.y + round((ox' * sin + oy' * cos) / 2^32)
+ *
+ *    sin and cos are fix16_sincos(angle) (gamemath: its table of 1024 a turn, the angle's top 10 bits). The two
+ *    products of each sum are taken whole, in 64 bits, added, and the sum rounded once, to the nearest dot, a half
+ *    up (towards +infinity): floor(sum / 2^32 + 1/2). The VDP1's y grows down the screen, so a positive angle
+ *    turns the sprite clockwise as it is seen.
+ *
+ *    At angle 0 and scales 1 the corners are Figure 6.2's drawing area exactly (cos 0 is 1.0 in the table, sin 0
+ *    is 0): the sprite at its own size, a normal or a scaled sprite's dots. A scale multiplies the corner dots'
+ *    distances from the zoom dot, so scale 2 puts B 2 (w - 1) dots right of A: 2w - 1 dots drawn across, the
+ *    corner dots' centers scaled, not the character's outer edges. A negative scale mirrors the corners across
+ *    the zoom point: the VDP1 then reads the character the other way (7.6, p. 124: the order of the vertices
+ *    inverts the character), so the sprite is flipped by it as by Dir. The sprite's flip (Dir) goes to the
+ *    command as it is, the corners don't change for it.
+ *
+ *    Not SGL's: libsgl's slDispSpriteHV turns with its own sine and rounds each product down on its own (#401);
+ *    libsgl/README.md says why it doesn't call this.
+ */
+
+#ifndef _LAYER2D_SPRITE_TURN_H_
+#define _LAYER2D_SPRITE_TURN_H_
+
+#include <stdint.h>
+
+#include <sys/cdefs.h>
+
+#include <gamemath/angle.h>
+#include <gamemath/fix16.h>
+#include <vdp1/cmdt.h>
+
+#include "draw_list.h"
+
+__BEGIN_DECLS
+
+// A scaled offset is a fix16_t: one 32768 dots or more from the zoom dot, or a corner outside int16_t, stops the
+// program with an assert (a sprite the VDP1 can draw is far inside both: its coordinates are -1024..1023,
+// ST-013-R3 6.7, p. 105, which draw_list_sprite_add checks). So each product is under 2^47 and the sum fits
+// its 64 bits.
+
+// How a sprite turns.
+typedef struct sprite_turn {
+	// Where the zoom dot is drawn, in dots (CMDXA and CMDYA of the scaled sprite, 6.1, p. 74).
+	int16_vec2_t position;
+	// Which dot of the character turns: one of the nine codes (Figure 6.1, p. 73). VDP1_CMDT_ZOOM_POINT_NONE
+	// isn't one, and stops the program with an assert.
+	vdp1_cmdt_zoom_point_t zoom_point;
+	// The scales across and down (fix16_t: 1.0 is the character's own size); a negative one mirrors.
+	fix16_t scale_x;
+	fix16_t scale_y;
+	// The turn: angle_t, 65536 a turn, clockwise on the screen.
+	angle_t angle;
+} sprite_turn_t;
+
+// The four corners, A, B, C and D (vdp1/corners.h's VDP1_CORNERS_A..D), of a width x height character turned as
+// turn says, by the rounding above. Writes no VDP1: a program can look at where a sprite falls before it adds it.
+void sprite_turn_corners(const sprite_turn_t *turn, uint16_t width, uint16_t height, int16_vec2_t *corners);
+
+// The same with the sine and cosine given: what sprite_turn_corners does once fix16_sincos(turn->angle) has
+// given them, for a program that turns several sprites by one angle; turn->angle isn't read.
+void sprite_turn_corners_sincos(const sprite_turn_t *turn, uint16_t width, uint16_t height, fix16_t sine,
+    fix16_t cosine, int16_vec2_t *corners);
+
+// Adds sprite turned: a distorted sprite (DRAW_LIST_FORM_DISTORTED) whose points are sprite_turn_corners's for
+// sprite's width and height, the rest of sprite as it is (its form, zoom point and points aren't read), at depth,
+// through draw_list_sprite_add, which checks what the VDP1 won't take.
+void sprite_turn_add(const draw_list_sprite_t *sprite, const sprite_turn_t *turn, uint16_t depth);
+
+__END_DECLS
+
+#endif /* !_LAYER2D_SPRITE_TURN_H_ */

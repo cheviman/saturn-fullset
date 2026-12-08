@@ -491,6 +491,18 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/draw_list_windows/draw_list_windows.py build/sdk/tests/draw_list_windows --control
    ```
 
+   liblayer2d's turned sprite (#573), [`tests/sprite_turn`](tests/sprite_turn): the corners `sprite_turn_corners`
+   gives over 18432 cases (every 256th angle, the nine zoom points, four scale pairs, two sizes) against
+   `sprite_turn.h`'s rounding worked out in Python and the true rotation, and six sprites drawn through
+   `sprite_turn_add` whose command tables and frame dots are at those corners. `--controls` also runs the two
+   control discs (each product rounded on its own; the sprites a dot right) and the other rule against the real
+   dump, which must fail:
+
+   ```
+   py sdk/tests/sprite_turn/sprite_turn.py build/sdk
+   py sdk/tests/sprite_turn/sprite_turn.py build/sdk --controls
+   ```
+
    Janus's default VDP1 environment in each TV mode (#384), [`tests/vdp1_env_modes`](tests/vdp1_env_modes): one
    disc a clock sets its modes and records MODR and the TVMR, EWLR and EWRR Janus wrote (`vdp1_env_regs_get`, the
    registers are write-only). On the exclusive monitor the VDP1 must be in HDTV with the erase area of its own
