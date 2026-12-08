@@ -8018,6 +8018,51 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `sh2_differential` passes, and ctest is 63 of 63 (of the six case files only sh2-differential.txt copied). The ten
   games' A/B (`build/i117_games_ab.py`, the round's base exe against this one): 45 the same picture, 0 differ. Not
   measured: the result registers on the console (the disc is on #439's list), Linux and macOS (the round's join).
+- **Superseded on 08-12-2026** by the console's run, the next entry: the console doesn't follow this reading of the
+  manual at three points.
+
+### The division unit follows the console: a ones'-complement overflow test and three steps after it (#519, 08-12-2026)
+
+- **What the console read** (US console + SAROO, `sh2_divu.iso` V1.0 built from 83546f08, folder
+  `B-519 divu 83546f0`, 08-12-2026): red, OK 11 BAD 04, SUM **571865D6**. The table on #519 folds to exactly that
+  SUM, so every digit of it is the console's (the first reading of the SUM, 571365D6, was a misread 8).
+  - 2^31 / -1 in 64/32 **overflows**, though its quotient, -2^31, fits; DVDNTL 80000000.
+  - Two negatives with the quotient H'7FFFFFFF and a remainder (rows 10, 15) **don't overflow**: OVF 0, the
+    quotient and the remainder as the arithmetic gives them. The manual names this case as an overflow (10.3.3).
+  - H'80000000 / -1 in 32/32 **doesn't overflow**: the quotient wraps to H'80000000, the remainder is 0.
+  - After an overflow DVDNTH is FFFFFFFE for 2^31, 2^31+1 and 2^32 by -1 and 2^31 by 1; FFFFFFFC for 2^32+6, 2^33 and
+    2^33+2 by -2; 0000000A for -2^63 / -1. With OVFIE 1, 2^32 / -1 leaves DVDNTL and DVDNT at 00000003.
+  - DVDNT and DVDNTL read the same after every division, 64/32 and 32/32.
+- **The overflow rule** that gives all fifteen rows: a divisor of 0, or the dividend's magnitude in ones' complement
+  (the dividend when positive, ~dividend when negative) at or past 2^31 times the divisor's magnitude. It is what a
+  non-restoring divider that takes a negative dividend in ones' complement checks before its steps, and it gives the
+  three points above: 2^31 reaches 2^31 * 1; ~(-(2^32-1)) = 2^32-2 is under 2^32; ~(-2^31) = 2^31-1 is under 2^31.
+  The 32/32 division is the same datapath on the dividend sign-extended into DVDNTH (10.2.2, 10.2.5), so it only
+  overflows on a divisor of 0. Mednafen's test is the same but for one case the run didn't have in 64/32: a
+  negative dividend of exactly -2^31 times a positive divisor (Mednafen: overflow; this rule: fits, as the 32/32
+  H'80000000 / 1 fitted on the console). It stays `//?` in `sh2.cpp` until `sh2_divu_edges` runs.
+- **The registers after an overflow**: 10.3.3 says an overflow ends in 6 cycles, three for the flags and three for
+  division. Three non-restoring steps on the 64-bit dividend, the divisor aligned to the high word (subtract it when
+  the partial result's sign is the divisor's, add it when not, shift left with the quotient bit), give every
+  DVDNTH the console showed and row 14's DVDNTL = 3; two or four steps each miss a row. The steps are Mednafen's
+  `DIVU64_Partial` (credited in `emu/CREDITS.md`), checked against the console here. With OVFIE at 0 DVDNTL is
+  H'80000000 when the dividend's and the divisor's signs differ, H'7FFFFFFF when they agree, as table 10.2.
+- **Now** `Sh2::_divide` is that datapath for both divisions; 123c00b7's quotient-range branches are gone.
+- **Measured** (Windows): `emu/tests/sh2/divu.cpp` (ctest `sh2_divu`) checks the console's fifteen rows, all four
+  registers each, and five divisions that fit against the arithmetic: 80 checks pass. Its control, 123c00b7's
+  `sh2.cpp` put back (the test exe's hash changes), fails 16 checks on rows 01, 04-08, 10-12, 14 and 15 and passes
+  the arithmetic ones. ctest 67 of 67 (sh2-differential.txt the one case file copied). The disc `sh2_divu` V1.1,
+  every register of every row judged against the console: on the native green, OK 15, SUM **571865D6**, the
+  console's; its control (123c00b7's table) red, 11 bad. On the round's base exe the disc is red, 11 bad, SUM
+  025B1EED, and the control green, 15 of 15, so the control's table is that exe's. framecheck.py agrees on both.
+  The ten games' A/B (`build/i117_games_ab.py`, the round's base exe against this one): 45 the same picture,
+  0 differ. Not measured: Linux and macOS (the round's join).
+- **The next console disc**, `sh2_divu_edges` (from the same `main.c`, `SH2_DIVU_EDGES`): fifteen divisions judged
+  against this rule, a prediction. Rows 16-18 are the open case; the rest are three-step results with negative
+  dividends, a divisor of 0 (64/32 and 32/32, OVFIE 0 and 1) and the divisor H'80000000. Its control,
+  `sh2_divu_edges_control`, expects Mednafen's test. On the native: green, 15 of 15, SUM 95983909; its control
+  red on rows 16-18 only; on the round's base exe red, 10 bad. SD folder `V-519 divu edges`; not run on the
+  console yet.
 
 ### A level-2 DMA into sound RAM takes the console's time (#520, 07-12-2026)
 
@@ -8509,6 +8554,12 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   work: each SAROO firmware is known to break games.
 
 ## Dead hypotheses
+
+- **The DIVU overflows on a quotient outside signed 32 bits, and on two negatives with the maximum quotient and a
+  remainder, as 10.3.3 of the SH7604 manual reads** (123c00b7, 07-12-2026, #519). The console's run of `sh2_divu`
+  (08-12-2026, SUM 571865D6) overflowed 2^31 / -1 (quotient -2^31, which fits), didn't overflow -(2^32-1) / -2
+  (quotient H'7FFFFFFF, remainder -1) nor the 32/32 H'80000000 / -1, which wraps to H'80000000. The rule is a
+  ones'-complement magnitude test (the #519 entry above).
 
 - **The SCSP timers' count set at the TIMx write, as ST-077-R2 p. 94 reads** (06-12-2026, #289). b6de3b72 made it
   so, and `scsp_timers` on the console put every first request one count later: 255.28-255.98 samples for TIMA 00H
