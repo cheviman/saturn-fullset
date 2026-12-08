@@ -7,10 +7,16 @@
 
 #include "vdp-internal.h"
 
+#include <stddef.h>
+
 #include <cpu/cache.h>
 
 struct state_vdp1 __state_vdp1;
 struct state_vdp2 __state_vdp2;
+
+/* vdp2_regs_shadow (vdp2/map.h) is the state itself, read as its first member, the register shadow (#571). */
+static_assert(offsetof(struct state_vdp2, shadow_regs) == 0);
+extern vdp2_ioregs_t vdp2_regs_shadow __attribute__((alias("__state_vdp2")));
 
 void
 __vdp2_commit(scu_dma_level_t level)

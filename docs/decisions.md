@@ -8502,6 +8502,64 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   again once it was taken out. Linux (WSL, cmake 3.28.3, the same toolchain built for Linux, the sources
   from the Windows tree) gives the same lines. **Not measured:** macOS.
 
+### SGL's copy of the VDP2 registers is Janus's shadow; libsgl sends it itself (#571, 08-12-2026)
+
+- **One image.** SGL's copy of registers 000H-11EH and Janus's `vdp2_ioregs_t` are the same 288 bytes in the same
+  order (#484's audit), so libsgl keeps no copy of its own: `_sgl_vdp2_reg` is a word of Janus's shadow
+  (`vdp2_regs_shadow`, `vdp2/map.h`, an alias of the VDP2 state, whose first member the shadow is). VDP2_EXTEN and
+  VDP2_RAMCTL (#257) are symbols at the shadow's address plus EXTEN's and RAMCTL's offsets, checked against
+  `offsetof` at compile time. The V-blank-in after slSynch no longer copies anything: no second image, no memcpy.
+- **libsgl sends the shadow from its V-blank-in callback, not through `vdp2_sync`.** Measured on the native
+  (s484-base's chevoz_headless, 08-12-2026, the hand-over discs built at 83546f08 and after): until now libsgl
+  copied its image into the shadow and called `vdp2_sync()` from Janus's V-blank-in callback, and nothing reached
+  VDP2 after slInitSystem: v_exten's, v_ramctl's and the scroll run's dumps held the base state (EXTEN 0000, RAMCTL
+  1327, TVMD 8100), and no VDP2 register was written in any frame. Janus's `_vblank_in_handler` reads its sync flags
+  before the callback and writes them back after it, so a request made inside the callback is lost (an issue is
+  proposed). And `vdp2_sync` also keeps the shadow's interlace mode for Janus's VDP1 frame, which then writes FBCR at
+  each V-blank-out of TV_704x480, a write SGL's frame doesn't have (system.md: FBCR 0000 alone). So `system.c`'s
+  callback writes the 144 words itself, 000H to 11EH in order, as system.md's transfer gives them.
+- **Which scroll functions call Janus's setters** was decided by swapping each candidate into a copy of `scroll.c`
+  and replaying all of spec/'s 25570 states (`sdk/tests/sgl_janus_candidates.py`, 18 candidates and a control). Same
+  states, so they call Janus: slScrPosNbg0-3 (`vdp2_scrn_scroll_x_set`/`_y_set`), slScrScaleNbg0-1
+  (`vdp2_scrn_reduction_x_set`/`_y_set`), slScrTransparent (`vdp2_scrn_display_get`/`_set`), slOverRA/RB
+  (`vdp2_scrn_rotation_sop_set`), slOverPatRA/RB (`vdp2_scrn_rotation_over_pattern_set`). Missing states, so they
+  stay SGL's: slColOffsetA/B (Janus keeps 9 bits of each colour, -1 gives 01FF where the record has FFFF: 29 and 26
+  differences), slColOffsetOn (0x80 and 0x100 lost: 9), slColOffsetAUse/BUse (the screens' bits alone: 90 and 84 of
+  #380's 153 states), slRparaMode (bit 1 kept, 0006 where the record has 0004: 15), slColRAMMode (RAMCTL written to
+  the VDP2 during the call: 19). The control, NBG3's setter in slScrPosNbg2, misses 56. Every other function stays
+  SGL's with its reason in `libsgl/README.md` (ORs into a field's byte, slPage's address bits, numbers past 11FH
+  dropped, the rotation tables' own copy, slMakeKtable, slScrAutoDisp's choice of cycle patterns).
+- **Janus gets the screen-over pattern name**: `vdp2_scrn_rotation_over_pattern_set(VDP2_SCRN_RBG0_PA or _PB, pnd)`,
+  OVPNRA at 1800B8H and OVPNRB at 1800BAH, the whole word (ST-058-R2 4.10, p. 115-116, and the register map);
+  `sdk/tests/vdp2` checks each register written whole from a register file of 5A5A, nothing else, and the assert
+  on any other screen; its control (the two registers crossed and no assert) fails 5 of 85.
+- **slTVOff and slTVOn** (#250): slTVOff clears DISP in the shadow and writes TVMD during the call, as system.md
+  measured; Janus's `vdp2_tvmd_display_clear` clears BDCLMD too (0000 where system.md gives 0100) and writes nothing
+  during the call, so it stays SGL's. slTVOn is Janus's `vdp2_tvmd_display_set`.
+- **The PC harness** (`sgl_registers.py`) builds the Janus setters scroll.c may call with it, the shadow between its
+  guard words (`sdk/tests/sgl_registers/host/vdp-internal.h`). Janus writes some registers as one 32-bit member
+  (sc0, zm0, bkta...), which the PC stores low half first: `_sgl_host_word` maps each Saturn word to the PC's, filled
+  from `vdp2/map.h`'s 32-bit members by `offsetof`. The build takes `-mno-ms-bitfields` (vdp2_ioregs_t's unnamed
+  16-bit field is padded otherwise on Windows) and a static assert keeps the shadow at 288 bytes. A Janus setter that
+  writes VDP2 during the call, as `vdp2_cram_mode_set` does, is a difference (no function of scroll.md does).
+- **Measured** (08-12-2026, Windows; the native is s484-base's chevoz_headless with BIOS 1.01a (U)):
+  `py sdk/tests/sgl_handover.py <reference>` (new) gives all seven runs: the block of 144 words in 6 of 6 frames of
+  v_f1, 3 of 6 of v_f2, each run's registers at its end as system.md's dumps, and #250's nine slTVOff/slTVOn steps.
+  Its three controls fail: `lost` (the old hand-over through `vdp2_sync`) every run, `quiet` (slTVOff writing
+  nothing during the call) the tv run, `clear` (Janus's `vdp2_tvmd_display_clear`) the scroll run's TVMD and the tv
+  run; the tree at 83546f08 (`--sdk`) fails as `lost` does. The block starts 124 to 159 master cycles after the
+  V-blank-in (system.md's SGL: 152) and slTVOff's TVMD lands 124 to 136 after (SGL's: 163 to 171): //? neither
+  is SGL's cycle, and nothing hangs on it. **The V-blank-in handler**, from the interrupt to its mask put back:
+  before, 897 to 1464 cycles (the memcpy and the lost request in the frames after slSynch); after, 2060 to 2090 in
+  frames with the block and 895 to 897 without. The 1170 or so more are the 144 writes that didn't happen before,
+  at the native's B-bus timing (//? not measured on the console). On the PC (gcc 16.2, MinGW-w64):
+  `sgl_registers.py --cc gcc` prints the same lines as at 83546f08, every state of every function and #270's 5928;
+  `--controls` the same 53 controls failing as they must (a word past the shadow keeps its place in the word map,
+  so the copy that writes past 11FH still lands in the guard); `sgl_list.py --cc gcc` 26 ok as before, and its
+  controls 94 ok, the same as before. On the native, `sgl_list.py` passes and
+  `sgl_system.py` fails only intf_f1_6400, which is #551's.
+  **Not measured:** Linux and macOS (the join's), the console.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

@@ -1192,6 +1192,13 @@ __BEGIN_DECLS
 /// @returns Not yet documented.
 extern vdp2_ioregs_t *vdp2_regs_get(void);
 
+/// @brief The register shadow itself, the one @ref vdp2_regs_get returns, under a name the linker knows.
+///
+/// @details A library that names one of its registers as a variable of its own needs the shadow's address when it
+/// links, not when it runs: the variable is a symbol at the shadow's address plus the register's offset (#571). The
+/// shadow is the VDP2 state's first member (vdp-internal.c checks it), so this is the state's address.
+extern vdp2_ioregs_t vdp2_regs_shadow;
+
 /// @brief Not yet documented.
 ///
 /// @returns Not yet documented.
