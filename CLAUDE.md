@@ -35,14 +35,19 @@ SGL; it holds for SBL's names in libsgl the same way.
   every capability an SGL game has: every function, every table (sine, tangent, cells), every work area.
 - **libsgl is the transition, nothing more** (Sebas: "necesitás transición, por eso la interfaz a nuestras
   librerías"): a project started on SGL builds unchanged against libsgl and already runs on our code, and moves to
-  our names at its own pace. libsgl is only SGL's face over ours: SGL's names, types and constants, each call going
-  to ours. It computes nothing (not even an argument: no mask, shift, index or clamp) and holds no table and no
-  working code.
-- **Where SGL's result differs from ours, ours gains what is missing**: an option, a lower-level call, memory or a
-  table the caller gives, each stated by its arithmetic or by the hardware, never "because SGL does it". libsgl
-  passes the option's name and its raw values.
-- **If our stated rule can't give SGL's exact result**, the difference is counted and goes to Sebas. SGL's values are
-  never copied into ours nor kept in libsgl.
+  our names at its own pace. libsgl is SGL's face over ours: SGL's names, types and constants, each call going to
+  ours. It does no work of its own.
+- **Ours is right; SGL's choices are options, SGL's errors are exceptions in the interface** (Sebas, 08-12-2026: "si
+  está mal libsgl, en la interfaz agregá esa excepción para que no rompa libsgl, y lo nuestro estaría correcto").
+  Where SGL's result differs from ours, decide which it is:
+  - **A choice** a program of ours could want for its own reasons (32768 steps a turn, a list in the caller's memory,
+    one light by index): ours gains it as an option, stated by its arithmetic or by the hardware, never "because SGL
+    does it", and libsgl passes the option's name and its raw values.
+  - **An error** of SGL's (imprecise, past a field, against the manual, a count read past its capacity): ours stays
+    right and doesn't learn it. libsgl calls ours and keeps SGL's exception on top, marked `SGL exception:` with what
+    differs and how many cases (a list of SGL's values where they differ, or the step that makes SGL's result), so a
+    program made for SGL doesn't break. The exceptions are the only thing of its own libsgl holds.
+  When it isn't clear which one it is, it goes to Sebas.
 - The build keeps SGL's names and headers out of every library but libsgl (`sdk/cmake/sgl_names_check.cmake`).
 
 ## NOTHING TWICE
