@@ -8613,6 +8613,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     One is the wait before endFrame and one the change Janus asks for late (#554, the same three fields as
     `P-554 fieldscontrol`); the native runs the disc at two. From about 3.7 frames a second with VBE (N) to 19.9
     without it.
+  - `A-46 pong` (8174aa6): Sebas, "it works perfectly now, it doesn't blink". No video, so its rate on the console isn't
+    measured; the late change (#554) still predicts 30 frames a second.
 
 ## Hardware on the bench
 
