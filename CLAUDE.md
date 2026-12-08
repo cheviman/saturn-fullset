@@ -24,10 +24,12 @@ manuals and the emulators wrong seven times.
 - **The clean room is local.** Sega material (manuals, headers, `.a` files, disassembly) and the
   spec side's notes and record never enter the repo; only the reviewed `spec/` does.
 
-## OUR LIBRARIES REPLACE SGL; THEY DON'T COMPLEMENT IT
+## OUR LIBRARIES REPLACE SEGA'S; THEY DON'T COMPLEMENT THEM
 
+This is the project's core: a complete alternative to Sega's libraries (SGL and SBL), that needs none of them.
 Since 08-12-2026 (#484; Sebas: "quiero que lo grabes en fuego, quiero que nuestra librería sea un reemplazo, no un
-complemento"):
+complemento"; "el core del proyecto, una alternativa completa, que no necesite de las de Sega"). What follows says
+SGL; it holds for SBL's names in libsgl the same way.
 
 - **Everything SGL gives a program, our libraries give, with our names.** A game written on our libraries alone has
   every capability an SGL game has: every function, every table (sine, tangent, cells), every work area.
