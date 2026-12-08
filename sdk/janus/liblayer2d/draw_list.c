@@ -3,11 +3,17 @@
  *    Description:  The frame's VDP1 draw list (#120): the implementation of draw_list.h.
  *                  Each sprite and shape the program adds becomes one command table, the list is sorted
  *                  by depth, opened with the preamble (system clip, user clip, local coordinates) and
- *                  closed with the end, and goes to VDP1 VRAM through Janus's vdp1_sync_cmdt_put.
- *    Version:      0.1.0
+ *                  closed with the end, and goes to VDP1 VRAM through Janus's vdp1_sync_cmdt_put. Windows
+ *                  and the refusing mode (#572).
+ *    Version:      0.2.0
  *    Created:      21-11-2026
- *    Modified:     21-11-2026
+ *    Modified:     08-12-2026 (0.2.0: windows, each sorted alone with a far limit, and the refusing mode, #572)
  *    Author:       Sebastian Toyos
+ *
+ *    The list, table by table: the system clip, then each window's user clip and local coordinates followed by
+ *    its tables, then the end. The preamble's user clip and local coordinates are the first window's. _depths
+ *    is indexed as _tables, and _window_first is the first table of the window open now: what draw_list_submit
+ *    or the next draw_list_window_open sorts.
  */
 
 #include <assert.h>
@@ -25,6 +31,15 @@
 #define DRAW_LIST_COORD_MIN (-1024)
 #define DRAW_LIST_COORD_MAX 1023
 
+// The user clipping coordinate set command's fields (ST-013-R3 §7.2, p. 112, and §8.4, p. 150): CMDXA and CMDXC
+// have their upper 6 bits 0, so X is 0..1023; CMDYA and CMDYC their upper 7, so Y is 0..511.
+#define DRAW_LIST_CLIP_X_MAX 1023
+#define DRAW_LIST_CLIP_Y_MAX 511
+
+// The table of the window's user clip and of its local coordinates, counted back from its first table.
+#define _WINDOW_CLIP_BACK	2
+#define _WINDOW_LOCAL_BACK	1
+
 // In modes 0, 2, 3 and 4 the colour bank's low 4, 6, 7 or 8 bits are 0, where the dot goes (§6.4,
 // Colour Bank, p. 99; mode 2 dot 6 bits, mode 3 7 bits, mode 4 8 bits, p. 90). Modes 1 and 5 have no
 // such bits.
@@ -39,19 +54,70 @@ static uint16_t *_depths;
 static uint16_t *_order;
 static uint16_t *_scratch;
 
+// The mode the program chose (draw_list_mode_set); draw_list_init doesn't change it.
+static draw_list_mode_t _mode = DRAW_LIST_MODE_STOP;
+// The window open now: its first table and its far limit.
+static uint16_t _window_first;
+static uint16_t _window_far = DRAW_LIST_FAR_NONE;
+// The calls refused since draw_list_begin.
+static uint16_t _refused;
+// The frame's system clip, which a window's user clip stays inside (§7.2, p. 113).
+static int16_vec2_t _system_clip;
+
 // TVMD HRESO (ST-058-R2 p. 16): bits 2-0; bit 1 the high resolution (640, 704), 4 and up the exclusive monitor.
 #define _TVMD_HRESO_MASK	0x0007U
 #define _HRESO_HIGH		0x0002U
 #define _HRESO_EXCLUSIVE	4U
 
-// A vertex the command reads is in [-1024, 1023] (§6.7, p. 105).
-static void
-_coord_check(int16_vec2_t point)
+// A rule that a full list or a coordinate out of range breaks (#572). In DRAW_LIST_MODE_STOP the assert names it
+// and stops the program, as draw_list always did; in DRAW_LIST_MODE_REFUSE the function returns false having
+// written nothing. The assert's text holds the message, which the tests look for (layer2d_overflow, game2d's
+// limits.py).
+#define _REFUSE_UNLESS(condition, message) do {					\
+	if (!(condition)) {							\
+		if (_mode == DRAW_LIST_MODE_STOP) {				\
+			assert((condition) && message);				\
+		}								\
+										\
+		_refused++;							\
+										\
+		return false;							\
+	}									\
+} while (false)
+
+// A vertex out of range among count: the assert or the refusal for the first one, point by point, X before Y, out
+// of line, so what every add pays stays _points_check's one branch.
+static bool __noinline
+_points_refuse(const int16_vec2_t *points, uint32_t count)
 {
-	assert((point.x >= DRAW_LIST_COORD_MIN) && (point.x <= DRAW_LIST_COORD_MAX) &&
-	    "draw_list: vertex X outside -1024..1023");
-	assert((point.y >= DRAW_LIST_COORD_MIN) && (point.y <= DRAW_LIST_COORD_MAX) &&
-	    "draw_list: vertex Y outside -1024..1023");
+	for (uint32_t i = 0; i < count; i++) {
+		_REFUSE_UNLESS((points[i].x >= DRAW_LIST_COORD_MIN) && (points[i].x <= DRAW_LIST_COORD_MAX),
+		    "draw_list: vertex X outside -1024..1023");
+		_REFUSE_UNLESS((points[i].y >= DRAW_LIST_COORD_MIN) && (points[i].y <= DRAW_LIST_COORD_MAX),
+		    "draw_list: vertex Y outside -1024..1023");
+	}
+
+	return true;
+}
+
+// Every vertex the command reads is in [-1024, 1023] (§6.7, p. 105). A coordinate minus -1024, as 16 bits, is
+// below 2048 only when it is in range (one below wraps to 33792 or more, one above is 2048 or more), so the OR of
+// all of them is below 2048 only when every one is: one branch for all the points. game2d's cost test (#572)
+// measured drawRectangle 86 cycles slower with a call per point, and 36 with a branch per coordinate inlined.
+static inline bool __always_inline
+_points_check(const int16_vec2_t *points, uint32_t count)
+{
+	uint32_t bits = 0;
+
+	for (uint32_t i = 0; i < count; i++) {
+		bits |= (uint16_t)(points[i].x - DRAW_LIST_COORD_MIN) | (uint16_t)(points[i].y - DRAW_LIST_COORD_MIN);
+	}
+
+	if (__builtin_expect(bits <= (uint32_t)(DRAW_LIST_COORD_MAX - DRAW_LIST_COORD_MIN), 1)) {
+		return true;
+	}
+
+	return _points_refuse(points, count);
 }
 
 // The checks a sprite's and a shape's draw mode share.
@@ -97,79 +163,123 @@ _gouraud_check(vdp1_cmdt_draw_mode_t draw_mode, vdp1_vram_t gouraud_base)
 }
 
 // Only the points the form reads (Table 6.6, p. 105).
-static void
+static bool
 _sprite_points_check(const draw_list_sprite_t *sprite)
 {
 	switch (sprite->form) {
 	case DRAW_LIST_FORM_NORMAL:
-		_coord_check(sprite->points[0]);
-		break;
+		return _points_check(sprite->points, 1);
 	case DRAW_LIST_FORM_SCALED_ZOOM:
-		_coord_check(sprite->points[0]);
+		if (!_points_check(sprite->points, 1)) {
+			return false;
+		}
+
 		// points[1] is the width and height drawn (CMDXB, CMDYB): "negative display width cannot be
 		// specified" (§6.1, p. 74).
-		assert((sprite->points[1].x >= 0) && (sprite->points[1].x <= 1023) &&
+		_REFUSE_UNLESS((sprite->points[1].x >= 0) && (sprite->points[1].x <= 1023),
 		    "draw_list: scaled zoom display width outside 0..1023");
-		assert((sprite->points[1].y >= 0) && (sprite->points[1].y <= 1023) &&
+		_REFUSE_UNLESS((sprite->points[1].y >= 0) && (sprite->points[1].y <= 1023),
 		    "draw_list: scaled zoom display height outside 0..1023");
-		break;
+
+		return true;
 	case DRAW_LIST_FORM_SCALED_CORNERS:
-		_coord_check(sprite->points[0]);
-		_coord_check(sprite->points[1]);
-		break;
+		return _points_check(sprite->points, 2);
 	case DRAW_LIST_FORM_DISTORTED:
-		for (uint32_t i = 0; i < 4; i++) {
-			_coord_check(sprite->points[i]);
-		}
-		break;
+		return _points_check(sprite->points, 4);
 	default:
-		break;
+		return true;
 	}
 }
 
 // Only the points the kind reads (§7.7, p. 126; §7.8, p. 128; §7.9, p. 130).
-static void
+static bool
 _shape_points_check(const draw_list_shape_t *shape)
 {
 	switch (shape->kind) {
 	case DRAW_LIST_SHAPE_POLYGON:
 	case DRAW_LIST_SHAPE_POLYLINE:
-		for (uint32_t i = 0; i < 4; i++) {
-			_coord_check(shape->points[i]);
-		}
-		break;
+		return _points_check(shape->points, 4);
 	case DRAW_LIST_SHAPE_LINE:
-		_coord_check(shape->points[0]);
-		_coord_check(shape->points[1]);
-		break;
+		return _points_check(shape->points, 2);
 	default:
-		break;
+		return true;
 	}
 }
 
-// The next table, zeroed: one more table only if the end still fits after it.
+// A full list: the assert or the refusal, out of line.
+static bool __noinline
+_room_refuse(uint16_t count)
+{
+	_REFUSE_UNLESS(((uint32_t)_count + count + DRAW_LIST_END_COUNT <= _capacity),
+	    "draw_list: more tables than the command table region holds");
+
+	return true;
+}
+
+// Whether count more tables and the end still fit in the command table region; inlined, as _points_check.
+static inline bool __always_inline
+_room_check(uint16_t count)
+{
+	if (__builtin_expect((uint32_t)_count + count + DRAW_LIST_END_COUNT <= _capacity, 1)) {
+		return true;
+	}
+
+	return _room_refuse(count);
+}
+
+// The next table, zeroed, at the depth given; _room_check said it fits.
 static vdp1_cmdt_t *
 _table_next(uint16_t depth)
 {
-	assert((_count >= DRAW_LIST_PREAMBLE_COUNT) && "draw_list: draw_list_begin first");
-	assert((_count + DRAW_LIST_END_COUNT < _capacity) &&
-	    "draw_list: more tables than the command table region holds");
-
 	vdp1_cmdt_t *cmdt = &_tables[_count];
 
 	memset(cmdt, 0, sizeof(*cmdt));
 
-	_depths[_count - DRAW_LIST_PREAMBLE_COUNT] = depth;
+	_depths[_count] = depth;
 	_count++;
 
 	return cmdt;
 }
 
-// A stable bottom-up merge sort of _order by _depths descending: equal depths keep the order they were
-// added in. _order is the source map: _order[i] is the index of the element that goes to position i.
+// A window's two tables, whole: every word set, as vdp1_env_preamble_populate writes the preamble's (#356).
 static void
-_sort(uint16_t count)
+_window_clip_write(vdp1_cmdt_t *cmdt, const draw_list_window_t *window)
 {
+	memset(cmdt, 0, sizeof(*cmdt));
+	vdp1_cmdt_user_clip_coord_set(cmdt);
+	vdp1_cmdt_vtx_user_clip_coord_set(cmdt, window->clip_ul, window->clip_lr);
+}
+
+static void
+_window_local_write(vdp1_cmdt_t *cmdt, const draw_list_window_t *window)
+{
+	memset(cmdt, 0, sizeof(*cmdt));
+	vdp1_cmdt_local_coord_set(cmdt);
+	vdp1_cmdt_vtx_local_coord_set(cmdt, window->local);
+}
+
+// A window's coordinates against what its two commands hold (draw_list_window_t).
+static bool
+_window_check(const draw_list_window_t *window)
+{
+	_REFUSE_UNLESS((window->clip_ul.x >= 0) && (window->clip_lr.x <= DRAW_LIST_CLIP_X_MAX) &&
+	    (window->clip_ul.y >= 0) && (window->clip_lr.y <= DRAW_LIST_CLIP_Y_MAX),
+	    "draw_list: user clip outside X 0..1023, Y 0..511");
+	_REFUSE_UNLESS((window->clip_ul.x <= window->clip_lr.x) && (window->clip_ul.y <= window->clip_lr.y),
+	    "draw_list: user clip's upper-left past its lower-right");
+	_REFUSE_UNLESS((window->clip_lr.x <= _system_clip.x) && (window->clip_lr.y <= _system_clip.y),
+	    "draw_list: user clip outside the system clip");
+
+	return _points_check(&window->local, 1);
+}
+
+// A stable bottom-up merge sort of _order by _depths[base + ...] descending: equal depths keep the order they
+// were added in. _order is the source map: _order[i] is the index of the element that goes to position i.
+static void
+_sort(uint16_t base, uint16_t count)
+{
+	const uint16_t * const depths = &_depths[base];
+
 	for (uint16_t i = 0; i < count; i++) {
 		_order[i] = i;
 	}
@@ -194,7 +304,7 @@ _sort(uint16_t count)
 
 			while ((i < mid) && (j < right)) {
 				// Larger depth first; equal keeps the left (earlier) one.
-				if (_depths[_order[i]] >= _depths[_order[j]]) {
+				if (depths[_order[i]] >= depths[_order[j]]) {
 					_scratch[k++] = _order[i++];
 				} else {
 					_scratch[k++] = _order[j++];
@@ -216,11 +326,13 @@ _sort(uint16_t count)
 	}
 }
 
-// Applies the source map in _order to the added tables in place, cycle by cycle, with one table as the
+// Applies the source map in _order to the tables from base in place, cycle by cycle, with one table as the
 // temporary; each position ends up holding the table that was at _order[i].
 static void
-_apply_order(uint16_t count)
+_apply_order(uint16_t base, uint16_t count)
 {
+	vdp1_cmdt_t * const tables = &_tables[base];
+
 	for (uint16_t i = 0; i < count; i++) {
 		if (_order[i] == i) {
 			continue;
@@ -228,17 +340,37 @@ _apply_order(uint16_t count)
 
 		uint16_t j = i;
 		uint16_t next = _order[j];
-		vdp1_cmdt_t tmp = _tables[DRAW_LIST_PREAMBLE_COUNT + j];
+		vdp1_cmdt_t tmp = tables[j];
 
 		while (next != i) {
-			_tables[DRAW_LIST_PREAMBLE_COUNT + j] = _tables[DRAW_LIST_PREAMBLE_COUNT + next];
+			tables[j] = tables[next];
 			_order[j] = j;
 			j = next;
 			next = _order[j];
 		}
 
-		_tables[DRAW_LIST_PREAMBLE_COUNT + j] = tmp;
+		tables[j] = tmp;
 		_order[j] = j;
+	}
+}
+
+// Sorts the window open now by depth: the VDP1 draws the tables in list order, each over what was drawn before
+// (§3.2, p. 29), so a larger depth is drawn earlier, and only inside the window, whose clip and local
+// coordinates hold for its own tables alone. Fast path: the depths are already non-increasing in added order,
+// so nothing moves.
+static void
+_window_sort(void)
+{
+	const uint16_t added = _count - _window_first;
+	const uint16_t * const depths = &_depths[_window_first];
+
+	for (uint16_t i = 1; i < added; i++) {
+		if (depths[i - 1] < depths[i]) {
+			_sort(_window_first, added);
+			_apply_order(_window_first, added);
+
+			return;
+		}
 	}
 }
 
@@ -286,6 +418,26 @@ uint16_t
 draw_list_count_get(void)
 {
 	return _count;
+}
+
+void
+draw_list_mode_set(draw_list_mode_t mode)
+{
+	assert(((mode == DRAW_LIST_MODE_STOP) || (mode == DRAW_LIST_MODE_REFUSE)) && "draw_list: unknown mode");
+
+	_mode = mode;
+}
+
+draw_list_mode_t
+draw_list_mode_get(void)
+{
+	return _mode;
+}
+
+uint16_t
+draw_list_refused_get(void)
+{
+	return _refused;
 }
 
 void
@@ -338,15 +490,64 @@ draw_list_begin(const vdp1_env_coords_t *coords)
 	vdp1_env_preamble_populate(_tables, coords);
 
 	_count = DRAW_LIST_PREAMBLE_COUNT;
+
+	// The preamble's user clip and local coordinates are the first window's, with no far limit.
+	_window_first = DRAW_LIST_PREAMBLE_COUNT;
+	_window_far = DRAW_LIST_FAR_NONE;
+	_refused = 0;
+	_system_clip = coords->system_clip;
 }
 
-void
+bool
+draw_list_window_open(const draw_list_window_t *window)
+{
+	assert(window != NULL);
+	assert((_count >= DRAW_LIST_PREAMBLE_COUNT) && "draw_list: draw_list_begin first");
+
+	if (!_window_check(window)) {
+		return false;
+	}
+
+	if (_count == _window_first) {
+		// The window open now has no table: the new one's two tables are written over its two, which draws
+		// the same, as nothing is drawn between them (§7.2, p. 113; §7.3, p. 117).
+		_window_clip_write(&_tables[_window_first - _WINDOW_CLIP_BACK], window);
+		_window_local_write(&_tables[_window_first - _WINDOW_LOCAL_BACK], window);
+	} else {
+		if (!_room_check(DRAW_LIST_WINDOW_COUNT)) {
+			return false;
+		}
+
+		_window_sort();
+
+		_window_clip_write(&_tables[_count], window);
+		_window_local_write(&_tables[_count + 1], window);
+
+		_count += DRAW_LIST_WINDOW_COUNT;
+		_window_first = _count;
+	}
+
+	_window_far = window->far;
+
+	return true;
+}
+
+bool
 draw_list_sprite_add(const draw_list_sprite_t *sprite, uint16_t depth)
 {
 	assert(sprite != NULL);
 	assert((sprite->form < DRAW_LIST_FORM_COUNT) && "draw_list: unknown sprite form");
+	assert((_count >= DRAW_LIST_PREAMBLE_COUNT) && "draw_list: draw_list_begin first");
 
-	_sprite_points_check(sprite);
+	// Past the window's far limit: not added, before any other work, as a program culls with it.
+	if (depth > _window_far) {
+		return false;
+	}
+
+	if (!_sprite_points_check(sprite)) {
+		return false;
+	}
+
 	_draw_mode_check(sprite->draw_mode);
 	_gouraud_check(sprite->draw_mode, sprite->gouraud_base);
 
@@ -413,6 +614,10 @@ draw_list_sprite_add(const draw_list_sprite_t *sprite, uint16_t depth)
 		}
 	}
 
+	if (!_room_check(1)) {
+		return false;
+	}
+
 	vdp1_cmdt_t *cmdt = _table_next(depth);
 
 	switch (sprite->form) {
@@ -477,15 +682,26 @@ draw_list_sprite_add(const draw_list_sprite_t *sprite, uint16_t depth)
 	default:
 		break;
 	}
+
+	return true;
 }
 
-void
+bool
 draw_list_shape_add(const draw_list_shape_t *shape, uint16_t depth)
 {
 	assert(shape != NULL);
 	assert((shape->kind < DRAW_LIST_SHAPE_KIND_COUNT) && "draw_list: unknown shape kind");
+	assert((_count >= DRAW_LIST_PREAMBLE_COUNT) && "draw_list: draw_list_begin first");
 
-	_shape_points_check(shape);
+	// Past the window's far limit: not added, before any other work, as a program culls with it.
+	if (depth > _window_far) {
+		return false;
+	}
+
+	if (!_shape_points_check(shape)) {
+		return false;
+	}
+
 	_draw_mode_check(shape->draw_mode);
 	_gouraud_check(shape->draw_mode, shape->gouraud_base);
 
@@ -499,6 +715,10 @@ draw_list_shape_add(const draw_list_shape_t *shape, uint16_t depth)
 	    (shape->draw_mode.cc_mode != VDP1_CMDT_CC_SHADOW)) {
 		assert(((shape->color & 0x8000) != 0) &&
 		    "draw_list: a shape's colour calculation needs an RGB code");
+	}
+
+	if (!_room_check(1)) {
+		return false;
 	}
 
 	vdp1_cmdt_t *cmdt = _table_next(depth);
@@ -539,6 +759,8 @@ draw_list_shape_add(const draw_list_shape_t *shape, uint16_t depth)
 	default:
 		break;
 	}
+
+	return true;
 }
 
 void
@@ -547,24 +769,8 @@ draw_list_submit(void)
 	assert(_tables != NULL);
 	assert((_count >= DRAW_LIST_PREAMBLE_COUNT) && "draw_list: draw_list_begin first");
 
-	const uint16_t added = _count - DRAW_LIST_PREAMBLE_COUNT;
-
-	// The VDP1 draws the tables in list order, each over what was drawn before (§3.2, p. 29), so a larger
-	// depth is drawn earlier: the added tables are sorted by depth descending. Fast path: the depths are
-	// already non-increasing in added order, so nothing moves.
-	bool ordered = true;
-
-	for (uint16_t i = 1; i < added; i++) {
-		if (_depths[i - 1] < _depths[i]) {
-			ordered = false;
-			break;
-		}
-	}
-
-	if (!ordered) {
-		_sort(added);
-		_apply_order(added);
-	}
+	// The windows before it were sorted when the next one opened.
+	_window_sort();
 
 	// The end: a zeroed table with the end bit set.
 	vdp1_cmdt_t *end = &_tables[_count];

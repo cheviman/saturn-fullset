@@ -63,12 +63,15 @@ layer's setters, not on them:
   as the hardware's do. None of the 61 scroll functions needs any of these. The VDP2's own field and address rules
   (where a field is, an address's bank, page and coefficient number, the rotation table's layout) are Janus's
   `vdp2/fields.h` (#484), which `scroll.c` calls; what is SGL's stays in `scroll.c`.
-- **The VDP1's list is libsgl's own** (`list.c`, #271), not the layer's `draw_list`, whose behavior stays as it
-  is. `draw_list` opens its list once and sorts all of it together; a frame of SGL's can have a second window in
-  the middle, with two tables of its own, and each window is sorted alone. `draw_list` stops the program with an
-  assert on a full list or a coordinate out of range, where SGL's calls return 0. It writes its three opening tables
-  and the end whole, and libsgl writes the words system.md's rule gives and leaves the others (#319, #350). And it
-  makes every table from its own description, so it can't hold a SPRITE's words as they are given, or a model that is read only at slSynch.
+- **The VDP1's list is libsgl's own** (`list.c`, #271), not the layer's `draw_list`. Since #572 `draw_list` has
+  what slWindow asks for, more than one window in a frame, each with its own user clip and local coordinates,
+  sorted alone, with a far limit by depth, and a mode where a full list or a coordinate out of range is refused
+  and the call returns false, as SGL's return 0; so those are no longer the reasons. What keeps libsgl off it is
+  the memory a program of SGL's sees: `draw_list` writes its three opening tables and the end whole, from its own
+  tables in Janus's heap, and libsgl writes the words system.md's rule gives and leaves the others (#319, #350).
+  `draw_list` makes every table from its own description, so it can't hold a SPRITE's words as they are given, or
+  a model that is read only at slSynch; and slZdspLevel's near plane is a shift of SGL's (polygon.md), not a depth
+  limit.
   libsgl's list uses the program's work area as sprite.md says SGL does (#509): each command is built in a 36-byte
   entry of SpriteBuf, in the half of the frame (two halves that alternate at each slSynch), SortList holds the SCU's
   indirect table (12 bytes for each command), and Pbuffer 16 bytes for each point. The models a frame draws at

@@ -4,10 +4,12 @@
  *                  one command table, the list is sorted by depth, opened with the preamble (system clip, user
  *                  clip, local coordinates) and closed with the end, and goes to VDP1 VRAM through Janus's
  *                  vdp1_sync_cmdt_put. What the hardware won't take stops the program with an assert that
- *                  names it.
- *    Version:      0.1.0
+ *                  names it, or, in the mode the program chooses, a full list or a vertex out of range is
+ *                  refused (#572). A frame can hold more than one window (#572): each its own user clip and
+ *                  local coordinates, each sorted alone, each with a far limit by depth.
+ *    Version:      0.2.0
  *    Created:      21-11-2026
- *    Modified:     21-11-2026
+ *    Modified:     08-12-2026 (0.2.0: windows and the refusing mode, #572)
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP1 User's Manual (ST-013-R3); each names its page and table. A frame:
@@ -18,11 +20,24 @@
  *        draw_list_submit();
  *        vdp1_sync();
  *        vdp1_sync_wait();
+ *
+ *    A frame with two windows, a radar in the corner over the playfield:
+ *
+ *        draw_list_begin(NULL);
+ *        draw_list_window_open(&playfield);
+ *        draw_list_sprite_add(&ship, 10);
+ *        draw_list_window_open(&radar);
+ *        draw_list_shape_add(&blip, 1);
+ *        draw_list_submit();
+ *
+ *    The windows are drawn in the order they were opened, each over the ones before it, whatever their depths:
+ *    the VDP1 draws its list in order (§3.2, p. 29) and the list is sorted only inside each window.
  */
 
 #ifndef _LAYER2D_DRAW_LIST_H_
 #define _LAYER2D_DRAW_LIST_H_
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include <sys/cdefs.h>
@@ -37,6 +52,42 @@ __BEGIN_DECLS
 // program's.
 #define DRAW_LIST_PREAMBLE_COUNT 3
 #define DRAW_LIST_END_COUNT 1
+
+// A window takes two tables, a user clipping coordinate set and a local coordinate set (ST-013-R3 §7.2, p. 112;
+// §7.3, p. 116), the two the preamble writes after the system clip: the preamble's are the first window's.
+#define DRAW_LIST_WINDOW_COUNT 2
+
+// The far limit of a window that has none: every depth is added.
+#define DRAW_LIST_FAR_NONE UINT16_MAX
+
+// What an add the list can't take does (#572): a list with no room for the table and the end, or a vertex
+// outside -1024..1023 (§6.7, p. 105), or a window's coordinates outside what its commands hold.
+typedef enum draw_list_mode {
+	// The assert that names it stops the program: the default, and draw_list's only behaviour before #572.
+	DRAW_LIST_MODE_STOP,
+	// The call adds nothing and returns false; draw_list_refused_get counts them. A program error that is not
+	// a full list or a coordinate (a prohibited draw mode, a misaligned address, draw_list_begin not called)
+	// still stops the program.
+	DRAW_LIST_MODE_REFUSE
+} draw_list_mode_t;
+
+// A window: what the tables added after draw_list_window_open are drawn with, until the next one.
+typedef struct draw_list_window {
+	// The user clip, its upper-left (XA, YA) and lower-right (XC, YC) corners, in frame buffer coordinates: the
+	// local coordinates are not added to them (§7.3, p. 117). The command's fields hold X 0..1023 and Y 0..511
+	// (§7.2, p. 112: CMDXA and CMDXC's upper 6 bits, CMDYA and CMDYC's upper 7, are 0), XA <= XC and YA <= YC, and
+	// the area inside the system clip (§7.2, User Clipping, p. 113: "Operation cannot be guaranteed" otherwise).
+	// It clips only the tables whose draw mode enables user clipping (CMDPMOD's Clip bit, §6.3, p. 84, and Cmod
+	// for inside or outside); the others are clipped by the system clip alone (p. 113).
+	int16_vec2_t clip_ul;
+	int16_vec2_t clip_lr;
+	// The local coordinates, added to every vertex of the window's tables (§7.3, p. 117), -1024..1023 (the
+	// command's code extension, p. 116, as a vertex's, §6.7, p. 105).
+	int16_vec2_t local;
+	// The far limit: a table of a larger depth is not added, and its call returns false in both modes, as a
+	// window's choice and not an error. DRAW_LIST_FAR_NONE for none.
+	uint16_t far;
+} draw_list_window_t;
 
 // How a sprite is placed: the command it becomes and which of points[] it reads (VDP1 User's Manual,
 // Table 6.6, p. 105).
@@ -106,23 +157,42 @@ void draw_list_init(void);
 // How many tables the list can hold, the preamble and the end among them.
 uint16_t draw_list_capacity_get(void);
 
+// What a full list or a coordinate out of range does from now on (draw_list_mode_t); DRAW_LIST_MODE_STOP until a
+// program sets another. draw_list_init keeps it.
+void draw_list_mode_set(draw_list_mode_t mode);
+draw_list_mode_t draw_list_mode_get(void);
+
 // Opens a frame's list: the preamble from coords, or with coords NULL from the display mode in force
 // (vdp2_tvmd_display_res_get): system clip and user clip the whole display, local coordinates (0, 0).
-// Waits for the previous list's transfer to VDP1 VRAM to end (vdp1_sync_put_wait) before writing over it.
+// That is the frame's first window, with no far limit. Waits for the previous list's transfer to VDP1 VRAM
+// to end (vdp1_sync_put_wait) before writing over it.
 void draw_list_begin(const vdp1_env_coords_t *coords);
 
-// Adds one table. The VDP1 draws the list in order, each table over what the ones before it drew (§3.2,
-// p. 29), so the list is sorted by depth: a larger depth is farther, drawn earlier and under a nearer one;
-// equal depths keep the order they were added in.
-void draw_list_sprite_add(const draw_list_sprite_t *sprite, uint16_t depth);
-void draw_list_shape_add(const draw_list_shape_t *shape, uint16_t depth);
+// Opens a window: the tables added from now on are drawn with its user clip and local coordinates, sorted
+// among themselves alone, after (over) every table of the windows before it. Its two tables go after the
+// window before it; if that window has no table yet, the new window's are written over its two instead,
+// which draws the same (a clip or local coordinate set only changes what is drawn after it, §7.2, p. 113;
+// §7.3, p. 117) and saves two tables. Returns false, having changed nothing, when the list is full or the
+// window's coordinates are outside what draw_list_window_t says, in DRAW_LIST_MODE_REFUSE.
+bool draw_list_window_open(const draw_list_window_t *window);
 
-// Tables in the list now, the preamble included.
+// Adds one table to the window open now. The VDP1 draws the list in order, each table over what the ones
+// before it drew (§3.2, p. 29), so each window is sorted by depth: a larger depth is farther, drawn earlier
+// and under a nearer one; equal depths keep the order they were added in. Returns true when the table was
+// added; false for a depth past the window's far limit, and, in DRAW_LIST_MODE_REFUSE, for a list with no
+// room for the table and the end or a vertex outside -1024..1023.
+bool draw_list_sprite_add(const draw_list_sprite_t *sprite, uint16_t depth);
+bool draw_list_shape_add(const draw_list_shape_t *shape, uint16_t depth);
+
+// Tables in the list now, the preamble and the windows' tables included.
 uint16_t draw_list_count_get(void);
 
-// Sorts, closes the list with the end and puts it at table 0, where the VDP1 starts reading every frame
-// (§5.4, p. 66), with vdp1_sync_cmdt_put and vdp1_sync_render. The program then calls vdp1_sync and
-// vdp1_sync_wait as it always does.
+// The calls refused since draw_list_begin (DRAW_LIST_MODE_REFUSE); the far limit's are not counted.
+uint16_t draw_list_refused_get(void);
+
+// Sorts the last window, closes the list with the end and puts it at table 0, where the VDP1 starts reading
+// every frame (§5.4, p. 66), with vdp1_sync_cmdt_put and vdp1_sync_render. The program then calls vdp1_sync
+// and vdp1_sync_wait as it always does.
 void draw_list_submit(void);
 
 __END_DECLS
