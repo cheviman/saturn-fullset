@@ -9035,6 +9035,156 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     (9%) or the start, so #328 stays open with this as its cause to find. Not run: the costs discs at 0d9b6e9's
     code (#328's Done when asks for both sides of #244), and the 171b543 control.
 
+### The console runs libgame2d's Pong at 30 frames a second; a probe disc for why (#46, 08-12-2026)
+
+- **The console run** (08-12-2026, SAROO, discs from 83546f08, SD folders `O-46 primitives 83546f0` and
+  `P-46 pong 83546f0`). The primitives sample's photo, warped onto the 320 x 224 grid and read region by region,
+  draws what `still.png` draws: every shape, cut and flip in its place, `[caf?]` for the font's missing é, the
+  left edge's 4 dots and the right edge's `t` on the TV. The colours can't be judged to 5 bits; the phone washes
+  them all alike. The A-held screen isn't photographed: the first video showed another disc. The Pong's video
+  (22.3 s, 29.8 phone frames a second, with sound): no trail in the last 48 lines, and a 459 Hz tone at each of its
+  11 bounces and its point (#46's comments have the tables).
+- **30 frames a second.** The ball's 4-dot steps come 29.6 to 29.9 times a second: on paddle-to-paddle stretches
+  (67.25 updates whatever the slope, the tones 2.25 to 2.28 s apart), and in the track (119 to 124 dots a second over
+  the clean stretches). The native runs the same disc at 60 since #357. game2d.h's `//?` at endFrame says so now.
+- **Why is open.** Janus's variable sync (`vdp_sync.c`) keeps a frame a second field in two ways, and the native
+  takes neither with this list:
+  - **LATE:** the VBLANK-IN handler writes FCM and FCT (after the SMPC's INTBACK, #527), and the VDP1 takes them at
+    a point of the blank the manual doesn't give (ST-013-R3 4.2, p. 38). The native's point is one line after
+    VBLANK-IN (#387), after the write. If the console's point comes before the write, the change lands in the next
+    blank, CEF still reads 1 at this VBLANK-OUT, and #527's guard keeps the sync a field. #527 saw exactly that on
+    the native with the write after the line: "two fields a frame". This is #554's question.
+  - **TVSTAT:** `_vdp1_change_requested` reads TVSTAT's VBLANK right after the write. If it reads 0, the change is
+    taken for one written in the display (#437), and the sync is kept a field although the change came.
+- **The probe** (`sdk/tests/game2d/fields.c`, discs `game2d_fields` and `game2d_fields_control`, script
+  `fields.py`). It draws the Pong's court and ball with libgame2d, then measures 600 fields from Janus's VBLANK-IN
+  and VBLANK-OUT callbacks: the fields each frame takes, the VBLANK-INs met inside endFrame (where the change is
+  asked for), and at the VBLANK-OUT after each of those, whether CEF still reads 1. It also counts the VBLANK-INs
+  whose callback reads TVSTAT's VBLANK 0, and the least and most VCNT at both callbacks and before endFrame. It shows
+  the record on the screen and writes it to VDP2 VRAM-B0's last 4 KB. On the console, LATE reads 2 fields a frame
+  and CEF 1 at the VBLANK-OUT after about half the changes asked. TVSTAT reads 2 fields a frame, CEF 0 after every
+  asked change, and VBLANK 0 at about half the VBLANK-INs. The control waits for a VBLANK-IN before each
+  endFrame: its frames take two fields by construction, with the change asked for in the display.
+- **Measured on the native** (Windows, the round's shared chevoz_headless of 63888e98, BIOS 1.01a (U)): `fields.py`
+  passes on both discs. `game2d_fields`: 600 frames in 600 fields, all of one field; 600 changes asked, CEF 0 at each VBLANK-OUT after
+  (CEF 1 at none), TVSTAT's VBLANK 1 at every VBLANK-IN callback; VCNT 225 at the VBLANK-IN callback, 0 at the
+  VBLANK-OUT callback (after Janus's wait for line 0), 9 before endFrame. `game2d_fields_control`: 300 frames of
+  two fields, 300 changes asked, CEF 1 at 300 VBLANK-OUTs (its lists, drawn in the blank) and 0 at the 300 after a
+  change. The probe disc copied under a `_control` name fails all three control checks (control word, frames of one
+  field, CEF 1 at no VBLANK-OUT); objdump shows the extra wait's call in the control's `main` only.
+- **Not measured:** the console's run of the probe (next console disc), Linux and macOS (the coordinator's join).
+
+### The console's Pong blinks, all of it; a hold probe for the erase FCM leaves (#46, 08-12-2026)
+
+- **What Sebas sees:** the Pong blinks, everything on the screen; primitives, the same library at one field a frame,
+  doesn't. The phone's 30 fps clip hides it.
+- **The slow-motion clip** (`P-46-pong-slowmo.mp4`, 240 fps capture, about 4 stored frames a 60 Hz field) doesn't
+  settle it: the TV's light comes in zones, left, centre and right and top and bottom apart, each lit at its own
+  phase over an 8-frame cycle, so a stored frame shows the paddles (edges lit) or the net, ball and serve bar (centre
+  lit), and yellow overexposes to white in the bright phase. The court line, measured along x in 24 frames, is
+  never dark across its whole width. A blank field can't be told from an unlit zone in it.
+- **The candidate, from the manual** (ST-013-R3 4.2, p. 38-39): the FCT bit value is only in effect during the
+  frame that follows, FCT's contents are refreshed internally whenever the frame changes, and FCM 1 with FCT 0 is
+  the manual erase, clearing the display frame buffer. Janus's variable mode writes FCM and FCT at the VBLANK-IN
+  that ends a list and nothing in the fields between. If the change's cleared FCT makes each field after it a manual
+  erase, a frame of two fields shows its second field with the erase area (lines 0 to 175, frame.c's ERASE_LINES)
+  blank: everything blinks at 30 Hz but the last 48 lines, and a game at one field a frame never meets it. The native
+  takes erase and change from FBCR's write alone (Yabause's and Mednafen's reading too), so it can't show it.
+- **The hold probe** (`sdk/tests/game2d/hold.c`, discs `game2d_hold` and `game2d_hold_control`). It draws three
+  lines (one at the top and one in the middle of the erase area, one under it) and a frame counter, and stops calling
+  endFrame at frame 120; nothing writes FBCR after that. The control never stops. On the native (shared
+  chevoz_headless of 63888e98, BIOS 1.01a (U), 1,400 frames): the probe's last 300 frames hash alike and show the
+  three lines at FRAME 120; the control counts 713 frames in 713 fields. On the console, the three lines on the
+  stopped probe rule the candidate out; the line under the erase area alone confirms it.
+- **The console's answer** (08-12-2026, SD folders `L-46 hold` and `N-46 holdcontrol`, 2d0e8a8). During the count
+  everything blinked but `UNDER THE ERASE AREA` (Sebas), and once the counter stopped only that line was left, on
+  black (`L-46-hold.jpg`): the console erased the displayed frame buffer's erase area with no change and no FBCR
+  write after the last one. The control counted about 3.7 frames a second (FRAME 1124 to 1199 in 20 s of
+  `N-46-holdcontrol.mp4`; 60 on the native), a list of three lines of text: what keeps a libgame2d frame so many
+  fields on the console is #554's question. Its lines stayed on the screen most of the time.
+- **Not every field with no change erases.** The native tried that reading (FCM 1 with FCT used up at the change, the
+  manual erase, at every field with no change) and the games A/B ruled it out. Daytona USA and Virtua Cop lost their
+  3D pictures at 1800, 2700, 3600 and the race's 9000 (Sonic R moved too), and on the console they don't blink. Traced
+  on the native, Daytona writes FBCR 3 once a frame of three fields, TVMR 0 (no VBE), with the erase area over the
+  whole screen (EWLR 0000H, EWRR 50DFH). The holdcontrol's lines, on the screen through about 16 fields a frame,
+  say the same. The change was reverted.
+- **What is left open.** Old libgame2d set VBE with each change, and Janus keeps VBE a field more when it takes a
+  change for late (`vdp_sync.c`, #437, #527). VBE still 1 at a blank with no change fits the photo and the games.
+  FCM 1 with FCT used up, with VBE 0, fits the photo only if the games avoid it in a way not seen yet.
+  `game2d_hold_erase` (below) tells them apart. The native stays as it was until the console says. (The second run
+  below: VBE.)
+- **The fix, in libgame2d** (`frame.c`). It avoids both readings. It runs Janus's variable mode with
+  `VDP1_SYNC_MODE_CHANGE_ONLY` (no VBE), puts its erase area on dots 0 to 7 of frame buffer line 255, which the
+  224-line display never shows, and opens each list with a polygon over the whole 320 x 224 screen. What that polygon
+  costs the VDP1 on the console isn't measured (#428 has the drawing's times); on the native it doesn't fit in the
+  blank. Pong and the fields probe still run one field a frame there. `primitives.py`, `pong.py`, `features.py`,
+  `cost.py`, `limits.py` and `meter.py` pass on the native.
+- **fields.py's control.** With the old clear its list was drawn inside the blank and read CEF 1 at its VBLANK-OUT;
+  the new polygon doesn't fit there. The control now reads BEF 1 at the VBLANK-OUT after each change asked: the
+  change copies CEF to BEF (ST-013-R3 4.6, p. 52), word 19 of the record. Reading CEF there in its place, done once
+  by hand, makes the control fail (0 of 300). Words 0 to 18 keep their meaning.
+- **The next console run.** `game2d_hold`, `game2d_hold_erase` and `game2d_hold_control`, each frame now waiting a
+  field before endFrame, and the Pong. `game2d_hold` must keep its three lines and not blink. If `game2d_hold_erase`
+  (no VBE, erase area over lines 0 to 175) keeps its three lines, VBE was the cause. If it is left with the bottom
+  line and blinks, FCM 1 with FCT used up erases. The Pong must no longer blink.
+- **The second console run settles it: VBE** (08-12-2026, SD folders `W-46 hold`, `Y-46 holderase` and
+  `Z-46 holdcontrol`, 8174aa6).
+  - `W-46-hold.jpg`: stopped at FRAME 120, all three lines on the screen; Sebas: no blink.
+  - `Y-46-holderase.jpg`: no VBE and the erase area back over lines 0 to 175, the rectangle that left `L-46` black:
+    stopped at FRAME 120 with all three lines on the screen, and Sebas: it never blinked, counting (a field with no
+    change every frame, FCM|FCT written in the next) or stopped. A field with no change and VBE 0 doesn't erase the
+    displayed frame buffer, so the FCM 1 with FCT used up reading is dead, and the old blink was VBE kept set at a
+    blank with no change. That is Janus's `vdp_sync.c` keeping VBE a field more when CEF still reads 1 at VBLANK-OUT
+    (#527's guard; O-554 read TVSTAT's VBLANK 0 at no VBLANK-IN, so #437's check never fired), which #111 has
+    (mic3d's top rows blank one field in two, seen in a 240 fps capture). In the photo "FRAME" is dim and "120"
+    bright on the same line, and "AREA", under the erase area, is dim too (glyph peaks about 140 against 240 in the
+    same photo): the camera or the TV, not an erase, which would take the whole line.
+  - `Z-46-holdcontrol.mp4`: no flicker. Text pixels counted in each of the clip's 606 frames, per line: no frame of
+    any line under half its median. The same count on `N-46-holdcontrol.mp4`, the control of this measure: the top
+    line under half in 127 of 614 frames and the counter in 280; the line under the erase area in none.
+  - The control counts FRAME 25 at 0.5 s, 214 at 10 s and 413 at 20 s: 19.9 frames a second, three fields a frame.
+    One is the wait before endFrame and one the change Janus asks for late (#554, the same three fields as
+    `P-554 fieldscontrol`); the native runs the disc at two. From about 3.7 frames a second with VBE (N) to 19.9
+    without it.
+  - `A-46 pong` (8174aa6): Sebas, "it works perfectly now, it doesn't blink". Its rate, from `A-46-pong.mp4`: the ball,
+    tracked frame by frame and placed in screen dots by the two paddles' centres in the same video frame (dots 19 and
+    301, main.c), crosses at 124, 121.5 and 112 dots a second over three straight runs of 23 to 30 video frames. At
+    BALL_SPEED 4 dots a frame that is 28 to 31 frames a second: two fields a frame, the late change (#554). The native
+    runs it at 60.
+  - `B-46 fields` (8174aa6): the page steady, and Sebas: no blink. The same counts as `O-554` (300 frames of two
+    fields, CEF 1 at the VBLANK-OUT after 300 of the 600 changes asked, VBLANK 0 at IN 0, VCNT at IN 224 to 225), and
+    the new last line, BEF 1 at the VBLANK-OUT after a change asked, 600: all of them, as the change copies CEF to BEF
+    and a change not made yet leaves the last one's BEF, also 1.
+  - `C-46 fieldscontrol` (8174aa6): the page steady, neither faint nor upside down as `P-554` was (the old erase area
+    over its last line). 200 frames, all of three fields or more, 400 changes asked, CEF 1 at the VBLANK-OUT after 200
+    of them, VBLANK 0 at IN 0, VCNT at endFrame 224 to 224, and BEF 1 after a change asked 400 of 400: the control's
+    condition (fields.py) holds on the console. Three fields a frame: the field it waits, and the late change.
+  - **"The picture is shifted down"** (Sebas, on A, B and C; "when the paddle goes all the way down it disappears").
+    8174aa6 changes nothing in the VDP2's display (frame.c: the sync mode, the erase area and the clear polygon). The
+    Pong's net, measured in both console videos, says the frame buffer's lines sit where they did: its dashes start
+    every 16 lines from 28, and in `A-46-pong.mp4` (8174aa6) and in `P-46-pong.mp4` (the old libgame2d) alike the
+    same 13 show, the last cut to under half, as the 224-line display cuts the dash at lines 220 to 227 to 4. The
+    TV's screen ends at line 235 in the first and 234 in the second, by a fit of the dash starts (error up to 10 rows
+    of 1,072). In A-46 the paddles never go below about line 190, so the clip doesn't show the paddle at the bottom.
+    On the native, pong.py holds the paddle at the bottom (lines 188 to 223) and every frame matches the reference.
+    Sebas corrected it: the Pong is fine, B and C went past the margin. The clip with the paddle held down
+    (`A-46-pong-paddledown.mp4`) shows it at the bottom, whole, about 11 lines over the screen's edge (36 lines tall
+    at about 3.3 rows a line), and at the top touching the court line from under it: the clamps at
+    GAME_HEIGHT - PADDLE_HEIGHT and COURT_TOP (main.c), which pong.py's rules have too. B's page, from its text grid
+    (12 lines a row, 8 dots a letter), shows the TV's screen from about dot -28 to 341 and line -17 to 234, the Pong's
+    -23 to 343 and -20 to 235, and `O-554`'s left edge at about dot -26: the same framing. The pages draw nothing
+    outside 320 x 224 (text from dot 8, lines 16 to 191).
+    A commercial game on the same TV (Golden Axe The Duel's intro, `goldenaxe-frame.jpg`) fills it with a black band
+    of about 5.2% of the screen's height at the top and 3.7% at the bottom; B's page puts its 224 lines with 6.7% and
+    4.4%. The picture's centre sits within about a line and a half of the game's, under what the photos measure.
+    Frame by frame at the bottom (`A-46-pong-paddledown.mp4`, frames 82 to 106 at rest, 960 wide): the paddle is 61
+    rows tall and the net's full dashes 12 to 14 rows for 8 lines, 26.5 rows apart for 16: the paddle shows 36.7 lines
+    of its 36, whole, and the last dash 6 rows, the 4 lines (220 to 223) the display leaves of it. Nothing is cut; the
+    native draws the same (pong.py). The court has no bottom wall, so the paddle stops at the picture's last line with
+    nothing under it but the TV's black band.
+    Sebas meant lower: "B and C looked lower to me", "because the paddle was cut". To the eye lower, measured within the photos' error (about two
+    lines). The pages' text starts at dot 8 and line 16, outside the usual title-safe inset of a tenth of the picture.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

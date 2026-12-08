@@ -4,9 +4,9 @@
  *                  a thing, in immediate mode: each draw call adds commands to the frame's VDP1 list, and endFrame
  *                  closes the list, changes the frame buffers and reads the pads. It stands on liblayer2d and
  *                  libjanus, and a game can call those too (below).
- *    Version:      0.3.0
+ *    Version:      0.3.2
  *    Created:      30-11-2026
- *    Modified:     02-12-2026 (#379 drawText's cost, #385 a map from before unloadTileMaps, #406 libmeter; #423 60 on the native)
+ *    Modified:     08-12-2026 (#46 the console runs the Pong at 30, the clear by polygon; 02-12: #379, #385, #406, #423 60 on the native)
  *    Author:       Sebastian Toyos
  *
  *    A program that takes it with LIBRARIES game2d (saturn_add_disc, which adds liblayer2d) and draws a ball the pad
@@ -169,14 +169,16 @@ extern void initGame(void);
  * blank, where the frame buffers change and the VDP2 takes its registers (the background, the tile maps) in the same
  * one, and reads the input layer's devices. The VDP1 draws while this call waits, not while the game runs: a frame
  * takes the fields the game's code and the VDP1's drawing need one after the other, and it is shown whole, never
- * cut. With both in a field, the game runs at 60 frames a second (50 on PAL).
- * //? Not measured on the console. The native runs it at 60 since its VCNT counts from the display's first line
- * (#357); before, its VCNT held Janus's wait for line 0 and it ran at 30. At 60 the pads are read every field (#423).
+ * cut. With both in a field, the native runs the game at 60 frames a second (50 on PAL); the console, at 30.
+ * //? The console runs the Pong at 30 frames a second, two fields a frame (08-12-2026, SAROO, SD folder
+ * P-46 pong 83546f0: the ball's 4-dot steps come 29.6 to 29.9 times a second), and the native at 60, since its VCNT
+ * counts from the display's first line (#357). Which of Janus's ways to keep a sync a second field the console takes
+ * is open: sdk/tests/game2d/fields.c is the disc that tells (#46, #554). At 60 the pads are read every field (#423).
  *
- * The frame buffer is cleared by the hardware during the blank for the 176 lines that fit on NTSC, and by a polygon
- * of 320 x 48 dots, the list's first command, for the rest (ST-013-R3, p. 49-50, Table 4.5).
+ * The frame buffer is cleared by a polygon of 320 x 224 dots, the list's first command. Not by the VDP1's erase: with
+ * it the console erased the frame buffer on the screen, and frames of more than a field blinked (frame.c, #46).
  *
- * Cost: the wait; a command and 15,360 dots for the clear; a read of work RAM a command.
+ * Cost: the wait; a command and 71,680 dots for the clear; a read of work RAM a command.
  *
  * Example: the one at this file's start.
  */
