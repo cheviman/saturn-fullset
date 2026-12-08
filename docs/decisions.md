@@ -8533,7 +8533,10 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     (01807801 01809265 00000000 01807B3F on the console) is job 30's parameters, the native's job 31's, in the same
     run: on the console job 31 went to an SH-2. A command fetched ahead (a jump takes effect after the next command,
     4.3 p. 85) would give END + 2; one point isn't the rule: proposed as an issue with a probe disc.
-- `mic3d_dual` on the same day (SD folder `K-111 mic3ddual`): lists equal 32 of 32. **Not run on the console:**
+- `mic3d_dual` on the same day (SD folder `K-111 mic3ddual 83546f0`): lists equal 32 of 32, hashes 8495AA7A and
+  E476C468, page 4's scene the native's as far as the photo tells. A step: the master alone 19,368 us (the native
+  18,026), split master 17,307 (15,768), slave 4,610 (4,279), speedup 1.11 (1.14). Were the native short on the split
+  master by its master-alone ratio (0.931) it would give 16,108 us: the 340 us it lacks are #328's. **Not run on the console:**
   `mic3d_dual_stale`, the cost of polling the DSP's end. macOS not run.
 
 ## Hardware on the bench
