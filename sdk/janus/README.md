@@ -30,11 +30,19 @@ python sdk/rebrand.py sdk/libyaul sdk/janus --force
 file it keeps. Regenerating throws away any other change made here since, so it is only for starting
 over.
 
+A program's CD files are the exception (#495): the files in a `cd/` folder beside a program's `Makefile`
+(libyaul-examples' discs) keep their names and bytes, and so do the string literals that name them, since a
+name like `yaul_p10.adp` renamed would no longer fit ISO 9660 level 1 and the program asks the disc for those
+names. A `cd/` with no `Makefile` beside it, as libyaul's `kernel/fs/cd`, is renamed as everything else.
+[`../tests/rebrand_cd.py`](../tests/rebrand_cd.py) checks it.
+
 ## Bringing in an upstream fix
 
-Not exercised yet on a real upstream change: run `rebrand.py` on the old and on the new libyaul
-commit into two folders under `build/`, diff the two outputs, and apply that diff here, where our
-own changes may already be.
+Run `rebrand.py` on the old and on the new libyaul commit into two folders under `build/`, diff the two
+outputs, and apply that diff here, where our own changes may already be. First done in #496 (08-12-2026),
+for the 19 commits from 6012f79 to 06cd7d07: each was applied, rewritten or noted, as
+[`../../docs/decisions.md`](../../docs/decisions.md) lists, and the commit that took them names each one.
+`.rebrand` still names 6012f79: the folder is no longer a pure rebrand of any one commit.
 
 ## The other libraries
 
