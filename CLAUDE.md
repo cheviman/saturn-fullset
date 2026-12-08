@@ -34,8 +34,8 @@ complemento"):
 - **libsgl is the transition, nothing more** (Sebas: "necesitás transición, por eso la interfaz a nuestras
   librerías"): a project started on SGL builds unchanged against libsgl and already runs on our code, and moves to
   our names at its own pace. libsgl is only SGL's face over ours: SGL's names, types and constants, each call going
-  to ours. It computes
-  nothing (not even an argument: no mask, shift, index or clamp) and holds no table and no working code.
+  to ours. It computes nothing (not even an argument: no mask, shift, index or clamp) and holds no table and no
+  working code.
 - **Where SGL's result differs from ours, ours gains what is missing**: an option, a lower-level call, memory or a
   table the caller gives, each stated by its arithmetic or by the hardware, never "because SGL does it". libsgl
   passes the option's name and its raw values.
