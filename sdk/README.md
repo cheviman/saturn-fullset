@@ -600,6 +600,19 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/fix16_sqrt.py build/sdk
    ```
 
+   The four gamemath fixes taken from libyaul after 6012f79 (#496), [`tests/fix16_upstream_fixes`](tests/fix16_upstream_fixes):
+   `fix16_overflow_add` and `_sub` (8 and 7 pairs, overflow at each end and the results at the edges that still
+   fit), `fix16_lerp8` (4 pairs at 9 weights), `fix16_high_mul` (8 pairs) and `fix16_atan2` (19 points: every octant,
+   the axes, a large, a small and an odd radius), printed through `--sci-out`. `fix16_upstream_fixes.py` checks each
+   against the function's contract worked out in Python: the exact 32-bit overflow and sum, a + (b - a) * t / 255
+   within |b - a| / 131072 + 2, the exact high word of the product, and `math.atan2` within the approximation's own
+   bound (747 units of a 65536 turn). Its control is the sdk before #496, a reference configured from bb545e51's
+   `sdk/`, which fails 57 of the 78 (add 5, sub 4, lerp8 31, high_mul 5, atan2 12):
+
+   ```
+   py sdk/tests/fix16_upstream_fixes.py build/sdk
+   ```
+
    libmic3d's test (#109) draws `tests/mic3d/scene.h` with libmic3d: six meshes (untextured, textured,
    Gouraud, one past the far level, one off screen, one across the screen's side), one disc for each of
    the three frames in `scene_frames`. `mic3d.py` projects the scene in floating point
@@ -1137,6 +1150,16 @@ doesn't rewrite fails the check, since it builds and keeps Janus's level (#438):
 py sdk/tests/examples.py <installed Janus> <libyaul-examples> <work folder> --only cd-block
 ```
 
+The files a ported program puts on its disc keep their names (#495): `rebrand.py` copies the `cd/` folder beside a
+program's Makefile as it is, and leaves "yaul" in the string literals that name its files, since scsp-adpcm's
+`yaul_p10.adp` renamed `janus_p10.adp` no longer fits ISO 9660 level 1 and collides with `janus_p1.adp`.
+[`tests/rebrand_cd.py`](tests/rebrand_cd.py) checks it on a small tree; its control is rebrand.py before #495:
+
+```
+py sdk/tests/rebrand_cd.py
+py sdk/tests/rebrand_cd.py --rebrand old.py   # git show bb545e51:sdk/rebrand.py > old.py: must fail
+```
+
 A project can also keep this repository as a submodule and add `sdk/` to its own build, with no install.
 It configures with the repository's toolchain file and `SATURN_HOST_TOOLS`, as the repository's own build
 does; `-DSATURN_BUILD_SAMPLES=OFF` leaves the samples out and `-DSATURN_BUILD_TESTS=OFF` the SDK's test discs, both
@@ -1230,6 +1253,15 @@ earlier output; and every run also checks the check, with real runs given the wr
 ```
 python3 sdk/tests/sound_pcm.py build/sdk
 ```
+
+A program that writes the SCSP's registers itself, as libyaul's programs since its 7895ade4 do, has the same API
+with the same names (#496): `scsp_init()` stops the 68000 (SNDOFF) and masks and clears every SCSP interrupt;
+[`scsp/slot.h`](janus/libjanus/scu/bus/b/scsp/scsp/slot.h) reads and writes a slot's twelve words and its fields
+(`scsp_slot_sa_set`, `scsp_slot_kyonb_set`, `scsp_slot_kyonex_execute`), and
+[`scsp/control.h`](janus/libjanus/scu/bus/b/scsp/scsp/control.h) the common control register's (master volume,
+MIDI, DMA, the timers, the interrupt registers), each field's macro naming its page in ST-077-R2. It doesn't mix
+with the driver above: `scsp_init()` is for a program with no `scsp_sound_init()`. libyaul-examples' scsp-tone
+builds with it, in `tests/examples.py`.
 
 ### A sample longer than a slot reaches
 

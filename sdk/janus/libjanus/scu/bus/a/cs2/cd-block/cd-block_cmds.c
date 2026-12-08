@@ -100,7 +100,7 @@ cd_block_cmd_hw_info_get(cd_block_hardware_info_t *info)
         info->hw_version = status.cr2 & 0xFF;
         info->mpeg_version = status.cr3 & 0xFF;
         info->drive_version = status.cr4 >> 8;
-        info->drive_revision = status.cr4 & 0xFF;
+        info->cd_block_revision = status.cr4 & 0xFF;
     }
 
     return 0;
@@ -137,7 +137,7 @@ cd_block_cmd_toc_get(uint8_t *cd_status, uint16_t *tocsize)
 }
 
 int
-cd_block_cmd_session_info_get(uint8_t session_num __unused,
+cd_block_cmd_session_info_get(uint8_t session_num,
   uint8_t *cd_status,
   uint8_t *session_count,
   uint32_t *session_lba)
@@ -147,7 +147,7 @@ cd_block_cmd_session_info_get(uint8_t session_num __unused,
     cd_block_regs_t status;
 
     regs.hirq_mask = 0;
-    regs.cr1 = 0x0300;
+    regs.cr1 = 0x0300 | session_num;
     regs.cr2 = 0x0000;
     regs.cr3 = 0x0000;
     regs.cr4 = 0x0000;
@@ -263,8 +263,18 @@ cd_block_cmd_disk_seek(uint32_t start_play_pos)
     cd_block_regs_t regs;
     cd_block_regs_t status;
 
+    /* 0 stops the drive and 0xFFFFFF pauses it. Any other position is a
+     * frame address, bit 23 set (upstream's b3e3c0a2). //? No manual in our
+     * set describes the CD block's commands: the native emulator's Seek Disc
+     * reads them so (emu/src/system_bus/system_bus.cpp), as cd-block_cdda.c
+     * says */
+    if ((start_play_pos != CD_BLOCK_SEEK_STOP) &&
+        (start_play_pos != CD_BLOCK_SEEK_PAUSE)) {
+        start_play_pos |= CD_BLOCK_POSITION_FAD;
+    }
+
     regs.hirq_mask = 0;
-    regs.cr1 = 0x1180 | ((start_play_pos >> 16) & 0xFF);
+    regs.cr1 = 0x1100 | ((start_play_pos >> 16) & 0xFF);
     regs.cr2 = (start_play_pos & 0xFFFF);
     regs.cr3 = 0x0000;
     regs.cr4 = 0x0000;

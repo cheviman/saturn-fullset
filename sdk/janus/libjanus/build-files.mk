@@ -373,7 +373,10 @@ INSTALL_HEADER_FILES+= \
 INSTALL_HEADER_FILES+= \
 	./scu/bus/b/scsp/:scsp.h:janus/ \
 	./scu/bus/b/scsp/scsp/:sound.h:janus/scsp/ \
-	./scu/bus/b/scsp/scsp/:song.h:janus/scsp/
+	./scu/bus/b/scsp/scsp/:song.h:janus/scsp/ \
+	./scu/bus/b/scsp/scsp/:map.h:janus/scsp/ \
+	./scu/bus/b/scsp/scsp/:slot.h:janus/scsp/ \
+	./scu/bus/b/scsp/scsp/:control.h:janus/scsp/
 
 INSTALL_HEADER_FILES+= \
 	./scu/bus/b/vdp/:vdp.h:janus/ \

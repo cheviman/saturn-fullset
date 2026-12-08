@@ -24,6 +24,14 @@ __BEGIN_DECLS
 #define FAD2LBA(x)      ((x) - 150)
 #define LBA2FAD(x)      ((x) + 150)
 
+/* Seek Disc's position (cd_block_cmd_disk_seek(), #496 from upstream's
+ * b3e3c0a2): bit 23 set makes the rest a frame address; 0 and 0xFFFFFF are
+ * not places on the disc. //? No manual in our set describes the CD block's
+ * commands: the native emulator's Seek Disc reads them so */
+#define CD_BLOCK_POSITION_FAD   0x800000
+#define CD_BLOCK_SEEK_STOP      0x000000
+#define CD_BLOCK_SEEK_PAUSE     0xFFFFFF
+
 typedef uint32_t fad_t;
 
 typedef struct cd_block_hardware_info {
@@ -32,7 +40,10 @@ typedef struct cd_block_hardware_info {
     uint8_t hw_version;
     uint8_t mpeg_version;
     uint8_t drive_version;
-    uint8_t drive_revision;
+    /* CR4's low byte. Upstream's name and word (8039f827): 0 unless a loaded
+     * firmware extension sets it. //? No manual in our set describes the CD
+     * block's commands; the native emulator answers 0 (Get Hardware Info) */
+    uint8_t cd_block_revision;
 } cd_block_hardware_info_t;
 
 #define CD_STATUS_BUSY          0x00
@@ -61,13 +72,19 @@ typedef struct cd_block_status {
 } cd_block_status_t;
 
 extern int cd_block_cmd_status_get(cd_block_status_t *cd_status);
-extern int cd_block_cmd_get_hw_info_get(cd_block_hardware_info_t *info);
+extern int cd_block_cmd_hw_info_get(cd_block_hardware_info_t *info);
 extern int cd_block_cmd_toc_get(uint8_t *cd_status, uint16_t *toc_size);
+/* Session 0 gives the number of sessions and the lead-out's frame address.
+ * Session n gives its first track and its start as an LBA (upstream's
+ * b0f8a892; //? as the native emulator's Get Session Info reads CR1's low
+ * byte, no manual in our set) */
 extern int cd_block_cmd_session_info_get(uint8_t session_num, uint8_t *cd_status, uint8_t *num_sessions, uint32_t *session_lba);
 extern int cd_block_cmd_cd_system_init(int16_t standby);
 extern int cd_block_cmd_tray_open(int16_t standby);
 extern int cd_block_cmd_data_transfer_end(void);
 extern int cd_block_cmd_disk_play(int32_t mode, fad_t start_fad, int32_t num_sectors);
+/* A frame address. CD_BLOCK_SEEK_STOP stops the drive and
+ * CD_BLOCK_SEEK_PAUSE pauses it (upstream's b3e3c0a2) */
 extern int cd_block_cmd_disk_seek(uint32_t start_play_pos);
 extern int cd_block_cmd_disk_scan(uint8_t scan_direction, uint8_t *cd_status);
 extern int cd_block_cmd_subcode_get(uint8_t type, uint8_t *cd_status, uint16_t *size_in_words, uint16_t *flags);

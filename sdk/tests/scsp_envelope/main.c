@@ -117,11 +117,8 @@
 #define SCSP_TIMER_A			0x418
 #define TICK_SAMPLES			256
 
-// The main CPU's interrupt registers (p. 28-29 and 96-97; the offsets are the native emulator's,
-// emu/src/system_bus/system_bus.cpp): MCIEB enables, MCIPD shows whether enabled or not, MCIRE clears.
-#define SCSP_MCIEB			0x42A
-#define SCSP_MCIPD			0x42C
-#define SCSP_MCIRE			0x42E
+// The main CPU's interrupt registers (p. 28-29 and 96-97): MCIEB enables, MCIPD shows whether enabled or not, MCIRE
+// clears. Their offsets are scsp/map.h's SCSP_MCIEB, SCSP_MCIPD and SCSP_MCIRE (#496).
 #define INT_TIMER_A			(1 << 6)	// Table 4.38: bit 6, timer A
 
 // The DSP's microprogram, 128 steps of 64 bits at $800 (p. 32), cleared as scsp_sound_init does: the BIOS leaves a

@@ -8117,6 +8117,55 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   #56 emits its own C nothing of chevoz is in the port, and the license is Sebas's call.
 - **Into the Saturn (#61, #62) doesn't change:** a game recompiled to the Saturn is checked in chevoz, which is the
   machine it targets.
+- **A program's CD files keep their names and bytes through `rebrand.py`, and so do the literals that name them**
+  (08-12-2026, #495). The cause: "yaul" has 4 characters and "janus" 5, so libyaul-examples' scsp-adpcm
+  `cd/yaul_p10.adp` became `janus_p10.adp`, 9 characters, and ISO 9660 level 1 (ECMA-119, 10.1: 8.3) cut it to
+  `JANUS_P1.ADP`, which `janus_p1.adp` already is. The files a program's disc holds are its data, not libyaul's
+  name: the files in a `cd/` folder beside a `Makefile` (where libyaul's `build.post.iso-cue.mk` takes them) are
+  copied as they are, only the folders above them renamed, and a string literal that names one of them (also with a
+  folder or a `;1` before or after it, and a printf pattern such as `"YAUL_P%i.ADP"`) keeps "yaul". A `cd/` with no
+  `Makefile` beside it (libyaul's `kernel/fs/cd`) is renamed as before. Measured: rebrand.py on libyaul 6012f79
+  gives byte for byte the tree it gave before; on libyaul-examples only scsp-adpcm's 22 `.adp` names and its 3
+  literals change. `sdk/tests/rebrand_cd.py` passes its 9 checks, and its control (bb545e51's rebrand.py) fails 6.
+  The disc examples.py builds for scsp-adpcm at upstream's develop holds `YAUL_P1.ADP;1` to `YAUL_P22.ADP;1`.
+- **libyaul's 19 commits after 6012f79 (to 06cd7d07), each applied, rewritten or noted** (08-12-2026, #496). Each
+  rebranded with `rebrand.py` and diffed against the commit before it (`sdk/janus/README.md`'s method).
+  - **Applied:** the four gamemath fixes, `fix16_overflow_add` and `_sub` testing the sum's sign and not the
+    pointer's (97403f46), `fix16_lerp8`'s weight (7f7712a4), `fix16_high_mul`'s high word in 32 bits (6f49abf9),
+    `fix16_atan2` past multiples of 45 degrees (a86fc8d7); the CD block's Seek Disc stop and pause (b3e3c0a2),
+    Get Session Info's session number (b0f8a892) and Get Hardware Info's word and declaration (8039f827); `make-iso`
+    (971dca00) and `build.pre.mk` (06cd7d07). **Rewritten as Janus's own:** the public SCSP API (7895ade4,
+    `scsp_init`, `scsp/map.h`, `scsp/slot.h`, the control functions), with upstream's names so a program written for
+    it builds. **Already in Janus:** 3a36565d, 8c0ee85d, 2c55a68a, 8d1e5401, fc6f14be, 45304dcb, 0e0e4e8e, and
+    ff7978e9's cdefs part. **Noted, not taken:** ff7978e9's `peripheral.h` semicolons and 7fe2c740's
+    `smpc_peripheral.c` (Janus rewrote both in #36; the unconnected port's byte is already consumed), and
+    7895ade4's comment in `smc.h`.
+  - **`scsp_init()` stops the 68000 with SNDOFF and no wait after it.** Upstream spins 500,000 times after the
+    command, a time nobody measured. ST-169-R1 p. 26 gives SNDOFF at least 30 us and its longest as "XXX", and
+    `smpc_smc_sndoff_call()` returns once SF reads 0, the command's end. `//?` whether the 68000 can still write
+    after that; `scsp_sound_init()` writes sound memory right after the same call and plays on the console (#106).
+  - **The SCSP API's bits are the native's, its offsets the manual's.** ST-077-R2's figures (p. 24 the map, p. 25 a
+    slot's words, p. 28-29 the common control register) name every register and offset, but our copy's text loses
+    their bit columns, as `sdk/sound/slot.h` found: a field's bits are those upstream gives and the native reads
+    (`scsp.cpp`, `system_bus.cpp`), each macro naming its page. The structures' offsets are checked by
+    `static_assert`.
+  - **The CD block's commands are in no manual of our set:** upstream's three fixes agree with what the native's
+    Seek Disc (0 stops, 0xFFFFFF pauses, bit 23 a FAD) and Get Session Info (the session in CR1's low byte) read,
+    each marked `//?`.
+  - **Measured:** `sdk/tests/fix16_upstream_fixes.py` on the native (r11-base's `chevoz_headless`, BIOS 1.01a U):
+    78 of 78; its control (bb545e51's sdk) fails 57 (add 5, sub 4, lerp8 31, high_mul 5, atan2 12), as a Python
+    model of libyaul's four functions predicted. `scsp_timers` and the four `scsp_envelope` discs are byte-equal
+    to bb545e51's (their local interrupt register macros now come from `scsp/map.h`). `fix16_mat33_cxx.py` passes:
+    janus.h with the new headers gives no warning under C++20 and C++17 with `-Wsystem-headers`. libjanus builds
+    with no warning in the changed files.
+  - **libyaul-examples** (`sdk/tests/examples.py`, Windows, Janus installed from this tree): at upstream's develop
+    bc6ced0 with the fork's scsp-adpcm patch (5 casts) all 47 build, 2 disabled by upstream; without the patch
+    scsp-adpcm fails on its own 5 `-Wint-conversion` errors (the same as libyaul's headers give, 05-12-2026) and
+    scsp-tone builds. At 66b648e (#88's commit) 45 build, 2 disabled by upstream (fileserver, scu-timers), as on
+    round 9's base.
+    scsp-adpcm's own `SCSP_SCIEB` ... `SCSP_MCIRE` (register accessors) redefine `scsp/map.h`'s offsets, a warning
+    it gives on libyaul 06cd7d07 too.
+  - **Not measured:** Linux, macOS, the console; scsp-tone and scsp-adpcm's sound (they build; nobody listened).
 
 ### main gets argc 0 and argv {NULL} (#499, 08-12-2026)
 

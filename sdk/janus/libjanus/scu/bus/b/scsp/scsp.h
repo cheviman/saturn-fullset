@@ -27,8 +27,20 @@
 
 #include <scsp/sound.h>
 #include <scsp/song.h>
+/* libyaul's register API (7895ade4, #496): a slot's words, the common control register, scsp_init() */
+#include <scsp/map.h>
+#include <scsp/slot.h>
+#include <scsp/control.h>
 
 __BEGIN_DECLS
+
+/* A program that writes the SCSP's registers itself, with scsp/slot.h and scsp/control.h, calls this first (#496,
+ * from libyaul's 7895ade4): it stops the sound CPU (SMPC's SNDOFF), so the BIOS's driver no longer writes the
+ * registers or sound memory, disables every SCSP interrupt of both CPUs and resets their requests. Not with Janus's
+ * sound driver, which scsp_sound_init() starts on the 68000 again. //? SNDOFF goes out as smpc/smc.h's calls do,
+ * and nothing keeps it from meeting the INTBACK Janus sends at VBLANK-IN (smpc_peripheral.c): upstream warns
+ * against it; scsp_sound_init() has the same call. */
+void scsp_init(void);
 
 /* What the scsp_sound_* calls return: 0, or one of these. */
 #define SCSP_SOUND_OK			0
