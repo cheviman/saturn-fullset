@@ -8541,6 +8541,30 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   field, CEF 1 at no VBLANK-OUT); objdump shows the extra wait's call in the control's `main` only.
 - **Not measured:** the console's run of the probe (next console disc), Linux and macOS (the coordinator's join).
 
+### The console's Pong blinks, all of it; a hold probe for the erase FCM leaves (#46, 08-12-2026)
+
+- **What Sebas sees:** the Pong blinks, everything on the screen; primitives, the same library at one field a frame,
+  doesn't. The phone's 30 fps clip hides it.
+- **The slow-motion clip** (`P-46-pong-slowmo.mp4`, 240 fps capture, about 4 stored frames a 60 Hz field) doesn't
+  settle it: the TV's light comes in zones, left, centre and right and top and bottom apart, each lit at its own
+  phase over an 8-frame cycle, so a stored frame shows the paddles (edges lit) or the net, ball and serve bar (centre
+  lit), and yellow overexposes to white in the bright phase. The court line, measured along x in 24 frames, is
+  never dark across its whole width. A blank field can't be told from an unlit zone in it.
+- **The candidate, from the manual** (ST-013-R3 4.2, p. 38-39): the FCT bit value is only in effect during the
+  frame that follows, FCT's contents are refreshed internally whenever the frame changes, and FCM 1 with FCT 0 is
+  the manual erase, clearing the display frame buffer. Janus's variable mode writes FCM and FCT at the VBLANK-IN
+  that ends a list and nothing in the fields between. If the change's cleared FCT makes each field after it a manual
+  erase, a frame of two fields shows its second field with the erase area (lines 0 to 175, frame.c's ERASE_LINES)
+  blank: everything blinks at 30 Hz but the last 48 lines, and a game at one field a frame never meets it. The native
+  takes erase and change from FBCR's write alone (Yabause's and Mednafen's reading too), so it can't show it.
+- **The hold probe** (`sdk/tests/game2d/hold.c`, discs `game2d_hold` and `game2d_hold_control`). It draws three
+  lines (one at the top and one in the middle of the erase area, one under it) and a frame counter, and stops calling
+  endFrame at frame 120; nothing writes FBCR after that. The control never stops. On the native (shared
+  chevoz_headless of 63888e98, BIOS 1.01a (U), 1,400 frames): the probe's last 300 frames hash alike and show the
+  three lines at FRAME 120; the control counts 713 frames in 713 fields. On the console, the three lines on the
+  stopped probe rule the candidate out; the line under the erase area alone confirms it.
+- **Not measured:** the console's run of the hold probe (next console disc).
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

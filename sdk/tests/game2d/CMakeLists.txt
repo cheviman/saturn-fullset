@@ -4,11 +4,12 @@
 #               looks for the assert that names it; game2d_<limit>_in stays at the limit, and must run.
 #               game2d_text is the text at the screen's edges (#373), for features.py. game2d_meter_<case> is
 #               libmeter beside the fourth palette and the fourth map, in both orders (#406), for meter.py.
-#               game2d_fields is the fields probe for a console photo (#46, #554), and its control, for fields.py.
+#               game2d_fields is the fields probe for a console photo (#46, #554), and its control, for fields.py;
+#               game2d_hold the hold probe (#46), and its control, for a photo alone.
 #               sdk/CMakeLists.txt adds this folder only when the 68k toolchain is there, as the sounds need it.
-# Version:      0.3.3
+# Version:      0.3.4
 # Created:      30-11-2026
-# Modified:     08-12-2026 (#46 game2d_fields; 02-12: #352 sheet_align, #423 pong_control's frame at 60)
+# Modified:     08-12-2026 (#46 game2d_fields, game2d_hold; 02-12: #352 sheet_align, #423 pong_control's frame at 60)
 # Author:       Sebastian Toyos
 
 set(_samples "${CMAKE_CURRENT_SOURCE_DIR}/../../samples")
@@ -154,6 +155,15 @@ foreach(_control IN ITEMS "game2d_fields|EXTRA_FIELD=0" "game2d_fields_control|E
 	list(GET _pair 0 _disc)
 	list(GET _pair 1 _definition)
 	saturn_add_disc(${_disc} SOURCES fields.c LIBRARIES game2d IP_TITLE "SATURN-FULLSET GAME2D FIELDS")
+	target_compile_definitions(${_disc} PRIVATE ${_definition})
+endforeach()
+# The hold probe (hold.c, #46): whether the console erases the displayed frame buffer in a field no FBCR write asked
+# for, for a console photo; its control never stops drawing.
+foreach(_control IN ITEMS "game2d_hold|HOLD_CONTROL=0" "game2d_hold_control|HOLD_CONTROL=1")
+	string(REPLACE "|" ";" _pair "${_control}")
+	list(GET _pair 0 _disc)
+	list(GET _pair 1 _definition)
+	saturn_add_disc(${_disc} SOURCES hold.c LIBRARIES game2d IP_TITLE "SATURN-FULLSET GAME2D HOLD")
 	target_compile_definitions(${_disc} PRIVATE ${_definition})
 endforeach()
 
