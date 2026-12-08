@@ -38,9 +38,6 @@ extern const uint8_t janus_sound_driver_m68k_end[];
 // ST-077-R2 p. 37: a 16-bit sample's SA must be even, so samples are aligned to 4 bytes.
 #define SAMPLE_ALIGN 4
 
-// 32 slots (ST-077-R2 p. 25, Figure 4.2).
-#define SCSP_SLOT_COUNT 32
-
 // ST-077-R2 p. 73-74: FNS is 10 bits (0 to 1023).
 #define SCSP_SOUND_FNS_MAX 1023
 

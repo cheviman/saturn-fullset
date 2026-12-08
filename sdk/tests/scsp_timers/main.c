@@ -48,12 +48,8 @@
 #define TIMER_TOP			0xFF	// the count that requests (p. 93)
 #define TICK_SAMPLES			256	// a request each 256 counts, TIMA written 0
 
-// The main CPU's interrupt registers (pp. 28-29 and 96-97; the offsets are the native emulator's,
-// emu/src/system_bus/system_bus.cpp, as scsp_envelope takes them): MCIEB enables, MCIPD shows the requests whether
-// enabled or not, MCIRE clears them.
-#define SCSP_MCIEB			0x42A
-#define SCSP_MCIPD			0x42C
-#define SCSP_MCIRE			0x42E
+// The main CPU's interrupt registers (pp. 28-29 and 96-97): MCIEB enables, MCIPD shows the requests whether enabled
+// or not, MCIRE clears them. Their offsets are scsp/map.h's SCSP_MCIEB, SCSP_MCIPD and SCSP_MCIRE (#496).
 #define INT_TIMER_A			(1 << 6)	// Table 4.38: bit 6, timer A
 #define INT_SAMPLE			(1 << 10)	// Table 4.38: bit 10, one each sample
 
