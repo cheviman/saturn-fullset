@@ -4,10 +4,11 @@
 #               --dump, makes the control from the s2 disc, and compares the lines with event.md. The open disc
 #               (#402) makes each part of spec/sgl/records/event_open.txt again with libsgl, and its control links
 #               a copy of event.c that gives an event back with the old count rule, which must fail.
-# Version:      0.4.0
+# Version:      0.5.0
 # Created:      29-11-2026
 # Modified:     05-12-2026 (0.3.0: s9's two controls, plain link stores and the crash screen asked for, #364)
 #               07-12-2026 (0.4.0: sgl_events_s2_services, the on-chip vectors' control, #504)
+#               08-12-2026 (0.5.0: both event.c controls change what event.c hands to libtask, #578)
 # Author:       Sebastian Toyos
 
 cmake_minimum_required(VERSION 3.21)
@@ -52,17 +53,19 @@ saturn_add_disc(sgl_events_open
 target_include_directories(sgl_events_open PRIVATE "${_libsgl}")
 
 # The open disc's control (#402): event.c with an event given back at RemainEvent[EventCount], the whole count,
-# as it was before #331's answers, in place of its low byte's place. The copy is made from event.c at configure
-# time, linked in place of the library's, and an event.c without that line stops the configure: the control
-# follows the real code, as mic3d_dual_stale's does.
+# as it was before #331's answers, in place of its low byte's place: the event stack's give rule handed to libtask
+# is the unsigned count (#578). The copy is made from event.c at configure time, linked in place of the library's,
+# and an event.c without that line stops the configure: the control follows the real code, as mic3d_dual_stale's
+# does.
 set(_event_source "${_libsgl}/event.c")
-set(_event_give "RemainEvent[EventCount & SGL_EVENT_GIVE_MASK] = event;")
+set(_event_give "&EventCount, TASK_STACK_INDEX_SIGNED_16, TASK_STACK_INDEX_LOW_8")
 file(READ "${_event_source}" _event)
 string(FIND "${_event}" "${_event_give}" _at)
 if(_at EQUAL -1)
 	message(FATAL_ERROR "sgl_events_open_control: ${_event_source} has no '${_event_give}' to change")
 endif()
-string(REPLACE "${_event_give}" "RemainEvent[EventCount] = event; /* sgl_events_open_control: the old rule */"
+string(REPLACE "${_event_give}"
+	"&EventCount, TASK_STACK_INDEX_SIGNED_16, TASK_STACK_INDEX_UNSIGNED_16 /* sgl_events_open_control: the old rule */"
 	_event "${_event}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_event_source}")
 # file(CONFIGURE) and not file(WRITE), which ends the lines with CR LF on Windows (tests/file).
@@ -74,21 +77,17 @@ saturn_add_disc(sgl_events_open_control
 )
 target_include_directories(sgl_events_open_control PRIVATE "${_libsgl}")
 
-# s9's controls (#364). sgl_events_s9_plain: event.c with slCloseEvent's two link writes as plain C stores, as
-# before #364, which the compiler is free to put in a delay slot: the second one must go out and fail s9's sound
-# RAM check. The copy is made the same way as the open disc's control's.
+# s9's controls (#364). sgl_events_s9_plain: event.c with its list's link writes as plain C stores, as before
+# #364, which the compiler is free to put in a delay slot: the second one must go out and fail s9's sound RAM
+# check. Since #578 that is libtask's list without TASK_LIST_LINK_WRITES_ALONE. The copy is made the same way as
+# the open disc's control's.
 file(READ "${_event_source}" _event_plain)
-foreach(_link "before->next = next" "next->before = before")
-	string(REPLACE " = " ";" _sides "${_link}")
-	list(GET _sides 0 _field)
-	list(GET _sides 1 _value)
-	set(_call "_sgl_link_write(&${_field}, ${_value});")
-	string(FIND "${_event_plain}" "${_call}" _at)
-	if(_at EQUAL -1)
-		message(FATAL_ERROR "sgl_events_s9_plain: ${_event_source} has no '${_call}' to change")
-	endif()
-	string(REPLACE "${_call}" "${_link}; /* sgl_events_s9_plain: a plain store */" _event_plain "${_event_plain}")
-endforeach()
+set(_alone " | TASK_LIST_LINK_WRITES_ALONE")
+string(FIND "${_event_plain}" "${_alone}" _at)
+if(_at EQUAL -1)
+	message(FATAL_ERROR "sgl_events_s9_plain: ${_event_source} has no '${_alone}' to change")
+endif()
+string(REPLACE "${_alone}" " /* sgl_events_s9_plain: plain stores */" _event_plain "${_event_plain}")
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/event_plain_links.c" CONTENT "${_event_plain}" @ONLY
 	NEWLINE_STYLE UNIX)
 saturn_add_disc(sgl_events_s9_plain

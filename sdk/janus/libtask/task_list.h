@@ -3,10 +3,11 @@
  *    Description:  A frame's task list (#570): tasks run in order once a frame, each a function with memory of its
  *                  own, added at the end or after another task and closed, also by itself while the list runs; and
  *                  a pool of work blocks of one size that a task takes and gives back. Both pools are Janus's memb
- *                  (mm/memb.h) over memory the program gives.
- *    Version:      0.1.0
+ *                  (mm/memb.h) over memory the program gives. And a list over the caller's memory (#578): its links
+ *                  at the caller's offsets, its pools the caller's free stacks, its run from the running entry's link.
+ *    Version:      0.2.0
  *    Created:      08-12-2026
- *    Modified:     08-12-2026
+ *    Modified:     08-12-2026 (0.2.0: a list over the caller's memory, #578)
  *    Author:       Sebastian Toyos
  *
  *    A program links it with LIBRARIES task:
@@ -219,6 +220,393 @@ static inline uint32_t __always_inline
 task_block_count(const task_t *task)
 {
 	return task->block_count;
+}
+
+/*
+ *    A LIST OVER THE CALLER'S MEMORY (#578). Everything above is a list that keeps its own memory: task_t entries,
+ *    its heads in task_list_t, memb's pools. A program whose entries are already a structure of its own, or that
+ *    wants its heads and its free entries where it can read them, describes them in a task_list_memory_t instead,
+ *    and calls the task_list_memory_* functions below with it:
+ *
+ *        typedef struct actor { struct actor *next, *back; void (*func)(void); block_t *blocks; ... } actor_t;
+ *
+ *        static actor_t _actors[64];
+ *        static actor_t *_free[64];
+ *        static uint16_t _free_count;
+ *        static actor_t *_first, *_last, *_now;
+ *        static const task_list_memory_t _list = {
+ *            .entries = _actors, .entry_size = sizeof(actor_t),
+ *            .entry_stack = { (void **)_free, &_free_count, TASK_STACK_INDEX_UNSIGNED_16,
+ *                TASK_STACK_INDEX_UNSIGNED_16 },
+ *            .first = (void **)&_first, .last = (void **)&_last, .running = (void **)&_now,
+ *            .layout = { offsetof(actor_t, next), offsetof(actor_t, back), offsetof(actor_t, func),
+ *                offsetof(actor_t, blocks), offsetof(block_t, next) },
+ *            .options = TASK_LIST_FUNC_NO_ARGUMENT
+ *        };
+ *
+ *        task_list_memory_start(&_list, 64, 0);
+ *        task_list_memory_add(&_list, _walk);
+ *        task_list_memory_run(&_list);
+ *
+ *    The functions are inline: with the description a constant, as above, the compiler folds its offsets and
+ *    options into each call.
+ *
+ *    - THE MEMORY. The entries are the caller's array, entry_size bytes apart, and so are the blocks. The list writes
+ *      in an entry only its links, at the offsets the layout gives (next_at, prev_at, func_at, blocks_at), and in a
+ *      block only its chain link (block_next_at); the rest of each is the program's, and task_list_memory_start
+ *      writes no byte of either array. The heads and the running entry are the caller's pointers, written where
+ *      `first`, `last` and `running` point. The description itself is never written.
+ *    - THE LINKS. An add writes the new entry's blocks link NULL, its func, its prev and its next, then links it in:
+ *      at the end, the last's next (or first) and then last; after `after`, the next one's prev (or last) and then
+ *      after's next, `after`'s own next taken as it is, without looking for `after` in the list. An unlink reads the
+ *      entry's own next and prev and writes the one before's next (or first), then the one after's prev (or last);
+ *      it doesn't write the entry's own links and doesn't look for it in the list: an entry never linked is unlinked
+ *      through whatever its links hold. Nothing is checked.
+ *    - THE FREE STACK. Each pool is a stack of the caller's (task_stack_t), in place of memb's mark: slots, an array
+ *      of pointers, and count, a 16-bit word, both where the caller says. A take refuses only a count of 0;
+ *      otherwise it subtracts one from the count and returns the slot the count then names; a give writes the slot
+ *      the count names and adds one to the count, in 16 bits (FFFF goes to 0). So the last given back is the first
+ *      taken. Each operation reads the count as a slot index by the rule its descriptor names (TASK_STACK_INDEX_*),
+ *      and nothing is checked: a give past the slots writes past them, an entry given twice is in two slots.
+ *      task_list_memory_start fills each stack with its pool, slot i the pool's entry i, and sets its count.
+ *    - THE RUN. task_list_memory_run keeps nothing of its own: it writes each entry at `running` before calling its
+ *      function and goes on with that entry's next link as it is when the function returns. An entry added at the
+ *      end or right after the running one runs in this run; one added after an entry already run, in the next; one
+ *      unlinked before its turn doesn't run. A running entry that unlinks itself is followed by what its own next
+ *      still holds (the unlink doesn't write it): the entry after it, or, if that one was unlinked after it, still
+ *      that one. `running` keeps the last entry that ran, and an empty run writes nothing. A function may run the
+ *      list again.
+ *    - THE FUNCTION. The function at func_at is called with its entry (a void (*)(void *) stored as a
+ *      task_entry_func_t), or, with TASK_LIST_FUNC_NO_ARGUMENT, with nothing: it finds its entry at `running`.
+ *    - THE BLOCKS. task_list_memory_block_take takes a block from its pool and writes its chain link NULL: a chain of
+ *      one, which the program links where it wants (an entry's blocks link, another block's chain link).
+ *      task_list_memory_block_give gives back one block; task_list_memory_block_chain_give a chain, from the block
+ *      given along each one's chain link, each link read after its block is given back.
+ *    - THE LINK WRITES ALONE (TASK_LIST_LINK_WRITES_ALONE). An entry whose links hold no address of the list's
+ *      (never linked, or memory the program wrote) sends the writes to its neighbours' links wherever its links
+ *      point. On the SH-2 a write that takes an address error (a longword at an address that isn't a multiple of 4:
+ *      SH7604 Hardware Manual, section 4.3.2, "CPU Address Errors") is taken late: the CPU completes one more
+ *      instruction after it, two after a word write at an odd address in the first half of its fetch longword, one
+ *      more when the write is in a delay slot (measured on the console, #162, #233; docs/decisions.md). With this
+ *      option each write to a link of an entry reached through another entry's link (an unlink's two, the next
+ *      one's prev in an add after) is one instruction of its own, never in a delay slot, with no other memory access
+ *      moved across it, followed by TASK_LIST_LINK_GUARD instructions that write nothing: if it errs, it is the last
+ *      write that reaches memory. Without it each is plain C, which the compiler may put in a delay slot with the next
+ *      write after it.
+ *    - THE COSTS. With a constant description each link is a load or store at a fixed offset, a stack's take or give
+ *      a few loads and stores, and a guarded write TASK_LIST_LINK_GUARD cycles more. //? Measured only on the native
+ *      (#578's report, docs/decisions.md), not on the console.
+ */
+
+// How a free stack reads its 16-bit count as a slot index.
+#define TASK_STACK_INDEX_SIGNED_16	0	// the count as a signed 16-bit number: FFFF is -1
+#define TASK_STACK_INDEX_UNSIGNED_16	1	// the count as it is: FFFF is 65535
+#define TASK_STACK_INDEX_LOW_8		2	// the count's low 8 bits, with no sign: 13F is 3F
+
+// The low byte TASK_STACK_INDEX_LOW_8 keeps.
+#define TASK_STACK_INDEX_LOW_8_MASK	0x00FF
+
+// A free stack: slots[] and its count, both the caller's. A take reads the count less one by take_index, a give the
+// count by give_index.
+typedef struct task_stack {
+	void **slots;
+	uint16_t *count;
+	uint8_t take_index;
+	uint8_t give_index;
+} task_stack_t;
+
+// Where an entry's links are, in bytes from its start, and a block's chain link from the block's start.
+typedef struct task_list_layout {
+	uint16_t next_at;
+	uint16_t prev_at;
+	uint16_t func_at;
+	uint16_t blocks_at;
+	uint16_t block_next_at;
+} task_list_layout_t;
+
+// The options of a list over the caller's memory.
+#define TASK_LIST_FUNC_NO_ARGUMENT	0x0001	// the function is called with no argument
+#define TASK_LIST_LINK_WRITES_ALONE	0x0002	// a neighbour's link written alone, the last write before an error
+
+// The instructions that write nothing after a link write alone. //? 4 is more than any count measured (two, three
+// in a delay slot); what the console completes after an erring write in sound RAM is #364's console probe.
+#define TASK_LIST_LINK_GUARD		4
+
+// A function of a list over the caller's memory, as func_at holds it.
+typedef void (*task_entry_func_t)(void);
+
+// A list over the caller's memory: where its entries, blocks, heads, free stacks and links are, and its options.
+typedef struct task_list_memory {
+	void *entries;
+	uint32_t entry_size;
+	void *blocks;
+	uint32_t block_size;
+	task_stack_t entry_stack;
+	task_stack_t block_stack;
+	void **first;
+	void **last;
+	void **running;
+	task_list_layout_t layout;
+	uint32_t options;
+} task_list_memory_t;
+
+// A link, a head or a slot, read and written as a pointer whatever the caller's type there is: may_alias, so
+// -fstrict-aliasing doesn't move these accesses past the caller's own.
+typedef void *__task_link_t __may_alias;
+typedef task_entry_func_t __task_func_link_t __may_alias;
+
+#define __TASK_LIST_STR(x)	#x
+#define __TASK_LIST_XSTR(x)	__TASK_LIST_STR(x)
+
+static inline __task_link_t * __always_inline
+__task_link_at(const void *base, uint32_t at)
+{
+	return (__task_link_t *)((uintptr_t)base + at);
+}
+
+static inline void * __always_inline
+__task_link_get(const void *base, uint32_t at)
+{
+	return *__task_link_at(base, at);
+}
+
+static inline void __always_inline
+__task_link_put(void *where, void *value)
+{
+	*(__task_link_t *)where = value;
+}
+
+// A neighbour's link: alone or plain C (THE LINK WRITES ALONE). Alone, one mov.l of its own, which GCC never puts in
+// a delay slot, the "memory" clobber keeping every other access on its side, and the guard after it.
+static inline void __always_inline
+__task_link_neighbour(const task_list_memory_t *memory, void *base, uint32_t at, void *value)
+{
+	__task_link_t * const where = __task_link_at(base, at);
+
+	if ((memory->options & TASK_LIST_LINK_WRITES_ALONE) != 0) {
+		__asm__ volatile (
+			"mov.l	%1,@%0\n"
+			"\t.rept	" __TASK_LIST_XSTR(TASK_LIST_LINK_GUARD) "\n"
+			"\tnop\n"
+			"\t.endr"
+			: : "r" (where), "r" (value) : "memory");
+	} else {
+		*where = value;
+	}
+}
+
+// The slot a count names, by the rule given (TASK_STACK_INDEX_*).
+static inline int32_t __always_inline
+__task_stack_index(uint8_t rule, uint16_t count)
+{
+	switch (rule) {
+	case TASK_STACK_INDEX_SIGNED_16:
+		return (int16_t)count;
+	case TASK_STACK_INDEX_LOW_8:
+		return count & TASK_STACK_INDEX_LOW_8_MASK;
+	default:
+		return count;
+	}
+}
+
+// The last given back, or NULL, with the count left, only at 0 (THE FREE STACK).
+static inline void * __always_inline
+task_stack_take(const task_stack_t *stack)
+{
+	uint16_t count = *stack->count;
+
+	if (count == 0) {
+		return NULL;
+	}
+
+	count--;
+	*stack->count = count;
+
+	return ((__task_link_t *)stack->slots)[__task_stack_index(stack->take_index, count)];
+}
+
+// The item at the slot the count names, then the count plus one, in 16 bits (THE FREE STACK).
+static inline void __always_inline
+task_stack_give(const task_stack_t *stack, void *item)
+{
+	const uint16_t count = *stack->count;
+
+	((__task_link_t *)stack->slots)[__task_stack_index(stack->give_index, count)] = item;
+	*stack->count = (uint16_t)(count + 1);
+}
+
+// Slot i the item i of `items`, item_size bytes apart, for count items; the count set to count.
+static inline void __always_inline
+task_stack_fill(const task_stack_t *stack, void *items, uint32_t item_size, uint32_t count)
+{
+	for (uint32_t i = 0; i < count; i++) {
+		((__task_link_t *)stack->slots)[i] = (void *)((uintptr_t)items + (i * item_size));
+	}
+
+	*stack->count = (uint16_t)count;
+}
+
+// Empties the list (first and last NULL) and fills each stack with its pool's entry_count entries and block_count
+// blocks; writes nothing else (not `running`, no byte of the entries or blocks).
+static inline void __always_inline
+task_list_memory_start(const task_list_memory_t *memory, uint32_t entry_count, uint32_t block_count)
+{
+	__task_link_put(memory->first, NULL);
+	__task_link_put(memory->last, NULL);
+
+	task_stack_fill(&memory->entry_stack, memory->entries, memory->entry_size, entry_count);
+	task_stack_fill(&memory->block_stack, memory->blocks, memory->block_size, block_count);
+}
+
+// An entry from the free stack, not linked and with nothing written in it; NULL when none is free.
+static inline void * __always_inline
+task_list_memory_entry_take(const task_list_memory_t *memory)
+{
+	return task_stack_take(&memory->entry_stack);
+}
+
+// The entry back to the free stack; nothing else is written, its links and its blocks included.
+static inline void __always_inline
+task_list_memory_entry_give(const task_list_memory_t *memory, void *entry)
+{
+	task_stack_give(&memory->entry_stack, entry);
+}
+
+// The entry's blocks link NULL and its func (THE LINKS).
+static inline void __always_inline
+__task_list_memory_fields(const task_list_memory_t *memory, void *entry, task_entry_func_t func)
+{
+	__task_link_put(__task_link_at(entry, memory->layout.blocks_at), NULL);
+	*(__task_func_link_t *)((uintptr_t)entry + memory->layout.func_at) = func;
+}
+
+// An entry taken and added at the end with func (THE LINKS); NULL, and nothing changes, when none is free.
+static inline void * __always_inline
+task_list_memory_add(const task_list_memory_t *memory, task_entry_func_t func)
+{
+	void * const entry = task_list_memory_entry_take(memory);
+
+	if (entry == NULL) {
+		return NULL;
+	}
+
+	void * const last = *(__task_link_t *)memory->last;
+
+	__task_list_memory_fields(memory, entry, func);
+	__task_link_put(__task_link_at(entry, memory->layout.prev_at), last);
+	__task_link_put(__task_link_at(entry, memory->layout.next_at), NULL);
+
+	if (last == NULL) {
+		__task_link_put(memory->first, entry);
+	} else {
+		__task_link_put(__task_link_at(last, memory->layout.next_at), entry);
+	}
+	__task_link_put(memory->last, entry);
+
+	return entry;
+}
+
+// An entry taken and added right after `after`, through after's own next (THE LINKS); NULL, and nothing changes,
+// when none is free.
+static inline void * __always_inline
+task_list_memory_add_after(const task_list_memory_t *memory, void *after, task_entry_func_t func)
+{
+	void * const entry = task_list_memory_entry_take(memory);
+
+	if (entry == NULL) {
+		return NULL;
+	}
+
+	void * const next = __task_link_get(after, memory->layout.next_at);
+
+	__task_list_memory_fields(memory, entry, func);
+	__task_link_put(__task_link_at(entry, memory->layout.prev_at), after);
+	__task_link_put(__task_link_at(entry, memory->layout.next_at), next);
+
+	if (next == NULL) {
+		__task_link_put(memory->last, entry);
+	} else {
+		__task_link_neighbour(memory, next, memory->layout.prev_at, entry);
+	}
+	__task_link_put(__task_link_at(after, memory->layout.next_at), entry);
+
+	return entry;
+}
+
+// The entry out of the list through its own links, which it keeps (THE LINKS); it isn't given back.
+static inline void __always_inline
+task_list_memory_unlink(const task_list_memory_t *memory, void *entry)
+{
+	void * const prev = __task_link_get(entry, memory->layout.prev_at);
+	void * const next = __task_link_get(entry, memory->layout.next_at);
+
+	if (prev == NULL) {
+		__task_link_put(memory->first, next);
+	} else {
+		__task_link_neighbour(memory, prev, memory->layout.next_at, next);
+	}
+
+	if (next == NULL) {
+		__task_link_put(memory->last, prev);
+	} else {
+		__task_link_neighbour(memory, next, memory->layout.prev_at, prev);
+	}
+}
+
+// The entry after this one, its next link.
+static inline void * __always_inline
+task_list_memory_next(const task_list_memory_t *memory, const void *entry)
+{
+	return __task_link_get(entry, memory->layout.next_at);
+}
+
+// Every entry's function, as THE RUN says.
+static inline void __always_inline
+task_list_memory_run(const task_list_memory_t *memory)
+{
+	const uint32_t next_at = memory->layout.next_at;
+
+	for (void *entry = *(__task_link_t *)memory->first; entry != NULL; entry = __task_link_get(entry, next_at)) {
+		__task_link_put(memory->running, entry);
+
+		const task_entry_func_t func = *(const __task_func_link_t *)((uintptr_t)entry + memory->layout.func_at);
+
+		if ((memory->options & TASK_LIST_FUNC_NO_ARGUMENT) != 0) {
+			func();
+		} else {
+			((void (*)(void *))func)(entry);
+		}
+	}
+}
+
+// A block from the free stack with its chain link NULL, or NULL when none is free (THE BLOCKS).
+static inline void * __always_inline
+task_list_memory_block_take(const task_list_memory_t *memory)
+{
+	void * const block = task_stack_take(&memory->block_stack);
+
+	if (block != NULL) {
+		__task_link_put(__task_link_at(block, memory->layout.block_next_at), NULL);
+	}
+
+	return block;
+}
+
+// A block back to the free stack; nothing is written in it.
+static inline void __always_inline
+task_list_memory_block_give(const task_list_memory_t *memory, void *block)
+{
+	task_stack_give(&memory->block_stack, block);
+}
+
+// A chain of blocks back, from `block` along each chain link, each link read after its block is given back (NULL
+// gives nothing).
+static inline void __always_inline
+task_list_memory_block_chain_give(const task_list_memory_t *memory, void *block)
+{
+	for (; block != NULL; block = __task_link_get(block, memory->layout.block_next_at)) {
+		task_stack_give(&memory->block_stack, block);
+	}
 }
 
 __END_DECLS

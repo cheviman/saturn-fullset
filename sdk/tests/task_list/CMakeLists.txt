@@ -3,10 +3,12 @@
 #               task_list_copy over a copy of task_list.c built into the program, and task_list_control over the
 #               same copy with the run's step taken from the running task's own link once its function returns,
 #               which a task that closed itself no longer has: the run then ends there and skips the next task.
-#               sdk/tests/task_list.py configures it, builds the discs and runs them.
-# Version:      0.1.0
+#               sdk/tests/task_list.py configures it, builds the discs and runs them. task_list_over and
+#               task_list_over_control do the same for a list over the caller's memory (over.c, #578), the
+#               control with the free stack taken as a queue.
+# Version:      0.2.0
 # Created:      08-12-2026
-# Modified:     08-12-2026
+# Modified:     08-12-2026 (0.2.0: the list over the caller's memory, #578)
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -52,3 +54,34 @@ foreach(_disc IN ITEMS copy control)
 		IP_TITLE "SATURN-FULLSET TASK LIST"
 	)
 endforeach()
+
+# A list over the caller's memory (#578): task_list_over runs over.c over task_list.h's inline functions, and
+# task_list_over_control over a copy of task_list.h, put ahead of the stage's, whose free stack is taken as a queue:
+# a take returns the first slot and moves the rest down, so the first given back is the first taken, where
+# task_list.h's stack returns the last. A task_list.h without the take stops the configure.
+saturn_add_disc(task_list_over
+	SOURCES over.c
+	LIBRARIES task
+	IP_TITLE "SATURN-FULLSET TASK LIST"
+)
+set(_task_header "${SATURN_SDK}/janus/libtask/task_list.h")
+# No CMAKE_CONFIGURE_DEPENDS here: the stage's copy of the header already makes it one (libjanus.cmake), and a
+# second gives ninja two rules for it.
+file(READ "${_task_header}" _header)
+set(_stack_take "return ((__task_link_t *)stack->slots)[__task_stack_index(stack->take_index, count)];")
+string(FIND "${_header}" "${_stack_take}" _at)
+if(_at EQUAL -1)
+	message(FATAL_ERROR "task_list_over_control: ${_task_header} has no '${_stack_take}' to change")
+endif()
+string(REPLACE "${_stack_take}" "void * const first = stack->slots[0]; /* task_list_over_control: a queue */
+	for (uint32_t i = 0; i < count; i++) {
+		stack->slots[i] = stack->slots[i + 1];
+	}
+	return first;" _queue "${_header}")
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/queue/task_list.h" CONTENT "${_queue}" @ONLY NEWLINE_STYLE UNIX)
+saturn_add_disc(task_list_over_control
+	SOURCES over.c
+	LIBRARIES task
+	IP_TITLE "SATURN-FULLSET TASK LIST"
+)
+target_include_directories(task_list_over_control BEFORE PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/queue")

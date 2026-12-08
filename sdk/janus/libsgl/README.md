@@ -2,7 +2,7 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.11.2
+	Version:      0.11.3
 	Created:      28-11-2026
 	Modified:     07-12-2026 (0.6.3: SpriteBuf's entries and halves, sgl_list.py's counts, #509, #511; 0.7.0:
 	              slPerspective, the projection, the options of a face, #506, #507, #508; 0.7.1: both joined; 0.7.2:
@@ -12,7 +12,7 @@
 	              #547; 0.10.0: libsgl as SGL's face over our libraries, and the build's check of SGL's names, #484;
 	              0.11.0: the VDP2's registers are Janus's shadow, and which scroll functions call Janus, #571;
 	              0.11.1: why slLight and slSetDepthLimit keep their own code, #574; 0.11.2: libsgl
-	              keeps no working code of its own, #484)
+	              keeps no working code of its own, #484; 0.11.3: the events over libtask, #578)
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -271,12 +271,21 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     answers, #402) with `sgl_events/open.c`: its 22 parts, 179 tokens (the three with an entry's absolute address
     compared by their distances, as the disc lays its arrays out as the record's probe did) and 48 push lines,
     with no difference; its control, event.c giving an event back at RemainEvent[EventCount] as before #331,
-    differs in 18. s17's cycle counts are SGL's own code's and are not compared. event.c doesn't call libtask's
-    task list (`task_list.h`, #570), which gives a program the same capability with our names: a program on
-    SGL's face reads `EventNow`, an EVENT's `work` and `user` and a WORK's `next` where SGL's layout has them, and
-    which entry a take returns (the RemainEvent and RemainWork stacks' order) and how the counts index them are
-    SGL's interface (event.md, #331). libtask's tasks are taken by memb's mark and its functions get their task as
-    their argument: neither its layout nor its order is SGL's, so event.c stays SGL's own.
+    differs in 18. s17's cycle counts are SGL's own code's and are not compared. Every list and free-stack
+    operation is libtask's list over the caller's memory (`task_list.h`, #578): `event.c` hands it SGL's own
+    structures and choices and does no work of its own. EVENT's `work`, `next`, `before` and `exad` and WORK's
+    `next` are the layout's offsets; EventTop, EventLast and EventNow its heads and running place; RemainEvent and
+    RemainWork with EventCount and WorkCount its two free stacks, each read as event.md says (`TASK_STACK_INDEX_*`:
+    takes at the signed count less one, an event given back at the count's low byte, a work at the unsigned count
+    by slCloseEvent, and at the signed one through a second descriptor of RemainWork by slReturnWork); its run goes
+    on from the running event's own link (task_list.h, THE RUN), and functions with no argument and the
+    neighbours' link writes alone (#364's s9) are its options. The description is a constant and libtask's calls
+    are inline, so each folds SGL's offsets in: the calls cost what event.c's own code did (docs/decisions.md).
+    slInitEvent is `task_list_memory_start`, slGetEvent and slReturnEvent the entry take and give, slSetEvent and
+    slSetEventNext the adds, slCloseEvent the unlink, the entry's give and its chain of works given back, in that
+    order, slExecuteEvent the run, slGetWork the block take, slReturnWork `task_stack_give`. The two controls
+    change what `event.c` hands to libtask: the open disc's gives an event back at the unsigned count, s9's drops
+    `TASK_LIST_LINK_WRITES_ALONE`.
   - **the list, sprite and polygon** (`list.c`, `sprite.c`, `polygon.c`, `list_internal.h`, #271): a call takes its
     place in the frame, slSynch draws the models, sorts each window's commands and leaves the list ready, and the
     V-blank-out that follows puts it in VDP1 VRAM from table 3 on, then END, with nothing written past it. The keys,

@@ -8572,6 +8572,44 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   passes with libtask in it. **Not measured:** the cycles of each call (task_list.h says so); Linux and macOS (the
   join's).
 
+### A list over the caller's memory in libtask, and SGL's events over it (#578, #484, 08-12-2026)
+
+- **What:** `task_list.h` gains a second kind of list, described by a `task_list_memory_t`: the entries and blocks
+  are the caller's arrays; each entry's links (next, prev, function, first block) and a block's chain link are at
+  offsets the caller states, and the list writes nothing else in them; the heads and the running entry are the
+  caller's pointers; each pool is a free stack of the caller's (`task_stack_t`: slots and a 16-bit count), the last
+  given back the first taken, in place of memb's mark, and each operation reads the count as a slot index by the
+  rule its descriptor names (`TASK_STACK_INDEX_SIGNED_16`, `_UNSIGNED_16`, `_LOW_8`). Its run keeps nothing of its
+  own: it goes on from the running entry's next link as it is when the function returns, and an unlink doesn't
+  write the entry's own links, so a running entry that unlinks itself is followed by what its next still holds.
+  Options: `TASK_LIST_FUNC_NO_ARGUMENT` (the function finds its entry at the running place) and
+  `TASK_LIST_LINK_WRITES_ALONE` (each write to a neighbour's link reached through an entry's link is one mov.l
+  followed by `TASK_LIST_LINK_GUARD` nops, so on the SH-2's late address error it is the last write that reaches
+  memory: SH7604 section 4.3.2, #162, #233). The default list (task_t, memb, the run's kept `run_next`) is the
+  same code as #570's, untouched.
+- **Why a second kind and not options on task_list_t.** The first draft put every option on task_list_t, read at
+  run time: event.c's calls then cost 2 to 3.3 times SGL's own code on the native (slSetEvent 135 cycles against
+  41, slCloseEvent 110 against 48). The list over the caller's memory is inline functions over a description the
+  caller declares `const`: GCC folds its offsets and options into each call, and the default list keeps its code.
+- **libsgl's `event.c` is SGL's structures handed to it**, and nothing else: EVENT's and WORK's offsets, EventTop,
+  EventLast and EventNow as heads and running place, RemainEvent and RemainWork with their counts as the stacks,
+  read as event.md says (takes at the signed count less one, an event given back at the low byte, slCloseEvent's
+  works at the unsigned count, slReturnWork's through a second descriptor at the signed one), and which call each
+  function is: slCloseEvent is the unlink, the entry's give and its works' chain given back, in that order.
+- **Measured** (Windows, the round's native `s484-base`, BIOS 1.01a U): `py sdk/tests/task_list.py <build>`: the
+  91 lines of the default discs as before, their control failing as before; task_list_over gives the 44 lines
+  task_list.h's rules give for the new kind (written from the header: the start, takes and gives, links at
+  offsets that aren't the start, the run's adds and unlinks from inside, an empty run, blocks and their chain,
+  each index rule at FFFF, 0101, 013F, 00FF and 0100, functions with and without their entry), and its control
+  (a copy of task_list.h whose stack is taken as a queue) fails at the first take, its program differing.
+  `py sdk/tests/sgl_events.py <build>`: every scenario, s9's sound RAM and the open record's 22 parts and 48
+  push lines with 0 differences, as before; the open control (the event stack given at the unsigned count)
+  differs in 18 places and s9's plain control (no `TASK_LIST_LINK_WRITES_ALONE`) lets the second write out, as
+  before. Cycles per call (FRT at /8 around 512 calls, least of five rounds; a probe outside the repo linking
+  the old event.c or the new one): slSetEvent 40.65 old, 40.70 new; slExecuteEvent per event 24.40, 24.43;
+  slCloseEvent 48.12, 48.07; slGetWork 20.78, 22.81; slReturnWork 9.50, 9.53. **Not measured:** the console;
+  Linux and macOS (the join's).
+
 ### draw_list's windows and its refusing mode (#572, 08-12-2026)
 
 - **A frame's list can hold more than one window** (`draw_list_window_open`): each window is a user clipping
