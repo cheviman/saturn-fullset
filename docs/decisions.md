@@ -8502,6 +8502,90 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   again once it was taken out. Linux (WSL, cmake 3.28.3, the same toolchain built for Linux, the sources
   from the Windows tree) gives the same lines. **Not measured:** macOS.
 
+- **dram_cart_init turns on CS0's external wait: a SAROO late on a read holds it with WAIT and, without the wait, the
+  SCU takes the bus's last half-word** (08-12-2026, #29, console round con-r5; measured with `cart_reads` 0.2). The console run of `perf_meter_times_console` (from 83546f08,
+  SAROO folder `R-29 perfmeter 83546f0`, US Saturn with a SAROO, photo `R-29-perfmeter-start-assert.jpg`) stopped
+  after START on tlsf.c's `"!block_is_last(block)"` (line 453, `block_next`, master). With the disc's ELF: pc
+  06004160 `__assert_func`, caller 06013F0E in `tlsf_pool_walk`, r10 0600FAAC `_tlsf_walker` of
+  `dram_cart_heap.c`, r9 22800000 and r8 227FFFFC: the walk of the cartridge's 4 MB heap reached its last block
+  (0x227FFFF8), and the loop's guard and `block_next` read that block's size word twice in a row, the first > 3 and
+  the second 2 (r2 0 after the flags). Every size before it was read right.
+  - **The cartridge is there.** The SAROO's firmware leaves the slot as a 4 MB RAM cartridge by default
+    (`cdblock_on`/`cdblock_off` write `CS0_RAM4M`, tpunix/SAROO `Firm_Saturn/cdblock.c`); its FPGA answers FF5CH at
+    the ID (`FPGA/SSMaster.v`) and serves CS0 from SDRAM. Sebas's `saroocfg.txt` has no `exmem_*`. The detection was
+    right (ID 5C, 4 MB at 22400000); the lead "a heap in a cartridge that isn't there" is dead.
+  - **The cause, from the SAROO's source and measured below**: it serves the A-bus through an 8-byte line (`FPGA/cachebus.v`); on a miss
+    it pulls WAIT low until the SDRAM answers and its `rdata` register keeps the previous read's data meanwhile.
+    libyaul's ASR0, 23301FF0H, has CS0's external wait off (A0EWT, bit 28: SCU User's Manual p.13, Figure 1.20, item
+    4), so the SCU takes the data after 3 waits whatever WAIT says. The last block is a new line: read late, it gives
+    the free block's size, read just before. The SAROO's own firmware writes 38803880H, A0EWT on.
+  - **The fix**: `DRAM_CART_ASR0` = libyaul's value with A0EWT, 33301FF0H; the rest of libyaul's waits and AREF
+    kept, `//?` (no manual page gives the RAM cartridge's DRAM timing). A cartridge that never pulls WAIT low is
+    unchanged: WAIT is one pin for CS0 and CS1, and libyaul's value already had CS1's on. `//?` whether A0EWT costs a
+    real cartridge a clock (Figure 3.29's chart is lost to the md's OCR), and what a read of the write-only ASR0 and
+    AREF returns (libyaul puts them back from those reads).
+  - **Native**: it has no SAROO and no ASR0 model, so it can't show it: the 83546f08 disc with START at 1500, 1800
+    and 2100 runs on with `--cart ram-4m` (meter `CART 57524 used 4136780 free`), `ram-1m` and `none`.
+  - **Measured**: `sdk/tests/dram_cart`'s host test (MSVC, 08-12-2026) passes 20 of 20 and its control, 83546f08's `dram-cart.c` built in the same test, fails 18 of 20, on the two A0EWT checks (4 MB and 1 MB). The native (r11-join's chevoz_headless, BIOS 1.01a (U)): `cart_reads` with `--cart ram-4m` reaches `complete` within 4,000 frames with every count 0, wait off included (12,582,912 reads a setting, control 786,432), the answer of a cartridge that never holds WAIT; with `--cart none` it says `no RAM cartridge`. The rebuilt `perf_meter_times_console`, START pressed twice (1500, 1800), shows the meter at frame 2000 with `--cart ram-4m` (`CART 57524 used 4136780 free`), `ram-1m` (991052 free) and `none` (no CART row), as 83546f08's disc does; with its symbols, WRAM-H's use goes from 240,548 to 325,636 bytes
+  - **Measured on the console** (`#issuecomment-7525557047`).
+    - `cart_reads` 0.1.0 (SAROO folder `A-29 cartreads 0212134`) read the whole cartridge word after word under A0EWT
+      off, on and the SAROO's 38803880H: no read wrong in reps 1-5 (10,485,760 reads a setting, control 0; rep 6 not
+      photographed). Each of its misses was the next line of an open SDRAM row with the drive idle: that read doesn't
+      show it.
+    - `cart_reads` 0.2.0 (`A-29 cartreads2 1437846`) reads the crash's own pattern: tlsf_pool_walk's two reads of each
+      size word over perf_meter's heap (`0000D434 003F1F4D 00000002` at `22400C74 2240E0AC 227FFFFC`), and the last
+      size word twice after a far read, under the three settings with the CD idle and with the slave reading the disc,
+      each condition in every position, a low work RAM control and a self-check (800 of 800). Two runs (reps 1-5,
+      then all six): **wait off gave wrong reads in every rep**, 149 and 173 with the CD idle, 8,316 and 9,869 with
+      it reading (about 30 and 1,650 a rep); **wait on and the SAROO's value gave none** (over 5.1M reads each on run
+      2, idle and reading), control 0. The second read of a word was never wrong; the first after a jump was, as the
+      crash's guard read. Both runs' first wrong read was the last size word, 00000002 read as 802A0002 after
+      B444802A and as BE710002 after 9BA9BE71: the upper half the previous read's lower half, the lower half right.
+      98 % of the wrong reads are of that kind; the rest, only with the CD reading, are `//?` (the slave's CS2 reads
+      on the bus is the likely source, not measured).
+    - **perf_meter on the console, three discs, 08-12-2026**:
+      - E: 83546f08's disc, A0EWT off, no symbols.
+      - W: `perf_meter_times_console_wait_off`, the A0EWT disc with ASR0 put back to 23301FF0H, its one-bit control.
+      - F: the A0EWT disc.
+
+      Every SD folder and file had a name of its own. E is told apart by its meter (WRAM-H 240,848 used against
+      329,696) and W from F by the crash screen (`_tlsf_walker` r10 0600FAAC on E and F, 0600FABC on W).
+
+      Results:
+      - Last batch, interleaved E, W, F, F, W, E, fresh boot each, about 10 START presses then a minute unattended:
+        - E crashed unattended in `light` and about 30 s in.
+        - W crashed unattended in `light` and at the first START.
+        - F ran clean both times.
+      - With the earlier runs: **wait off crashed in 6 runs of 6 (E 4, W 2), wait on in none of 3** (one-sided
+        Fisher p = 1/84; 1/15 for the counterbalanced batch alone).
+      - Every crash was the same assert with r8 227FFFFC, r9 22800000.
+      - One crash, after `heavier`, came from a disc not known (two folders then shared a file name) and is not
+        counted.
+
+      W's named backtrace gives the path: `perf_meter_update` → `_text_step` → `_row_make` → `_zone_put` →
+      `perf_meter_memory_get` → `_heap_free_get` → `mm_stats_walk` → `__mm_stats_dram_cart_walk` → `tlsf_pool_walk`
+      (tlsf.c:935) → `block_next`. Every page redraw walks the cartridge heap three times, since `mm_stats_walk` walks
+      every heap for each of the WRAM-H, WRAM-L and CART rows and only the walker filters. W's two crashes were in the
+      WRAM-H row's walk (perf_meter.c:782) and in the WRAM-L row's (:786). That is why it crashes with nothing
+      pressed.
+  - **The steps on the console** (videos `R-29-perfmeter-1/2/3.mp4`, the same disc without START, read at 2 frames a
+    second): work light 3,164-3,173 us (native 3,165), heavier 6,142-6,143 (6,142), late_list 12,094-12,104
+    (12,102), job 6,216-6,228 (6,209), longer_job 6,167 (6,206), long_frame 24,739-24,747 (24,780); SLAVE
+    light_marked 1,496-1,497 (1,492), heavier 2,985 (2,980), longer_job 4,474 (4,469); VDP1 181-182 (205); FRC reads
+    that go back 0; CART 57,524 used, 4,136,780 free on both. Between steps the loops cost 0.2975-0.2978 us an
+    iteration on both CPUs (heavier - light over 10,000, late_list - heavier over 20,000, longer_job - light_marked
+    on the slave): 8 cycles at 26.8741 MHz, as the README's figures assume. The README's minimums are each step's
+    loops alone; master's work is ~190 us above them on the console and on the native alike (330 in long_frame), more
+    than the "few tens" the README says. **Every step with a VDP1 list took 2 fields on the console** (FRAME
+    33,423-33,437 us, sync 216-225 us), where the native takes 1 (16,715 us, sync 118-119) but in long_frame and cut;
+    `nothing`, with no list, took 1 on both (B-29's photos, `#issuecomment-7525120242`): left to the VDP1 sync's
+    issues (#527's CEF guard, #551), not worked here. B-29's photos also give the VDP1's own times against the
+    native's model, few polygons 181-183 us (205), many 8,188 (9,559), end_only 18 (14), for #428; and `automatic`,
+    right after `cut`, read `>27653` on the console and 14,238 on the native: the console's VDP1 seems to go on with
+    the cut list's self-linked polygon (perf_meter_test.h's `//?` on CUT), free again by `shown`'s second page.
+  - The console discs carry their crash symbols (`CRASH_SYMBOLS ON`): perf_meter's console disc said "this program
+    has no symbols", as Release builds have none by default.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

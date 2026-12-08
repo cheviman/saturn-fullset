@@ -2897,6 +2897,33 @@ cmake --build build/smpc --config Release
 ctest --test-dir build/smpc -C Release --output-on-failure
 ```
 
+The check of libjanus's RAM cartridge detection, built the same way over a modelled A-bus: a 4 MB cartridge (ID
+5CH, what a SAROO answers by default) and a 1 MB one with its DRAM mirrored are found with their size and first byte,
+an ID that is neither touches no DRAM and puts the SCU's A-bus settings back, and the settings written for a cartridge
+have CS0's external wait on, so a cartridge that holds a read with WAIT, as the SAROO does while its SDRAM is late,
+gives its data and not the previous read's (#29; [`tests/dram_cart/dram_cart_test.c`](tests/dram_cart/dram_cart_test.c)).
+`DRAM_CART_DIR` points it at another copy of `dram-cart.c`: the control is 83546f08's, which fails the external wait:
+
+```
+cmake -S sdk/tests/dram_cart -B build/dram_cart
+cmake --build build/dram_cart --config Release
+ctest --test-dir build/dram_cart -C Release --output-on-failure
+```
+
+Its console side, [`tests/cart_reads`](tests/cart_reads), a disc for a console with a RAM cartridge in the slot (a
+SAROO is one by default). It lays the cartridge's heap out as perf_meter_times_console's (one block of 54,321 bytes
+taken, the rest free, TLSF's last block at the cartridge's last word) and reads it as tlsf_pool_walk does, each size
+word twice with a walker call between, and reads the last size word twice right after a word far away in the free
+block. Each of six conditions, three ASR0 settings (CS0's external wait off as 83546f08's, on as Janus's since #29, and
+the SAROO firmware's own) with the CD idle and with the slave reading the disc, takes every position once in six reps.
+The control is the same reads of a copy in low work RAM, whose answer is known: none wrong; a self-check against a
+planted wrong answer must catch every read before the reps start. The screen gives each rep's wrong reads, and the
+totals by kind (the walk's first read, its second, the far pairs) with those that gave the previous read's data
+(stale), and the first wrong read. Built as a project (its CMakeLists.txt says how); on the native every count is 0,
+as it models no cartridge that holds a read, and it ends by frame 4,820 with the US BIOS. On a SAROO (#29, two runs)
+the wait off gave wrong reads in every rep, about 30 with the CD idle and 1,650 with it reading, and the other two
+settings and the control none; version 0.1.0, the whole cartridge read word after word, found no read wrong.
+
 The check of libjanus's VDP2 scroll screen setters, built the same way: a screen set as cells after
 being a bitmap, or after other cells, must be left with the same VDP2 registers as the same screen set
 as cells from the start, and a screen set as a bitmap must get its size and colour count in the bits

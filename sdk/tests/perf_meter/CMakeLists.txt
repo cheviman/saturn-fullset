@@ -3,9 +3,9 @@
 #               (times.c) and that show and hide it over a program's own plane, sprites and colours (screen.c).
 #               sdk/tests/perf_meter.py configures it, runs the discs and compares them with the emulator's cycles
 #               and dumps.
-# Version:      0.1.1
+# Version:      0.1.3
 # Created:      30-11-2026
-# Modified:     02-12-2026 (#388: the times discs fill sound RAM)
+# Modified:     08-12-2026 (#29: the console disc carries its crash symbols; its wait-off control)
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -20,13 +20,20 @@ if(NOT SATURN_SDK)
 endif()
 add_subdirectory("${SATURN_SDK}" sdk)
 
-# A disc: its name, its sources and, after DEFINES, its program's definitions.
+# A disc: its name, its sources and, after DEFINES, its program's definitions. SYMBOLS: the crash screen gives
+# functions and lines, for a disc that runs on a console, where that screen is all there is to read (#29: the first
+# console run stopped on an assert whose screen said "this program has no symbols").
 function(_disc name)
-	cmake_parse_arguments(PARSE_ARGV 1 arg "SOUND" "" "SOURCES;DEFINES")
+	cmake_parse_arguments(PARSE_ARGV 1 arg "SOUND;SYMBOLS" "" "SOURCES;DEFINES")
+	set(_symbols "")
+	if(arg_SYMBOLS)
+		set(_symbols CRASH_SYMBOLS ON)
+	endif()
 	saturn_add_disc(${name}
 		SOURCES ${arg_SOURCES}
 		LIBRARIES meter layer2d
 		IP_TITLE "SATURN-FULLSET PERF METER"
+		${_symbols}
 	)
 	target_compile_definitions(${name} PRIVATE ${arg_DEFINES})
 	# times.c fills sound RAM after the driver (#388).
@@ -39,7 +46,9 @@ endfunction()
 # console: the steps go round with the meter shown, and START hides it.
 set(_times times.c "${SATURN_SDK}/tests/frt_perf/loops.sx")
 _disc(perf_meter_times SOUND SOURCES ${_times})
-_disc(perf_meter_times_console SOUND SOURCES ${_times} DEFINES TEST_CONSOLE=1)
+_disc(perf_meter_times_console SOUND SYMBOLS SOURCES ${_times} DEFINES TEST_CONSOLE=1)
+# Its control on a console with a SAROO (#29): the same disc with CS0's external wait off, as before #29.
+_disc(perf_meter_times_console_wait_off SOUND SYMBOLS SOURCES ${_times} DEFINES TEST_CONSOLE=1 TEST_CART_WAIT_OFF=1)
 
 # Their controls: the program doesn't take the new figures, and the library (its source built in, so ld takes none
 # of libmeter's) counts with FRC alone.
