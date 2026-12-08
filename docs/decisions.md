@@ -8672,7 +8672,16 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - **The times don't move**: `cd_block_sectors_read()`'s three reads 671.5, 299.9 and 677.5 ms before and after. #34's
     reads (`compress.py`, medians of 7 reps, read ms, before -> after): A.BIN (106,780 bytes today) copy 360.7 -> 360.7,
     PCM8 275.2 -> 275.2, the corpus copy 815.6 -> 816.3 (+0.09%, inside the files' spreads), LZSA2 261.0 -> 260.6.
-  - Not measured: the SAROO with this code, left to a console session (#439); Linux and macOS.
+  - **On the SAROO (08-12-2026, closes #392)**: `compress` 0.2.1 built from 83546f08 (this code), SD folder `I-392
+    compress 83546f0`, 13 photos. Every read gave the build's bytes: `files 12 failures 0`, all 84 streams' status
+    `00` (7 reads each, the 12 opening reads and the flipped byte's 2, each against the CRC). The race was never
+    seen, with the old code either. Each sector costs ~0.1 ms more on long streams: A.BIN as it is 56.2 ms for 53
+    sectors, 1.060 ms a sector, against 0.2.0's 41.9 for 44 (0.952, +11.4%); on streams byte for byte 30-11's
+    (`R-34 compress af55f4f0`, old code) PCM8's copy 38.6 -> 43.2 ms (40 sectors, +11.9%), its Huffman 34.2 -> 38.2
+    (+11.7%), MTEX's copy 11.0 -> 11.7 (8 sectors). Their unpacking into high work RAM and VDP1 VRAM is 30-11's to
+    the tenth, so the reads alone moved. At a 2x drive's 6.7 ms a sector the same 0.1 ms is ~1.6%: not measured
+    without a drive (#324). Not measured either: an interleaved A/B (the two discs are 8 days apart, same console,
+    SAROO and SD); Linux and macOS.
 - **#325's queued write buffer and separate refresh are SDRAM's; any other write keeps the buffer to its end**
   (03-12-2026, #228, r6's join). On the join (499f1f38) `sdk/tests/compress.py`'s control failed: a memcpy into VDP2
   VRAM, display off, 6.08 cycles a longword against the console's 6.22 (29-11-2026). The same disc on five builds:
