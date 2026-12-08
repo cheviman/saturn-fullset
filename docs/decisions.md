@@ -8509,7 +8509,9 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   equivalente con interfaz, es hacer cualquier cosa"). Where an SGL function gives exactly what one of ours gives,
   libsgl calls ours. Where the result differs, ours gains what it lacks: an option, a lower-level call, or memory or a
   table the caller gives, each stated by its arithmetic or by the hardware and never by SGL, and libsgl calls it with
-  SGL's choices. This replaces the round's first rule ("libsgl keeps its own, with a comment saying why"): what the
+  SGL's choices. libsgl computes nothing, not even an argument ("tiene que ser la nuestra que lo haga, y que con una
+  interfaz lo lea"): how SGL reads a value (a count signed, unsigned or by its low byte, which bits of an argument
+  reach a register) is an option of ours, and libsgl passes the option and its raw value. This replaces the round's first rule ("libsgl keeps its own, with a comment saying why"): what the
   round #569-#574 left on libsgl's own code is #576 (a 16-bit sine and tangent, math.c and perspective.c), #577
   (sprite_turn's rounding, extent and centre, slDispSpriteHV), #578 (libtask in the caller's memory, event.c), #579
   (draw_list in the caller's work area, list.c), #580 (mic3d's light and depth rules, slLight and slSetDepthLimit) and
