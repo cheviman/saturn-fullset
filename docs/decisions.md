@@ -8087,6 +8087,23 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 - **Into the Saturn (#61, #62) doesn't change:** a game recompiled to the Saturn is checked in chevoz, which is the
   machine it targets.
 
+### main gets argc 0 and argv {NULL} (#499, 08-12-2026)
+
+- **The rule** (C17 5.1.2.2.1): with no command line, a hosted `main(int argc, char *argv[])` gets argc 0 and
+  argv[0] a null pointer, and argv's strings and array are the program's to modify. Janus's start declared
+  `int main(void)` and called it so: a `main(int, char *[])` took whatever r4 and r5 held.
+- **Measured before the change** (bb545e51's `init.c` put back, the link's `-Werror` dropped in a scratch copy): argc
+  0x060E6BD4, argv NULL, on the native. libGimbal's scenario read a string at 0xFFFFFFE0 from such an argv (#95).
+- **Now**: `__sys_init` declares `extern int main();`, with no prototype, which both of C's forms are compatible with
+  (C17 6.7.6.3p15), and calls it through a pointer with argc 0 and a writable `{ NULL }`. A prototyped
+  `main(int, char *[])` declaration gave every `main(void)` program `-Wlto-type-mismatch`; the unprototyped one
+  gives none (checked on the blend, files and hello samples).
+- **The check** (`sdk/tests/main_args.py`): three discs with `-Werror` at compile and link, `main(int, char **)`,
+  `main(void)`, and the control, which calls the same `main` with r4 and r5 as the old start left them. 6 checks pass;
+  `--control old-call` fails 4 of 5 (argc 101608404, argv 0), as it must. libGimbal's fork drops its own argc and
+  argv (b643496, branch `r11-libc-saturn`) and its 13 discs pass as before. Not measured: Linux and macOS (the
+  round's join), the console.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

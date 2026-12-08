@@ -1,0 +1,108 @@
+"""
+Name:         sci_project.py
+Description:  Builds a test project of sdk/tests as the repository's build of the sdk was built, runs its discs on the
+              native emulator with --sci-out and gives back the lines each disc's master printed
+Version:      0.1.0
+Created:      08-12-2026
+Modified:     08-12-2026
+Author:       Sebastian Toyos
+
+memalign.py's steps (#334), taken out for the start and C library tests of #497, #498 and #499, which build one
+project and read its stdout: the sdk, the toolchain and the other settings come from the reference's CMakeCache.txt,
+and the cmake that configured it builds the project (CMAKE in the environment overrides it).
+"""
+
+import os
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+import buildlog
+from sci_out import parse_sci_out, read_cache
+
+
+class ProjectError(Exception):
+	"""A step that failed, with what to print."""
+
+
+def sdk_folder(build):
+	"""The sdk folder and the cache entries of the repository's build of the sdk. Raises ProjectError."""
+	cache = Path(build).resolve() / "CMakeCache.txt"
+	if not cache.is_file():
+		raise ProjectError(f"not found: {cache}")
+	entries = read_cache(cache)
+	for name in ("CMAKE_HOME_DIRECTORY", "CMAKE_TOOLCHAIN_FILE", "CMAKE_GENERATOR"):
+		if not entries.get(name):
+			raise ProjectError(f"FAIL: {name} not in CMakeCache.txt")
+	# The sdk folder comes from the build's own cache, never from the script's location.
+	return Path(entries["CMAKE_HOME_DIRECTORY"]), entries
+
+
+def build(entries, project, base, extra=()):
+	"""Configures and builds the project in base/build. Raises ProjectError."""
+	sdk = Path(entries["CMAKE_HOME_DIRECTORY"])
+	cmake = os.environ.get("CMAKE") or entries.get("CMAKE_COMMAND") or "cmake"
+	configure = [cmake, "-S", str(project), "-B", str(base / "build"),
+		"-G", entries["CMAKE_GENERATOR"],
+		"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],
+		f"-DSATURN_SDK={sdk.as_posix()}",
+		"-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF", *extra]
+	for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
+		if entries.get(name):
+			configure.append(f"-D{name}={entries[name]}")
+	for cmd in (configure, [cmake, "--build", str(base / "build")]):
+		r = subprocess.run(cmd, capture_output=True, text=True)
+		if r.returncode:
+			raise ProjectError(buildlog.command_failure(cmd, r))
+
+
+def run_disc(run, base, disc, frames, extra=()):
+	"""Runs base/build/<disc>.cue for frames frames and returns the master's text split into lines. Raises
+	ProjectError."""
+	return [line for (_, line) in run_disc_frames(run, base, disc, frames, extra)]
+
+
+def run_disc_frames(run, base, disc, frames, extra=()):
+	"""As run_disc, each line with the frame its first character left the master's SCI in (the frame of the line's
+	newline for an empty line; None for the text after the last newline). Raises ProjectError."""
+	cue = base / "build" / f"{disc}.cue"
+	if not cue.is_file():
+		raise ProjectError(f"FAIL: {cue} was not built")
+	out_file = base / f"{disc}-sci-out.txt"
+	cmd = [str(run.path), str(cue), str(frames), run.bios, "--sci-out", str(out_file), *extra]
+	r = subprocess.run(cmd, capture_output=True, text=True)
+	if r.returncode != 0:
+		raise ProjectError(f"FAIL {disc}: exit {r.returncode}\n{r.stderr[-4096:]}")
+	if not out_file.is_file():
+		raise ProjectError(f"FAIL {disc}: {out_file} was not written")
+	try:
+		chars = [(frame, b) for (frame, cpu, _, b) in parse_sci_out(out_file) if cpu == "master"]
+	except ValueError as e:
+		raise ProjectError(f"FAIL {disc}: {e}")
+	lines = []
+	current = bytearray()
+	first = None
+	for frame, b in chars:
+		if first is None:
+			first = frame
+		if b == ord("\n"):
+			lines.append((first, current.decode("ascii", errors="replace")))
+			current = bytearray()
+			first = None
+		else:
+			current.append(b)
+	lines.append((first, current.decode("ascii", errors="replace")))
+	return lines
+
+
+def folder(keep, prefix):
+	"""The folder to build and run in: keep's, or a temporary one (removed by remove())."""
+	base = Path(keep).resolve() if keep else Path(tempfile.mkdtemp(prefix=prefix))
+	base.mkdir(parents=True, exist_ok=True)
+	return base
+
+
+def remove(keep, base):
+	if not keep:
+		shutil.rmtree(base, ignore_errors=True)

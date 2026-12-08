@@ -2145,6 +2145,21 @@ writing what the standard gives for the same operations.
 python3 sdk/tests/cxx_new.py build/sdk
 ```
 
+`main` takes either of C's two forms (#499): `main(void)`, or `main(int argc, char *argv[])`, which gets what C17
+5.1.2.2.1 gives a host with no command line, argc 0 and argv an array of one null pointer, the program's own to
+modify. Janus's start declares `main` without a prototype, which both forms are compatible with, so LTO takes
+either without a type warning. The check, [`tests/main_args`](tests/main_args): a `main(int, char *[])` prints
+argc, argv and argv[0] and writes argv[0] and reads it back, and `main_args.py` checks them against the standard and
+work RAM's bounds; every disc links with `-Werror`, a `main(void)` among them, so a declaration LTO took for another
+type would stop the build (the start before #499, which declared `main(void)`, fails it). The control,
+`--control old-call`, calls the same `main` as the old start did, with r4 and r5 as that start left them on the
+native (0x060E6BD4 and 0), and the argc and argv checks must fail.
+
+```
+python3 sdk/tests/main_args.py build/sdk
+python3 sdk/tests/main_args.py build/sdk --control old-call
+```
+
 An existing C library builds against Janus as it is and its own tests pass (#48): cJSON (MIT), at the commit the
 submodule [`tests/cjson/cJSON`](tests/cjson) pins (v1.7.19; `git submodule update --init sdk/tests/cjson/cJSON`).
 Its Unity suite is one disc per test program, as cJSON's own CMake makes one executable per test, with Janus's
