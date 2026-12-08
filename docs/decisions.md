@@ -8061,7 +8061,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   against this rule, a prediction. Rows 16-18 are the open case; the rest are three-step results with negative
   dividends, a divisor of 0 (64/32 and 32/32, OVFIE 0 and 1) and the divisor H'80000000. Its control,
   `sh2_divu_edges_control`, expects Mednafen's test. On the native: green, 15 of 15, SUM 95983909; its control
-  red on rows 16-18 only; on the round's base exe red, 10 bad. SD folder `V-519 divu edges`; not run on the
+  red on rows 16-18 only; on the round's base exe red, 10 bad. SD folder `C-519 divuedges 977b98f`; not run on the
   console yet.
 
 ### A level-2 DMA into sound RAM takes the console's time (#520, 07-12-2026)
