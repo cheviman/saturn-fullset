@@ -8634,8 +8634,14 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     TV's screen ends at line 235 in the first and 234 in the second, by a fit of the dash starts (error up to 10 rows
     of 1,072). In A-46 the paddles never go below about line 190, so the clip doesn't show the paddle at the bottom.
     On the native, pong.py holds the paddle at the bottom (lines 188 to 223) and every frame matches the reference.
-    //? The black band at the top and a paddle lost at the bottom aren't measured: a clip with the paddle held down,
-    //? and the same TV on a commercial game, tell a libgame2d fault from the TV's picture.
+    Sebas corrected it: the Pong is fine, B and C went past the margin. The clip with the paddle held down
+    (`A-46-pong-paddledown.mp4`) shows it at the bottom, whole, about 11 lines over the screen's edge (36 lines tall
+    at about 3.3 rows a line), and at the top touching the court line from under it: the clamps at
+    GAME_HEIGHT - PADDLE_HEIGHT and COURT_TOP (main.c), which pong.py's rules have too. B's page, from its text grid
+    (12 lines a row, 8 dots a letter), shows the TV's screen from about dot -28 to 341 and line -17 to 234, the Pong's
+    -23 to 343 and -20 to 235, and `O-554`'s left edge at about dot -26: the same framing. The pages draw nothing
+    outside 320 x 224 (text from dot 8, lines 16 to 191).
+    //? What Sebas calls going past the margin on B and C isn't known: no edge of the picture moved.
 
 ## Hardware on the bench
 
