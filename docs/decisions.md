@@ -8367,6 +8367,61 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 - **What stays `//?`**: whether SGL writes the IST with no function set, and whether its mask goes back before or
   after that write; what a function that ends past the V-blank-out does is the chips' answer to these writes.
 
+### Janus's variable sync asks for the change before the render callback, and ends only once it has come (#527, 08-12-2026)
+
+- **The bisect.** game2d's `features.py` text check with A down failed from 0deaa7d8 to 977c661d. Each side built
+  from its own exported tree (MSVC Release), the same discs (bb545e51's) and script: 53936a8e passes (20 parts),
+  5c3f248e (#428, the console's VDP1 times) fails, 271 dots from (0, 150) to (317, 214), as the round's base exe.
+- **What the frame was.** Not a list the frame cut: the program had stopped. A frame is 449,204 cycles. With A down
+  `text_edges.c`'s loop takes 687,323 cycles of the CPU, so its PTMR write came 117,010 cycles before the change, and
+  its 255 tables (the draw end at 03F8H) need more than that at #428's figures (glyphs, normal sprites with a
+  lookup table, ~500 cycles each; before #428 they took 15 cycles and 1 a dot). The change came with the drawing at
+  COPR 03A8H, cut it (no
+  draw end, CEF 0, 4.6 p. 52-53), and Janus's variable mode, which asks for the change only after CEF, waited for
+  it for ever: no PTMR write after cycle 396,082,626, and every later frame showed the cut one.
+- **Why there was a change to come.** Janus asked for it a field before: its VBLANK-IN handler writes FCM and FCT
+  after the render callback (libgame2d's VDP2 commit), 1,840 to 1,954 cycles after VBLANK-IN, and the native changes
+  the buffers one line after VBLANK-IN (`VDP1_CHANGE_LINE`, 1,708 cycles, #387). The native took each write at the
+  next field's change, and Janus's VBLANK-OUT ended the sync as if it had come: every list was drawn with a change
+  already asked for under it. A list short enough to end before it showed nothing; #428 made this one long enough.
+- **Decided, in the SDK, not the emulator.** The VDP1 manual says FCM and FCT are taken "at the time of a field
+  change" and asks for them "immediately after the V-blank OUT interrupt" (ST-013-R3 4.2, p. 38): where in the V
+  blank the change falls, and so which change a write inside it reaches, it doesn't say, and the console hasn't
+  been measured (#437's `//?`). SGL does its VDP1 change in the V-blank-out (`spec/sgl/system.md`). The native's
+  line stays (no console figure moves it), and #428's times are the console's. Janus changes, so that it holds
+  whichever change the console takes:
+  - `_vdp1_mode_variable_vblank_in` writes the change first and calls the render callback after it: the write now
+    lands 970 to 1,710 cycles before the native's change line, which takes it in this blank. The SMPC's INTBACK
+    keeps its place in the handler.
+  - `_vdp1_mode_variable_vblank_out` ends the sync only once CEF reads 0: the change clears it ("CEF is reset to 0
+    when the frame buffers are changed", 4.6, p. 52), and the change is asked for only with CEF at 1. A change
+    still to come keeps the sync, and VBE, for the next VBLANK-OUT, as #437's late change does: the next list can
+    never start under a change asked for the one before.
+  - The fixed mode writes its change after the callback too and has no such guard; its forced stop cuts lists on
+    purpose. Left as it is, an issue proposed.
+- **Measured (08-12-2026, Windows, the round's base chevoz_headless, bb545e51's SDK with the change):**
+  - `features.py build/sdk/tests/game2d`: passed, text A down 20 parts as at 53936a8e; every control fails with its
+    line. Controls of the two halves, each alone on the same exe: neither (bb545e51) fails text with 271 dots; the
+    callback order alone passes text and music (1.00 fields a frame); the CEF guard alone passes text and fails
+    music (11 green frames, expected 5.75 to 10.75): with the write after the native's change, each list waits a
+    field for it, two fields a frame. Both: text and music pass, one field a frame with A up (trigger to trigger
+    449,115 to 449,285 cycles), two with A down (the CPU's loop alone is more than a field).
+  - `limits.py`, `meter.py`, `cost.py`, `pong.py` and its control, `primitives.py` and its six controls, all passed
+    as before; `vdp1_callback.py --set all` passed (20 callbacks for 20 lists in every mode, the long set's Down and
+    release read); `blend_sample.py` passed and `--control-clamp` failed as before (3434 and 3096 dots);
+    `intback_drop.py` passed.
+  - `perf_meter.py` fails one figure: the shown step's frame 86, wait 342,888 by the meter, 344,803 by the
+    emulator, tolerance 1,896, 19 over. Not the sync's doing, as far as measured: in every frame of every step,
+    base and fix alike, the meter's wait is 1,650 to 1,720 cycles short of the emulator's (84-87% of the
+    tolerance), and the tolerance follows the run's read of the count (49 cycles on bb545e51, 47 here: 80 less).
+    Frame 86 is the frame whose split moves with the figures the meter draws: its `perf_meter_update` took 895
+    cycles less with the fix (the text of frame 85's times), the rest of the frame moved against the DMA, sprite
+    end and 0x66 interrupts, and 215 cycles the emulator counts as wait the meter counts as work (45 on bb545e51).
+    Each half of the change alone passes (frame 86's wait -1,724 and -1,706, tolerance 1,936), and bb545e51
+    passes (-1,700, tolerance 1,976). The tolerance isn't touched (it was set before any result); an issue is
+    proposed.
+  - Not run: Linux and macOS, the console. The emulator didn't change, so no ten-game A/B.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

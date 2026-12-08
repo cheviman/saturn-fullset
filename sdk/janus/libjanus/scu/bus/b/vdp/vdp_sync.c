@@ -1152,17 +1152,6 @@ _vdp1_mode_variable_vblank_in(void)
       ((state_vdp1_flags & VDP1_FLAG_LIST_COMMITTED) == VDP1_FLAG_LIST_COMMITTED);
 
     if (transfer_status.cef || list_committed) {
-        /* Avoid calling the sprite end mode callback more than once */
-        if (!list_committed) {
-            _vdp1_sprite_end_call();
-
-            /* VDP1_FLAG_LIST_COMMITTED, as in the fixed mode: with a frame rate
-             * cap (-2 and lower) this VBLANK-IN doesn't change the frame
-             * buffers, and the next one called the render callback again
-             * (#79) */
-            state_vdp1_flags = _state.vdp1.flags;
-        }
-
         if ((frame_count + 1) == frame_rate) {
             if (_state.vdp1.fb_mode == VDP1_FB_MODE_ERASE_CHANGE) {
                 _state_vdp1()->shadow_ioregs.tvmr &= ~VDP1_TVMR_VBE;
@@ -1189,6 +1178,27 @@ _vdp1_mode_variable_vblank_in(void)
             vdp1_ioregs->fbcr = VDP1_FBCR_FCM_FCT | _fbcr_field();
 
             _vdp1_change_requested();
+        }
+
+        /* The render callback after the change's write (#527): FCM and FCT
+         * are taken at the field change (VDP1 User's Manual ST-013-R3, 4.2,
+         * p.38), which the console makes somewhere in this V blank, and the
+         * callback (libgame2d's VDP2 commit, or a user's of any length)
+         * written before it moved the write past the native's change, one line
+         * after VBLANK-IN: the change then came a field late, under the next
+         * list, and cut it.
+         *
+         * Avoid calling the sprite end mode callback more than once */
+        if (!list_committed) {
+            _state.vdp1.flags = state_vdp1_flags;
+
+            _vdp1_sprite_end_call();
+
+            /* VDP1_FLAG_LIST_COMMITTED, as in the fixed mode: with a frame rate
+             * cap (-2 and lower) this VBLANK-IN doesn't change the frame
+             * buffers, and the next one called the render callback again
+             * (#79) */
+            state_vdp1_flags = _state.vdp1.flags;
         }
     }
 
@@ -1217,6 +1227,18 @@ _vdp1_mode_variable_vblank_out(void)
     /* The change, and the erase VBE asked for with it, come at this field's
      * end: VBE stays (#437) */
     if (_state.vdp1.change_late) {
+        return;
+    }
+
+    /* #527. The change asked for clears CEF ("CEF is reset to 0 when the
+     * frame buffers are changed", ST-013-R3 4.6, p.52), and it was asked for
+     * with CEF at 1, the list ended. CEF still at 1 here is a change still to
+     * come: the sync ended now would let the next list start under it, and a
+     * list it found unfinished is cut, no draw end, CEF never set, the sync
+     * waiting for ever (game2d's text_edges with A down, on the native with
+     * #428's VDP1 times). The VBLANK-OUT after the change ends it, VBE kept
+     * until then as for a late change. */
+    if (vdp1_transfer_status_get().cef) {
         return;
     }
 
