@@ -4,20 +4,24 @@
 #	              with their members, the enumerations, the constants, the prototypes and the variables, each
 #	              header under the name a program includes. The macros are written by hand beside them
 #	              (<header>_macros.h), from the behavior interface.json gives each one in words.
-#	Version:      0.1.0
+#	Version:      0.2.0
 #	Created:      28-11-2026
-#	Modified:     28-11-2026
+#	Modified:     08-12-2026 (0.2.0: sgl_names.txt, the names the build keeps out of every other library, #484)
 #	Author:       Sebastian Toyos
 #
 #	The clean room (docs/cleanroom.md): this side reads only spec/, the hardware manuals and Janus. Nothing
 #	here comes from Sega's headers: interface.json is what the compiler saw, written by the spec side.
 #
-#	    py sdk/janus/libsgl/gen_interface.py           writes include/*.h and interface_check.c
+#	    py sdk/janus/libsgl/gen_interface.py           writes include/*.h, interface_check.c and sgl_names.txt
 #	    py sdk/janus/libsgl/gen_interface.py --check   fails if a written file differs from what it would write
 #
 #	interface_check.c asserts, at compile time, every structure's size and every member's offset, every
 #	enumeration's size and values and every constant's value, size and signedness against interface.json:
 #	the check that the C written here lays the types out as GCC laid out the spec side's.
+#
+#	sgl_names.txt lists every header a program includes by SGL's name and every function and variable SGL
+#	names, for sdk/cmake/sgl_names_check.cmake: no library but libsgl may include those headers or define or
+#	call those names (#484, docs/decisions.md). The build reads it, not interface.json, so it needs no Python.
 
 import argparse
 import json
@@ -30,6 +34,10 @@ ROOT = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
 SPEC = os.path.join(ROOT, "spec", "sgl", "interface.json")
 INCLUDE_DIR = os.path.join(HERE, "include")
 CHECK_FILE = os.path.join(HERE, "interface_check.c")
+NAMES_FILE = os.path.join(HERE, "sgl_names.txt")
+
+# libsgl's own header, which interface.json doesn't list (README.md, "The parts"), is SGL's face too.
+OWN_HEADERS = ["libsgl.h"]
 
 DATE = "28-11-2026"
 AUTHOR = "Sebastian Toyos"
@@ -345,6 +353,20 @@ def write_check(iface):
 	return "\n".join(out) + "\n"
 
 
+def write_names(iface):
+	"""One name a line, its kind first: 'header <file>' for a header a program includes by SGL's name (and its
+	_macros.h), 'symbol <name>' for a function or a variable."""
+	headers = set(iface.headers) | set(OWN_HEADERS)
+	headers |= {h[:-len(".h")] + "_macros.h" for h in headers if h.endswith(".h")}
+	symbols = set(iface.data["functions"]) | set(iface.data["variables"])
+	out = ["# The SGL face's names (#484): written by gen_interface.py from spec/sgl/interface.json, never by hand.",
+		"# sdk/cmake/sgl_names_check.cmake fails the build of any library but libsgl that includes one of these",
+		"# headers or defines or calls one of these symbols."]
+	out += [f"header {h}" for h in sorted(headers)]
+	out += [f"symbol {n}" for n in sorted(symbols)]
+	return "\n".join(out) + "\n"
+
+
 def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("--check", action="store_true", help="fail if a file differs from what would be written")
@@ -353,6 +375,7 @@ def main():
 		iface = Interface(json.load(f))
 	files = {os.path.join(INCLUDE_DIR, h): write_header(iface, h) for h in iface.headers}
 	files[CHECK_FILE] = write_check(iface)
+	files[NAMES_FILE] = write_names(iface)
 	stale = []
 	for path, text in files.items():
 		old = None

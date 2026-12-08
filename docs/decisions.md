@@ -8460,6 +8460,48 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     proposed.
   - Not run: Linux and macOS, the console. The emulator didn't change, so no ten-game A/B.
 
+### Our libraries first; libsgl is SGL's face over them (#484, 08-12-2026)
+
+- **What a program does through libsgl exists first in libraries of ours, with our names** (Sebas, 06-12-2026: "yo
+  quiero que sea nuestro 100% y después compatibilidad para mejorar el porteo"). libsgl is then a compatibility
+  layer: SGL's names, calling ours. A project begun on SGL builds and runs unchanged, and the code it ends up
+  calling is ours.
+- **Dependencies go one way.** libsgl depends on our libraries, and they depend on libjanus. No library of ours
+  includes an SGL header, uses an SGL name, or does something because SGL does it.
+- **Each quirk lives where its reason is.** A hardware fact goes in Janus. "SGL does it this way" goes in libsgl
+  only, marked as SGL's: its table layout, work area, rounding, and which corner goes first (#386). The rounds before
+  this one already moved the VDP2's fields and access limits (`vdp2/fields.h`, `vdp2/access.h`, #521, #531), the
+  VDP1's corners (`vdp1/corners.h`, #526) and the projection (`math3d_view_point_project`, #507) into Janus.
+- **Nothing twice.** Where an SGL function gives exactly what one of ours gives, libsgl calls ours. Where the result
+  differs, libsgl keeps its own, with a comment saying why it can't call ours.
+- **Each layer has its judge.** Our libraries are tested against the hardware and the manuals (or, for arithmetic,
+  the exact value and its stated rounding). libsgl is tested against `spec/`: sgl_list, sgl_system, sgl_events,
+  sgl_registers, sgl_math and the verdicts of #16.
+- **The audit** (#484's step 1, a table in the issue, at f5fae9e7): of `interface.json`'s 197 functions libsgl
+  implements 116. Two facts decide most rows. Janus's `fix16_mat43_t` holds the same transform as SGL's `MATRIX`
+  transposed (a column times M against a row times M), and every product on both sides is one 64-bit sum floored by
+  2^16 (`_sgl_dot3`, `fix16_vec3_inline_dot`'s `mac.l`): so a stack of `fix16_mat43_t` can give SGL's matrices bit
+  for bit with the layout turned at the edges, while SGL's sine stays SGL's (math.md's 32768 steps, #256). And SGL's
+  copy of the VDP2 registers 000H-11EH is the same 288 bytes, in the same order, as Janus's shadow
+  (`vdp2_ioregs_t`): one image can serve both faces. What is missing in ours went into six issues: the matrix
+  stack (#569), a frame's task list (#570), the single register image (#571), draw_list's windows (#572), a turned
+  sprite (#573), mic3d's flat light and depth cue (#574); libsgl is rewritten over each as it lands.
+- **The build enforces the direction.** `sdk/cmake/sgl_names_check.cmake` runs after each library is archived
+  (`libjanus.cmake`), every one but libsgl: it fails the build if the archive defines or calls (nm, either symbol
+  spelling) one of SGL's functions or variables, or a source of the library includes one of SGL's headers.
+  The names are `libsgl/sgl_names.txt`, which `gen_interface.py` writes from `interface.json` (and checks with
+  `--check`, so `sgl_interface.py` keeps it current); the build reads that file, not the spec, so it needs no
+  Python. A type, a constant or a macro leaves no symbol and isn't checked: what counts is what the library does
+  once compiled. Only the CMake build has it, not janus's own make build (`make -C sdk/janus`, #25).
+- **Measured** (`py sdk/tests/sgl_names.py <build>`, 08-12-2026): Windows (cmake 4.2.3 with
+  Ninja, the sh2eb-elf toolchain in ~/.local/x-tools), every library the build archives passes (libbcl, libcodec, libfiber,
+  libgame2d, libjanus, liblayer2d, libmenu, libmeter, libmic3d, libtga), and its five controls fail naming their
+  cause: libsgl itself (slInitSystem), an archive that only calls slSynch, one that only defines SynchConst, a
+  clean archive with a source that includes `<sgl/sgl.h>`, and a names file with no names. In the build itself, a
+  call to slSynch added to liblayer2d's `fade.c` failed the build at liblayer2d.a naming it, and the build passed
+  again once it was taken out. Linux (WSL, cmake 3.28.3, the same toolchain built for Linux, the sources
+  from the Windows tree) gives the same lines. **Not measured:** macOS.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

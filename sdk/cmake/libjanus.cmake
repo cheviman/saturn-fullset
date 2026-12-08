@@ -1,8 +1,8 @@
 # Name:         libjanus.cmake
 # Description:  Builds libjanus with CMake alone, as its GNU make build does, and stages it as libjanus installs itself.
-# Version:      0.2.2
+# Version:      0.3.0
 # Created:      17-11-2026
-# Modified:     03-12-2026
+# Modified:     08-12-2026 (0.3.0: no library but libsgl includes the SGL face's headers or uses its names, #484)
 # Author:       Sebastian Toyos
 
 if(NOT LIBJANUS_DIR)
@@ -159,6 +159,25 @@ foreach(_dir IN LISTS _libjanus_include_dirs)
 endforeach()
 add_library(janus::janus ALIAS janus)
 
+# Dependencies go one way (#484, docs/decisions.md): libsgl calls our libraries, and no library but libsgl
+# includes one of the SGL face's headers or defines or calls one of its functions or variables. Each library is
+# checked once it is archived, against libsgl/sgl_names.txt (gen_interface.py writes it from interface.json); a
+# library that does fails its own build.
+set(_libjanus_sgl_names "${LIBJANUS_DIR}/libsgl/sgl_names.txt")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_libjanus_sgl_names}")
+function(_libjanus_sgl_names_check target name source_dir)
+	add_custom_command(TARGET ${target} POST_BUILD
+		COMMAND "${CMAKE_COMMAND}"
+			"-DLIBRARY=${name}"
+			"-DARCHIVE=$<TARGET_FILE:${target}>"
+			"-DNM=${CMAKE_NM}"
+			"-DNAMES=${_libjanus_sgl_names}"
+			"-DSOURCES=${source_dir}"
+			-P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/sgl_names_check.cmake"
+		VERBATIM)
+endfunction()
+_libjanus_sgl_names_check(janus libjanus "${_libjanus_src_root}")
+
 # OBJECT library for support sources.
 add_library(janus_support OBJECT ${LIBJANUS_SUPPORT_SRCS_FULL})
 _libjanus_flags(janus_support)
@@ -269,6 +288,9 @@ function(_janus_optional_library project)
 	endforeach()
 	_libjanus_stage_headers("${_dir}" "${LIBJANUS_INSTALL_HEADER_FILES}")
 	add_dependencies(janus_stage janus_${_name})
+	if(NOT _name STREQUAL "sgl")
+		_libjanus_sgl_names_check(janus_${_name} ${project} "${_dir}")
+	endif()
 	# A library's own start files and specs (#269: libsgl's sgl-crt0 and sgl-main.specs), staged as libjanus's
 	# are: each object by its stem in lib/, each specs file in lib/, where gcc's -B finds them.
 	if(LIBJANUS_SUPPORT_SRCS)

@@ -2,14 +2,14 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.9.0
+	Version:      0.10.0
 	Created:      28-11-2026
 	Modified:     07-12-2026 (0.6.3: SpriteBuf's entries and halves, sgl_list.py's counts, #509, #511; 0.7.0:
 	              slPerspective, the projection, the options of a face, #506, #507, #508; 0.7.1: both joined; 0.7.2:
 	              a table's 16th word never written, #509, #511; 0.8.0: a negative frame count's clearing command,
 	              #505)
 	              08-12-2026 (0.9.0: slScrAutoDisp, #531; the corners with all four outside, #526; slIntFunction,
-	              #547)
+	              #547; 0.10.0: libsgl as SGL's face over our libraries, and the build's check of SGL's names, #484)
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -26,11 +26,22 @@ hardware manuals and Janus, never from Sega's material.
 | `include/<header>.h` | the headers a program includes by name (`sgl.h`, `sl_def.h`, `sega_gfs.h`...): types, enumerations, constants, prototypes, variables | written by `gen_interface.py` from `spec/sgl/interface.json`; never edited by hand |
 | `include/<header>_macros.h` | each header's macros, included at its end | written by hand from the behavior `interface.json` gives each macro in words |
 | `interface_check.c` | every structure's size and member offsets, every enumeration and every constant's value, size and signedness, asserted at compile time | `gen_interface.py`; built into the library, so every build checks the layouts |
+| `sgl_names.txt` | the SGL face's headers and its functions' and variables' names, which the build keeps out of every other library (#484) | `gen_interface.py`; read by `sdk/cmake/sgl_names_check.cmake` |
 | `include/libsgl.h` | libsgl's own functions, which SGL doesn't have: `sgl_crash_screen_set` (#364), and what the drawing calls wait for (#18) | by hand; `gen_interface.py` doesn't write or check it |
 | `macro_check.cpp` | which field each accessor names and what the computed macros give, asserted at compile time | by hand, from `interface.json`'s sentences |
 
 A program asks for it as `LIBRARIES sgl` (`saturn_add_disc`), which adds `include/sgl/` to its include
 path.
+
+## The face over our libraries (#484)
+
+What a program does through libsgl exists first in libraries of ours, with our names, and libsgl is SGL's face over
+them: where an SGL function gives exactly what one of ours gives, libsgl calls ours; where it doesn't, libsgl keeps
+its own code, marked SGL's, with the reason (`docs/decisions.md`). #484 holds the audit, function by function, and
+the issues that add what ours lacked (#569 to #574). The dependency goes one way, and the build enforces it:
+`gen_interface.py` writes `sgl_names.txt` (every header a program includes by SGL's name, every SGL function and
+variable), and `sdk/cmake/sgl_names_check.cmake` fails the build of any library but libsgl that includes one of
+those headers or defines or calls one of those names.
 
 ## What it sits on (#15)
 
@@ -79,6 +90,7 @@ and from C++, and every SaturnRingLib sample compiled (not linked) against them.
 out without Sega's `modules/sgl` is in the script's header.
 
 ```
+py sdk/tests/sgl_names.py <build>               (no other library uses SGL's names; five controls)
 py sdk/tests/sgl_registers.py --cc gcc          (and --controls)
 py sdk/tests/sgl_list.py --cc gcc               (and --controls)
 py sdk/tests/sgl_list.py <reference>            (and --wrong)
