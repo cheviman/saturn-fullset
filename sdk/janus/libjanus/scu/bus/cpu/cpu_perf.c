@@ -1,9 +1,9 @@
 /**
  *    Name:         cpu_perf.c
  *    Description:  Time counters for either SH-2 on its own FRT (#114): see cpu/perf.h.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      23-11-2026
- *    Modified:     02-12-2026
+ *    Modified:     08-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -73,8 +73,10 @@ cpu_perf_counting(void)
 	return (cpu_frt_ovi_get() == wrap);
 }
 
-uint32_t
-cpu_perf_count_get(void)
+// The wraps and FRC as one read gives them, which cpu_perf_count_get puts together in 32 bits and
+// __cpu_perf_count_wide_get in 48.
+static inline void __always_inline
+_count_read(uint32_t *wraps_out, uint16_t *count_out)
 {
 	volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
 
@@ -99,7 +101,33 @@ cpu_perf_count_get(void)
 
 	cpu_intc_mask_set(sr_mask);
 
+	*wraps_out = wraps;
+	*count_out = count;
+}
+
+uint32_t
+cpu_perf_count_get(void)
+{
+	uint32_t wraps;
+	uint16_t count;
+
+	_count_read(&wraps, &count);
+
 	return (wraps << FRC_BITS) | count;
+}
+
+// This CPU's FRC with its wraps above it, 48 bits: libc/sys/time.c's CLOCK_MONOTONIC takes them (#498), so that
+// two of its reads can be years apart (2^48 ticks at phi/8 is 2.6 years in NTSC 320 mode) and not the 21 minutes
+// that cpu_perf_count_get's 32 bits hold.
+uint64_t
+__cpu_perf_count_wide_get(void)
+{
+	uint32_t wraps;
+	uint16_t count;
+
+	_count_read(&wraps, &count);
+
+	return ((uint64_t)wraps << FRC_BITS) | count;
 }
 
 void
@@ -155,6 +183,14 @@ cpu_perf_clock_get(void)
 	}
 
 	return clock_352 ? CPU_PERF_CLOCK_NTSC_352 : CPU_PERF_CLOCK_NTSC_320;
+}
+
+// The clock in force in hertz (cpu_perf_clock_get's): libc/sys/time.c's CLOCK_MONOTONIC turns ticks into
+// nanoseconds with it (#498).
+uint32_t
+__cpu_perf_clock_hz_get(void)
+{
+	return _clock_hz[cpu_perf_clock_get()];
 }
 
 uint32_t

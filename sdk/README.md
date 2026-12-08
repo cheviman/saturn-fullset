@@ -2178,6 +2178,27 @@ python3 sdk/tests/atomics.py build/sdk
 python3 sdk/tests/atomics.py build/sdk --control plain
 ```
 
+picolibc's clocks have a source (#498, [`libc/sys/time.c`](janus/libjanus/libc/sys/time.c)): `time()`,
+`gettimeofday`, `timespec_get(TIME_UTC)` and `clock_gettime(CLOCK_REALTIME)` read the SMPC's RTC, a second at a time
+and taken as UTC; `clock_gettime(CLOCK_MONOTONIC)` and `timespec_get(TIME_MONOTONIC)` count the FRT of the CPU that
+asks, from 0 at its first read, in nanoseconds at the CPU clock in force (which takes the FRT's overflow interrupt,
+as `cpu_perf` does); `clock_getres` gives 1 s and one FRT tick. A program that reads the pads has the RTC from every
+frame's INTBACK; one that doesn't has `time()` ask the SMPC for its status in the window ST-169-R1 gives an INTBACK
+(300 us after V-BLANK-IN to V-BLANK-OUT), a wait of up to a frame, whose answer it gives again for the rest of the
+frame. With the display off there is no V-BLANK-IN to see: `time()` gives -1 with `EAGAIN`. `CLOCK_MONOTONIC` needs
+`_GNU_SOURCE`: picolibc's `time.h` shows it to a GNU program or where `_POSIX_MONOTONIC_CLOCK` is defined, which
+picolibc's `sys/features.h` does only for RTEMS. The check,
+[`tests/clocks`](tests/clocks), against the emulator's RTC: the first `time()` within the frames its line left in,
+the other calls against it and `gmtime` against Python's, the resolutions, an unsupported clock's `EINVAL`, the
+display off's `EAGAIN` within 12 ms, and the monotonic time between two of the RTC's seconds five apart within three
+frames of 5 s, on a disc that asks the SMPC and one that reads the pads; the control, `--control none`, has the
+clocks Janus had before, none, and every check but the last line must fail.
+
+```
+python3 sdk/tests/clocks.py build/sdk
+python3 sdk/tests/clocks.py build/sdk --control none
+```
+
 An existing C library builds against Janus as it is and its own tests pass (#48): cJSON (MIT), at the commit the
 submodule [`tests/cjson/cJSON`](tests/cjson) pins (v1.7.19; `git submodule update --init sdk/tests/cjson/cJSON`).
 Its Unity suite is one disc per test program, as cJSON's own CMake makes one executable per test, with Janus's
@@ -2210,11 +2231,10 @@ and the ranges' reports one after the other must be the host's report case for c
 must pass; a suite skipped whole fails the check. `GblBitViewTestSuite` used to skip itself on a big-endian CPU, but
 GblBitView only reads and writes bytes, so the fork runs it on the SH-2 too, with a case across a 32-bit word's end
 that a read by words would get wrong on a big-endian CPU (#503): the Saturn runs all 1126 of the host's cases. The
-host control is the fork's own CMake build with the host's compiler, threads off as well. A program needs a clock for
-picolibc's `time()` and `timespec_get()`: Janus gives none, so the discs link
-[`tests/libgimbal/clock_gap.c`](tests/libgimbal/clock_gap.c), where `gettimeofday` and `clock_gettime` fail with
-`ENOSYS`, and the test times printed are therefore meaningless on the Saturn. Janus calls `main(void)`: the fork's
-`gimbal_test_main.c` gives the scenario argc 0 and an argv holding only NULL. The control is the range that holds
+host control is the fork's own CMake build with the host's compiler, threads off as well. The discs never turn the
+display on, so picolibc's `time()` and `timespec_get(TIME_UTC)` give `EAGAIN` (#498), and the test times printed
+are meaningless on the Saturn (GblTimer times with `TIME_UTC`, the RTC's whole seconds even with the display on).
+The scenario gets argc 0 and an argv holding only NULL from Janus's start (#499). The control is the range that holds
 `GblHashTestSuite` built with `LIBGIMBAL_CONTROL=ON`, which puts back the plain unaligned load; only
 `GblHashTestSuite_murmur_` changes (0x320 to 0x2dc bytes), and the disc must stop with the CPU's address error inside
 `GblHashTestSuite::murmur`, after the same cases as the check's disc. [`tests/libgimbal/ram.c`](tests/libgimbal/ram.c)

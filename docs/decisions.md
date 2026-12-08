@@ -7578,7 +7578,9 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   Saturn); the fork's `gimbal_test_main.c` gives the scenario `argc` 0 and an `argv` holding only `NULL` (C17
   5.1.2.2.1), as Janus calls `main(void)` and the scenario read `argv` from whatever the registers held (an address
   error in `strlen` of 0xFFFFFFE0); and `tests/libgimbal/CMakeLists.txt` gives libGimbal's libraries the program's
-  compile (`SATURN_PROGRAM_COMPILE_OPTIONS`, the specs), for which the SDK has no function.
+  compile (`SATURN_PROGRAM_COMPILE_OPTIONS`, the specs), for which the SDK has no function. **Since #498 and #499**
+  (08-12-2026) `clock_gap.c` and the fork's argc and argv are gone: Janus has the clocks and passes argc 0 and
+  argv `{ NULL }` itself (#500 gave the compile, `saturn_target_compile`).
 - **One suite didn't run on the Saturn until #503:** GblBitViewTestSuite's own INIT skipped it on a big-endian CPU
   ("Unimplemented for big endian!", there since upstream's first GblBitView, f1112b8; no upstream branch changes
   it). See #503's entry below: the fork runs it, and the check now expects no suite skipped whole.
@@ -8128,6 +8130,41 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `r11-libc-saturn` on `saturn`'s cd19b7f): `sdk/tests/libgimbal.py` passes as before, 13 discs and 1126 cases as the
   host's, the control and the ram discs, and GimbalTests_0_6 calls Janus's `___atomic_fetch_add_2`. Not measured:
   Linux and macOS, the console.
+
+### picolibc's clocks: the RTC for the date, the FRT for CLOCK_MONOTONIC (#498, 08-12-2026)
+
+- **CLOCK_REALTIME, `time()`, `gettimeofday`, `timespec_get(TIME_UTC)`**: the SMPC's RTC, the console's only
+  calendar clock (ST-169-R1, 2.5), a second at a time, taken as UTC (it has no time zone). With the pads' collection
+  running it is the newest INTBACK's OREG1-7 (p. 39), read through the cache-through partition, so the slave reads it
+  too (`__smpc_rtc_latest_get`). With none running, `time()` sends an INTBACK for the status alone (IREG0 01H, IREG1
+  00H, p. 42) and polls SF for it. Two readings of when it may go out: the INTBACK window (p. 17, figure 2.5: 300 us
+  after V-BLANK-IN to V-BLANK-OUT), whose reason is the peripheral collection's start at V-BLANK-OUT, or the rule
+  for every command (not within 300 us of V-BLANK-IN, figure 2.7). The window is chosen: it is legal under both, and
+  costs a wait of up to a frame, whose answer is then given again for 16 ms (under a field) by CLOCK_MONOTONIC.
+  OREG0's STE at 0 (p. 39) or an SF that doesn't clear in 3 ms is `EIO`. The SMPC's interrupt request the INTBACK
+  leaves in IST is withdrawn, so a collection started later never takes it for one of its own.
+- **The display off**: TVSTAT's VBLANK then reads 1 all the time (ST-058-R2, p. 21; the console, #249), so no
+  V-BLANK-IN is seen and `time()` gives `EAGAIN`: at once when Janus's shadow of TVMD has DISP 0, after 6 ms of
+  blanking (the longest, PAL's 89 lines) when the display was set and not yet synced. Whether the SMPC still sees a
+  V-BLANK-IN with DISP 0 is not known (`//?`).
+- **CLOCK_MONOTONIC**: the FRT of the CPU that asks (TCR's CKS, 11.2.6, p. 302), with cpu_perf's count of its wraps,
+  which `cpu_perf_init` starts if it isn't running (it takes the FRT's overflow interrupt); each read adds its ticks at
+  the clock in force, so a resolution change changes the rate from then on and it never goes back. It starts at 0 on
+  each CPU. `clock_getres` gives 1 s and one FRT tick (298 ns at phi/8 in NTSC 320). The external clock (CKS 3) and
+  any other clock id are `EINVAL`.
+- **The check** (`sdk/tests/clocks.py`), against chevoz's RTC (1996-01-01 12:00:00 UTC at power on, 1001/60 ms a
+  frame): two discs, one asking the SMPC and one with the pads' collection (whose first `time()` waits for its first
+  INTBACK), 14 checks each, all pass: the display off gives `EAGAIN` in 28 us and, unsynced, in 6,020 us; the first
+  `time()` is 820497611, the RTC of its line's frame; `gmtime` is 1996-01-01 12:00:11 Monday; the monotonic time
+  between two RTC seconds 5 apart is 4.981111 s (asking) and 4.997835 s (pads), within the 50 ms the two ends' frames
+  allow; no read of 14,947 and 47,543 went back. The control (no clocks, `ENOSYS`) fails 13 of 14. libGimbal's
+  13 discs (their `clock_gap.c` gone, and with it `ENOSYS`) pass as before: they never turn the display on, so their
+  clocks give `EAGAIN` and the cases that need one skip, as on the host. `sdk/tests/sh4zam.py`, whose discs took
+  `clock_gap.c` too, passes as before: 7 discs, 415 cases as the host's, its control failing.
+- **The emulator's RTC runs 0.19 % slow against its CPU**: chevoz adds 16.683 ms a frame, but its frame is 263 lines
+  of 1708 cycles, 16.715 ms at the 26.8741 MHz of NTSC 320. Over 30 of its RTC's seconds CLOCK_MONOTONIC counted
+  30.0538 s (+53.8 ms, +0.18 %). The FRT side is the hardware's; the emulator's RTC is an issue (proposed in #498's
+  report). Not measured: Linux and macOS, the console (the RTC against the FRT, the status INTBACK's time).
 
 ## Hardware on the bench
 

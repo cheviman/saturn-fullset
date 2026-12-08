@@ -16,8 +16,7 @@
 #include <stdint.h>
 #include <string.h>
 
-// __used: only code generated after LTO (the soft-float calls) names it, so LTO would drop it otherwise, as
-// tests/libgimbal/clock_gap.c's functions.
+// __used: only code generated after LTO (the soft-float calls) names it, so LTO would drop it otherwise.
 __attribute__((used)) float
 __mulsf3(float a, float b)
 {

@@ -51,7 +51,7 @@ endif()
 # there too, which leaves it 138,308. Its low work RAM section is 379,484 bytes (07-12-2026). Every disc takes the
 # same patterns, the ryu tables and a few KB of the rest in the others.
 # As tests/libgimbal: the master's stack at the top of low work RAM, now above those sections (janus.x checks it):
-# 640 KB of it, its end at 00260000H, leaves them 384 KB. And the clock picolibc asks for.
+# 640 KB of it, its end at 00260000H, leaves them 384 KB.
 #? The stack's depth is not measured; 640 KB of low work RAM leaves the question out of the test, as the whole MB did.
 #? How much heap the XMTRX suite needs is not measured either: 21,124 bytes weren't enough and 138,308 were.
 set(SHZ_SATURN_DISC_OPTIONS
@@ -59,8 +59,6 @@ set(SHZ_SATURN_DISC_OPTIONS
 	IP_MASTER_STACK_ADDR 0x00300000
 	IP_MASTER_STACK_SIZE 0x000A0000
 	LOW_WORK_RAM_SECTIONS .text.*xmtrx* .text.*XMTRX* .rodata.*xmtrx* .rodata.*XMTRX* .rodata.*ryu*)
-#? clock_gap.c: tests/libgimbal's, the calls picolibc's clocks make, which Janus doesn't give (#95's report).
-set(SHZ_SATURN_DISC_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/../libgimbal/clock_gap.c")
 
 # The control: every float product one unit in the last place off (control_mulsf3.c), which the scalar suite must
 # fail; sdk/tests/sh4zam.py builds only that suite's disc with it.
