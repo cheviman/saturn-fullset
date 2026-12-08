@@ -1612,14 +1612,25 @@ python3 sdk/tests/framecheck.py build/sdk/tests/sh2_exceptions/sh2_exceptions_co
 
 [`tests/sh2_write_error`](tests/sh2_write_error) is a disc for the console (#364), on `sh2_exceptions`' harness: where
 a longword write that takes a CPU address error lands and what runs after it, the questions libsgl's `slCloseEvent`
-leans on (`spec/sgl/event.md`'s s9: SGL's write at 0xa5a5a5a9, on the native in sound RAM at 0x5A5A8, and no second
-write). Each row fills three longwords with 80818283 84858687 88898A8B, makes its write (C1C2C3C4) at the middle one,
-and shows the vector, R6 (how many of the three ADD #1,R6 after the write ran) and the three longwords as its own
-vector 9 handler read them back, then puts them back. `W` is high work RAM through the cache-through partition, `S`
-sound RAM at 0x25A5A5A8; `+n` the write's offset into the middle longword; `SL` the write in a BRA's delay slot; `2ND`
-a second longword write (D1D2D3D4) four bytes on right after it, `SL2` both, the second at the branch's target, as
-the plain C `slCloseEvent` compiled; row 13 is s9's own address, 0xA5A5A5A9. Judged: TRAPA, `W+1 LW` (#233's
-console: aligned down, vector 09, R6 01) and `S+0 LW` (aligned: no exception, R6 03); the rest is shown with `?`.
+leans on (`spec/sgl/event.md`'s s9: SGL's write at 0xa5a5a5a9, and no second write). Each row fills three longwords
+with 80818283 84858687 88898A8B, makes its write (C1C2C3C4) at the middle one, and shows the vector, R6 (how many of
+the three ADD #1,R6 after the write ran) and the three longwords as its own vector 9 handler read them back, then puts
+them back. `W` is high work RAM through the cache-through partition, `S` sound RAM at 0x25A5A5A8; `+n` (or `n`) the
+write's offset into the middle longword; `SL` the write in a BRA's delay slot; `2ND` a second longword write
+(D1D2D3D4) four bytes on right after it, `SL2` both, the second at the branch's target, as the plain C `slCloseEvent`
+compiled; `S9` s9's own address, 0xA5A5A5A9; 14 `S1 SL2L` and 15 `S9 SL2L`, rows 12 and 13 read back two frames after
+the handler; 16 `S9A LW` and 17 `W9A LW`, an aligned write through the 101 partition, to 0xA5A5A5A8 and to high work
+RAM; 18 `W1 2NDH`, 2ND with the first write in the second half of its fetch longword; 19 `W1 SL2H`, SL2 with both
+writes in one fetch longword; 20 `W1 SLR`, a longword read in a slot; 21 `W1 2NDA`, the faulting write, then an
+aligned write that doesn't err. Version 0.3.0 (after the photos of 0.1.0 and 0.2.0, 08-12-2026) judges every row by
+the console's rule: sound RAM takes a misaligned longword as two words from the address with A0 dropped; the 101
+partition's writes reach no memory; R6 is 1, one more when the faulting access is first in its fetch longword (A1
+clear) and in a delay slot or followed by an access of its own (rows 09-10, 19 and 21), the instruction after it
+counted among those that ran.
+The `SUM` line ends with `SCAN BB AA FFFFFFFF`: how many times C1C2C3C4 sits (as two words) in
+sound RAM, VDP1 VRAM, VDP2 VRAM and low work RAM before the rows (BB) and after them (AA), and the first address after
+them that held none before (on the native the BIOS's sound driver leaves a byte ramp with C1C2C3C4 at 0x25A03848: BB 01;
+the console showed BB 02 and AA 02).
 The back screen is green when the judged rows are as expected; the control, `sh2_write_error_control`, expects
 TRAPA's vector one off and must come out red. The rows go over the SCI too (`wr NN ...`), for the native.
 
@@ -1629,9 +1640,9 @@ python3 sdk/tests/framecheck.py build/sdk/tests/sh2_write_error/sh2_write_error_
 ```
 
 On the console: burn `sh2_write_error.iso` (or put it in its own SAROO folder, with first characters no other folder
-shares), boot it, and once the back screen is green or red (the rows take a fraction of a second after the BIOS) take
-one photo of the whole screen: the rows 01-13, the summary and the `SUM` line. A console that hangs shows `NN>` on
-the row it hung on. Read each row against the native's frame of the same disc (`--png`), longword by longword.
+shares), boot it, and once the back screen is green or red (the scan takes a few seconds after the rows) take one
+photo of the whole screen: the rows 01-21, the summary and the `SUM` line. A console that hangs shows `NN>` on the
+row it hung on. Read each row against the native's frame of the same disc (framecheck's `out_png`), longword by longword.
 
 ### The interrupt hold after LDC, STC, LDS and STS, on the console
 
