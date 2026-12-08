@@ -2,14 +2,15 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.10.0
+	Version:      0.10.1
 	Created:      28-11-2026
 	Modified:     07-12-2026 (0.6.3: SpriteBuf's entries and halves, sgl_list.py's counts, #509, #511; 0.7.0:
 	              slPerspective, the projection, the options of a face, #506, #507, #508; 0.7.1: both joined; 0.7.2:
 	              a table's 16th word never written, #509, #511; 0.8.0: a negative frame count's clearing command,
 	              #505)
 	              08-12-2026 (0.9.0: slScrAutoDisp, #531; the corners with all four outside, #526; slIntFunction,
-	              #547; 0.10.0: libsgl as SGL's face over our libraries, and the build's check of SGL's names, #484)
+	              #547; 0.10.0: libsgl as SGL's face over our libraries, and the build's check of SGL's names, #484;
+	              0.10.1: why slLight and slSetDepthLimit keep their own code, #574)
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -42,6 +43,15 @@ the issues that add what ours lacked (#569 to #574). The dependency goes one way
 `gen_interface.py` writes `sgl_names.txt` (every header a program includes by SGL's name, every SGL function and
 variable), and `sdk/cmake/sgl_names_check.cmake` fails the build of any library but libsgl that includes one of
 those headers or defines or calls one of those names.
+
+slLight and slSetDepthLimit keep their own code in `polygon.c` (#574): libmic3d's flat lighting and depth cue
+(`RENDER_FLAGS_FLAT_LIGHTING`, `render_depth_cue_set`, their arithmetic in `mic3d.h`) give other results, so
+libsgl can't call them. libmic3d sums up to three lights, each its reach times its color, kept in 0..31 per
+channel, and lights only an untextured face with an RGB code; SGL's UseLight takes one light's index, (10000H - d)
+/ 1000H kept in 0..31 with the sign of d by the side seen, moves each channel by it less 16 in every color mode,
+and sets bit 15 (polygon.md, #508). libmic3d's depth cue spreads its levels evenly from a near to a far distance;
+SGL's level is the key less near, shifted right by depth less step and kept below 2 to the step, added to
+slSetDepthTbl's table number, and both have their defaults before any call (polygon.md, #386).
 
 ## What it sits on (#15)
 

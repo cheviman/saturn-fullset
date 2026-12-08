@@ -105,22 +105,6 @@
 /* Each plane adds at most one corner to a convex polygon */
 #define CLIP_CORNERS_MAX   (POLYGON_CORNERS + CLIP_PLANE_COUNT)
 
-/* A Gouraud table's entry: 5 bits a channel, red in bits 4-0, green 9-5,
- * blue 14-10 (VDP1 User's Manual ST-013-R3, Gouraud Shading Processing,
- * page 64, Table 5.3); bit 15 set as light.c sets it */
-#define COLOR_CHANNELS     3
-#define COLOR_CHANNEL_BITS 5
-#define COLOR_CHANNEL_MASK 0x1F
-#define COLOR_MSB          0x8000
-
-/* CMDPMOD colour calculation bit 2: Gouraud shading on (VDP1 User's Manual
- * ST-013-R3, §6.4 Color Calculation, page 93) */
-#define PMOD_GOURAUD       0x0004
-
-/* CMDGRDA holds its Gouraud table's address in VDP1 VRAM over 8 (VDP1 User's
- * Manual ST-013-R3, §8.3, Figure 8.3, page 142: "Gouraud shading table/8H") */
-#define CMDT_ADDRESS_UNIT  8
-
 /* CMDCTRL bits 11-8, a scaled sprite's zoom point, 0 when it is given by two
  * vertices: the number of the column it is at (1 left, 2 centre, 3 right)
  * plus the row's (4 upper, 8 centre, 12 lower), so bits 9-8 hold the column
@@ -253,6 +237,7 @@ static void _screen_points_swap(int16_vec2_t *screen_points, uint32_t i,
     uint32_t j);
 
 static uint32_t _pipeline_polygon_orient(void);
+static inline bool _face_gouraud(const attribute_t *attribute);
 static void _pipeline_gouraud_turn(const attribute_t *attribute,
     uint32_t turn);
 static void _cmdt_gouraud_turn(vdp1_cmdt_t *cmdt, uint32_t turn);
@@ -310,6 +295,11 @@ __render_init(void)
 
     render->sort_count = 0;
     render->last_cmdt_count = 0;
+
+    render->depth_cue_slot = 0;
+    render->depth_cue_count = 0;
+    render->depth_cue_near = 0;
+    render->depth_cue_far = 0;
 
     _display_set();
 
@@ -548,6 +538,14 @@ render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
 
     __light_transform(&light_polygon_processor);
 
+    /* Flat lighting and the depth cue (#574): what a mesh's faces share is
+     * worked out once, before _points_xform takes the master's divider */
+    const bool shaded = __shade_enabled();
+
+    if (shaded) {
+        __shade_mesh_begin();
+    }
+
     _points_xform();
 
     int16_t * const z_values = render->z_values_pool;
@@ -635,7 +633,10 @@ render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
 
         _cmdts_room_check();
 
-        __sort_insert(_pipeline_depth_calculate(min_depth_z, max_depth_z));
+        const int32_t depth =
+            _pipeline_depth_calculate(min_depth_z, max_depth_z);
+
+        __sort_insert(depth);
 
         pipeline->attribute = render->mesh->attributes[i];
 
@@ -652,6 +653,10 @@ render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
         light_polygon_processor();
 
         _pipeline_gouraud_turn(&render->mesh->attributes[i], turn);
+
+        if (shaded) {
+            __shade_face(i, depth);
+        }
 
         vdp1_cmdt_t * const cmdt = _cmdts_alloc();
 
@@ -1314,6 +1319,14 @@ _depth_normalize(fix16_t z)
     return fix16_high_mul(render->sort_scale, scaled_z);
 }
 
+/* _depth_normalize for the rest of libmic3d: the sort list a point at view
+ * space depth z goes to, as a corner's does (shade.c, #574) */
+int32_t
+__render_depth_normalize(fix16_t z)
+{
+    return _depth_normalize(z);
+}
+
 /* The last sort list, a whole index: sort_scale holds it as fix16, and a depth
  * (a sort list index) compared against the fix16 itself is never past it, so
  * nothing was culled past the far level (#135) */
@@ -1782,7 +1795,7 @@ _clip_corners_load(uint32_t polygon_index, clip_corner_t *corners)
     const attribute_t * const attribute = &mesh->attributes[polygon_index];
 
     const bool lit = __light_enabled();
-    const bool gouraud = ((attribute->draw_mode.raw & PMOD_GOURAUD) != 0);
+    const bool gouraud = _face_gouraud(attribute);
 
     const volatile uint16_t *table = NULL;
 
@@ -1982,7 +1995,9 @@ _clip_piece_emit(uint32_t polygon_index, const clip_corner_t *corners,
 
     _cmdts_room_check();
 
-    __sort_insert(_pipeline_depth_calculate(min_depth_z, max_depth_z));
+    const int32_t depth = _pipeline_depth_calculate(min_depth_z, max_depth_z);
+
+    __sort_insert(depth);
 
     pipeline->attribute = render->mesh->attributes[polygon_index];
 
@@ -1997,8 +2012,7 @@ _clip_piece_emit(uint32_t polygon_index, const clip_corner_t *corners,
      * table holds its whole corners' colours. The tables are libmic3d's
      * own, light_gst_set's, put with the lit ones; __light_gst_alloc stops
      * on the pool's assert past its count (#144) */
-    if (__light_enabled() ||
-        ((pipeline->attribute.draw_mode.raw & PMOD_GOURAUD) != 0)) {
+    if (__light_enabled() || _face_gouraud(&pipeline->attribute)) {
         const gst_slot_t gst_slot = __light_gst_alloc();
         vdp1_gouraud_table_t * const gst = __light_gst_get(gst_slot);
 
@@ -2026,6 +2040,10 @@ _clip_piece_emit(uint32_t polygon_index, const clip_corner_t *corners,
     } else {
         pipeline->attribute.shading_slot =
             __gst_slot_calculate(pipeline->attribute.shading_slot);
+    }
+
+    if (__shade_enabled()) {
+        __shade_face(polygon_index, depth);
     }
 
     /* A textured face's quads each take the whole character, as the VDP1
@@ -2226,6 +2244,16 @@ _pipeline_polygon_orient(void)
  * order its corners went out, as a cut face's quad does (#112). Without it
  * each colour lands on another corner (#143). attribute is the face's own, its
  * shading slot the program's */
+static inline bool __always_inline
+_face_gouraud(const attribute_t *attribute)
+{
+    /* Whether a face goes out with a table of its own Gouraud colours: one
+     * the mesh shades (CMDPMOD's Gouraud bit), unless the depth cue gives it
+     * its level's table instead (#574), which nothing turns or cuts */
+    return (((attribute->draw_mode.raw & PMOD_GOURAUD) != 0) &&
+        !RENDER_FLAG_TEST(DEPTH_CUE));
+}
+
 static void
 _pipeline_gouraud_turn(const attribute_t *attribute, uint32_t turn)
 {
@@ -2233,8 +2261,7 @@ _pipeline_gouraud_turn(const attribute_t *attribute, uint32_t turn)
         return;
     }
 
-    if (__light_enabled() ||
-        ((attribute->draw_mode.raw & PMOD_GOURAUD) == 0)) {
+    if (__light_enabled() || !_face_gouraud(attribute)) {
         return;
     }
 

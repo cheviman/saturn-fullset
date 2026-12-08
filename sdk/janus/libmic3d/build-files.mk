@@ -7,6 +7,7 @@ LIB_SRCS:= \
 	light.c \
 	mic3d.c \
 	render.c \
+	shade.c \
 	slave.c \
 	sort.c \
 	state.c \

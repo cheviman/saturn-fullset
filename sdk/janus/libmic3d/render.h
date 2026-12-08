@@ -27,6 +27,23 @@
 #define SIZE_WIDTH_UNIT        8
 #define SIZE_HEIGHT_MASK       0xFF
 
+/* A Gouraud table's entry: 5 bits a channel, red in bits 4-0, green 9-5,
+ * blue 14-10 (VDP1 User's Manual ST-013-R3, Gouraud Shading Processing,
+ * page 64, Table 5.3); bit 15 set as light.c sets it */
+#define COLOR_CHANNELS     3
+#define COLOR_CHANNEL_BITS 5
+#define COLOR_CHANNEL_MASK 0x1F
+#define COLOR_CHANNEL_MAX  31
+#define COLOR_MSB          0x8000
+
+/* CMDPMOD colour calculation bit 2: Gouraud shading on (VDP1 User's Manual
+ * ST-013-R3, §6.4 Color Calculation, page 93) */
+#define PMOD_GOURAUD       0x0004
+
+/* CMDGRDA holds its Gouraud table's address in VDP1 VRAM over 8 (VDP1 User's
+ * Manual ST-013-R3, §8.3, Figure 8.3, page 142: "Gouraud shading table/8H") */
+#define CMDT_ADDRESS_UNIT  8
+
 typedef enum clip_bitmap {
     CLIP_BIT_LEFT   = 0,
     CLIP_BIT_RIGHT  = 1,
@@ -81,6 +98,13 @@ typedef struct render {
         int32_t sort_scale;
         fix16_t depth_scale;
         fix16_t depth_offset;
+        /* The depth cue (#574, render_depth_cue_set): the CMDGRDA of level
+         * 0's table, how many levels, and the distances in front of the eye
+         * of the first level's end and the last's start, in units */
+        uint16_t depth_cue_slot;
+        uint32_t depth_cue_count;
+        fix16_t depth_cue_near;
+        fix16_t depth_cue_far;
     };
 
     /* The display mode (#111), and what the program last set of what depends
@@ -115,6 +139,10 @@ typedef struct render {
         /* The commands the last render_end gave the VDP1, which
          * render_cmdt_count_get answers (#417) */
         uint32_t last_cmdt_count;
+        /* The depth cue's for the mesh being drawn (shade.c): the sort list
+         * of its near distance, and the levels a sort list is, in fix16 */
+        int32_t depth_cue_key;
+        fix16_t depth_cue_step;
     };
 
     /* Matrices */
@@ -131,6 +159,7 @@ typedef struct render {
 } __aligned(4) render_t;
 
 void __render_init(void);
+int32_t __render_depth_normalize(fix16_t z);
 
 extern void __render_single(const sort_single_t *single);
 
