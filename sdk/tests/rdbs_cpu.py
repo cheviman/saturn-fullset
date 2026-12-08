@@ -3,7 +3,7 @@
 Name:         rdbs_cpu.py
 Description:  Runs the RDBS disc (#34) on the native emulator and reads its record: compress's memcpy control into
               high work RAM and VDP2 VRAM banks A0, A1 and B0, display off, under four RAMCTL values (rdbs_cpu_test.h).
-              It checks that each arm's RAMCTL reads back as written, and the figures the console has given.
+              It checks that each arm's RAMCTL reads back as written and prints the figures.
 Version:      0.1.0
 Created:      08-12-2026
 Modified:     08-12-2026
@@ -17,6 +17,8 @@ there) and that the record is whole. The figures are printed, not checked agains
 belong to another program, and the copy's time moves with the program around it (the native, on 08-12-2026, gives
 6.12 and 6.20 into high work RAM and A0 on compress's disc and 6.09 and 6.22 on this one, with memcpy at the same
 alignment). What the disc answers is the difference between the arms on one console, which the console's page gives.
+The console's page (`E-34 rdbs 2aea864`, 08-12-2026): no difference, every arm 6.12 into high work RAM and 6.18-6.19
+into A0, A1 and B0; the native gives 6.09 and 6.22.
 
     py sdk/tests/rdbs_cpu.py <build>/tests/rdbs_cpu [--control] [--expect-fail TEXT] [--emulator ...]
 """

@@ -4,7 +4,7 @@
  *                  RAMCTL arms, the destinations, the reps and the record's layout in VDP2 VRAM.
  *    Version:      0.1.0
  *    Created:      08-12-2026
- *    Modified:     08-12-2026
+ *    Modified:     08-12-2026 (the console's answer)
  *    Author:       Sebastian Toyos
  *
  *    rdbs_cpu.py reads every RDBS_ define here with compress.py's reader, so each is one integer, an expression of
@@ -17,6 +17,11 @@
  *    RBG0's coefficient table bank). ST-058-R2 p. 45 states that the RDBS bits apply only while a rotation scroll
  *    screen is being shown, and nothing is displayed here. This disc times the same memcpy under each of
  *    the four combinations, in turn, on the same console and disc.
+ *
+ *    The console's answer (`E-34 rdbs 2aea864`, SAROO, 08-12-2026): every arm reads back as written and gives
+ *    the same figure, high work RAM 6.12 and A0, A1 and B0 6.18-6.19, at most 0.01 apart against spreads of
+ *    0.03-0.06. Neither field moves the copy with the display off, nor the bank; the figure moves with the program
+ *    (VDP2 VRAM 0.06 over high work RAM here, level on compress's 08-12 disc), `//?` why. docs/decisions.md, #34.
  */
 
 #ifndef RDBS_CPU_TEST_H
