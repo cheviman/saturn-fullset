@@ -9,9 +9,14 @@
  *                  User's Manual ST-013-R3, 4.2, p. 43). There each field draws its own lines a step after the
  *                  other, so two bars are right, one on the even lines and one on the odd ones. The emulators erase
  *                  the whole frame buffer at once, so they never show more.
- *    Version:      0.1.0
+ *                  The probe discs (#381) change libmic3d's clear polygon, to show what the polygon covers. With
+ *                  CLEAR_PROBE_ERASE_ONLY it draws nothing, so the rows past the erase's reach keep their buffer's
+ *                  bars and fill with white: the ruler reads where the erase stops. With CLEAR_PROBE_ECD_SPD_OFF it has
+ *                  ECD and SPD off: libmic3d's has them on, as vdp1_cmdt_draw_mode_set sets them in a command with
+ *                  no character and chapter 9 asks, and the console ran that one.
+ *    Version:      0.2.0
  *    Created:      01-12-2026
- *    Modified:     01-12-2026
+ *    Modified:     08-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -45,6 +50,15 @@
 #define DEPTH_Z -100
 #define SORT_LIST_COUNT 32
 
+// The clear polygon's command table: render.c's ORDER_CLEAR_POLYGON_INDEX. libmic3d writes it at mic3d_init and when
+// the display mode changes, and this disc sets its mode before mic3d_init, so what a probe writes after it stays.
+#define CLEAR_POLYGON_TABLE 2
+
+// Either probe; without one the disc is the one the console ran, byte for byte.
+#if defined(CLEAR_PROBE_ERASE_ONLY) || defined(CLEAR_PROBE_ECD_SPD_OFF)
+#define CLEAR_PROBE
+#endif
+
 static workarea_mic3d_depth_values_t _depth_values;
 static workarea_mic3d_z_values_t _z_values;
 static workarea_mic3d_screen_points_t _screen_points;
@@ -70,6 +84,9 @@ static workarea_mic3d_t _workarea = {
 static sort_list_t _sort_lists[SORT_LIST_COUNT];
 
 static void _box_insert(int16_t x, int16_t y, int16_t width, int16_t height);
+#if defined(CLEAR_PROBE)
+static void _clear_probe(uint16_t height);
+#endif
 
 void
 user_init(void)
@@ -104,6 +121,10 @@ main(void)
 
 	vdp2_tvmd_display_res_get(&width, &height);
 
+#if defined(CLEAR_PROBE)
+	_clear_probe(height);
+#endif
+
 	const int16_t unit = mode_byte(MIC3D_MODE_CASE) ? 2 : 1;
 	const int16_t half_width = width / 2;
 	const int16_t half_height = height / 2;
@@ -130,6 +151,30 @@ main(void)
 		}
 	}
 }
+
+#if defined(CLEAR_PROBE)
+// The probe discs' change to the clear polygon (#381), written to its command table once, after mic3d_init.
+static void
+_clear_probe(uint16_t height)
+{
+	vdp1_cmdt_t * const clear = (vdp1_cmdt_t *)VDP1_CMD_TABLE(CLEAR_POLYGON_TABLE, 0);
+
+#if defined(CLEAR_PROBE_ERASE_ONLY)
+	// Every corner on the row below the screen's last one, out of the system clip, so the polygon is still called
+	// as before and draws no dot: libmic3d's y are from the screen's centre.
+	for (uint32_t k = 0; k < 4; k++) {
+		clear->cmd_vertices[k].y = height / 2;
+	}
+#endif
+
+#if defined(CLEAR_PROBE_ECD_SPD_OFF)
+	clear->cmd_pmod &= ~POLYGON_PMOD;
+#endif
+
+	(void)clear;
+	(void)height;
+}
+#endif
 
 // A white box, from its upper left, in libmic3d's coordinates: the screen's centre is the origin.
 static void

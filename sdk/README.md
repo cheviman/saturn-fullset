@@ -845,13 +845,40 @@ come on top of this (the SDK milestone's issues).
    every 8 rows and a longer one every 32. There must be one bar from top to bottom, or in double-density
    interlace two, a step apart, one on the even lines and one on the odd ones; a row that keeps the frame before
    shows more of them, and the ruler says which row that starts at. At 352x224 (6 and 7) the clear polygon starts at
-   row 175 (171 in 7) since #381, where it was 182: a disc built at c3b772fd shows whether rows 175 to 181 kept the
-   frame before. They run in the variable interval, whose erase is the
-   V-blank's, except in double-density interlace, which takes the automatic one. The exclusive monitor's modes
+   row 175 (171 in 7) since #381, where it was 182. Whether rows 175 to 181 kept the frame before with row 182 is
+   what `mic3d_clear_erase6` (below) shows. They run in the variable interval, whose erase is the V-blank's, except in double-density interlace, which takes the automatic one. The exclusive monitor's modes
    (24 to 27) need a 31 kHz monitor, so they have no such disc:
 
    ```
    cmake --build build/sdk --target mic3d_clear_rows6_disc
+   ```
+
+   On the console, modes 6 and 7 kept no row (08-12-2026, #381). Their clear polygon covers rows past the erase's
+   reach, so the erase's own reach doesn't show there. The probe discs show it.
+
+   `mic3d_clear_erase0`, `6`, `7` and `9` (320x224, 352x224, 352x224 with single-density interlace, and 352x240)
+   call the polygon with every corner below the screen. It draws nothing, so the rows the erase doesn't reach keep
+   their buffer's bars and turn white: the ruler gives the row where that starts. The manual's figures give 179,
+   175, 171 (as libmic3d takes interlace) and 103.
+
+   libmic3d's polygon has ECD and SPD on, as chapter 9 asks of a part with no character
+   (`vdp1_cmdt_draw_mode_set` sets them in every command with none), and that's the polygon the console ran.
+   `mic3d_clear_nospd6` draws it with both off. If its rows past the erase's reach keep the frame before, SPD 0
+   leaves a polygon of colour 0 undrawn.
+
+   The emulators can't show any of this. `clear_probe.py` only checks that each disc leaves the polygon's table as
+   it says, and its control checks the plain discs as the probes, which must fail:
+
+   ```
+   py sdk/tests/mic3d/clear_probe.py build/sdk/tests/mic3d
+   ```
+
+   Before a batch of `mic3d_clear_rows<N>` discs goes to the console, `--rows` checks all 24: each must leave
+   libmic3d's polygon for its mode, and its control checks each as the mode of the same lines and interlace at the
+   next width, which must fail naming the corners (about 8 minutes on the native):
+
+   ```
+   py sdk/tests/mic3d/clear_probe.py build/sdk/tests/mic3d --rows
    ```
 
    The pieces' limit discs (#375), `mic3d_pieces_limit0` to `mic3d_pieces_limit3`, give a texture's pieces more

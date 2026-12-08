@@ -187,6 +187,24 @@ foreach(_case RANGE 23)
 	target_compile_definitions(mic3d_clear_rows${_case} PRIVATE MIC3D_MODE_CASE=${_case})
 endforeach()
 
+# Its probes for the console (#381): with no clear polygon, where the VDP1's V-blank erase stops (the manual's figures
+# give row 179 at 320x224, 175 at 352x224, 171 with single-density interlace as libmic3d takes it, 103 at 352x240);
+# and with the polygon's ECD and SPD off (libmic3d's has them on). clear_probe.py checks what each leaves in the polygon's table.
+foreach(_case 0 6 7 9)
+	saturn_add_disc(mic3d_clear_erase${_case}
+		SOURCES clear_rows.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D ERASE"
+	)
+	target_compile_definitions(mic3d_clear_erase${_case} PRIVATE MIC3D_MODE_CASE=${_case} CLEAR_PROBE_ERASE_ONLY)
+endforeach()
+saturn_add_disc(mic3d_clear_nospd6
+	SOURCES clear_rows.c
+	LIBRARIES mic3d
+	IP_TITLE "SATURN-FULLSET MIC3D NOSPD"
+)
+target_compile_definitions(mic3d_clear_nospd6 PRIVATE MIC3D_MODE_CASE=6 CLEAR_PROBE_ECD_SPD_OFF)
+
 # render_cmdt_insert's commands (#335): insert.c inserts insert.h's normal sprites, scaled sprites and lines, which
 # don't have four vertices, and as the controls the commands that do; insert.py checks them.
 saturn_add_disc(mic3d_insert
