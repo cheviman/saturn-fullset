@@ -375,6 +375,7 @@ INSTALL_HEADER_FILES+= \
 	./scu/bus/b/vdp/:vdp.h:janus/ \
 	./scu/bus/b/vdp/:vdp1.h:janus/ \
 	./scu/bus/b/vdp/vdp1/:cmdt.h:janus/vdp1/ \
+	./scu/bus/b/vdp/vdp1/:corners.h:janus/vdp1/ \
 	./scu/bus/b/vdp/vdp1/:env.h:janus/vdp1/ \
 	./scu/bus/b/vdp/vdp1/:map.h:janus/vdp1/ \
 	./scu/bus/b/vdp/vdp1/:vram.h:janus/vdp1/ \

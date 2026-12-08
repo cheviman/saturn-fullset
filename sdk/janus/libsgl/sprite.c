@@ -2,10 +2,11 @@
  *    Name:         sprite.c
  *    Description:  SGL's sprite module (#18, #271, #401): slSetSprite, slDispSprite4P and slDispSpriteHV, from
  *                  spec/sgl/sprite.md
- *    Version:      0.3.0
+ *    Version:      0.3.1
  *    Created:      30-11-2026
  *    Modified:     02-12-2026 (0.2.0: slDispSpriteHV with a turn, by #361's sine and rounding, #401)
  *                  07-12-2026 (0.3.0: the command built in its SpriteBuf entry, the words it doesn't write kept, #509)
+ *                  08-12-2026 (0.3.1: the zoom point's turn by Janus's vdp1/corners.h, #526)
  *    Author:       Sebastian Toyos
  *
  *    Each call makes its command in its entry of the frame's half of SpriteBuf (list.c), from the half's end: a
@@ -17,6 +18,8 @@
 
 #include <stddef.h>
 #include <stdint.h>
+
+#include <vdp1/corners.h>
 
 #include "sgl_internal.h"
 #include "list_internal.h"
@@ -193,7 +196,7 @@ slDispSprite4P(FIXED *p, FIXED z, SPR_ATTR *attr)
 	for (uint32_t k = 0; k < SGL_CORNERS * 2; k++) {
 		command[SGL_CMD_XA + k] = _sgl_dot(p[k]);
 	}
-	_sgl_list_corners_turn(command, window);
+	_sgl_list_corners_turn(command, window, false);
 
 	return true;
 }
@@ -268,16 +271,12 @@ _sgl_hv_turned(FIXED *pos, SPR_ATTR *attr, ANGLE angle, const sgl_window_t *wind
 	/* The zoom point on the right turns the corners across, at the bottom down, before the corner inside the
 	 * window is looked for, each with its bit of CMDCTRL. A negative scale doesn't change CMDCTRL. */
 	if (column == SGL_HV_ZOOM_FAR) {
-		_sgl_words_swap(command, SGL_CMD_XA, SGL_CMD_XB);
-		_sgl_words_swap(command, SGL_CMD_XD, SGL_CMD_XC);
-		command[SGL_CMD_CTRL] ^= SGL_CTRL_FLIP_ACROSS;
+		vdp1_corners_start_at(command, VDP1_CORNERS_B);
 	}
 	if (row == SGL_HV_ZOOM_FAR) {
-		_sgl_words_swap(command, SGL_CMD_XA, SGL_CMD_XD);
-		_sgl_words_swap(command, SGL_CMD_XB, SGL_CMD_XC);
-		command[SGL_CMD_CTRL] ^= SGL_CTRL_FLIP_DOWN;
+		vdp1_corners_start_at(command, VDP1_CORNERS_D);
 	}
-	_sgl_list_corners_turn(command, window);
+	_sgl_list_corners_turn(command, window, false);
 
 	return true;
 }

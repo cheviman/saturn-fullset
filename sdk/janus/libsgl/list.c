@@ -2,7 +2,7 @@
  *    Name:         list.c
  *    Description:  SGL's VDP1 list (#18, #271): what a frame's sprites and models become, from spec/sgl/sprite.md's
  *                  "The list of a frame", with slWindow and slZdspLevel (spec/sgl/polygon.md)
- *    Version:      0.6.0
+ *    Version:      0.7.0
  *    Created:      30-11-2026
  *    Modified:     05-12-2026 (0.2.0: END's 15 words and the opening tables' CTRL and LINK in every frame, #319)
  *                  05-12-2026 (0.2.1: slZdspLevel's levels never measured and _sgl_list_open's wait, marked, #18)
@@ -15,6 +15,8 @@
  *                  07-12-2026 (0.5.0: a table's 16th word never written, as sprite.md corrects #386 item 14, #509)
  *                  07-12-2026 (0.6.0: with a negative frame count, the clearing command in table 3 and the frame's
  *                  list from table 4, #505)
+ *                  08-12-2026 (0.7.0: the polygons' corner put first with all four outside, and the corners turned
+ *                  by Janus's vdp1/corners.h, #526)
  *    Author:       Sebastian Toyos
  *
  *    Why this isn't liblayer2d's draw_list (#15): draw_list opens its list once and sorts all of it together,
@@ -57,6 +59,8 @@
 
 #include <stddef.h>
 #include <stdint.h>
+
+#include <vdp1/corners.h>
 
 #include "sgl_internal.h"
 #include "list_internal.h"
@@ -469,19 +473,7 @@ slWindow(int16_t left, int16_t top, int16_t right, int16_t bottom, int16_t depth
 	return true;
 }
 
-void
-_sgl_words_swap(uint16_t *command, uint32_t a, uint32_t b)
-{
-	/* A corner is two words, x and y. */
-	for (uint32_t k = 0; k < 2; k++) {
-		const uint16_t word = command[a + k];
-
-		command[a + k] = command[b + k];
-		command[b + k] = word;
-	}
-}
-
-/* A coordinate as the rule for four corners outside weighs it (sprite.md, "The corner a command starts at", #386
+/* A coordinate as the rules for four corners outside weigh it (sprite.md, "The corner a command starts at", #386
  * item 8): v at 0 or more, -v - 1 below 0. */
 static int32_t
 _sgl_corner_weight(int32_t v)
@@ -489,29 +481,30 @@ _sgl_corner_weight(int32_t v)
 	return (v >= 0) ? v : (-v - 1);
 }
 
-/* The corner put first when all four are outside the window (sprite.md, "The corner a command starts at", #386
- * item 8; the 8191 calls of records/list_corners_out.txt): A stays first when its x and y have different signs,
- * 0 counting with the positives. If not, the one of B, C and D with the least x' + y' (_sgl_corner_weight), the
- * earliest of them on a tie; A isn't compared with them. x and y are the command's, whole dots from the
- * window's center. //? Measured with slDispSprite4P and slPutPolygon quads only: slDispSpriteHV with an angle
- * wasn't measured with the four outside, and 9 of 15 quads with a point SGL brings closer don't follow it
- * (polygon.md, "Points very far out", which polygon.c doesn't do either). */
-static uint32_t
-_sgl_corner_outside_first(const uint16_t *command)
+static int32_t
+_sgl_corner_weight_xy(const uint16_t *command, uint32_t k)
 {
-	const int32_t xa = (int16_t)command[SGL_CMD_XA];
-	const int32_t ya = (int16_t)command[SGL_CMD_YA];
+	return _sgl_corner_weight(vdp1_corners_x(command, k)) + _sgl_corner_weight(vdp1_corners_y(command, k));
+}
 
-	if ((xa < 0) != (ya < 0)) {
-		return 0;
+/* The corner the sprites put first when all four are outside the window (sprite.md, "The corner a command starts
+ * at", #386 item 8; the 8191 slDispSprite4P calls of records/list_corners_out.txt, and slDispSpriteHV's with an angle
+ * after the zoom point's own turn, the 3071 of records/list_corners_turned.txt, #513): A stays first when its x and
+ * y have different signs, 0 counting with the positives. If not, the one of B, C and D with the least x' + y'
+ * (_sgl_corner_weight), the earliest of them on a tie; A isn't compared with them. x and y are the command's,
+ * whole dots from the window's center. */
+static uint32_t
+_sgl_corner_outside_sprite(const uint16_t *command)
+{
+	if ((vdp1_corners_x(command, VDP1_CORNERS_A) < 0) != (vdp1_corners_y(command, VDP1_CORNERS_A) < 0)) {
+		return VDP1_CORNERS_A;
 	}
 
-	uint32_t first = 1;
+	uint32_t first = VDP1_CORNERS_B;
 	int32_t least = INT32_MAX;
 
-	for (uint32_t k = 1; k < SGL_CORNERS; k++) {
-		const int32_t weight = _sgl_corner_weight((int16_t)command[SGL_CMD_XA + k * 2]) +
-		    _sgl_corner_weight((int16_t)command[SGL_CMD_YA + k * 2]);
+	for (uint32_t k = VDP1_CORNERS_B; k < VDP1_CORNERS_COUNT; k++) {
+		const int32_t weight = _sgl_corner_weight_xy(command, k);
 
 		if (weight < least) {
 			least = weight;
@@ -522,42 +515,50 @@ _sgl_corner_outside_first(const uint16_t *command)
 	return first;
 }
 
+/* The corner the polygons put first when all four are outside (sprite.md, #513; the 3072 slPutPolygon quads of
+ * records/list_corners_quads.txt and #271's 24 of records/list_corners.txt): the one of the four with the least
+ * x' + y', A included and its signs not looked at, the earliest in the order A, B, C, D on a tie. //? Measured with
+ * slPutPolygon's quads: slPutPolygonS's and slDispPolygon's faces with the four outside aren't, and take it too. */
+static uint32_t
+_sgl_corner_outside_polygon(const uint16_t *command)
+{
+	uint32_t first = VDP1_CORNERS_A;
+	int32_t smallest = INT32_MAX;
+
+	for (uint32_t k = VDP1_CORNERS_A; k < VDP1_CORNERS_COUNT; k++) {
+		const int32_t weight = _sgl_corner_weight_xy(command, k);
+
+		if (weight < smallest) {
+			smallest = weight;
+			first = k;
+		}
+	}
+
+	return first;
+}
+
 void
-_sgl_list_corners_turn(uint16_t *command, const sgl_window_t *window)
+_sgl_list_corners_turn(uint16_t *command, const sgl_window_t *window, bool polygon)
 {
 	const int32_t left = window->left - window->center_x;
 	const int32_t right = window->right - window->center_x;
 	const int32_t top = window->top - window->center_y;
 	const int32_t bottom = window->bottom - window->center_y;
-	uint32_t first = SGL_CORNERS;
+	uint32_t first = VDP1_CORNERS_COUNT;
 
-	for (uint32_t k = SGL_CORNERS; k > 0; k--) {
-		const int32_t x = (int16_t)command[SGL_CMD_XA + (k - 1) * 2];
-		const int32_t y = (int16_t)command[SGL_CMD_YA + (k - 1) * 2];
-
-		if ((x >= left) && (x <= right) && (y >= top) && (y <= bottom)) {
+	for (uint32_t k = VDP1_CORNERS_COUNT; k > 0; k--) {
+		if (vdp1_corners_inside(vdp1_corners_x(command, k - 1), vdp1_corners_y(command, k - 1), left, top, right,
+		    bottom)) {
 			first = k - 1;
 		}
 	}
-	if (first == SGL_CORNERS) {
-		first = _sgl_corner_outside_first(command);
+	if (first == VDP1_CORNERS_COUNT) {
+		first = polygon ? _sgl_corner_outside_polygon(command) : _sgl_corner_outside_sprite(command);
 	}
 
-	/* The first corner inside, or the rule's with none inside, becomes A: B is across from it, D down and C
-	 * both, and CMDCTRL's direction bits turn over with it (sprite.md). */
-	const bool across = (first == 1) || (first == 2);
-	const bool down = (first == 2) || (first == 3);
-
-	if (across) {
-		_sgl_words_swap(command, SGL_CMD_XA, SGL_CMD_XB);
-		_sgl_words_swap(command, SGL_CMD_XD, SGL_CMD_XC);
-		command[SGL_CMD_CTRL] ^= SGL_CTRL_FLIP_ACROSS;
-	}
-	if (down) {
-		_sgl_words_swap(command, SGL_CMD_XA, SGL_CMD_XD);
-		_sgl_words_swap(command, SGL_CMD_XB, SGL_CMD_XC);
-		command[SGL_CMD_CTRL] ^= SGL_CTRL_FLIP_DOWN;
-	}
+	/* The first corner inside, or the rule's with none inside, becomes A, CMDCTRL's direction bits turning over
+	 * with the corners that change places: the VDP1's own rule (Janus's vdp1/corners.h). */
+	vdp1_corners_start_at(command, first);
 }
 
 /* A sprite of the frame in its window's order: the k-th called, in the entry the k-th from the end. */

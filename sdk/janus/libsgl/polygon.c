@@ -3,7 +3,7 @@
  *    Description:  SGL's models (#18, #271): slPutPolygon, slPutPolygonS, slPutPolygonX and slDispPolygon, and the
  *                  options of a face, slLight and slSetDepthLimit (#508), from spec/sgl/polygon.md, with each rule's
  *                  records in spec/sgl/records/
- *    Version:      0.4.1
+ *    Version:      0.4.2
  *    Created:      30-11-2026
  *    Modified:     06-12-2026 (0.2.0: in libsgl.a, with Single_Plane's value and only the flag's bit 0, #386)
  *                  07-12-2026 (0.2.1: each face drawn in its SpriteBuf entry, the words it doesn't write kept, #509)
@@ -11,6 +11,7 @@
  *                  math3d_view_point_project, and near and far by the key alone, #507)
  *                  07-12-2026 (0.4.0: UseTexture, UseLight and UseDepth, slLight and slSetDepthLimit, #508)
  *                  07-12-2026 (0.4.1: #509's entries and #507/#508's faces joined)
+ *                  08-12-2026 (0.4.2: the polygons' corner put first with all four outside, #526)
  *    Author:       Sebastian Toyos
  *
  *    A face's plane is ATTR's flag: Single_Plane 0 and Dual_Plane 1 (interface.json), and only its bit 0 counts
@@ -400,7 +401,7 @@ _sgl_model_draw(sgl_model_t *kept)
 			command[SGL_CMD_XA + c * 2] = (uint16_t)corners[c]->x;
 			command[SGL_CMD_YA + c * 2] = (uint16_t)corners[c]->y;
 		}
-		_sgl_list_corners_turn(command, window);
+		_sgl_list_corners_turn(command, window, true);
 	}
 }
 

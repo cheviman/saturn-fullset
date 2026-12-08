@@ -8104,6 +8104,27 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 - **What stays `//?`**: the time a read takes (scroll.md doesn't model it: the placement is the search alone) and
   HRESO 4 to 7, which take the 8 timings of the normal modes.
 
+### The corner put first with all four outside, for the turned sprites and the polygons (#526, 08-12-2026)
+
+- **The VDP1's rule is Janus's, SGL's choice libsgl's** (#484). Where a four-corner command's corners are, whether a
+  point is inside a rectangle and how a command starts at another corner and draws the same (the corners change
+  places and Dir turns over: ST-013-R3 7.6, p.124, "the inversions cancel each other out") go in
+  `libjanus/scu/bus/b/vdp/vdp1/corners.h` (staged as `<vdp1/corners.h>`). `list.c` keeps sprite.md's two rules for
+  which corner goes first with all four outside: the sprites' (A by its signs, then the least x' + y' of B, C and D)
+  and the polygons' (the least x' + y' of all four, A included); `sprite.c` turns slDispSpriteHV's corners for its
+  zoom point before either rule, through the same Janus function.
+- **Measured** (PC, `py sdk/tests/sgl_list.py --cc gcc`, 08-12-2026): records/list_corners_turned.txt's 3072 calls,
+  3071 commands with 15 words each and one return of 0, and records/list_corners_quads.txt's 3072 quads, CMDCTRL and
+  the corners, with no difference; every other record as before. The turned calls' corners are computed by the
+  script from sprite.md's sine and corners (not read from libsgl), and each quad is put where a unit is a dot (z 160,
+  the unit matrix), so its command gets the line's corners. `--controls`: 93 controls
+  fail as they must; the seven new ones (the turned rule's v', tie and zoom turn; the quads' v', tie, A compared and
+  the polygons' rule against the sprites') each fail in their record, and the four whose text moved to corners.h
+  break a copy of Janus's headers (`--janus-vdp`).
+- **Native** (`py sdk/tests/sgl_list.py <build/sdk-r11>`, r11-base's chevoz_headless, 08-12-2026): the same counts, 0
+  differences in both records and in every other file; late.c (#510) counts its V-blank-ins with slIntFunction now
+  (#547) and passes, its two controls failing as before.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

@@ -192,7 +192,9 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     place in the frame, slSynch draws the models, sorts each window's commands and leaves the list ready, and the
     V-blank-out that follows puts it in VDP1 VRAM from table 3 on, then END, with nothing written past it. The keys,
     the near plane, the z and the coordinates that return 0, the corner a command starts at (with the four outside
-    too, #386: records/list_corners_out.txt's 8191 calls), the windows and the limits
+    too, #386: records/list_corners_out.txt's 8191 calls; slDispSpriteHV with an angle and slPutPolygon's own rule,
+    #526: records/list_corners_turned.txt's 3072 calls and records/list_corners_quads.txt's 3072 quads; the VDP1's
+    part, a command started at another corner, is Janus's `vdp1/corners.h`), the windows and the limits
     of MaxPolygons, MaxVertices and SortListSize are sprite.md's. slDispSpriteHV turns by sprite.md's rule (#401):
     the sine of #361 from math.c's quarter table, each product rounded down on its own, the corners from A, and the
     limits checked on the four corners. slPerspective (`perspective.c`, #506) is polygon.md's rule, with the
@@ -204,10 +206,10 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     the texture table entry's words, each color channel moved by the light's index, and the depth's level in
     CMDGRDA with Gouraud's bit. `sdk/tests/sgl_cubes` holds the discs for the judge's verdict on cubes with each
     option (`sgl_cubes.py` builds and runs them).
-    `py sdk/tests/sgl_list.py` replays the records, on the PC and on the native, with no difference: their 5363
-    cases as it counts them (with polygon.md's own quads, #507 and #508), 183,840 words of 14,669 commands (each
+    `py sdk/tests/sgl_list.py` replays the records, on the PC and on the native, with no difference: their 5555
+    cases as it counts them (with polygon.md's own quads, #507 and #508), 260,625 words of 20,812 commands (each
     line's command in 4 frames, the words it keeps from SpriteBuf included, #511), 25,581 colors in their order,
-    44,587 values returned and 7,327 ENDs; on the PC also the SHA-256 of `list_turns.txt`'s 65535 angles (#401),
+    50,731 values returned and 7,519 ENDs (native, 08-12-2026, #526); on the PC also the SHA-256 of `list_turns.txt`'s 65535 angles (#401),
     which the native leaves out for its time (millions of calls by halving). Its controls include a turn with the two products of each
     corner rounded together, which fails in `list_turns.txt`. Left out, each counted by its reason when it runs:
     36 polygons with a point more than 512 dots out, one

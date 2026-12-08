@@ -1,11 +1,13 @@
 /**
  *    Name:         list_internal.h
  *    Description:  What libsgl's drawing modules share (#18): the frame's VDP1 list, from spec/sgl/sprite.md
- *    Version:      0.2.1
+ *    Version:      0.3.0
  *    Created:      30-11-2026
  *    Modified:     02-12-2026 (0.1.1: _sgl_words_swap, #401)
  *                  07-12-2026 (0.2.0: the commands in SpriteBuf's entries and halves, the models kept apart, #509)
  *                  07-12-2026 (0.2.1: the 16th word never written, #509)
+ *                  08-12-2026 (0.3.0: the corners turned by Janus's vdp1/corners.h, _sgl_words_swap gone; the
+ *                  polygons' rule with the four outside, #526)
  *    Author:       Sebastian Toyos
  *
  *    A sprite's command is built in an entry of SpriteBuf when it is called; a model is kept as the call left it,
@@ -118,11 +120,9 @@ FIXED _sgl_list_near_plane(void);
 /* The last z that is drawn: the near plane plus the window's fifth argument, as 64 bits so it can't overflow. */
 int64_t _sgl_list_far_plane(const sgl_window_t *window, FIXED near);
 
-/* Swaps two corners of a command, a and b its x words (SGL_CMD_XA...). */
-void _sgl_words_swap(uint16_t *command, uint32_t a, uint32_t b);
-
-/* The corner a four-corner command starts at (sprite.md): turns the corners and CMDCTRL. */
-void _sgl_list_corners_turn(uint16_t *command, const sgl_window_t *window);
+/* The corner a four-corner command starts at (sprite.md): turns the corners and CMDCTRL. With the four outside the
+ * window, the sprites' rule or the polygons' (#513). */
+void _sgl_list_corners_turn(uint16_t *command, const sgl_window_t *window, bool polygon);
 
 /* What slSynch calls for each model of the frame, in call order: draws its faces through _sgl_list_face.
  * polygon.c sets it, so a program that draws no models doesn't link it. */
