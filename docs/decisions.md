@@ -8613,8 +8613,15 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     One is the wait before endFrame and one the change Janus asks for late (#554, the same three fields as
     `P-554 fieldscontrol`); the native runs the disc at two. From about 3.7 frames a second with VBE (N) to 19.9
     without it.
-  - `A-46 pong` (8174aa6): Sebas, "it works perfectly now, it doesn't blink". No video, so its rate on the console isn't
-    measured; the late change (#554) still predicts 30 frames a second.
+  - `A-46 pong` (8174aa6): Sebas, "it works perfectly now, it doesn't blink". Its rate, from `A-46-pong.mp4`: the ball,
+    tracked frame by frame and placed in screen dots by the two paddles' centres in the same video frame (dots 19 and
+    301, main.c), crosses at 124, 121.5 and 112 dots a second over three straight runs of 23 to 30 video frames. At
+    BALL_SPEED 4 dots a frame that is 28 to 31 frames a second: two fields a frame, the late change (#554). The native
+    runs it at 60.
+  - `B-46 fields` (8174aa6): the page steady, and Sebas: no blink. The same counts as `O-554` (300 frames of two
+    fields, CEF 1 at the VBLANK-OUT after 300 of the 600 changes asked, VBLANK 0 at IN 0, VCNT at IN 224 to 225), and
+    the new last line, BEF 1 at the VBLANK-OUT after a change asked, 600: all of them, as the change copies CEF to BEF
+    and a change not made yet leaves the last one's BEF, also 1.
 
 ## Hardware on the bench
 
