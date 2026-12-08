@@ -5338,6 +5338,48 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     old CA lasted a whole block (4,096 samples), CA alone can't tell the two plays apart and `ca_is_new()` needs
     another clock (the entry above's `//?`). `//?` The console's 68000 reads $408 at its own speed: the 496 reads a
     tick are the native's.
+- **On the console CA is the new play's from the first read after a key on, and a slot whose release has ended reads
+  CA 0** (08-12-2026, #403, #517). `sdk/tests/sound_ca` 0.1.0 (the entry above), built from 83546f08, on a US Model 2
+  with a SAROO (folder `E-403 soundca 83546f0`, con-r5); sound was heard while it ran. The photo, every digit clear,
+  against the native (63888e98's shared build, BIOS 1.01a (U)):
+
+  | case | CA before / at key on | first word | reads, first tick's read | CA 1 at (read, tick) |
+  |---|---|---|---|---|
+  | never played, slot 31 | 0 / 0 (native 0 / 0) | 0014 (native 000C) | 8457, 347 | 5642, 16 (native 7932, 16) |
+  | replayed, slot 1 | 2 / **0** (native 2 / **2**) | 0014 (native 000C) | 8467, 348 | 5647, 16 (native 7933, 16) |
+  | at once, slot 2 | 2 / 2, a copy (native the same) | 0014 (native 000A) | 8451, 331 | 5647, 16 (native 7931, 16) |
+
+  Every case's first change is CA 0 at read 0, tick 0; the line's closing ", 2" is the change count.
+  - **#403: no read keeps an old CA.** The "at once" case was at CA 2 when keyed off, and its first read after the key
+    on, some 470 cycles of the 68000's instruction times after the KYONEX write (the calls and the loop's set-up;
+    waits not counted), gave 0. The driver reads CA later than that after its KYONEX, so `ca_is_new()` never holds on
+    the console: it stays as a guard, and `feed_start()`'s comment gives this run in place of its `//?`.
+    `sound_ca.py` 0.2.0 holds the plain disc to 0 stale reads in every case; its control is still the model disc,
+    whose 4 stale reads replay the read before the key on: found in "at once", and none in "replayed" now that its
+    old CA is 0, as on the console (the check expects them where that read wasn't 0).
+  - **#517: a slot keyed off reads CA 0 once its release has ended.** "Replayed" read slot 1 before its key on, 1,792
+    to 2,048 samples after a key off with RR 1FH, MSLC on slot 1 since before the key off: 0, where a phase that ran
+    on would give 2 and the native, whose slot stops where its release ended, gave 2. It is #291's 007F too (slot 0,
+    keyed off by the BIOS). ST-077-R2 p. 20: at 3FFH the generator "does not access memory"; p. 89 says nothing of an
+    idle slot's CA. The native follows since then: `SystemBus::_scspRefreshCa` reads CA 0 for a slot in its release
+    whose envelope is off, on the read, not by clearing the phase (a key on clears it anyway). `//?` CA while the
+    release still sounds, and that of a slot keyed on whose one-pass sample passed LEA, aren't measured: the native
+    gives its phase. `//?` Whether a read right after an MSLC write that changes the slot gives the old slot: no
+    case changes MSLC.
+  - **The check**: `emu/tests/scsp/readback.cpp` 0.3.0, `console_408_ca_*` (playing at CA 2, after the release, at
+    the key on, a unit on); `sound_ca.py` 0.2.0 holds "replayed" to CA 0 before its key on in both discs (the model's
+    acts only after a key on).
+  - **The run** (Windows, MSVC, 08-12-2026): `test_scsp_readback` 0 failed; its control, the old rule put back
+    (`released` forced false), fails `console_408_ca_after_release` on both CPUs, 0100 (CA 2) against 0000. ctest
+    66/66. `sound_ca.py` on the con-r5 discs (83546f08) with this build: passed, "replayed" 2 before and 0 at the key
+    on, the model's 4 stale reads in "at once" only; with 63888e98's shared build, the before: fails "replayed", CA 2
+    with its release over, on both discs. The 496 reads a tick and the first words 000C, 000C, 000A are unchanged.
+    The ten games A/B (before the shared build, after this one): frames 900, 1,800, 2,700 and 3,600 of the eleven
+    runs and Daytona's race at 9,000, same 45, differ 0.
+  - **Not this ticket's**, each an issue of its own: the first word 0014 is the attack (segment 0) at level 14H, the
+    start (280H): on the console the attack at AR 1FH hadn't stepped at a read about 1.8 samples or more after
+    KYONEX; the native's 000C and 000A are 7 to 10 of its steps. And the console's 68000 loop makes 353 reads a tick
+    to the native's 496: 185.7 cycles a pass where the native charges the instruction times alone, 132.
 - **A song's tick waits for one slot's step of a feed or a stream, not for all of them** (05-12-2026, #17). The
   driver's loop gives each streaming slot a step (256 samples copied or cleared) and then looks at timer A's request
   (`song_service()`, polled: scsp/song.h). The review of 01-12 guessed that notes could start up to 26 samples late
