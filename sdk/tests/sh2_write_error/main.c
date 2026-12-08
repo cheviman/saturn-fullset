@@ -5,9 +5,9 @@
  *                  slot, and whether a second write right after it goes out, as slCloseEvent's two link writes in
  *                  spec/sgl/event.md's s9. One row per case on the screen, for a photo of the console against the
  *                  native emulator's frame, and the same over the SCI.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      05-12-2026
- *    Modified:     08-12-2026
+ *    Modified:     08-12-2026 (0.2.0 after 0.1.0's photo; 0.3.0 after 0.2.0's: every row judged)
  *    Author:       Sebastian Toyos
  *
  *    Why: event.md's s9 has SGL take an address error on a longword write at 0xa5a5a5a9, which on the native lands in
@@ -45,15 +45,25 @@
  *      (14 is the control: row 12's writes are there at the handler already).
  *    - 16, 17: an aligned longword write through the 101 partition (table 7.3, p. 135: reserved), to sound RAM at
  *      0xA5A5A5A8 and to high work RAM: whether that partition reaches the bus when nothing else errs.
- *    - 18, 19: the two rules that give rows 09-13's R6 apart (emu/src/sh2/sh2.cpp's AE_REARM_OWN): 2ND with the first
- *      write in the second half of its fetch longword, SL2 with both writes in one fetch longword. By the slot rule
- *      18 gives R6 1 and 19 R6 0; by the fetch rule 18 gives 0 and 19 1.
+ *    - 18, 19: the two rules that give rows 09-13's R6 apart (fb0e9e85's emu/src/sh2/sh2.cpp, AE_REARM_OWN): 2ND
+ *      with the first write in the second half of its fetch longword, SL2 with both writes in one fetch longword. By
+ *      the slot rule 18 gives R6 1 and 19 R6 0; by the fetch rule 18 gives 0 and 19 1.
  *    - 20: a longword read at +1 in a BRA's slot (#162's row 17 read a word there, R6 2; rows 07-08 wrote, R6 1).
  *    - 21: the faulting write, then an aligned write that doesn't err: R6 0 if rows 09-10's one more is the second
  *      error's, 1 if it is the second write's.
  *    And the scan: the bytes C1C2C3C4 as two words anywhere in sound RAM, VDP1 VRAM, VDP2 VRAM and low work RAM,
  *    counted before the rows and after them, with the first address after: where the 101 partition's writes of
  *    rows 13, 15 and 16 went, if anywhere. The legend lines are gone to make room; sdk/README.md has them.
+ *
+ *    0.3.0, after 0.2.0 on the console (folder "C-364 wrerr2 fb0e9e8", 08-12-2026, green, OK 13 BAD 00 OPEN 08,
+ *    SUM 631EC331, SCAN 02 02 FFFFFFFF; the native 671E4033, SCAN 01 01): every row is judged, _expected's rule.
+ *    Rows 14-17 as the native: nothing of the 101 partition's writes in sound RAM two frames later, nor of an
+ *    aligned write there, to sound RAM or to high work RAM, nor anywhere the scan reads (two matches before the rows
+ *    on the console, the same two after). R6 in rows 18-21 0, 1, 1 and 1, where the native gave 1, 0, 2 and 0: neither
+ *    the slot nor a second error is what adds one, but the access's place in its fetch longword: with the faulting
+ *    access first in it (A1 clear), one more completes when it is a delay slot or the next instruction makes an
+ *    access of its own (rows 09-10, 19, 21; #162's row 17), and none more with A1 set (rows 07-08, 11-13, 18, 20).
+ *    The cases are 0.2.0's, the same code: each case's first access has a label (cases.sx 0.3.0) for that rule.
  */
 
 #include <janus.h>
@@ -76,9 +86,12 @@
 #define NONE_ADDS		3UL
 // How many of the ADDs the console runs after a MOV whose access errs (#162, sh2_exceptions' LATE_ACCESS): one.
 #define LATE_ACCESS		1UL
-// A write in a delay slot adds none to it (#364, 0.1.0's rows 07-08 on the console: R6 1); #162's row 17, a read
-// there, added one.
-#define LATE_SLOT_WRITE		0UL
+// One more with the faulting access first in its fetch longword (A1 clear) and in a delay slot or followed by an
+// instruction that makes an access of its own (#364, 0.2.0 on the console; emu/src/sh2/sh2.cpp's
+// AE_LATE_NEXT_ON_BUS). //? Why is not known; a read as the next access was not measured.
+#define LATE_NEXT_ON_BUS	1UL
+// A1 of an instruction's address: the second half of its fetch longword (the SH-2 fetches 32 bits, figure 5.7, p. 100).
+#define FETCH_HALF		2UL
 
 // The three longwords each row fills, the value its first write writes and its second (cases.sx, SECOND_OFFSET
 // bytes on). No byte of the pattern is a byte of either value, so a row shows which bytes each write reached.
@@ -145,10 +158,10 @@
 #endif
 #if SH2_WR_CONTROL
 #define VEC_TRAPA_EXPECTED	(VEC_TRAPA + 1)
-#define TITLE			"SH7604 WRITE ERROR #364 V2.0 CONTROL"
+#define TITLE			"SH7604 WRITE ERROR #364 V3.0 CONTROL"
 #else
 #define VEC_TRAPA_EXPECTED	VEC_TRAPA
-#define TITLE			"SH7604 WRITE ERROR #364 V2.0"
+#define TITLE			"SH7604 WRITE ERROR #364 V3.0"
 #endif
 
 // The checksum's rotation, sh2_exceptions': each word is XORed into the sum rotated left by 5.
@@ -185,6 +198,14 @@ extern void case_lw_second_h1(void);
 extern void case_lw_slot_second_h0(void);
 extern void case_lr_slot(void);
 extern void case_lw_then_aligned(void);
+extern void case_lw_at(void);
+extern void case_lw_slot_at(void);
+extern void case_lw_second_at(void);
+extern void case_lw_slot_second_at(void);
+extern void case_lw_second_h1_at(void);
+extern void case_lw_slot_second_h0_at(void);
+extern void case_lr_slot_at(void);
+extern void case_lw_then_aligned_at(void);
 
 uint32_t wr_vbr_table[VBR_VECTORS] __aligned(1024) __used;
 
@@ -247,14 +268,14 @@ static const wr_case_t _cases[] = {
 	{11, "W+1 SL2", case_lw_slot_second, WR_WRAM, 1, JUDGE_RULE, WR_EARLY},
 	{12, "S+1 SL2", case_lw_slot_second, WR_SOUND_RAM, 1, JUDGE_RULE, WR_EARLY},
 	{13, "S9 SL2", case_lw_slot_second, WR_S9, 1, JUDGE_RULE, WR_EARLY},
-	{14, "S1 SL2L", case_lw_slot_second, WR_SOUND_RAM, 1, JUDGE_OPEN, WR_LATE},
-	{15, "S9 SL2L", case_lw_slot_second, WR_S9, 1, JUDGE_OPEN, WR_LATE},
-	{16, "S9A LW", case_lw, WR_S9A, 0, JUDGE_OPEN, WR_EARLY},
-	{17, "W9A LW", case_lw, WR_W9A, 0, JUDGE_OPEN, WR_EARLY},
-	{18, "W1 2NDH", case_lw_second_h1, WR_WRAM, 1, JUDGE_OPEN, WR_EARLY},
-	{19, "W1 SL2H", case_lw_slot_second_h0, WR_WRAM, 1, JUDGE_OPEN, WR_EARLY},
-	{20, "W1 SLR", case_lr_slot, WR_WRAM, 1, JUDGE_OPEN, WR_EARLY},
-	{21, "W1 2NDA", case_lw_then_aligned, WR_WRAM, 1, JUDGE_OPEN, WR_EARLY},
+	{14, "S1 SL2L", case_lw_slot_second, WR_SOUND_RAM, 1, JUDGE_RULE, WR_LATE},
+	{15, "S9 SL2L", case_lw_slot_second, WR_S9, 1, JUDGE_RULE, WR_LATE},
+	{16, "S9A LW", case_lw, WR_S9A, 0, JUDGE_RULE, WR_EARLY},
+	{17, "W9A LW", case_lw, WR_W9A, 0, JUDGE_RULE, WR_EARLY},
+	{18, "W1 2NDH", case_lw_second_h1, WR_WRAM, 1, JUDGE_RULE, WR_EARLY},
+	{19, "W1 SL2H", case_lw_slot_second_h0, WR_WRAM, 1, JUDGE_RULE, WR_EARLY},
+	{20, "W1 SLR", case_lr_slot, WR_WRAM, 1, JUDGE_RULE, WR_EARLY},
+	{21, "W1 2NDA", case_lw_then_aligned, WR_WRAM, 1, JUDGE_RULE, WR_EARLY},
 };
 
 #define CASE_COUNT	(sizeof(_cases) / sizeof(_cases[0]))
@@ -357,29 +378,65 @@ _land(uint8_t *bytes, wr_where_t where, uint32_t at, uint32_t value)
 	}
 }
 
-// What the console gives for a JUDGE_RULE row (0.1.0's photo, #364): the bytes by _land, and the ADDs by the late
-// address error (#162): LATE_ACCESS after the write, LATE_SLOT_WRITE more in a delay slot; a second write right
-// after it that errs too restarts the wait, LATE_ACCESS after the second, unless the first was in a delay slot,
-// where the second is the instruction that completes (emu/src/sh2/sh2.cpp's AE_REARM_OWN, the slot rule; rows 18
-// and 19 ask whether it is that or the fetch rule). An aligned write takes no exception and every ADD runs.
+// What each case is, from cases.sx: where its first access is, and what follows it before the ADDs.
+typedef struct {
+	void (*entry)(void);
+	void (*at)(void);	// the first access, the one that errs
+	bool slot;		// in a BRA's delay slot
+	bool read;		// a read (nothing lands)
+	bool second;		// a second write SECOND_OFFSET bytes on, which errs too
+	bool aligned;		// an aligned write to the next longword, which doesn't
+} wr_kind_t;
+
+static const wr_kind_t _kinds[] = {
+	{case_lw, case_lw_at, false, false, false, false},
+	{case_lw_slot, case_lw_slot_at, true, false, false, false},
+	{case_lw_second, case_lw_second_at, false, false, true, false},
+	{case_lw_slot_second, case_lw_slot_second_at, true, false, true, false},
+	{case_lw_second_h1, case_lw_second_h1_at, false, false, true, false},
+	{case_lw_slot_second_h0, case_lw_slot_second_h0_at, true, false, true, false},
+	{case_lr_slot, case_lr_slot_at, true, true, false, false},
+	{case_lw_then_aligned, case_lw_then_aligned_at, false, false, false, true},
+};
+
+static const wr_kind_t *
+_kind(const wr_case_t *c)
+{
+	for (uint32_t k = 0; k < (sizeof(_kinds) / sizeof(_kinds[0])); k++) {
+		if (_kinds[k].entry == c->entry) {
+			return &_kinds[k];
+		}
+	}
+
+	return NULL;
+}
+
+// What the console gives for a JUDGE_RULE row (0.1.0's and 0.2.0's photos, #364): the bytes by _land, none through
+// the 101 partition, and the ADDs by the late address error (#162): LATE_ACCESS after the access, LATE_NEXT_ON_BUS
+// more with the access first in its fetch longword and in a delay slot or followed by an access; a second write or
+// an aligned one right after it is one of those that complete. An aligned write takes no exception and every ADD
+// runs.
 static void
 _expected(const wr_case_t *c, uint32_t *mem, uint32_t *vector, uint32_t *count)
 {
 	const uint32_t pattern[WR_LONGS] = {WR_PATTERN_0, WR_PATTERN_1, WR_PATTERN_2};
-	const bool slot = (c->entry == case_lw_slot) || (c->entry == case_lw_slot_second);
-	const bool second = (c->entry == case_lw_second) || (c->entry == case_lw_slot_second);
+	const wr_kind_t * const kind = _kind(c);
 	const uint32_t at = WR_LONG_BYTES + c->offset;
+	const bool part_101 = (c->where == WR_S9) || (c->where == WR_S9A) || (c->where == WR_W9A);
 	uint8_t bytes[WR_LONGS * WR_LONG_BYTES];
 
 	for (uint32_t i = 0; i < sizeof(bytes); i++) {
 		bytes[i] = (uint8_t)(pattern[i / WR_LONG_BYTES] >> (8 * (WR_LONG_BYTES - 1 - (i % WR_LONG_BYTES))));
 	}
 
-	// Through the 101 partition the writes reach no memory (row 13 against row 12).
-	if (c->where != WR_S9) {
+	// Through the 101 partition the writes reach no memory (row 13 against row 12, rows 15-17 and the scan).
+	if (!part_101 && !kind->read) {
 		_land(bytes, c->where, at, WR_VALUE);
-		if (second) {
+		if (kind->second) {
 			_land(bytes, c->where, at + WR_SECOND_OFFSET, WR_SECOND);
+		}
+		if (kind->aligned) {
+			_land(bytes, c->where, (at & ~(WR_LONG_BYTES - 1)) + WR_SECOND_OFFSET, WR_SECOND);
 		}
 	}
 
@@ -396,11 +453,16 @@ _expected(const wr_case_t *c, uint32_t *mem, uint32_t *vector, uint32_t *count)
 		return;
 	}
 
-	*vector = VEC_CPU_ADDRESS_ERROR;
-	*count = LATE_ACCESS + ((uint32_t)slot * LATE_SLOT_WRITE);
-	if (second) {
-		*count = slot ? (*count - 1) : LATE_ACCESS;
+	const bool first_half = ((uint32_t)kind->at & FETCH_HALF) == 0;
+	const bool next = kind->second || kind->aligned;
+	uint32_t late = LATE_ACCESS;
+
+	if (first_half && (kind->slot || next)) {
+		late += LATE_NEXT_ON_BUS;
 	}
+
+	*vector = VEC_CPU_ADDRESS_ERROR;
+	*count = late - (next ? 1UL : 0UL);
 }
 
 static uint32_t _scan_seen[WR_SCAN_KEEP];

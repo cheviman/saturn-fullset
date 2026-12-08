@@ -348,30 +348,46 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   console: whether sound RAM, on the B-bus, takes the misaligned longword at all, and where; whether a slot write's
   error lets two run as a slot read's does (#162 row 17); whether the 101 partition reaches sound RAM. So the guard's
   4 is more than any count measured or shown on the native (2), and the photo of the probe says whether it is enough.
-- **A misaligned longword write on the B-bus is two words from the address with A0 dropped; a write in a delay slot
-  takes no extra late instruction; a second address error restarts the wait outside a slot; the 101 partition's
-  writes reach no memory** (08-12-2026, #364). The console (US console + SAROO; `sdk/tests/sh2_write_error` 0.1.0
-  from 83546f08, folder `C-364 wrerr 83546f0`, one photo; green, OK 03 BAD 00 OPEN 10, SUM ACE229A8, the native at
-  83546f08 547DD0C8): rows 01-04 as the native; rows 05 and 06 (sound RAM, +2 and +3) `80818283 8485C1C2 C3C48A8B`,
-  where the native put the longword at +0; R6 1 in the slot rows 07-08 (native 2), 1 in the second-write rows 09-10
-  (native 0), 0 in SL2 rows 11-13 (native 1); both writes out in rows 09-12; row 13 (s9 at 0xA5A5A5A9, partition 101)
-  neither write in sound RAM at 0x5A5A8-0x5A5AF, where row 12, the same code and timing through the cache-through
-  partition, shows both (the coordinator's first table had row 12 as the fill; corrected on #364).
+- **A misaligned longword write on the B-bus is two words from the address with A0 dropped; a faulting access first
+  in its fetch longword lets one more instruction complete when it is a delay slot's or the next instruction makes an
+  access; the 101 partition's writes reach no memory** (08-12-2026, #364). The console (US console + SAROO;
+  `sdk/tests/sh2_write_error` 0.1.0 from 83546f08, folder `C-364 wrerr 83546f0`, one photo; green, OK 03 BAD 00 OPEN
+  10, SUM ACE229A8, the native at 83546f08 547DD0C8): rows 01-04 as the native; rows 05 and 06 (sound RAM, +2 and +3)
+  `80818283 8485C1C2 C3C48A8B`, where the native put the longword at +0; R6 1 in the slot rows 07-08 (native 2), 1 in
+  the second-write rows 09-10 (native 0), 0 in SL2 rows 11-13 (native 1); both writes out in rows 09-12; row 13 (s9
+  at 0xA5A5A5A9, partition 101) neither write in sound RAM at 0x5A5A8-0x5A5AF, where row 12, the same code and timing
+  through the cache-through partition, shows both (the coordinator's first table had row 12 as the fill; corrected
+  on #364). Then 0.2.0 (from fb0e9e85, folder `C-364 wrerr2 fb0e9e8`, one photo, read upscaled digit by digit): green,
+  OK 13 BAD 00 OPEN 08, SUM 631EC331 (the native at fb0e9e85 671E4033), SCAN 02 02 FFFFFFFF (the native 01 01); rows
+  01-17 as the native: 14 and 15 (rows 12 and 13 read two frames later) unchanged, 16 and 17 (aligned writes through
+  101, to 0xA5A5A5A8 and to high work RAM) `-- 03`, nothing landed; R6 in rows 18-21 0, 1, 1, 1 (the native 1, 0, 2,
+  0), their bytes as the native's. The SUM of that reading, the native's rows with those four R6, is 631EC331: the
+  photo's.
   - **Sound RAM** (`Sh2::_busWrite`, `busIsB`): a longword write with A1 set on the B-bus (0x05A00000-0x05FBFFFF, SCU
     User's Manual figure 1.3, p. 4) writes its upper word at the address with A0 dropped and its lower word + 2. Why:
     the B-bus is 16 bits and the SCU writes a longword as two words ("32bit data is divided in half", the DSP's DMA
     command, p. 132). `//?` Only sound RAM measured; reads there, the cached path and the A-bus not.
-  - **R6** (`_aeLate`, `_addressError`, `AE_REARM_OWN`): a write in a delay slot takes none of `AE_LATE_SLOT`'s one
-    more (a read still does, #162 row 17: the CPU waits for a read's data, a write goes to the BSC's one-level write
-    buffer, SH7604 7.11.2, pp. 210-211). A second error while one waits, from a later instruction, restarts the wait
-    with its own late, unless the first came from a delay slot. `//?` Chosen between two rules that give the same
-    rows: the slot rule and "the second MOV was fetched with the first"; sh2_write_error 0.2.0's rows 18 and 19 tell
-    them apart (slot rule 1 and 0, the native now; fetch rule 0 and 1).
+  - **R6** (`_aeLate`, `_addressError`, `_aeNextAccess`, `AE_LATE_NEXT_ON_BUS`): one instruction completes after a
+    faulting access (#162), and one more when the access's PC has A1 clear (the first half of its fetch longword)
+    and it is a delay slot's (#162's row 17, a word read, R6 2; row 19) or the next instruction makes a data access of
+    its own, a write that errs (rows 09-10) or not (row 21); with A1 set, one, whatever follows (rows 07-08, 11-13,
+    18, 20, #162's rows 08-14 and 16). A second error while one waits is not accepted. #233's word write at A1 clear
+    (two) and the module write (two) keep their counts. Every measured row fits: #162's 08-17, #233's 53-82 (A1
+    clear, an ADD next: one, but the word writes' two) and these 21. `//?` Why is not known (what is common: F came
+    first in its fetch and a bus cycle comes right after its access, figure 5.7, p. 100, where the fetch and the
+    access contend); a read as the next access, a PC-relative one, the next a branch, a word or module write with an
+    access next, a slot at A1 clear whose target makes no access in its own longword: not measured.
+  - **Dead: the rule fitted to 0.1.0 alone** (fb0e9e85): a slot write takes no extra one where a slot read does
+    (the write buffer, 7.11.2), and a second error re-arms the wait outside a slot. 0.2.0 killed it: row 18 (a second
+    error, not in a slot) 0 where it gave 1, row 19 1 where it gave 0, row 20 (a slot read at A1 set) 1 where it
+    gave 2, row 21 (no second error) 1 where it gave 0. `test_sh2_write_error` keeps it as a control.
   - **Partition 101** (`Sh2::_memWrite`, `PART_RESERVED_101`): a write there is dropped. SH7604 table 7.3, p. 135,
     gives H'80000000-H'BFFFFFFF as reserved; the console showed it is not sound RAM at 0x5A5A8 (row 13 against row
-    12). `//?` Where it goes is sh2_write_error 0.2.0's question (rows 15-17 and the scan); reads there still decode
-    A26-A0 and no bus time is charged; partition 100 wasn't measured and still writes through A26-A0, as before.
-    0xA5A5A5A9's A26-A25 select CS2, not work RAM-H.
+    12), not two frames later either (row 15), and an aligned write there reaches neither sound RAM nor high work RAM
+    at its A26-A0 (rows 16, 17), nor anywhere in sound RAM, VDP1 VRAM, VDP2 VRAM or low work RAM (the scan: 02 before
+    the rows, 02 after). `//?` What the bus does with it is not known (0xA5A5A5A9's A26-A25 select CS2; the A-bus
+    and high work RAM away from the target were not read); reads there still decode A26-A0 and no bus time is
+    charged; partition 100 wasn't measured and still writes through A26-A0, as before.
   - **sgl_events** (0.6.0): s9's writes now reach no memory on the native, so s9 and its old control
     `sgl_events_s9_plain` both left 0x5A5AC-0x5A5AF at 0 and could no longer tell the guard apart. s9 now checks that
     event.md's two sound RAM ranges stay 0 (only event.md's addresses are read; its A5A5A5A5 is the old native's).
@@ -380,15 +396,17 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     after it go out (rows 04, 10 and 12): the first must land, the second must leave its fill. Its control
     `sgl_events_s9_sound_plain` links event.c with plain C stores (objdump: the first in `bt.s`'s slot, the second
     the next instruction) and must fail. `SGL_LINK_GUARD` stays 4.
-  - **Measured on the native** (this branch over 83546f08, BIOS 1.01a (U), frame 1900): sh2_write_error 0.2.0 green,
-    OK 13 BAD 00 OPEN 08, SUM 671E4033, scan before 1 after 1 (the BIOS's sound driver leaves a byte ramp holding
-    C1C2C3C4 at 0x25A03848; the scan now shows the first match that wasn't there before), the control red; the old
-    native (r11-join's) gives BAD 9 on the same disc. `test_sh2_write_error` (ctest `sh2_write_error`) runs rows 02-13
-    on the core against the console's values and checks that the rule before #364 fails in the 9 rows where the
-    console differs; the 67 emulator tests pass. `sgl_events.py` passes (s9 0 in both ranges, s9_sound's first link
-    write landed and the second didn't go out, s9_sound_plain fails: 0x25A40010 written); the same discs on the old
-    native fail s9 (0x5A5A8 A5A5A5A5). The ten games A/B (`build/i117_games_ab.py`, r11-join's native before): 45
-    frames, the same picture in all. `//?` Not measured: Linux and macOS (not built here); the console with 0.2.0.
+  - **Measured on the native** (this branch over 83546f08, BIOS 1.01a (U), frame 1900): sh2_write_error 0.3.0 green,
+    OK 21 BAD 00 OPEN 00, SUM 631EC331, the console's for 0.2.0's same code; scan before 1 after 1 (the BIOS's sound
+    driver leaves a byte ramp holding C1C2C3C4 at 0x25A03848; the scan shows the first match that wasn't there
+    before; the console has two), the control red; the old native (r11-join's) gives BAD 15 on the same disc.
+    `test_sh2_write_error` (ctest `sh2_write_error`) runs rows 02-21 but 14-15 (the late readback) on the core
+    against the console's values, and checks that the rule before #364 fails in the 13 rows where the console
+    differs and the rule fitted to 0.1.0 in rows 18-21; `test_sh2_exceptions` adds the slot at either half and the
+    next access at either half, erring or not; the 67 emulator tests pass. sgl_events passes (s9_sound: the first link write
+    lands, the second doesn't go out; its control s9_sound_plain red). Ten games against r11-join's native (frames
+    900-3600, Daytona's race at 9000): 45 frames, the same picture in all 45.
+    `//?` Not measured: Linux and macOS (not built here); 0.3.0 on the console (the same code as 0.2.0).
 - **libsgl's own cells in SGL's two cell regions of VDP2 VRAM, one block the judge can replace** (03-12-2026,
   #362). system.md gives the 9664 bytes at 0x25E00040 and at 0x25E60040 by place, size and hash only (SGL's data,
   #255), so libsgl had left them zero and every verdict differed there. Sebas (30-11-2026, #16): libsgl gets cells of

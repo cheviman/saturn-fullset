@@ -1611,16 +1611,19 @@ the three ADD #1,R6 after the write ran) and the three longwords as its own vect
 them back. `W` is high work RAM through the cache-through partition, `S` sound RAM at 0x25A5A5A8; `+n` (or `n`) the
 write's offset into the middle longword; `SL` the write in a BRA's delay slot; `2ND` a second longword write
 (D1D2D3D4) four bytes on right after it, `SL2` both, the second at the branch's target, as the plain C `slCloseEvent`
-compiled; `S9` s9's own address, 0xA5A5A5A9. Version 0.2.0 (after 0.1.0's photo of 08-12-2026) judges rows 01-12 by
-the console's rule (sound RAM takes a misaligned longword as two words from the address with A0 dropped; R6 1, in a
-slot too; after a second write that errs, 1, or 0 when the first was in a slot) and shows the rest with `?`:
-13 `S9 SL2`; 14 `S1 SL2L` and 15 `S9 SL2L`, rows 12 and 13 read back two frames after the handler (14 is the
-control); 16 `S9A LW` and 17 `W9A LW`, an aligned write through the 101 partition, to 0xA5A5A5A8 and to high work RAM;
-18 `W1 2NDH`, 2ND with the first write in the second half of its fetch longword; 19 `W1 SL2H`, SL2 with both writes in
-one fetch longword; 20 `W1 SLR`, a longword read in a slot; 21 `W1 2NDA`, the faulting write, then an aligned write
-that doesn't err. The `SUM` line ends with `SCAN BB AA FFFFFFFF`: how many times C1C2C3C4 sits (as two words) in
+compiled; `S9` s9's own address, 0xA5A5A5A9; 14 `S1 SL2L` and 15 `S9 SL2L`, rows 12 and 13 read back two frames after
+the handler; 16 `S9A LW` and 17 `W9A LW`, an aligned write through the 101 partition, to 0xA5A5A5A8 and to high work
+RAM; 18 `W1 2NDH`, 2ND with the first write in the second half of its fetch longword; 19 `W1 SL2H`, SL2 with both
+writes in one fetch longword; 20 `W1 SLR`, a longword read in a slot; 21 `W1 2NDA`, the faulting write, then an
+aligned write that doesn't err. Version 0.3.0 (after the photos of 0.1.0 and 0.2.0, 08-12-2026) judges every row by
+the console's rule: sound RAM takes a misaligned longword as two words from the address with A0 dropped; the 101
+partition's writes reach no memory; R6 is 1, one more when the faulting access is first in its fetch longword (A1
+clear) and in a delay slot or followed by an access of its own (rows 09-10, 19 and 21), the instruction after it
+counted among those that ran.
+The `SUM` line ends with `SCAN BB AA FFFFFFFF`: how many times C1C2C3C4 sits (as two words) in
 sound RAM, VDP1 VRAM, VDP2 VRAM and low work RAM before the rows (BB) and after them (AA), and the first address after
-them that held none before (on the native the BIOS's sound driver leaves a byte ramp with C1C2C3C4 at 0x25A03848: BB 01).
+them that held none before (on the native the BIOS's sound driver leaves a byte ramp with C1C2C3C4 at 0x25A03848: BB 01;
+the console showed BB 02 and AA 02).
 The back screen is green when the judged rows are as expected; the control, `sh2_write_error_control`, expects
 TRAPA's vector one off and must come out red. The rows go over the SCI too (`wr NN ...`), for the native.
 
