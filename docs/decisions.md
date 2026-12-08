@@ -465,7 +465,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   rounded down, kept from 0 to 31; before any slLight the light is (0, 0, 1), as polygon.md's quads read the same
   with and without that call. UseDepth ORs Gouraud's code into CMDPMOD and puts slSetDepthLimit's level in
   CMDGRDA: (key - near) >> (depth - step), from 0 to 2^step - 1, and the top one with depth below step; before any
-  call the limit is (0, 10, 5). All of it is SGL's own (#484): no Janus library has a light or depth rule. //? The
+  call the limit is (0, 10, 5). All of it is SGL's own (#484): libmic3d's flat light and depth cue (#574) give other values, so libsgl
+  keeps its own. //? The
   table slSetDepthTbl would give is taken as 0; lit and depth faces in a model of several faces, and with a texture
   or Gouraud, aren't measured. Measured on the PC (MinGW-w64 gcc 16.2.0): `sgl_list.py`'s list_models run adds
   polygon.md's quads (slLight none, (0, 0, 1), (0, 0, -1), (0.7071, 0, 0.7071); UseDepth by default,
@@ -8703,6 +8704,52 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   controls 94 ok, the same as before. On the native, `sgl_list.py` passes and
   `sgl_system.py` fails only intf_f1_6400, which is #551's.
   **Not measured:** Linux and macOS (the join's), the console.
+
+### libmic3d lights a face flat and cues depth (#574, 08-12-2026)
+
+- **Two render flags with our names, beside the light by vertex.** `RENDER_FLAGS_FLAT_LIGHTING` gives each
+  untextured face with an RGB code one colour from the lights on and the face's normal (`mesh_t.polygon_normals`, in
+  the mesh's axes); `RENDER_FLAGS_DEPTH_CUE` gives each face a Gouraud table by its depth (`render_depth_cue_set`:
+  the tables' address, how many, near and far). The arithmetic is written in `mic3d.h` and the code is `shade.c`.
+  Either flag turns RENDER_FLAGS_LIGHTING's tables off for the mesh: a face has one CMDGRDA.
+- **The flat colour is the colour the VDP1 would draw from the vertex light's entry**, not a new rule: the light
+  turned into the mesh's axes (W = L R, as the vertex light's), the entry e_c of a vertex whose normal is the
+  face's, and out_c = clamp(color_c + e_c - 16, 0, 31) (ST-013-R3, Gouraud Shading Processing, p.64, Table 5.3).
+  So a flat face and one lit by vertex with four equal normals are the same colour, and the flat one costs no table
+  and no Gouraud pass. Only an untextured face with an RGB code takes it: the VDP1 calculates colour only on an RGB
+  code (§6.4, p.93) and a textured face's CMDCOLR isn't its colour. //? A textured face lit flat would need a table of
+  four equal entries; not done until a program asks.
+- **The depth is the face's sort list**, the one `render_mesh_xform` already worked out for it (a cut face's quads
+  each their own), so the cue costs no second depth. near and far go through the same key the sort lists use, worked
+  out again for each mesh, and the levels are spread evenly between: step = count 2^16 / span by the CPU's divider,
+  level = (key - k0) step / 2^16 floored and kept from 0 to count - 1. CMDGRDA is the address over 8 (§6.8, p.106).
+  The table goes out unturned whichever corner the face starts at (one with four equal entries shades evenly).
+- **libsgl keeps slLight and slSetDepthLimit** (#508's polygon.md): SGL's UseLight is one light's index, (10000H -
+  d) / 1000H, in every colour mode, where ours sums up to three lights' reach times colour on RGB codes only; its
+  depth level is the key less near shifted right, where ours spreads the levels between near and far. The results
+  differ, so libsgl can't call these (libsgl/README.md).
+- **Measured** (native, s484-base's chevoz_headless, 08-12-2026): `py sdk/tests/mic3d/face_shade.py <build>`, a disc
+  of 27 one-quad meshes (15 lit flat by five light sets and four rotations, 9 depth cued from 50 to 600 units, 3
+  both) and a floor quad cut by the near plane, every CMDCOLR, CMDPMOD and CMDGRDA as the script works them out in
+  integer arithmetic from the header's rule (the view distance is exactly 160: the sine table's entries 128 and 384
+  are both 46340). `--control`: a shade.c whose normal isn't turned into the mesh's axes fails in 9 colours, one whose
+  level isn't kept in 0..count - 1 fails in 6 CMDGRDA (five faces and the floor's 0x1FFD); nm shows each control's
+  copy linked in place of the library's.
+- **Frame times with the flags off** (native, master FRT ticks of the timed frame, A B B A against 83546f08, every
+  run of a build the same figure): mic3d_f0-2 2429, 2480, 2481 -> 2476, 2534, 2538; light0-4 3745, 3756, 3736, 2498,
+  2482 -> 3789, 3805, 3790, 2560, 2538; near0, 2 and 4 4536, 4765, 2947 -> 4602, 4826, 3009 (+1.2% to +2.5%, 44 to
+  66 ticks); mic3d_dual's means 18026.1 -> 18129.9 us master alone, 15768.1 -> 15868.8 split, slave 4279.0 ->
+  4279.4 (+0.6%). mic3d_perf: interval A 336900 ticks before and after. Not put on an instruction: two other
+  builds moved it both ways (`__shade_face` before `__sort_insert`, wrong as the next point says, gave f1 +76 but
+  light0 +24 and dual's master +4 us; render_t's new members moved to its end gave f0 +37, light0 +45, near0
+  +92), so some of it is where the code lands (#111's layouts moved the same discs 1-2%) and some is per face
+  (dual's 0.6%; `shaded` and the depth kept across the face's calls are a guess, not shown); the native has no
+  profile by function to part them (proposed).
+- **`__shade_face` goes after the light processor.** Before `__sort_insert` it isn't the same: the processor
+  without light gives every Gouraud face's slot to `__gst_slot_calculate`, so the depth cue's CMDGRDA came out
+  relative to gst_set's base (0x2000 -> 0x17FC with gst_set at 7BFE0H, face_shade's 12 cued faces failing).
+- **The checks** (`sdk/README.md`'s mic3d list on the native, 58 runs with their controls): all pass on 83546f08 and
+  with this change, and face_shade's two with it.
 
 ## Hardware on the bench
 

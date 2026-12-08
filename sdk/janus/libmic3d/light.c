@@ -22,11 +22,8 @@
  * ST-013-R3, Gouraud Shading Processing, page 64, Table 5.3) */
 /*? Bit 15 is set as libmic3d always set it: Table 5.2, the entry's layout,
  *? is a picture our copy of the manual does not hold as text */
-#define COLOR_CHANNEL_MAX   31
 #define COLOR_GREEN_SHIFT   5
 #define COLOR_BLUE_SHIFT    10
-#define COLOR_MSB           0x8000
-#define COLOR_CHANNELS      3
 
 /* The pool's assert's message (#144): "light_gst_set's pool: N Gouraud
  * tables asked, M held", 50 characters and two counts of up to 10 digits
@@ -173,13 +170,29 @@ _channel_saturate(fix16_t intensity)
 }
 
 /* Whether libmic3d lights the faces, each with a Gouraud table of its own:
- * lighting on and a light on */
+ * lighting on and a light on, and neither flat lighting nor the depth cue,
+ * which take the face's colour and its one table instead (#574) */
 bool
 __light_enabled(void)
 {
     const light_t * const light = __state.light;
 
-    return (RENDER_FLAG_TEST(LIGHTING) && (light->light_count != 0));
+    const render_flags_t face_flags =
+        RENDER_FLAGS_FLAT_LIGHTING | RENDER_FLAGS_DEPTH_CUE;
+
+    return (RENDER_FLAG_TEST(LIGHTING) &&
+        ((__state.render->render_flags & face_flags) == 0) &&
+        (light->light_count != 0));
+}
+
+/* Whether libmic3d lights each face in one colour from its normal (#574):
+ * flat lighting on and a light on */
+bool
+__light_flat_enabled(void)
+{
+    const light_t * const light = __state.light;
+
+    return (RENDER_FLAG_TEST(FLAT_LIGHTING) && (light->light_count != 0));
 }
 
 void
@@ -187,12 +200,15 @@ __light_transform(light_polygon_processor_t *processor)
 {
     light_t * const light = __state.light;
 
-    if (!__light_enabled()) {
-        *processor = _polygon_passthrough_process;
+    *processor = __light_enabled()
+        ? _polygon_process
+        : _polygon_passthrough_process;
+
+    /* The vertices' lighting and the faces' (#574) both read the lights in
+     * the mesh's axes */
+    if (!__light_enabled() && !__light_flat_enabled()) {
         return;
     }
-
-    *processor = _polygon_process;
 
     render_t * const render = __state.render;
 
@@ -246,6 +262,19 @@ __light_vertex_channels(const fix16_vec3_t *vertex_normal, fix16_t *channels)
 
     _vertex_channels(light->world_light_matrix, light->color_matrix,
         vertex_normal, channels);
+}
+
+/* A normal's colour before its channels are cut to whole numbers, from the
+ * light matrix given, each row a light's direction in the normal's axes, and
+ * the colour matrix: a face lit flat (shade.c, #574) takes it from its own
+ * normal and the world light matrix */
+void
+__light_channels(const fix16_mat33_t *light_matrix, const fix16_vec3_t *normal,
+    fix16_t *channels)
+{
+    const light_t * const light = __state.light;
+
+    _vertex_channels(light_matrix, light->color_matrix, normal, channels);
 }
 
 static inline void __always_inline

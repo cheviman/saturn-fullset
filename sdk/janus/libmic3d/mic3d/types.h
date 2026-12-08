@@ -26,12 +26,23 @@ typedef enum render_cpus {
     RENDER_CPUS_SPLIT
 } render_cpus_t;
 
+/* RENDER_FLAGS_LIGHTING lights each vertex through a Gouraud table of its
+ * own (light_gst_set); RENDER_FLAGS_FLAT_LIGHTING lights each face in one
+ * colour, its CMDCOLR, from its normal (mesh_t polygon_normals, #574);
+ * RENDER_FLAGS_DEPTH_CUE gives each face the Gouraud table of its depth's
+ * level (render_depth_cue_set, #574). A face has one CMDGRDA (VDP1 User's
+ * Manual ST-013-R3, §6.8, page 106), so with either of the last two on no
+ * vertex is lit: RENDER_FLAGS_LIGHTING does nothing until both are off */
 typedef enum render_flags {
-    RENDER_FLAGS_NONE     = 0,
-    RENDER_FLAGS_LIGHTING = 1 << 0,
-    RENDER_FLAGS_NO_CLEAR = 1 << 1,
-    RENDER_FLAGS_ALL      = RENDER_FLAGS_LIGHTING |
-                            RENDER_FLAGS_NO_CLEAR
+    RENDER_FLAGS_NONE          = 0,
+    RENDER_FLAGS_LIGHTING      = 1 << 0,
+    RENDER_FLAGS_NO_CLEAR      = 1 << 1,
+    RENDER_FLAGS_FLAT_LIGHTING = 1 << 2,
+    RENDER_FLAGS_DEPTH_CUE     = 1 << 3,
+    RENDER_FLAGS_ALL           = RENDER_FLAGS_LIGHTING |
+                                 RENDER_FLAGS_NO_CLEAR |
+                                 RENDER_FLAGS_FLAT_LIGHTING |
+                                 RENDER_FLAGS_DEPTH_CUE
 } render_flags_t;
 
 typedef uint16_t texture_slot_t;
@@ -156,6 +167,9 @@ typedef struct mesh {
     const polygon_t *polygons;
     const attribute_t *attributes;
     uint32_t polygons_count;
+    /* One normal for each polygon, in the mesh's own axes, a unit vector:
+     * read only with RENDER_FLAGS_FLAT_LIGHTING, NULL otherwise (#574) */
+    const fix16_vec3_t *polygon_normals;
 } __aligned(4) mesh_t;
 
 typedef struct object {

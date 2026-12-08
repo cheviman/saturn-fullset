@@ -155,6 +155,63 @@ extern void light_dir_set(light_id_t id, const fix16_vec3_t *dir);
 extern void light_color_set(light_id_t id, rgb1555_t color);
 extern void light_toggle(light_id_t id, bool enabled);
 
+/* Flat lighting (#574), with RENDER_FLAGS_FLAT_LIGHTING: each face of a mesh
+ * whose CMDCOLR is its colour, an untextured face with an RGB code (bit 15
+ * set), is drawn in one colour, from the lights on (light_dir_set,
+ * light_color_set, light_toggle) and the face's normal n, the mesh's
+ * polygon_normals[i]. In fix16, each dot product a 64-bit sum of the three
+ * products floored by 2^16 (fix16_vec3_dot):
+ *
+ *   W       = L R: L's row l is light l's direction when it is on and 0 when
+ *             it is off, R the world matrix's rotation, so row l of W is
+ *             light l turned into the mesh's axes (fix16_mat33_mul)
+ *   reach_l = max(0, -(W_l . n))
+ *   e_c     = the whole part of min(max(C_c . reach, 0), 31), C_c the colour
+ *             matrix's row c: light l's channel c in column l
+ *             (light_color_set), as a whole number in fix16
+ *   out_c   = min(max(color_c + e_c - 16, 0), 31)
+ *
+ * for each channel c of the face's colour, red in bits 4-0, green 9-5 and
+ * blue 14-10; bit 15 stays set. e_c is the entry RENDER_FLAGS_LIGHTING gives a
+ * vertex with normal n in its Gouraud table, and out_c the colour the VDP1
+ * draws from that entry (VDP1 User's Manual ST-013-R3, Gouraud Shading
+ * Processing, page 64, Table 5.3: the entry less 10H added, kept in
+ * 00H..1FH), so a face lit flat is drawn as one lit by vertex whose four
+ * normals are its own. The VDP1 calculates colour only on an RGB code (§6.4
+ * Color Calculation, page 93), and a textured face's CMDCOLR is not its
+ * colour: any other face is drawn as the mesh has it, and with no light on no
+ * face is lit. R n is the turned normal only when R is a rotation */
+
+/* Depth cueing (#574), with RENDER_FLAGS_DEPTH_CUE: each face takes one of
+ * count Gouraud tables at gst_base in VDP1 VRAM, its depth's level's, in
+ * CMDGRDA, and Gouraud shading in CMDPMOD (bit 2), whatever the mesh gives
+ * it. near and far are distances in front of the eye, in units, near less
+ * than far. A face's depth is the sort list it is sorted into (its sort type
+ * over its corners; a cut face's quads each their own), 0 at the near plane
+ * and the last at the far plane (render_near_level_set,
+ * render_far_level_set, render_sort_depth_set):
+ *
+ *   key(d)  the sort list a corner at distance d in front of the eye goes to
+ *   k0      = key(near), k1 = key(far), span = max(k1 - k0, 1)
+ *   step    = count * 2^16 / span, rounded toward zero (fix16_div, the CPU's
+ *             divider)
+ *   level   = (depth - k0) * step / 2^16, floored (fix16_mul), kept from 0 to
+ *             count - 1
+ *   CMDGRDA = (gst_base - VDP1 VRAM's start) / 8 + level (VDP1 User's Manual
+ *             ST-013-R3, §6.8, page 106)
+ *
+ * So a face at near or nearer takes the first table, one at far or farther
+ * the last, and those between are spread evenly over the levels. k0 and k1
+ * are worked out again for each mesh, so they follow the planes and the sort
+ * lists as they are then. The tables are the program's, each on an 8-byte
+ * boundary and all before VRAM's end (§5.4, page 66), and a level's is sent
+ * as it is, whichever way the face's corners go out (turned for the screen's
+ * sides, a cut face's quads): one with four equal entries shades the face
+ * evenly. A face has one CMDGRDA, so the depth cue's level replaces the
+ * mesh's own table and RENDER_FLAGS_LIGHTING's */
+extern void render_depth_cue_set(vdp1_vram_t gst_base, uint32_t count,
+  fix16_t near, fix16_t far);
+
 extern void gst_set(vdp1_vram_t vram_base);
 extern void gst_unset(void);
 extern void gst_put(const vdp1_gouraud_table_t *gouraud_tables,

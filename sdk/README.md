@@ -807,6 +807,23 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/points.py build/sdk/tests/mic3d
    ```
 
+   The face shade disc (#574), `mic3d_face_shade`, draws `face_shade.h`'s faces, each a mesh of one quad with its
+   own rotation, lights and render flags: 15 lit flat (`RENDER_FLAGS_FLAT_LIGHTING`, every rotation, one to three
+   lights, channels kept at 0 and at 31, a palette code and a face with no light on left as they are, three with
+   lighting by vertex on too, which flat lighting turns off), 9 depth cued (`render_depth_cue_set`, from before
+   the cue's near distance to past its far one, two with a Gouraud table of their own that the level replaces), 3
+   both, and a floor cut by the near plane, both. `face_shade.py` works out each face's CMDCOLR, CMDPMOD and CMDGRDA
+   from `mic3d.h`'s arithmetic in whole numbers, as libmic3d's fix16 is, and checks the command list. With
+   `--control` it runs `mic3d_face_shade_unturned` (the light not turned into the face's axes) and
+   `mic3d_face_shade_unclamped` (the level not kept in the tables), each libmic3d's `shade.c` with that one line
+   changed: each must fail the check and give its own rule's words. On the native (08-12-2026) the disc passes
+   all 27 faces and the floor's quad, and the controls fail in 9 colors and in 6 CMDGRDA:
+
+   ```
+   py sdk/tests/mic3d/face_shade.py build/sdk
+   py sdk/tests/mic3d/face_shade.py build/sdk --control
+   ```
+
    `near_texture.py` measures, with no disc, what a cut textured face can draw, since the VDP1 takes no
    texture coordinates, and (#147) the same floor drawn as pieces of its character: the right pixels, the
    distance in texels from the perspective-correct picture, the quads and the VDP1 VRAM. It fails if the 4x4
