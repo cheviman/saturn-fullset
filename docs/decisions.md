@@ -8082,6 +8082,44 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   it (6 checks), and passes frame B; this parser without emptying the connectors past a smaller multitap fails only
   connector 5 after the tap (1 check). libjanus builds for the SH-2 with no new warning. Not measured: a multitap on
   the console, Linux and macOS (the round's join).
+### The SCU DSP multiplies signed, and its DMA to the bus steps by one rule (#489, #490, 08-12-2026)
+
+- **The multiplier (#489):** RX and RY are 32-bit two's complement. The native declared them `uint32_t`, so -3 x 5
+  gave 4FFFFFFF1H in P. Our copy of the SCU manual has no even pages and so no sentence on the multiplier's sign;
+  every load into RX is signed (MOV SImm,[d] puts bit 7 in D31-7, p. 117; MVI's Imm is signed 25-bit data, p. 120)
+  and the product goes to PH:PL, 48 bits, PH extended from PL by sign (Figure 4.1, p. 75; MOV [s],P, p. 107). Jo
+  Engine's benchmark checks the DSP's dot products against the CPU's signed ones. `//?` The console (#439).
+- **AD2 cuts its sum to 48 bits before Z** (p. 97: the result is [ACH][ACL] + [PH][PL], Z "1 when operation result
+  is 0"). AC and P hold values sign-extended past bit 47 (MOV [s],A, MOV [s],P, the signed product) or cut at bit
+  47 (the other ALU results); -15 cut and 15 gave 1000000000000H and Z 0.
+- **The DMA from data RAM to the bus (#490): one rule for both counts.** The immediate count's page (p. 133) and the
+  count from data RAM's (p. 135) give one text: the A-bus 32 bits a write, add 0 and 1; the B-bus 16 bits a write,
+  splitting the 32bit value into two halves written at 16X intervals (0-64). The add field's bits are the SCU's DMA
+  write add value (Table 3.3, p. 43: 001B 2 bytes up to 111B 128), whose restrictions per area "apply also to the
+  DMA instruction of DSP" (the bulletin, item 18: work RAM-H 010B; A-bus areas 1-3 010B, area 4 000B and 010B;
+  VDP1, VDP2, SCSP all). The native stepped WA0 by add / 2 long words with the immediate count (add 1 by one) and by
+  add with the count from data RAM, so Jo's benchmark (add 2 into work RAM-H, count from data RAM) wrote every other
+  long word past its array and took an address error near frame 695. Now:
+  - **B-bus:** each long word is two 16-bit writes, the high half first, each 2 x add bytes after the last; WA0
+    moves by add. The native wrote one 32-bit word there, its halves 2 bytes apart whatever the add.
+  - **Work RAM-H and the A-bus**, a 32-bit write: 010B (add 2) moves one long word, the value p. 43 and item 18 give
+    work RAM-H. `//?` The values they don't allow there keep the immediate form's step (add 1 one long word, add 2n
+    n); the SCU's own DMA (`system_bus.cpp`) moves one long word for any of them. The console decides.
+  - **Not changed:** the DMA from the bus to data RAM (both counts already one rule, htmlsaturn's); a proposed
+    issue checks it against the bulletin's items 16 and 27.
+- **htmlsaturn's case file** (`scu_dsp_dma`, #63) has the old step for the count from data RAM at add 2: its four
+  cases (DMA04 and DMA08, A-bus and work RAM-H) are left out by name, and the test fails if the list goes stale.
+- **Measured** (Windows, MSVC, Release, over r11-base bb545e51): `emu/tests/scu/mul_sign.cpp` 9 of 9, its controls
+  (RX/RY `uint32_t` again: 5 fail; AD2 uncut: 1 fails); `emu/tests/scu/dma_step.cpp` 16 of 16 (four forms x work
+  RAM-H at 010B and the B-bus at add 1, 2, 4), its control (the count from data RAM stepping by add with 32-bit
+  writes again: 8 fail). ctest 72 of 72; a clean build has no C4099 (#450). Jo's "demo - benchmark" (sdk-r9-join's
+  disc, Jo 0887e82e), 1800 frames, US BIOS: r11-base's native stops on an address error at PC 06015C28; with both
+  fixes "copy errors 0 0 0  dsp errors 0"; with the multiplier unsigned again "dsp errors 1308"; with the old step
+  again the address error. The ten test games at 900, 1800, 2700 and 3600 and Daytona's race against r11-base's
+  native: 42 of 45 frames the same; Sonic R's 1800, 2700 and 3600 differ, its title's 3D "SONIC R" logo now drawn
+  (before: "SONIC" missing and the R torn). The multiplier alone explains them: with RX/RY unsigned again the 1800
+  frame is r11-base's byte for byte, with the old DMA step or the uncut AD2 put back it is the new one. Its attract
+  demo at 6000 (#483's frame) shows another scene; #483's columns are on both. Not run: Linux and macOS, the console.
 
 ### The recompiler out of the Saturn is pseudo-automatic, on its own runtime (Recompilation, 07-12-2026)
 
