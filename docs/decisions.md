@@ -8622,6 +8622,20 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     fields, CEF 1 at the VBLANK-OUT after 300 of the 600 changes asked, VBLANK 0 at IN 0, VCNT at IN 224 to 225), and
     the new last line, BEF 1 at the VBLANK-OUT after a change asked, 600: all of them, as the change copies CEF to BEF
     and a change not made yet leaves the last one's BEF, also 1.
+  - `C-46 fieldscontrol` (8174aa6): the page steady, neither faint nor upside down as `P-554` was (the old erase area
+    over its last line). 200 frames, all of three fields or more, 400 changes asked, CEF 1 at the VBLANK-OUT after 200
+    of them, VBLANK 0 at IN 0, VCNT at endFrame 224 to 224, and BEF 1 after a change asked 400 of 400: the control's
+    condition (fields.py) holds on the console. Three fields a frame: the field it waits, and the late change.
+  - **"The picture is shifted down"** (Sebas, on A, B and C; "when the paddle goes all the way down it disappears").
+    8174aa6 changes nothing in the VDP2's display (frame.c: the sync mode, the erase area and the clear polygon). The
+    Pong's net, measured in both console videos, says the frame buffer's lines sit where they did: its dashes start
+    every 16 lines from 28, and in `A-46-pong.mp4` (8174aa6) and in `P-46-pong.mp4` (the old libgame2d) alike the
+    same 13 show, the last cut to under half, as the 224-line display cuts the dash at lines 220 to 227 to 4. The
+    TV's screen ends at line 235 in the first and 234 in the second, by a fit of the dash starts (error up to 10 rows
+    of 1,072). In A-46 the paddles never go below about line 190, so the clip doesn't show the paddle at the bottom.
+    On the native, pong.py holds the paddle at the bottom (lines 188 to 223) and every frame matches the reference.
+    //? The black band at the top and a paddle lost at the bottom aren't measured: a clip with the paddle held down,
+    //? and the same TV on a commercial game, tell a libgame2d fault from the TV's picture.
 
 ## Hardware on the bench
 
