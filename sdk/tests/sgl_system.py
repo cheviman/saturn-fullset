@@ -4,9 +4,10 @@ Description:  libsgl's base state test on the native emulator (#18, #255): build
               build of the sdk, runs each disc with --dump, and compares the chips' state with the records
               spec/sgl/system.md gives for that mode, and with what the BIOS left (#269); of VDP1's command
               tables, the words slInitSystem writes and the ones it leaves (#319).
-Version:      0.8.0
+Version:      0.9.0
 Created:      28-11-2026
 Modified:     07-12-2026 (0.8.0: the clock change's order with TV_704x480, and its control, #514)
+              08-12-2026 (0.9.0: slIntFunction against records/intf.txt, and its two controls, #547)
 Author:       Sebastian Toyos
 
 The expected values are read from spec/sgl/system.md at run time, never copied into this script, because the
@@ -63,6 +64,22 @@ are not compared: right after the clock change VDP2 is at its power-on values (S
 fields are the 320 family's on the 352 clock until slInitSystem writes TVMD. Its control is a build of the commit
 before #269's, given with --discs: its m704 must fail this part.
 
+slIntFunction (#547): records/intf.txt's runs are made again, one disc each (sgl_system/intf.c), and what each
+printed (into VDP2 VRAM, read in its dump at frame 1200) must be the record's line by line: the calls each step's
+function counted, and where the program stopped.
+The record's functions loop a number of turns; intf.c's last what the record measured from the function's start
+mark to its end mark (its first call in the step), read here and written into intf_runs.h in the build folder,
+never into the repository. A length the record doesn't give (a step it never reached) is 0, and a run that reaches
+it differs anyway. Its controls must fail this part: --control intf_once links a system.c that calls the function
+once less (not the first time), --control intf_null one that still calls the last function after
+slIntFunction(NULL), --control intf_ist one that doesn't write 0080 to the SCU's IST after the function. With one
+of them, or with --intf-only, only this part runs.
+
+    py sdk/tests/sgl_system.py <reference> --intf-only
+    py sdk/tests/sgl_system.py <reference> --control intf_once
+    py sdk/tests/sgl_system.py <reference> --control intf_null
+    py sdk/tests/sgl_system.py <reference> --control intf_ist
+
 After the clock change VRAM is "not retained" (ST-169-R1, CKCHG352 p.30), so in the 352 family (m704) the BIOS's
 bytes in VDP1 VRAM and color RAM are only shown, not expected (system.md's m704 keeps them: measured on a native
 whose clock change reset nothing, before #279).
@@ -87,7 +104,19 @@ FRAMES = 1200
 # libsgl's own cells (#362), the block slInitSystem copies to both regions, as the repository holds it.
 CELLS_BIN = Path(__file__).resolve().parent.parent / "janus" / "libsgl" / "cells.bin"
 # The controls (#362, #319): the CMake project's SGL_SYSTEM_CONTROL (sgl_system/CMakeLists.txt).
-CONTROLS = ("twice", "empty", "whole", "word", "order")
+CONTROLS = ("twice", "empty", "whole", "word", "order", "intf_once", "intf_null", "intf_ist")
+
+# slIntFunction's record (#547) and its parts: a run's head, its printed line, and its events' STEP and mark lines
+# (records/intf.txt's head: the program reads PPAF between steps, the function VER at its start and its end).
+INTF_RECORD = Path(__file__).resolve().parent.parent.parent / "spec" / "sgl" / "records" / "intf.txt"
+INTF_HEAD = (r"^## (intf_\w+): slInitSystem's third argument (\d+), LOOPS_MID (\d+), LOOPS_LONG (\d+)$")
+INTF_PRINTED = r"^printed: (.*)$"
+INTF_EVENT = r"^  \d+ \+(\d+) (STEP|mark)$"
+# The steps, in the order the program makes them: STEP n starts step n (records/intf.txt's head).
+INTF_STEPS = ("quick", "mid", "long", "NULL")
+# Where intf.c leaves the lines it printed: VDP2 VRAM from 0x25E7FE00 (intf.c's TEST_LINES_*), in the dump.
+INTF_LINES_OFFSET = 0x7FE00
+INTF_LINES_BYTES = 256
 
 # The field's length (#269): the system clocks (SMPC User's Manual ST-169-R1, Table 1.1, NTSC) and the cycles a field
 # takes in each family, measured on the console (sdk/tests/field_length, #197), and --audio's rate (the native's
@@ -723,6 +752,88 @@ def clock_order(run, cue, out):
 	return commands, before
 
 
+def read_intf(path):
+	"""records/intf.txt's runs: [{name, frames, loops_mid, loops_long, printed, mid, long}], mid and long the lengths
+	in master cycles of the step's function, from its first call's start mark to its end mark; a loop count the
+	record never measured gives 0 (#547)."""
+	runs, run, step, marks = [], None, 0, []
+	for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+		m = re.match(INTF_HEAD, line)
+		if m:
+			run = {"name": m.group(1), "frames": int(m.group(2)), "loops_mid": int(m.group(3)),
+				"loops_long": int(m.group(4)), "printed": None, "lengths": {}}
+			runs.append(run)
+			step, marks = 0, []
+			continue
+		if run is None:
+			continue
+		m = re.match(INTF_PRINTED, line)
+		if m:
+			run["printed"] = m.group(1).split(" | ")
+			continue
+		m = re.match(INTF_EVENT, line)
+		if not m:
+			continue
+		if m.group(2) == "STEP":
+			step, marks = step + 1, []
+		elif step and len(marks) < 2:
+			marks.append(int(m.group(1)))
+			if len(marks) == 2 and INTF_STEPS[step - 1] not in run["lengths"]:
+				run["lengths"][INTF_STEPS[step - 1]] = marks[1] - marks[0]
+	if not runs or any(r["printed"] is None or "mid" not in r["lengths"] for r in runs):
+		raise ValueError(f"{path.name}: a run without its printed line or its mid step's marks")
+	measured = {}
+	for r in runs:
+		measured.setdefault(r["loops_mid"], r["lengths"]["mid"])
+	for r in runs:
+		r["mid"] = r["lengths"]["mid"]
+		r["long"] = measured.get(r["loops_long"], 0)
+	return runs
+
+
+def write_intf_header(folder, runs):
+	"""intf_runs.h, which sgl_system/intf.c includes: the record's runs, in the build folder only."""
+	folder.mkdir(parents=True, exist_ok=True)
+	lines = ["/* sgl_system.py's, from spec/sgl/records/intf.txt (#547): not in the repository. */",
+		"typedef struct {", "\tint8_t frames;\t\t/* slInitSystem's third argument */",
+		"\tuint32_t mid_cycles;\t/* the mid step's function, start mark to end mark, master cycles */",
+		"\tuint32_t long_cycles;", "} intf_run_t;", "", "static const intf_run_t intf_runs[] = {"]
+	lines += [f"\t{{ {r['frames']}, {r['mid']}, {r['long']} }},\t/* {r['name']} */" for r in runs]
+	lines += ["};", ""]
+	(folder / "intf_runs.h").write_text("\n".join(lines), encoding="utf-8", newline="\n")
+
+
+def check_intf(run, dirs, base, runs):
+	"""Each intf disc's printed lines against its run's in the record (#547). The number of runs that differ."""
+	failed = 0
+	for k, r in enumerate(runs):
+		cue = dirs / f"sgl_system_intf_{k}.cue"
+		if not cue.is_file():
+			print(f"FAIL: {cue} not found")
+			failed += 1
+			continue
+		out = base / f"dump_intf_{k}"
+		out.mkdir(parents=True, exist_ok=True)
+		p = subprocess.run([str(run.path), str(cue), str(FRAMES), run.bios, "--dump", str(out)],
+			capture_output=True, text=True)
+		vram = out / "vdp2-vram.bin"
+		if p.returncode or not vram.is_file():
+			print(f"FAIL {r['name']}: the emulator ended with code {p.returncode}\n{p.stderr[-1000:]}")
+			failed += 1
+			continue
+		block = vram.read_bytes()[INTF_LINES_OFFSET:INTF_LINES_OFFSET + INTF_LINES_BYTES]
+		text = block.split(b"\0", 1)[0].decode("ascii", "replace")
+		got = [line for line in text.splitlines() if line]
+		shown = " | ".join(got)
+		if got != r["printed"]:
+			failed += 1
+			print(f"DIFF {r['name']} (mid {r['mid']} cycles, long {r['long']}): printed {shown}; the record's "
+				f"{' | '.join(r['printed'])}")
+		else:
+			print(f"ok   {r['name']} (mid {r['mid']} cycles, long {r['long']}): {shown}")
+	return failed
+
+
 def main():
 	parser = argparse.ArgumentParser(description="libsgl's base state test on the native emulator.")
 	parser.add_argument("reference", nargs="?", help="the reference build of the sdk (its CMakeCache.txt)")
@@ -732,7 +843,9 @@ def main():
 		help="build the discs as a control that must fail: twice, the block twice in the program; "
 		"empty, the region at 0x25E60040 cleared after slInitSystem (#362); word, one table word more than system.md's "
 		"written after slInitSystem (#319); whole, the table words libsgl leaves "
-		"written after slInitSystem (#319); order, RESENAB sent before slInitSystem's clock change (#514)")
+		"written after slInitSystem (#319); order, RESENAB sent before slInitSystem's clock change (#514); "
+		"intf_once, slIntFunction's function called once less, intf_null, still called after NULL, and intf_ist, no IST write after it (#547)")
+	parser.add_argument("--intf-only", action="store_true", help="only slIntFunction's part (#547)")
 	framecheck.add_emulator_args(parser)
 	args = parser.parse_args()
 
@@ -752,6 +865,13 @@ def main():
 	if run.kind != "native":
 		print("sgl_system.py: --dump is the native emulator's (chevoz_headless, #149); htmlsaturn stays as it is", file=sys.stderr)
 		return 2
+
+	try:
+		intf_runs = read_intf(INTF_RECORD)
+	except (OSError, ValueError) as e:
+		print(f"FAIL: records/intf.txt: {e}")
+		return 1
+	intf_only = args.intf_only or (args.control or "").startswith("intf_")
 
 	base = keep if keep else Path(tempfile.mkdtemp(prefix="janus-sgl_system-"))
 	base.mkdir(parents=True, exist_ok=True)
@@ -780,7 +900,9 @@ def main():
 				"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],
 				f"-DSATURN_SDK={sdk.as_posix()}",
 				"-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF",
-				f"-DSGL_SYSTEM_CONTROL={args.control or ''}"]
+				f"-DSGL_SYSTEM_CONTROL={args.control or ''}",
+				f"-DSGL_SYSTEM_INTF_DIR={(base / 'intf').as_posix()}", f"-DSGL_SYSTEM_INTF_RUNS={len(intf_runs)}"]
+			write_intf_header(base / "intf", intf_runs)
 			for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 				if entries.get(name):
 					configure.append(f"-D{name}={entries[name]}")
@@ -835,6 +957,13 @@ def main():
 			return dump_folder
 
 		failed = 0
+
+		# slIntFunction (#547): what each run of records/intf.txt printed.
+		print("== slIntFunction (records/intf.txt)")
+		failed += check_intf(run, dirs, base, intf_runs)
+		if intf_only:
+			print(f"FAIL {failed} runs" if failed else "ok")
+			return 1 if failed else 0
 
 		# What the BIOS left (#269): bios stops at its first instruction with no start file, pre stops at main
 		# after libsgl's start, which clears nothing (system.md, "What SGL's start does before main"), so the two

@@ -2,12 +2,14 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.8.0
+	Version:      0.9.0
 	Created:      28-11-2026
 	Modified:     07-12-2026 (0.6.3: SpriteBuf's entries and halves, sgl_list.py's counts, #509, #511; 0.7.0:
 	              slPerspective, the projection, the options of a face, #506, #507, #508; 0.7.1: both joined; 0.7.2:
 	              a table's 16th word never written, #509, #511; 0.8.0: a negative frame count's clearing command,
 	              #505)
+	              08-12-2026 (0.9.0: slScrAutoDisp, #531; the corners with all four outside, #526; slIntFunction,
+	              #547)
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -92,7 +94,7 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
 
 | module | functions | done | missing, and what each one waits for |
 |---|---|---|---|
-| system | 14 | 9 | slCheckIntBackSet (#252), slIntFunction, slSlaveFunc, SYS_CheckTrack and SYS_Exit (#250, #251): no record. slSynch's own `//?` are #257's |
+| system | 14 | 10 | slCheckIntBackSet, slSlaveFunc, SYS_CheckTrack and SYS_Exit: system.md has their sections now (#250, #251, #252), libsgl doesn't have them yet. slSynch's own `//?` are #257's |
 | event | 9 | 9 | #16 waits for its verdict; #331's answers are in (#402), but a MaxEvents above 256 and a take above 7FFF other than FFFF, which event.md didn't run |
 | math | 25 | 23 | slCheckOnScreen and slConvert3Dto2DFX: no rule (#256); slInversMatrix and slLookAt aren't exact in every case (#256) |
 | scroll | 62 | 62 | none: slScrAutoDisp by #522's rule (#531) |
@@ -156,8 +158,13 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     ```
     py sdk/tests/sgl_system.py --discs <the control's discs>
     ```
-    `slCheckIntBackSet`, `slIntFunction`, `slSlaveFunc`, `SYS_CheckTrack` and `SYS_Exit` are not there: system.md
-    has no record of them.
+    `slIntFunction` (#547): the program's function from the end of Janus's V-blank-in handler (`vdp.h`,
+    `vdp_sync_vblank_in_after_set`), after the VDP2 registers' commit, at interrupt mask 0, then 0080 to the SCU's
+    IST, as system.md gives it; `sgl_system.py` replays `records/intf.txt`'s six runs, and its controls
+    `--control intf_once` (the function called once less), `--control intf_null` (still called after NULL) and
+    `--control intf_ist` (no IST write: the three runs that stop in the record go on) must fail.
+    `slCheckIntBackSet`, `slSlaveFunc`, `SYS_CheckTrack` and `SYS_Exit` are not there yet: system.md has their sections
+    now (#250, #251, #252).
   - **scroll** (`scroll.c`): all 62 of its functions, each checked against its records and its rules by `py
     sdk/tests/sgl_registers.py --cc gcc` (built and run on the PC, the copy of the registers in an array between
     guard words): every call of round 1 and round 2, #270's runs, and the sweeps of #380's rules, replayed in order

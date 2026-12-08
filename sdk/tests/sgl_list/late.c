@@ -2,9 +2,9 @@
  *    Name:         late.c
  *    Description:  libsgl's list after a late frame with SynchConst 2 (#510): spec/sgl/system.md's run of "A slSynch
  *                  that returns at once" made again, which sgl_list.py runs on the native and judges
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      07-12-2026
- *    Modified:     07-12-2026
+ *    Modified:     08-12-2026 (0.2.0: the V-blank-ins counted with slIntFunction, as the spec's run, #547)
  *    Author:       Sebastian Toyos
  *
  *    As the spec's run: slInitSystem with a frame count of 2 (SynchConst 2, where SynchCount goes on below 0), one
@@ -70,6 +70,16 @@ typedef struct {
 
 static reading_t _readings[TEST_FRAMES];
 
+/* The V-blank-ins, counted by slIntFunction's function as the spec's run counted them (system.md: it is called in
+ * every V-blank-in, slSynch or not). */
+static volatile uint32_t _vblank_ins;
+
+static void
+_count_vblank_in(void)
+{
+	_vblank_ins++;
+}
+
 static uint16_t
 _word(uint32_t table, uint32_t word)
 {
@@ -99,6 +109,7 @@ int
 main(void)
 {
 	slInitSystem(TEST_TV_320X224, _textures, TEST_FRAME_COUNT);
+	slIntFunction(_count_vblank_in);
 	for (uint32_t k = 0; k < TEST_WARM_UP; k++) {
 		slSynch();
 	}
@@ -118,14 +129,11 @@ main(void)
 		reading->color_before = _word(TABLE_SPRITE, WORD_COLOR);
 		reading->count_before = *(volatile int8_t *)&SynchCount;
 
-		/* //? The spec's run counted the V-blank-ins with slIntFunction, which libsgl doesn't have yet (system.md
-		 * measures it since #250; the issue is proposed in #510's report): libsgl's own count of them, which its
-		 * V-blank-in handler keeps, in its place. */
-		const uint32_t in = _sgl_system.vblank_in_count;
+		const uint32_t in = _vblank_ins;
 
 		slSynch();
 		scu_dma_level_wait(DMA_LEVEL);
-		reading->vblank_ins = (uint8_t)(_sgl_system.vblank_in_count - in);
+		reading->vblank_ins = (uint8_t)(_vblank_ins - in);
 		reading->count_after = *(volatile int8_t *)&SynchCount;
 		reading->color_after = _word(TABLE_SPRITE, WORD_COLOR);
 		reading->end_after = _word(TABLE_END, WORD_CTRL);

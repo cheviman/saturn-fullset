@@ -2,13 +2,14 @@
  *    Name:         system.c
  *    Description:  SGL's system module (#18): slInitSystem's base state, the frame and slSynch, the display on
  *                  and off, the DMA copies, from spec/sgl/system.md
- *    Version:      0.6.1
+ *    Version:      0.7.0
  *    Created:      28-11-2026
  *    Modified:     05-12-2026 (0.4.1: #350's table words and END's 15, #319)
  *                  05-12-2026 (0.5.0: the BIOS's exception vectors and sgl_crash_screen_set, #364)
  *                  07-12-2026 (0.5.1: the on-chip vectors are Janus's services' when asked for, #504)
  *                  07-12-2026 (0.6.0: the clock change first, as system.md gives it, #514)
  *                  07-12-2026 (0.6.1: the tv modes in sgl_internal.h, which list.c reads too, #505)
+ *                  08-12-2026 (0.7.0: slIntFunction, from Janus's last V-blank-in callback, #547)
  *    Author:       Sebastian Toyos
  *
  *    The base state is base_state.inc, written by gen_base_state.py from system.md's "The state slInitSystem
@@ -37,6 +38,7 @@
 #include <cpu/intc.h>
 #include <cpu/ubc.h>
 #include <scu/dma.h>
+#include <scu/ic.h>
 #include <smpc/smc.h>
 #include <vdp.h>
 
@@ -230,6 +232,42 @@ _sgl_vblank_in(void *work __unused)
 
 	_sgl_synch_count_step();
 	_sgl_system.vblank_in_count++;
+}
+
+/* What SGL writes to the SCU's IST after slIntFunction's function: 0080 (system.md, slIntFunction, #250), the SMPC's
+ * System Manager bit alone (SCU User's Manual, 3.5 Interrupt Status Register, Figure 3.22, p.58: IST7). */
+#define SGL_INTF_IST		SCU_IC_IST_SYSTEM_MANAGER
+/* The interrupt mask the function runs at: 0, "so any interrupt can come in" (system.md). */
+#define SGL_INTF_MASK		0
+
+/* slIntFunction's function, from the end of Janus's V-blank-in handler, after the VDP2 registers' commit: SGL's
+ * order is the interrupt, its transfer of the VDP2 registers, then the function (system.md, slIntFunction, #547).
+ * The function runs at interrupt mask 0, then SGL writes 0080 to the SCU's IST. //? Whether SGL writes the IST with
+ * no function set, and whether its mask goes back before or after that write, aren't measured: here only after a
+ * function, and the mask back after the write. What follows a function that ends past the V-blank-out (system.md:
+ * the program stops) is the chips' answer to these writes, not modelled here. */
+static void
+_sgl_vblank_in_after(void *work __unused)
+{
+	void (* const function)(void) = _sgl_system.int_function;
+
+	if (function == NULL) {
+		return;
+	}
+
+	const uint8_t mask = cpu_intc_mask_get();
+
+	cpu_intc_mask_set(SGL_INTF_MASK);
+	function();
+	scu_ic_status_set(SGL_INTF_IST);
+	cpu_intc_mask_set(mask);
+}
+
+void
+slIntFunction(void (*function)(void))
+{
+	/* Another call replaces it; NULL leaves none (system.md). */
+	_sgl_system.int_function = function;
 }
 
 static void
@@ -464,6 +502,7 @@ slInitSystem(uint16_t tv, TEXTURE *textures, int8_t frames)
 	_sgl_list_init(_sgl_system.width, _sgl_system.height);
 
 	vdp_sync_vblank_in_set(_sgl_vblank_in, NULL);
+	vdp_sync_vblank_in_after_set(_sgl_vblank_in_after, NULL);
 	vdp_sync_vblank_out_set(_sgl_vblank_out, NULL);
 }
 

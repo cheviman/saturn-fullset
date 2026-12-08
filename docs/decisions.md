@@ -8125,6 +8125,28 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   differences in both records and in every other file; late.c (#510) counts its V-blank-ins with slIntFunction now
   (#547) and passes, its two controls failing as before.
 
+### slIntFunction from Janus's last V-blank-in callback (#547, 08-12-2026)
+
+- **The call is Janus's, its order SGL's** (#484). Janus's V-blank-in handler calls the program's callback before
+  its VDP2 commit; system.md puts SGL's function after the transfer of the registers, so Janus gets a second callback
+  at the handler's end (`vdp.h`, `vdp_sync_vblank_in_after_set`), and libsgl calls the function from it at interrupt
+  mask 0, then writes 0080 to the SCU's IST, as system.md gives it.
+- **The replay's functions last what the record measured**, not LOOPS turns: a turn of Sega's compiled loop isn't one
+  of ours. `sgl_system.py` reads each step's first call from its start mark to its end mark (121115, 58557, 64611,
+  68647 and 1044 master cycles) and intf.c waits that long on the FRT.
+- **Measured** (`py sdk/tests/sgl_system.py <build/sdk-r11> --intf-only`, r11-base's chevoz_headless, 08-12-2026):
+  all six runs print the record's lines: the counts (6 or 12 in 6 slSynch, 0 after NULL) and where the program stops,
+  after quick in intf_f1, intf_f1_6800 and intf_f2_6800, to the end in the other three. The stop is the chips' answer
+  to libsgl doing what SGL does: with `--control intf_ist` (no IST write) those three go on to the end, their mid
+  function called twice a frame. `--control intf_once` (the function called once less) fails in all six,
+  `--control intf_null` (still called after NULL) in the three that reach NULL.
+- **intf.c's lines go to VDP2 VRAM, not the SCI**: sent over the SCI between steps they took V-blank-ins, SynchCount
+  went below 0 with the third argument at 2 and the next step's slSynch returned at once (11 and 10 calls in place of
+  12; 5 in place of 6 in quick with 1), where the record's program printed without changing its counts. The dump at
+  frame 1200 holds them, a run that stops included.
+- **What stays `//?`**: whether SGL writes the IST with no function set, and whether its mask goes back before or
+  after that write; what a function that ends past the V-blank-out does is the chips' answer to these writes.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
