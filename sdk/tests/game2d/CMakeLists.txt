@@ -4,10 +4,11 @@
 #               looks for the assert that names it; game2d_<limit>_in stays at the limit, and must run.
 #               game2d_text is the text at the screen's edges (#373), for features.py. game2d_meter_<case> is
 #               libmeter beside the fourth palette and the fourth map, in both orders (#406), for meter.py.
+#               game2d_fields is the fields probe for a console photo (#46, #554), and its control, for fields.py.
 #               sdk/CMakeLists.txt adds this folder only when the 68k toolchain is there, as the sounds need it.
-# Version:      0.3.2
+# Version:      0.3.3
 # Created:      30-11-2026
-# Modified:     02-12-2026 (#352 sheet_align; #423 pong_control's frame at 60)
+# Modified:     08-12-2026 (#46 game2d_fields; 02-12: #352 sheet_align, #423 pong_control's frame at 60)
 # Author:       Sebastian Toyos
 
 set(_samples "${CMAKE_CURRENT_SOURCE_DIR}/../../samples")
@@ -145,6 +146,16 @@ saturn_add_sound_driver(game2d_cost)
 saturn_add_asset(game2d_cost "${_samples}/tiles/sheet.png" FORMAT sprite4 FRAME 12x10 NAME sheet4)
 saturn_add_asset(game2d_cost "${_samples}/tiles/plane.png" FORMAT tile4)
 saturn_add_asset(game2d_cost "${_samples}/pcm/tone8.wav" FORMAT pcm NAME beep)
+
+# The fields probe (fields.c, #46, #554): how many fields a frame of the Pong's court takes, and why, for a console
+# photo; its control waits a field more before each endFrame, which fields.py must see.
+foreach(_control IN ITEMS "game2d_fields|EXTRA_FIELD=0" "game2d_fields_control|EXTRA_FIELD=1")
+	string(REPLACE "|" ";" _pair "${_control}")
+	list(GET _pair 0 _disc)
+	list(GET _pair 1 _definition)
+	saturn_add_disc(${_disc} SOURCES fields.c LIBRARIES game2d IP_TITLE "SATURN-FULLSET GAME2D FIELDS")
+	target_compile_definitions(${_disc} PRIVATE ${_definition})
+endforeach()
 
 saturn_add_disc(game2d_music SOURCES music.c LIBRARIES game2d IP_TITLE "SATURN-FULLSET GAME2D MUSIC")
 saturn_add_sound_driver(game2d_music)

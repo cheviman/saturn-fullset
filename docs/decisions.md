@@ -8502,6 +8502,45 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   again once it was taken out. Linux (WSL, cmake 3.28.3, the same toolchain built for Linux, the sources
   from the Windows tree) gives the same lines. **Not measured:** macOS.
 
+### The console runs libgame2d's Pong at 30 frames a second; a probe disc for why (#46, 08-12-2026)
+
+- **The console run** (08-12-2026, SAROO, discs from 83546f08, SD folders `O-46 primitives 83546f0` and
+  `P-46 pong 83546f0`). The primitives sample's photo, warped onto the 320 x 224 grid and read region by region,
+  draws what `still.png` draws: every shape, cut and flip in its place, `[caf?]` for the font's missing é, the
+  left edge's 4 dots and the right edge's `t` on the TV. The colours can't be judged to 5 bits; the phone washes
+  them all alike. The A-held screen isn't photographed: the first video showed another disc. The Pong's video
+  (22.3 s, 29.8 phone frames a second, with sound): no trail in the last 48 lines, and a 459 Hz tone at each of its
+  11 bounces and its point (#46's comments have the tables).
+- **30 frames a second.** The ball's 4-dot steps come 29.6 to 29.9 times a second: on paddle-to-paddle stretches
+  (67.25 updates whatever the slope, the tones 2.25 to 2.28 s apart), and in the track (119 to 124 dots a second over
+  the clean stretches). The native runs the same disc at 60 since #357. game2d.h's `//?` at endFrame says so now.
+- **Why is open.** Janus's variable sync (`vdp_sync.c`) keeps a frame a second field in two ways, and the native
+  takes neither with this list:
+  - **LATE:** the VBLANK-IN handler writes FCM and FCT (after the SMPC's INTBACK, #527), and the VDP1 takes them at
+    a point of the blank the manual doesn't give (ST-013-R3 4.2, p. 38). The native's point is one line after
+    VBLANK-IN (#387), after the write. If the console's point comes before the write, the change lands in the next
+    blank, CEF still reads 1 at this VBLANK-OUT, and #527's guard keeps the sync a field. #527 saw exactly that on
+    the native with the write after the line: "two fields a frame". This is #554's question.
+  - **TVSTAT:** `_vdp1_change_requested` reads TVSTAT's VBLANK right after the write. If it reads 0, the change is
+    taken for one written in the display (#437), and the sync is kept a field although the change came.
+- **The probe** (`sdk/tests/game2d/fields.c`, discs `game2d_fields` and `game2d_fields_control`, script
+  `fields.py`). It draws the Pong's court and ball with libgame2d, then measures 600 fields from Janus's VBLANK-IN
+  and VBLANK-OUT callbacks: the fields each frame takes, the VBLANK-INs met inside endFrame (where the change is
+  asked for), and at the VBLANK-OUT after each of those, whether CEF still reads 1. It also counts the VBLANK-INs
+  whose callback reads TVSTAT's VBLANK 0, and the least and most VCNT at both callbacks and before endFrame. It shows
+  the record on the screen and writes it to VDP2 VRAM-B0's last 4 KB. On the console, LATE reads 2 fields a frame
+  and CEF 1 at the VBLANK-OUT after about half the changes asked. TVSTAT reads 2 fields a frame, CEF 0 after every
+  asked change, and VBLANK 0 at about half the VBLANK-INs. The control waits for a VBLANK-IN before each
+  endFrame: its frames take two fields by construction, with the change asked for in the display.
+- **Measured on the native** (Windows, the round's shared chevoz_headless of 63888e98, BIOS 1.01a (U)): `fields.py`
+  passes on both discs. `game2d_fields`: 600 frames in 600 fields, all of one field; 600 changes asked, CEF 0 at each VBLANK-OUT after
+  (CEF 1 at none), TVSTAT's VBLANK 1 at every VBLANK-IN callback; VCNT 225 at the VBLANK-IN callback, 0 at the
+  VBLANK-OUT callback (after Janus's wait for line 0), 9 before endFrame. `game2d_fields_control`: 300 frames of
+  two fields, 300 changes asked, CEF 1 at 300 VBLANK-OUTs (its lists, drawn in the blank) and 0 at the 300 after a
+  change. The probe disc copied under a `_control` name fails all three control checks (control word, frames of one
+  field, CEF 1 at no VBLANK-OUT); objdump shows the extra wait's call in the control's `main` only.
+- **Not measured:** the console's run of the probe (next console disc), Linux and macOS (the coordinator's join).
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
