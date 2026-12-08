@@ -858,7 +858,10 @@ _sgl_abs(FIXED v)
 void
 slScrMatSet(void)
 {
-	FIXED (* const m)[SGL_MATRIX_COLS] = SGL_CURRENT_MATRIX;
+	sgl_matrix_t m;
+
+	slGetMatrix(m);
+
 	uint32_t * const r = _sgl_rotation[_sgl_rotation_current];
 	const int32_t cx = (int16_t)(r[VDP2_FIELDS_RPT_CX_CY] >> VDP2_FIELDS_RPT_HIGH_SHIFT);
 	const int32_t cy = (int16_t)(r[VDP2_FIELDS_RPT_CX_CY] & SGL_WORD_MASK);
@@ -904,12 +907,14 @@ slScrMatSet(void)
 void
 slScrMatConv(void)
 {
-	FIXED (* const m)[SGL_MATRIX_COLS] = SGL_CURRENT_MATRIX;
+	sgl_matrix_t m;
 
 	slInversMatrix();
+	slGetMatrix(m);
 	for (uint32_t j = 0; j < SGL_MATRIX_COLS; j++) {
 		m[2][j] = (FIXED)((uint32_t)0 - (uint32_t)m[2][j]);
 	}
+	slLoadMatrix(m);
 }
 
 /* slKtableRA and slKtableRB's mode: its bit 1 is the VDP2's coefficient size bit (RxKDBS, vdp2/fields.h), and its

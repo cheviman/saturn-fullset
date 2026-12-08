@@ -108,6 +108,11 @@ LIBSGL = ROOT / "sdk" / "janus" / "libsgl"
 # Janus's VDP headers, which libsgl's list and sprite modules include (vdp1/corners.h, #484, #526).
 JANUS_VDP = ROOT / "sdk" / "janus" / "libjanus" / "scu" / "bus" / "b" / "vdp"
 PROJECT = HERE / "sgl_list"
+# math.c's stack is gamemath's (#569): on the PC its source builds over gamemath_host's stand-ins of the SH-2 code.
+GAMEMATH_HOST_INCLUDES = [x for path in (HERE / "gamemath_host", ROOT / "sdk" / "janus" / "libjanus" / "gamemath")
+	for x in ("-I", str(path))]
+GAMEMATH_HOST_SOURCES = [str(HERE / "gamemath_host" / "gamemath_host.c"),
+	str(ROOT / "sdk" / "janus" / "libjanus" / "gamemath" / "fix16" / "fix16_mat43_stack.c")]
 
 # A model's point more than this from the center, in dots, has no rule (polygon.md, "Points very far out").
 FAR_DOTS = 512
@@ -1813,10 +1818,12 @@ def run_pc(args, folder):
 	libsgl = Path(args.libsgl)
 	exe = folder / ("t.exe" if os.name == "nt" else "t")
 	includes = [x for path in (PROJECT, folder, libsgl, libsgl / "include", Path(args.janus_vdp)) for x in ("-I", str(path))]
+	includes += GAMEMATH_HOST_INCLUDES
 	cmd = [args.cc, "-std=c11", "-O1", "-DSGL_HOST_TEST", "-Wall", "-Wno-int-to-pointer-cast",
 		"-o", str(exe), *includes, str(cases),
 		str(PROJECT / "replay.c"), str(PROJECT / "work.c"),
-		*[str(libsgl / f"{name}.c") for name in ("list", "sprite", "polygon", "perspective", "math")]]
+		*[str(libsgl / f"{name}.c") for name in ("list", "sprite", "polygon", "perspective", "math")],
+		*GAMEMATH_HOST_SOURCES]
 	r = subprocess.run(cmd, capture_output=True, text=True)
 	if r.returncode:
 		print("FAIL it doesn't build:\n" + (r.stdout + r.stderr)[-4000:])
@@ -2038,7 +2045,8 @@ def run_negative_pc(args, folder, libsgl, includes):
 		cmd = [args.cc, "-std=c11", "-O1", "-DSGL_HOST_TEST", f"-DTEST_TV=0x{tv:04X}", f"-DTEST_FRAME_COUNT={frames}",
 			f"-DTEST_WIDTH={width}", f"-DTEST_HEIGHT={height}", "-Wall", "-Wno-int-to-pointer-cast", "-o", str(exe),
 			*includes, str(PROJECT / "negative.c"), str(PROJECT / "work.c"),
-			*[str(libsgl / f"{n}.c") for n in ("list", "sprite", "polygon", "perspective", "math")]]
+			*[str(libsgl / f"{n}.c") for n in ("list", "sprite", "polygon", "perspective", "math")],
+			*GAMEMATH_HOST_SOURCES]
 		r = subprocess.run(cmd, capture_output=True, text=True)
 		if r.returncode:
 			print(f"FAIL negative: {name} doesn't build:\n" + (r.stdout + r.stderr)[-4000:])

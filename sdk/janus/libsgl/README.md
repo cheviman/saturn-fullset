@@ -125,7 +125,14 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     slLookAt's turn by the angle (the last bit) and its view straight up or down. The sine is SGL's,
     `gen_sine.py` writing it from math.md's rule and checking its SHA-256. `slCheckOnScreen` and
     `slConvert3Dto2DFX` are not there: math.md gives one value each for arguments it doesn't state, and no
-    rule.
+    rule. The stack and its products are gamemath's (#569, `fix16_mat43_stack.h`): slPushMatrix,
+    slPushUnitMatrix, slPopMatrix, slGetMatrix, slLoadMatrix, slUnitMatrix, slUnitAngle, slUnitTranslate,
+    slMultiMatrix, slTranslate, slScale, slRotXSC, slRotYSC, slRotZSC, slRotX, slRotY, slRotZ, slTransposeMatrix's
+    rotation, slCalcPoint and slCalcVector call it, with SGL's layout turned where a matrix crosses the face
+    (gamemath's `fix16_mat43_t` holds the same transform transposed); polygon.c and scroll.c read the current
+    matrix with slGetMatrix. What stays SGL's own, marked in `math.c`: the sine, the depth and the start level
+    (#255), the translation slTransposeMatrix clears, slRotAX, slInversMatrix, slLookAt, and slCalcPoint's
+    returned address. On the PC (`--cc`), `sdk/tests/gamemath_host/` stands in for gamemath's SH-2 code.
   - **system** (`system.c`, `sgl_internal.h`, `base_state.inc`): slInitSystem, slSynch, slDynamicFrame,
     slTVOff, slTVOn, slDMACopy, slDMAWait, DMA_ScuMemCopy, slIntBackCancel, and the variables SaturnRingLib
     declares itself (SynchConst, SynchCount, MsScreenDist, VDP2_EXTEN, VDP2_RAMCTL, #257).

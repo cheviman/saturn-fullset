@@ -4,9 +4,9 @@ Name:         sgl_math_records.py
 Description:  libsgl's math against spec/sgl/records/ (#18, #256): every case of slInversMatrix.txt (the matrix
               loaded, inverted, read back) and slLookAt.txt (a unit matrix, then slLookAt(camera, target, angle),
               read back), run on the PC with libsgl's math.c, each matrix compared word for word.
-Version:      0.1.0
+Version:      0.1.1
 Created:      28-11-2026
-Modified:     28-11-2026
+Modified:     08-12-2026 (0.1.1: math.c over gamemath's stack, built over gamemath_host on the PC, #569)
 Author:       Sebastian Toyos
 
 The cases and their words are read from spec/ at run time (the clean room, docs/cleanroom.md). math.md says
@@ -26,6 +26,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 RECORDS = os.path.join(ROOT, "spec", "sgl", "records")
 LIBSGL = os.path.join(ROOT, "sdk", "janus", "libsgl")
+# math.c's stack is gamemath's (#569): on the PC its source builds over gamemath_host's stand-ins of the SH-2 code.
+GAMEMATH_HOST = os.path.join(HERE, "gamemath_host")
+GAMEMATH = os.path.join(ROOT, "sdk", "janus", "libjanus", "gamemath")
 
 # A record line: the inputs, "->", the 12 words read back. slInversMatrix's inputs are the 12 words loaded;
 # slLookAt's are the camera's 3, the target's 3 and the angle.
@@ -91,7 +94,8 @@ def main():
 			open(src, "w", encoding="utf-8").write("#include <stdlib.h>\n" + program(name, read(name)))
 			exe = os.path.join(folder, name + (".exe" if os.name == "nt" else ""))
 			cmd = [args.cc, "-std=c11", "-O1", "-o", exe, "-I", os.path.join(LIBSGL, "include"), "-I", LIBSGL,
-				src, os.path.join(LIBSGL, "math.c")]
+				"-I", GAMEMATH_HOST, "-I", GAMEMATH, src, os.path.join(LIBSGL, "math.c"),
+				os.path.join(GAMEMATH_HOST, "gamemath_host.c"), os.path.join(GAMEMATH, "fix16", "fix16_mat43_stack.c")]
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode:
 				print(f"BUILD {name}\n{r.stderr[-2000:]}")

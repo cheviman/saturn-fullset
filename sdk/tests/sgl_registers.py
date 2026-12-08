@@ -66,6 +66,10 @@ ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 SPEC_ROOT = os.path.join(ROOT, "spec")
 LIBSGL = os.path.join(ROOT, "sdk", "janus", "libsgl")
 JANUS_VDP = os.path.join(ROOT, "sdk", "janus", "libjanus", "scu", "bus", "b", "vdp")
+# math.c's stack is gamemath's (#569): on the PC its source builds over gamemath_host's stand-ins of the SH-2 code.
+GAMEMATH_HOST = os.path.join(HERE, "gamemath_host")
+GAMEMATH = os.path.join(ROOT, "sdk", "janus", "libjanus", "gamemath")
+GAMEMATH_HOST_SOURCES = [os.path.join(GAMEMATH_HOST, "gamemath_host.c"), os.path.join(GAMEMATH, "fix16", "fix16_mat43_stack.c")]
 VDP2_MAP = os.path.join(JANUS_VDP, "vdp2", "map.h")
 
 # Counters and status, read at the dump's moment, not part of SGL's copy (system.md).
@@ -1279,7 +1283,7 @@ def write_host_map(folder, regs):
 
 def compile_and_run(cc, folder, sources):
 	exe = os.path.join(folder, "t.exe" if os.name == "nt" else "t")
-	inc = ["-I", os.path.join(LIBSGL, "include"), "-I", LIBSGL, "-I", folder, "-I", JANUS_VDP]
+	inc = ["-I", os.path.join(LIBSGL, "include"), "-I", LIBSGL, "-I", folder, "-I", JANUS_VDP, "-I", GAMEMATH_HOST, "-I", GAMEMATH]
 	# The records' addresses are 32 bits, the PC's pointers usually 64.
 	# Windows' C runtime has the maths in it, and its linker has no libm to take (clang there links with MSVC's).
 	libm = [] if os.name == "nt" else ["-lm"]
@@ -1295,7 +1299,7 @@ def check_group(args, folder, source, regs, runs):
 	"""Builds and runs one program with these runs: ([(run, states checked, differences)], [its other lines])."""
 	h = os.path.join(folder, f"h_{runs[0].name}.c")
 	open(h, "w", encoding="utf-8").write(harness(runs, regs))
-	code, out = compile_and_run(args.cc, folder, [h, source, os.path.join(LIBSGL, "math.c")])
+	code, out = compile_and_run(args.cc, folder, [h, source, os.path.join(LIBSGL, "math.c")] + GAMEMATH_HOST_SOURCES)
 	done = {int(i): (int(c), int(f)) for i, c, f in re.findall(r"^RUN (\d+) (\d+) (\d+)$", out, re.M)}
 	unreached = {}
 	for i in re.findall(r"^UNREACHED (\d+)$", out, re.M):
