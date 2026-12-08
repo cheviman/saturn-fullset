@@ -8122,6 +8122,25 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   among them (its last line at frame 4246), and the control failing; hello, pong, music and sgl_cubes_light's `.bin`
   are byte-identical to bb545e51's. **Not measured:** Linux and macOS; the console.
 
+### An SGL program stops at SGL's system area (#533, 08-12-2026)
+
+- **The gap:** `janus.x` stops a program past high work RAM's end (#501), and a program with `LIBRARIES sgl` has
+  SGL's system area below it, 060FB800H to 060FFC00H (`spec/sgl/system.md`, "The memory map": `TransList` at its
+  start, the master's stack below its end): its `.bss` could run into it and link.
+- **sgl.x, an added script:** `sgl-main.specs` puts libsgl's `sgl.x` after the end files, a file ld reads as a
+  script that adds to the one `-T` gives, so the program keeps `janus.x` (or its own, or a `LOW_WORK_RAM_SECTIONS`
+  copy) and gets an ASSERT on `___end` against `___janus_sgl_system_start`, 060FB800H, the spec's value. Not a copy of
+  `janus.x` with another limit: two scripts to keep alike. Staged and installed as the specs are (libsgl's SPECS list),
+  and a link dependency of every SGL program.
+- **The check** (`sdk/tests/bss_overflow.py`): an SGL program with a 16-byte array says where such a program ends, and
+  three are sized from it. Ending 8 KB into the system area, the link stops with `sgl.x`'s message and not
+  `janus.x`'s; 8 KB below it (`___end` 060F980CH), it links. Without libsgl, the same end (060FD80CH) links. The
+  control links the first with `sgl-main.specs`' end files as they were, without `sgl.x`: `___end` 060FD80CH, in the
+  system area.
+- **Measured, 08-12-2026, Windows** (Ninja, Release): `bss_overflow.py` passes, #501's cases too; sgl_cubes_light's
+  `.bin` is byte-identical to bb545e51's, its map showing `sgl.x` loaded and its ASSERT met. **Not measured:** Linux
+  and macOS.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

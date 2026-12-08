@@ -1,8 +1,8 @@
 # Name:         sgl-main.specs
 # Description:  A program on the SGL face (#269): libsgl's start file in place of Janus's, the rest as janus-main.specs
-# Version:      0.1.0
+# Version:      0.2.0
 # Created:      28-11-2026
-# Modified:     28-11-2026
+# Modified:     08-12-2026
 # Author:       Sebastian Toyos
 #
 # sgl-crt0 runs what SaturnRingLib's start file does and then SGL's start (libsgl's sgl-crt0.sx, start.sx), so no
@@ -12,8 +12,9 @@
 *startfile:
 sgl-crt0%O%s crti%O%s crtbegin%O%s
 
+# sgl.x after them: no object, so ld reads it as a script that adds its check to janus.x (#533).
 *endfile:
-crtend%O%s crtn%O%s
+crtend%O%s crtn%O%s sgl.x%s
 
 # libsgl in the group too: sgl-crt0 and libsgl call Janus and picolibc, and they call back.
 *lib:

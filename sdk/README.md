@@ -2420,6 +2420,15 @@ end with `janus.x`'s ASSERT on the program's end, which ld reads on the layout i
 1 MB, of `.bss` and of `__uncached` data, which must not; its control links the same two with `janus.x` as it was
 before #501, and nm must show them past the end.
 
+A program on the SGL face (`LIBRARIES sgl`) ends sooner: SGL's system area runs from `0x060FB800` to `0x060FFC00`
+(`spec/sgl/system.md`, "The memory map": `TransList` at its start, the master's stack below its end), and the heap
+from the program's end up to it. `sgl-main.specs` puts libsgl's `sgl.x` on ld's line, a script that adds an ASSERT
+to `janus.x`'s, so such a program's link stops past `0x060FB800` naming SGL's system area (#533); one without libsgl
+keeps `0x06100000`. `bss_overflow.py` links an SGL program with a small array to see where its sections end, and
+sizes three more from it: one ending 8 KB below the system area, which must link; one ending 8 KB into it, which must
+not, with `sgl.x`'s message; and the same end without libsgl, which must link. The control links the second with
+`sgl-main.specs` as it was before #533, without `sgl.x`: nm must show its end in the system area.
+
 What doesn't fit goes to low work RAM (#502), with `LOW_WORK_RAM` or `LOW_WORK_RAM_SECTIONS` in `saturn_add_disc`:
 
 ```cmake

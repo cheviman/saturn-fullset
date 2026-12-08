@@ -19,8 +19,10 @@ LIB_SRCS:= \
 SUPPORT_SRCS:= \
 	sgl-crt0.sx
 
+# sgl.x, the link check sgl-main.specs adds (#533), goes where the specs go: lib/, where gcc's -B finds both
 SPECS:= \
-	specs/sgl-main.specs
+	specs/sgl-main.specs \
+	ldscripts/sgl.x
 
 INSTALL_HEADER_FILES:= \
 	./include/:sgl.h:./sgl/ \

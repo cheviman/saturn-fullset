@@ -653,9 +653,10 @@ function(_saturn_program caller name)
 	foreach(_file IN ITEMS janus-crt0.o init.o libjanus.a)
 		list(APPEND _stage_files "${_built}/${_file}")
 	endforeach()
-	# libsgl's start file and specs too (#269), staged with libsgl (libjanus.cmake).
+	# libsgl's start file, specs and link check too (#269, #533), staged with libsgl (libjanus.cmake).
 	if("sgl" IN_LIST arg_LIBRARIES)
-		list(APPEND _stage_files "${_built}/sgl-crt0.o" "${SATURN_JANUS_STAGE}/lib/sgl-main.specs")
+		list(APPEND _stage_files "${_built}/sgl-crt0.o" "${SATURN_JANUS_STAGE}/lib/sgl-main.specs"
+			"${SATURN_JANUS_STAGE}/lib/sgl.x")
 	endif()
 	set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS ${_stage_files})
 	# Janus's linker scripts too (#188): janus.specs' -T ldscripts/janus.x and the fragments janus.x and a
