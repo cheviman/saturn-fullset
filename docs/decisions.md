@@ -1172,6 +1172,51 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   built at c3b772fd the old one.
   //? The polygon's ECD and SPD are still 0, where chapter 9 (p. 157) asks for 1 in a part with no character. What
   that draws with colour 0 is the console's to say, so it's left as it was (#381).
+  **On the console, with row 175 (171), no row keeps the frame before** (08-12-2026, #381, #111). The discs were
+  built at 83546f08, `mic3d_clear_rows6` (SD folder `L-111 clear6 83546f0`) and `mic3d_clear_rows7`, and filmed
+  off the TV by phone at 30 fps: 226 and 137 frames.
+  - Every frame shows the bar at two positions one step apart, both from row 0 to row 223. The program changes
+    frame every two fields, and the exposure spans one change.
+  - A kept row would hold the bar its buffer drew two frames earlier, and it would build up into white. None does.
+  - From about row 181 (182 in mode 7) down, the older position is as bright as the newer one. That adds no
+    position and keeps nothing; it is at row 187 in a third video of the same 352x224 picture, so it is not the
+    polygon's row. //? Whether it is the TV's or the phone's isn't measured.
+  **The //? above was wrong: the polygon has ECD and SPD on** (CMDPMOD 08C0). `vdp1_cmdt_draw_mode_set` sets
+  both in every command with no character. That is the table `mic3d_clear_rows6` leaves on the native, and it's
+  the same binary the console ran. So the console has run the polygon with them on, as chapter 9 asks.
+  These runs can't show how far the erase reaches, since the polygon covers what lies past it. The probe discs ask
+  that (`clear_rows.c`'s CLEAR_PROBE_*): `mic3d_clear_erase0`, `6`, `7` and `9` call the polygon with every corner
+  below the screen, so the rows the erase misses fill with the bar. The manual's figures give 179, 175, 171 and
+  103. `mic3d_clear_nospd6` has ECD and SPD off: what SPD 0 does to a polygon of colour 0. `clear_probe.py` checks
+  the tables they leave on the native, which can't show the rows. The plain discs built here are the console's
+  byte for byte (`mic3d_clear_rows6` and `7`, the `.bin`).
+  **At 352x224 the V-blank erase reaches row 184 whole and row 185 up to about dot 268**. This is the console:
+  `mic3d_clear_erase6`, SD folder `F-111 erase6 5939fd7`, 08-12-2026, one photo.
+  - From there down, the screen is a comb of every bar position. Its top edge is at row 186 by the ruler (half a
+    row unsure), and one row higher right of a step at about dot 268 (±15, the photo's perspective).
+  - So the erase goes row by row from the left and stops partway through a row: about 185.76 rows, where the
+    manual's figures give 175.5.
+  - Rows 175 to 181 were erased, so libyaul's 182 left none on this console, and neither does 175. libmic3d keeps
+    the manual's 175, the time the manual guarantees.
+  **The rule, from the four erase probes** (SD folders `F-111 erase6`, `H-111 erase0`, `I-111 erase7` and
+  `J-111 erase9`, all 5939fd7, one photo each):
+  - The first rows kept are 186, 191, 186 and 108, read against the ruler at the left. erase6 and erase9 step one
+    row higher partway along, at about dot 265 and between dots 168 and 176.
+  - That is about 185.75 rows at 352x224, 191 at 320x224, 186 with single-density interlace and 107.49 at 352x240.
+  - rows = (the raster's dots - 60) x (the field's rasters - the lines displayed - 1) / (the width + 8) gives
+    185.8, 190.9 and 107.6. The manual's Table 4.4 form has 200 for the 60 and no - 1.
+  - The two 352 points alone need the - 1: their ratio, 1.728, is 38 rasters to 22, not 39 to 23. From the three
+    points the dots lost a raster are 60.3, 61.1 and 59.4.
+  - With interlace nothing more is lost, against libmic3d's ERASE_INTERLACED_RASTERS.
+  So every row libmic3d's polygon starts at is past the last erased row, by about 10 rows at 224 lines and 4 at
+  240. libmic3d keeps the manual's figures, the time it guarantees, since nothing was kept.
+  //? The same points fit 352 or 320 dots a row with about 100 dots lost a raster; every NTSC mode's width in units
+  is one of the two, so it changes no row by half a row. Double density and 640/704 aren't measured.
+  **SPD 0 leaves the clear polygon undrawn** (`mic3d_clear_nospd6`, SD folder `K-111 nospd6 5939fd7`, phone video,
+  08-12-2026). It is libmic3d's polygon from row 175 with ECD and SPD off. Every frame has the comb from row 186
+  down (by the ruler, 185.6 to 186.2 in seven frames), the rows erase6 leaves with no polygon at all, so a polygon
+  of colour 0 with SPD 0 writes no dot (chapter 9's rule, p. 157). libmic3d's has SPD on, set by
+  `vdp1_cmdt_draw_mode_set`, and with it the console kept no row in modes 6 and 7. That closes #381.
 - **libmic3d follows the VDP2's display mode, in units of the dots of 320 and 352** (01-12-2026, #111). It had one
   mode, 352x224, in two macros (`SCREEN_WIDTH` and `SCREEN_HEIGHT`, gone). `sdk/janus/libmic3d/display.c` works out
   each mode from TVMD.
