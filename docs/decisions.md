@@ -8040,7 +8040,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   The 32/32 division is the same datapath on the dividend sign-extended into DVDNTH (10.2.2, 10.2.5), so it only
   overflows on a divisor of 0. Mednafen's test is the same but for one case the run didn't have in 64/32: a
   negative dividend of exactly -2^31 times a positive divisor (Mednafen: overflow; this rule: fits, as the 32/32
-  H'80000000 / 1 fitted on the console). It stays `//?` in `sh2.cpp` until `sh2_divu_edges` runs.
+  H'80000000 / 1 fitted on the console). The console's run of `sh2_divu_edges` settled it for this rule (below).
 - **The registers after an overflow**: 10.3.3 says an overflow ends in 6 cycles, three for the flags and three for
   division. Three non-restoring steps on the 64-bit dividend, the divisor aligned to the high word (subtract it when
   the partial result's sign is the divisor's, add it when not, shift left with the quotient bit), give every
@@ -8057,12 +8057,18 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   025B1EED, and the control green, 15 of 15, so the control's table is that exe's. framecheck.py agrees on both.
   The ten games' A/B (`build/i117_games_ab.py`, the round's base exe against this one): 45 the same picture,
   0 differ. Not measured: Linux and macOS (the round's join).
-- **The next console disc**, `sh2_divu_edges` (from the same `main.c`, `SH2_DIVU_EDGES`): fifteen divisions judged
-  against this rule, a prediction. Rows 16-18 are the open case; the rest are three-step results with negative
-  dividends, a divisor of 0 (64/32 and 32/32, OVFIE 0 and 1) and the divisor H'80000000. Its control,
-  `sh2_divu_edges_control`, expects Mednafen's test. On the native: green, 15 of 15, SUM 95983909; its control
-  red on rows 16-18 only; on the round's base exe red, 10 bad. SD folder `C-519 divuedges 977b98f`; not run on the
-  console yet.
+- **The second console disc**, `sh2_divu_edges` (from the same `main.c`, `SH2_DIVU_EDGES`): fifteen divisions
+  judged against this rule. Rows 16-18 were the open case; the rest are three-step results with negative dividends,
+  a divisor of 0 (64/32 and 32/32, OVFIE 0 and 1) and the divisor H'80000000. Its control,
+  `sh2_divu_edges_control`, expects Mednafen's test. On the native: green, 15 of 15, SUM 95983909; its control red
+  on rows 16-18 only; on the round's base exe red, 10 bad.
+- **The console's run of it** (US console + SAROO, disc built from 977b98ff, folder `C-519 divuedges 977b98f`,
+  08-12-2026): **green**, OK 15 BAD 00, SUM **95983909**, the native's, every digit read on the photo the native's
+  too. Rows 16-18 (-2^31 / 1, -2^32 / 2, -2^33 / 4 with OVFIE 1): OVF 0, DVDNTH 0, DVDNTL and DVDNT H'80000000, so a
+  negative 64/32 dividend of exactly -2^31 times a positive divisor fits, as this rule says and Mednafen's test
+  doesn't. A divisor of 0 (rows 23-26) leaves the three steps' values: DVDNTH 91A2B3C4 (64/32), FFFFFFFC and
+  00000000 (32/32), DVDNTL D5E6F787 and 91A2B3C7 with OVFIE 1. `Sh2::_divide` has no `//?` left, and
+  `emu/tests/sh2/divu.cpp` checks these fifteen rows as console figures too.
 
 ### A level-2 DMA into sound RAM takes the console's time (#520, 07-12-2026)
 

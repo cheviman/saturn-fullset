@@ -24,11 +24,12 @@
  *    native gives every value. The control, sh2_divu_control, expects what the native gave before this change
  *    (123c00b7's divider, SUM 025B1EED) and must come out red.
  *
- *    sh2_divu_edges (SH2_DIVU_EDGES) is the next console disc: fifteen divisions V1.0 didn't run, judged against the
- *    native's rule, a prediction. Rows 16-18 are the one case where the rule and a quotient-range test (Mednafen's)
- *    disagree, a negative 64/32 dividend of exactly -2^31 times a positive divisor; the others try the three steps
- *    after an overflow with negative dividends, a divisor of 0 and the divisor H'80000000. Its control,
- *    sh2_divu_edges_control, expects the quotient-range test and must come out red on the native.
+ *    sh2_divu_edges (SH2_DIVU_EDGES): fifteen divisions V1.0 didn't run, judged against the native's rule, which the
+ *    console then confirmed (08-12-2026, folder `C-519 divuedges 977b98f`: green, SUM 95983909). Rows 16-18 are the
+ *    one case where the rule and a quotient-range test (Mednafen's) disagree, a negative 64/32 dividend of exactly
+ *    -2^31 times a positive divisor; the others try the three steps after an overflow with negative dividends, a
+ *    divisor of 0 and the divisor H'80000000. Its control, sh2_divu_edges_control, expects the quotient-range test
+ *    and must come out red.
  */
 
 #include <janus.h>
@@ -76,7 +77,7 @@
 #endif
 #if SH2_DIVU_EDGES
 #define TITLE_DISC		"SH7604 DIVU EDGES #519 V1.0"
-#define LEGEND_LAST		"EXPECTED: #519'S RULE, NOT MEASURED."
+#define LEGEND_LAST		"EXPECTED: THE CONSOLE OF 08-12-2026."
 #else
 #define TITLE_DISC		"SH7604 DIVU OVERFLOW #519 V1.1"
 #define LEGEND_LAST		"EXPECTED: THE CONSOLE OF 08-12-2026."
@@ -171,12 +172,13 @@ static const divu_case_t _cases[] = {
 	    { DVCR_OVFIE | DVCR_OVF, 0xFFFFFFFFUL, 0x7FFFFFFFUL, 0x7FFFFFFFUL } }
 };
 #else
-// sh2_divu_edges: the next console disc. What the rows expect is the rule's prediction (emu/src/sh2/sh2.cpp's
-// _divide), not a measurement; the control expects a quotient-range test (Mednafen's: 64/32 quotients outside
-// -2^31+1..2^31-1 overflow, but for 2^31 with a negative divisor and no remainder; 32/32 only by a divisor of 0).
+// sh2_divu_edges. What the rows expect was the rule's prediction (emu/src/sh2/sh2.cpp's _divide), and the console
+// gave every value of it (08-12-2026, folder `C-519 divuedges 977b98f`, SUM 95983909); the control expects a
+// quotient-range test (Mednafen's: 64/32 quotients outside -2^31+1..2^31-1 overflow, but for 2^31 with a negative
+// divisor and no remainder; 32/32 only by a divisor of 0).
 static const divu_case_t _cases[] = {
-	// The open case: a negative 64/32 dividend of exactly -2^31 times a positive divisor. The rule: it fits, as
-	// the 32/32 H'80000000 / 1 did on the console. The control: it overflows.
+	// A negative 64/32 dividend of exactly -2^31 times a positive divisor. The rule and the console: it fits, as the
+	// 32/32 H'80000000 / 1 did. The control: it overflows.
 	{ 16, "-2^31/1",   true,  0xFFFFFFFFUL, 0x80000000UL, 0x00000001UL, 0,
 	    { 0, 0x00000000UL, 0x80000000UL, 0x80000000UL },
 	    { DVCR_OVF, 0xFFFFFFFEUL, 0x80000000UL, 0x80000000UL } },

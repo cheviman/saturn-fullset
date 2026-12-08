@@ -1655,10 +1655,10 @@ V1.1 every register of every row is judged against that run (`docs/decisions.md`
 the console turns it green with the same SUM. The control, `sh2_divu_control`, expects what the native gave before
 (123c00b7's divider, SUM 025B1EED) and must come out red. The rows go over the SCI too (`dv NN ...`).
 
-`sh2_divu_edges`, from the same `main.c`, is the next console disc: rows 16-30, cases V1.0 didn't run, judged against
-the native's rule (a prediction, not a measurement). Rows 16-18, a negative 64/32 dividend of exactly -2^31 times a
-positive divisor, are where that rule and a quotient-range test (Mednafen's) disagree; its control,
-`sh2_divu_edges_control`, expects the quotient-range test and must come out red on the native.
+`sh2_divu_edges`, from the same `main.c`: rows 16-30, cases V1.0 didn't run, judged against the native's rule, which
+the console then gave value for value (08-12-2026, SUM 95983909). Rows 16-18, a negative 64/32 dividend of exactly
+-2^31 times a positive divisor, are where that rule and a quotient-range test (Mednafen's) disagree; its control,
+`sh2_divu_edges_control`, expects the quotient-range test and must come out red.
 
 ```
 python3 sdk/tests/framecheck.py build/sdk/tests/sh2_divu/sh2_divu.cue sdk/tests/sh2_divu/expected.json
