@@ -8501,11 +8501,19 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 - **Dependencies go one way.** libsgl depends on our libraries, and they depend on libjanus. No library of ours
   includes an SGL header, uses an SGL name, or does something because SGL does it.
 - **Each quirk lives where its reason is.** A hardware fact goes in Janus. "SGL does it this way" goes in libsgl
-  only, marked as SGL's: its table layout, work area, rounding, and which corner goes first (#386). The rounds before
+  only, and only as a choice: the arguments, options, tables and memory libsgl hands to ours (its table layout, work
+  area, rounding, which corner goes first, #386), never as code that does the work. The rounds before
   this one already moved the VDP2's fields and access limits (`vdp2/fields.h`, `vdp2/access.h`, #521, #531), the
   VDP1's corners (`vdp1/corners.h`, #526) and the projection (`math3d_view_point_project`, #507) into Janus.
-- **Nothing twice.** Where an SGL function gives exactly what one of ours gives, libsgl calls ours. Where the result
-  differs, libsgl keeps its own, with a comment saying why it can't call ours.
+- **Nothing twice: libsgl is an interface, not a second library** (Sebas, 08-12-2026, after the round: "sino no es
+  equivalente con interfaz, es hacer cualquier cosa"). Where an SGL function gives exactly what one of ours gives,
+  libsgl calls ours. Where the result differs, ours gains what it lacks: an option, a lower-level call, or memory or a
+  table the caller gives, each stated by its arithmetic or by the hardware and never by SGL, and libsgl calls it with
+  SGL's choices. This replaces the round's first rule ("libsgl keeps its own, with a comment saying why"): what the
+  round #569-#574 left on libsgl's own code is #576 (a 16-bit sine and tangent, math.c and perspective.c), #577
+  (sprite_turn's rounding, extent and centre, slDispSpriteHV), #578 (libtask in the caller's memory, event.c), #579
+  (draw_list in the caller's work area, list.c), #580 (mic3d's light and depth rules, slLight and slSetDepthLimit) and
+  #581 (register-level VDP2 writes, the scroll functions), and #484 stays open until they land.
 - **Each layer has its judge.** Our libraries are tested against the hardware and the manuals (or, for arithmetic,
   the exact value and its stated rounding). libsgl is tested against `spec/`: sgl_list, sgl_system, sgl_events,
   sgl_registers, sgl_math and the verdicts of #16.

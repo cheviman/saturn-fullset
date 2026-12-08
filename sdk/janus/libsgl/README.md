@@ -2,7 +2,7 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.11.1
+	Version:      0.11.2
 	Created:      28-11-2026
 	Modified:     07-12-2026 (0.6.3: SpriteBuf's entries and halves, sgl_list.py's counts, #509, #511; 0.7.0:
 	              slPerspective, the projection, the options of a face, #506, #507, #508; 0.7.1: both joined; 0.7.2:
@@ -11,7 +11,8 @@
 	              08-12-2026 (0.9.0: slScrAutoDisp, #531; the corners with all four outside, #526; slIntFunction,
 	              #547; 0.10.0: libsgl as SGL's face over our libraries, and the build's check of SGL's names, #484;
 	              0.11.0: the VDP2's registers are Janus's shadow, and which scroll functions call Janus, #571;
-	              0.11.1: why slLight and slSetDepthLimit keep their own code, #574)
+	              0.11.1: why slLight and slSetDepthLimit keep their own code, #574; 0.11.2: libsgl
+	              keeps no working code of its own, #484)
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -38,9 +39,10 @@ path.
 ## The face over our libraries (#484)
 
 What a program does through libsgl exists first in libraries of ours, with our names, and libsgl is SGL's face over
-them: where an SGL function gives exactly what one of ours gives, libsgl calls ours; where it doesn't, libsgl keeps
-its own code, marked SGL's, with the reason (`docs/decisions.md`). #484 holds the audit, function by function, and
-the issues that add what ours lacked (#569 to #574). The dependency goes one way, and the build enforces it:
+them: where an SGL function gives exactly what one of ours gives, libsgl calls ours; where it doesn't, ours gains
+the option, the lower-level call or the caller-given memory or table SGL's result needs, and libsgl calls it with
+SGL's choices (`docs/decisions.md`). #484 holds the audit, function by function, and the issues that add what ours
+lacked (#569 to #574, then #576 to #581). The code below still marked SGL's own is what #576 to #581 move. The dependency goes one way, and the build enforces it:
 `gen_interface.py` writes `sgl_names.txt` (every header a program includes by SGL's name, every SGL function and
 variable), and `sdk/cmake/sgl_names_check.cmake` fails the build of any library but libsgl that includes one of
 those headers or defines or calls one of those names.
