@@ -3,27 +3,33 @@
  *    Description:  The SH-2 division unit's overflow probe (#519): which divisions set OVF, and what DVDNTH, DVDNTL
  *                  and DVDNT hold after each, for a photo of the console's screen against the native emulator's frame,
  *                  and the same over the SCI.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      07-12-2026
- *    Modified:     07-12-2026
+ *    Modified:     08-12-2026
  *    Author:       Sebastian Toyos
  *
  *    Why: the SH7604 hardware manual says a quotient outside signed 32 bits overflows, and so does a division of two
- *    negative numbers whose quotient is the maximum value with a negative remainder (10.3.3, p. 293). With OVFIE at 0
- *    DVDNTL then holds the maximum value to the plus side and the minimum to the minus side; DVDNTH, and DVDNTL with
- *    OVFIE at 1, hold the operation results until an overflow is detected (table 10.2, p. 294), values
- *    the manual doesn't give. Before #519 the native didn't flag the quotients from -2^31-1 down to -2^32 (2^32 / -1
- *    among them, slScrScale's scale of -1 in spec/sgl/scroll.md), nor the manual's two negatives. This disc says, on
- *    the console, whether those are flagged and what the result registers hold.
+ *    negative numbers whose quotient is the maximum value with a negative remainder (10.3.3, p. 293), and leaves
+ *    DVDNTH, and DVDNTL with OVFIE at 1, with whatever the division had reached before the overflow was found (table
+ *    10.2, p. 294), values it doesn't give. V1.0 of this disc asked the console. Its answer (US console + SAROO,
+ *    08-12-2026, folder `B-519 divu 83546f0`, SUM 571865D6) is what every row now expects: 2^31 / -1 overflows in
+ *    64/32, two negatives with the maximum quotient and a remainder don't, H'80000000 / -1 in 32/32 doesn't and wraps,
+ *    and an overflow leaves three division steps' result in DVDNTH (and in DVDNTL with OVFIE at 1). The native's
+ *    rule for them is emu/src/sh2/sh2.cpp's _divide; the values below are the console's, not the rule's.
  *
  *    Each row is one division with the interrupts masked (SR's I3-I0 at 15, so OVFIE's interrupt isn't taken), DVCR
- *    cleared before it: its number, the mark, a label, OVF, then DVDNTH, DVDNTL and DVDNT as read after it. Judged
- *    (' ' as expected, '*' not): OVF of every row, the quotient and the remainder (truncated toward zero) of the rows
- *    that don't overflow, in the registers 10.3.1 and 10.3.2 name, and DVDNTL of the rows that overflow with OVFIE at
- *    0. Open, shown and not judged: DVDNTH and DVDNT of a row that overflows, DVDNTL with OVFIE at 1 (rows 14 and 15),
- *    and the quotient register a division doesn't name (DVDNT after 64/32, DVDNTL after 32/32). The back screen
- *    is green when every judged value is as expected, red when one is not. The control, sh2_divu_control, expects the
- *    native's rule before #519 (rows 04-07 and 14 not flagged) and must come out red.
+ *    written before it: its number, the mark, a label, OVF, then DVDNTH, DVDNTL and DVDNT as read after it. Judged
+ *    (' ' as expected, '*' not): DVCR, DVDNTH, DVDNTL and DVDNT of every row. The back screen is green when every
+ *    row is as expected, red when one is not; the SUM of the four registers of every row is the console's when the
+ *    native gives every value. The control, sh2_divu_control, expects what the native gave before this change
+ *    (123c00b7's divider, SUM 025B1EED) and must come out red.
+ *
+ *    sh2_divu_edges (SH2_DIVU_EDGES): fifteen divisions V1.0 didn't run, judged against the native's rule, which the
+ *    console then confirmed (08-12-2026, folder `C-519 divuedges 977b98f`: green, SUM 95983909). Rows 16-18 are the
+ *    one case where the rule and a quotient-range test (Mednafen's) disagree, a negative 64/32 dividend of exactly
+ *    -2^31 times a positive divisor; the others try the three steps after an overflow with negative dividends, a
+ *    divisor of 0 and the divisor H'80000000. Its control, sh2_divu_edges_control, expects the quotient-range test
+ *    and must come out red.
  */
 
 #include <janus.h>
@@ -39,9 +45,6 @@
 // DVCR's bits (10.2.3, p. 290).
 #define DVCR_OVF		0x00000001UL
 #define DVCR_OVFIE		0x00000002UL
-// DVDNTL on an overflow with OVFIE at 0 (10.3.3, p. 293; table 10.2, p. 294).
-#define DVDNTL_PLUS		0x7FFFFFFFUL
-#define DVDNTL_MINUS		0x80000000UL
 // The mask that takes no interrupt but NMI (SR's I3-I0, 2.1.3), so OVFIE's isn't taken.
 #define MASK_ALL		15
 
@@ -63,24 +66,35 @@
 // The checksum's rotation, sh2_write_error's: each word is XORed into the sum rotated left by 5.
 #define SUM_ROTATE		5
 
-// The control (CMakeLists.txt): the same disc expecting the native's rule before #519, so its screen must come out red.
+// The control (CMakeLists.txt): the same disc expecting what the native gave before #519's console run, so on the
+// native that follows the console its screen must come out red.
 #ifndef SH2_DIVU_CONTROL
 #define SH2_DIVU_CONTROL	0
 #endif
-#if SH2_DIVU_CONTROL
-#define OVF_519			0UL
-#define TITLE			"SH7604 DIVU OVERFLOW #519 V1.0 CONTROL"
+// sh2_divu_edges (CMakeLists.txt): the next console disc, the cases V1.0 didn't run, with its own table.
+#ifndef SH2_DIVU_EDGES
+#define SH2_DIVU_EDGES		0
+#endif
+#if SH2_DIVU_EDGES
+#define TITLE_DISC		"SH7604 DIVU EDGES #519 V1.0"
+#define LEGEND_LAST		"EXPECTED: THE CONSOLE OF 08-12-2026."
 #else
-#define OVF_519			DVCR_OVF
-#define TITLE			"SH7604 DIVU OVERFLOW #519 V1.0"
+#define TITLE_DISC		"SH7604 DIVU OVERFLOW #519 V1.1"
+#define LEGEND_LAST		"EXPECTED: THE CONSOLE OF 08-12-2026."
+#endif
+#if SH2_DIVU_CONTROL
+#define TITLE			TITLE_DISC " CONTROL"
+#else
+#define TITLE			TITLE_DISC
 #endif
 
-// What a row checks: OVF always, the registers as its kind says.
-typedef enum {
-	JUDGE_FITS,		// no overflow: the quotient (DVDNTL, or DVDNT for 32/32) and the remainder (DVDNTH)
-	JUDGE_DVDNTL,		// overflow with OVFIE at 0: DVDNTL is the side's value
-	JUDGE_OVF		// overflow with OVFIE at 1: OVF only
-} judge_t;
+// What a row expects to read: DVCR (OVF and the OVFIE written), DVDNTH, DVDNTL and DVDNT.
+typedef struct {
+	uint32_t dvcr;
+	uint32_t dvdnth;
+	uint32_t dvdntl;
+	uint32_t dvdnt;
+} divu_read_t;
 
 typedef struct {
 	uint8_t id;
@@ -90,46 +104,136 @@ typedef struct {
 	uint32_t low;
 	uint32_t divisor;
 	uint32_t dvcr;		// DVCR before the division: 0, or OVFIE
-	uint32_t ovf;		// the OVF expected
-	judge_t judge;
-	uint32_t dvdntl;	// JUDGE_DVDNTL's value
+	divu_read_t expect;	// what the disc expects (sh2_divu: the console's reading, 08-12-2026)
+	divu_read_t control;	// what the control expects (sh2_divu: the native's before it, 123c00b7's divider)
 } divu_case_t;
 
 typedef struct {
-	uint32_t dvcr;
-	uint32_t dvdnth;
-	uint32_t dvdntl;
-	uint32_t dvdnt;
+	divu_read_t read;
 	char mark;
 } divu_result_t;
 
-// The rows. The fitting ones first, as controls of the harness: a console that differs there differs everywhere.
+#if !SH2_DIVU_EDGES
+// The rows, V1.0's, in V1.0's order: the console's run gave the SUM of exactly these.
 static const divu_case_t _cases[] = {
-	// 2^31 / -1 = -2^31, the minus side's last quotient that fits
-	{  1, "2^31/-1",  true,  0x00000000UL, 0x80000000UL, 0xFFFFFFFFUL, 0, 0, JUDGE_FITS, 0 },
+	// 2^31 / -1 = -2^31: fits in signed 32 bits, but overflows on the console
+	{  1, "2^31/-1",  true,  0x00000000UL, 0x80000000UL, 0xFFFFFFFFUL, 0,
+	    { DVCR_OVF, 0xFFFFFFFEUL, 0x80000000UL, 0x80000000UL },
+	    { 0, 0x00000000UL, 0x80000000UL, 0x80000000UL } },
 	// -1000000007 / 7 = -142857143, remainder -6
-	{  2, "-1E9-7/7", true,  0xFFFFFFFFUL, 0xC46535F9UL, 0x00000007UL, 0, 0, JUDGE_FITS, 0 },
+	{  2, "-1E9-7/7", true,  0xFFFFFFFFUL, 0xC46535F9UL, 0x00000007UL, 0,
+	    { 0, 0xFFFFFFFAUL, 0xF77C2C49UL, 0xF77C2C49UL },
+	    { 0, 0xFFFFFFFAUL, 0xF77C2C49UL, 0xF77C2C49UL } },
 	// -(2^32-2) / -2 = 2^31-1, two negatives, the maximum quotient with no remainder
-	{  3, "NN MAX",   true,  0xFFFFFFFFUL, 0x00000002UL, 0xFFFFFFFEUL, 0, 0, JUDGE_FITS, 0 },
-	// #519's range, -2^31-1 down to -2^32: 2^32 / -1, then (2^31+1) / -1, (2^32+6) / -2 and 2^33 / -2
-	{  4, "2^32/-1",  true,  0x00000001UL, 0x00000000UL, 0xFFFFFFFFUL, 0, OVF_519, JUDGE_DVDNTL, DVDNTL_MINUS },
-	{  5, "-2^31-1",  true,  0x00000000UL, 0x80000001UL, 0xFFFFFFFFUL, 0, OVF_519, JUDGE_DVDNTL, DVDNTL_MINUS },
-	{  6, "-2^31-3",  true,  0x00000001UL, 0x00000006UL, 0xFFFFFFFEUL, 0, OVF_519, JUDGE_DVDNTL, DVDNTL_MINUS },
-	{  7, "-2^32",    true,  0x00000002UL, 0x00000000UL, 0xFFFFFFFEUL, 0, OVF_519, JUDGE_DVDNTL, DVDNTL_MINUS },
-	// Past it, flagged before #519 as well: (2^33+2) / -2 = -2^32-1, then 2^31 / 1 to the plus side
-	{  8, "-2^32-1",  true,  0x00000002UL, 0x00000002UL, 0xFFFFFFFEUL, 0, DVCR_OVF, JUDGE_DVDNTL, DVDNTL_MINUS },
-	{  9, "2^31/1",   true,  0x00000000UL, 0x80000000UL, 0x00000001UL, 0, DVCR_OVF, JUDGE_DVDNTL, DVDNTL_PLUS },
-	// 10.3.3's two negatives: -(2^32-1) / -2 = 2^31-1, remainder -1
-	{ 10, "NN MAX R", true,  0xFFFFFFFFUL, 0x00000001UL, 0xFFFFFFFEUL, 0, DVCR_OVF, JUDGE_DVDNTL, DVDNTL_PLUS },
+	{  3, "NN MAX",   true,  0xFFFFFFFFUL, 0x00000002UL, 0xFFFFFFFEUL, 0,
+	    { 0, 0x00000000UL, 0x7FFFFFFFUL, 0x7FFFFFFFUL },
+	    { 0, 0x00000000UL, 0x7FFFFFFFUL, 0x7FFFFFFFUL } },
+	// -2^31-1 down to -2^32: 2^32 / -1, then (2^31+1) / -1, (2^32+6) / -2 and 2^33 / -2
+	{  4, "2^32/-1",  true,  0x00000001UL, 0x00000000UL, 0xFFFFFFFFUL, 0,
+	    { DVCR_OVF, 0xFFFFFFFEUL, 0x80000000UL, 0x80000000UL },
+	    { DVCR_OVF, 0x00000000UL, 0x80000000UL, 0x80000000UL } },
+	{  5, "-2^31-1",  true,  0x00000000UL, 0x80000001UL, 0xFFFFFFFFUL, 0,
+	    { DVCR_OVF, 0xFFFFFFFEUL, 0x80000000UL, 0x80000000UL },
+	    { DVCR_OVF, 0x00000000UL, 0x80000000UL, 0x80000000UL } },
+	{  6, "-2^31-3",  true,  0x00000001UL, 0x00000006UL, 0xFFFFFFFEUL, 0,
+	    { DVCR_OVF, 0xFFFFFFFCUL, 0x80000000UL, 0x80000000UL },
+	    { DVCR_OVF, 0x00000000UL, 0x80000000UL, 0x80000000UL } },
+	{  7, "-2^32",    true,  0x00000002UL, 0x00000000UL, 0xFFFFFFFEUL, 0,
+	    { DVCR_OVF, 0xFFFFFFFCUL, 0x80000000UL, 0x80000000UL },
+	    { DVCR_OVF, 0x00000000UL, 0x80000000UL, 0x80000000UL } },
+	// Past it: (2^33+2) / -2 = -2^32-1, then 2^31 / 1 to the plus side
+	{  8, "-2^32-1",  true,  0x00000002UL, 0x00000002UL, 0xFFFFFFFEUL, 0,
+	    { DVCR_OVF, 0xFFFFFFFCUL, 0x80000000UL, 0x80000000UL },
+	    { DVCR_OVF, 0xFFFFFFFEUL, 0x80000000UL, 0x80000000UL } },
+	{  9, "2^31/1",   true,  0x00000000UL, 0x80000000UL, 0x00000001UL, 0,
+	    { DVCR_OVF, 0xFFFFFFFEUL, 0x7FFFFFFFUL, 0x7FFFFFFFUL },
+	    { DVCR_OVF, 0xFFFFFFFEUL, 0x7FFFFFFFUL, 0x7FFFFFFFUL } },
+	// 10.3.3's two negatives: -(2^32-1) / -2 = 2^31-1, remainder -1; no overflow on the console
+	{ 10, "NN MAX R", true,  0xFFFFFFFFUL, 0x00000001UL, 0xFFFFFFFEUL, 0,
+	    { 0, 0xFFFFFFFFUL, 0x7FFFFFFFUL, 0x7FFFFFFFUL },
+	    { DVCR_OVF, 0xFFFFFFFFUL, 0x7FFFFFFFUL, 0x7FFFFFFFUL } },
 	// -2^63 / -1 = 2^63
-	{ 11, "-2^63/-1", true,  0x80000000UL, 0x00000000UL, 0xFFFFFFFFUL, 0, DVCR_OVF, JUDGE_DVDNTL, DVDNTL_PLUS },
-	// 32/32: H'80000000 / -1 = 2^31, and H'80000000 / 1, which fits
-	{ 12, "32 MIN/-1", false, 0, 0x80000000UL, 0xFFFFFFFFUL, 0, DVCR_OVF, JUDGE_DVDNTL, DVDNTL_PLUS },
-	{ 13, "32 MIN/1", false, 0, 0x80000000UL, 0x00000001UL, 0, 0, JUDGE_FITS, 0 },
-	// Rows 04 and 10 with OVFIE at 1: DVDNTL is open
-	{ 14, "2^32/-1 I", true,  0x00000001UL, 0x00000000UL, 0xFFFFFFFFUL, DVCR_OVFIE, OVF_519, JUDGE_OVF, 0 },
-	{ 15, "NN MAX I", true,  0xFFFFFFFFUL, 0x00000001UL, 0xFFFFFFFEUL, DVCR_OVFIE, DVCR_OVF, JUDGE_OVF, 0 }
+	{ 11, "-2^63/-1", true,  0x80000000UL, 0x00000000UL, 0xFFFFFFFFUL, 0,
+	    { DVCR_OVF, 0x0000000AUL, 0x7FFFFFFFUL, 0x7FFFFFFFUL },
+	    { DVCR_OVF, 0xFFFFFFFEUL, 0x7FFFFFFFUL, 0x7FFFFFFFUL } },
+	// 32/32: H'80000000 / -1 = 2^31, which wraps on the console, and H'80000000 / 1, which fits
+	{ 12, "32 MIN/-1", false, 0, 0x80000000UL, 0xFFFFFFFFUL, 0,
+	    { 0, 0x00000000UL, 0x80000000UL, 0x80000000UL },
+	    { DVCR_OVF, 0x00000000UL, 0x7FFFFFFFUL, 0x7FFFFFFFUL } },
+	{ 13, "32 MIN/1", false, 0, 0x80000000UL, 0x00000001UL, 0,
+	    { 0, 0x00000000UL, 0x80000000UL, 0x80000000UL },
+	    { 0, 0x00000000UL, 0x80000000UL, 0x80000000UL } },
+	// Rows 04 and 10 with OVFIE at 1
+	{ 14, "2^32/-1 I", true,  0x00000001UL, 0x00000000UL, 0xFFFFFFFFUL, DVCR_OVFIE,
+	    { DVCR_OVFIE | DVCR_OVF, 0xFFFFFFFEUL, 0x00000003UL, 0x00000003UL },
+	    { DVCR_OVFIE | DVCR_OVF, 0x00000000UL, 0x00000000UL, 0x00000000UL } },
+	{ 15, "NN MAX I", true,  0xFFFFFFFFUL, 0x00000001UL, 0xFFFFFFFEUL, DVCR_OVFIE,
+	    { DVCR_OVFIE, 0xFFFFFFFFUL, 0x7FFFFFFFUL, 0x7FFFFFFFUL },
+	    { DVCR_OVFIE | DVCR_OVF, 0xFFFFFFFFUL, 0x7FFFFFFFUL, 0x7FFFFFFFUL } }
 };
+#else
+// sh2_divu_edges. What the rows expect was the rule's prediction (emu/src/sh2/sh2.cpp's _divide), and the console
+// gave every value of it (08-12-2026, folder `C-519 divuedges 977b98f`, SUM 95983909); the control expects a
+// quotient-range test (Mednafen's: 64/32 quotients outside -2^31+1..2^31-1 overflow, but for 2^31 with a negative
+// divisor and no remainder; 32/32 only by a divisor of 0).
+static const divu_case_t _cases[] = {
+	// A negative 64/32 dividend of exactly -2^31 times a positive divisor. The rule and the console: it fits, as the
+	// 32/32 H'80000000 / 1 did. The control: it overflows.
+	{ 16, "-2^31/1",   true,  0xFFFFFFFFUL, 0x80000000UL, 0x00000001UL, 0,
+	    { 0, 0x00000000UL, 0x80000000UL, 0x80000000UL },
+	    { DVCR_OVF, 0xFFFFFFFEUL, 0x80000000UL, 0x80000000UL } },
+	{ 17, "-2^32/2",   true,  0xFFFFFFFFUL, 0x00000000UL, 0x00000002UL, 0,
+	    { 0, 0x00000000UL, 0x80000000UL, 0x80000000UL },
+	    { DVCR_OVF, 0xFFFFFFFCUL, 0x80000000UL, 0x80000000UL } },
+	{ 18, "-2^33/4 I", true,  0xFFFFFFFEUL, 0x00000000UL, 0x00000004UL, DVCR_OVFIE,
+	    { DVCR_OVFIE, 0x00000000UL, 0x80000000UL, 0x80000000UL },
+	    { DVCR_OVFIE | DVCR_OVF, 0xFFFFFFF8UL, 0x00000006UL, 0x00000006UL } },
+	// The rest agree under both: three steps' result after an overflow with a negative dividend, -2^31-1 / 1
+	{ 19, "-2^31-1/1", true,  0xFFFFFFFFUL, 0x7FFFFFFFUL, 0x00000001UL, 0,
+	    { DVCR_OVF, 0x00000001UL, 0x80000000UL, 0x80000000UL },
+	    { DVCR_OVF, 0x00000001UL, 0x80000000UL, 0x80000000UL } },
+	{ 20, "-2^31-1 I", true,  0xFFFFFFFFUL, 0x7FFFFFFFUL, 0x00000001UL, DVCR_OVFIE,
+	    { DVCR_OVFIE | DVCR_OVF, 0x00000001UL, 0xFFFFFFFDUL, 0xFFFFFFFDUL },
+	    { DVCR_OVFIE | DVCR_OVF, 0x00000001UL, 0xFFFFFFFDUL, 0xFFFFFFFDUL } },
+	// -2^32 / -2 = 2^31 exact, the console's 32/32 row 12 in 64/32: it wraps
+	{ 21, "-2^32/-2",  true,  0xFFFFFFFFUL, 0x00000000UL, 0xFFFFFFFEUL, 0,
+	    { 0, 0x00000000UL, 0x80000000UL, 0x80000000UL },
+	    { 0, 0x00000000UL, 0x80000000UL, 0x80000000UL } },
+	// -(2^32+1) / -2: 2^31 and a remainder, two negatives, OVFIE 1
+	{ 22, "NN 2^31 I", true,  0xFFFFFFFEUL, 0xFFFFFFFFUL, 0xFFFFFFFEUL, DVCR_OVFIE,
+	    { DVCR_OVFIE | DVCR_OVF, 0x00000003UL, 0xFFFFFFFAUL, 0xFFFFFFFAUL },
+	    { DVCR_OVFIE | DVCR_OVF, 0x00000003UL, 0xFFFFFFFAUL, 0xFFFFFFFAUL } },
+	// A divisor of 0 (10.3.3: an overflow), 64/32 and 32/32, OVFIE 0 and 1: the same three steps
+	{ 23, "X/0",       true,  0x12345678UL, 0x9ABCDEF0UL, 0x00000000UL, 0,
+	    { DVCR_OVF, 0x91A2B3C4UL, 0x7FFFFFFFUL, 0x7FFFFFFFUL },
+	    { DVCR_OVF, 0x91A2B3C4UL, 0x7FFFFFFFUL, 0x7FFFFFFFUL } },
+	{ 24, "X/0 I",     true,  0x12345678UL, 0x9ABCDEF0UL, 0x00000000UL, DVCR_OVFIE,
+	    { DVCR_OVFIE | DVCR_OVF, 0x91A2B3C4UL, 0xD5E6F787UL, 0xD5E6F787UL },
+	    { DVCR_OVFIE | DVCR_OVF, 0x91A2B3C4UL, 0xD5E6F787UL, 0xD5E6F787UL } },
+	{ 25, "32 -X/0",   false, 0, 0x9ABCDEF0UL, 0x00000000UL, 0,
+	    { DVCR_OVF, 0xFFFFFFFCUL, 0x80000000UL, 0x80000000UL },
+	    { DVCR_OVF, 0xFFFFFFFCUL, 0x80000000UL, 0x80000000UL } },
+	{ 26, "32 X/0 I",  false, 0, 0x12345678UL, 0x00000000UL, DVCR_OVFIE,
+	    { DVCR_OVFIE | DVCR_OVF, 0x00000000UL, 0x91A2B3C7UL, 0x91A2B3C7UL },
+	    { DVCR_OVFIE | DVCR_OVF, 0x00000000UL, 0x91A2B3C7UL, 0x91A2B3C7UL } },
+	// Two positives that overflow, OVFIE 1: (3 * 2^32 + H'F0000000) / 2
+	{ 27, "PP OV I",   true,  0x00000003UL, 0xF0000000UL, 0x00000002UL, DVCR_OVFIE,
+	    { DVCR_OVFIE | DVCR_OVF, 0x00000003UL, 0x80000007UL, 0x80000007UL },
+	    { DVCR_OVFIE | DVCR_OVF, 0x00000003UL, 0x80000007UL, 0x80000007UL } },
+	// (-2^63+1) / 7, OVFIE 1
+	{ 28, "-2^63/7 I", true,  0x80000000UL, 0x00000001UL, 0x00000007UL, DVCR_OVFIE,
+	    { DVCR_OVFIE | DVCR_OVF, 0x00000046UL, 0x0000000BUL, 0x0000000BUL },
+	    { DVCR_OVFIE | DVCR_OVF, 0x00000046UL, 0x0000000BUL, 0x0000000BUL } },
+	// The divisor H'80000000, whose magnitude, 2^31, doesn't fit in it: (2^62-2^31) / -2^31 = -(2^31-1) fits,
+	// -2^62 / -2^31 = 2^31 exact wraps
+	{ 29, "X/MIN",     true,  0x3FFFFFFFUL, 0x80000000UL, 0x80000000UL, 0,
+	    { 0, 0x00000000UL, 0x80000001UL, 0x80000001UL },
+	    { 0, 0x00000000UL, 0x80000001UL, 0x80000001UL } },
+	{ 30, "-2^62/MIN", true,  0xC0000000UL, 0x00000000UL, 0x80000000UL, 0,
+	    { 0, 0x00000000UL, 0x80000000UL, 0x80000000UL },
+	    { 0, 0x00000000UL, 0x80000000UL, 0x80000000UL } }
+};
+#endif
 
 #define CASE_COUNT		(sizeof(_cases) / sizeof(_cases[0]))
 
@@ -149,44 +253,21 @@ _sum_fold(uint32_t sum, uint32_t word)
 	return ((sum << SUM_ROTATE) | (sum >> (32 - SUM_ROTATE))) ^ word;
 }
 
-// The dividend as a signed 64-bit number: a 32/32 row's is DVDNT's, sign-extended.
-static int64_t
-_dividend(const divu_case_t *c)
-{
-	if (!c->wide) {
-		return (int64_t)(int32_t)c->low;
-	}
-
-	return (int64_t)(((uint64_t)c->high << 32) | c->low);
-}
-
 static char
 _judge(const divu_case_t *c, const divu_result_t *r)
 {
-	if ((r->dvcr & DVCR_OVF) != c->ovf) {
+#if SH2_DIVU_CONTROL
+	const divu_read_t * const e = &c->control;
+#else
+	const divu_read_t * const e = &c->expect;
+#endif
+
+	if ((r->read.dvcr != e->dvcr) || (r->read.dvdnth != e->dvdnth) || (r->read.dvdntl != e->dvdntl) ||
+	    (r->read.dvdnt != e->dvdnt)) {
 		return '*';
 	}
 
-	switch (c->judge) {
-	case JUDGE_FITS: {
-		// The arithmetic's quotient and remainder, truncated toward zero as C's (10.3.1: signed): a row only
-		// fits when they are in 32 bits, so the 64-bit division is defined.
-		const int64_t dividend = _dividend(c);
-		const int64_t divisor = (int64_t)(int32_t)c->divisor;
-		const uint32_t q = (uint32_t)(dividend / divisor);
-		const uint32_t rem = (uint32_t)(dividend % divisor);
-
-		// The quotient goes to DVDNTL in a 64/32 division, to DVDNT in a 32/32 one, the remainder to DVDNTH in
-		// both (10.3.1 and 10.3.2, pp. 292-293); the other quotient register isn't stated: shown, not judged.
-		const uint32_t quotient = c->wide ? r->dvdntl : r->dvdnt;
-
-		return ((quotient == q) && (r->dvdnth == rem)) ? ' ' : '*';
-	}
-	case JUDGE_DVDNTL:
-		return (r->dvdntl == c->dvdntl) ? ' ' : '*';
-	default:
-		return ' ';
-	}
+	return ' ';
 }
 
 static void
@@ -209,10 +290,10 @@ _run(uint32_t i)
 		MEMORY_WRITE(32, DIVU_DVDNT, c->low);
 	}
 
-	r->dvcr = MEMORY_READ(32, DIVU_DVCR);
-	r->dvdnth = MEMORY_READ(32, DIVU_DVDNTH);
-	r->dvdntl = MEMORY_READ(32, DIVU_DVDNTL);
-	r->dvdnt = MEMORY_READ(32, DIVU_DVDNT);
+	r->read.dvcr = MEMORY_READ(32, DIVU_DVCR);
+	r->read.dvdnth = MEMORY_READ(32, DIVU_DVDNTH);
+	r->read.dvdntl = MEMORY_READ(32, DIVU_DVDNTL);
+	r->read.dvdnt = MEMORY_READ(32, DIVU_DVDNT);
 
 	// OVF is cleared before the mask comes down: with OVFIE at 1 its interrupt would be taken (10.2.3).
 	MEMORY_WRITE(32, DIVU_DVCR, 0);
@@ -228,12 +309,12 @@ _row_print(uint32_t i)
 	const divu_result_t * const r = &_results[i];
 
 	dbgio_printf("\x1b[%u;%uH%02u%c%-9s %lu %08lX %08lX %08lX", (unsigned int)(FIRST_ROW + i), LEFT_COL,
-	    (unsigned int)c->id, r->mark, c->label, (unsigned long)(r->dvcr & DVCR_OVF), (unsigned long)r->dvdnth,
-	    (unsigned long)r->dvdntl, (unsigned long)r->dvdnt);
+	    (unsigned int)c->id, r->mark, c->label, (unsigned long)(r->read.dvcr & DVCR_OVF),
+	    (unsigned long)r->read.dvdnth, (unsigned long)r->read.dvdntl, (unsigned long)r->read.dvdnt);
 	(void)printf("dv %02u %s %08lX:%08lX/%08lX dvcr=%08lX dvdnth=%08lX dvdntl=%08lX dvdnt=%08lX mark=%c\n",
 	    (unsigned int)c->id, c->label, (unsigned long)c->high, (unsigned long)c->low, (unsigned long)c->divisor,
-	    (unsigned long)r->dvcr, (unsigned long)r->dvdnth, (unsigned long)r->dvdntl, (unsigned long)r->dvdnt,
-	    r->mark);
+	    (unsigned long)r->read.dvcr, (unsigned long)r->read.dvdnth, (unsigned long)r->read.dvdntl,
+	    (unsigned long)r->read.dvdnt, r->mark);
 }
 
 void
@@ -252,7 +333,7 @@ main(void)
 	dbgio_printf("\x1b[%u;%uHO = DVCR'S OVF. NN = TWO NEGATIVES,", LEGEND_ROW, LEFT_COL);
 	dbgio_printf("\x1b[%u;%uHMAX = QUOTIENT 7FFFFFFF, R = REMAINDER,", LEGEND_ROW + 1, LEFT_COL);
 	dbgio_printf("\x1b[%u;%uHI = OVFIE 1. 32 = 32/32, ELSE 64/32.", LEGEND_ROW + 2, LEFT_COL);
-	dbgio_printf("\x1b[%u;%uHROWS 04-07 AND 14: #519'S RANGE.", LEGEND_ROW + 3, LEFT_COL);
+	dbgio_printf("\x1b[%u;%uH" LEGEND_LAST, LEGEND_ROW + 3, LEFT_COL);
 	_screen_flush();
 
 	for (uint32_t i = 0; i < CASE_COUNT; i++) {
@@ -273,7 +354,7 @@ main(void)
 	}
 
 	for (uint32_t i = 0; i < CASE_COUNT; i++) {
-		const divu_result_t * const r = &_results[i];
+		const divu_read_t * const r = &_results[i].read;
 
 		sum = _sum_fold(sum, r->dvcr);
 		sum = _sum_fold(sum, r->dvdnth);
