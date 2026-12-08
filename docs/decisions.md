@@ -5391,9 +5391,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     the DSP 2,889 us (3.38), a figure that is the native's alone, since it runs a DSP program in no time. At 186e456
     plus #49 the same on Windows and on Linux (9,763, 6,452 and 2,832 us), with `dual.py`, `dual.py --stale` and
     `split.py` passing on both. `mic3d_dual` on the merge is in #346's entry below. macOS not run.
-    //? On the console nothing is measured yet: the speedups, the DSP's DMA add number 2 between work RAM and its
-    data RAM (`transform.dsp`), and what polling the DSP's end costs the slave (`cpu_job.c`). The disc is ready
-    (`sdk/README.md` says what its first page must show), and #49 stays open until it runs there.
+    The console ran it on 08-12-2026: the speedups and the DMA's add number 2 are in "The job system on the
+    console" below. //? What polling the DSP's end costs (`cpu_job.c`) is still not measured.
 - **The performance meter compiles Janus's `vdp_sync.c` again, with its waits renamed, because ld's `--wrap` does
   nothing with LTO** (30-11-2026, #29). libmeter (`sdk/janus/libmeter`) has to time the waits, the start of the VDP1's
   drawing and Janus's V-blank handlers in any program, liblayer2d's and libgame2d's calls among them, and a program
@@ -8501,6 +8500,41 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   call to slSynch added to liblayer2d's `fade.c` failed the build at liblayer2d.a naming it, and the build passed
   again once it was taken out. Linux (WSL, cmake 3.28.3, the same toolchain built for Linux, the sources
   from the Windows tree) gives the same lines. **Not measured:** macOS.
+
+### The job system on the console: 1.59 with the slave, 2.02 with the DSP (#49, 08-12-2026)
+
+- **The run:** `jobs` 0.1.0 built from 83546f08, SD folder `J-49 jobs 83546f0`, a US Model 2 with the SAROO, four
+  pages photographed (con-r5). The 24 rows of pages 2-3 give page 1's means to the microsecond.
+- **The figures, the console against the native** (63888e98's `chevoz_headless`, the same emulator code, BIOS 1.01a
+  (U)), a step's mean:
+
+  | | console | native |
+  |---|---|---|
+  | master alone | 11,918 us | 9,721 us |
+  | with the slave | 7,453 us, 1.59, faster in 24 of 24; jobs m/s/d 358/410/0 | 6,357 us, 1.53; 288/480/0 |
+  | with the DSP | 5,875 us, 2.02, faster in 24 of 24; jobs m/s/d 144/288/336 | 2,885 us, 3.37; 0/0/768 |
+
+  Results the model's in 24 of 24 each way, the probes slave 8 and DSP 8 of 8, the hashes 5EC6D1CA and 38C9E27C:
+  the same on both. The screen's speedup is the ratio of the means cut to two decimals (1.599, 2.028).
+- **The DSP's DMA with add number 2 moves one long word in work RAM-H, both ways** (`transform.dsp`): the console's
+  DSP did 336 jobs, reading its points and writing its results that way, and every result was right. That is the
+  case #560 names as its control; the other add numbers and areas stay #559's and #560's.
+- **What it shows of the native** (Emulator, not changed here: no cause measured):
+  - The master alone is 18 % faster on the native. The job is loads and stores from the cache in high work RAM;
+    #227 (a cached read costs 1.48 cycles on the console, the tables' 1 on the native) is the candidate, its share
+    not measured. This run is a reference for #227's fix.
+  - The native runs a DSP program whole at the PPAF write (`system_bus.cpp`, "HLE, without cycle timing"), so its
+    DSP takes all 32 jobs a step where the console's takes 14 (6 the master, 12 the slave). Proposed as an issue,
+    this run its reference.
+  - **The PC after END:** page 4 (the DSP after the last job, nothing writing PPAF after its END at 33) reads PC 35 on
+    the console and 34 on the native's first showing, every other field equal (EX 0, E 1, S 0, Z 1, C 0, V 0, T0 0).
+    The photo is the first showing: the photo before it is from 11:51:38, page 1 from 11:52:14, and the pages go
+    round in 32 s. E 1 is libjanus's end latch ORed in (`scu_dsp_status_get`): END doesn't set E (p. 157). RAM3
+    (01807801 01809265 00000000 01807B3F on the console) is job 30's parameters, the native's job 31's, in the same
+    run: on the console job 31 went to an SH-2. A command fetched ahead (a jump takes effect after the next command,
+    4.3 p. 85) would give END + 2; one point isn't the rule: proposed as an issue with a probe disc.
+- `mic3d_dual` on the same day (SD folder `K-111 mic3ddual`): lists equal 32 of 32. **Not run on the console:**
+  `mic3d_dual_stale`, the cost of polling the DSP's end. macOS not run.
 
 ## Hardware on the bench
 

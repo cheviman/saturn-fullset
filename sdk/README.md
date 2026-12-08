@@ -1919,7 +1919,8 @@ python3 sdk/tests/jobs.py build/sdk --control out
 
 `--keep <folder>` leaves `jobs.cue` in `<folder>/build` for a console. Its first page must say `results equal: 24 of
 24` for the three ways, `probes right: slave 8, DSP 8 of 8`, the first hash 5EC6D1CA and the fold hash 38C9E27C; the
-two speedups there are what #49 asks for.
+two speedups there are what #49 asks for. The console gave them on 08-12-2026: 11,918 us a step on the master alone,
+1.59 with the slave and 2.02 with the DSP, which takes 14 of a step's 32 jobs there (`docs/decisions.md`).
 
 `cpu_jobs_perf_set(true)` starts the FRT's counting (`cpu_perf_init`) only on a CPU where it isn't counting yet
 (`cpu_perf_counting`), so a program's `cpu_perf` interval on the master across the call keeps its wraps (#390), and
