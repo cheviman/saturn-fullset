@@ -7,9 +7,9 @@
 #               (control_rows.cxx), are not in the default build: fix16_mat33_cxx.py builds each and it must
 #               fail. The script builds this project from a reference build of the sdk, reads each compile's
 #               warnings and runs the discs on the native emulator with --sci-out.
-# Version:      0.2.0
+# Version:      0.2.1
 # Created:      30-11-2026
-# Modified:     01-12-2026
+# Modified:     07-12-2026 (#502: the rows control is a disc)
 # Author:       Sebastian Toyos
 
 cmake_minimum_required(VERSION 3.21)
@@ -59,9 +59,11 @@ target_compile_options(fix16_mat33_noreturn_control PRIVATE -Wsystem-headers -We
 # The program and its binary, which saturn_add_program adds to the default build.
 set_target_properties(fix16_mat33_noreturn_control fix16_mat33_noreturn_control_bin PROPERTIES EXCLUDE_FROM_ALL TRUE)
 
-# #354's control: it compiles, and its link stops.
-saturn_add_program(fix16_mat33_rows_control
+# #354's control: it compiles, and its link stops. A disc, not a bare program: saturn_add_disc gives the link the
+# stacks' symbols, which janus.x's stack ASSERT reads since #502, and without them ld stopped on that expression
+# before it named the missing constructor (07-12-2026).
+saturn_add_disc(fix16_mat33_rows_control
 	SOURCES control_rows.cxx
 )
-# The program and its binary, which saturn_add_program adds to the default build.
-set_target_properties(fix16_mat33_rows_control fix16_mat33_rows_control_bin PROPERTIES EXCLUDE_FROM_ALL TRUE)
+# The program and its disc, which saturn_add_disc adds to the default build.
+set_target_properties(fix16_mat33_rows_control fix16_mat33_rows_control_disc PROPERTIES EXCLUDE_FROM_ALL TRUE)

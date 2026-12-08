@@ -7,9 +7,9 @@ Description:  janus.h in a C++ program under C++20 and C++17 (#339) on the nativ
               constructor as it was before #339) fail to build for the reason the issue names, and so do #353's
               and #354's, runs the discs with --sci-out and checks that the constructors, from nine values and
               from three rows (#354), put each of the nine values in its place.
-Version:      0.2.0
+Version:      0.2.1
 Created:      30-11-2026
-Modified:     01-12-2026
+Modified:     07-12-2026 (#502: the rows control is a disc)
 Author:       Sebastian Toyos
 
 The reference is external: the nine values main.cxx gives the constructor, all different, which must come back
@@ -69,9 +69,9 @@ CONTROLS = (
 	("fix16_mat33_cxx20_control", ("could not convert",)),
 	("fix16_mat33_cxx17_control", ("list-initializer for non-class type must not be parenthesized",)),
 	("fix16_mat33_noreturn_control", ("'noreturn' attribute does not apply to types", "attribute ignored")),
-	# The constructor by name, as ld prints it (mangled, with SH's leading underscore): the program's link also lacks
-	# the stacks saturn_add_disc defines (___master_stack...), and a bare "undefined reference to" would match those
-	# (01-12-2026).
+	# The constructor by name, as ld prints it (mangled, with SH's leading underscore), so that no other undefined
+	# symbol passes for it (01-12-2026). The control is a disc since #502, whose stack ASSERT in janus.x stops a
+	# link without the stacks' symbols before ld names the constructor (07-12-2026).
 	("fix16_mat33_rows_control", ("undefined reference to `__ZN15control_mat33_tC1ERK12fix16_vec3_tS2_S2_'",)),
 )
 
