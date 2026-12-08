@@ -216,7 +216,11 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     part, a command started at another corner, is Janus's `vdp1/corners.h`), the windows and the limits
     of MaxPolygons, MaxVertices and SortListSize are sprite.md's. slDispSpriteHV turns by sprite.md's rule (#401):
     the sine of #361 from math.c's quarter table, each product rounded down on its own, the corners from A, and the
-    limits checked on the four corners. slPerspective (`perspective.c`, #506) is polygon.md's rule, with the
+    limits checked on the four corners. It doesn't call liblayer2d's turned sprite (`sprite_turn.h`, #573), which
+    turns the same four corners with Janus's sine (1024 a turn, SGL's has 32768) and rounds each sum of two products
+    once, to the nearest dot; its corners are the corner dots of Figure 6.2's drawing area (B at w - 1), where SGL's
+    are A plus the whole scaled size (B at w), and its center zoom point the dot the VDP1 puts there, where SGL's is
+    half the size. Every one of the four changes SGL's corners. slPerspective (`perspective.c`, #506) is polygon.md's rule, with the
     tangent table `gen_tan.py` writes from `records/slPerspective.txt`; slZdspLevel takes 1 to 7. `polygon.c` has the
     flat models, in libsgl.a since `interface.json` gives Single_Plane 0 and Dual_Plane 1 (#386); only the flag's
     bit 0 counts. Its projection (through Janus's `math3d_view_point_project`, the distance's fraction cleared),
