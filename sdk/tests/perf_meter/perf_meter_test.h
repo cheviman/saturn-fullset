@@ -40,7 +40,7 @@
 //	MANY	TEST_MANY of them
 //	CUT	one whose end is never fetched: an invalid command (code CH), and then a polygon that links to itself.
 //		The native stops at the invalid command, with no draw end (emu/src/vdp1/vdp1.cpp).
-//		//? What the console does with it isn't known. If it goes on, the loop has no end either.
+//		//? What the console does with it isn't known (#608). If it goes on, the loop has no end either.
 // and the slave's work:
 //	NONE	nothing, and nothing has told the meter about the slave yet
 //	MARKED	the loop between perf_meter_slave_begin and _end
