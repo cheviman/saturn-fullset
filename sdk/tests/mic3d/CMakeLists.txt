@@ -23,12 +23,13 @@
 #               twin (#115, #375), which draws the same with each mesh's points split between the master and the
 #               slave; dual.c draws dual.h's grids both ways and measures them, and mic3d_dual_stale is its
 #               control. The slave's part of a mesh is a job of Janus's job system (#49), so the control leaves
-#               out the job system's purge. The points discs (#396) mark each point of a mesh with
+#               out the job system's purge. mic3d_dual_costs times the split's hand-off (#328), and its control
+#               pads the slave's jobs. The points discs (#396) mark each point of a mesh with
 #               render_point_xform and render_points_xform, with both cameras and with dots that aren't square, and
 #               their control negates the marks' y.
-# Version:      0.15.0
+# Version:      0.16.0
 # Created:      21-11-2026
-# Modified:     02-12-2026
+# Modified:     08-12-2026
 # Author:       Sebastian Toyos
 
 # MIC3D_FRAME_INDEX picks the row of scene_frames the disc holds; mic3d.py --frame-index takes the same.
@@ -293,6 +294,7 @@ saturn_add_disc(mic3d_dual
 set(_job_source "${CMAKE_CURRENT_SOURCE_DIR}/../../janus/libjanus/scu/bus/cpu/cpu_job.c")
 set(_job_purge "cpu_cache_area_purge(arg, arg_size);")
 file(READ "${_job_source}" _job)
+set(_job_source_text "${_job}")
 string(FIND "${_job}" "${_job_purge}" _at)
 if(_at EQUAL -1)
 	message(FATAL_ERROR "mic3d_dual_stale: ${_job_source} has no '${_job_purge}' to leave out")
@@ -307,3 +309,31 @@ saturn_add_disc(mic3d_dual_stale
 	IP_TITLE "SATURN-FULLSET MIC3D DUAL"
 )
 target_compile_definitions(mic3d_dual_stale PRIVATE MIC3D_DUAL_STALE=1)
+
+# The split's hand-off timed (#328): mic3d_dual with the job system's counters on and its costs on page 1 (dual.c's
+# MIC3D_DUAL_COSTS). Its control, mic3d_dual_costs_pad, links a copy of cpu_job.c whose slave spins DUAL_PAD_TICKS
+# after each job (dual.c's dual_slave_pad): the slave's half then outlasts the master's, so what the split master
+# gains over mic3d_dual_costs must all be in the master's wait, and what the master does itself must not move.
+saturn_add_disc(mic3d_dual_costs
+	SOURCES dual.c
+	LIBRARIES mic3d
+	IP_TITLE "SATURN-FULLSET MIC3D COSTS"
+)
+target_compile_definitions(mic3d_dual_costs PRIVATE MIC3D_DUAL_COSTS=1)
+set(_job_run "\t\trun(arg);\n")
+set(_job_extern "extern void __crash_slave_check(void);")
+foreach(_needed IN ITEMS "${_job_run}" "${_job_extern}")
+	string(FIND "${_job_source_text}" "${_needed}" _at)
+	if(_at EQUAL -1)
+		message(FATAL_ERROR "mic3d_dual_costs_pad: ${_job_source} has no '${_needed}' to pad the slave's jobs at")
+	endif()
+endforeach()
+string(REPLACE "${_job_run}" "${_job_run}\t\tdual_slave_pad();\n" _job_pad "${_job_source_text}")
+string(REPLACE "${_job_extern}" "${_job_extern}\nextern void dual_slave_pad(void);" _job_pad "${_job_pad}")
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/cpu_job_pad.c" CONTENT "${_job_pad}" @ONLY NEWLINE_STYLE UNIX)
+saturn_add_disc(mic3d_dual_costs_pad
+	SOURCES dual.c "${CMAKE_CURRENT_BINARY_DIR}/cpu_job_pad.c"
+	LIBRARIES mic3d
+	IP_TITLE "SATURN-FULLSET MIC3D COSTS"
+)
+target_compile_definitions(mic3d_dual_costs_pad PRIVATE MIC3D_DUAL_COSTS=1 MIC3D_DUAL_COSTS_PAD=1)

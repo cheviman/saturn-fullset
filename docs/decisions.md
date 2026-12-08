@@ -5537,9 +5537,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     the DSP 2,889 us (3.38), a figure that is the native's alone, since it runs a DSP program in no time. At 186e456
     plus #49 the same on Windows and on Linux (9,763, 6,452 and 2,832 us), with `dual.py`, `dual.py --stale` and
     `split.py` passing on both. `mic3d_dual` on the merge is in #346's entry below. macOS not run.
-    //? On the console nothing is measured yet: the speedups, the DSP's DMA add number 2 between work RAM and its
-    data RAM (`transform.dsp`), and what polling the DSP's end costs the slave (`cpu_job.c`). The disc is ready
-    (`sdk/README.md` says what its first page must show), and #49 stays open until it runs there.
+    The console ran it on 08-12-2026: the speedups and the DMA's add number 2 are in "The job system on the
+    console" below. //? What polling the DSP's end costs (`cpu_job.c`) is still not measured.
 - **The performance meter compiles Janus's `vdp_sync.c` again, with its waits renamed, because ld's `--wrap` does
   nothing with LTO** (30-11-2026, #29). libmeter (`sdk/janus/libmeter`) has to time the waits, the start of the VDP1's
   drawing and Janus's V-blank handlers in any program, liblayer2d's and libgame2d's calls among them, and a program
@@ -8877,6 +8876,89 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     the cut list's self-linked polygon (perf_meter_test.h's `//?` on CUT), free again by `shown`'s second page.
   - The console discs carry their crash symbols (`CRASH_SYMBOLS ON`): perf_meter's console disc said "this program
     has no symbols", as Release builds have none by default.
+
+### The job system on the console: 1.59 with the slave, 2.02 with the DSP (#49, 08-12-2026)
+
+- **The run:** `jobs` 0.1.0 built from 83546f08, SD folder `J-49 jobs 83546f0`, a US Model 2 with the SAROO, four
+  pages photographed (con-r5). The 24 rows of pages 2-3 give page 1's means to the microsecond.
+- **The figures, the console against the native** (63888e98's `chevoz_headless`, the same emulator code, BIOS 1.01a
+  (U)), a step's mean:
+
+  | | console | native |
+  |---|---|---|
+  | master alone | 11,918 us | 9,721 us |
+  | with the slave | 7,453 us, 1.59, faster in 24 of 24; jobs m/s/d 358/410/0 | 6,357 us, 1.53; 288/480/0 |
+  | with the DSP | 5,875 us, 2.02, faster in 24 of 24; jobs m/s/d 144/288/336 | 2,885 us, 3.37; 0/0/768 |
+
+  Results the model's in 24 of 24 each way, the probes slave 8 and DSP 8 of 8, the hashes 5EC6D1CA and 38C9E27C:
+  the same on both. The screen's speedup is the ratio of the means cut to two decimals (1.599, 2.028).
+- **The DSP's DMA with add number 2 moves one long word in work RAM-H, both ways** (`transform.dsp`): the console's
+  DSP did 336 jobs, reading its points and writing its results that way, and every result was right. That is the
+  case #560 names as its control; the other add numbers and areas stay #559's and #560's.
+- **What it shows of the native** (Emulator, not changed here: no cause measured):
+  - The master alone is 18 % faster on the native. The job is loads and stores from the cache in high work RAM;
+    #227 (a cached read costs 1.48 cycles on the console, the tables' 1 on the native) is the candidate, its share
+    not measured. This run is a reference for #227's fix.
+  - The native runs a DSP program whole at the PPAF write (`system_bus.cpp`, "HLE, without cycle timing"), so its
+    DSP takes all 32 jobs a step where the console's takes 14 (6 the master, 12 the slave). Proposed as an issue,
+    this run its reference.
+  - **The PC after END:** page 4 (the DSP after the last job, nothing writing PPAF after its END at 33) reads PC 35 on
+    the console and 34 on the native's first showing, every other field equal (EX 0, E 1, S 0, Z 1, C 0, V 0, T0 0).
+    The photo is the first showing: the photo before it is from 11:51:38, page 1 from 11:52:14, and the pages go
+    round in 32 s. E 1 is libjanus's end latch ORed in (`scu_dsp_status_get`): END doesn't set E (p. 157). RAM3
+    (01807801 01809265 00000000 01807B3F on the console) is job 30's parameters, the native's job 31's, in the same
+    run: on the console job 31 went to an SH-2. A command fetched ahead (a jump takes effect after the next command,
+    4.3 p. 85) would give END + 2; one point isn't the rule: proposed as an issue with a probe disc.
+- `mic3d_dual` on the same day (SD folder `K-111 mic3ddual 83546f0`): lists equal 32 of 32, hashes 8495AA7A and
+  E476C468, page 4's scene the native's as far as the photo tells. A step: the master alone 19,368 us (the native
+  18,026), split master 17,307 (15,768), slave 4,610 (4,279), speedup 1.11 (1.14). Were the native short on the split
+  master by its master-alone ratio (0.931) it would give 16,108 us: the 340 us it lacks are #328's. **Not run on the console:**
+  the cost of polling the DSP's end. macOS not run.
+- `mic3d_dual_stale` on the same day (SD folder `R-49 dualstale 83546f0`, four pages): lists equal 0 of 32, first hash
+  4F578417, fold C73AA111, the native's (the same disc on r11-join's `chevoz_headless`, frames 1300 to 2700: the same
+  four values, and page 4's two shapes where the photo has them). A step: the master alone 19,187 us (19,177 to
+  19,196; the native 17,953), split master 16,897 (16,880 to 16,919; 15,609), slave 2,280 (2,139): 0 in the 16 steps
+  drawn split first on both, 4,561 on average in the other 16 (4,279). Speedup 1.13 (1.15). `dual.py`'s CONSOLE
+  takes this run's two pairs in place of be84574's, so `--console` checks the discs as they are built now.
+- **The split's hand-off timed: `mic3d_dual_costs` and its control (#328, 08-12-2026; the native, then the
+  console below).** `cpu_job.c` 0.3.0 counts, with the job system's counters on: the master's wait in `_idle` for the
+  slave or the DSP, its purge of a job's out, the slave's purge of a job's argument block, and the slave's start,
+  from the master's notification (the slave's FRT latches FRC in its input capture register on the notification's
+  edge, SH7604 manual 11.2.3, p. 299; the slave reads it first and FRC at its first job's start). The costs disc
+  keeps them for each step's split frame and times render.c's three purges of a mesh's slave half apart, 64 times.
+  On the native (r11-join's `chevoz_headless`, frame 1300): lists equal 32 of 32, 8495AA7A and E476C468; the master
+  alone 18,756 us, split master 16,840 (1.11), of which the wait 267 and its own work 16,573; the job system's
+  purges 0 on the master (libmic3d's jobs have no out) and 149 us on the slave; 4 starts a step, 33.42 ticks each;
+  the mesh purge x64 10,654 ticks (46 us a mesh, 186 a step). The control, `mic3d_dual_costs_pad`, spins the slave
+  20,000 ticks after each job: the wait grows by 22,362 us, the four pads' 80,000 ticks (22,349 us) and 13 more;
+  the split master 38,609, its own work 15,981, 592 us under the costs disc, as its master alone (18,190, 566 under),
+  whose code is the same: the two builds' code falls in other cache lines (the native moves that much with
+  placement, above). The start has no control of its own: the pad moves it from 33.42 to 38.20 ticks. `mic3d_dual`
+  with this `cpu_job.c`: 18,086 / 15,874 / 4,272 us (1.14), the same hashes; at 83546f08 18,026 / 15,768 / 4,279,
+  0.3% and 0.7% apart, inside what placement moves here.
+  - **On the console** (SD folders `U-328 costs 89674af` and `V-328 costspad 89674af`, 08-12-2026; the costs disc's
+    four pages, the pad's first), a step, the native in brackets: lists equal 32 of 32, 8495AA7A and E476C468, every
+    step's hashes equal; the master alone 20,142 us (18,756; 20,132 to 20,161 step by step), split master 18,143
+    (16,840), slave 4,587 (4,175), speedup 1.11 (1.11); the wait 983 (267), its own work 17,160 (16,573); the
+    job system's purges 0 and 122 us (0 and 149); a start 50.59 ticks (33.42); the mesh purge x64 11,068 ticks
+    (10,654). The control passes there too: the pad's wait is 23,336 us, the costs disc's plus 22,353 against the
+    pads' 22,349, and its own work 16,426 moves by -734 us as its master alone, 19,388, by -754 (the native's -592
+    and -566: the same placement, the same sign). The start moves with the pad on both (56.61 ticks, the native
+    38.20), so it has no control of its own.
+  - **What #328's gap is:** the native's master waits 716 us a step less than the console's, and its own work is
+    3.4% short of the console's where its master alone is 6.9% short. The two nearly cancel on this disc, whose
+    speedup is the console's; on `mic3d_dual`, whose code falls elsewhere, they don't (1.14 against 1.11). Of the
+    716 us, the parts measured apart: the slave 9.0% short (412 us, 96 more than at the master's 6.9%), its starts
+    19 us short, its purges 27 us long, render.c's purges within 4%. The rest, about 600 us, is the master's own
+    half of the points ending earlier on the console than the slave's same half: the slave's half against the
+    master's whole own work is 0.267 on the console and 0.252 on the native. `//?` Taking the start, the purges
+    and the notification back to cost the same on both CPUs, the console's master does its half of a mesh's
+    points in about 900 us where its slave takes 1,147, and the native's in about 977 against 1,044: the console's
+    slave about 27% slower than its master on the same code, the native's about 7%. Why is not measured; the
+    slave's lower bus priority while both run is one candidate, a probe of the same loop on both CPUs at once
+    is what would tell. The native is within 5% on its own work and render.c's purges, not on the wait, the slave
+    (9%) or the start, so #328 stays open with this as its cause to find. Not run: the costs discs at 0d9b6e9's
+    code (#328's Done when asks for both sides of #244), and the 171b543 control.
 
 ## Hardware on the bench
 
