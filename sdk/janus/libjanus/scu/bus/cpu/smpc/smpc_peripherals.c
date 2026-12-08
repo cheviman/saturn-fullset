@@ -13,8 +13,6 @@
 
 #include "smpc-internal.h"
 
-// The two pad button bytes that every digital, analog, racing and keyboard format starts with.
-#define BUTTON_BYTES 2
 // The data byte that holds the 3D pad's X axis, its Y axis, and the Arcade Racer's wheel (the third byte
 // of each). Written by index, as the getters fill the bytes, so the PC build that tests them puts them in
 // the same place: its compilers lay the button bitfields out otherwise.
@@ -64,9 +62,9 @@ smpc_peripheral_analog_get(const smpc_peripheral_t *peripheral,
         for (int i = 0; i < (int)sizeof(analog->pressed.raw); i++) {
                 if (i < peripheral->size) {
                         analog->pressed.raw[i] =
-                            (i < BUTTON_BYTES) ? ~peripheral->data[i] : peripheral->data[i];
+                            (i < SMPC_PAD_BUTTON_BYTES) ? ~peripheral->data[i] : peripheral->data[i];
                         analog->previous.pressed.raw[i] =
-                            (i < BUTTON_BYTES) ? ~peripheral->previous_data[i] :
+                            (i < SMPC_PAD_BUTTON_BYTES) ? ~peripheral->previous_data[i] :
                                 peripheral->previous_data[i];
                 } else {
                         analog->pressed.raw[i] = 0;
@@ -156,7 +154,7 @@ smpc_peripheral_keyboard_get(const smpc_peripheral_t *peripheral,
         for (int i = 0; i < (int)sizeof(keyboard->raw); i++) {
                 if (i < peripheral->size) {
                         keyboard->raw[i] =
-                            (i < BUTTON_BYTES) ? ~peripheral->data[i] : peripheral->data[i];
+                            (i < SMPC_PAD_BUTTON_BYTES) ? ~peripheral->data[i] : peripheral->data[i];
                 } else {
                         keyboard->raw[i] = 0;
                 }
@@ -228,7 +226,7 @@ smpc_peripheral_racing_get(const smpc_peripheral_t *peripheral,
         for (int i = 0; i < (int)sizeof(racing->raw); i++) {
                 if (i < peripheral->size) {
                         racing->raw[i] =
-                            (i < BUTTON_BYTES) ? ~peripheral->data[i] : peripheral->data[i];
+                            (i < SMPC_PAD_BUTTON_BYTES) ? ~peripheral->data[i] : peripheral->data[i];
                 } else {
                         racing->raw[i] = 0;
                 }
