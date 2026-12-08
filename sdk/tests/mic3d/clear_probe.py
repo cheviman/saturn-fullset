@@ -8,9 +8,12 @@
 #               what the probes show (which rows keep the frame before) is the console's to say: this only checks
 #               that each disc asks it what it says. The control checks each probe's mode's plain disc
 #               (mic3d_clear_rows<N>) as the probe, which must fail naming the field it differs in.
+#               --rows checks the plain discs of #111's console batch instead (every NTSC mode, 0 to 23): each
+#               leaves libmic3d's polygon (check_clear, CMDPMOD 08C0), and its control checks each as the mode
+#               of the same lines and interlace at the next width, which must fail naming the corners.
 #
-#                   py sdk/tests/mic3d/clear_probe.py <build>/tests/mic3d [emulator options]
-# Version:      0.1.0
+#                   py sdk/tests/mic3d/clear_probe.py <build>/tests/mic3d [--rows] [emulator options]
+# Version:      0.2.0
 # Created:      08-12-2026
 # Modified:     08-12-2026
 # Author:       Sebastian Toyos
@@ -46,6 +49,10 @@ PMOD_PRECLIP_OFF = 0x0800
 PMOD_ECD_SPD = 0x00C0
 PMOD_LIBMIC3D = PMOD_PRECLIP_OFF | PMOD_ECD_SPD
 CORNERS = "ABCD"
+# --rows: scene_mode_cases' NTSC modes, the clear_rows loop in CMakeLists.txt; six to a width (224 and 240 lines,
+# each with no, single and double interlace), so a case and the one ROWS_WIDTH_STEP on differ only in the width.
+ROWS_CASES = range(24)
+ROWS_WIDTH_STEP = 6
 
 
 def run_disc(args, cue, out):
@@ -90,14 +97,59 @@ def check(name, vram, mode, probe):
 	return fails
 
 
+def plain_fails(name, vram, mode):
+	"""A plain disc against libmic3d's polygon in its mode: mic3d.py's check_clear and CMDPMOD. Returns FAIL lines."""
+	lines = mic3d.check_clear(vram, mode)
+	if chipcheck.table_word(vram, projection.TABLE_SUBR, "PMOD") != PMOD_LIBMIC3D:
+		lines.append("FAIL %s: CMDPMOD isn't libmic3d's %04X" % (name, PMOD_LIBMIC3D))
+	return lines
+
+
+def quiet(fn, *a):
+	"""fn's result with its ok lines kept off the output (a control's check prints them for the wrong mode)."""
+	with open(os.devnull, "w") as sink:
+		saved, sys.stdout = sys.stdout, sink
+		try:
+			return fn(*a)
+		finally:
+			sys.stdout = saved
+
+
+def check_rows(args, s, out):
+	"""--rows: every plain disc, and its control as the mode at the next width. Returns FAIL lines."""
+	fails = []
+	for case in ROWS_CASES:
+		mode = mic3d.scene_mode(s, case)
+		name = "mic3d_clear_rows%d" % case
+		vram = run_disc(args, args.build / (name + ".cue"), out / name)["vdp1-vram"]
+		print("%s (%s):" % (name, mic3d.mode_name(mode)))
+		fails += plain_fails(name, vram, mode)
+		other_case = (case + ROWS_WIDTH_STEP) % len(ROWS_CASES)
+		other = mic3d.scene_mode(s, other_case)
+		named = any("corners" in line for line in quiet(mic3d.check_clear, vram, other))
+		print("%s control: %s checked as case %d (%s): %s" % ("ok  " if named else "FAIL", name, other_case,
+			mic3d.mode_name(other), "failed as it must, naming its corners" if named else "no FAIL line names its corners"))
+		if not named:
+			fails.append("FAIL control %s as case %d" % (name, other_case))
+	return fails
+
+
 def main(argv=None):
 	parser = argparse.ArgumentParser(description="clear_rows.c's probe discs (#381) and their control.")
 	parser.add_argument("build", type=pathlib.Path, help="the build's tests/mic3d folder")
 	parser.add_argument("--out", type=pathlib.Path, default=None, help="where the runs go (default <build>/clear_probe)")
+	parser.add_argument("--rows", action="store_true", help="the plain discs of every NTSC mode (#111) instead of the probes")
 	chipcheck.add_emulator_args(parser)
 	args = parser.parse_args(argv)
 	out = args.out or args.build / "clear_probe"
 	s = chipcheck.read_scene(str(HERE / "scene.h"))
+
+	if args.rows:
+		fails = check_rows(args, s, out)
+		for line in fails:
+			print(line)
+		print("clear_probe --rows: %s" % ("FAIL, %d" % len(fails) if fails else "all pass"))
+		return 1 if fails else 0
 
 	fails = []
 	plain = {}
@@ -113,20 +165,12 @@ def main(argv=None):
 	for case, vram in sorted(plain.items()):
 		mode = mic3d.scene_mode(s, case)
 		name = "mic3d_clear_rows%d" % case
-		lines = mic3d.check_clear(vram, mode)
-		if chipcheck.table_word(vram, projection.TABLE_SUBR, "PMOD") != PMOD_LIBMIC3D:
-			lines.append("FAIL %s: CMDPMOD isn't libmic3d's %04X" % (name, PMOD_LIBMIC3D))
-		fails += lines
+		fails += plain_fails(name, vram, mode)
 		for _, probe_case, probe in PROBES:
 			if probe_case != case:
 				continue
 			field = "corners" if probe == ERASE_ONLY else "CMDPMOD"
-			with open(os.devnull, "w") as quiet:
-				saved, sys.stdout = sys.stdout, quiet
-				try:
-					lines = check(name, vram, mode, probe)
-				finally:
-					sys.stdout = saved
+			lines = quiet(check, name, vram, mode, probe)
 			named = any(field in line for line in lines)
 			print("%s control: %s checked as %s: %s" % ("ok  " if named else "FAIL", name, probe,
 				"failed as it must, naming its %s" % field if named else "no FAIL line names its %s" % field))

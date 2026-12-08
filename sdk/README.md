@@ -873,6 +873,14 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/clear_probe.py build/sdk/tests/mic3d
    ```
 
+   Before a batch of `mic3d_clear_rows<N>` discs goes to the console, `--rows` checks all 24: each must leave
+   libmic3d's polygon for its mode, and its control checks each as the mode of the same lines and interlace at the
+   next width, which must fail naming the corners (about 8 minutes on the native):
+
+   ```
+   py sdk/tests/mic3d/clear_probe.py build/sdk/tests/mic3d --rows
+   ```
+
    The pieces' limit discs (#375), `mic3d_pieces_limit0` to `mic3d_pieces_limit3`, give a texture's pieces more
    columns than libmic3d draws (9 and 255 filled in by hand, 9 asked of `tlist_pieces_make`), one row of
    `subdivide.h`'s `scene_pieces_limit_cases` each, and the most it does, 8, by hand. `pieces_limit.py` checks that
