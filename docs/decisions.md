@@ -4529,8 +4529,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   21 of 21 the same picture. Not run on Linux or macOS.
 
 - **The SCU's DMA refuses a direct transfer with work RAM-L at either end, or with both ends on one bus, with the
-  DMA-illegal interrupt** (04-12-2026, 06-12-2026, #286). The manual says only that the interrupt fires when a DMA
-  transfer is requested with certain invalid parameters (p. 33); the console says which. `sdk/tests/scu_dma_illegal` on
+  DMA-illegal interrupt** (04-12-2026, 06-12-2026, 08-12-2026, #286). The manual only says the interrupt is raised for a DMA
+  whose parameters it cannot carry out (p. 33); the console says which. `sdk/tests/scu_dma_illegal` on
   Sebas's console (0.1.0 on 04-12-2026, 0.2.0 on 06-12-2026, photos), direct transfers of 64 bytes on level 2:
   - refused (the illegal interrupt, no end interrupt, the destination kept all 16 long words): work RAM-H to work
     RAM-H (both discs), VDP1 VRAM to VDP2 VRAM, work RAM-L to VDP2 VRAM, VDP1 VRAM to work RAM-L. 24 to 26 FRT ticks
@@ -4555,17 +4555,23 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   indirect (abw-d, abw-in, item 01: ended at 104 ticks, what was written is not read back). The native: such an entry
   writes nothing and raises nothing, the level stays in operation (DSTA), what waits behind it never begins, and the
   master SH-2 stops for good, as on a TAS.B the console hangs on (#164) (`_scuDmaHold`, `dma_timing.cpp`'s
-  `indirect_refused_entry_holds` beside a made control; it fails with the hold taken out). The state is version 19.
+  `indirect_refused_entry_holds` beside a made control; it fails with the hold taken out). The state is version 30.
   `dma_levels.cpp`'s and `dma_timing.cpp`'s indirect cases that went work RAM-H to work RAM-H read from VDP1 VRAM now.
-  Open, disc 0.4.0: i-in (work RAM-H to work RAM-H) by default, whether it is the same hold or a handler called without
-  end; with a button, the indirect VDP1 to VDP2 and work RAM-L written, which the native takes from the direct rule.
+  **The indirect work RAM-H to work RAM-H is the same hold** (0.4.0, 08-12-2026): every case before it gave 0.3.0's
+  answer again, and i-in stopped on the colour written before DxGO (magenta), not on the one a handler called without
+  end writes (teal) nor the time-out's: the CPU held, no interrupt. `dma_timing.cpp`'s `indirect_wramh_to_wramh_holds`
+  has it. The indirect VDP1 to VDP2 and work RAM-L written were not run (0.4.0's A and B); the native holds them by
+  the direct rule, which the two measured indirect holds followed.
   Not measured: whether the slave SH-2 and the master's cache hits go on (an SCU that keeps the CPU bus would stop
-  external accesses only), whether the hold ever ends, whether entries before a held one are made.
+  external accesses only), whether the hold ever ends, whether entries before a held one are made: #575, with the two
+  indirect pairs not run and when the illegal interrupt rises.
   Not measured either: when the illegal interrupt rises (here when the engine gets to the transfer) and whether the
   update bits write DxR and DxW then (here they don't). The console's ticks to a legal end (29-37) are near twice the
   native's (17-20), interrupt dispatch included, and the A-bus writes' 104 against the native's 17: data for the DMA's
-  time (#326), not used here. IST read 0004 (0.1.0) and 0084 (0.2.0, 0.3.0) after each case, the bits a handler took
-  not standing (the native keeps them: 0287): #284's question.
+  time (#326), not used here. IST read 0004 (0.1.0, 0.4.0) and 0084 (0.2.0, 0.3.0) after each case, the bits a handler
+  took not standing; the native reads 0084 since #284's rule (it read 0287 before): the one bit apart, 7, is the
+  SMPC's, which the console itself showed on some runs and not on others, not the DMA's. 0.4.0 on the native gives the
+  console's screen in every other column, the colour and the last row (case 13 i-in: run) included.
 
 - **The native SCSP's slots, timers and MIDI follow ST-077-R2** (28-11-2026, #277). Checked part by part against the
   manual, and where they parted, the manual's rule:
