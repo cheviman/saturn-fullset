@@ -1,10 +1,11 @@
 /**
  *    Name:         scroll.c
  *    Description:  SGL's scroll module (#18): the scroll screens' registers, from spec/sgl/scroll.md
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      28-11-2026
- *    Modified:     07-12-2026 (0.3.0: #380's rules, the rotation parameter tables and their eight functions, the
- *                  bytes past 11FH, the VDP2's own rules from Janus's vdp2/fields.h, #521)
+ *    Modified:     08-12-2026 (0.4.0: slScrAutoDisp, from Janus's vdp2/access.h, #531), 07-12-2026 (0.3.0: #380's
+ *                  rules, the rotation parameter tables and their eight functions, the bytes past 11FH, the VDP2's
+ *                  own rules from Janus's vdp2/fields.h, #521)
  *    Author:       Sebastian Toyos
  *
  *    Every function changes SGL's copy of VDP2's registers (sgl_internal.h), which the frame writes to VDP2
@@ -31,12 +32,13 @@
  *    of the same calls saw no write to VDP2 during any of 1080 and 408, and #270's runs none either. This module
  *    writes only the copy.
  *
- *    //? Not here: slScrAutoDisp, whose rule for choosing the cycle patterns isn't derived (scroll.md, #522;
- *    sdk/tests/sgl_registers.py's LEFT).
+ *    slScrAutoDisp chooses the cycle patterns by scroll.md's rule (#522, #531), with what is the VDP2's from Janus's
+ *    vdp2/access.h.
  */
 
 #include <stdint.h>
 
+#include <vdp2/access.h>
 #include <vdp2/fields.h>
 
 #include "sgl_internal.h"
@@ -993,4 +995,256 @@ slMakeKtable(void *address)
 		_sgl_bus_write16(a + (uint32_t)i * SGL_LONG_BYTES, (uint16_t)(value >> VDP2_FIELDS_RPT_HIGH_SHIFT));
 		_sgl_bus_write16(a + (uint32_t)i * SGL_LONG_BYTES + sizeof(uint16_t), (uint16_t)value);
 	}
+}
+
+/* slScrAutoDisp (scroll.md, "How it chooses the patterns", #522; #531). What the VDP2 allows (the reads each screen
+ * needs, which timings a character read may take, the access commands and where a timing sits in its register) is
+ * Janus's vdp2/access.h (ST-058-R2 3.2); what stays here is SGL's way of choosing within it:
+ *
+ * - each bank gets one row, filled on its own: VRAM-B with NBG0's reads and then NBG1's, VRAM-A with NBG2's and
+ *   then NBG3's, a screen only when its bit is in the argument; four timings when HRESO is 2 or 3, eight otherwise;
+ * - a screen's reads in order: its pattern name reads (none for a bit map), then its character reads, cut into as
+ *   many equal blocks as it has pattern name reads, block k answering to pattern name read k;
+ * - each read in the earliest free timing it may take; with none, the read before it leaves its timing and takes
+ *   the next one it may take, and the reads after it are placed again from T0; with none for the first, it fails;
+ * - VRAM-B with eight timings also lets a character read take T3 after a pattern name read in T0, where the manual's
+ *   Table 3.4 doesn't (two 256-color screens in VRAM-B give CYCB1L 0414);
+ * - the row starts all E; a read writes its code where it lands, and a timing it leaves keeps the code;
+ * - a split bank's row gets F right after its last timing that isn't E, and the other pair F wherever the row isn't
+ *   E; a bank that isn't split has that pair all E;
+ * - BGON keeps its high byte and takes the argument's low one.
+ *
+ * It returns FFFFFFFFH when a bank has no pattern, and writes nothing then; 0 otherwise. As the header's bool that is
+ * true and false, which is what this returns (R0 1 where SGL's has FFFFFFFF: a program sees bool's value). */
+#define SGL_AUTO_BGON_KEEP	0xFF00
+#define SGL_AUTO_ARG_SCREENS	0x00FF
+#define SGL_AUTO_NBG_COUNT	4
+#define SGL_AUTO_NBG_PER_BANK	2
+#define SGL_AUTO_FIRST_NBG_A	2	/* VRAM-A: NBG2 and NBG3 */
+#define SGL_AUTO_FIRST_NBG_B	0	/* VRAM-B: NBG0 and NBG1 */
+#define SGL_AUTO_ANY		(-1)	/* a read that may take any free timing */
+#define SGL_AUTO_B_EXTRA_PND	0	/* VRAM-B's exception: after a pattern name read in T0... */
+#define SGL_AUTO_B_EXTRA_CPD	3	/* ...a character read may also take T3 */
+
+typedef struct {
+	uint8_t code;		/* the access command it writes */
+	int8_t pnd;		/* the bank's read it answers to (its pattern name read), or SGL_AUTO_ANY */
+} sgl_auto_read_t;
+
+/* A screen's bit map bit, color count and reduction, from SGL's copy of CHCTLA, CHCTLB and ZMCTL. NBG2 and NBG3 have
+ * 16 or 256 colors and no reduction; NBG0's codes 5 to 7 are reserved and come back as they are. */
+static void
+_sgl_auto_screen(uint32_t nbg, bool *bitmap, uint32_t *chcn, uint32_t *reduction)
+{
+	const uint16_t chctla = *_sgl_vdp2_reg(CHCTLA);
+	const uint16_t chctlb = *_sgl_vdp2_reg(CHCTLB);
+	const uint16_t zmctl = *_sgl_vdp2_reg(ZMCTL);
+	uint16_t half = 0;
+	uint16_t quarter = 0;
+
+	*bitmap = false;
+	switch (nbg) {
+	case 0:
+		*bitmap = (chctla & VDP2_FIELDS_CHCTLA_N0BMEN) != 0;
+		*chcn = (chctla >> VDP2_FIELDS_CHCTLA_N0CHCN_SHIFT) & VDP2_FIELDS_CHCTLA_N0CHCN_MASK;
+		half = zmctl & VDP2_FIELDS_ZMCTL_N0ZMHF;
+		quarter = zmctl & VDP2_FIELDS_ZMCTL_N0ZMQT;
+		break;
+	case 1:
+		*bitmap = (chctla & VDP2_FIELDS_CHCTLA_N1BMEN) != 0;
+		*chcn = (chctla >> VDP2_FIELDS_CHCTLA_N1CHCN_SHIFT) & VDP2_FIELDS_CHCTLA_N1CHCN_MASK;
+		half = zmctl & VDP2_FIELDS_ZMCTL_N1ZMHF;
+		quarter = zmctl & VDP2_FIELDS_ZMCTL_N1ZMQT;
+		break;
+	case 2:
+		*chcn = (chctlb & VDP2_FIELDS_CHCTLB_N2CHCN) ? VDP2_ACCESS_CHCN_256 : VDP2_ACCESS_CHCN_16;
+		break;
+	default:
+		*chcn = (chctlb & VDP2_FIELDS_CHCTLB_N3CHCN) ? VDP2_ACCESS_CHCN_256 : VDP2_ACCESS_CHCN_16;
+		break;
+	}
+
+	/* With both reduction bits set, 1/4 (scroll.md). */
+	*reduction = quarter ? VDP2_ACCESS_REDUCTION_QUARTER : (half ? VDP2_ACCESS_REDUCTION_HALF : VDP2_ACCESS_REDUCTION_NONE);
+}
+
+/* The bank's reads in order, or -1 when the call fails: a reserved color count, or more reads than timings, which
+ * the search below can't place either (each read takes a timing of its own), so failing here gives its result
+ * without its time. //? How long SGL's search takes isn't modelled: its failures took 24,200 master cycles to over
+ * 29 million, and some didn't return within 120 frames (scroll.md); this one fails at once. */
+static int32_t
+_sgl_auto_reads(uint32_t first_nbg, uint32_t screens, uint32_t timings, sgl_auto_read_t *reads)
+{
+	int32_t n = 0;
+
+	for (uint32_t nbg = first_nbg; nbg < first_nbg + SGL_AUTO_NBG_PER_BANK; nbg++) {
+		bool bitmap;
+		uint32_t chcn;
+		uint32_t reduction;
+
+		if ((screens & (1UL << nbg)) == 0) {
+			continue;
+		}
+
+		_sgl_auto_screen(nbg, &bitmap, &chcn, &reduction);
+		if (chcn >= VDP2_ACCESS_CHCN_COUNT) {
+			return -1;
+		}
+
+		const uint32_t pnd = bitmap ? 0 : vdp2_access_pnd_reads(reduction);
+		const uint32_t cpd = vdp2_access_cpd_reads(chcn, reduction);
+
+		if ((uint32_t)n + pnd + cpd > timings) {
+			return -1;
+		}
+
+		const int32_t first_pnd = n;
+
+		for (uint32_t k = 0; k < pnd; k++) {
+			reads[n].code = (uint8_t)VDP2_VRAM_CYCP_PNDR(nbg);
+			reads[n++].pnd = SGL_AUTO_ANY;
+		}
+		for (uint32_t k = 0; k < cpd; k++) {
+			reads[n].code = (uint8_t)VDP2_VRAM_CYCP_CHPNDR(nbg);
+			/* The blocks: cpd / pnd character reads to each pattern name read, in order. */
+			reads[n++].pnd = (int8_t)(bitmap ? SGL_AUTO_ANY : first_pnd + (int32_t)(k / (cpd / pnd)));
+		}
+	}
+
+	return n;
+}
+
+/* The timings a character read may take after its pattern name read in pnd. */
+static uint32_t
+_sgl_auto_after(uint32_t pnd, bool four, bool bank_b)
+{
+	uint32_t allowed = vdp2_access_cpd_timings(pnd, four);
+
+	if (bank_b && !four && (pnd == SGL_AUTO_B_EXTRA_PND)) {
+		allowed |= 1UL << SGL_AUTO_B_EXTRA_CPD;
+	}
+
+	return allowed;
+}
+
+/* A bank's row, or false when its reads can't be placed. */
+static bool
+_sgl_auto_row(uint32_t first_nbg, uint32_t screens, uint32_t timings, uint8_t *row)
+{
+	sgl_auto_read_t reads[VDP2_ACCESS_TIMINGS];
+	int8_t at[VDP2_ACCESS_TIMINGS];
+	const bool four = (timings == VDP2_ACCESS_TIMINGS_HIRES);
+	const bool bank_b = (first_nbg == SGL_AUTO_FIRST_NBG_B);
+	const int32_t n = _sgl_auto_reads(first_nbg, screens, timings, reads);
+	uint32_t taken = 0;
+	uint32_t from = 0;
+	int32_t i = 0;
+
+	for (uint32_t t = 0; t < VDP2_ACCESS_TIMINGS; t++) {
+		row[t] = VDP2_VRAM_CYCP_CPU_RW;
+	}
+	if (n < 0) {
+		return false;
+	}
+
+	while (i < n) {
+		uint32_t allowed = (1UL << timings) - 1;
+
+		if (reads[i].pnd != SGL_AUTO_ANY) {
+			allowed &= _sgl_auto_after((uint32_t)at[reads[i].pnd], four, bank_b);
+		}
+		allowed &= ~taken & ~((1UL << from) - 1);
+
+		if (allowed != 0) {
+			uint32_t t = 0;
+
+			while ((allowed & (1UL << t)) == 0) {
+				t++;
+			}
+			at[i] = (int8_t)t;
+			taken |= 1UL << t;
+			row[t] = reads[i].code;
+			i++;
+			from = 0;
+		} else {
+			/* The read before leaves its timing (its code stays in the row) and takes its next one. */
+			i--;
+			if (i < 0) {
+				return false;
+			}
+			taken &= ~(1UL << at[i]);
+			from = (uint32_t)at[i] + 1;
+		}
+	}
+
+	return true;
+}
+
+/* A bank's row and the other pair, as they go to the registers: F after the row's last timing that isn't E and in
+ * the other pair where the row isn't E when the bank is split, the other pair all E when it isn't. */
+static void
+_sgl_auto_pairs(uint8_t *row, uint8_t *other, bool split)
+{
+	int32_t last = -1;
+
+	for (uint32_t t = 0; t < VDP2_ACCESS_TIMINGS; t++) {
+		other[t] = VDP2_VRAM_CYCP_CPU_RW;
+		if (row[t] != VDP2_VRAM_CYCP_CPU_RW) {
+			last = (int32_t)t;
+		}
+	}
+	if (!split) {
+		return;
+	}
+	if (last + 1 < VDP2_ACCESS_TIMINGS) {
+		row[last + 1] = VDP2_VRAM_CYCP_NO_ACCESS;
+	}
+	for (uint32_t t = 0; t < VDP2_ACCESS_TIMINGS; t++) {
+		if (row[t] != VDP2_VRAM_CYCP_CPU_RW) {
+			other[t] = VDP2_VRAM_CYCP_NO_ACCESS;
+		}
+	}
+}
+
+static void
+_sgl_auto_write(uint32_t low, uint32_t high, const uint8_t *row)
+{
+	*_sgl_vdp2_reg(low) = vdp2_access_pack(row, 0);
+	*_sgl_vdp2_reg(high) = vdp2_access_pack(row, VDP2_ACCESS_TIMINGS_PER_REG);
+}
+
+bool
+slScrAutoDisp(uint32_t screens)
+{
+	const uint16_t hreso = *_sgl_vdp2_reg(TVMD) & VDP2_ACCESS_TVMD_HRESO_MASK;
+	/* //? HRESO 4 to 7 (exclusive monitor) isn't measured: the manual gives them T0 to T3 too (Figure 3.3), and
+	 * scroll.md says four timings only for 2 and 3, which is what this follows. */
+	const uint32_t timings = ((hreso & ~(uint16_t)1) == VDP2_ACCESS_HRESO_HIRES) ? VDP2_ACCESS_TIMINGS_HIRES :
+	    VDP2_ACCESS_TIMINGS;
+	const uint16_t ramctl = *_sgl_vdp2_reg(RAMCTL);
+	uint8_t row_a[VDP2_ACCESS_TIMINGS];
+	uint8_t row_b[VDP2_ACCESS_TIMINGS];
+	uint8_t other_a[VDP2_ACCESS_TIMINGS];
+	uint8_t other_b[VDP2_ACCESS_TIMINGS];
+
+	if (!_sgl_auto_row(SGL_AUTO_FIRST_NBG_A, screens, timings, row_a) ||
+	    !_sgl_auto_row(SGL_AUTO_FIRST_NBG_B, screens, timings, row_b)) {
+		return true;
+	}
+
+	_sgl_auto_pairs(row_a, other_a, (ramctl & VDP2_FIELDS_RAMCTL_VRAMD) != 0);
+	_sgl_auto_pairs(row_b, other_b, (ramctl & VDP2_FIELDS_RAMCTL_VRBMD) != 0);
+
+	/* VRAM-A's row in CYCA0, VRAM-B's in CYCB1: not split, the VDP2 reads VRAM-B through CYCB0 (ST-058-R2 3.2:
+	 * B1's register is ignored then), so NBG0 and NBG1 get none of the reads chosen for them (scroll.md). */
+	_sgl_auto_write(CYCA0L, CYCA0U, row_a);
+	_sgl_auto_write(CYCA1L, CYCA1U, other_a);
+	_sgl_auto_write(CYCB0L, CYCB0U, other_b);
+	_sgl_auto_write(CYCB1L, CYCB1U, row_b);
+
+	uint16_t * const bgon = _sgl_vdp2_reg(BGON);
+
+	*bgon = (uint16_t)((*bgon & SGL_AUTO_BGON_KEEP) | (screens & SGL_AUTO_ARG_SCREENS));
+
+	return false;
 }

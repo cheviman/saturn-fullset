@@ -8087,6 +8087,23 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 - **Into the Saturn (#61, #62) doesn't change:** a game recompiled to the Saturn is checked in chevoz, which is the
   machine it targets.
 
+### slScrAutoDisp by #522's rule; the VDP2's access limits in Janus (#531, 08-12-2026)
+
+- **The VDP2's limits are Janus's, SGL's choice within them libsgl's** (#484). How many pattern-name and character
+  reads a screen needs by its reduction and colors (ST-058-R2 Tables 3.2 and 3.3, p.33-34), which timings a
+  character read may take after its pattern-name read (Table 3.4, p.34, and its four timings in high resolution),
+  the access codes (Table 3.5, p.40) and the packing of a cycle-pattern register go in
+  `libjanus/scu/bus/b/vdp/vdp2/access.h` (staged as `<vdp2/access.h>`), pure inline functions; `vram.h`'s codes
+  moved there. `scroll.c` keeps what scroll.md gives as SGL's: the banks' order, earliest-free placement with
+  backtracking, VRAM-B's extra timing, the codes a timing keeps, where F goes and which registers take the rows.
+- **Measured** (PC, `py sdk/tests/sgl_registers.py --cc gcc`, MinGW's gcc, 08-12-2026): both records, every line from
+  the base state in its resolution, forward and reversed: 6707 states with no difference (round 2's 19, the slScrAutoDisp
+  record 427 + 427, the banks record 2917 + 2917); the whole run 25570 states in 69 runs, #270's 5928 of 5928. The nine
+  broken copies of the rule, each read from scroll.md, miss as many lines as scroll.md gives: 249, 8, 94, 239, 2010,
+  1594, 250, 632 and 38.
+- **What stays `//?`**: the time a read takes (scroll.md doesn't model it: the placement is the search alone) and
+  HRESO 4 to 7, which take the 8 timings of the normal modes.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

@@ -88,14 +88,14 @@ returns. Both read the calls and the values from `spec/` when they run. Anything
 unless it is listed with its reason, and each run's counts must be the ones its records have. On Windows, gcc is
 WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`).
 
-## Where it stands (30-11-2026; scroll 07-12-2026)
+## Where it stands (30-11-2026; scroll 08-12-2026)
 
 | module | functions | done | missing, and what each one waits for |
 |---|---|---|---|
 | system | 14 | 9 | slCheckIntBackSet (#252), slIntFunction, slSlaveFunc, SYS_CheckTrack and SYS_Exit (#250, #251): no record. slSynch's own `//?` are #257's |
 | event | 9 | 9 | #16 waits for its verdict; #331's answers are in (#402), but a MaxEvents above 256 and a take above 7FFF other than FFFF, which event.md didn't run |
 | math | 25 | 23 | slCheckOnScreen and slConvert3Dto2DFX: no rule (#256); slInversMatrix and slLookAt aren't exact in every case (#256) |
-| scroll | 62 | 61 | slScrAutoDisp: the rule that chooses its cycle patterns isn't derived (#522) |
+| scroll | 62 | 62 | none: slScrAutoDisp by #522's rule (#531) |
 | sprite | 3 | 3 | none: slDispSpriteHV turns by #361's sine (#401) |
 | polygon | 17 | 9 (slWindow, slZdspLevel, slPerspective, slLight, slSetDepthLimit, slPutPolygon, slPutPolygonS, slPutPolygonX, slDispPolygon) | slSetDepthTbl, slNearClipFlag, slSetAmbient, slSetFlatColor and the Gouraud ones (#250); lit and depth faces in a model of several faces wait for the judge (#508) |
 | peripheral, print, sound, cd, cinepak | 67 | 0 | not written: most have no record (#250, #251, #252) |
@@ -158,18 +158,21 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     ```
     `slCheckIntBackSet`, `slIntFunction`, `slSlaveFunc`, `SYS_CheckTrack` and `SYS_Exit` are not there: system.md
     has no record of them.
-  - **scroll** (`scroll.c`): 61 of its 62 functions, each checked against its records and its rules by `py
+  - **scroll** (`scroll.c`): all 62 of its functions, each checked against its records and its rules by `py
     sdk/tests/sgl_registers.py --cc gcc` (built and run on the PC, the copy of the registers in an array between
     guard words): every call of round 1 and round 2, #270's runs, and the sweeps of #380's rules, replayed in order
     from the base state, with all 144 registers compared after each, and the rotation tables in VRAM after the
-    V-blank's copy: 18863 states in 64 runs (07-12-2026, Windows), #270's 5928 of 5928 among them, with no
+    V-blank's copy: 25570 states in 69 runs (08-12-2026, Windows), #270's 5928 of 5928 among them, with no
     difference. Round 2's lines keep what the ones before them left, which 28-11's drafts of six functions hadn't
     taken into account (`scroll.c`'s header). The rotation parameter functions (#521): slRparaInitSet, slCurRpara,
     slScrMatSet (records/slScrMatSet.txt's 480 tables; the one past 2^31 without KAst, dKAst and dKAx), slScrMatConv
     (3 of the 240 cases checked, the others need slInversMatrix's #256), slKtableRA/RB, slMakeKtable (its SHA-256)
     and slMapNbg2. A number past 11FH writes nothing (docs/decisions.md). slColOffsetBUse follows #380, which its
     round 2 contradicts (set aside, with the reason). `--controls` also runs 16 copies of `scroll.c` with one rule
-    broken in each, which must fail. slScrAutoDisp isn't there: its rule for the cycle patterns isn't derived (#522).
+    broken in each, which must fail. slScrAutoDisp (#531): both of its records, every line from the base state in the
+    resolution it names, forward and reversed, its return and all 144 registers; the cycle patterns' rule is SGL's
+    choice within the VDP2's limits, which are Janus's `vdp2/access.h`; `--controls` runs nine broken copies of it,
+    each of which must miss as many lines as scroll.md says (249, 8, 94, 239, 2010, 1594, 250, 632 and 38).
   - **event** (`event.c`, #16): all nine of event.md's functions (slInitEvent, slSetEvent, slSetEventNext,
     slCloseEvent, slExecuteEvent, slGetEvent, slReturnEvent, slGetWork, slReturnWork) and the list's five
     variables (EventTop, EventLast, EventNow, EventCount, WorkCount), in libsgl's own memory, not at SGL's

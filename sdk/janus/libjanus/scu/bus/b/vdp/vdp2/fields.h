@@ -4,9 +4,9 @@
  *                  address becomes the numbers its registers hold (#484, #521): the hardware's rules alone, from
  *                  ST-058-R2, as pure functions of values, so any face of the SDK can compute a register's value
  *                  and keep it where it wants (Janus's shadow, liblayer2d's state, libsgl's copy of SGL's).
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      07-12-2026
- *    Modified:     07-12-2026
+ *    Modified:     08-12-2026 (0.2.0: the color count, bit map, reduction and VRAM mode bits, #531)
  *    Author:       Sebastian Toyos
  *
  *    Nothing here keeps state, writes a register or checks what it is given: a value out of a field's range
@@ -85,6 +85,30 @@ vdp2_fields_rdbs_set(uint16_t ramctl, uint32_t bank, uint32_t use)
 #define VDP2_FIELDS_CHCTLB_N2CHSZ	0x0001
 #define VDP2_FIELDS_CHCTLB_N3CHSZ	0x0010
 #define VDP2_FIELDS_CHCTLB_R0CHSZ	0x0100
+
+/// The bit map enable bits, NBG0's and NBG1's (N0BMEN, CHCTLA bit 1; N1BMEN, bit 9), and the character color counts
+/// (N0CHCN, CHCTLA bits 6 to 4; N1CHCN, bits 13 and 12; N2CHCN, CHCTLB bit 1; N3CHCN, bit 5), coded as
+/// <vdp2/access.h>'s VDP2_ACCESS_CHCN_* (ST-058-R2 4.5, Character Control Register, 180028H and 18002AH) (#531).
+#define VDP2_FIELDS_CHCTLA_N0BMEN	0x0002
+#define VDP2_FIELDS_CHCTLA_N1BMEN	0x0200
+#define VDP2_FIELDS_CHCTLA_N0CHCN_SHIFT	4
+#define VDP2_FIELDS_CHCTLA_N0CHCN_MASK	0x7
+#define VDP2_FIELDS_CHCTLA_N1CHCN_SHIFT	12
+#define VDP2_FIELDS_CHCTLA_N1CHCN_MASK	0x3
+#define VDP2_FIELDS_CHCTLB_N2CHCN	0x0002
+#define VDP2_FIELDS_CHCTLB_N3CHCN	0x0020
+
+/// The reduction enable bits of NBG0 (N0ZMHF bit 0, N0ZMQT bit 1) and NBG1 (N1ZMHF bit 8, N1ZMQT bit 9): reduction
+/// up to 1/2 and up to 1/4 (ST-058-R2 5, Reduction Enable Register) (#531).
+#define VDP2_FIELDS_ZMCTL_N0ZMHF	0x0001
+#define VDP2_FIELDS_ZMCTL_N0ZMQT	0x0002
+#define VDP2_FIELDS_ZMCTL_N1ZMHF	0x0100
+#define VDP2_FIELDS_ZMCTL_N1ZMQT	0x0200
+
+/// RAMCTL's VRAM mode bits: VRAM-A split in A0 and A1 (VRAMD, bit 8), VRAM-B in B0 and B1 (VRBMD, bit 9)
+/// (ST-058-R2 3.1, RAM Control Register, 18000EH) (#531).
+#define VDP2_FIELDS_RAMCTL_VRAMD	0x0100
+#define VDP2_FIELDS_RAMCTL_VRBMD	0x0200
 
 static inline uint32_t
 vdp2_fields_page_shift(bool two_words, bool two_by_two)
