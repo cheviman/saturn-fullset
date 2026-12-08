@@ -5609,7 +5609,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     lists need a new run on the console; `mic3d_dual`'s must still be equal in 32 of 32.
   - Measured on Windows (MSVC, the native, BIOS 1.01a (U)), on the merge with c80a1d8: `jobs.py` and its two controls
     pass; a step takes 9,762 us on the master alone and 6,518 us with the slave (1.50, faster in 24 of 24), and with
-    the DSP 2,889 us (3.38), a figure that is the native's alone, since it runs a DSP program in no time. At 186e456
+    the DSP 2,889 us (3.38), a figure that is the native's alone, since it runs a DSP program in no time (#602). At 186e456
     plus #49 the same on Windows and on Linux (9,763, 6,452 and 2,832 us), with `dual.py`, `dual.py --stale` and
     `split.py` passing on both. `mic3d_dual` on the merge is in #346's entry below. macOS not run.
     The console ran it on 08-12-2026: the speedups and the DMA's add number 2 are in "The job system on the

@@ -277,7 +277,7 @@ _idle(void)
 		}
 		//? The DSP's end is polled at its control port, a read on the bus the slave works through, every
 		// turn of this loop while the DSP runs. ENDI's interrupt would tell the master without it; what the
-		// polling costs the slave on the console is not measured.
+		// polling costs the slave on the console is not measured (#602: on the native the DSP takes no time, so the polling never runs).
 		if (_dsp_running && scu_dsp_program_end()) {
 			break;
 		}
