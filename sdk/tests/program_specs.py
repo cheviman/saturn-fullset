@@ -5,9 +5,9 @@ Description:  saturn_add_program builds a program to its .elf, .map and .bin alo
               no disc (#90); a program's own SPECS and LINKER_SCRIPT are what it links with, and with
               LINKER_SCRIPT alone Janus's specs link with that script. The reference is the linker
               scripts: each map must put the sections where its script says.
-Version:      0.3.1
+Version:      0.4.0
 Created:      21-11-2026
-Modified:     07-12-2026
+Modified:     08-12-2026
 Author:       Sebastian Toyos
 
 Why the maps and not a golden binary: the scripts say where the sections go, and a golden binary would
@@ -22,6 +22,11 @@ stack symbols an IP.BIN would define (each stack's top and end, #235), which a p
 IP.BIN to give it. ctl, a disc
 built with saturn_add_disc, is the control: its .text at janus.x's ORIGIN is the answer known before the
 two under test, so a map read wrongly fails on ctl instead of passing on own and moved.
+
+lwsec takes LOW_WORK_RAM_SECTIONS (#534), which links it with its own copy of the installed janus.x, its patterns
+written in: lwram.c's function, named by a .text pattern, must be in low work RAM's loaded part and its zeroed array,
+named by a .bss pattern, in .lwram.bss (#532), as nm reads them, with LWRAM.BIN beside its .bin the size of the loaded
+part. lwctl, the same program without the patterns, is its control: nm must find both in high work RAM.
 
 moved.x, janus.x's text, INCLUDEs Janus's thread-local fragments (ldscripts/janus-tls.x and
 janus-tls-blocks.x) as a program's own script does (#188): both CPUs' blocks must lie in its .bss. notls, in
@@ -179,6 +184,28 @@ OWN_SPECS = "own.specs"
 JANUS_SPECS = "-specs=janus.specs"
 JANUS_FLAG = "-fomit-frame-pointer"
 
+# #534: lwram.c's function and zeroed array, the patterns that name them (#532: the .bss one goes to .lwram.bss), and
+# low work RAM, 1 MB at 00200000H, and high work RAM's start (SCU User's Manual, third version, figure 1.3, p. 4).
+LWRAM_FUNCTION = "_program_specs_lwram_sum"
+LWRAM_BUFFER = "_program_specs_lwram_buffer"
+LWRAM_PATTERNS = (".text.*program_specs_lwram*", ".bss.*program_specs_lwram*")
+LWRAM_START = 0x00200000
+LWRAM_END = 0x00200000 + 0x00100000
+HWRAM_START = 0x06000000
+
+
+def nm_symbols(nm, elf):
+	"""{name: (address, size or None)} of the .elf's symbols (nm -S), and an LTO pass's name.lto_priv.0 as name."""
+	r = subprocess.run([nm, "-S", str(elf)], capture_output=True, text=True)
+	symbols = {}
+	for line in r.stdout.splitlines():
+		f = line.split()
+		if len(f) in (3, 4):
+			name = f[-1].split(".lto_priv.")[0]
+			symbols.setdefault(name, (int(f[0], 16), int(f[1], 16) if len(f) == 4 else None))
+	return symbols
+
+
 # The project: own with its own specs and script, moved with Janus's specs and a moved script, ctl the
 # disc control. moved links Janus's crt0, whose stacks the IP.BIN's defsyms give on a disc; a program
 # with no disc gives them itself, as saturn.cmake says, so the test passes them to the link.
@@ -190,6 +217,10 @@ saturn_add_program(own SOURCES own.c SPECS own.specs LINKER_SCRIPT "ld dir/own.x
 saturn_add_program(moved SOURCES main.c LINKER_SCRIPT moved.x)
 target_link_options(moved PRIVATE {STACK_DEFSYMS})
 saturn_add_disc(ctl SOURCES main.c)
+saturn_add_program(lwsec SOURCES lwram.c LOW_WORK_RAM_SECTIONS {' '.join(LWRAM_PATTERNS)})
+target_link_options(lwsec PRIVATE {STACK_DEFSYMS})
+saturn_add_program(lwctl SOURCES lwram.c)
+target_link_options(lwctl PRIVATE {STACK_DEFSYMS})
 """
 
 # #188: the lines of janus.x that give a script the thread-local template and each CPU's block. notls.x is
@@ -412,7 +443,7 @@ def main():
 
 		# a. saturn_add_program stops at the binary: no IP.BIN and no disc, while the disc control has both.
 		for name in ("own.elf", "own.map", "own.bin", "moved.elf", "moved.map", "moved.bin",
-				"ctl.iso", "ctl.cue"):
+				"ctl.iso", "ctl.cue", "lwsec.elf", "lwsec.bin", "lwctl.elf", "lwctl.bin"):
 			if not (out / name).is_file():
 				print(f"FAIL: {name} was not built in {out}")
 				return 1
@@ -548,6 +579,51 @@ def main():
 			print(buildlog.command_failure(notls_build, r))
 			return 1
 		print(f"ok: notls, without the two INCLUDEs, doesn't link: ld names {', '.join(NOTLS_UNDEFINED)}")
+
+		# f. #534: LOW_WORK_RAM_SECTIONS from the installed Janus. lwsec's function in low work RAM's loaded part,
+		# below ___lwram_image_end, and its zeroed array in .lwram.bss; LWRAM.BIN the loaded part's size. lwctl,
+		# without the patterns, has both in high work RAM and no LWRAM.BIN.
+		nm = shutil.which(f"{ARCH_SH_PREFIX}-nm", path=str(prefix / "bin"))
+		if nm is None:
+			print(f"FAIL: no {ARCH_SH_PREFIX}-nm in {prefix / 'bin'}")
+			return 1
+		lwsec = nm_symbols(nm, out / "lwsec.elf")
+		lwctl = nm_symbols(nm, out / "lwctl.elf")
+		for label, symbols in (("lwsec", lwsec), ("lwctl", lwctl)):
+			for name in (LWRAM_FUNCTION, LWRAM_BUFFER, "___lwram_image_end", "___lwram_bss_start", "___lwram_bss_end"):
+				if name not in symbols:
+					print(f"FAIL: no {name} in {label}.elf (nm)")
+					return 1
+		function = lwsec[LWRAM_FUNCTION][0]
+		buffer, buffer_size = lwsec[LWRAM_BUFFER]
+		image_end = lwsec["___lwram_image_end"][0]
+		bss_start = lwsec["___lwram_bss_start"][0]
+		bss_end = lwsec["___lwram_bss_end"][0]
+		if not LWRAM_START <= function < image_end:
+			print(f"FAIL: lwsec's {LWRAM_FUNCTION} at {function:#010x}, not in low work RAM's loaded part "
+				f"[{LWRAM_START:#010x}, {image_end:#010x})")
+			return 1
+		if not image_end <= bss_start <= buffer < buffer + buffer_size <= bss_end <= LWRAM_END:
+			print(f"FAIL: lwsec's {LWRAM_BUFFER} at {buffer:#010x} +{buffer_size}, not in .lwram.bss "
+				f"[{bss_start:#010x}, {bss_end:#010x})")
+			return 1
+		lwram_bin = out / "lwsec.lwram" / "LWRAM.BIN"
+		size = lwram_bin.stat().st_size if lwram_bin.is_file() else None
+		if size != image_end - LWRAM_START:
+			print(f"FAIL: {lwram_bin} is {size} bytes, the loaded part {image_end - LWRAM_START}")
+			return 1
+		print(f"ok: lwsec's {LWRAM_FUNCTION} at {function:#010x} in low work RAM's loaded part and {LWRAM_BUFFER} at "
+			f"{buffer:#010x} in .lwram.bss, LWRAM.BIN {size} bytes")
+		for name in (LWRAM_FUNCTION, LWRAM_BUFFER):
+			if lwctl[name][0] < HWRAM_START:
+				print(f"FAIL: lwctl's {name} at {lwctl[name][0]:#010x}, below high work RAM's start {HWRAM_START:#010x}")
+				return 1
+		if lwctl["___lwram_image_end"][0] != LWRAM_START or (out / "lwctl.lwram").exists():
+			print(f"FAIL: lwctl has low work RAM sections (___lwram_image_end {lwctl['___lwram_image_end'][0]:#010x}) "
+				"or a LWRAM.BIN")
+			return 1
+		print(f"ok: lwctl, without the patterns, has {LWRAM_FUNCTION} at {lwctl[LWRAM_FUNCTION][0]:#010x} and "
+			f"{LWRAM_BUFFER} at {lwctl[LWRAM_BUFFER][0]:#010x}, in high work RAM")
 
 		if gdbstub and build_gdbstub(gdbstub, gdbstub_host, False, prefix, toolchain, work, cmake, host_tools):
 			return 1

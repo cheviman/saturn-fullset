@@ -8141,6 +8141,16 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `.bin` is byte-identical to bb545e51's, its map showing `sgl.x` loaded and its ASSERT met. **Not measured:** Linux
   and macOS.
 
+### LOW_WORK_RAM_SECTIONS from an installed SDK (#534, 08-12-2026)
+
+- **The check** (`sdk/tests/program_specs.py`): `lwsec`, linked against Janus installed in a copy of the toolchain,
+  with a `.text` and a `.bss` pattern; nm puts its function in low work RAM's loaded part and its zeroed array in
+  `.lwram.bss`, and `LWRAM.BIN` beside its `.bin` is the loaded part's size. `lwctl`, the same program without the
+  patterns, has both in high work RAM and no `LWRAM.BIN`.
+- **Measured, 08-12-2026, Windows**, against Janus installed with `cmake --install build/sdk` into a copy of the
+  toolchain: `program_specs.py` passes, `lwsec`'s function at 00200000H and its array at 00200028H, `LWRAM.BIN` 40
+  bytes; `lwctl`'s at 06004A2CH and 0600CFF0H. **Not measured:** Linux and macOS.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

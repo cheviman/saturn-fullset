@@ -2470,7 +2470,9 @@ below `___lwram_end`, the zeroed array in `.lwram.bss`, past the loaded part), `
 there: nm must show it all in high work RAM, and on the native the seven address checks, the data's and both zeroed
 arrays' must fail while the other five pass. A second control, `as_data`, puts the zeroed array's pattern in the
 loaded part, as #502 did: its `LWRAM.BIN` must be larger by the array. Two programs must not link: the first without
-`LOW_WORK_RAM`, and one with its stack over all of low work RAM.
+`LOW_WORK_RAM`, and one with its stack over all of low work RAM. [`tests/program_specs.py`](tests/program_specs.py)
+links a program with `LOW_WORK_RAM_SECTIONS` against an installed Janus (#534): nm must show its function in low work
+RAM's loaded part and its zeroed array in `.lwram.bss`, and its control, without the patterns, both in high work RAM.
 
 ```
 python3 sdk/tests/bss_overflow.py build/sdk
